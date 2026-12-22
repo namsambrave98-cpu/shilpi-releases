@@ -26,6 +26,7 @@
 #include <BRepFilletAPI_MakeFillet.hxx>
 #include <BRepFilletAPI_MakeFillet2d.hxx>
 #include <BRepGProp.hxx>
+#include <TopoDS_Solid.hxx>
 #include <BRepLib.hxx>
 #include <BRepOffsetAPI_MakeOffset.hxx>
 #include <BRepOffsetAPI_MakeOffsetShape.hxx>
@@ -562,6 +563,19 @@ NamedShape shell(const NamedShape& s, double thickness, const std::vector<std::s
     require(!f.IsNull(), "face " + n + " no longer exists");
     faces.Append(f);
   }
+  if (faces.IsEmpty()) {
+    // No open faces: a closed hollow solid. OCCT's thick solid would return only the inner offset here,
+    // so build the void ourselves: the outer shell plus the inward offset shell, reversed.
+    BRepOffsetAPI_MakeOffsetShape off;
+    off.PerformByJoin(s.shape, -std::abs(thickness), 1e-5);
+    require(off.IsDone(), "the shell failed; try a thinner wall");
+    BRep_Builder bb;
+    TopoDS_Solid solid;
+    bb.MakeSolid(solid);
+    for (TopExp_Explorer e(s.shape, TopAbs_SHELL); e.More(); e.Next()) bb.Add(solid, e.Current());
+    for (TopExp_Explorer e(off.Shape(), TopAbs_SHELL); e.More(); e.Next()) bb.Add(solid, e.Current().Reversed());
+    return {solid, propagateNames({s}, solid, static_cast<BRepBuilderAPI_MakeShape*>(nullptr), nextTag("shell"))};
+  }
   BRepOffsetAPI_MakeThickSolid mk;
   mk.MakeThickSolidByJoin(s.shape, faces, -std::abs(thickness), 1e-5);
   mk.Build();
@@ -765,9 +779,17 @@ double area(const TopoDS_Shape& s) {
 }
 
 double length(const TopoDS_Shape& s) {
-  GProp_GProps p;
-  BRepGProp::LinearProperties(s, p);
-  return p.Mass();
+  // Adaptive integration per edge: BRepGProp's fixed Gauss points are off by 0.1% on an ellipse.
+  double total = 0;
+  TopTools_IndexedMapOfShape edges;
+  TopExp::MapShapes(s, TopAbs_EDGE, edges);
+  for (int i = 1; i <= edges.Extent(); ++i) {
+    const TopoDS_Edge& e = TopoDS::Edge(edges(i));
+    if (BRep_Tool::Degenerated(e)) continue;
+    BRepAdaptor_Curve c(e);
+    total += GCPnts_AbscissaPoint::Length(c, c.FirstParameter(), c.LastParameter(), 1e-9);
+  }
+  return total;
 }
 
 Vec3 centroid(const TopoDS_Shape& s) {

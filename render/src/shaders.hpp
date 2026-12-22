@@ -48,6 +48,9 @@ struct MeshOut {
 }
 
 @fragment fn fs_mesh(i : MeshOut, @builtin(front_facing) front : bool) -> @location(0) vec4<f32> {
+  // How fast the normal turns per mm across the screen: a curvature estimate (1 / radius) for analysis.
+  let curv = max(length(dpdx(i.normal)) / max(length(dpdx(i.world)), 1e-6),
+                 length(dpdy(i.normal)) / max(length(dpdy(i.world)), 1e-6));
   var n = normalize(i.normal);
   let v = -normalize(frame.viewDir.xyz);
   if (dot(n, v) < 0.0) { n = -n; }
@@ -65,6 +68,20 @@ struct MeshOut {
     let band = fract((asin(clamp(r.z, -1.0, 1.0)) / 3.14159 + 0.5) * 14.0);
     let s = smoothstep(0.46, 0.5, band) - smoothstep(0.96, 1.0, band);
     c = mix(vec3<f32>(0.05), vec3<f32>(0.97), s);
+  } else if (frame.params.z > 3.5) {
+    // Curvature: blue where flat, through green and yellow, to red at the radius given (params.w is 1 / radius).
+    let t = clamp(curv / max(frame.params.w, 1e-9), 0.0, 1.0);
+    var k = mix(vec3<f32>(0.15, 0.3, 0.9), vec3<f32>(0.1, 0.8, 0.3), clamp(t * 3.0, 0.0, 1.0));
+    k = mix(k, vec3<f32>(0.95, 0.85, 0.1), clamp(t * 3.0 - 1.0, 0.0, 1.0));
+    k = mix(k, vec3<f32>(0.9, 0.15, 0.1), clamp(t * 3.0 - 2.0, 0.0, 1.0));
+    c = k * (0.65 + 0.35 * max(dot(n, v), 0.0));
+  } else if (frame.params.z > 2.5) {
+    // Draft angle to world Z: green where the face draws from the mould (> 3 degrees), red undercut, blue vertical.
+    let ang = degrees(asin(clamp(n.z, -1.0, 1.0)));
+    if (ang > 3.0) { c = mix(vec3<f32>(0.3, 0.8, 0.3), vec3<f32>(0.1, 0.5, 0.1), clamp(ang / 90.0, 0.0, 1.0)); }
+    else if (ang > -3.0) { c = vec3<f32>(0.25, 0.45, 0.9); }
+    else { c = vec3<f32>(0.85, 0.2, 0.2); }
+    c = c * (0.6 + 0.4 * max(dot(n, v), 0.0));
   } else if (frame.params.z > 1.5) {
     let up = r.z;
     var e = mix(vec3<f32>(0.85, 0.88, 0.92), vec3<f32>(0.25, 0.42, 0.75), clamp(up, 0.0, 1.0));

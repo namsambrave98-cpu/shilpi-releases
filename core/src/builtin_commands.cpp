@@ -13,6 +13,7 @@
 #include "occt_util.hpp"
 
 #include <gp_Ax1.hxx>
+#include <gp_Ax3.hxx>
 #include <gp_Trsf.hxx>
 
 #include <BRepAdaptor_Curve.hxx>
@@ -22,6 +23,7 @@
 #include <cmath>
 #include <iomanip>
 #include <cstdio>
+#include <functional>
 #include <map>
 #include <sstream>
 
@@ -1119,7 +1121,15 @@ void registerBuiltinCommands(CommandRegistry& r) {
             }});
     for (auto [n, h] : {std::pair{"Zebra", "Zebra stripe analysis in shaded views"}, std::pair{"ZebraOff", "Turn zebra stripes off"},
                         std::pair{"EMap", "Environment map analysis in shaded views"}, std::pair{"EMapOff", "Turn the environment map off"},
-                        std::pair{"SetDisplayMode", "Wireframe, Shaded or Rendered for the active view"}})
+                        std::pair{"SetDisplayMode", "Wireframe, Shaded or Rendered for the active view"},
+                        std::pair{"CurvatureGraph", "Curvature comb on the selected curves"},
+                        std::pair{"CurvatureGraphOff", "Hide curvature combs"},
+                        std::pair{"DraftAngleAnalysis", "Colour faces by their draft angle to the construction plane"},
+                        std::pair{"CurvatureAnalysis", "Colour surfaces by curvature (give the radius to show red)"},
+                        std::pair{"CurvatureAnalysisOff", "Turn curvature colours off"},
+                        std::pair{"DraftAngleAnalysisOff", "Turn draft angle colours off"},
+                        std::pair{"ShowEdges", "Show naked (open) edges of surfaces and polysurfaces"},
+                        std::pair{"ShowEdgesOff", "Hide naked edges"}})
       add(r, {n, {}, h, "Analysis", Persona::All, {}, [](CommandContext&) { throw GeometryError("this works in the app's viewports"); }});
     add(r, {"Fin", {}, "A strip standing out from a surface along a curve on it", "Surfaces", Persona::All,
             {crv("Curve on the surface", 1, false), srfIn("Surface", false), num("Height", "20")},
@@ -1154,6 +1164,321 @@ void registerBuiltinCommands(CommandRegistry& r) {
     add(r, {"InterpCrvOnSrf", {}, "A smooth curve through points, lying on a surface", "Surfaces", Persona::All,
             {srfIn("Surface", false), pts("Points on the surface", 2)},
             [](CommandContext& c) { c.addResult({srf::interpCrvOnSrf(c.shapes(0)[0], c.points(1)), {}}); }});
+    add(r, {"MergeSrf", {}, "Make two untrimmed surfaces that share an edge into one smooth surface", "Surfaces",
+            Persona::All, {srfIn("First surface", false), srfIn("Second surface", false)},
+            [](CommandContext& c) {
+              ObjectId a = c.object(0), b2 = c.object(1);
+              if (a == b2) throw GeometryError("pick two different surfaces");
+              Object o = *c.doc().get(a);
+              o.shape = srf::mergeSrf(o.shape, c.doc().get(b2)->shape);
+              o.names = nameFresh(o.shape, nextTag("merge"));
+              c.doc().replace(a, o);
+              c.doc().remove(b2);
+              c.created.push_back(a);
+            }});
+    add(r, {"UnrollSrf", {"Unroll"}, "Lay flat, cylindrical or conical surfaces flat on the XY plane, beside them",
+            "Surfaces", Persona::All, {srfIn("Surfaces to unroll")},
+            [](CommandContext& c) {
+              int skipped = 0;
+              for (auto& s : c.shapes(0)) {
+                // Every face that unrolls exactly, laid in a row to the right of the original, on the ground.
+                auto bb = geom::boundingBox(s, true);
+                double x = bb.max.x + 20;
+                for (TopExp_Explorer e(s, TopAbs_FACE); e.More(); e.Next()) {
+                  TopoDS_Shape f;
+                  try {
+                    f = srf::unrollSrf(e.Current());
+                  } catch (const GeometryError&) {
+                    ++skipped;
+                    continue;
+                  }
+                  auto fb = geom::boundingBox(f, true);
+                  c.addResult({geom::move({f, {}}, Vec3{x - fb.min.x, bb.min.y - fb.min.y, -fb.min.z}).shape, {}});
+                  x += fb.size().x + 20;
+                }
+              }
+              if (skipped) c.print(std::to_string(skipped) + " face(s) could not be unrolled (only flat, cylindrical and conical faces unroll exactly)");
+              if (c.created.empty()) throw GeometryError("nothing here unrolls exactly (only flat, cylindrical and conical faces do)");
+            }});
+    add(r, {"MatchSrf", {}, "Change a surface near its edge so it meets another surface's edge", "Surfaces",
+            Persona::All,
+            {crv("Untrimmed edge of the surface to change", 1, false), crv("Edge to match", 1, false),
+             choice("Continuity", {"Position", "Tangency"}, "Tangency")},
+            [ownerOf](CommandContext& c) {
+              ObjectId ea = c.object(0), eb = c.object(1);
+              if (!isEdgeRef(ea)) throw GeometryError("pick an edge of the surface to change");
+              ObjectId id = refObject(ea);
+              TopoDS_Shape other = isEdgeRef(eb) ? ownerOf(c, eb) : c.shapes(1)[0];
+              Object o = *c.doc().get(id);
+              o.shape = srf::matchSrf(c.shapes(0)[0], o.shape, c.shapes(1)[0], other, c.text(2) == "Tangency" ? 1 : 0);
+              o.names = nameFresh(o.shape, nextTag("match"));
+              c.doc().replace(id, o);
+              c.created.push_back(id);
+            }});
+    auto replaceEach = [](CommandContext& c, std::size_t input, std::function<TopoDS_Shape(const TopoDS_Shape&)> op,
+                          const char* tag) {
+      for (auto id : c.objects(input)) {
+        Object o = *c.doc().get(id);
+        o.shape = op(o.shape);
+        o.names = nameFresh(o.shape, nextTag(tag));
+        c.doc().replace(id, o);
+        c.created.push_back(id);
+      }
+    };
+    add(r, {"UntrimAll", {}, "Remove every trim from every face of surfaces and polysurfaces", "Surfaces", Persona::All,
+            {srfIn("Surfaces or polysurfaces")},
+            [replaceEach](CommandContext& c) { replaceEach(c, 0, srf::untrimAll, "untrim"); }});
+    add(r, {"RebuildUV", {}, "Rebuild a surface with its own point count in each direction", "Surfaces", Persona::All,
+            {objs("Surfaces", [](const Object& o) { return o.kind() == GeomKind::Surface; }), num("U point count", "10"),
+             num("V point count", "10"), num("Degree", "3")},
+            [replaceEach](CommandContext& c) {
+              int u = c.integer(1), v = c.integer(2), d = c.integer(3);
+              replaceEach(c, 0, [=](const TopoDS_Shape& s) { return srf::rebuildUV(s, u, v, d); }, "rebuild");
+            }});
+    add(r, {"RemoveKnot", {}, "Remove the knot of a curve nearest a point", "Surfaces", Persona::All,
+            {objs("Curve", isCurve, 1, false), pt("Point near the knot")},
+            [](CommandContext& c) {
+              ObjectId id = c.object(0);
+              Object o = *c.doc().get(id);
+              o.shape = srf::removeKnot(o.shape, c.point(1));
+              o.names = {};
+              c.doc().replace(id, o);
+              c.created.push_back(id);
+            }});
+    for (bool periodic : {true, false})
+      add(r, {periodic ? "MakePeriodic" : "MakeNonPeriodic", {},
+              periodic ? "Make closed curves smooth all the way round" : "Give closed curves a kink-free fixed seam",
+              "Surfaces", Persona::All, {objs("Closed curves", isCurve)},
+              [replaceEach, periodic](CommandContext& c) {
+                replaceEach(c, 0, [periodic](const TopoDS_Shape& s) { return srf::makePeriodic(s, periodic); }, "periodic");
+              }});
+    add(r, {"MergeAllEdges", {}, "Merge edges and faces that meet smoothly, so polysurfaces have fewer pieces", "Surfaces",
+            Persona::All, {srfIn("Polysurfaces")},
+            [replaceEach](CommandContext& c) { replaceEach(c, 0, srf::mergeAllEdges, "merged"); }});
+    add(r, {"RebuildEdges", {}, "Rebuild edge curves from the trims, to repair badly made models", "Surfaces",
+            Persona::All, {srfIn("Surfaces or polysurfaces")},
+            [replaceEach](CommandContext& c) { replaceEach(c, 0, srf::rebuildEdges, "edges"); }});
+    add(r, {"CreateUVCrv", {}, "Lay a surface's trim curves flat on the XY plane in its (u, v) space", "Surfaces",
+            Persona::All, {srfIn("Surface", false)},
+            [](CommandContext& c) {
+              for (auto& w : srf::createUVCrv(c.shapes(0)[0])) c.addResult({w, {}});
+            }});
+    add(r, {"EvaluateUVPt", {}, "Report the (u, v) parameters of a point on a surface", "Surfaces", Persona::All,
+            {srfIn("Surface", false), pt("Point on the surface")},
+            [](CommandContext& c) {
+              auto [u, v] = srf::evaluateUV(c.shapes(0)[0], c.point(1));
+              char buf[96];
+              std::snprintf(buf, sizeof buf, "u = %.6g, v = %.6g", u, v);
+              c.print(buf);
+            }});
+    add(r, {"SrfPtGrid", {}, "A surface through a grid of points, given row by row", "Surfaces", Persona::All,
+            {num("Number of rows", "3"), pts("Points, row by row", 4)},
+            [fresh](CommandContext& c) { c.addResult(fresh(srf::srfPtGrid(c.points(1), c.integer(0)), "ptgrid")); }});
+    add(r, {"Heightfield", {}, "A surface from an image's brightness (white is high)", "Surfaces", Persona::All,
+            {text("Image file", ""), pt("Corner"), num("Width (mm)", "1000"), num("Depth (mm)", "1000"),
+             num("Height for white (mm)", "100"), num("Samples each way", "50")},
+            [fresh](CommandContext& c) {
+              std::string path = c.text(0);
+              if (path.size() > 1 && path.front() == '"' && path.back() == '"') path = path.substr(1, path.size() - 2);
+              int n = c.integer(5);
+              c.addResult(fresh(srf::heightfield(path, c.point(1), c.number(2), c.number(3), c.number(4), n, n), "height"));
+            }});
+    add(r, {"SrfControlPtGrid", {}, "A surface whose control points are a grid of points, given row by row", "Surfaces",
+            Persona::All, {num("Number of rows", "3"), num("Degree", "3"), pts("Control points, row by row", 4)},
+            [fresh](CommandContext& c) {
+              c.addResult(fresh(srf::srfControlPtGrid(c.points(2), c.integer(0), c.integer(1)), "ctrlgrid"));
+            }});
+    add(r, {"Reparameterize", {}, "Set the parameter range (domain) of curves and surfaces", "Surfaces", Persona::All,
+            {objs("Curves or surfaces"), choice("Domain", {"Automatic", "Unit", "Custom"}, "Automatic"),
+             num("U start", "0"), num("U end", "1"), num("V start", "0"), num("V end", "1")},
+            [](CommandContext& c) {
+              std::string how = c.text(1);
+              for (auto id : c.objects(0)) {
+                Object o = *c.doc().get(id);
+                double u0 = 0, u1 = 1, v0 = 0, v1 = 1;
+                if (how == "Automatic") u1 = srf::naturalLength(o.shape, false), v1 = srf::naturalLength(o.shape, true);
+                if (how == "Custom") u0 = c.number(2), u1 = c.number(3), v0 = c.number(4), v1 = c.number(5);
+                o.shape = srf::reparameterize(o.shape, u0, u1, v0, v1);
+                c.doc().replace(id, o);
+                c.created.push_back(id);
+                c.print("#" + std::to_string(id) + ": u " + fmt(u0) + " to " + fmt(u1) +
+                        (TopExp_Explorer(o.shape, TopAbs_FACE).More() ? ", v " + fmt(v0) + " to " + fmt(v1) : ""));
+              }
+            }});
+    add(r, {"ApplyCrv", {}, "Wrap curves drawn on the XY plane onto a surface, reading x and y as its (u, v)", "Surfaces",
+            Persona::All, {crv("Curves to apply"), srfIn("Surface", false)},
+            [fresh](CommandContext& c) {
+              auto s = c.shapes(1)[0];
+              for (auto& cv : c.shapes(0)) c.addResult(fresh(srf::applyCrv(cv, s), "applycrv"));
+            }});
+    add(r, {"CurveThroughSrfControlPt", {}, "Interpolated curve through one row of a surface's control points",
+            "Surfaces", Persona::All, {srfIn("Surface", false), pt("Control point in the row"), choice("Direction", {"U", "V"}, "U")},
+            [fresh](CommandContext& c) {
+              c.addResult(fresh(srf::curveThroughSrfControlPt(c.shapes(0)[0], c.point(1), c.text(2) == "V"), "ctrlrow"));
+            }});
+    add(r, {"ShrinkTrimmedSrfToEdge", {}, "Cut a trimmed surface's underlying surface down to its trim edges", "Surfaces",
+            Persona::All, {srfIn("Trimmed surfaces")},
+            [replaceEach](CommandContext& c) { replaceEach(c, 0, srf::shrinkTrimmedSrfToEdge, "shrink"); }});
+    {
+      InputSpec face1 = objs("Face to split", hasFaces, 1, false);
+      face1.acceptFaces = true;
+      add(r, {"SplitFace", {}, "Split one face of a polysurface with curves seen along the construction plane normal",
+              "Surfaces", Persona::All, {face1, crv("Cutting curves")},
+              [](CommandContext& c) {
+                ObjectId ref = c.object(0);
+                if (!isFaceRef(ref)) throw GeometryError("pick a face (click it, or type #object.fN)");
+                ObjectId id = refObject(ref);
+                Object o = *c.doc().get(id);
+                o.shape = srf::splitFace(o.shape, shapeOfRef(c.doc(), ref), c.shapes(1), c.cplane().normal());
+                o.names = nameFresh(o.shape, nextTag("splitface"));
+                c.doc().replace(id, o);
+                c.created.push_back(id);
+              }});
+      InputSpec edge1 = objs("Edge to split", notEmpty, 1, false);
+      edge1.acceptEdges = true;
+      add(r, {"SplitEdge", {}, "Split an edge in two at a point", "Surfaces", Persona::All,
+              {edge1, pt("Point on the edge")},
+              [](CommandContext& c) {
+                ObjectId ref = c.object(0);
+                if (!isEdgeRef(ref)) throw GeometryError("pick an edge (click it, or type #object.eN)");
+                ObjectId id = refObject(ref);
+                Object o = *c.doc().get(id);
+                o.shape = srf::splitEdge(o.shape, shapeOfRef(c.doc(), ref), c.point(1));
+                o.names = nameFresh(o.shape, nextTag("splitedge"));
+                c.doc().replace(id, o);
+                c.created.push_back(id);
+              }});
+    }
+    add(r, {"MergeEdge", {}, "Merge edges that run smoothly along the same faces into single edges", "Surfaces",
+            Persona::All, {srfIn("Polysurfaces")},
+            [replaceEach](CommandContext& c) { replaceEach(c, 0, srf::mergeEdge, "mergeedge"); }});
+    add(r, {"JoinEdge", {}, "Join surfaces whose edges are further apart than the usual tolerance", "Surfaces",
+            Persona::All, {objs("Surfaces or polysurfaces to join", hasFaces, 2), num("Join tolerance (mm)", "0.1")},
+            [fresh](CommandContext& c) {
+              std::vector<TopoDS_Shape> parts = c.shapes(0);
+              auto res = srf::joinEdge(parts, c.number(1));
+              auto ids = c.objects(0);
+              Object o = *c.doc().get(ids[0]);
+              o.shape = res;
+              o.names = nameFresh(res, nextTag("joinedge"));
+              c.doc().replace(ids[0], o);
+              for (std::size_t i = 1; i < ids.size(); ++i) c.doc().remove(ids[i]);
+              c.created.push_back(ids[0]);
+            }});
+    add(r, {"Drape", {}, "Lay a surface over the objects below a rectangle, like a sheet dropped on them", "Surfaces",
+            Persona::All, {pt("First corner"), pt("Other corner"), num("Samples each way", "40")},
+            [fresh](CommandContext& c) {
+              std::vector<TopoDS_Shape> targets;
+              for (auto id : c.doc().objectIds())
+                if (auto o = c.doc().get(id); o && c.doc().isVisible(*o) && TopExp_Explorer(o->shape, TopAbs_FACE).More())
+                  targets.push_back(o->shape);
+              int n = c.integer(2);
+              c.addResult(fresh(srf::drape(targets, c.point(0), c.point(1), c.cplane().normal() * -1.0, n, n), "drape"));
+            }});
+    add(r, {"FitSrf", {}, "Refit surfaces with fewer control points within a tolerance", "Surfaces", Persona::All,
+            {srfIn("Surfaces"), num("Degree", "3"), num("Fitting tolerance (mm)", "0.01")},
+            [replaceEach](CommandContext& c) {
+              int d = c.integer(1);
+              double t = c.number(2);
+              replaceEach(c, 0, [=](const TopoDS_Shape& s) { return srf::fitSrf(s, d, t); }, "fit");
+            }});
+    add(r, {"EdgeContinuity", {}, "Report the gap and the kink along every joined edge", "Surfaces", Persona::All,
+            {srfIn("Polysurface", false)},
+            [](CommandContext& c) {
+              auto gaps = srf::edgeContinuity(c.shapes(0)[0]);
+              if (gaps.empty()) {
+                c.print("No joined edges between different faces");
+                return;
+              }
+              double gap = 0, kink = 0;
+              int smooth = 0;
+              for (auto& g : gaps) {
+                gap = std::max(gap, g.position), kink = std::max(kink, g.tangentDegrees);
+                if (g.tangentDegrees < 1) ++smooth;
+              }
+              c.print(std::to_string(gaps.size()) + " joined edges: largest gap " + fmt(gap, 4) + " mm, largest kink " +
+                      fmt(kink, 2) + " degrees; " + std::to_string(smooth) + (smooth == 1 ? " is" : " are") +
+                      " tangent (under 1 degree)");
+            }});
+    add(r, {"OrientOnSrf", {}, "Copy objects onto a surface, standing on its normal at each picked point", "Surfaces",
+            Persona::All, {objs("Objects to orient"), pt("Base point"), srfIn("Surface", false), pts("Points on the surface", 1)},
+            [](CommandContext& c) {
+              Plane cp = c.cplane();
+              gp_Ax3 from(occ::P(c.point(1)), occ::D(cp.normal()), occ::D(cp.xAxis));
+              for (auto& p : c.points(3)) {
+                auto fr = srf::frameAt(c.shapes(2)[0], p);
+                gp_Ax3 to(occ::P(fr.origin), occ::D(fr.normal), occ::D(fr.xAxis));
+                gp_Trsf t;
+                t.SetDisplacement(from, to);
+                for (auto id : c.objects(0))
+                  c.created.push_back(applyTransform(c, id, geom::transform(named(c.doc(), id), t), trsfMap(t), "orient"));
+              }
+            }});
+    add(r, {"ArraySrf", {}, "Copies of objects in rows and columns over a surface, following its normal", "Surfaces",
+            Persona::All, {objs("Objects to array"), pt("Base point"), srfIn("Surface", false), num("Number in U", "4"),
+             num("Number in V", "3")},
+            [](CommandContext& c) {
+              Plane cp = c.cplane();
+              gp_Ax3 from(occ::P(c.point(1)), occ::D(cp.normal()), occ::D(cp.xAxis));
+              for (auto& fr : srf::frameGrid(c.shapes(2)[0], c.integer(3), c.integer(4))) {
+                gp_Ax3 to(occ::P(fr.origin), occ::D(fr.normal), occ::D(fr.xAxis));
+                gp_Trsf t;
+                t.SetDisplacement(from, to);
+                for (auto id : c.objects(0))
+                  c.created.push_back(applyTransform(c, id, geom::transform(named(c.doc(), id), t), trsfMap(t), "arraysrf"));
+              }
+            }});
+    // ---- space warps
+    auto warpEach = [](CommandContext& c, std::size_t input, const srf::Warp& w, bool copy, const char* tag) {
+      for (auto id : c.objects(input)) {
+        Object o = *c.doc().get(id);
+        o.shape = srf::deform(o.shape, w);
+        o.names = nameFresh(o.shape, nextTag(tag));
+        if (copy) {
+          o.id = kNoObject;
+          c.created.push_back(c.doc().add(o));
+        } else {
+          c.doc().replace(id, o);
+          c.created.push_back(id);
+        }
+      }
+    };
+    add(r, {"FlowAlongSrf", {}, "Move objects from one surface onto another, keeping their place and height on it",
+            "Surfaces", Persona::All,
+            {objs("Objects to flow"), srfIn("Base surface", false), srfIn("Target surface", false),
+             choice("Copy", {"No", "Yes"}, "No")},
+            [warpEach](CommandContext& c) {
+              warpEach(c, 0, srf::flowAlongSrfWarp(c.shapes(1)[0], c.shapes(2)[0]), c.text(3) == "Yes", "flowsrf");
+            }});
+    add(r, {"Twist", {}, "Twist objects about an axis, more towards the axis end", "Transform", Persona::All,
+            {objs("Objects to twist"), pt("Start of twist axis"), pt("End of twist axis"), num("Twist angle", "90"),
+             choice("Copy", {"No", "Yes"}, "No")},
+            [warpEach](CommandContext& c) {
+              warpEach(c, 0, srf::twistWarp(c.point(1), c.point(2), c.number(3)), c.text(4) == "Yes", "twist");
+            }});
+    add(r, {"Taper", {}, "Narrow or widen objects along an axis", "Transform", Persona::All,
+            {objs("Objects to taper"), pt("Start of taper axis"), pt("End of taper axis"), num("Start distance", "1"),
+             num("End distance", "0.5"), choice("Copy", {"No", "Yes"}, "No")},
+            [warpEach](CommandContext& c) {
+              if (c.number(3) <= 0) throw GeometryError("the start distance must be more than zero");
+              warpEach(c, 0, srf::taperWarp(c.point(1), c.point(2), c.number(4) / c.number(3)), c.text(5) == "Yes",
+                       "taper");
+            }});
+    add(r, {"Bend", {}, "Bend objects along a spine into an arc of the given angle", "Transform", Persona::All,
+            {objs("Objects to bend"), pt("Start of spine"), pt("End of spine"), num("Bend angle", "90"),
+             choice("Copy", {"No", "Yes"}, "No")},
+            [warpEach](CommandContext& c) {
+              warpEach(c, 0, srf::bendWarp(c.point(1), c.point(2), c.cplane().normal(), c.number(3)),
+                       c.text(4) == "Yes", "bend");
+            }});
+    add(r, {"Flow", {}, "Move objects from a base curve to a target curve, following its bends", "Transform",
+            Persona::All,
+            {objs("Objects to flow"), crv("Base curve", 1, false), crv("Target curve", 1, false),
+             choice("Copy", {"No", "Yes"}, "Yes")},
+            [warpEach](CommandContext& c) {
+              warpEach(c, 0, srf::flowWarp(c.shapes(1)[0], c.shapes(2)[0], c.cplane().normal()), c.text(3) == "Yes",
+                       "flow");
+            }});
     add(r, {"Contour", {}, "Section curves through objects at even spacing", "Surfaces", Persona::All,
             {objs("Objects to contour"), pt("Contour plane base point"), pt("Direction perpendicular to the planes"),
              num("Distance between contours", "10")},
@@ -1420,7 +1745,12 @@ void registerBuiltinCommands(CommandRegistry& r) {
   add(r, {"ChangeLayer", {}, "Move objects to a layer", "General", Persona::All,
           {objs("Objects to move to a layer"), text("Layer name")},
           [](CommandContext& c) {
-            LayerId lid = c.doc().addLayer(c.text(1));
+            // A new layer gets a clear colour of its own; the default light grey vanishes on the grey viewport.
+            static const Color palette[] = {{200, 40, 40}, {30, 110, 200}, {30, 150, 60}, {200, 120, 20},
+                                            {130, 60, 170}, {20, 150, 150}, {160, 100, 60}, {200, 50, 140}};
+            LayerId lid = c.doc().layerByName(c.text(1))
+                              ? c.doc().layerByName(c.text(1))->id
+                              : c.doc().addLayer(c.text(1), palette[c.doc().state().layers.size() % 8]);
             for (auto id : c.objects(0)) {
               Object o = *c.doc().get(id);
               o.layer = lid;

@@ -1,1028 +1,1098 @@
 # Rhino command parity
 
-Build order for matching Rhino. Names come from McNeel's public Rhino 8 command reference (A to ShowRenderMesh read from the page; the rest of S to Z written from memory and still to be checked against that page). Nothing here comes from Rhino's code, help text or icons.
+Build order for matching Rhino. Names come from McNeel's public Rhino 8 command reference (A to ShowRenderMesh read from the Rhino 8 list; ShowRenderMesh to Z read from McNeel's Rhino 7 and Rhino 6 lists, which the reader tool could fetch whole, plus the commands McNeel's "New in Rhino 7" and "New in Rhino 8" pages add in that range. A few late-alphabet commands that Rhino 8 dropped may still be listed). Nothing here comes from Rhino's code, help text or icons.
 
-Status: **has** means Akriti has a command of that name (or a Rhino alias). **partial** means a related Akriti command covers part of it. **lacks** means nothing yet. The last column says how the Akriti command was checked: by hand with the mouse in the running app, run in the app from its command line, by an automated test, or not yet tried. A "has" is not a claim that every Rhino option is there.
+Status: **has** means Akriti has a command of that name (or a Rhino alias). **partial** means a related Akriti command covers part of it. **lacks** means nothing yet. **not applicable** means the command only makes sense inside Rhino itself (its licence, plug-ins, account or website); the note says why, and these are not built. The last column says how the Akriti command was checked: by hand with the mouse in the running app, run in the app from its command line, by an automated test, or not yet tried. A "has" is not a claim that every Rhino option is there.
 
-Totals: 1012 Rhino commands listed. has 118, partial 13, lacks 881.
+Totals: 1075 Rhino commands listed. has 159, partial 13, lacks 880, not applicable 23.
 
-| Priority | has | partial | lacks |
-|---|---|---|---|
-| P1 surfaces | 53 | 0 | 45 |
-| P2 modelling | 49 | 1 | 36 |
-| P3 later | 16 | 12 | 800 |
-
-| Rhino command | Priority | Status | Checked | Note |
+| Group | has | partial | lacks | not applicable |
 |---|---|---|---|---|
-| ApplyCrv | P1 surfaces | lacks |  |  |
-| ArraySrf | P1 surfaces | lacks |  |  |
-| BlendSrf | P1 surfaces | has | tested in app by hand |  |
-| Bridge | P1 surfaces | lacks |  |  |
-| Cap | P1 surfaces | has | not yet tried |  |
-| ChamferSrf | P1 surfaces | has | automated test |  |
-| ChangeDegree | P1 surfaces | has | automated test |  |
-| ConnectSrf | P1 surfaces | lacks |  |  |
-| Contour | P1 surfaces | has | run in the app |  |
-| CreateUVCrv | P1 surfaces | lacks |  |  |
-| CurvatureAnalysis | P1 surfaces | lacks |  |  |
-| CurveThroughSrfControlPt | P1 surfaces | lacks |  |  |
-| DevLoft | P1 surfaces | lacks |  |  |
-| DraftAngleAnalysis | P1 surfaces | lacks |  |  |
-| Drape | P1 surfaces | lacks |  |  |
-| DupBorder | P1 surfaces | has | run in the app |  |
-| DupEdge | P1 surfaces | has | run in the app |  |
-| DupFaceBorder | P1 surfaces | has | automated test |  |
-| EdgeContinuity | P1 surfaces | lacks |  |  |
-| EdgeSrf | P1 surfaces | has | run in the app |  |
-| EMap | P1 surfaces | has | not yet tried |  |
-| EvaluateUVPt | P1 surfaces | lacks |  |  |
-| Explode | P1 surfaces | has | not yet tried |  |
-| ExtendSrf | P1 surfaces | has | run in the app |  |
-| ExtractIsocurve | P1 surfaces | has | run in the app |  |
-| ExtractSrf | P1 surfaces | has | tested in app by hand |  |
-| ExtrudeCrv | P1 surfaces | has | automated test |  |
-| ExtrudeCrvAlongCrv | P1 surfaces | has | not yet tried |  |
-| ExtrudeCrvTapered | P1 surfaces | has | run in the app |  |
-| ExtrudeCrvToPoint | P1 surfaces | has | tested in app by hand |  |
-| ExtrudeSrf | P1 surfaces | has | automated test |  |
-| ExtrudeSrfAlongCrv | P1 surfaces | has | automated test |  |
-| ExtrudeSrfTapered | P1 surfaces | has | automated test |  |
-| ExtrudeSrfToPoint | P1 surfaces | has | automated test |  |
-| FilletSrf | P1 surfaces | has | automated test |  |
-| FilletSrfCrv | P1 surfaces | lacks |  |  |
-| FilletSrfToRail | P1 surfaces | lacks |  |  |
-| Fin | P1 surfaces | has | tested in app by hand |  |
-| FitCurveToSurface | P1 surfaces | lacks |  |  |
-| FitSrf | P1 surfaces | lacks |  |  |
-| FlattenSrf | P1 surfaces | lacks |  |  |
-| Flip | P1 surfaces | has | run in the app |  |
-| FlowAlongSrf | P1 surfaces | lacks |  |  |
-| Heightfield | P1 surfaces | lacks |  |  |
-| InsertEdge | P1 surfaces | lacks |  |  |
-| InsertKnot | P1 surfaces | has | automated test |  |
-| InterpCrvOnSrf | P1 surfaces | has | automated test |  |
-| Intersect | P1 surfaces | has | tested in app by hand |  |
-| IntersectTwoSets | P1 surfaces | has | not yet tried |  |
-| Join | P1 surfaces | has | not yet tried |  |
-| JoinEdge | P1 surfaces | lacks |  |  |
-| Loft | P1 surfaces | has | automated test |  |
-| MakeNonPeriodic | P1 surfaces | lacks |  |  |
-| MakePeriodic | P1 surfaces | lacks |  |  |
-| MatchSrf | P1 surfaces | lacks |  |  |
-| MergeAllEdges | P1 surfaces | lacks |  |  |
-| MergeEdge | P1 surfaces | lacks |  |  |
-| MergeSrf | P1 surfaces | lacks |  |  |
-| MultiPipe | P1 surfaces | lacks |  |  |
-| NetworkSrf | P1 surfaces | has | run in the app |  |
-| OffsetSrf | P1 surfaces | has | not yet tried |  |
-| OrientOnSrf | P1 surfaces | lacks |  |  |
-| Patch | P1 surfaces | has | run in the app |  |
-| Pipe | P1 surfaces | has | not yet tried |  |
-| PlanarSrf | P1 surfaces | has | not yet tried |  |
-| Plane | P1 surfaces | has | run in the app |  |
-| Project | P1 surfaces | has | automated test |  |
-| ProjectToCPlane | P1 surfaces | has | not yet tried |  |
-| Pull | P1 surfaces | has | automated test |  |
-| RailRevolve | P1 surfaces | has | run in the app |  |
-| Rebuild | P1 surfaces | has | run in the app |  |
-| RebuildEdges | P1 surfaces | lacks |  |  |
-| RebuildUV | P1 surfaces | lacks |  |  |
-| RefitTrim | P1 surfaces | lacks |  |  |
-| RemoveKnot | P1 surfaces | lacks |  |  |
-| Reparameterize | P1 surfaces | lacks |  |  |
-| ReplaceEdge | P1 surfaces | lacks |  |  |
-| Revolve | P1 surfaces | has | not yet tried |  |
-| Ribbon | P1 surfaces | has | automated test |  |
-| Section | P1 surfaces | has | not yet tried |  |
-| SetSurfaceTangent | P1 surfaces | lacks |  |  |
-| ShowEdges | P1 surfaces | lacks |  |  |
-| ShrinkTrimmedSrf | P1 surfaces | has | run in the app |  |
-| ShrinkTrimmedSrfToEdge | P1 surfaces | lacks |  |  |
-| Silhouette | P1 surfaces | lacks |  |  |
-| Smash | P1 surfaces | lacks |  |  |
-| Split | P1 surfaces | has | run in the app |  |
-| SplitEdge | P1 surfaces | lacks |  |  |
-| SplitFace | P1 surfaces | lacks |  |  |
-| SrfPt | P1 surfaces | has | run in the app |  |
-| SrfPtGrid | P1 surfaces | lacks |  |  |
-| Sweep1 | P1 surfaces | has | not yet tried |  |
-| Sweep2 | P1 surfaces | has | tested in app by hand |  |
-| Trim | P1 surfaces | has | tested in app by hand |  |
-| UnrollSrf | P1 surfaces | lacks |  |  |
-| Untrim | P1 surfaces | has | run in the app |  |
-| UntrimAll | P1 surfaces | lacks |  |  |
-| Zebra | P1 surfaces | has | tested in app by hand |  |
-| Align | P2 modelling | lacks |  |  |
-| Angle | P2 modelling | lacks |  |  |
-| Arc | P2 modelling | has | run in the app |  |
-| ArcBlend | P2 modelling | lacks |  |  |
-| Area | P2 modelling | has | automated test |  |
-| Array | P2 modelling | has | not yet tried | as ArrayLinear |
-| ArrayCrv | P2 modelling | lacks |  |  |
-| ArrayLinear | P2 modelling | has | not yet tried |  |
-| ArrayPolar | P2 modelling | has | not yet tried |  |
-| Bend | P2 modelling | lacks |  |  |
-| BlendCrv | P2 modelling | lacks |  |  |
-| BlendEdge | P2 modelling | lacks |  |  |
-| Boolean2Objects | P2 modelling | lacks |  |  |
-| BooleanDifference | P2 modelling | has | automated test |  |
-| BooleanIntersection | P2 modelling | has | not yet tried |  |
-| BooleanSplit | P2 modelling | lacks |  |  |
-| BooleanUnion | P2 modelling | has | not yet tried |  |
-| BoundingBox | P2 modelling | has | not yet tried |  |
-| Box | P2 modelling | has | automated test |  |
-| Cage | P2 modelling | lacks |  |  |
-| Catenary | P2 modelling | lacks |  |  |
-| Chamfer | P2 modelling | has | not yet tried | as ChamferEdge |
-| ChamferEdge | P2 modelling | has | not yet tried |  |
-| Circle | P2 modelling | has | run in the app |  |
-| CloseCrv | P2 modelling | lacks |  |  |
-| Cone | P2 modelling | has | not yet tried |  |
-| Conic | P2 modelling | lacks |  |  |
-| Copy | P2 modelling | has | not yet tried |  |
-| CPlane | P2 modelling | has | automated test |  |
-| CreateSolid | P2 modelling | lacks |  |  |
-| Curve | P2 modelling | has | not yet tried |  |
-| CurveBoolean | P2 modelling | lacks |  |  |
-| Cylinder | P2 modelling | has | automated test |  |
-| Dim | P2 modelling | has | automated test |  |
-| DimAligned | P2 modelling | has | automated test |  |
-| DimAngle | P2 modelling | has | automated test |  |
-| DimDiameter | P2 modelling | has | automated test |  |
-| DimRadius | P2 modelling | has | automated test |  |
-| Dir | P2 modelling | lacks |  |  |
-| Distance | P2 modelling | has | not yet tried |  |
-| Divide | P2 modelling | lacks |  |  |
-| Ellipse | P2 modelling | has | not yet tried |  |
-| Ellipsoid | P2 modelling | lacks |  |  |
-| Extend | P2 modelling | has | automated test |  |
-| Fillet | P2 modelling | has | not yet tried | as FilletEdge |
-| FilletEdge | P2 modelling | has | not yet tried |  |
-| FitCrv | P2 modelling | lacks |  |  |
-| Flow | P2 modelling | lacks |  |  |
-| Hatch | P2 modelling | has | automated test |  |
-| Helix | P2 modelling | lacks |  |  |
-| Hyperbola | P2 modelling | lacks |  |  |
-| InterpCrv | P2 modelling | has | run in the app |  |
-| Leader | P2 modelling | has | automated test |  |
-| Length | P2 modelling | has | not yet tried |  |
-| Line | P2 modelling | has | run in the app |  |
-| Lines | P2 modelling | lacks |  |  |
-| Make2D | P2 modelling | has | not yet tried |  |
-| MatchCrvDir | P2 modelling | lacks |  |  |
-| Mirror | P2 modelling | has | not yet tried |  |
-| Move | P2 modelling | has | automated test |  |
-| MoveFace | P2 modelling | lacks |  |  |
-| Offset | P2 modelling | has | not yet tried |  |
-| OffsetCrvOnSrf | P2 modelling | lacks |  |  |
-| Orient | P2 modelling | lacks |  |  |
-| Orient3Pt | P2 modelling | lacks |  |  |
-| Parabola | P2 modelling | lacks |  |  |
-| Point | P2 modelling | has | automated test |  |
-| Points | P2 modelling | lacks |  |  |
-| Polygon | P2 modelling | has | not yet tried |  |
-| Polyline | P2 modelling | has | automated test |  |
-| Pyramid | P2 modelling | lacks |  |  |
-| Rectangle | P2 modelling | has | run in the app |  |
-| Rotate | P2 modelling | has | automated test |  |
-| Rotate3D | P2 modelling | lacks |  |  |
-| Scale | P2 modelling | has | automated test |  |
-| Scale1D | P2 modelling | has | not yet tried |  |
-| Scale2D | P2 modelling | partial |  | Scale (uniform only) |
-| ScaleNU | P2 modelling | lacks |  |  |
-| Shell | P2 modelling | has | not yet tried |  |
-| Sphere | P2 modelling | has | run in the app |  |
-| Spiral | P2 modelling | lacks |  |  |
-| Taper | P2 modelling | lacks |  |  |
-| Text | P2 modelling | has | automated test |  |
-| Torus | P2 modelling | has | not yet tried |  |
-| Twist | P2 modelling | lacks |  |  |
-| Volume | P2 modelling | has | automated test |  |
-| 3DFace | P3 later | lacks |  |  |
-| 3View | P3 later | lacks |  |  |
-| 4View | P3 later | partial |  | four views by default |
-| About | P3 later | lacks |  |  |
-| AcadSchemes | P3 later | lacks |  |  |
-| AddGuide | P3 later | lacks |  |  |
-| AddMissingBlockAttributeKeys | P3 later | lacks |  |  |
-| AddNextU | P3 later | lacks |  |  |
-| AddNextV | P3 later | lacks |  |  |
-| AddNgonsToMesh | P3 later | lacks |  |  |
-| AddObjectsToBlock | P3 later | lacks |  |  |
-| AddPrevU | P3 later | lacks |  |  |
-| AddPrevV | P3 later | lacks |  |  |
-| AddToGroup | P3 later | lacks |  |  |
-| Alerter | P3 later | lacks |  |  |
-| AlignProfiles | P3 later | lacks |  |  |
-| AlignVertices | P3 later | lacks |  |  |
-| ApplyBoxMapping | P3 later | lacks |  |  |
-| ApplyCurves | P3 later | lacks |  |  |
-| ApplyCustomMapping | P3 later | lacks |  |  |
-| ApplyCylindricalMapping | P3 later | lacks |  |  |
-| ApplyMesh | P3 later | lacks |  |  |
-| ApplyMeshUVN | P3 later | lacks |  |  |
-| ApplyOcsMapping | P3 later | lacks |  |  |
-| ApplyPlanarMapping | P3 later | lacks |  |  |
-| ApplySphericalMapping | P3 later | lacks |  |  |
-| ApplySurfaceMapping | P3 later | lacks |  |  |
-| AreaCentroid | P3 later | lacks |  |  |
-| AreaMoments | P3 later | lacks |  |  |
-| ArrayCrvOnSrf | P3 later | lacks |  |  |
-| ArrayHole | P3 later | lacks |  |  |
-| ArrayHolePolar | P3 later | lacks |  |  |
-| Arrowhead | P3 later | lacks |  |  |
-| AssignBlankTexture | P3 later | lacks |  |  |
-| AttachGHSData | P3 later | lacks |  |  |
-| Audit | P3 later | lacks |  |  |
-| Audit3dmFile | P3 later | lacks |  |  |
-| AutoAlignCPlane | P3 later | lacks |  |  |
-| AutomaticSubDFromMesh | P3 later | lacks |  |  |
-| Autosave | P3 later | lacks |  |  |
-| BackgroundBitmap | P3 later | lacks |  |  |
-| Bake | P3 later | lacks |  |  |
-| BakeMapping | P3 later | lacks |  |  |
-| BatchRenderNamedViews | P3 later | lacks |  |  |
-| Bevel | P3 later | lacks |  |  |
-| Blend | P3 later | lacks |  |  |
-| Block | P3 later | lacks |  |  |
-| BlockEdit | P3 later | lacks |  |  |
-| BlockManager | P3 later | lacks |  |  |
-| BlockResetScale | P3 later | lacks |  |  |
-| Boss | P3 later | lacks |  |  |
-| Bounce | P3 later | lacks |  |  |
-| BoxEdit | P3 later | lacks |  |  |
-| BringForward | P3 later | lacks |  |  |
-| BringToFront | P3 later | lacks |  |  |
-| BringViewportToTop | P3 later | lacks |  |  |
-| CageEdit | P3 later | lacks |  |  |
-| Calc | P3 later | lacks |  |  |
-| CalcRPN | P3 later | lacks |  |  |
-| Camera | P3 later | lacks |  |  |
-| Cancel | P3 later | lacks |  |  |
-| Centermark | P3 later | lacks |  |  |
-| ChangeLayer | P3 later | has | not yet tried |  |
-| ChangeSpace | P3 later | lacks |  |  |
-| ChangeToCurrentLayer | P3 later | lacks |  |  |
-| Check | P3 later | lacks |  |  |
-| CheckInLicense | P3 later | lacks |  |  |
-| CheckNewObjects | P3 later | lacks |  |  |
-| CheckOutLicense | P3 later | lacks |  |  |
-| Clash | P3 later | lacks |  |  |
-| ClearAllMeshes | P3 later | lacks |  |  |
-| ClearAllObjectDisplayModes | P3 later | lacks |  |  |
-| ClearAnalysisMeshes | P3 later | lacks |  |  |
-| ClearClippingSections | P3 later | lacks |  |  |
-| ClearDrawOrder | P3 later | lacks |  |  |
-| ClearUndo | P3 later | lacks |  |  |
-| ClippingDrawings | P3 later | lacks |  |  |
-| ClippingPlane | P3 later | lacks |  |  |
-| ClippingPlaneProperties | P3 later | lacks |  |  |
-| ClippingSections | P3 later | lacks |  |  |
-| CloseRenderWindow | P3 later | lacks |  |  |
-| ClosestPt | P3 later | lacks |  |  |
-| CloseViewport | P3 later | lacks |  |  |
-| CollapseMeshEdge | P3 later | lacks |  |  |
-| CollapseMeshFace | P3 later | lacks |  |  |
-| CollapseMeshFacesByArea | P3 later | lacks |  |  |
-| CollapseMeshFacesByAspectRatio | P3 later | lacks |  |  |
-| CollapseMeshFacesByEdgeLength | P3 later | lacks |  |  |
-| CollapseMeshVertex | P3 later | lacks |  |  |
-| CommandHelp | P3 later | lacks |  |  |
-| CommandHistory | P3 later | lacks |  |  |
-| CommandList | P3 later | lacks |  |  |
-| CommandPrompt | P3 later | lacks |  |  |
-| Commands | P3 later | lacks |  |  |
-| ComputeVertexColors | P3 later | lacks |  |  |
-| Connect | P3 later | lacks |  |  |
-| Containers | P3 later | lacks |  |  |
-| ContentFilter | P3 later | lacks |  |  |
-| ContinueCurve | P3 later | lacks |  |  |
-| ContinueInterpCrv | P3 later | lacks |  |  |
-| Convert | P3 later | lacks |  |  |
-| ConvertDots | P3 later | lacks |  |  |
-| ConvertExtrusion | P3 later | lacks |  |  |
-| ConvertTextToBlockAttribute | P3 later | lacks |  |  |
-| ConvertToBeziers | P3 later | lacks |  |  |
-| ConvertToSingleSpans | P3 later | lacks |  |  |
-| CopyCPlaneSettingsToAll | P3 later | lacks |  |  |
-| CopyCPlaneToAll | P3 later | lacks |  |  |
-| CopyHole | P3 later | lacks |  |  |
-| CopyLayout | P3 later | lacks |  |  |
-| CopyLinkedBlockDefinition | P3 later | lacks |  |  |
-| CopyRenderWindowToClipboard | P3 later | lacks |  |  |
-| CopyToClipboard | P3 later | lacks |  |  |
-| CopyToLayer | P3 later | lacks |  |  |
-| CopyViewportToDetail | P3 later | lacks |  |  |
-| Crease | P3 later | lacks |  |  |
-| CreaseSplitting | P3 later | lacks |  |  |
-| CreateRegions | P3 later | lacks |  |  |
-| CreateUniqueBlock | P3 later | lacks |  |  |
-| Crv2View | P3 later | lacks |  |  |
-| CrvDeviation | P3 later | lacks |  |  |
-| CrvEnd | P3 later | lacks |  |  |
-| CrvSeam | P3 later | lacks |  |  |
-| CrvStart | P3 later | lacks |  |  |
-| CSec | P3 later | lacks |  |  |
-| CullControlPolygon | P3 later | lacks |  |  |
-| CullDegenerateMeshFaces | P3 later | lacks |  |  |
-| Curvature | P3 later | lacks |  |  |
-| CurvatureAnalysisOff | P3 later | lacks |  |  |
-| CurvatureGraph | P3 later | lacks |  |  |
-| CurvatureGraphOff | P3 later | lacks |  |  |
-| CurveThroughPolyline | P3 later | lacks |  |  |
-| CurveThroughPt | P3 later | lacks |  |  |
-| Cut | P3 later | lacks |  |  |
-| CutPlane | P3 later | lacks |  |  |
-| CutVolume | P3 later | lacks |  |  |
-| DecimalPoint | P3 later | lacks |  |  |
-| Delete | P3 later | has | not yet tried |  |
-| DeleteFaces | P3 later | lacks |  |  |
-| DeleteMeshNgons | P3 later | lacks |  |  |
-| DeleteSubCrv | P3 later | lacks |  |  |
-| Detail | P3 later | lacks |  |  |
-| Diameter | P3 later | lacks |  |  |
-| DigBeep | P3 later | lacks |  |  |
-| DigCalibrate | P3 later | lacks |  |  |
-| DigCamera | P3 later | lacks |  |  |
-| DigClick | P3 later | lacks |  |  |
-| DigDisconnect | P3 later | lacks |  |  |
-| Digitize | P3 later | lacks |  |  |
-| DigLine | P3 later | lacks |  |  |
-| DigPause | P3 later | lacks |  |  |
-| DigScale | P3 later | lacks |  |  |
-| DigSection | P3 later | lacks |  |  |
-| DigSketch | P3 later | lacks |  |  |
-| DimArea | P3 later | lacks |  |  |
-| DimCreaseAngle | P3 later | lacks |  |  |
-| DimCurveLength | P3 later | lacks |  |  |
-| DimOrdinate | P3 later | lacks |  |  |
-| DimRecenterText | P3 later | lacks |  |  |
-| DimRotated | P3 later | lacks |  |  |
-| DimVolume | P3 later | lacks |  |  |
-| DirectionalLight | P3 later | lacks |  |  |
-| DisableClippingPlane | P3 later | lacks |  |  |
-| DisableOsnap | P3 later | lacks |  |  |
-| DisplayCommandPrompt | P3 later | lacks |  |  |
-| DisplayProperties | P3 later | lacks |  |  |
-| Distribute | P3 later | lacks |  |  |
-| DivideAlongCreases | P3 later | lacks |  |  |
-| DocumentProperties | P3 later | lacks |  |  |
-| DocumentPropertiesPage | P3 later | lacks |  |  |
-| DocumentText | P3 later | lacks |  |  |
-| DollyZoom | P3 later | lacks |  |  |
-| Domain | P3 later | lacks |  |  |
-| Dot | P3 later | lacks |  |  |
-| DownloadLibraryTextures | P3 later | lacks |  |  |
-| DraftAngleAnalysisOff | P3 later | lacks |  |  |
-| DraftAnglePoint | P3 later | lacks |  |  |
-| DragCopy | P3 later | lacks |  |  |
-| DragMode | P3 later | lacks |  |  |
-| DragStrength | P3 later | lacks |  |  |
-| DrapePt | P3 later | lacks |  |  |
-| DupAnnotationStyle | P3 later | lacks |  |  |
-| DupLayer | P3 later | lacks |  |  |
-| DupMeshEdge | P3 later | lacks |  |  |
-| DupMeshHoleBoundary | P3 later | lacks |  |  |
-| EarthAnchorPoint | P3 later | lacks |  |  |
-| Echo | P3 later | lacks |  |  |
-| EditClippingDrawings | P3 later | lacks |  |  |
-| EditLightByHighlight | P3 later | lacks |  |  |
-| EditLightByLooking | P3 later | lacks |  |  |
-| EditPtOn | P3 later | lacks |  |  |
-| EditPythonScript | P3 later | lacks |  |  |
-| EditScript | P3 later | lacks |  |  |
-| EMapOff | P3 later | has | not yet tried |  |
-| EnableClippingPlane | P3 later | lacks |  |  |
-| EndBulge | P3 later | lacks |  |  |
-| Enter | P3 later | lacks |  |  |
-| EnterEnd | P3 later | lacks |  |  |
-| Environments | P3 later | lacks |  |  |
-| EvaluatePt | P3 later | lacks |  |  |
-| Exit | P3 later | lacks |  |  |
-| ExplodeBlock | P3 later | lacks |  |  |
-| Export | P3 later | partial |  | File > Export |
-| ExportBitmaps | P3 later | lacks |  |  |
-| ExportClippingDrawings | P3 later | lacks |  |  |
-| ExportClippingSectionInfo | P3 later | lacks |  |  |
-| ExportLinkedBlocks | P3 later | lacks |  |  |
-| ExportRuiFile | P3 later | lacks |  |  |
-| ExportWithOrigin | P3 later | lacks |  |  |
-| ExtendCrvOnSrf | P3 later | lacks |  |  |
-| ExtendDynamic | P3 later | lacks |  |  |
-| ExtractAnalysisMesh | P3 later | lacks |  |  |
-| ExtractBadSrf | P3 later | lacks |  |  |
-| ExtractClippingSections | P3 later | lacks |  |  |
-| ExtractClippingSlices | P3 later | lacks |  |  |
-| ExtractConnectedMeshFaces | P3 later | lacks |  |  |
-| ExtractControlPolygon | P3 later | lacks |  |  |
-| ExtractCurvatureGraph | P3 later | lacks |  |  |
-| ExtractCustomMappingObject | P3 later | lacks |  |  |
-| ExtractDuplicateMeshFaces | P3 later | lacks |  |  |
-| ExtractLineTypeSegments | P3 later | lacks |  |  |
-| ExtractMeshEdges | P3 later | lacks |  |  |
-| ExtractMeshFaces | P3 later | lacks |  |  |
-| ExtractMeshFacesByArea | P3 later | lacks |  |  |
-| ExtractMeshFacesByAspectRatio | P3 later | lacks |  |  |
-| ExtractMeshFacesByDraftAngle | P3 later | lacks |  |  |
-| ExtractMeshFacesByEdgeLength | P3 later | lacks |  |  |
-| ExtractMeshPart | P3 later | lacks |  |  |
-| ExtractNonManifoldMeshEdges | P3 later | lacks |  |  |
-| ExtractOriginalCaptives | P3 later | lacks |  |  |
-| ExtractPipedCurve | P3 later | lacks |  |  |
-| ExtractPt | P3 later | lacks |  |  |
-| ExtractRenderMesh | P3 later | lacks |  |  |
-| ExtractSubCrv | P3 later | lacks |  |  |
-| ExtractUVMesh | P3 later | lacks |  |  |
-| ExtractWireframe | P3 later | lacks |  |  |
-| ExtrudeMesh | P3 later | lacks |  |  |
-| ExtrudeSubD | P3 later | lacks |  |  |
-| Fair | P3 later | lacks |  |  |
-| FileExplorer | P3 later | lacks |  |  |
-| Fill | P3 later | lacks |  |  |
-| FilletCorners | P3 later | lacks |  |  |
-| FillMeshHole | P3 later | lacks |  |  |
-| FillMeshHoles | P3 later | lacks |  |  |
-| FindText | P3 later | lacks |  |  |
-| FixedLengthCrvEdit | P3 later | lacks |  |  |
-| FlatShade | P3 later | lacks |  |  |
-| FoldFace | P3 later | lacks |  |  |
-| Fullscreen | P3 later | lacks |  |  |
-| GCon | P3 later | lacks |  |  |
-| GetDocumentUserText | P3 later | lacks |  |  |
-| GetIssueState | P3 later | lacks |  |  |
-| GetUserText | P3 later | lacks |  |  |
-| GradientView | P3 later | lacks |  |  |
-| Grasshopper | P3 later | partial |  | own node editor (Nodes button) |
-| GrasshopperDeveloperSettings | P3 later | lacks |  |  |
-| GrasshopperFolders | P3 later | lacks |  |  |
-| GrasshopperGetSDKDocumentation | P3 later | lacks |  |  |
-| GrasshopperIgnorePlugin | P3 later | lacks |  |  |
-| GrasshopperLoadOneByOne | P3 later | lacks |  |  |
-| GrasshopperPlayer | P3 later | lacks |  |  |
-| GrasshopperPluginList | P3 later | lacks |  |  |
-| Grid | P3 later | lacks |  |  |
-| GroundPlane | P3 later | lacks |  |  |
-| Group | P3 later | lacks |  |  |
-| Gumball | P3 later | partial |  | gumball move/rotate only |
-| GumballAlignment | P3 later | lacks |  |  |
-| GumballAutoReset | P3 later | lacks |  |  |
-| GumballDynamicRelocate | P3 later | lacks |  |  |
-| GumballRelocate | P3 later | lacks |  |  |
-| GumballReset | P3 later | lacks |  |  |
-| GumballScaleMode | P3 later | lacks |  |  |
-| GumballSettings | P3 later | lacks |  |  |
-| HandleCurve | P3 later | lacks |  |  |
-| HatchBase | P3 later | lacks |  |  |
-| HatchScale | P3 later | lacks |  |  |
-| HBar | P3 later | lacks |  |  |
-| Help | P3 later | lacks |  |  |
-| Hide | P3 later | lacks |  |  |
-| HideInDetail | P3 later | lacks |  |  |
-| HideLayersInDetail | P3 later | lacks |  |  |
-| HidePt | P3 later | lacks |  |  |
-| HideRenderMesh | P3 later | lacks |  |  |
-| HideSwap | P3 later | lacks |  |  |
-| HighlightObjectLayers | P3 later | lacks |  |  |
-| History | P3 later | lacks |  |  |
-| HistoryPurge | P3 later | lacks |  |  |
-| HistoryUpdate | P3 later | lacks |  |  |
-| Hydrostatics | P3 later | lacks |  |  |
-| Hyperlink | P3 later | lacks |  |  |
-| IgesImportOptions | P3 later | lacks |  |  |
-| IGESStudy | P3 later | lacks |  |  |
-| Import | P3 later | partial |  | File > Import |
-| ImportAnnotationStyles | P3 later | lacks |  |  |
-| ImportLayout | P3 later | lacks |  |  |
-| IncrementalSave | P3 later | lacks |  |  |
-| InfinitePlane | P3 later | lacks |  |  |
-| Insert | P3 later | lacks |  |  |
-| InsertControlPoint | P3 later | lacks |  |  |
-| InsertEditPoint | P3 later | lacks |  |  |
-| InsertKink | P3 later | lacks |  |  |
-| InsertLineIntoCrv | P3 later | lacks |  |  |
-| InsertPoint | P3 later | lacks |  |  |
-| Inset | P3 later | lacks |  |  |
-| IntersectSelf | P3 later | lacks |  |  |
-| Invert | P3 later | lacks |  |  |
-| InvertPt | P3 later | lacks |  |  |
-| Isolate | P3 later | lacks |  |  |
-| IsolateLock | P3 later | lacks |  |  |
-| Isometric | P3 later | lacks |  |  |
-| JoinCopy | P3 later | lacks |  |  |
-| Lasso | P3 later | lacks |  |  |
-| Layer | P3 later | has | automated test |  |
-| LayerBook | P3 later | lacks |  |  |
-| LayerStateManager | P3 later | lacks |  |  |
-| Layout | P3 later | lacks |  |  |
-| LayoutProperties | P3 later | lacks |  |  |
-| Layouts | P3 later | lacks |  |  |
-| Libraries | P3 later | lacks |  |  |
-| Lights | P3 later | lacks |  |  |
-| LimitReferenceModel | P3 later | lacks |  |  |
-| LinearLight | P3 later | lacks |  |  |
-| LineThroughPt | P3 later | lacks |  |  |
-| LinetypeDisplay | P3 later | lacks |  |  |
-| Linetypes | P3 later | lacks |  |  |
-| List | P3 later | lacks |  |  |
-| LoadScript | P3 later | lacks |  |  |
-| Lock | P3 later | lacks |  |  |
-| LockSwap | P3 later | lacks |  |  |
-| LockViewport | P3 later | lacks |  |  |
-| Login | P3 later | lacks |  |  |
-| Logout | P3 later | lacks |  |  |
-| MacroEditor | P3 later | lacks |  |  |
-| Macros | P3 later | lacks |  |  |
-| Maelstrom | P3 later | lacks |  |  |
-| MakeHole | P3 later | lacks |  |  |
-| MakeSubDFriendly | P3 later | lacks |  |  |
-| MakeUniform | P3 later | lacks |  |  |
-| MakeUniformUV | P3 later | lacks |  |  |
-| MappingWidget | P3 later | lacks |  |  |
-| MappingWidgetOff | P3 later | lacks |  |  |
-| MarkFoci | P3 later | lacks |  |  |
-| Match | P3 later | lacks |  |  |
-| MatchAnnotation | P3 later | lacks |  |  |
-| MatchLayer | P3 later | lacks |  |  |
-| MatchMapping | P3 later | lacks |  |  |
-| MatchMeshEdge | P3 later | lacks |  |  |
-| MatchProperties | P3 later | lacks |  |  |
-| Materials | P3 later | has | not yet tried |  |
-| Maximize | P3 later | lacks |  |  |
-| MaxViewport | P3 later | lacks |  |  |
-| Menus | P3 later | lacks |  |  |
-| Merge2MeshFaces | P3 later | lacks |  |  |
-| MergeAllCoplanarFaces | P3 later | lacks |  |  |
-| MergeCoplanarFace | P3 later | lacks |  |  |
-| MergeCrv | P3 later | lacks |  |  |
-| MergeFaces | P3 later | lacks |  |  |
-| Mesh | P3 later | lacks |  |  |
-| MeshBooleanDifference | P3 later | lacks |  |  |
-| MeshBooleanIntersection | P3 later | lacks |  |  |
-| MeshBooleanSplit | P3 later | lacks |  |  |
-| MeshBooleanUnion | P3 later | lacks |  |  |
-| MeshBox | P3 later | lacks |  |  |
-| MeshCone | P3 later | lacks |  |  |
-| MeshCylinder | P3 later | lacks |  |  |
-| MeshEllipsoid | P3 later | lacks |  |  |
-| MeshFromLines | P3 later | lacks |  |  |
-| MeshFromPoints | P3 later | lacks |  |  |
-| MeshIntersect | P3 later | lacks |  |  |
-| MeshOutline | P3 later | lacks |  |  |
-| MeshPatch | P3 later | lacks |  |  |
-| MeshPlane | P3 later | lacks |  |  |
-| MeshPolyline | P3 later | lacks |  |  |
-| MeshRepair | P3 later | lacks |  |  |
-| MeshSelfIntersect | P3 later | lacks |  |  |
-| MeshSphere | P3 later | lacks |  |  |
-| MeshSplit | P3 later | lacks |  |  |
-| MeshToNURB | P3 later | lacks |  |  |
-| MeshTorus | P3 later | lacks |  |  |
-| MeshTrim | P3 later | lacks |  |  |
-| MeshTruncatedCone | P3 later | lacks |  |  |
-| MigratePlugins | P3 later | lacks |  |  |
-| Minimize | P3 later | lacks |  |  |
-| MirrorHole | P3 later | lacks |  |  |
-| ModelBasepoint | P3 later | lacks |  |  |
-| ModifyRadius | P3 later | lacks |  |  |
-| MoveCrv | P3 later | lacks |  |  |
-| MoveEdge | P3 later | lacks |  |  |
-| MoveExtractedIsocurve | P3 later | lacks |  |  |
-| MoveHole | P3 later | lacks |  |  |
-| MoveTargetToObjects | P3 later | lacks |  |  |
-| MoveUntrimmedEdge | P3 later | lacks |  |  |
-| MoveUntrimmedFace | P3 later | lacks |  |  |
-| MoveUVN | P3 later | lacks |  |  |
-| MPlane | P3 later | lacks |  |  |
-| MultiPause | P3 later | lacks |  |  |
-| NamedCPlane | P3 later | partial |  | CPlane presets only |
-| NamedPosition | P3 later | lacks |  |  |
-| NamedSelections | P3 later | lacks |  |  |
-| NamedView | P3 later | lacks |  |  |
-| NestedClippingDrawing | P3 later | lacks |  |  |
-| New | P3 later | partial |  | File > New |
-| NewFloatingViewport | P3 later | lacks |  |  |
-| NewViewport | P3 later | lacks |  |  |
-| NextOrthoViewport | P3 later | lacks |  |  |
-| NextPerspectiveViewport | P3 later | lacks |  |  |
-| NextU | P3 later | lacks |  |  |
-| NextV | P3 later | lacks |  |  |
-| NextViewport | P3 later | lacks |  |  |
-| NextViewportToTop | P3 later | lacks |  |  |
-| NoEcho | P3 later | lacks |  |  |
-| NonmanifoldMerge | P3 later | lacks |  |  |
-| Notes | P3 later | lacks |  |  |
-| Notifications | P3 later | lacks |  |  |
-| OffsetMesh | P3 later | lacks |  |  |
-| OffsetMultiple | P3 later | lacks |  |  |
-| OffsetNormal | P3 later | lacks |  |  |
-| OffsetSubD | P3 later | lacks |  |  |
-| OneLayerOff | P3 later | lacks |  |  |
-| OneLayerOn | P3 later | lacks |  |  |
-| OneView | P3 later | partial |  | One view button |
-| Open | P3 later | partial |  | File > Open |
-| OpenURL | P3 later | lacks |  |  |
-| Options | P3 later | lacks |  |  |
-| OptionsExport | P3 later | lacks |  |  |
-| OptionsImport | P3 later | lacks |  |  |
-| OptionsPage | P3 later | lacks |  |  |
-| OrientCameraToSrf | P3 later | lacks |  |  |
-| OrientCrvToEdge | P3 later | lacks |  |  |
-| OrientOnCrv | P3 later | lacks |  |  |
-| Ortho | P3 later | lacks |  |  |
-| OrthoAngle | P3 later | lacks |  |  |
-| OrthoSnapToCPlaneZ | P3 later | lacks |  |  |
-| Osnap | P3 later | lacks |  |  |
-| PackageManager | P3 later | lacks |  |  |
-| PackSubDFaces | P3 later | lacks |  |  |
-| PackTextures | P3 later | lacks |  |  |
-| Pan | P3 later | lacks |  |  |
-| Parabola3Pt | P3 later | lacks |  |  |
-| Paraboloid | P3 later | lacks |  |  |
-| Paste | P3 later | lacks |  |  |
-| PatchSingleFace | P3 later | lacks |  |  |
-| Pause | P3 later | lacks |  |  |
-| PerspectiveAngle | P3 later | lacks |  |  |
-| PerspectiveMatch | P3 later | lacks |  |  |
-| Picture | P3 later | lacks |  |  |
-| PlaceHole | P3 later | lacks |  |  |
-| Plan | P3 later | lacks |  |  |
-| Planar | P3 later | lacks |  |  |
-| PlanarDifference | P3 later | lacks |  |  |
-| PlanarIntersection | P3 later | lacks |  |  |
-| PlanarMesh | P3 later | lacks |  |  |
-| PlanarUnion | P3 later | lacks |  |  |
-| PlaneThroughPt | P3 later | lacks |  |  |
-| PlayAnimation | P3 later | lacks |  |  |
-| PlugInManager | P3 later | lacks |  |  |
-| PointCloud | P3 later | lacks |  |  |
-| PointCloudContour | P3 later | lacks |  |  |
-| PointCloudSection | P3 later | lacks |  |  |
-| PointDeviation | P3 later | lacks |  |  |
-| PointGrid | P3 later | lacks |  |  |
-| PointLight | P3 later | lacks |  |  |
-| PointsFromUV | P3 later | lacks |  |  |
-| PointsOff | P3 later | has | not yet tried |  |
-| PointsOn | P3 later | has | tested in app by hand |  |
-| PolygonCount | P3 later | lacks |  |  |
-| PolylineOnMesh | P3 later | lacks |  |  |
-| PopupMenu | P3 later | lacks |  |  |
-| PopupPopular | P3 later | lacks |  |  |
-| PopupToolbar | P3 later | lacks |  |  |
-| PrevU | P3 later | lacks |  |  |
-| PrevV | P3 later | lacks |  |  |
-| PrevViewport | P3 later | lacks |  |  |
-| Print | P3 later | lacks |  |  |
-| PrintDisplay | P3 later | lacks |  |  |
-| ProjectOsnap | P3 later | lacks |  |  |
-| Properties | P3 later | partial |  | Properties panel |
-| PropertiesPage | P3 later | lacks |  |  |
-| PtOffSelected | P3 later | lacks |  |  |
-| Purge | P3 later | lacks |  |  |
-| PurgeRefObjects | P3 later | lacks |  |  |
-| PushPull | P3 later | lacks |  |  |
-| PushViewportToBack | P3 later | lacks |  |  |
-| QuadrangulateMesh | P3 later | lacks |  |  |
-| QuadRemesh | P3 later | lacks |  |  |
-| Radiate | P3 later | lacks |  |  |
-| RadiateFind | P3 later | lacks |  |  |
-| Radius | P3 later | lacks |  |  |
-| ReadCommandFile | P3 later | lacks |  |  |
-| ReadEveryIGESEntity | P3 later | lacks |  |  |
-| ReadViewportsFromFile | P3 later | lacks |  |  |
-| RebuildCrvNonUniform | P3 later | lacks |  |  |
-| RebuildMesh | P3 later | lacks |  |  |
-| RebuildMeshNormals | P3 later | lacks |  |  |
-| RecordAnimation | P3 later | lacks |  |  |
-| RectangularLight | P3 later | lacks |  |  |
-| Redo | P3 later | has | not yet tried |  |
-| RedoMultiple | P3 later | lacks |  |  |
-| RedoView | P3 later | lacks |  |  |
-| ReduceMesh | P3 later | lacks |  |  |
-| ReducePointCloud | P3 later | lacks |  |  |
-| ReducePolyline | P3 later | lacks |  |  |
-| Reflect | P3 later | lacks |  |  |
-| RefreshAllTextures | P3 later | lacks |  |  |
-| RefreshShade | P3 later | lacks |  |  |
-| ReleaseFromCage | P3 later | lacks |  |  |
-| RemapCPlane | P3 later | lacks |  |  |
-| RememberCopyOptions | P3 later | lacks |  |  |
-| RemoveAllNakedMicroEdges | P3 later | lacks |  |  |
-| RemoveControlPoint | P3 later | lacks |  |  |
-| RemoveCrease | P3 later | lacks |  |  |
-| RemoveFromGroup | P3 later | lacks |  |  |
-| RemoveGuide | P3 later | lacks |  |  |
-| RemoveMappingChannel | P3 later | lacks |  |  |
-| RemoveMultiKnot | P3 later | lacks |  |  |
-| RemovePerFaceColors | P3 later | lacks |  |  |
-| RemoveSymmetry | P3 later | lacks |  |  |
-| Render | P3 later | lacks |  |  |
-| RenderArctic | P3 later | lacks |  |  |
-| RenderAssignMaterialToLayer | P3 later | lacks |  |  |
-| RenderAssignMaterialToLayersOfObjects | P3 later | lacks |  |  |
-| RenderAssignMaterialToObjects | P3 later | lacks |  |  |
-| RenderBlowup | P3 later | lacks |  |  |
-| Rendering | P3 later | lacks |  |  |
-| RenderInWindow | P3 later | lacks |  |  |
-| RenderMergeIdenticalMaterials | P3 later | lacks |  |  |
-| RenderOpenLastRendering | P3 later | lacks |  |  |
-| RenderOpenRenderImage | P3 later | lacks |  |  |
-| RenderPreview | P3 later | lacks |  |  |
-| RenderPreviewInWindow | P3 later | lacks |  |  |
-| RenderPreviewWindow | P3 later | lacks |  |  |
-| RenderReportImageFiles | P3 later | lacks |  |  |
-| RenderReportMissingImageFiles | P3 later | lacks |  |  |
-| RenderWindow | P3 later | lacks |  |  |
-| RepairSubD | P3 later | lacks |  |  |
-| Repeat | P3 later | lacks |  |  |
-| ReplaceBlock | P3 later | lacks |  |  |
-| Rescue3dmFile | P3 later | lacks |  |  |
-| RescueBlockOrphans | P3 later | lacks |  |  |
-| Reset | P3 later | lacks |  |  |
-| ResetMessageBoxes | P3 later | lacks |  |  |
-| Restore | P3 later | lacks |  |  |
-| RevCloud | P3 later | lacks |  |  |
-| Revert | P3 later | lacks |  |  |
-| RevolvedHole | P3 later | lacks |  |  |
-| Rib | P3 later | lacks |  |  |
-| RibbonOffset | P3 later | lacks |  |  |
-| RLeaderEdit | P3 later | lacks |  |  |
-| RotateCamera | P3 later | lacks |  |  |
-| RotateHole | P3 later | lacks |  |  |
-| RotateView | P3 later | lacks |  |  |
-| RoundHole | P3 later | lacks |  |  |
-| RTextEdit | P3 later | lacks |  |  |
-| Run | P3 later | lacks |  |  |
-| RunPythonScript | P3 later | lacks |  |  |
-| RunScript | P3 later | lacks |  |  |
-| Save | P3 later | partial |  | File > Save |
-| SaveACopy | P3 later | lacks |  |  |
-| SaveAs | P3 later | partial |  | File > Save As |
-| SaveAsTemplate | P3 later | lacks |  |  |
-| SaveClippingSectionCPlanes | P3 later | lacks |  |  |
-| SaveClippingSectionViews | P3 later | lacks |  |  |
-| SaveRenderWindowAs | P3 later | lacks |  |  |
-| SaveSmall | P3 later | lacks |  |  |
-| SaveWindowLayout | P3 later | lacks |  |  |
-| ScaleByPlane | P3 later | lacks |  |  |
-| ScalePositions | P3 later | lacks |  |  |
-| ScaleTextHeight | P3 later | lacks |  |  |
-| ScreenCaptureToClipboard | P3 later | lacks |  |  |
-| ScreenCaptureToFile | P3 later | lacks |  |  |
-| ScriptEditor | P3 later | lacks |  |  |
-| SelAll | P3 later | has | not yet tried |  |
-| SelAnnotationStyle | P3 later | lacks |  |  |
-| SelBadObjects | P3 later | lacks |  |  |
-| SelBlockInstance | P3 later | lacks |  |  |
-| SelBlockInstanceNamed | P3 later | lacks |  |  |
-| SelBoundary | P3 later | lacks |  |  |
-| SelBox | P3 later | lacks |  |  |
-| SelBrush | P3 later | lacks |  |  |
-| SelBrushPoints | P3 later | lacks |  |  |
-| SelCaptives | P3 later | lacks |  |  |
-| SelChain | P3 later | lacks |  |  |
-| SelChildren | P3 later | lacks |  |  |
-| SelCircular | P3 later | lacks |  |  |
-| SelClippingPlane | P3 later | lacks |  |  |
-| SelClippingPlaneInViewport | P3 later | lacks |  |  |
-| SelClosedCrv | P3 later | lacks |  |  |
-| SelClosedMesh | P3 later | lacks |  |  |
-| SelClosedPolysrf | P3 later | lacks |  |  |
-| SelClosedSrf | P3 later | lacks |  |  |
-| SelClosedSubD | P3 later | lacks |  |  |
-| SelColor | P3 later | lacks |  |  |
-| SelConnected | P3 later | lacks |  |  |
-| SelConnectedMeshFaces | P3 later | lacks |  |  |
-| SelControlPoint | P3 later | lacks |  |  |
-| SelControlPointRegion | P3 later | lacks |  |  |
-| SelControls | P3 later | lacks |  |  |
-| SelCrossing | P3 later | lacks |  |  |
-| SelCrv | P3 later | lacks |  |  |
-| SelDetail | P3 later | lacks |  |  |
-| SelDim | P3 later | lacks |  |  |
-| SelDimAngular | P3 later | lacks |  |  |
-| SelDimCentermark | P3 later | lacks |  |  |
-| SelDimLinear | P3 later | lacks |  |  |
-| SelDimOrdinate | P3 later | lacks |  |  |
-| SelDimOverride | P3 later | lacks |  |  |
-| SelDimRadial | P3 later | lacks |  |  |
-| SelDimTextOverride | P3 later | lacks |  |  |
-| SelDot | P3 later | lacks |  |  |
-| SelDup | P3 later | lacks |  |  |
-| SelDupAll | P3 later | lacks |  |  |
-| Select | P3 later | lacks |  |  |
-| SelectionFilter | P3 later | lacks |  |  |
-| SelectionFilterEdges | P3 later | lacks |  |  |
-| SelectionFilterEnable | P3 later | lacks |  |  |
-| SelectionFilterFaces | P3 later | lacks |  |  |
-| SelectionFilterNone | P3 later | lacks |  |  |
-| SelectionFilterToggle | P3 later | lacks |  |  |
-| SelectionFilterVertices | P3 later | lacks |  |  |
-| SelEdgeLoop | P3 later | lacks |  |  |
-| SelEdgeRing | P3 later | lacks |  |  |
-| SelExtrusion | P3 later | lacks |  |  |
-| SelFaceLoop | P3 later | lacks |  |  |
-| SelFacesToBoundary | P3 later | lacks |  |  |
-| SelFence | P3 later | lacks |  |  |
-| SelFontUse | P3 later | lacks |  |  |
-| SelGroup | P3 later | lacks |  |  |
-| SelHatch | P3 later | lacks |  |  |
-| SelID | P3 later | lacks |  |  |
-| SelKey | P3 later | lacks |  |  |
-| SelKeyValue | P3 later | lacks |  |  |
-| SelLast | P3 later | lacks |  |  |
-| SelLayer | P3 later | lacks |  |  |
-| SelLayerNumber | P3 later | lacks |  |  |
-| SelLeader | P3 later | lacks |  |  |
-| SelLight | P3 later | lacks |  |  |
-| SelLine | P3 later | lacks |  |  |
-| SelLinetype | P3 later | lacks |  |  |
-| SelMappingWidget | P3 later | lacks |  |  |
-| SelMaterialName | P3 later | lacks |  |  |
-| SelMesh | P3 later | lacks |  |  |
-| SelMeshEdges | P3 later | lacks |  |  |
-| SelMeshFacesByArea | P3 later | lacks |  |  |
-| SelMeshFacesByAspectRatio | P3 later | lacks |  |  |
-| SelMeshFacesByDraftAngle | P3 later | lacks |  |  |
-| SelMeshFacesByEdgeLength | P3 later | lacks |  |  |
-| SelMeshPart | P3 later | lacks |  |  |
-| SelMirroredBlocks | P3 later | lacks |  |  |
-| SelNakedMeshEdgePt | P3 later | lacks |  |  |
-| SelName | P3 later | lacks |  |  |
-| SelNamedViewWidget | P3 later | lacks |  |  |
-| SelNone | P3 later | has | not yet tried |  |
-| SelNonManifold | P3 later | lacks |  |  |
-| SelObjectsWithHistory | P3 later | lacks |  |  |
-| SelOpenCrv | P3 later | lacks |  |  |
-| SelOpenMesh | P3 later | lacks |  |  |
-| SelOpenPolysrf | P3 later | lacks |  |  |
-| SelOpenSrf | P3 later | lacks |  |  |
-| SelOpenSubD | P3 later | lacks |  |  |
-| SelParents | P3 later | lacks |  |  |
-| SelPicture | P3 later | lacks |  |  |
-| SelPlanarCrv | P3 later | lacks |  |  |
-| SelPlanarSrf | P3 later | lacks |  |  |
-| SelPolyline | P3 later | lacks |  |  |
-| SelPolysrf | P3 later | lacks |  |  |
-| SelPrev | P3 later | lacks |  |  |
-| SelPt | P3 later | lacks |  |  |
-| SelPtCloud | P3 later | lacks |  |  |
-| SelRectangular | P3 later | lacks |  |  |
-| SelRenderColor | P3 later | lacks |  |  |
-| SelSelfIntersectingCrv | P3 later | lacks |  |  |
-| SelShortCrv | P3 later | lacks |  |  |
-| SelSmall | P3 later | lacks |  |  |
-| SelSrf | P3 later | lacks |  |  |
-| SelSubD | P3 later | lacks |  |  |
-| SelSubDEdges | P3 later | lacks |  |  |
-| SelSubDFriendlyCrv | P3 later | lacks |  |  |
-| SelText | P3 later | lacks |  |  |
-| SelTrimmedSrf | P3 later | lacks |  |  |
-| SelU | P3 later | lacks |  |  |
-| SelUntrimmedSrf | P3 later | lacks |  |  |
-| SelUV | P3 later | lacks |  |  |
-| SelV | P3 later | lacks |  |  |
-| SelValue | P3 later | lacks |  |  |
-| SelVisible | P3 later | lacks |  |  |
-| SelVolumeObject | P3 later | lacks |  |  |
-| SelVolumePipe | P3 later | lacks |  |  |
-| SelVolumeSphere | P3 later | lacks |  |  |
-| SelWindow | P3 later | lacks |  |  |
-| SendBackward | P3 later | lacks |  |  |
-| SendToBack | P3 later | lacks |  |  |
-| SetActiveViewport | P3 later | lacks |  |  |
-| SetCurrentAnnotationStyle | P3 later | lacks |  |  |
-| SetCurrentRenderPlugIn | P3 later | lacks |  |  |
-| SetCustomLinetype | P3 later | lacks |  |  |
-| SetDimensionLayer | P3 later | lacks |  |  |
-| SetDisplayMode | P3 later | has | tested in app by hand |  |
-| SetDocumentUserText | P3 later | lacks |  |  |
-| SetFlythroughAnimation | P3 later | lacks |  |  |
-| SetGroupName | P3 later | lacks |  |  |
-| SetIgesLayerLevelMap | P3 later | lacks |  |  |
-| SetLayerLinetype | P3 later | lacks |  |  |
-| SetLayerToObject | P3 later | lacks |  |  |
-| SetLinetype | P3 later | lacks |  |  |
-| SetLinetypeScale | P3 later | lacks |  |  |
-| SetMaximizedViewport | P3 later | lacks |  |  |
-| SetMeshSurfaceParameters | P3 later | lacks |  |  |
-| SetObjectDisplayMode | P3 later | lacks |  |  |
-| SetObjectName | P3 later | lacks |  |  |
-| SetOneDaySunAnimation | P3 later | lacks |  |  |
-| SetOrtho | P3 later | lacks |  |  |
-| SetPathAnimation | P3 later | lacks |  |  |
-| SetPerFaceColorByFacePack | P3 later | lacks |  |  |
-| SetPlanar | P3 later | lacks |  |  |
-| SetPt | P3 later | lacks |  |  |
-| SetRedrawOff | P3 later | lacks |  |  |
-| SetRedrawOn | P3 later | lacks |  |  |
-| SetSeasonalSunAnimation | P3 later | lacks |  |  |
-| SetSnap | P3 later | lacks |  |  |
-| SetSpotlightToView | P3 later | lacks |  |  |
-| SetTurntableAnimation | P3 later | lacks |  |  |
-| SetUserText | P3 later | has | not yet tried |  |
-| SetView | P3 later | lacks |  |  |
-| SetViewFocusDistance | P3 later | lacks |  |  |
-| SetViewToSpotlight | P3 later | lacks |  |  |
-| SetWorkingFolder | P3 later | lacks |  |  |
-| SetZoomExtentsBorder | P3 later | lacks |  |  |
-| Shade | P3 later | lacks |  |  |
-| ShadeSelected | P3 later | lacks |  |  |
-| Shear | P3 later | lacks |  |  |
-| ShortPath | P3 later | lacks |  |  |
-| Show | P3 later | lacks |  |  |
-| ShowDir | P3 later | lacks |  |  |
-| ShowDirOff | P3 later | lacks |  |  |
-| ShowEdgesOff | P3 later | lacks |  |  |
-| ShowEnds | P3 later | lacks |  |  |
-| ShowEndsOff | P3 later | lacks |  |  |
-| ShowInDetail | P3 later | lacks |  |  |
-| ShowLayersInDetail | P3 later | lacks |  |  |
-| ShowOsnap | P3 later | lacks |  |  |
-| ShowPt | P3 later | lacks |  |  |
-| ShowRenderMesh | P3 later | lacks |  |  |
-| ShowSelected | P3 later | lacks |  |  |
-| Shutline | P3 later | lacks |  |  |
-| SimplifyCrv | P3 later | lacks |  |  |
-| Sketch | P3 later | lacks |  |  |
-| Slab | P3 later | has | automated test |  |
-| Smooth | P3 later | lacks |  |  |
-| Snap | P3 later | lacks |  |  |
-| Snapshots | P3 later | lacks |  |  |
-| SnapshotsAdd | P3 later | lacks |  |  |
-| SoftEditCrv | P3 later | lacks |  |  |
-| SoftEditSrf | P3 later | lacks |  |  |
-| SoftMove | P3 later | lacks |  |  |
-| SoftTransform | P3 later | lacks |  |  |
-| SolidPtOff | P3 later | lacks |  |  |
-| SolidPtOn | P3 later | lacks |  |  |
-| SplitDisjointMesh | P3 later | lacks |  |  |
-| SplitMeshEdge | P3 later | lacks |  |  |
-| SplitMeshFaceWithLine | P3 later | lacks |  |  |
-| SplitMeshWithCurve | P3 later | lacks |  |  |
-| Spotlight | P3 later | lacks |  |  |
-| SrfSeam | P3 later | lacks |  |  |
-| StartAnimation | P3 later | lacks |  |  |
-| Stretch | P3 later | lacks |  |  |
-| SubCrv | P3 later | lacks |  |  |
-| SubDBox | P3 later | lacks |  |  |
-| SubDBridge | P3 later | lacks |  |  |
-| SubDCylinder | P3 later | lacks |  |  |
-| SubDDisplayToggle | P3 later | lacks |  |  |
-| SubDExpand | P3 later | lacks |  |  |
-| SubDFromMesh | P3 later | lacks |  |  |
-| SubDLoft | P3 later | lacks |  |  |
-| SubDSphere | P3 later | lacks |  |  |
-| SubDSweep1 | P3 later | lacks |  |  |
-| SubDSweep2 | P3 later | lacks |  |  |
-| SubDTorus | P3 later | lacks |  |  |
-| Sun | P3 later | lacks |  |  |
-| Symmetry | P3 later | lacks |  |  |
-| TabbedPanels | P3 later | lacks |  |  |
-| TCone | P3 later | lacks |  |  |
-| TextObject | P3 later | lacks |  |  |
-| Thicken | P3 later | lacks |  |  |
-| ToggleSubDDisplay | P3 later | lacks |  |  |
-| Toolbar | P3 later | lacks |  |  |
-| ToolbarLayout | P3 later | lacks |  |  |
-| TrueTypeText | P3 later | lacks |  |  |
-| Tube | P3 later | lacks |  |  |
-| Tween | P3 later | lacks |  |  |
-| TweenCurves | P3 later | lacks |  |  |
-| TweenCurvesOnSrf | P3 later | lacks |  |  |
-| TweenSurfaces | P3 later | lacks |  |  |
-| Undo | P3 later | has | not yet tried |  |
-| UndoMultiple | P3 later | lacks |  |  |
-| UndoView | P3 later | lacks |  |  |
-| Ungroup | P3 later | lacks |  |  |
-| UnifyMeshNormals | P3 later | lacks |  |  |
-| UnifyTrimDir | P3 later | lacks |  |  |
-| UnjoinEdge | P3 later | lacks |  |  |
-| Unlock | P3 later | lacks |  |  |
-| UnlockSelected | P3 later | lacks |  |  |
-| UnweldEdge | P3 later | lacks |  |  |
-| UnweldVertices | P3 later | lacks |  |  |
-| UnwrapMesh | P3 later | lacks |  |  |
-| UVEditor | P3 later | lacks |  |  |
-| VariableBlendSrf | P3 later | lacks |  |  |
-| VariableChamferSrf | P3 later | lacks |  |  |
-| VariableFilletSrf | P3 later | lacks |  |  |
-| VBar | P3 later | lacks |  |  |
-| ViewCaptureToClipboard | P3 later | lacks |  |  |
-| ViewCaptureToFile | P3 later | lacks |  |  |
-| ViewportProperties | P3 later | lacks |  |  |
-| ViewportTitle | P3 later | lacks |  |  |
-| VolumeCentroid | P3 later | lacks |  |  |
-| VolumeMoments | P3 later | lacks |  |  |
-| Walkabout | P3 later | lacks |  |  |
-| WeldEdge | P3 later | lacks |  |  |
-| WeldVertices | P3 later | lacks |  |  |
-| What | P3 later | has | not yet tried |  |
-| Wireframe | P3 later | lacks |  |  |
-| WorldAxes | P3 later | lacks |  |  |
-| ZebraOff | P3 later | has | not yet tried |  |
-| Zoom | P3 later | lacks |  |  |
-| ZoomExtents | P3 later | lacks |  |  |
-| ZoomLens | P3 later | lacks |  |  |
-| ZoomSelected | P3 later | lacks |  |  |
-| ZoomTarget | P3 later | lacks |  |  |
-| ZoomWindow | P3 later | lacks |  |  |
+| P1 surfaces | 85 | 0 | 15 | 0 |
+| P2 modelling | 53 | 1 | 32 | 0 |
+| everyday work | 12 | 2 | 355 | 0 |
+| meshes | 0 | 0 | 109 | 0 |
+| SubD | 0 | 0 | 52 | 0 |
+| rendering | 1 | 0 | 78 | 0 |
+| display and interface | 8 | 3 | 156 | 0 |
+| file and settings | 0 | 7 | 72 | 0 |
+| hardware (digitizer arms) | 0 | 0 | 11 | 0 |
+| not applicable | 0 | 0 | 0 | 23 |
+
+| Rhino command | Priority | Group | Status | Checked | Note |
+|---|---|---|---|---|---|
+| ApplyCrv | P1 surfaces |  | has | run in the app |  |
+| ArraySrf | P1 surfaces |  | has | run in the app |  |
+| BlendSrf | P1 surfaces |  | has | tested in app by hand |  |
+| Bridge | P1 surfaces |  | lacks |  |  |
+| Cap | P1 surfaces |  | has | run in the app |  |
+| ChamferSrf | P1 surfaces |  | has | automated test |  |
+| ChangeDegree | P1 surfaces |  | has | automated test |  |
+| ConnectSrf | P1 surfaces |  | lacks |  |  |
+| Contour | P1 surfaces |  | has | run in the app |  |
+| CreateUVCrv | P1 surfaces |  | has | automated test |  |
+| CurvatureAnalysis | P1 surfaces |  | has | run in the app | missing: one colour scale (radius); no Gaussian or mean styles |
+| CurveThroughSrfControlPt | P1 surfaces |  | has | run in the app |  |
+| DevLoft | P1 surfaces |  | lacks |  |  |
+| DraftAngleAnalysis | P1 surfaces |  | has | tested in app by hand |  |
+| Drape | P1 surfaces |  | has | run in the app |  |
+| DupBorder | P1 surfaces |  | has | run in the app |  |
+| DupEdge | P1 surfaces |  | has | run in the app |  |
+| DupFaceBorder | P1 surfaces |  | has | automated test |  |
+| EdgeContinuity | P1 surfaces |  | has | run in the app |  |
+| EdgeSrf | P1 surfaces |  | has | run in the app |  |
+| EMap | P1 surfaces |  | has | run in the app |  |
+| EvaluateUVPt | P1 surfaces |  | has | automated test |  |
+| Explode | P1 surfaces |  | has | run in the app | missing: no option to explode blocks |
+| ExtendSrf | P1 surfaces |  | has | run in the app |  |
+| ExtractIsocurve | P1 surfaces |  | has | run in the app |  |
+| ExtractSrf | P1 surfaces |  | has | tested in app by hand |  |
+| ExtrudeCrv | P1 surfaces |  | has | automated test |  |
+| ExtrudeCrvAlongCrv | P1 surfaces |  | has | run in the app |  |
+| ExtrudeCrvTapered | P1 surfaces |  | has | run in the app |  |
+| ExtrudeCrvToPoint | P1 surfaces |  | has | tested in app by hand |  |
+| ExtrudeSrf | P1 surfaces |  | has | automated test |  |
+| ExtrudeSrfAlongCrv | P1 surfaces |  | has | automated test |  |
+| ExtrudeSrfTapered | P1 surfaces |  | has | automated test |  |
+| ExtrudeSrfToPoint | P1 surfaces |  | has | automated test |  |
+| FilletSrf | P1 surfaces |  | has | automated test |  |
+| FilletSrfCrv | P1 surfaces |  | lacks |  |  |
+| FilletSrfToRail | P1 surfaces |  | lacks |  |  |
+| Fin | P1 surfaces |  | has | tested in app by hand |  |
+| FitCurveToSurface | P1 surfaces |  | lacks |  |  |
+| FitSrf | P1 surfaces |  | has | run in the app |  |
+| FlattenSrf | P1 surfaces |  | lacks |  |  |
+| Flip | P1 surfaces |  | has | run in the app |  |
+| FlowAlongSrf | P1 surfaces |  | has | run in the app | missing: no Rigid or Constrain normal options |
+| Heightfield | P1 surfaces |  | has | tested in app by hand |  |
+| InsertEdge | P1 surfaces |  | lacks |  |  |
+| InsertKnot | P1 surfaces |  | has | automated test |  |
+| InterpCrvOnSrf | P1 surfaces |  | has | automated test |  |
+| Intersect | P1 surfaces |  | has | tested in app by hand |  |
+| IntersectTwoSets | P1 surfaces |  | has | run in the app |  |
+| Join | P1 surfaces |  | has | run in the app | missing: no tolerance option |
+| JoinEdge | P1 surfaces |  | has | run in the app |  |
+| Loft | P1 surfaces |  | has | automated test |  |
+| MakeNonPeriodic | P1 surfaces |  | has | automated test |  |
+| MakePeriodic | P1 surfaces |  | has | automated test |  |
+| MatchSrf | P1 surfaces |  | has | tested in app by hand |  |
+| MergeAllEdges | P1 surfaces |  | has | automated test |  |
+| MergeEdge | P1 surfaces |  | has | run in the app | missing: merges every edge it can, not one picked edge |
+| MergeSrf | P1 surfaces |  | has | automated test |  |
+| MultiPipe | P1 surfaces |  | lacks |  |  |
+| NetworkSrf | P1 surfaces |  | has | run in the app |  |
+| OffsetSrf | P1 surfaces |  | has | run in the app | missing: no Solid, Loose, per-face flip; keeps the input |
+| OrientOnSrf | P1 surfaces |  | has | run in the app |  |
+| Patch | P1 surfaces |  | has | run in the app |  |
+| Pipe | P1 surfaces |  | has | run in the app | missing: one radius only; no start/end radii, Thick, round caps |
+| PlanarSrf | P1 surfaces |  | has | run in the app |  |
+| Plane | P1 surfaces |  | has | run in the app |  |
+| Project | P1 surfaces |  | has | automated test |  |
+| ProjectToCPlane | P1 surfaces |  | has | run in the app |  |
+| Pull | P1 surfaces |  | has | automated test |  |
+| RailRevolve | P1 surfaces |  | has | run in the app |  |
+| Rebuild | P1 surfaces |  | has | run in the app |  |
+| RebuildEdges | P1 surfaces |  | has | automated test |  |
+| RebuildUV | P1 surfaces |  | has | automated test |  |
+| RefitTrim | P1 surfaces |  | lacks |  |  |
+| RemoveKnot | P1 surfaces |  | has | automated test |  |
+| Reparameterize | P1 surfaces |  | has | run in the app |  |
+| ReplaceEdge | P1 surfaces |  | lacks |  |  |
+| Revolve | P1 surfaces |  | has | run in the app | missing: full turn only by axis points; no start/end angle, Deformable |
+| Ribbon | P1 surfaces |  | has | automated test |  |
+| Section | P1 surfaces |  | has | run in the app | missing: vertical planes only |
+| SetSurfaceTangent | P1 surfaces |  | lacks |  |  |
+| ShowEdges | P1 surfaces |  | has | tested in app by hand |  |
+| ShrinkTrimmedSrf | P1 surfaces |  | has | run in the app |  |
+| ShrinkTrimmedSrfToEdge | P1 surfaces |  | has | run in the app |  |
+| Silhouette | P1 surfaces |  | lacks |  |  |
+| Smash | P1 surfaces |  | lacks |  |  |
+| Split | P1 surfaces |  | has | run in the app |  |
+| SplitEdge | P1 surfaces |  | has | run in the app |  |
+| SplitFace | P1 surfaces |  | has | tested in app by hand |  |
+| Squish | P1 surfaces |  | lacks |  |  |
+| SrfControlPtGrid | P1 surfaces |  | has | run in the app |  |
+| SrfPt | P1 surfaces |  | has | run in the app |  |
+| SrfPtGrid | P1 surfaces |  | has | automated test |  |
+| Sweep1 | P1 surfaces |  | has | run in the app | missing: one profile; no Freeform/Roadlike frames, closed sweep, rebuild |
+| Sweep2 | P1 surfaces |  | has | tested in app by hand |  |
+| Trim | P1 surfaces |  | has | tested in app by hand |  |
+| UnrollSrf | P1 surfaces |  | has | tested in app by hand |  |
+| Untrim | P1 surfaces |  | has | run in the app |  |
+| UntrimAll | P1 surfaces |  | has | automated test |  |
+| Zebra | P1 surfaces |  | has | tested in app by hand |  |
+| Align | P2 modelling |  | lacks |  |  |
+| Angle | P2 modelling |  | lacks |  |  |
+| Arc | P2 modelling |  | has | run in the app | missing: three points only; no centre-start-end or tangent options |
+| ArcBlend | P2 modelling |  | lacks |  |  |
+| Area | P2 modelling |  | has | automated test |  |
+| Array | P2 modelling |  | has | run in the app | as ArrayLinear; missing: no ArrayRect 3D grid |
+| ArrayCrv | P2 modelling |  | lacks |  |  |
+| ArrayLinear | P2 modelling |  | has | run in the app | missing: no ArrayRect 3D grid |
+| ArrayPolar | P2 modelling |  | has | run in the app |  |
+| Bend | P2 modelling |  | has | run in the app | missing: angle typed, not a point to bend through; no Symmetric |
+| BlendCrv | P2 modelling |  | lacks |  |  |
+| BlendEdge | P2 modelling |  | lacks |  |  |
+| Boolean2Objects | P2 modelling |  | lacks |  |  |
+| BooleanDifference | P2 modelling |  | has | automated test |  |
+| BooleanIntersection | P2 modelling |  | has | run in the app |  |
+| BooleanSplit | P2 modelling |  | lacks |  |  |
+| BooleanUnion | P2 modelling |  | has | automated test |  |
+| BoundingBox | P2 modelling |  | has | run in the app | missing: reports the size only; does not make the box |
+| Box | P2 modelling |  | has | automated test |  |
+| Cage | P2 modelling |  | lacks |  |  |
+| Catenary | P2 modelling |  | lacks |  |  |
+| Chamfer | P2 modelling |  | has | run in the app | as ChamferEdge; missing: all edges or named edges; no variable distance |
+| ChamferEdge | P2 modelling |  | has | run in the app | missing: all edges or named edges; no variable distance |
+| Circle | P2 modelling |  | has | run in the app |  |
+| CloseCrv | P2 modelling |  | lacks |  |  |
+| Cone | P2 modelling |  | has | run in the app | missing: no direction constraint |
+| Conic | P2 modelling |  | lacks |  |  |
+| Copy | P2 modelling |  | has | run in the app | missing: one copy per run; no InPlace |
+| CPlane | P2 modelling |  | has | automated test |  |
+| CreateSolid | P2 modelling |  | lacks |  |  |
+| Curve | P2 modelling |  | has | automated test |  |
+| CurveBoolean | P2 modelling |  | lacks |  |  |
+| Cylinder | P2 modelling |  | has | automated test |  |
+| Dim | P2 modelling |  | has | automated test |  |
+| DimAligned | P2 modelling |  | has | automated test |  |
+| DimAngle | P2 modelling |  | has | automated test |  |
+| DimDiameter | P2 modelling |  | has | automated test |  |
+| DimRadius | P2 modelling |  | has | automated test |  |
+| Dir | P2 modelling |  | lacks |  |  |
+| Distance | P2 modelling |  | has | run in the app |  |
+| Divide | P2 modelling |  | lacks |  |  |
+| Ellipse | P2 modelling |  | has | run in the app | missing: no Diameter, foci, Vertical or around-curve options |
+| Ellipsoid | P2 modelling |  | lacks |  |  |
+| Extend | P2 modelling |  | has | automated test |  |
+| Fillet | P2 modelling |  | has | run in the app | as FilletEdge; missing: all edges or named edges; no variable radius, rail type |
+| FilletEdge | P2 modelling |  | has | run in the app | missing: all edges or named edges; no variable radius, rail type |
+| FitCrv | P2 modelling |  | lacks |  |  |
+| Flow | P2 modelling |  | has | run in the app | missing: no Rigid, Stretch or Local options |
+| Hatch | P2 modelling |  | has | automated test |  |
+| Helix | P2 modelling |  | lacks |  |  |
+| Hyperbola | P2 modelling |  | lacks |  |  |
+| InterpCrv | P2 modelling |  | has | run in the app |  |
+| Leader | P2 modelling |  | has | automated test |  |
+| Length | P2 modelling |  | has | run in the app |  |
+| Line | P2 modelling |  | has | run in the app |  |
+| Lines | P2 modelling |  | lacks |  |  |
+| Make2D | P2 modelling |  | has | run in the app | missing: no hidden lines, silhouettes or layout placement |
+| MatchCrvDir | P2 modelling |  | lacks |  |  |
+| Mirror | P2 modelling |  | has | run in the app | missing: mirror line on the construction plane only |
+| Move | P2 modelling |  | has | automated test |  |
+| MoveFace | P2 modelling |  | lacks |  |  |
+| Offset | P2 modelling |  | has | run in the app | missing: no Through point, corner styles, BothSides, Cap |
+| OffsetCrvOnSrf | P2 modelling |  | lacks |  |  |
+| Orient | P2 modelling |  | lacks |  |  |
+| Orient3Pt | P2 modelling |  | lacks |  |  |
+| Parabola | P2 modelling |  | lacks |  |  |
+| Point | P2 modelling |  | has | automated test |  |
+| Points | P2 modelling |  | lacks |  |  |
+| Polygon | P2 modelling |  | has | run in the app | missing: no Star, edge length or circumscribed options |
+| Polyline | P2 modelling |  | has | automated test |  |
+| Pyramid | P2 modelling |  | lacks |  |  |
+| Rectangle | P2 modelling |  | has | run in the app |  |
+| Rotate | P2 modelling |  | has | automated test |  |
+| Rotate3D | P2 modelling |  | lacks |  |  |
+| Scale | P2 modelling |  | has | automated test |  |
+| Scale1D | P2 modelling |  | has | run in the app | missing: construction plane x only, not any direction |
+| Scale2D | P2 modelling |  | partial |  | Scale (uniform only) |
+| ScaleNU | P2 modelling |  | lacks |  |  |
+| Shell | P2 modelling |  | has | run in the app | missing: open faces typed by name, not clicked |
+| Sphere | P2 modelling |  | has | run in the app |  |
+| Spiral | P2 modelling |  | lacks |  |  |
+| Taper | P2 modelling |  | has | run in the app | missing: no Flat or Infinite options |
+| Text | P2 modelling |  | has | automated test |  |
+| Torus | P2 modelling |  | has | run in the app |  |
+| Twist | P2 modelling |  | has | run in the app | missing: no Infinite or Smooth options |
+| Volume | P2 modelling |  | has | automated test |  |
+| 3DFace | P3 later | everyday work | lacks |  |  |
+| 3View | P3 later | display and interface | lacks |  |  |
+| 4View | P3 later | display and interface | partial |  | four views by default |
+| About | P3 later | not applicable | not applicable |  | Rhino's own about box; Akriti has Help > About |
+| AcadSchemes | P3 later | file and settings | lacks |  |  |
+| AddGuide | P3 later | everyday work | lacks |  |  |
+| AddMissingBlockAttributeKeys | P3 later | file and settings | lacks |  |  |
+| AddNextU | P3 later | everyday work | lacks |  |  |
+| AddNextV | P3 later | everyday work | lacks |  |  |
+| AddNgonsToMesh | P3 later | meshes | lacks |  |  |
+| AddObjectsToBlock | P3 later | everyday work | lacks |  |  |
+| AddPrevU | P3 later | everyday work | lacks |  |  |
+| AddPrevV | P3 later | everyday work | lacks |  |  |
+| AddToGroup | P3 later | everyday work | lacks |  |  |
+| Alerter | P3 later | not applicable | not applicable |  | Rhino's internal alert test command |
+| AlignProfiles | P3 later | everyday work | lacks |  |  |
+| AlignVertices | P3 later | SubD | lacks |  |  |
+| ApplyBoxMapping | P3 later | rendering | lacks |  |  |
+| ApplyCurves | P3 later | everyday work | lacks |  |  |
+| ApplyCustomMapping | P3 later | rendering | lacks |  |  |
+| ApplyCylindricalMapping | P3 later | rendering | lacks |  |  |
+| ApplyMesh | P3 later | meshes | lacks |  |  |
+| ApplyMeshUVN | P3 later | meshes | lacks |  |  |
+| ApplyOcsMapping | P3 later | rendering | lacks |  |  |
+| ApplyPlanarMapping | P3 later | rendering | lacks |  |  |
+| ApplySphericalMapping | P3 later | rendering | lacks |  |  |
+| ApplySurfaceMapping | P3 later | rendering | lacks |  |  |
+| AreaCentroid | P3 later | everyday work | lacks |  |  |
+| AreaMoments | P3 later | everyday work | lacks |  |  |
+| ArrayCrvOnSrf | P3 later | everyday work | lacks |  |  |
+| ArrayHole | P3 later | everyday work | lacks |  |  |
+| ArrayHolePolar | P3 later | everyday work | lacks |  |  |
+| Arrowhead | P3 later | everyday work | lacks |  |  |
+| AssignBlankTexture | P3 later | rendering | lacks |  |  |
+| AttachGHSData | P3 later | file and settings | lacks |  |  |
+| Audit | P3 later | file and settings | lacks |  |  |
+| Audit3dmFile | P3 later | file and settings | lacks |  |  |
+| AutoAlignCPlane | P3 later | everyday work | lacks |  |  |
+| AutomaticSubDFromMesh | P3 later | SubD | lacks |  |  |
+| Autosave | P3 later | file and settings | lacks |  |  |
+| BackgroundBitmap | P3 later | display and interface | lacks |  |  |
+| Bake | P3 later | rendering | lacks |  |  |
+| BakeMapping | P3 later | rendering | lacks |  |  |
+| BatchRenderNamedViews | P3 later | rendering | lacks |  |  |
+| Bevel | P3 later | SubD | lacks |  |  |
+| Blend | P3 later | everyday work | lacks |  |  |
+| Block | P3 later | everyday work | lacks |  |  |
+| BlockEdit | P3 later | everyday work | lacks |  |  |
+| BlockManager | P3 later | everyday work | lacks |  |  |
+| BlockResetScale | P3 later | everyday work | lacks |  |  |
+| Boss | P3 later | everyday work | lacks |  |  |
+| Bounce | P3 later | everyday work | lacks |  |  |
+| BoxEdit | P3 later | everyday work | lacks |  |  |
+| BringForward | P3 later | everyday work | lacks |  |  |
+| BringToFront | P3 later | everyday work | lacks |  |  |
+| BringViewportToTop | P3 later | display and interface | lacks |  |  |
+| CageEdit | P3 later | everyday work | lacks |  |  |
+| Calc | P3 later | everyday work | lacks |  |  |
+| CalcRPN | P3 later | everyday work | lacks |  |  |
+| Camera | P3 later | display and interface | lacks |  |  |
+| Cancel | P3 later | display and interface | lacks |  |  |
+| Centermark | P3 later | everyday work | lacks |  |  |
+| ChangeLayer | P3 later | everyday work | has | run in the app |  |
+| ChangeSpace | P3 later | everyday work | lacks |  |  |
+| ChangeToCurrentLayer | P3 later | everyday work | lacks |  |  |
+| Check | P3 later | file and settings | lacks |  |  |
+| CheckInLicense | P3 later | not applicable | not applicable |  | returns a Rhino licence to McNeel's licence server |
+| CheckNewObjects | P3 later | file and settings | lacks |  |  |
+| CheckOutLicense | P3 later | not applicable | not applicable |  | borrows a Rhino licence from McNeel's licence server |
+| Clash | P3 later | everyday work | lacks |  |  |
+| ClearAllMeshes | P3 later | meshes | lacks |  |  |
+| ClearAllObjectDisplayModes | P3 later | display and interface | lacks |  |  |
+| ClearAnalysisMeshes | P3 later | meshes | lacks |  |  |
+| ClearClippingSections | P3 later | everyday work | lacks |  |  |
+| ClearDrawOrder | P3 later | everyday work | lacks |  |  |
+| ClearUndo | P3 later | file and settings | lacks |  |  |
+| ClippingDrawings | P3 later | everyday work | lacks |  |  |
+| ClippingPlane | P3 later | everyday work | lacks |  |  |
+| ClippingPlaneProperties | P3 later | everyday work | lacks |  |  |
+| ClippingSections | P3 later | everyday work | lacks |  |  |
+| CloseRenderWindow | P3 later | rendering | lacks |  |  |
+| ClosestPt | P3 later | everyday work | lacks |  |  |
+| CloseViewport | P3 later | display and interface | lacks |  |  |
+| CollapseMeshEdge | P3 later | meshes | lacks |  |  |
+| CollapseMeshFace | P3 later | meshes | lacks |  |  |
+| CollapseMeshFacesByArea | P3 later | meshes | lacks |  |  |
+| CollapseMeshFacesByAspectRatio | P3 later | meshes | lacks |  |  |
+| CollapseMeshFacesByEdgeLength | P3 later | meshes | lacks |  |  |
+| CollapseMeshVertex | P3 later | meshes | lacks |  |  |
+| CommandHelp | P3 later | display and interface | lacks |  |  |
+| CommandHistory | P3 later | display and interface | lacks |  |  |
+| CommandList | P3 later | display and interface | lacks |  |  |
+| CommandPrompt | P3 later | display and interface | lacks |  |  |
+| Commands | P3 later | display and interface | lacks |  |  |
+| ComputeVertexColors | P3 later | meshes | lacks |  |  |
+| Connect | P3 later | everyday work | lacks |  |  |
+| Containers | P3 later | everyday work | lacks |  |  |
+| ContentFilter | P3 later | rendering | lacks |  |  |
+| ContinueCurve | P3 later | everyday work | lacks |  |  |
+| ContinueInterpCrv | P3 later | everyday work | lacks |  |  |
+| Convert | P3 later | everyday work | lacks |  |  |
+| ConvertDots | P3 later | everyday work | lacks |  |  |
+| ConvertExtrusion | P3 later | everyday work | lacks |  |  |
+| ConvertTextToBlockAttribute | P3 later | everyday work | lacks |  |  |
+| ConvertToBeziers | P3 later | everyday work | lacks |  |  |
+| ConvertToSingleSpans | P3 later | everyday work | lacks |  |  |
+| CopyCPlaneSettingsToAll | P3 later | display and interface | lacks |  |  |
+| CopyCPlaneToAll | P3 later | display and interface | lacks |  |  |
+| CopyHole | P3 later | everyday work | lacks |  |  |
+| CopyLayout | P3 later | everyday work | lacks |  |  |
+| CopyLinkedBlockDefinition | P3 later | everyday work | lacks |  |  |
+| CopyRenderWindowToClipboard | P3 later | rendering | lacks |  |  |
+| CopyToClipboard | P3 later | everyday work | lacks |  |  |
+| CopyToLayer | P3 later | everyday work | lacks |  |  |
+| CopyViewportToDetail | P3 later | everyday work | lacks |  |  |
+| Crease | P3 later | SubD | lacks |  |  |
+| CreaseSplitting | P3 later | SubD | lacks |  |  |
+| CreateRegions | P3 later | everyday work | lacks |  |  |
+| CreateUniqueBlock | P3 later | everyday work | lacks |  |  |
+| Crv2View | P3 later | everyday work | lacks |  |  |
+| CrvDeviation | P3 later | everyday work | lacks |  |  |
+| CrvEnd | P3 later | everyday work | lacks |  |  |
+| CrvSeam | P3 later | everyday work | lacks |  |  |
+| CrvStart | P3 later | everyday work | lacks |  |  |
+| CSec | P3 later | everyday work | lacks |  |  |
+| CullControlPolygon | P3 later | everyday work | lacks |  |  |
+| CullDegenerateMeshFaces | P3 later | meshes | lacks |  |  |
+| Curvature | P3 later | everyday work | lacks |  |  |
+| CurvatureAnalysisOff | P3 later | display and interface | has | run in the app |  |
+| CurvatureGraph | P3 later | everyday work | has | tested in app by hand |  |
+| CurvatureGraphOff | P3 later | display and interface | has | run in the app |  |
+| CurveThroughPolyline | P3 later | everyday work | lacks |  |  |
+| CurveThroughPt | P3 later | everyday work | lacks |  |  |
+| Cut | P3 later | everyday work | lacks |  |  |
+| CutPlane | P3 later | everyday work | lacks |  |  |
+| CutVolume | P3 later | everyday work | lacks |  |  |
+| DecimalPoint | P3 later | display and interface | lacks |  |  |
+| Delete | P3 later | everyday work | has | run in the app |  |
+| DeleteFaces | P3 later | SubD | lacks |  |  |
+| DeleteMeshNgons | P3 later | meshes | lacks |  |  |
+| DeleteSubCrv | P3 later | everyday work | lacks |  |  |
+| Detail | P3 later | everyday work | lacks |  |  |
+| Diameter | P3 later | everyday work | lacks |  |  |
+| DigBeep | P3 later | hardware (digitizer arms) | lacks |  |  |
+| DigCalibrate | P3 later | hardware (digitizer arms) | lacks |  |  |
+| DigCamera | P3 later | hardware (digitizer arms) | lacks |  |  |
+| DigClick | P3 later | hardware (digitizer arms) | lacks |  |  |
+| DigDisconnect | P3 later | hardware (digitizer arms) | lacks |  |  |
+| Digitize | P3 later | hardware (digitizer arms) | lacks |  |  |
+| DigLine | P3 later | hardware (digitizer arms) | lacks |  |  |
+| DigPause | P3 later | hardware (digitizer arms) | lacks |  |  |
+| DigScale | P3 later | hardware (digitizer arms) | lacks |  |  |
+| DigSection | P3 later | hardware (digitizer arms) | lacks |  |  |
+| DigSketch | P3 later | hardware (digitizer arms) | lacks |  |  |
+| DimArea | P3 later | everyday work | lacks |  |  |
+| DimCreaseAngle | P3 later | everyday work | lacks |  |  |
+| DimCurveLength | P3 later | everyday work | lacks |  |  |
+| DimOrdinate | P3 later | everyday work | lacks |  |  |
+| DimRecenterText | P3 later | everyday work | lacks |  |  |
+| DimRotated | P3 later | everyday work | lacks |  |  |
+| DimVolume | P3 later | everyday work | lacks |  |  |
+| DirectionalLight | P3 later | rendering | lacks |  |  |
+| DisableClippingPlane | P3 later | everyday work | lacks |  |  |
+| DisableOsnap | P3 later | display and interface | lacks |  |  |
+| DisplayCommandPrompt | P3 later | display and interface | lacks |  |  |
+| DisplayProperties | P3 later | display and interface | lacks |  |  |
+| Distribute | P3 later | everyday work | lacks |  |  |
+| DivideAlongCreases | P3 later | SubD | lacks |  |  |
+| DocumentProperties | P3 later | file and settings | lacks |  |  |
+| DocumentPropertiesPage | P3 later | file and settings | lacks |  |  |
+| DocumentText | P3 later | file and settings | lacks |  |  |
+| DollyZoom | P3 later | display and interface | lacks |  |  |
+| Domain | P3 later | everyday work | lacks |  |  |
+| Dot | P3 later | everyday work | lacks |  |  |
+| DownloadLibraryTextures | P3 later | rendering | lacks |  |  |
+| DraftAngleAnalysisOff | P3 later | display and interface | has | run in the app |  |
+| DraftAnglePoint | P3 later | everyday work | lacks |  |  |
+| DragCopy | P3 later | everyday work | lacks |  |  |
+| DragMode | P3 later | display and interface | lacks |  |  |
+| DragStrength | P3 later | display and interface | lacks |  |  |
+| DrapePt | P3 later | everyday work | lacks |  |  |
+| DupAnnotationStyle | P3 later | everyday work | lacks |  |  |
+| DupLayer | P3 later | everyday work | lacks |  |  |
+| DupMeshEdge | P3 later | meshes | lacks |  |  |
+| DupMeshHoleBoundary | P3 later | meshes | lacks |  |  |
+| EarthAnchorPoint | P3 later | rendering | lacks |  |  |
+| Echo | P3 later | file and settings | lacks |  |  |
+| EditClippingDrawings | P3 later | everyday work | lacks |  |  |
+| EditLightByHighlight | P3 later | rendering | lacks |  |  |
+| EditLightByLooking | P3 later | rendering | lacks |  |  |
+| EditPtOn | P3 later | everyday work | lacks |  |  |
+| EditPythonScript | P3 later | file and settings | lacks |  |  |
+| EditScript | P3 later | file and settings | lacks |  |  |
+| EMapOff | P3 later | display and interface | has | run in the app |  |
+| EnableClippingPlane | P3 later | everyday work | lacks |  |  |
+| EndBulge | P3 later | everyday work | lacks |  |  |
+| Enter | P3 later | display and interface | lacks |  |  |
+| EnterEnd | P3 later | display and interface | lacks |  |  |
+| Environments | P3 later | rendering | lacks |  |  |
+| EvaluatePt | P3 later | everyday work | lacks |  |  |
+| Exit | P3 later | file and settings | lacks |  |  |
+| ExplodeBlock | P3 later | everyday work | lacks |  |  |
+| Export | P3 later | file and settings | partial |  | File > Export |
+| ExportBitmaps | P3 later | file and settings | lacks |  |  |
+| ExportClippingDrawings | P3 later | file and settings | lacks |  |  |
+| ExportClippingSectionInfo | P3 later | file and settings | lacks |  |  |
+| ExportLinkedBlocks | P3 later | file and settings | lacks |  |  |
+| ExportRuiFile | P3 later | file and settings | lacks |  |  |
+| ExportWithOrigin | P3 later | file and settings | lacks |  |  |
+| ExtendCrvOnSrf | P3 later | everyday work | lacks |  |  |
+| ExtendDynamic | P3 later | everyday work | lacks |  |  |
+| ExtractAnalysisMesh | P3 later | meshes | lacks |  |  |
+| ExtractBadSrf | P3 later | file and settings | lacks |  |  |
+| ExtractClippingSections | P3 later | everyday work | lacks |  |  |
+| ExtractClippingSlices | P3 later | everyday work | lacks |  |  |
+| ExtractConnectedMeshFaces | P3 later | meshes | lacks |  |  |
+| ExtractControlPolygon | P3 later | everyday work | lacks |  |  |
+| ExtractCurvatureGraph | P3 later | everyday work | lacks |  |  |
+| ExtractCustomMappingObject | P3 later | rendering | lacks |  |  |
+| ExtractDuplicateMeshFaces | P3 later | meshes | lacks |  |  |
+| ExtractLineTypeSegments | P3 later | everyday work | lacks |  |  |
+| ExtractMeshEdges | P3 later | meshes | lacks |  |  |
+| ExtractMeshFaces | P3 later | meshes | lacks |  |  |
+| ExtractMeshFacesByArea | P3 later | meshes | lacks |  |  |
+| ExtractMeshFacesByAspectRatio | P3 later | meshes | lacks |  |  |
+| ExtractMeshFacesByDraftAngle | P3 later | meshes | lacks |  |  |
+| ExtractMeshFacesByEdgeLength | P3 later | meshes | lacks |  |  |
+| ExtractMeshPart | P3 later | meshes | lacks |  |  |
+| ExtractNonManifoldMeshEdges | P3 later | meshes | lacks |  |  |
+| ExtractOriginalCaptives | P3 later | everyday work | lacks |  |  |
+| ExtractPipedCurve | P3 later | everyday work | lacks |  |  |
+| ExtractPt | P3 later | everyday work | lacks |  |  |
+| ExtractRenderMesh | P3 later | meshes | lacks |  |  |
+| ExtractSubCrv | P3 later | everyday work | lacks |  |  |
+| ExtractUVMesh | P3 later | meshes | lacks |  |  |
+| ExtractWireframe | P3 later | display and interface | lacks |  |  |
+| ExtrudeMesh | P3 later | meshes | lacks |  |  |
+| ExtrudeSubD | P3 later | SubD | lacks |  |  |
+| Fair | P3 later | everyday work | lacks |  |  |
+| FileExplorer | P3 later | file and settings | lacks |  |  |
+| Fill | P3 later | SubD | lacks |  |  |
+| FilletCorners | P3 later | everyday work | lacks |  |  |
+| FillMeshHole | P3 later | meshes | lacks |  |  |
+| FillMeshHoles | P3 later | meshes | lacks |  |  |
+| FindText | P3 later | everyday work | lacks |  |  |
+| FixedLengthCrvEdit | P3 later | everyday work | lacks |  |  |
+| FlatShade | P3 later | display and interface | lacks |  |  |
+| FoldFace | P3 later | SubD | lacks |  |  |
+| Fullscreen | P3 later | display and interface | lacks |  |  |
+| GCon | P3 later | everyday work | lacks |  |  |
+| GetDocumentUserText | P3 later | file and settings | lacks |  |  |
+| GetIssueState | P3 later | not applicable | not applicable |  | looks up a bug in McNeel's own issue tracker |
+| GetUserText | P3 later | everyday work | lacks |  |  |
+| GradientView | P3 later | display and interface | lacks |  |  |
+| Grasshopper | P3 later | file and settings | partial |  | own node editor (Nodes button) |
+| GrasshopperDeveloperSettings | P3 later | not applicable | not applicable |  | Grasshopper plug-in development settings for Rhino's Grasshopper |
+| GrasshopperFolders | P3 later | not applicable | not applicable |  | folders where Rhino's Grasshopper looks for its plug-ins |
+| GrasshopperGetSDKDocumentation | P3 later | not applicable | not applicable |  | downloads McNeel's Grasshopper SDK help |
+| GrasshopperIgnorePlugin | P3 later | not applicable | not applicable |  | skips a Grasshopper plug-in assembly when Rhino's Grasshopper starts |
+| GrasshopperLoadOneByOne | P3 later | not applicable | not applicable |  | asks about each Grasshopper plug-in assembly as Rhino's Grasshopper starts |
+| GrasshopperPlayer | P3 later | file and settings | lacks |  |  |
+| GrasshopperPluginList | P3 later | not applicable | not applicable |  | lists Grasshopper plug-in assemblies loaded into Rhino |
+| Grid | P3 later | display and interface | lacks |  |  |
+| GroundPlane | P3 later | rendering | lacks |  |  |
+| Group | P3 later | everyday work | lacks |  |  |
+| Gumball | P3 later | display and interface | partial |  | gumball move/rotate only |
+| GumballAlignment | P3 later | display and interface | lacks |  |  |
+| GumballAutoReset | P3 later | display and interface | lacks |  |  |
+| GumballDynamicRelocate | P3 later | display and interface | lacks |  |  |
+| GumballRelocate | P3 later | display and interface | lacks |  |  |
+| GumballReset | P3 later | display and interface | lacks |  |  |
+| GumballScaleMode | P3 later | display and interface | lacks |  |  |
+| GumballSettings | P3 later | display and interface | lacks |  |  |
+| HandleCurve | P3 later | everyday work | lacks |  |  |
+| HatchBase | P3 later | everyday work | lacks |  |  |
+| HatchScale | P3 later | everyday work | lacks |  |  |
+| HBar | P3 later | everyday work | lacks |  |  |
+| Help | P3 later | display and interface | lacks |  |  |
+| Hide | P3 later | display and interface | lacks |  |  |
+| HideInDetail | P3 later | display and interface | lacks |  |  |
+| HideLayersInDetail | P3 later | display and interface | lacks |  |  |
+| HidePt | P3 later | display and interface | lacks |  |  |
+| HideRenderMesh | P3 later | meshes | lacks |  |  |
+| HideSwap | P3 later | display and interface | lacks |  |  |
+| HighlightObjectLayers | P3 later | display and interface | lacks |  |  |
+| History | P3 later | everyday work | lacks |  |  |
+| HistoryPurge | P3 later | everyday work | lacks |  |  |
+| HistoryUpdate | P3 later | everyday work | lacks |  |  |
+| Hydrostatics | P3 later | everyday work | lacks |  |  |
+| Hyperlink | P3 later | file and settings | lacks |  |  |
+| IgesImportOptions | P3 later | file and settings | lacks |  |  |
+| IGESStudy | P3 later | file and settings | lacks |  |  |
+| Import | P3 later | file and settings | partial |  | File > Import |
+| ImportAnnotationStyles | P3 later | file and settings | lacks |  |  |
+| ImportLayout | P3 later | file and settings | lacks |  |  |
+| IncrementalSave | P3 later | file and settings | lacks |  |  |
+| InfinitePlane | P3 later | everyday work | lacks |  |  |
+| Insert | P3 later | file and settings | lacks |  |  |
+| InsertControlPoint | P3 later | everyday work | lacks |  |  |
+| InsertEditPoint | P3 later | everyday work | lacks |  |  |
+| InsertKink | P3 later | everyday work | lacks |  |  |
+| InsertLineIntoCrv | P3 later | everyday work | lacks |  |  |
+| InsertPoint | P3 later | SubD | lacks |  |  |
+| Inset | P3 later | SubD | lacks |  |  |
+| IntersectSelf | P3 later | everyday work | lacks |  |  |
+| Invert | P3 later | everyday work | lacks |  |  |
+| InvertPt | P3 later | everyday work | lacks |  |  |
+| Isolate | P3 later | display and interface | lacks |  |  |
+| IsolateLock | P3 later | display and interface | lacks |  |  |
+| Isometric | P3 later | display and interface | lacks |  |  |
+| JoinCopy | P3 later | everyday work | lacks |  |  |
+| Lasso | P3 later | display and interface | lacks |  |  |
+| Layer | P3 later | everyday work | has | automated test |  |
+| LayerBook | P3 later | everyday work | lacks |  |  |
+| LayerStateManager | P3 later | everyday work | lacks |  |  |
+| Layout | P3 later | everyday work | lacks |  |  |
+| LayoutProperties | P3 later | everyday work | lacks |  |  |
+| Layouts | P3 later | everyday work | lacks |  |  |
+| Libraries | P3 later | rendering | lacks |  |  |
+| Lights | P3 later | rendering | lacks |  |  |
+| LimitReferenceModel | P3 later | file and settings | lacks |  |  |
+| LinearLight | P3 later | rendering | lacks |  |  |
+| LineThroughPt | P3 later | everyday work | lacks |  |  |
+| LinetypeDisplay | P3 later | display and interface | lacks |  |  |
+| Linetypes | P3 later | everyday work | lacks |  |  |
+| List | P3 later | everyday work | lacks |  |  |
+| LoadScript | P3 later | file and settings | lacks |  |  |
+| Lock | P3 later | display and interface | lacks |  |  |
+| LockSwap | P3 later | display and interface | lacks |  |  |
+| LockViewport | P3 later | display and interface | lacks |  |  |
+| Login | P3 later | not applicable | not applicable |  | signs in to a McNeel (Rhino) account |
+| Logout | P3 later | not applicable | not applicable |  | signs out of a McNeel (Rhino) account |
+| MacroEditor | P3 later | file and settings | lacks |  |  |
+| Macros | P3 later | file and settings | lacks |  |  |
+| Maelstrom | P3 later | everyday work | lacks |  |  |
+| MakeHole | P3 later | everyday work | lacks |  |  |
+| MakeSubDFriendly | P3 later | SubD | lacks |  |  |
+| MakeUniform | P3 later | everyday work | lacks |  |  |
+| MakeUniformUV | P3 later | everyday work | lacks |  |  |
+| MappingWidget | P3 later | rendering | lacks |  |  |
+| MappingWidgetOff | P3 later | rendering | lacks |  |  |
+| MarkFoci | P3 later | everyday work | lacks |  |  |
+| Match | P3 later | everyday work | lacks |  |  |
+| MatchAnnotation | P3 later | everyday work | lacks |  |  |
+| MatchLayer | P3 later | everyday work | lacks |  |  |
+| MatchMapping | P3 later | rendering | lacks |  |  |
+| MatchMeshEdge | P3 later | meshes | lacks |  |  |
+| MatchProperties | P3 later | everyday work | lacks |  |  |
+| Materials | P3 later | rendering | has | run in the app |  |
+| Maximize | P3 later | display and interface | lacks |  |  |
+| MaxViewport | P3 later | display and interface | lacks |  |  |
+| Menus | P3 later | display and interface | lacks |  |  |
+| Merge2MeshFaces | P3 later | meshes | lacks |  |  |
+| MergeAllCoplanarFaces | P3 later | everyday work | lacks |  |  |
+| MergeCoplanarFace | P3 later | everyday work | lacks |  |  |
+| MergeCrv | P3 later | everyday work | lacks |  |  |
+| MergeFaces | P3 later | everyday work | lacks |  |  |
+| Mesh | P3 later | meshes | lacks |  |  |
+| MeshBooleanDifference | P3 later | meshes | lacks |  |  |
+| MeshBooleanIntersection | P3 later | meshes | lacks |  |  |
+| MeshBooleanSplit | P3 later | meshes | lacks |  |  |
+| MeshBooleanUnion | P3 later | meshes | lacks |  |  |
+| MeshBox | P3 later | meshes | lacks |  |  |
+| MeshCone | P3 later | meshes | lacks |  |  |
+| MeshCylinder | P3 later | meshes | lacks |  |  |
+| MeshEllipsoid | P3 later | meshes | lacks |  |  |
+| MeshFromLines | P3 later | meshes | lacks |  |  |
+| MeshFromPoints | P3 later | meshes | lacks |  |  |
+| MeshIntersect | P3 later | meshes | lacks |  |  |
+| MeshOutline | P3 later | meshes | lacks |  |  |
+| MeshPatch | P3 later | meshes | lacks |  |  |
+| MeshPlane | P3 later | meshes | lacks |  |  |
+| MeshPolyline | P3 later | meshes | lacks |  |  |
+| MeshRepair | P3 later | meshes | lacks |  |  |
+| MeshSelfIntersect | P3 later | meshes | lacks |  |  |
+| MeshSphere | P3 later | meshes | lacks |  |  |
+| MeshSplit | P3 later | meshes | lacks |  |  |
+| MeshToNURB | P3 later | meshes | lacks |  |  |
+| MeshTorus | P3 later | meshes | lacks |  |  |
+| MeshTrim | P3 later | meshes | lacks |  |  |
+| MeshTruncatedCone | P3 later | meshes | lacks |  |  |
+| MigratePlugins | P3 later | not applicable | not applicable |  | moves Rhino plug-ins between Rhino versions |
+| Minimize | P3 later | display and interface | lacks |  |  |
+| MirrorHole | P3 later | everyday work | lacks |  |  |
+| ModelBasepoint | P3 later | file and settings | lacks |  |  |
+| ModifyRadius | P3 later | everyday work | lacks |  |  |
+| MoveCrv | P3 later | everyday work | lacks |  |  |
+| MoveEdge | P3 later | everyday work | lacks |  |  |
+| MoveExtractedIsocurve | P3 later | everyday work | lacks |  |  |
+| MoveHole | P3 later | everyday work | lacks |  |  |
+| MoveTargetToObjects | P3 later | display and interface | lacks |  |  |
+| MoveUntrimmedEdge | P3 later | everyday work | lacks |  |  |
+| MoveUntrimmedFace | P3 later | everyday work | lacks |  |  |
+| MoveUVN | P3 later | everyday work | lacks |  |  |
+| MPlane | P3 later | everyday work | lacks |  |  |
+| MultiPause | P3 later | display and interface | lacks |  |  |
+| NamedCPlane | P3 later | everyday work | partial |  | CPlane presets only |
+| NamedPosition | P3 later | display and interface | lacks |  |  |
+| NamedSelections | P3 later | display and interface | lacks |  |  |
+| NamedView | P3 later | display and interface | lacks |  |  |
+| NestedClippingDrawing | P3 later | everyday work | lacks |  |  |
+| New | P3 later | file and settings | partial |  | File > New |
+| NewFloatingViewport | P3 later | display and interface | lacks |  |  |
+| NewViewport | P3 later | display and interface | lacks |  |  |
+| NextOrthoViewport | P3 later | display and interface | lacks |  |  |
+| NextPerspectiveViewport | P3 later | display and interface | lacks |  |  |
+| NextU | P3 later | everyday work | lacks |  |  |
+| NextV | P3 later | everyday work | lacks |  |  |
+| NextViewport | P3 later | display and interface | lacks |  |  |
+| NextViewportToTop | P3 later | display and interface | lacks |  |  |
+| NoEcho | P3 later | file and settings | lacks |  |  |
+| NonmanifoldMerge | P3 later | meshes | lacks |  |  |
+| Notes | P3 later | file and settings | lacks |  |  |
+| Notifications | P3 later | not applicable | not applicable |  | shows messages from McNeel's account service |
+| OffsetMesh | P3 later | meshes | lacks |  |  |
+| OffsetMultiple | P3 later | everyday work | lacks |  |  |
+| OffsetNormal | P3 later | everyday work | lacks |  |  |
+| OffsetSubD | P3 later | SubD | lacks |  |  |
+| OneLayerOff | P3 later | everyday work | lacks |  |  |
+| OneLayerOn | P3 later | everyday work | lacks |  |  |
+| OneView | P3 later | display and interface | partial |  | One view button |
+| Open | P3 later | file and settings | partial |  | File > Open |
+| OpenURL | P3 later | file and settings | lacks |  |  |
+| Options | P3 later | file and settings | lacks |  |  |
+| OptionsExport | P3 later | file and settings | lacks |  |  |
+| OptionsImport | P3 later | file and settings | lacks |  |  |
+| OptionsPage | P3 later | file and settings | lacks |  |  |
+| OrientCameraToSrf | P3 later | everyday work | lacks |  |  |
+| OrientCrvToEdge | P3 later | everyday work | lacks |  |  |
+| OrientOnCrv | P3 later | everyday work | lacks |  |  |
+| Ortho | P3 later | display and interface | lacks |  |  |
+| OrthoAngle | P3 later | display and interface | lacks |  |  |
+| OrthoSnapToCPlaneZ | P3 later | display and interface | lacks |  |  |
+| Osnap | P3 later | display and interface | lacks |  |  |
+| PackageManager | P3 later | not applicable | not applicable |  | McNeel's online plug-in store for Rhino |
+| PackSubDFaces | P3 later | SubD | lacks |  |  |
+| PackTextures | P3 later | rendering | lacks |  |  |
+| Pan | P3 later | display and interface | lacks |  |  |
+| Parabola3Pt | P3 later | everyday work | lacks |  |  |
+| Paraboloid | P3 later | everyday work | lacks |  |  |
+| Paste | P3 later | everyday work | lacks |  |  |
+| PatchSingleFace | P3 later | everyday work | lacks |  |  |
+| Pause | P3 later | display and interface | lacks |  |  |
+| PerspectiveAngle | P3 later | display and interface | lacks |  |  |
+| PerspectiveMatch | P3 later | display and interface | lacks |  |  |
+| Picture | P3 later | display and interface | lacks |  |  |
+| PlaceHole | P3 later | everyday work | lacks |  |  |
+| Plan | P3 later | display and interface | lacks |  |  |
+| Planar | P3 later | everyday work | lacks |  |  |
+| PlanarDifference | P3 later | everyday work | lacks |  |  |
+| PlanarIntersection | P3 later | everyday work | lacks |  |  |
+| PlanarMesh | P3 later | meshes | lacks |  |  |
+| PlanarUnion | P3 later | everyday work | lacks |  |  |
+| PlaneThroughPt | P3 later | everyday work | lacks |  |  |
+| PlayAnimation | P3 later | rendering | lacks |  |  |
+| PlugInManager | P3 later | not applicable | not applicable |  | loads and unloads Rhino plug-ins (.rhp files), which only run inside Rhino |
+| PointCloud | P3 later | meshes | lacks |  |  |
+| PointCloudContour | P3 later | meshes | lacks |  |  |
+| PointCloudSection | P3 later | meshes | lacks |  |  |
+| PointDeviation | P3 later | everyday work | lacks |  |  |
+| PointGrid | P3 later | everyday work | lacks |  |  |
+| PointLight | P3 later | rendering | lacks |  |  |
+| PointsFromUV | P3 later | everyday work | lacks |  |  |
+| PointsOff | P3 later | display and interface | has | run in the app |  |
+| PointsOn | P3 later | everyday work | has | tested in app by hand |  |
+| PolygonCount | P3 later | meshes | lacks |  |  |
+| PolylineOnMesh | P3 later | meshes | lacks |  |  |
+| PopupMenu | P3 later | display and interface | lacks |  |  |
+| PopupPopular | P3 later | display and interface | lacks |  |  |
+| PopupToolbar | P3 later | display and interface | lacks |  |  |
+| PrevU | P3 later | everyday work | lacks |  |  |
+| PrevV | P3 later | everyday work | lacks |  |  |
+| PrevViewport | P3 later | display and interface | lacks |  |  |
+| Print | P3 later | file and settings | lacks |  |  |
+| PrintDisplay | P3 later | file and settings | lacks |  |  |
+| ProjectOsnap | P3 later | display and interface | lacks |  |  |
+| Properties | P3 later | everyday work | partial |  | Properties panel |
+| PropertiesPage | P3 later | everyday work | lacks |  |  |
+| PtOffSelected | P3 later | everyday work | lacks |  |  |
+| Purge | P3 later | file and settings | lacks |  |  |
+| PurgeRefObjects | P3 later | file and settings | lacks |  |  |
+| PushPull | P3 later | everyday work | lacks |  |  |
+| PushViewportToBack | P3 later | display and interface | lacks |  |  |
+| QuadrangulateMesh | P3 later | meshes | lacks |  |  |
+| QuadRemesh | P3 later | meshes | lacks |  |  |
+| Radiate | P3 later | everyday work | lacks |  |  |
+| RadiateFind | P3 later | everyday work | lacks |  |  |
+| Radius | P3 later | everyday work | lacks |  |  |
+| ReadCommandFile | P3 later | file and settings | lacks |  |  |
+| ReadEveryIGESEntity | P3 later | file and settings | lacks |  |  |
+| ReadViewportsFromFile | P3 later | file and settings | lacks |  |  |
+| RebuildCrvNonUniform | P3 later | everyday work | lacks |  |  |
+| RebuildMesh | P3 later | meshes | lacks |  |  |
+| RebuildMeshNormals | P3 later | meshes | lacks |  |  |
+| RecordAnimation | P3 later | rendering | lacks |  |  |
+| RectangularLight | P3 later | rendering | lacks |  |  |
+| Redo | P3 later | everyday work | has | run in the app |  |
+| RedoMultiple | P3 later | everyday work | lacks |  |  |
+| RedoView | P3 later | display and interface | lacks |  |  |
+| ReduceMesh | P3 later | meshes | lacks |  |  |
+| ReducePointCloud | P3 later | meshes | lacks |  |  |
+| ReducePolyline | P3 later | everyday work | lacks |  |  |
+| Reflect | P3 later | SubD | lacks |  |  |
+| RefreshAllTextures | P3 later | rendering | lacks |  |  |
+| RefreshShade | P3 later | display and interface | lacks |  |  |
+| ReleaseFromCage | P3 later | everyday work | lacks |  |  |
+| RemapCPlane | P3 later | everyday work | lacks |  |  |
+| RememberCopyOptions | P3 later | everyday work | lacks |  |  |
+| RemoveAllNakedMicroEdges | P3 later | everyday work | lacks |  |  |
+| RemoveControlPoint | P3 later | everyday work | lacks |  |  |
+| RemoveCrease | P3 later | SubD | lacks |  |  |
+| RemoveFromGroup | P3 later | everyday work | lacks |  |  |
+| RemoveGuide | P3 later | everyday work | lacks |  |  |
+| RemoveMappingChannel | P3 later | rendering | lacks |  |  |
+| RemoveMultiKnot | P3 later | everyday work | lacks |  |  |
+| RemovePerFaceColors | P3 later | meshes | lacks |  |  |
+| RemoveSymmetry | P3 later | SubD | lacks |  |  |
+| Render | P3 later | rendering | lacks |  |  |
+| RenderArctic | P3 later | rendering | lacks |  |  |
+| RenderAssignMaterialToLayer | P3 later | rendering | lacks |  |  |
+| RenderAssignMaterialToLayersOfObjects | P3 later | rendering | lacks |  |  |
+| RenderAssignMaterialToObjects | P3 later | rendering | lacks |  |  |
+| RenderBlowup | P3 later | rendering | lacks |  |  |
+| Rendering | P3 later | rendering | lacks |  |  |
+| RenderInWindow | P3 later | rendering | lacks |  |  |
+| RenderMergeIdenticalMaterials | P3 later | rendering | lacks |  |  |
+| RenderOpenLastRendering | P3 later | rendering | lacks |  |  |
+| RenderOpenRenderImage | P3 later | rendering | lacks |  |  |
+| RenderPreview | P3 later | rendering | lacks |  |  |
+| RenderPreviewInWindow | P3 later | rendering | lacks |  |  |
+| RenderPreviewWindow | P3 later | rendering | lacks |  |  |
+| RenderReportImageFiles | P3 later | rendering | lacks |  |  |
+| RenderReportMissingImageFiles | P3 later | rendering | lacks |  |  |
+| RenderWindow | P3 later | rendering | lacks |  |  |
+| RepairSubD | P3 later | SubD | lacks |  |  |
+| Repeat | P3 later | display and interface | lacks |  |  |
+| ReplaceBlock | P3 later | everyday work | lacks |  |  |
+| Rescue3dmFile | P3 later | file and settings | lacks |  |  |
+| RescueBlockOrphans | P3 later | file and settings | lacks |  |  |
+| Reset | P3 later | display and interface | lacks |  |  |
+| ResetMessageBoxes | P3 later | not applicable | not applicable |  | resets Rhino's "don't show again" boxes |
+| Restore | P3 later | display and interface | lacks |  |  |
+| RevCloud | P3 later | everyday work | lacks |  |  |
+| Revert | P3 later | file and settings | lacks |  |  |
+| RevolvedHole | P3 later | everyday work | lacks |  |  |
+| Rib | P3 later | everyday work | lacks |  |  |
+| RibbonOffset | P3 later | everyday work | lacks |  |  |
+| RLeaderEdit | P3 later | everyday work | lacks |  |  |
+| RotateCamera | P3 later | display and interface | lacks |  |  |
+| RotateHole | P3 later | everyday work | lacks |  |  |
+| RotateView | P3 later | display and interface | lacks |  |  |
+| RoundHole | P3 later | everyday work | lacks |  |  |
+| RTextEdit | P3 later | everyday work | lacks |  |  |
+| Run | P3 later | file and settings | lacks |  |  |
+| RunPythonScript | P3 later | file and settings | lacks |  |  |
+| RunScript | P3 later | file and settings | lacks |  |  |
+| Save | P3 later | file and settings | partial |  | File > Save |
+| SaveACopy | P3 later | file and settings | lacks |  |  |
+| SaveAs | P3 later | file and settings | partial |  | File > Save As |
+| SaveAsTemplate | P3 later | file and settings | lacks |  |  |
+| SaveClippingSectionCPlanes | P3 later | file and settings | lacks |  |  |
+| SaveClippingSectionViews | P3 later | file and settings | lacks |  |  |
+| SaveRenderWindowAs | P3 later | rendering | lacks |  |  |
+| SaveSmall | P3 later | file and settings | lacks |  |  |
+| SaveWindowLayout | P3 later | file and settings | lacks |  |  |
+| ScaleByPlane | P3 later | everyday work | lacks |  |  |
+| ScalePositions | P3 later | everyday work | lacks |  |  |
+| ScaleTextHeight | P3 later | everyday work | lacks |  |  |
+| ScreenCaptureToClipboard | P3 later | display and interface | lacks |  |  |
+| ScreenCaptureToFile | P3 later | display and interface | lacks |  |  |
+| ScriptEditor | P3 later | file and settings | lacks |  |  |
+| SelAll | P3 later | everyday work | has | run in the app |  |
+| SelAnnotationStyle | P3 later | everyday work | lacks |  |  |
+| SelBadObjects | P3 later | file and settings | lacks |  |  |
+| SelBlockInstance | P3 later | everyday work | lacks |  |  |
+| SelBlockInstanceNamed | P3 later | everyday work | lacks |  |  |
+| SelBoundary | P3 later | everyday work | lacks |  |  |
+| SelBox | P3 later | everyday work | lacks |  |  |
+| SelBrush | P3 later | everyday work | lacks |  |  |
+| SelBrushPoints | P3 later | everyday work | lacks |  |  |
+| SelCaptives | P3 later | everyday work | lacks |  |  |
+| SelChain | P3 later | everyday work | lacks |  |  |
+| SelChildren | P3 later | everyday work | lacks |  |  |
+| SelCircular | P3 later | everyday work | lacks |  |  |
+| SelClippingPlane | P3 later | everyday work | lacks |  |  |
+| SelClippingPlaneInViewport | P3 later | everyday work | lacks |  |  |
+| SelClosedCrv | P3 later | everyday work | lacks |  |  |
+| SelClosedMesh | P3 later | meshes | lacks |  |  |
+| SelClosedPolysrf | P3 later | everyday work | lacks |  |  |
+| SelClosedSrf | P3 later | everyday work | lacks |  |  |
+| SelClosedSubD | P3 later | SubD | lacks |  |  |
+| SelColor | P3 later | everyday work | lacks |  |  |
+| SelConnected | P3 later | everyday work | lacks |  |  |
+| SelConnectedMeshFaces | P3 later | meshes | lacks |  |  |
+| SelControlPoint | P3 later | everyday work | lacks |  |  |
+| SelControlPointRegion | P3 later | everyday work | lacks |  |  |
+| SelControls | P3 later | everyday work | lacks |  |  |
+| SelCrossing | P3 later | everyday work | lacks |  |  |
+| SelCrv | P3 later | everyday work | lacks |  |  |
+| SelDetail | P3 later | everyday work | lacks |  |  |
+| SelDim | P3 later | everyday work | lacks |  |  |
+| SelDimAngular | P3 later | everyday work | lacks |  |  |
+| SelDimCentermark | P3 later | everyday work | lacks |  |  |
+| SelDimLinear | P3 later | everyday work | lacks |  |  |
+| SelDimOrdinate | P3 later | everyday work | lacks |  |  |
+| SelDimOverride | P3 later | everyday work | lacks |  |  |
+| SelDimRadial | P3 later | everyday work | lacks |  |  |
+| SelDimTextOverride | P3 later | everyday work | lacks |  |  |
+| SelDot | P3 later | everyday work | lacks |  |  |
+| SelDup | P3 later | everyday work | lacks |  |  |
+| SelDupAll | P3 later | everyday work | lacks |  |  |
+| Select | P3 later | everyday work | lacks |  |  |
+| SelectionFilter | P3 later | display and interface | lacks |  |  |
+| SelectionFilterEdges | P3 later | display and interface | lacks |  |  |
+| SelectionFilterEnable | P3 later | display and interface | lacks |  |  |
+| SelectionFilterFaces | P3 later | display and interface | lacks |  |  |
+| SelectionFilterNone | P3 later | display and interface | lacks |  |  |
+| SelectionFilterToggle | P3 later | display and interface | lacks |  |  |
+| SelectionFilterVertices | P3 later | display and interface | lacks |  |  |
+| SelEdgeLoop | P3 later | SubD | lacks |  |  |
+| SelEdgeRing | P3 later | SubD | lacks |  |  |
+| SelExtrusion | P3 later | everyday work | lacks |  |  |
+| SelFaceLoop | P3 later | SubD | lacks |  |  |
+| SelFacesToBoundary | P3 later | SubD | lacks |  |  |
+| SelFence | P3 later | everyday work | lacks |  |  |
+| SelFontUse | P3 later | everyday work | lacks |  |  |
+| SelGroup | P3 later | everyday work | lacks |  |  |
+| SelHatch | P3 later | everyday work | lacks |  |  |
+| SelID | P3 later | everyday work | lacks |  |  |
+| SelKey | P3 later | everyday work | lacks |  |  |
+| SelKeyValue | P3 later | everyday work | lacks |  |  |
+| SelLast | P3 later | everyday work | lacks |  |  |
+| SelLayer | P3 later | everyday work | lacks |  |  |
+| SelLayerNumber | P3 later | everyday work | lacks |  |  |
+| SelLeader | P3 later | everyday work | lacks |  |  |
+| SelLight | P3 later | rendering | lacks |  |  |
+| SelLine | P3 later | everyday work | lacks |  |  |
+| SelLinetype | P3 later | everyday work | lacks |  |  |
+| SelMappingWidget | P3 later | rendering | lacks |  |  |
+| SelMaterialName | P3 later | rendering | lacks |  |  |
+| SelMesh | P3 later | meshes | lacks |  |  |
+| SelMeshEdges | P3 later | meshes | lacks |  |  |
+| SelMeshFacesByArea | P3 later | meshes | lacks |  |  |
+| SelMeshFacesByAspectRatio | P3 later | meshes | lacks |  |  |
+| SelMeshFacesByDraftAngle | P3 later | meshes | lacks |  |  |
+| SelMeshFacesByEdgeLength | P3 later | meshes | lacks |  |  |
+| SelMeshPart | P3 later | meshes | lacks |  |  |
+| SelMirroredBlocks | P3 later | everyday work | lacks |  |  |
+| SelNakedMeshEdgePt | P3 later | meshes | lacks |  |  |
+| SelName | P3 later | everyday work | lacks |  |  |
+| SelNamedViewWidget | P3 later | everyday work | lacks |  |  |
+| SelNone | P3 later | everyday work | has | run in the app |  |
+| SelNonManifold | P3 later | meshes | lacks |  |  |
+| SelObjectsWithHistory | P3 later | everyday work | lacks |  |  |
+| SelOpenCrv | P3 later | everyday work | lacks |  |  |
+| SelOpenMesh | P3 later | meshes | lacks |  |  |
+| SelOpenPolysrf | P3 later | everyday work | lacks |  |  |
+| SelOpenSrf | P3 later | everyday work | lacks |  |  |
+| SelOpenSubD | P3 later | SubD | lacks |  |  |
+| SelParents | P3 later | everyday work | lacks |  |  |
+| SelPicture | P3 later | everyday work | lacks |  |  |
+| SelPlanarCrv | P3 later | everyday work | lacks |  |  |
+| SelPlanarSrf | P3 later | everyday work | lacks |  |  |
+| SelPolyline | P3 later | everyday work | lacks |  |  |
+| SelPolysrf | P3 later | everyday work | lacks |  |  |
+| SelPrev | P3 later | everyday work | lacks |  |  |
+| SelPt | P3 later | everyday work | lacks |  |  |
+| SelPtCloud | P3 later | meshes | lacks |  |  |
+| SelRectangular | P3 later | everyday work | lacks |  |  |
+| SelRenderColor | P3 later | rendering | lacks |  |  |
+| SelSelfIntersectingCrv | P3 later | everyday work | lacks |  |  |
+| SelShortCrv | P3 later | everyday work | lacks |  |  |
+| SelSmall | P3 later | everyday work | lacks |  |  |
+| SelSrf | P3 later | everyday work | lacks |  |  |
+| SelSubD | P3 later | SubD | lacks |  |  |
+| SelSubDEdges | P3 later | SubD | lacks |  |  |
+| SelSubDFriendlyCrv | P3 later | SubD | lacks |  |  |
+| SelText | P3 later | everyday work | lacks |  |  |
+| SelTrimmedSrf | P3 later | everyday work | lacks |  |  |
+| SelU | P3 later | everyday work | lacks |  |  |
+| SelUntrimmedSrf | P3 later | everyday work | lacks |  |  |
+| SelUV | P3 later | everyday work | lacks |  |  |
+| SelV | P3 later | everyday work | lacks |  |  |
+| SelValue | P3 later | everyday work | lacks |  |  |
+| SelVisible | P3 later | everyday work | lacks |  |  |
+| SelVolumeObject | P3 later | everyday work | lacks |  |  |
+| SelVolumePipe | P3 later | everyday work | lacks |  |  |
+| SelVolumeSphere | P3 later | everyday work | lacks |  |  |
+| SelWindow | P3 later | everyday work | lacks |  |  |
+| SendBackward | P3 later | everyday work | lacks |  |  |
+| SendToBack | P3 later | everyday work | lacks |  |  |
+| SetActiveViewport | P3 later | display and interface | lacks |  |  |
+| SetCurrentAnnotationStyle | P3 later | everyday work | lacks |  |  |
+| SetCurrentRenderPlugIn | P3 later | not applicable | not applicable |  | chooses which Rhino render plug-in renders; Akriti has one renderer |
+| SetCustomLinetype | P3 later | everyday work | lacks |  |  |
+| SetDimensionLayer | P3 later | everyday work | lacks |  |  |
+| SetDisplayMode | P3 later | display and interface | has | tested in app by hand |  |
+| SetDocumentUserText | P3 later | file and settings | lacks |  |  |
+| SetFlythroughAnimation | P3 later | rendering | lacks |  |  |
+| SetGroupName | P3 later | everyday work | lacks |  |  |
+| SetIgesLayerLevelMap | P3 later | file and settings | lacks |  |  |
+| SetLayerLinetype | P3 later | everyday work | lacks |  |  |
+| SetLayerToObject | P3 later | everyday work | lacks |  |  |
+| SetLinetype | P3 later | everyday work | lacks |  |  |
+| SetLinetypeScale | P3 later | display and interface | lacks |  |  |
+| SetMaximizedViewport | P3 later | display and interface | lacks |  |  |
+| SetMeshSurfaceParameters | P3 later | meshes | lacks |  |  |
+| SetObjectDisplayMode | P3 later | display and interface | lacks |  |  |
+| SetObjectName | P3 later | everyday work | lacks |  |  |
+| SetOneDaySunAnimation | P3 later | rendering | lacks |  |  |
+| SetOrtho | P3 later | display and interface | lacks |  |  |
+| SetPathAnimation | P3 later | rendering | lacks |  |  |
+| SetPerFaceColorByFacePack | P3 later | meshes | lacks |  |  |
+| SetPlanar | P3 later | everyday work | lacks |  |  |
+| SetPt | P3 later | everyday work | lacks |  |  |
+| SetRedrawOff | P3 later | display and interface | lacks |  |  |
+| SetRedrawOn | P3 later | display and interface | lacks |  |  |
+| SetSeasonalSunAnimation | P3 later | rendering | lacks |  |  |
+| SetSnap | P3 later | display and interface | lacks |  |  |
+| SetSpotlightToView | P3 later | rendering | lacks |  |  |
+| SetTurntableAnimation | P3 later | rendering | lacks |  |  |
+| SetUserText | P3 later | everyday work | has | run in the app |  |
+| SetView | P3 later | display and interface | lacks |  |  |
+| SetViewFocusDistance | P3 later | display and interface | lacks |  |  |
+| SetViewToSpotlight | P3 later | rendering | lacks |  |  |
+| SetWorkingFolder | P3 later | file and settings | lacks |  |  |
+| SetZoomExtentsBorder | P3 later | display and interface | lacks |  |  |
+| Shade | P3 later | display and interface | lacks |  |  |
+| ShadeSelected | P3 later | display and interface | lacks |  |  |
+| Shear | P3 later | everyday work | lacks |  |  |
+| ShortPath | P3 later | everyday work | lacks |  |  |
+| Show | P3 later | display and interface | lacks |  |  |
+| ShowDir | P3 later | display and interface | lacks |  |  |
+| ShowDirOff | P3 later | display and interface | lacks |  |  |
+| ShowEdgesOff | P3 later | display and interface | has | run in the app |  |
+| ShowEnds | P3 later | display and interface | lacks |  |  |
+| ShowEndsOff | P3 later | display and interface | lacks |  |  |
+| ShowInDetail | P3 later | display and interface | lacks |  |  |
+| ShowLayersInDetail | P3 later | display and interface | lacks |  |  |
+| ShowOsnap | P3 later | display and interface | lacks |  |  |
+| ShowPt | P3 later | display and interface | lacks |  |  |
+| ShowRenderMesh | P3 later | meshes | lacks |  |  |
+| ShowSelected | P3 later | display and interface | lacks |  |  |
+| ShowSelectedInDetail | P3 later | display and interface | lacks |  |  |
+| ShowToolbar | P3 later | display and interface | lacks |  |  |
+| ShowZBuffer | P3 later | rendering | lacks |  |  |
+| ShrinkWrap | P3 later | meshes | lacks |  |  |
+| SimplifyCrv | P3 later | everyday work | lacks |  |  |
+| Sketch | P3 later | everyday work | lacks |  |  |
+| Slab | P3 later | everyday work | has | automated test |  |
+| Slide | P3 later | SubD | lacks |  |  |
+| SmartTrack | P3 later | display and interface | lacks |  |  |
+| Smooth | P3 later | everyday work | lacks |  |  |
+| Snap | P3 later | display and interface | lacks |  |  |
+| Snapshots | P3 later | rendering | lacks |  |  |
+| SnapSize | P3 later | display and interface | lacks |  |  |
+| SnapToLocked | P3 later | display and interface | lacks |  |  |
+| SnapToMeshes | P3 later | meshes | lacks |  |  |
+| SnapToMeshObject | P3 later | meshes | lacks |  |  |
+| SnapToOccluded | P3 later | display and interface | lacks |  |  |
+| SnapToSubDObject | P3 later | SubD | lacks |  |  |
+| SoftEditCrv | P3 later | everyday work | lacks |  |  |
+| SoftEditSrf | P3 later | everyday work | lacks |  |  |
+| SoftMove | P3 later | everyday work | lacks |  |  |
+| SoftTransform | P3 later | everyday work | lacks |  |  |
+| SolidPtOn | P3 later | everyday work | lacks |  |  |
+| SphereTangentToThreeSurfaces | P3 later | everyday work | lacks |  |  |
+| SplitDisjointMesh | P3 later | meshes | lacks |  |  |
+| SplitMeshEdge | P3 later | meshes | lacks |  |  |
+| SplitMeshWithCurve | P3 later | meshes | lacks |  |  |
+| SplitRefitSurface | P3 later | everyday work | lacks |  |  |
+| SplitViewportHorizontal | P3 later | display and interface | lacks |  |  |
+| SplitViewportVertical | P3 later | display and interface | lacks |  |  |
+| Splop | P3 later | everyday work | lacks |  |  |
+| Spotlight | P3 later | rendering | lacks |  |  |
+| SquishBack | P3 later | everyday work | lacks |  |  |
+| SquishInfo | P3 later | everyday work | lacks |  |  |
+| SrfSeam | P3 later | everyday work | lacks |  |  |
+| STEPTree | P3 later | file and settings | lacks |  |  |
+| StepUnitsAndTolerance | P3 later | file and settings | lacks |  |  |
+| Stitch | P3 later | SubD | lacks |  |  |
+| Stretch | P3 later | everyday work | lacks |  |  |
+| SubCrv | P3 later | everyday work | lacks |  |  |
+| SubDBox | P3 later | SubD | lacks |  |  |
+| SubDCone | P3 later | SubD | lacks |  |  |
+| SubDCrease | P3 later | SubD | lacks |  |  |
+| SubDCylinder | P3 later | SubD | lacks |  |  |
+| SubDDisplayToggle | P3 later | SubD | lacks |  |  |
+| SubDEllipsoid | P3 later | SubD | lacks |  |  |
+| SubDExpandEdges | P3 later | SubD | lacks |  |  |
+| SubDFaceEdgeVertexToggle | P3 later | SubD | lacks |  |  |
+| SubDivide | P3 later | SubD | lacks |  |  |
+| SubDLoft | P3 later | SubD | lacks |  |  |
+| SubDPlane | P3 later | SubD | lacks |  |  |
+| SubDSphere | P3 later | SubD | lacks |  |  |
+| SubDSpinEdge | P3 later | SubD | lacks |  |  |
+| SubDSweep1 | P3 later | SubD | lacks |  |  |
+| SubDSweep2 | P3 later | SubD | lacks |  |  |
+| SubDTorus | P3 later | SubD | lacks |  |  |
+| SubDTruncatedCone | P3 later | SubD | lacks |  |  |
+| SubDUnfriend | P3 later | SubD | lacks |  |  |
+| Sun | P3 later | rendering | lacks |  |  |
+| SwapMeshEdge | P3 later | meshes | lacks |  |  |
+| SwapView | P3 later | display and interface | lacks |  |  |
+| Symmetry | P3 later | SubD | lacks |  |  |
+| SynchronizeCPlanes | P3 later | display and interface | lacks |  |  |
+| SynchronizeRenderColors | P3 later | rendering | lacks |  |  |
+| SynchronizeViews | P3 later | display and interface | lacks |  |  |
+| SystemInfo | P3 later | not applicable | not applicable |  | Rhino's support report for McNeel; Akriti shows its version and graphics on start |
+| TextObject | P3 later | everyday work | lacks |  |  |
+| ThicknessAnalysis | P3 later | everyday work | lacks |  |  |
+| ThicknessAnalysisOff | P3 later | display and interface | lacks |  |  |
+| TiltView | P3 later | display and interface | lacks |  |  |
+| ToggleFloatingViewport | P3 later | display and interface | lacks |  |  |
+| ToggleLeftSidebar | P3 later | display and interface | lacks |  |  |
+| ToggleRenderMesh | P3 later | meshes | lacks |  |  |
+| ToggleRightSidebar | P3 later | display and interface | lacks |  |  |
+| ToNURBS | P3 later | SubD | lacks |  |  |
+| Toolbar | P3 later | display and interface | lacks |  |  |
+| ToolbarLock | P3 later | display and interface | lacks |  |  |
+| ToolbarReset | P3 later | display and interface | lacks |  |  |
+| ToSubD | P3 later | SubD | lacks |  |  |
+| TriangulateMesh | P3 later | meshes | lacks |  |  |
+| TriangulateNonPlanarQuads | P3 later | meshes | lacks |  |  |
+| TriangulateRenderMeshes | P3 later | meshes | lacks |  |  |
+| TruncatedCone | P3 later | everyday work | lacks |  |  |
+| TruncatedPyramid | P3 later | everyday work | lacks |  |  |
+| Tube | P3 later | everyday work | lacks |  |  |
+| Turntable | P3 later | rendering | lacks |  |  |
+| Tutorials | P3 later | not applicable | not applicable |  | opens McNeel's Rhino tutorial website |
+| TweenCurves | P3 later | everyday work | lacks |  |  |
+| TweenSurfaces | P3 later | everyday work | lacks |  |  |
+| Undo | P3 later | everyday work | has | run in the app |  |
+| UndoMultiple | P3 later | everyday work | lacks |  |  |
+| UndoSelected | P3 later | everyday work | lacks |  |  |
+| UndoView | P3 later | display and interface | lacks |  |  |
+| Ungroup | P3 later | everyday work | lacks |  |  |
+| UngroupAll | P3 later | everyday work | lacks |  |  |
+| UnifyMeshNormals | P3 later | meshes | lacks |  |  |
+| Unisolate | P3 later | display and interface | lacks |  |  |
+| UnisolateLock | P3 later | display and interface | lacks |  |  |
+| UnjoinEdge | P3 later | everyday work | lacks |  |  |
+| Unlock | P3 later | display and interface | lacks |  |  |
+| UnlockSelected | P3 later | display and interface | lacks |  |  |
+| UnpackTextures | P3 later | rendering | lacks |  |  |
+| UnrollSrfUV | P3 later | everyday work | lacks |  |  |
+| UntrimBorder | P3 later | everyday work | lacks |  |  |
+| UntrimHoles | P3 later | everyday work | lacks |  |  |
+| Unweld | P3 later | meshes | lacks |  |  |
+| UnweldEdge | P3 later | meshes | lacks |  |  |
+| UnweldVertex | P3 later | meshes | lacks |  |  |
+| Unwrap | P3 later | rendering | lacks |  |  |
+| UpdateClippingDrawings | P3 later | everyday work | lacks |  |  |
+| UpdatePlugins | P3 later | not applicable | not applicable |  | updates Rhino plug-ins from McNeel's servers |
+| UseExtrusions | P3 later | everyday work | lacks |  |  |
+| UVEditor | P3 later | rendering | lacks |  |  |
+| VariableBlendSrf | P3 later | everyday work | lacks |  |  |
+| VariableChamferSrf | P3 later | everyday work | lacks |  |  |
+| VariableFilletSrf | P3 later | everyday work | lacks |  |  |
+| VariableOffsetSrf | P3 later | everyday work | lacks |  |  |
+| ViewCaptureToClipboard | P3 later | display and interface | lacks |  |  |
+| ViewCaptureToFile | P3 later | display and interface | lacks |  |  |
+| ViewClippingSections | P3 later | everyday work | lacks |  |  |
+| ViewFirstFrame | P3 later | rendering | lacks |  |  |
+| ViewFrameNumber | P3 later | rendering | lacks |  |  |
+| ViewLastFrame | P3 later | rendering | lacks |  |  |
+| ViewNextFrame | P3 later | rendering | lacks |  |  |
+| ViewportProperties | P3 later | display and interface | lacks |  |  |
+| ViewportTabs | P3 later | display and interface | lacks |  |  |
+| ViewPreviousFrame | P3 later | rendering | lacks |  |  |
+| VolumeCentroid | P3 later | everyday work | lacks |  |  |
+| VolumeMoments | P3 later | everyday work | lacks |  |  |
+| WalkAbout | P3 later | display and interface | lacks |  |  |
+| WebBrowser | P3 later | not applicable | not applicable |  | opens Rhino's built-in web browser panel |
+| Weight | P3 later | everyday work | lacks |  |  |
+| Weld | P3 later | meshes | lacks |  |  |
+| WeldEdge | P3 later | meshes | lacks |  |  |
+| WeldVertices | P3 later | meshes | lacks |  |  |
+| What | P3 later | everyday work | has | run in the app |  |
+| WindowLayout | P3 later | display and interface | lacks |  |  |
+| WireCut | P3 later | everyday work | lacks |  |  |
+| Worksession | P3 later | file and settings | lacks |  |  |
+| ZebraOff | P3 later | display and interface | has | run in the app |  |
+| Zoom | P3 later | display and interface | lacks |  |  |
+| Zoom1To1Calibrate | P3 later | display and interface | lacks |  |  |
+| ZoomEnds | P3 later | display and interface | lacks |  |  |
+| ZoomLens | P3 later | display and interface | lacks |  |  |
+| ZoomNaked | P3 later | display and interface | lacks |  |  |
+| ZoomNonManifold | P3 later | meshes | lacks |  |  |

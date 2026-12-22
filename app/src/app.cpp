@@ -40,20 +40,26 @@ const std::vector<std::pair<const char*, std::vector<Tool>>>& toolsFor(Persona p
   static const std::vector<std::pair<const char*, std::vector<Tool>>> model = {
       {"Curves", {{"Line", "Line"}, {"Polyline", "Polyline"}, {"Rectangle", "Rectangle"}, {"Circle", "Circle"},
                   {"Arc", "Arc"}, {"Interp curve", "InterpCrv"}, {"Control curve", "Curve"}}},
-      {"Surface", {{"Corner points", "SrfPt"}, {"Edge curves", "EdgeSrf"}, {"Planar curves", "PlanarSrf"},
+      {"Surface", {{"Corner points", "SrfPt"}, {"Point grid", "SrfPtGrid"}, {"Heightfield", "Heightfield"}, {"Edge curves", "EdgeSrf"}, {"Planar curves", "PlanarSrf"},
                    {"Plane", "Plane"}, {"Extrude curve", "ExtrudeCrv"}, {"Extrude to point", "ExtrudeCrvToPoint"},
                    {"Tapered extrude", "ExtrudeCrvTapered"}, {"Loft", "Loft"}, {"Revolve", "Revolve"},
                    {"Rail revolve", "RailRevolve"}, {"Sweep 1 rail", "Sweep1"}, {"Sweep 2 rails", "Sweep2"},
                    {"Network", "NetworkSrf"}, {"Patch", "Patch"}, {"Blend surface", "BlendSrf"},
                    {"Srf to point", "ExtrudeSrfToPoint"}, {"Tapered srf", "ExtrudeSrfTapered"},
                    {"Crv along crv", "ExtrudeCrvAlongCrv"}, {"Srf along crv", "ExtrudeSrfAlongCrv"},
-                   {"Fin", "Fin"}, {"Ribbon", "Ribbon"}}},
-      {"Surface tools", {{"Trim", "Trim"}, {"Split", "Split"}, {"Untrim", "Untrim"}, {"Shrink trimmed", "ShrinkTrimmedSrf"},
+                   {"Fin", "Fin"}, {"Ribbon", "Ribbon"}, {"Control point grid", "SrfControlPtGrid"}, {"Drape", "Drape"}}},
+      {"Surface tools", {{"Trim", "Trim"}, {"Split", "Split"}, {"Untrim", "Untrim"}, {"Untrim all", "UntrimAll"}, {"Shrink trimmed", "ShrinkTrimmedSrf"},
                          {"Extend", "ExtendSrf"}, {"Fillet surfaces", "FilletSrf"}, {"Chamfer surfaces", "ChamferSrf"},
                          {"Points on", "PointsOn"}, {"Points off", "PointsOff"}, {"Rebuild", "Rebuild"},
-                         {"Change degree", "ChangeDegree"}, {"Insert knot", "InsertKnot"}, {"Curve on srf", "InterpCrvOnSrf"}, {"Flip", "Flip"}, {"Offset", "OffsetSrf"},
+                         {"Rebuild U and V", "RebuildUV"}, {"Rebuild edges", "RebuildEdges"},
+                         {"Change degree", "ChangeDegree"}, {"Insert knot", "InsertKnot"}, {"Remove knot", "RemoveKnot"},
+                         {"Make periodic", "MakePeriodic"}, {"Make non-periodic", "MakeNonPeriodic"},
+                         {"Merge all edges", "MergeAllEdges"}, {"Merge edge", "MergeEdge"}, {"Split edge", "SplitEdge"},
+                         {"Split face", "SplitFace"}, {"Join edge", "JoinEdge"}, {"Fit surface", "FitSrf"},
+                         {"Reparameterize", "Reparameterize"}, {"Apply curves", "ApplyCrv"}, {"Shrink to edge", "ShrinkTrimmedSrfToEdge"}, {"UV curves", "CreateUVCrv"}, {"Evaluate UV", "EvaluateUVPt"}, {"Curve on srf", "InterpCrvOnSrf"}, {"Flip", "Flip"}, {"Offset", "OffsetSrf"},
                          {"Isocurve", "ExtractIsocurve"}, {"Duplicate edge", "DupEdge"},
                          {"Duplicate border", "DupBorder"}, {"Face border", "DupFaceBorder"},
+                         {"Merge surfaces", "MergeSrf"}, {"Match surface", "MatchSrf"}, {"Unroll", "UnrollSrf"},
                          {"Extract surface", "ExtractSrf"}, {"Intersect", "Intersect"}, {"Project", "Project"},
                          {"Pull", "Pull"}, {"Contour", "Contour"}, {"Join", "Join"},
                          {"Explode", "Explode"}}},
@@ -63,10 +69,14 @@ const std::vector<std::pair<const char*, std::vector<Tool>>>& toolsFor(Persona p
                   {"Fillet edges", "FilletEdge"}, {"Chamfer", "ChamferEdge"}, {"Shell", "Shell"},
                   {"Split by plane", "SplitByPlane"}}},
       {"Transform", {{"Move", "Move"}, {"Copy", "Copy"}, {"Rotate", "Rotate"}, {"Scale", "Scale"}, {"Mirror", "Mirror"},
-                     {"Array", "ArrayLinear"}, {"Polar array", "ArrayPolar"}}},
+                     {"Array", "ArrayLinear"}, {"Polar array", "ArrayPolar"},
+                     {"Bend", "Bend"}, {"Twist", "Twist"}, {"Taper", "Taper"}, {"Flow along curve", "Flow"},
+                     {"Flow along surface", "FlowAlongSrf"}, {"Orient on surface", "OrientOnSrf"}, {"Array on surface", "ArraySrf"}}},
       {"CPlane", {{"3 points", "CPlane3Pt"}, {"On object", "CPlaneObject"}, {"Origin", "CPlaneOrigin"},
                   {"Elevation", "CPlaneElevation"}, {"Reset", "CPlane View"}}},
       {"Analyse", {{"Zebra", "Zebra"}, {"Environment map", "EMap"}, {"Analysis off", "ZebraOff"},
+                   {"Curvature", "CurvatureAnalysis"}, {"Draft angle", "DraftAngleAnalysis"}, {"Edge continuity", "EdgeContinuity"}, {"Curvature graph", "CurvatureGraph"}, {"Graph off", "CurvatureGraphOff"},
+                   {"Show naked edges", "ShowEdges"}, {"Hide naked edges", "ShowEdgesOff"},
                    {"Distance", "Distance"}, {"Volume", "Volume"}, {"Area", "Area"}, {"Size", "BoundingBox"},
                    {"What", "What"}}}};
   static const std::vector<std::pair<const char*, std::vector<Tool>>> draft = {
@@ -1244,6 +1254,7 @@ void App::viewport(ViewPanel& v, int index) {
   std::vector<render::OverlayLine> overlay;
   if (hoverView_ == index || (hoverView_ < 0 && activeView_ == index)) overlay = previewLines(v);
   for (auto& l : gumballPreview(index)) overlay.push_back(l);
+  for (auto& l : curvatureOverlay()) overlay.push_back(l);
   v.vr->render(doc_, v.cam, v.opt, overlay);
   ImDrawList* dl = ImGui::GetWindowDrawList();
   dl->AddImage(ImTextureRef(ImTextureID(v.vr->colorView())), p0, {p0.x + avail.x, p0.y + avail.y}, {0, 0},

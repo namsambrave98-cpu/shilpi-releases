@@ -5,9 +5,13 @@
 #include <akriti/geometry.hpp>
 #include <akriti/surfaces.hpp>
 
+#include <BRepAdaptor_CompCurve.hxx>
+#include <TopoDS.hxx>
 #include <TopoDS_TShape.hxx>
+#include <TopoDS_Wire.hxx>
 
 #include <algorithm>
+#include <sstream>
 #include <cctype>
 #include <cmath>
 
@@ -39,8 +43,36 @@ const App::CpCache* App::controlNet(ObjectId id) {
   return &(cpCache_[id] = c);
 }
 
+// "PointsOn #3 #5" or "CurvatureGraph all": select the named objects, then run the bare command.
+static std::string takeObjectArgs(Document& doc, const std::string& lowered) {
+  std::stringstream ss(lowered);
+  std::string head, tok;
+  ss >> head;
+  std::vector<ObjectId> ids;
+  bool any = false;
+  while (ss >> tok) {
+    any = true;
+    if (tok == "all") {
+      for (auto id : doc.objectIds())
+        if (auto o = doc.get(id); o && doc.isVisible(*o)) ids.push_back(id);
+    } else if (tok.size() > 1 && tok[0] == '#' && tok.find('.') == std::string::npos) {
+      try {
+        ids.push_back(ObjectId(std::stoull(tok.substr(1))));
+      } catch (const std::exception&) {
+      }
+    } else if (tok != "enter") {
+      return lowered;  // not an object list: leave the line alone
+    }
+  }
+  if (!any) return lowered;
+  doc.clearSelection();
+  for (auto id : ids)
+    if (doc.get(id)) doc.select(id);
+  return head;
+}
+
 bool App::pointsCommand(const std::string& line) {
-  std::string l = lowerOf(line);
+  std::string l = takeObjectArgs(doc_, lowerOf(line));
   while (!l.empty() && l.back() == ' ') l.pop_back();
   if (l == "pointson" || l == "f10") {
     int n = 0;
@@ -62,7 +94,7 @@ bool App::pointsCommand(const std::string& line) {
 }
 
 bool App::displayModeCommand(const std::string& line) {
-  std::string l = lowerOf(line);
+  std::string l = takeObjectArgs(doc_, lowerOf(line));
   while (!l.empty() && l.back() == ' ') l.pop_back();
   // Rhino's surface analysis views, for every view at once.
   auto analysis = [&](int a, const char* msg) {
@@ -76,6 +108,45 @@ bool App::displayModeCommand(const std::string& line) {
   if (l == "zebra") return analysis(1, "Zebra stripes on. Smooth joins show unbroken stripes. ZebraOff turns them off.");
   if (l == "zebraoff" || l == "emapoff") return analysis(0, "Surface analysis off");
   if (l == "emap") return analysis(2, "Environment map on. EMapOff turns it off.");
+  if (l.rfind("curvatureanalysis", 0) == 0 && l != "curvatureanalysisoff") {
+    double radius = 50;
+    std::stringstream ss(l.substr(17));
+    double r = 0;
+    if (ss >> r && r > 0) radius = r;
+    for (auto& v : views_) v.opt.curvatureRed = float(1.0 / radius);
+    char buf[160];
+    std::snprintf(buf, sizeof buf,
+                  "Curvature: blue is flat, then green and yellow, red where the radius is %g mm or tighter. "
+                  "CurvatureAnalysis <radius> changes the scale.", radius);
+    return analysis(4, buf);
+  }
+  if (l == "curvatureanalysisoff") return analysis(0, "Curvature colours off");
+  if (l == "draftangleanalysis")
+    return analysis(3, "Draft angle: green draws upwards (more than 3 degrees), blue is near vertical, red is undercut.");
+  if (l == "draftangleanalysisoff") return analysis(0, "Draft angle colours off");
+  if (l == "showedges") {
+    showNaked_ = true;
+    print("Naked edges shown in magenta. ShowEdgesOff hides them.");
+    return true;
+  }
+  if (l == "showedgesoff") {
+    showNaked_ = false;
+    print("Naked edges hidden");
+    return true;
+  }
+  if (l == "curvaturegraph") {
+    int n = 0;
+    for (auto id : doc_.selection())
+      if (auto o = doc_.get(id); o && o->kind() == GeomKind::Curve) curvatureOn_.insert(id), ++n;
+    print(n ? "Curvature graph on for " + std::to_string(n) + " curve(s). CurvatureGraphOff hides it."
+            : "Select curves first, then CurvatureGraph");
+    return true;
+  }
+  if (l == "curvaturegraphoff") {
+    curvatureOn_.clear();
+    print("Curvature graph off");
+    return true;
+  }
   if (l.rfind("setdisplaymode", 0) != 0) return false;
   auto& o = views_[activeView_].opt;
   std::string mode = l.size() > 14 ? l.substr(15) : "";
@@ -87,6 +158,61 @@ bool App::displayModeCommand(const std::string& line) {
     return true;
   }
   return true;
+}
+
+std::vector<render::OverlayLine> App::curvatureOverlay() {
+  std::vector<render::OverlayLine> out;
+  if (showNaked_) {
+    // Edges used by one face only, sampled as short lines. Cached per object revision.
+    for (auto id : doc_.objectIds()) {
+      auto o = doc_.get(id);
+      if (!o || !doc_.isVisible(*o) || o->kind() == GeomKind::Curve || o->kind() == GeomKind::Point) continue;
+      auto& cache = nakedCache_[id];
+      if (cache.first != o->revision || cache.second.empty()) {
+        cache.first = o->revision;
+        cache.second.clear();
+        try {
+          for (auto& w : srf::dupBorder(o->shape)) {
+            BRepAdaptor_CompCurve cc(TopoDS::Wire(w));
+            const int N = 60;
+            gp_Pnt prev = cc.Value(cc.FirstParameter());
+            for (int i = 1; i <= N; ++i) {
+              gp_Pnt q = cc.Value(cc.FirstParameter() + (cc.LastParameter() - cc.FirstParameter()) * i / N);
+              cache.second.push_back({Vec3{prev.X(), prev.Y(), prev.Z()}, Vec3{q.X(), q.Y(), q.Z()}, Color{230, 0, 200}});
+              prev = q;
+            }
+          }
+        } catch (const std::exception&) {
+        }
+      }
+      out.insert(out.end(), cache.second.begin(), cache.second.end());
+    }
+  }
+  for (auto it = curvatureOn_.begin(); it != curvatureOn_.end();) {
+    auto o = doc_.get(*it);
+    if (!o) {
+      it = curvatureOn_.erase(it);
+      continue;
+    }
+    try {
+      // Scale the comb so its tallest tooth is about a fifth of the curve's size.
+      auto comb = srf::curvatureComb(o->shape, 80, 1.0);
+      double maxLen = 0;
+      for (auto& [p, q] : comb) maxLen = std::max(maxLen, (q - p).length());
+      double size = geom::boundingBox(o->shape, true).diagonal();
+      double k = maxLen > 1e-12 ? size * 0.2 / maxLen : 1.0;
+      Vec3 prevTip;
+      for (std::size_t i = 0; i < comb.size(); ++i) {
+        Vec3 tip = comb[i].first + (comb[i].second - comb[i].first) * k;
+        out.push_back({comb[i].first, tip, Color{200, 40, 160}});
+        if (i) out.push_back({prevTip, tip, Color{200, 40, 160}});
+        prevTip = tip;
+      }
+    } catch (const std::exception&) {
+    }
+    ++it;
+  }
+  return out;
 }
 
 void App::pointsUpdate(ViewPanel& v, int index, ImVec2 p0, float scale, std::uint32_t pw, std::uint32_t ph,

@@ -10,6 +10,7 @@
 #include <TopoDS_Shape.hxx>
 
 #include <string>
+#include <functional>
 #include <vector>
 
 #include <utility>
@@ -104,6 +105,64 @@ TopoDS_Shape changeDegree(const TopoDS_Shape& s, int degree);
 TopoDS_Shape insertKnot(const TopoDS_Shape& curve, const Vec3& p);
 // InterpCrvOnSrf: a smooth curve through points, lying on the surface.
 TopoDS_Shape interpCrvOnSrf(const TopoDS_Shape& surface, const std::vector<Vec3>& points);
+
+// MergeSrf: two untrimmed surfaces that share a full edge, as one smooth surface (refitted).
+TopoDS_Shape mergeSrf(const TopoDS_Shape& a, const TopoDS_Shape& b);
+// UnrollSrf: a developable surface (plane, cylinder or cone, trimmed or not) laid flat on the world XY plane.
+TopoDS_Shape unrollSrf(const TopoDS_Shape& surface);
+// CurvatureGraph: comb lines (point, tip) along a curve; scale is in mm per unit of curvature x 1000.
+std::vector<std::pair<Vec3, Vec3>> curvatureComb(const TopoDS_Shape& curve, int samples, double scale);
+
+// MatchSrf: change surface A near one of its untrimmed edges so that edge meets an edge of B,
+// in position (continuity 0) or also in tangency (1). A is refitted; B does not change.
+TopoDS_Shape matchSrf(const TopoDS_Shape& edgeA, const TopoDS_Shape& a, const TopoDS_Shape& edgeB, const TopoDS_Shape& b,
+                      int continuity);
+
+// ---- fourth set
+TopoDS_Shape untrimAll(const TopoDS_Shape& s);                       // every face back to its full surface
+TopoDS_Shape rebuildUV(const TopoDS_Shape& s, int uCount, int vCount, int degree);
+TopoDS_Shape removeKnot(const TopoDS_Shape& curve, const Vec3& near);  // the interior knot nearest a point
+TopoDS_Shape makePeriodic(const TopoDS_Shape& curve, bool periodic);   // closed curves: smooth (periodic) or not
+TopoDS_Shape mergeAllEdges(const TopoDS_Shape& s);                     // edges that meet smoothly become one
+TopoDS_Shape rebuildEdges(const TopoDS_Shape& s);                      // 3D edge curves rebuilt from the trims
+std::vector<TopoDS_Shape> createUVCrv(const TopoDS_Shape& surface);    // trim curves laid flat in (u, v) on XY
+std::pair<double, double> evaluateUV(const TopoDS_Shape& surface, const Vec3& p);
+TopoDS_Shape srfPtGrid(const std::vector<Vec3>& points, int rows);    // a surface through rows of points
+// Heightfield: a surface from an image's brightness; size in mm, height for white.
+TopoDS_Shape heightfield(const std::string& imagePath, const Vec3& corner, double width, double depth, double height,
+                         int samplesU, int samplesV);
+
+
+// ---- fifth set
+TopoDS_Shape srfControlPtGrid(const std::vector<Vec3>& points, int rows, int degree);  // points become control points
+TopoDS_Shape reparameterize(const TopoDS_Shape& s, double u0, double u1, double v0, double v1);  // curves use u only
+double naturalLength(const TopoDS_Shape& s, bool vDirection);  // for "Automatic": the length along u (or v)
+TopoDS_Shape applyCrv(const TopoDS_Shape& curve, const TopoDS_Shape& surface);  // x, y of the curve read as (u, v)
+TopoDS_Shape curveThroughSrfControlPt(const TopoDS_Shape& surface, const Vec3& near, bool vDirection);
+TopoDS_Shape shrinkTrimmedSrfToEdge(const TopoDS_Shape& s);
+TopoDS_Shape splitFace(const TopoDS_Shape& owner, const TopoDS_Shape& face, const std::vector<TopoDS_Shape>& curves,
+                       const Vec3& direction);  // curves projected along direction cut that face only
+TopoDS_Shape splitEdge(const TopoDS_Shape& owner, const TopoDS_Shape& edge, const Vec3& at);
+TopoDS_Shape mergeEdge(const TopoDS_Shape& owner);  // edges that meet smoothly along one face become one
+TopoDS_Shape joinEdge(const std::vector<TopoDS_Shape>& pieces, double tolerance);  // sew with a looser tolerance
+TopoDS_Shape drape(const std::vector<TopoDS_Shape>& targets, const Vec3& corner0, const Vec3& corner1,
+                   const Vec3& down, int samplesU, int samplesV);
+TopoDS_Shape fitSrf(const TopoDS_Shape& s, int degree, double tolerance);
+struct EdgeGap { double position = 0, tangentDegrees = 0; Vec3 at; };
+std::vector<EdgeGap> edgeContinuity(const TopoDS_Shape& s);  // per shared edge: largest gap and kink
+struct SurfaceFrame { Vec3 origin, xAxis, yAxis, normal; };
+SurfaceFrame frameAt(const TopoDS_Shape& surface, const Vec3& near);
+std::vector<SurfaceFrame> frameGrid(const TopoDS_Shape& surface, int uCount, int vCount);
+
+// ---- space warps (FlowAlongSrf, Bend, Twist, Taper, Flow): the shape is turned into NURBS, refined, and its
+// control points are moved through the warp, as other NURBS modellers do. Faces keep their trims.
+using Warp = std::function<Vec3(const Vec3&)>;
+TopoDS_Shape deform(const TopoDS_Shape& s, const Warp& warp, int minSpans = 16);
+Warp flowAlongSrfWarp(const TopoDS_Shape& base, const TopoDS_Shape& target);
+Warp twistWarp(const Vec3& a, const Vec3& b, double degrees);
+Warp taperWarp(const Vec3& a, const Vec3& b, double endScale);
+Warp bendWarp(const Vec3& a, const Vec3& b, const Vec3& planeNormal, double degrees);
+Warp flowWarp(const TopoDS_Shape& baseCurve, const TopoDS_Shape& targetCurve, const Vec3& up);
 
 // ---- control points (Rhino's PointsOn editing)
 // The control points of a one-edge curve or a one-face surface, as NURBS. For a surface they run U-major:

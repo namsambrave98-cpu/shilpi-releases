@@ -185,7 +185,11 @@ class App {
   bool cpHover_ = false;
   const CpCache* controlNet(ObjectId id);
   bool pointsCommand(const std::string& line);
-  bool displayModeCommand(const std::string& line);  // SetDisplayMode Wireframe|Shaded|Rendered  // true if the line was PointsOn / PointsOff
+  bool displayModeCommand(const std::string& line);
+  std::set<ObjectId> curvatureOn_;                    // CurvatureGraph
+  bool showNaked_ = false;                            // ShowEdges
+  std::map<ObjectId, std::pair<std::uint64_t, std::vector<render::OverlayLine>>> nakedCache_;
+  std::vector<render::OverlayLine> curvatureOverlay();  // SetDisplayMode Wireframe|Shaded|Rendered  // true if the line was PointsOn / PointsOff
   void pointsUpdate(ViewPanel& v, int index, ImVec2 p0, float scale, std::uint32_t pw, std::uint32_t ph, bool hovered);
   void pointsDraw(const ViewPanel& v, int index, ImDrawList* dl, ImVec2 p0, float scale, std::uint32_t pw,
                   std::uint32_t ph);

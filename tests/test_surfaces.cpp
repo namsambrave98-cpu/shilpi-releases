@@ -6,6 +6,10 @@
 #include <TopExp_Explorer.hxx>
 #include <TopTools_IndexedMapOfShape.hxx>
 
+#include <cmath>
+#include <cstdio>
+#include <fstream>
+
 #include <doctest.h>
 
 using namespace ak;
@@ -327,4 +331,268 @@ TEST_CASE("Fin, Ribbon, ChangeDegree, InsertKnot and InterpCrvOnSrf") {
   // Points on the equator: the curve stays on the sphere.
   CHECK(geom::boundingBox(d.get(on)->shape, true).max.z == doctest::Approx(500).epsilon(0.001));
   CHECK(geom::distance(d.get(on)->shape, d.get(s)->shape) < 1e-3);
+}
+
+TEST_CASE("MergeSrf joins two surfaces that share an edge; UnrollSrf lays a cylinder and a cone flat") {
+  Document d;
+  auto a = run1(d, "SrfPt 0,0 100,0 100,100,20 0,100,20");
+  auto b = run1(d, "SrfPt 100,0 200,0,-10 200,100,30 100,100,20");
+  double area = geom::area(d.get(a)->shape) + geom::area(d.get(b)->shape);
+  CommandSession::runLine(d, "MergeSrf " + ref(a) + " " + ref(b));
+  CHECK(d.get(b) == nullptr);
+  CHECK(count(d.get(a)->shape, TopAbs_FACE) == 1);
+  CHECK(geom::area(d.get(a)->shape) == doctest::Approx(area).epsilon(0.02));
+
+  auto cyl = run1(d, "Cylinder 500,0,0 10 50");
+  auto flat = CommandSession::runLine(d, "UnrollSrf " + ref(cyl) + " enter");
+  REQUIRE(flat.size() == 3);  // two caps and the side
+  double total = 0;
+  for (auto id : flat) {
+    total += geom::area(d.get(id)->shape);
+    CHECK(geom::boundingBox(d.get(id)->shape, true).max.z == doctest::Approx(0).epsilon(1e-6));
+  }
+  CHECK(total == doctest::Approx(2 * 3.14159265 * 10 * 50 + 2 * 3.14159265 * 100).epsilon(0.01));
+
+  auto cone = run1(d, "ExtrudeCrvToPoint " + ref(run1(d, "Circle 800,0 30")) + " enter 800,0,40 No");
+  auto fc = CommandSession::runLine(d, "UnrollSrf " + ref(cone) + " enter");
+  REQUIRE(fc.size() == 1);
+  CHECK(geom::area(d.get(fc[0])->shape) == doctest::Approx(geom::area(d.get(cone)->shape)).epsilon(0.01));
+}
+
+TEST_CASE("MatchSrf moves a surface's edge onto another's, with tangency") {
+  Document d;
+  auto a = run1(d, "SrfPt 0,0 100,0 100,100 0,100");
+  auto b = run1(d, "SrfPt 120,0,10 220,0,30 220,100,30 120,100,10");
+  auto edgeAt = [&](ObjectId id, double x) {
+    TopTools_IndexedMapOfShape m;
+    TopExp::MapShapes(d.get(id)->shape, TopAbs_EDGE, m);
+    for (int i = 1; i <= m.Extent(); ++i) {
+      auto bb = geom::boundingBox(m(i), true);
+      if (std::abs(bb.min.x - x) < 1e-6 && std::abs(bb.max.x - x) < 1e-6) return i;
+    }
+    return 0;
+  };
+  int ea = edgeAt(a, 100), eb = edgeAt(b, 120);
+  REQUIRE(ea > 0);
+  REQUIRE(eb > 0);
+  CommandSession::runLine(d, "MatchSrf " + ref(a) + ".e" + std::to_string(ea) + " " + ref(b) + ".e" + std::to_string(eb) +
+                                 " Tangency");
+  // A now reaches B's edge.
+  auto bbA = geom::boundingBox(d.get(a)->shape, true);
+  CHECK(bbA.max.x == doctest::Approx(120).epsilon(0.002));
+  auto pv = geom::point({120, 50, 10}).shape;
+  CHECK(geom::distance(d.get(a)->shape, pv) < 0.2);
+  // Near the join A rises at B's slope (0.2): 5 mm back from the edge it is about 1 mm lower.
+  auto probe = geom::point({115, 50, 9}).shape;
+  CHECK(geom::distance(d.get(a)->shape, probe) < 0.6);
+}
+
+TEST_CASE("UntrimAll, RebuildUV, MergeAllEdges, RebuildEdges, CreateUVCrv and EvaluateUVPt") {
+  Document d;
+  auto s = run1(d, "SrfPt 0,0 100,0 100,100 0,100");
+  auto c = run1(d, "Circle 50,50 20");
+  CommandSession::runLine(d, "Trim " + ref(s) + " " + ref(c) + " enter 50,50");
+  ObjectId trimmed = 0;
+  for (auto id : d.objectIds())
+    if (d.get(id)->kind() == GeomKind::Surface) trimmed = id;
+  REQUIRE(trimmed != 0);
+  double holed = geom::area(d.get(trimmed)->shape);
+  CHECK(holed < 10000 - 1000);
+  // CreateUVCrv gives the outer square and the hole.
+  auto uv = CommandSession::runLine(d, "CreateUVCrv " + ref(trimmed));
+  CHECK(uv.size() == 2);
+  CommandSession::runLine(d, "EvaluateUVPt " + ref(trimmed) + " 25,25");
+  CommandSession::runLine(d, "UntrimAll " + ref(trimmed) + " enter");
+  CHECK(geom::area(d.get(trimmed)->shape) == doctest::Approx(10000).epsilon(0.01));
+  CommandSession::runLine(d, "RebuildUV " + ref(trimmed) + " enter 6 4 3");
+  CHECK(geom::area(d.get(trimmed)->shape) == doctest::Approx(10000).epsilon(0.01));
+  auto box = run1(d, "Box 0,0,0 10,10 10");
+  CommandSession::runLine(d, "RebuildEdges " + ref(box) + " enter");
+  CHECK(count(d.get(box)->shape, TopAbs_FACE) == 6);
+  // Two boxes unioned leave split faces; MergeAllEdges brings them back to 6.
+  auto b2 = run1(d, "Box 10,0,0 20,10 10");
+  auto u = run1(d, "BooleanUnion " + ref(box) + " " + ref(b2) + " enter");
+  CommandSession::runLine(d, "MergeAllEdges " + ref(u) + " enter");
+  CHECK(count(d.get(u)->shape, TopAbs_FACE) == 6);
+}
+
+TEST_CASE("SrfPtGrid, Heightfield, MakePeriodic and RemoveKnot") {
+  Document d;
+  auto g = run1(d, "SrfPtGrid 3 0,0,0 50,0,10 100,0,0 0,50,10 50,50,20 100,50,10 0,100,0 50,100,10 100,100,0 enter");
+  CHECK(kind(d, g) == GeomKind::Surface);
+  CHECK(geom::distance(d.get(g)->shape, geom::point({50, 50, 20}).shape) < 1e-3);
+  // A 4 x 4 grey image that brightens from black on the left to white on the right.
+  std::string path = "heightfield_test.pgm";
+  {
+    std::ofstream f(path, std::ios::binary);
+    f << "P5\n4 4\n255\n";
+    for (int r = 0; r < 4; ++r)
+      for (int col = 0; col < 4; ++col) f.put(char(col * 85));
+  }
+  auto h = run1(d, "Heightfield " + path + " 0,0 400 400 50 12");
+  auto bb = geom::boundingBox(d.get(h)->shape, true);
+  CHECK(bb.max.z == doctest::Approx(50).epsilon(0.05));
+  CHECK(bb.min.z == doctest::Approx(0).epsilon(0.05));
+  std::remove(path.c_str());
+  auto c = run1(d, "Circle 0,0 30");
+  CommandSession::runLine(d, "MakeNonPeriodic " + ref(c) + " enter");
+  CommandSession::runLine(d, "MakePeriodic " + ref(c) + " enter");
+  CHECK(geom::length(d.get(c)->shape) == doctest::Approx(2 * M_PI * 30).epsilon(0.01));
+  auto cv = run1(d, "Curve 0,0 10,10 20,0 30,10 40,0 50,10 enter");
+  double before = geom::length(d.get(cv)->shape);
+  CommandSession::runLine(d, "InsertKnot " + ref(cv) + " 25,5 enter");
+  CommandSession::runLine(d, "RemoveKnot " + ref(cv) + " 25,5");
+  CHECK(geom::length(d.get(cv)->shape) == doctest::Approx(before).epsilon(0.05));
+}
+
+TEST_CASE("Length of an ellipse is exact") {
+  Document d;
+  auto e = run1(d, "Ellipse 0,0 60 30");
+  CHECK(geom::length(d.get(e)->shape) == doctest::Approx(290.65345).epsilon(1e-6));
+}
+
+TEST_CASE("Shell with no open faces leaves a closed hollow solid") {
+  Document d;
+  auto b = run1(d, "Box 0,0,0 100,100 50");
+  CommandSession::runLine(d, "Shell " + ref(b) + " 3");
+  CHECK(count(d.get(b)->shape, TopAbs_FACE) == 12);
+  CHECK(geom::volume(d.get(b)->shape) == doctest::Approx(500000 - 94 * 94 * 44).epsilon(1e-6));
+}
+
+TEST_CASE("Fifth set: SrfControlPtGrid, Reparameterize, ApplyCrv, CurveThroughSrfControlPt, ShrinkTrimmedSrfToEdge") {
+  Document d;
+  auto g = run1(d, "SrfControlPtGrid 3 2 0,0,0 50,0,0 100,0,0 0,50,0 50,50,40 100,50,0 0,100,0 50,100,0 100,100,0 enter");
+  CHECK(kind(d, g) == GeomKind::Surface);
+  auto bb = geom::boundingBox(d.get(g)->shape, true);
+  CHECK(bb.max.z > 5);
+  CHECK(bb.max.z < 40);  // control points pull, they are not passed through
+  // Automatic domain: u runs 0 to about 100 (the surface's length).
+  CommandSession::runLine(d, "Reparameterize " + ref(g) + " enter Automatic");
+  auto [u, v] = srf::evaluateUV(d.get(g)->shape, {100, 100, 0});
+  CHECK(u > 99);
+  CHECK(v > 99);
+  // A line drawn at v = 50 in (u, v) space lands across the middle of the surface.
+  auto ln = run1(d, "Line 10,50 90,50");
+  auto on = run1(d, "ApplyCrv " + ref(ln) + " enter " + ref(g));
+  CHECK(geom::distance(d.get(on)->shape, d.get(g)->shape) < 0.01);
+  auto row = run1(d, "CurveThroughSrfControlPt " + ref(g) + " 50,50,40 U");
+  CHECK(geom::distance(d.get(row)->shape, geom::point({50, 50, 40}).shape) < 1e-4);
+  auto pl = run1(d, "Plane 0,0 100,100");
+  auto c = run1(d, "Circle 50,50 20");
+  CommandSession::runLine(d, "Trim " + ref(pl) + " " + ref(c) + " enter 5,5");
+  ObjectId disc = 0;
+  for (auto id : d.objectIds())
+    if (id != g && d.get(id)->kind() == GeomKind::Surface && geom::area(d.get(id)->shape) < 2000) disc = id;
+  REQUIRE(disc != 0);
+  double area = geom::area(d.get(disc)->shape);
+  CommandSession::runLine(d, "ShrinkTrimmedSrfToEdge " + ref(disc) + " enter");
+  CHECK(geom::area(d.get(disc)->shape) == doctest::Approx(area).epsilon(1e-4));
+}
+
+TEST_CASE("Fifth set: SplitFace, SplitEdge, MergeEdge, JoinEdge, EdgeContinuity, FitSrf") {
+  Document d;
+  auto b = run1(d, "Box 0,0,0 100,100 50");
+  auto ln = run1(d, "Line 50,-10,60 50,110,60");
+  // the top face: find it by height
+  int top = 0;
+  {
+    TopTools_IndexedMapOfShape m;
+    TopExp::MapShapes(d.get(b)->shape, TopAbs_FACE, m);
+    for (int i = 1; i <= m.Extent(); ++i)
+      if (geom::boundingBox(m(i)).min.z > 49) top = i;
+  }
+  REQUIRE(top > 0);
+  CommandSession::runLine(d, "SplitFace " + ref(b) + ".f" + std::to_string(top) + " " + ref(ln) + " enter");
+  CHECK(count(d.get(b)->shape, TopAbs_FACE) == 7);
+  CHECK(geom::volume(d.get(b)->shape) == doctest::Approx(500000).epsilon(1e-6));
+  CommandSession::runLine(d, "MergeEdge " + ref(b) + " enter");
+  CHECK(count(d.get(b)->shape, TopAbs_FACE) == 7);  // faces stay; only edges merge
+  auto b2 = run1(d, "Box 200,0,0 300,100 50");
+  int e1 = 0;
+  {
+    TopTools_IndexedMapOfShape m;
+    TopExp::MapShapes(d.get(b2)->shape, TopAbs_EDGE, m);
+    for (int i = 1; i <= m.Extent(); ++i) {
+      auto bb = geom::boundingBox(m(i));
+      if (bb.min.z > 49 && bb.max.x - bb.min.x > 99) e1 = i;
+    }
+  }
+  REQUIRE(e1 > 0);
+  int edgesBefore = count(d.get(b2)->shape, TopAbs_EDGE);
+  CommandSession::runLine(d, "SplitEdge " + ref(b2) + ".e" + std::to_string(e1) + " 250,0,50");
+  // TopExp_Explorer counts each edge once per face it bounds; one edge became two on both faces.
+  CHECK(count(d.get(b2)->shape, TopAbs_EDGE) == edgesBefore + 2);
+  CHECK(geom::volume(d.get(b2)->shape) == doctest::Approx(500000).epsilon(1e-6));
+  // Two surfaces 0.05 apart join with JoinEdge's looser tolerance.
+  auto s1 = run1(d, "SrfPt 0,300 100,300 100,400 0,400");
+  auto s2 = run1(d, "SrfPt 100.05,300 200,300 200,400 100.05,400");
+  CommandSession::runLine(d, "JoinEdge " + ref(s1) + " " + ref(s2) + " enter 0.1");
+  CHECK(!d.get(s2));
+  CHECK(count(d.get(s1)->shape, TopAbs_FACE) == 2);
+  CommandSession::runLine(d, "EdgeContinuity " + ref(b2));
+  auto gaps = srf::edgeContinuity(d.get(b2)->shape);
+  CHECK(gaps.size() == 13);
+  for (auto& gp : gaps) CHECK(gp.tangentDegrees == doctest::Approx(90).epsilon(0.01));
+  auto w = run1(d, "SrfPtGrid 3 0,500,0 50,500,10 100,500,0 0,550,10 50,550,20 100,550,10 0,600,0 50,600,10 100,600,0 enter");
+  CommandSession::runLine(d, "FitSrf " + ref(w) + " enter 3 0.01");
+  CHECK(geom::distance(d.get(w)->shape, geom::point({50, 550, 20}).shape) < 0.02);
+}
+
+TEST_CASE("Fifth set: Drape, OrientOnSrf, ArraySrf") {
+  Document d;
+  run1(d, "Sphere 50,50 30");
+  auto dr = run1(d, "Drape 0,0 100,100 20");
+  auto bb = geom::boundingBox(d.get(dr)->shape, true);
+  CHECK(bb.max.z > 24);
+  CHECK(bb.max.z <= 30.001);                               // never above the sphere
+  CHECK(bb.min.z == doctest::Approx(-30).epsilon(0.01));  // misses hang to the bottom of the objects
+  auto base = run1(d, "Box -5,-5,0 5,5 20");
+  auto cyl = run1(d, "Cylinder 300,0 50 100");
+  auto copies = CommandSession::runLine(d, "OrientOnSrf " + ref(base) + " enter 0,0,0 " + ref(cyl) + " 350,0,50 enter");
+  REQUIRE(copies.size() == 1);
+  // Standing out of the cylinder side along +x: the copy reaches 20 mm out from the surface.
+  auto cb = geom::boundingBox(d.get(copies[0])->shape);
+  CHECK(cb.max.x == doctest::Approx(370).epsilon(0.001));
+  auto pl = run1(d, "Plane 0,500 100,600");
+  auto arr = CommandSession::runLine(d, "ArraySrf " + ref(base) + " enter 0,0,0 " + ref(pl) + " 3 2");
+  CHECK(arr.size() == 6);
+}
+
+TEST_CASE("Space warps: Twist, Taper, Bend, Flow, FlowAlongSrf") {
+  Document d;
+  auto bx = run1(d, "Box -10,-10,0 10,10 100");
+  CommandSession::runLine(d, "Twist " + ref(bx) + " enter 0,0,0 0,0,100 90");
+  CHECK(kind(d, bx) == GeomKind::Solid);
+  CHECK(geom::volume(d.get(bx)->shape) == doctest::Approx(40000).epsilon(0.01));  // twisting keeps the volume
+  // The top square has turned 90 degrees: its corner (10,10,100) is now at (-10,10,100).
+  CHECK(geom::distance(d.get(bx)->shape, geom::point({-10, 10, 100}).shape) < 0.05);
+  auto bx2 = run1(d, "Box 90,-10,0 110,10 100");
+  CommandSession::runLine(d, "Taper " + ref(bx2) + " enter 100,0,0 100,0,100 10 5");
+  auto tb = geom::boundingBox(d.get(bx2)->shape, true);
+  CHECK(tb.max.x == doctest::Approx(110).epsilon(1e-3));
+  CHECK(geom::distance(d.get(bx2)->shape, geom::point({105, 5, 100}).shape) < 0.05);
+  // A 100 mm rod bent by 90 degrees about its spine ends 63.66 mm (2R/pi * ... ) away in both directions.
+  auto rod = run1(d, "Line 0,200,0 100,200,0");
+  CommandSession::runLine(d, "Bend " + ref(rod) + " enter 0,200,0 100,200,0 90");
+  double R = 100 / (M_PI / 2);
+  CHECK(geom::length(d.get(rod)->shape) == doctest::Approx(100).epsilon(0.002));
+  CHECK(geom::distance(d.get(rod)->shape, geom::point({R, 200 + R, 0}).shape) < 0.05);
+  // Flow a short bar from a straight line onto a quarter circle.
+  auto base = run1(d, "Line 0,400,0 157.08,400,0");
+  auto arc = run1(d, "Arc 0,400 70.7107,429.2893 100,500");
+  auto bar = run1(d, "Box 0,395,0 157.08,405 5");
+  auto flowed = CommandSession::runLine(d, "Flow " + ref(bar) + " enter " + ref(base) + " " + ref(arc));
+  REQUIRE(flowed.size() == 1);
+  CHECK(geom::volume(d.get(flowed[0])->shape) == doctest::Approx(157.08 * 10 * 5).epsilon(0.02));
+  // FlowAlongSrf: a point-sized box from the middle of a flat square onto the middle of a raised one.
+  auto s1 = run1(d, "Plane 0,700 100,800");
+  auto s2 = run1(d, "SrfPt 200,700,0 400,700,0 400,900,100 200,900,100");
+  auto cube = run1(d, "Box 45,745,0 55,755 10");
+  CommandSession::runLine(d, "FlowAlongSrf " + ref(cube) + " enter " + ref(s1) + " " + ref(s2));
+  auto cb = geom::boundingBox(d.get(cube)->shape);
+  CHECK(cb.min.x == doctest::Approx(290).epsilon(0.01));
+  CHECK((cb.min.y + cb.max.y) / 2 == doctest::Approx(800).epsilon(0.01));
+  auto ball = run1(d, "Sphere 50,750,0 15");
+  CommandSession::runLine(d, "FlowAlongSrf " + ref(ball) + " enter " + ref(s1) + " " + ref(s2));
+  CHECK(kind(d, ball) == GeomKind::Solid);
 }

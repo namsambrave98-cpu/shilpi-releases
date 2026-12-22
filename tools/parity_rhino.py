@@ -12,11 +12,18 @@ tested = set()
 for f in glob.glob('/home/user/akriti/tests/*.cpp'):
     for s in re.findall(r'"([A-Za-z0-9]+)[ "]', open(f).read()):
         if s in akr: tested.add(s)
-hand = {'BlendSrf','Sweep2','Trim','ExtractSrf','Intersect','ExtrudeCrvToPoint','PointsOn','Zebra','SetDisplayMode','Fin'}            # picked with the mouse in the running app
+hand = {'BlendSrf','Sweep2','Trim','ExtractSrf','Intersect','ExtrudeCrvToPoint','PointsOn','Zebra','SetDisplayMode','Fin','CurvatureGraph','UnrollSrf','MatchSrf','Heightfield','DraftAngleAnalysis','ShowEdges','SplitFace'}            # picked with the mouse in the running app
 inapp = {'Sweep2','EdgeSrf','Patch','NetworkSrf','ExtrudeCrvToPoint','ExtrudeCrvTapered','Trim','Contour','RailRevolve',
-         'SrfPt','Untrim','Split','ShrinkTrimmedSrf','Flip','ExtendSrf','Rebuild','ExtractIsocurve','DupEdge','DupBorder','Plane','Circle','Line','InterpCrv','Arc','Rectangle','Sphere'}
+         'SrfPt','Untrim','Split','ShrinkTrimmedSrf','Flip','ExtendSrf','Rebuild','ExtractIsocurve','DupEdge','DupBorder','Plane','Circle','Line','InterpCrv','Arc','Rectangle','Sphere',
+  'Cap','Explode','ExtrudeAlong','IntersectTwoSets','Join','OffsetSrf','Pipe','PlanarSrf','ProjectToCPlane','Revolve','Section','Sweep1',
+  'ArrayLinear','ArrayPolar','BooleanIntersection','BoundingBox','ChamferEdge','Cone','Copy','Distance','Ellipse','FilletCrv','FilletEdge',
+  'Length','Make2D','Mirror','Offset','Polygon','Scale1D','Shell','Torus','ChangeLayer','Delete','Materials','Redo','SelAll','SelNone',
+  'SetUserText','Undo','What','EMap','EMapOff','ZebraOff','PointsOff','CurvatureGraphOff','ShowEdgesOff','DraftAngleAnalysisOff','ExtrudeCrvAlongCrv',
+  'Drape','SrfControlPtGrid','ArraySrf','Reparameterize','EdgeContinuity','ApplyCrv','CurveThroughSrfControlPt','ShrinkTrimmedSrfToEdge',
+  'SplitEdge','MergeEdge','JoinEdge','FitSrf','OrientOnSrf',
+  'Flow','FlowAlongSrf','Twist','Taper','Bend','CurvatureAnalysis','CurvatureAnalysisOff'}
 names = []
-for fn in ['/tmp/rhino_a_sh.txt','/tmp/rhino_sh_z.txt']:
+for fn in ['/home/user/akriti/tools/rhino_names_a_sh.txt','/home/user/akriti/tools/rhino_names_sh_z.txt']:
     for n in re.split(r'[,\n]', open(fn).read()):
         n = n.strip()
         if n and re.match(r'^[A-Za-z0-9]+$', n) and n not in names: names.append(n)
@@ -54,7 +61,22 @@ def prio(n):
     if n in curves or n in solids: return 'P2 modelling'
     if re.match(r'^(Mesh|SubD|Render|Sel|Show|Hide|Set|Clipping|Dig|Grasshopper|Gumball|Layout|Detail|Named|Print|Rescue|Audit|Point[Cc]loud|Apply|Collapse|Cull|Extract[A-Z]*Mesh|Quad|Reduce|Light|Environment|Material|Texture|EMap|Snapshot)', n): return 'P3 later'
     return 'P3 later'
-rows = []; cnt = collections.Counter(); pc = collections.Counter()
+exec(open('/home/user/akriti/tools/categories.py').read())
+# Main Rhino options each Akriti command still lacks (from trying them in the app on Dec 22).
+missing = {'OffsetSrf':'no Solid, Loose, per-face flip; keeps the input','Pipe':'one radius only; no start/end radii, Thick, round caps',
+ 'Revolve':'full turn only by axis points; no start/end angle, Deformable','Section':'vertical planes only',
+ 'Sweep1':'one profile; no Freeform/Roadlike frames, closed sweep, rebuild','ArrayLinear':'no ArrayRect 3D grid',
+ 'ChamferEdge':'all edges or named edges; no variable distance','FilletEdge':'all edges or named edges; no variable radius, rail type',
+ 'Make2D':'no hidden lines, silhouettes or layout placement','Mirror':'mirror line on the construction plane only',
+ 'Offset':'no Through point, corner styles, BothSides, Cap','Polygon':'no Star, edge length or circumscribed options',
+ 'Scale1D':'construction plane x only, not any direction','Shell':'open faces typed by name, not clicked',
+ 'Ellipse':'no Diameter, foci, Vertical or around-curve options','Copy':'one copy per run; no InPlace',
+ 'BoundingBox':'reports the size only; does not make the box','Cone':'no direction constraint','Arc':'three points only; no centre-start-end or tangent options',
+ 'CurvatureAnalysis':'one colour scale (radius); no Gaussian or mean styles','Bend':'angle typed, not a point to bend through; no Symmetric',
+ 'Twist':'no Infinite or Smooth options','Taper':'no Flat or Infinite options','Flow':'no Rigid, Stretch or Local options',
+ 'FlowAlongSrf':'no Rigid or Constrain normal options','MergeEdge':'merges every edge it can, not one picked edge',
+ 'ExtrudeAlong':'two points, not along a picked curve','Join':'no tolerance option','Explode':'no option to explode blocks'}
+rows = []; cnt = collections.Counter(); pc = collections.Counter(); gc = collections.Counter()
 for n in sorted(names, key=lambda x: (prio(x), x.lower())):
     a = n if n in akr else aliases.get(n)
     if a:
@@ -63,18 +85,22 @@ for n in sorted(names, key=lambda x: (prio(x), x.lower())):
         note = '' if a == n else 'as ' + a
     elif n in partial:
         st, how, note = 'partial', '', partial[n]
+    elif prio(n) == 'P3 later' and category(n) == 'not applicable':
+        st, how, note = 'not applicable', '', NOT_APPLICABLE[n]
     else:
         st, how, note = 'lacks', '', ''
-    cnt[st]+=1; pc[(prio(n),st)]+=1
-    rows.append((n, prio(n), st, how, note))
+    if st == 'has' and a in missing: note = (note + '; ' if note else '') + 'missing: ' + missing[a]
+    grp = category(n) if prio(n) == 'P3 later' else prio(n)
+    cnt[st]+=1; pc[(prio(n),st)]+=1; gc[(grp,st)]+=1
+    rows.append((n, prio(n), grp if prio(n)=='P3 later' else '', st, how, note))
 out = ['# Rhino command parity','',
-'Build order for matching Rhino. Names come from McNeel\'s public Rhino 8 command reference (A to ShowRenderMesh read from the page; the rest of S to Z written from memory and still to be checked against that page). Nothing here comes from Rhino\'s code, help text or icons.','',
-'Status: **has** means Akriti has a command of that name (or a Rhino alias). **partial** means a related Akriti command covers part of it. **lacks** means nothing yet. The last column says how the Akriti command was checked: by hand with the mouse in the running app, run in the app from its command line, by an automated test, or not yet tried. A "has" is not a claim that every Rhino option is there.','',
-f'Totals: {len(rows)} Rhino commands listed. has {cnt["has"]}, partial {cnt["partial"]}, lacks {cnt["lacks"]}.','',
-'| Priority | has | partial | lacks |','|---|---|---|---|']
-for p in ['P1 surfaces','P2 modelling','P3 later']:
-    out.append(f'| {p} | {pc[(p,"has")]} | {pc[(p,"partial")]} | {pc[(p,"lacks")]} |')
-out += ['','| Rhino command | Priority | Status | Checked | Note |','|---|---|---|---|---|']
+'Build order for matching Rhino. Names come from McNeel\'s public Rhino 8 command reference (A to ShowRenderMesh read from the Rhino 8 list; ShowRenderMesh to Z read from McNeel\'s Rhino 7 and Rhino 6 lists, which the reader tool could fetch whole, plus the commands McNeel\'s "New in Rhino 7" and "New in Rhino 8" pages add in that range. A few late-alphabet commands that Rhino 8 dropped may still be listed). Nothing here comes from Rhino\'s code, help text or icons.','',
+'Status: **has** means Akriti has a command of that name (or a Rhino alias). **partial** means a related Akriti command covers part of it. **lacks** means nothing yet. **not applicable** means the command only makes sense inside Rhino itself (its licence, plug-ins, account or website); the note says why, and these are not built. The last column says how the Akriti command was checked: by hand with the mouse in the running app, run in the app from its command line, by an automated test, or not yet tried. A "has" is not a claim that every Rhino option is there.','',
+f'Totals: {len(rows)} Rhino commands listed. has {cnt["has"]}, partial {cnt["partial"]}, lacks {cnt["lacks"]}, not applicable {cnt["not applicable"]}.','',
+'| Group | has | partial | lacks | not applicable |','|---|---|---|---|---|']
+for p in ['P1 surfaces','P2 modelling','everyday work','meshes','SubD','rendering','display and interface','file and settings','hardware (digitizer arms)','not applicable']:
+    out.append(f'| {p} | {gc[(p,"has")]} | {gc[(p,"partial")]} | {gc[(p,"lacks")]} | {gc[(p,"not applicable")]} |')
+out += ['','| Rhino command | Priority | Group | Status | Checked | Note |','|---|---|---|---|---|---|']
 for r in rows: out.append('| ' + ' | '.join(r) + ' |')
 open('/home/user/akriti/docs/parity/RHINO_COMMANDS.md','w').write('\n'.join(out)+'\n')
-print(len(rows), cnt, dict(pc))
+print(len(rows), cnt); [print(k, gc[(k,'has')], gc[(k,'partial')], gc[(k,'lacks')], gc[(k,'not applicable')]) for k in sorted(set(g for g,_ in gc))]
