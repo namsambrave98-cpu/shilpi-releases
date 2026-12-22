@@ -179,10 +179,20 @@ void DraftUi::request(const UiRequest& r) {
   const std::string& w = r.what;
   auto flip = [](bool& b) { b = !b; };
   if (w == "zoomextents") zoomExtents();
-  else if (w == "zoomall") zoomExtents();
-  else if (w == "zoomwindow" && r.pts.size() > 1) { Box2 b; b.add(r.pts[0]); b.add(r.pts[1]); remember(); zoomTo(b, 1); }
+  else if (w == "zoomall") {
+    zoomExtents();
+    if (d().db.space.empty()) {                            // the limits as well
+      auto& t = d().db.tables();
+      Box2 b;
+      b.add(t.limLo);
+      b.add(t.limHi);
+      for (Id i : d().db.order()) if (auto ty = d().db.get(i)->type; ty != EType::XLine && ty != EType::Ray && d().db.visible(i)) b.add(d().db.box(i));
+      zoomTo(b);
+    }
+  }
+  else if (w == "zoomwindow" && r.pts.size() > 1) { remember(); zoomPoints({r.pts[0], r.pts[1]}, 1); }
   else if (w == "zoomprevious") {
-    if (!d().back.empty()) { d().db.space = d().back.back().first; d().view() = d().back.back().second; d().back.pop_back(); }
+    if (!d().back.empty()) { d().port.id = 0; d().db.space = d().back.back().first; d().view() = d().back.back().second; d().back.pop_back(); }
     else print("No previous view saved.");
   } else if (w == "zoomscale") {
     std::string s = lower(r.arg);
@@ -195,7 +205,7 @@ void DraftUi::request(const UiRequest& r) {
     double f = std::atof(s.c_str());
     if (f > 0) d().view().pixel = s.back() == 'x' ? d().view().pixel / f : f / std::max(1.f, areaSize_.y);
   } else if (w == "pan" && r.pts.size() > 1) d().view().center = d().view().center + (r.pts[0] - r.pts[1]);
-  else if (w == "regen") { d().model.invalidate(); d().sheet.paper.invalidate(); d().sheet.ports.clear(); }
+  else if (w == "regen") { d().model.invalidate(); d().sheet.paper.invalidate(); d().sheet.ports.clear(); canvas_.forgetPictures(); }
   else if (w == "clean") flip(clean_);
   else if (w == "properties") flip(prefs_.properties);
   else if (w == "layers") flip(layers_);
@@ -233,7 +243,49 @@ void DraftUi::request(const UiRequest& r) {
   else if (w == "undo") doUndo(false);
   else if (w == "redo") doUndo(true);
   else if (w == "quit") { if (dirty()) quitting_ = true; else host_.quit(); }
+  else if (w == "xattach") attachXref(r.arg == "overlay");
+  else if (w == "xref") flip(refs_);
+  else if (w == "xreload") { if (loadXref(d(), r.arg)) print("\"" + r.arg + "\" loaded."); }
+  else if (w == "image") attachPicture();
+  else if (w == "recover") {
+    const auto n = docs_.size();
+    const std::string was = d().path;
+    openDialog();
+    if (docs_.size() != n || d().path != was) run("AUDIT Yes");
+  } else if (w == "plan") {
+    if (d().port) if (auto* e = d().db.get(d().port.id); e && e->closed) { print("The view in this viewport is locked."); return; }
+    remember();
+    d().view().angle = std::remainder(ses().num["plan"], 2 * kPi);
+    if (std::fabs(d().view().angle) < 1e-12) d().view().angle = 0;
+    zoomExtents();
+    syncPort();
+  } else if (w == "views") viewlist_ = true;
+  else if (w == "viewsave") {
+    auto& v = d().view();
+    ViewDef k{r.arg, d().db.space, v.center, double(areaSize_.x) * v.pixel, double(areaSize_.y) * v.pixel, v.angle == 0 ? 0 : -v.angle};
+    if (r.pts.size() > 1) { const P2 h = v.toEye(r.pts[1] - r.pts[0]); k.center = (r.pts[0] + r.pts[1]) * 0.5; k.width = std::fabs(h.x), k.height = std::fabs(h.y); }
+    changeTables("View", [&](Tables& t) { std::erase_if(t.views, [&](auto& q) { return sameName(q.name, r.arg); }); t.views.push_back(k); });
+    print("View \"" + r.arg + "\" saved.");
+  } else if (w == "viewgo") {
+    for (auto k : d().db.tables().views) if (sameName(k.name, r.arg)) {
+      if (!(d().port && k.space.empty()) && k.space != d().shown()) request({"space", k.space, {}});
+      remember();
+      auto& v = d().view();
+      v.angle = k.angle == 0 ? 0 : -k.angle;
+      v.fit = false;
+      const P2 a = v.toPlan({k.width / 2, k.height / 2}), b = v.toPlan({k.width / 2, -k.height / 2});
+      zoomPoints({k.center + a, k.center - a, k.center + b, k.center - b}, 1);
+      syncPort();
+    }
+  } else if (w == "mspace") {
+    if (d().shown().empty()) print("This only works on a sheet, not in the Model tab.");
+    else if (!d().port) enterPort(0);
+  } else if (w == "pspace") {
+    if (d().shown().empty()) print("This only works on a sheet, not in the Model tab.");
+    leavePort();
+  }
   else if (w == "space") {
+    d().port.id = 0;
     d().db.space = r.arg;
     ses().selection.clear();
     if (!r.arg.empty()) ensureLayout();
@@ -269,6 +321,7 @@ void DraftUi::frame() {
   ImGui::PushStyleColor(ImGuiCol_TitleBgActive, IM_COL32(36, 62, 92, 255));
 
   writeMap();
+  syncPort();
   if (auto& sp = d().db.space; !sp.empty()) {              // undoing can take the sheet away
     bool there = false;
     for (auto& l : d().db.tables().layouts) there |= l.name == sp;
@@ -554,13 +607,13 @@ void DraftUi::ribbon(ImVec2 pos, ImVec2 size) {
   static const std::vector<Panel> home{
       {"Draw", {{"LINE", "Line", "LINE", {}}, {"PLINE", "Polyline", "PLINE", {}}, {"CIRCLE", "Circle", "CIRCLE", circles}, {"ARC", "Arc", "ARC", arcs}},
        {{"RECTANG", "Rectangle", "RECTANG", {{"RECTANG", "Rectangle", "RECTANG", {}}, {"POLYGON", "Polygon", "POLYGON", {}}}}, {"ELLIPSE", "Ellipse", "ELLIPSE", {{"ELLIPSE", "Centre", "ELLIPSE C", {}}, {"ELLIPSE", "Axis, end", "ELLIPSE", {}}, {"ELLIPSE", "Elliptical arc", "ELLIPSE A", {}}}},
-        {"HATCH", "Hatch", "HATCH", {{"HATCH", "Hatch", "HATCH", {}}, {"BOUNDARY", "Boundary", "BOUNDARY", {}}}}, {"SPLINE", "Spline", "SPLINE", {}}, {"XLINE", "Construction line", "XLINE", {}}, {"RAY", "Ray", "RAY", {}},
+        {"HATCH", "Hatch", "HATCH", {{"HATCH", "Hatch", "HATCH", {}}, {"GRADIENT", "Gradient", "GRADIENT", {}}, {"BOUNDARY", "Boundary", "BOUNDARY", {}}, {"REGION", "Region", "REGION", {}}}}, {"SPLINE", "Spline", "SPLINE", {}}, {"XLINE", "Construction line", "XLINE", {}}, {"MLINE", "Double line", "MLINE", {{"MLINE", "Double line", "MLINE", {}}, {"OPTIONS", "Double line styles", "MLSTYLE", {}}}}, {"RAY", "Ray", "RAY", {}},
         {"POINT", "Point", "POINT", {}}, {"DIVIDE", "Divide", "DIVIDE", {}}, {"MEASURE", "Measure along", "MEASURE", {}}, {"REVCLOUD", "Revision cloud", "REVCLOUD", {}}, {"DONUT", "Donut", "DONUT", {}}, {"WIPEOUT", "Wipeout", "WIPEOUT", {}}}},
       {"Modify", {}, {{"MOVE", "Move", "MOVE", {}}, {"COPY", "Copy", "COPY", {}}, {"STRETCH", "Stretch", "STRETCH", {}}, {"ROTATE", "Rotate", "ROTATE", {}}, {"MIRROR", "Mirror", "MIRROR", {}}, {"SCALE", "Scale", "SCALE", {}},
         {"TRIM", "Trim", "TRIM", {{"TRIM", "Trim", "TRIM", {}}, {"EXTEND", "Extend", "EXTEND", {}}}}, {"FILLET", "Fillet", "FILLET", {{"FILLET", "Fillet", "FILLET", {}}, {"CHAMFER", "Chamfer", "CHAMFER", {}}}}, {"ARRAY", "Array", "ARRAY", arrays},
         {"ERASE", "Erase", "ERASE", {}}, {"EXPLODE", "Explode", "EXPLODE", {}}, {"OFFSET", "Offset", "OFFSET", {}}}, true},
-      {"Edit", {}, {{"BREAK", "Break", "BREAK", {}}, {"BREAKATPOINT", "Break at point", "BREAKATPOINT", {}}, {"JOIN", "Join", "JOIN", {}}, {"LENGTHEN", "Lengthen", "LENGTHEN", {}}, {"ALIGN", "Align", "ALIGN", {}}, {"PEDIT", "Edit polyline", "PEDIT", {}},
-        {"REVERSE", "Reverse", "REVERSE", {}}, {"OVERKILL", "Remove duplicates", "OVERKILL", {}}, {"DRAWORDER", "Draw order", "DRAWORDER", {}}, {"GROUP", "Group", "GROUP", {}}, {"UNGROUP", "Ungroup", "UNGROUP", {}}}},
+      {"Edit", {}, {{"BREAK", "Break", "BREAK", {}}, {"BREAKATPOINT", "Break at point", "BREAKATPOINT", {}}, {"JOIN", "Join", "JOIN", {}}, {"LENGTHEN", "Lengthen", "LENGTHEN", {}}, {"ALIGN", "Align", "ALIGN", {}}, {"PEDIT", "Edit polyline", "PEDIT", {{"PEDIT", "Edit polyline", "PEDIT", {}}, {"SPLINE", "Edit spline", "SPLINEDIT", {}}}},
+        {"REVERSE", "Reverse", "REVERSE", {}}, {"OVERKILL", "Remove duplicates", "OVERKILL", {}}, {"DRAWORDER", "Draw order", "DRAWORDER", {}}, {"GROUP", "Group", "GROUP", {}}, {"UNGROUP", "Ungroup", "UNGROUP", {}}, {"UNION", "Join areas", "UNION", {{"UNION", "Join areas", "UNION", {}}, {"SUBTRACT", "Cut areas out", "SUBTRACT", {}}, {"INTERSECT", "Keep the overlap", "INTERSECT", {}}}}}},
       {"Annotation", {{"MTEXT", "Text", "MTEXT", {{"MTEXT", "Multiline text", "MTEXT", {}}, {"TEXT", "Single line", "TEXT", {}}}}, {"DIM", "Dimension", "DIM", {}}},
        {{"DIMLINEAR", "Linear", "DIMLINEAR", dims}, {"MLEADER", "Leader", "MLEADER", {}}, {"TABLE", "Table", "TABLE", {}}}, true},
       {"Layers", {{"LAYER", "Layers", "LAYER", {}}}, {}, false, 1},
@@ -571,31 +624,34 @@ void DraftUi::ribbon(ImVec2 pos, ImVec2 size) {
        {{"COPYCLIP", "Copy", "COPYCLIP", {}}, {"CUTCLIP", "Cut", "CUTCLIP", {}}, {"COPY", "Copy with base point", "COPYBASE", {}}}},
   };
   static const std::vector<Panel> insert{
+      {"Reference", {{"XATTACH", "Attach", "XATTACH", {}}, {"IMAGE", "Picture", "IMAGEATTACH", {}}}, {{"XREF", "All references", "XREF", {}}, {"XCLIP", "Clip", "XCLIP", {}}}, true},
       {"Block", {{"INSERT", "Insert", "INSERT", {}}, {"BLOCK", "Create", "BLOCK", {}}, {"REFEDIT", "Edit", "REFEDIT", {}}},
        {{"SAVE", "Save changes", "REFCLOSE Save", {}}, {"CLOSE", "Discard changes", "REFCLOSE Discard", {}}, {"COPY", "Add or take out", "REFSET", {}}}, true},
-      {"Attributes", {{"ATTDEF", "Define", "ATTDEF", {}}, {"TEXTEDIT", "Edit", "ATTEDIT", {}}}, {}},
+      {"Attributes", {{"ATTDEF", "Define", "ATTDEF", {}}, {"TEXTEDIT", "Edit", "ATTEDIT", {}}}, {{"LIST", "Attributes of a block", "BATTMAN", {}}, {"REGEN", "Bring up to date", "ATTSYNC", {}}}, true},
       {"Block tools", {}, {{"LIST", "Count blocks", "BCOUNT", {}}, {"BURST", "Explode, keep text", "BURST", {}}, {"COPY", "Copy from a block", "NCOPY", {}}, {"ID", "Change base point", "CHANGEBASE", {}}}, true},
   };
   static const std::vector<Panel> annotate{
       {"Text", {{"MTEXT", "Multiline", "MTEXT", {}}, {"TEXT", "Single line", "TEXT", {}}}, {{"TEXTEDIT", "Edit text", "TEXTEDIT", {}}, {"STYLE", "Text styles", "STYLE", {}}, {"FIND", "Find, replace", "FIND", {}}}, true},
       {"Dimensions", {{"DIM", "Dimension", "DIM", {}}}, dims, true},
-      {"Dimension tools", {{"QDIM", "Quick", "QDIM", {}}}, {{"DIMCENTER", "Centre mark", "DIMCENTER", {}}, {"DIMLINEAR", "Even spacing", "DIMSPACE", {}}, {"TEXTEDIT", "Move text", "DIMTEDIT", {}}, {"DIMSTYLE", "Dimension styles", "DIMSTYLE", {}}, {"CENTERLINE", "Centre line", "CENTERLINE", {}}, {"DIMALIGNED", "Edit dimensions", "DIMEDIT", {}}}, true},
-      {"Leaders", {{"MLEADER", "Leader", "MLEADER", {}}}, {}},
+      {"Dimension tools", {{"QDIM", "Quick", "QDIM", {}}}, {{"DIMCENTER", "Centre mark", "DIMCENTER", {}}, {"DIMLINEAR", "Even spacing", "DIMSPACE", {}}, {"TEXTEDIT", "Move text", "DIMTEDIT", {}}, {"DIMSTYLE", "Dimension styles", "DIMSTYLE", {}}, {"CENTERLINE", "Centre line", "CENTERLINE", {}}, {"DIMALIGNED", "Edit dimensions", "DIMEDIT", {}}, {"DIMBREAK", "Break", "DIMBREAK", {}}, {"DIMJOGGED", "Jogged radius", "DIMJOGGED", {}}, {"OPTIONS", "Override", "DIMOVERRIDE", {}}}, true},
+      {"Leaders", {{"MLEADER", "Leader", "MLEADER", {}}}, {{"DIMSTYLE", "Leader style", "MLEADERSTYLE", {}}}, true},
       {"Tables", {{"TABLE", "Table", "TABLE", {}}}, {}},
       {"Markup", {{"REVCLOUD", "Rev cloud", "REVCLOUD", {}}, {"WIPEOUT", "Wipeout", "WIPEOUT", {}}}, {}},
   };
   static const std::vector<Panel> layout{
       {"Layout", {{"NEW", "New sheet", "LAYOUT New", {}}, {"LAYOUT", "Page setup", "PAGESETUP", {}}}, {{"COPY", "Copy sheet", "LAYOUT Copy", {}}, {"TEXTEDIT", "Rename sheet", "LAYOUT Rename", {}}, {"ERASE", "Delete sheet", "LAYOUT Delete", {}}}, true},
-      {"Viewports", {{"VPORTS", "Rectangle", "MVIEW", {}}}, {{"SCALE", "Scale", "VPSCALE", {}}, {"PAN", "View through", "VPVIEW", {}}}, true},
+      {"Viewports", {{"VPORTS", "Rectangle", "MVIEW", {}}}, {{"SCALE", "Scale", "VPSCALE", {}}, {"PAN", "View through", "VPVIEW", {}}, {"ZOOMWIN", "Work in the model", "MSPACE", {}}, {"LAYOUT", "Back to the sheet", "PSPACE", {}}}, true},
       {"Output", {{"PLOT", "Plot", "PLOT", {}}}, {}},
   };
   static const std::vector<Panel> view{
       {"Navigate", {{"ZOOMEXT", "Extents", "ZOOM E", {}}, {"ZOOMWIN", "Window", "ZOOM W", {}}, {"ZOOMPREV", "Previous", "ZOOM P", {}}, {"PAN", "Pan", "PAN", {}}}, {{"ZOOMWIN", "Zoom to object", "ZOOM O", {}}, {"ZOOMEXT", "Zoom all", "ZOOM A", {}}, {"REGEN", "Regenerate", "REGEN", {}}}, true},
+      {"Views", {{"VIEW", "Views", "VIEW", {}}}, {}},
+      {"Coordinates", {{"UCS", "UCS", "UCS", {}}}, {{"UCS", "World", "UCS World", {}}, {"ALIGN", "Along an object", "UCS OBject", {}}, {"ROTATE", "Turn the view to it", "PLAN Current", {}}}, true},
       {"Windows", {{"PROPERTIES", "Properties", "PROPERTIES", {}}, {"LAYER", "Layers", "LAYER", {}}}, {{"LIST", "Command history", "TEXTSCR", {}}, {"CLEAN", "Clean screen", "CLEANSCREENON", {}}, {"OPTIONS", "Settings", "OPTIONS", {}}}, true},
       {"Show", {}, {{"LAYOFF", "Hide objects", "HIDEOBJECTS", {}}, {"LAYISO", "Isolate objects", "ISOLATEOBJECTS", {}}, {"LAYON", "Show all", "UNISOLATEOBJECTS", {}}}, true},
   };
   static const std::vector<Panel> manage{
-      {"Clean up", {{"PURGE", "Purge", "PURGE All", {}}, {"OVERKILL", "Overkill", "OVERKILL", {}}}, {}},
+      {"Clean up", {{"PURGE", "Purge", "PURGE All", {}}, {"OVERKILL", "Overkill", "OVERKILL", {}}, {"AUDIT", "Audit", "AUDIT Yes", {}}}, {{"OPEN", "Recover a drawing", "RECOVER", {}}, {"AREA", "Limits", "LIMITS", {}}, {"LAYER", "Layer states", "LAYERSTATE", {}}}, true},
       {"Styles", {{"STYLE", "Text", "STYLE", {}}, {"DIMSTYLE", "Dimension", "DIMSTYLE", {}}, {"LINETYPE", "Line types", "LINETYPE", {}}}, {{"POINT", "Point style", "PTYPE", {}}, {"UNITS", "Units", "UNITS", {}}, {"TEXTEDIT", "Rename", "RENAME", {}}}, true},
       {"Settings", {{"OSNAP", "Drafting", "DSETTINGS", {}}, {"OPTIONS", "Settings", "OPTIONS", {}}}, {}},
       {"Help", {{"HELP", "Commands", "HELP", {}}}, {}},
@@ -682,7 +738,7 @@ void DraftUi::spaceTabs(ImVec2 p, ImVec2 size) {
     float bw = ImGui::CalcTextSize(t).x + 22 * ui_;
     ImGui::PushID(t);
     ImGui::SetCursorScreenPos({x, p.y});
-    bool on = d().db.space == n;
+    bool on = d().shown() == n;
     if (ImGui::InvisibleButton("s", {bw, size.y}) && !on) { if (ses().busy()) ses().escape(); request({"space", n, {}}); }
     if (ImGui::BeginPopupContextItem("menu")) {
       if (ImGui::MenuItem("New layout")) run("LAYOUT New ;");
@@ -915,6 +971,10 @@ void DraftUi::statusBar(ImVec2 p, ImVec2 size) {
     }
     x += 30 * ui_;
   }
+  // Only some kinds of objects can be picked
+  ImGui::SetCursorScreenPos({x + 4 * ui_, p.y + 2 * ui_});
+  if (iconButton("KINDS", "FILTER", "", {28 * ui_, 22 * ui_}, !ses().kinds.empty(), "Selection filter: which kinds of objects can be picked", 0)) ImGui::OpenPopup("kinds");
+  kindsPopup();
   if (ImGui::BeginPopup("snaps")) {
     for (unsigned k : {SnapEnd, SnapMid, SnapCenter, SnapGeoCenter, SnapNode, SnapQuadrant, SnapIntersection, SnapExtension, SnapInsertion, SnapPerpendicular, SnapTangent, SnapNearest, SnapAppInt, SnapParallel}) {
       bool on = prefs_.snapMask & k;
@@ -937,7 +997,8 @@ void DraftUi::statusBar(ImVec2 p, ImVec2 size) {
   float rx = p.x + size.x - 34 * ui_;
   ImGui::SetCursorScreenPos({rx, p.y + 2 * ui_});
   if (iconButton("clean", "CLEAN", "", {28 * ui_, 22 * ui_}, clean_, "Clean screen (Ctrl+0)", 0)) clean_ = !clean_;
-  std::string sp = d().db.space.empty() ? "MODEL" : "PAPER";
+  std::string sp = d().port ? "MODEL, through a viewport" : d().db.space.empty() ? "MODEL" : "PAPER";
+  if (auto& u = d().db.tables().ucs; !u.plain()) sp = "UCS " + (u.name.empty() ? std::string("own") : u.name) + "    " + sp;
   std::string info = std::to_string(d().db.order().size()) + " objects";
   if (!ses().selection.empty()) info = std::to_string(ses().selection.size()) + " selected of " + info;
   std::string t = info + "    " + d().db.tables().insunits + "    " + sp;

@@ -196,6 +196,8 @@ class Session {
   struct Hot { Id id; int index; };
   std::vector<Hot> hot;                     // grips being dragged, for the GRIPS command
   P2 hotAt;
+  std::set<EType> kinds;                    // only these can be picked; empty = everything
+  bool wanted(const Entity& e) const { return kinds.empty() || kinds.count(e.type); }
   Id pickAt(P2 p, double radius) const;     // topmost object under the pick box
   std::vector<Id> pickWindow(const std::vector<P2>& poly, bool crossing) const;
   void prune();                             // forget erased objects

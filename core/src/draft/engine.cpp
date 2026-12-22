@@ -583,6 +583,7 @@ Id Session::pickAt(P2 p, double r) const {
   int bestRank = 3;
   for (Id id : db.inBox(b)) {
     const Entity* e = db.get(id);
+    if (!wanted(*e)) continue;
     double d = pickDistance(*e, tables(), p);
     if (d > r) continue;
     // Lines win over filled areas; among equals the nearer, then the one on top.
@@ -598,6 +599,7 @@ std::vector<Id> Session::pickWindow(const std::vector<P2>& poly, bool crossing) 
   for (auto p : poly) b.add(p);
   for (Id id : db.inBox(b)) {
     const Entity* e = db.get(id);
+    if (!wanted(*e)) continue;
     bool hit;
     if (e->type == EType::Insert || e->type == EType::Dimension || e->type == EType::Leader) {
       auto parts = expand(*e, tables());

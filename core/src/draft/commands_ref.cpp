@@ -484,7 +484,8 @@ void registerReferences(Commands& c) {
   add("LIMITS", {}, "Settings", "The size of the drawing area", cmdLimits);
   add("UCS", {}, "Settings", "Where coordinates count from and which way X runs", cmdUcs);
   add("PLAN", {}, "View", "Turn the view so X runs to the right", cmdPlan, false);
-  add("VIEW", {"V", "-VIEW", "-V"}, "View", "Save a view and go back to it", cmdView);
+  add("VIEW", {"V"}, "View", "Saved views", ask("views"), false);
+  add("-VIEW", {"-V"}, "View", "Save a view and go back to it, from the command line", cmdView);
   add("MSPACE", {"MS"}, "Layout", "Work on the model through a viewport", ask("mspace"), false);
   add("PSPACE", {"PS"}, "Layout", "Back to the sheet from a viewport", ask("pspace"), false);
 }

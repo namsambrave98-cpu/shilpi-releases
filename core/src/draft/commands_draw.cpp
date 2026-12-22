@@ -849,7 +849,9 @@ Task<> cmdWipeout(Session& s) {
 }
 
 // ---- HATCH
-Task<> cmdHatch(Session& s) {
+Task<> fill(Session& s, bool fade) {
+  s.str["hpkind"] = fade ? "gradient" : "pattern";        // the hatch window can change it on the way
+  if (!s.str.count("hpgrad")) s.str["hpgrad"] = Gradient{}.text();
   auto get = [&](const char* k, const char* d) { auto i = s.str.find(k); return i == s.str.end() ? std::string(d) : i->second; };
   std::string pat = get("hpname", "ANSI31");
   double scale = s.remembered("hpscale", 1), angle = s.remembered("hpang", 0);
@@ -858,7 +860,11 @@ Task<> cmdHatch(Session& s) {
     Entity h;
     h.type = EType::Hatch;
     h.loops = loops;
-    setPattern(h, pat, scale, angle, s.tables().metric);
+    if (s.str["hpkind"] == "gradient") {
+      setPattern(h, "SOLID", 1, 0, s.tables().metric);
+      h.block = s.str["hpgrad"];
+      h.patternAngle = angle;
+    } else setPattern(h, pat, scale, angle, s.tables().metric);
     return h;
   };
   auto sane = [&](const Entity& h) {
@@ -875,6 +881,30 @@ Task<> cmdHatch(Session& s) {
     if (r.kind == Reply::Enter) co_return;
     if (r.key("Undo")) {
       if (!s.created.empty()) s.db.erase(s.created.back()), s.created.pop_back();
+      continue;
+    }
+    if (r.key("Properties") && s.str["hpkind"] == "gradient") {
+      Entity now;
+      now.type = EType::Hatch;
+      now.block = s.str["hpgrad"];
+      Gradient g = gradient(now).value_or(Gradient{});
+      Strs names{"Linear", "Cylinder", "Spherical", "Hemispherical", "CUrved", "INvcylinder", "invSpherical"};
+      Reply k = co_await s.askKey("Enter the kind of gradient", names, "Linear");
+      g.name = k.s;
+      std::transform(g.name.begin(), g.name.end(), g.name.begin(), [](unsigned char c) { return char(std::toupper(c)); });
+      for (int i = 0; i < 2; ++i) {
+        std::uint32_t& c = i ? g.to : g.from;
+        const std::string def = std::to_string(c >> 16 & 255) + "," + std::to_string(c >> 8 & 255) + "," + std::to_string(c & 255);
+        Reply n = co_await s.askText(i ? "Enter second colour" : "Enter first colour", def);
+        int ix = 7;
+        std::optional<std::uint32_t> rgb;
+        if (n.kind != Reply::Text) continue;
+        if (!parseColor(n.s, ix, rgb) || (!rgb && (ix < 1 || ix > 255))) { s.print("That is not a colour."); continue; }
+        c = rgb ? *rgb : indexColor(ix);
+      }
+      Reply a = co_await s.askAngle("Specify an angle for the gradient", {}, {}, s.ang(angle));
+      if (a.kind == Reply::Number) s.num["hpang"] = a.n;
+      s.str["hpgrad"] = g.text();
       continue;
     }
     if (r.key("Properties")) {
@@ -912,6 +942,9 @@ Task<> cmdHatch(Session& s) {
     }
   }
 }
+
+Task<> cmdHatch(Session& s) { co_await fill(s, false); }
+Task<> cmdGradient(Session& s) { co_await fill(s, true); }
 
 Task<> cmdBoundary(Session& s) {
   for (;;) {
@@ -998,6 +1031,7 @@ void registerDraw(Commands& c) {
   add("SOLID", {"SO"}, "Filled triangle or four-sided area", cmdSolid);
   add("WIPEOUT", {}, "Blank area that hides what is behind it", cmdWipeout);
   add("HATCH", {"H", "BH", "BHATCH"}, "Fill an enclosed area with a pattern", cmdHatch);
+  add("GRADIENT", {"GD"}, "Fill an enclosed area with colours that run into each other", cmdGradient);
   add("BOUNDARY", {"BO"}, "Polyline around an enclosed area", cmdBoundary);
   add("DIVIDE", {"DIV"}, "Points or blocks at equal parts of an object", cmdDivide);
   add("MEASURE", {"ME"}, "Points or blocks at a set spacing along an object", cmdMeasure);
