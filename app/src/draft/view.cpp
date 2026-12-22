@@ -153,7 +153,9 @@ void DraftUi::findSnap(P2 raw) {
       }
       if (dc < r) {
         std::vector<SnapPoint> k;
-        relativeSnaps(e, mask & (SnapPerpendicular | SnapTangent), raw, base ? base : s.lastPoint, k);
+        // They need a point to come from. Without one there is nothing to be square to: an earlier command's point must not pull this one.
+        if (base) relativeSnaps(e, mask & (SnapPerpendicular | SnapTangent), raw, base, k);
+        else if (forced && (mask & (SnapPerpendicular | SnapTangent))) relativeSnaps(e, SnapNearest, raw, {}, k);
         for (auto& w : k) {
           double t = dist(w.p, raw);
           if (t < r || forced) offer(w.p, w.kind, t * 0.99);
@@ -173,7 +175,7 @@ void DraftUi::findSnap(P2 raw) {
   const double now = ImGui::GetTime();
   if (snap_.kind) {
     if (dist(snap_.p, dwellAt_) > 1e-9 * (1 + dwellAt_.len())) dwellAt_ = snap_.p, dwellSince_ = now;
-    else if (prefs_.otrack && now - dwellSince_ > 0.35) {
+    else if (prefs_.otrack && now - dwellSince_ > 0.5) {
       dwellSince_ = 1e18;
       auto k = std::find_if(track_.begin(), track_.end(), [&](P2 p) { return dist(p, snap_.p) < px; });
       if (k != track_.end()) track_.erase(k);
@@ -202,7 +204,7 @@ void DraftUi::findSnap(P2 raw) {
   }
   // Lines the cursor may follow: polar angles from the last point, and through tracked points.
   std::vector<Guide> lines;
-  const double step = std::max(1.0, prefs_.polarStep) * kPi / 180, reach = r * 0.7;
+  const double step = std::max(1.0, prefs_.polarStep) * kPi / 180, reach = 4 * ui_ * px;
   auto around = [&](P2 o, bool fromBase, bool rightAngles) {
     P2 v = raw - o;
     if (v.len() < r) return;

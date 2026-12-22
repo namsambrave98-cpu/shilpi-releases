@@ -54,8 +54,8 @@ Task<> cmdText(Session& s) {
   }
   double rot = s.remembered("textrot", 0);
   Reply k = co_await s.askAngle("Specify rotation angle of text", {}, at, s.ang(rot));
-  if (k.kind == Reply::Number) rot = k.n;
-  s.num["textrot"] = rot;
+  rot = s.direction(k, rot);
+  s.num["textrot"] = rot - s.tables().ucs.angle;
   double wf = st ? st->widthFactor : 1;
   // Line after line until an empty one.
   for (;;) {
@@ -81,9 +81,10 @@ Task<> cmdMtext(Session& s) {
   if (r.kind != Reply::Point) co_return;
   P2 a = r.p;
   int attach = 1;
-  double h = s.tables().textHeight, rot = 0;
+  double h = s.tables().textHeight, rot = 0;                    // from the X of the UCS
+  const double base = s.tables().ucs.angle;
   for (;;) {
-    r = co_await s.askPoint("Specify opposite corner", {"Height", "Justify", "Rotation"}, a, [a](P2 c, Ents& out) { out.push_back(makePolyline({a, {c.x, a.y}, c, {a.x, c.y}}, true)); });
+    r = co_await s.askPoint("Specify opposite corner", {"Height", "Justify", "Rotation"}, a, [a, &s](P2 c, Ents& out) { out.push_back(makePolyline(s.rect(a, c), true)); });
     if (r.key("Height")) {
       Reply k = co_await s.askDistance("Specify height", {}, a, s.len(h));
       if (k.kind == Reply::Number && k.n > 0) {
@@ -95,7 +96,7 @@ Task<> cmdMtext(Session& s) {
       continue;
     }
     if (r.key("Justify")) { Reply k = co_await s.askKey("Enter justification", {"TL", "TC", "TR", "ML", "MC", "MR", "BL", "BC", "BR"}, "TL"); attach = std::max(1, attachOf(k.s)); continue; }
-    if (r.key("Rotation")) { Reply k = co_await s.askAngle("Specify rotation angle", {}, a, s.ang(rot)); if (k.kind == Reply::Number) rot = k.n; continue; }
+    if (r.key("Rotation")) { Reply k = co_await s.askAngle("Specify rotation angle", {}, a, s.ang(rot)); rot = s.direction(k, rot) - base; continue; }
     break;
   }
   if (r.kind != Reply::Point) co_return;
@@ -110,14 +111,17 @@ Task<> cmdMtext(Session& s) {
   if (k.kind != Reply::Text) co_return;
   Entity e;
   e.type = EType::MText;
+  const Xform to = Xform::rotate({}, base), own = Xform::rotate({}, -base);
+  a = own(a), c = own(c);
   double x0 = std::min(a.x, c.x), x1 = std::max(a.x, c.x), y0 = std::min(a.y, c.y), y1 = std::max(a.y, c.y);
   int col = (attach - 1) % 3, row = (attach - 1) / 3;
   e.v = {{{col == 0 ? x0 : col == 1 ? (x0 + x1) / 2 : x1, row == 0 ? y1 : row == 1 ? (y0 + y1) / 2 : y0}}};
+  e.v[0].p = to(e.v[0].p);
   std::string t = k.s;
   for (std::size_t p; (p = t.find("\\P")) != std::string::npos;) t.replace(p, 2, "\n");
   e.text = t;
   e.height = h;
-  e.rotation = rot;
+  e.rotation = rot + base;
   e.attach = attach;
   e.boxWidth = x1 - x0;
   e.style = s.tables().textStyle;
@@ -208,8 +212,11 @@ Task<bool> origins(Session& s, P2& a, P2& b, std::optional<Entity>* picked = nul
 
 Entity linear(Session& s, P2 a, P2 b, P2 loc, std::optional<double> forced) {
   Entity e = dimOf(s, "Linear", {a, b, loc});
+  const double base = s.tables().ucs.angle;
   if (forced) e.rotation = *forced;
   else {
+    const Xform own = Xform::rotate({}, -base);
+    a = own(a), b = own(b), loc = own(loc);
     // Outside above or below reads across; outside left or right reads up.
     double lx = std::min(a.x, b.x), hx = std::max(a.x, b.x), ly = std::min(a.y, b.y), hy = std::max(a.y, b.y);
     double ox = std::max({lx - loc.x, loc.x - hx, 0.0}), oy = std::max({ly - loc.y, loc.y - hy, 0.0});
@@ -217,7 +224,7 @@ Entity linear(Session& s, P2 a, P2 b, P2 loc, std::optional<double> forced) {
     if (ox == 0 && oy == 0) vertical = hx - lx < hy - ly;
     if (hx - lx < 1e-12) vertical = true;
     if (hy - ly < 1e-12) vertical = false;
-    e.rotation = vertical ? kPi / 2 : 0;
+    e.rotation = base + (vertical ? kPi / 2 : 0);
   }
   return e;
 }
@@ -249,9 +256,9 @@ Task<> cmdDimlinear(Session& s) {
   std::string over;
   for (;;) {
     Reply r = co_await s.askPoint("Specify dimension line location", {"Mtext", "Text", "Horizontal", "Vertical", "Rotated"}, {}, [&, a, b](P2 c, Ents& out) { Entity e = linear(s, a, b, c, forced); e.text = over; out.push_back(e); });
-    if (r.key("Horizontal")) forced = 0;
-    else if (r.key("Vertical")) forced = kPi / 2;
-    else if (r.key("Rotated")) { Reply k = co_await s.askAngle("Specify angle of dimension line", {}, {}, "0"); forced = k.kind == Reply::Number ? k.n : 0; }
+    if (r.key("Horizontal")) forced = s.tables().ucs.angle;
+    else if (r.key("Vertical")) forced = s.tables().ucs.angle + kPi / 2;
+    else if (r.key("Rotated")) { Reply k = co_await s.askAngle("Specify angle of dimension line", {}, {}, "0"); forced = s.direction(k, 0); }
     else if (r.key("Mtext") || r.key("Text")) { Reply k = co_await s.askText("Enter dimension text", "<>"); over = k.kind == Reply::Text ? k.s : ""; }
     else if (r.kind == Reply::Point) {
       Entity e = linear(s, a, b, r.p, forced);
@@ -352,20 +359,23 @@ Task<> cmdDimarc(Session& s) {
   co_await placeDim(s, [&s, o, a, b](P2 q) { return dimOf(s, "ArcLength", {o, a, b, q}); }, {"Mtext", "Text"});
 }
 Task<> cmdDimordinate(Session& s) {
+  // Counted from the origin of the UCS, along its X and Y.
+  const UcsDef ucs = s.tables().ucs;
+  auto make = [&s, ucs](P2 a, P2 e) { Entity d = dimOf(s, "Ordinate", {a, e, ucs.origin}); d.rotation = ucs.angle; return d; };
   Reply r = co_await s.askPoint("Specify feature location");
   if (r.kind != Reply::Point) co_return;
   P2 a = r.p;
   std::string over;
-  r = co_await s.askPoint("Specify leader endpoint", {"Xdatum", "Ydatum", "Text"}, a, [&s, a](P2 c, Ents& out) { if (dist(a, c) > 0) out.push_back(dimOf(s, "Ordinate", {a, c, {}})); });
+  r = co_await s.askPoint("Specify leader endpoint", {"Xdatum", "Ydatum", "Text"}, a, [make, a](P2 c, Ents& out) { if (dist(a, c) > 0) out.push_back(make(a, c)); });
   bool x = r.key("Xdatum"), y = r.key("Ydatum");
   if (r.key("Text")) { Reply k = co_await s.askText("Enter dimension text", "<>"); over = k.kind == Reply::Text ? k.s : ""; }
   if (x || y || r.key("Text")) r = co_await s.askPoint("Specify leader endpoint", {}, a);
   if (r.kind != Reply::Point || dist(r.p, a) < 1e-12) co_return;
-  P2 e = r.p;
+  P2 e = ucs.local(r.p), b = ucs.local(a);
   // A forced direction keeps the reading whichever way the leader goes.
-  if (x && std::fabs(e.x - a.x) >= std::fabs(e.y - a.y)) e = {a.x + (e.x - a.x) * 1e-6, e.y == a.y ? a.y + 1 : e.y};
-  if (y && std::fabs(e.x - a.x) < std::fabs(e.y - a.y)) e = {e.x == a.x ? a.x + 1 : e.x, a.y + (e.y - a.y) * 1e-6};
-  Entity d = dimOf(s, "Ordinate", {a, e, {}});
+  if (x && std::fabs(e.x - b.x) >= std::fabs(e.y - b.y)) e = {b.x + (e.x - b.x) * 1e-6, e.y == b.y ? b.y + 1 : e.y};
+  if (y && std::fabs(e.x - b.x) < std::fabs(e.y - b.y)) e = {e.x == b.x ? b.x + 1 : e.x, b.y + (e.y - b.y) * 1e-6};
+  Entity d = make(a, ucs.world(e));
   d.text = over;
   s.add(d);
   tell(s, d);
@@ -564,17 +574,22 @@ Task<> cmdCenterline(Session& s) {
   s.db.set(id, e);
 }
 
-Task<> leader(Session& s) {
+Task<> leader(Session& s, bool multi) {
   Reply r = co_await s.askPoint("Specify leader arrowhead location");
   if (r.kind != Reply::Point) co_return;
   std::vector<P2> q{r.p};
-  auto mk = [&s](const std::vector<P2>& p, const std::string& t) {
+  auto mk = [&s, multi](const std::vector<P2>& p, const std::string& t) {
     Entity e;
     e.type = EType::Leader;
     for (auto k : p) e.v.push_back({k});
     e.text = t;
     e.style = s.tables().dimStyle;
     e.height = s.tables().textHeight;
+    if (multi && !s.tables().leaderStyle.empty()) {
+      const auto& d = s.tables().dimStyleDef(s.tables().leaderStyle);
+      e.style = d.name;
+      e.height = d.text * (d.scale > 0 ? d.scale : 1);
+    }
     return e;
   };
   while (q.size() < 3) {
@@ -586,8 +601,8 @@ Task<> leader(Session& s) {
   Reply t = co_await s.askText("Enter leader text");
   s.add(mk(q, t.kind == Reply::Text ? t.s : ""));
 }
-Task<> cmdQleader(Session& s) { co_await leader(s); }
-Task<> cmdMleader(Session& s) { co_await leader(s); }
+Task<> cmdQleader(Session& s) { co_await leader(s, false); }
+Task<> cmdMleader(Session& s) { co_await leader(s, true); }
 
 Task<> cmdDimstyleLine(Session& s) {
   s.print("Current dimension style: " + s.tables().dimStyle);

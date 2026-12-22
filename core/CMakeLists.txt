@@ -38,6 +38,9 @@ add_library(akriti_core
   src/draft/commands_view.cpp
   src/draft/commands_layout.cpp
   src/draft/commands_more.cpp
+  src/draft/commands_ref.cpp
+  src/draft/commands_shape.cpp
+  src/draft/bitmap.cpp
 )
 add_library(akriti::core ALIAS akriti_core)
 target_include_directories(akriti_core PUBLIC

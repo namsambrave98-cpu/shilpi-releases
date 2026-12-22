@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstdio>
 
 namespace ak::draft {
 
@@ -26,10 +27,10 @@ Xform Xform::mirror(P2 p, P2 q) {
 
 namespace {
 struct TN { EType t; const char* n; };
-constexpr std::array<TN, 19> kNames{{{EType::Point, "POINT"}, {EType::Line, "LINE"}, {EType::XLine, "XLINE"}, {EType::Ray, "RAY"},
+constexpr std::array<TN, 20> kNames{{{EType::Point, "POINT"}, {EType::Line, "LINE"}, {EType::XLine, "XLINE"}, {EType::Ray, "RAY"},
   {EType::Circle, "CIRCLE"}, {EType::Arc, "ARC"}, {EType::Ellipse, "ELLIPSE"}, {EType::Polyline, "LWPOLYLINE"}, {EType::Spline, "SPLINE"},
   {EType::Solid, "SOLID"}, {EType::Text, "TEXT"}, {EType::MText, "MTEXT"}, {EType::Dimension, "DIMENSION"}, {EType::Leader, "LEADER"}, {EType::Viewport, "VIEWPORT"},
-  {EType::Hatch, "HATCH"}, {EType::Insert, "INSERT"}, {EType::AttDef, "ATTDEF"}, {EType::Wipeout, "WIPEOUT"}}};
+  {EType::Hatch, "HATCH"}, {EType::Insert, "INSERT"}, {EType::AttDef, "ATTDEF"}, {EType::Wipeout, "WIPEOUT"}, {EType::Image, "IMAGE"}}};
 }  // namespace
 
 const char* typeName(EType t) {
@@ -247,6 +248,8 @@ void transform(Entity& e, const Xform& m) {
         double r = std::remainder(turn(e.rotation), kPi);
         e.rotation = std::fabs(r) < 1e-12 ? 0 : r;
       }
+      if (e.dim == "Ordinate") e.rotation = std::remainder(turn(e.rotation), 2 * kPi);
+      for (auto& f : e.fit) f = m(f);
       break;
     case EType::Hatch:
       for (auto& l : e.loops)
@@ -285,6 +288,26 @@ void transform(Entity& e, const Xform& m) {
     default: break;
   }
   for (auto& q : e.v) q.p = m(q.p);
+}
+
+std::string Gradient::text() const {
+  char b[40];
+  std::snprintf(b, sizeof b, "|%u|%u|", unsigned(from), unsigned(to));
+  std::string s = std::to_string(shift);
+  return name + b + s;
+}
+std::optional<Gradient> gradient(const Entity& e) {
+  if (e.type != EType::Hatch || e.block.empty()) return std::nullopt;
+  auto k = e.block.find('|');
+  Gradient g;
+  g.name = e.block.substr(0, k);
+  unsigned a = 0, b = 0;
+  float s = 0;
+  if (k == std::string::npos || std::sscanf(e.block.c_str() + k, "|%u|%u|%f", &a, &b, &s) < 2) return std::nullopt;
+  g.from = a & 0xFFFFFF;
+  g.to = b & 0xFFFFFF;
+  g.shift = double(s);
+  return g;
 }
 
 }  // namespace ak::draft

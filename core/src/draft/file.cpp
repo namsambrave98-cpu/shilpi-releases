@@ -18,6 +18,7 @@
 #include <algorithm>
 #include <charconv>
 #include <cstring>
+#include <set>
 
 namespace ak::draft {
 
@@ -208,7 +209,7 @@ std::optional<Entity> read(const std::vector<std::string_view>& f) {
   }
   // Refuse what cannot be drawn, so nothing later has to check.
   const std::size_t need = e.type == EType::Line || e.type == EType::XLine || e.type == EType::Ray || e.type == EType::Polyline || e.type == EType::Leader || e.type == EType::Viewport ? 2
-                           : e.type == EType::Solid || e.type == EType::Wipeout || e.type == EType::Dimension ? 3 : e.type == EType::Hatch ? 0 : 1;
+                           : e.type == EType::Solid || e.type == EType::Wipeout || e.type == EType::Image || e.type == EType::Dimension ? 3 : e.type == EType::Hatch ? 0 : 1;
   if (e.v.size() < need && !(e.type == EType::Spline && e.fit.size() > 1)) return {};
   if ((e.type == EType::Circle || e.type == EType::Arc) && !(e.radius > 0)) return {};
   if (e.type == EType::Ellipse && (!(e.ratio > 0) || e.major.len() <= 0)) return {};
@@ -220,7 +221,7 @@ std::optional<Entity> read(const std::vector<std::string_view>& f) {
 }
 }  // namespace
 
-std::string writeDrawing(const MemDb& db, bool pictures) {
+std::string writeDrawing(const MemDb& db, bool pictures, const std::string& folder) {
   std::string o = "AKRITI-DRAWING\t1\n";
   const Tables& t = db.tables();
   Row(o, "U") << t.lunits << t.luprec << t.aunits << t.auprec << t.insunits << t.ltscale << t.textHeight << t.pointMode << t.pointSize << t.current.layer << t.textStyle << t.dimStyle << t.current.color << color(t.current.trueColor)
@@ -230,6 +231,16 @@ std::string writeDrawing(const MemDb& db, bool pictures) {
   for (auto& s : t.textStyles) Row(o, "S") << s.name << s.font << s.height << s.widthFactor << s.oblique;
   for (auto& s : t.dimStyles) Row(o, "D") << s.name << s.textStyle << s.scale << s.arrow << s.text << s.gap << s.extOffset << s.extBeyond << s.lfac << s.baseline << s.units << s.precision << s.prefix << s.suffix << s.arrowType << s.textAbove << s.textAligned << s.zeroTrail;
   for (auto& l : t.layouts) Row(o, "P") << l.name << l.width << l.height << l.margin << l.paper << l.plotStyle << l.unit << l.ox << l.oy;
+  Row(o, "G") << t.limLo.x << t.limLo.y << t.limHi.x << t.limHi.y << t.mlineStyle << t.leaderStyle;
+  if (!t.ucs.plain()) Row(o, "C") << t.ucs.name << t.ucs.origin.x << t.ucs.origin.y << t.ucs.angle;
+  for (auto& u : t.ucss) Row(o, "N") << u.name << u.origin.x << u.origin.y << u.angle;
+  for (auto& v : t.views) Row(o, "V") << v.name << v.space << v.center.x << v.center.y << v.width << v.height << v.angle;
+  for (auto& m : t.mlineStyles) {
+    std::string d;
+    for (auto& l : m.lines) { if (!d.empty()) d += ';'; put(d, l.offset); d += "," + std::to_string(l.color) + "," + l.linetype; }
+    Row(o, "M") << m.name << m.description << d << m.caps;
+  }
+  for (auto& [n, ls] : t.layerStates) for (auto& l : ls) Row(o, "Y") << n << l.name << l.color << color(l.trueColor) << l.linetype << l.lineweight << l.on << l.frozen << l.locked << l.plot << l.transparency;
   // Dimensions with no picture of their own get one, as other programs show exactly that.
   std::string after;
   int drawn = 0;
@@ -242,13 +253,24 @@ std::string writeDrawing(const MemDb& db, bool pictures) {
     write(to, e, name);
   };
   for (auto& [k, b] : t.blocks) {
+    if (fromXref(b->name)) continue;                      // read again from the other drawing
     std::string own;
-    for (auto& e : b->entities) each(own, e);
-    Row(o, "B") << b->name << b->base.x << b->base.y << b->description;
+    if (b->path.empty()) for (auto& e : b->entities) each(own, e);
+    { Row r(o, "B"); r << b->name << b->base.x << b->base.y << b->description; if (!b->path.empty()) r << b->path << b->overlay << b->unloaded; }
     o += own + "/B\n";
   }
   for (Id i : db.orderOf("")) each(after, *db.get(i));
   for (auto& l : t.layouts) for (Id i : db.orderOf(l.name)) each(after, *db.get(i));
+  if (pictures) {
+    std::set<std::string> seen;
+    auto note = [&](const Entity& e) {
+      if (e.type != EType::Image || !seen.insert(e.text).second) return;
+      if (auto s = bitmapSize(findFile(e.text, folder))) Row(o, "I") << e.text << s->first << s->second;
+    };
+    for (auto& [k, b] : t.blocks) if (b->path.empty()) for (auto& e : b->entities) note(e);
+    for (Id i : db.orderOf("")) note(*db.get(i));
+    for (auto& l : t.layouts) for (Id i : db.orderOf(l.name)) note(*db.get(i));
+  }
   return o + after;
 }
 
@@ -291,6 +313,9 @@ bool readDrawing(const std::string& text, MemDb& db, std::string& why) {
       block->name = S(1);
       block->base = {N(2), N(3)};
       block->description = S(4);
+      block->path = S(5);
+      block->overlay = I(6);
+      block->unloaded = I(7);
     } else if (f[0] == "/B") {
       if (block && !block->name.empty()) t.blocks[block->name] = block;
       block.reset();
@@ -321,6 +346,31 @@ bool readDrawing(const std::string& text, MemDb& db, std::string& why) {
       k.ox = N(8);
       k.oy = N(9);
       if (!k.name.empty()) t.layouts.push_back(k);
+    } else if (f[0] == "G") {
+      t.limLo = {N(1), N(2)};
+      t.limHi = {N(3), N(4)};
+      if (!S(5).empty()) t.mlineStyle = S(5);
+      t.leaderStyle = S(6);
+    } else if (f[0] == "C") t.ucs = {S(1), {N(2), N(3)}, N(4)};
+    else if (f[0] == "N") { if (!S(1).empty()) t.ucss.push_back({S(1), {N(2), N(3)}, N(4)}); }
+    else if (f[0] == "V") { if (!S(1).empty()) t.views.push_back({S(1), S(2), {N(3), N(4)}, std::max(N(5), 1e-9), std::max(N(6), 1e-9), N(7)}); }
+    else if (f[0] == "M") {
+      MlineStyleDef m;
+      m.name = S(1);
+      m.description = S(2);
+      m.lines.clear();
+      if (f.size() > 3 && !f[3].empty()) for (auto q : split(f[3], ';')) {
+        auto n = split(q, ',');
+        if (n.size() > 2) m.lines.push_back({num(n[0]), std::clamp(whole(n[1]), 0, 256), unesc(n[2])});
+      }
+      m.caps = I(4);
+      if (m.name.empty() || m.lines.empty()) continue;
+      std::erase_if(t.mlineStyles, [&](auto& q) { return sameName(q.name, m.name); });
+      t.mlineStyles.push_back(m);
+    } else if (f[0] == "Y") {
+      LayerDef l;
+      l.name = S(2); l.color = std::clamp(I(3), 1, 255); l.trueColor = C(4); l.linetype = S(5); l.lineweight = I(6); l.on = I(7); l.frozen = I(8); l.locked = I(9); l.plot = I(10); l.transparency = std::clamp(I(11), 0, 90);
+      if (!S(1).empty() && !l.name.empty()) t.layerStates[S(1)].push_back(l);
     } else if (f[0] == "U") {
       t.lunits = std::clamp(I(1), 1, 6); t.luprec = std::clamp(I(2), 0, 8); t.aunits = std::clamp(I(3), 0, 4); t.auprec = std::clamp(I(4), 0, 8); t.insunits = S(5); t.ltscale = N(6) > 0 ? N(6) : 1; t.textHeight = N(7) > 0 ? N(7) : 2.5;
       t.pointMode = I(8); t.pointSize = N(9); t.current.layer = S(10); t.textStyle = S(11); t.dimStyle = S(12); t.current.color = f.size() > 13 ? std::clamp(I(13), 0, 256) : int(kByLayer); t.current.trueColor = C(14);
@@ -369,17 +419,19 @@ ModelPlot modelPlot(const MemDb& db, const PlotJob& j) {
 // ---- PDF ------------------------------------------------------------------------------------------------------------
 namespace {
 struct Page { std::string ops; double w, h; };
+using Files = std::map<std::string, int>;                 // picture file to its number, 0 = cannot be read
 
-Page drawPage(const MemDb& db, const PlotJob& j) {
+Page drawPage(const MemDb& db, const PlotJob& j, Files& files) {
   constexpr double kPt = 72 / 25.4;
   Page pg{"", j.width * kPt, j.height * kPt};
   std::string& o = pg.ops;
   auto n = [&](double v) { char b[32]; int k = std::snprintf(b, sizeof b, "%.2f", v); while (k > 1 && b[k - 1] == '0') --k; if (b[k - 1] == '.') --k; o.append(b, std::size_t(k)); o += ' '; };
   // `mm` paper millimetres per unit, `from` the drawing point at paper point `to`.
-  auto part = [&](const std::string& space, P2 from, P2 to, double mm, const Box2& clip, double unit, const std::vector<std::string>& frozen) {
+  auto part = [&](const std::string& space, P2 from, P2 to, double mm, const Box2& clip, double unit, const std::vector<std::string>& frozen, double turn = 0) {
     o += "q ";
     n(clip.lo.x * kPt); n(clip.lo.y * kPt); n((clip.hi.x - clip.lo.x) * kPt); n((clip.hi.y - clip.lo.y) * kPt);
     o += "re W n 1 J 1 j\n";
+    const Xform R = Xform::rotate({}, turn), back = Xform::rotate({}, -turn);
     DisplayOptions d;
     d.background = 0xFFFFFF;
     d.pixel = 0.05 / mm;                                  // twentieths of a millimetre
@@ -392,8 +444,7 @@ Page drawPage(const MemDb& db, const PlotJob& j) {
     d.ltscale = space.empty() && !j.space.empty() ? unit / mm : 1;
     d.frozen = frozen;
     Box2 seen;
-    seen.add(from + (clip.lo - to) / mm);
-    seen.add(from + (clip.hi - to) / mm);
+    for (P2 q : {clip.lo, P2{clip.hi.x, clip.lo.y}, clip.hi, P2{clip.lo.x, clip.hi.y}}) seen.add(from + back((q - to) / mm));
     d.clip = seen;
     std::uint32_t col = 1;
     double width = -1;
@@ -402,6 +453,28 @@ Page drawPage(const MemDb& db, const PlotJob& j) {
     bool open = false;
     const double k = mm * kPt;
     const P2 at = to * kPt;
+    auto on = [&](double x, double y) { return at + R(P2{x, y}) * k; };
+    // Pictures go below all lines, so they are written first.
+    for (Id i : db.orderOf(space)) {
+      const Entity& e = *db.get(i);
+      if (e.type != EType::Image && e.type != EType::Insert) continue;
+      auto* l = db.tables().layer(e.props.layer);
+      if ((l && (!l->on || l->frozen || !l->plot)) || db.hidden.count(i) || !db.box(i).overlaps(seen)) continue;
+      std::vector<Picture> pics;
+      ps.clear();
+      display(e, db.tables(), d, ps, &pics);
+      for (auto& p : pics) {
+        const std::string file = findFile(p.file, j.folder);
+        if (file.empty()) continue;
+        const int number = files.try_emplace(file, int(files.size()) + 1).first->second;
+        o += "q\n";
+        for (auto& q : p.at) { for (int c = 0; c < 4; ++c) { P2 v = on(q[std::size_t(c)].x, q[std::size_t(c)].y); n(v.x); n(v.y); o += c ? "l " : "m "; } o += "h\n"; }
+        o += "W n\n";
+        P2 u = R(p.across) * k, w = R(p.up) * k, c = on(p.corner.x, p.corner.y);
+        n(u.x); n(u.y); n(w.x); n(w.y); n(c.x); n(c.y);
+        o += "cm /Im" + std::to_string(number) + " Do Q\n";
+      }
+    }
     for (Id i : db.orderOf(space)) {
       const Entity& e = *db.get(i);
       auto* l = db.tables().layer(e.props.layer);
@@ -417,7 +490,7 @@ Page drawPage(const MemDb& db, const PlotJob& j) {
         if (p.width > 0) {
           double w = j.lineweights ? std::max(0.05, double(p.width) / 20) : 0.13;
           if (w != width) { if (open) o += "S\n", open = false; width = w; n(w * kPt); o += "w\n"; }
-          P2 a{at.x + p.x0 * k, at.y + p.y0 * k}, b{at.x + p.x1 * k, at.y + p.y1 * k};
+          P2 a = on(p.x0, p.y0), b = on(p.x1, p.y1);
           if (!open || dist(a, pen) > 1e-3) { n(a.x); n(a.y); o += "m "; }
           n(b.x); n(b.y);
           o += "l\n";
@@ -425,10 +498,9 @@ Page drawPage(const MemDb& db, const PlotJob& j) {
           open = true;
         } else {
           if (open) o += "S\n", open = false;
-          n(at.x + p.x0 * k); n(at.y + p.y0 * k); o += "m ";
-          n(at.x + p.x1 * k); n(at.y + p.y1 * k); o += "l ";
-          n(at.x + p.x2 * k); n(at.y + p.y2 * k); o += "l ";
-          n(at.x + p.x3 * k); n(at.y + p.y3 * k); o += "l f\n";
+          const P2 q[] = {on(p.x0, p.y0), on(p.x1, p.y1), on(p.x2, p.y2), on(p.x3, p.y3)};
+          for (int c = 0; c < 4; ++c) { n(q[c].x); n(q[c].y); o += c ? "l " : "m "; }
+          o += "f\n";
         }
       }
     }
@@ -440,7 +512,7 @@ Page drawPage(const MemDb& db, const PlotJob& j) {
       const Entity& e = *db.get(i);
       if (e.type != EType::Viewport || e.v.size() < 2 || !(e.patternScale > 0) || !db.visible(i)) continue;
       P2 h = P2{e.sx / 2, e.sy / 2} * j.unit, c = (e.p() - P2{j.ox, j.oy}) * j.unit;
-      part("", e.p(1), c, e.patternScale * j.unit, {c - h, c + h}, j.unit, frozenIn(e));
+      part("", e.p(1), c, e.patternScale * j.unit, {c - h, c + h}, j.unit, frozenIn(e), e.rotation);
     }
     part(j.space, {j.ox, j.oy}, {0, 0}, j.unit, {{0, 0}, {j.width, j.height}}, j.unit, {});
     return pg;
@@ -461,20 +533,51 @@ std::string plotPdf(const MemDb& db, const std::vector<PlotJob>& jobs) {
   std::string o = "%PDF-1.4\n%\xE2\xE3\xCF\xD3\n";
   std::vector<std::size_t> at;
   auto obj = [&](const std::string& body) { at.push_back(o.size()); o += std::to_string(at.size()) + " 0 obj\n" + body + "\nendobj\n"; };
+  Files files;
+  std::vector<Page> pages;
+  for (auto& j : jobs) pages.push_back(drawPage(db, j, files));
+  // Pictures come after the pages, each with its see-through part after it.
+  const std::size_t first = 3 + jobs.size() * 2;
+  std::string uses;
+  for (auto& [file, n] : files) uses += "/Im" + std::to_string(n) + " " + std::to_string(first + std::size_t(n - 1) * 2) + " 0 R ";
+  auto packed = [&](const std::vector<std::uint8_t>& raw, const std::string& head) {
+    int len = 0;
+    unsigned char* z = stbi_zlib_compress(const_cast<unsigned char*>(raw.data()), int(raw.size()), &len, 6);
+    std::string body(reinterpret_cast<char*>(z), std::size_t(len));
+    STBIW_FREE(z);
+    return "<< /Type /XObject /Subtype /Image " + head + " /BitsPerComponent 8 /Filter /FlateDecode /Length " + std::to_string(body.size()) + " >>\nstream\n" + body + "\nendstream";
+  };
   std::string kids;
   for (std::size_t i = 0; i < jobs.size(); ++i) kids += std::to_string(3 + i * 2) + " 0 R ";
   obj("<< /Type /Catalog /Pages 2 0 R >>");
   obj("<< /Type /Pages /Count " + std::to_string(jobs.size()) + " /Kids [ " + kids + "] >>");
   for (std::size_t i = 0; i < jobs.size(); ++i) {
-    Page p = drawPage(db, jobs[i]);
+    Page& p = pages[i];
     char box[80];
     std::snprintf(box, sizeof box, "%.2f %.2f", p.w, p.h);
-    obj("<< /Type /Page /Parent 2 0 R /Resources << >> /MediaBox [0 0 " + std::string(box) + "] /Contents " + std::to_string(4 + i * 2) + " 0 R >>");
+    obj("<< /Type /Page /Parent 2 0 R /Resources << /XObject << " + uses + ">> >> /MediaBox [0 0 " + std::string(box) + "] /Contents " + std::to_string(4 + i * 2) + " 0 R >>");
     int len = 0;
     unsigned char* z = p.ops.size() < 1500000000 ? stbi_zlib_compress(reinterpret_cast<unsigned char*>(p.ops.data()), int(p.ops.size()), &len, 6) : nullptr;
     std::string body = z ? std::string(reinterpret_cast<char*>(z), std::size_t(len)) : p.ops;
     if (z) STBIW_FREE(z);
     obj("<< /Length " + std::to_string(body.size()) + (z ? " /Filter /FlateDecode" : "") + " >>\nstream\n" + body + "\nendstream");
+  }
+  std::vector<std::string> byNumber(files.size());
+  for (auto& [file, n] : files) byNumber[std::size_t(n - 1)] = file;
+  for (std::size_t i = 0; i < byNumber.size(); ++i) {
+    auto b = loadBitmap(byNumber[i]);
+    if (!b) { b.emplace(); b->w = b->h = 1; b->rgba = {255, 255, 255, 0}; b->clear = true; }
+    const bool grey = std::any_of(jobs.begin(), jobs.end(), [](auto& j) { return j.colours != "Colour"; });
+    std::vector<std::uint8_t> rgb, a;
+    for (std::size_t k = 0; k + 3 < b->rgba.size(); k += 4) {
+      auto* q = &b->rgba[k];
+      if (grey) { auto g = std::uint8_t(0.299 * q[0] + 0.587 * q[1] + 0.114 * q[2]); rgb.insert(rgb.end(), {g, g, g}); }
+      else rgb.insert(rgb.end(), {q[0], q[1], q[2]});
+      a.push_back(q[3]);
+    }
+    const std::string size = "/Width " + std::to_string(b->w) + " /Height " + std::to_string(b->h);
+    obj(packed(rgb, size + " /ColorSpace /DeviceRGB" + (b->clear ? " /SMask " + std::to_string(first + i * 2 + 1) + " 0 R" : "")));
+    if (b->clear) obj(packed(a, size + " /ColorSpace /DeviceGray")); else obj("null");
   }
   std::size_t x = o.size();
   o += "xref\n0 " + std::to_string(at.size() + 1) + "\n0000000000 65535 f \n";

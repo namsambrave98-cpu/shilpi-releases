@@ -501,12 +501,22 @@ static std::vector<std::vector<P2>> outline(const Entity& e) {
       for (auto& a : e.v) q.push_back(a.p);
       return {q};
     }
+    case EType::Image: return {imageOutline(e)};
     case EType::Viewport: {
       P2 c = e.p(), h{e.sx / 2, e.sy / 2};
       return {{c - h, {c.x + h.x, c.y - h.y}, c + h, {c.x - h.x, c.y + h.y}}};
     }
     default: return {};
   }
+}
+
+std::vector<P2> imageOutline(const Entity& e) {
+  if (e.v.size() < 3) return {};
+  P2 o = e.p(0), u = e.p(1) - o, w = e.p(2) - o;
+  if (e.loops.empty() || e.loops[0].size() < 3) return {o, o + u, o + u + w, o + w};
+  std::vector<P2> q;
+  for (auto& a : e.loops[0]) q.push_back(o + u * a.p.x + w * a.p.y);
+  return q;
 }
 
 Box2 bounds(const Entity& e) {
@@ -1630,6 +1640,12 @@ std::vector<Grip> grips(const Entity& e) {
       if (b.valid()) g.push_back({b.center(), 0, true});
       break;
     }
+    case EType::Image: {
+      if (e.v.size() < 3) break;
+      P2 a = e.p(0), b = e.p(1), d = e.p(2), c = b + d - a;
+      g = {{(a + c) * 0.5, 0, true}, {a, 1}, {b, 2}, {c, 3}, {d, 4}};
+      break;
+    }
     case EType::Viewport: {
       P2 c = e.p(), h{e.sx / 2, e.sy / 2};
       g = {{c, 0, true}, {c - h, 1}, {{c.x + h.x, c.y - h.y}, 2}, {c + h, 3}, {{c.x - h.x, c.y + h.y}, 4}};
@@ -1642,12 +1658,22 @@ std::vector<Grip> grips(const Entity& e) {
 
 void moveGrip(Entity& e, int i, P2 to) {
   switch (e.type) {
+    case EType::Image: {
+      // A corner makes it larger or smaller, the opposite corner stays.
+      P2 a = e.p(0), b = e.p(1), d = e.p(2), c = b + d - a, all[] = {a, b, c, d};
+      if (i == 0) { transform(e, Xform::move(to - (a + c) * 0.5)); break; }
+      if (i > 4) break;
+      P2 hold = all[(i + 1) % 4], was = all[i - 1] - hold;
+      double k = (to - hold).dot(was) / std::max(was.dot(was), 1e-300);
+      if (k > 1e-6) transform(e, Xform::scale(hold, k, k));
+      break;
+    }
     case EType::Viewport: {
       if (i == 0) { e.v[0].p = to; break; }
       P2 h{e.sx / 2, e.sy / 2}, sgn{i == 1 || i == 4 ? -1.0 : 1.0, i < 3 ? -1.0 : 1.0};
       P2 other = e.p() - P2{h.x * sgn.x, h.y * sgn.y};
-      e.sx = std::max(1.0, std::fabs(to.x - other.x));
-      e.sy = std::max(1.0, std::fabs(to.y - other.y));
+      e.sx = std::max(0.01, std::fabs(to.x - other.x));
+      e.sy = std::max(0.01, std::fabs(to.y - other.y));
       e.v[0].p = (to + other) * 0.5;
       break;
     }

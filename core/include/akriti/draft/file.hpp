@@ -10,8 +10,8 @@
 
 namespace ak::draft {
 
-// `pictures`: also write how each dimension looks, for the DWG converter.
-std::string writeDrawing(const MemDb& db, bool pictures = false);
+// `pictures`: also write how each dimension looks and how large its picture files in `folder` are, for the DWG converter.
+std::string writeDrawing(const MemDb& db, bool pictures = false, const std::string& folder = "");
 // Replaces everything in `db`. False with a reason when the text is not a drawing.
 bool readDrawing(const std::string& text, MemDb& db, std::string& why);
 
@@ -26,6 +26,7 @@ struct PlotJob {
   double offX = 0, offY = 0;            // mm from the lower left margin when not centred
   bool lineweights = true;
   std::string colours = "Colour";       // Colour, Monochrome, Grey
+  std::string folder;                   // where the drawing is, to find its pictures
 };
 // Where a plot of the model lands: the part shown, paper mm per unit, and its middle on the paper.
 struct ModelPlot { Box2 window; double mm = 1; P2 middle; };

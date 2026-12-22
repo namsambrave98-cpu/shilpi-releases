@@ -10,7 +10,7 @@ namespace ak::draft {
 double measured(const Entity& d) {
   if (d.dim == "Aligned") return dist(d.p(0), d.p(1));
   if (d.dim == "Linear") return std::fabs((d.p(1) - d.p(0)).dot(polar({}, d.rotation, 1)));
-  if (d.dim == "Radius") return dist(d.p(0), d.p(1));
+  if (d.dim == "Radius" || d.dim == "Jogged") return dist(d.p(0), d.p(1));
   if (d.dim == "Diameter") return 2 * dist(d.p(0), d.p(1));
   if (d.dim == "Angular") {
     double a = (d.p(1) - d.p()).angle(), b = (d.p(2) - d.p()).angle(), c = (d.p(3) - d.p()).angle();
@@ -26,8 +26,9 @@ double measured(const Entity& d) {
     return best;
   }
   if (d.dim == "Ordinate") {
-    P2 k = d.p(1) - d.p(0);
-    return std::fabs(k.x) >= std::fabs(k.y) ? d.p(0).y - d.p(2).y : d.p(0).x - d.p(2).x;
+    const Xform own = Xform::rotate({}, -d.rotation);
+    P2 k = own(d.p(1) - d.p(0)), v = own(d.p(0) - d.p(2));
+    return std::fabs(k.x) >= std::fabs(k.y) ? v.y : v.x;
   }
   if (d.dim == "ArcLength") return dist(d.p(0), d.p(1)) * norm2pi((d.p(2) - d.p()).angle() - (d.p(1) - d.p()).angle());
   return 0;
@@ -37,7 +38,7 @@ std::string dimensionText(const Entity& d, const Tables& t) {
   const auto& s = t.dimStyleDef(d.style);
   double v = measured(d);
   std::string m = d.dim == "Angular" ? formatAngle(v, 0, std::min(s.precision, 4)) : formatLength(v * s.lfac, s.units, s.precision, s.zeroTrail);
-  if (d.dim == "Radius") m = "R" + m;
+  if (d.dim == "Radius" || d.dim == "Jogged") m = "R" + m;
   if (d.dim == "Diameter") m = "\xC3\x98" + m;
   m = s.prefix + m + s.suffix;
   if (d.text.empty()) return m;
@@ -101,7 +102,36 @@ double readable(double a) {
 }
 }  // namespace
 
+static std::vector<Entity> whole(const Entity& d, const Tables& t);
+
+// Entity::fit holds pairs of places: the lines are left out between them.
 std::vector<Entity> drawDimension(const Entity& d, const Tables& t) {
+  auto all = whole(d, t);
+  if (d.fit.size() < 2) return all;
+  std::vector<Entity> out;
+  for (auto& e : all) {
+    if (e.type != EType::Line && e.type != EType::Arc) { out.push_back(e); continue; }
+    const double L = length(e), near = 1e-6 * (L + 1);
+    const Range g = range(e);
+    std::vector<std::pair<double, double>> gaps;
+    for (std::size_t i = 0; i + 1 < d.fit.size(); i += 2) {
+      if (distanceTo(e, d.fit[i]) > near || distanceTo(e, d.fit[i + 1]) > near) continue;
+      double a = lengthBetween(e, g.lo, closest(e, d.fit[i])), b = lengthBetween(e, g.lo, closest(e, d.fit[i + 1]));
+      gaps.push_back({std::min(a, b), std::max(a, b)});
+    }
+    if (gaps.empty()) { out.push_back(e); continue; }
+    std::sort(gaps.begin(), gaps.end());
+    gaps.push_back({L, L});
+    double from = 0;
+    for (auto [a, b] : gaps) {
+      if (a - from > near) { Entity q = subcurve(e, paramAtLength(e, from), paramAtLength(e, a)); q.props = e.props; out.push_back(q); }
+      from = std::max(from, b);
+    }
+  }
+  return out;
+}
+
+static std::vector<Entity> whole(const Entity& d, const Tables& t) {
   std::vector<Entity> out;
   const auto& s = t.dimStyleDef(d.style);
   const double k = s.scale > 0 ? s.scale : 1, H = s.text * k, A = s.arrow * k;
@@ -152,6 +182,28 @@ std::vector<Entity> drawDimension(const Entity& d, const Tables& t) {
       pen.line(mid + u * cut, B1);
     }
     pen.text(c, str, rot);
+    return out;
+  }
+  if (d.dim == "Jogged") {
+    if (d.v.size() < 5) return out;
+    const P2 c = d.p(0), n0 = d.p(2) - c;
+    const double r = dist(c, d.p(1));
+    P2 u = n0.unit();
+    if (u.len() < 0.5) u = (d.p(1) - c).unit();
+    const P2 n = u.perp(), rim = c + u * r;
+    // Along the radius from the curve, across at the jog, then on to the stand-in centre.
+    const double side = (d.p(3) - c).dot(n), half = std::max(std::fabs(side) / 2, A / 2), from = (d.p(3) - c).dot(u);
+    double at = (d.p(4) - c).dot(u);
+    at = std::clamp(at, std::min(from, r) + half, std::max(std::min(from, r) + half, std::max(from, r) - half - A));
+    const P2 j1 = c + u * (at + half), j2 = c + u * (at - half) + n * side;
+    pen.arrow(rim, dist(c, d.p(2)) > r ? u : -u);
+    pen.line(rim, j1);
+    if (std::fabs(side) < A) { const P2 z = n * (A / 2); pen.line(j1, (j1 + j2) * 0.5 + u * (half / 2) + z); pen.line((j1 + j2) * 0.5 + u * (half / 2) + z, (j1 + j2) * 0.5 - u * (half / 2) - z); pen.line((j1 + j2) * 0.5 - u * (half / 2) - z, j2); }
+    else pen.line(j1, j2);
+    pen.line(j2, d.p(3));
+    const double rot = s.textAligned ? readable(u.angle()) : 0;
+    if (dist(c, d.p(2)) > r) pen.line(rim, d.p(2));
+    pen.text(d.p(2) + polar({}, rot + kPi / 2, 1) * (H / 2 + s.gap * k), str, rot);
     return out;
   }
   if (d.dim == "Radius" || d.dim == "Diameter") {
@@ -221,13 +273,15 @@ std::vector<Entity> drawDimension(const Entity& d, const Tables& t) {
     return out;
   }
   if (d.dim == "Ordinate") {
-    P2 a = d.p(0), e = d.p(1), w = e - a;
+    // Worked out along its own X and Y, then turned back.
+    const Xform own = Xform::rotate({}, -d.rotation), back = Xform::rotate({}, d.rotation);
+    P2 a = own(d.p(0)), e = own(d.p(1)), w = e - a;
     bool horiz = std::fabs(w.x) >= std::fabs(w.y);
     P2 u = horiz ? P2{w.x >= 0 ? 1.0 : -1.0, 0} : P2{0, w.y >= 0 ? 1.0 : -1.0};
     P2 knee = horiz ? P2{e.x - u.x * A, a.y} : P2{a.x, e.y - u.y * A};
-    pen.line(a + u * (s.extOffset * k), knee);
-    pen.line(knee, e);
-    pen.text(e + u * (s.gap * k + W / 2), str, horiz ? 0 : kPi / 2);
+    pen.line(back(a + u * (s.extOffset * k)), back(knee));
+    pen.line(back(knee), back(e));
+    pen.text(back(e + u * (s.gap * k + W / 2)), str, readable((horiz ? 0 : kPi / 2) + d.rotation));
   }
   return out;
 }

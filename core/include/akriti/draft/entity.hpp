@@ -76,7 +76,7 @@ struct Xform {
   static Xform mirror(P2 p, P2 q);
 };
 
-enum class EType { Point, Line, XLine, Ray, Circle, Arc, Ellipse, Polyline, Spline, Solid, Text, MText, Dimension, Leader, Hatch, Insert, AttDef, Wipeout, Viewport };
+enum class EType { Point, Line, XLine, Ray, Circle, Arc, Ellipse, Polyline, Spline, Solid, Text, MText, Dimension, Leader, Hatch, Insert, AttDef, Wipeout, Viewport, Image };
 const char* typeName(EType t);                       // "LINE", "LWPOLYLINE" ... as LIST shows it
 std::optional<EType> typeFromName(const std::string& s);
 
@@ -141,8 +141,8 @@ struct Entity {
   int attach = 1;                                    // 1..9 top-left to bottom-right (MText); Text: 0 = left on the baseline
   // Hatch
   std::string pattern = "SOLID";
-  double patternScale = 1, patternAngle = 0;
-  std::vector<std::vector<Vertex>> loops;
+  double patternScale = 1, patternAngle = 0;         // a gradient: its name and colours are in `block`, see Gradient
+  std::vector<std::vector<Vertex>> loops;            // Insert: loops[0] clips it, in the block's own coordinates
   std::vector<HatchLine> patternLines;               // a pattern that came with a file, already scaled and turned
   // Insert
   std::string block;                                 // AttDef: the prompt
@@ -153,7 +153,10 @@ struct Entity {
   std::string space;                                 // "" = model, else the layout it lies on
   std::string raw;                                   // Text and MText from a file: with its formatting codes
   std::string handle;                                // from a DWG or DXF, so saving keeps what Akriti doesn't show
-  // Viewport: v[0] centre on paper, sx by sy its size, v[1] model point in the middle, patternScale paper mm per unit.
+  // Viewport: v[0] centre on paper, sx by sy its size, v[1] model point in the middle, patternScale paper mm per unit,
+  //   rotation how far the model is turned in it, closed = its view is locked.
+  // Image: v = lower left, lower right and upper left corner of the whole picture, text = its file,
+  //   loops[0] the part shown, as fractions of the width and height.
   std::string group;                                 // objects with the same name here select together
 
   bool operator==(const Entity&) const = default;
@@ -173,5 +176,14 @@ std::optional<Entity> circle3(P2 a, P2 b, P2 c);
 Entity splineThrough(const std::vector<P2>& pts, bool closed = false);
 
 void transform(Entity& e, const Xform& m);
+
+// Two colours running into each other across a hatch. Kept in Entity::block as "LINEAR|colour|colour|shift".
+struct Gradient {
+  std::string name = "LINEAR";                       // LINEAR, CYLINDER, INVCYLINDER, SPHERICAL, INVSPHERICAL, HEMISPHERICAL, INVHEMISPHERICAL, CURVED, INVCURVED
+  std::uint32_t from = 0x0000FF, to = 0xFFFF00;      // 0xRRGGBB
+  double shift = 0;
+  std::string text() const;
+};
+std::optional<Gradient> gradient(const Entity& hatch);
 
 }  // namespace ak::draft

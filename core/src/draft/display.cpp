@@ -5,6 +5,7 @@
 #include <akriti/draft/hatch.hpp>
 
 #include <algorithm>
+#include <filesystem>
 
 namespace ak::draft {
 
@@ -70,8 +71,10 @@ struct Draw {
   const Tables& t;
   const DisplayOptions& o;
   std::vector<Piece>& out;
+  std::vector<Picture>* pics = nullptr;
   std::uint32_t rgba = 0xFFFFFFFF;
   float width = 1;
+  std::vector<std::vector<std::array<P2, 4>>> cuts{};     // clip areas we are inside of
 
   void line(P2 a, P2 b) {
     a = a - o.origin;
@@ -177,7 +180,175 @@ struct Draw {
     if (t1 > t0) path({e.p(0) + d * t0, e.p(0) + d * t1}, e);
   }
 
+  // The part of a four-sided piece on the inner side of each side of another one.
+  static std::vector<P2> overlap(std::vector<P2> p, const std::array<P2, 4>& c) {
+    double turn = 0;
+    for (int i = 0; i < 4; ++i) turn += c[std::size_t(i)].cross(c[std::size_t((i + 1) % 4)]);
+    for (int i = 0; i < 4 && !p.empty(); ++i) {
+      P2 a = c[std::size_t(i)], u = c[std::size_t((i + 1) % 4)] - a;
+      if (u.dot(u) == 0) continue;
+      if (turn < 0) u = -u;
+      std::vector<P2> q;
+      for (std::size_t k = 0; k < p.size(); ++k) {
+        P2 s = p[k], e = p[(k + 1) % p.size()];
+        double ds = u.cross(s - a), de = u.cross(e - a);
+        if (ds >= 0) q.push_back(s);
+        if ((ds > 0 && de < 0) || (ds < 0 && de > 0)) q.push_back(s + (e - s) * (ds / (ds - de)));
+      }
+      p = std::move(q);
+    }
+    return p.size() > 2 ? p : std::vector<P2>{};
+  }
+  // Everything drawn since `from` cut to a polygon.
+  void cut(std::size_t from, const std::vector<P2>& poly) {
+    std::vector<P2> c;
+    for (P2 p : poly) c.push_back(p - o.origin);
+    const auto pieces = fillPieces({c}, false);
+    Box2 box;
+    for (P2 p : c) box.add(p);
+    std::vector<Piece> kept(out.begin() + std::ptrdiff_t(from), out.end());
+    out.resize(from);
+    for (auto& k : kept) {
+      P2 a{double(k.x0), double(k.y0)}, b{double(k.x1), double(k.y1)};
+      if (k.width > 0) {
+        Box2 s;
+        s.add(a);
+        s.add(b);
+        if (!s.overlaps(box)) continue;
+        std::vector<double> t{0, 1};
+        for (std::size_t i = 0; i < c.size(); ++i) {
+          P2 p = c[i], u = c[(i + 1) % c.size()] - p, d = b - a;
+          double x = d.cross(u);
+          if (x == 0) continue;
+          double f = (p - a).cross(u) / x, g = (p - a).cross(d) / x;
+          if (f > 0 && f < 1 && g >= 0 && g <= 1) t.push_back(f);
+        }
+        std::sort(t.begin(), t.end());
+        for (std::size_t i = 0; i + 1 < t.size(); ++i) {
+          if (t[i + 1] - t[i] < 1e-9 || !insidePolygon(c, a + (b - a) * ((t[i] + t[i + 1]) / 2))) continue;
+          P2 p = a + (b - a) * t[i], q = a + (b - a) * t[i + 1];
+          out.push_back({float(p.x), float(p.y), float(q.x), float(q.y), 0, 0, 0, 0, k.rgba, k.width});
+        }
+        continue;
+      }
+      std::vector<P2> q{a, b, {double(k.x2), double(k.y2)}, {double(k.x3), double(k.y3)}};
+      for (auto& f : pieces) fan(overlap(q, f), k.rgba);
+    }
+  }
+  void fan(const std::vector<P2>& r, std::uint32_t color) {
+    for (std::size_t i = 1; i + 1 < r.size(); i += 2) {
+      P2 z = i + 2 < r.size() ? r[i + 2] : r[i + 1];
+      out.push_back({float(r[0].x), float(r[0].y), float(r[i].x), float(r[i].y), float(r[i + 1].x), float(r[i + 1].y), float(z.x), float(z.y), color, 0});
+    }
+  }
+
+  void image(const Entity& e) {
+    if (e.v.size() < 3) return;
+    auto edge = imageOutline(e);
+    if (pics) {
+      const P2 a = e.p(0), u = e.p(1) - a, w = e.p(2) - a;
+      const double x = u.cross(w);
+      if (x != 0) {
+        std::vector<std::vector<P2>> parts;
+        for (auto& f : fillPieces({edge}, false)) parts.push_back({f[0], f[1], f[2], f[3]});
+        for (auto& c : cuts) {
+          std::vector<std::vector<P2>> next;
+          for (auto& p : parts) for (auto& f : c) if (auto r = overlap(p, f); !r.empty()) next.push_back(r);
+          parts = std::move(next);
+        }
+        Picture pic;
+        pic.file = e.text;
+        pic.corner = a - o.origin;
+        pic.across = u;
+        pic.up = w;
+        auto uv = [&](P2 p) { p = p - a; return P2{p.cross(w) / x, 1 - u.cross(p) / x}; };
+        for (auto& r : parts) for (std::size_t i = 1; i + 1 < r.size(); i += 2) {
+          std::array<P2, 4> q{r[0], r[i], r[i + 1], i + 2 < r.size() ? r[i + 2] : r[i + 1]};
+          pic.uv.push_back({uv(q[0]), uv(q[1]), uv(q[2]), uv(q[3])});
+          for (P2& p : q) p = p - o.origin;
+          pic.at.push_back(q);
+        }
+        if (!pic.at.empty()) pics->push_back(std::move(pic));
+      }
+    }
+    if (!o.plotting) for (std::size_t i = 0; i < edge.size(); ++i) line(edge[i], edge[(i + 1) % edge.size()]);
+    if (pics && findFile(e.text, o.folder).empty()) {     // cannot be found: its name stands in its place
+      const std::string name = e.text.substr(e.text.find_last_of("/\\") + 1);
+      const P2 u = e.p(1) - e.p(0);
+      Box2 b;
+      for (P2 p : edge) b.add(p);
+      Entity x = makeText(b.center(), name, u.len() / std::max<double>(12, double(name.size())), u.angle());
+      x.attach = 5;
+      text(x);
+    }
+  }
+
+  // Two colours running into each other: bands or rings, each a little further along.
+  void shade(const Entity& e, const Gradient& g) {
+    std::vector<std::vector<P2>> loops;
+    Box2 b;
+    for (auto& l : e.loops) { loops.push_back(flattenLoop(l, true, o.pixel * 0.25)); for (P2 p : loops.back()) b.add(p); }
+    if (!b.valid()) return;
+    const auto parts = fillPieces(loops, false);
+    const bool inverse = g.name.rfind("INV", 0) == 0;
+    const std::string kind = inverse ? g.name.substr(3) : g.name;
+    std::uint32_t c0 = g.from, c1 = g.to;
+    if (inverse) std::swap(c0, c1);
+    if (o.mono) c0 = c1 = 0;
+    auto lum = [](std::uint32_t q) { return std::uint32_t(0.299 * (q >> 16 & 255) + 0.587 * (q >> 8 & 255) + 0.114 * (q & 255)) * 0x10101u; };
+    if (o.grey) c0 = lum(c0), c1 = lum(c1);
+    auto ink = [&](double t) {
+      t = std::clamp(t, 0.0, 1.0);
+      auto m = [&](int s) { double x = c0 >> s & 255, y = c1 >> s & 255; return std::uint32_t(std::lround(x + (y - x) * t)); };
+      return (rgba & 0xFF000000) | m(0) << 16 | m(8) << 8 | m(16);
+    };
+    const double size = std::max(b.hi.x - b.lo.x, b.hi.y - b.lo.y) / o.pixel;
+    const int n = std::clamp(int(size / 6), 2, parts.size() > 400 ? 24 : 64);
+    auto put = [&](const std::array<P2, 4>& zone, std::uint32_t color) {
+      Box2 z;
+      for (P2 p : zone) z.add(p);
+      for (auto& f : parts) {
+        Box2 q;
+        for (P2 p : f) q.add(p);
+        if (!q.overlaps(z)) continue;
+        auto r = overlap({f[0], f[1], f[2], f[3]}, zone);
+        for (P2& p : r) p = p - o.origin;
+        fan(r, color);
+      }
+    };
+    const P2 mid = b.center();
+    const P2 u = polar({}, e.patternAngle, 1), w = u.perp();
+    double hu = 0, hw = 0;
+    for (P2 p : {b.lo, P2{b.hi.x, b.lo.y}, b.hi, P2{b.lo.x, b.hi.y}}) hu = std::max(hu, std::fabs((p - mid).dot(u))), hw = std::max(hw, std::fabs((p - mid).dot(w)));
+    if (hu <= 0 || hw <= 0) return;
+    if (kind == "LINEAR" || kind == "CYLINDER") {
+      const double off = kind == "CYLINDER" ? g.shift * 0.5 : g.shift * 0.5;
+      for (int i = 0; i < n; ++i) {
+        double x0 = -hu + 2 * hu * i / n, x1 = -hu + 2 * hu * (i + 1) / n, t = (i + 0.5) / n;
+        t = kind == "LINEAR" ? t - off : 1 - std::fabs(2 * t - 1 - off);
+        put({mid + u * x0 - w * hw * 1.01, mid + u * x1 - w * hw * 1.01, mid + u * x1 + w * hw * 1.01, mid + u * x0 + w * hw * 1.01}, ink(t));
+      }
+      return;
+    }
+    // Round ones: from the outside in, each ring over the last. The middle sits high for the half-sphere kinds.
+    P2 c = mid + P2{-g.shift, g.shift} * (std::min(b.hi.x - b.lo.x, b.hi.y - b.lo.y) / 4);
+    if (kind == "HEMISPHERICAL" || kind == "CURVED") c = mid - w * hw;
+    double far = 0;
+    for (P2 p : {b.lo, P2{b.hi.x, b.lo.y}, b.hi, P2{b.lo.x, b.hi.y}}) far = std::max(far, dist(p, c));
+    for (auto& f : parts) { std::vector<P2> r; for (P2 p : f) r.push_back(p - o.origin); fan(r, ink(0)); }
+    constexpr int kSides = 40;
+    for (int i = 1; i < n; ++i) {
+      const double r = far * (n - i) / n;
+      const std::uint32_t color = ink(double(i) / n);
+      for (int k = 0; k < kSides; k += 2) {
+        auto at = [&](int j) { return polar(c, 2 * kPi * j / kSides, r); };
+        put({c, at(k), at(k + 1), at(k + 2)}, color);
+      }
+    }
+  }
+
   void hatch(const Entity& e) {
+    if (auto g = gradient(e)) return shade(e, *g);
     if (sameName(e.pattern, "SOLID") && e.patternLines.empty()) {
       std::vector<std::vector<P2>> loops;
       for (auto& l : e.loops) loops.push_back(flattenLoop(l, true, o.pixel * 0.25));
@@ -218,12 +389,16 @@ struct Draw {
 
   void put(const Entity& e) {
     if (e.type == EType::Insert || e.type == EType::Dimension || e.type == EType::Leader) {
+      const auto edge = clipPolygon(e, t);
+      const std::size_t from = out.size();
+      if (!edge.empty()) cuts.push_back(fillPieces({edge}, false));
       for (auto& q : expand(e, t)) {
         auto* l = t.layer(q.props.layer);
         if (l && (l->frozen || !l->on || (o.plotting && !l->plot))) continue;
         if (!o.frozen.empty() && o.off(q.props.layer)) continue;
         put(q);
       }
+      if (!edge.empty()) cuts.pop_back(), cut(from, edge);
       return;
     }
     rgba = displayColor(e.props, t, o);
@@ -267,6 +442,7 @@ struct Draw {
         if (!p.empty() && !o.plotting) { p.push_back(p.front()); for (std::size_t i = 0; i + 1 < p.size(); ++i) line(p[i], p[i + 1]); }
         break;
       }
+      case EType::Image: image(e); break;
       case EType::Viewport: {
         if (o.plotting) break;
         P2 c = e.p(), h{e.sx / 2, e.sy / 2};
@@ -288,10 +464,30 @@ std::vector<std::string> frozenIn(const Entity& e) {
   return v;
 }
 
-void display(const Entity& e, const Tables& t, const DisplayOptions& o, std::vector<Piece>& out) {
+std::string findFile(const std::string& written, const std::string& folder) {
+  namespace fs = std::filesystem;
+  auto path = [](const std::string& s) { return fs::path(std::u8string(s.begin(), s.end())); };
+  auto text = [](const fs::path& p) { auto s = p.u8string(); return std::string(s.begin(), s.end()); };
+  if (written.empty()) return "";
+  std::string slash = written;
+#if !defined(_WIN32)
+  std::replace(slash.begin(), slash.end(), '\\', '/');
+#endif
+  std::error_code ec;
+  const fs::path w = path(slash), here = path(folder), name = path(slash.substr(slash.find_last_of("/\\") + 1));
+  std::vector<fs::path> tries;
+  if (w.is_absolute()) tries = {w, here / name};
+  else tries = {here / w, here / name};
+  for (auto& p : tries) if (fs::is_regular_file(p, ec)) return text(p.lexically_normal());
+  return "";
+}
+
+void display(const Entity& e, const Tables& t, const DisplayOptions& o, std::vector<Piece>& out, std::vector<Picture>* pictures) {
   auto* l = t.layer(e.props.layer);
   if ((l && o.plotting && !l->plot) || (!o.frozen.empty() && o.off(e.props.layer))) return;
-  Draw{t, o, out}.put(e);
+  Draw d{t, o, out};
+  d.pics = pictures;
+  d.put(e);
 }
 
 }  // namespace ak::draft
