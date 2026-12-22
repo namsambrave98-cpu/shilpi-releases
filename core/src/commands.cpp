@@ -374,8 +374,13 @@ CommandSession::Status CommandSession::feedToken(const std::string& tok) {
         for (auto id : doc_.objectIds())
           if (auto o = doc_.get(id); o && doc_.isVisible(*o) && (!in->filter || in->filter(*o))) ids.push_back(id);
       } else if (lt == "last") {
-        auto all = doc_.objectIds();
-        if (!all.empty()) ids.push_back(all.back());
+        // What the last command made (all of it, like Rhino), else the newest object.
+        for (auto id : doc_.lastCreated())
+          if (auto o = doc_.get(id); o && (!in->filter || in->filter(*o))) ids.push_back(id);
+        if (ids.empty()) {
+          auto all = doc_.objectIds();
+          if (!all.empty()) ids.push_back(all.back());
+        }
       } else if (lt == "selected" || lt == "sel") {
         ids.assign(doc_.selection().begin(), doc_.selection().end());
       } else {
@@ -514,6 +519,7 @@ CommandSession::Status CommandSession::execute() {
     def_->run(ctx);
     if (modifies) doc_.commit();
     created_ = ctx.created;
+    if (!created_.empty()) doc_.setLastCreated(created_);
     if (ctx.cplaneChanged) {
       cplaneChanged_ = true;
       newCPlane_ = ctx.newCPlane;

@@ -149,7 +149,9 @@ bool isAnno(const Object& o, std::initializer_list<const char*> kinds) {
   return false;
 }
 
-bool plainCurve(const Object& o) { return !o.annotation && o.kind() == GeomKind::Curve; }
+bool plainCurve(const Object& o) {
+  return !o.annotation && !(o.drafting && !o.drafting->hatch.empty()) && o.kind() == GeomKind::Curve;
+}
 
 // A fingerprint for spotting duplicates: kind, rounded box and size measures.
 std::string fingerprint(const Object& o) {
@@ -227,9 +229,10 @@ void registerSelectionCommands(CommandRegistry& r) {
          [](const Document&, const Object& o) { return isAnno(o, {"Radius", "Diameter"}); });
   addSel(r, "SelDimAngular", "Select all angle dimensions", [](const Document&, const Object& o) { return isAnno(o, {"Angle"}); });
   addSel(r, "SelLeader", "Select all leaders", [](const Document&, const Object& o) { return isAnno(o, {"Leader"}); });
-  addSel(r, "SelHatch", "Select all hatches", [](const Document&, const Object& o) { return isAnno(o, {"Hatch"}); });
+  addSel(r, "SelHatch", "Select all hatches",
+         [](const Document&, const Object& o) { return o.drafting && !o.drafting->hatch.empty(); });
   addSel(r, "SelAnnotation", "Select all text, dimensions, leaders and hatches",
-         [](const Document&, const Object& o) { return bool(o.annotation); });
+         [](const Document&, const Object& o) { return bool(o.annotation) || (o.drafting && !o.drafting->hatch.empty()); });
   addSel(r, "SelVisible", "Select every visible object", [](const Document&, const Object&) { return true; });
   // SelDup and SelDupAll need the whole document at once.
   auto dupRun = [](CommandContext& c, bool all) {
@@ -252,6 +255,29 @@ void registerSelectionCommands(CommandRegistry& r) {
   r.add({"SelDupAll", {}, "Select every object that has an exact copy, including the first", "Select", Persona::All,
          {}, [dupRun](CommandContext& c) { dupRun(c, true); }, false});
 
+  add(r, {"SelLast", {}, "Select what the last command made", "Select", Persona::All, {},
+          [](CommandContext& c) {
+            std::set<ObjectId> last(c.doc().lastCreated().begin(), c.doc().lastCreated().end());
+            selectWhere(c, [last](const Document&, const Object& o) { return last.count(o.id) > 0; });
+          },
+          false});
+  add(r, {"SelPrev", {}, "Select again what was selected before the last change of selection", "Select", Persona::All,
+          {},
+          [](CommandContext& c) {
+            std::set<ObjectId> prev = c.doc().previousSelection();
+            selectWhere(c, [prev](const Document&, const Object& o) { return prev.count(o.id) > 0; });
+          },
+          false});
+  add(r, {"Invert", {"SelInvert"}, "Select everything visible that is not selected, and deselect the rest", "Select",
+          Persona::All, {},
+          [](CommandContext& c) {
+            std::vector<ObjectId> flip;
+            for (auto id : c.doc().objectIds())
+              if (auto o = c.doc().get(id); o && c.doc().isVisible(*o) && !c.doc().selection().count(id)) flip.push_back(id);
+            c.doc().selectOnly(flip);
+            c.resultMessage = std::to_string(flip.size()) + (flip.size() == 1 ? " object" : " objects") + " selected";
+          },
+          false});
   add(r, {"SelLayer", {}, "Select every object on a layer", "Select", Persona::All, {text("Layer name")},
           [](CommandContext& c) {
             auto* l = c.doc().layerByName(c.text(0));

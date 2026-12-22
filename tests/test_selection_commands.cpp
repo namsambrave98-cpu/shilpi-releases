@@ -74,3 +74,20 @@ TEST_CASE("SelDup, SelLayer, SelName, SelKeyValue, SelChain, SelBoundary, SelVol
   CommandSession::runLine(v, "Sphere 500,50,50 5");
   CHECK(sel(v, "SelVolumeObject #" + std::to_string(big[0]) + " enter") == 1);
 }
+
+TEST_CASE("SelLast, SelPrev, Invert and the word last") {
+  Document d;
+  CommandSession::runLine(d, "Line 0,0 10,0");
+  auto pts = CommandSession::runLine(d, "Points 0,5 5,5 10,5 enter");
+  REQUIRE(pts.size() == 3);
+  CHECK(sel(d, "SelLast") == 3);
+  auto c = CommandSession::runLine(d, "CurveThroughPt last enter No");  // "last" means all three points
+  CHECK(c.size() == 1);
+  d.selectOnly({1});
+  d.clearSelection();
+  CHECK(sel(d, "SelPrev") == 1);
+  d.selectOnly({1});
+  CommandSession::runLine(d, "Invert");
+  CHECK(d.selection().size() == 4);
+  CHECK_FALSE(d.selection().count(1));
+}

@@ -4,13 +4,13 @@ Build order for matching Rhino. Names come from McNeel's public Rhino 8 command 
 
 Status: **has** means Akriti has a command of that name (or a Rhino alias). **partial** means a related Akriti command covers part of it. **lacks** means nothing yet. **not applicable** means the command only makes sense inside Rhino itself (its licence, plug-ins, account or website); the note says why, and these are not built. The last column says how the Akriti command was checked: by hand with the mouse in the running app, run in the app from its command line, by an automated test, or not yet tried. A "has" is not a claim that every Rhino option is there.
 
-Totals: 1075 Rhino commands listed. has 266, partial 12, lacks 774, not applicable 23.
+Totals: 1075 Rhino commands listed. has 269, partial 12, lacks 771, not applicable 23.
 
 | Group | has | partial | lacks | not applicable |
 |---|---|---|---|---|
 | P1 surfaces | 97 | 0 | 0 | 0 |
 | P2 modelling | 85 | 0 | 1 | 0 |
-| everyday work | 75 | 2 | 292 | 0 |
+| everyday work | 78 | 2 | 289 | 0 |
 | meshes | 0 | 0 | 109 | 0 |
 | SubD | 0 | 0 | 55 | 0 |
 | rendering | 1 | 0 | 78 | 0 |
@@ -25,11 +25,11 @@ Totals: 1075 Rhino commands listed. has 266, partial 12, lacks 774, not applicab
 | ArraySrf | P1 surfaces |  | has | run in the app |  |
 | BlendSrf | P1 surfaces |  | has | tested in app by hand |  |
 | Cap | P1 surfaces |  | has | run in the app |  |
-| ChamferSrf | P1 surfaces |  | has | automated test |  |
-| ChangeDegree | P1 surfaces |  | has | automated test |  |
+| ChamferSrf | P1 surfaces |  | has | run in the app |  |
+| ChangeDegree | P1 surfaces |  | has | run in the app |  |
 | ConnectSrf | P1 surfaces |  | has | run in the app |  |
 | Contour | P1 surfaces |  | has | run in the app |  |
-| CreateUVCrv | P1 surfaces |  | has | automated test |  |
+| CreateUVCrv | P1 surfaces |  | has | run in the app |  |
 | CurvatureAnalysis | P1 surfaces |  | has | run in the app | missing: one colour scale (radius); no Gaussian or mean styles |
 | CurveThroughSrfControlPt | P1 surfaces |  | has | run in the app |  |
 | DevLoft | P1 surfaces |  | has | run in the app | missing: no ruling editing; may use only part of a rail |
@@ -37,46 +37,46 @@ Totals: 1075 Rhino commands listed. has 266, partial 12, lacks 774, not applicab
 | Drape | P1 surfaces |  | has | run in the app |  |
 | DupBorder | P1 surfaces |  | has | run in the app |  |
 | DupEdge | P1 surfaces |  | has | run in the app |  |
-| DupFaceBorder | P1 surfaces |  | has | automated test |  |
+| DupFaceBorder | P1 surfaces |  | has | run in the app |  |
 | EdgeContinuity | P1 surfaces |  | has | run in the app |  |
 | EdgeSrf | P1 surfaces |  | has | run in the app |  |
 | EMap | P1 surfaces |  | has | run in the app |  |
-| EvaluateUVPt | P1 surfaces |  | has | automated test |  |
+| EvaluateUVPt | P1 surfaces |  | has | run in the app |  |
 | Explode | P1 surfaces |  | has | run in the app | missing: no option to explode blocks |
 | ExtendSrf | P1 surfaces |  | has | run in the app |  |
 | ExtractIsocurve | P1 surfaces |  | has | run in the app |  |
 | ExtractSrf | P1 surfaces |  | has | tested in app by hand |  |
-| ExtrudeCrv | P1 surfaces |  | has | automated test |  |
+| ExtrudeCrv | P1 surfaces |  | has | run in the app |  |
 | ExtrudeCrvAlongCrv | P1 surfaces |  | has | run in the app |  |
 | ExtrudeCrvTapered | P1 surfaces |  | has | run in the app |  |
 | ExtrudeCrvToPoint | P1 surfaces |  | has | tested in app by hand |  |
-| ExtrudeSrf | P1 surfaces |  | has | automated test |  |
-| ExtrudeSrfAlongCrv | P1 surfaces |  | has | automated test |  |
-| ExtrudeSrfTapered | P1 surfaces |  | has | automated test |  |
-| ExtrudeSrfToPoint | P1 surfaces |  | has | automated test |  |
-| FilletSrf | P1 surfaces |  | has | automated test |  |
+| ExtrudeSrf | P1 surfaces |  | has | run in the app |  |
+| ExtrudeSrfAlongCrv | P1 surfaces |  | has | run in the app |  |
+| ExtrudeSrfTapered | P1 surfaces |  | has | run in the app |  |
+| ExtrudeSrfToPoint | P1 surfaces |  | has | run in the app |  |
+| FilletSrf | P1 surfaces |  | has | run in the app |  |
 | FilletSrfCrv | P1 surfaces |  | has | run in the app | missing: fixed radius only; no trimming of the surface |
 | FilletSrfToRail | P1 surfaces |  | has | run in the app | missing: no trimming or extending of the inputs |
 | Fin | P1 surfaces |  | has | tested in app by hand |  |
-| FitCurveToSurface | P1 surfaces |  | has | automated test |  |
+| FitCurveToSurface | P1 surfaces |  | has | run in the app |  |
 | FitSrf | P1 surfaces |  | has | run in the app |  |
 | FlattenSrf | P1 surfaces |  | has | run in the app |  |
 | Flip | P1 surfaces |  | has | run in the app |  |
 | FlowAlongSrf | P1 surfaces |  | has | run in the app | missing: no Rigid or Constrain normal options |
 | Heightfield | P1 surfaces |  | has | tested in app by hand |  |
-| InsertKnot | P1 surfaces |  | has | automated test |  |
-| InterpCrvOnSrf | P1 surfaces |  | has | automated test |  |
+| InsertKnot | P1 surfaces |  | has | run in the app |  |
+| InterpCrvOnSrf | P1 surfaces |  | has | run in the app |  |
 | Intersect | P1 surfaces |  | has | tested in app by hand |  |
 | IntersectTwoSets | P1 surfaces |  | has | run in the app |  |
 | Join | P1 surfaces |  | has | run in the app | missing: no tolerance option |
 | JoinEdge | P1 surfaces |  | has | run in the app |  |
-| Loft | P1 surfaces |  | has | automated test |  |
-| MakeNonPeriodic | P1 surfaces |  | has | automated test |  |
-| MakePeriodic | P1 surfaces |  | has | automated test |  |
+| Loft | P1 surfaces |  | has | run in the app |  |
+| MakeNonPeriodic | P1 surfaces |  | has | run in the app |  |
+| MakePeriodic | P1 surfaces |  | has | run in the app |  |
 | MatchSrf | P1 surfaces |  | has | tested in app by hand |  |
-| MergeAllEdges | P1 surfaces |  | has | automated test |  |
+| MergeAllEdges | P1 surfaces |  | has | run in the app |  |
 | MergeEdge | P1 surfaces |  | has | run in the app | missing: merges every edge it can, not one picked edge |
-| MergeSrf | P1 surfaces |  | has | automated test |  |
+| MergeSrf | P1 surfaces |  | has | run in the app |  |
 | NetworkSrf | P1 surfaces |  | has | run in the app |  |
 | OffsetSrf | P1 surfaces |  | has | run in the app | missing: no Solid, Loose, per-face flip; keeps the input |
 | OrientOnSrf | P1 surfaces |  | has | run in the app |  |
@@ -84,21 +84,21 @@ Totals: 1075 Rhino commands listed. has 266, partial 12, lacks 774, not applicab
 | Pipe | P1 surfaces |  | has | run in the app | missing: one radius only; no start/end radii, Thick, round caps |
 | PlanarSrf | P1 surfaces |  | has | run in the app |  |
 | Plane | P1 surfaces |  | has | run in the app |  |
-| Project | P1 surfaces |  | has | automated test |  |
+| Project | P1 surfaces |  | has | run in the app |  |
 | ProjectToCPlane | P1 surfaces |  | has | run in the app |  |
-| Pull | P1 surfaces |  | has | automated test |  |
+| Pull | P1 surfaces |  | has | run in the app |  |
 | RailRevolve | P1 surfaces |  | has | run in the app |  |
 | Rebuild | P1 surfaces |  | has | run in the app |  |
-| RebuildEdges | P1 surfaces |  | has | automated test |  |
-| RebuildUV | P1 surfaces |  | has | automated test |  |
-| RefitTrim | P1 surfaces |  | has | automated test | missing: no Degree, EditKnots or Bezier options |
-| RemoveKnot | P1 surfaces |  | has | automated test |  |
+| RebuildEdges | P1 surfaces |  | has | run in the app |  |
+| RebuildUV | P1 surfaces |  | has | run in the app |  |
+| RefitTrim | P1 surfaces |  | has | run in the app | missing: no Degree, EditKnots or Bezier options |
+| RemoveKnot | P1 surfaces |  | has | run in the app |  |
 | Reparameterize | P1 surfaces |  | has | run in the app |  |
 | ReplaceEdge | P1 surfaces |  | has | run in the app |  |
 | Revolve | P1 surfaces |  | has | run in the app | missing: full turn only by axis points; no start/end angle, Deformable |
-| Ribbon | P1 surfaces |  | has | automated test |  |
+| Ribbon | P1 surfaces |  | has | run in the app |  |
 | Section | P1 surfaces |  | has | run in the app | missing: vertical planes only |
-| SetSurfaceTangent | P1 surfaces |  | has | automated test |  |
+| SetSurfaceTangent | P1 surfaces |  | has | run in the app |  |
 | ShowEdges | P1 surfaces |  | has | tested in app by hand |  |
 | ShrinkTrimmedSrf | P1 surfaces |  | has | run in the app |  |
 | ShrinkTrimmedSrfToEdge | P1 surfaces |  | has | run in the app |  |
@@ -110,100 +110,100 @@ Totals: 1075 Rhino commands listed. has 266, partial 12, lacks 774, not applicab
 | Squish | P1 surfaces |  | has | run in the app |  |
 | SrfControlPtGrid | P1 surfaces |  | has | run in the app |  |
 | SrfPt | P1 surfaces |  | has | run in the app |  |
-| SrfPtGrid | P1 surfaces |  | has | automated test |  |
+| SrfPtGrid | P1 surfaces |  | has | run in the app |  |
 | Sweep1 | P1 surfaces |  | has | run in the app | missing: one profile; no Freeform/Roadlike frames, closed sweep, rebuild |
 | Sweep2 | P1 surfaces |  | has | tested in app by hand |  |
 | Trim | P1 surfaces |  | has | tested in app by hand |  |
 | UnrollSrf | P1 surfaces |  | has | tested in app by hand |  |
 | Untrim | P1 surfaces |  | has | run in the app |  |
-| UntrimAll | P1 surfaces |  | has | automated test |  |
+| UntrimAll | P1 surfaces |  | has | run in the app |  |
 | Zebra | P1 surfaces |  | has | tested in app by hand |  |
-| Align | P2 modelling |  | has | automated test | missing: no Concentric option |
-| Angle | P2 modelling |  | has | automated test |  |
+| Align | P2 modelling |  | has | run in the app | missing: no Concentric option |
+| Angle | P2 modelling |  | has | run in the app |  |
 | Arc | P2 modelling |  | has | run in the app | missing: three points only; no centre-start-end or tangent options |
-| ArcBlend | P2 modelling |  | has | automated test |  |
-| Area | P2 modelling |  | has | automated test |  |
+| ArcBlend | P2 modelling |  | has | run in the app |  |
+| Area | P2 modelling |  | has | run in the app |  |
 | Array | P2 modelling |  | has | run in the app | as ArrayLinear; missing: no ArrayRect 3D grid |
-| ArrayCrv | P2 modelling |  | has | automated test | missing: number of items only; no spacing by distance |
+| ArrayCrv | P2 modelling |  | has | run in the app | missing: number of items only; no spacing by distance |
 | ArrayLinear | P2 modelling |  | has | run in the app | missing: no ArrayRect 3D grid |
 | ArrayPolar | P2 modelling |  | has | run in the app |  |
 | Bend | P2 modelling |  | has | run in the app | missing: angle typed, not a point to bend through; no Symmetric |
-| BlendCrv | P2 modelling |  | has | automated test |  |
-| BlendEdge | P2 modelling |  | has | automated test | missing: curvature-continuous only where each blend ends on flat faces, else stays round; no variable radius |
-| Boolean2Objects | P2 modelling |  | has | automated test | missing: result chosen from a list, not cycled by clicking |
-| BooleanDifference | P2 modelling |  | has | automated test |  |
+| BlendCrv | P2 modelling |  | has | run in the app |  |
+| BlendEdge | P2 modelling |  | has | run in the app | missing: curvature-continuous only where each blend ends on flat faces, else stays round; no variable radius |
+| Boolean2Objects | P2 modelling |  | has | run in the app | missing: result chosen from a list, not cycled by clicking |
+| BooleanDifference | P2 modelling |  | has | run in the app |  |
 | BooleanIntersection | P2 modelling |  | has | run in the app |  |
-| BooleanSplit | P2 modelling |  | has | automated test |  |
-| BooleanUnion | P2 modelling |  | has | automated test |  |
+| BooleanSplit | P2 modelling |  | has | run in the app |  |
+| BooleanUnion | P2 modelling |  | has | run in the app |  |
 | BoundingBox | P2 modelling |  | has | run in the app | missing: reports the size only; does not make the box |
-| Box | P2 modelling |  | has | automated test |  |
+| Box | P2 modelling |  | has | run in the app |  |
 | Cage | P2 modelling |  | lacks |  |  |
-| Catenary | P2 modelling |  | has | automated test | missing: depth typed; gravity is the construction plane normal |
+| Catenary | P2 modelling |  | has | run in the app | missing: depth typed; gravity is the construction plane normal |
 | Chamfer | P2 modelling |  | has | run in the app | as ChamferEdge; missing: all edges or named edges; no variable distance |
 | ChamferEdge | P2 modelling |  | has | run in the app | missing: all edges or named edges; no variable distance |
 | Circle | P2 modelling |  | has | run in the app |  |
-| CloseCrv | P2 modelling |  | has | automated test |  |
+| CloseCrv | P2 modelling |  | has | run in the app |  |
 | Cone | P2 modelling |  | has | run in the app | missing: no direction constraint |
-| Conic | P2 modelling |  | has | automated test |  |
+| Conic | P2 modelling |  | has | run in the app |  |
 | Copy | P2 modelling |  | has | run in the app | missing: one copy per run; no InPlace |
-| CPlane | P2 modelling |  | has | automated test |  |
-| CreateSolid | P2 modelling |  | has | automated test | missing: every enclosed space becomes a solid |
-| Curve | P2 modelling |  | has | automated test |  |
-| CurveBoolean | P2 modelling |  | has | automated test | missing: no AllRegions option |
-| Cylinder | P2 modelling |  | has | automated test |  |
-| Dim | P2 modelling |  | has | automated test |  |
-| DimAligned | P2 modelling |  | has | automated test |  |
-| DimAngle | P2 modelling |  | has | automated test |  |
-| DimDiameter | P2 modelling |  | has | automated test |  |
-| DimRadius | P2 modelling |  | has | automated test |  |
-| Dir | P2 modelling |  | has | automated test | missing: flips with an option; no direction arrows drawn yet |
+| CPlane | P2 modelling |  | has | run in the app |  |
+| CreateSolid | P2 modelling |  | has | run in the app | missing: every enclosed space becomes a solid |
+| Curve | P2 modelling |  | has | run in the app |  |
+| CurveBoolean | P2 modelling |  | has | run in the app | missing: no AllRegions option |
+| Cylinder | P2 modelling |  | has | run in the app |  |
+| Dim | P2 modelling |  | has | run in the app |  |
+| DimAligned | P2 modelling |  | has | run in the app |  |
+| DimAngle | P2 modelling |  | has | run in the app |  |
+| DimDiameter | P2 modelling |  | has | run in the app |  |
+| DimRadius | P2 modelling |  | has | run in the app |  |
+| Dir | P2 modelling |  | has | run in the app | missing: flips with an option; no direction arrows drawn yet |
 | Distance | P2 modelling |  | has | run in the app |  |
-| Divide | P2 modelling |  | has | automated test |  |
+| Divide | P2 modelling |  | has | run in the app |  |
 | Ellipse | P2 modelling |  | has | run in the app | missing: no Diameter, foci, Vertical or around-curve options |
-| Ellipsoid | P2 modelling |  | has | automated test |  |
-| Extend | P2 modelling |  | has | automated test |  |
+| Ellipsoid | P2 modelling |  | has | run in the app |  |
+| Extend | P2 modelling |  | has | run in the app |  |
 | Fillet | P2 modelling |  | has | run in the app | as FilletEdge; missing: all edges or named edges; no variable radius, rail type |
 | FilletEdge | P2 modelling |  | has | run in the app | missing: all edges or named edges; no variable radius, rail type |
-| FitCrv | P2 modelling |  | has | automated test |  |
+| FitCrv | P2 modelling |  | has | run in the app |  |
 | Flow | P2 modelling |  | has | run in the app | missing: no Rigid, Stretch or Local options |
-| Hatch | P2 modelling |  | has | automated test |  |
-| Helix | P2 modelling |  | has | automated test | missing: no Vertical or AroundCurve options |
-| Hyperbola | P2 modelling |  | has | automated test |  |
+| Hatch | P2 modelling |  | has | run in the app |  |
+| Helix | P2 modelling |  | has | run in the app | missing: no Vertical or AroundCurve options |
+| Hyperbola | P2 modelling |  | has | run in the app |  |
 | InterpCrv | P2 modelling |  | has | run in the app |  |
-| Leader | P2 modelling |  | has | automated test |  |
+| Leader | P2 modelling |  | has | run in the app |  |
 | Length | P2 modelling |  | has | run in the app |  |
 | Line | P2 modelling |  | has | run in the app |  |
-| Lines | P2 modelling |  | has | automated test |  |
+| Lines | P2 modelling |  | has | run in the app |  |
 | Make2D | P2 modelling |  | has | run in the app | missing: no hidden lines, silhouettes or layout placement |
-| MatchCrvDir | P2 modelling |  | has | automated test |  |
+| MatchCrvDir | P2 modelling |  | has | run in the app |  |
 | Mirror | P2 modelling |  | has | run in the app | missing: mirror line on the construction plane only |
-| Move | P2 modelling |  | has | automated test |  |
-| MoveFace | P2 modelling |  | has | automated test | missing: along the face normal only |
+| Move | P2 modelling |  | has | run in the app |  |
+| MoveFace | P2 modelling |  | has | run in the app | missing: along the face normal only |
 | Offset | P2 modelling |  | has | run in the app | missing: no Through point, corner styles, BothSides, Cap |
-| OffsetCrvOnSrf | P2 modelling |  | has | automated test | missing: one distance; no through-point |
-| Orient | P2 modelling |  | has | automated test |  |
-| Orient3Pt | P2 modelling |  | has | automated test |  |
-| Parabola | P2 modelling |  | has | automated test |  |
-| Point | P2 modelling |  | has | automated test |  |
-| Points | P2 modelling |  | has | automated test |  |
+| OffsetCrvOnSrf | P2 modelling |  | has | run in the app | missing: one distance; no through-point |
+| Orient | P2 modelling |  | has | run in the app |  |
+| Orient3Pt | P2 modelling |  | has | run in the app |  |
+| Parabola | P2 modelling |  | has | run in the app |  |
+| Point | P2 modelling |  | has | run in the app |  |
+| Points | P2 modelling |  | has | run in the app |  |
 | Polygon | P2 modelling |  | has | run in the app | missing: no Star, edge length or circumscribed options |
-| Polyline | P2 modelling |  | has | automated test |  |
-| Pyramid | P2 modelling |  | has | automated test |  |
+| Polyline | P2 modelling |  | has | run in the app |  |
+| Pyramid | P2 modelling |  | has | run in the app |  |
 | Rectangle | P2 modelling |  | has | run in the app |  |
-| Rotate | P2 modelling |  | has | automated test |  |
-| Rotate3D | P2 modelling |  | has | automated test |  |
-| Scale | P2 modelling |  | has | automated test |  |
+| Rotate | P2 modelling |  | has | run in the app |  |
+| Rotate3D | P2 modelling |  | has | run in the app |  |
+| Scale | P2 modelling |  | has | run in the app |  |
 | Scale1D | P2 modelling |  | has | run in the app | missing: construction plane x only, not any direction |
-| Scale2D | P2 modelling |  | has | automated test |  |
-| ScaleNU | P2 modelling |  | has | automated test |  |
+| Scale2D | P2 modelling |  | has | run in the app |  |
+| ScaleNU | P2 modelling |  | has | run in the app |  |
 | Shell | P2 modelling |  | has | run in the app | missing: open faces typed by name, not clicked |
 | Sphere | P2 modelling |  | has | run in the app |  |
-| Spiral | P2 modelling |  | has | automated test | missing: no AroundCurve option |
+| Spiral | P2 modelling |  | has | run in the app | missing: no AroundCurve option |
 | Taper | P2 modelling |  | has | run in the app | missing: no Flat or Infinite options |
-| Text | P2 modelling |  | has | automated test |  |
+| Text | P2 modelling |  | has | run in the app |  |
 | Torus | P2 modelling |  | has | run in the app |  |
 | Twist | P2 modelling |  | has | run in the app | missing: no Infinite or Smooth options |
-| Volume | P2 modelling |  | has | automated test |  |
+| Volume | P2 modelling |  | has | run in the app |  |
 | 3DFace | P3 later | everyday work | lacks |  |  |
 | 3View | P3 later | display and interface | lacks |  |  |
 | 4View | P3 later | display and interface | partial |  | four views by default |
@@ -231,8 +231,8 @@ Totals: 1075 Rhino commands listed. has 266, partial 12, lacks 774, not applicab
 | ApplyPlanarMapping | P3 later | rendering | lacks |  |  |
 | ApplySphericalMapping | P3 later | rendering | lacks |  |  |
 | ApplySurfaceMapping | P3 later | rendering | lacks |  |  |
-| AreaCentroid | P3 later | everyday work | has | automated test |  |
-| AreaMoments | P3 later | everyday work | has | not yet tried |  |
+| AreaCentroid | P3 later | everyday work | has | run in the app |  |
+| AreaMoments | P3 later | everyday work | has | run in the app |  |
 | ArrayCrvOnSrf | P3 later | everyday work | lacks |  |  |
 | ArrayHole | P3 later | everyday work | lacks |  |  |
 | ArrayHolePolar | P3 later | everyday work | lacks |  |  |
@@ -286,7 +286,7 @@ Totals: 1075 Rhino commands listed. has 266, partial 12, lacks 774, not applicab
 | ClippingPlaneProperties | P3 later | everyday work | lacks |  |  |
 | ClippingSections | P3 later | everyday work | lacks |  |  |
 | CloseRenderWindow | P3 later | rendering | lacks |  |  |
-| ClosestPt | P3 later | everyday work | has | automated test |  |
+| ClosestPt | P3 later | everyday work | has | run in the app |  |
 | CloseViewport | P3 later | display and interface | lacks |  |  |
 | CollapseMeshEdge | P3 later | meshes | lacks |  |  |
 | CollapseMeshFace | P3 later | meshes | lacks |  |  |
@@ -325,19 +325,19 @@ Totals: 1075 Rhino commands listed. has 266, partial 12, lacks 774, not applicab
 | CreateRegions | P3 later | everyday work | lacks |  |  |
 | CreateUniqueBlock | P3 later | everyday work | lacks |  |  |
 | Crv2View | P3 later | everyday work | lacks |  |  |
-| CrvDeviation | P3 later | everyday work | has | automated test | missing: reports numbers; no markers drawn |
+| CrvDeviation | P3 later | everyday work | has | run in the app | missing: reports numbers; no markers drawn |
 | CrvEnd | P3 later | everyday work | lacks |  |  |
 | CrvSeam | P3 later | everyday work | lacks |  |  |
 | CrvStart | P3 later | everyday work | lacks |  |  |
 | CSec | P3 later | everyday work | lacks |  |  |
 | CullControlPolygon | P3 later | everyday work | lacks |  |  |
 | CullDegenerateMeshFaces | P3 later | meshes | lacks |  |  |
-| Curvature | P3 later | everyday work | has | automated test |  |
+| Curvature | P3 later | everyday work | has | run in the app |  |
 | CurvatureAnalysisOff | P3 later | display and interface | has | run in the app |  |
 | CurvatureGraph | P3 later | everyday work | has | tested in app by hand |  |
 | CurvatureGraphOff | P3 later | display and interface | has | run in the app |  |
-| CurveThroughPolyline | P3 later | everyday work | has | not yet tried |  |
-| CurveThroughPt | P3 later | everyday work | has | automated test |  |
+| CurveThroughPolyline | P3 later | everyday work | has | run in the app |  |
+| CurveThroughPt | P3 later | everyday work | has | run in the app |  |
 | Cut | P3 later | everyday work | lacks |  |  |
 | CutPlane | P3 later | everyday work | lacks |  |  |
 | CutVolume | P3 later | everyday work | lacks |  |  |
@@ -345,9 +345,9 @@ Totals: 1075 Rhino commands listed. has 266, partial 12, lacks 774, not applicab
 | Delete | P3 later | everyday work | has | run in the app |  |
 | DeleteFaces | P3 later | SubD | lacks |  |  |
 | DeleteMeshNgons | P3 later | meshes | lacks |  |  |
-| DeleteSubCrv | P3 later | everyday work | has | automated test |  |
+| DeleteSubCrv | P3 later | everyday work | has | run in the app |  |
 | Detail | P3 later | everyday work | lacks |  |  |
-| Diameter | P3 later | everyday work | has | automated test | missing: reports only; no dimension placed |
+| Diameter | P3 later | everyday work | has | run in the app | missing: reports only; no dimension placed |
 | DigBeep | P3 later | hardware (digitizer arms) | lacks |  |  |
 | DigCalibrate | P3 later | hardware (digitizer arms) | lacks |  |  |
 | DigCamera | P3 later | hardware (digitizer arms) | lacks |  |  |
@@ -404,7 +404,7 @@ Totals: 1075 Rhino commands listed. has 266, partial 12, lacks 774, not applicab
 | Enter | P3 later | display and interface | lacks |  |  |
 | EnterEnd | P3 later | display and interface | lacks |  |  |
 | Environments | P3 later | rendering | lacks |  |  |
-| EvaluatePt | P3 later | everyday work | has | automated test |  |
+| EvaluatePt | P3 later | everyday work | has | run in the app |  |
 | Exit | P3 later | file and settings | lacks |  |  |
 | ExplodeBlock | P3 later | everyday work | lacks |  |  |
 | Export | P3 later | file and settings | partial |  | File > Export |
@@ -436,9 +436,9 @@ Totals: 1075 Rhino commands listed. has 266, partial 12, lacks 774, not applicab
 | ExtractNonManifoldMeshEdges | P3 later | meshes | lacks |  |  |
 | ExtractOriginalCaptives | P3 later | everyday work | lacks |  |  |
 | ExtractPipedCurve | P3 later | everyday work | lacks |  |  |
-| ExtractPt | P3 later | everyday work | has | automated test |  |
+| ExtractPt | P3 later | everyday work | has | run in the app |  |
 | ExtractRenderMesh | P3 later | meshes | lacks |  |  |
-| ExtractSubCrv | P3 later | everyday work | has | automated test |  |
+| ExtractSubCrv | P3 later | everyday work | has | run in the app |  |
 | ExtractUVMesh | P3 later | meshes | lacks |  |  |
 | ExtractWireframe | P3 later | display and interface | lacks |  |  |
 | ExtrudeMesh | P3 later | meshes | lacks |  |  |
@@ -511,14 +511,14 @@ Totals: 1075 Rhino commands listed. has 266, partial 12, lacks 774, not applicab
 | InsertPoint | P3 later | SubD | lacks |  |  |
 | Inset | P3 later | SubD | lacks |  |  |
 | IntersectSelf | P3 later | everyday work | lacks |  |  |
-| Invert | P3 later | everyday work | lacks |  |  |
+| Invert | P3 later | everyday work | has | run in the app |  |
 | InvertPt | P3 later | everyday work | lacks |  |  |
 | Isolate | P3 later | display and interface | lacks |  |  |
 | IsolateLock | P3 later | display and interface | lacks |  |  |
 | Isometric | P3 later | display and interface | lacks |  |  |
 | JoinCopy | P3 later | everyday work | lacks |  |  |
 | Lasso | P3 later | display and interface | lacks |  |  |
-| Layer | P3 later | everyday work | has | automated test |  |
+| Layer | P3 later | everyday work | has | run in the app |  |
 | LayerBook | P3 later | everyday work | lacks |  |  |
 | LayerStateManager | P3 later | everyday work | lacks |  |  |
 | Layout | P3 later | everyday work | lacks |  |  |
@@ -528,7 +528,7 @@ Totals: 1075 Rhino commands listed. has 266, partial 12, lacks 774, not applicab
 | Lights | P3 later | rendering | lacks |  |  |
 | LimitReferenceModel | P3 later | file and settings | lacks |  |  |
 | LinearLight | P3 later | rendering | lacks |  |  |
-| LineThroughPt | P3 later | everyday work | has | automated test |  |
+| LineThroughPt | P3 later | everyday work | has | run in the app |  |
 | LinetypeDisplay | P3 later | display and interface | lacks |  |  |
 | Linetypes | P3 later | everyday work | lacks |  |  |
 | List | P3 later | everyday work | lacks |  |  |
@@ -646,7 +646,7 @@ Totals: 1075 Rhino commands listed. has 266, partial 12, lacks 774, not applicab
 | PackTextures | P3 later | rendering | lacks |  |  |
 | Pan | P3 later | display and interface | lacks |  |  |
 | Parabola3Pt | P3 later | everyday work | lacks |  |  |
-| Paraboloid | P3 later | everyday work | has | automated test | missing: by focal length and depth only |
+| Paraboloid | P3 later | everyday work | has | run in the app | missing: by focal length and depth only |
 | Paste | P3 later | everyday work | lacks |  |  |
 | PatchSingleFace | P3 later | everyday work | lacks |  |  |
 | Pause | P3 later | display and interface | lacks |  |  |
@@ -660,14 +660,14 @@ Totals: 1075 Rhino commands listed. has 266, partial 12, lacks 774, not applicab
 | PlanarIntersection | P3 later | everyday work | lacks |  |  |
 | PlanarMesh | P3 later | meshes | lacks |  |  |
 | PlanarUnion | P3 later | everyday work | lacks |  |  |
-| PlaneThroughPt | P3 later | everyday work | has | automated test |  |
+| PlaneThroughPt | P3 later | everyday work | has | run in the app |  |
 | PlayAnimation | P3 later | rendering | lacks |  |  |
 | PlugInManager | P3 later | not applicable | not applicable |  | loads and unloads Rhino plug-ins (.rhp files), which only run inside Rhino |
 | PointCloud | P3 later | meshes | lacks |  |  |
 | PointCloudContour | P3 later | meshes | lacks |  |  |
 | PointCloudSection | P3 later | meshes | lacks |  |  |
 | PointDeviation | P3 later | everyday work | lacks |  |  |
-| PointGrid | P3 later | everyday work | has | automated test |  |
+| PointGrid | P3 later | everyday work | has | run in the app |  |
 | PointLight | P3 later | rendering | lacks |  |  |
 | PointsFromUV | P3 later | everyday work | lacks |  |  |
 | PointsOff | P3 later | display and interface | has | run in the app |  |
@@ -694,7 +694,7 @@ Totals: 1075 Rhino commands listed. has 266, partial 12, lacks 774, not applicab
 | QuadRemesh | P3 later | meshes | lacks |  |  |
 | Radiate | P3 later | everyday work | lacks |  |  |
 | RadiateFind | P3 later | everyday work | lacks |  |  |
-| Radius | P3 later | everyday work | has | automated test | missing: reports only; no dimension placed |
+| Radius | P3 later | everyday work | has | run in the app | missing: reports only; no dimension placed |
 | ReadCommandFile | P3 later | file and settings | lacks |  |  |
 | ReadEveryIGESEntity | P3 later | file and settings | lacks |  |  |
 | ReadViewportsFromFile | P3 later | file and settings | lacks |  |  |
@@ -783,41 +783,41 @@ Totals: 1075 Rhino commands listed. has 266, partial 12, lacks 774, not applicab
 | SelBadObjects | P3 later | file and settings | lacks |  |  |
 | SelBlockInstance | P3 later | everyday work | lacks |  |  |
 | SelBlockInstanceNamed | P3 later | everyday work | lacks |  |  |
-| SelBoundary | P3 later | everyday work | has | automated test | missing: boundary must be a flat closed curve |
-| SelBox | P3 later | everyday work | has | automated test | missing: whole object inside an axis-aligned box |
+| SelBoundary | P3 later | everyday work | has | run in the app | missing: boundary must be a flat closed curve |
+| SelBox | P3 later | everyday work | has | run in the app | missing: whole object inside an axis-aligned box |
 | SelBrush | P3 later | everyday work | lacks |  |  |
 | SelBrushPoints | P3 later | everyday work | lacks |  |  |
 | SelCaptives | P3 later | everyday work | lacks |  |  |
-| SelChain | P3 later | everyday work | has | automated test |  |
+| SelChain | P3 later | everyday work | has | run in the app |  |
 | SelChildren | P3 later | everyday work | lacks |  |  |
 | SelCircular | P3 later | everyday work | lacks |  |  |
 | SelClippingPlane | P3 later | everyday work | lacks |  |  |
 | SelClippingPlaneInViewport | P3 later | everyday work | lacks |  |  |
-| SelClosedCrv | P3 later | everyday work | has | automated test |  |
+| SelClosedCrv | P3 later | everyday work | has | run in the app |  |
 | SelClosedMesh | P3 later | meshes | lacks |  |  |
-| SelClosedPolysrf | P3 later | everyday work | has | automated test |  |
-| SelClosedSrf | P3 later | everyday work | has | automated test |  |
+| SelClosedPolysrf | P3 later | everyday work | has | run in the app |  |
+| SelClosedSrf | P3 later | everyday work | has | run in the app |  |
 | SelClosedSubD | P3 later | SubD | lacks |  |  |
-| SelColor | P3 later | everyday work | has | not yet tried |  |
+| SelColor | P3 later | everyday work | has | run in the app |  |
 | SelConnected | P3 later | everyday work | lacks |  |  |
 | SelConnectedMeshFaces | P3 later | meshes | lacks |  |  |
 | SelControlPoint | P3 later | everyday work | lacks |  |  |
 | SelControlPointRegion | P3 later | everyday work | lacks |  |  |
 | SelControls | P3 later | everyday work | lacks |  |  |
 | SelCrossing | P3 later | everyday work | lacks |  |  |
-| SelCrv | P3 later | everyday work | has | automated test |  |
+| SelCrv | P3 later | everyday work | has | run in the app |  |
 | SelDetail | P3 later | everyday work | lacks |  |  |
-| SelDim | P3 later | everyday work | has | not yet tried |  |
-| SelDimAngular | P3 later | everyday work | has | not yet tried |  |
+| SelDim | P3 later | everyday work | has | run in the app |  |
+| SelDimAngular | P3 later | everyday work | has | run in the app |  |
 | SelDimCentermark | P3 later | everyday work | lacks |  |  |
-| SelDimLinear | P3 later | everyday work | has | not yet tried |  |
+| SelDimLinear | P3 later | everyday work | has | run in the app |  |
 | SelDimOrdinate | P3 later | everyday work | lacks |  |  |
 | SelDimOverride | P3 later | everyday work | lacks |  |  |
-| SelDimRadial | P3 later | everyday work | has | not yet tried |  |
+| SelDimRadial | P3 later | everyday work | has | run in the app |  |
 | SelDimTextOverride | P3 later | everyday work | lacks |  |  |
 | SelDot | P3 later | everyday work | lacks |  |  |
-| SelDup | P3 later | everyday work | has | automated test | missing: matches by size, box and measures |
-| SelDupAll | P3 later | everyday work | has | automated test |  |
+| SelDup | P3 later | everyday work | has | run in the app | missing: matches by size, box and measures |
+| SelDupAll | P3 later | everyday work | has | run in the app |  |
 | Select | P3 later | everyday work | lacks |  |  |
 | SelectionFilter | P3 later | display and interface | lacks |  |  |
 | SelectionFilterEdges | P3 later | display and interface | lacks |  |  |
@@ -834,16 +834,16 @@ Totals: 1075 Rhino commands listed. has 266, partial 12, lacks 774, not applicab
 | SelFence | P3 later | everyday work | lacks |  |  |
 | SelFontUse | P3 later | everyday work | lacks |  |  |
 | SelGroup | P3 later | everyday work | lacks |  |  |
-| SelHatch | P3 later | everyday work | has | not yet tried |  |
-| SelID | P3 later | everyday work | has | automated test |  |
-| SelKey | P3 later | everyday work | has | automated test |  |
-| SelKeyValue | P3 later | everyday work | has | automated test |  |
-| SelLast | P3 later | everyday work | lacks |  |  |
-| SelLayer | P3 later | everyday work | has | automated test |  |
+| SelHatch | P3 later | everyday work | has | run in the app |  |
+| SelID | P3 later | everyday work | has | run in the app |  |
+| SelKey | P3 later | everyday work | has | run in the app |  |
+| SelKeyValue | P3 later | everyday work | has | run in the app |  |
+| SelLast | P3 later | everyday work | has | run in the app |  |
+| SelLayer | P3 later | everyday work | has | run in the app |  |
 | SelLayerNumber | P3 later | everyday work | lacks |  |  |
-| SelLeader | P3 later | everyday work | has | not yet tried |  |
+| SelLeader | P3 later | everyday work | has | run in the app |  |
 | SelLight | P3 later | rendering | lacks |  |  |
-| SelLine | P3 later | everyday work | has | automated test |  |
+| SelLine | P3 later | everyday work | has | run in the app |  |
 | SelLinetype | P3 later | everyday work | lacks |  |  |
 | SelMappingWidget | P3 later | rendering | lacks |  |  |
 | SelMaterialName | P3 later | rendering | lacks |  |  |
@@ -856,45 +856,45 @@ Totals: 1075 Rhino commands listed. has 266, partial 12, lacks 774, not applicab
 | SelMeshPart | P3 later | meshes | lacks |  |  |
 | SelMirroredBlocks | P3 later | everyday work | lacks |  |  |
 | SelNakedMeshEdgePt | P3 later | meshes | lacks |  |  |
-| SelName | P3 later | everyday work | has | automated test |  |
+| SelName | P3 later | everyday work | has | run in the app |  |
 | SelNamedViewWidget | P3 later | everyday work | lacks |  |  |
 | SelNone | P3 later | everyday work | has | run in the app |  |
 | SelNonManifold | P3 later | meshes | lacks |  |  |
 | SelObjectsWithHistory | P3 later | everyday work | lacks |  |  |
-| SelOpenCrv | P3 later | everyday work | has | automated test |  |
+| SelOpenCrv | P3 later | everyday work | has | run in the app |  |
 | SelOpenMesh | P3 later | meshes | lacks |  |  |
-| SelOpenPolysrf | P3 later | everyday work | has | not yet tried |  |
-| SelOpenSrf | P3 later | everyday work | has | not yet tried |  |
+| SelOpenPolysrf | P3 later | everyday work | has | run in the app |  |
+| SelOpenSrf | P3 later | everyday work | has | run in the app |  |
 | SelOpenSubD | P3 later | SubD | lacks |  |  |
 | SelParents | P3 later | everyday work | lacks |  |  |
 | SelPicture | P3 later | everyday work | lacks |  |  |
-| SelPlanarCrv | P3 later | everyday work | has | automated test |  |
-| SelPlanarSrf | P3 later | everyday work | has | automated test |  |
-| SelPolyline | P3 later | everyday work | has | automated test |  |
-| SelPolysrf | P3 later | everyday work | has | automated test |  |
-| SelPrev | P3 later | everyday work | lacks |  |  |
-| SelPt | P3 later | everyday work | has | automated test |  |
+| SelPlanarCrv | P3 later | everyday work | has | run in the app |  |
+| SelPlanarSrf | P3 later | everyday work | has | run in the app |  |
+| SelPolyline | P3 later | everyday work | has | run in the app |  |
+| SelPolysrf | P3 later | everyday work | has | run in the app |  |
+| SelPrev | P3 later | everyday work | has | run in the app |  |
+| SelPt | P3 later | everyday work | has | run in the app |  |
 | SelPtCloud | P3 later | meshes | lacks |  |  |
 | SelRectangular | P3 later | everyday work | lacks |  |  |
 | SelRenderColor | P3 later | rendering | lacks |  |  |
 | SelSelfIntersectingCrv | P3 later | everyday work | lacks |  |  |
-| SelShortCrv | P3 later | everyday work | has | automated test |  |
-| SelSmall | P3 later | everyday work | has | not yet tried |  |
-| SelSrf | P3 later | everyday work | has | automated test |  |
+| SelShortCrv | P3 later | everyday work | has | run in the app |  |
+| SelSmall | P3 later | everyday work | has | run in the app |  |
+| SelSrf | P3 later | everyday work | has | run in the app |  |
 | SelSubD | P3 later | SubD | lacks |  |  |
 | SelSubDEdges | P3 later | SubD | lacks |  |  |
 | SelSubDFriendlyCrv | P3 later | SubD | lacks |  |  |
-| SelText | P3 later | everyday work | has | not yet tried |  |
-| SelTrimmedSrf | P3 later | everyday work | has | not yet tried |  |
+| SelText | P3 later | everyday work | has | run in the app |  |
+| SelTrimmedSrf | P3 later | everyday work | has | run in the app |  |
 | SelU | P3 later | everyday work | lacks |  |  |
-| SelUntrimmedSrf | P3 later | everyday work | has | automated test |  |
+| SelUntrimmedSrf | P3 later | everyday work | has | run in the app |  |
 | SelUV | P3 later | everyday work | lacks |  |  |
 | SelV | P3 later | everyday work | lacks |  |  |
 | SelValue | P3 later | everyday work | lacks |  |  |
-| SelVisible | P3 later | everyday work | has | not yet tried |  |
-| SelVolumeObject | P3 later | everyday work | has | automated test |  |
+| SelVisible | P3 later | everyday work | has | run in the app |  |
+| SelVolumeObject | P3 later | everyday work | has | run in the app |  |
 | SelVolumePipe | P3 later | everyday work | lacks |  |  |
-| SelVolumeSphere | P3 later | everyday work | has | automated test |  |
+| SelVolumeSphere | P3 later | everyday work | has | run in the app |  |
 | SelWindow | P3 later | everyday work | lacks |  |  |
 | SendBackward | P3 later | everyday work | lacks |  |  |
 | SendToBack | P3 later | everyday work | lacks |  |  |
@@ -936,7 +936,7 @@ Totals: 1075 Rhino commands listed. has 266, partial 12, lacks 774, not applicab
 | SetZoomExtentsBorder | P3 later | display and interface | lacks |  |  |
 | Shade | P3 later | display and interface | lacks |  |  |
 | ShadeSelected | P3 later | display and interface | lacks |  |  |
-| Shear | P3 later | everyday work | has | automated test | missing: shears in the construction plane |
+| Shear | P3 later | everyday work | has | run in the app | missing: shears in the construction plane |
 | ShortPath | P3 later | everyday work | lacks |  |  |
 | Show | P3 later | display and interface | lacks |  |  |
 | ShowDir | P3 later | display and interface | lacks |  |  |
@@ -956,7 +956,7 @@ Totals: 1075 Rhino commands listed. has 266, partial 12, lacks 774, not applicab
 | ShrinkWrap | P3 later | meshes | lacks |  |  |
 | SimplifyCrv | P3 later | everyday work | lacks |  |  |
 | Sketch | P3 later | everyday work | lacks |  |  |
-| Slab | P3 later | everyday work | has | automated test |  |
+| Slab | P3 later | everyday work | has | run in the app |  |
 | Slide | P3 later | SubD | lacks |  |  |
 | SmartTrack | P3 later | display and interface | lacks |  |  |
 | Smooth | P3 later | everyday work | lacks |  |  |
@@ -989,7 +989,7 @@ Totals: 1075 Rhino commands listed. has 266, partial 12, lacks 774, not applicab
 | StepUnitsAndTolerance | P3 later | file and settings | lacks |  |  |
 | Stitch | P3 later | SubD | lacks |  |  |
 | Stretch | P3 later | everyday work | lacks |  |  |
-| SubCrv | P3 later | everyday work | has | automated test |  |
+| SubCrv | P3 later | everyday work | has | run in the app |  |
 | SubDBox | P3 later | SubD | lacks |  |  |
 | SubDCone | P3 later | SubD | lacks |  |  |
 | SubDCrease | P3 later | SubD | lacks |  |  |
@@ -1032,9 +1032,9 @@ Totals: 1075 Rhino commands listed. has 266, partial 12, lacks 774, not applicab
 | TriangulateMesh | P3 later | meshes | lacks |  |  |
 | TriangulateNonPlanarQuads | P3 later | meshes | lacks |  |  |
 | TriangulateRenderMeshes | P3 later | meshes | lacks |  |  |
-| TruncatedCone | P3 later | everyday work | has | automated test |  |
-| TruncatedPyramid | P3 later | everyday work | has | automated test |  |
-| Tube | P3 later | everyday work | has | automated test |  |
+| TruncatedCone | P3 later | everyday work | has | run in the app |  |
+| TruncatedPyramid | P3 later | everyday work | has | run in the app |  |
+| Tube | P3 later | everyday work | has | run in the app |  |
 | Turntable | P3 later | rendering | lacks |  |  |
 | Tutorials | P3 later | not applicable | not applicable |  | opens McNeel's Rhino tutorial website |
 | TweenCurves | P3 later | everyday work | lacks |  |  |
@@ -1077,8 +1077,8 @@ Totals: 1075 Rhino commands listed. has 266, partial 12, lacks 774, not applicab
 | ViewportProperties | P3 later | display and interface | lacks |  |  |
 | ViewportTabs | P3 later | display and interface | lacks |  |  |
 | ViewPreviousFrame | P3 later | rendering | lacks |  |  |
-| VolumeCentroid | P3 later | everyday work | has | automated test |  |
-| VolumeMoments | P3 later | everyday work | has | automated test |  |
+| VolumeCentroid | P3 later | everyday work | has | run in the app |  |
+| VolumeMoments | P3 later | everyday work | has | run in the app |  |
 | WalkAbout | P3 later | display and interface | lacks |  |  |
 | WebBrowser | P3 later | not applicable | not applicable |  | opens Rhino's built-in web browser panel |
 | Weight | P3 later | everyday work | lacks |  |  |
