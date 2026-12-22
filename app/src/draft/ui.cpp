@@ -81,7 +81,7 @@ static void writeMap() {
   uiMap().clear();
 }
 
-bool DraftUi::resting() const { return ImGui::GetTime() - active_ > 1.5; }
+bool DraftUi::resting() const { return !book_ && ImGui::GetTime() - active_ > 1.5; }
 std::string DraftUi::title() const { return d().name + (d().dirty() ? " *" : "") + " - Akriti"; }
 bool DraftUi::dirty() const { for (auto& k : docs_) if (k->dirty()) return true; return false; }
 
@@ -245,6 +245,7 @@ void DraftUi::request(const UiRequest& r) {
   else if (w == "quit") { if (dirty()) quitting_ = true; else host_.quit(); }
   else if (w == "xattach") attachXref(r.arg == "overlay");
   else if (w == "field") field_.open = true;
+  else if (w == "sheetset") { if (r.arg.empty()) flip(sheets_); else sheets_ = true; if (r.arg == "new") newSet(); if (r.arg == "open") openSet(""); }
   else if (w == "parameters") flip(parameters_);
   else if (w == "rules") { flip(prefs_.rules); rulesKey_ = 0; print(prefs_.rules ? "Constraint signs are shown." : "Constraint signs are hidden."); }
   else if (w == "learnt") keepWords();
@@ -676,7 +677,7 @@ void DraftUi::ribbon(ImVec2 pos, ImVec2 size) {
   static const std::vector<Panel> layout{
       {"Layout", {{"NEW", "New sheet", "LAYOUT New", {}}, {"LAYOUT", "Page setup", "PAGESETUP", {}}}, {{"COPY", "Copy sheet", "LAYOUT Copy", {}}, {"TEXTEDIT", "Rename sheet", "LAYOUT Rename", {}}, {"ERASE", "Delete sheet", "LAYOUT Delete", {}}}, true},
       {"Viewports", {{"VPORTS", "Rectangle", "MVIEW", {}}}, {{"LAYOUT", "Several at once", "VIEWPORTS", {}}, {"SCALE", "Scale", "VPSCALE", {}}, {"PAN", "View through", "VPVIEW", {}}, {"XCLIP", "Any outline", "VPCLIP", {}}, {"ZOOMWIN", "Work in the model", "MSPACE", {}}, {"LAYOUT", "Back to the sheet", "PSPACE", {}}}, true},
-      {"Output", {{"PLOT", "Plot", "PLOT", {}}}, {}},
+      {"Output", {{"PLOT", "Plot", "PLOT", {}}, {"SHEETSET", "Sheet set", "SHEETSET", {}}}, {}},
   };
   static const std::vector<Panel> view{
       {"Navigate", {{"ZOOMEXT", "Extents", "ZOOM E", {}}, {"ZOOMWIN", "Window", "ZOOM W", {}}, {"ZOOMPREV", "Previous", "ZOOM P", {}}, {"PAN", "Pan", "PAN", {}}}, {{"ZOOMWIN", "Zoom to object", "ZOOM O", {}}, {"ZOOMEXT", "Zoom all", "ZOOM A", {}}, {"REGEN", "Regenerate", "REGEN", {}}}, true},
@@ -692,7 +693,7 @@ void DraftUi::ribbon(ImVec2 pos, ImVec2 size) {
       {"Help", {{"HELP", "Commands", "HELP", {}}}, {}},
   };
   static const std::vector<Panel> output{
-      {"Plot", {{"PLOT", "Plot", "PLOT", {}}, {"LAYOUT", "Page setup", "PAGESETUP", {}}}, {}},
+      {"Plot", {{"PLOT", "Plot", "PLOT", {}}, {"LAYOUT", "Page setup", "PAGESETUP", {}}, {"SHEETSET", "Sheet set", "SHEETSET", {}}}, {}},
       {"Files", {{"SAVEAS", "Save as", "SAVEAS", {}}}, {}},
   };
   static const std::vector<Panel> express{
@@ -892,6 +893,7 @@ void DraftUi::keys() {
     if (hit(ImGuiKey_0)) clean_ = !clean_;
     if (hit(ImGuiKey_1)) prefs_.properties = !prefs_.properties;
     if (hit(ImGuiKey_2)) center_ = !center_;
+    if (hit(ImGuiKey_4)) sheets_ = !sheets_;
     if (hit(ImGuiKey_3)) palettes_ = !palettes_;
     if (hit(ImGuiKey_9)) prefs_.commandLines = prefs_.commandLines > 1 ? 1 : 3;
     if (hit(ImGuiKey_Tab) && docs_.size() > 1) cur_ = (cur_ + (shift ? int(docs_.size()) - 1 : 1)) % int(docs_.size()), hot_.clear();

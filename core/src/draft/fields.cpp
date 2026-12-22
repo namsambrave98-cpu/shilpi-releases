@@ -2,6 +2,7 @@
 #include <akriti/draft/fields.hpp>
 #include <akriti/draft/geom2d.hpp>
 #include <akriti/draft/pdf.hpp>
+#include <akriti/draft/sheetset.hpp>
 #include <akriti/draft/text.hpp>
 
 #include <algorithm>
@@ -74,6 +75,7 @@ std::optional<std::string> one(const std::string& code, const MemDb& db, const E
     auto u = kind == "file" ? p.stem().u8string() : kind == "path" ? p.u8string() : p.filename().u8string();
     return std::string(u.begin(), u.end());
   }
+  if (kind.rfind("set", 0) == 0) return SheetSet::current().field(kind, db.file, host.space);
   if (kind == "sheet" || kind == "sheetnumber" || kind == "sheets") {
     if (kind == "sheets") return std::to_string(t.layouts.size());
     if (kind == "sheet") return host.space.empty() ? "Model" : host.space;
@@ -149,6 +151,12 @@ bool measures(const std::string& s) {                      // needs an object
   return any;
 }
 bool dated(const std::string& s) { bool d = false; replaced(s, [&](const std::string& c) { auto w = wordsOf(c); d |= !w.empty() && lower(w[0]) == "date"; return std::string(); }); return d; }
+// Something of the sheet set, and no set is open that knows this sheet: what it said stays.
+bool away(const std::string& s, const MemDb& db, const Entity& host) {
+  bool a = false;
+  replaced(s, [&](const std::string& c) { auto w = wordsOf(c); a |= !w.empty() && lower(w[0]).rfind("set", 0) == 0 && !one(c, db, host); return std::string(); });
+  return a;
+}
 }  // namespace
 
 const std::vector<FieldKind>& fieldKinds() {
@@ -170,6 +178,12 @@ const std::vector<FieldKind>& fieldKinds() {
       {"Sheet name", "The name of the sheet it lies on", "Sheet", false},
       {"Sheet number", "The place of the sheet among the tabs", "SheetNumber", false},
       {"Sheets", "How many sheets there are", "Sheets", false},
+      {"Number in the sheet set", "The number the sheet set gives this sheet", "SetNumber", false},
+      {"Title in the sheet set", "The title the sheet set gives this sheet", "SetTitle", false},
+      {"Group in the sheet set", "The group this sheet belongs to", "SetGroup", false},
+      {"Name of the sheet set", "The name of the whole set", "SetName", false},
+      {"About the sheet set", "The line that describes the set", "SetAbout", false},
+      {"Sheets in the set", "How many sheets the set has", "SetCount", false},
       {"File name", "The name of the drawing", "File", false},
       {"File path", "Where the drawing is saved", "Path", false}};
   return k;
@@ -185,7 +199,7 @@ std::string workOut(const std::string& s, const MemDb& db, const Entity& host) {
 bool refreshFields(Entity& e, const MemDb& db, bool dates) {
   bool any = false;
   auto fresh = [&](std::string& shown, std::string& field) {
-    if (field.empty() || (!dates && dated(field))) return;
+    if (field.empty() || (!dates && dated(field)) || away(field, db, e)) return;
     std::string now = workOut(field, db, e);
     if (now != shown) shown = std::move(now), any = true;
   };

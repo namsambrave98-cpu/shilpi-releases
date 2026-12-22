@@ -43,12 +43,12 @@ const char* kind(EType t) {
   return "Object";
 }
 }  // namespace
-bool beginWindow(const char* title, bool* open, ImVec2 size, float k) {
+bool beginWindow(const char* title, bool* open, ImVec2 size, float k, bool stays) {
   ImGui::SetNextWindowSize({size.x * k, size.y * k}, ImGuiCond_Appearing);
   ImVec2 c = ImGui::GetMainViewport()->GetCenter();
   ImGui::SetNextWindowPos(c, ImGuiCond_Appearing, {0.5f, 0.5f});
   bool shown = ImGui::Begin(title, open, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings);
-  if (open && !escapeTaken && ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows) && !ImGui::IsAnyItemActive() && ImGui::IsKeyPressed(ImGuiKey_Escape, false)) *open = false;
+  if (open && !stays && !escapeTaken && ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows) && !ImGui::IsAnyItemActive() && ImGui::IsKeyPressed(ImGuiKey_Escape, false)) *open = false;
   return shown;
 }
 namespace {
@@ -1816,6 +1816,7 @@ void DraftUi::windows() {
   fieldWindow();
   parametersWindow();
   spellWindow();
+  sheetWindow();
   designCenter();
   toolPalettes();
   plotWindow();

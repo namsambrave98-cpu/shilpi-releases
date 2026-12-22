@@ -492,12 +492,12 @@ ModelPlot modelPlot(const MemDb& db, const PlotJob& j) {
 
 // ---- PDF ------------------------------------------------------------------------------------------------------------
 namespace {
-struct Page { std::string ops; double w, h; };
+using Page = PdfBook::Page;
 using Files = std::map<std::string, int>;                 // picture file to its number, 0 = cannot be read
 
 Page drawPage(const MemDb& db, const PlotJob& j, Files& files) {
   constexpr double kPt = 72 / 25.4;
-  Page pg{"", j.width * kPt, j.height * kPt};
+  Page pg{"", j.width * kPt, j.height * kPt, ""};
   std::string& o = pg.ops;
   auto n = [&](double v) { char b[32]; int k = std::snprintf(b, sizeof b, "%.2f", v); while (k > 1 && b[k - 1] == '0') --k; if (b[k - 1] == '.') --k; o.append(b, std::size_t(k)); o += ' '; };
   // `mm` paper millimetres per unit, `from` the drawing point at paper point `to`.
@@ -605,16 +605,44 @@ Page drawPage(const MemDb& db, const PlotJob& j, Files& files) {
 }
 }  // namespace
 
+static std::string utf16Hex(const std::string& s) {        // how a PDF writes letters of any language
+  std::string o = "FEFF";
+  auto put = [&](unsigned c) { char b[8]; std::snprintf(b, sizeof b, "%04X", c & 0xFFFF); o += b; };
+  for (std::size_t i = 0; i < s.size();) {
+    const auto c = static_cast<unsigned char>(s[i]);
+    const int more = c < 0x80 ? 0 : c < 0xE0 ? 1 : c < 0xF0 ? 2 : 3;
+    unsigned v = more == 0 ? c : c & (0x3Fu >> more);
+    for (int k = 1; k <= more && i + std::size_t(k) < s.size(); ++k) v = v << 6 | (static_cast<unsigned char>(s[i + std::size_t(k)]) & 0x3Fu);
+    if (v > 0xFFFF) put(0xD800 + ((v - 0x10000) >> 10)), put(0xDC00 + ((v - 0x10000) & 0x3FF)); else put(v);
+    i += std::size_t(more) + 1;
+  }
+  return o;
+}
 std::string plotPdf(const MemDb& db, const PlotJob& j) { return plotPdf(db, std::vector<PlotJob>{j}); }
 std::string plotPdf(const MemDb& db, const std::vector<PlotJob>& jobs) {
+  PdfBook k;
+  for (auto& j : jobs) k.add(db, j);
+  return k.finish();
+}
+void PdfBook::add(const MemDb& db, const PlotJob& j, const std::string& title) {
+  Page p = drawPage(db, j, files_);
+  int len = 0;                                             // packed right away: a set can have hundreds of pages
+  unsigned char* z = p.ops.size() < 1500000000 ? stbi_zlib_compress(reinterpret_cast<unsigned char*>(p.ops.data()), int(p.ops.size()), &len, 6) : nullptr;
+  std::string body = z ? std::string(reinterpret_cast<char*>(z), std::size_t(len)) : p.ops;
+  if (z) STBIW_FREE(z);
+  p.ops = "<< /Length " + std::to_string(body.size()) + (z ? " /Filter /FlateDecode" : "") + " >>\nstream\n" + body + "\nendstream";
+  p.title = title;
+  pages_.push_back(std::move(p));
+  grey_ |= j.colours != "Colour";
+}
+std::string PdfBook::finish() {
   std::string o = "%PDF-1.4\n%\xE2\xE3\xCF\xD3\n";
   std::vector<std::size_t> at;
   auto obj = [&](const std::string& body) { at.push_back(o.size()); o += std::to_string(at.size()) + " 0 obj\n" + body + "\nendobj\n"; };
-  Files files;
-  std::vector<Page> pages;
-  for (auto& j : jobs) pages.push_back(drawPage(db, j, files));
+  auto& files = files_;
+  auto& pages = pages_;
   // Pictures come after the pages, each with its see-through part after it.
-  const std::size_t first = 3 + jobs.size() * 2;
+  const std::size_t first = 3 + pages.size() * 2;
   std::string uses;
   for (auto& [file, n] : files) uses += "/Im" + std::to_string(n) + " " + std::to_string(first + std::size_t(n - 1) * 2) + " 0 R ";
   auto packed = [&](const std::vector<std::uint8_t>& raw, const std::string& head) {
@@ -625,26 +653,26 @@ std::string plotPdf(const MemDb& db, const std::vector<PlotJob>& jobs) {
     return "<< /Type /XObject /Subtype /Image " + head + " /BitsPerComponent 8 /Filter /FlateDecode /Length " + std::to_string(body.size()) + " >>\nstream\n" + body + "\nendstream";
   };
   std::string kids;
-  for (std::size_t i = 0; i < jobs.size(); ++i) kids += std::to_string(3 + i * 2) + " 0 R ";
-  obj("<< /Type /Catalog /Pages 2 0 R >>");
-  obj("<< /Type /Pages /Count " + std::to_string(jobs.size()) + " /Kids [ " + kids + "] >>");
-  for (std::size_t i = 0; i < jobs.size(); ++i) {
+  for (std::size_t i = 0; i < pages.size(); ++i) kids += std::to_string(3 + i * 2) + " 0 R ";
+  // The list of pages stands after the pictures.
+  std::vector<std::size_t> named;
+  for (std::size_t i = 0; i < pages.size(); ++i) if (!pages[i].title.empty()) named.push_back(i);
+  const std::size_t marks = first + files.size() * 2;
+  obj("<< /Type /Catalog /Pages 2 0 R" + (named.empty() ? std::string() : " /PageMode /UseOutlines /Outlines " + std::to_string(marks) + " 0 R") + " >>");
+  obj("<< /Type /Pages /Count " + std::to_string(pages.size()) + " /Kids [ " + kids + "] >>");
+  for (std::size_t i = 0; i < pages.size(); ++i) {
     Page& p = pages[i];
     char box[80];
     std::snprintf(box, sizeof box, "%.2f %.2f", p.w, p.h);
     obj("<< /Type /Page /Parent 2 0 R /Resources << /XObject << " + uses + ">> >> /MediaBox [0 0 " + std::string(box) + "] /Contents " + std::to_string(4 + i * 2) + " 0 R >>");
-    int len = 0;
-    unsigned char* z = p.ops.size() < 1500000000 ? stbi_zlib_compress(reinterpret_cast<unsigned char*>(p.ops.data()), int(p.ops.size()), &len, 6) : nullptr;
-    std::string body = z ? std::string(reinterpret_cast<char*>(z), std::size_t(len)) : p.ops;
-    if (z) STBIW_FREE(z);
-    obj("<< /Length " + std::to_string(body.size()) + (z ? " /Filter /FlateDecode" : "") + " >>\nstream\n" + body + "\nendstream");
+    obj(p.ops);
   }
   std::vector<std::string> byNumber(files.size());
   for (auto& [file, n] : files) byNumber[std::size_t(n - 1)] = file;
   for (std::size_t i = 0; i < byNumber.size(); ++i) {
     auto b = loadBitmap(byNumber[i]);
     if (!b) { b.emplace(); b->w = b->h = 1; b->rgba = {255, 255, 255, 0}; b->clear = true; }
-    const bool grey = std::any_of(jobs.begin(), jobs.end(), [](auto& j) { return j.colours != "Colour"; });
+    const bool grey = grey_;
     std::vector<std::uint8_t> rgb, a;
     for (std::size_t k = 0; k + 3 < b->rgba.size(); k += 4) {
       auto* q = &b->rgba[k];
@@ -655,6 +683,12 @@ std::string plotPdf(const MemDb& db, const std::vector<PlotJob>& jobs) {
     const std::string size = "/Width " + std::to_string(b->w) + " /Height " + std::to_string(b->h);
     obj(packed(rgb, size + " /ColorSpace /DeviceRGB" + (b->clear ? " /SMask " + std::to_string(first + i * 2 + 1) + " 0 R" : "")));
     if (b->clear) obj(packed(a, size + " /ColorSpace /DeviceGray")); else obj("null");
+  }
+  if (!named.empty()) {
+    auto ref = [&](std::size_t n) { return std::to_string(marks + n) + " 0 R"; };
+    obj("<< /Type /Outlines /First " + ref(1) + " /Last " + ref(named.size()) + " /Count " + std::to_string(named.size()) + " >>");
+    for (std::size_t i = 0; i < named.size(); ++i)
+      obj("<< /Title <" + utf16Hex(pages[named[i]].title) + "> /Parent " + ref(0) + (i ? " /Prev " + ref(i) : "") + (i + 1 < named.size() ? " /Next " + ref(i + 2) : "") + " /Dest [" + std::to_string(3 + named[i] * 2) + " 0 R /Fit] >>");
   }
   std::size_t x = o.size();
   o += "xref\n0 " + std::to_string(at.size() + 1) + "\n0000000000 65535 f \n";

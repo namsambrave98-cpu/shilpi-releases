@@ -51,6 +51,7 @@ add_library(akriti_core
   src/draft/commands_shape.cpp
   src/draft/commands_extra.cpp
   src/draft/commands_pdf.cpp
+  src/draft/sheetset.cpp
   src/draft/bitmap.cpp
 )
 add_library(akriti::core ALIAS akriti_core)

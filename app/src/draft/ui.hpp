@@ -8,6 +8,7 @@
 #include <akriti/draft/engine.hpp>
 #include <akriti/draft/hatch.hpp>
 #include <akriti/draft/file.hpp>
+#include <akriti/draft/sheetset.hpp>
 #include <akriti/draft/geom2d.hpp>
 
 #include <imgui.h>
@@ -66,14 +67,19 @@ struct DraftPrefs {
   int commandLines = 3;
   bool properties = true, ribbon = true, wheelReverse = false, rightClickEnter = false;
   int autosaveMinutes = 10;
+  std::string sheetSet;                     // the one that was open last
 };
 
 inline bool escapeTaken = false;             // Escape closed a list this frame, so the window under it stays
 
 // A window that Escape closes, in the middle of the screen the first time.
 void openWithSystem(const std::string& p);
+std::optional<std::string> readText(const std::string& path);
+bool writeText(const std::string& path, const std::string& text);   // whole or not at all
+std::string ownFile(const std::string& name);                       // in the folder with the user's settings
+draft::PlotJob plotJob(const draft::MemDb& db, const std::string& layout);
 void hatchTile(ImDrawList* dl, ImVec2 p, float z, const draft::HatchPattern& k);
-bool beginWindow(const char* title, bool* open, ImVec2 size, float k);
+bool beginWindow(const char* title, bool* open, ImVec2 size, float k, bool stays = false);   // `stays`: Escape does not close it
 
 class DraftUi {
  public:
@@ -241,6 +247,19 @@ class DraftUi {
   void plotWindow();
   std::vector<draft::PlotJob> plotJobs() const;
   bool plotPdf(const std::string& path);
+  void sheetWindow();                                      // sheets.cpp: the sheet set
+  void keepSet();
+  bool openSet(std::string file);                          // asks for it when empty
+  void newSet();
+  int addSheets(const std::string& file);
+  bool newSheet(const std::string& number, const std::string& title, const std::string& group);
+  void openSheet(const draft::Sheet& s);
+  void plotSet();
+  struct Book { std::vector<draft::Sheet> sheets; std::size_t at = 0; draft::PdfBook pdf; std::unique_ptr<Drawing> read; std::string to, missed; bool show = true; };
+  std::unique_ptr<Book> book_;                             // while a set is being plotted
+  bool sheets_ = false, setShow_ = true;
+  int setSel_ = -1;
+  struct { std::string number, title, group; } newSheet_;
   void autosave();
   void loadPrefs();
   void savePrefs() const;

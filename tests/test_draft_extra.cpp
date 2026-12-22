@@ -8,6 +8,7 @@
 #include <akriti/draft/constrain.hpp>
 #include <akriti/draft/fields.hpp>
 #include <akriti/draft/pdf.hpp>
+#include <akriti/draft/sheetset.hpp>
 #include <akriti/draft/spell.hpp>
 #include <akriti/draft/text.hpp>
 
@@ -600,4 +601,70 @@ TEST_CASE("draft: a corner dragged by hand keeps its place, the rest follows") {
   for (int i = 1; i < 20; ++i) m("REC " + std::to_string(i * 60) + ",0 " + std::to_string(i * 60 + 50) + ",50");
   m("AUTOCONSTRAIN ALL ;");
   CHECK(m.db.tables().constraints.size() == 80);
+}
+
+TEST_CASE("draft sheet set: a list that keeps its order, numbers and fields") {
+  SheetSet s;
+  s.path = "/job/Sample.aksheets";
+  s.name = "Sample\thouse";
+  s.about = "Woodwork";
+  s.base = "/job/start.dwg";
+  s.put({"A-101", "Ground floor", "/job/plans/ground.dwg", "Layout1", "Plans", true});
+  s.put({"D-9", "Handrail", "/other/rail.dwg", "Layout1", "Details", false});
+  CHECK(s.nextNumber("Plans") == "A-102");
+  CHECK(s.nextNumber("Details") == "D-10");
+  CHECK(s.nextNumber("New") == "D-10");
+  s.put({s.nextNumber("Plans"), "First floor", "/job/plans/ground.dwg", "First", "Plans", true});
+  REQUIRE(s.sheets.size() == 3);
+  CHECK(s.sheets[1].title == "First floor");                // with its group
+  CHECK(s.groups() == std::vector<std::string>{"Plans", "Details"});
+  CHECK(s.move(0, 1));
+  CHECK(!s.move(1, 1));                                     // the last of its group stays there
+  CHECK(!s.move(0, -1));
+  CHECK(s.sheets[0].title == "First floor");
+  const std::string t = s.write();
+  CHECK(t.find("plans/ground.dwg") != std::string::npos);
+  CHECK(t.find("/job/plans") == std::string::npos);         // the folder can move as a whole
+  SheetSet q;
+  std::string why;
+  REQUIRE(q.read(t, "/moved/Sample.aksheets", why));
+  CHECK(q.name == "Sample house");
+  CHECK(q.base == "/moved/start.dwg");
+  REQUIRE(q.sheets.size() == 3);
+  CHECK(q.sheets[0].file == "/moved/plans/ground.dwg");
+  CHECK(!q.sheets[2].plot);
+  CHECK(!q.read("something", "x", why));
+  CHECK(q.list(false) == "No.\tTitle\nA-102\tFirst floor\nA-101\tGround floor\nD-9\tHandrail\n");
+
+  // Texts on a sheet that say what the set says.
+  SheetSet::current() = q;
+  Rig r;
+  Tables tb = r.db.tables();
+  LayoutDef l;
+  l.name = "First";
+  tb.layouts = {l};
+  r.db.setTables(tb);
+  r.db.file = "/moved/plans/ground.dwg";
+  r.db.space = "First";
+  Entity e;
+  e.type = EType::Text;
+  e.v = {{0, 0}};
+  e.field = "%<SetNumber>% %<SetTitle>%, %<SetName>%, %<SetCount>% sheets";
+  e.text = "old";
+  const Id id = r.db.add(e);
+  r.db.updateFields(false);
+  CHECK(r.db.get(id)->text == "A-102 First floor, Sample house, 3 sheets");
+  SheetSet::current() = {};
+  r.db.updateFields(true);
+  CHECK(r.db.get(id)->text == "A-102 First floor, Sample house, 3 sheets");   // stays without the set
+
+  PdfBook b;
+  PlotJob j;
+  j.space = "First";
+  b.add(r.db, j, "A-102  First floor");
+  b.add(r.db, j, "\xE0\xAE\x85");
+  const std::string pdf = b.finish();
+  CHECK(pdf.find("/Outlines 7 0 R") != std::string::npos);
+  CHECK(pdf.find("FEFF0B85") != std::string::npos);
+  CHECK(pdf.find("/Count 2") != std::string::npos);
 }

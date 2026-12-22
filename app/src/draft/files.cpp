@@ -514,7 +514,7 @@ bool DraftUi::save(bool as) {
 
 // ---- plot -------------------------------------------------------------------------------------------------------------
 
-static PlotJob jobOf(const MemDb& db, const std::string& space) {
+PlotJob plotJob(const MemDb& db, const std::string& space) {
   PlotJob j;
   j.space = space;
   for (auto& l : db.tables().layouts) if (l.name == space) j.width = l.width, j.height = l.height, j.margin = l.margin, j.colours = l.plotStyle, j.unit = l.unit, j.ox = l.ox, j.oy = l.oy;
@@ -526,8 +526,8 @@ std::vector<PlotJob> DraftUi::plotJobs() const {
   const std::string& sp = d().shown();
   std::vector<PlotJob> pages;
   if (!sp.empty()) {
-    if (p.what == 3) for (auto& l : d().db.tables().layouts) { if (!d().db.orderOf(l.name).empty()) pages.push_back(jobOf(d().db, l.name)); }
-    else pages.push_back(jobOf(d().db, sp));
+    if (p.what == 3) for (auto& l : d().db.tables().layouts) { if (!d().db.orderOf(l.name).empty()) pages.push_back(plotJob(d().db, l.name)); }
+    else pages.push_back(plotJob(d().db, sp));
     for (auto& j : pages) j.lineweights = p.weights;
   } else {
     PlotJob j;
@@ -597,7 +597,7 @@ void DraftUi::plotWindow() {
       ImGui::RadioButton("Grey", &p.style, 2);
     } else {
       ImGui::Text("Sheet: %s", d().shown().c_str());
-      auto j = jobOf(d().db, d().shown());
+      auto j = plotJob(d().db, d().shown());
       ImGui::Text("%.0f x %.0f mm, full size, %s", j.width, j.height, j.colours.c_str());
       if (ImGui::Button("Page setup...")) pagesetup_ = true;
       ImGui::Spacing();
@@ -633,6 +633,10 @@ void DraftUi::plotWindow() {
   }
   ImGui::End();
 }
+
+std::optional<std::string> readText(const std::string& path) { return slurp(u8(path)); }
+bool writeText(const std::string& path, const std::string& text) { return spill(u8(path), text); }
+std::string ownFile(const std::string& name) { return str(ownFolder() / u8(name)); }
 
 // ---- safety copies and settings ------------------------------------------------------------------------------------------
 
@@ -684,6 +688,7 @@ void DraftUi::loadPrefs() {
       std::istringstream w(l);
       std::string tag, a, c;
       if (w >> tag && tag == "alias") { if (w >> a >> c) Commands::instance().alias(a, c); }
+      else if (tag == "sheetSet") { std::getline(w >> std::ws, prefs_.sheetSet); }
       else plain += l + "\n";
     }
   }
@@ -710,6 +715,7 @@ void DraftUi::savePrefs() const {
     << "\npolarStep " << p.polarStep << "\ngridStep " << p.gridStep << "\nsnapStep " << p.snapStep << "\nbackground " << p.background << "\ncrosshair " << p.crosshair << "\npickbox " << p.pickbox << "\naperture " << p.aperture << "\ngripSize " << p.gripSize
     << "\ncommandLines " << p.commandLines << "\nproperties " << p.properties << "\nribbon " << p.ribbon << "\nwheelReverse " << p.wheelReverse << "\nrightClickEnter " << p.rightClickEnter << "\nautosaveMinutes " << p.autosaveMinutes << "\n";
   for (auto& [a, c] : Commands::instance().own) o << "alias " << a << " " << c << "\n";
+  if (!p.sheetSet.empty()) o << "sheetSet " << p.sheetSet << "\n";
   spill(ownFolder() / "draft-settings.txt", o.str());
 }
 

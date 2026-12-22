@@ -6,7 +6,9 @@
 
 #include <akriti/draft/db.hpp>
 
+#include <map>
 #include <string>
+#include <vector>
 
 namespace ak::draft {
 
@@ -34,5 +36,18 @@ ModelPlot modelPlot(const MemDb& db, const PlotJob& job);
 // A PDF file's bytes, all lines and letters as vectors.
 std::string plotPdf(const MemDb& db, const PlotJob& job);
 std::string plotPdf(const MemDb& db, const std::vector<PlotJob>& pages);
+// The same page by page, each from any drawing.
+class PdfBook {
+ public:
+  void add(const MemDb& db, const PlotJob& job, const std::string& title = "");   // titles become the PDF's own list of pages
+  std::size_t pages() const { return pages_.size(); }
+  std::string finish();
+  struct Page { std::string ops; double w, h; std::string title; };
+
+ private:
+  std::vector<Page> pages_;
+  std::map<std::string, int> files_;                       // picture file to its number
+  bool grey_ = false;
+};
 
 }  // namespace ak::draft

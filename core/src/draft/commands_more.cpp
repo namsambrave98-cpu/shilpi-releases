@@ -247,6 +247,9 @@ void registerMore(Commands& c) {
   c.add({"LWDISPLAY", {}, "Settings", "Show line weights, on or off", ask("toggle", "lwt"), false, false});
   c.add({"QUICKPROPERTIES", {"QP"}, "Settings", "Small properties box beside a selection, on or off", ask("toggle", "qp"), false, false});
   c.add({"PUBLISH", {}, "File", "Every sheet in one PDF", ask("plotall"), false, false});
+  c.add({"SHEETSET", {"SSM"}, "File", "The sheets of a whole job in one list", ask("sheetset"), false, false});
+  c.add({"NEWSHEETSET", {}, "File", "Start a sheet set", ask("sheetset", "new"), false, false});
+  c.add({"OPENSHEETSET", {}, "File", "Open a sheet set", ask("sheetset", "open"), false, false});
   c.add({"SCRIPT", {"SCR"}, "File", "Run commands from a text file", ask("script"), false, false});
 }
 
