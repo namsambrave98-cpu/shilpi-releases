@@ -218,7 +218,10 @@ struct GrasshopperLink::Net {
     int theirs = int(num(j, "protocol"));
     json r = {{"type", "welcome"}, {"key", replyKey}, {"protocol", kGrasshopperProtocol}, {"app", "Akriti " + version()}};
     if (!c.write({r.dump(), {}})) return false;
-    program = str(j, "app");
+    {
+      std::lock_guard lock(m);
+      program = str(j, "app");
+    }
     if (theirs != kGrasshopperProtocol) {
       Incoming i;
       i.body = {{"type", "error"},
@@ -522,7 +525,8 @@ bool GrasshopperLink::update(Document& doc) {
 }
 
 void GrasshopperLink::sendInputs(const Document& doc) {
-  if (dirty_.empty() || !net_->connected) return;
+  // (No id: the file is being opened again after Rhino was away.)
+  if (dirty_.empty() || !net_->connected || definition_.id.empty()) return;
   // One set of inputs at a time; while a slider is dragged through a slow definition, a few a second.
   auto now = Clock::now();
   if (serial_ != applied_ && now - lastSend_ < std::chrono::milliseconds(250)) return;
@@ -581,8 +585,13 @@ void GrasshopperLink::take(Incoming& m, Document& doc) {
     error_.clear();
     net_->send({{"type", "list"}});
     // Rhino was closed and opened again: pick the same definition up where it was.
-    if (attached_ && !definition_.path.empty()) open(definition_.path);
-    else attached_ = false;
+    // The file may keep its id, but Grasshopper starts from what is saved in it.
+    if (attached_ && !definition_.path.empty()) {
+      definition_.id.clear();
+      open(definition_.path);
+    } else {
+      attached_ = false;
+    }
     return;
   }
   if (m.kind == Incoming::Disconnected) {

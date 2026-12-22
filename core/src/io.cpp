@@ -265,9 +265,8 @@ void fromAkrString(Document& doc, const std::string& text) {
   std::string u = j.value("units", "mm");
   for (auto lu : {LengthUnit::Millimetre, LengthUnit::Centimetre, LengthUnit::Metre, LengthUnit::Inch, LengthUnit::Foot})
     if (u == unitName(lu)) doc.setUnits(lu);
-  const json notes = j.value("notes", json::object());  // named: items() must not outlive its object
-  for (auto& [k, v] : notes.items())
-    if (v.is_string()) doc.setNote(k, v.get<std::string>());
+  const json notes = j.value("notes", json::object());  // kept: items() only points into it
+  for (auto& [k, v] : notes.items()) doc.setNote(k, v.get<std::string>());
   for (auto& jo : j.value("objects", json::array())) {
     Object o;
     o.id = jo.value("id", ObjectId(0));

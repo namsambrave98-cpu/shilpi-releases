@@ -9,6 +9,7 @@
 #include <akriti/link/grasshopper.hpp>
 #include <akriti/link/loopback.hpp>
 
+#include <TopExp_Explorer.hxx>
 #include <nlohmann/json.hpp>
 
 #include <atomic>
@@ -319,14 +320,14 @@ TEST_CASE("link: a definition's inputs go out and its result follows in the mode
     auto m = back.next();
     CHECK(m["type"] == "open");
     CHECK(m["path"] == "C:\\files\\loft.gh");
-    back.say({{"type", "opened"}, {"id", "doc-2"}});
+    back.say({{"type", "opened"}, {"id", "doc-1"}});
     json d2 = definition(35);
-    d2["id"] = "doc-2";
+    d2["id"] = "doc-1";  // the same file has the same id
     std::this_thread::sleep_for(100ms);
     link.update(doc);
     m = back.next();
     CHECK(m["type"] == "watch");
-    CHECK(m["id"] == "doc-2");
+    CHECK(m["id"] == "doc-1");
     back.say(d2);
     REQUIRE(until(link, doc, [&] { return link.solving(); }));
     m = back.next();
@@ -334,3 +335,55 @@ TEST_CASE("link: a definition's inputs go out and its result follows in the mode
     CHECK(m["inputs"][0]["value"] == 80);  // the value set in Akriti goes to the reopened file
   }
 }
+
+#if !defined(_WIN32)
+// The whole way through the plug-in's own connection, message and geometry code, when the stand-in is
+// built: AKRITI_GH_STANDIN="dotnet akriti-gh-standin.dll" (tools/grasshopper/StandIn).
+TEST_CASE("link: with the plug-in's code on the other side" * doctest::skip(std::getenv("AKRITI_GH_STANDIN") == nullptr)) {
+  Home home;
+  GrasshopperLink link;
+  link.start();
+  Document doc;
+  auto quiet = [](const std::string&) {};
+  CommandSession::runLine(doc, "InterpCrv 0,0,0 300,200,0 600,-50,0 1000,100,0", Plane::worldXY(), quiet);
+  ObjectId curve = doc.objectIds()[0];
+  std::string units = "mm";
+  SUBCASE("millimetres") {}
+  SUBCASE("a Rhino file in metres") { units = "m"; }
+  REQUIRE(std::system((std::string(std::getenv("AKRITI_GH_STANDIN")) + " --units " + units + " >/dev/null 2>&1 & echo $! > " +
+                       (home.dir / "pid").string()).c_str()) == 0);
+  struct Stop {
+    Home& h;
+    ~Stop() { (void)!std::system(("kill $(cat " + (h.dir / "pid").string() + ")").c_str()); }
+  } stop{home};
+  REQUIRE(until(link, doc, [&] { return !link.documents().empty(); }));
+  link.attach(link.documents()[0].id);
+  REQUIRE(until(link, doc, [&] { return liveIn(doc).size() == 10; }));
+  CHECK(link.definition()->inputs.size() == 7);
+  BBox own;
+  for (auto id : liveIn(doc)) own.add(geom::boundingBox(doc.get(id)->shape));
+  CHECK(own.max.x == doctest::Approx(900).epsilon(0.001));
+  CHECK(own.max.z == doctest::Approx(300).epsilon(0.001));
+
+  CHECK(link.setObjects(doc, "Base curve", {curve}).empty());
+  link.setNumber("Count", 3);
+  link.setNumber("Height", 450.5);
+  link.setToggle("Top rails", false);
+  REQUIRE(until(link, doc, [&] { return !link.solving() && liveIn(doc).size() == 3; }));
+  auto first = doc.get(liveIn(doc)[0]);
+  CHECK(first->kind() == GeomKind::Surface);
+  auto box = geom::boundingBox(first->shape), from = geom::boundingBox(doc.get(curve)->shape);
+  CHECK(box.max.z == doctest::Approx(450.5).epsilon(0.0001));
+  CHECK(box.max.x == doctest::Approx(from.max.x).epsilon(0.0001));
+  // A surface's box is measured on its control points, so the curve it stands on is compared by its lower edge.
+  double along = 1e9;
+  for (TopExp_Explorer e(first->shape, TopAbs_EDGE); e.More(); e.Next()) {
+    auto b = geom::boundingBox(e.Current());
+    if (b.max.z < 1) along = std::max(std::abs(b.max.y - from.max.y), std::abs(b.min.y - from.min.y));
+  }
+  CHECK(along < 0.001);
+  link.setObjects(doc, "Base curve", {});
+  REQUIRE(until(link, doc, [&] { return !link.solving(); }));
+  CHECK(geom::boundingBox(doc.get(liveIn(doc)[0])->shape).max.x == doctest::Approx(900).epsilon(0.001));
+}
+#endif
