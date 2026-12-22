@@ -27,6 +27,7 @@ struct DisplayOptions {
   bool rendered = false;             // Rendered mode: materials, textures, sun and sky lighting
   bool shadows = true;               // Rendered: sun shadows
   bool groundPlane = true;           // Rendered: a ground under the model that takes shadows
+  int analysis = 0;                  // surface analysis in shaded views: 0 none, 1 zebra stripes, 2 environment map
   std::array<float, 4> background{0.78f, 0.79f, 0.80f, 1.0f};
   Color selection{240, 170, 20};
   Color edgeColor{20, 20, 24};

@@ -58,6 +58,19 @@ struct MeshOut {
   let spec = 0.18 * pow(max(dot(n, h), 0.0), 40.0);
   var c = obj.color.rgb * (0.28 + diffuse) + vec3<f32>(spec);
   if (!front) { c = c * 0.85; }
+  // Surface analysis: zebra stripes (reflected bands show where surfaces meet smoothly)
+  // and an environment map (a polished-chrome look that shows dents and kinks).
+  let r = reflect(-v, n);
+  if (frame.params.z > 0.5 && frame.params.z < 1.5) {
+    let band = fract((asin(clamp(r.z, -1.0, 1.0)) / 3.14159 + 0.5) * 14.0);
+    let s = smoothstep(0.46, 0.5, band) - smoothstep(0.96, 1.0, band);
+    c = mix(vec3<f32>(0.05), vec3<f32>(0.97), s);
+  } else if (frame.params.z > 1.5) {
+    let up = r.z;
+    var e = mix(vec3<f32>(0.85, 0.88, 0.92), vec3<f32>(0.25, 0.42, 0.75), clamp(up, 0.0, 1.0));
+    if (up < 0.0) { e = mix(vec3<f32>(0.42, 0.36, 0.30), vec3<f32>(0.10, 0.09, 0.08), clamp(-up * 3.0, 0.0, 1.0)); }
+    c = e * (0.85 + 0.15 * max(dot(n, v), 0.0));
+  }
   return vec4<f32>(c, obj.color.a);
 }
 

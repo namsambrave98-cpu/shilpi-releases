@@ -4,13 +4,13 @@ Build order for matching Rhino. Names come from McNeel's public Rhino 8 command 
 
 Status: **has** means Akriti has a command of that name (or a Rhino alias). **partial** means a related Akriti command covers part of it. **lacks** means nothing yet. The last column says how the Akriti command was checked: by hand with the mouse in the running app, run in the app from its command line, by an automated test, or not yet tried. A "has" is not a claim that every Rhino option is there.
 
-Totals: 1012 Rhino commands listed. has 107, partial 13, lacks 892.
+Totals: 1012 Rhino commands listed. has 113, partial 13, lacks 886.
 
 | Priority | has | partial | lacks |
 |---|---|---|---|
-| P1 surfaces | 46 | 0 | 52 |
+| P1 surfaces | 48 | 0 | 50 |
 | P2 modelling | 49 | 1 | 36 |
-| P3 later | 12 | 12 | 804 |
+| P3 later | 16 | 12 | 800 |
 
 | Rhino command | Priority | Status | Checked | Note |
 |---|---|---|---|---|
@@ -34,7 +34,7 @@ Totals: 1012 Rhino commands listed. has 107, partial 13, lacks 892.
 | DupFaceBorder | P1 surfaces | has | automated test |  |
 | EdgeContinuity | P1 surfaces | lacks |  |  |
 | EdgeSrf | P1 surfaces | has | run in the app |  |
-| EMap | P1 surfaces | lacks |  |  |
+| EMap | P1 surfaces | has | not yet tried |  |
 | EvaluateUVPt | P1 surfaces | lacks |  |  |
 | Explode | P1 surfaces | has | not yet tried |  |
 | ExtendSrf | P1 surfaces | has | run in the app |  |
@@ -111,7 +111,7 @@ Totals: 1012 Rhino commands listed. has 107, partial 13, lacks 892.
 | UnrollSrf | P1 surfaces | lacks |  |  |
 | Untrim | P1 surfaces | has | run in the app |  |
 | UntrimAll | P1 surfaces | lacks |  |  |
-| Zebra | P1 surfaces | lacks |  |  |
+| Zebra | P1 surfaces | has | tested in app by hand |  |
 | Align | P2 modelling | lacks |  |  |
 | Angle | P2 modelling | lacks |  |  |
 | Arc | P2 modelling | has | run in the app |  |
@@ -391,7 +391,7 @@ Totals: 1012 Rhino commands listed. has 107, partial 13, lacks 892.
 | EditPtOn | P3 later | lacks |  |  |
 | EditPythonScript | P3 later | lacks |  |  |
 | EditScript | P3 later | lacks |  |  |
-| EMapOff | P3 later | lacks |  |  |
+| EMapOff | P3 later | has | not yet tried |  |
 | EnableClippingPlane | P3 later | lacks |  |  |
 | EndBulge | P3 later | lacks |  |  |
 | Enter | P3 later | lacks |  |  |
@@ -546,7 +546,7 @@ Totals: 1012 Rhino commands listed. has 107, partial 13, lacks 892.
 | MatchMapping | P3 later | lacks |  |  |
 | MatchMeshEdge | P3 later | lacks |  |  |
 | MatchProperties | P3 later | lacks |  |  |
-| Materials | P3 later | lacks |  |  |
+| Materials | P3 later | has | not yet tried |  |
 | Maximize | P3 later | lacks |  |  |
 | MaxViewport | P3 later | lacks |  |  |
 | Menus | P3 later | lacks |  |  |
@@ -894,7 +894,7 @@ Totals: 1012 Rhino commands listed. has 107, partial 13, lacks 892.
 | SetCurrentRenderPlugIn | P3 later | lacks |  |  |
 | SetCustomLinetype | P3 later | lacks |  |  |
 | SetDimensionLayer | P3 later | lacks |  |  |
-| SetDisplayMode | P3 later | lacks |  |  |
+| SetDisplayMode | P3 later | has | tested in app by hand |  |
 | SetDocumentUserText | P3 later | lacks |  |  |
 | SetFlythroughAnimation | P3 later | lacks |  |  |
 | SetGroupName | P3 later | lacks |  |  |
@@ -1019,7 +1019,7 @@ Totals: 1012 Rhino commands listed. has 107, partial 13, lacks 892.
 | What | P3 later | has | not yet tried |  |
 | Wireframe | P3 later | lacks |  |  |
 | WorldAxes | P3 later | lacks |  |  |
-| ZebraOff | P3 later | lacks |  |  |
+| ZebraOff | P3 later | has | not yet tried |  |
 | Zoom | P3 later | lacks |  |  |
 | ZoomExtents | P3 later | lacks |  |  |
 | ZoomLens | P3 later | lacks |  |  |

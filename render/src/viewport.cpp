@@ -745,6 +745,7 @@ void ViewportRenderer::render(const Document& doc, const Camera& cam, const Disp
   fu.viewDir[0] = float(f.x), fu.viewDir[1] = float(f.y), fu.viewDir[2] = float(f.z);
   fu.target[0] = float(cam.target.x), fu.target[1] = float(cam.target.y), fu.target[2] = float(cam.target.z);
   fu.params[1] = opt.rendered ? 1.0f : 0.0f;
+  fu.params[2] = float(opt.analysis);
   wgpuQueueWriteBuffer(gpu_.queue(), frameBuf_, 0, &fu, sizeof fu);
 
   std::vector<ObjectId> order;

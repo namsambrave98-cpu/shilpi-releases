@@ -64,7 +64,8 @@ const std::vector<std::pair<const char*, std::vector<Tool>>>& toolsFor(Persona p
                      {"Array", "ArrayLinear"}, {"Polar array", "ArrayPolar"}}},
       {"CPlane", {{"3 points", "CPlane3Pt"}, {"On object", "CPlaneObject"}, {"Origin", "CPlaneOrigin"},
                   {"Elevation", "CPlaneElevation"}, {"Reset", "CPlane View"}}},
-      {"Analyse", {{"Distance", "Distance"}, {"Volume", "Volume"}, {"Area", "Area"}, {"Size", "BoundingBox"},
+      {"Analyse", {{"Zebra", "Zebra"}, {"Environment map", "EMap"}, {"Analysis off", "ZebraOff"},
+                   {"Distance", "Distance"}, {"Volume", "Volume"}, {"Area", "Area"}, {"Size", "BoundingBox"},
                    {"What", "What"}}}};
   static const std::vector<std::pair<const char*, std::vector<Tool>>> draft = {
       {"Draw", {{"Line", "Line"}, {"Polyline", "Polyline"}, {"Rectangle", "Rectangle"}, {"Circle", "Circle"},
@@ -220,7 +221,7 @@ bool App::commandWantsObjects() const {
 
 void App::startCommand(const std::string& name) {
   if (session_.status() == CommandSession::Status::Collecting) session_.cancel();
-  if (pointsCommand(name)) return;
+  if (pointsCommand(name) || displayModeCommand(name)) return;
   print("Command: " + name);
   history_.push_back(name);
   applyCPlaneChange();

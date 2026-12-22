@@ -12,7 +12,7 @@ tested = set()
 for f in glob.glob('/home/user/akriti/tests/*.cpp'):
     for s in re.findall(r'"([A-Za-z0-9]+)[ "]', open(f).read()):
         if s in akr: tested.add(s)
-hand = {'BlendSrf','Sweep2','Trim','ExtractSrf','Intersect','ExtrudeCrvToPoint','PointsOn'}            # picked with the mouse in the running app
+hand = {'BlendSrf','Sweep2','Trim','ExtractSrf','Intersect','ExtrudeCrvToPoint','PointsOn','Zebra','SetDisplayMode'}            # picked with the mouse in the running app
 inapp = {'Sweep2','EdgeSrf','Patch','NetworkSrf','ExtrudeCrvToPoint','ExtrudeCrvTapered','Trim','Contour','RailRevolve',
          'SrfPt','Untrim','Split','ShrinkTrimmedSrf','Flip','ExtendSrf','Rebuild','ExtractIsocurve','DupEdge','DupBorder','Plane','Circle','Line','InterpCrv','Arc','Rectangle','Sphere'}
 names = []
@@ -22,7 +22,7 @@ for fn in ['/tmp/rhino_a_sh.txt','/tmp/rhino_sh_z.txt']:
         if n and re.match(r'^[A-Za-z0-9]+$', n) and n not in names: names.append(n)
 drop = {'Slash','ShowSwap','TestMakeObjectsUnique','SubDVertexTypeCorner','TrimByLayer','Truncate'}
 names = [n for n in names if n not in drop]
-partial = {'Fillet':'FilletCrv (curves only)','Chamfer':'ChamferEdge (solid edges only)','Array':'ArrayLinear',
+partial = {'EMap':'EMap (all views)','Fillet':'FilletCrv (curves only)','Chamfer':'ChamferEdge (solid edges only)','Array':'ArrayLinear',
  'ExtrudeCrvAlongCrv':'ExtrudeAlong','Sweep1':'Sweep1 (no options yet)','Text':'Text (no fonts or frames)',
  'Make2D':'Make2D (no hidden lines)','Layer':'Layer (no layer panel options)','Section':'Section','Properties':'Properties panel',
  'OffsetSrf':'OffsetSrf (no per-face direction)','Mirror':'Mirror','Scale2D':'Scale (uniform only)',
