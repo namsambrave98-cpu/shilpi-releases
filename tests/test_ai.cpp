@@ -92,6 +92,16 @@ TEST_CASE("AI: a line that fails changes nothing and says why") {
   CHECK(h.d.objectCount() <= 2);
 }
 
+TEST_CASE("AI: a bare number for an object gets a useful hint") {
+  TestHost h;
+  ToolBox t(h);
+  CommandSession::runLine(h.d, "Box 0,0,0 10,10,0 10");
+  h.d.clearSelection();
+  auto why = failure([&] { run(t, {"Move 1 enter 0,0,0 0,0,50"}); });
+  INFO(why);
+  CHECK(why.find("#1") != std::string::npos);
+}
+
 TEST_CASE("AI: the selection is used only when the line says so") {
   TestHost h;
   ToolBox t(h);
@@ -368,7 +378,7 @@ TEST_CASE("AI: permissions") {
 }
 
 TEST_CASE("AI: a program keeps its permission when it is updated") {
-  using link::programKey;
+  using pipe::programKey;
   CHECK(programKey("C:\\Program Files\\WindowsApps\\Claude_1.2.3.0_arm64__pzs8sxrjxfjjc\\app\\claude.exe") ==
         programKey("C:\\Program Files\\WindowsApps\\Claude_1.9.0.0_arm64__pzs8sxrjxfjjc\\app\\Claude.exe"));
   CHECK(programKey("C:\\Program Files\\WindowsApps\\Claude_1.2.3.0_arm64__pzs8sxrjxfjjc\\app\\claude.exe") !=
@@ -425,16 +435,16 @@ TEST_CASE("AI: an outside program reaches the open document") {
   Desk second(h);
   REQUIRE(second.start(channel));  // a second window takes the next slot
   second.stop();
-  auto c = link::Client::connect(channel, 0);
+  auto c = pipe::Client::connect(channel, 0);
   REQUIRE(c);
-  CHECK_FALSE(link::Client::connect(channel, 5));
+  CHECK_FALSE(pipe::Client::connect(channel, 5));
   auto clock = [t0 = std::chrono::steady_clock::now()] { return std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count(); };
   auto call = [&](int id, const char* tool, json args) {
     c->send(json{{"type", "call"}, {"id", id}, {"client", {{"name", "tester"}}}, {"tool", tool}, {"args", args}}.dump());
     std::string l;
     for (int i = 0; i < 400; ++i) {
       desk.pump(clock());
-      if (c->receive(l, 5) == link::Client::Got::Line) return json::parse(l);
+      if (c->receive(l, 5) == pipe::Client::Got::Line) return json::parse(l);
     }
     return json();
   };
@@ -470,5 +480,5 @@ TEST_CASE("AI: an outside program reaches the open document") {
   CHECK(call(8, "list_objects", {{"limit", 200}})["result"]["content"][0]["text"].get<std::string>().size() > 10000);
   desk.stop();
   std::string l;
-  CHECK(c->receive(l, 2000) == link::Client::Got::Closed);
+  CHECK(c->receive(l, 2000) == pipe::Client::Got::Closed);
 }

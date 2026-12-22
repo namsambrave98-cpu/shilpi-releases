@@ -1,0 +1,525 @@
+// The cursor on the Model screen: crosshair, object snaps with the drawing aids (Shift for
+// ortho, Tab for a direction lock, Ctrl for elevator mode, Alt for object snaps), dragging
+// objects, live previews of what a command will move, sub-object picking, the clipboard and
+// nudging. The rules for where a point lands are in core (akriti/cursor.hpp).
+#include "app.hpp"
+
+#include <akriti/geometry.hpp>
+
+#include <imgui.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+
+namespace ak::app {
+
+namespace {
+
+constexpr double kPiC = 3.14159265358979323846;
+
+bool altDown() { return ImGui::GetIO().KeyAlt; }
+
+Vec3 turned(const Vec3& v, const Vec3& axis, double deg) {
+  double r = deg * kPiC / 180.0, c = std::cos(r), s = std::sin(r);
+  Vec3 k = axis.normalized();
+  return v * c + k.cross(v) * s + k * (k.dot(v) * (1 - c));
+}
+
+}  // namespace
+
+// Is something waiting for a point, so that snaps and aids matter?
+bool App::pointWanted() const {
+  return commandWantsPoint() || objDrag_.armed || cpDrag_.active || gumball_.active >= 0;
+}
+
+// What the next point is measured from.
+std::optional<Vec3> App::trackBase() const {
+  if (objDrag_.armed) return objDrag_.base;
+  if (cpDrag_.active) return cpDrag_.anchor;
+  return session_.lastPoint();
+}
+
+void App::trackCursor(ViewPanel& v, double mx, double my, std::uint32_t pw, std::uint32_t ph) {
+  const bool wanted = pointWanted();
+  const bool dragging = objDrag_.armed || cpDrag_.active;
+  render::Ray ray = v.cam.rayAt(mx, my, pw, ph);
+  SnapSettings s = snaps_;
+  // Alt turns object snaps round while it is held: off if they are on, on if they are off.
+  s.radiusPx = snaps_.radiusPx * uiPx();
+  s.osnap = wanted && (snaps_.osnap != altDown());
+  s.hideBehind = (v.opt.shaded || v.opt.rendered) && !v.opt.xray && !snapOccluded_;
+  if (gumball_.active >= 0) s.skip = &doc_.selection();
+  SnapResult os;
+  if (s.osnap) os = snap(doc_, cache_, v.cam, mx, my, pw, ph, s);
+  std::optional<Vec3> held;
+  if (os.snapped) held = os.point;
+  // A point that belongs on an object (a hole's centre): the cursor rides on its surface
+  // unless an object snap already found a point.
+  if (auto* in = session_.currentInput(); !held && in && in->kind == InputKind::Point && in->onObject >= 0) {
+    auto given = session_.objectsGiven(in->onObject);
+    if (!given.empty())
+      if (auto hit = hitObject(cache_, ray, refObject(given.front()))) {
+        held = *hit;
+        os.kind = "On";
+      }
+  }
+  cursor::Aids a = aids_;
+  a.ortho = wanted && (snaps_.ortho != ImGui::GetIO().KeyShift);  // Shift: the other way while held
+  a.orthoAngle = snaps_.orthoAngle;
+  a.planar = snaps_.planar || dragging;
+  a.grid = wanted && snaps_.grid;
+  a.gridStep = snaps_.gridStep;
+  if (!wanted) a.clearOnce();
+  hoverTrack_ = cursor::track(ray.origin, ray.dir, v.cam.cplane(), trackBase(), held, a);
+  hoverSnap_.point = hoverTrack_.point;
+  hoverSnap_.snapped = os.snapped;
+  hoverSnap_.kind = held ? os.kind : hoverTrack_.kind;
+  hoverSnap_.at = held ? *held : hoverTrack_.point;
+}
+
+// Typed text while a point is wanted: "40" and "<30" hold the cursor instead of ending the
+// prompt. True when the text was used.
+bool App::typedConstraint(const std::string& text) {
+  auto* in = session_.currentInput();
+  if (!in || in->kind != InputKind::Point) return false;
+  Vec3 p;
+  switch (cursor::typed(text, session_.lastPoint(), aids_, p)) {
+    case cursor::Typed::Constraint:
+      print(session_.prompt() + ": " + text);
+      return true;
+    case cursor::Typed::Point:
+      print(session_.prompt() + ": " + text);
+      session_.feedPoint(p);
+      return true;
+    default: return false;
+  }
+}
+
+// Enter or a right click while the cursor is held (typed distance, Tab lock, elevator)
+// takes the point it is held at.
+bool App::acceptHeldPoint() {
+  auto* in = session_.currentInput();
+  if (!in || in->kind != InputKind::Point || !aids_.anyOnce() || !hoverValid_) return false;
+  session_.cplane = views_[activeView_].cam.cplane();
+  session_.feedPoint(hoverSnap_.point);
+  return true;
+}
+
+void App::pressTab() {
+  if (!trackBase()) return print("Tab locks the direction once a first point is given");
+  if (hoverValid_ || aids_.lock != cursor::Aids::Lock::None) aids_.pressTab(hoverSnap_.point);
+}
+
+// The aids set for one point end when that point is given or the command changes.
+void App::watchAids() {
+  AidsKey k{session_.command(), session_.currentInput(), session_.lastPoint(), session_.pendingPoints().size(),
+            objDrag_.armed};
+  if (k == aidsKey_) return;
+  aidsKey_ = k;
+  aids_.clearOnce();
+}
+
+std::string App::aidsText() const {
+  std::string s;
+  char b[64];
+  auto part = [&](const char* t) { s += (s.empty() ? "" : ", ") + std::string(t); };
+  if (aids_.elevator) part("elevator");
+  if (aids_.lock == cursor::Aids::Lock::Line) part("direction locked");
+  if (aids_.lock == cursor::Aids::Lock::Circle) part("circle locked");
+  if (aids_.distance) {
+    std::snprintf(b, sizeof b, *aids_.distance < 0 ? "steps of %g" : "distance %g", std::abs(*aids_.distance));
+    part(b);
+  }
+  if (aids_.angle) {
+    std::snprintf(b, sizeof b, "angle %g", *aids_.angle);
+    part(b);
+  }
+  return s;
+}
+
+// ---- crosshair, guides and marker -------------------------------------------------------------
+
+void App::drawCursor(const ViewPanel& v, int index, ImDrawList* dl, ImVec2 p0, ImVec2 size, float scale,
+                     std::uint32_t pw, std::uint32_t ph, bool hovered) {
+  if (!hoverValid_) return;
+  const bool dark = v.opt.background[0] < 0.5f;
+  const bool wanted = pointWanted();
+  auto proj = [&](const Vec3& p, ImVec2& out) {
+    double sx, sy;
+    if (!v.cam.project(p, pw, ph, sx, sy)) return false;
+    out = {float(p0.x + sx / scale), float(p0.y + sy / scale)};
+    return true;
+  };
+  // The endless screen line through `at` along `dir`.
+  const double near = 40 * v.cam.mmPerPixel(ph);
+  auto endless = [&](const Vec3& at, const Vec3& dir, ImU32 col, float w) {
+    ImVec2 a, b;
+    if (!proj(at, a)) return;
+    if (!proj(at + dir.normalized() * near, b) && !proj(at - dir.normalized() * near, b)) return;
+    float dx = b.x - a.x, dy = b.y - a.y, len = std::hypot(dx, dy);
+    if (len < 0.5f) return;  // pointing at the viewer
+    float far = (size.x + size.y) * 2 + std::hypot(a.x - p0.x, a.y - p0.y);
+    dx *= far / len, dy *= far / len;
+    dl->AddLine({a.x - dx, a.y - dy}, {a.x + dx, a.y + dy}, col, w);
+  };
+  const float u = uiPx();
+  dl->PushClipRect(p0, {p0.x + size.x, p0.y + size.y}, true);
+  const Vec3 at = hoverSnap_.point;
+  if (wanted) {
+    // What holds the point: the ortho or locked line, the elevator, or a circle.
+    const ImU32 g = dark ? IM_COL32(255, 255, 255, 120) : IM_COL32(255, 255, 255, 200);
+    for (auto& [a, b] : hoverTrack_.guides) endless(a, b - a, g, u);
+    if (hoverTrack_.circle)
+      if (auto base = trackBase()) {
+        Plane cp = views_[hoverView_ >= 0 ? hoverView_ : index].cam.cplane();
+        ImVec2 prev, q;
+        bool have = false;
+        for (int i = 0; i <= 72; ++i) {
+          double t = 2 * kPiC * i / 72;
+          bool ok = proj(*base + (cp.xAxis * std::cos(t) + cp.yAxis * std::sin(t)) * hoverTrack_.radius, q);
+          if (ok && have) dl->AddLine(prev, q, g, u);
+          prev = q, have = ok;
+        }
+      }
+  }
+  if (hovered && crosshair_ && !objDrag_.active && gumball_.active < 0) {
+    const ImU32 c = dark ? IM_COL32(230, 230, 230, 110) : IM_COL32(40, 40, 40, 130);
+    Plane cp = v.cam.cplane();
+    endless(at, cp.xAxis, c, u);
+    endless(at, cp.yAxis, c, u);
+  }
+  ImVec2 q;
+  if (wanted && proj(at, q)) {
+    if (hovered) {
+      // The picking cursor: a small cross at the mouse in place of the arrow.
+      ImVec2 m = ImGui::GetIO().MousePos;
+      if (commandWantsPoint()) {
+        ImGui::SetMouseCursor(ImGuiMouseCursor_None);
+        for (int pass = 0; pass < 2; ++pass) {
+          ImU32 c = pass ? IM_COL32(20, 20, 20, 255) : IM_COL32(255, 255, 255, 200);
+          float w = (pass ? 1.0f : 3.0f) * u;
+          dl->AddLine({m.x - 9 * u, m.y}, {m.x + 10 * u, m.y}, c, w);
+          dl->AddLine({m.x, m.y - 9 * u}, {m.x, m.y + 10 * u}, c, w);
+        }
+      }
+      if (std::hypot(q.x - m.x, q.y - m.y) > 3 * u) {  // held away from the mouse
+        dl->AddCircleFilled(q, 3.5f * u, IM_COL32(255, 255, 255, 255));
+        dl->AddCircle(q, 4.5f * u, IM_COL32(20, 20, 20, 255));
+      }
+    } else {
+      // The other views show where the point is.
+      dl->AddCircleFilled(q, 2.5f * u, IM_COL32(255, 255, 255, 230));
+      dl->AddCircle(q, 3.5f * u, IM_COL32(20, 20, 20, 200));
+    }
+  }
+  if (hovered && hoverSnap_.snapped && proj(hoverSnap_.at, q)) {
+    dl->AddRect({q.x - 5 * u, q.y - 5 * u}, {q.x + 5 * u, q.y + 5 * u}, IM_COL32(255, 255, 255, 255), 0.0f, 0, 2.0f * u);
+    dl->AddRect({q.x - 6 * u, q.y - 6 * u}, {q.x + 6 * u, q.y + 6 * u}, IM_COL32(0, 0, 0, 255), 0.0f, 0, u);
+    ImVec2 ts = ImGui::CalcTextSize(hoverSnap_.kind.c_str());
+    dl->AddRectFilled({q.x + 9 * u, q.y + 5 * u}, {q.x + 15 * u + ts.x, q.y + 9 * u + ts.y}, IM_COL32(255, 255, 255, 215), 2.0f);
+    dl->AddText({q.x + 12 * u, q.y + 7 * u}, IM_COL32(20, 20, 20, 255), hoverSnap_.kind.c_str());
+  }
+  dl->PopClipRect();
+}
+
+// ---- live previews ----------------------------------------------------------------------------
+
+void App::addMoved(std::vector<render::OverlayLine>& out, const std::vector<ObjectId>& ids,
+                   const std::function<Vec3(const Vec3&)>& map, Color c) const {
+  std::size_t budget = 24000;
+  for (auto id : ids) {
+    auto it = cache_.entries().find(refObject(id));
+    if (it == cache_.entries().end() || !it->second.mesh) continue;
+    const DisplayMesh& m = *it->second.mesh;
+    std::size_t n = 0;
+    for (auto& pl : m.edgePolylines) n += pl.size();
+    if (n > budget || n == 0) {
+      // Too heavy to redraw every frame (or a point): its box stands in.
+      const BBox& b = m.box;
+      if (!b.valid()) continue;
+      Vec3 k[8];
+      for (int i = 0; i < 8; ++i)
+        k[i] = map({i & 1 ? b.max.x : b.min.x, i & 2 ? b.max.y : b.min.y, i & 4 ? b.max.z : b.min.z});
+      for (int i = 0; i < 8; ++i)
+        for (int e = 1; e < 8; e <<= 1)
+          if (!(i & e)) out.push_back({k[i], k[i | e], c});
+      continue;
+    }
+    budget -= n;
+    for (auto& pl : m.edgePolylines) {
+      Vec3 prev;
+      for (std::size_t i = 0; i < pl.size(); ++i) {
+        Vec3 q = map(pl[i]);
+        if (i) out.push_back({prev, q, c});
+        prev = q;
+      }
+    }
+  }
+}
+
+// What Move, Copy, Rotate, Scale and Mirror would do if the point were given now.
+bool App::transformPreview(std::vector<render::OverlayLine>& out) const {
+  auto* in = session_.currentInput();
+  auto* cmd = session_.command();
+  auto last = session_.lastPoint();
+  if (!in || !cmd || !last) return false;
+  auto ids = session_.objectsGiven(0);
+  if (ids.empty()) return false;
+  const Color c{220, 60, 40};
+  const Vec3 b = *last, cur = hoverSnap_.point;
+  Plane cp = views_[hoverView_ >= 0 ? hoverView_ : activeView_].cam.cplane();
+  if ((cmd->name == "Move" || cmd->name == "Copy") && in->kind == InputKind::Point) {
+    Vec3 d = cur - b;
+    addMoved(out, ids, [d](const Vec3& p) { return p + d; }, c);
+    out.push_back({b, cur, c});
+    return true;
+  }
+  if (cmd->name == "Mirror" && in->kind == InputKind::Point) {
+    Vec3 n = (cur - b).cross(cp.normal()).normalized();
+    if (n.length() > 0.5) addMoved(out, ids, [&](const Vec3& p) { return p - n * (2 * (p - b).dot(n)); }, c);
+    out.push_back({b, cur, c});
+    return true;
+  }
+  if (in->kind == InputKind::Number && in->measure != InputSpec::Measure::Distance) {
+    if (auto r = session_.referencePoint()) {
+      out.push_back({b, *r, Color{120, 120, 120}});
+      if (auto v = session_.measured(cur)) {
+        if (cmd->name == "Rotate")
+          addMoved(out, ids, [&](const Vec3& p) { return b + turned(p - b, session_.cplane.normal(), *v); }, c);
+        else if (cmd->name == "Scale")
+          addMoved(out, ids, [&](const Vec3& p) { return b + (p - b) * *v; }, c);
+      }
+    }
+    out.push_back({b, cur, c});
+    return true;
+  }
+  return false;
+}
+
+// ---- dragging objects -------------------------------------------------------------------------
+
+// A press on an object with no command running may become a drag.
+void App::armObjectDrag(ViewPanel& v, int index, double mx, double my, std::uint32_t pw, std::uint32_t ph) {
+  auto hit = v.vr->pick(doc_, v.cam, int(mx), int(my), int(5 * uiPx()));
+  if (!hit) return;
+  auto o = doc_.get(hit.id);
+  if (!o || !selectable(*o)) return;
+  objDrag_ = ObjDrag{};
+  objDrag_.view = index;
+  objDrag_.hit = hit.id;
+  // Take hold of an object snap if one is under the cursor, else of the object itself.
+  SnapSettings s = snaps_;
+  s.osnap = snaps_.osnap != altDown();
+  s.radiusPx = snaps_.radiusPx * uiPx();
+  SnapResult r;
+  if (s.osnap) r = snap(doc_, cache_, v.cam, mx, my, pw, ph, s);
+  if (!r.snapped) {
+    s.osnap = s.near = true;
+    s.end = s.mid = s.center = s.point = false;
+    s.hideBehind = false;
+    if (auto on = hitObject(cache_, v.cam.rayAt(mx, my, pw, ph), hit.id)) r.point = *on, r.snapped = true;
+    else r = snap(doc_, cache_, v.cam, mx, my, pw, ph, s);
+  }
+  if (!r.snapped) return;
+  objDrag_.base = r.point;
+  objDrag_.armed = true;
+}
+
+void App::startObjectDrag() {
+  objDrag_.active = true;
+  if (!doc_.selection().count(objDrag_.hit)) doc_.selectOnly(withGroups({objDrag_.hit}));
+  objDrag_.ids.assign(doc_.selection().begin(), doc_.selection().end());
+}
+
+void App::updateObjectDrag() {
+  // Ctrl lifts the objects square to the construction plane from where they are.
+  bool ctrl = ImGui::GetIO().KeyCtrl;
+  if (ctrl && !aids_.elevator) {
+    aids_.elevator = hoverSnap_.point;
+    aids_.elevatorAxis = views_[objDrag_.view].cam.cplane().normal();
+    objDrag_.lift = true;
+  } else if (!ctrl && objDrag_.lift) {
+    aids_.elevator.reset();
+    objDrag_.lift = false;
+  }
+  if (altTapped_) objDrag_.copy = !objDrag_.copy;
+  objDrag_.delta = hoverSnap_.point - objDrag_.base;
+}
+
+void App::finishObjectDrag() {
+  ObjDrag d = objDrag_;
+  objDrag_ = ObjDrag{};
+  if (d.delta.length() < 1e-9) return;
+  moveObjects(d.ids, d.delta, d.copy, true);
+}
+
+// Move or copy objects by a vector as one undo step, and leave the result selected.
+bool App::moveObjects(const std::vector<ObjectId>& ids, const Vec3& delta, bool copy, bool say) {
+  CommandSession s(doc_, [&](const std::string& m) {
+    if (say) print(m);
+  });
+  s.cplane = Plane::worldXY();
+  doc_.selectOnly(ids);
+  s.start(copy ? "Copy" : "Move");
+  if (s.currentInput() && s.currentInput()->kind == InputKind::Objects) {
+    s.feedObjects(ids);
+    s.enter();
+  }
+  s.feedPoint({0, 0, 0});
+  s.feedPoint(delta);
+  if (s.status() != CommandSession::Status::Done) {
+    if (s.status() == CommandSession::Status::Collecting) s.cancel();
+    print("Those objects could not be moved");
+    return false;
+  }
+  doc_.selectOnly(copy ? s.lastCreated() : ids);
+  if (say) {
+    char b[96];
+    std::snprintf(b, sizeof b, "%s %zu object%s by %.3f mm", copy ? "Copied" : "Moved", ids.size(),
+                  ids.size() == 1 ? "" : "s", delta.length());
+    print(b);
+  }
+  return true;
+}
+
+// Alt+arrow keys: move the selection a step along the construction plane.
+void App::nudge(double right, double up, double out) {
+  const Plane cp = views_[activeView_].cam.cplane();
+  ImGuiIO& io = ImGui::GetIO();
+  double step = nudgeStep_[io.KeyCtrl ? 1 : io.KeyShift ? 2 : 0];
+  Vec3 d = (cp.xAxis * right + cp.yAxis * up + cp.normal() * out) * step;
+  if (!cpSel_.empty()) return moveControlPointsBy(d, false);
+  if (doc_.selection().empty()) return;
+  moveObjects({doc_.selection().begin(), doc_.selection().end()}, d, false, false);
+}
+
+// ---- parts of objects ---------------------------------------------------------------------------
+
+// Ctrl+Shift+click picks a face or an edge; commands that take them start with it.
+void App::pickSubObject(const render::PickHit& hit) {
+  auto o = doc_.get(hit.id);
+  if (!o || !selectable(*o) || (hit.edge <= 0 && hit.face <= 0)) return;
+  bool edge = hit.edge > 0;
+  if (o->kind() == GeomKind::Curve || (selFilter_.on && !(edge ? selFilter_.edges : selFilter_.faces))) return;
+  ObjectId ref = edge ? edgeRef(hit.id, hit.edge) : faceRef(hit.id, hit.face);
+  doc_.clearSelection();
+  auto it = std::find(subSel_.begin(), subSel_.end(), ref);
+  if (it != subSel_.end()) {
+    subSel_.erase(it);
+  } else {
+    subSel_.push_back(ref);
+    print(std::string(edge ? "Edge " : "Face ") + std::to_string(edge ? hit.edge : hit.face) + " of object " +
+          std::to_string(hit.id) + " picked. " +
+          (edge ? "FilletEdge, ChamferEdge, DupEdge and others use it." : "MoveFace, ExtractSrf and others use it."));
+  }
+}
+
+void App::feedSubObjects() {
+  if (subSel_.empty() || session_.status() != CommandSession::Status::Collecting) return;
+  auto* in = session_.currentInput();
+  if (!in || in->kind != InputKind::Objects) return;
+  std::vector<ObjectId> use;
+  for (auto r : subSel_)
+    if (isFaceRef(r) ? in->acceptFaces : in->acceptEdges) use.push_back(r);
+  if (use.empty()) return;
+  subSel_.clear();
+  auto* before = in;
+  session_.feedObjects(use);
+  if (session_.currentInput() == before) session_.enter();
+}
+
+void App::drawSubObjects(const ViewPanel& v, ImDrawList* dl, ImVec2 p0, float scale, std::uint32_t pw,
+                         std::uint32_t ph) {
+  for (auto it = subSel_.begin(); it != subSel_.end();) {
+    auto e = cache_.entries().find(refObject(*it));
+    auto o = doc_.get(refObject(*it));
+    if (!o || e == cache_.entries().end() || !e->second.mesh) {
+      it = subSel_.erase(it);
+      continue;
+    }
+    const DisplayMesh& m = *e->second.mesh;
+    auto proj = [&](const float* p, ImVec2& out) {
+      double sx, sy;
+      if (!v.cam.project(m.origin + Vec3{p[0], p[1], p[2]}, pw, ph, sx, sy)) return false;
+      out = {float(p0.x + sx / scale), float(p0.y + sy / scale)};
+      return true;
+    };
+    if (isFaceRef(*it)) {
+      for (std::size_t t = 0; t < m.triangleFace.size(); ++t) {
+        if (int(m.triangleFace[t]) != refFace(*it)) continue;
+        ImVec2 q[3];
+        bool ok = true;
+        for (int k = 0; k < 3; ++k) ok = ok && proj(&m.positions[3 * m.indices[3 * t + k]], q[k]);
+        if (ok) dl->AddTriangleFilled(q[0], q[1], q[2], IM_COL32(255, 210, 0, 110));
+      }
+    } else {
+      for (std::size_t k = 0; k < m.segmentEdge.size(); ++k) {
+        if (int(m.segmentEdge[k]) != refEdge(*it)) continue;
+        ImVec2 a, b;
+        if (proj(&m.edgePoints[6 * k], a) && proj(&m.edgePoints[6 * k + 3], b))
+          dl->AddLine(a, b, IM_COL32(255, 200, 0, 255), 4.0f * uiPx());
+      }
+    }
+    ++it;
+  }
+}
+
+// ---- clipboard --------------------------------------------------------------------------------
+
+void App::copyToClipboard() {
+  if (doc_.selection().empty()) return print("Select objects first, then copy them");
+  clipboard_.clear();
+  for (auto id : doc_.selection()) {
+    auto o = doc_.get(id);
+    if (!o) continue;
+    ClipItem c;
+    c.object = *o;
+    if (auto* l = doc_.layer(o->layer)) c.layer = *l;
+    clipboard_.push_back(std::move(c));
+  }
+  print("Copied " + std::to_string(clipboard_.size()) + " object" + (clipboard_.size() == 1 ? "" : "s"));
+}
+
+void App::pasteFromClipboard() {
+  if (clipboard_.empty()) return print("Nothing copied yet (Ctrl+C copies the selected objects)");
+  Transaction tx(doc_, "Paste");
+  std::vector<ObjectId> made;
+  std::map<std::string, std::string> groups;  // pasted objects get groups of their own
+  for (auto& c : clipboard_) {
+    Object o = c.object;
+    o.id = kNoObject;
+    o.history.reset();
+    const Layer* l = doc_.layerByName(c.layer.name);
+    o.layer = l ? l->id : doc_.addLayer(c.layer.name, c.layer.color);
+    for (auto& g : o.groups) {
+      auto& n = groups[g];
+      if (n.empty()) {
+        bool taken = true;
+        for (int k = 2; taken; ++k) {
+          n = g + " " + std::to_string(k);
+          taken = false;
+          for (auto& [id, x] : doc_.state().objects)
+            if (std::find(x->groups.begin(), x->groups.end(), n) != x->groups.end()) taken = true;
+        }
+      }
+      g = n;
+    }
+    made.push_back(doc_.add(std::move(o)));
+  }
+  doc_.setLastCreated(made);
+  doc_.selectOnly(made);
+  print("Pasted " + std::to_string(made.size()) + " object" + (made.size() == 1 ? "" : "s") + " in place");
+}
+
+// ---- zoom window ------------------------------------------------------------------------------
+
+void App::zoomToRect(ViewPanel& v, double x0, double y0, double x1, double y1, std::uint32_t pw, std::uint32_t ph) {
+  double w = std::abs(x1 - x0), h = std::abs(y1 - y0);
+  if (w < 4 || h < 4 || v.locked) return;
+  saveView(v);
+  v.cam.pan(pw / 2.0 - (x0 + x1) / 2, ph / 2.0 - (y0 + y1) / 2, ph);
+  v.cam.zoom(std::max(w / pw, h / ph));
+}
+
+}  // namespace ak::app

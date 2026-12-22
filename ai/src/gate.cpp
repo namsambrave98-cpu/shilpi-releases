@@ -1,5 +1,5 @@
 #include <akriti/ai/gate.hpp>
-#include <akriti/ai/link.hpp>
+#include <akriti/ai/pipe.hpp>
 
 #include <algorithm>
 
@@ -11,10 +11,10 @@ constexpr double kYesLasts = 300, kNoLasts = 120;  // seconds
 
 // The program the operating system reports decides; the name an app gives itself only
 // tells two uses of one program apart (an app cannot gain anything by lying about it).
-std::string Gate::keyOf(const Caller& c) { return link::programKey(c.program) + "|" + plainText(c.name, 60); }
+std::string Gate::keyOf(const Caller& c) { return pipe::programKey(c.program) + "|" + plainText(c.name, 60); }
 
 std::string Gate::title(const Caller& c) {
-  std::string name = plainText(c.name, 60), prog = plainText(link::programName(c.program), 60);
+  std::string name = plainText(c.name, 60), prog = plainText(pipe::programName(c.program), 60);
   if (prog.empty()) return name.empty() ? "An unknown program" : "A program that calls itself \"" + name + "\"";
   std::string p = prog, n = name;
   for (auto* s : {&p, &n})
@@ -57,7 +57,7 @@ void Gate::answerConnect(std::uint64_t id, Access a, bool remember, double) {
   auto q = std::find_if(questions_.begin(), questions_.end(), [&](auto& x) { return x.id == id && x.kind == Question::Connect; });
   if (q == questions_.end()) return;
   session_[keyOf(q->caller)] = a;
-  if (remember) remembered_.push_back({plainText(q->caller.name, 60), link::programKey(q->caller.program), a});
+  if (remember) remembered_.push_back({plainText(q->caller.name, 60), pipe::programKey(q->caller.program), a});
   questions_.erase(q);
 }
 

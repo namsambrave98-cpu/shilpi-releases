@@ -1,5 +1,5 @@
 #if !defined(_WIN32)
-#include <akriti/ai/link.hpp>
+#include <akriti/ai/pipe.hpp>
 
 #include <atomic>
 #include <cerrno>
@@ -24,7 +24,7 @@
 #include <sys/sysctl.h>
 #endif
 
-namespace ak::link {
+namespace ak::pipe {
 
 namespace {
 
@@ -367,5 +367,5 @@ Client::Got Client::receive(std::string& line, int timeoutMs) {
 
 void Client::close() { ::shutdown(impl_->fd, SHUT_RDWR); }
 
-}  // namespace ak::link
+}  // namespace ak::pipe
 #endif

@@ -702,6 +702,10 @@ json ToolBox::runCommands(const json& a, const Caller& caller) {
       continue;
     }
     auto args = splitArgs(lines[i]);
+    // "Move 1 ..." could mean object 1 or the number 1 with what is selected: have it said plainly.
+    if (args.size() > 1 && !def.inputs.empty() && def.inputs[0].kind == InputKind::Objects &&
+        args[1].find_first_not_of("0123456789") == std::string::npos)
+      fail("name the objects first, with #, like #" + args[1] + ", or write selected. It takes: " + usage(def));
     // A line that names its objects must not pick up what happens to be selected.
     bool names = std::any_of(args.begin() + 1, args.end(), [](auto& t) {
       std::string l = lower(t);

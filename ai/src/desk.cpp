@@ -12,8 +12,8 @@ std::string dump(const json& j) { return j.dump(-1, ' ', false, json::error_hand
 
 bool Desk::start(const std::string& channel) {
   return server_.start(
-      channel, [this](const link::Peer& p, const std::string& l) { onLine(p, l); },
-      [this](const link::Peer& p) {
+      channel, [this](const pipe::Peer& p, const std::string& l) { onLine(p, l); },
+      [this](const pipe::Peer& p) {
         std::lock_guard g(m_);
         closed_.push_back(p.id);
       });
@@ -34,7 +34,7 @@ void Desk::setWindow(const std::string& title, double since) {
 }
 
 // Background thread.
-void Desk::onLine(const link::Peer& p, const std::string& line) {
+void Desk::onLine(const pipe::Peer& p, const std::string& line) {
   json m = json::parse(line, nullptr, false);
   if (!m.is_object() || !m.contains("type") || !m["type"].is_string()) return server_.drop(p.id);
   const std::string type = m["type"].get<std::string>();
@@ -58,7 +58,7 @@ void Desk::onLine(const link::Peer& p, const std::string& line) {
       c.linkId = m.value("id", json(nullptr));
       c.caller.name = text(m.value("client", json::object()), "name");
       // akriti-mcp is only the go-between: what matters is the program that started it.
-      const std::string self = link::programName(p.program);
+      const std::string self = pipe::programName(p.program);
       c.caller.program = self == "akriti-mcp" && !p.launcher.empty() ? p.launcher : p.program;
       c.tool = text(m, "tool");
       c.args = m.value("args", json::object());

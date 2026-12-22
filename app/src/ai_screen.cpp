@@ -3,7 +3,7 @@
 #include "app.hpp"
 #include "settings.hpp"
 
-#include <akriti/ai/link.hpp>
+#include <akriti/ai/pipe.hpp>
 #include <akriti/ai/secrets.hpp>
 #include <akriti/geometry.hpp>
 #include <akriti/io.hpp>

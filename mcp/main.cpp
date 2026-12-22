@@ -3,7 +3,7 @@
 // standard input and output; it passes tool calls on to Akriti through a connection
 // that never leaves the computer. It holds no keys, opens no network port and keeps
 // no files.
-#include <akriti/ai/link.hpp>
+#include <akriti/ai/pipe.hpp>
 #include <akriti/ai/mcp.hpp>
 
 #include <atomic>
@@ -80,11 +80,11 @@ class App {
     drop();
     // With several Akriti windows open, use the one the person used last.
     double best = 1e300;
-    for (int i = 0; i < link::kSlots; ++i) {
-      auto c = link::Client::connect(ai::kChannel, i);
+    for (int i = 0; i < pipe::kSlots; ++i) {
+      auto c = pipe::Client::connect(ai::kChannel, i);
       if (!c || !c->send(R"({"type":"hello"})")) continue;
       std::string l;
-      if (c->receive(l, 2000) != link::Client::Got::Line) continue;
+      if (c->receive(l, 2000) != pipe::Client::Got::Line) continue;
       json h = json::parse(l, nullptr, false);
       if (!h.is_object() || !h.contains("app") || h["app"] != "akriti") continue;
       double since = h.contains("since_used") && h["since_used"].is_number() ? h["since_used"].get<double>() : 1e299;
@@ -98,7 +98,7 @@ class App {
 
   void read() {
     std::string l;
-    while (link_->receive(l, -1) == link::Client::Got::Line) {
+    while (link_->receive(l, -1) == pipe::Client::Got::Line) {
       json m = json::parse(l, nullptr, false);
       if (!m.is_object() || !m.contains("id") || !m["id"].is_number_integer() || !m.contains("result")) continue;
       json id;
@@ -131,7 +131,7 @@ class App {
   }
 
   std::function<void(const json&, json)> done_;
-  std::unique_ptr<link::Client> link_;
+  std::unique_ptr<pipe::Client> link_;
   std::thread reader_;
   std::atomic<bool> open_{false}, quitting_{false};
   std::mutex m_;

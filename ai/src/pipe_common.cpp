@@ -1,10 +1,10 @@
-#include <akriti/ai/link.hpp>
+#include <akriti/ai/pipe.hpp>
 
 #include <algorithm>
 #include <cctype>
 #include <vector>
 
-namespace ak::link {
+namespace ak::pipe {
 
 std::string programName(const std::string& path) {
   auto slash = path.find_last_of("/\\");
@@ -53,4 +53,4 @@ std::string programKey(const std::string& path) {
   return out;
 }
 
-}  // namespace ak::link
+}  // namespace ak::pipe

@@ -12,7 +12,7 @@
 #include <memory>
 #include <string>
 
-namespace ak::link {
+namespace ak::pipe {
 
 // The program at the other end, as the operating system reports it (not as it says itself).
 struct Peer {
@@ -73,4 +73,4 @@ std::string programKey(const std::string& path);
 // "claude.exe" -> "claude"
 std::string programName(const std::string& path);
 
-}  // namespace ak::link
+}  // namespace ak::pipe

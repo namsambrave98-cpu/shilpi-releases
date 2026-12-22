@@ -24,7 +24,7 @@ struct Question {
 
 struct AllowedApp {
   std::string name;     // as shown when it was allowed
-  std::string program;  // link::programKey of the program that started it
+  std::string program;  // pipe::programKey of the program that started it
   Access access = Access::None;
 };
 

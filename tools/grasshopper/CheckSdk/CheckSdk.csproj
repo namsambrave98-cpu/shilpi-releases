@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Checks that a built AkritiLink.gha finds every class, method and property it uses in another
+    Rhino version's SDK, without running Rhino:
+      dotnet run AkritiLink.gha <folder with that version's Grasshopper.dll, GH_IO.dll and RhinoCommon.dll>
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>disable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Mono.Cecil" Version="0.11.6" />
+  </ItemGroup>
+</Project>

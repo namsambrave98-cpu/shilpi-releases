@@ -4,12 +4,14 @@
 #pragma once
 
 #include "draft/ui.hpp"
+#include "gh_panel.hpp"
 #include "node_editor.hpp"
 #include "snaps.hpp"
 
 #include <akriti/graph.hpp>
 
 #include <akriti/commands.hpp>
+#include <akriti/cursor.hpp>
 #include <akriti/document.hpp>
 #include <akriti/sheets.hpp>
 #include <akriti/render/viewport.hpp>
@@ -20,6 +22,7 @@
 #include <map>
 #include <set>
 #include <deque>
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -31,6 +34,9 @@ class ScriptHost;
 }
 
 namespace ak::app {
+
+// Screen sizes below are for a 100% display; on a 200% one (a Surface) they double.
+inline float uiPx() { return ImGui::GetFontSize() / 15.0f; }
 
 struct ViewPanel {
   std::string title;
@@ -68,6 +74,10 @@ struct Gumball {
   double angle = 0;           // current rotation, degrees
   double factor = 1;          // current scale
   bool uniform = false;       // Shift-drag on a scale square: all three axes
+  bool copy = false;          // Alt tapped while dragging: change a copy
+  std::set<ObjectId> placedFor;   // the selection a moved gumball belongs to
+  Vec3 placed;                // where Ctrl-drag put it
+  bool relocating = false;
   bool dragged = false;       // the mouse moved while pressed (else: typed value)
   ImVec2 pressAt{0, 0};
   std::vector<ObjectId> ids;
@@ -90,6 +100,19 @@ struct SelectionFilter {
 };
 
 class AiScreen;
+
+// A key and the command it runs; "Ctrl+Shift+E", "Zoom Extents".
+struct Shortcut {
+  std::string chord, command, about;
+};
+
+// A command answered by the window (New, Zoom, Paste ...) and what it offers on the command line.
+struct AppCommand {
+  std::string name, help;
+  std::string ask;                   // prompt when options are wanted; empty = runs at once
+  std::vector<std::string> options;  // clickable; empty with `ask` set = a typed value
+  std::string def;                   // what Enter picks
+};
 
 class App {
   friend class AiScreen;  // ai_screen.hpp: AI apps and the AI tab
@@ -139,7 +162,90 @@ class App {
   // selection tools (select_tools.cpp)
   bool selectable(const Object& o) const;
   bool showHiddenNow() const;
-  bool cmdLineIdle_ = false;   // the command line has the keys but nothing typed: Ctrl shortcuts still work  // ShowSelected is asking for hidden objects: draw them ghosted to pick
+
+  // ---- the cursor: snaps, drawing aids, crosshair, dragging, clipboard (cursor_aids.cpp)
+  struct ObjDrag {
+    bool armed = false, active = false;  // pressed on an object; moved far enough to drag it
+    bool copy = false, lift = false;     // Alt tapped; Ctrl held
+    int view = -1;
+    ObjectId hit = kNoObject;
+    Vec3 base, delta;
+    std::vector<ObjectId> ids;
+  };
+  struct AidsKey {  // while this stays the same, the aids set for one point stay
+    const void* command = nullptr;
+    const void* input = nullptr;
+    std::optional<Vec3> last;
+    std::size_t pending = 0;
+    bool drag = false;
+    bool operator==(const AidsKey&) const = default;
+  };
+  struct ClipItem {
+    Object object;
+    Layer layer;
+  };
+  bool pointWanted() const;
+  std::optional<Vec3> trackBase() const;
+  void trackCursor(ViewPanel& v, double mx, double my, std::uint32_t pw, std::uint32_t ph);
+  bool typedConstraint(const std::string& text);
+  bool acceptHeldPoint();
+  void pressTab();
+  void watchAids();
+  std::string aidsText() const;
+  void drawCursor(const ViewPanel& v, int index, ImDrawList* dl, ImVec2 p0, ImVec2 size, float scale, std::uint32_t pw,
+                  std::uint32_t ph, bool hovered);
+  void addMoved(std::vector<render::OverlayLine>& out, const std::vector<ObjectId>& ids,
+                const std::function<Vec3(const Vec3&)>& map, Color c) const;
+  bool transformPreview(std::vector<render::OverlayLine>& out) const;
+  void armObjectDrag(ViewPanel& v, int index, double mx, double my, std::uint32_t pw, std::uint32_t ph);
+  void startObjectDrag();
+  void updateObjectDrag();
+  void finishObjectDrag();
+  bool moveObjects(const std::vector<ObjectId>& ids, const Vec3& delta, bool copy, bool say);
+  void nudge(double right, double up, double out);
+  void moveControlPointsBy(const Vec3& delta, bool say);  // points_edit.cpp
+  void pickSubObject(const render::PickHit& hit);
+  void feedSubObjects();
+  void drawSubObjects(const ViewPanel& v, ImDrawList* dl, ImVec2 p0, float scale, std::uint32_t pw, std::uint32_t ph);
+  void copyToClipboard();
+  void pasteFromClipboard();
+  void zoomToRect(ViewPanel& v, double x0, double y0, double x1, double y1, std::uint32_t pw, std::uint32_t ph);
+  cursor::Aids aids_;
+  AidsKey aidsKey_;
+  cursor::Track hoverTrack_;
+  ObjDrag objDrag_;
+  std::vector<ClipItem> clipboard_;
+  std::vector<ObjectId> subSel_;           // picked faces and edges (Ctrl+Shift+click)
+  double nudgeStep_[3] = {1, 0.1, 10};     // mm: alone, with Ctrl, with Shift
+  bool crosshair_ = true;
+  bool scripted_ = false;                  // running lines from a script: never stop to ask
+  bool showCamera_ = false;                // F6
+  bool altTapped_ = false;
+  double altDownAt_ = -10;
+  bool zoomWindow_ = false;                // the next left drag is a zoom rectangle
+  bool zoomDragging_ = false;
+
+  // ---- keys and window commands (keymap.cpp)
+  const std::vector<Shortcut>& shortcuts();
+  static const std::vector<AppCommand>& appCommands();
+  static const AppCommand* findAppCommand(const std::string& name);
+  static std::vector<std::string> completeCommand(const std::string& typed);
+  bool windowCommand(const std::string& line, bool ask);
+  void answerAsking(const std::string& text);
+  void runShortcut(const std::string& command);
+  bool spaceSubmits() const;
+  void helpWindow();
+  void historyWindow();
+  void keysWindow();
+  std::vector<Shortcut> shortcuts_;
+  std::map<std::string, std::string> keyOverrides_;
+  std::optional<AppCommand> asking_;       // a window command waiting for one of its options
+  bool cmdActive_ = false;                 // the command line has the keys
+  bool cursorToEnd_ = false;               // put the text cursor after what is typed
+  bool spaceEnter_ = false;                // Space pressed as Enter
+  bool showHelp_ = false, showHistory_ = false, showKeys_ = false;
+  std::string helpFind_;
+  int showSideTab_ = -1;                   // bring this side panel tab to the front once
   std::vector<ObjectId> rectSelect(const ViewPanel& v, double x0, double y0, double x1, double y1, std::uint32_t pw,
                                    std::uint32_t ph, bool crossing) const;
   std::vector<ObjectId> withGroups(const std::vector<ObjectId>& ids) const;  // add the rest of each outermost group
@@ -184,6 +290,7 @@ class App {
   SnapSettings snaps_;
   SnapResult hoverSnap_;
   bool hoverValid_ = false;
+  bool hoverSeen_ = false;
   int hoverView_ = -1;
 
   // command line
@@ -219,6 +326,7 @@ class App {
     int view = -1;
     Vec3 anchor, delta;
     Plane plane;
+    ImVec2 pressAt{0, 0};
   };
   struct CpCache {
     const void* tshape = nullptr;
@@ -267,6 +375,7 @@ class App {
   graph::Graph graph_;
   std::unique_ptr<NodeEditor> nodeEditor_;
   bool showNodes_ = false;
+  std::unique_ptr<GrasshopperPanel> grasshopper_;  // gh_panel.cpp
 
   // file
   std::string currentPath_;

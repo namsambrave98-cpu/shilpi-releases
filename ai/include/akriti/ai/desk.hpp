@@ -4,7 +4,7 @@
 #pragma once
 
 #include <akriti/ai/gate.hpp>
-#include <akriti/ai/link.hpp>
+#include <akriti/ai/pipe.hpp>
 #include <akriti/ai/toolbox.hpp>
 
 #include <atomic>
@@ -65,7 +65,7 @@ class Desk {
     Done done;
     double since = -1;
   };
-  void onLine(const link::Peer& p, const std::string& line);
+  void onLine(const pipe::Peer& p, const std::string& line);
   void finish(Call& c, const json& result);
   // True when the call is over.
   bool step(Call& c, double now);
@@ -73,7 +73,7 @@ class Desk {
 
   ToolBox box_;
   Gate gate_;
-  link::Server server_;
+  pipe::Server server_;
   std::list<Call> queue_;
   std::uint64_t next_ = 1;
   std::deque<Activity> activity_;

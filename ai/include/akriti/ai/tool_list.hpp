@@ -28,7 +28,7 @@ const ToolInfo* findTool(const std::string& name);
 // What an AI is told about Akriti as a whole.
 const std::string& instructions();
 
-// The channel the app listens on (link.hpp).
+// The channel the app listens on (pipe.hpp).
 inline constexpr const char* kChannel = "akriti-ai";
 
 }  // namespace ak::ai

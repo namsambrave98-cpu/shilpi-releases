@@ -26,6 +26,7 @@ add_library(akriti_core
   src/materials.cpp
   src/tessellate.cpp
   src/commands.cpp
+  src/cursor.cpp
   src/builtin_commands.cpp
   src/io.cpp
   src/io_3dm.cpp

@@ -84,7 +84,7 @@ std::optional<Vec3> hitObject(const render::SceneCache& cache, const render::Ray
 }
 
 SnapResult snap(const Document& doc, const render::SceneCache& cache, const render::Camera& cam, double px, double py,
-                double w, double h, const SnapSettings& s, const std::optional<Vec3>& lastPoint) {
+                double w, double h, const SnapSettings& s) {
   SnapResult r;
   Plane cp = cam.cplane();
   render::Ray ray = cam.rayAt(px, py, w, h);
@@ -108,10 +108,10 @@ SnapResult snap(const Document& doc, const render::SceneCache& cache, const rend
     if (d < reach) cands.push_back({d, p, kind, sx, sy});
   };
 
-  if (s.enabled && s.osnap) {
+  if (s.osnap) {
     for (auto& [id, e] : cache.entries()) {
       auto o = doc.get(id);
-      if (!o || !doc.isVisible(*o) || !e.mesh) continue;
+      if (!o || !doc.isVisible(*o) || !e.mesh || (s.skip && s.skip->count(id))) continue;
       // Quick reject: skip objects whose box is far from the cursor on screen.
       const auto& m = *e.mesh;
       if (s.end || s.point)
@@ -157,23 +157,6 @@ SnapResult snap(const Document& doc, const render::SceneCache& cache, const rend
     break;
   }
 
-  if (!r.snapped) {
-    Vec3 p = onPlane;
-    if (s.grid && s.gridStep > 0) {
-      Vec3 d = p - cp.origin;
-      double u = std::round(d.dot(cp.xAxis) / s.gridStep) * s.gridStep;
-      double v = std::round(d.dot(cp.yAxis) / s.gridStep) * s.gridStep;
-      p = cp.toWorld(u, v);
-      r.kind = "Grid";
-    }
-    if (s.ortho && lastPoint) {
-      Vec3 d = p - *lastPoint;
-      double du = d.dot(cp.xAxis), dv = d.dot(cp.yAxis);
-      p = std::abs(du) >= std::abs(dv) ? *lastPoint + cp.xAxis * du : *lastPoint + cp.yAxis * dv;
-      r.kind = "Ortho";
-    }
-    r.point = p;
-  }
   return r;
 }
 

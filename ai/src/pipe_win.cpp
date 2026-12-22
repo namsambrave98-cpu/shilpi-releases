@@ -1,5 +1,5 @@
 #if defined(_WIN32)
-#include <akriti/ai/link.hpp>
+#include <akriti/ai/pipe.hpp>
 
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -17,7 +17,7 @@
 #include <thread>
 #include <vector>
 
-namespace ak::link {
+namespace ak::pipe {
 
 namespace {
 
@@ -411,5 +411,5 @@ Client::Got Client::receive(std::string& line, int timeoutMs) {
 
 void Client::close() { SetEvent(impl_->stop.h); }
 
-}  // namespace ak::link
+}  // namespace ak::pipe
 #endif
