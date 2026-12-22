@@ -154,7 +154,8 @@ struct Entity {
   std::string space;                                 // "" = model, else the layout it lies on
   std::string raw;                                   // Text and MText from a file: with its formatting codes
   std::string handle;                                // from a DWG or DXF, so saving keeps what Akriti doesn't show
-  // Viewport: v[0] centre on paper, sx by sy its size, v[1] model point in the middle, patternScale paper mm per unit,
+  // Viewport: loops[0] its outline when it is no rectangle, as fractions of sx and sy from the centre;
+  //   v[0] centre on paper, sx by sy its size, v[1] model point in the middle, patternScale paper mm per unit,
   //   rotation how far the model is turned in it, closed = its view is locked.
   // Image: v = lower left, lower right and upper left corner of the whole picture, text = its file,
   //   loops[0] the part shown, as fractions of the width and height.

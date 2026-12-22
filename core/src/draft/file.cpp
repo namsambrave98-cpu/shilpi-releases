@@ -1,4 +1,5 @@
 #include <akriti/draft/file.hpp>
+#include <akriti/draft/geom2d.hpp>
 
 #include <akriti/draft/dims.hpp>
 #include <akriti/draft/display.hpp>
@@ -469,8 +470,12 @@ Page drawPage(const MemDb& db, const PlotJob& j, Files& files) {
   std::string& o = pg.ops;
   auto n = [&](double v) { char b[32]; int k = std::snprintf(b, sizeof b, "%.2f", v); while (k > 1 && b[k - 1] == '0') --k; if (b[k - 1] == '.') --k; o.append(b, std::size_t(k)); o += ' '; };
   // `mm` paper millimetres per unit, `from` the drawing point at paper point `to`.
-  auto part = [&](const std::string& space, P2 from, P2 to, double mm, const Box2& clip, double unit, const std::vector<std::string>& frozen, double turn = 0) {
+  auto part = [&](const std::string& space, P2 from, P2 to, double mm, const Box2& clip, double unit, const std::vector<std::string>& frozen, double turn = 0, const std::vector<P2>& outline = {}) {
     o += "q ";
+    if (!outline.empty()) {
+      for (std::size_t i = 0; i < outline.size(); ++i) { n(outline[i].x * kPt); n(outline[i].y * kPt); o += i ? "l " : "m "; }
+      o += "h W n\n";
+    }
     n(clip.lo.x * kPt); n(clip.lo.y * kPt); n((clip.hi.x - clip.lo.x) * kPt); n((clip.hi.y - clip.lo.y) * kPt);
     o += "re W n 1 J 1 j\n";
     const Xform R = Xform::rotate({}, turn), back = Xform::rotate({}, -turn);
@@ -551,7 +556,9 @@ Page drawPage(const MemDb& db, const PlotJob& j, Files& files) {
       const Entity& e = *db.get(i);
       if (e.type != EType::Viewport || e.v.size() < 2 || !(e.patternScale > 0) || !db.visible(i)) continue;
       P2 h = P2{e.sx / 2, e.sy / 2} * j.unit, c = (e.p() - P2{j.ox, j.oy}) * j.unit;
-      part("", e.p(1), c, e.patternScale * j.unit, {c - h, c + h}, j.unit, frozenIn(e), e.rotation);
+      std::vector<P2> edge;
+      if (!e.loops.empty()) for (P2 q : viewportOutline(e)) edge.push_back((q - P2{j.ox, j.oy}) * j.unit);
+      part("", e.p(1), c, e.patternScale * j.unit, {c - h, c + h}, j.unit, frozenIn(e), e.rotation, edge);
     }
     part(j.space, {j.ox, j.oy}, {0, 0}, j.unit, {{0, 0}, {j.width, j.height}}, j.unit, {});
     return pg;

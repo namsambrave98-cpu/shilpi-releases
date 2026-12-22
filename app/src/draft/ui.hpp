@@ -34,7 +34,7 @@ struct DraftView {
 };
 
 // A sheet as it is drawn: the paper, each viewport, the white rectangle.
-struct SheetScene { Scene paper; std::map<draft::Id, Scene> ports; Batch sheet; std::string key; };
+struct SheetScene { Scene paper; std::map<draft::Id, Scene> ports; std::map<draft::Id, std::pair<Batch, std::uint64_t>> edges; Batch sheet; std::string key; };
 
 struct Drawing {
   explicit Drawing(std::function<void(const std::string&)> print) : session(db, std::move(print)) {}

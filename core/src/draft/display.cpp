@@ -446,9 +446,8 @@ struct Draw {
       case EType::Image: image(e); break;
       case EType::Viewport: {
         if (o.plotting) break;
-        P2 c = e.p(), h{e.sx / 2, e.sy / 2};
-        P2 q[] = {c - h, {c.x + h.x, c.y - h.y}, c + h, {c.x - h.x, c.y + h.y}};
-        for (int i = 0; i < 4; ++i) line(q[i], q[(i + 1) % 4]);
+        const auto q = viewportOutline(e);
+        for (std::size_t i = 0; i < q.size(); ++i) line(q[i], q[(i + 1) % q.size()]);
         break;
       }
       default: break;

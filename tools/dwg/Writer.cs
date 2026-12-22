@@ -245,6 +245,7 @@ sealed class Writer {
   }
 
   // Makes a space hold exactly the records given: unchanged objects stay, changed ones are replaced.
+  readonly List<Entity> dropped = new();                   // outlines of viewports that went away
   void Space(BlockRecord b, List<Rec> want, string name) {
     var reader = new Reader(doc);
     var have = new Dictionary<string, (Entity e, Rec r)>();
@@ -273,7 +274,9 @@ sealed class Writer {
       foreach (var extra in pending) { Put(b, extra); }
       pending.Clear();
     }
-    foreach (var (h, (e, _)) in have) if (!keep.Contains(h)) b.Entities.Remove(e);
+    foreach (var (h, (e, _)) in have) if (!keep.Contains(h)) { if (e is Viewport { Boundary: { } edge }) dropped.Add(edge); b.Entities.Remove(e); }
+    foreach (var e in dropped) try { b.Entities.Remove(e); } catch (Exception) { }
+    dropped.Clear();
     // Draw order: only written when it differs from the order in the file.
     var natural = b.Entities.Select((e, i) => (e, i)).ToDictionary(x => x.e, x => x.i);
     bool sorted = true;
@@ -503,6 +506,17 @@ sealed class Writer {
         p.TwistAngle = tw;
         p.ViewCenter = tw == 0 ? new XY(cx, cy) : new XY(cx * Math.Cos(tw) - cy * Math.Sin(tw), cx * Math.Sin(tw) + cy * Math.Cos(tw));
         p.Status = r.I("cl") != 0 ? p.Status | ViewportStatusFlags.ViewportZoomLocking : p.Status & ~ViewportStatusFlags.ViewportZoomLocking;
+        Entity was = p.Boundary;
+        var now = r.Loops.Count > 0 ? T.Verts(r.Loops[0]) : null;
+        bool same = was != null && now != null && old != null && new Reader(doc).Record(p, "x") is { Loops.Count: > 0 } had && T.Alike(had.Loops[0], r.Loops[0], "v");
+        if (was != null && !same) { dropped.Add(was); p.Boundary = null; p.Status &= ~ViewportStatusFlags.NonRectangularClipping; }
+        if (now != null && now.Length > 2 && !same) {
+          var line = new LwPolyline { IsClosed = true };
+          foreach (var q in now) line.Vertices.Add(new LwPolyline.Vertex(new XY(v[0][0] + q[0] * p.Width, v[0][1] + q[1] * p.Height)));
+          p.Boundary = line;
+          p.Status |= ViewportStatusFlags.NonRectangularClipping;
+          pending.Add(line);
+        }
         var off = r.S("tx") == "" ? Array.Empty<string>() : r.S("tx").Split('\n');
         var has = p.FrozenLayers.Where(l => l != null).Select(l => l.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
         if (!has.SetEquals(off)) { p.FrozenLayers.Clear(); foreach (var n in off) if (doc.Layers.TryGetValue(n, out var l)) p.FrozenLayers.Add(l); }

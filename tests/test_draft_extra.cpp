@@ -336,3 +336,59 @@ TEST_CASE("draft PDF pages: names, placing over and as objects") {
   REQUIRE(readDrawing(writeDrawing(r.db), back, why));
   CHECK(back.tables().block("plan")->path == "plan.pdf|2");
 }
+
+TEST_CASE("draft VPCLIP: a viewport of any outline") {
+  Rig r;
+  Tables t = r.db.tables();
+  t.layouts = {LayoutDef{}};
+  r.db.setTables(t);
+  r("LINE 0,0 100,0 ;")("LINE 50,-50 50,50 ;");
+  r.db.space = r.db.tables().layouts[0].name;
+  r("MVIEW 0,0 200,100");
+  auto shows = [&](P2 p) { auto e = r.all(EType::Viewport)[0]; return e.p(1) + (p - e.p()) / e.patternScale; };
+  const P2 was = shows({120, 60});
+  r("CIRCLE 120,60 30")("VPCLIP 150,60");
+  auto v = r.all(EType::Viewport)[0];
+  REQUIRE(v.loops.size() == 1);
+  CHECK(r.of(EType::Circle) == 0);
+  NEAR(v.sx, 60);
+  NEAR(v.p().x, 120);
+  NEAR(shows({120, 60}).x, was.x);                         // the model did not move
+  NEAR(shows({120, 60}).y, was.y);
+  for (P2 p : viewportOutline(v)) NEAR(dist(p, {120, 60}), 30);
+  MemDb back;
+  std::string why;
+  REQUIRE(readDrawing(writeDrawing(r.db), back, why));
+  bool kept = false;
+  for (Id i : back.orderOf(r.db.space)) kept |= back.get(i)->loops.size() == 1;
+  CHECK(kept);
+  r("VPCLIP D");
+  CHECK(r.all(EType::Viewport)[0].loops.empty());
+  r("VPCLIP P 100,40 140,40 140,60 120,60 120,80 100,80 ;");
+  v = r.all(EType::Viewport)[0];
+  REQUIRE(v.loops.size() == 1);
+  CHECK(v.loops[0].size() == 6);
+  auto g = grips(v);
+  REQUIRE(g.size() == 7);
+  moveGrip(v, 1, {80, 40});
+  NEAR(v.sx, 60);
+  NEAR(viewportOutline(v)[0].x, 80);
+  Entity turned = v;
+  transform(turned, Xform::rotate({100, 60}, kPi / 2));
+  NEAR(turned.sx, v.sy);
+  NEAR(turned.p(1).x, v.p(1).x);
+  r("MOVE L ; 0,0 10,0");
+  NEAR(r.all(EType::Viewport)[0].p().x, 130);
+  PlotJob j;
+  j.space = r.db.space;
+  CHECK(!plotPdf(r.db, j).empty());
+  r("VPCLIP P 100,40 140,40 ;");
+  CHECK(r.said("no area"));
+  r("LINE 0,-50 10,-50 ;")("VPCLIP 5,-50");
+  CHECK(r.said("Pick a closed shape"));
+  r("MVIEW 300,0 400,50");
+  CHECK(r.of(EType::Viewport) == 2);
+  r("CIRCLE 350,25 20")("VPCLIP 300,20 370,25");
+  CHECK(r.all(EType::Viewport)[1].loops.size() == 1);
+  CHECK(r.of(EType::Circle) == 0);
+}

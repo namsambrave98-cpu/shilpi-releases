@@ -471,7 +471,7 @@ void DraftUi::mouse(bool hovered) {
       const P2 q = sv.center + P2{double(io.MousePos.x - areaPos_.x - areaSize_.x / 2), -double(io.MousePos.y - areaPos_.y - areaSize_.y / 2)} * sv.pixel;
       for (Id i : d().db.orderOf(sheet)) {
         auto* e = d().db.get(i);
-        if (e->type == EType::Viewport && std::fabs(q.x - e->p().x) < e->sx / 2 && std::fabs(q.y - e->p().y) < e->sy / 2) { enterPort(i); return; }
+        if (e->type == EType::Viewport && insidePolygon(viewportOutline(*e), q)) { enterPort(i); return; }
       }
       if (ImGui::IsMouseDoubleClicked(0)) { leavePort(); print("Command: PSPACE"); }
       return;
@@ -493,7 +493,7 @@ void DraftUi::mouse(bool hovered) {
     if (!d().db.space.empty())                              // inside a viewport: work on the model through it
       for (Id k : d().db.order()) {
         auto* e = d().db.get(k);
-        if (e->type != EType::Viewport || std::fabs(raw_.x - e->p().x) > e->sx / 2 || std::fabs(raw_.y - e->p().y) > e->sy / 2) continue;
+        if (e->type != EType::Viewport || !insidePolygon(viewportOutline(*e), raw_)) continue;
         windowing_ = false;
         enterPort(k);
         print("Command: MSPACE");
@@ -686,7 +686,7 @@ void DraftUi::drawSheet(Canvas& c, SheetScene& sc, const std::string& name, cons
   paper.background = 0xFFFFFF;
   paper.pixelsPerMm = 1 / (v.pixel * (l ? l->unit : 1));
   sc.paper.update(c, db, name, v, W, H, paper, false);
-  struct Port { Id id; Placement at; };
+  struct Port { Id id; Placement at; bool shaped; };
   std::vector<Port> ports;
   for (Id i : db.orderOf(name)) {
     const Entity& e = *db.get(i);
@@ -708,7 +708,18 @@ void DraftUi::drawSheet(Canvas& c, SheetScene& sc, const std::string& name, cons
     ms.ltscale = 1 / e.patternScale;
     ms.frozen = frozenIn(e);
     sc.ports[i].update(c, db, "", p, W, H, ms, false);
-    ports.push_back({i, p});
+    if (!e.loops.empty()) {
+      auto& edge = sc.edges[i];
+      if (edge.second != db.rev(i)) {
+        edge.second = db.rev(i);
+        std::vector<P2> q = viewportOutline(e);
+        for (P2& a : q) a = a - o;
+        std::vector<Piece> ps;
+        for (auto& f : fillPieces({q}, false)) ps.push_back({float(f[0].x), float(f[0].y), float(f[1].x), float(f[1].y), float(f[2].x), float(f[2].y), float(f[3].x), float(f[3].y), 0xFFFFFFFF, 0});
+        c.upload(edge.first, ps, o);
+      }
+    }
+    ports.push_back({i, p, !e.loops.empty()});
   }
   c.begin(W, H, frame ? 0x5B6169 : 0xFFFFFF);
   if (l && frame) {
@@ -725,7 +736,11 @@ void DraftUi::drawSheet(Canvas& c, SheetScene& sc, const std::string& name, cons
     }
     c.draw(sc.sheet, v);
   }
-  for (auto& p : ports) c.draw(sc.ports[p.id].batch(), p.at, ink);
+  for (auto& p : ports) {
+    if (p.shaped) c.within(sc.edges[p.id].first, v);
+    c.draw(sc.ports[p.id].batch(), p.at, ink);
+    if (p.shaped) c.within();
+  }
   c.draw(sc.paper.batch(), v, ink);
 }
 

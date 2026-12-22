@@ -347,6 +347,12 @@ double pickDistance(const Entity& e, const Tables& t, P2 p, double limit) {
     for (std::size_t i = 0; i < q.size(); ++i) d = std::min(d, distanceTo(makeLine(q[i], q[(i + 1) % q.size()]), p));
     return d;
   }
+  if (e.type == EType::Viewport && !e.loops.empty()) {
+    auto q = viewportOutline(e);
+    double d = 1e300;
+    for (std::size_t i = 0; i < q.size(); ++i) d = std::min(d, distanceTo(makeLine(q[i], q[(i + 1) % q.size()]), p));
+    return d;
+  }
   if (e.type == EType::Viewport) {
     double dx = std::fabs(p.x - e.p().x) - e.sx / 2, dy = std::fabs(p.y - e.p().y) - e.sy / 2;
     return dx > 0 || dy > 0 ? std::hypot(std::max(dx, 0.0), std::max(dy, 0.0)) : std::min(-dx, -dy);

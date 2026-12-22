@@ -652,7 +652,7 @@ void DraftUi::ribbon(ImVec2 pos, ImVec2 size) {
   };
   static const std::vector<Panel> layout{
       {"Layout", {{"NEW", "New sheet", "LAYOUT New", {}}, {"LAYOUT", "Page setup", "PAGESETUP", {}}}, {{"COPY", "Copy sheet", "LAYOUT Copy", {}}, {"TEXTEDIT", "Rename sheet", "LAYOUT Rename", {}}, {"ERASE", "Delete sheet", "LAYOUT Delete", {}}}, true},
-      {"Viewports", {{"VPORTS", "Rectangle", "MVIEW", {}}}, {{"LAYOUT", "Several at once", "VIEWPORTS", {}}, {"SCALE", "Scale", "VPSCALE", {}}, {"PAN", "View through", "VPVIEW", {}}, {"ZOOMWIN", "Work in the model", "MSPACE", {}}, {"LAYOUT", "Back to the sheet", "PSPACE", {}}}, true},
+      {"Viewports", {{"VPORTS", "Rectangle", "MVIEW", {}}}, {{"LAYOUT", "Several at once", "VIEWPORTS", {}}, {"SCALE", "Scale", "VPSCALE", {}}, {"PAN", "View through", "VPVIEW", {}}, {"XCLIP", "Any outline", "VPCLIP", {}}, {"ZOOMWIN", "Work in the model", "MSPACE", {}}, {"LAYOUT", "Back to the sheet", "PSPACE", {}}}, true},
       {"Output", {{"PLOT", "Plot", "PLOT", {}}}, {}},
   };
   static const std::vector<Panel> view{

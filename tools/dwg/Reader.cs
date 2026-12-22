@@ -196,7 +196,42 @@ sealed class Reader {
     return list;
   }
 
+  // The outline of a viewport that is no rectangle: another object on the sheet, which is not shown on its own.
+  HashSet<Entity> edges;
+  public bool IsEdge(Entity e) {
+    if (edges == null) {
+      edges = new();
+      foreach (var l in Layouts()) foreach (var v in l.AssociatedBlock.Entities.OfType<Viewport>()) if (v.Boundary != null) edges.Add(v.Boundary);
+    }
+    return edges.Contains(e);
+  }
+  static List<double[]> Edge(Viewport v) {
+    if (v.Boundary == null) return null;
+    var q = new List<double[]>();
+    switch (v.Boundary) {
+      case Circle c when c is not Arc: for (int i = 0; i < 96; ++i) q.Add(new[] { c.Center.X + c.Radius * Math.Cos(i * Math.PI / 48), c.Center.Y + c.Radius * Math.Sin(i * Math.PI / 48) }); break;
+      case Ellipse c: for (int i = 0; i < 96; ++i) { double t = i * Math.PI / 48, a = Math.Cos(t), b = Math.Sin(t) * c.RadiusRatio; var m = c.MajorAxisEndPoint; q.Add(new[] { c.Center.X + a * m.X - b * m.Y, c.Center.Y + a * m.Y + b * m.X }); } break;
+      case Spline c: try { foreach (var p in c.PolygonalVertexes(200)) q.Add(new[] { p.X, p.Y }); } catch (Exception) { return null; } break;
+      case LwPolyline p:
+        for (int i = 0; i < p.Vertices.Count; ++i) {
+          var a = p.Vertices[i]; var b = p.Vertices[(i + 1) % p.Vertices.Count];
+          q.Add(new[] { a.Location.X, a.Location.Y });
+          if (Math.Abs(a.Bulge) < 1e-9) continue;
+          double w = 4 * Math.Atan(a.Bulge), dx = b.Location.X - a.Location.X, dy = b.Location.Y - a.Location.Y, h = (1 - a.Bulge * a.Bulge) / (4 * a.Bulge), cx = a.Location.X + dx / 2 - dy * h, cy = a.Location.Y + dy / 2 + dx * h;
+          double a0 = Math.Atan2(a.Location.Y - cy, a.Location.X - cx), r = Math.Sqrt((a.Location.X - cx) * (a.Location.X - cx) + (a.Location.Y - cy) * (a.Location.Y - cy));
+          int n = Math.Max(2, (int)Math.Ceiling(Math.Abs(w) / 0.0655));
+          for (int k = 1; k < n; ++k) q.Add(new[] { cx + r * Math.Cos(a0 + w * k / n), cy + r * Math.Sin(a0 + w * k / n) });
+        }
+        break;
+      case Polyline2D p: foreach (var a in p.Vertices) q.Add(new[] { a.Location.X, a.Location.Y }); break;
+      default: return null;
+    }
+    if (q.Count > 3 && Math.Abs(q[0][0] - q[^1][0]) + Math.Abs(q[0][1] - q[^1][1]) < 1e-9) q.RemoveAt(q.Count - 1);
+    return q;
+  }
+
   public Rec Record(Entity e, string space) {
+    if (space != "" && IsEdge(e)) return null;
     if (e.IsInvisible) return null;
     Rec r;
     try { r = Convert(e); } catch (Exception x) { r = null; if (Environment.GetEnvironmentVariable("AKRITI_DWG_TRACE") != null) Console.Error.WriteLine(e.Handle.ToString("X") + " " + x); }
@@ -312,6 +347,7 @@ sealed class Reader {
           r.Pts(new[] { P(v.Center), new[] { v.ViewTarget.X + v.ViewCenter.X * c - v.ViewCenter.Y * s, v.ViewTarget.Y + v.ViewCenter.X * s + v.ViewCenter.Y * c } }).Set("ro", v.TwistAngle);
         }
         if (v.Status.HasFlag(ViewportStatusFlags.ViewportZoomLocking)) r.Set("cl", 1);
+        if (Edge(v) is { Count: > 2 } edge) r.Loops.Add(T.Join(edge.Select(q => new[] { (q[0] - v.Center.X) / v.Width, (q[1] - v.Center.Y) / v.Height })));
         return r;
       }
       case RasterImage im: {

@@ -1,5 +1,6 @@
 // Sheets, viewports and tables.
 #include <akriti/draft/engine.hpp>
+#include <akriti/draft/geom2d.hpp>
 #include <akriti/draft/text.hpp>
 
 #include <algorithm>
@@ -128,6 +129,48 @@ Task<> cmdVpscale(Session& s) {
   e.patternScale = k;
   s.db.set(i, e);
 }
+// Give a viewport any outline: a drawn shape or points on the sheet.
+Task<> cmdVpclip(Session& s) {
+  Id i = co_await pickPort(s);
+  if (!i) co_return;
+  const bool had = !s.db.get(i)->loops.empty();
+  std::vector<std::string> keys{"Polygonal"};
+  if (had) keys.push_back("Delete");
+  Reply r;
+  for (;;) {
+    r = co_await s.askEntity("Select clipping object", keys, false, "Polygonal");
+    if (r.id != i || !i) break;
+    s.print("That is the viewport itself. Pick the shape to cut it to.");
+  }
+  Entity e = *s.db.get(i);
+  if (r.key("Delete")) {
+    e.loops.clear();
+    s.db.set(i, e);
+    co_return;
+  }
+  std::vector<P2> q;
+  if (r.id) {
+    const Entity c = *s.db.get(r.id);
+    if (!(c.type == EType::Circle || ((c.type == EType::Polyline || c.type == EType::Ellipse || c.type == EType::Spline) && isClosed(c)))) throw Fail("Pick a closed shape: a polyline, circle, ellipse or spline.");
+    Box2 b = bounds(c);
+    q = flatten(c, dist(b.lo, b.hi) / 2000);
+    if (q.size() > 1 && dist(q.front(), q.back()) < 1e-9) q.pop_back();
+  } else {
+    if (r.kind != Reply::Enter && !r.key("Polygonal")) co_return;
+    Reply p = co_await s.askPoint("Specify start point");
+    while (p.kind == Reply::Point) {
+      q.push_back(p.p);
+      p = co_await s.askPoint("Specify next point", {"Undo"}, q.back(), [q](P2 c, Ents& out) { auto l = q; l.push_back(c); out.push_back(makePolyline(l, true)); });
+      if (p.key("Undo") && q.size() > 1) { q.pop_back(); p.kind = Reply::Point; p.p = q.back(); q.pop_back(); }
+    }
+  }
+  double area = 0;
+  for (std::size_t k = 0; k < q.size(); ++k) area += q[k].cross(q[(k + 1) % q.size()]);
+  if (q.size() < 3 || std::fabs(area) < 1e-9) throw Fail("The outline has no area.");
+  setViewportOutline(e, q);
+  s.db.set(i, e);
+  if (r.id) s.db.erase(r.id);                             // it became the edge
+}
 // Slide what a viewport shows.
 Task<> cmdVpview(Session& s) {
   Id i = co_await pickPort(s);
@@ -254,6 +297,7 @@ void registerLayout(Commands& c) {
   add("PAGESETUP", {}, "Paper size and plot colours of a sheet", ask("pagesetup"), false);
   add("MVIEW", {"MV", "-VPORTS", "VPORTS"}, "A window on a sheet that shows the model", cmdMview);
   add("VPSCALE", {}, "Scale of a viewport", cmdVpscale);
+  add("VPCLIP", {}, "Give a viewport any outline", cmdVpclip);
   add("VPVIEW", {}, "Slide the model behind a viewport", cmdVpview);
   add("MODEL", {}, "Go to the model", cmdModel, false);
   add("-TABLE", {}, "Lines and text in rows and columns", cmdTable);

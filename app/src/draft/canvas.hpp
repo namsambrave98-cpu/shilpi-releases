@@ -57,6 +57,8 @@ class Canvas {
   void forgetPictures();                                // read the files again next time
   void begin(int w, int h, std::uint32_t background);   // 0xRRGGBB
   void draw(const Batch& b, const Placement& at, const Ink& ink = {});
+  void within(const Batch& area, const Placement& at);  // from here on only draw inside these pieces
+  void within() { inside_ = 0; }
   void end();
   WGPUTextureView view() const { return resolveView_; }
 
@@ -65,20 +67,21 @@ class Canvas {
   const Tex& texture(const std::string& file);
   void resize(int w, int h);
   render::Gpu& gpu_;
-  WGPURenderPipeline pipe_ = nullptr, picPipe_ = nullptr;
+  WGPURenderPipeline pipe_[3] = {}, picPipe_[2] = {};   // everywhere, inside an area, the area itself
   WGPUBindGroupLayout picLayout_ = nullptr;
   WGPUSampler sampler_ = nullptr;
   std::unordered_map<std::string, Tex> textures_;
   WGPUBindGroupLayout layout_ = nullptr;
   WGPUBindGroup group_ = nullptr;
   WGPUBuffer uniforms_ = nullptr;
-  WGPUTexture color_ = nullptr, resolve_ = nullptr;
-  WGPUTextureView colorView_ = nullptr, resolveView_ = nullptr;
+  WGPUTexture color_ = nullptr, resolve_ = nullptr, areas_ = nullptr;
+  WGPUTextureView colorView_ = nullptr, resolveView_ = nullptr, areasView_ = nullptr;
   int w_ = 0, h_ = 0;
   // What this frame shows. The picture is only drawn again when that differs from the last one.
-  struct Call { const Batch* b; std::uint64_t version; Placement at; Ink ink; bool operator==(const Call&) const = default; };
+  struct Call { const Batch* b; std::uint64_t version; Placement at; Ink ink; std::uint32_t inside; bool area; bool operator==(const Call&) const = default; };
   std::vector<Call> calls_, shown_;
   std::uint32_t background_ = 0, shownBackground_ = 0;
+  std::uint32_t inside_ = 0, areaCount_ = 0;
   bool fresh_ = true;
   std::uint64_t versions_ = 0;
 };
