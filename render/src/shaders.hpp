@@ -12,6 +12,8 @@ struct Frame {
   camTarget : vec4<f32>,  // camera target (mm); world = local + offset + target
   sunViewProj : mat4x4<f32>,
   shadow    : vec4<f32>,  // x: on, y: shadow map texel (mm)
+  clip      : array<vec4<f32>, 4>,  // clipping planes: xyz normal, w its offset from the camera target
+  clipInfo  : vec4<f32>,  // x: how many clipping planes
 };
 struct Obj {
   offset    : vec4<f32>,  // object local origin minus camera target (mm)
@@ -32,7 +34,17 @@ struct MeshOut {
   @location(0) normal : vec3<f32>,
   @location(1) @interpolate(flat) face : u32,
   @location(2) world : vec3<f32>,
+  @location(3) rel : vec3<f32>,   // position relative to the camera target, for clipping
 };
+
+// Is a point (relative to the camera target) on the cut-away side of a clipping plane?
+fn isClipped(rel : vec3<f32>) -> bool {
+  let n = u32(frame.clipInfo.x);
+  for (var k = 0u; k < n; k = k + 1u) {
+    if (dot(frame.clip[k].xyz, rel) > frame.clip[k].w + 0.001) { return true; }
+  }
+  return false;
+}
 
 @vertex fn vs_mesh(@location(0) p : vec3<f32>, @location(1) n : vec3<f32>, @location(2) face : u32) -> MeshOut {
   var o : MeshOut;
@@ -40,6 +52,7 @@ struct MeshOut {
   o.normal = n;
   o.face = face;
   o.world = p + obj.offset.xyz + frame.camTarget.xyz;
+  o.rel = p + obj.offset.xyz;
   return o;
 }
 
@@ -48,6 +61,7 @@ struct MeshOut {
 }
 
 @fragment fn fs_mesh(i : MeshOut, @builtin(front_facing) front : bool) -> @location(0) vec4<f32> {
+  if (isClipped(i.rel)) { discard; }
   // How fast the normal turns per mm across the screen: a curvature estimate (1 / radius) for analysis.
   let curv = max(length(dpdx(i.normal)) / max(length(dpdx(i.world)), 1e-6),
                  length(dpdy(i.normal)) / max(length(dpdy(i.world)), 1e-6));
@@ -196,6 +210,7 @@ fn toLinear(c : vec3<f32>) -> vec3<f32> { return pow(c, vec3<f32>(2.2)); }
 @group(2) @binding(1) var imageSampler : sampler;
 
 @fragment fn fs_render(i : MeshOut, @builtin(front_facing) front : bool) -> @location(0) vec4<f32> {
+  if (isClipped(i.rel)) { discard; }
   // Image texture from three sides (sampled first, in uniform control flow).
   let ts = max(obj.tex.y, 0.001);
   let tq = i.world / ts;
@@ -281,24 +296,29 @@ fn toLinear(c : vec3<f32>) -> vec3<f32> { return pow(c, vec3<f32>(2.2)); }
 struct LineOut {
   @builtin(position) pos : vec4<f32>,
   @location(0) @interpolate(flat) edge : u32,
+  @location(1) rel : vec3<f32>,
 };
 
 @vertex fn vs_edge(@location(0) p : vec3<f32>, @location(1) edge : u32) -> LineOut {
   var o : LineOut;
   o.pos = frame.viewProj * vec4<f32>(p + obj.offset.xyz, 1.0);
   o.edge = edge;
+  o.rel = p + obj.offset.xyz;
   return o;
 }
 
 @fragment fn fs_edge(i : LineOut) -> @location(0) vec4<f32> {
+  if (isClipped(i.rel)) { discard; }
   return obj.edgeColor;
 }
 
 @fragment fn fs_mesh_pick(i : MeshOut) -> @location(0) vec2<u32> {
+  if (isClipped(i.rel)) { discard; }
   return vec2<u32>(obj.ids.x, i.face);
 }
 
 @fragment fn fs_edge_pick(i : LineOut) -> @location(0) vec2<u32> {
+  if (isClipped(i.rel)) { discard; }
   return vec2<u32>(obj.ids.x, i.edge | 0x80000000u);
 }
 

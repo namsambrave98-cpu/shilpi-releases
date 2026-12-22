@@ -2,6 +2,7 @@
 // already know (Box, ExtrudeCrv, BooleanDifference, FilletEdge ...) because
 // typed commands are muscle memory; the implementation is Akriti's own.
 #include <akriti/commands.hpp>
+#include <akriti/clipping.hpp>
 #include <akriti/bim.hpp>
 #include <akriti/drafting.hpp>
 #include <akriti/geometry.hpp>
@@ -702,8 +703,21 @@ void registerBuiltinCommands(CommandRegistry& r) {
     add(r, inPlace("Untrim", "Remove every trim of a surface (back to its full underlying surface)", srf::untrim));
     add(r, inPlace("ShrinkTrimmedSrf", "Shrink a trimmed surface's underlying surface to its trims", srf::shrinkTrimmedSrf));
     {
-      auto f = inPlace("Flip", "Reverse the normal direction of surfaces", srf::flip);
-      f.inputs[0].filter = hasFaces;
+      auto f = inPlace("Flip", "Reverse the normal direction of surfaces (or the side a clipping plane cuts)", srf::flip);
+      f.inputs[0].filter = [](const Object& o) { return hasFaces(o) || clip::isClippingPlane(o); };
+      f.run = [](CommandContext& c) {
+        for (auto id : c.objects(0)) {
+          Object o = *c.doc().get(id);
+          if (clip::isClippingPlane(o)) {
+            o.shape = o.shape.Reversed();
+          } else {
+            o.shape = srf::flip(o.shape);
+            o.names = nameFresh(o.shape, nextTag("edit"));
+          }
+          c.doc().replace(id, o);
+          c.created.push_back(id);
+        }
+      };
       add(r, f);
     }
     add(r, {"ExtendSrf", {}, "Lengthen a surface past the edge nearest a point (removes trims)", "Surface",
@@ -1724,6 +1738,7 @@ void registerBuiltinCommands(CommandRegistry& r) {
   registerCleanupCommands(r);
   registerVisibilityCommands(r);
   registerHoleCommands(r);
+  registerClippingCommands(r);
 }
 
 }  // namespace ak

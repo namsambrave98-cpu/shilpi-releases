@@ -133,6 +133,7 @@ void registerEverydayCommands(CommandRegistry& reg);   // everyday_commands.cpp
 void registerCleanupCommands(CommandRegistry& reg);    // cleanup_commands.cpp
 void registerVisibilityCommands(CommandRegistry& reg); // visibility_commands.cpp
 void registerHoleCommands(CommandRegistry& reg);       // hole_commands.cpp
+void registerClippingCommands(CommandRegistry& reg);   // clipping_commands.cpp
 
 // Parse "x,y,z", "x,y", "@dx,dy,dz" (relative) or "@dist<angle" (polar, on the cplane).
 std::optional<Vec3> parsePoint(const std::string& text, const Plane& cplane, const std::optional<Vec3>& last);

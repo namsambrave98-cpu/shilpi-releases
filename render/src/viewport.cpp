@@ -8,6 +8,8 @@
 
 #include <wgpu.h>
 
+#include <akriti/clipping.hpp>
+
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -34,6 +36,8 @@ struct FrameUniform {
   float target[4];  // camera target in model mm: shaders add it back for world-fixed textures
   float sunViewProj[16];  // target-relative model to shadow map clip space
   float shadow[4];        // x: shadows on, y: shadow map texel size (mm)
+  float clip[4][4];       // clipping planes: normal, offset from the camera target
+  float clipInfo[4];      // x: how many
 };
 struct ObjectUniform {
   float offset[4];
@@ -45,6 +49,16 @@ struct ObjectUniform {
   float tex[4];     // Rendered: x 1 when an image texture is bound, y its repeat size (mm)
 };
 static_assert(sizeof(ObjectUniform) <= kObjStride);
+
+void fillClips(FrameUniform& fu, const Document& doc, const Camera& cam) {
+  auto planes = clip::active(doc, 4);
+  for (std::size_t k = 0; k < planes.size(); ++k) {
+    const Vec3& n = planes[k].normal;
+    fu.clip[k][0] = float(n.x), fu.clip[k][1] = float(n.y), fu.clip[k][2] = float(n.z);
+    fu.clip[k][3] = float(n.dot(planes[k].origin - cam.target));
+  }
+  fu.clipInfo[0] = float(planes.size());
+}
 
 WGPUBuffer makeBuffer(WGPUDevice d, std::uint64_t size, WGPUBufferUsage usage, const char* label) {
   WGPUBufferDescriptor bd = WGPU_BUFFER_DESCRIPTOR_INIT;
@@ -759,6 +773,7 @@ void ViewportRenderer::render(const Document& doc, const Camera& cam, const Disp
   Vec3 f = cam.forward();
   fu.viewDir[0] = float(f.x), fu.viewDir[1] = float(f.y), fu.viewDir[2] = float(f.z);
   fu.target[0] = float(cam.target.x), fu.target[1] = float(cam.target.y), fu.target[2] = float(cam.target.z);
+  fillClips(fu, doc, cam);
   fu.params[1] = opt.rendered ? 1.0f : 0.0f;
   fu.params[2] = float(opt.analysis);
   fu.params[3] = opt.curvatureRed;
@@ -1015,6 +1030,7 @@ void ViewportRenderer::renderIds(const Document& doc, const Camera& cam) {
   FrameUniform fu{};
   auto vp = cam.viewProjection(double(w_) / h_);
   std::memcpy(fu.viewProj, vp.data(), sizeof fu.viewProj);
+  fillClips(fu, doc, cam);
   wgpuQueueWriteBuffer(gpu_.queue(), frameBuf_, 0, &fu, sizeof fu);
   std::vector<ObjectId> order;
   DisplayOptions opt;

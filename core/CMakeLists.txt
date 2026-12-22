@@ -19,6 +19,8 @@ add_library(akriti_core
   src/visibility_commands.cpp
   src/holes.cpp
   src/hole_commands.cpp
+  src/clipping.cpp
+  src/clipping_commands.cpp
   src/materials.cpp
   src/tessellate.cpp
   src/commands.cpp
