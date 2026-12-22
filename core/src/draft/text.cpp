@@ -175,6 +175,8 @@ std::string squash(std::string s) {
   std::erase_if(s, [](unsigned char c) { return c == ' ' || c == '-' || c == '_'; });
   return s;
 }
+// UTF-8, whatever the font is called; string() can throw on Windows.
+std::string utf8(const std::filesystem::path& p) { auto s = p.u8string(); return std::string(s.begin(), s.end()); }
 // File names (without ending) to paths for every TrueType font on the computer.
 const std::map<std::string, std::filesystem::path>& fontFiles() {
   static const auto files = [] {
@@ -187,8 +189,8 @@ const std::map<std::string, std::filesystem::path>& fontFiles() {
       if (!std::filesystem::is_directory(d, ec)) continue;
       for (std::filesystem::recursive_directory_iterator i(d, std::filesystem::directory_options::skip_permission_denied, ec), e; i != e; i.increment(ec)) {
         if (ec) break;
-        auto x = lower(i->path().extension().string());
-        if (x == ".ttf" || x == ".ttc" || x == ".otf") m.try_emplace(squash(i->path().stem().string()), i->path());
+        auto x = lower(utf8(i->path().extension()));
+        if (x == ".ttf" || x == ".ttc" || x == ".otf") m.try_emplace(squash(utf8(i->path().stem())), i->path());
       }
     }
     return m;
@@ -234,7 +236,7 @@ const Font& fontNamed(const std::string& name) {
 
 std::vector<std::string> fontNames() {
   std::vector<std::string> out{"simplex.shx", "romans.shx", "txt.shx"};
-  for (auto& [k, p] : fontFiles()) out.push_back(p.filename().string());
+  for (auto& [k, p] : fontFiles()) out.push_back(utf8(p.filename()));
   return out;
 }
 

@@ -6,6 +6,7 @@
 #include <akriti/draft/file.hpp>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
@@ -62,6 +63,19 @@ std::optional<std::string> slurp(const fs::path& p) {
   o << f.rdbuf();
   return o.str();
 }
+// fs::copy_file cannot replace a file in MinGW builds, so Windows does it.
+bool copyOver(const fs::path& from, const fs::path& to) {
+#if defined(_WIN32)
+  if (!CopyFileW(from.c_str(), to.c_str(), FALSE)) return false;
+  SetFileAttributesW(to.c_str(), FILE_ATTRIBUTE_NORMAL);   // a copy of a read-only file is ours to change
+  return true;
+#else
+  std::error_code ec;
+  fs::copy_file(from, to, fs::copy_options::overwrite_existing, ec);
+  return !ec;
+#endif
+}
+fs::path remarksOf(fs::path p) { p += ".txt"; return p; }
 // Written beside the target and moved over it, so a failed save never leaves half a file.
 bool spill(const fs::path& p, const std::string& s) {
   fs::path t = p;
@@ -73,8 +87,10 @@ bool spill(const fs::path& p, const std::string& s) {
   }
   std::error_code ec;
   fs::rename(t, p, ec);
-  if (ec) { fs::copy_file(t, p, fs::copy_options::overwrite_existing, ec); std::error_code e2; fs::remove(t, e2); }
-  return !ec;
+  if (!ec) return true;
+  const bool ok = copyOver(t, p);
+  fs::remove(t, ec);
+  return ok;
 }
 
 // Runs the DWG converter that sits next to the program, without a console window.
@@ -147,15 +163,14 @@ bool DraftUi::open(const std::string& path) {
     // The converter works on a private copy, which saving later uses to keep what Akriti does not show.
     copy = scratch(e.c_str());
     std::error_code ec;
-    fs::copy_file(u8(path), copy, fs::copy_options::overwrite_existing, ec);
-    if (ec) { print("Could not read " + path + "."); return false; }
+    if (!copyOver(u8(path), copy)) { print("Could not read " + path + "."); return false; }
     fs::path out = scratch(".akd");
     int r = convert({"read", copy, out});
     if (r < 0) { print("The DWG part of Akriti (akriti-dwg) is missing next to the program."); return false; }
     text = slurp(out);
-    if (auto n = slurp(out.string() + ".txt")) notes = *n;
+    if (auto n = slurp(remarksOf(out))) notes = *n;
     fs::remove(out, ec);
-    fs::remove(out.string() + ".txt", ec);
+    fs::remove(remarksOf(out), ec);
     if (r > 0) text.reset();
   }
   if (!text) { print("Could not open " + str(u8(path).filename()) + ". " + notes); return false; }
@@ -198,15 +213,13 @@ bool DraftUi::saveTo(const std::string& path) {
     if (!d().source.empty()) args.push_back(u8(d().source));
     int r = convert(args);
     std::string notes;
-    if (auto n = slurp(out.string() + ".txt")) notes = *n;
+    if (auto n = slurp(remarksOf(out))) notes = *n;
     fs::remove(in, ec);
-    fs::remove(out.string() + ".txt", ec);
+    fs::remove(remarksOf(out), ec);
     if (r != 0) { print(r < 0 ? "The DWG part of Akriti (akriti-dwg) is missing next to the program." : "Could not save. " + notes); return false; }
     // The version before stays beside it, as other drafting programs do.
-    if (fs::exists(u8(path), ec)) { fs::path bak = u8(path); bak.replace_extension(".bak"); fs::copy_file(u8(path), bak, fs::copy_options::overwrite_existing, ec); }
-    ec.clear();
-    fs::copy_file(out, u8(path), fs::copy_options::overwrite_existing, ec);
-    if (ec) { print("Could not write " + path + ". Is it open in another program?"); std::error_code e2; fs::remove(out, e2); return false; }
+    if (fs::exists(u8(path), ec)) { fs::path bak = u8(path); bak.replace_extension(".bak"); copyOver(u8(path), bak); }
+    if (!copyOver(out, u8(path))) { print("Could not write " + path + ". Is it open in another program?"); std::error_code e2; fs::remove(out, e2); return false; }
     // From now on the saved file is what later saves build on, with its new object numbers.
     if (auto back = [&]() -> std::optional<std::string> {
           fs::path again = scratch(".akd");
@@ -214,7 +227,7 @@ bool DraftUi::saveTo(const std::string& path) {
           auto t = slurp(again);
           std::error_code e2;
           fs::remove(again, e2);
-          fs::remove(again.string() + ".txt", e2);
+          fs::remove(remarksOf(again), e2);
           return t;
         }()) {
       // Only the handles are taken over, in order, when the count agrees.
@@ -267,11 +280,11 @@ void DraftUi::writeBlock() {
   else {
     std::error_code ec;
     fs::path in = scratch(".akd"), out = scratch(e.c_str());
-    if (spill(in, text) && convert({"write", in, out}) == 0) { ec.clear(); fs::copy_file(out, u8(p), fs::copy_options::overwrite_existing, ec); good = !ec; }
+    if (spill(in, text) && convert({"write", in, out}) == 0) good = copyOver(out, u8(p));
     std::error_code e2;
     fs::remove(in, e2);
     fs::remove(out, e2);
-    fs::remove(out.string() + ".txt", e2);
+    fs::remove(remarksOf(out), e2);
   }
   print(good ? std::to_string(q.size()) + " object(s) written to " + str(u8(p).filename()) + "." : "Could not write " + p + ".");
 }
@@ -435,6 +448,14 @@ void DraftUi::autosave() {
 }
 
 void DraftUi::loadPrefs() {
+  // Working copies left by a run that ended badly go after a week.
+  std::error_code ec;
+  std::vector<fs::path> old;
+  for (fs::directory_iterator i(ownFolder() / "work", ec), e; !ec && i != e; i.increment(ec)) {
+    std::error_code e2;
+    if (auto t = fs::last_write_time(i->path(), e2); !e2 && fs::file_time_type::clock::now() - t > std::chrono::hours(24 * 7)) old.push_back(i->path());
+  }
+  for (auto& f : old) fs::remove(f, ec);
   auto t = slurp(ownFolder() / "draft-settings.txt");
   if (!t) return;
   std::istringstream f(*t);

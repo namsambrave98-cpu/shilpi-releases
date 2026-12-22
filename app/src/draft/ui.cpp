@@ -22,7 +22,10 @@ constexpr ImU32 kBar = IM_COL32(38, 43, 51, 255), kPanel = IM_COL32(48, 54, 63, 
                 kDim = IM_COL32(150, 158, 168, 255), kAccent = IM_COL32(86, 170, 255, 255), kHover = IM_COL32(70, 82, 98, 255), kOn = IM_COL32(44, 92, 140, 255);
 const ImGuiWindowFlags kFixed = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoNav;
 
-std::string fileName(const std::string& p) { return std::filesystem::path(p).filename().string(); }
+// Paths are UTF-8 here; Windows would read plain text as the old code page.
+std::filesystem::path u8path(const std::string& s) { return std::filesystem::path(std::u8string(s.begin(), s.end())); }
+std::string fromPath(const std::filesystem::path& p) { auto s = p.u8string(); return std::string(s.begin(), s.end()); }
+std::string fileName(const std::string& p) { return fromPath(u8path(p).filename()); }
 
 struct FixedWindow {
   FixedWindow(const char* id, ImVec2 p, ImVec2 s, ImU32 bg, ImVec2 pad = {0, 0}) {
@@ -943,7 +946,7 @@ void DraftUi::statusBar(ImVec2 p, ImVec2 size) {
 }
 
 bool DraftUi::handles(const std::string& path) {
-  auto e = lower(std::filesystem::path(path).extension().string());
+  auto e = lower(fromPath(u8path(path).extension()));
   return e == ".dwg" || e == ".dxf" || e == ".akd";
 }
 
