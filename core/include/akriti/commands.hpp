@@ -36,6 +36,8 @@ struct InputSpec {
   bool acceptFaces = false;              // Objects: one face of a polysurface or solid may stand for a surface
   bool anyState = false;                 // Objects: hidden and locked objects may be picked too (ShowSelected, UnlockSelected)
   int onObject = -1;                     // Point: a point on the object picked at this input; a click lands on its surface
+  std::function<bool(const std::vector<std::variant<std::monostate, Vec3, double, std::string, std::vector<ObjectId>, std::vector<Vec3>>>&)> when;
+                                         // asked only when this says so, from the answers so far; empty = always
 };
 
 // An edge of an object, used where a command takes curves: "#5.e3" is edge 3
@@ -136,6 +138,8 @@ void registerHoleCommands(CommandRegistry& reg);       // hole_commands.cpp
 void registerClippingCommands(CommandRegistry& reg);   // clipping_commands.cpp
 void registerHistoryCommands(CommandRegistry& reg);    // history.cpp
 void registerNurbsCommands(CommandRegistry& reg);      // nurbs_commands.cpp
+void registerMaterialCommands(CommandRegistry& reg);   // material_commands.cpp
+void registerMappingCommands(CommandRegistry& reg);    // mapping_commands.cpp
 
 // Parse "x,y,z", "x,y", "@dx,dy,dz" (relative) or "@dist<angle" (polar, on the cplane).
 std::optional<Vec3> parsePoint(const std::string& text, const Plane& cplane, const std::optional<Vec3>& last);
@@ -192,6 +196,7 @@ class CommandSession {
  private:
   Status feedToken(const std::string& tok);
   Status advance();
+  void skipUnasked();
   Status execute();
   void say(const std::string& s) { if (print_) print_(s); }
 

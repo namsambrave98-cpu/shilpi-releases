@@ -298,8 +298,14 @@ CommandSession::Status CommandSession::start(const std::string& line) {
   return status_;
 }
 
+// Pass over inputs that the answers so far make pointless (InputSpec::when).
+void CommandSession::skipUnasked() {
+  while (def_ && index_ < def_->inputs.size() && def_->inputs[index_].when && !def_->inputs[index_].when(values_)) ++index_;
+}
+
 CommandSession::Status CommandSession::advance() {
   if (status_ != Status::Collecting) return status_;
+  skipUnasked();
   if (!def_ || index_ >= def_->inputs.size()) return execute();
   return status_;
 }
@@ -316,6 +322,7 @@ CommandSession::Status CommandSession::feedText(const std::string& text) {
 }
 
 CommandSession::Status CommandSession::feedToken(const std::string& tok) {
+  if (status_ == Status::Collecting) skipUnasked();
   auto* in = currentInput();
   if (!in) return status_;
   std::string lt = lower(tok);

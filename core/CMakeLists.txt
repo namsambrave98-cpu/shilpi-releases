@@ -24,6 +24,13 @@ add_library(akriti_core
   src/clipping_commands.cpp
   src/history.cpp
   src/materials.cpp
+  src/material_library.cpp
+  src/material_commands.cpp
+  src/procedural.cpp
+  src/texture_json.cpp
+  src/mapping.cpp
+  src/mapping_commands.cpp
+  src/unwrap.cpp
   src/tessellate.cpp
   src/commands.cpp
   src/builtin_commands.cpp

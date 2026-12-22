@@ -1,5 +1,6 @@
 #include <akriti/document.hpp>
 #include <akriti/geometry.hpp>
+#include <akriti/mapping.hpp>
 
 #include <TopExp_Explorer.hxx>
 #include <TopoDS.hxx>
@@ -114,6 +115,7 @@ ObjectId Document::add(Object obj) {
   if (obj.id == kNoObject || state_.objects.count(obj.id)) obj.id = nextId_++;
   else if (obj.id >= nextId_) nextId_ = obj.id + 1;
   if (!layer(obj.layer)) obj.layer = state_.currentLayer;
+  mapping::follow(obj);
   obj.revision = nextRevision();
   ObjectId id = obj.id;
   state_.objects[id] = std::make_shared<const Object>(std::move(obj));
@@ -133,6 +135,7 @@ void Document::replace(ObjectId id, Object obj) {
   if (!state_.objects.count(id)) throw std::out_of_range("no object " + std::to_string(id));
   AutoTx tx(*this, "Edit");
   obj.id = id;
+  mapping::follow(obj);
   obj.revision = nextRevision();
   state_.objects[id] = std::make_shared<const Object>(std::move(obj));
   touch();
@@ -167,7 +170,7 @@ LayerId Document::addLayer(const std::string& name, Color color) {
   if (auto* l = layerByName(name)) return l->id;
   AutoTx tx(*this, "Add layer");
   LayerId id = nextLayerId_++;
-  state_.layers.push_back(Layer{id, name, color, true, false});
+  state_.layers.push_back(Layer{id, name, color, true, false, {}});
   touch();
   return id;
 }
@@ -208,6 +211,12 @@ void Document::removeNote(const std::string& key) {
   if (!state_.notes.count(key)) return;
   AutoTx tx(*this, "Note");
   state_.notes.erase(key);
+  touch();
+}
+
+void Document::editMaterials(const std::string& label, const std::function<void(State&)>& f) {
+  AutoTx tx(*this, label.c_str());
+  f(state_);
   touch();
 }
 
