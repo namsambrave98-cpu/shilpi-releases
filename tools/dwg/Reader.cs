@@ -89,6 +89,23 @@ sealed class Reader {
     return had.name;
   }
 
+  // Pages of PDFs come out as attached drawings, "file.pdf" or "file.pdf|page".
+  readonly Dictionary<ulong, string> pageNames = new();
+  readonly Dictionary<string, string> pageFiles = new(StringComparer.OrdinalIgnoreCase);
+  string PageName(ACadSharp.Objects.PdfUnderlayDefinition d) {
+    if (pageNames.TryGetValue(d.Handle, out var had)) return had;
+    string page = string.IsNullOrEmpty(d.Page) ? "1" : d.Page, stem = Path.GetFileNameWithoutExtension(d.File.Replace('\\', '/'));
+    string n = string.IsNullOrEmpty(d.Name) ? stem + (page == "1" ? "" : " - page " + page) : d.Name, name = n.Replace('|', '_');
+    for (int k = 1; pageFiles.ContainsKey(name) || doc.BlockRecords.Contains(name); ++k) name = n + "-" + k;
+    pageFiles[name] = page == "1" ? d.File : d.File + "|" + page;
+    return pageNames[d.Handle] = name;
+  }
+  public static (string file, string page)? PdfPath(string p) {
+    int i = p.LastIndexOf('|');
+    var (f, n) = i > 0 ? (p[..i], p[(i + 1)..]) : (p, "1");
+    return f.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase) ? (f, n) : null;
+  }
+
   public string Everything() {
     // Objects first: they decide which extra dimension styles there are.
     var body = new StringBuilder();
@@ -103,6 +120,8 @@ sealed class Reader {
     }
     foreach (var r in Records(doc.ModelSpace, "")) r.Write(body);
     foreach (var l in Layouts()) foreach (var r in Records(l.AssociatedBlock, l.Name)) r.Write(body);
+    var under = new StringBuilder();
+    foreach (var (n, f) in pageFiles) under.Append("B\t").Append(T.Esc(n)).Append("\t0\t0\t\t").Append(T.Esc(f)).Append("\t0\t0\n/B\n");
     var o = new StringBuilder("AKRITI-DRAWING\t1\n");
     void row(string t, params object[] f) { o.Append(t); foreach (var x in f) o.Append('\t').Append(x switch { double d => T.Str(d), bool b => b ? "1" : "0", string s => T.Esc(s), null => "", _ => x.ToString() }); o.Append('\n'); }
     var h = doc.Header;
@@ -151,10 +170,12 @@ sealed class Reader {
         row("M", m.Name, m.Description ?? "", string.Join(";", m.Elements.Select(e => T.Str(e.Offset) + "," + Ix(e.Color) + "," + Lt(e.LineType))), ((int)m.Flags & 0x110) != 0);
       if (doc.RootDictionary.TryGetEntry<ACadSharp.Objects.CadDictionary>(States, out var st)) foreach (var x in st.OfType<ACadSharp.Objects.XRecord>())
         foreach (var e in x.Entries) if (e.Code == 1 && e.Value is string line) o.Append("Y\t").Append(T.Esc(x.Name)).Append('\t').Append(line.Replace(';', '\t')).Append('\n');
+      if (doc.RootDictionary.TryGetEntry<ACadSharp.Objects.XRecord>(Rules, out var ru)) foreach (var e in ru.Entries) if (e.Code == 1 && e.Value is string line) o.Append(line).Append('\n');
     } catch (Exception) { }
-    return o.Append(body).ToString();
+    return o.Append(under).Append(body).ToString();
   }
   public const string States = "AKRITI_LAYERSTATES";
+  public const string Rules = "AKRITI_CONSTRAINTS";           // rows Q and K as they are, objects by handle
   // Some programs leave "Acad:XRef" as the path of ordinary blocks; only the flags tell a real one.
   public static bool Xref(BlockRecord b) => !string.IsNullOrEmpty(b.BlockEntity?.XRefPath) && (b.Flags & (ACadSharp.Blocks.BlockTypeFlags.XRef | ACadSharp.Blocks.BlockTypeFlags.XRefOverlay)) != 0;
   public static bool Dependent(BlockRecord b) => b.Name.Contains('|');
@@ -177,14 +198,95 @@ sealed class Reader {
     return list;
   }
 
+  // The outline of a viewport that is no rectangle: another object on the sheet, which is not shown on its own.
+  HashSet<Entity> edges;
+  public bool IsEdge(Entity e) {
+    if (edges == null) {
+      edges = new();
+      foreach (var l in Layouts()) foreach (var v in l.AssociatedBlock.Entities.OfType<Viewport>()) if (v.Boundary != null) edges.Add(v.Boundary);
+    }
+    return edges.Contains(e);
+  }
+  static List<double[]> Edge(Viewport v) {
+    if (v.Boundary == null) return null;
+    var q = new List<double[]>();
+    switch (v.Boundary) {
+      case Circle c when c is not Arc: for (int i = 0; i < 96; ++i) q.Add(new[] { c.Center.X + c.Radius * Math.Cos(i * Math.PI / 48), c.Center.Y + c.Radius * Math.Sin(i * Math.PI / 48) }); break;
+      case Ellipse c: for (int i = 0; i < 96; ++i) { double t = i * Math.PI / 48, a = Math.Cos(t), b = Math.Sin(t) * c.RadiusRatio; var m = c.MajorAxisEndPoint; q.Add(new[] { c.Center.X + a * m.X - b * m.Y, c.Center.Y + a * m.Y + b * m.X }); } break;
+      case Spline c: try { foreach (var p in c.PolygonalVertexes(200)) q.Add(new[] { p.X, p.Y }); } catch (Exception) { return null; } break;
+      case LwPolyline p:
+        for (int i = 0; i < p.Vertices.Count; ++i) {
+          var a = p.Vertices[i]; var b = p.Vertices[(i + 1) % p.Vertices.Count];
+          q.Add(new[] { a.Location.X, a.Location.Y });
+          if (Math.Abs(a.Bulge) < 1e-9) continue;
+          double w = 4 * Math.Atan(a.Bulge), dx = b.Location.X - a.Location.X, dy = b.Location.Y - a.Location.Y, h = (1 - a.Bulge * a.Bulge) / (4 * a.Bulge), cx = a.Location.X + dx / 2 - dy * h, cy = a.Location.Y + dy / 2 + dx * h;
+          double a0 = Math.Atan2(a.Location.Y - cy, a.Location.X - cx), r = Math.Sqrt((a.Location.X - cx) * (a.Location.X - cx) + (a.Location.Y - cy) * (a.Location.Y - cy));
+          int n = Math.Max(2, (int)Math.Ceiling(Math.Abs(w) / 0.0655));
+          for (int k = 1; k < n; ++k) q.Add(new[] { cx + r * Math.Cos(a0 + w * k / n), cy + r * Math.Sin(a0 + w * k / n) });
+        }
+        break;
+      case Polyline2D p: foreach (var a in p.Vertices) q.Add(new[] { a.Location.X, a.Location.Y }); break;
+      default: return null;
+    }
+    if (q.Count > 3 && Math.Abs(q[0][0] - q[^1][0]) + Math.Abs(q[0][1] - q[^1][1]) < 1e-9) q.RemoveAt(q.Count - 1);
+    return q;
+  }
+
+  // Texts that work themselves out: the wording and the objects they measure are kept as Akriti's own note.
+  static void Fields(Entity e, Rec r) {
+    if (e is not (TextEntity or MText or Insert) || !e.ExtendedData.TryGet(App, out var x)) return;
+    string key = null;
+    var text = new StringBuilder();
+    var around = new List<string>();
+    void done() {
+      if (key == null) return;
+      if (key == "") r.Set("fd", T.Unesc(text.ToString())); else if (int.TryParse(key, out int n) && n < r.Attribs.Count) r.Attribs[n] = r.Attribs[n].Take(6).Append(T.Unesc(text.ToString())).ToArray();
+      text.Clear();
+    }
+    foreach (var q in x.Records)
+      if (q is ACadSharp.XData.ExtendedDataString s) { if (s.Value.StartsWith("FIELD:")) { done(); key = s.Value[6..]; } else if (key != null) text.Append(s.Value); }
+      else if (q is ACadSharp.XData.ExtendedDataHandle k && key != null) around.Add("#" + k.Value.ToString("X"));
+    done();
+    if (around.Count > 0) r.Set("so", string.Join(",", around));
+  }
+
+  // How far an object lies above or below the paper. It is drawn flat here; FLATTEN takes this away and the saved file follows.
+  static double Height(Entity e) {
+    static double Far(params double[] z) { double m = 0; foreach (double d in z) if (double.IsFinite(d) && Math.Abs(d) > Math.Abs(m)) m = d; return Math.Abs(m) < 1e-6 ? 0 : m; }
+    return e switch {
+      Line l => Far(l.StartPoint.Z, l.EndPoint.Z),
+      Point p => Far(p.Location.Z),
+      Circle c => Far(c.Center.Z),
+      Ellipse c => Far(c.Center.Z, c.MajorAxisEndPoint.Z),
+      LwPolyline p => Far(p.Elevation),
+      Polyline3D p => Far(p.Vertices.Select(v => v.Location.Z).ToArray()),
+      Polyline2D p => Far(p.Elevation),
+      Spline s => Far(s.ControlPoints.Select(v => v.Z).Concat(s.FitPoints.Select(v => v.Z)).ToArray()),
+      TextEntity t => Far(t.InsertPoint.Z, t.AlignmentPoint.Z),
+      MText m => Far(m.InsertPoint.Z),
+      Insert i => Far(i.InsertPoint.Z),
+      Hatch h => Far(h.Elevation),
+      Solid q => Far(q.FirstCorner.Z, q.SecondCorner.Z, q.ThirdCorner.Z, q.FourthCorner.Z),
+      Face3D q => Far(q.FirstCorner.Z, q.SecondCorner.Z, q.ThirdCorner.Z, q.FourthCorner.Z),
+      XLine x => Far(x.FirstPoint.Z, x.Direction.Z),
+      Ray x => Far(x.StartPoint.Z, x.Direction.Z),
+      Leader l => Far(l.Vertices.Select(v => v.Z).ToArray()),
+      Dimension d => Far(d.DefinitionPoint.Z),
+      _ => 0,
+    };
+  }
+
   public Rec Record(Entity e, string space) {
+    if (space != "" && IsEdge(e)) return null;
     if (e.IsInvisible) return null;
     Rec r;
     try { r = Convert(e); } catch (Exception x) { r = null; if (Environment.GetEnvironmentVariable("AKRITI_DWG_TRACE") != null) Console.Error.WriteLine(e.Handle.ToString("X") + " " + x); }
     if (r == null) {
-      if (e is not Viewport) { var k = e.GetType().Name; Skipped[k] = Skipped.GetValueOrDefault(k) + 1; }
+      if (e is not (Viewport or AttributeEntity or Seqend)) { var k = e.GetType().Name; Skipped[k] = Skipped.GetValueOrDefault(k) + 1; }
       return null;
     }
+    Fields(e, r);
+    r.Set("hz", Height(e));
     r.Set("h", e.Handle.ToString("X"));
     r.Set("sp", space);
     r.Set("la", e.Layer?.Name ?? "0", "0");
@@ -212,6 +314,15 @@ sealed class Reader {
   Rec Convert(Entity e) {
     switch (e) {
       case TableEntity te: return Block(te, "ACAD_TABLE");
+      case PdfUnderlay p when p.Definition is ACadSharp.Objects.PdfUnderlayDefinition d && !string.IsNullOrEmpty(d.File): {
+        var r = new Rec { Type = "INSERT" }.Pts(new[] { P(p.InsertPoint) }).Set("bl", PageName(d)).Set("sx", p.XScale, 1).Set("sy", p.YScale, 1).Set("ro", p.Rotation);
+        if ((p.Flags.HasFlag(UnderlayDisplayFlags.ClippingOn) || !Coded) && p.ClipBoundaryVertices.Count > 1) {
+          var c = p.ClipBoundaryVertices.Select(q => new[] { q.X, q.Y }).ToList();
+          if (c.Count == 2) c = new() { c[0], new[] { c[1][0], c[0][1] }, c[1], new[] { c[0][0], c[1][1] } };
+          r.Loops.Add(T.Join(c));
+        }
+        return r;
+      }
       case Insert i: return Block(i, "");
       case AttributeDefinition ad: {
         var r = Text("ATTDEF", ad).Set("bl", ad.Prompt ?? "");
@@ -284,6 +395,7 @@ sealed class Reader {
           r.Pts(new[] { P(v.Center), new[] { v.ViewTarget.X + v.ViewCenter.X * c - v.ViewCenter.Y * s, v.ViewTarget.Y + v.ViewCenter.X * s + v.ViewCenter.Y * c } }).Set("ro", v.TwistAngle);
         }
         if (v.Status.HasFlag(ViewportStatusFlags.ViewportZoomLocking)) r.Set("cl", 1);
+        if (Edge(v) is { Count: > 2 } edge) r.Loops.Add(T.Join(edge.Select(q => new[] { (q[0] - v.Center.X) / v.Width, (q[1] - v.Center.Y) / v.Height })));
         return r;
       }
       case RasterImage im: {

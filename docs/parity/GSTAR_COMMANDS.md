@@ -4,13 +4,13 @@ Commands, aliases and prompts for the Draft persona. Names and aliases come from
 
 Status: **has** = run to its result, in a test that checks the geometry or by hand in the app. **partial** = there, but its result has not been checked, or it differs. **lacks** = nothing yet.
 
-Totals: 211 commands. has 200, partial 1, lacks 10. Akriti has 235 drafting commands in all, some with no counterpart in this list.
+Totals: 211 commands. has 211, partial 0, lacks 0. Akriti has 273 drafting commands in all, some with no counterpart in this list.
 
 | Priority | has | partial | lacks |
 |---|---|---|---|
 | P1 daily drafting | 73 | 0 | 0 |
 | P2 weekly drafting | 92 | 0 | 0 |
-| P3 later | 35 | 1 | 10 |
+| P3 later | 46 | 0 | 0 |
 
 | Command | Aliases | Priority | Status | Akriti today | What differs |
 |---|---|---|---|---|---|
@@ -181,24 +181,24 @@ Totals: 211 commands. has 200, partial 1, lacks 10. Akriti has 235 drafting comm
 | EXPORTPDF | EPDF | P2 weekly drafting | has | EXPORTPDF |  |
 | ADCENTER | ADC, Ctrl+2 | P3 later | has | ADCENTER |  |
 | TOOLPALETTES | TP, Ctrl+3 | P3 later | has | TOOLPALETTES |  |
-| SHEETSET | SSM, Ctrl+4 | P3 later | lacks |  | one drawing at a time; PUBLISH plots all its sheets |
+| SHEETSET | SSM, Ctrl+4 | P3 later | has | SHEETSET | own .aksheets files; .dst files of other programs are not read |
 | PUBLISH |  | P3 later | has | PUBLISH |  |
-| FIELD |  | P3 later | lacks |  | texts do not update by themselves |
+| FIELD |  | P3 later | has | FIELD | other programs see the last result as ordinary text |
 | DATAEXTRACTION | DX | P3 later | has | DATAEXTRACTION |  |
-| GEOMCONSTRAINT | GCON | P3 later | lacks |  | needs a constraint solver |
-| DIMCONSTRAINT | DCON | P3 later | lacks |  | needs a constraint solver |
-| PARAMETERS | PAR | P3 later | lacks |  | needs a constraint solver |
+| GEOMCONSTRAINT | GCON | P3 later | has | GEOMCONSTRAINT | all but Smooth; other programs see only the geometry |
+| DIMCONSTRAINT | DCON | P3 later | has | DIMCONSTRAINT | other programs see only the geometry |
+| PARAMETERS | PAR | P3 later | has | PARAMETERS |  |
 | ACTRECORD |  | P3 later | has | ACTRECORD |  |
 | SCRIPT | SCR | P3 later | has | SCRIPT |  |
-| APPLOAD | AP | P3 later | lacks |  | AutoLISP will not be supported; Python is the script language |
+| APPLOAD | AP | P3 later | has | APPLOAD | AutoLISP as text (.lsp) and scripts; compiled files, DCL dialog boxes and most vla- functions do not run |
 | COMPARE |  | P3 later | has | COMPARE |  |
 | TOLERANCE | TOL | P3 later | has | TOLERANCE |  |
 | VIEWPORTS |  | P3 later | has | VIEWPORTS |  |
-| VPCLIP |  | P3 later | lacks |  | views on a sheet are rectangles |
-| PDFIMPORT |  | P3 later | lacks |  | needs a PDF reader |
-| PDFATTACH |  | P3 later | lacks |  | needs a PDF reader; attach a picture of the page instead |
+| VPCLIP |  | P3 later | has | VPCLIP |  |
+| PDFIMPORT |  | P3 later | has | PDFIMPORT |  |
+| PDFATTACH |  | P3 later | has | PDFATTACH |  |
 | IMAGECLIP | ICL | P3 later | has | XCLIP |  |
-| SPELL | SP | P3 later | lacks |  | needs a word list |
+| SPELL | SP | P3 later | has | SPELL |  |
 | TXTEXP |  | P3 later | has | TXTEXP |  |
 | TEXTMASK |  | P3 later | has | TEXTMASK |  |
 | TEXTFIT |  | P3 later | has | TEXTFIT |  |
@@ -210,7 +210,7 @@ Totals: 211 commands. has 200, partial 1, lacks 10. Akriti has 235 drafting comm
 | MOCORO |  | P3 later | has | MOCORO |  |
 | SUPERHATCH |  | P3 later | has | SUPERHATCH |  |
 | BREAKLINE |  | P3 later | has | BREAKLINE |  |
-| FLATTEN |  | P3 later | partial | FLATTEN | drawings here never have heights, so there is nothing to flatten |
+| FLATTEN |  | P3 later | has | FLATTEN |  |
 | MSTRETCH |  | P3 later | has | MSTRETCH |  |
 | XPLODE |  | P3 later | has | XPLODE |  |
 | TCOUNT |  | P3 later | has | TCOUNT |  |

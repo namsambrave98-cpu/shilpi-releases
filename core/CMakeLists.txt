@@ -26,6 +26,10 @@ add_library(akriti_core
   src/graph.cpp
   src/builtin_nodes.cpp
   src/draft/entity.cpp
+  src/draft/fields.cpp
+  src/draft/spell.cpp
+  src/draft/constrain.cpp
+  src/draft/commands_constrain.cpp
   src/draft/geom2d.cpp
   src/draft/db.cpp
   src/draft/text.cpp
@@ -46,6 +50,10 @@ add_library(akriti_core
   src/draft/commands_ref.cpp
   src/draft/commands_shape.cpp
   src/draft/commands_extra.cpp
+  src/draft/commands_pdf.cpp
+  src/draft/sheetset.cpp
+  src/draft/lisp.cpp
+  src/draft/lisp_draw.cpp
   src/draft/bitmap.cpp
 )
 add_library(akriti::core ALIAS akriti_core)

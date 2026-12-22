@@ -1,5 +1,7 @@
 #include <akriti/draft/file.hpp>
+#include <akriti/draft/geom2d.hpp>
 
+#include <akriti/draft/constrain.hpp>
 #include <akriti/draft/dims.hpp>
 #include <akriti/draft/display.hpp>
 
@@ -18,10 +20,19 @@
 #include <algorithm>
 #include <charconv>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <unordered_map>
 #include <set>
 
 namespace ak::draft {
+
+bool savePng(const Bitmap& b, const std::string& path) {
+  std::ofstream f(std::filesystem::path(std::u8string(path.begin(), path.end())), std::ios::binary);
+  if (!f || b.w < 1 || b.h < 1) return false;
+  auto put = [](void* to, void* data, int n) { static_cast<std::ofstream*>(to)->write(static_cast<const char*>(data), n); };
+  return stbi_write_png_to_func(put, &f, b.w, b.h, 4, b.rgba.data(), b.w * 4) && f.flush();
+}
 
 namespace {
 // Tabs separate fields, so tabs, line ends and backslashes inside text are written \t \n \\.
@@ -119,6 +130,7 @@ void write(std::string& o, const Entity& e, const std::string& picture = "", con
   auto I = [&](const char* k, int v, int def) { if (v != def) { o += '\t'; o += k; o += '='; o += std::to_string(v); } };
   S("h", e.handle, ""); S("sp", e.space, ""); S("la", e.props.layer, "0"); I("co", e.props.color, kByLayer);
   if (e.props.trueColor) { o += "\ttc="; o += std::to_string(*e.props.trueColor); }
+  N("hz", e.lift, 0);
   S("lt", e.props.linetype, "ByLayer"); N("ls", e.props.ltscale, 1); I("lw", e.props.lineweight, kLwByLayer);
   o += "\tv=";
   vertices(o, e.v);
@@ -135,7 +147,8 @@ void write(std::string& o, const Entity& e, const std::string& picture = "", con
     S("rw", raw, "");
     if (plainText(raw, multi) != e.text) S("tx", e.text, "");
   } else S("tx", e.text, "");
- S("st", e.style, "Standard"); N("ht", e.height, d.height); N("ro", e.rotation, 0); N("wf", e.widthFactor, 1); N("bw", e.boxWidth, 0); I("at", e.attach, 1);
+  S("fd", e.field, "");
+  S("st", e.style, "Standard"); N("ht", e.height, d.height); N("ro", e.rotation, 0); N("wf", e.widthFactor, 1); N("bw", e.boxWidth, 0); I("at", e.attach, 1);
   S("pt", e.pattern, "SOLID"); N("ps", e.patternScale, 1); N("pa", e.patternAngle, 0);
   for (auto& l : e.loops) { o += "\tlo="; vertices(o, l); }
   for (auto& l : e.patternLines) {
@@ -146,7 +159,7 @@ void write(std::string& o, const Entity& e, const std::string& picture = "", con
   }
   S("bl", picture.empty() ? e.block : picture, ""); N("sx", e.sx, 1); N("sy", e.sy, 1); S("dm", e.dim, ""); S("gr", e.group, ""); S("so", around, "");
   o += '\n';
-  for (auto& a : e.attribs) Row(o, "A") << a.tag << a.value << a.pos.x << a.pos.y << a.height << a.rotation;
+  for (auto& a : e.attribs) Row(o, "A") << a.tag << a.value << a.pos.x << a.pos.y << a.height << a.rotation << a.field;
 }
 
 std::optional<Entity> read(const std::vector<std::string_view>& f) {
@@ -168,6 +181,7 @@ std::optional<Entity> read(const std::vector<std::string_view>& f) {
     else if (is("ls")) e.props.ltscale = num(v) > 0 ? num(v) : 1;
     else if (is("lw")) e.props.lineweight = whole(v);
     else if (is("h")) e.handle = unesc(v);
+    else if (is("hz")) e.lift = num(v);
     else if (is("sp")) e.space = unesc(v);
     else if (is("cl")) e.closed = whole(v) != 0;
     else if (is("r")) e.radius = num(v);
@@ -180,6 +194,7 @@ std::optional<Entity> read(const std::vector<std::string_view>& f) {
     else if (is("wo")) e.weights = numbers(v);
     else if (is("ft")) { for (auto& p : vertices(v)) e.fit.push_back(p.p); }
     else if (is("tx")) e.text = unesc(v);
+    else if (is("fd")) e.field = unesc(v);
     else if (is("rw")) e.raw = unesc(v);
     else if (is("st")) e.style = unesc(v);
     else if (is("ht")) e.height = num(v);
@@ -249,6 +264,13 @@ std::string writeDrawing(const MemDb& db, bool pictures, const std::string& fold
   std::unordered_map<Id, std::size_t> place;
   for (Id i : db.orderOf("")) place.emplace(i, place.size());
   for (auto& l : t.layouts) for (Id i : db.orderOf(l.name)) place.emplace(i, place.size());
+  for (auto& p : t.parameters) Row(o, "Q") << p.name << p.worth << p.value;
+  for (auto& c : t.constraints) {
+    std::string at, extra;
+    for (auto& r : c.at) if (auto* q = db.get(r.id); q && place.count(r.id)) at += (at.empty() ? "" : ";") + (q->handle.empty() ? std::to_string(place[r.id]) : "#" + q->handle) + ":" + std::to_string(r.part);
+    numbers(extra, c.extra);
+    Row(o, "K") << c.kind << c.name << c.worth << c.value << c.where.x << c.where.y << at << extra;
+  }
   auto around = [&](const Entity& e) {
     std::string so;
     if (e.type == EType::Hatch && e.sources.empty() && !e.handle.empty()) return std::string("-");   // follows nothing, whatever the file says
@@ -296,6 +318,7 @@ bool readDrawing(const std::string& text, MemDb& db, std::string& why) {
   std::vector<Entity> all;
   std::vector<int> nth;                                    // where each object of the list went, -1 = refused
   std::vector<std::pair<std::size_t, std::string>> follow;
+  std::vector<std::pair<Constraint, std::string>> rules;   // with the objects they name, still to be found
   std::shared_ptr<BlockDef> block;
   Entity* last = nullptr;
   int bad = 0;
@@ -317,12 +340,19 @@ bool readDrawing(const std::string& text, MemDb& db, std::string& why) {
       last = nullptr;
       if (!block) nth.push_back(q ? int(all.size()) : -1);
       if (!q) { ++bad; continue; }
-      if (!block && q->type == EType::Hatch) for (auto& w : f) if (w.rfind("so=", 0) == 0) follow.push_back({all.size(), std::string(w.substr(3))});
+      if (!block) for (auto& w : f) if (w.rfind("so=", 0) == 0) follow.push_back({all.size(), std::string(w.substr(3))});
       auto& to = block ? block->entities : all;
       to.push_back(std::move(*q));
       last = &to.back();
     } else if (f[0] == "A") {
-      if (last && f.size() > 6) last->attribs.push_back({S(1), S(2), {N(3), N(4)}, std::max(0.0, N(5)), N(6)});
+      if (last && f.size() > 6) last->attribs.push_back({S(1), S(2), {N(3), N(4)}, std::max(0.0, N(5)), N(6), S(7)});
+    } else if (f[0] == "Q") {
+      if (!S(1).empty()) t.parameters.push_back({S(1), S(2), N(3)});
+    } else if (f[0] == "K") {
+      Constraint c;
+      c.kind = S(1); c.name = S(2); c.worth = S(3); c.value = N(4); c.where = {N(5), N(6)};
+      if (f.size() > 8) c.extra = numbers(f[8]);
+      rules.push_back({c, S(7)});
     } else if (f[0] == "B") {
       block = std::make_shared<BlockDef>();
       block->name = S(1);
@@ -419,12 +449,25 @@ bool readDrawing(const std::string& text, MemDb& db, std::string& why) {
     ids[at] = out.add(std::move(e));
     if (!handle.empty()) named[handle] = ids[at];
   }
+  auto objectOf = [&](std::string_view w) -> Id {          // by handle, or by its place in the list
+    if (!w.empty() && w[0] == '#') { auto k = named.find(std::string(w.substr(1))); return k == named.end() ? 0 : k->second; }
+    const int n = whole(w);
+    return n >= 0 && std::size_t(n) < nth.size() && nth[std::size_t(n)] >= 0 ? ids[std::size_t(nth[std::size_t(n)])] : 0;
+  };
+  if (!rules.empty()) {
+    Tables q = out.tables();
+    for (auto& [c, list] : rules) {
+      for (auto w : split(list, ';')) if (auto d = w.rfind(':'); d != std::string_view::npos) c.at.push_back({objectOf(w.substr(0, d)), whole(w.substr(d + 1))});
+      const auto look = [&](Id i) { return out.get(i); };
+      if (!c.at.empty() && std::all_of(c.at.begin(), c.at.end(), [&](auto& r) { return out.get(r.id); }) && !offBy(c, look).empty()) q.constraints.push_back(c);
+    }
+    if (std::string bad2; !workOutSizes(q, bad2)) q.constraints.clear();
+    out.setTables(std::move(q));
+  }
   for (auto& [at, list] : follow) if (ids[at]) {
     std::vector<Id> so;
     if (list != "-") for (auto w : split(list, ',')) {
-      Id i = 0;
-      if (!w.empty() && w[0] == '#') { auto k = named.find(std::string(w.substr(1))); if (k != named.end()) i = k->second; }
-      else if (const int n = whole(w); n >= 0 && std::size_t(n) < nth.size() && nth[std::size_t(n)] >= 0) i = ids[std::size_t(nth[std::size_t(n)])];
+      Id i = objectOf(w);
       if (!i || i == ids[at]) { so = {0}; break; }
       so.push_back(i);
     }
@@ -451,17 +494,21 @@ ModelPlot modelPlot(const MemDb& db, const PlotJob& j) {
 
 // ---- PDF ------------------------------------------------------------------------------------------------------------
 namespace {
-struct Page { std::string ops; double w, h; };
+using Page = PdfBook::Page;
 using Files = std::map<std::string, int>;                 // picture file to its number, 0 = cannot be read
 
 Page drawPage(const MemDb& db, const PlotJob& j, Files& files) {
   constexpr double kPt = 72 / 25.4;
-  Page pg{"", j.width * kPt, j.height * kPt};
+  Page pg{"", j.width * kPt, j.height * kPt, ""};
   std::string& o = pg.ops;
   auto n = [&](double v) { char b[32]; int k = std::snprintf(b, sizeof b, "%.2f", v); while (k > 1 && b[k - 1] == '0') --k; if (b[k - 1] == '.') --k; o.append(b, std::size_t(k)); o += ' '; };
   // `mm` paper millimetres per unit, `from` the drawing point at paper point `to`.
-  auto part = [&](const std::string& space, P2 from, P2 to, double mm, const Box2& clip, double unit, const std::vector<std::string>& frozen, double turn = 0) {
+  auto part = [&](const std::string& space, P2 from, P2 to, double mm, const Box2& clip, double unit, const std::vector<std::string>& frozen, double turn = 0, const std::vector<P2>& outline = {}) {
     o += "q ";
+    if (!outline.empty()) {
+      for (std::size_t i = 0; i < outline.size(); ++i) { n(outline[i].x * kPt); n(outline[i].y * kPt); o += i ? "l " : "m "; }
+      o += "h W n\n";
+    }
     n(clip.lo.x * kPt); n(clip.lo.y * kPt); n((clip.hi.x - clip.lo.x) * kPt); n((clip.hi.y - clip.lo.y) * kPt);
     o += "re W n 1 J 1 j\n";
     const Xform R = Xform::rotate({}, turn), back = Xform::rotate({}, -turn);
@@ -542,7 +589,9 @@ Page drawPage(const MemDb& db, const PlotJob& j, Files& files) {
       const Entity& e = *db.get(i);
       if (e.type != EType::Viewport || e.v.size() < 2 || !(e.patternScale > 0) || !db.visible(i)) continue;
       P2 h = P2{e.sx / 2, e.sy / 2} * j.unit, c = (e.p() - P2{j.ox, j.oy}) * j.unit;
-      part("", e.p(1), c, e.patternScale * j.unit, {c - h, c + h}, j.unit, frozenIn(e), e.rotation);
+      std::vector<P2> edge;
+      if (!e.loops.empty()) for (P2 q : viewportOutline(e)) edge.push_back((q - P2{j.ox, j.oy}) * j.unit);
+      part("", e.p(1), c, e.patternScale * j.unit, {c - h, c + h}, j.unit, frozenIn(e), e.rotation, edge);
     }
     part(j.space, {j.ox, j.oy}, {0, 0}, j.unit, {{0, 0}, {j.width, j.height}}, j.unit, {});
     return pg;
@@ -558,16 +607,44 @@ Page drawPage(const MemDb& db, const PlotJob& j, Files& files) {
 }
 }  // namespace
 
+static std::string utf16Hex(const std::string& s) {        // how a PDF writes letters of any language
+  std::string o = "FEFF";
+  auto put = [&](unsigned c) { char b[8]; std::snprintf(b, sizeof b, "%04X", c & 0xFFFF); o += b; };
+  for (std::size_t i = 0; i < s.size();) {
+    const auto c = static_cast<unsigned char>(s[i]);
+    const int more = c < 0x80 ? 0 : c < 0xE0 ? 1 : c < 0xF0 ? 2 : 3;
+    unsigned v = more == 0 ? c : c & (0x3Fu >> more);
+    for (int k = 1; k <= more && i + std::size_t(k) < s.size(); ++k) v = v << 6 | (static_cast<unsigned char>(s[i + std::size_t(k)]) & 0x3Fu);
+    if (v > 0xFFFF) put(0xD800 + ((v - 0x10000) >> 10)), put(0xDC00 + ((v - 0x10000) & 0x3FF)); else put(v);
+    i += std::size_t(more) + 1;
+  }
+  return o;
+}
 std::string plotPdf(const MemDb& db, const PlotJob& j) { return plotPdf(db, std::vector<PlotJob>{j}); }
 std::string plotPdf(const MemDb& db, const std::vector<PlotJob>& jobs) {
+  PdfBook k;
+  for (auto& j : jobs) k.add(db, j);
+  return k.finish();
+}
+void PdfBook::add(const MemDb& db, const PlotJob& j, const std::string& title) {
+  Page p = drawPage(db, j, files_);
+  int len = 0;                                             // packed right away: a set can have hundreds of pages
+  unsigned char* z = p.ops.size() < 1500000000 ? stbi_zlib_compress(reinterpret_cast<unsigned char*>(p.ops.data()), int(p.ops.size()), &len, 6) : nullptr;
+  std::string body = z ? std::string(reinterpret_cast<char*>(z), std::size_t(len)) : p.ops;
+  if (z) STBIW_FREE(z);
+  p.ops = "<< /Length " + std::to_string(body.size()) + (z ? " /Filter /FlateDecode" : "") + " >>\nstream\n" + body + "\nendstream";
+  p.title = title;
+  pages_.push_back(std::move(p));
+  grey_ |= j.colours != "Colour";
+}
+std::string PdfBook::finish() {
   std::string o = "%PDF-1.4\n%\xE2\xE3\xCF\xD3\n";
   std::vector<std::size_t> at;
   auto obj = [&](const std::string& body) { at.push_back(o.size()); o += std::to_string(at.size()) + " 0 obj\n" + body + "\nendobj\n"; };
-  Files files;
-  std::vector<Page> pages;
-  for (auto& j : jobs) pages.push_back(drawPage(db, j, files));
+  auto& files = files_;
+  auto& pages = pages_;
   // Pictures come after the pages, each with its see-through part after it.
-  const std::size_t first = 3 + jobs.size() * 2;
+  const std::size_t first = 3 + pages.size() * 2;
   std::string uses;
   for (auto& [file, n] : files) uses += "/Im" + std::to_string(n) + " " + std::to_string(first + std::size_t(n - 1) * 2) + " 0 R ";
   auto packed = [&](const std::vector<std::uint8_t>& raw, const std::string& head) {
@@ -578,26 +655,26 @@ std::string plotPdf(const MemDb& db, const std::vector<PlotJob>& jobs) {
     return "<< /Type /XObject /Subtype /Image " + head + " /BitsPerComponent 8 /Filter /FlateDecode /Length " + std::to_string(body.size()) + " >>\nstream\n" + body + "\nendstream";
   };
   std::string kids;
-  for (std::size_t i = 0; i < jobs.size(); ++i) kids += std::to_string(3 + i * 2) + " 0 R ";
-  obj("<< /Type /Catalog /Pages 2 0 R >>");
-  obj("<< /Type /Pages /Count " + std::to_string(jobs.size()) + " /Kids [ " + kids + "] >>");
-  for (std::size_t i = 0; i < jobs.size(); ++i) {
+  for (std::size_t i = 0; i < pages.size(); ++i) kids += std::to_string(3 + i * 2) + " 0 R ";
+  // The list of pages stands after the pictures.
+  std::vector<std::size_t> named;
+  for (std::size_t i = 0; i < pages.size(); ++i) if (!pages[i].title.empty()) named.push_back(i);
+  const std::size_t marks = first + files.size() * 2;
+  obj("<< /Type /Catalog /Pages 2 0 R" + (named.empty() ? std::string() : " /PageMode /UseOutlines /Outlines " + std::to_string(marks) + " 0 R") + " >>");
+  obj("<< /Type /Pages /Count " + std::to_string(pages.size()) + " /Kids [ " + kids + "] >>");
+  for (std::size_t i = 0; i < pages.size(); ++i) {
     Page& p = pages[i];
     char box[80];
     std::snprintf(box, sizeof box, "%.2f %.2f", p.w, p.h);
     obj("<< /Type /Page /Parent 2 0 R /Resources << /XObject << " + uses + ">> >> /MediaBox [0 0 " + std::string(box) + "] /Contents " + std::to_string(4 + i * 2) + " 0 R >>");
-    int len = 0;
-    unsigned char* z = p.ops.size() < 1500000000 ? stbi_zlib_compress(reinterpret_cast<unsigned char*>(p.ops.data()), int(p.ops.size()), &len, 6) : nullptr;
-    std::string body = z ? std::string(reinterpret_cast<char*>(z), std::size_t(len)) : p.ops;
-    if (z) STBIW_FREE(z);
-    obj("<< /Length " + std::to_string(body.size()) + (z ? " /Filter /FlateDecode" : "") + " >>\nstream\n" + body + "\nendstream");
+    obj(p.ops);
   }
   std::vector<std::string> byNumber(files.size());
   for (auto& [file, n] : files) byNumber[std::size_t(n - 1)] = file;
   for (std::size_t i = 0; i < byNumber.size(); ++i) {
     auto b = loadBitmap(byNumber[i]);
     if (!b) { b.emplace(); b->w = b->h = 1; b->rgba = {255, 255, 255, 0}; b->clear = true; }
-    const bool grey = std::any_of(jobs.begin(), jobs.end(), [](auto& j) { return j.colours != "Colour"; });
+    const bool grey = grey_;
     std::vector<std::uint8_t> rgb, a;
     for (std::size_t k = 0; k + 3 < b->rgba.size(); k += 4) {
       auto* q = &b->rgba[k];
@@ -608,6 +685,12 @@ std::string plotPdf(const MemDb& db, const std::vector<PlotJob>& jobs) {
     const std::string size = "/Width " + std::to_string(b->w) + " /Height " + std::to_string(b->h);
     obj(packed(rgb, size + " /ColorSpace /DeviceRGB" + (b->clear ? " /SMask " + std::to_string(first + i * 2 + 1) + " 0 R" : "")));
     if (b->clear) obj(packed(a, size + " /ColorSpace /DeviceGray")); else obj("null");
+  }
+  if (!named.empty()) {
+    auto ref = [&](std::size_t n) { return std::to_string(marks + n) + " 0 R"; };
+    obj("<< /Type /Outlines /First " + ref(1) + " /Last " + ref(named.size()) + " /Count " + std::to_string(named.size()) + " >>");
+    for (std::size_t i = 0; i < named.size(); ++i)
+      obj("<< /Title <" + utf16Hex(pages[named[i]].title) + "> /Parent " + ref(0) + (i ? " /Prev " + ref(i) : "") + (i + 1 < named.size() ? " /Next " + ref(i + 2) : "") + " /Dest [" + std::to_string(3 + named[i] * 2) + " 0 R /Fit] >>");
   }
   std::size_t x = o.size();
   o += "xref\n0 " + std::to_string(at.size() + 1) + "\n0000000000 65535 f \n";

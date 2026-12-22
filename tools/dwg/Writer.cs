@@ -205,9 +205,11 @@ sealed class Writer {
     // All names first: blocks may hold other blocks.
     foreach (var (h, es) in s.B) if (h[0].StartsWith("*Dnew")) pictures[h[0]] = es;
     static string path(string[] h) => h.Length > 4 ? h[4] : "";
-    foreach (var (h, _) in s.B) if (!doc.BlockRecords.Contains(h[0]) && !h[0].StartsWith("*D", StringComparison.OrdinalIgnoreCase)) doc.BlockRecords.Add(path(h) != "" ? new BlockRecord(h[0], path(h), h.Length > 5 && B(h[5])) : new BlockRecord(h[0]));
+    // Pages of PDFs aren't blocks in a DWG but objects of their own.
+    foreach (var (h, _) in s.B) if (Reader.PdfPath(path(h)) is { } pdf) pages[h[0]] = pdf;
+    foreach (var (h, _) in s.B) if (!pages.ContainsKey(h[0]) && !doc.BlockRecords.Contains(h[0]) && !h[0].StartsWith("*D", StringComparison.OrdinalIgnoreCase)) doc.BlockRecords.Add(path(h) != "" ? new BlockRecord(h[0], path(h), h.Length > 5 && B(h[5])) : new BlockRecord(h[0]));
     foreach (var (h, es) in s.B) {
-      if (!doc.BlockRecords.TryGetValue(h[0], out var b)) continue;
+      if (pages.ContainsKey(h[0]) || !doc.BlockRecords.TryGetValue(h[0], out var b)) continue;
       if (b.Name.StartsWith("*D", StringComparison.OrdinalIgnoreCase)) continue;        // pictures of dimensions belong to the dimensions
       if (path(h) != "") {
         if (b.BlockEntity.XRefPath != path(h)) b.BlockEntity.XRefPath = path(h);
@@ -222,7 +224,28 @@ sealed class Writer {
     }
   }
 
+  readonly Dictionary<string, (string file, string page)> pages = new(StringComparer.OrdinalIgnoreCase);
+  Entity Page(Rec r, PdfUnderlay old, (string file, string page) at) {
+    var def = old?.Definition as ACadSharp.Objects.PdfUnderlayDefinition;
+    if (def == null || !Is(def.File, at.file) || (def.Page ?? "1") != at.page) {
+      old = null;
+      def = doc.PdfDefinitions?.FirstOrDefault(d => Is(d.File, at.file) && (d.Page ?? "1") == at.page) ?? new ACadSharp.Objects.PdfUnderlayDefinition { File = at.file, Page = at.page, Name = r.S("bl") };
+    }
+    var e = old ?? new PdfUnderlay(def) { Flags = UnderlayDisplayFlags.ShowUnderlay | UnderlayDisplayFlags.AdjustForBackground, Contrast = 100, Fade = 0 };
+    var v = r.V;
+    e.InsertPoint = P(v[0]);
+    e.XScale = r.N("sx", 1);
+    e.YScale = r.N("sy", 1);
+    e.ZScale = Math.Abs(r.N("sx", 1));
+    e.Rotation = r.N("ro");
+    e.ClipBoundaryVertices.Clear();
+    e.Flags &= ~UnderlayDisplayFlags.ClippingOn;
+    if (r.Loops.Count > 0) { foreach (var q in T.Verts(r.Loops[0])) e.ClipBoundaryVertices.Add(new XY(q[0], q[1])); e.Flags |= UnderlayDisplayFlags.ClippingOn; }
+    return e;
+  }
+
   // Makes a space hold exactly the records given: unchanged objects stay, changed ones are replaced.
+  readonly List<Entity> dropped = new();                   // outlines of viewports that went away
   void Space(BlockRecord b, List<Rec> want, string name) {
     var reader = new Reader(doc);
     var have = new Dictionary<string, (Entity e, Rec r)>();
@@ -246,12 +269,15 @@ sealed class Writer {
       order.Add(e);
       made[w] = e;
       if (w.Handle != "") byHandle[w.Handle] = e;
+      if (e is TextEntity or MText or Insert && (w.S("fd") != "" || w.Attribs.Any(a => a.Length > 6 && a[6] != "") || e.ExtendedData.TryGet(Reader.App, out _))) fielded.Add((e, w));
       if (e is Hatch hat) { have.TryGetValue(w.Handle, out var was); hatches.Add((hat, w, was.r?.S("so") ?? "", was.r?.S("ft") ?? "")); }
       if (w.S("gr") != "" && !w.S("gr").StartsWith("*refedit")) (groups.TryGetValue(w.S("gr"), out var g) ? g : groups[w.S("gr")] = new()).Add(e);
       foreach (var extra in pending) { Put(b, extra); }
       pending.Clear();
     }
-    foreach (var (h, (e, _)) in have) if (!keep.Contains(h)) b.Entities.Remove(e);
+    foreach (var (h, (e, _)) in have) if (!keep.Contains(h)) { if (e is Viewport { Boundary: { } edge }) dropped.Add(edge); b.Entities.Remove(e); }
+    foreach (var e in dropped) try { b.Entities.Remove(e); } catch (Exception) { }
+    dropped.Clear();
     // Draw order: only written when it differs from the order in the file.
     var natural = b.Entities.Select((e, i) => (e, i)).ToDictionary(x => x.e, x => x.i);
     bool sorted = true;
@@ -273,7 +299,50 @@ sealed class Writer {
   readonly Dictionary<string, Entity> byHandle = new(StringComparer.OrdinalIgnoreCase);
   readonly List<(Hatch h, Rec want, string so, string ft)> hatches = new();
   // Notes on each hatch which objects it follows. Once everything is in place, since a hatch lies behind them.
+  readonly List<(Entity e, Rec want)> fielded = new();
+  void Fields() {
+    foreach (var (e, w) in fielded) {
+      var own = new List<ACadSharp.XData.ExtendedDataRecord>();
+      void say(string key, string text) {
+        own.Add(new ACadSharp.XData.ExtendedDataString("FIELD:" + key));
+        for (int i = 0; i < text.Length; i += 200) own.Add(new ACadSharp.XData.ExtendedDataString(text.Substring(i, Math.Min(200, text.Length - i))));
+      }
+      if (w.S("fd") != "") say("", T.Esc(w.S("fd")));
+      for (int i = 0; i < w.Attribs.Count; ++i) if (w.Attribs[i].Length > 6 && w.Attribs[i][6] != "") say(i.ToString(), T.Esc(w.Attribs[i][6]));
+      if (own.Count > 0) foreach (var q in w.S("so").Split(',', StringSplitOptions.RemoveEmptyEntries)) {
+        Entity o = null;
+        if (q[0] == '#') byHandle.TryGetValue(q[1..], out o);
+        else if (int.TryParse(q, out int n) && n >= 0 && n < s.E.Count) made.TryGetValue(s.E[n], out o);
+        if (o != null) own.Add(new ACadSharp.XData.ExtendedDataHandle(o.Handle));
+      }
+      if (e.ExtendedData.TryGet(Reader.App, out var had)) { had.Records.Clear(); had.Records.AddRange(own); }
+      else if (own.Count > 0) e.ExtendedData.Add(Reader.App, new ACadSharp.XData.ExtendedData(own));
+    }
+  }
+  void Rules() {
+    try {
+      doc.RootDictionary.Remove(Reader.Rules);
+      if (s.Q.Count + s.K.Count == 0) return;
+      var x = new XRecord(Reader.Rules);
+      foreach (var q in s.Q) x.CreateEntry(1, "Q\t" + string.Join('\t', q.Select(T.Esc)));
+      foreach (var k in s.K) {
+        if (k.Length < 7) continue;
+        var at = k[6].Split(';', StringSplitOptions.RemoveEmptyEntries).Select(r => {
+          int d = r.LastIndexOf(':');
+          Entity e = null;
+          if (d > 0 && r[0] == '#') byHandle.TryGetValue(r[1..d], out e);
+          else if (d > 0 && int.TryParse(r[..d], out int n) && n >= 0 && n < s.E.Count) made.TryGetValue(s.E[n], out e);
+          return e == null ? null : "#" + e.Handle.ToString("X") + r[d..];
+        }).ToList();
+        if (at.Contains(null)) continue;
+        x.CreateEntry(1, "K\t" + string.Join('\t', k.Select((v, i) => T.Esc(i == 6 ? string.Join(';', at) : v))));
+      }
+      doc.RootDictionary.Add(Reader.Rules, x);
+    } catch (Exception) { }
+  }
   void Follow() {
+    Fields();
+    Rules();
     foreach (var (h, w, so, ft) in hatches) {
       string want = w.S("so");
       if (want == "" || want == "-" && so == "") continue;       // nothing said about it
@@ -327,6 +396,7 @@ sealed class Writer {
         foreach (var k in new[] { "la", "co", "tc", "lt", "ls", "lw" }) { a.F.Remove(k); if (now.F.TryGetValue(k, out var v)) a.F[k] = v; }
         if (now.Same(a)) { Props(old, r); return old; }
         old.GetType().GetProperty("Normal")?.SetValue(old, XYZ.AxisZ);
+        if (old is LwPolyline or Polyline2D or Hatch) old.GetType().GetProperty("Elevation")?.SetValue(old, 0.0);
       }
     }
     var e = Shape(r, old);
@@ -405,6 +475,7 @@ sealed class Writer {
         return t;
       }
       case "INSERT": {
+        if (pages.TryGetValue(r.S("bl"), out var page)) return Page(r, old as PdfUnderlay, page);
         if (!doc.BlockRecords.TryGetValue(r.S("bl"), out var b)) return null;
         var i = old is Insert k && k.GetType() == typeof(Insert) && k.Block == b ? k : new Insert(b);
         i.InsertPoint = P(v[0]);
@@ -480,6 +551,17 @@ sealed class Writer {
         p.TwistAngle = tw;
         p.ViewCenter = tw == 0 ? new XY(cx, cy) : new XY(cx * Math.Cos(tw) - cy * Math.Sin(tw), cx * Math.Sin(tw) + cy * Math.Cos(tw));
         p.Status = r.I("cl") != 0 ? p.Status | ViewportStatusFlags.ViewportZoomLocking : p.Status & ~ViewportStatusFlags.ViewportZoomLocking;
+        Entity was = p.Boundary;
+        var now = r.Loops.Count > 0 ? T.Verts(r.Loops[0]) : null;
+        bool same = was != null && now != null && old != null && new Reader(doc).Record(p, "x") is { Loops.Count: > 0 } had && T.Alike(had.Loops[0], r.Loops[0], "v");
+        if (was != null && !same) { dropped.Add(was); p.Boundary = null; p.Status &= ~ViewportStatusFlags.NonRectangularClipping; }
+        if (now != null && now.Length > 2 && !same) {
+          var line = new LwPolyline { IsClosed = true };
+          foreach (var q in now) line.Vertices.Add(new LwPolyline.Vertex(new XY(v[0][0] + q[0] * p.Width, v[0][1] + q[1] * p.Height)));
+          p.Boundary = line;
+          p.Status |= ViewportStatusFlags.NonRectangularClipping;
+          pending.Add(line);
+        }
         var off = r.S("tx") == "" ? Array.Empty<string>() : r.S("tx").Split('\n');
         var has = p.FrozenLayers.Where(l => l != null).Select(l => l.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
         if (!has.SetEquals(off)) { p.FrozenLayers.Clear(); foreach (var n in off) if (doc.Layers.TryGetValue(n, out var l)) p.FrozenLayers.Add(l); }

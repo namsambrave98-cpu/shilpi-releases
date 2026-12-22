@@ -247,7 +247,7 @@ int syncAttributes(Session& s, const std::string& name) {
       if (q.type != EType::AttDef || q.attribs.empty()) continue;
       Entity w = q;
       transform(w, m);
-      Attrib a{q.attribs[0].tag, q.attribs[0].value, w.p(), w.height, w.rotation};
+      Attrib a{q.attribs[0].tag, q.attribs[0].value, w.p(), w.height, w.rotation, {}};
       for (auto& had : e.attribs) if (sameName(had.tag, a.tag)) a.value = had.value;
       now.push_back(a);
     }

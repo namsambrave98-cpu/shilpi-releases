@@ -34,7 +34,7 @@ sealed class Rec {
     // A curve given only by the points it passes through: Akriti works out the rest itself.
     bool fit = Type == "SPLINE" && (S("v") == "" || r.S("v") == "") && S("ft") != "" && T.Alike(S("ft"), r.S("ft"), "v");
     foreach (var k in F.Keys.Union(r.F.Keys)) {
-      if (k is "h" or "gr" or "sp" or "so" || (k == "ft" && Type == "HATCH")) continue;
+      if (k is "h" or "gr" or "sp" or "so" or "fd" || (k == "ft" && Type == "HATCH")) continue;
       if (fit && (k is "v" or "kn" or "dg" or "wo" or "cl")) continue;
       if (!T.Alike(F.GetValueOrDefault(k), r.F.GetValueOrDefault(k), k)) return false;
     }
@@ -79,7 +79,7 @@ static class T {
   static string Default(string k) => k switch { "la" => "0", "co" => "256", "lt" => "ByLayer", "ls" => "1", "lw" => "-1", "a1" => "6.283185307179586", "mj" => "1,0", "ra" => "1", "dg" => "3", "st" => "Standard", "ht" => "2.5", "wf" => "1", "at" => "1", "pt" => "SOLID", "ps" => "1", "sx" => "1", "sy" => "1", "tx" or "rw" or "bl" or "dm" => "", _ => "0" };
 }
 
-sealed class Sheet { public string[] U = Array.Empty<string>(); public List<string[]> L = new(), T = new(), S = new(), D = new(), P = new(), G = new(), C = new(), N = new(), V = new(), M = new(), Y = new(), I = new(); public List<(string[] head, List<Rec> es)> B = new(); public List<Rec> E = new(); }
+sealed class Sheet { public string[] U = Array.Empty<string>(); public List<string[]> L = new(), T = new(), S = new(), D = new(), P = new(), G = new(), C = new(), N = new(), V = new(), M = new(), Y = new(), Q = new(), K = new(), I = new(); public List<(string[] head, List<Rec> es)> B = new(); public List<Rec> E = new(); }
 
 static class Akd {
   public static Sheet Read(string path) {
@@ -104,6 +104,8 @@ static class Akd {
         case "V": s.V.Add(rest()); break;
         case "M": s.M.Add(rest()); break;
         case "Y": s.Y.Add(rest()); break;
+        case "Q": s.Q.Add(rest()); break;
+        case "K": s.K.Add(rest()); break;
         case "I": s.I.Add(rest()); break;
         case "B": block = new(); s.B.Add((rest(), block)); break;
         case "/B": block = null; last = null; break;

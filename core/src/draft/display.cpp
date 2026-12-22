@@ -272,7 +272,7 @@ struct Draw {
         if (!pic.at.empty()) pics->push_back(std::move(pic));
       }
     }
-    if (!o.plotting) for (std::size_t i = 0; i < edge.size(); ++i) line(edge[i], edge[(i + 1) % edge.size()]);
+    if (!o.plotting && !e.closed) for (std::size_t i = 0; i < edge.size(); ++i) line(edge[i], edge[(i + 1) % edge.size()]);
     if (pics && findFile(e.text, o.folder).empty()) {     // cannot be found: its name stands in its place
       const std::string name = e.text.substr(e.text.find_last_of("/\\") + 1);
       const P2 u = e.p(1) - e.p(0);
@@ -432,6 +432,16 @@ struct Draw {
       case EType::Hatch: hatch(e); break;
       case EType::Text:
       case EType::MText:
+        if (!e.field.empty() && !o.plotting) {             // a grey ground says that it works itself out
+          const double g = e.height * 0.2;
+          const auto q = layoutText(e, t).box.grown(g);
+          const Xform at = Xform::move(e.p()) * Xform::rotate({}, e.rotation);
+          const std::uint32_t keep = rgba;
+          rgba = (o.background & 255) > 128 ? 0xFFE2E5E9 : 0xFF4A443E;
+          quad(at(q.lo), at({q.hi.x, q.lo.y}), at(q.hi), at({q.lo.x, q.hi.y}));
+          rgba = keep;
+        }
+        [[fallthrough]];
       case EType::AttDef: text(e); break;
       case EType::Wipeout: {
         std::vector<P2> p;
@@ -440,15 +450,14 @@ struct Draw {
         rgba = 0xFF000000 | (b & 255) << 16 | (b & 0xFF00) | (b >> 16 & 255);
         area({p});
         rgba = keep;
-        if (!p.empty() && !o.plotting) { p.push_back(p.front()); for (std::size_t i = 0; i + 1 < p.size(); ++i) line(p[i], p[i + 1]); }
+        if (!p.empty() && !o.plotting && !e.closed) { p.push_back(p.front()); for (std::size_t i = 0; i + 1 < p.size(); ++i) line(p[i], p[i + 1]); }
         break;
       }
       case EType::Image: image(e); break;
       case EType::Viewport: {
         if (o.plotting) break;
-        P2 c = e.p(), h{e.sx / 2, e.sy / 2};
-        P2 q[] = {c - h, {c.x + h.x, c.y - h.y}, c + h, {c.x - h.x, c.y + h.y}};
-        for (int i = 0; i < 4; ++i) line(q[i], q[(i + 1) % 4]);
+        const auto q = viewportOutline(e);
+        for (std::size_t i = 0; i < q.size(); ++i) line(q[i], q[(i + 1) % q.size()]);
         break;
       }
       default: break;
@@ -470,6 +479,11 @@ std::string findFile(const std::string& written, const std::string& folder) {
   auto path = [](const std::string& s) { return fs::path(std::u8string(s.begin(), s.end())); };
   auto text = [](const fs::path& p) { auto s = p.u8string(); return std::string(s.begin(), s.end()); };
   if (written.empty()) return "";
+  // One page of a PDF: "plan.pdf|3".
+  if (const auto page = written.find_last_of('|'); page != std::string::npos) {
+    const std::string f = findFile(written.substr(0, page), folder);
+    return f.empty() ? f : f + written.substr(page);
+  }
   std::string slash = written;
 #if !defined(_WIN32)
   std::replace(slash.begin(), slash.end(), '\\', '/');

@@ -41,7 +41,7 @@ void copyWith(Session& s, const Ids& ids, const Xform& m) {
   for (Id i : ids) {
     Entity e = *s.db.get(i);
     transform(e, m);
-    s.add(e, false);
+    s.db.copies.push_back({i, s.add(e, false)});
   }
 }
 

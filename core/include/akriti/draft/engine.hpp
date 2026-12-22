@@ -113,6 +113,7 @@ struct Reply {
   Id id = 0;                                // Pick: 0 = nothing there
   std::vector<P2> poly;                     // Window
   bool crossing = false, shift = false;
+  std::vector<Id> ids;                      // Pick while selecting: many at once
   bool clicked = false;                     // Number: came from a point, kept in p
   bool key(const char* k) const { return kind == Key && s == k; }
   explicit operator bool() const { return kind != None; }
@@ -140,6 +141,8 @@ class Commands {
  public:
   static Commands& instance();
   void add(Command c);
+  void put(Command c);                      // adds it, or takes the place of the one with its name
+  void drop(const std::string& name);
   const Command* find(const std::string& nameOrAlias) const;
   std::vector<const Command*> complete(const std::string& prefix, std::size_t limit = 12) const;
   const std::vector<Command>& all() const { return list_; }
@@ -174,6 +177,8 @@ class Session {
   void pick(Id id, P2 at, bool shift = false);
   void window(const std::vector<P2>& poly, bool crossing, bool shift = false);
   void enter() { text(""); }
+  void give(std::vector<Id> ids, P2 at);    // objects a routine names; one, unless it is selecting
+  void answer(Reply r) { resume(std::move(r)); }   // an answer to a copy of ask()
   void escape();
   // Words separated by spaces; ';' or a line end is Enter. "LINE 0,0 10,0 ;"
   void script(const std::string& s);
@@ -214,6 +219,7 @@ class Session {
   std::vector<UiRequest> requests;          // the app empties this
   std::vector<Entity> erased;               // by the last ERASE, for OOPS
   Clipboard outbox;                         // what WBLOCK is about to write
+  std::shared_ptr<const Clipboard> brought; // a PDF page that was read, waiting for its place
   static Clipboard& clipboard();            // shared by every open drawing
   std::map<std::string, double> num;        // remembered values: fillet radius, offset distance ...
   std::map<std::string, std::string> str;
@@ -258,6 +264,7 @@ class Session {
   int depth_ = 0;
   void resume(Reply r);
   void finish();
+  void tell();
   std::optional<P2> typedPoint(const std::string& s, const std::optional<P2>& from, bool relative) const;
   bool matchKey(const std::string& t, std::string& key) const;
 
@@ -275,6 +282,8 @@ class Session {
 // ---- numbers as drawings write them ----------------------------------------------------------
 // 12.5, 1/2, 5'6", 5'-6 1/2", 3'
 std::optional<double> parseLength(const std::string& s);
+// A sum such as 2*(width+18): numbers, feet and inches, sqrt, sin and so on, and the names `known` gives a value for.
+std::optional<double> workOutSum(const std::string& s, const std::function<std::optional<double>(const std::string&)>& known = {});
 std::optional<double> parseAngle(const std::string& s);     // degrees (or 45d30'15"), result in radians
 std::string formatLength(double v, int lunits, int prec, bool zeroTrail = false);
 std::string formatAngle(double radians, int aunits, int prec);
@@ -293,6 +302,13 @@ void registerMore(Commands& c);
 void registerReferences(Commands& c);
 void registerShapes(Commands& c);
 void registerExtras(Commands& c);
+void registerPdf(Commands& c);
+void registerFields(Commands& c);
+void registerSpell(Commands& c);
+void registerConstraints(Commands& c);
+void registerLisp(Commands& c);
+// The objects of a page into a drawing. `scale`: how much larger they get, for their dashes.
+void putPage(Db& db, const Clipboard& page, const Xform& m, double scale);
 
 // What an object comes apart into, one level down. Empty: it does not.
 std::vector<Entity> brokenUp(const Session& s, const Entity& e);

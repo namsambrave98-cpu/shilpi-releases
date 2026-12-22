@@ -517,12 +517,33 @@ static std::vector<std::vector<P2>> outline(const Entity& e) {
       return {q};
     }
     case EType::Image: return {imageOutline(e)};
-    case EType::Viewport: {
-      P2 c = e.p(), h{e.sx / 2, e.sy / 2};
-      return {{c - h, {c.x + h.x, c.y - h.y}, c + h, {c.x - h.x, c.y + h.y}}};
-    }
+    case EType::Viewport: return {viewportOutline(e)};
     default: return {};
   }
+}
+
+std::vector<P2> viewportOutline(const Entity& e) {
+  P2 c = e.p(), h{e.sx / 2, e.sy / 2};
+  if (e.loops.empty() || e.loops[0].size() < 3) return {c - h, {c.x + h.x, c.y - h.y}, c + h, {c.x - h.x, c.y + h.y}};
+  std::vector<P2> q;
+  for (auto& a : e.loops[0]) q.push_back({c.x + a.p.x * e.sx, c.y + a.p.y * e.sy});
+  return q;
+}
+void setViewportOutline(Entity& e, const std::vector<P2>& q) {
+  Box2 b;
+  for (P2 p : q) b.add(p);
+  if (q.size() < 3 || b.hi.x - b.lo.x < 1e-9 || b.hi.y - b.lo.y < 1e-9) return;
+  const P2 c = b.center();
+  if (e.v.size() > 1 && e.patternScale > 0) e.v[1].p = e.p(1) + Xform::rotate({}, -e.rotation)(c - e.p()) / e.patternScale;   // the model stays where it is
+  e.v[0].p = c;
+  e.sx = b.hi.x - b.lo.x;
+  e.sy = b.hi.y - b.lo.y;
+  bool box = q.size() == 4;                              // a plain rectangle needs no outline
+  for (P2 p : q) box = box && std::min(std::fabs(p.x - b.lo.x), std::fabs(p.x - b.hi.x)) < 1e-9 && std::min(std::fabs(p.y - b.lo.y), std::fabs(p.y - b.hi.y)) < 1e-9;
+  e.loops.clear();
+  if (box) return;
+  e.loops.push_back({});
+  for (P2 p : q) e.loops[0].push_back({P2{(p.x - c.x) / e.sx, (p.y - c.y) / e.sy}});
 }
 
 std::vector<P2> imageOutline(const Entity& e) {
@@ -1664,6 +1685,11 @@ std::vector<Grip> grips(const Entity& e) {
     }
     case EType::Viewport: {
       P2 c = e.p(), h{e.sx / 2, e.sy / 2};
+      if (!e.loops.empty() && e.loops[0].size() <= 40) {
+        g = {{c, 0, true}};
+        for (P2 p : viewportOutline(e)) g.push_back({p, int(g.size())});
+        break;
+      }
       g = {{c, 0, true}, {c - h, 1}, {{c.x + h.x, c.y - h.y}, 2}, {c + h, 3}, {{c.x - h.x, c.y + h.y}, 4}};
       break;
     }
@@ -1686,6 +1712,11 @@ void moveGrip(Entity& e, int i, P2 to) {
     }
     case EType::Viewport: {
       if (i == 0) { e.v[0].p = to; break; }
+      if (!e.loops.empty() && e.loops[0].size() <= 40) {
+        auto q = viewportOutline(e);
+        if (i <= int(q.size())) q[std::size_t(i - 1)] = to, setViewportOutline(e, q);
+        break;
+      }
       P2 h{e.sx / 2, e.sy / 2}, sgn{i == 1 || i == 4 ? -1.0 : 1.0, i < 3 ? -1.0 : 1.0};
       P2 other = e.p() - P2{h.x * sgn.x, h.y * sgn.y};
       e.sx = std::max(0.01, std::fabs(to.x - other.x));

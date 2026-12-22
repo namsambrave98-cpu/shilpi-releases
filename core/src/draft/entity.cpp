@@ -281,6 +281,15 @@ void transform(Entity& e, const Xform& m) {
       break;
     }
     case EType::Viewport:
+      if (!e.loops.empty() && e.v.size() > 1) {          // its outline turns with it, the view does not
+        auto q = viewportOutline(e);
+        for (P2& p : q) p = m(p);
+        const P2 look = e.p(1);
+        e.patternScale *= s;
+        setViewportOutline(e, q);
+        e.v[1].p = look;
+        return;
+      }
       e.sx *= s;
       e.sy *= s;
       e.patternScale *= s;

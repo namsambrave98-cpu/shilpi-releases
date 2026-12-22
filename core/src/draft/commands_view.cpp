@@ -16,6 +16,7 @@ Preview boxFrom(P2 a) { return [a](P2 c, Ents& out) { out.push_back(makePolyline
 Task<> cmdZoom(Session& s) {
   Reply r = co_await s.askPoint("Specify corner of window, enter a scale factor (nX), or an option", {"All", "Center", "Extents", "Previous", "Scale", "Window", "Object"}, {}, {}, "real time");
   if (r.kind == Reply::Enter) co_return;
+  if (r.kind == Reply::Text) { s.ui({"zoomscale", r.s, {}}); co_return; }
   if (r.key("All")) s.ui({"zoomall", "", {}});
   else if (r.key("Extents")) s.ui({"zoomextents", "", {}});
   else if (r.key("Previous")) s.ui({"zoomprevious", "", {}});

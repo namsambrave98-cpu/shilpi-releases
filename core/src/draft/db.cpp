@@ -347,6 +347,12 @@ double pickDistance(const Entity& e, const Tables& t, P2 p, double limit) {
     for (std::size_t i = 0; i < q.size(); ++i) d = std::min(d, distanceTo(makeLine(q[i], q[(i + 1) % q.size()]), p));
     return d;
   }
+  if (e.type == EType::Viewport && !e.loops.empty()) {
+    auto q = viewportOutline(e);
+    double d = 1e300;
+    for (std::size_t i = 0; i < q.size(); ++i) d = std::min(d, distanceTo(makeLine(q[i], q[(i + 1) % q.size()]), p));
+    return d;
+  }
   if (e.type == EType::Viewport) {
     double dx = std::fabs(p.x - e.p().x) - e.sx / 2, dy = std::fabs(p.y - e.p().y) - e.sy / 2;
     return dx > 0 || dy > 0 ? std::hypot(std::max(dx, 0.0), std::max(dy, 0.0)) : std::min(-dx, -dy);
@@ -441,6 +447,7 @@ Id MemDb::add(Entity e) {
   note(id);
   if (e.space.empty()) e.space = space;
   if (recording_ && e.type == EType::Dimension) e.block.clear();
+  if (recording_) e.lift = 0;
   if (recording_) e.handle.clear();                      // a copy is a new object to the file it came from
   std::string sp = e.space;
   put(id, std::make_shared<const Entity>(std::move(e)));
@@ -515,12 +522,14 @@ const Box2& MemDb::box(Id id) const {
   return *i->second.box;
 }
 void MemDb::begin(const std::string& label) {
+  if (recording_) { ++nested_; return; }
   compact();
   now_ = {};
   now_.label = label;
   now_.o0 = orders_;
   now_.t0 = tables_;
   before_.clear();
+  copies.clear();
   recording_ = true;
 }
 static bool sameShape(Entity a, const Entity& b) {
@@ -567,7 +576,11 @@ void MemDb::followBoundaries() {
 }
 void MemDb::commit() {
   if (!recording_) return;
+  if (nested_) { --nested_; compact(); return; }
+  notice.clear();
+  followConstraints();
   followBoundaries();
+  followFields();
   compact();
   recording_ = false;
   for (auto& [id, was] : before_) {
@@ -585,6 +598,7 @@ void MemDb::commit() {
 }
 void MemDb::rollback() {
   if (!recording_) return;
+  if (nested_) { --nested_; compact(); return; }
   recording_ = false;
   for (auto& [id, was] : before_) put(id, was);
   before_.clear();

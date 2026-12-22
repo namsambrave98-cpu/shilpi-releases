@@ -8,7 +8,9 @@
 #include <akriti/draft/engine.hpp>
 #include <akriti/draft/hatch.hpp>
 #include <akriti/draft/file.hpp>
+#include <akriti/draft/sheetset.hpp>
 #include <akriti/draft/geom2d.hpp>
+#include <akriti/draft/lisp.hpp>
 
 #include <imgui.h>
 
@@ -34,7 +36,7 @@ struct DraftView {
 };
 
 // A sheet as it is drawn: the paper, each viewport, the white rectangle.
-struct SheetScene { Scene paper; std::map<draft::Id, Scene> ports; Batch sheet; std::string key; };
+struct SheetScene { Scene paper; std::map<draft::Id, Scene> ports; std::map<draft::Id, std::pair<Batch, std::uint64_t>> edges; Batch sheet; std::string key; };
 
 struct Drawing {
   explicit Drawing(std::function<void(const std::string&)> print) : session(db, std::move(print)) {}
@@ -57,7 +59,7 @@ struct Drawing {
 };
 
 struct DraftPrefs {
-  bool osnap = true, ortho = false, polar = true, otrack = true, grid = false, snap = false, dyn = true, lwt = false, qp = false;
+  bool osnap = true, ortho = false, polar = true, otrack = true, grid = false, snap = false, dyn = true, lwt = false, qp = false, rules = true;
   unsigned snapMask = draft::SnapEnd | draft::SnapMid | draft::SnapCenter | draft::SnapIntersection | draft::SnapExtension;
   double polarStep = 90, gridStep = 10, snapStep = 10;
   int background = 0x212830;
@@ -66,13 +68,19 @@ struct DraftPrefs {
   int commandLines = 3;
   bool properties = true, ribbon = true, wheelReverse = false, rightClickEnter = false;
   int autosaveMinutes = 10;
+  std::string sheetSet;                     // the one that was open last
 };
 
 inline bool escapeTaken = false;             // Escape closed a list this frame, so the window under it stays
 
 // A window that Escape closes, in the middle of the screen the first time.
+void openWithSystem(const std::string& p);
+std::optional<std::string> readText(const std::string& path);
+bool writeText(const std::string& path, const std::string& text);   // whole or not at all
+std::string ownFile(const std::string& name);                       // in the folder with the user's settings
+draft::PlotJob plotJob(const draft::MemDb& db, const std::string& layout);
 void hatchTile(ImDrawList* dl, ImVec2 p, float z, const draft::HatchPattern& k);
-bool beginWindow(const char* title, bool* open, ImVec2 size, float k);
+bool beginWindow(const char* title, bool* open, ImVec2 size, float k, bool stays = false);   // `stays`: Escape does not close it
 
 class DraftUi {
  public:
@@ -204,17 +212,65 @@ class DraftUi {
   void loadXrefs(Drawing& k);
   bool fillXrefs(draft::MemDb& db, const std::string& folder, std::vector<std::string> above, std::vector<std::string>& missing, const std::string& only = "");
   void attachXref(bool overlay);
+  struct PdfWants { bool lines = true, fills = true, texts = true, pictures = true, oneLayer = false; };
+  bool readPdf(const std::string& file, int page, bool objects, draft::MemDb& db, std::string& notes, const std::string& pictures);
+  std::vector<std::pair<double, double>> pdfPages(const std::string& file);
+  void attachPdf(const std::string& file, int page);
+  std::shared_ptr<draft::Clipboard> pdfObjects(const std::string& file, int page, const PdfWants& w);
+  void choosePdf(std::string file, bool objects);          // asks for the file when it is empty, and for the page when there are more
+  void pdfWindow();
+  void fieldWindow();
+  void drawRules(const Placement& v);                      // constraints: sizes into the picture ...
+  void rulesOverlay(ImDrawList* dl);                       // ... and signs over it
+  bool ruleClicked();
+  void ruleMenu();
+  void parametersWindow();
+  bool setSize(const std::string& name, const std::string& worth);
+  bool keepSizes(const draft::Tables& t);
+  struct Sign { ImVec2 lo, hi; int at; };
+  std::vector<Sign> signs_;
+  std::vector<std::pair<draft::Box2, int>> sizeSpots_;
+  Batch rulesBatch_;
+  std::uint64_t rulesKey_ = 0;
+  int rule_ = -1;
+  bool ruleOpen_ = false, parameters_ = false;
+  std::string ruleText_;
+  void spellWindow();
+  struct { bool open = false; int kind = 0, unit = 0, places = 2, date = 0; bool name = true; std::string format = "dd/MM/yyyy", block, code; } field_;
+  std::string spellTo_, spellFor_;
+  void pdfInPlace(draft::Id id, bool keep);
+  struct { bool open = false, objects = false; std::string file; std::vector<std::pair<double, double>> pages; int page = 1; PdfWants want; } pdf_;
   void attachPicture();
   std::string written(const std::string& path) const;                   // relative to the drawing where that works
   void setFolder(Drawing& k, const std::string& path);
   void writeBlock();
   void runScript();
+  void playScript(const std::string& path);
+  void routinesWindow();                                   // sheets.cpp: APPLOAD
+  void loadRoutine(const std::string& path, bool atStart);
+  void messageWindow();
+  bool routines_ = false, started_ = false;
+  std::vector<std::string> messages_;                      // (alert) of a routine
   void plotWindow();
   std::vector<draft::PlotJob> plotJobs() const;
   bool plotPdf(const std::string& path);
+  void sheetWindow();                                      // sheets.cpp: the sheet set
+  void keepSet();
+  bool openSet(std::string file);                          // asks for it when empty
+  void newSet();
+  int addSheets(const std::string& file);
+  bool newSheet(const std::string& number, const std::string& title, const std::string& group);
+  void openSheet(const draft::Sheet& s);
+  void plotSet();
+  struct Book { std::vector<draft::Sheet> sheets; std::size_t at = 0; draft::PdfBook pdf; std::unique_ptr<Drawing> read; std::string to, missed; bool show = true; };
+  std::unique_ptr<Book> book_;                             // while a set is being plotted
+  bool sheets_ = false, setShow_ = true;
+  int setSel_ = -1;
+  struct { std::string number, title, group; } newSheet_;
   void autosave();
   void loadPrefs();
   void savePrefs() const;
+  void keepWords() const;                                  // those added to the dictionary
 
   render::Gpu& gpu_;
   Host host_;

@@ -81,7 +81,7 @@ static void writeMap() {
   uiMap().clear();
 }
 
-bool DraftUi::resting() const { return ImGui::GetTime() - active_ > 1.5; }
+bool DraftUi::resting() const { return !book_ && ImGui::GetTime() - active_ > 1.5; }
 std::string DraftUi::title() const { return d().name + (d().dirty() ? " *" : "") + " - Akriti"; }
 bool DraftUi::dirty() const { for (auto& k : docs_) if (k->dirty()) return true; return false; }
 
@@ -142,6 +142,7 @@ void DraftUi::run(const std::string& line) {
   }
   ses().cursor = cursor_;
   ahead_.clear();
+  if (line[0] == '(' || line[0] == '!') { ses().text(line); requests(); return; }
   const auto star = line.find(" *");
   const std::string now = line.substr(0, star);
   const auto gap = now.find(' ');
@@ -205,7 +206,7 @@ void DraftUi::request(const UiRequest& r) {
     double f = std::atof(s.c_str());
     if (f > 0) d().view().pixel = s.back() == 'x' ? d().view().pixel / f : f / std::max(1.f, areaSize_.y);
   } else if (w == "pan" && r.pts.size() > 1) d().view().center = d().view().center + (r.pts[0] - r.pts[1]);
-  else if (w == "regen") { d().model.invalidate(); d().sheet.paper.invalidate(); d().sheet.ports.clear(); canvas_.forgetPictures(); }
+  else if (w == "regen") { d().db.updateFields(true); d().model.invalidate(); d().sheet.paper.invalidate(); d().sheet.ports.clear(); canvas_.forgetPictures(); }
   else if (w == "clean") flip(clean_);
   else if (w == "properties") flip(prefs_.properties);
   else if (w == "layers") flip(layers_);
@@ -234,6 +235,9 @@ void DraftUi::request(const UiRequest& r) {
   } else if (w == "run") run(r.arg);
   else if (w == "wblock") writeBlock();
   else if (w == "script") runScript();
+  else if (w == "scriptfile") playScript(r.arg);
+  else if (w == "appload") flip(routines_);
+  else if (w == "message") messages_.push_back(r.arg);
   else if (w == "toggle") {
     struct { const char* n; bool* v; const char* s; } all[] = {{"ortho", &prefs_.ortho, "Ortho"}, {"snap", &prefs_.snap, "Snap"}, {"grid", &prefs_.grid, "Grid"}, {"polar", &prefs_.polar, "Polar"}, {"dyn", &prefs_.dyn, "Dynamic input"}, {"lwt", &prefs_.lwt, "Line weights"}, {"qp", &prefs_.qp, "Quick properties"}};
     for (auto& a : all) if (r.arg == a.n) { flip(*a.v); print(std::string("<") + a.s + (*a.v ? " on>" : " off>")); }
@@ -244,6 +248,21 @@ void DraftUi::request(const UiRequest& r) {
   else if (w == "redo") doUndo(true);
   else if (w == "quit") { if (dirty()) quitting_ = true; else host_.quit(); }
   else if (w == "xattach") attachXref(r.arg == "overlay");
+  else if (w == "field") field_.open = true;
+  else if (w == "sheetset") { if (r.arg.empty()) flip(sheets_); else sheets_ = true; if (r.arg == "new") newSet(); if (r.arg == "open") openSet(""); }
+  else if (w == "parameters") flip(parameters_);
+  else if (w == "rules") { flip(prefs_.rules); rulesKey_ = 0; print(prefs_.rules ? "Constraint signs are shown." : "Constraint signs are hidden."); }
+  else if (w == "learnt") keepWords();
+  else if (w == "lookat" && r.pts.size() > 1) {            // bring it into view, close enough to read
+    auto& v = d().view();
+    const double wide = areaSize_.x * v.pixel, high = areaSize_.y * v.pixel;
+    const P2 a = v.toEye(r.pts[0] - v.center), b = v.toEye(r.pts[1] - v.center);
+    const double most = std::max({std::fabs(a.x), std::fabs(b.x)}) * 2, tall = std::max(std::fabs(a.y), std::fabs(b.y)) * 2;
+    if (most > wide * 0.9 || tall > high * 0.9 || dist(r.pts[0], r.pts[1]) < wide / 40) { remember(); zoomPoints({r.pts[0], r.pts[1]}, 5); }
+  }
+  else if (w == "pdfattach") choosePdf("", false);
+  else if (w == "pdfimport") choosePdf("", true);
+  else if (w == "pdfobjects") pdfInPlace(Id(std::strtoull(r.arg.c_str() + 5, nullptr, 10)), r.arg[0] == 'k');
   else if (w == "xref") flip(refs_);
   else if (w == "xreload") { if (loadXref(d(), r.arg)) print("\"" + r.arg + "\" loaded."); }
   else if (w == "image") attachPicture();
@@ -329,7 +348,17 @@ void DraftUi::frame() {
   ImGui::PushStyleColor(ImGuiCol_TitleBg, IM_COL32(36, 48, 64, 255));
 
   writeMap();
+  if (!started_) {                                         // routines that load with the program
+    started_ = true;
+    if (auto t = readText(ownFile("routines.txt"))) for (auto& [p, start] : Scripts::read(*t)) if (start) loadRoutine(p, true);
+  }
   syncPort();
+  if (!d().db.notice.empty()) print(d().db.notice), d().db.notice.clear();
+  if (const std::string& f = d().path.empty() ? d().name : d().path; d().db.file != f) {   // opened, or saved under a new name
+    const bool clean = !d().dirty();
+    d().db.file = f;
+    if (d().db.updateFields(true) && clean) d().saved = d().db.change();
+  }
   if (auto& sp = d().db.space; !sp.empty()) {              // undoing can take the sheet away
     bool there = false;
     for (auto& l : d().db.tables().layouts) there |= l.name == sp;
@@ -586,7 +615,7 @@ void DraftUi::ribbon(ImVec2 pos, ImVec2 size) {
   auto* dl = ImGui::GetWindowDrawList();
   const float th = 24 * ui_;
   dl->AddRectFilled(pos, {pos.x + size.x, pos.y + th}, kBar);
-  static const char* tabs[] = {"Home", "Insert", "Annotate", "Layout", "View", "Manage", "Output", "Express"};
+  static const char* tabs[] = {"Home", "Insert", "Annotate", "Parametric", "Layout", "View", "Manage", "Output", "Express"};
   float x = pos.x + 6 * ui_;
   for (int i = 0; i < int(std::size(tabs)); ++i) {
     float bw = ImGui::CalcTextSize(tabs[i]).x + 22 * ui_;
@@ -632,7 +661,7 @@ void DraftUi::ribbon(ImVec2 pos, ImVec2 size) {
        {{"COPYCLIP", "Copy", "COPYCLIP", {}}, {"CUTCLIP", "Cut", "CUTCLIP", {}}, {"COPY", "Copy with base point", "COPYBASE", {}}}},
   };
   static const std::vector<Panel> insert{
-      {"Reference", {{"XATTACH", "Attach", "XATTACH", {}}, {"IMAGE", "Picture", "IMAGEATTACH", {}}}, {{"XREF", "All references", "XREF", {}}, {"XCLIP", "Clip", "XCLIP", {}}}, true},
+      {"Reference", {{"XATTACH", "Attach", "XATTACH", {}}, {"IMAGE", "Picture", "IMAGEATTACH", {}}, {"PDF", "PDF", "PDFATTACH", {{"PDF", "Attach to draw over", "PDFATTACH", {}}, {"PDFOBJ", "Turn into objects", "PDFIMPORT", {}}}}}, {{"XREF", "All references", "XREF", {}}, {"XCLIP", "Clip", "XCLIP", {}}, {"PDFOBJ", "PDF to objects", "PDFIMPORT", {}}}, true},
       {"Block", {{"INSERT", "Insert", "INSERT", {}}, {"BLOCK", "Create", "BLOCK", {}}, {"REFEDIT", "Edit", "REFEDIT", {}}},
        {{"SAVE", "Save changes", "REFCLOSE Save", {}}, {"CLOSE", "Discard changes", "REFCLOSE Discard", {}}, {"COPY", "Add or take out", "REFSET", {}}, {"SAVE", "Save and go on", "BSAVE", {}}}, true},
       {"Attributes", {{"ATTDEF", "Define", "ATTDEF", {}}, {"TEXTEDIT", "Edit", "ATTEDIT", {}}}, {{"LIST", "Attributes of a block", "BATTMAN", {}}, {"REGEN", "Bring up to date", "ATTSYNC", {}}}, true},
@@ -640,17 +669,23 @@ void DraftUi::ribbon(ImVec2 pos, ImVec2 size) {
       {"Content", {{"ADCENTER", "Design Center", "ADCENTER", {}}, {"PALETTES", "Tool palettes", "TOOLPALETTES", {}}}, {}},
   };
   static const std::vector<Panel> annotate{
-      {"Text", {{"MTEXT", "Multiline", "MTEXT", {}}, {"TEXT", "Single line", "TEXT", {}}}, {{"TEXTEDIT", "Edit text", "TEXTEDIT", {}}, {"STYLE", "Text styles", "STYLE", {}}, {"FIND", "Find, replace", "FIND", {}}}, true},
+      {"Text", {{"MTEXT", "Multiline", "MTEXT", {}}, {"TEXT", "Single line", "TEXT", {}}}, {{"TEXTEDIT", "Edit text", "TEXTEDIT", {}}, {"STYLE", "Text styles", "STYLE", {}}, {"FIND", "Find, replace", "FIND", {}}, {"FIELD", "Field", "FIELD", {}}, {"SPELL", "Spelling", "SPELL", {}}, {"REGEN", "Update fields", "UPDATEFIELD", {}}}, true},
       {"Dimensions", {{"DIM", "Dimension", "DIM", {}}}, dims, true},
       {"Dimension tools", {{"QDIM", "Quick", "QDIM", {}}}, {{"DIMCENTER", "Centre mark", "DIMCENTER", {}}, {"DIMLINEAR", "Even spacing", "DIMSPACE", {}}, {"TEXTEDIT", "Move text", "DIMTEDIT", {}}, {"DIMSTYLE", "Dimension styles", "DIMSTYLE", {}}, {"CENTERLINE", "Centre line", "CENTERLINE", {}}, {"DIMALIGNED", "Edit dimensions", "DIMEDIT", {}}, {"DIMBREAK", "Break", "DIMBREAK", {}}, {"DIMJOGGED", "Jogged radius", "DIMJOGGED", {}}, {"OPTIONS", "Override", "DIMOVERRIDE", {}}, {"TOLERANCE", "Tolerance", "TOLERANCE", {}}}, true},
       {"Leaders", {{"MLEADER", "Leader", "MLEADER", {}}}, {{"DIMSTYLE", "Leader style", "MLEADERSTYLE", {}}}, true},
       {"Tables", {{"TABLE", "Table", "TABLE", {}}}, {}},
       {"Markup", {{"REVCLOUD", "Rev cloud", "REVCLOUD", {}}, {"WIPEOUT", "Wipeout", "WIPEOUT", {}}}, {}},
   };
+  static const std::vector<Panel> parametric{
+      {"Geometric", {{"AUTOCONSTRAIN", "Automatic", "AUTOCONSTRAIN", {}}, {"GCcoincident", "Coincident", "GCCOINCIDENT", {}}, {"GCparallel", "Parallel", "GCPARALLEL", {}}},
+       {{"GChorizontal", "Horizontal", "GCHORIZONTAL", {}}, {"GCvertical", "Vertical", "GCVERTICAL", {}}, {"GCperpendicular", "Perpendicular", "GCPERPENDICULAR", {}}, {"GCcollinear", "In line", "GCCOLLINEAR", {}}, {"GCtangent", "Tangent", "GCTANGENT", {}}, {"GCconcentric", "Concentric", "GCCONCENTRIC", {}}, {"GCequal", "Equal", "GCEQUAL", {}}, {"GCsymmetric", "Symmetric", "GCSYMMETRIC", {}}, {"GCfix", "Fix", "GCFIX", {}}}, true},
+      {"Sizes", {{"DIMLINEAR", "Linear", "DCLINEAR", {}}, {"DIMALIGNED", "Aligned", "DCALIGNED", {}}}, {{"DIMANGULAR", "Angle", "DCANGULAR", {}}, {"DIMRADIUS", "Radius", "DCRADIUS", {}}, {"DIMDIAMETER", "Diameter", "DCDIAMETER", {}}}, true},
+      {"Manage", {{"PARAMETERS", "Named sizes", "PARAMETERS", {}}}, {{"ERASE", "Free objects", "DELCONSTRAINT", {}}, {"VIEW", "Show or hide signs", "CONSTRAINTBAR", {}}}, true},
+  };
   static const std::vector<Panel> layout{
       {"Layout", {{"NEW", "New sheet", "LAYOUT New", {}}, {"LAYOUT", "Page setup", "PAGESETUP", {}}}, {{"COPY", "Copy sheet", "LAYOUT Copy", {}}, {"TEXTEDIT", "Rename sheet", "LAYOUT Rename", {}}, {"ERASE", "Delete sheet", "LAYOUT Delete", {}}}, true},
-      {"Viewports", {{"VPORTS", "Rectangle", "MVIEW", {}}}, {{"LAYOUT", "Several at once", "VIEWPORTS", {}}, {"SCALE", "Scale", "VPSCALE", {}}, {"PAN", "View through", "VPVIEW", {}}, {"ZOOMWIN", "Work in the model", "MSPACE", {}}, {"LAYOUT", "Back to the sheet", "PSPACE", {}}}, true},
-      {"Output", {{"PLOT", "Plot", "PLOT", {}}}, {}},
+      {"Viewports", {{"VPORTS", "Rectangle", "MVIEW", {}}}, {{"LAYOUT", "Several at once", "VIEWPORTS", {}}, {"SCALE", "Scale", "VPSCALE", {}}, {"PAN", "View through", "VPVIEW", {}}, {"XCLIP", "Any outline", "VPCLIP", {}}, {"ZOOMWIN", "Work in the model", "MSPACE", {}}, {"LAYOUT", "Back to the sheet", "PSPACE", {}}}, true},
+      {"Output", {{"PLOT", "Plot", "PLOT", {}}, {"SHEETSET", "Sheet set", "SHEETSET", {}}}, {}},
   };
   static const std::vector<Panel> view{
       {"Navigate", {{"ZOOMEXT", "Extents", "ZOOM E", {}}, {"ZOOMWIN", "Window", "ZOOM W", {}}, {"ZOOMPREV", "Previous", "ZOOM P", {}}, {"PAN", "Pan", "PAN", {}}}, {{"ZOOMWIN", "Zoom to object", "ZOOM O", {}}, {"ZOOMEXT", "Zoom all", "ZOOM A", {}}, {"REGEN", "Regenerate", "REGEN", {}}}, true},
@@ -663,10 +698,11 @@ void DraftUi::ribbon(ImVec2 pos, ImVec2 size) {
       {"Clean up", {{"PURGE", "Purge", "PURGE All", {}}, {"OVERKILL", "Overkill", "OVERKILL", {}}, {"AUDIT", "Audit", "AUDIT Yes", {}}}, {{"OPEN", "Recover a drawing", "RECOVER", {}}, {"AREA", "Limits", "LIMITS", {}}, {"LAYER", "Layer states", "LAYERSTATE", {}}}, true},
       {"Styles", {{"STYLE", "Text", "STYLE", {}}, {"DIMSTYLE", "Dimension", "DIMSTYLE", {}}, {"LINETYPE", "Line types", "LINETYPE", {}}}, {{"POINT", "Point style", "PTYPE", {}}, {"UNITS", "Units", "UNITS", {}}, {"TEXTEDIT", "Rename", "RENAME", {}}}, true},
       {"Settings", {{"OSNAP", "Drafting", "DSETTINGS", {}}, {"OPTIONS", "Settings", "OPTIONS", {}}}, {}},
+      {"Routines", {{"APPLOAD", "Load", "APPLOAD", {}}, {"OPEN", "Run script", "SCRIPT", {}}}, {}},
       {"Help", {{"HELP", "Commands", "HELP", {}}}, {}},
   };
   static const std::vector<Panel> output{
-      {"Plot", {{"PLOT", "Plot", "PLOT", {}}, {"LAYOUT", "Page setup", "PAGESETUP", {}}}, {}},
+      {"Plot", {{"PLOT", "Plot", "PLOT", {}}, {"LAYOUT", "Page setup", "PAGESETUP", {}}, {"SHEETSET", "Sheet set", "SHEETSET", {}}}, {}},
       {"Files", {{"SAVEAS", "Save as", "SAVEAS", {}}}, {}},
   };
   static const std::vector<Panel> express{
@@ -675,10 +711,10 @@ void DraftUi::ribbon(ImVec2 pos, ImVec2 size) {
       {"Draw", {{"SUPERHATCH", "Super hatch", "SUPERHATCH", {}}}, {}},
       {"Measure", {{"RAPIDDIST", "Quick measure", "RAPIDDIST", {}}, {"AREATABLE", "Area table", "AREATABLE", {}}}, {{"LIST", "Lists of objects", "DATAEXTRACTION", {}}}, true},
       {"Layers", {{"AUTOLAYER", "Auto layer", "AUTOLAYER", {}}}, {}},
-      {"Steps", {{"RECORD", "Record", "ACTRECORD", {}}, {"STOP", "Stop", "ACTSTOP", {}}}, {{"OPEN", "Play", "SCRIPT", {}}, {"COMPARE", "Compare", "COMPARE", {}}}, true},
+      {"Steps", {{"RECORD", "Record", "ACTRECORD", {}}, {"STOP", "Stop", "ACTSTOP", {}}}, {{"OPEN", "Play", "SCRIPT", {}}, {"APPLOAD", "Load routines", "APPLOAD", {}}, {"COMPARE", "Compare", "COMPARE", {}}}, true},
       {"Settings", {}, {{"TEXTEDIT", "Short forms", "ALIASEDIT", {}}, {"OPTIONS", "Settings by name", "SYSVDLG", {}}}, true},
   };
-  const std::vector<Panel>* all[] = {&home, &insert, &annotate, &layout, &view, &manage, &output, &express};
+  const std::vector<Panel>* all[] = {&home, &insert, &annotate, &parametric, &layout, &view, &manage, &output, &express};
   auto& ps = *all[ribbonTab_];
   const float h = size.y - th;
   // Panels that do not fit fold into a button, the last ones first.
@@ -866,6 +902,7 @@ void DraftUi::keys() {
     if (hit(ImGuiKey_0)) clean_ = !clean_;
     if (hit(ImGuiKey_1)) prefs_.properties = !prefs_.properties;
     if (hit(ImGuiKey_2)) center_ = !center_;
+    if (hit(ImGuiKey_4)) sheets_ = !sheets_;
     if (hit(ImGuiKey_3)) palettes_ = !palettes_;
     if (hit(ImGuiKey_9)) prefs_.commandLines = prefs_.commandLines > 1 ? 1 : 3;
     if (hit(ImGuiKey_Tab) && docs_.size() > 1) cur_ = (cur_ + (shift ? int(docs_.size()) - 1 : 1)) % int(docs_.size()), hot_.clear();
@@ -890,7 +927,8 @@ void DraftUi::keys() {
   }
   bool enter = hit(ImGuiKey_Enter) || hit(ImGuiKey_KeypadEnter);
   for (ImWchar c : io.InputQueueCharacters) {
-    if (c == ' ' && !ses().wantsText()) { if (!editing_) submit(false); continue; }
+    const bool lisp = !ses().busy() && !typed_.empty() && (typed_[0] == '(' || typed_[0] == '!');   // spaces belong to it
+    if (c == ' ' && !ses().wantsText() && !lisp) { if (!editing_) submit(false); continue; }
     if (c < 32 || c == 127) continue;
     if (!editing_) typed(encode(char32_t(c)));
   }

@@ -5,6 +5,8 @@
 
 #include <akriti/draft/display.hpp>
 #include <akriti/draft/file.hpp>
+#include <akriti/draft/pdf.hpp>
+#include <akriti/draft/spell.hpp>
 
 #include <algorithm>
 #include <chrono>
@@ -142,6 +144,10 @@ fs::path scratch(const char* end) {
   fs::create_directories(d, ec);
   return d / ("a" + std::to_string(pid) + "-" + std::to_string(++n) + end);
 }
+struct Paper { const char* n; double w, h; };
+const Paper kPapers[] = {{"A4", 297, 210}, {"A3", 420, 297}, {"A2", 594, 420}, {"A1", 841, 594}, {"A0", 1189, 841}, {"Letter", 279.4, 215.9}, {"Tabloid", 431.8, 279.4}, {"Arch D", 914.4, 609.6}};
+}  // namespace
+
 void openWithSystem(const std::string& p) {
 #if defined(_WIN32)
   ShellExecuteW(nullptr, L"open", u8(p).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
@@ -149,12 +155,10 @@ void openWithSystem(const std::string& p) {
   (void)p;
 #endif
 }
-struct Paper { const char* n; double w, h; };
-const Paper kPapers[] = {{"A4", 297, 210}, {"A3", 420, 297}, {"A2", 594, 420}, {"A1", 841, 594}, {"A0", 1189, 841}, {"Letter", 279.4, 215.9}, {"Tabloid", 431.8, 279.4}, {"Arch D", 914.4, 609.6}};
-}  // namespace
 
 // Any drawing file into `db`. `copy`: keep the converter's private copy, and say where it is.
 bool DraftUi::readFile(const std::string& path, MemDb& db, std::string& notes, std::string* copy) {
+  if (auto page = pdfPage(path)) return readPdf(page->first, page->second, false, db, notes, "");
   const std::string e = ending(path);
   std::optional<std::string> text;
   std::error_code ec;
@@ -178,6 +182,84 @@ bool DraftUi::readFile(const std::string& path, MemDb& db, std::string& notes, s
   if (!readDrawing(*text, db, why)) { notes = why; return false; }
   if (!why.empty()) notes += (notes.empty() ? "" : "\n") + why;
   return true;
+}
+
+// One page of a PDF, in inches: to draw over, or as objects. Its pictures go to `pictures`, or to Akriti's own folder.
+bool DraftUi::readPdf(const std::string& file, int page, bool objects, MemDb& db, std::string& notes, const std::string& pictures) {
+  std::error_code ec;
+  const auto stamp = fs::last_write_time(u8(file), ec).time_since_epoch().count();
+  const auto id = std::hash<std::string>{}(str(fs::absolute(u8(file), ec)) + std::to_string(static_cast<long long>(stamp)));
+  std::ostringstream key;
+  key << std::hex << id;
+  const fs::path folder = pictures.empty() ? ownFolder() / "pdf" / key.str() : u8(pictures), mine = scratch(".pdf"), out = scratch(".akd");
+  std::string tag = pictures.empty() ? "page" : str(u8(file).stem());
+  tag += "-" + std::to_string(page);
+  if (!copyOver(u8(file), mine)) { notes = "The file could not be read."; return false; }
+  const int r = convert({"pdf", mine, out, u8(std::to_string(page)), objects ? "objects" : "trace", folder, u8(tag)});
+  std::optional<std::string> text;
+  if (r == 0) text = slurp(out);
+  if (auto n = slurp(remarksOf(out))) notes = *n;
+  if (r < 0) notes = "The part of Akriti that reads files (akriti-dwg) is missing next to the program.";
+  for (auto& f : {out, remarksOf(out), mine}) fs::remove(f, ec);
+  while (!notes.empty() && (notes.back() == '\n' || notes.back() == '\r')) notes.pop_back();
+  std::string why;
+  if (!text) return false;
+  if (!readDrawing(*text, db, why)) { notes = why; return false; }
+  if (objects) settlePdf(db);
+  return true;
+}
+// The size of each page in inches.
+std::vector<std::pair<double, double>> DraftUi::pdfPages(const std::string& file) {
+  std::vector<std::pair<double, double>> all;
+  const fs::path mine = scratch(".pdf"), out = scratch(".txt");
+  std::error_code ec;
+  if (!copyOver(u8(file), mine)) { print("Could not read " + str(u8(file).filename()) + "."); return all; }
+  const int r = convert({"pages", mine, out});
+  if (r == 0) if (auto t = slurp(out)) { std::istringstream s(*t); for (double w, h; s >> w >> h;) all.push_back({w, h}); }
+  if (all.empty()) {
+    auto n = slurp(remarksOf(out));
+    print("Could not read " + str(u8(file).filename()) + ". " + (r < 0 ? "The part of Akriti that reads files (akriti-dwg) is missing next to the program." : n ? *n : ""));
+  }
+  for (auto& f : {out, remarksOf(out), mine}) fs::remove(f, ec);
+  return all;
+}
+// A page as an attached drawing, then its place is asked for.
+void DraftUi::attachPdf(const std::string& file, int page) {
+  std::string name = str(u8(file).stem());
+  std::replace(name.begin(), name.end(), '|', '_');
+  if (page > 1) name += " - page " + std::to_string(page);
+  const std::string path = pdfPath(written(file), page);
+  if (auto* had = d().db.tables().block(name); had && !sameName(had->path, path)) for (int n = 1;; ++n) if (std::string q = name + "-" + std::to_string(n); !d().db.tables().block(q)) { name = q; break; }
+  if (auto* had = d().db.tables().block(name); !had || had->entities.empty()) {
+    changeTables("Attach PDF", [&](Tables& t) {
+      BlockDef b;
+      b.name = name;
+      b.path = path;
+      t.blocks[name] = std::make_shared<const BlockDef>(b);
+    });
+    if (!loadXref(d(), name)) { changeTables("Attach PDF", [&](Tables& t) { t.blocks.erase(name); }); return; }
+  }
+  ses().str["pdfname"] = name;
+  run("PDFATTACH");
+}
+// A page as objects, those kinds that were asked for.
+std::shared_ptr<Clipboard> DraftUi::pdfObjects(const std::string& file, int page, const PdfWants& w) {
+  MemDb q;
+  std::string notes;
+  const std::string beside = d().folder.empty() ? "" : str(u8(d().folder) / "PDF pictures");
+  if (!readPdf(file, page, true, q, notes, beside)) { print("Could not read " + str(u8(file).filename()) + ". " + notes); return nullptr; }
+  if (!notes.empty()) print(notes);
+  auto c = std::make_shared<Clipboard>();
+  c->tables = q.tables();
+  for (Id i : q.orderOf("")) {
+    Entity e = *q.get(i);
+    if ((e.type == EType::Text && !w.texts) || (e.type == EType::Hatch && !w.fills) || (e.type == EType::Image && !w.pictures) || (e.isCurve() && !w.lines)) continue;
+    if (e.type == EType::Image) e.text = written(e.text);
+    if (w.oneLayer) e.props.layer = d().db.tables().current.layer;
+    c->entities.push_back(std::move(e));
+  }
+  if (c->entities.empty()) print("There is nothing of that kind on the page.");
+  return c;
 }
 
 bool DraftUi::open(const std::string& path) {
@@ -250,8 +332,9 @@ std::string DraftUi::written(const std::string& path) const {
   return str(rel);
 }
 void DraftUi::attachXref(bool overlay) {
-  std::string p = openFileDialog("Attach a drawing", {{"Drawings", {"dwg", "dxf", "akd"}}});
+  std::string p = openFileDialog("Attach a drawing", {{"Drawings", {"dwg", "dxf", "akd", "pdf"}}});
   if (p.empty()) return;
+  if (pdfPage(p)) { choosePdf(p, false); return; }
   if (sameName(p, d().path)) { print("A drawing cannot be attached to itself."); return; }
   std::string name = str(u8(p).stem());
   std::replace(name.begin(), name.end(), '|', '_');
@@ -314,6 +397,8 @@ void DraftUi::openDialog() {
 bool DraftUi::saveTo(const std::string& path) {
   if (ses().busy()) ses().escape();
   setFolder(d(), path);
+  d().db.file = path;
+  d().db.updateFields(true);
   const std::string e = ending(path), text = writeDrawing(d().db, ending(path) != ".akd", d().folder);
   std::error_code ec;
   if (e == ".akd") {
@@ -404,7 +489,9 @@ void DraftUi::writeBlock() {
 // A script file: typed input, one answer after another. A blank line is Enter, ';' starts a remark.
 void DraftUi::runScript() {
   std::string p = openFileDialog("Run a script", {{"Scripts", {"scr", "txt"}}, {"All files", {"*"}}});
-  if (p.empty()) return;
+  if (!p.empty()) playScript(p);
+}
+void DraftUi::playScript(const std::string& p) {
   auto t = slurp(u8(p));
   if (!t) { print("Could not read " + p + "."); return; }
   std::istringstream f(*t);
@@ -412,6 +499,7 @@ void DraftUi::runScript() {
     if (!l.empty() && l.back() == '\r') l.pop_back();
     if (!l.empty() && l[0] == ';') continue;
     if (l.empty()) { if (ses().busy()) ses().enter(); }
+    else if (!ses().busy() && (l[0] == '(' || l[0] == '!')) ses().text(l);
     else ses().script(l);
     requests();
   }
@@ -429,7 +517,7 @@ bool DraftUi::save(bool as) {
 
 // ---- plot -------------------------------------------------------------------------------------------------------------
 
-static PlotJob jobOf(const MemDb& db, const std::string& space) {
+PlotJob plotJob(const MemDb& db, const std::string& space) {
   PlotJob j;
   j.space = space;
   for (auto& l : db.tables().layouts) if (l.name == space) j.width = l.width, j.height = l.height, j.margin = l.margin, j.colours = l.plotStyle, j.unit = l.unit, j.ox = l.ox, j.oy = l.oy;
@@ -441,8 +529,8 @@ std::vector<PlotJob> DraftUi::plotJobs() const {
   const std::string& sp = d().shown();
   std::vector<PlotJob> pages;
   if (!sp.empty()) {
-    if (p.what == 3) for (auto& l : d().db.tables().layouts) { if (!d().db.orderOf(l.name).empty()) pages.push_back(jobOf(d().db, l.name)); }
-    else pages.push_back(jobOf(d().db, sp));
+    if (p.what == 3) for (auto& l : d().db.tables().layouts) { if (!d().db.orderOf(l.name).empty()) pages.push_back(plotJob(d().db, l.name)); }
+    else pages.push_back(plotJob(d().db, sp));
     for (auto& j : pages) j.lineweights = p.weights;
   } else {
     PlotJob j;
@@ -464,6 +552,7 @@ std::vector<PlotJob> DraftUi::plotJobs() const {
 bool DraftUi::plotPdf(const std::string& path) {
   auto pages = plotJobs();
   if (pages.empty()) { print("Nothing to plot."); return false; }
+  d().db.updateFields(true);
   std::string pdf = draft::plotPdf(d().db, pages);
   if (!spill(u8(path), pdf)) { print("Could not write " + path + "."); return false; }
   print("Plotted to " + str(u8(path).filename()) + ", " + std::to_string(pages.size()) + (pages.size() == 1 ? " page." : " pages."));
@@ -511,7 +600,7 @@ void DraftUi::plotWindow() {
       ImGui::RadioButton("Grey", &p.style, 2);
     } else {
       ImGui::Text("Sheet: %s", d().shown().c_str());
-      auto j = jobOf(d().db, d().shown());
+      auto j = plotJob(d().db, d().shown());
       ImGui::Text("%.0f x %.0f mm, full size, %s", j.width, j.height, j.colours.c_str());
       if (ImGui::Button("Page setup...")) pagesetup_ = true;
       ImGui::Spacing();
@@ -548,6 +637,10 @@ void DraftUi::plotWindow() {
   ImGui::End();
 }
 
+std::optional<std::string> readText(const std::string& path) { return slurp(u8(path)); }
+bool writeText(const std::string& path, const std::string& text) { return spill(u8(path), text); }
+std::string ownFile(const std::string& name) { return str(ownFolder() / u8(name)); }
+
 // ---- safety copies and settings ------------------------------------------------------------------------------------------
 
 void DraftUi::autosave() {
@@ -560,7 +653,26 @@ void DraftUi::autosave() {
   for (auto& k : docs_) if (k->dirty()) spill(dir / u8(str(u8(k->name).stem()) + ".akd"), writeDrawing(k->db));
 }
 
+// The list of words for SPELL comes with the app; words people add are kept beside their settings.
+void DraftUi::keepWords() const {
+  std::string t;
+  std::vector<std::string> w(Speller::instance().learnt.begin(), Speller::instance().learnt.end());
+  std::sort(w.begin(), w.end());
+  for (auto& q : w) t += q + "\n";
+  spill(ownFolder() / "my words.txt", t);
+}
+static std::string wordList() {
+  if (auto own = slurp(ownFolder() / "my words.txt")) for (std::size_t i = 0; i < own->size();) {
+    const std::size_t e = std::min(own->find('\n', i), own->size());
+    if (e > i) Speller::instance().learn(own->substr(i, e - i));
+    i = e + 1;
+  }
+  for (auto p : {programFolder() / ".." / "share" / "akriti" / "words" / "english.txt", programFolder() / "words" / "english.txt"}) if (auto t = slurp(p)) return *t;
+  return "";
+}
+
 void DraftUi::loadPrefs() {
+  Speller::instance().source = wordList;
   // Working copies left by a run that ended badly go after a week.
   std::error_code ec;
   std::vector<fs::path> old;
@@ -579,6 +691,7 @@ void DraftUi::loadPrefs() {
       std::istringstream w(l);
       std::string tag, a, c;
       if (w >> tag && tag == "alias") { if (w >> a >> c) Commands::instance().alias(a, c); }
+      else if (tag == "sheetSet") { std::getline(w >> std::ws, prefs_.sheetSet); }
       else plain += l + "\n";
     }
   }
@@ -589,7 +702,7 @@ void DraftUi::loadPrefs() {
   bool newer = false;
   while (f >> k >> v) {
     if (k == "osnap") p.osnap = v != 0; else if (k == "ortho") p.ortho = v != 0; else if (k == "polar") p.polar = v != 0; else if (k == "otrack") p.otrack = v != 0; else if (k == "grid") p.grid = v != 0; else if (k == "snap") p.snap = v != 0;
-    else if (k == "dyn") p.dyn = v != 0; else if (k == "lwt") p.lwt = v != 0; else if (k == "qp") p.qp = v != 0; else if (k == "snapMask") p.snapMask = unsigned(v); else if (k == "snapVersion") newer = true; else if (k == "polarStep") p.polarStep = std::clamp(v, 1.0, 90.0);
+    else if (k == "dyn") p.dyn = v != 0; else if (k == "lwt") p.lwt = v != 0; else if (k == "qp") p.qp = v != 0; else if (k == "rules") p.rules = v != 0; else if (k == "snapMask") p.snapMask = unsigned(v); else if (k == "snapVersion") newer = true; else if (k == "polarStep") p.polarStep = std::clamp(v, 1.0, 90.0);
     else if (k == "gridStep") p.gridStep = v; else if (k == "snapStep") p.snapStep = v; else if (k == "background") p.background = int(v) & 0xFFFFFF; else if (k == "crosshair") p.crosshair = float(std::clamp(v, 2.0, 100.0));
     else if (k == "pickbox") p.pickbox = float(std::clamp(v, 2.0, 20.0)); else if (k == "aperture") p.aperture = float(std::clamp(v, 4.0, 30.0)); else if (k == "gripSize") p.gripSize = float(std::clamp(v, 3.0, 12.0));
     else if (k == "commandLines") p.commandLines = std::clamp(int(v), 1, 20); else if (k == "properties") p.properties = v != 0; else if (k == "ribbon") p.ribbon = v != 0; else if (k == "wheelReverse") p.wheelReverse = v != 0;
@@ -601,10 +714,11 @@ void DraftUi::loadPrefs() {
 void DraftUi::savePrefs() const {
   auto& p = prefs_;
   std::ostringstream o;
-  o << "snapVersion 2\nosnap " << p.osnap << "\northo " << p.ortho << "\npolar " << p.polar << "\notrack " << p.otrack << "\ngrid " << p.grid << "\nsnap " << p.snap << "\ndyn " << p.dyn << "\nlwt " << p.lwt << "\nqp " << p.qp << "\nsnapMask " << p.snapMask
+  o << "snapVersion 2\nosnap " << p.osnap << "\northo " << p.ortho << "\npolar " << p.polar << "\notrack " << p.otrack << "\ngrid " << p.grid << "\nsnap " << p.snap << "\ndyn " << p.dyn << "\nlwt " << p.lwt << "\nqp " << p.qp << "\nrules " << p.rules << "\nsnapMask " << p.snapMask
     << "\npolarStep " << p.polarStep << "\ngridStep " << p.gridStep << "\nsnapStep " << p.snapStep << "\nbackground " << p.background << "\ncrosshair " << p.crosshair << "\npickbox " << p.pickbox << "\naperture " << p.aperture << "\ngripSize " << p.gripSize
     << "\ncommandLines " << p.commandLines << "\nproperties " << p.properties << "\nribbon " << p.ribbon << "\nwheelReverse " << p.wheelReverse << "\nrightClickEnter " << p.rightClickEnter << "\nautosaveMinutes " << p.autosaveMinutes << "\n";
   for (auto& [a, c] : Commands::instance().own) o << "alias " << a << " " << c << "\n";
+  if (!p.sheetSet.empty()) o << "sheetSet " << p.sheetSet << "\n";
   spill(ownFolder() / "draft-settings.txt", o.str());
 }
 

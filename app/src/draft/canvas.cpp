@@ -147,7 +147,19 @@ Canvas::Canvas(render::Gpu& g) : gpu_(g) {
   pd.primitive.topology = WGPUPrimitiveTopology_TriangleList;
   pd.multisample.count = kSamples;
   pd.fragment = &fs;
-  pipe_ = wgpuDeviceCreateRenderPipeline(d, &pd);
+  // Areas are numbered in a hidden layer; what is drawn inside one asks for its number.
+  WGPUDepthStencilState ds = WGPU_DEPTH_STENCIL_STATE_INIT;
+  ds.format = WGPUTextureFormat_Stencil8;
+  ds.stencilFront = ds.stencilBack = WGPU_STENCIL_FACE_STATE_INIT;
+  pd.depthStencil = &ds;
+  auto when = [&](int k) {
+    ds.stencilFront.compare = k == 1 ? WGPUCompareFunction_Equal : WGPUCompareFunction_Always;
+    ds.stencilFront.passOp = k == 2 ? WGPUStencilOperation_Replace : WGPUStencilOperation_Keep;
+    ds.stencilFront.failOp = ds.stencilFront.depthFailOp = WGPUStencilOperation_Keep;
+    ds.stencilBack = ds.stencilFront;
+    ct.writeMask = k == 2 ? WGPUColorWriteMask_None : WGPUColorWriteMask_All;
+  };
+  for (int k = 0; k < 3; ++k) when(k), pipe_[k] = wgpuDeviceCreateRenderPipeline(d, &pd);
   wgpuPipelineLayoutRelease(pll);
 
   // Pictures: the same uniforms, and one texture at a time.
@@ -176,7 +188,7 @@ Canvas::Canvas(render::Gpu& g) : gpu_(g) {
   pd.layout = pll;
   pd.vertex.entryPoint = render::sv("pvs");
   pd.vertex.buffers = &pb;
-  picPipe_ = wgpuDeviceCreateRenderPipeline(d, &pd);
+  for (int k = 0; k < 2; ++k) when(k), picPipe_[k] = wgpuDeviceCreateRenderPipeline(d, &pd);
   wgpuPipelineLayoutRelease(pll);
   wgpuShaderModuleRelease(sm);
   WGPUSamplerDescriptor sd = WGPU_SAMPLER_DESCRIPTOR_INIT;
@@ -259,7 +271,7 @@ const Canvas::Tex& Canvas::texture(const std::string& file) {
 Canvas::~Canvas() {
   forgetPictures();
   if (sampler_) wgpuSamplerRelease(sampler_);
-  if (picPipe_) wgpuRenderPipelineRelease(picPipe_);
+  for (auto p : picPipe_) if (p) wgpuRenderPipelineRelease(p);
   if (picLayout_) wgpuBindGroupLayoutRelease(picLayout_);
   if (colorView_) wgpuTextureViewRelease(colorView_);
   if (resolveView_) wgpuTextureViewRelease(resolveView_);
@@ -268,13 +280,15 @@ Canvas::~Canvas() {
   if (group_) wgpuBindGroupRelease(group_);
   if (uniforms_) wgpuBufferRelease(uniforms_);
   if (layout_) wgpuBindGroupLayoutRelease(layout_);
-  if (pipe_) wgpuRenderPipelineRelease(pipe_);
+  for (auto p : pipe_) if (p) wgpuRenderPipelineRelease(p);
+  if (areasView_) wgpuTextureViewRelease(areasView_), wgpuTextureRelease(areas_);
 }
 
 void Canvas::resize(int w, int h) {
   if (w == w_ && h == h_) return;
   if (colorView_) wgpuTextureViewRelease(colorView_), wgpuTextureRelease(color_);
   if (resolveView_) wgpuTextureViewRelease(resolveView_), wgpuTextureRelease(resolve_);
+  if (areasView_) wgpuTextureViewRelease(areasView_), wgpuTextureRelease(areas_);
   w_ = w;
   h_ = h;
   fresh_ = true;
@@ -284,6 +298,10 @@ void Canvas::resize(int w, int h) {
   td.usage = WGPUTextureUsage_RenderAttachment;
   td.sampleCount = kSamples;
   color_ = wgpuDeviceCreateTexture(gpu_.device(), &td);
+  td.format = WGPUTextureFormat_Stencil8;
+  areas_ = wgpuDeviceCreateTexture(gpu_.device(), &td);
+  areasView_ = wgpuTextureCreateView(areas_, nullptr);
+  td.format = WGPUTextureFormat_RGBA8Unorm;
   td.usage = WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_TextureBinding | WGPUTextureUsage_CopySrc;
   td.sampleCount = 1;
   resolve_ = wgpuDeviceCreateTexture(gpu_.device(), &td);
@@ -338,9 +356,14 @@ void Canvas::begin(int w, int h, std::uint32_t bg) {
   resize(std::max(w, 1), std::max(h, 1));
   calls_.clear();
   background_ = bg;
+  inside_ = areaCount_ = 0;
 }
 void Canvas::draw(const Batch& b, const Placement& at, const Ink& ink) {
-  if ((b.count || !b.pictures.empty()) && calls_.size() < kSlots) calls_.push_back({&b, b.version, at, ink});
+  if ((b.count || !b.pictures.empty()) && calls_.size() < kSlots) calls_.push_back({&b, b.version, at, ink, inside_, false});
+}
+void Canvas::within(const Batch& area, const Placement& at) {
+  inside_ = areaCount_ = areaCount_ % 255 + 1;
+  if (calls_.size() < kSlots) calls_.push_back({&area, area.version, at, {}, inside_, true});
 }
 
 void Canvas::end() {
@@ -358,6 +381,12 @@ void Canvas::end() {
   WGPURenderPassDescriptor rp = WGPU_RENDER_PASS_DESCRIPTOR_INIT;
   rp.colorAttachmentCount = 1;
   rp.colorAttachments = &ca;
+  WGPURenderPassDepthStencilAttachment da = WGPU_RENDER_PASS_DEPTH_STENCIL_ATTACHMENT_INIT;
+  da.view = areasView_;
+  da.stencilLoadOp = WGPULoadOp_Clear;
+  da.stencilStoreOp = WGPUStoreOp_Discard;
+  da.stencilClearValue = 0;
+  rp.depthStencilAttachment = &da;
   WGPUCommandEncoder enc = wgpuDeviceCreateCommandEncoder(gpu_.device(), nullptr);
   WGPURenderPassEncoder pass = wgpuCommandEncoderBeginRenderPass(enc, &rp);
   std::uint32_t slot = 0;
@@ -385,10 +414,12 @@ void Canvas::end() {
       if (x1 <= x0 || y1 <= y0) continue;
       wgpuRenderPassEncoderSetScissorRect(pass, std::uint32_t(x0), std::uint32_t(y0), std::uint32_t(x1 - x0), std::uint32_t(y1 - y0));
     } else wgpuRenderPassEncoderSetScissorRect(pass, 0, 0, std::uint32_t(w_), std::uint32_t(h_));
+    wgpuRenderPassEncoderSetStencilReference(pass, c.inside);
+    const int how = c.area ? 2 : c.inside ? 1 : 0;
     std::uint32_t done = 0;
     auto pieces = [&](std::uint32_t to) {
       if (to = std::min(to, b.count); to <= done) return;
-      wgpuRenderPassEncoderSetPipeline(pass, pipe_);
+      wgpuRenderPassEncoderSetPipeline(pass, pipe_[how]);
       wgpuRenderPassEncoderSetBindGroup(pass, 0, group_, 1, &slotAt);
       wgpuRenderPassEncoderSetVertexBuffer(pass, 0, b.buffer, 0, std::uint64_t(b.count) * sizeof(Piece));
       wgpuRenderPassEncoderDraw(pass, 6, to - done, 0, done);
@@ -398,7 +429,7 @@ void Canvas::end() {
       const Tex& t = texture(p.file);
       if (!t.group) continue;
       pieces(p.after);
-      wgpuRenderPassEncoderSetPipeline(pass, picPipe_);
+      wgpuRenderPassEncoderSetPipeline(pass, picPipe_[how & 1]);
       wgpuRenderPassEncoderSetBindGroup(pass, 0, group_, 1, &slotAt);
       wgpuRenderPassEncoderSetBindGroup(pass, 1, t.group, 0, nullptr);
       wgpuRenderPassEncoderSetVertexBuffer(pass, 0, b.corners, 0, b.cornerCapacity);

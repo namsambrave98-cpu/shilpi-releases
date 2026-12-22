@@ -213,6 +213,11 @@ Commands& Commands::instance() {
     registerReferences(k);
     registerShapes(k);
     registerExtras(k);
+    registerPdf(k);
+    registerFields(k);
+    registerSpell(k);
+    registerConstraints(k);
+    registerLisp(k);
     return k;
   }();
   return c;
@@ -222,6 +227,24 @@ void Commands::add(Command c) {
   by_[lower(c.name)] = i;
   for (auto& a : c.aliases) by_.try_emplace(lower(a), i);
   list_.push_back(std::move(c));
+}
+void Commands::put(Command c) {
+  const std::string k = lower(c.name);
+  auto i = by_.find(k);
+  if (i != by_.end() && lower(list_[i->second].name) == k) { list_[i->second] = std::move(c); return; }
+  by_[k] = list_.size();
+  list_.push_back(std::move(c));
+}
+void Commands::drop(const std::string& name) {
+  const std::string k = lower(name);
+  auto i = by_.find(k);
+  if (i == by_.end() || lower(list_[i->second].name) != k) return;
+  const std::size_t at = i->second;
+  std::erase_if(by_, [&](auto& q) { return q.second == at; });
+  for (auto& [n, j] : by_) if (j > at) --j;
+  list_.erase(list_.begin() + std::ptrdiff_t(at));
+  // A short form it had taken goes back to its first owner.
+  for (std::size_t j = 0; j < list_.size(); ++j) for (auto& a : list_[j].aliases) by_.try_emplace(lower(a), j);
 }
 const Command* Commands::find(const std::string& n) const {
   std::string k = lower(n);
@@ -313,6 +336,12 @@ void Session::resume(Reply r) {
   if (task_ && task_.done()) finish();
 }
 
+// What following the rules did, if anything.
+void Session::tell() {
+  auto* m = dynamic_cast<MemDb*>(&db);
+  if (m && !m->notice.empty()) print(m->notice), m->notice.clear();
+}
+
 void Session::finish() {
   Task<void> t = std::move(task_);
   bool edits = cmd_ && cmd_->edits;
@@ -331,7 +360,7 @@ void Session::finish() {
   cancel_ = false;
   if (edits) {
     if (failed) db.rollback();
-    else db.commit();
+    else { db.commit(); tell(); }
   }
   cmd_ = nullptr;
   oneSnap = 0;
@@ -351,7 +380,7 @@ void Session::escape() {
   // A command that catches the cancel and asks again would trap the user.
   if (busy()) {
     task_ = {};
-    if (cmd_ && cmd_->edits) db.commit();
+    if (cmd_ && cmd_->edits) { db.commit(); tell(); }
     cmd_ = nullptr;
     waiting_ = false;
     cancel_ = false;
@@ -361,6 +390,7 @@ void Session::escape() {
 
 bool Session::matchKey(const std::string& t, std::string& key) const {
   std::string l = lower(t);
+  if (l.size() > 1 && l[0] == '_') l.erase(0, 1);          // "_W": the same in every language
   if (l.empty()) return false;
   for (auto& k : ask_.keys) {
     std::string caps;
@@ -422,6 +452,17 @@ void Session::pick(Id id, P2 at, bool shift) {
   resume(r);
 }
 
+void Session::give(std::vector<Id> ids, P2 at) {
+  if (!waiting_) return;
+  if (!(ask_.want & WantPick)) { print("An object cannot be the answer here."); return; }
+  Reply r;
+  r.kind = Reply::Pick;
+  r.id = ids.empty() ? 0 : ids[0];
+  r.p = at;
+  if (ask_.selecting) r.ids = std::move(ids);
+  resume(r);
+}
+
 void Session::window(const std::vector<P2>& poly, bool crossing, bool shift) {
   if (!waiting_ || !(ask_.want & WantWindow)) return;
   std::string all = crossing ? "CP" : "WP";
@@ -451,6 +492,14 @@ void Session::text(const std::string& in) {
     while (!s.empty() && s.back() == ' ') s.pop_back();
     if (s.empty()) {
       if (!last_.empty()) start(last_);
+      return;
+    }
+    if (s[0] == '(' || (s[0] == '!' && s.size() > 1)) {    // AutoLISP, typed
+      str["lispcode"] = s[0] == '!' ? s.substr(1) : s;
+      str["lispfile"].clear();
+      const std::string was = last_;
+      start("LISPLOAD");
+      last_ = was;
       return;
     }
     start(s);
@@ -515,6 +564,13 @@ void Session::text(const std::string& in) {
         return;
       }
       print("Requires a valid angle or two points.");
+      return;
+    }
+    // ZOOM 2x, .5x, 3
+    if (cmd_ && cmd_->name == "ZOOM" && !ask_.base) if (const double f = std::atof(s.c_str()); f > 0 && s.find_first_not_of("0123456789.xXpP") == std::string::npos) {
+      r.kind = Reply::Text;
+      r.s = s;
+      resume(r);
       return;
     }
     // A bare number goes that far towards the cursor.
@@ -829,7 +885,8 @@ Task<std::vector<Id>> Session::select(std::string prompt, bool usePicked) {
     Reply r = co_await ask(std::move(q));
     if (r.kind == Reply::Enter) break;
     if (r.kind == Reply::Pick) {
-      if (r.id) apply({r.id}, removing != r.shift);
+      if (!r.ids.empty()) apply(r.ids, removing);
+      else if (r.id) apply({r.id}, removing != r.shift);
       else print("0 found");
       continue;
     }

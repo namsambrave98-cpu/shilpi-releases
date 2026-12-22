@@ -5,6 +5,7 @@
 
 #include "../file_dialog.hpp"
 
+#include <akriti/draft/pdf.hpp>
 #include <akriti/draft/dims.hpp>
 #include <akriti/draft/hatch.hpp>
 #include <akriti/draft/text.hpp>
@@ -42,12 +43,12 @@ const char* kind(EType t) {
   return "Object";
 }
 }  // namespace
-bool beginWindow(const char* title, bool* open, ImVec2 size, float k) {
+bool beginWindow(const char* title, bool* open, ImVec2 size, float k, bool stays) {
   ImGui::SetNextWindowSize({size.x * k, size.y * k}, ImGuiCond_Appearing);
   ImVec2 c = ImGui::GetMainViewport()->GetCenter();
   ImGui::SetNextWindowPos(c, ImGuiCond_Appearing, {0.5f, 0.5f});
   bool shown = ImGui::Begin(title, open, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings);
-  if (open && !escapeTaken && ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows) && !ImGui::IsAnyItemActive() && ImGui::IsKeyPressed(ImGuiKey_Escape, false)) *open = false;
+  if (open && !stays && !escapeTaken && ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows) && !ImGui::IsAnyItemActive() && ImGui::IsKeyPressed(ImGuiKey_Escape, false)) *open = false;
   return shown;
 }
 namespace {
@@ -398,7 +399,7 @@ void DraftUi::properties(ImVec2 p, ImVec2 size) {
         name("Contents");
         static Id editing = 0;
         static std::string buf;
-        std::string now = ty == EType::AttDef ? (first.attribs.empty() ? "" : first.attribs[0].tag) : first.text;
+        std::string now = ty == EType::AttDef ? (first.attribs.empty() ? "" : first.attribs[0].tag) : !first.field.empty() ? first.field : first.text;
         if (editing != ids[0]) buf = now;
         ImGui::SetNextItemWidth(w);
         if (ty == EType::MText) ImGui::InputTextMultiline("##txt", &buf, {w, 58 * ui_}); else ImGui::InputTextWithHint("##txt", ty == EType::Dimension ? "measured" : "", &buf);
@@ -1337,6 +1338,9 @@ void DraftUi::textEditor() {
   bool ok = false, open = true;
   if (ImGui::Begin("Text", &open, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings)) {
     for (auto [l, t] : {std::pair("\xC3\x98", "\xC3\x98"), {"\xC2\xB0", "\xC2\xB0"}, {"\xC2\xB1", "\xC2\xB1"}, {"\xC3\x97", "\xC3\x97"}, {"\xC2\xB2", "\xC2\xB2"}}) { if (ImGui::Button(l)) editText_ += t; ImGui::SameLine(); }
+    if (ImGui::Button("Field")) field_.open = true;
+    ImGui::SetItemTooltip("Put in a date, the sheet's name and so on");
+    ImGui::SameLine();
     ImGui::TextDisabled("Ctrl+Enter when done");
     if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
     ok = ImGui::InputTextMultiline("##t", &editText_, {-FLT_MIN, -34 * ui_}, ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_CtrlEnterForNewLine * 0);
@@ -1537,7 +1541,7 @@ void DraftUi::referencesWindow() {
         ImGui::TableNextColumn(); ImGui::Text("%d", used);
         ImGui::TableNextColumn(); ImGui::TextUnformatted(file.c_str());
       };
-      for (auto& [n, b] : db.tables().blocks) if (!b->path.empty() && !fromXref(b->name)) line(b->name, b->unloaded ? "Unloaded" : b->entities.empty() ? "Not found" : "Loaded", b->overlay ? "Overlay" : "Drawing", uses[lower(b->name)], b->path, false);
+      for (auto& [n, b] : db.tables().blocks) if (!b->path.empty() && !fromXref(b->name)) line(b->name, b->unloaded ? "Unloaded" : b->entities.empty() ? "Not found" : "Loaded", pdfPage(b->path) ? "PDF" : b->overlay ? "Overlay" : "Drawing", uses[lower(b->name)], b->path, false);
       for (auto& [f, c] : pics) line(f.substr(f.find_last_of("/\\") + 1), findFile(f, d().folder).empty() ? "Not found" : "Loaded", "Picture", c, f, true);
       ImGui::EndTable();
     }
@@ -1560,7 +1564,7 @@ void DraftUi::referencesWindow() {
     ImGui::SameLine();
     if (ImGui::Button("Detach")) act("Detach");
     ImGui::SameLine();
-    if (ImGui::Button("Open")) if (std::string f = findFile(b->path, d().folder); !f.empty()) open(f);
+    if (ImGui::Button("Open")) if (std::string f = findFile(b->path, d().folder); !f.empty()) { if (auto pg = pdfPage(f)) openWithSystem(pg->first); else open(f); }
     ImGui::SameLine();
     if (ImGui::Button("Insert again")) { s.str["insname"] = sel; run("INSERT;"); }
     ImGui::EndDisabled();
@@ -1573,7 +1577,8 @@ void DraftUi::referencesWindow() {
           for (auto& sp : spaces) for (Id i : std::vector<Id>(db.orderOf(sp))) if (auto* e = db.get(i); e->type == EType::Image && e->text.substr(e->text.find_last_of("/\\") + 1) == sel) { Entity k = *e; k.text = written(f); db.set(i, k); }
         });
       } else {
-        std::string f = openFileDialog("Where is this drawing?", {{"Drawings", {"dwg", "dxf", "akd"}}});
+        std::string f = openFileDialog("Where is this drawing?", {{"Drawings", {"dwg", "dxf", "akd", "pdf"}}});
+        if (auto was = pdfPage(b->path); was && pdfPage(f)) f = pdfPath(f, was->second);
         if (!f.empty()) {
           changeTables("Drawing file", [&](Tables& t) { if (auto* q = t.block(sel)) { BlockDef k = *q; k.path = written(f); t.blocks[k.name] = std::make_shared<const BlockDef>(k); } });
           loadXref(d(), sel);
@@ -1807,6 +1812,13 @@ void DraftUi::windows() {
   referencesWindow();
   viewsWindow();
   settingsByName();
+  pdfWindow();
+  fieldWindow();
+  parametersWindow();
+  spellWindow();
+  sheetWindow();
+  routinesWindow();
+  messageWindow();
   designCenter();
   toolPalettes();
   plotWindow();
