@@ -1,0 +1,13 @@
+# akriti_render: WebGPU viewport rendering through wgpu-native.
+add_library(akriti_render
+  src/gpu.cpp
+  src/camera.cpp
+  src/viewport.cpp
+  src/offscreen.cpp)
+add_library(akriti::render ALIAS akriti_render)
+target_include_directories(akriti_render PUBLIC
+  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+  $<INSTALL_INTERFACE:include>)
+target_include_directories(akriti_render PRIVATE src ${stb_SOURCE_DIR})
+target_link_libraries(akriti_render PUBLIC akriti::core wgpu::native)
+set_target_properties(akriti_render PROPERTIES WINDOWS_EXPORT_ALL_SYMBOLS ON)

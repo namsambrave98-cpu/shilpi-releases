@@ -1,0 +1,130 @@
+// Akriti render: draws a document into an off-screen texture for one viewport.
+//
+// The same renderer serves the desktop app (the texture is shown in a docked
+// panel), snapshots and tests (the pixels are read back). Shaded faces come
+// from OpenCASCADE's mesher, edges and curves are drawn as lines sampled to a
+// screen-sized tolerance, and picking uses an object/face ID buffer.
+#pragma once
+
+#include <akriti/document.hpp>
+#include <akriti/render/camera.hpp>
+#include <akriti/render/gpu.hpp>
+#include <akriti/tessellate.hpp>
+
+#include <cstdint>
+#include <map>
+#include <memory>
+#include <vector>
+
+namespace ak::render {
+
+struct DisplayOptions {
+  bool shaded = true;
+  bool edges = true;
+  bool grid = true;
+  bool axes = true;
+  bool xray = false;                 // see-through faces
+  std::array<float, 4> background{0.78f, 0.79f, 0.80f, 1.0f};
+  Color selection{240, 170, 20};
+  Color edgeColor{20, 20, 24};
+  int msaa = 4;
+};
+
+struct OverlayLine {
+  Vec3 a, b;
+  Color color{0, 0, 0};
+};
+
+struct PickHit {
+  ObjectId id = kNoObject;
+  int face = 0;   // 1-based face index in TopExp order, 0 = none
+  int edge = 0;   // 1-based edge index, 0 = none
+  explicit operator bool() const { return id != kNoObject; }
+};
+
+// GPU buffers for every object, shared by all viewports. Rebuilt per object when it changes.
+class SceneCache {
+ public:
+  explicit SceneCache(Gpu& gpu);
+  ~SceneCache();
+  void sync(const Document& doc);
+  void clear();
+
+  struct Entry {
+    ObjectId id = 0;
+    std::uint64_t revision = 0;
+    std::shared_ptr<const DisplayMesh> mesh;
+    WGPUBuffer vertices = nullptr;   // pos3 normal3 face1 (28 bytes)
+    WGPUBuffer indices = nullptr;
+    WGPUBuffer edges = nullptr;      // pos3 edge1 (16 bytes)
+    std::uint32_t indexCount = 0;
+    std::uint32_t edgeVertexCount = 0;
+    std::uint32_t pointCount = 0;    // point objects are drawn as small crosses
+  };
+  const std::map<ObjectId, Entry>& entries() const { return entries_; }
+  std::shared_ptr<const DisplayMesh> mesh(ObjectId id) const;
+  std::uint64_t triangleCount() const;
+  double lastSyncMs() const { return lastSyncMs_; }
+
+ private:
+  void release(Entry& e);
+  Gpu& gpu_;
+  std::map<ObjectId, Entry> entries_;
+  double lastSyncMs_ = 0;
+};
+
+class ViewportRenderer {
+ public:
+  ViewportRenderer(Gpu& gpu, SceneCache& cache);
+  ~ViewportRenderer();
+  ViewportRenderer(const ViewportRenderer&) = delete;
+  ViewportRenderer& operator=(const ViewportRenderer&) = delete;
+
+  void resize(std::uint32_t w, std::uint32_t h);
+  std::uint32_t width() const { return w_; }
+  std::uint32_t height() const { return h_; }
+
+  void render(const Document& doc, const Camera& cam, const DisplayOptions& opt,
+              const std::vector<OverlayLine>& overlay = {});
+  WGPUTextureView colorView() const { return resolveView_; }
+  WGPUTexture colorTexture() const { return resolve_; }
+
+  // RGBA8 pixels of the last render, top row first.
+  std::vector<std::uint8_t> readPixels();
+  // What is under a pixel (searching `radius` pixels around it); renders the ID pass on demand.
+  PickHit pick(const Document& doc, const Camera& cam, int x, int y, int radius = 4);
+  // Every object with any pixel inside the rectangle.
+  std::vector<ObjectId> pickRect(const Document& doc, const Camera& cam, int x0, int y0, int x1, int y1);
+
+ private:
+  void createPipelines();
+  void createTargets();
+  void releaseTargets();
+  void writeObjectUniforms(const Document& doc, const Camera& cam, const DisplayOptions& opt,
+                           std::vector<ObjectId>& order);
+  void drawScene(WGPURenderPassEncoder pass, const std::vector<ObjectId>& order, bool pickPass, const DisplayOptions& opt);
+  void renderIds(const Document& doc, const Camera& cam);
+  std::vector<std::uint32_t> readIds(int x0, int y0, int w, int h);
+  void gridLines(const Camera& cam, const DisplayOptions& opt, std::vector<float>& out) const;
+
+  Gpu& gpu_;
+  SceneCache& cache_;
+  std::uint32_t w_ = 0, h_ = 0;
+  int msaa_ = 4;
+
+  WGPUTexture color_ = nullptr, resolve_ = nullptr, depth_ = nullptr, ids_ = nullptr, idDepth_ = nullptr;
+  WGPUTextureView colorView_ = nullptr, resolveView_ = nullptr, depthView_ = nullptr, idsView_ = nullptr,
+                  idDepthView_ = nullptr;
+
+  WGPUBindGroupLayout frameLayout_ = nullptr, objectLayout_ = nullptr;
+  WGPUPipelineLayout pipelineLayout_ = nullptr;
+  WGPURenderPipeline meshPipe_ = nullptr, meshXrayPipe_ = nullptr, edgePipe_ = nullptr, overlayPipe_ = nullptr,
+                     overlayTopPipe_ = nullptr, meshPickPipe_ = nullptr, edgePickPipe_ = nullptr;
+  WGPUBuffer frameBuf_ = nullptr, objectBuf_ = nullptr, overlayBuf_ = nullptr;
+  std::uint64_t objectBufSize_ = 0, overlayBufSize_ = 0;
+  WGPUBindGroup frameGroup_ = nullptr, objectGroup_ = nullptr;
+  std::vector<ObjectId> slotToId_;  // pick slot (1-based) -> object id
+  int pipelineMsaa_ = -1;
+};
+
+}  // namespace ak::render
