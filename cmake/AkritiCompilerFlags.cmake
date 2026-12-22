@@ -7,6 +7,10 @@ if(MSVC)
   target_compile_definitions(akriti_flags INTERFACE NOMINMAX WIN32_LEAN_AND_MEAN _USE_MATH_DEFINES _CRT_SECURE_NO_WARNINGS)
 else()
   target_compile_options(akriti_flags INTERFACE -Wall -Wextra -Wno-unused-parameter)
+  # Undefined behaviour that clang turns into a trap (an "illegal instruction" crash on Windows on ARM):
+  # refuse to build it. A shift past a 32-bit long once crashed DXF export there.
+  target_compile_options(akriti_flags INTERFACE -Werror=shift-count-overflow -Werror=shift-count-negative
+                                                -Werror=return-type)
   if(MINGW)
     if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
       target_compile_options(akriti_flags INTERFACE -Wa,-mbig-obj)
