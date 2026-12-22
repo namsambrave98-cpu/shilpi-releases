@@ -446,7 +446,15 @@ Task<> cmdCloseline(Session& s) {
         // Square across from the end that reaches further.
         const P2 far = (q - p).dot(out) > 0 ? q : p;
         const P2 pa = p + out * (far - p).dot(out), qa = q + out * (far - q).dot(out);
-        if (dist(pa, qa) < 1e-12) { s.print("Those lines lie on each other."); continue; }
+        if (dist(pa, qa) < 1e-9 * (1 + dist(A.p(0), B.p(0)))) {  // one behind the other: a single line from end to end
+          double lo = 0, hi = 0;
+          for (P2 w : {A.p(1), B.p(0), B.p(1)}) lo = std::min(lo, (w - A.p(0)).dot(u)), hi = std::max(hi, (w - A.p(0)).dot(u));
+          const P2 o = A.p(0);
+          A.v[0].p = o + u * lo, A.v[1].p = o + u * hi;
+          s.db.set(ia, A);
+          s.db.erase(ib);
+          continue;
+        }
         Entity A2 = A, B2 = B;
         (p == A.p(1) ? A2.v[1].p : A2.v[0].p) = pa;
         (q == B.p(1) ? B2.v[1].p : B2.v[0].p) = qa;

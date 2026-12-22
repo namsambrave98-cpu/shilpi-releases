@@ -47,7 +47,7 @@ void DraftUi::settingsByName() {
         ImGui::PushID(v.name.c_str());
         ImGui::SetNextItemWidth(-FLT_MIN);
         std::string now = name == v.name ? text : v.get(ses());
-        if (ImGui::InputText("##v", &now, ImGuiInputTextFlags_EnterReturnsTrue) || ImGui::IsItemDeactivatedAfterEdit()) {
+        if (ImGui::InputText("##v", &now, ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll) || ImGui::IsItemDeactivatedAfterEdit()) {
           bool ok = true;
           if (now != v.get(ses())) edit(v.name, [&] { ok = v.set(ses(), now); });
           if (!ok) print("\"" + now + "\" is not a value " + v.name + " takes.");
@@ -195,15 +195,7 @@ void DraftUi::toolPalettes() {
           auto* dl = ImGui::GetWindowDrawList();
           if (ImGui::IsItemHovered()) dl->AddRectFilled(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), IM_COL32(70, 82, 98, 255), 3 * ui_);
           if (ImGui::IsItemVisible()) {
-            Entity h;
-            h.type = EType::Hatch;
-            h.loops = {{{{0, 0}}, {{34, 0}}, {{34, 34}}, {{0, 34}}}};
-            setPattern(h, p.name, 0.12, 0, true);
-            if (p.name == "SOLID") dl->AddRectFilled(at, {at.x + z, at.y + z}, IM_COL32(222, 227, 233, 255));
-            else {
-              const auto s = hatchStrokes(h, 2000);
-              for (std::size_t i = 0; i + 1 < s.size(); i += 2) dl->AddLine({at.x + float(s[i].x) * ui_, at.y + z - float(s[i].y) * ui_}, {at.x + float(s[i + 1].x) * ui_, at.y + z - float(s[i + 1].y) * ui_}, IM_COL32(200, 206, 214, 255));
-            }
+            hatchTile(dl, at, z, p);
             dl->AddRect(at, {at.x + z, at.y + z}, sameName(p.name, now) ? kAccent : IM_COL32(90, 98, 110, 255));
             dl->AddText({at.x + z + 8 * ui_, at.y + z / 2 - ImGui::GetTextLineHeight() / 2}, IM_COL32(222, 227, 233, 255), p.name.c_str());
           }

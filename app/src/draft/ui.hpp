@@ -6,6 +6,7 @@
 #include "canvas.hpp"
 
 #include <akriti/draft/engine.hpp>
+#include <akriti/draft/hatch.hpp>
 #include <akriti/draft/file.hpp>
 #include <akriti/draft/geom2d.hpp>
 
@@ -70,6 +71,7 @@ struct DraftPrefs {
 inline bool escapeTaken = false;             // Escape closed a list this frame, so the window under it stays
 
 // A window that Escape closes, in the middle of the screen the first time.
+void hatchTile(ImDrawList* dl, ImVec2 p, float z, const draft::HatchPattern& k);
 bool beginWindow(const char* title, bool* open, ImVec2 size, float k);
 
 class DraftUi {

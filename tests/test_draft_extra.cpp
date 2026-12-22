@@ -264,3 +264,12 @@ TEST_CASE("draft COMPARE shows what differs between two drawings") {
   NEAR(w[0], 10);
   NEAR(w[1], 20);
 }
+
+TEST_CASE("draft CLOSELINE makes one line of two behind each other, a missed pick asks again") {
+  Rig r;
+  r("LINE 0,0 40,0 ;")("LINE 60,0 100,0 ;")("CLOSELINE 30,20 30,0 70,0 ;");
+  CHECK(r.said("Nothing there"));
+  auto l = r.all(EType::Line);
+  REQUIRE(l.size() == 1);
+  NEAR(length(l[0]), 100);
+}

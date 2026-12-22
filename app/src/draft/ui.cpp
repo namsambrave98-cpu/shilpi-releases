@@ -897,6 +897,16 @@ void DraftUi::keys() {
   if (enter && !editing_) submit(true);
 }
 
+// An option with the letters that pick it in the accent colour.
+static void optionWord(ImDrawList* dl, ImVec2 at, const std::string& k) {
+  auto short_ = [](char c) { return std::isupper((unsigned char)c) || std::isdigit((unsigned char)c); };
+  for (std::size_t i = 0, j; i < k.size(); i = j) {
+    for (j = i; j < k.size() && short_(k[j]) == short_(k[i]);) ++j;
+    const float x = ImGui::GetFont()->CalcTextSizeA(ImGui::GetFontSize(), FLT_MAX, 0, k.c_str(), k.c_str() + i).x;
+    dl->AddText({at.x + x, at.y}, short_(k[i]) ? kAccent : kInk, k.c_str() + i, k.c_str() + j);
+  }
+}
+
 // The options of a question in a small list that ends at `at`. True when one was clicked.
 bool DraftUi::optionList(ImVec2 at, const std::vector<std::string>& keys) {
   ImGui::SetNextWindowPos({at.x, at.y - 4 * ui_}, ImGuiCond_Always, {0, 1});
@@ -909,8 +919,7 @@ bool DraftUi::optionList(ImVec2 at, const std::vector<std::string>& keys) {
     for (auto& k : keys) {
       const ImVec2 o = ImGui::GetCursorScreenPos();
       if (ImGui::Selectable(("##" + k).c_str(), false, 0, {wide + 16 * ui_, 0})) pick = k;
-      float x = o.x + 6 * ui_;
-      for (char c : k) { const char q[2] = {c, 0}; ImGui::GetWindowDrawList()->AddText({x, o.y}, std::isupper((unsigned char)c) || std::isdigit((unsigned char)c) ? kAccent : kInk, q); x += ImGui::CalcTextSize(q).x; }
+      optionWord(ImGui::GetWindowDrawList(), {o.x + 6 * ui_, o.y}, k);
     }
   }
   ImGui::End();
@@ -966,7 +975,8 @@ void DraftUi::commandLine(ImVec2 p, ImVec2 size) {
         bool over = ImGui::IsItemHovered();
         ImGui::PopID();
         dl->AddRectFilled({x - 2 * ui_, y}, {x + ts.x + 2 * ui_, y + lh - 2 * ui_}, over ? kOn : IM_COL32(56, 66, 80, 255), 2 * ui_);
-        for (char c : k) { std::string q(1, c); dl->AddText({x, y}, std::isupper((unsigned char)c) || std::isdigit((unsigned char)c) ? kAccent : kInk, q.c_str()); x += ImGui::CalcTextSize(q.c_str()).x; }
+        optionWord(dl, {x, y}, k);
+        x += ts.x;
         if (hit) { print(s.prompt() + " " + k); s.cursor = cursor_; s.text(k); requests(); dl->PopClipRect(); return; }
       }
       put("]", kDim);

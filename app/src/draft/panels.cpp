@@ -1130,6 +1130,25 @@ void DraftUi::pointStyleWindow() {
 
 // ---- windows that go with a command -------------------------------------------------------------------------------------------------
 
+// A sample of a hatch pattern, at a scale that gives a handful of lines.
+void hatchTile(ImDrawList* dl, ImVec2 p, float z, const HatchPattern& k) {
+  if (k.name == "SOLID") { dl->AddRectFilled({p.x + z * 0.06f, p.y + z * 0.06f}, {p.x + z * 0.94f, p.y + z * 0.94f}, kInk); return; }
+  static std::map<std::string, std::vector<P2>> cache;
+  auto [it, fresh] = cache.try_emplace(k.name);
+  if (fresh) {
+    Entity h;
+    h.type = EType::Hatch;
+    h.pattern = k.name;
+    double step = 0;
+    for (auto& l : k.lines) step = std::max(step, std::fabs(l.step.y));
+    h.patternScale = step > 0 ? 9 / step : 1;
+    h.loops = {{{{0, 0}}, {{52, 0}}, {{52, 52}}, {{0, 52}}}};
+    it->second = hatchStrokes(h, 4000);
+  }
+  const double f = z / 52;
+  for (std::size_t i = 0; i + 1 < it->second.size(); i += 2) { P2 a = it->second[i] * f, b = it->second[i + 1] * f; if (dist(a, b) < 1) b.x += 1.5; dl->AddLine({p.x + float(a.x), p.y + float(a.y)}, {p.x + float(b.x), p.y + float(b.y)}, kInk); }
+}
+
 void DraftUi::hatchWindow() {
   auto& s = ses();
   if (!s.busy() || (s.command()->name != "HATCH" && s.command()->name != "GRADIENT")) return;
@@ -1211,23 +1230,7 @@ void DraftUi::hatchWindow() {
       auto* dl = ImGui::GetWindowDrawList();
       dl->AddRectFilled(p, {p.x + z, p.y + z}, IM_COL32(33, 40, 48, 255));
       if (ImGui::IsItemVisible()) {
-        if (k.name == "SOLID") dl->AddRectFilled({p.x + 4, p.y + 4}, {p.x + z - 4, p.y + z - 4}, kInk);
-        else {
-          static std::map<std::string, std::vector<P2>> cache;
-          auto [it, fresh] = cache.try_emplace(k.name);
-          if (fresh) {
-            Entity h;
-            h.type = EType::Hatch;
-            h.pattern = k.name;
-            // Every pattern is shown at a scale that gives a handful of lines.
-            double step = 0;
-            for (auto& l : k.lines) step = std::max(step, std::fabs(l.step.y));
-            h.patternScale = step > 0 ? 9 / step : 1;
-            h.loops = {{{{0, 0}}, {{52, 0}}, {{52, 52}}, {{0, 52}}}};
-            it->second = hatchStrokes(h, 4000);
-          }
-          for (std::size_t i = 0; i + 1 < it->second.size(); i += 2) { P2 a = it->second[i] * double(ui_), b = it->second[i + 1] * double(ui_); if (dist(a, b) < 1) b.x += 1.5; dl->AddLine({p.x + float(a.x), p.y + float(a.y)}, {p.x + float(b.x), p.y + float(b.y)}, kInk); }
-        }
+        hatchTile(dl, p, z, k);
       }
       dl->AddRect(p, {p.x + z, p.y + z}, k.name == now ? kAccent : IM_COL32(70, 78, 90, 255), 0.f, k.name == now ? 2.f : 1.f);
       ImGui::PopID();
