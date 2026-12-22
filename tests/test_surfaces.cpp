@@ -444,3 +444,17 @@ TEST_CASE("SrfPtGrid, Heightfield, MakePeriodic and RemoveKnot") {
   CommandSession::runLine(d, "RemoveKnot " + ref(cv) + " 25,5");
   CHECK(geom::length(d.get(cv)->shape) == doctest::Approx(before).epsilon(0.05));
 }
+
+TEST_CASE("Length of an ellipse is exact") {
+  Document d;
+  auto e = run1(d, "Ellipse 0,0 60 30");
+  CHECK(geom::length(d.get(e)->shape) == doctest::Approx(290.65345).epsilon(1e-6));
+}
+
+TEST_CASE("Shell with no open faces leaves a closed hollow solid") {
+  Document d;
+  auto b = run1(d, "Box 0,0,0 100,100 50");
+  CommandSession::runLine(d, "Shell " + ref(b) + " 3");
+  CHECK(count(d.get(b)->shape, TopAbs_FACE) == 12);
+  CHECK(geom::volume(d.get(b)->shape) == doctest::Approx(500000 - 94 * 94 * 44).epsilon(1e-6));
+}

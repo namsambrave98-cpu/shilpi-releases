@@ -1546,7 +1546,12 @@ void registerBuiltinCommands(CommandRegistry& r) {
   add(r, {"ChangeLayer", {}, "Move objects to a layer", "General", Persona::All,
           {objs("Objects to move to a layer"), text("Layer name")},
           [](CommandContext& c) {
-            LayerId lid = c.doc().addLayer(c.text(1));
+            // A new layer gets a clear colour of its own; the default light grey vanishes on the grey viewport.
+            static const Color palette[] = {{200, 40, 40}, {30, 110, 200}, {30, 150, 60}, {200, 120, 20},
+                                            {130, 60, 170}, {20, 150, 150}, {160, 100, 60}, {200, 50, 140}};
+            LayerId lid = c.doc().layerByName(c.text(1))
+                              ? c.doc().layerByName(c.text(1))->id
+                              : c.doc().addLayer(c.text(1), palette[c.doc().state().layers.size() % 8]);
             for (auto id : c.objects(0)) {
               Object o = *c.doc().get(id);
               o.layer = lid;

@@ -11,6 +11,7 @@
 #include <TopoDS_Wire.hxx>
 
 #include <algorithm>
+#include <sstream>
 #include <cctype>
 #include <cmath>
 
@@ -42,8 +43,36 @@ const App::CpCache* App::controlNet(ObjectId id) {
   return &(cpCache_[id] = c);
 }
 
+// "PointsOn #3 #5" or "CurvatureGraph all": select the named objects, then run the bare command.
+static std::string takeObjectArgs(Document& doc, const std::string& lowered) {
+  std::stringstream ss(lowered);
+  std::string head, tok;
+  ss >> head;
+  std::vector<ObjectId> ids;
+  bool any = false;
+  while (ss >> tok) {
+    any = true;
+    if (tok == "all") {
+      for (auto id : doc.objectIds())
+        if (auto o = doc.get(id); o && doc.isVisible(*o)) ids.push_back(id);
+    } else if (tok.size() > 1 && tok[0] == '#' && tok.find('.') == std::string::npos) {
+      try {
+        ids.push_back(ObjectId(std::stoull(tok.substr(1))));
+      } catch (const std::exception&) {
+      }
+    } else if (tok != "enter") {
+      return lowered;  // not an object list: leave the line alone
+    }
+  }
+  if (!any) return lowered;
+  doc.clearSelection();
+  for (auto id : ids)
+    if (doc.get(id)) doc.select(id);
+  return head;
+}
+
 bool App::pointsCommand(const std::string& line) {
-  std::string l = lowerOf(line);
+  std::string l = takeObjectArgs(doc_, lowerOf(line));
   while (!l.empty() && l.back() == ' ') l.pop_back();
   if (l == "pointson" || l == "f10") {
     int n = 0;
@@ -65,7 +94,7 @@ bool App::pointsCommand(const std::string& line) {
 }
 
 bool App::displayModeCommand(const std::string& line) {
-  std::string l = lowerOf(line);
+  std::string l = takeObjectArgs(doc_, lowerOf(line));
   while (!l.empty() && l.back() == ' ') l.pop_back();
   // Rhino's surface analysis views, for every view at once.
   auto analysis = [&](int a, const char* msg) {
