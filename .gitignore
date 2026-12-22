@@ -1,0 +1,10 @@
+build*/
+out/
+.vs/
+.vscode/
+.idea/
+*.user
+compile_commands.json
+__pycache__/
+*.pyc
+.DS_Store

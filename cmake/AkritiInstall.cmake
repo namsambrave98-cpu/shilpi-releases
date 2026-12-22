@@ -1,0 +1,12 @@
+# Install layout: bin/ holds the app, the command-line tool and every runtime library.
+include(GNUInstallDirs)
+set(_akriti_targets akriti-cli)
+if(TARGET akriti)
+  list(APPEND _akriti_targets akriti)
+endif()
+install(TARGETS ${_akriti_targets} RUNTIME DESTINATION bin)
+if(AKRITI_WGPU_RUNTIME)
+  install(FILES "${AKRITI_WGPU_RUNTIME}" DESTINATION bin)
+endif()
+install(FILES LICENSE THIRD_PARTY_LICENSES.md README.md DESTINATION share/akriti OPTIONAL)
+install(DIRECTORY examples/ DESTINATION share/akriti/examples OPTIONAL)

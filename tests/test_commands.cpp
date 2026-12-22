@@ -1,0 +1,88 @@
+#include <akriti/commands.hpp>
+#include <akriti/geometry.hpp>
+
+#include <doctest.h>
+
+using namespace ak;
+
+TEST_CASE("point parsing") {
+  Plane cp = Plane::worldXY();
+  CHECK(*parsePoint("1,2,3", cp, std::nullopt) == Vec3{1, 2, 3});
+  CHECK(*parsePoint("1,2", cp, std::nullopt) == Vec3{1, 2, 0});
+  CHECK(*parsePoint("@10,0", cp, Vec3{5, 5, 0}) == Vec3{15, 5, 0});
+  auto polar = *parsePoint("@10<90", cp, Vec3{0, 0, 0});
+  CHECK(polar.x == doctest::Approx(0).epsilon(1e-9));
+  CHECK(polar.y == doctest::Approx(10));
+  CHECK_FALSE(parsePoint("abc", cp, std::nullopt).has_value());
+}
+
+TEST_CASE("a whole command line runs as one undo step") {
+  Document d;
+  auto ids = CommandSession::runLine(d, "Box 0,0 100,50 18");
+  REQUIRE(ids.size() == 1);
+  CHECK(geom::volume(d.get(ids[0])->shape) == doctest::Approx(100 * 50 * 18));
+  CHECK(d.undoLabel() == "Box");
+}
+
+TEST_CASE("interactive session: prompts, points, Enter") {
+  Document d;
+  std::string last;
+  CommandSession s(d, [&](const std::string& m) { last = m; });
+  CHECK(s.start("Polyline") == CommandSession::Status::Collecting);
+  CHECK(s.prompt().find("Next point") == 0);
+  s.feedPoint({0, 0, 0});
+  s.feedPoint({10, 0, 0});
+  s.feedText("10,10");
+  CHECK(s.enter() == CommandSession::Status::Collecting);  // now asks "Close it"
+  CHECK(s.enter() == CommandSession::Status::Done);         // default No
+  CHECK(d.objectCount() == 1);
+  CHECK(geom::length(d.get(d.objectIds()[0])->shape) == doctest::Approx(20));
+  // Enter on an empty line repeats the last command.
+  CHECK(s.start("") == CommandSession::Status::Collecting);
+  CHECK(s.command()->name == "Polyline");
+  s.cancel();
+}
+
+TEST_CASE("selection before the command is used as its objects") {
+  Document d;
+  auto ids = CommandSession::runLine(d, "Circle 0,0 10");
+  d.selectOnly(ids);
+  auto out = CommandSession::runLine(d, "ExtrudeCrv 5");
+  REQUIRE(out.size() == 1);
+  CHECK(geom::volume(d.get(out[0])->shape) == doctest::Approx(M_PI * 100 * 5).epsilon(1e-6));
+}
+
+TEST_CASE("failed commands leave the document unchanged and report why") {
+  Document d;
+  std::string msg;
+  CHECK_THROWS(CommandSession::runLine(d, "Sphere 0,0,0 -5", Plane::worldXY(), [&](auto& m) { msg = m; }));
+  CHECK(d.objectCount() == 0);
+  CHECK(msg.find("radius") != std::string::npos);
+}
+
+TEST_CASE("a cabinet carcass in typed commands") {
+  Document d;
+  // Two 18 mm sides, a top, a bottom and a back, then drill a 35 mm hinge cup in a side.
+  CommandSession::runLine(d, "Box 0,0,0 18,560 720");
+  CommandSession::runLine(d, "Box 582,0,0 600,560 720");
+  CommandSession::runLine(d, "Box 18,0,0 582,560 18");
+  CommandSession::runLine(d, "Box 18,0,702 582,560 18");
+  CommandSession::runLine(d, "Box 18,552,18 582,560 684");
+  CHECK(d.objectCount() == 5);
+  auto cup = CommandSession::runLine(d, "Cylinder 18,100,100 17.5 -13");
+  REQUIRE(cup.size() == 1);
+  // Rotate the cup so it drills into the side from its inner face.
+  CommandSession::runLine(d, "Rotate #" + std::to_string(cup[0]) + " 18,100,100 0");
+  CHECK(d.objectCount() == 6);
+  auto all = d.objectIds();
+  CommandSession::runLine(d, "Volume all");
+  CommandSession::runLine(d, "Schedule");
+}
+
+TEST_CASE("command completion") {
+  auto& reg = CommandRegistry::instance();
+  auto c = reg.complete("bool");
+  CHECK(c.size() == 3);
+  CHECK(reg.find("bd") != nullptr);
+  CHECK(reg.find("BooleanDifference") == reg.find("difference"));
+}

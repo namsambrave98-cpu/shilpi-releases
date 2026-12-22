@@ -1,0 +1,897 @@
+#include <akriti/geometry.hpp>
+
+#include "occt_util.hpp"
+
+#include <BOPAlgo_Tools.hxx>
+#include <BRepAdaptor_Curve.hxx>
+#include <BRepAdaptor_Surface.hxx>
+#include <BRepAlgoAPI_Common.hxx>
+#include <BRepAlgoAPI_Cut.hxx>
+#include <BRepAlgoAPI_Fuse.hxx>
+#include <BRepAlgoAPI_Section.hxx>
+#include <BRepAlgoAPI_Splitter.hxx>
+#include <BRepBndLib.hxx>
+#include <BRepBuilderAPI_GTransform.hxx>
+#include <BRepBuilderAPI_MakeEdge.hxx>
+#include <BRepBuilderAPI_MakeFace.hxx>
+#include <BRepBuilderAPI_MakePolygon.hxx>
+#include <BRepBuilderAPI_MakeSolid.hxx>
+#include <BRepBuilderAPI_MakeVertex.hxx>
+#include <BRepBuilderAPI_MakeWire.hxx>
+#include <BRepBuilderAPI_Sewing.hxx>
+#include <BRepBuilderAPI_Transform.hxx>
+#include <BRepCheck_Analyzer.hxx>
+#include <BRepExtrema_DistShapeShape.hxx>
+#include <BRepFilletAPI_MakeChamfer.hxx>
+#include <BRepFilletAPI_MakeFillet.hxx>
+#include <BRepFilletAPI_MakeFillet2d.hxx>
+#include <BRepGProp.hxx>
+#include <BRepLib.hxx>
+#include <BRepOffsetAPI_MakeOffset.hxx>
+#include <BRepOffsetAPI_MakeOffsetShape.hxx>
+#include <BRepOffsetAPI_MakePipe.hxx>
+#include <BRepOffsetAPI_MakeThickSolid.hxx>
+#include <BRepOffsetAPI_ThruSections.hxx>
+#include <BRepPrimAPI_MakeBox.hxx>
+#include <BRepPrimAPI_MakeCone.hxx>
+#include <BRepPrimAPI_MakeCylinder.hxx>
+#include <BRepPrimAPI_MakePrism.hxx>
+#include <BRepPrimAPI_MakeRevol.hxx>
+#include <BRepPrimAPI_MakeSphere.hxx>
+#include <BRepPrimAPI_MakeTorus.hxx>
+#include <BRepTools_History.hxx>
+#include <BRep_Builder.hxx>
+#include <BRep_Tool.hxx>
+#include <Bnd_Box.hxx>
+#include <GCPnts_AbscissaPoint.hxx>
+#include <GC_MakeArcOfCircle.hxx>
+#include <GProp_GProps.hxx>
+#include <GeomAPI_Interpolate.hxx>
+#include <Geom_BSplineCurve.hxx>
+#include <HLRAlgo_Projector.hxx>
+#include <HLRBRep_Algo.hxx>
+#include <HLRBRep_HLRToShape.hxx>
+#include <HLRBRep_PolyAlgo.hxx>
+#include <HLRBRep_PolyHLRToShape.hxx>
+#include <ShapeAnalysis_FreeBounds.hxx>
+#include <ShapeFix_Shape.hxx>
+#include <ShapeFix_Solid.hxx>
+#include <ShapeUpgrade_UnifySameDomain.hxx>
+#include <TColStd_Array1OfInteger.hxx>
+#include <TColStd_Array1OfReal.hxx>
+#include <TColgp_Array1OfPnt.hxx>
+#include <TColgp_HArray1OfPnt.hxx>
+#include <TopExp.hxx>
+#include <TopExp_Explorer.hxx>
+#include <TopTools_HSequenceOfShape.hxx>
+#include <TopTools_IndexedMapOfShape.hxx>
+#include <TopTools_ListOfShape.hxx>
+#include <TopoDS.hxx>
+#include <TopoDS_Edge.hxx>
+#include <TopoDS_Face.hxx>
+#include <TopoDS_Vertex.hxx>
+#include <TopoDS_Compound.hxx>
+#include <TopoDS_Iterator.hxx>
+#include <TopoDS_Shell.hxx>
+#include <TopoDS_Wire.hxx>
+#include <gp_Circ.hxx>
+#include <gp_Elips.hxx>
+#include <gp_GTrsf.hxx>
+#include <gp_Trsf.hxx>
+
+#include <algorithm>
+#include <cmath>
+#include <sstream>
+
+namespace ak::geom {
+
+using namespace ak::occ;
+
+namespace {
+
+constexpr double kPi = 3.14159265358979323846;
+constexpr double kTol = 1e-6;
+
+NamedShape fresh(const TopoDS_Shape& s, const std::string& op) { return {s, nameFresh(s, nextTag(op))}; }
+
+void require(bool ok, const std::string& msg) {
+  if (!ok) throw GeometryError(msg);
+}
+
+// Make a wire from an edge, a wire, or a compound of edges.
+TopoDS_Wire toWire(const TopoDS_Shape& s) {
+  require(!s.IsNull(), "expected a curve");
+  if (s.ShapeType() == TopAbs_WIRE) return TopoDS::Wire(s);
+  if (s.ShapeType() == TopAbs_EDGE) return BRepBuilderAPI_MakeWire(TopoDS::Edge(s)).Wire();
+  Handle(TopTools_HSequenceOfShape) edges = new TopTools_HSequenceOfShape;
+  for (TopExp_Explorer e(s, TopAbs_EDGE); e.More(); e.Next()) edges->Append(e.Current());
+  require(edges->Length() > 0, "expected a curve");
+  Handle(TopTools_HSequenceOfShape) wires;
+  ShapeAnalysis_FreeBounds::ConnectEdgesToWires(edges, 1e-4, false, wires);
+  require(wires->Length() >= 1, "could not join the curves into one wire");
+  return TopoDS::Wire(wires->Value(1));
+}
+
+bool isClosedWire(const TopoDS_Wire& w) { return BRep_Tool::IsClosed(w); }
+
+// A closed planar wire becomes a face so extrude/revolve/pipe make solids.
+TopoDS_Shape asProfile(const TopoDS_Shape& s, bool cap) {
+  if (s.ShapeType() == TopAbs_FACE || s.ShapeType() == TopAbs_SHELL || s.ShapeType() == TopAbs_SOLID) return s;
+  if (s.ShapeType() == TopAbs_COMPOUND && TopExp_Explorer(s, TopAbs_FACE).More()) return s;
+  TopoDS_Wire w = toWire(s);
+  if (cap && isClosedWire(w)) {
+    BRepBuilderAPI_MakeFace mf(w, true);
+    if (mf.IsDone()) return mf.Face();
+  }
+  return w;
+}
+
+TopoDS_Shape makeCompound(const std::vector<TopoDS_Shape>& parts) {
+  TopoDS_Compound c;
+  BRep_Builder b;
+  b.MakeCompound(c);
+  for (auto& p : parts)
+    if (!p.IsNull()) b.Add(c, p);
+  return c;
+}
+
+// If the result is a compound holding exactly one shape, unwrap it.
+TopoDS_Shape unwrap(const TopoDS_Shape& s) {
+  if (s.IsNull() || s.ShapeType() != TopAbs_COMPOUND) return s;
+  TopoDS_Iterator it(s);
+  if (!it.More()) return s;
+  TopoDS_Shape first = it.Value();
+  it.Next();
+  return it.More() ? s : first;
+}
+
+TopTools_ListOfShape toList(const std::vector<NamedShape>& v) {
+  TopTools_ListOfShape l;
+  for (auto& s : v) l.Append(s.shape);
+  return l;
+}
+
+double faceArea(const TopoDS_Shape& f) {
+  GProp_GProps p;
+  BRepGProp::SurfaceProperties(f, p);
+  return p.Mass();
+}
+
+}  // namespace
+
+// ---- curves -------------------------------------------------------------------
+
+NamedShape point(const Vec3& p) { return {BRepBuilderAPI_MakeVertex(P(p)).Vertex(), {}}; }
+
+NamedShape line(const Vec3& a, const Vec3& b) {
+  require((b - a).length() > kTol, "a line needs two different points");
+  return {BRepBuilderAPI_MakeEdge(P(a), P(b)).Edge(), {}};
+}
+
+NamedShape polyline(const std::vector<Vec3>& pts, bool closed) {
+  require(pts.size() >= 2, "a polyline needs at least two points");
+  BRepBuilderAPI_MakePolygon mp;
+  for (auto& p : pts) mp.Add(P(p));
+  if (closed && pts.size() >= 3) mp.Close();
+  require(mp.IsDone(), "could not make the polyline (repeated points?)");
+  return {mp.Wire(), {}};
+}
+
+NamedShape circle(const Plane& plane, double radius) {
+  require(radius > kTol, "the radius must be more than zero");
+  gp_Circ c(Ax2(plane), radius);
+  return {BRepBuilderAPI_MakeWire(BRepBuilderAPI_MakeEdge(c).Edge()).Wire(), {}};
+}
+
+NamedShape arc3pt(const Vec3& a, const Vec3& mid, const Vec3& b) {
+  GC_MakeArcOfCircle mk(P(a), P(mid), P(b));
+  require(mk.IsDone(), "the three points must not be in a line");
+  return {BRepBuilderAPI_MakeEdge(mk.Value()).Edge(), {}};
+}
+
+NamedShape rectangle(const Plane& plane, const Vec3& c1, const Vec3& c2) {
+  Vec3 n = plane.normal();
+  auto local = [&](const Vec3& p) {
+    Vec3 d = p - plane.origin;
+    return std::pair<double, double>{d.dot(plane.xAxis), d.dot(plane.yAxis)};
+  };
+  auto [u1, v1] = local(c1);
+  auto [u2, v2] = local(c2);
+  require(std::abs(u2 - u1) > kTol && std::abs(v2 - v1) > kTol, "the rectangle has no width or height");
+  double w = (c1 - plane.origin).dot(n);
+  return polyline({plane.toWorld(u1, v1, w), plane.toWorld(u2, v1, w), plane.toWorld(u2, v2, w), plane.toWorld(u1, v2, w)},
+                  true);
+}
+
+NamedShape ellipse(const Plane& plane, double r1, double r2) {
+  require(r1 > kTol && r2 > kTol, "both radii must be more than zero");
+  gp_Ax2 ax = Ax2(plane);
+  if (r2 > r1) {
+    ax = gp_Ax2(ax.Location(), ax.Direction(), ax.YDirection());
+    std::swap(r1, r2);
+  }
+  gp_Elips e(ax, r1, r2);
+  return {BRepBuilderAPI_MakeWire(BRepBuilderAPI_MakeEdge(e).Edge()).Wire(), {}};
+}
+
+NamedShape polygon(const Plane& plane, double radius, int sides) {
+  require(sides >= 3, "a polygon needs at least 3 sides");
+  require(radius > kTol, "the radius must be more than zero");
+  std::vector<Vec3> pts;
+  for (int i = 0; i < sides; ++i) {
+    double a = 2 * kPi * i / sides;
+    pts.push_back(plane.toWorld(radius * std::cos(a), radius * std::sin(a)));
+  }
+  return polyline(pts, true);
+}
+
+NamedShape interpCurve(const std::vector<Vec3>& pts, bool closed) {
+  require(pts.size() >= 2, "an interpolated curve needs at least two points");
+  Handle(TColgp_HArray1OfPnt) arr = new TColgp_HArray1OfPnt(1, (int)pts.size());
+  for (std::size_t i = 0; i < pts.size(); ++i) arr->SetValue((int)i + 1, P(pts[i]));
+  GeomAPI_Interpolate interp(arr, closed, 1e-7);
+  interp.Perform();
+  require(interp.IsDone(), "could not fit a curve through these points");
+  return {BRepBuilderAPI_MakeEdge(interp.Curve()).Edge(), {}};
+}
+
+NamedShape controlPointCurve(const std::vector<Vec3>& pts, int degree) {
+  require(pts.size() >= 2, "a curve needs at least two control points");
+  int n = (int)pts.size();
+  int d = std::max(1, std::min(degree, n - 1));
+  TColgp_Array1OfPnt poles(1, n);
+  for (int i = 0; i < n; ++i) poles.SetValue(i + 1, P(pts[i]));
+  int nk = n - d + 1;
+  TColStd_Array1OfReal knots(1, nk);
+  TColStd_Array1OfInteger mults(1, nk);
+  for (int i = 1; i <= nk; ++i) {
+    knots.SetValue(i, double(i - 1) / (nk - 1));
+    mults.SetValue(i, (i == 1 || i == nk) ? d + 1 : 1);
+  }
+  Handle(Geom_BSplineCurve) c = new Geom_BSplineCurve(poles, knots, mults, d);
+  return {BRepBuilderAPI_MakeEdge(c).Edge(), {}};
+}
+
+NamedShape offsetCurve(const TopoDS_Shape& planarCurve, double distance, const Plane& plane) {
+  TopoDS_Wire w = toWire(planarCurve);
+  bool open = !isClosedWire(w);
+  BRepOffsetAPI_MakeOffset mo;
+  if (open) {
+    // Open curves need a planar face reference; build one from the cplane.
+    BRepBuilderAPI_MakeFace mf(Pln(plane));
+    mo.Init(mf.Face(), GeomAbs_Arc, true);
+    mo.AddWire(w);
+  } else {
+    mo.Init(GeomAbs_Arc, false);
+    mo.AddWire(w);
+  }
+  mo.Perform(distance);
+  require(mo.IsDone(), "the offset failed; try a smaller distance");
+  return {unwrap(mo.Shape()), {}};
+}
+
+NamedShape joinCurves(const std::vector<TopoDS_Shape>& curves, double tol) {
+  Handle(TopTools_HSequenceOfShape) edges = new TopTools_HSequenceOfShape;
+  for (auto& c : curves)
+    for (TopExp_Explorer e(c, TopAbs_EDGE); e.More(); e.Next()) edges->Append(e.Current());
+  require(edges->Length() > 0, "nothing to join");
+  Handle(TopTools_HSequenceOfShape) wires;
+  ShapeAnalysis_FreeBounds::ConnectEdgesToWires(edges, tol, false, wires);
+  std::vector<TopoDS_Shape> ws;
+  for (int i = 1; i <= wires->Length(); ++i) ws.push_back(wires->Value(i));
+  return {ws.size() == 1 ? ws[0] : makeCompound(ws), {}};
+}
+
+NamedShape filletCurves(const TopoDS_Shape& planarWire, double radius) {
+  TopoDS_Wire w = toWire(planarWire);
+  require(isClosedWire(w), "curve fillet needs a closed planar curve");
+  BRepBuilderAPI_MakeFace mf(w, true);
+  require(mf.IsDone(), "the curve must be flat");
+  BRepFilletAPI_MakeFillet2d f(mf.Face());
+  TopTools_IndexedMapOfShape verts;
+  TopExp::MapShapes(mf.Face(), TopAbs_VERTEX, verts);
+  for (int i = 1; i <= verts.Extent(); ++i) f.AddFillet(TopoDS::Vertex(verts(i)), radius);
+  f.Build();
+  require(f.IsDone(), "the fillet radius is too large for these corners");
+  TopoDS_Wire out;
+  for (TopExp_Explorer e(f.Shape(), TopAbs_WIRE); e.More(); e.Next()) {
+    out = TopoDS::Wire(e.Current());
+    break;
+  }
+  return {out, {}};
+}
+
+// ---- solids and surfaces ---------------------------------------------------------
+
+NamedShape box(const Vec3& c1, const Vec3& c2) {
+  Vec3 lo{std::min(c1.x, c2.x), std::min(c1.y, c2.y), std::min(c1.z, c2.z)};
+  Vec3 hi{std::max(c1.x, c2.x), std::max(c1.y, c2.y), std::max(c1.z, c2.z)};
+  Vec3 s = hi - lo;
+  require(s.x > kTol && s.y > kTol && s.z > kTol, "the box needs length, width and height");
+  return fresh(BRepPrimAPI_MakeBox(P(lo), P(hi)).Shape(), "box");
+}
+
+NamedShape boxOnPlane(const Plane& plane, const Vec3& corner, double dx, double dy, double dz) {
+  require(std::abs(dx) > kTol && std::abs(dy) > kTol && std::abs(dz) > kTol, "the box needs length, width and height");
+  Vec3 o = corner;
+  if (dx < 0) { o += plane.xAxis * dx; dx = -dx; }
+  if (dy < 0) { o += plane.yAxis * dy; dy = -dy; }
+  if (dz < 0) { o += plane.normal() * dz; dz = -dz; }
+  gp_Ax2 ax(P(o), D(plane.normal()), D(plane.xAxis));
+  return fresh(BRepPrimAPI_MakeBox(ax, dx, dy, dz).Shape(), "box");
+}
+
+NamedShape sphere(const Vec3& center, double radius) {
+  require(radius > kTol, "the radius must be more than zero");
+  return fresh(BRepPrimAPI_MakeSphere(P(center), radius).Shape(), "sphere");
+}
+
+NamedShape cylinder(const Plane& base, double radius, double height) {
+  require(radius > kTol && std::abs(height) > kTol, "the cylinder needs a radius and a height");
+  Plane b = base;
+  if (height < 0) {
+    b.yAxis = -b.yAxis;  // flip the normal
+    height = -height;
+  }
+  return fresh(BRepPrimAPI_MakeCylinder(Ax2(b), radius, height).Shape(), "cylinder");
+}
+
+NamedShape cone(const Plane& base, double r1, double r2, double height) {
+  require(height > kTol, "the cone needs a height");
+  return fresh(BRepPrimAPI_MakeCone(Ax2(base), r1, r2, height).Shape(), "cone");
+}
+
+NamedShape torus(const Plane& plane, double majorR, double minorR) {
+  require(majorR > minorR && minorR > kTol, "the tube radius must be smaller than the ring radius");
+  return fresh(BRepPrimAPI_MakeTorus(Ax2(plane), majorR, minorR).Shape(), "torus");
+}
+
+NamedShape planarSurface(const std::vector<TopoDS_Shape>& closedCurves) {
+  require(!closedCurves.empty(), "select closed planar curves");
+  std::vector<std::pair<double, TopoDS_Wire>> wires;
+  for (auto& c : closedCurves) {
+    TopoDS_Wire w = toWire(c);
+    require(isClosedWire(w), "every curve must be closed");
+    BRepBuilderAPI_MakeFace mf(w, true);
+    require(mf.IsDone(), "every curve must be flat");
+    wires.push_back({faceArea(mf.Face()), w});
+  }
+  std::sort(wires.begin(), wires.end(), [](auto& a, auto& b) { return a.first > b.first; });
+  // The largest curve is the outer boundary; curves inside it become holes.
+  BRepBuilderAPI_MakeFace mf(wires[0].second, true);
+  TopoDS_Face outer = mf.Face();
+  std::vector<TopoDS_Shape> faces;
+  BRepBuilderAPI_MakeFace withHoles(outer);
+  bool any = false;
+  for (std::size_t i = 1; i < wires.size(); ++i) {
+    BRepBuilderAPI_MakeFace inner(wires[i].second, true);
+    BRepExtrema_DistShapeShape d(outer, BRepBuilderAPI_MakeVertex(BRep_Tool::Pnt(TopExp::FirstVertex(
+                                            TopoDS::Edge(TopExp_Explorer(wires[i].second, TopAbs_EDGE).Current())))));
+    if (d.IsDone() && d.Value() < 1e-4) {
+      TopoDS_Wire hole = wires[i].second;
+      hole.Reverse();
+      withHoles.Add(hole);
+      any = true;
+    } else {
+      faces.push_back(inner.Face());
+    }
+  }
+  TopoDS_Shape f = any ? withHoles.Face() : outer;
+  ShapeFix_Shape fix(f);
+  fix.Perform();
+  faces.insert(faces.begin(), fix.Shape());
+  return fresh(faces.size() == 1 ? faces[0] : makeCompound(faces), "planarsrf");
+}
+
+NamedShape planeSurface(const Plane& plane, double w, double h) {
+  require(w > kTol && h > kTol, "the plane needs a width and a height");
+  return fresh(BRepBuilderAPI_MakeFace(Pln(plane), 0, w, 0, h).Face(), "plane");
+}
+
+NamedShape extrude(const NamedShape& profile, const Vec3& direction, bool cap) {
+  require(direction.length() > kTol, "the extrusion distance must be more than zero");
+  TopoDS_Shape prof = asProfile(profile.shape, cap);
+  NamedShape src{prof, prof.IsSame(profile.shape) ? profile.names : nameFresh(prof, nextTag("profile"))};
+  BRepPrimAPI_MakePrism mk(prof, V(direction));
+  mk.Build();
+  require(mk.IsDone(), "the extrusion failed");
+  std::string tag = nextTag("extrude");
+  NamedShape out{mk.Shape(), propagateNames({src}, mk.Shape(), &mk, tag)};
+  // Name the caps so later operations can refer to them.
+  TopTools_IndexedMapOfShape faces;
+  TopExp::MapShapes(out.shape, TopAbs_FACE, faces);
+  auto setCap = [&](const TopoDS_Shape& s, const char* which) {
+    if (s.IsNull()) return;
+    for (TopExp_Explorer e(s, TopAbs_FACE); e.More(); e.Next()) {
+      int i = faces.FindIndex(e.Current());
+      if (i > 0) out.names.faces[i - 1] = tag + "." + which;
+    }
+  };
+  if (prof.ShapeType() == TopAbs_FACE) {
+    setCap(mk.FirstShape(), "Bottom");
+    setCap(mk.LastShape(), "Top");
+  }
+  return out;
+}
+
+NamedShape revolve(const NamedShape& profile, const Vec3& axisPoint, const Vec3& axisDir, double angleDeg) {
+  require(axisDir.length() > kTol, "the axis needs a direction");
+  bool full = std::abs(std::abs(angleDeg) - 360.0) < 1e-9;
+  TopoDS_Shape prof = asProfile(profile.shape, true);
+  NamedShape src{prof, prof.IsSame(profile.shape) ? profile.names : nameFresh(prof, nextTag("profile"))};
+  gp_Ax1 axis(P(axisPoint), D(axisDir));
+  BRepPrimAPI_MakeRevol mk = full ? BRepPrimAPI_MakeRevol(prof, axis) : BRepPrimAPI_MakeRevol(prof, axis, angleDeg * kPi / 180.0);
+  mk.Build();
+  require(mk.IsDone(), "the revolve failed; the profile may cross the axis");
+  return {mk.Shape(), propagateNames({src}, mk.Shape(), &mk, nextTag("revolve"))};
+}
+
+NamedShape loft(const std::vector<NamedShape>& sections, bool solid, bool ruled) {
+  require(sections.size() >= 2, "a loft needs at least two curves");
+  BRepOffsetAPI_ThruSections mk(solid, ruled, 1e-6);
+  for (auto& s : sections) {
+    if (s.shape.ShapeType() == TopAbs_VERTEX) mk.AddVertex(TopoDS::Vertex(s.shape));
+    else mk.AddWire(toWire(s.shape));
+  }
+  mk.CheckCompatibility(true);
+  mk.Build();
+  require(mk.IsDone(), "the loft failed; check the curves run the same way");
+  std::vector<NamedShape> in;
+  for (auto& s : sections) in.push_back(s);
+  return {mk.Shape(), propagateNames(in, mk.Shape(), &mk, nextTag("loft"))};
+}
+
+NamedShape sweep1(const NamedShape& rail, const NamedShape& profile, bool solid) {
+  TopoDS_Wire spine = toWire(rail.shape);
+  TopoDS_Shape prof = asProfile(profile.shape, solid);
+  NamedShape src{prof, prof.IsSame(profile.shape) ? profile.names : nameFresh(prof, nextTag("profile"))};
+  BRepOffsetAPI_MakePipe mk(spine, prof);
+  mk.Build();
+  require(mk.IsDone(), "the sweep failed");
+  return {mk.Shape(), propagateNames({src}, mk.Shape(), &mk, nextTag("sweep"))};
+}
+
+NamedShape pipe(const NamedShape& rail, double radius) {
+  TopoDS_Wire spine = toWire(rail.shape);
+  TopExp_Explorer e(spine, TopAbs_EDGE);
+  BRepAdaptor_Curve c(TopoDS::Edge(e.Current()));
+  gp_Pnt p;
+  gp_Vec t;
+  double u = TopoDS::Edge(e.Current()).Orientation() == TopAbs_REVERSED ? c.LastParameter() : c.FirstParameter();
+  c.D1(u, p, t);
+  if (TopoDS::Edge(e.Current()).Orientation() == TopAbs_REVERSED) t.Reverse();
+  require(t.Magnitude() > kTol, "the rail has no direction at its start");
+  gp_Circ circ(gp_Ax2(p, gp_Dir(t)), radius);
+  TopoDS_Wire w = BRepBuilderAPI_MakeWire(BRepBuilderAPI_MakeEdge(circ).Edge()).Wire();
+  TopoDS_Face f = BRepBuilderAPI_MakeFace(w, true).Face();
+  BRepOffsetAPI_MakePipe mk(spine, f);
+  mk.Build();
+  require(mk.IsDone(), "the pipe failed; the radius may be too large for the bends");
+  return fresh(mk.Shape(), "pipe");
+}
+
+template <class Algo>
+static NamedShape runBoolean(Algo& alg, const std::vector<NamedShape>& inputs, const char* op) {
+  alg.SetRunParallel(true);
+  alg.SetFuzzyValue(1e-7);
+  alg.Build();
+  require(alg.IsDone() && !alg.HasErrors(), std::string("the ") + op + " failed");
+  // Merge coplanar faces so the result is clean, then follow both histories.
+  alg.SimplifyResult(true, true);
+  TopoDS_Shape r = unwrap(alg.Shape());
+  return {r, propagateNames(inputs, r, &alg, nextTag(op))};
+}
+
+NamedShape booleanUnion(const std::vector<NamedShape>& shapes) {
+  require(shapes.size() >= 2, "select at least two objects to union");
+  BRepAlgoAPI_Fuse alg;
+  TopTools_ListOfShape args, tools;
+  args.Append(shapes[0].shape);
+  for (std::size_t i = 1; i < shapes.size(); ++i) tools.Append(shapes[i].shape);
+  alg.SetArguments(args);
+  alg.SetTools(tools);
+  return runBoolean(alg, shapes, "union");
+}
+
+NamedShape booleanDifference(const NamedShape& a, const std::vector<NamedShape>& toolsIn) {
+  require(!toolsIn.empty(), "select the objects to subtract");
+  BRepAlgoAPI_Cut alg;
+  TopTools_ListOfShape args;
+  args.Append(a.shape);
+  alg.SetArguments(args);
+  alg.SetTools(toList(toolsIn));
+  std::vector<NamedShape> all{a};
+  all.insert(all.end(), toolsIn.begin(), toolsIn.end());
+  return runBoolean(alg, all, "difference");
+}
+
+NamedShape booleanIntersection(const NamedShape& a, const NamedShape& b) {
+  BRepAlgoAPI_Common alg;
+  TopTools_ListOfShape args, tools;
+  args.Append(a.shape);
+  tools.Append(b.shape);
+  alg.SetArguments(args);
+  alg.SetTools(tools);
+  return runBoolean(alg, {a, b}, "intersection");
+}
+
+NamedShape fillet(const NamedShape& s, double radius, const std::vector<std::string>& names) {
+  require(radius > kTol, "the radius must be more than zero");
+  BRepFilletAPI_MakeFillet mk(s.shape);
+  if (names.empty()) {
+    TopTools_IndexedMapOfShape edges;
+    TopExp::MapShapes(s.shape, TopAbs_EDGE, edges);
+    for (int i = 1; i <= edges.Extent(); ++i)
+      if (!BRep_Tool::Degenerated(TopoDS::Edge(edges(i)))) mk.Add(radius, TopoDS::Edge(edges(i)));
+  } else {
+    for (auto& n : names) {
+      TopoDS_Shape e = findEdge(s.shape, s.names, n);
+      require(!e.IsNull(), "edge " + n + " no longer exists");
+      mk.Add(radius, TopoDS::Edge(e));
+    }
+  }
+  mk.Build();
+  require(mk.IsDone(), "the fillet failed; try a smaller radius");
+  return {mk.Shape(), propagateNames({s}, mk.Shape(), &mk, nextTag("fillet"))};
+}
+
+NamedShape chamfer(const NamedShape& s, double distance, const std::vector<std::string>& names) {
+  require(distance > kTol, "the distance must be more than zero");
+  BRepFilletAPI_MakeChamfer mk(s.shape);
+  TopTools_IndexedMapOfShape edges;
+  TopExp::MapShapes(s.shape, TopAbs_EDGE, edges);
+  if (names.empty()) {
+    for (int i = 1; i <= edges.Extent(); ++i)
+      if (!BRep_Tool::Degenerated(TopoDS::Edge(edges(i)))) mk.Add(distance, TopoDS::Edge(edges(i)));
+  } else {
+    for (auto& n : names) {
+      TopoDS_Shape e = findEdge(s.shape, s.names, n);
+      require(!e.IsNull(), "edge " + n + " no longer exists");
+      mk.Add(distance, TopoDS::Edge(e));
+    }
+  }
+  mk.Build();
+  require(mk.IsDone(), "the chamfer failed; try a smaller distance");
+  return {mk.Shape(), propagateNames({s}, mk.Shape(), &mk, nextTag("chamfer"))};
+}
+
+NamedShape shell(const NamedShape& s, double thickness, const std::vector<std::string>& openFaces) {
+  TopTools_ListOfShape faces;
+  for (auto& n : openFaces) {
+    TopoDS_Shape f = findFace(s.shape, s.names, n);
+    require(!f.IsNull(), "face " + n + " no longer exists");
+    faces.Append(f);
+  }
+  BRepOffsetAPI_MakeThickSolid mk;
+  mk.MakeThickSolidByJoin(s.shape, faces, -std::abs(thickness), 1e-5);
+  mk.Build();
+  require(mk.IsDone(), "the shell failed; try a thinner wall");
+  return {mk.Shape(), propagateNames({s}, mk.Shape(), &mk, nextTag("shell"))};
+}
+
+NamedShape offsetSurface(const NamedShape& s, double distance) {
+  BRepOffsetAPI_MakeOffsetShape mk;
+  mk.PerformByJoin(s.shape, distance, 1e-5);
+  require(mk.IsDone(), "the offset failed");
+  return {mk.Shape(), propagateNames({s}, mk.Shape(), &mk, nextTag("offset"))};
+}
+
+NamedShape cap(const NamedShape& s) {
+  ShapeAnalysis_FreeBounds fb(s.shape, 1e-4, false, false);
+  TopoDS_Compound closed = fb.GetClosedWires();
+  BRepBuilderAPI_Sewing sew(1e-4);
+  sew.Add(s.shape);
+  int added = 0;
+  for (TopExp_Explorer e(closed, TopAbs_WIRE); e.More(); e.Next()) {
+    BRepBuilderAPI_MakeFace mf(TopoDS::Wire(e.Current()), true);
+    if (mf.IsDone()) {
+      sew.Add(mf.Face());
+      ++added;
+    }
+  }
+  require(added > 0, "no flat openings to cap");
+  sew.Perform();
+  TopoDS_Shape r = sew.SewedShape();
+  for (TopExp_Explorer e(r, TopAbs_SHELL); e.More(); e.Next()) {
+    BRepBuilderAPI_MakeSolid ms(TopoDS::Shell(e.Current()));
+    if (ms.IsDone()) {
+      ShapeFix_Solid fix;
+      r = fix.SolidFromShell(TopoDS::Shell(e.Current()));
+      break;
+    }
+  }
+  BRepTools_History h;
+  TopTools_IndexedMapOfShape inFaces;
+  TopExp::MapShapes(s.shape, TopAbs_FACE, inFaces);
+  for (int i = 1; i <= inFaces.Extent(); ++i)
+    if (sew.IsModified(inFaces(i))) h.AddModified(inFaces(i), sew.Modified(inFaces(i)));
+  return {r, propagateNames({s}, r, &h, nextTag("cap"))};
+}
+
+NamedShape join(const std::vector<NamedShape>& shapes, double tol) {
+  require(shapes.size() >= 2, "select at least two objects to join");
+  bool curves = true;
+  for (auto& s : shapes)
+    if (TopExp_Explorer(s.shape, TopAbs_FACE).More()) curves = false;
+  if (curves) {
+    std::vector<TopoDS_Shape> cs;
+    for (auto& s : shapes) cs.push_back(s.shape);
+    return joinCurves(cs, tol);
+  }
+  BRepBuilderAPI_Sewing sew(tol);
+  for (auto& s : shapes) sew.Add(s.shape);
+  sew.Perform();
+  TopoDS_Shape r = unwrap(sew.SewedShape());
+  if (r.ShapeType() == TopAbs_SHELL && BRep_Tool::IsClosed(r)) {
+    ShapeFix_Solid fix;
+    r = fix.SolidFromShell(TopoDS::Shell(r));
+  }
+  BRepTools_History h;
+  for (auto& s : shapes) {
+    TopTools_IndexedMapOfShape fs;
+    TopExp::MapShapes(s.shape, TopAbs_FACE, fs);
+    for (int i = 1; i <= fs.Extent(); ++i)
+      if (sew.IsModified(fs(i))) h.AddModified(fs(i), sew.Modified(fs(i)));
+  }
+  return {r, propagateNames(shapes, r, &h, nextTag("join"))};
+}
+
+std::vector<NamedShape> explode(const NamedShape& s) {
+  std::vector<NamedShape> out;
+  TopTools_IndexedMapOfShape faces;
+  TopExp::MapShapes(s.shape, TopAbs_FACE, faces);
+  if (faces.Extent() > 1) {
+    for (int i = 1; i <= faces.Extent(); ++i) {
+      FaceNames n;
+      n.faces.push_back(i - 1 < (int)s.names.faces.size() ? s.names.faces[i - 1] : nextTag("face") + ".F1");
+      out.push_back({faces(i), n});
+    }
+    return out;
+  }
+  if (faces.Extent() == 0) {
+    TopTools_IndexedMapOfShape edges;
+    TopExp::MapShapes(s.shape, TopAbs_EDGE, edges);
+    if (edges.Extent() > 1)
+      for (int i = 1; i <= edges.Extent(); ++i) out.push_back({edges(i), {}});
+  }
+  if (out.empty()) out.push_back(s);
+  return out;
+}
+
+NamedShape section(const TopoDS_Shape& shape, const Plane& plane) {
+  BRepAlgoAPI_Section sec(shape, Pln(plane), false);
+  sec.ComputePCurveOn1(true);
+  sec.Approximation(true);
+  sec.Build();
+  require(sec.IsDone(), "the section failed");
+  std::vector<TopoDS_Shape> edges;
+  for (TopExp_Explorer e(sec.Shape(), TopAbs_EDGE); e.More(); e.Next()) edges.push_back(e.Current());
+  require(!edges.empty(), "the plane does not cut the object");
+  return joinCurves(edges, 1e-4);
+}
+
+NamedShape splitByPlane(const NamedShape& s, const Plane& plane) {
+  BBox b = boundingBox(s.shape);
+  double size = std::max(1.0, b.diagonal() * 2);
+  Plane p = plane;
+  // Centre a large square face on the plane near the object.
+  Vec3 c = b.center();
+  Vec3 n = p.normal();
+  p.origin = c - n * ((c - plane.origin).dot(n)) - p.xAxis * size - p.yAxis * size;
+  TopoDS_Face tool = BRepBuilderAPI_MakeFace(Pln(p), 0, 2 * size, 0, 2 * size).Face();
+  BRepAlgoAPI_Splitter sp;
+  TopTools_ListOfShape args, tools;
+  args.Append(s.shape);
+  tools.Append(tool);
+  sp.SetArguments(args);
+  sp.SetTools(tools);
+  sp.Build();
+  require(sp.IsDone() && !sp.HasErrors(), "the split failed");
+  return {sp.Shape(), propagateNames({s}, sp.Shape(), &sp, nextTag("split"))};
+}
+
+// ---- transforms ---------------------------------------------------------------------
+
+NamedShape transform(const NamedShape& s, const gp_Trsf& t) {
+  BRepBuilderAPI_Transform mk(s.shape, t, true);
+  require(mk.IsDone(), "the transform failed");
+  // A transform keeps the topology and its order, so names carry over by position.
+  return {mk.Shape(), s.names};
+}
+
+NamedShape move(const NamedShape& s, const Vec3& d) {
+  gp_Trsf t;
+  t.SetTranslation(V(d));
+  return transform(s, t);
+}
+
+NamedShape rotate(const NamedShape& s, const Vec3& c, const Vec3& axis, double angleDeg) {
+  gp_Trsf t;
+  t.SetRotation(gp_Ax1(P(c), D(axis)), angleDeg * kPi / 180.0);
+  return transform(s, t);
+}
+
+NamedShape scale(const NamedShape& s, const Vec3& c, double f) {
+  require(std::abs(f) > 1e-12, "the scale factor must not be zero");
+  gp_Trsf t;
+  t.SetScale(P(c), f);
+  return transform(s, t);
+}
+
+NamedShape scaleNonUniform(const NamedShape& s, const Vec3& c, const Vec3& f) {
+  gp_GTrsf g;
+  g.SetValue(1, 1, f.x);
+  g.SetValue(2, 2, f.y);
+  g.SetValue(3, 3, f.z);
+  g.SetTranslationPart(gp_XYZ(c.x * (1 - f.x), c.y * (1 - f.y), c.z * (1 - f.z)));
+  BRepBuilderAPI_GTransform mk(s.shape, g, true);
+  require(mk.IsDone(), "the scale failed");
+  return {mk.Shape(), s.names};
+}
+
+NamedShape mirror(const NamedShape& s, const Vec3& p, const Vec3& normal) {
+  gp_Trsf t;
+  t.SetMirror(gp_Ax2(P(p), D(normal)));
+  return transform(s, t);
+}
+
+// ---- analysis -------------------------------------------------------------------------
+
+BBox boundingBox(const TopoDS_Shape& s, bool optimal) {
+  BBox out;
+  if (s.IsNull()) return out;
+  Bnd_Box b;
+  if (optimal) BRepBndLib::AddOptimal(s, b, false, false);
+  else BRepBndLib::Add(s, b, false);
+  if (b.IsVoid()) return out;
+  double x0, y0, z0, x1, y1, z1;
+  b.Get(x0, y0, z0, x1, y1, z1);
+  out.add({x0, y0, z0});
+  out.add({x1, y1, z1});
+  return out;
+}
+
+double volume(const TopoDS_Shape& s) {
+  // Adaptive integration to a relative error of 1e-9, so NURBS solids measure as exactly as analytic ones.
+  GProp_GProps p;
+  BRepGProp::VolumeProperties(s, p, 1e-9, true);
+  return p.Mass();
+}
+
+double area(const TopoDS_Shape& s) {
+  GProp_GProps p;
+  BRepGProp::SurfaceProperties(s, p, 1e-9);
+  return p.Mass();
+}
+
+double length(const TopoDS_Shape& s) {
+  GProp_GProps p;
+  BRepGProp::LinearProperties(s, p);
+  return p.Mass();
+}
+
+Vec3 centroid(const TopoDS_Shape& s) {
+  GProp_GProps p;
+  if (TopExp_Explorer(s, TopAbs_SOLID).More()) BRepGProp::VolumeProperties(s, p);
+  else if (TopExp_Explorer(s, TopAbs_FACE).More()) BRepGProp::SurfaceProperties(s, p);
+  else BRepGProp::LinearProperties(s, p);
+  return toVec(p.CentreOfMass());
+}
+
+double distance(const TopoDS_Shape& a, const TopoDS_Shape& b) {
+  BRepExtrema_DistShapeShape d(a, b);
+  require(d.IsDone(), "could not measure the distance");
+  return d.Value();
+}
+
+bool isValid(const TopoDS_Shape& s) { return !s.IsNull() && BRepCheck_Analyzer(s).IsValid(); }
+
+std::string describe(const TopoDS_Shape& s) {
+  if (s.IsNull()) return "empty";
+  TopTools_IndexedMapOfShape f, e, v, so;
+  TopExp::MapShapes(s, TopAbs_FACE, f);
+  TopExp::MapShapes(s, TopAbs_EDGE, e);
+  TopExp::MapShapes(s, TopAbs_VERTEX, v);
+  TopExp::MapShapes(s, TopAbs_SOLID, so);
+  std::ostringstream os;
+  if (so.Extent() == 1) os << "closed solid";
+  else if (so.Extent() > 1) os << so.Extent() << " solids";
+  else if (f.Extent() == 1) os << "surface";
+  else if (f.Extent() > 1) os << "open polysurface";
+  else if (e.Extent() > 0) os << (e.Extent() == 1 ? "curve" : "polycurve");
+  else os << "point";
+  if (f.Extent()) os << ", " << f.Extent() << " face" << (f.Extent() == 1 ? "" : "s");
+  if (e.Extent()) os << ", " << e.Extent() << " edge" << (e.Extent() == 1 ? "" : "s");
+  if (!isValid(s)) os << " (has geometry problems)";
+  return os.str();
+}
+
+// ---- fabrication ------------------------------------------------------------------------
+
+NamedShape flattenToPlane(const TopoDS_Shape& s, const Plane& plane) {
+  Vec3 n = plane.normal();
+  // P' = P - n (n . (P - O))  ->  matrix I - n n^T, translation n (n . O)
+  gp_GTrsf g;
+  double m[3][3] = {{1 - n.x * n.x, -n.x * n.y, -n.x * n.z},
+                    {-n.y * n.x, 1 - n.y * n.y, -n.y * n.z},
+                    {-n.z * n.x, -n.z * n.y, 1 - n.z * n.z}};
+  for (int r = 0; r < 3; ++r)
+    for (int c = 0; c < 3; ++c) g.SetValue(r + 1, c + 1, m[r][c]);
+  double k = n.dot(plane.origin);
+  g.SetTranslationPart(gp_XYZ(n.x * k, n.y * k, n.z * k));
+  // Flattening only makes sense for curves; take the edges.
+  std::vector<TopoDS_Shape> edges;
+  for (TopExp_Explorer e(s, TopAbs_EDGE); e.More(); e.Next()) {
+    BRepBuilderAPI_GTransform mk(e.Current(), g, true);
+    if (mk.IsDone()) edges.push_back(mk.Shape());
+  }
+  require(!edges.empty(), "nothing to flatten");
+  return {makeCompound(edges), {}};
+}
+
+Make2DResult make2D(const std::vector<TopoDS_Shape>& shapes, const Vec3& viewDir, const Vec3& up, bool exact) {
+  require(!shapes.empty(), "select objects to draw");
+  Vec3 toEye = (-viewDir).normalized();
+  Vec3 x = up.cross(toEye).normalized();
+  require(x.length() > 0.5, "the up direction must not be parallel to the view");
+  HLRAlgo_Projector proj(gp_Ax2(gp_Pnt(0, 0, 0), D(toEye), D(x)));
+  Make2DResult r;
+  std::vector<TopoDS_Shape> vis, hid;
+  auto collect = [](std::vector<TopoDS_Shape>& v, const TopoDS_Shape& s) {
+    if (!s.IsNull()) v.push_back(s);
+  };
+  if (exact) {
+    Handle(HLRBRep_Algo) algo = new HLRBRep_Algo();
+    for (auto& s : shapes) algo->Add(s);
+    algo->Projector(proj);
+    algo->Update();
+    algo->Hide();
+    HLRBRep_HLRToShape out(algo);
+    collect(vis, out.VCompound());
+    collect(vis, out.OutLineVCompound());
+    collect(vis, out.Rg1LineVCompound());
+    collect(hid, out.HCompound());
+    collect(hid, out.OutLineHCompound());
+  } else {
+    Handle(HLRBRep_PolyAlgo) algo = new HLRBRep_PolyAlgo();
+    for (auto& s : shapes) algo->Load(s);
+    algo->Projector(proj);
+    algo->Update();
+    HLRBRep_PolyHLRToShape out;
+    out.Update(algo);
+    collect(vis, out.VCompound());
+    collect(vis, out.OutLineVCompound());
+    collect(hid, out.HCompound());
+  }
+  r.visible = makeCompound(vis);
+  r.hidden = makeCompound(hid);
+  // Fill in 3D curves for the 2D results so they can be displayed and exported.
+  BRepLib::BuildCurves3d(r.visible);
+  BRepLib::BuildCurves3d(r.hidden);
+  return r;
+}
+
+NamedShape flatProfile(const TopoDS_Shape& s) {
+  TopoDS_Face best;
+  double bestArea = -1;
+  for (TopExp_Explorer e(s, TopAbs_FACE); e.More(); e.Next()) {
+    BRepAdaptor_Surface a(TopoDS::Face(e.Current()));
+    if (a.GetType() != GeomAbs_Plane) continue;
+    double ar = faceArea(e.Current());
+    if (ar > bestArea) {
+      bestArea = ar;
+      best = TopoDS::Face(e.Current());
+    }
+  }
+  require(!best.IsNull(), "no flat face found");
+  BRepAdaptor_Surface a(best);
+  gp_Pln pl = a.Plane();
+  gp_Ax3 ax = pl.Position();
+  if (best.Orientation() == TopAbs_REVERSED) ax.ZReverse();
+  gp_Trsf t;
+  t.SetTransformation(ax);
+  BRepBuilderAPI_Transform mk(best, t, true);
+  return fresh(mk.Shape(), "profile");
+}
+
+}  // namespace ak::geom

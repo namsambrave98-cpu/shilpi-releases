@@ -1,0 +1,548 @@
+#include <akriti/geometry.hpp>
+#include <akriti/io.hpp>
+#include <akriti/tessellate.hpp>
+
+#include <BRepAdaptor_Curve.hxx>
+#include <BRepMesh_IncrementalMesh.hxx>
+#include <BRepTools.hxx>
+#include <BRep_Builder.hxx>
+#include <BRep_Tool.hxx>
+#include <GCPnts_QuasiUniformDeflection.hxx>
+#include <IFSelect_ReturnStatus.hxx>
+#include <IGESControl_Controller.hxx>
+#include <IGESControl_Reader.hxx>
+#include <IGESControl_Writer.hxx>
+#include <Interface_Static.hxx>
+#include <STEPControl_Reader.hxx>
+#include <STEPControl_Writer.hxx>
+#include <StlAPI_Writer.hxx>
+#include <TopExp_Explorer.hxx>
+#include <TopoDS.hxx>
+#include <TopoDS_Edge.hxx>
+#include <TopoDS_Face.hxx>
+#include <TopoDS_Vertex.hxx>
+#include <TopoDS_Compound.hxx>
+#include <TopoDS_Iterator.hxx>
+
+#include <nlohmann/json.hpp>
+
+#include <algorithm>
+#include <cctype>
+#include <cmath>
+#include <fstream>
+#include <sstream>
+#include <stdexcept>
+
+namespace ak::io {
+
+using json = nlohmann::json;
+
+namespace {
+
+std::string extOf(const std::string& path) {
+  auto dot = path.find_last_of('.');
+  if (dot == std::string::npos) return "";
+  std::string e = path.substr(dot + 1);
+  std::transform(e.begin(), e.end(), e.begin(), [](unsigned char c) { return char(std::tolower(c)); });
+  return e;
+}
+
+std::string readAll(const std::string& path) {
+  std::ifstream f(path, std::ios::binary);
+  if (!f) throw std::runtime_error("cannot open " + path);
+  std::ostringstream ss;
+  ss << f.rdbuf();
+  return ss.str();
+}
+
+void writeAll(const std::string& path, const std::string& text) {
+  std::ofstream f(path, std::ios::binary);
+  if (!f) throw std::runtime_error("cannot write " + path);
+  f << text;
+  if (!f) throw std::runtime_error("writing " + path + " failed");
+}
+
+TopoDS_Shape compoundOf(const std::vector<ObjectPtr>& objs) {
+  TopoDS_Compound c;
+  BRep_Builder b;
+  b.MakeCompound(c);
+  for (auto& o : objs)
+    if (!o->shape.IsNull()) b.Add(c, o->shape);
+  return c;
+}
+
+std::string shapeToText(const TopoDS_Shape& s) {
+  std::ostringstream os;
+  BRepTools::Write(s, os);
+  return os.str();
+}
+
+TopoDS_Shape shapeFromText(const std::string& t) {
+  TopoDS_Shape s;
+  std::istringstream is(t);
+  BRep_Builder b;
+  BRepTools::Read(s, is, b);
+  return s;
+}
+
+// Split a top-level compound into its children so each becomes one object.
+std::vector<TopoDS_Shape> children(const TopoDS_Shape& s) {
+  std::vector<TopoDS_Shape> out;
+  if (s.IsNull()) return out;
+  if (s.ShapeType() == TopAbs_COMPOUND) {
+    for (TopoDS_Iterator it(s); it.More(); it.Next()) {
+      auto sub = children(it.Value());
+      out.insert(out.end(), sub.begin(), sub.end());
+    }
+  } else {
+    out.push_back(s);
+  }
+  return out;
+}
+
+ImportReport addShapes(Document& doc, const TopoDS_Shape& root, const std::string& layerName, const std::string& tag) {
+  ImportReport rep;
+  Transaction tx(doc, "Import");
+  LayerId lid = doc.addLayer(layerName);
+  rep.layers = 1;
+  for (auto& s : children(root)) {
+    Object o;
+    o.shape = s;
+    o.names = nameFresh(s, nextTag(tag));
+    o.layer = lid;
+    doc.add(std::move(o));
+    rep.objects++;
+  }
+  return rep;
+}
+
+}  // namespace
+
+std::string ImportReport::summary() const {
+  std::ostringstream os;
+  os << objects << " object" << (objects == 1 ? "" : "s") << " on " << layers << " layer" << (layers == 1 ? "" : "s");
+  if (skipped) os << ", " << skipped << " skipped";
+  return os.str();
+}
+
+std::vector<ObjectPtr> exportObjects(const Document& doc, const ExportOptions& opt) {
+  std::vector<ObjectPtr> out;
+  for (auto& [id, o] : doc.state().objects) {
+    if (opt.selectedOnly && !doc.selection().count(id)) continue;
+    if (opt.visibleOnly && !doc.isVisible(*o)) continue;
+    out.push_back(o);
+  }
+  return out;
+}
+
+std::vector<std::string> importExtensions() {
+  std::vector<std::string> v{"akr", "step", "stp", "iges", "igs"};
+  if (has3dmSupport()) v.push_back("3dm");
+  return v;
+}
+
+std::vector<std::string> exportExtensions() {
+  std::vector<std::string> v{"akr", "step", "stp", "iges", "igs", "stl", "dxf", "svg"};
+  if (has3dmSupport()) v.push_back("3dm");
+  return v;
+}
+
+ImportReport importFile(Document& doc, const std::string& path) {
+  std::string e = extOf(path);
+  if (e == "akr") {
+    loadAkr(doc, path);
+    ImportReport r;
+    r.objects = int(doc.objectCount());
+    r.layers = int(doc.state().layers.size());
+    return r;
+  }
+  if (e == "step" || e == "stp") return importStep(doc, path);
+  if (e == "iges" || e == "igs") return importIges(doc, path);
+  if (e == "3dm") return import3dm(doc, path);
+  throw std::runtime_error("unknown file type: ." + e);
+}
+
+void exportFile(const Document& doc, const std::string& path, const ExportOptions& opt) {
+  std::string e = extOf(path);
+  if (e == "akr") return saveAkr(doc, path);
+  if (e == "step" || e == "stp") return exportStep(doc, path, opt);
+  if (e == "iges" || e == "igs") return exportIges(doc, path, opt);
+  if (e == "stl") return exportStl(doc, path, opt);
+  if (e == "3dm") return export3dm(doc, path, opt);
+  if (e == "dxf") return exportDxf(doc, path, opt);
+  if (e == "svg") return exportSvg(doc, path, opt);
+  throw std::runtime_error("unknown file type: ." + e);
+}
+
+// ---- native ----------------------------------------------------------------------------
+
+std::string toAkrString(const Document& doc) {
+  const auto& st = doc.state();
+  json j;
+  j["format"] = "akriti";
+  j["version"] = 1;
+  j["units"] = unitName(st.units);
+  j["absoluteTolerance"] = st.absoluteTolerance;
+  j["currentLayer"] = st.currentLayer;
+  j["notes"] = st.notes;
+  for (auto& l : st.layers)
+    j["layers"].push_back({{"id", l.id}, {"name", l.name}, {"color", l.color.toHex()}, {"visible", l.visible},
+                           {"locked", l.locked}});
+  j["objects"] = json::array();
+  for (auto& [id, o] : st.objects) {
+    json jo;
+    jo["id"] = id;
+    jo["name"] = o->name;
+    jo["layer"] = o->layer;
+    if (o->color) jo["color"] = o->color->toHex();
+    if (!o->userText.empty()) jo["userText"] = o->userText;
+    jo["faceNames"] = o->names.faces;
+    if (o->drafting)
+      jo["drafting"] = {{"linetype", o->drafting->linetype}, {"lineweight", o->drafting->lineweight},
+                        {"hatch", o->drafting->hatch}};
+    if (o->bim)
+      jo["bim"] = {{"ifcClass", o->bim->ifcClass}, {"globalId", o->bim->globalId}, {"level", o->bim->level},
+                   {"material", o->bim->material}, {"properties", o->bim->properties}};
+    if (o->parametric) jo["parametric"] = {{"nodeId", o->parametric->nodeId}};
+    jo["brep"] = shapeToText(o->shape);
+    j["objects"].push_back(std::move(jo));
+  }
+  return j.dump(1);
+}
+
+void fromAkrString(Document& doc, const std::string& text) {
+  json j = json::parse(text);
+  if (j.value("format", "") != "akriti") throw std::runtime_error("not an Akriti document");
+  Transaction tx(doc, "Open");
+  doc.clear();
+  for (auto& jl : j.value("layers", json::array())) {
+    Layer l;
+    l.id = jl.value("id", 0u);
+    l.name = jl.value("name", "Layer");
+    l.color = Color::fromHex(jl.value("color", "#000000"));
+    l.visible = jl.value("visible", true);
+    l.locked = jl.value("locked", false);
+    doc.setLayer(l);
+  }
+  std::string u = j.value("units", "mm");
+  for (auto lu : {LengthUnit::Millimetre, LengthUnit::Centimetre, LengthUnit::Metre, LengthUnit::Inch, LengthUnit::Foot})
+    if (u == unitName(lu)) doc.setUnits(lu);
+  for (auto& [k, v] : j.value("notes", json::object()).items()) doc.setNote(k, v.get<std::string>());
+  for (auto& jo : j.value("objects", json::array())) {
+    Object o;
+    o.id = jo.value("id", ObjectId(0));
+    o.name = jo.value("name", "");
+    o.layer = jo.value("layer", 0u);
+    if (jo.contains("color")) o.color = Color::fromHex(jo["color"].get<std::string>());
+    if (jo.contains("userText")) o.userText = jo["userText"].get<std::map<std::string, std::string>>();
+    o.names.faces = jo.value("faceNames", std::vector<std::string>{});
+    if (jo.contains("drafting")) {
+      DraftingComponent d;
+      d.linetype = jo["drafting"].value("linetype", "ByLayer");
+      d.lineweight = jo["drafting"].value("lineweight", -1.0);
+      d.hatch = jo["drafting"].value("hatch", "");
+      o.drafting = d;
+    }
+    if (jo.contains("bim")) {
+      BimComponent b;
+      auto& jb = jo["bim"];
+      b.ifcClass = jb.value("ifcClass", "IfcBuildingElementProxy");
+      b.globalId = jb.value("globalId", "");
+      b.level = jb.value("level", "");
+      b.material = jb.value("material", "");
+      if (jb.contains("properties")) b.properties = jb["properties"].get<std::map<std::string, std::string>>();
+      o.bim = b;
+    }
+    if (jo.contains("parametric")) o.parametric = ParametricComponent{jo["parametric"].value("nodeId", std::uint64_t(0))};
+    o.shape = shapeFromText(jo.value("brep", ""));
+    doc.add(std::move(o));
+  }
+  if (j.contains("currentLayer")) doc.setCurrentLayer(j["currentLayer"].get<LayerId>());
+}
+
+void saveAkr(const Document& doc, const std::string& path) { writeAll(path, toAkrString(doc)); }
+void loadAkr(Document& doc, const std::string& path) { fromAkrString(doc, readAll(path)); }
+
+// ---- STEP / IGES / STL -------------------------------------------------------------------
+
+ImportReport importStep(Document& doc, const std::string& path) {
+  STEPControl_Reader r;
+  if (r.ReadFile(path.c_str()) != IFSelect_RetDone) throw std::runtime_error("could not read STEP file " + path);
+  r.TransferRoots();
+  std::string base = path.substr(path.find_last_of("/\\") + 1);
+  return addShapes(doc, r.OneShape(), base, "step");
+}
+
+ImportReport importIges(Document& doc, const std::string& path) {
+  IGESControl_Reader r;
+  if (r.ReadFile(path.c_str()) != IFSelect_RetDone) throw std::runtime_error("could not read IGES file " + path);
+  r.TransferRoots();
+  std::string base = path.substr(path.find_last_of("/\\") + 1);
+  return addShapes(doc, r.OneShape(), base, "iges");
+}
+
+void exportStep(const Document& doc, const std::string& path, const ExportOptions& opt) {
+  auto objs = exportObjects(doc, opt);
+  if (objs.empty()) throw std::runtime_error("nothing to export");
+  STEPControl_Writer w;
+  Interface_Static::SetCVal("write.step.unit", "MM");
+  Interface_Static::SetCVal("write.step.schema", "AP214IS");
+  for (auto& o : objs)
+    if (w.Transfer(o->shape, STEPControl_AsIs) != IFSelect_RetDone)
+      throw std::runtime_error("could not convert object #" + std::to_string(o->id) + " to STEP");
+  if (w.Write(path.c_str()) != IFSelect_RetDone) throw std::runtime_error("could not write " + path);
+}
+
+void exportIges(const Document& doc, const std::string& path, const ExportOptions& opt) {
+  auto objs = exportObjects(doc, opt);
+  if (objs.empty()) throw std::runtime_error("nothing to export");
+  IGESControl_Controller::Init();
+  IGESControl_Writer w("MM", 1);  // 1 = B-rep faces
+  for (auto& o : objs) w.AddShape(o->shape);
+  w.ComputeModel();
+  if (!w.Write(path.c_str())) throw std::runtime_error("could not write " + path);
+}
+
+void exportStl(const Document& doc, const std::string& path, const ExportOptions& opt) {
+  auto objs = exportObjects(doc, opt);
+  TopoDS_Shape c = compoundOf(objs);
+  BRepMesh_IncrementalMesh(c, opt.stlDeflection, false, 0.3, true);
+  StlAPI_Writer w;
+  w.ASCIIMode() = false;
+  if (!w.Write(c, path.c_str())) throw std::runtime_error("could not write " + path);
+}
+
+// ---- 2D: DXF and SVG ---------------------------------------------------------------------
+
+namespace {
+
+struct Seg2 {
+  enum Kind { Polyline, Circle, Arc } kind = Polyline;
+  std::vector<Vec3> pts;   // polyline points
+  Vec3 center;
+  double radius = 0, a0 = 0, a1 = 0;  // degrees, counter-clockwise
+  std::string layer;
+  std::string linetype;
+  Color color;
+};
+
+// Break every edge into DXF-friendly pieces, projected to XY.
+std::vector<Seg2> flatten2D(const Document& doc, const ExportOptions& opt) {
+  std::vector<Seg2> out;
+  for (auto& o : exportObjects(doc, opt)) {
+    std::string layer = doc.layer(o->layer) ? doc.layer(o->layer)->name : "0";
+    std::string lt = o->drafting ? o->drafting->linetype : "ByLayer";
+    Color col = doc.displayColor(*o);
+    for (TopExp_Explorer e(o->shape, TopAbs_EDGE); e.More(); e.Next()) {
+      const TopoDS_Edge& edge = TopoDS::Edge(e.Current());
+      if (BRep_Tool::Degenerated(edge)) continue;
+      BRepAdaptor_Curve c(edge);
+      Seg2 s;
+      s.layer = layer;
+      s.linetype = lt;
+      s.color = col;
+      if (c.GetType() == GeomAbs_Circle && std::abs(c.Circle().Axis().Direction().Z()) > 1 - 1e-9) {
+        gp_Circ ci = c.Circle();
+        s.center = {ci.Location().X(), ci.Location().Y(), 0};
+        s.radius = ci.Radius();
+        double f = c.FirstParameter(), l = c.LastParameter();
+        if (std::abs(l - f - 2 * M_PI) < 1e-9) {
+          s.kind = Seg2::Circle;
+        } else {
+          s.kind = Seg2::Arc;
+          gp_Pnt p0 = c.Value(f), p1 = c.Value(l);
+          double a0 = std::atan2(p0.Y() - s.center.y, p0.X() - s.center.x) * 180 / M_PI;
+          double a1 = std::atan2(p1.Y() - s.center.y, p1.X() - s.center.x) * 180 / M_PI;
+          // DXF arcs run counter-clockwise; a circle whose axis points down runs the other way.
+          bool ccw = ci.Axis().Direction().Z() > 0;
+          s.a0 = ccw ? a0 : a1;
+          s.a1 = ccw ? a1 : a0;
+        }
+      } else {
+        GCPnts_QuasiUniformDeflection d(c, opt.curveTolerance);
+        if (!d.IsDone()) continue;
+        for (int i = 1; i <= d.NbPoints(); ++i) {
+          gp_Pnt p = d.Value(i);
+          s.pts.push_back({p.X(), p.Y(), 0});
+        }
+        if (s.pts.size() < 2) continue;
+      }
+      out.push_back(std::move(s));
+    }
+  }
+  return out;
+}
+
+int aciColor(const Color& c) {
+  // Nearest of the basic AutoCAD colour indices; 7 = black/white.
+  struct E { int i; int r, g, b; };
+  static const E t[] = {{1, 255, 0, 0}, {2, 255, 255, 0}, {3, 0, 255, 0}, {4, 0, 255, 255}, {5, 0, 0, 255},
+                        {6, 255, 0, 255}, {7, 0, 0, 0}, {8, 128, 128, 128}, {9, 192, 192, 192}};
+  int best = 7;
+  long bd = 1L << 40;
+  for (auto& e : t) {
+    long d = long(e.r - c.r) * (e.r - c.r) + long(e.g - c.g) * (e.g - c.g) + long(e.b - c.b) * (e.b - c.b);
+    if (d < bd) bd = d, best = e.i;
+  }
+  return best;
+}
+
+std::string dxfLinetype(const std::string& lt) {
+  if (lt == "Hidden" || lt == "Dashed") return "HIDDEN";
+  if (lt == "Center") return "CENTER";
+  return "BYLAYER";
+}
+
+}  // namespace
+
+void exportDxf(const Document& doc, const std::string& path, const ExportOptions& opt) {
+  auto segs = flatten2D(doc, opt);
+  std::ostringstream o;
+  o.precision(9);
+  auto g = [&](int code, const auto& v) { o << code << "\n" << v << "\n"; };
+  g(0, "SECTION");
+  g(2, "HEADER");
+  g(9, "$ACADVER");
+  g(1, "AC1009");
+  g(9, "$INSUNITS");
+  g(70, 4);  // millimetres
+  g(0, "ENDSEC");
+  // Tables: line types and layers.
+  g(0, "SECTION");
+  g(2, "TABLES");
+  g(0, "TABLE");
+  g(2, "LTYPE");
+  g(70, 3);
+  for (auto [name, desc, n, pat] : std::vector<std::tuple<const char*, const char*, int, std::vector<double>>>{
+           {"CONTINUOUS", "Solid line", 0, {}}, {"HIDDEN", "Hidden __ __ __", 2, {3.0, -1.5}},
+           {"CENTER", "Center ____ _ ____", 4, {12.0, -3.0, 3.0, -3.0}}}) {
+    g(0, "LTYPE");
+    g(2, name);
+    g(70, 0);
+    g(3, desc);
+    g(72, 65);
+    g(73, n);
+    double total = 0;
+    for (double d : pat) total += std::abs(d);
+    g(40, total);
+    for (double d : pat) g(49, d);
+  }
+  g(0, "ENDTAB");
+  g(0, "TABLE");
+  g(2, "LAYER");
+  std::vector<const Layer*> layers;
+  for (auto& l : doc.state().layers) layers.push_back(&l);
+  g(70, int(layers.size()));
+  for (auto* l : layers) {
+    g(0, "LAYER");
+    g(2, l->name);
+    g(70, 0);
+    g(62, l->visible ? aciColor(l->color) : -aciColor(l->color));
+    g(6, "CONTINUOUS");
+  }
+  g(0, "ENDTAB");
+  g(0, "ENDSEC");
+  g(0, "SECTION");
+  g(2, "ENTITIES");
+  for (auto& s : segs) {
+    auto common = [&](const char* type) {
+      g(0, type);
+      g(8, s.layer);
+      std::string lt = dxfLinetype(s.linetype);
+      if (lt != "BYLAYER") g(6, lt);
+    };
+    switch (s.kind) {
+      case Seg2::Circle:
+        common("CIRCLE");
+        g(10, s.center.x);
+        g(20, s.center.y);
+        g(30, 0.0);
+        g(40, s.radius);
+        break;
+      case Seg2::Arc:
+        common("ARC");
+        g(10, s.center.x);
+        g(20, s.center.y);
+        g(30, 0.0);
+        g(40, s.radius);
+        g(50, s.a0);
+        g(51, s.a1);
+        break;
+      case Seg2::Polyline:
+        if (s.pts.size() == 2) {
+          common("LINE");
+          g(10, s.pts[0].x);
+          g(20, s.pts[0].y);
+          g(30, 0.0);
+          g(11, s.pts[1].x);
+          g(21, s.pts[1].y);
+          g(31, 0.0);
+        } else {
+          common("POLYLINE");
+          g(66, 1);
+          g(10, 0.0);
+          g(20, 0.0);
+          g(30, 0.0);
+          g(70, 0);
+          for (auto& p : s.pts) {
+            g(0, "VERTEX");
+            g(8, s.layer);
+            g(10, p.x);
+            g(20, p.y);
+            g(30, 0.0);
+          }
+          g(0, "SEQEND");
+          g(8, s.layer);
+        }
+        break;
+    }
+  }
+  g(0, "ENDSEC");
+  g(0, "EOF");
+  writeAll(path, o.str());
+}
+
+void exportSvg(const Document& doc, const std::string& path, const ExportOptions& opt) {
+  auto segs = flatten2D(doc, opt);
+  BBox b;
+  for (auto& s : segs) {
+    if (s.kind == Seg2::Polyline)
+      for (auto& p : s.pts) b.add(p);
+    else {
+      b.add(s.center - Vec3{s.radius, s.radius, 0});
+      b.add(s.center + Vec3{s.radius, s.radius, 0});
+    }
+  }
+  if (!b.valid()) b.add({0, 0, 0}), b.add({100, 100, 0});
+  double m = std::max(1.0, b.diagonal() * 0.02);
+  double w = b.size().x + 2 * m, h = b.size().y + 2 * m;
+  std::ostringstream o;
+  o.precision(9);
+  // Millimetre units; y flipped so the drawing reads like the Top view.
+  o << "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"" << w << "mm\" height=\"" << h << "mm\" viewBox=\"0 0 " << w
+    << ' ' << h << "\">\n<g fill=\"none\" stroke-width=\"" << std::max(0.1, b.diagonal() * 0.001)
+    << "\" transform=\"translate(" << m - b.min.x << ',' << h - m + b.min.y << ") scale(1,-1)\">\n";
+  for (auto& s : segs) {
+    std::string stroke = s.color.toHex();
+    std::string dash = (s.linetype == "Hidden" || s.linetype == "Dashed") ? " stroke-dasharray=\"3 1.5\"" : "";
+    if (s.kind == Seg2::Circle) {
+      o << "<circle cx=\"" << s.center.x << "\" cy=\"" << s.center.y << "\" r=\"" << s.radius << "\" stroke=\"" << stroke
+        << '"' << dash << "/>\n";
+    } else if (s.kind == Seg2::Arc) {
+      double a0 = s.a0 * M_PI / 180, a1 = s.a1 * M_PI / 180;
+      double sweep = s.a1 - s.a0;
+      while (sweep < 0) sweep += 360;
+      o << "<path d=\"M" << s.center.x + s.radius * std::cos(a0) << ',' << s.center.y + s.radius * std::sin(a0) << " A"
+        << s.radius << ',' << s.radius << " 0 " << (sweep > 180 ? 1 : 0) << " 1 " << s.center.x + s.radius * std::cos(a1)
+        << ',' << s.center.y + s.radius * std::sin(a1) << "\" stroke=\"" << stroke << '"' << dash << "/>\n";
+    } else {
+      o << "<polyline points=\"";
+      for (auto& p : s.pts) o << p.x << ',' << p.y << ' ';
+      o << "\" stroke=\"" << stroke << '"' << dash << "/>\n";
+    }
+  }
+  o << "</g>\n</svg>\n";
+  writeAll(path, o.str());
+}
+
+}  // namespace ak::io

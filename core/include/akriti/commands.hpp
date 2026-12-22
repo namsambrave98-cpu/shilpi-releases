@@ -1,0 +1,157 @@
+// Akriti core: Rhino-style typed commands.
+//
+// A command declares the inputs it needs (points, numbers, objects, options).
+// A CommandSession collects them one by one from any source: typed text on the
+// command line, clicks in a viewport, the current selection, a script or the
+// radial menu. When every input is in, the command runs inside one undo step.
+#pragma once
+
+#include <akriti/document.hpp>
+#include <akriti/types.hpp>
+
+#include <functional>
+#include <map>
+#include <optional>
+#include <string>
+#include <variant>
+#include <vector>
+
+namespace ak {
+
+enum class InputKind { Point, Number, Integer, Text, Choice, Objects };
+
+enum class Persona : unsigned { Draft = 1, Model = 2, Bim = 4, All = 7 };
+inline unsigned operator&(Persona a, Persona b) { return unsigned(a) & unsigned(b); }
+const char* personaName(Persona p);
+
+struct InputSpec {
+  InputKind kind = InputKind::Point;
+  std::string prompt;
+  std::string defaultValue;              // used when the user presses Enter; empty = required
+  bool repeat = false;                   // keep asking until Enter (polyline points, loft curves)
+  int minCount = 1;                      // for repeat and object inputs
+  std::vector<std::string> choices;      // for Choice
+  std::function<bool(const Object&)> filter;  // for Objects
+};
+
+using InputValue = std::variant<std::monostate, Vec3, double, std::string, std::vector<ObjectId>, std::vector<Vec3>>;
+
+class CommandContext;
+using CommandFn = std::function<void(CommandContext&)>;
+
+struct CommandDef {
+  std::string name;
+  std::vector<std::string> aliases;
+  std::string help;
+  std::string group = "General";
+  Persona persona = Persona::All;
+  std::vector<InputSpec> inputs;
+  CommandFn run;
+  bool modifiesDocument = true;
+};
+
+// What a running command sees.
+class CommandContext {
+ public:
+  CommandContext(Document& doc, const Plane& cplane, std::vector<InputValue> values,
+                 std::function<void(const std::string&)> print)
+      : doc_(doc), cplane_(cplane), values_(std::move(values)), print_(std::move(print)) {}
+
+  Document& doc() { return doc_; }
+  const Plane& cplane() const { return cplane_; }
+  void print(const std::string& msg) { if (print_) print_(msg); }
+
+  Vec3 point(std::size_t i) const;
+  std::vector<Vec3> points(std::size_t i) const;
+  double number(std::size_t i) const;
+  int integer(std::size_t i) const { return int(std::lround(number(i))); }
+  std::string text(std::size_t i) const;
+  std::vector<ObjectId> objects(std::size_t i) const;
+  ObjectId object(std::size_t i) const;
+  bool has(std::size_t i) const;
+
+  // Add a shape on the current layer and select it; returns its id.
+  ObjectId addResult(const NamedShape& s, const std::string& name = "");
+  std::vector<ObjectId> created;  // ids the command added
+  std::string resultMessage;
+
+ private:
+  Document& doc_;
+  Plane cplane_;
+  std::vector<InputValue> values_;
+  std::function<void(const std::string&)> print_;
+};
+
+class CommandRegistry {
+ public:
+  static CommandRegistry& instance();
+  void add(CommandDef def);
+  const CommandDef* find(const std::string& nameOrAlias) const;
+  std::vector<std::string> complete(const std::string& prefix, Persona persona = Persona::All) const;
+  std::vector<const CommandDef*> all() const;
+
+ private:
+  std::map<std::string, CommandDef> byName_;   // lower-case name
+  std::map<std::string, std::string> aliases_; // lower-case alias -> lower-case name
+};
+
+// Registers the built-in commands (called once by the core).
+void registerBuiltinCommands(CommandRegistry& reg);
+
+// Parse "x,y,z", "x,y", "@dx,dy,dz" (relative) or "@dist<angle" (polar, on the cplane).
+std::optional<Vec3> parsePoint(const std::string& text, const Plane& cplane, const std::optional<Vec3>& last);
+
+// Drives one command from start to finish.
+class CommandSession {
+ public:
+  enum class Status { Idle, Collecting, Done, Failed, Cancelled };
+
+  CommandSession(Document& doc, std::function<void(const std::string&)> print = {});
+
+  // Start a command; `rest` holds any arguments typed on the same line.
+  Status start(const std::string& line);
+  // Feed typed text for the current prompt (may hold several space-separated values).
+  Status feedText(const std::string& text);
+  Status feedPoint(const Vec3& p);
+  Status feedObjects(const std::vector<ObjectId>& ids);
+  // Enter: accept the default, or finish a repeating input.
+  Status enter();
+  Status cancel();
+
+  Status status() const { return status_; }
+  const CommandDef* command() const { return def_; }
+  std::string prompt() const;            // e.g. "First corner of box"
+  const InputSpec* currentInput() const;
+  std::optional<Vec3> lastPoint() const { return lastPoint_; }
+  const std::vector<Vec3>& pendingPoints() const { return repeatPoints_; }
+  std::vector<ObjectId> lastCreated() const { return created_; }
+  std::string lastCommandName() const { return lastName_; }
+
+  Plane cplane = Plane::worldXY();
+
+  // Run a whole command line at once (scripts, tests). Throws on failure.
+  static std::vector<ObjectId> runLine(Document& doc, const std::string& line, const Plane& cplane = Plane::worldXY(),
+                                       std::function<void(const std::string&)> print = {});
+
+ private:
+  Status feedToken(const std::string& tok);
+  Status advance();
+  Status execute();
+  void say(const std::string& s) { if (print_) print_(s); }
+
+  Document& doc_;
+  std::function<void(const std::string&)> print_;
+  const CommandDef* def_ = nullptr;
+  std::vector<InputValue> values_;
+  std::size_t index_ = 0;
+  std::vector<Vec3> repeatPoints_;
+  std::vector<ObjectId> repeatObjects_;
+  std::optional<Vec3> lastPoint_;
+  std::vector<ObjectId> created_;
+  std::string lastName_;
+  Status status_ = Status::Idle;
+};
+
+std::vector<std::string> splitArgs(const std::string& line);
+
+}  // namespace ak

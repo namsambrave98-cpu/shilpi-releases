@@ -1,0 +1,495 @@
+#include <akriti/commands.hpp>
+#include <akriti/geometry.hpp>
+
+#include <algorithm>
+#include <cctype>
+#include <cmath>
+#include <cstdlib>
+#include <mutex>
+#include <sstream>
+
+namespace ak {
+
+namespace {
+
+std::string lower(std::string s) {
+  std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return char(std::tolower(c)); });
+  return s;
+}
+
+bool parseDouble(const std::string& s, double& out) {
+  if (s.empty()) return false;
+  char* end = nullptr;
+  out = std::strtod(s.c_str(), &end);
+  return end && *end == '\0';
+}
+
+}  // namespace
+
+const char* personaName(Persona p) {
+  switch (p) {
+    case Persona::Draft: return "Draft";
+    case Persona::Model: return "Model";
+    case Persona::Bim: return "BIM";
+    default: return "All";
+  }
+}
+
+std::vector<std::string> splitArgs(const std::string& line) {
+  std::vector<std::string> out;
+  std::string cur;
+  bool quoted = false;
+  for (char c : line) {
+    if (c == '"') {
+      quoted = !quoted;
+      continue;
+    }
+    if (!quoted && std::isspace((unsigned char)c)) {
+      if (!cur.empty()) out.push_back(cur), cur.clear();
+    } else {
+      cur += c;
+    }
+  }
+  if (!cur.empty()) out.push_back(cur);
+  return out;
+}
+
+std::optional<Vec3> parsePoint(const std::string& textIn, const Plane& cp, const std::optional<Vec3>& last) {
+  std::string t = textIn;
+  bool rel = false;
+  if (!t.empty() && t[0] == '@') {
+    rel = true;
+    t = t.substr(1);
+  }
+  Vec3 base = rel && last ? *last : cp.origin;
+  // Polar: dist<angle  (angle in degrees on the cplane, from its x axis)
+  auto lt = t.find('<');
+  if (lt != std::string::npos) {
+    double d, a;
+    if (!parseDouble(t.substr(0, lt), d) || !parseDouble(t.substr(lt + 1), a)) return std::nullopt;
+    double r = a * 3.14159265358979323846 / 180.0;
+    Vec3 b = rel && last ? *last : cp.origin;
+    return b + cp.xAxis * (d * std::cos(r)) + cp.yAxis * (d * std::sin(r));
+  }
+  std::vector<double> v;
+  std::stringstream ss(t);
+  std::string part;
+  while (std::getline(ss, part, ',')) {
+    double d;
+    if (!parseDouble(part, d)) return std::nullopt;
+    v.push_back(d);
+  }
+  if (v.size() < 2 || v.size() > 3) return std::nullopt;
+  double w = v.size() == 3 ? v[2] : 0.0;
+  if (rel) return base + cp.xAxis * v[0] + cp.yAxis * v[1] + cp.normal() * w;
+  // Absolute coordinates are on the construction plane (world when the cplane is world XY).
+  return cp.toWorld(v[0], v[1], w);
+}
+
+// ---- context ---------------------------------------------------------------------
+
+Vec3 CommandContext::point(std::size_t i) const {
+  if (i < values_.size()) {
+    if (auto* p = std::get_if<Vec3>(&values_[i])) return *p;
+    if (auto* ps = std::get_if<std::vector<Vec3>>(&values_[i]); ps && !ps->empty()) return ps->front();
+  }
+  throw GeometryError("missing point");
+}
+
+std::vector<Vec3> CommandContext::points(std::size_t i) const {
+  if (i < values_.size()) {
+    if (auto* ps = std::get_if<std::vector<Vec3>>(&values_[i])) return *ps;
+    if (auto* p = std::get_if<Vec3>(&values_[i])) return {*p};
+  }
+  return {};
+}
+
+double CommandContext::number(std::size_t i) const {
+  if (i < values_.size()) {
+    if (auto* d = std::get_if<double>(&values_[i])) return *d;
+    if (auto* s = std::get_if<std::string>(&values_[i])) {
+      double v;
+      if (parseDouble(*s, v)) return v;
+    }
+  }
+  throw GeometryError("missing number");
+}
+
+std::string CommandContext::text(std::size_t i) const {
+  if (i < values_.size()) {
+    if (auto* s = std::get_if<std::string>(&values_[i])) return *s;
+    if (auto* d = std::get_if<double>(&values_[i])) {
+      std::ostringstream os;
+      os << *d;
+      return os.str();
+    }
+  }
+  return {};
+}
+
+std::vector<ObjectId> CommandContext::objects(std::size_t i) const {
+  if (i < values_.size())
+    if (auto* o = std::get_if<std::vector<ObjectId>>(&values_[i])) return *o;
+  return {};
+}
+
+ObjectId CommandContext::object(std::size_t i) const {
+  auto o = objects(i);
+  if (o.empty()) throw GeometryError("missing object");
+  return o.front();
+}
+
+bool CommandContext::has(std::size_t i) const {
+  return i < values_.size() && !std::holds_alternative<std::monostate>(values_[i]);
+}
+
+ObjectId CommandContext::addResult(const NamedShape& s, const std::string& name) {
+  Object o;
+  o.shape = s.shape;
+  o.names = s.names;
+  o.name = name;
+  o.layer = doc_.state().currentLayer;
+  ObjectId id = doc_.add(std::move(o));
+  created.push_back(id);
+  return id;
+}
+
+// ---- registry ----------------------------------------------------------------------
+
+CommandRegistry& CommandRegistry::instance() {
+  static CommandRegistry reg;
+  static std::once_flag once;
+  std::call_once(once, [] { registerBuiltinCommands(reg); });
+  return reg;
+}
+
+void CommandRegistry::add(CommandDef def) {
+  std::string key = lower(def.name);
+  for (auto& a : def.aliases) aliases_[lower(a)] = key;
+  byName_[key] = std::move(def);
+}
+
+const CommandDef* CommandRegistry::find(const std::string& n) const {
+  std::string k = lower(n);
+  auto it = byName_.find(k);
+  if (it != byName_.end()) return &it->second;
+  auto a = aliases_.find(k);
+  if (a != aliases_.end()) return &byName_.at(a->second);
+  return nullptr;
+}
+
+std::vector<std::string> CommandRegistry::complete(const std::string& prefix, Persona persona) const {
+  std::vector<std::string> out;
+  std::string p = lower(prefix);
+  for (auto& [k, d] : byName_)
+    if (k.rfind(p, 0) == 0 && (d.persona & persona)) out.push_back(d.name);
+  if (out.empty())  // fall back to "contains"
+    for (auto& [k, d] : byName_)
+      if (k.find(p) != std::string::npos && (d.persona & persona)) out.push_back(d.name);
+  return out;
+}
+
+std::vector<const CommandDef*> CommandRegistry::all() const {
+  std::vector<const CommandDef*> v;
+  for (auto& [k, d] : byName_) v.push_back(&d);
+  return v;
+}
+
+// ---- session -----------------------------------------------------------------------
+
+CommandSession::CommandSession(Document& doc, std::function<void(const std::string&)> print)
+    : doc_(doc), print_(std::move(print)) {}
+
+const InputSpec* CommandSession::currentInput() const {
+  if (status_ != Status::Collecting || !def_ || index_ >= def_->inputs.size()) return nullptr;
+  return &def_->inputs[index_];
+}
+
+std::string CommandSession::prompt() const {
+  auto* in = currentInput();
+  if (!in) return "Command";
+  std::string p = in->prompt;
+  if (in->kind == InputKind::Choice && !in->choices.empty()) {
+    p += " (";
+    for (std::size_t i = 0; i < in->choices.size(); ++i) p += (i ? "/" : "") + in->choices[i];
+    p += ")";
+  }
+  if (in->repeat) p += in->kind == InputKind::Objects ? ". Enter when done" : ". Enter when done";
+  if (!in->defaultValue.empty()) p += " <" + in->defaultValue + ">";
+  return p;
+}
+
+CommandSession::Status CommandSession::start(const std::string& line) {
+  auto args = splitArgs(line);
+  if (args.empty()) {
+    // Enter on an empty line repeats the last command, like Rhino.
+    if (lastName_.empty()) return status_;
+    args.push_back(lastName_);
+  }
+  const CommandDef* def = CommandRegistry::instance().find(args[0]);
+  if (!def) {
+    say("Unknown command: " + args[0]);
+    status_ = Status::Failed;
+    return status_;
+  }
+  def_ = def;
+  lastName_ = def->name;
+  values_.assign(def->inputs.size(), std::monostate{});
+  index_ = 0;
+  repeatPoints_.clear();
+  repeatObjects_.clear();
+  created_.clear();
+  status_ = Status::Collecting;
+  // Objects selected before the command count as the first object input, unless the
+  // line itself names objects (scripts: "BooleanDifference #1 enter #2").
+  auto looksLikeObjects = [](const std::string& t) {
+    std::string l = lower(t);
+    return (!t.empty() && t[0] == '#') || l == "all" || l == "last" || l == "sel" || l == "selected";
+  };
+  bool namesObjects = args.size() > 1 && looksLikeObjects(args[1]);
+  if (!namesObjects && !def->inputs.empty() && def->inputs[0].kind == InputKind::Objects && !doc_.selection().empty()) {
+    std::vector<ObjectId> sel(doc_.selection().begin(), doc_.selection().end());
+    if (def->inputs[0].filter) {
+      std::vector<ObjectId> keep;
+      for (auto id : sel)
+        if (auto o = doc_.get(id); o && def->inputs[0].filter(*o)) keep.push_back(id);
+      sel = keep;
+    }
+    if ((int)sel.size() >= def->inputs[0].minCount) {
+      values_[0] = sel;
+      index_ = 1;
+    }
+  }
+  for (std::size_t i = 1; i < args.size() && status_ == Status::Collecting; ++i) feedToken(args[i]);
+  if (status_ == Status::Collecting) return advance();
+  return status_;
+}
+
+CommandSession::Status CommandSession::advance() {
+  if (status_ != Status::Collecting) return status_;
+  if (!def_ || index_ >= def_->inputs.size()) return execute();
+  return status_;
+}
+
+CommandSession::Status CommandSession::feedText(const std::string& text) {
+  if (status_ != Status::Collecting) return start(text);
+  auto toks = splitArgs(text);
+  if (toks.empty()) return enter();
+  for (auto& t : toks) {
+    if (status_ != Status::Collecting) break;
+    feedToken(t);
+  }
+  return advance();
+}
+
+CommandSession::Status CommandSession::feedToken(const std::string& tok) {
+  auto* in = currentInput();
+  if (!in) return status_;
+  std::string lt = lower(tok);
+  if (lt == "enter" || lt == "_enter") return enter();
+  if (lt == "undo" && in->kind == InputKind::Point && in->repeat && !repeatPoints_.empty()) {
+    repeatPoints_.pop_back();
+    lastPoint_ = repeatPoints_.empty() ? std::optional<Vec3>{} : std::optional<Vec3>{repeatPoints_.back()};
+    return status_;
+  }
+  switch (in->kind) {
+    case InputKind::Point: {
+      auto p = parsePoint(tok, cplane, lastPoint_);
+      if (!p && in->repeat && (int)repeatPoints_.size() >= in->minCount) {
+        enter();
+        return feedToken(tok);
+      }
+      if (!p) {
+        // A single number after a point means "that far along the last direction" is not
+        // supported yet; tell the user what we expect.
+        say("Type a point as x,y or x,y,z, or click in a viewport");
+        return status_;
+      }
+      return feedPoint(*p);
+    }
+    case InputKind::Number:
+    case InputKind::Integer: {
+      double d;
+      if (!parseDouble(tok, d)) {
+        // Allow a distance to be given as two points "p1 p2"? Keep simple: numbers only.
+        say("Type a number");
+        return status_;
+      }
+      values_[index_++] = d;
+      return status_;
+    }
+    case InputKind::Text:
+      values_[index_++] = tok;
+      return status_;
+    case InputKind::Choice: {
+      for (auto& c : in->choices)
+        if (lower(c) == lt || lower(c).rfind(lt, 0) == 0) {
+          values_[index_++] = c;
+          return status_;
+        }
+      say("Choose one of the options");
+      return status_;
+    }
+    case InputKind::Objects: {
+      bool objectToken = tok[0] == '#' || lt == "all" || lt == "last" || lt == "selected" || lt == "sel";
+      if (!objectToken && (int)repeatObjects_.size() >= std::max(1, in->minCount)) {
+        // The object list is finished; this token belongs to the next input.
+        enter();
+        return feedToken(tok);
+      }
+      std::vector<ObjectId> ids;
+      if (lt == "all") {
+        for (auto id : doc_.objectIds())
+          if (auto o = doc_.get(id); o && doc_.isVisible(*o) && (!in->filter || in->filter(*o))) ids.push_back(id);
+      } else if (lt == "last") {
+        auto all = doc_.objectIds();
+        if (!all.empty()) ids.push_back(all.back());
+      } else if (lt == "selected" || lt == "sel") {
+        ids.assign(doc_.selection().begin(), doc_.selection().end());
+      } else {
+        std::string t = tok[0] == '#' ? tok.substr(1) : tok;
+        double d;
+        if (parseDouble(t, d) && doc_.get(ObjectId(d))) ids.push_back(ObjectId(d));
+        else {
+          say("Select objects in a viewport, or type all, last or an object number like #3");
+          return status_;
+        }
+      }
+      return feedObjects(ids);
+    }
+  }
+  return status_;
+}
+
+CommandSession::Status CommandSession::feedPoint(const Vec3& p) {
+  auto* in = currentInput();
+  if (!in) return status_;
+  if (in->kind != InputKind::Point) {
+    // A click while a number is wanted: use the distance from the last point.
+    if ((in->kind == InputKind::Number) && lastPoint_) {
+      values_[index_++] = (p - *lastPoint_).length();
+      lastPoint_ = p;
+      return advance();
+    }
+    return status_;
+  }
+  lastPoint_ = p;
+  if (in->repeat) {
+    repeatPoints_.push_back(p);
+    return status_;
+  }
+  values_[index_++] = p;
+  return advance();
+}
+
+CommandSession::Status CommandSession::feedObjects(const std::vector<ObjectId>& ids) {
+  auto* in = currentInput();
+  if (!in || in->kind != InputKind::Objects) return status_;
+  for (auto id : ids) {
+    auto o = doc_.get(id);
+    if (!o) continue;
+    if (in->filter && !in->filter(*o)) continue;
+    if (std::find(repeatObjects_.begin(), repeatObjects_.end(), id) == repeatObjects_.end()) repeatObjects_.push_back(id);
+  }
+  if (!in->repeat && (int)repeatObjects_.size() >= in->minCount) {
+    values_[index_++] = repeatObjects_;
+    repeatObjects_.clear();
+    return advance();
+  }
+  return status_;
+}
+
+CommandSession::Status CommandSession::enter() {
+  auto* in = currentInput();
+  if (!in) return status_;
+  if (in->repeat && in->kind == InputKind::Point) {
+    if ((int)repeatPoints_.size() < in->minCount) {
+      say("Need at least " + std::to_string(in->minCount) + " points");
+      return status_;
+    }
+    values_[index_++] = repeatPoints_;
+    repeatPoints_.clear();
+    return advance();
+  }
+  if (in->kind == InputKind::Objects) {
+    if ((int)repeatObjects_.size() < in->minCount) {
+      if (in->minCount == 0) {
+        values_[index_++] = std::vector<ObjectId>{};
+        return advance();
+      }
+      say("Select at least " + std::to_string(in->minCount) + " object" + (in->minCount == 1 ? "" : "s"));
+      return status_;
+    }
+    values_[index_++] = repeatObjects_;
+    repeatObjects_.clear();
+    return advance();
+  }
+  if (!in->defaultValue.empty()) {
+    std::string d = in->defaultValue;
+    feedToken(d);
+    return advance();
+  }
+  if (in->minCount == 0) {
+    ++index_;
+    return advance();
+  }
+  say(in->prompt + " is needed");
+  return status_;
+}
+
+CommandSession::Status CommandSession::cancel() {
+  if (status_ == Status::Collecting) say("Cancelled");
+  status_ = Status::Cancelled;
+  repeatPoints_.clear();
+  repeatObjects_.clear();
+  return status_;
+}
+
+CommandSession::Status CommandSession::execute() {
+  CommandContext ctx(doc_, cplane, values_, print_);
+  const bool modifies = def_->modifiesDocument;
+  try {
+    if (modifies) doc_.begin(def_->name);
+    def_->run(ctx);
+    if (modifies) doc_.commit();
+    created_ = ctx.created;
+    if (!created_.empty()) doc_.selectOnly(created_);
+    if (!ctx.resultMessage.empty()) say(ctx.resultMessage);
+    status_ = Status::Done;
+  } catch (const std::exception& e) {
+    if (modifies) doc_.rollback();
+    say(def_->name + ": " + e.what());
+    status_ = Status::Failed;
+  } catch (...) {
+    if (modifies) doc_.rollback();
+    say(def_->name + ": the geometry kernel reported an error");
+    status_ = Status::Failed;
+  }
+  return status_;
+}
+
+std::vector<ObjectId> CommandSession::runLine(Document& doc, const std::string& line, const Plane& cplane,
+                                              std::function<void(const std::string&)> print) {
+  std::string err;
+  CommandSession s(doc, [&](const std::string& m) {
+    err = m;
+    if (print) print(m);
+  });
+  s.cplane = cplane;
+  auto st = s.start(line);
+  // Inputs left over that have defaults or are repeating get finished with Enter.
+  int guard = 0;
+  while (st == Status::Collecting && guard++ < 64) {
+    auto* in = s.currentInput();
+    if (!in) break;
+    bool canEnter = !in->defaultValue.empty() || in->repeat || in->minCount == 0 ||
+                    (in->kind == InputKind::Objects && !s.repeatObjects_.empty());
+    if (!canEnter) break;
+    st = s.enter();
+  }
+  if (st == Status::Collecting) throw GeometryError("\"" + line + "\" is missing: " + s.prompt());
+  if (st != Status::Done) throw GeometryError(err.empty() ? "command failed: " + line : err);
+  return s.lastCreated();
+}
+
+}  // namespace ak

@@ -1,0 +1,62 @@
+// Akriti core: reading and writing files.
+//
+//   .akr   Akriti's own document (JSON with exact B-rep geometry; keeps every component)
+//   .3dm   Rhino files through openNURBS (curves, surfaces, polysurfaces, layers, names, user text)
+//   .step  .stp  .iges  .igs   exchange with other CAD through OpenCASCADE
+//   .stl   mesh export for printing
+//   .dxf   2D curves for laser and CNC cutting (R12, lines, arcs, circles, polylines)
+//   .svg   2D curves seen from the top
+#pragma once
+
+#include <akriti/document.hpp>
+
+#include <string>
+#include <vector>
+
+namespace ak::io {
+
+struct ImportReport {
+  int objects = 0;
+  int layers = 0;
+  int skipped = 0;                    // objects that could not be converted
+  std::vector<std::string> warnings;
+  std::string summary() const;
+};
+
+struct ExportOptions {
+  bool selectedOnly = false;
+  bool visibleOnly = true;
+  double stlDeflection = 0.05;        // mm
+  double curveTolerance = 0.01;       // mm, for turning splines into polylines in DXF/SVG
+};
+
+// Pick the reader by extension. Adds to `doc` inside one undo step.
+ImportReport importFile(Document& doc, const std::string& path);
+// Pick the writer by extension. Throws std::runtime_error on failure.
+void exportFile(const Document& doc, const std::string& path, const ExportOptions& opt = {});
+
+// Native format.
+void saveAkr(const Document& doc, const std::string& path);
+void loadAkr(Document& doc, const std::string& path);  // replaces the document contents
+std::string toAkrString(const Document& doc);
+void fromAkrString(Document& doc, const std::string& text);
+
+// Individual formats.
+ImportReport importStep(Document& doc, const std::string& path);
+ImportReport importIges(Document& doc, const std::string& path);
+ImportReport import3dm(Document& doc, const std::string& path);
+void exportStep(const Document& doc, const std::string& path, const ExportOptions& opt);
+void exportIges(const Document& doc, const std::string& path, const ExportOptions& opt);
+void exportStl(const Document& doc, const std::string& path, const ExportOptions& opt);
+void export3dm(const Document& doc, const std::string& path, const ExportOptions& opt);
+void exportDxf(const Document& doc, const std::string& path, const ExportOptions& opt);
+void exportSvg(const Document& doc, const std::string& path, const ExportOptions& opt);
+
+bool has3dmSupport();
+std::vector<std::string> importExtensions();
+std::vector<std::string> exportExtensions();
+
+// Objects an export covers, in id order.
+std::vector<ObjectPtr> exportObjects(const Document& doc, const ExportOptions& opt);
+
+}  // namespace ak::io

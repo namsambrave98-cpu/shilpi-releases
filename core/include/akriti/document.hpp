@@ -1,0 +1,189 @@
+// Akriti core: the unified document shared by the Draft, Model and BIM personas.
+//
+// Every object is an entity carrying components. Geometry is always present
+// (an OpenCASCADE shape); drafting, BIM and parametric data are optional
+// components. Switching persona never converts the document; each persona just
+// reads the components it cares about.
+//
+// Undo works by snapshots. Objects are immutable once stored (shared_ptr to
+// const), and OpenCASCADE shapes share their underlying data, so a snapshot
+// costs one map copy, not a geometry copy.
+#pragma once
+
+#include <akriti/naming.hpp>
+#include <akriti/types.hpp>
+
+#include <TopoDS_Shape.hxx>
+
+#include <functional>
+#include <map>
+#include <memory>
+#include <optional>
+#include <set>
+#include <string>
+#include <vector>
+
+namespace ak {
+
+enum class GeomKind { Empty, Point, Curve, Surface, PolySurface, Solid, Mesh };
+const char* geomKindName(GeomKind k);
+GeomKind classify(const TopoDS_Shape& shape);
+
+struct Layer {
+  LayerId id = 0;
+  std::string name;
+  Color color{};
+  bool visible = true;
+  bool locked = false;
+  bool operator==(const Layer&) const = default;
+};
+
+// Draft persona data: how the object prints on a sheet.
+struct DraftingComponent {
+  std::string linetype = "ByLayer";   // Continuous, Dashed, Hidden, Center ...
+  double lineweight = -1.0;           // mm; negative means by layer
+  std::string hatch;                  // hatch pattern name for closed regions; empty = none
+  bool operator==(const DraftingComponent&) const = default;
+};
+
+// BIM persona data: IFC semantics. Only exchange and schedules for now.
+struct BimComponent {
+  std::string ifcClass = "IfcBuildingElementProxy";
+  std::string globalId;               // IFC GUID, assigned on first export
+  std::string level;                  // storey name
+  std::string material;
+  std::map<std::string, std::string> properties;
+  bool operator==(const BimComponent&) const = default;
+};
+
+// Parametric data: which node in the graph produced this object.
+struct ParametricComponent {
+  std::uint64_t nodeId = 0;
+  bool operator==(const ParametricComponent&) const = default;
+};
+
+struct Object {
+  ObjectId id = kNoObject;
+  TopoDS_Shape shape;
+  FaceNames names;                    // persistent face names; edge names derive from them
+  std::string name;
+  LayerId layer = 0;
+  std::optional<Color> color;         // empty = by layer
+  std::map<std::string, std::string> userText;
+  std::optional<DraftingComponent> drafting;
+  std::optional<BimComponent> bim;
+  std::optional<ParametricComponent> parametric;
+  std::uint64_t revision = 0;         // set by the document; changes whenever the object changes
+
+  GeomKind kind() const { return classify(shape); }
+};
+
+using ObjectPtr = std::shared_ptr<const Object>;
+
+class Document {
+ public:
+  struct State {
+    std::map<ObjectId, ObjectPtr> objects;
+    std::vector<Layer> layers;
+    LayerId currentLayer = 0;
+    LengthUnit units = LengthUnit::Millimetre;
+    double absoluteTolerance = 0.001;  // mm, used for joins, snaps and exports
+    std::map<std::string, std::string> notes;  // document-level user text
+  };
+
+  Document();
+
+  // ---- reading
+  const State& state() const { return state_; }
+  ObjectPtr get(ObjectId id) const;
+  std::vector<ObjectId> objectIds() const;
+  std::size_t objectCount() const { return state_.objects.size(); }
+  const Layer* layer(LayerId id) const;
+  const Layer* layerByName(const std::string& name) const;
+  Color displayColor(const Object& o) const;
+  bool isVisible(const Object& o) const;
+  BBox boundingBox(bool visibleOnly = true) const;
+
+  // ---- editing (outside a transaction each call becomes its own undo step)
+  ObjectId add(Object obj);
+  ObjectId addShape(const TopoDS_Shape& shape, const FaceNames& names = {});
+  void replace(ObjectId id, Object obj);
+  void replaceShape(ObjectId id, const TopoDS_Shape& shape, const FaceNames& names);
+  bool remove(ObjectId id);
+  void clear();
+
+  LayerId addLayer(const std::string& name, Color color = {});
+  void setLayer(const Layer& layer);
+  void setCurrentLayer(LayerId id);
+  void setUnits(LengthUnit u);
+  void setNote(const std::string& key, const std::string& value);
+
+  // ---- transactions and undo
+  void begin(const std::string& label);
+  void commit();
+  void rollback();
+  bool inTransaction() const { return txDepth_ > 0; }
+  bool canUndo() const { return !undo_.empty(); }
+  bool canRedo() const { return !redo_.empty(); }
+  std::string undoLabel() const { return undo_.empty() ? "" : undo_.back().label; }
+  std::string redoLabel() const { return redo_.empty() ? "" : redo_.back().label; }
+  bool undo();
+  bool redo();
+  void setUndoLimit(std::size_t n) { undoLimit_ = n; }
+
+  // ---- selection (not part of undo)
+  const std::set<ObjectId>& selection() const { return selection_; }
+  void select(ObjectId id, bool on = true);
+  void selectOnly(const std::vector<ObjectId>& ids);
+  void clearSelection();
+
+  // Increases on every change to objects, layers or selection. Views poll it.
+  std::uint64_t changeCounter() const { return changeCounter_; }
+  // Called after every committed change, undo or redo.
+  void onChanged(std::function<void()> cb) { listeners_.push_back(std::move(cb)); }
+
+  // A short summary such as "3 solids, 2 curves on 4 layers".
+  std::string summary() const;
+
+ private:
+  struct Step {
+    std::string label;
+    State before;
+  };
+  struct AutoTx;
+  void touch();
+  void notify();
+  std::uint64_t nextRevision() { return ++revision_; }
+
+  State state_;
+  State txStart_;
+  std::string txLabel_;
+  int txDepth_ = 0;
+  bool txDirty_ = false;
+  std::vector<Step> undo_;
+  std::vector<Step> redo_;
+  std::size_t undoLimit_ = 500;
+  std::set<ObjectId> selection_;
+  ObjectId nextId_ = 1;
+  LayerId nextLayerId_ = 1;
+  std::uint64_t revision_ = 0;
+  std::uint64_t changeCounter_ = 0;
+  std::vector<std::function<void()>> listeners_;
+};
+
+// RAII helper: commits on scope exit unless an exception is in flight.
+class Transaction {
+ public:
+  Transaction(Document& doc, const std::string& label) : doc_(doc) { doc_.begin(label); }
+  ~Transaction();
+  Transaction(const Transaction&) = delete;
+  Transaction& operator=(const Transaction&) = delete;
+  void cancel() { cancelled_ = true; }
+
+ private:
+  Document& doc_;
+  bool cancelled_ = false;
+  int uncaught_ = std::uncaught_exceptions();
+};
+
+}  // namespace ak
