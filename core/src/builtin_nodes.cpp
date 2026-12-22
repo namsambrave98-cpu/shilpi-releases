@@ -1,6 +1,13 @@
 // Built-in node types for the parametric graph.
 #include <akriti/geometry.hpp>
 #include <akriti/graph.hpp>
+#include <akriti/surfaces.hpp>
+
+#include <BRepAdaptor_CompCurve.hxx>
+#include <BRepBuilderAPI_MakeWire.hxx>
+#include <GCPnts_UniformAbscissa.hxx>
+#include <TopExp_Explorer.hxx>
+#include <TopoDS.hxx>
 
 #include <cmath>
 
@@ -18,6 +25,34 @@ const NamedShape& needShape(const EvalContext& c, int i) {
   if (!s) throw GeometryError("input '" + std::string(i == 0 ? "first" : "second") + "' needs a shape");
   return *s;
 }
+
+// Every shape in an input that may be one shape or a list of them.
+std::vector<NamedShape> shapesOf(const Value& v) {
+  std::vector<NamedShape> out;
+  if (auto* l = std::get_if<List>(&v.v)) {
+    for (auto& x : *l)
+      for (auto& s : shapesOf(x)) out.push_back(s);
+  } else if (auto* s = v.shape()) {
+    out.push_back(*s);
+  }
+  return out;
+}
+std::vector<TopoDS_Shape> rawShapes(const Value& v) {
+  std::vector<TopoDS_Shape> out;
+  for (auto& s : shapesOf(v)) out.push_back(s.shape);
+  return out;
+}
+std::vector<Vec3> pointsOf(const Value& v) {
+  std::vector<Vec3> out;
+  if (auto* l = std::get_if<List>(&v.v)) {
+    for (auto& x : *l)
+      for (auto& p : pointsOf(x)) out.push_back(p);
+  } else if (std::holds_alternative<Vec3>(v.v)) {
+    out.push_back(v.point());
+  }
+  return out;
+}
+NamedShape fresh(const TopoDS_Shape& s) { return NamedShape{s, {}}; }
 
 Plane at(const Vec3& o) {
   Plane p = Plane::worldXY();
@@ -123,6 +158,72 @@ void registerBuiltinNodes(NodeLibrary& lib) {
              c.outputs[0] = l;
            },
            false});
+
+
+  // ---- surfaces (names follow the Grasshopper components they stand in for)
+  lib.add({"Loft", "Surface", "Surface through a list of section curves", {shp("curves")}, {shp("surface")},
+           [](EvalContext& c) {
+             auto sec = shapesOf(c.inputs[0]);
+             if (sec.size() < 2) throw GeometryError("Loft needs two or more curves");
+             c.outputs[0] = geom::loft(sec);
+           },
+           false});
+  lib.add({"Sweep2", "Surface", "Sections swept along two rails", {shp("rail A"), shp("rail B"), shp("sections")},
+           {shp("surface")},
+           [](EvalContext& c) {
+             c.outputs[0] = fresh(srf::sweep2(needShape(c, 0).shape, needShape(c, 1).shape, rawShapes(c.inputs[2]), false));
+           },
+           false});
+  lib.add({"Edge Surface", "Surface", "Surface from 2, 3 or 4 edge curves", {shp("edges")}, {shp("surface")},
+           [](EvalContext& c) { c.outputs[0] = fresh(srf::edgeSrf(rawShapes(c.inputs[0]))); }, false});
+  lib.add({"Network Surface", "Surface", "Surface through curves in two directions", {shp("curves")}, {shp("surface")},
+           [](EvalContext& c) { c.outputs[0] = fresh(srf::networkSrf(rawShapes(c.inputs[0]))); }, false});
+  lib.add({"Patch", "Surface", "Surface fitted through curves and points", {shp("curves"), num("spans", 10)},
+           {shp("surface")},
+           [](EvalContext& c) {
+             auto in = rawShapes(c.inputs[0]);
+             c.outputs[0] = fresh(srf::patch(in, int(std::lround(c.inputs[1].number()))));
+           },
+           false});
+  lib.add({"4Point Surface", "Surface", "Surface from 3 or 4 corner points", {pt("points")}, {shp("surface")},
+           [](EvalContext& c) { c.outputs[0] = fresh(srf::srfPt(pointsOf(c.inputs[0]))); }, false});
+  lib.add({"Extrude Point", "Surface", "Extrude a curve to a point", {shp("curve"), pt("point", {0, 0, 100})},
+           {shp("surface")},
+           [](EvalContext& c) { c.outputs[0] = fresh(srf::extrudeCrvToPoint(needShape(c, 0).shape, c.inputs[1].point(), false)); }});
+  lib.add({"Contour", "Intersect", "Section curves at even spacing along Z", {shp("shape"), num("distance", 10)},
+           {shp("curves")},
+           [](EvalContext& c) {
+             List l;
+             auto bb = geom::boundingBox(needShape(c, 0).shape, true);
+             for (auto& s : srf::contour(needShape(c, 0).shape, {0, 0, bb.min.z}, {0, 0, 1}, c.inputs[1].number()))
+               l.push_back(fresh(s));
+             c.outputs[0] = l;
+           }});
+  lib.add({"Interpolate", "Curves", "Smooth curve through a list of points", {pt("points")}, {shp("curve")},
+           [](EvalContext& c) {
+             auto p = pointsOf(c.inputs[0]);
+             if (p.size() < 2) throw GeometryError("Interpolate needs two or more points");
+             c.outputs[0] = geom::interpCurve(p);
+           },
+           false});
+  lib.add({"Divide Curve", "Curves", "Points dividing a curve into equal lengths", {shp("curve"), num("count", 10)},
+           {pt("points")},
+           [](EvalContext& c) {
+             const TopoDS_Shape& s = needShape(c, 0).shape;
+             BRepBuilderAPI_MakeWire mw;
+             for (TopExp_Explorer e(s, TopAbs_EDGE); e.More(); e.Next()) mw.Add(TopoDS::Edge(e.Current()));
+             if (!mw.IsDone()) throw GeometryError("Divide Curve needs a curve");
+             BRepAdaptor_CompCurve cc(mw.Wire());
+             int n = std::max(1, int(std::lround(c.inputs[1].number())));
+             GCPnts_UniformAbscissa ua(cc, n + 1);
+             if (!ua.IsDone()) throw GeometryError("could not divide the curve");
+             List l;
+             for (int i = 1; i <= ua.NbPoints(); ++i) {
+               gp_Pnt q = cc.Value(ua.Parameter(i));
+               l.push_back(Vec3{q.X(), q.Y(), q.Z()});
+             }
+             c.outputs[0] = l;
+           }});
 
   // ---- analysis and fabrication
   lib.add({"Volume", "Analysis", "Volume in mm³", {shp("solid")}, {num("volume", 0)},

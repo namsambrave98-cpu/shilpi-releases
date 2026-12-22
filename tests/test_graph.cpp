@@ -96,3 +96,33 @@ TEST_CASE("graphs save and load") {
   CHECK(h.node(n)->params.at(0).number() == 42);
   CHECK(h.node(b)->x == 200);
 }
+
+TEST_CASE("surface nodes: circles from a series lofted into one surface") {
+  Document d;
+  Graph g;
+  auto zs = g.addNode("Series");
+  g.setParam(zs, 1, 50.0);  // step
+  g.setParam(zs, 2, 4.0);   // count
+  auto p = g.addNode("Point");
+  auto circ = g.addNode("Circle");
+  auto loft = g.addNode("Loft");
+  auto area = g.addNode("Area");
+  REQUIRE(g.connect(zs, 0, p, 2));
+  REQUIRE(g.connect(p, 0, circ, 0));
+  REQUIRE(g.connect(circ, 0, loft, 0));
+  REQUIRE(g.connect(loft, 0, area, 0));
+  g.evaluate(&d);
+  // Four circles of radius 50, 150 apart in total: a cylinder wall.
+  CHECK(g.node(area)->outputs[0].number() == doctest::Approx(2 * 3.14159265 * 50 * 150).epsilon(0.01));
+
+  auto div = g.addNode("Divide Curve");
+  g.setParam(div, 1, 8.0);
+  auto line = g.addNode("Line");
+  REQUIRE(g.connect(line, 0, div, 0));
+  auto interp = g.addNode("Interpolate");
+  REQUIRE(g.connect(div, 0, interp, 0));
+  g.evaluate(&d);
+  CHECK(g.node(div)->outputs[0].isList());
+  CHECK(std::get<List>(g.node(div)->outputs[0].v).size() == 9);
+  CHECK(geom::length(g.node(interp)->outputs[0].shape()->shape) == doctest::Approx(100));
+}
