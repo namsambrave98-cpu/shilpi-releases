@@ -32,7 +32,18 @@ struct InputSpec {
   int minCount = 1;                      // for repeat and object inputs
   std::vector<std::string> choices;      // for Choice
   std::function<bool(const Object&)> filter;  // for Objects
+  bool acceptEdges = false;              // Objects: an edge of a surface or solid may stand for a curve
 };
+
+// An edge of an object, used where a command takes curves: "#5.e3" is edge 3
+// (TopExp map order, 1-based) of object 5. Encoded inside an ObjectId.
+constexpr int kEdgeRefShift = 40;
+inline ObjectId edgeRef(ObjectId object, int edge) { return object | (ObjectId(edge) << kEdgeRefShift); }
+inline bool isEdgeRef(ObjectId id) { return (id >> kEdgeRefShift) != 0; }
+inline ObjectId refObject(ObjectId id) { return id & ((ObjectId(1) << kEdgeRefShift) - 1); }
+inline int refEdge(ObjectId id) { return int(id >> kEdgeRefShift); }
+// The shape an id stands for: the object's shape, or one of its edges.
+TopoDS_Shape shapeOfRef(const Document& doc, ObjectId id);
 
 using InputValue = std::variant<std::monostate, Vec3, double, std::string, std::vector<ObjectId>, std::vector<Vec3>>;
 
@@ -67,6 +78,8 @@ class CommandContext {
   int integer(std::size_t i) const { return int(std::lround(number(i))); }
   std::string text(std::size_t i) const;
   std::vector<ObjectId> objects(std::size_t i) const;
+  // Shapes for an Objects input, with edge references resolved to their edges.
+  std::vector<TopoDS_Shape> shapes(std::size_t i) const;
   ObjectId object(std::size_t i) const;
   bool has(std::size_t i) const;
 

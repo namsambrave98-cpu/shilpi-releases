@@ -1,0 +1,207 @@
+#include <akriti/commands.hpp>
+#include <akriti/geometry.hpp>
+
+#include <TopExp_Explorer.hxx>
+
+#include <doctest.h>
+
+using namespace ak;
+
+namespace {
+std::string ref(ObjectId id) { return "#" + std::to_string(id); }
+ObjectId run1(Document& d, const std::string& line) {
+  auto ids = CommandSession::runLine(d, line);
+  REQUIRE(!ids.empty());
+  return ids.front();
+}
+int count(const TopoDS_Shape& s, TopAbs_ShapeEnum t) {
+  int n = 0;
+  for (TopExp_Explorer e(s, t); e.More(); e.Next()) ++n;
+  return n;
+}
+GeomKind kind(Document& d, ObjectId id) { return d.get(id)->kind(); }
+}  // namespace
+
+TEST_CASE("EdgeSrf from four edges of a square makes a 100 x 100 surface") {
+  Document d;
+  auto a = run1(d, "Line 0,0 100,0");
+  auto b = run1(d, "Line 100,0 100,100");
+  auto c = run1(d, "Line 100,100 0,100");
+  auto e = run1(d, "Line 0,100 0,0");
+  auto s = run1(d, "EdgeSrf " + ref(a) + " " + ref(b) + " " + ref(c) + " " + ref(e) + " enter");
+  CHECK(kind(d, s) == GeomKind::Surface);
+  CHECK(geom::area(d.get(s)->shape) == doctest::Approx(10000).epsilon(0.01));
+}
+
+TEST_CASE("EdgeSrf from two curves makes a ruled surface") {
+  Document d;
+  auto a = run1(d, "Line 0,0 100,0");
+  auto b = run1(d, "Line 0,50,20 100,50,20");
+  auto s = run1(d, "EdgeSrf " + ref(a) + " " + ref(b) + " enter");
+  CHECK(geom::area(d.get(s)->shape) == doctest::Approx(100 * std::sqrt(50.0 * 50 + 20 * 20)).epsilon(0.01));
+}
+
+TEST_CASE("SrfPt makes a flat four-corner surface") {
+  Document d;
+  auto s = run1(d, "SrfPt 0,0 50,0 50,40 0,40");
+  CHECK(geom::area(d.get(s)->shape) == doctest::Approx(2000).epsilon(0.01));
+}
+
+TEST_CASE("Sweep2 runs a section between two rails") {
+  Document d;
+  auto r1 = run1(d, "Line 0,0 0,200");
+  auto r2 = run1(d, "Line 100,0 100,200");
+  auto sec = run1(d, "Arc 0,0 50,0,30 100,0");
+  auto s = run1(d, "Sweep2 " + ref(r1) + " " + ref(r2) + " " + ref(sec) + " enter No");
+  CHECK(count(d.get(s)->shape, TopAbs_FACE) >= 1);
+  auto bb = geom::boundingBox(d.get(s)->shape, true);
+  CHECK(bb.max.y == doctest::Approx(200).epsilon(0.01));
+  CHECK(bb.max.z == doctest::Approx(30).epsilon(0.05));
+}
+
+TEST_CASE("NetworkSrf through two by two curves") {
+  Document d;
+  auto u1 = run1(d, "Line 0,0 100,0");
+  auto u2 = run1(d, "InterpCrv 0,100 50,100,20 100,100 enter");
+  auto v1 = run1(d, "Line 0,0 0,100");
+  auto v2 = run1(d, "Line 100,0 100,100");
+  auto s = run1(d, "NetworkSrf " + ref(u1) + " " + ref(u2) + " " + ref(v1) + " " + ref(v2) + " enter");
+  CHECK(geom::area(d.get(s)->shape) > 9900);
+  CHECK(geom::boundingBox(d.get(s)->shape, true).max.z > 5);
+}
+
+TEST_CASE("Patch fits a surface inside a closed boundary") {
+  Document d;
+  auto c = run1(d, "Circle 0,0 50");
+  auto s = run1(d, "Patch " + ref(c) + " enter 10");
+  CHECK(geom::area(d.get(s)->shape) == doctest::Approx(3.14159265 * 2500).epsilon(0.03));
+}
+
+TEST_CASE("BlendSrf joins two surface edges") {
+  Document d;
+  auto p1 = run1(d, "Plane 0,0 100,50");
+  auto p2 = run1(d, "Plane 0,100,40 100,150,40");
+  // Edge numbers on a rectangle follow its construction; pick the edges facing each other.
+  int best1 = 0, best2 = 0;
+  double d1 = 1e9, d2 = 1e9;
+  int i = 0;
+  for (TopExp_Explorer e(d.get(p1)->shape, TopAbs_EDGE); e.More(); e.Next()) {
+    ++i;
+    auto bb = geom::boundingBox(e.Current());
+    if (std::abs(bb.min.y - 50) < 1e-6 && std::abs(bb.max.y - 50) < 1e-6 && d1 > 0) best1 = i, d1 = 0;
+  }
+  i = 0;
+  for (TopExp_Explorer e(d.get(p2)->shape, TopAbs_EDGE); e.More(); e.Next()) {
+    ++i;
+    auto bb = geom::boundingBox(e.Current());
+    if (std::abs(bb.min.y - 100) < 1e-6 && std::abs(bb.max.y - 100) < 1e-6 && d2 > 0) best2 = i, d2 = 0;
+  }
+  REQUIRE(best1 > 0);
+  REQUIRE(best2 > 0);
+  auto s = run1(d, "BlendSrf " + ref(p1) + ".e" + std::to_string(best1) + " " + ref(p2) + ".e" +
+                       std::to_string(best2) + " 1");
+  auto bb = geom::boundingBox(d.get(s)->shape, true);
+  CHECK(bb.min.y == doctest::Approx(50).epsilon(0.01));
+  CHECK(bb.max.y == doctest::Approx(100).epsilon(0.01));
+  CHECK(bb.max.z == doctest::Approx(40).epsilon(0.01));
+}
+
+TEST_CASE("ExtrudeSrf makes a solid") {
+  Document d;
+  auto p = run1(d, "Plane 0,0 10,10");
+  auto s = run1(d, "ExtrudeSrf " + ref(p) + " enter 5");
+  CHECK(kind(d, s) == GeomKind::Solid);
+  CHECK(geom::volume(d.get(s)->shape) == doctest::Approx(500));
+}
+
+TEST_CASE("ExtrudeCrvToPoint makes a cone") {
+  Document d;
+  auto c = run1(d, "Circle 0,0 10");
+  auto s = run1(d, "ExtrudeCrvToPoint " + ref(c) + " enter 0,0,30 No");
+  CHECK(geom::boundingBox(d.get(s)->shape, true).max.z == doctest::Approx(30));
+  CHECK(geom::area(d.get(s)->shape) == doctest::Approx(3.14159265 * 10 * std::sqrt(100.0 + 900)).epsilon(0.01));
+  auto solid = run1(d, "ExtrudeCrvToPoint " + ref(c) + " enter 0,0,30 Yes");
+  CHECK(kind(d, solid) == GeomKind::Solid);
+  CHECK(geom::volume(d.get(solid)->shape) == doctest::Approx(3.14159265 * 100 * 30 / 3).epsilon(0.01));
+}
+
+TEST_CASE("ExtrudeCrvTapered narrows a square") {
+  Document d;
+  auto r = run1(d, "Rectangle 0,0 100,100");
+  auto s = run1(d, "ExtrudeCrvTapered " + ref(r) + " enter 50 10");
+  auto bb = geom::boundingBox(d.get(s)->shape, true);
+  CHECK(bb.max.z == doctest::Approx(50).epsilon(0.01));
+  CHECK(geom::volume(d.get(s)->shape) > 0);
+  CHECK(geom::volume(d.get(s)->shape) < 100 * 100 * 50);
+}
+
+TEST_CASE("RailRevolve follows the rail") {
+  Document d;
+  auto prof = run1(d, "Line 0,0,0 0,0,20");
+  auto rail = run1(d, "Circle 0,0 50");
+  (void)prof;
+  auto pr = run1(d, "Line 50,0,0 50,0,20");
+  auto s = run1(d, "RailRevolve " + ref(pr) + " " + ref(rail) + " 0,0,0 0,0,1");
+  auto bb = geom::boundingBox(d.get(s)->shape, true);
+  CHECK(bb.max.x == doctest::Approx(50).epsilon(0.02));
+  CHECK(bb.min.x == doctest::Approx(-50).epsilon(0.02));
+}
+
+TEST_CASE("Rebuild keeps a curve's ends") {
+  Document d;
+  auto c = run1(d, "InterpCrv 0,0 30,20 60,-10 100,0 enter");
+  CommandSession::runLine(d, "Rebuild " + ref(c) + " enter 6 3");
+  auto bb = geom::boundingBox(d.get(c)->shape, true);
+  CHECK(bb.min.x == doctest::Approx(0).epsilon(0.01));
+  CHECK(bb.max.x == doctest::Approx(100).epsilon(0.01));
+}
+
+TEST_CASE("ExtractIsocurve, DupEdge and DupBorder copy curves") {
+  Document d;
+  auto p = run1(d, "Plane 0,0 100,50");
+  auto iso = CommandSession::runLine(d, "ExtractIsocurve " + ref(p) + " 30,20 Both");
+  CHECK(iso.size() == 2);
+  for (auto id : iso) CHECK(kind(d, id) == GeomKind::Curve);
+  auto edges = CommandSession::runLine(d, "DupEdge " + ref(p) + " enter");
+  CHECK(edges.size() == 4);
+  auto border = CommandSession::runLine(d, "DupBorder " + ref(p) + " enter");
+  REQUIRE(border.size() == 1);
+  CHECK(geom::length(d.get(border[0])->shape) == doctest::Approx(300));
+}
+
+TEST_CASE("Trim and Split on a surface, then Untrim and ShrinkTrimmedSrf") {
+  Document d;
+  auto p = run1(d, "Plane 0,0 100,100");
+  auto c = run1(d, "Circle 50,50 20");
+  CommandSession::runLine(d, "Trim " + ref(c) + " enter 50,50 enter");
+  double holed = geom::area(d.get(p)->shape);
+  CHECK(holed == doctest::Approx(10000 - 3.14159265 * 400).epsilon(0.01));
+  CommandSession::runLine(d, "Untrim " + ref(p) + " enter");
+  CHECK(geom::area(d.get(p)->shape) == doctest::Approx(10000).epsilon(0.01));
+
+  auto line = run1(d, "Line 30,-10 30,110");
+  auto pieces = CommandSession::runLine(d, "Split " + ref(line) + " enter " + ref(p) + " enter");
+  REQUIRE(pieces.size() == 2);
+  double total = 0;
+  for (auto id : pieces) total += geom::area(d.get(id)->shape);
+  CHECK(total == doctest::Approx(10000).epsilon(0.01));
+
+  CommandSession::runLine(d, "ShrinkTrimmedSrf " + ref(pieces[0]) + " enter");
+  CHECK(geom::area(d.get(pieces[0])->shape) > 0);
+}
+
+TEST_CASE("Flip and ExtendSrf") {
+  Document d;
+  auto p = run1(d, "Plane 0,0 100,50");
+  CommandSession::runLine(d, "Flip " + ref(p) + " enter");
+  CHECK(geom::area(d.get(p)->shape) == doctest::Approx(5000));
+  CommandSession::runLine(d, "ExtendSrf 100,25 20");
+  CHECK(geom::boundingBox(d.get(p)->shape, true).max.x == doctest::Approx(120).epsilon(0.01));
+}
+
+TEST_CASE("Contour slices a box every 10 units") {
+  Document d;
+  auto b = run1(d, "Box 0,0 100,100 45");
+  auto ids = CommandSession::runLine(d, "Contour " + ref(b) + " enter 0,0,0 0,0,1 10");
+  CHECK(ids.size() == 5);  // z = 0, 10, 20, 30, 40
+}

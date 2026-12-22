@@ -1,0 +1,65 @@
+// Akriti core: surface modelling (the Surface menu of a NURBS modeller).
+//
+// Command names follow the habits of NURBS modellers (Sweep2, EdgeSrf,
+// NetworkSrf, Patch, BlendSrf ...); the methods are Akriti's own, built on
+// OpenCASCADE. Each function throws ak::GeometryError with a plain message.
+#pragma once
+
+#include <akriti/types.hpp>
+
+#include <TopoDS_Shape.hxx>
+
+#include <string>
+#include <vector>
+
+namespace ak::srf {
+
+// Sweep cross sections along two rails. Sections should touch both rails.
+// maintainHeight keeps the sections' height while their width follows the rails.
+TopoDS_Shape sweep2(const TopoDS_Shape& rail1, const TopoDS_Shape& rail2, const std::vector<TopoDS_Shape>& sections,
+                    bool maintainHeight = false);
+// Surface from 2, 3 or 4 edge curves that meet at their ends (2 curves: ruled).
+TopoDS_Shape edgeSrf(const std::vector<TopoDS_Shape>& curves);
+// Surface through a network of curves in two directions.
+TopoDS_Shape networkSrf(const std::vector<TopoDS_Shape>& curves);
+// Surface fitted through curves and points (untrimmed).
+TopoDS_Shape patch(const std::vector<TopoDS_Shape>& curvesAndPoints, int spans = 10, bool trim = true);
+// Surface that joins two edges smoothly. An edge of a surface or solid keeps
+// tangency with it; a free curve is joined straight. bulge scales the tangents.
+TopoDS_Shape blendSrf(const TopoDS_Shape& edge1, const TopoDS_Shape& owner1, const TopoDS_Shape& edge2,
+                      const TopoDS_Shape& owner2, double bulge = 1.0);
+// Surface from 3 or 4 corner points.
+TopoDS_Shape srfPt(const std::vector<Vec3>& corners);
+// Extrude surfaces into solids (or open polysurfaces when the surface is open on its own).
+TopoDS_Shape extrudeSrf(const TopoDS_Shape& surface, const Vec3& direction);
+TopoDS_Shape extrudeCrvToPoint(const TopoDS_Shape& curve, const Vec3& apex, bool cap = true);
+// Extrude a flat curve by `distance` along `normal` with a draft angle (degrees, positive narrows).
+TopoDS_Shape extrudeCrvTapered(const TopoDS_Shape& curve, const Vec3& normal, double distance, double angleDeg);
+// Revolve a profile about an axis, with a rail curve setting its distance from the axis.
+TopoDS_Shape railRevolve(const TopoDS_Shape& profile, const TopoDS_Shape& rail, const Vec3& axisStart,
+                         const Vec3& axisEnd);
+
+// Rebuild with a given number of control points and degree (curves and single surfaces).
+TopoDS_Shape rebuild(const TopoDS_Shape& s, int pointCount, int degree);
+// Isocurves of the surface under `at`: direction "U", "V" or "Both"; trimmed to the face.
+std::vector<TopoDS_Shape> extractIsocurve(const TopoDS_Shape& surface, const Vec3& at, const std::string& direction);
+// Copy edges as curves; naked (border) edges joined into curves.
+std::vector<TopoDS_Shape> dupEdges(const TopoDS_Shape& s);
+std::vector<TopoDS_Shape> dupBorder(const TopoDS_Shape& s);
+// Remove every trim of a single surface, or shrink its underlying surface to the trims.
+TopoDS_Shape untrim(const TopoDS_Shape& surface);
+TopoDS_Shape shrinkTrimmedSrf(const TopoDS_Shape& surface);
+TopoDS_Shape flip(const TopoDS_Shape& s);
+// Lengthen an untrimmed surface past the edge nearest `at`.
+TopoDS_Shape extendSrf(const TopoDS_Shape& surface, const Vec3& at, double length);
+// Cut surfaces, polysurfaces and solids with cutters. Curves cut along `projection`
+// (the construction plane's normal), like drawing a knife line in a top view.
+std::vector<TopoDS_Shape> splitSurface(const TopoDS_Shape& s, const std::vector<TopoDS_Shape>& cutters,
+                                       const Vec3& projection);
+// Split and drop the piece nearest `pick`.
+std::vector<TopoDS_Shape> trimSurface(const TopoDS_Shape& s, const std::vector<TopoDS_Shape>& cutters,
+                                      const Vec3& projection, const Vec3& pick);
+// Section curves at even spacing from `base` along `direction`.
+std::vector<TopoDS_Shape> contour(const TopoDS_Shape& s, const Vec3& base, const Vec3& direction, double interval);
+
+}  // namespace ak::srf

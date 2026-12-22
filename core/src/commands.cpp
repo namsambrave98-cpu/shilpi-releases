@@ -1,4 +1,7 @@
 #include <akriti/commands.hpp>
+
+#include <TopExp.hxx>
+#include <TopTools_IndexedMapOfShape.hxx>
 #include <akriti/geometry.hpp>
 
 #include <algorithm>
@@ -131,6 +134,23 @@ std::vector<ObjectId> CommandContext::objects(std::size_t i) const {
   if (i < values_.size())
     if (auto* o = std::get_if<std::vector<ObjectId>>(&values_[i])) return *o;
   return {};
+}
+
+TopoDS_Shape shapeOfRef(const Document& doc, ObjectId id) {
+  auto o = doc.get(refObject(id));
+  if (!o) throw GeometryError("object " + std::to_string(refObject(id)) + " is gone");
+  if (!isEdgeRef(id)) return o->shape;
+  TopTools_IndexedMapOfShape edges;
+  TopExp::MapShapes(o->shape, TopAbs_EDGE, edges);
+  int e = refEdge(id);
+  if (e < 1 || e > edges.Extent()) throw GeometryError("object " + std::to_string(refObject(id)) + " has no edge " + std::to_string(e));
+  return edges(e);
+}
+
+std::vector<TopoDS_Shape> CommandContext::shapes(std::size_t i) const {
+  std::vector<TopoDS_Shape> out;
+  for (auto id : objects(i)) out.push_back(shapeOfRef(doc_, id));
+  return out;
 }
 
 ObjectId CommandContext::object(std::size_t i) const {
@@ -349,7 +369,16 @@ CommandSession::Status CommandSession::feedToken(const std::string& tok) {
       } else {
         std::string t = tok[0] == '#' ? tok.substr(1) : tok;
         double d;
-        if (parseDouble(t, d) && doc_.get(ObjectId(d))) ids.push_back(ObjectId(d));
+        auto dotE = lower(t).find(".e");
+        if (dotE != std::string::npos) {  // #5.e3: edge 3 of object 5
+          double e;
+          if (parseDouble(t.substr(0, dotE), d) && parseDouble(t.substr(dotE + 2), e) && doc_.get(ObjectId(d)) && e >= 1)
+            ids.push_back(edgeRef(ObjectId(d), int(e)));
+          else {
+            say("Type an edge as #object.eN, for example #5.e3");
+            return status_;
+          }
+        } else if (parseDouble(t, d) && doc_.get(ObjectId(d))) ids.push_back(ObjectId(d));
         else {
           say("Select objects in a viewport, or type all, last or an object number like #3");
           return status_;
@@ -386,9 +415,20 @@ CommandSession::Status CommandSession::feedObjects(const std::vector<ObjectId>& 
   auto* in = currentInput();
   if (!in || in->kind != InputKind::Objects) return status_;
   for (auto id : ids) {
-    auto o = doc_.get(id);
+    auto o = doc_.get(refObject(id));
     if (!o) continue;
-    if (in->filter && !in->filter(*o)) continue;
+    if (isEdgeRef(id)) {
+      if (!in->acceptEdges) continue;
+      Object edge;
+      try {
+        edge.shape = shapeOfRef(doc_, id);
+      } catch (const std::exception&) {
+        continue;
+      }
+      if (in->filter && !in->filter(edge)) continue;
+    } else if (in->filter && !in->filter(*o)) {
+      continue;
+    }
     if (std::find(repeatObjects_.begin(), repeatObjects_.end(), id) == repeatObjects_.end()) repeatObjects_.push_back(id);
   }
   if (!in->repeat && (int)repeatObjects_.size() >= in->minCount) {

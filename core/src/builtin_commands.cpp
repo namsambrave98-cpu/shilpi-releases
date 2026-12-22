@@ -7,6 +7,7 @@
 #include <akriti/geometry.hpp>
 #include <akriti/io.hpp>
 #include <akriti/sheets.hpp>
+#include <akriti/surfaces.hpp>
 
 #include "occt_util.hpp"
 
@@ -172,6 +173,23 @@ ObjectId nearestCurve(Document& d, const Vec3& p, double maxDist = -1) {
     }
   }
   if (best == kNoObject || (maxDist > 0 && bestD > maxDist)) throw GeometryError("no curve near that point");
+  return best;
+}
+
+// The visible curve or surface object nearest a picked point.
+ObjectId nearestCurveOrSurface(Document& d, const Vec3& p) {
+  auto pv = geom::point(p).shape;
+  ObjectId best = kNoObject;
+  double bestD = 1e300;
+  for (auto id : d.objectIds()) {
+    auto o = d.get(id);
+    if (!o || o->annotation || !d.isVisible(*o)) continue;
+    auto k = o->kind();
+    if (k != GeomKind::Curve && k != GeomKind::Surface && k != GeomKind::PolySurface && k != GeomKind::Solid) continue;
+    double dd = geom::distance(o->shape, pv);
+    if (dd < bestD) bestD = dd, best = id;
+  }
+  if (best == kNoObject) throw GeometryError("nothing to trim near that point");
   return best;
 }
 
@@ -629,26 +647,28 @@ void registerBuiltinCommands(CommandRegistry& r) {
 
   // ---------------------------------------------------------------- drafting
   const Persona draftAll = Persona::All;
-  add(r, {"Trim", {"Tr"}, "Cut curves at cutting objects and remove the picked parts", "Drafting", draftAll,
+  add(r, {"Trim", {"Tr"}, "Cut curves or surfaces at cutting objects and remove the picked parts", "Drafting", draftAll,
           {objs("Cutting objects"), pts("Point on a part to remove", 1)},
           [](CommandContext& c) {
             std::vector<TopoDS_Shape> cutters;
             for (auto id : c.objects(0)) cutters.push_back(c.doc().get(id)->shape);
             for (const auto& p : c.points(1)) {
-              ObjectId id = nearestCurve(c.doc(), p);
+              ObjectId id = nearestCurveOrSurface(c.doc(), p);
               auto cur = c.doc().get(id);
               std::vector<TopoDS_Shape> tools;
               for (std::size_t i = 0; i < cutters.size(); ++i)
                 if (!cutters[i].IsSame(cur->shape)) tools.push_back(cutters[i]);
-              auto pieces = drafting::trimCurve(cur->shape, tools, p);
+              auto pieces = cur->kind() == GeomKind::Curve
+                                ? drafting::trimCurve(cur->shape, tools, p)
+                                : srf::trimSurface(cur->shape, tools, c.cplane().normal(), p);
               // A trimmed cutter keeps cutting with its new shape.
               for (auto& t : cutters)
                 if (t.IsSame(cur->shape) && !pieces.empty()) t = pieces.front();
               replaceByPieces(c, id, pieces);
             }
           }});
-  add(r, {"Split", {}, "Cut curves into pieces where cutting objects cross them", "Drafting", draftAll,
-          {objs("Cutting objects"), objs("Curves to split", isCurve)},
+  add(r, {"Split", {}, "Cut curves, surfaces or solids into pieces where cutting objects cross them", "Drafting",
+          draftAll, {objs("Cutting objects"), objs("Objects to split", notEmpty)},
           [](CommandContext& c) {
             std::vector<TopoDS_Shape> cutters;
             for (auto id : c.objects(0)) cutters.push_back(c.doc().get(id)->shape);
@@ -657,7 +677,9 @@ void registerBuiltinCommands(CommandRegistry& r) {
               std::vector<TopoDS_Shape> tools;
               for (const auto& t : cutters)
                 if (!t.IsSame(cur->shape)) tools.push_back(t);
-              replaceByPieces(c, id, drafting::splitCurve(cur->shape, tools));
+              replaceByPieces(c, id, cur->kind() == GeomKind::Curve
+                                         ? drafting::splitCurve(cur->shape, tools)
+                                         : srf::splitSurface(cur->shape, tools, c.cplane().normal()));
             }
           }});
   add(r, {"Extend", {"Ex"}, "Lengthen a curve's end in a straight line", "Drafting", draftAll,
@@ -778,6 +800,159 @@ void registerBuiltinCommands(CommandRegistry& r) {
           false});
 
 
+
+
+  // ---------------------------------------------------------------- surfaces
+  {
+    auto crv = [](const std::string& prompt, int minCount = 1, bool repeat = true) {
+      InputSpec s = objs(prompt, isCurve, minCount, repeat);
+      s.acceptEdges = true;
+      return s;
+    };
+    auto srfIn = [](const std::string& prompt, bool repeat = true) {
+      return objs(prompt, hasFaces, 1, repeat);
+    };
+    auto fresh = [](const TopoDS_Shape& sh, const char* tag) { return NamedShape{sh, nameFresh(sh, nextTag(tag))}; };
+    auto ownerOf = [](CommandContext& c, ObjectId id) {
+      return isEdgeRef(id) ? c.doc().get(refObject(id))->shape : TopoDS_Shape();
+    };
+    add(r, {"Sweep2", {}, "Surface from cross sections swept along two rails", "Surfaces", Persona::All,
+            {crv("First rail", 1, false), crv("Second rail", 1, false), crv("Cross-section curves"),
+             choice("Maintain height", {"No", "Yes"}, "No")},
+            [fresh](CommandContext& c) {
+              c.addResult(fresh(srf::sweep2(c.shapes(0)[0], c.shapes(1)[0], c.shapes(2), c.text(3) == "Yes"), "sweep2"));
+            }});
+    add(r, {"EdgeSrf", {}, "Surface from 2, 3 or 4 edge curves", "Surfaces", Persona::All,
+            {crv("Two, three or four edge curves", 2)},
+            [fresh](CommandContext& c) { c.addResult(fresh(srf::edgeSrf(c.shapes(0)), "edgesrf")); }});
+    add(r, {"NetworkSrf", {}, "Surface through a network of curves in two directions", "Surfaces", Persona::All,
+            {crv("Curves in both directions", 4)},
+            [fresh](CommandContext& c) { c.addResult(fresh(srf::networkSrf(c.shapes(0)), "network")); }});
+    {
+      InputSpec in = objs("Curves and points to fit", [](const Object& o) {
+        return o.kind() == GeomKind::Curve || o.kind() == GeomKind::Point;
+      });
+      in.acceptEdges = true;
+      add(r, {"Patch", {}, "Surface fitted through curves and points", "Surfaces", Persona::All,
+              {in, num("Spans", "10"), choice("Trim", {"Yes", "No"}, "Yes")},
+              [fresh](CommandContext& c) {
+                c.addResult(fresh(srf::patch(c.shapes(0), c.integer(1), c.text(2) == "Yes"), "patch"));
+              }});
+    }
+    add(r, {"BlendSrf", {}, "Smooth surface joining two surface edges", "Surfaces", Persona::All,
+            {crv("First edge", 1, false), crv("Second edge", 1, false), num("Bulge", "1")},
+            [fresh, ownerOf](CommandContext& c) {
+              ObjectId a = c.object(0), b = c.object(1);
+              c.addResult(fresh(srf::blendSrf(c.shapes(0)[0], ownerOf(c, a), c.shapes(1)[0], ownerOf(c, b), c.number(2)),
+                                "blend"));
+            }});
+    add(r, {"SrfPt", {}, "Surface from 3 or 4 corner points", "Surfaces", Persona::All, {pts("Corner of surface", 3)},
+            [fresh](CommandContext& c) { c.addResult(fresh(srf::srfPt(c.points(0)), "srfpt")); }});
+    add(r, {"ExtrudeSrf", {}, "Extrude surfaces into solids along the construction plane normal", "Surface",
+            Persona::All, {srfIn("Surfaces to extrude"), num("Extrusion distance", "100")},
+            [fresh](CommandContext& c) {
+              for (auto& s : c.shapes(0))
+                c.addResult(fresh(srf::extrudeSrf(s, c.cplane().normal() * c.number(1)), "extrudesrf"));
+            }});
+    add(r, {"ExtrudeCrvToPoint", {}, "Extrude curves to a single point (cones and pyramids)", "Surfaces", Persona::All,
+            {crv("Curves to extrude"), pt("Point to extrude to"), choice("Cap", {"Yes", "No"}, "Yes")},
+            [fresh](CommandContext& c) {
+              for (auto& s : c.shapes(0))
+                c.addResult(fresh(srf::extrudeCrvToPoint(s, c.point(1), c.text(2) == "Yes"), "extrudept"));
+            }});
+    add(r, {"ExtrudeCrvTapered", {}, "Extrude closed flat curves with a draft angle", "Surfaces", Persona::All,
+            {crv("Closed curves to extrude"), num("Extrusion distance", "100"), num("Draft angle", "5")},
+            [fresh](CommandContext& c) {
+              for (auto& s : c.shapes(0))
+                c.addResult(fresh(srf::extrudeCrvTapered(s, c.cplane().normal(), c.number(1), c.number(2)), "taper"));
+            }});
+    add(r, {"RailRevolve", {}, "Revolve a profile about an axis with a rail setting its size", "Surfaces", Persona::All,
+            {crv("Profile curve", 1, false), crv("Rail curve", 1, false), pt("Start of revolve axis"),
+             pt("End of revolve axis")},
+            [fresh](CommandContext& c) {
+              c.addResult(fresh(srf::railRevolve(c.shapes(0)[0], c.shapes(1)[0], c.point(2), c.point(3)), "railrev"));
+            }});
+    add(r, {"Rebuild", {}, "Rebuild curves or surfaces with a set point count and degree", "Surfaces", Persona::All,
+            {objs("Curves or surfaces to rebuild", [](const Object& o) {
+               return o.kind() == GeomKind::Curve || o.kind() == GeomKind::Surface;
+             }),
+             num("Point count", "10"), num("Degree", "3")},
+            [fresh](CommandContext& c) {
+              for (auto id : c.objects(0)) {
+                Object o = *c.doc().get(id);
+                o.shape = srf::rebuild(o.shape, c.integer(1), c.integer(2));
+                o.names = nameFresh(o.shape, nextTag("rebuild"));
+                c.doc().replace(id, o);
+                c.created.push_back(id);
+              }
+            }});
+    add(r, {"ExtractIsocurve", {"Isocurve"}, "Copy the U or V isocurve of a surface through a point", "Surface",
+            Persona::All, {srfIn("Surface", false), pt("Isocurve location"), choice("Direction", {"U", "V", "Both"}, "U")},
+            [](CommandContext& c) {
+              for (auto& s : srf::extractIsocurve(c.shapes(0)[0], c.point(1), c.text(2))) c.addResult({s, {}});
+            }});
+    {
+      InputSpec in = objs("Edges or objects whose edges to copy", notEmpty);
+      in.acceptEdges = true;
+      add(r, {"DupEdge", {}, "Copy edges as curves", "Surfaces", Persona::All, {in},
+              [](CommandContext& c) {
+                for (auto& s : c.shapes(0))
+                  for (auto& e : srf::dupEdges(s)) c.addResult({e, {}});
+              }});
+    }
+    add(r, {"DupBorder", {}, "Copy the open border of surfaces and polysurfaces as curves", "Surfaces", Persona::All,
+            {srfIn("Surfaces or polysurfaces")},
+            [](CommandContext& c) {
+              for (auto& s : c.shapes(0))
+                for (auto& w : srf::dupBorder(s)) c.addResult({w, {}});
+            }});
+    auto inPlace = [](const char* name, const char* help, std::function<TopoDS_Shape(const TopoDS_Shape&)> op) {
+      return CommandDef{name, {}, help, "Surfaces", Persona::All,
+                        {objs("Surfaces", [](const Object& o) { return o.kind() == GeomKind::Surface; })},
+                        [op](CommandContext& c) {
+                          for (auto id : c.objects(0)) {
+                            Object o = *c.doc().get(id);
+                            o.shape = op(o.shape);
+                            o.names = nameFresh(o.shape, nextTag("edit"));
+                            c.doc().replace(id, o);
+                            c.created.push_back(id);
+                          }
+                        }};
+    };
+    add(r, inPlace("Untrim", "Remove every trim of a surface (back to its full underlying surface)", srf::untrim));
+    add(r, inPlace("ShrinkTrimmedSrf", "Shrink a trimmed surface's underlying surface to its trims", srf::shrinkTrimmedSrf));
+    {
+      auto f = inPlace("Flip", "Reverse the normal direction of surfaces", srf::flip);
+      f.inputs[0].filter = hasFaces;
+      add(r, f);
+    }
+    add(r, {"ExtendSrf", {}, "Lengthen a surface past the edge nearest a point (removes trims)", "Surface",
+            Persona::All, {pt("Point near the edge to extend"), num("Extension length", "50")},
+            [](CommandContext& c) {
+              auto pv = geom::point(c.point(0)).shape;
+              ObjectId best = kNoObject;
+              double bd = 1e300;
+              for (auto id : c.doc().objectIds()) {
+                auto o = c.doc().get(id);
+                if (!o || o->kind() != GeomKind::Surface || !c.doc().isVisible(*o)) continue;
+                double dd = geom::distance(o->shape, pv);
+                if (dd < bd) bd = dd, best = id;
+              }
+              if (best == kNoObject) throw GeometryError("no surface near that point");
+              Object o = *c.doc().get(best);
+              o.shape = srf::extendSrf(o.shape, c.point(0), c.number(1));
+              o.names = nameFresh(o.shape, nextTag("extend"));
+              c.doc().replace(best, o);
+              c.created.push_back(best);
+            }});
+    add(r, {"Contour", {}, "Section curves through objects at even spacing", "Surfaces", Persona::All,
+            {objs("Objects to contour"), pt("Contour plane base point"), pt("Direction perpendicular to the planes"),
+             num("Distance between contours", "10")},
+            [](CommandContext& c) {
+              for (auto& s : c.shapes(0))
+                for (auto& sec : srf::contour(s, c.point(1), c.point(2) - c.point(1), c.number(3))) c.addResult({sec, {}});
+            }});
+  }
 
   // ---------------------------------------------------------------- BIM elements and levels
   add(r, {"AddLevel", {"NewLevel"}, "Add or move a building level (storey) at an elevation", "BIM", Persona::All,
