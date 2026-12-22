@@ -14,6 +14,7 @@ struct Frame {
   shadow    : vec4<f32>,  // x: on, y: shadow map texel (mm)
   clip      : array<vec4<f32>, 4>,  // clipping planes: xyz normal, w its offset from the camera target
   clipInfo  : vec4<f32>,  // x: how many clipping planes
+  screen    : vec4<f32>,  // x, y: picture size in pixels, z: depth step that lifts wide lines off faces
 };
 struct Obj {
   offset    : vec4<f32>,  // object local origin minus camera target (mm)
@@ -23,6 +24,12 @@ struct Obj {
   color2    : vec4<f32>,  // Rendered: pattern colour
   mat       : vec4<f32>,  // Rendered: metallic, roughness, pattern, pattern size (mm)
   tex       : vec4<f32>,  // Rendered: x 1 with an image texture, y its repeat (mm)
+  line      : vec4<f32>,  // edges: x width (px), y entries in the dash pattern, z model mm per pattern mm, w pattern length
+  dash      : array<vec4<f32>, 2>,   // dash, gap, dash, gap ... (pattern mm)
+  hatchU    : vec4<f32>,  // cut faces: x axis of the hatch and its start (mm, from the camera target)
+  hatchV    : vec4<f32>,  // likewise y
+  hatchInfo : vec4<f32>,  // x: lines, y: model mm per pattern mm, z: half a line's width (px), w: 1 = no fill behind
+  hatch     : array<vec4<f32>, 12>,  // two per line: cos, sin, base x, base y; offset x, offset y, dash, gap
 };
 @group(0) @binding(0) var<uniform> frame : Frame;
 @group(1) @binding(0) var<uniform> obj : Obj;
@@ -41,6 +48,7 @@ struct MeshOut {
 fn isClipped(rel : vec3<f32>) -> bool {
   let n = u32(frame.clipInfo.x);
   for (var k = 0u; k < n; k = k + 1u) {
+    if (k + 1u == obj.ids.y) { continue; }   // a cut face lies on its own plane
     if (dot(frame.clip[k].xyz, rel) > frame.clip[k].w + 0.001) { return true; }
   }
   return false;
@@ -62,6 +70,7 @@ fn isClipped(rel : vec3<f32>) -> bool {
 
 @fragment fn fs_mesh(i : MeshOut, @builtin(front_facing) front : bool) -> @location(0) vec4<f32> {
   if (isClipped(i.rel)) { discard; }
+  if (frame.params.y > 1.5) { return obj.color; }   // hidden-line views: faces only cover what is behind
   // How fast the normal turns per mm across the screen: a curvature estimate (1 / radius) for analysis.
   let curv = max(length(dpdx(i.normal)) / max(length(dpdx(i.world)), 1e-6),
                  length(dpdy(i.normal)) / max(length(dpdy(i.world)), 1e-6));
@@ -309,6 +318,118 @@ struct LineOut {
 
 @fragment fn fs_edge(i : LineOut) -> @location(0) vec4<f32> {
   if (isClipped(i.rel)) { discard; }
+  return obj.edgeColor;
+}
+
+// A cut face: its fill, then the hatch lines worked out per pixel so they stay sharp at any zoom.
+@fragment fn fs_cap(i : MeshOut) -> @location(0) vec4<f32> {
+  if (isClipped(i.rel)) { discard; }
+  let uv = vec2<f32>(dot(i.rel, obj.hatchU.xyz) - obj.hatchU.w, dot(i.rel, obj.hatchV.xyz) - obj.hatchV.w);
+  let mmpx = max(max(length(dpdx(uv)), length(dpdy(uv))), 1e-9);
+  let scale = max(obj.hatchInfo.y, 1e-9);
+  let pxPer = scale / mmpx;     // pixels for one mm of pattern
+  let p = uv / scale;
+  let half = max(obj.hatchInfo.z, 0.5);
+  var ink = 0.0;
+  let n = u32(obj.hatchInfo.x);
+  for (var k = 0u; k < n; k = k + 1u) {
+    let a = obj.hatch[2u * k];
+    let b = obj.hatch[2u * k + 1u];
+    let q = p - a.zw;
+    let x = q.x * a.x + q.y * a.y;
+    let y = -q.x * a.y + q.y * a.x;
+    let row = round(y / b.y);
+    let d = abs(y - row * b.y) * pxPer;
+    var cover = clamp(half + 0.5 - d, 0.0, 1.0);
+    let gapPx = abs(b.y) * pxPer;
+    // Lines closer than the screen can show blend into an even tone.
+    cover = mix(clamp(2.0 * half / max(gapPx, 1e-6), 0.0, 1.0), cover, clamp((gapPx - 2.0) / 2.0, 0.0, 1.0));
+    let period = b.z + b.w;
+    if (b.w > 0.0) {
+      let t = fract((x - row * b.x) / period) * period;
+      if (t > b.z) { cover = 0.0; }
+    }
+    ink = max(ink, cover);
+  }
+  if (obj.hatchInfo.w > 0.5) {
+    if (ink < 0.02) { discard; }
+    return vec4<f32>(obj.color2.rgb, ink);
+  }
+  return vec4<f32>(mix(obj.color.rgb, obj.color2.rgb, ink), 1.0);
+}
+
+struct WideOut {
+  @builtin(position) pos : vec4<f32>,
+  @location(0) @interpolate(flat) edge : u32,
+  @location(1) rel : vec3<f32>,
+  @location(2) along : f32,
+};
+
+// One edge segment as two triangles, `line.x` pixels wide.
+@vertex fn vs_wide(@builtin(vertex_index) vi : u32, @location(0) a : vec3<f32>, @location(1) ea : u32,
+                   @location(2) b : vec3<f32>, @location(3) len : vec2<f32>) -> WideOut {
+  var pa = frame.viewProj * vec4<f32>(a + obj.offset.xyz, 1.0);
+  var pb = frame.viewProj * vec4<f32>(b + obj.offset.xyz, 1.0);
+  var ra = a + obj.offset.xyz;
+  var rb = b + obj.offset.xyz;
+  var la = len.x;
+  var lb = len.y;
+  // Keep both ends in front of the eye.
+  let eps = 1e-4;
+  if (pa.w < eps && pb.w >= eps) {
+    let t = (eps - pa.w) / (pb.w - pa.w);
+    pa = mix(pa, pb, t); ra = mix(ra, rb, t); la = mix(la, lb, t);
+  } else if (pb.w < eps && pa.w >= eps) {
+    let t = (eps - pb.w) / (pa.w - pb.w);
+    pb = mix(pb, pa, t); rb = mix(rb, ra, t); lb = mix(lb, la, t);
+  }
+  let half = obj.line.x * 0.5;
+  let sa = pa.xy / max(pa.w, eps) * frame.screen.xy * 0.5;
+  let sb = pb.xy / max(pb.w, eps) * frame.screen.xy * 0.5;
+  var dir = sb - sa;
+  let l = length(dir);
+  if (l > 1e-6) { dir = dir / l; } else { dir = vec2<f32>(1.0, 0.0); }
+  let nrm = vec2<f32>(-dir.y, dir.x);
+  let atB = vi == 1u || vi == 2u || vi == 4u;
+  let up = vi == 2u || vi == 4u || vi == 5u;
+  var o : WideOut;
+  var p = select(pa, pb, atB);
+  // Square ends reach half a width further, so corners of thick lines close up.
+  var ext = 0.0;
+  if (obj.line.y < 0.5 && obj.line.x > 1.5) { ext = half; }
+  let off = dir * select(-ext, ext, atB) + nrm * select(-half, half, up);
+  p = vec4<f32>(p.xy + off / (frame.screen.xy * 0.5) * p.w, p.z + frame.screen.z * p.w, p.w);
+  o.pos = p;
+  o.edge = ea;
+  o.rel = select(ra, rb, atB);
+  o.along = select(la, lb, atB);
+  if (pa.w < eps && pb.w < eps) { o.pos = vec4<f32>(2.0, 2.0, 0.0, 1.0); }
+  return o;
+}
+
+fn dashEntry(k : u32) -> f32 { return obj.dash[k / 4u][k % 4u]; }
+
+@fragment fn fs_wide(i : WideOut) -> @location(0) vec4<f32> {
+  if (isClipped(i.rel)) { discard; }
+  let n = u32(obj.line.y);
+  if (n > 1u) {
+    let mm = i.along / max(obj.line.z, 1e-9);
+    let step = max(abs(dpdx(mm)) + abs(dpdy(mm)), 1e-9);   // pattern mm per pixel
+    // Patterns too fine to show are drawn as a solid, lighter line.
+    if (obj.line.w / step < 4.0) { return vec4<f32>(obj.edgeColor.rgb, 0.55); }
+    let t = fract(mm / obj.line.w) * obj.line.w;
+    var at = 0.0;
+    var on = false;
+    for (var k = 0u; k < n; k = k + 1u) {
+      let e = dashEntry(k);
+      if (k % 2u == 0u) {
+        let dot = max(e, max(obj.line.x, 1.5) * step);   // a dot is as long as the line is wide
+        if (t >= at && t < at + dot) { on = true; }
+      }
+      at = at + e;
+    }
+    if (!on) { discard; }
+  }
   return obj.edgeColor;
 }
 

@@ -186,7 +186,7 @@ IfcReport exportIfc(const Document& doc, const std::string& path, const std::vec
   std::vector<ObjectPtr> objs;
   if (ids.empty()) {
     for (auto& [id, o] : doc.state().objects)
-      if (doc.isVisible(*o) && exportable(*o)) objs.push_back(o);
+      if (doc.isVisible(*o, {}) && exportable(*o)) objs.push_back(o);
   } else {
     for (auto id : ids)
       if (auto o = doc.get(id); o && exportable(*o)) objs.push_back(o);

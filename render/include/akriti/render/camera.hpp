@@ -31,6 +31,7 @@ struct Camera {
   double fovYDeg = 35;
   double orthoHeight = 500; // mm of model visible top to bottom in parallel views
   double sceneRadius = 1000;
+  double rollDeg = 0;       // the picture turned about the line of sight (RotateView in a detail)
   bool parallel = false;    // a freely turned view drawn without perspective (isometric and the like)
 
   bool perspective() const { return kind == ViewKind::Perspective && !parallel; }
@@ -48,6 +49,12 @@ struct Camera {
 
   // View-projection relative to `target` (positions must be sent as p - target).
   Mat4 viewProjection(double aspect) const;
+  // Draw only a part of the picture, as fractions of its width and height from the top left:
+  // a detail zoomed far in is drawn at full sharpness without a huge texture.
+  struct Crop {
+    double x0 = 0, y0 = 0, x1 = 1, y1 = 1;
+  };
+  std::optional<Crop> crop;
   // Pixel (0..w, 0..h, y down) to a ray in model space.
   Ray rayAt(double px, double py, double w, double h) const;
   // Model mm per screen pixel at the target, for pick tolerances and snap radii.
@@ -61,6 +68,10 @@ struct Camera {
   void zoomAt(double factor, double px, double py, double w, double h);
   void zoomExtents(const BBox& box, double aspect);
   void setView(ViewKind k);
+
+ private:
+  Vec3 plainUp() const;
+  Mat4 wholeProjection(double aspect) const;
 };
 
 // Where a ray meets a plane; false if parallel.

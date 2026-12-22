@@ -99,6 +99,13 @@ Vec3 Camera::forward() const {
 }
 
 Vec3 Camera::up() const {
+  Vec3 u = plainUp();
+  if (rollDeg == 0) return u;
+  Vec3 r = forward().cross(u).normalized();
+  return (u * std::cos(rad(rollDeg)) + r * std::sin(rad(rollDeg))).normalized();
+}
+
+Vec3 Camera::plainUp() const {
   switch (kind) {
     case ViewKind::Top: return {0, 1, 0};
     case ViewKind::Bottom: return {0, -1, 0};
@@ -126,6 +133,16 @@ Plane Camera::cplane() const {
 }
 
 Mat4 Camera::viewProjection(double aspect) const {
+  if (!crop) return wholeProjection(aspect);
+  double w = std::max(crop->x1 - crop->x0, 1e-9), h = std::max(crop->y1 - crop->y0, 1e-9);
+  Mat4 c{};
+  c[0] = float(1 / w), c[5] = float(1 / h), c[10] = c[15] = 1;
+  c[12] = float((1 - crop->x0 - crop->x1) / w);
+  c[13] = float((crop->y0 + crop->y1 - 1) / h);
+  return mul(c, wholeProjection(aspect));
+}
+
+Mat4 Camera::wholeProjection(double aspect) const {
   Vec3 f = forward();
   double R = std::max(sceneRadius, 1e-3);
   if (perspective()) {

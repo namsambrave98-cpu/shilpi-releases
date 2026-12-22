@@ -1640,6 +1640,8 @@ void registerBuiltinCommands(CommandRegistry& r) {
   registerNurbsCommands(r);
   registerTransformCommands(r);
   registerArrayCommands(r);
+  registerLayerCommands(r);
+  registerLayoutCommands(r);
 }
 
 }  // namespace ak

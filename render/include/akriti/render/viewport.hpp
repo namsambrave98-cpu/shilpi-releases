@@ -30,6 +30,19 @@ struct DisplayOptions {
   bool groundPlane = true;           // Rendered: a ground under the model that takes shadows
   float curvatureRed = 0.02f;         // CurvatureAnalysis: 1 / the radius drawn red (mm)
   int analysis = 0;                  // surface analysis in shaded views: 0 none, 1 zebra stripes, 2 environment map
+  // Where the view looks from: the model, a layout's page, or the model through a detail.
+  // Layers and objects are shown, coloured and cut as they are there.
+  ViewContext view;
+  bool hiddenLine = false;           // faces in the background colour, so only edges in front show
+  bool hiddenDashed = false;         // with hiddenLine: edges behind faces are drawn dashed
+  bool printDisplay = false;         // print colours and widths instead of display ones
+  float pixelsPerMm = 8;             // print display: pixels for one mm of pen
+  bool linetypes = true;             // draw dashes
+  double patternScale = 1;           // model mm for one mm of linetype pattern
+  double hatchScale = 1;             // model mm for one mm of hatch pattern
+  bool sections = true;              // fill and outline what clipping planes cut
+  bool grayscale = false;            // print display in black and white
+  bool transparent = false;          // no background, to lay over something else
   std::array<float, 4> background{0.78f, 0.79f, 0.80f, 1.0f};
   Color selection{240, 170, 20};
   Color edgeColor{20, 20, 24};
@@ -63,19 +76,32 @@ class SceneCache {
     WGPUBuffer vertices = nullptr;   // pos3 normal3 face1 (28 bytes)
     WGPUBuffer indices = nullptr;
     WGPUBuffer edges = nullptr;      // pos3 edge1 (16 bytes)
+    WGPUBuffer lengths = nullptr;    // per segment: distance along the curve at both ends, for dashes
     std::uint32_t indexCount = 0;
     std::uint32_t edgeVertexCount = 0;
     std::uint32_t pointCount = 0;    // point objects are drawn as small crosses
   };
   const std::map<ObjectId, Entry>& entries() const { return entries_; }
   std::shared_ptr<const DisplayMesh> mesh(ObjectId id) const;
+  // The cut faces and outlines to be seen from a view, one entry per object and clipping plane.
+  struct Cap {
+    ObjectId object = 0;
+    ObjectId plane = 0;
+    int planeIndex = 0;
+    Plane frame;
+    const Entry* entry = nullptr;
+  };
+  std::vector<Cap> caps(const Document& doc, const ViewContext& view);
   std::uint64_t triangleCount() const;
   double lastSyncMs() const { return lastSyncMs_; }
 
  private:
   void release(Entry& e);
+  void upload(Entry& e, std::shared_ptr<const DisplayMesh> m, bool wholeCurves);
   Gpu& gpu_;
   std::map<ObjectId, Entry> entries_;
+  std::map<std::pair<const void*, const void*>, Entry> capEntries_;  // by the region's and outline's own data
+  std::vector<TopoDS_Shape> capShapes_;
   double lastSyncMs_ = 0;
 };
 
@@ -111,9 +137,13 @@ class ViewportRenderer {
   void createTargets();
   void releaseTargets();
   void writeObjectUniforms(const Document& doc, const Camera& cam, const DisplayOptions& opt,
-                           std::vector<ObjectId>& order);
+                           std::vector<ObjectId>& order, bool pick = false);
   void drawScene(WGPURenderPassEncoder pass, const std::vector<ObjectId>& order, bool pickPass, const DisplayOptions& opt);
   void renderIds(const Document& doc, const Camera& cam);
+  // Edges as strips of triangles: any width, dashed. `hidden` draws what lies behind faces.
+  void drawWide(WGPURenderPassEncoder pass, const SceneCache::Entry& e, std::size_t slot, bool hidden);
+  ViewContext pickView_;                       // what the last render looked at, for picking
+  bool pickSections_ = true;
   std::vector<std::uint32_t> readIds(int x0, int y0, int w, int h);
   void gridLines(const Camera& cam, const DisplayOptions& opt, std::vector<float>& out) const;
 
@@ -156,6 +186,19 @@ class ViewportRenderer {
   WGPUBindGroup textureGroup(const std::string& path);
   std::vector<bool> ghost_;  // per draw slot: a hidden object drawn as edges for picking
   bool lastShowHidden_ = false;
+  struct SlotLine {
+    float width = 1;          // pixels
+    bool wide = false;        // needs drawWide
+    bool draw = true;
+  };
+  std::vector<SlotLine> lines_;                // per draw slot
+  struct CapSlot {
+    const SceneCache::Entry* entry;
+    std::size_t slot;
+    bool fill, outline;
+  };
+  std::vector<CapSlot> capSlots_;
+  WGPURenderPipeline capPipe_ = nullptr, wideEdgePipe_ = nullptr, wideHiddenPipe_ = nullptr;
   std::vector<bool> glass_;  // per draw slot: drawn after the opaque faces with blending
   WGPURenderPipeline meshPipe_ = nullptr, meshXrayPipe_ = nullptr, edgePipe_ = nullptr, overlayPipe_ = nullptr,
                      overlayTopPipe_ = nullptr, meshPickPipe_ = nullptr, edgePickPipe_ = nullptr;

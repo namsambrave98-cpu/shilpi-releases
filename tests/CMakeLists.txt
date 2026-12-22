@@ -21,6 +21,7 @@ add_executable(akriti_tests
   test_nurbs.cpp
   test_transforms.cpp
   test_flows.cpp
+  test_layers.cpp
   test_draft_geom.cpp
   test_draft_commands.cpp
   test_draft_more.cpp test_draft_extra.cpp test_draft_lisp.cpp

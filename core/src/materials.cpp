@@ -76,6 +76,12 @@ const RenderMaterial* materialOf(const Object& o) {
   return nullptr;
 }
 
+const RenderMaterial* materialOf(const Document& doc, const Object& o) {
+  if (auto* m = materialOf(o)) return m;
+  auto* l = doc.layer(o.layer);
+  return l && !l->material.empty() ? findMaterial(l->material) : nullptr;
+}
+
 std::optional<TextureMap> textureOf(const Object& o) {
   auto it = o.userText.find(kTextureKey);
   if (it == o.userText.end()) return std::nullopt;
