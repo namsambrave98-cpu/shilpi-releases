@@ -2,6 +2,7 @@
 // already know (Box, ExtrudeCrv, BooleanDifference, FilletEdge ...) because
 // typed commands are muscle memory; the implementation is Akriti's own.
 #include <akriti/commands.hpp>
+#include <akriti/bim.hpp>
 #include <akriti/drafting.hpp>
 #include <akriti/geometry.hpp>
 #include <akriti/io.hpp>
@@ -777,6 +778,83 @@ void registerBuiltinCommands(CommandRegistry& r) {
           false});
 
 
+
+  // ---------------------------------------------------------------- BIM elements and levels
+  add(r, {"AddLevel", {"NewLevel"}, "Add or move a building level (storey) at an elevation", "BIM", Persona::All,
+          {text("Level name", "First floor"), num("Elevation in mm", "3000")},
+          [](CommandContext& c) {
+            bim::setLevel(c.doc(), c.text(0), c.number(1));
+            bim::setCurrentLevel(c.doc(), c.text(0));
+          }});
+  add(r, {"CurrentLevel", {"SetLevel"}, "Choose the level new walls, slabs and columns go on", "BIM", Persona::All,
+          {text("Level name", "Ground floor")},
+          [](CommandContext& c) { bim::setCurrentLevel(c.doc(), c.text(0)); }});
+  auto bimResult = [](CommandContext& c, const NamedShape& s, const std::string& cls, const std::string& name) {
+    ObjectId id = c.addResult(s, name);
+    Object o = *c.doc().get(id);
+    BimComponent b;
+    b.ifcClass = cls;
+    b.level = bim::currentLevel(c.doc());
+    o.bim = b;
+    c.doc().replace(id, o);
+    return id;
+  };
+  add(r, {"Wall", {}, "Wall along points: thickness centred on the line, from the current level up", "BIM", Persona::All,
+          {pts("Next point along the wall", 2), num("Thickness", "230"), num("Height", "3000")},
+          [bimResult](CommandContext& c) {
+            auto p = c.points(0);
+            double t = c.number(1), h = c.number(2);
+            if (t <= 0 || h <= 0) throw GeometryError("thickness and height must be positive");
+            double z0 = bim::elevationOf(c.doc(), bim::currentLevel(c.doc()));
+            Vec3 up = c.cplane().normal();
+            std::vector<NamedShape> parts;
+            for (std::size_t i = 1; i < p.size(); ++i) {
+              Vec3 a = p[i - 1] + up * z0, b = p[i] + up * z0;
+              Vec3 d = (b - a);
+              double len = d.length();
+              if (len < 1e-9) continue;
+              d = d / len;
+              // Lengthen inner joints by half the thickness so corners close.
+              double e0 = i > 1 ? t / 2 : 0, e1 = i + 1 < p.size() ? t / 2 : 0;
+              Plane pl;
+              pl.xAxis = d;
+              pl.yAxis = up.cross(d).normalized();
+              pl.origin = a - d * e0 - pl.yAxis * (t / 2);
+              parts.push_back(geom::boxOnPlane(pl, pl.origin, len + e0 + e1, t, h));
+            }
+            if (parts.empty()) throw GeometryError("the wall needs two different points");
+            NamedShape wall = parts.size() == 1 ? parts[0] : geom::booleanUnion(parts);
+            bimResult(c, wall, "IfcWall", "Wall");
+          }});
+  add(r, {"Slab", {"Floor"}, "Slab from a closed curve, going down from the current level", "BIM", Persona::All,
+          {obj1("Closed outline", isClosedCurveObj), num("Thickness", "150")},
+          [bimResult](CommandContext& c) {
+            double z0 = bim::elevationOf(c.doc(), bim::currentLevel(c.doc()));
+            auto face = geom::planarSurface({c.doc().get(c.object(0))->shape});
+            BBox b = geom::boundingBox(face.shape);
+            Vec3 lift{0, 0, z0 - b.min.z};
+            auto placed = geom::move(face, lift);
+            bimResult(c, geom::extrude(placed, {0, 0, -c.number(1)}, true), "IfcSlab", "Slab");
+          }});
+  add(r, {"Column", {}, "Rectangular column centred on a point, from the current level up", "BIM", Persona::All,
+          {pt("Centre of column"), num("Width", "300"), num("Depth", "300"), num("Height", "3000")},
+          [bimResult](CommandContext& c) {
+            double z0 = bim::elevationOf(c.doc(), bim::currentLevel(c.doc()));
+            double w = c.number(1), d = c.number(2), h = c.number(3);
+            Vec3 p = c.point(0);
+            bimResult(c, geom::box({p.x - w / 2, p.y - d / 2, p.z + z0}, {p.x + w / 2, p.y + d / 2, p.z + z0 + h}), "IfcColumn",
+                      "Column");
+          }});
+  add(r, {"ExportIFC", {"IFC"}, "Write the model as an IFC4 file for other BIM software", "BIM", Persona::All,
+          {text("IFC file name", "model.ifc")},
+          [](CommandContext& c) {
+            std::vector<ObjectId> ids(c.doc().selection().begin(), c.doc().selection().end());
+            auto rep = bim::exportIfc(c.doc(), c.text(0), ids);
+            c.resultMessage = "Wrote " + c.text(0) + ": " + std::to_string(rep.elements) + " elements on " +
+                              std::to_string(rep.storeys) + " storeys";
+          },
+          false});
+
   // ---------------------------------------------------------------- sheets
   {
     InputSpec paper = choice("Paper size", sheets::paperNames(), "A3");
@@ -985,9 +1063,7 @@ void registerBuiltinCommands(CommandRegistry& r) {
   add(r, {"IfcClass", {"BimType"}, "Give objects an IFC building element class", "BIM", Persona::Bim,
           {objs("Objects to classify"),
            choice("IFC class",
-                  {"IfcWall", "IfcSlab", "IfcColumn", "IfcBeam", "IfcDoor", "IfcWindow", "IfcRoof", "IfcStair",
-                   "IfcRailing", "IfcFurniture", "IfcPipeSegment", "IfcDuctSegment", "IfcPlate", "IfcMember",
-                   "IfcBuildingElementProxy"},
+                  bim::ifcClasses(),
                   "IfcBuildingElementProxy")},
           [](CommandContext& c) {
             for (auto id : c.objects(0)) {

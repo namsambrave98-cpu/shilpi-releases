@@ -9,6 +9,7 @@ add_library(akriti_core
   src/geometry.cpp
   src/drafting.cpp
   src/sheets.cpp
+  src/bim.cpp
   src/tessellate.cpp
   src/commands.cpp
   src/builtin_commands.cpp

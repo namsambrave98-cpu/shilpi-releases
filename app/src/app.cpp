@@ -65,7 +65,9 @@ const std::vector<std::pair<const char*, std::vector<Tool>>>& toolsFor(Persona p
   static const std::vector<std::pair<const char*, std::vector<Tool>>> bim = {
       {"Classify", {{"IFC class", "IfcClass"}, {"Level", "Level"}, {"Material", "Material"}, {"User text", "SetUserText"}}},
       {"Quantities", {{"Schedule", "Schedule"}, {"Volume", "Volume"}, {"Area", "Area"}}},
-      {"Build", {{"Box (wall)", "Box"}, {"Extrude", "ExtrudeCrv"}, {"Plan cut", "SectionZ"}, {"Split", "SplitByPlane"}}}};
+      {"Build", {{"Wall", "Wall"}, {"Slab", "Slab"}, {"Column", "Column"}, {"Extrude", "ExtrudeCrv"},
+                 {"Plan cut", "SectionZ"}, {"Split", "SplitByPlane"}}},
+      {"Levels", {{"Add level", "AddLevel"}, {"Current level", "CurrentLevel"}, {"Export IFC", "ExportIFC"}}}};
   switch (p) {
     case Persona::Draft: return draft;
     case Persona::Bim: return bim;
