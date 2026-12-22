@@ -559,9 +559,9 @@ bool App::viewCommand(const std::string& line) {
     return true;
   }
   if (h == "paste") return pasteFromClipboard(), true;
-  if (h == "properties" || h == "layer") {
+  if (h == "properties") {
     rightBar_ = true;
-    showSideTab_ = h == "properties" ? 0 : 1;
+    showSideTab_ = 0;
     return true;
   }
   if (h == "keyboardshortcuts") return showKeys_ = true, true;

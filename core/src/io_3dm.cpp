@@ -12,6 +12,7 @@
 
 #if AKRITI_HAVE_3DM
 
+#include "io_3dm_plot.hpp"
 #include "opennurbs_public.h"
 
 #include <BSplCLib.hxx>
@@ -944,29 +945,8 @@ static ImportReport importModel(Document& doc, const ONX_Model& model) {
   double tol = model.m_settings.m_ModelUnitsAndTolerances.m_absolute_tolerance * scale;
 
   Transaction tx(doc, "Import 3dm");
-  std::map<int, LayerId> layerMap;
-  ONX_ModelComponentIterator lit(model, ON_ModelComponent::Type::Layer);
-  for (const ON_ModelComponent* mc = lit.FirstComponent(); mc; mc = lit.NextComponent()) {
-    const ON_Layer* l = ON_Layer::Cast(mc);
-    if (!l) continue;
-    ON_Color c = l->Color();
-    std::string name = utf8(l->Name());
-    // Rhino nests layers; keep the full path so names stay unique.
-    ON_UUID parent = l->ParentLayerId();
-    while (ON_UuidIsNotNil(parent)) {
-      const ON_Layer* p = ON_Layer::Cast(model.ComponentFromId(ON_ModelComponent::Type::Layer, parent).ModelComponent());
-      if (!p) break;
-      name = utf8(p->Name()) + "::" + name;
-      parent = p->ParentLayerId();
-    }
-    LayerId id = doc.addLayer(name, Color{(std::uint8_t)c.Red(), (std::uint8_t)c.Green(), (std::uint8_t)c.Blue(), 255});
-    Layer lay = *doc.layer(id);
-    lay.visible = l->IsVisible();
-    lay.locked = l->IsLocked();
-    doc.setLayer(lay);
-    layerMap[l->Index()] = id;
-    rep.layers++;
-  }
+  plot3dm::Reader plot(model, doc, scale);  // layers, linetypes, section styles and pages
+  rep.layers = plot.layers();
 
   std::map<int, std::string> groupNames;
   {
@@ -984,6 +964,11 @@ static ImportReport importModel(Document& doc, const ONX_Model& model) {
     const ON_Geometry* g = mg->Geometry(nullptr);
     const ON_3dmObjectAttributes* a = mg->Attributes(nullptr);
     if (!g) continue;
+    if (plot.object(*g, a)) {  // details and clipping planes
+      rep.objects++;
+      continue;
+    }
+    const double scale = plot.scaleOf(a);  // page units on layouts
     TopoDS_Shape shape;
     int problems = 0;
     try {
@@ -1016,8 +1001,7 @@ static ImportReport importModel(Document& doc, const ONX_Model& model) {
     o.names = nameFresh(shape, nextTag("3dm"));
     if (a) {
       o.name = utf8(a->m_name);
-      auto lm = layerMap.find(a->m_layer_index);
-      o.layer = lm != layerMap.end() ? lm->second : doc.state().currentLayer;
+      plot.attributes(*a, o);
       if (a->ColorSource() == ON::color_from_object)
         o.color = Color{(std::uint8_t)a->m_color.Red(), (std::uint8_t)a->m_color.Green(), (std::uint8_t)a->m_color.Blue(), 255};
       ON_ClassArray<ON_UserString> us;
@@ -1030,9 +1014,10 @@ static ImportReport importModel(Document& doc, const ONX_Model& model) {
       if (a->Mode() == ON::hidden_object) o.hidden = 1;
       else if (a->Mode() == ON::locked_object) o.locked = 1;
     }
-    doc.add(std::move(o));
+    plot.added(a, doc.add(std::move(o)));
     rep.objects++;
   }
+  plot.finish();
   if (rep.skipped) rep.warnings.push_back(std::to_string(rep.skipped) + " object(s) of types Akriti does not read yet (meshes, SubD, annotations) were skipped");
   return rep;
 }
@@ -1062,17 +1047,7 @@ static void fillModel(ONX_Model& model, const Document& doc, const ExportOptions
   model.m_properties.m_Application.m_application_name = L"Akriti";
   model.m_properties.m_Application.m_application_details = L"Open-source CAD (OpenCASCADE + openNURBS)";
 
-  std::map<LayerId, int> layerIndex;
-  for (auto& l : doc.state().layers) {
-    ON_Layer layer;
-    layer.SetName(wide(l.name).Array());
-    layer.SetColor(ON_Color(l.color.r, l.color.g, l.color.b));
-    layer.SetVisible(l.visible);
-    layer.SetLocked(l.locked);
-    auto ref = model.AddModelComponent(layer, true);
-    const ON_Layer* added = ON_Layer::Cast(ref.ModelComponent());
-    if (added) layerIndex[l.id] = added->Index();
-  }
+  const plot3dm::Writer plot(model, doc, !opt.selectedOnly);  // layers, linetypes, section styles and pages
 
   std::map<std::string, int> groupIndex;
   for (auto& [id, o] : doc.state().objects)
@@ -1086,9 +1061,11 @@ static void fillModel(ONX_Model& model, const Document& doc, const ExportOptions
 
   int written = 0;
   std::string problems;
-  for (auto& o : exportObjects(doc, opt)) {
-    ON_Object* geom = nullptr;
-    switch (o->kind()) {
+  auto objects = exportObjects(doc, opt);
+  for (auto& o : plot.pageObjects()) objects.push_back(o);
+  for (auto& o : objects) {
+    ON_Object* geom = plot.geometry(*o);  // details and clipping planes
+    if (!geom) switch (o->kind()) {
       case GeomKind::Point: {
         TopExp_Explorer e(o->shape, TopAbs_VERTEX);
         gp_Pnt p = BRep_Tool::Pnt(TopoDS::Vertex(e.Current()));
@@ -1121,7 +1098,7 @@ static void fillModel(ONX_Model& model, const Document& doc, const ExportOptions
     }
     if (!geom) continue;
     auto* attr = new ON_3dmObjectAttributes();
-    attr->m_layer_index = layerIndex.count(o->layer) ? layerIndex[o->layer] : 0;
+    attr->m_layer_index = plot.layerIndex(o->layer);
     attr->m_name = wide(o->name);
     if (o->color) {
       attr->SetColorSource(ON::color_from_object);
@@ -1137,6 +1114,7 @@ static void fillModel(ONX_Model& model, const Document& doc, const ExportOptions
       if (!o->bim->level.empty()) attr->SetUserString(L"Level", wide(o->bim->level).Array());
       if (!o->bim->material.empty()) attr->SetUserString(L"Material", wide(o->bim->material).Array());
     }
+    plot.attributes(*o, *attr);
     model.AddManagedModelGeometryComponent(geom, attr);
     ++written;
   }

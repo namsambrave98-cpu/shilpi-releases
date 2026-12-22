@@ -1,3 +1,4 @@
+#include "plot_json.hpp"
 #include <akriti/geometry.hpp>
 #include <akriti/drafting.hpp>
 #include <akriti/bim.hpp>
@@ -132,7 +133,9 @@ std::vector<ObjectPtr> exportObjects(const Document& doc, const ExportOptions& o
   std::vector<ObjectPtr> out;
   for (auto& [id, o] : doc.state().objects) {
     if (opt.selectedOnly && !doc.selection().count(id)) continue;
-    if (opt.visibleOnly && !doc.isVisible(*o)) continue;
+    // The model only: what sits on layout pages prints with them (and .3dm writes it itself).
+    if (o->space != 0 || o->detail) continue;
+    if (opt.visibleOnly && !doc.isVisible(*o, {})) continue;
     out.push_back(o);
   }
   return out;
@@ -203,9 +206,8 @@ std::string toAkrString(const Document& doc) {
   j["absoluteTolerance"] = st.absoluteTolerance;
   j["currentLayer"] = st.currentLayer;
   j["notes"] = st.notes;
-  for (auto& l : st.layers)
-    j["layers"].push_back({{"id", l.id}, {"name", l.name}, {"color", l.color.toHex()}, {"visible", l.visible},
-                           {"locked", l.locked}});
+  for (auto& l : st.layers) j["layers"].push_back(plotjson::layer(l));
+  plotjson::writeState(j, st);
   j["objects"] = json::array();
   for (auto& [id, o] : st.objects) {
     json jo;
@@ -226,6 +228,7 @@ std::string toAkrString(const Document& doc) {
                        {"cplane", {p.origin.x, p.origin.y, p.origin.z, p.xAxis.x, p.xAxis.y, p.xAxis.z, p.yAxis.x, p.yAxis.y, p.yAxis.z}},
                        {"values", vals}};
     }
+    plotjson::writeObject(jo, *o);
     jo["faceNames"] = o->names.faces;
     if (o->drafting)
       jo["drafting"] = {{"linetype", o->drafting->linetype}, {"lineweight", o->drafting->lineweight},
@@ -252,16 +255,10 @@ void fromAkrString(Document& doc, const std::string& text) {
   json j = json::parse(text);
   if (j.value("format", "") != "akriti") throw std::runtime_error("not an Akriti document");
   Transaction tx(doc, "Open");
+  doc.setView({});
   doc.clear();
-  for (auto& jl : j.value("layers", json::array())) {
-    Layer l;
-    l.id = jl.value("id", 0u);
-    l.name = jl.value("name", "Layer");
-    l.color = Color::fromHex(jl.value("color", "#000000"));
-    l.visible = jl.value("visible", true);
-    l.locked = jl.value("locked", false);
-    doc.setLayer(l);
-  }
+  for (auto& jl : j.value("layers", json::array())) doc.setLayer(plotjson::layer(jl));
+  plotjson::readState(j, doc);
   std::string u = j.value("units", "mm");
   for (auto lu : {LengthUnit::Millimetre, LengthUnit::Centimetre, LengthUnit::Metre, LengthUnit::Inch, LengthUnit::Foot})
     if (u == unitName(lu)) doc.setUnits(lu);
@@ -295,6 +292,7 @@ void fromAkrString(Document& doc, const std::string& text) {
       }
       if (!h.command.empty() && h.group) o.history = h;
     }
+    plotjson::readObject(jo, o);
     o.names.faces = jo.value("faceNames", std::vector<std::string>{});
     if (jo.contains("drafting")) {
       DraftingComponent d;
@@ -323,6 +321,7 @@ void fromAkrString(Document& doc, const std::string& text) {
       for (auto& p : ja.value("points", json::array())) a.points.push_back(v3(p));
       a.text = ja.value("text", "<>");
       a.height = ja.value("height", 3.5);
+      a.measureScale = jo.value("measureScale", 1.0);
       if (ja.contains("plane")) {
         a.plane.origin = v3(ja["plane"]["origin"]);
         a.plane.xAxis = v3(ja["plane"]["x"]);
@@ -420,7 +419,7 @@ std::vector<Text2> texts2D(const Document& doc, const ExportOptions& opt) {
     t.angleDeg = std::atan2(a.textDir.y, a.textDir.x) * 180 / M_PI;
     t.height = a.height;
     t.text = a.display;
-    t.layer = doc.layer(o->layer) ? doc.layer(o->layer)->name : "0";
+    t.layer = doc.layer(o->layer) ? doc.layerPath(o->layer) : "0";
     t.color = doc.displayColor(*o);
     out.push_back(std::move(t));
   }
@@ -436,7 +435,7 @@ std::string replaceAll(std::string s, const std::string& a, const std::string& b
 std::vector<Seg2> flatten2D(const Document& doc, const ExportOptions& opt) {
   std::vector<Seg2> out;
   for (auto& o : exportObjects(doc, opt)) {
-    std::string layer = doc.layer(o->layer) ? doc.layer(o->layer)->name : "0";
+    std::string layer = doc.layer(o->layer) ? doc.layerPath(o->layer) : "0";
     std::string lt = o->drafting ? o->drafting->linetype : "ByLayer";
     Color col = doc.displayColor(*o);
     for (TopExp_Explorer e(o->shape, TopAbs_EDGE); e.More(); e.Next()) {
@@ -541,9 +540,9 @@ void exportDxf(const Document& doc, const std::string& path, const ExportOptions
   g(70, int(layers.size()));
   for (auto* l : layers) {
     g(0, "LAYER");
-    g(2, l->name);
+    g(2, doc.layerPath(l->id));
     g(70, 0);
-    g(62, l->visible ? aciColor(l->color) : -aciColor(l->color));
+    g(62, doc.layerLook(l->id, {}).visible ? aciColor(l->color) : -aciColor(l->color));
     g(6, "CONTINUOUS");
   }
   g(0, "ENDTAB");
