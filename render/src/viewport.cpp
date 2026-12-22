@@ -22,12 +22,16 @@ constexpr std::uint64_t kObjStride = 256;  // dynamic uniform offsets must be 25
 constexpr WGPUTextureFormat kColorFormat = WGPUTextureFormat_RGBA8Unorm;
 constexpr WGPUTextureFormat kDepthFormat = WGPUTextureFormat_Depth32Float;
 constexpr WGPUTextureFormat kIdFormat = WGPUTextureFormat_RG32Uint;
+constexpr std::uint32_t kShadowSize = 2048;
+const Vec3 kSunDir = Vec3{-0.45, -0.55, 0.70}.normalized();  // towards the sun; matches the shader
 
 struct FrameUniform {
   float viewProj[16];
   float viewDir[4];
   float params[4];
   float target[4];  // camera target in model mm: shaders add it back for world-fixed textures
+  float sunViewProj[16];  // target-relative model to shadow map clip space
+  float shadow[4];        // x: shadows on, y: shadow map texel size (mm)
 };
 struct ObjectUniform {
   float offset[4];
@@ -208,7 +212,16 @@ ViewportRenderer::~ViewportRenderer() {
   releaseIf(meshPickPipe_, wgpuRenderPipelineRelease);
   releaseIf(edgePickPipe_, wgpuRenderPipelineRelease);
   releaseIf(frameGroup_, wgpuBindGroupRelease);
+  releaseIf(shadowFrameGroup_, wgpuBindGroupRelease);
   releaseIf(objectGroup_, wgpuBindGroupRelease);
+  for (auto* p : {&shadowPipe_, &meshRenderPipe_, &meshGlassPipe_}) releaseIf(*p, wgpuRenderPipelineRelease);
+  releaseIf(shadowView_, wgpuTextureViewRelease);
+  releaseIf(dummyDepthView_, wgpuTextureViewRelease);
+  releaseIf(shadowTex_, wgpuTextureRelease);
+  releaseIf(dummyDepth_, wgpuTextureRelease);
+  releaseIf(shadowSampler_, wgpuSamplerRelease);
+  releaseIf(groundVerts_, wgpuBufferRelease);
+  releaseIf(groundIdx_, wgpuBufferRelease);
   releaseIf(pipelineLayout_, wgpuPipelineLayoutRelease);
   releaseIf(frameLayout_, wgpuBindGroupLayoutRelease);
   releaseIf(objectLayout_, wgpuBindGroupLayoutRelease);
@@ -225,10 +238,38 @@ void ViewportRenderer::createPipelines() {
     fe.visibility = WGPUShaderStage_Vertex | WGPUShaderStage_Fragment;
     fe.buffer.type = WGPUBufferBindingType_Uniform;
     fe.buffer.minBindingSize = sizeof(FrameUniform);
+    WGPUBindGroupLayoutEntry fes[3] = {fe, WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT, WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT};
+    fes[1].binding = 1;
+    fes[1].visibility = WGPUShaderStage_Fragment;
+    fes[1].texture.sampleType = WGPUTextureSampleType_Depth;
+    fes[1].texture.viewDimension = WGPUTextureViewDimension_2D;
+    fes[2].binding = 2;
+    fes[2].visibility = WGPUShaderStage_Fragment;
+    fes[2].sampler.type = WGPUSamplerBindingType_Comparison;
     WGPUBindGroupLayoutDescriptor fd = WGPU_BIND_GROUP_LAYOUT_DESCRIPTOR_INIT;
-    fd.entryCount = 1;
-    fd.entries = &fe;
+    fd.entryCount = 3;
+    fd.entries = fes;
     frameLayout_ = wgpuDeviceCreateBindGroupLayout(dev, &fd);
+
+    // Shadow map, a 1x1 stand-in for the shadow pass itself, and the comparison sampler.
+    auto depthTex = [&](std::uint32_t size, const char* label) {
+      WGPUTextureDescriptor td = WGPU_TEXTURE_DESCRIPTOR_INIT;
+      td.size = {size, size, 1};
+      td.format = kDepthFormat;
+      td.usage = WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_TextureBinding;
+      td.label = sv(label);
+      return wgpuDeviceCreateTexture(dev, &td);
+    };
+    shadowTex_ = depthTex(kShadowSize, "sun shadow map");
+    shadowView_ = wgpuTextureCreateView(shadowTex_, nullptr);
+    dummyDepth_ = depthTex(1, "no shadow");
+    dummyDepthView_ = wgpuTextureCreateView(dummyDepth_, nullptr);
+    WGPUSamplerDescriptor smd = WGPU_SAMPLER_DESCRIPTOR_INIT;
+    smd.compare = WGPUCompareFunction_LessEqual;
+    smd.magFilter = WGPUFilterMode_Linear;
+    smd.minFilter = WGPUFilterMode_Linear;
+    smd.addressModeU = smd.addressModeV = WGPUAddressMode_ClampToEdge;
+    shadowSampler_ = wgpuDeviceCreateSampler(dev, &smd);
 
     WGPUBindGroupLayoutEntry oe = fe;
     oe.buffer.hasDynamicOffset = true;
@@ -244,18 +285,26 @@ void ViewportRenderer::createPipelines() {
     pd.bindGroupLayouts = layouts;
     pipelineLayout_ = wgpuDeviceCreatePipelineLayout(dev, &pd);
 
-    WGPUBindGroupEntry be = WGPU_BIND_GROUP_ENTRY_INIT;
-    be.binding = 0;
-    be.buffer = frameBuf_;
-    be.size = sizeof(FrameUniform);
-    WGPUBindGroupDescriptor bd = WGPU_BIND_GROUP_DESCRIPTOR_INIT;
-    bd.layout = frameLayout_;
-    bd.entryCount = 1;
-    bd.entries = &be;
-    frameGroup_ = wgpuDeviceCreateBindGroup(dev, &bd);
+    auto frameGroup = [&](WGPUTextureView depth) {
+      WGPUBindGroupEntry be[3] = {WGPU_BIND_GROUP_ENTRY_INIT, WGPU_BIND_GROUP_ENTRY_INIT, WGPU_BIND_GROUP_ENTRY_INIT};
+      be[0].binding = 0;
+      be[0].buffer = frameBuf_;
+      be[0].size = sizeof(FrameUniform);
+      be[1].binding = 1;
+      be[1].textureView = depth;
+      be[2].binding = 2;
+      be[2].sampler = shadowSampler_;
+      WGPUBindGroupDescriptor bd = WGPU_BIND_GROUP_DESCRIPTOR_INIT;
+      bd.layout = frameLayout_;
+      bd.entryCount = 3;
+      bd.entries = be;
+      return wgpuDeviceCreateBindGroup(dev, &bd);
+    };
+    frameGroup_ = frameGroup(shadowView_);
+    shadowFrameGroup_ = frameGroup(dummyDepthView_);
   }
 
-  for (auto* p : {&meshRenderPipe_, &meshGlassPipe_, &meshPipe_, &meshXrayPipe_, &edgePipe_, &overlayPipe_, &overlayTopPipe_, &meshPickPipe_, &edgePickPipe_})
+  for (auto* p : {&shadowPipe_, &meshRenderPipe_, &meshGlassPipe_, &meshPipe_, &meshXrayPipe_, &edgePipe_, &overlayPipe_, &overlayTopPipe_, &meshPickPipe_, &edgePickPipe_})
     releaseIf(*p, wgpuRenderPipelineRelease);
 
   WGPUShaderModule sm = gpu_.shader(shaders::kViewport, "viewport shaders");
@@ -333,6 +382,25 @@ void ViewportRenderer::createPipelines() {
   // Faces sit slightly behind edges so edges draw cleanly on top.
   meshPipe_ = make("vs_mesh", "fs_mesh", meshVbl, WGPUPrimitiveTopology_TriangleList, kColorFormat, s, true,
                    WGPUCompareFunction_Greater, 2, false);
+  {
+    // Depth only, from the sun.
+    WGPUDepthStencilState ds = WGPU_DEPTH_STENCIL_STATE_INIT;
+    ds.format = kDepthFormat;
+    ds.depthWriteEnabled = WGPUOptionalBool_True;
+    ds.depthCompare = WGPUCompareFunction_Less;
+    ds.depthBias = 2;
+    ds.depthBiasSlopeScale = 2.0f;
+    WGPURenderPipelineDescriptor pd = WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT;
+    pd.layout = pipelineLayout_;
+    pd.vertex.module = sm;
+    pd.vertex.entryPoint = sv("vs_shadow");
+    pd.vertex.bufferCount = 1;
+    pd.vertex.buffers = &meshVbl;
+    pd.primitive.topology = WGPUPrimitiveTopology_TriangleList;
+    pd.depthStencil = &ds;
+    pd.multisample.count = 1;
+    shadowPipe_ = wgpuDeviceCreateRenderPipeline(gpu_.device(), &pd);
+  }
   meshRenderPipe_ = make("vs_mesh", "fs_render", meshVbl, WGPUPrimitiveTopology_TriangleList, kColorFormat, s, true,
                          WGPUCompareFunction_Greater, 2, false);
   meshGlassPipe_ = make("vs_mesh", "fs_render", meshVbl, WGPUPrimitiveTopology_TriangleList, kColorFormat, s, false,
@@ -452,6 +520,19 @@ void ViewportRenderer::writeObjectUniforms(const Document& doc, const Camera& ca
     data.resize(at + kObjStride, 0);
     std::memcpy(data.data() + at, &u, sizeof u);
   }
+  // The ground plane takes the slot after the objects.
+  groundSlot_ = slotToId_.size();
+  if (groundOn_) {
+    ObjectUniform u{};
+    Vec3 off = groundBox_.min - cam.target;
+    u.offset[0] = float(off.x), u.offset[1] = float(off.y), u.offset[2] = float(off.z);
+    setColor(u.color, Color{214, 210, 202}, 1.0f);
+    setColor(u.color2, Color{214, 210, 202}, 1.0f);
+    u.mat[0] = 0, u.mat[1] = 0.85f, u.mat[2] = 0, u.mat[3] = 100;
+    std::size_t at = data.size();
+    data.resize(at + kObjStride, 0);
+    std::memcpy(data.data() + at, &u, sizeof u);
+  }
   if (data.empty()) data.resize(kObjStride, 0);
   if (!objectBuf_ || objectBufSize_ < data.size()) {
     releaseIf(objectGroup_, wgpuBindGroupRelease);
@@ -561,8 +642,53 @@ void ViewportRenderer::render(const Document& doc, const Camera& cam, const Disp
   }
   cache_.sync(doc);
 
+  // Ground plane and sun shadows for Rendered views.
+  BBox scene = doc.boundingBox();
+  groundOn_ = opt.rendered && opt.groundPlane && scene.valid();
+  if (groundOn_) {
+    double r = std::max(scene.diagonal(), 1.0) * 2.0;
+    Vec3 c = scene.center();
+    BBox gb;
+    gb.add({c.x - r, c.y - r, scene.min.z});
+    gb.add({c.x + r, c.y + r, scene.min.z});
+    if (!groundVerts_ || !(gb.min == groundBox_.min && gb.max == groundBox_.max)) {
+      groundBox_ = gb;
+      float w = float(gb.max.x - gb.min.x), d = float(gb.max.y - gb.min.y);
+      // Two triangles, local to the box corner: position, normal, face id 0.
+      struct V { float p[3], n[3]; std::uint32_t f; };
+      V v[4] = {{{0, 0, -0.5f}, {0, 0, 1}, 0}, {{w, 0, -0.5f}, {0, 0, 1}, 0}, {{w, d, -0.5f}, {0, 0, 1}, 0},
+                {{0, d, -0.5f}, {0, 0, 1}, 0}};
+      std::uint32_t idx[6] = {0, 1, 2, 0, 2, 3};
+      releaseIf(groundVerts_, wgpuBufferRelease);
+      releaseIf(groundIdx_, wgpuBufferRelease);
+      groundVerts_ = upload(gpu_, v, sizeof v, WGPUBufferUsage_Vertex, "ground vertices");
+      groundIdx_ = upload(gpu_, idx, sizeof idx, WGPUBufferUsage_Index, "ground indices");
+    }
+  }
+
   FrameUniform fu{};
   auto vp = cam.viewProjection(double(w_) / h_);
+  const bool shadows = opt.rendered && opt.shadows && scene.valid();
+  if (shadows) {
+    // Orthographic view from the sun over the model (target-relative coordinates).
+    Vec3 c = scene.center() - cam.target;
+    double R = std::max(scene.diagonal() * 0.6, 1.0);
+    Vec3 f = kSunDir * -1.0;
+    Vec3 rgt = f.cross(Vec3{0, 0, 1}).normalized();
+    Vec3 up = rgt.cross(f);
+    auto set = [&](int row, const Vec3& a, double scale, double add) {
+      fu.sunViewProj[0 * 4 + row] = float(a.x * scale);
+      fu.sunViewProj[1 * 4 + row] = float(a.y * scale);
+      fu.sunViewProj[2 * 4 + row] = float(a.z * scale);
+      fu.sunViewProj[3 * 4 + row] = float(add);
+    };
+    set(0, rgt, 1 / R, -rgt.dot(c) / R);
+    set(1, up, 1 / R, -up.dot(c) / R);
+    set(2, f, 0.5 / R, (-f.dot(c) + R) / (2 * R));
+    fu.sunViewProj[3 * 4 + 3] = 1;
+    fu.shadow[0] = 1;
+    fu.shadow[1] = float(2 * R / kShadowSize);
+  }
   std::memcpy(fu.viewProj, vp.data(), sizeof fu.viewProj);
   Vec3 f = cam.forward();
   fu.viewDir[0] = float(f.x), fu.viewDir[1] = float(f.y), fu.viewDir[2] = float(f.z);
@@ -602,6 +728,33 @@ void ViewportRenderer::render(const Document& doc, const Camera& cam, const Disp
   if (!top.empty()) wgpuQueueWriteBuffer(gpu_.queue(), overlayBuf_, grid.size() * 4, top.data(), top.size() * 4);
 
   WGPUCommandEncoder enc = wgpuDeviceCreateCommandEncoder(gpu_.device(), nullptr);
+  {
+    // Shadow pass (cleared even when off, so the map reads as fully lit).
+    WGPURenderPassDepthStencilAttachment sd = WGPU_RENDER_PASS_DEPTH_STENCIL_ATTACHMENT_INIT;
+    sd.view = shadowView_;
+    sd.depthLoadOp = WGPULoadOp_Clear;
+    sd.depthStoreOp = WGPUStoreOp_Store;
+    sd.depthClearValue = 1.0f;
+    WGPURenderPassDescriptor srp = WGPU_RENDER_PASS_DESCRIPTOR_INIT;
+    srp.depthStencilAttachment = &sd;
+    WGPURenderPassEncoder sp = wgpuCommandEncoderBeginRenderPass(enc, &srp);
+    if (shadows) {
+      wgpuRenderPassEncoderSetPipeline(sp, shadowPipe_);
+      wgpuRenderPassEncoderSetBindGroup(sp, 0, shadowFrameGroup_, 0, nullptr);
+      const auto& entries = cache_.entries();
+      for (std::size_t i = 0; i < order.size(); ++i) {
+        const auto& e = entries.at(order[i]);
+        if (!e.indexCount || (i < glass_.size() && glass_[i])) continue;
+        std::uint32_t off = std::uint32_t(i * kObjStride);
+        wgpuRenderPassEncoderSetBindGroup(sp, 1, objectGroup_, 1, &off);
+        wgpuRenderPassEncoderSetVertexBuffer(sp, 0, e.vertices, 0, WGPU_WHOLE_SIZE);
+        wgpuRenderPassEncoderSetIndexBuffer(sp, e.indices, WGPUIndexFormat_Uint32, 0, WGPU_WHOLE_SIZE);
+        wgpuRenderPassEncoderDrawIndexed(sp, e.indexCount, 1, 0, 0, 0);
+      }
+    }
+    wgpuRenderPassEncoderEnd(sp);
+    wgpuRenderPassEncoderRelease(sp);
+  }
   WGPURenderPassColorAttachment ca = WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT;
   ca.view = msaa_ > 1 ? colorView_ : resolveView_;
   ca.resolveTarget = msaa_ > 1 ? resolveView_ : nullptr;
@@ -628,6 +781,15 @@ void ViewportRenderer::render(const Document& doc, const Camera& cam, const Disp
     wgpuRenderPassEncoderSetBindGroup(pass, 1, objectGroup_, 1, &off);
     wgpuRenderPassEncoderSetVertexBuffer(pass, 0, overlayBuf_, 0, grid.size() * 4);
     wgpuRenderPassEncoderDraw(pass, std::uint32_t(grid.size() / 7), 1, 0, 0);
+  }
+  if (groundOn_ && !opt.xray) {
+    wgpuRenderPassEncoderSetPipeline(pass, meshRenderPipe_);
+    wgpuRenderPassEncoderSetBindGroup(pass, 0, frameGroup_, 0, nullptr);
+    std::uint32_t off = std::uint32_t(groundSlot_ * kObjStride);
+    wgpuRenderPassEncoderSetBindGroup(pass, 1, objectGroup_, 1, &off);
+    wgpuRenderPassEncoderSetVertexBuffer(pass, 0, groundVerts_, 0, WGPU_WHOLE_SIZE);
+    wgpuRenderPassEncoderSetIndexBuffer(pass, groundIdx_, WGPUIndexFormat_Uint32, 0, WGPU_WHOLE_SIZE);
+    wgpuRenderPassEncoderDrawIndexed(pass, 6, 1, 0, 0, 0);
   }
   drawScene(pass, order, false, opt);
   if (!top.empty()) {

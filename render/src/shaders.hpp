@@ -10,6 +10,8 @@ struct Frame {
   viewDir  : vec4<f32>,   // xyz: direction the camera looks
   params   : vec4<f32>,   // x: xray alpha, y: 1 in Rendered mode
   camTarget : vec4<f32>,  // camera target (mm); world = local + offset + target
+  sunViewProj : mat4x4<f32>,
+  shadow    : vec4<f32>,  // x: on, y: shadow map texel (mm)
 };
 struct Obj {
   offset    : vec4<f32>,  // object local origin minus camera target (mm)
@@ -21,6 +23,8 @@ struct Obj {
 };
 @group(0) @binding(0) var<uniform> frame : Frame;
 @group(1) @binding(0) var<uniform> obj : Obj;
+@group(0) @binding(1) var shadowMap : texture_depth_2d;
+@group(0) @binding(2) var shadowSampler : sampler_comparison;
 
 struct MeshOut {
   @builtin(position) pos : vec4<f32>,
@@ -36,6 +40,10 @@ struct MeshOut {
   o.face = face;
   o.world = p + obj.offset.xyz + frame.camTarget.xyz;
   return o;
+}
+
+@vertex fn vs_shadow(@location(0) p : vec3<f32>, @location(1) n : vec3<f32>, @location(2) face : u32) -> @builtin(position) vec4<f32> {
+  return frame.sunViewProj * vec4<f32>(p + obj.offset.xyz, 1.0);
 }
 
 @fragment fn fs_mesh(i : MeshOut, @builtin(front_facing) front : bool) -> @location(0) vec4<f32> {
@@ -193,13 +201,30 @@ fn toLinear(c : vec3<f32>) -> vec3<f32> { return pow(c, vec3<f32>(2.2)); }
   let G = (nv / (nv * (1.0 - k) + k)) * (nl / (nl * (1.0 - k) + k));
   let F = f0 + (vec3<f32>(1.0) - f0) * pow(1.0 - vh, 5.0);
   let specSun = D * G * F / max(4.0 * nv * nl, 0.001);
-  var col = (diffuseCol / 3.14159 * (vec3<f32>(1.0) - F) + specSun) * sunCol * nl;
+  // Sun shadow: 3 x 3 filtered look-up, nudged along the normal against acne.
+  var lit = 1.0;
+  if (frame.shadow.x > 0.5) {
+    let rel = i.world - frame.camTarget.xyz + n * frame.shadow.y * 1.5;
+    let sc = frame.sunViewProj * vec4<f32>(rel, 1.0);
+    let suv = vec2<f32>(sc.x * 0.5 + 0.5, 0.5 - sc.y * 0.5);
+    if (suv.x > 0.0 && suv.x < 1.0 && suv.y > 0.0 && suv.y < 1.0 && sc.z < 1.0) {
+      let texel = 1.0 / 2048.0;
+      var sum = 0.0;
+      for (var dx = -1; dx <= 1; dx = dx + 1) {
+        for (var dy = -1; dy <= 1; dy = dy + 1) {
+          sum = sum + textureSampleCompareLevel(shadowMap, shadowSampler, suv + vec2<f32>(f32(dx), f32(dy)) * texel, sc.z - 0.0005);
+        }
+      }
+      lit = sum / 9.0;
+    }
+  }
+  var col = (diffuseCol / 3.14159 * (vec3<f32>(1.0) - F) + specSun) * sunCol * nl * lit;
   // Sky: diffuse from the dome, reflections of the sky (blurred toward its average when rough).
   let skyDiffuse = mix(skyColor(vec3<f32>(0.0, 0.0, -1.0)), skyColor(vec3<f32>(0.0, 0.0, 1.0)), n.z * 0.5 + 0.5);
   let r = reflect(-v, n);
   let skyRefl = mix(skyColor(r), vec3<f32>(0.72, 0.76, 0.80), rough);
   let Fv = f0 + (max(vec3<f32>(1.0 - rough), f0) - f0) * pow(1.0 - nv, 5.0);
-  col = col + diffuseCol * skyDiffuse * 0.85 + skyRefl * Fv * (1.0 - rough * 0.6);
+  col = col + diffuseCol * skyDiffuse * (0.7 + 0.15 * lit) + skyRefl * Fv * (1.0 - rough * 0.6);
   col = col + diffuseCol * 0.08 * nv;
   if (!front) { col = col * 0.8; }
   let mapped = pow(aces(col * 1.1), vec3<f32>(1.0 / 2.2));
