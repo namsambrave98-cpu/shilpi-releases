@@ -2,8 +2,9 @@
 
 ## The screen
 
-- **Persona tabs** (top left): *Draft 2D*, *Model 3D*, *BIM*. They change the
-  view layout, the tool palette and the display; the document stays the same.
+- **Persona tabs**: *Draft 2D*, *Model 3D*, *BIM*. Model 3D and BIM share one
+  document. Draft 2D has a screen and drawings of its own, described under
+  [Draft 2D](#draft-2d); the rest of this list is about the other two.
 - **Tool palette** (left): the persona's commands. Hover for help.
 - **Viewports** (centre): Top, Front, Right and Perspective. Click a view's
   name for its menu (change view, zoom extents, maximise, shaded, x-ray).
@@ -74,9 +75,32 @@ Move, Rotate and Mirror and re-measure when scaled. `Hatch` fills closed
 curves (outer boundary plus holes) with Lines, Cross, Grid, Dense, Horizontal,
 Vertical or Solid at a scale and angle.
 
+## Draft 2D
+
+A drafting screen for people who know GstarCAD or AutoCAD: ribbon on top,
+command line below, the same command names and short forms (`L`, `PL`, `C`,
+`TR`, `EX`, `O`, `F`, `MI`, `CO`, `M`, `H`, `T`, `DLI`, `LA`, `B`, `I`, `MA` ...).
+`HELP` or F1 lists every command with its short forms.
+
+- **Files.** Opens and saves `.dwg` and `.dxf`. DWG is saved in the 2018
+  format, and the first save keeps the original beside it as `.bak`. Each
+  drawing has a tab. A safety copy is written while you work.
+- **Keys.** Space or Enter finishes a step or repeats the last command, Esc
+  cancels, F3 snaps, F7 grid, F8 ortho, F9 snap to grid, F10 polar, F11
+  tracking, F12 boxes at the cursor, Ctrl+1 properties, Ctrl+0 clean screen.
+- **Mouse.** Wheel zooms, wheel-drag pans, double wheel click shows
+  everything. Drag right for a window, left for a crossing window. Right-click
+  for a menu, Shift+right-click for one-time snaps.
+- **Lengths.** Plain numbers are in the drawing's units. `5'6"` and `5'-6 1/2"`
+  work in drawings made in inches. `@100<45` and `@50,0` are relative.
+- **Sheets.** The tabs at the bottom. `MV` places a view, `VPSCALE` sets its
+  scale, `PLOT` makes a PDF of one sheet or all of them.
+- **Not there yet.** Pictures and attached drawings (xrefs) are kept in the file
+  but not shown; the full list is in [parity/GSTAR_COMMANDS.md](parity/GSTAR_COMMANDS.md).
+
 ## Drawing sheets
 
-In the Draft persona, the *Sheets* tab makes sheets (A4 to A0) with views of
+In the Model 3D persona, the *Sheets* tab makes sheets (A4 to A0) with views of
 the selection, or of everything when nothing is selected. *Standard* places
 Front, Top and a side view in first-angle projection (or third-angle) with an
 isometric view in the free corner, at a standard scale that fits. Fill in the

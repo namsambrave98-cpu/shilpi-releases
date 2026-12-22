@@ -591,10 +591,10 @@ void DraftUi::plotPreview(ImVec2 at, ImVec2 size, const draft::PlotJob& j) {
       v.x = float(to.x / mmPerPixel);
       v.y = float((j.height - to.y) / mmPerPixel);
       const P2 h = (win.hi - win.lo) * (mm / mmPerPixel / 2);
-      v.cx = int(v.x - h.x);
-      v.cy = int(v.y - h.y);
-      v.cw = std::max(1, int(2 * h.x + 1));
-      v.ch = std::max(1, int(2 * h.y + 1));
+      v.cx = int(v.x - h.x) - 1;   // a pixel more, so lines on the edge keep
+      v.cy = int(v.y - h.y) - 1;
+      v.cw = std::max(1, int(2 * h.x + 4));
+      v.ch = std::max(1, int(2 * h.y + 4));
       st.pixelsPerMm = 1 / mmPerPixel;
       plotSheet_->paper.update(c, d().db, "", v, W, H, st, false);
       c.draw(plotSheet_->paper.batch(), v, ink);

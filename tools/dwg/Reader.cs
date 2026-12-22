@@ -130,6 +130,8 @@ sealed class Reader {
         if ((int)l.ScaledFit == 0) k = Math.Min((w - left - right) / (l.MaxExtents.X - x), (q - bottom - top) / (l.MaxExtents.Y - y));
       }
       if (!(k > 1e-9) || !double.IsFinite(k)) k = 1;
+      // Contents as large as the paper itself (SolidWorks writes these) start at its corner, or the frame would fall off the edge.
+      if (real && Math.Abs((l.MaxExtents.X - l.MinExtents.X) * k - w) < 0.5 && Math.Abs((l.MaxExtents.Y - l.MinExtents.Y) * k - q) < 0.5) { left = bottom = 0; (x, y) = (l.MinExtents.X, l.MinExtents.Y); }
       row("P", l.Name, w, q, 5.0, l.PaperSize ?? "", "Colour", k, x - left / k, y - bottom / k);
     }
     return o.Append(body).ToString();

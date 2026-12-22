@@ -73,12 +73,12 @@ Both share one table of tools, so nothing is defined twice.
 
 ## Code
 
-New commands need options and instant results in the middle of a command, which
-the present fixed input lists cannot do. They will be written as step-by-step
-C++20 coroutines in their own files (`core/src/draft_*.cpp`), driven by one
-session that the command line, mouse, dynamic input and tests all feed. The
-screen goes in `app/src/draft_ui.cpp`. `app.cpp` only hands over when the
-Draft persona is active, so the 3D work can go on beside it.
+Commands are step-by-step C++20 coroutines in `core/src/draft/commands_*.cpp`,
+driven by one session (`akriti/draft/engine.hpp`) that the command line, mouse,
+dynamic input and tests all feed. A drawing is a `MemDb` (`db.hpp`), read and
+written as text by `file.cpp`; `tools/dwg` turns that text into DWG or DXF. The
+screen is in `app/src/draft/`. `app.cpp` only hands over when the Draft persona
+is active, so the 3D work goes on beside it.
 
 ## Order
 
@@ -93,3 +93,7 @@ Each group is finished, tried by hand and committed before the next.
 6. Text and dimension styles, MTEXT, all dimension types, leaders, tables.
 7. Layouts, viewports, plotting.
 8. The weekly list, then Classic workspace.
+
+Groups 1 to 7 are done (December 2026), and most of 8. Still to come: showing
+pictures and xrefs, hatches that follow their boundary, table objects, the
+missing weekly commands and the Classic workspace.

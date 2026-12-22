@@ -259,11 +259,23 @@ Task<> cmdBase(Session& s) {
   b.base = nb;
   t.blocks[b.name] = std::make_shared<const BlockDef>(b);
   s.db.setTables(t);
+  auto shift = [&](Entity& q) {
+    if (q.type != EType::Insert || !sameName(q.block, b.name)) return false;
+    q.v[0].p = q.p() + (Xform::rotate({}, q.rotation) * Xform::scale({}, q.sx, q.sy))(nb - old);
+    return true;
+  };
+  // References inside other blocks too.
+  bool nested = false;
+  for (auto& [k, d] : t.blocks) {
+    BlockDef c = *d;
+    bool any = false;
+    for (auto& q : c.entities) any |= shift(q);
+    if (any) { d = std::make_shared<const BlockDef>(c); nested = true; }
+  }
+  if (nested) s.db.setTables(t);
   for (Id i : std::vector<Id>(s.db.order())) {
     Entity q = *s.db.get(i);
-    if (q.type != EType::Insert || !sameName(q.block, b.name)) continue;
-    q.v[0].p = q.p() + (Xform::rotate({}, q.rotation) * Xform::scale({}, q.sx, q.sy))(nb - old);
-    s.db.set(i, q);
+    if (shift(q)) s.db.set(i, q);
   }
 }
 

@@ -763,6 +763,50 @@ TEST_CASE("draft: the rest of the everyday commands do what they say") {
       CHECK(log.find("5") != std::string::npos);
     });
   }
+  SUBCASE("attributes, filters and look-alikes") {
+    fresh([&](MemDb& d, Session& s, std::string&) {
+      s.script("C 0,0 5");
+      s.script("ATTDEF TAG;Prompt;A1;0,0 2.5 0");
+      CHECK(count(d, EType::AttDef) == 1);
+      s.script("-BLOCK DOOR;0,0 ALL ;;");
+      s.script("-INSERT DOOR;100,0 1 1 0 B2;");
+      Id i = d.order().back();
+      REQUIRE(d.get(i)->type == EType::Insert);
+      REQUIRE(d.get(i)->attribs.size() == 1);
+      s.script("ATTEDIT 105,0 C3;");
+      CHECK(d.get(i)->attribs[0].value == "C3");
+      // a new base point leaves everything where it was, in other blocks too
+      s.script("-BLOCK WALL;0,0 105,0 ;;");
+      s.script("-INSERT WALL;500,0 1 1 0");
+      s.script("-INSERT DOOR;300,0 1 1 0 ;");
+      s.script("CHANGEBASE 305,0 295,0");
+      const Entity* e = d.get(d.order().back());
+      CHECK(d.tables().block("DOOR")->base == P2{-5, 0});
+      CHECK(e->p() == P2{295, 0});
+      CHECK(d.tables().block("WALL")->entities.front().p() == P2{95, 0});
+    });
+    fresh([&](MemDb& d, Session& s, std::string&) {
+      s.script("LWEIGHT 0.35;");
+      CHECK(d.tables().current.lineweight == 35);
+      s.script("L 0,0 10,0 ;");
+      CHECK(d.get(d.order().back())->props.lineweight == 35);
+      s.script("C 0,20 5");
+      s.script("C 0,40 5");
+      s.script("FILTER CIRCLE;*;*;");
+      CHECK(s.selection.size() == 2);
+      s.selection.clear();
+      s.script("ISOLATEOBJECTS 5,20 ;");
+      CHECK(d.hidden.size() == 2);
+      s.script("UNISOLATEOBJECTS");
+      CHECK(d.hidden.empty());
+      s.script("LWEIGHT ByLayer;");
+      s.requests.clear();
+      s.script("ADDSELECTED 5,0");
+      REQUIRE(!s.requests.empty());
+      CHECK(s.requests.back().arg == "LINE");
+      CHECK(d.tables().current.lineweight == 35);
+    });
+  }
   SUBCASE("sheets") {
     fresh([&](MemDb& d, Session& s, std::string&) {
       s.script("LAYOUT N plan;");

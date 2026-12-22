@@ -53,4 +53,9 @@ cmake -S "$SRC" -B akriti-build -G Ninja -DCMAKE_TOOLCHAIN_FILE="$TC" -DLLVM_MIN
   -DOpenCASCADE_DIR="$WORK/occt-install/cmake" -DAKRITI_WGPU_DIR="$W"
 cmake --build akriti-build -j "$JOBS"
 cmake --install akriti-build --prefix "$WORK/Akriti"
+
+# 4. The DWG helper (ACadSharp, MIT), one file that needs no .NET on the PC. Needs the .NET 8 or newer SDK.
+(cd "$SRC/tools/dwg" && dotnet publish -c Release -r win-arm64 --self-contained -p:PublishSingleFile=true \
+  -p:PublishTrimmed=true -p:EnableCompressionInSingleFile=true -o "$WORK/dwg")
+cp "$WORK/dwg/akriti-dwg.exe" "$WORK/Akriti/bin/"
 echo "Windows ARM64 build in $WORK/Akriti"

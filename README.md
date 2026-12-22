@@ -12,8 +12,10 @@ and every part of it is free to install on as many computers as you like.
 
 ## What works today (version 0.1)
 
-- **Three personas over one document.** *Draft 2D* (white sheet, top view,
-  drafting tools), *Model 3D* (four viewports, shaded) and *BIM* (perspective,
+- **Draft 2D** works the way GstarCAD does: ribbon, command line with the usual
+  short forms, layers, blocks, dimensions, sheets, PDF plots, and DWG and DXF
+  files opened and saved.
+- **Two personas over one 3D document.** *Model 3D* (four viewports, shaded) and *BIM* (perspective,
   IFC classes, levels, materials, quantity schedule). Switching persona never
   converts the file.
 - **Typed commands** with autocomplete and history: about 60 commands such as

@@ -403,7 +403,11 @@ void DraftUi::plotWindow() {
     float k = std::min(av.x / float(j.width), (av.y - 20 * ui_) / float(j.height)) * 0.96f;
     ImVec2 a{o.x + (av.x - float(j.width) * k) / 2, o.y + 20 * ui_ + (av.y - 20 * ui_ - float(j.height) * k) / 2};
     if (k > 0 && !pages.empty()) plotPreview(a, {float(j.width) * k, float(j.height) * k}, j);
-    if (model) { auto m = modelPlot(d().db, j); ImGui::TextDisabled("%.0f x %.0f mm, 1:%s", j.width, j.height, formatLength(1 / m.mm, 2, 2).c_str()); }
+    if (model) { auto m = modelPlot(d().db, j); 
+      const std::string& u = ses().tables().insunits;
+      const double one = u == "Inches" ? 25.4 : u == "Feet" ? 304.8 : u == "Centimeters" ? 10 : u == "Meters" ? 1000 : 1;   // a drawing unit in mm
+      ImGui::TextDisabled("%.0f x %.0f mm, 1:%s", j.width, j.height, formatLength(one / m.mm, 2, 2).c_str());
+    }
     else ImGui::TextDisabled("%s, page 1 of %d", j.space.c_str(), int(pages.size()));
     ImGui::EndChild();
     static bool show = true;
