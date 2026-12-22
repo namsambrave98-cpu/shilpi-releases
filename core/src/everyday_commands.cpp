@@ -174,8 +174,7 @@ void registerEverydayCommands(CommandRegistry& r) {
               auto o = c.doc().get(id);
               TopoDS_Shape s = o->shape;
               if (o->kind() == GeomKind::Curve) s = geom::planarSurface({s}).shape;
-              GProp_GProps g;
-              BRepGProp::SurfaceProperties(s, g);
+              GProp_GProps g = geom::massProperties(s, false);
               if (g.Mass() <= 0) throw GeometryError("#" + std::to_string(id) + " has no area");
               Vec3 p = occ::toVec(g.CentreOfMass());
               c.addResult(geom::point(p));
@@ -186,8 +185,7 @@ void registerEverydayCommands(CommandRegistry& r) {
           {objs("Closed solids", isSolid)},
           [](CommandContext& c) {
             for (auto id : c.objects(0)) {
-              GProp_GProps g;
-              BRepGProp::VolumeProperties(c.doc().get(id)->shape, g);
+              GProp_GProps g = geom::massProperties(c.doc().get(id)->shape, true);
               Vec3 p = occ::toVec(g.CentreOfMass());
               c.addResult(geom::point(p));
               c.print("Volume centroid = " + ptStr(p) + "  (volume " + fmt(g.Mass(), 4) + ")");
@@ -195,12 +193,10 @@ void registerEverydayCommands(CommandRegistry& r) {
           }});
   auto moments = [](CommandContext& c, bool volume) {
     for (auto id : c.objects(0)) {
-      GProp_GProps g;
       auto o = c.doc().get(id);
       TopoDS_Shape sh = o->shape;
       if (!volume && o->kind() == GeomKind::Curve) sh = geom::planarSurface({sh}).shape;  // closed flat curve
-      if (volume) BRepGProp::VolumeProperties(sh, g);
-      else BRepGProp::SurfaceProperties(sh, g);
+      GProp_GProps g = geom::massProperties(sh, volume);
       gp_Mat in = g.MatrixOfInertia();
       GProp_PrincipalProps pp = g.PrincipalProperties();
       double i1, i2, i3;

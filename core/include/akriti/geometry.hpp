@@ -13,6 +13,7 @@
 #include <string>
 #include <vector>
 
+class GProp_GProps;
 class gp_Trsf;
 
 namespace ak {
@@ -86,6 +87,9 @@ double volume(const TopoDS_Shape& s);
 double area(const TopoDS_Shape& s);
 double length(const TopoDS_Shape& s);
 Vec3 centroid(const TopoDS_Shape& s);
+// Area (volume = false) or volume, centroid and moments, integrated until they are right to 9 digits. The
+// kernel's quick version samples each surface at a fixed set of points and can be far off on spline surfaces.
+GProp_GProps massProperties(const TopoDS_Shape& s, bool volume);
 double distance(const TopoDS_Shape& a, const TopoDS_Shape& b);
 bool isValid(const TopoDS_Shape& s);
 std::string describe(const TopoDS_Shape& s);  // "closed solid, 6 faces, 12 edges"

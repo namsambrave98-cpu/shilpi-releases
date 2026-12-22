@@ -765,18 +765,16 @@ BBox boundingBox(const TopoDS_Shape& s, bool optimal) {
   return out;
 }
 
-double volume(const TopoDS_Shape& s) {
-  // Adaptive integration to a relative error of 1e-9, so NURBS solids measure as exactly as analytic ones.
+GProp_GProps massProperties(const TopoDS_Shape& s, bool volume) {
   GProp_GProps p;
-  BRepGProp::VolumeProperties(s, p, 1e-9, true);
-  return p.Mass();
+  if (volume) BRepGProp::VolumeProperties(s, p, 1e-9, true);
+  else BRepGProp::SurfaceProperties(s, p, 1e-9);
+  return p;
 }
 
-double area(const TopoDS_Shape& s) {
-  GProp_GProps p;
-  BRepGProp::SurfaceProperties(s, p, 1e-9);
-  return p.Mass();
-}
+double volume(const TopoDS_Shape& s) { return massProperties(s, true).Mass(); }
+
+double area(const TopoDS_Shape& s) { return massProperties(s, false).Mass(); }
 
 double length(const TopoDS_Shape& s) {
   // Adaptive integration per edge: BRepGProp's fixed Gauss points are off by 0.1% on an ellipse.
@@ -794,8 +792,8 @@ double length(const TopoDS_Shape& s) {
 
 Vec3 centroid(const TopoDS_Shape& s) {
   GProp_GProps p;
-  if (TopExp_Explorer(s, TopAbs_SOLID).More()) BRepGProp::VolumeProperties(s, p);
-  else if (TopExp_Explorer(s, TopAbs_FACE).More()) BRepGProp::SurfaceProperties(s, p);
+  if (TopExp_Explorer(s, TopAbs_SOLID).More()) p = massProperties(s, true);
+  else if (TopExp_Explorer(s, TopAbs_FACE).More()) p = massProperties(s, false);
   else BRepGProp::LinearProperties(s, p);
   return toVec(p.CentreOfMass());
 }
