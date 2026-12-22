@@ -1,10 +1,9 @@
 #include <akriti/render/viewport.hpp>
 
 #include "shaders.hpp"
+#include "shaders_material.hpp"
 
 #include <akriti/materials.hpp>
-
-#include <stb_image.h>
 
 #include <wgpu.h>
 
@@ -38,15 +37,16 @@ struct FrameUniform {
   float shadow[4];        // x: shadows on, y: shadow map texel size (mm)
   float clip[4][4];       // clipping planes: normal, offset from the camera target
   float clipInfo[4];      // x: how many
+  float eye[4];           // the eye, from the target; w: 1 in perspective
+  float sky[4];           // Rendered: the background
 };
 struct ObjectUniform {
   float offset[4];
   float color[4];
   float edgeColor[4];
   std::uint32_t ids[4];
-  float color2[4];  // Rendered: pattern colour
-  float mat[4];     // Rendered: metallic, roughness, pattern, pattern size (mm)
-  float tex[4];     // Rendered: x 1 when an image texture is bound, y its repeat size (mm)
+  float color2[4];  // Rendered: highlight colour, w how much
+  float mat[4];     // Rendered, without a material: y roughness; z: half the size of the ground
 };
 static_assert(sizeof(ObjectUniform) <= kObjStride);
 
@@ -136,13 +136,78 @@ bool clipToView(const Mat4& vp, const Vec3& origin, Vec3& a, Vec3& b) {
 
 // ---- scene cache ---------------------------------------------------------------------------
 
-SceneCache::SceneCache(Gpu& gpu) : gpu_(gpu) {}
-SceneCache::~SceneCache() { clear(); }
+SceneCache::SceneCache(Gpu& gpu, const SceneCache* share)
+    : gpu_(gpu), materials_(share ? share->materials_ : std::make_shared<MaterialCache>(gpu)) {}
+SceneCache::~SceneCache() {
+  clear();
+  releaseIf(zeros_, wgpuBufferRelease);
+}
 
 void SceneCache::release(Entry& e) {
   releaseIf(e.vertices, wgpuBufferRelease);
   releaseIf(e.indices, wgpuBufferRelease);
   releaseIf(e.edges, wgpuBufferRelease);
+  releaseIf(e.uvs, wgpuBufferRelease);
+  releaseIf(e.mappingBuf, wgpuBufferRelease);
+  releaseIf(e.mappingGroup, wgpuBindGroupRelease);
+  e.mapping.reset(), e.uvMapping.reset();
+}
+
+WGPUBindGroup SceneCache::mappingGroup(ObjectId id, const Object& o) {
+  Entry& e = entries_.at(id);
+  if (e.mappingGroup && e.mapping == o.mapping) return e.mappingGroup;
+  releaseIf(e.mappingGroup, wgpuBindGroupRelease);
+  e.mapping = o.mapping;
+  e.mappingGroup = materials_->mapping(o.mapping.get(), e.mesh->origin, e.mappingBuf);
+  return e.mappingGroup;
+}
+
+WGPUBuffer SceneCache::textureCoordinates(ObjectId id, const Object& o) {
+  Entry& e = entries_.at(id);
+  // Only stored channels matter here; sliding a box or plane mapping costs nothing.
+  auto storedOnly = [](const std::shared_ptr<const ObjectMapping>& m) {
+    std::vector<const TextureMapping*> v;
+    if (m)
+      for (auto& c : m->channels)
+        if (c.type == MappingType::Custom || c.type == MappingType::Unwrap) v.push_back(&c);
+    return v;
+  };
+  if (e.uvs) {
+    if (e.uvMapping == o.mapping) return e.uvs;
+    auto was = storedOnly(e.uvMapping), now = storedOnly(o.mapping);
+    bool same = was.size() == now.size();
+    for (std::size_t i = 0; same && i < was.size(); ++i)
+      same = was[i]->layout == now[i]->layout && was[i]->custom.IsEqual(now[i]->custom) && was[i]->type == now[i]->type;
+    if (same) {
+      e.uvMapping = o.mapping;
+      return e.uvs;
+    }
+  }
+  releaseIf(e.uvs, wgpuBufferRelease);
+  e.uvMapping = o.mapping;
+  const std::size_t n = e.mesh->positions.size() / 3;
+  std::vector<float> v(n * 8, 0.f);
+  auto own = mapping::surfaceCoordinates(o.shape, *e.mesh);
+  for (std::size_t i = 0; i < n; ++i)
+    v[i * 8] = own.uv[i * 2], v[i * 8 + 1] = own.uv[i * 2 + 1], v[i * 8 + 2] = own.mm[i * 2], v[i * 8 + 3] = own.mm[i * 2 + 1];
+  std::size_t at = 4;
+  for (auto* c : storedOnly(o.mapping)) {
+    if (at > 6) break;
+    auto uv = mapping::customCoordinates(o.shape, *c, *e.mesh);
+    for (std::size_t i = 0; i < n && i * 2 + 1 < uv.size(); ++i) v[i * 8 + at] = uv[i * 2], v[i * 8 + at + 1] = uv[i * 2 + 1];
+    at += 2;
+  }
+  e.uvs = upload(gpu_, v.data(), v.size() * 4, WGPUBufferUsage_Vertex, "texture coordinates");
+  return e.uvs;
+}
+
+WGPUBuffer SceneCache::noCoordinates(std::uint32_t n) {
+  if (!zeros_ || zeroCount_ < n) {
+    releaseIf(zeros_, wgpuBufferRelease);
+    zeroCount_ = std::max<std::uint32_t>(n * 2, 4096);
+    zeros_ = makeBuffer(gpu_.device(), std::uint64_t(zeroCount_) * 32, WGPUBufferUsage_Vertex, "no texture coordinates");  // starts as zeros
+  }
+  return zeros_;
 }
 
 void SceneCache::clear() {
@@ -197,6 +262,14 @@ void SceneCache::sync(const Document& doc) {
     e.vertices = upload(gpu_, v.data(), v.size(), WGPUBufferUsage_Vertex, "mesh vertices");
     e.indices = upload(gpu_, m->indices.data(), m->indices.size() * 4, WGPUBufferUsage_Index, "mesh indices");
     e.indexCount = std::uint32_t(m->indices.size());
+    e.faceRange.clear();
+    for (std::size_t t = 0; t < m->triangleFace.size(); ++t) {
+      std::size_t f = m->triangleFace[t];
+      if (e.faceRange.size() < f) e.faceRange.resize(f, {0u, 0u});
+      auto& r = e.faceRange[f - 1];
+      if (!r.second) r.first = std::uint32_t(t * 3);
+      r.second += 3;
+    }
     std::vector<std::uint8_t> ev(m->edgePoints.size() / 3 * 16);
     for (std::size_t i = 0, n = m->edgePoints.size() / 3; i < n; ++i) {
       float* f = reinterpret_cast<float*>(ev.data() + i * 16);
@@ -239,15 +312,7 @@ ViewportRenderer::~ViewportRenderer() {
   releaseIf(shadowSampler_, wgpuSamplerRelease);
   releaseIf(groundVerts_, wgpuBufferRelease);
   releaseIf(groundIdx_, wgpuBufferRelease);
-  textures_[""] = white_;
-  for (auto& [k, t] : textures_) {
-    releaseIf(t.group, wgpuBindGroupRelease);
-    releaseIf(t.view, wgpuTextureViewRelease);
-    releaseIf(t.tex, wgpuTextureRelease);
-  }
-  releaseIf(textureSampler_, wgpuSamplerRelease);
   releaseIf(renderLayout_, wgpuPipelineLayoutRelease);
-  releaseIf(textureLayout_, wgpuBindGroupLayoutRelease);
   releaseIf(pipelineLayout_, wgpuPipelineLayoutRelease);
   releaseIf(frameLayout_, wgpuBindGroupLayoutRelease);
   releaseIf(objectLayout_, wgpuBindGroupLayoutRelease);
@@ -311,32 +376,12 @@ void ViewportRenderer::createPipelines() {
     pd.bindGroupLayouts = layouts;
     pipelineLayout_ = wgpuDeviceCreatePipelineLayout(dev, &pd);
 
-    // Group 2 (Rendered faces only): an image texture and its sampler.
-    WGPUBindGroupLayoutEntry te[2] = {WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT, WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT};
-    te[0].binding = 0;
-    te[0].visibility = WGPUShaderStage_Fragment;
-    te[0].texture.sampleType = WGPUTextureSampleType_Float;
-    te[0].texture.viewDimension = WGPUTextureViewDimension_2D;
-    te[1].binding = 1;
-    te[1].visibility = WGPUShaderStage_Fragment;
-    te[1].sampler.type = WGPUSamplerBindingType_Filtering;
-    WGPUBindGroupLayoutDescriptor tld = WGPU_BIND_GROUP_LAYOUT_DESCRIPTOR_INIT;
-    tld.entryCount = 2;
-    tld.entries = te;
-    textureLayout_ = wgpuDeviceCreateBindGroupLayout(dev, &tld);
-    WGPUBindGroupLayout rl[3] = {frameLayout_, objectLayout_, textureLayout_};
+    // Rendered faces also have a material (group 2) and the object's texture mapping (group 3).
+    WGPUBindGroupLayout rl[4] = {frameLayout_, objectLayout_, cache_.materials().materialLayout(), cache_.materials().mappingLayout()};
     WGPUPipelineLayoutDescriptor rpd = WGPU_PIPELINE_LAYOUT_DESCRIPTOR_INIT;
-    rpd.bindGroupLayoutCount = 3;
+    rpd.bindGroupLayoutCount = 4;
     rpd.bindGroupLayouts = rl;
     renderLayout_ = wgpuDeviceCreatePipelineLayout(dev, &rpd);
-    WGPUSamplerDescriptor tsd = WGPU_SAMPLER_DESCRIPTOR_INIT;
-    tsd.addressModeU = tsd.addressModeV = WGPUAddressMode_Repeat;
-    tsd.magFilter = tsd.minFilter = WGPUFilterMode_Linear;
-    tsd.mipmapFilter = WGPUMipmapFilterMode_Linear;
-    tsd.maxAnisotropy = 4;
-    textureSampler_ = wgpuDeviceCreateSampler(dev, &tsd);
-    const std::uint8_t px[4] = {255, 255, 255, 255};
-    white_ = makeTexture(px, 1, 1, "white");
 
     auto frameGroup = [&](WGPUTextureView depth) {
       WGPUBindGroupEntry be[3] = {WGPU_BIND_GROUP_ENTRY_INIT, WGPU_BIND_GROUP_ENTRY_INIT, WGPU_BIND_GROUP_ENTRY_INIT};
@@ -360,7 +405,7 @@ void ViewportRenderer::createPipelines() {
   for (auto* p : {&shadowPipe_, &meshRenderPipe_, &meshGlassPipe_, &meshPipe_, &meshXrayPipe_, &edgePipe_, &overlayPipe_, &overlayTopPipe_, &meshPickPipe_, &edgePickPipe_})
     releaseIf(*p, wgpuRenderPipelineRelease);
 
-  WGPUShaderModule sm = gpu_.shader(shaders::kViewport, "viewport shaders");
+  WGPUShaderModule sm = gpu_.shader((std::string(shaders::kViewport) + shaders::kMaterial).c_str(), "viewport shaders");
 
   // Vertex layouts.
   WGPUVertexAttribute meshAttr[3];
@@ -372,6 +417,13 @@ void ViewportRenderer::createPipelines() {
   meshVbl.arrayStride = 28;
   meshVbl.attributeCount = 3;
   meshVbl.attributes = meshAttr;
+  WGPUVertexAttribute uvAttr[2] = {WGPU_VERTEX_ATTRIBUTE_INIT, WGPU_VERTEX_ATTRIBUTE_INIT};
+  uvAttr[0].format = WGPUVertexFormat_Float32x4, uvAttr[0].offset = 0, uvAttr[0].shaderLocation = 3;
+  uvAttr[1].format = WGPUVertexFormat_Float32x4, uvAttr[1].offset = 16, uvAttr[1].shaderLocation = 4;
+  WGPUVertexBufferLayout texVbl[2] = {meshVbl, WGPU_VERTEX_BUFFER_LAYOUT_INIT};
+  texVbl[1].arrayStride = 32;
+  texVbl[1].attributeCount = 2;
+  texVbl[1].attributes = uvAttr;
 
   WGPUVertexAttribute edgeAttr[2];
   for (auto& a : edgeAttr) a = WGPU_VERTEX_ATTRIBUTE_INIT;
@@ -395,7 +447,8 @@ void ViewportRenderer::createPipelines() {
                   WGPUTextureFormat fmt, int samples, bool depthWrite, WGPUCompareFunction cmp, int bias, bool blend,
                   WGPUCullMode cull = WGPUCullMode_None, WGPUPipelineLayout layout = nullptr) {
     WGPUBlendState bs = WGPU_BLEND_STATE_INIT;
-    bs.color.srcFactor = WGPUBlendFactor_SrcAlpha;
+    // Rendered colours come with their cover already worked in, so reflections stay on clear glass.
+    bs.color.srcFactor = layout ? WGPUBlendFactor_One : WGPUBlendFactor_SrcAlpha;
     bs.color.dstFactor = WGPUBlendFactor_OneMinusSrcAlpha;
     bs.color.operation = WGPUBlendOperation_Add;
     bs.alpha.srcFactor = WGPUBlendFactor_One;
@@ -421,8 +474,8 @@ void ViewportRenderer::createPipelines() {
     pd.layout = layout ? layout : pipelineLayout_;
     pd.vertex.module = sm;
     pd.vertex.entryPoint = sv(vs);
-    pd.vertex.bufferCount = 1;
-    pd.vertex.buffers = &vbl;
+    pd.vertex.bufferCount = layout ? 2 : 1;
+    pd.vertex.buffers = layout ? texVbl : &vbl;
     pd.primitive.topology = topo;
     pd.primitive.cullMode = cull;
     pd.depthStencil = &ds;
@@ -454,9 +507,9 @@ void ViewportRenderer::createPipelines() {
     pd.multisample.count = 1;
     shadowPipe_ = wgpuDeviceCreateRenderPipeline(gpu_.device(), &pd);
   }
-  meshRenderPipe_ = make("vs_mesh", "fs_render", meshVbl, WGPUPrimitiveTopology_TriangleList, kColorFormat, s, true,
+  meshRenderPipe_ = make("vs_render", "fs_render", meshVbl, WGPUPrimitiveTopology_TriangleList, kColorFormat, s, true,
                          WGPUCompareFunction_Greater, 2, false, WGPUCullMode_None, renderLayout_);
-  meshGlassPipe_ = make("vs_mesh", "fs_render", meshVbl, WGPUPrimitiveTopology_TriangleList, kColorFormat, s, false,
+  meshGlassPipe_ = make("vs_render", "fs_render", meshVbl, WGPUPrimitiveTopology_TriangleList, kColorFormat, s, false,
                         WGPUCompareFunction_Greater, 2, true, WGPUCullMode_None, renderLayout_);
   meshXrayPipe_ = make("vs_mesh", "fs_mesh", meshVbl, WGPUPrimitiveTopology_TriangleList, kColorFormat, s, false,
                        WGPUCompareFunction_Greater, 2, true);
@@ -532,7 +585,8 @@ void ViewportRenderer::writeObjectUniforms(const Document& doc, const Camera& ca
   slotToId_.clear();
   glass_.clear();
   ghost_.clear();
-  slotTexture_.clear();
+  draws_.clear();
+  cache_.materials().setWait(opt.waitForTextures);
   std::vector<std::uint8_t> data;
   for (auto& [id, entry] : cache_.entries()) {
     auto o = doc.get(id);
@@ -555,33 +609,14 @@ void ViewportRenderer::writeObjectUniforms(const Document& doc, const Camera& ca
     if (doc.isLocked(*o) && !sel)
       face = Color{std::uint8_t((face.r + 2 * 160) / 3), std::uint8_t((face.g + 2 * 160) / 3), std::uint8_t((face.b + 2 * 160) / 3)};
     setColor(u.color, face, (opt.xray || ghost) ? 0.35f : 1.0f);
-    bool isGlass = ghost;
     if (opt.rendered && !curveLike) {
-      if (const RenderMaterial* m = materialOf(*o)) {
-        Color b = m->base;
-        if (sel) b = Color{std::uint8_t((b.r + opt.selection.r) / 2), std::uint8_t((b.g + opt.selection.g) / 2),
-                           std::uint8_t((b.b + opt.selection.b) / 2)};
-        setColor(u.color, b, m->opacity);
-        setColor(u.color2, m->second, 1.0f);
-        u.mat[0] = m->metallic, u.mat[1] = m->roughness, u.mat[2] = float(int(m->pattern)), u.mat[3] = m->scale;
-        isGlass = m->opacity < 0.99f;
-      } else {
-        // No material: the display colour as a satin paint.
-        setColor(u.color2, face, 1.0f);
-        u.mat[0] = 0, u.mat[1] = 0.5f, u.mat[2] = 0, u.mat[3] = 100;
-      }
+      if (sel) setColor(u.color2, opt.selection, 0.5f), face = c;
+      setColor(u.color, face, ghost ? 0.35f : 1.0f);
+      u.mat[1] = 0.5f;
+      if (!ghost) addDraws(doc, cam, id, *o, entry, slotToId_.size() - 1);
     }
-    glass_.push_back(isGlass);
+    glass_.push_back(ghost);
     ghost_.push_back(ghost);
-    WGPUBindGroup tg = white_.group;
-    if (opt.rendered && !curveLike)
-      if (auto tm = textureOf(*o))
-        if (WGPUBindGroup g = textureGroup(tm->path)) {
-          tg = g;
-          u.tex[0] = 1, u.tex[1] = float(tm->size);
-          if (!materialOf(*o)) setColor(u.color, Color{255, 255, 255}, 1.0f);  // the image is the colour
-        }
-    slotTexture_.push_back(tg);
     Color ec = sel ? opt.selection : (curveLike ? c : opt.edgeColor);
     if (doc.isLocked(*o) && !sel) ec = Color{std::uint8_t((ec.r + 2 * 150) / 3), std::uint8_t((ec.g + 2 * 150) / 3), std::uint8_t((ec.b + 2 * 150) / 3)};
     if (ghost && !sel) ec = Color{150, 150, 160};
@@ -598,8 +633,7 @@ void ViewportRenderer::writeObjectUniforms(const Document& doc, const Camera& ca
     Vec3 off = groundBox_.min - cam.target;
     u.offset[0] = float(off.x), u.offset[1] = float(off.y), u.offset[2] = float(off.z);
     setColor(u.color, Color{214, 210, 202}, 1.0f);
-    setColor(u.color2, Color{214, 210, 202}, 1.0f);
-    u.mat[0] = 0, u.mat[1] = 0.85f, u.mat[2] = 0, u.mat[3] = 100;
+    u.mat[1] = 0.85f, u.mat[2] = float((groundBox_.max.x - groundBox_.min.x) / 2);
     std::size_t at = data.size();
     data.resize(at + kObjStride, 0);
     std::memcpy(data.data() + at, &u, sizeof u);
@@ -623,6 +657,67 @@ void ViewportRenderer::writeObjectUniforms(const Document& doc, const Camera& ca
   wgpuQueueWriteBuffer(gpu_.queue(), objectBuf_, 0, data.data(), data.size());
 }
 
+// The runs of faces of an object that share a material, opaque ones in any order, see-through ones from the back.
+void ViewportRenderer::addDraws(const Document& doc, const Camera& cam, ObjectId id, const Object& o, const SceneCache::Entry& e, std::size_t slot) {
+  MaterialCache& mc = cache_.materials();
+  auto needsStored = [&](const MaterialPtr& m) {
+    if (m)
+      for (auto& t : m->tex)
+        if (t.active() && t.projection == TexProjection::Channel) {
+          auto* c = o.mapping ? o.mapping->channel(t.channel) : nullptr;
+          if (!c || c->type == MappingType::Surface || c->type == MappingType::Custom || c->type == MappingType::Unwrap) return true;
+        }
+    return false;
+  };
+  auto add = [&](const MaterialPtr& m, std::uint32_t first, std::uint32_t count, const Vec3& centre) {
+    if (!count) return;
+    Draw d;
+    d.slot = slot, d.first = first, d.count = count;
+    d.material = mc.material(doc, m);
+    d.mapping = m ? cache_.mappingGroup(id, o) : mc.noMapping();
+    const auto n = std::uint32_t(e.mesh->positions.size() / 3);
+    d.uvs = needsStored(m) ? cache_.textureCoordinates(id, o) : cache_.noCoordinates(n);
+    d.glass = m && m->opacity < 0.99f;
+    d.distance = cam.perspective() ? (centre - cam.eye()).length() : (centre - cam.target).dot(cam.forward());
+    draws_.push_back(d);
+  };
+  const MaterialPtr own = materialOf(doc, o);
+  bool perFace = false;
+  std::vector<MaterialPtr> face(e.faceRange.size());
+  for (std::size_t f = 0; f < e.faceRange.size(); ++f) {
+    face[f] = f < o.faceMaterials.size() ? materialOfFace(doc, o, f + 1) : own;
+    perFace = perFace || face[f] != own;
+  }
+  auto faceCentre = [&](std::size_t f) {
+    Vec3 c;
+    const auto [first, count] = e.faceRange[f];
+    for (std::uint32_t k = 0; k < count; ++k) {
+      const float* p = &e.mesh->positions[std::size_t(e.mesh->indices[first + k]) * 3];
+      c += Vec3{p[0], p[1], p[2]};
+    }
+    return e.mesh->origin + (count ? c / double(count) : c);
+  };
+  if (!perFace) {
+    if (own && own->opacity < 0.99f && e.faceRange.size() > 1 && e.faceRange.size() <= 200) {
+      // Glass: its own far side is drawn before its near side.
+      for (std::size_t f = 0; f < e.faceRange.size(); ++f) add(own, e.faceRange[f].first, e.faceRange[f].second, faceCentre(f));
+    } else {
+      add(own, 0, e.indexCount, e.mesh->box.center());
+    }
+    return;
+  }
+  for (std::size_t f = 0; f < face.size();) {
+    std::size_t k = f + 1;
+    std::uint32_t count = e.faceRange[f].second;
+    const bool glass = face[f] && face[f]->opacity < 0.99f;
+    while (!glass && k < face.size() && face[k] == face[f]) count += e.faceRange[k++].second;
+    std::size_t s = f;
+    while (s < k && !e.faceRange[s].second) ++s;  // a face without triangles has no start
+    if (s < k) add(face[f], e.faceRange[s].first, count, glass ? faceCentre(f) : e.mesh->box.center());
+    f = k;
+  }
+}
+
 void ViewportRenderer::drawScene(WGPURenderPassEncoder pass, const std::vector<ObjectId>& order, bool pick,
                                  const DisplayOptions& opt) {
   wgpuRenderPassEncoderSetBindGroup(pass, 0, frameGroup_, 0, nullptr);
@@ -631,33 +726,45 @@ void ViewportRenderer::drawScene(WGPURenderPassEncoder pass, const std::vector<O
     std::uint32_t off = std::uint32_t(slot * kObjStride);
     wgpuRenderPassEncoderSetBindGroup(pass, 1, objectGroup_, 1, &off);
   };
-  auto drawFaces = [&](bool glassPass, bool ghostPass = false) {
+  auto drawFaces = [&](bool ghostPass) {
     for (std::size_t i = 0; i < order.size(); ++i) {
       const auto& e = entries.at(order[i]);
       if (!e.indexCount) continue;
       // Hidden objects shown for picking are drawn see-through, after everything else.
       if (!pick && (i < ghost_.size() && ghost_[i]) != ghostPass) continue;
-      bool g = !pick && opt.rendered && i < glass_.size() && glass_[i];
-      if (g != glassPass) continue;
       bindObject(i);
-      if (opt.rendered && !pick && !opt.xray)
-        wgpuRenderPassEncoderSetBindGroup(pass, 2, i < slotTexture_.size() ? slotTexture_[i] : white_.group, 0, nullptr);
       wgpuRenderPassEncoderSetVertexBuffer(pass, 0, e.vertices, 0, WGPU_WHOLE_SIZE);
       wgpuRenderPassEncoderSetIndexBuffer(pass, e.indices, WGPUIndexFormat_Uint32, 0, WGPU_WHOLE_SIZE);
       wgpuRenderPassEncoderDrawIndexed(pass, e.indexCount, 1, 0, 0, 0);
     }
   };
+  auto drawMaterials = [&](bool glass) {
+    for (const Draw& d : draws_) {
+      if (d.glass != glass) continue;
+      const auto& e = entries.at(order[d.slot]);
+      bindObject(d.slot);
+      wgpuRenderPassEncoderSetBindGroup(pass, 2, d.material, 0, nullptr);
+      wgpuRenderPassEncoderSetBindGroup(pass, 3, d.mapping, 0, nullptr);
+      wgpuRenderPassEncoderSetVertexBuffer(pass, 0, e.vertices, 0, WGPU_WHOLE_SIZE);
+      wgpuRenderPassEncoderSetVertexBuffer(pass, 1, d.uvs, 0, WGPU_WHOLE_SIZE);
+      wgpuRenderPassEncoderSetIndexBuffer(pass, e.indices, WGPUIndexFormat_Uint32, 0, WGPU_WHOLE_SIZE);
+      wgpuRenderPassEncoderDrawIndexed(pass, d.count, 1, d.first, 0, 0);
+    }
+  };
   if (opt.shaded || opt.rendered || pick) {
     bool rend = opt.rendered && !pick && !opt.xray;
     wgpuRenderPassEncoderSetPipeline(pass, pick ? meshPickPipe_ : rend ? meshRenderPipe_ : (opt.xray ? meshXrayPipe_ : meshPipe_));
-    drawFaces(false);
     if (rend) {
+      drawMaterials(false);
+      std::stable_sort(draws_.begin(), draws_.end(), [](const Draw& a, const Draw& b) { return a.distance > b.distance; });
       wgpuRenderPassEncoderSetPipeline(pass, meshGlassPipe_);
-      drawFaces(true);
+      drawMaterials(true);
+    } else {
+      drawFaces(false);
     }
     if (!pick && std::find(ghost_.begin(), ghost_.end(), true) != ghost_.end()) {
       wgpuRenderPassEncoderSetPipeline(pass, meshXrayPipe_);
-      drawFaces(false, true);
+      drawFaces(true);
     }
   }
   wgpuRenderPassEncoderSetPipeline(pass, pick ? edgePickPipe_ : edgePipe_);
@@ -720,13 +827,14 @@ void ViewportRenderer::render(const Document& doc, const Camera& cam, const Disp
     createPipelines();
   }
   cache_.sync(doc);
+  cache_.materials().tick();
   lastShowHidden_ = opt.showHidden;
 
   // Ground plane and sun shadows for Rendered views.
   BBox scene = doc.boundingBox();
   groundOn_ = opt.rendered && opt.groundPlane && scene.valid();
   if (groundOn_) {
-    double r = std::max(scene.diagonal(), 1.0) * 2.0;
+    double r = std::max(scene.diagonal(), 1.0) * 3.0;
     Vec3 c = scene.center();
     BBox gb;
     gb.add({c.x - r, c.y - r, scene.min.z});
@@ -774,6 +882,9 @@ void ViewportRenderer::render(const Document& doc, const Camera& cam, const Disp
   fu.viewDir[0] = float(f.x), fu.viewDir[1] = float(f.y), fu.viewDir[2] = float(f.z);
   fu.target[0] = float(cam.target.x), fu.target[1] = float(cam.target.y), fu.target[2] = float(cam.target.z);
   fillClips(fu, doc, cam);
+  Vec3 eye = cam.eye() - cam.target;
+  fu.eye[0] = float(eye.x), fu.eye[1] = float(eye.y), fu.eye[2] = float(eye.z), fu.eye[3] = cam.perspective() ? 1.f : 0.f;
+  fu.sky[0] = 0.80f, fu.sky[1] = 0.84f, fu.sky[2] = 0.88f;
   fu.params[1] = opt.rendered ? 1.0f : 0.0f;
   fu.params[2] = float(opt.analysis);
   fu.params[3] = opt.curvatureRed;
@@ -825,14 +936,18 @@ void ViewportRenderer::render(const Document& doc, const Camera& cam, const Disp
       wgpuRenderPassEncoderSetPipeline(sp, shadowPipe_);
       wgpuRenderPassEncoderSetBindGroup(sp, 0, shadowFrameGroup_, 0, nullptr);
       const auto& entries = cache_.entries();
-      for (std::size_t i = 0; i < order.size(); ++i) {
-        const auto& e = entries.at(order[i]);
-        if (!e.indexCount || (i < glass_.size() && glass_[i])) continue;
-        std::uint32_t off = std::uint32_t(i * kObjStride);
-        wgpuRenderPassEncoderSetBindGroup(sp, 1, objectGroup_, 1, &off);
-        wgpuRenderPassEncoderSetVertexBuffer(sp, 0, e.vertices, 0, WGPU_WHOLE_SIZE);
-        wgpuRenderPassEncoderSetIndexBuffer(sp, e.indices, WGPUIndexFormat_Uint32, 0, WGPU_WHOLE_SIZE);
-        wgpuRenderPassEncoderDrawIndexed(sp, e.indexCount, 1, 0, 0, 0);
+      std::size_t bound = std::size_t(-1);
+      for (const Draw& d : draws_) {
+        if (d.glass) continue;  // see-through faces let the sun by
+        if (d.slot != bound) {
+          const auto& e = entries.at(order[d.slot]);
+          std::uint32_t off = std::uint32_t(d.slot * kObjStride);
+          wgpuRenderPassEncoderSetBindGroup(sp, 1, objectGroup_, 1, &off);
+          wgpuRenderPassEncoderSetVertexBuffer(sp, 0, e.vertices, 0, WGPU_WHOLE_SIZE);
+          wgpuRenderPassEncoderSetIndexBuffer(sp, e.indices, WGPUIndexFormat_Uint32, 0, WGPU_WHOLE_SIZE);
+          bound = d.slot;
+        }
+        wgpuRenderPassEncoderDrawIndexed(sp, d.count, 1, d.first, 0, 0);
       }
     }
     wgpuRenderPassEncoderEnd(sp);
@@ -870,8 +985,10 @@ void ViewportRenderer::render(const Document& doc, const Camera& cam, const Disp
     wgpuRenderPassEncoderSetBindGroup(pass, 0, frameGroup_, 0, nullptr);
     std::uint32_t off = std::uint32_t(groundSlot_ * kObjStride);
     wgpuRenderPassEncoderSetBindGroup(pass, 1, objectGroup_, 1, &off);
-    wgpuRenderPassEncoderSetBindGroup(pass, 2, white_.group, 0, nullptr);
+    wgpuRenderPassEncoderSetBindGroup(pass, 2, cache_.materials().material(doc, nullptr), 0, nullptr);
+    wgpuRenderPassEncoderSetBindGroup(pass, 3, cache_.materials().noMapping(), 0, nullptr);
     wgpuRenderPassEncoderSetVertexBuffer(pass, 0, groundVerts_, 0, WGPU_WHOLE_SIZE);
+    wgpuRenderPassEncoderSetVertexBuffer(pass, 1, cache_.noCoordinates(4), 0, WGPU_WHOLE_SIZE);
     wgpuRenderPassEncoderSetIndexBuffer(pass, groundIdx_, WGPUIndexFormat_Uint32, 0, WGPU_WHOLE_SIZE);
     wgpuRenderPassEncoderDrawIndexed(pass, 6, 1, 0, 0, 0);
   }
@@ -892,85 +1009,6 @@ void ViewportRenderer::render(const Document& doc, const Camera& cam, const Disp
   wgpuCommandEncoderRelease(enc);
 }
 
-
-ViewportRenderer::GpuTexture ViewportRenderer::makeTexture(const std::uint8_t* rgba, int w, int h, const char* label) {
-  GpuTexture t;
-  int levels = 1;
-  while ((w >> levels) > 0 || (h >> levels) > 0) ++levels;
-  WGPUTextureDescriptor td = WGPU_TEXTURE_DESCRIPTOR_INIT;
-  td.size = {std::uint32_t(w), std::uint32_t(h), 1};
-  td.format = WGPUTextureFormat_RGBA8Unorm;
-  td.usage = WGPUTextureUsage_TextureBinding | WGPUTextureUsage_CopyDst;
-  td.mipLevelCount = std::uint32_t(levels);
-  td.label = sv(label);
-  t.tex = wgpuDeviceCreateTexture(gpu_.device(), &td);
-  // Mip levels made here with a 2 x 2 box filter, so nothing depends on GPU-side generation.
-  std::vector<std::uint8_t> cur(rgba, rgba + std::size_t(w) * h * 4);
-  int cw = w, ch = h;
-  for (int lv = 0; lv < levels; ++lv) {
-    WGPUTexelCopyTextureInfo dst = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT;
-    dst.texture = t.tex;
-    dst.mipLevel = std::uint32_t(lv);
-    WGPUTexelCopyBufferLayout lay = WGPU_TEXEL_COPY_BUFFER_LAYOUT_INIT;
-    lay.bytesPerRow = std::uint32_t(cw * 4);
-    lay.rowsPerImage = std::uint32_t(ch);
-    WGPUExtent3D ext{std::uint32_t(cw), std::uint32_t(ch), 1};
-    wgpuQueueWriteTexture(gpu_.queue(), &dst, cur.data(), cur.size(), &lay, &ext);
-    if (lv + 1 == levels) break;
-    int nw = std::max(1, cw / 2), nh = std::max(1, ch / 2);
-    std::vector<std::uint8_t> next(std::size_t(nw) * nh * 4);
-    for (int y = 0; y < nh; ++y)
-      for (int x = 0; x < nw; ++x)
-        for (int c = 0; c < 4; ++c) {
-          int sum = 0;
-          for (int dy = 0; dy < 2; ++dy)
-            for (int dx = 0; dx < 2; ++dx) {
-              int sx = std::min(cw - 1, x * 2 + dx), sy = std::min(ch - 1, y * 2 + dy);
-              sum += cur[(std::size_t(sy) * cw + sx) * 4 + c];
-            }
-          next[(std::size_t(y) * nw + x) * 4 + c] = std::uint8_t(sum / 4);
-        }
-    cur.swap(next);
-    cw = nw, ch = nh;
-  }
-  t.view = wgpuTextureCreateView(t.tex, nullptr);
-  WGPUBindGroupEntry be[2] = {WGPU_BIND_GROUP_ENTRY_INIT, WGPU_BIND_GROUP_ENTRY_INIT};
-  be[0].binding = 0;
-  be[0].textureView = t.view;
-  be[1].binding = 1;
-  be[1].sampler = textureSampler_;
-  WGPUBindGroupDescriptor bd = WGPU_BIND_GROUP_DESCRIPTOR_INIT;
-  bd.layout = textureLayout_;
-  bd.entryCount = 2;
-  bd.entries = be;
-  t.group = wgpuDeviceCreateBindGroup(gpu_.device(), &bd);
-  return t;
-}
-
-WGPUBindGroup ViewportRenderer::textureGroup(const std::string& path) {
-  auto it = textures_.find(path);
-  if (it != textures_.end()) return it->second.group;
-  GpuTexture t;  // stays empty when the file can't be read, so it isn't tried every frame
-  int w = 0, h = 0, n = 0;
-  if (std::uint8_t* px = stbi_load(path.c_str(), &w, &h, &n, 4)) {
-    // Keep textures at 2048 px or less: halve big images on the CPU first.
-    std::vector<std::uint8_t> img(px, px + std::size_t(w) * h * 4);
-    stbi_image_free(px);
-    while (w > 2048 || h > 2048) {
-      int nw = std::max(1, w / 2), nh = std::max(1, h / 2);
-      std::vector<std::uint8_t> next(std::size_t(nw) * nh * 4);
-      for (int y = 0; y < nh; ++y)
-        for (int x = 0; x < nw; ++x)
-          for (int c = 0; c < 4; ++c)
-            next[(std::size_t(y) * nw + x) * 4 + c] = img[(std::size_t(std::min(h - 1, y * 2)) * w + std::min(w - 1, x * 2)) * 4 + c];
-      img.swap(next);
-      w = nw, h = nh;
-    }
-    t = makeTexture(img.data(), w, h, "image texture");
-  }
-  textures_[path] = t;
-  return t.group;
-}
 
 namespace {
 struct MapWait {
