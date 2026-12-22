@@ -1019,7 +1019,9 @@ std::pair<std::size_t, std::size_t> compareDrawings(MemDb& out, const MemDb& a, 
     return e;
   };
   Ents eb;
-  for (Id i : b.orderOf("")) if (b.get(i)->type != EType::Viewport) eb.push_back(plain(*b.get(i)));
+  // What a drawing hides stays out.
+  auto hidden = [](const Tables& x, const Entity& e) { auto* l = x.layer(e.props.layer); return e.type == EType::Viewport || (l && (!l->on || l->frozen)); };
+  for (Id i : b.orderOf("")) if (!hidden(b.tables(), *b.get(i))) eb.push_back(plain(*b.get(i)));
   // A block of the same name with other contents, its own or in a block inside it, goes by another name here so that both show.
   Tables tb = b.tables();
   std::set<std::string> other;
@@ -1047,6 +1049,16 @@ std::pair<std::size_t, std::size_t> compareDrawings(MemDb& out, const MemDb& a, 
   }
   tb.blocks = std::move(named);
   adoptTables(t, tb, eb);
+  // The parts of a block take the colour of the whole.
+  for (auto& [n, d] : t.blocks) {
+    BlockDef q = *d;
+    std::erase_if(q.entities, [&](const Entity& e) { return e.props.layer != "0" && hidden(t, e); });
+    for (auto& e : q.entities) {
+      if (auto* l = t.layer(e.props.layer); l && sameName(e.props.linetype, "ByLayer")) e.props.linetype = l->linetype;
+      e.props.layer = "0", e.props.color = kByBlock, e.props.trueColor.reset();
+    }
+    d = std::make_shared<const BlockDef>(std::move(q));
+  }
   auto layer = [&](const char* n, int color) { if (!t.layer(n)) { LayerDef l; l.name = n; t.layers.push_back(l); } t.layer(n)->color = color; };
   layer("Same", 8), layer("Only in this", 1), layer("Only in the other", 3), layer("Differences", 2);
   std::multimap<std::pair<int, long long>, std::size_t> look;
@@ -1058,7 +1070,7 @@ std::pair<std::size_t, std::size_t> compareDrawings(MemDb& out, const MemDb& a, 
   std::vector<Box2> spots;
   Box2 whole;
   for (Id i : a.orderOf("")) {
-    if (a.get(i)->type == EType::Viewport) continue;
+    if (hidden(a.tables(), *a.get(i))) continue;
     Entity e = plain(*a.get(i));
     if (e.type != EType::XLine && e.type != EType::Ray) whole.add(a.box(i));
     bool same = false;

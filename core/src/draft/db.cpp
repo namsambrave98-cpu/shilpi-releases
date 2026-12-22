@@ -226,7 +226,10 @@ std::vector<Entity> expand(const Entity& e, const Tables& t, int depth) {
   for (auto& q : b->entities) {
     if (q.type == EType::AttDef) continue;
     if (q.type == EType::Dimension && !q.block.empty()) {
-      for (auto& p : expand(q, t, depth + 1)) { transform(p, m); if (p.props.layer == "0") p.props.layer = e.props.layer; out.push_back(std::move(p)); }
+      Entity w = q;
+      if (w.props.layer == "0") w.props.layer = e.props.layer;
+      if (w.props.color == kByBlock && !w.props.trueColor) w.props.color = e.props.color, w.props.trueColor = e.props.trueColor;
+      for (auto& p : expand(w, t, depth + 1)) { transform(p, m); out.push_back(std::move(p)); }
       continue;
     }
     Entity c = q;

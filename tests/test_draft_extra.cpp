@@ -233,7 +233,7 @@ TEST_CASE("draft COMPARE shows what differs between two drawings") {
   CHECK(n.second == 0);
   CHECK(std::all_of(same.order().begin(), same.order().end(), [&](Id i) { return same.get(i)->props.layer == "Same"; }));
   a("CIRCLE 20,20 3");
-  b("ERASE 50,60 ;")("CIRCLE 50,50 12")("LAYER M Wall;;")("LINE 80,0 80,3 ;");
+  b("ERASE 50,60 ;")("CIRCLE 50,50 12")("-LAYER M Wall;;")("LINE 80,0 80,3 ;");
   const auto before = a.db.order().size();
   MemDb out;
   n = compareDrawings(out, a.db, b.db);
@@ -257,6 +257,10 @@ TEST_CASE("draft COMPARE shows what differs between two drawings") {
   n = compareDrawings(o2, c.db, d.db);
   CHECK(n.first == 1);
   CHECK(n.second == 1);
+  for (auto& [name, def] : o2.tables().blocks) for (auto& e : def->entities) CHECK(e.props.color == kByBlock);
+  c("-LAYER M Old;;")("CIRCLE 0,50 5")("-LAYER S 0;OFF Old;;");
+  MemDb o3;
+  CHECK(compareDrawings(o3, c.db, d.db).first == 1);       // what is switched off doesn't count
   std::vector<double> w;
   for (Id i : o2.order()) if (o2.get(i)->type == EType::Insert) w.push_back(o2.box(i).hi.x - o2.box(i).lo.x);
   std::sort(w.begin(), w.end());
