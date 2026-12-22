@@ -4,13 +4,13 @@ Build order for matching Rhino. Names come from McNeel's public Rhino 8 command 
 
 Status: **has** means Akriti has a command of that name (or a Rhino alias). **partial** means a related Akriti command covers part of it. **lacks** means nothing yet. **not applicable** means the command only makes sense inside Rhino itself (its licence, plug-ins, account or website); the note says why, and these are not built. The last column says how the Akriti command was checked: by hand with the mouse in the running app, run in the app from its command line, by an automated test, or not yet tried. A "has" is not a claim that every Rhino option is there.
 
-Totals: 1075 Rhino commands listed. has 384, partial 9, lacks 659, not applicable 23.
+Totals: 1075 Rhino commands listed. has 398, partial 9, lacks 645, not applicable 23.
 
 | Group | has | partial | lacks | not applicable |
 |---|---|---|---|---|
 | P1 surfaces | 97 | 0 | 0 | 0 |
 | P2 modelling | 85 | 0 | 1 | 0 |
-| everyday work | 124 | 2 | 243 | 0 |
+| everyday work | 138 | 2 | 229 | 0 |
 | meshes | 0 | 0 | 109 | 0 |
 | SubD | 0 | 0 | 55 | 0 |
 | rendering | 1 | 0 | 78 | 0 |
@@ -635,7 +635,7 @@ Totals: 1075 Rhino commands listed. has 384, partial 9, lacks 659, not applicabl
 | OptionsImport | P3 later | file and settings | lacks |  |  |
 | OptionsPage | P3 later | file and settings | lacks |  |  |
 | OrientCameraToSrf | P3 later | everyday work | lacks |  |  |
-| OrientCrvToEdge | P3 later | everyday work | has | run in the app | |
+| OrientCrvToEdge | P3 later | everyday work | has | automated test | |
 | OrientOnCrv | P3 later | everyday work | has | run in the app | |
 | Ortho | P3 later | display and interface | has | run in the app |  |
 | OrthoAngle | P3 later | display and interface | lacks |  |  |
