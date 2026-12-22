@@ -19,6 +19,10 @@ add_library(akriti_core
   src/visibility_commands.cpp
   src/holes.cpp
   src/hole_commands.cpp
+  src/nurbs_core.cpp
+  src/nurbs_edit.cpp
+  src/nurbs_match.cpp
+  src/nurbs_join.cpp
   src/nurbs_commands.cpp
   src/clipping.cpp
   src/clipping_commands.cpp

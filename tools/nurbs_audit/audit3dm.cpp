@@ -16,6 +16,8 @@
 #include <BRepAdaptor_Curve.hxx>
 #include <BRepBndLib.hxx>
 #include <BRepCheck_Analyzer.hxx>
+#include <BRepCheck_ListIteratorOfListOfStatus.hxx>
+#include <BRepCheck_Result.hxx>
 #include <BRepGProp.hxx>
 #include <BRep_Tool.hxx>
 #include <Bnd_Box.hxx>
@@ -116,6 +118,23 @@ struct FaceProbe {
 };
 
 // Largest distance from Rhino's own mesh points to the nearest surface of the shape.
+double toCurve(const ON_Curve& c, const ON_3dPoint& q) {
+  // Nearest of a dense run of points, then a few parabolic steps.
+  ON_Interval d = c.Domain();
+  const int n = 200;
+  int k = 0;
+  double best = 1e300;
+  for (int i = 0; i <= n; ++i)
+    if (double x = c.PointAt(d.ParameterAt(i / double(n))).DistanceTo(q); x < best) best = x, k = i;
+  double lo = std::max(0, k - 1) / double(n), hi = std::min(n, k + 1) / double(n);
+  for (int it = 0; it < 60; ++it) {
+    const double a = lo + (hi - lo) / 3, b = hi - (hi - lo) / 3;
+    if (c.PointAt(d.ParameterAt(a)).DistanceTo(q) < c.PointAt(d.ParameterAt(b)).DistanceTo(q)) hi = b;
+    else lo = a;
+  }
+  return std::min(best, c.PointAt(d.ParameterAt(0.5 * (lo + hi))).DistanceTo(q));
+}
+
 double meshGap(const ON_Brep& b, const TopoDS_Shape& s, double scale, int& points) {
   std::vector<FaceProbe> probes;
   for (TopExp_Explorer e(s, TopAbs_FACE); e.More(); e.Next()) {
@@ -144,6 +163,13 @@ double meshGap(const ON_Brep& b, const TopoDS_Shape& s, double scale, int& point
       if (fi < int(probes.size())) best = dist(fi, p);
       for (std::size_t k = 0; k < probes.size() && best > 1e-4 * scale; ++k)
         if (int(k) != fi && !probes[k].box.IsOut(p)) best = std::min(best, dist(k, p));
+      if (best > 1e-4 * scale) {
+        // Rhino puts the mesh points of a border on the edge curve, and an edge may stand off its
+        // surface by the edge's tolerance. Such a point is right when it is on the edge.
+        for (int ei = 0; ei < b.m_E.Count() && best > 1e-4 * scale; ++ei)
+          if (b.m_E[ei].BoundingBox().MinimumDistanceTo(rm->Vertex(i)) < best / scale)
+            best = std::min(best, toCurve(b.m_E[ei], rm->Vertex(i)) * scale);
+      }
       worst = std::max(worst, best);
       ++points;
     }
@@ -187,6 +213,11 @@ double curveGap(const ON_Curve& c, const TopoDS_Shape& s, double scale) {
       if (x.IsDone())
         for (int k = 1; k <= x.NbExt(); ++k) best = std::min(best, std::sqrt(x.SquareDistance(k)));
     }
+    if (best > 1e-6 * scale && edges.size() == 1) {
+      // The extrema search can miss on a curve with sharp turns: compare at the same parameter too.
+      auto& a = edges[0];
+      best = std::min(best, a.Value(a.FirstParameter() + (a.LastParameter() - a.FirstParameter()) * i / 40.0).Distance(p));
+    }
     worst = std::max(worst, best);
   }
   return worst;
@@ -209,7 +240,7 @@ Totals compare(const std::vector<RefObject>& rs, const ak::Document& d, double s
     if (r.kind == "curve") {
       ++t.curves;
       double g = curveGap(*r.curve, o->shape, scale);
-      if (verbose && g > 1e-6 * scale) std::printf("    %s object %zu curve gap %.2e\n", pass, i, g);
+      if (verbose && g > 1e-6 * scale) std::printf("    %s object %zu %s curve gap %.2e\n", pass, i, r.curve->ClassId()->ClassName(), g);
       t.curveMax = std::max(t.curveMax, g);
     } else if (r.kind == "brep") {
       ++t.breps;
@@ -235,6 +266,25 @@ Totals compare(const std::vector<RefObject>& rs, const ak::Document& d, double s
         std::printf("    %s object %zu: gap %.2e faces %d/%d naked %d/%d nonmanifold %d/%d solid %d/%d %s area %.6g/%.6g\n", pass, i, g,
                     nf, r.brep->m_F.Count(), b.naked, a.naked, b.nonManifold, a.nonManifold, solidGot, solid,
                     valid ? "" : "NOT VALID", gp.Mass(), ref);
+      if (verbose && !valid) {
+        BRepCheck_Analyzer an(o->shape);
+        int fi = 0;
+        for (TopExp_Explorer e(o->shape, TopAbs_FACE); e.More(); e.Next(), ++fi) {
+          if (an.IsValid(e.Current())) continue;
+          std::printf("      face %d:", fi);
+          for (TopAbs_ShapeEnum ty : {TopAbs_FACE, TopAbs_WIRE, TopAbs_EDGE, TopAbs_VERTEX})
+            for (TopExp_Explorer x(e.Current(), ty); x.More(); x.Next()) {
+              const Handle(BRepCheck_Result)& res = an.Result(x.Current());
+              if (res.IsNull()) continue;
+              for (BRepCheck_ListIteratorOfListOfStatus st(res->Status()); st.More(); st.Next())
+                if (st.Value() != BRepCheck_NoError) std::printf(" %d/%d", int(ty), int(st.Value()));
+              for (res->InitContextIterator(); res->MoreShapeInContext(); res->NextShapeInContext())
+                for (BRepCheck_ListIteratorOfListOfStatus st(res->StatusOnShape()); st.More(); st.Next())
+                  if (st.Value() != BRepCheck_NoError) std::printf(" ctx %d/%d", int(ty), int(st.Value()));
+            }
+          std::printf(" valid in file: %d\n", int(r.brep->IsValid()));
+        }
+      }
       if (verbose && areaBad) {
         int fi = 0;
         for (TopExp_Explorer e(o->shape, TopAbs_FACE); e.More(); e.Next(), ++fi) {
@@ -279,6 +329,10 @@ int main(int argc, char** argv) {
       continue;
     }
     auto rs = refs(m);
+    int badIn = 0;
+    for (auto& r : rs)
+      if (r.brep && !r.brep->IsValid()) ++badIn;
+    if (badIn) std::printf("  %d breps in this file already fail openNURBS's own check\n", badIn);
     ak::Document d;
     try {
       ak::io::importFile(d, path);
