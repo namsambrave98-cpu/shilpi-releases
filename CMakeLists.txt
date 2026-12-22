@@ -28,6 +28,7 @@ include(AkritiCompilerFlags)
 include(AkritiDependencies)
 
 add_subdirectory(core)
+add_subdirectory(link)
 if(AKRITI_BUILD_RENDER)
   add_subdirectory(render)
 endif()

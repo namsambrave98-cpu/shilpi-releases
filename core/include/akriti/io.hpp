@@ -10,6 +10,7 @@
 
 #include <akriti/document.hpp>
 
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -51,6 +52,11 @@ void exportStl(const Document& doc, const std::string& path, const ExportOptions
 void export3dm(const Document& doc, const std::string& path, const ExportOptions& opt);
 void exportDxf(const Document& doc, const std::string& path, const ExportOptions& opt);
 void exportSvg(const Document& doc, const std::string& path, const ExportOptions& opt);
+
+// The same .3dm data in memory, for handing geometry to another program.
+// `version` is the Rhino version to write for (8), or 0 for the newest.
+ImportReport import3dmBytes(Document& doc, const std::vector<std::uint8_t>& bytes);
+std::vector<std::uint8_t> export3dmBytes(const Document& doc, const ExportOptions& opt = {}, int version = 0);
 
 bool has3dmSupport();
 std::vector<std::string> importExtensions();
