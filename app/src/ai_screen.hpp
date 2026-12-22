@@ -61,7 +61,6 @@ class AiScreen : public ai::Host {
   bool hasKey_ = false;
   int openTab_ = -1;
   std::uint64_t seen_ = 0;       // chat changes already scrolled to
-  float inputHeight_ = 0;
   std::unique_ptr<render::ViewportRenderer> eye_;  // draws pictures without touching the person's views
   bool on_ = true;
   bool setup_ = false;

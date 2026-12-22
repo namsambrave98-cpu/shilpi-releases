@@ -172,6 +172,7 @@ struct Server::Impl {
   };
   HANDLE first = nullptr;  // the instance waiting for the next caller
   HANDLE stopEvent = nullptr;
+  HANDLE taken = nullptr;  // a named mutex per slot says that an app has it
   int slot = -1;
   std::wstring name;
   std::string error;
@@ -297,8 +298,10 @@ bool Server::start(const std::string& channel, OnLine onLine, OnClose onClose) {
   }
   for (int i = 0; i < kSlots && !s.first; ++i) {
     s.name = pipeName(channel, i);
-    s.first = s.instance(true);
-    if (s.first) s.slot = i;
+    HANDLE t = CreateMutexW(nullptr, FALSE, (L"Local\\" + s.name.substr(9)).c_str());
+    if (t && GetLastError() != ERROR_ALREADY_EXISTS) s.first = s.instance(true);
+    if (s.first) s.slot = i, s.taken = t;
+    else if (t) CloseHandle(t);
   }
   if (!s.first) {
     s.error = "no free slot (Windows error " + std::to_string(GetLastError()) + ")";
@@ -320,8 +323,9 @@ void Server::stop() {
   s.reap(true);
   if (s.first) CloseHandle(s.first);
   CloseHandle(s.stopEvent);
+  CloseHandle(s.taken);
   LocalFree(s.sd);
-  s.first = s.stopEvent = nullptr;
+  s.first = s.stopEvent = s.taken = nullptr;
   s.sd = nullptr;
   s.slot = -1;
 }

@@ -9,9 +9,6 @@
 #endif
 #include <windows.h>
 #include <winhttp.h>
-#include <condition_variable>
-#include <mutex>
-#include <thread>
 #elif AKRITI_HAVE_CURL
 #include <curl/curl.h>
 #include <mutex>
@@ -76,6 +73,33 @@ std::string reason(DWORD e) {
 }
 }  // namespace
 
+namespace {
+// WinHTTP in its asynchronous mode: the only one in which a waiting request can be given up cleanly.
+// It holds everything WinHTTP reads or writes, and lives until both the caller and WinHTTP are done with it, so Stop never waits.
+struct Call {
+  HANDLE event = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+  std::atomic<DWORD> error{0}, read{0};
+  std::atomic<int> users{2};
+  std::string body;
+  std::vector<char> buf = std::vector<char>(65536);
+  void done() {
+    if (--users == 0) CloseHandle(event), delete this;
+  }
+};
+void CALLBACK onStatus(HINTERNET, DWORD_PTR context, DWORD what, LPVOID info, DWORD length) {
+  auto* c = reinterpret_cast<Call*>(context);
+  if (!c) return;
+  if (what == WINHTTP_CALLBACK_STATUS_HANDLE_CLOSING) {
+    c->done();
+    return;
+  }
+  if (what == WINHTTP_CALLBACK_STATUS_REQUEST_ERROR) c->error = static_cast<WINHTTP_ASYNC_RESULT*>(info)->dwError;
+  else if (what == WINHTTP_CALLBACK_STATUS_READ_COMPLETE) c->read = length;
+  else if (what != WINHTTP_CALLBACK_STATUS_SENDREQUEST_COMPLETE && what != WINHTTP_CALLBACK_STATUS_HEADERS_AVAILABLE) return;
+  SetEvent(c->event);
+}
+}  // namespace
+
 HttpReply httpSend(const HttpRequest& q, const std::atomic<bool>& stop) {
   HttpReply r;
   if (!addressAllowed(q.url, &r.error)) return r;
@@ -88,23 +112,14 @@ HttpReply httpSend(const HttpRequest& q, const std::atomic<bool>& stop) {
   if (!WinHttpCrackUrl(url.c_str(), 0, 0, &u)) return r.error = "the address could not be read", r;
   const bool secure = u.nScheme == INTERNET_SCHEME_HTTPS;
   HINTERNET s = WinHttpOpen(L"Akriti", isThisComputer(q.url) ? WINHTTP_ACCESS_TYPE_NO_PROXY : WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
-                            WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+                            WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, WINHTTP_FLAG_ASYNC);
   if (!s) return r.error = reason(GetLastError()), r;
   WinHttpSetTimeouts(s, 15000, 15000, 60000, 600000);
   HINTERNET c = WinHttpConnect(s, host, u.nPort, 0);
   HINTERNET h = c ? WinHttpOpenRequest(c, q.body.empty() ? L"GET" : L"POST", path, nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES,
                                        secure ? WINHTTP_FLAG_SECURE : 0) : nullptr;
-  std::mutex m;
-  std::condition_variable cv;
-  bool done = false;
-  std::thread guard;
-  auto fail = [&] {
-    r.status = 0;
-    r.body.clear();
-    r.error = stop ? "stopped" : reason(GetLastError());
-  };
   if (!h) {
-    fail();
+    r.error = reason(GetLastError());
   } else {
     DWORD never = WINHTTP_OPTION_REDIRECT_POLICY_NEVER;
     WinHttpSetOption(h, WINHTTP_OPTION_REDIRECT_POLICY, &never, sizeof never);
@@ -112,38 +127,41 @@ HttpReply httpSend(const HttpRequest& q, const std::atomic<bool>& stop) {
     WinHttpSetOption(h, WINHTTP_OPTION_DISABLE_FEATURE, &off, sizeof off);
     std::wstring headers;
     for (auto& [k, v] : q.headers) headers += wide(k + ": " + v + "\r\n");
-    // Closing the request makes a waiting call return; that is how Stop works.
-    std::atomic<bool> closed{false};
-    guard = std::thread([&] {
-      std::unique_lock l(m);
-      while (!cv.wait_for(l, std::chrono::milliseconds(200), [&] { return done; }))
+    Call& call = *new Call;
+    call.body = q.body;
+    DWORD_PTR context = reinterpret_cast<DWORD_PTR>(&call);
+    WinHttpSetOption(h, WINHTTP_OPTION_CONTEXT_VALUE, &context, sizeof context);
+    WinHttpSetStatusCallback(h, onStatus, WINHTTP_CALLBACK_FLAG_ALL_COMPLETIONS | WINHTTP_CALLBACK_FLAG_HANDLES, 0);
+    // Wait for the step just begun; false when it failed or the person pressed Stop.
+    auto step = [&](BOOL begun) {
+      if (!begun) {
+        r.error = reason(GetLastError());
+        return false;
+      }
+      while (WaitForSingleObject(call.event, 100) == WAIT_TIMEOUT)
         if (stop) {
-          closed = true;
-          WinHttpCloseHandle(h);
-          return;
+          r.error = "stopped";
+          return false;
         }
-    });
-    bool ok = WinHttpSendRequest(h, headers.c_str(), DWORD(-1), q.body.empty() ? nullptr : const_cast<char*>(q.body.data()), DWORD(q.body.size()),
-                                 DWORD(q.body.size()), 0) && WinHttpReceiveResponse(h, nullptr);
+      if (call.error) r.error = reason(call.error);
+      return call.error == 0;
+    };
+    bool ok = step(WinHttpSendRequest(h, headers.empty() ? WINHTTP_NO_ADDITIONAL_HEADERS : headers.c_str(), headers.empty() ? 0 : DWORD(-1),
+                                      call.body.empty() ? nullptr : call.body.data(), DWORD(call.body.size()), DWORD(call.body.size()), context)) &&
+              step(WinHttpReceiveResponse(h, nullptr));
     DWORD status = 0, n = sizeof status;
-    ok = ok && WinHttpQueryHeaders(h, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, nullptr, &status, &n, nullptr);
-    std::vector<char> buf(65536);
+    if (ok && !WinHttpQueryHeaders(h, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, nullptr, &status, &n, nullptr))
+      r.error = reason(GetLastError()), ok = false;
     while (ok) {
-      DWORD got = 0;
-      ok = WinHttpReadData(h, buf.data(), DWORD(buf.size()), &got);
-      if (!ok || got == 0) break;
-      r.body.append(buf.data(), got);
-      if (r.body.size() > (128u << 20)) ok = false;
+      ok = step(WinHttpReadData(h, call.buf.data(), DWORD(call.buf.size()), nullptr));
+      if (!ok || call.read == 0) break;
+      r.body.append(call.buf.data(), call.read);
+      if (r.body.size() > (128u << 20)) r.error = "the answer was too long", ok = false;
     }
-    if (ok && !stop) r.status = int(status);
-    else fail();
-    {
-      std::lock_guard l(m);
-      done = true;
-    }
-    cv.notify_all();
-    guard.join();
-    if (!closed) WinHttpCloseHandle(h);
+    WinHttpCloseHandle(h);  // its last word to onStatus drops WinHTTP's share of the call
+    call.done();
+    if (ok) r.status = int(status);
+    else r.body.clear();
   }
   if (c) WinHttpCloseHandle(c);
   WinHttpCloseHandle(s);
