@@ -188,7 +188,7 @@ bool DraftUi::readFile(const std::string& path, MemDb& db, std::string& notes, s
 bool DraftUi::readPdf(const std::string& file, int page, bool objects, MemDb& db, std::string& notes, const std::string& pictures) {
   std::error_code ec;
   const auto stamp = fs::last_write_time(u8(file), ec).time_since_epoch().count();
-  const auto id = std::hash<std::string>{}(str(fs::absolute(u8(file), ec)) + std::to_string(stamp));
+  const auto id = std::hash<std::string>{}(str(fs::absolute(u8(file), ec)) + std::to_string(static_cast<long long>(stamp)));
   std::ostringstream key;
   key << std::hex << id;
   const fs::path folder = pictures.empty() ? ownFolder() / "pdf" / key.str() : u8(pictures), mine = scratch(".pdf"), out = scratch(".akd");
