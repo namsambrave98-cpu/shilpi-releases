@@ -1740,6 +1740,7 @@ void registerBuiltinCommands(CommandRegistry& r) {
   registerHoleCommands(r);
   registerClippingCommands(r);
   registerHistoryCommands(r);
+  registerNurbsCommands(r);
 }
 
 }  // namespace ak
