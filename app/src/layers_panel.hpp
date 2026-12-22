@@ -20,9 +20,12 @@ class LayersPanel {
   void windows();           // the floating Layers window and the Layer State Manager, when open
   void statusPane();        // the current layer in the status bar, with a list to pick from
   void objectProperties();  // linetype, print colour, print width and section style of the selection
-  void openStates() { statesOpen_ = true; }
-  void openWindow() { floating_ = true; }
+  void openStates() { statesOpen_ = statesFront_ = true; }
+  void openWindow() { floating_ = windowFront_ = true; }
   bool floating() const { return floating_; }
+  // Clicked last, and nothing has been typed for the command line since.
+  bool inFront() const;
+  bool takesKeys() const;   // in front, and one of its own keys is pressed
 
  private:
   enum Column { cName, cCurrent, cOn, cLock, cColor, cMaterial, cLinetype, cPrintColor, cPrintWidth, cSection, cModelOn,
@@ -63,6 +66,7 @@ class LayersPanel {
   int sortColumn_ = 0;
   bool sortDown_ = false;
   bool floating_ = false, statesOpen_ = false;
+  bool windowFront_ = false, statesFront_ = false;   // bring it before the other windows once
   // Filters: a layer shows when it passes every one that is on.
   bool fOn_ = false, fOff_ = false, fLocked_ = false, fUnlocked_ = false, fObjects_ = false, fEmpty_ = false, fSelected_ = false;
   std::set<LayerId> filterSel_;
@@ -72,6 +76,8 @@ class LayersPanel {
   LayerId editing_ = kNoLayer;    // whose colour or section popup is open
   unsigned colourSeed_ = 1;
   bool confirmDelete_ = false;
+  bool front_ = false;            // clicked last: the arrows, F2, Delete ... are the panel's
+  int drawnAt_ = -10;
   std::vector<LayerId> toDelete_;
 };
 

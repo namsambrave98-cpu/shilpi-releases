@@ -3,11 +3,14 @@
 // file). Commands that belong to the window rather than the model (New, Zoom, Paste ...)
 // are listed here with the options they offer on the command line.
 #include "app.hpp"
+#include "layers_panel.hpp"
 
 #include <akriti/geometry.hpp>
 
 #include <imgui.h>
 #include <misc/cpp/imgui_stdlib.h>
+
+#include <imgui_internal.h>
 
 #include <algorithm>
 #include <cctype>
@@ -150,7 +153,6 @@ const std::vector<AppCommand>& App::appCommands() {
   const V views{"Top", "Front", "Right", "Perspective", "Bottom", "Back", "Left"};
   const V sides{"Left", "Right", "Up", "Down"};
   static const std::vector<AppCommand> list = {
-      {"Layer", "The Layers window", "", {}, ""},
       {"LayerStateManager", "Save and bring back sets of layer settings", "", {}, ""},
       {"PrintDisplay", "Show print colours and widths in the views", "Print display", {"On", "Off", "Toggle"}, "Toggle"},
       {"LinetypeDisplay", "Show dashed linetypes in the views", "", {}, ""},
@@ -356,6 +358,13 @@ void App::runShortcut(const std::string& command) {
 
 void App::handleKeys() {
   ImGuiIO& io = ImGui::GetIO();
+  // The Layers panel has the keys while it is in front: F2 renames there, Delete deletes layers.
+  if (layersUi_->takesKeys()) return;
+  // Esc shuts an open menu or list before it means anything else.
+  if (ImGui::IsKeyPressed(ImGuiKey_Escape, false) && ImGui::GetCurrentContext()->OpenPopupStack.Size > 0) {
+    ImGui::ClosePopupToLevel(ImGui::GetCurrentContext()->OpenPopupStack.Size - 1, true);
+    return;
+  }
   // A tap of Alt (down and up again quickly) turns a drag into a copy.
   const bool altPressed = ImGui::IsKeyPressed(ImGuiKey_LeftAlt, false) || ImGui::IsKeyPressed(ImGuiKey_RightAlt, false);
   const bool altReleased = ImGui::IsKeyReleased(ImGuiKey_LeftAlt) || ImGui::IsKeyReleased(ImGuiKey_RightAlt);
@@ -437,7 +446,7 @@ void App::handleKeys() {
   // The command line takes the keys whenever nothing else needs them, as in Rhino. What was
   // typed before it had them is kept.
   const bool popup = ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
-  if (!io.WantTextInput && !popup && !ImGui::IsAnyItemActive() && !gumball_.typedOpen) {
+  if (!io.WantTextInput && !popup && !ImGui::IsAnyItemActive() && !gumball_.typedOpen && !layersUi_->inFront()) {
     if (ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false) ||
         ImGui::IsKeyPressed(ImGuiKey_Space, false)) {
       submitInput();

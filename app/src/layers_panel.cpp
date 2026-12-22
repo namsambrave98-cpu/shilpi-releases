@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <cfloat>
 #include <cmath>
+#include <utility>
 
 namespace ak::app {
 
@@ -295,7 +296,7 @@ void LayersPanel::filterMenu() {
 void LayersPanel::toolsMenu() {
   const auto s = selected();
   const bool any = !s.empty(), objs = !doc_.selection().empty();
-  if (ImGui::MenuItem("Layer state manager...")) statesOpen_ = true;
+  if (ImGui::MenuItem("Layer state manager...")) openStates();
   ImGui::Separator();
   if (ImGui::MenuItem("Select all", "Ctrl+A"))
     for (auto& r : rows()) sel_.insert(r.id);
@@ -752,6 +753,7 @@ void LayersPanel::table(const std::vector<Shown>& rows) {
       if (m) d->AddText({k.a.x + line * 1.1f, k.a.y + 1}, ImGui::GetColorU32(ImGuiCol_Text), m->name.c_str());
       ImGui::PopClipRect();
       if (k.clicked) ImGui::OpenPopup("matp");
+      ImGui::SetNextWindowSizeConstraints({0, 0}, {FLT_MAX, ImGui::GetFontSize() * 24});
       if (ImGui::BeginPopup("matp")) {
         if (ImGui::Selectable("None", !m)) edit("Layer material", [](Layer& x) { x.material.clear(); });
         std::string group;
@@ -870,9 +872,30 @@ void LayersPanel::table(const std::vector<Shown>& rows) {
   ImGui::PopStyleVar();
 }
 
+bool LayersPanel::inFront() const {
+  if (!front_ || ImGui::GetFrameCount() - drawnAt_ > 1) return false;
+  if (renaming_ != kNoLayer || ImGui::GetIO().KeyCtrl) return true;
+  for (ImWchar c : ImGui::GetIO().InputQueueCharacters)
+    if (c > 32 && c != '+' && c != '-') return false;
+  return true;
+}
+
+bool LayersPanel::takesKeys() const {
+  if (!inFront()) return false;
+  if (renaming_ != kNoLayer) return true;
+  for (auto k : {ImGuiKey_F2, ImGuiKey_Insert, ImGuiKey_Delete, ImGuiKey_DownArrow, ImGuiKey_UpArrow, ImGuiKey_LeftArrow, ImGuiKey_RightArrow,
+                 ImGuiKey_PageDown, ImGuiKey_PageUp, ImGuiKey_Home, ImGuiKey_End, ImGuiKey_KeypadAdd, ImGuiKey_KeypadSubtract})
+    if (ImGui::IsKeyPressed(k)) return true;
+  return ImGui::GetIO().KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_A);
+}
+
 void LayersPanel::keys(const std::vector<Shown>& rows) {
+  front_ = front_ && ImGui::GetFrameCount() - drawnAt_ <= 1 && inFront();
+  drawnAt_ = ImGui::GetFrameCount();
+  if (ImGui::IsMouseClicked(0) || ImGui::IsMouseClicked(1))
+    front_ = ImGui::IsWindowHovered(ImGuiHoveredFlags_RootAndChildWindows | ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
   if (renaming_ != kNoLayer || ImGui::GetIO().WantTextInput || rows.empty()) return;
-  if (!ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows)) return;
+  if (!front_ || ImGui::GetCurrentContext()->OpenPopupStack.Size) return;
   ImGuiIO& io = ImGui::GetIO();
   auto pressed = [](ImGuiKey k) { return ImGui::IsKeyPressed(k); };
   int at = 0;
@@ -902,6 +925,7 @@ void LayersPanel::keys(const std::vector<Shown>& rows) {
   const bool any = !sel_.empty();
   if (pressed(ImGuiKey_F2) && any) startRename(selected().front()), renameNew_ = false;
   if (pressed(ImGuiKey_Insert)) newLayer(false, false);
+  if (pressed(ImGuiKey_Delete) && any) toDelete_ = selected(), confirmDelete_ = true;
   if (io.KeyCtrl && pressed(ImGuiKey_A))
     for (auto& r : rows) sel_.insert(r.id);
   auto expand = [&](bool on) {
@@ -938,7 +962,7 @@ void LayersPanel::draw() {
     std::size_t n = layers::objectsOn(doc_, toDelete_, true).size();
     ImGui::Text("%zu object%s on %s will be deleted too.", n, n == 1 ? "" : "s", toDelete_.size() == 1 ? "this layer" : "these layers");
     ImGui::TextDisabled("Undo brings everything back.");
-    if (ImGui::Button("Delete", {110, 0})) {
+    if ((ImGui::IsKeyPressed(ImGuiKey_Enter, false) && !ImGui::IsWindowAppearing()) || ImGui::Button("Delete", {110, 0})) {
       run([&] { layers::remove(doc_, toDelete_); });
       ImGui::CloseCurrentPopup();
     }
@@ -953,6 +977,7 @@ void LayersPanel::windows() {
   if (floating_) {
     ImGui::SetNextWindowSize({820 * s, 420 * s}, ImGuiCond_FirstUseEver);
     ImGui::SetNextWindowPos({180 * s, 120 * s}, ImGuiCond_FirstUseEver);
+    if (std::exchange(windowFront_, false)) ImGui::SetNextWindowFocus();
     if (ImGui::Begin("Layers", &floating_, ImGuiWindowFlags_NoCollapse)) draw();
     ImGui::End();
   }
@@ -967,6 +992,7 @@ void LayersPanel::stateManager() {
   static std::string search;
   ImGui::SetNextWindowSize({460 * s, 400 * s}, ImGuiCond_FirstUseEver);
   ImGui::SetNextWindowPos({260 * s, 160 * s}, ImGuiCond_FirstUseEver);
+  if (std::exchange(statesFront_, false)) ImGui::SetNextWindowFocus();
   if (ImGui::Begin("Layer state manager", &statesOpen_, ImGuiWindowFlags_NoCollapse)) {
     const ViewContext view = doc_.view();
     ImGui::SetNextItemWidth(-170 * s);
