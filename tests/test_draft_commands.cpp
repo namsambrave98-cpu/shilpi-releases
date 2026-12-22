@@ -393,6 +393,35 @@ TEST_CASE("draft dimensions") {
   CHECK(d.of(EType::Dimension) == 2);
 }
 
+TEST_CASE("draft grips: stretch, then Enter to move, rotate, scale, mirror") {
+  Rig r;
+  r("L 0,0 10,0 ;")("L 10,0 10,10 ;");
+  Id a = r.db.order()[0], b = r.db.order()[1];
+  auto grab = [&] { r.s.selection = {a, b}; r.s.hot = {{a, 1}, {b, 0}}; r.s.hotAt = {10, 0}; };
+  grab();
+  r("GRIPS 12,-1");
+  AT(r.e(0).p(1), 12, -1);
+  AT(r.e(1).p(0), 12, -1);
+  CHECK(r.s.selection.size() == 2);
+  r.db.undo();
+  grab();
+  r("GRIPS ; 11,1");
+  AT(r.e(0).p(0), 1, 1);
+  r.db.undo();
+  grab();
+  r("GRIPS ; ; 90");
+  AT(r.e(0).p(0), 10, -10);
+  r.db.undo();
+  grab();
+  r("GRIPS ; ; ; C 2 X");
+  CHECK(r.count() == 4);
+  AT(r.e(2).p(0), -10, 0);
+  r.db.undo();
+  grab();
+  r("GRIPS ; ; ; ; 10,5");
+  AT(r.e(0).p(0), 20, 0);
+}
+
 TEST_CASE("draft text") {
   Rig r;
   r("DT 0,0 5 0 first line;second line;;");

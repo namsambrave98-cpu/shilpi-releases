@@ -192,6 +192,9 @@ class Session {
   std::vector<Id> previous;                 // last set used by a command
   std::vector<Id> created;                  // by the last command
   std::vector<std::vector<P2>> crossings;   // crossing windows of the last selection, for STRETCH
+  struct Hot { Id id; int index; };
+  std::vector<Hot> hot;                     // grips being dragged, for the GRIPS command
+  P2 hotAt;
   Id pickAt(P2 p, double radius) const;     // topmost object under the pick box
   std::vector<Id> pickWindow(const std::vector<P2>& poly, bool crossing) const;
   void prune();                             // forget erased objects

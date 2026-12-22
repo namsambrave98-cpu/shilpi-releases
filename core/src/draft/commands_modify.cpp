@@ -1329,6 +1329,75 @@ Task<> cmdSetbylayer(Session& s) {
   }
 }
 
+// Dragging grips. Enter or Space goes round Stretch, Move, Rotate, Scale and Mirror.
+Task<> cmdGrips(Session& s) {
+  const auto hot = s.hot;
+  if (hot.empty()) co_return;
+  const std::set<Id> keep = s.selection;
+  P2 base = s.hotAt;
+  bool copy = false;
+  int mode = 0;
+  static const char* kTitle[] = {"** STRETCH **", "** MOVE **", "** ROTATE **", "** SCALE **", "** MIRROR **"};
+  Ids ids;
+  for (Id i : keep) if (s.db.editable(i)) ids.push_back(i);
+  Ents g = ghosts(s, ids);
+  s.print(kTitle[0]);
+  const Strs keys{"Base point", "Copy", "Undo", "eXit"};
+  for (;;) {
+    auto stretched = [&s, hot, base](P2 c) {
+      std::map<Id, Entity> m;
+      for (auto& h : hot) {
+        auto* e = s.db.get(h.id);
+        if (!e || !s.db.editable(h.id)) continue;
+        auto it = m.try_emplace(h.id, *e).first;
+        for (auto& k : grips(*e)) if (k.index == h.index) moveGrip(it->second, h.index, k.p + (c - base));
+      }
+      return m;
+    };
+    auto xf = [mode, base](P2 c, std::optional<double> n) {
+      if (mode == 1) return Xform::move(c - base);
+      if (mode == 2) return Xform::rotate(base, n ? *n : (c - base).angle());
+      if (mode == 3) { double f = n ? *n : dist(c, base); return Xform::scale(base, f, f); }
+      return Xform::mirror(base, c);
+    };
+    Preview pv = [mode, stretched, xf, g, base](P2 c, Ents& out) {
+      out.push_back(makeLine(base, c));
+      if (mode == 0) { for (auto& [i, e] : stretched(c)) out.push_back(e); return; }
+      if (dist(c, base) < 1e-12) return;
+      Xform m = xf(c, {});
+      for (auto& e : g) { Entity k = e; transform(k, m); out.push_back(k); }
+    };
+    Reply r;
+    if (mode == 0) r = co_await s.askPoint("Specify stretch point", keys, base, pv);
+    else if (mode == 1) r = co_await s.askPoint("Specify move point", keys, base, pv);
+    else if (mode == 2) r = co_await s.askAngle("Specify rotation angle", keys, base, "", pv);
+    else if (mode == 3) r = co_await s.askDistance("Specify scale factor", keys, base, "", pv);
+    else r = co_await s.askPoint("Specify second point of mirror line", keys, base, pv);
+    if (r.kind == Reply::Enter) { mode = (mode + 1) % 5; s.print(kTitle[mode]); continue; }
+    if (r.key("eXit")) break;
+    if (r.key("Undo")) { s.print("Nothing to undo."); continue; }
+    if (r.key("Copy")) { copy = true; continue; }
+    if (r.key("Base point")) {
+      Reply b = co_await s.askPoint("Specify base point");
+      if (b.kind == Reply::Point) base = b.p;
+      continue;
+    }
+    std::optional<double> n;
+    if (r.kind == Reply::Number) n = r.n;
+    else if (r.kind != Reply::Point) continue;
+    if (mode == 0) {
+      for (auto& [i, e] : stretched(r.p)) { if (copy) s.add(e, false); else s.db.set(i, e); }
+    } else {
+      if (mode == 3 && (!n || *n <= 0)) { s.print("Value must be positive and nonzero."); continue; }
+      if (mode == 4 && dist(r.p, base) < 1e-12) continue;
+      Xform m = xf(r.p, n);
+      if (copy) copyWith(s, ids, m); else applyTo(s, ids, m);
+    }
+    if (!copy) break;
+  }
+  s.selection = keep;
+}
+
 }  // namespace
 
 void registerModify(Commands& c) {
@@ -1360,6 +1429,7 @@ void registerModify(Commands& c) {
   add("REVERSE", {}, "Swap start and end", cmdReverse);
   add("MATCHPROP", {"MA", "PAINTER"}, "Copy the properties of one object to others", cmdMatchprop);
   add("DRAWORDER", {"DR"}, "Bring in front or send behind", cmdDraworder);
+  add("GRIPS", {}, "Drag the blue squares of selected objects", cmdGrips);
   add("OVERKILL", {}, "Remove duplicates and overlapping lines", cmdOverkill);
   add("CHPROP", {}, "Change properties from the command line", cmdChprop);
   add("SETBYLAYER", {}, "Colour, line type and weight back to the layer's", cmdSetbylayer);

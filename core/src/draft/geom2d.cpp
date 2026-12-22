@@ -1630,6 +1630,11 @@ std::vector<Grip> grips(const Entity& e) {
       if (b.valid()) g.push_back({b.center(), 0, true});
       break;
     }
+    case EType::Viewport: {
+      P2 c = e.p(), h{e.sx / 2, e.sy / 2};
+      g = {{c, 0, true}, {c - h, 1}, {{c.x + h.x, c.y - h.y}, 2}, {c + h, 3}, {{c.x - h.x, c.y + h.y}, 4}};
+      break;
+    }
     default: for (std::size_t i = 0; i < e.v.size(); ++i) g.push_back({e.v[i].p, int(i)});
   }
   return g;
@@ -1637,6 +1642,15 @@ std::vector<Grip> grips(const Entity& e) {
 
 void moveGrip(Entity& e, int i, P2 to) {
   switch (e.type) {
+    case EType::Viewport: {
+      if (i == 0) { e.v[0].p = to; break; }
+      P2 h{e.sx / 2, e.sy / 2}, sgn{i == 1 || i == 4 ? -1.0 : 1.0, i < 3 ? -1.0 : 1.0};
+      P2 other = e.p() - P2{h.x * sgn.x, h.y * sgn.y};
+      e.sx = std::max(1.0, std::fabs(to.x - other.x));
+      e.sy = std::max(1.0, std::fabs(to.y - other.y));
+      e.v[0].p = (to + other) * 0.5;
+      break;
+    }
     case EType::Line:
       if (i == 2) transform(e, Xform::move(to - (e.p(0) + e.p(1)) * 0.5));
       else e.v[i].p = to;
@@ -1649,7 +1663,7 @@ void moveGrip(Entity& e, int i, P2 to) {
       if (i == 0) { e.v[0].p = to; break; }
       P2 a = pointAt(e, e.a0), b = pointAt(e, e.a1), m = pointAt(e, (e.a0 + e.a1) / 2);
       (i == 1 ? a : i == 2 ? b : m) = to;
-      if (auto n = arc3(a, m, b)) { n->props = e.props; e = *n; }
+      if (auto n = arc3(a, m, b)) e.v = n->v, e.radius = n->radius, e.a0 = n->a0, e.a1 = n->a1;
       break;
     }
     case EType::Ellipse:
