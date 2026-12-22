@@ -91,6 +91,7 @@ void Desk::finish(Call& c, const json& result) {
 
 void Desk::say(const Call& c, const std::string& what, bool failed, double now) {
   activity_.push_back({now, c.caller.panel ? "AI panel" : Gate::title(c.caller), what, failed});
+  ++said_;
   while (activity_.size() > 200) activity_.pop_front();
 }
 
@@ -138,10 +139,10 @@ bool Desk::step(Call& c, double now) {
     say(c, ToolBox::describe(c.tool, c.args), false, now);
     finish(c, r.toMcp());
   } catch (const std::exception& e) {
-    say(c, ToolBox::describe(c.tool, c.args) + ": " + plainText(e.what(), 200), true, now);
+    say(c, "got an error (" + c.tool + "): " + plainText(e.what(), 160), true, now);
     finish(c, errorResult(plainText(e.what(), 2000)));
   } catch (...) {
-    say(c, ToolBox::describe(c.tool, c.args) + ": failed", true, now);
+    say(c, "got an error (" + plainText(c.tool, 40) + ") from the geometry kernel", true, now);
     finish(c, errorResult("The geometry kernel reported an error"));
   }
   return true;

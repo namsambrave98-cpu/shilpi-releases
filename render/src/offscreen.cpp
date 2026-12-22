@@ -9,6 +9,18 @@
 
 namespace ak::render {
 
+std::vector<std::uint8_t> encodePng(const std::vector<std::uint8_t>& rgba, int w, int h) {
+  std::vector<std::uint8_t> out;
+  if (w <= 0 || h <= 0 || rgba.size() < std::size_t(w) * std::size_t(h) * 4) return out;
+  stbi_write_png_to_func(
+      [](void* to, void* data, int n) {
+        auto* p = static_cast<std::uint8_t*>(data);
+        static_cast<std::vector<std::uint8_t>*>(to)->insert(static_cast<std::vector<std::uint8_t>*>(to)->end(), p, p + n);
+      },
+      &out, w, h, 4, rgba.data(), w * 4);
+  return out;
+}
+
 bool writePng(const std::string& path, const std::vector<std::uint8_t>& rgba, int w, int h) {
   return stbi_write_png(path.c_str(), w, h, 4, rgba.data(), w * 4) != 0;
 }

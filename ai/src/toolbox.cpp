@@ -27,7 +27,7 @@ std::string lower(std::string s) {
   return s;
 }
 
-double round6(double v) { return std::isfinite(v) ? std::round(v * 1e6) / 1e6 : 0; }
+double round6(double v) { return std::isfinite(v) ? std::round(v * 1e6) / 1e6 + 0.0 : 0; }
 json vec(const Vec3& p) { return json::array({round6(p.x), round6(p.y), round6(p.z)}); }
 json boxJson(const BBox& b) {
   if (!b.valid()) return nullptr;

@@ -50,6 +50,7 @@ class Desk {
     bool failed = false;
   };
   const std::deque<Activity>& activity() const { return activity_; }
+  std::uint64_t activityCount() const { return said_; }  // ever, not only what is kept
   std::vector<std::string> connected() const;  // titles of the apps connected and allowed now
   bool waiting() const { return !queue_.empty(); }
 
@@ -76,6 +77,7 @@ class Desk {
   std::list<Call> queue_;
   std::uint64_t next_ = 1;
   std::deque<Activity> activity_;
+  std::uint64_t said_ = 0;
   std::map<std::uint64_t, std::string> live_;  // peers that have used a tool
 
   mutable std::mutex m_;  // guards what the background threads touch

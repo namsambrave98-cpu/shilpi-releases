@@ -1,4 +1,5 @@
 #include "app.hpp"
+#include "ai_screen.hpp"
 
 #include <akriti/history.hpp>
 
@@ -180,6 +181,7 @@ App::App(render::Gpu& gpu, GLFWwindow* window)
   print("Graphics: " + gpu_.info().adapter + " (" + gpu_.info().backend + ")");
   print("Type a command (Box, Line, ExtrudeCrv ...), or pick a tool on the left. Right-click repeats; middle-click opens the radial menu.");
   savedChange_ = doc_.changeCounter();
+  ai_ = std::make_unique<AiScreen>(*this);
 }
 
 App::~App() = default;
@@ -192,7 +194,10 @@ std::string App::title() const {
   return t + " - Akriti";
 }
 
+void App::pumpAi() { ai_->pump(); }
+
 void App::print(const std::string& line) {
+  if (printTo_) *printTo_ += (printTo_->empty() ? "" : "\n") + line;
   std::stringstream ss(line);
   std::string l;
   static const bool echo = std::getenv("AKRITI_ECHO_LOG") != nullptr;  // for automated UI checks
@@ -425,6 +430,7 @@ void App::frame() {
   }
   if (persona_ == Persona::Draft) {
     draft_->frame();
+    ai_->draw();
     return;
   }
   handleKeys();
@@ -465,6 +471,7 @@ void App::frame() {
   statusBar({origin.x, bottom + cmdH}, {full.x, statusH});
   radialMenu();
   if (showAbout_) aboutWindow();
+  ai_->draw();
 }
 
 void App::menuBar() {
@@ -650,6 +657,10 @@ void App::sidePanel(const ImVec2& pos, const ImVec2& size) {
     }
     if (ImGui::BeginTabItem("Python")) {
       pythonPanel();
+      ImGui::EndTabItem();
+    }
+    if (ImGui::BeginTabItem("AI")) {
+      ai_->tab();
       ImGui::EndTabItem();
     }
     ImGui::EndTabBar();

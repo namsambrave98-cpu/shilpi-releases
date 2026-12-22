@@ -222,6 +222,7 @@ int main(int argc, char** argv) {
   while (!glfwWindowShouldClose(window) && !application.quitRequested()) {
     if (application.resting()) glfwWaitEventsTimeout(0.25);
     else glfwPollEvents();
+    application.pumpAi();
     if (glfwGetWindowAttrib(window, GLFW_ICONIFIED)) {
       glfwWaitEventsTimeout(0.1);
       continue;

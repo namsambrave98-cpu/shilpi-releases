@@ -20,6 +20,7 @@ std::string Gate::title(const Caller& c) {
   for (auto* s : {&p, &n})
     for (auto& ch : *s) ch = char(std::tolower((unsigned char)ch));
   if (name.empty() || n == p) return prog;
+  if (n.find(p) != std::string::npos) return name;  // "Claude Code", started by claude
   return name + " (started by " + prog + ")";
 }
 

@@ -80,13 +80,13 @@ std::vector<ToolInfo> make() {
                    R"({"type":"object","properties":{},"additionalProperties":false})"));
   t.push_back(tool("edit_graph", "Build or change the node graph", Effect::Change,
                    "Change the parametric graph with a list of operations, then recompute it, as one undo step. If an operation "
-                   "is not possible, nothing is changed. Shapes from nodes with show:true appear in the model.\n"
+                   "is not possible, nothing is changed. Get port names from find_nodes. Shapes from nodes with show:true appear in the model.\n"
                    "Nodes are named by their number, or by the ref you give when adding them. Ports are given by name or by "
                    "position from 0. Values are a number, text, a point [x,y,z] or a list {\"list\":[1,2,3]}. Operations:\n"
-                   "{\"op\":\"add\",\"type\":\"Box\",\"ref\":\"panel\",\"label\":\"Side panel\",\"inputs\":{\"width\":600},\"show\":true}\n"
-                   "{\"op\":\"connect\",\"from\":\"w\",\"output\":\"value\",\"to\":\"panel\",\"input\":\"width\"}\n"
-                   "{\"op\":\"set\",\"node\":\"panel\",\"inputs\":{\"width\":700},\"show\":false,\"label\":\"...\"}\n"
-                   "{\"op\":\"disconnect\",\"node\":\"panel\",\"input\":\"width\"}\n"
+                   "{\"op\":\"add\",\"type\":\"Box\",\"ref\":\"panel\",\"label\":\"Side panel\",\"inputs\":{\"x size\":600},\"show\":true}\n"
+                   "{\"op\":\"connect\",\"from\":\"w\",\"output\":\"value\",\"to\":\"panel\",\"input\":\"x size\"}\n"
+                   "{\"op\":\"set\",\"node\":\"panel\",\"inputs\":{\"y size\":700},\"show\":false,\"label\":\"...\"}\n"
+                   "{\"op\":\"disconnect\",\"node\":\"panel\",\"input\":\"x size\"}\n"
                    "{\"op\":\"remove\",\"node\":\"panel\"}",
                    R"({"type":"object","properties":{
 "operations":{"type":"array","minItems":1,"maxItems":300,"items":{"type":"object","properties":{

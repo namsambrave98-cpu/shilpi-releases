@@ -318,6 +318,7 @@ json ToolBox::editGraph(const json& a, const Caller& caller) {
     throw;
   }
   d.commit();
+  host_.graphChanged();
   graphUndo_.note(name, noteBefore, before, d.state().notes.at(kNote));
 
   json out{{"note", kDataNote}};

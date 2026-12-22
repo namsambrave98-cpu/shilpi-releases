@@ -47,6 +47,7 @@ class Host {
   // A command that acts on the views. Returns what it printed; throws when it can't.
   virtual std::string viewCommand(const std::string& line) { throw ToolError("\"" + line + "\" needs the app's window"); }
   virtual std::vector<std::uint8_t> picture(const PictureRequest&) { throw ToolError("Pictures need the app's window"); }
+  virtual void graphChanged() {}  // edit_graph has run
   virtual void zoomTo(const std::vector<ObjectId>&) {}
   // The model is another one now (open_model replaced it).
   virtual void open(const std::string& path);    // .akr: replaces the model
