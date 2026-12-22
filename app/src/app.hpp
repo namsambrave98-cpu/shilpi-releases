@@ -35,6 +35,30 @@ struct ViewPanel {
   std::unique_ptr<render::ViewportRenderer> vr;
   ImVec2 pos{0, 0}, size{0, 0};
   bool fitPending = true;
+  // Screen quads of the text drawn last frame, for picking text objects.
+  struct TextBox {
+    ObjectId id;
+    ImVec2 q[4];
+  };
+  std::vector<TextBox> textBoxes;
+};
+
+// The gumball: drag arrows to move along an axis, arcs to rotate about it,
+// the centre square to move freely on the construction plane.
+struct Gumball {
+  enum Handle { None = -1, MoveX, MoveY, MoveZ, RotX, RotY, RotZ, Free };
+  int hover = None;
+  int active = None;
+  int view = -1;
+  Vec3 centre;
+  Vec3 axes[3];
+  double size = 0;            // handle length in mm at the centre
+  Vec3 anchor;                // where the drag started (model)
+  double anchorParam = 0;     // along the axis, or angle in degrees
+  Vec3 delta;                 // current move
+  double angle = 0;           // current rotation, degrees
+  std::vector<ObjectId> ids;
+  BBox box;
 };
 
 class App {
@@ -65,6 +89,13 @@ class App {
   void viewportArea(const ImVec2& pos, const ImVec2& size);
   void viewport(ViewPanel& v, int index);
   void radialMenu();
+  void applyCPlaneChange();
+  void drawAnnotations(ViewPanel& v, ImDrawList* dl, ImVec2 p0, float scale, std::uint32_t pw, std::uint32_t ph);
+  ObjectId textHit(const ViewPanel& v, ImVec2 m) const;
+  void gumballUpdate(ViewPanel& v, int index, ImVec2 p0, float scale, std::uint32_t pw, std::uint32_t ph, bool hovered);
+  void gumballDraw(const ViewPanel& v, int index, ImDrawList* dl, ImVec2 p0, float scale, std::uint32_t pw,
+                   std::uint32_t ph);
+  std::vector<render::OverlayLine> gumballPreview(int index) const;
   void layersPanel();
   void propertiesPanel();
   void schedulePanel();
@@ -118,6 +149,8 @@ class App {
 
   // radial menu
   bool radialOpen_ = false;
+  Gumball gumball_;
+  bool gumballOn_ = true;
   ImVec2 radialCenter_{0, 0};
 
   // panels

@@ -115,6 +115,7 @@ Vec3 Camera::right() const { return forward().cross(up()).normalized(); }
 Vec3 Camera::eye() const { return target - forward() * distance; }
 
 Plane Camera::cplane() const {
+  if (customCPlane) return *customCPlane;
   switch (kind) {
     case ViewKind::Front:
     case ViewKind::Back: return Plane::worldXZ();

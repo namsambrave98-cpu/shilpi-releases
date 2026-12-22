@@ -6,6 +6,7 @@
 #include <akriti/types.hpp>
 
 #include <array>
+#include <optional>
 #include <string>
 
 namespace ak::render {
@@ -36,7 +37,10 @@ struct Camera {
   Vec3 up() const;
   Vec3 right() const;
   Vec3 eye() const;
-  // Construction plane that matches the view (Top -> world XY, Front -> XZ ...).
+  // A construction plane set by the user (CPlane commands); empty = follow the view.
+  std::optional<Plane> customCPlane;
+  // The active construction plane: the custom one, or the one that matches the
+  // view (Top -> world XY, Front -> XZ ...).
   Plane cplane() const;
 
   // View-projection relative to `target` (positions must be sent as p - target).

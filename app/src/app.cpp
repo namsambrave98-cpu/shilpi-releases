@@ -15,6 +15,7 @@
 #include <misc/cpp/imgui_stdlib.h>
 
 #include <algorithm>
+#include <cfloat>
 #include <cmath>
 #include <cstdio>
 #include <map>
@@ -44,13 +45,19 @@ const std::vector<std::pair<const char*, std::vector<Tool>>>& toolsFor(Persona p
                 {"Join", "Join"}, {"Explode", "Explode"}, {"Split", "SplitByPlane"}}},
       {"Transform", {{"Move", "Move"}, {"Copy", "Copy"}, {"Rotate", "Rotate"}, {"Scale", "Scale"}, {"Mirror", "Mirror"},
                      {"Array", "ArrayLinear"}, {"Polar array", "ArrayPolar"}}},
+      {"CPlane", {{"3 points", "CPlane3Pt"}, {"On object", "CPlaneObject"}, {"Origin", "CPlaneOrigin"},
+                  {"Elevation", "CPlaneElevation"}, {"Reset", "CPlane View"}}},
       {"Analyse", {{"Distance", "Distance"}, {"Volume", "Volume"}, {"Area", "Area"}, {"Size", "BoundingBox"},
                    {"What", "What"}}}};
   static const std::vector<std::pair<const char*, std::vector<Tool>>> draft = {
       {"Draw", {{"Line", "Line"}, {"Polyline", "Polyline"}, {"Rectangle", "Rectangle"}, {"Circle", "Circle"},
                 {"Arc", "Arc"}, {"Polygon", "Polygon"}, {"Ellipse", "Ellipse"}, {"Interp curve", "InterpCrv"}}},
-      {"Modify", {{"Offset", "Offset"}, {"Fillet corners", "FilletCrv"}, {"Join", "Join"}, {"Explode", "Explode"},
-                  {"Move", "Move"}, {"Copy", "Copy"}, {"Rotate", "Rotate"}, {"Mirror", "Mirror"}, {"Delete", "Delete"}}},
+      {"Modify", {{"Trim", "Trim"}, {"Split", "Split"}, {"Extend", "Extend"}, {"Offset", "Offset"},
+                  {"Fillet corners", "FilletCrv"}, {"Join", "Join"}, {"Explode", "Explode"}, {"Move", "Move"},
+                  {"Copy", "Copy"}, {"Rotate", "Rotate"}, {"Mirror", "Mirror"}, {"Delete", "Delete"}}},
+      {"Annotate", {{"Dimension", "Dim"}, {"Aligned dim", "DimAligned"}, {"Radius dim", "DimRadius"},
+                    {"Diameter dim", "DimDiameter"}, {"Angle dim", "DimAngle"}, {"Text", "Text"}, {"Leader", "Leader"},
+                    {"Hatch", "Hatch"}, {"Edit text", "SetText"}}},
       {"From 3D", {{"Make 2D", "Make2D"}, {"Plan cut", "SectionZ"}, {"Section", "Section"}, {"Flat profile", "FlatProfile"},
                    {"Flatten", "ProjectToCPlane"}}},
       {"Measure", {{"Distance", "Distance"}, {"Length", "Length"}, {"Area", "Area"}}}};
@@ -69,8 +76,8 @@ const std::vector<std::pair<const char*, std::vector<Tool>>>& toolsFor(Persona p
 std::vector<Tool> radialFor(Persona p) {
   switch (p) {
     case Persona::Draft:
-      return {{"Line", "Line"}, {"Polyline", "Polyline"}, {"Circle", "Circle"}, {"Rectangle", "Rectangle"},
-              {"Offset", "Offset"}, {"Fillet", "FilletCrv"}, {"Move", "Move"}, {"Copy", "Copy"}};
+      return {{"Line", "Line"}, {"Polyline", "Polyline"}, {"Circle", "Circle"}, {"Trim", "Trim"},
+              {"Offset", "Offset"}, {"Dimension", "Dim"}, {"Move", "Move"}, {"Copy", "Copy"}};
     case Persona::Bim:
       return {{"IFC class", "IfcClass"}, {"Level", "Level"}, {"Material", "Material"}, {"Schedule", "Schedule"},
               {"Box", "Box"}, {"Extrude", "ExtrudeCrv"}, {"Move", "Move"}, {"Copy", "Copy"}};
@@ -173,6 +180,16 @@ bool App::commandWantsPoint() const {
   return in && (in->kind == InputKind::Point || (in->kind == InputKind::Number && session_.lastPoint()));
 }
 
+// A command changed the construction plane: give it to the active view.
+void App::applyCPlaneChange() {
+  if (std::optional<Plane> cp; session_.takeCPlaneChange(cp)) {
+    auto& av = views_[activeView_];
+    av.cam.customCPlane = cp;
+    print(std::string("Construction plane of the ") + render::viewName(av.cam.kind) +
+          (cp ? " view set" : " view follows the view again"));
+  }
+}
+
 bool App::commandWantsObjects() const {
   auto* in = session_.currentInput();
   return in && in->kind == InputKind::Objects;
@@ -182,6 +199,7 @@ void App::startCommand(const std::string& name) {
   if (session_.status() == CommandSession::Status::Collecting) session_.cancel();
   print("Command: " + name);
   history_.push_back(name);
+  applyCPlaneChange();
   session_.cplane = views_[activeView_].cam.cplane();
   session_.start(name);
   focusInput_ = true;
@@ -196,6 +214,7 @@ void App::runCommandLine(const std::string& line) {
     session_.feedText(line);
   } else {
     print("Command: " + line);
+    applyCPlaneChange();
     session_.cplane = views_[activeView_].cam.cplane();
     session_.start(line);
   }
@@ -307,11 +326,12 @@ void App::runCommands(const std::string& list) {
     if (line.rfind("persona ", 0) == 0) setPersonaByName(line.substr(8));
     else if (line == "graph demo") loadDemoGraph();
     else if (!line.empty()) {
-      try {
-        print("Command: " + line);
-        CommandSession::runLine(doc_, line, Plane::worldXY(), [this](const std::string& m) { print(m); });
-      } catch (const std::exception& e) {
-        print(e.what());
+      // Same path as typing the line, so construction planes and selection carry over.
+      if (session_.status() == CommandSession::Status::Collecting) session_.cancel();
+      runCommandLine(line);
+      if (session_.status() == CommandSession::Status::Collecting) {
+        print("\"" + line + "\" is missing: " + session_.prompt());
+        session_.cancel();
       }
     }
     a = b + 1;
@@ -334,6 +354,7 @@ void App::zoomExtentsAll() {
 void App::frame() {
   fps_ = ImGui::GetIO().Framerate;
   handleKeys();
+  applyCPlaneChange();
   const ImGuiViewport* vp = ImGui::GetMainViewport();
   const float s = ImGui::GetFontSize() / 13.0f;
   menuBar();
@@ -403,6 +424,8 @@ void App::menuBar() {
     ImGui::MenuItem("Edges", nullptr, &o.edges);
     ImGui::MenuItem("X-ray", nullptr, &o.xray);
     ImGui::MenuItem("Grid", "F7", &o.grid);
+    ImGui::MenuItem("Gumball", nullptr, &gumballOn_);
+    if (ImGui::MenuItem("Reset construction plane")) views_[activeView_].cam.customCPlane.reset();
     ImGui::EndMenu();
   }
   if (ImGui::BeginMenu("Commands")) {
@@ -993,6 +1016,8 @@ void App::viewport(ViewPanel& v, int index) {
   ImVec2 m = io.MousePos;
   double mx = (m.x - p0.x) * scale, my = (m.y - p0.y) * scale;
 
+  gumballUpdate(v, index, p0, scale, pw, ph, hovered);
+  const bool gumballBusy = gumball_.active >= 0 || (hovered && gumball_.hover >= 0);
   if (hovered) {
     hoverView_ = index;
     hoverValid_ = true;
@@ -1002,7 +1027,7 @@ void App::viewport(ViewPanel& v, int index) {
     if (io.MouseWheel != 0) v.cam.zoomAt(std::pow(0.85, io.MouseWheel), mx, my, pw, ph);
     // Begin a drag or a click.
     for (int b = 0; b < 3; ++b)
-      if (ImGui::IsMouseClicked(b)) {
+      if (ImGui::IsMouseClicked(b) && !(b == ImGuiMouseButton_Left && gumballBusy)) {
         dragButton_ = b;
         dragStart_ = m;
         dragging_ = false;
@@ -1034,6 +1059,7 @@ void App::viewport(ViewPanel& v, int index) {
             session_.feedPoint(hoverSnap_.point);
           } else {
             auto hit = v.vr->pick(doc_, v.cam, int(mx), int(my), 5);
+            if (!hit) hit.id = textHit(v, m);
             if (commandWantsObjects()) {
               if (hit) {
                 session_.feedObjects({hit.id});
@@ -1076,11 +1102,14 @@ void App::viewport(ViewPanel& v, int index) {
   // Render into the viewport texture, then show it.
   std::vector<render::OverlayLine> overlay;
   if (hoverView_ == index || (hoverView_ < 0 && activeView_ == index)) overlay = previewLines(v);
+  for (auto& l : gumballPreview(index)) overlay.push_back(l);
   v.vr->render(doc_, v.cam, v.opt, overlay);
   ImDrawList* dl = ImGui::GetWindowDrawList();
   dl->AddImage(ImTextureRef(ImTextureID(v.vr->colorView())), p0, {p0.x + avail.x, p0.y + avail.y}, {0, 0},
                {v.vr->uvRight(), v.vr->uvBottom()});
 
+  drawAnnotations(v, dl, p0, scale, pw, ph);
+  gumballDraw(v, index, dl, p0, scale, pw, ph);
   // Title, active frame, snap marker, window-selection rectangle.
   ImU32 titleCol = activeView_ == index ? IM_COL32(230, 120, 30, 255) : IM_COL32(60, 60, 60, 255);
   if (v.opt.background[0] < 0.5f) titleCol = IM_COL32(220, 220, 220, 255);
@@ -1187,6 +1216,309 @@ void App::handleKeys() {
     if (ImGui::IsKeyPressed(ImGuiKey_Delete) && !doc_.selection().empty()) runCommandLine("Delete");
     if (ImGui::IsKeyPressed(ImGuiKey_Enter) || ImGui::IsKeyPressed(ImGuiKey_Space)) submitInput();
     if (!io.InputQueueCharacters.empty() && !ctrl) focusInput_ = true;
+  }
+}
+
+
+// ---------------------------------------------------------------- annotations in views
+namespace {
+ImVec2 rotateAbout(ImVec2 p, ImVec2 c, float cs, float sn) {
+  float x = p.x - c.x, y = p.y - c.y;
+  return {c.x + x * cs - y * sn, c.y + x * sn + y * cs};
+}
+}  // namespace
+
+void App::drawAnnotations(ViewPanel& v, ImDrawList* dl, ImVec2 p0, float scale, std::uint32_t pw, std::uint32_t ph) {
+  v.textBoxes.clear();
+  auto proj = [&](const Vec3& p, ImVec2& out) {
+    double sx, sy;
+    if (!v.cam.project(p, pw, ph, sx, sy)) return false;
+    out = {float(p0.x + sx / scale), float(p0.y + sy / scale)};
+    return true;
+  };
+  ImFont* font = ImGui::GetFont();
+  const auto& sel = doc_.selection();
+  for (auto id : doc_.objectIds()) {
+    auto o = doc_.get(id);
+    if (!o || !o->annotation || o->annotation->display.empty() || !doc_.isVisible(*o)) continue;
+    const Annotation& a = *o->annotation;
+    Vec3 up = a.plane.normal().cross(a.textDir).normalized();
+    ImVec2 b, r, u;
+    if (!proj(a.textPoint, b) || !proj(a.textPoint + a.textDir * a.height, r) || !proj(a.textPoint + up * a.height, u))
+      continue;
+    float size = std::hypot(u.x - b.x, u.y - b.y);
+    if (size < 4.0f) continue;
+    size = std::min(size, 300.0f);
+    float ang = std::atan2(r.y - b.y, r.x - b.x);
+    float cs = std::cos(ang), sn = std::sin(ang);
+    const char* txt = a.display.c_str();
+    ImVec2 ts = font->CalcTextSizeA(size, FLT_MAX, 0.0f, txt);
+    ImVec2 pos{b.x - ts.x * 0.5f, b.y - size * 0.82f};
+    Color c = sel.count(id) ? v.opt.selection : doc_.displayColor(*o);
+    int v0 = dl->VtxBuffer.Size;
+    dl->AddText(font, size, pos, col(c), txt);
+    for (int i = v0; i < dl->VtxBuffer.Size; ++i) dl->VtxBuffer[i].pos = rotateAbout(dl->VtxBuffer[i].pos, b, cs, sn);
+    ViewPanel::TextBox box{id, {}};
+    ImVec2 corners[4] = {{pos.x, pos.y}, {pos.x + ts.x, pos.y}, {pos.x + ts.x, b.y + size * 0.2f}, {pos.x, b.y + size * 0.2f}};
+    for (int k = 0; k < 4; ++k) box.q[k] = rotateAbout(corners[k], b, cs, sn);
+    v.textBoxes.push_back(box);
+  }
+}
+
+ObjectId App::textHit(const ViewPanel& v, ImVec2 m) const {
+  for (auto it = v.textBoxes.rbegin(); it != v.textBoxes.rend(); ++it) {
+    bool pos = false, neg = false;
+    for (int k = 0; k < 4; ++k) {
+      ImVec2 a = it->q[k], b = it->q[(k + 1) % 4];
+      float cr = (b.x - a.x) * (m.y - a.y) - (b.y - a.y) * (m.x - a.x);
+      (cr >= 0 ? pos : neg) = true;
+    }
+    if (!(pos && neg)) return it->id;
+  }
+  return kNoObject;
+}
+
+// ---------------------------------------------------------------- gumball
+namespace {
+// Closest parameter on the line (p, u) to the ray (o, d).
+bool closestOnAxis(const Vec3& p, const Vec3& u, const Vec3& o, const Vec3& d, double& t) {
+  Vec3 w0 = p - o;
+  double a = u.dot(u), b = u.dot(d), c = d.dot(d), dd = u.dot(w0), e = d.dot(w0);
+  double den = a * c - b * b;
+  if (std::abs(den) < 1e-12) return false;
+  t = (b * e - c * dd) / den;
+  return true;
+}
+Vec3 rotateVec(const Vec3& v, const Vec3& axis, double deg) {
+  double r = deg * 3.14159265358979323846 / 180.0, c = std::cos(r), s = std::sin(r);
+  Vec3 k = axis.normalized();
+  return v * c + k.cross(v) * s + k * (k.dot(v) * (1 - c));
+}
+float segDist(ImVec2 p, ImVec2 a, ImVec2 b) {
+  float dx = b.x - a.x, dy = b.y - a.y, l2 = dx * dx + dy * dy;
+  float t = l2 > 0 ? std::clamp(((p.x - a.x) * dx + (p.y - a.y) * dy) / l2, 0.0f, 1.0f) : 0.0f;
+  return std::hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy));
+}
+const ImU32 kAxisCol[3] = {IM_COL32(220, 50, 50, 255), IM_COL32(40, 170, 60, 255), IM_COL32(50, 90, 220, 255)};
+}  // namespace
+
+void App::gumballUpdate(ViewPanel& v, int index, ImVec2 p0, float scale, std::uint32_t pw, std::uint32_t ph,
+                        bool hovered) {
+  Gumball& g = gumball_;
+  ImGuiIO& io = ImGui::GetIO();
+  bool busy = session_.status() == CommandSession::Status::Collecting;
+  if (g.active >= 0 && g.view != index) return;
+  if (g.active < 0) {
+    g.hover = Gumball::None;
+    if (!gumballOn_ || busy || doc_.selection().empty() || dragButton_ >= 0) return;
+    // Place the gumball at the centre of the selection, axes on this view's cplane.
+    BBox box;
+    for (auto id : doc_.selection())
+      if (auto o = doc_.get(id)) box.add(geom::boundingBox(o->shape));
+    if (!box.valid()) return;
+    Plane cp = v.cam.cplane();
+    g.centre = box.center();
+    g.box = box;
+    g.axes[0] = cp.xAxis;
+    g.axes[1] = cp.yAxis;
+    g.axes[2] = cp.normal();
+  }
+  // Handle size: about 90 screen points.
+  double depth = v.cam.perspective() ? std::max(1e-6, (g.centre - v.cam.eye()).dot(v.cam.forward())) : 0.0;
+  double mmpp = v.cam.perspective() ? 2 * depth * std::tan(v.cam.fovYDeg * 3.14159265358979 / 360.0) / double(ph)
+                                    : v.cam.mmPerPixel(ph);
+  if (g.active < 0) g.size = 90.0 * (ImGui::GetFontSize() / 13.0) * scale * mmpp;
+  if (g.view != index && g.active < 0) g.view = hovered ? index : g.view;
+
+  ImVec2 m = io.MousePos;
+  double mx = (m.x - p0.x) * scale, my = (m.y - p0.y) * scale;
+  auto proj = [&](const Vec3& p, ImVec2& out) {
+    double sx, sy;
+    if (!v.cam.project(p, pw, ph, sx, sy)) return false;
+    out = {float(p0.x + sx / scale), float(p0.y + sy / scale)};
+    return true;
+  };
+  ImVec2 cs;
+  if (!proj(g.centre, cs)) return;
+
+  if (g.active < 0 && hovered) {
+    if (std::hypot(m.x - cs.x, m.y - cs.y) < 8) g.hover = Gumball::Free;
+    for (int i = 0; i < 3 && g.hover < 0; ++i) {
+      ImVec2 a, b;
+      if (!proj(g.centre + g.axes[i] * (g.size * 0.25), a) || !proj(g.centre + g.axes[i] * g.size, b)) continue;
+      if (std::hypot(b.x - a.x, b.y - a.y) < 8) continue;  // pointing at the viewer
+      if (segDist(m, a, b) < 6) g.hover = Gumball::MoveX + i;
+    }
+    for (int i = 0; i < 3 && g.hover < 0; ++i) {
+      const Vec3& ej = g.axes[(i + 1) % 3];
+      const Vec3& ek = g.axes[(i + 2) % 3];
+      ImVec2 prev;
+      for (int k = 0; k <= 12; ++k) {
+        double t = 3.14159265358979 / 2 * k / 12;
+        ImVec2 q;
+        if (!proj(g.centre + (ej * std::cos(t) + ek * std::sin(t)) * (g.size * 0.6), q)) break;
+        if (k && segDist(m, prev, q) < 6) g.hover = Gumball::RotX + i;
+        prev = q;
+      }
+    }
+    if (g.hover >= 0 && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+      g.active = g.hover;
+      g.view = index;
+      g.ids.assign(doc_.selection().begin(), doc_.selection().end());
+      g.delta = {};
+      g.angle = 0;
+      activeView_ = index;
+    }
+  }
+  if (g.active < 0) return;
+
+  // Current drag value.
+  render::Ray ray = v.cam.rayAt(mx, my, pw, ph);
+  bool snapOn = !ImGui::IsKeyDown(ImGuiMod_Alt);
+  double step = std::pow(10.0, std::floor(std::log10(std::max(1e-9, g.size * 0.05))));
+  bool fresh = ImGui::IsMouseClicked(ImGuiMouseButton_Left);
+  if (g.active <= Gumball::MoveZ) {
+    const Vec3& ax = g.axes[g.active];
+    double t;
+    if (closestOnAxis(g.centre, ax, ray.origin, ray.dir, t)) {
+      if (fresh) g.anchorParam = t;
+      double d = t - g.anchorParam;
+      if (snapOn) d = std::round(d / step) * step;
+      g.delta = ax * d;
+    }
+  } else if (g.active <= Gumball::RotZ) {
+    int i = g.active - Gumball::RotX;
+    Plane pl{g.centre, g.axes[(i + 1) % 3], g.axes[(i + 2) % 3]};
+    Vec3 hit;
+    if (render::intersect(ray, pl, hit)) {
+      Vec3 r = hit - g.centre;
+      double a = std::atan2(r.dot(pl.yAxis), r.dot(pl.xAxis)) * 180.0 / 3.14159265358979;
+      if (fresh) g.anchorParam = a;
+      double d = a - g.anchorParam;
+      while (d > 180) d -= 360;
+      while (d < -180) d += 360;
+      if (snapOn) d = std::round(d / 5.0) * 5.0;
+      g.angle = d;
+    }
+  } else {
+    Plane pl{g.centre, g.axes[0], g.axes[1]};
+    Vec3 hit;
+    if (render::intersect(ray, pl, hit)) {
+      if (fresh) g.anchor = hit;
+      Vec3 d = hit - g.anchor;
+      if (snapOn) {
+        double u = std::round(d.dot(g.axes[0]) / step) * step, w = std::round(d.dot(g.axes[1]) / step) * step;
+        d = g.axes[0] * u + g.axes[1] * w;
+      }
+      g.delta = d;
+    }
+  }
+
+  if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
+    // Release: apply as a Move or Rotate command so it is one undo step.
+    int handle = g.active;
+    g.active = Gumball::None;
+    bool moved = handle <= Gumball::MoveZ || handle == Gumball::Free;
+    if ((moved && g.delta.length() < 1e-9) || (!moved && std::abs(g.angle) < 1e-9)) return;
+    CommandSession s(doc_, [this](const std::string& line) { print(line); });
+    doc_.selectOnly(g.ids);
+    if (moved) {
+      s.cplane = Plane::worldXY();
+      s.start("Move");
+      if (s.currentInput() && s.currentInput()->kind == InputKind::Objects) {
+        s.feedObjects(g.ids);
+        s.enter();
+      }
+      s.feedPoint(g.centre);
+      s.feedPoint(g.centre + g.delta);
+    } else {
+      int i = handle - Gumball::RotX;
+      s.cplane = Plane{g.centre, g.axes[(i + 1) % 3], g.axes[(i + 2) % 3]};
+      s.start("Rotate");
+      if (s.currentInput() && s.currentInput()->kind == InputKind::Objects) {
+        s.feedObjects(g.ids);
+        s.enter();
+      }
+      s.feedPoint(g.centre);
+      char num[32];
+      std::snprintf(num, sizeof num, "%.10g", g.angle);
+      s.feedText(num);
+    }
+    if (s.status() != CommandSession::Status::Done) print("The gumball could not apply that change");
+    doc_.selectOnly(g.ids);
+  }
+}
+
+std::vector<render::OverlayLine> App::gumballPreview(int index) const {
+  std::vector<render::OverlayLine> out;
+  const Gumball& g = gumball_;
+  if (g.active < 0 || g.view != index || !g.box.valid()) return out;
+  Vec3 c[8];
+  for (int i = 0; i < 8; ++i) {
+    Vec3 p{i & 1 ? g.box.max.x : g.box.min.x, i & 2 ? g.box.max.y : g.box.min.y, i & 4 ? g.box.max.z : g.box.min.z};
+    if (g.active >= Gumball::RotX && g.active <= Gumball::RotZ)
+      p = g.centre + rotateVec(p - g.centre, g.axes[g.active - Gumball::RotX], g.angle);
+    else
+      p = p + g.delta;
+    c[i] = p;
+  }
+  const Color col{230, 120, 30};
+  for (int i = 0; i < 8; ++i)
+    for (int b = 1; b < 8; b <<= 1)
+      if (!(i & b)) out.push_back({c[i], c[i | b], col});
+  if (g.active <= Gumball::MoveZ || g.active == Gumball::Free) out.push_back({g.centre, g.centre + g.delta, col});
+  return out;
+}
+
+void App::gumballDraw(const ViewPanel& v, int index, ImDrawList* dl, ImVec2 p0, float scale, std::uint32_t pw,
+                      std::uint32_t ph) {
+  const Gumball& g = gumball_;
+  bool show = gumballOn_ && session_.status() != CommandSession::Status::Collecting && !doc_.selection().empty();
+  if (!show || (g.active >= 0 && g.view != index) || g.size <= 0) return;
+  auto proj = [&](const Vec3& p, ImVec2& out) {
+    double sx, sy;
+    if (!v.cam.project(p, pw, ph, sx, sy)) return false;
+    out = {float(p0.x + sx / scale), float(p0.y + sy / scale)};
+    return true;
+  };
+  Vec3 centre = g.centre;
+  ImVec2 cs;
+  if (!proj(centre, cs)) return;
+  const ImU32 hot = IM_COL32(255, 200, 40, 255);
+  for (int i = 0; i < 3; ++i) {
+    ImVec2 a, b, l, r;
+    if (!proj(centre + g.axes[i] * (g.size * 0.25), a) || !proj(centre + g.axes[i] * g.size, b)) continue;
+    if (std::hypot(b.x - a.x, b.y - a.y) < 8) continue;
+    ImU32 col = (g.hover == Gumball::MoveX + i || g.active == Gumball::MoveX + i) ? hot : kAxisCol[i];
+    dl->AddLine(a, b, col, 2.5f);
+    // Arrowhead in screen space.
+    float dx = b.x - a.x, dy = b.y - a.y, len = std::hypot(dx, dy);
+    dx /= len, dy /= len;
+    l = {b.x - dx * 11 - dy * 5, b.y - dy * 11 + dx * 5};
+    r = {b.x - dx * 11 + dy * 5, b.y - dy * 11 - dx * 5};
+    dl->AddTriangleFilled(b, l, r, col);
+    // Rotation arc between the other two axes.
+    ImU32 rc = (g.hover == Gumball::RotX + i || g.active == Gumball::RotX + i) ? hot : kAxisCol[i];
+    const Vec3& ej = g.axes[(i + 1) % 3];
+    const Vec3& ek = g.axes[(i + 2) % 3];
+    ImVec2 prev;
+    for (int k = 0; k <= 12; ++k) {
+      double t = 3.14159265358979 / 2 * k / 12;
+      ImVec2 q;
+      if (!proj(centre + (ej * std::cos(t) + ek * std::sin(t)) * (g.size * 0.6), q)) break;
+      if (k) dl->AddLine(prev, q, rc, 2.0f);
+      prev = q;
+    }
+  }
+  ImU32 fc = (g.hover == Gumball::Free || g.active == Gumball::Free) ? hot : IM_COL32(240, 240, 240, 255);
+  dl->AddRectFilled({cs.x - 5, cs.y - 5}, {cs.x + 5, cs.y + 5}, fc);
+  dl->AddRect({cs.x - 6, cs.y - 6}, {cs.x + 6, cs.y + 6}, IM_COL32(20, 20, 20, 255));
+  if (g.active >= 0 && g.view == index) {
+    char lab[64];
+    if (g.active >= Gumball::RotX && g.active <= Gumball::RotZ) std::snprintf(lab, sizeof lab, "%.4g\xC2\xB0", g.angle);
+    else std::snprintf(lab, sizeof lab, "%.6g", g.delta.length());
+    ImVec2 m = ImGui::GetIO().MousePos;
+    dl->AddText({m.x + 14, m.y + 10}, IM_COL32(20, 20, 20, 255), lab);
   }
 }
 
