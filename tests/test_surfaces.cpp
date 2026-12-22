@@ -299,3 +299,32 @@ TEST_CASE("control points move a curve and a trimmed surface") {
   for (TopExp_Explorer w(bent, TopAbs_WIRE); w.More(); w.Next()) ++wires;
   CHECK(wires == 2);
 }
+
+TEST_CASE("Fin, Ribbon, ChangeDegree, InsertKnot and InterpCrvOnSrf") {
+  Document d;
+  auto p = run1(d, "Plane 0,0 100,100");
+  auto l = run1(d, "Line 10,50 90,50");
+  auto f = run1(d, "Fin " + ref(l) + " " + ref(p) + " 20");
+  CHECK(geom::area(d.get(f)->shape) == doctest::Approx(80 * 20).epsilon(0.01));
+  CHECK(geom::boundingBox(d.get(f)->shape, true).max.z == doctest::Approx(20).epsilon(0.01));
+
+  auto c = run1(d, "Line 0,200 100,200");
+  auto r = run1(d, "Ribbon " + ref(c) + " 10");
+  CHECK(geom::area(d.get(r)->shape) == doctest::Approx(1000).epsilon(0.01));
+
+  auto ic = run1(d, "InterpCrv 0,300 30,320 60,290 100,300 enter");
+  int before = int(srf::controlPoints(d.get(ic)->shape).points.size());
+  CommandSession::runLine(d, "ChangeDegree " + ref(ic) + " enter 5");
+  CHECK(int(srf::controlPoints(d.get(ic)->shape).points.size()) > before);
+  double len = geom::length(d.get(ic)->shape);
+  int n = int(srf::controlPoints(d.get(ic)->shape).points.size());
+  CommandSession::runLine(d, "InsertKnot " + ref(ic) + " 50,305");
+  CHECK(int(srf::controlPoints(d.get(ic)->shape).points.size()) == n + 1);
+  CHECK(geom::length(d.get(ic)->shape) == doctest::Approx(len).epsilon(0.001));
+
+  auto s = run1(d, "Sphere 0,0,500 50");
+  auto on = run1(d, "InterpCrvOnSrf " + ref(s) + " 50,0,500 0,50,500 -50,0,500 enter");
+  // Points on the equator: the curve stays on the sphere.
+  CHECK(geom::boundingBox(d.get(on)->shape, true).max.z == doctest::Approx(500).epsilon(0.001));
+  CHECK(geom::distance(d.get(on)->shape, d.get(s)->shape) < 1e-3);
+}

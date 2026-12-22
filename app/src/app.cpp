@@ -3,6 +3,7 @@
 #include "file_dialog.hpp"
 
 #include <akriti/geometry.hpp>
+#include <akriti/materials.hpp>
 #include <akriti/io.hpp>
 #include <akriti/sheets.hpp>
 #include <akriti/version.hpp>
@@ -45,10 +46,12 @@ const std::vector<std::pair<const char*, std::vector<Tool>>>& toolsFor(Persona p
                    {"Rail revolve", "RailRevolve"}, {"Sweep 1 rail", "Sweep1"}, {"Sweep 2 rails", "Sweep2"},
                    {"Network", "NetworkSrf"}, {"Patch", "Patch"}, {"Blend surface", "BlendSrf"},
                    {"Srf to point", "ExtrudeSrfToPoint"}, {"Tapered srf", "ExtrudeSrfTapered"},
-                   {"Crv along crv", "ExtrudeCrvAlongCrv"}, {"Srf along crv", "ExtrudeSrfAlongCrv"}}},
+                   {"Crv along crv", "ExtrudeCrvAlongCrv"}, {"Srf along crv", "ExtrudeSrfAlongCrv"},
+                   {"Fin", "Fin"}, {"Ribbon", "Ribbon"}}},
       {"Surface tools", {{"Trim", "Trim"}, {"Split", "Split"}, {"Untrim", "Untrim"}, {"Shrink trimmed", "ShrinkTrimmedSrf"},
                          {"Extend", "ExtendSrf"}, {"Fillet surfaces", "FilletSrf"}, {"Chamfer surfaces", "ChamferSrf"},
-                         {"Points on", "PointsOn"}, {"Points off", "PointsOff"}, {"Rebuild", "Rebuild"}, {"Flip", "Flip"}, {"Offset", "OffsetSrf"},
+                         {"Points on", "PointsOn"}, {"Points off", "PointsOff"}, {"Rebuild", "Rebuild"},
+                         {"Change degree", "ChangeDegree"}, {"Insert knot", "InsertKnot"}, {"Curve on srf", "InterpCrvOnSrf"}, {"Flip", "Flip"}, {"Offset", "OffsetSrf"},
                          {"Isocurve", "ExtractIsocurve"}, {"Duplicate edge", "DupEdge"},
                          {"Duplicate border", "DupBorder"}, {"Face border", "DupFaceBorder"},
                          {"Extract surface", "ExtractSrf"}, {"Intersect", "Intersect"}, {"Project", "Project"},
@@ -63,7 +66,8 @@ const std::vector<std::pair<const char*, std::vector<Tool>>>& toolsFor(Persona p
                      {"Array", "ArrayLinear"}, {"Polar array", "ArrayPolar"}}},
       {"CPlane", {{"3 points", "CPlane3Pt"}, {"On object", "CPlaneObject"}, {"Origin", "CPlaneOrigin"},
                   {"Elevation", "CPlaneElevation"}, {"Reset", "CPlane View"}}},
-      {"Analyse", {{"Distance", "Distance"}, {"Volume", "Volume"}, {"Area", "Area"}, {"Size", "BoundingBox"},
+      {"Analyse", {{"Zebra", "Zebra"}, {"Environment map", "EMap"}, {"Analysis off", "ZebraOff"},
+                   {"Distance", "Distance"}, {"Volume", "Volume"}, {"Area", "Area"}, {"Size", "BoundingBox"},
                    {"What", "What"}}}};
   static const std::vector<std::pair<const char*, std::vector<Tool>>> draft = {
       {"Draw", {{"Line", "Line"}, {"Polyline", "Polyline"}, {"Rectangle", "Rectangle"}, {"Circle", "Circle"},
@@ -219,7 +223,7 @@ bool App::commandWantsObjects() const {
 
 void App::startCommand(const std::string& name) {
   if (session_.status() == CommandSession::Status::Collecting) session_.cancel();
-  if (pointsCommand(name)) return;
+  if (pointsCommand(name) || displayModeCommand(name)) return;
   print("Command: " + name);
   history_.push_back(name);
   applyCPlaneChange();
@@ -235,7 +239,7 @@ void App::runCommandLine(const std::string& line) {
   if (session_.status() == CommandSession::Status::Collecting) {
     print(session_.prompt() + ": " + line);
     session_.feedText(line);
-  } else if (pointsCommand(line)) {
+  } else if (pointsCommand(line) || displayModeCommand(line)) {
     print("Command: " + line);
   } else {
     print("Command: " + line);
@@ -350,6 +354,7 @@ void App::runCommands(const std::string& list) {
     while (!line.empty() && line.front() == ' ') line.erase(line.begin());
     if (line.rfind("persona ", 0) == 0) setPersonaByName(line.substr(8));
     else if (line == "graph demo") loadDemoGraph();
+    else if (line == "graph trees") loadTreeDemoGraph();
     else if (line == "zoom all") zoomExtentsAll();
     else if (line.rfind("show sheet ", 0) == 0) sheetPreview_ = std::atoi(line.c_str() + 11) - 1;
     else if (!line.empty()) {
@@ -451,6 +456,7 @@ void App::menuBar() {
     if (ImGui::MenuItem("Four viewports", nullptr, maximized_ < 0)) maximized_ = maximized_ < 0 ? activeView_ : -1;
     auto& o = views_[activeView_].opt;
     ImGui::MenuItem("Shaded", "F4", &o.shaded);
+    ImGui::MenuItem("Rendered", nullptr, &o.rendered);
     ImGui::MenuItem("Edges", nullptr, &o.edges);
     ImGui::MenuItem("X-ray", nullptr, &o.xray);
     ImGui::MenuItem("Grid", "F7", &o.grid);
@@ -470,6 +476,9 @@ void App::menuBar() {
     ImGui::EndMenu();
   }
   if (ImGui::BeginMenu("Help")) {
+    if (ImGui::MenuItem("Example nodes: drilled panel")) loadDemoGraph();
+    if (ImGui::MenuItem("Example nodes: data trees")) loadTreeDemoGraph();
+    ImGui::Separator();
     if (ImGui::MenuItem("About Akriti")) showAbout_ = true;
     ImGui::EndMenu();
   }
@@ -506,6 +515,8 @@ void App::personaBar(float y, float h) {
   // Quick toggles that apply to every persona.
   auto& o = views_[activeView_].opt;
   ImGui::Checkbox("Shaded", &o.shaded);
+  ImGui::SameLine();
+  ImGui::Checkbox("Rendered", &o.rendered);
   ImGui::SameLine();
   ImGui::Checkbox("X-ray", &o.xray);
   ImGui::SameLine();
@@ -682,6 +693,55 @@ void App::propertiesPanel() {
       Object m = *o;
       m.color = Color{std::uint8_t(c[0] * 255), std::uint8_t(c[1] * 255), std::uint8_t(c[2] * 255), 255};
       doc_.replace(id, m);
+    }
+  }
+  // Render material (shown in Rendered views)
+  if (o->kind() != GeomKind::Curve && o->kind() != GeomKind::Point && !o->annotation) {
+    const RenderMaterial* cur = materialOf(*o);
+    if (ImGui::BeginCombo("Material", cur ? cur->name.c_str() : "(display colour)")) {
+      if (ImGui::Selectable("(display colour)", !cur)) {
+        Object m = *o;
+        m.userText.erase(kMaterialKey);
+        doc_.replace(id, m);
+      }
+      std::string group;
+      for (auto& mat : materialLibrary()) {
+        if (mat.group != group) ImGui::SeparatorText((group = mat.group).c_str());
+        if (ImGui::Selectable(mat.name.c_str(), cur == &mat)) {
+          Object m = *o;
+          m.userText[kMaterialKey] = mat.name;
+          doc_.replace(id, m);
+          views_[activeView_].opt.rendered = true;
+        }
+      }
+      ImGui::EndCombo();
+    }
+    // Image texture, laid from three sides.
+    auto tm = textureOf(*o);
+    std::string label = tm ? fileName(tm->path) : std::string("(none)");
+    if (ImGui::Button(("Image: " + label).c_str())) {
+      std::string path = openFileDialog("Image texture", {{"Images", {"png", "jpg", "jpeg", "bmp", "tga"}}});
+      if (!path.empty()) {
+        Object m = *o;
+        m.userText[kTextureKey] = encodeTexture({path, tm ? tm->size : 1000.0});
+        doc_.replace(id, m);
+        views_[activeView_].opt.rendered = true;
+      }
+    }
+    if (tm) {
+      ImGui::SameLine();
+      if (ImGui::SmallButton("Remove")) {
+        Object m = *o;
+        m.userText.erase(kTextureKey);
+        doc_.replace(id, m);
+      } else {
+        float size = float(tm->size);
+        if (ImGui::InputFloat("Repeat (mm)", &size, 0, 0, "%.0f", ImGuiInputTextFlags_EnterReturnsTrue) && size > 0) {
+          Object m = *o;
+          m.userText[kTextureKey] = encodeTexture({tm->path, size});
+          doc_.replace(id, m);
+        }
+      }
     }
   }
   ImGui::SeparatorText("Size");
@@ -1217,6 +1277,7 @@ void App::viewport(ViewPanel& v, int index) {
     if (ImGui::MenuItem("Zoom extents")) v.fitPending = true;
     if (ImGui::MenuItem(maximized_ < 0 ? "Maximise" : "Restore four views")) maximized_ = maximized_ < 0 ? index : -1;
     ImGui::MenuItem("Shaded", nullptr, &v.opt.shaded);
+    ImGui::MenuItem("Rendered", nullptr, &v.opt.rendered);
     ImGui::MenuItem("X-ray", nullptr, &v.opt.xray);
     ImGui::EndPopup();
   }

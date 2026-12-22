@@ -8,6 +8,7 @@
 #include <akriti/io.hpp>
 #include <akriti/sheets.hpp>
 #include <akriti/surfaces.hpp>
+#include <akriti/materials.hpp>
 
 #include "occt_util.hpp"
 
@@ -20,6 +21,7 @@
 
 #include <cmath>
 #include <iomanip>
+#include <cstdio>
 #include <map>
 #include <sstream>
 
@@ -1071,6 +1073,87 @@ void registerBuiltinCommands(CommandRegistry& r) {
             [](CommandContext&) { throw GeometryError("PointsOn works in the app's viewports"); }});
     add(r, {"PointsOff", {}, "Hide control points (F11)", "Surfaces", Persona::All, {},
             [](CommandContext&) { throw GeometryError("PointsOff works in the app's viewports"); }});
+    add(r, {"AssignMaterial", {"RenderMaterial"}, "Give objects a render material (see Materials for the list)", "Render",
+            Persona::All, {objs("Objects"), text("Material", "Teak wood")},
+            [](CommandContext& c) {
+              auto* m = findMaterial(c.text(1));
+              if (!m) throw GeometryError("no material called \"" + c.text(1) + "\"; type Materials to see the list");
+              for (auto id : c.objects(0)) {
+                Object o = *c.doc().get(id);
+                o.userText[kMaterialKey] = m->name;
+                c.doc().replace(id, o);
+              }
+              c.print("Material " + m->name + " on " + std::to_string(c.objects(0).size()) + " object(s)");
+            }});
+    add(r, {"AssignTexture", {}, "Lay an image (PNG or JPG) on objects from three sides; size is one repeat in mm",
+            "Render", Persona::All, {objs("Objects"), text("Image file", ""), num("Size of one repeat (mm)", "1000")},
+            [](CommandContext& c) {
+              std::string path = c.text(1);
+              if (path.size() > 1 && path.front() == '"' && path.back() == '"') path = path.substr(1, path.size() - 2);
+              if (path.empty()) throw GeometryError("give the image file, or none to take the texture off");
+              if (path != "none") {
+                if (FILE* f = std::fopen(path.c_str(), "rb")) std::fclose(f);
+                else throw GeometryError("cannot open " + path);
+              }
+              for (auto id : c.objects(0)) {
+                Object o = *c.doc().get(id);
+                if (path == "none") o.userText.erase(kTextureKey);
+                else o.userText[kTextureKey] = encodeTexture({path, c.number(2)});
+                c.doc().replace(id, o);
+              }
+            }});
+    add(r, {"Materials", {}, "List the built-in render materials", "Render", Persona::All, {},
+            [](CommandContext& c) {
+              std::string group, line;
+              for (auto& m : materialLibrary()) {
+                if (m.group != group) {
+                  if (!line.empty()) c.print(line);
+                  group = m.group;
+                  line = group + ": ";
+                } else {
+                  line += ", ";
+                }
+                line += m.name;
+              }
+              if (!line.empty()) c.print(line);
+            }});
+    for (auto [n, h] : {std::pair{"Zebra", "Zebra stripe analysis in shaded views"}, std::pair{"ZebraOff", "Turn zebra stripes off"},
+                        std::pair{"EMap", "Environment map analysis in shaded views"}, std::pair{"EMapOff", "Turn the environment map off"},
+                        std::pair{"SetDisplayMode", "Wireframe, Shaded or Rendered for the active view"}})
+      add(r, {n, {}, h, "Analysis", Persona::All, {}, [](CommandContext&) { throw GeometryError("this works in the app's viewports"); }});
+    add(r, {"Fin", {}, "A strip standing out from a surface along a curve on it", "Surfaces", Persona::All,
+            {crv("Curve on the surface", 1, false), srfIn("Surface", false), num("Height", "20")},
+            [fresh](CommandContext& c) { c.addResult(fresh(srf::fin(c.shapes(0)[0], c.shapes(1)[0], c.number(2)), "fin")); }});
+    add(r, {"Ribbon", {}, "A flat strip from a curve and its offset", "Surfaces", Persona::All,
+            {crv("Curve", 1, false), num("Offset distance", "20")},
+            [fresh](CommandContext& c) {
+              c.addResult(fresh(srf::ribbon(c.shapes(0)[0], c.cplane().normal(), c.number(1)), "ribbon"));
+            }});
+    add(r, {"ChangeDegree", {}, "Change the degree of curves or surfaces", "Surfaces", Persona::All,
+            {objs("Curves or surfaces", [](const Object& o) { return o.kind() == GeomKind::Curve || o.kind() == GeomKind::Surface; }),
+             num("New degree", "3")},
+            [](CommandContext& c) {
+              for (auto id : c.objects(0)) {
+                Object o = *c.doc().get(id);
+                o.shape = srf::changeDegree(o.shape, c.integer(1));
+                o.names = nameFresh(o.shape, nextTag("degree"));
+                c.doc().replace(id, o);
+                c.created.push_back(id);
+              }
+            }});
+    add(r, {"InsertKnot", {}, "Add a knot to a curve at a point (the shape stays the same)", "Surfaces", Persona::All,
+            {objs("Curve", isCurve, 1, false), pt("Point on the curve for the knot")},
+            [](CommandContext& c) {
+              ObjectId id = c.object(0);
+              Object o = *c.doc().get(id);
+              o.shape = srf::insertKnot(o.shape, c.point(1));
+              o.names = {};
+              c.doc().replace(id, o);
+              c.created.push_back(id);
+            }});
+    add(r, {"InterpCrvOnSrf", {}, "A smooth curve through points, lying on a surface", "Surfaces", Persona::All,
+            {srfIn("Surface", false), pts("Points on the surface", 2)},
+            [](CommandContext& c) { c.addResult({srf::interpCrvOnSrf(c.shapes(0)[0], c.points(1)), {}}); }});
     add(r, {"Contour", {}, "Section curves through objects at even spacing", "Surfaces", Persona::All,
             {objs("Objects to contour"), pt("Contour plane base point"), pt("Direction perpendicular to the planes"),
              num("Distance between contours", "10")},

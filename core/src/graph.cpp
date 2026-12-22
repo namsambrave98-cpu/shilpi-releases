@@ -29,6 +29,41 @@ const char* portTypeName(PortType t) {
 
 // ---- values ---------------------------------------------------------------------------------
 
+std::size_t Tree::itemCount() const {
+  std::size_t n = 0;
+  for (auto& b : branches) n += b.items.size();
+  return n;
+}
+
+std::string pathText(const Path& p) {
+  std::string s = "{";
+  for (std::size_t i = 0; i < p.size(); ++i) s += (i ? ";" : "") + std::to_string(p[i]);
+  return s + "}";
+}
+
+Tree asTree(const Value& v) {
+  if (auto* t = std::get_if<Tree>(&v.v)) return *t;
+  Tree t;
+  if (auto* l = std::get_if<List>(&v.v)) t.branches.push_back({{0}, *l});
+  else if (!v.empty()) t.branches.push_back({{0}, List{v}});
+  return t;
+}
+
+List flatItems(const Value& v) {
+  List out;
+  if (auto* l = std::get_if<List>(&v.v)) {
+    for (auto& x : *l)
+      for (auto& y : flatItems(x)) out.push_back(y);
+  } else if (auto* t = std::get_if<Tree>(&v.v)) {
+    for (auto& b : t->branches)
+      for (auto& x : b.items)
+        for (auto& y : flatItems(x)) out.push_back(y);
+  } else if (!v.empty()) {
+    out.push_back(v);
+  }
+  return out;
+}
+
 double Value::number(double fallback) const {
   if (auto* d = std::get_if<double>(&v)) return *d;
   if (auto* s = std::get_if<std::string>(&v)) {
@@ -38,6 +73,7 @@ double Value::number(double fallback) const {
     }
   }
   if (auto* l = std::get_if<List>(&v); l && !l->empty()) return l->front().number(fallback);
+  if (auto* t = std::get_if<Tree>(&v); t && t->itemCount()) return flatItems(*this).front().number(fallback);
   return fallback;
 }
 
@@ -45,12 +81,19 @@ Vec3 Value::point() const {
   if (auto* p = std::get_if<Vec3>(&v)) return *p;
   if (auto* d = std::get_if<double>(&v)) return {*d, *d, *d};
   if (auto* l = std::get_if<List>(&v); l && !l->empty()) return l->front().point();
+  if (auto* t = std::get_if<Tree>(&v); t && t->itemCount()) {
+    for (auto& b : t->branches)
+      if (!b.items.empty()) return b.items.front().point();
+  }
   return {};
 }
 
 const NamedShape* Value::shape() const {
   if (auto* s = std::get_if<NamedShape>(&v)) return s;
   if (auto* l = std::get_if<List>(&v); l && !l->empty()) return l->front().shape();
+  if (auto* t = std::get_if<Tree>(&v))
+    for (auto& b : t->branches)
+      if (!b.items.empty()) return b.items.front().shape();
   return nullptr;
 }
 
@@ -68,6 +111,9 @@ std::string Value::describe() const {
   else if (auto* s = std::get_if<NamedShape>(&v)) os << geomKindName(classify(s->shape));
   else if (auto* t = std::get_if<std::string>(&v)) os << '"' << *t << '"';
   else if (auto* l = std::get_if<List>(&v)) os << "list of " << l->size();
+  else if (auto* t = std::get_if<Tree>(&v))
+    os << "tree: " << t->branches.size() << " branch" << (t->branches.size() == 1 ? "" : "es") << ", "
+       << t->itemCount() << " item" << (t->itemCount() == 1 ? "" : "s");
   return os.str();
 }
 
@@ -246,7 +292,7 @@ bool Graph::anyDirty() const {
 
 namespace {
 // Evaluate a node; inputs that carry lists are matched item by item (longest list wins).
-void evalMapped(const NodeType& t, Node& n, std::vector<Value> inputs, Graph& g) {
+void evalPlain(const NodeType& t, Node& n, const std::vector<Value>& inputs, Graph& g) {
   std::size_t count = 1;
   bool anyList = false;
   if (t.mapsOverLists)
@@ -277,10 +323,65 @@ void evalMapped(const NodeType& t, Node& n, std::vector<Value> inputs, Graph& g)
   for (auto& r : results) n.outputs.push_back(Value(std::move(r)));
 }
 
+// Grasshopper-style matching once any input is a tree: branch by branch (the last branch repeats for
+// inputs with fewer), and inside a branch item by item (longest list). Nodes that take whole lists get
+// each branch as a list. The output keeps the paths of the input with the most branches.
+void evalMapped(const NodeType& t, Node& n, std::vector<Value> inputs, Graph& g) {
+  if (t.treeAware) {  // tree nodes see the trees themselves
+    EvalContext ctx{n, inputs, std::vector<Value>(t.outputs.size()), g};
+    t.eval(ctx);
+    n.outputs = std::move(ctx.outputs);
+    return;
+  }
+  bool anyTree = false;
+  for (auto& v : inputs) anyTree = anyTree || v.isTree();
+  if (!anyTree) return evalPlain(t, n, inputs, g);
+  std::vector<Tree> trees;
+  std::size_t lead = 0, nb = 0;
+  for (std::size_t i = 0; i < inputs.size(); ++i) {
+    trees.push_back(asTree(inputs[i]));
+    if (trees.back().branches.size() > nb) nb = trees.back().branches.size(), lead = i;
+  }
+  std::vector<Tree> outs(t.outputs.size());
+  for (std::size_t b = 0; b < nb; ++b) {
+    std::vector<Value> branchIn(inputs.size());
+    for (std::size_t i = 0; i < inputs.size(); ++i) {
+      auto& br = trees[i].branches;
+      if (br.empty()) continue;  // unconnected input with no value
+      branchIn[i] = Value(br[std::min(b, br.size() - 1)].items);
+      // A branch of one item stands for the item itself (a slider value, one point).
+      if (std::get<List>(branchIn[i].v).size() == 1 && !inputs[i].isTree() && !inputs[i].isList())
+        branchIn[i] = std::get<List>(branchIn[i].v).front();
+    }
+    Node tmp = n;
+    evalPlain(t, tmp, branchIn, g);
+    for (std::size_t o = 0; o < outs.size() && o < tmp.outputs.size(); ++o) {
+      Branch out{trees[lead].branches[b].path, {}};
+      if (auto* sub = std::get_if<Tree>(&tmp.outputs[o].v)) {
+        // A node that makes a tree from each branch: its branches go under this branch's path.
+        for (auto& sb : sub->branches) {
+          Branch nb2{out.path, sb.items};
+          nb2.path.insert(nb2.path.end(), sb.path.begin(), sb.path.end());
+          outs[o].branches.push_back(std::move(nb2));
+        }
+        continue;
+      }
+      if (auto* l = std::get_if<List>(&tmp.outputs[o].v)) out.items = *l;
+      else if (!tmp.outputs[o].empty()) out.items.push_back(tmp.outputs[o]);
+      outs[o].branches.push_back(std::move(out));
+    }
+  }
+  n.outputs.clear();
+  for (auto& tr : outs) n.outputs.push_back(Value(std::move(tr)));
+}
+
 void collectShapes(const Value& v, std::vector<NamedShape>& out) {
   if (auto* s = std::get_if<NamedShape>(&v.v)) out.push_back(*s);
   else if (auto* l = std::get_if<List>(&v.v))
     for (auto& i : *l) collectShapes(i, out);
+  else if (auto* t = std::get_if<Tree>(&v.v))
+    for (auto& b : t->branches)
+      for (auto& i : b.items) collectShapes(i, out);
 }
 }  // namespace
 

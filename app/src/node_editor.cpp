@@ -204,7 +204,23 @@ void NodeEditor::draw(Document& doc) {
       ImGui::SetCursorScreenPos({pp.x - 7, pp.y - 7});
       ImGui::InvisibleButton(("out" + std::to_string(o)).c_str(), {14, 14});
       if (ImGui::IsItemClicked()) linkFrom_ = id, linkFromPort_ = o;
-      if (ImGui::IsItemHovered() && o < (int)n.outputs.size()) ImGui::SetTooltip("%s", n.outputs[o].describe().c_str());
+      if (ImGui::IsItemHovered() && o < (int)n.outputs.size()) {
+        // Trees list their branches, as Grasshopper's panel does (first 12 branches, 6 items each).
+        std::string tip = n.outputs[o].describe();
+        if (auto* t = std::get_if<graph::Tree>(&n.outputs[o].v)) {
+          int shown = 0;
+          for (auto& b : t->branches) {
+            if (++shown > 12) {
+              tip += "\n...";
+              break;
+            }
+            tip += "\n" + graph::pathText(b.path) + "  " + std::to_string(b.items.size()) + ": ";
+            for (std::size_t k = 0; k < b.items.size() && k < 6; ++k) tip += (k ? ", " : "") + b.items[k].describe();
+            if (b.items.size() > 6) tip += ", ...";
+          }
+        }
+        ImGui::SetTooltip("%s", tip.c_str());
+      }
     }
     float y = tl.y + kHeader + kRow * std::max(ins.size(), outs.size()) + 4;
     if (n.type == "Python") {

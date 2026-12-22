@@ -61,6 +61,34 @@ bool App::pointsCommand(const std::string& line) {
   return false;
 }
 
+bool App::displayModeCommand(const std::string& line) {
+  std::string l = lowerOf(line);
+  while (!l.empty() && l.back() == ' ') l.pop_back();
+  // Rhino's surface analysis views, for every view at once.
+  auto analysis = [&](int a, const char* msg) {
+    for (auto& v : views_) {
+      v.opt.analysis = a;
+      if (a) v.opt.shaded = true, v.opt.rendered = false;
+    }
+    print(msg);
+    return true;
+  };
+  if (l == "zebra") return analysis(1, "Zebra stripes on. Smooth joins show unbroken stripes. ZebraOff turns them off.");
+  if (l == "zebraoff" || l == "emapoff") return analysis(0, "Surface analysis off");
+  if (l == "emap") return analysis(2, "Environment map on. EMapOff turns it off.");
+  if (l.rfind("setdisplaymode", 0) != 0) return false;
+  auto& o = views_[activeView_].opt;
+  std::string mode = l.size() > 14 ? l.substr(15) : "";
+  if (mode.rfind("w", 0) == 0) o.shaded = false, o.rendered = false;
+  else if (mode.rfind("s", 0) == 0) o.shaded = true, o.rendered = false;
+  else if (mode.rfind("r", 0) == 0) o.shaded = true, o.rendered = true;
+  else {
+    print("SetDisplayMode Wireframe, Shaded or Rendered (for the active view)");
+    return true;
+  }
+  return true;
+}
+
 void App::pointsUpdate(ViewPanel& v, int index, ImVec2 p0, float scale, std::uint32_t pw, std::uint32_t ph,
                        bool hovered) {
   // Forget objects that are gone.

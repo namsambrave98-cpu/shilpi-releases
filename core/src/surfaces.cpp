@@ -9,6 +9,11 @@
 #include <BRepAlgoAPI_Common.hxx>
 #include <BRepAlgoAPI_Section.hxx>
 #include <BRepLib.hxx>
+#include <Geom2dAPI_Interpolate.hxx>
+#include <Geom2d_BSplineCurve.hxx>
+#include <GeomAPI_ProjectPointOnCurve.hxx>
+#include <GeomAdaptor_Curve.hxx>
+#include <TColgp_HArray1OfPnt2d.hxx>
 #include <BRepTools_WireExplorer.hxx>
 #include <Geom2d_Curve.hxx>
 #include <ShapeFix_Face.hxx>
@@ -1110,6 +1115,95 @@ TopoDS_Shape moveControlPoints(const TopoDS_Shape& s, const std::vector<int>& in
   nf = fix.Face();
   if (f.Orientation() == TopAbs_REVERSED) nf.Reverse();
   return nf;
+}
+
+// ---------------------------------------------------------------- third set
+TopoDS_Shape fin(const TopoDS_Shape& curve, const TopoDS_Shape& surface, double distance) {
+  require(std::abs(distance) > 1e-9, "the fin needs a height");
+  const int N = 40;
+  auto pts = sample(curve, N);
+  std::vector<Vec3> top;
+  for (auto& p : pts) {
+    TopoDS_Face f = nearestFace(surface, p);
+    Handle(Geom_Surface) g = BRep_Tool::Surface(f);
+    ShapeAnalysis_Surface sas(g);
+    gp_Pnt2d uv = sas.ValueOfUV(P(p), 1e-6);
+    gp_Pnt q;
+    gp_Vec du, dv;
+    g->D1(uv.X(), uv.Y(), q, du, dv);
+    gp_Vec n = du.Crossed(dv);
+    require(n.Magnitude() > 1e-12, "the surface has no normal at a point of the curve");
+    n.Normalize();
+    if (f.Orientation() == TopAbs_REVERSED) n.Reverse();
+    top.push_back(p + toVec(n) * distance);
+  }
+  TopoDS_Edge base = BRepBuilderAPI_MakeEdge(bspline(curve)).Edge();
+  TopoDS_Edge up = BRepBuilderAPI_MakeEdge(throughPoints(top)).Edge();
+  return BRepFill::Face(base, up);
+}
+
+TopoDS_Shape ribbon(const TopoDS_Shape& curve, const Vec3& planeNormal, double distance) {
+  Plane pl = Plane::worldXY();
+  auto pts = sample(curve, 3);
+  // A plane through the curve with the given normal.
+  Vec3 x = (pts[2] - pts[0]);
+  if (x.length() < 1e-9) x = pts[1] - pts[0];
+  x = (x - planeNormal.normalized() * x.dot(planeNormal.normalized())).normalized();
+  pl = Plane{pts[0], x, planeNormal.normalized().cross(x)};
+  auto off = geom::offsetCurve(curve, distance, pl);
+  TopoDS_Edge a = BRepBuilderAPI_MakeEdge(bspline(curve)).Edge();
+  TopoDS_Edge b = BRepBuilderAPI_MakeEdge(bspline(off.shape)).Edge();
+  return BRepFill::Face(a, b);
+}
+
+TopoDS_Shape changeDegree(const TopoDS_Shape& s, int degree) {
+  require(degree >= 1 && degree <= 11, "use a degree from 1 to 11");
+  if (TopExp_Explorer(s, TopAbs_FACE).More()) {
+    TopoDS_Face f = firstFace(s);
+    Handle(Geom_BSplineSurface) bs = Handle(Geom_BSplineSurface)::DownCast(BRep_Tool::Surface(f));
+    if (bs.IsNull()) {
+      double u0, u1, v0, v1;
+      BRepTools::UVBounds(f, u0, u1, v0, v1);
+      bs = GeomConvert::SurfaceToBSplineSurface(new Geom_RectangularTrimmedSurface(BRep_Tool::Surface(f), u0, u1, v0, v1));
+    } else {
+      bs = Handle(Geom_BSplineSurface)::DownCast(bs->Copy());
+    }
+    require(degree >= std::max(bs->UDegree(), bs->VDegree()), "lowering a surface's degree is not available yet; Rebuild it instead");
+    bs->IncreaseDegree(degree, degree);
+    return BRepBuilderAPI_MakeFace(bs, Precision::Confusion()).Face();
+  }
+  Handle(Geom_BSplineCurve) bs = bspline(s);
+  if (degree >= bs->Degree()) {
+    bs->IncreaseDegree(degree);
+    return BRepBuilderAPI_MakeEdge(bs).Edge();
+  }
+  Handle(GeomAdaptor_Curve) ad = new GeomAdaptor_Curve(bs);
+  GeomConvert_ApproxCurve ap(ad, 1e-3, GeomAbs_C0, 200, degree);
+  require(ap.HasResult(), "could not lower the degree");
+  return BRepBuilderAPI_MakeEdge(ap.Curve()).Edge();
+}
+
+TopoDS_Shape insertKnot(const TopoDS_Shape& curve, const Vec3& p) {
+  Handle(Geom_BSplineCurve) bs = bspline(curve);
+  GeomAPI_ProjectPointOnCurve pr(P(p), bs);
+  require(pr.NbPoints() > 0, "no point of the curve there");
+  bs->InsertKnot(pr.LowerDistanceParameter());
+  return BRepBuilderAPI_MakeEdge(bs).Edge();
+}
+
+TopoDS_Shape interpCrvOnSrf(const TopoDS_Shape& surface, const std::vector<Vec3>& points) {
+  require(points.size() >= 2, "pick two or more points on the surface");
+  TopoDS_Face f = nearestFace(surface, points.front());
+  Handle(Geom_Surface) g = BRep_Tool::Surface(f);
+  ShapeAnalysis_Surface sas(g);
+  Handle(TColgp_HArray1OfPnt2d) uv = new TColgp_HArray1OfPnt2d(1, int(points.size()));
+  for (std::size_t i = 0; i < points.size(); ++i) uv->SetValue(int(i) + 1, sas.ValueOfUV(P(points[i]), 1e-6));
+  Geom2dAPI_Interpolate it(uv, Standard_False, 1e-9);
+  it.Perform();
+  require(it.IsDone(), "could not fit a curve through those points");
+  TopoDS_Edge e = BRepBuilderAPI_MakeEdge(it.Curve(), g).Edge();
+  BRepLib::BuildCurves3d(e);
+  return e;
 }
 
 }  // namespace ak::srf

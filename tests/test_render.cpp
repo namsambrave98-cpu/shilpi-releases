@@ -53,4 +53,15 @@ TEST_CASE("render a shaded scene off-screen and pick an object") {
   CHECK(writePng(tmp("perspective.png"), vr.readPixels(), 400, 300));
   auto rect = vr.pickRect(d, cam, 0, 0, 399, 299);
   CHECK(rect.size() == 3);
+
+  // Rendered mode: materials, sun shadows and the ground draw without GPU errors, and the box shows its material.
+  CommandSession::runLine(d, "AssignMaterial #" + std::to_string(box[0]) + " enter Teak wood");
+  opt.rendered = true;
+  vr.render(d, cam, opt);
+  auto rpx = vr.readPixels();
+  CHECK(writePng(tmp("rendered.png"), rpx, 400, 300));
+  REQUIRE(cam.project({50, 30, 40}, 400, 300, sx, sy));
+  std::size_t at = (std::size_t(sy) * 400 + std::size_t(sx)) * 4;
+  // Teak is a warm brown: more red than blue.
+  CHECK(int(rpx[at]) > int(rpx[at + 2]) + 20);
 }
