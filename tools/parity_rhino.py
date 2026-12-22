@@ -22,7 +22,8 @@ inapp = {'Sweep2','EdgeSrf','Patch','NetworkSrf','ExtrudeCrvToPoint','ExtrudeCrv
   'Drape','SrfControlPtGrid','ArraySrf','Reparameterize','EdgeContinuity','ApplyCrv','CurveThroughSrfControlPt','ShrinkTrimmedSrfToEdge',
   'SplitEdge','MergeEdge','JoinEdge','FitSrf','OrientOnSrf',
   'Flow','FlowAlongSrf','Twist','Taper','Bend','CurvatureAnalysis','CurvatureAnalysisOff',
-  'Silhouette','DevLoft','Squish','Smash','ConnectSrf','FlattenSrf'}
+  'Silhouette','DevLoft','Squish','Smash','ConnectSrf','FlattenSrf',
+  'FilletSrfCrv','FilletSrfToRail','ReplaceEdge'}
 names = []
 for fn in ['/home/user/akriti/tools/rhino_names_a_sh.txt','/home/user/akriti/tools/rhino_names_sh_z.txt']:
     for n in re.split(r'[,\n]', open(fn).read()):
@@ -76,7 +77,8 @@ missing = {'OffsetSrf':'no Solid, Loose, per-face flip; keeps the input','Pipe':
  'CurvatureAnalysis':'one colour scale (radius); no Gaussian or mean styles','Bend':'angle typed, not a point to bend through; no Symmetric',
  'Twist':'no Infinite or Smooth options','Taper':'no Flat or Infinite options','Flow':'no Rigid, Stretch or Local options',
  'FlowAlongSrf':'no Rigid or Constrain normal options','Silhouette':'seen along the construction plane, not the active view',
- 'DevLoft':'no ruling editing; may use only part of a rail','MergeEdge':'merges every edge it can, not one picked edge',
+ 'DevLoft':'no ruling editing; may use only part of a rail','FilletSrfCrv':'fixed radius only; no trimming of the surface',
+ 'FilletSrfToRail':'no trimming or extending of the inputs','RefitTrim':'no Degree, EditKnots or Bezier options','MergeEdge':'merges every edge it can, not one picked edge',
  'ExtrudeAlong':'two points, not along a picked curve','Join':'no tolerance option','Explode':'no option to explode blocks'}
 rows = []; cnt = collections.Counter(); pc = collections.Counter(); gc = collections.Counter()
 for n in sorted(names, key=lambda x: (prio(x), x.lower())):

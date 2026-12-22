@@ -169,6 +169,14 @@ struct FlatResult {
   double worstStretch = 0;                 // largest relative change of a mesh edge's length
 };
 FlatResult flatten(const TopoDS_Shape& surface, bool relax);
+// Rolling-ball fillet between a surface and a curve: tangent to the surface, through the curve.
+TopoDS_Shape filletSrfCrv(const TopoDS_Shape& surface, const TopoDS_Shape& curve, double radius);
+// Fillet that leaves surface A along a rail curve on it and meets surface B tangentially.
+TopoDS_Shape filletSrfToRail(const TopoDS_Shape& rail, const TopoDS_Shape& surfaceA, const TopoDS_Shape& surfaceB);
+// The face rebuilt so a trim edge that crosses it from side to side becomes a natural (untrimmed) edge.
+TopoDS_Shape refitTrim(const TopoDS_Shape& owner, const TopoDS_Shape& edge, double& deviation);
+// The edge's trim recomputed from its 3D curve (repairs bad trims).
+TopoDS_Shape replaceEdge(const TopoDS_Shape& owner, const TopoDS_Shape& edge);
 
 // ---- space warps (FlowAlongSrf, Bend, Twist, Taper, Flow): the shape is turned into NURBS, refined, and its
 // control points are moved through the warp, as other NURBS modellers do. Faces keep their trims.

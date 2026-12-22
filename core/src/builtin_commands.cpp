@@ -1498,6 +1498,48 @@ void registerBuiltinCommands(CommandRegistry& r) {
                 c.print("This surface is not developable: lengths change by up to " + fmt(res.worstStretch * 100, 2) +
                         "%. Squish shows the same layout as a surface.");
             }});
+    add(r, {"FilletSrfCrv", {}, "Fillet surface between a surface and a curve: tangent to the surface, through the curve",
+            "Surfaces", Persona::All, {srfIn("Surface", false), crv("Curve", 1, false), num("Radius", "10")},
+            [fresh](CommandContext& c) {
+              c.addResult(fresh(srf::filletSrfCrv(c.shapes(0)[0], c.shapes(1)[0], c.number(2)), "filletcrv"));
+            }});
+    add(r, {"FilletSrfToRail", {}, "Fillet that leaves the first surface along a rail curve and meets the second",
+            "Surfaces", Persona::All, {crv("Rail curve on the first surface", 1, false), srfIn("First surface", false),
+             srfIn("Second surface", false)},
+            [fresh](CommandContext& c) {
+              c.addResult(fresh(srf::filletSrfToRail(c.shapes(0)[0], c.shapes(1)[0], c.shapes(2)[0]), "filletrail"));
+            }});
+    {
+      InputSpec edge1 = objs("Trimmed edge", notEmpty, 1, false);
+      edge1.acceptEdges = true;
+      add(r, {"RefitTrim", {}, "Rebuild a surface so a trim edge that crosses it becomes an untrimmed edge", "Surfaces",
+              Persona::All, {edge1},
+              [](CommandContext& c) {
+                ObjectId ref = c.object(0);
+                if (!isEdgeRef(ref)) throw GeometryError("pick a trimmed edge (click it, or type #object.eN)");
+                ObjectId id = refObject(ref);
+                Object o = *c.doc().get(id);
+                double dev = 0;
+                o.shape = srf::refitTrim(o.shape, shapeOfRef(c.doc(), ref), dev);
+                o.names = nameFresh(o.shape, nextTag("refit"));
+                c.doc().replace(id, o);
+                c.created.push_back(id);
+                c.print("Largest distance between the old and new edge: " + fmt(dev, 4) + " mm");
+              }});
+      InputSpec edge2 = objs("Edge", notEmpty, 1, false);
+      edge2.acceptEdges = true;
+      add(r, {"ReplaceEdge", {}, "Remove an edge's trim and trim again from its 3D curve (repairs bad trims)",
+              "Surfaces", Persona::All, {edge2},
+              [](CommandContext& c) {
+                ObjectId ref = c.object(0);
+                if (!isEdgeRef(ref)) throw GeometryError("pick an edge (click it, or type #object.eN)");
+                ObjectId id = refObject(ref);
+                Object o = *c.doc().get(id);
+                o.shape = srf::replaceEdge(o.shape, shapeOfRef(c.doc(), ref));
+                c.doc().replace(id, o);
+                c.created.push_back(id);
+              }});
+    }
     // ---- space warps
     auto warpEach = [](CommandContext& c, std::size_t input, const srf::Warp& w, bool copy, const char* tag) {
       for (auto id : c.objects(input)) {

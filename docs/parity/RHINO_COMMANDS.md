@@ -4,11 +4,11 @@ Build order for matching Rhino. Names come from McNeel's public Rhino 8 command 
 
 Status: **has** means Akriti has a command of that name (or a Rhino alias). **partial** means a related Akriti command covers part of it. **lacks** means nothing yet. **not applicable** means the command only makes sense inside Rhino itself (its licence, plug-ins, account or website); the note says why, and these are not built. The last column says how the Akriti command was checked: by hand with the mouse in the running app, run in the app from its command line, by an automated test, or not yet tried. A "has" is not a claim that every Rhino option is there.
 
-Totals: 1075 Rhino commands listed. has 167, partial 13, lacks 872, not applicable 23.
+Totals: 1075 Rhino commands listed. has 171, partial 13, lacks 868, not applicable 23.
 
 | Group | has | partial | lacks | not applicable |
 |---|---|---|---|---|
-| P1 surfaces | 93 | 0 | 4 | 0 |
+| P1 surfaces | 97 | 0 | 0 | 0 |
 | P2 modelling | 53 | 1 | 32 | 0 |
 | everyday work | 12 | 2 | 355 | 0 |
 | meshes | 0 | 0 | 109 | 0 |
@@ -55,8 +55,8 @@ Totals: 1075 Rhino commands listed. has 167, partial 13, lacks 872, not applicab
 | ExtrudeSrfTapered | P1 surfaces |  | has | automated test |  |
 | ExtrudeSrfToPoint | P1 surfaces |  | has | automated test |  |
 | FilletSrf | P1 surfaces |  | has | automated test |  |
-| FilletSrfCrv | P1 surfaces |  | lacks |  |  |
-| FilletSrfToRail | P1 surfaces |  | lacks |  |  |
+| FilletSrfCrv | P1 surfaces |  | has | run in the app | missing: fixed radius only; no trimming of the surface |
+| FilletSrfToRail | P1 surfaces |  | has | run in the app | missing: no trimming or extending of the inputs |
 | Fin | P1 surfaces |  | has | tested in app by hand |  |
 | FitCurveToSurface | P1 surfaces |  | has | automated test |  |
 | FitSrf | P1 surfaces |  | has | run in the app |  |
@@ -91,10 +91,10 @@ Totals: 1075 Rhino commands listed. has 167, partial 13, lacks 872, not applicab
 | Rebuild | P1 surfaces |  | has | run in the app |  |
 | RebuildEdges | P1 surfaces |  | has | automated test |  |
 | RebuildUV | P1 surfaces |  | has | automated test |  |
-| RefitTrim | P1 surfaces |  | lacks |  |  |
+| RefitTrim | P1 surfaces |  | has | automated test | missing: no Degree, EditKnots or Bezier options |
 | RemoveKnot | P1 surfaces |  | has | automated test |  |
 | Reparameterize | P1 surfaces |  | has | run in the app |  |
-| ReplaceEdge | P1 surfaces |  | lacks |  |  |
+| ReplaceEdge | P1 surfaces |  | has | run in the app |  |
 | Revolve | P1 surfaces |  | has | run in the app | missing: full turn only by axis points; no start/end angle, Deformable |
 | Ribbon | P1 surfaces |  | has | automated test |  |
 | Section | P1 surfaces |  | has | run in the app | missing: vertical planes only |

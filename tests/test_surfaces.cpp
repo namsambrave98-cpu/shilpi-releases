@@ -667,3 +667,40 @@ TEST_CASE("Sixth set: Squish, Smash, FlattenSrf, ConnectSrf") {
   CHECK(ab.max.x == doctest::Approx(150).epsilon(1e-4));
   CHECK(bbx.min.z == doctest::Approx(0).epsilon(1e-3));
 }
+
+TEST_CASE("FilletSrfCrv, FilletSrfToRail, RefitTrim, ReplaceEdge") {
+  Document d;
+  auto pl = run1(d, "Plane -50,-50 150,150");
+  auto ln = run1(d, "Line 0,0,10 100,0,10");
+  auto fl = run1(d, "FilletSrfCrv " + ref(pl) + " " + ref(ln) + " 10");
+  // The fillet passes through the curve and touches the plane.
+  CHECK(geom::distance(d.get(fl)->shape, d.get(ln)->shape) < 0.01);
+  auto bb = geom::boundingBox(d.get(fl)->shape, true);
+  CHECK(bb.min.z == doctest::Approx(0).epsilon(0.01));
+  // Two walls at right angles; a rail on the floor 10 mm from the wall gives a 10 mm quarter round.
+  auto floor = run1(d, "Plane 0,300 200,500");
+  auto wall = run1(d, "SrfPt 0,300,0 200,300,0 200,300,100 0,300,100");
+  auto rail = run1(d, "Line 0,310,0 200,310,0");
+  auto fr = run1(d, "FilletSrfToRail " + ref(rail) + " " + ref(floor) + " " + ref(wall));
+  CHECK(geom::area(d.get(fr)->shape) == doctest::Approx(M_PI / 2 * 10 * 200).epsilon(0.02));
+  // A plane trimmed by a line across it: RefitTrim turns the cut into a natural edge with the same area.
+  auto sq = run1(d, "SrfPt 0,700,0 100,700,0 100,800,0 0,800,0");
+  auto cut = run1(d, "Line -10,760 110,760");
+  CommandSession::runLine(d, "Trim " + ref(sq) + " " + ref(cut) + " enter 50,790");
+  double area = geom::area(d.get(sq)->shape);
+  CHECK(area == doctest::Approx(6000).epsilon(1e-3));
+  int e1 = 0;
+  {
+    TopTools_IndexedMapOfShape m;
+    TopExp::MapShapes(d.get(sq)->shape, TopAbs_EDGE, m);
+    for (int i = 1; i <= m.Extent(); ++i) {
+      auto b = geom::boundingBox(m(i));
+      if (std::abs(b.min.y - 760) < 0.01 && std::abs(b.max.y - 760) < 0.01) e1 = i;
+    }
+  }
+  REQUIRE(e1 > 0);
+  CommandSession::runLine(d, "ReplaceEdge " + ref(sq) + ".e" + std::to_string(e1));
+  CHECK(geom::area(d.get(sq)->shape) == doctest::Approx(6000).epsilon(1e-3));
+  CommandSession::runLine(d, "RefitTrim " + ref(sq) + ".e" + std::to_string(e1));
+  CHECK(geom::area(d.get(sq)->shape) == doctest::Approx(6000).epsilon(1e-3));
+}
