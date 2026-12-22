@@ -11,6 +11,7 @@
 #pragma once
 
 #include <akriti/naming.hpp>
+#include <akriti/plotting.hpp>
 #include <akriti/types.hpp>
 
 #include <TopoDS_Shape.hxx>
@@ -33,14 +34,79 @@ struct RenderMaterial;                // materials.hpp
 struct ObjectMapping;                 // mapping.hpp
 using MaterialPtr = std::shared_ptr<const RenderMaterial>;
 
+// `visible` and `locked` are the layer's own switches. A sublayer is seen only while
+// every layer above it is on too, and it keeps its own switch meanwhile
+// (Document::layerVisible, layerLocked).
 struct Layer {
   LayerId id = 0;
-  std::string name;
+  std::string name;                   // short name; Document::layerPath gives "Parent::Child"
   Color color{};
   bool visible = true;
   bool locked = false;
+  LayerId parent = kNoLayer;
+  bool expanded = true;               // sublayers shown in the panel
   std::string material;               // render material, empty = none
+  std::string linetype = kContinuous;
+  Color printColor{0, 0, 0};
+  double printWidth = 0;              // mm; 0 = default, kNoPrint = not printed
+  std::optional<SectionStyle> section;
+  bool modelOn = true;                // seen in model views (while on)
+  bool newDetailOn = true;            // seen in details made from now on
   bool operator==(const Layer&) const = default;
+};
+
+// A layer as it looks from one place (a model view, a page or a detail), with its
+// parents and any per-layout or per-detail settings worked in.
+struct LayerLook {
+  bool visible = true;
+  bool locked = false;
+  Color color{};
+  Color printColor{0, 0, 0};
+  double printWidth = 0;
+  const Layer* layer = nullptr;
+};
+
+// A saved set of layer settings (Layer State Manager). `look` holds the settings of the
+// layout or detail it was saved from, if any.
+struct LayerState {
+  std::string name;
+  std::vector<Layer> layers;
+  LayerId current = 0;
+  LayerOverrides look;
+  bool operator==(const LayerState&) const = default;
+};
+
+// A page to print: its size and margins, and what it changes about layers for the objects
+// drawn on the page itself. Objects on it have Object::space set to its id; details are
+// such objects too. Page coordinates are mm from the lower left corner.
+struct Layout {
+  LayoutId id = 0;
+  std::string name;
+  double width = 420, height = 297;
+  double marginLeft = 0, marginRight = 0, marginTop = 0, marginBottom = 0;
+  std::string printer;
+  LayerOverrides layers;
+  bool operator==(const Layout&) const = default;
+};
+
+// A detail: a window on a page through which the model is seen. The object's shape is its
+// frame (a rectangle on the page); this is the view inside it.
+struct DetailView {
+  std::string title;
+  std::string kind = "Top";           // Top, Bottom, Front, Back, Right, Left or Perspective (a turned view)
+  Vec3 target;                        // model point in the middle of the frame
+  double distance = 1000;             // eye to target
+  double yaw = -60, pitch = 30, roll = 0;  // degrees; yaw and pitch only for Perspective, roll for every view
+  double fov = 35;
+  bool parallel = true;               // false only for a true perspective
+  double scale = 10;                  // model mm for one mm of paper (1:scale), parallel views only
+  bool locked = false;                // no pan, zoom or turn inside it
+  std::string display = "Wireframe";  // Wireframe, Hidden, Technical, Shaded, Ghosted, Rendered
+  LayerOverrides layers;
+  std::set<ObjectId> hidden;          // objects hidden in this detail only
+  std::optional<std::set<ObjectId>> clipping;  // clipping planes that cut this detail; empty = those that are on
+  bool isParallel() const { return parallel || kind != "Perspective"; }
+  bool operator==(const DetailView&) const = default;
 };
 
 // Draft persona data: how the object prints on a sheet.
@@ -60,6 +126,7 @@ struct Annotation {
   Plane plane;                        // the drawing plane
   std::string text = "<>";            // "<>" stands for the measured value
   double height = 3.5;                // text height, mm on the sheet / model
+  double measureScale = 1;            // times the measured length: a dimension on a page over a 1:10 detail says 10x
   // Filled in by drafting::build:
   std::string display;                // the text as shown
   Vec3 textPoint;                     // centre of the text baseline
@@ -120,6 +187,9 @@ struct Object {
   std::optional<Annotation> annotation;
   std::optional<BimComponent> bim;
   std::optional<ParametricComponent> parametric;
+  PlotAttributes plot;                // linetype, print colour and width, section style
+  LayoutId space = 0;                 // 0 = in the model, else on this layout's page
+  std::optional<DetailView> detail;   // a detail on a layout
   std::uint64_t revision = 0;         // set by the document; changes whenever the object changes
 
   GeomKind kind() const { return classify(shape); }
@@ -138,6 +208,13 @@ class Document {
     std::map<std::string, std::string> notes;  // document-level user text
     std::vector<MaterialPtr> materials;        // render materials, in panel order
     std::map<std::string, std::shared_ptr<const std::string>> pictures;  // texture image files kept in the document
+    std::vector<Layout> layouts;       // in page order
+    std::vector<Linetype> linetypes;   // the document's own, beside the standard ones
+    std::vector<HatchPattern> hatches; // likewise
+    std::vector<LayerState> layerStates;
+    double linetypeScale = 1;          // model views: model mm per mm of pattern
+    double hatchScale = 1;             // model views: likewise for section hatches
+    double defaultPrintWidth = 0.25;   // mm, what "Default" prints as
   };
 
   Document();
@@ -148,9 +225,33 @@ class Document {
   std::vector<ObjectId> objectIds() const;
   std::size_t objectCount() const { return state_.objects.size(); }
   const Layer* layer(LayerId id) const;
-  const Layer* layerByName(const std::string& name) const;
-  Color displayColor(const Object& o) const;
-  bool isVisible(const Object& o) const;            // its layer is on and it is not hidden
+  const Layer* layerByName(const std::string& name) const;  // "Parent::Child", or a short name
+  std::string layerPath(LayerId id) const;          // "Parent::Child"
+  std::vector<LayerId> sublayers(LayerId id, bool all = false) const;  // direct ones, or every one below
+  // Every layer as seen from `view`.
+  std::map<LayerId, LayerLook> layerLooks(const ViewContext& view) const;
+  LayerLook layerLook(LayerId id, const ViewContext& view) const;
+  bool layerVisible(LayerId id) const { return layerLook(id, view_).visible; }
+  bool layerLocked(LayerId id) const;
+  const Layout* layout(LayoutId id) const;
+  const Linetype* linetype(const std::string& name) const;   // standard or the document's own; null if unknown
+  const HatchPattern* hatch(const std::string& name) const;
+
+  // The place being worked in: commands see, pick and make objects there. It is not part
+  // of undo; the app sets it when a layout is opened or a detail is entered.
+  const ViewContext& view() const { return view_; }
+  void setView(const ViewContext& v);
+
+  Color displayColor(const Object& o) const { return displayColor(o, view_); }
+  Color displayColor(const Object& o, const ViewContext& view) const;
+  Color printColor(const Object& o, const ViewContext& view) const;
+  double printWidth(const Object& o, const ViewContext& view) const;  // mm, or kNoPrint; Default worked out
+  const Linetype& linetypeOf(const Object& o) const;
+  // The style an object is cut with: its own, its layer's or the plane's; null = none set.
+  const SectionStyle* sectionStyle(const Object& o, const Object* clippingPlane = nullptr) const;
+  // In the space being worked in, its layer is on there and it is not hidden.
+  bool isVisible(const Object& o) const { return isVisible(o, view_); }
+  bool isVisible(const Object& o, const ViewContext& view) const;
   bool isLocked(const Object& o) const;             // it or its layer is locked
   bool isSelectable(const Object& o) const { return isVisible(o) && !isLocked(o); }
   BBox boundingBox(bool visibleOnly = true) const;
@@ -163,6 +264,7 @@ class Document {
   bool remove(ObjectId id);
   void clear();
 
+  // "Parent::Child" makes the parents too. Returns the layer if it is there already.
   LayerId addLayer(const std::string& name, Color color = {});
   void setLayer(const Layer& layer);
   void setCurrentLayer(LayerId id);
@@ -171,6 +273,8 @@ class Document {
   void removeNote(const std::string& key);
   // Change the material table and pictures directly, as one undo step (see materials.hpp).
   void editMaterials(const std::string& label, const std::function<void(State&)>& f);
+  // Change layers, layouts, linetypes and settings directly, as one undo step.
+  void editState(const std::string& label, const std::function<void(State&)>& f);
 
   // ---- transactions and undo
   void begin(const std::string& label);
@@ -222,6 +326,7 @@ class Document {
   std::uint64_t nextRevision() { return ++revision_; }
 
   State state_;
+  ViewContext view_;
   State txStart_;
   std::string txLabel_;
   int txDepth_ = 0;

@@ -305,7 +305,7 @@ CommandSession::Status CommandSession::start(const std::string& line) {
       index_ = 1;
     }
   }
-  for (std::size_t i = 1; i < args.size() && status_ == Status::Collecting; ++i) feedToken(args[i]);
+  feedTokens(args, 1);
   if (status_ == Status::Collecting) return advance();
   return status_;
 }
@@ -326,11 +326,22 @@ CommandSession::Status CommandSession::feedText(const std::string& text) {
   if (status_ != Status::Collecting) return start(text);
   auto toks = splitArgs(text);
   if (toks.empty()) return enter();
-  for (auto& t : toks) {
-    if (status_ != Status::Collecting) break;
-    feedToken(t);
-  }
+  feedTokens(toks, 0);
   return advance();
+}
+
+void CommandSession::feedTokens(const std::vector<std::string>& toks, std::size_t first) {
+  for (std::size_t i = first; i < toks.size() && status_ == Status::Collecting; ++i) {
+    skipUnasked();
+    // The last answer may be several words: AssignMaterial #1 enter White marble.
+    if (index_ + 1 == def_->inputs.size() && def_->inputs[index_].kind == InputKind::Text && lower(toks[i]) != "enter") {
+      std::string rest = toks[i];
+      while (++i < toks.size()) rest += " " + toks[i];
+      feedToken(rest);
+      return;
+    }
+    feedToken(toks[i]);
+  }
 }
 
 CommandSession::Status CommandSession::feedToken(const std::string& tok) {

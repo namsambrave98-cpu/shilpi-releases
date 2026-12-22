@@ -143,6 +143,8 @@ void registerHistoryCommands(CommandRegistry& reg);    // history.cpp
 void registerNurbsCommands(CommandRegistry& reg);      // nurbs_commands.cpp
 void registerMaterialCommands(CommandRegistry& reg);   // material_commands.cpp
 void registerMappingCommands(CommandRegistry& reg);    // mapping_commands.cpp
+void registerLayerCommands(CommandRegistry& reg);      // layer_commands.cpp
+void registerLayoutCommands(CommandRegistry& reg);     // layout_commands.cpp
 
 // Parse "x,y,z", "x,y", "@dx,dy,dz" (relative) or "@dist<angle" (polar, on the cplane).
 std::optional<Vec3> parsePoint(const std::string& text, const Plane& cplane, const std::optional<Vec3>& last);
@@ -204,6 +206,7 @@ class CommandSession {
   Status feedToken(const std::string& tok);
   Status advance();
   void skipUnasked();
+  void feedTokens(const std::vector<std::string>& toks, std::size_t first);
   Status execute();
   void say(const std::string& s) { if (print_) print_(s); }
 

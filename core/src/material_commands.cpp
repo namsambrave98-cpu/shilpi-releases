@@ -98,7 +98,7 @@ void registerMaterialCommands(CommandRegistry& r) {
             auto* l = c.doc().layerByName(c.text(0));
             if (!l) throw GeometryError("no layer called \"" + c.text(0) + "\"");
             LayerId lid = l->id;
-            std::string lname = l->name, id = c.text(1) == "none" ? "" : materialNamed(c, c.text(1));
+            std::string lname = l->name, id = (c.text(1) == "none" || c.text(1) == "None") ? "" : materialNamed(c, c.text(1));
             assignMaterialToLayer(c.doc(), lid, id);
             c.print("Layer " + lname + (id.empty() ? " has no material" : ": material " + nameOf(c.doc(), id)));
           }});

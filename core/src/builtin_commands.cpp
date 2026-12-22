@@ -1699,6 +1699,8 @@ void registerBuiltinCommands(CommandRegistry& r) {
   registerClippingCommands(r);
   registerHistoryCommands(r);
   registerNurbsCommands(r);
+  registerLayerCommands(r);
+  registerLayoutCommands(r);
 }
 
 }  // namespace ak

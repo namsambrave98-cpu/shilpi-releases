@@ -169,8 +169,10 @@ MaterialPtr materialOf(const Document& doc, const Object& o) {
   if (!o.userText.empty())
     if (auto it = o.userText.find(kMaterialKey); it != o.userText.end())
       if (auto m = libraryPtr(it->second)) return m;
-  if (auto* l = doc.layer(o.layer); l && !l->material.empty())
+  if (auto* l = doc.layer(o.layer); l && !l->material.empty()) {
     if (auto m = documentMaterial(doc, l->material)) return m;
+    if (auto m = libraryPtr(l->material)) return m;
+  }
   if (o.bim && !o.bim->material.empty()) {
     if (auto m = documentMaterial(doc, o.bim->material)) return m;
     return libraryPtr(o.bim->material);

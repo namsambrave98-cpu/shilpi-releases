@@ -19,6 +19,9 @@ add_executable(akriti_tests
   test_clipping.cpp
   test_history.cpp
   test_nurbs.cpp
+  test_layers.cpp
+  test_materials.cpp
+  test_mapping.cpp
   test_draft_geom.cpp
   test_draft_commands.cpp
   test_draft_more.cpp test_draft_extra.cpp test_draft_lisp.cpp
@@ -26,6 +29,11 @@ add_executable(akriti_tests
   test_draft_file.cpp)
 target_include_directories(akriti_tests PRIVATE ${doctest_SOURCE_DIR}/doctest)
 target_link_libraries(akriti_tests PRIVATE akriti::core)
+if(TARGET OpenNURBS)
+  # Texture mappings are compared with openNURBS's own.
+  target_link_libraries(akriti_tests PRIVATE OpenNURBS)
+  target_compile_definitions(akriti_tests PRIVATE AKRITI_TEST_OPENNURBS)
+endif()
 add_test(NAME core COMMAND akriti_tests)
 add_executable(akriti_link_tests test_link.cpp test_main.cpp)
 target_include_directories(akriti_link_tests PRIVATE ${doctest_SOURCE_DIR}/doctest)

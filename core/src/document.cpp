@@ -9,6 +9,8 @@
 #include <TopoDS_Vertex.hxx>
 #include <TopoDS_Iterator.hxx>
 
+#include <algorithm>
+#include <cctype>
 #include <sstream>
 #include <stdexcept>
 
@@ -66,32 +68,171 @@ const Layer* Document::layer(LayerId id) const {
 
 const Layer* Document::layerByName(const std::string& name) const {
   for (auto& l : state_.layers)
+    if (l.name == name && l.parent == kNoLayer) return &l;
+  for (auto& l : state_.layers)
+    if (l.parent != kNoLayer && layerPath(l.id) == name) return &l;
+  for (auto& l : state_.layers)
     if (l.name == name) return &l;
   return nullptr;
 }
 
-Color Document::displayColor(const Object& o) const {
+std::string Document::layerPath(LayerId id) const {
+  std::string path;
+  int guard = 0;
+  for (auto* l = layer(id); l && guard++ < 64; l = l->parent == kNoLayer ? nullptr : layer(l->parent))
+    path = path.empty() ? l->name : l->name + "::" + path;
+  return path;
+}
+
+std::vector<LayerId> Document::sublayers(LayerId id, bool all) const {
+  std::vector<LayerId> out;
+  for (auto& l : state_.layers)
+    if (l.parent == id && l.id != id) {
+      out.push_back(l.id);
+      if (all && out.size() < 100000) {
+        auto below = sublayers(l.id, true);
+        out.insert(out.end(), below.begin(), below.end());
+      }
+    }
+  return out;
+}
+
+LayerLook Document::layerLook(LayerId id, const ViewContext& view) const {
+  LayerLook k;
+  const Layer* l = layer(id);
+  if (!l) return k;
+  k.layer = l;
+  k.color = l->color;
+  k.printColor = l->printColor;
+  k.printWidth = l->printWidth;
+  const LayerOverrides* over = nullptr;
+  if (view.detail) {
+    if (auto it = state_.objects.find(view.detail); it != state_.objects.end() && it->second->detail)
+      over = &it->second->detail->layers;
+  } else if (view.layout) {
+    if (auto* lay = layout(view.layout)) over = &lay->layers;
+  }
+  if (over)
+    if (auto it = over->find(id); it != over->end()) {
+      if (it->second.color) k.color = *it->second.color;
+      if (it->second.printColor) k.printColor = *it->second.printColor;
+      if (it->second.printWidth) k.printWidth = *it->second.printWidth;
+    }
+  // On only when every layer above is on as well.
+  int guard = 0;
+  for (auto* p = l; p && guard++ < 64; p = p->parent == kNoLayer ? nullptr : layer(p->parent)) {
+    if (!p->visible) k.visible = false;
+    if (p->locked) k.locked = true;
+    if (!over && !view.layout && !p->modelOn) k.visible = false;
+    if (over)
+      if (auto it = over->find(p->id); it != over->end() && it->second.visible && !*it->second.visible) k.visible = false;
+  }
+  return k;
+}
+
+std::map<LayerId, LayerLook> Document::layerLooks(const ViewContext& view) const {
+  std::map<LayerId, LayerLook> out;
+  for (auto& l : state_.layers) out[l.id] = layerLook(l.id, view);
+  return out;
+}
+
+bool Document::layerLocked(LayerId id) const { return layerLook(id, view_).locked; }
+
+const Layout* Document::layout(LayoutId id) const {
+  for (auto& l : state_.layouts)
+    if (l.id == id) return &l;
+  return nullptr;
+}
+
+const Linetype* Document::linetype(const std::string& name) const {
+  auto same = [](const std::string& a, const std::string& b) {
+    if (a.size() != b.size()) return false;
+    for (std::size_t i = 0; i < a.size(); ++i)
+      if (std::tolower((unsigned char)a[i]) != std::tolower((unsigned char)b[i])) return false;
+    return true;
+  };
+  for (auto& l : state_.linetypes)
+    if (same(l.name, name)) return &l;
+  for (auto& l : standardLinetypes())
+    if (same(l.name, name)) return &l;
+  return nullptr;
+}
+
+const HatchPattern* Document::hatch(const std::string& name) const {
+  for (auto& h : state_.hatches)
+    if (h.name == name) return &h;
+  for (auto& h : standardHatches())
+    if (h.name == name) return &h;
+  return nullptr;
+}
+
+void Document::setView(const ViewContext& v) {
+  if (v == view_) return;
+  bool spaceChanged = v.space() != view_.space();
+  view_ = v;
+  // Objects of another space can't stay picked: nothing there could show or change them.
+  if (spaceChanged && !selection_.empty()) {
+    std::set<ObjectId> keep;
+    for (auto id : selection_)
+      if (auto o = get(id); o && o->space == v.space()) keep.insert(id);
+    selection_ = keep;
+  }
+  ++changeCounter_;
+}
+
+Color Document::displayColor(const Object& o, const ViewContext& view) const {
   if (o.color) return *o.color;
-  if (auto* l = layer(o.layer)) return l->color;
+  if (layer(o.layer)) return layerLook(o.layer, view).color;
   return {};
 }
 
-bool Document::isVisible(const Object& o) const {
-  if (o.hidden) return false;
-  auto* l = layer(o.layer);
-  return !l || l->visible;
+Color Document::printColor(const Object& o, const ViewContext& view) const {
+  if (o.plot.printColorByDisplay) return displayColor(o, view);
+  if (o.plot.printColor) return *o.plot.printColor;
+  if (layer(o.layer)) return layerLook(o.layer, view).printColor;
+  return Color{0, 0, 0};
+}
+
+double Document::printWidth(const Object& o, const ViewContext& view) const {
+  double w = o.plot.printWidth ? *o.plot.printWidth : layerLook(o.layer, view).printWidth;
+  if (w < 0) return kNoPrint;
+  return w == 0 ? state_.defaultPrintWidth : w;
+}
+
+const Linetype& Document::linetypeOf(const Object& o) const {
+  std::string name = o.plot.linetype;
+  if (name.empty() && o.drafting && o.drafting->linetype != "ByLayer") name = o.drafting->linetype;
+  if (name.empty())
+    if (auto* l = layer(o.layer)) name = l->linetype;
+  if (auto* lt = linetype(name)) return *lt;
+  return standardLinetypes().front();
+}
+
+const SectionStyle* Document::sectionStyle(const Object& o, const Object* plane) const {
+  if (o.plot.sectionByPlane) return plane && plane->plot.section ? &*plane->plot.section : nullptr;
+  if (o.plot.section) return &*o.plot.section;
+  if (auto* l = layer(o.layer); l && l->section) return &*l->section;
+  return nullptr;
+}
+
+bool Document::isVisible(const Object& o, const ViewContext& view) const {
+  if (o.space != view.space() || o.hidden) return false;
+  if (view.detail) {
+    auto d = get(view.detail);
+    if (d && d->detail && d->detail->hidden.count(o.id)) return false;
+  }
+  return !layer(o.layer) || layerLook(o.layer, view).visible;
 }
 
 bool Document::isLocked(const Object& o) const {
   if (o.locked) return true;
-  auto* l = layer(o.layer);
-  return l && l->locked;
+  return layer(o.layer) && layerLook(o.layer, view_).locked;
 }
 
 BBox Document::boundingBox(bool visibleOnly) const {
   BBox b;
   for (auto& [id, o] : state_.objects) {
-    if (visibleOnly && !isVisible(*o)) continue;
+    if (visibleOnly ? !isVisible(*o) : o->space != view_.space()) continue;
     b.add(geom::boundingBox(o->shape));
   }
   return b;
@@ -115,6 +256,8 @@ ObjectId Document::add(Object obj) {
   if (obj.id == kNoObject || state_.objects.count(obj.id)) obj.id = nextId_++;
   else if (obj.id >= nextId_) nextId_ = obj.id + 1;
   if (!layer(obj.layer)) obj.layer = state_.currentLayer;
+  // Copies of detail frames keep their own page; everything else lands where work is going on.
+  if (obj.revision == 0 && obj.space == 0) obj.space = view_.space();
   mapping::follow(obj);
   obj.revision = nextRevision();
   ObjectId id = obj.id;
@@ -169,8 +312,27 @@ void Document::clear() {
 LayerId Document::addLayer(const std::string& name, Color color) {
   if (auto* l = layerByName(name)) return l->id;
   AutoTx tx(*this, "Add layer");
+  // "Parent::Child": find or make each layer on the way down.
+  LayerId parent = kNoLayer;
+  std::string rest = name;
+  for (std::size_t at; (at = rest.find("::")) != std::string::npos; rest = rest.substr(at + 2)) {
+    std::string part = rest.substr(0, at);
+    if (part.empty()) continue;
+    LayerId found = kNoLayer;
+    for (auto& l : state_.layers)
+      if (l.parent == parent && l.name == part) found = l.id;
+    if (found == kNoLayer) {
+      found = nextLayerId_++;
+      Layer up;
+      up.id = found, up.name = part, up.color = color, up.parent = parent;
+      state_.layers.push_back(up);
+    }
+    parent = found;
+  }
   LayerId id = nextLayerId_++;
-  state_.layers.push_back(Layer{id, name, color, true, false, {}});
+  Layer l;
+  l.id = id, l.name = rest, l.color = color, l.parent = parent;
+  state_.layers.push_back(l);
   touch();
   return id;
 }
@@ -217,6 +379,17 @@ void Document::removeNote(const std::string& key) {
 void Document::editMaterials(const std::string& label, const std::function<void(State&)>& f) {
   AutoTx tx(*this, label.c_str());
   f(state_);
+  touch();
+}
+
+void Document::editState(const std::string& label, const std::function<void(State&)>& f) {
+  AutoTx tx(*this, label.c_str());
+  f(state_);
+  if (state_.layers.empty()) state_.layers.push_back(Layer{0, "Default", Color{0, 0, 0}});
+  for (auto& l : state_.layers) nextLayerId_ = std::max(nextLayerId_, l.id + 1);
+  if (!layer(state_.currentLayer)) state_.currentLayer = state_.layers.front().id;
+  for (auto it = selection_.begin(); it != selection_.end();)
+    it = state_.objects.count(*it) ? std::next(it) : selection_.erase(it);
   touch();
 }
 

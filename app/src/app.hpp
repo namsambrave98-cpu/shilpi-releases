@@ -99,6 +99,7 @@ struct SelectionFilter {
   bool edges = true, faces = true;  // sub-objects for commands that take them
 };
 
+class LayersPanel;
 // A key and the command it runs; "Ctrl+Shift+E", "Zoom Extents".
 struct Shortcut {
   std::string chord, command, about;
@@ -279,6 +280,7 @@ class App {
   int activeView_ = 3;
   int maximized_ = -1;
   Persona persona_ = Persona::Model;
+  std::unique_ptr<LayersPanel> layersUi_;    // layers_panel.hpp
   std::unique_ptr<DraftUi> draft_;           // the 2D drafting screen, draft/ui.hpp
   SnapSettings snaps_;
   SnapResult hoverSnap_;
@@ -348,6 +350,12 @@ class App {
   void pointsDraw(const ViewPanel& v, int index, ImDrawList* dl, ImVec2 p0, float scale, std::uint32_t pw,
                   std::uint32_t ph);
   ImVec2 radialCenter_{0, 0};
+
+  // layers, print display and layouts (layout_ui.cpp)
+  bool layoutCommand(const std::string& line);
+  void applyPrintDisplay(render::DisplayOptions& o) const;
+  bool printDisplay_ = false, linetypeDisplay_ = true;
+  float printThickness_ = 8;                          // PrintDisplay: pixels for one mm of pen
 
   // panels
   int sideTab_ = 0;
