@@ -110,7 +110,15 @@ void DraftUi::closeDrawing(int i) {
 }
 
 void DraftUi::doUndo(bool redo) {
-  if (ses().busy()) { ses().text(redo ? "" : "U"); return; }
+  if (ses().busy()) {                                      // step back inside the command, or leave it
+    if (redo) return;
+    bool can = false;
+    if (auto* a = ses().ask()) for (auto& k : a->keys) can |= k == "Undo";
+    if (can) ses().text("U");
+    else ses().escape(), hot_.clear();
+    requests();
+    return;
+  }
   std::string l = redo ? d().db.redoLabel() : d().db.undoLabel();
   if (redo ? d().db.redo() : d().db.undo()) print((redo ? "Redo " : "") + l);
   else print(redo ? "Nothing to redo." : "Everything has been undone.");
@@ -245,6 +253,7 @@ void DraftUi::frame() {
   ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {6 * s, 4 * s});
   ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1);
   ImGui::PushStyleColor(ImGuiCol_Border, IM_COL32(92, 102, 116, 110));
+  ImGui::PushStyleColor(ImGuiCol_ModalWindowDimBg, IM_COL32(0, 0, 0, 110));
   ImGui::PushStyleColor(ImGuiCol_ButtonHovered, kHover);
   ImGui::PushStyleColor(ImGuiCol_ButtonActive, kOn);
   ImGui::PushStyleColor(ImGuiCol_Header, kOn);
@@ -257,6 +266,11 @@ void DraftUi::frame() {
   ImGui::PushStyleColor(ImGuiCol_TitleBgActive, IM_COL32(36, 62, 92, 255));
 
   writeMap();
+  if (auto& sp = d().db.space; !sp.empty()) {              // undoing can take the sheet away
+    bool there = false;
+    for (auto& l : d().db.tables().layouts) there |= l.name == sp;
+    if (!there) sp.clear(), ses().selection.clear(), hot_.clear();
+  }
   keys();
   answerAhead();
   ImVec2 o = vp->WorkPos, f = vp->WorkSize;
@@ -285,7 +299,7 @@ void DraftUi::frame() {
   windows();
   requests();
   autosave();
-  ImGui::PopStyleColor(11);
+  ImGui::PopStyleColor(12);
   ImGui::PopStyleVar(3);
 }
 
@@ -668,7 +682,7 @@ void DraftUi::spaceTabs(ImVec2 p, ImVec2 size) {
     bool on = d().db.space == n;
     if (ImGui::InvisibleButton("s", {bw, size.y}) && !on) { if (ses().busy()) ses().escape(); request({"space", n, {}}); }
     if (ImGui::BeginPopupContextItem("menu")) {
-      if (ImGui::MenuItem("New layout")) run("LAYOUT New");
+      if (ImGui::MenuItem("New layout")) run("LAYOUT New ;");
       if (!n.empty()) {
         request({"space", n, {}});
         if (ImGui::MenuItem("Rename...")) run("LAYOUT Rename");
@@ -686,7 +700,7 @@ void DraftUi::spaceTabs(ImVec2 p, ImVec2 size) {
     x += bw + 2 * ui_;
   }
   ImGui::SetCursorScreenPos({x + 2 * ui_, p.y + 2 * ui_});
-  if (iconButton("+", "ID", "", {20 * ui_, 20 * ui_}, false, "New layout", 0)) run("LAYOUT New");
+  if (iconButton("+", "ID", "", {20 * ui_, 20 * ui_}, false, "New layout", 0)) run("LAYOUT New ;");
 }
 
 // ---- command line -----------------------------------------------------------------------------------------------
