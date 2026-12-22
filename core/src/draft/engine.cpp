@@ -274,7 +274,7 @@ bool Session::start(const std::string& name) {
   if (busy()) escape();
   current_ = *c;
   cmd_ = &current_;
-  last_ = current_.name;
+  if (current_.name != "GRIPS") last_ = current_.name;
   created.clear();
   oneSnap = 0;
   prune();

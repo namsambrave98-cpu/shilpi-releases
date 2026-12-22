@@ -253,7 +253,7 @@ void Scene::update(Canvas& c, const MemDb& db, const std::string& space, const P
   bool detail = first || !(settings_ == s) || db.tablesRev() != builtTables_;
   // Curves, dashes and letters are cut for one scale; redo them when the view has moved far from it.
   double r = v.pixel / opt_.pixel;
-  if (r < 0.34 || r > 4) detail |= resting || r < 0.02 || r > 200;
+  if (r < 0.6 || r > 4) detail |= resting || r < 0.02 || r > 200;
   if (!whole_ && !region_.contains(seen)) detail = true;
   if (!detail && db.change() == builtChange_ && db.hidden.size() == builtHidden_) return;
 

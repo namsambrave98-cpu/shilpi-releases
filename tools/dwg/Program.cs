@@ -12,7 +12,8 @@ namespace AkritiDwg;
 static class Program {
   public static CadDocument Load(string path, Dictionary<string, int> notes = null) {
     NotificationEventHandler h = (s, e) => { if (notes != null && e.NotificationType == NotificationType.Error) { var k = e.Message.Length > 120 ? e.Message[..120] : e.Message; notes[k] = notes.GetValueOrDefault(k) + 1; } };
-    return path.EndsWith(".dxf", StringComparison.OrdinalIgnoreCase) ? DxfReader.Read(path, h) : DwgReader.Read(path, h);
+    Reader.Coded = !path.EndsWith(".dxf", StringComparison.OrdinalIgnoreCase);
+    return !Reader.Coded ? DxfReader.Read(path, h) : DwgReader.Read(path, h);
   }
 
   static int Main(string[] a) {

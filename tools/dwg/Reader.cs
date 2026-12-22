@@ -21,6 +21,18 @@ sealed class Reader {
     } catch (Exception) { }
   }
 
+  // A DWG keeps the current line weight as a code (29 by layer, 30 by block, 31 default, else a place
+  // in the list of weights); the library hands that code over as it is. DXF has the weight itself.
+  static readonly int[] weights = { 0, 5, 9, 13, 15, 18, 20, 25, 30, 35, 40, 50, 53, 60, 70, 80, 90, 100, 106, 120, 140, 158, 200, 211 };
+  public static bool Coded;
+  public static int Weight(ACadSharp.Header.CadHeader h) {
+    int w = (int)h.CurrentEntityLineWeight;
+    return !Coded || w < 0 ? w : w == 29 ? -1 : w == 30 ? -2 : w < weights.Length ? weights[w] : -3;
+  }
+  public static void SetWeight(ACadSharp.Header.CadHeader h, int w, bool coded) {
+    int i = Array.IndexOf(weights, w);
+    h.CurrentEntityLineWeight = (LineWeightType)(short)(!coded ? w : w == -1 ? 29 : w == -2 ? 30 : w == -3 || i < 0 ? 31 : i);
+  }
   public static string Lt(LineType l) => l == null ? "ByLayer" : l.Name;
   public static string Tc(Color c) => c.IsTrueColor ? ((c.R << 16) | (c.G << 8) | c.B).ToString() : "-";
   public static int Ix(Color c) => c.IsTrueColor ? 7 : c.IsByLayer ? 256 : c.IsByBlock ? 0 : Math.Clamp((int)c.Index, 0, 256);
@@ -93,7 +105,7 @@ sealed class Reader {
     var h = doc.Header;
     var cc = h.CurrentEntityColor;
     row("U", (int)h.LinearUnitFormat, (int)h.LinearUnitPrecision, (int)h.AngularUnit, (int)h.AngularUnitPrecision, h.InsUnits.ToString(), h.LineTypeScale, h.TextHeightDefault, (int)h.PointDisplayMode, h.PointDisplaySize,
-        h.CurrentLayerName ?? "0", h.CurrentTextStyleName ?? "Standard", h.CurrentDimensionStyleName ?? "Standard", Ix(cc), Tc(cc), h.CurrentLineTypeName ?? "ByLayer", (int)h.CurrentEntityLineWeight, h.CurrentEntityLinetypeScale, (int)h.MeasurementUnits == 1);
+        h.CurrentLayerName ?? "0", h.CurrentTextStyleName ?? "Standard", h.CurrentDimensionStyleName ?? "Standard", Ix(cc), Tc(cc), h.CurrentLineTypeName ?? "ByLayer", Weight(h), h.CurrentEntityLinetypeScale, (int)h.MeasurementUnits == 1);
     foreach (var l in doc.LineTypes) if (l.Name is not ("ByLayer" or "ByBlock")) row("T", l.Name, string.Join(",", l.Segments.Select(s => T.Str(s.Length))), l.Description);
     foreach (var l in doc.Layers) row("L", l.Name, Math.Max(1, Math.Abs(Ix(l.Color)) is 256 or 0 ? 7 : Math.Abs(Ix(l.Color))), Tc(l.Color), Lt(l.LineType), (int)l.LineWeight, l.IsOn, l.Flags.HasFlag(LayerFlags.Frozen), l.Flags.HasFlag(LayerFlags.Locked), l.PlotFlag, 0, "");
     foreach (var s in doc.TextStyles) if (!s.IsShapeFile && s.Name != "") row("S", s.Name, string.IsNullOrEmpty(s.Filename) ? "txt.shx" : s.Filename, s.Height, s.Width, s.ObliqueAngle);

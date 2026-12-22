@@ -41,7 +41,9 @@ sealed class Writer {
   }
   Layer La(string n) => doc.Layers.TryGetValue(n, out var l) ? l : doc.Layers["0"];
 
+  bool dxf;
   public void Save(string path) {
+    dxf = path.EndsWith(".dxf", StringComparison.OrdinalIgnoreCase);
     Tables();
     Blocks();
     Space(doc.ModelSpace, s.E.Where(e => e.Space == "").ToList(), "");
@@ -50,7 +52,6 @@ sealed class Writer {
     Purge();
     if (failed > 0) remarks.AppendLine($"{failed} object(s) could not be written.");
     doc.Header.Version = ACadVersion.AC1032;             // the 2018 format: the one other programs accept from this library
-    bool dxf = path.EndsWith(".dxf", StringComparison.OrdinalIgnoreCase);
     if (dxf) { using var w = new DxfWriter(path, doc, false); w.Write(); } else { using var w = new DwgWriter(path, doc); w.Write(); }
   }
 
@@ -125,7 +126,7 @@ sealed class Writer {
       h.PointDisplaySize = T.Num(u[8]);
       try { h.CurrentLayerName = La(u[9]).Name; h.CurrentTextStyleName = Ts(u[10]).Name; h.CurrentDimensionStyleName = Ds(u[11]).Name; h.CurrentLineTypeName = Lt(u[14]).Name; } catch (Exception) { }
       h.CurrentEntityColor = Col((int)T.Num(u[12]), u[13]);
-      h.CurrentEntityLineWeight = Lw(T.Num(u[15]));
+      Reader.SetWeight(h, (int)T.Num(u[15]), !dxf);
       h.CurrentEntityLinetypeScale = T.Num(u[16]) > 0 ? T.Num(u[16]) : 1;
     }
   }
