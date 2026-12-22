@@ -1,0 +1,102 @@
+# Akriti
+
+Open-source CAD for drafting, 3D modelling and BIM over one document.
+
+Akriti (आकृति, "form") is a desktop modeller for high-precision work at every
+scale: jewellery (0.001 mm), furniture and fabrication (0.01 to 0.1 mm) and
+architecture (1 mm to 100 m and more). It runs natively on Windows x64 (the
+main target), Windows on ARM, macOS on Apple Silicon and Linux (x64 and ARM64),
+and every part of it is free to install on as many computers as you like.
+
+![Model persona](docs/images/model-persona.png)
+
+## What works today (version 0.1)
+
+- **Three personas over one document.** *Draft 2D* (white sheet, top view,
+  drafting tools), *Model 3D* (four viewports, shaded) and *BIM* (perspective,
+  IFC classes, levels, materials, quantity schedule). Switching persona never
+  converts the file.
+- **Typed commands** with autocomplete and history: about 60 commands such as
+  `Box`, `Polyline`, `ExtrudeCrv`, `Revolve`, `Loft`, `Sweep1`, `Pipe`,
+  `BooleanDifference`, `FilletEdge`, `Shell`, `Offset`, `Make2D`, `FlatProfile`,
+  `SectionZ`, `Volume`, `Schedule`. Points can be typed (`10,20`, `@50,0`,
+  `@100<45`) or clicked with object snaps (end, mid, centre, near, point, grid)
+  and ortho. Right-click repeats the last command; middle-click opens a radial
+  menu.
+- **Exact NURBS B-rep geometry** from OpenCASCADE: booleans, fillets,
+  chamfers, shells, offsets, sections and hidden-line 2D drawings.
+- **Persistent face and edge names** that survive booleans and fillets, so
+  parametric features keep pointing at the right faces.
+- **Parametric node graph** with sliders, lists, about 30 node types and a
+  Python node. Only nodes downstream of a change recompute.
+- **Python scripting** inside the app, from the command line, and as an
+  importable `akriti` module.
+- **Files:** `.akr` (native, keeps everything), `.3dm` read and write
+  (curves, NURBS surfaces, trimmed polysurfaces, layers, names, user text),
+  STEP and IGES, STL, DXF (lines, arcs, circles, polylines, for laser and CNC
+  cutting) and SVG.
+- **WebGPU viewport** (Direct3D 12, Metal or Vulkan, chosen per platform),
+  with picking, window selection and models far from the origin kept sharp.
+
+See [docs/ROADMAP.md](docs/ROADMAP.md) for what is still to come.
+
+## Try it
+
+```sh
+akriti                                   # the desktop app
+akriti-cli run examples/cabinet.txt -o cabinet.3dm
+akriti-cli script examples/profiles.py -o profiles.dxf
+akriti-cli convert model.3dm model.step
+akriti-cli snapshot model.3dm view.png Perspective
+```
+
+```python
+import akriti as ak
+plate = ak.box((0, 0, 0), (600, 400, 18))
+for i in range(4):
+    ak.difference(plate, [ak.cylinder((120 + i * 120, 200, -1), 17.5, 20)])
+ak.fillet(plate, 1)
+print(ak.volume(plate))
+```
+
+## Build
+
+You need CMake 3.24+, Ninja and a C++20 compiler. Dependencies:
+
+| Platform | How dependencies arrive | Command |
+|---|---|---|
+| Windows x64 (MSVC) | vcpkg (`VCPKG_ROOT`), from a *Developer PowerShell* | `cmake --preset windows-x64` then `cmake --build --preset windows-x64` |
+| Windows ARM64 | vcpkg, from an `amd64_arm64` or ARM64 developer prompt | `cmake --preset windows-arm64` |
+| Linux x64 / ARM64 | system packages (see `.github/workflows/ci.yml`) | `cmake --preset linux-x64` |
+| macOS Apple Silicon | vcpkg | `cmake --preset macos-arm64` |
+| Windows from Linux | MinGW-w64 cross compiler and a MinGW build of OpenCASCADE | `cmake --preset windows-x64-mingw-cross -DOpenCASCADE_DIR=...` |
+
+wgpu-native, Dear ImGui, openNURBS, GLFW, nlohmann/json, stb and doctest are
+downloaded at pinned versions during configuration. Run the tests with
+`ctest --preset linux-x64` (or the preset for your platform).
+
+## Layout
+
+```
+core/     headless geometry, document, commands, graph and file formats (no OS or GPU code)
+render/   WebGPU renderer (wgpu-native), cameras, picking, snapshots
+python/   embedded Python and the akriti module
+app/      desktop shell: window, personas, panels, node canvas
+cli/      akriti-cli for scripts, conversion and snapshots
+tests/    unit tests (doctest)
+docs/     architecture, roadmap, user guide
+```
+
+## Licence
+
+Akriti is released under the Apache License 2.0 (see `LICENSE`). It uses
+OpenCASCADE (LGPL 2.1 with an exception, always linked as a shared library),
+openNURBS (MIT) and other open-source components listed in
+[THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md). Using Akriti on any number
+of computers costs nothing. If you give a changed copy of OpenCASCADE itself to
+people outside your organisation, share the source of those changes.
+
+Akriti's workflow follows ideas common to NURBS modellers (typed commands,
+construction planes, object snaps). It is an independent project and is not
+affiliated with any CAD vendor; it reads and writes `.3dm` through McNeel's
+open-source openNURBS library.

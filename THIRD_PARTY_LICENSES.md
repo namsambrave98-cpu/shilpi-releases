@@ -1,0 +1,26 @@
+# Third-party components
+
+Every component below is open source and may be installed and used on any
+number of computers at no cost. None of them limits commercial or in-house use.
+
+| Component | Version | Licence | How it is used | Obligations |
+|---|---|---|---|---|
+| [OpenCASCADE Technology](https://dev.opencascade.org) | 7.6 – 8.0 | LGPL 2.1 with the OCCT exception | Geometry kernel, STEP/IGES/STL | Linked **dynamically** (shared libraries / DLLs). If you distribute a modified OCCT, publish those changes. |
+| [openNURBS](https://github.com/mcneel/opennurbs) | commit 3f83e25 (Dec 2026) | MIT | Reading and writing `.3dm` | Keep the copyright notice. Bundles zlib (zlib licence) and FreeType 2.6.3 (FreeType licence, used for fonts on Linux/macOS). |
+| [wgpu-native](https://github.com/gfx-rs/wgpu-native) | v29.0.1.1 | MIT or Apache 2.0 | WebGPU: Direct3D 12, Metal, Vulkan | Keep the copyright notice. Prebuilt release, verified by SHA-256 in `cmake/WgpuNative.cmake`. |
+| [Dear ImGui](https://github.com/ocornut/imgui) | docking, commit 59cd7ca | MIT | Desktop user interface | Keep the copyright notice. |
+| [GLFW](https://www.glfw.org) | 3.4 | zlib | Windows and input | Keep the notice in source distributions. |
+| [pybind11](https://github.com/pybind/pybind11) | 2.13 | BSD 3-clause | Python bindings | Keep the copyright notice. |
+| [CPython](https://www.python.org) | 3.9+ | PSF licence | Embedded scripting | Keep the licence text when shipping the Python runtime. |
+| [nlohmann/json](https://github.com/nlohmann/json) | 3.11.3 | MIT | `.akr` documents and graphs | Keep the copyright notice. |
+| [stb_image_write](https://github.com/nothings/stb) | commit 2186693 | MIT or public domain | PNG snapshots | None. |
+| [doctest](https://github.com/doctest/doctest) | 2.4.12 | MIT | Unit tests (not shipped) | None. |
+
+Build-time only: CMake (BSD 3-clause), Ninja (Apache 2.0), vcpkg (MIT).
+
+Not used, on purpose:
+
+- **Diligent Engine** — its Metal backend is under a commercial licence.
+- **Parasolid, ACIS, Rhino SDK/RhinoCommon** — closed, per-seat licences.
+- **Qt** — a candidate for a later, more polished UI shell under LGPL 3; not
+  used yet.
