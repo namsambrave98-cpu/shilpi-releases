@@ -31,7 +31,10 @@ struct Value;
 using List = std::vector<Value>;
 // A data tree, as in Grasshopper: branches of items, each under a path such as {0;2}.
 using Path = std::vector<int>;
-struct Branch;
+struct Branch {
+  Path path;
+  List items;
+};
 struct Tree {
   std::vector<Branch> branches;
   std::size_t itemCount() const;
@@ -56,10 +59,6 @@ struct Value {
   std::string describe() const;  // "12.5", "(0, 0, 10)", "solid", "list of 4"
 };
 
-struct Branch {
-  Path path;
-  List items;
-};
 // Any value as a tree: a tree as it is, a list as one branch {0}, one item as a branch of one.
 Tree asTree(const Value& v);
 // Every item of a value, depth first (lists and trees flattened).
