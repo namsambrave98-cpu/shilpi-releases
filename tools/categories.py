@@ -34,7 +34,7 @@ def category(n):
     if re.match(r'^(SubD|ToSubD|ToNURBS|Crease|RemoveCrease|Bevel|Fill$|Inset|Slide|Symmetry|RemoveSymmetry|Reflect|'
                 r'MakeSubDFriendly|PackSubDFaces|RepairSubD|ExtrudeSubD|OffsetSubD|AutomaticSubDFromMesh|InsertPoint|'
                 r'DeleteFaces|SelEdgeLoop|SelEdgeRing|SelFaceLoop|SelFacesToBoundary|SelSubD|SelClosedSubD|SelOpenSubD|'
-                r'CreaseSplitting|DivideAlongCreases|SnapToSubDObject|FoldFace|Stitch|AlignVertices)', n):
+                r'CreaseSplitting|DivideAlongCreases|SnapToSubDObject|FoldFace|Stitch|AlignVertices|Bridge$|InsertEdge|MultiPipe)', n):
         return 'SubD'
     if re.search(r'Mesh|^(QuadRemesh|Weld|WeldVertices|WeldEdge|Unweld|UnweldVertex|UnweldEdge|SwapMeshEdge|PolygonCount|'
                  r'PointCloud|ReducePointCloud|SelPtCloud|AddNgonsToMesh|DeleteMeshNgons|ApplyMesh$|ApplyMeshUVN|'

@@ -4,15 +4,15 @@ Build order for matching Rhino. Names come from McNeel's public Rhino 8 command 
 
 Status: **has** means Akriti has a command of that name (or a Rhino alias). **partial** means a related Akriti command covers part of it. **lacks** means nothing yet. **not applicable** means the command only makes sense inside Rhino itself (its licence, plug-ins, account or website); the note says why, and these are not built. The last column says how the Akriti command was checked: by hand with the mouse in the running app, run in the app from its command line, by an automated test, or not yet tried. A "has" is not a claim that every Rhino option is there.
 
-Totals: 1075 Rhino commands listed. has 159, partial 13, lacks 880, not applicable 23.
+Totals: 1075 Rhino commands listed. has 167, partial 13, lacks 872, not applicable 23.
 
 | Group | has | partial | lacks | not applicable |
 |---|---|---|---|---|
-| P1 surfaces | 85 | 0 | 15 | 0 |
+| P1 surfaces | 93 | 0 | 4 | 0 |
 | P2 modelling | 53 | 1 | 32 | 0 |
 | everyday work | 12 | 2 | 355 | 0 |
 | meshes | 0 | 0 | 109 | 0 |
-| SubD | 0 | 0 | 52 | 0 |
+| SubD | 0 | 0 | 55 | 0 |
 | rendering | 1 | 0 | 78 | 0 |
 | display and interface | 8 | 3 | 156 | 0 |
 | file and settings | 0 | 7 | 72 | 0 |
@@ -24,16 +24,15 @@ Totals: 1075 Rhino commands listed. has 159, partial 13, lacks 880, not applicab
 | ApplyCrv | P1 surfaces |  | has | run in the app |  |
 | ArraySrf | P1 surfaces |  | has | run in the app |  |
 | BlendSrf | P1 surfaces |  | has | tested in app by hand |  |
-| Bridge | P1 surfaces |  | lacks |  |  |
 | Cap | P1 surfaces |  | has | run in the app |  |
 | ChamferSrf | P1 surfaces |  | has | automated test |  |
 | ChangeDegree | P1 surfaces |  | has | automated test |  |
-| ConnectSrf | P1 surfaces |  | lacks |  |  |
+| ConnectSrf | P1 surfaces |  | has | run in the app |  |
 | Contour | P1 surfaces |  | has | run in the app |  |
 | CreateUVCrv | P1 surfaces |  | has | automated test |  |
 | CurvatureAnalysis | P1 surfaces |  | has | run in the app | missing: one colour scale (radius); no Gaussian or mean styles |
 | CurveThroughSrfControlPt | P1 surfaces |  | has | run in the app |  |
-| DevLoft | P1 surfaces |  | lacks |  |  |
+| DevLoft | P1 surfaces |  | has | run in the app | missing: no ruling editing; may use only part of a rail |
 | DraftAngleAnalysis | P1 surfaces |  | has | tested in app by hand |  |
 | Drape | P1 surfaces |  | has | run in the app |  |
 | DupBorder | P1 surfaces |  | has | run in the app |  |
@@ -59,13 +58,12 @@ Totals: 1075 Rhino commands listed. has 159, partial 13, lacks 880, not applicab
 | FilletSrfCrv | P1 surfaces |  | lacks |  |  |
 | FilletSrfToRail | P1 surfaces |  | lacks |  |  |
 | Fin | P1 surfaces |  | has | tested in app by hand |  |
-| FitCurveToSurface | P1 surfaces |  | lacks |  |  |
+| FitCurveToSurface | P1 surfaces |  | has | automated test |  |
 | FitSrf | P1 surfaces |  | has | run in the app |  |
-| FlattenSrf | P1 surfaces |  | lacks |  |  |
+| FlattenSrf | P1 surfaces |  | has | run in the app |  |
 | Flip | P1 surfaces |  | has | run in the app |  |
 | FlowAlongSrf | P1 surfaces |  | has | run in the app | missing: no Rigid or Constrain normal options |
 | Heightfield | P1 surfaces |  | has | tested in app by hand |  |
-| InsertEdge | P1 surfaces |  | lacks |  |  |
 | InsertKnot | P1 surfaces |  | has | automated test |  |
 | InterpCrvOnSrf | P1 surfaces |  | has | automated test |  |
 | Intersect | P1 surfaces |  | has | tested in app by hand |  |
@@ -79,7 +77,6 @@ Totals: 1075 Rhino commands listed. has 159, partial 13, lacks 880, not applicab
 | MergeAllEdges | P1 surfaces |  | has | automated test |  |
 | MergeEdge | P1 surfaces |  | has | run in the app | missing: merges every edge it can, not one picked edge |
 | MergeSrf | P1 surfaces |  | has | automated test |  |
-| MultiPipe | P1 surfaces |  | lacks |  |  |
 | NetworkSrf | P1 surfaces |  | has | run in the app |  |
 | OffsetSrf | P1 surfaces |  | has | run in the app | missing: no Solid, Loose, per-face flip; keeps the input |
 | OrientOnSrf | P1 surfaces |  | has | run in the app |  |
@@ -101,16 +98,16 @@ Totals: 1075 Rhino commands listed. has 159, partial 13, lacks 880, not applicab
 | Revolve | P1 surfaces |  | has | run in the app | missing: full turn only by axis points; no start/end angle, Deformable |
 | Ribbon | P1 surfaces |  | has | automated test |  |
 | Section | P1 surfaces |  | has | run in the app | missing: vertical planes only |
-| SetSurfaceTangent | P1 surfaces |  | lacks |  |  |
+| SetSurfaceTangent | P1 surfaces |  | has | automated test |  |
 | ShowEdges | P1 surfaces |  | has | tested in app by hand |  |
 | ShrinkTrimmedSrf | P1 surfaces |  | has | run in the app |  |
 | ShrinkTrimmedSrfToEdge | P1 surfaces |  | has | run in the app |  |
-| Silhouette | P1 surfaces |  | lacks |  |  |
-| Smash | P1 surfaces |  | lacks |  |  |
+| Silhouette | P1 surfaces |  | has | run in the app | missing: seen along the construction plane, not the active view |
+| Smash | P1 surfaces |  | has | run in the app |  |
 | Split | P1 surfaces |  | has | run in the app |  |
 | SplitEdge | P1 surfaces |  | has | run in the app |  |
 | SplitFace | P1 surfaces |  | has | tested in app by hand |  |
-| Squish | P1 surfaces |  | lacks |  |  |
+| Squish | P1 surfaces |  | has | run in the app |  |
 | SrfControlPtGrid | P1 surfaces |  | has | run in the app |  |
 | SrfPt | P1 surfaces |  | has | run in the app |  |
 | SrfPtGrid | P1 surfaces |  | has | automated test |  |
@@ -260,6 +257,7 @@ Totals: 1075 Rhino commands listed. has 159, partial 13, lacks 880, not applicab
 | Boss | P3 later | everyday work | lacks |  |  |
 | Bounce | P3 later | everyday work | lacks |  |  |
 | BoxEdit | P3 later | everyday work | lacks |  |  |
+| Bridge | P3 later | SubD | lacks |  |  |
 | BringForward | P3 later | everyday work | lacks |  |  |
 | BringToFront | P3 later | everyday work | lacks |  |  |
 | BringViewportToTop | P3 later | display and interface | lacks |  |  |
@@ -506,6 +504,7 @@ Totals: 1075 Rhino commands listed. has 159, partial 13, lacks 880, not applicab
 | InfinitePlane | P3 later | everyday work | lacks |  |  |
 | Insert | P3 later | file and settings | lacks |  |  |
 | InsertControlPoint | P3 later | everyday work | lacks |  |  |
+| InsertEdge | P3 later | SubD | lacks |  |  |
 | InsertEditPoint | P3 later | everyday work | lacks |  |  |
 | InsertKink | P3 later | everyday work | lacks |  |  |
 | InsertLineIntoCrv | P3 later | everyday work | lacks |  |  |
@@ -603,6 +602,7 @@ Totals: 1075 Rhino commands listed. has 159, partial 13, lacks 880, not applicab
 | MoveUVN | P3 later | everyday work | lacks |  |  |
 | MPlane | P3 later | everyday work | lacks |  |  |
 | MultiPause | P3 later | display and interface | lacks |  |  |
+| MultiPipe | P3 later | SubD | lacks |  |  |
 | NamedCPlane | P3 later | everyday work | partial |  | CPlane presets only |
 | NamedPosition | P3 later | display and interface | lacks |  |  |
 | NamedSelections | P3 later | display and interface | lacks |  |  |

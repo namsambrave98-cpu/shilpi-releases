@@ -1428,6 +1428,76 @@ void registerBuiltinCommands(CommandRegistry& r) {
                   c.created.push_back(applyTransform(c, id, geom::transform(named(c.doc(), id), t), trsfMap(t), "arraysrf"));
               }
             }});
+    // ---- sixth set
+    add(r, {"Silhouette", {}, "Outline curves of objects as seen along the construction plane normal", "Surfaces",
+            Persona::All, {srfIn("Objects")},
+            [fresh](CommandContext& c) {
+              int n = 0;
+              for (auto& s : c.shapes(0))
+                for (auto& cv : srf::silhouette(s, c.cplane().normal() * -1.0)) c.addResult(fresh(cv, "silhouette")), ++n;
+              c.print(std::to_string(n) + " outline curve" + (n == 1 ? "" : "s"));
+            }});
+    add(r, {"ConnectSrf", {}, "Extend or trim two surfaces so they meet", "Surfaces", Persona::All,
+            {srfIn("First surface", false), pt("Point near its edge to extend"), srfIn("Second surface", false),
+             pt("Point near its edge to extend")},
+            [](CommandContext& c) {
+              TopoDS_Shape bOut;
+              auto aOut = srf::connectSrf(c.shapes(0)[0], c.point(1), c.shapes(2)[0], c.point(3), bOut);
+              for (auto [idx, sh] : {std::pair{0, aOut}, std::pair{2, bOut}}) {
+                ObjectId id = c.object(std::size_t(idx));
+                Object o = *c.doc().get(id);
+                o.shape = sh;
+                o.names = nameFresh(sh, nextTag("connect"));
+                c.doc().replace(id, o);
+                c.created.push_back(id);
+              }
+            }});
+    add(r, {"DevLoft", {}, "A developable (unrollable) surface between two rails", "Surfaces", Persona::All,
+            {crv("First rail", 1, false), crv("Second rail", 1, false), num("Number of rulings", "24")},
+            [fresh](CommandContext& c) {
+              c.addResult(fresh(srf::devLoft(c.shapes(0)[0], c.shapes(1)[0], c.integer(2)), "devloft"));
+            }});
+    add(r, {"FitCurveToSurface", {}, "Fit curves onto a surface so they lie on it", "Surfaces", Persona::All,
+            {crv("Curves"), srfIn("Surface", false)},
+            [fresh](CommandContext& c) {
+              for (auto& cv : c.shapes(0)) c.addResult(fresh(srf::fitCurveToSurface(cv, c.shapes(1)[0]), "fitcrv"));
+            }});
+    {
+      InputSpec edge1 = objs("Surface edge", notEmpty, 1, false);
+      edge1.acceptEdges = true;
+      add(r, {"SetSurfaceTangent", {}, "Set the direction a surface leaves one of its untrimmed edges", "Surfaces",
+              Persona::All, {edge1, pt("Start of tangent direction"), pt("End of tangent direction")},
+              [](CommandContext& c) {
+                ObjectId ref = c.object(0);
+                if (!isEdgeRef(ref)) throw GeometryError("pick a surface edge (click it, or type #object.eN)");
+                ObjectId id = refObject(ref);
+                Object o = *c.doc().get(id);
+                o.shape = srf::setSurfaceTangent(o.shape, shapeOfRef(c.doc(), ref), c.point(2) - c.point(1));
+                o.names = nameFresh(o.shape, nextTag("tangent"));
+                c.doc().replace(id, o);
+                c.created.push_back(id);
+              }});
+    }
+    for (bool relax : {true, false})
+      add(r, {relax ? "Squish" : "Smash", {},
+              relax ? "Flatten a doubly curved surface, keeping its lengths as close as possible"
+                    : "Flatten a surface quickly by laying out its (u, v) lengths",
+              "Surfaces", Persona::All, {srfIn("Surface", false)},
+              [fresh, relax](CommandContext& c) {
+                auto res = srf::flatten(c.shapes(0)[0], relax);
+                c.addResult(fresh(res.flat, relax ? "squish" : "smash"));
+                c.print("Laid flat on the world XY plane at the origin; lengths change by up to " +
+                        fmt(res.worstStretch * 100, 2) + "%");
+              }});
+    add(r, {"FlattenSrf", {}, "Flat outline curves of a developable surface, laid at the world origin", "Surfaces",
+            Persona::All, {srfIn("Surface", false)},
+            [fresh](CommandContext& c) {
+              auto res = srf::flatten(c.shapes(0)[0], true);
+              for (auto& e : res.outline) c.addResult(fresh(e, "flatten"));
+              if (res.worstStretch > 0.01)
+                c.print("This surface is not developable: lengths change by up to " + fmt(res.worstStretch * 100, 2) +
+                        "%. Squish shows the same layout as a surface.");
+            }});
     // ---- space warps
     auto warpEach = [](CommandContext& c, std::size_t input, const srf::Warp& w, bool copy, const char* tag) {
       for (auto id : c.objects(input)) {

@@ -21,7 +21,8 @@ inapp = {'Sweep2','EdgeSrf','Patch','NetworkSrf','ExtrudeCrvToPoint','ExtrudeCrv
   'SetUserText','Undo','What','EMap','EMapOff','ZebraOff','PointsOff','CurvatureGraphOff','ShowEdgesOff','DraftAngleAnalysisOff','ExtrudeCrvAlongCrv',
   'Drape','SrfControlPtGrid','ArraySrf','Reparameterize','EdgeContinuity','ApplyCrv','CurveThroughSrfControlPt','ShrinkTrimmedSrfToEdge',
   'SplitEdge','MergeEdge','JoinEdge','FitSrf','OrientOnSrf',
-  'Flow','FlowAlongSrf','Twist','Taper','Bend','CurvatureAnalysis','CurvatureAnalysisOff'}
+  'Flow','FlowAlongSrf','Twist','Taper','Bend','CurvatureAnalysis','CurvatureAnalysisOff',
+  'Silhouette','DevLoft','Squish','Smash','ConnectSrf','FlattenSrf'}
 names = []
 for fn in ['/home/user/akriti/tools/rhino_names_a_sh.txt','/home/user/akriti/tools/rhino_names_sh_z.txt']:
     for n in re.split(r'[,\n]', open(fn).read()):
@@ -43,9 +44,9 @@ surf = set('''BlendSrf EdgeSrf NetworkSrf Patch Sweep1 Sweep2 Loft Revolve RailR
 ExtrudeCrvToPoint ExtrudeSrf ExtrudeSrfAlongCrv ExtrudeSrfTapered ExtrudeSrfToPoint PlanarSrf Plane SrfPt Srf3Pt SrfPtGrid
 SrfControlPtGrid Trim Split Untrim UntrimAll ShrinkTrimmedSrf ShrinkTrimmedSrfToEdge ExtendSrf Rebuild RebuildUV RebuildEdges
 ExtractIsocurve DupEdge DupBorder DupFaceBorder Contour Flip OffsetSrf FilletSrf ChamferSrf FilletSrfCrv FilletSrfToRail MatchSrf
-MergeSrf ChangeDegree InsertKnot RemoveKnot InsertEdge Fin Ribbon Heightfield FitSrf FlattenSrf FlowAlongSrf DevLoft
+MergeSrf ChangeDegree InsertKnot RemoveKnot Fin Ribbon Heightfield FitSrf FlattenSrf FlowAlongSrf DevLoft
 ExtractSrf ExtractIsocurve Isocurve Join Explode Cap CurvatureAnalysis DraftAngleAnalysis EMap Zebra EdgeContinuity
-ShowEdges JoinEdge SplitEdge MergeEdge MergeAllEdges Unroll UnrollSrf Smash Squish SplitFace Pipe MultiPipe Bridge Drape
+ShowEdges JoinEdge SplitEdge MergeEdge MergeAllEdges Unroll UnrollSrf Smash Squish SplitFace Pipe Drape
 NetworkSrf ProjectToCPlane Project Pull InterpCrvOnSrf Silhouette Section Intersect IntersectTwoSets ConnectSrf
 EdgeSrf Sweep2 Contour SetSurfaceTangent ReplaceEdge MakePeriodic MakeNonPeriodic Reparameterize RefitTrim
 ExtendSrf ArraySrf OrientOnSrf CreateUVCrv ApplyCrv FitCurveToSurface CurveThroughSrfControlPt EvaluateUVPt'''.split())
@@ -74,7 +75,8 @@ missing = {'OffsetSrf':'no Solid, Loose, per-face flip; keeps the input','Pipe':
  'BoundingBox':'reports the size only; does not make the box','Cone':'no direction constraint','Arc':'three points only; no centre-start-end or tangent options',
  'CurvatureAnalysis':'one colour scale (radius); no Gaussian or mean styles','Bend':'angle typed, not a point to bend through; no Symmetric',
  'Twist':'no Infinite or Smooth options','Taper':'no Flat or Infinite options','Flow':'no Rigid, Stretch or Local options',
- 'FlowAlongSrf':'no Rigid or Constrain normal options','MergeEdge':'merges every edge it can, not one picked edge',
+ 'FlowAlongSrf':'no Rigid or Constrain normal options','Silhouette':'seen along the construction plane, not the active view',
+ 'DevLoft':'no ruling editing; may use only part of a rail','MergeEdge':'merges every edge it can, not one picked edge',
  'ExtrudeAlong':'two points, not along a picked curve','Join':'no tolerance option','Explode':'no option to explode blocks'}
 rows = []; cnt = collections.Counter(); pc = collections.Counter(); gc = collections.Counter()
 for n in sorted(names, key=lambda x: (prio(x), x.lower())):
