@@ -68,6 +68,11 @@ void App::gumballPlace(const ViewPanel& v) {
   if (!box.valid()) return;
   Plane cp = gumballAlign_ == GumballAlign::World ? Plane::worldXY() : v.cam.cplane();
   g.centre = box.center();
+  if (!g.placedFor.empty()) {
+    // Ctrl-drag put it somewhere else; it stays there while the same objects are selected.
+    if (g.placedFor == doc_.selection()) g.centre = g.placed;
+    else g.placedFor.clear();
+  }
   g.box = box;
   g.axes[0] = cp.xAxis;
   g.axes[1] = cp.yAxis;
@@ -158,6 +163,9 @@ void App::gumballUpdate(ViewPanel& v, int index, ImVec2 p0, float scale, std::ui
       g.angle = 0;
       g.factor = 1;
       g.uniform = false;
+      g.copy = false;
+      // Ctrl-drag on the centre square moves the gumball itself.
+      g.relocating = g.active == Gumball::Free && io.KeyCtrl;
       g.dragged = false;
       g.pressAt = m;
       activeView_ = index;
@@ -168,6 +176,9 @@ void App::gumballUpdate(ViewPanel& v, int index, ImVec2 p0, float scale, std::ui
   // Current drag value.
   render::Ray ray = v.cam.rayAt(mx, my, pw, ph);
   bool snapOn = !ImGui::IsKeyDown(ImGuiMod_Alt);
+  if (altTapped_) g.copy = !g.copy;
+  // An object snap under the cursor beats the rounded steps.
+  const std::optional<Vec3> on = hoverSnap_.snapped && g.dragged ? std::optional<Vec3>(hoverSnap_.point) : std::nullopt;
   double step = std::pow(10.0, std::floor(std::log10(std::max(1e-9, g.size * 0.05))));
   bool fresh = ImGui::IsMouseClicked(ImGuiMouseButton_Left);
   if (std::hypot(m.x - g.pressAt.x, m.y - g.pressAt.y) > 3) g.dragged = true;
@@ -178,7 +189,8 @@ void App::gumballUpdate(ViewPanel& v, int index, ImVec2 p0, float scale, std::ui
     if (closestOnAxis(g.centre, u, ray.origin, ray.dir, t)) {
       if (fresh) g.anchorParam = t;
       double d = t - g.anchorParam;
-      if (snapOn) d = std::round(d / step) * step;
+      if (on) d = (*on - g.centre).dot(u) - g.anchorParam;
+      else if (snapOn) d = std::round(d / step) * step;
       g.delta = u * d;
     }
   } else if (isScale(g.active)) {
@@ -214,7 +226,12 @@ void App::gumballUpdate(ViewPanel& v, int index, ImVec2 p0, float scale, std::ui
     if (render::intersect(ray, pl, hit)) {
       if (fresh) g.anchor = hit;
       Vec3 d = hit - g.anchor;
-      if (snapOn) {
+      if (on) {
+        // The gumball's centre goes to the snap, level with its own plane.
+        d = *on - g.centre;
+        d = e1 * d.dot(e1) + e2 * d.dot(e2);
+        if (g.relocating) d = *on - g.centre;
+      } else if (snapOn) {
         double u = std::round(d.dot(e1) / step) * step, w = std::round(d.dot(e2) / step) * step;
         d = e1 * u + e2 * w;
       }
@@ -234,6 +251,12 @@ void App::gumballUpdate(ViewPanel& v, int index, ImVec2 p0, float scale, std::ui
       g.view = index;
       return;
     }
+    if (g.relocating) {
+      g.relocating = false;
+      g.placed = g.centre + g.delta;
+      g.placedFor = doc_.selection();
+      return;
+    }
     double value = isRot(handle) ? g.angle : isScale(handle) ? g.factor : 0;
     gumballApply(handle, value, g.delta, g.uniform);
   }
@@ -245,6 +268,20 @@ void App::gumballApply(int handle, double value, const Vec3& delta, bool uniform
   if ((isMove(handle) || isExt(handle) || isPlane(handle) || handle == Gumball::Free) && delta.length() < 1e-9) return;
   if (isRot(handle) && std::abs(value) < 1e-9) return;
   if (isScale(handle) && std::abs(value - 1) < 1e-12) return;
+  // Alt tapped: the change goes to a copy, and the originals stay.
+  std::optional<Transaction> tx;
+  if (g.copy && !isExt(handle)) {
+    tx.emplace(doc_, "Gumball copy");
+    std::vector<ObjectId> made;
+    for (auto id : g.ids)
+      if (auto o = doc_.get(id)) {
+        Object c = *o;
+        c.id = kNoObject;
+        c.history.reset();
+        made.push_back(doc_.add(std::move(c)));
+      }
+    g.ids = made;
+  }
   CommandSession s(doc_, [this](const std::string& line) { print(line); });
   doc_.selectOnly(g.ids);
   auto feedIds = [&] {
@@ -302,8 +339,14 @@ void App::gumballApply(int handle, double value, const Vec3& delta, bool uniform
     if (!made.empty()) doc_.selectOnly(made);
     else doc_.selectOnly(g.ids);
   } else {
+    // A gumball that was moved goes along with what it moved.
+    if (!g.placedFor.empty()) {
+      if (isMove(handle) || isPlane(handle) || handle == Gumball::Free) g.placed = g.placed + delta;
+      g.placedFor = {g.ids.begin(), g.ids.end()};
+    }
     doc_.selectOnly(g.ids);
   }
+  g.copy = false;
 }
 
 // The small box that takes a typed value after a click on a handle.
@@ -355,29 +398,21 @@ void App::gumballTypedInput() {
 std::vector<render::OverlayLine> App::gumballPreview(int index) const {
   std::vector<render::OverlayLine> out;
   const Gumball& g = gumball_;
-  if (g.active < 0 || g.view != index || !g.box.valid() || !g.dragged) return out;
+  (void)index;  // drawn in every view
+  if (g.active < 0 || !g.box.valid() || !g.dragged) return out;
   int ax = axisOf(g.active);
-  Vec3 c[8], c0[8];
-  for (int i = 0; i < 8; ++i) {
-    Vec3 p{i & 1 ? g.box.max.x : g.box.min.x, i & 2 ? g.box.max.y : g.box.min.y, i & 4 ? g.box.max.z : g.box.min.z};
-    c0[i] = p;
-    if (isRot(g.active)) {
-      p = g.centre + rotateVec(p - g.centre, g.axes[ax], g.angle);
-    } else if (isScale(g.active)) {
-      Vec3 d = p - g.centre;
-      if (g.uniform) p = g.centre + d * g.factor;
-      else p = p + g.axes[ax] * (d.dot(g.axes[ax]) * (g.factor - 1));
-    } else {
-      p = p + g.delta;
-    }
-    c[i] = p;
-  }
   const Color col{230, 120, 30};
-  for (int i = 0; i < 8; ++i)
-    for (int b = 1; b < 8; b <<= 1)
-      if (!(i & b)) out.push_back({c[i], c[i | b], col});
-  if (isExt(g.active))
-    for (int i = 0; i < 8; ++i) out.push_back({c0[i], c[i], Color{230, 160, 60}});
+  if (g.relocating) {
+    out.push_back({g.centre, g.centre + g.delta, col});
+    return out;
+  }
+  // The objects themselves, where they would go.
+  addMoved(out, g.ids, [&](const Vec3& p) {
+    Vec3 d = p - g.centre;
+    if (isRot(g.active)) return g.centre + rotateVec(d, g.axes[ax], g.angle);
+    if (isScale(g.active)) return g.uniform ? g.centre + d * g.factor : p + g.axes[ax] * (d.dot(g.axes[ax]) * (g.factor - 1));
+    return p + g.delta;
+  }, col);
   if (isMove(g.active) || isExt(g.active) || isPlane(g.active) || g.active == Gumball::Free)
     out.push_back({g.centre, g.centre + g.delta, col});
   return out;
@@ -454,9 +489,9 @@ void App::gumballDraw(const ViewPanel& v, int index, ImDrawList* dl, ImVec2 p0, 
   dl->AddRect({cs.x - 6, cs.y - 6}, {cs.x + 6, cs.y + 6}, IM_COL32(20, 20, 20, 255));
   if (g.active >= 0 && g.view == index && g.dragged) {
     char lab[64];
-    if (isRot(g.active)) std::snprintf(lab, sizeof lab, "%.4g\xC2\xB0", g.angle);
+    if (isRot(g.active)) std::snprintf(lab, sizeof lab, "%s%.4g\xC2\xB0", g.copy ? "copy, " : "", g.angle);
     else if (isScale(g.active)) std::snprintf(lab, sizeof lab, "x %.4g%s", g.factor, g.uniform ? " (all)" : "");
-    else std::snprintf(lab, sizeof lab, "%s%.6g", isExt(g.active) ? "extrude " : "", g.delta.length());
+    else std::snprintf(lab, sizeof lab, "%s%s%.6g", g.copy ? "copy, " : "", isExt(g.active) ? "extrude " : "", g.delta.length());
     ImVec2 m = ImGui::GetIO().MousePos;
     dl->AddText({m.x + 14, m.y + 10}, IM_COL32(20, 20, 20, 255), lab);
   }

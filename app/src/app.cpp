@@ -209,7 +209,7 @@ void App::print(const std::string& line) {
 void App::setPersona(Persona p) {
   persona_ = p;
   if (p == Persona::Draft) return;  // has a screen of its own
-  ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
+  ImGui::GetIO().ConfigFlags &= ~ImGuiConfigFlags_NavEnableKeyboard;  // arrows, Tab and Alt have Rhino's meanings here
   for (auto& v : views_) v.opt = render::DisplayOptions{};
   if (p == Persona::Bim) {
     maximized_ = 3;
@@ -246,10 +246,13 @@ void App::startCommand(const std::string& name) {
   if (session_.status() == CommandSession::Status::Collecting) session_.cancel();
   print("Command: " + name);
   history_.push_back(name);
-  if (pointsCommand(name) || displayModeCommand(name) || viewCommand(name)) return;
+  asking_.reset();
+  zoomWindow_ = false;
+  if (windowCommand(name, true)) return;
   applyCPlaneChange();
   session_.cplane = views_[activeView_].cam.cplane();
   session_.start(name);
+  feedSubObjects();
   focusInput_ = true;
 }
 
@@ -262,10 +265,13 @@ void App::runCommandLine(const std::string& line) {
     session_.feedText(line);
   } else {
     print("Command: " + line);
-    if (pointsCommand(line) || displayModeCommand(line) || viewCommand(line)) return;
+    asking_.reset();
+    zoomWindow_ = false;
+    if (windowCommand(line, !scripted_)) return;
     applyCPlaneChange();
     session_.cplane = views_[activeView_].cam.cplane();
     session_.start(line);
+    feedSubObjects();
   }
 }
 
@@ -273,7 +279,9 @@ void App::submitInput() {
   std::string line = input_;
   input_.clear();
   suggestions_.clear();
+  if (asking_) return answerAsking(line);
   if (line.empty()) {
+    if (acceptHeldPoint()) return;
     if (session_.status() == CommandSession::Status::Collecting) session_.enter();
     else if (!session_.lastCommandName().empty()) startCommand(session_.lastCommandName());
     return;
@@ -281,12 +289,25 @@ void App::submitInput() {
   // At the command prompt, a partly typed name picks the first suggestion (like autocomplete).
   if (session_.status() != CommandSession::Status::Collecting) {
     auto args = splitArgs(line);
-    if (!args.empty() && !CommandRegistry::instance().find(args[0])) {
-      auto c = CommandRegistry::instance().complete(args[0], persona_ == Persona::Model ? Persona::All : Persona::All);
-      if (!c.empty()) {
-        line = c.front() + line.substr(args[0].size());
-      }
+    if (!args.empty() && !CommandRegistry::instance().find(args[0]) && !findAppCommand(args[0])) {
+      auto c = completeCommand(args[0]);
+      if (!c.empty()) line = c.front() + line.substr(args[0].size());
     }
+  } else {
+    if (typedConstraint(line)) return;
+    // View and snap commands can be typed in the middle of another command, as in Rhino.
+    auto* in = session_.currentInput();
+    std::string head = line.substr(0, line.find(' '));
+    if (in && in->kind != InputKind::Text)
+      if (auto* c = findAppCommand(head[0] == '\'' ? head.substr(1) : head)) {
+        static const std::set<std::string> nest = {"Zoom", "Pan", "RotateView", "SetView", "SetDisplayMode", "Ortho", "Planar",
+                                                   "Osnap", "DisableOsnap", "Snap", "SetSnap", "Grid", "Crosshair", "UndoView",
+                                                   "RedoView", "MaxViewport", "4View", "NextViewport", "Help", "OrthoAngle"};
+        if (nest.count(c->name)) {
+          windowCommand(c->name + line.substr(head.size()), true);
+          return;
+        }
+      }
   }
   runCommandLine(line);
 }
@@ -371,6 +392,7 @@ void App::exportDialog(bool selectedOnly) {
 }
 
 void App::runCommands(const std::string& list) {
+  scripted_ = true;
   std::size_t a = 0;
   while (a <= list.size()) {
     std::size_t b = list.find(';', a);
@@ -400,6 +422,7 @@ void App::runCommands(const std::string& list) {
     }
     a = b + 1;
   }
+  scripted_ = false;
   zoomExtentsAll();
 }
 
@@ -429,6 +452,7 @@ void App::frame() {
   }
   handleKeys();
   applyCPlaneChange();
+  watchAids();
   const ImGuiViewport* vp = ImGui::GetMainViewport();
   const float s = ImGui::GetFontSize() / 13.0f;
   menuBar();
@@ -465,6 +489,9 @@ void App::frame() {
   statusBar({origin.x, bottom + cmdH}, {full.x, statusH});
   radialMenu();
   if (showAbout_) aboutWindow();
+  helpWindow();
+  historyWindow();
+  keysWindow();
 }
 
 void App::menuBar() {
@@ -485,6 +512,10 @@ void App::menuBar() {
     if (ImGui::MenuItem(("Undo " + doc_.undoLabel()).c_str(), "Ctrl+Z", false, doc_.canUndo())) doc_.undo();
     if (ImGui::MenuItem(("Redo " + doc_.redoLabel()).c_str(), "Ctrl+Y", false, doc_.canRedo())) doc_.redo();
     ImGui::Separator();
+    if (ImGui::MenuItem("Cut", "Ctrl+X", false, !doc_.selection().empty())) runShortcut("Cut");
+    if (ImGui::MenuItem("Copy", "Ctrl+C", false, !doc_.selection().empty())) runShortcut("CopyToClipboard");
+    if (ImGui::MenuItem("Paste", "Ctrl+V", false, !clipboard_.empty())) runShortcut("Paste");
+    ImGui::Separator();
     if (ImGui::MenuItem("Select all", "Ctrl+A")) runCommandLine("SelAll");
     if (ImGui::MenuItem("Select none", "Esc")) doc_.clearSelection();
     if (ImGui::MenuItem("Delete", "Del", false, !doc_.selection().empty())) runCommandLine("Delete");
@@ -495,14 +526,15 @@ void App::menuBar() {
     ImGui::EndMenu();
   }
   if (ImGui::BeginMenu("View")) {
-    if (ImGui::MenuItem("Zoom extents", "Ctrl+E")) zoomExtentsAll();
+    if (ImGui::MenuItem("Zoom extents", "Ctrl+Alt+E")) zoomExtentsAll();
     if (ImGui::MenuItem("Four viewports", nullptr, maximized_ < 0)) maximized_ = maximized_ < 0 ? activeView_ : -1;
     auto& o = views_[activeView_].opt;
-    ImGui::MenuItem("Shaded", "F4", &o.shaded);
+    ImGui::MenuItem("Shaded", nullptr, &o.shaded);
     ImGui::MenuItem("Rendered", nullptr, &o.rendered);
     ImGui::MenuItem("Edges", nullptr, &o.edges);
     ImGui::MenuItem("X-ray", nullptr, &o.xray);
     ImGui::MenuItem("Grid", "F7", &o.grid);
+    if (ImGui::MenuItem("Crosshair", nullptr, &crosshair_)) savePrefs();
     if (ImGui::MenuItem("Gumball", nullptr, &gumballOn_)) savePrefs();
     if (ImGui::BeginMenu("Gumball alignment")) {
       if (ImGui::MenuItem("Construction plane", nullptr, gumballAlign_ == GumballAlign::CPlane))
@@ -543,6 +575,10 @@ void App::menuBar() {
     ImGui::EndMenu();
   }
   if (ImGui::BeginMenu("Help")) {
+    if (ImGui::MenuItem("Command help", "F1")) runShortcut("Help");
+    if (ImGui::MenuItem("Keyboard shortcuts")) showKeys_ = true;
+    if (ImGui::MenuItem("Command history", "F2")) showHistory_ = true;
+    ImGui::Separator();
     if (ImGui::MenuItem("Example nodes: drilled panel")) loadDemoGraph();
     if (ImGui::MenuItem("Example nodes: data trees")) loadTreeDemoGraph();
     ImGui::Separator();
@@ -632,11 +668,11 @@ void App::sidePanel(const ImVec2& pos, const ImVec2& size) {
                ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
                    ImGuiWindowFlags_NoBringToFrontOnFocus);
   if (ImGui::BeginTabBar("side")) {
-    if (ImGui::BeginTabItem("Properties")) {
+    if (ImGui::BeginTabItem("Properties", nullptr, showSideTab_ == 0 ? ImGuiTabItemFlags_SetSelected : 0)) {
       propertiesPanel();
       ImGui::EndTabItem();
     }
-    if (ImGui::BeginTabItem("Layers")) {
+    if (ImGui::BeginTabItem("Layers", nullptr, showSideTab_ == 1 ? ImGuiTabItemFlags_SetSelected : 0)) {
       layersPanel();
       ImGui::EndTabItem();
     }
@@ -652,6 +688,7 @@ void App::sidePanel(const ImVec2& pos, const ImVec2& size) {
       pythonPanel();
       ImGui::EndTabItem();
     }
+    showSideTab_ = -1;
     ImGui::EndTabBar();
   }
   ImGui::End();
@@ -1011,11 +1048,25 @@ void App::commandArea(const ImVec2& pos, const ImVec2& size) {
   }
   ImGui::EndChild();
 
-  std::string prompt = session_.status() == CommandSession::Status::Collecting ? session_.prompt() : "Command";
+  std::string prompt = asking_ ? asking_->ask + (asking_->def.empty() ? "" : " <" + asking_->def + ">")
+                       : session_.status() == CommandSession::Status::Collecting ? session_.prompt()
+                                                                                 : "Command";
+  if (std::string held = aidsText(); !held.empty() && !asking_) prompt += " [" + held + "]";
   ImGui::AlignTextToFramePadding();
   ImGui::TextColored(ImVec4(0.95f, 0.75f, 0.35f, 1), "%s:", prompt.c_str());
   ImGui::SameLine();
   // Choices can be clicked, as Rhino's command-line options can.
+  if (asking_ && !asking_->options.empty()) {
+    std::string pick;
+    for (auto& o : asking_->options) {
+      if (ImGui::SmallButton(o.c_str())) pick = o;
+      ImGui::SameLine();
+    }
+    if (!pick.empty()) {
+      answerAsking(pick);
+      focusInput_ = true;
+    }
+  } else
   if (auto* in = session_.currentInput(); in && in->kind == InputKind::Choice && session_.status() == CommandSession::Status::Collecting) {
     std::string pick;
     for (auto& ch : in->choices) {
@@ -1037,48 +1088,78 @@ void App::commandArea(const ImVec2& pos, const ImVec2& size) {
   }
   auto cb = [](ImGuiInputTextCallbackData* d) -> int {
     auto* self = static_cast<App*>(d->UserData);
-    if (d->EventFlag == ImGuiInputTextFlags_CallbackHistory && !self->history_.empty()) {
+    if (d->EventFlag == ImGuiInputTextFlags_CallbackCharFilter) {
+      if (d->EventChar != ' ' || !self->spaceSubmits()) return 0;
+      self->spaceEnter_ = true;
+      return 1;
+    }
+    if (d->EventFlag == ImGuiInputTextFlags_CallbackAlways) {
+      if (self->cursorToEnd_) {
+        d->CursorPos = d->SelectionStart = d->SelectionEnd = d->BufTextLen;
+        self->cursorToEnd_ = false;
+      }
+      return 0;
+    }
+    if (d->EventFlag == ImGuiInputTextFlags_CallbackHistory) {
+      // With nothing typed the arrow keys belong to the view; Ctrl+Up and Ctrl+Down recall lines.
+      if (self->history_.empty() || ImGui::GetIO().KeyAlt ||
+          (d->BufTextLen == 0 && !ImGui::GetIO().KeyCtrl))
+        return 0;
       int n = int(self->history_.size());
       if (d->EventKey == ImGuiKey_UpArrow) self->historyPos_ = self->historyPos_ < 0 ? n - 1 : std::max(0, self->historyPos_ - 1);
       else if (self->historyPos_ >= 0) self->historyPos_ = self->historyPos_ + 1 >= n ? -1 : self->historyPos_ + 1;
       d->DeleteChars(0, d->BufTextLen);
       if (self->historyPos_ >= 0) d->InsertChars(0, self->history_[self->historyPos_].c_str());
-    } else if (d->EventFlag == ImGuiInputTextFlags_CallbackCompletion && !self->suggestions_.empty()) {
+    } else if (d->EventFlag == ImGuiInputTextFlags_CallbackCompletion && d->BufTextLen > 0 && !self->suggestions_.empty()) {
       d->DeleteChars(0, d->BufTextLen);
-      d->InsertChars(0, (self->suggestions_.front() + " ").c_str());
+      d->InsertChars(0, self->suggestions_.front().c_str());
     }
     return 0;
   };
+  spaceEnter_ = false;
   bool enter = ImGui::InputText("##cmd", &input_,
                                 ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_CallbackHistory |
-                                    ImGuiInputTextFlags_CallbackCompletion,
+                                    ImGuiInputTextFlags_CallbackCompletion | ImGuiInputTextFlags_CallbackCharFilter |
+                                    ImGuiInputTextFlags_CallbackAlways,
                                 cb, this);
   bool inputActive = ImGui::IsItemActive();
-  cmdLineIdle_ = inputActive && input_.empty();
+  cmdActive_ = inputActive;
+  enter = enter || spaceEnter_;
   ImVec2 inputPos = ImGui::GetItemRectMin();
+  if (ImGui::BeginPopupContextItem("recent")) {
+    // Right-click: the last commands, newest first.
+    std::set<std::string> seen;
+    std::string pick;
+    for (std::size_t i = history_.size(); i-- > 0 && seen.size() < 20;)
+      if (seen.insert(history_[i]).second && ImGui::MenuItem(history_[i].c_str())) pick = history_[i];
+    if (!pick.empty()) runCommandLine(pick);
+    ImGui::EndPopup();
+  }
   if (enter) {
     submitInput();
+    ImGui::ClearActiveID();  // the box starts empty again next frame
     focusInput_ = true;
   }
   // Autocomplete list above the command line while typing a command name.
   suggestions_.clear();
   if (inputActive && !input_.empty() && session_.status() != CommandSession::Status::Collecting &&
-      input_.find(' ') == std::string::npos)
-    suggestions_ = CommandRegistry::instance().complete(input_);
+      input_.find(' ') == std::string::npos && !asking_)
+    suggestions_ = completeCommand(input_);
   if (!suggestions_.empty()) {
     int n = std::min<int>(int(suggestions_.size()), 8);
     float h = n * ImGui::GetTextLineHeightWithSpacing() + 8;
     ImGui::SetNextWindowPos({inputPos.x, inputPos.y - h - 2});
-    ImGui::SetNextWindowSize({260, h});
+    ImGui::SetNextWindowSize({520, h});
     ImGui::Begin("##suggest", nullptr,
                  ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoSavedSettings |
                      ImGuiWindowFlags_Tooltip);
     for (int i = 0; i < n; ++i) {
       auto* c = CommandRegistry::instance().find(suggestions_[i]);
       ImGui::Text("%s", suggestions_[i].c_str());
-      if (c) {
-        ImGui::SameLine(110);
-        ImGui::TextDisabled("%s", c->help.substr(0, 40).c_str());
+      auto* w = c ? nullptr : findAppCommand(suggestions_[i]);
+      if (c || w) {
+        ImGui::SameLine(170);
+        ImGui::TextDisabled("%s", (c ? c->help : w->help).substr(0, 60).c_str());
       }
     }
     ImGui::End();
@@ -1108,7 +1189,7 @@ void App::statusBar(const ImVec2& pos, const ImVec2& size) {
     if (tip && ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tip);
     ImGui::SameLine();
   };
-  toggle("Osnap", snaps_.osnap, "Object snaps on or off (hold Alt to turn them off for a moment)");
+  toggle("Osnap", snaps_.osnap, "Object snaps on or off (hold Alt to turn them the other way for a moment)");
   ImGui::BeginDisabled(!snaps_.osnap);
   toggle("End", snaps_.end);
   toggle("Mid", snaps_.mid);
@@ -1116,8 +1197,10 @@ void App::statusBar(const ImVec2& pos, const ImVec2& size) {
   toggle("Near", snaps_.near);
   toggle("Point", snaps_.point);
   ImGui::EndDisabled();
-  toggle("Grid", snaps_.grid);
-  toggle("Ortho", snaps_.ortho, "F8: lock points to the construction plane axes from the last point");
+  toggle("Grid Snap", snaps_.grid, "F9: points land on the grid");
+  toggle("Ortho", snaps_.ortho, "F8: hold points to 90 degree steps from the last point (Shift turns it the other way)");
+  toggle("Planar", snaps_.planar, "Keep points level with the last one");
+  toggle("Gumball", gumballOn_, "Handles for moving, turning and scaling the selection");
   {
     bool filtered = selFilter_.on && !(selFilter_.points && selFilter_.curves && selFilter_.surfaces &&
                                        selFilter_.polysurfaces && selFilter_.meshes && selFilter_.annotations);
@@ -1144,8 +1227,15 @@ void App::statusBar(const ImVec2& pos, const ImVec2& size) {
 // ---- viewports --------------------------------------------------------------------------------
 
 void App::viewportArea(const ImVec2& pos, const ImVec2& size) {
-  hoverValid_ = false;
-  hoverView_ = -1;
+  // Every view draws the cursor's point, so where it was is kept until all are drawn.
+  hoverSeen_ = false;
+  struct Settle {
+    App& a;
+    ~Settle() {
+      a.hoverValid_ = a.hoverSeen_;
+      if (!a.hoverSeen_) a.hoverView_ = -1;
+    }
+  } settle{*this};
   if (sheetPreview_ >= 0) {
     sheetPreview(pos, size);
     if (sheetPreview_ >= 0) return;
@@ -1173,6 +1263,7 @@ std::vector<render::OverlayLine> App::previewLines(const ViewPanel& v) const {
   auto last = session_.lastPoint();
   auto* in = session_.currentInput();
   if (!in || !last) return out;
+  if (transformPreview(out)) return out;
   Vec3 cur = hoverSnap_.point;
   std::string cmd = session_.command() ? session_.command()->name : "";
   Plane cp = v.cam.cplane();
@@ -1228,25 +1319,16 @@ void App::viewport(ViewPanel& v, int index) {
   ImVec2 m = io.MousePos;
   double mx = (m.x - p0.x) * scale, my = (m.y - p0.y) * scale;
 
+  if (hovered || (objDrag_.armed && objDrag_.view == index) || (cpDrag_.active && cpDrag_.view == index) ||
+      (gumball_.active >= 0 && gumball_.view == index)) {
+    trackCursor(v, mx, my, pw, ph);
+    hoverView_ = index;
+    hoverValid_ = hoverSeen_ = true;
+  }
   gumballUpdate(v, index, p0, scale, pw, ph, hovered);
   pointsUpdate(v, index, p0, scale, pw, ph, hovered);
   const bool gumballBusy = gumball_.active >= 0 || (hovered && gumball_.hover >= 0) || cpDrag_.active || (hovered && cpHover_);
   if (hovered) {
-    hoverView_ = index;
-    hoverValid_ = true;
-    snaps_.enabled = !ImGui::IsKeyDown(ImGuiMod_Alt);
-    snaps_.hideBehind = (v.opt.shaded || v.opt.rendered) && !v.opt.xray && !snapOccluded_;
-    hoverSnap_ = snap(doc_, cache_, v.cam, mx, my, pw, ph, snaps_, session_.lastPoint());
-    // A point that belongs on an object (a hole's centre): the cursor rides on its surface
-    // unless an object snap already found a point.
-    if (auto* in = session_.currentInput(); in && in->kind == InputKind::Point && in->onObject >= 0 && !hoverSnap_.snapped) {
-      auto given = session_.objectsGiven(in->onObject);
-      if (!given.empty())
-        if (auto hit = hitObject(cache_, v.cam.rayAt(mx, my, pw, ph), refObject(given.front()))) {
-          hoverSnap_.point = *hit;
-          hoverSnap_.kind = "On";
-        }
-    }
     // Wheel zoom at the cursor.
     if (io.MouseWheel != 0 && !v.locked) {
       // One saved view per burst of wheel turns, for UndoView.
@@ -1262,6 +1344,11 @@ void App::viewport(ViewPanel& v, int index) {
         dragging_ = false;
         windowSelecting_ = false;
         activeView_ = index;
+        zoomDragging_ = b == ImGuiMouseButton_Left && zoomWindow_;
+        // Left on an object with nothing running: a drag moves it. Shift and Ctrl select instead.
+        if (b == ImGuiMouseButton_Left && !zoomDragging_ && session_.status() != CommandSession::Status::Collecting &&
+            !io.KeyShift && !io.KeyCtrl)
+          armObjectDrag(v, index, mx, my, pw, ph);
       }
     if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Middle) && persona_ == Persona::Model)
       maximized_ = maximized_ < 0 ? index : -1;
@@ -1275,22 +1362,56 @@ void App::viewport(ViewPanel& v, int index) {
     }
     if (dragging_ && ImGui::IsMouseDown(dragButton_)) {
       if (dragButton_ == ImGuiMouseButton_Right) {
+        // Rhino's navigation: right-drag turns a perspective view and slides a parallel one;
+        // Shift slides, Ctrl zooms, Ctrl+Shift turns.
         if (v.locked) {
-        } else if (ImGui::IsKeyDown(ImGuiMod_Shift) || v.cam.kind != render::ViewKind::Perspective)
+        } else if (io.KeyCtrl && !io.KeyShift) {
+          v.cam.zoom(std::exp(double(d.y) * 0.008));
+        } else if (io.KeyCtrl) {
+          if (v.cam.kind != render::ViewKind::Perspective) {
+            // A flat view that is turned becomes a free parallel view.
+            Vec3 f = v.cam.forward();
+            double oh = v.cam.orthoHeight;
+            v.cam.setView(render::ViewKind::Perspective);
+            v.cam.parallel = true;
+            v.cam.orthoHeight = oh;
+            v.cam.yawDeg = std::abs(f.z) > 0.99 ? -90 : std::atan2(-f.y, -f.x) * 180 / kPi;
+            v.cam.pitchDeg = std::clamp(std::asin(std::clamp(-f.z, -1.0, 1.0)) * 180 / double(kPi), -89.5, 89.5);
+          }
+          v.cam.orbit(d.x, d.y);
+        } else if (io.KeyShift || v.cam.kind != render::ViewKind::Perspective) {
           v.cam.pan(d.x * scale, d.y * scale, ph);
-        else v.cam.orbit(d.x, d.y);
+        } else {
+          v.cam.orbit(d.x, d.y);
+        }
       } else if (dragButton_ == ImGuiMouseButton_Middle) {
         if (!v.locked) v.cam.pan(d.x * scale, d.y * scale, ph);
-      } else if (dragButton_ == ImGuiMouseButton_Left && !commandWantsPoint()) {
-        windowSelecting_ = true;
+      } else if (dragButton_ == ImGuiMouseButton_Left) {
+        if (objDrag_.armed) {
+          if (!objDrag_.active) startObjectDrag();
+          updateObjectDrag();
+        } else if (zoomDragging_ || !commandWantsPoint()) {
+          windowSelecting_ = true;
+        }
       }
     }
     if (ImGui::IsMouseReleased(dragButton_)) {
       if (!dragging_ && hovered) {
         if (dragButton_ == ImGuiMouseButton_Left) {
           if (commandWantsPoint()) {
-            session_.cplane = v.cam.cplane();
-            session_.feedPoint(hoverSnap_.point);
+            auto* in = session_.currentInput();
+            if (io.KeyCtrl && in->kind == InputKind::Point) {
+              // Elevator: the next point goes straight up or down from here. Again: off.
+              if (aids_.elevator) {
+                aids_.elevator.reset();
+              } else {
+                aids_.elevator = hoverSnap_.point;
+                aids_.elevatorAxis = v.cam.cplane().normal();
+              }
+            } else {
+              session_.cplane = v.cam.cplane();
+              session_.feedPoint(hoverSnap_.point);
+            }
           } else {
             auto hit = v.vr->pick(doc_, v.cam, int(mx), int(my), 5);
             if (!hit) hit.id = textHit(v, m);
@@ -1321,24 +1442,36 @@ void App::viewport(ViewPanel& v, int index) {
                 }
                 doc_.select(hit.id);
               }
+            } else if (hit && io.KeyCtrl && io.KeyShift) {
+              pickSubObject(hit);
             } else if (hit) {
+              subSel_.clear();
               // A grouped object brings the rest of its group with it.
               auto ids = withGroups({hit.id});
               if (ImGui::IsKeyDown(ImGuiMod_Ctrl)) for (auto id : ids) doc_.select(id, false);
               else if (ImGui::IsKeyDown(ImGuiMod_Shift)) for (auto id : ids) doc_.select(id, true);
               else doc_.selectOnly(ids);
             } else if (!ImGui::IsKeyDown(ImGuiMod_Shift)) {
+              subSel_.clear();
               doc_.clearSelection();
             }
           }
         } else if (dragButton_ == ImGuiMouseButton_Right) {
           // Right click = Enter: finish the input, or repeat the last command.
-          if (session_.status() == CommandSession::Status::Collecting) session_.enter();
+          if (asking_) answerAsking("");
+          else if (acceptHeldPoint()) {
+          } else if (session_.status() == CommandSession::Status::Collecting) session_.enter();
           else if (!session_.lastCommandName().empty()) startCommand(session_.lastCommandName());
         } else if (dragButton_ == ImGuiMouseButton_Middle) {
           radialOpen_ = true;
           radialCenter_ = m;
         }
+      } else if (objDrag_.active) {
+        finishObjectDrag();
+      } else if (zoomDragging_ && windowSelecting_) {
+        zoomToRect(v, (dragStart_.x - p0.x) * scale, (dragStart_.y - p0.y) * scale, mx, my, pw, ph);
+        zoomWindow_ = false;
+        asking_.reset();
       } else if (windowSelecting_) {
         double sx = (dragStart_.x - p0.x) * scale, sy = (dragStart_.y - p0.y) * scale;
         // Left to right: window (whole object inside). Right to left: crossing (touching).
@@ -1346,6 +1479,8 @@ void App::viewport(ViewPanel& v, int index) {
         if (commandWantsObjects()) {
           session_.feedObjects(ids);
           for (auto id : ids) doc_.select(id);
+        } else if (io.KeyCtrl) {
+          for (auto id : withGroups(ids)) doc_.select(id, false);
         } else if (ImGui::IsKeyDown(ImGuiMod_Shift)) {
           for (auto id : withGroups(ids)) doc_.select(id);
         } else {
@@ -1355,12 +1490,15 @@ void App::viewport(ViewPanel& v, int index) {
       dragButton_ = -1;
       dragging_ = false;
       windowSelecting_ = false;
+      zoomDragging_ = false;
+      objDrag_ = ObjDrag{};
     }
   }
 
   // Render into the viewport texture, then show it.
   std::vector<render::OverlayLine> overlay;
-  if (hoverView_ == index || (hoverView_ < 0 && activeView_ == index)) overlay = previewLines(v);
+  if (hoverValid_) overlay = previewLines(v);  // in every view, as Rhino does
+  if (objDrag_.active) addMoved(overlay, objDrag_.ids, [this](const Vec3& p) { return p + objDrag_.delta; }, Color{230, 120, 30});
   for (auto& l : gumballPreview(index)) overlay.push_back(l);
   for (auto& l : curvatureOverlay()) overlay.push_back(l);
   for (auto& l : directionOverlay(v)) overlay.push_back(l);
@@ -1374,6 +1512,7 @@ void App::viewport(ViewPanel& v, int index) {
   gumballDraw(v, index, dl, p0, scale, pw, ph);
   if (gumball_.typedOpen && gumball_.view == index) gumballTypedInput();
   pointsDraw(v, index, dl, p0, scale, pw, ph);
+  drawSubObjects(v, dl, p0, scale, pw, ph);
   // Title, active frame, snap marker, window-selection rectangle.
   ImU32 titleCol = activeView_ == index ? IM_COL32(230, 120, 30, 255) : IM_COL32(60, 60, 60, 255);
   if (v.opt.background[0] < 0.5f) titleCol = IM_COL32(220, 220, 220, 255);
@@ -1381,14 +1520,11 @@ void App::viewport(ViewPanel& v, int index) {
   dl->AddText({p0.x + 8, p0.y + 6}, titleCol, title.c_str());
   if (activeView_ == index && maximized_ < 0)
     dl->AddRect(p0, {p0.x + avail.x, p0.y + avail.y}, IM_COL32(230, 120, 30, 200), 0.0f, 0, 2.0f);
-  if (hovered && hoverSnap_.snapped) {
-    double sx, sy;
-    if (v.cam.project(hoverSnap_.point, pw, ph, sx, sy)) {
-      ImVec2 c{float(p0.x + sx / scale), float(p0.y + sy / scale)};
-      dl->AddRect({c.x - 5, c.y - 5}, {c.x + 5, c.y + 5}, IM_COL32(255, 255, 255, 255), 0.0f, 0, 2.0f);
-      dl->AddRect({c.x - 6, c.y - 6}, {c.x + 6, c.y + 6}, IM_COL32(0, 0, 0, 255));
-      dl->AddText({c.x + 9, c.y + 4}, IM_COL32(20, 20, 20, 255), hoverSnap_.kind.c_str());
-    }
+  drawCursor(v, index, dl, p0, avail, scale, pw, ph, hovered);
+  if (objDrag_.active && objDrag_.view == index) {
+    char lab[64];
+    std::snprintf(lab, sizeof lab, "%s%.6g mm", objDrag_.copy ? "copy, " : "", objDrag_.delta.length());
+    dl->AddText({m.x + 14, m.y + 10}, IM_COL32(20, 20, 20, 255), lab);
   }
   if (windowSelecting_ && activeView_ == index) {
     bool crossing = m.x < dragStart_.x;
@@ -1454,46 +1590,6 @@ void App::radialMenu() {
   }
   if (ImGui::IsKeyPressed(ImGuiKey_Escape)) radialOpen_ = false;
 }
-
-// ---- keyboard ----------------------------------------------------------------------------------
-
-void App::handleKeys() {
-  ImGuiIO& io = ImGui::GetIO();
-  bool ctrl = io.KeyCtrl;
-  if (ctrl && ImGui::IsKeyPressed(ImGuiKey_Z)) doc_.undo();
-  if (ctrl && ImGui::IsKeyPressed(ImGuiKey_Y)) doc_.redo();
-  if (ctrl && ImGui::IsKeyPressed(ImGuiKey_S)) saveDocument(false);
-  if (ctrl && ImGui::IsKeyPressed(ImGuiKey_O)) openDialog();
-  if (ctrl && ImGui::IsKeyPressed(ImGuiKey_N)) newDocument();
-  if (ctrl && ImGui::IsKeyPressed(ImGuiKey_E)) zoomExtentsAll();
-  if (ctrl && ImGui::IsKeyPressed(ImGuiKey_Q)) quit_ = true;
-  if (ctrl && ImGui::IsKeyPressed(ImGuiKey_A) && !textInputActive()) runCommandLine("SelAll");
-  // Rhino's keys for hiding and locking: Ctrl+H / Ctrl+Alt+H, Ctrl+L / Ctrl+Alt+L.
-  if (ctrl && (!textInputActive() || cmdLineIdle_)) {
-    bool alt = io.KeyAlt;
-    if (ImGui::IsKeyPressed(ImGuiKey_H)) startCommand(alt ? "Show" : "Hide");
-    if (ImGui::IsKeyPressed(ImGuiKey_L)) startCommand(alt ? "Unlock" : "Lock");
-  }
-  if (ImGui::IsKeyPressed(ImGuiKey_F8)) snaps_.ortho = !snaps_.ortho, savePrefs();
-  if (ImGui::IsKeyPressed(ImGuiKey_F7)) views_[activeView_].opt.grid = !views_[activeView_].opt.grid;
-  if (ImGui::IsKeyPressed(ImGuiKey_F4)) views_[activeView_].opt.shaded = !views_[activeView_].opt.shaded;
-  if (ImGui::IsKeyPressed(ImGuiKey_F10)) pointsCommand("PointsOn");
-  if (ImGui::IsKeyPressed(ImGuiKey_F11)) pointsCommand("PointsOff");
-  if (ImGui::IsKeyPressed(ImGuiKey_Escape)) {
-    if (session_.status() == CommandSession::Status::Collecting) session_.cancel();
-    else if (!cpSel_.empty()) cpSel_.clear();
-    else if (!pointsOn_.empty()) pointsCommand("PointsOff");
-    else doc_.clearSelection();
-    input_.clear();
-  }
-  // Keys meant for the command line when the cursor is elsewhere.
-  if (!textInputActive()) {
-    if (ImGui::IsKeyPressed(ImGuiKey_Delete) && !doc_.selection().empty()) runCommandLine("Delete");
-    if (ImGui::IsKeyPressed(ImGuiKey_Enter) || ImGui::IsKeyPressed(ImGuiKey_Space)) submitInput();
-    if (!io.InputQueueCharacters.empty() && !ctrl) focusInput_ = true;
-  }
-}
-
 
 // ---------------------------------------------------------------- annotations in views
 namespace {

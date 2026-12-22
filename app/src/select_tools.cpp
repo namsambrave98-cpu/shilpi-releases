@@ -8,6 +8,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
 #include <set>
 
 namespace ak::app {
@@ -184,6 +186,20 @@ void App::loadPrefs() {
   b("snap.point", snaps_.point);
   b("snap.grid", snaps_.grid);
   b("snap.ortho", snaps_.ortho);
+  b("snap.planar", snaps_.planar);
+  b("view.crosshair", crosshair_);
+  auto n = [&](const char* k, double& v) {
+    if (auto it = s.find(k); it != s.end())
+      if (double d = std::atof(it->second.c_str()); d > 0) v = d;
+  };
+  n("snap.step", snaps_.gridStep);
+  n("snap.radius", snaps_.radiusPx);
+  n("snap.orthoAngle", snaps_.orthoAngle);
+  n("nudge.step", nudgeStep_[0]);
+  n("nudge.ctrl", nudgeStep_[1]);
+  n("nudge.shift", nudgeStep_[2]);
+  for (auto& [k, v] : s)
+    if (k.rfind("key.", 0) == 0) keyOverrides_[k.substr(4)] = v;
   b("filter.on", selFilter_.on);
   b("filter.points", selFilter_.points);
   b("filter.curves", selFilter_.curves);
@@ -209,6 +225,20 @@ void App::savePrefs() const {
   b("snap.point", snaps_.point);
   b("snap.grid", snaps_.grid);
   b("snap.ortho", snaps_.ortho);
+  b("snap.planar", snaps_.planar);
+  b("view.crosshair", crosshair_);
+  auto n = [&](const char* k, double v) {
+    char buf[40];
+    std::snprintf(buf, sizeof buf, "%.10g", v);
+    s[k] = buf;
+  };
+  n("snap.step", snaps_.gridStep);
+  n("snap.radius", snaps_.radiusPx);
+  n("snap.orthoAngle", snaps_.orthoAngle);
+  n("nudge.step", nudgeStep_[0]);
+  n("nudge.ctrl", nudgeStep_[1]);
+  n("nudge.shift", nudgeStep_[2]);
+  for (auto& [k, v] : keyOverrides_) s["key." + k] = v;
   b("filter.on", selFilter_.on);
   b("filter.points", selFilter_.points);
   b("filter.curves", selFilter_.curves);

@@ -75,7 +75,7 @@ static std::string takeObjectArgs(Document& doc, const std::string& lowered) {
 bool App::pointsCommand(const std::string& line) {
   std::string l = takeObjectArgs(doc_, lowerOf(line));
   while (!l.empty() && l.back() == ' ') l.pop_back();
-  if (l == "pointson" || l == "f10") {
+  if (l == "pointson") {
     int n = 0;
     for (auto id : doc_.selection())
       if (auto o = doc_.get(id); o && srf::hasControlPoints(o->shape)) pointsOn_.insert(id), ++n;
@@ -85,7 +85,7 @@ bool App::pointsCommand(const std::string& line) {
     doc_.clearSelection();
     return true;
   }
-  if (l == "pointsoff" || l == "f11") {
+  if (l == "pointsoff") {
     pointsOn_.clear();
     cpSel_.clear();
     print("Control points off");
@@ -151,11 +151,12 @@ bool App::displayModeCommand(const std::string& line) {
   if (l.rfind("setdisplaymode", 0) != 0) return false;
   auto& o = views_[activeView_].opt;
   std::string mode = l.size() > 14 ? l.substr(15) : "";
-  if (mode.rfind("w", 0) == 0) o.shaded = false, o.rendered = false;
-  else if (mode.rfind("s", 0) == 0) o.shaded = true, o.rendered = false;
-  else if (mode.rfind("r", 0) == 0) o.shaded = true, o.rendered = true;
+  if (mode.rfind("w", 0) == 0) o.shaded = false, o.rendered = false, o.xray = false;
+  else if (mode.rfind("s", 0) == 0) o.shaded = true, o.rendered = false, o.xray = false;
+  else if (mode.rfind("r", 0) == 0) o.shaded = true, o.rendered = true, o.xray = false;
+  else if (mode.rfind("g", 0) == 0 || mode.rfind("x", 0) == 0) o.shaded = true, o.rendered = false, o.xray = true;
   else {
-    print("SetDisplayMode Wireframe, Shaded or Rendered (for the active view)");
+    print("SetDisplayMode Wireframe, Shaded, Rendered, Ghosted or XRay (for the active view)");
     return true;
   }
   return true;
@@ -263,6 +264,7 @@ void App::pointsUpdate(ViewPanel& v, int index, ImVec2 p0, float scale, std::uin
         cpDrag_.anchor = bestP;
         cpDrag_.delta = {};
         cpDrag_.plane = Plane{bestP, cp.xAxis, cp.yAxis};
+        cpDrag_.pressAt = m;
         activeView_ = index;
       }
     }
@@ -271,39 +273,47 @@ void App::pointsUpdate(ViewPanel& v, int index, ImVec2 p0, float scale, std::uin
   }
   if (!cpDrag_.active) return;
   cpHover_ = true;
-  render::Ray ray = v.cam.rayAt(mx, my, pw, ph);
-  Vec3 hit;
-  if (render::intersect(ray, cpDrag_.plane, hit)) {
-    cpDrag_.delta = hit - cpDrag_.anchor;
-    if (hoverSnap_.snapped) cpDrag_.delta = hoverSnap_.point - cpDrag_.anchor;
+  // hoverSnap_ already has snaps, ortho, the Tab lock and the elevator in it.
+  if (io.KeyCtrl && !aids_.elevator && std::hypot(m.x - dragStart_.x, m.y - dragStart_.y) > 0) {
+    aids_.elevator = hoverSnap_.point;
+    aids_.elevatorAxis = v.cam.cplane().normal();
+  } else if (!io.KeyCtrl && aids_.elevator) {
+    aids_.elevator.reset();
   }
+  cpDrag_.delta = hoverSnap_.point - cpDrag_.anchor;
+  if (std::hypot(m.x - cpDrag_.pressAt.x, m.y - cpDrag_.pressAt.y) <= 3) cpDrag_.delta = {};
   if (ImGui::IsMouseReleased(ImGuiMouseButton_Left)) {
     cpDrag_.active = false;
     if (cpDrag_.delta.length() < 1e-9) return;
-    std::map<ObjectId, std::vector<int>> byObject;
-    for (auto& [id, i] : cpSel_) byObject[id].push_back(i);
-    try {
-      Transaction t(doc_, "Move control points");
-      for (auto& [id, idx] : byObject) {
-        Object o = *doc_.get(id);
-        o.shape = srf::moveControlPoints(o.shape, idx, cpDrag_.delta);
-        o.names = {};
-        o.history.reset();  // an output edited by hand no longer follows its inputs
-        doc_.replace(id, o);
-      }
-      // What was made from these with history follows them.
-      std::set<ObjectId> moved;
-      for (auto& [id, idx] : byObject) moved.insert(id);
-      history::update(doc_, moved, [this](const std::string& m) { print(m); });
-      double d = cpDrag_.delta.length();
-      char buf[96];
-      std::snprintf(buf, sizeof buf, "Moved %d control point%s by %.3f mm", int(cpSel_.size()),
-                    cpSel_.size() == 1 ? "" : "s", d);
-      print(buf);
-    } catch (const std::exception& e) {
-      print(std::string("Could not move the control points: ") + e.what());
-    }
+    moveControlPointsBy(cpDrag_.delta, true);
     cpDrag_.delta = {};
+  }
+}
+
+// Move the picked control points by a vector, as one undo step.
+void App::moveControlPointsBy(const Vec3& delta, bool say) {
+  std::map<ObjectId, std::vector<int>> byObject;
+  for (auto& [id, i] : cpSel_) byObject[id].push_back(i);
+  try {
+    Transaction t(doc_, "Move control points");
+    for (auto& [id, idx] : byObject) {
+      Object o = *doc_.get(id);
+      o.shape = srf::moveControlPoints(o.shape, idx, delta);
+      o.names = {};
+      o.history.reset();  // an output edited by hand no longer follows its inputs
+      doc_.replace(id, o);
+    }
+    // What was made from these with history follows them.
+    std::set<ObjectId> moved;
+    for (auto& [id, idx] : byObject) moved.insert(id);
+    history::update(doc_, moved, [this](const std::string& m) { print(m); });
+    double d = delta.length();
+    char buf[96];
+    std::snprintf(buf, sizeof buf, "Moved %d control point%s by %.3f mm", int(cpSel_.size()),
+                  cpSel_.size() == 1 ? "" : "s", d);
+    if (say) print(buf);
+  } catch (const std::exception& e) {
+    print(std::string("Could not move the control points: ") + e.what());
   }
 }
 

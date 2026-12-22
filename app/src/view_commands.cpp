@@ -103,6 +103,18 @@ void App::saveView(ViewPanel& v) {
 
 std::vector<render::OverlayLine> App::directionOverlay(const ViewPanel& v) {
   std::vector<render::OverlayLine> out;
+  if (showCamera_ && !v.cam.perspective())
+    for (auto& x : views_) {
+      // The camera of each perspective view: its eye, target and field of view.
+      if (!x.cam.perspective() || x.size.y < 1) continue;
+      const Color cc{200, 90, 200};
+      Vec3 e = x.cam.eye(), t = x.cam.target;
+      double hh = x.cam.distance * std::tan(x.cam.fovYDeg * kPi / 360), ww = hh * x.size.x / x.size.y;
+      Vec3 r = x.cam.right() * ww, u = x.cam.up() * hh;
+      const Vec3 q[4] = {t - r - u, t + r - u, t + r + u, t - r + u};
+      for (int i = 0; i < 4; ++i) out.push_back({e, q[i], cc}), out.push_back({q[i], q[(i + 1) % 4], cc});
+      out.push_back({e, t, cc});
+    }
   if (showDir_.empty() && showEnds_.empty()) return out;
   double px = v.cam.mmPerPixel(std::max(1.f, v.size.y));
   const double arrowLen = 28 * px, mark = 5 * px;
@@ -259,8 +271,11 @@ bool App::viewCommand(const std::string& line) {
       if (doc_.selection().empty()) return print("Select objects first; Zoom Target centres the view on them"), true;
       saveView(v);
       v.cam.target = boxOf(doc_, {doc_.selection().begin(), doc_.selection().end()}).center();
+    } else if (a == "window" || a == "w") {
+      zoomWindow_ = true;
+      print("Drag a rectangle round what you want to see");
     } else {
-      print("Zoom Extents, All, Selected, In, Out, Factor <n> or Target");
+      print("Zoom Window, Extents, All, Selected, In, Out, Factor <n> or Target");
     }
     return true;
   }
@@ -509,6 +524,47 @@ bool App::viewCommand(const std::string& line) {
 
   // ---- snaps and switches
   if (h == "ortho" || h == "setortho") return onOff(snaps_.ortho, "Ortho"), true;
+  if (h == "planar") return onOff(snaps_.planar, "Planar"), true;
+  if (h == "crosshair") return onOff(crosshair_, "Crosshair"), true;
+  if (h == "camera") return onOff(showCamera_, "Camera"), true;
+  if (h == "orthoangle" || h == "nudgestep") {
+    double d = num(1, 0);
+    if (d <= 0) return print(w[0] + " needs a number above zero"), true;
+    if (h == "orthoangle") {
+      snaps_.orthoAngle = d;
+    } else {
+      nudgeStep_[0] = d, nudgeStep_[1] = d / 10, nudgeStep_[2] = d * 10;
+      print("Alt+arrows move " + w[1] + " mm; with Ctrl a tenth, with Shift ten times that");
+    }
+    savePrefs();
+    return true;
+  }
+
+  // ---- files, clipboard and panels
+  if (h == "new") return newDocument(), true;
+  if (h == "open" || h == "import") {
+    if (w.size() > 1) openFile(line.substr(line.find(' ') + 1));
+    else openDialog();
+    return true;
+  }
+  if (h == "save") return saveDocument(false), true;
+  if (h == "saveas") return saveDocument(true), true;
+  if (h == "export") return exportDialog(!doc_.selection().empty()), true;
+  if (h == "exit") return quit_ = true, true;
+  if (h == "copytoclipboard") return copyToClipboard(), true;
+  if (h == "cut") {
+    if (doc_.selection().empty()) return print("Select objects first, then cut them"), true;
+    copyToClipboard();
+    session_.start("Delete");
+    return true;
+  }
+  if (h == "paste") return pasteFromClipboard(), true;
+  if (h == "properties" || h == "layer") {
+    rightBar_ = true;
+    showSideTab_ = h == "properties" ? 0 : 1;
+    return true;
+  }
+  if (h == "keyboardshortcuts") return showKeys_ = true, true;
   if (h == "osnap") return onOff(snaps_.osnap, "Object snaps"), true;
   if (h == "disableosnap") return onOff(snaps_.osnap, "Object snaps"), true;
   if (h == "snap") return onOff(snaps_.grid, "Grid snap"), true;
@@ -591,8 +647,7 @@ bool App::viewCommand(const std::string& line) {
 
   // ---- the command line itself
   if (h == "commandhistory") {
-    std::size_t from = history_.size() > 30 ? history_.size() - 30 : 0;
-    for (std::size_t i = from; i < history_.size(); ++i) print("  " + history_[i]);
+    showHistory_ = !showHistory_;
     return true;
   }
   if (h == "commandlist" || h == "commands") {
@@ -607,11 +662,10 @@ bool App::viewCommand(const std::string& line) {
     return true;
   }
   if (h == "help" || h == "commandhelp") {
-    std::string name = w.size() > 1 ? w[1] : (session_.command() ? session_.command()->name : "");
-    if (name.empty()) {
-      print("Type a command name (Tab completes it). Help <command> explains one; Commands counts them all.");
-      return true;
-    }
+    std::string name = w.size() > 1 ? w[1] : (session_.status() == CommandSession::Status::Collecting && session_.command() ? session_.command()->name : "");
+    showHelp_ = true;
+    helpFind_ = name;
+    if (name.empty()) return true;
     if (auto* c = CommandRegistry::instance().find(name)) {
       std::string in;
       for (auto& i : c->inputs) in += (in.empty() ? "" : "; ") + i.prompt;
