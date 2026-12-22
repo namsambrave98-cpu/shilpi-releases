@@ -4,13 +4,13 @@ Commands, aliases and prompts for the Draft persona. Names and aliases come from
 
 Status: **has** = run to its result, in a test that checks the geometry or by hand in the app. **partial** = there, but its result has not been checked, or it differs. **lacks** = nothing yet.
 
-Totals: 211 commands. has 153, partial 0, lacks 58. Akriti has 179 drafting commands in all, some with no counterpart in this list.
+Totals: 211 commands. has 176, partial 0, lacks 35. Akriti has 208 drafting commands in all, some with no counterpart in this list.
 
 | Priority | has | partial | lacks |
 |---|---|---|---|
 | P1 daily drafting | 73 | 0 | 0 |
-| P2 weekly drafting | 70 | 0 | 22 |
-| P3 later | 10 | 0 | 36 |
+| P2 weekly drafting | 92 | 0 | 0 |
+| P3 later | 11 | 0 | 35 |
 
 | Command | Aliases | Priority | Status | Akriti today | What differs |
 |---|---|---|---|---|---|
@@ -93,30 +93,30 @@ Totals: 211 commands. has 153, partial 0, lacks 58. Akriti has 179 drafting comm
 | COLOR | COL | P2 weekly drafting | has | COLOR |  |
 | STYLE | ST | P2 weekly drafting | has | STYLE |  |
 | DIMSTYLE | D | P2 weekly drafting | has | DIMSTYLE |  |
-| MLEADERSTYLE | MLS | P2 weekly drafting | lacks |  |  |
+| MLEADERSTYLE | MLS | P2 weekly drafting | has | MLEADERSTYLE |  |
 | DDPTYPE | PTYPE | P2 weekly drafting | has | PTYPE |  |
 | DIMEDIT | DED | P2 weekly drafting | has | DIMEDIT |  |
 | DIMTEDIT |  | P2 weekly drafting | has | DIMTEDIT |  |
 | DIMORDINATE | DOR | P2 weekly drafting | has | DIMORDINATE |  |
 | DIMARC | DAR | P2 weekly drafting | has | DIMARC |  |
-| DIMJOGGED | JOG, DJO | P2 weekly drafting | lacks |  |  |
+| DIMJOGGED | JOG, DJO | P2 weekly drafting | has | DIMJOGGED |  |
 | DIMSPACE |  | P2 weekly drafting | has | DIMSPACE |  |
-| DIMBREAK |  | P2 weekly drafting | lacks |  |  |
+| DIMBREAK |  | P2 weekly drafting | has | DIMBREAK |  |
 | QDIM |  | P2 weekly drafting | has | QDIM |  |
-| DIMOVERRIDE | DOV | P2 weekly drafting | lacks |  |  |
+| DIMOVERRIDE | DOV | P2 weekly drafting | has | DIMOVERRIDE |  |
 | CENTERMARK |  | P2 weekly drafting | has | DIMCENTER |  |
 | CENTERLINE |  | P2 weekly drafting | has | CENTERLINE |  |
 | TABLE | TB | P2 weekly drafting | has | TABLE | saved as lines and text |
 | MLINE | ML | P2 weekly drafting | has | MLINE | saved as two polylines |
-| MLSTYLE |  | P2 weekly drafting | lacks |  |  |
+| MLSTYLE |  | P2 weekly drafting | has | MLSTYLE |  |
 | DONUT | DO | P2 weekly drafting | has | DONUT |  |
 | REVCLOUD |  | P2 weekly drafting | has | REVCLOUD |  |
 | WIPEOUT |  | P2 weekly drafting | has | WIPEOUT |  |
 | BOUNDARY | BO | P2 weekly drafting | has | BOUNDARY |  |
-| REGION | REG | P2 weekly drafting | lacks |  |  |
-| GRADIENT | GD | P2 weekly drafting | lacks |  |  |
+| REGION | REG | P2 weekly drafting | has | REGION |  |
+| GRADIENT | GD | P2 weekly drafting | has | GRADIENT |  |
 | HATCHEDIT | HE | P2 weekly drafting | has | HATCHEDIT |  |
-| SPLINEDIT | SPE | P2 weekly drafting | lacks |  |  |
+| SPLINEDIT | SPE | P2 weekly drafting | has | SPLINEDIT |  |
 | ALIGN | AL | P2 weekly drafting | has | ALIGN |  |
 | DIVIDE | DIV | P2 weekly drafting | has | DIVIDE |  |
 | MEASURE | ME | P2 weekly drafting | has | MEASURE |  |
@@ -137,31 +137,31 @@ Totals: 211 commands. has 153, partial 0, lacks 58. Akriti has 179 drafting comm
 | LAYMCUR |  | P2 weekly drafting | has | LAYMCUR |  |
 | LAYDEL |  | P2 weekly drafting | has | LAYDEL |  |
 | LAYMRG |  | P2 weekly drafting | has | LAYMRG |  |
-| LAYERSTATE | LAS | P2 weekly drafting | lacks |  |  |
+| LAYERSTATE | LAS | P2 weekly drafting | has | LAYERSTATE |  |
 | ATTDEF | ATT | P2 weekly drafting | has | ATTDEF |  |
 | ATTEDIT | ATE | P2 weekly drafting | has | ATTEDIT |  |
 | EATTEDIT |  | P2 weekly drafting | has | ATTEDIT |  |
-| BATTMAN |  | P2 weekly drafting | lacks |  |  |
-| XREF | XR | P2 weekly drafting | lacks |  |  |
-| XATTACH | XA | P2 weekly drafting | lacks |  |  |
-| IMAGEATTACH | IAT | P2 weekly drafting | lacks |  |  |
-| XCLIP | XC | P2 weekly drafting | lacks |  |  |
+| BATTMAN |  | P2 weekly drafting | has | BATTMAN |  |
+| XREF | XR | P2 weekly drafting | has | XREF |  |
+| XATTACH | XA | P2 weekly drafting | has | XATTACH |  |
+| IMAGEATTACH | IAT | P2 weekly drafting | has | IMAGEATTACH |  |
+| XCLIP | XC | P2 weekly drafting | has | XCLIP |  |
 | LAYOUT | LO | P2 weekly drafting | has | LAYOUT |  |
 | MVIEW | MV | P2 weekly drafting | has | MVIEW |  |
-| MSPACE | MS | P2 weekly drafting | lacks |  |  |
-| PSPACE | PS | P2 weekly drafting | lacks |  |  |
+| MSPACE | MS | P2 weekly drafting | has | MSPACE |  |
+| PSPACE | PS | P2 weekly drafting | has | PSPACE |  |
 | PAGESETUP |  | P2 weekly drafting | has | PAGESETUP |  |
 | PURGE | PU | P2 weekly drafting | has | PURGE |  |
 | OVERKILL |  | P2 weekly drafting | has | OVERKILL |  |
-| AUDIT |  | P2 weekly drafting | lacks |  |  |
-| RECOVER |  | P2 weekly drafting | lacks |  |  |
+| AUDIT |  | P2 weekly drafting | has | AUDIT |  |
+| RECOVER |  | P2 weekly drafting | has | RECOVER |  |
 | RENAME | REN | P2 weekly drafting | has | RENAME |  |
 | FIND |  | P2 weekly drafting | has | FIND |  |
 | UNITS | UN | P2 weekly drafting | has | UNITS |  |
-| LIMITS |  | P2 weekly drafting | lacks |  |  |
-| UCS |  | P2 weekly drafting | lacks |  |  |
-| PLAN |  | P2 weekly drafting | lacks |  |  |
-| VIEW | V | P2 weekly drafting | lacks |  |  |
+| LIMITS |  | P2 weekly drafting | has | LIMITS |  |
+| UCS |  | P2 weekly drafting | has | UCS |  |
+| PLAN |  | P2 weekly drafting | has | PLAN |  |
+| VIEW | V | P2 weekly drafting | has | VIEW |  |
 | SELECTSIMILAR |  | P2 weekly drafting | has | SELECTSIMILAR |  |
 | QSELECT |  | P2 weekly drafting | has | QSELECT |  |
 | FILTER | FI | P2 weekly drafting | has | FILTER |  |
@@ -197,7 +197,7 @@ Totals: 211 commands. has 153, partial 0, lacks 58. Akriti has 179 drafting comm
 | VPCLIP |  | P3 later | lacks |  |  |
 | PDFIMPORT |  | P3 later | lacks |  |  |
 | PDFATTACH |  | P3 later | lacks |  |  |
-| IMAGECLIP | ICL | P3 later | lacks |  |  |
+| IMAGECLIP | ICL | P3 later | has | XCLIP |  |
 | SPELL | SP | P3 later | lacks |  |  |
 | TXTEXP |  | P3 later | lacks |  |  |
 | TEXTMASK |  | P3 later | lacks |  |  |

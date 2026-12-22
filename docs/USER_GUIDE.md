@@ -119,8 +119,18 @@ command line below, the same command names and short forms (`L`, `PL`, `C`,
   work in drawings made in inches. `@100<45` and `@50,0` are relative.
 - **Sheets.** The tabs at the bottom. `MV` places a view, `VPSCALE` sets its
   scale, `PLOT` makes a PDF of one sheet or all of them.
-- **Not there yet.** Pictures and attached drawings (xrefs) are kept in the file
-  but not shown; the full list is in [parity/GSTAR_COMMANDS.md](parity/GSTAR_COMMANDS.md).
+  Double-click inside a view to work on the model through it, and outside it to
+  come back. Tick *View locked* in Properties to keep its scale.
+- **Picking.** The funnel in the status bar limits picking to the kinds of
+  objects you tick. `QSELECT` picks by any property, such as length over 300.
+- **Attached drawings and pictures.** `XATTACH` and `IMAGEATTACH`, or the Insert
+  tab. `XREF` lists them, with Reload, Unload, Bind and Detach. `XCLIP` shows
+  only a part. Files are found beside the drawing first.
+- **Snaps.** The first point of a command is free unless a snap point is really
+  close. Perpendicular is off until you tick it in `DSETTINGS`.
+- **Not there yet.** Hatches do not follow their boundary, and tables are saved
+  as lines and text. The full list is in
+  [parity/GSTAR_COMMANDS.md](parity/GSTAR_COMMANDS.md).
 
 ## Drawing sheets
 
