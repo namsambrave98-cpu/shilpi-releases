@@ -46,7 +46,7 @@ bool begin(const char* title, bool* open, ImVec2 size, float k) {
   ImVec2 c = ImGui::GetMainViewport()->GetCenter();
   ImGui::SetNextWindowPos(c, ImGuiCond_Appearing, {0.5f, 0.5f});
   bool shown = ImGui::Begin(title, open, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings);
-  if (open && ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows) && !ImGui::IsAnyItemActive() && ImGui::IsKeyPressed(ImGuiKey_Escape, false)) *open = false;
+  if (open && !escapeTaken && ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows) && !ImGui::IsAnyItemActive() && ImGui::IsKeyPressed(ImGuiKey_Escape, false)) *open = false;
   return shown;
 }
 }  // namespace
@@ -762,7 +762,8 @@ void DraftUi::layerWindow() {
       ImGui::EndTable();
       if (todo) changeTables("Layer", todo);
     }
-    ImGui::TextDisabled("%zu layers. Double-click a name to make it current; F2 renames.", db.tables().layers.size());
+    const std::size_t many = db.tables().layers.size();
+    ImGui::TextDisabled("%zu layer%s. Double-click a name to make it current; F2 renames.", many, many == 1 ? "" : "s");
   }
   ImGui::End();
 }
@@ -1147,7 +1148,11 @@ void DraftUi::hatchWindow() {
         fine.pixel = 0.2;
         display(q, d().db.tables(), fine, ps);
         auto at = [&](float x, float y) { return ImVec2{p.x + x * ui_, p.y + z - y * ui_}; };
+        const auto smooth = std::exchange(dl->Flags, dl->Flags & ~ImDrawListFlags_AntiAliasedFill);   // thin slices need sharp edges
+        dl->PushClipRect(p, {p.x + z, p.y + z}, true);
         for (auto& w : ps) if (w.width <= 0) dl->AddQuadFilled(at(w.x0, w.y0), at(w.x1, w.y1), at(w.x2, w.y2), at(w.x3, w.y3), w.rgba);
+        dl->PopClipRect();
+        dl->Flags = smooth;
         dl->AddRect(p, {p.x + z, p.y + z}, g.name == k.key ? kAccent : IM_COL32(70, 78, 90, 255), 0.f, g.name == k.key ? 2.f : 1.f);
         ImGui::PopID();
       }

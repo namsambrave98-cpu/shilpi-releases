@@ -21,6 +21,7 @@ struct Picture {
   std::string file;                      // as the drawing names it
   P2 corner, across, up;                 // the whole picture: lower left corner, along the bottom, up the side
   std::vector<std::array<P2, 4>> at, uv;
+  std::size_t after = 0;                 // how many pieces lie under it
 };
 
 struct DisplayOptions {

@@ -370,3 +370,31 @@ TEST_CASE("draft files: the new things survive a save") {
   CHECK(q.tables().mlineStyles.size() == 2);
   CHECK(q.tables().layerStates.size() == 1);
 }
+
+TEST_CASE("draft pictures keep their place among the fills and lines of a block") {
+  Rig r;
+  r("RECTANG 0,0 100,60")("H P SOLID;5,5 ;");
+  Entity k;
+  k.type = EType::Image;
+  k.text = "nowhere.png";
+  k.v = {{{10, 10}}, {{50, 10}}, {{10, 50}}};
+  r.db.add(k);
+  r("CIRCLE 30,30 5")("BLOCK part;0,0 ALL ; D")("INSERT part;100,100 2 ; 90");
+  const Entity* in = &r.last();
+  std::vector<Piece> ps;
+  std::vector<Picture> pics;
+  DisplayOptions o;
+  o.plotting = true;
+  display(*in, r.db.tables(), o, ps, &pics);
+  REQUIRE(pics.size() == 1);
+  CHECK(pics[0].after > 0);                                // the fill lies under it
+  CHECK(pics[0].after < ps.size());                        // the circle over it
+}
+
+TEST_CASE("draft SPLINEDIT asks before it bends a polyline") {
+  Rig r;
+  r("PLINE 0,0 10,0 10,10 ;")("SPLINEDIT 5,0 N ;");
+  CHECK(r.last().type == EType::Polyline);
+  r("SPLINEDIT 5,0 Y ;");
+  CHECK(r.last().type == EType::Spline);
+}

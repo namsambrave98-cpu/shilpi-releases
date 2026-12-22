@@ -300,7 +300,7 @@ void Canvas::upload(Batch& b, const std::vector<Piece>& p, P2 origin, const std:
   for (auto& k : pictures) {
     const std::string f = findFile(k.file, folder);
     if (f.empty() || !texture(f).group) continue;
-    Batch::Sheet sh{f, std::uint32_t(q.size() / 4), 0};
+    Batch::Sheet sh{f, std::uint32_t(q.size() / 4), 0, std::uint32_t(k.after)};
     for (std::size_t i = 0; i < k.at.size() && i < k.uv.size(); ++i)
       for (int c : {0, 1, 2, 0, 2, 3}) {
         const P2 a = k.at[i][std::size_t(c)], u = k.uv[i][std::size_t(c)];
@@ -385,20 +385,26 @@ void Canvas::end() {
       if (x1 <= x0 || y1 <= y0) continue;
       wgpuRenderPassEncoderSetScissorRect(pass, std::uint32_t(x0), std::uint32_t(y0), std::uint32_t(x1 - x0), std::uint32_t(y1 - y0));
     } else wgpuRenderPassEncoderSetScissorRect(pass, 0, 0, std::uint32_t(w_), std::uint32_t(h_));
+    std::uint32_t done = 0;
+    auto pieces = [&](std::uint32_t to) {
+      if (to = std::min(to, b.count); to <= done) return;
+      wgpuRenderPassEncoderSetPipeline(pass, pipe_);
+      wgpuRenderPassEncoderSetBindGroup(pass, 0, group_, 1, &slotAt);
+      wgpuRenderPassEncoderSetVertexBuffer(pass, 0, b.buffer, 0, std::uint64_t(b.count) * sizeof(Piece));
+      wgpuRenderPassEncoderDraw(pass, 6, to - done, 0, done);
+      done = to;
+    };
     for (auto& p : b.pictures) {
       const Tex& t = texture(p.file);
       if (!t.group) continue;
+      pieces(p.after);
       wgpuRenderPassEncoderSetPipeline(pass, picPipe_);
       wgpuRenderPassEncoderSetBindGroup(pass, 0, group_, 1, &slotAt);
       wgpuRenderPassEncoderSetBindGroup(pass, 1, t.group, 0, nullptr);
       wgpuRenderPassEncoderSetVertexBuffer(pass, 0, b.corners, 0, b.cornerCapacity);
       wgpuRenderPassEncoderDraw(pass, p.count, 1, p.first, 0);
     }
-    if (!b.count) continue;
-    wgpuRenderPassEncoderSetPipeline(pass, pipe_);
-    wgpuRenderPassEncoderSetBindGroup(pass, 0, group_, 1, &slotAt);
-    wgpuRenderPassEncoderSetVertexBuffer(pass, 0, b.buffer, 0, std::uint64_t(b.count) * sizeof(Piece));
-    wgpuRenderPassEncoderDraw(pass, 6, b.count, 0, 0);
+    pieces(b.count);
   }
   wgpuRenderPassEncoderEnd(pass);
   wgpuRenderPassEncoderRelease(pass);
@@ -469,8 +475,8 @@ void Scene::update(Canvas& c, const MemDb& db, const std::string& space, const P
       q.pictures.clear();
       display(e, db.tables(), opt_, q.p, &q.pictures);
     }
+    for (auto pic : q.pictures) pic.after += all.size(), pics.push_back(std::move(pic));
     all.insert(all.end(), q.p.begin(), q.p.end());
-    pics.insert(pics.end(), q.pictures.begin(), q.pictures.end());
   }
   builtChange_ = db.change();
   builtTables_ = db.tablesRev();

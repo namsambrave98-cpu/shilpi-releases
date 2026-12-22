@@ -454,34 +454,30 @@ Page drawPage(const MemDb& db, const PlotJob& j, Files& files) {
     const double k = mm * kPt;
     const P2 at = to * kPt;
     auto on = [&](double x, double y) { return at + R(P2{x, y}) * k; };
-    // Pictures go below all lines, so they are written first.
+    auto picture = [&](const Picture& p) {
+      const std::string file = findFile(p.file, j.folder);
+      if (file.empty()) return;
+      const int number = files.try_emplace(file, int(files.size()) + 1).first->second;
+      if (open) o += "S\n", open = false;
+      o += "q\n";
+      for (auto& q : p.at) { for (int c = 0; c < 4; ++c) { P2 v = on(q[std::size_t(c)].x, q[std::size_t(c)].y); n(v.x); n(v.y); o += c ? "l " : "m "; } o += "h\n"; }
+      o += "W n\n";
+      P2 u = R(p.across) * k, w = R(p.up) * k, c = on(p.corner.x, p.corner.y);
+      n(u.x); n(u.y); n(w.x); n(w.y); n(c.x); n(c.y);
+      o += "cm /Im" + std::to_string(number) + " Do Q\n";
+    };
+    std::vector<Picture> pics;
     for (Id i : db.orderOf(space)) {
       const Entity& e = *db.get(i);
-      if (e.type != EType::Image && e.type != EType::Insert) continue;
       auto* l = db.tables().layer(e.props.layer);
       if ((l && (!l->on || l->frozen || !l->plot)) || db.hidden.count(i) || !db.box(i).overlaps(seen)) continue;
-      std::vector<Picture> pics;
       ps.clear();
+      pics.clear();
       display(e, db.tables(), d, ps, &pics);
-      for (auto& p : pics) {
-        const std::string file = findFile(p.file, j.folder);
-        if (file.empty()) continue;
-        const int number = files.try_emplace(file, int(files.size()) + 1).first->second;
-        o += "q\n";
-        for (auto& q : p.at) { for (int c = 0; c < 4; ++c) { P2 v = on(q[std::size_t(c)].x, q[std::size_t(c)].y); n(v.x); n(v.y); o += c ? "l " : "m "; } o += "h\n"; }
-        o += "W n\n";
-        P2 u = R(p.across) * k, w = R(p.up) * k, c = on(p.corner.x, p.corner.y);
-        n(u.x); n(u.y); n(w.x); n(w.y); n(c.x); n(c.y);
-        o += "cm /Im" + std::to_string(number) + " Do Q\n";
-      }
-    }
-    for (Id i : db.orderOf(space)) {
-      const Entity& e = *db.get(i);
-      auto* l = db.tables().layer(e.props.layer);
-      if ((l && (!l->on || l->frozen || !l->plot)) || db.hidden.count(i) || !db.box(i).overlaps(seen)) continue;
-      ps.clear();
-      display(e, db.tables(), d, ps);
+      std::size_t nth = 0, seenPics = 0;
       for (auto& p : ps) {
+        while (seenPics < pics.size() && pics[seenPics].after <= nth) picture(pics[seenPics++]);
+        ++nth;
         if ((p.rgba & 0xFFFFFF) != col) {
           if (open) o += "S\n", open = false;
           col = p.rgba & 0xFFFFFF;
@@ -503,6 +499,7 @@ Page drawPage(const MemDb& db, const PlotJob& j, Files& files) {
           o += "f\n";
         }
       }
+      while (seenPics < pics.size()) picture(pics[seenPics++]);
     }
     if (open) o += "S\n";
     o += "Q\n";

@@ -599,12 +599,24 @@ void DraftUi::highlight() {
   Scene& sc = d().port ? d().sheet.ports[d().port.id] : d().db.space.empty() ? d().model : d().sheet.paper;
   DisplayOptions o = sc.options();
   key = key * 31 + std::uint64_t(o.pixel * 1e6) + std::uint64_t(std::llabs((long long)(o.origin.x * 1e3)));
+  // Whole fills show by their edge, and large filled parts of blocks only lightly, so what is in front stays readable.
+  auto glow = [&](const Entity& e, std::vector<Piece>& p) {
+    if (e.type == EType::Hatch && (e.pattern == "SOLID" || gradient(e))) {
+      for (auto& l : e.loops) { Entity k; k.type = EType::Polyline; k.v = l; k.closed = true; k.props = e.props; display(k, d().db.tables(), o, p); }
+      return;
+    }
+    const std::size_t from = p.size();
+    display(e, d().db.tables(), o, p);
+    for (std::size_t i = from; i < p.size(); ++i) if (auto& q = p[i]; q.width <= 0) {
+      const double area = std::abs((double(q.x2) - q.x0) * (double(q.y3) - q.y1) - (double(q.x3) - q.x1) * (double(q.y2) - q.y0)) / 2;
+      if (area > 400 * o.pixel * o.pixel) q.rgba = (q.rgba & 0xFFFFFF) | 0x38000000;
+    }
+  };
   if (key != markedKey_) {
     markedKey_ = key;
     std::vector<Piece> p;
     for (Id i : s.selection) if (auto* e = d().db.get(i); e && d().db.visible(i)) {
-      if (e->type == EType::Hatch && e->pattern == "SOLID") { for (auto& l : e->loops) { Entity k; k.type = EType::Polyline; k.v = l; k.closed = true; k.props = e->props; display(k, d().db.tables(), o, p); } }
-      else display(*e, d().db.tables(), o, p);
+      glow(*e, p);
       if (p.size() > 3000000) break;
     }
     canvas_.upload(marked_, p, o.origin);
@@ -614,7 +626,7 @@ void DraftUi::highlight() {
   if (hk != hoveredKey_) {
     hoveredKey_ = hk;
     std::vector<Piece> h;
-    if (hk) display(*d().db.get(hover_), d().db.tables(), o, h);
+    if (hk) glow(*d().db.get(hover_), h);
     canvas_.upload(hovered_, h, o.origin);
   }
 

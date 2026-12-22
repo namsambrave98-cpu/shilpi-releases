@@ -319,6 +319,7 @@ void DraftUi::frame() {
   ImGui::PushStyleColor(ImGuiCol_CheckMark, kAccent);
   ImGui::PushStyleColor(ImGuiCol_PopupBg, IM_COL32(44, 50, 59, 252));
   ImGui::PushStyleColor(ImGuiCol_TitleBgActive, IM_COL32(36, 62, 92, 255));
+  ImGui::PushStyleColor(ImGuiCol_TitleBg, IM_COL32(36, 48, 64, 255));
 
   writeMap();
   syncPort();
@@ -355,7 +356,7 @@ void DraftUi::frame() {
   windows();
   requests();
   autosave();
-  ImGui::PopStyleColor(12);
+  ImGui::PopStyleColor(13);
   ImGui::PopStyleVar(3);
 }
 
@@ -811,8 +812,9 @@ void DraftUi::keys() {
   ImGuiIO& io = ImGui::GetIO();
   const bool ctrl = io.KeyCtrl, shift = io.KeyShift;
   auto hit = [](ImGuiKey k, bool rep = false) { return ImGui::IsKeyPressed(k, rep); };
+  escapeTaken = false;
   if (hit(ImGuiKey_Escape)) {
-    if (ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel)) ImGui::ClosePopupToLevel(ImGui::GetCurrentContext()->OpenPopupStack.Size - 1, true);
+    if (ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel)) escapeTaken = true, ImGui::ClosePopupToLevel(ImGui::GetCurrentContext()->OpenPopupStack.Size - 1, true);
     else if (!io.WantTextInput && !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel)) {
       if (!typed_.empty() && !ses().busy()) typed_.clear();
       else if (windowing_) windowing_ = false;
@@ -1005,7 +1007,8 @@ void DraftUi::statusBar(ImVec2 p, ImVec2 size) {
   if (iconButton("clean", "CLEAN", "", {28 * ui_, 22 * ui_}, clean_, "Clean screen (Ctrl+0)", 0)) clean_ = !clean_;
   std::string sp = d().port ? "MODEL, through a viewport" : d().db.space.empty() ? "MODEL" : "PAPER";
   if (auto& u = d().db.tables().ucs; !u.plain()) sp = "UCS " + (u.name.empty() ? std::string("own") : u.name) + "    " + sp;
-  std::string info = std::to_string(d().db.order().size()) + " objects";
+  const auto count = d().db.order().size();
+  std::string info = std::to_string(count) + (count == 1 ? " object" : " objects");
   if (!ses().selection.empty()) info = std::to_string(ses().selection.size()) + " selected of " + info;
   std::string t = info + "    " + d().db.tables().insunits + "    " + sp;
   ImVec2 tw = ImGui::CalcTextSize(t.c_str());

@@ -67,6 +67,8 @@ struct DraftPrefs {
   int autosaveMinutes = 10;
 };
 
+inline bool escapeTaken = false;             // Escape closed a list this frame, so the window under it stays
+
 class DraftUi {
  public:
   struct Host {

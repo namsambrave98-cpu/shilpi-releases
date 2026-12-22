@@ -268,6 +268,7 @@ struct Draw {
           for (P2& p : q) p = p - o.origin;
           pic.at.push_back(q);
         }
+        pic.after = out.size();
         if (!pic.at.empty()) pics->push_back(std::move(pic));
       }
     }

@@ -379,6 +379,9 @@ Task<> cmdSplinedit(Session& s) {
     const Entity e = *s.db.get(r.id);
     if (e.type == EType::Spline) id = r.id;
     else if (e.type == EType::Polyline && e.v.size() > 2) {
+      Strs yn{"Yes", "No"};
+      Reply y = co_await s.askKey("That is a polyline. Turn it into a spline?", yn, "No");
+      if (!y.key("Yes")) continue;
       std::vector<P2> q;
       for (auto& v : e.v) q.push_back(v.p);
       Entity k = splineThrough(q, e.closed);

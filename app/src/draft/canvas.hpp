@@ -18,8 +18,8 @@ struct Batch {
   std::uint32_t count = 0;
   std::uint64_t version = 0;    // changes with every upload
   draft::P2 origin;
-  // Pictures lie under the lines: corners and places in the picture, four numbers a corner.
-  struct Sheet { std::string file; std::uint32_t first = 0, count = 0; };
+  // Pictures among the pieces: corners and places in the picture, four numbers a corner.
+  struct Sheet { std::string file; std::uint32_t first = 0, count = 0, after = 0; };
   std::vector<Sheet> pictures;
   WGPUBuffer corners = nullptr;
   std::uint64_t cornerCapacity = 0;

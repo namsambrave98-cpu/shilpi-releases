@@ -196,7 +196,8 @@ bool DraftUi::open(const std::string& path) {
   docs_.push_back(std::move(k));
   cur_ = int(docs_.size()) - 1;
   hot_.clear();
-  print("Opened " + d().name + ": " + std::to_string(d().db.size()) + " objects, " + std::to_string(d().db.tables().layers.size()) + " layers.");
+  auto many = [](std::size_t n, const char* what) { return std::to_string(n) + " " + what + (n == 1 ? "" : "s"); };
+  print("Opened " + d().name + ": " + many(d().db.size(), "object") + ", " + many(d().db.tables().layers.size(), "layer") + ".");
   if (!notes.empty()) print(notes);
   return true;
 }
@@ -475,7 +476,7 @@ void DraftUi::plotWindow() {
   ImGui::SetNextWindowSize({880 * ui_, 480 * ui_}, ImGuiCond_Appearing);
   ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, {0.5f, 0.5f});
   if (ImGui::Begin("Plot", &plot_, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings)) {
-    if (ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows) && !ImGui::IsAnyItemActive() && ImGui::IsKeyPressed(ImGuiKey_Escape, false)) plot_ = false;
+    if (!escapeTaken && ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows) && !ImGui::IsAnyItemActive() && ImGui::IsKeyPressed(ImGuiKey_Escape, false)) plot_ = false;
     const bool model = d().shown().empty();
     ImGui::BeginChild("l", {280 * ui_, -36 * ui_});
     const float w = 150 * ui_;
