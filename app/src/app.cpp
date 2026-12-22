@@ -1,5 +1,7 @@
 #include "app.hpp"
 
+#include <akriti/history.hpp>
+
 #include "file_dialog.hpp"
 
 #include <akriti/geometry.hpp>
@@ -486,6 +488,10 @@ void App::menuBar() {
     if (ImGui::MenuItem("Select all", "Ctrl+A")) runCommandLine("SelAll");
     if (ImGui::MenuItem("Select none", "Esc")) doc_.clearSelection();
     if (ImGui::MenuItem("Delete", "Del", false, !doc_.selection().empty())) runCommandLine("Delete");
+    ImGui::Separator();
+    if (ImGui::MenuItem("Record history", nullptr, history::recording()))
+      runCommandLine(history::recording() ? "History No Yes" : "History Yes Yes");
+    if (ImGui::MenuItem("Update history now")) runCommandLine("HistoryUpdate");
     ImGui::EndMenu();
   }
   if (ImGui::BeginMenu("View")) {

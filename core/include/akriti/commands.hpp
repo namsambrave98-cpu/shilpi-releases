@@ -134,6 +134,7 @@ void registerCleanupCommands(CommandRegistry& reg);    // cleanup_commands.cpp
 void registerVisibilityCommands(CommandRegistry& reg); // visibility_commands.cpp
 void registerHoleCommands(CommandRegistry& reg);       // hole_commands.cpp
 void registerClippingCommands(CommandRegistry& reg);   // clipping_commands.cpp
+void registerHistoryCommands(CommandRegistry& reg);    // history.cpp
 
 // Parse "x,y,z", "x,y", "@dx,dy,dz" (relative) or "@dist<angle" (polar, on the cplane).
 std::optional<Vec3> parsePoint(const std::string& text, const Plane& cplane, const std::optional<Vec3>& last);
@@ -178,6 +179,11 @@ class CommandSession {
 
   Plane cplane = Plane::worldXY();
 
+  // Run a command again with answers given beforehand (history). Hidden and locked
+  // objects may be among them. Throws on failure; returns what it made.
+  static std::vector<ObjectId> replay(Document& doc, const CommandDef& def, std::vector<InputValue> values,
+                                      const Plane& cplane, std::function<void(const std::string&)> print = {});
+
   // Run a whole command line at once (scripts, tests). Throws on failure.
   static std::vector<ObjectId> runLine(Document& doc, const std::string& line, const Plane& cplane = Plane::worldXY(),
                                        std::function<void(const std::string&)> print = {});
@@ -202,6 +208,7 @@ class CommandSession {
   bool cplaneChanged_ = false;
   std::optional<Plane> newCPlane_;
   Status status_ = Status::Idle;
+  bool replaying_ = false;
 };
 
 std::vector<std::string> splitArgs(const std::string& line);

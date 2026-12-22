@@ -16,6 +16,7 @@ add_executable(akriti_tests
   test_visibility.cpp
   test_holes.cpp
   test_clipping.cpp
+  test_history.cpp
   test_draft_geom.cpp
   test_draft_commands.cpp
   test_draft_more.cpp test_draft_extra.cpp test_draft_lisp.cpp

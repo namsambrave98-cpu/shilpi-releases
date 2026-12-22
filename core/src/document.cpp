@@ -226,6 +226,19 @@ void Document::begin(const std::string& label) {
   }
 }
 
+std::set<ObjectId> Document::changedInTransaction() const {
+  std::set<ObjectId> out;
+  if (txDepth_ == 0) return out;
+  const State& before = txNested_.empty() ? txStart_ : txNested_.back().first;
+  for (auto& [id, o] : state_.objects) {
+    auto it = before.objects.find(id);
+    if (it == before.objects.end() || it->second != o) out.insert(id);
+  }
+  for (auto& [id, o] : before.objects)
+    if (!state_.objects.count(id)) out.insert(id);
+  return out;
+}
+
 void Document::commit() {
   if (txDepth_ == 0) return;
   if (--txDepth_ > 0) {

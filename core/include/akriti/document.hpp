@@ -78,6 +78,24 @@ struct ParametricComponent {
   bool operator==(const ParametricComponent&) const = default;
 };
 
+// History: how an object was made, so it can be made again when its inputs change.
+// The command's answers are kept as plain values (points, numbers, text, object ids).
+struct HistoryValue {
+  enum Kind { None, Point, Number, Text, Objects, Points } kind = None;
+  std::vector<double> nums;      // a point (3), a number (1), or points (3 each)
+  std::vector<ObjectId> ids;     // objects, edges (#n.eK) and faces as encoded ids
+  std::string text;
+  bool operator==(const HistoryValue&) const = default;
+};
+struct HistoryRecord {
+  std::string command;
+  Plane cplane;
+  std::vector<HistoryValue> values;
+  std::uint64_t group = 0;       // the objects one run of the command made share a group
+  int index = 0;                 // this object's place among them
+  bool operator==(const HistoryRecord&) const = default;
+};
+
 struct Object {
   ObjectId id = kNoObject;
   TopoDS_Shape shape;
@@ -89,6 +107,7 @@ struct Object {
   std::vector<std::string> groups;    // group names, innermost first; picking one member picks the outermost group
   std::uint8_t hidden = 0;            // 0 shown, 1 hidden (Hide), 2 hidden by Isolate
   std::uint8_t locked = 0;            // 0 free, 1 locked (Lock), 2 locked by IsolateLock: seen and snapped to, not picked
+  std::optional<HistoryRecord> history;  // made with history on: remade when its inputs change
   std::optional<DraftingComponent> drafting;
   std::optional<Annotation> annotation;
   std::optional<BimComponent> bim;
@@ -146,6 +165,8 @@ class Document {
   void commit();
   void rollback();
   bool inTransaction() const { return txDepth_ > 0; }
+  // Objects added, changed or removed since the innermost open transaction began.
+  std::set<ObjectId> changedInTransaction() const;
   bool canUndo() const { return !undo_.empty(); }
   bool canRedo() const { return !redo_.empty(); }
   std::string undoLabel() const { return undo_.empty() ? "" : undo_.back().label; }

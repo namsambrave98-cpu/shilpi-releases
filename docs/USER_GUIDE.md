@@ -54,6 +54,15 @@ click an edge round its rim: `MoveHole` closes it and opens it elsewhere,
 object, the cursor rides on its surface. `UntrimHoles` removes the holes from
 a surface.
 
+**History**: turn on *Record history* in the Edit menu (or type `History`).
+Objects made from other objects while it is on remember how: move a curve, or
+drag its control points, and a loft, extrusion, offset or array made from it
+is made again to follow. A chain follows along. Changing an output by itself
+(moving it, say) or deleting one of its inputs makes it stop following.
+`HistoryUpdate` remakes everything now, `HistoryPurge` makes objects forget,
+and `SelChildren` and `SelParents` select what was made from the selection, or
+what it was made from. History is kept in Akriti files.
+
 ## Views
 
 Typed view commands act on the active view (the one with the orange name).

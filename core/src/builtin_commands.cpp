@@ -1739,6 +1739,7 @@ void registerBuiltinCommands(CommandRegistry& r) {
   registerVisibilityCommands(r);
   registerHoleCommands(r);
   registerClippingCommands(r);
+  registerHistoryCommands(r);
 }
 
 }  // namespace ak

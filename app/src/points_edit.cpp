@@ -3,6 +3,7 @@
 #include "app.hpp"
 
 #include <akriti/geometry.hpp>
+#include <akriti/history.hpp>
 #include <akriti/surfaces.hpp>
 
 #include <BRepAdaptor_CompCurve.hxx>
@@ -287,8 +288,13 @@ void App::pointsUpdate(ViewPanel& v, int index, ImVec2 p0, float scale, std::uin
         Object o = *doc_.get(id);
         o.shape = srf::moveControlPoints(o.shape, idx, cpDrag_.delta);
         o.names = {};
+        o.history.reset();  // an output edited by hand no longer follows its inputs
         doc_.replace(id, o);
       }
+      // What was made from these with history follows them.
+      std::set<ObjectId> moved;
+      for (auto& [id, idx] : byObject) moved.insert(id);
+      history::update(doc_, moved, [this](const std::string& m) { print(m); });
       double d = cpDrag_.delta.length();
       char buf[96];
       std::snprintf(buf, sizeof buf, "Moved %d control point%s by %.3f mm", int(cpSel_.size()),

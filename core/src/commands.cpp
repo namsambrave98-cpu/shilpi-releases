@@ -1,4 +1,5 @@
 #include <akriti/commands.hpp>
+#include <akriti/history.hpp>
 
 #include <TopExp.hxx>
 #include <TopTools_IndexedMapOfShape.hxx>
@@ -531,6 +532,7 @@ CommandSession::Status CommandSession::execute() {
   try {
     if (modifies) doc_.begin(def_->name);
     def_->run(ctx);
+    if (modifies && !replaying_) history::afterCommand(doc_, *def_, values_, cplane, ctx.created, print_);
     if (modifies) doc_.commit();
     created_ = ctx.created;
     if (!created_.empty()) doc_.setLastCreated(created_);
@@ -552,6 +554,25 @@ CommandSession::Status CommandSession::execute() {
     status_ = Status::Failed;
   }
   return status_;
+}
+
+std::vector<ObjectId> CommandSession::replay(Document& doc, const CommandDef& def, std::vector<InputValue> values,
+                                             const Plane& cplane, std::function<void(const std::string&)> print) {
+  std::string err;
+  CommandSession s(doc, [&](const std::string& m) {
+    err = m;
+    if (print) print(m);
+  });
+  s.cplane = cplane;
+  s.def_ = &def;
+  s.lastName_ = def.name;
+  s.values_ = std::move(values);
+  s.values_.resize(def.inputs.size());
+  s.index_ = def.inputs.size();
+  s.replaying_ = true;
+  s.status_ = Status::Collecting;
+  if (s.execute() != Status::Done) throw GeometryError(err.empty() ? def.name + " could not run again" : err);
+  return s.lastCreated();
 }
 
 std::vector<ObjectId> CommandSession::runLine(Document& doc, const std::string& line, const Plane& cplane,

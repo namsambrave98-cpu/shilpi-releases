@@ -12,7 +12,7 @@ tested = set()
 for f in glob.glob('/home/user/akriti/tests/*.cpp'):
     for s in re.findall(r'"([A-Za-z0-9]+)[ "]', open(f).read()):
         if s in akr: tested.add(s)
-hand = {'Group','BlendSrf','Sweep2','Trim','ExtractSrf','Intersect','ExtrudeCrvToPoint','PointsOn','Zebra','SetDisplayMode','Fin','CurvatureGraph','UnrollSrf','MatchSrf','Heightfield','DraftAngleAnalysis','ShowEdges','SplitFace','Hide','Show','ShowSelected','Lock','Unlock','RoundHole','MoveHole','UndoView','ShowDir','ClippingPlane'}            # picked with the mouse in the running app
+hand = {'Group','BlendSrf','Sweep2','Trim','ExtractSrf','Intersect','ExtrudeCrvToPoint','PointsOn','Zebra','SetDisplayMode','Fin','CurvatureGraph','UnrollSrf','MatchSrf','Heightfield','DraftAngleAnalysis','ShowEdges','SplitFace','Hide','Show','ShowSelected','Lock','Unlock','RoundHole','MoveHole','UndoView','ShowDir','ClippingPlane','History'}            # picked with the mouse in the running app
 inapp = {'Sweep2','EdgeSrf','Patch','NetworkSrf','ExtrudeCrvToPoint','ExtrudeCrvTapered','Trim','Contour','RailRevolve',
          'SrfPt','Untrim','Split','ShrinkTrimmedSrf','Flip','ExtendSrf','Rebuild','ExtractIsocurve','DupEdge','DupBorder','Plane','Circle','Line','InterpCrv','Arc','Rectangle','Sphere',
   'Cap','Explode','ExtrudeAlong','IntersectTwoSets','Join','OffsetSrf','Pipe','PlanarSrf','ProjectToCPlane','Revolve','Section','Sweep1',
@@ -30,7 +30,8 @@ inapp = {'Sweep2','EdgeSrf','Patch','NetworkSrf','ExtrudeCrvToPoint','ExtrudeCrv
   'Hide','Show','ShowSelected','HideSwap','Lock','Unlock','UnlockSelected','LockSwap','Isolate','Unisolate','IsolateLock','UnisolateLock',
   'RoundHole','MakeHole','PlaceHole','RevolvedHole','MoveHole','CopyHole','RotateHole','MirrorHole','ArrayHole','ArrayHolePolar','UntrimHoles',
   'Zoom','ZoomNaked','ZoomLens','PerspectiveAngle','Pan','RotateView','RotateCamera','MoveTargetToObjects','SetView','Plan','Isometric','NamedView','UndoView','RedoView','MaxViewport','Maximize','OneView','4View','NextViewport','PrevViewport','SetActiveViewport','SetMaximizedViewport','LockViewport','SynchronizeViews','CopyCPlaneToAll','SynchronizeCPlanes','ToggleLeftSidebar','ToggleRightSidebar','Fullscreen','Grid','Shade','ShowDir','ShowDirOff','ShowEnds','ShowEndsOff','Ortho','SetOrtho','Osnap','DisableOsnap','Snap','SetSnap','SnapSize','SnapToOccluded','Gumball','GumballAlignment','SelectionFilter','SelectionFilterEnable','SelectionFilterToggle','SelectionFilterEdges','SelectionFilterFaces','ViewCaptureToFile','CommandHistory','CommandList','Commands','Help','CommandHelp','Repeat',
-  'ClippingPlane','EnableClippingPlane','DisableClippingPlane','ClippingPlaneProperties','ClippingSections'}
+  'ClippingPlane','EnableClippingPlane','DisableClippingPlane','ClippingPlaneProperties','ClippingSections',
+  'History','HistoryUpdate','HistoryPurge','SelChildren','SelParents'}
 names = []
 for fn in ['/home/user/akriti/tools/rhino_names_a_sh.txt','/home/user/akriti/tools/rhino_names_sh_z.txt']:
     for n in re.split(r'[,\n]', open(fn).read()):

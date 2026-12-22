@@ -4,13 +4,13 @@ Build order for matching Rhino. Names come from McNeel's public Rhino 8 command 
 
 Status: **has** means Akriti has a command of that name (or a Rhino alias). **partial** means a related Akriti command covers part of it. **lacks** means nothing yet. **not applicable** means the command only makes sense inside Rhino itself (its licence, plug-ins, account or website); the note says why, and these are not built. The last column says how the Akriti command was checked: by hand with the mouse in the running app, run in the app from its command line, by an automated test, or not yet tried. A "has" is not a claim that every Rhino option is there.
 
-Totals: 1075 Rhino commands listed. has 379, partial 9, lacks 664, not applicable 23.
+Totals: 1075 Rhino commands listed. has 384, partial 9, lacks 659, not applicable 23.
 
 | Group | has | partial | lacks | not applicable |
 |---|---|---|---|---|
 | P1 surfaces | 97 | 0 | 0 | 0 |
 | P2 modelling | 85 | 0 | 1 | 0 |
-| everyday work | 119 | 2 | 248 | 0 |
+| everyday work | 124 | 2 | 243 | 0 |
 | meshes | 0 | 0 | 109 | 0 |
 | SubD | 0 | 0 | 55 | 0 |
 | rendering | 1 | 0 | 78 | 0 |
@@ -490,9 +490,9 @@ Totals: 1075 Rhino commands listed. has 379, partial 9, lacks 664, not applicabl
 | HideRenderMesh | P3 later | meshes | lacks |  |  |
 | HideSwap | P3 later | display and interface | has | run in the app |  |
 | HighlightObjectLayers | P3 later | display and interface | lacks |  |  |
-| History | P3 later | everyday work | lacks |  |  |
-| HistoryPurge | P3 later | everyday work | lacks |  |  |
-| HistoryUpdate | P3 later | everyday work | lacks |  |  |
+| History | P3 later | everyday work | has | tested in app by hand |  |
+| HistoryPurge | P3 later | everyday work | has | run in the app |  |
+| HistoryUpdate | P3 later | everyday work | has | run in the app |  |
 | Hydrostatics | P3 later | everyday work | lacks |  |  |
 | Hyperlink | P3 later | file and settings | lacks |  |  |
 | IgesImportOptions | P3 later | file and settings | lacks |  |  |
@@ -789,7 +789,7 @@ Totals: 1075 Rhino commands listed. has 379, partial 9, lacks 664, not applicabl
 | SelBrushPoints | P3 later | everyday work | lacks |  |  |
 | SelCaptives | P3 later | everyday work | lacks |  |  |
 | SelChain | P3 later | everyday work | has | run in the app |  |
-| SelChildren | P3 later | everyday work | lacks |  |  |
+| SelChildren | P3 later | everyday work | has | run in the app |  |
 | SelCircular | P3 later | everyday work | lacks |  |  |
 | SelClippingPlane | P3 later | everyday work | lacks |  |  |
 | SelClippingPlaneInViewport | P3 later | everyday work | lacks |  |  |
@@ -866,7 +866,7 @@ Totals: 1075 Rhino commands listed. has 379, partial 9, lacks 664, not applicabl
 | SelOpenPolysrf | P3 later | everyday work | has | run in the app |  |
 | SelOpenSrf | P3 later | everyday work | has | run in the app |  |
 | SelOpenSubD | P3 later | SubD | lacks |  |  |
-| SelParents | P3 later | everyday work | lacks |  |  |
+| SelParents | P3 later | everyday work | has | run in the app |  |
 | SelPicture | P3 later | everyday work | lacks |  |  |
 | SelPlanarCrv | P3 later | everyday work | has | run in the app |  |
 | SelPlanarSrf | P3 later | everyday work | has | run in the app |  |

@@ -217,6 +217,15 @@ std::string toAkrString(const Document& doc) {
     if (!o->groups.empty()) jo["groups"] = o->groups;
     if (o->hidden) jo["hidden"] = o->hidden;
     if (o->locked) jo["locked"] = o->locked;
+    if (o->history) {
+      const auto& h = *o->history;
+      json vals = json::array();
+      for (auto& v : h.values) vals.push_back({{"k", int(v.kind)}, {"n", v.nums}, {"i", v.ids}, {"t", v.text}});
+      const auto& p = h.cplane;
+      jo["history"] = {{"command", h.command}, {"group", std::to_string(h.group)}, {"index", h.index},
+                       {"cplane", {p.origin.x, p.origin.y, p.origin.z, p.xAxis.x, p.xAxis.y, p.xAxis.z, p.yAxis.x, p.yAxis.y, p.yAxis.z}},
+                       {"values", vals}};
+    }
     jo["faceNames"] = o->names.faces;
     if (o->drafting)
       jo["drafting"] = {{"linetype", o->drafting->linetype}, {"lineweight", o->drafting->lineweight},
@@ -267,6 +276,24 @@ void fromAkrString(Document& doc, const std::string& text) {
     if (jo.contains("groups")) o.groups = jo["groups"].get<std::vector<std::string>>();
     o.hidden = jo.value("hidden", std::uint8_t(0));
     o.locked = jo.value("locked", std::uint8_t(0));
+    if (jo.contains("history")) {
+      const auto& jh = jo["history"];
+      HistoryRecord h;
+      h.command = jh.value("command", "");
+      h.group = std::stoull(jh.value("group", std::string("0")));
+      h.index = jh.value("index", 0);
+      auto c = jh.value("cplane", std::vector<double>{});
+      if (c.size() == 9) h.cplane = Plane{{c[0], c[1], c[2]}, {c[3], c[4], c[5]}, {c[6], c[7], c[8]}};
+      for (auto& jv : jh.value("values", json::array())) {
+        HistoryValue v;
+        v.kind = HistoryValue::Kind(jv.value("k", 0));
+        v.nums = jv.value("n", std::vector<double>{});
+        v.ids = jv.value("i", std::vector<ObjectId>{});
+        v.text = jv.value("t", "");
+        h.values.push_back(v);
+      }
+      if (!h.command.empty() && h.group) o.history = h;
+    }
     o.names.faces = jo.value("faceNames", std::vector<std::string>{});
     if (jo.contains("drafting")) {
       DraftingComponent d;

@@ -21,6 +21,7 @@ add_library(akriti_core
   src/hole_commands.cpp
   src/clipping.cpp
   src/clipping_commands.cpp
+  src/history.cpp
   src/materials.cpp
   src/tessellate.cpp
   src/commands.cpp
