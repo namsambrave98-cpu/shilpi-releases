@@ -93,6 +93,18 @@ struct FilletResult {
 FilletResult filletSrf(const TopoDS_Shape& a, const Vec3& keepA, const TopoDS_Shape& b, const Vec3& keepB, double radius,
                        bool chamfer = false);
 
+// ---- third set
+// Fin: a strip standing out from a surface along a curve on it, along the surface normals.
+TopoDS_Shape fin(const TopoDS_Shape& curve, const TopoDS_Shape& surface, double distance);
+// Ribbon: a flat strip between a planar curve and its offset in the given plane normal's plane.
+TopoDS_Shape ribbon(const TopoDS_Shape& curve, const Vec3& planeNormal, double distance);
+// ChangeDegree: exact when raising; an approximation when lowering.
+TopoDS_Shape changeDegree(const TopoDS_Shape& s, int degree);
+// InsertKnot: a knot at the curve point nearest p (the shape does not change).
+TopoDS_Shape insertKnot(const TopoDS_Shape& curve, const Vec3& p);
+// InterpCrvOnSrf: a smooth curve through points, lying on the surface.
+TopoDS_Shape interpCrvOnSrf(const TopoDS_Shape& surface, const std::vector<Vec3>& points);
+
 // ---- control points (Rhino's PointsOn editing)
 // The control points of a one-edge curve or a one-face surface, as NURBS. For a surface they run U-major:
 // index = i * vCount + j. uCount / vCount are 0 for a curve.

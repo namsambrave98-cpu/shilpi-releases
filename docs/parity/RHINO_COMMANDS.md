@@ -4,11 +4,11 @@ Build order for matching Rhino. Names come from McNeel's public Rhino 8 command 
 
 Status: **has** means Akriti has a command of that name (or a Rhino alias). **partial** means a related Akriti command covers part of it. **lacks** means nothing yet. The last column says how the Akriti command was checked: by hand with the mouse in the running app, run in the app from its command line, by an automated test, or not yet tried. A "has" is not a claim that every Rhino option is there.
 
-Totals: 1012 Rhino commands listed. has 113, partial 13, lacks 886.
+Totals: 1012 Rhino commands listed. has 118, partial 13, lacks 881.
 
 | Priority | has | partial | lacks |
 |---|---|---|---|
-| P1 surfaces | 48 | 0 | 50 |
+| P1 surfaces | 53 | 0 | 45 |
 | P2 modelling | 49 | 1 | 36 |
 | P3 later | 16 | 12 | 800 |
 
@@ -20,7 +20,7 @@ Totals: 1012 Rhino commands listed. has 113, partial 13, lacks 886.
 | Bridge | P1 surfaces | lacks |  |  |
 | Cap | P1 surfaces | has | not yet tried |  |
 | ChamferSrf | P1 surfaces | has | automated test |  |
-| ChangeDegree | P1 surfaces | lacks |  |  |
+| ChangeDegree | P1 surfaces | has | automated test |  |
 | ConnectSrf | P1 surfaces | lacks |  |  |
 | Contour | P1 surfaces | has | run in the app |  |
 | CreateUVCrv | P1 surfaces | lacks |  |  |
@@ -51,7 +51,7 @@ Totals: 1012 Rhino commands listed. has 113, partial 13, lacks 886.
 | FilletSrf | P1 surfaces | has | automated test |  |
 | FilletSrfCrv | P1 surfaces | lacks |  |  |
 | FilletSrfToRail | P1 surfaces | lacks |  |  |
-| Fin | P1 surfaces | lacks |  |  |
+| Fin | P1 surfaces | has | tested in app by hand |  |
 | FitCurveToSurface | P1 surfaces | lacks |  |  |
 | FitSrf | P1 surfaces | lacks |  |  |
 | FlattenSrf | P1 surfaces | lacks |  |  |
@@ -59,8 +59,8 @@ Totals: 1012 Rhino commands listed. has 113, partial 13, lacks 886.
 | FlowAlongSrf | P1 surfaces | lacks |  |  |
 | Heightfield | P1 surfaces | lacks |  |  |
 | InsertEdge | P1 surfaces | lacks |  |  |
-| InsertKnot | P1 surfaces | lacks |  |  |
-| InterpCrvOnSrf | P1 surfaces | lacks |  |  |
+| InsertKnot | P1 surfaces | has | automated test |  |
+| InterpCrvOnSrf | P1 surfaces | has | automated test |  |
 | Intersect | P1 surfaces | has | tested in app by hand |  |
 | IntersectTwoSets | P1 surfaces | has | not yet tried |  |
 | Join | P1 surfaces | has | not yet tried |  |
@@ -92,7 +92,7 @@ Totals: 1012 Rhino commands listed. has 113, partial 13, lacks 886.
 | Reparameterize | P1 surfaces | lacks |  |  |
 | ReplaceEdge | P1 surfaces | lacks |  |  |
 | Revolve | P1 surfaces | has | not yet tried |  |
-| Ribbon | P1 surfaces | lacks |  |  |
+| Ribbon | P1 surfaces | has | automated test |  |
 | Section | P1 surfaces | has | not yet tried |  |
 | SetSurfaceTangent | P1 surfaces | lacks |  |  |
 | ShowEdges | P1 surfaces | lacks |  |  |

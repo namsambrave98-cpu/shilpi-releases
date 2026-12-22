@@ -1121,6 +1121,39 @@ void registerBuiltinCommands(CommandRegistry& r) {
                         std::pair{"EMap", "Environment map analysis in shaded views"}, std::pair{"EMapOff", "Turn the environment map off"},
                         std::pair{"SetDisplayMode", "Wireframe, Shaded or Rendered for the active view"}})
       add(r, {n, {}, h, "Analysis", Persona::All, {}, [](CommandContext&) { throw GeometryError("this works in the app's viewports"); }});
+    add(r, {"Fin", {}, "A strip standing out from a surface along a curve on it", "Surfaces", Persona::All,
+            {crv("Curve on the surface", 1, false), srfIn("Surface", false), num("Height", "20")},
+            [fresh](CommandContext& c) { c.addResult(fresh(srf::fin(c.shapes(0)[0], c.shapes(1)[0], c.number(2)), "fin")); }});
+    add(r, {"Ribbon", {}, "A flat strip from a curve and its offset", "Surfaces", Persona::All,
+            {crv("Curve", 1, false), num("Offset distance", "20")},
+            [fresh](CommandContext& c) {
+              c.addResult(fresh(srf::ribbon(c.shapes(0)[0], c.cplane().normal(), c.number(1)), "ribbon"));
+            }});
+    add(r, {"ChangeDegree", {}, "Change the degree of curves or surfaces", "Surfaces", Persona::All,
+            {objs("Curves or surfaces", [](const Object& o) { return o.kind() == GeomKind::Curve || o.kind() == GeomKind::Surface; }),
+             num("New degree", "3")},
+            [](CommandContext& c) {
+              for (auto id : c.objects(0)) {
+                Object o = *c.doc().get(id);
+                o.shape = srf::changeDegree(o.shape, c.integer(1));
+                o.names = nameFresh(o.shape, nextTag("degree"));
+                c.doc().replace(id, o);
+                c.created.push_back(id);
+              }
+            }});
+    add(r, {"InsertKnot", {}, "Add a knot to a curve at a point (the shape stays the same)", "Surfaces", Persona::All,
+            {objs("Curve", isCurve, 1, false), pt("Point on the curve for the knot")},
+            [](CommandContext& c) {
+              ObjectId id = c.object(0);
+              Object o = *c.doc().get(id);
+              o.shape = srf::insertKnot(o.shape, c.point(1));
+              o.names = {};
+              c.doc().replace(id, o);
+              c.created.push_back(id);
+            }});
+    add(r, {"InterpCrvOnSrf", {}, "A smooth curve through points, lying on a surface", "Surfaces", Persona::All,
+            {srfIn("Surface", false), pts("Points on the surface", 2)},
+            [](CommandContext& c) { c.addResult({srf::interpCrvOnSrf(c.shapes(0)[0], c.points(1)), {}}); }});
     add(r, {"Contour", {}, "Section curves through objects at even spacing", "Surfaces", Persona::All,
             {objs("Objects to contour"), pt("Contour plane base point"), pt("Direction perpendicular to the planes"),
              num("Distance between contours", "10")},
