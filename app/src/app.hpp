@@ -133,9 +133,22 @@ class App {
 
  private:
   // layout
+  // the frame round the views (shell.cpp)
   void menuBar();
-  void personaBar(float y, float h);
-  void toolPalette(const ImVec2& pos, const ImVec2& size);
+  void toolbars(const ImVec2& pos, const ImVec2& size);
+  float toolbarHeight() const;
+  void sideBar(const ImVec2& pos, const ImVec2& size);
+  float sideBarWidth() const;
+  void viewportTabs(const ImVec2& pos, const ImVec2& size);
+  void viewportTitle(ViewPanel& v, int index, ImVec2 p0);
+  void drawAxisIcon(const ViewPanel& v, ImDrawList* dl, ImVec2 corner) const;
+  void snapBar(const ImVec2& pos, const ImVec2& size);
+  void displayPanel();
+  void viewsPanel();
+  void applyTheme(bool light);
+  bool menuCommand(const char* label, const char* command, bool on = false, bool enabled = true);
+  void toolButton(const char* left, const char* right, float size);
+  std::string shortcutFor(const std::string& command);
   void sidePanel(const ImVec2& pos, const ImVec2& size);
   void commandArea(const ImVec2& pos, const ImVec2& size);
   void statusBar(const ImVec2& pos, const ImVec2& size);
@@ -340,6 +353,18 @@ class App {
   std::vector<render::OverlayLine> directionOverlay(const ViewPanel& v);  // ShowDir, ShowEnds
   std::set<ObjectId> showDir_, showEnds_;
   bool leftBar_ = true, rightBar_ = true;
+  bool snapBar_ = true;                               // Osnap and selection filter strip
+  bool snapBarFilter_ = false;                        // it shows the filter instead of the snaps
+  bool lightTheme_ = true;
+  bool worldCoords_ = false;                          // status bar: world instead of construction plane
+  int infoPane_ = 0;
+  int toolTab_ = 0;
+  double cmdRows_ = 3;                                // lines of history above the command prompt
+  double rightWidth_ = 300;
+  const SnapSettings* soloSaved() const { return solo_ ? &soloKeep_ : nullptr; }
+  bool SnapSettings::*solo_ = nullptr;                // right-clicked snap: used alone until right-clicked again
+  SnapSettings soloKeep_;
+  std::string flyout_;                                // the open sidebar flyout
   bool snapOccluded_ = false;                         // SnapToOccluded: snap to points behind surfaces too              // ToggleLeftSidebar, ToggleRightSidebar
   std::set<ObjectId> curvatureOn_;                    // CurvatureGraph
   bool showNaked_ = false;                            // ShowEdges
