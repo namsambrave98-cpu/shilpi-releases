@@ -11,6 +11,7 @@ add_library(akriti_core
   src/sheets.cpp
   src/bim.cpp
   src/surfaces.cpp
+  src/materials.cpp
   src/tessellate.cpp
   src/commands.cpp
   src/builtin_commands.cpp

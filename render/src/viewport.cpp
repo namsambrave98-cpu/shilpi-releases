@@ -2,6 +2,8 @@
 
 #include "shaders.hpp"
 
+#include <akriti/materials.hpp>
+
 #include <wgpu.h>
 
 #include <algorithm>
@@ -25,12 +27,15 @@ struct FrameUniform {
   float viewProj[16];
   float viewDir[4];
   float params[4];
+  float target[4];  // camera target in model mm: shaders add it back for world-fixed textures
 };
 struct ObjectUniform {
   float offset[4];
   float color[4];
   float edgeColor[4];
   std::uint32_t ids[4];
+  float color2[4];  // Rendered: pattern colour
+  float mat[4];     // Rendered: metallic, roughness, pattern, pattern size (mm)
 };
 static_assert(sizeof(ObjectUniform) <= kObjStride);
 
@@ -250,7 +255,7 @@ void ViewportRenderer::createPipelines() {
     frameGroup_ = wgpuDeviceCreateBindGroup(dev, &bd);
   }
 
-  for (auto* p : {&meshPipe_, &meshXrayPipe_, &edgePipe_, &overlayPipe_, &overlayTopPipe_, &meshPickPipe_, &edgePickPipe_})
+  for (auto* p : {&meshRenderPipe_, &meshGlassPipe_, &meshPipe_, &meshXrayPipe_, &edgePipe_, &overlayPipe_, &overlayTopPipe_, &meshPickPipe_, &edgePickPipe_})
     releaseIf(*p, wgpuRenderPipelineRelease);
 
   WGPUShaderModule sm = gpu_.shader(shaders::kViewport, "viewport shaders");
@@ -328,6 +333,10 @@ void ViewportRenderer::createPipelines() {
   // Faces sit slightly behind edges so edges draw cleanly on top.
   meshPipe_ = make("vs_mesh", "fs_mesh", meshVbl, WGPUPrimitiveTopology_TriangleList, kColorFormat, s, true,
                    WGPUCompareFunction_Greater, 2, false);
+  meshRenderPipe_ = make("vs_mesh", "fs_render", meshVbl, WGPUPrimitiveTopology_TriangleList, kColorFormat, s, true,
+                         WGPUCompareFunction_Greater, 2, false);
+  meshGlassPipe_ = make("vs_mesh", "fs_render", meshVbl, WGPUPrimitiveTopology_TriangleList, kColorFormat, s, false,
+                        WGPUCompareFunction_Greater, 2, true);
   meshXrayPipe_ = make("vs_mesh", "fs_mesh", meshVbl, WGPUPrimitiveTopology_TriangleList, kColorFormat, s, false,
                        WGPUCompareFunction_Greater, 2, true);
   edgePipe_ = make("vs_edge", "fs_edge", edgeVbl, WGPUPrimitiveTopology_LineList, kColorFormat, s, true,
@@ -400,6 +409,7 @@ void ViewportRenderer::writeObjectUniforms(const Document& doc, const Camera& ca
                                            std::vector<ObjectId>& order) {
   order.clear();
   slotToId_.clear();
+  glass_.clear();
   std::vector<std::uint8_t> data;
   for (auto& [id, entry] : cache_.entries()) {
     auto o = doc.get(id);
@@ -418,6 +428,23 @@ void ViewportRenderer::writeObjectUniforms(const Document& doc, const Camera& ca
     if (sel) face = Color{std::uint8_t((face.r + opt.selection.r) / 2), std::uint8_t((face.g + opt.selection.g) / 2),
                           std::uint8_t((face.b + opt.selection.b) / 2)};
     setColor(u.color, face, opt.xray ? 0.35f : 1.0f);
+    bool isGlass = false;
+    if (opt.rendered && !curveLike) {
+      if (const RenderMaterial* m = materialOf(*o)) {
+        Color b = m->base;
+        if (sel) b = Color{std::uint8_t((b.r + opt.selection.r) / 2), std::uint8_t((b.g + opt.selection.g) / 2),
+                           std::uint8_t((b.b + opt.selection.b) / 2)};
+        setColor(u.color, b, m->opacity);
+        setColor(u.color2, m->second, 1.0f);
+        u.mat[0] = m->metallic, u.mat[1] = m->roughness, u.mat[2] = float(int(m->pattern)), u.mat[3] = m->scale;
+        isGlass = m->opacity < 0.99f;
+      } else {
+        // No material: the display colour as a satin paint.
+        setColor(u.color2, face, 1.0f);
+        u.mat[0] = 0, u.mat[1] = 0.5f, u.mat[2] = 0, u.mat[3] = 100;
+      }
+    }
+    glass_.push_back(isGlass);
     Color ec = sel ? opt.selection : (curveLike ? c : opt.edgeColor);
     setColor(u.edgeColor, ec, 1.0f);
     u.ids[0] = std::uint32_t(slotToId_.size());
@@ -452,15 +479,25 @@ void ViewportRenderer::drawScene(WGPURenderPassEncoder pass, const std::vector<O
     std::uint32_t off = std::uint32_t(slot * kObjStride);
     wgpuRenderPassEncoderSetBindGroup(pass, 1, objectGroup_, 1, &off);
   };
-  if (opt.shaded || pick) {
-    wgpuRenderPassEncoderSetPipeline(pass, pick ? meshPickPipe_ : (opt.xray ? meshXrayPipe_ : meshPipe_));
+  auto drawFaces = [&](bool glassPass) {
     for (std::size_t i = 0; i < order.size(); ++i) {
       const auto& e = entries.at(order[i]);
       if (!e.indexCount) continue;
+      bool g = !pick && opt.rendered && i < glass_.size() && glass_[i];
+      if (g != glassPass) continue;
       bindObject(i);
       wgpuRenderPassEncoderSetVertexBuffer(pass, 0, e.vertices, 0, WGPU_WHOLE_SIZE);
       wgpuRenderPassEncoderSetIndexBuffer(pass, e.indices, WGPUIndexFormat_Uint32, 0, WGPU_WHOLE_SIZE);
       wgpuRenderPassEncoderDrawIndexed(pass, e.indexCount, 1, 0, 0, 0);
+    }
+  };
+  if (opt.shaded || opt.rendered || pick) {
+    bool rend = opt.rendered && !pick && !opt.xray;
+    wgpuRenderPassEncoderSetPipeline(pass, pick ? meshPickPipe_ : rend ? meshRenderPipe_ : (opt.xray ? meshXrayPipe_ : meshPipe_));
+    drawFaces(false);
+    if (rend) {
+      wgpuRenderPassEncoderSetPipeline(pass, meshGlassPipe_);
+      drawFaces(true);
     }
   }
   wgpuRenderPassEncoderSetPipeline(pass, pick ? edgePickPipe_ : edgePipe_);
@@ -468,7 +505,7 @@ void ViewportRenderer::drawScene(WGPURenderPassEncoder pass, const std::vector<O
     const auto& e = entries.at(order[i]);
     if (!e.edgeVertexCount) continue;
     // Surface edges can be hidden; curves are always drawn.
-    if (!pick && !opt.edges && e.indexCount) continue;
+    if (!pick && (!opt.edges || opt.rendered) && e.indexCount) continue;  // Rendered hides surface edges, as Rhino does
     bindObject(i);
     wgpuRenderPassEncoderSetVertexBuffer(pass, 0, e.edges, 0, WGPU_WHOLE_SIZE);
     wgpuRenderPassEncoderDraw(pass, e.edgeVertexCount, 1, 0, 0);
@@ -529,6 +566,8 @@ void ViewportRenderer::render(const Document& doc, const Camera& cam, const Disp
   std::memcpy(fu.viewProj, vp.data(), sizeof fu.viewProj);
   Vec3 f = cam.forward();
   fu.viewDir[0] = float(f.x), fu.viewDir[1] = float(f.y), fu.viewDir[2] = float(f.z);
+  fu.target[0] = float(cam.target.x), fu.target[1] = float(cam.target.y), fu.target[2] = float(cam.target.z);
+  fu.params[1] = opt.rendered ? 1.0f : 0.0f;
   wgpuQueueWriteBuffer(gpu_.queue(), frameBuf_, 0, &fu, sizeof fu);
 
   std::vector<ObjectId> order;
@@ -569,6 +608,7 @@ void ViewportRenderer::render(const Document& doc, const Camera& cam, const Disp
   ca.loadOp = WGPULoadOp_Clear;
   ca.storeOp = msaa_ > 1 ? WGPUStoreOp_Discard : WGPUStoreOp_Store;
   ca.clearValue = {opt.background[0], opt.background[1], opt.background[2], opt.background[3]};
+  if (opt.rendered) ca.clearValue = {0.80, 0.84, 0.88, 1.0};  // soft sky
   WGPURenderPassDepthStencilAttachment da = WGPU_RENDER_PASS_DEPTH_STENCIL_ATTACHMENT_INIT;
   da.view = depthView_;
   da.depthLoadOp = WGPULoadOp_Clear;

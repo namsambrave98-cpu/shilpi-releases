@@ -3,6 +3,7 @@
 #include "file_dialog.hpp"
 
 #include <akriti/geometry.hpp>
+#include <akriti/materials.hpp>
 #include <akriti/io.hpp>
 #include <akriti/sheets.hpp>
 #include <akriti/version.hpp>
@@ -235,7 +236,7 @@ void App::runCommandLine(const std::string& line) {
   if (session_.status() == CommandSession::Status::Collecting) {
     print(session_.prompt() + ": " + line);
     session_.feedText(line);
-  } else if (pointsCommand(line)) {
+  } else if (pointsCommand(line) || displayModeCommand(line)) {
     print("Command: " + line);
   } else {
     print("Command: " + line);
@@ -451,6 +452,7 @@ void App::menuBar() {
     if (ImGui::MenuItem("Four viewports", nullptr, maximized_ < 0)) maximized_ = maximized_ < 0 ? activeView_ : -1;
     auto& o = views_[activeView_].opt;
     ImGui::MenuItem("Shaded", "F4", &o.shaded);
+    ImGui::MenuItem("Rendered", nullptr, &o.rendered);
     ImGui::MenuItem("Edges", nullptr, &o.edges);
     ImGui::MenuItem("X-ray", nullptr, &o.xray);
     ImGui::MenuItem("Grid", "F7", &o.grid);
@@ -506,6 +508,8 @@ void App::personaBar(float y, float h) {
   // Quick toggles that apply to every persona.
   auto& o = views_[activeView_].opt;
   ImGui::Checkbox("Shaded", &o.shaded);
+  ImGui::SameLine();
+  ImGui::Checkbox("Rendered", &o.rendered);
   ImGui::SameLine();
   ImGui::Checkbox("X-ray", &o.xray);
   ImGui::SameLine();
@@ -682,6 +686,28 @@ void App::propertiesPanel() {
       Object m = *o;
       m.color = Color{std::uint8_t(c[0] * 255), std::uint8_t(c[1] * 255), std::uint8_t(c[2] * 255), 255};
       doc_.replace(id, m);
+    }
+  }
+  // Render material (shown in Rendered views)
+  if (o->kind() != GeomKind::Curve && o->kind() != GeomKind::Point && !o->annotation) {
+    const RenderMaterial* cur = materialOf(*o);
+    if (ImGui::BeginCombo("Material", cur ? cur->name.c_str() : "(display colour)")) {
+      if (ImGui::Selectable("(display colour)", !cur)) {
+        Object m = *o;
+        m.userText.erase(kMaterialKey);
+        doc_.replace(id, m);
+      }
+      std::string group;
+      for (auto& mat : materialLibrary()) {
+        if (mat.group != group) ImGui::SeparatorText((group = mat.group).c_str());
+        if (ImGui::Selectable(mat.name.c_str(), cur == &mat)) {
+          Object m = *o;
+          m.userText[kMaterialKey] = mat.name;
+          doc_.replace(id, m);
+          views_[activeView_].opt.rendered = true;
+        }
+      }
+      ImGui::EndCombo();
     }
   }
   ImGui::SeparatorText("Size");
@@ -1217,6 +1243,7 @@ void App::viewport(ViewPanel& v, int index) {
     if (ImGui::MenuItem("Zoom extents")) v.fitPending = true;
     if (ImGui::MenuItem(maximized_ < 0 ? "Maximise" : "Restore four views")) maximized_ = maximized_ < 0 ? index : -1;
     ImGui::MenuItem("Shaded", nullptr, &v.opt.shaded);
+    ImGui::MenuItem("Rendered", nullptr, &v.opt.rendered);
     ImGui::MenuItem("X-ray", nullptr, &v.opt.xray);
     ImGui::EndPopup();
   }

@@ -61,6 +61,21 @@ bool App::pointsCommand(const std::string& line) {
   return false;
 }
 
+bool App::displayModeCommand(const std::string& line) {
+  std::string l = lowerOf(line);
+  if (l.rfind("setdisplaymode", 0) != 0) return false;
+  auto& o = views_[activeView_].opt;
+  std::string mode = l.size() > 14 ? l.substr(15) : "";
+  if (mode.rfind("w", 0) == 0) o.shaded = false, o.rendered = false;
+  else if (mode.rfind("s", 0) == 0) o.shaded = true, o.rendered = false;
+  else if (mode.rfind("r", 0) == 0) o.shaded = true, o.rendered = true;
+  else {
+    print("SetDisplayMode Wireframe, Shaded or Rendered (for the active view)");
+    return true;
+  }
+  return true;
+}
+
 void App::pointsUpdate(ViewPanel& v, int index, ImVec2 p0, float scale, std::uint32_t pw, std::uint32_t ph,
                        bool hovered) {
   // Forget objects that are gone.

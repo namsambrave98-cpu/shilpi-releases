@@ -180,7 +180,8 @@ class App {
   CpDrag cpDrag_;
   bool cpHover_ = false;
   const CpCache* controlNet(ObjectId id);
-  bool pointsCommand(const std::string& line);  // true if the line was PointsOn / PointsOff
+  bool pointsCommand(const std::string& line);
+  bool displayModeCommand(const std::string& line);  // SetDisplayMode Wireframe|Shaded|Rendered  // true if the line was PointsOn / PointsOff
   void pointsUpdate(ViewPanel& v, int index, ImVec2 p0, float scale, std::uint32_t pw, std::uint32_t ph, bool hovered);
   void pointsDraw(const ViewPanel& v, int index, ImDrawList* dl, ImVec2 p0, float scale, std::uint32_t pw,
                   std::uint32_t ph);

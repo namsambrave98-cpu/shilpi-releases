@@ -8,6 +8,7 @@
 #include <akriti/io.hpp>
 #include <akriti/sheets.hpp>
 #include <akriti/surfaces.hpp>
+#include <akriti/materials.hpp>
 
 #include "occt_util.hpp"
 
@@ -1071,6 +1072,33 @@ void registerBuiltinCommands(CommandRegistry& r) {
             [](CommandContext&) { throw GeometryError("PointsOn works in the app's viewports"); }});
     add(r, {"PointsOff", {}, "Hide control points (F11)", "Surfaces", Persona::All, {},
             [](CommandContext&) { throw GeometryError("PointsOff works in the app's viewports"); }});
+    add(r, {"AssignMaterial", {"RenderMaterial"}, "Give objects a render material (see Materials for the list)", "Render",
+            Persona::All, {objs("Objects"), text("Material", "Teak wood")},
+            [](CommandContext& c) {
+              auto* m = findMaterial(c.text(1));
+              if (!m) throw GeometryError("no material called \"" + c.text(1) + "\"; type Materials to see the list");
+              for (auto id : c.objects(0)) {
+                Object o = *c.doc().get(id);
+                o.userText[kMaterialKey] = m->name;
+                c.doc().replace(id, o);
+              }
+              c.print("Material " + m->name + " on " + std::to_string(c.objects(0).size()) + " object(s)");
+            }});
+    add(r, {"Materials", {}, "List the built-in render materials", "Render", Persona::All, {},
+            [](CommandContext& c) {
+              std::string group, line;
+              for (auto& m : materialLibrary()) {
+                if (m.group != group) {
+                  if (!line.empty()) c.print(line);
+                  group = m.group;
+                  line = group + ": ";
+                } else {
+                  line += ", ";
+                }
+                line += m.name;
+              }
+              if (!line.empty()) c.print(line);
+            }});
     add(r, {"Contour", {}, "Section curves through objects at even spacing", "Surfaces", Persona::All,
             {objs("Objects to contour"), pt("Contour plane base point"), pt("Direction perpendicular to the planes"),
              num("Distance between contours", "10")},

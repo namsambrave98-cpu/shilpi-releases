@@ -24,6 +24,7 @@ struct DisplayOptions {
   bool grid = true;
   bool axes = true;
   bool xray = false;                 // see-through faces
+  bool rendered = false;             // Rendered mode: materials, textures, sun and sky lighting
   std::array<float, 4> background{0.78f, 0.79f, 0.80f, 1.0f};
   Color selection{240, 170, 20};
   Color edgeColor{20, 20, 24};
@@ -124,6 +125,8 @@ class ViewportRenderer {
 
   WGPUBindGroupLayout frameLayout_ = nullptr, objectLayout_ = nullptr;
   WGPUPipelineLayout pipelineLayout_ = nullptr;
+  WGPURenderPipeline meshRenderPipe_ = nullptr, meshGlassPipe_ = nullptr;
+  std::vector<bool> glass_;  // per draw slot: drawn after the opaque faces with blending
   WGPURenderPipeline meshPipe_ = nullptr, meshXrayPipe_ = nullptr, edgePipe_ = nullptr, overlayPipe_ = nullptr,
                      overlayTopPipe_ = nullptr, meshPickPipe_ = nullptr, edgePickPipe_ = nullptr;
   WGPUBuffer frameBuf_ = nullptr, objectBuf_ = nullptr, overlayBuf_ = nullptr;
