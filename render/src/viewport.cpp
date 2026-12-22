@@ -658,7 +658,7 @@ void ViewportRenderer::writeObjectUniforms(const Document& doc, const Camera& ca
   auto lineColor = [&](const Object& o) {
     auto* k = look(o);
     Color c = o.color ? *o.color : k ? k->color : Color{};
-    if (opt.printDisplay && !o.plot.printColorByDisplay) c = o.plot.printColor ? *o.plot.printColor : k ? k->printColor : Color{0, 0, 0};
+    if (opt.printDisplay && !opt.displayColors && !o.plot.printColorByDisplay) c = o.plot.printColor ? *o.plot.printColor : k ? k->printColor : Color{0, 0, 0};
     if (opt.printDisplay && opt.grayscale) {
       std::uint8_t g = std::uint8_t(0.299 * c.r + 0.587 * c.g + 0.114 * c.b);
       c = Color{g, g, g};
@@ -964,7 +964,7 @@ void ViewportRenderer::gridLines(const Camera& cam, const DisplayOptions& opt, s
   double ext = minor * count;
   // Clip each line to the view volume on the CPU (Liang-Barsky in clip space).
   // Long grid lines that leave the screen far to the side upset some drivers.
-  const Mat4 vp = cam.viewProjection(double(w_) / std::max<std::uint32_t>(h_, 1));
+  const Mat4 vp = cam.viewProjection(wholeAspect(cam, w_, h_));
   auto push = [&](Vec3 a, Vec3 b, float r, float g, float bl, float al) {
     if (!clipToView(vp, cam.target, a, b)) return;
     for (const Vec3* p : {&a, &b}) {
@@ -1081,7 +1081,7 @@ void ViewportRenderer::render(const Document& doc, const Camera& cam, const Disp
     auto o = doc.get(id);
     if (!o || !doc.isVisible(*o, opt.view)) continue;
     if (opt.printDisplay && doc.printWidth(*o, opt.view) < 0) continue;
-    Color c = doc.selection().count(id) ? opt.selection : opt.printDisplay ? doc.printColor(*o, opt.view) : doc.displayColor(*o, opt.view);
+    Color c = doc.selection().count(id) ? opt.selection : opt.printDisplay && !opt.displayColors ? doc.printColor(*o, opt.view) : doc.displayColor(*o, opt.view);
     Vec3 r = cam.right() * (4 * px), u = cam.up() * (4 * px);
     for (auto& p : e.mesh->vertices) pushTop(p - r - u, p + r + u, c), pushTop(p - r + u, p + r - u, c);
   }

@@ -3,6 +3,7 @@ add_library(akriti_render
   src/gpu.cpp
   src/camera.cpp
   src/viewport.cpp
+  src/detail.cpp
   src/offscreen.cpp)
 add_library(akriti::render ALIAS akriti_render)
 target_include_directories(akriti_render PUBLIC

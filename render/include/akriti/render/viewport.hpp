@@ -36,6 +36,7 @@ struct DisplayOptions {
   bool hiddenLine = false;           // faces in the background colour, so only edges in front show
   bool hiddenDashed = false;         // with hiddenLine: edges behind faces are drawn dashed
   bool printDisplay = false;         // print colours and widths instead of display ones
+  bool displayColors = false;        // print display with display colours: widths only
   float pixelsPerMm = 8;             // print display: pixels for one mm of pen
   bool linetypes = true;             // draw dashes
   double patternScale = 1;           // model mm for one mm of linetype pattern
