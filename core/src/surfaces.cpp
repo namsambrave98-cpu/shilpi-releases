@@ -73,6 +73,14 @@
 #include <GeomPlate_PointConstraint.hxx>
 #include <Geom_BSplineCurve.hxx>
 #include <Geom_BSplineSurface.hxx>
+#include <ShapeFix_Edge.hxx>
+#include <GeomAPI_ProjectPointOnSurf.hxx>
+#include <GC_MakeArcOfCircle.hxx>
+#include <TColStd_HArray1OfReal.hxx>
+#include <Poly_Triangulation.hxx>
+#include <BRepMesh_IncrementalMesh.hxx>
+#include <BRepBuilderAPI_MakePolygon.hxx>
+#include <BRepTopAdaptor_FClass2d.hxx>
 #include <BRepBuilderAPI_NurbsConvert.hxx>
 #include <TopoDS_Vertex.hxx>
 #include <TopoDS_Shell.hxx>
@@ -118,6 +126,11 @@
 #include <gp_Trsf.hxx>
 
 #include <algorithm>
+#include <cstdlib>
+#include <cstdio>
+#include <array>
+#include <set>
+#include <map>
 #include <memory>
 #include <cmath>
 
@@ -2060,6 +2073,710 @@ std::vector<SurfaceFrame> frameGrid(const TopoDS_Shape& surface, int uCount, int
   return out;
 }
 
+
+
+// ---------------------------------------------------------------- sixth set
+std::vector<TopoDS_Shape> silhouette(const TopoDS_Shape& shape, const Vec3& viewDirection) {
+  Vec3 d = viewDirection.normalized();
+  require(d.length() > 0.5, "the view direction is missing");
+  gp_Vec dv(d.x, d.y, d.z);
+  std::vector<TopoDS_Shape> out;
+  auto facing = [&](const TopoDS_Face& f, double u, double v) {
+    Handle(Geom_Surface) g = BRep_Tool::Surface(f);
+    gp_Pnt p;
+    gp_Vec du, dvv;
+    g->D1(u, v, p, du, dvv);
+    gp_Vec n = du.Crossed(dvv);
+    if (n.Magnitude() < 1e-14) return 0.0;
+    n.Normalize();
+    if (f.Orientation() == TopAbs_REVERSED) n.Reverse();
+    return -n.Dot(dv);  // > 0 where the face looks back at the viewer
+  };
+  // 1. Smooth outlines inside faces: where the normal turns side-on (marching squares on n . d = 0).
+  const int M = 96;
+  for (TopExp_Explorer e(shape, TopAbs_FACE); e.More(); e.Next()) {
+    TopoDS_Face f = TopoDS::Face(e.Current());
+    Handle(Geom_Surface) g = BRep_Tool::Surface(f);
+    double u0, u1, v0, v1;
+    BRepTools::UVBounds(f, u0, u1, v0, v1);
+    std::vector<double> val((M + 1) * (M + 1));
+    double big = 0;
+    auto U = [&](int i) { return u0 + (u1 - u0) * i / M; };
+    auto V = [&](int j) { return v0 + (v1 - v0) * j / M; };
+    for (int i = 0; i <= M; ++i)
+      for (int j = 0; j <= M; ++j) {
+        double x = facing(f, U(i), V(j));
+        val[i * (M + 1) + j] = x;
+        big = std::max(big, std::abs(x));
+      }
+    if (big < 1e-6) continue;  // seen exactly side-on everywhere (a wall in plan): its edges carry the outline
+    auto at = [&](int i, int j) { return val[i * (M + 1) + j]; };
+    // Crossing points live on grid edges; key: 2 * (i * (M + 1) + j) + (0 along u, 1 along v).
+    std::map<long, gp_Pnt2d> pts;
+    std::map<long, std::vector<long>> adj;
+    auto cross = [&](int i, int j, bool alongV) -> long {
+      int i2 = alongV ? i : i + 1, j2 = alongV ? j + 1 : j;
+      double a = at(i, j), b = at(i2, j2);
+      if ((a > 0) == (b > 0)) return -1;
+      double t = a / (a - b);
+      long key = 2L * (i * (M + 1) + j) + (alongV ? 1 : 0);
+      pts[key] = gp_Pnt2d(U(i) + (U(i2) - U(i)) * t, V(j) + (V(j2) - V(j)) * t);
+      return key;
+    };
+    for (int i = 0; i < M; ++i)
+      for (int j = 0; j < M; ++j) {
+        long k[4] = {cross(i, j, false), cross(i + 1, j, true), cross(i, j + 1, false), cross(i, j, true)};
+        std::vector<long> hit;
+        for (long x : k)
+          if (x >= 0) hit.push_back(x);
+        if (hit.size() == 2) {
+          adj[hit[0]].push_back(hit[1]);
+          adj[hit[1]].push_back(hit[0]);
+        } else if (hit.size() == 4) {  // saddle: pair up by the cell centre's sign
+          bool c = (at(i, j) + at(i + 1, j) + at(i, j + 1) + at(i + 1, j + 1)) > 0;
+          long a0 = c ? k[0] : k[0], a1 = c ? k[1] : k[3], b0 = c ? k[2] : k[2], b1 = c ? k[3] : k[1];
+          adj[a0].push_back(a1), adj[a1].push_back(a0), adj[b0].push_back(b1), adj[b1].push_back(b0);
+        }
+      }
+    BRepTopAdaptor_FClass2d inside(f, 1e-7);
+    std::set<long> used;
+    for (auto& [start, nb] : adj) {
+      if (used.count(start)) continue;
+      // walk from an end if the chain is open
+      long s0 = start;
+      {
+        std::set<long> seen{start};
+        long prev = -1, cur = start;
+        while (true) {
+          auto& n = adj[cur];
+          long next = -1;
+          for (long x : n)
+            if (x != prev && !seen.count(x)) next = x;
+          if (n.size() < 2 || next < 0) break;
+          prev = cur, cur = next, seen.insert(cur);
+        }
+        if (adj[cur].size() < 2) s0 = cur;
+      }
+      std::vector<gp_Pnt> chain;
+      long prev = -1, cur = s0;
+      while (cur >= 0 && !used.count(cur)) {
+        used.insert(cur);
+        gp_Pnt2d q = pts[cur];
+        if (inside.Perform(q) != TopAbs_OUT) chain.push_back(g->Value(q.X(), q.Y()));
+        else if (chain.size() >= 2) {
+          // leaving the trimmed face: close this piece
+          break;
+        }
+        long next = -1;
+        for (long x : adj[cur])
+          if (x != prev && !used.count(x)) next = x;
+        prev = cur, cur = next;
+      }
+      if (chain.size() < 2) continue;
+      TColgp_Array1OfPnt arr(1, int(chain.size()));
+      for (std::size_t i = 0; i < chain.size(); ++i) arr.SetValue(int(i) + 1, chain[i]);
+      if (chain.size() >= 4) {
+        GeomAPI_PointsToBSpline fit(arr, 3, 8, GeomAbs_C2, 1e-3);
+        if (fit.IsDone()) {
+          out.push_back(BRepBuilderAPI_MakeEdge(fit.Curve()).Edge());
+          continue;
+        }
+      }
+      BRepBuilderAPI_MakePolygon poly;
+      for (auto& q : chain) poly.Add(q);
+      if (poly.IsDone()) out.push_back(poly.Wire());
+    }
+  }
+  // 2. Creased outlines: edges between a face turned towards the viewer and one that isn't, and open edges.
+  TopTools_IndexedDataMapOfShapeListOfShape map;
+  TopExp::MapShapesAndAncestors(shape, TopAbs_EDGE, TopAbs_FACE, map);
+  for (int i = 1; i <= map.Extent(); ++i) {
+    TopoDS_Edge ed = TopoDS::Edge(map.FindKey(i));
+    if (BRep_Tool::Degenerated(ed)) continue;
+    const auto& faces = map(i);
+    BRepAdaptor_Curve c(ed);
+    gp_Pnt mid = c.Value(0.5 * (c.FirstParameter() + c.LastParameter()));
+    auto facingAt = [&](const TopoDS_Face& f) {
+      ShapeAnalysis_Surface sas(BRep_Tool::Surface(f));
+      gp_Pnt2d uv = sas.ValueOfUV(mid, 1e-7);
+      return facing(f, uv.X(), uv.Y());
+    };
+    if (faces.Extent() == 1) {
+      out.push_back(ed);
+    } else if (faces.Extent() == 2 && !faces.First().IsSame(faces.Last())) {
+      double a = facingAt(TopoDS::Face(faces.First())), b = facingAt(TopoDS::Face(faces.Last()));
+      if ((a > 1e-6) != (b > 1e-6)) out.push_back(ed);
+    }
+  }
+  return out;
+}
+
+TopoDS_Shape connectSrf(const TopoDS_Shape& a, const Vec3& nearEdgeA, const TopoDS_Shape& b, const Vec3& nearEdgeB,
+                        TopoDS_Shape& bOut) {
+  Bnd_Box box;
+  BRepBndLib::Add(a, box);
+  BRepBndLib::Add(b, box);
+  double L = std::sqrt(box.SquareExtent());
+  auto middle = [](const TopoDS_Shape& s) {
+    TopoDS_Face f = firstFace(s);
+    double u0, u1, v0, v1;
+    BRepTools::UVBounds(f, u0, u1, v0, v1);
+    return toVec(BRep_Tool::Surface(f)->Value(0.5 * (u0 + u1), 0.5 * (v0 + v1)));
+  };
+  Vec3 ma = middle(a), mb = middle(b);
+  TopoDS_Shape ea = extendSrf(a, nearEdgeA, L), eb = extendSrf(b, nearEdgeB, L);
+  auto keep = [](const std::vector<TopoDS_Shape>& pieces, const Vec3& m) {
+    TopoDS_Shape best;
+    double bd = 1e300;
+    TopoDS_Shape v = BRepBuilderAPI_MakeVertex(P(m)).Vertex();
+    for (auto& pc : pieces) {
+      BRepExtrema_DistShapeShape dd(pc, v);
+      if (dd.IsDone() && dd.Value() < bd) bd = dd.Value(), best = pc;
+    }
+    return best;
+  };
+  auto pa = splitSurface(ea, {eb}, {0, 0, 1});
+  auto pb = splitSurface(eb, {ea}, {0, 0, 1});
+  require(pa.size() >= 2 && pb.size() >= 2, "the extended surfaces don't cross; pick the edges that face each other");
+  bOut = keep(pb, mb);
+  return keep(pa, ma);
+}
+
+TopoDS_Shape devLoft(const TopoDS_Shape& rail1, const TopoDS_Shape& rail2, int rulings) {
+  require(rulings >= 3 && rulings <= 200, "use 3 to 200 rulings");
+  BRepAdaptor_CompCurve c1(toWire(rail1)), c2(toWire(rail2));
+  double a0 = c1.FirstParameter(), a1 = c1.LastParameter(), b0 = c2.FirstParameter(), b1 = c2.LastParameter();
+  // Point each rail the same way.
+  if (c1.Value(a0).Distance(c2.Value(b0)) + c1.Value(a1).Distance(c2.Value(b1)) >
+      c1.Value(a0).Distance(c2.Value(b1)) + c1.Value(a1).Distance(c2.Value(b0))) {
+    TopoDS_Shape r = rail2.Reversed();
+    return devLoft(rail1, BRepBuilderAPI_MakeWire(toWire(r)).Wire().Reversed(), rulings);
+  }
+  // A ruling p1-p2 is developable when the two rail tangents and the ruling lie in one plane.
+  auto f = [&](double t, double s) {
+    gp_Pnt p1, p2;
+    gp_Vec d1, d2;
+    c1.D1(t, p1, d1);
+    c2.D1(s, p2, d2);
+    return gp_Vec(p1, p2).Crossed(d1).Dot(d2);
+  };
+  double prevS = b0;
+  std::vector<gp_Pnt> q1, q2;
+  for (int i = 0; i < rulings; ++i) {
+    double frac = double(i) / (rulings - 1);
+    double t = a0 + (a1 - a0) * frac;
+    double guess = b0 + (b1 - b0) * frac;
+    double s = guess;
+    {
+      // Every ruling, the end ones too, goes where it is developable; like other modellers' DevLoft, the
+      // surface may then use only part of a rail.
+      const int K = 400;
+      double best = 1e300;
+      double fa = f(t, b0);
+      for (int k = 1; k <= K; ++k) {
+        double sa = b0 + (b1 - b0) * (k - 1) / K, sb = b0 + (b1 - b0) * k / K;
+        double fb = f(t, sb);
+        if ((fa > 0) != (fb > 0)) {
+          double lo = sa, hi = sb, flo = fa;
+          for (int it = 0; it < 40; ++it) {
+            double m = 0.5 * (lo + hi), fm = f(t, m);
+            if ((fm > 0) == (flo > 0)) lo = m, flo = fm;
+            else hi = m;
+          }
+          double root = 0.5 * (lo + hi);
+          // follow on from the last ruling: the nearest root ahead of it keeps the rulings from crossing
+          if (root >= prevS && root - prevS < best) best = root - prevS, s = root;
+        }
+        fa = fb;
+      }
+    }
+    s = std::max(s, prevS);
+    prevS = s;
+    q1.push_back(c1.Value(t));
+    q2.push_back(c2.Value(s));
+  }
+  // Two curves through the ruling ends with the same parameters, joined by straight lines between them.
+  int n = int(q1.size());
+  Handle(TColgp_HArray1OfPnt) h1 = new TColgp_HArray1OfPnt(1, n), h2 = new TColgp_HArray1OfPnt(1, n);
+  Handle(TColStd_HArray1OfReal) par = new TColStd_HArray1OfReal(1, n);
+  for (int i = 0; i < n; ++i) h1->SetValue(i + 1, q1[i]), h2->SetValue(i + 1, q2[i]), par->SetValue(i + 1, double(i) / (n - 1));
+  GeomAPI_Interpolate i1(h1, par, false, 1e-7), i2(h2, par, false, 1e-7);
+  i1.Perform();
+  i2.Perform();
+  require(i1.IsDone() && i2.IsDone(), "could not make the developable surface");
+  TopoDS_Edge e1 = BRepBuilderAPI_MakeEdge(i1.Curve()).Edge(), e2 = BRepBuilderAPI_MakeEdge(i2.Curve()).Edge();
+  TopoDS_Face face = BRepFill::Face(e1, e2);
+  require(!face.IsNull(), "could not make the developable surface");
+  return face;
+}
+
+TopoDS_Shape fitCurveToSurface(const TopoDS_Shape& curve, const TopoDS_Shape& surface) {
+  auto pulled = pull({curve}, surface);
+  require(!pulled.empty(), "the curve could not be fitted to the surface");
+  if (pulled.size() == 1) return pulled[0];
+  BRep_Builder b;
+  TopoDS_Compound c;
+  b.MakeCompound(c);
+  for (auto& x : pulled) b.Add(c, x);
+  return c;
+}
+
+TopoDS_Shape setSurfaceTangent(const TopoDS_Shape& surface, const TopoDS_Shape& edge, const Vec3& direction) {
+  TopoDS_Face f = firstFace(surface);
+  auto bs = faceNurbs(f);
+  require(!bs.IsNull(), "this surface has no control points");
+  double a0, a1, b0, b1, u0, u1, v0, v1;
+  bs->Bounds(a0, a1, b0, b1);
+  BRepTools::UVBounds(f, u0, u1, v0, v1);
+  double tol = 1e-6 * std::max(a1 - a0, b1 - b0);
+  require(std::abs(u0 - a0) < tol && std::abs(u1 - a1) < tol && std::abs(v0 - b0) < tol && std::abs(v1 - b1) < tol,
+          "use an untrimmed surface (Untrim or ShrinkTrimmedSrf first)");
+  BRepAdaptor_Curve c(TopoDS::Edge(edge));
+  gp_Pnt mid = c.Value(0.5 * (c.FirstParameter() + c.LastParameter()));
+  ShapeAnalysis_Surface sas(bs);
+  gp_Pnt2d uv = sas.ValueOfUV(mid, 1e-7);
+  double du0 = std::abs(uv.X() - a0), du1 = std::abs(uv.X() - a1), dv0 = std::abs(uv.Y() - b0), dv1 = std::abs(uv.Y() - b1);
+  double m = std::min({du0, du1, dv0, dv1});
+  Vec3 dir = direction.normalized();
+  require(dir.length() > 0.5, "give a direction");
+  int nu = bs->NbUPoles(), nv = bs->NbVPoles();
+  auto setRow = [&](bool alongU, int edgeIdx, int nextIdx) {
+    int count = alongU ? nv : nu;
+    // keep the side the surface runs to
+    Vec3 avg{};
+    for (int k = 1; k <= count; ++k)
+      avg = avg + (alongU ? toVec(bs->Pole(nextIdx, k)) - toVec(bs->Pole(edgeIdx, k))
+                          : toVec(bs->Pole(k, nextIdx)) - toVec(bs->Pole(k, edgeIdx)));
+    Vec3 dd = avg.dot(dir) < 0 ? dir * -1.0 : dir;
+    for (int k = 1; k <= count; ++k) {
+      Vec3 p0 = alongU ? toVec(bs->Pole(edgeIdx, k)) : toVec(bs->Pole(k, edgeIdx));
+      Vec3 p1 = alongU ? toVec(bs->Pole(nextIdx, k)) : toVec(bs->Pole(k, nextIdx));
+      Vec3 np = p0 + dd * (p1 - p0).length();
+      if (alongU) bs->SetPole(nextIdx, k, P(np));
+      else bs->SetPole(k, nextIdx, P(np));
+    }
+  };
+  require((m == du0 || m == du1 ? nu : nv) >= 3, "the surface needs at least 3 control points across that edge");
+  if (m == du0) setRow(true, 1, 2);
+  else if (m == du1) setRow(true, nu, nu - 1);
+  else if (m == dv0) setRow(false, 1, 2);
+  else setRow(false, nv, nv - 1);
+  TopoDS_Face nf = BRepBuilderAPI_MakeFace(bs, Precision::Confusion()).Face();
+  if (f.Orientation() == TopAbs_REVERSED) nf.Reverse();
+  return nf;
+}
+
+FlatResult flatten(const TopoDS_Shape& surface, bool relax) {
+  TopoDS_Face f = TopoDS::Face(firstFace(surface).Oriented(TopAbs_FORWARD));
+  Handle(Geom_Surface) g = BRep_Tool::Surface(f);
+  Bnd_Box box;
+  BRepBndLib::Add(f, box);
+  double size = std::sqrt(box.SquareExtent());
+  TopoDS_Face mf = TopoDS::Face(BRepBuilderAPI_Copy(f).Shape());
+  BRepTools::Clean(mf);
+  BRepMesh_IncrementalMesh mesher(mf, size / 120.0, false, 0.25);
+  TopLoc_Location loc;
+  Handle(Poly_Triangulation) tri = BRep_Tool::Triangulation(mf, loc);
+  require(!tri.IsNull() && tri->NbTriangles() > 0 && tri->HasUVNodes(), "could not mesh the surface to flatten it");
+  int nn = tri->NbNodes(), nt = tri->NbTriangles();
+  std::vector<gp_Pnt> p3(nn + 1);
+  std::vector<gp_Pnt2d> uv(nn + 1);
+  for (int i = 1; i <= nn; ++i) p3[i] = tri->Node(i).Transformed(loc.Transformation()), uv[i] = tri->UVNode(i);
+  std::vector<std::array<int, 3>> tris(nt);
+  for (int t = 1; t <= nt; ++t) {
+    int a, b, c;
+    tri->Triangle(t).Get(a, b, c);
+    tris[t - 1] = {a, b, c};
+  }
+  // Start: (u, v) stretched by the surface's length in each direction.
+  double u0, u1, v0, v1;
+  BRepTools::UVBounds(f, u0, u1, v0, v1);
+  auto isoLen = [&](bool alongU) {
+    Handle(Geom_Curve) iso = alongU ? g->VIso(0.5 * (v0 + v1)) : g->UIso(0.5 * (u0 + u1));
+    GeomAdaptor_Curve ac(iso, alongU ? u0 : v0, alongU ? u1 : v1);
+    return GCPnts_AbscissaPoint::Length(ac, 1e-6);
+  };
+  double sx = isoLen(true) / (u1 - u0), sy = isoLen(false) / (v1 - v0);
+  std::vector<double> x(nn + 1), y(nn + 1);
+  for (int i = 1; i <= nn; ++i) x[i] = (uv[i].X() - u0) * sx, y[i] = (uv[i].Y() - v0) * sy;
+  // Mesh edges with their 3D lengths.
+  std::set<std::pair<int, int>> eset;
+  for (auto& t : tris)
+    for (int k = 0; k < 3; ++k) {
+      int a = t[k], b = t[(k + 1) % 3];
+      eset.insert({std::min(a, b), std::max(a, b)});
+    }
+  std::vector<std::array<double, 3>> edges;  // a, b, rest length
+  for (auto& [a, b] : eset) edges.push_back({double(a), double(b), p3[a].Distance(p3[b])});
+  auto uvSign = [&](int a, int b, int c) {
+    return ((uv[b].X() - uv[a].X()) * (uv[c].Y() - uv[a].Y()) - (uv[c].X() - uv[a].X()) * (uv[b].Y() - uv[a].Y())) >= 0;
+  };
+  if (relax) {
+    // Unfold triangle by triangle from the first one, each placed with its true side lengths on the far side
+    // of a shared edge. Exact for developable surfaces; the relaxation below spreads what's left.
+    std::map<std::pair<int, int>, std::vector<int>> edgeTris;
+    for (int t = 0; t < nt; ++t)
+      for (int k = 0; k < 3; ++k) {
+        int a = tris[t][k], b = tris[t][(k + 1) % 3];
+        edgeTris[{std::min(a, b), std::max(a, b)}].push_back(t);
+      }
+    std::vector<char> placed(nn + 1, 0), done(nt, 0);
+    auto place = [&](int a, int b, int c) {
+      // c from a and b with |ac| and |bc| as in 3D, on the side that keeps the (u, v) orientation
+      double ra = p3[a].Distance(p3[c]), rb = p3[b].Distance(p3[c]);
+      double ex = x[b] - x[a], ey = y[b] - y[a], dab = std::hypot(ex, ey);
+      if (dab < 1e-12) { x[c] = x[a], y[c] = y[a]; return; }
+      double along = std::clamp((ra * ra - rb * rb + dab * dab) / (2 * dab), -ra, ra);  // tiny or bent sides
+      double h = std::sqrt(std::max(0.0, ra * ra - along * along));
+      double ux = ex / dab, uy = ey / dab;
+      double sgn = uvSign(a, b, c) ? 1.0 : -1.0;
+      x[c] = x[a] + ux * along - uy * h * sgn;
+      y[c] = y[a] + uy * along + ux * h * sgn;
+    };
+    for (int start = 0; start < nt; ++start) {
+      if (done[start]) continue;
+      auto& t0 = tris[start];
+      if (!placed[t0[0]] && !placed[t0[1]]) {
+        double l = p3[t0[0]].Distance(p3[t0[1]]);
+        x[t0[1]] = x[t0[0]] + l, y[t0[1]] = y[t0[0]];
+        placed[t0[0]] = placed[t0[1]] = 1;
+      }
+      std::vector<int> queue{start};
+      done[start] = 1;
+      for (std::size_t qi = 0; qi < queue.size(); ++qi) {
+        auto& t = tris[queue[qi]];
+        // place whatever corner of this triangle is still loose
+        for (int k = 0; k < 3; ++k) {
+          int a = t[k], b = t[(k + 1) % 3], c = t[(k + 2) % 3];
+          if (placed[a] && placed[b] && !placed[c]) place(a, b, c), placed[c] = 1;
+        }
+        for (int k = 0; k < 3; ++k) {
+          int a = t[k], b = t[(k + 1) % 3];
+          for (int nb : edgeTris[{std::min(a, b), std::max(a, b)}])
+            if (!done[nb]) done[nb] = 1, queue.push_back(nb);
+        }
+      }
+    }
+  }
+  if (relax) {
+    // Relaxation, triangle by triangle: each triangle's true (3D) shape is turned to best fit where its
+    // corners are now and the corners are pulled towards it. Turning only, never mirroring, so nothing folds over.
+    std::vector<std::array<double, 6>> rest(nt);
+    for (int t = 0; t < nt; ++t) {
+      int a = tris[t][0], b = tris[t][1], c = tris[t][2];
+      double lab = p3[a].Distance(p3[b]), lac = p3[a].Distance(p3[c]), lbc = p3[b].Distance(p3[c]);
+      double cx = lab > 1e-12 ? (lac * lac - lbc * lbc + lab * lab) / (2 * lab) : 0;
+      double cy = std::sqrt(std::max(0.0, lac * lac - cx * cx)) * (uvSign(a, b, c) ? 1.0 : -1.0);
+      double mx = (lab + cx) / 3, my = cy / 3;
+      rest[t] = {-mx, -my, lab - mx, -my, cx - mx, cy - my};
+    }
+    for (int it = 0; it < 600; ++it) {
+      double moved = 0;
+      for (int t = 0; t < nt; ++t) {
+        int id[3] = {tris[t][0], tris[t][1], tris[t][2]};
+        double gx = (x[id[0]] + x[id[1]] + x[id[2]]) / 3, gy = (y[id[0]] + y[id[1]] + y[id[2]]) / 3;
+        double sc = 0, ss = 0;
+        for (int k = 0; k < 3; ++k) {
+          double rx = rest[t][2 * k], ry = rest[t][2 * k + 1], px = x[id[k]] - gx, py = y[id[k]] - gy;
+          sc += rx * px + ry * py, ss += rx * py - ry * px;
+        }
+        double th = std::atan2(ss, sc), cs = std::cos(th), sn = std::sin(th);
+        for (int k = 0; k < 3; ++k) {
+          double rx = rest[t][2 * k], ry = rest[t][2 * k + 1];
+          double tx = gx + cs * rx - sn * ry, ty = gy + sn * rx + cs * ry;
+          double mx = 0.5 * (tx - x[id[k]]), my = 0.5 * (ty - y[id[k]]);
+          x[id[k]] += mx, y[id[k]] += my;
+          moved = std::max(moved, std::abs(mx) + std::abs(my));
+        }
+      }
+      if (moved < size * 1e-9) break;
+    }
+  }
+  FlatResult res;
+  for (auto& e : edges) {
+    int a = int(e[0]), b = int(e[1]);
+    double len = std::hypot(x[b] - x[a], y[b] - y[a]);
+    if (e[2] > size * 1e-3) res.worstStretch = std::max(res.worstStretch, std::abs(len - e[2]) / e[2]);
+  }
+  // Any (u, v) point -> flat point, through the triangle that holds it.
+  auto toFlat = [&](const gp_Pnt2d& q) {
+    double bestOut = 1e300;
+    gp_Pnt best;
+    for (auto& t : tris) {
+      const gp_Pnt2d &A = uv[t[0]], &B = uv[t[1]], &C = uv[t[2]];
+      double det = (B.X() - A.X()) * (C.Y() - A.Y()) - (C.X() - A.X()) * (B.Y() - A.Y());
+      if (std::abs(det) < 1e-18) continue;
+      double l1 = ((q.X() - A.X()) * (C.Y() - A.Y()) - (C.X() - A.X()) * (q.Y() - A.Y())) / det;
+      double l2 = ((B.X() - A.X()) * (q.Y() - A.Y()) - (q.X() - A.X()) * (B.Y() - A.Y())) / det;
+      double l0 = 1 - l1 - l2;
+      double outside = std::max({0.0, -l0, -l1, -l2});
+      if (outside < bestOut) {
+        bestOut = outside;
+        best = gp_Pnt(l0 * x[t[0]] + l1 * x[t[1]] + l2 * x[t[2]], l0 * y[t[0]] + l1 * y[t[1]] + l2 * y[t[2]], 0);
+        if (outside == 0) break;
+      }
+    }
+    return best;
+  };
+  // Flat images of the face's edges, loop by loop.
+  TopoDS_Wire outer = ShapeAnalysis::OuterWire(f);
+  std::vector<TopoDS_Wire> loops;
+  double minx = 1e300, miny = 1e300;
+  std::vector<std::vector<std::vector<gp_Pnt>>> loopPts;
+  std::vector<TopoDS_Wire> wires{outer};
+  for (TopExp_Explorer w(f, TopAbs_WIRE); w.More(); w.Next())
+    if (!w.Current().IsSame(outer)) wires.push_back(TopoDS::Wire(w.Current()));
+  for (auto& w : wires) {
+    std::vector<std::vector<gp_Pnt>> edgesPts;
+    for (BRepTools_WireExplorer we(w, f); we.More(); we.Next()) {
+      double p0, p1;
+      Handle(Geom2d_Curve) pc = BRep_Tool::CurveOnSurface(we.Current(), f, p0, p1);
+      if (pc.IsNull() || BRep_Tool::Degenerated(we.Current())) continue;
+      const int N = 30;
+      std::vector<gp_Pnt> pts;
+      for (int k = 0; k <= N; ++k) {
+        double t = p0 + (p1 - p0) * k / N;
+        if (we.Current().Orientation() == TopAbs_REVERSED) t = p1 - (p1 - p0) * k / N;
+        gp_Pnt q = toFlat(pc->Value(t));
+        minx = std::min(minx, q.X()), miny = std::min(miny, q.Y());
+        pts.push_back(q);
+      }
+      edgesPts.push_back(pts);
+    }
+    loopPts.push_back(edgesPts);
+  }
+  gp_Vec shift(-minx, -miny, 0);
+  for (std::size_t li = 0; li < loopPts.size(); ++li) {
+    BRepBuilderAPI_MakeWire mw;
+    for (std::size_t ei = 0; ei < loopPts[li].size(); ++ei) {
+      auto& pts = loopPts[li][ei];
+      // join ends exactly to the next edge's start
+      auto& next = loopPts[li][(ei + 1) % loopPts[li].size()];
+      pts.back() = next.front();
+      std::vector<Vec3> vp;
+      for (auto& q : pts) {
+        Vec3 v = toVec(q.Translated(shift));
+        if (vp.empty() || (v - vp.back()).length() > size * 1e-7) vp.push_back(v);
+      }
+      if (vp.size() < 2) continue;
+      TopoDS_Edge e = vp.size() == 2 ? BRepBuilderAPI_MakeEdge(P(vp[0]), P(vp[1])).Edge()
+                                     : TopoDS::Edge(TopExp_Explorer(geom::interpCurve(vp, false).shape, TopAbs_EDGE).Current());
+      res.outline.push_back(e);
+      mw.Add(e);
+    }
+    if (mw.IsDone()) loops.push_back(mw.Wire());
+  }
+  require(!loops.empty(), "could not lay out the surface's edges");
+  std::vector<TopoDS_Shape> loopShapes(loops.begin(), loops.end());
+  try {
+    res.flat = geom::planarSurface(loopShapes).shape;
+  } catch (const std::exception&) {
+    res.flat = loops[0];  // the outline crosses itself: give back the outline alone
+  }
+  return res;
+}
+
+
+// ---------------------------------------------------------------- fillets to curves and rails, trim refits
+namespace {
+TopoDS_Shape loftArcs(const std::vector<TopoDS_Wire>& arcs) {
+  require(arcs.size() >= 2, "the fillet needs more room");
+  BRepOffsetAPI_ThruSections loft(false, false);
+  for (auto& a : arcs) loft.AddWire(a);
+  loft.Build();
+  require(loft.IsDone(), "could not make the fillet surface");
+  return firstFace(loft.Shape());
+}
+TopoDS_Wire arcThrough(const gp_Pnt& from, const gp_Pnt& to, const gp_Pnt& center, double r) {
+  gp_Vec a(center, from), b(center, to);
+  gp_Vec m = a.Normalized() + b.Normalized();
+  require(m.Magnitude() > 1e-9, "the fillet arc is a half circle; use a smaller radius");
+  gp_Pnt mid = center.Translated(m.Normalized() * r);
+  GC_MakeArcOfCircle arc(from, mid, to);
+  require(arc.IsDone(), "could not make a fillet arc");
+  return BRepBuilderAPI_MakeWire(BRepBuilderAPI_MakeEdge(arc.Value()).Edge()).Wire();
+}
+// Nearest point on a shape and the surface normal there (oriented by the face), for one face.
+bool footOn(const TopoDS_Face& f, const gp_Pnt& p, gp_Pnt& foot, gp_Vec& normal) {
+  Handle(Geom_Surface) g = BRep_Tool::Surface(f);
+  GeomAPI_ProjectPointOnSurf pr(p, g);
+  if (!pr.IsDone() || pr.NbPoints() == 0) return false;
+  double u, v;
+  pr.LowerDistanceParameters(u, v);
+  gp_Vec du, dv;
+  g->D1(u, v, foot, du, dv);
+  normal = du.Crossed(dv);
+  if (normal.Magnitude() < 1e-12) return false;
+  normal.Normalize();
+  if (f.Orientation() == TopAbs_REVERSED) normal.Reverse();
+  return true;
+}
+}  // namespace
+
+TopoDS_Shape filletSrfCrv(const TopoDS_Shape& surface, const TopoDS_Shape& curve, double radius) {
+  require(radius > 0, "the radius must be more than zero");
+  TopoDS_Face f = firstFace(surface);
+  const int N = 30;
+  auto pts = sample(curve, N);
+  std::vector<TopoDS_Wire> arcs;
+  for (std::size_t k = 0; k < pts.size(); ++k) {
+    const Vec3& q3 = pts[k];
+    Vec3 tan3 = pts[std::min(k + 1, pts.size() - 1)] - pts[k > 0 ? k - 1 : 0];
+    gp_Pnt q = P(q3), foot;
+    gp_Vec n;
+    require(footOn(f, q, foot, n), "the curve is off the surface");
+    // The ball sits on the surface's side where the curve is, touching the surface and passing through the curve.
+    if (gp_Vec(foot, q).Dot(n) < 0) n.Reverse();
+    gp_Vec w(foot, q);
+    gp_Vec along = w - n * w.Dot(n);  // sideways from the foot towards the curve
+    double h = w.Dot(n), d = along.Magnitude();
+    require(h < 2 * radius, "the curve is too far from the surface for that radius");
+    gp_Vec side = d > 1e-6 ? along / d : gp_Vec(0, 0, 0);
+    if (d <= 1e-6) {
+      // straight above the surface: roll the ball off to one side, across the curve
+      gp_Vec t(tan3.x, tan3.y, tan3.z);
+      side = n.Crossed(t);
+      require(side.Magnitude() > 1e-9, "the curve runs straight into the surface");
+      side.Normalize();
+    }
+    // centre c = foot' + r n, with |c - q| = r: slide the contact point along `side` to fit
+    double dx2 = radius * radius - (radius - h) * (radius - h);
+    require(dx2 >= 0, "the curve is too far from the surface for that radius");
+    double off = d - std::sqrt(dx2);  // contact point lies this far from the foot towards the curve
+    gp_Pnt contact = foot.Translated(side * off);
+    gp_Pnt c = contact.Translated(n * radius);
+    arcs.push_back(arcThrough(contact, q, c, radius));
+  }
+  return loftArcs(arcs);
+}
+
+TopoDS_Shape filletSrfToRail(const TopoDS_Shape& rail, const TopoDS_Shape& surfaceA, const TopoDS_Shape& surfaceB) {
+  TopoDS_Face fa = firstFace(surfaceA);
+  const int N = 30;
+  auto pts = sample(rail, N);
+  std::vector<TopoDS_Wire> arcs;
+  for (auto& p3 : pts) {
+    gp_Pnt p = P(p3), foot;
+    gp_Vec n;
+    require(footOn(fa, p, foot, n), "the rail must lie on the first surface");
+    // Turn the normal towards surface B.
+    BRepExtrema_DistShapeShape d0(surfaceB, BRepBuilderAPI_MakeVertex(foot).Vertex());
+    require(d0.IsDone() && d0.NbSolution() > 0, "could not reach the second surface");
+    if (gp_Vec(foot, d0.PointOnShape1(1)).Dot(n) < 0) n.Reverse();
+    // Radius where a ball on the normal at the rail just touches B: g(r) = dist(c(r), B) - r = 0.
+    auto g = [&](double r) {
+      gp_Pnt c = foot.Translated(n * r);
+      BRepExtrema_DistShapeShape dd(surfaceB, BRepBuilderAPI_MakeVertex(c).Vertex());
+      return dd.Value() - r;
+    };
+    double lo = 1e-6, hi = d0.Value() + 1;
+    double glo = g(lo), ghi = g(hi);
+    int grow = 0;
+    while ((glo > 0) == (ghi > 0) && grow++ < 20) hi *= 2, ghi = g(hi);
+    require((glo > 0) != (ghi > 0), "no fillet fits between the rail and the second surface");
+    for (int it = 0; it < 50; ++it) {
+      double m = 0.5 * (lo + hi), gm = g(m);
+      if ((gm > 0) == (glo > 0)) lo = m, glo = gm;
+      else hi = m;
+    }
+    double r = 0.5 * (lo + hi);
+    gp_Pnt c = foot.Translated(n * r);
+    BRepExtrema_DistShapeShape db(surfaceB, BRepBuilderAPI_MakeVertex(c).Vertex());
+    arcs.push_back(arcThrough(foot, db.PointOnShape1(1), c, r));
+  }
+  return loftArcs(arcs);
+}
+
+TopoDS_Shape refitTrim(const TopoDS_Shape& owner, const TopoDS_Shape& edge, double& deviation) {
+  TopoDS_Edge e = TopoDS::Edge(edge);
+  TopTools_IndexedDataMapOfShapeListOfShape map;
+  TopExp::MapShapesAndAncestors(owner, TopAbs_EDGE, TopAbs_FACE, map);
+  require(map.Contains(e), "pick an edge of a surface");
+  TopoDS_Face f = TopoDS::Face(map.FindFromKey(e).First());
+  Handle(Geom_Surface) g = BRep_Tool::Surface(f);
+  double u0, u1, v0, v1, a, b;
+  g->Bounds(u0, u1, v0, v1);
+  if (Precision::IsInfinite(u0) || Precision::IsInfinite(u1) || Precision::IsInfinite(v0) || Precision::IsInfinite(v1))
+    BRepTools::UVBounds(f, u0, u1, v0, v1);
+  double fu0, fu1, fv0, fv1;
+  BRepTools::UVBounds(f, fu0, fu1, fv0, fv1);
+  Handle(Geom2d_Curve) pc = BRep_Tool::CurveOnSurface(e, f, a, b);
+  require(!pc.IsNull(), "that edge has no trim curve");
+  gp_Pnt2d s0 = pc->Value(a), s1 = pc->Value(b);
+  bool spansU = std::abs(std::abs(s1.X() - s0.X()) - (fu1 - fu0)) < 1e-6 * (fu1 - fu0) + 1e-9;
+  bool spansV = std::abs(std::abs(s1.Y() - s0.Y()) - (fv1 - fv0)) < 1e-6 * (fv1 - fv0) + 1e-9;
+  require(spansU || spansV, "pick a trimmed edge that runs across the whole surface, side to side");
+  // Sample the trim along the direction it spans; the face lies between it and the far side.
+  const int NA = 30, NB = 16;
+  auto trimAt = [&](double w) {
+    // the trim curve's other coordinate where its spanning coordinate equals w
+    double lo = a, hi = b;
+    double flo = (spansU ? pc->Value(lo).X() : pc->Value(lo).Y()) - w;
+    for (int it = 0; it < 60; ++it) {
+      double m = 0.5 * (lo + hi);
+      double fm = (spansU ? pc->Value(m).X() : pc->Value(m).Y()) - w;
+      if ((fm > 0) == (flo > 0)) lo = m, flo = fm;
+      else hi = m;
+    }
+    gp_Pnt2d q = pc->Value(0.5 * (lo + hi));
+    return spansU ? q.Y() : q.X();
+  };
+  double w0 = spansU ? fu0 : fv0, w1 = spansU ? fu1 : fv1;
+  double mid = 0.5 * (w0 + w1), tm = trimAt(mid);
+  double sideLo = spansU ? fv0 : fu0, sideHi = spansU ? fv1 : fu1;
+  BRepTopAdaptor_FClass2d cls(f, 1e-7);
+  double probe = tm + 0.01 * (sideHi - tm);
+  bool towardsHi = cls.Perform(spansU ? gp_Pnt2d(mid, probe) : gp_Pnt2d(probe, mid)) == TopAbs_IN;
+  double far = towardsHi ? sideHi : sideLo;
+  TColgp_Array2OfPnt grid(1, NA, 1, NB);
+  for (int i = 0; i < NA; ++i) {
+    double w = w0 + (w1 - w0) * i / (NA - 1), t = trimAt(w);
+    for (int j = 0; j < NB; ++j) {
+      double o = t + (far - t) * j / (NB - 1);
+      grid.SetValue(i + 1, j + 1, spansU ? g->Value(w, o) : g->Value(o, w));
+    }
+  }
+  GeomAPI_PointsToBSplineSurface fit;
+  fit.Interpolate(grid);
+  require(fit.IsDone(), "could not refit the surface");
+  TopoDS_Face nf = BRepBuilderAPI_MakeFace(fit.Surface(), Precision::Confusion()).Face();
+  if (f.Orientation() == TopAbs_REVERSED) nf.Reverse();
+  // Deviation between the old trim edge and the new natural edge.
+  Handle(Geom_Curve) iso = fit.Surface()->VIso(fit.Surface()->VKnot(1));
+  TopoDS_Edge ne = BRepBuilderAPI_MakeEdge(iso).Edge();
+  deviation = 0;
+  for (auto& q : sample(e, 40)) {
+    BRepExtrema_DistShapeShape dd(ne, BRepBuilderAPI_MakeVertex(P(q)).Vertex());
+    if (dd.IsDone()) deviation = std::max(deviation, dd.Value());
+  }
+  BRepTools_ReShape rs;
+  rs.Replace(f, nf);
+  return rs.Apply(owner);
+}
+
+TopoDS_Shape replaceEdge(const TopoDS_Shape& owner, const TopoDS_Shape& edge) {
+  TopoDS_Shape copy = BRepBuilderAPI_Copy(owner).Shape();
+  // find the copied edge
+  TopTools_IndexedMapOfShape oe, ce;
+  TopExp::MapShapes(owner, TopAbs_EDGE, oe);
+  TopExp::MapShapes(copy, TopAbs_EDGE, ce);
+  int idx = oe.FindIndex(edge);
+  require(idx > 0, "pick an edge of a surface");
+  TopoDS_Edge e = TopoDS::Edge(ce(idx));
+  TopTools_IndexedDataMapOfShapeListOfShape map;
+  TopExp::MapShapesAndAncestors(copy, TopAbs_EDGE, TopAbs_FACE, map);
+  BRep_Builder b;
+  for (const auto& fs : map.FindFromKey(e)) {
+    TopoDS_Face f = TopoDS::Face(fs);
+    // drop the old trim curve and project the 3D edge onto the surface again
+    b.UpdateEdge(e, Handle(Geom2d_Curve)(), f, BRep_Tool::Tolerance(e));
+    ShapeFix_Edge sfe;
+    sfe.FixAddPCurve(e, f, false, 1e-6);
+  }
+  ShapeFix_Shape fix(copy);
+  fix.Perform();
+  return fix.Shape();
+}
 
 // ---------------------------------------------------------------- space warps
 namespace {

@@ -154,6 +154,30 @@ struct SurfaceFrame { Vec3 origin, xAxis, yAxis, normal; };
 SurfaceFrame frameAt(const TopoDS_Shape& surface, const Vec3& near);
 std::vector<SurfaceFrame> frameGrid(const TopoDS_Shape& surface, int uCount, int vCount);
 
+// ---- sixth set
+std::vector<TopoDS_Shape> silhouette(const TopoDS_Shape& s, const Vec3& viewDirection);  // outline curves on the object
+TopoDS_Shape connectSrf(const TopoDS_Shape& a, const Vec3& nearEdgeA, const TopoDS_Shape& b, const Vec3& nearEdgeB,
+                        TopoDS_Shape& bOut);  // both extended and trimmed to meet; returns a, sets b
+TopoDS_Shape devLoft(const TopoDS_Shape& rail1, const TopoDS_Shape& rail2, int rulings);
+TopoDS_Shape fitCurveToSurface(const TopoDS_Shape& curve, const TopoDS_Shape& surface);
+TopoDS_Shape setSurfaceTangent(const TopoDS_Shape& surface, const TopoDS_Shape& edge, const Vec3& direction);
+// Flattening of doubly curved surfaces: the surface is meshed and the mesh relaxed flat so its edge lengths
+// change as little as possible (Squish), or simply laid out by arc length in (u, v) (Smash).
+struct FlatResult {
+  TopoDS_Shape flat;                       // the flat face (holes kept), on the world XY plane
+  std::vector<TopoDS_Shape> outline;       // one flat curve per edge of the original face, in the same order
+  double worstStretch = 0;                 // largest relative change of a mesh edge's length
+};
+FlatResult flatten(const TopoDS_Shape& surface, bool relax);
+// Rolling-ball fillet between a surface and a curve: tangent to the surface, through the curve.
+TopoDS_Shape filletSrfCrv(const TopoDS_Shape& surface, const TopoDS_Shape& curve, double radius);
+// Fillet that leaves surface A along a rail curve on it and meets surface B tangentially.
+TopoDS_Shape filletSrfToRail(const TopoDS_Shape& rail, const TopoDS_Shape& surfaceA, const TopoDS_Shape& surfaceB);
+// The face rebuilt so a trim edge that crosses it from side to side becomes a natural (untrimmed) edge.
+TopoDS_Shape refitTrim(const TopoDS_Shape& owner, const TopoDS_Shape& edge, double& deviation);
+// The edge's trim recomputed from its 3D curve (repairs bad trims).
+TopoDS_Shape replaceEdge(const TopoDS_Shape& owner, const TopoDS_Shape& edge);
+
 // ---- space warps (FlowAlongSrf, Bend, Twist, Taper, Flow): the shape is turned into NURBS, refined, and its
 // control points are moved through the warp, as other NURBS modellers do. Faces keep their trims.
 using Warp = std::function<Vec3(const Vec3&)>;

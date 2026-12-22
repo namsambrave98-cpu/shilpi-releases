@@ -596,3 +596,111 @@ TEST_CASE("Space warps: Twist, Taper, Bend, Flow, FlowAlongSrf") {
   CommandSession::runLine(d, "FlowAlongSrf " + ref(ball) + " enter " + ref(s1) + " " + ref(s2));
   CHECK(kind(d, ball) == GeomKind::Solid);
 }
+
+TEST_CASE("Sixth set: Silhouette, DevLoft, SetSurfaceTangent, FitCurveToSurface") {
+  Document d;
+  auto sp = run1(d, "Sphere 0,0 50");
+  auto outl = CommandSession::runLine(d, "Silhouette " + ref(sp) + " enter");
+  REQUIRE(!outl.empty());
+  double total = 0;
+  for (auto id : outl) total += geom::length(d.get(id)->shape);
+  CHECK(total == doctest::Approx(2 * M_PI * 50).epsilon(0.01));  // the equator, seen from above
+  auto bx = run1(d, "Box 200,0,0 300,100 50");
+  auto bo = CommandSession::runLine(d, "Silhouette " + ref(bx) + " enter");
+  double bl = 0;
+  for (auto id : bo) bl += geom::length(d.get(id)->shape);
+  CHECK(bl == doctest::Approx(400).epsilon(1e-6));  // the top square
+  // DevLoft between two lines in different planes is a flat-ish ruled surface that unrolls without stretch.
+  auto r1 = run1(d, "Curve 0,300,0 50,320,0 100,300,0 enter");
+  auto r2 = run1(d, "Curve 0,300,100 50,340,100 100,300,100 enter");
+  auto dl = run1(d, "DevLoft " + ref(r1) + " " + ref(r2) + " 20");
+  CHECK(kind(d, dl) == GeomKind::Surface);
+  auto flat = srf::flatten(d.get(dl)->shape, true);
+  CHECK(geom::area(flat.flat) == doctest::Approx(geom::area(d.get(dl)->shape)).epsilon(0.01));
+  auto pl = run1(d, "SrfPtGrid 3 0,500,0 50,500,0 100,500,0 0,550,0 50,550,0 100,550,0 0,600,0 50,600,0 100,600,0 enter");
+  int e1 = 0;
+  {
+    TopTools_IndexedMapOfShape m;
+    TopExp::MapShapes(d.get(pl)->shape, TopAbs_EDGE, m);
+    for (int i = 1; i <= m.Extent(); ++i)
+      if (geom::boundingBox(m(i)).max.y < 500.01) e1 = i;
+  }
+  REQUIRE(e1 > 0);
+  CommandSession::runLine(d, "SetSurfaceTangent " + ref(pl) + ".e" + std::to_string(e1) + " 0,0,0 0,1,1");
+  // The surface now leaves the y = 500 edge rising at 45 degrees: just inside, it is above the plane.
+  auto bb = geom::boundingBox(d.get(pl)->shape, true);
+  CHECK(bb.max.z > 5);
+  auto ln = run1(d, "Line 10,520,30 90,580,30");
+  auto fc = run1(d, "FitCurveToSurface " + ref(ln) + " enter " + ref(pl));
+  CHECK(geom::distance(d.get(fc)->shape, d.get(pl)->shape) < 0.05);
+}
+
+TEST_CASE("Sixth set: Squish, Smash, FlattenSrf, ConnectSrf") {
+  Document d;
+  // A cylinder wall is developable: Squish lays it flat with no stretch, as a 2 pi r x h rectangle.
+  auto cyl = run1(d, "Cylinder 0,0 50 100");
+  auto faces = CommandSession::runLine(d, "Explode " + ref(cyl));
+  ObjectId wall = 0;
+  for (auto id : d.objectIds())
+    if (d.get(id)->kind() == GeomKind::Surface && geom::area(d.get(id)->shape) > 20000) wall = id;
+  REQUIRE(wall != 0);
+  auto sq = run1(d, "Squish " + ref(wall));
+  CHECK(geom::area(d.get(sq)->shape) == doctest::Approx(2 * M_PI * 50 * 100).epsilon(0.01));
+  auto fs = CommandSession::runLine(d, "FlattenSrf " + ref(wall));
+  CHECK(fs.size() >= 4);
+  // A sphere cap is not developable: Squish keeps the area within a few percent, Smash less so.
+  auto sp = run1(d, "Sphere 300,0 50");
+  auto cut = run1(d, "Box 200,-100,-100 400,100 125");  // keeps the top 25 mm
+  CommandSession::runLine(d, "BooleanDifference " + ref(sp) + " enter " + ref(cut) + " enter");
+  TopoDS_Shape capFace;
+  for (TopExp_Explorer e(d.get(sp)->shape, TopAbs_FACE); e.More(); e.Next())
+    if (geom::area(e.Current()) > 5000) capFace = e.Current();
+  REQUIRE(!capFace.IsNull());
+  auto cap = srf::flatten(capFace, true);
+  double capArea = geom::area(capFace);
+  CHECK(geom::area(cap.flat) == doctest::Approx(capArea).epsilon(0.05));
+  // ConnectSrf: two planes that stop short of each other are extended to meet.
+  auto a = run1(d, "SrfPt 0,500,0 100,500,0 100,600,0 0,600,0");
+  auto b = run1(d, "SrfPt 150,500,50 150,600,50 150,600,150 150,500,150");
+  CommandSession::runLine(d, "ConnectSrf " + ref(a) + " 99,550,0 " + ref(b) + " 150,550,51");
+  auto ab = geom::boundingBox(d.get(a)->shape, true), bbx = geom::boundingBox(d.get(b)->shape, true);
+  CHECK(ab.max.x == doctest::Approx(150).epsilon(1e-4));
+  CHECK(bbx.min.z == doctest::Approx(0).epsilon(1e-3));
+}
+
+TEST_CASE("FilletSrfCrv, FilletSrfToRail, RefitTrim, ReplaceEdge") {
+  Document d;
+  auto pl = run1(d, "Plane -50,-50 150,150");
+  auto ln = run1(d, "Line 0,0,10 100,0,10");
+  auto fl = run1(d, "FilletSrfCrv " + ref(pl) + " " + ref(ln) + " 10");
+  // The fillet passes through the curve and touches the plane.
+  CHECK(geom::distance(d.get(fl)->shape, d.get(ln)->shape) < 0.01);
+  auto bb = geom::boundingBox(d.get(fl)->shape, true);
+  CHECK(bb.min.z == doctest::Approx(0).epsilon(0.01));
+  // Two walls at right angles; a rail on the floor 10 mm from the wall gives a 10 mm quarter round.
+  auto floor = run1(d, "Plane 0,300 200,500");
+  auto wall = run1(d, "SrfPt 0,300,0 200,300,0 200,300,100 0,300,100");
+  auto rail = run1(d, "Line 0,310,0 200,310,0");
+  auto fr = run1(d, "FilletSrfToRail " + ref(rail) + " " + ref(floor) + " " + ref(wall));
+  CHECK(geom::area(d.get(fr)->shape) == doctest::Approx(M_PI / 2 * 10 * 200).epsilon(0.02));
+  // A plane trimmed by a line across it: RefitTrim turns the cut into a natural edge with the same area.
+  auto sq = run1(d, "SrfPt 0,700,0 100,700,0 100,800,0 0,800,0");
+  auto cut = run1(d, "Line -10,760 110,760");
+  CommandSession::runLine(d, "Trim " + ref(sq) + " " + ref(cut) + " enter 50,790");
+  double area = geom::area(d.get(sq)->shape);
+  CHECK(area == doctest::Approx(6000).epsilon(1e-3));
+  int e1 = 0;
+  {
+    TopTools_IndexedMapOfShape m;
+    TopExp::MapShapes(d.get(sq)->shape, TopAbs_EDGE, m);
+    for (int i = 1; i <= m.Extent(); ++i) {
+      auto b = geom::boundingBox(m(i));
+      if (std::abs(b.min.y - 760) < 0.01 && std::abs(b.max.y - 760) < 0.01) e1 = i;
+    }
+  }
+  REQUIRE(e1 > 0);
+  CommandSession::runLine(d, "ReplaceEdge " + ref(sq) + ".e" + std::to_string(e1));
+  CHECK(geom::area(d.get(sq)->shape) == doctest::Approx(6000).epsilon(1e-3));
+  CommandSession::runLine(d, "RefitTrim " + ref(sq) + ".e" + std::to_string(e1));
+  CHECK(geom::area(d.get(sq)->shape) == doctest::Approx(6000).epsilon(1e-3));
+}
