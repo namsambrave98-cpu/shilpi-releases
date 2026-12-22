@@ -3,6 +3,8 @@
 
 #include <doctest.h>
 
+#include "test_tmp.hpp"
+
 using namespace ak;
 using namespace ak::render;
 

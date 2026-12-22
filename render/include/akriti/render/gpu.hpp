@@ -38,7 +38,8 @@ class Gpu {
   void waitIdle();
   WGPUShaderModule shader(const char* wgsl, const char* label);
 
-  static WGPUInstance createInstance();
+  // fallback = true tries every graphics API (used when the preferred one finds no adapter).
+  static WGPUInstance createInstance(bool fallback = false);
 
  private:
   WGPUInstance instance_ = nullptr;

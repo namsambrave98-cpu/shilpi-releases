@@ -159,9 +159,19 @@ int main(int argc, char** argv) {
   std::unique_ptr<render::Gpu> gpu;
   try {
     gpu = std::make_unique<render::Gpu>(instance, ss.surface);
-  } catch (const std::exception& e) {
-    std::fprintf(stderr, "Graphics start-up failed: %s\n", e.what());
-    return 1;
+  } catch (const std::exception& first) {
+    // The preferred API (Direct3D 12 on Windows) found nothing: try every API.
+    wgpuSurfaceRelease(ss.surface);
+    wgpuInstanceRelease(instance);
+    instance = render::Gpu::createInstance(true);
+    ss.surface = createSurface(instance, window);
+    try {
+      if (!ss.surface) throw std::runtime_error("no surface");
+      gpu = std::make_unique<render::Gpu>(instance, ss.surface);
+    } catch (const std::exception& e) {
+      std::fprintf(stderr, "Graphics start-up failed: %s (%s)\n", e.what(), first.what());
+      return 1;
+    }
   }
   WGPUSurfaceCapabilities caps = WGPU_SURFACE_CAPABILITIES_INIT;
   wgpuSurfaceGetCapabilities(ss.surface, gpu->adapter(), &caps);

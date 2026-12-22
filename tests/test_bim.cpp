@@ -5,6 +5,8 @@
 
 #include <doctest.h>
 
+#include "test_tmp.hpp"
+
 #include <fstream>
 #include <sstream>
 

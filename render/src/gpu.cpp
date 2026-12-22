@@ -14,8 +14,29 @@ std::string str(WGPUStringView v) {
   return std::string(v.data, v.length);
 }
 
-WGPUInstance Gpu::createInstance() {
+// Which graphics APIs to try. Windows prefers Direct3D 12 (the most mature driver
+// path on Windows, Snapdragon included); AKRITI_GRAPHICS=vulkan|dx12|gl|all overrides.
+static WGPUInstanceBackend preferredBackends(bool fallback) {
+  if (const char* e = std::getenv("AKRITI_GRAPHICS")) {
+    std::string v = e;
+    if (v == "vulkan") return WGPUInstanceBackend_Vulkan;
+    if (v == "dx12" || v == "d3d12") return WGPUInstanceBackend_DX12;
+    if (v == "gl" || v == "opengl") return WGPUInstanceBackend_GL;
+    return WGPUInstanceBackend_All;
+  }
+#if defined(_WIN32)
+  if (!fallback) return WGPUInstanceBackend_DX12;
+#endif
+  (void)fallback;
+  return WGPUInstanceBackend_All;
+}
+
+WGPUInstance Gpu::createInstance(bool fallback) {
   WGPUInstanceDescriptor d = WGPU_INSTANCE_DESCRIPTOR_INIT;
+  WGPUInstanceExtras extras{};
+  extras.chain.sType = (WGPUSType)WGPUSType_InstanceExtras;
+  extras.backends = preferredBackends(fallback);
+  d.nextInChain = &extras.chain;
   WGPUInstance inst = wgpuCreateInstance(&d);
   if (!inst) throw std::runtime_error("WebGPU is not available on this computer");
   return inst;
@@ -52,6 +73,14 @@ Gpu::Gpu(WGPUInstance instance, WGPUSurface surface) {
   acb.userdata1 = &ar;
   wgpuInstanceRequestAdapter(instance_, &ao, acb);
   for (int i = 0; !ar.done && i < 10000; ++i) wgpuInstanceProcessEvents(instance_);
+  if (!ar.a && ownsInstance_ && !surface) {
+    // No adapter with the preferred API (headless use): try every API.
+    wgpuInstanceRelease(instance_);
+    instance_ = createInstance(true);
+    ar = {};
+    wgpuInstanceRequestAdapter(instance_, &ao, acb);
+    for (int i = 0; !ar.done && i < 10000; ++i) wgpuInstanceProcessEvents(instance_);
+  }
   if (!ar.a) throw std::runtime_error("no graphics adapter found: " + ar.msg);
   adapter_ = ar.a;
 
