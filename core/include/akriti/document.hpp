@@ -86,6 +86,7 @@ struct Object {
   LayerId layer = 0;
   std::optional<Color> color;         // empty = by layer
   std::map<std::string, std::string> userText;
+  std::vector<std::string> groups;    // group names, innermost first; picking one member picks the outermost group
   std::optional<DraftingComponent> drafting;
   std::optional<Annotation> annotation;
   std::optional<BimComponent> bim;
@@ -153,6 +154,11 @@ class Document {
   void select(ObjectId id, bool on = true);
   void selectOnly(const std::vector<ObjectId>& ids);
   void clearSelection();
+  // The selection before the last time it was replaced or cleared (SelPrev).
+  const std::set<ObjectId>& previousSelection() const { return prevSelection_; }
+  // Objects the last finished command made (SelLast, and "last" when typing objects).
+  const std::vector<ObjectId>& lastCreated() const { return lastCreated_; }
+  void setLastCreated(std::vector<ObjectId> ids) { lastCreated_ = std::move(ids); }
 
   // Increases on every change to objects, layers or selection. Views poll it.
   std::uint64_t changeCounter() const { return changeCounter_; }
@@ -181,6 +187,8 @@ class Document {
   std::vector<Step> redo_;
   std::size_t undoLimit_ = 500;
   std::set<ObjectId> selection_;
+  std::set<ObjectId> prevSelection_;
+  std::vector<ObjectId> lastCreated_;
   ObjectId nextId_ = 1;
   LayerId nextLayerId_ = 1;
   std::uint64_t revision_ = 0;

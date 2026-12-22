@@ -12,7 +12,7 @@ tested = set()
 for f in glob.glob('/home/user/akriti/tests/*.cpp'):
     for s in re.findall(r'"([A-Za-z0-9]+)[ "]', open(f).read()):
         if s in akr: tested.add(s)
-hand = {'BlendSrf','Sweep2','Trim','ExtractSrf','Intersect','ExtrudeCrvToPoint','PointsOn','Zebra','SetDisplayMode','Fin','CurvatureGraph','UnrollSrf','MatchSrf','Heightfield','DraftAngleAnalysis','ShowEdges','SplitFace'}            # picked with the mouse in the running app
+hand = {'Group','BlendSrf','Sweep2','Trim','ExtractSrf','Intersect','ExtrudeCrvToPoint','PointsOn','Zebra','SetDisplayMode','Fin','CurvatureGraph','UnrollSrf','MatchSrf','Heightfield','DraftAngleAnalysis','ShowEdges','SplitFace'}            # picked with the mouse in the running app
 inapp = {'Sweep2','EdgeSrf','Patch','NetworkSrf','ExtrudeCrvToPoint','ExtrudeCrvTapered','Trim','Contour','RailRevolve',
          'SrfPt','Untrim','Split','ShrinkTrimmedSrf','Flip','ExtendSrf','Rebuild','ExtractIsocurve','DupEdge','DupBorder','Plane','Circle','Line','InterpCrv','Arc','Rectangle','Sphere',
   'Cap','Explode','ExtrudeAlong','IntersectTwoSets','Join','OffsetSrf','Pipe','PlanarSrf','ProjectToCPlane','Revolve','Section','Sweep1',
@@ -23,7 +23,10 @@ inapp = {'Sweep2','EdgeSrf','Patch','NetworkSrf','ExtrudeCrvToPoint','ExtrudeCrv
   'SplitEdge','MergeEdge','JoinEdge','FitSrf','OrientOnSrf',
   'Flow','FlowAlongSrf','Twist','Taper','Bend','CurvatureAnalysis','CurvatureAnalysisOff',
   'Silhouette','DevLoft','Squish','Smash','ConnectSrf','FlattenSrf',
-  'FilletSrfCrv','FilletSrfToRail','ReplaceEdge'}
+  'FilletSrfCrv','FilletSrfToRail','ReplaceEdge',
+  'SelCrv','SelPt','SelSrf','SelPolysrf','SelClosedPolysrf','SelOpenPolysrf','SelClosedSrf','SelOpenSrf','SelPlanarSrf','SelTrimmedSrf','SelUntrimmedSrf','SelClosedCrv','SelOpenCrv','SelPlanarCrv','SelLine','SelPolyline','SelVisible','SelShortCrv','SelSmall','SelBox','SelVolumeSphere','SelID','SelColor','SelText','SelDim','SelDimLinear','SelDimAngular','SelDimRadial','SelLeader','SelHatch','SelDup','SelDupAll','SelLayer','SelName','SelKey','SelKeyValue','SelChain','SelBoundary','SelVolumeObject','SelLast','SelPrev','Invert','VolumeCentroid','AreaCentroid','AreaMoments','VolumeMoments','Radius','Diameter','Curvature','ClosestPt','CrvDeviation','EvaluatePt','TruncatedCone','TruncatedPyramid','Tube','Paraboloid','CurveThroughPt','LineThroughPt','PointGrid','PlaneThroughPt','CurveThroughPolyline','ExtractSubCrv','DeleteSubCrv','SubCrv','ExtractPt','Shear','What',
+  'ChamferSrf','ChangeDegree','CreateUVCrv','DupFaceBorder','EvaluateUVPt','ExtrudeCrv','ExtrudeSrf','ExtrudeSrfAlongCrv','ExtrudeSrfTapered','ExtrudeSrfToPoint','FilletSrf','FitCurveToSurface','InsertKnot','InterpCrvOnSrf','Loft','MakeNonPeriodic','MakePeriodic','MergeAllEdges','MergeSrf','Project','Pull','RebuildEdges','RebuildUV','RefitTrim','RemoveKnot','Ribbon','SetSurfaceTangent','SrfPtGrid','UntrimAll','Align','Angle','ArcBlend','Area','ArrayCrv','BlendCrv','BlendEdge','Boolean2Objects','BooleanDifference','BooleanSplit','BooleanUnion','Box','Catenary','CloseCrv','Conic','CPlane','CreateSolid','Curve','CurveBoolean','Cylinder','Dim','DimAligned','DimAngle','DimDiameter','DimRadius','Dir','Divide','Ellipsoid','Extend','FitCrv','Hatch','Helix','Hyperbola','Leader','Lines','MatchCrvDir','Move','MoveFace','OffsetCrvOnSrf','Orient','Orient3Pt','Parabola','Point','Points','Polyline','Pyramid','Rotate','Rotate3D','Scale','Scale2D','ScaleNU','Spiral','Text','Volume','Layer','Slab',
+  'Group','Ungroup','UngroupAll','AddToGroup','RemoveFromGroup','SetGroupName','SelGroup','MatchProperties','Match','MatchLayer','ChangeToCurrentLayer','CopyToLayer','SetLayerToObject','OneLayerOn','OneLayerOff','DupLayer','SimplifyCrv','Fair','RebuildCrvNonUniform','MakeUniform','ConvertToBeziers','ReducePolyline','OffsetMultiple','PlanarUnion','PlanarDifference','PlanarIntersection'}
 names = []
 for fn in ['/home/user/akriti/tools/rhino_names_a_sh.txt','/home/user/akriti/tools/rhino_names_sh_z.txt']:
     for n in re.split(r'[,\n]', open(fn).read()):
@@ -87,7 +90,9 @@ missing = {'OffsetSrf':'no Solid, Loose, per-face flip; keeps the input','Pipe':
  'Helix':'no Vertical or AroundCurve options','Spiral':'no AroundCurve option',
  'SelBoundary':'boundary must be a flat closed curve','SelDup':'matches by size, box and measures','SelBox':'whole object inside an axis-aligned box',
  'Radius':'reports only; no dimension placed','Diameter':'reports only; no dimension placed','CrvDeviation':'reports numbers; no markers drawn',
- 'Paraboloid':'by focal length and depth only','Shear':'shears in the construction plane','Join':'no tolerance option','Explode':'no option to explode blocks'}
+ 'Paraboloid':'by focal length and depth only',
+ 'MatchProperties':'layer, colour, line style, optionally name and user text; not material yet','Fair':'relaxes control points; no curvature graph shown',
+ 'MakeUniform':'drops weights on rational curves','DupLayer':'copies one layer, not its sub-layers','Shear':'shears in the construction plane','Join':'no tolerance option','Explode':'no option to explode blocks'}
 rows = []; cnt = collections.Counter(); pc = collections.Counter(); gc = collections.Counter()
 for n in sorted(names, key=lambda x: (prio(x), x.lower())):
     a = n if n in akr else aliases.get(n)

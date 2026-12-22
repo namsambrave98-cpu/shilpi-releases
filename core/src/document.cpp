@@ -266,6 +266,10 @@ void Document::select(ObjectId id, bool on) {
 }
 
 void Document::selectOnly(const std::vector<ObjectId>& ids) {
+  std::set<ObjectId> next;
+  for (auto id : ids)
+    if (state_.objects.count(id)) next.insert(id);
+  if (!selection_.empty() && selection_ != next) prevSelection_ = selection_;
   selection_.clear();
   for (auto id : ids)
     if (state_.objects.count(id)) selection_.insert(id);
@@ -274,6 +278,7 @@ void Document::selectOnly(const std::vector<ObjectId>& ids) {
 
 void Document::clearSelection() {
   if (selection_.empty()) return;
+  prevSelection_ = selection_;
   selection_.clear();
   ++changeCounter_;
 }

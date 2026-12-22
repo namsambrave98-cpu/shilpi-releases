@@ -209,6 +209,7 @@ std::string toAkrString(const Document& doc) {
     jo["layer"] = o->layer;
     if (o->color) jo["color"] = o->color->toHex();
     if (!o->userText.empty()) jo["userText"] = o->userText;
+    if (!o->groups.empty()) jo["groups"] = o->groups;
     jo["faceNames"] = o->names.faces;
     if (o->drafting)
       jo["drafting"] = {{"linetype", o->drafting->linetype}, {"lineweight", o->drafting->lineweight},
@@ -256,6 +257,7 @@ void fromAkrString(Document& doc, const std::string& text) {
     o.layer = jo.value("layer", 0u);
     if (jo.contains("color")) o.color = Color::fromHex(jo["color"].get<std::string>());
     if (jo.contains("userText")) o.userText = jo["userText"].get<std::map<std::string, std::string>>();
+    if (jo.contains("groups")) o.groups = jo["groups"].get<std::vector<std::string>>();
     o.names.faces = jo.value("faceNames", std::vector<std::string>{});
     if (jo.contains("drafting")) {
       DraftingComponent d;

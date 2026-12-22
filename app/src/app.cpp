@@ -692,6 +692,16 @@ void App::propertiesPanel() {
     for (auto id : sel)
       if (auto o = doc_.get(id); o && o->kind() == GeomKind::Solid) vol += geom::volume(o->shape);
     if (vol > 0) ImGui::Text("Total volume: %.1f cm³", vol / 1000);
+    // The outermost group shared by every selected object, if there is one.
+    std::string shared;
+    bool same = true;
+    for (auto id : sel) {
+      auto o = doc_.get(id);
+      std::string g = o && !o->groups.empty() ? o->groups.back() : "";
+      if (id == *sel.begin()) shared = g;
+      else if (g != shared) same = false;
+    }
+    if (same && !shared.empty()) ImGui::Text("Group: %s", shared.c_str());
     return;
   }
   ObjectId id = *sel.begin();
@@ -699,6 +709,11 @@ void App::propertiesPanel() {
   if (!o) return;
   ImGui::Text("#%llu  %s", (unsigned long long)id, geomKindName(o->kind()));
   ImGui::TextWrapped("%s", geom::describe(o->shape).c_str());
+  if (!o->groups.empty()) {
+    std::string g;
+    for (auto it = o->groups.rbegin(); it != o->groups.rend(); ++it) g += (g.empty() ? "" : " > ") + *it;
+    ImGui::TextWrapped("Group: %s", g.c_str());
+  }
   std::string name = o->name;
   if (ImGui::InputText("Name", &name, ImGuiInputTextFlags_EnterReturnsTrue)) {
     Object m = *o;
@@ -1255,9 +1270,11 @@ void App::viewport(ViewPanel& v, int index) {
                 doc_.select(hit.id);
               }
             } else if (hit) {
-              if (ImGui::IsKeyDown(ImGuiMod_Ctrl)) doc_.select(hit.id, false);
-              else if (ImGui::IsKeyDown(ImGuiMod_Shift)) doc_.select(hit.id, true);
-              else doc_.selectOnly({hit.id});
+              // A grouped object brings the rest of its group with it.
+              auto ids = withGroups({hit.id});
+              if (ImGui::IsKeyDown(ImGuiMod_Ctrl)) for (auto id : ids) doc_.select(id, false);
+              else if (ImGui::IsKeyDown(ImGuiMod_Shift)) for (auto id : ids) doc_.select(id, true);
+              else doc_.selectOnly(ids);
             } else if (!ImGui::IsKeyDown(ImGuiMod_Shift)) {
               doc_.clearSelection();
             }
@@ -1278,9 +1295,9 @@ void App::viewport(ViewPanel& v, int index) {
           session_.feedObjects(ids);
           for (auto id : ids) doc_.select(id);
         } else if (ImGui::IsKeyDown(ImGuiMod_Shift)) {
-          for (auto id : ids) doc_.select(id);
+          for (auto id : withGroups(ids)) doc_.select(id);
         } else {
-          doc_.selectOnly(ids);
+          doc_.selectOnly(withGroups(ids));
         }
       }
       dragButton_ = -1;

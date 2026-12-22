@@ -15,6 +15,7 @@ add_library(akriti_core
   src/modelling_commands.cpp
   src/selection_commands.cpp
   src/everyday_commands.cpp
+  src/cleanup_commands.cpp
   src/materials.cpp
   src/tessellate.cpp
   src/commands.cpp

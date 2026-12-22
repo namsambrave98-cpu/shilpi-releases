@@ -196,8 +196,11 @@ void registerEverydayCommands(CommandRegistry& r) {
   auto moments = [](CommandContext& c, bool volume) {
     for (auto id : c.objects(0)) {
       GProp_GProps g;
-      if (volume) BRepGProp::VolumeProperties(c.doc().get(id)->shape, g);
-      else BRepGProp::SurfaceProperties(c.doc().get(id)->shape, g);
+      auto o = c.doc().get(id);
+      TopoDS_Shape sh = o->shape;
+      if (!volume && o->kind() == GeomKind::Curve) sh = geom::planarSurface({sh}).shape;  // closed flat curve
+      if (volume) BRepGProp::VolumeProperties(sh, g);
+      else BRepGProp::SurfaceProperties(sh, g);
       gp_Mat in = g.MatrixOfInertia();
       GProp_PrincipalProps pp = g.PrincipalProperties();
       double i1, i2, i3;
@@ -214,7 +217,7 @@ void registerEverydayCommands(CommandRegistry& r) {
     }
   };
   add(r, {"AreaMoments", {}, "Report area, centroid, moments of inertia and radii of gyration", "Analyze",
-          Persona::All, {objs("Surfaces or polysurfaces", hasFaces)}, [moments](CommandContext& c) { moments(c, false); },
+          Persona::All, {objs("Surfaces, polysurfaces or closed flat curves")}, [moments](CommandContext& c) { moments(c, false); },
           false});
   add(r, {"VolumeMoments", {}, "Report volume, centroid, moments of inertia and radii of gyration", "Analyze",
           Persona::All, {objs("Closed solids", isSolid)}, [moments](CommandContext& c) { moments(c, true); }, false});

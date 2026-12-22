@@ -1721,6 +1721,7 @@ void registerBuiltinCommands(CommandRegistry& r) {
   registerModellingCommands(r);
   registerSelectionCommands(r);
   registerEverydayCommands(r);
+  registerCleanupCommands(r);
 }
 
 }  // namespace ak
