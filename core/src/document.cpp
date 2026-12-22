@@ -262,6 +262,14 @@ void Document::commit() {
   notify();
 }
 
+void Document::commitQuiet() {
+  if (txDepth_ != 1) return commit();  // inside another step it belongs to that step
+  txDepth_ = 0;
+  txNested_.clear();
+  txStart_ = State{};
+  if (txDirty_) notify();
+}
+
 void Document::rollback() {
   if (txDepth_ == 0) return;
   if (txDepth_ > 1 && !txNested_.empty()) {
@@ -297,6 +305,7 @@ bool Document::undo() {
   for (auto it = selection_.begin(); it != selection_.end();)
     it = state_.objects.count(*it) ? std::next(it) : selection_.erase(it);
   ++changeCounter_;
+  ++restoreCounter_;
   notify();
   return true;
 }
@@ -310,6 +319,7 @@ bool Document::redo() {
   for (auto it = selection_.begin(); it != selection_.end();)
     it = state_.objects.count(*it) ? std::next(it) : selection_.erase(it);
   ++changeCounter_;
+  ++restoreCounter_;
   notify();
   return true;
 }

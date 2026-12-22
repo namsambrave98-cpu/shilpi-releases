@@ -58,22 +58,31 @@ std::vector<std::string> splitArgs(const std::string& line) {
   return out;
 }
 
-std::optional<Vec3> parsePoint(const std::string& textIn, const Plane& cp, const std::optional<Vec3>& last) {
+std::optional<Vec3> parsePoint(const std::string& textIn, const Plane& cplaneIn, const std::optional<Vec3>& last) {
   std::string t = textIn;
-  bool rel = false;
-  if (!t.empty() && t[0] == '@') {
-    rel = true;
+  bool rel = false, world = false;
+  // @ or r: from the last point. w: world axes. They can be combined (rw, wr).
+  while (!t.empty()) {
+    if (t[0] == '@' || t[0] == 'r' || t[0] == 'R') rel = true;
+    else if (t[0] == 'w' || t[0] == 'W') world = true;
+    else break;
     t = t.substr(1);
   }
+  const Plane cp = world ? Plane::worldXY() : cplaneIn;
   Vec3 base = rel && last ? *last : cp.origin;
-  // Polar: dist<angle  (angle in degrees on the cplane, from its x axis)
+  if (t == "0") return base;
+  // Polar: dist<angle or dist<angle,z (angle in degrees on the cplane, from its x axis)
   auto lt = t.find('<');
   if (lt != std::string::npos) {
-    double d, a;
-    if (!parseDouble(t.substr(0, lt), d) || !parseDouble(t.substr(lt + 1), a)) return std::nullopt;
+    double d, a, z = 0;
+    std::string ang = t.substr(lt + 1);
+    if (auto cm = ang.find(','); cm != std::string::npos) {
+      if (!parseDouble(ang.substr(cm + 1), z)) return std::nullopt;
+      ang = ang.substr(0, cm);
+    }
+    if (!parseDouble(t.substr(0, lt), d) || !parseDouble(ang, a)) return std::nullopt;
     double r = a * 3.14159265358979323846 / 180.0;
-    Vec3 b = rel && last ? *last : cp.origin;
-    return b + cp.xAxis * (d * std::cos(r)) + cp.yAxis * (d * std::sin(r));
+    return base + cp.xAxis * (d * std::cos(r)) + cp.yAxis * (d * std::sin(r)) + cp.normal() * z;
   }
   std::vector<double> v;
   std::stringstream ss(t);
@@ -243,6 +252,8 @@ std::string CommandSession::prompt() const {
     for (std::size_t i = 0; i < in->choices.size(); ++i) p += (i ? "/" : "") + in->choices[i];
     p += ")";
   }
+  if (in->kind == InputKind::Number && in->measure != InputSpec::Measure::Distance && lastPoint_)
+    p += refPoint_ ? ", or click the second reference point" : ", or click the first reference point";
   if (in->repeat) p += in->kind == InputKind::Objects ? ". Enter when done" : ". Enter when done";
   if (!in->defaultValue.empty()) p += " <" + in->defaultValue + ">";
   return p;
@@ -272,6 +283,7 @@ CommandSession::Status CommandSession::start(const std::string& line) {
   // point. Typed relative input (r5,0 or @5,0) may still start from it.
   if (lastPoint_) anchor_ = lastPoint_;
   lastPoint_.reset();
+  refPoint_.reset();
   status_ = Status::Collecting;
   // Objects selected before the command count as the first object input, unless the
   // line itself names objects (scripts: "BooleanDifference #1 enter #2").
@@ -340,8 +352,6 @@ CommandSession::Status CommandSession::feedToken(const std::string& tok) {
         return feedToken(tok);
       }
       if (!p) {
-        // A single number after a point means "that far along the last direction" is not
-        // supported yet; tell the user what we expect.
         say("Type a point as x,y or x,y,z, or click in a viewport");
         return status_;
       }
@@ -355,6 +365,7 @@ CommandSession::Status CommandSession::feedToken(const std::string& tok) {
         say("Type a number");
         return status_;
       }
+      refPoint_.reset();
       values_[index_++] = d;
       return status_;
     }
@@ -429,10 +440,18 @@ CommandSession::Status CommandSession::feedPoint(const Vec3& p) {
   auto* in = currentInput();
   if (!in) return status_;
   if (in->kind != InputKind::Point) {
-    // A click while a number is wanted: use the distance from the last point.
-    if ((in->kind == InputKind::Number) && lastPoint_) {
-      values_[index_++] = (p - *lastPoint_).length();
-      lastPoint_ = p;
+    // A click while a number is wanted: the distance from the last point, or for an angle
+    // or a ratio, two clicks measured about it.
+    if (in->kind == InputKind::Number && lastPoint_) {
+      if (in->measure != InputSpec::Measure::Distance && !refPoint_) {
+        if ((p - *lastPoint_).length() > 1e-9) refPoint_ = p;
+        return status_;
+      }
+      auto v = measured(p);
+      if (!v) return status_;
+      values_[index_++] = *v;
+      refPoint_.reset();
+      if (in->measure == InputSpec::Measure::Distance) lastPoint_ = p;
       return advance();
     }
     return status_;
@@ -444,6 +463,24 @@ CommandSession::Status CommandSession::feedPoint(const Vec3& p) {
   }
   values_[index_++] = p;
   return advance();
+}
+
+std::optional<double> CommandSession::measured(const Vec3& p) const {
+  auto* in = currentInput();
+  if (!in || in->kind != InputKind::Number || !lastPoint_) return std::nullopt;
+  Vec3 d = p - *lastPoint_;
+  if (in->measure == InputSpec::Measure::Distance) return d.length();
+  if (!refPoint_) return std::nullopt;
+  Vec3 r = *refPoint_ - *lastPoint_;
+  if (in->measure == InputSpec::Measure::Ratio) {
+    double v = d.length() / r.length();
+    return v > 1e-9 ? std::optional<double>(v) : std::nullopt;
+  }
+  auto dir = [&](const Vec3& v) { return std::atan2(v.dot(cplane.yAxis), v.dot(cplane.xAxis)); };
+  double a = (dir(d) - dir(r)) * 180.0 / 3.14159265358979323846;
+  while (a > 180) a -= 360;
+  while (a <= -180) a += 360;
+  return a;
 }
 
 std::vector<ObjectId> CommandSession::objectsGiven(int i) const {

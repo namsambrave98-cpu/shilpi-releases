@@ -53,6 +53,11 @@ inline InputSpec num(const std::string& prompt, const std::string& def = "") {
   s.defaultValue = def;
   return s;
 }
+// A number that can also be shown by clicking: an angle or a ratio about the last point.
+inline InputSpec measuring(InputSpec s, InputSpec::Measure m) {
+  s.measure = m;
+  return s;
+}
 inline InputSpec choice(const std::string& prompt, std::vector<std::string> c, const std::string& def) {
   InputSpec s;
   s.kind = InputKind::Choice;

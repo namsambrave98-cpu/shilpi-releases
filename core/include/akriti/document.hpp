@@ -175,6 +175,9 @@ class Document {
   // ---- transactions and undo
   void begin(const std::string& label);
   void commit();
+  // Commits without an undo step of its own: for results that follow from something else
+  // (live geometry from a linked program). Undo takes them back with the step before them.
+  void commitQuiet();
   void rollback();
   bool inTransaction() const { return txDepth_ > 0; }
   // Objects added, changed or removed since the innermost open transaction began.
@@ -200,6 +203,8 @@ class Document {
 
   // Increases on every change to objects, layers or selection. Views poll it.
   std::uint64_t changeCounter() const { return changeCounter_; }
+  // Increases on every undo and redo.
+  std::uint64_t restoreCounter() const { return restoreCounter_; }
   // Called after every committed change, undo or redo.
   void onChanged(std::function<void()> cb) { listeners_.push_back(std::move(cb)); }
 
@@ -232,6 +237,7 @@ class Document {
   LayerId nextLayerId_ = 1;
   std::uint64_t revision_ = 0;
   std::uint64_t changeCounter_ = 0;
+  std::uint64_t restoreCounter_ = 0;
   std::vector<std::function<void()>> listeners_;
 };
 
