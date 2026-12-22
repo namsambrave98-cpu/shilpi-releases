@@ -53,14 +53,18 @@ AiScreen::AiScreen(App& app) : app_(app), desk_(*this), chat_(desk_) {
   services_[1] = {ai::Service::Compatible, "http://localhost:11434/v1", "", "", false};
   services_[2] = {ai::Service::Compatible, "https://", "", "", true};
   desk_.busy = [this] { return busy(); };
-  desk_.wake = [] { glfwPostEmptyEvent(); };
-  chat_.wake = [] { glfwPostEmptyEvent(); };
+  desk_.wake = chat_.wake = [this] {
+    if (!closing_) glfwPostEmptyEvent();  // the window library is gone before this screen is
+  };
   loadSettings();
   useService(which_);
   if (on_) listen(true);
 }
 
-AiScreen::~AiScreen() { desk_.stop(); }
+AiScreen::~AiScreen() {
+  closing_ = true;
+  desk_.stop();
+}
 
 void AiScreen::listen(bool on) {
   on_ = on;

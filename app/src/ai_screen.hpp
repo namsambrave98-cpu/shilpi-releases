@@ -7,6 +7,7 @@
 #include <akriti/render/viewport.hpp>
 
 #include <array>
+#include <atomic>
 #include <memory>
 #include <set>
 #include <string>
@@ -51,6 +52,7 @@ class AiScreen : public ai::Host {
   void saveSettings() const;
   void listen(bool on);
 
+  std::atomic<bool> closing_{false};  // before desk_ and chat_, whose threads read it
   App& app_;
   ai::Desk desk_;
   ai::Chat chat_;
