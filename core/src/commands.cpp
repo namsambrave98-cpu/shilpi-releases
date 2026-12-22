@@ -139,7 +139,15 @@ std::vector<ObjectId> CommandContext::objects(std::size_t i) const {
 TopoDS_Shape shapeOfRef(const Document& doc, ObjectId id) {
   auto o = doc.get(refObject(id));
   if (!o) throw GeometryError("object " + std::to_string(refObject(id)) + " is gone");
-  if (!isEdgeRef(id)) return o->shape;
+  if (!isSubRef(id)) return o->shape;
+  if (isFaceRef(id)) {
+    TopTools_IndexedMapOfShape faces;
+    TopExp::MapShapes(o->shape, TopAbs_FACE, faces);
+    int f = refFace(id);
+    if (f < 1 || f > faces.Extent())
+      throw GeometryError("object " + std::to_string(refObject(id)) + " has no face " + std::to_string(f));
+    return faces(f);
+  }
   TopTools_IndexedMapOfShape edges;
   TopExp::MapShapes(o->shape, TopAbs_EDGE, edges);
   int e = refEdge(id);
@@ -370,7 +378,16 @@ CommandSession::Status CommandSession::feedToken(const std::string& tok) {
         std::string t = tok[0] == '#' ? tok.substr(1) : tok;
         double d;
         auto dotE = lower(t).find(".e");
-        if (dotE != std::string::npos) {  // #5.e3: edge 3 of object 5
+        auto dotF = lower(t).find(".f");
+        if (dotF != std::string::npos) {  // #5.f2: face 2 of object 5
+          double f;
+          if (parseDouble(t.substr(0, dotF), d) && parseDouble(t.substr(dotF + 2), f) && doc_.get(ObjectId(d)) && f >= 1)
+            ids.push_back(faceRef(ObjectId(d), int(f)));
+          else {
+            say("Type a face as #object.fN, for example #5.f2");
+            return status_;
+          }
+        } else if (dotE != std::string::npos) {  // #5.e3: edge 3 of object 5
           double e;
           if (parseDouble(t.substr(0, dotE), d) && parseDouble(t.substr(dotE + 2), e) && doc_.get(ObjectId(d)) && e >= 1)
             ids.push_back(edgeRef(ObjectId(d), int(e)));
@@ -417,8 +434,8 @@ CommandSession::Status CommandSession::feedObjects(const std::vector<ObjectId>& 
   for (auto id : ids) {
     auto o = doc_.get(refObject(id));
     if (!o) continue;
-    if (isEdgeRef(id)) {
-      if (!in->acceptEdges) continue;
+    if (isSubRef(id)) {
+      if (isFaceRef(id) ? !in->acceptFaces : !in->acceptEdges) continue;
       Object edge;
       try {
         edge.shape = shapeOfRef(doc_, id);

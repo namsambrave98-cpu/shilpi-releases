@@ -945,6 +945,132 @@ void registerBuiltinCommands(CommandRegistry& r) {
               c.doc().replace(best, o);
               c.created.push_back(best);
             }});
+    // ---- second surface set
+    {
+      InputSpec faces = objs("Faces to extract", hasFaces);
+      faces.acceptFaces = true;
+      add(r, {"ExtractSrf", {}, "Separate faces from a polysurface or solid", "Surfaces", Persona::All, {faces},
+              [](CommandContext& c) {
+                std::map<ObjectId, std::vector<TopoDS_Shape>> byObject;
+                for (auto id : c.objects(0)) {
+                  if (!isFaceRef(id)) throw GeometryError("pick faces (click a face, or type #object.fN)");
+                  byObject[refObject(id)].push_back(shapeOfRef(c.doc(), id));
+                }
+                for (auto& [id, fs] : byObject) {
+                  Object src = *c.doc().get(id);
+                  auto [rest, out] = srf::extractFaces(src.shape, fs);
+                  if (rest.IsNull()) c.doc().remove(id);
+                  else {
+                    Object o = src;
+                    o.shape = rest;
+                    o.names = nameFresh(rest, nextTag("extract"));
+                    c.doc().replace(id, o);
+                  }
+                  for (auto& f : out) {
+                    Object o = src;
+                    o.id = kNoObject;
+                    o.shape = f;
+                    o.names = nameFresh(f, nextTag("face"));
+                    c.created.push_back(c.doc().add(o));
+                  }
+                }
+              }});
+    }
+    {
+      InputSpec faces = objs("Faces or surfaces", hasFaces);
+      faces.acceptFaces = true;
+      add(r, {"DupFaceBorder", {}, "Copy the borders of faces as curves", "Surfaces", Persona::All, {faces},
+              [](CommandContext& c) {
+                for (auto& s : c.shapes(0))
+                  for (TopExp_Explorer f(s, TopAbs_FACE); f.More(); f.Next())
+                    for (auto& w : srf::dupFaceBorder(f.Current())) c.addResult({w, {}});
+              }});
+    }
+    add(r, {"ExtrudeSrfToPoint", {}, "Extrude a surface to a point (a closed pyramid or cone)", "Surfaces",
+            Persona::All, {srfIn("Surfaces to extrude"), pt("Point to extrude to")},
+            [fresh](CommandContext& c) {
+              for (auto& s : c.shapes(0)) c.addResult(fresh(srf::extrudeSrfToPoint(s, c.point(1)), "srftopt"));
+            }});
+    add(r, {"ExtrudeSrfTapered", {}, "Extrude flat surfaces with a draft angle", "Surfaces", Persona::All,
+            {srfIn("Flat surfaces to extrude"), num("Extrusion distance", "100"), num("Draft angle", "5")},
+            [fresh](CommandContext& c) {
+              for (auto& s : c.shapes(0))
+                c.addResult(fresh(srf::extrudeSrfTapered(s, c.cplane().normal(), c.number(1), c.number(2)), "srftaper"));
+            }});
+    {
+      auto along = [fresh](const char* name, const char* help, InputSpec what) {
+        return CommandDef{name, {}, help, "Surfaces", Persona::All, {what, [] {
+                                                                       InputSpec p = objs("Path curve", isCurve, 1, false);
+                                                                       p.acceptEdges = true;
+                                                                       return p;
+                                                                     }()},
+                          [fresh](CommandContext& c) {
+                            auto path = c.shapes(1)[0];
+                            for (auto& s : c.shapes(0)) c.addResult(fresh(srf::extrudeAlongCurve(s, path), "along"));
+                          }};
+      };
+      add(r, along("ExtrudeSrfAlongCrv", "Extrude surfaces along a path curve into solids", srfIn("Surfaces to extrude")));
+      add(r, along("ExtrudeCrvAlongCrv", "Extrude curves along a path curve", crv("Curves to extrude")));
+    }
+    add(r, {"Intersect", {}, "Curves and points where objects meet", "Surfaces", Persona::All,
+            {objs("Objects to intersect", notEmpty, 2)},
+            [](CommandContext& c) {
+              for (auto& s : srf::intersect(c.shapes(0))) c.addResult({s, {}});
+            }});
+    add(r, {"IntersectTwoSets", {}, "Curves and points where objects of one set meet the other", "Surfaces",
+            Persona::All, {objs("First set of objects", notEmpty), objs("Second set of objects", notEmpty)},
+            [](CommandContext& c) {
+              for (auto& s : srf::intersectTwoSets(c.shapes(0), c.shapes(1))) c.addResult({s, {}});
+            }});
+    add(r, {"Project", {}, "Project curves onto surfaces along the construction plane normal", "Surfaces", Persona::All,
+            {crv("Curves to project"), srfIn("Surfaces to project onto")},
+            [](CommandContext& c) {
+              for (auto& s : srf::project(c.shapes(0), c.shapes(1), c.cplane().normal())) c.addResult({s, {}});
+            }});
+    add(r, {"Pull", {}, "Pull curves onto a surface along its normals", "Surfaces", Persona::All,
+            {crv("Curves to pull"), srfIn("Surface to pull onto", false)},
+            [](CommandContext& c) {
+              for (auto& s : srf::pull(c.shapes(0), c.shapes(1)[0])) c.addResult({s, {}});
+            }});
+    for (bool chamfer : {false, true}) {
+      add(r, {chamfer ? "ChamferSrf" : "FilletSrf", {},
+              chamfer ? "Bevel between two crossing surfaces, trimming them back" : "Round between two crossing surfaces, trimming them back",
+              "Surfaces", Persona::All,
+              {pt(chamfer ? "Point on the first surface to keep" : "Point on the first surface to keep"),
+               pt("Point on the second surface to keep"), num(chamfer ? "Chamfer distance" : "Radius", "5")},
+              [chamfer](CommandContext& c) {
+                // Find the surfaces under the two picks.
+                auto under = [&](const Vec3& p) {
+                  auto pv = geom::point(p).shape;
+                  ObjectId best = kNoObject;
+                  double bd = 1e300;
+                  for (auto id : c.doc().objectIds()) {
+                    auto o = c.doc().get(id);
+                    if (!o || o->kind() != GeomKind::Surface || !c.doc().isVisible(*o)) continue;
+                    double dd = geom::distance(o->shape, pv);
+                    if (dd < bd) bd = dd, best = id;
+                  }
+                  if (best == kNoObject) throw GeometryError("no surface at that point");
+                  return best;
+                };
+                ObjectId ia = under(c.point(0)), ib = under(c.point(1));
+                if (ia == ib) throw GeometryError("pick two different surfaces");
+                auto res = srf::filletSrf(c.doc().get(ia)->shape, c.point(0), c.doc().get(ib)->shape, c.point(1),
+                                          c.number(2), chamfer);
+                for (auto [id, sh] : {std::pair{ia, res.a}, std::pair{ib, res.b}}) {
+                  Object o = *c.doc().get(id);
+                  o.shape = sh;
+                  o.names = nameFresh(sh, nextTag("filleted"));
+                  c.doc().replace(id, o);
+                }
+                for (auto& f : res.blend) c.addResult({f, nameFresh(f, nextTag(chamfer ? "chamfer" : "fillet"))});
+              }});
+    }
+    // Shown and run by the app (control points need a viewport); here they only explain themselves.
+    add(r, {"PointsOn", {}, "Show control points of the selected curves and surfaces (F10)", "Surfaces", Persona::All, {},
+            [](CommandContext&) { throw GeometryError("PointsOn works in the app's viewports"); }});
+    add(r, {"PointsOff", {}, "Hide control points (F11)", "Surfaces", Persona::All, {},
+            [](CommandContext&) { throw GeometryError("PointsOff works in the app's viewports"); }});
     add(r, {"Contour", {}, "Section curves through objects at even spacing", "Surfaces", Persona::All,
             {objs("Objects to contour"), pt("Contour plane base point"), pt("Direction perpendicular to the planes"),
              num("Distance between contours", "10")},

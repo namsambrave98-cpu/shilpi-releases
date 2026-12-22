@@ -20,6 +20,7 @@ endif()
 add_executable(akriti WIN32 MACOSX_BUNDLE
   src/main.cpp
   src/app.cpp
+  src/points_edit.cpp
   src/snaps.cpp
   src/node_editor.cpp
   src/file_dialog.cpp)

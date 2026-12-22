@@ -33,16 +33,23 @@ struct InputSpec {
   std::vector<std::string> choices;      // for Choice
   std::function<bool(const Object&)> filter;  // for Objects
   bool acceptEdges = false;              // Objects: an edge of a surface or solid may stand for a curve
+  bool acceptFaces = false;              // Objects: one face of a polysurface or solid may stand for a surface
 };
 
 // An edge of an object, used where a command takes curves: "#5.e3" is edge 3
 // (TopExp map order, 1-based) of object 5. Encoded inside an ObjectId.
+// A face is "#5.f2", marked by bit 62.
 constexpr int kEdgeRefShift = 40;
+constexpr ObjectId kFaceRefBit = ObjectId(1) << 62;
 inline ObjectId edgeRef(ObjectId object, int edge) { return object | (ObjectId(edge) << kEdgeRefShift); }
-inline bool isEdgeRef(ObjectId id) { return (id >> kEdgeRefShift) != 0; }
+inline ObjectId faceRef(ObjectId object, int face) { return object | (ObjectId(face) << kEdgeRefShift) | kFaceRefBit; }
+inline bool isSubRef(ObjectId id) { return (id >> kEdgeRefShift) != 0; }
+inline bool isFaceRef(ObjectId id) { return (id & kFaceRefBit) != 0; }
+inline bool isEdgeRef(ObjectId id) { return isSubRef(id) && !isFaceRef(id); }
 inline ObjectId refObject(ObjectId id) { return id & ((ObjectId(1) << kEdgeRefShift) - 1); }
-inline int refEdge(ObjectId id) { return int(id >> kEdgeRefShift); }
-// The shape an id stands for: the object's shape, or one of its edges.
+inline int refEdge(ObjectId id) { return int((id & ~kFaceRefBit) >> kEdgeRefShift); }
+inline int refFace(ObjectId id) { return refEdge(id); }
+// The shape an id stands for: the object's shape, or one of its edges or faces.
 TopoDS_Shape shapeOfRef(const Document& doc, ObjectId id);
 
 using InputValue = std::variant<std::monostate, Vec3, double, std::string, std::vector<ObjectId>, std::vector<Vec3>>;

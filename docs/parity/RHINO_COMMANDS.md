@@ -4,13 +4,13 @@ Build order for matching Rhino. Names come from McNeel's public Rhino 8 command 
 
 Status: **has** means Akriti has a command of that name (or a Rhino alias). **partial** means a related Akriti command covers part of it. **lacks** means nothing yet. The last column says how the Akriti command was checked: by hand with the mouse in the running app, run in the app from its command line, by an automated test, or not yet tried. A "has" is not a claim that every Rhino option is there.
 
-Totals: 1012 Rhino commands listed. has 94, partial 15, lacks 903.
+Totals: 1012 Rhino commands listed. has 107, partial 13, lacks 892.
 
 | Priority | has | partial | lacks |
 |---|---|---|---|
-| P1 surfaces | 35 | 2 | 61 |
+| P1 surfaces | 46 | 0 | 52 |
 | P2 modelling | 49 | 1 | 36 |
-| P3 later | 10 | 12 | 806 |
+| P3 later | 12 | 12 | 804 |
 
 | Rhino command | Priority | Status | Checked | Note |
 |---|---|---|---|---|
@@ -19,7 +19,7 @@ Totals: 1012 Rhino commands listed. has 94, partial 15, lacks 903.
 | BlendSrf | P1 surfaces | has | tested in app by hand |  |
 | Bridge | P1 surfaces | lacks |  |  |
 | Cap | P1 surfaces | has | not yet tried |  |
-| ChamferSrf | P1 surfaces | lacks |  |  |
+| ChamferSrf | P1 surfaces | has | automated test |  |
 | ChangeDegree | P1 surfaces | lacks |  |  |
 | ConnectSrf | P1 surfaces | lacks |  |  |
 | Contour | P1 surfaces | has | run in the app |  |
@@ -31,7 +31,7 @@ Totals: 1012 Rhino commands listed. has 94, partial 15, lacks 903.
 | Drape | P1 surfaces | lacks |  |  |
 | DupBorder | P1 surfaces | has | run in the app |  |
 | DupEdge | P1 surfaces | has | run in the app |  |
-| DupFaceBorder | P1 surfaces | lacks |  |  |
+| DupFaceBorder | P1 surfaces | has | automated test |  |
 | EdgeContinuity | P1 surfaces | lacks |  |  |
 | EdgeSrf | P1 surfaces | has | run in the app |  |
 | EMap | P1 surfaces | lacks |  |  |
@@ -39,16 +39,16 @@ Totals: 1012 Rhino commands listed. has 94, partial 15, lacks 903.
 | Explode | P1 surfaces | has | not yet tried |  |
 | ExtendSrf | P1 surfaces | has | run in the app |  |
 | ExtractIsocurve | P1 surfaces | has | run in the app |  |
-| ExtractSrf | P1 surfaces | lacks |  |  |
+| ExtractSrf | P1 surfaces | has | tested in app by hand |  |
 | ExtrudeCrv | P1 surfaces | has | automated test |  |
-| ExtrudeCrvAlongCrv | P1 surfaces | partial |  | ExtrudeAlong |
+| ExtrudeCrvAlongCrv | P1 surfaces | has | not yet tried |  |
 | ExtrudeCrvTapered | P1 surfaces | has | run in the app |  |
-| ExtrudeCrvToPoint | P1 surfaces | has | run in the app |  |
+| ExtrudeCrvToPoint | P1 surfaces | has | tested in app by hand |  |
 | ExtrudeSrf | P1 surfaces | has | automated test |  |
-| ExtrudeSrfAlongCrv | P1 surfaces | lacks |  |  |
-| ExtrudeSrfTapered | P1 surfaces | lacks |  |  |
-| ExtrudeSrfToPoint | P1 surfaces | lacks |  |  |
-| FilletSrf | P1 surfaces | lacks |  |  |
+| ExtrudeSrfAlongCrv | P1 surfaces | has | automated test |  |
+| ExtrudeSrfTapered | P1 surfaces | has | automated test |  |
+| ExtrudeSrfToPoint | P1 surfaces | has | automated test |  |
+| FilletSrf | P1 surfaces | has | automated test |  |
 | FilletSrfCrv | P1 surfaces | lacks |  |  |
 | FilletSrfToRail | P1 surfaces | lacks |  |  |
 | Fin | P1 surfaces | lacks |  |  |
@@ -61,8 +61,8 @@ Totals: 1012 Rhino commands listed. has 94, partial 15, lacks 903.
 | InsertEdge | P1 surfaces | lacks |  |  |
 | InsertKnot | P1 surfaces | lacks |  |  |
 | InterpCrvOnSrf | P1 surfaces | lacks |  |  |
-| Intersect | P1 surfaces | partial |  | Section |
-| IntersectTwoSets | P1 surfaces | lacks |  |  |
+| Intersect | P1 surfaces | has | tested in app by hand |  |
+| IntersectTwoSets | P1 surfaces | has | not yet tried |  |
 | Join | P1 surfaces | has | not yet tried |  |
 | JoinEdge | P1 surfaces | lacks |  |  |
 | Loft | P1 surfaces | has | automated test |  |
@@ -80,9 +80,9 @@ Totals: 1012 Rhino commands listed. has 94, partial 15, lacks 903.
 | Pipe | P1 surfaces | has | not yet tried |  |
 | PlanarSrf | P1 surfaces | has | not yet tried |  |
 | Plane | P1 surfaces | has | run in the app |  |
-| Project | P1 surfaces | has | not yet tried | as ProjectToCPlane |
+| Project | P1 surfaces | has | automated test |  |
 | ProjectToCPlane | P1 surfaces | has | not yet tried |  |
-| Pull | P1 surfaces | lacks |  |  |
+| Pull | P1 surfaces | has | automated test |  |
 | RailRevolve | P1 surfaces | has | run in the app |  |
 | Rebuild | P1 surfaces | has | run in the app |  |
 | RebuildEdges | P1 surfaces | lacks |  |  |
@@ -661,8 +661,8 @@ Totals: 1012 Rhino commands listed. has 94, partial 15, lacks 903.
 | PointGrid | P3 later | lacks |  |  |
 | PointLight | P3 later | lacks |  |  |
 | PointsFromUV | P3 later | lacks |  |  |
-| PointsOff | P3 later | lacks |  |  |
-| PointsOn | P3 later | lacks |  |  |
+| PointsOff | P3 later | has | not yet tried |  |
+| PointsOn | P3 later | has | tested in app by hand |  |
 | PolygonCount | P3 later | lacks |  |  |
 | PolylineOnMesh | P3 later | lacks |  |  |
 | PopupMenu | P3 later | lacks |  |  |
