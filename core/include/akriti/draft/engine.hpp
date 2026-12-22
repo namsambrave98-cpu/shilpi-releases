@@ -259,6 +259,7 @@ class Session {
   int depth_ = 0;
   void resume(Reply r);
   void finish();
+  void tell();
   std::optional<P2> typedPoint(const std::string& s, const std::optional<P2>& from, bool relative) const;
   bool matchKey(const std::string& t, std::string& key) const;
 
@@ -276,6 +277,8 @@ class Session {
 // ---- numbers as drawings write them ----------------------------------------------------------
 // 12.5, 1/2, 5'6", 5'-6 1/2", 3'
 std::optional<double> parseLength(const std::string& s);
+// A sum such as 2*(width+18): numbers, feet and inches, sqrt, sin and so on, and the names `known` gives a value for.
+std::optional<double> workOutSum(const std::string& s, const std::function<std::optional<double>(const std::string&)>& known = {});
 std::optional<double> parseAngle(const std::string& s);     // degrees (or 45d30'15"), result in radians
 std::string formatLength(double v, int lunits, int prec, bool zeroTrail = false);
 std::string formatAngle(double radians, int aunits, int prec);
@@ -297,6 +300,7 @@ void registerExtras(Commands& c);
 void registerPdf(Commands& c);
 void registerFields(Commands& c);
 void registerSpell(Commands& c);
+void registerConstraints(Commands& c);
 // The objects of a page into a drawing. `scale`: how much larger they get, for their dashes.
 void putPage(Db& db, const Clipboard& page, const Xform& m, double scale);
 

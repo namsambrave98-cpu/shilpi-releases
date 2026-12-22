@@ -527,6 +527,7 @@ void MemDb::begin(const std::string& label) {
   now_.o0 = orders_;
   now_.t0 = tables_;
   before_.clear();
+  copies.clear();
   recording_ = true;
 }
 static bool sameShape(Entity a, const Entity& b) {
@@ -573,6 +574,8 @@ void MemDb::followBoundaries() {
 }
 void MemDb::commit() {
   if (!recording_) return;
+  notice.clear();
+  followConstraints();
   followBoundaries();
   followFields();
   compact();

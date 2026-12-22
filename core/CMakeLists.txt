@@ -28,6 +28,8 @@ add_library(akriti_core
   src/draft/entity.cpp
   src/draft/fields.cpp
   src/draft/spell.cpp
+  src/draft/constrain.cpp
+  src/draft/commands_constrain.cpp
   src/draft/geom2d.cpp
   src/draft/db.cpp
   src/draft/text.cpp

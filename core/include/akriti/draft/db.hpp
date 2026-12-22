@@ -110,6 +110,23 @@ struct LayoutDef {
   bool operator==(const LayoutDef&) const = default;
 };
 
+// A rule objects keep, see constrain.hpp. Sizes also have a name and what they are worth, a number or a sum of others.
+struct Constraint {
+  std::string kind;                                      // "Parallel", "Linear" ...
+  struct Ref { Id id = 0; int part = -1; bool operator==(const Ref&) const = default; };
+  std::vector<Ref> at;
+  std::string name, worth;
+  double value = 0;
+  P2 where;                                              // where a size is written
+  std::vector<double> extra;                             // Fix: the places kept. Angle: which way round
+  bool operator==(const Constraint&) const = default;
+};
+struct Parameter {
+  std::string name, worth;
+  double value = 0;
+  bool operator==(const Parameter&) const = default;
+};
+
 struct Tables {
   std::vector<LayerDef> layers{LayerDef{}};
   std::vector<LinetypeDef> linetypes;
@@ -135,6 +152,8 @@ struct Tables {
   std::vector<MlineStyleDef> mlineStyles{MlineStyleDef{}};
   std::string mlineStyle = "STANDARD";
   std::string leaderStyle;                               // dimension style leaders use; "" = the current one
+  std::vector<Constraint> constraints;                   // between the objects of this drawing only
+  std::vector<Parameter> parameters;
   P2 limLo, limHi{420, 297};
   std::uint64_t stamp = 0;                               // set by the drawing that holds them: the same stamp, the same tables
 
@@ -173,6 +192,7 @@ class Db {
   virtual bool undo() = 0;
   virtual bool redo() = 0;
 
+  std::vector<std::pair<Id, Id>> copies;                // what the running command copied to what, so that rules come along
   std::set<Id> hidden;                                  // by HIDEOBJECTS; not saved, not undone
 
   // Helpers built on the above.
@@ -224,6 +244,7 @@ class MemDb : public Db {
   // "" is the model; otherwise a layout's name. New objects go to the current space.
   std::string space;
   std::string file;                                     // where the drawing is saved, or its name; for fields
+  std::string notice;                                   // what the last commit has to say; empty for nothing
   bool updateFields(bool dates);                        // works out texts with fields again; true when one changed
   void setHandle(Id id, const std::string& h);          // no change to the drawing itself
   const std::vector<Id>& orderOf(const std::string& sp) const;
@@ -246,6 +267,7 @@ class MemDb : public Db {
   void dropPictures(const Tables& was, const Tables& is);
   void followBoundaries();
   void followFields();
+  bool followConstraints();                             // false: the change cannot keep them
   void note(Id id);
   std::vector<Id>& own(const std::string& sp);
   void compact() const;

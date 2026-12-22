@@ -216,6 +216,7 @@ Commands& Commands::instance() {
     registerPdf(k);
     registerFields(k);
     registerSpell(k);
+    registerConstraints(k);
     return k;
   }();
   return c;
@@ -316,6 +317,12 @@ void Session::resume(Reply r) {
   if (task_ && task_.done()) finish();
 }
 
+// What following the rules did, if anything.
+void Session::tell() {
+  auto* m = dynamic_cast<MemDb*>(&db);
+  if (m && !m->notice.empty()) print(m->notice), m->notice.clear();
+}
+
 void Session::finish() {
   Task<void> t = std::move(task_);
   bool edits = cmd_ && cmd_->edits;
@@ -334,7 +341,7 @@ void Session::finish() {
   cancel_ = false;
   if (edits) {
     if (failed) db.rollback();
-    else db.commit();
+    else { db.commit(); tell(); }
   }
   cmd_ = nullptr;
   oneSnap = 0;
@@ -354,7 +361,7 @@ void Session::escape() {
   // A command that catches the cancel and asks again would trap the user.
   if (busy()) {
     task_ = {};
-    if (cmd_ && cmd_->edits) db.commit();
+    if (cmd_ && cmd_->edits) { db.commit(); tell(); }
     cmd_ = nullptr;
     waiting_ = false;
     cancel_ = false;
@@ -518,6 +525,13 @@ void Session::text(const std::string& in) {
         return;
       }
       print("Requires a valid angle or two points.");
+      return;
+    }
+    // ZOOM 2x, .5x, 3
+    if (cmd_ && cmd_->name == "ZOOM" && !ask_.base) if (const double f = std::atof(s.c_str()); f > 0 && s.find_first_not_of("0123456789.xXpP") == std::string::npos) {
+      r.kind = Reply::Text;
+      r.s = s;
+      resume(r);
       return;
     }
     // A bare number goes that far towards the cursor.

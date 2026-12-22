@@ -170,10 +170,12 @@ sealed class Reader {
         row("M", m.Name, m.Description ?? "", string.Join(";", m.Elements.Select(e => T.Str(e.Offset) + "," + Ix(e.Color) + "," + Lt(e.LineType))), ((int)m.Flags & 0x110) != 0);
       if (doc.RootDictionary.TryGetEntry<ACadSharp.Objects.CadDictionary>(States, out var st)) foreach (var x in st.OfType<ACadSharp.Objects.XRecord>())
         foreach (var e in x.Entries) if (e.Code == 1 && e.Value is string line) o.Append("Y\t").Append(T.Esc(x.Name)).Append('\t').Append(line.Replace(';', '\t')).Append('\n');
+      if (doc.RootDictionary.TryGetEntry<ACadSharp.Objects.XRecord>(Rules, out var ru)) foreach (var e in ru.Entries) if (e.Code == 1 && e.Value is string line) o.Append(line).Append('\n');
     } catch (Exception) { }
     return o.Append(under).Append(body).ToString();
   }
   public const string States = "AKRITI_LAYERSTATES";
+  public const string Rules = "AKRITI_CONSTRAINTS";           // rows Q and K as they are, objects by handle
   // Some programs leave "Acad:XRef" as the path of ordinary blocks; only the flags tell a real one.
   public static bool Xref(BlockRecord b) => !string.IsNullOrEmpty(b.BlockEntity?.XRefPath) && (b.Flags & (ACadSharp.Blocks.BlockTypeFlags.XRef | ACadSharp.Blocks.BlockTypeFlags.XRefOverlay)) != 0;
   public static bool Dependent(BlockRecord b) => b.Name.Contains('|');

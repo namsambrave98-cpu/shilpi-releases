@@ -462,6 +462,7 @@ void DraftUi::mouse(bool hovered) {
     return;
   }
   if (!hovered) return;
+  if (!s.busy() && ImGui::IsMouseClicked(0) && ruleClicked()) return;
   if (d().port && ImGui::IsMouseClicked(0) && !s.busy()) {
     // A click in another viewport moves there; a double click outside goes back to the sheet.
     const ImVec4 b = portBox();
@@ -822,6 +823,7 @@ void DraftUi::drawingArea(ImVec2 p, ImVec2 size) {
   st.folder = d().folder;
   st.lineweights = prefs_.lwt;
   st.pixelsPerMm = 3.8 * ui_;
+  drawRules(v);
   if (model) {
     d().model.update(canvas_, d().db, "", v, W, H, st, false);
     highlight();
@@ -831,12 +833,14 @@ void DraftUi::drawingArea(ImVec2 p, ImVec2 size) {
   const bool lit = !model || light(prefs_.background);
   canvas_.draw(hovered_, v, {true, lit ? 0xFFE08020u : 0xFFFFC080u, 1.5f, false});
   canvas_.draw(marked_, v, {true, lit ? 0xFFC04000u : 0xFFFFA050u, 1.f, true});
+  canvas_.draw(rulesBatch_, v, {});
   canvas_.draw(preview_, v, {});
   if (ghost_.on) { Placement g = v; g.center = v.center - ghost_.at; canvas_.draw(ghost_.batch, g, {}); }
   canvas_.end();
   auto* dl = ImGui::GetWindowDrawList();
   dl->AddImage(ImTextureRef(ImTextureID(canvas_.view())), areaPos_, {areaPos_.x + areaSize_.x, areaPos_.y + areaSize_.y});
   overlay(dl);
+  ruleMenu();
   contextMenu();
   ImGui::End();
   ImGui::PopStyleVar();
@@ -877,6 +881,7 @@ void DraftUi::overlay(ImDrawList* dl) {
     dl->AddText({o.x + u.x * t - 4 * ui_, o.y + u.y * t - 8 * ui_}, cross, "X");
     dl->AddText({o.x + n.x * t - 4 * ui_, o.y + n.y * t - 8 * ui_}, cross, "Y");
   }
+  rulesOverlay(dl);
   // Grips
   if (!s.busy() && !s.selection.empty() && s.selection.size() <= 300) {
     const float g = prefs_.gripSize * ui_;

@@ -1814,6 +1814,7 @@ void DraftUi::windows() {
   settingsByName();
   pdfWindow();
   fieldWindow();
+  parametersWindow();
   spellWindow();
   designCenter();
   toolPalettes();

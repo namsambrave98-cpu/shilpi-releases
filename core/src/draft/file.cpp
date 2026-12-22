@@ -1,6 +1,7 @@
 #include <akriti/draft/file.hpp>
 #include <akriti/draft/geom2d.hpp>
 
+#include <akriti/draft/constrain.hpp>
 #include <akriti/draft/dims.hpp>
 #include <akriti/draft/display.hpp>
 
@@ -261,6 +262,13 @@ std::string writeDrawing(const MemDb& db, bool pictures, const std::string& fold
   std::unordered_map<Id, std::size_t> place;
   for (Id i : db.orderOf("")) place.emplace(i, place.size());
   for (auto& l : t.layouts) for (Id i : db.orderOf(l.name)) place.emplace(i, place.size());
+  for (auto& p : t.parameters) Row(o, "Q") << p.name << p.worth << p.value;
+  for (auto& c : t.constraints) {
+    std::string at, extra;
+    for (auto& r : c.at) if (auto* q = db.get(r.id); q && place.count(r.id)) at += (at.empty() ? "" : ";") + (q->handle.empty() ? std::to_string(place[r.id]) : "#" + q->handle) + ":" + std::to_string(r.part);
+    numbers(extra, c.extra);
+    Row(o, "K") << c.kind << c.name << c.worth << c.value << c.where.x << c.where.y << at << extra;
+  }
   auto around = [&](const Entity& e) {
     std::string so;
     if (e.type == EType::Hatch && e.sources.empty() && !e.handle.empty()) return std::string("-");   // follows nothing, whatever the file says
@@ -308,6 +316,7 @@ bool readDrawing(const std::string& text, MemDb& db, std::string& why) {
   std::vector<Entity> all;
   std::vector<int> nth;                                    // where each object of the list went, -1 = refused
   std::vector<std::pair<std::size_t, std::string>> follow;
+  std::vector<std::pair<Constraint, std::string>> rules;   // with the objects they name, still to be found
   std::shared_ptr<BlockDef> block;
   Entity* last = nullptr;
   int bad = 0;
@@ -335,6 +344,13 @@ bool readDrawing(const std::string& text, MemDb& db, std::string& why) {
       last = &to.back();
     } else if (f[0] == "A") {
       if (last && f.size() > 6) last->attribs.push_back({S(1), S(2), {N(3), N(4)}, std::max(0.0, N(5)), N(6), S(7)});
+    } else if (f[0] == "Q") {
+      if (!S(1).empty()) t.parameters.push_back({S(1), S(2), N(3)});
+    } else if (f[0] == "K") {
+      Constraint c;
+      c.kind = S(1); c.name = S(2); c.worth = S(3); c.value = N(4); c.where = {N(5), N(6)};
+      if (f.size() > 8) c.extra = numbers(f[8]);
+      rules.push_back({c, S(7)});
     } else if (f[0] == "B") {
       block = std::make_shared<BlockDef>();
       block->name = S(1);
@@ -431,12 +447,25 @@ bool readDrawing(const std::string& text, MemDb& db, std::string& why) {
     ids[at] = out.add(std::move(e));
     if (!handle.empty()) named[handle] = ids[at];
   }
+  auto objectOf = [&](std::string_view w) -> Id {          // by handle, or by its place in the list
+    if (!w.empty() && w[0] == '#') { auto k = named.find(std::string(w.substr(1))); return k == named.end() ? 0 : k->second; }
+    const int n = whole(w);
+    return n >= 0 && std::size_t(n) < nth.size() && nth[std::size_t(n)] >= 0 ? ids[std::size_t(nth[std::size_t(n)])] : 0;
+  };
+  if (!rules.empty()) {
+    Tables q = out.tables();
+    for (auto& [c, list] : rules) {
+      for (auto w : split(list, ';')) if (auto d = w.rfind(':'); d != std::string_view::npos) c.at.push_back({objectOf(w.substr(0, d)), whole(w.substr(d + 1))});
+      const auto look = [&](Id i) { return out.get(i); };
+      if (!c.at.empty() && std::all_of(c.at.begin(), c.at.end(), [&](auto& r) { return out.get(r.id); }) && !offBy(c, look).empty()) q.constraints.push_back(c);
+    }
+    if (std::string bad2; !workOutSizes(q, bad2)) q.constraints.clear();
+    out.setTables(std::move(q));
+  }
   for (auto& [at, list] : follow) if (ids[at]) {
     std::vector<Id> so;
     if (list != "-") for (auto w : split(list, ',')) {
-      Id i = 0;
-      if (!w.empty() && w[0] == '#') { auto k = named.find(std::string(w.substr(1))); if (k != named.end()) i = k->second; }
-      else if (const int n = whole(w); n >= 0 && std::size_t(n) < nth.size() && nth[std::size_t(n)] >= 0) i = ids[std::size_t(nth[std::size_t(n)])];
+      Id i = objectOf(w);
       if (!i || i == ids[at]) { so = {0}; break; }
       so.push_back(i);
     }

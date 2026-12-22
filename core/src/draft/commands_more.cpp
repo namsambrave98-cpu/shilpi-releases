@@ -134,6 +134,7 @@ Task<> cmdAddselected(Session& s) {
 // ---- CAL ----
 struct Calc {
   const std::string& t;
+  const std::function<std::optional<double>(const std::string&)>& known;
   std::size_t i = 0;
   bool ok = true;
   void skip() { while (i < t.size() && t[i] == ' ') ++i; }
@@ -144,8 +145,9 @@ struct Calc {
     if (eat('+')) return atom();
     if (eat('(')) { double v = sum(); if (!eat(')')) ok = false; return v; }
     std::size_t a = i;
-    while (i < t.size() && std::isalpha((unsigned char)t[i])) ++i;
+    if (i < t.size() && (std::isalpha((unsigned char)t[i]) || t[i] == '_')) while (i < t.size() && (std::isalnum((unsigned char)t[i]) || t[i] == '_')) ++i;
     if (i > a) {
+      if (known) if (auto v = known(t.substr(a, i - a))) return *v;
       std::string f = lower(t.substr(a, i - a));
       if (f == "pi") return kPi;
       if (!eat('(')) { ok = false; return 0; }
@@ -180,13 +182,25 @@ struct Calc {
     for (;;) { if (eat('+')) v += product(); else if (eat('-')) v -= product(); else return v; }
   }
 };
+}  // namespace
+std::optional<double> workOutSum(const std::string& s, const std::function<std::optional<double>(const std::string&)>& known) {
+  Calc c{s, known};
+  const double v = c.sum();
+  c.skip();
+  if (!c.ok || c.i != s.size() || !std::isfinite(v)) return {};
+  return v;
+}
+namespace {
 Task<> cmdCal(Session& s) {
   Reply r = co_await s.askText("Expression");
   if (r.kind != Reply::Text) co_return;
-  Calc c{r.s};
-  double v = c.sum();
-  c.skip();
-  if (!c.ok || c.i != r.s.size() || !std::isfinite(v)) throw Fail("That expression does not work out. Try 12*(3+4.5) or sqrt(2)*100.");
+  auto w = workOutSum(r.s, [&](const std::string& n) -> std::optional<double> {
+    for (auto& p : s.tables().parameters) if (sameName(p.name, n)) return p.value;
+    for (auto& p : s.tables().constraints) if (!p.name.empty() && sameName(p.name, n)) return p.value;
+    return {};
+  });
+  if (!w) throw Fail("That expression does not work out. Try 12*(3+4.5) or sqrt(2)*100.");
+  const double v = *w;
   std::string plain = formatLength(v, 2, 8), own = s.len(v);
   s.print("= " + plain + (own != plain ? "   " + own : ""));
 }
@@ -197,6 +211,7 @@ Task<> cmdWblock(Session& s) {
   auto& out = s.outbox;
   out = {};
   out.tables = s.tables();
+  out.tables.constraints.clear();                         // they name objects of this drawing
   if (k.key("Block")) {
     Reply n = co_await s.askText("Enter block name");
     auto* b = n.kind == Reply::Text ? s.tables().block(n.s) : nullptr;

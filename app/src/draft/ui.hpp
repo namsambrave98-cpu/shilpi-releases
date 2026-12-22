@@ -57,7 +57,7 @@ struct Drawing {
 };
 
 struct DraftPrefs {
-  bool osnap = true, ortho = false, polar = true, otrack = true, grid = false, snap = false, dyn = true, lwt = false, qp = false;
+  bool osnap = true, ortho = false, polar = true, otrack = true, grid = false, snap = false, dyn = true, lwt = false, qp = false, rules = true;
   unsigned snapMask = draft::SnapEnd | draft::SnapMid | draft::SnapCenter | draft::SnapIntersection | draft::SnapExtension;
   double polarStep = 90, gridStep = 10, snapStep = 10;
   int background = 0x212830;
@@ -213,6 +213,21 @@ class DraftUi {
   void choosePdf(std::string file, bool objects);          // asks for the file when it is empty, and for the page when there are more
   void pdfWindow();
   void fieldWindow();
+  void drawRules(const Placement& v);                      // constraints: sizes into the picture ...
+  void rulesOverlay(ImDrawList* dl);                       // ... and signs over it
+  bool ruleClicked();
+  void ruleMenu();
+  void parametersWindow();
+  bool setSize(const std::string& name, const std::string& worth);
+  bool keepSizes(const draft::Tables& t);
+  struct Sign { ImVec2 lo, hi; int at; };
+  std::vector<Sign> signs_;
+  std::vector<std::pair<draft::Box2, int>> sizeSpots_;
+  Batch rulesBatch_;
+  std::uint64_t rulesKey_ = 0;
+  int rule_ = -1;
+  bool ruleOpen_ = false, parameters_ = false;
+  std::string ruleText_;
   void spellWindow();
   struct { bool open = false; int kind = 0, unit = 0, places = 2, date = 0; bool name = true; std::string format = "dd/MM/yyyy", block, code; } field_;
   std::string spellTo_, spellFor_;

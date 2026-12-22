@@ -5,6 +5,7 @@
 #include <akriti/draft/engine.hpp>
 #include <akriti/draft/file.hpp>
 #include <akriti/draft/geom2d.hpp>
+#include <akriti/draft/constrain.hpp>
 #include <akriti/draft/fields.hpp>
 #include <akriti/draft/pdf.hpp>
 #include <akriti/draft/spell.hpp>
@@ -474,4 +475,129 @@ TEST_CASE("draft SPELL") {
   CHECK(r.said("3 word(s) changed"));
   CHECK(book.learnt.count("xylo"));
   book.learnt.clear();
+}
+
+TEST_CASE("draft constraints: rules and named sizes") {
+  auto line = [](Rig& r, int i) { return r.all(EType::Line).at(std::size_t(i)); };
+  {
+    Rig r;                                                 // level and upright, one line at a time
+    r("LINE 0,0 100,5 ;")("GCHORIZONTAL 50,2.5");
+    NEAR(line(r, 0).p(0).y, line(r, 0).p(1).y);
+    NEAR(length(line(r, 0)), std::hypot(100, 5));
+    r("LINE 200,0 210,80 ;")("GCPERPENDICULAR 50,2.5 205,40");
+    NEAR(line(r, 1).p(0).x, line(r, 1).p(1).x);
+    NEAR(length(line(r, 1)), std::hypot(10, 80));
+    r("GCCOINCIDENT 99,2.5 205,1");                        // the second object comes to the first
+    NEAR(dist(line(r, 0).p(1), line(r, 1).p(0)), 0);
+    NEAR(length(line(r, 1)), std::hypot(10, 80));
+    CHECK(r.db.tables().constraints.size() == 3);
+    r("ROTATE L ; 0,0 30");                                // what the rules forbid is put right
+    NEAR(line(r, 0).p(0).y, line(r, 0).p(1).y);
+    NEAR(line(r, 1).p(0).x, line(r, 1).p(1).x);
+    NEAR(dist(line(r, 0).p(1), line(r, 1).p(0)), 0);
+    r.db.undo();
+    r("ERASE L ;");
+    CHECK(r.db.tables().constraints.size() == 1);
+    CHECK(r.said("2 constraints removed"));
+    r.db.undo();
+    CHECK(r.db.tables().constraints.size() == 3);
+  }
+  {
+    Rig r;                                                 // a cabinet front that follows its width
+    r("REC 0,0 600,720")("AUTOCONSTRAIN ALL ;");
+    CHECK(r.db.tables().constraints.size() == 4);
+    r("-PARAMETERS N width;600;")("DCLINEAR 0,0 600,0 300,-50 width;")("DCLINEAR 600,0 600,720 700,300 h = width*1.2;");
+    REQUIRE(r.db.tables().constraints.size() == 6);
+    CHECK(r.db.tables().constraints[5].name == "h");
+    r("-PARAMETERS E width;900;");
+    auto p = r.all(EType::Polyline).at(0);
+    NEAR(p.p(0).x, 0); NEAR(p.p(0).y, 0);
+    NEAR(p.p(1).x, 900); NEAR(p.p(1).y, 0);
+    NEAR(p.p(2).x, 900); NEAR(p.p(2).y, 1080);
+    NEAR(p.p(3).x, 0); NEAR(p.p(3).y, 1080);
+    r("-PARAMETERS R width;w;");
+    CHECK(r.db.tables().constraints[5].worth == "w*1.2");
+    r("-PARAMETERS E w;h/2;");
+    CHECK(r.said("depends on itself"));
+    r("-PARAMETERS D w;");
+    CHECK(r.said("does not work out"));
+    r("-PARAMETERS E w;-5;");
+    CHECK(r.said("more than 0"));
+    NEAR(r.all(EType::Polyline).at(0).p(1).x, 900);
+    r("CAL w/3;");
+    CHECK(r.said("= 300"));
+    // Copies keep the rules among themselves, with names of their own.
+    r("COPY 450,0 ; 0,0 2000,0 ;");
+    CHECK(r.db.tables().constraints.size() == 12);
+    MemDb b;
+    std::string why;
+    REQUIRE(readDrawing(writeDrawing(r.db), b, why));
+    CHECK(b.tables().constraints.size() == 12);
+    CHECK(b.tables().parameters == r.db.tables().parameters);
+    for (std::size_t i = 0; i < b.tables().constraints.size(); ++i) for (auto& q : offBy(b.tables().constraints[i], [&](Id k) { return b.get(k); })) CHECK(std::fabs(q) < 1e-6);
+    r("-PARAMETERS E w;600;");
+    NEAR(r.all(EType::Polyline).at(1).p(1).x - r.all(EType::Polyline).at(1).p(0).x, 600);
+    r("DELCONSTRAINT 300,0 ;");
+    CHECK(r.db.tables().constraints.size() == 6);
+  }
+  {
+    Rig r;                                                 // circles, touching, the same, mirrored
+    r("CIRCLE 0,0 10")("CIRCLE 50,3 20")("GCEQUAL 10,0 70,3");
+    NEAR(r.all(EType::Circle).at(1).radius, 10);
+    r("GCTANGENT 10,0 60,3");
+    NEAR(dist(r.all(EType::Circle).at(0).p(), r.all(EType::Circle).at(1).p()), 20);
+    NEAR(r.all(EType::Circle).at(0).p().x, 0);
+    r("DCRADIUS 10,0 30,30 25;");
+    NEAR(r.all(EType::Circle).at(1).radius, 25);
+    NEAR(dist(r.all(EType::Circle).at(0).p(), r.all(EType::Circle).at(1).p()), 50);
+    auto low = r.all(EType::Circle).at(0).p() - P2{0, 25};
+    r("DCRADIUS " + std::to_string(low.x) + "," + std::to_string(low.y) + " 30,30 7;");
+    CHECK(r.said("does not go together"));
+    NEAR(r.all(EType::Circle).at(0).radius, 25);
+    Rig m;
+    m("LINE 0,-100 0,100 ;")("CIRCLE 50,0 10")("CIRCLE -30,20 10")("GCSYMMETRIC 60,0 -20,20 0,50");
+    NEAR(m.all(EType::Circle).at(1).p().x, -50);
+    NEAR(m.all(EType::Circle).at(1).p().y, 0);
+    m("GCFIX O 0,60")("MOVE 60,0 ; 0,0 10,5");
+    NEAR(m.all(EType::Circle).at(1).p().x, -60);
+    NEAR(m.all(EType::Circle).at(1).p().y, 5);
+    m("GCCONCENTRIC 70,5 -50,5");
+    NEAR(m.all(EType::Circle).at(1).p().x, 0);               // both on the line, the only way to do both
+  }
+  {
+    Rig r;                                                 // an angle, a point on a line, a cut corner
+    r("LINE 0,0 100,0 ;")("LINE 0,0 80,60 ;")("AUTOCONSTRAIN ALL ;")("DCANGULAR 50,0 40,30 60,20 30;");
+    NEAR((line(r, 1).p(1) - line(r, 1).p(0)).angle(), kPi / 6);
+    NEAR(length(line(r, 1)), 100);
+    r("CIRCLE 50,40 5")("GCCOINCIDENT O 45,40 O 30,0");
+    CHECK(r.said("has to be a point"));
+    r("FILLET R 10 20,0 30,17.3");
+    CHECK(r.of(EType::Arc) == 1);
+    CHECK(r.said("removed with what it was about"));
+    CHECK(r.db.tables().constraints.size() == 2);           // level and the angle are still so
+  }
+}
+
+TEST_CASE("draft: a corner dragged by hand keeps its place, the rest follows") {
+  Rig r;
+  r("LINE 0,0 100,0 100,60 0,60 C")("AUTOCONSTRAIN ALL ;");
+  CHECK(r.db.tables().constraints.size() == 8);
+  r("STRETCH C 90,50 110,70 ; 100,60 130,80");
+  INFO(r.log);
+  auto l = r.all(EType::Line);
+  for (auto& e : l) CHECK(((std::fabs(e.p(0).x - e.p(1).x) < 1e-6) != (std::fabs(e.p(0).y - e.p(1).y) < 1e-6)));
+  NEAR(l.at(1).p(1).x, 130);
+  NEAR(l.at(1).p(1).y, 80);
+  NEAR(l.at(0).p(0).x, 0);
+  NEAR(l.at(0).p(0).y, 0);
+  CHECK(r.db.tables().constraints.size() == 8);
+  r("ZOOM 0.7x");
+  REQUIRE(!r.s.requests.empty());
+  CHECK(r.s.requests.back().what == "zoomscale");
+  // Many tied objects still go quickly: a row of 20 squares.
+  Rig m;
+  m("REC 0,0 50,50")("AUTOCONSTRAIN ALL ;");
+  for (int i = 1; i < 20; ++i) m("REC " + std::to_string(i * 60) + ",0 " + std::to_string(i * 60 + 50) + ",50");
+  m("AUTOCONSTRAIN ALL ;");
+  CHECK(m.db.tables().constraints.size() == 80);
 }

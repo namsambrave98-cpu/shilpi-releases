@@ -245,6 +245,8 @@ void DraftUi::request(const UiRequest& r) {
   else if (w == "quit") { if (dirty()) quitting_ = true; else host_.quit(); }
   else if (w == "xattach") attachXref(r.arg == "overlay");
   else if (w == "field") field_.open = true;
+  else if (w == "parameters") flip(parameters_);
+  else if (w == "rules") { flip(prefs_.rules); rulesKey_ = 0; print(prefs_.rules ? "Constraint signs are shown." : "Constraint signs are hidden."); }
   else if (w == "learnt") keepWords();
   else if (w == "lookat" && r.pts.size() > 1) {            // bring it into view, close enough to read
     auto& v = d().view();
@@ -342,6 +344,7 @@ void DraftUi::frame() {
 
   writeMap();
   syncPort();
+  if (!d().db.notice.empty()) print(d().db.notice), d().db.notice.clear();
   if (const std::string& f = d().path.empty() ? d().name : d().path; d().db.file != f) {   // opened, or saved under a new name
     const bool clean = !d().dirty();
     d().db.file = f;
@@ -603,7 +606,7 @@ void DraftUi::ribbon(ImVec2 pos, ImVec2 size) {
   auto* dl = ImGui::GetWindowDrawList();
   const float th = 24 * ui_;
   dl->AddRectFilled(pos, {pos.x + size.x, pos.y + th}, kBar);
-  static const char* tabs[] = {"Home", "Insert", "Annotate", "Layout", "View", "Manage", "Output", "Express"};
+  static const char* tabs[] = {"Home", "Insert", "Annotate", "Parametric", "Layout", "View", "Manage", "Output", "Express"};
   float x = pos.x + 6 * ui_;
   for (int i = 0; i < int(std::size(tabs)); ++i) {
     float bw = ImGui::CalcTextSize(tabs[i]).x + 22 * ui_;
@@ -664,6 +667,12 @@ void DraftUi::ribbon(ImVec2 pos, ImVec2 size) {
       {"Tables", {{"TABLE", "Table", "TABLE", {}}}, {}},
       {"Markup", {{"REVCLOUD", "Rev cloud", "REVCLOUD", {}}, {"WIPEOUT", "Wipeout", "WIPEOUT", {}}}, {}},
   };
+  static const std::vector<Panel> parametric{
+      {"Geometric", {{"AUTOCONSTRAIN", "Automatic", "AUTOCONSTRAIN", {}}, {"GCcoincident", "Coincident", "GCCOINCIDENT", {}}, {"GCparallel", "Parallel", "GCPARALLEL", {}}},
+       {{"GChorizontal", "Horizontal", "GCHORIZONTAL", {}}, {"GCvertical", "Vertical", "GCVERTICAL", {}}, {"GCperpendicular", "Perpendicular", "GCPERPENDICULAR", {}}, {"GCcollinear", "In line", "GCCOLLINEAR", {}}, {"GCtangent", "Tangent", "GCTANGENT", {}}, {"GCconcentric", "Concentric", "GCCONCENTRIC", {}}, {"GCequal", "Equal", "GCEQUAL", {}}, {"GCsymmetric", "Symmetric", "GCSYMMETRIC", {}}, {"GCfix", "Fix", "GCFIX", {}}}, true},
+      {"Sizes", {{"DIMLINEAR", "Linear", "DCLINEAR", {}}, {"DIMALIGNED", "Aligned", "DCALIGNED", {}}}, {{"DIMANGULAR", "Angle", "DCANGULAR", {}}, {"DIMRADIUS", "Radius", "DCRADIUS", {}}, {"DIMDIAMETER", "Diameter", "DCDIAMETER", {}}}, true},
+      {"Manage", {{"PARAMETERS", "Named sizes", "PARAMETERS", {}}}, {{"ERASE", "Free objects", "DELCONSTRAINT", {}}, {"VIEW", "Show or hide signs", "CONSTRAINTBAR", {}}}, true},
+  };
   static const std::vector<Panel> layout{
       {"Layout", {{"NEW", "New sheet", "LAYOUT New", {}}, {"LAYOUT", "Page setup", "PAGESETUP", {}}}, {{"COPY", "Copy sheet", "LAYOUT Copy", {}}, {"TEXTEDIT", "Rename sheet", "LAYOUT Rename", {}}, {"ERASE", "Delete sheet", "LAYOUT Delete", {}}}, true},
       {"Viewports", {{"VPORTS", "Rectangle", "MVIEW", {}}}, {{"LAYOUT", "Several at once", "VIEWPORTS", {}}, {"SCALE", "Scale", "VPSCALE", {}}, {"PAN", "View through", "VPVIEW", {}}, {"XCLIP", "Any outline", "VPCLIP", {}}, {"ZOOMWIN", "Work in the model", "MSPACE", {}}, {"LAYOUT", "Back to the sheet", "PSPACE", {}}}, true},
@@ -695,7 +704,7 @@ void DraftUi::ribbon(ImVec2 pos, ImVec2 size) {
       {"Steps", {{"RECORD", "Record", "ACTRECORD", {}}, {"STOP", "Stop", "ACTSTOP", {}}}, {{"OPEN", "Play", "SCRIPT", {}}, {"COMPARE", "Compare", "COMPARE", {}}}, true},
       {"Settings", {}, {{"TEXTEDIT", "Short forms", "ALIASEDIT", {}}, {"OPTIONS", "Settings by name", "SYSVDLG", {}}}, true},
   };
-  const std::vector<Panel>* all[] = {&home, &insert, &annotate, &layout, &view, &manage, &output, &express};
+  const std::vector<Panel>* all[] = {&home, &insert, &annotate, &parametric, &layout, &view, &manage, &output, &express};
   auto& ps = *all[ribbonTab_];
   const float h = size.y - th;
   // Panels that do not fit fold into a button, the last ones first.

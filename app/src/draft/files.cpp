@@ -694,7 +694,7 @@ void DraftUi::loadPrefs() {
   bool newer = false;
   while (f >> k >> v) {
     if (k == "osnap") p.osnap = v != 0; else if (k == "ortho") p.ortho = v != 0; else if (k == "polar") p.polar = v != 0; else if (k == "otrack") p.otrack = v != 0; else if (k == "grid") p.grid = v != 0; else if (k == "snap") p.snap = v != 0;
-    else if (k == "dyn") p.dyn = v != 0; else if (k == "lwt") p.lwt = v != 0; else if (k == "qp") p.qp = v != 0; else if (k == "snapMask") p.snapMask = unsigned(v); else if (k == "snapVersion") newer = true; else if (k == "polarStep") p.polarStep = std::clamp(v, 1.0, 90.0);
+    else if (k == "dyn") p.dyn = v != 0; else if (k == "lwt") p.lwt = v != 0; else if (k == "qp") p.qp = v != 0; else if (k == "rules") p.rules = v != 0; else if (k == "snapMask") p.snapMask = unsigned(v); else if (k == "snapVersion") newer = true; else if (k == "polarStep") p.polarStep = std::clamp(v, 1.0, 90.0);
     else if (k == "gridStep") p.gridStep = v; else if (k == "snapStep") p.snapStep = v; else if (k == "background") p.background = int(v) & 0xFFFFFF; else if (k == "crosshair") p.crosshair = float(std::clamp(v, 2.0, 100.0));
     else if (k == "pickbox") p.pickbox = float(std::clamp(v, 2.0, 20.0)); else if (k == "aperture") p.aperture = float(std::clamp(v, 4.0, 30.0)); else if (k == "gripSize") p.gripSize = float(std::clamp(v, 3.0, 12.0));
     else if (k == "commandLines") p.commandLines = std::clamp(int(v), 1, 20); else if (k == "properties") p.properties = v != 0; else if (k == "ribbon") p.ribbon = v != 0; else if (k == "wheelReverse") p.wheelReverse = v != 0;
@@ -706,7 +706,7 @@ void DraftUi::loadPrefs() {
 void DraftUi::savePrefs() const {
   auto& p = prefs_;
   std::ostringstream o;
-  o << "snapVersion 2\nosnap " << p.osnap << "\northo " << p.ortho << "\npolar " << p.polar << "\notrack " << p.otrack << "\ngrid " << p.grid << "\nsnap " << p.snap << "\ndyn " << p.dyn << "\nlwt " << p.lwt << "\nqp " << p.qp << "\nsnapMask " << p.snapMask
+  o << "snapVersion 2\nosnap " << p.osnap << "\northo " << p.ortho << "\npolar " << p.polar << "\notrack " << p.otrack << "\ngrid " << p.grid << "\nsnap " << p.snap << "\ndyn " << p.dyn << "\nlwt " << p.lwt << "\nqp " << p.qp << "\nrules " << p.rules << "\nsnapMask " << p.snapMask
     << "\npolarStep " << p.polarStep << "\ngridStep " << p.gridStep << "\nsnapStep " << p.snapStep << "\nbackground " << p.background << "\ncrosshair " << p.crosshair << "\npickbox " << p.pickbox << "\naperture " << p.aperture << "\ngripSize " << p.gripSize
     << "\ncommandLines " << p.commandLines << "\nproperties " << p.properties << "\nribbon " << p.ribbon << "\nwheelReverse " << p.wheelReverse << "\nrightClickEnter " << p.rightClickEnter << "\nautosaveMinutes " << p.autosaveMinutes << "\n";
   for (auto& [a, c] : Commands::instance().own) o << "alias " << a << " " << c << "\n";

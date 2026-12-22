@@ -319,8 +319,30 @@ sealed class Writer {
       else if (own.Count > 0) e.ExtendedData.Add(Reader.App, new ACadSharp.XData.ExtendedData(own));
     }
   }
+  void Rules() {
+    try {
+      doc.RootDictionary.Remove(Reader.Rules);
+      if (s.Q.Count + s.K.Count == 0) return;
+      var x = new XRecord(Reader.Rules);
+      foreach (var q in s.Q) x.CreateEntry(1, "Q\t" + string.Join('\t', q.Select(T.Esc)));
+      foreach (var k in s.K) {
+        if (k.Length < 7) continue;
+        var at = k[6].Split(';', StringSplitOptions.RemoveEmptyEntries).Select(r => {
+          int d = r.LastIndexOf(':');
+          Entity e = null;
+          if (d > 0 && r[0] == '#') byHandle.TryGetValue(r[1..d], out e);
+          else if (d > 0 && int.TryParse(r[..d], out int n) && n >= 0 && n < s.E.Count) made.TryGetValue(s.E[n], out e);
+          return e == null ? null : "#" + e.Handle.ToString("X") + r[d..];
+        }).ToList();
+        if (at.Contains(null)) continue;
+        x.CreateEntry(1, "K\t" + string.Join('\t', k.Select((v, i) => T.Esc(i == 6 ? string.Join(';', at) : v))));
+      }
+      doc.RootDictionary.Add(Reader.Rules, x);
+    } catch (Exception) { }
+  }
   void Follow() {
     Fields();
+    Rules();
     foreach (var (h, w, so, ft) in hatches) {
       string want = w.S("so");
       if (want == "" || want == "-" && so == "") continue;       // nothing said about it
