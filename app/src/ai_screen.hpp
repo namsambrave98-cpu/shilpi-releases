@@ -2,9 +2,11 @@
 // and the AI tab. Everything runs on the main thread.
 #pragma once
 
+#include <akriti/ai/chat.hpp>
 #include <akriti/ai/desk.hpp>
 #include <akriti/render/viewport.hpp>
 
+#include <array>
 #include <memory>
 #include <set>
 #include <string>
@@ -42,12 +44,24 @@ class AiScreen : public ai::Host {
   void questions();
   void setupWindow();
   void outsideApps();
+  void conversation();
+  void serviceSettings();
+  void useService(int i);
   void loadSettings();
   void saveSettings() const;
   void listen(bool on);
 
   App& app_;
   ai::Desk desk_;
+  ai::Chat chat_;
+  // Claude, a model on this computer, another service: each keeps its own settings.
+  std::array<ai::Service, 3> services_;
+  int which_ = 0;
+  std::string words_, newKey_;
+  bool hasKey_ = false;
+  int openTab_ = -1;
+  std::uint64_t seen_ = 0;       // chat changes already scrolled to
+  float inputHeight_ = 0;
   std::unique_ptr<render::ViewportRenderer> eye_;  // draws pictures without touching the person's views
   bool on_ = true;
   bool setup_ = false;

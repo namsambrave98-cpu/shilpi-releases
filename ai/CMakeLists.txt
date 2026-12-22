@@ -20,9 +20,24 @@ add_library(akriti_ai STATIC
   src/toolbox.cpp
   src/toolbox_graph.cpp
   src/gate.cpp
-  src/desk.cpp)
+  src/desk.cpp
+  src/http.cpp
+  src/secrets.cpp
+  src/chat.cpp)
 add_library(akriti::ai ALIAS akriti_ai)
 target_link_libraries(akriti_ai PUBLIC akriti::link akriti::core)
 if(NOT MSVC)
   target_compile_options(akriti_ai PRIVATE -Wno-deprecated-declarations)
+endif()
+if(WIN32)
+  target_link_libraries(akriti_ai PRIVATE winhttp advapi32)
+else()
+  # The AI panel's requests. Without libcurl everything else still builds.
+  find_package(CURL QUIET)
+  if(CURL_FOUND)
+    target_link_libraries(akriti_ai PRIVATE CURL::libcurl)
+    target_compile_definitions(akriti_ai PRIVATE AKRITI_HAVE_CURL=1)
+  else()
+    message(STATUS "Akriti: libcurl not found, the AI panel cannot reach AI services")
+  endif()
 endif()

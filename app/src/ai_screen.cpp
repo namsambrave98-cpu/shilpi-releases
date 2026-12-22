@@ -4,11 +4,13 @@
 #include "settings.hpp"
 
 #include <akriti/ai/link.hpp>
+#include <akriti/ai/secrets.hpp>
 #include <akriti/geometry.hpp>
 #include <akriti/io.hpp>
 #include <akriti/render/offscreen.hpp>
 
 #include <GLFW/glfw3.h>
+#include <misc/cpp/imgui_stdlib.h>
 
 #include <algorithm>
 #include <cmath>
@@ -47,10 +49,14 @@ void grey(const std::string& s) {
 
 }  // namespace
 
-AiScreen::AiScreen(App& app) : app_(app), desk_(*this) {
+AiScreen::AiScreen(App& app) : app_(app), desk_(*this), chat_(desk_) {
+  services_[1] = {ai::Service::Compatible, "http://localhost:11434/v1", "", "", false};
+  services_[2] = {ai::Service::Compatible, "https://", "", "", true};
   desk_.busy = [this] { return busy(); };
   desk_.wake = [] { glfwPostEmptyEvent(); };
+  chat_.wake = [] { glfwPostEmptyEvent(); };
   loadSettings();
+  useService(which_);
   if (on_) listen(true);
 }
 
@@ -71,10 +77,26 @@ void AiScreen::loadSettings() {
   if (!j.is_object()) return;
   if (j.contains("on") && j["on"].is_boolean()) on_ = j["on"].get<bool>();
   if (j.contains("apps")) desk_.gate().load(j["apps"].dump());
+  if (j.contains("service") && j["service"].is_number_integer()) which_ = std::clamp(j["service"].get<int>(), 0, 2);
+  if (j.contains("services") && j["services"].is_array())
+    for (std::size_t i = 0; i < std::min<std::size_t>(3, j["services"].size()); ++i) {
+      const auto& x = j["services"][i];
+      if (!x.is_object()) continue;
+      auto get = [&](const char* k, std::string& to) {
+        if (x.contains(k) && x[k].is_string()) to = x[k].get<std::string>();
+      };
+      if (i > 0) get("address", services_[i].address);  // Claude's address is fixed
+      get("model", services_[i].model);
+      get("effort", services_[i].effort);
+      if (x.contains("pictures") && x["pictures"].is_boolean()) services_[i].pictures = x["pictures"].get<bool>();
+    }
 }
 
 void AiScreen::saveSettings() const {
   ai::json j{{"on", on_}, {"apps", ai::json::parse(const_cast<AiScreen*>(this)->desk_.gate().save())}};
+  j["service"] = which_;
+  j["services"] = ai::json::array();  // never the keys: those are in the system's own store
+  for (auto& s : services_) j["services"].push_back({{"address", s.address}, {"model", s.model}, {"effort", s.effort}, {"pictures", s.pictures}});
   std::ofstream f(settingsFile(), std::ios::trunc);
   f << j.dump(1) << "\n";
 }
@@ -85,6 +107,7 @@ void AiScreen::pump() {
   double now = glfwGetTime();
   if (glfwGetWindowAttrib(app_.window_, GLFW_FOCUSED)) lastUsed_ = now;
   desk_.setWindow(app_.title(), now - lastUsed_);
+  chat_.pump();
   desk_.pump(now);
   // What AI apps did also shows in the command log, with their name.
   auto& a = desk_.activity();
@@ -278,7 +301,186 @@ void AiScreen::questions() {
 
 // ---- the AI tab -------------------------------------------------------------------------------------
 
-void AiScreen::tab() { outsideApps(); }
+void AiScreen::tab() {
+  if (!ImGui::BeginTabBar("ai-tabs")) return;
+  auto page = [&](const char* name, int i, auto draw) {
+    if (ImGui::BeginTabItem(name, nullptr, openTab_ == i ? ImGuiTabItemFlags_SetSelected : 0)) {
+      draw();
+      ImGui::EndTabItem();
+    }
+  };
+  int wanted = openTab_;
+  page("Ask", 0, [&] { conversation(); });
+  page("Settings", 1, [&] { serviceSettings(); });
+  page("Other apps", 2, [&] { outsideApps(); });
+  if (openTab_ == wanted) openTab_ = -1;
+  ImGui::EndTabBar();
+}
+
+void AiScreen::useService(int i) {
+  which_ = i;
+  chat_.service = services_[std::size_t(i)];
+  hasKey_ = ai::hasSecret(chat_.service.keyName());
+}
+
+void AiScreen::conversation() {
+  const float k = ImGui::GetFontSize() / 13.0f;
+  const bool ready = which_ == 0 ? hasKey_ : !chat_.service.model.empty();
+  if (!ready && chat_.lines().empty()) {
+    ImGui::TextWrapped("Ask for things in your own words, like \"drill four 8 mm holes in this shelf\". The AI works with Akriti's own commands, "
+                       "and each change is one undo.");
+    ImGui::Spacing();
+    ImGui::TextWrapped("%s", which_ == 0 ? "It needs a key for Claude, or a model that runs on this computer." : "Choose a model first.");
+    if (ImGui::Button("Set it up")) openTab_ = 1;
+    return;
+  }
+  const float inputH = 62 * k;
+  const float below = inputH + ImGui::GetFrameHeightWithSpacing() * 2;
+  if (ImGui::BeginChild("talk", {0, std::max(80.f, ImGui::GetContentRegionAvail().y - below)})) {
+    int n = 0;
+    for (auto& l : chat_.lines()) {
+      ImGui::PushID(n++);
+      ImVec4 c = l.who == ai::Chat::Line::Person    ? ImVec4{0.95f, 0.68f, 0.35f, 1}
+                 : l.who == ai::Chat::Line::Did     ? ImVec4{0.55f, 0.75f, 0.60f, 1}
+                 : l.who == ai::Chat::Line::Problem ? ImVec4{1, 0.6f, 0.45f, 1}
+                                                    : ImGui::GetStyleColorVec4(ImGuiCol_Text);
+      ImGui::PushStyleColor(ImGuiCol_Text, c);
+      ImGui::PushTextWrapPos(0);
+      ImGui::TextUnformatted(l.text.c_str());
+      ImGui::PopTextWrapPos();
+      ImGui::PopStyleColor();
+      if (ImGui::BeginPopupContextItem("line")) {
+        if (ImGui::MenuItem("Copy")) ImGui::SetClipboardText(l.text.c_str());
+        ImGui::EndPopup();
+      }
+      ImGui::Spacing();
+      ImGui::PopID();
+    }
+    if (chat_.working()) grey(chat_.doing());
+    if (seen_ != chat_.changes()) {
+      seen_ = chat_.changes();
+      ImGui::SetScrollHereY(1.0f);
+    }
+  }
+  ImGui::EndChild();
+  auto& sel = app_.doc_.selection();
+  grey(sel.empty() ? "Nothing selected" : std::to_string(sel.size()) + (sel.size() == 1 ? " object selected" : " objects selected") + ": say \"this\"");
+  bool send = ImGui::InputTextMultiline("##words", &words_, {-1, inputH},
+                                        ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_CtrlEnterForNewLine | ImGuiInputTextFlags_WordWrap);
+  if (chat_.working()) {
+    if (ImGui::Button("Stop")) chat_.stop();
+  } else {
+    send |= ImGui::Button("Send");
+    if (chat_.canRetry()) {
+      ImGui::SameLine();
+      if (ImGui::Button("Try again")) chat_.retry();
+    }
+    if (!chat_.lines().empty()) {
+      ImGui::SameLine();
+      if (ImGui::Button("New chat")) chat_.clear();
+    }
+    if (send) {
+      while (!words_.empty() && std::isspace((unsigned char)words_.back())) words_.pop_back();
+      if (!words_.empty()) {
+        chat_.say(words_);
+        words_.clear();
+      }
+      ImGui::SetKeyboardFocusHere(-1);
+    }
+  }
+}
+
+void AiScreen::serviceSettings() {
+  const float k = ImGui::GetFontSize() / 13.0f;
+  if (!ai::httpAvailable()) return grey("This build of Akriti has no network support, so only other AI apps can work with it.");
+  ImGui::BeginDisabled(chat_.working());
+  const char* names[] = {"Claude, with my own key", "A model on this computer", "Another service"};
+  ImGui::SetNextItemWidth(-1);
+  if (ImGui::Combo("##service", &which_, names, 3)) {
+    ai::wipe(newKey_);
+    useService(which_);
+    saveSettings();
+  }
+  ai::Service& s = services_[std::size_t(which_)];
+  bool changed = false;
+  if (which_ > 0) {
+    ImGui::TextUnformatted("Address");
+    ImGui::SetNextItemWidth(-1);
+    ImGui::InputText("##address", &s.address);
+    changed |= ImGui::IsItemDeactivatedAfterEdit();
+    if (which_ == 1) {
+      if (ImGui::SmallButton("Ollama")) s.address = "http://localhost:11434/v1", changed = true;
+      ImGui::SameLine();
+      if (ImGui::SmallButton("LM Studio")) s.address = "http://localhost:1234/v1", changed = true;
+    }
+  }
+  if (which_ != 1) {
+    ImGui::TextUnformatted("Key");
+    if (hasKey_) {
+      grey(ai::secretStoreLasts() ? "Kept in Windows Credential Manager on this computer." : "Kept until Akriti closes.");
+      if (ImGui::Button("Remove the key")) ai::forgetSecret(chat_.service.keyName()), hasKey_ = false;
+    } else {
+      ImGui::SetNextItemWidth(-60 * k);
+      ImGui::InputText("##key", &newKey_, ImGuiInputTextFlags_Password);
+      ImGui::SameLine();
+      if (ImGui::Button("Keep") && !newKey_.empty()) {
+        while (!newKey_.empty() && std::isspace((unsigned char)newKey_.back())) newKey_.pop_back();
+        while (!newKey_.empty() && std::isspace((unsigned char)newKey_.front())) newKey_.erase(newKey_.begin());
+        if (!ai::saveSecret(chat_.service.keyName(), newKey_)) app_.print("The key could not be kept.");
+        ai::wipe(newKey_);
+        hasKey_ = ai::hasSecret(chat_.service.keyName());
+        if (hasKey_) chat_.askModels();
+      }
+      if (which_ == 0) grey("You make a key in the Claude Console, a separate account from the Claude app. Anthropic bills its use there.");
+    }
+  }
+  ImGui::TextUnformatted("Model");
+  ImGui::SetNextItemWidth(-60 * k);
+  ImGui::InputText("##model", &s.model);
+  changed |= ImGui::IsItemDeactivatedAfterEdit();
+  ImGui::SameLine();
+  if (ImGui::Button("List")) {
+    services_[std::size_t(which_)] = s;
+    useService(which_);
+    chat_.askModels();
+    ImGui::OpenPopup("models");
+  }
+  if (ImGui::BeginPopup("models")) {
+    if (chat_.askingModels()) ImGui::TextUnformatted("Asking...");
+    else if (chat_.models().empty()) ImGui::TextUnformatted(chat_.modelsProblem().empty() ? "None" : "No list");
+    for (auto& m : chat_.models())
+      if (ImGui::MenuItem(m.c_str(), nullptr, m == s.model)) s.model = m, changed = true;
+    ImGui::EndPopup();
+  }
+  if (!chat_.modelsProblem().empty()) {
+    ImGui::PushStyleColor(ImGuiCol_Text, {1, 0.6f, 0.45f, 1});
+    ImGui::TextWrapped("%s", chat_.modelsProblem().c_str());
+    ImGui::PopStyleColor();
+  }
+  if (which_ == 0) {
+    const char* levels[] = {"low", "medium", "high", "xhigh", "max"};
+    const char* shown[] = {"Low: quickest", "Medium", "High", "Very high", "Highest: slowest, costs most"};
+    int e = 1;
+    for (int i = 0; i < 5; ++i)
+      if (s.effort == levels[i]) e = i;
+    ImGui::TextUnformatted("Effort");
+    ImGui::SetNextItemWidth(-1);
+    if (ImGui::Combo("##effort", &e, shown, 5)) s.effort = levels[e], changed = true;
+  } else {
+    changed |= ImGui::Checkbox("This model can look at pictures", &s.pictures);
+    grey("The model has to be able to use tools.");
+  }
+  ImGui::EndDisabled();
+  ImGui::Spacing();
+  if (which_ == 1 && ai::isThisComputer(s.address)) grey("What you write and what the AI reads from your model stay on this computer.");
+  else
+    grey("What you write, and what the AI reads from your model (names, sizes, pictures), is sent to " + std::string(which_ == 0 ? "Anthropic." : ai::plainText(s.address, 120)) +
+         (which_ == 0 ? " If a safety check stops a request, Anthropic may answer it with another Claude model." : ""));
+  if (changed) {
+    useService(which_);
+    saveSettings();
+  }
+}
 
 void AiScreen::outsideApps() {
   auto& g = desk_.gate();
