@@ -220,7 +220,8 @@ int main(int argc, char** argv) {
   std::string lastTitle;
 
   while (!glfwWindowShouldClose(window) && !application.quitRequested()) {
-    glfwPollEvents();
+    if (application.resting()) glfwWaitEventsTimeout(0.25);
+    else glfwPollEvents();
     if (glfwGetWindowAttrib(window, GLFW_ICONIFIED)) {
       glfwWaitEventsTimeout(0.1);
       continue;

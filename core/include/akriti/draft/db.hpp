@@ -1,0 +1,211 @@
+// Akriti drafting: the drawing as the drafting commands see it.
+//
+// `Db` is an interface so the same commands run on the app's document and on
+// the small in-memory drawing the tests use.
+#pragma once
+
+#include <akriti/draft/entity.hpp>
+
+#include <functional>
+#include <map>
+#include <memory>
+#include <set>
+#include <string>
+#include <unordered_map>
+#include <unordered_set>
+#include <vector>
+
+namespace ak::draft {
+
+using Id = std::uint64_t;
+
+struct LayerDef {
+  std::string name = "0";
+  int color = 7;
+  std::optional<std::uint32_t> trueColor;
+  std::string linetype = "Continuous";
+  int lineweight = kLwDefault;
+  bool on = true, frozen = false, locked = false, plot = true;
+  int transparency = 0;                 // percent
+  std::string description;
+  bool operator==(const LayerDef&) const = default;
+};
+
+struct LinetypeDef {
+  std::string name = "Continuous", description;
+  std::vector<double> dashes;           // drawing units: + dash, - gap, 0 dot
+  bool operator==(const LinetypeDef&) const = default;
+};
+
+struct TextStyleDef {
+  std::string name = "Standard", font = "Arial";
+  double height = 0;                    // 0 = ask each time
+  double widthFactor = 1, oblique = 0;
+  bool operator==(const TextStyleDef&) const = default;
+};
+
+struct DimStyleDef {
+  std::string name = "Standard", textStyle = "Standard";
+  double scale = 1;                     // overall scale, multiplies every size below
+  double arrow = 2.5, text = 2.5, gap = 0.625, extOffset = 0.625, extBeyond = 1.25;
+  double lfac = 1;                      // measurement scale
+  double baseline = 3.75;               // spacing of baseline dimensions
+  int units = 2;                        // 1 scientific, 2 decimal, 3 engineering, 4 architectural, 5 fractional
+  int precision = 0;
+  std::string prefix, suffix;
+  std::string arrowType = "Closed";     // Closed, Tick, Dot, Open, None
+  bool textAbove = true, textAligned = true;
+  bool zeroTrail = false;               // show trailing zeros
+  bool operator==(const DimStyleDef&) const = default;
+};
+
+struct BlockDef {
+  std::string name;
+  P2 base;
+  std::vector<Entity> entities;
+  std::string description;
+  bool operator==(const BlockDef&) const = default;
+};
+
+// A paper sheet, its size in millimetres. Its objects are the ones whose `space` is its name.
+struct LayoutDef {
+  std::string name = "Layout1";
+  double width = 420, height = 297;
+  double margin = 5;
+  std::string paper = "A3";
+  std::string plotStyle = "Colour";     // Colour, Monochrome, Grey
+  double unit = 1;                      // millimetres in one paper unit (25.4 when the sheet is drawn in inches)
+  double ox = 0, oy = 0;                // where the lower left corner of the sheet lies, paper units
+  Box2 sheet(double inset = 0) const {  // the sheet in paper units, less a border in millimetres
+    return {{ox + inset / unit, oy + inset / unit}, {ox + (width - inset) / unit, oy + (height - inset) / unit}};
+  }
+  bool operator==(const LayoutDef&) const = default;
+};
+
+struct Tables {
+  std::vector<LayerDef> layers{LayerDef{}};
+  std::vector<LinetypeDef> linetypes;
+  std::vector<TextStyleDef> textStyles{TextStyleDef{}};
+  std::vector<DimStyleDef> dimStyles{DimStyleDef{}};
+  std::map<std::string, std::shared_ptr<const BlockDef>> blocks;
+  // Settings for new objects.
+  Props current;
+  std::string textStyle = "Standard", dimStyle = "Standard";
+  double textHeight = 2.5;
+  double ltscale = 1;
+  // Units: how lengths and angles are shown.
+  int lunits = 2, luprec = 4, aunits = 0, auprec = 0;
+  std::string insunits = "Millimeters";
+  bool metric = false;                                   // which sizes hatch patterns use (MEASUREMENT)
+  int pointMode = 0;                                     // how POINT objects show (PDMODE)
+  double pointSize = 0;                                  // 0 = 5% of the screen (PDSIZE)
+  std::vector<LayoutDef> layouts;
+
+  Tables();
+  LayerDef* layer(const std::string& name);
+  const LayerDef* layer(const std::string& name) const;
+  const LinetypeDef* linetype(const std::string& name) const;
+  const TextStyleDef* textStyleDef(const std::string& name) const;
+  const DimStyleDef& dimStyleDef(const std::string& name) const;
+  const BlockDef* block(const std::string& name) const;
+};
+std::vector<LinetypeDef> standardLinetypes(bool metric);
+
+std::uint32_t indexColor(int aci);                     // 0xRRGGBB for a colour index
+std::string colorName(const Props& p);                 // "ByLayer", "red", "30", "12,34,56"
+bool parseColor(const std::string& s, int& index, std::optional<std::uint32_t>& rgb);
+
+bool sameName(const std::string& a, const std::string& b);  // names ignore case
+std::string lower(std::string s);
+
+class Db {
+ public:
+  virtual ~Db() = default;
+  virtual const Entity* get(Id id) const = 0;
+  virtual Id add(Entity e) = 0;
+  virtual void set(Id id, Entity e) = 0;
+  virtual void erase(Id id) = 0;
+  virtual const std::vector<Id>& order() const = 0;     // back to front
+  virtual void setOrder(std::vector<Id> ids) = 0;
+  virtual const Tables& tables() const = 0;
+  virtual void setTables(Tables t) = 0;
+  virtual const Box2& box(Id id) const = 0;             // cached bounds, blocks included
+  virtual void begin(const std::string& label) = 0;
+  virtual void commit() = 0;
+  virtual void rollback() = 0;
+  virtual bool undo() = 0;
+  virtual bool redo() = 0;
+
+  std::set<Id> hidden;                                  // by HIDEOBJECTS; not saved, not undone
+
+  // Helpers built on the above.
+  bool visible(Id id) const;                            // layer on and thawed
+  bool editable(Id id) const;                           // visible and on an unlocked layer
+  std::vector<Id> inBox(const Box2& b) const;           // visible objects near a box
+  std::vector<Id> withGroups(const std::vector<Id>& ids) const;
+};
+
+// Bounds with block contents.
+Box2 boundsIn(const Entity& e, const Tables& t, int depth = 0);
+// The entities an insert or dimension is drawn with, in place, properties resolved for ByBlock and layer 0.
+std::vector<Entity> expand(const Entity& e, const Tables& t, int depth = 0);
+double pickDistance(const Entity& e, const Tables& t, P2 p);
+
+// The drawing in memory. Each command is one undo step holding only what it touched.
+class MemDb : public Db {
+ public:
+  const Entity* get(Id id) const override;
+  Id add(Entity e) override;
+  void set(Id id, Entity e) override;
+  void erase(Id id) override;
+  const std::vector<Id>& order() const override;        // of the current space
+  void setOrder(std::vector<Id> ids) override;
+  const Tables& tables() const override { return *tables_; }
+  void setTables(Tables t) override;
+  const Box2& box(Id id) const override;
+  void begin(const std::string& label) override;
+  void commit() override;
+  void rollback() override;
+  bool undo() override;
+  bool redo() override;
+  const std::string undoLabel() const { return undo_.empty() ? "" : undo_.back().label; }
+  const std::string redoLabel() const { return redo_.empty() ? "" : redo_.back().label; }
+
+  // "" is the model; otherwise a layout's name. New objects go to the current space.
+  std::string space;
+  void setHandle(Id id, const std::string& h);          // no change to the drawing itself
+  const std::vector<Id>& orderOf(const std::string& sp) const;
+  std::uint64_t rev(Id id) const;                       // changes whenever the object does
+  std::uint64_t change() const { return change_; }      // changes whenever anything does
+  std::uint64_t tablesRev() const { return tablesRev_; }
+  std::size_t size() const { return items_.size(); }
+
+ private:
+  using Ptr = std::shared_ptr<const Entity>;
+  using Order = std::shared_ptr<std::vector<Id>>;
+  struct Item { Ptr e; std::uint64_t rev = 0; mutable std::optional<Box2> box; };
+  struct Step {
+    std::string label;
+    std::vector<std::pair<Id, std::pair<Ptr, Ptr>>> items;
+    std::map<std::string, Order> o0, o1;
+    std::shared_ptr<const Tables> t0, t1;
+  };
+  void put(Id id, Ptr e);
+  void dropPictures(const Tables& was, const Tables& is);
+  void note(Id id);
+  std::vector<Id>& own(const std::string& sp);
+  void compact() const;
+  void apply(const Step& s, bool forward);
+  std::unordered_map<Id, Item> items_;
+  mutable std::map<std::string, Order> orders_;
+  mutable std::unordered_set<Id> gone_;                 // erased, still to be taken out of the orders
+  std::shared_ptr<const Tables> tables_ = std::make_shared<const Tables>();
+  std::vector<Step> undo_, redo_;
+  bool recording_ = false;
+  Step now_;
+  std::unordered_map<Id, Ptr> before_;
+  Id next_ = 1;
+  std::uint64_t change_ = 1, tablesRev_ = 1;
+};
+
+}  // namespace ak::draft

@@ -99,7 +99,7 @@ if(AKRITI_BUILD_PYTHON)
   endif()
 endif()
 
-# --- stb (public domain / MIT): image reading in the core (Heightfield) and PNG snapshots in the renderer.
+# --- stb (public domain / MIT): image reading (Heightfield), PNG snapshots, TrueType fonts, PDF compression ---
 FetchContent_Declare(stb
   GIT_REPOSITORY https://github.com/nothings/stb.git
   GIT_TAG        21866938dc8288aec83f31bb02e655a0d3847cd7)

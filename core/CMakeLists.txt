@@ -20,6 +20,24 @@ add_library(akriti_core
   src/version.cpp
   src/graph.cpp
   src/builtin_nodes.cpp
+  src/draft/entity.cpp
+  src/draft/geom2d.cpp
+  src/draft/db.cpp
+  src/draft/text.cpp
+  src/draft/dims.cpp
+  src/draft/hatch.cpp
+  src/draft/display.cpp
+  src/draft/file.cpp
+  src/draft/engine.cpp
+  src/draft/commands_draw.cpp
+  src/draft/commands_modify.cpp
+  src/draft/commands_layers.cpp
+  src/draft/commands_annotate.cpp
+  src/draft/commands_blocks.cpp
+  src/draft/commands_inquiry.cpp
+  src/draft/commands_view.cpp
+  src/draft/commands_layout.cpp
+  src/draft/commands_more.cpp
 )
 add_library(akriti::core ALIAS akriti_core)
 target_include_directories(akriti_core PUBLIC
@@ -27,7 +45,7 @@ target_include_directories(akriti_core PUBLIC
   $<INSTALL_INTERFACE:include>
   PRIVATE src)
 target_include_directories(akriti_core SYSTEM PUBLIC ${OpenCASCADE_INCLUDE_DIR})
-target_include_directories(akriti_core PRIVATE ${stb_SOURCE_DIR})
+target_include_directories(akriti_core SYSTEM PRIVATE ${stb_SOURCE_DIR})
 target_link_libraries(akriti_core
   PUBLIC ${AKRITI_OCCT_LIBS} akriti::flags
   PRIVATE nlohmann_json::nlohmann_json)

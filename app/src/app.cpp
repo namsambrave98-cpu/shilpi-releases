@@ -151,6 +151,8 @@ App::App(render::Gpu& gpu, GLFWwindow* window)
     views_[i].cam.kind = render::viewFromName(names[i]);
     views_[i].vr = std::make_unique<render::ViewportRenderer>(gpu_, cache_);
   }
+  draft_ = std::make_unique<DraftUi>(gpu_, DraftUi::Host{[this] { setPersona(Persona::Model); }, [this] { setPersona(Persona::Bim); }, [this] { quit_ = true; },
+                                                         [this](const std::string& p) { setPersona(Persona::Model); openFile(p); }});
   setPersona(Persona::Model);
   nodeEditor_ = std::make_unique<NodeEditor>(graph_);
 #if AKRITI_HAVE_PYTHON
@@ -170,7 +172,9 @@ App::App(render::Gpu& gpu, GLFWwindow* window)
 
 App::~App() = default;
 
+bool App::resting() const { return persona_ == Persona::Draft && draft_->resting(); }
 std::string App::title() const {
+  if (persona_ == Persona::Draft) return draft_->title();
   std::string t = currentPath_.empty() ? "Untitled" : fileName(currentPath_);
   if (doc_.changeCounter() != savedChange_) t += " *";
   return t + " - Akriti";
@@ -192,19 +196,10 @@ void App::print(const std::string& line) {
 
 void App::setPersona(Persona p) {
   persona_ = p;
-  for (auto& v : views_) {
-    v.opt = render::DisplayOptions{};
-    if (p == Persona::Draft) {
-      // Drafting: white paper, black lines, no shading.
-      v.opt.background = {1.0f, 1.0f, 1.0f, 1.0f};
-      v.opt.shaded = false;
-    }
-  }
-  if (p == Persona::Draft) {
-    maximized_ = 0;
-    activeView_ = 0;
-    views_[0].cam.kind = render::ViewKind::Top;
-  } else if (p == Persona::Bim) {
+  if (p == Persona::Draft) return;  // has a screen of its own
+  ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
+  for (auto& v : views_) v.opt = render::DisplayOptions{};
+  if (p == Persona::Bim) {
     maximized_ = 3;
     activeView_ = 3;
   } else {
@@ -298,6 +293,11 @@ void App::newDocument() {
 }
 
 void App::openFile(const std::string& path) {
+  if (DraftUi::handles(path)) {
+    setPersona(Persona::Draft);
+    draft_->open(path);
+    return;
+  }
   try {
     if (path.size() > 4 && path.substr(path.size() - 4) == ".akr") {
       doc_ = Document();
@@ -367,7 +367,11 @@ void App::runCommands(const std::string& list) {
     std::string line = list.substr(a, b - a);
     while (!line.empty() && line.front() == ' ') line.erase(line.begin());
     if (line.rfind("persona ", 0) == 0) setPersonaByName(line.substr(8));
-    else if (line == "graph demo") loadDemoGraph();
+    else if (line.rfind("draft ", 0) == 0) {  // "draft LINE 0,0 10,0 ~": ~ is Enter, since ; ends the line here
+      std::string l = line.substr(6);
+      std::replace(l.begin(), l.end(), '~', ';');
+      draft_->run(l);
+    } else if (line == "graph demo") loadDemoGraph();
     else if (line == "graph trees") loadTreeDemoGraph();
     else if (line == "zoom all") zoomExtentsAll();
     else if (line.rfind("show sheet ", 0) == 0) sheetPreview_ = std::atoi(line.c_str() + 11) - 1;
@@ -402,6 +406,16 @@ void App::zoomExtentsAll() {
 
 void App::frame() {
   fps_ = ImGui::GetIO().Framerate;
+  if (glfwWindowShouldClose(window_) && draft_->dirty()) {
+    // Unsaved drawings are asked about first.
+    glfwSetWindowShouldClose(window_, GLFW_FALSE);
+    persona_ = Persona::Draft;
+    draft_->run("QUIT");
+  }
+  if (persona_ == Persona::Draft) {
+    draft_->frame();
+    return;
+  }
   handleKeys();
   applyCPlaneChange();
   const ImGuiViewport* vp = ImGui::GetMainViewport();
@@ -587,7 +601,7 @@ void App::sidePanel(const ImVec2& pos, const ImVec2& size) {
       layersPanel();
       ImGui::EndTabItem();
     }
-    if (persona_ == Persona::Draft && ImGui::BeginTabItem("Sheets")) {
+    if (persona_ == Persona::Model && ImGui::BeginTabItem("Sheets")) {
       sheetsPanel();
       ImGui::EndTabItem();
     }

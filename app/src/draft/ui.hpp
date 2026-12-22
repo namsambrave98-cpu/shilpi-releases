@@ -1,0 +1,240 @@
+// The Draft persona: a drafting screen with a ribbon, drawing tabs, a command
+// line that talks back, layers, properties and sheets. The drawing itself and
+// all commands live in akriti/draft; this is only what you see and touch.
+#pragma once
+
+#include "canvas.hpp"
+
+#include <akriti/draft/engine.hpp>
+#include <akriti/draft/file.hpp>
+#include <akriti/draft/geom2d.hpp>
+
+#include <imgui.h>
+
+#include <deque>
+#include <functional>
+#include <map>
+#include <memory>
+#include <set>
+#include <string>
+#include <vector>
+
+namespace ak::app {
+
+struct DraftView { draft::P2 center; double pixel = 1; bool fit = true; };
+
+// A sheet as it is drawn: the paper, each viewport, the white rectangle.
+struct SheetScene { Scene paper; std::map<draft::Id, Scene> ports; Batch sheet; std::string key; };
+
+struct Drawing {
+  explicit Drawing(std::function<void(const std::string&)> print) : session(db, std::move(print)) {}
+  draft::MemDb db;
+  draft::Session session;
+  std::string name, path;                    // path empty: never saved
+  std::string source;                        // private copy of the DWG or DXF it came from
+  std::uint64_t saved = 0;                   // db.change() when last saved
+  std::map<std::string, DraftView> views;
+  std::vector<std::pair<std::string, DraftView>> back;   // for zoom previous
+  Scene model;
+  SheetScene sheet;
+  bool dirty() const { return db.change() != saved; }
+  DraftView& view() { return views[db.space]; }
+};
+
+struct DraftPrefs {
+  bool osnap = true, ortho = false, polar = true, otrack = true, grid = false, snap = false, dyn = true, lwt = false, qp = false;
+  unsigned snapMask = draft::SnapEnd | draft::SnapMid | draft::SnapCenter | draft::SnapIntersection | draft::SnapExtension | draft::SnapPerpendicular;
+  double polarStep = 90, gridStep = 10, snapStep = 10;
+  int background = 0x212830;
+  float crosshair = 5;                      // percent of the drawing area
+  float pickbox = 5, aperture = 9, gripSize = 5;   // half sizes in pixels
+  int commandLines = 3;
+  bool properties = true, ribbon = true, wheelReverse = false, rightClickEnter = false;
+  int autosaveMinutes = 10;
+};
+
+class DraftUi {
+ public:
+  struct Host {
+    std::function<void()> toModel;           // switch to the 3D persona
+    std::function<void()> toBim;
+    std::function<void()> quit;
+    std::function<void(const std::string&)> openOther;     // not a drawing: hand it to the 3D side
+  };
+  DraftUi(render::Gpu& gpu, Host host);
+  ~DraftUi();
+
+  void frame();
+  bool open(const std::string& path);        // DWG, DXF or AKD
+  void run(const std::string& line);         // as if typed; ';' or a line end is Enter
+  static bool handles(const std::string& path);
+  std::string title() const;
+  bool resting() const;                      // nothing moves: frames can wait for the mouse
+  bool dirty() const;
+
+ private:
+  using P2 = draft::P2;
+  using Id = draft::Id;
+  using Entity = draft::Entity;
+  struct Button { const char* icon; const char* label; const char* cmd; std::vector<Button> more; };
+  struct Panel { const char* title; std::vector<Button> big, rows; bool labels = false; int kind = 0; const char* key = ""; };
+
+  Drawing& d() { return *docs_[std::size_t(cur_)]; }
+  const Drawing& d() const { return *docs_[std::size_t(cur_)]; }
+  draft::Session& ses() { return d().session; }
+  void print(const std::string& s);
+
+  // ui.cpp: bars, ribbon, command line, keys
+  void quickBar(ImVec2 p, ImVec2 size);
+  void ribbon(ImVec2 p, ImVec2 size);
+  float panel(const Panel& p, float h, bool measure);
+  bool iconButton(const char* id, const char* icon, const char* label, ImVec2 size, bool on, const std::string& tip, int style);
+  void toolButton(const Button& b, ImVec2 size, int style);
+  void fileTabs(ImVec2 p, ImVec2 size);
+  void spaceTabs(ImVec2 p, ImVec2 size);
+  void commandLine(ImVec2 p, ImVec2 size);
+  void statusBar(ImVec2 p, ImVec2 size);
+  void keys();
+  void submit(bool enterKey);
+  void typed(const std::string& s);
+  void requests();
+  void answerAhead();
+  void request(const draft::UiRequest& r);
+  void newDrawing();
+  void closeDrawing(int i);
+  void doUndo(bool redo);
+
+  // view.cpp: the drawing area
+  void drawingArea(ImVec2 p, ImVec2 size);
+  void layoutArea(ImVec2 p, ImVec2 size, const Scene::Settings& st);
+  void drawSheet(Canvas& c, SheetScene& sc, const std::string& name, const Placement& v, int W, int H, const Scene::Settings& st, bool frame, const Ink& ink);
+  void plotPreview(ImVec2 at, ImVec2 size, const draft::PlotJob& j);
+  void mouse(bool hovered);
+  void leftClick(bool shift);
+  void finishWindow(P2 to, bool shift);
+  void findSnap(P2 raw);
+  void overlay(ImDrawList* dl);
+  void contextMenu();
+  void highlight();
+  ImVec2 toScreen(P2 p) const;
+  P2 toWorld(ImVec2 s) const;
+  void zoomTo(const draft::Box2& b, double margin = 1.06);
+  void zoomExtents();
+  void zoomAt(P2 at, double factor);
+  void remember();
+  Placement placement() const;
+  void ensureLayout();
+
+  // panels.cpp: windows
+  void properties(ImVec2 p, ImVec2 size);
+  void windows();
+  void layerWindow();
+  void draftingSettings();
+  void dimStyleWindow();
+  void textStyleWindow();
+  void linetypeWindow();
+  void optionsWindow();
+  void unitsWindow();
+  void helpWindow();
+  void historyWindow();
+  void hatchWindow();
+  void insertWindow();
+  void textEditor();
+  void selectWindow();
+  void pointStyleWindow();
+  void tableWindow();
+  void closeWindow();
+  void layoutWindow();
+  bool colorCombo(const char* id, draft::Props& p, float w, bool byLayer);
+  bool colorPopup(int& index, std::optional<std::uint32_t>& rgb, bool byLayer);
+  bool linetypeCombo(const char* id, std::string& v, float w, bool byLayer);
+  bool lineweightCombo(const char* id, int& v, float w, bool byLayer);
+  void layerCombo(float w);
+  bool layerPicker(const char* id, std::string& v, float w);
+  void edit(const std::string& label, const std::function<void()>& f);
+  void changeTables(const std::string& label, const std::function<void(draft::Tables&)>& f);
+  bool lengthField(const char* id, double& v, float w = -1, bool plain = false);
+  bool numberField(const char* id, double& v, float w = -1) { return lengthField(id, v, w, true); }   // no feet and inches
+
+  // files.cpp
+  bool save(bool as);
+  bool saveTo(const std::string& path);
+  void openDialog();
+  void writeBlock();
+  void runScript();
+  void plotWindow();
+  std::vector<draft::PlotJob> plotJobs() const;
+  bool plotPdf(const std::string& path);
+  void autosave();
+  void loadPrefs();
+  void savePrefs() const;
+
+  render::Gpu& gpu_;
+  Host host_;
+  Canvas canvas_;
+  std::vector<std::unique_ptr<Drawing>> docs_;
+  int cur_ = 0, untitled_ = 0;
+  DraftPrefs prefs_;
+
+  // command line
+  std::deque<std::string> log_;
+  std::string typed_;
+  std::vector<std::string> history_;
+  int historyAt_ = -1, suggestAt_ = -1;
+  std::vector<std::string> recent_;
+  std::deque<std::string> ahead_;            // option names a menu entry gives later; "*" waits for the user's answer first
+  std::string aheadPrompt_;
+  bool logToEnd_ = true;
+
+  // drawing area
+  ImVec2 areaPos_{0, 0}, areaSize_{0, 0};  // zero until the first frame
+  float ui_ = 1;                             // interface scale
+  P2 raw_, cursor_;                          // mouse in the drawing, before and after snapping
+  bool over_ = false;
+  struct Hit { P2 p; unsigned kind = 0; } snap_;
+  struct Guide { P2 o; double angle; bool fromBase; };
+  std::vector<Guide> guides_;                // lines the cursor is held to right now
+  std::vector<P2> track_;                    // points picked up for tracking
+  std::vector<std::pair<P2, double>> trackDirs_;   // the way the lines at those points run on
+  P2 dwellAt_;
+  double dwellSince_ = 0;
+  bool windowing_ = false, windowDrag_ = false;
+  P2 windowFrom_;
+  ImVec2 windowPress_{0, 0};
+  bool panning_ = false;
+  Id hover_ = 0;
+  std::vector<draft::Session::Hot> hot_;
+  Batch marked_, preview_, hovered_;
+  std::uint64_t markedKey_ = 0;
+  bool openMenu_ = false;
+  ImVec2 menuAt_{0, 0};
+  int lastCommandCount_ = 0;
+  std::uint64_t seen_ = 0;
+  double active_ = 0;                        // when something last happened
+
+  // windows
+  bool layers_ = false, dsettings_ = false, dimstyle_ = false, style_ = false, linetype_ = false, options_ = false, units_ = false, help_ = false,
+       textscr_ = false, qselect_ = false, ptype_ = false, table_ = false, plot_ = false, pagesetup_ = false;
+  bool clean_ = false;
+  int closing_ = -1;
+  bool quitting_ = false;
+  int ribbonTab_ = 0;
+  std::string editText_;
+  bool editing_ = false;
+  std::string layerFilter_, renaming_, renameText_;
+  std::set<std::string> layerSel_;
+  int styleSel_ = 0, dimSel_ = 0;
+  std::string helpFilter_;
+  std::map<std::string, std::string> fieldText_;
+  std::vector<std::vector<std::string>> tableCells_;
+  double tableCol_ = 30, tableRow_ = 8;
+  struct Plot { std::string paper = "A3"; bool landscape = true; int what = 1; bool fit = true; double scale = 100; int style = 1; bool centre = true; double offX = 0, offY = 0; bool weights = true; draft::Box2 window; } plotSet_;
+  bool pickPlotWindow_ = false;
+  std::unique_ptr<Canvas> plotCanvas_;
+  std::unique_ptr<SheetScene> plotSheet_;
+  const void* plotDoc_ = nullptr;
+  std::string plotSpace_;
+  double autosaved_ = 0;
+};
+
+}  // namespace ak::app

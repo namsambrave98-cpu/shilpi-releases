@@ -1,0 +1,107 @@
+// Draws a 2D drawing with the graphics card: every line and filled piece of
+// the drawing sits in one buffer, so panning and zooming only change a few numbers.
+#pragma once
+
+#include <akriti/draft/display.hpp>
+#include <akriti/render/gpu.hpp>
+
+#include <cstdint>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+namespace ak::app {
+
+struct Batch {
+  WGPUBuffer buffer = nullptr;
+  std::uint64_t capacity = 0;
+  std::uint32_t count = 0;
+  std::uint64_t version = 0;    // changes with every upload
+  draft::P2 origin;
+  Batch() = default;
+  Batch(const Batch&) = delete;
+  Batch& operator=(const Batch&) = delete;
+  ~Batch() { if (buffer) wgpuBufferRelease(buffer); }
+};
+
+// Where a drawing appears: the drawing point at the middle of a pixel box, and the scale.
+struct Placement {
+  draft::P2 center;             // drawing units
+  double pixel = 1;             // drawing units per pixel
+  float x = 0, y = 0;           // that point on the picture, pixels from the top left
+  int cx = 0, cy = 0, cw = 0, ch = 0;   // only draw inside this box; cw 0 = everywhere
+  bool operator==(const Placement&) const = default;
+};
+struct Ink {
+  bool tint = false;            // draw in `color` instead of each object's own
+  std::uint32_t color = 0xFFFFFFFF;  // 0xAABBGGRR
+  float extra = 0;              // pixels added to the line width
+  bool dash = false;            // broken line, for selected objects
+  bool operator==(const Ink&) const = default;
+};
+
+class Canvas {
+ public:
+  explicit Canvas(render::Gpu& gpu);
+  ~Canvas();
+  Canvas(const Canvas&) = delete;
+  Canvas& operator=(const Canvas&) = delete;
+
+  void upload(Batch& b, const std::vector<draft::Piece>& p, draft::P2 origin);
+  void begin(int w, int h, std::uint32_t background);   // 0xRRGGBB
+  void draw(const Batch& b, const Placement& at, const Ink& ink = {});
+  void end();
+  WGPUTextureView view() const { return resolveView_; }
+
+ private:
+  void resize(int w, int h);
+  render::Gpu& gpu_;
+  WGPURenderPipeline pipe_ = nullptr;
+  WGPUBindGroupLayout layout_ = nullptr;
+  WGPUBindGroup group_ = nullptr;
+  WGPUBuffer uniforms_ = nullptr;
+  WGPUTexture color_ = nullptr, resolve_ = nullptr;
+  WGPUTextureView colorView_ = nullptr, resolveView_ = nullptr;
+  int w_ = 0, h_ = 0;
+  // What this frame shows. The picture is only drawn again when that differs from the last one.
+  struct Call { const Batch* b; std::uint64_t version; Placement at; Ink ink; bool operator==(const Call&) const = default; };
+  std::vector<Call> calls_, shown_;
+  std::uint32_t background_ = 0, shownBackground_ = 0;
+  bool fresh_ = true;
+  std::uint64_t versions_ = 0;
+};
+
+// The pieces of one space of a drawing, kept up to date as it is edited.
+class Scene {
+ public:
+  bool onPaper = false;         // colours for a white background
+  struct Settings {
+    std::uint32_t background = 0x212830;
+    bool lineweights = false;
+    double pixelsPerMm = 3.8;
+    double ltscale = 1;
+    std::vector<std::string> frozen;   // layers off in this view
+    bool plotting = false;             // as on paper: no viewport frames, nothing from layers that do not plot
+    bool operator==(const Settings&) const = default;
+  };
+  // Refreshes what changed. `now`: do not wait for the mouse to rest before redoing the detail.
+  void update(Canvas& c, const draft::MemDb& db, const std::string& space, const Placement& view, int w, int h, const Settings& s, bool now);
+  void invalidate() { cache_.clear(); builtChange_ = 0; }
+  const Batch& batch() const { return batch_; }
+  draft::DisplayOptions options() const { return opt_; }
+  std::size_t pieces() const { return batch_.count; }
+
+ private:
+  struct Kept { std::uint64_t rev = 0; std::vector<draft::Piece> p; };
+  std::unordered_map<draft::Id, Kept> cache_;
+  draft::DisplayOptions opt_;
+  draft::Box2 region_;          // everything inside is in the buffer
+  bool whole_ = true;
+  std::uint64_t builtChange_ = 0, builtTables_ = 0;
+  std::size_t builtHidden_ = 0;
+  Settings settings_;
+  double restless_ = 0, lastPixel_ = 0;
+  Batch batch_;
+};
+
+}  // namespace ak::app

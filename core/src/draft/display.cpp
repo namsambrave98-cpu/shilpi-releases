@@ -1,0 +1,297 @@
+#include <akriti/draft/display.hpp>
+
+#include <akriti/draft/dims.hpp>
+#include <akriti/draft/geom2d.hpp>
+#include <akriti/draft/hatch.hpp>
+
+#include <algorithm>
+
+namespace ak::draft {
+
+std::uint32_t displayColor(const Props& p, const Tables& t, const DisplayOptions& o) {
+  int i = p.color;
+  std::optional<std::uint32_t> c = p.trueColor;
+  if (!c && i == kByLayer) {
+    if (auto* l = t.layer(p.layer)) i = l->color, c = l->trueColor;
+    else i = 7;
+  }
+  if (!c && i == kByBlock) i = 7;
+  std::uint32_t v = c ? *c : indexColor(i);
+  auto lum = [](std::uint32_t q) { return 0.299 * (q >> 16 & 255) + 0.587 * (q >> 8 & 255) + 0.114 * (q & 255); };
+  if (!c && i == 7) v = lum(o.background) > 128 ? 0x000000 : 0xFFFFFF;
+  if (o.mono) v = 0x000000;
+  else if (o.grey) { auto g = std::uint32_t(lum(v)); v = g << 16 | g << 8 | g; }
+  std::uint32_t a = 255;
+  if (auto* l = t.layer(p.layer); l && l->transparency > 0) a = std::uint32_t(255 * (100 - std::min(l->transparency, 90)) / 100);
+  return a << 24 | (v & 255) << 16 | (v & 0xFF00) | (v >> 16 & 255);
+}
+
+void dashed(const std::vector<P2>& path, const std::vector<double>& pat, double scale, double pixel, const std::function<void(P2, P2)>& piece) {
+  auto whole = [&] { for (std::size_t i = 0; i + 1 < path.size(); ++i) piece(path[i], path[i + 1]); };
+  double period = 0, L = 0;
+  for (double d : pat) period += std::fabs(d) * scale;
+  for (std::size_t i = 0; i + 1 < path.size(); ++i) L += dist(path[i], path[i + 1]);
+  if (pat.size() < 2 || period < pixel * 3 || period > L * 1.2 || L / period > 20000) return whole();
+  const double first = std::max(pat[0], 0.0) * scale;
+  double n = std::floor((L - first) / period);
+  if (n < 1) return whole();
+  // The odd length goes half to each end, onto the end dashes.
+  double end = first + (L - first - n * period) / 2;
+  std::size_t seg = 0;
+  double at = 0;                                          // along the current segment
+  auto walk = [&](double d, bool pen) {
+    while (seg + 1 < path.size()) {
+      double s = dist(path[seg], path[seg + 1]);
+      double step = std::min(d, s - at);
+      P2 u = s > 0 ? (path[seg + 1] - path[seg]) / s : P2{};
+      if (pen) piece(path[seg] + u * at, path[seg] + u * (at + step));
+      at += step;
+      d -= step;
+      if (at >= s - 1e-12 * L) ++seg, at = 0;
+      if (d <= 1e-12 * L) return;
+    }
+  };
+  walk(end, true);
+  for (std::size_t k = 1; seg + 1 < path.size(); ++k) {
+    double d = pat[k % pat.size()] * scale;
+    bool last = double(k / pat.size()) >= n && k % pat.size() == 0;
+    if (last) { walk(1e300, true); break; }
+    if (d == 0) {
+      double s = dist(path[seg], path[seg + 1]);
+      P2 u = s > 0 ? (path[seg + 1] - path[seg]) / s : P2{};
+      P2 p = path[seg] + u * at;
+      piece(p - u * (pixel * 0.6), p + u * (pixel * 0.6));
+    } else walk(std::fabs(d), d > 0);
+  }
+}
+
+namespace {
+struct Draw {
+  const Tables& t;
+  const DisplayOptions& o;
+  std::vector<Piece>& out;
+  std::uint32_t rgba = 0xFFFFFFFF;
+  float width = 1;
+
+  void line(P2 a, P2 b) {
+    a = a - o.origin;
+    b = b - o.origin;
+    out.push_back({float(a.x), float(a.y), float(b.x), float(b.y), 0, 0, 0, 0, rgba, width});
+  }
+  void quad(P2 a, P2 b, P2 c, P2 d) {
+    a = a - o.origin, b = b - o.origin, c = c - o.origin, d = d - o.origin;
+    out.push_back({float(a.x), float(a.y), float(b.x), float(b.y), float(c.x), float(c.y), float(d.x), float(d.y), rgba, 0});
+  }
+  void path(const std::vector<P2>& p, const Entity& e) {
+    const LinetypeDef* lt = type(e);
+    if (!lt || lt->dashes.empty()) { for (std::size_t i = 0; i + 1 < p.size(); ++i) line(p[i], p[i + 1]); return; }
+    dashed(p, lt->dashes, t.ltscale * e.props.ltscale * o.ltscale, o.pixel, [&](P2 a, P2 b) { line(a, b); });
+  }
+  const LinetypeDef* type(const Entity& e) const {
+    std::string n = e.props.linetype;
+    if (sameName(n, "ByLayer")) { auto* l = t.layer(e.props.layer); n = l ? l->linetype : ""; }
+    if (n.empty() || sameName(n, "Continuous") || sameName(n, "ByBlock")) return nullptr;
+    return t.linetype(n);
+  }
+  void area(const std::vector<std::vector<P2>>& loops) { for (auto& q : fillPieces(loops, false)) quad(q[0], q[1], q[2], q[3]); }
+
+  void text(const Entity& e) {
+    auto L = layoutText(e, t);
+    const double h = L.height, px = h / o.pixel;
+    if (px < 2.5) {                                       // too small to read: a faint bar
+      std::uint32_t keep = rgba;
+      rgba = (rgba & 0xFFFFFF) | 0x60000000;
+      for (auto& l : L.lines) if (l.w > 0) {
+        P2 a = L.place(P2{l.x, l.y}), b = L.place(P2{l.x + l.w, l.y}), u = polar({}, e.rotation + kPi / 2, h);
+        quad(a, b, b + u, a + u);
+      }
+      rgba = keep;
+      return;
+    }
+    const int detail = px < 14 ? 0 : px < 70 ? 1 : 2;
+    const double sx = h * L.widthFactor, sl = std::tan(L.oblique) * h;
+    for (auto& l : L.lines) {
+      double x = l.x;
+      for (char32_t c : l.s) {
+        auto at = [&](P2 g) { return L.place(P2{x + g.x * sx + g.y * sl, l.y + g.y * h}); };
+        if (c != ' ') {
+          if (L.font->stroke()) for (auto& s : L.font->strokes(c, detail)) for (std::size_t i = 0; i + 1 < s.size(); ++i) line(at(s[i]), at(s[i + 1]));
+          else for (auto& q : L.font->fill(c, detail)) quad(at(q[0]), at(q[1]), at(q[2]), at(q[3]));
+        }
+        x += L.font->advance(c) * sx;
+      }
+    }
+  }
+
+  void wide(const Entity& e) {
+    // Each segment as pieces square to its path; neighbours share the slanted joint.
+    const std::size_t n = e.v.size(), segs = e.closed ? n : n - 1;
+    struct Sta { P2 a, b; double w0, w1; };
+    std::vector<Sta> st;
+    for (std::size_t i = 0; i < segs; ++i) {
+      auto &a = e.v[i], &b = e.v[(i + 1) % n];
+      auto p = flattenLoop({a, b}, false, o.pixel * 0.25);
+      double L = 0, x = 0;
+      for (std::size_t k = 0; k + 1 < p.size(); ++k) L += dist(p[k], p[k + 1]);
+      for (std::size_t k = 0; k + 1 < p.size(); ++k) {
+        double d = dist(p[k], p[k + 1]);
+        if (d <= 0) continue;
+        double u0 = L > 0 ? x / L : 0, u1 = L > 0 ? (x + d) / L : 1;
+        st.push_back({p[k], p[k + 1], a.w0 + (a.w1 - a.w0) * u0, a.w0 + (a.w1 - a.w0) * u1});
+        x += d;
+      }
+    }
+    auto joint = [&](std::size_t i, bool start) {
+      P2 d = (st[i].b - st[i].a).unit(), n0 = d.perp();
+      std::size_t j;
+      if (start) { if (i == 0 && !e.closed) return n0; j = i ? i - 1 : st.size() - 1; }
+      else { if (i + 1 == st.size() && !e.closed) return n0; j = i + 1 < st.size() ? i + 1 : 0; }
+      double w0 = start ? st[i].w0 : st[i].w1, w1 = start ? st[j].w1 : st[j].w0;
+      P2 m = (n0 + (st[j].b - st[j].a).unit().perp());
+      double k = m.dot(m) / 2;
+      if (std::fabs(w0 - w1) > 1e-9 * (w0 + w1) || k < 0.35) return n0;
+      return m / k;
+    };
+    for (std::size_t i = 0; i < st.size(); ++i) {
+      P2 a = joint(i, true) * (st[i].w0 / 2), b = joint(i, false) * (st[i].w1 / 2);
+      if (std::max(st[i].w0, st[i].w1) < o.pixel) line(st[i].a, st[i].b);
+      else quad(st[i].a + a, st[i].a - a, st[i].b - b, st[i].b + b);
+    }
+  }
+
+  void endless(const Entity& e) {
+    P2 d = (e.p(1) - e.p(0)).unit();
+    if (d.len() < 0.5) return;
+    double far = o.clip.valid() ? dist(o.clip.lo, o.clip.hi) + dist(o.clip.center(), e.p(0)) : 1e5 * o.pixel;
+    double t0 = e.type == EType::Ray ? 0 : -far, t1 = far;
+    if (o.clip.valid()) {                                 // cut to the box: keeps the numbers small
+      auto cut = [&](double p, double v, double lo, double hi) {
+        if (std::fabs(v) < 1e-14) { if (p < lo || p > hi) t1 = t0 - 1; return; }
+        double a = (lo - p) / v, b = (hi - p) / v;
+        t0 = std::max(t0, std::min(a, b));
+        t1 = std::min(t1, std::max(a, b));
+      };
+      cut(e.p(0).x, d.x, o.clip.lo.x, o.clip.hi.x);
+      cut(e.p(0).y, d.y, o.clip.lo.y, o.clip.hi.y);
+    }
+    if (t1 > t0) path({e.p(0) + d * t0, e.p(0) + d * t1}, e);
+  }
+
+  void hatch(const Entity& e) {
+    if (sameName(e.pattern, "SOLID") && e.patternLines.empty()) {
+      std::vector<std::vector<P2>> loops;
+      for (auto& l : e.loops) loops.push_back(flattenLoop(l, true, o.pixel * 0.25));
+      area(loops);
+      return;
+    }
+    Box2 b = bounds(e);
+    double n = hatchLineCount(e), size = std::max(b.hi.x - b.lo.x, b.hi.y - b.lo.y) / o.pixel;
+    if (size < 3) return;
+    if (n > size * 1.5 || n > 200000) {                   // lines closer than the pixels: a tint
+      std::vector<std::vector<P2>> loops;
+      for (auto& l : e.loops) loops.push_back(flattenLoop(l, true, o.pixel * 0.5));
+      std::uint32_t keep = rgba;
+      rgba = (rgba & 0xFFFFFF) | 0x70000000;
+      area(loops);
+      rgba = keep;
+      return;
+    }
+    auto s = hatchStrokes(e);
+    for (std::size_t i = 0; i + 1 < s.size(); i += 2) {
+      if (dist(s[i], s[i + 1]) < o.pixel * 0.5) line(s[i] - P2{o.pixel * 0.5, 0}, s[i] + P2{o.pixel * 0.5, 0});
+      else line(s[i], s[i + 1]);
+    }
+  }
+
+  void point(const Entity& e) {
+    P2 p = e.p();
+    double r = (t.pointSize > 0 ? t.pointSize : (t.pointSize < 0 ? -t.pointSize / 100 : 0.03) * 400 * o.pixel) / 2;
+    int m = t.pointMode & 31;
+    if (m == 0) quad(p + P2{-o.pixel, -o.pixel}, p + P2{o.pixel, -o.pixel}, p + P2{o.pixel, o.pixel}, p + P2{-o.pixel, o.pixel});
+    if (m == 2) line(p - P2{r, 0}, p + P2{r, 0}), line(p - P2{0, r}, p + P2{0, r});
+    if (m == 3) line(p - P2{r, r}, p + P2{r, r}), line(p + P2{-r, r}, p + P2{r, -r});
+    if (m == 4) line(p, p + P2{0, r});
+    double q = r * 0.7;
+    if (t.pointMode & 32) { auto c = flatten(makeCircle(p, q), q / 30); for (std::size_t i = 0; i + 1 < c.size(); ++i) line(c[i], c[i + 1]); }
+    if (t.pointMode & 64) line(p + P2{-q, -q}, p + P2{q, -q}), line(p + P2{q, -q}, p + P2{q, q}), line(p + P2{q, q}, p + P2{-q, q}), line(p + P2{-q, q}, p + P2{-q, -q});
+  }
+
+  void put(const Entity& e) {
+    if (e.type == EType::Insert || e.type == EType::Dimension || e.type == EType::Leader) {
+      for (auto& q : expand(e, t)) {
+        auto* l = t.layer(q.props.layer);
+        if (l && (l->frozen || !l->on || (o.plotting && !l->plot))) continue;
+        if (!o.frozen.empty() && o.off(q.props.layer)) continue;
+        put(q);
+      }
+      return;
+    }
+    rgba = displayColor(e.props, t, o);
+    width = 1;
+    if (o.lineweights || o.plotting) {
+      int w = e.props.lineweight;
+      if (w == kLwByLayer) { auto* l = t.layer(e.props.layer); w = l ? l->lineweight : kLwDefault; }
+      if (w < 0) w = o.plotting ? 25 : kLwDefault;
+      if (w >= 0) width = float(std::max(o.plotting ? 0.5 : 1.0, w / 100.0 * o.pixelsPerMm));
+    }
+    switch (e.type) {
+      case EType::Point: if (!o.plotting || t.pointMode) point(e); break;
+      case EType::XLine:
+      case EType::Ray: endless(e); break;
+      case EType::Line: path({e.p(0), e.p(1)}, e); break;
+      case EType::Polyline: {
+        bool w = false;
+        for (auto& q : e.v) w |= q.w0 > 0 || q.w1 > 0;
+        if (w && e.v.size() > 1) { wide(e); break; }
+        [[fallthrough]];
+      }
+      case EType::Circle:
+      case EType::Arc:
+      case EType::Ellipse:
+      case EType::Spline: path(flatten(e, o.pixel * 0.25), e); break;
+      case EType::Solid:
+        if (e.v.size() > 3) quad(e.p(0), e.p(1), e.p(3), e.p(2));
+        else if (e.v.size() == 3) quad(e.p(0), e.p(1), e.p(2), e.p(2));
+        break;
+      case EType::Hatch: hatch(e); break;
+      case EType::Text:
+      case EType::MText:
+      case EType::AttDef: text(e); break;
+      case EType::Wipeout: {
+        std::vector<P2> p;
+        for (auto& q : e.v) p.push_back(q.p);
+        std::uint32_t keep = rgba, b = o.background;
+        rgba = 0xFF000000 | (b & 255) << 16 | (b & 0xFF00) | (b >> 16 & 255);
+        area({p});
+        rgba = keep;
+        if (!p.empty() && !o.plotting) { p.push_back(p.front()); for (std::size_t i = 0; i + 1 < p.size(); ++i) line(p[i], p[i + 1]); }
+        break;
+      }
+      case EType::Viewport: {
+        if (o.plotting) break;
+        P2 c = e.p(), h{e.sx / 2, e.sy / 2};
+        P2 q[] = {c - h, {c.x + h.x, c.y - h.y}, c + h, {c.x - h.x, c.y + h.y}};
+        for (int i = 0; i < 4; ++i) line(q[i], q[(i + 1) % 4]);
+        break;
+      }
+      default: break;
+    }
+  }
+};
+}  // namespace
+
+std::vector<std::string> frozenIn(const Entity& e) {
+  std::vector<std::string> v;
+  std::string s;
+  for (char c : e.text) if (c == '\n') { if (!s.empty()) v.push_back(s); s.clear(); } else s += c;
+  if (!s.empty()) v.push_back(s);
+  return v;
+}
+
+void display(const Entity& e, const Tables& t, const DisplayOptions& o, std::vector<Piece>& out) {
+  auto* l = t.layer(e.props.layer);
+  if ((l && o.plotting && !l->plot) || (!o.frozen.empty() && o.off(e.props.layer))) return;
+  Draw{t, o, out}.put(e);
+}
+
+}  // namespace ak::draft

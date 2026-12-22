@@ -13,7 +13,9 @@ number of computers at no cost. None of them limits commercial or in-house use.
 | [pybind11](https://github.com/pybind/pybind11) | 2.13 | BSD 3-clause | Python bindings | Keep the copyright notice. |
 | [CPython](https://www.python.org) | 3.9+ | PSF licence | Embedded scripting | Keep the licence text when shipping the Python runtime. |
 | [nlohmann/json](https://github.com/nlohmann/json) | 3.11.3 | MIT | `.akr` documents and graphs | Keep the copyright notice. |
-| [stb_image_write](https://github.com/nothings/stb) | commit 2186693 | MIT or public domain | PNG snapshots | None. |
+| [stb_image, stb_image_write, stb_truetype](https://github.com/nothings/stb) | commit 2186693 | MIT or public domain | Pictures, PNG snapshots, letter shapes in drawings | None. |
+| [ACadSharp](https://github.com/DomCR/ACadSharp) | 3.8.67 | MIT | Reading and writing DWG and DXF, in the separate helper program `akriti-dwg` (tools/dwg) | Keep the copyright notice. Includes CSMath and CSUtilities by the same author, MIT. |
+| [.NET runtime](https://github.com/dotnet/runtime) | 8.0 | MIT | Packed inside `akriti-dwg` so nothing has to be installed | Keep the copyright notice. |
 | [doctest](https://github.com/doctest/doctest) | 2.4.12 | MIT | Unit tests (not shipped) | None. |
 
 Build-time only: CMake (BSD 3-clause), Ninja (Apache 2.0), vcpkg (MIT).
