@@ -11,6 +11,20 @@ set(FETCHCONTENT_QUIET ON)
 # --- OpenCASCADE (LGPL 2.1 with exception) - always linked dynamically ------
 find_package(OpenCASCADE REQUIRED CONFIG)
 message(STATUS "Akriti: OpenCASCADE ${OpenCASCADE_VERSION} from ${OpenCASCADE_DIR}")
+if(MINGW)
+  # Cross-built Windows folder: put OpenCASCADE's DLLs and the MinGW runtime next to
+  # the programs so the bin folder runs as it is (and installs as one folder).
+  file(GLOB AKRITI_MINGW_RUNTIME "${OpenCASCADE_BINARY_DIR}/*.dll")
+  execute_process(COMMAND "${CMAKE_CXX_COMPILER}" -print-file-name=libstdc++-6.dll OUTPUT_VARIABLE _rt1 OUTPUT_STRIP_TRAILING_WHITESPACE)
+  execute_process(COMMAND "${CMAKE_CXX_COMPILER}" -print-file-name=libgcc_s_seh-1.dll OUTPUT_VARIABLE _rt2 OUTPUT_STRIP_TRAILING_WHITESPACE)
+  find_file(_rt3 libwinpthread-1.dll PATHS ${CMAKE_FIND_ROOT_PATH}/lib ${CMAKE_FIND_ROOT_PATH}/bin NO_DEFAULT_PATH)
+  foreach(_rt IN ITEMS "${_rt1}" "${_rt2}" "${_rt3}")
+    if(EXISTS "${_rt}")
+      list(APPEND AKRITI_MINGW_RUNTIME "${_rt}")
+    endif()
+  endforeach()
+  file(COPY ${AKRITI_MINGW_RUNTIME} DESTINATION "${CMAKE_BINARY_DIR}/bin")
+endif()
 set(AKRITI_OCCT_LIBS
   TKernel TKMath TKG2d TKG3d TKGeomBase TKBRep TKGeomAlgo TKTopAlgo TKPrim
   TKBO TKBool TKFillet TKOffset TKShHealing TKMesh TKHLR TKFeat)
@@ -34,11 +48,36 @@ if(AKRITI_WITH_3DM)
   set(OPENNURBS_BUILD_STATIC ON CACHE BOOL "" FORCE)
   set(_akriti_saved_testing ${BUILD_TESTING})
   set(BUILD_TESTING OFF)
-  FetchContent_Declare(opennurbs
-    GIT_REPOSITORY https://github.com/mcneel/opennurbs.git
-    GIT_TAG        3f83e25d9f65bae2bf2a476ad73d7161796f2e6c
-    GIT_SHALLOW    FALSE)
-  FetchContent_MakeAvailable(opennurbs)
+  if(NOT MINGW)
+    FetchContent_Declare(opennurbs
+      GIT_REPOSITORY https://github.com/mcneel/opennurbs.git
+      GIT_TAG        3f83e25d9f65bae2bf2a476ad73d7161796f2e6c
+      GIT_SHALLOW    FALSE)
+    FetchContent_MakeAvailable(opennurbs)
+  else()
+    # openNURBS targets MSVC on Windows. For MinGW-w64 we download it without
+    # building, patch a copy (never the original), and build that copy.
+    FetchContent_Declare(opennurbs
+      GIT_REPOSITORY https://github.com/mcneel/opennurbs.git
+      GIT_TAG        3f83e25d9f65bae2bf2a476ad73d7161796f2e6c
+      GIT_SHALLOW    FALSE
+      SOURCE_SUBDIR  akriti-do-not-build)
+    FetchContent_MakeAvailable(opennurbs)
+    find_package(Python3 COMPONENTS Interpreter REQUIRED)
+    set(_akriti_on_copy "${CMAKE_BINARY_DIR}/_deps/opennurbs-mingw")
+    if(NOT EXISTS "${_akriti_on_copy}/CMakeLists.txt")
+      file(COPY "${opennurbs_SOURCE_DIR}/" DESTINATION "${_akriti_on_copy}" PATTERN ".git" EXCLUDE)
+      execute_process(
+        COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/cmake/patches/patch_opennurbs_mingw.py" "${_akriti_on_copy}"
+        RESULT_VARIABLE _akriti_on_rc)
+      if(NOT _akriti_on_rc EQUAL 0)
+        file(REMOVE_RECURSE "${_akriti_on_copy}")
+        message(FATAL_ERROR "Could not patch openNURBS for MinGW")
+      endif()
+    endif()
+    set(AKRITI_OPENNURBS_COMPAT_HEADER "${PROJECT_SOURCE_DIR}/cmake/patches/opennurbs_mingw_compat.h")
+    add_subdirectory("${_akriti_on_copy}" "${CMAKE_BINARY_DIR}/_deps/opennurbs-mingw-build")
+  endif()
   set(BUILD_TESTING ${_akriti_saved_testing})
 endif()
 

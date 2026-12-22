@@ -131,7 +131,9 @@ class App {
       "    ak.difference(plate, [hole])\n"
       "print('volume', round(ak.volume(plate)), 'mm3')\n";
   std::string pyOutput_;
+#if AKRITI_HAVE_PYTHON
   std::unique_ptr<py::ScriptHost> python_;
+#endif
 
   // parametric graph
   graph::Graph graph_;
