@@ -119,11 +119,11 @@ TEST_CASE("OffsetCrvOnSrf keeps the distance across a cylinder") {
 TEST_CASE("Transforms: Rotate3D, Orient, Orient3Pt, Scale2D, ScaleNU, Align, ArrayCrv") {
   Document d;
   auto box = run(d, "Box 0,0 10,10 10");
-  run(d, "Rotate3D #1 enter 0,0,0 10,0,0 90 No");
+  run(d, "Rotate3D #1 enter 0,0,0 10,0,0 90");
   BBox b = geom::boundingBox(shapeOf(d, box[0]), true);
   CHECK(b.min.z == doctest::Approx(0).epsilon(1e-6));
   CHECK(b.min.y == doctest::Approx(-10).epsilon(1e-6));
-  run(d, "Orient #1 enter 0,0,0 10,0,0 100,0,0 100,20,0 Yes No");
+  run(d, "Orient #1 enter Scale=3D 0,0,0 10,0,0 100,0,0 100,20,0");
   CHECK(geom::volume(shapeOf(d, box[0])) == doctest::Approx(8000).epsilon(1e-6));  // scaled by 2
   auto b2 = run(d, "Box 0,0 10,10 10");
   run(d, "ScaleNU #" + std::to_string(b2[0]) + " enter 0,0,0 2 3 4");
@@ -137,10 +137,10 @@ TEST_CASE("Transforms: Rotate3D, Orient, Orient3Pt, Scale2D, ScaleNU, Align, Arr
   CHECK(geom::boundingBox(shapeOf(d, p2[0]), true).min.x == doctest::Approx(0).epsilon(1e-6));
   auto path = run(d, "Line 0,100,0 100,100,0");
   auto s = run(d, "Sphere 0,100,0 2");
-  auto arr = run(d, "ArrayCrv #" + std::to_string(s[0]) + " enter #" + std::to_string(path[0]) + " 5 Freeform");
+  auto arr = run(d, "ArrayCrv #" + std::to_string(s[0]) + " enter #" + std::to_string(path[0]) + " Orientation=Freeform 5");
   CHECK(arr.size() == 4);
   auto o3 = run(d, "Box 0,0 1,1 1");
-  run(d, "Orient3Pt #" + std::to_string(o3[0]) + " enter 0,0,0 1,0,0 0,1,0 50,50,0 50,51,0 49,50,0 No");
+  run(d, "Orient3Pt #" + std::to_string(o3[0]) + " enter 0,0,0 1,0,0 0,1,0 50,50,0 50,51,0 49,50,0");
   CHECK(geom::boundingBox(shapeOf(d, o3[0]), true).max.x == doctest::Approx(50).epsilon(1e-6));
 }
 

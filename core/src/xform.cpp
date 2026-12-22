@@ -1,0 +1,279 @@
+// Affine maps and the shared way transform commands move, copy and preview objects.
+#include "xform.hpp"
+
+#include <akriti/surfaces.hpp>
+
+#include <BRepBuilderAPI_GTransform.hxx>
+#include <BRepBuilderAPI_Transform.hxx>
+#include <BRepBuilderAPI_MakeVertex.hxx>
+#include <BRep_Tool.hxx>
+#include <gp_GTrsf.hxx>
+
+#include <algorithm>
+#include <set>
+#include <unordered_map>
+
+namespace ak::xf {
+
+using namespace cmdutil;
+
+Map Map::then(const Map& n) const {
+  Map r;
+  for (int i = 0; i < 3; ++i)
+    for (int j = 0; j < 3; ++j) r.m[i][j] = n.m[i][0] * m[0][j] + n.m[i][1] * m[1][j] + n.m[i][2] * m[2][j];
+  r.t = n(t);
+  return r;
+}
+double Map::det() const {
+  return m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1]) - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0]) +
+         m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]);
+}
+bool Map::identity() const {
+  for (int i = 0; i < 3; ++i)
+    for (int j = 0; j < 3; ++j)
+      if (std::abs(m[i][j] - (i == j)) > 1e-12) return false;
+  return t.length() < 1e-12;
+}
+std::optional<gp_Trsf> Map::similarity() const {
+  Vec3 c[3] = {{m[0][0], m[1][0], m[2][0]}, {m[0][1], m[1][1], m[2][1]}, {m[0][2], m[1][2], m[2][2]}};
+  double s = c[0].length();
+  if (s < 1e-12) return std::nullopt;
+  for (int i = 0; i < 3; ++i) {
+    if (std::abs(c[i].length() - s) > 1e-9 * s) return std::nullopt;
+    if (std::abs(c[i].dot(c[(i + 1) % 3])) > 1e-9 * s * s) return std::nullopt;
+  }
+  gp_Trsf g;
+  g.SetValues(m[0][0], m[0][1], m[0][2], t.x, m[1][0], m[1][1], m[1][2], t.y, m[2][0], m[2][1], m[2][2], t.z);
+  return g;
+}
+Map Map::move(const Vec3& d) {
+  Map r;
+  r.t = d;
+  return r;
+}
+Map Map::of(const gp_Trsf& g) {
+  Map r;
+  for (int i = 0; i < 3; ++i)
+    for (int j = 0; j < 3; ++j) r.m[i][j] = g.Value(i + 1, j + 1);
+  r.t = {g.Value(1, 4), g.Value(2, 4), g.Value(3, 4)};
+  return r;
+}
+Map Map::rotate(const Vec3& centre, const Vec3& axis, double deg) {
+  if (axis.length() < 1e-12) throw GeometryError("the axis needs a direction");
+  return of(cmdutil::rotation(centre, axis.normalized(), deg));
+}
+Map Map::scale(const Plane& p, const Vec3& o, double fx, double fy, double fz) {
+  Vec3 x = p.xAxis.normalized(), y = p.yAxis.normalized(), z = p.normal();
+  return frames(o, x, y, z, o, x * fx, y * fy, z * fz);
+}
+Map Map::mirror(const Vec3& p, const Vec3& nIn) {
+  Vec3 n = nIn.normalized();
+  if (n.length() < 0.5) throw GeometryError("the mirror plane needs a direction");
+  Map r;
+  double v[3] = {n.x, n.y, n.z};
+  for (int i = 0; i < 3; ++i)
+    for (int j = 0; j < 3; ++j) r.m[i][j] = (i == j) - 2 * v[i] * v[j];
+  r.t = n * (2 * p.dot(n));
+  return r;
+}
+Map Map::shear(const Vec3& o, const Vec3& along, const Vec3& slide, double k) {
+  Vec3 u = along.normalized(), s = slide.normalized();
+  double a[3] = {s.x, s.y, s.z}, b[3] = {u.x, u.y, u.z};
+  Map r;
+  for (int i = 0; i < 3; ++i)
+    for (int j = 0; j < 3; ++j) r.m[i][j] = (i == j) + k * a[i] * b[j];
+  r.t = s * (-k * o.dot(u));
+  return r;
+}
+Map Map::frames(const Vec3& o0, const Vec3& x0, const Vec3& y0, const Vec3& z0, const Vec3& o1, const Vec3& x1,
+                const Vec3& y1, const Vec3& z1) {
+  // M = [x1 y1 z1] [x0 y0 z0]^-1
+  double d = x0.dot(y0.cross(z0));
+  if (std::abs(d) < 1e-18) throw GeometryError("those points do not make a frame");
+  Vec3 r0 = y0.cross(z0) / d, r1 = z0.cross(x0) / d, r2 = x0.cross(y0) / d;
+  Map r;
+  double c[3][3] = {{x1.x, y1.x, z1.x}, {x1.y, y1.y, z1.y}, {x1.z, y1.z, z1.z}};
+  double inv[3][3] = {{r0.x, r0.y, r0.z}, {r1.x, r1.y, r1.z}, {r2.x, r2.y, r2.z}};
+  for (int i = 0; i < 3; ++i)
+    for (int j = 0; j < 3; ++j) r.m[i][j] = c[i][0] * inv[0][j] + c[i][1] * inv[1][j] + c[i][2] * inv[2][j];
+  r.t = o1 - r.turn(o0);
+  return r;
+}
+Map Map::planes(const Plane& a, const Plane& b) {
+  return frames(a.origin, a.xAxis, a.yAxis, a.normal(), b.origin, b.xAxis, b.yAxis, b.normal());
+}
+
+TopoDS_Shape apply(const TopoDS_Shape& s, const Map& f) {
+  if (s.IsNull()) return s;
+  if (auto g = f.similarity()) {
+    BRepBuilderAPI_Transform mk(s, *g, true);
+    if (!mk.IsDone()) throw GeometryError("the transform failed");
+    return mk.Shape();
+  }
+  if (s.ShapeType() == TopAbs_VERTEX) return BRepBuilderAPI_MakeVertex(occ::P(f(occ::toVec(BRep_Tool::Pnt(TopoDS::Vertex(s)))))).Vertex();
+  // How flat the result is, against the size of the map itself.
+  double size = 0;
+  for (auto& row : f.m)
+    for (double v : row) size = std::max(size, std::abs(v));
+  if (std::abs(f.det()) > 1e-9 * size * size * size) {
+    gp_GTrsf g;
+    g.SetVectorialPart(gp_Mat(f.m[0][0], f.m[0][1], f.m[0][2], f.m[1][0], f.m[1][1], f.m[1][2], f.m[2][0], f.m[2][1], f.m[2][2]));
+    g.SetTranslationPart(gp_XYZ(f.t.x, f.t.y, f.t.z));
+    BRepBuilderAPI_GTransform mk(s, g, true);
+    if (!mk.IsDone()) throw GeometryError("the transform failed");
+    return mk.Shape();
+  }
+  auto kind = classify(s);
+  if (kind == GeomKind::Solid || kind == GeomKind::PolySurface)
+    throw GeometryError("a solid or polysurface cannot be flattened; explode it, or use its curves");
+  return srf::deform(s, [f](const Vec3& p) { return f(p); }, 1);
+}
+
+BBox boxOf(const Document& doc, ObjectId id) {
+  static std::unordered_map<const void*, std::pair<std::uint64_t, BBox>> cache;
+  auto o = doc.get(id);
+  if (!o) return {};
+  auto it = cache.find(o.get());
+  if (it != cache.end() && it->second.first == o->revision) return it->second.second;
+  if (cache.size() > 20000) cache.clear();
+  BBox b = geom::boundingBox(o->shape, true);
+  cache[o.get()] = {o->revision, b};
+  return b;
+}
+BBox boxOf(const Document& doc, const std::vector<ObjectId>& ids) {
+  BBox b;
+  for (auto id : ids) b.add(boxOf(doc, refObject(id)));
+  return b;
+}
+
+std::vector<std::vector<ObjectId>> units(const Document& doc, const std::vector<ObjectId>& ids) {
+  std::vector<std::vector<ObjectId>> out;
+  std::map<std::string, std::size_t> at;
+  for (auto id : ids) {
+    auto o = doc.get(id);
+    if (!o) continue;
+    if (o->groups.empty()) {
+      out.push_back({id});
+      continue;
+    }
+    auto [it, fresh] = at.emplace(o->groups.back(), out.size());
+    if (fresh) out.push_back({});
+    out[it->second].push_back(id);
+  }
+  return out;
+}
+
+Map rigidOf(const Map& f, const Vec3& centre) { return Map::move(f(centre) - centre); }
+
+ObjectId place(CommandContext& c, ObjectId id, const Map& f, const char* copyTag) {
+  auto src = c.doc().get(id);
+  if (!src) throw GeometryError("object " + std::to_string(id) + " is gone");
+  NamedShape res{src->annotation ? src->shape : apply(src->shape, f), src->names};
+  // A non-uniform map rebuilds faces in the same order, so their names carry over.
+  return applyTransform(c, id, res, [f](const Vec3& p) { return f(p); }, copyTag);
+}
+
+void Regroup::operator()(ObjectId copy) {
+  auto o = doc_.get(copy);
+  if (!o || o->groups.empty()) return;
+  Object n = *o;
+  for (auto& g : n.groups) {
+    auto it = fresh_.find(g);
+    if (it == fresh_.end()) {
+      std::set<std::string> used;
+      for (auto& [id, x] : doc_.state().objects) used.insert(x->groups.begin(), x->groups.end());
+      for (auto& [a, b] : fresh_) used.insert(b);
+      std::string name;
+      for (int i = 1; name.empty() || used.count(name); ++i) name = "Group" + std::to_string(i);
+      it = fresh_.emplace(g, name).first;
+    }
+    g = it->second;
+  }
+  doc_.replace(copy, n);
+}
+
+void run(CommandContext& c, const std::vector<ObjectId>& ids, const std::vector<Placement>& at, bool copy, const char* tag) {
+  if (at.empty()) return;
+  if (at.size() * ids.size() > 100000) throw GeometryError("that would make more than 100,000 objects");
+  if (!copy && at.size() > 1) throw GeometryError("only copies can go to several places");
+  for (auto& p : at) {
+    Regroup regroup(c.doc());
+    for (auto id : ids) {
+      Map m = p.rigid ? rigidOf(p.map, boxOf(c.doc(), id).center()) : p.map;
+      ObjectId r = place(c, id, m, copy ? tag : nullptr);
+      if (copy) regroup(r);
+      c.created.push_back(r);
+    }
+  }
+}
+
+void show(CommandContext& c, CommandPreview& out, const std::vector<ObjectId>& ids, const std::vector<Placement>& at) {
+  for (auto& p : at)
+    for (auto id : ids) {
+      Map m = p.rigid ? rigidOf(p.map, boxOf(c.doc(), id).center()) : p.map;
+      out.moved.push_back({id, [m](const Vec3& q) { return m(q); }});
+    }
+}
+
+// ---- pieces of flows ----------------------------------------------------------------
+namespace {
+bool gRememberCopy = false;
+}
+bool rememberCopy() { return gRememberCopy; }
+void setRememberCopy(bool on) { gRememberCopy = on; }
+
+InputSpec keyed(InputSpec s, std::string key, std::vector<OptionSpec> options) {
+  s.key = std::move(key);
+  s.options = std::move(options);
+  return s;
+}
+InputSpec objects(const std::string& prompt, int minCount) { return keyed(objs(prompt, notEmpty, minCount), "obj"); }
+InputSpec accept(std::vector<OptionSpec> options, const std::string& prompt) {
+  InputSpec s = text(prompt);
+  s.kind = InputKind::Choice;
+  s.choices = {"Accept"};
+  s.defaultValue = "Accept";
+  return keyed(s, "accept", std::move(options));
+}
+OptionSpec copyOption(bool def) { return OptionSpec::toggle("Copy", def, gRememberCopy); }
+
+OptionSpec planeOption(const std::string& def) {
+  return OptionSpec::list("Plane", {"ActiveCPlane", "3Point", "Object", "FromView", "WorldTop", "WorldRight", "WorldFront"}, def);
+}
+std::optional<InputSpec> askPlane(const Answers& a) {
+  std::string w = a.opt("Plane");
+  if (w == "3Point") {
+    if (!a.has("plane0")) return keyed(pt("Origin of the plane"), "plane0");
+    if (!a.has("planeX")) return keyed(pt("Point on the plane's x axis"), "planeX");
+    if (!a.has("planeY")) return keyed(pt("Point on the plane's y side"), "planeY");
+  } else if (w == "Object" && !a.has("planeObj")) {
+    InputSpec s = obj1("Flat object to take the plane from", notEmpty);
+    s.acceptFaces = true;
+    return keyed(s, "planeObj");
+  }
+  return std::nullopt;
+}
+Plane planeAnswer(const Answers& a) {
+  std::string w = a.opt("Plane");
+  if (w == "3Point") return drafting::plane3Pt(a.point("plane0"), a.point("planeX"), a.point("planeY"));
+  if (w == "Object") {
+    auto p = drafting::planeOf(shapeOfRef(a.doc, a.objects("planeObj").front()), a.cplane);
+    if (!p) throw GeometryError("that object is not flat");
+    return *p;
+  }
+  if (w == "FromView") return a.view.screen;
+  if (w == "WorldTop") return Plane::worldXY();
+  if (w == "WorldRight") return Plane::worldYZ();
+  if (w == "WorldFront") return Plane::worldXZ();
+  return a.cplane;
+}
+
+Vec3 alongPlane(const Plane& p, const Vec3& v) { return v - p.normal() * v.dot(p.normal()); }
+double angleOn(const Plane& p, const Vec3& from, const Vec3& to) {
+  Vec3 a = alongPlane(p, from), b = alongPlane(p, to);
+  if (a.length() < 1e-12 || b.length() < 1e-12) throw GeometryError("pick points away from the centre");
+  return std::atan2(a.cross(b).dot(p.normal()), a.dot(b)) * 180 / kPi;
+}
+std::string degrees(double a) { return fmt(a, 2) + "\xC2\xB0"; }
+
+}  // namespace ak::xf

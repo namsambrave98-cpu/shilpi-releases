@@ -253,28 +253,6 @@ void registerNurbsCommands(CommandRegistry& r) {
               setCurve(c, refObject(id), bs);
             }
           }});
-  add(r, {"SetPt", {}, "Line objects up on a point in X, Y and/or Z (by the centre of each)",
-          "Transform", Persona::All,
-          {objs("Objects"), pt("Point to line up on"), choice("Set X", {"Yes", "No"}, "Yes"),
-           choice("Set Y", {"Yes", "No"}, "Yes"), choice("Set Z", {"Yes", "No"}, "Yes")},
-          [](CommandContext& c) {
-            Vec3 t = c.point(1);
-            bool sx = c.text(2) == "Yes", sy = c.text(3) == "Yes", sz = c.text(4) == "Yes";
-            if (!sx && !sy && !sz) throw GeometryError("pick at least one of X, Y and Z to set");
-            for (auto ref : c.objects(0)) {
-              ObjectId id = refObject(ref);
-              auto o = c.doc().get(id);
-              BBox b = geom::boundingBox(o->shape);
-              Vec3 from = b.center();
-              Vec3 d{sx ? t.x - from.x : 0, sy ? t.y - from.y : 0, sz ? t.z - from.z : 0};
-              gp_Trsf tr;
-              tr.SetTranslation(ak::occ::V(d));
-              Object n = *o;
-              n.shape = BRepBuilderAPI_Transform(o->shape, tr, true).Shape();
-              c.doc().replace(id, n);
-              c.created.push_back(id);
-            }
-          }});
   add(r, {"Check", {}, "Check objects for bad geometry: validity, tolerance and open edges", "Analyze", Persona::All,
           {objs("Objects to check")},
           [](CommandContext& c) {

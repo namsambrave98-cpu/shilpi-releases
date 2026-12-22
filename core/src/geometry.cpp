@@ -806,6 +806,19 @@ double distance(const TopoDS_Shape& a, const TopoDS_Shape& b) {
   return d.Value();
 }
 
+Vec3 closestPoint(const TopoDS_Shape& s, const Vec3& p) {
+  // Solids measure from their skin, so that a point inside still lands on the surface.
+  TopoDS_Shape target = s;
+  if (TopExp_Explorer(s, TopAbs_SOLID).More()) {
+    std::vector<TopoDS_Shape> faces;
+    for (TopExp_Explorer e(s, TopAbs_FACE); e.More(); e.Next()) faces.push_back(e.Current());
+    target = makeCompound(faces);
+  }
+  BRepExtrema_DistShapeShape d(target, BRepBuilderAPI_MakeVertex(P(p)).Vertex());
+  require(d.IsDone() && d.NbSolution() > 0, "could not find the nearest point");
+  return toVec(d.PointOnShape1(1));
+}
+
 bool isValid(const TopoDS_Shape& s) { return !s.IsNull() && BRepCheck_Analyzer(s).IsValid(); }
 
 std::string describe(const TopoDS_Shape& s) {
