@@ -1,0 +1,12 @@
+{
+  "$schema": "https://raw.githubusercontent.com/microsoft/vcpkg-tool/main/docs/vcpkg.schema.json",
+  "name": "akriti",
+  "version": "0.1.0",
+  "description": "Open-source multi-persona CAD and BIM application",
+  "license": "Apache-2.0",
+  "dependencies": [
+    { "name": "opencascade", "default-features": false },
+    "glfw3",
+    "pybind11"
+  ]
+}

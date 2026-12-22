@@ -1,0 +1,167 @@
+# Builds and tests Akriti on every push.
+#  - Linux x64:      build + all tests (the GPU test runs on the lavapipe software Vulkan driver)
+#  - Windows x64:    build + core/Python tests + a zip of the app (the main target)
+#  - Windows ARM64:  cross-built on an x64 runner (cannot run there)
+#  - macOS arm64:    build + core tests (Apple Silicon runner; costs more minutes, so main branch only)
+#  - Linux ARM64:    build + tests on GitHub's arm64 runner where the account has one (see the `if`)
+# Everything uses free GitHub-hosted runners; nothing here needs a paid plan.
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  VCPKG_BINARY_SOURCES: "clear;files,${{ github.workspace }}/vcpkg-cache,readwrite"
+
+jobs:
+  portability:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 tools/check_core_portability.py
+
+  linux-x64:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libocct-foundation-dev libocct-modeling-data-dev \
+            libocct-modeling-algorithms-dev libocct-data-exchange-dev libocct-ocaf-dev libocct-visualization-dev \
+            libtbb-dev python3-dev pybind11-dev libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev \
+            libwayland-dev libxkbcommon-dev wayland-protocols mesa-vulkan-drivers xvfb
+      - name: Configure
+        run: cmake --preset linux-x64
+      - name: Build
+        run: cmake --build --preset linux-x64
+      - name: Test
+        run: ctest --preset linux-x64
+      - name: Command-line smoke test
+        run: |
+          build/linux-x64/bin/akriti-cli run examples/cabinet.txt -o cabinet.3dm
+          build/linux-x64/bin/akriti-cli info cabinet.3dm
+          build/linux-x64/bin/akriti-cli snapshot cabinet.3dm cabinet.png Perspective 1280 800
+      - uses: actions/upload-artifact@v4
+        with:
+          name: akriti-linux-x64-snapshot
+          path: cabinet.png
+
+  # ARM Linux runners are free for public repositories; a private repository opts in by setting
+  # the repository variable ENABLE_ARM_LINUX to true once its plan has them.
+  linux-arm64:
+    if: ${{ !github.event.repository.private || vars.ENABLE_ARM_LINUX == 'true' }}
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libocct-foundation-dev libocct-modeling-data-dev \
+            libocct-modeling-algorithms-dev libocct-data-exchange-dev libocct-ocaf-dev libocct-visualization-dev \
+            libtbb-dev python3-dev pybind11-dev libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev \
+            libwayland-dev libxkbcommon-dev wayland-protocols mesa-vulkan-drivers xvfb
+      - name: Configure
+        run: cmake --preset linux-arm64
+      - name: Build
+        run: cmake --build --preset linux-arm64
+      - name: Test
+        run: ctest --preset linux-arm64
+      - name: Command-line smoke test
+        run: |
+          build/linux-arm64/bin/akriti-cli run examples/cabinet.txt -o cabinet.3dm
+          build/linux-arm64/bin/akriti-cli info cabinet.3dm
+          build/linux-arm64/bin/akriti-cli snapshot cabinet.3dm cabinet.png Perspective 1280 800
+      - uses: actions/upload-artifact@v4
+        with:
+          name: akriti-linux-arm64-snapshot
+          path: cabinet.png
+
+  windows-x64:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - uses: ilammy/msvc-dev-cmd@v1
+        with: { arch: x64 }
+      - name: Restore vcpkg cache
+        uses: actions/cache@v4
+        with:
+          path: vcpkg-cache
+          key: vcpkg-x64-windows-${{ hashFiles('vcpkg.json') }}
+          restore-keys: vcpkg-x64-windows-
+      - name: Configure
+        run: |
+          $env:VCPKG_ROOT = $env:VCPKG_INSTALLATION_ROOT
+          cmake --preset windows-x64
+      - name: Build
+        run: cmake --build --preset windows-x64
+      - name: Test (core and Python)
+        run: ctest --preset windows-x64 -LE gpu
+      - name: Package
+        run: |
+          cmake --install build/windows-x64 --prefix package/Akriti
+          Copy-Item build/windows-x64/bin/*.dll package/Akriti/bin/ -ErrorAction SilentlyContinue
+          Compress-Archive -Path package/Akriti -DestinationPath Akriti-windows-x64.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Akriti-windows-x64
+          path: Akriti-windows-x64.zip
+
+  windows-arm64:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with: { arch: amd64_arm64 }
+      - name: Restore vcpkg cache
+        uses: actions/cache@v4
+        with:
+          path: vcpkg-cache
+          key: vcpkg-arm64-windows-${{ hashFiles('vcpkg.json') }}
+          restore-keys: vcpkg-arm64-windows-
+      - name: Configure
+        run: |
+          $env:VCPKG_ROOT = $env:VCPKG_INSTALLATION_ROOT
+          cmake --preset windows-arm64
+      - name: Build (cross-compiled, not run)
+        run: cmake --build --preset windows-arm64
+      - name: Package
+        run: |
+          cmake --install build/windows-arm64 --prefix package/Akriti
+          Copy-Item build/windows-arm64/bin/*.dll package/Akriti/bin/ -ErrorAction SilentlyContinue
+          Compress-Archive -Path package/Akriti -DestinationPath Akriti-windows-arm64.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Akriti-windows-arm64
+          path: Akriti-windows-arm64.zip
+
+  macos-arm64:
+    if: ${{ github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch' }}
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get vcpkg
+        run: |
+          git clone --depth 1 https://github.com/microsoft/vcpkg "$HOME/vcpkg"
+          "$HOME/vcpkg/bootstrap-vcpkg.sh" -disableMetrics
+          brew install ninja
+      - name: Restore vcpkg cache
+        uses: actions/cache@v4
+        with:
+          path: vcpkg-cache
+          key: vcpkg-arm64-osx-${{ hashFiles('vcpkg.json') }}
+          restore-keys: vcpkg-arm64-osx-
+      - name: Configure
+        run: VCPKG_ROOT="$HOME/vcpkg" cmake --preset macos-arm64
+      - name: Build
+        run: cmake --build --preset macos-arm64
+      - name: Test
+        run: ctest --preset macos-arm64

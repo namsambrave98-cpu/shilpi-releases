@@ -109,6 +109,16 @@ App::App(render::Gpu& gpu, GLFWwindow* window)
     views_[i].vr = std::make_unique<render::ViewportRenderer>(gpu_, cache_);
   }
   setPersona(Persona::Model);
+  nodeEditor_ = std::make_unique<NodeEditor>(graph_);
+#if AKRITI_HAVE_PYTHON
+  graph_.setPythonHook([this](const std::string& code, const std::map<std::string, std::string>& in,
+                              std::map<std::string, std::string>& out, std::string& log) {
+    if (!python_) python_ = std::make_unique<py::ScriptHost>(doc_);
+    auto r = python_->runNode(code, in, out);
+    log = r.output + r.error;
+    return r.ok;
+  });
+#endif
   print(buildInfo());
   print("Graphics: " + gpu_.info().adapter + " (" + gpu_.info().backend + ")");
   print("Type a command (Box, Line, ExtrudeCrv ...), or pick a tool on the left. Right-click repeats; middle-click opens the radial menu.");
@@ -218,6 +228,7 @@ void App::submitInput() {
 void App::newDocument() {
   if (session_.status() == CommandSession::Status::Collecting) session_.cancel();
   doc_ = Document();
+  graph_.fromJson("");
   currentPath_.clear();
   savedChange_ = doc_.changeCounter();
   zoomExtentsAll();
@@ -229,6 +240,9 @@ void App::openFile(const std::string& path) {
     if (path.size() > 4 && path.substr(path.size() - 4) == ".akr") {
       doc_ = Document();
       io::loadAkr(doc_, path);
+      auto g = doc_.state().notes.find("akriti.graph");
+      graph_.fromJson(g != doc_.state().notes.end() ? g->second : "");
+      if (!graph_.nodes().empty()) showNodes_ = true;
       currentPath_ = path;
       savedChange_ = doc_.changeCounter();
       print("Opened " + fileName(path) + ": " + doc_.summary());
@@ -257,6 +271,7 @@ void App::saveDocument(bool saveAs) {
   if (saveAs || p.empty()) p = saveFileDialog("Save Akriti document", {{"Akriti", {"akr"}}}, "untitled.akr");
   if (p.empty()) return;
   try {
+    if (!graph_.nodes().empty()) doc_.setNote("akriti.graph", graph_.toJson());
     io::saveAkr(doc_, p);
     currentPath_ = p;
     savedChange_ = doc_.changeCounter();
@@ -290,6 +305,7 @@ void App::runCommands(const std::string& list) {
     std::string line = list.substr(a, b - a);
     while (!line.empty() && line.front() == ' ') line.erase(line.begin());
     if (line.rfind("persona ", 0) == 0) setPersonaByName(line.substr(8));
+    else if (line == "graph demo") loadDemoGraph();
     else if (!line.empty()) {
       try {
         print("Command: " + line);
@@ -335,7 +351,21 @@ void App::frame() {
   float bottom = origin.y + full.y - statusH - cmdH;
   toolPalette({origin.x, top}, {leftW, bottom - top});
   sidePanel({origin.x + full.x - rightW, top}, {rightW, bottom - top});
-  viewportArea({origin.x + leftW, top}, {full.x - leftW - rightW, bottom - top});
+  float viewH = bottom - top;
+  if (showNodes_) {
+    float nodesH = std::floor(viewH * 0.45f);
+    viewH -= nodesH;
+    ImGui::SetNextWindowPos({origin.x + leftW, top + viewH});
+    ImGui::SetNextWindowSize({full.x - leftW - rightW, nodesH});
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {0, 0});
+    ImGui::Begin("##nodes", nullptr,
+                 ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
+                     ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoBringToFrontOnFocus);
+    nodeEditor_->draw(doc_);
+    ImGui::End();
+    ImGui::PopStyleVar();
+  }
+  viewportArea({origin.x + leftW, top}, {full.x - leftW - rightW, viewH});
   commandArea({origin.x, bottom}, {full.x, cmdH});
   statusBar({origin.x, bottom + cmdH}, {full.x, statusH});
   radialMenu();
@@ -431,6 +461,8 @@ void App::personaBar(float y, float h) {
   if (ImGui::Button("Zoom all")) zoomExtentsAll();
   ImGui::SameLine();
   if (ImGui::Button(maximized_ < 0 ? "One view" : "Four views")) maximized_ = maximized_ < 0 ? activeView_ : -1;
+  ImGui::SameLine();
+  if (ImGui::Button(showNodes_ ? "Hide nodes" : "Nodes")) showNodes_ = !showNodes_;
   ImGui::SameLine();
   if (ImGui::Button("Undo") && doc_.canUndo()) doc_.undo();
   ImGui::SameLine();
@@ -699,6 +731,48 @@ void App::pythonPanel() {
 }
 
 void App::nodesPanel() {}
+
+void App::loadDemoGraph() {
+  // A drilled shelf panel: width slider -> box; hole count -> Python spacing -> series of holes.
+  graph_.fromJson("");
+  using graph::Value;
+  auto width = graph_.addNode("Number", 0, 0);
+  graph_.node(width)->label = "Width";
+  graph_.setParam(width, 0, 800.0);
+  auto holes = graph_.addNode("Number", 0, 90);
+  graph_.node(holes)->label = "Holes";
+  graph_.setParam(holes, 0, 5.0);
+  auto py = graph_.addNode("Python", 230, 60);
+  graph_.node(py)->label = "Spacing (Python)";
+  graph_.setCode(py, "a = x / (y + 1)\nb = a\nc = int(y)", {"a", "b", "c"});
+  graph_.connect(width, 0, py, 0);
+  graph_.connect(holes, 0, py, 1);
+  auto series = graph_.addNode("Series", 460, 120);
+  graph_.connect(py, 0, series, 0);
+  graph_.connect(py, 1, series, 1);
+  graph_.connect(py, 2, series, 2);
+  auto pt = graph_.addNode("Point", 690, 150);
+  graph_.setParam(pt, 1, 150.0);
+  graph_.setParam(pt, 2, -1.0);
+  graph_.connect(series, 0, pt, 0);
+  auto cyl = graph_.addNode("Cylinder", 920, 170);
+  graph_.setParam(cyl, 1, 17.5);
+  graph_.setParam(cyl, 2, 20.0);
+  graph_.connect(pt, 0, cyl, 0);
+  graph_.node(cyl)->bake = false;
+  auto box = graph_.addNode("Box", 460, -40);
+  graph_.setParam(box, 2, 300.0);
+  graph_.connect(width, 0, box, 1);
+  graph_.node(box)->bake = false;
+  auto diff = graph_.addNode("Difference", 1150, 40);
+  graph_.connect(box, 0, diff, 0);
+  graph_.connect(cyl, 0, diff, 1);
+  auto fillet = graph_.addNode("Fillet", 1380, 40);
+  graph_.setParam(fillet, 1, 1.5);
+  graph_.connect(diff, 0, fillet, 0);
+  graph_.node(diff)->bake = false;
+  showNodes_ = true;
+}
 
 void App::aboutWindow() {
   ImGui::SetNextWindowSize({460, 0}, ImGuiCond_Appearing);

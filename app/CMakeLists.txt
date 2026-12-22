@@ -21,6 +21,7 @@ add_executable(akriti WIN32 MACOSX_BUNDLE
   src/main.cpp
   src/app.cpp
   src/snaps.cpp
+  src/node_editor.cpp
   src/file_dialog.cpp)
 target_link_libraries(akriti PRIVATE akriti::core akriti::render akriti_imgui akriti::flags)
 if(TARGET akriti_python_embed)

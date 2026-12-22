@@ -13,6 +13,8 @@ add_library(akriti_core
   src/io.cpp
   src/io_3dm.cpp
   src/version.cpp
+  src/graph.cpp
+  src/builtin_nodes.cpp
 )
 add_library(akriti::core ALIAS akriti_core)
 target_include_directories(akriti_core PUBLIC

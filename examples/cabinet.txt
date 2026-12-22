@@ -1,0 +1,15 @@
+// A 600 x 560 x 720 mm base cabinet carcass in 18 mm board, typed as commands.
+// Run:  akriti-cli run examples/cabinet.txt -o cabinet.3dm
+Layer Carcass #b07a3c
+Box 0,0,0 18,560 720
+Box 582,0,0 600,560 720
+Box 18,0,0 582,560 18
+Box 18,0,702 582,560 18
+Layer Back #8a6a4a
+Box 18,552,18 582,560 684
+Layer Shelf #c89a5a
+Box 18,20,350 582,540 18
+// A 60 mm cable grommet hole through the top, cut with a boolean
+Cylinder 300,450,700 30 25
+BooleanDifference #4 enter #7
+Volume #1 #2 #3 #4 #5 #6

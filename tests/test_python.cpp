@@ -54,3 +54,37 @@ TEST_CASE("node-style evaluation with inputs and outputs") {
   REQUIRE(r.ok);
   CHECK(out["result"] == "41.0");
 }
+
+#include <akriti/graph.hpp>
+
+TEST_CASE("Python node inside the parametric graph") {
+  Document d;
+  py::ScriptHost host(d);
+  graph::Graph g;
+  g.setPythonHook([&](const std::string& code, const std::map<std::string, std::string>& in,
+                      std::map<std::string, std::string>& out, std::string& log) {
+    auto r = host.runNode(code, in, out);
+    log = r.output + r.error;
+    return r.ok;
+  });
+  auto n = g.addNode("Number");
+  g.setParam(n, 0, 3.0);
+  auto p = g.addNode("Python");
+  // Grasshopper-style script: from a count, work out a spacing for a box array.
+  g.setCode(p, "a = 600 / (x + 1)\nb = int(x)", {"a", "b"});
+  g.connect(n, 0, p, 0);
+  auto arr = g.addNode("Linear array");
+  auto box = g.addNode("Box");
+  g.setParam(box, 1, 20.0);
+  g.setParam(box, 2, 20.0);
+  g.setParam(box, 3, 20.0);
+  g.node(box)->bake = false;
+  g.connect(box, 0, arr, 0);
+  g.connect(p, 1, arr, 1);
+  g.connect(p, 0, arr, 2);
+  g.evaluate(&d);
+  INFO(g.node(p)->error);
+  REQUIRE(g.node(p)->error.empty());
+  CHECK(g.node(p)->outputs[0].number() == doctest::Approx(150));
+  CHECK(d.objectCount() == 3);
+}

@@ -3,7 +3,10 @@
 // later be replaced (for example by Qt 6 or a touch UI) without touching geometry.
 #pragma once
 
+#include "node_editor.hpp"
 #include "snaps.hpp"
+
+#include <akriti/graph.hpp>
 
 #include <akriti/commands.hpp>
 #include <akriti/document.hpp>
@@ -47,6 +50,7 @@ class App {
   // Run fully typed command lines separated by ';' (start-up scripts, demos).
   void runCommands(const std::string& list);
   void setPersonaByName(const std::string& name);
+  void loadDemoGraph();
   void print(const std::string& line);
   std::string title() const;
 
@@ -128,6 +132,11 @@ class App {
       "print('volume', round(ak.volume(plate)), 'mm3')\n";
   std::string pyOutput_;
   std::unique_ptr<py::ScriptHost> python_;
+
+  // parametric graph
+  graph::Graph graph_;
+  std::unique_ptr<NodeEditor> nodeEditor_;
+  bool showNodes_ = false;
 
   // file
   std::string currentPath_;

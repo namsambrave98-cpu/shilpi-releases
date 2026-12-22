@@ -1,0 +1,98 @@
+#include <akriti/geometry.hpp>
+#include <akriti/graph.hpp>
+
+#include <doctest.h>
+
+using namespace ak;
+using namespace ak::graph;
+
+TEST_CASE("a slider drives a box and only downstream nodes recompute") {
+  Document d;
+  Graph g;
+  auto width = g.addNode("Number");
+  g.setParam(width, 0, 600.0);
+  auto box = g.addNode("Box");
+  auto vol = g.addNode("Volume");
+  REQUIRE(g.connect(width, 0, box, 1));
+  REQUIRE(g.connect(box, 0, vol, 0));
+  CHECK(g.evaluate(&d) == 3);
+  CHECK(d.objectCount() == 1);
+  CHECK(g.node(vol)->outputs[0].number() == doctest::Approx(600 * 400 * 18));
+  ObjectId baked = g.node(box)->baked.at(0);
+  CHECK(d.get(baked)->parametric->nodeId == box);
+
+  // Nothing changed: nothing recomputes.
+  CHECK(g.evaluate(&d) == 0);
+  // Change the slider: three nodes recompute, the baked object keeps its id.
+  g.setParam(width, 0, 300.0);
+  CHECK(g.evaluate(&d) == 3);
+  CHECK(g.node(vol)->outputs[0].number() == doctest::Approx(300 * 400 * 18));
+  CHECK(g.node(box)->baked.at(0) == baked);
+  CHECK(d.objectCount() == 1);
+  // One undo step per update.
+  CHECK(d.undoLabel() == "Update graph");
+}
+
+TEST_CASE("cycles are refused") {
+  Graph g;
+  auto a = g.addNode("Add");
+  auto b = g.addNode("Add");
+  CHECK(g.connect(a, 0, b, 0));
+  CHECK_FALSE(g.connect(b, 0, a, 0));
+}
+
+TEST_CASE("lists map over nodes: a drilled panel from a series") {
+  Document d;
+  Graph g;
+  auto panel = g.addNode("Box");
+  auto xs = g.addNode("Series");
+  g.setParam(xs, 0, 100.0);
+  g.setParam(xs, 1, 120.0);
+  g.setParam(xs, 2, 4.0);
+  auto pt = g.addNode("Point");
+  g.setParam(pt, 1, 200.0);
+  g.setParam(pt, 2, -1.0);
+  REQUIRE(g.connect(xs, 0, pt, 0));
+  auto cyl = g.addNode("Cylinder");
+  g.setParam(cyl, 1, 17.5);
+  g.setParam(cyl, 2, 20.0);
+  REQUIRE(g.connect(pt, 0, cyl, 0));
+  g.node(cyl)->bake = false;
+  g.node(panel)->bake = false;
+  auto diff = g.addNode("Difference");
+  REQUIRE(g.connect(panel, 0, diff, 0));
+  REQUIRE(g.connect(cyl, 0, diff, 1));
+  g.evaluate(&d);
+  INFO(g.node(diff)->error);
+  REQUIRE(g.node(diff)->error.empty());
+  CHECK(d.objectCount() == 1);
+  CHECK(geom::volume(d.get(d.objectIds()[0])->shape) ==
+        doctest::Approx(600 * 400 * 18 - 4 * M_PI * 17.5 * 17.5 * 18).epsilon(1e-6));
+}
+
+TEST_CASE("errors stop at the failing node and are reported") {
+  Document d;
+  Graph g;
+  auto s = g.addNode("Sphere");
+  g.setParam(s, 1, -5.0);
+  auto v = g.addNode("Volume");
+  g.connect(s, 0, v, 0);
+  g.evaluate(&d);
+  CHECK_FALSE(g.node(s)->error.empty());
+  CHECK_FALSE(g.node(v)->error.empty());
+  CHECK(d.objectCount() == 0);
+}
+
+TEST_CASE("graphs save and load") {
+  Graph g;
+  auto n = g.addNode("Number");
+  g.setParam(n, 0, 42.0);
+  auto b = g.addNode("Box", 200, 50);
+  g.connect(n, 0, b, 3);
+  Graph h;
+  h.fromJson(g.toJson());
+  CHECK(h.nodes().size() == 2);
+  CHECK(h.links().size() == 1);
+  CHECK(h.node(n)->params.at(0).number() == 42);
+  CHECK(h.node(b)->x == 200);
+}
