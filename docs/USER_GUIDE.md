@@ -54,6 +54,24 @@ click an edge round its rim: `MoveHole` closes it and opens it elsewhere,
 object, the cursor rides on its surface. `UntrimHoles` removes the holes from
 a surface.
 
+## Views
+
+Typed view commands act on the active view (the one with the orange name).
+`Zoom` takes Extents, All, Selected, In, Out, Factor or Target; `ZoomNaked`
+frames the open edges of the selection. `Pan` and `RotateView` take Left,
+Right, Up or Down. `SetView` picks Top, Bottom, Left, Right, Front, Back or
+Perspective; `Plan` looks straight down on the construction plane;
+`Isometric` (SW, SE, NE or NW) and `Parallel` draw without perspective, and
+`Perspective` brings it back. Every orbit, pan, zoom and view change can be
+stepped back with `UndoView` and forward with `RedoView`. `NamedView Save
+<name>` keeps a view in the file; `Restore`, `Delete` and `List` look after
+them. `LockViewport` stops a view from moving. `ShowDir` draws curve
+directions and surface normals, `ShowEnds` marks where curves end.
+`ViewCaptureToFile [path] [factor]` saves a PNG of the active view (factor 2
+for twice the size); with no path it goes to your Pictures folder. Most of
+these are also in the *View* menu, which can hide the tool palette and the
+side panel too.
+
 ## Mouse
 
 | Action | Effect |

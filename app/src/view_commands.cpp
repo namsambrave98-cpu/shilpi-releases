@@ -1,0 +1,632 @@
+// View and display commands typed on the command line: Zoom, Pan, RotateView, SetView,
+// Plan, Isometric, NamedView, UndoView, viewport layout, snap and gumball switches,
+// ShowDir and ShowEnds, ViewCaptureToFile and the command-line helpers.
+#include "app.hpp"
+
+#include <akriti/geometry.hpp>
+#include <akriti/render/offscreen.hpp>
+#include <akriti/surfaces.hpp>
+
+#include <BRepAdaptor_CompCurve.hxx>
+#include <BRepAdaptor_Curve.hxx>
+#include <BRepAdaptor_Surface.hxx>
+#include <BRepLProp_SLProps.hxx>
+#include <BRep_Tool.hxx>
+#include <TopExp.hxx>
+#include <TopExp_Explorer.hxx>
+#include <TopTools_IndexedMapOfShape.hxx>
+#include <TopoDS.hxx>
+#include <TopoDS_Vertex.hxx>
+
+#include <GLFW/glfw3.h>
+#include <imgui.h>
+
+#include <algorithm>
+#include <cctype>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+#include <map>
+#include <sstream>
+
+namespace ak::app {
+
+namespace {
+
+constexpr double kPi = 3.14159265358979323846;
+
+std::string lower(std::string s) {
+  for (auto& c : s) c = char(std::tolower((unsigned char)c));
+  return s;
+}
+
+bool sameCamera(const render::Camera& a, const render::Camera& b) {
+  return a.kind == b.kind && a.parallel == b.parallel && (a.target - b.target).length() < 1e-9 &&
+         std::abs(a.distance - b.distance) < 1e-9 && std::abs(a.orthoHeight - b.orthoHeight) < 1e-9 &&
+         std::abs(a.yawDeg - b.yawDeg) < 1e-9 && std::abs(a.pitchDeg - b.pitchDeg) < 1e-9;
+}
+
+std::string saveCamera(const render::Camera& c) {
+  char buf[256];
+  std::snprintf(buf, sizeof buf, "%s %.17g %.17g %.17g %.17g %.17g %.17g %.17g %.17g %d", render::viewName(c.kind),
+                c.yawDeg, c.pitchDeg, c.distance, c.orthoHeight, c.fovYDeg, c.target.x, c.target.y, c.target.z,
+                c.parallel ? 1 : 0);
+  return buf;
+}
+
+bool loadCamera(const std::string& s, render::Camera& c) {
+  std::stringstream ss(s);
+  std::string kind;
+  int par = 0;
+  render::Camera r = c;
+  if (!(ss >> kind >> r.yawDeg >> r.pitchDeg >> r.distance >> r.orthoHeight >> r.fovYDeg >> r.target.x >> r.target.y >>
+        r.target.z))
+    return false;
+  ss >> par;
+  r.kind = render::viewFromName(kind);
+  r.parallel = par != 0 && r.kind == render::ViewKind::Perspective;
+  c = r;
+  return true;
+}
+
+BBox boxOf(const Document& d, const std::set<ObjectId>& ids) {
+  BBox b;
+  for (auto id : ids)
+    if (auto o = d.get(id)) b.add(geom::boundingBox(o->shape));
+  return b;
+}
+
+// A few short lines making an arrowhead at `tip` pointing along `dir`.
+void arrow(std::vector<render::OverlayLine>& out, const Vec3& from, const Vec3& tip, const Vec3& side, Color c) {
+  Vec3 d = tip - from;
+  double len = d.length();
+  if (len < 1e-12) return;
+  Vec3 u = d * (1 / len);
+  Vec3 s = side - u * side.dot(u);
+  if (s.length() < 1e-9) s = std::abs(u.z) < 0.9 ? u.cross({0, 0, 1}) : u.cross({1, 0, 0});
+  s = s.normalized() * (len * 0.2);
+  Vec3 back = tip - u * (len * 0.3);
+  out.push_back({from, tip, c});
+  out.push_back({tip, back + s, c});
+  out.push_back({tip, back - s, c});
+}
+
+}  // namespace
+
+void App::saveView(ViewPanel& v) {
+  if (!v.camUndo.empty() && sameCamera(v.camUndo.back(), v.cam)) return;
+  v.camUndo.push_back(v.cam);
+  if (v.camUndo.size() > 50) v.camUndo.erase(v.camUndo.begin());
+  v.camRedo.clear();
+}
+
+std::vector<render::OverlayLine> App::directionOverlay(const ViewPanel& v) {
+  std::vector<render::OverlayLine> out;
+  if (showDir_.empty() && showEnds_.empty()) return out;
+  double px = v.cam.mmPerPixel(std::max(1.f, v.size.y));
+  const double arrowLen = 28 * px, mark = 5 * px;
+  const Color dirColour{230, 120, 0}, normColour{0, 150, 220}, endColour{200, 0, 60};
+  for (auto it = showDir_.begin(); it != showDir_.end();) {
+    auto o = doc_.get(*it);
+    if (!o) {
+      it = showDir_.erase(it);
+      continue;
+    }
+    ++it;
+    if (!doc_.isVisible(*o)) continue;
+    try {
+      if (o->kind() == GeomKind::Curve) {
+        // Arrows along each curve, in its direction.
+        for (TopExp_Explorer e(o->shape, TopAbs_EDGE); e.More(); e.Next()) {
+          BRepAdaptor_Curve c(TopoDS::Edge(e.Current()));
+          double a = c.FirstParameter(), b = c.LastParameter();
+          bool rev = e.Current().Orientation() == TopAbs_REVERSED;
+          for (int k = 0; k < 5; ++k) {
+            double t = a + (b - a) * (k + 0.5) / 5;
+            gp_Pnt p;
+            gp_Vec d;
+            c.D1(t, p, d);
+            if (d.Magnitude() < 1e-12) continue;
+            Vec3 pv{p.X(), p.Y(), p.Z()}, dv{d.X(), d.Y(), d.Z()};
+            dv = dv.normalized() * (rev ? -arrowLen : arrowLen);
+            arrow(out, pv, pv + dv, v.cam.up(), dirColour);
+          }
+        }
+      } else {
+        // Surface normals on a small grid of each face, pointing out.
+        for (TopExp_Explorer e(o->shape, TopAbs_FACE); e.More(); e.Next()) {
+          TopoDS_Face f = TopoDS::Face(e.Current());
+          BRepAdaptor_Surface s(f);
+          double u0 = s.FirstUParameter(), u1 = s.LastUParameter(), v0 = s.FirstVParameter(), v1 = s.LastVParameter();
+          if (!std::isfinite(u0) || !std::isfinite(u1) || !std::isfinite(v0) || !std::isfinite(v1)) continue;
+          for (int i = 0; i < 3; ++i)
+            for (int j = 0; j < 3; ++j) {
+              double u = u0 + (u1 - u0) * (i + 0.5) / 3, w = v0 + (v1 - v0) * (j + 0.5) / 3;
+              BRepLProp_SLProps pr(s, u, w, 1, 1e-7);
+              if (!pr.IsNormalDefined()) continue;
+              gp_Dir n = pr.Normal();
+              if (f.Orientation() == TopAbs_REVERSED) n.Reverse();
+              gp_Pnt p = pr.Value();
+              Vec3 pv{p.X(), p.Y(), p.Z()};
+              arrow(out, pv, pv + Vec3{n.X(), n.Y(), n.Z()} * arrowLen, v.cam.up(), normColour);
+            }
+        }
+      }
+    } catch (const std::exception&) {
+    } catch (...) {
+    }
+  }
+  for (auto it = showEnds_.begin(); it != showEnds_.end();) {
+    auto o = doc_.get(*it);
+    if (!o) {
+      it = showEnds_.erase(it);
+      continue;
+    }
+    ++it;
+    if (!doc_.isVisible(*o) || o->kind() != GeomKind::Curve) continue;
+    // A small square round each free end (a closed curve has none).
+    std::map<int, int> uses;
+    TopTools_IndexedMapOfShape verts;
+    TopExp::MapShapes(o->shape, TopAbs_VERTEX, verts);
+    for (TopExp_Explorer e(o->shape, TopAbs_EDGE); e.More(); e.Next()) {
+      TopoDS_Vertex a, b;
+      TopExp::Vertices(TopoDS::Edge(e.Current()), a, b);
+      if (!a.IsNull()) uses[verts.FindIndex(a)]++;
+      if (!b.IsNull()) uses[verts.FindIndex(b)]++;
+    }
+    Vec3 r = v.cam.right() * mark, u = v.cam.up() * mark;
+    for (auto [i, n] : uses) {
+      if (n != 1) continue;
+      gp_Pnt p = BRep_Tool::Pnt(TopoDS::Vertex(verts(i)));
+      Vec3 c{p.X(), p.Y(), p.Z()};
+      out.push_back({c - r - u, c + r - u, endColour});
+      out.push_back({c + r - u, c + r + u, endColour});
+      out.push_back({c + r + u, c - r + u, endColour});
+      out.push_back({c - r + u, c - r - u, endColour});
+    }
+  }
+  return out;
+}
+
+bool App::viewCommand(const std::string& line) {
+  std::vector<std::string> w;
+  {
+    std::stringstream ss(line);
+    std::string t;
+    while (ss >> t) w.push_back(t);
+  }
+  if (w.empty()) return false;
+  const std::string h = lower(w[0]);
+  auto arg = [&](std::size_t i) { return i < w.size() ? lower(w[i]) : std::string(); };
+  auto num = [&](std::size_t i, double def) {
+    if (i >= w.size()) return def;
+    char* end = nullptr;
+    double d = std::strtod(w[i].c_str(), &end);
+    return end && *end == 0 ? d : def;
+  };
+  ViewPanel& v = views_[activeView_];
+  const double aspect = v.size.y > 1 ? double(v.size.x) / v.size.y : 1.5;
+  auto onOff = [&](bool& flag, const std::string& what) {
+    std::string a = arg(1);
+    if (a == "on" || a == "yes") flag = true;
+    else if (a == "off" || a == "no") flag = false;
+    else flag = !flag;
+    print(what + (flag ? " on" : " off"));
+    savePrefs();
+    return true;
+  };
+  auto selectionOrAll = [&]() {
+    std::set<ObjectId> ids(doc_.selection().begin(), doc_.selection().end());
+    if (ids.empty() && arg(1) == "all")
+      for (auto id : doc_.objectIds())
+        if (auto o = doc_.get(id); o && doc_.isVisible(*o)) ids.insert(id);
+    return ids;
+  };
+  auto viewByName = [&](const std::string& n) -> int {
+    for (int i = 0; i < 4; ++i)
+      if (lower(views_[i].title) == n || lower(render::viewName(views_[i].cam.kind)) == n) return i;
+    return -1;
+  };
+
+  // ---- zooming and panning
+  if (h == "zoom") {
+    std::string a = arg(1);
+    if (a.empty() || a == "extents" || a == "e") {
+      saveView(v);
+      v.fitPending = true;
+    } else if (a == "all" || a == "a") {
+      for (auto& x : views_) saveView(x), x.fitPending = true;
+    } else if (a == "selected" || a == "s") {
+      BBox b = boxOf(doc_, {doc_.selection().begin(), doc_.selection().end()});
+      if (!b.valid()) {
+        print("Select objects first, then Zoom Selected");
+        return true;
+      }
+      saveView(v);
+      double fov = v.cam.fovYDeg;
+      v.cam.zoomExtents(b, aspect);
+      v.cam.fovYDeg = fov;
+    } else if (a == "in" || a == "out") {
+      saveView(v);
+      v.cam.zoom(a == "in" ? 0.5 : 2.0);
+    } else if (a == "factor" || a == "f") {
+      double f = num(2, 2);
+      if (f <= 0) return print("Zoom Factor needs a number above zero"), true;
+      saveView(v);
+      v.cam.zoom(1 / f);
+    } else if (a == "target") {
+      if (doc_.selection().empty()) return print("Select objects first; Zoom Target centres the view on them"), true;
+      saveView(v);
+      v.cam.target = boxOf(doc_, {doc_.selection().begin(), doc_.selection().end()}).center();
+    } else {
+      print("Zoom Extents, All, Selected, In, Out, Factor <n> or Target");
+    }
+    return true;
+  }
+  if (h == "zoomnaked") {
+    BBox b;
+    for (auto id : doc_.selection())
+      if (auto o = doc_.get(id))
+        try {
+          for (auto& wire : srf::dupBorder(o->shape)) b.add(geom::boundingBox(wire));
+        } catch (const std::exception&) {
+        }
+    if (!b.valid()) return print("No naked edges in the selection"), true;
+    saveView(v);
+    v.cam.zoomExtents(b, aspect);
+    return true;
+  }
+  if (h == "zoomlens" || h == "perspectiveangle") {
+    if (w.size() < 2) {
+      print(h == "zoomlens" ? "ZoomLens <lens length in mm>, for example 50" : "PerspectiveAngle <degrees>");
+      return true;
+    }
+    double n = num(1, 0);
+    if (n <= 0) return print("Give a number above zero"), true;
+    // A 35 mm camera's frame is 24 mm high.
+    double fov = h == "zoomlens" ? 2 * std::atan(12.0 / n) * 180 / kPi : n;
+    fov = std::clamp(fov, 1.0, 150.0);
+    saveView(v);
+    v.cam.fovYDeg = fov;
+    char buf[96];
+    std::snprintf(buf, sizeof buf, "Lens %.0f mm (%.1f degrees)", 12.0 / std::tan(fov * kPi / 360), fov);
+    print(buf);
+    return true;
+  }
+  if (h == "pan") {
+    std::string a = arg(1);
+    double step = 0.1 * std::max(1.f, v.size.y);
+    double dx = a == "left" ? step : a == "right" ? -step : 0, dy = a == "up" ? step : a == "down" ? -step : 0;
+    if (dx == 0 && dy == 0) return print("Pan Left, Right, Up or Down (or drag with the middle button)"), true;
+    if (v.locked) return print("This view is locked (LockViewport)"), true;
+    saveView(v);
+    v.cam.pan(dx, dy, std::max(1.f, v.size.y));
+    return true;
+  }
+  if (h == "rotateview" || h == "rotatecamera") {
+    std::string a = arg(1);
+    double deg = num(2, 15);
+    double dx = a == "left" ? -deg : a == "right" ? deg : 0, dy = a == "up" ? deg : a == "down" ? -deg : 0;
+    if (dx == 0 && dy == 0) return print(w[0] + " Left, Right, Up or Down [degrees]"), true;
+    if (v.locked) return print("This view is locked (LockViewport)"), true;
+    saveView(v);
+    // orbit() turns 0.4 degrees per pixel.
+    v.cam.orbit(dx / 0.4, dy / 0.4);
+    return true;
+  }
+  if (h == "movetargettoobjects") {
+    if (doc_.selection().empty()) return print("Select objects first"), true;
+    saveView(v);
+    v.cam.target = boxOf(doc_, {doc_.selection().begin(), doc_.selection().end()}).center();
+    return true;
+  }
+
+  // ---- which way a view looks
+  if (h == "setview" || h == "plan" || h == "isometric" || h == "parallel" || h == "perspective") {
+    if (v.locked) return print("This view is locked (LockViewport)"), true;
+    saveView(v);
+    auto toParallelKind = [&](render::ViewKind k) {
+      if (v.cam.perspective()) v.cam.orthoHeight = 2 * v.cam.distance * std::tan(v.cam.fovYDeg * kPi / 360);
+      v.cam.setView(k);
+    };
+    if (h == "setview") {
+      std::string a = arg(1) == "world" || arg(1) == "cplane" ? arg(2) : arg(1);
+      if (a == "perspective") {
+        v.cam.setView(render::ViewKind::Perspective);
+        v.cam.parallel = false;
+      } else if (a == "top" || a == "bottom" || a == "front" || a == "back" || a == "left" || a == "right") {
+        std::string cap = a;
+        cap[0] = char(std::toupper((unsigned char)cap[0]));
+        toParallelKind(render::viewFromName(cap));
+      } else {
+        print("SetView [World] Top, Bottom, Left, Right, Front, Back or Perspective");
+        return true;
+      }
+      v.title = render::viewName(v.cam.kind);
+    } else if (h == "plan") {
+      Plane cp = v.cam.cplane();
+      Vec3 n = cp.normal();
+      if (std::abs(n.z - 1) < 1e-9) {
+        toParallelKind(render::ViewKind::Top);
+      } else {
+        // Look straight down onto a tilted construction plane.
+        if (v.cam.kind != render::ViewKind::Perspective) v.cam.setView(render::ViewKind::Perspective);
+        v.cam.setParallel(true);
+        v.cam.yawDeg = std::atan2(n.y, n.x) * 180 / kPi;
+        v.cam.pitchDeg = std::clamp(std::asin(std::clamp(n.z, -1.0, 1.0)) * 180 / kPi, -89.5, 89.5);
+        v.cam.customCPlane = cp;
+      }
+    } else if (h == "isometric") {
+      std::string a = arg(1).empty() ? "sw" : arg(1);
+      double yaw = a == "ne" ? 45 : a == "nw" ? 135 : a == "se" ? -45 : -135;
+      if (v.cam.kind != render::ViewKind::Perspective) {
+        double oh = v.cam.orthoHeight;
+        v.cam.setView(render::ViewKind::Perspective);
+        v.cam.parallel = true;
+        v.cam.orthoHeight = oh;
+      } else {
+        v.cam.setParallel(true);
+      }
+      v.cam.yawDeg = yaw;
+      v.cam.pitchDeg = std::atan(1 / std::sqrt(2.0)) * 180 / kPi;  // 35.26 degrees
+      v.fitPending = true;
+    } else if (h == "parallel") {
+      if (v.cam.kind != render::ViewKind::Perspective) return print("This view is already parallel"), true;
+      v.cam.setParallel(true);
+    } else {
+      if (v.cam.kind != render::ViewKind::Perspective) {
+        Vec3 f = v.cam.forward();
+        double oh = v.cam.orthoHeight;
+        v.cam.setView(render::ViewKind::Perspective);
+        v.cam.yawDeg = std::atan2(-f.y, -f.x) * 180 / kPi;
+        v.cam.pitchDeg = std::clamp(std::asin(std::clamp(-f.z, -1.0, 1.0)) * 180 / kPi, -89.5, 89.5);
+        v.cam.distance = oh / (2 * std::tan(v.cam.fovYDeg * kPi / 360));
+      }
+      v.cam.setParallel(false);
+    }
+    return true;
+  }
+  if (h == "namedview") {
+    std::string a = arg(1);
+    std::string name;
+    for (std::size_t i = 2; i < w.size(); ++i) name += (name.empty() ? "" : " ") + w[i];
+    auto list = [&]() {
+      std::string names;
+      for (auto& [k, val] : doc_.state().notes)
+        if (k.rfind("view:", 0) == 0) names += (names.empty() ? "" : ", ") + k.substr(5);
+      print(names.empty() ? "No named views. NamedView Save <name> keeps the active view." : "Named views: " + names);
+    };
+    if (a.empty() || a == "list") return list(), true;
+    if (name.empty()) return print("NamedView Save, Restore or Delete <name>, or List"), true;
+    if (a == "save") {
+      doc_.setNote("view:" + name, saveCamera(v.cam));
+      print("Saved view " + name + " (it is kept in the file)");
+    } else if (a == "restore") {
+      auto it = doc_.state().notes.find("view:" + name);
+      if (it == doc_.state().notes.end()) return print("No view called " + name), list(), true;
+      saveView(v);
+      render::Camera c = v.cam;
+      if (!loadCamera(it->second, c)) return print("That view could not be read"), true;
+      c.customCPlane = v.cam.customCPlane;
+      v.cam = c;
+      v.title = render::viewName(c.kind);
+    } else if (a == "delete") {
+      if (!doc_.state().notes.count("view:" + name)) return print("No view called " + name), true;
+      doc_.removeNote("view:" + name);
+      print("Deleted view " + name);
+    } else {
+      print("NamedView Save, Restore or Delete <name>, or List");
+    }
+    return true;
+  }
+  if (h == "undoview" || h == "redoview") {
+    auto& from = h == "undoview" ? v.camUndo : v.camRedo;
+    auto& to = h == "undoview" ? v.camRedo : v.camUndo;
+    if (from.empty()) return print(h == "undoview" ? "No earlier view" : "No later view"), true;
+    to.push_back(v.cam);
+    v.cam = from.back();
+    from.pop_back();
+    v.title = render::viewName(v.cam.kind);
+    return true;
+  }
+
+  // ---- viewport layout
+  if (h == "maxviewport" || h == "maximize" || h == "oneview") {
+    maximized_ = maximized_ < 0 ? activeView_ : -1;
+    return true;
+  }
+  if (h == "4view") {
+    const render::ViewKind kinds[4] = {render::ViewKind::Top, render::ViewKind::Front, render::ViewKind::Right,
+                                       render::ViewKind::Perspective};
+    for (int i = 0; i < 4; ++i) {
+      saveView(views_[i]);
+      views_[i].cam.setView(kinds[i]);
+      views_[i].cam.parallel = false;
+      views_[i].title = render::viewName(kinds[i]);
+      views_[i].fitPending = true;
+    }
+    maximized_ = -1;
+    return true;
+  }
+  if (h == "nextviewport" || h == "prevviewport") {
+    activeView_ = (activeView_ + (h == "nextviewport" ? 1 : 3)) % 4;
+    if (maximized_ >= 0) maximized_ = activeView_;
+    print("Active view: " + views_[activeView_].title);
+    return true;
+  }
+  if (h == "setactiveviewport" || h == "setmaximizedviewport") {
+    int i = viewByName(arg(1));
+    if (i < 0) return print("Name a view: Top, Front, Right or Perspective"), true;
+    activeView_ = i;
+    if (h == "setmaximizedviewport") maximized_ = i;
+    return true;
+  }
+  if (h == "lockviewport") {
+    onOff(v.locked, v.title + " view lock");
+    return true;
+  }
+  if (h == "synchronizeviews") {
+    // Parallel views take the active view's target and scale.
+    double oh = v.cam.perspective() ? 2 * v.cam.distance * std::tan(v.cam.fovYDeg * kPi / 360) : v.cam.orthoHeight;
+    for (auto& x : views_) {
+      if (&x == &v || x.cam.perspective()) continue;
+      saveView(x);
+      x.cam.target = v.cam.target;
+      x.cam.orthoHeight = oh;
+    }
+    return true;
+  }
+  if (h == "copycplanetoall" || h == "synchronizecplanes") {
+    Plane cp = v.cam.cplane();
+    for (auto& x : views_) x.cam.customCPlane = cp;
+    print("Every view now uses this construction plane");
+    return true;
+  }
+  if (h == "toggleleftsidebar") return leftBar_ = !leftBar_, true;
+  if (h == "togglerightsidebar") return rightBar_ = !rightBar_, true;
+  if (h == "fullscreen") {
+    if (glfwGetWindowAttrib(window_, GLFW_MAXIMIZED)) glfwRestoreWindow(window_);
+    else glfwMaximizeWindow(window_);
+    return true;
+  }
+
+  // ---- display
+  if (h == "grid") return onOff(v.opt.grid, "Grid"), true;
+  if (h == "shade") return onOff(v.opt.shaded, "Shading in " + v.title), true;
+  if (h == "showdir" || h == "showends") {
+    auto ids = selectionOrAll();
+    if (ids.empty()) return print("Select objects first (or type " + w[0] + " all)"), true;
+    auto& set = h == "showdir" ? showDir_ : showEnds_;
+    set.insert(ids.begin(), ids.end());
+    print(h == "showdir" ? "Directions shown: orange arrows along curves, blue normals on surfaces. ShowDirOff hides them."
+                         : "Curve ends shown. ShowEndsOff hides them.");
+    doc_.clearSelection();
+    return true;
+  }
+  if (h == "showdiroff") return showDir_.clear(), true;
+  if (h == "showendsoff") return showEnds_.clear(), true;
+
+  // ---- snaps and switches
+  if (h == "ortho" || h == "setortho") return onOff(snaps_.ortho, "Ortho"), true;
+  if (h == "osnap") return onOff(snaps_.osnap, "Object snaps"), true;
+  if (h == "disableosnap") return onOff(snaps_.osnap, "Object snaps"), true;
+  if (h == "snap") return onOff(snaps_.grid, "Grid snap"), true;
+  if (h == "setsnap") {
+    double d = num(1, 0);
+    if (d <= 0) return print("SetSnap <grid snap spacing in mm>"), true;
+    snaps_.gridStep = d;
+    snaps_.grid = true;
+    print("Grid snap every " + w[1] + " mm");
+    savePrefs();
+    return true;
+  }
+  if (h == "snapsize") {
+    double d = num(1, 0);
+    if (d < 2 || d > 100) return print("SnapSize <pixels, 2 to 100>"), true;
+    snaps_.radiusPx = d;
+    savePrefs();
+    return true;
+  }
+  if (h == "snaptooccluded") return onOff(snapOccluded_, "Snaps to points behind surfaces"), true;
+  if (h == "gumball") return onOff(gumballOn_, "Gumball"), true;
+  if (h == "gumballalignment") {
+    std::string a = arg(1);
+    if (a == "world") gumballAlign_ = GumballAlign::World;
+    else if (a == "cplane" || a == "construction") gumballAlign_ = GumballAlign::CPlane;
+    else gumballAlign_ = gumballAlign_ == GumballAlign::World ? GumballAlign::CPlane : GumballAlign::World;
+    print(gumballAlign_ == GumballAlign::World ? "Gumball follows the world axes" : "Gumball follows the construction plane");
+    savePrefs();
+    return true;
+  }
+  if (h == "selectionfilter" || h == "selectionfilterenable" || h == "selectionfiltertoggle")
+    return onOff(selFilter_.on, "Selection filter"), true;
+  if (h == "selectionfilteredges") return onOff(selFilter_.edges, "Edge picking"), true;
+  if (h == "selectionfilterfaces") return onOff(selFilter_.faces, "Face picking"), true;
+
+  // ---- pictures of a view
+  if (h == "viewcapturetofile") {
+    double scaleBy = 1;
+    std::string path;
+    for (std::size_t i = 1; i < w.size(); ++i) {
+      char* end = nullptr;
+      double d = std::strtod(w[i].c_str(), &end);
+      if (end && *end == 0 && d > 0) scaleBy = d;
+      else path += (path.empty() ? "" : " ") + w[i];
+    }
+    if (path.empty()) {
+      std::filesystem::path dir = std::filesystem::current_path();
+      if (const char* home = std::getenv("USERPROFILE")) dir = std::filesystem::path(home) / "Pictures";
+      else if (const char* home2 = std::getenv("HOME")) dir = std::filesystem::path(home2);
+      std::error_code ec;
+      if (!std::filesystem::is_directory(dir, ec)) dir = std::filesystem::current_path();
+      for (int n = 1; n < 10000; ++n) {
+        auto p = dir / ("Akriti capture " + std::to_string(n) + ".png");
+        if (!std::filesystem::exists(p, ec)) {
+          path = p.string();
+          break;
+        }
+      }
+    }
+    if (lower(std::filesystem::path(path).extension().string()) != ".png") path += ".png";
+    scaleBy = std::clamp(scaleBy, 0.25, 4.0);
+    float fs = ImGui::GetIO().DisplayFramebufferScale.x;
+    int pw = std::max(16, int(v.size.x * fs * scaleBy)), ph = std::max(16, int(v.size.y * fs * scaleBy));
+    try {
+      render::ViewportRenderer vr(gpu_, cache_);
+      vr.resize(std::uint32_t(pw), std::uint32_t(ph));
+      render::DisplayOptions o = v.opt;
+      o.showHidden = false;
+      std::vector<render::OverlayLine> overlay = curvatureOverlay();
+      for (auto& l : directionOverlay(v)) overlay.push_back(l);
+      vr.render(doc_, v.cam, o, overlay);
+      auto px = vr.readPixels();
+      if (px.empty() || !render::writePng(path, px, pw, ph)) throw std::runtime_error("could not write the file");
+      print("Saved " + std::to_string(pw) + " x " + std::to_string(ph) + " picture of " + v.title + " to " + path);
+    } catch (const std::exception& e) {
+      print(std::string("ViewCaptureToFile: ") + e.what());
+    }
+    return true;
+  }
+
+  // ---- the command line itself
+  if (h == "commandhistory") {
+    std::size_t from = history_.size() > 30 ? history_.size() - 30 : 0;
+    for (std::size_t i = from; i < history_.size(); ++i) print("  " + history_[i]);
+    return true;
+  }
+  if (h == "commandlist" || h == "commands") {
+    std::map<std::string, int> groups;
+    int n = 0;
+    for (auto* c : CommandRegistry::instance().all()) groups[c->group]++, ++n;
+    std::string s = std::to_string(n) + " commands. By group:";
+    for (auto& [g, k] : groups) s += " " + g + " " + std::to_string(k) + ",";
+    s.back() = '.';
+    print(s);
+    print("The Commands menu lists every one; Tab completes a name; Help <name> explains it.");
+    return true;
+  }
+  if (h == "help" || h == "commandhelp") {
+    std::string name = w.size() > 1 ? w[1] : (session_.command() ? session_.command()->name : "");
+    if (name.empty()) {
+      print("Type a command name (Tab completes it). Help <command> explains one; Commands counts them all.");
+      return true;
+    }
+    if (auto* c = CommandRegistry::instance().find(name)) {
+      std::string in;
+      for (auto& i : c->inputs) in += (in.empty() ? "" : "; ") + i.prompt;
+      print(c->name + ": " + c->help + (in.empty() ? "" : ". Asks for: " + in));
+    } else {
+      print("No command called " + name);
+    }
+    return true;
+  }
+  if (h == "repeat") {
+    if (session_.lastCommandName().empty()) return print("Nothing to repeat yet"), true;
+    startCommand(session_.lastCommandName());
+    return true;
+  }
+  return false;
+}
+
+}  // namespace ak::app

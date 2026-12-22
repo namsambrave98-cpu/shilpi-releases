@@ -178,8 +178,16 @@ bool Camera::project(const Vec3& p, double w, double h, double& px, double& py) 
   return true;
 }
 
+void Camera::setParallel(bool on) {
+  if (kind != ViewKind::Perspective || on == parallel) return;
+  double t = std::tan(rad(fovYDeg) / 2);
+  if (on) orthoHeight = 2 * distance * t;
+  else distance = orthoHeight / (2 * t);
+  parallel = on;
+}
+
 void Camera::orbit(double dx, double dy) {
-  if (!perspective()) {
+  if (kind != ViewKind::Perspective) {
     // Orbiting a parallel view turns it into a perspective, like most modellers.
     Vec3 f = forward();
     kind = ViewKind::Perspective;
@@ -232,7 +240,10 @@ void Camera::zoomExtents(const BBox& box, double aspect) {
   distance = (r * 1.15) / std::sin(rad(fovYDeg) / 2) / std::min(1.0, aspect);
 }
 
-void Camera::setView(ViewKind k) { kind = k; }
+void Camera::setView(ViewKind k) {
+  kind = k;
+  if (k != ViewKind::Perspective) parallel = false;
+}
 
 bool intersect(const Ray& r, const Plane& p, Vec3& hit) {
   Vec3 n = p.normal();

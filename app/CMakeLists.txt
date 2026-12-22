@@ -26,6 +26,7 @@ add_executable(akriti WIN32 MACOSX_BUNDLE
   src/settings.cpp
   src/gumball.cpp
   src/select_tools.cpp
+  src/view_commands.cpp
   src/node_editor.cpp
   src/file_dialog.cpp
   src/draft/canvas.cpp

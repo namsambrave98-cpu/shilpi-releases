@@ -39,6 +39,9 @@ struct ViewPanel {
   std::unique_ptr<render::ViewportRenderer> vr;
   ImVec2 pos{0, 0}, size{0, 0};
   bool fitPending = true;
+  bool locked = false;                       // LockViewport: no orbit, pan or zoom
+  std::vector<render::Camera> camUndo, camRedo;  // UndoView / RedoView
+  double lastWheelSave = -10;                // when a wheel zoom last saved the view
   // Screen quads of the text drawn last frame, for picking text objects.
   struct TextBox {
     ObjectId id;
@@ -223,6 +226,12 @@ class App {
   const CpCache* controlNet(ObjectId id);
   bool pointsCommand(const std::string& line);
   bool displayModeCommand(const std::string& line);
+  bool viewCommand(const std::string& line);          // view_commands.cpp: Zoom, Pan, SetView, NamedView ...
+  void saveView(ViewPanel& v);                        // remember the camera for UndoView
+  std::vector<render::OverlayLine> directionOverlay(const ViewPanel& v);  // ShowDir, ShowEnds
+  std::set<ObjectId> showDir_, showEnds_;
+  bool leftBar_ = true, rightBar_ = true;
+  bool snapOccluded_ = false;                         // SnapToOccluded: snap to points behind surfaces too              // ToggleLeftSidebar, ToggleRightSidebar
   std::set<ObjectId> curvatureOn_;                    // CurvatureGraph
   bool showNaked_ = false;                            // ShowEdges
   std::map<ObjectId, std::pair<std::uint64_t, std::vector<render::OverlayLine>>> nakedCache_;

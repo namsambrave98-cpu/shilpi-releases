@@ -139,6 +139,7 @@ class Document {
   void setCurrentLayer(LayerId id);
   void setUnits(LengthUnit u);
   void setNote(const std::string& key, const std::string& value);
+  void removeNote(const std::string& key);
 
   // ---- transactions and undo
   void begin(const std::string& label);

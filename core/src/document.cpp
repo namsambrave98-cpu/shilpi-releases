@@ -204,6 +204,13 @@ void Document::setNote(const std::string& key, const std::string& value) {
   touch();
 }
 
+void Document::removeNote(const std::string& key) {
+  if (!state_.notes.count(key)) return;
+  AutoTx tx(*this, "Note");
+  state_.notes.erase(key);
+  touch();
+}
+
 // ---- transactions -------------------------------------------------------
 
 void Document::begin(const std::string& label) {

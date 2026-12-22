@@ -240,9 +240,9 @@ bool App::commandWantsObjects() const {
 
 void App::startCommand(const std::string& name) {
   if (session_.status() == CommandSession::Status::Collecting) session_.cancel();
-  if (pointsCommand(name) || displayModeCommand(name)) return;
   print("Command: " + name);
   history_.push_back(name);
+  if (pointsCommand(name) || displayModeCommand(name) || viewCommand(name)) return;
   applyCPlaneChange();
   session_.cplane = views_[activeView_].cam.cplane();
   session_.start(name);
@@ -256,10 +256,9 @@ void App::runCommandLine(const std::string& line) {
   if (session_.status() == CommandSession::Status::Collecting) {
     print(session_.prompt() + ": " + line);
     session_.feedText(line);
-  } else if (pointsCommand(line) || displayModeCommand(line)) {
-    print("Command: " + line);
   } else {
     print("Command: " + line);
+    if (pointsCommand(line) || displayModeCommand(line) || viewCommand(line)) return;
     applyCPlaneChange();
     session_.cplane = views_[activeView_].cam.cplane();
     session_.start(line);
@@ -433,16 +432,16 @@ void App::frame() {
   float barH = 34 * s;
   float statusH = ImGui::GetFrameHeight() + 4 * s;
   float cmdH = 150 * s;
-  float leftW = 150 * s;
-  float rightW = 300 * s;
+  float leftW = leftBar_ ? 150 * s : 0.f;
+  float rightW = rightBar_ ? 300 * s : 0.f;
   ImVec2 origin = vp->WorkPos;
   ImVec2 full = vp->WorkSize;
   (void)menuH;
   personaBar(origin.y, barH);
   float top = origin.y + barH;
   float bottom = origin.y + full.y - statusH - cmdH;
-  toolPalette({origin.x, top}, {leftW, bottom - top});
-  sidePanel({origin.x + full.x - rightW, top}, {rightW, bottom - top});
+  if (leftBar_) toolPalette({origin.x, top}, {leftW, bottom - top});
+  if (rightBar_) sidePanel({origin.x + full.x - rightW, top}, {rightW, bottom - top});
   float viewH = bottom - top;
   if (showNodes_) {
     float nodesH = std::floor(viewH * 0.45f);
@@ -505,6 +504,23 @@ void App::menuBar() {
       ImGui::EndMenu();
     }
     if (ImGui::MenuItem("Reset construction plane")) views_[activeView_].cam.customCPlane.reset();
+    ImGui::Separator();
+    if (ImGui::MenuItem("Undo view change")) runCommandLine("UndoView");
+    if (ImGui::MenuItem("Redo view change")) runCommandLine("RedoView");
+    if (ImGui::MenuItem("Isometric")) runCommandLine("Isometric");
+    if (ImGui::MenuItem("Plan (look down on the construction plane)")) runCommandLine("Plan");
+    {
+      auto& c = views_[activeView_].cam;
+      bool par = c.kind == render::ViewKind::Perspective && c.parallel;
+      if (c.kind == render::ViewKind::Perspective && ImGui::MenuItem("Parallel projection", nullptr, par))
+        runCommandLine(par ? "Perspective" : "Parallel");
+    }
+    if (ImGui::MenuItem("Lock this view", nullptr, views_[activeView_].locked)) runCommandLine("LockViewport");
+    if (ImGui::MenuItem("Show directions of the selection")) runCommandLine("ShowDir");
+    if (ImGui::MenuItem("Hide directions")) runCommandLine("ShowDirOff");
+    if (ImGui::MenuItem("Save a picture of this view")) runCommandLine("ViewCaptureToFile");
+    if (ImGui::MenuItem("Tool palette", nullptr, leftBar_)) leftBar_ = !leftBar_;
+    if (ImGui::MenuItem("Side panel", nullptr, rightBar_)) rightBar_ = !rightBar_;
     ImGui::EndMenu();
   }
   if (ImGui::BeginMenu("Commands")) {
@@ -1211,7 +1227,7 @@ void App::viewport(ViewPanel& v, int index) {
     hoverView_ = index;
     hoverValid_ = true;
     snaps_.enabled = !ImGui::IsKeyDown(ImGuiMod_Alt);
-    snaps_.hideBehind = (v.opt.shaded || v.opt.rendered) && !v.opt.xray;
+    snaps_.hideBehind = (v.opt.shaded || v.opt.rendered) && !v.opt.xray && !snapOccluded_;
     hoverSnap_ = snap(doc_, cache_, v.cam, mx, my, pw, ph, snaps_, session_.lastPoint());
     // A point that belongs on an object (a hole's centre): the cursor rides on its surface
     // unless an object snap already found a point.
@@ -1224,7 +1240,12 @@ void App::viewport(ViewPanel& v, int index) {
         }
     }
     // Wheel zoom at the cursor.
-    if (io.MouseWheel != 0) v.cam.zoomAt(std::pow(0.85, io.MouseWheel), mx, my, pw, ph);
+    if (io.MouseWheel != 0 && !v.locked) {
+      // One saved view per burst of wheel turns, for UndoView.
+      if (ImGui::GetTime() - v.lastWheelSave > 0.8) saveView(v);
+      v.lastWheelSave = ImGui::GetTime();
+      v.cam.zoomAt(std::pow(0.85, io.MouseWheel), mx, my, pw, ph);
+    }
     // Begin a drag or a click.
     for (int b = 0; b < 3; ++b)
       if (ImGui::IsMouseClicked(b) && !(b == ImGuiMouseButton_Left && gumballBusy)) {
@@ -1240,13 +1261,18 @@ void App::viewport(ViewPanel& v, int index) {
   if (activeView_ == index && dragButton_ >= 0) {
     ImVec2 d = io.MouseDelta;
     float moved = std::hypot(m.x - dragStart_.x, m.y - dragStart_.y);
-    if (ImGui::IsMouseDown(dragButton_) && moved > 4) dragging_ = true;
+    if (ImGui::IsMouseDown(dragButton_) && moved > 4 && !dragging_) {
+      dragging_ = true;
+      if (dragButton_ != ImGuiMouseButton_Left && !v.locked) saveView(v);
+    }
     if (dragging_ && ImGui::IsMouseDown(dragButton_)) {
       if (dragButton_ == ImGuiMouseButton_Right) {
-        if (ImGui::IsKeyDown(ImGuiMod_Shift) || !v.cam.perspective()) v.cam.pan(d.x * scale, d.y * scale, ph);
+        if (v.locked) {
+        } else if (ImGui::IsKeyDown(ImGuiMod_Shift) || v.cam.kind != render::ViewKind::Perspective)
+          v.cam.pan(d.x * scale, d.y * scale, ph);
         else v.cam.orbit(d.x, d.y);
       } else if (dragButton_ == ImGuiMouseButton_Middle) {
-        v.cam.pan(d.x * scale, d.y * scale, ph);
+        if (!v.locked) v.cam.pan(d.x * scale, d.y * scale, ph);
       } else if (dragButton_ == ImGuiMouseButton_Left && !commandWantsPoint()) {
         windowSelecting_ = true;
       }
@@ -1329,6 +1355,7 @@ void App::viewport(ViewPanel& v, int index) {
   if (hoverView_ == index || (hoverView_ < 0 && activeView_ == index)) overlay = previewLines(v);
   for (auto& l : gumballPreview(index)) overlay.push_back(l);
   for (auto& l : curvatureOverlay()) overlay.push_back(l);
+  for (auto& l : directionOverlay(v)) overlay.push_back(l);
   v.opt.showHidden = showHiddenNow();
   v.vr->render(doc_, v.cam, v.opt, overlay);
   ImDrawList* dl = ImGui::GetWindowDrawList();

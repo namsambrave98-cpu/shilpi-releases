@@ -54,7 +54,7 @@ static std::string takeObjectArgs(Document& doc, const std::string& lowered) {
     any = true;
     if (tok == "all") {
       for (auto id : doc.objectIds())
-        if (auto o = doc.get(id); o && doc.isVisible(*o)) ids.push_back(id);
+        if (auto o = doc.get(id); o && doc.isSelectable(*o)) ids.push_back(id);
     } else if (tok.size() > 1 && tok[0] == '#' && tok.find('.') == std::string::npos) {
       try {
         ids.push_back(ObjectId(std::stoull(tok.substr(1))));

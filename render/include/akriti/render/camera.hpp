@@ -31,8 +31,11 @@ struct Camera {
   double fovYDeg = 35;
   double orthoHeight = 500; // mm of model visible top to bottom in parallel views
   double sceneRadius = 1000;
+  bool parallel = false;    // a freely turned view drawn without perspective (isometric and the like)
 
-  bool perspective() const { return kind == ViewKind::Perspective; }
+  bool perspective() const { return kind == ViewKind::Perspective && !parallel; }
+  // Switch a turned view between perspective and parallel, keeping its size on screen.
+  void setParallel(bool on);
   Vec3 forward() const;  // from eye towards target
   Vec3 up() const;
   Vec3 right() const;
