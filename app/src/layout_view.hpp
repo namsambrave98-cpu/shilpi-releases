@@ -1,0 +1,108 @@
+// Layouts on screen: the page tabs, the page with its details, working inside a detail,
+// the Layouts panel, and the New layout, Layout properties and Print windows.
+//
+// The page and the active detail are two more view panels of the app, so drawing, snapping,
+// picking, dragging and the gumball work there as they do in the model views. Which layout
+// and detail are open is Document::view(), so typed commands and this screen agree.
+#pragma once
+
+#include <akriti/layouts.hpp>
+#include <akriti/render/detail.hpp>
+
+#include <imgui.h>
+
+#include <map>
+#include <memory>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace ak::app {
+
+class App;
+struct ViewPanel;
+
+class LayoutsUi {
+ public:
+  explicit LayoutsUi(App& app);
+  ~LayoutsUi();
+
+  // Draws the tabs, and the page when one is open. True when the page took the place of the
+  // model views; otherwise `size` is what is left for them.
+  bool area(const ImVec2& pos, ImVec2& size);
+  // Hooks of App::viewport for the page and the active detail.
+  bool passive(int index) const;                    // the page while a detail is active: only looked at
+  void fit(ViewPanel& v, double aspect);            // zoom extents: the page, or the model in the detail
+  void prepare(ViewPanel& v, int index);            // display options
+  void underlay(const ViewPanel& v, int index, ImDrawList* dl, ImVec2 p0, ImVec2 avail);   // paper and details
+  std::string title(int index) const;
+  void clickedTwice(int index, ImVec2 mouse);       // into the detail under the mouse, or out of it
+  bool snapThrough(const ViewPanel& v, double px, double py, double w, double h, std::string& kind, Vec3& at);
+
+  void windows();
+  void detailProperties(ObjectId id);
+  bool command(const std::string& line);
+  void menu();                                      // the Layout menu
+
+ private:
+  struct Shown {                                    // a detail's picture, redrawn when something changed
+    std::unique_ptr<render::ViewportRenderer> vr;
+    std::string key;
+    ImVec2 a, b;                                    // the part on screen
+  };
+  void tabs(const ImVec2& pos, float width);
+  void page(const ImVec2& pos, const ImVec2& size);
+  ImVec2 toScreen(double x, double y) const;
+  double pixelsPerMm() const;
+  void drawDetail(ImDrawList* dl, const Object& o, ImVec2 p0, ImVec2 avail);
+  void enter(ObjectId detail);
+  void storeActive(bool now);
+  void layoutMenu(LayoutId id);
+  void panel();
+  void newWindow();
+  void propertiesWindow();
+  void printWindow();
+  void preview(const layouts::Page& p, ImVec2 at, float scale);
+  bool sizeFields(double& w, double& h);
+  void doPrint();
+  template <class F> void run(F f);
+
+  App& a_;
+  LayoutId last_ = 0;                               // the page shown last frame
+  int modelView_ = 3;                               // the active model view to go back to
+  std::map<ObjectId, Shown> shown_;
+  // The camera of the active detail while it is being moved; kept in the document afterwards.
+  ObjectId active_ = 0;
+  std::string activeKey_;                           // the detail as it was when the camera was taken from it
+  render::Camera stored_;
+  double movedAt_ = -1;
+  layouts::Rect activeFrame_;
+  BBox modelBox_;
+  std::uint64_t modelBoxAt_ = ~std::uint64_t(0);
+  const BBox& modelBox();
+
+  bool panel_ = false, new_ = false, props_ = false, print_ = false;
+  bool front_ = false;                              // bring the window just opened to the front
+  LayoutId menuFor_ = 0, renaming_ = 0, propsFor_ = 0;
+  std::string renameText_, search_;
+  bool renameFocus_ = false;
+  std::set<LayoutId> sel_;
+  LayoutId anchor_ = 0;
+  layouts::NewLayout make_;
+  int unit_ = 0;                                    // of the size fields: mm, cm, inch
+  std::string importPath_;
+  std::unique_ptr<Document> import_;
+  std::set<LayoutId> importSel_;
+  // Print window
+  layouts::PrintOptions opt_;
+  int which_ = 0;                                   // 0 the open page, 1 all, 2 chosen
+  std::set<LayoutId> chosen_;
+  int previewAt_ = 0;
+  bool ownDefault_ = false;
+  double defaultWidth_ = 0.25;
+  std::string previewKey_;
+  std::optional<layouts::Page> preview_;
+  std::string printNote_;
+};
+
+}  // namespace ak::app

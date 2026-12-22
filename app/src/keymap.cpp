@@ -153,6 +153,13 @@ const std::vector<AppCommand>& App::appCommands() {
   const V views{"Top", "Front", "Right", "Perspective", "Bottom", "Back", "Left"};
   const V sides{"Left", "Right", "Up", "Down"};
   static const std::vector<AppCommand> list = {
+      {"Layout", "Make a new layout page", "", {}, ""},
+      {"Layouts", "The Layouts panel", "", {}, ""},
+      {"LayoutProperties", "Name, size and margins of the open layout", "", {}, ""},
+      {"ImportLayout", "Bring layouts in from another file", "", {}, ""},
+      {"NextPage", "Go to the next layout", "", {}, ""},
+      {"PreviousPage", "Go to the layout before", "", {}, ""},
+      {"Print", "Print layouts to a PDF", "", {}, ""},
       {"LayerStateManager", "Save and bring back sets of layer settings", "", {}, ""},
       {"PrintDisplay", "Show print colours and widths in the views", "Print display", {"On", "Off", "Toggle"}, "Toggle"},
       {"LinetypeDisplay", "Show dashed linetypes in the views", "", {}, ""},
