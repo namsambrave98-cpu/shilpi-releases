@@ -521,6 +521,7 @@ const Box2& MemDb::box(Id id) const {
   return *i->second.box;
 }
 void MemDb::begin(const std::string& label) {
+  if (recording_) { ++nested_; return; }
   compact();
   now_ = {};
   now_.label = label;
@@ -574,6 +575,7 @@ void MemDb::followBoundaries() {
 }
 void MemDb::commit() {
   if (!recording_) return;
+  if (nested_) { --nested_; compact(); return; }
   notice.clear();
   followConstraints();
   followBoundaries();
@@ -595,6 +597,7 @@ void MemDb::commit() {
 }
 void MemDb::rollback() {
   if (!recording_) return;
+  if (nested_) { --nested_; compact(); return; }
   recording_ = false;
   for (auto& [id, was] : before_) put(id, was);
   before_.clear();

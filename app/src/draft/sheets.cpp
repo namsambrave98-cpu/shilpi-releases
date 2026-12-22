@@ -1,4 +1,4 @@
-// The sheet set: the sheets of a whole job in one list, opened, numbered and plotted together.
+// Things made up of many files. The sheet set: the sheets of a whole job in one list, opened, numbered and plotted together.
 #include "ui.hpp"
 
 #include "../file_dialog.hpp"
@@ -359,6 +359,96 @@ void DraftUi::sheetWindow() {
     if (go) { const Sheet s = *go; openSheet(s); }
   }
   ImGui::End();
+}
+
+// ---- routines and scripts ------------------------------------------------------------------------------------------------
+
+void DraftUi::loadRoutine(const std::string& path, bool atStart) {
+  auto t = readText(path);
+  const std::string name = str(u8(path).filename());
+  if (!t) { print("Could not read " + path + "."); return; }
+  auto& f = Scripts::instance().load(ses(), path, *t);
+  f.atStart = atStart && (f.trouble.empty() || !f.commands.empty());
+  requests();
+  std::string all;
+  for (auto& c : f.commands) all += (all.empty() ? "" : ", ") + c;
+  if (!f.trouble.empty()) print(name + ": " + f.trouble);
+  else if (!ses().busy()) print(name + " loaded" + (all.empty() ? "." : ": " + all + "."));
+}
+
+void DraftUi::routinesWindow() {
+  if (!routines_) return;
+  if (beginWindow("Routines and scripts", &routines_, {620, 360}, ui_)) {
+    auto& all = Scripts::instance().files;
+    if (iconButton("l", "OPEN", "Load...", {90 * ui_, 26 * ui_}, false, "", 2))
+      if (auto p = openFileDialog("Load a routine or a script", {{"AutoLISP and scripts", {"lsp", "mnl", "scr"}}, {"All files", {"*"}}}); !p.empty()) loadRoutine(p, false);
+    ImGui::SameLine(0, 14 * ui_);
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextDisabled("Load only files from people you trust.");
+    std::string play;
+    std::size_t out = std::size_t(-1);
+    std::string again;
+    bool changed = false;
+    if (ImGui::BeginTable("t", 4, ImGuiTableFlags_ScrollY | ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_Resizable, {0, -44 * ui_})) {
+      ImGui::TableSetupColumn("File", ImGuiTableColumnFlags_WidthStretch, 1);
+      ImGui::TableSetupColumn("Commands, click to run", ImGuiTableColumnFlags_WidthStretch, 1.5f);
+      ImGui::TableSetupColumn("Every time", ImGuiTableColumnFlags_WidthFixed, 74 * ui_);
+      ImGui::TableSetupColumn("##do", ImGuiTableColumnFlags_WidthFixed, 128 * ui_);
+      ImGui::TableHeadersRow();
+      for (std::size_t i = 0; i < all.size(); ++i) {
+        auto& f = all[i];
+        ImGui::PushID(int(i));
+        ImGui::TableNextRow();
+        ImGui::TableNextColumn();
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted(str(u8(f.path).filename()).c_str());
+        ImGui::SetItemTooltip("%s", f.path.c_str());
+        ImGui::TableNextColumn();
+        if (!f.trouble.empty()) { ImGui::PushTextWrapPos(0); ImGui::TextColored({1, 0.55f, 0.45f, 1}, "%s", f.trouble.c_str()); ImGui::PopTextWrapPos(); }
+        float x = 0;
+        for (auto& c : f.commands) {
+          const float w = ImGui::CalcTextSize(c.c_str()).x + 14 * ui_;
+          if (x > 0 && x + w < ImGui::GetContentRegionAvail().x + x) ImGui::SameLine(); else x = 0;
+          if (ImGui::Button(c.c_str())) play = c;
+          x += w;
+        }
+        if (f.commands.empty() && f.trouble.empty()) ImGui::TextDisabled("Loaded, no command of its own");
+        ImGui::TableNextColumn();
+        changed |= ImGui::Checkbox("##s", &f.atStart);
+        ImGui::SetItemTooltip("Load it each time Akriti starts");
+        ImGui::TableNextColumn();
+        if (ImGui::SmallButton("Again")) again = f.path;
+        ImGui::SetItemTooltip("Read the file again after changing it");
+        ImGui::SameLine();
+        if (ImGui::SmallButton("Take out")) out = i;
+        ImGui::PopID();
+      }
+      ImGui::EndTable();
+    }
+    ImGui::PushTextWrapPos(0);
+    ImGui::TextDisabled("Runs AutoLISP routines (.lsp) and scripts (.scr). Compiled ones (.fas, .vlx, .arx, .grx) and those with dialog boxes of their own do not run here.");
+    ImGui::PopTextWrapPos();
+    if (!again.empty()) { bool start = false; for (auto& f : all) if (f.path == again) start = f.atStart; loadRoutine(again, start); changed = true; }
+    if (out < all.size()) Scripts::instance().forget(out), changed = true;
+    if (changed) writeText(ownFile("routines.txt"), Scripts::instance().write());
+    if (!play.empty()) run(play);
+  }
+  ImGui::End();
+}
+
+void DraftUi::messageWindow() {
+  if (messages_.empty()) return;
+  if (!ImGui::IsPopupOpen("Message")) ImGui::OpenPopup("Message");
+  ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, {0.5f, 0.5f});
+  if (ImGui::BeginPopupModal("Message", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+    ImGui::PushTextWrapPos(420 * ui_);
+    ImGui::TextUnformatted(messages_[0].c_str());
+    ImGui::PopTextWrapPos();
+    ImGui::Spacing();
+    // The Enter that ran the routine does not close it.
+    if (ImGui::Button("OK", {90 * ui_, 0}) || (!ImGui::IsWindowAppearing() && (ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_Escape, false)))) { messages_.erase(messages_.begin()); ImGui::CloseCurrentPopup(); }
+    ImGui::EndPopup();
+  }
 }
 
 }  // namespace ak::app

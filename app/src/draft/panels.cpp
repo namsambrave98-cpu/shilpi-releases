@@ -1817,6 +1817,8 @@ void DraftUi::windows() {
   parametersWindow();
   spellWindow();
   sheetWindow();
+  routinesWindow();
+  messageWindow();
   designCenter();
   toolPalettes();
   plotWindow();

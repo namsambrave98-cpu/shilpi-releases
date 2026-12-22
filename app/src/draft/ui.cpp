@@ -142,6 +142,7 @@ void DraftUi::run(const std::string& line) {
   }
   ses().cursor = cursor_;
   ahead_.clear();
+  if (line[0] == '(' || line[0] == '!') { ses().text(line); requests(); return; }
   const auto star = line.find(" *");
   const std::string now = line.substr(0, star);
   const auto gap = now.find(' ');
@@ -234,6 +235,9 @@ void DraftUi::request(const UiRequest& r) {
   } else if (w == "run") run(r.arg);
   else if (w == "wblock") writeBlock();
   else if (w == "script") runScript();
+  else if (w == "scriptfile") playScript(r.arg);
+  else if (w == "appload") flip(routines_);
+  else if (w == "message") messages_.push_back(r.arg);
   else if (w == "toggle") {
     struct { const char* n; bool* v; const char* s; } all[] = {{"ortho", &prefs_.ortho, "Ortho"}, {"snap", &prefs_.snap, "Snap"}, {"grid", &prefs_.grid, "Grid"}, {"polar", &prefs_.polar, "Polar"}, {"dyn", &prefs_.dyn, "Dynamic input"}, {"lwt", &prefs_.lwt, "Line weights"}, {"qp", &prefs_.qp, "Quick properties"}};
     for (auto& a : all) if (r.arg == a.n) { flip(*a.v); print(std::string("<") + a.s + (*a.v ? " on>" : " off>")); }
@@ -344,6 +348,10 @@ void DraftUi::frame() {
   ImGui::PushStyleColor(ImGuiCol_TitleBg, IM_COL32(36, 48, 64, 255));
 
   writeMap();
+  if (!started_) {                                         // routines that load with the program
+    started_ = true;
+    if (auto t = readText(ownFile("routines.txt"))) for (auto& [p, start] : Scripts::read(*t)) if (start) loadRoutine(p, true);
+  }
   syncPort();
   if (!d().db.notice.empty()) print(d().db.notice), d().db.notice.clear();
   if (const std::string& f = d().path.empty() ? d().name : d().path; d().db.file != f) {   // opened, or saved under a new name
@@ -690,6 +698,7 @@ void DraftUi::ribbon(ImVec2 pos, ImVec2 size) {
       {"Clean up", {{"PURGE", "Purge", "PURGE All", {}}, {"OVERKILL", "Overkill", "OVERKILL", {}}, {"AUDIT", "Audit", "AUDIT Yes", {}}}, {{"OPEN", "Recover a drawing", "RECOVER", {}}, {"AREA", "Limits", "LIMITS", {}}, {"LAYER", "Layer states", "LAYERSTATE", {}}}, true},
       {"Styles", {{"STYLE", "Text", "STYLE", {}}, {"DIMSTYLE", "Dimension", "DIMSTYLE", {}}, {"LINETYPE", "Line types", "LINETYPE", {}}}, {{"POINT", "Point style", "PTYPE", {}}, {"UNITS", "Units", "UNITS", {}}, {"TEXTEDIT", "Rename", "RENAME", {}}}, true},
       {"Settings", {{"OSNAP", "Drafting", "DSETTINGS", {}}, {"OPTIONS", "Settings", "OPTIONS", {}}}, {}},
+      {"Routines", {{"APPLOAD", "Load", "APPLOAD", {}}, {"OPEN", "Run script", "SCRIPT", {}}}, {}},
       {"Help", {{"HELP", "Commands", "HELP", {}}}, {}},
   };
   static const std::vector<Panel> output{
@@ -702,7 +711,7 @@ void DraftUi::ribbon(ImVec2 pos, ImVec2 size) {
       {"Draw", {{"SUPERHATCH", "Super hatch", "SUPERHATCH", {}}}, {}},
       {"Measure", {{"RAPIDDIST", "Quick measure", "RAPIDDIST", {}}, {"AREATABLE", "Area table", "AREATABLE", {}}}, {{"LIST", "Lists of objects", "DATAEXTRACTION", {}}}, true},
       {"Layers", {{"AUTOLAYER", "Auto layer", "AUTOLAYER", {}}}, {}},
-      {"Steps", {{"RECORD", "Record", "ACTRECORD", {}}, {"STOP", "Stop", "ACTSTOP", {}}}, {{"OPEN", "Play", "SCRIPT", {}}, {"COMPARE", "Compare", "COMPARE", {}}}, true},
+      {"Steps", {{"RECORD", "Record", "ACTRECORD", {}}, {"STOP", "Stop", "ACTSTOP", {}}}, {{"OPEN", "Play", "SCRIPT", {}}, {"APPLOAD", "Load routines", "APPLOAD", {}}, {"COMPARE", "Compare", "COMPARE", {}}}, true},
       {"Settings", {}, {{"TEXTEDIT", "Short forms", "ALIASEDIT", {}}, {"OPTIONS", "Settings by name", "SYSVDLG", {}}}, true},
   };
   const std::vector<Panel>* all[] = {&home, &insert, &annotate, &parametric, &layout, &view, &manage, &output, &express};
@@ -918,7 +927,8 @@ void DraftUi::keys() {
   }
   bool enter = hit(ImGuiKey_Enter) || hit(ImGuiKey_KeypadEnter);
   for (ImWchar c : io.InputQueueCharacters) {
-    if (c == ' ' && !ses().wantsText()) { if (!editing_) submit(false); continue; }
+    const bool lisp = !ses().busy() && !typed_.empty() && (typed_[0] == '(' || typed_[0] == '!');   // spaces belong to it
+    if (c == ' ' && !ses().wantsText() && !lisp) { if (!editing_) submit(false); continue; }
     if (c < 32 || c == 127) continue;
     if (!editing_) typed(encode(char32_t(c)));
   }

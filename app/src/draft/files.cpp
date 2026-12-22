@@ -489,7 +489,9 @@ void DraftUi::writeBlock() {
 // A script file: typed input, one answer after another. A blank line is Enter, ';' starts a remark.
 void DraftUi::runScript() {
   std::string p = openFileDialog("Run a script", {{"Scripts", {"scr", "txt"}}, {"All files", {"*"}}});
-  if (p.empty()) return;
+  if (!p.empty()) playScript(p);
+}
+void DraftUi::playScript(const std::string& p) {
   auto t = slurp(u8(p));
   if (!t) { print("Could not read " + p + "."); return; }
   std::istringstream f(*t);
@@ -497,6 +499,7 @@ void DraftUi::runScript() {
     if (!l.empty() && l.back() == '\r') l.pop_back();
     if (!l.empty() && l[0] == ';') continue;
     if (l.empty()) { if (ses().busy()) ses().enter(); }
+    else if (!ses().busy() && (l[0] == '(' || l[0] == '!')) ses().text(l);
     else ses().script(l);
     requests();
   }

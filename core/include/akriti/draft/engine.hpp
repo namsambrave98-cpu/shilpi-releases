@@ -113,6 +113,7 @@ struct Reply {
   Id id = 0;                                // Pick: 0 = nothing there
   std::vector<P2> poly;                     // Window
   bool crossing = false, shift = false;
+  std::vector<Id> ids;                      // Pick while selecting: many at once
   bool clicked = false;                     // Number: came from a point, kept in p
   bool key(const char* k) const { return kind == Key && s == k; }
   explicit operator bool() const { return kind != None; }
@@ -140,6 +141,8 @@ class Commands {
  public:
   static Commands& instance();
   void add(Command c);
+  void put(Command c);                      // adds it, or takes the place of the one with its name
+  void drop(const std::string& name);
   const Command* find(const std::string& nameOrAlias) const;
   std::vector<const Command*> complete(const std::string& prefix, std::size_t limit = 12) const;
   const std::vector<Command>& all() const { return list_; }
@@ -174,6 +177,8 @@ class Session {
   void pick(Id id, P2 at, bool shift = false);
   void window(const std::vector<P2>& poly, bool crossing, bool shift = false);
   void enter() { text(""); }
+  void give(std::vector<Id> ids, P2 at);    // objects a routine names; one, unless it is selecting
+  void answer(Reply r) { resume(std::move(r)); }   // an answer to a copy of ask()
   void escape();
   // Words separated by spaces; ';' or a line end is Enter. "LINE 0,0 10,0 ;"
   void script(const std::string& s);
@@ -301,6 +306,7 @@ void registerPdf(Commands& c);
 void registerFields(Commands& c);
 void registerSpell(Commands& c);
 void registerConstraints(Commands& c);
+void registerLisp(Commands& c);
 // The objects of a page into a drawing. `scale`: how much larger they get, for their dashes.
 void putPage(Db& db, const Clipboard& page, const Xform& m, double scale);
 

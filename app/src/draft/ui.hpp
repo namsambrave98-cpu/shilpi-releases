@@ -10,6 +10,7 @@
 #include <akriti/draft/file.hpp>
 #include <akriti/draft/sheetset.hpp>
 #include <akriti/draft/geom2d.hpp>
+#include <akriti/draft/lisp.hpp>
 
 #include <imgui.h>
 
@@ -244,6 +245,12 @@ class DraftUi {
   void setFolder(Drawing& k, const std::string& path);
   void writeBlock();
   void runScript();
+  void playScript(const std::string& path);
+  void routinesWindow();                                   // sheets.cpp: APPLOAD
+  void loadRoutine(const std::string& path, bool atStart);
+  void messageWindow();
+  bool routines_ = false, started_ = false;
+  std::vector<std::string> messages_;                      // (alert) of a routine
   void plotWindow();
   std::vector<draft::PlotJob> plotJobs() const;
   bool plotPdf(const std::string& path);

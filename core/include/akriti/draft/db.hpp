@@ -278,6 +278,7 @@ class MemDb : public Db {
   std::shared_ptr<const Tables> tables_ = std::make_shared<const Tables>();
   std::vector<Step> undo_, redo_;
   bool recording_ = false;
+  int nested_ = 0;                                      // commands started by a routine that is one step itself
   Step now_;
   std::unordered_map<Id, Ptr> before_;
   Id next_ = 1;
