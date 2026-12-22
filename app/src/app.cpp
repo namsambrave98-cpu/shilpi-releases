@@ -76,10 +76,17 @@ const std::vector<std::pair<const char*, std::vector<Tool>>>& toolsFor(Persona p
                   {"Difference", "BooleanDifference"}, {"Intersect", "BooleanIntersection"},
                   {"Fillet edges", "FilletEdge"}, {"Chamfer", "ChamferEdge"}, {"Shell", "Shell"},
                   {"Split by plane", "SplitByPlane"}}},
-      {"Transform", {{"Move", "Move"}, {"Copy", "Copy"}, {"Rotate", "Rotate"}, {"Scale", "Scale"}, {"Mirror", "Mirror"},
-                     {"Array", "ArrayLinear"}, {"Polar array", "ArrayPolar"},
-                     {"Bend", "Bend"}, {"Twist", "Twist"}, {"Taper", "Taper"}, {"Flow along curve", "Flow"},
-                     {"Flow along surface", "FlowAlongSrf"}, {"Orient on surface", "OrientOnSrf"}, {"Array on surface", "ArraySrf"}}},
+      {"Transform", {{"Move", "Move"}, {"Copy", "Copy"}, {"Rotate", "Rotate"}, {"Rotate 3D", "Rotate3D"},
+                     {"Scale 3D", "Scale"}, {"Scale 2D", "Scale2D"}, {"Scale 1D", "Scale1D"}, {"Scale by numbers", "ScaleNU"},
+                     {"Scale by plane", "ScaleByPlane"}, {"Mirror", "Mirror"}, {"Align", "Align"}, {"Distribute", "Distribute"},
+                     {"Set points", "SetPt"}, {"Project to plane", "ProjectToCPlane"}, {"Box edit", "BoxEdit"}}},
+      {"Array", {{"Rectangular", "Array"}, {"Linear", "ArrayLinear"}, {"Polar", "ArrayPolar"}, {"Along curve", "ArrayCrv"},
+                 {"On surface", "ArraySrf"}, {"Curve on surface", "ArrayCrvOnSrf"}}},
+      {"Orient", {{"2 points", "Orient"}, {"3 points", "Orient3Pt"}, {"On surface", "OrientOnSrf"}, {"On curve", "OrientOnCrv"},
+                  {"Curve to edge", "OrientCrvToEdge"}, {"To another CPlane", "RemapCPlane"}}},
+      {"Deform", {{"Shear", "Shear"}, {"Stretch", "Stretch"}, {"Soft move", "SoftMove"}, {"Bend", "Bend"}, {"Twist", "Twist"},
+                  {"Taper", "Taper"}, {"Maelstrom", "Maelstrom"}, {"Flow along curve", "Flow"},
+                  {"Flow along surface", "FlowAlongSrf"}, {"Splop", "Splop"}}},
       {"Holes", {{"Round hole", "RoundHole"}, {"Hole from curves", "MakeHole"}, {"Place hole", "PlaceHole"},
                  {"Revolved hole", "RevolvedHole"}, {"Move hole", "MoveHole"}, {"Copy hole", "CopyHole"},
                  {"Rotate hole", "RotateHole"}, {"Mirror hole", "MirrorHole"}, {"Array holes", "ArrayHole"},
@@ -260,6 +267,7 @@ void App::startCommand(const std::string& name) {
   applyCPlaneChange();
   if (grasshopper_->command(name)) return;
   session_.cplane = views_[activeView_].cam.cplane();
+  tellView(views_[activeView_]);
   session_.start(name);
   feedSubObjects();
   focusInput_ = true;
@@ -280,6 +288,7 @@ void App::runCommandLine(const std::string& line) {
     applyCPlaneChange();
     if (grasshopper_->command(line)) return;
     session_.cplane = views_[activeView_].cam.cplane();
+    tellView(views_[activeView_]);
     session_.start(line);
     feedSubObjects();
   }
@@ -566,6 +575,7 @@ void App::frame() {
   statusBar({origin.x, bottom + cmdH}, {full.x, statusH});
   grasshopper_->frame(s);
   radialMenu();
+  optionWindow();
   layersUi_->windows();
   savePrompt();
   if (showAbout_) aboutWindow();
@@ -1095,7 +1105,7 @@ void App::commandArea(const ImVec2& pos, const ImVec2& size) {
   ImGui::EndChild();
 
   std::string prompt = asking_ ? asking_->ask + (asking_->def.empty() ? "" : " <" + asking_->def + ">")
-                       : session_.status() == CommandSession::Status::Collecting ? session_.prompt()
+                       : session_.status() == CommandSession::Status::Collecting ? promptText()
                                                                                  : "Command";
   if (std::string held = aidsText(); !held.empty() && !asking_) prompt += " [" + held + "]";
   ImGui::AlignTextToFramePadding();
@@ -1112,20 +1122,8 @@ void App::commandArea(const ImVec2& pos, const ImVec2& size) {
       answerAsking(pick);
       focusInput_ = true;
     }
-  } else
-  if (auto* in = session_.currentInput(); in && in->kind == InputKind::Choice && session_.status() == CommandSession::Status::Collecting) {
-    std::string pick;
-    for (auto& ch : in->choices) {
-      bool def = ch == in->defaultValue;
-      if (def) ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
-      if (ImGui::SmallButton(ch.c_str())) pick = ch;
-      if (def) ImGui::PopStyleColor();
-      ImGui::SameLine();
-    }
-    if (!pick.empty()) {
-      runCommandLine(pick);
-      focusInput_ = true;
-    }
+  } else if (optionRow()) {
+    focusInput_ = true;
   }
   ImGui::SetNextItemWidth(-1);
   if (focusInput_) {
@@ -1302,14 +1300,16 @@ void App::viewportArea(const ImVec2& pos, const ImVec2& size) {
 
 std::vector<render::OverlayLine> App::previewLines(const ViewPanel& v) const {
   std::vector<render::OverlayLine> out;
-  if (session_.status() != CommandSession::Status::Collecting || !hoverValid_) return out;
+  if (session_.status() != CommandSession::Status::Collecting) return out;
+  if (session_.command()->preview) return commandPreview();  // stays while the mouse is on the options
+  if (!hoverValid_) return out;
   const Color live{220, 60, 40};
   const auto& pend = session_.pendingPoints();
   for (std::size_t i = 1; i < pend.size(); ++i) out.push_back({pend[i - 1], pend[i], live});
   auto last = session_.lastPoint();
   auto* in = session_.currentInput();
-  if (!in || !last) return out;
-  if (transformPreview(out)) return out;
+  if (!in) return out;
+  if (!last) return out;
   Vec3 cur = hoverSnap_.point;
   std::string cmd = session_.command() ? session_.command()->name : "";
   Plane cp = v.cam.cplane();
@@ -1456,6 +1456,7 @@ void App::viewport(ViewPanel& v, int index) {
               }
             } else {
               session_.cplane = v.cam.cplane();
+              tellView(v);
               session_.feedPoint(hoverSnap_.point);
             }
           } else {
@@ -1543,7 +1544,7 @@ void App::viewport(ViewPanel& v, int index) {
 
   // Render into the viewport texture, then show it.
   std::vector<render::OverlayLine> overlay;
-  if (hoverValid_) overlay = previewLines(v);  // in every view, as Rhino does
+  overlay = previewLines(v);  // in every view, as Rhino does
   if (objDrag_.active) addMoved(overlay, objDrag_.ids, [this](const Vec3& p) { return p + objDrag_.delta; }, Color{230, 120, 30});
   for (auto& l : gumballPreview(index)) overlay.push_back(l);
   for (auto& l : curvatureOverlay()) overlay.push_back(l);
@@ -1556,6 +1557,7 @@ void App::viewport(ViewPanel& v, int index) {
                {v.vr->uvRight(), v.vr->uvBottom()});
 
   drawAnnotations(v, dl, p0, scale, pw, ph);
+  drawPreviewLabel(v, dl);
   gumballDraw(v, index, dl, p0, scale, pw, ph);
   if (gumball_.typedOpen && gumball_.view == index) gumballTypedInput();
   pointsDraw(v, index, dl, p0, scale, pw, ph);

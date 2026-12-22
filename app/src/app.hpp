@@ -198,7 +198,20 @@ class App {
                   std::uint32_t ph, bool hovered);
   void addMoved(std::vector<render::OverlayLine>& out, const std::vector<ObjectId>& ids,
                 const std::function<Vec3(const Vec3&)>& map, Color c) const;
-  bool transformPreview(std::vector<render::OverlayLine>& out) const;
+  // command_options.cpp: options at a prompt, their window, and live previews
+  bool optionRow();
+  std::string promptText() const;                        // true when an option was clicked
+  void optionWindow();
+  bool optionWidget(const OptionSpec& o, float width);
+  std::vector<render::OverlayLine> commandPreview() const;
+  void drawPreviewLabel(const ViewPanel& v, ImDrawList* dl) const;
+  void tellView(const ViewPanel& v);       // what the command may ask about the view
+  std::optional<Vec3> nearestOnShape(const ViewPanel& v, const TopoDS_Shape& s, double mx, double my, std::uint32_t pw,
+                                     std::uint32_t ph) const;
+  mutable int previewFrame_ = -1;
+  mutable std::vector<render::OverlayLine> previewKept_;
+  mutable CommandPreview previewNow_;
+  std::map<std::string, std::string> optionEdit_;  // text being typed in the option window
   void armObjectDrag(ViewPanel& v, int index, double mx, double my, std::uint32_t pw, std::uint32_t ph);
   void startObjectDrag();
   void updateObjectDrag();

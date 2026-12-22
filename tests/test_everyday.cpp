@@ -92,7 +92,7 @@ TEST_CASE("Curves through points, point grid, curve pieces, ExtractPt, Shear") {
   CHECK(pts.size() == 2);
   Document h;
   auto b = CommandSession::runLine(h, "Box 0,0 10,10 10");
-  CommandSession::runLine(h, "Shear #1 enter 0,0,0 10,0,0 45");
+  CommandSession::runLine(h, "Shear #1 enter 0,0,0 0,10,0 -45");
   BBox bb = geom::boundingBox(h.get(b[0])->shape, true);
   CHECK(geom::volume(h.get(b[0])->shape) == doctest::Approx(1000).epsilon(1e-6));
   CHECK(bb.size().x == doctest::Approx(20).epsilon(1e-6));
