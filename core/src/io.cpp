@@ -446,9 +446,9 @@ int aciColor(const Color& c) {
   static const E t[] = {{1, 255, 0, 0}, {2, 255, 255, 0}, {3, 0, 255, 0}, {4, 0, 255, 255}, {5, 0, 0, 255},
                         {6, 255, 0, 255}, {7, 0, 0, 0}, {8, 128, 128, 128}, {9, 192, 192, 192}};
   int best = 7;
-  long bd = 1L << 40;
+  long long bd = 1LL << 40;  // long is 32 bits on Windows
   for (auto& e : t) {
-    long d = long(e.r - c.r) * (e.r - c.r) + long(e.g - c.g) * (e.g - c.g) + long(e.b - c.b) * (e.b - c.b);
+    long long d = (long long)(e.r - c.r) * (e.r - c.r) + (long long)(e.g - c.g) * (e.g - c.g) + (long long)(e.b - c.b) * (e.b - c.b);
     if (d < bd) bd = d, best = e.i;
   }
   return best;

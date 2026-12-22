@@ -554,7 +554,10 @@ CommandSession::Status CommandSession::finishWithDefaults() {
     bool canEnter = !in->defaultValue.empty() || in->repeat || in->minCount == 0 ||
                     (in->kind == InputKind::Objects && !repeatObjects_.empty());
     if (!canEnter) break;
+    // Enter that doesn't move on (too few objects picked) would only repeat the same complaint: stop.
+    std::string before = prompt();
     enter();
+    if (status_ == Status::Collecting && currentInput() == in && prompt() == before) break;
   }
   return status_;
 }

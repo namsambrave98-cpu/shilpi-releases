@@ -83,6 +83,28 @@ TEST_CASE("STL, DXF and SVG writers produce files") {
   CHECK(slurp(tmp("sample.svg")).find("<svg") == 0);
 }
 
+TEST_CASE("DXF layer colours map to the nearest AutoCAD colour index") {
+  // aciColor once used a shift past a 32-bit long (Windows): an ARM64 trap, and unreliable on x64.
+  Document d;
+  d.addLayer("Red", Color{230, 20, 20});
+  d.addLayer("Blue", Color{10, 10, 240});
+  d.addLayer("Grey", Color{130, 130, 128});
+  CommandSession::runLine(d, "Layer Red");
+  CommandSession::runLine(d, "Line 0,0 10,0");
+  io::exportFile(d, tmp("colours.dxf"));
+  auto dxf = slurp(tmp("colours.dxf"));
+  auto colourOf = [&](const std::string& layer) {
+    auto at = dxf.find("LAYER\n2\n" + layer + "\n");
+    REQUIRE(at != std::string::npos);
+    auto c = dxf.find("\n62\n", at);
+    REQUIRE(c != std::string::npos);
+    return std::stoi(dxf.substr(c + 4, dxf.find('\n', c + 4) - (c + 4)));
+  };
+  CHECK(colourOf("Red") == 1);
+  CHECK(colourOf("Blue") == 5);
+  CHECK(colourOf("Grey") == 8);
+}
+
 TEST_CASE(".3dm round trip through openNURBS") {
   if (!io::has3dmSupport()) return;
   Document d = sample();
