@@ -12,6 +12,8 @@
 #include <string>
 #include <vector>
 
+#include <utility>
+
 namespace ak::srf {
 
 // Sweep cross sections along two rails. Sections should touch both rails.
@@ -61,5 +63,25 @@ std::vector<TopoDS_Shape> trimSurface(const TopoDS_Shape& s, const std::vector<T
                                       const Vec3& projection, const Vec3& pick);
 // Section curves at even spacing from `base` along `direction`.
 std::vector<TopoDS_Shape> contour(const TopoDS_Shape& s, const Vec3& base, const Vec3& direction, double interval);
+
+// ---- second set
+// ExtractSrf: the object without the given faces, and the faces on their own.
+std::pair<TopoDS_Shape, std::vector<TopoDS_Shape>> extractFaces(const TopoDS_Shape& s, const std::vector<TopoDS_Shape>& faces);
+// DupFaceBorder: the outer and inner loops of one face.
+std::vector<TopoDS_Shape> dupFaceBorder(const TopoDS_Shape& face);
+// ExtrudeSrfToPoint: every face of a surface lofted to an apex (closed when the surface is closed by it).
+TopoDS_Shape extrudeSrfToPoint(const TopoDS_Shape& surface, const Vec3& apex);
+// ExtrudeSrfTapered: a flat surface pushed along its normal with a draft angle.
+TopoDS_Shape extrudeSrfTapered(const TopoDS_Shape& surface, const Vec3& normal, double distance, double angleDeg);
+// ExtrudeSrfAlongCrv / ExtrudeCrvAlongCrv along a path curve (the profile is moved, not rotated).
+TopoDS_Shape extrudeAlongCurve(const TopoDS_Shape& profile, const TopoDS_Shape& path);
+// Intersect: curves and points where shapes meet.
+std::vector<TopoDS_Shape> intersect(const std::vector<TopoDS_Shape>& shapes);
+std::vector<TopoDS_Shape> intersectTwoSets(const std::vector<TopoDS_Shape>& a, const std::vector<TopoDS_Shape>& b);
+// Project: curves projected along a direction onto surfaces (Rhino projects along the CPlane normal).
+std::vector<TopoDS_Shape> project(const std::vector<TopoDS_Shape>& curves, const std::vector<TopoDS_Shape>& targets,
+                                  const Vec3& direction);
+// Pull: curves pulled onto a surface along its normals (closest points).
+std::vector<TopoDS_Shape> pull(const std::vector<TopoDS_Shape>& curves, const TopoDS_Shape& target);
 
 }  // namespace ak::srf

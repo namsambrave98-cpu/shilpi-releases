@@ -43,11 +43,15 @@ const std::vector<std::pair<const char*, std::vector<Tool>>>& toolsFor(Persona p
                    {"Plane", "Plane"}, {"Extrude curve", "ExtrudeCrv"}, {"Extrude to point", "ExtrudeCrvToPoint"},
                    {"Tapered extrude", "ExtrudeCrvTapered"}, {"Loft", "Loft"}, {"Revolve", "Revolve"},
                    {"Rail revolve", "RailRevolve"}, {"Sweep 1 rail", "Sweep1"}, {"Sweep 2 rails", "Sweep2"},
-                   {"Network", "NetworkSrf"}, {"Patch", "Patch"}, {"Blend surface", "BlendSrf"}}},
+                   {"Network", "NetworkSrf"}, {"Patch", "Patch"}, {"Blend surface", "BlendSrf"},
+                   {"Srf to point", "ExtrudeSrfToPoint"}, {"Tapered srf", "ExtrudeSrfTapered"},
+                   {"Crv along crv", "ExtrudeCrvAlongCrv"}, {"Srf along crv", "ExtrudeSrfAlongCrv"}}},
       {"Surface tools", {{"Trim", "Trim"}, {"Split", "Split"}, {"Untrim", "Untrim"}, {"Shrink trimmed", "ShrinkTrimmedSrf"},
                          {"Extend", "ExtendSrf"}, {"Rebuild", "Rebuild"}, {"Flip", "Flip"}, {"Offset", "OffsetSrf"},
                          {"Isocurve", "ExtractIsocurve"}, {"Duplicate edge", "DupEdge"},
-                         {"Duplicate border", "DupBorder"}, {"Contour", "Contour"}, {"Join", "Join"},
+                         {"Duplicate border", "DupBorder"}, {"Face border", "DupFaceBorder"},
+                         {"Extract surface", "ExtractSrf"}, {"Intersect", "Intersect"}, {"Project", "Project"},
+                         {"Pull", "Pull"}, {"Contour", "Contour"}, {"Join", "Join"},
                          {"Explode", "Explode"}}},
       {"Solids", {{"Box", "Box"}, {"Sphere", "Sphere"}, {"Cylinder", "Cylinder"}, {"Cone", "Cone"}, {"Torus", "Torus"},
                   {"Extrude surface", "ExtrudeSrf"}, {"Pipe", "Pipe"}, {"Cap", "Cap"}, {"Union", "BooleanUnion"},
@@ -1100,6 +1104,9 @@ void App::viewport(ViewPanel& v, int index) {
                 if (in && in->acceptEdges && hit.edge > 0 && hasFaces) {
                   session_.feedObjects({edgeRef(hit.id, hit.edge)});
                   print("Picked edge " + std::to_string(hit.edge) + " of object " + std::to_string(hit.id));
+                } else if (in && in->acceptFaces && hit.face > 0 && hasFaces) {
+                  session_.feedObjects({faceRef(hit.id, hit.face)});
+                  print("Picked face " + std::to_string(hit.face) + " of object " + std::to_string(hit.id));
                 } else {
                   session_.feedObjects({hit.id});
                 }

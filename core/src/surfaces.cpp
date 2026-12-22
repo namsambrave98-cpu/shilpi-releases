@@ -7,6 +7,17 @@
 #include <BRepAdaptor_CompCurve.hxx>
 #include <BRepAdaptor_Curve.hxx>
 #include <BRepAlgoAPI_Common.hxx>
+#include <BRepAlgoAPI_Section.hxx>
+#include <BRepBuilderAPI_MakeSolid.hxx>
+#include <BRepClass3d_SolidClassifier.hxx>
+#include <BRepOffsetAPI_MakePipeShell.hxx>
+#include <TopoDS_Solid.hxx>
+#include <BRepAlgo_NormalProjection.hxx>
+#include <BRepOffsetAPI_MakePipe.hxx>
+#include <BRepProj_Projection.hxx>
+#include <BRepTools_ReShape.hxx>
+#include <BRepBuilderAPI_Sewing.hxx>
+#include <ShapeAnalysis.hxx>
 #include <BRepAlgoAPI_Splitter.hxx>
 #include <BRepBuilderAPI_Copy.hxx>
 #include <BRepBuilderAPI_MakeEdge.hxx>
@@ -751,6 +762,163 @@ std::vector<TopoDS_Shape> contour(const TopoDS_Shape& s, const Vec3& base, const
     }
   }
   require(!out.empty(), "no contours cross this object");
+  return out;
+}
+
+// ---------------------------------------------------------------- second set
+std::pair<TopoDS_Shape, std::vector<TopoDS_Shape>> extractFaces(const TopoDS_Shape& s, const std::vector<TopoDS_Shape>& faces) {
+  require(!faces.empty(), "pick faces to extract");
+  Handle(BRepTools_ReShape) rs = new BRepTools_ReShape;
+  std::vector<TopoDS_Shape> out;
+  for (auto& f : faces) {
+    require(f.ShapeType() == TopAbs_FACE, "pick faces to extract");
+    rs->Remove(f);
+    out.push_back(BRepBuilderAPI_Copy(f).Shape());
+  }
+  TopoDS_Shape rest = rs->Apply(s);
+  // A solid with a face taken out is no longer closed: keep its shells, not the solid.
+  if (rest.ShapeType() == TopAbs_SOLID || rest.ShapeType() == TopAbs_COMPSOLID) {
+    std::vector<TopoDS_Shape> shells;
+    for (TopExp_Explorer sh(rest, TopAbs_SHELL); sh.More(); sh.Next()) shells.push_back(sh.Current());
+    if (shells.size() == 1) rest = shells[0];
+    else {
+      TopoDS_Compound comp;
+      BRep_Builder b;
+      b.MakeCompound(comp);
+      for (auto& sh : shells) b.Add(comp, sh);
+      rest = comp;
+    }
+  }
+  int left = 0;
+  for (TopExp_Explorer e(rest, TopAbs_FACE); e.More(); e.Next()) ++left;
+  if (left == 0) rest.Nullify();
+  else if (left == 1) rest = TopExp_Explorer(rest, TopAbs_FACE).Current();
+  return {rest, out};
+}
+
+std::vector<TopoDS_Shape> dupFaceBorder(const TopoDS_Shape& face) {
+  TopoDS_Face f = firstFace(face);
+  std::vector<TopoDS_Shape> out;
+  for (TopExp_Explorer w(f, TopAbs_WIRE); w.More(); w.Next()) out.push_back(BRepBuilderAPI_Copy(w.Current()).Shape());
+  require(!out.empty(), "this face has no border");
+  return out;
+}
+
+TopoDS_Shape extrudeSrfToPoint(const TopoDS_Shape& surface, const Vec3& apex) {
+  TopoDS_Face f = firstFace(surface);
+  TopoDS_Wire outer = ShapeAnalysis::OuterWire(f);
+  BRepOffsetAPI_ThruSections ts(Standard_False, Standard_True, 1e-6);
+  ts.AddWire(outer);
+  ts.AddVertex(BRepBuilderAPI_MakeVertex(P(apex)).Vertex());
+  ts.Build();
+  require(ts.IsDone(), "could not extrude the surface to the point");
+  // Close it with the surface itself.
+  BRepBuilderAPI_Sewing sew(1e-4);
+  sew.Add(f);
+  sew.Add(ts.Shape());
+  sew.Perform();
+  TopoDS_Shape shell = sew.SewedShape();
+  TopExp_Explorer sh(shell, TopAbs_SHELL);
+  if (sh.More()) {
+    BRepBuilderAPI_MakeSolid ms(TopoDS::Shell(sh.Current()));
+    if (ms.IsDone()) {
+      TopoDS_Solid so = ms.Solid();
+      BRepClass3d_SolidClassifier cls(so);
+      cls.PerformInfinitePoint(1e-7);
+      if (cls.State() == TopAbs_IN) so.Reverse();
+      return so;
+    }
+  }
+  return shell;
+}
+
+TopoDS_Shape extrudeSrfTapered(const TopoDS_Shape& surface, const Vec3& normal, double distance, double angleDeg) {
+  TopoDS_Face f = firstFace(surface);
+  return extrudeCrvTapered(ShapeAnalysis::OuterWire(f), normal, distance, angleDeg);
+}
+
+TopoDS_Shape extrudeAlongCurve(const TopoDS_Shape& profile, const TopoDS_Shape& path) {
+  // Rhino moves the profile along the path without turning it: a prism by the path's chord for straight paths,
+  // otherwise a pipe with a fixed frame.
+  auto ends = sample(path, 2);
+  TopoDS_Wire spine = toWire(path);
+  BRepAdaptor_CompCurve c(spine);
+  bool straight = std::abs(GCPnts_AbscissaPoint::Length(c) - (ends[1] - ends[0]).length()) < 1e-6 * diag(path);
+  if (straight) return BRepPrimAPI_MakePrism(profile, V(ends[1] - ends[0])).Shape();
+  BRepOffsetAPI_MakePipeShell ps(spine);
+  ps.SetMode(gp_Dir(0, 0, 1));  // fixed binormal: the profile keeps its orientation as far as possible
+  TopoDS_Shape prof = profile;
+  if (prof.ShapeType() == TopAbs_FACE) prof = ShapeAnalysis::OuterWire(TopoDS::Face(prof));
+  ps.Add(toWire(prof));
+  ps.Build();
+  require(ps.IsDone(), "could not extrude along the curve");
+  if (profile.ShapeType() == TopAbs_FACE) ps.MakeSolid();
+  return ps.Shape();
+}
+
+static void sectionInto(const TopoDS_Shape& a, const TopoDS_Shape& b, std::vector<TopoDS_Shape>& out) {
+  BRepAlgoAPI_Section sec(a, b, Standard_False);
+  sec.ComputePCurveOn1(Standard_False);
+  sec.Approximation(Standard_True);
+  sec.Build();
+  if (!sec.IsDone()) return;
+  TopoDS_Shape r = sec.Shape();
+  // Chain edges into curves; isolated vertices become points.
+  Handle(TopTools_HSequenceOfShape) edges = new TopTools_HSequenceOfShape;
+  for (TopExp_Explorer e(r, TopAbs_EDGE); e.More(); e.Next()) edges->Append(e.Current());
+  if (edges->Length() > 0) {
+    Handle(TopTools_HSequenceOfShape) wires;
+    ShapeAnalysis_FreeBounds::ConnectEdgesToWires(edges, 1e-6, Standard_False, wires);
+    for (int i = 1; i <= wires->Length(); ++i) out.push_back(wires->Value(i));
+  }
+  TopTools_IndexedMapOfShape used;
+  for (TopExp_Explorer e(r, TopAbs_EDGE); e.More(); e.Next()) TopExp::MapShapes(e.Current(), TopAbs_VERTEX, used);
+  for (TopExp_Explorer v(r, TopAbs_VERTEX); v.More(); v.Next())
+    if (!used.Contains(v.Current())) out.push_back(v.Current());
+}
+
+std::vector<TopoDS_Shape> intersect(const std::vector<TopoDS_Shape>& shapes) {
+  require(shapes.size() >= 2, "pick two or more objects to intersect");
+  std::vector<TopoDS_Shape> out;
+  for (std::size_t i = 0; i < shapes.size(); ++i)
+    for (std::size_t j = i + 1; j < shapes.size(); ++j) sectionInto(shapes[i], shapes[j], out);
+  require(!out.empty(), "these objects do not meet");
+  return out;
+}
+
+std::vector<TopoDS_Shape> intersectTwoSets(const std::vector<TopoDS_Shape>& a, const std::vector<TopoDS_Shape>& b) {
+  std::vector<TopoDS_Shape> out;
+  for (auto& x : a)
+    for (auto& y : b) sectionInto(x, y, out);
+  require(!out.empty(), "the two sets do not meet");
+  return out;
+}
+
+std::vector<TopoDS_Shape> project(const std::vector<TopoDS_Shape>& curves, const std::vector<TopoDS_Shape>& targets,
+                                  const Vec3& direction) {
+  std::vector<TopoDS_Shape> out;
+  for (auto& c : curves)
+    for (auto& t : targets) {
+      BRepProj_Projection pr(c, t, D(direction));
+      for (; pr.More(); pr.Next()) out.push_back(pr.Current());
+    }
+  require(!out.empty(), "nothing projects onto these objects along the construction plane normal");
+  return out;
+}
+
+std::vector<TopoDS_Shape> pull(const std::vector<TopoDS_Shape>& curves, const TopoDS_Shape& target) {
+  BRepAlgo_NormalProjection np(target);
+  for (auto& c : curves) np.Add(c);
+  np.SetParams(1e-4, 1e-3, GeomAbs_C2, 14, 16);
+  np.Build();
+  require(np.IsDone(), "could not pull the curves onto the surface");
+  std::vector<TopoDS_Shape> out;
+  Handle(TopTools_HSequenceOfShape) edges = new TopTools_HSequenceOfShape;
+  for (TopExp_Explorer e(np.Projection(), TopAbs_EDGE); e.More(); e.Next()) edges->Append(e.Current());
+  require(edges->Length() > 0, "the curves do not pull onto that surface");
+  Handle(TopTools_HSequenceOfShape) wires;
+  ShapeAnalysis_FreeBounds::ConnectEdgesToWires(edges, 1e-4, Standard_False, wires);
+  for (int i = 1; i <= wires->Length(); ++i) out.push_back(wires->Value(i));
   return out;
 }
 
