@@ -21,9 +21,10 @@ add_executable(akriti_tests
   test_draft_commands.cpp
   test_draft_more.cpp test_draft_extra.cpp test_draft_lisp.cpp
   test_draft_display.cpp
-  test_draft_file.cpp)
+  test_draft_file.cpp
+  test_ai.cpp)
 target_include_directories(akriti_tests PRIVATE ${doctest_SOURCE_DIR}/doctest)
-target_link_libraries(akriti_tests PRIVATE akriti::core)
+target_link_libraries(akriti_tests PRIVATE akriti::core akriti::ai)
 add_test(NAME core COMMAND akriti_tests)
 if(TARGET akriti_render)
   add_executable(akriti_render_tests test_render.cpp test_main.cpp)

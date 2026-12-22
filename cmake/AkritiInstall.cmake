@@ -1,6 +1,6 @@
 # Install layout: bin/ holds the app, the command-line tool and every runtime library.
 include(GNUInstallDirs)
-set(_akriti_targets akriti-cli)
+set(_akriti_targets akriti-cli akriti-mcp)
 if(TARGET akriti)
   list(APPEND _akriti_targets akriti)
 endif()
