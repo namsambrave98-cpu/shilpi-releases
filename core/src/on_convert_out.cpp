@@ -21,6 +21,7 @@
 #include <GeomProjLib.hxx>
 #include <Geom_BSplineCurve.hxx>
 #include <Geom_BSplineSurface.hxx>
+#include <Geom_BezierSurface.hxx>
 #include <Geom_Circle.hxx>
 #include <Geom_ConicalSurface.hxx>
 #include <Geom_CylindricalSurface.hxx>
@@ -249,7 +250,7 @@ Handle(Geom_Surface) basis(Handle(Geom_Surface) g) {
 
 bool direct(const Handle(Geom_Surface)& g) {
   return !g.IsNull() &&
-         (g->IsKind(STANDARD_TYPE(Geom_BSplineSurface)) || g->IsKind(STANDARD_TYPE(Geom_Plane)) ||
+         (g->IsKind(STANDARD_TYPE(Geom_BSplineSurface)) || g->IsKind(STANDARD_TYPE(Geom_BezierSurface)) || g->IsKind(STANDARD_TYPE(Geom_Plane)) ||
           g->IsKind(STANDARD_TYPE(Geom_CylindricalSurface)) || g->IsKind(STANDARD_TYPE(Geom_ConicalSurface)) ||
           g->IsKind(STANDARD_TYPE(Geom_SphericalSurface)) || g->IsKind(STANDARD_TYPE(Geom_ToroidalSurface)) ||
           g->IsKind(STANDARD_TYPE(Geom_SurfaceOfRevolution)) || g->IsKind(STANDARD_TYPE(Geom_SurfaceOfLinearExtrusion)));
@@ -258,6 +259,7 @@ bool direct(const Handle(Geom_Surface)& g) {
 // The surface over [u0, u1] x [v0, v1] with those very parameters.
 ON_Surface* surface(const Handle(Geom_Surface)& g, double u0, double u1, double v0, double v1) {
   if (auto bs = Handle(Geom_BSplineSurface)::DownCast(g); !bs.IsNull()) return nurbsSurface(bs);
+  if (auto bz = Handle(Geom_BezierSurface)::DownCast(g); !bz.IsNull()) return nurbsSurface(GeomConvert::SurfaceToBSplineSurface(bz));
   if (auto el = Handle(Geom_SurfaceOfLinearExtrusion)::DownCast(g); !el.IsNull()) {
     Handle(Geom_Curve) c = el->BasisCurve();
     if (!c->IsPeriodic()) u0 = std::max(u0, c->FirstParameter()), u1 = std::min(u1, c->LastParameter());
@@ -273,6 +275,7 @@ ON_Surface* surface(const Handle(Geom_Surface)& g, double u0, double u1, double 
     return s.release();
   }
   auto el = Handle(Geom_ElementarySurface)::DownCast(g);
+  if (el.IsNull() && !g->IsKind(STANDARD_TYPE(Geom_SurfaceOfRevolution))) return nullptr;
   if (auto pl = Handle(Geom_Plane)::DownCast(g); !pl.IsNull()) {
     const gp_Ax3 a = pl->Position();
     ON_Plane p(pt(a.Location()), vc(a.XDirection()), vc(a.YDirection()));

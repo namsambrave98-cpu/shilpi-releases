@@ -317,10 +317,19 @@ std::unique_ptr<Target> targetOf(const TopoDS_Edge& e, const TopoDS_Shape& face,
   return std::make_unique<TrimTarget>(e, f);
 }
 
-std::vector<double> mirrored(const Target& g) {
-  if (!g.flip) return g.knots;
+// The target's interior knots as a spline of a higher degree needs them: a break in some
+// derivative stays that break only when the knot repeats more often.
+std::vector<double> knotsFor(const Target& g, int deg) {
   std::vector<double> r;
-  for (auto it = g.knots.rbegin(); it != g.knots.rend(); ++it) r.push_back(1 - *it);
+  for (std::size_t i = 0; i < g.knots.size();) {
+    std::size_t n = 0;
+    while (i + n < g.knots.size() && std::abs(g.knots[i + n] - g.knots[i]) < 1e-12) ++n;
+    std::size_t mult = n;
+    if (g.exact || int(n) >= g.degree) mult = std::size_t(std::clamp(int(n) + deg - g.degree, 1, deg));
+    r.insert(r.end(), mult, g.flip ? 1 - g.knots[i] : g.knots[i]);
+    i += n;
+  }
+  std::sort(r.begin(), r.end());
   return r;
 }
 
@@ -613,7 +622,7 @@ TopoDS_Shape matchSurface(const TopoDS_Shape& a, const TopoDS_Shape& edgeA, cons
   int deg = std::max(v.deg, target->degree);
   if (st && st->varying()) deg = std::max(deg, target->degree + int(m));
   v.raiseDegreeTo(std::min(deg, 11));
-  std::vector<double> knots = mergeKnots(v.interiorKnots(), mirrored(*target), 1e-9);
+  std::vector<double> knots = mergeKnots(v.interiorKnots(), knotsFor(*target, v.deg), 1e-9);
   const double goal = 1e-6;
   std::vector<Spline> rowsNew;
   for (int pass = 0; pass < 7; ++pass) {
@@ -705,7 +714,7 @@ TopoDS_Shape blendSurface(const TopoDS_Shape& edge1, const TopoDS_Shape& face1, 
   deg = std::min(deg, 11);
   const int d = int(m1) + int(m2) + 1;  // across
   const Num tu = clampedKnots(d, 0, 1, {});
-  std::vector<double> knots = mergeKnots(mirrored(*a), mirrored(*b), 1e-9);
+  std::vector<double> knots = mergeKnots(knotsFor(*a, deg), knotsFor(*b, deg), 1e-9);
   std::vector<Spline> rows;
   for (int pass = 0; pass < 7; ++pass) {
     const Num t = clampedKnots(deg, 0, 1, knots);

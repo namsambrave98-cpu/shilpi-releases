@@ -115,6 +115,7 @@
 #include <TopExp_Explorer.hxx>
 #include <TopTools_IndexedDataMapOfShapeListOfShape.hxx>
 #include <TopTools_IndexedMapOfShape.hxx>
+#include <TopTools_ListIteratorOfListOfShape.hxx>
 #include <TopTools_ListOfShape.hxx>
 #include <TopoDS.hxx>
 #include <TopoDS_Compound.hxx>
@@ -716,11 +717,18 @@ std::vector<TopoDS_Shape> splitSurface(const TopoDS_Shape& s, const std::vector<
   sp.SetFuzzyValue(1e-6);
   sp.Build();
   require(sp.IsDone(), "could not cut the object");
-  auto pieces = topChildren(sp.Shape());
-  // A single face that came back as a shell or compound of faces: one piece per face.
-  if (pieces.size() == 1 && s.ShapeType() == TopAbs_FACE) {
-    pieces.clear();
-    for (TopExp_Explorer e(sp.Shape(), TopAbs_FACE); e.More(); e.Next()) pieces.push_back(e.Current());
+  // Open polysurfaces, and single surfaces that came back in one shell, come apart along the cut.
+  std::vector<TopoDS_Shape> cut, pieces;
+  for (TopTools_ListIteratorOfListOfShape e(sp.SectionEdges()); e.More(); e.Next()) cut.push_back(e.Value());
+  for (auto& piece : topChildren(sp.Shape())) {
+    if (piece.ShapeType() == TopAbs_SHELL && !cut.empty()) {
+      try {
+        for (auto& part : nurbs::unjoinEdges(piece, cut)) pieces.push_back(part);
+        continue;
+      } catch (const GeometryError&) {  // the cut does not pass through this one
+      }
+    }
+    pieces.push_back(piece);
   }
   require(pieces.size() >= 2, "the cutting objects don't cross this object");
   return pieces;

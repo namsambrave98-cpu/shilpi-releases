@@ -27,7 +27,15 @@ using nurbs::Match;
 
 namespace {
 
-bool curveOrSurface(const Object& o) { return o.kind() == GeomKind::Curve || o.kind() == GeomKind::Surface; }
+// A sphere or a torus is a solid with a single surface; it edits like one.
+bool oneSurface(const Object& o) {
+  if (o.kind() == GeomKind::Surface) return true;
+  if (o.kind() != GeomKind::Solid) return false;
+  TopExp_Explorer f(o.shape, TopAbs_FACE);
+  if (f.More()) f.Next();
+  return !f.More();
+}
+bool curveOrSurface(const Object& o) { return o.kind() == GeomKind::Curve || oneSurface(o); }
 
 InputSpec edgeOrCurve(const std::string& prompt, bool repeat = false) {
   InputSpec s = objs(prompt, isCurve, 1, repeat);
@@ -48,7 +56,8 @@ Match matchOf(const std::string& s) {
 // Puts an edited curve or surface in the place of the old one, which keeps its face names.
 void put(CommandContext& c, ObjectId id, const TopoDS_Shape& s, const char* tag) {
   Object o = *c.doc().get(id);
-  o.shape = s;
+  const bool solid = o.kind() == GeomKind::Solid;
+  o.shape = solid ? nurbs::joinSurfaces({s}, c.doc().state().absoluteTolerance, false) : s;
   TopTools_IndexedMapOfShape faces;
   TopExp::MapShapes(s, TopAbs_FACE, faces);
   if (int(o.names.faces.size()) != faces.Extent()) o.names = nameFresh(s, nextTag(tag));
@@ -205,7 +214,7 @@ void registerNurbsEditCommands(CommandRegistry& r) {
         std::tuple{"MakeUniformUV", "Give surfaces evenly spaced knots in one direction, keeping their control points", Dir::U}})
     add(r, {name, {}, help, "Curves", Persona::All,
             dir == Dir::Both ? std::vector<InputSpec>{objs("Curves or surfaces", curveOrSurface)}
-                             : std::vector<InputSpec>{objs("Surfaces", [](const Object& o) { return o.kind() == GeomKind::Surface; }),
+                             : std::vector<InputSpec>{objs("Surfaces", oneSurface),
                                                       choice("Direction", {"U", "V"}, "U")},
             [dir](CommandContext& c) {
               for (auto id : c.objects(0))
@@ -224,7 +233,7 @@ void registerNurbsEditCommands(CommandRegistry& r) {
                               " now weighs " + fmt(w, 6);
           }});
   add(r, {"MoveUVN", {}, "Move a surface's control point along the surface's own directions", group, Persona::All,
-          {objs("Surface", [](const Object& o) { return o.kind() == GeomKind::Surface; }, 1, false), pts("Points at or near the control points", 1),
+          {objs("Surface", oneSurface, 1, false), pts("Points at or near the control points", 1),
            num("Distance in U (mm)", "0"), num("Distance in V (mm)", "0"), num("Distance along the normal (mm)", "0")},
           [](CommandContext& c) {
             std::vector<int> which;
@@ -278,7 +287,7 @@ void registerNurbsEditCommands(CommandRegistry& r) {
           {objs("Closed curve", isCurve, 1, false), pt("New start")},
           [](CommandContext& c) { put(c, c.object(0), nurbs::moveSeam(shapeOf(c, 0), c.point(1)), "seam"); }});
   add(r, {"SrfSeam", {}, "Move the seam of a closed surface (the shape stays)", group, Persona::All,
-          {objs("Closed surface", [](const Object& o) { return o.kind() == GeomKind::Surface; }, 1, false), pt("New place for the seam"),
+          {objs("Closed surface", oneSurface, 1, false), pt("New place for the seam"),
            option("Direction", {"Auto", "U", "V", "Both"}, "Auto")},
           [](CommandContext& c) {
             Dir d = dirOf(c.text(2));
@@ -327,7 +336,7 @@ void registerNurbsEditCommands(CommandRegistry& r) {
             const ObjectId id = refObject(c.object(0));
             const EdgePick a = edgePick(c, 0), b = edgePick(c, 1);
             const TopoDS_Shape s = c.doc().get(id)->shape;
-            if (c.doc().get(id)->kind() != GeomKind::Surface) throw GeometryError("the surface to change must be a single one; Explode the polysurface first");
+            if (!oneSurface(*c.doc().get(id))) throw GeometryError("the surface to change must be a single one; Explode the polysurface first");
             const std::string keep = c.text(3);
             nurbs::Continuity k;
             // "None" still leaves the far edge alone; it only stops adding control points for its tangents.
