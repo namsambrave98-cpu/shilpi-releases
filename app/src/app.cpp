@@ -1156,7 +1156,7 @@ void App::commandArea(const ImVec2& pos, const ImVec2& size) {
     int n = std::min<int>(int(suggestions_.size()), 8);
     float h = n * ImGui::GetTextLineHeightWithSpacing() + 8;
     ImGui::SetNextWindowPos({inputPos.x, inputPos.y - h - 2});
-    ImGui::SetNextWindowSize({520, h});
+    ImGui::SetNextWindowSize({680 * uiPx(), h});
     ImGui::Begin("##suggest", nullptr,
                  ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoSavedSettings |
                      ImGuiWindowFlags_Tooltip);
@@ -1165,7 +1165,7 @@ void App::commandArea(const ImVec2& pos, const ImVec2& size) {
       ImGui::Text("%s", suggestions_[i].c_str());
       auto* w = c ? nullptr : findAppCommand(suggestions_[i]);
       if (c || w) {
-        ImGui::SameLine(170);
+        ImGui::SameLine(230 * uiPx());
         ImGui::TextDisabled("%s", (c ? c->help : w->help).substr(0, 60).c_str());
       }
     }
@@ -1187,7 +1187,7 @@ void App::statusBar(const ImVec2& pos, const ImVec2& size) {
   } else {
     ImGui::TextDisabled("x -  y -  z -");
   }
-  ImGui::SameLine(260);
+  ImGui::SameLine(290 * uiPx());
   bool prefsChanged = false;
   auto toggle = [&](const char* label, bool& v, const char* tip = nullptr) {
     ImGui::PushStyleColor(ImGuiCol_Button, v ? ImVec4(0.25f, 0.45f, 0.70f, 1) : ImVec4(0.25f, 0.26f, 0.28f, 1));
@@ -1224,7 +1224,7 @@ void App::statusBar(const ImVec2& pos, const ImVec2& size) {
   ImGui::Text("%s  |  layer %s  |  %s", unitName(doc_.state().units),
               doc_.layer(doc_.state().currentLayer) ? doc_.layer(doc_.state().currentLayer)->name.c_str() : "?",
               doc_.summary().c_str());
-  ImGui::SameLine(ImGui::GetWindowWidth() - 330);
+  ImGui::SameLine(ImGui::GetWindowWidth() - 330 * uiPx());
   ImGui::TextDisabled("%s %s | %llu tris | %.0f fps", gpu_.info().backend.c_str(), gpu_.info().type.c_str(),
                       (unsigned long long)cache_.triangleCount(), fps_);
   ImGui::End();
@@ -1363,7 +1363,7 @@ void App::viewport(ViewPanel& v, int index) {
   if (activeView_ == index && dragButton_ >= 0) {
     ImVec2 d = io.MouseDelta;
     float moved = std::hypot(m.x - dragStart_.x, m.y - dragStart_.y);
-    if (ImGui::IsMouseDown(dragButton_) && moved > 4 && !dragging_) {
+    if (ImGui::IsMouseDown(dragButton_) && moved > 4 * uiPx() && !dragging_) {
       dragging_ = true;
       if (dragButton_ != ImGuiMouseButton_Left && !v.locked) saveView(v);
     }
@@ -1420,7 +1420,7 @@ void App::viewport(ViewPanel& v, int index) {
               session_.feedPoint(hoverSnap_.point);
             }
           } else {
-            auto hit = v.vr->pick(doc_, v.cam, int(mx), int(my), 5);
+            auto hit = v.vr->pick(doc_, v.cam, int(mx), int(my), int(5 * uiPx()));
             if (!hit) hit.id = textHit(v, m);
             if (hit) {
               // The selection filter: a kind that is filtered out cannot be picked; look for

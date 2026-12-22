@@ -236,7 +236,7 @@ void App::pointsUpdate(ViewPanel& v, int index, ImVec2 p0, float scale, std::uin
     // The control point under the cursor, if any.
     std::pair<ObjectId, int> best{kNoObject, -1};
     Vec3 bestP;
-    double bd = 7.0;
+    double bd = 7.0 * uiPx();
     for (auto id : pointsOn_) {
       auto* net = controlNet(id);
       if (!net) continue;
@@ -354,7 +354,7 @@ void App::pointsDraw(const ViewPanel& v, int index, ImDrawList* dl, ImVec2 p0, f
       ImVec2 q;
       if (!proj(pts[i], q)) continue;
       bool sel = cpSel_.count({id, i}) != 0;
-      float r = sel ? 4.0f : 3.0f;
+      float r = (sel ? 4.0f : 3.0f) * uiPx();
       dl->AddRectFilled({q.x - r, q.y - r}, {q.x + r, q.y + r}, sel ? IM_COL32(255, 220, 40, 255) : IM_COL32(250, 250, 250, 255));
       dl->AddRect({q.x - r - 1, q.y - r - 1}, {q.x + r + 1, q.y + r + 1}, IM_COL32(20, 20, 20, 255));
     }

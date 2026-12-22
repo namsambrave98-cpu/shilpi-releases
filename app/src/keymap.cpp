@@ -222,6 +222,7 @@ const std::vector<AppCommand>& App::appCommands() {
       {"Paste", "Paste what was copied", "", {}, ""},
       {"Properties", "Properties panel", "", {}, ""},
       {"Layer", "Layers panel", "", {}, ""},
+      {"Grasshopper", "Run Grasshopper definitions through Rhino on this computer", "", {}, ""},
       {"KeyboardShortcuts", "The keys and what they do", "", {}, ""},
       {"PointsOn", "Control points on", "", {}, ""},
       {"PointsOff", "Control points off", "", {}, ""},

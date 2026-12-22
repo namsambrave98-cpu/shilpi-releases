@@ -46,6 +46,7 @@ void App::trackCursor(ViewPanel& v, double mx, double my, std::uint32_t pw, std:
   render::Ray ray = v.cam.rayAt(mx, my, pw, ph);
   SnapSettings s = snaps_;
   // Alt turns object snaps round while it is held: off if they are on, on if they are off.
+  s.radiusPx = snaps_.radiusPx * uiPx();
   s.osnap = wanted && (snaps_.osnap != altDown());
   s.hideBehind = (v.opt.shaded || v.opt.rendered) && !v.opt.xray && !snapOccluded_;
   if (gumball_.active >= 0) s.skip = &doc_.selection();
@@ -162,12 +163,13 @@ void App::drawCursor(const ViewPanel& v, int index, ImDrawList* dl, ImVec2 p0, I
     dx *= far / len, dy *= far / len;
     dl->AddLine({a.x - dx, a.y - dy}, {a.x + dx, a.y + dy}, col, w);
   };
+  const float u = uiPx();
   dl->PushClipRect(p0, {p0.x + size.x, p0.y + size.y}, true);
   const Vec3 at = hoverSnap_.point;
   if (wanted) {
     // What holds the point: the ortho or locked line, the elevator, or a circle.
     const ImU32 g = dark ? IM_COL32(255, 255, 255, 120) : IM_COL32(255, 255, 255, 200);
-    for (auto& [a, b] : hoverTrack_.guides) endless(a, b - a, g, 1.0f);
+    for (auto& [a, b] : hoverTrack_.guides) endless(a, b - a, g, u);
     if (hoverTrack_.circle)
       if (auto base = trackBase()) {
         Plane cp = views_[hoverView_ >= 0 ? hoverView_ : index].cam.cplane();
@@ -176,7 +178,7 @@ void App::drawCursor(const ViewPanel& v, int index, ImDrawList* dl, ImVec2 p0, I
         for (int i = 0; i <= 72; ++i) {
           double t = 2 * kPiC * i / 72;
           bool ok = proj(*base + (cp.xAxis * std::cos(t) + cp.yAxis * std::sin(t)) * hoverTrack_.radius, q);
-          if (ok && have) dl->AddLine(prev, q, g, 1.0f);
+          if (ok && have) dl->AddLine(prev, q, g, u);
           prev = q, have = ok;
         }
       }
@@ -184,8 +186,8 @@ void App::drawCursor(const ViewPanel& v, int index, ImDrawList* dl, ImVec2 p0, I
   if (hovered && crosshair_ && !objDrag_.active && gumball_.active < 0) {
     const ImU32 c = dark ? IM_COL32(230, 230, 230, 110) : IM_COL32(40, 40, 40, 130);
     Plane cp = v.cam.cplane();
-    endless(at, cp.xAxis, c, 1.0f);
-    endless(at, cp.yAxis, c, 1.0f);
+    endless(at, cp.xAxis, c, u);
+    endless(at, cp.yAxis, c, u);
   }
   ImVec2 q;
   if (wanted && proj(at, q)) {
@@ -196,27 +198,27 @@ void App::drawCursor(const ViewPanel& v, int index, ImDrawList* dl, ImVec2 p0, I
         ImGui::SetMouseCursor(ImGuiMouseCursor_None);
         for (int pass = 0; pass < 2; ++pass) {
           ImU32 c = pass ? IM_COL32(20, 20, 20, 255) : IM_COL32(255, 255, 255, 200);
-          float w = pass ? 1.0f : 3.0f;
-          dl->AddLine({m.x - 9, m.y}, {m.x + 10, m.y}, c, w);
-          dl->AddLine({m.x, m.y - 9}, {m.x, m.y + 10}, c, w);
+          float w = (pass ? 1.0f : 3.0f) * u;
+          dl->AddLine({m.x - 9 * u, m.y}, {m.x + 10 * u, m.y}, c, w);
+          dl->AddLine({m.x, m.y - 9 * u}, {m.x, m.y + 10 * u}, c, w);
         }
       }
-      if (std::hypot(q.x - m.x, q.y - m.y) > 3) {  // held away from the mouse
-        dl->AddCircleFilled(q, 3.5f, IM_COL32(255, 255, 255, 255));
-        dl->AddCircle(q, 4.5f, IM_COL32(20, 20, 20, 255));
+      if (std::hypot(q.x - m.x, q.y - m.y) > 3 * u) {  // held away from the mouse
+        dl->AddCircleFilled(q, 3.5f * u, IM_COL32(255, 255, 255, 255));
+        dl->AddCircle(q, 4.5f * u, IM_COL32(20, 20, 20, 255));
       }
     } else {
       // The other views show where the point is.
-      dl->AddCircleFilled(q, 2.5f, IM_COL32(255, 255, 255, 230));
-      dl->AddCircle(q, 3.5f, IM_COL32(20, 20, 20, 200));
+      dl->AddCircleFilled(q, 2.5f * u, IM_COL32(255, 255, 255, 230));
+      dl->AddCircle(q, 3.5f * u, IM_COL32(20, 20, 20, 200));
     }
   }
   if (hovered && hoverSnap_.snapped && proj(hoverSnap_.at, q)) {
-    dl->AddRect({q.x - 5, q.y - 5}, {q.x + 5, q.y + 5}, IM_COL32(255, 255, 255, 255), 0.0f, 0, 2.0f);
-    dl->AddRect({q.x - 6, q.y - 6}, {q.x + 6, q.y + 6}, IM_COL32(0, 0, 0, 255));
+    dl->AddRect({q.x - 5 * u, q.y - 5 * u}, {q.x + 5 * u, q.y + 5 * u}, IM_COL32(255, 255, 255, 255), 0.0f, 0, 2.0f * u);
+    dl->AddRect({q.x - 6 * u, q.y - 6 * u}, {q.x + 6 * u, q.y + 6 * u}, IM_COL32(0, 0, 0, 255), 0.0f, 0, u);
     ImVec2 ts = ImGui::CalcTextSize(hoverSnap_.kind.c_str());
-    dl->AddRectFilled({q.x + 9, q.y + 5}, {q.x + 15 + ts.x, q.y + 9 + ts.y}, IM_COL32(255, 255, 255, 215), 2.0f);
-    dl->AddText({q.x + 12, q.y + 7}, IM_COL32(20, 20, 20, 255), hoverSnap_.kind.c_str());
+    dl->AddRectFilled({q.x + 9 * u, q.y + 5 * u}, {q.x + 15 * u + ts.x, q.y + 9 * u + ts.y}, IM_COL32(255, 255, 255, 215), 2.0f);
+    dl->AddText({q.x + 12 * u, q.y + 7 * u}, IM_COL32(20, 20, 20, 255), hoverSnap_.kind.c_str());
   }
   dl->PopClipRect();
 }
@@ -299,7 +301,7 @@ bool App::transformPreview(std::vector<render::OverlayLine>& out) const {
 
 // A press on an object with no command running may become a drag.
 void App::armObjectDrag(ViewPanel& v, int index, double mx, double my, std::uint32_t pw, std::uint32_t ph) {
-  auto hit = v.vr->pick(doc_, v.cam, int(mx), int(my), 5);
+  auto hit = v.vr->pick(doc_, v.cam, int(mx), int(my), int(5 * uiPx()));
   if (!hit) return;
   auto o = doc_.get(hit.id);
   if (!o || !selectable(*o)) return;
@@ -309,6 +311,7 @@ void App::armObjectDrag(ViewPanel& v, int index, double mx, double my, std::uint
   // Take hold of an object snap if one is under the cursor, else of the object itself.
   SnapSettings s = snaps_;
   s.osnap = snaps_.osnap != altDown();
+  s.radiusPx = snaps_.radiusPx * uiPx();
   SnapResult r;
   if (s.osnap) r = snap(doc_, cache_, v.cam, mx, my, pw, ph, s);
   if (!r.snapped) {
@@ -455,7 +458,7 @@ void App::drawSubObjects(const ViewPanel& v, ImDrawList* dl, ImVec2 p0, float sc
         if (int(m.segmentEdge[k]) != refEdge(*it)) continue;
         ImVec2 a, b;
         if (proj(&m.edgePoints[6 * k], a) && proj(&m.edgePoints[6 * k + 3], b))
-          dl->AddLine(a, b, IM_COL32(255, 200, 0, 255), 4.0f);
+          dl->AddLine(a, b, IM_COL32(255, 200, 0, 255), 4.0f * uiPx());
       }
     }
     ++it;

@@ -35,6 +35,9 @@ class ScriptHost;
 
 namespace ak::app {
 
+// Screen sizes below are for a 100% display; on a 200% one (a Surface) they double.
+inline float uiPx() { return ImGui::GetFontSize() / 15.0f; }
+
 struct ViewPanel {
   std::string title;
   render::Camera cam;
