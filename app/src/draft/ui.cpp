@@ -132,7 +132,10 @@ void DraftUi::run(const std::string& line) {
   ses().cursor = cursor_;
   ahead_.clear();
   const auto star = line.find(" *");
-  ses().script(line.substr(0, star));
+  const std::string now = line.substr(0, star);
+  const auto gap = now.find(' ');
+  ses().script(now.substr(0, gap));
+  if (gap != std::string::npos && ses().busy()) ses().script(now.substr(gap + 1));   // options only while the command runs
   if (star != std::string::npos) {
     std::istringstream rest(line.substr(star + 1));
     for (std::string w; rest >> w;) ahead_.push_back(w);
