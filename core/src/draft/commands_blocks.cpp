@@ -216,7 +216,8 @@ Task<> cmdRefedit(Session& s) {
 Task<> cmdRefset(Session& s) {
   if (s.str["refedit"].empty()) throw Fail("No block is open for editing.");
   Reply k = co_await s.askKey("Transfer objects between the working set and the drawing", {"Add", "Remove"}, "Add");
-  for (Id i : co_await s.select()) { Entity e = *s.db.get(i); e.group = k.key("Add") ? "*refedit" : ""; s.db.set(i, e); }
+  const auto found8 = co_await s.select();   // apart from the loop: GCC drops it otherwise
+  for (Id i : found8) { Entity e = *s.db.get(i); e.group = k.key("Add") ? "*refedit" : ""; s.db.set(i, e); }
 }
 Task<> cmdRefclose(Session& s) {
   const std::string name = s.str["refedit"];
@@ -276,7 +277,8 @@ Task<> cmdBcount(Session& s) {
   for (auto& [k, c] : n) s.print(k + " ....... " + std::to_string(c));
 }
 Task<> cmdBurst(Session& s) {
-  for (Id i : co_await s.select()) {
+  const auto found9 = co_await s.select();   // apart from the loop: GCC drops it otherwise
+  for (Id i : found9) {
     const Entity e = *s.db.get(i);
     if (e.type != EType::Insert) continue;
     auto parts = expand(e, s.tables());

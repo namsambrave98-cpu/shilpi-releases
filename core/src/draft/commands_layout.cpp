@@ -216,7 +216,19 @@ Task<> cmdCopytolayer(Session& s) {
   if (r.id) to = s.db.get(r.id)->props.layer;
   else if (r.key("Name")) { Reply n = co_await s.askText("Enter layer name"); if (n.kind == Reply::Text && s.tables().layer(n.s)) to = s.tables().layer(n.s)->name; }
   if (to.empty()) throw Fail("No layer chosen.");
-  for (Id i : ids) { Entity e = *s.db.get(i); e.props.layer = to; s.add(e, false); }
+  std::vector<Entity> es;
+  for (Id i : ids) { es.push_back(*s.db.get(i)); es.back().props.layer = to; }
+  Reply a = co_await s.askPoint("Specify base point", {"Displacement", "eXit"}, {}, {}, "eXit");
+  P2 by;
+  if (a.kind == Reply::Point) {
+    P2 o = a.p;
+    Reply b = co_await s.askPoint("Specify second point", {}, o, [es, o](P2 c, Ents& out) { for (auto e : es) { transform(e, Xform::move(c - o)); out.push_back(e); } });
+    if (b.kind == Reply::Point) by = b.p - o;
+  } else if (a.key("Displacement")) {
+    Reply b = co_await s.askPoint("Specify displacement", {}, P2{});
+    if (b.kind == Reply::Point) by = b.p;
+  }
+  for (auto& e : es) { transform(e, Xform::move(by)); s.add(e, false); }
   s.print(std::to_string(ids.size()) + " object(s) copied to layer \"" + to + "\".");
 }
 

@@ -47,10 +47,13 @@ void copyWith(Session& s, const Ids& ids, const Xform& m) {
 
 Task<> cmdErase(Session& s) {
   auto ids = co_await s.select();
-  for (Id i : ids) s.db.erase(i);
+  if (!ids.empty()) s.erased.clear();
+  for (Id i : ids) s.erased.push_back(*s.db.get(i)), s.db.erase(i);
 }
 Task<> cmdOops(Session& s) {
-  s.print("Use U to bring erased objects back.");
+  if (s.erased.empty()) s.print("Nothing has been erased.");
+  for (auto& e : s.erased) s.add(e, false);
+  s.erased.clear();
   co_return;
 }
 
@@ -423,7 +426,8 @@ Task<> trimExtend(Session& s, bool trim) {
     }
     if (r.key("Project")) { s.print("2D drawings always use the drawing plane."); continue; }
     if (r.key("eRase")) {
-      for (Id i : co_await s.select("Select objects to erase or <exit>", false)) s.db.erase(i);
+      const auto found2 = co_await s.select("Select objects to erase or <exit>", false);   // apart from the loop: GCC drops it otherwise
+      for (Id i : found2) s.db.erase(i);
       continue;
     }
     if (r.key("Fence")) {
@@ -711,7 +715,8 @@ Task<> cmdJoin(Session& s) {
         co_return;
       }
     }
-    for (Id i : co_await s.select("Select objects to join to source", false)) if (i != ids[0]) ids.push_back(i);
+    const auto found3 = co_await s.select("Select objects to join to source", false);   // apart from the loop: GCC drops it otherwise
+    for (Id i : found3) if (i != ids[0]) ids.push_back(i);
   }
   Ents in;
   Ids src;
@@ -1186,7 +1191,8 @@ Task<> cmdAlign(Session& s) {
 }
 
 Task<> cmdReverse(Session& s) {
-  for (Id i : co_await s.select("Select a line, polyline or spline to reverse direction")) s.db.set(i, reversed(*s.db.get(i)));
+  const auto found4 = co_await s.select("Select a line, polyline or spline to reverse direction");   // apart from the loop: GCC drops it otherwise
+  for (Id i : found4) s.db.set(i, reversed(*s.db.get(i)));
 }
 
 Task<> cmdMatchprop(Session& s) {
@@ -1319,7 +1325,8 @@ Task<> cmdChprop(Session& s) {
   }
 }
 Task<> cmdSetbylayer(Session& s) {
-  for (Id i : co_await s.select()) {
+  const auto found5 = co_await s.select();   // apart from the loop: GCC drops it otherwise
+  for (Id i : found5) {
     Entity e = *s.db.get(i);
     e.props.color = kByLayer;
     e.props.trueColor.reset();

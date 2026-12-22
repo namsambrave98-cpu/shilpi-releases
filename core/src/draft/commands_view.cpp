@@ -112,7 +112,8 @@ Task<> cmdQselect(Session& s) {
   s.selection = k;
 }
 Task<> cmdHide(Session& s) {
-  for (Id i : co_await s.select()) s.db.hidden.insert(i);
+  const auto found1 = co_await s.select();   // apart from the loop: GCC drops it otherwise
+  for (Id i : found1) s.db.hidden.insert(i);
 }
 Task<> cmdIsolate(Session& s) {
   auto ids = co_await s.select();

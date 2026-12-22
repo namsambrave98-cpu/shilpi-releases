@@ -600,7 +600,8 @@ Task<> cmdDimstyleLine(Session& s) {
     co_return;
   }
   if (k.key("Apply")) {
-    for (Id i : co_await s.select()) { Entity e = *s.db.get(i); if (e.type == EType::Dimension || e.type == EType::Leader) e.style = t.dimStyle, s.db.set(i, e); }
+    const auto found6 = co_await s.select();   // apart from the loop: GCC drops it otherwise
+    for (Id i : found6) { Entity e = *s.db.get(i); if (e.type == EType::Dimension || e.type == EType::Leader) e.style = t.dimStyle, s.db.set(i, e); }
     co_return;
   }
   Reply n = co_await s.askText("Enter name for dimension style");
@@ -628,7 +629,8 @@ Task<> cmdDimedit(Session& s) {
   Reply k = co_await s.askKey("Enter type of dimension editing", {"Home", "New"}, "Home");
   std::string t;
   if (k.key("New")) { Reply n = co_await s.askText("Enter dimension text", "<>"); t = n.kind == Reply::Text ? n.s : ""; }
-  for (Id i : co_await s.select()) {
+  const auto found7 = co_await s.select();   // apart from the loop: GCC drops it otherwise
+  for (Id i : found7) {
     Entity e = *s.db.get(i);
     if (e.type != EType::Dimension) continue;
     if (k.key("New")) e.text = t == "<>" ? "" : t;

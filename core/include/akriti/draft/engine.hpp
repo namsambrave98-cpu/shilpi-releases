@@ -206,6 +206,7 @@ class Session {
   Id add(Entity e, bool currentProps = true);
   void ui(UiRequest r) { requests.push_back(std::move(r)); }
   std::vector<UiRequest> requests;          // the app empties this
+  std::vector<Entity> erased;               // by the last ERASE, for OOPS
   Clipboard outbox;                         // what WBLOCK is about to write
   static Clipboard& clipboard();            // shared by every open drawing
   std::map<std::string, double> num;        // remembered values: fillet radius, offset distance ...

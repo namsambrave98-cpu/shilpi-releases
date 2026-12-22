@@ -579,3 +579,208 @@ TEST_CASE("draft extras: walls, sums, numbering, hatch editing, break lines") {
   s.script("BREAKLINE 0,200 100,200");
   CHECK(d.get(d.order().back())->v.size() == 6);
 }
+
+TEST_CASE("draft: the rest of the everyday commands do what they say") {
+  auto fresh = [](std::function<void(MemDb&, Session&, std::string&)> f) {
+    MemDb d;
+    std::string log;
+    Session s(d, [&](const std::string& m) { log += m + "\n"; });
+    s.pickRadius = 0.5;
+    f(d, s, log);
+    CHECK_MESSAGE(!s.busy(), s.prompt());
+  };
+  auto count = [](const MemDb& d, EType t) { int n = 0; for (Id i : d.order()) n += d.get(i)->type == t; return n; };
+  auto first = [](const MemDb& d, EType t) { for (Id i : d.order()) if (d.get(i)->type == t) return *d.get(i); return Entity{}; };
+
+  SUBCASE("layers") {
+    fresh([&](MemDb& d, Session& s, std::string&) {
+      s.script("-LA M walls;;");
+      s.script("L 0,0 10,0 ;");
+      s.script("-LA M doors;;");
+      s.script("L 0,5 10,5 ;");
+      s.script("LAYFRZ 5,0 ;");
+      CHECK(d.tables().layer("walls")->frozen);
+      s.script("LAYTHW");
+      CHECK(!d.tables().layer("walls")->frozen);
+      s.script("LAYLCK 5,0");
+      CHECK(d.tables().layer("walls")->locked);
+      s.script("LAYULK 5,0");
+      CHECK(!d.tables().layer("walls")->locked);
+      s.script("LAYISO 5,0 ;");
+      CHECK(d.visible(d.order()[0]));
+      CHECK(!d.editable(d.order()[1]));
+      s.script("LAYUNISO");
+      CHECK(d.editable(d.order()[1]));
+      s.script("LAYMCH 5,0 ;5,5");
+      CHECK(d.get(d.order()[0])->props.layer == "doors");
+      s.script("-LA M new;;");
+      s.script("LAYCUR 5,0 ;");
+      CHECK(d.get(d.order()[0])->props.layer == "new");
+      s.script("COPYTOLAYER 5,0 ;5,5 0,0 0,20");
+      CHECK(d.order().size() == 3);
+      CHECK(d.get(d.order()[2])->props.layer == "doors");
+      s.script("-LA S 0;;");
+      s.script("LAYMRG 5,0 5,5 Y");
+      CHECK(!d.tables().layer("new"));
+      s.script("LAYDEL 5,5 Y");
+      CHECK(!d.tables().layer("doors"));
+      CHECK(d.order().empty());
+    });
+  }
+  SUBCASE("arrays") {
+    fresh([&](MemDb& d, Session& s, std::string&) {
+      s.script("REC 0,0 1,1");
+      s.script("ARRAYRECT L ;COU 4 3 S 5 6 X");
+      CHECK(d.order().size() == 12);
+      Box2 b;
+      for (Id i : d.order()) b.add(d.box(i));
+      CHECK(dist(b.hi, {16, 13}) < 1e-9);
+    });
+    fresh([&](MemDb& d, Session& s, std::string&) {
+      s.script("C 10,0 1");
+      s.script("ARRAYPOLAR L ;0,0 I 6 X");
+      REQUIRE(d.order().size() == 6);
+      for (Id i : d.order()) CHECK(std::fabs(d.get(i)->p().len() - 10) < 1e-9);
+    });
+    fresh([&](MemDb& d, Session& s, std::string&) {
+      s.script("L 0,0 100,0 ;");
+      s.script("C 0,0 1");
+      s.script("ARRAYPATH L ;50,0 M D I 5 X");
+      CHECK(count(d, EType::Circle) == 5);
+    });
+  }
+  SUBCASE("dimensions") {
+    fresh([&](MemDb& d, Session& s, std::string&) {
+      s.script("DOR 10,20 10,40");
+      CHECK(first(d, EType::Dimension).dim == "Ordinate");
+      CHECK(measured(first(d, EType::Dimension)) == doctest::Approx(10));
+    });
+    fresh([&](MemDb& d, Session& s, std::string&) {
+      for (auto* l : {"DLI 0,0 10,0 5,10", "DLI 0,0 20,0 5,11", "DLI 0,0 30,0 5,13"}) s.script(l);
+      s.script("DIMSPACE");
+      s.pick(d.order()[0], {5, 10});
+      s.pick(d.order()[1], {5, 11});
+      s.pick(d.order()[2], {5, 13});
+      s.script(";8");
+      CHECK(std::fabs(d.get(d.order()[1])->p(2).y - 18) < 1e-9);
+      CHECK(std::fabs(d.get(d.order()[2])->p(2).y - 26) < 1e-9);
+      s.script("DIMTEDIT");
+      s.pick(d.order()[0], {5, 10});
+      s.script("9,12");
+      CHECK(d.get(d.order()[0])->v.size() == 4);
+      s.script("DIMEDIT N");
+      s.text("<> mm");
+      s.pick(d.order()[0], {5, 10});
+      s.enter();
+      CHECK(dimensionText(*d.get(d.order()[0]), d.tables()) == "10 mm");
+    });
+    fresh([&](MemDb& d, Session& s, std::string&) {
+      s.script("C 0,0 10");
+      s.script("DIMCENTER 10,0");
+      CHECK(count(d, EType::Line) >= 2);
+      s.script("L 100,0 200,0 ;");
+      s.script("L 100,20 200,20 ;");
+      s.script("CENTERLINE 150,0 150,20");
+      CHECK(std::fabs(d.get(d.order().back())->p().y - 10) < 1e-9);
+      s.script("MLD 0,50 20,60 ;");
+      s.text("steel");
+      if (s.busy()) s.enter();
+      CHECK(first(d, EType::Leader).text == "steel");
+    });
+  }
+  SUBCASE("blocks") {
+    fresh([&](MemDb& d, Session& s, std::string&) {
+      s.script("REC 0,0 2,2");
+      s.script("C 1,1 0.5");
+      s.script("ATT NO;Number;7; 0,3 1 0");
+      s.script("B desk;0,0 ALL ; D");
+      s.script("I desk;10,10 1 ; 0 42;");
+      REQUIRE(first(d, EType::Insert).attribs.size() == 1);
+      CHECK(first(d, EType::Insert).attribs[0].value == "42");
+      s.script("NCOPY 12,11 0,0 0,20");
+      CHECK(count(d, EType::Polyline) == 1);
+      s.script("BURST 10,11 ;");
+      CHECK(count(d, EType::Insert) == 0);
+      CHECK(first(d, EType::Text).text == "42");
+      CHECK(count(d, EType::Circle) == 1);
+    });
+  }
+  SUBCASE("tidying") {
+    fresh([&](MemDb& d, Session& s, std::string& log) {
+      s.script("PL 0,0 10,0 20,5 ;");
+      s.script("REVERSE 5,0 ;");
+      CHECK(d.get(d.order()[0])->p() == P2{20, 5});
+      s.script("COLOR 1");
+      s.script("L 0,20 10,20 ;");
+      CHECK(d.get(d.order()[1])->props.color == 1);
+      s.script("SETBYLAYER 5,20 ;");
+      CHECK(d.get(d.order()[1])->props.color == kByLayer);
+      s.script("E 5,20 ;");
+      CHECK(d.order().size() == 1);
+      s.script("OOPS");
+      CHECK(d.order().size() == 2);
+      s.script("DT 0,40 5 0 door one;;");
+      s.script("FIND");
+      s.text("door");
+      s.text("window");
+      CHECK(first(d, EType::Text).text == "window one");
+      s.script("RENAME LA 0;x;");
+      CHECK(d.tables().layer("0"));
+      s.script("LTSCALE 5");
+      CHECK(d.tables().ltscale == 5);
+      s.script("ID 3,4");
+      CHECK(log.find("3") != std::string::npos);
+      s.script("WIPEOUT 50,0 60,0 60,10 ;");
+      CHECK(count(d, EType::Wipeout) == 1);
+      s.script("RAY 0,0 1,1 ;");
+      CHECK(count(d, EType::Ray) == 1);
+      s.script("PO 3,3 ;");
+      CHECK(count(d, EType::Point) == 1);
+      s.script("HIDEOBJECTS 5,20 ;");
+      CHECK(d.hidden.size() == 1);
+      s.script("UNISOLATEOBJECTS");
+      CHECK(d.hidden.empty());
+      s.selection.clear();
+      s.script("SELECTALL");
+      CHECK(s.selection.size() == d.order().size());
+      s.selection.clear();
+      s.script("L 200,0 210,0 ;");
+      s.script("L 210,0 210,10 ;");
+      s.script("FASTSEL 205,0");
+      CHECK(s.selection.size() == 2);
+      s.selection.clear();
+      s.script("SELECTSIMILAR 205,0 ;");
+      CHECK(s.selection.size() == 3);
+      s.selection.clear();
+      s.script("COPYBASE 200,0 205,0 ;");
+      s.script("PASTECLIP 300,0");
+      CHECK(d.get(d.order().back())->p() == P2{300, 0});
+      s.script("PASTEORIG");
+      CHECK(d.get(d.order().back())->p() == P2{200, 0});
+      s.script("CUTCLIP 305,0 ;");
+      log.clear();
+      s.script("MEASUREGEOM D 0,0 3,4 X");
+      CHECK(log.find("5") != std::string::npos);
+    });
+  }
+  SUBCASE("sheets") {
+    fresh([&](MemDb& d, Session& s, std::string&) {
+      s.script("LAYOUT N plan;");
+      REQUIRE(d.tables().layouts.size() == 1);
+      d.space = "plan";
+      s.script("MVIEW 10,10 200,150");
+      Id v = d.order().back();
+      s.script("VPSCALE 1:50;");
+      CHECK(d.get(v)->patternScale == doctest::Approx(0.02));
+      P2 was = d.get(v)->p(1);
+      s.script("VPVIEW 50,50 60,50");
+      CHECK(dist(d.get(v)->p(1), was) > 1);
+      s.script("LAYOUT C plan;second;");
+      CHECK(d.tables().layouts.size() == 2);
+      CHECK(d.orderOf("second").size() == 1);
+      d.space = "";
+      s.script("LAYOUT D second;");
+      CHECK(d.tables().layouts.size() == 1);
+    });
+  }
+}
