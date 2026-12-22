@@ -3,6 +3,7 @@
 // later be replaced (for example by Qt 6 or a touch UI) without touching geometry.
 #pragma once
 
+#include "draft/ui.hpp"
 #include "node_editor.hpp"
 #include "snaps.hpp"
 
@@ -133,6 +134,7 @@ class App {
   int activeView_ = 3;
   int maximized_ = -1;
   Persona persona_ = Persona::Model;
+  std::unique_ptr<DraftUi> draft_;           // the 2D drafting screen, draft/ui.hpp
   SnapSettings snaps_;
   SnapResult hoverSnap_;
   bool hoverValid_ = false;

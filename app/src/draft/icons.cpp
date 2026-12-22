@@ -163,7 +163,7 @@ void drawIcon(ImDrawList* dl, const char* name, ImVec2 o, float size, ImU32 ink,
   auto P = [&](float x, float y) { return ImVec2(o.x + x * k, o.y + y * k); };
   auto path = [&](std::vector<ImVec2> p, bool closed) {
     if (closed && !p.empty()) p.push_back(p.front());
-    if (!dash) { dl->AddPolyline(p.data(), int(p.size()), col, 0, th); return; }
+    if (!dash) { dl->AddPolyline(p.data(), int(p.size()), col, th); return; }
     for (std::size_t i = 0; i + 1 < p.size(); ++i) {
       float dx = p[i + 1].x - p[i].x, dy = p[i + 1].y - p[i].y, L = std::sqrt(dx * dx + dy * dy), st = 5 * k;
       for (float t = 0; t < L; t += st) { float e = std::min(t + st * 0.55f, L); dl->AddLine({p[i].x + dx * t / L, p[i].y + dy * t / L}, {p[i].x + dx * e / L, p[i].y + dy * e / L}, col, th); }

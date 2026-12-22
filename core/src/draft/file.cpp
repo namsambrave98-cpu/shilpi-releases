@@ -1,0 +1,479 @@
+#include <akriti/draft/file.hpp>
+
+#include <akriti/draft/dims.hpp>
+#include <akriti/draft/display.hpp>
+
+#define STB_IMAGE_WRITE_STATIC
+#define STB_IMAGE_WRITE_IMPLEMENTATION
+#if defined(__GNUC__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wunused-function"
+#pragma GCC diagnostic ignored "-Wmissing-field-initializers"
+#endif
+#include <stb_image_write.h>
+#if defined(__GNUC__)
+#pragma GCC diagnostic pop
+#endif
+
+#include <algorithm>
+#include <charconv>
+#include <cstring>
+
+namespace ak::draft {
+
+namespace {
+// Tabs separate fields, so tabs, line ends and backslashes inside text are written \t \n \\.
+std::string esc(const std::string& s) {
+  std::string o;
+  o.reserve(s.size());
+  for (char c : s) {
+    if (c == '\\') o += "\\\\";
+    else if (c == '\t') o += "\\t";
+    else if (c == '\n') o += "\\n";
+    else if (c != '\r') o += c;
+  }
+  return o;
+}
+std::string unesc(std::string_view s) {
+  std::string o;
+  o.reserve(s.size());
+  for (std::size_t i = 0; i < s.size(); ++i) {
+    if (s[i] == '\\' && i + 1 < s.size()) { char c = s[++i]; o += c == 't' ? '\t' : c == 'n' ? '\n' : c; }
+    else o += s[i];
+  }
+  return o;
+}
+void put(std::string& o, double v) {
+  char b[40];
+  auto r = std::to_chars(b, b + sizeof b, v == 0 ? 0.0 : v);
+  o.append(b, r.ptr);
+}
+double num(std::string_view s) {
+  double v = 0;
+  if (!s.empty() && s[0] == '+') s.remove_prefix(1);
+  std::from_chars(s.data(), s.data() + s.size(), v);
+  return std::isfinite(v) ? v : 0;
+}
+int whole(std::string_view s) { double v = num(s); return std::fabs(v) < 2e9 ? int(v) : 0; }
+std::vector<std::string_view> split(std::string_view s, char c) {
+  std::vector<std::string_view> o;
+  for (std::size_t a = 0;;) {
+    std::size_t e = s.find(c, a);
+    o.push_back(s.substr(a, e == std::string_view::npos ? std::string_view::npos : e - a));
+    if (e == std::string_view::npos) return o;
+    a = e + 1;
+  }
+}
+std::string color(const std::optional<std::uint32_t>& c) { return c ? std::to_string(*c) : "-"; }
+
+struct Row {
+  std::string& o;
+  explicit Row(std::string& out, const char* tag) : o(out) { o += tag; }
+  Row& operator<<(double v) { o += '\t'; put(o, v); return *this; }
+  Row& operator<<(int v) { o += '\t'; o += std::to_string(v); return *this; }
+  Row& operator<<(bool v) { o += v ? "\t1" : "\t0"; return *this; }
+  Row& operator<<(const std::string& s) { o += '\t'; o += esc(s); return *this; }
+  ~Row() { o += '\n'; }
+};
+
+void vertices(std::string& o, const std::vector<Vertex>& v) {
+  bool first = true;
+  for (auto& q : v) {
+    if (!first) o += ';';
+    first = false;
+    put(o, q.p.x); o += ','; put(o, q.p.y);
+    if (q.bulge != 0 || q.w0 != 0 || q.w1 != 0) { o += ','; put(o, q.bulge); }
+    if (q.w0 != 0 || q.w1 != 0) { o += ','; put(o, q.w0); o += ','; put(o, q.w1); }
+  }
+}
+std::vector<Vertex> vertices(std::string_view s) {
+  std::vector<Vertex> v;
+  if (s.empty()) return v;
+  for (auto q : split(s, ';')) {
+    auto n = split(q, ',');
+    Vertex k;
+    if (n.size() > 1) k.p = {num(n[0]), num(n[1])};
+    if (n.size() > 2) k.bulge = num(n[2]);
+    if (n.size() > 4) k.w0 = num(n[3]), k.w1 = num(n[4]);
+    v.push_back(k);
+  }
+  return v;
+}
+void numbers(std::string& o, const std::vector<double>& v) { for (std::size_t i = 0; i < v.size(); ++i) { if (i) o += ','; put(o, v[i]); } }
+std::vector<double> numbers(std::string_view s) {
+  std::vector<double> v;
+  if (!s.empty()) for (auto q : split(s, ',')) v.push_back(num(q));
+  return v;
+}
+
+bool formatted(EType t) { return t == EType::Text || t == EType::MText || t == EType::Dimension || t == EType::Leader; }
+
+void write(std::string& o, const Entity& e, const std::string& picture = "") {
+  static const Entity d;
+  o += "E\t";
+  o += typeName(e.type);
+  auto S = [&](const char* k, const std::string& v, const std::string& def) { if (v != def) { o += '\t'; o += k; o += '='; o += esc(v); } };
+  auto N = [&](const char* k, double v, double def) { if (v != def) { o += '\t'; o += k; o += '='; put(o, v); } };
+  auto I = [&](const char* k, int v, int def) { if (v != def) { o += '\t'; o += k; o += '='; o += std::to_string(v); } };
+  S("h", e.handle, ""); S("sp", e.space, ""); S("la", e.props.layer, "0"); I("co", e.props.color, kByLayer);
+  if (e.props.trueColor) { o += "\ttc="; o += std::to_string(*e.props.trueColor); }
+  S("lt", e.props.linetype, "ByLayer"); N("ls", e.props.ltscale, 1); I("lw", e.props.lineweight, kLwByLayer);
+  o += "\tv=";
+  vertices(o, e.v);
+  I("cl", e.closed, 0); N("r", e.radius, 0); N("a0", e.a0, d.a0); N("a1", e.a1, d.a1);
+  if (!(e.major == d.major)) { o += "\tmj="; put(o, e.major.x); o += ','; put(o, e.major.y); }
+  N("ra", e.ratio, 1); I("dg", e.degree, 3);
+  if (!e.knots.empty()) o += "\tkn=", numbers(o, e.knots);
+  if (!e.weights.empty()) o += "\two=", numbers(o, e.weights);
+  if (!e.fit.empty()) { o += "\tft="; std::vector<Vertex> f; for (P2 p : e.fit) f.push_back({p}); vertices(o, f); }
+  if (formatted(e.type)) {
+    // Text goes out with its formatting codes; the plain words only when the codes cannot give them.
+    const bool multi = e.type != EType::Text;
+    const std::string raw = !e.raw.empty() && plainText(e.raw, multi) == e.text ? e.raw : rawText(e.text, multi);
+    S("rw", raw, "");
+    if (plainText(raw, multi) != e.text) S("tx", e.text, "");
+  } else S("tx", e.text, "");
+ S("st", e.style, "Standard"); N("ht", e.height, d.height); N("ro", e.rotation, 0); N("wf", e.widthFactor, 1); N("bw", e.boxWidth, 0); I("at", e.attach, 1);
+  S("pt", e.pattern, "SOLID"); N("ps", e.patternScale, 1); N("pa", e.patternAngle, 0);
+  for (auto& l : e.loops) { o += "\tlo="; vertices(o, l); }
+  for (auto& l : e.patternLines) {
+    o += "\tpl=";
+    std::vector<double> n{l.angle, l.origin.x, l.origin.y, l.step.x, l.step.y};
+    n.insert(n.end(), l.dashes.begin(), l.dashes.end());
+    numbers(o, n);
+  }
+  S("bl", picture.empty() ? e.block : picture, ""); N("sx", e.sx, 1); N("sy", e.sy, 1); S("dm", e.dim, ""); S("gr", e.group, "");
+  o += '\n';
+  for (auto& a : e.attribs) Row(o, "A") << a.tag << a.value << a.pos.x << a.pos.y << a.height << a.rotation;
+}
+
+std::optional<Entity> read(const std::vector<std::string_view>& f) {
+  if (f.size() < 2) return {};
+  auto t = typeFromName(std::string(f[1]));
+  if (!t) return {};
+  Entity e;
+  e.type = *t;
+  for (std::size_t i = 2; i < f.size(); ++i) {
+    auto q = f[i].find('=');
+    if (q == std::string_view::npos || q == 0 || q > 2) continue;
+    auto k = f[i].substr(0, q), v = f[i].substr(q + 1);
+    auto is = [&](const char* n) { return k == n; };
+    if (is("v")) e.v = vertices(v);
+    else if (is("la")) e.props.layer = unesc(v);
+    else if (is("co")) e.props.color = std::clamp(whole(v), 0, 256);
+    else if (is("tc")) e.props.trueColor = std::uint32_t(num(v)) & 0xFFFFFF;
+    else if (is("lt")) e.props.linetype = unesc(v);
+    else if (is("ls")) e.props.ltscale = num(v) > 0 ? num(v) : 1;
+    else if (is("lw")) e.props.lineweight = whole(v);
+    else if (is("h")) e.handle = unesc(v);
+    else if (is("sp")) e.space = unesc(v);
+    else if (is("cl")) e.closed = whole(v) != 0;
+    else if (is("r")) e.radius = num(v);
+    else if (is("a0")) e.a0 = num(v);
+    else if (is("a1")) e.a1 = num(v);
+    else if (is("mj")) { auto n = numbers(v); if (n.size() > 1) e.major = {n[0], n[1]}; }
+    else if (is("ra")) e.ratio = num(v);
+    else if (is("dg")) e.degree = std::clamp(whole(v), 1, 25);
+    else if (is("kn")) e.knots = numbers(v);
+    else if (is("wo")) e.weights = numbers(v);
+    else if (is("ft")) { for (auto& p : vertices(v)) e.fit.push_back(p.p); }
+    else if (is("tx")) e.text = unesc(v);
+    else if (is("rw")) e.raw = unesc(v);
+    else if (is("st")) e.style = unesc(v);
+    else if (is("ht")) e.height = num(v);
+    else if (is("ro")) e.rotation = num(v);
+    else if (is("wf")) e.widthFactor = num(v) > 0 ? num(v) : 1;
+    else if (is("bw")) e.boxWidth = num(v);
+    else if (is("at")) e.attach = std::clamp(whole(v), 0, 9);
+    else if (is("pt")) e.pattern = unesc(v);
+    else if (is("ps")) e.patternScale = num(v);
+    else if (is("pa")) e.patternAngle = num(v);
+    else if (is("lo")) e.loops.push_back(vertices(v));
+    else if (is("pl")) {
+      auto n = numbers(v);
+      if (n.size() < 5) continue;
+      HatchLine l{n[0], {n[1], n[2]}, {n[3], n[4]}, {}};
+      l.dashes.assign(n.begin() + 5, n.end());
+      e.patternLines.push_back(l);
+    } else if (is("bl")) e.block = unesc(v);
+    else if (is("sx")) e.sx = num(v);
+    else if (is("sy")) e.sy = num(v);
+    else if (is("dm")) e.dim = unesc(v);
+    else if (is("gr")) e.group = unesc(v);
+  }
+  if (formatted(e.type) && !e.raw.empty()) {
+    const bool multi = e.type != EType::Text;
+    if (e.text.empty()) e.text = plainText(e.raw, multi);
+    if (rawText(e.text, multi) == e.raw) e.raw.clear();     // no formatting in it
+  }
+  // Refuse what cannot be drawn, so nothing later has to check.
+  const std::size_t need = e.type == EType::Line || e.type == EType::XLine || e.type == EType::Ray || e.type == EType::Polyline || e.type == EType::Leader || e.type == EType::Viewport ? 2
+                           : e.type == EType::Solid || e.type == EType::Wipeout || e.type == EType::Dimension ? 3 : e.type == EType::Hatch ? 0 : 1;
+  if (e.v.size() < need && !(e.type == EType::Spline && e.fit.size() > 1)) return {};
+  if ((e.type == EType::Circle || e.type == EType::Arc) && !(e.radius > 0)) return {};
+  if (e.type == EType::Ellipse && (!(e.ratio > 0) || e.major.len() <= 0)) return {};
+  if (e.type == EType::Hatch && e.loops.empty()) return {};
+  if (e.type == EType::Spline && !e.v.empty() && e.knots.size() != e.v.size() + std::size_t(e.degree) + 1) return {};
+  if (!e.weights.empty() && e.weights.size() != e.v.size()) e.weights.clear();
+  if (e.type == EType::Spline && e.v.empty()) { auto s = splineThrough(e.fit, e.closed); s.props = e.props; s.handle = e.handle; s.space = e.space; return s; }
+  return e;
+}
+}  // namespace
+
+std::string writeDrawing(const MemDb& db, bool pictures) {
+  std::string o = "AKRITI-DRAWING\t1\n";
+  const Tables& t = db.tables();
+  Row(o, "U") << t.lunits << t.luprec << t.aunits << t.auprec << t.insunits << t.ltscale << t.textHeight << t.pointMode << t.pointSize << t.current.layer << t.textStyle << t.dimStyle << t.current.color << color(t.current.trueColor)
+              << t.current.linetype << t.current.lineweight << t.current.ltscale << t.metric;
+  for (auto& l : t.linetypes) { std::string d; numbers(d, l.dashes); Row(o, "T") << l.name << d << l.description; }
+  for (auto& l : t.layers) Row(o, "L") << l.name << l.color << color(l.trueColor) << l.linetype << l.lineweight << l.on << l.frozen << l.locked << l.plot << l.transparency << l.description;
+  for (auto& s : t.textStyles) Row(o, "S") << s.name << s.font << s.height << s.widthFactor << s.oblique;
+  for (auto& s : t.dimStyles) Row(o, "D") << s.name << s.textStyle << s.scale << s.arrow << s.text << s.gap << s.extOffset << s.extBeyond << s.lfac << s.baseline << s.units << s.precision << s.prefix << s.suffix << s.arrowType << s.textAbove << s.textAligned << s.zeroTrail;
+  for (auto& l : t.layouts) Row(o, "P") << l.name << l.width << l.height << l.margin << l.paper << l.plotStyle << l.unit << l.ox << l.oy;
+  // Dimensions with no picture of their own get one, as other programs show exactly that.
+  std::string after;
+  int drawn = 0;
+  auto each = [&](std::string& to, const Entity& e) {
+    if (!pictures || e.type != EType::Dimension || (!e.block.empty() && t.block(e.block))) return write(to, e);
+    const std::string name = "*Dnew" + std::to_string(++drawn);
+    Row(o, "B") << name << 0.0 << 0.0 << "";
+    for (auto& q : drawDimension(e, t)) write(o, q);
+    o += "/B\n";
+    write(to, e, name);
+  };
+  for (auto& [k, b] : t.blocks) {
+    std::string own;
+    for (auto& e : b->entities) each(own, e);
+    Row(o, "B") << b->name << b->base.x << b->base.y << b->description;
+    o += own + "/B\n";
+  }
+  for (Id i : db.orderOf("")) each(after, *db.get(i));
+  for (auto& l : t.layouts) for (Id i : db.orderOf(l.name)) each(after, *db.get(i));
+  return o + after;
+}
+
+bool readDrawing(const std::string& text, MemDb& db, std::string& why) {
+  if (text.rfind("AKRITI-DRAWING\t1", 0) != 0) { why = "This is not an Akriti drawing."; return false; }
+  MemDb out;
+  Tables t;
+  t.layers.clear();
+  t.linetypes.clear();
+  t.textStyles.clear();
+  t.dimStyles.clear();
+  std::vector<Entity> all;
+  std::shared_ptr<BlockDef> block;
+  Entity* last = nullptr;
+  int bad = 0;
+  std::string_view s(text);
+  for (std::size_t a = 0; a < s.size();) {
+    std::size_t e = s.find('\n', a);
+    if (e == std::string_view::npos) e = s.size();
+    auto line = s.substr(a, e - a);
+    a = e + 1;
+    if (!line.empty() && line.back() == '\r') line.remove_suffix(1);
+    if (line.empty()) continue;
+    auto f = split(line, '\t');
+    auto S = [&](std::size_t i) { return i < f.size() ? unesc(f[i]) : std::string(); };
+    auto N = [&](std::size_t i) { return i < f.size() ? num(f[i]) : 0.0; };
+    auto I = [&](std::size_t i) { return i < f.size() ? whole(f[i]) : 0; };
+    auto C = [&](std::size_t i) -> std::optional<std::uint32_t> { if (i >= f.size() || f[i] == "-" || f[i].empty()) return {}; return std::uint32_t(num(f[i])) & 0xFFFFFF; };
+    if (f[0] == "E") {
+      auto q = read(f);
+      last = nullptr;
+      if (!q) { ++bad; continue; }
+      auto& to = block ? block->entities : all;
+      to.push_back(std::move(*q));
+      last = &to.back();
+    } else if (f[0] == "A") {
+      if (last && f.size() > 6) last->attribs.push_back({S(1), S(2), {N(3), N(4)}, std::max(0.0, N(5)), N(6)});
+    } else if (f[0] == "B") {
+      block = std::make_shared<BlockDef>();
+      block->name = S(1);
+      block->base = {N(2), N(3)};
+      block->description = S(4);
+    } else if (f[0] == "/B") {
+      if (block && !block->name.empty()) t.blocks[block->name] = block;
+      block.reset();
+      last = nullptr;
+    } else if (f[0] == "L") {
+      LayerDef l;
+      l.name = S(1); l.color = std::clamp(I(2), 1, 255); l.trueColor = C(3); l.linetype = S(4); l.lineweight = I(5);
+      l.on = I(6); l.frozen = I(7); l.locked = I(8); l.plot = I(9); l.transparency = std::clamp(I(10), 0, 90); l.description = S(11);
+      if (!l.name.empty() && !t.layer(l.name)) t.layers.push_back(l);
+    } else if (f[0] == "T") {
+      LinetypeDef l;
+      l.name = S(1); l.description = S(3);
+      if (f.size() > 2) l.dashes = numbers(f[2]);
+      if (!l.name.empty() && !t.linetype(l.name)) t.linetypes.push_back(l);
+    } else if (f[0] == "S") {
+      TextStyleDef k;
+      k.name = S(1); k.font = S(2); k.height = N(3); k.widthFactor = N(4) > 0 ? N(4) : 1; k.oblique = std::clamp(N(5), -1.48, 1.48);
+      if (!k.name.empty() && !t.textStyleDef(k.name)) t.textStyles.push_back(k);
+    } else if (f[0] == "D") {
+      DimStyleDef k;
+      k.name = S(1); k.textStyle = S(2); k.scale = N(3) > 0 ? N(3) : 1; k.arrow = N(4); k.text = N(5) > 0 ? N(5) : 2.5; k.gap = N(6); k.extOffset = N(7); k.extBeyond = N(8); k.lfac = N(9) != 0 ? N(9) : 1; k.baseline = N(10);
+      k.units = std::clamp(I(11), 1, 6); k.precision = std::clamp(I(12), 0, 8); k.prefix = S(13); k.suffix = S(14); k.arrowType = S(15); k.textAbove = I(16); k.textAligned = I(17); k.zeroTrail = I(18);
+      if (!k.name.empty()) t.dimStyles.push_back(k);
+    } else if (f[0] == "P") {
+      LayoutDef k;
+      k.name = S(1); k.width = N(2) > 1 ? N(2) : 420; k.height = N(3) > 1 ? N(3) : 297; k.margin = N(4); k.paper = S(5); if (f.size() > 6 && !S(6).empty()) k.plotStyle = S(6);
+      if (N(7) > 1e-6) k.unit = N(7);
+      k.ox = N(8);
+      k.oy = N(9);
+      if (!k.name.empty()) t.layouts.push_back(k);
+    } else if (f[0] == "U") {
+      t.lunits = std::clamp(I(1), 1, 6); t.luprec = std::clamp(I(2), 0, 8); t.aunits = std::clamp(I(3), 0, 4); t.auprec = std::clamp(I(4), 0, 8); t.insunits = S(5); t.ltscale = N(6) > 0 ? N(6) : 1; t.textHeight = N(7) > 0 ? N(7) : 2.5;
+      t.pointMode = I(8); t.pointSize = N(9); t.current.layer = S(10); t.textStyle = S(11); t.dimStyle = S(12); t.current.color = f.size() > 13 ? std::clamp(I(13), 0, 256) : int(kByLayer); t.current.trueColor = C(14);
+      if (f.size() > 15) t.current.linetype = S(15);
+      if (f.size() > 16) t.current.lineweight = I(16);
+      if (f.size() > 17 && N(17) > 0) t.current.ltscale = N(17);
+      if (f.size() > 18) t.metric = I(18);
+    }
+  }
+  if (!t.layer("0")) t.layers.insert(t.layers.begin(), LayerDef{});
+  for (auto& l : standardLinetypes(true)) if (!t.linetype(l.name)) t.linetypes.push_back(l);
+  if (t.textStyles.empty()) t.textStyles.push_back({});
+  if (t.dimStyles.empty()) t.dimStyles.push_back({});
+  if (!t.layer(t.current.layer)) t.current.layer = "0";
+  if (!t.textStyleDef(t.textStyle)) t.textStyle = t.textStyles[0].name;
+  bool have = false;
+  for (auto& k : t.dimStyles) have |= sameName(k.name, t.dimStyle);
+  if (!have) t.dimStyle = t.dimStyles[0].name;
+  // Layers that objects name but the file forgot.
+  auto need = [&](const Entity& e) { if (!t.layer(e.props.layer)) { LayerDef l; l.name = e.props.layer; t.layers.push_back(l); } };
+  for (auto& e : all) need(e);
+  for (auto& [n, b] : t.blocks) for (auto& e : b->entities) need(e);
+  out.setTables(std::move(t));
+  for (auto& e : all) {
+    if (!e.space.empty()) { bool known = false; for (auto& l : out.tables().layouts) known |= l.name == e.space; if (!known) continue; }
+    out.space = e.space;
+    out.add(std::move(e));
+  }
+  out.space.clear();
+  db = std::move(out);
+  why = bad ? std::to_string(bad) + " object(s) could not be read." : "";
+  return true;
+}
+
+// ---- PDF ------------------------------------------------------------------------------------------------------------
+namespace {
+struct Page { std::string ops; double w, h; };
+
+Page drawPage(const MemDb& db, const PlotJob& j) {
+  constexpr double kPt = 72 / 25.4;
+  Page pg{"", j.width * kPt, j.height * kPt};
+  std::string& o = pg.ops;
+  auto n = [&](double v) { char b[32]; int k = std::snprintf(b, sizeof b, "%.3f", v); while (k > 1 && b[k - 1] == '0') --k; if (b[k - 1] == '.') --k; o.append(b, std::size_t(k)); o += ' '; };
+  // `mm` paper millimetres per unit, `from` the drawing point at paper point `to`.
+  auto part = [&](const std::string& space, P2 from, P2 to, double mm, const Box2& clip, double unit, const std::vector<std::string>& frozen) {
+    o += "q ";
+    n(clip.lo.x * kPt); n(clip.lo.y * kPt); n((clip.hi.x - clip.lo.x) * kPt); n((clip.hi.y - clip.lo.y) * kPt);
+    o += "re W n 1 J 1 j\n";
+    DisplayOptions d;
+    d.background = 0xFFFFFF;
+    d.pixel = 0.05 / mm;                                  // twentieths of a millimetre
+    d.pixelsPerMm = 20;
+    d.lineweights = j.lineweights;
+    d.plotting = true;
+    d.mono = j.colours == "Monochrome";
+    d.grey = j.colours == "Grey";
+    d.origin = from;
+    d.ltscale = space.empty() && !j.space.empty() ? unit / mm : 1;
+    d.frozen = frozen;
+    Box2 seen;
+    seen.add(from + (clip.lo - to) / mm);
+    seen.add(from + (clip.hi - to) / mm);
+    d.clip = seen;
+    std::uint32_t col = 1;
+    double width = -1;
+    std::vector<Piece> ps;
+    P2 pen{1e300, 0};
+    bool open = false;
+    const double k = mm * kPt;
+    const P2 at = to * kPt;
+    for (Id i : db.orderOf(space)) {
+      const Entity& e = *db.get(i);
+      auto* l = db.tables().layer(e.props.layer);
+      if ((l && (!l->on || l->frozen || !l->plot)) || db.hidden.count(i) || !db.box(i).overlaps(seen)) continue;
+      ps.clear();
+      display(e, db.tables(), d, ps);
+      for (auto& p : ps) {
+        if ((p.rgba & 0xFFFFFF) != col) {
+          if (open) o += "S\n", open = false;
+          col = p.rgba & 0xFFFFFF;
+          for (const char* op : {"RG ", "rg\n"}) { n((col & 255) / 255.0); n((col >> 8 & 255) / 255.0); n((col >> 16 & 255) / 255.0); o += op; }
+        }
+        if (p.width > 0) {
+          double w = j.lineweights ? std::max(0.05, double(p.width) / 20) : 0.13;
+          if (w != width) { if (open) o += "S\n", open = false; width = w; n(w * kPt); o += "w\n"; }
+          P2 a{at.x + p.x0 * k, at.y + p.y0 * k}, b{at.x + p.x1 * k, at.y + p.y1 * k};
+          if (!open || dist(a, pen) > 1e-3) { n(a.x); n(a.y); o += "m "; }
+          n(b.x); n(b.y);
+          o += "l\n";
+          pen = b;
+          open = true;
+        } else {
+          if (open) o += "S\n", open = false;
+          n(at.x + p.x0 * k); n(at.y + p.y0 * k); o += "m ";
+          n(at.x + p.x1 * k); n(at.y + p.y1 * k); o += "l ";
+          n(at.x + p.x2 * k); n(at.y + p.y2 * k); o += "l ";
+          n(at.x + p.x3 * k); n(at.y + p.y3 * k); o += "l f\n";
+        }
+      }
+    }
+    if (open) o += "S\n";
+    o += "Q\n";
+  };
+  if (!j.space.empty()) {
+    for (Id i : db.orderOf(j.space)) {
+      const Entity& e = *db.get(i);
+      if (e.type != EType::Viewport || e.v.size() < 2 || !(e.patternScale > 0) || !db.visible(i)) continue;
+      P2 h = P2{e.sx / 2, e.sy / 2} * j.unit, c = (e.p() - P2{j.ox, j.oy}) * j.unit;
+      part("", e.p(1), c, e.patternScale * j.unit, {c - h, c + h}, j.unit, frozenIn(e));
+    }
+    part(j.space, {j.ox, j.oy}, {0, 0}, j.unit, {{0, 0}, {j.width, j.height}}, j.unit, {});
+    return pg;
+  }
+  Box2 paper{{j.margin, j.margin}, {j.width - j.margin, j.height - j.margin}};
+  Box2 win = j.window;
+  if (!win.valid()) for (Id i : db.orderOf("")) if (auto t = db.get(i)->type; t != EType::XLine && t != EType::Ray && db.visible(i)) win.add(db.box(i));
+  if (!win.valid()) return pg;
+  double w = std::max(win.hi.x - win.lo.x, 1e-9), h = std::max(win.hi.y - win.lo.y, 1e-9);
+  double mm = j.scale > 0 ? j.scale : std::min((paper.hi.x - paper.lo.x) / w, (paper.hi.y - paper.lo.y) / h);
+  P2 to = j.centre ? paper.center() : paper.lo + P2{j.offX, j.offY} + P2{w, h} * (mm / 2);
+  Box2 clip{to - P2{w, h} * (mm / 2), to + P2{w, h} * (mm / 2)};
+  clip.lo = {std::max(clip.lo.x, 0.0), std::max(clip.lo.y, 0.0)};
+  clip.hi = {std::min(clip.hi.x, j.width), std::min(clip.hi.y, j.height)};
+  if (clip.valid()) part("", win.center(), to, mm, clip, 1, {});
+  return pg;
+}
+}  // namespace
+
+std::string plotPdf(const MemDb& db, const PlotJob& j) { return plotPdf(db, std::vector<PlotJob>{j}); }
+std::string plotPdf(const MemDb& db, const std::vector<PlotJob>& jobs) {
+  std::string o = "%PDF-1.4\n%\xE2\xE3\xCF\xD3\n";
+  std::vector<std::size_t> at;
+  auto obj = [&](const std::string& body) { at.push_back(o.size()); o += std::to_string(at.size()) + " 0 obj\n" + body + "\nendobj\n"; };
+  std::string kids;
+  for (std::size_t i = 0; i < jobs.size(); ++i) kids += std::to_string(3 + i * 2) + " 0 R ";
+  obj("<< /Type /Catalog /Pages 2 0 R >>");
+  obj("<< /Type /Pages /Count " + std::to_string(jobs.size()) + " /Kids [ " + kids + "] >>");
+  for (std::size_t i = 0; i < jobs.size(); ++i) {
+    Page p = drawPage(db, jobs[i]);
+    char box[80];
+    std::snprintf(box, sizeof box, "%.2f %.2f", p.w, p.h);
+    obj("<< /Type /Page /Parent 2 0 R /Resources << >> /MediaBox [0 0 " + std::string(box) + "] /Contents " + std::to_string(4 + i * 2) + " 0 R >>");
+    int len = 0;
+    unsigned char* z = p.ops.size() < 1500000000 ? stbi_zlib_compress(reinterpret_cast<unsigned char*>(p.ops.data()), int(p.ops.size()), &len, 6) : nullptr;
+    std::string body = z ? std::string(reinterpret_cast<char*>(z), std::size_t(len)) : p.ops;
+    if (z) STBIW_FREE(z);
+    obj("<< /Length " + std::to_string(body.size()) + (z ? " /Filter /FlateDecode" : "") + " >>\nstream\n" + body + "\nendstream");
+  }
+  std::size_t x = o.size();
+  o += "xref\n0 " + std::to_string(at.size() + 1) + "\n0000000000 65535 f \n";
+  for (auto a : at) { char b[24]; std::snprintf(b, sizeof b, "%010zu 00000 n \n", a); o += b; }
+  o += "trailer\n<< /Size " + std::to_string(at.size() + 1) + " /Root 1 0 R >>\nstartxref\n" + std::to_string(x) + "\n%%EOF\n";
+  return o;
+}
+
+}  // namespace ak::draft

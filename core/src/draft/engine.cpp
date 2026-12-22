@@ -208,6 +208,7 @@ Commands& Commands::instance() {
     registerBlocks(k);
     registerInquiry(k);
     registerView(k);
+    registerLayout(k);
     return k;
   }();
   return c;

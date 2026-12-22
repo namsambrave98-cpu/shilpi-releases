@@ -74,6 +74,11 @@ struct LayoutDef {
   double margin = 5;
   std::string paper = "A3";
   std::string plotStyle = "Colour";     // Colour, Monochrome, Grey
+  double unit = 1;                      // millimetres in one paper unit (25.4 when the sheet is drawn in inches)
+  double ox = 0, oy = 0;                // where the lower left corner of the sheet lies, paper units
+  Box2 sheet(double inset = 0) const {  // the sheet in paper units, less a border in millimetres
+    return {{ox + inset / unit, oy + inset / unit}, {ox + (width - inset) / unit, oy + (height - inset) / unit}};
+  }
   bool operator==(const LayoutDef&) const = default;
 };
 
@@ -91,6 +96,7 @@ struct Tables {
   // Units: how lengths and angles are shown.
   int lunits = 2, luprec = 4, aunits = 0, auprec = 0;
   std::string insunits = "Millimeters";
+  bool metric = false;                                   // which sizes hatch patterns use (MEASUREMENT)
   int pointMode = 0;                                     // how POINT objects show (PDMODE)
   double pointSize = 0;                                  // 0 = 5% of the screen (PDSIZE)
   std::vector<LayoutDef> layouts;
@@ -167,6 +173,7 @@ class MemDb : public Db {
 
   // "" is the model; otherwise a layout's name. New objects go to the current space.
   std::string space;
+  void setHandle(Id id, const std::string& h);          // no change to the drawing itself
   const std::vector<Id>& orderOf(const std::string& sp) const;
   std::uint64_t rev(Id id) const;                       // changes whenever the object does
   std::uint64_t change() const { return change_; }      // changes whenever anything does
@@ -184,6 +191,7 @@ class MemDb : public Db {
     std::shared_ptr<const Tables> t0, t1;
   };
   void put(Id id, Ptr e);
+  void dropPictures(const Tables& was, const Tables& is);
   void note(Id id);
   std::vector<Id>& own(const std::string& sp);
   void compact() const;

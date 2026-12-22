@@ -12,6 +12,9 @@ struct HatchPattern { std::string name, description; std::vector<HatchLine> line
 const std::vector<HatchPattern>& hatchPatterns();
 const HatchPattern* hatchPattern(const std::string& name);
 std::string hatchPatternList();
+// Patterns are defined in inches, as is usual; metric drawings use them 25.4 times larger.
+// Writes the pattern's own lines into the hatch, scaled and turned.
+void setPattern(Entity& hatch, const std::string& name, double scale, double angle, bool metric);
 
 using Loops = std::vector<std::vector<Vertex>>;
 // Closed loops made by joining curves; outer ones first.

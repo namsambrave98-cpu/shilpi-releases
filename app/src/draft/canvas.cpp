@@ -14,36 +14,36 @@ constexpr std::uint32_t kSlots = 256, kStride = 256;
 constexpr std::uint32_t kSamples = 4;
 
 struct Uniform {
-  float move[2], scale, extra;
+  float shift[2], scale, extra;
   float size[2], dash, tint;
   float color[4];
 };
 
 const char* kShader = R"(
-struct U { move : vec2f, scale : f32, extra : f32, size : vec2f, dash : f32, tint : f32, color : vec4f };
+struct U { shift : vec2f, scale : f32, extra : f32, size : vec2f, dash : f32, tint : f32, color : vec4f };
 @group(0) @binding(0) var<uniform> u : U;
 struct V { @builtin(position) pos : vec4f, @location(0) color : vec4f, @location(1) side : vec3f };
 
 @vertex fn vs(@builtin(vertex_index) i : u32, @location(0) a : vec4f, @location(1) b : vec4f, @location(2) color : vec4f, @location(3) width : f32) -> V {
   var o : V;
   o.color = select(color, vec4f(u.color.rgb, u.color.a * color.a), u.tint > 0.5);
-  let p0 = vec2f(a.x, -a.y) * u.scale + u.move;
-  let p1 = vec2f(a.z, -a.w) * u.scale + u.move;
+  let p0 = vec2f(a.x, -a.y) * u.scale + u.shift;
+  let p1 = vec2f(a.z, -a.w) * u.scale + u.shift;
   var q : vec2f;
   if (width > 0.0) {
-    let half = (max(width, 1.0) + u.extra) * 0.5 + 0.5;
+    let hw = (max(width, 1.0) + u.extra) * 0.5 + 0.5;
     var d = p1 - p0;
     let l = length(d);
     if (l > 1e-6) { d = d / l; } else { d = vec2f(1.0, 0.0); }
     let n = vec2f(-d.y, d.x);
     let end = select(0.0, 1.0, i == 1u || i == 2u || i == 4u);
     let across = select(-1.0, 1.0, i == 2u || i == 4u || i == 5u);
-    let round = half - 0.5;
-    q = mix(p0 - d * round * 0.5, p1 + d * round * 0.5, end) + n * across * half;
-    o.side = vec3f(across * half, half, mix(0.0, l, end));
+    let cap = hw - 0.5;
+    q = mix(p0 - d * cap * 0.5, p1 + d * cap * 0.5, end) + n * across * hw;
+    o.side = vec3f(across * hw, hw, mix(0.0, l, end));
   } else {
-    let p2 = vec2f(b.x, -b.y) * u.scale + u.move;
-    let p3 = vec2f(b.z, -b.w) * u.scale + u.move;
+    let p2 = vec2f(b.x, -b.y) * u.scale + u.shift;
+    let p3 = vec2f(b.z, -b.w) * u.scale + u.shift;
     let k = array<vec2f, 6>(p0, p1, p2, p0, p2, p3);
     q = k[i];
     o.side = vec3f(0.0, 9.0, 0.0);
@@ -201,8 +201,8 @@ void Canvas::draw(const Batch& b, const Placement& at, const Ink& ink) {
   if (!b.count || slot_ >= kSlots) return;
   Uniform u{};
   u.scale = float(1 / at.pixel);
-  u.move[0] = float(at.x + (b.origin.x - at.center.x) / at.pixel);
-  u.move[1] = float(at.y - (b.origin.y - at.center.y) / at.pixel);
+  u.shift[0] = float(at.x + (b.origin.x - at.center.x) / at.pixel);
+  u.shift[1] = float(at.y - (b.origin.y - at.center.y) / at.pixel);
   u.size[0] = float(w_);
   u.size[1] = float(h_);
   u.extra = ink.extra;
@@ -254,6 +254,7 @@ void Scene::update(Canvas& c, const MemDb& db, const std::string& space, const P
     opt_.lineweights = s.lineweights;
     opt_.pixelsPerMm = s.pixelsPerMm;
     opt_.ltscale = s.ltscale;
+    opt_.frozen = s.frozen;
     Box2 all;
     for (Id i : order) if (auto ty = db.get(i)->type; ty != EType::XLine && ty != EType::Ray) all.add(db.box(i));
     double span = all.valid() ? std::max(all.hi.x - all.lo.x, all.hi.y - all.lo.y) : 0;

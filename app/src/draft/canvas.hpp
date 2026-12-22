@@ -74,6 +74,7 @@ class Scene {
     bool lineweights = false;
     double pixelsPerMm = 3.8;
     double ltscale = 1;
+    std::vector<std::string> frozen;   // layers off in this view
     bool operator==(const Settings&) const = default;
   };
   // Refreshes what changed. `now`: do not wait for the mouse to rest before redoing the detail.

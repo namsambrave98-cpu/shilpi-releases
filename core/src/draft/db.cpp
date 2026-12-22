@@ -118,7 +118,24 @@ bool parseColor(const std::string& s, int& index, std::optional<std::uint32_t>& 
 std::vector<Entity> expand(const Entity& e, const Tables& t, int depth) {
   std::vector<Entity> out;
   if (depth > 16) return out;
-  if (e.type == EType::Dimension) return drawDimension(e, t);
+  if (e.type == EType::Dimension) {
+    // A dimension from a file is shown with the picture that came with it, until it changes.
+    auto* b = e.block.empty() ? nullptr : t.block(e.block);
+    if (!b || b->entities.empty()) return drawDimension(e, t);
+    for (auto& q : b->entities) {
+      Entity c = q;
+      if (c.props.layer == "0") c.props.layer = e.props.layer;
+      if (sameName(c.props.layer, "Defpoints")) continue;
+      if (c.props.color == kByBlock && !c.props.trueColor) c.props.color = e.props.color, c.props.trueColor = e.props.trueColor;
+      if (sameName(c.props.linetype, "ByBlock")) c.props.linetype = e.props.linetype;
+      if (c.props.lineweight == kLwByBlock) c.props.lineweight = e.props.lineweight;
+      if (c.type == EType::Insert) {
+        auto sub = expand(c, t, depth + 1);
+        out.insert(out.end(), std::make_move_iterator(sub.begin()), std::make_move_iterator(sub.end()));
+      } else out.push_back(std::move(c));
+    }
+    return out;
+  }
   if (e.type == EType::Leader) return drawLeader(e, t);
   if (e.type != EType::Insert) return out;
   auto* b = t.block(e.block);
@@ -127,6 +144,10 @@ std::vector<Entity> expand(const Entity& e, const Tables& t, int depth) {
   out.reserve(b->entities.size() + e.attribs.size());
   for (auto& q : b->entities) {
     if (q.type == EType::AttDef) continue;
+    if (q.type == EType::Dimension && !q.block.empty()) {
+      for (auto& p : expand(q, t, depth + 1)) { transform(p, m); if (p.props.layer == "0") p.props.layer = e.props.layer; out.push_back(std::move(p)); }
+      continue;
+    }
     Entity c = q;
     transform(c, m);
     // Objects on layer 0 take the insert's layer; ByBlock takes its properties.
@@ -275,6 +296,7 @@ Id MemDb::add(Entity e) {
   Id id = next_++;
   note(id);
   if (e.space.empty()) e.space = space;
+  if (recording_ && e.type == EType::Dimension) e.block.clear();
   if (recording_) e.handle.clear();                      // a copy is a new object to the file it came from
   std::string sp = e.space;
   put(id, std::make_shared<const Entity>(std::move(e)));
@@ -286,7 +308,21 @@ void MemDb::set(Id id, Entity e) {
   if (i == items_.end()) return;
   note(id);
   e.space = i->second.e->space;
+  if (e.type == EType::Dimension && !e.block.empty()) {   // its picture holds only while nothing but layer and colour change
+    Entity a = *i->second.e;
+    a.props = e.props;
+    a.handle = e.handle;
+    a.group = e.group;
+    if (!(a == e)) e.block.clear();
+  }
   put(id, std::make_shared<const Entity>(std::move(e)));
+}
+void MemDb::setHandle(Id id, const std::string& h) {
+  auto i = items_.find(id);
+  if (i == items_.end() || i->second.e->handle == h) return;
+  Entity e = *i->second.e;
+  e.handle = h;
+  i->second.e = std::make_shared<const Entity>(std::move(e));
 }
 void MemDb::erase(Id id) {
   if (!items_.count(id)) return;
@@ -294,7 +330,29 @@ void MemDb::erase(Id id) {
   put(id, nullptr);
   gone_.insert(id);
 }
+// New dimension style settings redraw the dimensions that use them.
+void MemDb::dropPictures(const Tables& was, const Tables& is) {
+  std::vector<std::string> changed;
+  auto look = [&](const std::string& style) {
+    const DimStyleDef &a = was.dimStyleDef(style), &b = is.dimStyleDef(style);
+    auto *x = was.textStyleDef(a.textStyle), *y = is.textStyleDef(b.textStyle);
+    return !(a == b) || !(x ? y && *x == *y : !y);
+  };
+  for (auto& s : was.dimStyles) if (look(s.name)) changed.push_back(s.name);
+  if (changed.empty()) return;
+  std::vector<Id> ids;
+  for (auto& [id, i] : items_)
+    if (i.e->type == EType::Dimension && !i.e->block.empty())
+      for (auto& n : changed) if (sameName(n, i.e->style)) { ids.push_back(id); break; }
+  for (Id id : ids) {
+    note(id);
+    Entity e = *items_[id].e;
+    e.block.clear();
+    put(id, std::make_shared<const Entity>(std::move(e)));
+  }
+}
 void MemDb::setTables(Tables t) {
+  if (recording_) dropPictures(*tables_, t);
   tables_ = std::make_shared<const Tables>(std::move(t));
   ++change_;
   ++tablesRev_;

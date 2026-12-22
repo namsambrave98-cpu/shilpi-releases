@@ -1,0 +1,333 @@
+// DWG or DXF objects to .akd records.
+using ACadSharp;
+using ACadSharp.Entities;
+using ACadSharp.Tables;
+using CSMath;
+using System.Text;
+
+namespace AkritiDwg;
+
+sealed class Reader {
+  readonly CadDocument doc;
+  public readonly Dictionary<string, int> Skipped = new();
+  readonly Dictionary<ulong, string> groups = new();
+
+  public Reader(CadDocument d) {
+    doc = d;
+    int n = 0;
+    try {
+      if (d.Groups != null) foreach (var g in d.Groups) { ++n; foreach (var e in g.Entities) if (e != null) groups.TryAdd(e.Handle, string.IsNullOrEmpty(g.Name) ? "*A" + n : g.Name); }
+    } catch (Exception) { }
+  }
+
+  public static string Lt(LineType l) => l == null ? "ByLayer" : l.Name;
+  public static string Tc(Color c) => c.IsTrueColor ? ((c.R << 16) | (c.G << 8) | c.B).ToString() : "-";
+  public static int Ix(Color c) => c.IsTrueColor ? 7 : c.IsByLayer ? 256 : c.IsByBlock ? 0 : Math.Clamp((int)c.Index, 0, 256);
+
+  static double[] P(XYZ p) => new[] { p.X, p.Y };
+  static double[] P(XY p) => new[] { p.X, p.Y };
+  // Objects drawn from behind (normal down) are mirrored left to right.
+  static bool Flip(XYZ n) => n.Z < 0;
+  static double[] P(XYZ p, bool f) => new[] { f ? -p.X : p.X, p.Y };
+
+  public string Everything() {
+    var o = new StringBuilder("AKRITI-DRAWING\t1\n");
+    void row(string t, params object[] f) { o.Append(t); foreach (var x in f) o.Append('\t').Append(x switch { double d => T.Str(d), bool b => b ? "1" : "0", string s => T.Esc(s), null => "", _ => x.ToString() }); o.Append('\n'); }
+    var h = doc.Header;
+    var cc = h.CurrentEntityColor;
+    row("U", (int)h.LinearUnitFormat, (int)h.LinearUnitPrecision, (int)h.AngularUnit, (int)h.AngularUnitPrecision, h.InsUnits.ToString(), h.LineTypeScale, h.TextHeightDefault, (int)h.PointDisplayMode, h.PointDisplaySize,
+        h.CurrentLayerName ?? "0", h.CurrentTextStyleName ?? "Standard", h.CurrentDimensionStyleName ?? "Standard", Ix(cc), Tc(cc), h.CurrentLineTypeName ?? "ByLayer", (int)h.CurrentEntityLineWeight, h.CurrentEntityLinetypeScale, (int)h.MeasurementUnits == 1);
+    foreach (var l in doc.LineTypes) if (l.Name is not ("ByLayer" or "ByBlock")) row("T", l.Name, string.Join(",", l.Segments.Select(s => T.Str(s.Length))), l.Description);
+    foreach (var l in doc.Layers) row("L", l.Name, Math.Max(1, Math.Abs(Ix(l.Color)) is 256 or 0 ? 7 : Math.Abs(Ix(l.Color))), Tc(l.Color), Lt(l.LineType), (int)l.LineWeight, l.IsOn, l.Flags.HasFlag(LayerFlags.Frozen), l.Flags.HasFlag(LayerFlags.Locked), l.PlotFlag, 0, "");
+    foreach (var s in doc.TextStyles) if (!s.IsShapeFile && s.Name != "") row("S", s.Name, string.IsNullOrEmpty(s.Filename) ? "txt.shx" : s.Filename, s.Height, s.Width, s.ObliqueAngle);
+    foreach (var d in doc.DimensionStyles) row("D", d.Name, d.Style?.Name ?? "Standard", d.ScaleFactor, d.ArrowSize, d.TextHeight, d.DimensionLineGap, d.ExtensionLineOffset, d.ExtensionLineExtension, d.LinearScaleFactor, d.DimensionLineIncrement,
+        Math.Clamp((int)d.LinearUnitFormat, 1, 6), (int)d.DecimalPlaces, d.Prefix ?? "", d.Suffix ?? "", Arrow(d), (int)d.TextVerticalAlignment != 0, !d.TextInsideHorizontal, ((int)d.ZeroHandling & 8) == 0);
+    foreach (var l in Layouts()) {
+      double w = l.PaperWidth, q = l.PaperHeight, k = (int)l.PaperUnits == 0 ? 25.4 : 1;
+      if (((int)l.PaperRotation & 1) == 1) (w, q) = (q, w);
+      if (w < 10 || q < 10) (w, q) = (420, 297);
+      var m = l.UnprintableMargin;
+      double left = m.Left, bottom = m.Bottom;
+      row("P", l.Name, w, q, 5.0, l.PaperSize ?? "", "Colour", k, -left / k, -bottom / k);
+    }
+    foreach (var b in doc.BlockRecords) {
+      if (b.Name.StartsWith("*Model_Space", StringComparison.OrdinalIgnoreCase) || b.Name.StartsWith("*Paper_Space", StringComparison.OrdinalIgnoreCase)) continue;
+      row("B", b.Name, b.BlockEntity.BasePoint.X, b.BlockEntity.BasePoint.Y, b.BlockEntity.Comments ?? "");
+      foreach (var r in Records(b, "")) r.Write(o);
+      o.Append("/B\n");
+    }
+    foreach (var r in Records(doc.ModelSpace, "")) r.Write(o);
+    foreach (var l in Layouts()) foreach (var r in Records(l.AssociatedBlock, l.Name)) r.Write(o);
+    return o.ToString();
+  }
+
+  public IEnumerable<ACadSharp.Objects.Layout> Layouts() => doc.Layouts.Where(l => l.IsPaperSpace && l.AssociatedBlock != null).OrderBy(l => l.TabOrder);
+
+  static string Arrow(DimensionStyle d) {
+    if (d.TickSize > 0) return "Tick";
+    string n = (d.SeparateArrowBlocks ? d.DimArrow1 : d.ArrowBlock)?.Name?.ToLowerInvariant() ?? "";
+    return n.Contains("tick") || n.Contains("oblique") ? "Tick" : n.Contains("dot") ? "Dot" : n.Contains("open") ? "Open" : n.Contains("none") ? "None" : "Closed";
+  }
+
+  public IEnumerable<Entity> Sorted(BlockRecord b) {
+    try { if (b.SortEntitiesTable != null) return b.GetSortedEntities().ToList(); } catch (Exception) { }
+    return b.Entities;
+  }
+  public List<Rec> Records(BlockRecord b, string space) {
+    var list = new List<Rec>();
+    foreach (var e in Sorted(b)) if (Record(e, space) is { } r) list.Add(r);
+    return list;
+  }
+
+  public Rec Record(Entity e, string space) {
+    if (e.IsInvisible) return null;
+    Rec r;
+    try { r = Convert(e); } catch (Exception) { r = null; }
+    if (r == null) {
+      if (e is not Viewport) { var k = e.GetType().Name; Skipped[k] = Skipped.GetValueOrDefault(k) + 1; }
+      return null;
+    }
+    r.Set("h", e.Handle.ToString("X"));
+    r.Set("sp", space);
+    r.Set("la", e.Layer?.Name ?? "0", "0");
+    r.Set("co", Ix(e.Color), 256);
+    if (e.Color.IsTrueColor) r.Set("tc", Tc(e.Color));
+    r.Set("lt", Lt(e.LineType), "ByLayer");
+    r.Set("ls", e.LineTypeScale, 1);
+    r.Set("lw", (int)e.LineWeight, -1);
+    if (groups.TryGetValue(e.Handle, out var g)) r.Set("gr", g);
+    return r;
+  }
+
+  static int Attach(TextEntity t) {
+    int h = (int)t.HorizontalAlignment, v = (int)t.VerticalAlignment;
+    if (h is 3 or 5 || (h == 0 && v == 0)) return 0;                       // aligned and fit keep their start point
+    if (h == 4) return 5;
+    return (v == 3 ? 1 : v == 2 ? 4 : 7) + h;
+  }
+  static Rec Text(string type, TextEntity t) {
+    bool f = Flip(t.Normal);
+    int a = Attach(t);
+    return new Rec { Type = type }.Pts(new[] { P(a == 0 ? t.InsertPoint : t.AlignmentPoint, f) }).Set("ht", t.Height, 2.5).Set("ro", f ? -t.Rotation : t.Rotation).Set("wf", t.WidthFactor > 0 ? t.WidthFactor : 1, 1).Set("st", t.Style?.Name ?? "Standard", "Standard").Set("at", a, 1);
+  }
+
+  Rec Convert(Entity e) {
+    switch (e) {
+      case TableEntity te: return Block(te, "ACAD_TABLE");
+      case Insert i: return Block(i, "");
+      case AttributeDefinition ad: {
+        var r = Text("ATTDEF", ad).Set("bl", ad.Prompt ?? "");
+        r.Attribs.Add(new[] { ad.Tag ?? "", ad.Value ?? "", "0", "0", "0", "0" });
+        return r;
+      }
+      case AttributeEntity: return null;
+      case TextEntity t: return Text("TEXT", t).Set("rw", t.Value ?? "");
+      case MText m: {
+        double rot = Math.Atan2(m.AlignmentPoint.Y, m.AlignmentPoint.X);
+        return new Rec { Type = "MTEXT" }.Pts(new[] { P(m.InsertPoint) }).Set("rw", m.Value ?? "").Set("ht", m.Height, 2.5).Set("ro", rot).Set("bw", m.RectangleWidth).Set("at", (int)m.AttachmentPoint, 1).Set("st", m.Style?.Name ?? "Standard", "Standard");
+      }
+      case Point p: return new Rec { Type = "POINT" }.Pts(new[] { P(p.Location) });
+      case Line l: return Dist(l.StartPoint, l.EndPoint) < 1e-12 ? null : new Rec { Type = "LINE" }.Pts(new[] { P(l.StartPoint), P(l.EndPoint) });
+      case XLine x: return new Rec { Type = "XLINE" }.Pts(new[] { P(x.FirstPoint), P(x.FirstPoint + x.Direction) });
+      case Ray x: return new Rec { Type = "RAY" }.Pts(new[] { P(x.StartPoint), P(x.StartPoint + x.Direction) });
+      case Arc a: {
+        bool f = Flip(a.Normal);
+        double s = f ? Math.PI - a.EndAngle : a.StartAngle, t = f ? Math.PI - a.StartAngle : a.EndAngle;
+        s = Turn(s);
+        double w = Turn(t - s);
+        if (w < 1e-12) w = 2 * Math.PI;
+        return new Rec { Type = "ARC" }.Pts(new[] { P(a.Center, f) }).Set("r", a.Radius).Set("a0", s).Set("a1", s + w, 2 * Math.PI);
+      }
+      case Circle c: return new Rec { Type = "CIRCLE" }.Pts(new[] { P(c.Center, Flip(c.Normal)) }).Set("r", c.Radius).Set("cl", 1);
+      case Ellipse c: {
+        bool f = Flip(c.Normal);
+        double s = c.StartParameter, t = c.EndParameter;
+        if (t <= s + 1e-12) t += 2 * Math.PI;
+        if (f) (s, t) = (-t, -s);
+        while (s < -1e-12) { s += 2 * Math.PI; t += 2 * Math.PI; }
+        bool full = t - s > 2 * Math.PI - 1e-9;
+        return new Rec { Type = "ELLIPSE" }.Pts(new[] { P(c.Center) }).Set("mj", T.Join(new[] { P(c.MajorAxisEndPoint) }), "1,0").Set("ra", c.RadiusRatio, 1).Set("a0", full ? 0 : s).Set("a1", full ? 2 * Math.PI : t, 2 * Math.PI).Set("cl", full ? 1 : 0);
+      }
+      case LwPolyline p: return Poly(p.Vertices.Select(v => new[] { v.Location.X, v.Location.Y, v.Bulge, v.StartWidth != 0 || v.EndWidth != 0 ? v.StartWidth : p.ConstantWidth, v.StartWidth != 0 || v.EndWidth != 0 ? v.EndWidth : p.ConstantWidth }), p.IsClosed, Flip(p.Normal));
+      case Polyline2D p: return Poly(p.Vertices.Select(v => new[] { v.Location.X, v.Location.Y, v.Bulge, v.StartWidth, v.EndWidth }), p.IsClosed, Flip(p.Normal));
+      case Polyline3D p: return Poly(p.Vertices.Select(v => new[] { v.Location.X, v.Location.Y, 0, 0, 0 }), p.IsClosed, false);
+      case Spline s: return Spl(s.ControlPoints.Select(P).ToArray(), s.Knots, s.Weights, s.Degree, s.IsClosed, s.FitPoints.Select(P).ToArray());
+      case Solid s: {
+        bool f = Flip(s.Normal);
+        var v = new List<double[]> { P(s.FirstCorner, f), P(s.SecondCorner, f), P(s.ThirdCorner, f) };
+        if (Dist(s.ThirdCorner, s.FourthCorner) > 1e-12) v.Add(P(s.FourthCorner, f));
+        return new Rec { Type = "SOLID" }.Pts(v);
+      }
+      case Face3D s: {
+        var v = new List<double[]> { P(s.FirstCorner), P(s.SecondCorner), P(s.ThirdCorner) };
+        if (Dist(s.ThirdCorner, s.FourthCorner) > 1e-12) v.Add(P(s.FourthCorner));
+        return new Rec { Type = "LWPOLYLINE" }.Pts(v).Set("cl", 1);
+      }
+      case Hatch h: return Hat(h);
+      case Dimension d: return Dim(d);
+      case Leader l: return l.Vertices.Count < 2 ? null : new Rec { Type = "LEADER" }.Pts(l.Vertices.Select(P)).Set("st", l.Style?.Name ?? "Standard", "Standard").Set("ht", l.Style?.TextHeight * Math.Max(l.Style.ScaleFactor, 1e-9) ?? 2.5, 2.5);
+      case MultiLeader m: return Multi(m);
+      case Wipeout w: {
+        // The outline is given in the picture's own axes, from its middle, y down.
+        var o = w.InsertPoint; var u = w.UVector; var v = w.VVector;
+        var cs = w.ClipBoundaryVertices.ToList();
+        if (cs.Count == 2) cs = new() { cs[0], new XY(cs[1].X, cs[0].Y), cs[1], new XY(cs[0].X, cs[1].Y) };
+        var q = cs.Select(c => { double x = c.X + 0.5, y = w.Size.Y - (c.Y + 0.5); return new[] { o.X + u.X * x + v.X * y, o.Y + u.Y * x + v.Y * y }; }).ToList();
+        if (q.Count > 3 && Math.Abs(q[0][0] - q[^1][0]) + Math.Abs(q[0][1] - q[^1][1]) < 1e-9) q.RemoveAt(q.Count - 1);
+        return q.Count < 3 ? null : new Rec { Type = "WIPEOUT" }.Pts(q);
+      }
+      case Viewport v: {
+        if (v.RepresentsPaper || v.Id == 1 || v.Height <= 0 || v.Width <= 0 || v.ViewHeight <= 0) return null;
+        var r = new Rec { Type = "VIEWPORT" }.Pts(new[] { P(v.Center), new[] { v.ViewTarget.X + v.ViewCenter.X, v.ViewTarget.Y + v.ViewCenter.Y } }).Set("sx", v.Width, 1).Set("sy", v.Height, 1).Set("ps", v.Height / v.ViewHeight, 1);
+        var fr = v.FrozenLayers?.Where(l => l != null).Select(l => l.Name).ToList();
+        if (fr is { Count: > 0 }) r.Set("tx", string.Join("\n", fr));
+        return r;
+      }
+    }
+    return null;
+  }
+
+  static double Dist(XYZ a, XYZ b) => Math.Sqrt((a.X - b.X) * (a.X - b.X) + (a.Y - b.Y) * (a.Y - b.Y));
+  static double Turn(double a) { a %= 2 * Math.PI; if (a < 0) a += 2 * Math.PI; return a >= 2 * Math.PI - 1e-12 ? 0 : a; }
+
+  static Rec Poly(IEnumerable<double[]> vs, bool closed, bool f) {
+    var v = vs.Select(q => new[] { f ? -q[0] : q[0], q[1], f ? -q[2] : q[2], q[3], q[4] }).ToList();
+    if (v.Count < 2) return null;
+    return new Rec { Type = "LWPOLYLINE" }.Pts(v).Set("cl", closed ? 1 : 0);
+  }
+  static Rec Spl(double[][] cp, IEnumerable<double> knots, IEnumerable<double> weights, int degree, bool closed, double[][] fit) {
+    var k = knots.ToArray();
+    var w = weights?.ToArray() ?? Array.Empty<double>();
+    var r = new Rec { Type = "SPLINE" };
+    if (cp.Length > degree && k.Length == cp.Length + degree + 1) {
+      r.Pts(cp).Set("dg", degree, 3);
+      r.F["kn"] = string.Join(",", k.Select(T.Str));
+      if (w.Length == cp.Length && w.Any(x => Math.Abs(x - w[0]) > 1e-12)) r.F["wo"] = string.Join(",", w.Select(T.Str));
+      if (closed) r.Set("cl", 1);
+    } else if (fit.Length < 2) return null;
+    if (fit.Length > 1) r.F["ft"] = T.Join(fit);
+    return r;
+  }
+
+  Rec Block(Insert i, string raw) {
+    if (i.Block == null) return null;
+    bool f = Flip(i.Normal);
+    var r = new Rec { Type = "INSERT" }.Pts(new[] { P(i.InsertPoint, f) }).Set("bl", i.Block.Name).Set("sx", f ? -i.XScale : i.XScale, 1).Set("sy", i.YScale, 1).Set("ro", f ? -i.Rotation : i.Rotation).Set("dm", raw);
+    foreach (var a in i.Attributes) {
+      bool hidden = a.Flags.HasFlag(AttributeFlags.Hidden);
+      var t = Text("", a);
+      // Attributes are shown from their own start point: move justified ones there.
+      r.Attribs.Add(new[] { a.Tag ?? "", a.MText?.PlainText ?? a.Value ?? "", T.Str(f ? -a.InsertPoint.X : a.InsertPoint.X), T.Str(a.InsertPoint.Y), T.Str(hidden ? 0 : a.Height), T.Str(f ? -a.Rotation : a.Rotation) });
+    }
+    return r;
+  }
+
+  Rec Hat(Hatch h) {
+    bool f = Flip(h.Normal);
+    var r = new Rec { Type = "HATCH" };
+    foreach (var p in h.Paths) {
+      var v = Loop(p);
+      if (v.Count < 2) continue;
+      if (f) foreach (var q in v) { q[0] = -q[0]; q[2] = -q[2]; }
+      r.Loops.Add(T.Join(v));
+    }
+    if (r.Loops.Count == 0) return null;
+    string name = h.IsSolid ? "SOLID" : h.Pattern?.Name ?? "SOLID";
+    r.Set("pt", name.ToUpperInvariant(), "SOLID").Set("ps", h.PatternScale > 0 ? h.PatternScale : 1, 1).Set("pa", h.PatternAngle);
+    if (!h.IsSolid && h.Pattern != null)
+      foreach (var l in h.Pattern.Lines) {
+        double c = Math.Cos(l.Angle), s = Math.Sin(l.Angle);
+        double ox = l.Offset.X, oy = l.Offset.Y;
+        var n = new List<double> { l.Angle * 180 / Math.PI, l.BasePoint.X, l.BasePoint.Y, ox * c + oy * s, -ox * s + oy * c };
+        n.AddRange(l.DashLengths);
+        r.Lines.Add(string.Join(",", n.Select(T.Str)));
+      }
+    r.F["v"] = "";
+    return r;
+  }
+  // A hatch edge loop as vertices with bulges, whatever way round its arcs are stored.
+  static List<double[]> Loop(Hatch.BoundaryPath p) {
+    var v = new List<double[]>();
+    foreach (var e in p.Edges) {
+      List<double[]> s = new();
+      switch (e) {
+        case Hatch.BoundaryPath.Polyline q: foreach (var k in q.Vertices) v.Add(new[] { k.X, k.Y, k.Z }); return v;
+        case Hatch.BoundaryPath.Line l: s.Add(new[] { l.Start.X, l.Start.Y, 0.0 }); s.Add(new[] { l.End.X, l.End.Y, 0.0 }); break;
+        case Hatch.BoundaryPath.Arc a: {
+          double x0 = a.StartAngle, w = Turn(a.EndAngle - a.StartAngle);
+          if (w < 1e-9) w = 2 * Math.PI;
+          List<double[]> arc(double st, double sw) {
+            int n = sw * sw > Math.PI * Math.PI * 0.99 ? 2 : 1;
+            var o = new List<double[]>();
+            for (int i = 0; i <= n; ++i) o.Add(new[] { a.Center.X + a.Radius * Math.Cos(st + sw * i / n), a.Center.Y + a.Radius * Math.Sin(st + sw * i / n), i < n ? Math.Tan(sw / n / 4) : 0 });
+            return o;
+          }
+          s = arc(x0, w);
+          if (!a.CounterClockWise) {
+            // Clockwise arcs count their angles the other way.
+            var m = arc(-x0, -w);
+            if (v.Count == 0 || Gap(v, m) <= Gap(v, s) + 1e-9) s = m;
+          }
+          break;
+        }
+        case Hatch.BoundaryPath.Ellipse q: foreach (var k in q.PolygonalVertexes(64)) s.Add(new[] { k.X, k.Y, 0.0 }); break;
+        case Hatch.BoundaryPath.Spline q: foreach (var k in q.PolygonalVertexes(Math.Max(16, q.ControlPoints.Count * 6))) s.Add(new[] { k.X, k.Y, 0.0 }); break;
+      }
+      if (s.Count < 2) continue;
+      if (v.Count > 0) {
+        double g = Gap(v, s);
+        var b = Enumerable.Reverse(s).ToList();
+        if (Gap(v, b) < g - 1e-9) {
+          for (int i = 0; i + 1 < b.Count; ++i) b[i][2] = -s[s.Count - 2 - i][2];
+          b = Enumerable.Range(0, s.Count).Select(i => new[] { s[s.Count - 1 - i][0], s[s.Count - 1 - i][1], i + 1 < s.Count ? b[i][2] : 0 }).ToList();
+          s = b;
+        }
+        if (Gap(v, s) < 1e-6 * (1 + Math.Abs(s[0][0]) + Math.Abs(s[0][1]))) { v[^1][2] = s[0][2]; s.RemoveAt(0); }
+      }
+      v.AddRange(s);
+    }
+    if (v.Count > 2 && Math.Abs(v[0][0] - v[^1][0]) + Math.Abs(v[0][1] - v[^1][1]) < 1e-6 * (1 + Math.Abs(v[0][0]) + Math.Abs(v[0][1]))) v.RemoveAt(v.Count - 1);
+    return v;
+  }
+  static double Gap(List<double[]> v, List<double[]> s) => Math.Abs(v[^1][0] - s[0][0]) + Math.Abs(v[^1][1] - s[0][1]);
+
+  Rec Dim(Dimension d) {
+    var r = new Rec { Type = "DIMENSION" }.Set("st", d.Style?.Name ?? "Standard", "Standard").Set("rw", d.Text ?? "").Set("bl", d.Block?.Name ?? "");
+    var tx = d.IsTextUserDefinedLocation ? new[] { P(d.TextMiddlePoint) } : Array.Empty<double[]>();
+    switch (d) {
+      case DimensionLinear a: return r.Pts(new[] { P(a.FirstPoint), P(a.SecondPoint), P(a.DefinitionPoint) }.Concat(tx)).Set("ro", a.Rotation).Set("dm", "Linear");
+      case DimensionAligned a: return r.Pts(new[] { P(a.FirstPoint), P(a.SecondPoint), P(a.DefinitionPoint) }.Concat(tx)).Set("dm", "Aligned");
+      case DimensionRadius a: return r.Pts(new[] { P(a.DefinitionPoint), P(a.AngleVertex), P(a.TextMiddlePoint) }).Set("dm", "Radius");
+      case DimensionDiameter a: { var c = new[] { (a.DefinitionPoint.X + a.AngleVertex.X) / 2, (a.DefinitionPoint.Y + a.AngleVertex.Y) / 2 }; return r.Pts(new[] { c, P(a.AngleVertex), P(a.TextMiddlePoint) }).Set("dm", "Diameter"); }
+      case DimensionAngular3Pt a: return r.Pts(new[] { P(a.AngleVertex), P(a.FirstPoint), P(a.SecondPoint), P(a.DefinitionPoint) }).Set("dm", "Angular");
+      case DimensionAngular2Line a: {
+        // Two lines: they meet at the vertex.
+        double x1 = a.FirstPoint.X, y1 = a.FirstPoint.Y, x2 = a.SecondPoint.X, y2 = a.SecondPoint.Y, x3 = a.AngleVertex.X, y3 = a.AngleVertex.Y, x4 = a.DefinitionPoint.X, y4 = a.DefinitionPoint.Y;
+        double q = (x1 - x2) * (y3 - y4) - (y1 - y2) * (x3 - x4);
+        if (Math.Abs(q) < 1e-12) return null;
+        double m = x1 * y2 - y1 * x2, n = x3 * y4 - y3 * x4;
+        var c = new[] { (m * (x3 - x4) - (x1 - x2) * n) / q, (m * (y3 - y4) - (y1 - y2) * n) / q };
+        double far(double x, double y) => Math.Abs(x - c[0]) + Math.Abs(y - c[1]);
+        var p1 = far(x1, y1) > far(x2, y2) ? new[] { x1, y1 } : new[] { x2, y2 };
+        var p2 = far(x3, y3) > far(x4, y4) ? new[] { x3, y3 } : new[] { x4, y4 };
+        return r.Pts(new[] { c, p1, p2, P(a.DimensionArc) }).Set("dm", "Angular");
+      }
+      case DimensionOrdinate a: return r.Pts(new[] { P(a.FeatureLocation), P(a.LeaderEndpoint), P(a.DefinitionPoint) }).Set("dm", "Ordinate");
+    }
+    return null;
+  }
+
+  Rec Multi(MultiLeader m) {
+    var c = m.ContextData;
+    if (c == null) return null;
+    foreach (var root in c.LeaderRoots) foreach (var line in root.Lines) {
+      var v = line.Points.Select(P).ToList();
+      if (v.Count == 0) continue;
+      v.Add(P(root.ConnectionPoint));
+      double land = root.LandingDistance * (c.ScaleFactor > 0 ? 1 : 1);
+      if (land > 0) v.Add(new[] { root.ConnectionPoint.X + root.Direction.X * land, root.ConnectionPoint.Y + root.Direction.Y * land });
+      return new Rec { Type = "LEADER" }.Pts(v).Set("rw", c.HasTextContents ? c.TextLabel ?? "" : "").Set("ht", c.TextHeight > 0 ? c.TextHeight : 2.5, 2.5).Set("dm", "MULTILEADER");
+    }
+    return null;
+  }
+}

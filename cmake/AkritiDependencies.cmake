@@ -100,13 +100,14 @@ if(AKRITI_BUILD_PYTHON)
 endif()
 
 # --- WebGPU through wgpu-native (MIT or Apache 2.0) ------------------------
+# --- stb (public domain / MIT): PNG snapshots, reading TrueType fonts, PDF compression ---
+FetchContent_Declare(stb
+  GIT_REPOSITORY https://github.com/nothings/stb.git
+  GIT_TAG        21866938dc8288aec83f31bb02e655a0d3847cd7)
+FetchContent_MakeAvailable(stb)
+
 if(AKRITI_BUILD_RENDER)
   include(WgpuNative)
-  # stb_image_write (public domain / MIT) for PNG snapshots.
-  FetchContent_Declare(stb
-    GIT_REPOSITORY https://github.com/nothings/stb.git
-    GIT_TAG        21866938dc8288aec83f31bb02e655a0d3847cd7)
-  FetchContent_MakeAvailable(stb)
 endif()
 
 # --- Desktop shell: GLFW (zlib) and Dear ImGui (MIT) ------------------------

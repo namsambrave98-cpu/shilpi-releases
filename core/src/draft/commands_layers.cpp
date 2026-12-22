@@ -420,7 +420,7 @@ void registerLayers(Commands& c) {
   add("-LINETYPE", {"-LT"}, "Load line types and choose one for new objects", cmdLinetype);
   add("LTSCALE", {"LTS"}, "Scale of all line types", cmdLtscale);
   add("LWEIGHT", {"LW", "LINEWEIGHT"}, "Line weight of new objects", cmdLweight);
-  add("UNITS", {"UN", "-UNITS", "DDUNITS"}, "How lengths and angles are written", cmdUnits);
+  add("-UNITS", {}, "How lengths and angles are written", cmdUnits);
 }
 
 }  // namespace ak::draft

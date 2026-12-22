@@ -221,6 +221,7 @@ struct Draw {
       for (auto& q : expand(e, t)) {
         auto* l = t.layer(q.props.layer);
         if (l && (l->frozen || !l->on || (o.plotting && !l->plot))) continue;
+        if (!o.frozen.empty() && o.off(q.props.layer)) continue;
         put(q);
       }
       return;
@@ -279,9 +280,17 @@ struct Draw {
 };
 }  // namespace
 
+std::vector<std::string> frozenIn(const Entity& e) {
+  std::vector<std::string> v;
+  std::string s;
+  for (char c : e.text) if (c == '\n') { if (!s.empty()) v.push_back(s); s.clear(); } else s += c;
+  if (!s.empty()) v.push_back(s);
+  return v;
+}
+
 void display(const Entity& e, const Tables& t, const DisplayOptions& o, std::vector<Piece>& out) {
   auto* l = t.layer(e.props.layer);
-  if (l && o.plotting && !l->plot) return;
+  if ((l && o.plotting && !l->plot) || (!o.frozen.empty() && o.off(e.props.layer))) return;
   Draw{t, o, out}.put(e);
 }
 

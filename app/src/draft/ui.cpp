@@ -1,0 +1,861 @@
+#include "ui.hpp"
+
+#include "icons.hpp"
+
+#include <akriti/version.hpp>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdlib>
+#include <filesystem>
+#include <iostream>
+
+namespace ak::app {
+
+using namespace ak::draft;
+
+namespace {
+constexpr ImU32 kBar = IM_COL32(38, 43, 51, 255), kPanel = IM_COL32(48, 54, 63, 255), kLine = IM_COL32(28, 32, 38, 255), kInk = IM_COL32(222, 227, 233, 255),
+                kDim = IM_COL32(150, 158, 168, 255), kAccent = IM_COL32(86, 170, 255, 255), kHover = IM_COL32(70, 82, 98, 255), kOn = IM_COL32(44, 92, 140, 255);
+const ImGuiWindowFlags kFixed = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoNav;
+
+std::string fileName(const std::string& p) { return std::filesystem::path(p).filename().string(); }
+
+struct FixedWindow {
+  FixedWindow(const char* id, ImVec2 p, ImVec2 s, ImU32 bg, ImVec2 pad = {0, 0}) {
+    ImGui::SetNextWindowPos(p);
+    ImGui::SetNextWindowSize(s);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, pad);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowMinSize, {1, 1});
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, bg);
+    ImGui::Begin(id, nullptr, kFixed | ImGuiWindowFlags_NoScrollWithMouse);
+  }
+  ~FixedWindow() {
+    ImGui::End();
+    ImGui::PopStyleColor();
+    ImGui::PopStyleVar(2);
+  }
+};
+}  // namespace
+
+DraftUi::DraftUi(render::Gpu& gpu, Host host) : gpu_(gpu), host_(std::move(host)), canvas_(gpu) {
+  loadPrefs();
+  newDrawing();
+}
+DraftUi::~DraftUi() { savePrefs(); }
+
+void DraftUi::print(const std::string& s) {
+  static const bool echo = std::getenv("AKRITI_ECHO_LOG") != nullptr;
+  std::size_t a = 0;
+  while (a <= s.size()) {
+    std::size_t e = s.find('\n', a);
+    log_.push_back(s.substr(a, e == std::string::npos ? std::string::npos : e - a));
+    if (echo) std::cout << "draft> " << log_.back() << std::endl;
+    if (e == std::string::npos) break;
+    a = e + 1;
+  }
+  while (log_.size() > 4000) log_.pop_front();
+  logToEnd_ = true;
+}
+
+std::string DraftUi::title() const { return d().name + (d().dirty() ? " *" : "") + " - Akriti"; }
+bool DraftUi::dirty() const { for (auto& k : docs_) if (k->dirty()) return true; return false; }
+
+void DraftUi::newDrawing() {
+  auto k = std::make_unique<Drawing>([this](const std::string& s) { print(s); });
+  k->name = "Drawing" + std::to_string(++untitled_);
+  Tables t;
+  t.linetypes = standardLinetypes(true);
+  t.textStyles[0].font = "simplex.shx";
+  t.luprec = 2;
+  t.metric = true;
+  LayoutDef a, b;
+  b.name = "Layout2";
+  t.layouts = {a, b};
+  k->db.setTables(t);
+  k->saved = k->db.change();
+  k->view().center = {210, 148.5};
+  k->view().pixel = 420.0 / 1200;
+  k->view().fit = false;
+  docs_.push_back(std::move(k));
+  cur_ = int(docs_.size()) - 1;
+}
+
+void DraftUi::closeDrawing(int i) {
+  if (i < 0 || i >= int(docs_.size())) return;
+  docs_.erase(docs_.begin() + i);
+  if (docs_.empty()) newDrawing();
+  cur_ = std::clamp(cur_ > i ? cur_ - 1 : cur_, 0, int(docs_.size()) - 1);
+}
+
+void DraftUi::doUndo(bool redo) {
+  if (ses().busy()) { ses().text(redo ? "" : "U"); return; }
+  std::string l = redo ? d().db.redoLabel() : d().db.undoLabel();
+  if (redo ? d().db.redo() : d().db.undo()) print((redo ? "Redo " : "") + l);
+  else print(redo ? "Nothing to redo." : "Everything has been undone.");
+  ses().prune();
+  hot_.clear();
+}
+
+void DraftUi::run(const std::string& line) {
+  if (line.empty()) return;
+  if (ses().busy()) ses().escape();
+  hot_.clear();
+  std::string first = line.substr(0, line.find_first_of(" ;"));
+  if (auto* c = Commands::instance().find(first)) {
+    print("Command: " + c->name);
+    std::erase(recent_, c->name);
+    recent_.insert(recent_.begin(), c->name);
+    if (recent_.size() > 10) recent_.pop_back();
+  }
+  ses().cursor = cursor_;
+  ses().script(line);
+  requests();
+}
+
+void DraftUi::requests() {
+  auto r = std::move(ses().requests);
+  ses().requests.clear();
+  for (auto& q : r) request(q);
+}
+
+void DraftUi::request(const UiRequest& r) {
+  const std::string& w = r.what;
+  auto flip = [](bool& b) { b = !b; };
+  if (w == "zoomextents") zoomExtents();
+  else if (w == "zoomall") zoomExtents();
+  else if (w == "zoomwindow" && r.pts.size() > 1) { Box2 b; b.add(r.pts[0]); b.add(r.pts[1]); remember(); zoomTo(b, 1); }
+  else if (w == "zoomprevious") {
+    if (!d().back.empty()) { d().db.space = d().back.back().first; d().view() = d().back.back().second; d().back.pop_back(); }
+    else print("No previous view saved.");
+  } else if (w == "zoomscale") {
+    std::string s = lower(r.arg);
+    double f = std::atof(s.c_str());
+    if (f > 0) { remember(); d().view().pixel /= f; }
+  } else if (w == "zoomcenter" && !r.pts.empty()) {
+    remember();
+    d().view().center = r.pts[0];
+    std::string s = lower(r.arg);
+    double f = std::atof(s.c_str());
+    if (f > 0) d().view().pixel = s.back() == 'x' ? d().view().pixel / f : f / std::max(1.f, areaSize_.y);
+  } else if (w == "pan" && r.pts.size() > 1) d().view().center = d().view().center + (r.pts[0] - r.pts[1]);
+  else if (w == "regen") { d().model.invalidate(); d().paper.invalidate(); d().ports.clear(); }
+  else if (w == "clean") flip(clean_);
+  else if (w == "properties") flip(prefs_.properties);
+  else if (w == "layers") flip(layers_);
+  else if (w == "dsettings") dsettings_ = true;
+  else if (w == "dimstyle") dimstyle_ = true;
+  else if (w == "style") style_ = true;
+  else if (w == "linetype") linetype_ = true;
+  else if (w == "options") options_ = true;
+  else if (w == "units") units_ = true;
+  else if (w == "ptype") ptype_ = true;
+  else if (w == "table") table_ = true;
+  else if (w == "pagesetup") pagesetup_ = true;
+  else if (w == "qselect") qselect_ = true;
+  else if (w == "textscr") flip(textscr_);
+  else if (w == "help") help_ = true;
+  else if (w == "new") newDrawing();
+  else if (w == "open") openDialog();
+  else if (w == "save") save(false);
+  else if (w == "saveas") save(true);
+  else if (w == "close") { if (d().dirty()) closing_ = cur_; else closeDrawing(cur_); }
+  else if (w == "plot") plot_ = true;
+  else if (w == "undo") doUndo(false);
+  else if (w == "redo") doUndo(true);
+  else if (w == "quit") { if (dirty()) quitting_ = true; else host_.quit(); }
+  else if (w == "space") {
+    d().db.space = r.arg;
+    ses().selection.clear();
+    if (!r.arg.empty()) ensureLayout();
+  }
+}
+
+// ---- frame ----------------------------------------------------------------------------------------------------
+
+void DraftUi::frame() {
+  const ImGuiViewport* vp = ImGui::GetMainViewport();
+  ImGuiIO& io = ImGui::GetIO();
+  io.ConfigFlags &= ~ImGuiConfigFlags_NavEnableKeyboard;     // Space and arrows belong to the command line
+  ui_ = ImGui::GetFontSize() / 15.0f;
+  const float s = ui_;
+  ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 3 * s);
+  ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {6 * s, 4 * s});
+  ImGui::PushStyleColor(ImGuiCol_ButtonHovered, kHover);
+  ImGui::PushStyleColor(ImGuiCol_ButtonActive, kOn);
+  ImGui::PushStyleColor(ImGuiCol_Header, kOn);
+  ImGui::PushStyleColor(ImGuiCol_HeaderHovered, kHover);
+  ImGui::PushStyleColor(ImGuiCol_Tab, kBar);
+  ImGui::PushStyleColor(ImGuiCol_TabSelected, kOn);
+  ImGui::PushStyleColor(ImGuiCol_TabHovered, kHover);
+  ImGui::PushStyleColor(ImGuiCol_CheckMark, kAccent);
+  ImGui::PushStyleColor(ImGuiCol_PopupBg, IM_COL32(44, 50, 59, 252));
+  ImGui::PushStyleColor(ImGuiCol_TitleBgActive, IM_COL32(36, 62, 92, 255));
+
+  keys();
+  ImVec2 o = vp->WorkPos, f = vp->WorkSize;
+  float y = o.y;
+  if (!clean_) {
+    quickBar({o.x, y}, {f.x, 30 * s});
+    y += 30 * s;
+    const float rh = prefs_.ribbon ? 122 * s : 24 * s;
+    ribbon({o.x, y}, {f.x, rh});
+    y += rh;
+  }
+  const float tab = 24 * s, status = 26 * s, line = ImGui::GetTextLineHeight() + 2 * s;
+  const float cmd = line * float(prefs_.commandLines) + 10 * s;
+  const float bottom = o.y + f.y - (clean_ ? 0 : status) - cmd;
+  float x = o.x;
+  if (prefs_.properties && !clean_) {
+    const float pw = 250 * s;
+    properties({x, y}, {pw, bottom - y});
+    x += pw;
+  }
+  fileTabs({x, y}, {o.x + f.x - x, tab});
+  drawingArea({x, y + tab}, {o.x + f.x - x, bottom - y - 2 * tab});
+  spaceTabs({x, bottom - tab}, {o.x + f.x - x, tab});
+  commandLine({o.x, bottom}, {f.x, cmd});
+  if (!clean_) statusBar({o.x, o.y + f.y - status}, {f.x, status});
+  windows();
+  requests();
+  autosave();
+  ImGui::PopStyleColor(10);
+  ImGui::PopStyleVar(2);
+}
+
+// ---- buttons ----------------------------------------------------------------------------------------------------
+
+// style 0: icon only, 1: icon over a label, 2: icon beside a label
+bool DraftUi::iconButton(const char* id, const char* icon, const char* label, ImVec2 size, bool on, const std::string& tip, int style) {
+  ImGui::PushID(id);
+  ImVec2 p = ImGui::GetCursorScreenPos();
+  bool hit = ImGui::InvisibleButton("b", size);
+  bool over = ImGui::IsItemHovered();
+  auto* dl = ImGui::GetWindowDrawList();
+  if (over || on) dl->AddRectFilled(p, {p.x + size.x, p.y + size.y}, ImGui::IsItemActive() ? kOn : on ? kOn : kHover, 3 * ui_);
+  if (style == 1) {
+    float is = 30 * ui_;
+    drawIcon(dl, icon, {p.x + (size.x - is) / 2, p.y + 4 * ui_}, is, kInk, kAccent);
+    ImVec2 t = ImGui::CalcTextSize(label);
+    dl->AddText({p.x + (size.x - t.x) / 2, p.y + 38 * ui_}, kInk, label);
+  } else {
+    float is = std::min(size.y - 4 * ui_, 18 * ui_);
+    float x = style == 2 ? p.x + 3 * ui_ : p.x + (size.x - is) / 2;
+    drawIcon(dl, icon, {x, p.y + (size.y - is) / 2}, is, kInk, kAccent);
+    if (style == 2) dl->AddText({p.x + is + 8 * ui_, p.y + (size.y - ImGui::GetFontSize()) / 2}, kInk, label);
+  }
+  if (over && !tip.empty() && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) ImGui::SetTooltip("%s", tip.c_str());
+  ImGui::PopID();
+  return hit;
+}
+
+void DraftUi::toolButton(const Button& b, ImVec2 size, int style) {
+  std::string tip = b.label;
+  std::string cmd = b.cmd;
+  if (auto* c = Commands::instance().find(cmd.substr(0, cmd.find(' ')))) {
+    tip += "\n" + c->help + "\nCommand: " + c->name;
+    if (!c->aliases.empty()) tip += " (" + c->aliases[0] + ")";
+  }
+  const float arrow = b.more.empty() ? 0 : 11 * ui_;
+  if (style == 1 && arrow > 0) {
+    // The drop-down sits under the big button.
+    ImVec2 p = ImGui::GetCursorScreenPos();
+    ImGui::BeginGroup();
+    if (iconButton(b.cmd, b.icon, b.label, {size.x, size.y - 14 * ui_}, false, tip, 1)) run(cmd);
+    ImGui::SetCursorScreenPos({p.x, p.y + size.y - 14 * ui_});
+    ImGui::PushID(b.cmd);
+    if (ImGui::InvisibleButton("more", {size.x, 14 * ui_})) ImGui::OpenPopup("drop");
+    bool over = ImGui::IsItemHovered();
+    auto* dl = ImGui::GetWindowDrawList();
+    if (over) dl->AddRectFilled({p.x, p.y + size.y - 14 * ui_}, {p.x + size.x, p.y + size.y}, kHover, 3 * ui_);
+    ImVec2 m{p.x + size.x / 2, p.y + size.y - 7 * ui_};
+    dl->AddTriangleFilled({m.x - 4 * ui_, m.y - 2 * ui_}, {m.x + 4 * ui_, m.y - 2 * ui_}, {m.x, m.y + 3 * ui_}, kDim);
+  } else {
+    ImGui::BeginGroup();
+    if (iconButton(b.cmd, b.icon, b.label, {size.x - arrow, size.y}, false, tip, style)) run(cmd);
+    ImGui::PushID(b.cmd);
+    if (arrow > 0) {
+      ImGui::SameLine(0, 0);
+      ImVec2 p = ImGui::GetCursorScreenPos();
+      if (ImGui::InvisibleButton("more", {arrow, size.y})) ImGui::OpenPopup("drop");
+      auto* dl = ImGui::GetWindowDrawList();
+      if (ImGui::IsItemHovered()) dl->AddRectFilled(p, {p.x + arrow, p.y + size.y}, kHover, 3 * ui_);
+      ImVec2 m{p.x + arrow / 2, p.y + size.y / 2};
+      dl->AddTriangleFilled({m.x - 3 * ui_, m.y - 2 * ui_}, {m.x + 3 * ui_, m.y - 2 * ui_}, {m.x, m.y + 2.5f * ui_}, kDim);
+    }
+  }
+  if (!b.more.empty()) {
+    if (ImGui::BeginPopup("drop")) {
+      for (auto& k : b.more) {
+        ImGui::PushID(k.label);
+        if (iconButton("i", k.icon, k.label, {190 * ui_, 24 * ui_}, false, "", 2)) { run(k.cmd); ImGui::CloseCurrentPopup(); }
+        ImGui::PopID();
+      }
+      ImGui::EndPopup();
+    }
+  }
+  ImGui::PopID();
+  ImGui::EndGroup();
+}
+
+void DraftUi::quickBar(ImVec2 p, ImVec2 size) {
+  FixedWindow w("##quick", p, size, kLine, {6 * ui_, 3 * ui_});
+  const ImVec2 b{24 * ui_, 24 * ui_};
+  auto* dl = ImGui::GetWindowDrawList();
+  ImGui::SetCursorScreenPos({p.x + 6 * ui_, p.y + 3 * ui_});
+  if (ImGui::Button("Akriti")) ImGui::OpenPopup("appmenu");
+  if (ImGui::BeginPopup("appmenu")) {
+    if (ImGui::MenuItem("New", "Ctrl+N")) run("NEW");
+    if (ImGui::MenuItem("Open...", "Ctrl+O")) run("OPEN");
+    if (ImGui::MenuItem("Save", "Ctrl+S")) run("QSAVE");
+    if (ImGui::MenuItem("Save as...", "Ctrl+Shift+S")) run("SAVEAS");
+    ImGui::Separator();
+    if (ImGui::MenuItem("Plot or PDF...", "Ctrl+P")) run("PLOT");
+    if (ImGui::MenuItem("Close drawing")) run("CLOSE");
+    ImGui::Separator();
+    if (ImGui::MenuItem("Units...")) units_ = true;
+    if (ImGui::MenuItem("Purge unused")) run("PURGE All");
+    if (ImGui::MenuItem("Settings...")) options_ = true;
+    if (ImGui::MenuItem("Commands", "F1")) help_ = true;
+    ImGui::Separator();
+    if (ImGui::MenuItem("Quit", "Ctrl+Q")) run("QUIT");
+    ImGui::EndPopup();
+  }
+  const Button q[] = {{"NEW", "New (Ctrl+N)", "NEW", {}}, {"OPEN", "Open (Ctrl+O)", "OPEN", {}}, {"SAVE", "Save (Ctrl+S)", "QSAVE", {}}, {"SAVEAS", "Save as", "SAVEAS", {}},
+                      {"PLOT", "Plot or PDF (Ctrl+P)", "PLOT", {}}};
+  for (auto& k : q) { ImGui::SameLine(0, 2 * ui_); if (iconButton(k.cmd, k.icon, "", b, false, k.label, 0)) run(k.cmd); }
+  ImGui::SameLine(0, 8 * ui_);
+  if (iconButton("u", "UNDO", "", b, false, "Undo (Ctrl+Z)", 0)) doUndo(false);
+  ImGui::SameLine(0, 2 * ui_);
+  if (iconButton("r", "REDO", "", b, false, "Redo (Ctrl+Y)", 0)) doUndo(true);
+  // Persona switch on the right.
+  const char* names[] = {"Draft 2D", "Model 3D", "BIM"};
+  const ImVec4 cols[] = {{0.26f, 0.48f, 0.80f, 1}, {0.84f, 0.50f, 0.18f, 1}, {0.30f, 0.62f, 0.38f, 1}};
+  float x = p.x + size.x - 3 * 84 * ui_ - 8 * ui_;
+  for (int i = 0; i < 3; ++i) {
+    ImGui::SetCursorScreenPos({x + float(i) * 84 * ui_, p.y + 3 * ui_});
+    ImGui::PushStyleColor(ImGuiCol_Button, i == 0 ? cols[i] : ImVec4(0.24f, 0.27f, 0.31f, 1));
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, cols[i]);
+    if (ImGui::Button(names[i], {82 * ui_, 24 * ui_})) { if (i == 1) host_.toModel(); if (i == 2) host_.toBim(); }
+    ImGui::PopStyleColor(2);
+  }
+  std::string t = (d().dirty() ? d().name + " *" : d().name);
+  ImVec2 ts = ImGui::CalcTextSize(t.c_str());
+  dl->AddText({p.x + (size.x - ts.x) / 2, p.y + (size.y - ts.y) / 2}, kDim, t.c_str());
+}
+
+// ---- ribbon -----------------------------------------------------------------------------------------------------
+
+float DraftUi::panel(const Panel& p, float h, bool measure) {
+  const float big = 52 * ui_, cell = 24 * ui_, gap = 2 * ui_, body = h - 18 * ui_;
+  auto wide = [&](const Button& b) { return std::max(big, ImGui::CalcTextSize(b.label).x + 8 * ui_); };
+  float W = 0;
+  for (auto& b : p.big) W += wide(b) + gap;
+  if (p.kind == 1) W += 212 * ui_;             // layers
+  else if (p.kind == 2) W += 190 * ui_;        // properties
+  std::vector<float> colW;
+  for (std::size_t i = 0; i < p.rows.size(); i += 3) {
+    float w = cell;
+    for (std::size_t k = i; k < std::min(i + 3, p.rows.size()); ++k) {
+      float q = cell + (p.rows[k].more.empty() ? 0 : 11 * ui_);
+      if (p.labels) q += ImGui::CalcTextSize(p.rows[k].label).x + 8 * ui_;
+      w = std::max(w, q);
+    }
+    colW.push_back(w);
+    W += w + gap;
+  }
+  W = std::max(W, ImGui::CalcTextSize(p.title).x) + 8 * ui_;
+  if (measure) return W;
+  ImVec2 o = ImGui::GetCursorScreenPos();
+  float x = o.x + 4 * ui_;
+  for (auto& b : p.big) {
+    ImGui::SetCursorScreenPos({x, o.y + 2 * ui_});
+    toolButton(b, {wide(b), body - 4 * ui_}, 1);
+    x += wide(b) + gap;
+  }
+  if (p.kind == 1) {
+    ImGui::SetCursorScreenPos({x + 2 * ui_, o.y + 4 * ui_});
+    layerCombo(206 * ui_);
+    static const Button tools[] = {{"LAYOFF", "Turn off the layer of a picked object", "LAYOFF", {}}, {"LAYISO", "Show only the picked object's layer", "LAYISO", {}}, {"LAYFRZ", "Freeze the layer of a picked object", "LAYFRZ", {}},
+        {"LAYLCK", "Lock the layer of a picked object", "LAYLCK", {}}, {"LAYMCUR", "Make the picked object's layer current", "LAYMCUR", {}}, {"LAYMCH", "Move objects to the layer of another", "LAYMCH", {}},
+        {"LAYON", "Turn all layers on", "LAYON", {}}, {"LAYISO", "Undo Isolate", "LAYUNISO", {}}, {"LAYTHW", "Thaw all layers", "LAYTHW", {}}, {"LAYULK", "Unlock the layer of a picked object", "LAYULK", {}},
+        {"MOVE", "Move objects to the current layer", "LAYCUR", {}}, {"COPY", "Copy objects to another layer", "COPYTOLAYER", {}}};
+    for (int i = 0; i < 12; ++i) {
+      ImGui::SetCursorScreenPos({x + 2 * ui_ + float(i % 6) * (cell + 12 * ui_), o.y + 34 * ui_ + float(i / 6) * (cell + 1 * ui_)});
+      toolButton(tools[i], {cell, cell - 1 * ui_}, 0);
+    }
+  } else if (p.kind == 2) {
+    Tables t = d().db.tables();
+    Props q = t.current;
+    const Entity* one = nullptr;
+    bool same[3] = {true, true, true};
+    if (!ses().busy()) for (Id i : ses().selection) if (auto* e = d().db.get(i)) {
+      if (!one) one = e, q = e->props;
+      same[0] &= e->props.color == q.color && e->props.trueColor == q.trueColor;
+      same[1] &= e->props.linetype == q.linetype;
+      same[2] &= e->props.lineweight == q.lineweight;
+    }
+    Props was = q;
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, {4 * ui_, 2 * ui_});
+    ImGui::SetCursorScreenPos({x + 2 * ui_, o.y + 3 * ui_});
+    bool c = colorCombo("##rc", q, 182 * ui_, true);
+    ImGui::SetCursorScreenPos({x + 2 * ui_, o.y + 29 * ui_});
+    c |= linetypeCombo("##rl", q.linetype, 182 * ui_, true);
+    ImGui::SetCursorScreenPos({x + 2 * ui_, o.y + 55 * ui_});
+    c |= lineweightCombo("##rw", q.lineweight, 182 * ui_, true);
+    ImGui::PopStyleVar();
+    if (c) {
+      if (one) edit("Properties", [&] {
+        for (Id i : ses().selection) if (auto* e = d().db.get(i)) {
+          Entity k = *e;
+          if (q.color != was.color || q.trueColor != was.trueColor) k.props.color = q.color, k.props.trueColor = q.trueColor;
+          if (q.linetype != was.linetype) k.props.linetype = q.linetype;
+          if (q.lineweight != was.lineweight) k.props.lineweight = q.lineweight;
+          d().db.set(i, k);
+        }
+      });
+      else changeTables("Current properties", [&](Tables& k) { q.layer = k.current.layer; k.current = q; });
+    }
+  }
+  std::size_t col = 0;
+  for (std::size_t i = 0; i < p.rows.size(); i += 3, ++col) {
+    for (std::size_t k = i; k < std::min(i + 3, p.rows.size()); ++k) {
+      ImGui::SetCursorScreenPos({x, o.y + 3 * ui_ + float(k - i) * (body - 4 * ui_) / 3});
+      toolButton(p.rows[k], {colW[col], cell}, p.labels ? 2 : 0);
+    }
+    x += colW[col] + gap;
+  }
+  auto* dl = ImGui::GetWindowDrawList();
+  ImVec2 ts = ImGui::CalcTextSize(p.title);
+  dl->AddText({o.x + (W - ts.x) / 2, o.y + body}, kDim, p.title);
+  dl->AddLine({o.x + W, o.y + 4 * ui_}, {o.x + W, o.y + h - 4 * ui_}, kLine);
+  return W;
+}
+
+void DraftUi::ribbon(ImVec2 pos, ImVec2 size) {
+  FixedWindow w("##ribbon", pos, size, kPanel);
+  auto* dl = ImGui::GetWindowDrawList();
+  const float th = 24 * ui_;
+  dl->AddRectFilled(pos, {pos.x + size.x, pos.y + th}, kBar);
+  static const char* tabs[] = {"Home", "Insert", "Annotate", "Layout", "View", "Manage", "Output"};
+  float x = pos.x + 6 * ui_;
+  for (int i = 0; i < 7; ++i) {
+    float bw = ImGui::CalcTextSize(tabs[i]).x + 22 * ui_;
+    ImGui::SetCursorScreenPos({x, pos.y});
+    ImGui::PushID(i);
+    if (ImGui::InvisibleButton("t", {bw, th})) { if (ribbonTab_ == i && prefs_.ribbon) prefs_.ribbon = false; else ribbonTab_ = i, prefs_.ribbon = true; }
+    bool on = ribbonTab_ == i && prefs_.ribbon;
+    if (on || ImGui::IsItemHovered()) dl->AddRectFilled({x, pos.y + 2 * ui_}, {x + bw, pos.y + th}, on ? kPanel : kHover, 4 * ui_, ImDrawFlags_RoundCornersTop);
+    if (on) dl->AddRectFilled({x + 4 * ui_, pos.y + 2 * ui_}, {x + bw - 4 * ui_, pos.y + 4 * ui_}, kAccent);
+    dl->AddText({x + 11 * ui_, pos.y + (th - ImGui::GetFontSize()) / 2}, on ? kInk : kDim, tabs[i]);
+    ImGui::PopID();
+    x += bw + 2 * ui_;
+  }
+  if (!prefs_.ribbon) return;
+
+  static const std::vector<Button> circles{{"CIRCLE", "Centre, radius", "CIRCLE", {}}, {"CIRCLE", "Centre, diameter", "CIRCLE", {}}, {"CIRCLE", "2 points", "CIRCLE 2P", {}}, {"CIRCLE", "3 points", "CIRCLE 3P", {}},
+                                           {"CIRCLE", "Tangent, tangent, radius", "CIRCLE T", {}}, {"CIRCLE", "Tangent, tangent, tangent", "CIRCLE TTT", {}}};
+  static const std::vector<Button> arcs{{"ARC", "3 points", "ARC", {}}, {"ARC", "Centre, start, end", "ARC C", {}}};
+  static const std::vector<Button> dims{{"DIMLINEAR", "Linear", "DIMLINEAR", {}}, {"DIMALIGNED", "Aligned", "DIMALIGNED", {}}, {"DIMANGULAR", "Angular", "DIMANGULAR", {}}, {"DIMARC", "Arc length", "DIMARC", {}},
+      {"DIMRADIUS", "Radius", "DIMRADIUS", {}}, {"DIMDIAMETER", "Diameter", "DIMDIAMETER", {}}, {"DIMORDINATE", "Ordinate", "DIMORDINATE", {}}, {"DIMBASELINE", "Baseline", "DIMBASELINE", {}}, {"DIMCONTINUE", "Continue", "DIMCONTINUE", {}}};
+  static const std::vector<Button> arrays{{"ARRAY", "Rectangular array", "ARRAYRECT", {}}, {"ARRAYPOLAR", "Polar array", "ARRAYPOLAR", {}}, {"MEASURE", "Path array", "ARRAYPATH", {}}};
+  static const std::vector<Button> measures{{"DIST", "Distance", "DIST", {}}, {"AREA", "Area", "AREA", {}}, {"ID", "Point coordinates", "ID", {}}, {"LIST", "List", "LIST", {}}, {"DIMRADIUS", "Radius", "MEASUREGEOM R", {}}, {"DIMANGULAR", "Angle", "MEASUREGEOM A", {}}};
+  static const std::vector<Panel> home{
+      {"Draw", {{"LINE", "Line", "LINE", {}}, {"PLINE", "Polyline", "PLINE", {}}, {"CIRCLE", "Circle", "CIRCLE", circles}, {"ARC", "Arc", "ARC", arcs}},
+       {{"RECTANG", "Rectangle", "RECTANG", {{"RECTANG", "Rectangle", "RECTANG", {}}, {"POLYGON", "Polygon", "POLYGON", {}}}}, {"ELLIPSE", "Ellipse", "ELLIPSE", {{"ELLIPSE", "Centre", "ELLIPSE C", {}}, {"ELLIPSE", "Axis, end", "ELLIPSE", {}}, {"ELLIPSE", "Elliptical arc", "ELLIPSE A", {}}}},
+        {"HATCH", "Hatch", "HATCH", {{"HATCH", "Hatch", "HATCH", {}}, {"BOUNDARY", "Boundary", "BOUNDARY", {}}}}, {"SPLINE", "Spline", "SPLINE", {}}, {"XLINE", "Construction line", "XLINE", {}}, {"RAY", "Ray", "RAY", {}},
+        {"POINT", "Point", "POINT", {}}, {"DIVIDE", "Divide", "DIVIDE", {}}, {"MEASURE", "Measure along", "MEASURE", {}}, {"REVCLOUD", "Revision cloud", "REVCLOUD", {}}, {"DONUT", "Donut", "DONUT", {}}, {"WIPEOUT", "Wipeout", "WIPEOUT", {}}}},
+      {"Modify", {}, {{"MOVE", "Move", "MOVE", {}}, {"COPY", "Copy", "COPY", {}}, {"STRETCH", "Stretch", "STRETCH", {}}, {"ROTATE", "Rotate", "ROTATE", {}}, {"MIRROR", "Mirror", "MIRROR", {}}, {"SCALE", "Scale", "SCALE", {}},
+        {"TRIM", "Trim", "TRIM", {{"TRIM", "Trim", "TRIM", {}}, {"EXTEND", "Extend", "EXTEND", {}}}}, {"FILLET", "Fillet", "FILLET", {{"FILLET", "Fillet", "FILLET", {}}, {"CHAMFER", "Chamfer", "CHAMFER", {}}}}, {"ARRAY", "Array", "ARRAY", arrays},
+        {"ERASE", "Erase", "ERASE", {}}, {"EXPLODE", "Explode", "EXPLODE", {}}, {"OFFSET", "Offset", "OFFSET", {}}}, true},
+      {"Edit", {}, {{"BREAK", "Break", "BREAK", {}}, {"BREAKATPOINT", "Break at point", "BREAKATPOINT", {}}, {"JOIN", "Join", "JOIN", {}}, {"LENGTHEN", "Lengthen", "LENGTHEN", {}}, {"ALIGN", "Align", "ALIGN", {}}, {"PEDIT", "Edit polyline", "PEDIT", {}},
+        {"REVERSE", "Reverse", "REVERSE", {}}, {"OVERKILL", "Remove duplicates", "OVERKILL", {}}, {"DRAWORDER", "Draw order", "DRAWORDER", {}}, {"GROUP", "Group", "GROUP", {}}, {"UNGROUP", "Ungroup", "UNGROUP", {}}}},
+      {"Annotation", {{"MTEXT", "Text", "MTEXT", {{"MTEXT", "Multiline text", "MTEXT", {}}, {"TEXT", "Single line", "TEXT", {}}}}, {"DIM", "Dimension", "DIM", {}}},
+       {{"DIMLINEAR", "Linear", "DIMLINEAR", dims}, {"MLEADER", "Leader", "MLEADER", {}}, {"TABLE", "Table", "TABLE", {}}}, true},
+      {"Layers", {{"LAYER", "Layers", "LAYER", {}}}, {}, false, 1},
+      {"Block", {{"INSERT", "Insert", "INSERT", {}}}, {{"BLOCK", "Create", "BLOCK", {}}, {"REFEDIT", "Edit", "REFEDIT", {}}, {"ATTDEF", "Attribute", "ATTDEF", {}}}, true},
+      {"Properties", {{"MATCHPROP", "Match", "MATCHPROP", {}}}, {}, false, 2},
+      {"Utilities", {{"DIST", "Measure", "DIST", measures}}, {{"SELECTALL", "Select all", "SELECTALL", {}}, {"QSELECT", "Quick select", "QSELECT", {}}, {"FIND", "Find text", "FIND", {}}}},
+      {"Clipboard", {{"PASTECLIP", "Paste", "PASTECLIP", {{"PASTECLIP", "Paste", "PASTECLIP", {}}, {"PASTECLIP", "Paste as block", "PASTEBLOCK", {}}, {"PASTECLIP", "Paste to same place", "PASTEORIG", {}}}}},
+       {{"COPYCLIP", "Copy", "COPYCLIP", {}}, {"CUTCLIP", "Cut", "CUTCLIP", {}}, {"COPY", "Copy with base point", "COPYBASE", {}}}},
+  };
+  static const std::vector<Panel> insert{
+      {"Block", {{"INSERT", "Insert", "INSERT", {}}, {"BLOCK", "Create", "BLOCK", {}}, {"REFEDIT", "Edit", "REFEDIT", {}}},
+       {{"SAVE", "Save changes", "REFCLOSE Save", {}}, {"CLOSE", "Discard changes", "REFCLOSE Discard", {}}, {"COPY", "Add or take out", "REFSET", {}}}, true},
+      {"Attributes", {{"ATTDEF", "Define", "ATTDEF", {}}, {"TEXTEDIT", "Edit", "ATTEDIT", {}}}, {}},
+      {"Block tools", {}, {{"LIST", "Count blocks", "BCOUNT", {}}, {"BURST", "Explode, keep text", "BURST", {}}, {"COPY", "Copy from a block", "NCOPY", {}}, {"ID", "Change base point", "CHANGEBASE", {}}}, true},
+  };
+  static const std::vector<Panel> annotate{
+      {"Text", {{"MTEXT", "Multiline", "MTEXT", {}}, {"TEXT", "Single line", "TEXT", {}}}, {{"TEXTEDIT", "Edit text", "TEXTEDIT", {}}, {"STYLE", "Text styles", "STYLE", {}}, {"FIND", "Find, replace", "FIND", {}}}, true},
+      {"Dimensions", {{"DIM", "Dimension", "DIM", {}}}, dims, true},
+      {"Dimension tools", {{"QDIM", "Quick", "QDIM", {}}}, {{"DIMCENTER", "Centre mark", "DIMCENTER", {}}, {"DIMLINEAR", "Even spacing", "DIMSPACE", {}}, {"TEXTEDIT", "Move text", "DIMTEDIT", {}}, {"DIMSTYLE", "Dimension styles", "DIMSTYLE", {}}, {"CENTERLINE", "Centre line", "CENTERLINE", {}}, {"DIMALIGNED", "Edit dimensions", "DIMEDIT", {}}}, true},
+      {"Leaders", {{"MLEADER", "Leader", "MLEADER", {}}}, {}},
+      {"Tables", {{"TABLE", "Table", "TABLE", {}}}, {}},
+      {"Markup", {{"REVCLOUD", "Rev cloud", "REVCLOUD", {}}, {"WIPEOUT", "Wipeout", "WIPEOUT", {}}}, {}},
+  };
+  static const std::vector<Panel> layout{
+      {"Layout", {{"NEW", "New sheet", "LAYOUT New", {}}, {"LAYOUT", "Page setup", "PAGESETUP", {}}}, {{"COPY", "Copy sheet", "LAYOUT Copy", {}}, {"TEXTEDIT", "Rename sheet", "LAYOUT Rename", {}}, {"ERASE", "Delete sheet", "LAYOUT Delete", {}}}, true},
+      {"Viewports", {{"VPORTS", "Rectangle", "MVIEW", {}}}, {{"SCALE", "Scale", "VPSCALE", {}}, {"PAN", "View through", "VPVIEW", {}}}, true},
+      {"Output", {{"PLOT", "Plot", "PLOT", {}}}, {}},
+  };
+  static const std::vector<Panel> view{
+      {"Navigate", {{"ZOOMEXT", "Extents", "ZOOM E", {}}, {"ZOOMWIN", "Window", "ZOOM W", {}}, {"ZOOMPREV", "Previous", "ZOOM P", {}}, {"PAN", "Pan", "PAN", {}}}, {{"ZOOMWIN", "Zoom to object", "ZOOM O", {}}, {"ZOOMEXT", "Zoom all", "ZOOM A", {}}, {"REGEN", "Regenerate", "REGEN", {}}}, true},
+      {"Windows", {{"PROPERTIES", "Properties", "PROPERTIES", {}}, {"LAYER", "Layers", "LAYER", {}}}, {{"LIST", "Command history", "TEXTSCR", {}}, {"CLEAN", "Clean screen", "CLEANSCREENON", {}}, {"OPTIONS", "Settings", "OPTIONS", {}}}, true},
+      {"Show", {}, {{"LAYOFF", "Hide objects", "HIDEOBJECTS", {}}, {"LAYISO", "Isolate objects", "ISOLATEOBJECTS", {}}, {"LAYON", "Show all", "UNISOLATEOBJECTS", {}}}, true},
+  };
+  static const std::vector<Panel> manage{
+      {"Clean up", {{"PURGE", "Purge", "PURGE All", {}}, {"OVERKILL", "Overkill", "OVERKILL", {}}}, {}},
+      {"Styles", {{"STYLE", "Text", "STYLE", {}}, {"DIMSTYLE", "Dimension", "DIMSTYLE", {}}, {"LINETYPE", "Line types", "LINETYPE", {}}}, {{"POINT", "Point style", "PTYPE", {}}, {"UNITS", "Units", "UNITS", {}}, {"TEXTEDIT", "Rename", "RENAME", {}}}, true},
+      {"Settings", {{"OSNAP", "Drafting", "DSETTINGS", {}}, {"OPTIONS", "Settings", "OPTIONS", {}}}, {}},
+      {"Help", {{"HELP", "Commands", "HELP", {}}}, {}},
+  };
+  static const std::vector<Panel> output{
+      {"Plot", {{"PLOT", "Plot", "PLOT", {}}, {"LAYOUT", "Page setup", "PAGESETUP", {}}}, {}},
+      {"Files", {{"SAVEAS", "Save as", "SAVEAS", {}}}, {}},
+  };
+  const std::vector<Panel>* all[] = {&home, &insert, &annotate, &layout, &view, &manage, &output};
+  auto& ps = *all[ribbonTab_];
+  const float h = size.y - th;
+  // Panels that do not fit fold into a button, the last ones first.
+  float total = 0;
+  std::vector<float> ws;
+  for (auto& p : ps) ws.push_back(panel(p, h, true)), total += ws.back();
+  std::vector<bool> fold(ps.size(), false);
+  static const int order[] = {8, 2, 7, 6, 5, 3, 4, 1, 0};
+  auto folded = [&](const char* title) { return std::max(50 * ui_, ImGui::CalcTextSize(title).x + 10 * ui_); };
+  for (int k : order) if (total > size.x && k < int(ps.size())) if (float f = folded(ps[std::size_t(k)].title); ws[std::size_t(k)] > f) total -= ws[std::size_t(k)] - f, fold[std::size_t(k)] = true;
+  x = pos.x + 2 * ui_;
+  for (std::size_t i = 0; i < ps.size(); ++i) {
+    ImGui::SetCursorScreenPos({x, pos.y + th});
+    ImGui::PushID(int(i) + 100 * ribbonTab_);
+    if (fold[i]) {
+      const float fw = folded(ps[i].title);
+      const char* ic = !ps[i].big.empty() ? ps[i].big[0].icon : ps[i].rows[0].icon;
+      ImGui::SetCursorScreenPos({x + 3 * ui_, pos.y + th + 4 * ui_});
+      if (iconButton("fold", ic, "", {fw - 6 * ui_, h - 24 * ui_}, false, ps[i].title, 1)) ImGui::OpenPopup("panel");
+      ImVec2 ts = ImGui::CalcTextSize(ps[i].title);
+      dl->AddText({x + (fw - ts.x) / 2, pos.y + size.y - 18 * ui_}, kDim, ps[i].title);
+      ImVec2 dm{x + fw / 2, pos.y + th + 46 * ui_};
+      dl->AddTriangleFilled({dm.x - 4 * ui_, dm.y - 2 * ui_}, {dm.x + 4 * ui_, dm.y - 2 * ui_}, {dm.x, dm.y + 3 * ui_}, kDim);
+      dl->AddLine({x + fw, pos.y + th + 4 * ui_}, {x + fw, pos.y + size.y - 4 * ui_}, kLine);
+      if (ImGui::BeginPopup("panel")) {
+        ImGui::Dummy({ws[i], 1});
+        ImGui::SetCursorScreenPos({ImGui::GetWindowPos().x + 6 * ui_, ImGui::GetWindowPos().y + 6 * ui_});
+        panel(ps[i], h, false);
+        ImGui::SetCursorScreenPos({ImGui::GetWindowPos().x + 6 * ui_, ImGui::GetWindowPos().y + h});
+        ImGui::Dummy({1, 1});
+        ImGui::EndPopup();
+      }
+      x += fw;
+    } else x += panel(ps[i], h, false);
+    ImGui::PopID();
+  }
+}
+
+// ---- tabs -------------------------------------------------------------------------------------------------------
+
+void DraftUi::fileTabs(ImVec2 p, ImVec2 size) {
+  FixedWindow w("##files", p, size, kLine);
+  auto* dl = ImGui::GetWindowDrawList();
+  float x = p.x + 2 * ui_;
+  int close = -1;
+  for (int i = 0; i < int(docs_.size()); ++i) {
+    auto& k = *docs_[std::size_t(i)];
+    std::string t = k.name + (k.dirty() ? "*" : "");
+    float bw = ImGui::CalcTextSize(t.c_str()).x + 40 * ui_;
+    ImGui::PushID(i);
+    ImGui::SetCursorScreenPos({x, p.y});
+    if (ImGui::InvisibleButton("f", {bw - 20 * ui_, size.y})) { cur_ = i; hot_.clear(); }
+    bool over = ImGui::IsItemHovered();
+    if (over && !k.path.empty()) ImGui::SetItemTooltip("%s", k.path.c_str());
+    if (i == cur_ || over) dl->AddRectFilled({x, p.y + 2 * ui_}, {x + bw, p.y + size.y}, i == cur_ ? kPanel : kHover, 3 * ui_, ImDrawFlags_RoundCornersTop);
+    dl->AddText({x + 9 * ui_, p.y + (size.y - ImGui::GetFontSize()) / 2}, i == cur_ ? kInk : kDim, t.c_str());
+    ImGui::SetCursorScreenPos({x + bw - 20 * ui_, p.y + 4 * ui_});
+    if (iconButton("x", "CLOSE", "", {16 * ui_, 16 * ui_}, false, "Close", 0)) close = i;
+    ImGui::PopID();
+    x += bw + 2 * ui_;
+  }
+  ImGui::SetCursorScreenPos({x + 2 * ui_, p.y + 2 * ui_});
+  if (iconButton("+", "ID", "", {20 * ui_, 20 * ui_}, false, "New drawing", 0)) newDrawing();
+  if (close >= 0) { if (docs_[std::size_t(close)]->dirty()) closing_ = close; else closeDrawing(close); }
+}
+
+void DraftUi::spaceTabs(ImVec2 p, ImVec2 size) {
+  FixedWindow w("##spaces", p, size, kLine);
+  auto* dl = ImGui::GetWindowDrawList();
+  std::vector<std::string> names{""};
+  for (auto& l : d().db.tables().layouts) names.push_back(l.name);
+  float x = p.x + 4 * ui_;
+  for (auto& n : names) {
+    const char* t = n.empty() ? "Model" : n.c_str();
+    float bw = ImGui::CalcTextSize(t).x + 22 * ui_;
+    ImGui::PushID(t);
+    ImGui::SetCursorScreenPos({x, p.y});
+    bool on = d().db.space == n;
+    if (ImGui::InvisibleButton("s", {bw, size.y}) && !on) { if (ses().busy()) ses().escape(); request({"space", n, {}}); }
+    if (ImGui::BeginPopupContextItem("menu")) {
+      if (ImGui::MenuItem("New layout")) run("LAYOUT New");
+      if (!n.empty()) {
+        request({"space", n, {}});
+        if (ImGui::MenuItem("Rename...")) run("LAYOUT Rename");
+        if (ImGui::MenuItem("Copy")) run("LAYOUT Copy");
+        if (ImGui::MenuItem("Delete")) run("LAYOUT Delete");
+        ImGui::Separator();
+        if (ImGui::MenuItem("Page setup...")) pagesetup_ = true;
+        if (ImGui::MenuItem("Plot...")) plot_ = true;
+      }
+      ImGui::EndPopup();
+    }
+    if (on || ImGui::IsItemHovered()) dl->AddRectFilled({x, p.y}, {x + bw, p.y + size.y - 2 * ui_}, on ? kPanel : kHover, 3 * ui_, ImDrawFlags_RoundCornersBottom);
+    dl->AddText({x + 11 * ui_, p.y + (size.y - ImGui::GetFontSize()) / 2}, on ? kInk : kDim, t);
+    ImGui::PopID();
+    x += bw + 2 * ui_;
+  }
+  ImGui::SetCursorScreenPos({x + 2 * ui_, p.y + 2 * ui_});
+  if (iconButton("+", "ID", "", {20 * ui_, 20 * ui_}, false, "New layout", 0)) run("LAYOUT New");
+}
+
+// ---- command line -----------------------------------------------------------------------------------------------
+
+void DraftUi::typed(const std::string& s) {
+  typed_ += s;
+  suggestAt_ = -1;
+  historyAt_ = -1;
+}
+
+void DraftUi::submit(bool) {
+  auto& s = ses();
+  std::string t = typed_;
+  if (!s.busy() && suggestAt_ >= 0) {
+    auto k = Commands::instance().complete(t);
+    if (suggestAt_ < int(k.size())) t = k[std::size_t(suggestAt_)]->name;
+  }
+  typed_.clear();
+  suggestAt_ = historyAt_ = -1;
+  if (!t.empty() && (history_.empty() || history_.back() != t)) history_.push_back(t);
+  if (s.busy()) print(s.prompt() + " " + t);
+  else {
+    std::string name = t.empty() ? s.last() : t;
+    if (!name.empty()) {
+      auto* c = Commands::instance().find(name);
+      print("Command: " + (t.empty() ? name : c && lower(c->name) != lower(t) ? t + "  " + c->name : t));
+      if (c) {
+        std::erase(recent_, c->name);
+        recent_.insert(recent_.begin(), c->name);
+        if (recent_.size() > 10) recent_.pop_back();
+      }
+    }
+  }
+  s.cursor = cursor_;
+  // A distance typed while following a tracking line that starts elsewhere is measured from there.
+  if (s.busy() && !t.empty() && (s.ask()->want & WantPoint) && !(s.ask()->want & (WantNumber | WantAngle)) && !guides_.empty() && !guides_[0].fromBase && !snap_.kind)
+    if (auto v = parseLength(t)) {
+      P2 o = guides_[0].o;
+      s.point(o + (cursor_ - o).unit() * *v);
+      requests();
+      return;
+    }
+  s.relativeInput = prefs_.dyn && s.busy() && s.ask() && (s.ask()->want & WantPoint) && !s.ask()->selecting;
+  s.text(t);
+  requests();
+}
+
+void DraftUi::keys() {
+  ImGuiIO& io = ImGui::GetIO();
+  const bool ctrl = io.KeyCtrl, shift = io.KeyShift;
+  auto hit = [](ImGuiKey k, bool rep = false) { return ImGui::IsKeyPressed(k, rep); };
+  if (hit(ImGuiKey_Escape)) {
+    if (!io.WantTextInput && !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel)) {
+      if (!typed_.empty() && !ses().busy()) typed_.clear();
+      else if (windowing_) windowing_ = false;
+      else { typed_.clear(); ses().escape(); hot_.clear(); requests(); }
+      suggestAt_ = historyAt_ = -1;
+    }
+  }
+  if (hit(ImGuiKey_F1)) help_ = !help_;
+  if (hit(ImGuiKey_F2)) textscr_ = !textscr_;
+  auto flip = [&](bool& b, const char* n) { b = !b; print(std::string("<") + n + (b ? " on>" : " off>")); };
+  if (hit(ImGuiKey_F3)) flip(prefs_.osnap, "Osnap");
+  if (hit(ImGuiKey_F7)) flip(prefs_.grid, "Grid");
+  if (hit(ImGuiKey_F8)) { flip(prefs_.ortho, "Ortho"); if (prefs_.ortho) prefs_.polar = false; }
+  if (hit(ImGuiKey_F9)) flip(prefs_.snap, "Snap");
+  if (hit(ImGuiKey_F10)) { flip(prefs_.polar, "Polar"); if (prefs_.polar) prefs_.ortho = false; }
+  if (hit(ImGuiKey_F11)) flip(prefs_.otrack, "Otrack");
+  if (hit(ImGuiKey_F12)) flip(prefs_.dyn, "Dynamic input");
+  if (io.WantTextInput) return;
+  const bool popup = ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
+  if (ctrl && !io.KeyAlt) {
+    if (hit(ImGuiKey_N)) run("NEW");
+    if (hit(ImGuiKey_O)) run("OPEN");
+    if (hit(ImGuiKey_S)) run(shift ? "SAVEAS" : "QSAVE");
+    if (hit(ImGuiKey_P)) run("PLOT");
+    if (hit(ImGuiKey_Q)) run("QUIT");
+    if (hit(ImGuiKey_Z, true)) doUndo(false);
+    if (hit(ImGuiKey_Y, true)) doUndo(true);
+    if (hit(ImGuiKey_A)) run("SELECTALL");
+    if (hit(ImGuiKey_C)) run(shift ? "COPYBASE" : "COPYCLIP");
+    if (hit(ImGuiKey_X)) run("CUTCLIP");
+    if (hit(ImGuiKey_V)) run(shift ? "PASTEBLOCK" : "PASTECLIP");
+    if (hit(ImGuiKey_0)) clean_ = !clean_;
+    if (hit(ImGuiKey_1)) prefs_.properties = !prefs_.properties;
+    if (hit(ImGuiKey_9)) prefs_.commandLines = prefs_.commandLines > 1 ? 1 : 3;
+    if (hit(ImGuiKey_Tab) && docs_.size() > 1) cur_ = (cur_ + (shift ? int(docs_.size()) - 1 : 1)) % int(docs_.size()), hot_.clear();
+    if (hit(ImGuiKey_F4)) request({"close", "", {}});
+    return;
+  }
+  if (popup) return;
+  auto sug = !ses().busy() && !typed_.empty() ? Commands::instance().complete(typed_) : std::vector<const Command*>{};
+  if (hit(ImGuiKey_Backspace, true) && !typed_.empty()) {
+    while (!typed_.empty() && (typed_.back() & 0xC0) == 0x80) typed_.pop_back();
+    if (!typed_.empty()) typed_.pop_back();
+  }
+  if (hit(ImGuiKey_Delete) && !ses().busy() && !ses().selection.empty()) run("ERASE");
+  if (hit(ImGuiKey_Tab) && !typed_.empty() && ses().busy() && ses().ask() && ses().ask()->base && typed_.find('<') == std::string::npos) typed_ += "<";   // length, then angle
+  else if (hit(ImGuiKey_Tab) && !sug.empty()) typed_ = sug[std::size_t(std::max(0, suggestAt_))]->name, suggestAt_ = -1;
+  const bool up = hit(ImGuiKey_UpArrow, true), down = hit(ImGuiKey_DownArrow, true);
+  if ((up || down) && !sug.empty() && historyAt_ < 0) suggestAt_ = std::clamp(suggestAt_ + (down ? 1 : -1), -1, int(sug.size()) - 1);
+  else if ((up || down) && !history_.empty()) {
+    if (historyAt_ < 0) historyAt_ = int(history_.size());
+    historyAt_ = std::clamp(historyAt_ + (down ? 1 : -1), 0, int(history_.size()));
+    typed_ = historyAt_ < int(history_.size()) ? history_[std::size_t(historyAt_)] : "";
+  }
+  bool enter = hit(ImGuiKey_Enter) || hit(ImGuiKey_KeypadEnter);
+  for (ImWchar c : io.InputQueueCharacters) {
+    if (c == ' ' && !ses().wantsText()) { if (!editing_) submit(false); continue; }
+    if (c < 32 || c == 127) continue;
+    if (!editing_) typed(encode(char32_t(c)));
+  }
+  if (enter && !editing_) submit(true);
+}
+
+void DraftUi::commandLine(ImVec2 p, ImVec2 size) {
+  FixedWindow w("##command", p, size, IM_COL32(30, 34, 40, 255), {6 * ui_, 2 * ui_});
+  auto* dl = ImGui::GetWindowDrawList();
+  const float lh = ImGui::GetTextLineHeight() + 2 * ui_;
+  // Drag the top edge for more lines.
+  ImGui::SetCursorScreenPos({p.x, p.y - 1});
+  ImGui::InvisibleButton("grow", {size.x, 5 * ui_});
+  if (ImGui::IsItemHovered() || ImGui::IsItemActive()) ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeNS);
+  if (ImGui::IsItemActive()) prefs_.commandLines = std::clamp(int((p.y + size.y - ImGui::GetMousePos().y) / lh), 1, 20);
+  dl->AddLine(p, {p.x + size.x, p.y}, kPanel, 2);
+  const int shown = prefs_.commandLines - 1;
+  float y = p.y + 5 * ui_;
+  dl->PushClipRect(p, {p.x + size.x, p.y + size.y}, true);
+  for (int i = std::max(0, int(log_.size()) - shown); i < int(log_.size()); ++i, y += lh) dl->AddText({p.x + 8 * ui_, y}, kDim, log_[std::size_t(i)].c_str());
+  y = p.y + size.y - lh - 4 * ui_;
+  dl->AddRectFilled({p.x + 4 * ui_, y - 2 * ui_}, {p.x + size.x - 4 * ui_, y + lh}, IM_COL32(42, 48, 57, 255), 3 * ui_);
+  float x = p.x + 10 * ui_;
+  auto put = [&](const std::string& s, ImU32 c) { dl->AddText({x, y}, c, s.c_str()); x += ImGui::CalcTextSize(s.c_str()).x; };
+  auto& s = ses();
+  if (!s.busy()) put(typed_.empty() && s.selection.empty() ? "Type a command" : "Command: ", kDim);
+  else if (auto* a = s.ask()) {
+    put(s.command()->name + "  ", kAccent);
+    put(a->prompt, kInk);
+    if (!a->keys.empty()) {
+      put(" or [", kDim);
+      for (std::size_t i = 0; i < a->keys.size(); ++i) {
+        if (i) put(" ", kDim);
+        const std::string& k = a->keys[i];
+        ImVec2 ts = ImGui::CalcTextSize(k.c_str());
+        ImGui::SetCursorScreenPos({x - 2 * ui_, y});
+        ImGui::PushID(int(i));
+        bool hit = ImGui::InvisibleButton("k", {ts.x + 4 * ui_, lh});
+        bool over = ImGui::IsItemHovered();
+        ImGui::PopID();
+        dl->AddRectFilled({x - 2 * ui_, y}, {x + ts.x + 2 * ui_, y + lh - 2 * ui_}, over ? kOn : IM_COL32(56, 66, 80, 255), 2 * ui_);
+        for (char c : k) { std::string q(1, c); dl->AddText({x, y}, std::isupper((unsigned char)c) || std::isdigit((unsigned char)c) ? kAccent : kInk, q.c_str()); x += ImGui::CalcTextSize(q.c_str()).x; }
+        if (hit) { print(s.prompt() + " " + k); s.cursor = cursor_; s.text(k); requests(); dl->PopClipRect(); return; }
+      }
+      put("]", kDim);
+    }
+    if (!a->def.empty()) put(" <" + a->def + ">", kInk);
+    put(": ", kInk);
+  }
+  put(typed_, kInk);
+  if (std::fmod(ImGui::GetTime(), 1.0) < 0.6) dl->AddLine({x + 1, y + 1}, {x + 1, y + lh - 3}, kInk, ui_);
+  dl->PopClipRect();
+  // Commands that start with what is typed, in a list above.
+  if (!s.busy() && !typed_.empty() && historyAt_ < 0) {
+    auto k = Commands::instance().complete(typed_);
+    if (!k.empty()) {
+      auto* fg = ImGui::GetForegroundDrawList();
+      float bw = 430 * ui_, bh = float(k.size()) * lh + 8 * ui_;
+      ImVec2 o{p.x + 90 * ui_, p.y + size.y - lh - 10 * ui_ - bh};
+      fg->AddRectFilled(o, {o.x + bw, o.y + bh}, IM_COL32(44, 50, 59, 250), 4 * ui_);
+      fg->AddRect(o, {o.x + bw, o.y + bh}, kLine, 4 * ui_);
+      for (std::size_t i = 0; i < k.size(); ++i) {
+        float ly = o.y + 4 * ui_ + float(i) * lh;
+        ImVec2 m = ImGui::GetMousePos();
+        bool over = m.x > o.x && m.x < o.x + bw && m.y >= ly && m.y < ly + lh;
+        if (int(i) == suggestAt_ || over) fg->AddRectFilled({o.x + 2, ly}, {o.x + bw - 2, ly + lh}, over && int(i) != suggestAt_ ? kHover : kOn, 2 * ui_);
+        std::string n = k[i]->name + (k[i]->aliases.empty() ? "" : "  (" + k[i]->aliases[0] + ")");
+        fg->AddText({o.x + 8 * ui_, ly}, kInk, n.c_str());
+        fg->AddText({o.x + 190 * ui_, ly}, kDim, k[i]->help.c_str());
+        if (over && ImGui::IsMouseClicked(0)) { typed_.clear(); run(k[i]->name); return; }
+      }
+    }
+  }
+}
+
+// ---- status bar --------------------------------------------------------------------------------------------------
+
+void DraftUi::statusBar(ImVec2 p, ImVec2 size) {
+  FixedWindow w("##status", p, size, kBar);
+  auto* dl = ImGui::GetWindowDrawList();
+  std::string c = ses().pt(cursor_);
+  dl->AddText({p.x + 10 * ui_, p.y + (size.y - ImGui::GetFontSize()) / 2}, kInk, c.c_str());
+  float x = p.x + 230 * ui_;
+  struct T { const char* icon; const char* tip; bool* v; int tab; };
+  T ts[] = {{"SNAP", "Snap to spacing (F9)", &prefs_.snap, 0}, {"GRID", "Grid (F7)", &prefs_.grid, 0}, {"ORTHO", "Ortho (F8)", &prefs_.ortho, -1}, {"POLAR", "Polar tracking (F10)", &prefs_.polar, 1},
+            {"OSNAP", "Object snap (F3)", &prefs_.osnap, 2}, {"OTRACK", "Object snap tracking (F11)", &prefs_.otrack, 2}, {"DYN", "Dynamic input (F12)", &prefs_.dyn, 3}, {"LWT", "Show line weights", &prefs_.lwt, -1},
+            {"QP", "Quick properties", &prefs_.qp, -1}};
+  for (auto& t : ts) {
+    ImGui::SetCursorScreenPos({x, p.y + 2 * ui_});
+    if (iconButton(t.icon, t.icon, "", {28 * ui_, 22 * ui_}, *t.v, std::string(t.tip) + (t.tab >= 0 ? "\nRight-click for settings" : ""), 0)) {
+      *t.v = !*t.v;
+      if (t.v == &prefs_.ortho && prefs_.ortho) prefs_.polar = false;
+      if (t.v == &prefs_.polar && prefs_.polar) prefs_.ortho = false;
+    }
+    if (ImGui::IsMouseClicked(1) && ImGui::IsMouseHoveringRect({x, p.y}, {x + 28 * ui_, p.y + size.y})) {
+      if (t.v == &prefs_.osnap || t.v == &prefs_.otrack) ImGui::OpenPopup("snaps");
+      else if (t.v == &prefs_.polar) ImGui::OpenPopup("polar");
+      else if (t.tab >= 0) dsettings_ = true;
+    }
+    x += 30 * ui_;
+  }
+  if (ImGui::BeginPopup("snaps")) {
+    for (unsigned k : {SnapEnd, SnapMid, SnapCenter, SnapGeoCenter, SnapNode, SnapQuadrant, SnapIntersection, SnapExtension, SnapInsertion, SnapPerpendicular, SnapTangent, SnapNearest, SnapAppInt, SnapParallel}) {
+      bool on = prefs_.snapMask & k;
+      ImGui::PushItemFlag(ImGuiItemFlags_AutoClosePopups, false);
+      if (ImGui::MenuItem(snapName(Snap(k)), nullptr, on)) prefs_.snapMask ^= k;
+      ImGui::PopItemFlag();
+    }
+    ImGui::Separator();
+    if (ImGui::MenuItem("Settings...")) dsettings_ = true;
+    ImGui::EndPopup();
+  }
+  if (ImGui::BeginPopup("polar")) {
+    for (double a : {90., 45., 30., 22.5, 18., 15., 10., 5.}) {
+      std::string t = formatLength(a, 2, 1) + "\xC2\xB0";
+      if (ImGui::MenuItem(t.c_str(), nullptr, prefs_.polarStep == a)) prefs_.polarStep = a, prefs_.polar = true, prefs_.ortho = false;
+    }
+    ImGui::EndPopup();
+  }
+  // On the right: space, scale of the picked viewport, clean screen.
+  float rx = p.x + size.x - 34 * ui_;
+  ImGui::SetCursorScreenPos({rx, p.y + 2 * ui_});
+  if (iconButton("clean", "CLEAN", "", {28 * ui_, 22 * ui_}, clean_, "Clean screen (Ctrl+0)", 0)) clean_ = !clean_;
+  std::string sp = d().db.space.empty() ? "MODEL" : "PAPER";
+  std::string info = std::to_string(d().db.order().size()) + " objects";
+  if (!ses().selection.empty()) info = std::to_string(ses().selection.size()) + " selected of " + info;
+  std::string t = info + "    " + d().db.tables().insunits + "    " + sp;
+  ImVec2 tw = ImGui::CalcTextSize(t.c_str());
+  dl->AddText({rx - tw.x - 12 * ui_, p.y + (size.y - ImGui::GetFontSize()) / 2}, kDim, t.c_str());
+}
+
+bool DraftUi::handles(const std::string& path) {
+  auto e = lower(std::filesystem::path(path).extension().string());
+  return e == ".dwg" || e == ".dxf" || e == ".akd";
+}
+
+}  // namespace ak::app

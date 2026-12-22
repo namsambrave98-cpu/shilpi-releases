@@ -268,6 +268,7 @@ void registerAnnotate(Commands& c);
 void registerBlocks(Commands& c);
 void registerInquiry(Commands& c);
 void registerView(Commands& c);
+void registerLayout(Commands& c);
 
 // Bring the layers, line types, styles and blocks that `e` uses from one drawing into another.
 void adoptTables(Tables& into, const Tables& from, const std::vector<Entity>& e);

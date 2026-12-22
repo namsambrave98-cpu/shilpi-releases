@@ -857,9 +857,7 @@ Task<> cmdHatch(Session& s) {
     Entity h;
     h.type = EType::Hatch;
     h.loops = loops;
-    h.pattern = pat;
-    h.patternScale = scale;
-    h.patternAngle = angle;
+    setPattern(h, pat, scale, angle, s.tables().metric);
     return h;
   };
   auto sane = [&](const Entity& h) {
@@ -871,6 +869,8 @@ Task<> cmdHatch(Session& s) {
   };
   for (;;) {
     Reply r = co_await s.askPoint("Pick internal point", {"Select objects", "Properties", "Undo"});
+    // The hatch window may have changed them in the meantime.
+    pat = get("hpname", "ANSI31"), scale = s.remembered("hpscale", 1), angle = s.remembered("hpang", 0);
     if (r.kind == Reply::Enter) co_return;
     if (r.key("Undo")) {
       if (!s.created.empty()) s.db.erase(s.created.back()), s.created.pop_back();

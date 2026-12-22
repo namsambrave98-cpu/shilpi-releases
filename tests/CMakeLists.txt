@@ -8,7 +8,11 @@ add_executable(akriti_tests
   test_graph.cpp
   test_drafting.cpp
   test_bim.cpp
-  test_surfaces.cpp)
+  test_surfaces.cpp
+  test_draft_geom.cpp
+  test_draft_commands.cpp
+  test_draft_display.cpp
+  test_draft_file.cpp)
 target_include_directories(akriti_tests PRIVATE ${doctest_SOURCE_DIR}/doctest)
 target_link_libraries(akriti_tests PRIVATE akriti::core)
 add_test(NAME core COMMAND akriti_tests)

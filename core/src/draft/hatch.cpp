@@ -400,6 +400,15 @@ double hatchLineCount(const Entity& h) {
   return n;
 }
 
+void setPattern(Entity& h, const std::string& name, double scale, double angle, bool metric) {
+  h.pattern = name;
+  h.patternLines.clear();
+  h.patternScale = scale * (metric ? 25.4 : 1);
+  h.patternAngle = angle;
+  if (!sameName(name, "SOLID")) h.patternLines = familiesOf(h);
+  h.patternScale = scale;
+}
+
 std::vector<P2> hatchStrokes(const Entity& h, std::size_t limit) {
   std::vector<P2> out;
   if (sameName(h.pattern, "SOLID") && h.patternLines.empty()) return out;

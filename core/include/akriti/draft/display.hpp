@@ -25,8 +25,15 @@ struct DisplayOptions {
   bool mono = false, grey = false;
   Box2 clip;                             // endless lines are cut to this
   double ltscale = 1;                    // extra factor (viewport scale)
+  std::vector<std::string> frozen;       // layers off in this view only
+  bool off(const std::string& layer) const {
+    for (auto& f : frozen) if (sameName(f, layer)) return true;
+    return false;
+  }
 };
 
+// Layers frozen in one viewport.
+std::vector<std::string> frozenIn(const Entity& viewport);
 void display(const Entity& e, const Tables& t, const DisplayOptions& o, std::vector<Piece>& out);
 std::uint32_t displayColor(const Props& p, const Tables& t, const DisplayOptions& o);
 // The flat path cut into the dashes of a line type; ends always carry a dash.

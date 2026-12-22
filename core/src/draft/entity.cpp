@@ -242,6 +242,7 @@ void transform(Entity& e, const Xform& m) {
       break;
     }
     case EType::Dimension:
+      e.block.clear();                                   // the picture that came with it shows the old place
       if (e.dim == "Linear") {
         double r = std::remainder(turn(e.rotation), kPi);
         e.rotation = std::fabs(r) < 1e-12 ? 0 : r;
