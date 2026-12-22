@@ -479,6 +479,22 @@ void DraftUi::properties(ImVec2 p, ImVec2 size) {
           break;
         }
         case EType::Hatch: {
+          if (auto fade = gradient(first)) {
+            // Two colours running into each other instead of a pattern.
+            for (int second = 0; second < 2; ++second) {
+              const std::uint32_t c = second ? fade->to : fade->from;
+              float f[3] = {float(c >> 16 & 255) / 255, float(c >> 8 & 255) / 255, float(c & 255) / 255};
+              name(second ? "To colour" : "From colour");
+              if (ImGui::ColorEdit3(second ? "##gt" : "##gf", f, ImGuiColorEditFlags_NoInputs))
+                each("Gradient", [&](Entity& e) {
+                  auto g = gradient(e);
+                  if (!g) return;
+                  (second ? g->to : g->from) = std::uint32_t(f[0] * 255 + 0.5f) << 16 | std::uint32_t(f[1] * 255 + 0.5f) << 8 | std::uint32_t(f[2] * 255 + 0.5f);
+                  e.block = g->text();
+                });
+              done();
+            }
+          } else {
           name("Pattern");
           ImGui::SetNextItemWidth(w);
           if (ImGui::BeginCombo("##hp", first.pattern.c_str())) { for (auto& k : hatchPatterns()) if (ImGui::Selectable(k.name.c_str(), k.name == first.pattern)) each("Pattern", [&](Entity& e) { setPattern(e, k.name, e.patternScale, e.patternAngle, db.tables().metric); }); ImGui::EndCombo(); }
@@ -489,7 +505,12 @@ void DraftUi::properties(ImVec2 p, ImVec2 size) {
             for (auto& l : e.patternLines) { l.step = l.step * k; for (auto& q : l.dashes) q *= k; }
             e.patternScale = v;
           });
+          }
           degrees("Angle", [](const Entity& e) { return e.patternAngle; }, [](Entity& e, double v) { for (auto& l : e.patternLines) l.angle += (v - e.patternAngle) * 180 / kPi; e.patternAngle = v; });
+          name("Follows edge");
+          { bool c = !first.sources.empty(); if (ImGui::Checkbox("##as", &c)) each("Follow the edge", [&](Entity& e) { e.sources = c ? boundarySources(db, e.loops) : std::vector<Id>{}; }); }
+          ImGui::SetItemTooltip("Filled again when the objects around it change");
+          done();
           double a = 0;
           for (Id i : ids) a += area(*db.get(i));
           shown(ids.size() > 1 ? "Total area" : "Area", s.len(a));

@@ -252,6 +252,7 @@ void transform(Entity& e, const Xform& m) {
       for (auto& f : e.fit) f = m(f);
       break;
     case EType::Hatch:
+      for (auto& f : e.fit) f = m(f);
       for (auto& l : e.loops)
         for (auto& q : l) {
           q.p = m(q.p);

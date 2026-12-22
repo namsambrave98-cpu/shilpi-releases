@@ -128,8 +128,9 @@ command line below, the same command names and short forms (`L`, `PL`, `C`,
   only a part. Files are found beside the drawing first.
 - **Snaps.** The first point of a command is free unless a snap point is really
   close. Perpendicular is off until you tick it in `DSETTINGS`.
-- **Not there yet.** Hatches do not follow their boundary, and tables are saved
-  as lines and text. The full list is in
+- **Hatches** follow the objects around them when those change. *Follows edge* in
+  Properties, or *Associative* while hatching, turns it off.
+- **Not there yet.** Tables are saved as lines and text. The full list is in
   [parity/GSTAR_COMMANDS.md](parity/GSTAR_COMMANDS.md).
 
 ## Drawing sheets

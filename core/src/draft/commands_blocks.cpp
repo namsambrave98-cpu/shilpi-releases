@@ -76,6 +76,7 @@ Task<> cmdBlock(Session& s) {
     Entity e = *s.db.get(i);
     if (e.type == EType::Insert && holds(s.tables(), e.block, name)) throw Fail("Block " + name + " references itself.");
     e.group.clear();
+    e.sources.clear();
     b.entities.push_back(e);
   }
   Reply k = co_await s.askKey("Selected objects", {"Retain", "Convert to block", "Delete"}, "Convert to block");
@@ -233,7 +234,7 @@ Task<> cmdRefclose(Session& s) {
     P2 at{s.num["refx"], s.num["refy"]};
     Xform back = Xform::move(b.base) * Xform::scale({}, 1 / s.num["refsx"], 1 / s.num["refsy"]) * Xform::rotate({}, -s.num["refr"]) * Xform::move(-at);
     b.entities.clear();
-    for (Id i : ids) { Entity e = *s.db.get(i); e.group.clear(); transform(e, back); b.entities.push_back(e); }
+    for (Id i : ids) { Entity e = *s.db.get(i); e.group.clear(); e.sources.clear(); transform(e, back); b.entities.push_back(e); }
     if (std::any_of(b.entities.begin(), b.entities.end(), [&](const Entity& e) { return e.type == EType::Insert && holds(t, e.block, name); })) throw Fail("The block would contain itself.");
     t.blocks[name] = std::make_shared<const BlockDef>(b);
     s.db.setTables(t);
@@ -392,6 +393,7 @@ Task<> paste(Session& s, int how) {
     d.name = "A$C" + std::to_string(n);
     d.base = b;
     d.entities = c.entities;
+    for (auto& e : d.entities) e.sources.clear();
     t.blocks[d.name] = std::make_shared<const BlockDef>(d);
     s.db.setTables(t);
     Entity e;

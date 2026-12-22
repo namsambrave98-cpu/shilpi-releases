@@ -44,7 +44,10 @@ spline in one drawing had to be dropped by it.
   its 2018 files cleanly.
 - Not kept on save: per-scale views of annotative hatches and texts, sun,
   render and visual-style settings, detail and section view styles, and
-  associativity links between hatches or dimensions and their geometry.
+  associativity links between dimensions and their geometry.
+- Hatches follow the objects around them here, also those that already did so in
+  the drawing. A hatch that was refilled is an ordinary one to other programs;
+  what it follows is kept as Akriti's own extra data.
 - Tables: ACadSharp's issue 1321 reports that a DWG with a table object that
   it reads and writes back would not open in AutoCAD 2020. Akriti will save tables as lines and text until that is fixed.
 - Dimension breaks and the bend of a jogged radius are kept as Akriti's own

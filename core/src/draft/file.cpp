@@ -18,6 +18,7 @@
 #include <algorithm>
 #include <charconv>
 #include <cstring>
+#include <unordered_map>
 #include <set>
 
 namespace ak::draft {
@@ -109,7 +110,7 @@ std::vector<double> numbers(std::string_view s) {
 
 bool formatted(EType t) { return t == EType::Text || t == EType::MText || t == EType::Dimension || t == EType::Leader; }
 
-void write(std::string& o, const Entity& e, const std::string& picture = "") {
+void write(std::string& o, const Entity& e, const std::string& picture = "", const std::string& around = "") {
   static const Entity d;
   o += "E\t";
   o += typeName(e.type);
@@ -143,7 +144,7 @@ void write(std::string& o, const Entity& e, const std::string& picture = "") {
     n.insert(n.end(), l.dashes.begin(), l.dashes.end());
     numbers(o, n);
   }
-  S("bl", picture.empty() ? e.block : picture, ""); N("sx", e.sx, 1); N("sy", e.sy, 1); S("dm", e.dim, ""); S("gr", e.group, "");
+  S("bl", picture.empty() ? e.block : picture, ""); N("sx", e.sx, 1); N("sy", e.sy, 1); S("dm", e.dim, ""); S("gr", e.group, ""); S("so", around, "");
   o += '\n';
   for (auto& a : e.attribs) Row(o, "A") << a.tag << a.value << a.pos.x << a.pos.y << a.height << a.rotation;
 }
@@ -244,8 +245,18 @@ std::string writeDrawing(const MemDb& db, bool pictures, const std::string& fold
   // Dimensions with no picture of their own get one, as other programs show exactly that.
   std::string after;
   int drawn = 0;
+  // What a hatch follows: by handle, or by its place in the list of objects when it has none yet.
+  std::unordered_map<Id, std::size_t> place;
+  for (Id i : db.orderOf("")) place.emplace(i, place.size());
+  for (auto& l : t.layouts) for (Id i : db.orderOf(l.name)) place.emplace(i, place.size());
+  auto around = [&](const Entity& e) {
+    std::string so;
+    if (e.type == EType::Hatch && e.sources.empty() && !e.handle.empty()) return std::string("-");   // follows nothing, whatever the file says
+    for (Id i : e.sources) if (auto* q = db.get(i); q && place.count(i)) so += (so.empty() ? "" : ",") + (q->handle.empty() ? std::to_string(place[i]) : "#" + q->handle);
+    return so;
+  };
   auto each = [&](std::string& to, const Entity& e) {
-    if (!pictures || e.type != EType::Dimension || (!e.block.empty() && t.block(e.block))) return write(to, e);
+    if (!pictures || e.type != EType::Dimension || (!e.block.empty() && t.block(e.block))) return write(to, e, "", &to == &after ? around(e) : "");
     const std::string name = "*Dnew" + std::to_string(++drawn);
     Row(o, "B") << name << 0.0 << 0.0 << "";
     for (auto& q : drawDimension(e, t)) write(o, q);
@@ -283,6 +294,8 @@ bool readDrawing(const std::string& text, MemDb& db, std::string& why) {
   t.textStyles.clear();
   t.dimStyles.clear();
   std::vector<Entity> all;
+  std::vector<int> nth;                                    // where each object of the list went, -1 = refused
+  std::vector<std::pair<std::size_t, std::string>> follow;
   std::shared_ptr<BlockDef> block;
   Entity* last = nullptr;
   int bad = 0;
@@ -302,7 +315,9 @@ bool readDrawing(const std::string& text, MemDb& db, std::string& why) {
     if (f[0] == "E") {
       auto q = read(f);
       last = nullptr;
+      if (!block) nth.push_back(q ? int(all.size()) : -1);
       if (!q) { ++bad; continue; }
+      if (!block && q->type == EType::Hatch) for (auto& w : f) if (w.rfind("so=", 0) == 0) follow.push_back({all.size(), std::string(w.substr(3))});
       auto& to = block ? block->entities : all;
       to.push_back(std::move(*q));
       last = &to.back();
@@ -394,10 +409,28 @@ bool readDrawing(const std::string& text, MemDb& db, std::string& why) {
   for (auto& e : all) need(e);
   for (auto& [n, b] : t.blocks) for (auto& e : b->entities) need(e);
   out.setTables(std::move(t));
-  for (auto& e : all) {
+  std::vector<Id> ids(all.size(), 0);
+  std::unordered_map<std::string, Id> named;
+  for (std::size_t at = 0; at < all.size(); ++at) {
+    auto& e = all[at];
     if (!e.space.empty()) { bool known = false; for (auto& l : out.tables().layouts) known |= l.name == e.space; if (!known) continue; }
     out.space = e.space;
-    out.add(std::move(e));
+    const std::string handle = e.handle;
+    ids[at] = out.add(std::move(e));
+    if (!handle.empty()) named[handle] = ids[at];
+  }
+  for (auto& [at, list] : follow) if (ids[at]) {
+    std::vector<Id> so;
+    if (list != "-") for (auto w : split(list, ',')) {
+      Id i = 0;
+      if (!w.empty() && w[0] == '#') { auto k = named.find(std::string(w.substr(1))); if (k != named.end()) i = k->second; }
+      else if (const int n = whole(w); n >= 0 && std::size_t(n) < nth.size() && nth[std::size_t(n)] >= 0) i = ids[std::size_t(nth[std::size_t(n)])];
+      if (!i || i == ids[at]) { so = {0}; break; }
+      so.push_back(i);
+    }
+    Entity e = *out.get(ids[at]);
+    e.sources = so;
+    out.set(ids[at], std::move(e));
   }
   out.space.clear();
   db = std::move(out);

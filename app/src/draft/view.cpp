@@ -927,7 +927,7 @@ void DraftUi::overlay(ImDrawList* dl) {
       auto tag = [&](const std::string& t, ImU32 bg, ImU32 fg) {
         ImVec2 ts = ImGui::CalcTextSize(t.c_str());
         if (at.x + ts.x + 12 * ui_ > a1.x) at.x = a1.x - ts.x - 12 * ui_;
-        dl->AddRectFilled(at, {at.x + ts.x + 10 * ui_, at.y + ts.y + 5 * ui_}, bg, 2 * ui_);
+        dl->AddRectFilled(at, {at.x + ts.x + 10 * ui_, at.y + ts.y + 5 * ui_}, bg | IM_COL32_A_MASK, 2 * ui_);
         dl->AddText({at.x + 5 * ui_, at.y + 2 * ui_}, fg, t.c_str());
         at.y += ts.y + 8 * ui_;
       };

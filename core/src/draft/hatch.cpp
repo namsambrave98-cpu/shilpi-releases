@@ -474,4 +474,64 @@ std::vector<P2> hatchStrokes(const Entity& h, std::size_t limit) {
   return out;
 }
 
+std::vector<Id> boundarySources(const Db& db, const Loops& loops, const std::vector<Id>* among) {
+  Box2 all;
+  for (auto& l : loops) for (auto& v : l) all.add(v.p);
+  if (!all.valid()) return {};
+  const double size = dist(all.lo, all.hi), tol = size * 1e-3;
+  std::vector<Id> near = among ? *among : db.inBox(all.grown(tol)), out;
+  std::erase_if(near, [&](Id i) { auto* e = db.get(i); return !e || e->type == EType::Hatch || e->type == EType::Dimension || e->type == EType::Leader || e->type == EType::Point || !db.box(i).overlaps(all.grown(tol)); });
+  auto gap = [&](Id i, P2 p) {
+    const Entity& e = *db.get(i);
+    if (e.type != EType::Text && e.type != EType::MText) return pickDistance(e, db.tables(), p, tol * 2);
+    const Box2 b = bounds(e).grown(e.height * 0.3);        // text counts by the box kept clear around it
+    return distanceTo(makePolyline({b.lo, {b.hi.x, b.lo.y}, b.hi, {b.lo.x, b.hi.y}}, true), p);
+  };
+  Id before = 0;
+  for (auto& l : loops)
+    for (std::size_t k = 0; k < l.size(); ++k) {
+      const P2 a = l[k].p, b = l[(k + 1) % l.size()].p;
+      if (dist(a, b) < 1e-12 * (1 + size)) continue;
+      const Entity c = edgeCurve(a, b, l[k].bulge);
+      const Range g = range(c);
+      const P2 mid = pointAt(c, g.lo + (g.hi - g.lo) * 0.47);
+      Id best = 0;
+      double least = tol;
+      if (before && gap(before, mid) < tol * 1e-4) best = before;
+      else for (Id i : near) if (double d = gap(i, mid); d < least) least = d, best = i;
+      if (!best) return {};
+      before = best;
+      if (std::find(out.begin(), out.end(), best) == out.end()) out.push_back(best);
+    }
+  return out;
+}
+
+std::optional<Loops> refill(const Db& db, const Entity& h, const std::function<const Entity*(Id)>& was) {
+  std::vector<Entity> now, old;
+  for (Id i : h.sources) {
+    auto* e = db.get(i);
+    if (!e) return std::nullopt;
+    now.push_back(*e);
+    if (auto* q = was(i)) old.push_back(*q);
+  }
+  auto size = [](const Loops& ls) { double a = 0; for (auto& l : ls) { Entity p; p.type = EType::Polyline; p.closed = true; p.v = l; a += area(p); } return a; };
+  auto curves = [](const std::vector<Entity>& es) { return std::all_of(es.begin(), es.end(), [](auto& e) { return e.isCurve(); }); };
+  // Objects that make up the edge from end to end need no point to look from, so it does not matter where they go.
+  bool whole = h.fit.empty();
+  if (!whole && curves(old)) {
+    const Loops a = loopsFrom(old);
+    whole = a.size() == h.loops.size() && std::fabs(size(a) - size(h.loops)) <= 1e-4 * size(h.loops);
+  }
+  if (whole) {
+    if (!curves(now)) return std::nullopt;
+    Loops a = loopsFrom(now);
+    if (a.size() < h.loops.size()) return std::nullopt;
+    return a;
+  }
+  MemDb only;
+  only.setTables(db.tables());
+  for (auto& e : now) { e.space.clear(); only.add(e); }
+  return boundaryAround(only, h.fit[0]);
+}
+
 }  // namespace ak::draft

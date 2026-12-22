@@ -398,3 +398,55 @@ TEST_CASE("draft SPLINEDIT asks before it bends a polyline") {
   r("SPLINEDIT 5,0 Y ;");
   CHECK(r.last().type == EType::Spline);
 }
+
+TEST_CASE("draft hatches follow the objects around them") {
+  auto size = [](const Rig& r) { for (Id i : r.db.order()) if (r.db.get(i)->type == EType::Hatch) return area(*r.db.get(i)); return -1.0; };
+  auto tied = [](const Rig& r) { for (Id i : r.db.order()) if (r.db.get(i)->type == EType::Hatch) return r.db.get(i)->sources.size(); return std::size_t(99); };
+  Rig r;
+  r("RECTANG 0,0 100,60")("CIRCLE 50,30 10")("H P SOLID;5,5 ;");
+  const double hole = kPi * 100;
+  NEAR(size(r), 6000 - hole);
+  CHECK(tied(r) == 2);
+  r("STRETCH C 110,70 90,-10 ; 0,0 20,0");                 // the rectangle grows
+  CHECK(size(r) == doctest::Approx(7200 - hole).epsilon(1e-6));
+  r("SCALE 60,30 ; 50,30 2");                              // so does the hole
+  CHECK(size(r) == doctest::Approx(7200 - 4 * hole).epsilon(1e-6));
+  r.s.escape();
+  r.db.undo();
+  CHECK(size(r) == doctest::Approx(7200 - hole).epsilon(1e-6));
+  CHECK(tied(r) == 2);
+  // Everything together, and a copy of it.
+  r("MOVE ALL ; 0,0 1000,0");
+  CHECK(tied(r) == 2);
+  r("COPY ALL ; 0,0 0,500 ;")("ERASE 1000,0 ;");
+  int free = 0, held = 0;
+  for (Id i : r.db.order()) if (auto* e = r.db.get(i); e->type == EType::Hatch) (e->sources.empty() ? free : held)++;
+  CHECK(free == 1);                                        // its edge is gone
+  CHECK(held == 1);                                        // the copy belongs to the copied rectangle
+  r("STRETCH C 1130,570 1110,490 ; 0,0 10,0");
+  bool grown = false;
+  for (Id i : r.db.order()) if (auto* e = r.db.get(i); e->type == EType::Hatch && !e->sources.empty()) grown = std::fabs(area(*e) - (7800 - hole)) < 1;
+  CHECK(grown);
+
+  // Lines that run past each other: the picked point tells which part.
+  Rig q;
+  q("LINE -5,0 50,0 ;")("LINE 0,-5 0,50 ;")("LINE -5,20 50,20 ;")("LINE 30,-5 30,50 ;")("H P SOLID;5,5 ;");
+  NEAR(size(q), 600);
+  CHECK(tied(q) == 4);
+  q("MOVE 30,40 ; 0,0 10,0");
+  NEAR(size(q), 800);
+  // Moved away alone, it lets go. So it does when told to.
+  q("MOVE 15,10 ; 0,0 100,0");
+  CHECK(tied(q) == 0);
+  // Kept in a file, also for objects that have no handle yet.
+  std::string why;
+  MemDb back;
+  CHECK(readDrawing(writeDrawing(r.db), back, why));
+  int kept = 0;
+  for (Id i : back.order()) if (back.get(i)->type == EType::Hatch) { kept += int(back.get(i)->sources.size()); for (Id k : back.get(i)->sources) CHECK(back.get(k)->type != EType::Hatch); }
+  CHECK(kept == 2);
+  r("ERASE ALL ;")("RECTANG 0,0 10,10")("H A N 5,5 ;");
+  CHECK(tied(r) == 0);
+  r("HATCHEDIT 5,5 A;;;;");
+  CHECK(tied(r) == 1);
+}

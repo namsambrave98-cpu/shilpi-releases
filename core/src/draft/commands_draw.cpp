@@ -875,7 +875,11 @@ Task<> fill(Session& s, bool fade) {
     return true;
   };
   // Behind everything, so the outline and what lies inside stay in sight.
-  auto lay = [&](const Entity& h) {
+  auto lay = [&](Entity h, std::optional<P2> inside) {
+    if (s.remembered("hpassoc", 1) != 0) {
+      h.sources = boundarySources(s.db, h.loops);
+      if (inside && !h.sources.empty()) h.fit = {*inside};
+    }
     const Id id = s.add(h);
     auto order = s.db.order();
     std::erase(order, id);
@@ -883,12 +887,17 @@ Task<> fill(Session& s, bool fade) {
     s.db.setOrder(order);
   };
   for (;;) {
-    Reply r = co_await s.askPoint("Pick internal point", {"Select objects", "Properties", "Undo"});
+    Reply r = co_await s.askPoint("Pick internal point", {"Select objects", "Properties", "Associative", "Undo"});
     // The hatch window may have changed them in the meantime.
     pat = get("hpname", "ANSI31"), scale = s.remembered("hpscale", 1), angle = s.remembered("hpang", 0);
     if (r.kind == Reply::Enter) co_return;
     if (r.key("Undo")) {
       if (!s.created.empty()) s.db.erase(s.created.back()), s.created.pop_back();
+      continue;
+    }
+    if (r.key("Associative")) {
+      Reply k = co_await s.askKey("Should the hatch follow its boundary?", {"Yes", "No"}, s.remembered("hpassoc", 1) != 0 ? "Yes" : "No");
+      if (k.kind == Reply::Key) s.num["hpassoc"] = k.key("Yes");
       continue;
     }
     if (r.key("Properties") && s.str["hpkind"] == "gradient") {
@@ -939,14 +948,14 @@ Task<> fill(Session& s, bool fade) {
       auto loops = loopsFrom(cs);
       if (loops.empty()) { s.print("Those objects do not enclose an area."); continue; }
       Entity h = view(loops);
-      if (sane(h)) lay(h);
+      if (sane(h)) lay(h, std::nullopt);
       continue;
     }
     if (r.kind == Reply::Point) {
       auto loops = boundaryAround(s.db, r.p);
       if (!loops) { s.print("Valid hatch boundary not found."); continue; }
       Entity h = view(*loops);
-      if (sane(h)) lay(h);
+      if (sane(h)) lay(h, r.p);
     }
   }
 }
