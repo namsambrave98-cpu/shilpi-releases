@@ -2,6 +2,7 @@
 using ACadSharp;
 using ACadSharp.Entities;
 using ACadSharp.Tables;
+using ACadSharp.Types.Units;
 using CSMath;
 using System.Text;
 
@@ -30,7 +31,63 @@ sealed class Reader {
   static bool Flip(XYZ n) => n.Z < 0;
   static double[] P(XYZ p, bool f) => new[] { f ? -p.X : p.X, p.Y };
 
+  // Dimensions may carry their own settings on top of their style. Those that change how they
+  // look are given out as styles named "<style> (own n)", n always the same for the same settings.
+  public const string Own = " (own ";
+  readonly Dictionary<string, (string name, DimensionStyle style)> own = new();
+  static readonly HashSet<int> looks = new() { 3, 40, 41, 42, 44, 73, 77, 140, 142, 144, 147, 271, 277, 340 };
+  string StyleOf(Dimension d) {
+    string n = d.Style?.Name ?? "Standard";
+    if (d.Style == null || !d.ExtendedData.TryGet("ACAD", out var x)) return n;
+    int at = x.Records.FindIndex(q => q is ACadSharp.XData.ExtendedDataString { Value: "DSTYLE" });
+    if (at < 0) return n;
+    var set = new SortedDictionary<int, object>();
+    for (int i = at + 1; i + 1 < x.Records.Count; ++i) {
+      if (x.Records[i] is ACadSharp.XData.ExtendedDataControlString c) { if (c.IsClosing) break; continue; }
+      if (x.Records[i] is ACadSharp.XData.ExtendedDataInteger16 code) set[code.Value] = x.Records[++i].RawValue;
+    }
+    var y = (DimensionStyle)d.Style.Clone();
+    var key = new StringBuilder(n);
+    foreach (var (code, p) in set) {
+      if (!looks.Contains(code) || p == null) continue;
+      try {
+        double v = p is string ? 0 : System.Convert.ToDouble(p, System.Globalization.CultureInfo.InvariantCulture);
+        switch (code) {
+          case 3: { var s = p as string ?? ""; int i = s.IndexOf("<>"); y.Prefix = i < 0 ? "" : s[..i]; y.Suffix = i < 0 ? s : s[(i + 2)..]; break; }
+          case 40: if (v > 0) y.ScaleFactor = v; break;
+          case 41: y.ArrowSize = v; break;
+          case 42: y.ExtensionLineOffset = v; break;
+          case 44: y.ExtensionLineExtension = v; break;
+          case 73: y.TextInsideHorizontal = v != 0; break;
+          case 77: y.TextVerticalAlignment = (DimensionTextVerticalAlignment)(short)v; break;
+          case 140: if (v > 0) y.TextHeight = v; break;
+          case 142: y.TickSize = v; break;
+          case 144: if (v != 0) y.LinearScaleFactor = v; break;
+          case 147: y.DimensionLineGap = v; break;
+          case 271: y.DecimalPlaces = (short)v; break;
+          case 277: y.LinearUnitFormat = (LinearUnitFormat)(short)v; break;
+          case 340: { if (doc.GetCadObject((ulong)v) is not TextStyle s || s == d.Style.Style) continue; y.Style = s; break; }
+        }
+      } catch (Exception) { continue; }
+      key.Append('|').Append(code).Append('=').Append(p);
+    }
+    var k = key.ToString();
+    if (k == n) return n;
+    if (!own.TryGetValue(k, out var had)) { uint h = 2166136261; foreach (char c in k) h = (h ^ c) * 16777619; y.Name = n + Own + (h % 9000 + 1000) + ")"; own[k] = had = (y.Name, y); }
+    return had.name;
+  }
+
   public string Everything() {
+    // Objects first: they decide which extra dimension styles there are.
+    var body = new StringBuilder();
+    foreach (var b in doc.BlockRecords) {
+      if (b.Name.StartsWith("*Model_Space", StringComparison.OrdinalIgnoreCase) || b.Name.StartsWith("*Paper_Space", StringComparison.OrdinalIgnoreCase)) continue;
+      body.Append("B\t").Append(T.Esc(b.Name)).Append('\t').Append(T.Str(b.BlockEntity.BasePoint.X)).Append('\t').Append(T.Str(b.BlockEntity.BasePoint.Y)).Append('\t').Append(T.Esc(b.BlockEntity.Comments ?? "")).Append('\n');
+      foreach (var r in Records(b, "")) r.Write(body);
+      body.Append("/B\n");
+    }
+    foreach (var r in Records(doc.ModelSpace, "")) r.Write(body);
+    foreach (var l in Layouts()) foreach (var r in Records(l.AssociatedBlock, l.Name)) r.Write(body);
     var o = new StringBuilder("AKRITI-DRAWING\t1\n");
     void row(string t, params object[] f) { o.Append(t); foreach (var x in f) o.Append('\t').Append(x switch { double d => T.Str(d), bool b => b ? "1" : "0", string s => T.Esc(s), null => "", _ => x.ToString() }); o.Append('\n'); }
     var h = doc.Header;
@@ -40,7 +97,7 @@ sealed class Reader {
     foreach (var l in doc.LineTypes) if (l.Name is not ("ByLayer" or "ByBlock")) row("T", l.Name, string.Join(",", l.Segments.Select(s => T.Str(s.Length))), l.Description);
     foreach (var l in doc.Layers) row("L", l.Name, Math.Max(1, Math.Abs(Ix(l.Color)) is 256 or 0 ? 7 : Math.Abs(Ix(l.Color))), Tc(l.Color), Lt(l.LineType), (int)l.LineWeight, l.IsOn, l.Flags.HasFlag(LayerFlags.Frozen), l.Flags.HasFlag(LayerFlags.Locked), l.PlotFlag, 0, "");
     foreach (var s in doc.TextStyles) if (!s.IsShapeFile && s.Name != "") row("S", s.Name, string.IsNullOrEmpty(s.Filename) ? "txt.shx" : s.Filename, s.Height, s.Width, s.ObliqueAngle);
-    foreach (var d in doc.DimensionStyles) row("D", d.Name, d.Style?.Name ?? "Standard", d.ScaleFactor, d.ArrowSize, d.TextHeight, d.DimensionLineGap, d.ExtensionLineOffset, d.ExtensionLineExtension, d.LinearScaleFactor, d.DimensionLineIncrement,
+    foreach (var d in doc.DimensionStyles.Concat(own.Values.Select(x => x.style))) row("D", d.Name, d.Style?.Name ?? "Standard", d.ScaleFactor, d.ArrowSize, d.TextHeight, d.DimensionLineGap, d.ExtensionLineOffset, d.ExtensionLineExtension, d.LinearScaleFactor, d.DimensionLineIncrement,
         Math.Clamp((int)d.LinearUnitFormat, 1, 6), (int)d.DecimalPlaces, d.Prefix ?? "", d.Suffix ?? "", Arrow(d), (int)d.TextVerticalAlignment != 0, !d.TextInsideHorizontal, ((int)d.ZeroHandling & 8) == 0);
     foreach (var l in Layouts()) {
       double w = l.PaperWidth, q = l.PaperHeight, k = (int)l.PaperUnits == 0 ? 25.4 : 1;
@@ -50,15 +107,7 @@ sealed class Reader {
       double left = m.Left, bottom = m.Bottom;
       row("P", l.Name, w, q, 5.0, l.PaperSize ?? "", "Colour", k, -left / k, -bottom / k);
     }
-    foreach (var b in doc.BlockRecords) {
-      if (b.Name.StartsWith("*Model_Space", StringComparison.OrdinalIgnoreCase) || b.Name.StartsWith("*Paper_Space", StringComparison.OrdinalIgnoreCase)) continue;
-      row("B", b.Name, b.BlockEntity.BasePoint.X, b.BlockEntity.BasePoint.Y, b.BlockEntity.Comments ?? "");
-      foreach (var r in Records(b, "")) r.Write(o);
-      o.Append("/B\n");
-    }
-    foreach (var r in Records(doc.ModelSpace, "")) r.Write(o);
-    foreach (var l in Layouts()) foreach (var r in Records(l.AssociatedBlock, l.Name)) r.Write(o);
-    return o.ToString();
+    return o.Append(body).ToString();
   }
 
   public IEnumerable<ACadSharp.Objects.Layout> Layouts() => doc.Layouts.Where(l => l.IsPaperSpace && l.AssociatedBlock != null).OrderBy(l => l.TabOrder);
@@ -82,7 +131,7 @@ sealed class Reader {
   public Rec Record(Entity e, string space) {
     if (e.IsInvisible) return null;
     Rec r;
-    try { r = Convert(e); } catch (Exception) { r = null; }
+    try { r = Convert(e); } catch (Exception x) { r = null; if (Environment.GetEnvironmentVariable("AKRITI_DWG_TRACE") != null) Console.Error.WriteLine(e.Handle.ToString("X") + " " + x); }
     if (r == null) {
       if (e is not Viewport) { var k = e.GetType().Name; Skipped[k] = Skipped.GetValueOrDefault(k) + 1; }
       return null;
@@ -270,8 +319,14 @@ sealed class Reader {
           }
           break;
         }
-        case Hatch.BoundaryPath.Ellipse q: foreach (var k in q.PolygonalVertexes(64)) s.Add(new[] { k.X, k.Y, 0.0 }); break;
-        case Hatch.BoundaryPath.Spline q: foreach (var k in q.PolygonalVertexes(Math.Max(16, q.ControlPoints.Count * 6))) s.Add(new[] { k.X, k.Y, 0.0 }); break;
+        case Hatch.BoundaryPath.Ellipse q: {
+          double sw = Turn(q.EndAngle - q.StartAngle), dir = q.CounterClockWise ? 1 : -1;
+          if (sw < 1e-9) sw = 2 * Math.PI;
+          var (mx, my) = (q.MajorAxisEndPoint.X, q.MajorAxisEndPoint.Y);
+          for (int i = 0; i <= 64; ++i) { double a = dir * (q.StartAngle + sw * i / 64), c = Math.Cos(a), k = Math.Sin(a) * q.RadiusRatio; s.Add(new[] { q.Center.X + mx * c - my * k, q.Center.Y + my * c + mx * k, 0.0 }); }
+          break;
+        }
+        case Hatch.BoundaryPath.Spline q: s = Curve(q); break;
       }
       if (s.Count < 2) continue;
       if (v.Count > 0) {
@@ -289,10 +344,32 @@ sealed class Reader {
     if (v.Count > 2 && Math.Abs(v[0][0] - v[^1][0]) + Math.Abs(v[0][1] - v[^1][1]) < 1e-6 * (1 + Math.Abs(v[0][0]) + Math.Abs(v[0][1]))) v.RemoveAt(v.Count - 1);
     return v;
   }
+  // Points along a B-spline edge, a few to each span.
+  static List<double[]> Curve(Hatch.BoundaryPath.Spline q) {
+    var o = new List<double[]>();
+    int p = q.Degree, n = q.ControlPoints.Count;
+    var k = q.Knots;
+    if (p < 1 || n <= p || k.Count < n + p + 1) return q.FitPoints.Select(f => new[] { f.X, f.Y, 0.0 }).ToList();
+    var w = q.IsRational ? q.ControlPoints.Select(c => c.Z != 0 ? c.Z : 1).ToArray() : Enumerable.Repeat(1.0, n).ToArray();
+    int each = Math.Max(3, Math.Min(12, 600 / Math.Max(1, n - p)));
+    for (int s = p; s < n; ++s) {
+      if (k[s + 1] - k[s] < 1e-12) continue;
+      for (int i = o.Count == 0 ? 0 : 1; i <= each; ++i) {
+        double t = k[s] + (k[s + 1] - k[s]) * i / each;
+        var d = Enumerable.Range(0, p + 1).Select(j => { var c = q.ControlPoints[j + s - p]; double z = w[j + s - p]; return new[] { c.X * z, c.Y * z, z }; }).ToArray();
+        for (int r = 1; r <= p; ++r) for (int j = p; j >= r; --j) {
+          double u = k[j + 1 + s - r] - k[j + s - p], a = u > 0 ? (t - k[j + s - p]) / u : 0;
+          d[j] = new[] { d[j - 1][0] * (1 - a) + d[j][0] * a, d[j - 1][1] * (1 - a) + d[j][1] * a, d[j - 1][2] * (1 - a) + d[j][2] * a };
+        }
+        o.Add(new[] { d[p][0] / d[p][2], d[p][1] / d[p][2], 0.0 });
+      }
+    }
+    return o;
+  }
   static double Gap(List<double[]> v, List<double[]> s) => Math.Abs(v[^1][0] - s[0][0]) + Math.Abs(v[^1][1] - s[0][1]);
 
   Rec Dim(Dimension d) {
-    var r = new Rec { Type = "DIMENSION" }.Set("st", d.Style?.Name ?? "Standard", "Standard").Set("rw", d.Text ?? "").Set("bl", d.Block?.Name ?? "");
+    var r = new Rec { Type = "DIMENSION" }.Set("st", StyleOf(d), "Standard").Set("rw", d.Text ?? "").Set("bl", d.Block?.Name ?? "");
     var tx = d.IsTextUserDefinedLocation ? new[] { P(d.TextMiddlePoint) } : Array.Empty<double[]>();
     switch (d) {
       case DimensionLinear a: return r.Pts(new[] { P(a.FirstPoint), P(a.SecondPoint), P(a.DefinitionPoint) }.Concat(tx)).Set("ro", a.Rotation).Set("dm", "Linear");

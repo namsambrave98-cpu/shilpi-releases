@@ -34,7 +34,11 @@ sealed class Writer {
   static LineWeightType Lw(double v) => Enum.IsDefined(typeof(LineWeightType), (short)v) ? (LineWeightType)(short)v : LineWeightType.Default;
   LineType Lt(string n) => doc.LineTypes.TryGetValue(n, out var l) ? l : doc.LineTypes["ByLayer"];
   TextStyle Ts(string n) => doc.TextStyles.TryGetValue(n, out var l) ? l : doc.TextStyles["Standard"];
-  DimensionStyle Ds(string n) => doc.DimensionStyles.TryGetValue(n, out var l) ? l : doc.DimensionStyles["Standard"];
+  DimensionStyle Ds(string n) {
+    if (doc.DimensionStyles.TryGetValue(n, out var l)) return l;
+    var d = s.D.FirstOrDefault(x => Is(x[0], n));
+    return d != null ? Style(d) : doc.DimensionStyles["Standard"];
+  }
   Layer La(string n) => doc.Layers.TryGetValue(n, out var l) ? l : doc.Layers["0"];
 
   public void Save(string path) {
@@ -78,7 +82,10 @@ sealed class Writer {
       y.Width = T.Num(t[3]) > 0 ? T.Num(t[3]) : 1;
       y.ObliqueAngle = T.Num(t[4]);
     }
-    foreach (var d in s.D) {
+    foreach (var d in s.D) if (!d[0].Contains(Reader.Own)) Style(d);     // a dimension's own settings only become a style when a new one uses them
+    Settings();
+  }
+  DimensionStyle Style(string[] d) {
       bool fresh = !doc.DimensionStyles.TryGetValue(d[0], out var y);
       if (fresh) { y = new DimensionStyle(d[0]); doc.DimensionStyles.Add(y); }
       void num(double now, string v, Action<double> set) { if (Math.Abs(now - T.Num(v)) > 1e-9) set(T.Num(v)); }
@@ -101,7 +108,9 @@ sealed class Writer {
       if (y.TextInsideHorizontal == B(d[16])) y.TextInsideHorizontal = y.TextOutsideHorizontal = !B(d[16]);
       bool zeros = ((int)y.ZeroHandling & 8) == 0;
       if (zeros != B(d[17])) y.ZeroHandling = (ZeroHandling)(B(d[17]) ? (int)y.ZeroHandling & ~8 : (int)y.ZeroHandling | 8);
-    }
+      return y;
+  }
+  void Settings() {
     var u = s.U;
     if (u.Length > 16) {
       var h = doc.Header;
@@ -124,6 +133,7 @@ sealed class Writer {
 
   void Blocks() {
     // All names first: blocks may hold other blocks.
+    foreach (var (h, es) in s.B) if (h[0].StartsWith("*Dnew")) pictures[h[0]] = es;
     foreach (var (h, _) in s.B) if (!doc.BlockRecords.Contains(h[0]) && !h[0].StartsWith("*D", StringComparison.OrdinalIgnoreCase)) doc.BlockRecords.Add(new BlockRecord(h[0]));
     foreach (var (h, es) in s.B) {
       if (!doc.BlockRecords.TryGetValue(h[0], out var b)) continue;
@@ -177,9 +187,18 @@ sealed class Writer {
       } catch (Exception) { }
     }
   }
-  static void Put(BlockRecord b, Entity e) {
-    b.Entities.Add(e);
-    if (e is Dimension d) try { d.UpdateBlock(); } catch (Exception) { }
+  static void Put(BlockRecord b, Entity e) => b.Entities.Add(e);
+  // Akriti draws its own dimensions; other programs show this picture of them.
+  readonly Dictionary<string, List<Rec>> pictures = new();
+  int picture;
+  BlockRecord Picture(string name, char kind) {
+    if (!pictures.TryGetValue(name, out var es)) return null;
+    string n;
+    do n = "*" + kind + ++picture; while (doc.BlockRecords.Contains(n));
+    var b = new BlockRecord(n) { Flags = ACadSharp.Blocks.BlockTypeFlags.Anonymous };
+    doc.BlockRecords.Add(b);
+    foreach (var r in es) if (Make(r, null) is { } e) b.Entities.Add(e);
+    return b;
   }
   readonly List<Entity> pending = new();
 
@@ -199,6 +218,7 @@ sealed class Writer {
         var a = new Rec { Type = r.Type, F = new(r.F), Loops = r.Loops, Lines = r.Lines, Attribs = r.Attribs };
         foreach (var k in new[] { "la", "co", "tc", "lt", "ls", "lw" }) { a.F.Remove(k); if (now.F.TryGetValue(k, out var v)) a.F[k] = v; }
         if (now.Same(a)) { Props(old, r); return old; }
+        old.GetType().GetProperty("Normal")?.SetValue(old, XYZ.AxisZ);
       }
     }
     var e = Shape(r, old);
@@ -227,15 +247,18 @@ sealed class Writer {
   Entity Shape(Rec r, Entity old) {
     var v = r.V;
     switch (r.Type) {
-      case "POINT": return new Point { Location = P(v[0]) };
-      case "LINE": return new Line { StartPoint = P(v[0]), EndPoint = P(v[1]) };
+      case "POINT": { var e = old as Point ?? new Point(); e.Location = P(v[0]); return e; }
+      case "LINE": { var e = old as Line ?? new Line(); e.StartPoint = P(v[0]); e.EndPoint = P(v[1]); return e; }
       case "XLINE": return new XLine { FirstPoint = P(v[0]), Direction = Unit(v[0], v[1]) };
       case "RAY": return new Ray { StartPoint = P(v[0]), Direction = Unit(v[0], v[1]) };
-      case "CIRCLE": return new Circle { Center = P(v[0]), Radius = r.N("r") };
-      case "ARC": return new Arc { Center = P(v[0]), Radius = r.N("r"), StartAngle = r.N("a0"), EndAngle = r.N("a1", 2 * Math.PI) % (2 * Math.PI) };
+      case "CIRCLE": { var e = old is Circle and not Arc ? (Circle)old : new Circle(); e.Center = P(v[0]); e.Radius = r.N("r"); return e; }
+      case "ARC": { var e = old as Arc ?? new Arc(); e.Center = P(v[0]); e.Radius = r.N("r"); e.StartAngle = r.N("a0"); e.EndAngle = r.N("a1", 2 * Math.PI) % (2 * Math.PI); return e; }
       case "ELLIPSE": { var m = T.Verts(r.S("mj", "1,0"))[0]; return new Ellipse { Center = P(v[0]), MajorAxisEndPoint = P(m), RadiusRatio = r.N("ra", 1), StartParameter = r.N("a0"), EndParameter = r.N("a1", 2 * Math.PI) }; }
       case "LWPOLYLINE": {
-        var p = new LwPolyline { IsClosed = r.I("cl") != 0 };
+        var p = old as LwPolyline ?? new LwPolyline();
+        p.IsClosed = r.I("cl") != 0;
+        p.ConstantWidth = 0;
+        p.Vertices.Clear();
         foreach (var q in v) p.Vertices.Add(new LwPolyline.Vertex(P2(q)) { Bulge = q.Length > 2 ? q[2] : 0, StartWidth = q.Length > 4 ? q[3] : 0, EndWidth = q.Length > 4 ? q[4] : 0 });
         return p;
       }
@@ -256,32 +279,48 @@ sealed class Writer {
         foreach (var q in v.Append(v[0])) w.ClipBoundaryVertices.Add(new XY((q[0] - x0) / k - 0.5, 0.5 - (q[1] - y0) / k));
         return w;
       }
-      case "TEXT": { var t = new TextEntity { Value = r.S("rw", r.S("tx")), Style = Ts(r.S("st", "Standard")) }; Place(t, r); t.ObliqueAngle = t.Style.ObliqueAngle; return t; }
+      case "TEXT": { var t = old as TextEntity ?? new TextEntity(); if (old == null) t.ObliqueAngle = Ts(r.S("st", "Standard")).ObliqueAngle; t.Value = r.S("rw", r.S("tx")); t.Style = Ts(r.S("st", "Standard")); Place(t, r); return t; }
       case "ATTDEF": {
         var t = new AttributeDefinition { Value = r.Attribs.Count > 0 ? r.Attribs[0][1] : "", Tag = r.Attribs.Count > 0 ? r.Attribs[0][0] : "TAG", Prompt = r.S("bl"), Style = Ts(r.S("st", "Standard")) };
         Place(t, r);
         return t;
       }
-      case "MTEXT": return new MText {
-          Value = r.S("rw", r.S("tx")), InsertPoint = P(v[0]), Height = Math.Max(1e-9, r.N("ht", 2.5)), RectangleWidth = r.N("bw"), AttachmentPoint = (AttachmentPointType)Math.Clamp(r.I("at", 1), 1, 9),
-          Style = Ts(r.S("st", "Standard")), AlignmentPoint = new XYZ(Math.Cos(r.N("ro")), Math.Sin(r.N("ro")), 0) };
+      case "MTEXT": {
+        var t = old as MText ?? new MText();
+        t.Value = r.S("rw", r.S("tx"));
+        t.InsertPoint = P(v[0]);
+        t.Height = Math.Max(1e-9, r.N("ht", 2.5));
+        t.RectangleWidth = r.N("bw");
+        t.AttachmentPoint = (AttachmentPointType)Math.Clamp(r.I("at", 1), 1, 9);
+        t.Style = Ts(r.S("st", "Standard"));
+        t.AlignmentPoint = new XYZ(Math.Cos(r.N("ro")), Math.Sin(r.N("ro")), 0);
+        return t;
+      }
       case "INSERT": {
         if (!doc.BlockRecords.TryGetValue(r.S("bl"), out var b)) return null;
-        var i = new Insert(b) { InsertPoint = P(v[0]), XScale = r.N("sx", 1), YScale = r.N("sy", 1), ZScale = Math.Abs(r.N("sx", 1)), Rotation = r.N("ro") };
-        i.Attributes.Clear();
+        var i = old is Insert k && k.GetType() == typeof(Insert) && k.Block == b ? k : new Insert(b);
+        i.InsertPoint = P(v[0]);
+        i.XScale = r.N("sx", 1);
+        i.YScale = r.N("sy", 1);
+        i.ZScale = Math.Abs(r.N("sx", 1));
+        i.Rotation = r.N("ro");
+        var earlier = i.Attributes.ToList();
+        var fresh = new List<AttributeEntity>();
         foreach (var a in r.Attribs) {
           var def = b.Entities.OfType<AttributeDefinition>().FirstOrDefault(d => Is(d.Tag, a[0]));
-          var was = (old as Insert)?.Attributes.FirstOrDefault(d => Is(d.Tag, a[0]));
+          var was = earlier.FirstOrDefault(d => Is(d.Tag, a[0]));
           double h = T.Num(a[4]);
           var t = new AttributeEntity { Tag = a[0], Value = a[1], InsertPoint = new XYZ(T.Num(a[2]), T.Num(a[3]), 0), Height = h > 0 ? h : was?.Height ?? def?.Height ?? 2.5, Rotation = T.Num(a[5]), Style = def?.Style ?? Ts("Standard"), WidthFactor = def?.WidthFactor ?? 1 };
           if (h <= 0) t.Flags |= AttributeFlags.Hidden;
           t.Layer = def?.Layer != null ? La(def.Layer.Name) : La(r.S("la", "0"));
-          i.Attributes.Add(t);
+          fresh.Add(t);
         }
+        i.Attributes.Clear();
+        foreach (var t in fresh) i.Attributes.Add(t);
         return i;
       }
-      case "HATCH": return Hat(r);
-      case "DIMENSION": return Dim(r);
+      case "HATCH": return Hat(r, old as Hatch);
+      case "DIMENSION": return Dim(r, old as Dimension);
       case "LEADER": {
         var l = new Leader { Style = Ds(r.S("st", "Standard")), ArrowHeadEnabled = true, PathType = LeaderPathType.StraightLineSegments };
         l.Vertices.AddRange(v.Select(P));
@@ -312,7 +351,7 @@ sealed class Writer {
   }
   static XYZ Unit(double[] a, double[] b) { double x = b[0] - a[0], y = b[1] - a[1], l = Math.Sqrt(x * x + y * y); return l > 0 ? new XYZ(x / l, y / l, 0) : new XYZ(1, 0, 0); }
 
-  static Hatch Hat(Rec r) {
+  static Hatch Hat(Rec r, Hatch old) {
     bool solid = Is(r.S("pt", "SOLID"), "SOLID") && r.Lines.Count == 0;
     var h = new Hatch { IsSolid = solid, PatternType = HatchPatternType.PatternFill, Style = HatchStyleType.Normal, PatternScale = r.N("ps", 1), PatternAngle = r.N("pa") };
     var p = new HatchPattern(solid ? "SOLID" : r.S("pt"));
@@ -322,6 +361,15 @@ sealed class Writer {
       p.Lines.Add(new HatchPattern.Line { Angle = a, BasePoint = new XY(n[1], n[2]), Offset = new XY(n[3] * c - n[4] * s, n[3] * s + n[4] * c), DashLengths = n.Skip(5).ToList() });
     }
     h.Pattern = p;
+    if (old != null) {                                    // keeps its gradient and colours
+      old.IsSolid = solid;
+      old.PatternScale = h.PatternScale;
+      old.PatternAngle = h.PatternAngle;
+      if (!(solid && Is(old.Pattern?.Name, "SOLID"))) old.Pattern = p;
+      old.IsAssociative = false;
+      old.Paths.Clear();
+      h = old;
+    }
     foreach (var l in r.Loops) {
       var path = new Hatch.BoundaryPath();
       var v = T.Verts(l);
@@ -332,7 +380,7 @@ sealed class Writer {
     return h.Paths.Count > 0 ? h : null;
   }
 
-  Entity Dim(Rec r) {
+  Entity Dim(Rec r, Dimension old) {
     var v = r.V;
     Dimension d;
     XYZ? text = null;
@@ -341,7 +389,8 @@ sealed class Writer {
         double a = r.S("dm") == "Linear" ? r.N("ro") : Math.Atan2(v[1][1] - v[0][1], v[1][0] - v[0][0]);
         double nx = -Math.Sin(a), ny = Math.Cos(a), t = (v[2][0] - v[1][0]) * nx + (v[2][1] - v[1][1]) * ny;
         var on = new XYZ(v[1][0] + nx * t, v[1][1] + ny * t, 0);                       // on the dimension line, over the second point
-        d = r.S("dm") == "Linear" ? new DimensionLinear { Rotation = a } : new DimensionAligned();
+        if (r.S("dm") == "Linear") { var l = old as DimensionLinear ?? new DimensionLinear(); l.Rotation = a; d = l; }
+        else d = old is DimensionAligned and not DimensionLinear ? old : new DimensionAligned();
         var q = (DimensionAligned)d;
         q.FirstPoint = P(v[0]);
         q.SecondPoint = P(v[1]);
@@ -349,15 +398,25 @@ sealed class Writer {
         if (v.Length > 3) text = P(v[3]);
         break;
       }
-      case "Radius": d = new DimensionRadius { DefinitionPoint = P(v[0]), AngleVertex = P(v[1]) }; text = P(v[2]); break;
-      case "Diameter": d = new DimensionDiameter { DefinitionPoint = new XYZ(2 * v[0][0] - v[1][0], 2 * v[0][1] - v[1][1], 0), AngleVertex = P(v[1]) }; text = P(v[2]); break;
-      case "Angular": d = new DimensionAngular3Pt { AngleVertex = P(v[0]), FirstPoint = P(v[1]), SecondPoint = P(v[2]), DefinitionPoint = P(v[3]) }; break;
-      case "Ordinate": d = new DimensionOrdinate { FeatureLocation = P(v[0]), LeaderEndpoint = P(v[1]), DefinitionPoint = P(v[2]), IsOrdinateTypeX = Math.Abs(v[1][0] - v[0][0]) < Math.Abs(v[1][1] - v[0][1]) }; break;
-      default: return null;
+      case "Radius": { var k = old as DimensionRadius ?? new DimensionRadius(); k.DefinitionPoint = P(v[0]); k.AngleVertex = P(v[1]); d = k; } text = P(v[2]); break;
+      case "Diameter": { var k = old as DimensionDiameter ?? new DimensionDiameter(); k.DefinitionPoint = new XYZ(2 * v[0][0] - v[1][0], 2 * v[0][1] - v[1][1], 0); k.AngleVertex = P(v[1]); d = k; } text = P(v[2]); break;
+      case "Angular": { var k = old as DimensionAngular3Pt ?? new DimensionAngular3Pt(); k.AngleVertex = P(v[0]); k.FirstPoint = P(v[1]); k.SecondPoint = P(v[2]); k.DefinitionPoint = P(v[3]); d = k; } break;
+      case "Ordinate": { var k = old as DimensionOrdinate ?? new DimensionOrdinate(); k.FeatureLocation = P(v[0]); k.LeaderEndpoint = P(v[1]); k.DefinitionPoint = P(v[2]); k.IsOrdinateTypeX = Math.Abs(v[1][0] - v[0][0]) < Math.Abs(v[1][1] - v[0][1]); d = k; } break;
+      default: {
+        // Arc length: kept as its picture, since the library cannot write that kind.
+        var pic = Picture(r.S("bl"), 'U');
+        return pic == null ? null : new Insert(pic);
+      }
     }
-    d.Style = Ds(r.S("st", "Standard"));
+    if (d != old || !r.S("st").Contains(Reader.Own)) d.Style = Ds(r.S("st", "Standard"));
+    if (Picture(r.S("bl"), 'D') is { } b) d.Block = b;
     d.Text = r.S("rw", r.S("tx"));
     if (text is { } m) { d.TextMiddlePoint = m; d.IsTextUserDefinedLocation = true; }
+    else {
+      d.IsTextUserDefinedLocation = false;
+      if (r.S("bl") is var q && pictures.TryGetValue(q, out var es) && es.FirstOrDefault(x => x.Type == "MTEXT") is { } t) d.TextMiddlePoint = P(t.V[0]);
+    }
+    d.AttachmentPoint = AttachmentPointType.MiddleCenter;
     return d;
   }
 

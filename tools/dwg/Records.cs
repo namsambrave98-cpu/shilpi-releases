@@ -31,8 +31,11 @@ sealed class Rec {
   // The same object, give or take the last digits.
   public bool Same(Rec r) {
     if (Type != r.Type || Loops.Count != r.Loops.Count || Lines.Count != r.Lines.Count || Attribs.Count != r.Attribs.Count) return false;
+    // A curve given only by the points it passes through: Akriti works out the rest itself.
+    bool fit = Type == "SPLINE" && (S("v") == "" || r.S("v") == "") && S("ft") != "" && T.Alike(S("ft"), r.S("ft"), "v");
     foreach (var k in F.Keys.Union(r.F.Keys)) {
       if (k is "h" or "gr" or "sp") continue;
+      if (fit && (k is "v" or "kn" or "dg" or "wo" or "cl")) continue;
       if (!T.Alike(F.GetValueOrDefault(k), r.F.GetValueOrDefault(k), k)) return false;
     }
     for (int i = 0; i < Loops.Count; ++i) if (!T.Alike(Loops[i], r.Loops[i], "v")) return false;
