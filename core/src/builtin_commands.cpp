@@ -4,6 +4,8 @@
 #include <akriti/commands.hpp>
 #include <akriti/drafting.hpp>
 #include <akriti/geometry.hpp>
+#include <akriti/io.hpp>
+#include <akriti/sheets.hpp>
 
 #include "occt_util.hpp"
 
@@ -771,6 +773,51 @@ void registerBuiltinCommands(CommandRegistry& r) {
             auto p = drafting::planeOf(c.doc().get(c.object(0))->shape, c.cplane());
             if (!p) throw GeometryError("that object is not flat");
             c.setCPlane(*p);
+          },
+          false});
+
+
+  // ---------------------------------------------------------------- sheets
+  {
+    InputSpec paper = choice("Paper size", sheets::paperNames(), "A3");
+    InputSpec views = choice("Views", {"Standard", "Top", "Front", "Right", "Left", "Back", "Iso"}, "Standard");
+    InputSpec proj = choice("Projection", {"First", "Third"}, "First");
+    add(r, {"Sheet", {"NewSheet"}, "New drawing sheet with views of the selection (or everything) and a title block",
+            "Drawing", Persona::All, {paper, views, proj},
+            [](CommandContext& c) {
+              auto all = sheets::load(c.doc());
+              sheets::Sheet s;
+              s.name = "Sheet " + std::to_string(all.size() + 1);
+              s.paper = c.text(0);
+              s.projection = c.text(2);
+              std::vector<ObjectId> ids(c.doc().selection().begin(), c.doc().selection().end());
+              sheets::layout(s, c.doc(), ids, c.text(1));
+              all.push_back(s);
+              sheets::save(c.doc(), all);
+              std::string scales;
+              for (auto& v : s.views) scales += (scales.empty() ? "" : ", ") + v.direction + " 1:" + fmt(v.scale);
+              c.resultMessage = s.name + " (" + s.paper + "): " + scales;
+            }});
+  }
+  {
+    InputSpec fieldIn = choice("Title block field", sheets::titleFields(), "Title");
+    add(r, {"TitleBlock", {"Title"}, "Fill in a title block field for every sheet", "Drawing", Persona::All,
+            {fieldIn, text("Value")},
+            [](CommandContext& c) { sheets::setTitleValue(c.doc(), c.text(0), c.text(1)); }});
+  }
+  add(r, {"DeleteSheet", {}, "Remove a drawing sheet by its number", "Drawing", Persona::All, {num("Sheet number", "1")},
+          [](CommandContext& c) {
+            auto all = sheets::load(c.doc());
+            int i = c.integer(0);
+            if (i < 1 || i > int(all.size())) throw GeometryError("there is no sheet " + std::to_string(i));
+            all.erase(all.begin() + (i - 1));
+            sheets::save(c.doc(), all);
+          }});
+  add(r, {"ExportPDF", {"PDF"}, "Write every drawing sheet to a PDF file", "Drawing", Persona::All,
+          {text("PDF file name", "drawing.pdf")},
+          [](CommandContext& c) {
+            io::exportFile(c.doc(), c.text(0));
+            c.resultMessage = "Wrote " + c.text(0);
           },
           false});
 

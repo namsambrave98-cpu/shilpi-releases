@@ -188,3 +188,64 @@ TEST_CASE("annotations survive save, open and 2D export") {
   CHECK(dxf.find("TEXT\n8\n") != std::string::npos);
   CHECK(dxf.find("\n600\n") != std::string::npos);
 }
+
+#include <akriti/sheets.hpp>
+
+TEST_CASE("sheets lay out views in projection and export a PDF") {
+  Document d;
+  run1(d, "Box 0,0 600,560 720");
+  run1(d, "Dim 0,0 600,0 300,-60 25");
+  d.clearSelection();
+  CommandSession::runLine(d, "Sheet A3 Standard First");
+  auto sh = sheets::load(d);
+  REQUIRE(sh.size() == 1);
+  REQUIRE(sh[0].views.size() >= 3);
+  const auto& front = sh[0].views[0];
+  const auto& top = sh[0].views[1];
+  CHECK(front.direction == "Front");
+  CHECK(top.direction == "Top");
+  CHECK(front.x == doctest::Approx(top.x));  // plan sits under the front view
+  CHECK(top.y < front.y);
+  CHECK(front.scale == doctest::Approx(10));  // 1160 x 1280 of views fits A3 at 1:10
+  CommandSession::runLine(d, "TitleBlock Title \"Base cabinet\"");
+  CommandSession::runLine(d, "TitleBlock Project \"Sample House\"");
+  auto dr = sheets::draw(d, sheets::load(d)[0]);
+  CHECK(dr.width == doctest::Approx(420));
+  CHECK(dr.lines.size() > 40);
+  bool title = false, label = false, dimText = false, scale = false;
+  for (auto& t : dr.texts) {
+    title |= t.text == "Base cabinet";
+    label |= t.text == "FRONT VIEW";
+    dimText |= t.text == "600";
+    scale |= t.text.find("1:10") != std::string::npos;
+  }
+  CHECK(title);
+  CHECK(label);
+  CHECK(dimText);
+  CHECK(scale);
+  // Every line stays on the paper.
+  for (auto& l : dr.lines) {
+    CHECK(l.x0 >= 0);
+    CHECK(l.x1 <= 420);
+    CHECK(l.y0 >= 0);
+    CHECK(l.y1 <= 297);
+  }
+  std::string tmp = AKRITI_TEST_TMP;
+  CommandSession::runLine(d, "Sheet A4 Top First");
+  CommandSession::runLine(d, "ExportPDF " + tmp + "/sheets.pdf");
+  auto pdf = slurp(tmp + "/sheets.pdf");
+  CHECK(pdf.rfind("%PDF-1.4", 0) == 0);
+  CHECK(pdf.find("/Count 2") != std::string::npos);
+  CHECK(pdf.find("(Base cabinet) Tj") != std::string::npos);
+  CHECK(pdf.find("%%EOF") != std::string::npos);
+  CommandSession::runLine(d, "DeleteSheet 2");
+  CHECK(sheets::load(d).size() == 1);
+}
+
+TEST_CASE("a PDF of a document without sheets shows its top view") {
+  Document d;
+  run1(d, "Rectangle 0,0 1200,600");
+  std::string p = std::string(AKRITI_TEST_TMP) + "/quick.pdf";
+  io::exportFile(d, p);
+  CHECK(slurp(p).find("/Count 1") != std::string::npos);
+}

@@ -29,6 +29,17 @@ for f in sorted(src.glob("opennurbs_*.[ch]*")):
         new = re.sub(r"^(\s*)#\s*ifndef\s+ON_COMPILER_MSC\b", r"\1#if !defined(ON_COMPILER_MSC) && !defined(__MINGW32__)", new, flags=re.M)
     if f.name == "opennurbs_uuid.cpp":
         new = new.replace('#include "opennurbs.h"', '#include "opennurbs.h"\n#if defined(__MINGW32__)\n#include <rpc.h>\n#endif', 1)
+    if f.name == "opennurbs_system.h":
+        # Clang targeting Windows (llvm-mingw) has no <uuid/uuid.h>; Windows uses rpc.h.
+        new = new.replace("""#if defined(ON_RUNTIME_ANDROID) || defined(ON_RUNTIME_LINUX) || defined(ON_RUNTIME_WASM)
+#include "android_uuid/uuid.h"
+#else
+#include <uuid/uuid.h>
+#endif""", """#if defined(ON_RUNTIME_ANDROID) || defined(ON_RUNTIME_LINUX) || defined(ON_RUNTIME_WASM)
+#include "android_uuid/uuid.h"
+#elif !defined(ON_RUNTIME_WIN)
+#include <uuid/uuid.h>
+#endif""")
     if f.name == "opennurbs_internal_defines.h":
         # L#c (wide stringizing) is an MSVC extension.
         new = new.replace("#ifdef ON_RUNTIME_WIN\n#define PRIVATE_CHECK", "#if defined(ON_RUNTIME_WIN) && !defined(__MINGW32__)\n#define PRIVATE_CHECK")

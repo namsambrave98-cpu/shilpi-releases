@@ -1,6 +1,7 @@
 #include <akriti/geometry.hpp>
 #include <akriti/drafting.hpp>
 #include <akriti/io.hpp>
+#include <akriti/sheets.hpp>
 #include <akriti/tessellate.hpp>
 
 #include <BRepAdaptor_Curve.hxx>
@@ -143,7 +144,7 @@ std::vector<std::string> importExtensions() {
 }
 
 std::vector<std::string> exportExtensions() {
-  std::vector<std::string> v{"akr", "step", "stp", "iges", "igs", "stl", "dxf", "svg"};
+  std::vector<std::string> v{"akr", "step", "stp", "iges", "igs", "stl", "dxf", "svg", "pdf"};
   if (has3dmSupport()) v.push_back("3dm");
   return v;
 }
@@ -172,6 +173,10 @@ void exportFile(const Document& doc, const std::string& path, const ExportOption
   if (e == "3dm") return export3dm(doc, path, opt);
   if (e == "dxf") return exportDxf(doc, path, opt);
   if (e == "svg") return exportSvg(doc, path, opt);
+  if (e == "pdf") {
+    auto all = sheets::load(doc);
+    return all.empty() ? sheets::exportPdfQuick(doc, path) : sheets::exportPdf(doc, all, path);
+  }
   throw std::runtime_error("unknown file type: ." + e);
 }
 

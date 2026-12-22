@@ -25,6 +25,14 @@ endif()
 if(WIN32)
   if(MSVC)
     set(_wgpu_platform "windows-${_wgpu_cpu}-msvc")
+  elseif(_wgpu_cpu STREQUAL "aarch64")
+    # No MinGW release for Windows on ARM: build wgpu-native for
+    # aarch64-pc-windows-gnullvm and point AKRITI_WGPU_DIR at it (docs/BUILDING.md).
+    # The MSVC release works too but needs the Visual C++ runtime installed.
+    set(_wgpu_platform "windows-aarch64-msvc")
+    if(NOT AKRITI_WGPU_DIR)
+      message(WARNING "Using the MSVC wgpu-native for a MinGW ARM64 build; it needs VCRUNTIME140.dll on the target")
+    endif()
   else()
     set(_wgpu_platform "windows-${_wgpu_cpu}-gnu")
   endif()
@@ -52,10 +60,10 @@ add_library(wgpu_native SHARED IMPORTED GLOBAL)
 add_library(wgpu::native ALIAS wgpu_native)
 target_include_directories(wgpu_native INTERFACE "${_wgpu_root}/include" "${_wgpu_root}/include/webgpu")
 if(WIN32)
-  if(MSVC)
-    set(_wgpu_implib "${_wgpu_root}/lib/wgpu_native.dll.lib")
-  else()
+  if(NOT MSVC AND EXISTS "${_wgpu_root}/lib/libwgpu_native.dll.a")
     set(_wgpu_implib "${_wgpu_root}/lib/libwgpu_native.dll.a")
+  else()
+    set(_wgpu_implib "${_wgpu_root}/lib/wgpu_native.dll.lib")
   endif()
   set_target_properties(wgpu_native PROPERTIES
     IMPORTED_LOCATION "${_wgpu_root}/lib/wgpu_native.dll"
