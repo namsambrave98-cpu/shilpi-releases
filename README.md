@@ -69,7 +69,8 @@ You need CMake 3.24+, Ninja and a C++20 compiler. Dependencies:
 | Windows ARM64 | vcpkg, from an `amd64_arm64` or ARM64 developer prompt | `cmake --preset windows-arm64` |
 | Linux x64 / ARM64 | system packages (see `.github/workflows/ci.yml`) | `cmake --preset linux-x64` |
 | macOS Apple Silicon | vcpkg | `cmake --preset macos-arm64` |
-| Windows from Linux | MinGW-w64 cross compiler and a MinGW build of OpenCASCADE | `cmake --preset windows-x64-mingw-cross -DOpenCASCADE_DIR=...` |
+| Windows x64 from Linux | MinGW-w64 cross compiler and a MinGW build of OpenCASCADE | `cmake --preset windows-x64-mingw-cross -DOpenCASCADE_DIR=...` |
+| Windows on ARM64 from Linux | llvm-mingw and Rust; builds OpenCASCADE and wgpu-native too | `LLVM_MINGW_ROOT=... tools/build_windows_arm64.sh` |
 
 wgpu-native, Dear ImGui, openNURBS, GLFW, nlohmann/json, stb and doctest are
 downloaded at pinned versions during configuration. Run the tests with

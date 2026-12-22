@@ -50,12 +50,47 @@
 - `#3` — object number 3; `all`, `last`, `sel` — object sets
 - `enter` — finish a list (in scripts: `BooleanDifference #1 enter #2`)
 
+## Gumball and construction planes
+
+Select objects and the gumball appears at their centre. Drag an arrow to move
+along that axis, an arc to rotate about it, or the centre square to move on the
+construction plane. Moves snap to round steps and rotations to 5°; hold Alt to
+drag freely. Each drag is one undo step. Turn it off in *View > Gumball*.
+
+Each view has its own construction plane. `CPlane3Pt` sets one through three
+points, `CPlaneObject` puts it on a flat face or curve, `CPlaneOrigin` and
+`CPlaneElevation` move it, and `CPlane View` (or *View > Reset construction
+plane*) goes back to the view's own plane. Typed coordinates are on the
+active construction plane.
+
+## Drafting
+
+`Trim` (cutting objects, then click the parts to remove), `Split` and `Extend`
+edit curves. `Dim` makes a horizontal or vertical dimension depending on where
+you put the line; `DimAligned`, `DimRadius`, `DimDiameter` and `DimAngle` do
+the rest, `Text` and `Leader` add notes, and `SetText` changes the words (`<>`
+stands for the measurement, so `<> TYP` shows `R25 TYP`). Dimensions follow
+Move, Rotate and Mirror and re-measure when scaled. `Hatch` fills closed
+curves (outer boundary plus holes) with Lines, Cross, Grid, Dense, Horizontal,
+Vertical or Solid at a scale and angle.
+
+## Drawing sheets
+
+In the Draft persona, the *Sheets* tab makes sheets (A4 to A0) with views of
+the selection, or of everything when nothing is selected. *Standard* places
+Front, Top and a side view in first-angle projection (or third-angle) with an
+isometric view in the free corner, at a standard scale that fits. Fill in the
+title block fields once for all sheets. *Show sheet* previews it on screen and
+*Export PDF* writes every sheet as a vector PDF. From the command line:
+`Sheet A3 Standard First`, `TitleBlock Title "Base cabinet"`, `ExportPDF cabinet.pdf`.
+
 ## Files
 
 *File > Open or import* reads `.akr`, `.3dm`, `.step`/`.stp` and
 `.iges`/`.igs` (you can also drop files on the window). *Save* writes `.akr`,
 which keeps everything, including the node graph. *Export* writes `.3dm`,
-STEP, IGES, STL, DXF and SVG — all objects or only the selection.
+STEP, IGES, STL, DXF and SVG — all objects or only the selection — and PDF
+(the drawing sheets, or the Top view when there are none).
 
 ## Nodes
 

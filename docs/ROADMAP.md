@@ -6,6 +6,7 @@ for the project, with fabrication output ahead of BIM authoring.
 ## Phase 0 — Foundation ✓
 
 - [x] CMake presets for Windows x64, Windows ARM64, Linux x64/ARM64, macOS arm64, MinGW cross
+- [x] Cross-builds from Linux for testers: Windows x64 (MinGW-w64) and Windows on ARM64 (llvm-mingw), see tools/build_windows_arm64.sh
 - [x] vcpkg manifest; dynamic LGPL linking on every platform
 - [x] CI workflow for all targets (needs the repository on GitHub to run)
 - [x] OpenCASCADE 7.6 and 8.0 both supported (tested on Linux)
@@ -22,8 +23,8 @@ for the project, with fabrication output ahead of BIM authoring.
 - [x] ID-buffer picking, window selection
 - [x] Radial command menu per persona
 - [x] Embedded Python and the `akriti` module
-- [ ] Gumball (move/rotate/scale handles)
-- [ ] Movable construction planes (CPlane commands); today each view uses its world plane
+- [x] Gumball: move along an axis, rotate about an axis, free move on the construction plane (scale handles still to come)
+- [x] Construction planes per view: CPlane, CPlane3Pt, CPlaneOrigin, CPlaneElevation, CPlaneObject
 - [ ] Wide lines and line styles on screen (hidden, centre)
 
 ## Phase 2 — Model persona and .3dm ✓ (first pass)
@@ -44,10 +45,13 @@ for the project, with fabrication output ahead of BIM authoring.
 - [x] Draft persona: white sheet, top view, drafting palette
 - [x] Make2D (exact hidden-line) and plan/section cuts
 - [x] Flat profiles laid on XY; DXF R12 (lines, arcs, circles, polylines) and SVG export
-- [ ] Trim, extend, curve booleans
-- [ ] Dimensions (linear, aligned, radius) attached to persistent names
-- [ ] Hatches
-- [ ] Sheet layouts with the office title block; PDF export
+- [x] Trim, split, extend
+- [ ] Curve booleans
+- [x] Text, leaders and dimensions (linear, aligned, radius, diameter, angle); they follow moves and re-measure when scaled
+- [ ] Dimensions attached to persistent edge names so they follow model edits
+- [x] Hatches (lines, cross, grid, solid) with holes
+- [x] Drawing sheets A4 to A0 with first- or third-angle views, a title block and vector PDF export
+- [ ] Match the office title block layout exactly (fields are editable today; the layout is generic)
 - [ ] Unroll developable surfaces; nesting of profiles
 - [ ] Link objects to product IDs (user text works today)
 
