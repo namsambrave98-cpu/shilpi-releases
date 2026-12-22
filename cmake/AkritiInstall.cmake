@@ -14,3 +14,8 @@ endif()
 install(FILES LICENSE THIRD_PARTY_LICENSES.md README.md DESTINATION share/akriti OPTIONAL)
 install(DIRECTORY examples/ DESTINATION share/akriti/examples OPTIONAL)
 install(DIRECTORY share/words DESTINATION share/akriti OPTIONAL)
+# The Grasshopper plug-in is built with .NET (tools/grasshopper); point this at the finished file to ship it.
+set(AKRITI_GRASSHOPPER_PLUGIN "" CACHE FILEPATH "AkritiLink.gha to put in the installed folder")
+if(AKRITI_GRASSHOPPER_PLUGIN)
+  install(FILES "${AKRITI_GRASSHOPPER_PLUGIN}" DESTINATION share/akriti/grasshopper)
+endif()

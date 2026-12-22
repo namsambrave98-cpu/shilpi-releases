@@ -43,11 +43,27 @@ ON_wString wide(const std::string& s) { return ON_wString(s.c_str()); }
 
 bool has3dmSupport() { return true; }
 
+static ImportReport importModel(Document& doc, const ONX_Model& model);
+static void fillModel(ONX_Model& model, const Document& doc, const ExportOptions& opt);
+
 ImportReport import3dm(Document& doc, const std::string& path) {
   ONX_Model model;
   ON_wString errs;
   ON_TextLog log(errs);
   if (!model.Read(path.c_str(), &log)) throw std::runtime_error("could not read " + path + ": " + utf8(errs));
+  return importModel(doc, model);
+}
+
+ImportReport import3dmBytes(Document& doc, const std::vector<std::uint8_t>& bytes) {
+  ONX_Model model;
+  ON_wString errs;
+  ON_TextLog log(errs);
+  ON_Read3dmBufferArchive archive(bytes.size(), bytes.data(), false, 0, 0);
+  if (!model.Read(archive, &log)) throw std::runtime_error("could not read the geometry: " + utf8(errs));
+  return importModel(doc, model);
+}
+
+static ImportReport importModel(Document& doc, const ONX_Model& model) {
   ImportReport rep;
   double scale = ON::UnitScale(model.m_settings.m_ModelUnitsAndTolerances.m_unit_system, ON::LengthUnitSystem::Millimeters);
   if (!(scale > 0)) scale = 1.0;
@@ -140,6 +156,24 @@ ImportReport import3dm(Document& doc, const std::string& path) {
 
 void export3dm(const Document& doc, const std::string& path, const ExportOptions& opt) {
   ONX_Model model;
+  fillModel(model, doc, opt);
+  ON_wString errs;
+  ON_TextLog log(errs);
+  if (!model.Write(path.c_str(), 0, &log)) throw std::runtime_error("could not write " + path + ": " + utf8(errs));
+}
+
+std::vector<std::uint8_t> export3dmBytes(const Document& doc, const ExportOptions& opt, int version) {
+  ONX_Model model;
+  fillModel(model, doc, opt);
+  ON_wString errs;
+  ON_TextLog log(errs);
+  ON_Write3dmBufferArchive archive(0, 0, version ? version * 10 : 0, ON::Version());
+  if (!model.Write(archive, version, &log)) throw std::runtime_error("could not pack the geometry: " + utf8(errs));
+  auto* b = static_cast<const std::uint8_t*>(archive.Buffer());
+  return {b, b + archive.SizeOfArchive()};
+}
+
+static void fillModel(ONX_Model& model, const Document& doc, const ExportOptions& opt) {
   model.m_settings.m_ModelUnitsAndTolerances.m_unit_system = ON_UnitSystem(ON::LengthUnitSystem::Millimeters);
   model.m_settings.m_ModelUnitsAndTolerances.m_absolute_tolerance = doc.state().absoluteTolerance;
   model.m_properties.m_Application.m_application_name = L"Akriti";
@@ -223,9 +257,6 @@ void export3dm(const Document& doc, const std::string& path, const ExportOptions
     model.AddManagedModelGeometryComponent(geom, attr);
     ++written;
   }
-  ON_wString errs;
-  ON_TextLog log(errs);
-  if (!model.Write(path.c_str(), 0, &log)) throw std::runtime_error("could not write " + path + ": " + utf8(errs));
 }
 
 }  // namespace ak::io
@@ -238,6 +269,12 @@ ImportReport import3dm(Document&, const std::string&) {
   throw std::runtime_error("this build was made without .3dm support");
 }
 void export3dm(const Document&, const std::string&, const ExportOptions&) {
+  throw std::runtime_error("this build was made without .3dm support");
+}
+ImportReport import3dmBytes(Document&, const std::vector<std::uint8_t>&) {
+  throw std::runtime_error("this build was made without .3dm support");
+}
+std::vector<std::uint8_t> export3dmBytes(const Document&, const ExportOptions&, int) {
   throw std::runtime_error("this build was made without .3dm support");
 }
 }  // namespace ak::io
