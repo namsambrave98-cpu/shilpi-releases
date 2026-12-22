@@ -4,12 +4,12 @@ Build order for matching Rhino. Names come from McNeel's public Rhino 8 command 
 
 Status: **has** means Akriti has a command of that name (or a Rhino alias). **partial** means a related Akriti command covers part of it. **lacks** means nothing yet. **not applicable** means the command only makes sense inside Rhino itself (its licence, plug-ins, account or website); the note says why, and these are not built. The last column says how the Akriti command was checked: by hand with the mouse in the running app, run in the app from its command line, by an automated test, or not yet tried. A "has" is not a claim that every Rhino option is there.
 
-Totals: 1075 Rhino commands listed. has 171, partial 13, lacks 868, not applicable 23.
+Totals: 1075 Rhino commands listed. has 203, partial 12, lacks 837, not applicable 23.
 
 | Group | has | partial | lacks | not applicable |
 |---|---|---|---|---|
 | P1 surfaces | 97 | 0 | 0 | 0 |
-| P2 modelling | 53 | 1 | 32 | 0 |
+| P2 modelling | 85 | 0 | 1 | 0 |
 | everyday work | 12 | 2 | 355 | 0 |
 | meshes | 0 | 0 | 109 | 0 |
 | SubD | 0 | 0 | 55 | 0 |
@@ -118,87 +118,87 @@ Totals: 1075 Rhino commands listed. has 171, partial 13, lacks 868, not applicab
 | Untrim | P1 surfaces |  | has | run in the app |  |
 | UntrimAll | P1 surfaces |  | has | automated test |  |
 | Zebra | P1 surfaces |  | has | tested in app by hand |  |
-| Align | P2 modelling |  | lacks |  |  |
-| Angle | P2 modelling |  | lacks |  |  |
+| Align | P2 modelling |  | has | automated test | missing: no Concentric option |
+| Angle | P2 modelling |  | has | automated test |  |
 | Arc | P2 modelling |  | has | run in the app | missing: three points only; no centre-start-end or tangent options |
-| ArcBlend | P2 modelling |  | lacks |  |  |
+| ArcBlend | P2 modelling |  | has | automated test |  |
 | Area | P2 modelling |  | has | automated test |  |
 | Array | P2 modelling |  | has | run in the app | as ArrayLinear; missing: no ArrayRect 3D grid |
-| ArrayCrv | P2 modelling |  | lacks |  |  |
+| ArrayCrv | P2 modelling |  | has | automated test | missing: number of items only; no spacing by distance |
 | ArrayLinear | P2 modelling |  | has | run in the app | missing: no ArrayRect 3D grid |
 | ArrayPolar | P2 modelling |  | has | run in the app |  |
 | Bend | P2 modelling |  | has | run in the app | missing: angle typed, not a point to bend through; no Symmetric |
-| BlendCrv | P2 modelling |  | lacks |  |  |
-| BlendEdge | P2 modelling |  | lacks |  |  |
-| Boolean2Objects | P2 modelling |  | lacks |  |  |
+| BlendCrv | P2 modelling |  | has | automated test |  |
+| BlendEdge | P2 modelling |  | has | automated test | missing: curvature-continuous only where each blend ends on flat faces, else stays round; no variable radius |
+| Boolean2Objects | P2 modelling |  | has | automated test | missing: result chosen from a list, not cycled by clicking |
 | BooleanDifference | P2 modelling |  | has | automated test |  |
 | BooleanIntersection | P2 modelling |  | has | run in the app |  |
-| BooleanSplit | P2 modelling |  | lacks |  |  |
+| BooleanSplit | P2 modelling |  | has | automated test |  |
 | BooleanUnion | P2 modelling |  | has | automated test |  |
 | BoundingBox | P2 modelling |  | has | run in the app | missing: reports the size only; does not make the box |
 | Box | P2 modelling |  | has | automated test |  |
 | Cage | P2 modelling |  | lacks |  |  |
-| Catenary | P2 modelling |  | lacks |  |  |
+| Catenary | P2 modelling |  | has | automated test | missing: depth typed; gravity is the construction plane normal |
 | Chamfer | P2 modelling |  | has | run in the app | as ChamferEdge; missing: all edges or named edges; no variable distance |
 | ChamferEdge | P2 modelling |  | has | run in the app | missing: all edges or named edges; no variable distance |
 | Circle | P2 modelling |  | has | run in the app |  |
-| CloseCrv | P2 modelling |  | lacks |  |  |
+| CloseCrv | P2 modelling |  | has | automated test |  |
 | Cone | P2 modelling |  | has | run in the app | missing: no direction constraint |
-| Conic | P2 modelling |  | lacks |  |  |
+| Conic | P2 modelling |  | has | automated test |  |
 | Copy | P2 modelling |  | has | run in the app | missing: one copy per run; no InPlace |
 | CPlane | P2 modelling |  | has | automated test |  |
-| CreateSolid | P2 modelling |  | lacks |  |  |
+| CreateSolid | P2 modelling |  | has | automated test | missing: every enclosed space becomes a solid |
 | Curve | P2 modelling |  | has | automated test |  |
-| CurveBoolean | P2 modelling |  | lacks |  |  |
+| CurveBoolean | P2 modelling |  | has | automated test | missing: no AllRegions option |
 | Cylinder | P2 modelling |  | has | automated test |  |
 | Dim | P2 modelling |  | has | automated test |  |
 | DimAligned | P2 modelling |  | has | automated test |  |
 | DimAngle | P2 modelling |  | has | automated test |  |
 | DimDiameter | P2 modelling |  | has | automated test |  |
 | DimRadius | P2 modelling |  | has | automated test |  |
-| Dir | P2 modelling |  | lacks |  |  |
+| Dir | P2 modelling |  | has | automated test | missing: flips with an option; no direction arrows drawn yet |
 | Distance | P2 modelling |  | has | run in the app |  |
-| Divide | P2 modelling |  | lacks |  |  |
+| Divide | P2 modelling |  | has | automated test |  |
 | Ellipse | P2 modelling |  | has | run in the app | missing: no Diameter, foci, Vertical or around-curve options |
-| Ellipsoid | P2 modelling |  | lacks |  |  |
+| Ellipsoid | P2 modelling |  | has | automated test |  |
 | Extend | P2 modelling |  | has | automated test |  |
 | Fillet | P2 modelling |  | has | run in the app | as FilletEdge; missing: all edges or named edges; no variable radius, rail type |
 | FilletEdge | P2 modelling |  | has | run in the app | missing: all edges or named edges; no variable radius, rail type |
-| FitCrv | P2 modelling |  | lacks |  |  |
+| FitCrv | P2 modelling |  | has | automated test |  |
 | Flow | P2 modelling |  | has | run in the app | missing: no Rigid, Stretch or Local options |
 | Hatch | P2 modelling |  | has | automated test |  |
-| Helix | P2 modelling |  | lacks |  |  |
-| Hyperbola | P2 modelling |  | lacks |  |  |
+| Helix | P2 modelling |  | has | automated test | missing: no Vertical or AroundCurve options |
+| Hyperbola | P2 modelling |  | has | automated test |  |
 | InterpCrv | P2 modelling |  | has | run in the app |  |
 | Leader | P2 modelling |  | has | automated test |  |
 | Length | P2 modelling |  | has | run in the app |  |
 | Line | P2 modelling |  | has | run in the app |  |
-| Lines | P2 modelling |  | lacks |  |  |
+| Lines | P2 modelling |  | has | automated test |  |
 | Make2D | P2 modelling |  | has | run in the app | missing: no hidden lines, silhouettes or layout placement |
-| MatchCrvDir | P2 modelling |  | lacks |  |  |
+| MatchCrvDir | P2 modelling |  | has | automated test |  |
 | Mirror | P2 modelling |  | has | run in the app | missing: mirror line on the construction plane only |
 | Move | P2 modelling |  | has | automated test |  |
-| MoveFace | P2 modelling |  | lacks |  |  |
+| MoveFace | P2 modelling |  | has | automated test | missing: along the face normal only |
 | Offset | P2 modelling |  | has | run in the app | missing: no Through point, corner styles, BothSides, Cap |
-| OffsetCrvOnSrf | P2 modelling |  | lacks |  |  |
-| Orient | P2 modelling |  | lacks |  |  |
-| Orient3Pt | P2 modelling |  | lacks |  |  |
-| Parabola | P2 modelling |  | lacks |  |  |
+| OffsetCrvOnSrf | P2 modelling |  | has | automated test | missing: one distance; no through-point |
+| Orient | P2 modelling |  | has | automated test |  |
+| Orient3Pt | P2 modelling |  | has | automated test |  |
+| Parabola | P2 modelling |  | has | automated test |  |
 | Point | P2 modelling |  | has | automated test |  |
-| Points | P2 modelling |  | lacks |  |  |
+| Points | P2 modelling |  | has | automated test |  |
 | Polygon | P2 modelling |  | has | run in the app | missing: no Star, edge length or circumscribed options |
 | Polyline | P2 modelling |  | has | automated test |  |
-| Pyramid | P2 modelling |  | lacks |  |  |
+| Pyramid | P2 modelling |  | has | automated test |  |
 | Rectangle | P2 modelling |  | has | run in the app |  |
 | Rotate | P2 modelling |  | has | automated test |  |
-| Rotate3D | P2 modelling |  | lacks |  |  |
+| Rotate3D | P2 modelling |  | has | automated test |  |
 | Scale | P2 modelling |  | has | automated test |  |
 | Scale1D | P2 modelling |  | has | run in the app | missing: construction plane x only, not any direction |
-| Scale2D | P2 modelling |  | partial |  | Scale (uniform only) |
-| ScaleNU | P2 modelling |  | lacks |  |  |
+| Scale2D | P2 modelling |  | has | automated test |  |
+| ScaleNU | P2 modelling |  | has | automated test |  |
 | Shell | P2 modelling |  | has | run in the app | missing: open faces typed by name, not clicked |
 | Sphere | P2 modelling |  | has | run in the app |  |
-| Spiral | P2 modelling |  | lacks |  |  |
+| Spiral | P2 modelling |  | has | automated test | missing: no AroundCurve option |
 | Taper | P2 modelling |  | has | run in the app | missing: no Flat or Infinite options |
 | Text | P2 modelling |  | has | automated test |  |
 | Torus | P2 modelling |  | has | run in the app |  |

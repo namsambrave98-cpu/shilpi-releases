@@ -1,0 +1,197 @@
+// Selection on the Model screen: the selection filter (which kinds of object can be
+// picked), window and crossing selection, and the remembered snap, filter and gumball
+// settings.
+#include "app.hpp"
+#include "settings.hpp"
+
+#include <akriti/tessellate.hpp>
+
+#include <algorithm>
+#include <cmath>
+#include <set>
+
+namespace ak::app {
+
+bool App::selectable(const Object& o) const {
+  const SelectionFilter& f = selFilter_;
+  if (!f.on) return true;
+  if (o.annotation) return f.annotations;
+  switch (o.kind()) {
+    case GeomKind::Point: return f.points;
+    case GeomKind::Curve: return f.curves;
+    case GeomKind::Surface: return f.surfaces;
+    case GeomKind::PolySurface:
+    case GeomKind::Solid: return f.polysurfaces;
+    case GeomKind::Mesh: return f.meshes;
+    default: return true;
+  }
+}
+
+namespace {
+bool segHitsRect(double ax, double ay, double bx, double by, double x0, double y0, double x1, double y1) {
+  // Liang–Barsky clip: does the segment pass through the rectangle?
+  double t0 = 0, t1 = 1, dx = bx - ax, dy = by - ay;
+  const double p[4] = {-dx, dx, -dy, dy}, q[4] = {ax - x0, x1 - ax, ay - y0, y1 - ay};
+  for (int i = 0; i < 4; ++i) {
+    if (std::abs(p[i]) < 1e-12) {
+      if (q[i] < 0) return false;
+      continue;
+    }
+    double t = q[i] / p[i];
+    if (p[i] < 0) t0 = std::max(t0, t);
+    else t1 = std::min(t1, t);
+    if (t0 > t1) return false;
+  }
+  return true;
+}
+}  // namespace
+
+std::vector<ObjectId> App::rectSelect(const ViewPanel& v, double x0, double y0, double x1, double y1, std::uint32_t pw,
+                                      std::uint32_t ph, bool crossing) const {
+  if (x1 < x0) std::swap(x0, x1);
+  if (y1 < y0) std::swap(y0, y1);
+  std::set<ObjectId> out;
+  if (crossing) {
+    // Anything drawn inside the rectangle (visible pixels) ...
+    for (auto id : v.vr->pickRect(doc_, v.cam, int(x0), int(y0), int(x1), int(y1))) out.insert(id);
+  }
+  // ... and, from the geometry, what lies inside or crosses it, hidden or not.
+  for (auto& [id, e] : cache_.entries()) {
+    auto o = doc_.get(id);
+    if (!o || !doc_.isVisible(*o) || !e.mesh) continue;
+    const DisplayMesh& m = *e.mesh;
+    bool anyIn = false, allIn = true, any = false;
+    auto test = [&](const Vec3& p) {
+      double sx, sy;
+      if (!v.cam.project(p, pw, ph, sx, sy)) {
+        allIn = false;
+        return;
+      }
+      any = true;
+      bool in = sx >= x0 && sx <= x1 && sy >= y0 && sy <= y1;
+      anyIn |= in;
+      allIn &= in;
+    };
+    for (auto& pl : m.edgePolylines) {
+      double px = 0, py = 0;
+      bool havePrev = false;
+      for (auto& p : pl) {
+        test(p);
+        double sx, sy;
+        bool okp = v.cam.project(p, pw, ph, sx, sy);
+        if (crossing && okp && havePrev && !anyIn && segHitsRect(px, py, sx, sy, x0, y0, x1, y1)) anyIn = true;
+        havePrev = okp, px = sx, py = sy;
+      }
+    }
+    for (auto& p : m.vertices) test(p);
+    std::size_t n = m.positions.size() / 3, stride = std::max<std::size_t>(1, n / 4000);
+    for (std::size_t i = 0; i < n; i += stride)
+      test(Vec3{m.positions[3 * i], m.positions[3 * i + 1], m.positions[3 * i + 2]} + m.origin);
+    if (!any) continue;
+    if (crossing ? anyIn : allIn) out.insert(id);
+  }
+  std::vector<ObjectId> res;
+  for (auto id : out)
+    if (auto o = doc_.get(id); o && selectable(*o)) res.push_back(id);
+  return res;
+}
+
+ObjectId App::filteredPick(const ViewPanel& v, double x, double y, std::uint32_t pw, std::uint32_t ph) const {
+  auto ids = rectSelect(v, x - 5, y - 5, x + 5, y + 5, pw, ph, true);
+  return ids.empty() ? kNoObject : ids.front();
+}
+
+void App::selectionFilterPopup() {
+  bool changed = false;
+  if (ImGui::BeginPopup("selfilter")) {
+    ImGui::TextUnformatted("Selection filter");
+    ImGui::Separator();
+    changed |= ImGui::Checkbox("Filter on", &selFilter_.on);
+    ImGui::BeginDisabled(!selFilter_.on);
+    changed |= ImGui::Checkbox("Points", &selFilter_.points);
+    changed |= ImGui::Checkbox("Curves", &selFilter_.curves);
+    changed |= ImGui::Checkbox("Surfaces", &selFilter_.surfaces);
+    changed |= ImGui::Checkbox("Polysurfaces and solids", &selFilter_.polysurfaces);
+    changed |= ImGui::Checkbox("Meshes", &selFilter_.meshes);
+    changed |= ImGui::Checkbox("Annotations and text", &selFilter_.annotations);
+    ImGui::SeparatorText("Sub-objects (for commands that take them)");
+    changed |= ImGui::Checkbox("Edges", &selFilter_.edges);
+    changed |= ImGui::Checkbox("Faces", &selFilter_.faces);
+    ImGui::EndDisabled();
+    ImGui::Separator();
+    if (ImGui::Button("All")) {
+      selFilter_ = SelectionFilter{};
+      changed = true;
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("None")) {
+      selFilter_ = SelectionFilter{};
+      selFilter_.points = selFilter_.curves = selFilter_.surfaces = selFilter_.polysurfaces = selFilter_.meshes =
+          selFilter_.annotations = false;
+      changed = true;
+    }
+    ImGui::EndPopup();
+  }
+  if (changed) {
+    // Drop selected objects the filter now excludes, as Rhino does.
+    std::vector<ObjectId> keep;
+    for (auto id : doc_.selection())
+      if (auto o = doc_.get(id); o && selectable(*o)) keep.push_back(id);
+    if (keep.size() != doc_.selection().size()) doc_.selectOnly(keep);
+    savePrefs();
+  }
+}
+
+void App::loadPrefs() {
+  auto s = loadModelSettings();
+  auto b = [&](const char* k, bool& v) {
+    if (auto it = s.find(k); it != s.end()) v = it->second == "1";
+  };
+  b("snap.osnap", snaps_.osnap);
+  b("snap.end", snaps_.end);
+  b("snap.mid", snaps_.mid);
+  b("snap.cen", snaps_.center);
+  b("snap.near", snaps_.near);
+  b("snap.point", snaps_.point);
+  b("snap.grid", snaps_.grid);
+  b("snap.ortho", snaps_.ortho);
+  b("filter.on", selFilter_.on);
+  b("filter.points", selFilter_.points);
+  b("filter.curves", selFilter_.curves);
+  b("filter.surfaces", selFilter_.surfaces);
+  b("filter.polysurfaces", selFilter_.polysurfaces);
+  b("filter.meshes", selFilter_.meshes);
+  b("filter.annotations", selFilter_.annotations);
+  b("filter.edges", selFilter_.edges);
+  b("filter.faces", selFilter_.faces);
+  b("gumball.on", gumballOn_);
+  if (auto it = s.find("gumball.align"); it != s.end())
+    gumballAlign_ = it->second == "World" ? GumballAlign::World : GumballAlign::CPlane;
+}
+
+void App::savePrefs() const {
+  std::map<std::string, std::string> s;
+  auto b = [&](const char* k, bool v) { s[k] = v ? "1" : "0"; };
+  b("snap.osnap", snaps_.osnap);
+  b("snap.end", snaps_.end);
+  b("snap.mid", snaps_.mid);
+  b("snap.cen", snaps_.center);
+  b("snap.near", snaps_.near);
+  b("snap.point", snaps_.point);
+  b("snap.grid", snaps_.grid);
+  b("snap.ortho", snaps_.ortho);
+  b("filter.on", selFilter_.on);
+  b("filter.points", selFilter_.points);
+  b("filter.curves", selFilter_.curves);
+  b("filter.surfaces", selFilter_.surfaces);
+  b("filter.polysurfaces", selFilter_.polysurfaces);
+  b("filter.meshes", selFilter_.meshes);
+  b("filter.annotations", selFilter_.annotations);
+  b("filter.edges", selFilter_.edges);
+  b("filter.faces", selFilter_.faces);
+  b("gumball.on", gumballOn_);
+  s["gumball.align"] = gumballAlign_ == GumballAlign::World ? "World" : "CPlane";
+  saveModelSettings(s);
+}
+
+}  // namespace ak::app

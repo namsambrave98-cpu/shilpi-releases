@@ -153,6 +153,7 @@ App::App(render::Gpu& gpu, GLFWwindow* window)
   }
   draft_ = std::make_unique<DraftUi>(gpu_, DraftUi::Host{[this] { setPersona(Persona::Model); }, [this] { setPersona(Persona::Bim); }, [this] { quit_ = true; },
                                                          [this](const std::string& p) { setPersona(Persona::Model); openFile(p); }});
+  loadPrefs();
   setPersona(Persona::Model);
   nodeEditor_ = std::make_unique<NodeEditor>(graph_);
 #if AKRITI_HAVE_PYTHON
@@ -488,7 +489,14 @@ void App::menuBar() {
     ImGui::MenuItem("Edges", nullptr, &o.edges);
     ImGui::MenuItem("X-ray", nullptr, &o.xray);
     ImGui::MenuItem("Grid", "F7", &o.grid);
-    ImGui::MenuItem("Gumball", nullptr, &gumballOn_);
+    if (ImGui::MenuItem("Gumball", nullptr, &gumballOn_)) savePrefs();
+    if (ImGui::BeginMenu("Gumball alignment")) {
+      if (ImGui::MenuItem("Construction plane", nullptr, gumballAlign_ == GumballAlign::CPlane))
+        gumballAlign_ = GumballAlign::CPlane, savePrefs();
+      if (ImGui::MenuItem("World", nullptr, gumballAlign_ == GumballAlign::World))
+        gumballAlign_ = GumballAlign::World, savePrefs();
+      ImGui::EndMenu();
+    }
     if (ImGui::MenuItem("Reset construction plane")) views_[activeView_].cam.customCPlane.reset();
     ImGui::EndMenu();
   }
@@ -1045,19 +1053,35 @@ void App::statusBar(const ImVec2& pos, const ImVec2& size) {
     ImGui::TextDisabled("x -  y -  z -");
   }
   ImGui::SameLine(260);
-  auto toggle = [&](const char* label, bool& v) {
+  bool prefsChanged = false;
+  auto toggle = [&](const char* label, bool& v, const char* tip = nullptr) {
     ImGui::PushStyleColor(ImGuiCol_Button, v ? ImVec4(0.25f, 0.45f, 0.70f, 1) : ImVec4(0.25f, 0.26f, 0.28f, 1));
-    if (ImGui::SmallButton(label)) v = !v;
+    if (ImGui::SmallButton(label)) v = !v, prefsChanged = true;
     ImGui::PopStyleColor();
+    if (tip && ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tip);
     ImGui::SameLine();
   };
+  toggle("Osnap", snaps_.osnap, "Object snaps on or off (hold Alt to turn them off for a moment)");
+  ImGui::BeginDisabled(!snaps_.osnap);
   toggle("End", snaps_.end);
   toggle("Mid", snaps_.mid);
   toggle("Cen", snaps_.center);
   toggle("Near", snaps_.near);
   toggle("Point", snaps_.point);
+  ImGui::EndDisabled();
   toggle("Grid", snaps_.grid);
-  toggle("Ortho", snaps_.ortho);
+  toggle("Ortho", snaps_.ortho, "F8: lock points to the construction plane axes from the last point");
+  {
+    bool filtered = selFilter_.on && !(selFilter_.points && selFilter_.curves && selFilter_.surfaces &&
+                                       selFilter_.polysurfaces && selFilter_.meshes && selFilter_.annotations);
+    ImGui::PushStyleColor(ImGuiCol_Button, filtered ? ImVec4(0.70f, 0.45f, 0.15f, 1) : ImVec4(0.25f, 0.26f, 0.28f, 1));
+    if (ImGui::SmallButton("Filter")) ImGui::OpenPopup("selfilter");
+    ImGui::PopStyleColor();
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Selection filter: which kinds of object can be picked");
+    selectionFilterPopup();
+    ImGui::SameLine();
+  }
+  if (prefsChanged) savePrefs();
   ImGui::TextDisabled("|");
   ImGui::SameLine();
   ImGui::Text("%s  |  layer %s  |  %s", unitName(doc_.state().units),
@@ -1164,6 +1188,7 @@ void App::viewport(ViewPanel& v, int index) {
     hoverView_ = index;
     hoverValid_ = true;
     snaps_.enabled = !ImGui::IsKeyDown(ImGuiMod_Alt);
+    snaps_.hideBehind = (v.opt.shaded || v.opt.rendered) && !v.opt.xray;
     hoverSnap_ = snap(doc_, cache_, v.cam, mx, my, pw, ph, snaps_, session_.lastPoint());
     // Wheel zoom at the cursor.
     if (io.MouseWheel != 0) v.cam.zoomAt(std::pow(0.85, io.MouseWheel), mx, my, pw, ph);
@@ -1202,6 +1227,15 @@ void App::viewport(ViewPanel& v, int index) {
           } else {
             auto hit = v.vr->pick(doc_, v.cam, int(mx), int(my), 5);
             if (!hit) hit.id = textHit(v, m);
+            if (hit) {
+              // The selection filter: a kind that is filtered out cannot be picked; look for
+              // an allowed object under the cursor instead.
+              auto ho = doc_.get(hit.id);
+              if (ho && !selectable(*ho)) {
+                hit = render::PickHit{};
+                hit.id = filteredPick(v, mx, my, pw, ph);
+              }
+            }
             if (commandWantsObjects()) {
               if (hit) {
                 // Inputs that take edges get the picked edge of a surface or solid, as in Rhino's edge picking.
@@ -1209,10 +1243,10 @@ void App::viewport(ViewPanel& v, int index) {
                 auto o = doc_.get(hit.id);
                 bool hasFaces = o && (o->kind() == GeomKind::Surface || o->kind() == GeomKind::PolySurface ||
                                       o->kind() == GeomKind::Solid);
-                if (in && in->acceptEdges && hit.edge > 0 && hasFaces) {
+                if (in && in->acceptEdges && hit.edge > 0 && hasFaces && (!selFilter_.on || selFilter_.edges)) {
                   session_.feedObjects({edgeRef(hit.id, hit.edge)});
                   print("Picked edge " + std::to_string(hit.edge) + " of object " + std::to_string(hit.id));
-                } else if (in && in->acceptFaces && hit.face > 0 && hasFaces) {
+                } else if (in && in->acceptFaces && hit.face > 0 && hasFaces && (!selFilter_.on || selFilter_.faces)) {
                   session_.feedObjects({faceRef(hit.id, hit.face)});
                   print("Picked face " + std::to_string(hit.face) + " of object " + std::to_string(hit.id));
                 } else {
@@ -1238,7 +1272,8 @@ void App::viewport(ViewPanel& v, int index) {
         }
       } else if (windowSelecting_) {
         double sx = (dragStart_.x - p0.x) * scale, sy = (dragStart_.y - p0.y) * scale;
-        auto ids = v.vr->pickRect(doc_, v.cam, int(sx), int(sy), int(mx), int(my));
+        // Left to right: window (whole object inside). Right to left: crossing (touching).
+        auto ids = rectSelect(v, sx, sy, mx, my, pw, ph, mx < sx);
         if (commandWantsObjects()) {
           session_.feedObjects(ids);
           for (auto id : ids) doc_.select(id);
@@ -1266,6 +1301,7 @@ void App::viewport(ViewPanel& v, int index) {
 
   drawAnnotations(v, dl, p0, scale, pw, ph);
   gumballDraw(v, index, dl, p0, scale, pw, ph);
+  if (gumball_.typedOpen && gumball_.view == index) gumballTypedInput();
   pointsDraw(v, index, dl, p0, scale, pw, ph);
   // Title, active frame, snap marker, window-selection rectangle.
   ImU32 titleCol = activeView_ == index ? IM_COL32(230, 120, 30, 255) : IM_COL32(60, 60, 60, 255);
@@ -1361,7 +1397,7 @@ void App::handleKeys() {
   if (ctrl && ImGui::IsKeyPressed(ImGuiKey_E)) zoomExtentsAll();
   if (ctrl && ImGui::IsKeyPressed(ImGuiKey_Q)) quit_ = true;
   if (ctrl && ImGui::IsKeyPressed(ImGuiKey_A) && !textInputActive()) runCommandLine("SelAll");
-  if (ImGui::IsKeyPressed(ImGuiKey_F8)) snaps_.ortho = !snaps_.ortho;
+  if (ImGui::IsKeyPressed(ImGuiKey_F8)) snaps_.ortho = !snaps_.ortho, savePrefs();
   if (ImGui::IsKeyPressed(ImGuiKey_F7)) views_[activeView_].opt.grid = !views_[activeView_].opt.grid;
   if (ImGui::IsKeyPressed(ImGuiKey_F4)) views_[activeView_].opt.shaded = !views_[activeView_].opt.shaded;
   if (ImGui::IsKeyPressed(ImGuiKey_F10)) pointsCommand("PointsOn");
@@ -1439,251 +1475,6 @@ ObjectId App::textHit(const ViewPanel& v, ImVec2 m) const {
   }
   return kNoObject;
 }
-
-// ---------------------------------------------------------------- gumball
-namespace {
-// Closest parameter on the line (p, u) to the ray (o, d).
-bool closestOnAxis(const Vec3& p, const Vec3& u, const Vec3& o, const Vec3& d, double& t) {
-  Vec3 w0 = p - o;
-  double a = u.dot(u), b = u.dot(d), c = d.dot(d), dd = u.dot(w0), e = d.dot(w0);
-  double den = a * c - b * b;
-  if (std::abs(den) < 1e-12) return false;
-  t = (b * e - c * dd) / den;
-  return true;
-}
-Vec3 rotateVec(const Vec3& v, const Vec3& axis, double deg) {
-  double r = deg * 3.14159265358979323846 / 180.0, c = std::cos(r), s = std::sin(r);
-  Vec3 k = axis.normalized();
-  return v * c + k.cross(v) * s + k * (k.dot(v) * (1 - c));
-}
-float segDist(ImVec2 p, ImVec2 a, ImVec2 b) {
-  float dx = b.x - a.x, dy = b.y - a.y, l2 = dx * dx + dy * dy;
-  float t = l2 > 0 ? std::clamp(((p.x - a.x) * dx + (p.y - a.y) * dy) / l2, 0.0f, 1.0f) : 0.0f;
-  return std::hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy));
-}
-const ImU32 kAxisCol[3] = {IM_COL32(220, 50, 50, 255), IM_COL32(40, 170, 60, 255), IM_COL32(50, 90, 220, 255)};
-}  // namespace
-
-void App::gumballUpdate(ViewPanel& v, int index, ImVec2 p0, float scale, std::uint32_t pw, std::uint32_t ph,
-                        bool hovered) {
-  Gumball& g = gumball_;
-  ImGuiIO& io = ImGui::GetIO();
-  bool busy = session_.status() == CommandSession::Status::Collecting;
-  if (g.active >= 0 && g.view != index) return;
-  if (g.active < 0) {
-    g.hover = Gumball::None;
-    if (!gumballOn_ || busy || doc_.selection().empty() || dragButton_ >= 0) return;
-    // Place the gumball at the centre of the selection, axes on this view's cplane.
-    BBox box;
-    for (auto id : doc_.selection())
-      if (auto o = doc_.get(id)) box.add(geom::boundingBox(o->shape));
-    if (!box.valid()) return;
-    Plane cp = v.cam.cplane();
-    g.centre = box.center();
-    g.box = box;
-    g.axes[0] = cp.xAxis;
-    g.axes[1] = cp.yAxis;
-    g.axes[2] = cp.normal();
-  }
-  // Handle size: about 90 screen points.
-  double depth = v.cam.perspective() ? std::max(1e-6, (g.centre - v.cam.eye()).dot(v.cam.forward())) : 0.0;
-  double mmpp = v.cam.perspective() ? 2 * depth * std::tan(v.cam.fovYDeg * 3.14159265358979 / 360.0) / double(ph)
-                                    : v.cam.mmPerPixel(ph);
-  if (g.active < 0) g.size = 90.0 * (ImGui::GetFontSize() / 13.0) * scale * mmpp;
-  if (g.view != index && g.active < 0) g.view = hovered ? index : g.view;
-
-  ImVec2 m = io.MousePos;
-  double mx = (m.x - p0.x) * scale, my = (m.y - p0.y) * scale;
-  auto proj = [&](const Vec3& p, ImVec2& out) {
-    double sx, sy;
-    if (!v.cam.project(p, pw, ph, sx, sy)) return false;
-    out = {float(p0.x + sx / scale), float(p0.y + sy / scale)};
-    return true;
-  };
-  ImVec2 cs;
-  if (!proj(g.centre, cs)) return;
-
-  if (g.active < 0 && hovered) {
-    if (std::hypot(m.x - cs.x, m.y - cs.y) < 8) g.hover = Gumball::Free;
-    for (int i = 0; i < 3 && g.hover < 0; ++i) {
-      ImVec2 a, b;
-      if (!proj(g.centre + g.axes[i] * (g.size * 0.25), a) || !proj(g.centre + g.axes[i] * g.size, b)) continue;
-      if (std::hypot(b.x - a.x, b.y - a.y) < 8) continue;  // pointing at the viewer
-      if (segDist(m, a, b) < 6) g.hover = Gumball::MoveX + i;
-    }
-    for (int i = 0; i < 3 && g.hover < 0; ++i) {
-      const Vec3& ej = g.axes[(i + 1) % 3];
-      const Vec3& ek = g.axes[(i + 2) % 3];
-      ImVec2 prev;
-      for (int k = 0; k <= 12; ++k) {
-        double t = 3.14159265358979 / 2 * k / 12;
-        ImVec2 q;
-        if (!proj(g.centre + (ej * std::cos(t) + ek * std::sin(t)) * (g.size * 0.6), q)) break;
-        if (k && segDist(m, prev, q) < 6) g.hover = Gumball::RotX + i;
-        prev = q;
-      }
-    }
-    if (g.hover >= 0 && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
-      g.active = g.hover;
-      g.view = index;
-      g.ids.assign(doc_.selection().begin(), doc_.selection().end());
-      g.delta = {};
-      g.angle = 0;
-      activeView_ = index;
-    }
-  }
-  if (g.active < 0) return;
-
-  // Current drag value.
-  render::Ray ray = v.cam.rayAt(mx, my, pw, ph);
-  bool snapOn = !ImGui::IsKeyDown(ImGuiMod_Alt);
-  double step = std::pow(10.0, std::floor(std::log10(std::max(1e-9, g.size * 0.05))));
-  bool fresh = ImGui::IsMouseClicked(ImGuiMouseButton_Left);
-  if (g.active <= Gumball::MoveZ) {
-    const Vec3& ax = g.axes[g.active];
-    double t;
-    if (closestOnAxis(g.centre, ax, ray.origin, ray.dir, t)) {
-      if (fresh) g.anchorParam = t;
-      double d = t - g.anchorParam;
-      if (snapOn) d = std::round(d / step) * step;
-      g.delta = ax * d;
-    }
-  } else if (g.active <= Gumball::RotZ) {
-    int i = g.active - Gumball::RotX;
-    Plane pl{g.centre, g.axes[(i + 1) % 3], g.axes[(i + 2) % 3]};
-    Vec3 hit;
-    if (render::intersect(ray, pl, hit)) {
-      Vec3 r = hit - g.centre;
-      double a = std::atan2(r.dot(pl.yAxis), r.dot(pl.xAxis)) * 180.0 / 3.14159265358979;
-      if (fresh) g.anchorParam = a;
-      double d = a - g.anchorParam;
-      while (d > 180) d -= 360;
-      while (d < -180) d += 360;
-      if (snapOn) d = std::round(d / 5.0) * 5.0;
-      g.angle = d;
-    }
-  } else {
-    Plane pl{g.centre, g.axes[0], g.axes[1]};
-    Vec3 hit;
-    if (render::intersect(ray, pl, hit)) {
-      if (fresh) g.anchor = hit;
-      Vec3 d = hit - g.anchor;
-      if (snapOn) {
-        double u = std::round(d.dot(g.axes[0]) / step) * step, w = std::round(d.dot(g.axes[1]) / step) * step;
-        d = g.axes[0] * u + g.axes[1] * w;
-      }
-      g.delta = d;
-    }
-  }
-
-  if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
-    // Release: apply as a Move or Rotate command so it is one undo step.
-    int handle = g.active;
-    g.active = Gumball::None;
-    bool moved = handle <= Gumball::MoveZ || handle == Gumball::Free;
-    if ((moved && g.delta.length() < 1e-9) || (!moved && std::abs(g.angle) < 1e-9)) return;
-    CommandSession s(doc_, [this](const std::string& line) { print(line); });
-    doc_.selectOnly(g.ids);
-    if (moved) {
-      s.cplane = Plane::worldXY();
-      s.start("Move");
-      if (s.currentInput() && s.currentInput()->kind == InputKind::Objects) {
-        s.feedObjects(g.ids);
-        s.enter();
-      }
-      s.feedPoint(g.centre);
-      s.feedPoint(g.centre + g.delta);
-    } else {
-      int i = handle - Gumball::RotX;
-      s.cplane = Plane{g.centre, g.axes[(i + 1) % 3], g.axes[(i + 2) % 3]};
-      s.start("Rotate");
-      if (s.currentInput() && s.currentInput()->kind == InputKind::Objects) {
-        s.feedObjects(g.ids);
-        s.enter();
-      }
-      s.feedPoint(g.centre);
-      char num[32];
-      std::snprintf(num, sizeof num, "%.10g", g.angle);
-      s.feedText(num);
-    }
-    if (s.status() != CommandSession::Status::Done) print("The gumball could not apply that change");
-    doc_.selectOnly(g.ids);
-  }
-}
-
-std::vector<render::OverlayLine> App::gumballPreview(int index) const {
-  std::vector<render::OverlayLine> out;
-  const Gumball& g = gumball_;
-  if (g.active < 0 || g.view != index || !g.box.valid()) return out;
-  Vec3 c[8];
-  for (int i = 0; i < 8; ++i) {
-    Vec3 p{i & 1 ? g.box.max.x : g.box.min.x, i & 2 ? g.box.max.y : g.box.min.y, i & 4 ? g.box.max.z : g.box.min.z};
-    if (g.active >= Gumball::RotX && g.active <= Gumball::RotZ)
-      p = g.centre + rotateVec(p - g.centre, g.axes[g.active - Gumball::RotX], g.angle);
-    else
-      p = p + g.delta;
-    c[i] = p;
-  }
-  const Color col{230, 120, 30};
-  for (int i = 0; i < 8; ++i)
-    for (int b = 1; b < 8; b <<= 1)
-      if (!(i & b)) out.push_back({c[i], c[i | b], col});
-  if (g.active <= Gumball::MoveZ || g.active == Gumball::Free) out.push_back({g.centre, g.centre + g.delta, col});
-  return out;
-}
-
-void App::gumballDraw(const ViewPanel& v, int index, ImDrawList* dl, ImVec2 p0, float scale, std::uint32_t pw,
-                      std::uint32_t ph) {
-  const Gumball& g = gumball_;
-  bool show = gumballOn_ && session_.status() != CommandSession::Status::Collecting && !doc_.selection().empty();
-  if (!show || (g.active >= 0 && g.view != index) || g.size <= 0) return;
-  auto proj = [&](const Vec3& p, ImVec2& out) {
-    double sx, sy;
-    if (!v.cam.project(p, pw, ph, sx, sy)) return false;
-    out = {float(p0.x + sx / scale), float(p0.y + sy / scale)};
-    return true;
-  };
-  Vec3 centre = g.centre;
-  ImVec2 cs;
-  if (!proj(centre, cs)) return;
-  const ImU32 hot = IM_COL32(255, 200, 40, 255);
-  for (int i = 0; i < 3; ++i) {
-    ImVec2 a, b, l, r;
-    if (!proj(centre + g.axes[i] * (g.size * 0.25), a) || !proj(centre + g.axes[i] * g.size, b)) continue;
-    if (std::hypot(b.x - a.x, b.y - a.y) < 8) continue;
-    ImU32 col = (g.hover == Gumball::MoveX + i || g.active == Gumball::MoveX + i) ? hot : kAxisCol[i];
-    dl->AddLine(a, b, col, 2.5f);
-    // Arrowhead in screen space.
-    float dx = b.x - a.x, dy = b.y - a.y, len = std::hypot(dx, dy);
-    dx /= len, dy /= len;
-    l = {b.x - dx * 11 - dy * 5, b.y - dy * 11 + dx * 5};
-    r = {b.x - dx * 11 + dy * 5, b.y - dy * 11 - dx * 5};
-    dl->AddTriangleFilled(b, l, r, col);
-    // Rotation arc between the other two axes.
-    ImU32 rc = (g.hover == Gumball::RotX + i || g.active == Gumball::RotX + i) ? hot : kAxisCol[i];
-    const Vec3& ej = g.axes[(i + 1) % 3];
-    const Vec3& ek = g.axes[(i + 2) % 3];
-    ImVec2 prev;
-    for (int k = 0; k <= 12; ++k) {
-      double t = 3.14159265358979 / 2 * k / 12;
-      ImVec2 q;
-      if (!proj(centre + (ej * std::cos(t) + ek * std::sin(t)) * (g.size * 0.6), q)) break;
-      if (k) dl->AddLine(prev, q, rc, 2.0f);
-      prev = q;
-    }
-  }
-  ImU32 fc = (g.hover == Gumball::Free || g.active == Gumball::Free) ? hot : IM_COL32(240, 240, 240, 255);
-  dl->AddRectFilled({cs.x - 5, cs.y - 5}, {cs.x + 5, cs.y + 5}, fc);
-  dl->AddRect({cs.x - 6, cs.y - 6}, {cs.x + 6, cs.y + 6}, IM_COL32(20, 20, 20, 255));
-  if (g.active >= 0 && g.view == index) {
-    char lab[64];
-    if (g.active >= Gumball::RotX && g.active <= Gumball::RotZ) std::snprintf(lab, sizeof lab, "%.4g\xC2\xB0", g.angle);
-    else std::snprintf(lab, sizeof lab, "%.6g", g.delta.length());
-    ImVec2 m = ImGui::GetIO().MousePos;
-    dl->AddText({m.x + 14, m.y + 10}, IM_COL32(20, 20, 20, 255), lab);
-  }
-}
-
 
 // ---------------------------------------------------------------- sheets
 void App::sheetsPanel() {

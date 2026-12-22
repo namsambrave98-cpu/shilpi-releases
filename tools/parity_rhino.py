@@ -79,7 +79,12 @@ missing = {'OffsetSrf':'no Solid, Loose, per-face flip; keeps the input','Pipe':
  'FlowAlongSrf':'no Rigid or Constrain normal options','Silhouette':'seen along the construction plane, not the active view',
  'DevLoft':'no ruling editing; may use only part of a rail','FilletSrfCrv':'fixed radius only; no trimming of the surface',
  'FilletSrfToRail':'no trimming or extending of the inputs','RefitTrim':'no Degree, EditKnots or Bezier options','MergeEdge':'merges every edge it can, not one picked edge',
- 'ExtrudeAlong':'two points, not along a picked curve','Join':'no tolerance option','Explode':'no option to explode blocks'}
+ 'ExtrudeAlong':'two points, not along a picked curve',
+ 'Dir':'flips with an option; no direction arrows drawn yet','Boolean2Objects':'result chosen from a list, not cycled by clicking',
+ 'CurveBoolean':'no AllRegions option','BlendEdge':'curvature-continuous only where each blend ends on flat faces, else stays round; no variable radius',
+ 'MoveFace':'along the face normal only','OffsetCrvOnSrf':'one distance; no through-point','ArrayCrv':'number of items only; no spacing by distance',
+ 'Align':'no Concentric option','CreateSolid':'every enclosed space becomes a solid','Catenary':'depth typed; gravity is the construction plane normal',
+ 'Helix':'no Vertical or AroundCurve options','Spiral':'no AroundCurve option','Join':'no tolerance option','Explode':'no option to explode blocks'}
 rows = []; cnt = collections.Counter(); pc = collections.Counter(); gc = collections.Counter()
 for n in sorted(names, key=lambda x: (prio(x), x.lower())):
     a = n if n in akr else aliases.get(n)

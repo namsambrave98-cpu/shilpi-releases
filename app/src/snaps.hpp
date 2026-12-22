@@ -18,7 +18,9 @@ struct SnapSettings {
   bool point = true;
   bool grid = false;
   bool ortho = false;   // F8: lock to the construction plane axes from the last point
-  bool enabled = true;  // master switch (Alt temporarily disables)
+  bool osnap = true;    // the Osnap button: all object snaps on or off (remembered between sessions)
+  bool enabled = true;  // Alt held: object snaps off for now
+  bool hideBehind = true;  // in shaded views, ignore snap points hidden behind surfaces
   double gridStep = 1.0;
   double radiusPx = 12;
 };

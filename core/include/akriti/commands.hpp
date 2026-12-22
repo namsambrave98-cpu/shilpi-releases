@@ -125,6 +125,7 @@ class CommandRegistry {
 
 // Registers the built-in commands (called once by the core).
 void registerBuiltinCommands(CommandRegistry& reg);
+void registerModellingCommands(CommandRegistry& reg);  // modelling_commands.cpp
 
 // Parse "x,y,z", "x,y", "@dx,dy,dz" (relative) or "@dist<angle" (polar, on the cplane).
 std::optional<Vec3> parsePoint(const std::string& text, const Plane& cplane, const std::optional<Vec3>& last);
@@ -185,6 +186,7 @@ class CommandSession {
   std::vector<Vec3> repeatPoints_;
   std::vector<ObjectId> repeatObjects_;
   std::optional<Vec3> lastPoint_;
+  std::optional<Vec3> anchor_;  // last point of an earlier command, for typed relative input
   std::vector<ObjectId> created_;
   std::string lastName_;
   bool cplaneChanged_ = false;

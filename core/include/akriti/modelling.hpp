@@ -1,0 +1,88 @@
+// Akriti core: curve, transform and solid tools that sit beside the surface set
+// (Helix, Spiral, Catenary, the conics, curve blends, Divide, ArrayCrv, Orient,
+// CreateSolid, BooleanSplit, CurveBoolean, MoveFace, BlendEdge ...).
+//
+// Command names follow the habits of NURBS modellers; the methods are Akriti's
+// own, built on OpenCASCADE. Each function throws ak::GeometryError with a plain
+// message when it cannot do what was asked.
+#pragma once
+
+#include <akriti/types.hpp>
+
+#include <TopoDS_Shape.hxx>
+#include <gp_Trsf.hxx>
+
+#include <vector>
+
+namespace ak::mdl {
+
+// ---- curves -----------------------------------------------------------------
+// Helix around the axis a→b. startDir picks where the first turn starts.
+TopoDS_Shape helix(const Vec3& a, const Vec3& b, double radius, double turns, bool leftHanded, const Vec3& startDir);
+// Spiral from radius r1 to r2 along the axis a→b. When a and b coincide the
+// spiral is flat, on the plane through a with the given normal.
+TopoDS_Shape spiral(const Vec3& a, const Vec3& b, double r1, double r2, double turns, const Vec3& normal,
+                    const Vec3& startDir);
+// Hanging chain between two points; sag is the depth of the lowest point below the lower end.
+TopoDS_Shape catenary(const Vec3& a, const Vec3& b, double sag, const Vec3& up);
+// Parabola by its vertex and focus, running out to the side of `end`.
+TopoDS_Shape parabola(const Vec3& vertex, const Vec3& focus, const Vec3& end, const Vec3& fallbackNormal);
+// One branch of a hyperbola by centre, vertex and a point it passes through.
+TopoDS_Shape hyperbola(const Vec3& centre, const Vec3& vertex, const Vec3& end, const Vec3& fallbackNormal);
+// Conic section from start to end with tangents meeting at apex; rho 0.5 is a parabola,
+// below is an ellipse, above a hyperbola.
+TopoDS_Shape conic(const Vec3& start, const Vec3& apex, const Vec3& end, double rho);
+// Two arcs that join the nearest ends of two curves, tangent to both.
+TopoDS_Shape arcBlend(const TopoDS_Shape& c1, const TopoDS_Shape& c2);
+// Curve that joins the nearest ends of two curves, matching tangency or tangency and
+// curvature. bulge scales the tangent lengths.
+TopoDS_Shape blendCrv(const TopoDS_Shape& c1, const TopoDS_Shape& c2, bool curvature, double bulge = 1.0);
+// Close an open curve, by a straight segment or by moving its end to its start.
+TopoDS_Shape closeCrv(const TopoDS_Shape& c, bool moveEnd);
+// Points that split a curve into `segments` equal lengths (ends included on open curves).
+std::vector<Vec3> divideCount(const TopoDS_Shape& c, int segments);
+// Points every `length` along a curve, from its start.
+std::vector<Vec3> divideLength(const TopoDS_Shape& c, double length);
+// One smooth NURBS curve of the given degree within `tol` of the original.
+TopoDS_Shape fitCrv(const TopoDS_Shape& c, int degree, double tol, int* poleCount = nullptr);
+// Offset a curve that lies on a surface, across the surface, by distance (negative: other side).
+TopoDS_Shape offsetCrvOnSrf(const TopoDS_Shape& curve, const TopoDS_Shape& surface, double distance);
+// Curve with its direction reversed (the geometry itself is rebuilt).
+TopoDS_Shape reverseCurve(const TopoDS_Shape& c);
+// True when two curves run broadly the same way.
+bool sameDirection(const TopoDS_Shape& c, const TopoDS_Shape& ref);
+// Start point, end point and length of a curve, honouring edge orientation.
+void curveEnds(const TopoDS_Shape& c, Vec3& start, Vec3& end, Vec3& startTangent, Vec3& endTangent);
+
+// ---- transforms -------------------------------------------------------------
+enum class FrameMode { Freeform, Roadlike, NoRotation };
+// Transforms that carry the start of a path to `count` places spaced evenly along it
+// (the first is the identity).
+std::vector<gp_Trsf> curveFrames(const TopoDS_Shape& path, int count, FrameMode mode, const Vec3& up);
+// Move, rotate and (optionally) scale so a1→a2 lands on b1→b2.
+gp_Trsf orient2(const Vec3& a1, const Vec3& a2, const Vec3& b1, const Vec3& b2, bool scale);
+// Move and rotate so the frame a1,a2,a3 lands on b1,b2,b3.
+gp_Trsf orient3(const Vec3& a1, const Vec3& a2, const Vec3& a3, const Vec3& b1, const Vec3& b2, const Vec3& b3);
+// p' = centre + M (p - centre), with M given by rows.
+TopoDS_Shape affine(const TopoDS_Shape& s, const Vec3& centre, const double m[3][3]);
+// Scale factors along the three axes of a plane, as a matrix for affine().
+void planeScaleMatrix(const Plane& p, double fx, double fy, double fz, double m[3][3]);
+
+// ---- solids -----------------------------------------------------------------
+TopoDS_Shape ellipsoid(const Plane& p, double rx, double ry, double rz);
+TopoDS_Shape pyramid(const Plane& base, double radius, int sides, double height);
+// Closed solids bounded by surfaces that cross or meet one another.
+std::vector<TopoDS_Shape> createSolid(const std::vector<TopoDS_Shape>& shapes);
+// Pieces of a solid inside and outside the cutting objects.
+std::vector<TopoDS_Shape> booleanSplit(const TopoDS_Shape& solid, const std::vector<TopoDS_Shape>& tools);
+// Outlines of the regions of flat curves that contain the picked points.
+std::vector<TopoDS_Shape> curveBoolean(const std::vector<TopoDS_Shape>& curves, const std::vector<Vec3>& picks,
+                                       bool combine, const Plane& fallback);
+// Move one face of a solid along its normal; the faces around it stretch to follow.
+TopoDS_Shape moveFace(const TopoDS_Shape& solid, const TopoDS_Shape& face, double distance);
+// Fillet edges with a curvature-continuous blend. `smoothCount` reports how many
+// blends became curvature-continuous (others stay round).
+TopoDS_Shape blendEdge(const TopoDS_Shape& solid, const std::vector<TopoDS_Shape>& edges, double radius,
+                       int* smoothCount = nullptr, int* total = nullptr);
+
+}  // namespace ak::mdl

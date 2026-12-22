@@ -82,7 +82,22 @@ TEST_CASE("a cabinet carcass in typed commands") {
 TEST_CASE("command completion") {
   auto& reg = CommandRegistry::instance();
   auto c = reg.complete("bool");
-  CHECK(c.size() == 3);
+  CHECK(c.size() == 5);  // Union, Difference, Intersection, 2Objects, Split
   CHECK(reg.find("bd") != nullptr);
   CHECK(reg.find("BooleanDifference") == reg.find("difference"));
+}
+
+TEST_CASE("a new command starts with no rubber band from the last one") {
+  Document d;
+  CommandSession s(d, nullptr);
+  s.start("Line");
+  s.feedPoint({0, 0, 0});
+  s.feedPoint({20, 10, 0});
+  REQUIRE(s.status() == CommandSession::Status::Done);
+  s.start("Line");
+  CHECK_FALSE(s.lastPoint().has_value());  // nothing to draw a line from, nothing for ortho to lock to
+  s.feedText("@5,0");                      // typed relative input still starts at the last point
+  REQUIRE(s.lastPoint().has_value());
+  CHECK(*s.lastPoint() == Vec3{25, 10, 0});
+  s.cancel();
 }

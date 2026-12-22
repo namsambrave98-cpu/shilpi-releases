@@ -47,10 +47,12 @@ struct ViewPanel {
   std::vector<TextBox> textBoxes;
 };
 
-// The gumball: drag arrows to move along an axis, arcs to rotate about it,
-// the centre square to move freely on the construction plane.
+// The gumball (gumball.cpp): arrows move along an axis, arcs rotate about it, squares
+// on the shafts scale, quarter squares move in a plane, dots past the tips extrude and
+// the centre square moves freely on the construction plane.
 struct Gumball {
-  enum Handle { None = -1, MoveX, MoveY, MoveZ, RotX, RotY, RotZ, Free };
+  enum Handle { None = -1, MoveX, MoveY, MoveZ, RotX, RotY, RotZ, Free, ScaleX, ScaleY, ScaleZ, PlaneX, PlaneY, PlaneZ,
+                ExtX, ExtY, ExtZ };
   int hover = None;
   int active = None;
   int view = -1;
@@ -59,10 +61,29 @@ struct Gumball {
   double size = 0;            // handle length in mm at the centre
   Vec3 anchor;                // where the drag started (model)
   double anchorParam = 0;     // along the axis, or angle in degrees
-  Vec3 delta;                 // current move
+  Vec3 delta;                 // current move or extrusion
   double angle = 0;           // current rotation, degrees
+  double factor = 1;          // current scale
+  bool uniform = false;       // Shift-drag on a scale square: all three axes
+  bool dragged = false;       // the mouse moved while pressed (else: typed value)
+  ImVec2 pressAt{0, 0};
   std::vector<ObjectId> ids;
   BBox box;
+  // typed value after a click on a handle
+  bool typedOpen = false;
+  int typedHandle = None;
+  bool typedUniform = false;
+  std::string typed;
+  ImVec2 typedAt{0, 0};
+};
+
+enum class GumballAlign { CPlane, World };
+
+// Which kinds of object a click or a window can pick, like Rhino's selection filter.
+struct SelectionFilter {
+  bool on = true;  // off: everything can be picked
+  bool points = true, curves = true, surfaces = true, polysurfaces = true, meshes = true, annotations = true;
+  bool edges = true, faces = true;  // sub-objects for commands that take them
 };
 
 class App {
@@ -104,6 +125,17 @@ class App {
   void gumballDraw(const ViewPanel& v, int index, ImDrawList* dl, ImVec2 p0, float scale, std::uint32_t pw,
                    std::uint32_t ph);
   std::vector<render::OverlayLine> gumballPreview(int index) const;
+  void gumballPlace(const ViewPanel& v);
+  void gumballApply(int handle, double value, const Vec3& delta, bool uniform);
+  void gumballTypedInput();
+  // selection tools (select_tools.cpp)
+  bool selectable(const Object& o) const;
+  std::vector<ObjectId> rectSelect(const ViewPanel& v, double x0, double y0, double x1, double y1, std::uint32_t pw,
+                                   std::uint32_t ph, bool crossing) const;
+  ObjectId filteredPick(const ViewPanel& v, double x, double y, std::uint32_t pw, std::uint32_t ph) const;
+  void selectionFilterPopup();
+  void loadPrefs();
+  void savePrefs() const;
   void layersPanel();
   void propertiesPanel();
   void schedulePanel();
@@ -165,6 +197,8 @@ class App {
   int sheetCacheIndex_ = -1;
   sheets::Drawing sheetCache_;
   bool gumballOn_ = true;
+  GumballAlign gumballAlign_ = GumballAlign::CPlane;
+  SelectionFilter selFilter_;
 
   // ---- control points (PointsOn / PointsOff), in points_edit.cpp
   struct CpDrag {

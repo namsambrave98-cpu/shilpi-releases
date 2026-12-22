@@ -13,6 +13,20 @@
   and *Python*.
 - **Command line** (bottom): type commands and values here.
 - **Status bar**: cursor coordinates, snap toggles, units, current layer.
+  *Osnap* turns every object snap on or off; the single snaps (End, Mid,
+  Cen, Near, Point) only work while it is on. Snap points hidden behind a
+  shaded surface are skipped. *Filter* opens the selection filter. These
+  settings are kept for the next session.
+
+## Selecting
+
+Click an object to select it. Drag a box from left to right for a **window**
+(only objects wholly inside are picked) or from right to left for a
+**crossing** (anything the box touches, hidden or not). The **selection
+filter** (*Filter* in the status bar) sets which kinds can be picked: points,
+curves, surfaces, polysurfaces and solids, meshes, annotations, and for
+commands that take them, edges and faces. While a kind is filtered out it
+cannot be picked by clicking or by a box, and the button turns orange.
 
 ## Mouse
 
@@ -53,10 +67,20 @@
 
 ## Gumball and construction planes
 
-Select objects and the gumball appears at their centre. Drag an arrow to move
-along that axis, an arc to rotate about it, or the centre square to move on the
-construction plane. Moves snap to round steps and rotations to 5°; hold Alt to
-drag freely. Each drag is one undo step. Turn it off in *View > Gumball*.
+Select objects and the gumball appears at their centre.
+
+- **Arrow**: move along that axis. Ctrl+drag an arrow to extrude instead.
+- **Arc**: rotate about the axis.
+- **Square on the shaft**: scale along that axis; hold Shift to scale all three.
+- **Dot past the arrow tip**: extrude curves into surfaces and surfaces into solids.
+- **Quarter square between two axes**: move in that plane.
+- **Centre square**: move freely on the construction plane.
+
+Moves snap to round steps, scales to 0.05 and rotations to 5°; hold Alt to drag
+freely. Click a handle without dragging to type an exact distance, angle or
+factor. Each change is one undo step. *View > Gumball alignment* lines it up
+with the view's construction plane or with the world axes. Turn it off in
+*View > Gumball*.
 
 Each view has its own construction plane. `CPlane3Pt` sets one through three
 points, `CPlaneObject` puts it on a flat face or curve, `CPlaneOrigin` and
