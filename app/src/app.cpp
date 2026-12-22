@@ -53,12 +53,12 @@ const std::vector<std::pair<const char*, std::vector<Tool>>>& toolsFor(Persona p
                    {"Developable loft", "DevLoft"}}},
       {"Surface tools", {{"Trim", "Trim"}, {"Split", "Split"}, {"Untrim", "Untrim"}, {"Untrim all", "UntrimAll"}, {"Shrink trimmed", "ShrinkTrimmedSrf"},
                          {"Extend", "ExtendSrf"}, {"Fillet surfaces", "FilletSrf"}, {"Chamfer surfaces", "ChamferSrf"},
-                         {"Points on", "PointsOn"}, {"Points off", "PointsOff"}, {"Rebuild", "Rebuild"},
+                         {"Points on", "PointsOn"}, {"Edit points on", "EditPtOn"}, {"Points off", "PointsOff"}, {"Rebuild", "Rebuild"},
                          {"Rebuild U and V", "RebuildUV"}, {"Rebuild edges", "RebuildEdges"},
                          {"Change degree", "ChangeDegree"}, {"Insert knot", "InsertKnot"}, {"Remove knot", "RemoveKnot"},
-                         {"Make periodic", "MakePeriodic"}, {"Make non-periodic", "MakeNonPeriodic"},
+                         {"Move seam", "SrfSeam"}, {"Make periodic", "MakePeriodic"}, {"Make non-periodic", "MakeNonPeriodic"},
                          {"Merge all edges", "MergeAllEdges"}, {"Merge edge", "MergeEdge"}, {"Split edge", "SplitEdge"},
-                         {"Split face", "SplitFace"}, {"Join edge", "JoinEdge"}, {"Fit surface", "FitSrf"},
+                         {"Split face", "SplitFace"}, {"Join edge", "JoinEdge"}, {"Unjoin edge", "UnjoinEdge"}, {"Fit surface", "FitSrf"},
                          {"Reparameterize", "Reparameterize"}, {"Apply curves", "ApplyCrv"}, {"Shrink to edge", "ShrinkTrimmedSrfToEdge"},
                          {"Connect surfaces", "ConnectSrf"}, {"Set edge tangent", "SetSurfaceTangent"}, {"Fit curve to srf", "FitCurveToSurface"},
                          {"Squish", "Squish"}, {"Smash", "Smash"}, {"Fillet to curve", "FilletSrfCrv"}, {"Fillet to rail", "FilletSrfToRail"},
@@ -1088,6 +1088,16 @@ void App::commandArea(const ImVec2& pos, const ImVec2& size) {
       focusInput_ = true;
     }
   }
+  // Options wait beside the question; a click moves one on to its next choice.
+  if (!asking_)
+    for (auto& [opt, value] : session_.options()) {
+      if (ImGui::SmallButton((opt->prompt + "=" + value).c_str())) {
+        if (opt->kind == InputKind::Choice) session_.setOption(opt->prompt);
+        else input_ = opt->prompt + "=";
+        focusInput_ = true;
+      }
+      ImGui::SameLine();
+    }
   ImGui::SetNextItemWidth(-1);
   if (focusInput_) {
     ImGui::SetKeyboardFocusHere();

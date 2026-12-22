@@ -1,8 +1,8 @@
-// Exact NURBS editing and checking: Weight, InsertControlPoint, InsertEditPoint,
-// InsertKink, RemoveControlPoint, RemoveMultiKnot, Smooth, SetPt, Check, SelBadObjects,
-// ExtractBadSrf and List.
+// Checking NURBS geometry, and two small edits: InsertKink, SetPt, Check, SelBadObjects,
+// ExtractBadSrf and List. The rest of NURBS editing is in nurbs_edit_commands.cpp.
 #include <akriti/commands.hpp>
 #include <akriti/geometry.hpp>
+#include <akriti/nurbs.hpp>
 
 #include "command_helpers.hpp"
 
@@ -63,13 +63,6 @@ double paramNear(const Handle(Geom_BSplineCurve)& c, const Vec3& p) {
   return pr.LowerDistanceParameter();
 }
 
-int poleNear(const Handle(Geom_BSplineCurve)& c, const Vec3& p) {
-  int best = 1;
-  for (int i = 2; i <= c->NbPoles(); ++i)
-    if (c->Pole(i).Distance(ak::occ::P(p)) < c->Pole(best).Distance(ak::occ::P(p))) best = i;
-  return best;
-}
-
 void setCurve(CommandContext& c, ObjectId id, const Handle(Geom_BSplineCurve)& bs) {
   Object o = *c.doc().get(id);
   o.shape = BRepBuilderAPI_MakeEdge(bs).Edge();
@@ -78,30 +71,15 @@ void setCurve(CommandContext& c, ObjectId id, const Handle(Geom_BSplineCurve)& b
   c.created.push_back(id);
 }
 
-// The single untrimmed B-spline surface of a one-face object, if it has one.
-Handle(Geom_BSplineSurface) untrimmedSurface(const TopoDS_Shape& s, TopoDS_Face& face) {
-  int n = 0;
-  for (TopExp_Explorer e(s, TopAbs_FACE); e.More(); e.Next()) face = TopoDS::Face(e.Current()), ++n;
-  if (n != 1) return nullptr;
-  Handle(Geom_BSplineSurface) g = Handle(Geom_BSplineSurface)::DownCast(BRep_Tool::Surface(face));
-  if (g.IsNull()) return nullptr;
-  double u0, u1, v0, v1, a0, a1, b0, b1;
-  BRepTools::UVBounds(face, u0, u1, v0, v1);
-  g->Bounds(a0, a1, b0, b1);
-  if (std::abs(u0 - a0) > 1e-9 || std::abs(u1 - a1) > 1e-9 || std::abs(v0 - b0) > 1e-9 || std::abs(v1 - b1) > 1e-9)
-    return nullptr;
-  return Handle(Geom_BSplineSurface)::DownCast(g->Copy());
-}
-
 bool isCurveObj(const Object& o) { return o.kind() == GeomKind::Curve; }
 
-int nakedEdges(const TopoDS_Shape& s) {
-  TopTools_IndexedDataMapOfShapeListOfShape m;
-  TopExp::MapShapesAndAncestors(s, TopAbs_EDGE, TopAbs_FACE, m);
-  int n = 0;
-  for (int i = 1; i <= m.Extent(); ++i)
-    if (m(i).Extent() == 1 && !BRep_Tool::Degenerated(TopoDS::Edge(m.FindKey(i)))) ++n;
-  return n;
+// "3 naked edges, 24 joined, 1 non-manifold"
+std::string edgeCounts(const TopoDS_Shape& s) {
+  const auto n = nurbs::countEdges(s);
+  std::string r = std::to_string(n.naked) + " naked edge" + (n.naked == 1 ? "" : "s") + ", " + std::to_string(n.joined) + " joined";
+  if (n.seams) r += ", " + std::to_string(n.seams) + (n.seams == 1 ? " seam" : " seams");
+  if (n.nonManifold) r += ", " + std::to_string(n.nonManifold) + " non-manifold";
+  return r;
 }
 
 double maxTolerance(const TopoDS_Shape& s) {
@@ -179,7 +157,7 @@ void registerNurbsCommands(CommandRegistry& r) {
               std::string line = "#" + std::to_string(o->id) + " " + std::string(geomKindName(o->kind())) + ": " + (ok ? "valid" : "NOT valid") +
                                  ", largest tolerance " + g6(maxTolerance(o->shape)) + " mm";
               if (o->kind() == GeomKind::Surface || o->kind() == GeomKind::PolySurface || o->kind() == GeomKind::Solid)
-                line += ", " + std::to_string(nakedEdges(o->shape)) + " naked edges";
+                line += ", " + edgeCounts(o->shape);
               if (!ok) line += ". ExtractBadSrf pulls out the bad faces.";
               c.print(line);
             }
@@ -268,7 +246,7 @@ void registerNurbsCommands(CommandRegistry& r) {
                   break;
                 }
               }
-              if (fi) c.print("  " + std::to_string(nakedEdges(o->shape)) + " naked edges, largest tolerance " +
+              if (fi) c.print("  " + edgeCounts(o->shape) + ", largest tolerance " +
                               g6(maxTolerance(o->shape)) + " mm");
             }
           },
