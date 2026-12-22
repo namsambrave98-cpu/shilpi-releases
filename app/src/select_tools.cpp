@@ -96,6 +96,19 @@ std::vector<ObjectId> App::rectSelect(const ViewPanel& v, double x0, double y0, 
   return res;
 }
 
+std::vector<ObjectId> App::withGroups(const std::vector<ObjectId>& ids) const {
+  std::set<std::string> groups;
+  std::set<ObjectId> out(ids.begin(), ids.end());
+  for (auto id : ids)
+    if (auto o = doc_.get(id); o && !o->groups.empty()) groups.insert(o->groups.back());
+  if (!groups.empty())
+    for (auto id : doc_.objectIds())
+      if (auto o = doc_.get(id); o && doc_.isVisible(*o))
+        for (auto& g : o->groups)
+          if (groups.count(g)) out.insert(id);
+  return {out.begin(), out.end()};
+}
+
 ObjectId App::filteredPick(const ViewPanel& v, double x, double y, std::uint32_t pw, std::uint32_t ph) const {
   auto ids = rectSelect(v, x - 5, y - 5, x + 5, y + 5, pw, ph, true);
   return ids.empty() ? kNoObject : ids.front();

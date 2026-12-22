@@ -86,6 +86,7 @@ struct Object {
   LayerId layer = 0;
   std::optional<Color> color;         // empty = by layer
   std::map<std::string, std::string> userText;
+  std::vector<std::string> groups;    // group names, innermost first; picking one member picks the outermost group
   std::optional<DraftingComponent> drafting;
   std::optional<Annotation> annotation;
   std::optional<BimComponent> bim;

@@ -558,6 +558,15 @@ ImportReport import3dm(Document& doc, const std::string& path) {
     rep.layers++;
   }
 
+  std::map<int, std::string> groupNames;
+  {
+    ONX_ModelComponentIterator git(model, ON_ModelComponent::Type::Group);
+    for (const ON_ModelComponent* mc = git.FirstComponent(); mc; mc = git.NextComponent())
+      if (const ON_Group* g = ON_Group::Cast(mc)) {
+        std::string nm = utf8(g->Name());
+        groupNames[g->Index()] = nm.empty() ? "Group" + std::to_string(g->Index() + 1) : nm;
+      }
+  }
   ONX_ModelComponentIterator it(model, ON_ModelComponent::Type::ModelGeometry);
   for (const ON_ModelComponent* mc = it.FirstComponent(); mc; mc = it.NextComponent()) {
     const ON_ModelGeometryComponent* mg = ON_ModelGeometryComponent::Cast(mc);
@@ -604,6 +613,10 @@ ImportReport import3dm(Document& doc, const std::string& path) {
       ON_ClassArray<ON_UserString> us;
       a->GetUserStrings(us);
       for (int i = 0; i < us.Count(); ++i) o.userText[utf8(us[i].m_key)] = utf8(us[i].m_string_value);
+      ON_SimpleArray<int> gl;
+      a->GetGroupList(gl);
+      for (int i = 0; i < gl.Count(); ++i)
+        if (groupNames.count(gl[i])) o.groups.push_back(groupNames[gl[i]]);
     }
     doc.add(std::move(o));
     rep.objects++;
@@ -630,6 +643,16 @@ void export3dm(const Document& doc, const std::string& path, const ExportOptions
     const ON_Layer* added = ON_Layer::Cast(ref.ModelComponent());
     if (added) layerIndex[l.id] = added->Index();
   }
+
+  std::map<std::string, int> groupIndex;
+  for (auto& [id, o] : doc.state().objects)
+    for (auto& g : o->groups)
+      if (!groupIndex.count(g)) {
+        ON_Group grp;
+        grp.SetName(wide(g).Array());
+        auto ref = model.AddModelComponent(grp, true);
+        if (const ON_Group* added = ON_Group::Cast(ref.ModelComponent())) groupIndex[g] = added->Index();
+      }
 
   int written = 0;
   std::string problems;
@@ -665,6 +688,8 @@ void export3dm(const Document& doc, const std::string& path, const ExportOptions
       attr->m_color = ON_Color(o->color->r, o->color->g, o->color->b);
     }
     for (auto& [k, v] : o->userText) attr->SetUserString(wide(k).Array(), wide(v).Array());
+    for (auto& g : o->groups)
+      if (groupIndex.count(g)) attr->AddToGroup(groupIndex[g]);
     if (o->bim) {
       attr->SetUserString(L"IfcClass", wide(o->bim->ifcClass).Array());
       if (!o->bim->level.empty()) attr->SetUserString(L"Level", wide(o->bim->level).Array());

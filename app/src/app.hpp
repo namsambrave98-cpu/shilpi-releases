@@ -132,6 +132,7 @@ class App {
   bool selectable(const Object& o) const;
   std::vector<ObjectId> rectSelect(const ViewPanel& v, double x0, double y0, double x1, double y1, std::uint32_t pw,
                                    std::uint32_t ph, bool crossing) const;
+  std::vector<ObjectId> withGroups(const std::vector<ObjectId>& ids) const;  // add the rest of each outermost group
   ObjectId filteredPick(const ViewPanel& v, double x, double y, std::uint32_t pw, std::uint32_t ph) const;
   void selectionFilterPopup();
   void loadPrefs();

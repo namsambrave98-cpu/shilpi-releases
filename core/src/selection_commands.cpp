@@ -20,6 +20,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <map>
 #include <regex>
 #include <set>
@@ -254,6 +255,110 @@ void registerSelectionCommands(CommandRegistry& r) {
          "Select", Persona::All, {}, [dupRun](CommandContext& c) { dupRun(c, false); }, false});
   r.add({"SelDupAll", {}, "Select every object that has an exact copy, including the first", "Select", Persona::All,
          {}, [dupRun](CommandContext& c) { dupRun(c, true); }, false});
+
+  // ---------------------------------------------------------------- groups
+  auto setGroups = [](CommandContext& c, ObjectId id, std::vector<std::string> g) {
+    Object o = *c.doc().get(id);
+    o.groups = std::move(g);
+    c.doc().replace(id, o);
+    c.created.push_back(id);
+  };
+  auto membersOf = [](const Document& d, const std::string& g) {
+    std::vector<ObjectId> out;
+    for (auto id : d.objectIds())
+      if (auto o = d.get(id); o && std::find(o->groups.begin(), o->groups.end(), g) != o->groups.end()) out.push_back(id);
+    return out;
+  };
+  add(r, {"Group", {}, "Group objects so they are picked together", "Select", Persona::All,
+          {objs("Objects to group", notEmpty, 2), text("Group name (Enter for automatic)", "Automatic")},
+          [setGroups, membersOf](CommandContext& c) {
+            std::string name = c.text(1);
+            if (name.empty() || name == "Automatic") {
+              for (int k = 1;; ++k) {
+                char b[32];
+                std::snprintf(b, sizeof b, "Group%02d", k);
+                if (membersOf(c.doc(), b).empty()) {
+                  name = b;
+                  break;
+                }
+              }
+            } else if (!membersOf(c.doc(), name).empty()) {
+              throw GeometryError("there is already a group called " + name + "; use AddToGroup");
+            }
+            for (auto id : c.objects(0)) {
+              auto g = c.doc().get(id)->groups;
+              g.push_back(name);
+              setGroups(c, id, g);
+            }
+            c.resultMessage = std::to_string(c.objects(0).size()) + " objects grouped as " + name;
+          }});
+  add(r, {"Ungroup", {}, "Break the outermost group of the picked objects", "Select", Persona::All,
+          {objs("Grouped objects")},
+          [setGroups, membersOf](CommandContext& c) {
+            std::set<std::string> gone;
+            for (auto id : c.objects(0))
+              if (auto o = c.doc().get(id); o && !o->groups.empty()) gone.insert(o->groups.back());
+            for (auto& g : gone)
+              for (auto id : membersOf(c.doc(), g)) {
+                auto gs = c.doc().get(id)->groups;
+                gs.erase(std::remove(gs.begin(), gs.end(), g), gs.end());
+                setGroups(c, id, gs);
+              }
+            c.resultMessage = std::to_string(gone.size()) + (gone.size() == 1 ? " group" : " groups") + " removed";
+          }});
+  add(r, {"UngroupAll", {}, "Remove the picked objects from every group they are in", "Select", Persona::All,
+          {objs("Objects")},
+          [setGroups](CommandContext& c) {
+            for (auto id : c.objects(0))
+              if (!c.doc().get(id)->groups.empty()) setGroups(c, id, {});
+          }});
+  add(r, {"AddToGroup", {}, "Add objects to the group of another object", "Select", Persona::All,
+          {objs("Objects to add"), obj1("An object in the group")},
+          [setGroups](CommandContext& c) {
+            auto target = c.doc().get(c.object(1));
+            if (target->groups.empty()) throw GeometryError("that object is not in a group");
+            std::string g = target->groups.back();
+            for (auto id : c.objects(0)) {
+              auto gs = c.doc().get(id)->groups;
+              if (std::find(gs.begin(), gs.end(), g) == gs.end()) gs.push_back(g);
+              setGroups(c, id, gs);
+            }
+          }});
+  add(r, {"RemoveFromGroup", {}, "Take objects out of their outermost group, leaving the rest of it", "Select",
+          Persona::All, {objs("Objects to take out")},
+          [setGroups](CommandContext& c) {
+            for (auto id : c.objects(0)) {
+              auto gs = c.doc().get(id)->groups;
+              if (gs.empty()) continue;
+              gs.pop_back();
+              setGroups(c, id, gs);
+            }
+          }});
+  add(r, {"SetGroupName", {}, "Rename the outermost group of an object", "Select", Persona::All,
+          {obj1("An object in the group"), text("New group name")},
+          [setGroups, membersOf](CommandContext& c) {
+            auto o = c.doc().get(c.object(0));
+            if (o->groups.empty()) throw GeometryError("that object is not in a group");
+            std::string old = o->groups.back(), nu = c.text(1);
+            if (nu.empty()) throw GeometryError("type a name");
+            for (auto id : membersOf(c.doc(), old)) {
+              auto gs = c.doc().get(id)->groups;
+              for (auto& g : gs)
+                if (g == old) g = nu;
+              setGroups(c, id, gs);
+            }
+          }});
+  add(r, {"SelGroup", {}, "Select the objects in a group, by name (wildcards * and ?)", "Select", Persona::All,
+          {text("Group name")},
+          [](CommandContext& c) {
+            std::string pat = c.text(0);
+            selectWhere(c, [pat](const Document&, const Object& o) {
+              for (auto& g : o.groups)
+                if (wildMatch(pat, g)) return true;
+              return false;
+            });
+          },
+          false});
 
   add(r, {"SelLast", {}, "Select what the last command made", "Select", Persona::All, {},
           [](CommandContext& c) {

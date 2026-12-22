@@ -28,6 +28,11 @@ curves, surfaces, polysurfaces and solids, meshes, annotations, and for
 commands that take them, edges and faces. While a kind is filtered out it
 cannot be picked by clicking or by a box, and the button turns orange.
 
+**Groups**: `Group` ties objects together so a click on one picks them all;
+`Ungroup`, `AddToGroup`, `RemoveFromGroup`, `SetGroupName` and `SelGroup` look
+after them. Groups are kept in Akriti files and in .3dm files. The Properties
+panel shows the group of what is selected.
+
 ## Mouse
 
 | Action | Effect |

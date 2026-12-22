@@ -12,6 +12,7 @@ add_executable(akriti_tests
   test_modelling.cpp
   test_selection_commands.cpp
   test_everyday.cpp
+  test_cleanup.cpp
   test_draft_geom.cpp
   test_draft_commands.cpp
   test_draft_more.cpp
