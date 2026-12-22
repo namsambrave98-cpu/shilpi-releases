@@ -1,0 +1,41 @@
+# The desktop shell: GLFW window, WebGPU surface, Dear ImGui interface.
+add_library(akriti_imgui STATIC
+  ${imgui_SOURCE_DIR}/imgui.cpp
+  ${imgui_SOURCE_DIR}/imgui_draw.cpp
+  ${imgui_SOURCE_DIR}/imgui_tables.cpp
+  ${imgui_SOURCE_DIR}/imgui_widgets.cpp
+  ${imgui_SOURCE_DIR}/imgui_demo.cpp
+  ${imgui_SOURCE_DIR}/misc/cpp/imgui_stdlib.cpp
+  ${imgui_SOURCE_DIR}/backends/imgui_impl_glfw.cpp
+  ${imgui_SOURCE_DIR}/backends/imgui_impl_wgpu.cpp)
+target_include_directories(akriti_imgui PUBLIC ${imgui_SOURCE_DIR} ${imgui_SOURCE_DIR}/backends)
+target_compile_definitions(akriti_imgui PUBLIC IMGUI_IMPL_WEBGPU_BACKEND_WGPU)
+target_link_libraries(akriti_imgui PUBLIC wgpu::native glfw)
+if(APPLE)
+  # The WebGPU backend's surface helper uses Cocoa and needs Objective-C++.
+  set_source_files_properties(${imgui_SOURCE_DIR}/backends/imgui_impl_wgpu.cpp PROPERTIES COMPILE_FLAGS "-x objective-c++")
+  target_link_libraries(akriti_imgui PUBLIC "-framework Cocoa" "-framework QuartzCore" "-framework Metal")
+endif()
+
+add_executable(akriti WIN32 MACOSX_BUNDLE
+  src/main.cpp
+  src/app.cpp
+  src/snaps.cpp
+  src/file_dialog.cpp)
+target_link_libraries(akriti PRIVATE akriti::core akriti::render akriti_imgui akriti::flags)
+if(TARGET akriti_python_embed)
+  target_link_libraries(akriti PRIVATE akriti_python_embed)
+  target_compile_definitions(akriti PRIVATE AKRITI_HAVE_PYTHON=1)
+endif()
+if(WIN32)
+  target_link_libraries(akriti PRIVATE comdlg32)
+  # Keep a console-free GUI app but still use main().
+  if(MSVC)
+    target_link_options(akriti PRIVATE /ENTRY:mainCRTStartup)
+  else()
+    target_link_options(akriti PRIVATE -mwindows)
+  endif()
+endif()
+if(UNIX AND NOT APPLE)
+  set_target_properties(akriti PROPERTIES BUILD_RPATH "\$ORIGIN" INSTALL_RPATH "\$ORIGIN/../lib;\$ORIGIN")
+endif()

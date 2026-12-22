@@ -194,6 +194,7 @@ ViewportRenderer::ViewportRenderer(Gpu& gpu, SceneCache& cache) : gpu_(gpu), cac
 
 ViewportRenderer::~ViewportRenderer() {
   releaseTargets();
+  for (auto v : retiredViews_) wgpuTextureViewRelease(v);
   releaseIf(meshPipe_, wgpuRenderPipelineRelease);
   releaseIf(meshXrayPipe_, wgpuRenderPipelineRelease);
   releaseIf(edgePipe_, wgpuRenderPipelineRelease);
@@ -345,7 +346,8 @@ void ViewportRenderer::createPipelines() {
 
 void ViewportRenderer::releaseTargets() {
   releaseIf(colorView_, wgpuTextureViewRelease);
-  releaseIf(resolveView_, wgpuTextureViewRelease);
+  if (resolveView_) retiredViews_.push_back(resolveView_);
+  resolveView_ = nullptr;
   releaseIf(depthView_, wgpuTextureViewRelease);
   releaseIf(idsView_, wgpuTextureViewRelease);
   releaseIf(idDepthView_, wgpuTextureViewRelease);
@@ -360,7 +362,7 @@ void ViewportRenderer::createTargets() {
   releaseTargets();
   auto tex = [&](WGPUTextureFormat f, WGPUTextureUsage u, int samples, const char* label) {
     WGPUTextureDescriptor td = WGPU_TEXTURE_DESCRIPTOR_INIT;
-    td.size = {w_, h_, 1};
+    td.size = {tw_, th_, 1};
     td.format = f;
     td.usage = u;
     td.sampleCount = std::uint32_t(samples);
@@ -385,9 +387,12 @@ void ViewportRenderer::createTargets() {
 void ViewportRenderer::resize(std::uint32_t w, std::uint32_t h) {
   w = std::max<std::uint32_t>(w, 1);
   h = std::max<std::uint32_t>(h, 1);
-  if (w == w_ && h == h_ && resolve_) return;
   w_ = w;
   h_ = h;
+  if (resolve_ && w <= tw_ && h <= th_) return;
+  // Grow in 256-pixel steps and never shrink.
+  tw_ = std::max(tw_, (w + 255) & ~255u);
+  th_ = std::max(th_, (h + 255) & ~255u);
   createTargets();
 }
 
@@ -574,6 +579,8 @@ void ViewportRenderer::render(const Document& doc, const Camera& cam, const Disp
   rp.colorAttachments = &ca;
   rp.depthStencilAttachment = &da;
   WGPURenderPassEncoder pass = wgpuCommandEncoderBeginRenderPass(enc, &rp);
+  wgpuRenderPassEncoderSetViewport(pass, 0, 0, float(w_), float(h_), 0, 1);
+  wgpuRenderPassEncoderSetScissorRect(pass, 0, 0, w_, h_);
   if (!grid.empty()) {
     wgpuRenderPassEncoderSetPipeline(pass, overlayPipe_);
     wgpuRenderPassEncoderSetBindGroup(pass, 0, frameGroup_, 0, nullptr);
@@ -677,6 +684,8 @@ void ViewportRenderer::renderIds(const Document& doc, const Camera& cam) {
   rp.colorAttachments = &ca;
   rp.depthStencilAttachment = &da;
   WGPURenderPassEncoder pass = wgpuCommandEncoderBeginRenderPass(enc, &rp);
+  wgpuRenderPassEncoderSetViewport(pass, 0, 0, float(w_), float(h_), 0, 1);
+  wgpuRenderPassEncoderSetScissorRect(pass, 0, 0, w_, h_);
   drawScene(pass, order, true, opt);
   wgpuRenderPassEncoderEnd(pass);
   wgpuRenderPassEncoderRelease(pass);

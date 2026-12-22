@@ -66,7 +66,7 @@ endif()
 
 # --- Desktop shell: GLFW (zlib) and Dear ImGui (MIT) ------------------------
 if(AKRITI_BUILD_APP AND AKRITI_BUILD_RENDER)
-  find_package(glfw3 3.3 CONFIG QUIET)
+  find_package(glfw3 3.4 CONFIG QUIET)
   if(NOT glfw3_FOUND)
     set(GLFW_BUILD_DOCS OFF CACHE BOOL "" FORCE)
     set(GLFW_BUILD_TESTS OFF CACHE BOOL "" FORCE)

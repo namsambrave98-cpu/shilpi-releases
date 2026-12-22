@@ -39,3 +39,12 @@ target_compile_definitions(akriti_core PRIVATE
   AKRITI_ARCH_NAME="${AKRITI_ARCH}"
   AKRITI_OCCT_VERSION="${OpenCASCADE_VERSION}")
 set_target_properties(akriti_core PROPERTIES WINDOWS_EXPORT_ALL_SYMBOLS ON)
+
+# OpenCASCADE 8 deprecates the old collection typedefs (TopTools_ListOfShape ...) that
+# 7.x still needs; Akriti keeps using them so it builds against both.
+if(NOT MSVC)
+  target_compile_options(akriti_core PRIVATE -Wno-deprecated-declarations)
+  set_source_files_properties(src/io_3dm.cpp PROPERTIES COMPILE_OPTIONS "-Wno-unknown-pragmas")
+else()
+  target_compile_options(akriti_core PRIVATE /wd4996)
+endif()

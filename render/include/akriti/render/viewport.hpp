@@ -88,6 +88,10 @@ class ViewportRenderer {
               const std::vector<OverlayLine>& overlay = {});
   WGPUTextureView colorView() const { return resolveView_; }
   WGPUTexture colorTexture() const { return resolve_; }
+  // The colour texture can be larger than the viewport (it grows in steps so window
+  // resizing does not reallocate every frame); show only this part of it.
+  float uvRight() const { return tw_ ? float(w_) / float(tw_) : 1.f; }
+  float uvBottom() const { return th_ ? float(h_) / float(th_) : 1.f; }
 
   // RGBA8 pixels of the last render, top row first.
   std::vector<std::uint8_t> readPixels();
@@ -109,8 +113,10 @@ class ViewportRenderer {
 
   Gpu& gpu_;
   SceneCache& cache_;
-  std::uint32_t w_ = 0, h_ = 0;
+  std::uint32_t w_ = 0, h_ = 0;    // viewport size in pixels
+  std::uint32_t tw_ = 0, th_ = 0;  // allocated texture size
   int msaa_ = 4;
+  std::vector<WGPUTextureView> retiredViews_;  // kept alive: UI layers may cache bind groups by view handle
 
   WGPUTexture color_ = nullptr, resolve_ = nullptr, depth_ = nullptr, ids_ = nullptr, idDepth_ = nullptr;
   WGPUTextureView colorView_ = nullptr, resolveView_ = nullptr, depthView_ = nullptr, idsView_ = nullptr,

@@ -1,0 +1,139 @@
+// The Akriti desktop shell: personas, viewports, command line, panels.
+// Kept thin on purpose: all modelling lives in akriti_core, so this layer can
+// later be replaced (for example by Qt 6 or a touch UI) without touching geometry.
+#pragma once
+
+#include "snaps.hpp"
+
+#include <akriti/commands.hpp>
+#include <akriti/document.hpp>
+#include <akriti/render/viewport.hpp>
+
+#include <imgui.h>
+
+#include <array>
+#include <deque>
+#include <memory>
+#include <string>
+#include <vector>
+
+struct GLFWwindow;
+
+namespace ak::py {
+class ScriptHost;
+}
+
+namespace ak::app {
+
+struct ViewPanel {
+  std::string title;
+  render::Camera cam;
+  render::DisplayOptions opt;
+  std::unique_ptr<render::ViewportRenderer> vr;
+  ImVec2 pos{0, 0}, size{0, 0};
+  bool fitPending = true;
+};
+
+class App {
+ public:
+  App(render::Gpu& gpu, GLFWwindow* window);
+  ~App();
+
+  // Build the UI and render the viewports for one frame. Viewport textures are
+  // drawn into before ImGui renders.
+  void frame();
+  bool quitRequested() const { return quit_; }
+  void openFile(const std::string& path);
+  // Run fully typed command lines separated by ';' (start-up scripts, demos).
+  void runCommands(const std::string& list);
+  void setPersonaByName(const std::string& name);
+  void print(const std::string& line);
+  std::string title() const;
+
+ private:
+  // layout
+  void menuBar();
+  void personaBar(float y, float h);
+  void toolPalette(const ImVec2& pos, const ImVec2& size);
+  void sidePanel(const ImVec2& pos, const ImVec2& size);
+  void commandArea(const ImVec2& pos, const ImVec2& size);
+  void statusBar(const ImVec2& pos, const ImVec2& size);
+  void viewportArea(const ImVec2& pos, const ImVec2& size);
+  void viewport(ViewPanel& v, int index);
+  void radialMenu();
+  void layersPanel();
+  void propertiesPanel();
+  void schedulePanel();
+  void pythonPanel();
+  void nodesPanel();
+  void aboutWindow();
+
+  // behaviour
+  void setPersona(Persona p);
+  void runCommandLine(const std::string& line);
+  void startCommand(const std::string& name);
+  void submitInput();
+  void handleKeys();
+  void zoomExtentsAll();
+  void newDocument();
+  void openDialog();
+  void saveDocument(bool saveAs);
+  void exportDialog(bool selectedOnly);
+  std::vector<render::OverlayLine> previewLines(const ViewPanel& v) const;
+  bool commandWantsPoint() const;
+  bool commandWantsObjects() const;
+
+  render::Gpu& gpu_;
+  GLFWwindow* window_;
+  Document doc_;
+  render::SceneCache cache_;
+  CommandSession session_;
+  std::array<ViewPanel, 4> views_;
+  int activeView_ = 3;
+  int maximized_ = -1;
+  Persona persona_ = Persona::Model;
+  SnapSettings snaps_;
+  SnapResult hoverSnap_;
+  bool hoverValid_ = false;
+  int hoverView_ = -1;
+
+  // command line
+  std::string input_;
+  std::vector<std::string> history_;
+  int historyPos_ = -1;
+  std::deque<std::string> log_;
+  bool focusInput_ = true;
+  bool scrollLog_ = false;
+  std::vector<std::string> suggestions_;
+
+  // drag state
+  bool dragging_ = false;
+  int dragButton_ = -1;
+  ImVec2 dragStart_{0, 0};
+  bool windowSelecting_ = false;
+
+  // radial menu
+  bool radialOpen_ = false;
+  ImVec2 radialCenter_{0, 0};
+
+  // panels
+  int sideTab_ = 0;
+  bool showAbout_ = false;
+  std::string pyCode_ =
+      "# Python: the akriti module is imported as ak\n"
+      "plate = ak.box((0, 0, 0), (600, 400, 18))\n"
+      "for i in range(4):\n"
+      "    hole = ak.cylinder((120 + i * 120, 200, -1), 17.5, 20)\n"
+      "    ak.difference(plate, [hole])\n"
+      "print('volume', round(ak.volume(plate)), 'mm3')\n";
+  std::string pyOutput_;
+  std::unique_ptr<py::ScriptHost> python_;
+
+  // file
+  std::string currentPath_;
+  std::uint64_t savedChange_ = 0;
+  bool quit_ = false;
+  double fps_ = 0;
+};
+
+}  // namespace ak::app

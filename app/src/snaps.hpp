@@ -1,0 +1,36 @@
+// Object snaps: end, mid, centre, near, point, plus grid snap and ortho.
+#pragma once
+
+#include <akriti/document.hpp>
+#include <akriti/render/camera.hpp>
+#include <akriti/render/viewport.hpp>
+
+#include <optional>
+#include <string>
+
+namespace ak::app {
+
+struct SnapSettings {
+  bool end = true;
+  bool mid = true;
+  bool center = true;
+  bool near = false;
+  bool point = true;
+  bool grid = false;
+  bool ortho = false;   // F8: lock to the construction plane axes from the last point
+  bool enabled = true;  // master switch (Alt temporarily disables)
+  double gridStep = 1.0;
+  double radiusPx = 12;
+};
+
+struct SnapResult {
+  Vec3 point;
+  std::string kind;  // "End", "Mid", "Cen", "Near", "Point", "Grid", ""
+  bool snapped = false;
+};
+
+// Find the snapped model point for a cursor position in a viewport.
+SnapResult snap(const Document& doc, const render::SceneCache& cache, const render::Camera& cam, double px, double py,
+                double w, double h, const SnapSettings& s, const std::optional<Vec3>& lastPoint);
+
+}  // namespace ak::app

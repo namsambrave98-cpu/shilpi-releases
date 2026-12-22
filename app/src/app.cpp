@@ -1,0 +1,1119 @@
+#include "app.hpp"
+
+#include "file_dialog.hpp"
+
+#include <akriti/geometry.hpp>
+#include <akriti/io.hpp>
+#include <akriti/version.hpp>
+
+#if AKRITI_HAVE_PYTHON
+#include <akriti/python.hpp>
+#endif
+
+#include <GLFW/glfw3.h>
+#include <imgui_internal.h>
+#include <misc/cpp/imgui_stdlib.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <map>
+#include <sstream>
+
+namespace ak::app {
+
+namespace {
+
+constexpr float kPi = 3.14159265f;
+
+// The persona tools: the command palette shown on the left for each persona.
+struct Tool {
+  const char* label;
+  const char* command;
+};
+
+const std::vector<std::pair<const char*, std::vector<Tool>>>& toolsFor(Persona p) {
+  static const std::vector<std::pair<const char*, std::vector<Tool>>> model = {
+      {"Curves", {{"Line", "Line"}, {"Polyline", "Polyline"}, {"Rectangle", "Rectangle"}, {"Circle", "Circle"},
+                  {"Arc", "Arc"}, {"Interp curve", "InterpCrv"}, {"Control curve", "Curve"}}},
+      {"Solids", {{"Box", "Box"}, {"Sphere", "Sphere"}, {"Cylinder", "Cylinder"}, {"Cone", "Cone"}, {"Torus", "Torus"},
+                  {"Extrude", "ExtrudeCrv"}, {"Revolve", "Revolve"}, {"Loft", "Loft"}, {"Sweep 1", "Sweep1"},
+                  {"Pipe", "Pipe"}, {"Planar srf", "PlanarSrf"}}},
+      {"Edit", {{"Union", "BooleanUnion"}, {"Difference", "BooleanDifference"}, {"Intersect", "BooleanIntersection"},
+                {"Fillet edges", "FilletEdge"}, {"Chamfer", "ChamferEdge"}, {"Shell", "Shell"}, {"Cap", "Cap"},
+                {"Join", "Join"}, {"Explode", "Explode"}, {"Split", "SplitByPlane"}}},
+      {"Transform", {{"Move", "Move"}, {"Copy", "Copy"}, {"Rotate", "Rotate"}, {"Scale", "Scale"}, {"Mirror", "Mirror"},
+                     {"Array", "ArrayLinear"}, {"Polar array", "ArrayPolar"}}},
+      {"Analyse", {{"Distance", "Distance"}, {"Volume", "Volume"}, {"Area", "Area"}, {"Size", "BoundingBox"},
+                   {"What", "What"}}}};
+  static const std::vector<std::pair<const char*, std::vector<Tool>>> draft = {
+      {"Draw", {{"Line", "Line"}, {"Polyline", "Polyline"}, {"Rectangle", "Rectangle"}, {"Circle", "Circle"},
+                {"Arc", "Arc"}, {"Polygon", "Polygon"}, {"Ellipse", "Ellipse"}, {"Interp curve", "InterpCrv"}}},
+      {"Modify", {{"Offset", "Offset"}, {"Fillet corners", "FilletCrv"}, {"Join", "Join"}, {"Explode", "Explode"},
+                  {"Move", "Move"}, {"Copy", "Copy"}, {"Rotate", "Rotate"}, {"Mirror", "Mirror"}, {"Delete", "Delete"}}},
+      {"From 3D", {{"Make 2D", "Make2D"}, {"Plan cut", "SectionZ"}, {"Section", "Section"}, {"Flat profile", "FlatProfile"},
+                   {"Flatten", "ProjectToCPlane"}}},
+      {"Measure", {{"Distance", "Distance"}, {"Length", "Length"}, {"Area", "Area"}}}};
+  static const std::vector<std::pair<const char*, std::vector<Tool>>> bim = {
+      {"Classify", {{"IFC class", "IfcClass"}, {"Level", "Level"}, {"Material", "Material"}, {"User text", "SetUserText"}}},
+      {"Quantities", {{"Schedule", "Schedule"}, {"Volume", "Volume"}, {"Area", "Area"}}},
+      {"Build", {{"Box (wall)", "Box"}, {"Extrude", "ExtrudeCrv"}, {"Plan cut", "SectionZ"}, {"Split", "SplitByPlane"}}}};
+  switch (p) {
+    case Persona::Draft: return draft;
+    case Persona::Bim: return bim;
+    default: return model;
+  }
+}
+
+// Eight commands on the radial menu, per persona.
+std::vector<Tool> radialFor(Persona p) {
+  switch (p) {
+    case Persona::Draft:
+      return {{"Line", "Line"}, {"Polyline", "Polyline"}, {"Circle", "Circle"}, {"Rectangle", "Rectangle"},
+              {"Offset", "Offset"}, {"Fillet", "FilletCrv"}, {"Move", "Move"}, {"Copy", "Copy"}};
+    case Persona::Bim:
+      return {{"IFC class", "IfcClass"}, {"Level", "Level"}, {"Material", "Material"}, {"Schedule", "Schedule"},
+              {"Box", "Box"}, {"Extrude", "ExtrudeCrv"}, {"Move", "Move"}, {"Copy", "Copy"}};
+    default:
+      return {{"Box", "Box"}, {"Extrude", "ExtrudeCrv"}, {"Difference", "BooleanDifference"}, {"Fillet", "FilletEdge"},
+              {"Move", "Move"}, {"Copy", "Copy"}, {"Rotate", "Rotate"}, {"Mirror", "Mirror"}};
+  }
+}
+
+std::vector<FileFilter> openFilters() {
+  std::vector<FileFilter> f{{"All supported", io::importExtensions()},
+                            {"Akriti", {"akr"}},
+                            {"STEP", {"step", "stp"}},
+                            {"IGES", {"iges", "igs"}}};
+  if (io::has3dmSupport()) f.insert(f.begin() + 2, {"Rhino 3D", {"3dm"}});
+  return f;
+}
+
+std::string fileName(const std::string& p) {
+  auto s = p.find_last_of("/\\");
+  return s == std::string::npos ? p : p.substr(s + 1);
+}
+
+ImU32 col(const Color& c, int a = 255) { return IM_COL32(c.r, c.g, c.b, a); }
+
+bool textInputActive() { return ImGui::GetIO().WantTextInput; }
+
+}  // namespace
+
+App::App(render::Gpu& gpu, GLFWwindow* window)
+    : gpu_(gpu), window_(window), cache_(gpu), session_(doc_, [this](const std::string& m) { print(m); }) {
+  const char* names[4] = {"Top", "Front", "Right", "Perspective"};
+  for (int i = 0; i < 4; ++i) {
+    views_[i].title = names[i];
+    views_[i].cam.kind = render::viewFromName(names[i]);
+    views_[i].vr = std::make_unique<render::ViewportRenderer>(gpu_, cache_);
+  }
+  setPersona(Persona::Model);
+  print(buildInfo());
+  print("Graphics: " + gpu_.info().adapter + " (" + gpu_.info().backend + ")");
+  print("Type a command (Box, Line, ExtrudeCrv ...), or pick a tool on the left. Right-click repeats; middle-click opens the radial menu.");
+  savedChange_ = doc_.changeCounter();
+}
+
+App::~App() = default;
+
+std::string App::title() const {
+  std::string t = currentPath_.empty() ? "Untitled" : fileName(currentPath_);
+  if (doc_.changeCounter() != savedChange_) t += " *";
+  return t + " - Akriti";
+}
+
+void App::print(const std::string& line) {
+  std::stringstream ss(line);
+  std::string l;
+  while (std::getline(ss, l)) log_.push_back(l);
+  while (log_.size() > 400) log_.pop_front();
+  scrollLog_ = true;
+}
+
+// ---- personas --------------------------------------------------------------------------------
+
+void App::setPersona(Persona p) {
+  persona_ = p;
+  for (auto& v : views_) {
+    v.opt = render::DisplayOptions{};
+    if (p == Persona::Draft) {
+      // Drafting: white paper, black lines, no shading.
+      v.opt.background = {1.0f, 1.0f, 1.0f, 1.0f};
+      v.opt.shaded = false;
+    }
+  }
+  if (p == Persona::Draft) {
+    maximized_ = 0;
+    activeView_ = 0;
+    views_[0].cam.kind = render::ViewKind::Top;
+  } else if (p == Persona::Bim) {
+    maximized_ = 3;
+    activeView_ = 3;
+  } else {
+    maximized_ = -1;
+  }
+  for (auto& v : views_) v.fitPending = true;
+}
+
+// ---- commands -------------------------------------------------------------------------------
+
+bool App::commandWantsPoint() const {
+  auto* in = session_.currentInput();
+  return in && (in->kind == InputKind::Point || (in->kind == InputKind::Number && session_.lastPoint()));
+}
+
+bool App::commandWantsObjects() const {
+  auto* in = session_.currentInput();
+  return in && in->kind == InputKind::Objects;
+}
+
+void App::startCommand(const std::string& name) {
+  if (session_.status() == CommandSession::Status::Collecting) session_.cancel();
+  print("Command: " + name);
+  history_.push_back(name);
+  session_.cplane = views_[activeView_].cam.cplane();
+  session_.start(name);
+  focusInput_ = true;
+}
+
+void App::runCommandLine(const std::string& line) {
+  if (line.empty()) return;
+  history_.push_back(line);
+  historyPos_ = -1;
+  if (session_.status() == CommandSession::Status::Collecting) {
+    print(session_.prompt() + ": " + line);
+    session_.feedText(line);
+  } else {
+    print("Command: " + line);
+    session_.cplane = views_[activeView_].cam.cplane();
+    session_.start(line);
+  }
+}
+
+void App::submitInput() {
+  std::string line = input_;
+  input_.clear();
+  suggestions_.clear();
+  if (line.empty()) {
+    if (session_.status() == CommandSession::Status::Collecting) session_.enter();
+    else if (!session_.lastCommandName().empty()) startCommand(session_.lastCommandName());
+    return;
+  }
+  // At the command prompt, a partly typed name picks the first suggestion (like autocomplete).
+  if (session_.status() != CommandSession::Status::Collecting) {
+    auto args = splitArgs(line);
+    if (!args.empty() && !CommandRegistry::instance().find(args[0])) {
+      auto c = CommandRegistry::instance().complete(args[0], persona_ == Persona::Model ? Persona::All : Persona::All);
+      if (!c.empty()) {
+        line = c.front() + line.substr(args[0].size());
+      }
+    }
+  }
+  runCommandLine(line);
+}
+
+// ---- files ----------------------------------------------------------------------------------
+
+void App::newDocument() {
+  if (session_.status() == CommandSession::Status::Collecting) session_.cancel();
+  doc_ = Document();
+  currentPath_.clear();
+  savedChange_ = doc_.changeCounter();
+  zoomExtentsAll();
+  print("New document");
+}
+
+void App::openFile(const std::string& path) {
+  try {
+    if (path.size() > 4 && path.substr(path.size() - 4) == ".akr") {
+      doc_ = Document();
+      io::loadAkr(doc_, path);
+      currentPath_ = path;
+      savedChange_ = doc_.changeCounter();
+      print("Opened " + fileName(path) + ": " + doc_.summary());
+    } else {
+      auto r = io::importFile(doc_, path);
+      print("Imported " + fileName(path) + ": " + r.summary());
+      for (auto& w : r.warnings) print("  " + w);
+    }
+    zoomExtentsAll();
+  } catch (const std::exception& e) {
+    print(std::string("Could not open ") + fileName(path) + ": " + e.what());
+  }
+}
+
+void App::openDialog() {
+  std::string p = openFileDialog("Open or import", openFilters());
+  if (p.empty()) {
+    if (!nativeDialogsAvailable()) print("No file dialog on this system; type: Open <path> is not a command yet, use akriti-cli or drag a file");
+    return;
+  }
+  openFile(p);
+}
+
+void App::saveDocument(bool saveAs) {
+  std::string p = currentPath_;
+  if (saveAs || p.empty()) p = saveFileDialog("Save Akriti document", {{"Akriti", {"akr"}}}, "untitled.akr");
+  if (p.empty()) return;
+  try {
+    io::saveAkr(doc_, p);
+    currentPath_ = p;
+    savedChange_ = doc_.changeCounter();
+    print("Saved " + fileName(p));
+  } catch (const std::exception& e) {
+    print(std::string("Save failed: ") + e.what());
+  }
+}
+
+void App::exportDialog(bool selectedOnly) {
+  std::vector<FileFilter> f{{"STEP", {"step"}}, {"IGES", {"igs"}}, {"STL", {"stl"}}, {"DXF (2D, for cutting)", {"dxf"}},
+                            {"SVG (2D)", {"svg"}}};
+  if (io::has3dmSupport()) f.insert(f.begin(), {"Rhino 3D", {"3dm"}});
+  std::string p = saveFileDialog(selectedOnly ? "Export selected" : "Export all", f, "export.3dm");
+  if (p.empty()) return;
+  io::ExportOptions o;
+  o.selectedOnly = selectedOnly;
+  try {
+    io::exportFile(doc_, p, o);
+    print("Exported " + fileName(p));
+  } catch (const std::exception& e) {
+    print(std::string("Export failed: ") + e.what());
+  }
+}
+
+void App::runCommands(const std::string& list) {
+  std::size_t a = 0;
+  while (a <= list.size()) {
+    std::size_t b = list.find(';', a);
+    if (b == std::string::npos) b = list.size();
+    std::string line = list.substr(a, b - a);
+    while (!line.empty() && line.front() == ' ') line.erase(line.begin());
+    if (line.rfind("persona ", 0) == 0) setPersonaByName(line.substr(8));
+    else if (!line.empty()) {
+      try {
+        print("Command: " + line);
+        CommandSession::runLine(doc_, line, Plane::worldXY(), [this](const std::string& m) { print(m); });
+      } catch (const std::exception& e) {
+        print(e.what());
+      }
+    }
+    a = b + 1;
+  }
+  zoomExtentsAll();
+}
+
+void App::setPersonaByName(const std::string& n) {
+  if (n == "Draft" || n == "draft") setPersona(Persona::Draft);
+  else if (n == "BIM" || n == "Bim" || n == "bim") setPersona(Persona::Bim);
+  else setPersona(Persona::Model);
+}
+
+void App::zoomExtentsAll() {
+  for (auto& v : views_) v.fitPending = true;
+}
+
+// ---- frame ------------------------------------------------------------------------------------
+
+void App::frame() {
+  fps_ = ImGui::GetIO().Framerate;
+  handleKeys();
+  const ImGuiViewport* vp = ImGui::GetMainViewport();
+  const float s = ImGui::GetFontSize() / 13.0f;
+  menuBar();
+  float menuH = ImGui::GetFrameHeight();
+  float barH = 34 * s;
+  float statusH = ImGui::GetFrameHeight() + 4 * s;
+  float cmdH = 150 * s;
+  float leftW = 150 * s;
+  float rightW = 300 * s;
+  ImVec2 origin = vp->WorkPos;
+  ImVec2 full = vp->WorkSize;
+  (void)menuH;
+  personaBar(origin.y, barH);
+  float top = origin.y + barH;
+  float bottom = origin.y + full.y - statusH - cmdH;
+  toolPalette({origin.x, top}, {leftW, bottom - top});
+  sidePanel({origin.x + full.x - rightW, top}, {rightW, bottom - top});
+  viewportArea({origin.x + leftW, top}, {full.x - leftW - rightW, bottom - top});
+  commandArea({origin.x, bottom}, {full.x, cmdH});
+  statusBar({origin.x, bottom + cmdH}, {full.x, statusH});
+  radialMenu();
+  if (showAbout_) aboutWindow();
+}
+
+void App::menuBar() {
+  if (!ImGui::BeginMainMenuBar()) return;
+  if (ImGui::BeginMenu("File")) {
+    if (ImGui::MenuItem("New", "Ctrl+N")) newDocument();
+    if (ImGui::MenuItem("Open or import...", "Ctrl+O")) openDialog();
+    if (ImGui::MenuItem("Save", "Ctrl+S")) saveDocument(false);
+    if (ImGui::MenuItem("Save as...")) saveDocument(true);
+    ImGui::Separator();
+    if (ImGui::MenuItem("Export all...")) exportDialog(false);
+    if (ImGui::MenuItem("Export selected...", nullptr, false, !doc_.selection().empty())) exportDialog(true);
+    ImGui::Separator();
+    if (ImGui::MenuItem("Quit", "Ctrl+Q")) quit_ = true;
+    ImGui::EndMenu();
+  }
+  if (ImGui::BeginMenu("Edit")) {
+    if (ImGui::MenuItem(("Undo " + doc_.undoLabel()).c_str(), "Ctrl+Z", false, doc_.canUndo())) doc_.undo();
+    if (ImGui::MenuItem(("Redo " + doc_.redoLabel()).c_str(), "Ctrl+Y", false, doc_.canRedo())) doc_.redo();
+    ImGui::Separator();
+    if (ImGui::MenuItem("Select all", "Ctrl+A")) runCommandLine("SelAll");
+    if (ImGui::MenuItem("Select none", "Esc")) doc_.clearSelection();
+    if (ImGui::MenuItem("Delete", "Del", false, !doc_.selection().empty())) runCommandLine("Delete");
+    ImGui::EndMenu();
+  }
+  if (ImGui::BeginMenu("View")) {
+    if (ImGui::MenuItem("Zoom extents", "Ctrl+E")) zoomExtentsAll();
+    if (ImGui::MenuItem("Four viewports", nullptr, maximized_ < 0)) maximized_ = maximized_ < 0 ? activeView_ : -1;
+    auto& o = views_[activeView_].opt;
+    ImGui::MenuItem("Shaded", "F4", &o.shaded);
+    ImGui::MenuItem("Edges", nullptr, &o.edges);
+    ImGui::MenuItem("X-ray", nullptr, &o.xray);
+    ImGui::MenuItem("Grid", "F7", &o.grid);
+    ImGui::EndMenu();
+  }
+  if (ImGui::BeginMenu("Commands")) {
+    std::map<std::string, std::vector<const CommandDef*>> groups;
+    for (auto* c : CommandRegistry::instance().all()) groups[c->group].push_back(c);
+    for (auto& [g, cmds] : groups)
+      if (ImGui::BeginMenu(g.c_str())) {
+        for (auto* c : cmds)
+          if (ImGui::MenuItem(c->name.c_str())) startCommand(c->name);
+        ImGui::EndMenu();
+      }
+    ImGui::EndMenu();
+  }
+  if (ImGui::BeginMenu("Help")) {
+    if (ImGui::MenuItem("About Akriti")) showAbout_ = true;
+    ImGui::EndMenu();
+  }
+  ImGui::EndMainMenuBar();
+}
+
+void App::personaBar(float y, float h) {
+  const ImGuiViewport* vp = ImGui::GetMainViewport();
+  ImGui::SetNextWindowPos({vp->WorkPos.x, y});
+  ImGui::SetNextWindowSize({vp->WorkSize.x, h});
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {8, 4});
+  ImGui::Begin("##personas", nullptr,
+               ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
+                   ImGuiWindowFlags_NoBringToFrontOnFocus);
+  // Persona switcher, top left: one document, three ways of working on it.
+  struct P {
+    Persona p;
+    const char* label;
+    ImVec4 color;
+  };
+  const P ps[] = {{Persona::Draft, "Draft 2D", {0.26f, 0.48f, 0.80f, 1}},
+                  {Persona::Model, "Model 3D", {0.84f, 0.50f, 0.18f, 1}},
+                  {Persona::Bim, "BIM", {0.30f, 0.62f, 0.38f, 1}}};
+  for (auto& p : ps) {
+    bool on = persona_ == p.p;
+    ImGui::PushStyleColor(ImGuiCol_Button, on ? p.color : ImVec4(0.30f, 0.31f, 0.33f, 1));
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(p.color.x, p.color.y, p.color.z, 0.8f));
+    if (ImGui::Button(p.label, {90 * ImGui::GetFontSize() / 13.0f, 0})) setPersona(p.p);
+    ImGui::PopStyleColor(2);
+    ImGui::SameLine();
+  }
+  ImGui::TextDisabled("|");
+  ImGui::SameLine();
+  // Quick toggles that apply to every persona.
+  auto& o = views_[activeView_].opt;
+  ImGui::Checkbox("Shaded", &o.shaded);
+  ImGui::SameLine();
+  ImGui::Checkbox("X-ray", &o.xray);
+  ImGui::SameLine();
+  ImGui::Checkbox("Grid", &o.grid);
+  ImGui::SameLine();
+  if (ImGui::Button("Zoom all")) zoomExtentsAll();
+  ImGui::SameLine();
+  if (ImGui::Button(maximized_ < 0 ? "One view" : "Four views")) maximized_ = maximized_ < 0 ? activeView_ : -1;
+  ImGui::SameLine();
+  if (ImGui::Button("Undo") && doc_.canUndo()) doc_.undo();
+  ImGui::SameLine();
+  if (ImGui::Button("Redo") && doc_.canRedo()) doc_.redo();
+  ImGui::End();
+  ImGui::PopStyleVar();
+}
+
+void App::toolPalette(const ImVec2& pos, const ImVec2& size) {
+  ImGui::SetNextWindowPos(pos);
+  ImGui::SetNextWindowSize(size);
+  ImGui::Begin("##tools", nullptr,
+               ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
+                   ImGuiWindowFlags_NoBringToFrontOnFocus);
+  float w = ImGui::GetContentRegionAvail().x;
+  for (auto& [group, tools] : toolsFor(persona_)) {
+    ImGui::SeparatorText(group);
+    for (auto& t : tools) {
+      bool running = session_.status() == CommandSession::Status::Collecting && session_.command() &&
+                     session_.command()->name == t.command;
+      if (running) ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
+      if (ImGui::Button(t.label, {w, 0})) startCommand(t.command);
+      if (running) ImGui::PopStyleColor();
+      if (ImGui::IsItemHovered()) {
+        if (auto* c = CommandRegistry::instance().find(t.command)) ImGui::SetTooltip("%s\n%s", c->name.c_str(), c->help.c_str());
+      }
+    }
+  }
+  ImGui::End();
+}
+
+void App::sidePanel(const ImVec2& pos, const ImVec2& size) {
+  ImGui::SetNextWindowPos(pos);
+  ImGui::SetNextWindowSize(size);
+  ImGui::Begin("##side", nullptr,
+               ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
+                   ImGuiWindowFlags_NoBringToFrontOnFocus);
+  if (ImGui::BeginTabBar("side")) {
+    if (ImGui::BeginTabItem("Properties")) {
+      propertiesPanel();
+      ImGui::EndTabItem();
+    }
+    if (ImGui::BeginTabItem("Layers")) {
+      layersPanel();
+      ImGui::EndTabItem();
+    }
+    if (persona_ == Persona::Bim && ImGui::BeginTabItem("Schedule")) {
+      schedulePanel();
+      ImGui::EndTabItem();
+    }
+    if (ImGui::BeginTabItem("Python")) {
+      pythonPanel();
+      ImGui::EndTabItem();
+    }
+    ImGui::EndTabBar();
+  }
+  ImGui::End();
+}
+
+void App::layersPanel() {
+  const auto& layers = doc_.state().layers;
+  if (ImGui::BeginTable("layers", 4, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingFixedFit)) {
+    ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed);
+    ImGui::TableSetupColumn("Layer", ImGuiTableColumnFlags_WidthStretch);
+    ImGui::TableSetupColumn("On");
+    ImGui::TableSetupColumn("Lock");
+    ImGui::TableHeadersRow();
+    for (auto l : layers) {
+      ImGui::PushID(int(l.id));
+      ImGui::TableNextRow();
+      ImGui::TableNextColumn();
+      float c[3] = {l.color.r / 255.f, l.color.g / 255.f, l.color.b / 255.f};
+      if (ImGui::ColorEdit3("##c", c, ImGuiColorEditFlags_NoInputs | ImGuiColorEditFlags_NoLabel)) {
+        l.color = Color{std::uint8_t(c[0] * 255), std::uint8_t(c[1] * 255), std::uint8_t(c[2] * 255), 255};
+        doc_.setLayer(l);
+      }
+      ImGui::TableNextColumn();
+      bool current = doc_.state().currentLayer == l.id;
+      if (ImGui::Selectable(l.name.c_str(), current)) doc_.setCurrentLayer(l.id);
+      ImGui::TableNextColumn();
+      if (ImGui::Checkbox("##v", &l.visible)) doc_.setLayer(l);
+      ImGui::TableNextColumn();
+      if (ImGui::Checkbox("##l", &l.locked)) doc_.setLayer(l);
+      ImGui::PopID();
+    }
+    ImGui::EndTable();
+  }
+  static std::string newName;
+  ImGui::SetNextItemWidth(-60);
+  ImGui::InputTextWithHint("##newlayer", "New layer name", &newName);
+  ImGui::SameLine();
+  if (ImGui::Button("Add") && !newName.empty()) {
+    doc_.setCurrentLayer(doc_.addLayer(newName));
+    newName.clear();
+  }
+  if (!doc_.selection().empty()) {
+    ImGui::Separator();
+    if (ImGui::Button("Move selected to current layer", {-1, 0})) {
+      Transaction tx(doc_, "Change layer");
+      for (auto id : doc_.selection()) {
+        Object o = *doc_.get(id);
+        o.layer = doc_.state().currentLayer;
+        doc_.replace(id, o);
+      }
+    }
+  }
+}
+
+void App::propertiesPanel() {
+  const auto& sel = doc_.selection();
+  if (sel.empty()) {
+    ImGui::TextWrapped("%s", doc_.summary().c_str());
+    ImGui::Spacing();
+    ImGui::TextDisabled("Select an object to see and edit its properties.");
+    ImGui::Spacing();
+    ImGui::Text("Units: %s", unitName(doc_.state().units));
+    ImGui::Text("Tolerance: %.4f mm", doc_.state().absoluteTolerance);
+    return;
+  }
+  if (sel.size() > 1) {
+    ImGui::Text("%zu objects selected", sel.size());
+    double vol = 0;
+    for (auto id : sel)
+      if (auto o = doc_.get(id); o && o->kind() == GeomKind::Solid) vol += geom::volume(o->shape);
+    if (vol > 0) ImGui::Text("Total volume: %.1f cm³", vol / 1000);
+    return;
+  }
+  ObjectId id = *sel.begin();
+  auto o = doc_.get(id);
+  if (!o) return;
+  ImGui::Text("#%llu  %s", (unsigned long long)id, geomKindName(o->kind()));
+  ImGui::TextWrapped("%s", geom::describe(o->shape).c_str());
+  std::string name = o->name;
+  if (ImGui::InputText("Name", &name, ImGuiInputTextFlags_EnterReturnsTrue)) {
+    Object m = *o;
+    m.name = name;
+    doc_.replace(id, m);
+  }
+  // Layer
+  const Layer* l = doc_.layer(o->layer);
+  if (ImGui::BeginCombo("Layer", l ? l->name.c_str() : "?")) {
+    for (auto& ly : doc_.state().layers)
+      if (ImGui::Selectable(ly.name.c_str(), ly.id == o->layer)) {
+        Object m = *o;
+        m.layer = ly.id;
+        doc_.replace(id, m);
+      }
+    ImGui::EndCombo();
+  }
+  bool byLayer = !o->color.has_value();
+  if (ImGui::Checkbox("Colour by layer", &byLayer)) {
+    Object m = *o;
+    if (byLayer) m.color.reset();
+    else m.color = doc_.displayColor(*o);
+    doc_.replace(id, m);
+  }
+  if (o->color) {
+    float c[3] = {o->color->r / 255.f, o->color->g / 255.f, o->color->b / 255.f};
+    if (ImGui::ColorEdit3("Colour", c)) {
+      Object m = *o;
+      m.color = Color{std::uint8_t(c[0] * 255), std::uint8_t(c[1] * 255), std::uint8_t(c[2] * 255), 255};
+      doc_.replace(id, m);
+    }
+  }
+  ImGui::SeparatorText("Size");
+  auto b = geom::boundingBox(o->shape, true);
+  ImGui::Text("Box: %.3f × %.3f × %.3f mm", b.size().x, b.size().y, b.size().z);
+  if (o->kind() == GeomKind::Solid) ImGui::Text("Volume: %.3f cm³", geom::volume(o->shape) / 1000);
+  if (o->kind() == GeomKind::Solid || o->kind() == GeomKind::Surface || o->kind() == GeomKind::PolySurface)
+    ImGui::Text("Area: %.3f cm²", geom::area(o->shape) / 100);
+  if (o->kind() == GeomKind::Curve) ImGui::Text("Length: %.3f mm", geom::length(o->shape));
+
+  ImGui::SeparatorText("User text");
+  for (auto& [k, v] : o->userText) {
+    ImGui::PushID(k.c_str());
+    std::string val = v;
+    if (ImGui::InputText(k.c_str(), &val, ImGuiInputTextFlags_EnterReturnsTrue)) {
+      Object m = *o;
+      m.userText[k] = val;
+      doc_.replace(id, m);
+    }
+    ImGui::PopID();
+  }
+  static std::string key, value;
+  ImGui::SetNextItemWidth(90);
+  ImGui::InputTextWithHint("##k", "key", &key);
+  ImGui::SameLine();
+  ImGui::SetNextItemWidth(-40);
+  ImGui::InputTextWithHint("##v", "value", &value);
+  ImGui::SameLine();
+  if (ImGui::Button("+") && !key.empty()) {
+    Object m = *o;
+    m.userText[key] = value;
+    doc_.replace(id, m);
+    key.clear();
+    value.clear();
+  }
+  if (persona_ == Persona::Bim || o->bim) {
+    ImGui::SeparatorText("BIM");
+    BimComponent bc = o->bim.value_or(BimComponent{});
+    bool changed = false;
+    changed |= ImGui::InputText("IFC class", &bc.ifcClass, ImGuiInputTextFlags_EnterReturnsTrue);
+    changed |= ImGui::InputText("Level", &bc.level, ImGuiInputTextFlags_EnterReturnsTrue);
+    changed |= ImGui::InputText("Material", &bc.material, ImGuiInputTextFlags_EnterReturnsTrue);
+    if (changed) {
+      Object m = *o;
+      m.bim = bc;
+      doc_.replace(id, m);
+    }
+  }
+  if (ImGui::CollapsingHeader("Face names")) {
+    for (std::size_t i = 0; i < o->names.faces.size(); ++i)
+      ImGui::BulletText("F%zu  %s", i + 1, o->names.faces[i].c_str());
+  }
+}
+
+void App::schedulePanel() {
+  struct Row {
+    int count = 0;
+    double volume = 0;
+  };
+  std::map<std::tuple<std::string, std::string, std::string>, Row> rows;
+  for (auto id : doc_.objectIds()) {
+    auto o = doc_.get(id);
+    auto key = o->bim ? std::make_tuple(o->bim->ifcClass, o->bim->level, o->bim->material)
+                      : std::make_tuple(std::string("(unclassified)"), std::string(), std::string());
+    auto& r = rows[key];
+    r.count++;
+    if (o->kind() == GeomKind::Solid) r.volume += geom::volume(o->shape);
+  }
+  if (ImGui::BeginTable("sched", 5, ImGuiTableFlags_RowBg | ImGuiTableFlags_Borders | ImGuiTableFlags_Resizable)) {
+    for (auto* h : {"Class", "Level", "Material", "Count", "Volume m³"}) ImGui::TableSetupColumn(h);
+    ImGui::TableHeadersRow();
+    for (auto& [k, r] : rows) {
+      ImGui::TableNextRow();
+      ImGui::TableNextColumn();
+      ImGui::TextUnformatted(std::get<0>(k).c_str());
+      ImGui::TableNextColumn();
+      ImGui::TextUnformatted(std::get<1>(k).c_str());
+      ImGui::TableNextColumn();
+      ImGui::TextUnformatted(std::get<2>(k).c_str());
+      ImGui::TableNextColumn();
+      ImGui::Text("%d", r.count);
+      ImGui::TableNextColumn();
+      ImGui::Text("%.4f", r.volume / 1e9);
+    }
+    ImGui::EndTable();
+  }
+}
+
+void App::pythonPanel() {
+#if AKRITI_HAVE_PYTHON
+  ImGui::InputTextMultiline("##py", &pyCode_, {-1, ImGui::GetContentRegionAvail().y * 0.55f},
+                            ImGuiInputTextFlags_AllowTabInput);
+  if (ImGui::Button("Run script (Ctrl+Enter)", {-1, 0}) ||
+      (ImGui::IsKeyDown(ImGuiMod_Ctrl) && ImGui::IsKeyPressed(ImGuiKey_Enter) && textInputActive())) {
+    if (!python_) python_ = std::make_unique<py::ScriptHost>(doc_);
+    auto r = python_->runString(pyCode_);
+    pyOutput_ = r.output + (r.ok ? "" : r.error);
+    if (!r.ok) print("Python error: " + r.error.substr(0, r.error.find('\n')));
+  }
+  ImGui::InputTextMultiline("##pyout", &pyOutput_, {-1, -1}, ImGuiInputTextFlags_ReadOnly);
+#else
+  ImGui::TextWrapped("This build was made without Python.");
+#endif
+}
+
+void App::nodesPanel() {}
+
+void App::aboutWindow() {
+  ImGui::SetNextWindowSize({460, 0}, ImGuiCond_Appearing);
+  if (ImGui::Begin("About Akriti", &showAbout_, ImGuiWindowFlags_NoCollapse)) {
+    ImGui::TextUnformatted(buildInfo().c_str());
+    ImGui::Text("Graphics: %s via %s (%s)", gpu_.info().adapter.c_str(), gpu_.info().backend.c_str(),
+                gpu_.info().type.c_str());
+    ImGui::Separator();
+    ImGui::TextWrapped(
+        "Open-source CAD for drafting, modelling and BIM over one document. Built on OpenCASCADE (LGPL 2.1 with "
+        "exception), openNURBS (MIT), wgpu-native (MIT/Apache 2.0), Dear ImGui (MIT), GLFW (zlib), pybind11 (BSD) "
+        "and nlohmann/json (MIT). See THIRD_PARTY_LICENSES.md.");
+  }
+  ImGui::End();
+}
+
+// ---- command area ----------------------------------------------------------------------------
+
+void App::commandArea(const ImVec2& pos, const ImVec2& size) {
+  ImGui::SetNextWindowPos(pos);
+  ImGui::SetNextWindowSize(size);
+  ImGui::Begin("##command", nullptr,
+               ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
+                   ImGuiWindowFlags_NoBringToFrontOnFocus);
+  float inputH = ImGui::GetFrameHeightWithSpacing();
+  ImGui::BeginChild("log", {0, -inputH}, ImGuiChildFlags_None);
+  for (auto& l : log_) {
+    bool err = l.find("failed") != std::string::npos || l.find("Unknown") != std::string::npos ||
+               l.find(": the ") != std::string::npos || l.find("error") != std::string::npos;
+    if (err) ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.95f, 0.55f, 0.45f, 1));
+    ImGui::TextUnformatted(l.c_str());
+    if (err) ImGui::PopStyleColor();
+  }
+  if (scrollLog_) {
+    ImGui::SetScrollHereY(1.0f);
+    scrollLog_ = false;
+  }
+  ImGui::EndChild();
+
+  std::string prompt = session_.status() == CommandSession::Status::Collecting ? session_.prompt() : "Command";
+  ImGui::AlignTextToFramePadding();
+  ImGui::TextColored(ImVec4(0.95f, 0.75f, 0.35f, 1), "%s:", prompt.c_str());
+  ImGui::SameLine();
+  ImGui::SetNextItemWidth(-1);
+  if (focusInput_) {
+    ImGui::SetKeyboardFocusHere();
+    focusInput_ = false;
+  }
+  auto cb = [](ImGuiInputTextCallbackData* d) -> int {
+    auto* self = static_cast<App*>(d->UserData);
+    if (d->EventFlag == ImGuiInputTextFlags_CallbackHistory && !self->history_.empty()) {
+      int n = int(self->history_.size());
+      if (d->EventKey == ImGuiKey_UpArrow) self->historyPos_ = self->historyPos_ < 0 ? n - 1 : std::max(0, self->historyPos_ - 1);
+      else if (self->historyPos_ >= 0) self->historyPos_ = self->historyPos_ + 1 >= n ? -1 : self->historyPos_ + 1;
+      d->DeleteChars(0, d->BufTextLen);
+      if (self->historyPos_ >= 0) d->InsertChars(0, self->history_[self->historyPos_].c_str());
+    } else if (d->EventFlag == ImGuiInputTextFlags_CallbackCompletion && !self->suggestions_.empty()) {
+      d->DeleteChars(0, d->BufTextLen);
+      d->InsertChars(0, (self->suggestions_.front() + " ").c_str());
+    }
+    return 0;
+  };
+  bool enter = ImGui::InputText("##cmd", &input_,
+                                ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_CallbackHistory |
+                                    ImGuiInputTextFlags_CallbackCompletion,
+                                cb, this);
+  bool inputActive = ImGui::IsItemActive();
+  ImVec2 inputPos = ImGui::GetItemRectMin();
+  if (enter) {
+    submitInput();
+    focusInput_ = true;
+  }
+  // Autocomplete list above the command line while typing a command name.
+  suggestions_.clear();
+  if (inputActive && !input_.empty() && session_.status() != CommandSession::Status::Collecting &&
+      input_.find(' ') == std::string::npos)
+    suggestions_ = CommandRegistry::instance().complete(input_);
+  if (!suggestions_.empty()) {
+    int n = std::min<int>(int(suggestions_.size()), 8);
+    float h = n * ImGui::GetTextLineHeightWithSpacing() + 8;
+    ImGui::SetNextWindowPos({inputPos.x, inputPos.y - h - 2});
+    ImGui::SetNextWindowSize({260, h});
+    ImGui::Begin("##suggest", nullptr,
+                 ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoSavedSettings |
+                     ImGuiWindowFlags_Tooltip);
+    for (int i = 0; i < n; ++i) {
+      auto* c = CommandRegistry::instance().find(suggestions_[i]);
+      ImGui::Text("%s", suggestions_[i].c_str());
+      if (c) {
+        ImGui::SameLine(110);
+        ImGui::TextDisabled("%s", c->help.substr(0, 40).c_str());
+      }
+    }
+    ImGui::End();
+  }
+  ImGui::End();
+}
+
+void App::statusBar(const ImVec2& pos, const ImVec2& size) {
+  ImGui::SetNextWindowPos(pos);
+  ImGui::SetNextWindowSize(size);
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {8, 2});
+  ImGui::Begin("##status", nullptr,
+               ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
+                   ImGuiWindowFlags_NoBringToFrontOnFocus);
+  if (hoverValid_) {
+    const Vec3& p = hoverSnap_.point;
+    ImGui::Text("x %.3f  y %.3f  z %.3f", p.x, p.y, p.z);
+  } else {
+    ImGui::TextDisabled("x -  y -  z -");
+  }
+  ImGui::SameLine(260);
+  auto toggle = [&](const char* label, bool& v) {
+    ImGui::PushStyleColor(ImGuiCol_Button, v ? ImVec4(0.25f, 0.45f, 0.70f, 1) : ImVec4(0.25f, 0.26f, 0.28f, 1));
+    if (ImGui::SmallButton(label)) v = !v;
+    ImGui::PopStyleColor();
+    ImGui::SameLine();
+  };
+  toggle("End", snaps_.end);
+  toggle("Mid", snaps_.mid);
+  toggle("Cen", snaps_.center);
+  toggle("Near", snaps_.near);
+  toggle("Point", snaps_.point);
+  toggle("Grid", snaps_.grid);
+  toggle("Ortho", snaps_.ortho);
+  ImGui::TextDisabled("|");
+  ImGui::SameLine();
+  ImGui::Text("%s  |  layer %s  |  %s", unitName(doc_.state().units),
+              doc_.layer(doc_.state().currentLayer) ? doc_.layer(doc_.state().currentLayer)->name.c_str() : "?",
+              doc_.summary().c_str());
+  ImGui::SameLine(ImGui::GetWindowWidth() - 330);
+  ImGui::TextDisabled("%s %s | %llu tris | %.0f fps", gpu_.info().backend.c_str(), gpu_.info().type.c_str(),
+                      (unsigned long long)cache_.triangleCount(), fps_);
+  ImGui::End();
+  ImGui::PopStyleVar();
+}
+
+// ---- viewports --------------------------------------------------------------------------------
+
+void App::viewportArea(const ImVec2& pos, const ImVec2& size) {
+  hoverValid_ = false;
+  hoverView_ = -1;
+  if (maximized_ >= 0) {
+    views_[maximized_].pos = pos;
+    views_[maximized_].size = size;
+    viewport(views_[maximized_], maximized_);
+    return;
+  }
+  ImVec2 half{std::floor(size.x / 2), std::floor(size.y / 2)};
+  for (int i = 0; i < 4; ++i) {
+    views_[i].pos = {pos.x + (i % 2) * half.x, pos.y + (i / 2) * half.y};
+    views_[i].size = {i % 2 ? size.x - half.x : half.x, i / 2 ? size.y - half.y : half.y};
+    viewport(views_[i], i);
+  }
+}
+
+std::vector<render::OverlayLine> App::previewLines(const ViewPanel& v) const {
+  std::vector<render::OverlayLine> out;
+  if (session_.status() != CommandSession::Status::Collecting || !hoverValid_) return out;
+  const Color live{220, 60, 40};
+  const auto& pend = session_.pendingPoints();
+  for (std::size_t i = 1; i < pend.size(); ++i) out.push_back({pend[i - 1], pend[i], live});
+  auto last = session_.lastPoint();
+  auto* in = session_.currentInput();
+  if (!in || !last) return out;
+  Vec3 cur = hoverSnap_.point;
+  std::string cmd = session_.command() ? session_.command()->name : "";
+  Plane cp = v.cam.cplane();
+  if ((cmd == "Rectangle" || cmd == "Box" || cmd == "Plane") && in->kind == InputKind::Point) {
+    Vec3 d = cur - *last;
+    Vec3 a = *last, b = *last + cp.xAxis * d.dot(cp.xAxis), c = b + cp.yAxis * d.dot(cp.yAxis),
+         e = *last + cp.yAxis * d.dot(cp.yAxis);
+    out.push_back({a, b, live});
+    out.push_back({b, c, live});
+    out.push_back({c, e, live});
+    out.push_back({e, a, live});
+  } else if ((cmd == "Circle" || cmd == "Sphere" || cmd == "Cylinder" || cmd == "Polygon") &&
+             in->kind == InputKind::Number) {
+    double r = (cur - *last).length();
+    Vec3 prev;
+    for (int i = 0; i <= 64; ++i) {
+      double a = 2 * kPi * i / 64;
+      Vec3 p = *last + cp.xAxis * (r * std::cos(a)) + cp.yAxis * (r * std::sin(a));
+      if (i) out.push_back({prev, p, live});
+      prev = p;
+    }
+    out.push_back({*last, cur, Color{120, 120, 120}});
+  } else {
+    out.push_back({*last, cur, live});
+  }
+  return out;
+}
+
+void App::viewport(ViewPanel& v, int index) {
+  ImGuiIO& io = ImGui::GetIO();
+  ImGui::SetNextWindowPos(v.pos);
+  ImGui::SetNextWindowSize(v.size);
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {1, 1});
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1);
+  char name[32];
+  std::snprintf(name, sizeof name, "##view%d", index);
+  ImGui::Begin(name, nullptr,
+               ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
+                   ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoBringToFrontOnFocus);
+  ImVec2 avail = ImGui::GetContentRegionAvail();
+  float scale = io.DisplayFramebufferScale.x;
+  std::uint32_t pw = std::uint32_t(std::max(1.f, avail.x * scale)), ph = std::uint32_t(std::max(1.f, avail.y * scale));
+  v.vr->resize(pw, ph);
+  if (v.fitPending && avail.x > 4 && avail.y > 4) {
+    v.cam.zoomExtents(doc_.boundingBox(), double(pw) / ph);
+    v.fitPending = false;
+  }
+  ImVec2 p0 = ImGui::GetCursorScreenPos();
+  ImGui::InvisibleButton("canvas", avail,
+                         ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight |
+                             ImGuiButtonFlags_MouseButtonMiddle);
+  bool hovered = ImGui::IsItemHovered();
+  ImVec2 m = io.MousePos;
+  double mx = (m.x - p0.x) * scale, my = (m.y - p0.y) * scale;
+
+  if (hovered) {
+    hoverView_ = index;
+    hoverValid_ = true;
+    snaps_.enabled = !ImGui::IsKeyDown(ImGuiMod_Alt);
+    hoverSnap_ = snap(doc_, cache_, v.cam, mx, my, pw, ph, snaps_, session_.lastPoint());
+    // Wheel zoom at the cursor.
+    if (io.MouseWheel != 0) v.cam.zoomAt(std::pow(0.85, io.MouseWheel), mx, my, pw, ph);
+    // Begin a drag or a click.
+    for (int b = 0; b < 3; ++b)
+      if (ImGui::IsMouseClicked(b)) {
+        dragButton_ = b;
+        dragStart_ = m;
+        dragging_ = false;
+        windowSelecting_ = false;
+        activeView_ = index;
+      }
+    if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Middle) && persona_ == Persona::Model)
+      maximized_ = maximized_ < 0 ? index : -1;
+  }
+  if (activeView_ == index && dragButton_ >= 0) {
+    ImVec2 d = io.MouseDelta;
+    float moved = std::hypot(m.x - dragStart_.x, m.y - dragStart_.y);
+    if (ImGui::IsMouseDown(dragButton_) && moved > 4) dragging_ = true;
+    if (dragging_ && ImGui::IsMouseDown(dragButton_)) {
+      if (dragButton_ == ImGuiMouseButton_Right) {
+        if (ImGui::IsKeyDown(ImGuiMod_Shift) || !v.cam.perspective()) v.cam.pan(d.x * scale, d.y * scale, ph);
+        else v.cam.orbit(d.x, d.y);
+      } else if (dragButton_ == ImGuiMouseButton_Middle) {
+        v.cam.pan(d.x * scale, d.y * scale, ph);
+      } else if (dragButton_ == ImGuiMouseButton_Left && !commandWantsPoint()) {
+        windowSelecting_ = true;
+      }
+    }
+    if (ImGui::IsMouseReleased(dragButton_)) {
+      if (!dragging_ && hovered) {
+        if (dragButton_ == ImGuiMouseButton_Left) {
+          if (commandWantsPoint()) {
+            session_.cplane = v.cam.cplane();
+            session_.feedPoint(hoverSnap_.point);
+          } else {
+            auto hit = v.vr->pick(doc_, v.cam, int(mx), int(my), 5);
+            if (commandWantsObjects()) {
+              if (hit) {
+                session_.feedObjects({hit.id});
+                doc_.select(hit.id);
+              }
+            } else if (hit) {
+              if (ImGui::IsKeyDown(ImGuiMod_Ctrl)) doc_.select(hit.id, false);
+              else if (ImGui::IsKeyDown(ImGuiMod_Shift)) doc_.select(hit.id, true);
+              else doc_.selectOnly({hit.id});
+            } else if (!ImGui::IsKeyDown(ImGuiMod_Shift)) {
+              doc_.clearSelection();
+            }
+          }
+        } else if (dragButton_ == ImGuiMouseButton_Right) {
+          // Right click = Enter: finish the input, or repeat the last command.
+          if (session_.status() == CommandSession::Status::Collecting) session_.enter();
+          else if (!session_.lastCommandName().empty()) startCommand(session_.lastCommandName());
+        } else if (dragButton_ == ImGuiMouseButton_Middle) {
+          radialOpen_ = true;
+          radialCenter_ = m;
+        }
+      } else if (windowSelecting_) {
+        double sx = (dragStart_.x - p0.x) * scale, sy = (dragStart_.y - p0.y) * scale;
+        auto ids = v.vr->pickRect(doc_, v.cam, int(sx), int(sy), int(mx), int(my));
+        if (commandWantsObjects()) {
+          session_.feedObjects(ids);
+          for (auto id : ids) doc_.select(id);
+        } else if (ImGui::IsKeyDown(ImGuiMod_Shift)) {
+          for (auto id : ids) doc_.select(id);
+        } else {
+          doc_.selectOnly(ids);
+        }
+      }
+      dragButton_ = -1;
+      dragging_ = false;
+      windowSelecting_ = false;
+    }
+  }
+
+  // Render into the viewport texture, then show it.
+  std::vector<render::OverlayLine> overlay;
+  if (hoverView_ == index || (hoverView_ < 0 && activeView_ == index)) overlay = previewLines(v);
+  v.vr->render(doc_, v.cam, v.opt, overlay);
+  ImDrawList* dl = ImGui::GetWindowDrawList();
+  dl->AddImage(ImTextureRef(ImTextureID(v.vr->colorView())), p0, {p0.x + avail.x, p0.y + avail.y}, {0, 0},
+               {v.vr->uvRight(), v.vr->uvBottom()});
+
+  // Title, active frame, snap marker, window-selection rectangle.
+  ImU32 titleCol = activeView_ == index ? IM_COL32(230, 120, 30, 255) : IM_COL32(60, 60, 60, 255);
+  if (v.opt.background[0] < 0.5f) titleCol = IM_COL32(220, 220, 220, 255);
+  std::string title = render::viewName(v.cam.kind);
+  dl->AddText({p0.x + 8, p0.y + 6}, titleCol, title.c_str());
+  if (activeView_ == index && maximized_ < 0)
+    dl->AddRect(p0, {p0.x + avail.x, p0.y + avail.y}, IM_COL32(230, 120, 30, 200), 0.0f, 0, 2.0f);
+  if (hovered && hoverSnap_.snapped) {
+    double sx, sy;
+    if (v.cam.project(hoverSnap_.point, pw, ph, sx, sy)) {
+      ImVec2 c{float(p0.x + sx / scale), float(p0.y + sy / scale)};
+      dl->AddRect({c.x - 5, c.y - 5}, {c.x + 5, c.y + 5}, IM_COL32(255, 255, 255, 255), 0.0f, 0, 2.0f);
+      dl->AddRect({c.x - 6, c.y - 6}, {c.x + 6, c.y + 6}, IM_COL32(0, 0, 0, 255));
+      dl->AddText({c.x + 9, c.y + 4}, IM_COL32(20, 20, 20, 255), hoverSnap_.kind.c_str());
+    }
+  }
+  if (windowSelecting_ && activeView_ == index) {
+    bool crossing = m.x < dragStart_.x;
+    dl->AddRectFilled(dragStart_, m, crossing ? IM_COL32(60, 160, 60, 40) : IM_COL32(60, 100, 200, 40));
+    dl->AddRect(dragStart_, m, crossing ? IM_COL32(60, 160, 60, 220) : IM_COL32(60, 100, 200, 220));
+  }
+  // View menu on the title.
+  ImGui::SetCursorScreenPos({p0.x + 4, p0.y + 2});
+  ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0, 0, 0, 0));
+  ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0, 0, 0, 0));
+  if (ImGui::Button("##title", {ImGui::CalcTextSize(title.c_str()).x + 10, ImGui::GetTextLineHeight() + 6}))
+    ImGui::OpenPopup("viewmenu");
+  ImGui::PopStyleColor(2);
+  if (ImGui::BeginPopup("viewmenu")) {
+    for (auto k : {render::ViewKind::Top, render::ViewKind::Front, render::ViewKind::Right, render::ViewKind::Perspective,
+                   render::ViewKind::Bottom, render::ViewKind::Back, render::ViewKind::Left})
+      if (ImGui::MenuItem(render::viewName(k), nullptr, v.cam.kind == k)) {
+        v.cam.kind = k;
+        v.fitPending = true;
+      }
+    ImGui::Separator();
+    if (ImGui::MenuItem("Zoom extents")) v.fitPending = true;
+    if (ImGui::MenuItem(maximized_ < 0 ? "Maximise" : "Restore four views")) maximized_ = maximized_ < 0 ? index : -1;
+    ImGui::MenuItem("Shaded", nullptr, &v.opt.shaded);
+    ImGui::MenuItem("X-ray", nullptr, &v.opt.xray);
+    ImGui::EndPopup();
+  }
+  ImGui::End();
+  ImGui::PopStyleVar(2);
+}
+
+void App::radialMenu() {
+  if (!radialOpen_) return;
+  ImDrawList* dl = ImGui::GetForegroundDrawList();
+  auto items = radialFor(persona_);
+  const float R = 95, r0 = 28;
+  ImVec2 c = radialCenter_;
+  ImVec2 m = ImGui::GetIO().MousePos;
+  float dx = m.x - c.x, dy = m.y - c.y;
+  float dist = std::hypot(dx, dy);
+  int n = int(items.size());
+  int hot = -1;
+  if (dist > r0) {
+    float a = std::atan2(dy, dx);
+    if (a < 0) a += 2 * kPi;
+    hot = int(std::floor((a + kPi / n) / (2 * kPi / n))) % n;
+  }
+  dl->AddCircleFilled(c, R + 46, IM_COL32(30, 32, 36, 215), 48);
+  dl->AddCircle(c, r0, IM_COL32(200, 200, 200, 160), 32, 2);
+  for (int i = 0; i < n; ++i) {
+    float a = 2 * kPi * i / n;
+    ImVec2 p{c.x + R * std::cos(a), c.y + R * std::sin(a)};
+    ImVec2 ts = ImGui::CalcTextSize(items[i].label);
+    ImU32 bg = i == hot ? IM_COL32(230, 120, 30, 255) : IM_COL32(70, 72, 78, 255);
+    dl->AddRectFilled({p.x - ts.x / 2 - 8, p.y - ts.y / 2 - 5}, {p.x + ts.x / 2 + 8, p.y + ts.y / 2 + 5}, bg, 6);
+    dl->AddText({p.x - ts.x / 2, p.y - ts.y / 2}, IM_COL32(255, 255, 255, 255), items[i].label);
+  }
+  dl->AddText({c.x - 14, c.y - 7}, IM_COL32(200, 200, 200, 255), personaName(persona_));
+  if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) || ImGui::IsMouseReleased(ImGuiMouseButton_Middle)) {
+    if (hot >= 0 && (ImGui::IsMouseClicked(ImGuiMouseButton_Left) || dist > r0)) startCommand(items[hot].command);
+    radialOpen_ = ImGui::IsMouseReleased(ImGuiMouseButton_Middle) && hot < 0;  // a plain middle click keeps it open
+  }
+  if (ImGui::IsKeyPressed(ImGuiKey_Escape)) radialOpen_ = false;
+}
+
+// ---- keyboard ----------------------------------------------------------------------------------
+
+void App::handleKeys() {
+  ImGuiIO& io = ImGui::GetIO();
+  bool ctrl = io.KeyCtrl;
+  if (ctrl && ImGui::IsKeyPressed(ImGuiKey_Z)) doc_.undo();
+  if (ctrl && ImGui::IsKeyPressed(ImGuiKey_Y)) doc_.redo();
+  if (ctrl && ImGui::IsKeyPressed(ImGuiKey_S)) saveDocument(false);
+  if (ctrl && ImGui::IsKeyPressed(ImGuiKey_O)) openDialog();
+  if (ctrl && ImGui::IsKeyPressed(ImGuiKey_N)) newDocument();
+  if (ctrl && ImGui::IsKeyPressed(ImGuiKey_E)) zoomExtentsAll();
+  if (ctrl && ImGui::IsKeyPressed(ImGuiKey_Q)) quit_ = true;
+  if (ctrl && ImGui::IsKeyPressed(ImGuiKey_A) && !textInputActive()) runCommandLine("SelAll");
+  if (ImGui::IsKeyPressed(ImGuiKey_F8)) snaps_.ortho = !snaps_.ortho;
+  if (ImGui::IsKeyPressed(ImGuiKey_F7)) views_[activeView_].opt.grid = !views_[activeView_].opt.grid;
+  if (ImGui::IsKeyPressed(ImGuiKey_F4)) views_[activeView_].opt.shaded = !views_[activeView_].opt.shaded;
+  if (ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+    if (session_.status() == CommandSession::Status::Collecting) session_.cancel();
+    else doc_.clearSelection();
+    input_.clear();
+  }
+  // Keys meant for the command line when the cursor is elsewhere.
+  if (!textInputActive()) {
+    if (ImGui::IsKeyPressed(ImGuiKey_Delete) && !doc_.selection().empty()) runCommandLine("Delete");
+    if (ImGui::IsKeyPressed(ImGuiKey_Enter) || ImGui::IsKeyPressed(ImGuiKey_Space)) submitInput();
+    if (!io.InputQueueCharacters.empty() && !ctrl) focusInput_ = true;
+  }
+}
+
+}  // namespace ak::app
