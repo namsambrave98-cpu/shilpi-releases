@@ -210,6 +210,8 @@ Commands& Commands::instance() {
     registerView(k);
     registerLayout(k);
     registerMore(k);
+    registerReferences(k);
+    registerShapes(k);
     return k;
   }();
   return c;
@@ -406,6 +408,14 @@ void Session::window(const std::vector<P2>& poly, bool crossing, bool shift) {
   resume(r);
 }
 
+// Typed coordinates belong to the current UCS; a star in front means the drawing's own.
+std::optional<P2> Session::typedPoint(const std::string& s, const std::optional<P2>& from, bool relative) const {
+  const UcsDef& u = tables().ucs;
+  if (u.plain() || s[0] == '*') return parsePoint(s, from, relative);
+  auto p = parsePoint(s, from ? std::optional<P2>(u.local(*from)) : from, relative);
+  return p ? std::optional<P2>(u.world(*p)) : p;
+}
+
 void Session::text(const std::string& in) {
   std::string s = in;
   if (!waiting_) {
@@ -454,9 +464,9 @@ void Session::text(const std::string& in) {
         oneSnap = m;
         return;
       }
-    auto p = parsePoint(s, ask_.base ? ask_.base : lastPoint, relativeInput && ask_.base);
+    auto p = typedPoint(s, ask_.base ? ask_.base : lastPoint, relativeInput && ask_.base);
     // Relative points measure from the last point given, as typed coordinates always have.
-    if (s[0] == '@') p = parsePoint(s, lastPoint, false);
+    if (s[0] == '@') p = typedPoint(s, lastPoint, false);
     if (p) {
       point(*p);
       return;
@@ -521,7 +531,7 @@ void Session::text(const std::string& in) {
     r.kind = Reply::Text;
     r.s = lower(s);
     // Coordinates typed at a pick prompt pick there.
-    if (auto p = parsePoint(s, lastPoint, false)) {
+    if (auto p = typedPoint(s, lastPoint, false)) {
       pick(pickAt(*p, pickRadius), *p);
       return;
     }
@@ -573,7 +583,8 @@ Id Session::pickAt(P2 p, double r) const {
   int bestRank = 3;
   for (Id id : db.inBox(b)) {
     const Entity* e = db.get(id);
-    double d = pickDistance(*e, tables(), p);
+    if (!wanted(*e)) continue;
+    double d = pickDistance(*e, tables(), p, r);
     if (d > r) continue;
     // Lines win over filled areas; among equals the nearer, then the one on top.
     int rank = e->type == EType::Hatch || e->type == EType::Wipeout ? 2 : e->isCurve() ? 0 : 1;
@@ -588,6 +599,7 @@ std::vector<Id> Session::pickWindow(const std::vector<P2>& poly, bool crossing) 
   for (auto p : poly) b.add(p);
   for (Id id : db.inBox(b)) {
     const Entity* e = db.get(id);
+    if (!wanted(*e)) continue;
     bool hit;
     if (e->type == EType::Insert || e->type == EType::Dimension || e->type == EType::Leader) {
       auto parts = expand(*e, tables());
@@ -612,7 +624,7 @@ std::string Session::ang(double r) const {
   if (s.size() > 2 && s.substr(s.size() - 2) == "\xC2\xB0") s.resize(s.size() - 2);
   return s;
 }
-std::string Session::pt(P2 p) const { return "X = " + len(p.x) + "  Y = " + len(p.y); }
+std::string Session::pt(P2 p) const { p = tables().ucs.local(p); return "X = " + len(p.x) + "  Y = " + len(p.y); }
 std::string Session::color(const Entity& e) const { return colorName(e.props); }
 
 // ---- questions ---------------------------------------------------------------------------------------

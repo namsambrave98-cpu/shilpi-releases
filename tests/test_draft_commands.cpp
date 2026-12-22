@@ -24,7 +24,8 @@ struct Rig {
   }
   std::size_t count() const { return db.order().size(); }
   const Entity& e(std::size_t i) const { return *db.get(db.order().at(i)); }
-  const Entity& last() const { return *db.get(db.order().back()); }
+  const Entity& last() const { return *db.get(newest()); }
+  Id newest() const { Id n = 0; for (Id i : db.order()) n = std::max(n, i); return n; }
   int of(EType t) const { int n = 0; for (Id i : db.order()) n += db.get(i)->type == t; return n; }
   bool said(const std::string& w) const { return log.find(w) != std::string::npos; }
 };
@@ -570,7 +571,7 @@ TEST_CASE("draft extras: walls, sums, numbering, hatch editing, break lines") {
   CHECK(t == std::vector<std::string>{"5 one", "7 two"});
   s.script("REC 200,0 300,100");
   s.script("H 250,50 ;");
-  Id h = d.order().back();
+  Id h = d.order().front();                 // hatches go behind everything
   REQUIRE(d.get(h)->type == EType::Hatch);
   s.selection = {h};
   s.script("HE");

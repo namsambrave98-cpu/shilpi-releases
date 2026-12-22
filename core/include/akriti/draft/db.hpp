@@ -64,7 +64,35 @@ struct BlockDef {
   P2 base;
   std::vector<Entity> entities;
   std::string description;
+  // A block whose contents are another drawing. They are read again each time and never saved here.
+  std::string path;                     // as written in the file, "" for ordinary blocks
+  bool overlay = false, unloaded = false;
   bool operator==(const BlockDef&) const = default;
+};
+
+// Where typed coordinates count from, and which way X runs.
+struct UcsDef {
+  std::string name;
+  P2 origin;
+  double angle = 0;
+  P2 world(P2 p) const { return Xform::move(origin)(Xform::rotate({}, angle)(p)); }
+  P2 local(P2 p) const { return Xform::rotate({}, -angle)(p - origin); }
+  bool plain() const { return angle == 0 && origin == P2{}; }
+  bool operator==(const UcsDef&) const = default;
+};
+struct ViewDef {
+  std::string name, space;
+  P2 center;
+  double width = 1, height = 1, angle = 0;
+  bool operator==(const ViewDef&) const = default;
+};
+// The lines a double line is made of, as offsets from the path for a scale of 1.
+struct MlineStyleDef {
+  std::string name = "STANDARD", description;
+  struct Line { double offset = 0.5; int color = kByLayer; std::string linetype = "ByLayer"; bool operator==(const Line&) const = default; };
+  std::vector<Line> lines{{0.5, kByLayer, "ByLayer"}, {-0.5, kByLayer, "ByLayer"}};
+  bool caps = false;                    // close both ends
+  bool operator==(const MlineStyleDef&) const = default;
 };
 
 // A paper sheet, its size in millimetres. Its objects are the ones whose `space` is its name.
@@ -100,6 +128,15 @@ struct Tables {
   int pointMode = 0;                                     // how POINT objects show (PDMODE)
   double pointSize = 0;                                  // 0 = 5% of the screen (PDSIZE)
   std::vector<LayoutDef> layouts;
+  UcsDef ucs;                                            // the current one; its name is empty when it was not saved
+  std::vector<UcsDef> ucss;
+  std::vector<ViewDef> views;
+  std::map<std::string, std::vector<LayerDef>> layerStates;
+  std::vector<MlineStyleDef> mlineStyles{MlineStyleDef{}};
+  std::string mlineStyle = "STANDARD";
+  std::string leaderStyle;                               // dimension style leaders use; "" = the current one
+  P2 limLo, limHi{420, 297};
+  std::uint64_t stamp = 0;                               // set by the drawing that holds them: the same stamp, the same tables
 
   Tables();
   LayerDef* layer(const std::string& name);
@@ -145,11 +182,24 @@ class Db {
   std::vector<Id> withGroups(const std::vector<Id>& ids) const;
 };
 
+// From a block's own coordinates to where an insert puts it.
+Xform insertMatrix(const Entity& insert, const BlockDef& b);
+// What a clipped insert is cut to, in the drawing; empty when it is not clipped.
+std::vector<P2> clipPolygon(const Entity& insert, const Tables& t);
+// Make another drawing's model the contents of block `name`. Its layers, blocks and styles come along as "name|...".
+// Layers already here under those names keep the settings they have here.
+void attachDrawing(Tables& into, const std::string& name, const Tables& from, const std::vector<Entity>& contents);
+// Turn such a block into an ordinary one: "name|x" becomes "name$0$x".
+void bindDrawing(Tables& t, std::vector<Entity*> drawn, const std::string& name);
+bool fromXref(const std::string& name);                 // "plan|walls"
 // Bounds with block contents.
 Box2 boundsIn(const Entity& e, const Tables& t, int depth = 0);
 // The entities an insert or dimension is drawn with, in place, properties resolved for ByBlock and layer 0.
 std::vector<Entity> expand(const Entity& e, const Tables& t, int depth = 0);
-double pickDistance(const Entity& e, const Tables& t, P2 p);
+// Only the parts of an insert or dimension that may lie in `area`, in place. Quick also for blocks with thousands of parts.
+// Colours and layers are left as the block has them.
+void partsIn(const Entity& e, const Tables& t, const Box2& area, const std::function<void(const Entity&)>& each, int depth = 0);
+double pickDistance(const Entity& e, const Tables& t, P2 p, double limit = 1e300);   // beyond `limit` any large number
 
 // The drawing in memory. Each command is one undo step holding only what it touched.
 class MemDb : public Db {

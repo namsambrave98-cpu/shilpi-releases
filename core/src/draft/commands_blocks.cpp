@@ -110,12 +110,14 @@ Task<> cmdInsert(Session& s) {
   Entity e;
   e.type = EType::Insert;
   e.block = name;
+  const double base = s.tables().ucs.angle;
+  e.rotation = base;
   bool askScale = true, askRot = true;
   const Tables* t = &s.tables();
   Reply p;
   for (;;) {
     p = co_await s.askPoint("Specify insertion point", {"Scale", "X", "Y", "Rotate"}, {}, [e, t](P2 c, Ents& out) { Entity k = e; k.v = {{c}}; out.push_back(k); });
-    if (p.key("Rotate")) { Reply k = co_await s.askAngle("Specify rotation angle", {}, {}, s.ang(e.rotation)); if (k.kind == Reply::Number) e.rotation = k.n; askRot = false; continue; }
+    if (p.key("Rotate")) { Reply k = co_await s.askAngle("Specify rotation angle", {}, {}, s.ang(e.rotation - base)); e.rotation = s.direction(k, e.rotation - base); askRot = false; continue; }
     if (p.kind == Reply::Key) {
       Reply k = co_await s.askDistance(p.key("Scale") ? "Specify scale factor for XYZ axes" : p.key("X") ? "Specify X scale factor" : "Specify Y scale factor", {}, {}, "1");
       double f = k.kind == Reply::Number && k.n != 0 ? k.n : 1;
@@ -138,7 +140,7 @@ Task<> cmdInsert(Session& s) {
   }
   if (askRot) {
     Reply k = co_await s.askAngle("Specify rotation angle", {}, at, "0", [e, at](P2 c, Ents& out) { Entity q = e; q.rotation = (c - at).angle(); out.push_back(q); });
-    if (k.kind == Reply::Number) e.rotation = k.n;
+    e.rotation = s.direction(k, 0);
   }
   auto* b = s.tables().block(name);
   Xform m = Xform::move(at) * Xform::rotate({}, e.rotation) * Xform::scale({}, e.sx, e.sy) * Xform::move(-b->base);
@@ -172,7 +174,7 @@ Task<> cmdAttdef(Session& s) {
   e.attribs = {{tag, d.kind == Reply::Text ? d.s : "", at.p, 0, 0}};
   e.block = p.kind == Reply::Text ? p.s : tag;
   e.height = h.kind == Reply::Number && h.n > 0 ? h.n : s.tables().textHeight;
-  e.rotation = r.kind == Reply::Number ? r.n : 0;
+  e.rotation = s.direction(r, 0);
   e.style = s.tables().textStyle;
   s.add(e);
 }

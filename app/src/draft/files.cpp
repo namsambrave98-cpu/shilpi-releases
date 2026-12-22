@@ -3,6 +3,7 @@
 
 #include "../file_dialog.hpp"
 
+#include <akriti/draft/display.hpp>
 #include <akriti/draft/file.hpp>
 
 #include <algorithm>
@@ -152,45 +153,155 @@ struct Paper { const char* n; double w, h; };
 const Paper kPapers[] = {{"A4", 297, 210}, {"A3", 420, 297}, {"A2", 594, 420}, {"A1", 841, 594}, {"A0", 1189, 841}, {"Letter", 279.4, 215.9}, {"Tabloid", 431.8, 279.4}, {"Arch D", 914.4, 609.6}};
 }  // namespace
 
-bool DraftUi::open(const std::string& path) {
-  for (std::size_t i = 0; i < docs_.size(); ++i) if (!docs_[i]->path.empty() && sameName(docs_[i]->path, path)) { cur_ = int(i); return true; }
+// Any drawing file into `db`. `copy`: keep the converter's private copy, and say where it is.
+bool DraftUi::readFile(const std::string& path, MemDb& db, std::string& notes, std::string* copy) {
   const std::string e = ending(path);
   std::optional<std::string> text;
-  fs::path copy;
-  std::string notes;
+  std::error_code ec;
   if (e == ".akd") text = slurp(u8(path));
   else {
     // The converter works on a private copy, which saving later uses to keep what Akriti does not show.
-    copy = scratch(e.c_str());
-    std::error_code ec;
-    if (!copyOver(u8(path), copy)) { print("Could not read " + path + "."); return false; }
-    fs::path out = scratch(".akd");
-    int r = convert({"read", copy, out});
-    if (r < 0) { print("The DWG part of Akriti (akriti-dwg) is missing next to the program."); return false; }
-    text = slurp(out);
+    const fs::path mine = scratch(e.c_str()), out = scratch(".akd");
+    if (!copyOver(u8(path), mine)) { notes = "The file could not be read."; return false; }
+    const int r = convert({"read", mine, out});
+    if (r == 0) text = slurp(out);
     if (auto n = slurp(remarksOf(out))) notes = *n;
+    if (r < 0) notes = "The DWG part of Akriti (akriti-dwg) is missing next to the program.";
     fs::remove(out, ec);
     fs::remove(remarksOf(out), ec);
-    if (r > 0) text.reset();
+    if (copy && text) *copy = str(mine);
+    else fs::remove(mine, ec);
   }
-  if (!text) { print("Could not open " + str(u8(path).filename()) + ". " + notes); return false; }
-  auto k = std::make_unique<Drawing>([this](const std::string& s) { print(s); });
+  while (!notes.empty() && (notes.back() == '\n' || notes.back() == '\r')) notes.pop_back();
   std::string why;
-  if (!readDrawing(*text, k->db, why)) { print("Could not open " + str(u8(path).filename()) + ". " + why); return false; }
+  if (!text) return false;
+  if (!readDrawing(*text, db, why)) { notes = why; return false; }
+  if (!why.empty()) notes += (notes.empty() ? "" : "\n") + why;
+  return true;
+}
+
+bool DraftUi::open(const std::string& path) {
+  for (std::size_t i = 0; i < docs_.size(); ++i) if (!docs_[i]->path.empty() && sameName(docs_[i]->path, path)) { cur_ = int(i); return true; }
+  auto k = std::make_unique<Drawing>([this](const std::string& s) { print(s); });
+  std::string notes;
+  if (!readFile(path, k->db, notes, &k->source)) { print("Could not open " + str(u8(path).filename()) + ". " + notes); return false; }
   k->name = str(u8(path).filename());
   k->path = path;
-  k->source = str(copy);
+  k->folder = str(u8(path).parent_path());
+  k->session.str["folder"] = k->folder;
+  loadXrefs(*k);
   k->saved = k->db.change();
   // An untouched first drawing gives way to the one opened.
   if (docs_.size() == 1 && docs_[0]->path.empty() && !docs_[0]->dirty()) docs_.clear();
   docs_.push_back(std::move(k));
   cur_ = int(docs_.size()) - 1;
   hot_.clear();
-  print("Opened " + d().name + ": " + std::to_string(d().db.size()) + " objects, " + std::to_string(d().db.tables().layers.size()) + " layers.");
-  if (!why.empty()) print(why);
-  while (!notes.empty() && (notes.back() == '\n' || notes.back() == '\r')) notes.pop_back();
+  auto many = [](std::size_t n, const char* what) { return std::to_string(n) + " " + what + (n == 1 ? "" : "s"); };
+  print("Opened " + d().name + ": " + many(d().db.size(), "object") + ", " + many(d().db.tables().layers.size(), "layer") + ".");
   if (!notes.empty()) print(notes);
   return true;
+}
+
+// ---- attached drawings and pictures -------------------------------------------------------------------------------------
+
+// Read the contents of attached drawings, and of those attached to them.
+bool DraftUi::fillXrefs(MemDb& db, const std::string& folder, std::vector<std::string> above, std::vector<std::string>& missing, const std::string& only) {
+  bool any = false;
+  std::vector<std::shared_ptr<const BlockDef>> all;
+  for (auto& [n, b] : db.tables().blocks) if (!b->path.empty() && !fromXref(b->name) && (only.empty() || sameName(only, b->name))) all.push_back(b);
+  for (auto& b : all) {
+    if (b->unloaded && only.empty()) continue;
+    if (above.size() > 1 && b->overlay) continue;            // an overlay is only seen in the drawing it was attached to
+    const std::string f = findFile(b->path, folder);
+    if (f.empty()) { missing.push_back(b->name + " (" + b->path + ")"); continue; }
+    if (above.size() > 12 || std::any_of(above.begin(), above.end(), [&](auto& q) { return sameName(q, f); })) continue;
+    MemDb q;
+    std::string notes;
+    if (!readFile(f, q, notes)) { missing.push_back(b->name + " (" + notes + ")"); continue; }
+    auto down = above;
+    down.push_back(f);
+    fillXrefs(q, str(u8(f).parent_path()), down, missing);
+    std::vector<Entity> es;
+    for (Id i : q.orderOf("")) es.push_back(*q.get(i));
+    Tables t = db.tables();
+    attachDrawing(t, b->name, q.tables(), es);
+    db.setTables(std::move(t));
+    any = true;
+  }
+  return any;
+}
+void DraftUi::loadXrefs(Drawing& k) {
+  std::vector<std::string> missing;
+  fillXrefs(k.db, k.folder, {k.path}, missing);
+  for (auto& m : missing) print("Attached drawing not found: " + m);
+}
+bool DraftUi::loadXref(Drawing& k, const std::string& block) {
+  std::vector<std::string> missing;
+  const bool clean = !k.dirty();
+  const bool ok = fillXrefs(k.db, k.folder, {k.path}, missing, block == "*" ? "" : block);
+  for (auto& m : missing) print("Attached drawing not found: " + m);
+  if (clean) k.saved = k.db.change();
+  return ok;
+}
+std::string DraftUi::written(const std::string& path) const {
+  if (d().folder.empty()) return path;
+  const fs::path rel = u8(path).lexically_normal().lexically_relative(u8(d().folder).lexically_normal());
+  if (rel.empty() || std::count(rel.begin(), rel.end(), fs::path("..")) > 3) return path;
+  return str(rel);
+}
+void DraftUi::attachXref(bool overlay) {
+  std::string p = openFileDialog("Attach a drawing", {{"Drawings", {"dwg", "dxf", "akd"}}});
+  if (p.empty()) return;
+  if (sameName(p, d().path)) { print("A drawing cannot be attached to itself."); return; }
+  std::string name = str(u8(p).stem());
+  std::replace(name.begin(), name.end(), '|', '_');
+  const std::string path = written(p);
+  if (auto* had = d().db.tables().block(name); had && !(sameName(had->path, path))) for (int n = 1;; ++n) if (std::string q = name + "-" + std::to_string(n); !d().db.tables().block(q)) { name = q; break; }
+  changeTables("Attach drawing", [&](Tables& t) {
+    BlockDef b;
+    b.name = name;
+    b.path = path;
+    b.overlay = overlay;
+    t.blocks[name] = std::make_shared<const BlockDef>(b);
+  });
+  if (!loadXref(d(), name)) { changeTables("Attach drawing", [&](Tables& t) { t.blocks.erase(name); }); return; }
+  print("Attached \"" + name + "\".");
+  ses().str["insname"] = name;
+  run("INSERT;");
+}
+void DraftUi::attachPicture() {
+  std::string p = openFileDialog("Put a picture in the drawing", {{"Pictures", {"png", "jpg", "jpeg", "bmp", "tga", "gif"}}});
+  if (p.empty()) return;
+  auto z = bitmapSize(p);
+  if (!z) { print("Cannot read " + str(u8(p).filename()) + "."); return; }
+  ses().str["imgfile"] = written(p);
+  ses().num["imgw"] = z->first;
+  ses().num["imgh"] = z->second;
+  run("-IMAGE");
+}
+// The drawing moves to another folder: what it points to beside itself must still be found.
+void DraftUi::setFolder(Drawing& k, const std::string& path) {
+  const std::string now = str(u8(path).parent_path());
+  if (now == k.folder) return;
+  auto moved = [&](std::string& f) {
+    if (u8(f).is_absolute() || k.folder.empty()) return false;
+    const std::string at = findFile(f, k.folder);
+    if (at.empty()) return false;
+    const fs::path rel = u8(at).lexically_normal().lexically_relative(u8(now).lexically_normal());
+    const std::string to = rel.empty() ? at : str(rel);
+    if (to == f) return false;
+    f = to;
+    return true;
+  };
+  Tables t = k.db.tables();
+  bool any = false;
+  for (auto& [n, b] : t.blocks) if (!b->path.empty()) { BlockDef q = *b; if (moved(q.path)) b = std::make_shared<const BlockDef>(q), any = true; }
+  std::vector<std::string> spaces{""};
+  for (auto& l : t.layouts) spaces.push_back(l.name);
+  for (auto& sp : spaces) for (Id i : std::vector<Id>(k.db.orderOf(sp))) if (k.db.get(i)->type == EType::Image) { Entity e = *k.db.get(i); if (moved(e.text)) k.db.set(i, e); }
+  if (any) k.db.setTables(std::move(t));
+  k.folder = now;
+  k.session.str["folder"] = now;
 }
 
 void DraftUi::openDialog() {
@@ -202,7 +313,8 @@ void DraftUi::openDialog() {
 
 bool DraftUi::saveTo(const std::string& path) {
   if (ses().busy()) ses().escape();
-  const std::string e = ending(path), text = writeDrawing(d().db, ending(path) != ".akd");
+  setFolder(d(), path);
+  const std::string e = ending(path), text = writeDrawing(d().db, ending(path) != ".akd", d().folder);
   std::error_code ec;
   if (e == ".akd") {
     if (!spill(u8(path), text)) { print("Could not write " + path + "."); return false; }
@@ -274,7 +386,7 @@ void DraftUi::writeBlock() {
     e.space.clear();
     if (e.type != EType::Viewport) q.add(e);
   }
-  const std::string e = ending(p), text = writeDrawing(q, e != ".akd");
+  const std::string e = ending(p), text = writeDrawing(q, e != ".akd", d().folder);
   bool good = false;
   if (e == ".akd") good = spill(u8(p), text);
   else {
@@ -326,7 +438,7 @@ static PlotJob jobOf(const MemDb& db, const std::string& space) {
 
 std::vector<PlotJob> DraftUi::plotJobs() const {
   auto& p = plotSet_;
-  const std::string& sp = d().db.space;
+  const std::string& sp = d().shown();
   std::vector<PlotJob> pages;
   if (!sp.empty()) {
     if (p.what == 3) for (auto& l : d().db.tables().layouts) { if (!d().db.orderOf(l.name).empty()) pages.push_back(jobOf(d().db, l.name)); }
@@ -335,7 +447,7 @@ std::vector<PlotJob> DraftUi::plotJobs() const {
   } else {
     PlotJob j;
     for (auto& q : kPapers) if (p.paper == q.n) j.width = p.landscape ? q.w : q.h, j.height = p.landscape ? q.h : q.w;
-    if (p.what == 0) { P2 h{double(areaSize_.x) / 2, double(areaSize_.y) / 2}; h = h * docs_[std::size_t(cur_)]->views[d().db.space].pixel; j.window = {docs_[std::size_t(cur_)]->views[d().db.space].center - h, docs_[std::size_t(cur_)]->views[d().db.space].center + h}; }
+    if (p.what == 0) { P2 h{double(areaSize_.x) / 2, double(areaSize_.y) / 2}; h = h * d().view().pixel; j.window = {d().view().center - h, d().view().center + h}; }
     if (p.what == 2) j.window = p.window;
     j.scale = p.fit ? 0 : 1 / std::max(1e-9, p.scale);
     j.centre = p.centre;
@@ -345,6 +457,7 @@ std::vector<PlotJob> DraftUi::plotJobs() const {
     j.colours = p.style == 1 ? "Monochrome" : p.style == 2 ? "Grey" : "Colour";
     pages.push_back(j);
   }
+  for (auto& j : pages) j.folder = d().folder;
   return pages;
 }
 
@@ -363,8 +476,8 @@ void DraftUi::plotWindow() {
   ImGui::SetNextWindowSize({880 * ui_, 480 * ui_}, ImGuiCond_Appearing);
   ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, {0.5f, 0.5f});
   if (ImGui::Begin("Plot", &plot_, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings)) {
-    if (ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows) && !ImGui::IsAnyItemActive() && ImGui::IsKeyPressed(ImGuiKey_Escape, false)) plot_ = false;
-    const bool model = d().db.space.empty();
+    if (!escapeTaken && ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows) && !ImGui::IsAnyItemActive() && ImGui::IsKeyPressed(ImGuiKey_Escape, false)) plot_ = false;
+    const bool model = d().shown().empty();
     ImGui::BeginChild("l", {280 * ui_, -36 * ui_});
     const float w = 150 * ui_;
     if (model) {
@@ -397,8 +510,8 @@ void DraftUi::plotWindow() {
       ImGui::SameLine();
       ImGui::RadioButton("Grey", &p.style, 2);
     } else {
-      ImGui::Text("Sheet: %s", d().db.space.c_str());
-      auto j = jobOf(d().db, d().db.space);
+      ImGui::Text("Sheet: %s", d().shown().c_str());
+      auto j = jobOf(d().db, d().shown());
       ImGui::Text("%.0f x %.0f mm, full size, %s", j.width, j.height, j.colours.c_str());
       if (ImGui::Button("Page setup...")) pagesetup_ = true;
       ImGui::Spacing();
@@ -425,7 +538,7 @@ void DraftUi::plotWindow() {
     ImGui::EndChild();
     static bool show = true;
     if (ImGui::Button("Save PDF...", {120 * ui_, 0})) {
-      std::string n = str(u8(d().name).stem()) + (model ? "" : "-" + d().db.space) + ".pdf";
+      std::string n = str(u8(d().name).stem()) + (model ? "" : "-" + d().shown()) + ".pdf";
       std::string f = saveFileDialog("Plot to PDF", {{"PDF", {"pdf"}}}, n);
       if (!f.empty()) { if (ending(f) != ".pdf") f += ".pdf"; if (plotPdf(f)) { if (show) openWithSystem(f); plot_ = false; } }
     }
@@ -462,19 +575,22 @@ void DraftUi::loadPrefs() {
   std::string k;
   double v;
   auto& p = prefs_;
+  bool newer = false;
   while (f >> k >> v) {
     if (k == "osnap") p.osnap = v != 0; else if (k == "ortho") p.ortho = v != 0; else if (k == "polar") p.polar = v != 0; else if (k == "otrack") p.otrack = v != 0; else if (k == "grid") p.grid = v != 0; else if (k == "snap") p.snap = v != 0;
-    else if (k == "dyn") p.dyn = v != 0; else if (k == "lwt") p.lwt = v != 0; else if (k == "qp") p.qp = v != 0; else if (k == "snapMask") p.snapMask = unsigned(v); else if (k == "polarStep") p.polarStep = std::clamp(v, 1.0, 90.0);
+    else if (k == "dyn") p.dyn = v != 0; else if (k == "lwt") p.lwt = v != 0; else if (k == "qp") p.qp = v != 0; else if (k == "snapMask") p.snapMask = unsigned(v); else if (k == "snapVersion") newer = true; else if (k == "polarStep") p.polarStep = std::clamp(v, 1.0, 90.0);
     else if (k == "gridStep") p.gridStep = v; else if (k == "snapStep") p.snapStep = v; else if (k == "background") p.background = int(v) & 0xFFFFFF; else if (k == "crosshair") p.crosshair = float(std::clamp(v, 2.0, 100.0));
     else if (k == "pickbox") p.pickbox = float(std::clamp(v, 2.0, 20.0)); else if (k == "aperture") p.aperture = float(std::clamp(v, 4.0, 30.0)); else if (k == "gripSize") p.gripSize = float(std::clamp(v, 3.0, 12.0));
     else if (k == "commandLines") p.commandLines = std::clamp(int(v), 1, 20); else if (k == "properties") p.properties = v != 0; else if (k == "ribbon") p.ribbon = v != 0; else if (k == "wheelReverse") p.wheelReverse = v != 0;
     else if (k == "rightClickEnter") p.rightClickEnter = v != 0; else if (k == "autosaveMinutes") p.autosaveMinutes = std::clamp(int(v), 0, 120);
   }
+  // Perpendicular was on by default once and pulled at every line it passed.
+  if (const unsigned d0 = DraftPrefs{}.snapMask; !newer && p.snapMask == (d0 | unsigned(SnapPerpendicular))) p.snapMask = d0;
 }
 void DraftUi::savePrefs() const {
   auto& p = prefs_;
   std::ostringstream o;
-  o << "osnap " << p.osnap << "\northo " << p.ortho << "\npolar " << p.polar << "\notrack " << p.otrack << "\ngrid " << p.grid << "\nsnap " << p.snap << "\ndyn " << p.dyn << "\nlwt " << p.lwt << "\nqp " << p.qp << "\nsnapMask " << p.snapMask
+  o << "snapVersion 2\nosnap " << p.osnap << "\northo " << p.ortho << "\npolar " << p.polar << "\notrack " << p.otrack << "\ngrid " << p.grid << "\nsnap " << p.snap << "\ndyn " << p.dyn << "\nlwt " << p.lwt << "\nqp " << p.qp << "\nsnapMask " << p.snapMask
     << "\npolarStep " << p.polarStep << "\ngridStep " << p.gridStep << "\nsnapStep " << p.snapStep << "\nbackground " << p.background << "\ncrosshair " << p.crosshair << "\npickbox " << p.pickbox << "\naperture " << p.aperture << "\ngripSize " << p.gripSize
     << "\ncommandLines " << p.commandLines << "\nproperties " << p.properties << "\nribbon " << p.ribbon << "\nwheelReverse " << p.wheelReverse << "\nrightClickEnter " << p.rightClickEnter << "\nautosaveMinutes " << p.autosaveMinutes << "\n";
   spill(ownFolder() / "draft-settings.txt", o.str());

@@ -1035,11 +1035,12 @@ Task<> arrayRect(Session& s, Ids ids) {
   if (dx <= 0) dx = 1;
   if (dy <= 0) dy = 1;
   int cols = 4, rows = 3;
-  double ang = 0;
+  double ang = 0;                                        // from the X of the UCS
+  const double base = s.tables().ucs.angle;
   Ents g = ghosts(s, ids);
   auto cells = [&] {
     std::vector<P2> o;
-    P2 u = polar({}, ang, 1), n = u.perp();
+    P2 u = polar({}, ang + base, 1), n = u.perp();
     for (int r = 0; r < rows; ++r) for (int c = 0; c < cols; ++c) if (r || c) o.push_back(u * (c * dx) + n * (r * dy));
     return o;
   };
@@ -1077,7 +1078,7 @@ Task<> arrayRect(Session& s, Ids ids) {
       if (n.kind == Reply::Number) dy = n.n;
     } else if (r.key("Angle")) {
       Reply n = co_await s.askAngle("Specify angle of array", {}, {}, s.ang(ang));
-      if (n.kind == Reply::Number) ang = n.n;
+      ang = s.direction(n, ang) - base;
     }
   }
   if (double(cols) * rows * double(ids.size()) > 200000) throw Fail("That would make more than 200,000 objects. Use fewer rows or columns.");

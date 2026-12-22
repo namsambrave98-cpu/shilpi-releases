@@ -430,9 +430,10 @@ Task<> cmdArc(Session& s) {
 // ---- RECTANG
 Task<> cmdRectang(Session& s) {
   double c1 = s.remembered("rectcha1", 0), c2 = s.remembered("rectcha2", 0), fr = s.remembered("rectfil", 0), w = s.remembered("rectwid", 0), rot = s.remembered("rectrot", 0);
+  const double base = s.tables().ucs.angle;
   auto make = [&](P2 a, P2 c, double g) {
     // Corners along the turned axes.
-    P2 u = polar({}, g, 1), n = u.perp(), d = c - a;
+    P2 u = polar({}, g + base, 1), n = u.perp(), d = c - a;
     double x = d.dot(u), y = d.dot(n);
     Entity e = makePolyline({a, a + u * x, a + u * x + n * y, a + n * y}, true);
     if (fr > 0) e = filletPolyline(e, fr);
@@ -467,15 +468,15 @@ Task<> cmdRectang(Session& s) {
     r = co_await s.askPoint("Specify other corner point", {"Area", "Dimensions", "Rotation"}, a, [&, a](P2 c, Ents& out) { out.push_back(make(a, c, rot)); });
     if (r.kind == Reply::Enter) co_return;
     if (r.kind == Reply::Point) {
-      P2 u = polar({}, rot, 1), d = r.p - a;
+      P2 u = polar({}, rot + base, 1), d = r.p - a;
       if (std::fabs(d.dot(u)) < 1e-12 || std::fabs(d.dot(u.perp())) < 1e-12) { s.print("The rectangle would have no area."); continue; }
       s.add(make(a, r.p, rot));
       co_return;
     }
-    P2 u = polar({}, rot, 1), n = u.perp();
+    P2 u = polar({}, rot + base, 1), n = u.perp();
     if (r.key("Rotation")) {
       Reply x = co_await s.askAngle("Specify rotation angle", {}, a, s.ang(rot));
-      if (x.kind == Reply::Number) rot = x.n, s.num["rectrot"] = rot;
+      rot = s.direction(x, rot) - base, s.num["rectrot"] = rot;
     } else if (r.key("Dimensions")) {
       Reply x = co_await s.askDistance("Specify length for rectangles", {}, {}, s.len(s.remembered("rectlen", 10)));
       double L = x.kind == Reply::Number ? x.n : s.remembered("rectlen", 10);
@@ -543,7 +544,7 @@ Task<> cmdPolygon(Session& s) {
   if (r.kind != Reply::Number || r.n <= 0) co_return;
   // A typed radius sits flat on its base.
   P2 v = r.p;
-  if (!r.clicked) v = polar(c, in ? -kPi / 2 + (n % 2 ? kPi : kPi / n) : -kPi / 2, r.n);
+  if (!r.clicked) v = polar(c, s.tables().ucs.angle + (in ? -kPi / 2 + (n % 2 ? kPi : kPi / n) : -kPi / 2), r.n);
   s.add(polygon(c, v, n, in));
 }
 
@@ -667,11 +668,11 @@ Entity xline(P2 a, P2 b) {
 Task<> cmdXline(Session& s) {
   Reply r = co_await s.askPoint("Specify a point", {"Hor", "Ver", "Ang", "Bisect", "Offset"});
   std::optional<double> fixed;
-  if (r.key("Hor")) fixed = 0;
-  else if (r.key("Ver")) fixed = kPi / 2;
+  if (r.key("Hor")) fixed = s.tables().ucs.angle;
+  else if (r.key("Ver")) fixed = s.tables().ucs.angle + kPi / 2;
   else if (r.key("Ang")) {
     Reply a = co_await s.askAngle("Enter angle of xline", {}, {}, "0");
-    fixed = a.kind == Reply::Number ? a.n : 0;
+    fixed = s.direction(a, 0);
   } else if (r.key("Bisect")) {
     Reply v = co_await s.askPoint("Specify angle vertex point");
     if (v.kind != Reply::Point) co_return;
@@ -848,7 +849,9 @@ Task<> cmdWipeout(Session& s) {
 }
 
 // ---- HATCH
-Task<> cmdHatch(Session& s) {
+Task<> fill(Session& s, bool fade) {
+  s.str["hpkind"] = fade ? "gradient" : "pattern";        // the hatch window can change it on the way
+  if (!s.str.count("hpgrad")) s.str["hpgrad"] = Gradient{}.text();
   auto get = [&](const char* k, const char* d) { auto i = s.str.find(k); return i == s.str.end() ? std::string(d) : i->second; };
   std::string pat = get("hpname", "ANSI31");
   double scale = s.remembered("hpscale", 1), angle = s.remembered("hpang", 0);
@@ -857,7 +860,11 @@ Task<> cmdHatch(Session& s) {
     Entity h;
     h.type = EType::Hatch;
     h.loops = loops;
-    setPattern(h, pat, scale, angle, s.tables().metric);
+    if (s.str["hpkind"] == "gradient") {
+      setPattern(h, "SOLID", 1, 0, s.tables().metric);
+      h.block = s.str["hpgrad"];
+      h.patternAngle = angle;
+    } else setPattern(h, pat, scale, angle, s.tables().metric);
     return h;
   };
   auto sane = [&](const Entity& h) {
@@ -867,6 +874,14 @@ Task<> cmdHatch(Session& s) {
     }
     return true;
   };
+  // Behind everything, so the outline and what lies inside stay in sight.
+  auto lay = [&](const Entity& h) {
+    const Id id = s.add(h);
+    auto order = s.db.order();
+    std::erase(order, id);
+    order.insert(order.begin(), id);
+    s.db.setOrder(order);
+  };
   for (;;) {
     Reply r = co_await s.askPoint("Pick internal point", {"Select objects", "Properties", "Undo"});
     // The hatch window may have changed them in the meantime.
@@ -874,6 +889,30 @@ Task<> cmdHatch(Session& s) {
     if (r.kind == Reply::Enter) co_return;
     if (r.key("Undo")) {
       if (!s.created.empty()) s.db.erase(s.created.back()), s.created.pop_back();
+      continue;
+    }
+    if (r.key("Properties") && s.str["hpkind"] == "gradient") {
+      Entity now;
+      now.type = EType::Hatch;
+      now.block = s.str["hpgrad"];
+      Gradient g = gradient(now).value_or(Gradient{});
+      Strs names{"Linear", "Cylinder", "Spherical", "Hemispherical", "CUrved", "INvcylinder", "invSpherical"};
+      Reply k = co_await s.askKey("Enter the kind of gradient", names, "Linear");
+      g.name = k.s;
+      std::transform(g.name.begin(), g.name.end(), g.name.begin(), [](unsigned char c) { return char(std::toupper(c)); });
+      for (int i = 0; i < 2; ++i) {
+        std::uint32_t& c = i ? g.to : g.from;
+        const std::string def = std::to_string(c >> 16 & 255) + "," + std::to_string(c >> 8 & 255) + "," + std::to_string(c & 255);
+        Reply n = co_await s.askText(i ? "Enter second colour" : "Enter first colour", def);
+        int ix = 7;
+        std::optional<std::uint32_t> rgb;
+        if (n.kind != Reply::Text) continue;
+        if (!parseColor(n.s, ix, rgb) || (!rgb && (ix < 1 || ix > 255))) { s.print("That is not a colour."); continue; }
+        c = rgb ? *rgb : indexColor(ix);
+      }
+      Reply a = co_await s.askAngle("Specify an angle for the gradient", {}, {}, s.ang(angle));
+      if (a.kind == Reply::Number) s.num["hpang"] = a.n;
+      s.str["hpgrad"] = g.text();
       continue;
     }
     if (r.key("Properties")) {
@@ -900,17 +939,20 @@ Task<> cmdHatch(Session& s) {
       auto loops = loopsFrom(cs);
       if (loops.empty()) { s.print("Those objects do not enclose an area."); continue; }
       Entity h = view(loops);
-      if (sane(h)) s.add(h);
+      if (sane(h)) lay(h);
       continue;
     }
     if (r.kind == Reply::Point) {
       auto loops = boundaryAround(s.db, r.p);
       if (!loops) { s.print("Valid hatch boundary not found."); continue; }
       Entity h = view(*loops);
-      if (sane(h)) s.add(h);
+      if (sane(h)) lay(h);
     }
   }
 }
+
+Task<> cmdHatch(Session& s) { co_await fill(s, false); }
+Task<> cmdGradient(Session& s) { co_await fill(s, true); }
 
 Task<> cmdBoundary(Session& s) {
   for (;;) {
@@ -997,6 +1039,7 @@ void registerDraw(Commands& c) {
   add("SOLID", {"SO"}, "Filled triangle or four-sided area", cmdSolid);
   add("WIPEOUT", {}, "Blank area that hides what is behind it", cmdWipeout);
   add("HATCH", {"H", "BH", "BHATCH"}, "Fill an enclosed area with a pattern", cmdHatch);
+  add("GRADIENT", {"GD"}, "Fill an enclosed area with colours that run into each other", cmdGradient);
   add("BOUNDARY", {"BO"}, "Polyline around an enclosed area", cmdBoundary);
   add("DIVIDE", {"DIV"}, "Points or blocks at equal parts of an object", cmdDivide);
   add("MEASURE", {"ME"}, "Points or blocks at a set spacing along an object", cmdMeasure);

@@ -18,16 +18,22 @@ struct Batch {
   std::uint32_t count = 0;
   std::uint64_t version = 0;    // changes with every upload
   draft::P2 origin;
+  // Pictures among the pieces: corners and places in the picture, four numbers a corner.
+  struct Sheet { std::string file; std::uint32_t first = 0, count = 0, after = 0; };
+  std::vector<Sheet> pictures;
+  WGPUBuffer corners = nullptr;
+  std::uint64_t cornerCapacity = 0;
   Batch() = default;
   Batch(const Batch&) = delete;
   Batch& operator=(const Batch&) = delete;
-  ~Batch() { if (buffer) wgpuBufferRelease(buffer); }
+  ~Batch() { if (buffer) wgpuBufferRelease(buffer); if (corners) wgpuBufferRelease(corners); }
 };
 
 // Where a drawing appears: the drawing point at the middle of a pixel box, and the scale.
 struct Placement {
   draft::P2 center;             // drawing units
   double pixel = 1;             // drawing units per pixel
+  double angle = 0;             // this direction of the drawing points to the right
   float x = 0, y = 0;           // that point on the picture, pixels from the top left
   int cx = 0, cy = 0, cw = 0, ch = 0;   // only draw inside this box; cw 0 = everywhere
   bool operator==(const Placement&) const = default;
@@ -47,16 +53,22 @@ class Canvas {
   Canvas(const Canvas&) = delete;
   Canvas& operator=(const Canvas&) = delete;
 
-  void upload(Batch& b, const std::vector<draft::Piece>& p, draft::P2 origin);
+  void upload(Batch& b, const std::vector<draft::Piece>& p, draft::P2 origin, const std::vector<draft::Picture>& pictures = {}, const std::string& folder = "");
+  void forgetPictures();                                // read the files again next time
   void begin(int w, int h, std::uint32_t background);   // 0xRRGGBB
   void draw(const Batch& b, const Placement& at, const Ink& ink = {});
   void end();
   WGPUTextureView view() const { return resolveView_; }
 
  private:
+  struct Tex { WGPUTexture texture = nullptr; WGPUBindGroup group = nullptr; };
+  const Tex& texture(const std::string& file);
   void resize(int w, int h);
   render::Gpu& gpu_;
-  WGPURenderPipeline pipe_ = nullptr;
+  WGPURenderPipeline pipe_ = nullptr, picPipe_ = nullptr;
+  WGPUBindGroupLayout picLayout_ = nullptr;
+  WGPUSampler sampler_ = nullptr;
+  std::unordered_map<std::string, Tex> textures_;
   WGPUBindGroupLayout layout_ = nullptr;
   WGPUBindGroup group_ = nullptr;
   WGPUBuffer uniforms_ = nullptr;
@@ -80,6 +92,7 @@ class Scene {
     bool lineweights = false;
     double pixelsPerMm = 3.8;
     double ltscale = 1;
+    std::string folder;                // where the drawing is, to find its pictures
     std::vector<std::string> frozen;   // layers off in this view
     bool plotting = false;             // as on paper: no viewport frames, nothing from layers that do not plot
     bool operator==(const Settings&) const = default;
@@ -92,7 +105,7 @@ class Scene {
   std::size_t pieces() const { return batch_.count; }
 
  private:
-  struct Kept { std::uint64_t rev = 0; std::vector<draft::Piece> p; };
+  struct Kept { std::uint64_t rev = 0; std::vector<draft::Piece> p; std::vector<draft::Picture> pictures; };
   std::unordered_map<draft::Id, Kept> cache_;
   draft::DisplayOptions opt_;
   draft::Box2 region_;          // everything inside is in the buffer

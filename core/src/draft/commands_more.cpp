@@ -1,4 +1,4 @@
-// Handy extras: walls drawn as double lines, numbering, break lines, hatch editing, a calculator.
+// Handy extras: numbering, break lines, hatch editing, a calculator.
 #include <akriti/draft/engine.hpp>
 #include <akriti/draft/geom2d.hpp>
 #include <akriti/draft/hatch.hpp>
@@ -16,60 +16,6 @@ CommandFn ask(const char* what, const char* arg = "") {
     s.ui({what, arg, {}});
     co_return;
   };
-}
-
-// ---- MLINE: two parallel polylines ----
-Ents doubled(const std::vector<P2>& path, bool closed, double width, int just) {
-  Ents out;
-  if (path.size() < 2 || width <= 0) return out;
-  // Offsets to the left of the way it was drawn. Top: the picked line is the upper one when drawn to the right.
-  double a = just == 0 ? 0 : just == 1 ? width / 2 : width, b = a - width;
-  const std::size_t n = path.size(), segs = closed ? n : n - 1;
-  for (double d : {a, b}) {
-    std::vector<P2> q;
-    for (std::size_t i = 0; i < n; ++i) {
-      const bool in = closed || i > 0, on = closed || i < segs;
-      P2 u = in ? (path[i] - path[(i + n - 1) % n]).unit() : P2{}, w = on ? (path[(i + 1) % n] - path[i]).unit() : P2{};
-      if (!in) u = w;
-      if (!on) w = u;
-      P2 m = u.perp() + w.perp();
-      double k = m.dot(m) / 2;
-      q.push_back(path[i] + (k > 0.05 ? m / k : u.perp()) * d);
-    }
-    out.push_back(makePolyline(q, closed));
-  }
-  return out;
-}
-Task<> cmdMline(Session& s) {
-  static const char* names[] = {"Top", "Zero", "Bottom"};
-  int just = int(s.remembered("mljust", 1));
-  double width = s.remembered("mlscale", s.tables().metric ? 150 : 6);
-  std::vector<P2> pts;
-  bool closed = false;
-  s.print(std::string("Current settings: Justification = ") + names[just] + ", Width = " + s.len(width));
-  for (;;) {
-    Preview pv = pts.empty() ? Preview{} : Preview([=](P2 c, Ents& out) { auto p = pts; if (dist(c, p.back()) > 0) p.push_back(c); for (auto& e : doubled(p, false, width, just)) out.push_back(e); });
-    Strs keys = pts.empty() ? Strs{"Justification", "Scale"} : pts.size() > 2 ? Strs{"Close", "Undo"} : Strs{"Undo"};
-    std::optional<P2> base;
-    if (!pts.empty()) base = pts.back();
-    Reply r = co_await s.askPoint(pts.empty() ? "Specify start point" : "Specify next point", keys, base, pv);
-    if (r.kind == Reply::Point) { if (pts.empty() || dist(pts.back(), r.p) > 1e-12) pts.push_back(r.p); continue; }
-    if (r.key("Justification")) {
-      Reply k = co_await s.askKey("Enter justification type", {"Top", "Zero", "Bottom"}, names[just]);
-      for (int i = 0; i < 3; ++i) if (k.key(names[i])) just = i;
-      s.num["mljust"] = just;
-      continue;
-    }
-    if (r.key("Scale")) {
-      Reply k = co_await s.askDistance("Enter the width between the lines", {}, {}, s.len(width));
-      if (k.kind == Reply::Number && k.n > 0) s.num["mlscale"] = width = k.n;
-      continue;
-    }
-    if (r.key("Undo")) { if (!pts.empty()) pts.pop_back(); continue; }
-    if (r.key("Close")) closed = true;
-    break;
-  }
-  for (auto& e : doubled(pts, closed, width, just)) s.add(e);
 }
 
 // ---- BREAKLINE: a long line with the zigzag that says "it goes on" ----
@@ -164,7 +110,7 @@ Task<> cmdAddselected(Session& s) {
     case EType::MText: cmd = "MTEXT"; t.textStyle = e.style; t.textHeight = e.height; break;
     case EType::Hatch: cmd = "HATCH"; s.str["hpname"] = e.pattern; s.num["hpscale"] = e.patternScale; s.num["hpang"] = e.patternAngle; break;
     case EType::Insert: cmd = "INSERT"; s.str["insname"] = e.block; break;
-    case EType::Dimension: cmd = e.dim == "Aligned" ? "DIMALIGNED" : e.dim == "Radius" ? "DIMRADIUS" : e.dim == "Diameter" ? "DIMDIAMETER" : e.dim == "Angular" ? "DIMANGULAR" : e.dim == "Ordinate" ? "DIMORDINATE" : "DIMLINEAR"; t.dimStyle = e.style; break;
+    case EType::Dimension: cmd = e.dim == "Aligned" ? "DIMALIGNED" : e.dim == "Radius" ? "DIMRADIUS" : e.dim == "Jogged" ? "DIMJOGGED" : e.dim == "Diameter" ? "DIMDIAMETER" : e.dim == "Angular" ? "DIMANGULAR" : e.dim == "Ordinate" ? "DIMORDINATE" : "DIMLINEAR"; t.dimStyle = e.style; break;
     case EType::Leader: cmd = "MLEADER"; break;
     default: break;
   }
@@ -260,7 +206,6 @@ Task<> cmdWblock(Session& s) {
 }  // namespace
 
 void registerMore(Commands& c) {
-  c.add({"MLINE", {"ML"}, "Draw", "Two parallel lines, for walls", cmdMline, true, false});
   c.add({"BREAKLINE", {}, "Draw", "A line with a break symbol", cmdBreakline, true, false});
   c.add({"TCOUNT", {}, "Annotate", "Number texts in order", cmdTcount, true, true});
   c.add({"HATCHEDIT", {"HE", "-HATCHEDIT"}, "Modify", "Change a hatch's pattern, scale and angle", cmdHatchedit, true, true});

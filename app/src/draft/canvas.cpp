@@ -17,18 +17,23 @@ struct Uniform {
   float shift[2], scale, extra;
   float size[2], dash, tint;
   float color[4];
+  float turn[2], spare[2];
 };
 
 const char* kShader = R"(
-struct U { shift : vec2f, scale : f32, extra : f32, size : vec2f, dash : f32, tint : f32, color : vec4f };
+struct U { shift : vec2f, scale : f32, extra : f32, size : vec2f, dash : f32, tint : f32, color : vec4f, turn : vec2f, spare : vec2f };
 @group(0) @binding(0) var<uniform> u : U;
 struct V { @builtin(position) pos : vec4f, @location(0) color : vec4f, @location(1) side : vec3f };
 
+fn place(p : vec2f) -> vec2f {
+  let q = vec2f(u.turn.x * p.x + u.turn.y * p.y, u.turn.x * p.y - u.turn.y * p.x);
+  return vec2f(q.x, -q.y) * u.scale + u.shift;
+}
 @vertex fn vs(@builtin(vertex_index) i : u32, @location(0) a : vec4f, @location(1) b : vec4f, @location(2) color : vec4f, @location(3) width : f32) -> V {
   var o : V;
   o.color = select(color, vec4f(u.color.rgb, u.color.a * color.a), u.tint > 0.5);
-  let p0 = vec2f(a.x, -a.y) * u.scale + u.shift;
-  let p1 = vec2f(a.z, -a.w) * u.scale + u.shift;
+  let p0 = place(a.xy);
+  let p1 = place(a.zw);
   var q : vec2f;
   if (width > 0.0) {
     let hw = (max(width, 1.0) + u.extra) * 0.5 + 0.5;
@@ -42,8 +47,8 @@ struct V { @builtin(position) pos : vec4f, @location(0) color : vec4f, @location
     q = mix(p0 - d * cap * 0.5, p1 + d * cap * 0.5, end) + n * across * hw;
     o.side = vec3f(across * hw, hw, mix(0.0, l, end));
   } else {
-    let p2 = vec2f(b.x, -b.y) * u.scale + u.shift;
-    let p3 = vec2f(b.z, -b.w) * u.scale + u.shift;
+    let p2 = place(b.xy);
+    let p3 = place(b.zw);
     let k = array<vec2f, 6>(p0, p1, p2, p0, p2, p3);
     q = k[i];
     o.side = vec3f(0.0, 9.0, 0.0);
@@ -56,6 +61,19 @@ struct V { @builtin(position) pos : vec4f, @location(0) color : vec4f, @location
   if (u.dash > 0.5 && v.side.y < 9.0 && fract(v.side.z / 9.0) > 0.6) { discard; }
   return vec4f(v.color.rgb, v.color.a * cover);
 }
+
+// Pictures
+@group(1) @binding(0) var pic : texture_2d<f32>;
+@group(1) @binding(1) var smp : sampler;
+struct P { @builtin(position) pos : vec4f, @location(0) uv : vec2f };
+@vertex fn pvs(@location(0) p : vec4f) -> P {
+  let q = place(p.xy);
+  var o : P;
+  o.pos = vec4f(q.x / u.size.x * 2.0 - 1.0, 1.0 - q.y / u.size.y * 2.0, 0.0, 1.0);
+  o.uv = p.zw;
+  return o;
+}
+@fragment fn pfs(v : P) -> @location(0) vec4f { return textureSample(pic, smp, v.uv); }
 )";
 }  // namespace
 
@@ -131,10 +149,118 @@ Canvas::Canvas(render::Gpu& g) : gpu_(g) {
   pd.fragment = &fs;
   pipe_ = wgpuDeviceCreateRenderPipeline(d, &pd);
   wgpuPipelineLayoutRelease(pll);
+
+  // Pictures: the same uniforms, and one texture at a time.
+  WGPUBindGroupLayoutEntry pe[2];
+  for (auto& e : pe) e = WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT, e.visibility = WGPUShaderStage_Fragment;
+  pe[0].binding = 0;
+  pe[0].texture.sampleType = WGPUTextureSampleType_Float;
+  pe[0].texture.viewDimension = WGPUTextureViewDimension_2D;
+  pe[1].binding = 1;
+  pe[1].sampler.type = WGPUSamplerBindingType_Filtering;
+  ld.entryCount = 2;
+  ld.entries = pe;
+  picLayout_ = wgpuDeviceCreateBindGroupLayout(d, &ld);
+  const WGPUBindGroupLayout both[2] = {layout_, picLayout_};
+  pl.bindGroupLayoutCount = 2;
+  pl.bindGroupLayouts = both;
+  pll = wgpuDeviceCreatePipelineLayout(d, &pl);
+  WGPUVertexAttribute pa = WGPU_VERTEX_ATTRIBUTE_INIT;
+  pa.format = WGPUVertexFormat_Float32x4;
+  WGPUVertexBufferLayout pb = WGPU_VERTEX_BUFFER_LAYOUT_INIT;
+  pb.arrayStride = 16;
+  pb.stepMode = WGPUVertexStepMode_Vertex;
+  pb.attributeCount = 1;
+  pb.attributes = &pa;
+  fs.entryPoint = render::sv("pfs");
+  pd.layout = pll;
+  pd.vertex.entryPoint = render::sv("pvs");
+  pd.vertex.buffers = &pb;
+  picPipe_ = wgpuDeviceCreateRenderPipeline(d, &pd);
+  wgpuPipelineLayoutRelease(pll);
   wgpuShaderModuleRelease(sm);
+  WGPUSamplerDescriptor sd = WGPU_SAMPLER_DESCRIPTOR_INIT;
+  sd.magFilter = WGPUFilterMode_Linear;
+  sd.minFilter = WGPUFilterMode_Linear;
+  sd.mipmapFilter = WGPUMipmapFilterMode_Linear;
+  sampler_ = wgpuDeviceCreateSampler(d, &sd);
+}
+
+void Canvas::forgetPictures() {
+  for (auto& [n, t] : textures_) {
+    if (t.group) wgpuBindGroupRelease(t.group);
+    if (t.texture) wgpuTextureRelease(t.texture);
+  }
+  textures_.clear();
+  fresh_ = true;
+}
+
+const Canvas::Tex& Canvas::texture(const std::string& file) {
+  auto [it, fresh] = textures_.try_emplace(file);
+  if (!fresh) return it->second;
+  auto b = loadBitmap(file);
+  if (!b || b->w < 1 || b->h < 1) return it->second;
+  // Half the size, again and again: for looking from far away, and for pictures larger than the graphics card takes.
+  auto half = [](const Bitmap& q) {
+    Bitmap o;
+    o.w = std::max(1, q.w / 2);
+    o.h = std::max(1, q.h / 2);
+    o.rgba.resize(std::size_t(o.w) * std::size_t(o.h) * 4);
+    for (int y = 0; y < o.h; ++y) for (int x = 0; x < o.w; ++x) {
+      int sum[4] = {0, 0, 0, 0};
+      for (int k = 0; k < 4; ++k) {
+        const int sx = std::min(2 * x + (k & 1), q.w - 1), sy = std::min(2 * y + (k >> 1), q.h - 1);
+        const auto* p = &q.rgba[(std::size_t(sy) * std::size_t(q.w) + std::size_t(sx)) * 4];
+        for (int c = 0; c < 4; ++c) sum[c] += p[c];
+      }
+      auto* p = &o.rgba[(std::size_t(y) * std::size_t(o.w) + std::size_t(x)) * 4];
+      for (int c = 0; c < 4; ++c) p[c] = std::uint8_t((sum[c] + 2) / 4);
+    }
+    return o;
+  };
+  while (b->w > 8192 || b->h > 8192) *b = half(*b);
+  std::uint32_t levels = 1;
+  for (int m = std::max(b->w, b->h); m > 1; m /= 2) ++levels;
+  WGPUTextureDescriptor td = WGPU_TEXTURE_DESCRIPTOR_INIT;
+  td.size = {std::uint32_t(b->w), std::uint32_t(b->h), 1};
+  td.format = WGPUTextureFormat_RGBA8Unorm;
+  td.usage = WGPUTextureUsage_TextureBinding | WGPUTextureUsage_CopyDst;
+  td.mipLevelCount = levels;
+  Tex& t = it->second;
+  t.texture = wgpuDeviceCreateTexture(gpu_.device(), &td);
+  Bitmap now = std::move(*b);
+  for (std::uint32_t l = 0; l < levels; ++l) {
+    if (l) now = half(now);
+    WGPUTexelCopyTextureInfo to = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT;
+    to.texture = t.texture;
+    to.mipLevel = l;
+    WGPUTexelCopyBufferLayout lay = WGPU_TEXEL_COPY_BUFFER_LAYOUT_INIT;
+    lay.bytesPerRow = std::uint32_t(now.w) * 4;
+    lay.rowsPerImage = std::uint32_t(now.h);
+    WGPUExtent3D ex{std::uint32_t(now.w), std::uint32_t(now.h), 1};
+    wgpuQueueWriteTexture(gpu_.queue(), &to, now.rgba.data(), now.rgba.size(), &lay, &ex);
+  }
+  WGPUTextureView v = wgpuTextureCreateView(t.texture, nullptr);
+  WGPUBindGroupEntry ge[2];
+  for (auto& e : ge) e = WGPU_BIND_GROUP_ENTRY_INIT;
+  ge[0].binding = 0;
+  ge[0].textureView = v;
+  ge[1].binding = 1;
+  ge[1].sampler = sampler_;
+  WGPUBindGroupDescriptor gd = WGPU_BIND_GROUP_DESCRIPTOR_INIT;
+  gd.layout = picLayout_;
+  gd.entryCount = 2;
+  gd.entries = ge;
+  t.group = wgpuDeviceCreateBindGroup(gpu_.device(), &gd);
+  wgpuTextureViewRelease(v);
+  return t;
 }
 
 Canvas::~Canvas() {
+  forgetPictures();
+  if (sampler_) wgpuSamplerRelease(sampler_);
+  if (picPipe_) wgpuRenderPipelineRelease(picPipe_);
+  if (picLayout_) wgpuBindGroupLayoutRelease(picLayout_);
   if (colorView_) wgpuTextureViewRelease(colorView_);
   if (resolveView_) wgpuTextureViewRelease(resolveView_);
   if (color_) wgpuTextureRelease(color_);
@@ -165,10 +291,36 @@ void Canvas::resize(int w, int h) {
   resolveView_ = wgpuTextureCreateView(resolve_, nullptr);
 }
 
-void Canvas::upload(Batch& b, const std::vector<Piece>& p, P2 origin) {
+void Canvas::upload(Batch& b, const std::vector<Piece>& p, P2 origin, const std::vector<Picture>& pictures, const std::string& folder) {
   b.version = ++versions_;
   b.count = std::uint32_t(p.size());
   b.origin = origin;
+  b.pictures.clear();
+  std::vector<float> q;
+  for (auto& k : pictures) {
+    const std::string f = findFile(k.file, folder);
+    if (f.empty() || !texture(f).group) continue;
+    Batch::Sheet sh{f, std::uint32_t(q.size() / 4), 0, std::uint32_t(k.after)};
+    for (std::size_t i = 0; i < k.at.size() && i < k.uv.size(); ++i)
+      for (int c : {0, 1, 2, 0, 2, 3}) {
+        const P2 a = k.at[i][std::size_t(c)], u = k.uv[i][std::size_t(c)];
+        q.insert(q.end(), {float(a.x), float(a.y), float(u.x), float(u.y)});
+      }
+    sh.count = std::uint32_t(q.size() / 4) - sh.first;
+    if (sh.count) b.pictures.push_back(sh);
+  }
+  if (!q.empty()) {
+    const std::uint64_t bytes = q.size() * sizeof(float);
+    if (bytes > b.cornerCapacity) {
+      if (b.corners) wgpuBufferRelease(b.corners);
+      b.cornerCapacity = bytes;
+      WGPUBufferDescriptor bd = WGPU_BUFFER_DESCRIPTOR_INIT;
+      bd.size = bytes;
+      bd.usage = WGPUBufferUsage_Vertex | WGPUBufferUsage_CopyDst;
+      b.corners = wgpuDeviceCreateBuffer(gpu_.device(), &bd);
+    }
+    wgpuQueueWriteBuffer(gpu_.queue(), b.corners, 0, q.data(), bytes);
+  }
   if (p.empty()) return;
   const std::uint64_t bytes = p.size() * sizeof(Piece);
   if (bytes > b.capacity) {
@@ -188,7 +340,7 @@ void Canvas::begin(int w, int h, std::uint32_t bg) {
   background_ = bg;
 }
 void Canvas::draw(const Batch& b, const Placement& at, const Ink& ink) {
-  if (b.count && calls_.size() < kSlots) calls_.push_back({&b, b.version, at, ink});
+  if ((b.count || !b.pictures.empty()) && calls_.size() < kSlots) calls_.push_back({&b, b.version, at, ink});
 }
 
 void Canvas::end() {
@@ -208,31 +360,51 @@ void Canvas::end() {
   rp.colorAttachments = &ca;
   WGPUCommandEncoder enc = wgpuDeviceCreateCommandEncoder(gpu_.device(), nullptr);
   WGPURenderPassEncoder pass = wgpuCommandEncoderBeginRenderPass(enc, &rp);
-  wgpuRenderPassEncoderSetPipeline(pass, pipe_);
   std::uint32_t slot = 0;
   for (auto& c : calls_) {
     const Batch& b = *c.b;
     const Placement& at = c.at;
     Uniform u{};
     u.scale = float(1 / at.pixel);
-    u.shift[0] = float(at.x + (b.origin.x - at.center.x) / at.pixel);
-    u.shift[1] = float(at.y - (b.origin.y - at.center.y) / at.pixel);
+    const double cs = std::cos(at.angle), sn = std::sin(at.angle);
+    const P2 off = b.origin - at.center;
+    u.shift[0] = float(at.x + (cs * off.x + sn * off.y) / at.pixel);
+    u.shift[1] = float(at.y - (cs * off.y - sn * off.x) / at.pixel);
+    u.turn[0] = float(cs);
+    u.turn[1] = float(sn);
     u.size[0] = float(w_);
     u.size[1] = float(h_);
     u.extra = c.ink.extra;
     u.dash = c.ink.dash ? 1.f : 0.f;
     u.tint = c.ink.tint ? 1.f : 0.f;
     for (int i = 0; i < 4; ++i) u.color[i] = float(c.ink.color >> (8 * i) & 255) / 255.f;
-    const std::uint32_t off = slot++ * kStride;
-    wgpuQueueWriteBuffer(gpu_.queue(), uniforms_, off, &u, sizeof u);
+    const std::uint32_t slotAt = slot++ * kStride;
+    wgpuQueueWriteBuffer(gpu_.queue(), uniforms_, slotAt, &u, sizeof u);
     if (at.cw > 0) {
       int x0 = std::clamp(at.cx, 0, w_), y0 = std::clamp(at.cy, 0, h_), x1 = std::clamp(at.cx + at.cw, 0, w_), y1 = std::clamp(at.cy + at.ch, 0, h_);
       if (x1 <= x0 || y1 <= y0) continue;
       wgpuRenderPassEncoderSetScissorRect(pass, std::uint32_t(x0), std::uint32_t(y0), std::uint32_t(x1 - x0), std::uint32_t(y1 - y0));
     } else wgpuRenderPassEncoderSetScissorRect(pass, 0, 0, std::uint32_t(w_), std::uint32_t(h_));
-    wgpuRenderPassEncoderSetBindGroup(pass, 0, group_, 1, &off);
-    wgpuRenderPassEncoderSetVertexBuffer(pass, 0, b.buffer, 0, std::uint64_t(b.count) * sizeof(Piece));
-    wgpuRenderPassEncoderDraw(pass, 6, b.count, 0, 0);
+    std::uint32_t done = 0;
+    auto pieces = [&](std::uint32_t to) {
+      if (to = std::min(to, b.count); to <= done) return;
+      wgpuRenderPassEncoderSetPipeline(pass, pipe_);
+      wgpuRenderPassEncoderSetBindGroup(pass, 0, group_, 1, &slotAt);
+      wgpuRenderPassEncoderSetVertexBuffer(pass, 0, b.buffer, 0, std::uint64_t(b.count) * sizeof(Piece));
+      wgpuRenderPassEncoderDraw(pass, 6, to - done, 0, done);
+      done = to;
+    };
+    for (auto& p : b.pictures) {
+      const Tex& t = texture(p.file);
+      if (!t.group) continue;
+      pieces(p.after);
+      wgpuRenderPassEncoderSetPipeline(pass, picPipe_);
+      wgpuRenderPassEncoderSetBindGroup(pass, 0, group_, 1, &slotAt);
+      wgpuRenderPassEncoderSetBindGroup(pass, 1, t.group, 0, nullptr);
+      wgpuRenderPassEncoderSetVertexBuffer(pass, 0, b.corners, 0, b.cornerCapacity);
+      wgpuRenderPassEncoderDraw(pass, p.count, 1, p.first, 0);
+    }
+    pieces(b.count);
   }
   wgpuRenderPassEncoderEnd(pass);
   wgpuRenderPassEncoderRelease(pass);
@@ -247,6 +419,10 @@ void Scene::update(Canvas& c, const MemDb& db, const std::string& space, const P
   if (v.pixel != lastPixel_) restless_ = t, lastPixel_ = v.pixel;
   const bool resting = now || t - restless_ > 0.12;
   P2 half{std::max(v.x, w - v.x) * v.pixel, std::max(v.y, h - v.y) * v.pixel};
+  if (v.angle != 0) {
+    const double c1 = std::fabs(std::cos(v.angle)), s1 = std::fabs(std::sin(v.angle));
+    half = {half.x * c1 + half.y * s1, half.x * s1 + half.y * c1};
+  }
   Box2 seen{v.center - half, v.center + half};
 
   const bool first = builtChange_ == 0;
@@ -267,6 +443,7 @@ void Scene::update(Canvas& c, const MemDb& db, const std::string& space, const P
     opt_.pixelsPerMm = s.pixelsPerMm;
     opt_.ltscale = s.ltscale;
     opt_.frozen = s.frozen;
+    opt_.folder = s.folder;
     opt_.plotting = s.plotting;
     Box2 all;
     for (Id i : order) if (auto ty = db.get(i)->type; ty != EType::XLine && ty != EType::Ray) all.add(db.box(i));
@@ -283,6 +460,7 @@ void Scene::update(Canvas& c, const MemDb& db, const std::string& space, const P
   }
   std::vector<Piece> all;
   all.reserve(batch_.count + 1024);
+  std::vector<Picture> pics;
   std::map<std::string, bool> shown;
   for (Id i : order) {
     const Entity& e = *db.get(i);
@@ -294,14 +472,16 @@ void Scene::update(Canvas& c, const MemDb& db, const std::string& space, const P
     if (q.rev != db.rev(i)) {
       q.rev = db.rev(i);
       q.p.clear();
-      display(e, db.tables(), opt_, q.p);
+      q.pictures.clear();
+      display(e, db.tables(), opt_, q.p, &q.pictures);
     }
+    for (auto pic : q.pictures) pic.after += all.size(), pics.push_back(std::move(pic));
     all.insert(all.end(), q.p.begin(), q.p.end());
   }
   builtChange_ = db.change();
   builtTables_ = db.tablesRev();
   builtHidden_ = db.hidden.size();
-  c.upload(batch_, all, opt_.origin);
+  c.upload(batch_, all, opt_.origin, pics, opt_.folder);
 }
 
 }  // namespace ak::app

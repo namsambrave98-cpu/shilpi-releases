@@ -115,6 +115,86 @@ bool parseColor(const std::string& s, int& index, std::optional<std::uint32_t>& 
 
 // ---- contents ------------------------------------------------------------------------------
 
+Xform insertMatrix(const Entity& e, const BlockDef& b) { return Xform::move(e.p()) * Xform::rotate({}, e.rotation) * Xform::scale({}, e.sx, e.sy) * Xform::move(-b.base); }
+std::vector<P2> clipPolygon(const Entity& e, const Tables& t) {
+  std::vector<P2> q;
+  if (e.type != EType::Insert || e.loops.empty() || e.loops[0].size() < 3) return q;
+  auto* b = t.block(e.block);
+  if (!b) return q;
+  const Xform m = insertMatrix(e, *b);
+  for (auto& k : e.loops[0]) q.push_back(m(k.p));
+  return q;
+}
+bool fromXref(const std::string& n) { return n.find('|') != std::string::npos; }
+
+namespace {
+// Give everything an entity names a new name.
+void renamed(Entity& e, const std::function<std::string(const std::string&, char)>& f) {
+  e.props.layer = f(e.props.layer, 'l');
+  e.props.linetype = f(e.props.linetype, 't');
+  if (e.type == EType::Insert || e.type == EType::Dimension) if (!e.block.empty()) e.block = f(e.block, 'b');
+  if (e.type == EType::Text || e.type == EType::MText || e.type == EType::AttDef) e.style = f(e.style, 's');
+  if (e.type == EType::Dimension || e.type == EType::Leader) e.style = f(e.style, 'd');
+}
+}  // namespace
+
+void attachDrawing(Tables& t, const std::string& name, const Tables& from, const std::vector<Entity>& es) {
+  auto pre = [&](const std::string& n, char kind) {
+    if (n.empty() || (kind == 'l' && n == "0") || (kind == 't' && (sameName(n, "ByLayer") || sameName(n, "ByBlock") || sameName(n, "Continuous")))) return n;
+    return name + "|" + n;
+  };
+  for (auto& l : from.layers) {
+    LayerDef k = l;
+    k.name = pre(l.name, 'l');
+    k.linetype = pre(l.linetype, 't');
+    if (!t.layer(k.name)) t.layers.push_back(k);
+  }
+  for (auto& l : from.linetypes) { LinetypeDef k = l; k.name = pre(l.name, 't'); if (!t.linetype(k.name)) t.linetypes.push_back(k); }
+  for (auto& l : from.textStyles) { TextStyleDef k = l; k.name = pre(l.name, 's'); if (!t.textStyleDef(k.name)) t.textStyles.push_back(k); }
+  for (auto& l : from.dimStyles) {
+    DimStyleDef k = l;
+    k.name = pre(l.name, 'd');
+    k.textStyle = pre(l.textStyle, 's');
+    if (std::none_of(t.dimStyles.begin(), t.dimStyles.end(), [&](auto& q) { return sameName(q.name, k.name); })) t.dimStyles.push_back(k);
+  }
+  for (auto& [n, b] : from.blocks) {
+    BlockDef k = *b;
+    k.name = pre(b->name, 'b');
+    for (auto& e : k.entities) renamed(e, pre), e.handle.clear();
+    auto made = std::make_shared<const BlockDef>(std::move(k));   // by itself: the right side runs first and would empty the name
+    t.blocks[made->name] = made;
+  }
+  BlockDef k;
+  if (auto* had = t.block(name)) k = *had;
+  k.name = k.name.empty() ? name : k.name;
+  k.unloaded = false;
+  k.entities = es;
+  std::erase_if(k.entities, [](auto& e) { return e.type == EType::AttDef || e.type == EType::Viewport; });
+  for (auto& e : k.entities) renamed(e, pre), e.handle.clear(), e.space.clear(), e.group.clear();
+  auto made = std::make_shared<const BlockDef>(std::move(k));
+  t.blocks[made->name] = made;
+}
+
+void bindDrawing(Tables& t, std::vector<Entity*> drawn, const std::string& name) {
+  const std::string was = name + "|", now = name + "$0$";
+  auto f = [&](const std::string& n, char) { return lower(n.substr(0, was.size())) == lower(was) ? now + n.substr(was.size()) : n; };
+  for (auto& l : t.layers) l.name = f(l.name, 'l'), l.linetype = f(l.linetype, 't');
+  for (auto& l : t.linetypes) l.name = f(l.name, 't');
+  for (auto& l : t.textStyles) l.name = f(l.name, 's');
+  for (auto& l : t.dimStyles) l.name = f(l.name, 'd'), l.textStyle = f(l.textStyle, 's');
+  std::map<std::string, std::shared_ptr<const BlockDef>> all;
+  for (auto& [n, b] : t.blocks) {
+    BlockDef k = *b;
+    k.name = f(k.name, 'b');
+    if (sameName(b->name, name)) k.path.clear(), k.overlay = false;
+    for (auto& e : k.entities) renamed(e, f);
+    auto made = k == *b ? b : std::make_shared<const BlockDef>(std::move(k));
+    all[made->name] = made;
+  }
+  t.blocks = std::move(all);
+  for (auto* e : drawn) renamed(*e, f);
+}
+
 std::vector<Entity> expand(const Entity& e, const Tables& t, int depth) {
   std::vector<Entity> out;
   if (depth > 16) return out;
@@ -140,7 +220,7 @@ std::vector<Entity> expand(const Entity& e, const Tables& t, int depth) {
   if (e.type != EType::Insert) return out;
   auto* b = t.block(e.block);
   if (!b) return out;
-  Xform m = Xform::move(e.p()) * Xform::rotate({}, e.rotation) * Xform::scale({}, e.sx, e.sy) * Xform::move(-b->base);
+  const Xform m = insertMatrix(e, *b);
   out.reserve(b->entities.size() + e.attribs.size());
   for (auto& q : b->entities) {
     if (q.type == EType::AttDef) continue;
@@ -155,7 +235,8 @@ std::vector<Entity> expand(const Entity& e, const Tables& t, int depth) {
     if (c.props.color == kByBlock && !c.props.trueColor) c.props.color = e.props.color, c.props.trueColor = e.props.trueColor;
     if (sameName(c.props.linetype, "ByBlock")) c.props.linetype = e.props.linetype;
     if (c.props.lineweight == kLwByBlock) c.props.lineweight = e.props.lineweight;
-    if (c.type == EType::Insert || c.type == EType::Dimension || c.type == EType::Leader) {
+    // A clipped block inside stays whole here, so whoever draws it can cut it.
+    if ((c.type == EType::Insert && c.loops.empty()) || c.type == EType::Dimension || c.type == EType::Leader) {
       auto sub = expand(c, t, depth + 1);
       out.insert(out.end(), std::make_move_iterator(sub.begin()), std::make_move_iterator(sub.end()));
     } else out.push_back(std::move(c));
@@ -174,6 +255,13 @@ Box2 boundsIn(const Entity& e, const Tables& t, int depth) {
     Box2 b;
     if (depth < 16) for (auto& q : expand(e, t, depth)) if (q.type != EType::XLine && q.type != EType::Ray) b.add(boundsIn(q, t, depth + 1));
     if (!b.valid()) for (auto& q : e.v) b.add(q.p);
+    if (auto cut = clipPolygon(e, t); !cut.empty()) {
+      Box2 c;
+      for (P2 p : cut) c.add(p);
+      b.lo = {std::max(b.lo.x, c.lo.x), std::max(b.lo.y, c.lo.y)};
+      b.hi = {std::min(b.hi.x, c.hi.x), std::min(b.hi.y, c.hi.y)};
+      if (!b.valid() || b.lo.y > b.hi.y) b = c;
+    }
     return b;
   }
   if (e.type == EType::XLine || e.type == EType::Ray) {
@@ -191,10 +279,56 @@ Box2 boundsIn(const Entity& e, const Tables& t, int depth) {
   return bounds(e);
 }
 
-double pickDistance(const Entity& e, const Tables& t, P2 p) {
+// How far each part of a block reaches, kept until the drawing's tables change.
+static const std::vector<Box2>& reaches(const BlockDef& b, const Tables& t, int depth) {
+  static std::uint64_t stamp = 0;
+  static std::unordered_map<const BlockDef*, std::vector<Box2>> kept;
+  static std::vector<Box2> now[18];
+  auto fill = [&](std::vector<Box2>& out) { out.clear(); out.reserve(b.entities.size()); for (auto& q : b.entities) out.push_back(boundsIn(q, t, depth + 1)); };
+  if (!t.stamp) { std::vector<Box2> one; fill(one); return now[std::min(depth, 17)] = std::move(one); }
+  if (stamp != t.stamp) kept.clear(), stamp = t.stamp;
+  auto i = kept.find(&b);
+  if (i == kept.end()) { std::vector<Box2> one; fill(one); i = kept.emplace(&b, std::move(one)).first; }
+  return i->second;
+}
+void partsIn(const Entity& e, const Tables& t, const Box2& area, const std::function<void(const Entity&)>& each, int depth) {
+  if (depth > 16) return;
+  auto* b = e.type == EType::Insert ? t.block(e.block) : nullptr;
+  if (!b || e.sx == 0 || e.sy == 0) {
+    if (e.type == EType::Insert || e.type == EType::Dimension || e.type == EType::Leader) for (auto& q : expand(e, t, depth)) each(q);
+    else each(e);
+    return;
+  }
+  if (auto cut = clipPolygon(e, t); !cut.empty()) {
+    Box2 c;
+    for (P2 p : cut) c.add(p);
+    if (!c.overlaps(area)) return;
+  }
+  const Xform m = insertMatrix(e, *b);
+  const Xform back = Xform::move(b->base) * Xform::scale({}, 1 / e.sx, 1 / e.sy) * Xform::rotate({}, -e.rotation) * Xform::move(-e.p());
+  Box2 in;
+  for (P2 p : {area.lo, P2{area.hi.x, area.lo.y}, area.hi, P2{area.lo.x, area.hi.y}}) in.add(back(p));
+  in = in.grown(1e-9 * (1 + dist(in.lo, in.hi)));
+  const auto& r = reaches(*b, t, depth);
+  std::vector<std::size_t> hit;                          // first the list: going deeper can move the boxes
+  for (std::size_t i = 0; i < r.size() && i < b->entities.size(); ++i) if (r[i].overlaps(in)) hit.push_back(i);
+  for (std::size_t i : hit) {
+    if (b->entities[i].type == EType::AttDef) continue;
+    if (b->entities[i].type == EType::Dimension && !b->entities[i].block.empty()) { for (auto& p : expand(b->entities[i], t, depth + 1)) { transform(p, m); each(p); } continue; }
+    Entity q = b->entities[i];
+    transform(q, m);
+    if (q.type == EType::Insert || q.type == EType::Dimension || q.type == EType::Leader) partsIn(q, t, area, each, depth + 1);
+    else each(q);
+  }
+  for (auto& a : e.attribs) if (!a.value.empty()) each(makeText(a.pos, a.value, a.height, a.rotation));
+}
+
+double pickDistance(const Entity& e, const Tables& t, P2 p, double limit) {
   if (e.type == EType::Insert || e.type == EType::Dimension || e.type == EType::Leader) {
     double d = 1e300;
-    for (auto& q : expand(e, t)) d = std::min(d, pickDistance(q, t, p));
+    if (auto cut = clipPolygon(e, t); !cut.empty() && !insidePolygon(cut, p)) return d;
+    if (limit < 1e299) { Box2 near; near.add(p); partsIn(e, t, near.grown(limit), [&](const Entity& q) { d = std::min(d, pickDistance(q, t, p, limit)); }); }
+    else for (auto& q : expand(e, t)) d = std::min(d, pickDistance(q, t, p));
     if (d > 1e299) for (auto& q : e.v) d = std::min(d, dist(q.p, p));
     return d;
   }
@@ -202,6 +336,12 @@ double pickDistance(const Entity& e, const Tables& t, P2 p) {
     auto l = layoutText(e, t);
     P2 q = Xform::rotate({}, -e.rotation)(p - e.p());
     return std::hypot(std::max({l.box.lo.x - q.x, 0.0, q.x - l.box.hi.x}), std::max({l.box.lo.y - q.y, 0.0, q.y - l.box.hi.y}));
+  }
+  if (e.type == EType::Image) {                          // by its edge, as a picture often lies behind everything
+    auto q = imageOutline(e);
+    double d = 1e300;
+    for (std::size_t i = 0; i < q.size(); ++i) d = std::min(d, distanceTo(makeLine(q[i], q[(i + 1) % q.size()]), p));
+    return d;
   }
   if (e.type == EType::Viewport) {
     double dx = std::fabs(p.x - e.p().x) - e.sx / 2, dy = std::fabs(p.y - e.p().y) - e.sy / 2;
@@ -353,6 +493,8 @@ void MemDb::dropPictures(const Tables& was, const Tables& is) {
 }
 void MemDb::setTables(Tables t) {
   if (recording_) dropPictures(*tables_, t);
+  static std::uint64_t stamps = 0;
+  t.stamp = ++stamps;
   tables_ = std::make_shared<const Tables>(std::move(t));
   ++change_;
   ++tablesRev_;

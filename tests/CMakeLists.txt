@@ -14,6 +14,7 @@ add_executable(akriti_tests
   test_everyday.cpp
   test_draft_geom.cpp
   test_draft_commands.cpp
+  test_draft_more.cpp
   test_draft_display.cpp
   test_draft_file.cpp)
 target_include_directories(akriti_tests PRIVATE ${doctest_SOURCE_DIR}/doctest)

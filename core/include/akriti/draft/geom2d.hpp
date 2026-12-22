@@ -22,6 +22,7 @@ double length(const Entity& e);
 double lengthBetween(const Entity& e, double t0, double t1);
 double paramAtLength(const Entity& e, double fromStart);
 double area(const Entity& e);                        // closed or open (closed with a chord); always >= 0
+std::vector<P2> imageOutline(const Entity& image);  // the part of a picture that shows
 bool insideLoop(const std::vector<Vertex>& loop, P2 p);
 Box2 bounds(const Entity& e);
 

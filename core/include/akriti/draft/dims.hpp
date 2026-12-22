@@ -4,9 +4,11 @@
 //   Linear, Aligned  [0] first origin  [1] second origin  [2] dimension line location  [3] text position, optional
 //   Radius, Diameter [0] centre  [1] point on the curve  [2] text position
 //   Angular          [0] vertex  [1] point on first line  [2] point on second line  [3] arc location
+//   Jogged           [0] centre  [1] point on the curve  [2] text position  [3] centre shown instead  [4] where it kinks
 //   Ordinate         [0] feature  [1] leader end  [2] origin (datum)
 //   ArcLength        [0] centre  [1] arc start  [2] arc end  [3] arc location
-// `rotation` is the direction of the dimension line of a Linear one.
+// `rotation` is the direction of the dimension line of a Linear one, and of X for Ordinate.
+// `fit` holds pairs of places between which its lines are left out (DIMBREAK).
 #pragma once
 
 #include <akriti/draft/db.hpp>

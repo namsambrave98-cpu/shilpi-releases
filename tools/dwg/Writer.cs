@@ -16,11 +16,13 @@ sealed class Writer {
   readonly StringBuilder remarks;
   readonly Dictionary<string, List<Entity>> groups = new();
   int failed;
+  readonly bool fresh;                                     // no file it came from
 
   public Writer(Sheet sheet, string original, StringBuilder r) {
     s = sheet;
     remarks = r;
-    doc = original != null && File.Exists(original) ? Program.Load(original) : new CadDocument();
+    fresh = original == null || !File.Exists(original);
+    doc = fresh ? new CadDocument() : Program.Load(original);
   }
 
   static XYZ P(double[] p) => new(p[0], p.Length > 1 ? p[1] : 0, 0);
@@ -41,6 +43,8 @@ sealed class Writer {
   }
   Layer La(string n) => doc.Layers.TryGetValue(n, out var l) ? l : doc.Layers["0"];
 
+  public static Matrix4 Mat(double a, double b, double c, double d, double x, double y) => new() { [0, 0] = a, [0, 1] = b, [0, 3] = x, [1, 0] = c, [1, 1] = d, [1, 3] = y, [2, 2] = 1, [3, 3] = 1 };
+
   bool dxf;
   public void Save(string path) {
     dxf = path.EndsWith(".dxf", StringComparison.OrdinalIgnoreCase);
@@ -48,6 +52,7 @@ sealed class Writer {
     Blocks();
     Space(doc.ModelSpace, s.E.Where(e => e.Space == "").ToList(), "");
     Layouts();
+    Clips();
     Groups();
     Purge();
     if (failed > 0) remarks.AppendLine($"{failed} object(s) could not be written.");
@@ -57,7 +62,7 @@ sealed class Writer {
 
   void Tables() {
     foreach (var l in s.T) {
-      if (Is(l[0], "Continuous") || Is(l[0], "ByLayer") || Is(l[0], "ByBlock") || l[0] == "") continue;
+      if (l[0].Contains('|') || Is(l[0], "Continuous") || Is(l[0], "ByLayer") || Is(l[0], "ByBlock") || l[0] == "") continue;
       if (doc.LineTypes.Contains(l[0])) continue;                                     // line types from the file stay as they are
       if (!Used(l[0])) continue;
       var t = new LineType(l[0]) { Description = l.Length > 2 ? l[2] : "" };
@@ -66,6 +71,7 @@ sealed class Writer {
     }
     var before = new Reader(doc);
     foreach (var l in s.L) {
+      if (l[0].Contains('|') && !doc.Layers.Contains(l[0])) continue;                 // from an attached drawing: comes back with it
       if (!doc.Layers.TryGetValue(l[0], out var y)) { y = new Layer(l[0]); doc.Layers.Add(y); }
       var c = Col((int)T.Num(l[1]), l[2]);
       if (Reader.Ix(y.Color) != Reader.Ix(c) || Reader.Tc(y.Color) != Reader.Tc(c)) y.Color = c;
@@ -76,6 +82,7 @@ sealed class Writer {
       if (!Is(l[0], "Defpoints")) y.PlotFlag = B(l[8]);
     }
     foreach (var t in s.S) {
+      if (t[0].Contains('|')) continue;
       if (!doc.TextStyles.TryGetValue(t[0], out var y)) { y = new TextStyle(t[0]); doc.TextStyles.Add(y); }
       string now = string.IsNullOrEmpty(y.Filename) ? "txt.shx" : y.Filename;
       if (!Is(now, t[1])) y.Filename = Path.HasExtension(t[1]) ? t[1] : t[1] + ".ttf";
@@ -83,7 +90,7 @@ sealed class Writer {
       y.Width = T.Num(t[3]) > 0 ? T.Num(t[3]) : 1;
       y.ObliqueAngle = T.Num(t[4]);
     }
-    foreach (var d in s.D) if (!d[0].Contains(Reader.Own)) Style(d);     // a dimension's own settings only become a style when a new one uses them
+    foreach (var d in s.D) if (!d[0].Contains(Reader.Own) && !d[0].Contains('|')) Style(d);     // a dimension's own settings only become a style when a new one uses them
     Settings();
   }
   DimensionStyle Style(string[] d) {
@@ -129,16 +136,84 @@ sealed class Writer {
       Reader.SetWeight(h, (int)T.Num(u[15]), !dxf);
       h.CurrentEntityLinetypeScale = T.Num(u[16]) > 0 ? T.Num(u[16]) : 1;
     }
+    Extras();
+  }
+  // Limits, coordinate systems, named views, double line styles, layer states: only what changed is touched.
+  void Extras() {
+    var now = new Dictionary<string, List<string>>();
+    foreach (var line in new Reader(doc).Everything().Split('\n')) { int t = line.IndexOf('\t'); if (t == 1 && "GCNVMY".Contains(line[0])) (now.TryGetValue(line[..1], out var l) ? l : now[line[..1]] = new()).Add(line); }
+    bool same(string tag, List<string[]> want) => (now.GetValueOrDefault(tag) ?? new()).SequenceEqual(want.Select(w => tag + "\t" + string.Join("\t", w.Select(T.Esc))));
+    var h = doc.Header;
+    if (!same("G", s.G) && s.G.Count > 0) {
+      var g = s.G[0];
+      h.ModelSpaceLimitsMin = new XY(T.Num(g[0]), T.Num(g[1]));
+      h.ModelSpaceLimitsMax = new XY(T.Num(g[2]), T.Num(g[3]));
+      if (s.M.Any(m => Is(m[0], g[4]))) try { h.CurrentMLineStyleName = g[4]; } catch (Exception) { }
+    }
+    if (!same("C", s.C)) {
+      double x = 0, y = 0, a = 0;
+      if (s.C.Count > 0) (x, y, a) = (T.Num(s.C[0][1]), T.Num(s.C[0][2]), T.Num(s.C[0][3]));
+      h.ModelSpaceOrigin = new XYZ(x, y, 0);
+      h.ModelSpaceXAxis = new XYZ(Math.Cos(a), Math.Sin(a), 0);
+      h.ModelSpaceYAxis = new XYZ(-Math.Sin(a), Math.Cos(a), 0);
+      if (doc.VPorts.TryGetValue("*Active", out var vp)) { vp.Origin = h.ModelSpaceOrigin; vp.XAxis = h.ModelSpaceXAxis; vp.YAxis = h.ModelSpaceYAxis; }
+    }
+    if (!same("N", s.N)) {
+      foreach (var u in doc.UCSs.ToList()) if (!s.N.Any(n => Is(n[0], u.Name))) doc.UCSs.Remove(u.Name);
+      foreach (var n in s.N) {
+        if (!doc.UCSs.TryGetValue(n[0], out var u)) { u = new UCS(n[0]); doc.UCSs.Add(u); }
+        double a = T.Num(n[3]);
+        u.Origin = new XYZ(T.Num(n[1]), T.Num(n[2]), 0);
+        u.XAxis = new XYZ(Math.Cos(a), Math.Sin(a), 0);
+        u.YAxis = new XYZ(-Math.Sin(a), Math.Cos(a), 0);
+      }
+    }
+    if (!same("V", s.V)) {
+      foreach (var v in doc.Views.ToList()) if (!s.V.Any(n => Is(n[0], v.Name))) doc.Views.Remove(v.Name);
+      foreach (var n in s.V) {
+        if (n[1] != "") continue;                          // views of a sheet stay in Akriti
+        if (!doc.Views.TryGetValue(n[0], out var v)) { v = new View(n[0]) { Direction = XYZ.AxisZ, LensLength = 50 }; doc.Views.Add(v); }
+        double a = T.Num(n[6]), x = T.Num(n[2]), y = T.Num(n[3]), c = Math.Cos(a), k = Math.Sin(a);
+        v.Target = XYZ.Zero;
+        v.Center = new XY(x * c - y * k, x * k + y * c);
+        v.Width = T.Num(n[4]);
+        v.Height = T.Num(n[5]);
+        v.Angle = a;
+      }
+    }
+    if (!same("M", s.M)) try {
+      foreach (var m in s.M) {
+        if (doc.MLineStyles.TryGet(m[0], out var had)) { if (now.GetValueOrDefault("M")?.Contains("M\t" + string.Join("\t", m.Select(T.Esc))) == true || Is(m[0], "STANDARD")) continue; doc.MLineStyles.Remove(had.Name, out _); }
+        var y = new MLineStyle(m[0]) { Description = m[1], StartAngle = Math.PI / 2, EndAngle = Math.PI / 2, Flags = m.Length > 3 && B(m[3]) ? (MLineStyleFlags)0x110 : 0 };
+        foreach (var q in m[2].Split(';')) { var f = q.Split(','); y.AddElement(new MLineStyle.Element { Offset = T.Num(f[0]), Color = Col((int)T.Num(f[1]), ""), LineType = Lt(f[2]) }); }
+        doc.MLineStyles.Add(y);
+      }
+    } catch (Exception) { }
+    if (!same("Y", s.Y)) try {
+      doc.RootDictionary.Remove(Reader.States);
+      if (s.Y.Count > 0) {
+        var d = new CadDictionary(Reader.States);
+        doc.RootDictionary.Add(Reader.States, d);
+        foreach (var g in s.Y.GroupBy(y => y[0])) { var x = new XRecord(g.Key); foreach (var y in g) x.CreateEntry(1, string.Join(";", y.Skip(1))); d.Add(g.Key, x); }
+      }
+    } catch (Exception) { }
   }
   bool Used(string lt) => s.L.Any(l => Is(l[3], lt)) || s.E.Any(e => Is(e.S("lt"), lt)) || s.B.Any(b => b.es.Any(e => Is(e.S("lt"), lt))) || (s.U.Length > 14 && Is(s.U[14], lt));
 
   void Blocks() {
     // All names first: blocks may hold other blocks.
     foreach (var (h, es) in s.B) if (h[0].StartsWith("*Dnew")) pictures[h[0]] = es;
-    foreach (var (h, _) in s.B) if (!doc.BlockRecords.Contains(h[0]) && !h[0].StartsWith("*D", StringComparison.OrdinalIgnoreCase)) doc.BlockRecords.Add(new BlockRecord(h[0]));
+    static string path(string[] h) => h.Length > 4 ? h[4] : "";
+    foreach (var (h, _) in s.B) if (!doc.BlockRecords.Contains(h[0]) && !h[0].StartsWith("*D", StringComparison.OrdinalIgnoreCase)) doc.BlockRecords.Add(path(h) != "" ? new BlockRecord(h[0], path(h), h.Length > 5 && B(h[5])) : new BlockRecord(h[0]));
     foreach (var (h, es) in s.B) {
       if (!doc.BlockRecords.TryGetValue(h[0], out var b)) continue;
       if (b.Name.StartsWith("*D", StringComparison.OrdinalIgnoreCase)) continue;        // pictures of dimensions belong to the dimensions
+      if (path(h) != "") {
+        if (b.BlockEntity.XRefPath != path(h)) b.BlockEntity.XRefPath = path(h);
+        if (h.Length > 6 && b.IsUnloaded != B(h[6])) b.IsUnloaded = B(h[6]);
+        continue;
+      }
+      if (Reader.Xref(b)) { b.BlockEntity.XRefPath = ""; b.Flags &= ~(ACadSharp.Blocks.BlockTypeFlags.XRef | ACadSharp.Blocks.BlockTypeFlags.XRefOverlay | ACadSharp.Blocks.BlockTypeFlags.XRefResolved); }   // bound
       var at = new XYZ(T.Num(h[1]), T.Num(h[2]), b.BlockEntity.BasePoint.Z);
       if (Math.Abs(at.X - b.BlockEntity.BasePoint.X) + Math.Abs(at.Y - b.BlockEntity.BasePoint.Y) > 1e-9) b.BlockEntity.BasePoint = at;
       if (h.Length > 3 && h[3] != (b.BlockEntity.Comments ?? "")) b.BlockEntity.Comments = h[3];
@@ -318,7 +393,32 @@ sealed class Writer {
         }
         i.Attributes.Clear();
         foreach (var t in fresh) i.Attributes.Add(t);
+        if (r.Loops.Count > 0) clips.Add((i, b, r));
+        else if (Reader.Filter(i) != null) i.XDictionary.Remove("ACAD_FILTER");
         return i;
+      }
+      case "IMAGE": {
+        string file = r.S("tx");
+        var size = Pixels(file);
+        var e = old as RasterImage;
+        if (e == null || !Is(e.Definition?.FileName, file)) {
+          var def = doc.ImageDefinitions?.FirstOrDefault(d => Is(d.FileName, file));
+          if (def == null) {
+            string n = Path.GetFileNameWithoutExtension(file.Replace('\\', '/')), name = n == "" ? "image" : n;
+            for (int k = 1; doc.ImageDefinitions?.Any(d => Is(d.Name, name)) == true; ++k) name = n + k;
+            def = new ImageDefinition(name) { FileName = file, Size = size, DefaultSize = new XY(1.0 / Math.Max(size.X, 1), 1.0 / Math.Max(size.X, 1)), IsLoaded = true };
+          }
+          e = new RasterImage(def) { Size = def.Size.X > 0 ? def.Size : size, Flags = ImageDisplayFlags.ShowImage | ImageDisplayFlags.ShowNotAlignedImage | ImageDisplayFlags.UseClippingBoundary, ShowImage = true };
+        }
+        double W = e.Size.X, H = e.Size.Y;
+        e.InsertPoint = P(v[0]);
+        e.UVector = new XYZ((v[1][0] - v[0][0]) / W, (v[1][1] - v[0][1]) / W, 0);
+        e.VVector = new XYZ((v[2][0] - v[0][0]) / H, (v[2][1] - v[0][1]) / H, 0);
+        e.ClippingState = r.Loops.Count > 0;
+        e.ClipBoundaryVertices.Clear();
+        if (r.Loops.Count > 0) { var q = T.Verts(r.Loops[0]); foreach (var k in q.Append(q[0])) e.ClipBoundaryVertices.Add(new XY(k[0] * W - 0.5, (1 - k[1]) * H - 0.5)); }
+        else { e.ClipBoundaryVertices.Add(new XY(-0.5, -0.5)); e.ClipBoundaryVertices.Add(new XY(W - 0.5, H - 0.5)); }
+        return e;
       }
       case "HATCH": return Hat(r, old as Hatch);
       case "DIMENSION": return Dim(r, old as Dimension);
@@ -344,11 +444,42 @@ sealed class Writer {
         p.Width = r.N("sx", 1);
         p.Height = r.N("sy", 1);
         p.ViewHeight = p.Height / k;
-        p.ViewCenter = new XY(v[1][0] - p.ViewTarget.X, v[1][1] - p.ViewTarget.Y);
+        double tw = r.N("ro"), cx = v[1][0] - p.ViewTarget.X, cy = v[1][1] - p.ViewTarget.Y;
+        p.TwistAngle = tw;
+        p.ViewCenter = tw == 0 ? new XY(cx, cy) : new XY(cx * Math.Cos(tw) - cy * Math.Sin(tw), cx * Math.Sin(tw) + cy * Math.Cos(tw));
+        p.Status = r.I("cl") != 0 ? p.Status | ViewportStatusFlags.ViewportZoomLocking : p.Status & ~ViewportStatusFlags.ViewportZoomLocking;
+        var off = r.S("tx") == "" ? Array.Empty<string>() : r.S("tx").Split('\n');
+        var has = p.FrozenLayers.Where(l => l != null).Select(l => l.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (!has.SetEquals(off)) { p.FrozenLayers.Clear(); foreach (var n in off) if (doc.Layers.TryGetValue(n, out var l)) p.FrozenLayers.Add(l); }
         return p;
       }
     }
     return null;
+  }
+  // Clips need the insert to be in the drawing already.
+  readonly List<(Insert i, BlockRecord b, Rec r)> clips = new();
+  void Clips() {
+    foreach (var (i, b, r) in clips) try {
+      i.XDictionary?.Remove("ACAD_FILTER");
+      var root = i.XDictionary ?? i.CreateExtendedDictionary();
+      var d = new CadDictionary("ACAD_FILTER");
+      root.Add("ACAD_FILTER", d);
+      double c = Math.Cos(i.Rotation), q = Math.Sin(i.Rotation), sx = i.XScale, sy = i.YScale, bx = b.BlockEntity.BasePoint.X, by = b.BlockEntity.BasePoint.Y;
+      // World points of the boundary, and the way back from there into the block.
+      double x0 = i.InsertPoint.X - (c * sx * bx - q * sy * by), y0 = i.InsertPoint.Y - (q * sx * bx + c * sy * by);
+      var f = new SpatialFilter("SPATIAL") { Normal = XYZ.AxisZ, Origin = XYZ.Zero, DisplayBoundary = true,
+        InsertTransform = Mat(1, 0, 0, 1, 0, 0), InverseInsertTransform = Mat(c / sx, q / sx, -q / sy, c / sy, -(c * x0 + q * y0) / sx, -(-q * x0 + c * y0) / sy) };
+      f.BoundaryPoints.Clear();
+      foreach (var p in T.Verts(r.Loops[0])) f.BoundaryPoints.Add(new XY(c * sx * p[0] - q * sy * p[1] + x0, q * sx * p[0] + c * sy * p[1] + y0));
+      d.Add("SPATIAL", f);
+    } catch (Exception x) { if (Environment.GetEnvironmentVariable("AKRITI_DWG_TRACE") != null) Console.Error.WriteLine(x); ++failed; }
+  }
+  // How many pixels a picture has, from its first bytes; 1000 by 1000 when it cannot be read.
+  readonly Dictionary<string, XY> pixels = new();
+  XY Pixels(string file) {
+    if (pixels.TryGetValue(file, out var had)) return had;
+    var got = s.I.FirstOrDefault(i => i[0] == file);
+    return pixels[file] = got != null ? new XY(Math.Max(1, T.Num(got[1])), Math.Max(1, T.Num(got[2]))) : new XY(1000, 1000);
   }
   static XYZ Unit(double[] a, double[] b) { double x = b[0] - a[0], y = b[1] - a[1], l = Math.Sqrt(x * x + y * y); return l > 0 ? new XYZ(x / l, y / l, 0) : new XYZ(1, 0, 0); }
 
@@ -362,6 +493,18 @@ sealed class Writer {
       p.Lines.Add(new HatchPattern.Line { Angle = a, BasePoint = new XY(n[1], n[2]), Offset = new XY(n[3] * c - n[4] * s, n[3] * s + n[4] * c), DashLengths = n.Skip(5).ToList() });
     }
     h.Pattern = p;
+    if (r.S("bl") is var gr && gr != "") {
+      var f = gr.Split('|');
+      if (f.Length > 3) {
+        static Color tc(string q) { int v = (int)T.Num(q); return new Color((byte)(v >> 16), (byte)(v >> 8), (byte)v); }
+        h.GradientColor = new HatchGradientPattern(f[0]) { Enabled = true, Angle = r.N("pa"), Shift = T.Num(f[3]), IsSingleColorGradient = false, ColorTint = 0 };
+        h.GradientColor.Colors.Clear();
+        h.GradientColor.Colors.Add(new GradientColor { Value = 0, Color = tc(f[1]) });
+        h.GradientColor.Colors.Add(new GradientColor { Value = 1, Color = tc(f[2]) });
+        h.PatternAngle = 0;
+        if (old != null) old.GradientColor = h.GradientColor;
+      }
+    }
     if (old != null) {                                    // keeps its gradient and colours
       old.IsSolid = solid;
       old.PatternScale = h.PatternScale;
@@ -381,6 +524,7 @@ sealed class Writer {
     return h.Paths.Count > 0 ? h : null;
   }
 
+  readonly HashSet<string> replaced = new(StringComparer.OrdinalIgnoreCase);           // pictures of dimensions that got a new one
   Entity Dim(Rec r, Dimension old) {
     var v = r.V;
     Dimension d;
@@ -399,10 +543,14 @@ sealed class Writer {
         if (v.Length > 3) text = P(v[3]);
         break;
       }
+      case "Jogged":                                         // a radius to other programs, with its kink in the picture
       case "Radius": { var k = old as DimensionRadius ?? new DimensionRadius(); k.DefinitionPoint = P(v[0]); k.AngleVertex = P(v[1]); d = k; } text = P(v[2]); break;
       case "Diameter": { var k = old as DimensionDiameter ?? new DimensionDiameter(); k.DefinitionPoint = new XYZ(2 * v[0][0] - v[1][0], 2 * v[0][1] - v[1][1], 0); k.AngleVertex = P(v[1]); d = k; } text = P(v[2]); break;
       case "Angular": { var k = old as DimensionAngular3Pt ?? new DimensionAngular3Pt(); k.AngleVertex = P(v[0]); k.FirstPoint = P(v[1]); k.SecondPoint = P(v[2]); k.DefinitionPoint = P(v[3]); d = k; } break;
-      case "Ordinate": { var k = old as DimensionOrdinate ?? new DimensionOrdinate(); k.FeatureLocation = P(v[0]); k.LeaderEndpoint = P(v[1]); k.DefinitionPoint = P(v[2]); k.IsOrdinateTypeX = Math.Abs(v[1][0] - v[0][0]) < Math.Abs(v[1][1] - v[0][1]); d = k; } break;
+      case "Ordinate": { var k = old as DimensionOrdinate ?? new DimensionOrdinate(); k.FeatureLocation = P(v[0]); k.LeaderEndpoint = P(v[1]); k.DefinitionPoint = P(v[2]); double o = r.N("ro"), ex = v[1][0] - v[0][0], ey = v[1][1] - v[0][1];
+        k.IsOrdinateTypeX = Math.Abs(ex * Math.Cos(o) + ey * Math.Sin(o)) < Math.Abs(ey * Math.Cos(o) - ex * Math.Sin(o));
+        k.HorizontalDirection = -o;
+        d = k; } break;
       default: {
         // Arc length: kept as its picture, since the library cannot write that kind.
         var pic = Picture(r.S("bl"), 'U');
@@ -410,8 +558,13 @@ sealed class Writer {
       }
     }
     if (d != old || !r.S("st").Contains(Reader.Own)) d.Style = Ds(r.S("st", "Standard"));
-    if (Picture(r.S("bl"), 'D') is { } b) d.Block = b;
+    if (Picture(r.S("bl"), 'D') is { } b) { if (d.Block != null && d.Block != b) replaced.Add(d.Block.Name); d.Block = b; }
     d.Text = r.S("rw", r.S("tx"));
+    var own = new List<ACadSharp.XData.ExtendedDataRecord>();
+    if (r.S("ft") != "") { own.Add(new ACadSharp.XData.ExtendedDataString("BREAKS")); foreach (var q in T.Verts(r.S("ft")).Take(200)) own.Add(new ACadSharp.XData.ExtendedDataWorldCoordinate(P(q))); }
+    if (r.S("dm") == "Jogged" && v.Length > 4) { own.Add(new ACadSharp.XData.ExtendedDataString("JOG")); own.Add(new ACadSharp.XData.ExtendedDataWorldCoordinate(P(v[3]))); own.Add(new ACadSharp.XData.ExtendedDataWorldCoordinate(P(v[4]))); }
+    if (d.ExtendedData.TryGet(Reader.App, out var had)) { had.Records.Clear(); had.Records.AddRange(own); }
+    else if (own.Count > 0) d.ExtendedData.Add(Reader.App, new ACadSharp.XData.ExtendedData(own));
     if (text is { } m) { d.TextMiddlePoint = m; d.IsTextUserDefinedLocation = true; }
     else {
       d.IsTextUserDefinedLocation = false;
@@ -430,8 +583,19 @@ sealed class Writer {
       var l = new Reader(doc).Layouts().FirstOrDefault(x => Is(x.Name, p[0]));
       var es = s.E.Where(e => e.Space == p[0]).ToList();
       double w = T.Num(p[1]), h = T.Num(p[2]);
-      if (l == null) {
-        try { l = new Layout(p[0]); doc.Layouts.Add(l); } catch (Exception) { ++failed; continue; }
+      if (l == null || fresh) {
+        if (l == null) try {
+          // Other programs expect the sheet's objects in a block of this kind of name.
+          int n = 0;
+          while (doc.BlockRecords.Contains("*Paper_Space" + n)) ++n;
+          l = new Layout(p[0], doc.BlockRecords.Contains("*Paper_Space") ? "*Paper_Space" + n : "*Paper_Space");
+          doc.Layouts.Add(l);
+        } catch (Exception) { ++failed; continue; }
+        l.PlotType = PlotType.LayoutInformation;
+        l.UnprintableMargin = new PaperMargin(0, 0, 0, 0);
+        l.PlotOriginX = l.PlotOriginY = 0;
+        l.NumeratorScale = l.DenominatorScale = 1;
+        l.PaperRotation = PlotRotation.NoRotation;
         l.PaperUnits = PlotPaperUnits.Millimeters;
         l.PaperSize = p[4];
         l.PaperWidth = w;
@@ -476,7 +640,8 @@ sealed class Writer {
     foreach (var l in doc.Layers.ToList()) if (!layers.Contains(l.Name) && !used.Contains(l.Name)) try { doc.Layers.Remove(l.Name); } catch (Exception) { }
     var names = s.B.Select(b => b.head[0]).ToHashSet(StringComparer.OrdinalIgnoreCase);
     foreach (var b in doc.BlockRecords.ToList())
-      if (!names.Contains(b.Name) && !blocks.Contains(b.Name) && b.Layout == null && !b.Name.StartsWith('*') && !b.Name.StartsWith('_')) try { doc.BlockRecords.Remove(b.Name); } catch (Exception) { }
+      if (!blocks.Contains(b.Name) && replaced.Contains(b.Name)) try { doc.BlockRecords.Remove(b.Name); } catch (Exception) { }
+      else if (!names.Contains(b.Name) && !blocks.Contains(b.Name) && b.Layout == null && !b.Name.StartsWith('*') && !b.Name.StartsWith('_')) try { doc.BlockRecords.Remove(b.Name); } catch (Exception) { }
   }
 }
 

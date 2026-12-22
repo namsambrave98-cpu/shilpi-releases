@@ -21,7 +21,16 @@
 
 namespace ak::app {
 
-struct DraftView { draft::P2 center; double pixel = 1; bool fit = true; };
+// `angle`: this direction of the drawing points to the right on screen.
+struct DraftView {
+  draft::P2 center;
+  double pixel = 1;
+  bool fit = true;
+  double angle = 0;
+  draft::P2 toEye(draft::P2 v) const { return angle == 0 ? v : draft::Xform::rotate({}, -angle)(v); }     // directions only
+  draft::P2 toPlan(draft::P2 v) const { return angle == 0 ? v : draft::Xform::rotate({}, angle)(v); }
+  bool operator==(const DraftView&) const = default;
+};
 
 // A sheet as it is drawn: the paper, each viewport, the white rectangle.
 struct SheetScene { Scene paper; std::map<draft::Id, Scene> ports; Batch sheet; std::string key; };
@@ -37,13 +46,18 @@ struct Drawing {
   std::vector<std::pair<std::string, DraftView>> back;   // for zoom previous
   Scene model;
   SheetScene sheet;
+  // Working on the model through a viewport: db.space is the model then, and the screen still shows the sheet.
+  struct Port { draft::Id id = 0; std::string sheet; DraftView eye, was; explicit operator bool() const { return id != 0; } } port;
+  const std::string& shown() const { return port ? port.sheet : db.space; }
+  std::string folder;                        // where the drawing is, for its pictures and attached drawings
   bool dirty() const { return db.change() != saved; }
-  DraftView& view() { return views[db.space]; }
+  DraftView& view() { return port ? port.eye : views[db.space]; }
+  const DraftView& view() const { static const DraftView none; if (port) return port.eye; auto i = views.find(db.space); return i == views.end() ? none : i->second; }
 };
 
 struct DraftPrefs {
   bool osnap = true, ortho = false, polar = true, otrack = true, grid = false, snap = false, dyn = true, lwt = false, qp = false;
-  unsigned snapMask = draft::SnapEnd | draft::SnapMid | draft::SnapCenter | draft::SnapIntersection | draft::SnapExtension | draft::SnapPerpendicular;
+  unsigned snapMask = draft::SnapEnd | draft::SnapMid | draft::SnapCenter | draft::SnapIntersection | draft::SnapExtension;
   double polarStep = 90, gridStep = 10, snapStep = 10;
   int background = 0x212830;
   float crosshair = 5;                      // percent of the drawing area
@@ -52,6 +66,8 @@ struct DraftPrefs {
   bool properties = true, ribbon = true, wheelReverse = false, rightClickEnter = false;
   int autosaveMinutes = 10;
 };
+
+inline bool escapeTaken = false;             // Escape closed a list this frame, so the window under it stays
 
 class DraftUi {
  public:
@@ -119,6 +135,12 @@ class DraftUi {
   ImVec2 toScreen(P2 p) const;
   P2 toWorld(ImVec2 s) const;
   void zoomTo(const draft::Box2& b, double margin = 1.06);
+  void zoomPoints(const std::vector<P2>& pts, double margin);
+  void syncPort();                           // the viewport and what is seen through it follow each other
+  void enterPort(Id id);
+  void leavePort();
+  ImVec4 portBox() const;                    // the active viewport on screen: x0 y0 x1 y1
+  std::vector<P2> screenBox(P2 a, P2 b) const;   // the four corners of an upright box on screen
   void zoomExtents();
   void zoomAt(P2 at, double factor);
   void remember();
@@ -145,6 +167,9 @@ class DraftUi {
   void tableWindow();
   void closeWindow();
   void layoutWindow();
+  void referencesWindow();
+  void viewsWindow();
+  void kindsPopup();
   bool colorCombo(const char* id, draft::Props& p, float w, bool byLayer);
   bool colorPopup(int& index, std::optional<std::uint32_t>& rgb, bool byLayer);
   bool linetypeCombo(const char* id, std::string& v, float w, bool byLayer);
@@ -160,6 +185,14 @@ class DraftUi {
   bool save(bool as);
   bool saveTo(const std::string& path);
   void openDialog();
+  bool readFile(const std::string& path, draft::MemDb& db, std::string& notes, std::string* copy = nullptr);
+  bool loadXref(Drawing& k, const std::string& block);                  // read an attached drawing again
+  void loadXrefs(Drawing& k);
+  bool fillXrefs(draft::MemDb& db, const std::string& folder, std::vector<std::string> above, std::vector<std::string>& missing, const std::string& only = "");
+  void attachXref(bool overlay);
+  void attachPicture();
+  std::string written(const std::string& path) const;                   // relative to the drawing where that works
+  void setFolder(Drawing& k, const std::string& path);
   void writeBlock();
   void runScript();
   void plotWindow();
@@ -205,7 +238,9 @@ class DraftUi {
   Id hover_ = 0;
   std::vector<draft::Session::Hot> hot_;
   Batch marked_, preview_, hovered_;
-  std::uint64_t markedKey_ = 0;
+  // A block on its way to its place is prepared once and then only moved along.
+  struct Ghost { Batch batch; const void* block = nullptr; double sx = 0, sy = 0, rotation = 0, pixel = 0; P2 at; bool on = false; } ghost_;
+  std::uint64_t markedKey_ = 0, hoveredKey_ = 0;
   bool openMenu_ = false;
   ImVec2 menuAt_{0, 0};
   int lastCommandCount_ = 0;
@@ -214,7 +249,7 @@ class DraftUi {
 
   // windows
   bool layers_ = false, dsettings_ = false, dimstyle_ = false, style_ = false, linetype_ = false, options_ = false, units_ = false, help_ = false,
-       textscr_ = false, qselect_ = false, ptype_ = false, table_ = false, plot_ = false, pagesetup_ = false;
+       textscr_ = false, qselect_ = false, ptype_ = false, table_ = false, plot_ = false, pagesetup_ = false, refs_ = false, viewlist_ = false;
   bool clean_ = false;
   int closing_ = -1;
   bool quitting_ = false;

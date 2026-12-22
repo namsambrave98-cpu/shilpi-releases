@@ -94,8 +94,11 @@ sealed class Reader {
     var body = new StringBuilder();
     foreach (var b in doc.BlockRecords) {
       if (b.Name.StartsWith("*Model_Space", StringComparison.OrdinalIgnoreCase) || b.Name.StartsWith("*Paper_Space", StringComparison.OrdinalIgnoreCase)) continue;
-      body.Append("B\t").Append(T.Esc(b.Name)).Append('\t').Append(T.Str(b.BlockEntity.BasePoint.X)).Append('\t').Append(T.Str(b.BlockEntity.BasePoint.Y)).Append('\t').Append(T.Esc(b.BlockEntity.Comments ?? "")).Append('\n');
-      foreach (var r in Records(b, "")) r.Write(body);
+      if (Dependent(b)) continue;                                                  // belongs to an attached drawing, which is read on its own
+      body.Append("B\t").Append(T.Esc(b.Name)).Append('\t').Append(T.Str(b.BlockEntity.BasePoint.X)).Append('\t').Append(T.Str(b.BlockEntity.BasePoint.Y)).Append('\t').Append(T.Esc(b.BlockEntity.Comments ?? ""));
+      if (Xref(b)) body.Append('\t').Append(T.Esc(b.BlockEntity.XRefPath)).Append(b.Flags.HasFlag(ACadSharp.Blocks.BlockTypeFlags.XRefOverlay) ? "\t1" : "\t0").Append(b.IsUnloaded ? "\t1" : "\t0");
+      body.Append('\n');
+      if (!Xref(b)) foreach (var r in Records(b, "")) r.Write(body);
       body.Append("/B\n");
     }
     foreach (var r in Records(doc.ModelSpace, "")) r.Write(body);
@@ -134,8 +137,27 @@ sealed class Reader {
       if (real && Math.Abs((l.MaxExtents.X - l.MinExtents.X) * k - w) < 0.5 && Math.Abs((l.MaxExtents.Y - l.MinExtents.Y) * k - q) < 0.5) { left = bottom = 0; (x, y) = (l.MinExtents.X, l.MinExtents.Y); }
       row("P", l.Name, w, q, 5.0, l.PaperSize ?? "", "Colour", k, x - left / k, y - bottom / k);
     }
+    row("G", h.ModelSpaceLimitsMin.X, h.ModelSpaceLimitsMin.Y, h.ModelSpaceLimitsMax.X, h.ModelSpaceLimitsMax.Y, h.CurrentMLineStyleName ?? "STANDARD", "");
+    double turn(XYZ x) => Math.Abs(x.Y) < 1e-14 && x.X >= 0 ? 0 : Math.Atan2(x.Y, x.X);
+    if (h.ModelSpaceOrigin.X != 0 || h.ModelSpaceOrigin.Y != 0 || turn(h.ModelSpaceXAxis) != 0) row("C", h.UcsName ?? "", h.ModelSpaceOrigin.X, h.ModelSpaceOrigin.Y, turn(h.ModelSpaceXAxis));
+    foreach (var u in doc.UCSs) row("N", u.Name, u.Origin.X, u.Origin.Y, turn(u.XAxis));
+    foreach (var v in doc.Views) {
+      // The middle is given in the view's own directions.
+      double c = Math.Cos(-v.Angle), s = Math.Sin(-v.Angle);
+      row("V", v.Name, "", v.Target.X + v.Center.X * c - v.Center.Y * s, v.Target.Y + v.Center.X * s + v.Center.Y * c, v.Width, v.Height, v.Angle);
+    }
+    try {
+      if (doc.MLineStyles != null) foreach (var m in doc.MLineStyles)
+        row("M", m.Name, m.Description ?? "", string.Join(";", m.Elements.Select(e => T.Str(e.Offset) + "," + Ix(e.Color) + "," + Lt(e.LineType))), ((int)m.Flags & 0x110) != 0);
+      if (doc.RootDictionary.TryGetEntry<ACadSharp.Objects.CadDictionary>(States, out var st)) foreach (var x in st.OfType<ACadSharp.Objects.XRecord>())
+        foreach (var e in x.Entries) if (e.Code == 1 && e.Value is string line) o.Append("Y\t").Append(T.Esc(x.Name)).Append('\t').Append(line.Replace(';', '\t')).Append('\n');
+    } catch (Exception) { }
     return o.Append(body).ToString();
   }
+  public const string States = "AKRITI_LAYERSTATES";
+  // Some programs leave "Acad:XRef" as the path of ordinary blocks; only the flags tell a real one.
+  public static bool Xref(BlockRecord b) => !string.IsNullOrEmpty(b.BlockEntity?.XRefPath) && (b.Flags & (ACadSharp.Blocks.BlockTypeFlags.XRef | ACadSharp.Blocks.BlockTypeFlags.XRefOverlay)) != 0;
+  public static bool Dependent(BlockRecord b) => b.Name.Contains('|');
 
   public IEnumerable<ACadSharp.Objects.Layout> Layouts() => doc.Layouts.Where(l => l.IsPaperSpace && l.AssociatedBlock != null).OrderBy(l => l.TabOrder);
 
@@ -257,6 +279,23 @@ sealed class Reader {
         var r = new Rec { Type = "VIEWPORT" }.Pts(new[] { P(v.Center), new[] { v.ViewTarget.X + v.ViewCenter.X, v.ViewTarget.Y + v.ViewCenter.Y } }).Set("sx", v.Width, 1).Set("sy", v.Height, 1).Set("ps", v.Height / v.ViewHeight, 1);
         var fr = v.FrozenLayers?.Where(l => l != null).Select(l => l.Name).ToList();
         if (fr is { Count: > 0 }) r.Set("tx", string.Join("\n", fr));
+        if (v.TwistAngle != 0) {
+          double c = Math.Cos(-v.TwistAngle), s = Math.Sin(-v.TwistAngle);
+          r.Pts(new[] { P(v.Center), new[] { v.ViewTarget.X + v.ViewCenter.X * c - v.ViewCenter.Y * s, v.ViewTarget.Y + v.ViewCenter.X * s + v.ViewCenter.Y * c } }).Set("ro", v.TwistAngle);
+        }
+        if (v.Status.HasFlag(ViewportStatusFlags.ViewportZoomLocking)) r.Set("cl", 1);
+        return r;
+      }
+      case RasterImage im: {
+        if (im.Definition == null || im.Size.X <= 0 || im.Size.Y <= 0) return null;
+        var o = im.InsertPoint; var u = im.UVector; var w = im.VVector;
+        double W = im.Size.X, H = im.Size.Y;
+        var r = new Rec { Type = "IMAGE" }.Pts(new[] { P(o), new[] { o.X + u.X * W, o.Y + u.Y * W }, new[] { o.X + w.X * H, o.Y + w.Y * H } }).Set("tx", im.Definition.FileName ?? "");
+        var cs = im.ClipBoundaryVertices.ToList();
+        if (cs.Count == 2) cs = new() { cs[0], new XY(cs[1].X, cs[0].Y), cs[1], new XY(cs[0].X, cs[1].Y) };
+        var q = cs.Select(c => new[] { (c.X + 0.5) / W, 1 - (c.Y + 0.5) / H }).ToList();
+        if (q.Count > 3 && Math.Abs(q[0][0] - q[^1][0]) + Math.Abs(q[0][1] - q[^1][1]) < 1e-9) q.RemoveAt(q.Count - 1);
+        if (im.ClippingState && q.Count > 2 && q.Any(c => Math.Min(Math.Abs(c[0]), Math.Abs(1 - c[0])) > 1e-6 || Math.Min(Math.Abs(c[1]), Math.Abs(1 - c[1])) > 1e-6)) r.Loops.Add(T.Join(q));
         return r;
       }
     }
@@ -289,6 +328,19 @@ sealed class Reader {
     if (i.Block == null) return null;
     bool f = Flip(i.Normal);
     var r = new Rec { Type = "INSERT" }.Pts(new[] { P(i.InsertPoint, f) }).Set("bl", i.Block.Name).Set("sx", f ? -i.XScale : i.XScale, 1).Set("sy", i.YScale, 1).Set("ro", f ? -i.Rotation : i.Rotation).Set("dm", raw);
+    if (Filter(i) is { BoundaryPoints.Count: > 1 } sf) {
+      // Points in the clip's own directions, back to the block's coordinates.
+      var pts = sf.BoundaryPoints.Select(q => new[] { q.X, q.Y }).ToList();
+      if (pts.Count == 2) pts = new() { pts[0], new[] { pts[1][0], pts[0][1] }, pts[1], new[] { pts[0][0], pts[1][1] } };
+      if (!Matrix4.Inverse(sf.InsertTransform, out var back)) back = Matrix4.Identity;
+      var into = sf.InverseInsertTransform;
+      if (Plain(into)) {                                   // not given: where the insert is now will do
+        var o = i.Block.BlockEntity.BasePoint;
+        double c = Math.Cos(i.Rotation), q = Math.Sin(i.Rotation), x0 = i.InsertPoint.X, y0 = i.InsertPoint.Y;
+        into = Writer.Mat(c / i.XScale, q / i.XScale, -q / i.YScale, c / i.YScale, o.X - (c * x0 + q * y0) / i.XScale, o.Y - (-q * x0 + c * y0) / i.YScale);
+      }
+      r.Loops.Add(T.Join(pts.Select(q => { var p = Go(into, Go(back, new XYZ(q[0], q[1], 0))); return new[] { p.X, p.Y }; })));
+    }
     foreach (var a in i.Attributes) {
       bool hidden = a.Flags.HasFlag(AttributeFlags.Hidden);
       var t = Text("", a);
@@ -297,6 +349,13 @@ sealed class Reader {
     }
     return r;
   }
+
+  public static ACadSharp.Objects.SpatialFilter Filter(Entity e) {
+    if (e.XDictionary == null || !e.XDictionary.TryGetEntry<ACadSharp.Objects.CadDictionary>("ACAD_FILTER", out var d)) return null;
+    return d.TryGetEntry<ACadSharp.Objects.SpatialFilter>("SPATIAL", out var f) ? f : null;
+  }
+  static bool Plain(Matrix4 m) { for (int r = 0; r < 4; ++r) for (int c = 0; c < 4; ++c) if (m[r, c] != 0 && !(r == c && m[r, c] == 1)) return false; return true; }
+  static XYZ Go(Matrix4 m, XYZ p) => new(m[0, 0] * p.X + m[0, 1] * p.Y + m[0, 2] * p.Z + m[0, 3], m[1, 0] * p.X + m[1, 1] * p.Y + m[1, 2] * p.Z + m[1, 3], 0);
 
   Rec Hat(Hatch h) {
     bool f = Flip(h.Normal);
@@ -319,8 +378,15 @@ sealed class Reader {
         r.Lines.Add(string.Join(",", n.Select(T.Str)));
       }
     r.F["v"] = "";
+    if (h.GradientColor is { Enabled: true } g && g.Colors.Count > 0) {
+      int rgb(Color c) => c.IsTrueColor ? (c.R << 16) | (c.G << 8) | c.B : Rgb(c);
+      int a = rgb(g.Colors[0].Color), b = g.Colors.Count > 1 ? rgb(g.Colors[^1].Color) : 0xFFFFFF;
+      r.Set("bl", (string.IsNullOrEmpty(g.Name) ? "LINEAR" : g.Name.ToUpperInvariant()) + "|" + a + "|" + b + "|" + T.Str(g.Shift)).Set("pa", g.Angle);
+      if (g.Angle == 0) r.F.Remove("pa");
+    }
     return r;
   }
+  static int Rgb(Color c) { try { var q = c.GetRgb(); return (q[0] << 16) | (q[1] << 8) | q[2]; } catch (Exception) { return 0xFFFFFF; } }
   // A hatch edge loop as vertices with bulges, whatever way round its arcs are stored.
   static List<double[]> Loop(Hatch.BoundaryPath p) {
     var v = new List<double[]>();
@@ -395,7 +461,27 @@ sealed class Reader {
   }
   static double Gap(List<double[]> v, List<double[]> s) => Math.Abs(v[^1][0] - s[0][0]) + Math.Abs(v[^1][1] - s[0][1]);
 
+  // What Akriti knows about a dimension and other programs only see in its picture: where its lines are broken, and a jogged radius.
+  public const string App = "AKRITI";
+  static List<double[]> Extra(Dimension d, string what) {
+    var o = new List<double[]>();
+    if (!d.ExtendedData.TryGet(App, out var x)) return o;
+    bool on = false;
+    foreach (var r in x.Records) {
+      if (r is ACadSharp.XData.ExtendedDataString s) on = s.Value == what;
+      else if (on && r is ACadSharp.XData.ExtendedDataWorldCoordinate c) o.Add(new[] { c.Value.X, c.Value.Y });
+    }
+    return o;
+  }
   Rec Dim(Dimension d) {
+    var r = Dim0(d);
+    if (r == null) return r;
+    if (Extra(d, "BREAKS") is { Count: > 1 } b) r.Set("ft", T.Join(b));
+    if (d is DimensionRadius && Extra(d, "JOG") is { Count: 2 } j) r.Pts(r.V.Concat(j)).Set("dm", "Jogged");
+    if (d is DimensionOrdinate && Math.Abs(d.HorizontalDirection) > 1e-12) r.Set("ro", -d.HorizontalDirection);
+    return r;
+  }
+  Rec Dim0(Dimension d) {
     var r = new Rec { Type = "DIMENSION" }.Set("st", StyleOf(d), "Standard").Set("rw", d.Text ?? "").Set("bl", d.Block?.Name ?? "");
     var tx = d.IsTextUserDefinedLocation ? new[] { P(d.TextMiddlePoint) } : Array.Empty<double[]>();
     switch (d) {

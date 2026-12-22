@@ -15,6 +15,15 @@ struct Piece {
 };
 static_assert(sizeof(Piece) == 40);
 
+// The visible part of a picture, in four-sided pieces, relative to DisplayOptions::origin like the lines.
+// `uv` are the matching places in the picture file: 0..1 to the right and down.
+struct Picture {
+  std::string file;                      // as the drawing names it
+  P2 corner, across, up;                 // the whole picture: lower left corner, along the bottom, up the side
+  std::vector<std::array<P2, 4>> at, uv;
+  std::size_t after = 0;                 // how many pieces lie under it
+};
+
 struct DisplayOptions {
   P2 origin;
   double pixel = 1;                      // drawing units per pixel, or per 1/10 mm when plotting
@@ -24,6 +33,7 @@ struct DisplayOptions {
   bool plotting = false;                 // leave out layers that do not plot, viewport frames
   bool mono = false, grey = false;
   Box2 clip;                             // endless lines are cut to this
+  std::string folder;                    // where the drawing is, to look for its pictures
   double ltscale = 1;                    // extra factor (viewport scale)
   std::vector<std::string> frozen;       // layers off in this view only
   bool off(const std::string& layer) const {
@@ -34,7 +44,14 @@ struct DisplayOptions {
 
 // Layers frozen in one viewport.
 std::vector<std::string> frozenIn(const Entity& viewport);
-void display(const Entity& e, const Tables& t, const DisplayOptions& o, std::vector<Piece>& out);
+// Pictures lie behind all lines; they are only collected when `pictures` is given.
+void display(const Entity& e, const Tables& t, const DisplayOptions& o, std::vector<Piece>& out, std::vector<Picture>* pictures = nullptr);
+// Where a picture or attached drawing is: as written, beside the drawing, or "" when it cannot be found.
+std::string findFile(const std::string& written, const std::string& folder);
+
+struct Bitmap { int w = 0, h = 0; bool clear = false; std::vector<std::uint8_t> rgba; };   // clear: some of it is see-through
+std::optional<Bitmap> loadBitmap(const std::string& path);         // PNG, JPEG, BMP, TGA, GIF
+std::optional<std::pair<int, int>> bitmapSize(const std::string& path);
 std::uint32_t displayColor(const Props& p, const Tables& t, const DisplayOptions& o);
 // The flat path cut into the dashes of a line type; ends always carry a dash.
 void dashed(const std::vector<P2>& path, const std::vector<double>& pattern, double scale, double pixel,

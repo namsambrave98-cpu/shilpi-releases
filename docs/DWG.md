@@ -47,6 +47,11 @@ spline in one drawing had to be dropped by it.
   associativity links between hatches or dimensions and their geometry.
 - Tables: ACadSharp's issue 1321 reports that a DWG with a table object that
   it reads and writes back would not open in AutoCAD 2020. Akriti will save tables as lines and text until that is fixed.
+- Dimension breaks and the bend of a jogged radius are kept as Akriti's own
+  extra data on the dimension. Other programs show them through the dimension's
+  picture, and lose them if they redraw it.
+- A double line (MLINE) is saved as polylines.
+- In DXF, an ordinate dimension drawn in a turned UCS loses that turn.
 - Dynamic blocks keep their current shape but may lose their grips.
 - 3D solids are carried as they are, not edited.
 - AutoLISP, VBA and custom objects from add-ons are not run.

@@ -3,6 +3,8 @@
 
 #include "icons.hpp"
 
+#include "../file_dialog.hpp"
+
 #include <akriti/draft/dims.hpp>
 #include <akriti/draft/hatch.hpp>
 #include <akriti/draft/text.hpp>
@@ -35,7 +37,7 @@ const char* kind(EType t) {
     case EType::Point: return "Point"; case EType::Line: return "Line"; case EType::XLine: return "Construction line"; case EType::Ray: return "Ray"; case EType::Circle: return "Circle";
     case EType::Arc: return "Arc"; case EType::Ellipse: return "Ellipse"; case EType::Polyline: return "Polyline"; case EType::Spline: return "Spline"; case EType::Solid: return "2D solid";
     case EType::Text: return "Text"; case EType::MText: return "Multiline text"; case EType::Dimension: return "Dimension"; case EType::Leader: return "Leader"; case EType::Hatch: return "Hatch";
-    case EType::Insert: return "Block reference"; case EType::AttDef: return "Attribute definition"; case EType::Wipeout: return "Wipeout"; case EType::Viewport: return "Viewport";
+    case EType::Insert: return "Block reference"; case EType::AttDef: return "Attribute definition"; case EType::Wipeout: return "Wipeout"; case EType::Viewport: return "Viewport"; case EType::Image: return "Picture";
   }
   return "Object";
 }
@@ -44,7 +46,7 @@ bool begin(const char* title, bool* open, ImVec2 size, float k) {
   ImVec2 c = ImGui::GetMainViewport()->GetCenter();
   ImGui::SetNextWindowPos(c, ImGuiCond_Appearing, {0.5f, 0.5f});
   bool shown = ImGui::Begin(title, open, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings);
-  if (open && ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows) && !ImGui::IsAnyItemActive() && ImGui::IsKeyPressed(ImGuiKey_Escape, false)) *open = false;
+  if (open && !escapeTaken && ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows) && !ImGui::IsAnyItemActive() && ImGui::IsKeyPressed(ImGuiKey_Escape, false)) *open = false;
   return shown;
 }
 }  // namespace
@@ -527,6 +529,20 @@ void DraftUi::properties(ImVec2 p, ImVec2 size) {
           done();
           number("Custom 1:", [](const Entity& e) { return 1 / e.patternScale; }, [](Entity& e, double v) { if (v > 0) e.patternScale = 1 / v; });
           coord("Shows X", "Shows Y", 1);
+          degrees("Turned", [](const Entity& e) { return e.rotation; }, [](Entity& e, double v) { e.rotation = std::remainder(v, 2 * kPi); });
+          name("View locked");
+          { bool c = first.closed; if (ImGui::Checkbox("##lk", &c)) each("Lock view", [&](Entity& e) { e.closed = c; }); }
+          done();
+          break;
+        }
+        case EType::Image: {
+          coord("Position X", "Position Y", 0);
+          auto fit = [](Entity& e, double w, double h) { P2 u = (e.p(1) - e.p(0)).unit(), n = (e.p(2) - e.p(0)).unit(); if (w > 0 && h > 0) e.v[1].p = e.p(0) + u * w, e.v[2].p = e.p(0) + n * h; };
+          number("Width", [](const Entity& e) { return dist(e.p(0), e.p(1)); }, [fit](Entity& e, double v) { fit(e, v, v * dist(e.p(0), e.p(2)) / dist(e.p(0), e.p(1))); });
+          number("Height", [](const Entity& e) { return dist(e.p(0), e.p(2)); }, [fit](Entity& e, double v) { fit(e, v * dist(e.p(0), e.p(1)) / dist(e.p(0), e.p(2)), v); });
+          degrees("Rotation", [](const Entity& e) { return (e.p(1) - e.p(0)).angle(); }, [](Entity& e, double v) { transform(e, Xform::rotate(e.p(0), v - (e.p(1) - e.p(0)).angle())); });
+          shown("File", first.text);
+          shown("Clipped", first.loops.empty() ? "No" : "Yes");
           break;
         }
         default:
@@ -577,7 +593,38 @@ void DraftUi::layerWindow() {
     }
     ImGui::SameLine();
     ImGui::AlignTextToFramePadding();
-    ImGui::Text("   Current layer: %s", db.tables().current.layer.c_str());
+    ImGui::Text("   Current layer: %s   ", db.tables().current.layer.c_str());
+    ImGui::SameLine();
+    if (ImGui::Button("States")) ImGui::OpenPopup("states");
+    if (ImGui::BeginPopup("states")) {
+      static std::string fresh;
+      auto act = [&](const char* key, const std::string& n) {
+        if (ses().busy()) ses().escape();
+        ses().start("LAYERSTATE");
+        ses().text(key);
+        if (ses().busy()) ses().text(n);
+        requests();
+      };
+      ImGui::SetNextItemWidth(160 * ui_);
+      ImGui::InputTextWithHint("##s", "Name", &fresh);
+      ImGui::SameLine();
+      ImGui::BeginDisabled(fresh.empty());
+      if (ImGui::Button("Save as they are now")) act("Save", fresh), fresh.clear();
+      ImGui::EndDisabled();
+      const auto have = db.tables().layerStates;
+      if (have.empty()) ImGui::TextDisabled("Saves which layers are on, frozen and locked, and their colours.");
+      for (auto& [n, l] : have) {
+        ImGui::PushID(n.c_str());
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted(n.c_str());
+        ImGui::SameLine(170 * ui_);
+        if (ImGui::Button("Restore")) act("Restore", n);
+        ImGui::SameLine();
+        if (ImGui::Button("Delete")) act("Delete", n);
+        ImGui::PopID();
+      }
+      ImGui::EndPopup();
+    }
     ImGui::SameLine(ImGui::GetWindowWidth() - 210 * ui_);
     ImGui::SetNextItemWidth(200 * ui_);
     ImGui::InputTextWithHint("##find", "Find a layer", &layerFilter_);
@@ -715,7 +762,8 @@ void DraftUi::layerWindow() {
       ImGui::EndTable();
       if (todo) changeTables("Layer", todo);
     }
-    ImGui::TextDisabled("%zu layers. Double-click a name to make it current; F2 renames.", db.tables().layers.size());
+    const std::size_t many = db.tables().layers.size();
+    ImGui::TextDisabled("%zu layer%s. Double-click a name to make it current; F2 renames.", many, many == 1 ? "" : "s");
   }
   ImGui::End();
 }
@@ -1060,11 +1108,72 @@ void DraftUi::pointStyleWindow() {
 
 void DraftUi::hatchWindow() {
   auto& s = ses();
-  if (!s.busy() || s.command()->name != "HATCH") return;
+  if (!s.busy() || (s.command()->name != "HATCH" && s.command()->name != "GRADIENT")) return;
   ImGui::SetNextWindowPos({areaPos_.x + areaSize_.x - 12 * ui_, areaPos_.y + 12 * ui_}, ImGuiCond_Appearing, {1, 0});
   ImGui::SetNextWindowSize({250 * ui_, 400 * ui_}, ImGuiCond_Appearing);
   if (ImGui::Begin("Hatch", nullptr, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing)) {
     std::string now = s.str.count("hpname") ? s.str["hpname"] : "ANSI31";
+    const bool fade = s.str["hpkind"] == "gradient";
+    if (ImGui::RadioButton("Pattern", !fade)) s.str["hpkind"] = "pattern";
+    ImGui::SameLine();
+    if (ImGui::RadioButton("Gradient", fade)) s.str["hpkind"] = "gradient";
+    if (fade) {
+      Entity h;
+      h.type = EType::Hatch;
+      h.block = s.str["hpgrad"];
+      Gradient g = gradient(h).value_or(Gradient{});
+      static const struct { const char* key; const char* label; } kinds[] = {{"LINEAR", "Straight across"}, {"CYLINDER", "Light in the middle"}, {"INVCYLINDER", "Dark in the middle"}, {"SPHERICAL", "Round"}, {"INVSPHERICAL", "Round, turned out"},
+          {"HEMISPHERICAL", "Half round"}, {"INVHEMISPHERICAL", "Half round, turned out"}, {"CURVED", "Curved"}, {"INVCURVED", "Curved, turned out"}};
+      const float z = 52 * ui_;
+      ImGui::BeginChild("g", {0, -92 * ui_}, ImGuiChildFlags_Borders);
+      int col = 0;
+      const int cols = std::max(1, int((ImGui::GetContentRegionAvail().x + 4 * ui_) / (z + 4 * ui_)));
+      const double turn = s.remembered("hpang", 0);
+      for (auto& k : kinds) {
+        if (col++ % cols) ImGui::SameLine(0, 4 * ui_);
+        ImGui::PushID(k.key);
+        const ImVec2 p = ImGui::GetCursorScreenPos();
+        if (ImGui::InvisibleButton("k", {z, z})) g.name = k.key;
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", k.label);
+        auto* dl = ImGui::GetWindowDrawList();
+        Entity q;
+        q.type = EType::Hatch;
+        Gradient one = g;
+        one.name = k.key;
+        q.block = one.text();
+        q.patternAngle = turn;
+        q.loops = {{{{0, 0}}, {{52, 0}}, {{52, 52}}, {{0, 52}}}};
+        std::vector<Piece> ps;
+        DisplayOptions fine;
+        fine.pixel = 0.2;
+        display(q, d().db.tables(), fine, ps);
+        auto at = [&](float x, float y) { return ImVec2{p.x + x * ui_, p.y + z - y * ui_}; };
+        const auto smooth = std::exchange(dl->Flags, dl->Flags & ~ImDrawListFlags_AntiAliasedFill);   // thin slices need sharp edges
+        dl->PushClipRect(p, {p.x + z, p.y + z}, true);
+        for (auto& w : ps) if (w.width <= 0) dl->AddQuadFilled(at(w.x0, w.y0), at(w.x1, w.y1), at(w.x2, w.y2), at(w.x3, w.y3), w.rgba);
+        dl->PopClipRect();
+        dl->Flags = smooth;
+        dl->AddRect(p, {p.x + z, p.y + z}, g.name == k.key ? kAccent : IM_COL32(70, 78, 90, 255), 0.f, g.name == k.key ? 2.f : 1.f);
+        ImGui::PopID();
+      }
+      ImGui::EndChild();
+      auto pick = [&](const char* id, std::uint32_t& c) {
+        float f[3] = {float(c >> 16 & 255) / 255, float(c >> 8 & 255) / 255, float(c & 255) / 255};
+        if (ImGui::ColorEdit3(id, f, ImGuiColorEditFlags_NoInputs)) c = std::uint32_t(f[0] * 255 + 0.5f) << 16 | std::uint32_t(f[1] * 255 + 0.5f) << 8 | std::uint32_t(f[2] * 255 + 0.5f);
+      };
+      pick("From", g.from);
+      ImGui::SameLine();
+      pick("to", g.to);
+      ImGui::SameLine();
+      if (ImGui::SmallButton("Swap")) std::swap(g.from, g.to);
+      s.str["hpgrad"] = g.text();
+      double an = std::round(turn * 180 / kPi * 1e6) / 1e6;
+      if (numberField("Angle", an, 90 * ui_)) s.num["hpang"] = an * kPi / 180;
+      ImGui::SameLine();
+      if (ImGui::Button("Done")) { s.enter(); requests(); }
+      ImGui::End();
+      return;
+    }
     ImGui::BeginChild("p", {0, -92 * ui_}, ImGuiChildFlags_Borders);
     const float z = 52 * ui_;
     int col = 0;
@@ -1213,55 +1322,257 @@ void DraftUi::textEditor() {
   } else if (!open) { editing_ = false; s.escape(); requests(); }
 }
 
+namespace {
+// What can be asked about an object, as a number or as words.
+struct Trait { const char* name; std::function<std::optional<double>(const Entity&)> number; std::function<std::optional<std::string>(const Entity&)> words; };
+const std::vector<Trait>& traits() {
+  using N = std::optional<double>;
+  using W = std::optional<std::string>;
+  auto curve = [](const Entity& e) { return e.isCurve() && e.type != EType::XLine && e.type != EType::Ray; };
+  auto lettered = [](const Entity& e) { return e.type == EType::Text || e.type == EType::MText || e.type == EType::AttDef; };
+  static const std::vector<Trait> all{
+      {"Color", {}, [](const Entity& e) -> W { return colorName(e.props); }},
+      {"Layer", {}, [](const Entity& e) -> W { return e.props.layer; }},
+      {"Linetype", {}, [](const Entity& e) -> W { return e.props.linetype; }},
+      {"Line weight", {}, [](const Entity& e) -> W { const int w = e.props.lineweight; return w == kLwByLayer ? "ByLayer" : w == kLwByBlock ? "ByBlock" : w == kLwDefault ? "Default" : formatLength(w / 100.0, 2, 2, true) + " mm"; }},
+      {"Length", [curve](const Entity& e) -> N { if (!curve(e)) return {}; return length(e); }, {}},
+      {"Area", [curve](const Entity& e) -> N { if (!curve(e) || !isClosed(e)) return {}; return area(e); }, {}},
+      {"Radius", [](const Entity& e) -> N { if (e.type != EType::Circle && e.type != EType::Arc) return {}; return e.radius; }, {}},
+      {"Closed", {}, [curve](const Entity& e) -> W { if (!curve(e)) return {}; return isClosed(e) ? "Yes" : "No"; }},
+      {"Contents", {}, [lettered](const Entity& e) -> W { if (!lettered(e) && e.type != EType::Dimension && e.type != EType::Leader) return {}; return e.text; }},
+      {"Text height", [lettered](const Entity& e) -> N { if (!lettered(e)) return {}; return e.height; }, {}},
+      {"Style", {}, [lettered](const Entity& e) -> W { if (!lettered(e) && e.type != EType::Dimension && e.type != EType::Leader) return {}; return e.style; }},
+      {"Rotation", [lettered](const Entity& e) -> N { if (!lettered(e) && e.type != EType::Insert) return {}; return norm2pi(e.rotation) * 180 / kPi; }, {}},
+      {"Block name", {}, [](const Entity& e) -> W { if (e.type != EType::Insert) return {}; return e.block; }},
+      {"X scale", [](const Entity& e) -> N { if (e.type != EType::Insert) return {}; return e.sx; }, {}},
+      {"Pattern", {}, [](const Entity& e) -> W { if (e.type != EType::Hatch) return {}; return e.pattern; }},
+      {"Pattern scale", [](const Entity& e) -> N { if (e.type != EType::Hatch) return {}; return e.patternScale; }, {}},
+  };
+  return all;
+}
+// "*wall*": a star stands for anything.
+bool like(const std::string& p, const std::string& s, std::size_t i = 0, std::size_t k = 0) {
+  for (; i < p.size(); ++i, ++k) {
+    if (p[i] == '*') { for (std::size_t q = k; q <= s.size(); ++q) if (like(p, s, i + 1, q)) return true; return false; }
+    if (k >= s.size() || (p[i] != '?' && p[i] != s[k])) return false;
+  }
+  return k == s.size();
+}
+}  // namespace
+
+// Which kinds of objects a click or a window can pick, from now on.
+void DraftUi::kindsPopup() {
+  if (!ImGui::BeginPopup("kinds")) return;
+  auto& k = ses().kinds;
+  static const struct { const char* label; std::vector<EType> types; } all[] = {
+      {"Lines", {EType::Line, EType::XLine, EType::Ray}}, {"Polylines", {EType::Polyline}}, {"Circles, arcs, ellipses", {EType::Circle, EType::Arc, EType::Ellipse}}, {"Splines", {EType::Spline}},
+      {"Text", {EType::Text, EType::MText, EType::AttDef}}, {"Dimensions, leaders", {EType::Dimension, EType::Leader}}, {"Hatches, fills", {EType::Hatch, EType::Solid, EType::Wipeout}}, {"Blocks, attached drawings", {EType::Insert}},
+      {"Points", {EType::Point}}, {"Pictures", {EType::Image}}, {"Viewports", {EType::Viewport}}};
+  ImGui::TextDisabled("Clicks and windows pick only these");
+  if (ImGui::Checkbox("Everything", [&] { static bool on; on = k.empty(); return &on; }())) k.clear();
+  ImGui::Separator();
+  for (auto& a : all) {
+    bool on = !k.empty() && k.count(a.types[0]);
+    if (ImGui::Checkbox(a.label, &on)) for (EType t : a.types) { if (on) k.insert(t); else k.erase(t); }
+    if (ImGui::IsItemHovered() && ImGui::IsMouseClicked(ImGuiMouseButton_Right)) { k.clear(); k.insert(a.types.begin(), a.types.end()); }
+    ImGui::SetItemTooltip("Right-click for only this");
+  }
+  ImGui::Separator();
+  if (ImGui::Button("Quick select...")) qselect_ = true, ImGui::CloseCurrentPopup();
+  ImGui::EndPopup();
+}
+
 void DraftUi::selectWindow() {
   if (!qselect_) return;
-  if (begin("Quick Select", &qselect_, {340, 260}, ui_)) {
-    static int type = -1;
-    static std::string layer = "*", text;
-    static int col = -1;
-    static bool append = false;
+  if (begin("Quick Select", &qselect_, {380, 330}, ui_)) {
+    static int type = -1, prop = 0, op = 0;
+    static std::string value;
+    static bool inside = false, exclude = false, append = false;
     auto& db = d().db;
+    std::vector<Id> pool;
+    if (inside && !ses().selection.empty()) pool.assign(ses().selection.begin(), ses().selection.end());
+    else pool = db.order();
+    std::erase_if(pool, [&](Id i) { return !db.get(i) || !db.editable(i); });
     std::map<EType, int> n;
-    std::set<int> cols;
-    for (Id i : db.order()) if (db.editable(i)) { n[db.get(i)->type]++; if (!db.get(i)->props.trueColor) cols.insert(db.get(i)->props.color); }
-    const float w = 200 * ui_;
+    for (Id i : pool) n[db.get(i)->type]++;
+    const float w = 220 * ui_;
     ImGui::SetNextItemWidth(w);
-    if (ImGui::BeginCombo("Kind", type < 0 ? "Any" : kind(EType(type)))) {
-      if (ImGui::Selectable("Any", type < 0)) type = -1;
+    if (ImGui::BeginCombo("Apply to", inside ? "Current selection" : "Entire drawing")) {
+      if (ImGui::Selectable("Entire drawing", !inside)) inside = false;
+      if (ImGui::Selectable("Current selection", inside, ses().selection.empty() ? ImGuiSelectableFlags_Disabled : 0)) inside = true;
+      ImGui::EndCombo();
+    }
+    ImGui::SetNextItemWidth(w);
+    if (ImGui::BeginCombo("Object type", type < 0 ? "Multiple" : kind(EType(type)))) {
+      if (ImGui::Selectable("Multiple", type < 0)) type = -1;
       for (auto& [k, c] : n) if (ImGui::Selectable((std::string(kind(k)) + " (" + std::to_string(c) + ")").c_str(), type == int(k))) type = int(k);
       ImGui::EndCombo();
     }
+    std::erase_if(pool, [&](Id i) { return type >= 0 && int(db.get(i)->type) != type; });
+    auto& all = traits();
+    auto has = [&](const Trait& t) { for (Id i : pool) if (t.number ? bool(t.number(*db.get(i))) : bool(t.words(*db.get(i)))) return true; return false; };
     ImGui::SetNextItemWidth(w);
-    if (ImGui::BeginCombo("Layer", layer == "*" ? "Any" : layer.c_str(), ImGuiComboFlags_HeightLarge)) {
-      if (ImGui::Selectable("Any", layer == "*")) layer = "*";
-      for (auto& l : db.tables().layers) if (ImGui::Selectable(l.name.c_str(), l.name == layer)) layer = l.name;
+    if (ImGui::BeginCombo("Property", all[std::size_t(prop)].name, ImGuiComboFlags_HeightLarge)) {
+      for (std::size_t i = 0; i < all.size(); ++i) if (has(all[i]) && ImGui::Selectable(all[i].name, prop == int(i))) prop = int(i), value.clear(), op = 0;
       ImGui::EndCombo();
     }
-    auto cname = [](int c) { Props p; p.color = c; return c < 0 ? std::string("Any") : colorName(p); };
+    const Trait& t = all[std::size_t(prop)];
+    static const char* ops[] = {"= Equals", "<> Not equal", "> Greater than", "< Less than", "* Matches", "Select all"};
     ImGui::SetNextItemWidth(w);
-    if (ImGui::BeginCombo("Color", cname(col).c_str())) {
-      if (ImGui::Selectable("Any", col < 0)) col = -1;
-      for (int c : cols) if (ImGui::Selectable(cname(c).c_str(), col == c)) col = c;
+    if (ImGui::BeginCombo("Operator", ops[op])) {
+      for (int i = 0; i < 6; ++i) if ((t.number || (i != 2 && i != 3)) && (t.words || i != 4) && ImGui::Selectable(ops[i], op == i)) op = i;
       ImGui::EndCombo();
     }
-    ImGui::SetNextItemWidth(w);
-    ImGui::InputTextWithHint("Text or block name", "contains", &text);
+    if (op != 5) {
+      ImGui::SetNextItemWidth(w);
+      if (t.words && op != 4) {
+        std::map<std::string, int> have;
+        for (Id i : pool) if (auto v = t.words(*db.get(i)); v && have.size() < 400) have[*v]++;
+        if (ImGui::BeginCombo("Value", value.empty() ? "Pick one" : value.c_str(), ImGuiComboFlags_HeightLarge)) {
+          for (auto& [v, c] : have) { ImGui::PushID(v.c_str()); if (ImGui::Selectable((v.substr(0, 60) + "  (" + std::to_string(c) + ")").c_str(), v == value)) value = v; ImGui::PopID(); }
+          ImGui::EndCombo();
+        }
+      } else ImGui::InputTextWithHint("Value", t.words ? "*wall*, a star for anything" : "", &value);
+    }
+    if (ImGui::RadioButton("Include in the selection", !exclude)) exclude = false;
+    if (ImGui::RadioButton("Exclude from the selection", exclude)) exclude = true;
     ImGui::Checkbox("Add to the current selection", &append);
     if (ImGui::Button("Select", {100 * ui_, 0})) {
-      if (!append) ses().selection.clear();
-      int k = 0;
-      for (Id i : db.order()) {
-        if (!db.editable(i)) continue;
-        const Entity& e = *db.get(i);
-        if (type >= 0 && int(e.type) != type) continue;
-        if (layer != "*" && !sameName(e.props.layer, layer)) continue;
-        if (col >= 0 && (e.props.color != col || e.props.trueColor)) continue;
-        if (!text.empty() && lower(e.text).find(lower(text)) == std::string::npos && lower(e.block).find(lower(text)) == std::string::npos) continue;
-        ses().selection.insert(i);
-        ++k;
+      const auto number = parseLength(value);
+      if (t.number && op != 5 && !number) print("Enter a number to compare with.");
+      else {
+        std::set<Id> got = append ? ses().selection : std::set<Id>{};
+        int k = 0;
+        for (Id i : pool) {
+          const Entity& e = *db.get(i);
+          bool yes = false;
+          if (op == 5) yes = true;
+          else if (t.number) {
+            if (auto v = t.number(e)) { const double tol = 1e-6 * (1 + std::fabs(*number)); yes = op == 0 ? std::fabs(*v - *number) <= tol : op == 1 ? std::fabs(*v - *number) > tol : op == 2 ? *v > *number + tol : *v < *number - tol; }
+            else if (type < 0) continue;
+          } else if (auto v = t.words(e)) yes = op == 4 ? like(lower(value), lower(*v)) : sameName(*v, value) == (op == 0);
+          else if (type < 0) continue;
+          if (yes != exclude) got.insert(i), ++k;
+        }
+        ses().selection = got;
+        hot_.clear();
+        print(std::to_string(k) + " item(s) selected.");
       }
-      print(std::to_string(k) + " item(s) selected.");
     }
+    ImGui::SameLine();
+    ImGui::TextDisabled("%d object(s) of this type", int(pool.size()));
+  }
+  ImGui::End();
+}
+
+// ---- attached drawings and pictures -----------------------------------------------------------------------------------
+
+void DraftUi::referencesWindow() {
+  if (!refs_) return;
+  if (begin("External References", &refs_, {720, 320}, ui_)) {
+    auto& db = d().db;
+    auto& s = ses();
+    static std::string sel;
+    static bool picture = false;
+    if (iconButton("a", "XATTACH", "Attach drawing", {140 * ui_, 26 * ui_}, false, "", 2)) attachXref(false);
+    ImGui::SameLine();
+    if (iconButton("o", "XATTACH", "As overlay", {112 * ui_, 26 * ui_}, false, "Overlays are left out when this drawing is attached to another", 2)) attachXref(true);
+    ImGui::SameLine();
+    if (iconButton("i", "IMAGE", "Add picture", {118 * ui_, 26 * ui_}, false, "", 2)) attachPicture();
+    ImGui::SameLine();
+    if (iconButton("r", "REGEN", "Reload all", {108 * ui_, 26 * ui_}, false, "", 2)) { canvas_.forgetPictures(); if (loadXref(d(), "*")) print("Attached drawings loaded again."); }
+    std::map<std::string, int> uses, pics;
+    std::vector<std::string> spaces{""};
+    for (auto& l : db.tables().layouts) spaces.push_back(l.name);
+    for (auto& sp : spaces) for (Id i : db.orderOf(sp)) { auto* e = db.get(i); if (e->type == EType::Insert) uses[lower(e->block)]++; else if (e->type == EType::Image) pics[e->text]++; }
+    if (ImGui::BeginTable("t", 5, ImGuiTableFlags_ScrollY | ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_Resizable, {0, -34 * ui_})) {
+      for (const char* h : {"Name", "Status", "Kind", "Used", "File"}) ImGui::TableSetupColumn(h, h[0] == 'F' ? ImGuiTableColumnFlags_WidthStretch : ImGuiTableColumnFlags_WidthFixed, h[0] == 'N' ? 150 * ui_ : 90 * ui_);
+      ImGui::TableHeadersRow();
+      auto line = [&](const std::string& name, const char* status, const char* k, int used, const std::string& file, bool pic) {
+        ImGui::TableNextRow();
+        ImGui::TableNextColumn();
+        ImGui::PushID((k + name).c_str());
+        if (ImGui::Selectable(name.c_str(), sel == name && picture == pic, ImGuiSelectableFlags_SpanAllColumns)) sel = name, picture = pic;
+        ImGui::PopID();
+        ImGui::TableNextColumn(); ImGui::TextUnformatted(status);
+        ImGui::TableNextColumn(); ImGui::TextUnformatted(k);
+        ImGui::TableNextColumn(); ImGui::Text("%d", used);
+        ImGui::TableNextColumn(); ImGui::TextUnformatted(file.c_str());
+      };
+      for (auto& [n, b] : db.tables().blocks) if (!b->path.empty() && !fromXref(b->name)) line(b->name, b->unloaded ? "Unloaded" : b->entities.empty() ? "Not found" : "Loaded", b->overlay ? "Overlay" : "Drawing", uses[lower(b->name)], b->path, false);
+      for (auto& [f, c] : pics) line(f.substr(f.find_last_of("/\\") + 1), findFile(f, d().folder).empty() ? "Not found" : "Loaded", "Picture", c, f, true);
+      ImGui::EndTable();
+    }
+    auto* b = picture ? nullptr : db.tables().block(sel);
+    auto act = [&](const char* key) {
+      if (s.busy()) s.escape();
+      print(std::string("Command: -XREF ") + key + " " + sel);
+      s.start("-XREF");
+      s.text(key);
+      if (s.busy()) s.text(sel);
+      requests();
+    };
+    ImGui::BeginDisabled(!b || b->path.empty());
+    if (ImGui::Button("Reload")) act("Reload");
+    ImGui::SameLine();
+    if (ImGui::Button("Unload")) act("Unload");
+    ImGui::SameLine();
+    if (ImGui::Button("Bind")) act("Bind");
+    ImGui::SetItemTooltip("Make it an ordinary block of this drawing");
+    ImGui::SameLine();
+    if (ImGui::Button("Detach")) act("Detach");
+    ImGui::SameLine();
+    if (ImGui::Button("Open")) if (std::string f = findFile(b->path, d().folder); !f.empty()) open(f);
+    ImGui::SameLine();
+    if (ImGui::Button("Insert again")) { s.str["insname"] = sel; run("INSERT;"); }
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    ImGui::BeginDisabled(sel.empty() || (!picture && !b));
+    if (ImGui::Button("Find file...")) {
+      if (picture) {
+        std::string f = openFileDialog("Where is this picture?", {{"Pictures", {"png", "jpg", "jpeg", "bmp", "tga", "gif"}}});
+        if (!f.empty()) edit("Picture file", [&] {
+          for (auto& sp : spaces) for (Id i : std::vector<Id>(db.orderOf(sp))) if (auto* e = db.get(i); e->type == EType::Image && e->text.substr(e->text.find_last_of("/\\") + 1) == sel) { Entity k = *e; k.text = written(f); db.set(i, k); }
+        });
+      } else {
+        std::string f = openFileDialog("Where is this drawing?", {{"Drawings", {"dwg", "dxf", "akd"}}});
+        if (!f.empty()) {
+          changeTables("Drawing file", [&](Tables& t) { if (auto* q = t.block(sel)) { BlockDef k = *q; k.path = written(f); t.blocks[k.name] = std::make_shared<const BlockDef>(k); } });
+          loadXref(d(), sel);
+        }
+      }
+    }
+    ImGui::EndDisabled();
+  }
+  ImGui::End();
+}
+
+void DraftUi::viewsWindow() {
+  if (!viewlist_) return;
+  if (begin("Views", &viewlist_, {340, 300}, ui_)) {
+    static std::string name, sel;
+    ImGui::SetNextItemWidth(200 * ui_);
+    ImGui::InputTextWithHint("##n", "Name for what you see now", &name);
+    ImGui::SameLine();
+    ImGui::BeginDisabled(name.empty());
+    if (ImGui::Button("Save view")) { request({"viewsave", name, {}}); sel = name; name.clear(); }
+    ImGui::EndDisabled();
+    if (ImGui::BeginChild("l", {0, -34 * ui_}, ImGuiChildFlags_Borders)) {
+      const auto vs = d().db.tables().views;
+      if (vs.empty()) ImGui::TextDisabled("No views are saved yet.");
+      for (auto& v : vs) {
+        if (ImGui::Selectable((v.name + "##" + v.name).c_str(), sel == v.name, ImGuiSelectableFlags_AllowDoubleClick)) { sel = v.name; if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) request({"viewgo", sel, {}}); }
+        ImGui::SameLine(210 * ui_);
+        ImGui::TextDisabled("%s", v.space.empty() ? "Model" : v.space.c_str());
+      }
+    }
+    ImGui::EndChild();
+    const bool have = std::any_of(d().db.tables().views.begin(), d().db.tables().views.end(), [&](auto& v) { return v.name == sel; });
+    ImGui::BeginDisabled(!have);
+    if (ImGui::Button("Go to it", {90 * ui_, 0})) request({"viewgo", sel, {}});
+    ImGui::SameLine();
+    if (ImGui::Button("Delete", {80 * ui_, 0})) changeTables("Delete view", [&](Tables& t) { std::erase_if(t.views, [&](auto& v) { return v.name == sel; }); });
+    ImGui::EndDisabled();
   }
   ImGui::End();
 }
@@ -1328,7 +1639,7 @@ void DraftUi::layoutWindow() {
   if (begin("Page Setup", &pagesetup_, {380, 260}, ui_)) {
     auto& t = d().db.tables();
     const LayoutDef* l = nullptr;
-    for (auto& q : t.layouts) if (q.name == d().db.space) l = &q;
+    for (auto& q : t.layouts) if (q.name == d().shown()) l = &q;
     if (!l) ImGui::TextWrapped("Open a layout tab first; the model has no sheet.");
     else {
       LayoutDef k = *l;
@@ -1455,6 +1766,8 @@ void DraftUi::windows() {
   selectWindow();
   tableWindow();
   layoutWindow();
+  referencesWindow();
+  viewsWindow();
   plotWindow();
   closeWindow();
   // Quick properties beside a new selection

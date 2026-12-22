@@ -8,6 +8,7 @@
 #pragma once
 
 #include <akriti/draft/db.hpp>
+#include <akriti/draft/display.hpp>
 
 #include <coroutine>
 #include <exception>
@@ -195,6 +196,8 @@ class Session {
   struct Hot { Id id; int index; };
   std::vector<Hot> hot;                     // grips being dragged, for the GRIPS command
   P2 hotAt;
+  std::set<EType> kinds;                    // only these can be picked; empty = everything
+  bool wanted(const Entity& e) const { return kinds.empty() || kinds.count(e.type); }
   Id pickAt(P2 p, double radius) const;     // topmost object under the pick box
   std::vector<Id> pickWindow(const std::vector<P2>& poly, bool crossing) const;
   void prune();                             // forget erased objects
@@ -237,10 +240,15 @@ class Session {
   std::string ang(double radians) const;
   std::string pt(P2 p) const;
   std::string color(const Entity& e) const;
+  // The four corners of a box along the axes of the current UCS.
+  std::vector<P2> rect(P2 a, P2 c) const { const auto& u = tables().ucs; P2 p = u.local(a), q = u.local(c); return {a, u.world({q.x, p.y}), c, u.world({p.x, q.y})}; }
+  // The answer to an angle that is a direction in the drawing: typed ones count from the X of the current UCS.
+  double direction(const Reply& r, double otherwise) const { return r.kind != Reply::Number ? tables().ucs.angle + otherwise : r.clicked ? r.n : r.n + tables().ucs.angle; }
 
  private:
   void resume(Reply r);
   void finish();
+  std::optional<P2> typedPoint(const std::string& s, const std::optional<P2>& from, bool relative) const;
   bool matchKey(const std::string& t, std::string& key) const;
 
   std::function<void(const std::string&)> print_;
@@ -272,6 +280,8 @@ void registerInquiry(Commands& c);
 void registerView(Commands& c);
 void registerLayout(Commands& c);
 void registerMore(Commands& c);
+void registerReferences(Commands& c);
+void registerShapes(Commands& c);
 
 // Bring the layers, line types, styles and blocks that `e` uses from one drawing into another.
 void adoptTables(Tables& into, const Tables& from, const std::vector<Entity>& e);

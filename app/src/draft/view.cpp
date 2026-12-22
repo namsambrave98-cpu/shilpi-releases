@@ -19,35 +19,129 @@ bool light(int bg) { return 0.299 * (bg >> 16 & 255) + 0.587 * (bg >> 8 & 255) +
 }  // namespace
 
 ImVec2 DraftUi::toScreen(P2 p) const {
-  auto& v = docs_[std::size_t(cur_)]->views[d().db.space];
-  return {areaPos_.x + areaSize_.x / 2 + float((p.x - v.center.x) / v.pixel), areaPos_.y + areaSize_.y / 2 - float((p.y - v.center.y) / v.pixel)};
+  auto& v = d().view();
+  const P2 q = v.toEye(p - v.center);
+  return {areaPos_.x + areaSize_.x / 2 + float(q.x / v.pixel), areaPos_.y + areaSize_.y / 2 - float(q.y / v.pixel)};
 }
 draft::P2 DraftUi::toWorld(ImVec2 s) const {
-  auto& v = docs_[std::size_t(cur_)]->views[d().db.space];
-  return {v.center.x + double(s.x - areaPos_.x - areaSize_.x / 2) * v.pixel, v.center.y - double(s.y - areaPos_.y - areaSize_.y / 2) * v.pixel};
+  auto& v = d().view();
+  return v.center + v.toPlan({double(s.x - areaPos_.x - areaSize_.x / 2) * v.pixel, -double(s.y - areaPos_.y - areaSize_.y / 2) * v.pixel});
+}
+std::vector<draft::P2> DraftUi::screenBox(P2 a, P2 b) const {
+  auto& v = d().view();
+  if (v.angle == 0) return {a, {b.x, a.y}, b, {a.x, b.y}};
+  const P2 w = v.toEye(b - a);
+  return {a, a + v.toPlan({w.x, 0}), b, a + v.toPlan({0, w.y})};
 }
 Placement DraftUi::placement() const {
-  auto& v = docs_[std::size_t(cur_)]->views[d().db.space];
+  auto& v = d().view();
   Placement p;
   const float k = ImGui::GetIO().DisplayFramebufferScale.x;
   p.center = v.center;
   p.pixel = v.pixel / k;
+  p.angle = v.angle;
   p.x = areaSize_.x / 2 * k;
   p.y = areaSize_.y / 2 * k;
+  if (d().port) {
+    const ImVec4 b = portBox();
+    p.cx = int(std::floor((b.x - areaPos_.x) * k));
+    p.cy = int(std::floor((b.y - areaPos_.y) * k));
+    p.cw = std::max(1, int(std::ceil((b.z - b.x) * k)));
+    p.ch = std::max(1, int(std::ceil((b.w - b.y) * k)));
+  }
   return p;
+}
+
+// ---- the model through a viewport -----------------------------------------------------------------------------------
+// On the sheet: paper = middle of the viewport + scale * R(turn) * (model - model point in its middle).
+
+ImVec4 DraftUi::portBox() const {
+  const Entity* e = d().db.get(d().port.id);
+  auto i = d().views.find(d().port.sheet);
+  if (!e || i == d().views.end()) return {areaPos_.x, areaPos_.y, areaPos_.x + areaSize_.x, areaPos_.y + areaSize_.y};
+  const DraftView& s = i->second;
+  const float x = areaPos_.x + areaSize_.x / 2 + float((e->p().x - s.center.x) / s.pixel), y = areaPos_.y + areaSize_.y / 2 - float((e->p().y - s.center.y) / s.pixel);
+  const float w = float(e->sx / s.pixel / 2), h = float(e->sy / s.pixel / 2);
+  return {x - w, y - h, x + w, y + h};
+}
+
+void DraftUi::syncPort() {
+  auto& k = d();
+  if (!k.port) return;
+  const Entity* e = k.db.get(k.port.id);
+  const bool there = std::any_of(k.db.tables().layouts.begin(), k.db.tables().layouts.end(), [&](auto& l) { return l.name == k.port.sheet; });
+  if (!e || e->type != EType::Viewport || e->v.size() < 2 || !there || !k.db.space.empty()) {
+    k.port.id = 0;
+    k.db.space.clear();
+    return;
+  }
+  DraftView& s = k.views[k.port.sheet];
+  DraftView& v = k.port.eye;
+  if (!(v == k.port.was)) {                                 // moved, zoomed or turned since: the viewport follows, or the sheet when it is locked
+    if (e->closed) {
+      s.pixel = v.pixel * e->patternScale;
+      s.center = e->p() + Xform::rotate({}, e->rotation)(v.center - e->p(1)) * e->patternScale;
+    } else {
+      Entity q = *e;
+      q.patternScale = s.pixel / v.pixel;
+      q.rotation = v.angle == 0 ? 0 : std::remainder(-v.angle, 2 * kPi);
+      q.v[1].p = v.center + v.toPlan((e->p() - s.center) / s.pixel * v.pixel);
+      k.db.set(k.port.id, q);
+      e = k.db.get(k.port.id);
+    }
+  }
+  v.pixel = s.pixel / e->patternScale;
+  v.angle = e->rotation == 0 ? 0 : -e->rotation;
+  v.center = e->p(1) + v.toPlan((s.center - e->p()) / e->patternScale);
+  v.fit = false;
+  k.port.was = v;
+}
+void DraftUi::enterPort(Id id) {
+  auto& k = d();
+  const std::string sheet = k.shown();
+  if (sheet.empty()) return;
+  k.port.id = 0;
+  k.db.space = sheet;
+  if (!id) for (Id i : k.db.order()) if (auto* e = k.db.get(i); e->type == EType::Viewport && k.db.visible(i)) { id = i; break; }
+  const Entity* e = id ? k.db.get(id) : nullptr;
+  if (!e || e->type != EType::Viewport) { print("There is no viewport on this sheet."); return; }
+  ses().selection.clear();
+  hot_.clear();
+  k.port = {id, sheet, {}, {}};
+  k.db.space.clear();
+  k.port.was = k.port.eye;
+  syncPort();
+}
+void DraftUi::leavePort() {
+  auto& k = d();
+  if (!k.port) return;
+  k.db.space = k.port.sheet;
+  k.port.id = 0;
+  ses().selection.clear();
+  hot_.clear();
 }
 
 void DraftUi::remember() {
   auto& b = d().back;
+  if (d().port) return;
   b.push_back({d().db.space, d().view()});
   if (b.size() > 50) b.erase(b.begin());
 }
-void DraftUi::zoomTo(const Box2& b, double margin) {
-  if (!b.valid()) return;
+void DraftUi::zoomPoints(const std::vector<P2>& pts, double margin) {
+  if (pts.empty()) return;
   auto& v = d().view();
+  Box2 b;
+  for (P2 p : pts) b.add(v.toEye(p));
   double w = std::max(b.hi.x - b.lo.x, 1e-9), h = std::max(b.hi.y - b.lo.y, 1e-9);
-  v.center = b.center();
-  v.pixel = std::max(w / std::max(areaSize_.x, 10.f), h / std::max(areaSize_.y, 10.f)) * margin;
+  ImVec4 r{areaPos_.x, areaPos_.y, areaPos_.x + areaSize_.x, areaPos_.y + areaSize_.y};
+  if (d().port) r = portBox();
+  v.pixel = std::max(w / std::max(r.z - r.x, 10.f), h / std::max(r.w - r.y, 10.f)) * margin;
+  const P2 off{double((r.x + r.z) / 2 - areaPos_.x - areaSize_.x / 2) * v.pixel, -double((r.y + r.w) / 2 - areaPos_.y - areaSize_.y / 2) * v.pixel};
+  v.center = v.toPlan(b.center() - off);
+  if (v.angle == 0 && !d().port) v.center = b.center();
+}
+void DraftUi::zoomTo(const Box2& b, double margin) {
+  if (b.valid()) zoomPoints({b.lo, {b.hi.x, b.lo.y}, b.hi, {b.lo.x, b.hi.y}}, margin);
 }
 void DraftUi::zoomExtents() {
   if (areaSize_.x < 1) { d().view().fit = true; return; }
@@ -129,7 +223,7 @@ void DraftUi::findSnap(P2 raw) {
       if (near.size() > 300) return;
       if (e.type == EType::Insert || e.type == EType::Dimension || e.type == EType::Leader) {
         if (e.type == EType::Insert && (mask & SnapInsertion)) pts.push_back({e.p(), SnapInsertion});
-        for (auto& q : expand(e, db.tables(), depth)) if (bounds(q).grown(r).overlaps(box)) near.push_back(q);
+        partsIn(e, db.tables(), box, [&](const Entity& q) { if (near.size() <= 300 && bounds(q).grown(r).overlaps(box)) near.push_back(q); }, depth);
         return;
       }
       near.push_back(e);
@@ -153,7 +247,9 @@ void DraftUi::findSnap(P2 raw) {
       }
       if (dc < r) {
         std::vector<SnapPoint> k;
-        relativeSnaps(e, mask & (SnapPerpendicular | SnapTangent), raw, base ? base : s.lastPoint, k);
+        // They need a point to come from. Without one there is nothing to be square to: an earlier command's point must not pull this one.
+        if (base) relativeSnaps(e, mask & (SnapPerpendicular | SnapTangent), raw, base, k);
+        else if (forced && (mask & (SnapPerpendicular | SnapTangent))) relativeSnaps(e, SnapNearest, raw, {}, k);
         for (auto& w : k) {
           double t = dist(w.p, raw);
           if (t < r || forced) offer(w.p, w.kind, t * 0.99);
@@ -173,7 +269,7 @@ void DraftUi::findSnap(P2 raw) {
   const double now = ImGui::GetTime();
   if (snap_.kind) {
     if (dist(snap_.p, dwellAt_) > 1e-9 * (1 + dwellAt_.len())) dwellAt_ = snap_.p, dwellSince_ = now;
-    else if (prefs_.otrack && now - dwellSince_ > 0.35) {
+    else if (prefs_.otrack && now - dwellSince_ > 0.5) {
       dwellSince_ = 1e18;
       auto k = std::find_if(track_.begin(), track_.end(), [&](P2 p) { return dist(p, snap_.p) < px; });
       if (k != track_.end()) track_.erase(k);
@@ -194,19 +290,21 @@ void DraftUi::findSnap(P2 raw) {
   dwellSince_ = now;
   dwellAt_ = {1e299, 0};
 
-  if (prefs_.snap && prefs_.snapStep > 0) cursor_ = {std::round(raw.x / prefs_.snapStep) * prefs_.snapStep, std::round(raw.y / prefs_.snapStep) * prefs_.snapStep};
+  const UcsDef& ucs = s.tables().ucs;
+  if (prefs_.snap && prefs_.snapStep > 0) { const P2 l = ucs.local(raw); cursor_ = ucs.world({std::round(l.x / prefs_.snapStep) * prefs_.snapStep, std::round(l.y / prefs_.snapStep) * prefs_.snapStep}); }
   if (prefs_.ortho && base && !s.oneSnap) {
-    P2 v = cursor_ - *base;
-    cursor_ = std::fabs(v.x) >= std::fabs(v.y) ? P2{cursor_.x, base->y} : P2{base->x, cursor_.y};
-    guides_.push_back({*base, std::fabs(v.x) >= std::fabs(v.y) ? (v.x < 0 ? kPi : 0) : (v.y < 0 ? -kPi / 2 : kPi / 2), true});
+    const P2 b = ucs.local(*base), c = ucs.local(cursor_), v = c - b;
+    const bool flat = std::fabs(v.x) >= std::fabs(v.y);
+    cursor_ = ucs.world(flat ? P2{c.x, b.y} : P2{b.x, c.y});
+    guides_.push_back({*base, ucs.angle + (flat ? (v.x < 0 ? kPi : 0) : (v.y < 0 ? -kPi / 2 : kPi / 2)), true});
   }
   // Lines the cursor may follow: polar angles from the last point, and through tracked points.
   std::vector<Guide> lines;
-  const double step = std::max(1.0, prefs_.polarStep) * kPi / 180, reach = r * 0.7;
+  const double step = std::max(1.0, prefs_.polarStep) * kPi / 180, reach = 4 * ui_ * px;
   auto around = [&](P2 o, bool fromBase, bool rightAngles) {
     P2 v = raw - o;
     if (v.len() < r) return;
-    double st = rightAngles ? kPi / 2 : step, g = std::round(v.angle() / st) * st;
+    double st = rightAngles ? kPi / 2 : step, g = std::round((v.angle() - ucs.angle) / st) * st + ucs.angle;
     P2 u = polar({}, g, 1);
     if (std::fabs(v.cross(u)) < reach) lines.push_back({o, g, fromBase});
   };
@@ -246,8 +344,8 @@ void DraftUi::finishWindow(P2 to, bool shift) {
   windowing_ = false;
   P2 a = windowFrom_;
   if (std::fabs(a.x - to.x) < 1e-12 || std::fabs(a.y - to.y) < 1e-12) return;
-  const bool crossing = to.x < a.x;
-  std::vector<P2> poly{a, {to.x, a.y}, to, {a.x, to.y}};
+  const bool crossing = d().view().toEye(to - a).x < 0;
+  const std::vector<P2> poly = screenBox(a, to);
   auto& s = ses();
   if (s.busy()) { s.window(poly, crossing, shift); requests(); return; }
   auto ids = d().db.withGroups(s.pickWindow(poly, crossing));
@@ -322,7 +420,7 @@ void DraftUi::mouse(bool hovered) {
   over_ = hovered;
   if (panning_) {
     if (!ImGui::IsMouseDown(2)) panning_ = false;
-    else v.center = v.center - P2{double(io.MouseDelta.x), -double(io.MouseDelta.y)} * v.pixel;
+    else v.center = v.center - v.toPlan(P2{double(io.MouseDelta.x), -double(io.MouseDelta.y)} * v.pixel);
   }
   raw_ = toWorld(io.MousePos);
   s.pickRadius = double(prefs_.pickbox) * ui_ * v.pixel;
@@ -343,6 +441,7 @@ void DraftUi::mouse(bool hovered) {
   const Ask* a = s.ask();
   if (hovered && !windowing_ && !panning_ && (!s.busy() || (a && (a->want & WantPick)))) hover_ = s.pickAt(raw_, s.pickRadius);
 
+  if (windowing_ && hovered && !s.busy() && !pickPlotWindow_ && ImGui::IsMouseDoubleClicked(0)) windowing_ = false;   // a double click is not the start of a window
   if (windowing_) {
     ImVec2 m = io.MousePos;
     const bool far = std::fabs(m.x - windowPress_.x) + std::fabs(m.y - windowPress_.y) > 6 * ui_;
@@ -362,6 +461,21 @@ void DraftUi::mouse(bool hovered) {
     return;
   }
   if (!hovered) return;
+  if (d().port && ImGui::IsMouseClicked(0) && !s.busy()) {
+    // A click in another viewport moves there; a double click outside goes back to the sheet.
+    const ImVec4 b = portBox();
+    if (io.MousePos.x < b.x || io.MousePos.x > b.z || io.MousePos.y < b.y || io.MousePos.y > b.w) {
+      const std::string sheet = d().port.sheet;
+      const DraftView& sv = d().views[sheet];
+      const P2 q = sv.center + P2{double(io.MousePos.x - areaPos_.x - areaSize_.x / 2), -double(io.MousePos.y - areaPos_.y - areaSize_.y / 2)} * sv.pixel;
+      for (Id i : d().db.orderOf(sheet)) {
+        auto* e = d().db.get(i);
+        if (e->type == EType::Viewport && std::fabs(q.x - e->p().x) < e->sx / 2 && std::fabs(q.y - e->p().y) < e->sy / 2) { enterPort(i); return; }
+      }
+      if (ImGui::IsMouseDoubleClicked(0)) { leavePort(); print("Command: PSPACE"); }
+      return;
+    }
+  }
   if (ImGui::IsMouseDoubleClicked(0) && !s.busy()) {
     Id i = s.pickAt(raw_, s.pickRadius);
     if (i) {
@@ -371,10 +485,19 @@ void DraftUi::mouse(bool hovered) {
       if (e.type == EType::Text || e.type == EType::MText || e.type == EType::Dimension || e.type == EType::Leader || e.type == EType::AttDef) run("TEXTEDIT");
       else if (e.type == EType::Insert) { if (e.attribs.empty()) run("REFEDIT"); else run("TEXTEDIT"); }
       else if (e.type == EType::Polyline) run("PEDIT");
-      else if (e.type == EType::Viewport) run("VPVIEW");
+      else if (e.type == EType::Viewport) enterPort(i), print("Command: MSPACE");
       else prefs_.properties = true;
       return;
     }
+    if (!d().db.space.empty())                              // inside a viewport: work on the model through it
+      for (Id k : d().db.order()) {
+        auto* e = d().db.get(k);
+        if (e->type != EType::Viewport || std::fabs(raw_.x - e->p().x) > e->sx / 2 || std::fabs(raw_.y - e->p().y) > e->sy / 2) continue;
+        windowing_ = false;
+        enterPort(k);
+        print("Command: MSPACE");
+        return;
+      }
   } else if (ImGui::IsMouseClicked(0)) leftClick(io.KeyShift);
   if (ImGui::IsMouseClicked(1)) {
     if (s.busy() && a && ((a->want & (WantPick | WantWindow)) || prefs_.rightClickEnter) && !io.KeyShift) submit(false);
@@ -460,6 +583,7 @@ void DraftUi::contextMenu() {
     item("Quick select...", "QSELECT", "QSELECT");
     item("Find text...", "FIND", "FIND");
     if (ImGui::MenuItem("Properties", "Ctrl+1", prefs_.properties)) prefs_.properties = !prefs_.properties;
+    if (!d().shown().empty()) { if (d().port) { if (ImGui::MenuItem("Back to the sheet")) run("PSPACE"); } else item("Work through a viewport", "MSPACE"); }
     if (ImGui::MenuItem("Settings...")) options_ = true;
   }
   ImGui::EndPopup();
@@ -472,24 +596,42 @@ void DraftUi::highlight() {
   // Redone only when the selection, the drawing or the detail changes.
   std::uint64_t key = d().db.change() * 1000003 + std::uint64_t(cur_) * 7919 + s.selection.size();
   for (Id i : s.selection) key = key * 31 + i;
-  Scene& sc = d().db.space.empty() ? d().model : d().sheet.paper;
+  Scene& sc = d().port ? d().sheet.ports[d().port.id] : d().db.space.empty() ? d().model : d().sheet.paper;
   DisplayOptions o = sc.options();
   key = key * 31 + std::uint64_t(o.pixel * 1e6) + std::uint64_t(std::llabs((long long)(o.origin.x * 1e3)));
+  // Whole fills show by their edge, and large filled parts of blocks only lightly, so what is in front stays readable.
+  auto glow = [&](const Entity& e, std::vector<Piece>& p) {
+    if (e.type == EType::Hatch && (e.pattern == "SOLID" || gradient(e))) {
+      for (auto& l : e.loops) { Entity k; k.type = EType::Polyline; k.v = l; k.closed = true; k.props = e.props; display(k, d().db.tables(), o, p); }
+      return;
+    }
+    const std::size_t from = p.size();
+    display(e, d().db.tables(), o, p);
+    for (std::size_t i = from; i < p.size(); ++i) if (auto& q = p[i]; q.width <= 0) {
+      const double area = std::abs((double(q.x2) - q.x0) * (double(q.y3) - q.y1) - (double(q.x3) - q.x1) * (double(q.y2) - q.y0)) / 2;
+      if (area > 400 * o.pixel * o.pixel) q.rgba = (q.rgba & 0xFFFFFF) | 0x38000000;
+    }
+  };
   if (key != markedKey_) {
     markedKey_ = key;
     std::vector<Piece> p;
     for (Id i : s.selection) if (auto* e = d().db.get(i); e && d().db.visible(i)) {
-      if (e->type == EType::Hatch && e->pattern == "SOLID") { for (auto& l : e->loops) { Entity k; k.type = EType::Polyline; k.v = l; k.closed = true; k.props = e->props; display(k, d().db.tables(), o, p); } }
-      else display(*e, d().db.tables(), o, p);
+      glow(*e, p);
       if (p.size() > 3000000) break;
     }
     canvas_.upload(marked_, p, o.origin);
   }
-  std::vector<Piece> h;
-  if (hover_ && !s.selection.count(hover_)) if (auto* e = d().db.get(hover_)) display(*e, d().db.tables(), o, h);
-  canvas_.upload(hovered_, h, o.origin);
+  std::uint64_t hk = 0;
+  if (hover_ && !s.selection.count(hover_) && d().db.get(hover_)) hk = (((hover_ * 1000003 + d().db.rev(hover_)) * 1000003 + d().db.tablesRev()) * 31 + std::uint64_t(o.pixel * 1e6)) * 31 + std::uint64_t(std::llabs((long long)(o.origin.x * 1e3))) + std::uint64_t(cur_) + 1;
+  if (hk != hoveredKey_) {
+    hoveredKey_ = hk;
+    std::vector<Piece> h;
+    if (hk) glow(*d().db.get(hover_), h);
+    canvas_.upload(hovered_, h, o.origin);
+  }
 
   std::vector<Piece> q;
+  ghost_.on = false;
   if (s.busy() && s.ask() && over_) {
     DisplayOptions k = o;
     k.pixel = placement().pixel;
@@ -498,6 +640,20 @@ void DraftUi::highlight() {
     for (auto& e : s.preview()) {
       Entity c = e;
       if (c.props == Props{}) c.props = pen;
+      if (const BlockDef* b = c.type == EType::Insert && !ghost_.on && c.loops.empty() ? d().db.tables().block(c.block) : nullptr; b && b->entities.size() > 50) {
+        ghost_.on = true;
+        ghost_.at = c.p();
+        if (ghost_.block != b || ghost_.sx != c.sx || ghost_.sy != c.sy || ghost_.rotation != c.rotation || ghost_.pixel / k.pixel > 3 || k.pixel / ghost_.pixel > 3) {
+          ghost_.block = b, ghost_.sx = c.sx, ghost_.sy = c.sy, ghost_.rotation = c.rotation, ghost_.pixel = k.pixel;
+          c.v[0].p = {};
+          DisplayOptions far = k;
+          far.origin = {};
+          std::vector<Piece> all;
+          display(c, d().db.tables(), far, all);
+          canvas_.upload(ghost_.batch, all, {});
+        }
+        continue;
+      }
       if (c.type != EType::Viewport) display(c, d().db.tables(), k, q);
       if (q.size() > 400000) break;
     }
@@ -522,6 +678,7 @@ void DraftUi::drawSheet(Canvas& c, SheetScene& sc, const std::string& name, cons
     Placement p;
     p.center = e.p(1);
     p.pixel = v.pixel / e.patternScale;
+    p.angle = e.rotation == 0 ? 0 : -e.rotation;
     P2 o = e.p();
     p.x = float(v.x + (o.x - v.center.x) / v.pixel);
     p.y = float(v.y - (o.y - v.center.y) / v.pixel);
@@ -558,8 +715,14 @@ void DraftUi::drawSheet(Canvas& c, SheetScene& sc, const std::string& name, cons
 
 void DraftUi::layoutArea(ImVec2, ImVec2, const Scene::Settings& st) {
   const float fs = ImGui::GetIO().DisplayFramebufferScale.x;
+  auto& sv = d().views[d().shown()];
+  Placement at;
+  at.center = sv.center;
+  at.pixel = sv.pixel / fs;
+  at.x = areaSize_.x / 2 * fs;
+  at.y = areaSize_.y / 2 * fs;
+  drawSheet(canvas_, d().sheet, d().shown(), at, int(areaSize_.x * fs), int(areaSize_.y * fs), st, true, {});
   highlight();
-  drawSheet(canvas_, d().sheet, d().db.space, placement(), int(areaSize_.x * fs), int(areaSize_.y * fs), st, true, {});
 }
 
 // What the plot will look like, in a box of the plot window.
@@ -570,6 +733,7 @@ void DraftUi::plotPreview(ImVec2 at, ImVec2 size, const draft::PlotJob& j) {
   const int W = std::max(8, int(size.x * fs)), H = std::max(8, int(size.y * fs));
   const Ink ink = j.colours == "Monochrome" ? Ink{true, 0xFF000000, 0, false} : Ink{};
   Scene::Settings st;
+  st.folder = j.folder;
   st.background = 0xFFFFFF;
   st.lineweights = j.lineweights;
   st.plotting = true;
@@ -614,14 +778,17 @@ void DraftUi::drawingArea(ImVec2 p, ImVec2 size) {
   if (d().view().fit) { d().view().fit = false; zoomExtents(); d().back.clear(); }
   ImGui::InvisibleButton("area", areaSize_, ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonMiddle | ImGuiButtonFlags_MouseButtonRight);
   const bool hov = ImGui::IsItemHovered() && !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
+  syncPort();
   mouse(hov);
+  syncPort();
 
-  const bool model = d().db.space.empty();
+  const bool model = d().shown().empty();
   Placement v = placement();
   const float fs = ImGui::GetIO().DisplayFramebufferScale.x;
   const int W = int(areaSize_.x * fs), H = int(areaSize_.y * fs);
   Scene::Settings st;
   st.background = std::uint32_t(prefs_.background);
+  st.folder = d().folder;
   st.lineweights = prefs_.lwt;
   st.pixelsPerMm = 3.8 * ui_;
   if (model) {
@@ -634,6 +801,7 @@ void DraftUi::drawingArea(ImVec2 p, ImVec2 size) {
   canvas_.draw(hovered_, v, {true, lit ? 0xFFE08020u : 0xFFFFC080u, 1.5f, false});
   canvas_.draw(marked_, v, {true, lit ? 0xFFC04000u : 0xFFFFA050u, 1.f, true});
   canvas_.draw(preview_, v, {});
+  if (ghost_.on) { Placement g = v; g.center = v.center - ghost_.at; canvas_.draw(ghost_.batch, g, {}); }
   canvas_.end();
   auto* dl = ImGui::GetWindowDrawList();
   dl->AddImage(ImTextureRef(ImTextureID(canvas_.view())), areaPos_, {areaPos_.x + areaSize_.x, areaPos_.y + areaSize_.y});
@@ -647,25 +815,36 @@ void DraftUi::overlay(ImDrawList* dl) {
   auto& s = ses();
   auto& v = d().view();
   const ImVec2 a0 = areaPos_, a1{areaPos_.x + areaSize_.x, areaPos_.y + areaSize_.y};
-  const bool lit = !d().db.space.empty() || light(prefs_.background);
+  const bool lit = !d().shown().empty() || light(prefs_.background);
+  const UcsDef ucs = d().db.space.empty() ? s.tables().ucs : UcsDef{};
   const ImU32 cross = lit ? IM_COL32(20, 20, 20, 255) : IM_COL32(240, 240, 240, 255), faint = lit ? IM_COL32(0, 0, 0, 28) : IM_COL32(255, 255, 255, 24), strong = lit ? IM_COL32(0, 0, 0, 55) : IM_COL32(255, 255, 255, 46);
   dl->PushClipRect(a0, a1, true);
   if (prefs_.grid && prefs_.gridStep > 0) {
     double st = prefs_.gridStep;
     while (st / v.pixel < 9 * ui_) st *= 5;
-    P2 lo = toWorld({a0.x, a1.y}), hi = toWorld({a1.x, a0.y});
-    for (long long i = (long long)std::ceil(lo.x / st); double(i) * st <= hi.x; ++i) { float x = toScreen({double(i) * st, 0}).x; dl->AddLine({x, a0.y}, {x, a1.y}, i % 5 ? faint : strong); }
-    for (long long i = (long long)std::ceil(lo.y / st); double(i) * st <= hi.y; ++i) { float y = toScreen({0, double(i) * st}).y; dl->AddLine({a0.x, y}, {a1.x, y}, i % 5 ? faint : strong); }
+    // Along the axes of the current UCS.
+    Box2 b;
+    for (ImVec2 q : {a0, ImVec2{a1.x, a0.y}, a1, ImVec2{a0.x, a1.y}}) b.add(ucs.local(toWorld(q)));
+    for (long long i = (long long)std::ceil(b.lo.x / st); double(i) * st <= b.hi.x; ++i) dl->AddLine(toScreen(ucs.world({double(i) * st, b.lo.y})), toScreen(ucs.world({double(i) * st, b.hi.y})), i % 5 ? faint : strong);
+    for (long long i = (long long)std::ceil(b.lo.y / st); double(i) * st <= b.hi.y; ++i) dl->AddLine(toScreen(ucs.world({b.lo.x, double(i) * st})), toScreen(ucs.world({b.hi.x, double(i) * st})), i % 5 ? faint : strong);
   }
-  // Axes sign, bottom left.
+  // The viewport being worked in
+  if (d().port) { const ImVec4 b = portBox(); dl->AddRect({b.x - 1, b.y - 1}, {b.z + 1, b.w + 1}, IM_COL32(20, 20, 20, 255), 0.f, 3 * ui_); }
+  // Axes sign, bottom left: the way X and Y of the UCS run. A square at its corner means the drawing's own.
   if (d().db.space.empty()) {
-    ImVec2 o{a0.x + 26 * ui_, a1.y - 26 * ui_};
-    float L = 42 * ui_;
-    dl->AddLine(o, {o.x + L, o.y}, IM_COL32(230, 90, 80, 255), 2 * ui_);
-    dl->AddLine(o, {o.x, o.y - L}, IM_COL32(110, 200, 90, 255), 2 * ui_);
-    dl->AddRect({o.x - 4 * ui_, o.y - 4 * ui_}, {o.x + 4 * ui_, o.y + 4 * ui_}, cross);
-    dl->AddText({o.x + L + 4 * ui_, o.y - 8 * ui_}, cross, "X");
-    dl->AddText({o.x - 4 * ui_, o.y - L - 18 * ui_}, cross, "Y");
+    const P2 ex = v.toEye(polar({}, ucs.angle, 1));
+    const ImVec2 u{float(ex.x), -float(ex.y)}, n{-float(ex.y), -float(ex.x)};
+    ImVec4 b{a0.x, a0.y, a1.x, a1.y};
+    if (d().port) { const ImVec4 q = portBox(); b = {std::max(b.x, q.x), std::max(b.y, q.y), std::min(b.z, q.z), std::min(b.w, q.w)}; }
+    const float L = 42 * ui_, in = 26 * ui_;
+    ImVec2 o{b.x + in + std::max(0.f, -std::min(u.x, n.x)) * L, b.w - in - std::max(0.f, std::max(u.y, n.y)) * L};
+    dl->AddLine(o, {o.x + u.x * L, o.y + u.y * L}, IM_COL32(230, 90, 80, 255), 2 * ui_);
+    dl->AddLine(o, {o.x + n.x * L, o.y + n.y * L}, IM_COL32(110, 200, 90, 255), 2 * ui_);
+    if (ucs.plain()) dl->AddRect({o.x - 4 * ui_, o.y - 4 * ui_}, {o.x + 4 * ui_, o.y + 4 * ui_}, cross);
+    else dl->AddCircle(o, 4 * ui_, cross);
+    const float t = L + 11 * ui_;
+    dl->AddText({o.x + u.x * t - 4 * ui_, o.y + u.y * t - 8 * ui_}, cross, "X");
+    dl->AddText({o.x + n.x * t - 4 * ui_, o.y + n.y * t - 8 * ui_}, cross, "Y");
   }
   // Grips
   if (!s.busy() && !s.selection.empty() && s.selection.size() <= 300) {
@@ -698,14 +877,16 @@ void DraftUi::overlay(ImDrawList* dl) {
   const Ask* a = s.ask();
   if (over_) {
     ImGui::SetMouseCursor(ImGuiMouseCursor_None);
-    ImVec2 c = toScreen(a && !a->selecting ? cursor_ : raw_);
+    // A snap point far off, like the centre of a circle whose edge is under the mouse, only gets its mark: the crosshair stays free.
+    const bool held = !snap_.kind || dist(snap_.p, raw_) <= double(prefs_.aperture) * ui_ * v.pixel;
+    ImVec2 c = toScreen(a && !a->selecting && held ? cursor_ : raw_);
     ImVec2 m = ImGui::GetMousePos();
     // Tracking lines
     for (P2 t : track_) { ImVec2 q = toScreen(t); dl->AddLine({q.x - 5, q.y}, {q.x + 5, q.y}, kSnapInk); dl->AddLine({q.x, q.y - 5}, {q.x, q.y + 5}, kSnapInk); }
     if (!prefs_.ortho || guides_.size() > 1)
       for (auto& g : guides_) {
         ImVec2 o = toScreen(g.o);
-        float dx = float(std::cos(g.angle)), dy = -float(std::sin(g.angle));
+        const float dx = float(std::cos(g.angle - v.angle)), dy = -float(std::sin(g.angle - v.angle));
         for (float t = 0; t < 4000; t += 8) {
           ImVec2 q{o.x + dx * t, o.y + dy * t};
           if (q.x > a0.x && q.x < a1.x && q.y > a0.y && q.y < a1.y) dl->AddLine(q, {q.x + dx * 4, q.y + dy * 4}, kGuide);
@@ -718,10 +899,9 @@ void DraftUi::overlay(ImDrawList* dl) {
     if (lines) {
       float L = std::max(areaSize_.x, areaSize_.y) * prefs_.crosshair / 100;
       float gap = box ? pb : 0;
-      dl->AddLine({c.x - L, c.y}, {c.x - gap, c.y}, cross);
-      dl->AddLine({c.x + gap, c.y}, {c.x + L, c.y}, cross);
-      dl->AddLine({c.x, c.y - L}, {c.x, c.y - gap}, cross);
-      dl->AddLine({c.x, c.y + gap}, {c.x, c.y + L}, cross);
+      const P2 ex = v.toEye(polar({}, ucs.angle, 1));
+      const ImVec2 u{float(ex.x), -float(ex.y)}, n{float(ex.y), float(ex.x)};
+      for (ImVec2 w : {u, ImVec2{-u.x, -u.y}, n, ImVec2{-n.x, -n.y}}) dl->AddLine({c.x + w.x * gap, c.y + w.y * gap}, {c.x + w.x * L, c.y + w.y * L}, cross);
     }
     if (box) dl->AddRect({c.x - pb, c.y - pb}, {c.x + pb, c.y + pb}, cross);
     // Snap mark
@@ -757,15 +937,15 @@ void DraftUi::overlay(ImDrawList* dl) {
         if (!typed_.empty()) tag(typed_ + "_", IM_COL32(245, 245, 240, 255), IM_COL32(20, 20, 20, 255));
         else if (a->base && !a->selecting && a->band) {
           P2 q = cursor_ - *a->base;
-          double g = std::fabs(std::remainder(q.angle(), 2 * kPi));
+          double g = std::fabs(std::remainder(q.angle() - ucs.angle, 2 * kPi));
           tag(s.len(q.len()) + "  <  " + s.ang(g), dark, IM_COL32(150, 210, 255, 255));
-        } else if (a->want & WantPoint) tag(s.len(cursor_.x) + ", " + s.len(cursor_.y), dark, IM_COL32(150, 210, 255, 255));
+        } else if (a->want & WantPoint) tag(s.len(ucs.local(cursor_).x) + ", " + s.len(ucs.local(cursor_).y), dark, IM_COL32(150, 210, 255, 255));
       } else if (prefs_.dyn && !typed_.empty()) tag(typed_ + "_", IM_COL32(245, 245, 240, 255), IM_COL32(20, 20, 20, 255));
       if (snap_.kind) tag(snapName(Snap(snap_.kind)), IM_COL32(40, 70, 40, 230), kSnapInk);
       else if (!guides_.empty() && !prefs_.ortho) {
         std::string t = guides_[0].fromBase ? "Polar: " : "Tracking: ";
-        t += s.len(dist(cursor_, guides_[0].o)) + " < " + s.ang(norm2pi(guides_[0].angle));
-        if (guides_.size() > 1) t += ", " + std::string("< ") + s.ang(norm2pi(guides_[1].angle));
+        t += s.len(dist(cursor_, guides_[0].o)) + " < " + s.ang(norm2pi(guides_[0].angle - ucs.angle));
+        if (guides_.size() > 1) t += ", " + std::string("< ") + s.ang(norm2pi(guides_[1].angle - ucs.angle));
         tag(t, IM_COL32(40, 70, 40, 230), kSnapInk);
       }
     }
