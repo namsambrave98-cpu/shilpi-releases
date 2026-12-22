@@ -26,7 +26,8 @@ struct Rig {
   }
   std::size_t count() const { return db.order().size(); }
   const Entity& e(std::size_t i) const { return *db.get(db.order().at(i)); }
-  const Entity& last() const { return *db.get(db.order().back()); }
+  const Entity& last() const { return *db.get(newest()); }
+  Id newest() const { Id n = 0; for (Id i : db.order()) n = std::max(n, i); return n; }
   int of(EType t) const { int n = 0; for (Id i : db.order()) n += db.get(i)->type == t; return n; }
   bool said(const std::string& w) const { return log.find(w) != std::string::npos; }
 };
@@ -353,7 +354,7 @@ TEST_CASE("draft files: the new things survive a save") {
   Rig r;
   r("UCS 10,20 11,21")("UCS NA S Turned;")("LIMITS *0,0 *900,600")("MLSTYLE N Wide; A 0 X")("LAYERSTATE S s1;");
   r("DIMLINEAR 0,0 100,0 50,20")("LINE 30,-10 30,40 ;")("DIMBREAK 70,20 A")("RECTANG 0,-50 9,-40")("GRADIENT 5,-45 ;");
-  CHECK(r.e(0).fit.size() == 2);
+  CHECK(r.e(1).fit.size() == 2);
   const std::string a = writeDrawing(r.db);
   MemDb q;
   std::string why;

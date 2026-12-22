@@ -236,7 +236,9 @@ class DraftUi {
   Id hover_ = 0;
   std::vector<draft::Session::Hot> hot_;
   Batch marked_, preview_, hovered_;
-  std::uint64_t markedKey_ = 0;
+  // A block on its way to its place is prepared once and then only moved along.
+  struct Ghost { Batch batch; const void* block = nullptr; double sx = 0, sy = 0, rotation = 0, pixel = 0; P2 at; bool on = false; } ghost_;
+  std::uint64_t markedKey_ = 0, hoveredKey_ = 0;
   bool openMenu_ = false;
   ImVec2 menuAt_{0, 0};
   int lastCommandCount_ = 0;

@@ -584,7 +584,7 @@ Id Session::pickAt(P2 p, double r) const {
   for (Id id : db.inBox(b)) {
     const Entity* e = db.get(id);
     if (!wanted(*e)) continue;
-    double d = pickDistance(*e, tables(), p);
+    double d = pickDistance(*e, tables(), p, r);
     if (d > r) continue;
     // Lines win over filled areas; among equals the nearer, then the one on top.
     int rank = e->type == EType::Hatch || e->type == EType::Wipeout ? 2 : e->isCurve() ? 0 : 1;

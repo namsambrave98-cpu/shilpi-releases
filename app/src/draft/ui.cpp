@@ -971,10 +971,14 @@ void DraftUi::statusBar(ImVec2 p, ImVec2 size) {
     }
     x += 30 * ui_;
   }
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {8 * ui_, 8 * ui_});
+  const ImVec2 above{0, p.y - 2 * ui_};                    // the small menus open upwards, clear of this bar
   // Only some kinds of objects can be picked
   ImGui::SetCursorScreenPos({x + 4 * ui_, p.y + 2 * ui_});
   if (iconButton("KINDS", "FILTER", "", {28 * ui_, 22 * ui_}, !ses().kinds.empty(), "Selection filter: which kinds of objects can be picked", 0)) ImGui::OpenPopup("kinds");
+  ImGui::SetNextWindowPos({x, above.y}, ImGuiCond_Appearing, {0, 1});
   kindsPopup();
+  ImGui::SetNextWindowPos({p.x + 350 * ui_, above.y}, ImGuiCond_Appearing, {0, 1});
   if (ImGui::BeginPopup("snaps")) {
     for (unsigned k : {SnapEnd, SnapMid, SnapCenter, SnapGeoCenter, SnapNode, SnapQuadrant, SnapIntersection, SnapExtension, SnapInsertion, SnapPerpendicular, SnapTangent, SnapNearest, SnapAppInt, SnapParallel}) {
       bool on = prefs_.snapMask & k;
@@ -986,6 +990,7 @@ void DraftUi::statusBar(ImVec2 p, ImVec2 size) {
     if (ImGui::MenuItem("Settings...")) dsettings_ = true;
     ImGui::EndPopup();
   }
+  ImGui::SetNextWindowPos({p.x + 320 * ui_, above.y}, ImGuiCond_Appearing, {0, 1});
   if (ImGui::BeginPopup("polar")) {
     for (double a : {90., 45., 30., 22.5, 18., 15., 10., 5.}) {
       std::string t = formatLength(a, 2, 1) + "\xC2\xB0";
@@ -993,6 +998,7 @@ void DraftUi::statusBar(ImVec2 p, ImVec2 size) {
     }
     ImGui::EndPopup();
   }
+  ImGui::PopStyleVar();
   // On the right: space, scale of the picked viewport, clean screen.
   float rx = p.x + size.x - 34 * ui_;
   ImGui::SetCursorScreenPos({rx, p.y + 2 * ui_});

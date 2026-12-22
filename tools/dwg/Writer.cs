@@ -524,6 +524,7 @@ sealed class Writer {
     return h.Paths.Count > 0 ? h : null;
   }
 
+  readonly HashSet<string> replaced = new(StringComparer.OrdinalIgnoreCase);           // pictures of dimensions that got a new one
   Entity Dim(Rec r, Dimension old) {
     var v = r.V;
     Dimension d;
@@ -542,10 +543,14 @@ sealed class Writer {
         if (v.Length > 3) text = P(v[3]);
         break;
       }
+      case "Jogged":                                         // a radius to other programs, with its kink in the picture
       case "Radius": { var k = old as DimensionRadius ?? new DimensionRadius(); k.DefinitionPoint = P(v[0]); k.AngleVertex = P(v[1]); d = k; } text = P(v[2]); break;
       case "Diameter": { var k = old as DimensionDiameter ?? new DimensionDiameter(); k.DefinitionPoint = new XYZ(2 * v[0][0] - v[1][0], 2 * v[0][1] - v[1][1], 0); k.AngleVertex = P(v[1]); d = k; } text = P(v[2]); break;
       case "Angular": { var k = old as DimensionAngular3Pt ?? new DimensionAngular3Pt(); k.AngleVertex = P(v[0]); k.FirstPoint = P(v[1]); k.SecondPoint = P(v[2]); k.DefinitionPoint = P(v[3]); d = k; } break;
-      case "Ordinate": { var k = old as DimensionOrdinate ?? new DimensionOrdinate(); k.FeatureLocation = P(v[0]); k.LeaderEndpoint = P(v[1]); k.DefinitionPoint = P(v[2]); k.IsOrdinateTypeX = Math.Abs(v[1][0] - v[0][0]) < Math.Abs(v[1][1] - v[0][1]); d = k; } break;
+      case "Ordinate": { var k = old as DimensionOrdinate ?? new DimensionOrdinate(); k.FeatureLocation = P(v[0]); k.LeaderEndpoint = P(v[1]); k.DefinitionPoint = P(v[2]); double o = r.N("ro"), ex = v[1][0] - v[0][0], ey = v[1][1] - v[0][1];
+        k.IsOrdinateTypeX = Math.Abs(ex * Math.Cos(o) + ey * Math.Sin(o)) < Math.Abs(ey * Math.Cos(o) - ex * Math.Sin(o));
+        k.HorizontalDirection = -o;
+        d = k; } break;
       default: {
         // Arc length: kept as its picture, since the library cannot write that kind.
         var pic = Picture(r.S("bl"), 'U');
@@ -553,8 +558,13 @@ sealed class Writer {
       }
     }
     if (d != old || !r.S("st").Contains(Reader.Own)) d.Style = Ds(r.S("st", "Standard"));
-    if (Picture(r.S("bl"), 'D') is { } b) d.Block = b;
+    if (Picture(r.S("bl"), 'D') is { } b) { if (d.Block != null && d.Block != b) replaced.Add(d.Block.Name); d.Block = b; }
     d.Text = r.S("rw", r.S("tx"));
+    var own = new List<ACadSharp.XData.ExtendedDataRecord>();
+    if (r.S("ft") != "") { own.Add(new ACadSharp.XData.ExtendedDataString("BREAKS")); foreach (var q in T.Verts(r.S("ft")).Take(200)) own.Add(new ACadSharp.XData.ExtendedDataWorldCoordinate(P(q))); }
+    if (r.S("dm") == "Jogged" && v.Length > 4) { own.Add(new ACadSharp.XData.ExtendedDataString("JOG")); own.Add(new ACadSharp.XData.ExtendedDataWorldCoordinate(P(v[3]))); own.Add(new ACadSharp.XData.ExtendedDataWorldCoordinate(P(v[4]))); }
+    if (d.ExtendedData.TryGet(Reader.App, out var had)) { had.Records.Clear(); had.Records.AddRange(own); }
+    else if (own.Count > 0) d.ExtendedData.Add(Reader.App, new ACadSharp.XData.ExtendedData(own));
     if (text is { } m) { d.TextMiddlePoint = m; d.IsTextUserDefinedLocation = true; }
     else {
       d.IsTextUserDefinedLocation = false;
@@ -574,7 +584,13 @@ sealed class Writer {
       var es = s.E.Where(e => e.Space == p[0]).ToList();
       double w = T.Num(p[1]), h = T.Num(p[2]);
       if (l == null || fresh) {
-        if (l == null) try { l = new Layout(p[0]); doc.Layouts.Add(l); } catch (Exception) { ++failed; continue; }
+        if (l == null) try {
+          // Other programs expect the sheet's objects in a block of this kind of name.
+          int n = 0;
+          while (doc.BlockRecords.Contains("*Paper_Space" + n)) ++n;
+          l = new Layout(p[0], doc.BlockRecords.Contains("*Paper_Space") ? "*Paper_Space" + n : "*Paper_Space");
+          doc.Layouts.Add(l);
+        } catch (Exception) { ++failed; continue; }
         l.PlotType = PlotType.LayoutInformation;
         l.UnprintableMargin = new PaperMargin(0, 0, 0, 0);
         l.PlotOriginX = l.PlotOriginY = 0;
@@ -624,7 +640,8 @@ sealed class Writer {
     foreach (var l in doc.Layers.ToList()) if (!layers.Contains(l.Name) && !used.Contains(l.Name)) try { doc.Layers.Remove(l.Name); } catch (Exception) { }
     var names = s.B.Select(b => b.head[0]).ToHashSet(StringComparer.OrdinalIgnoreCase);
     foreach (var b in doc.BlockRecords.ToList())
-      if (!names.Contains(b.Name) && !blocks.Contains(b.Name) && b.Layout == null && !b.Name.StartsWith('*') && !b.Name.StartsWith('_')) try { doc.BlockRecords.Remove(b.Name); } catch (Exception) { }
+      if (!blocks.Contains(b.Name) && replaced.Contains(b.Name)) try { doc.BlockRecords.Remove(b.Name); } catch (Exception) { }
+      else if (!names.Contains(b.Name) && !blocks.Contains(b.Name) && b.Layout == null && !b.Name.StartsWith('*') && !b.Name.StartsWith('_')) try { doc.BlockRecords.Remove(b.Name); } catch (Exception) { }
   }
 }
 

@@ -136,6 +136,7 @@ struct Tables {
   std::string mlineStyle = "STANDARD";
   std::string leaderStyle;                               // dimension style leaders use; "" = the current one
   P2 limLo, limHi{420, 297};
+  std::uint64_t stamp = 0;                               // set by the drawing that holds them: the same stamp, the same tables
 
   Tables();
   LayerDef* layer(const std::string& name);
@@ -195,7 +196,10 @@ bool fromXref(const std::string& name);                 // "plan|walls"
 Box2 boundsIn(const Entity& e, const Tables& t, int depth = 0);
 // The entities an insert or dimension is drawn with, in place, properties resolved for ByBlock and layer 0.
 std::vector<Entity> expand(const Entity& e, const Tables& t, int depth = 0);
-double pickDistance(const Entity& e, const Tables& t, P2 p);
+// Only the parts of an insert or dimension that may lie in `area`, in place. Quick also for blocks with thousands of parts.
+// Colours and layers are left as the block has them.
+void partsIn(const Entity& e, const Tables& t, const Box2& area, const std::function<void(const Entity&)>& each, int depth = 0);
+double pickDistance(const Entity& e, const Tables& t, P2 p, double limit = 1e300);   // beyond `limit` any large number
 
 // The drawing in memory. Each command is one undo step holding only what it touched.
 class MemDb : public Db {

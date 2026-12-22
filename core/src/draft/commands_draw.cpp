@@ -874,6 +874,14 @@ Task<> fill(Session& s, bool fade) {
     }
     return true;
   };
+  // Behind everything, so the outline and what lies inside stay in sight.
+  auto lay = [&](const Entity& h) {
+    const Id id = s.add(h);
+    auto order = s.db.order();
+    std::erase(order, id);
+    order.insert(order.begin(), id);
+    s.db.setOrder(order);
+  };
   for (;;) {
     Reply r = co_await s.askPoint("Pick internal point", {"Select objects", "Properties", "Undo"});
     // The hatch window may have changed them in the meantime.
@@ -931,14 +939,14 @@ Task<> fill(Session& s, bool fade) {
       auto loops = loopsFrom(cs);
       if (loops.empty()) { s.print("Those objects do not enclose an area."); continue; }
       Entity h = view(loops);
-      if (sane(h)) s.add(h);
+      if (sane(h)) lay(h);
       continue;
     }
     if (r.kind == Reply::Point) {
       auto loops = boundaryAround(s.db, r.p);
       if (!loops) { s.print("Valid hatch boundary not found."); continue; }
       Entity h = view(*loops);
-      if (sane(h)) s.add(h);
+      if (sane(h)) lay(h);
     }
   }
 }

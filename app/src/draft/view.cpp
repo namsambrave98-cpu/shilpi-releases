@@ -223,7 +223,7 @@ void DraftUi::findSnap(P2 raw) {
       if (near.size() > 300) return;
       if (e.type == EType::Insert || e.type == EType::Dimension || e.type == EType::Leader) {
         if (e.type == EType::Insert && (mask & SnapInsertion)) pts.push_back({e.p(), SnapInsertion});
-        for (auto& q : expand(e, db.tables(), depth)) if (bounds(q).grown(r).overlaps(box)) near.push_back(q);
+        partsIn(e, db.tables(), box, [&](const Entity& q) { if (near.size() <= 300 && bounds(q).grown(r).overlaps(box)) near.push_back(q); }, depth);
         return;
       }
       near.push_back(e);
@@ -441,6 +441,7 @@ void DraftUi::mouse(bool hovered) {
   const Ask* a = s.ask();
   if (hovered && !windowing_ && !panning_ && (!s.busy() || (a && (a->want & WantPick)))) hover_ = s.pickAt(raw_, s.pickRadius);
 
+  if (windowing_ && hovered && !s.busy() && !pickPlotWindow_ && ImGui::IsMouseDoubleClicked(0)) windowing_ = false;   // a double click is not the start of a window
   if (windowing_) {
     ImVec2 m = io.MousePos;
     const bool far = std::fabs(m.x - windowPress_.x) + std::fabs(m.y - windowPress_.y) > 6 * ui_;
@@ -608,11 +609,17 @@ void DraftUi::highlight() {
     }
     canvas_.upload(marked_, p, o.origin);
   }
-  std::vector<Piece> h;
-  if (hover_ && !s.selection.count(hover_)) if (auto* e = d().db.get(hover_)) display(*e, d().db.tables(), o, h);
-  canvas_.upload(hovered_, h, o.origin);
+  std::uint64_t hk = 0;
+  if (hover_ && !s.selection.count(hover_) && d().db.get(hover_)) hk = (((hover_ * 1000003 + d().db.rev(hover_)) * 1000003 + d().db.tablesRev()) * 31 + std::uint64_t(o.pixel * 1e6)) * 31 + std::uint64_t(std::llabs((long long)(o.origin.x * 1e3))) + std::uint64_t(cur_) + 1;
+  if (hk != hoveredKey_) {
+    hoveredKey_ = hk;
+    std::vector<Piece> h;
+    if (hk) display(*d().db.get(hover_), d().db.tables(), o, h);
+    canvas_.upload(hovered_, h, o.origin);
+  }
 
   std::vector<Piece> q;
+  ghost_.on = false;
   if (s.busy() && s.ask() && over_) {
     DisplayOptions k = o;
     k.pixel = placement().pixel;
@@ -621,6 +628,20 @@ void DraftUi::highlight() {
     for (auto& e : s.preview()) {
       Entity c = e;
       if (c.props == Props{}) c.props = pen;
+      if (const BlockDef* b = c.type == EType::Insert && !ghost_.on && c.loops.empty() ? d().db.tables().block(c.block) : nullptr; b && b->entities.size() > 50) {
+        ghost_.on = true;
+        ghost_.at = c.p();
+        if (ghost_.block != b || ghost_.sx != c.sx || ghost_.sy != c.sy || ghost_.rotation != c.rotation || ghost_.pixel / k.pixel > 3 || k.pixel / ghost_.pixel > 3) {
+          ghost_.block = b, ghost_.sx = c.sx, ghost_.sy = c.sy, ghost_.rotation = c.rotation, ghost_.pixel = k.pixel;
+          c.v[0].p = {};
+          DisplayOptions far = k;
+          far.origin = {};
+          std::vector<Piece> all;
+          display(c, d().db.tables(), far, all);
+          canvas_.upload(ghost_.batch, all, {});
+        }
+        continue;
+      }
       if (c.type != EType::Viewport) display(c, d().db.tables(), k, q);
       if (q.size() > 400000) break;
     }
@@ -768,6 +789,7 @@ void DraftUi::drawingArea(ImVec2 p, ImVec2 size) {
   canvas_.draw(hovered_, v, {true, lit ? 0xFFE08020u : 0xFFFFC080u, 1.5f, false});
   canvas_.draw(marked_, v, {true, lit ? 0xFFC04000u : 0xFFFFA050u, 1.f, true});
   canvas_.draw(preview_, v, {});
+  if (ghost_.on) { Placement g = v; g.center = v.center - ghost_.at; canvas_.draw(ghost_.batch, g, {}); }
   canvas_.end();
   auto* dl = ImGui::GetWindowDrawList();
   dl->AddImage(ImTextureRef(ImTextureID(canvas_.view())), areaPos_, {areaPos_.x + areaSize_.x, areaPos_.y + areaSize_.y});

@@ -279,11 +279,56 @@ Box2 boundsIn(const Entity& e, const Tables& t, int depth) {
   return bounds(e);
 }
 
-double pickDistance(const Entity& e, const Tables& t, P2 p) {
+// How far each part of a block reaches, kept until the drawing's tables change.
+static const std::vector<Box2>& reaches(const BlockDef& b, const Tables& t, int depth) {
+  static std::uint64_t stamp = 0;
+  static std::unordered_map<const BlockDef*, std::vector<Box2>> kept;
+  static std::vector<Box2> now[18];
+  auto fill = [&](std::vector<Box2>& out) { out.clear(); out.reserve(b.entities.size()); for (auto& q : b.entities) out.push_back(boundsIn(q, t, depth + 1)); };
+  if (!t.stamp) { std::vector<Box2> one; fill(one); return now[std::min(depth, 17)] = std::move(one); }
+  if (stamp != t.stamp) kept.clear(), stamp = t.stamp;
+  auto i = kept.find(&b);
+  if (i == kept.end()) { std::vector<Box2> one; fill(one); i = kept.emplace(&b, std::move(one)).first; }
+  return i->second;
+}
+void partsIn(const Entity& e, const Tables& t, const Box2& area, const std::function<void(const Entity&)>& each, int depth) {
+  if (depth > 16) return;
+  auto* b = e.type == EType::Insert ? t.block(e.block) : nullptr;
+  if (!b || e.sx == 0 || e.sy == 0) {
+    if (e.type == EType::Insert || e.type == EType::Dimension || e.type == EType::Leader) for (auto& q : expand(e, t, depth)) each(q);
+    else each(e);
+    return;
+  }
+  if (auto cut = clipPolygon(e, t); !cut.empty()) {
+    Box2 c;
+    for (P2 p : cut) c.add(p);
+    if (!c.overlaps(area)) return;
+  }
+  const Xform m = insertMatrix(e, *b);
+  const Xform back = Xform::move(b->base) * Xform::scale({}, 1 / e.sx, 1 / e.sy) * Xform::rotate({}, -e.rotation) * Xform::move(-e.p());
+  Box2 in;
+  for (P2 p : {area.lo, P2{area.hi.x, area.lo.y}, area.hi, P2{area.lo.x, area.hi.y}}) in.add(back(p));
+  in = in.grown(1e-9 * (1 + dist(in.lo, in.hi)));
+  const auto& r = reaches(*b, t, depth);
+  std::vector<std::size_t> hit;                          // first the list: going deeper can move the boxes
+  for (std::size_t i = 0; i < r.size() && i < b->entities.size(); ++i) if (r[i].overlaps(in)) hit.push_back(i);
+  for (std::size_t i : hit) {
+    if (b->entities[i].type == EType::AttDef) continue;
+    if (b->entities[i].type == EType::Dimension && !b->entities[i].block.empty()) { for (auto& p : expand(b->entities[i], t, depth + 1)) { transform(p, m); each(p); } continue; }
+    Entity q = b->entities[i];
+    transform(q, m);
+    if (q.type == EType::Insert || q.type == EType::Dimension || q.type == EType::Leader) partsIn(q, t, area, each, depth + 1);
+    else each(q);
+  }
+  for (auto& a : e.attribs) if (!a.value.empty()) each(makeText(a.pos, a.value, a.height, a.rotation));
+}
+
+double pickDistance(const Entity& e, const Tables& t, P2 p, double limit) {
   if (e.type == EType::Insert || e.type == EType::Dimension || e.type == EType::Leader) {
     double d = 1e300;
     if (auto cut = clipPolygon(e, t); !cut.empty() && !insidePolygon(cut, p)) return d;
-    for (auto& q : expand(e, t)) d = std::min(d, pickDistance(q, t, p));
+    if (limit < 1e299) { Box2 near; near.add(p); partsIn(e, t, near.grown(limit), [&](const Entity& q) { d = std::min(d, pickDistance(q, t, p, limit)); }); }
+    else for (auto& q : expand(e, t)) d = std::min(d, pickDistance(q, t, p));
     if (d > 1e299) for (auto& q : e.v) d = std::min(d, dist(q.p, p));
     return d;
   }
@@ -448,6 +493,8 @@ void MemDb::dropPictures(const Tables& was, const Tables& is) {
 }
 void MemDb::setTables(Tables t) {
   if (recording_) dropPictures(*tables_, t);
+  static std::uint64_t stamps = 0;
+  t.stamp = ++stamps;
   tables_ = std::make_shared<const Tables>(std::move(t));
   ++change_;
   ++tablesRev_;

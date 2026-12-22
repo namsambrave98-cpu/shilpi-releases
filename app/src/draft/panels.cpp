@@ -1143,7 +1143,9 @@ void DraftUi::hatchWindow() {
         q.patternAngle = turn;
         q.loops = {{{{0, 0}}, {{52, 0}}, {{52, 52}}, {{0, 52}}}};
         std::vector<Piece> ps;
-        display(q, d().db.tables(), DisplayOptions{}, ps);
+        DisplayOptions fine;
+        fine.pixel = 0.2;
+        display(q, d().db.tables(), fine, ps);
         auto at = [&](float x, float y) { return ImVec2{p.x + x * ui_, p.y + z - y * ui_}; };
         for (auto& w : ps) if (w.width <= 0) dl->AddQuadFilled(at(w.x0, w.y0), at(w.x1, w.y1), at(w.x2, w.y2), at(w.x3, w.y3), w.rgba);
         dl->AddRect(p, {p.x + z, p.y + z}, g.name == k.key ? kAccent : IM_COL32(70, 78, 90, 255), 0.f, g.name == k.key ? 2.f : 1.f);

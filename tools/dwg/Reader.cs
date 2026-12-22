@@ -155,7 +155,8 @@ sealed class Reader {
     return o.Append(body).ToString();
   }
   public const string States = "AKRITI_LAYERSTATES";
-  public static bool Xref(BlockRecord b) => !string.IsNullOrEmpty(b.BlockEntity?.XRefPath);
+  // Some programs leave "Acad:XRef" as the path of ordinary blocks; only the flags tell a real one.
+  public static bool Xref(BlockRecord b) => !string.IsNullOrEmpty(b.BlockEntity?.XRefPath) && (b.Flags & (ACadSharp.Blocks.BlockTypeFlags.XRef | ACadSharp.Blocks.BlockTypeFlags.XRefOverlay)) != 0;
   public static bool Dependent(BlockRecord b) => b.Name.Contains('|');
 
   public IEnumerable<ACadSharp.Objects.Layout> Layouts() => doc.Layouts.Where(l => l.IsPaperSpace && l.AssociatedBlock != null).OrderBy(l => l.TabOrder);
@@ -460,7 +461,27 @@ sealed class Reader {
   }
   static double Gap(List<double[]> v, List<double[]> s) => Math.Abs(v[^1][0] - s[0][0]) + Math.Abs(v[^1][1] - s[0][1]);
 
+  // What Akriti knows about a dimension and other programs only see in its picture: where its lines are broken, and a jogged radius.
+  public const string App = "AKRITI";
+  static List<double[]> Extra(Dimension d, string what) {
+    var o = new List<double[]>();
+    if (!d.ExtendedData.TryGet(App, out var x)) return o;
+    bool on = false;
+    foreach (var r in x.Records) {
+      if (r is ACadSharp.XData.ExtendedDataString s) on = s.Value == what;
+      else if (on && r is ACadSharp.XData.ExtendedDataWorldCoordinate c) o.Add(new[] { c.Value.X, c.Value.Y });
+    }
+    return o;
+  }
   Rec Dim(Dimension d) {
+    var r = Dim0(d);
+    if (r == null) return r;
+    if (Extra(d, "BREAKS") is { Count: > 1 } b) r.Set("ft", T.Join(b));
+    if (d is DimensionRadius && Extra(d, "JOG") is { Count: 2 } j) r.Pts(r.V.Concat(j)).Set("dm", "Jogged");
+    if (d is DimensionOrdinate && Math.Abs(d.HorizontalDirection) > 1e-12) r.Set("ro", -d.HorizontalDirection);
+    return r;
+  }
+  Rec Dim0(Dimension d) {
     var r = new Rec { Type = "DIMENSION" }.Set("st", StyleOf(d), "Standard").Set("rw", d.Text ?? "").Set("bl", d.Block?.Name ?? "");
     var tx = d.IsTextUserDefinedLocation ? new[] { P(d.TextMiddlePoint) } : Array.Empty<double[]>();
     switch (d) {
