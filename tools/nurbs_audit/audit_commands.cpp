@@ -307,12 +307,12 @@ int main() {
     run(d, "InsertControlPoint " + ref(c) + " 50,0,15");
     return size(b) + " ->" + size(d.get(c)->shape) + " (Rhino moves the curve a little; InsertKnot does not)";
   });
-  for (std::string cmd : {"InsertKnot # 50,30,15", "InsertControlPoint # 50,30,15", "RemoveKnot # 50,30,15", "RemoveControlPoint # 50,30,15", "ChangeDegree # enter 5", "ChangeDegree # enter 2", "MakePeriodic # enter", "Weight # 50,30,15 3", "MakeUniform # enter", "Smooth # enter"})
+  for (std::string cmd : {"InsertKnot # 50,30,15", "InsertControlPoint # 50,30,15", "RemoveKnot # 50,30,15", "RemoveControlPoint # 50,30,15", "ChangeDegree # enter 5", "ChangeDegree # enter 2", "MoveUVN # 50,30,15 enter 0 0 5", "Weight # 50,30,15 3", "MakeUniform # enter", "Smooth # enter"})
     check(("on a trimmed surface: " + cmd.substr(0, cmd.find(' '))).c_str(), [&](Document& d) {
       auto a = one(d, kC1), b = one(d, kC2), c = one(d, kC3);
       auto s = one(d, "Loft " + ref(a) + " " + ref(b) + " " + ref(c) + " enter No Smooth");
-      auto k = one(d, "Circle 50,60,0 15");
-      auto t = run(d, "Trim " + ref(s) + " " + ref(k) + " enter 50,60");
+      auto k = one(d, "Cylinder 50,60,-50 15 200");
+      auto t = run(d, "Trim " + ref(s) + " " + ref(k) + " enter 50,60,20");
       TopoDS_Shape before = d.get(s)->shape;
       auto wires = [](const TopoDS_Shape& x) { int n = 0; for (TopExp_Explorer e(x, TopAbs_WIRE); e.More(); e.Next()) ++n; return n; };
       std::string l = cmd;

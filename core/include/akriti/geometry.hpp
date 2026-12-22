@@ -65,7 +65,6 @@ NamedShape chamfer(const NamedShape& solid, double distance, const std::vector<s
 NamedShape shell(const NamedShape& solid, double thickness, const std::vector<std::string>& openFaceNames);
 NamedShape offsetSurface(const NamedShape& shape, double distance);
 NamedShape cap(const NamedShape& openShape);
-NamedShape join(const std::vector<NamedShape>& shapes, double tol);
 std::vector<NamedShape> explode(const NamedShape& shape);
 
 // Plane cut of a shape: the section curves where the plane meets it.

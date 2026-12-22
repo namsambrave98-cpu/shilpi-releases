@@ -240,7 +240,47 @@ CommandSession::CommandSession(Document& doc, std::function<void(const std::stri
 
 const InputSpec* CommandSession::currentInput() const {
   if (status_ != Status::Collecting || !def_ || index_ >= def_->inputs.size()) return nullptr;
+  if (def_->inputs[index_].option) return nullptr;  // options come last: nothing more to ask
   return &def_->inputs[index_];
+}
+
+std::vector<std::pair<const InputSpec*, std::string>> CommandSession::options() const {
+  std::vector<std::pair<const InputSpec*, std::string>> r;
+  if (status_ == Status::Collecting && def_)
+    for (std::size_t i = 0; i < def_->inputs.size(); ++i)
+      if (def_->inputs[i].option) r.push_back({&def_->inputs[i], std::get<std::string>(values_[i])});
+  return r;
+}
+
+bool CommandSession::setOption(const std::string& typed) {
+  if (status_ != Status::Collecting || !def_) return false;
+  const auto eq = typed.find('=');
+  const std::string name = lower(typed.substr(0, eq)), value = eq == std::string::npos ? "" : lower(typed.substr(eq + 1));
+  for (std::size_t i = 0; i < def_->inputs.size(); ++i) {
+    const InputSpec& in = def_->inputs[i];
+    if (!in.option || lower(in.prompt) != name) continue;
+    std::string& now = std::get<std::string>(values_[i]);
+    if (in.kind != InputKind::Choice) {
+      if (value.empty()) say("Type " + in.prompt + "=value");
+      else now = typed.substr(eq + 1);
+      return true;
+    }
+    if (eq == std::string::npos) {
+      auto at = std::find(in.choices.begin(), in.choices.end(), now);
+      now = at == in.choices.end() || at + 1 == in.choices.end() ? in.choices.front() : *(at + 1);
+      return true;
+    }
+    for (auto& c : in.choices)
+      if (!value.empty() && lower(c).rfind(value, 0) == 0) {
+        now = c;
+        return true;
+      }
+    std::string all;
+    for (auto& c : in.choices) all += (all.empty() ? "" : ", ") + c;
+    say(in.prompt + " is one of " + all);
+    return true;
+  }
+  return false;
 }
 
 std::string CommandSession::prompt() const {
@@ -256,6 +296,11 @@ std::string CommandSession::prompt() const {
     p += refPoint_ ? ", or click the second reference point" : ", or click the first reference point";
   if (in->repeat) p += in->kind == InputKind::Objects ? ". Enter when done" : ". Enter when done";
   if (!in->defaultValue.empty()) p += " <" + in->defaultValue + ">";
+  if (auto opts = options(); !opts.empty()) {
+    p += " (";
+    for (std::size_t i = 0; i < opts.size(); ++i) p += (i ? "  " : "") + opts[i].first->prompt + "=" + opts[i].second;
+    p += ")";
+  }
   return p;
 }
 
@@ -275,6 +320,8 @@ CommandSession::Status CommandSession::start(const std::string& line) {
   def_ = def;
   lastName_ = def->name;
   values_.assign(def->inputs.size(), std::monostate{});
+  for (std::size_t i = 0; i < def->inputs.size(); ++i)
+    if (def->inputs[i].option) values_[i] = def->inputs[i].defaultValue;
   index_ = 0;
   repeatPoints_.clear();
   repeatObjects_.clear();
@@ -285,6 +332,8 @@ CommandSession::Status CommandSession::start(const std::string& line) {
   lastPoint_.reset();
   refPoint_.reset();
   status_ = Status::Collecting;
+  // Options on the line are read first: the command may run as soon as the rest is in.
+  std::erase_if(args, [&](const std::string& a) { return a.find('=') != std::string::npos && setOption(a); });
   // Objects selected before the command count as the first object input, unless the
   // line itself names objects (scripts: "BooleanDifference #1 enter #2").
   auto looksLikeObjects = [](const std::string& t) {
@@ -312,7 +361,7 @@ CommandSession::Status CommandSession::start(const std::string& line) {
 
 CommandSession::Status CommandSession::advance() {
   if (status_ != Status::Collecting) return status_;
-  if (!def_ || index_ >= def_->inputs.size()) return execute();
+  if (!def_ || !currentInput()) return execute();
   return status_;
 }
 
@@ -320,6 +369,8 @@ CommandSession::Status CommandSession::feedText(const std::string& text) {
   if (status_ != Status::Collecting) return start(text);
   auto toks = splitArgs(text);
   if (toks.empty()) return enter();
+  std::erase_if(toks, [&](const std::string& t) { return t.find('=') != std::string::npos && setOption(t); });
+  if (toks.empty()) return status_;
   for (auto& t : toks) {
     if (status_ != Status::Collecting) break;
     feedToken(t);
@@ -332,6 +383,7 @@ CommandSession::Status CommandSession::feedToken(const std::string& tok) {
   if (!in) return status_;
   std::string lt = lower(tok);
   if (lt == "enter" || lt == "_enter") return enter();
+  if (in->kind != InputKind::Text && setOption(tok)) return status_;
   if (lt == "undo" && in->kind == InputKind::Point && in->repeat && !repeatPoints_.empty()) {
     repeatPoints_.pop_back();
     lastPoint_ = repeatPoints_.empty() ? std::optional<Vec3>{} : std::optional<Vec3>{repeatPoints_.back()};

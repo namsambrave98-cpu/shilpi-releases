@@ -5,6 +5,7 @@
 #include <BRepBuilderAPI_Copy.hxx>
 #include <BRepBuilderAPI_Sewing.hxx>
 #include <BRepLib.hxx>
+#include <BRepTools_History.hxx>
 #include <BRep_Builder.hxx>
 #include <BRep_Tool.hxx>
 #include <Geom2d_Curve.hxx>
@@ -88,7 +89,8 @@ std::vector<TopoDS_Shape> edgesOf(const TopoDS_Shape& s, EdgeKind kind) {
   return r;
 }
 
-TopoDS_Shape joinSurfaces(const std::vector<TopoDS_Shape>& parts, double tol, bool nonManifold, int* joinedEdges) {
+TopoDS_Shape joinSurfaces(const std::vector<TopoDS_Shape>& parts, double tol, bool nonManifold, int* joinedEdges,
+                          BRepTools_History* history) {
   if (parts.empty()) throw GeometryError("pick surfaces to join");
   int faces = 0, naked = 0;
   // Two edges further apart than twice the tolerance are not joined.
@@ -101,6 +103,13 @@ TopoDS_Shape joinSurfaces(const std::vector<TopoDS_Shape>& parts, double tol, bo
   sew.Perform();
   const TopoDS_Shape s = sew.SewedShape();
   if (s.IsNull() || faceCount(s) != faces) throw GeometryError("these surfaces could not be joined without losing one");
+  if (history)
+    for (auto& p : parts) {
+      TopTools_IndexedMapOfShape f;
+      TopExp::MapShapes(p, TopAbs_FACE, f);
+      for (int i = 1; i <= f.Extent(); ++i)
+        if (sew.IsModified(f(i))) history->AddModified(f(i), sew.Modified(f(i)));
+    }
   if (joinedEdges) *joinedEdges = std::max(0, naked - countEdges(s).naked);
   std::vector<TopoDS_Shape> out;
   TopTools_IndexedMapOfShape inShell;

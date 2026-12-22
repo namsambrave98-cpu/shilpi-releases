@@ -13,6 +13,8 @@
 #include <string>
 #include <vector>
 
+class BRepTools_History;
+
 namespace ak::nurbs {
 
 enum class Dir { U, V, Both };  // which way on a surface; curves ignore it
@@ -58,8 +60,9 @@ TopoDS_Shape moveEditPoint(const TopoDS_Shape& curve, int which, const Vec3& to)
 // Raising the degree keeps the shape exactly when `deformable` is off (knots repeat). With it on,
 // or when lowering, knots stay single and the shape is followed as closely as they allow.
 TopoDS_Shape changeDegree(const TopoDS_Shape& s, int degreeU, int degreeV, bool deformable);
-// Closed curves and surfaces: smooth all the way round. The control points stay put and only the
-// knots change, unless `refit` asks for the shape to be followed instead.
+// Closed curves and surfaces: smooth all the way round. Where they already are, the shape stays.
+// Otherwise the control points stay put and only the knots change, unless `refit` asks for the
+// shape to be followed instead.
 TopoDS_Shape makePeriodic(const TopoDS_Shape& s, bool refit);
 TopoDS_Shape makeNonPeriodic(const TopoDS_Shape& s);
 // Moves the start of a closed curve or the seam of a closed surface. The shape stays.
@@ -108,7 +111,8 @@ std::vector<TopoDS_Shape> edgesOf(const TopoDS_Shape& s, EdgeKind kind);
 // Join: surfaces whose edges lie within twice the tolerance become one object; closed ones become
 // solids. An edge that already joins two faces takes no third unless `nonManifold` is set.
 // The surfaces themselves do not change. `joinedEdges` counts what was joined.
-TopoDS_Shape joinSurfaces(const std::vector<TopoDS_Shape>& parts, double tol, bool nonManifold, int* joinedEdges = nullptr);
+TopoDS_Shape joinSurfaces(const std::vector<TopoDS_Shape>& parts, double tol, bool nonManifold, int* joinedEdges = nullptr,
+                          BRepTools_History* history = nullptr);
 // UnjoinEdge: the faces on both sides of the given edges let go of each other.
 std::vector<TopoDS_Shape> unjoinEdges(const TopoDS_Shape& s, const std::vector<TopoDS_Shape>& edges);
 

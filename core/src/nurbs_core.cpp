@@ -12,6 +12,7 @@
 #include <BRep_Tool.hxx>
 #include <Geom2dAdaptor_Curve.hxx>
 #include <GeomConvert.hxx>
+#include <Geom_BezierSurface.hxx>
 #include <Geom_TrimmedCurve.hxx>
 #include <Precision.hxx>
 #include <ShapeAnalysis_Surface.hxx>
@@ -399,6 +400,10 @@ TopoDS_Face faceNurbs(const TopoDS_Shape& s, Handle(Geom_BSplineSurface)& surfac
   if (faces != 1) throw GeometryError("this works on a single surface; use ExtractSrf or Explode on a polysurface first");
   TopLoc_Location loc;
   Handle(Geom_BSplineSurface) bs = Handle(Geom_BSplineSurface)::DownCast(BRep_Tool::Surface(f, loc));
+  if (auto bz = Handle(Geom_BezierSurface)::DownCast(BRep_Tool::Surface(f)); !bz.IsNull()) {
+    surface = GeomConvert::SurfaceToBSplineSurface(bz);
+    return withSurface(f, surface, true);
+  }
   if (bs.IsNull()) {
     f = TopoDS::Face(BRepBuilderAPI_NurbsConvert(f, true).Shape());
     bs = Handle(Geom_BSplineSurface)::DownCast(BRep_Tool::Surface(f, loc));

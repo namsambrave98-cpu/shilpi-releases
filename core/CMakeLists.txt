@@ -24,6 +24,7 @@ add_library(akriti_core
   src/nurbs_match.cpp
   src/nurbs_join.cpp
   src/nurbs_commands.cpp
+  src/nurbs_edit_commands.cpp
   src/clipping.cpp
   src/clipping_commands.cpp
   src/history.cpp

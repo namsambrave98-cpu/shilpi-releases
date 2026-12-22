@@ -555,6 +555,51 @@ TColStd_Array1OfReal evenKnots(double a, double b, int n) {
   for (int i = 1; i <= n + 1; ++i) k(i) = i == n + 1 ? b : a + (b - a) * (i - 1) / n;
   return k;
 }
+// The angle the curve turns by at a place where it runs through a full knot.
+double cornerAt(const Handle(Geom_BSplineCurve)& c, double before, double after) {
+  gp_Pnt p;
+  gp_Vec a, b;
+  c->LocalD1(before, std::max(1, c->LastUKnotIndex() - 1), c->LastUKnotIndex(), p, a);
+  c->LocalD1(after, c->FirstUKnotIndex(), c->FirstUKnotIndex() + 1, p, b);
+  return a.Magnitude() < 1e-12 || b.Magnitude() < 1e-12 ? M_PI : a.Angle(b);
+}
+constexpr double kNoCorner = 1e-5;  // radians
+
+// A closed curve that already runs on smoothly, as a periodic one of the same shape; null when it
+// has a corner. Circles and ellipses keep the repeated knots they need.
+Handle(Geom_BSplineCurve) periodicAsIs(const Handle(Geom_BSplineCurve)& c) {
+  if (cornerAt(c, c->LastParameter(), c->FirstParameter()) > kNoCorner) return nullptr;
+  Handle(Geom_BSplineCurve) r = Handle(Geom_BSplineCurve)::DownCast(c->Copy());
+  r->SetPeriodic();
+  for (int k = 1; k < r->NbKnots(); ++k)
+    while (r->Multiplicity(k) > 1 && r->RemoveKnot(k, r->Multiplicity(k) - 1, 1e-9)) {}
+  for (int k = 1; k < r->NbKnots(); ++k)
+    if (r->Multiplicity(k) >= r->Degree() && !r->IsRational()) return nullptr;
+  return r;
+}
+Handle(Geom_BSplineSurface) periodicAsIs(const Handle(Geom_BSplineSurface)& s, bool u) {
+  double u0, u1, v0, v1;
+  s->Bounds(u0, u1, v0, v1);
+  for (int i = 0; i <= 8; ++i) {
+    gp_Pnt p;
+    gp_Vec a, b, x;
+    const double t = i / 8.0;
+    if (u) s->D1(u0, v0 + (v1 - v0) * t, p, a, x), s->D1(u1, v0 + (v1 - v0) * t, p, b, x);
+    else s->D1(u0 + (u1 - u0) * t, v0, p, x, a), s->D1(u0 + (u1 - u0) * t, v1, p, x, b);
+    if (a.Magnitude() > 1e-9 && b.Magnitude() > 1e-9 && a.Angle(b) > kNoCorner) return nullptr;
+  }
+  Handle(Geom_BSplineSurface) r = Handle(Geom_BSplineSurface)::DownCast(s->Copy());
+  if (u) r->SetUPeriodic();
+  else r->SetVPeriodic();
+  const int n = u ? r->NbUKnots() : r->NbVKnots(), d = u ? r->UDegree() : r->VDegree();
+  auto mult = [&](int k) { return u ? r->UMultiplicity(k) : r->VMultiplicity(k); };
+  for (int k = 1; k < n; ++k)
+    while (mult(k) > 1 && (u ? r->RemoveUKnot(k, mult(k) - 1, 1e-9) : r->RemoveVKnot(k, mult(k) - 1, 1e-9))) {}
+  for (int k = 1; k < n; ++k)
+    if (mult(k) >= d && !(u ? r->IsURational() : r->IsVRational())) return nullptr;
+  return r;
+}
+
 }  // namespace
 
 TopoDS_Shape makePeriodic(const TopoDS_Shape& s, bool refit) {
@@ -563,6 +608,7 @@ TopoDS_Shape makePeriodic(const TopoDS_Shape& s, bool refit) {
     auto c = curveNurbs(s);
     if (c->IsPeriodic()) return s;
     require(c->StartPoint().Distance(c->EndPoint()) < tol(c->StartPoint()), "the curve must be closed");
+    if (auto same = periodicAsIs(c); !same.IsNull()) return curveShape(same);
     const int n = c->NbPoles() - 1;
     if (refit) {
       const int m = std::max(8, 2 * n);
@@ -603,6 +649,10 @@ TopoDS_Shape makePeriodic(const TopoDS_Shape& s, bool refit) {
       for (int j = 1; j <= (dir == 0 ? nv : nu); ++j)
         size = std::max(size, (dir == 0 ? b->Pole(1, j) : b->Pole(j, 1)).Distance(dir == 0 ? b->Pole(i, j) : b->Pole(j, i)));
     if (size < 1e-6) continue;
+    if (auto same = periodicAsIs(b, dir == 0); !same.IsNull()) {
+      b = same, any = true;
+      continue;
+    }
     require(n >= 3 && d >= 2, "a smooth closed surface needs degree 2 or more and at least three rows of control points; ChangeDegree first");
     double u0, u1, v0, v1;
     b->Bounds(u0, u1, v0, v1);

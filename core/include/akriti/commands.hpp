@@ -39,6 +39,9 @@ struct InputSpec {
   // between two directions from the last point (Rotate) or the ratio of two distances (Scale).
   enum class Measure { Distance, Angle, Ratio } measure = Measure::Distance;
   int onObject = -1;                     // Point: a point on the object picked at this input; a click lands on its surface
+  // Choice or Text: a setting shown beside the prompts under the name in `prompt`, never asked for.
+  // It keeps its default until typed as Name=Value or clicked. Options come after all other inputs.
+  bool option = false;
 };
 
 // An edge of an object, used where a command takes curves: "#5.e3" is edge 3
@@ -139,6 +142,7 @@ void registerHoleCommands(CommandRegistry& reg);       // hole_commands.cpp
 void registerClippingCommands(CommandRegistry& reg);   // clipping_commands.cpp
 void registerHistoryCommands(CommandRegistry& reg);    // history.cpp
 void registerNurbsCommands(CommandRegistry& reg);      // nurbs_commands.cpp
+void registerNurbsEditCommands(CommandRegistry& reg);  // nurbs_edit_commands.cpp
 
 // Parse "x,y,z", "x,y", "@dx,dy,dz" (relative) or "@dist<angle" (polar, on the cplane).
 std::optional<Vec3> parsePoint(const std::string& text, const Plane& cplane, const std::optional<Vec3>& last);
@@ -166,6 +170,10 @@ class CommandSession {
   const CommandDef* command() const { return def_; }
   std::string prompt() const;            // e.g. "First corner of box"
   const InputSpec* currentInput() const;
+  // The options of the running command with their values, and setting one. "Name=Value" works
+  // anywhere on a typed line; a name alone moves a choice on to the next one. False: not an option.
+  std::vector<std::pair<const InputSpec*, std::string>> options() const;
+  bool setOption(const std::string& typed);
   // The objects already given for input `i` (empty if it is not an object input or not given yet).
   std::vector<ObjectId> objectsGiven(int i) const;
   std::optional<Vec3> lastPoint() const { return lastPoint_; }

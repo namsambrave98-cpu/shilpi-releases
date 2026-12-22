@@ -269,17 +269,6 @@ void registerBuiltinCommands(CommandRegistry& r) {
               c.created.push_back(id);
             }
           }});
-  add(r, {"Join", {"J"}, "Join curves or surfaces that touch", "General", Persona::All,
-          {objs("Objects to join", notEmpty, 2)},
-          [](CommandContext& c) {
-            auto ids = c.objects(0);
-            std::vector<NamedShape> s;
-            for (auto id : ids) s.push_back(named(c.doc(), id));
-            auto res = geom::join(s, c.doc().state().absoluteTolerance);
-            for (std::size_t i = 1; i < ids.size(); ++i) c.doc().remove(ids[i]);
-            replaceGeometry(c, ids[0], res);
-            c.created.push_back(ids[0]);
-          }});
   add(r, {"Explode", {"X"}, "Break polysurfaces into faces and polycurves into segments", "General", Persona::All,
           {objs("Objects to explode", notEmpty)},
           [](CommandContext& c) {
@@ -620,13 +609,6 @@ void registerBuiltinCommands(CommandRegistry& r) {
                 c.addResult(fresh(srf::patch(c.shapes(0), c.integer(1), c.text(2) == "Yes"), "patch"));
               }});
     }
-    add(r, {"BlendSrf", {}, "Smooth surface joining two surface edges", "Surfaces", Persona::All,
-            {crv("First edge", 1, false), crv("Second edge", 1, false), num("Bulge", "1")},
-            [fresh, ownerOf](CommandContext& c) {
-              ObjectId a = c.object(0), b = c.object(1);
-              c.addResult(fresh(srf::blendSrf(c.shapes(0)[0], ownerOf(c, a), c.shapes(1)[0], ownerOf(c, b), c.number(2)),
-                                "blend"));
-            }});
     add(r, {"SrfPt", {}, "Surface from 3 or 4 corner points", "Surfaces", Persona::All, {pts("Corner of surface", 3)},
             [fresh](CommandContext& c) { c.addResult(fresh(srf::srfPt(c.points(0)), "srfpt")); }});
     add(r, {"ExtrudeSrf", {}, "Extrude surfaces into solids along the construction plane normal", "Surface",
@@ -929,43 +911,9 @@ void registerBuiltinCommands(CommandRegistry& r) {
             [fresh](CommandContext& c) {
               c.addResult(fresh(srf::ribbon(c.shapes(0)[0], c.cplane().normal(), c.number(1)), "ribbon"));
             }});
-    add(r, {"ChangeDegree", {}, "Change the degree of curves or surfaces", "Surfaces", Persona::All,
-            {objs("Curves or surfaces", [](const Object& o) { return o.kind() == GeomKind::Curve || o.kind() == GeomKind::Surface; }),
-             num("New degree", "3")},
-            [](CommandContext& c) {
-              for (auto id : c.objects(0)) {
-                Object o = *c.doc().get(id);
-                o.shape = srf::changeDegree(o.shape, c.integer(1));
-                o.names = nameFresh(o.shape, nextTag("degree"));
-                c.doc().replace(id, o);
-                c.created.push_back(id);
-              }
-            }});
-    add(r, {"InsertKnot", {}, "Add a knot to a curve at a point (the shape stays the same)", "Surfaces", Persona::All,
-            {objs("Curve", isCurve, 1, false), pt("Point on the curve for the knot")},
-            [](CommandContext& c) {
-              ObjectId id = c.object(0);
-              Object o = *c.doc().get(id);
-              o.shape = srf::insertKnot(o.shape, c.point(1));
-              o.names = {};
-              c.doc().replace(id, o);
-              c.created.push_back(id);
-            }});
     add(r, {"InterpCrvOnSrf", {}, "A smooth curve through points, lying on a surface", "Surfaces", Persona::All,
             {srfIn("Surface", false), pts("Points on the surface", 2)},
             [](CommandContext& c) { c.addResult({srf::interpCrvOnSrf(c.shapes(0)[0], c.points(1)), {}}); }});
-    add(r, {"MergeSrf", {}, "Make two untrimmed surfaces that share an edge into one smooth surface", "Surfaces",
-            Persona::All, {srfIn("First surface", false), srfIn("Second surface", false)},
-            [](CommandContext& c) {
-              ObjectId a = c.object(0), b2 = c.object(1);
-              if (a == b2) throw GeometryError("pick two different surfaces");
-              Object o = *c.doc().get(a);
-              o.shape = srf::mergeSrf(o.shape, c.doc().get(b2)->shape);
-              o.names = nameFresh(o.shape, nextTag("merge"));
-              c.doc().replace(a, o);
-              c.doc().remove(b2);
-              c.created.push_back(a);
-            }});
     add(r, {"UnrollSrf", {"Unroll"}, "Lay flat, cylindrical or conical surfaces flat on the XY plane, beside them",
             "Surfaces", Persona::All, {srfIn("Surfaces to unroll")},
             [](CommandContext& c) {
@@ -990,21 +938,6 @@ void registerBuiltinCommands(CommandRegistry& r) {
               if (skipped) c.print(std::to_string(skipped) + " face(s) could not be unrolled (only flat, cylindrical and conical faces unroll exactly)");
               if (c.created.empty()) throw GeometryError("nothing here unrolls exactly (only flat, cylindrical and conical faces do)");
             }});
-    add(r, {"MatchSrf", {}, "Change a surface near its edge so it meets another surface's edge", "Surfaces",
-            Persona::All,
-            {crv("Untrimmed edge of the surface to change", 1, false), crv("Edge to match", 1, false),
-             choice("Continuity", {"Position", "Tangency"}, "Tangency")},
-            [ownerOf](CommandContext& c) {
-              ObjectId ea = c.object(0), eb = c.object(1);
-              if (!isEdgeRef(ea)) throw GeometryError("pick an edge of the surface to change");
-              ObjectId id = refObject(ea);
-              TopoDS_Shape other = isEdgeRef(eb) ? ownerOf(c, eb) : c.shapes(1)[0];
-              Object o = *c.doc().get(id);
-              o.shape = srf::matchSrf(c.shapes(0)[0], o.shape, c.shapes(1)[0], other, c.text(2) == "Tangency" ? 1 : 0);
-              o.names = nameFresh(o.shape, nextTag("match"));
-              c.doc().replace(id, o);
-              c.created.push_back(id);
-            }});
     auto replaceEach = [](CommandContext& c, std::size_t input, std::function<TopoDS_Shape(const TopoDS_Shape&)> op,
                           const char* tag) {
       for (auto id : c.objects(input)) {
@@ -1025,23 +958,6 @@ void registerBuiltinCommands(CommandRegistry& r) {
               int u = c.integer(1), v = c.integer(2), d = c.integer(3);
               replaceEach(c, 0, [=](const TopoDS_Shape& s) { return srf::rebuildUV(s, u, v, d); }, "rebuild");
             }});
-    add(r, {"RemoveKnot", {}, "Remove the knot of a curve nearest a point", "Surfaces", Persona::All,
-            {objs("Curve", isCurve, 1, false), pt("Point near the knot")},
-            [](CommandContext& c) {
-              ObjectId id = c.object(0);
-              Object o = *c.doc().get(id);
-              o.shape = srf::removeKnot(o.shape, c.point(1));
-              o.names = {};
-              c.doc().replace(id, o);
-              c.created.push_back(id);
-            }});
-    for (bool periodic : {true, false})
-      add(r, {periodic ? "MakePeriodic" : "MakeNonPeriodic", {},
-              periodic ? "Make closed curves smooth all the way round" : "Give closed curves a kink-free fixed seam",
-              "Surfaces", Persona::All, {objs("Closed curves", isCurve)},
-              [replaceEach, periodic](CommandContext& c) {
-                replaceEach(c, 0, [periodic](const TopoDS_Shape& s) { return srf::makePeriodic(s, periodic); }, "periodic");
-              }});
     add(r, {"MergeAllEdges", {}, "Merge edges and faces that meet smoothly, so polysurfaces have fewer pieces", "Surfaces",
             Persona::All, {srfIn("Polysurfaces")},
             [replaceEach](CommandContext& c) { replaceEach(c, 0, srf::mergeAllEdges, "merged"); }});
@@ -1142,19 +1058,6 @@ void registerBuiltinCommands(CommandRegistry& r) {
     add(r, {"MergeEdge", {}, "Merge edges that run smoothly along the same faces into single edges", "Surfaces",
             Persona::All, {srfIn("Polysurfaces")},
             [replaceEach](CommandContext& c) { replaceEach(c, 0, srf::mergeEdge, "mergeedge"); }});
-    add(r, {"JoinEdge", {}, "Join surfaces whose edges are further apart than the usual tolerance", "Surfaces",
-            Persona::All, {objs("Surfaces or polysurfaces to join", hasFaces, 2), num("Join tolerance (mm)", "0.1")},
-            [fresh](CommandContext& c) {
-              std::vector<TopoDS_Shape> parts = c.shapes(0);
-              auto res = srf::joinEdge(parts, c.number(1));
-              auto ids = c.objects(0);
-              Object o = *c.doc().get(ids[0]);
-              o.shape = res;
-              o.names = nameFresh(res, nextTag("joinedge"));
-              c.doc().replace(ids[0], o);
-              for (std::size_t i = 1; i < ids.size(); ++i) c.doc().remove(ids[i]);
-              c.created.push_back(ids[0]);
-            }});
     add(r, {"Drape", {}, "Lay a surface over the objects below a rectangle, like a sheet dropped on them", "Surfaces",
             Persona::All, {pt("First corner"), pt("Other corner"), num("Samples each way", "40")},
             [fresh](CommandContext& c) {
@@ -1171,24 +1074,6 @@ void registerBuiltinCommands(CommandRegistry& r) {
               int d = c.integer(1);
               double t = c.number(2);
               replaceEach(c, 0, [=](const TopoDS_Shape& s) { return srf::fitSrf(s, d, t); }, "fit");
-            }});
-    add(r, {"EdgeContinuity", {}, "Report the gap and the kink along every joined edge", "Surfaces", Persona::All,
-            {srfIn("Polysurface", false)},
-            [](CommandContext& c) {
-              auto gaps = srf::edgeContinuity(c.shapes(0)[0]);
-              if (gaps.empty()) {
-                c.print("No joined edges between different faces");
-                return;
-              }
-              double gap = 0, kink = 0;
-              int smooth = 0;
-              for (auto& g : gaps) {
-                gap = std::max(gap, g.position), kink = std::max(kink, g.tangentDegrees);
-                if (g.tangentDegrees < 1) ++smooth;
-              }
-              c.print(std::to_string(gaps.size()) + " joined edges: largest gap " + fmt(gap, 4) + " mm, largest kink " +
-                      fmt(kink, 2) + " degrees; " + std::to_string(smooth) + (smooth == 1 ? " is" : " are") +
-                      " tangent (under 1 degree)");
             }});
     add(r, {"OrientOnSrf", {}, "Copy objects onto a surface, standing on its normal at each picked point", "Surfaces",
             Persona::All, {objs("Objects to orient"), pt("Base point"), srfIn("Surface", false), pts("Points on the surface", 1)},
@@ -1741,6 +1626,7 @@ void registerBuiltinCommands(CommandRegistry& r) {
   registerClippingCommands(r);
   registerHistoryCommands(r);
   registerNurbsCommands(r);
+  registerNurbsEditCommands(r);
 }
 
 }  // namespace ak

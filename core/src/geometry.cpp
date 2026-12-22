@@ -622,34 +622,6 @@ NamedShape cap(const NamedShape& s) {
   return {r, propagateNames({s}, r, &h, nextTag("cap"))};
 }
 
-NamedShape join(const std::vector<NamedShape>& shapes, double tol) {
-  require(shapes.size() >= 2, "select at least two objects to join");
-  bool curves = true;
-  for (auto& s : shapes)
-    if (TopExp_Explorer(s.shape, TopAbs_FACE).More()) curves = false;
-  if (curves) {
-    std::vector<TopoDS_Shape> cs;
-    for (auto& s : shapes) cs.push_back(s.shape);
-    return joinCurves(cs, tol);
-  }
-  BRepBuilderAPI_Sewing sew(tol);
-  for (auto& s : shapes) sew.Add(s.shape);
-  sew.Perform();
-  TopoDS_Shape r = unwrap(sew.SewedShape());
-  if (r.ShapeType() == TopAbs_SHELL && BRep_Tool::IsClosed(r)) {
-    ShapeFix_Solid fix;
-    r = fix.SolidFromShell(TopoDS::Shell(r));
-  }
-  BRepTools_History h;
-  for (auto& s : shapes) {
-    TopTools_IndexedMapOfShape fs;
-    TopExp::MapShapes(s.shape, TopAbs_FACE, fs);
-    for (int i = 1; i <= fs.Extent(); ++i)
-      if (sew.IsModified(fs(i))) h.AddModified(fs(i), sew.Modified(fs(i)));
-  }
-  return {r, propagateNames(shapes, r, &h, nextTag("join"))};
-}
-
 std::vector<NamedShape> explode(const NamedShape& s) {
   std::vector<NamedShape> out;
   TopTools_IndexedMapOfShape faces;

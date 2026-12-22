@@ -529,10 +529,12 @@ TEST_CASE("Fifth set: SplitFace, SplitEdge, MergeEdge, JoinEdge, EdgeContinuity,
   CommandSession::runLine(d, "JoinEdge " + ref(s1) + " " + ref(s2) + " enter 0.1");
   CHECK(!d.get(s2));
   CHECK(count(d.get(s1)->shape, TopAbs_FACE) == 2);
-  CommandSession::runLine(d, "EdgeContinuity " + ref(b2));
-  auto gaps = srf::edgeContinuity(d.get(b2)->shape);
-  CHECK(gaps.size() == 13);
-  for (auto& gp : gaps) CHECK(gp.tangentDegrees == doctest::Approx(90).epsilon(0.01));
+  // Twelve edges of the box and one more where an edge was split; all of them square corners.
+  std::string report;
+  CommandSession::runLine(d, "EdgeContinuity " + ref(b2) + " enter", Plane::worldXY(), [&](const std::string& m) { report += m; });
+  CHECK(report.find("13 joined edges") != std::string::npos);
+  CHECK(report.find("largest kink 90 degrees") != std::string::npos);
+  CHECK(report.find("13 G0") != std::string::npos);
   auto w = run1(d, "SrfPtGrid 3 0,500,0 50,500,10 100,500,0 0,550,10 50,550,20 100,550,10 0,600,0 50,600,10 100,600,0 enter");
   CommandSession::runLine(d, "FitSrf " + ref(w) + " enter 3 0.01");
   CHECK(geom::distance(d.get(w)->shape, geom::point({50, 550, 20}).shape) < 0.02);
