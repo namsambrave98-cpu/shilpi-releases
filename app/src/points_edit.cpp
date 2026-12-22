@@ -1,0 +1,195 @@
+// Control-point editing, as Rhino's PointsOn: show the control points of curves and surfaces,
+// click to pick them (Shift adds, Ctrl removes), drag to move them on the construction plane.
+#include "app.hpp"
+
+#include <akriti/geometry.hpp>
+#include <akriti/surfaces.hpp>
+
+#include <TopoDS_TShape.hxx>
+
+#include <algorithm>
+#include <cctype>
+#include <cmath>
+
+namespace ak::app {
+
+namespace {
+std::string lowerOf(std::string s) {
+  for (auto& c : s) c = char(std::tolower((unsigned char)c));
+  return s;
+}
+}  // namespace
+
+const App::CpCache* App::controlNet(ObjectId id) {
+  auto o = doc_.get(id);
+  if (!o) return nullptr;
+  const void* key = o->shape.TShape().get();
+  auto it = cpCache_.find(id);
+  if (it != cpCache_.end() && it->second.tshape == key) return &it->second;
+  CpCache c;
+  c.tshape = key;
+  try {
+    auto net = srf::controlPoints(o->shape);
+    c.points = net.points;
+    c.uCount = net.uCount;
+    c.vCount = net.vCount;
+  } catch (const std::exception&) {
+    return nullptr;
+  }
+  return &(cpCache_[id] = c);
+}
+
+bool App::pointsCommand(const std::string& line) {
+  std::string l = lowerOf(line);
+  while (!l.empty() && l.back() == ' ') l.pop_back();
+  if (l == "pointson" || l == "f10") {
+    int n = 0;
+    for (auto id : doc_.selection())
+      if (auto o = doc_.get(id); o && srf::hasControlPoints(o->shape)) pointsOn_.insert(id), ++n;
+    if (n == 0) print("Select curves or surfaces first, then PointsOn (F10). Polysurfaces need Explode first.");
+    else print("Control points on for " + std::to_string(n) + " object" + (n == 1 ? "" : "s") +
+               ". Click points to pick them (Shift adds), drag to move. PointsOff (F11) hides them.");
+    doc_.clearSelection();
+    return true;
+  }
+  if (l == "pointsoff" || l == "f11") {
+    pointsOn_.clear();
+    cpSel_.clear();
+    print("Control points off");
+    return true;
+  }
+  return false;
+}
+
+void App::pointsUpdate(ViewPanel& v, int index, ImVec2 p0, float scale, std::uint32_t pw, std::uint32_t ph,
+                       bool hovered) {
+  // Forget objects that are gone.
+  for (auto it = pointsOn_.begin(); it != pointsOn_.end();)
+    it = doc_.get(*it) ? std::next(it) : pointsOn_.erase(it);
+  for (auto it = cpSel_.begin(); it != cpSel_.end();)
+    it = pointsOn_.count(it->first) ? std::next(it) : cpSel_.erase(it);
+  if (cpDrag_.view != index && cpDrag_.active) return;
+  if (!cpDrag_.active) cpHover_ = false;
+  if (pointsOn_.empty() || session_.status() == CommandSession::Status::Collecting) return;
+
+  ImGuiIO& io = ImGui::GetIO();
+  ImVec2 m = io.MousePos;
+  double mx = (m.x - p0.x) * scale, my = (m.y - p0.y) * scale;
+
+  if (!cpDrag_.active && hovered) {
+    // The control point under the cursor, if any.
+    std::pair<ObjectId, int> best{kNoObject, -1};
+    Vec3 bestP;
+    double bd = 7.0;
+    for (auto id : pointsOn_) {
+      auto* net = controlNet(id);
+      if (!net) continue;
+      for (int i = 0; i < int(net->points.size()); ++i) {
+        double sx, sy;
+        if (!v.cam.project(net->points[i], pw, ph, sx, sy)) continue;
+        double d = std::hypot(p0.x + sx / scale - m.x, p0.y + sy / scale - m.y);
+        if (d < bd) bd = d, best = {id, i}, bestP = net->points[i];
+      }
+    }
+    cpHover_ = best.first != kNoObject;
+    if (cpHover_ && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+      bool picked = cpSel_.count(best) != 0;
+      if (io.KeyCtrl) cpSel_.erase(best);
+      else if (io.KeyShift) cpSel_.insert(best);
+      else if (!picked) {
+        cpSel_.clear();
+        cpSel_.insert(best);
+      }
+      if (!io.KeyCtrl) {
+        // Start a drag of the picked points on the construction plane through this point.
+        Plane cp = v.cam.cplane();
+        cpDrag_.active = true;
+        cpDrag_.view = index;
+        cpDrag_.anchor = bestP;
+        cpDrag_.delta = {};
+        cpDrag_.plane = Plane{bestP, cp.xAxis, cp.yAxis};
+        activeView_ = index;
+      }
+    }
+    // A click on empty space (no point) clears the picked points.
+    if (!cpHover_ && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !io.KeyShift && !io.KeyCtrl) cpSel_.clear();
+  }
+  if (!cpDrag_.active) return;
+  cpHover_ = true;
+  render::Ray ray = v.cam.rayAt(mx, my, pw, ph);
+  Vec3 hit;
+  if (render::intersect(ray, cpDrag_.plane, hit)) {
+    cpDrag_.delta = hit - cpDrag_.anchor;
+    if (hoverSnap_.snapped) cpDrag_.delta = hoverSnap_.point - cpDrag_.anchor;
+  }
+  if (ImGui::IsMouseReleased(ImGuiMouseButton_Left)) {
+    cpDrag_.active = false;
+    if (cpDrag_.delta.length() < 1e-9) return;
+    std::map<ObjectId, std::vector<int>> byObject;
+    for (auto& [id, i] : cpSel_) byObject[id].push_back(i);
+    try {
+      Transaction t(doc_, "Move control points");
+      for (auto& [id, idx] : byObject) {
+        Object o = *doc_.get(id);
+        o.shape = srf::moveControlPoints(o.shape, idx, cpDrag_.delta);
+        o.names = {};
+        doc_.replace(id, o);
+      }
+      double d = cpDrag_.delta.length();
+      char buf[96];
+      std::snprintf(buf, sizeof buf, "Moved %d control point%s by %.3f mm", int(cpSel_.size()),
+                    cpSel_.size() == 1 ? "" : "s", d);
+      print(buf);
+    } catch (const std::exception& e) {
+      print(std::string("Could not move the control points: ") + e.what());
+    }
+    cpDrag_.delta = {};
+  }
+}
+
+void App::pointsDraw(const ViewPanel& v, int index, ImDrawList* dl, ImVec2 p0, float scale, std::uint32_t pw,
+                     std::uint32_t ph) {
+  if (pointsOn_.empty()) return;
+  auto proj = [&](const Vec3& p, ImVec2& out) {
+    double sx, sy;
+    if (!v.cam.project(p, pw, ph, sx, sy)) return false;
+    out = {float(p0.x + sx / scale), float(p0.y + sy / scale)};
+    return true;
+  };
+  bool dragging = cpDrag_.active && cpDrag_.delta.length() > 0;
+  for (auto id : pointsOn_) {
+    auto* net = controlNet(id);
+    if (!net) continue;
+    std::vector<Vec3> pts = net->points;
+    if (dragging)
+      for (auto& [sid, i] : cpSel_)
+        if (sid == id && i < int(pts.size())) pts[i] = pts[i] + cpDrag_.delta;
+    // Control polygon.
+    ImU32 line = IM_COL32(90, 90, 110, 200);
+    auto seg = [&](int a, int b) {
+      ImVec2 qa, qb;
+      if (proj(pts[a], qa) && proj(pts[b], qb)) dl->AddLine(qa, qb, line, 1.0f);
+    };
+    if (net->uCount == 0) {
+      for (int i = 0; i + 1 < int(pts.size()); ++i) seg(i, i + 1);
+    } else {
+      int nu = net->uCount, nv = net->vCount;
+      for (int i = 0; i < nu; ++i)
+        for (int j = 0; j < nv; ++j) {
+          if (j + 1 < nv) seg(i * nv + j, i * nv + j + 1);
+          if (i + 1 < nu) seg(i * nv + j, (i + 1) * nv + j);
+        }
+    }
+    for (int i = 0; i < int(pts.size()); ++i) {
+      ImVec2 q;
+      if (!proj(pts[i], q)) continue;
+      bool sel = cpSel_.count({id, i}) != 0;
+      float r = sel ? 4.0f : 3.0f;
+      dl->AddRectFilled({q.x - r, q.y - r}, {q.x + r, q.y + r}, sel ? IM_COL32(255, 220, 40, 255) : IM_COL32(250, 250, 250, 255));
+      dl->AddRect({q.x - r - 1, q.y - r - 1}, {q.x + r + 1, q.y + r + 1}, IM_COL32(20, 20, 20, 255));
+    }
+  }
+  (void)index;
+}
+
+}  // namespace ak::app

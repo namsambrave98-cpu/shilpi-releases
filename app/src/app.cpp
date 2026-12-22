@@ -47,7 +47,8 @@ const std::vector<std::pair<const char*, std::vector<Tool>>>& toolsFor(Persona p
                    {"Srf to point", "ExtrudeSrfToPoint"}, {"Tapered srf", "ExtrudeSrfTapered"},
                    {"Crv along crv", "ExtrudeCrvAlongCrv"}, {"Srf along crv", "ExtrudeSrfAlongCrv"}}},
       {"Surface tools", {{"Trim", "Trim"}, {"Split", "Split"}, {"Untrim", "Untrim"}, {"Shrink trimmed", "ShrinkTrimmedSrf"},
-                         {"Extend", "ExtendSrf"}, {"Rebuild", "Rebuild"}, {"Flip", "Flip"}, {"Offset", "OffsetSrf"},
+                         {"Extend", "ExtendSrf"}, {"Fillet surfaces", "FilletSrf"}, {"Chamfer surfaces", "ChamferSrf"},
+                         {"Points on", "PointsOn"}, {"Points off", "PointsOff"}, {"Rebuild", "Rebuild"}, {"Flip", "Flip"}, {"Offset", "OffsetSrf"},
                          {"Isocurve", "ExtractIsocurve"}, {"Duplicate edge", "DupEdge"},
                          {"Duplicate border", "DupBorder"}, {"Face border", "DupFaceBorder"},
                          {"Extract surface", "ExtractSrf"}, {"Intersect", "Intersect"}, {"Project", "Project"},
@@ -218,6 +219,7 @@ bool App::commandWantsObjects() const {
 
 void App::startCommand(const std::string& name) {
   if (session_.status() == CommandSession::Status::Collecting) session_.cancel();
+  if (pointsCommand(name)) return;
   print("Command: " + name);
   history_.push_back(name);
   applyCPlaneChange();
@@ -233,6 +235,8 @@ void App::runCommandLine(const std::string& line) {
   if (session_.status() == CommandSession::Status::Collecting) {
     print(session_.prompt() + ": " + line);
     session_.feedText(line);
+  } else if (pointsCommand(line)) {
+    print("Command: " + line);
   } else {
     print("Command: " + line);
     applyCPlaneChange();
@@ -1066,7 +1070,8 @@ void App::viewport(ViewPanel& v, int index) {
   double mx = (m.x - p0.x) * scale, my = (m.y - p0.y) * scale;
 
   gumballUpdate(v, index, p0, scale, pw, ph, hovered);
-  const bool gumballBusy = gumball_.active >= 0 || (hovered && gumball_.hover >= 0);
+  pointsUpdate(v, index, p0, scale, pw, ph, hovered);
+  const bool gumballBusy = gumball_.active >= 0 || (hovered && gumball_.hover >= 0) || cpDrag_.active || (hovered && cpHover_);
   if (hovered) {
     hoverView_ = index;
     hoverValid_ = true;
@@ -1172,6 +1177,7 @@ void App::viewport(ViewPanel& v, int index) {
 
   drawAnnotations(v, dl, p0, scale, pw, ph);
   gumballDraw(v, index, dl, p0, scale, pw, ph);
+  pointsDraw(v, index, dl, p0, scale, pw, ph);
   // Title, active frame, snap marker, window-selection rectangle.
   ImU32 titleCol = activeView_ == index ? IM_COL32(230, 120, 30, 255) : IM_COL32(60, 60, 60, 255);
   if (v.opt.background[0] < 0.5f) titleCol = IM_COL32(220, 220, 220, 255);
@@ -1268,8 +1274,12 @@ void App::handleKeys() {
   if (ImGui::IsKeyPressed(ImGuiKey_F8)) snaps_.ortho = !snaps_.ortho;
   if (ImGui::IsKeyPressed(ImGuiKey_F7)) views_[activeView_].opt.grid = !views_[activeView_].opt.grid;
   if (ImGui::IsKeyPressed(ImGuiKey_F4)) views_[activeView_].opt.shaded = !views_[activeView_].opt.shaded;
+  if (ImGui::IsKeyPressed(ImGuiKey_F10)) pointsCommand("PointsOn");
+  if (ImGui::IsKeyPressed(ImGuiKey_F11)) pointsCommand("PointsOff");
   if (ImGui::IsKeyPressed(ImGuiKey_Escape)) {
     if (session_.status() == CommandSession::Status::Collecting) session_.cancel();
+    else if (!cpSel_.empty()) cpSel_.clear();
+    else if (!pointsOn_.empty()) pointsCommand("PointsOff");
     else doc_.clearSelection();
     input_.clear();
   }

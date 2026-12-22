@@ -1032,6 +1032,45 @@ void registerBuiltinCommands(CommandRegistry& r) {
             [](CommandContext& c) {
               for (auto& s : srf::pull(c.shapes(0), c.shapes(1)[0])) c.addResult({s, {}});
             }});
+    for (bool chamfer : {false, true}) {
+      add(r, {chamfer ? "ChamferSrf" : "FilletSrf", {},
+              chamfer ? "Bevel between two crossing surfaces, trimming them back" : "Round between two crossing surfaces, trimming them back",
+              "Surfaces", Persona::All,
+              {pt(chamfer ? "Point on the first surface to keep" : "Point on the first surface to keep"),
+               pt("Point on the second surface to keep"), num(chamfer ? "Chamfer distance" : "Radius", "5")},
+              [chamfer](CommandContext& c) {
+                // Find the surfaces under the two picks.
+                auto under = [&](const Vec3& p) {
+                  auto pv = geom::point(p).shape;
+                  ObjectId best = kNoObject;
+                  double bd = 1e300;
+                  for (auto id : c.doc().objectIds()) {
+                    auto o = c.doc().get(id);
+                    if (!o || o->kind() != GeomKind::Surface || !c.doc().isVisible(*o)) continue;
+                    double dd = geom::distance(o->shape, pv);
+                    if (dd < bd) bd = dd, best = id;
+                  }
+                  if (best == kNoObject) throw GeometryError("no surface at that point");
+                  return best;
+                };
+                ObjectId ia = under(c.point(0)), ib = under(c.point(1));
+                if (ia == ib) throw GeometryError("pick two different surfaces");
+                auto res = srf::filletSrf(c.doc().get(ia)->shape, c.point(0), c.doc().get(ib)->shape, c.point(1),
+                                          c.number(2), chamfer);
+                for (auto [id, sh] : {std::pair{ia, res.a}, std::pair{ib, res.b}}) {
+                  Object o = *c.doc().get(id);
+                  o.shape = sh;
+                  o.names = nameFresh(sh, nextTag("filleted"));
+                  c.doc().replace(id, o);
+                }
+                for (auto& f : res.blend) c.addResult({f, nameFresh(f, nextTag(chamfer ? "chamfer" : "fillet"))});
+              }});
+    }
+    // Shown and run by the app (control points need a viewport); here they only explain themselves.
+    add(r, {"PointsOn", {}, "Show control points of the selected curves and surfaces (F10)", "Surfaces", Persona::All, {},
+            [](CommandContext&) { throw GeometryError("PointsOn works in the app's viewports"); }});
+    add(r, {"PointsOff", {}, "Hide control points (F11)", "Surfaces", Persona::All, {},
+            [](CommandContext&) { throw GeometryError("PointsOff works in the app's viewports"); }});
     add(r, {"Contour", {}, "Section curves through objects at even spacing", "Surfaces", Persona::All,
             {objs("Objects to contour"), pt("Contour plane base point"), pt("Direction perpendicular to the planes"),
              num("Distance between contours", "10")},

@@ -1,5 +1,6 @@
 #include <akriti/commands.hpp>
 #include <akriti/geometry.hpp>
+#include <akriti/surfaces.hpp>
 
 #include <TopExp.hxx>
 #include <TopExp_Explorer.hxx>
@@ -258,4 +259,43 @@ TEST_CASE("Intersect, Project and Pull") {
   auto pl = CommandSession::runLine(d, "Pull " + ref(l) + " enter " + ref(p));
   REQUIRE(pl.size() == 1);
   CHECK(geom::boundingBox(d.get(pl[0])->shape, true).max.z == doctest::Approx(0).epsilon(0.001));
+}
+
+TEST_CASE("FilletSrf and ChamferSrf between two crossing planes") {
+  for (bool chamfer : {false, true}) {
+    Document e;
+    auto f = run1(e, "Plane -50,0 50,100");
+    // A vertical plane through x = 0 from z = -50 to 50.
+    auto w = run1(e, "SrfPt 0,0,-50 0,100,-50 0,100,50 0,0,50");
+    auto out = CommandSession::runLine(e, std::string(chamfer ? "ChamferSrf" : "FilletSrf") + " 30,50,0 0,50,30 5");
+    REQUIRE(out.size() == 1);
+    CHECK(geom::boundingBox(e.get(f)->shape, true).min.x == doctest::Approx(5).epsilon(0.01));
+    CHECK(geom::boundingBox(e.get(w)->shape, true).min.z == doctest::Approx(5).epsilon(0.01));
+    double expect = chamfer ? 100 * 5 * std::sqrt(2.0) : 100 * 3.14159265 * 5 / 2;
+    CHECK(geom::area(e.get(out[0])->shape) == doctest::Approx(expect).epsilon(0.01));
+  }
+}
+
+TEST_CASE("control points move a curve and a trimmed surface") {
+  Document d;
+  auto c = run1(d, "InterpCrv 0,0 30,20 60,-10 100,0 enter");
+  auto net = srf::controlPoints(d.get(c)->shape);
+  REQUIRE(net.points.size() >= 4);
+  auto moved = srf::moveControlPoints(d.get(c)->shape, {1}, {0, 0, 10});
+  CHECK(geom::boundingBox(moved, true).max.z > 1);
+  CHECK(srf::controlPoints(moved).points[1].z == doctest::Approx(net.points[1].z + 10));
+
+  auto p = run1(d, "Plane 0,0 100,100");
+  auto h = run1(d, "Circle 50,50 20");
+  CommandSession::runLine(d, "Trim " + ref(h) + " enter 50,50 enter");
+  auto pn = srf::controlPoints(d.get(p)->shape);
+  REQUIRE(pn.uCount >= 2);
+  REQUIRE(pn.vCount >= 2);
+  // Lift the far corner: the hole stays, the surface bends up.
+  auto bent = srf::moveControlPoints(d.get(p)->shape, {int(pn.points.size()) - 1}, {0, 0, 30});
+  CHECK(geom::isValid(bent));
+  CHECK(geom::boundingBox(bent, true).max.z > 20);
+  int wires = 0;
+  for (TopExp_Explorer w(bent, TopAbs_WIRE); w.More(); w.Next()) ++wires;
+  CHECK(wires == 2);
 }

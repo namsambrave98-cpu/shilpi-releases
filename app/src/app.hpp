@@ -16,6 +16,8 @@
 #include <imgui.h>
 
 #include <array>
+#include <map>
+#include <set>
 #include <deque>
 #include <memory>
 #include <string>
@@ -159,6 +161,29 @@ class App {
   int sheetCacheIndex_ = -1;
   sheets::Drawing sheetCache_;
   bool gumballOn_ = true;
+
+  // ---- control points (PointsOn / PointsOff), in points_edit.cpp
+  struct CpDrag {
+    bool active = false;
+    int view = -1;
+    Vec3 anchor, delta;
+    Plane plane;
+  };
+  struct CpCache {
+    const void* tshape = nullptr;
+    std::vector<Vec3> points;
+    int uCount = 0, vCount = 0;
+  };
+  std::set<ObjectId> pointsOn_;
+  std::set<std::pair<ObjectId, int>> cpSel_;
+  std::map<ObjectId, CpCache> cpCache_;
+  CpDrag cpDrag_;
+  bool cpHover_ = false;
+  const CpCache* controlNet(ObjectId id);
+  bool pointsCommand(const std::string& line);  // true if the line was PointsOn / PointsOff
+  void pointsUpdate(ViewPanel& v, int index, ImVec2 p0, float scale, std::uint32_t pw, std::uint32_t ph, bool hovered);
+  void pointsDraw(const ViewPanel& v, int index, ImDrawList* dl, ImVec2 p0, float scale, std::uint32_t pw,
+                  std::uint32_t ph);
   ImVec2 radialCenter_{0, 0};
 
   // panels

@@ -84,4 +84,25 @@ std::vector<TopoDS_Shape> project(const std::vector<TopoDS_Shape>& curves, const
 // Pull: curves pulled onto a surface along its normals (closest points).
 std::vector<TopoDS_Shape> pull(const std::vector<TopoDS_Shape>& curves, const TopoDS_Shape& target);
 
+// FilletSrf / ChamferSrf between two crossing surfaces. keepA / keepB are points on the parts to keep.
+// Returns the trimmed first surface, the trimmed second surface, then the fillet (or chamfer) faces.
+struct FilletResult {
+  TopoDS_Shape a, b;
+  std::vector<TopoDS_Shape> blend;
+};
+FilletResult filletSrf(const TopoDS_Shape& a, const Vec3& keepA, const TopoDS_Shape& b, const Vec3& keepB, double radius,
+                       bool chamfer = false);
+
+// ---- control points (Rhino's PointsOn editing)
+// The control points of a one-edge curve or a one-face surface, as NURBS. For a surface they run U-major:
+// index = i * vCount + j. uCount / vCount are 0 for a curve.
+struct ControlNet {
+  std::vector<Vec3> points;
+  int uCount = 0, vCount = 0;
+};
+ControlNet controlPoints(const TopoDS_Shape& s);
+bool hasControlPoints(const TopoDS_Shape& s);
+// The same shape with the given control points moved by delta. Trims of a surface are kept.
+TopoDS_Shape moveControlPoints(const TopoDS_Shape& s, const std::vector<int>& indices, const Vec3& delta);
+
 }  // namespace ak::srf
