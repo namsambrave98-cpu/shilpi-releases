@@ -1125,6 +1125,8 @@ void registerBuiltinCommands(CommandRegistry& r) {
                         std::pair{"CurvatureGraph", "Curvature comb on the selected curves"},
                         std::pair{"CurvatureGraphOff", "Hide curvature combs"},
                         std::pair{"DraftAngleAnalysis", "Colour faces by their draft angle to the construction plane"},
+                        std::pair{"CurvatureAnalysis", "Colour surfaces by curvature (give the radius to show red)"},
+                        std::pair{"CurvatureAnalysisOff", "Turn curvature colours off"},
                         std::pair{"DraftAngleAnalysisOff", "Turn draft angle colours off"},
                         std::pair{"ShowEdges", "Show naked (open) edges of surfaces and polysurfaces"},
                         std::pair{"ShowEdgesOff", "Hide naked edges"}})
@@ -1425,6 +1427,57 @@ void registerBuiltinCommands(CommandRegistry& r) {
                 for (auto id : c.objects(0))
                   c.created.push_back(applyTransform(c, id, geom::transform(named(c.doc(), id), t), trsfMap(t), "arraysrf"));
               }
+            }});
+    // ---- space warps
+    auto warpEach = [](CommandContext& c, std::size_t input, const srf::Warp& w, bool copy, const char* tag) {
+      for (auto id : c.objects(input)) {
+        Object o = *c.doc().get(id);
+        o.shape = srf::deform(o.shape, w);
+        o.names = nameFresh(o.shape, nextTag(tag));
+        if (copy) {
+          o.id = kNoObject;
+          c.created.push_back(c.doc().add(o));
+        } else {
+          c.doc().replace(id, o);
+          c.created.push_back(id);
+        }
+      }
+    };
+    add(r, {"FlowAlongSrf", {}, "Move objects from one surface onto another, keeping their place and height on it",
+            "Surfaces", Persona::All,
+            {objs("Objects to flow"), srfIn("Base surface", false), srfIn("Target surface", false),
+             choice("Copy", {"No", "Yes"}, "No")},
+            [warpEach](CommandContext& c) {
+              warpEach(c, 0, srf::flowAlongSrfWarp(c.shapes(1)[0], c.shapes(2)[0]), c.text(3) == "Yes", "flowsrf");
+            }});
+    add(r, {"Twist", {}, "Twist objects about an axis, more towards the axis end", "Transform", Persona::All,
+            {objs("Objects to twist"), pt("Start of twist axis"), pt("End of twist axis"), num("Twist angle", "90"),
+             choice("Copy", {"No", "Yes"}, "No")},
+            [warpEach](CommandContext& c) {
+              warpEach(c, 0, srf::twistWarp(c.point(1), c.point(2), c.number(3)), c.text(4) == "Yes", "twist");
+            }});
+    add(r, {"Taper", {}, "Narrow or widen objects along an axis", "Transform", Persona::All,
+            {objs("Objects to taper"), pt("Start of taper axis"), pt("End of taper axis"), num("Start distance", "1"),
+             num("End distance", "0.5"), choice("Copy", {"No", "Yes"}, "No")},
+            [warpEach](CommandContext& c) {
+              if (c.number(3) <= 0) throw GeometryError("the start distance must be more than zero");
+              warpEach(c, 0, srf::taperWarp(c.point(1), c.point(2), c.number(4) / c.number(3)), c.text(5) == "Yes",
+                       "taper");
+            }});
+    add(r, {"Bend", {}, "Bend objects along a spine into an arc of the given angle", "Transform", Persona::All,
+            {objs("Objects to bend"), pt("Start of spine"), pt("End of spine"), num("Bend angle", "90"),
+             choice("Copy", {"No", "Yes"}, "No")},
+            [warpEach](CommandContext& c) {
+              warpEach(c, 0, srf::bendWarp(c.point(1), c.point(2), c.cplane().normal(), c.number(3)),
+                       c.text(4) == "Yes", "bend");
+            }});
+    add(r, {"Flow", {}, "Move objects from a base curve to a target curve, following its bends", "Transform",
+            Persona::All,
+            {objs("Objects to flow"), crv("Base curve", 1, false), crv("Target curve", 1, false),
+             choice("Copy", {"No", "Yes"}, "Yes")},
+            [warpEach](CommandContext& c) {
+              warpEach(c, 0, srf::flowWarp(c.shapes(1)[0], c.shapes(2)[0], c.cplane().normal()), c.text(3) == "Yes",
+                       "flow");
             }});
     add(r, {"Contour", {}, "Section curves through objects at even spacing", "Surfaces", Persona::All,
             {objs("Objects to contour"), pt("Contour plane base point"), pt("Direction perpendicular to the planes"),

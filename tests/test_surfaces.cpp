@@ -557,3 +557,42 @@ TEST_CASE("Fifth set: Drape, OrientOnSrf, ArraySrf") {
   auto arr = CommandSession::runLine(d, "ArraySrf " + ref(base) + " enter 0,0,0 " + ref(pl) + " 3 2");
   CHECK(arr.size() == 6);
 }
+
+TEST_CASE("Space warps: Twist, Taper, Bend, Flow, FlowAlongSrf") {
+  Document d;
+  auto bx = run1(d, "Box -10,-10,0 10,10 100");
+  CommandSession::runLine(d, "Twist " + ref(bx) + " enter 0,0,0 0,0,100 90");
+  CHECK(kind(d, bx) == GeomKind::Solid);
+  CHECK(geom::volume(d.get(bx)->shape) == doctest::Approx(40000).epsilon(0.01));  // twisting keeps the volume
+  // The top square has turned 90 degrees: its corner (10,10,100) is now at (-10,10,100).
+  CHECK(geom::distance(d.get(bx)->shape, geom::point({-10, 10, 100}).shape) < 0.05);
+  auto bx2 = run1(d, "Box 90,-10,0 110,10 100");
+  CommandSession::runLine(d, "Taper " + ref(bx2) + " enter 100,0,0 100,0,100 10 5");
+  auto tb = geom::boundingBox(d.get(bx2)->shape, true);
+  CHECK(tb.max.x == doctest::Approx(110).epsilon(1e-3));
+  CHECK(geom::distance(d.get(bx2)->shape, geom::point({105, 5, 100}).shape) < 0.05);
+  // A 100 mm rod bent by 90 degrees about its spine ends 63.66 mm (2R/pi * ... ) away in both directions.
+  auto rod = run1(d, "Line 0,200,0 100,200,0");
+  CommandSession::runLine(d, "Bend " + ref(rod) + " enter 0,200,0 100,200,0 90");
+  double R = 100 / (M_PI / 2);
+  CHECK(geom::length(d.get(rod)->shape) == doctest::Approx(100).epsilon(0.002));
+  CHECK(geom::distance(d.get(rod)->shape, geom::point({R, 200 + R, 0}).shape) < 0.05);
+  // Flow a short bar from a straight line onto a quarter circle.
+  auto base = run1(d, "Line 0,400,0 157.08,400,0");
+  auto arc = run1(d, "Arc 0,400 70.7107,429.2893 100,500");
+  auto bar = run1(d, "Box 0,395,0 157.08,405 5");
+  auto flowed = CommandSession::runLine(d, "Flow " + ref(bar) + " enter " + ref(base) + " " + ref(arc));
+  REQUIRE(flowed.size() == 1);
+  CHECK(geom::volume(d.get(flowed[0])->shape) == doctest::Approx(157.08 * 10 * 5).epsilon(0.02));
+  // FlowAlongSrf: a point-sized box from the middle of a flat square onto the middle of a raised one.
+  auto s1 = run1(d, "Plane 0,700 100,800");
+  auto s2 = run1(d, "SrfPt 200,700,0 400,700,0 400,900,100 200,900,100");
+  auto cube = run1(d, "Box 45,745,0 55,755 10");
+  CommandSession::runLine(d, "FlowAlongSrf " + ref(cube) + " enter " + ref(s1) + " " + ref(s2));
+  auto cb = geom::boundingBox(d.get(cube)->shape);
+  CHECK(cb.min.x == doctest::Approx(290).epsilon(0.01));
+  CHECK((cb.min.y + cb.max.y) / 2 == doctest::Approx(800).epsilon(0.01));
+  auto ball = run1(d, "Sphere 50,750,0 15");
+  CommandSession::runLine(d, "FlowAlongSrf " + ref(ball) + " enter " + ref(s1) + " " + ref(s2));
+  CHECK(kind(d, ball) == GeomKind::Solid);
+}

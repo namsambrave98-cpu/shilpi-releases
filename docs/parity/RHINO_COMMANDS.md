@@ -4,17 +4,17 @@ Build order for matching Rhino. Names come from McNeel's public Rhino 8 command 
 
 Status: **has** means Akriti has a command of that name (or a Rhino alias). **partial** means a related Akriti command covers part of it. **lacks** means nothing yet. **not applicable** means the command only makes sense inside Rhino itself (its licence, plug-ins, account or website); the note says why, and these are not built. The last column says how the Akriti command was checked: by hand with the mouse in the running app, run in the app from its command line, by an automated test, or not yet tried. A "has" is not a claim that every Rhino option is there.
 
-Totals: 1075 Rhino commands listed. has 152, partial 13, lacks 887, not applicable 23.
+Totals: 1075 Rhino commands listed. has 159, partial 13, lacks 880, not applicable 23.
 
 | Group | has | partial | lacks | not applicable |
 |---|---|---|---|---|
-| P1 surfaces | 83 | 0 | 17 | 0 |
-| P2 modelling | 49 | 1 | 36 | 0 |
+| P1 surfaces | 85 | 0 | 15 | 0 |
+| P2 modelling | 53 | 1 | 32 | 0 |
 | everyday work | 12 | 2 | 355 | 0 |
 | meshes | 0 | 0 | 109 | 0 |
 | SubD | 0 | 0 | 52 | 0 |
 | rendering | 1 | 0 | 78 | 0 |
-| display and interface | 7 | 3 | 157 | 0 |
+| display and interface | 8 | 3 | 156 | 0 |
 | file and settings | 0 | 7 | 72 | 0 |
 | hardware (digitizer arms) | 0 | 0 | 11 | 0 |
 | not applicable | 0 | 0 | 0 | 23 |
@@ -31,7 +31,7 @@ Totals: 1075 Rhino commands listed. has 152, partial 13, lacks 887, not applicab
 | ConnectSrf | P1 surfaces |  | lacks |  |  |
 | Contour | P1 surfaces |  | has | run in the app |  |
 | CreateUVCrv | P1 surfaces |  | has | automated test |  |
-| CurvatureAnalysis | P1 surfaces |  | lacks |  |  |
+| CurvatureAnalysis | P1 surfaces |  | has | run in the app | missing: one colour scale (radius); no Gaussian or mean styles |
 | CurveThroughSrfControlPt | P1 surfaces |  | has | run in the app |  |
 | DevLoft | P1 surfaces |  | lacks |  |  |
 | DraftAngleAnalysis | P1 surfaces |  | has | tested in app by hand |  |
@@ -63,7 +63,7 @@ Totals: 1075 Rhino commands listed. has 152, partial 13, lacks 887, not applicab
 | FitSrf | P1 surfaces |  | has | run in the app |  |
 | FlattenSrf | P1 surfaces |  | lacks |  |  |
 | Flip | P1 surfaces |  | has | run in the app |  |
-| FlowAlongSrf | P1 surfaces |  | lacks |  |  |
+| FlowAlongSrf | P1 surfaces |  | has | run in the app | missing: no Rigid or Constrain normal options |
 | Heightfield | P1 surfaces |  | has | tested in app by hand |  |
 | InsertEdge | P1 surfaces |  | lacks |  |  |
 | InsertKnot | P1 surfaces |  | has | automated test |  |
@@ -77,7 +77,7 @@ Totals: 1075 Rhino commands listed. has 152, partial 13, lacks 887, not applicab
 | MakePeriodic | P1 surfaces |  | has | automated test |  |
 | MatchSrf | P1 surfaces |  | has | tested in app by hand |  |
 | MergeAllEdges | P1 surfaces |  | has | automated test |  |
-| MergeEdge | P1 surfaces |  | has | run in the app |  |
+| MergeEdge | P1 surfaces |  | has | run in the app | missing: merges every edge it can, not one picked edge |
 | MergeSrf | P1 surfaces |  | has | automated test |  |
 | MultiPipe | P1 surfaces |  | lacks |  |  |
 | NetworkSrf | P1 surfaces |  | has | run in the app |  |
@@ -123,14 +123,14 @@ Totals: 1075 Rhino commands listed. has 152, partial 13, lacks 887, not applicab
 | Zebra | P1 surfaces |  | has | tested in app by hand |  |
 | Align | P2 modelling |  | lacks |  |  |
 | Angle | P2 modelling |  | lacks |  |  |
-| Arc | P2 modelling |  | has | run in the app |  |
+| Arc | P2 modelling |  | has | run in the app | missing: three points only; no centre-start-end or tangent options |
 | ArcBlend | P2 modelling |  | lacks |  |  |
 | Area | P2 modelling |  | has | automated test |  |
 | Array | P2 modelling |  | has | run in the app | as ArrayLinear; missing: no ArrayRect 3D grid |
 | ArrayCrv | P2 modelling |  | lacks |  |  |
 | ArrayLinear | P2 modelling |  | has | run in the app | missing: no ArrayRect 3D grid |
 | ArrayPolar | P2 modelling |  | has | run in the app |  |
-| Bend | P2 modelling |  | lacks |  |  |
+| Bend | P2 modelling |  | has | run in the app | missing: angle typed, not a point to bend through; no Symmetric |
 | BlendCrv | P2 modelling |  | lacks |  |  |
 | BlendEdge | P2 modelling |  | lacks |  |  |
 | Boolean2Objects | P2 modelling |  | lacks |  |  |
@@ -168,7 +168,7 @@ Totals: 1075 Rhino commands listed. has 152, partial 13, lacks 887, not applicab
 | Fillet | P2 modelling |  | has | run in the app | as FilletEdge; missing: all edges or named edges; no variable radius, rail type |
 | FilletEdge | P2 modelling |  | has | run in the app | missing: all edges or named edges; no variable radius, rail type |
 | FitCrv | P2 modelling |  | lacks |  |  |
-| Flow | P2 modelling |  | lacks |  |  |
+| Flow | P2 modelling |  | has | run in the app | missing: no Rigid, Stretch or Local options |
 | Hatch | P2 modelling |  | has | automated test |  |
 | Helix | P2 modelling |  | lacks |  |  |
 | Hyperbola | P2 modelling |  | lacks |  |  |
@@ -202,10 +202,10 @@ Totals: 1075 Rhino commands listed. has 152, partial 13, lacks 887, not applicab
 | Shell | P2 modelling |  | has | run in the app | missing: open faces typed by name, not clicked |
 | Sphere | P2 modelling |  | has | run in the app |  |
 | Spiral | P2 modelling |  | lacks |  |  |
-| Taper | P2 modelling |  | lacks |  |  |
+| Taper | P2 modelling |  | has | run in the app | missing: no Flat or Infinite options |
 | Text | P2 modelling |  | has | automated test |  |
 | Torus | P2 modelling |  | has | run in the app |  |
-| Twist | P2 modelling |  | lacks |  |  |
+| Twist | P2 modelling |  | has | run in the app | missing: no Infinite or Smooth options |
 | Volume | P2 modelling |  | has | automated test |  |
 | 3DFace | P3 later | everyday work | lacks |  |  |
 | 3View | P3 later | display and interface | lacks |  |  |
@@ -335,7 +335,7 @@ Totals: 1075 Rhino commands listed. has 152, partial 13, lacks 887, not applicab
 | CullControlPolygon | P3 later | everyday work | lacks |  |  |
 | CullDegenerateMeshFaces | P3 later | meshes | lacks |  |  |
 | Curvature | P3 later | everyday work | lacks |  |  |
-| CurvatureAnalysisOff | P3 later | display and interface | lacks |  |  |
+| CurvatureAnalysisOff | P3 later | display and interface | has | run in the app |  |
 | CurvatureGraph | P3 later | everyday work | has | tested in app by hand |  |
 | CurvatureGraphOff | P3 later | display and interface | has | run in the app |  |
 | CurveThroughPolyline | P3 later | everyday work | lacks |  |  |

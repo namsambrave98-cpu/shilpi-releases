@@ -108,6 +108,19 @@ bool App::displayModeCommand(const std::string& line) {
   if (l == "zebra") return analysis(1, "Zebra stripes on. Smooth joins show unbroken stripes. ZebraOff turns them off.");
   if (l == "zebraoff" || l == "emapoff") return analysis(0, "Surface analysis off");
   if (l == "emap") return analysis(2, "Environment map on. EMapOff turns it off.");
+  if (l.rfind("curvatureanalysis", 0) == 0 && l != "curvatureanalysisoff") {
+    double radius = 50;
+    std::stringstream ss(l.substr(17));
+    double r = 0;
+    if (ss >> r && r > 0) radius = r;
+    for (auto& v : views_) v.opt.curvatureRed = float(1.0 / radius);
+    char buf[160];
+    std::snprintf(buf, sizeof buf,
+                  "Curvature: blue is flat, then green and yellow, red where the radius is %g mm or tighter. "
+                  "CurvatureAnalysis <radius> changes the scale.", radius);
+    return analysis(4, buf);
+  }
+  if (l == "curvatureanalysisoff") return analysis(0, "Curvature colours off");
   if (l == "draftangleanalysis")
     return analysis(3, "Draft angle: green draws upwards (more than 3 degrees), blue is near vertical, red is undercut.");
   if (l == "draftangleanalysisoff") return analysis(0, "Draft angle colours off");

@@ -10,6 +10,7 @@
 #include <TopoDS_Shape.hxx>
 
 #include <string>
+#include <functional>
 #include <vector>
 
 #include <utility>
@@ -152,6 +153,16 @@ std::vector<EdgeGap> edgeContinuity(const TopoDS_Shape& s);  // per shared edge:
 struct SurfaceFrame { Vec3 origin, xAxis, yAxis, normal; };
 SurfaceFrame frameAt(const TopoDS_Shape& surface, const Vec3& near);
 std::vector<SurfaceFrame> frameGrid(const TopoDS_Shape& surface, int uCount, int vCount);
+
+// ---- space warps (FlowAlongSrf, Bend, Twist, Taper, Flow): the shape is turned into NURBS, refined, and its
+// control points are moved through the warp, as other NURBS modellers do. Faces keep their trims.
+using Warp = std::function<Vec3(const Vec3&)>;
+TopoDS_Shape deform(const TopoDS_Shape& s, const Warp& warp, int minSpans = 16);
+Warp flowAlongSrfWarp(const TopoDS_Shape& base, const TopoDS_Shape& target);
+Warp twistWarp(const Vec3& a, const Vec3& b, double degrees);
+Warp taperWarp(const Vec3& a, const Vec3& b, double endScale);
+Warp bendWarp(const Vec3& a, const Vec3& b, const Vec3& planeNormal, double degrees);
+Warp flowWarp(const TopoDS_Shape& baseCurve, const TopoDS_Shape& targetCurve, const Vec3& up);
 
 // ---- control points (Rhino's PointsOn editing)
 // The control points of a one-edge curve or a one-face surface, as NURBS. For a surface they run U-major:

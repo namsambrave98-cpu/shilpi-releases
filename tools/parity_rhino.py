@@ -20,7 +20,8 @@ inapp = {'Sweep2','EdgeSrf','Patch','NetworkSrf','ExtrudeCrvToPoint','ExtrudeCrv
   'Length','Make2D','Mirror','Offset','Polygon','Scale1D','Shell','Torus','ChangeLayer','Delete','Materials','Redo','SelAll','SelNone',
   'SetUserText','Undo','What','EMap','EMapOff','ZebraOff','PointsOff','CurvatureGraphOff','ShowEdgesOff','DraftAngleAnalysisOff','ExtrudeCrvAlongCrv',
   'Drape','SrfControlPtGrid','ArraySrf','Reparameterize','EdgeContinuity','ApplyCrv','CurveThroughSrfControlPt','ShrinkTrimmedSrfToEdge',
-  'SplitEdge','MergeEdge','JoinEdge','FitSrf','OrientOnSrf'}
+  'SplitEdge','MergeEdge','JoinEdge','FitSrf','OrientOnSrf',
+  'Flow','FlowAlongSrf','Twist','Taper','Bend','CurvatureAnalysis','CurvatureAnalysisOff'}
 names = []
 for fn in ['/home/user/akriti/tools/rhino_names_a_sh.txt','/home/user/akriti/tools/rhino_names_sh_z.txt']:
     for n in re.split(r'[,\n]', open(fn).read()):
@@ -70,7 +71,10 @@ missing = {'OffsetSrf':'no Solid, Loose, per-face flip; keeps the input','Pipe':
  'Offset':'no Through point, corner styles, BothSides, Cap','Polygon':'no Star, edge length or circumscribed options',
  'Scale1D':'construction plane x only, not any direction','Shell':'open faces typed by name, not clicked',
  'Ellipse':'no Diameter, foci, Vertical or around-curve options','Copy':'one copy per run; no InPlace',
- 'BoundingBox':'reports the size only; does not make the box','Cone':'no direction constraint',
+ 'BoundingBox':'reports the size only; does not make the box','Cone':'no direction constraint','Arc':'three points only; no centre-start-end or tangent options',
+ 'CurvatureAnalysis':'one colour scale (radius); no Gaussian or mean styles','Bend':'angle typed, not a point to bend through; no Symmetric',
+ 'Twist':'no Infinite or Smooth options','Taper':'no Flat or Infinite options','Flow':'no Rigid, Stretch or Local options',
+ 'FlowAlongSrf':'no Rigid or Constrain normal options','MergeEdge':'merges every edge it can, not one picked edge',
  'ExtrudeAlong':'two points, not along a picked curve','Join':'no tolerance option','Explode':'no option to explode blocks'}
 rows = []; cnt = collections.Counter(); pc = collections.Counter(); gc = collections.Counter()
 for n in sorted(names, key=lambda x: (prio(x), x.lower())):
