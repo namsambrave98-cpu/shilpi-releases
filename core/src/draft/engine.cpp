@@ -209,6 +209,7 @@ Commands& Commands::instance() {
     registerInquiry(k);
     registerView(k);
     registerLayout(k);
+    registerMore(k);
     return k;
   }();
   return c;

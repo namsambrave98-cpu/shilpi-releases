@@ -94,6 +94,7 @@ class DraftUi {
   void submit(bool enterKey);
   void typed(const std::string& s);
   void requests();
+  void answerAhead();
   void request(const draft::UiRequest& r);
   void newDrawing();
   void closeDrawing(int i);
@@ -153,6 +154,8 @@ class DraftUi {
   bool save(bool as);
   bool saveTo(const std::string& path);
   void openDialog();
+  void writeBlock();
+  void runScript();
   void plotWindow();
   bool plotPdf(const std::string& path);
   void autosave();
@@ -172,6 +175,8 @@ class DraftUi {
   std::vector<std::string> history_;
   int historyAt_ = -1, suggestAt_ = -1;
   std::vector<std::string> recent_;
+  std::deque<std::string> ahead_;            // option names a menu entry gives later; "*" waits for the user's answer first
+  std::string aheadPrompt_;
   bool logToEnd_ = true;
 
   // drawing area

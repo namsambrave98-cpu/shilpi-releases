@@ -244,6 +244,55 @@ bool DraftUi::saveTo(const std::string& path) {
   return true;
 }
 
+// WBLOCK: the gathered objects become a drawing file, their base point at 0,0.
+void DraftUi::writeBlock() {
+  auto& b = ses().outbox;
+  std::string p = saveFileDialog("Write to a new drawing", {{"AutoCAD and GstarCAD 2018 drawing", {"dwg"}}, {"DXF", {"dxf"}}, {"Akriti drawing text", {"akd"}}}, "new block.dwg");
+  if (p.empty()) return;
+  if (!handles(p)) p += ".dwg";
+  MemDb q;
+  Tables t = b.tables;
+  t.layouts = {LayoutDef{}};
+  q.setTables(t);
+  for (auto e : b.entities) {
+    transform(e, Xform::move(-b.base));
+    e.handle.clear();
+    e.group.clear();
+    e.space.clear();
+    if (e.type != EType::Viewport) q.add(e);
+  }
+  const std::string e = ending(p), text = writeDrawing(q, e != ".akd");
+  bool good = false;
+  if (e == ".akd") good = spill(u8(p), text);
+  else {
+    std::error_code ec;
+    fs::path in = scratch(".akd"), out = scratch(e.c_str());
+    if (spill(in, text) && convert({"write", in, out}) == 0) { ec.clear(); fs::copy_file(out, u8(p), fs::copy_options::overwrite_existing, ec); good = !ec; }
+    std::error_code e2;
+    fs::remove(in, e2);
+    fs::remove(out, e2);
+    fs::remove(out.string() + ".txt", e2);
+  }
+  print(good ? std::to_string(q.size()) + " object(s) written to " + str(u8(p).filename()) + "." : "Could not write " + p + ".");
+}
+
+// A script file: typed input, one answer after another. A blank line is Enter, ';' starts a remark.
+void DraftUi::runScript() {
+  std::string p = openFileDialog("Run a script", {{"Scripts", {"scr", "txt"}}, {"All files", {"*"}}});
+  if (p.empty()) return;
+  auto t = slurp(u8(p));
+  if (!t) { print("Could not read " + p + "."); return; }
+  std::istringstream f(*t);
+  for (std::string l; std::getline(f, l);) {
+    if (!l.empty() && l.back() == '\r') l.pop_back();
+    if (!l.empty() && l[0] == ';') continue;
+    if (l.empty()) { if (ses().busy()) ses().enter(); }
+    else ses().script(l);
+    requests();
+  }
+  print("Script finished.");
+}
+
 bool DraftUi::save(bool as) {
   if (!as && !d().path.empty()) return saveTo(d().path);
   std::string def = d().path.empty() ? d().name + ".dwg" : d().name;
@@ -297,6 +346,7 @@ void DraftUi::plotWindow() {
   ImGui::SetNextWindowSize({620 * ui_, 400 * ui_}, ImGuiCond_Appearing);
   ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, {0.5f, 0.5f});
   if (ImGui::Begin("Plot", &plot_, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings)) {
+    if (ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows) && !ImGui::IsAnyItemActive() && ImGui::IsKeyPressed(ImGuiKey_Escape, false)) plot_ = false;
     const bool model = d().db.space.empty();
     ImGui::BeginChild("l", {280 * ui_, -36 * ui_});
     const float w = 150 * ui_;

@@ -43,7 +43,9 @@ bool begin(const char* title, bool* open, ImVec2 size, float k) {
   ImGui::SetNextWindowSize({size.x * k, size.y * k}, ImGuiCond_Appearing);
   ImVec2 c = ImGui::GetMainViewport()->GetCenter();
   ImGui::SetNextWindowPos(c, ImGuiCond_Appearing, {0.5f, 0.5f});
-  return ImGui::Begin(title, open, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings);
+  bool shown = ImGui::Begin(title, open, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings);
+  if (open && ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows) && !ImGui::IsAnyItemActive() && ImGui::IsKeyPressed(ImGuiKey_Escape, false)) *open = false;
+  return shown;
 }
 }  // namespace
 

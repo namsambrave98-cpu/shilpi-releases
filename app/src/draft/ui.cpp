@@ -4,7 +4,10 @@
 
 #include <akriti/version.hpp>
 
+#include <imgui_internal.h>
+
 #include <algorithm>
+#include <sstream>
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
@@ -56,6 +59,23 @@ void DraftUi::print(const std::string& s) {
   }
   while (log_.size() > 4000) log_.pop_front();
   logToEnd_ = true;
+}
+
+// Where every button is, one line each, for automated checks (AKRITI_UI_MAP names the file).
+static std::string& uiMap() { static std::string s; return s; }
+static void mapped(const char* kind, const std::string& id, ImVec2 p, ImVec2 s) {
+  static const bool on = std::getenv("AKRITI_UI_MAP") != nullptr;
+  if (on) uiMap() += std::string(kind) + "\t" + id + "\t" + std::to_string(int(p.x + s.x / 2)) + "\t" + std::to_string(int(p.y + s.y / 2)) + "\n";
+}
+static void writeMap() {
+  static const char* f = std::getenv("AKRITI_UI_MAP");
+  if (!f) return;
+  if (FILE* o = std::fopen((std::string(f) + ".part").c_str(), "wb")) {
+    std::fwrite(uiMap().data(), 1, uiMap().size(), o);
+    std::fclose(o);
+    std::rename((std::string(f) + ".part").c_str(), f);
+  }
+  uiMap().clear();
 }
 
 bool DraftUi::resting() const { return ImGui::GetTime() - active_ > 1.5; }
@@ -110,8 +130,29 @@ void DraftUi::run(const std::string& line) {
     if (recent_.size() > 10) recent_.pop_back();
   }
   ses().cursor = cursor_;
-  ses().script(line);
+  ahead_.clear();
+  const auto star = line.find(" *");
+  ses().script(line.substr(0, star));
+  if (star != std::string::npos) {
+    std::istringstream rest(line.substr(star + 1));
+    for (std::string w; rest >> w;) ahead_.push_back(w);
+    aheadPrompt_ = ses().prompt();
+  }
   requests();
+}
+void DraftUi::answerAhead() {
+  while (!ahead_.empty()) {
+    if (!ses().busy()) { ahead_.clear(); return; }
+    if (ahead_.front() == "*") {
+      if (ses().prompt() == aheadPrompt_) return;
+      ahead_.pop_front();
+      continue;
+    }
+    ses().text(ahead_.front());
+    ahead_.pop_front();
+    aheadPrompt_ = ses().prompt();
+    requests();
+  }
 }
 
 void DraftUi::requests() {
@@ -162,6 +203,19 @@ void DraftUi::request(const UiRequest& r) {
   else if (w == "saveas") save(true);
   else if (w == "close") { if (d().dirty()) closing_ = cur_; else closeDrawing(cur_); }
   else if (w == "plot") plot_ = true;
+  else if (w == "plotall") {
+    if (d().db.space.empty() && !d().db.tables().layouts.empty()) request({"space", d().db.tables().layouts[0].name, {}});
+    plotSet_.what = 3;
+    plot_ = true;
+  } else if (w == "run") run(r.arg);
+  else if (w == "wblock") writeBlock();
+  else if (w == "script") runScript();
+  else if (w == "toggle") {
+    struct { const char* n; bool* v; const char* s; } all[] = {{"ortho", &prefs_.ortho, "Ortho"}, {"snap", &prefs_.snap, "Snap"}, {"grid", &prefs_.grid, "Grid"}, {"polar", &prefs_.polar, "Polar"}, {"dyn", &prefs_.dyn, "Dynamic input"}, {"lwt", &prefs_.lwt, "Line weights"}, {"qp", &prefs_.qp, "Quick properties"}};
+    for (auto& a : all) if (r.arg == a.n) { flip(*a.v); print(std::string("<") + a.s + (*a.v ? " on>" : " off>")); }
+    if (r.arg == "ortho" && prefs_.ortho) prefs_.polar = false;
+    if (r.arg == "polar" && prefs_.polar) prefs_.ortho = false;
+  }
   else if (w == "undo") doUndo(false);
   else if (w == "redo") doUndo(true);
   else if (w == "quit") { if (dirty()) quitting_ = true; else host_.quit(); }
@@ -197,7 +251,9 @@ void DraftUi::frame() {
   ImGui::PushStyleColor(ImGuiCol_PopupBg, IM_COL32(44, 50, 59, 252));
   ImGui::PushStyleColor(ImGuiCol_TitleBgActive, IM_COL32(36, 62, 92, 255));
 
+  writeMap();
   keys();
+  answerAhead();
   ImVec2 o = vp->WorkPos, f = vp->WorkSize;
   float y = o.y;
   if (!clean_) {
@@ -235,6 +291,7 @@ bool DraftUi::iconButton(const char* id, const char* icon, const char* label, Im
   ImGui::PushID(id);
   ImVec2 p = ImGui::GetCursorScreenPos();
   bool hit = ImGui::InvisibleButton("b", size);
+  mapped("button", std::string(id) + "\t" + label, p, size);
   bool over = ImGui::IsItemHovered();
   auto* dl = ImGui::GetWindowDrawList();
   if (over || on) dl->AddRectFilled(p, {p.x + size.x, p.y + size.y}, ImGui::IsItemActive() ? kOn : on ? kOn : kHover, 3 * ui_);
@@ -270,6 +327,7 @@ void DraftUi::toolButton(const Button& b, ImVec2 size, int style) {
     ImGui::SetCursorScreenPos({p.x, p.y + size.y - 14 * ui_});
     ImGui::PushID(b.cmd);
     if (ImGui::InvisibleButton("more", {size.x, 14 * ui_})) ImGui::OpenPopup("drop");
+    mapped("more", std::string(b.cmd) + "\t" + b.label, {p.x, p.y + size.y - 14 * ui_}, {size.x, 14 * ui_});
     bool over = ImGui::IsItemHovered();
     auto* dl = ImGui::GetWindowDrawList();
     if (over) dl->AddRectFilled({p.x, p.y + size.y - 14 * ui_}, {p.x + size.x, p.y + size.y}, kHover, 3 * ui_);
@@ -283,6 +341,7 @@ void DraftUi::toolButton(const Button& b, ImVec2 size, int style) {
       ImGui::SameLine(0, 0);
       ImVec2 p = ImGui::GetCursorScreenPos();
       if (ImGui::InvisibleButton("more", {arrow, size.y})) ImGui::OpenPopup("drop");
+      mapped("more", std::string(b.cmd) + "\t" + b.label, p, {arrow, size.y});
       auto* dl = ImGui::GetWindowDrawList();
       if (ImGui::IsItemHovered()) dl->AddRectFilled(p, {p.x + arrow, p.y + size.y}, kHover, 3 * ui_);
       ImVec2 m{p.x + arrow / 2, p.y + size.y / 2};
@@ -291,9 +350,11 @@ void DraftUi::toolButton(const Button& b, ImVec2 size, int style) {
   }
   if (!b.more.empty()) {
     if (ImGui::BeginPopup("drop")) {
+      float wide = 150 * ui_;
+      for (auto& k : b.more) wide = std::max(wide, ImGui::CalcTextSize(k.label).x + 40 * ui_);
       for (auto& k : b.more) {
         ImGui::PushID(k.label);
-        if (iconButton("i", k.icon, k.label, {190 * ui_, 24 * ui_}, false, "", 2)) { run(k.cmd); ImGui::CloseCurrentPopup(); }
+        if (iconButton("i", k.icon, k.label, {wide, 24 * ui_}, false, "", 2)) { run(k.cmd); ImGui::CloseCurrentPopup(); }
         ImGui::PopID();
       }
       ImGui::EndPopup();
@@ -448,7 +509,8 @@ void DraftUi::ribbon(ImVec2 pos, ImVec2 size) {
     float bw = ImGui::CalcTextSize(tabs[i]).x + 22 * ui_;
     ImGui::SetCursorScreenPos({x, pos.y});
     ImGui::PushID(i);
-    if (ImGui::InvisibleButton("t", {bw, th})) { if (ribbonTab_ == i && prefs_.ribbon) prefs_.ribbon = false; else ribbonTab_ = i, prefs_.ribbon = true; }
+    ImGui::InvisibleButton("t", {bw, th});
+    if (ImGui::IsItemClicked()) { if (ribbonTab_ == i && prefs_.ribbon && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) prefs_.ribbon = false; else ribbonTab_ = i, prefs_.ribbon = true; }
     bool on = ribbonTab_ == i && prefs_.ribbon;
     if (on || ImGui::IsItemHovered()) dl->AddRectFilled({x, pos.y + 2 * ui_}, {x + bw, pos.y + th}, on ? kPanel : kHover, 4 * ui_, ImDrawFlags_RoundCornersTop);
     if (on) dl->AddRectFilled({x + 4 * ui_, pos.y + 2 * ui_}, {x + bw - 4 * ui_, pos.y + 4 * ui_}, kAccent);
@@ -458,9 +520,11 @@ void DraftUi::ribbon(ImVec2 pos, ImVec2 size) {
   }
   if (!prefs_.ribbon) return;
 
-  static const std::vector<Button> circles{{"CIRCLE", "Centre, radius", "CIRCLE", {}}, {"CIRCLE", "Centre, diameter", "CIRCLE", {}}, {"CIRCLE", "2 points", "CIRCLE 2P", {}}, {"CIRCLE", "3 points", "CIRCLE 3P", {}},
+  static const std::vector<Button> circles{{"CIRCLE", "Centre, radius", "CIRCLE", {}}, {"CIRCLE", "Centre, diameter", "CIRCLE * D", {}}, {"CIRCLE", "2 points", "CIRCLE 2P", {}}, {"CIRCLE", "3 points", "CIRCLE 3P", {}},
                                            {"CIRCLE", "Tangent, tangent, radius", "CIRCLE T", {}}, {"CIRCLE", "Tangent, tangent, tangent", "CIRCLE TTT", {}}};
-  static const std::vector<Button> arcs{{"ARC", "3 points", "ARC", {}}, {"ARC", "Centre, start, end", "ARC C", {}}};
+  static const std::vector<Button> arcs{{"ARC", "3 points", "ARC", {}}, {"ARC", "Start, centre, end", "ARC * C", {}}, {"ARC", "Start, centre, angle", "ARC * C * A", {}}, {"ARC", "Start, centre, length", "ARC * C * L", {}},
+      {"ARC", "Start, end, angle", "ARC * E * A", {}}, {"ARC", "Start, end, direction", "ARC * E * D", {}}, {"ARC", "Start, end, radius", "ARC * E * R", {}},
+      {"ARC", "Centre, start, end", "ARC C", {}}, {"ARC", "Centre, start, angle", "ARC C * * A", {}}, {"ARC", "Centre, start, length", "ARC C * * L", {}}, {"ARC", "Go on from the last", "ARC ;", {}}};
   static const std::vector<Button> dims{{"DIMLINEAR", "Linear", "DIMLINEAR", {}}, {"DIMALIGNED", "Aligned", "DIMALIGNED", {}}, {"DIMANGULAR", "Angular", "DIMANGULAR", {}}, {"DIMARC", "Arc length", "DIMARC", {}},
       {"DIMRADIUS", "Radius", "DIMRADIUS", {}}, {"DIMDIAMETER", "Diameter", "DIMDIAMETER", {}}, {"DIMORDINATE", "Ordinate", "DIMORDINATE", {}}, {"DIMBASELINE", "Baseline", "DIMBASELINE", {}}, {"DIMCONTINUE", "Continue", "DIMCONTINUE", {}}};
   static const std::vector<Button> arrays{{"ARRAY", "Rectangular array", "ARRAYRECT", {}}, {"ARRAYPOLAR", "Polar array", "ARRAYPOLAR", {}}, {"MEASURE", "Path array", "ARRAYPATH", {}}};
@@ -670,7 +734,8 @@ void DraftUi::keys() {
   const bool ctrl = io.KeyCtrl, shift = io.KeyShift;
   auto hit = [](ImGuiKey k, bool rep = false) { return ImGui::IsKeyPressed(k, rep); };
   if (hit(ImGuiKey_Escape)) {
-    if (!io.WantTextInput && !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel)) {
+    if (ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel)) ImGui::ClosePopupToLevel(ImGui::GetCurrentContext()->OpenPopupStack.Size - 1, true);
+    else if (!io.WantTextInput && !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel)) {
       if (!typed_.empty() && !ses().busy()) typed_.clear();
       else if (windowing_) windowing_ = false;
       else { typed_.clear(); ses().escape(); hot_.clear(); requests(); }

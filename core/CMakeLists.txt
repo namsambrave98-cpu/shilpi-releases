@@ -37,6 +37,7 @@ add_library(akriti_core
   src/draft/commands_inquiry.cpp
   src/draft/commands_view.cpp
   src/draft/commands_layout.cpp
+  src/draft/commands_more.cpp
 )
 add_library(akriti::core ALIAS akriti_core)
 target_include_directories(akriti_core PUBLIC

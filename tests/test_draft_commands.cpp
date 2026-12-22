@@ -541,3 +541,41 @@ TEST_CASE("draft: every alias is unique and every command cancels cleanly at eac
   }
   MESSAGE("commands: " << c.all().size() << ", asking something: " << asked);
 }
+
+TEST_CASE("draft extras: walls, sums, numbering, hatch editing, break lines") {
+  MemDb d;
+  std::string log;
+  Session s(d, [&](const std::string& m) { log += m + "\n"; });
+  s.pickRadius = 0.5;
+  s.script("ML S 10 J Z 0,0 100,0 100,50 ;");
+  REQUIRE(d.order().size() == 2);
+  const Entity a = *d.get(d.order()[0]), b = *d.get(d.order()[1]);
+  CHECK(a.p(0) == P2{0, 5});
+  CHECK(dist(a.p(1), {95, 5}) < 1e-9);
+  CHECK(dist(a.p(2), {95, 50}) < 1e-9);
+  CHECK(dist(b.p(1), {105, -5}) < 1e-9);
+  s.script("CAL");
+  s.text("12*(3+4.5)-sqrt(4)");
+  CHECK(log.find("= 88") != std::string::npos);
+  s.script("CAL");
+  s.text("2*(");
+  CHECK(!s.busy());
+  s.script("DT 0,100 5 0 one;;");
+  s.script("DT 0,80 5 0 two;;");
+  s.script("TCOUNT ALL;Y");
+  s.text("5,2");
+  s.script("P");
+  std::vector<std::string> t;
+  for (Id i : d.order()) if (d.get(i)->type == EType::Text) t.push_back(d.get(i)->text);
+  CHECK(t == std::vector<std::string>{"5 one", "7 two"});
+  s.script("REC 200,0 300,100");
+  s.script("H 250,50 ;");
+  Id h = d.order().back();
+  REQUIRE(d.get(h)->type == EType::Hatch);
+  s.selection = {h};
+  s.script("HE");
+  s.text("SOLID");
+  CHECK(d.get(h)->pattern == "SOLID");
+  s.script("BREAKLINE 0,200 100,200");
+  CHECK(d.get(d.order().back())->v.size() == 6);
+}

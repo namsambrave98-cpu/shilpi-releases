@@ -36,7 +36,7 @@ TEST_CASE("draft display: dashes start and end with a line, and add up") {
 }
 
 TEST_CASE("draft text: plain words from formatted text, wrapping and justification") {
-  CHECK(plainText("{\\fArial|b1|i0;Hall}\\P12\\S1#2; %%c20 %%p1", true) == "Hall\n121/2 \xC3\x98" "20 \xC2\xB1" "1");
+  CHECK(plainText("{\\fArial|b1|i0;Hall}\\P12\\S1#2; %%c20 %%p1", true) == "Hall\n12 1/2 \xC3\x98" "20 \xC2\xB1" "1");
   CHECK(plainText("90%%d \\U+20B9", false) == "90\xC2\xB0 \xE2\x82\xB9");
   CHECK(plainText(rawText("a\\b {c}\nd", true), true) == "a\\b {c}\nd");
   Tables t;
