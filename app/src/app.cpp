@@ -4,6 +4,7 @@
 
 #include <akriti/geometry.hpp>
 #include <akriti/io.hpp>
+#include <akriti/sheets.hpp>
 #include <akriti/version.hpp>
 
 #if AKRITI_HAVE_PYTHON
@@ -325,6 +326,7 @@ void App::runCommands(const std::string& list) {
     while (!line.empty() && line.front() == ' ') line.erase(line.begin());
     if (line.rfind("persona ", 0) == 0) setPersonaByName(line.substr(8));
     else if (line == "graph demo") loadDemoGraph();
+    else if (line.rfind("show sheet ", 0) == 0) sheetPreview_ = std::atoi(line.c_str() + 11) - 1;
     else if (!line.empty()) {
       // Same path as typing the line, so construction planes and selection carry over.
       if (session_.status() == CommandSession::Status::Collecting) session_.cancel();
@@ -530,6 +532,10 @@ void App::sidePanel(const ImVec2& pos, const ImVec2& size) {
     }
     if (ImGui::BeginTabItem("Layers")) {
       layersPanel();
+      ImGui::EndTabItem();
+    }
+    if (persona_ == Persona::Draft && ImGui::BeginTabItem("Sheets")) {
+      sheetsPanel();
       ImGui::EndTabItem();
     }
     if (persona_ == Persona::Bim && ImGui::BeginTabItem("Schedule")) {
@@ -938,6 +944,10 @@ void App::statusBar(const ImVec2& pos, const ImVec2& size) {
 void App::viewportArea(const ImVec2& pos, const ImVec2& size) {
   hoverValid_ = false;
   hoverView_ = -1;
+  if (sheetPreview_ >= 0) {
+    sheetPreview(pos, size);
+    if (sheetPreview_ >= 0) return;
+  }
   if (maximized_ >= 0) {
     views_[maximized_].pos = pos;
     views_[maximized_].size = size;
@@ -1520,6 +1530,144 @@ void App::gumballDraw(const ViewPanel& v, int index, ImDrawList* dl, ImVec2 p0, 
     ImVec2 m = ImGui::GetIO().MousePos;
     dl->AddText({m.x + 14, m.y + 10}, IM_COL32(20, 20, 20, 255), lab);
   }
+}
+
+
+// ---------------------------------------------------------------- sheets
+void App::sheetsPanel() {
+  auto all = sheets::load(doc_);
+  static int newPaper = 1, newViews = 0, newProj = 0;
+  const auto papers = sheets::paperNames();
+  const char* viewNames[] = {"Standard", "Top", "Front", "Right", "Left", "Iso"};
+  const char* projNames[] = {"First", "Third"};
+  ImGui::TextWrapped("A sheet shows views of the selection (or everything) on paper with a title block.");
+  ImGui::SetNextItemWidth(70);
+  if (ImGui::BeginCombo("##paper", papers[newPaper].c_str())) {
+    for (int i = 0; i < int(papers.size()); ++i)
+      if (ImGui::Selectable(papers[i].c_str(), i == newPaper)) newPaper = i;
+    ImGui::EndCombo();
+  }
+  ImGui::SameLine();
+  ImGui::SetNextItemWidth(95);
+  ImGui::Combo("##views", &newViews, viewNames, 6);
+  ImGui::SameLine();
+  ImGui::SetNextItemWidth(70);
+  ImGui::Combo("##proj", &newProj, projNames, 2);
+  if (ImGui::Button("New sheet", {-1, 0})) {
+    runCommandLine(std::string("Sheet ") + papers[newPaper] + " " + viewNames[newViews] + " " + projNames[newProj]);
+    sheetSel_ = int(sheets::load(doc_).size()) - 1;
+    sheetPreview_ = sheetSel_;
+  }
+  ImGui::Separator();
+  if (all.empty()) ImGui::TextDisabled("No sheets yet.");
+  for (int i = 0; i < int(all.size()); ++i) {
+    ImGui::PushID(i);
+    const auto& s = all[i];
+    std::string label = s.name + "  " + s.paper + ", " + std::to_string(s.views.size()) + " views";
+    if (ImGui::Selectable(label.c_str(), sheetSel_ == i)) sheetSel_ = i;
+    ImGui::PopID();
+  }
+  if (sheetSel_ >= int(all.size())) sheetSel_ = int(all.size()) - 1;
+  if (sheetSel_ >= 0) {
+    if (ImGui::Button(sheetPreview_ == sheetSel_ ? "Hide sheet" : "Show sheet")) sheetPreview_ = sheetPreview_ == sheetSel_ ? -1 : sheetSel_;
+    ImGui::SameLine();
+    if (ImGui::Button("Lay out again")) {
+      auto s = all[sheetSel_];
+      std::vector<ObjectId> ids(doc_.selection().begin(), doc_.selection().end());
+      std::string views = s.views.size() == 1 ? s.views[0].direction : "Standard";
+      try {
+        sheets::layout(s, doc_, ids, views);
+        all[sheetSel_] = s;
+        sheets::save(doc_, all);
+      } catch (const std::exception& e) {
+        print(e.what());
+      }
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Delete")) {
+      runCommandLine("DeleteSheet " + std::to_string(sheetSel_ + 1));
+      if (sheetPreview_ == sheetSel_) sheetPreview_ = -1;
+    }
+  }
+  if (!all.empty() && ImGui::Button("Export PDF...", {-1, 0})) {
+    std::string path = saveFileDialog("Export sheets as PDF", {{"PDF", {"pdf"}}}, "drawing.pdf");
+    if (!path.empty()) {
+      try {
+        io::exportFile(doc_, path);
+        print("Wrote " + path);
+      } catch (const std::exception& e) {
+        print(std::string("PDF export failed: ") + e.what());
+      }
+    }
+  }
+  ImGui::SeparatorText("Title block");
+  for (const auto& f : sheets::titleFields()) {
+    std::string v = sheets::titleValue(doc_, f);
+    std::string id = "##t" + f;
+    ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x * 0.62f);
+    ImGui::InputText(id.c_str(), &v);
+    if (ImGui::IsItemDeactivatedAfterEdit()) sheets::setTitleValue(doc_, f, v);
+    ImGui::SameLine();
+    std::string nice = f == "DrawingNo" ? "Drawing no." : f == "DrawnBy" ? "Drawn by" : f == "CheckedBy" ? "Checked by" : f;
+    ImGui::TextUnformatted(nice.c_str());
+  }
+}
+
+void App::sheetPreview(const ImVec2& pos, const ImVec2& size) {
+  auto all = sheets::load(doc_);
+  if (sheetPreview_ < 0 || sheetPreview_ >= int(all.size())) {
+    sheetPreview_ = -1;
+    return;
+  }
+  if (sheetCacheCounter_ != doc_.changeCounter() || sheetCacheIndex_ != sheetPreview_) {
+    try {
+      sheetCache_ = sheets::draw(doc_, all[sheetPreview_], sheetPreview_ + 1, int(all.size()));
+    } catch (const std::exception& e) {
+      sheetCache_ = {};
+      print(std::string("Sheet: ") + e.what());
+    }
+    sheetCacheCounter_ = doc_.changeCounter();
+    sheetCacheIndex_ = sheetPreview_;
+  }
+  ImGui::SetNextWindowPos(pos);
+  ImGui::SetNextWindowSize(size);
+  ImGui::Begin("##sheetpreview", nullptr,
+               ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
+                   ImGuiWindowFlags_NoBringToFrontOnFocus);
+  ImDrawList* dl = ImGui::GetWindowDrawList();
+  dl->AddRectFilled(pos, {pos.x + size.x, pos.y + size.y}, IM_COL32(120, 122, 126, 255));
+  const auto& d = sheetCache_;
+  float pad = 24;
+  float k = std::min((size.x - 2 * pad) / float(d.width), (size.y - 2 * pad) / float(d.height));
+  float ox = pos.x + (size.x - float(d.width) * k) / 2, oy = pos.y + (size.y + float(d.height) * k) / 2;
+  auto P = [&](double x, double y) { return ImVec2{ox + float(x) * k, oy - float(y) * k}; };
+  dl->AddRectFilled(P(0, d.height), P(d.width, 0), IM_COL32(255, 255, 255, 255));
+  for (auto& l : d.lines) {
+    ImU32 c = IM_COL32(l.color.r, l.color.g, l.color.b, l.dashed ? 140 : 255);
+    dl->AddLine(P(l.x0, l.y0), P(l.x1, l.y1), c, std::max(1.0f, float(l.weight) * k * 0.8f));
+  }
+  ImFont* font = ImGui::GetFont();
+  for (auto& t : d.texts) {
+    float px = float(t.height) * k * 1.38f;  // cap height to font size
+    if (px < 3) continue;
+    float w = float(sheets::textWidth(t.text, t.height)) * k;
+    float shift = t.align == 1 ? w / 2 : t.align == 2 ? w : 0;
+    float a = -float(t.angleDeg) * kPi / 180, cs = std::cos(a), sn = std::sin(a);
+    ImVec2 b = P(t.x, t.y);
+    ImVec2 at{b.x - shift, b.y - px * 0.8f};
+    int v0 = dl->VtxBuffer.Size;
+    dl->AddText(font, px, at, IM_COL32(0, 0, 0, 255), t.text.c_str());
+    for (int i = v0; i < dl->VtxBuffer.Size; ++i) {
+      ImVec2& q = dl->VtxBuffer[i].pos;
+      float x = q.x - b.x, y = q.y - b.y;
+      q = {b.x + x * cs - y * sn, b.y + x * sn + y * cs};
+    }
+  }
+  ImGui::SetCursorScreenPos({pos.x + 8, pos.y + 8});
+  if (ImGui::Button("Back to the model")) sheetPreview_ = -1;
+  ImGui::SameLine();
+  ImGui::TextColored({1, 1, 1, 1}, "%s  (%s)", all[sheetPreview_].name.c_str(), all[sheetPreview_].paper.c_str());
+  ImGui::End();
 }
 
 }  // namespace ak::app

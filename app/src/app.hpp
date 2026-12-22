@@ -10,6 +10,7 @@
 
 #include <akriti/commands.hpp>
 #include <akriti/document.hpp>
+#include <akriti/sheets.hpp>
 #include <akriti/render/viewport.hpp>
 
 #include <imgui.h>
@@ -89,6 +90,8 @@ class App {
   void viewportArea(const ImVec2& pos, const ImVec2& size);
   void viewport(ViewPanel& v, int index);
   void radialMenu();
+  void sheetsPanel();
+  void sheetPreview(const ImVec2& pos, const ImVec2& size);
   void applyCPlaneChange();
   void drawAnnotations(ViewPanel& v, ImDrawList* dl, ImVec2 p0, float scale, std::uint32_t pw, std::uint32_t ph);
   ObjectId textHit(const ViewPanel& v, ImVec2 m) const;
@@ -150,6 +153,11 @@ class App {
   // radial menu
   bool radialOpen_ = false;
   Gumball gumball_;
+  int sheetSel_ = 0;
+  int sheetPreview_ = -1;
+  std::uint64_t sheetCacheCounter_ = ~std::uint64_t(0);
+  int sheetCacheIndex_ = -1;
+  sheets::Drawing sheetCache_;
   bool gumballOn_ = true;
   ImVec2 radialCenter_{0, 0};
 
