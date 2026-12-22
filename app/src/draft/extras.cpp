@@ -5,6 +5,7 @@
 
 #include "../file_dialog.hpp"
 
+#include <akriti/draft/pdf.hpp>
 #include <akriti/draft/file.hpp>
 #include <akriti/draft/hatch.hpp>
 
@@ -209,6 +210,66 @@ void DraftUi::toolPalettes() {
     }
   }
   ImGui::End();
+}
+
+// ---- PDF pages ----
+void DraftUi::choosePdf(std::string file, bool objects) {
+  if (file.empty()) file = openFileDialog(objects ? "Which PDF?" : "Attach a PDF", {{"PDF files", {"pdf"}}});
+  if (file.empty()) return;
+  pdf_.pages = pdfPages(file);
+  if (pdf_.pages.empty()) return;
+  pdf_.file = file;
+  pdf_.page = 1;
+  pdf_.objects = objects;
+  if (!objects && pdf_.pages.size() == 1) attachPdf(file, 1);
+  else pdf_.open = true;
+}
+void DraftUi::pdfWindow() {
+  if (!pdf_.open) return;
+  if (beginWindow(pdf_.objects ? "Turn a PDF into objects" : "Attach a PDF", &pdf_.open, {380, pdf_.objects ? 430.f : 320.f}, ui_)) {
+    ImGui::TextUnformatted(fileName(pdf_.file).c_str());
+    const float below = (pdf_.objects ? 158.f : 34.f) * ui_;
+    if (ImGui::BeginChild("pages", {0, -below}, ImGuiChildFlags_Borders)) for (std::size_t i = 0; i < pdf_.pages.size(); ++i) {
+      const auto [w, h] = pdf_.pages[i];
+      const std::string name = "Page " + std::to_string(i + 1) + "     " + std::to_string(int(w * 25.4 + 0.5)) + " x " + std::to_string(int(h * 25.4 + 0.5)) + " mm";
+      if (ImGui::Selectable(name.c_str(), pdf_.page == int(i) + 1, ImGuiSelectableFlags_AllowDoubleClick)) pdf_.page = int(i) + 1;
+    }
+    ImGui::EndChild();
+    if (pdf_.objects) {
+      ImGui::Checkbox("Lines", &pdf_.want.lines);
+      ImGui::SameLine(130 * ui_);
+      ImGui::Checkbox("Filled areas", &pdf_.want.fills);
+      ImGui::Checkbox("Texts", &pdf_.want.texts);
+      ImGui::SameLine(130 * ui_);
+      ImGui::Checkbox("Pictures", &pdf_.want.pictures);
+      ImGui::Checkbox("All on the current layer", &pdf_.want.oneLayer);
+      ImGui::TextDisabled("Scans have no lines or texts, only a picture.");
+    }
+    if (ImGui::Button(pdf_.objects ? "Place" : "Attach", {110 * ui_, 0})) {
+      pdf_.open = false;
+      if (!pdf_.objects) attachPdf(pdf_.file, pdf_.page);
+      else if (auto c = pdfObjects(pdf_.file, pdf_.page, pdf_.want); c && !c->entities.empty()) { ses().brought = c; run("-PDFIMPORT"); }
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Cancel", {110 * ui_, 0})) pdf_.open = false;
+  }
+  ImGui::End();
+}
+// An attached page turned into objects where it lies.
+void DraftUi::pdfInPlace(Id id, bool keep) {
+  const Entity* e = d().db.get(id);
+  auto* b = e && e->type == EType::Insert ? d().db.tables().block(e->block) : nullptr;
+  auto page = b ? pdfPage(findFile(b->path, d().folder)) : std::nullopt;
+  if (!page) { print("The PDF file was not found."); return; }
+  const Entity at = *e;
+  auto c = pdfObjects(page->first, page->second, PdfWants{});
+  if (!c || c->entities.empty()) return;
+  const Xform m = Xform::move(at.p()) * Xform::rotate({}, at.rotation) * Xform::scale({}, at.sx, at.sy);
+  edit("PDFIMPORT", [&] {
+    putPage(d().db, *c, m, std::fabs(at.sx));
+    if (!keep) d().db.erase(id);
+  });
+  print(std::to_string(c->entities.size()) + " objects made from the PDF.");
 }
 
 // COMPARE: both drawings in a new tab.

@@ -3,6 +3,7 @@
 
 #include "icons.hpp"
 
+#include <akriti/draft/pdf.hpp>
 #include <akriti/draft/hatch.hpp>
 
 #include <algorithm>
@@ -603,6 +604,21 @@ void DraftUi::highlight() {
   auto glow = [&](const Entity& e, std::vector<Piece>& p) {
     if (e.type == EType::Hatch && (e.pattern == "SOLID" || gradient(e))) {
       for (auto& l : e.loops) { Entity k; k.type = EType::Polyline; k.v = l; k.closed = true; k.props = e.props; display(k, d().db.tables(), o, p); }
+      return;
+    }
+    // A page of a PDF shows by its frame, or there would be nothing to see of it while drawing over it.
+    if (auto* b = e.type == EType::Insert ? d().db.tables().block(e.block) : nullptr; b && pdfPage(b->path) && !b->entities.empty()) {
+      auto edge = clipPolygon(e, d().db.tables());
+      if (edge.empty()) {
+        Entity k = e;
+        k.v = {{b->base}};
+        k.sx = k.sy = 1;
+        k.rotation = 0;
+        const Box2 q = boundsIn(k, d().db.tables());
+        const Xform m = Xform::move(e.p()) * Xform::rotate({}, e.rotation) * Xform::scale({}, e.sx, e.sy) * Xform::move(-b->base);
+        for (P2 c : {q.lo, P2{q.hi.x, q.lo.y}, q.hi, P2{q.lo.x, q.hi.y}}) edge.push_back(m(c));
+      }
+      display(makePolyline(edge, true), d().db.tables(), o, p);
       return;
     }
     const std::size_t from = p.size();

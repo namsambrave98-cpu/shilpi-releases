@@ -52,6 +52,7 @@ std::string findFile(const std::string& written, const std::string& folder);
 struct Bitmap { int w = 0, h = 0; bool clear = false; std::vector<std::uint8_t> rgba; };   // clear: some of it is see-through
 std::optional<Bitmap> loadBitmap(const std::string& path);         // PNG, JPEG, BMP, TGA, GIF
 std::optional<std::pair<int, int>> bitmapSize(const std::string& path);
+bool savePng(const Bitmap& b, const std::string& path);
 std::uint32_t displayColor(const Props& p, const Tables& t, const DisplayOptions& o);
 // The flat path cut into the dashes of a line type; ends always carry a dash.
 void dashed(const std::vector<P2>& path, const std::vector<double>& pattern, double scale, double pixel,

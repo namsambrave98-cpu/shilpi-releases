@@ -213,6 +213,7 @@ Commands& Commands::instance() {
     registerReferences(k);
     registerShapes(k);
     registerExtras(k);
+    registerPdf(k);
     return k;
   }();
   return c;

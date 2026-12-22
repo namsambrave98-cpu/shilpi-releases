@@ -15,5 +15,7 @@
   <ItemGroup>
     <!-- ACadSharp (MIT): reads and writes DWG and DXF. -->
     <PackageReference Include="ACadSharp" Version="3.8.67" />
+    <!-- PdfPig (Apache-2.0): reads PDF pages. -->
+    <PackageReference Include="PdfPig" Version="0.1.16" />
   </ItemGroup>
 </Project>

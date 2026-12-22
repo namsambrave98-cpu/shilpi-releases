@@ -5,6 +5,7 @@
 
 #include "../file_dialog.hpp"
 
+#include <akriti/draft/pdf.hpp>
 #include <akriti/draft/dims.hpp>
 #include <akriti/draft/hatch.hpp>
 #include <akriti/draft/text.hpp>
@@ -1537,7 +1538,7 @@ void DraftUi::referencesWindow() {
         ImGui::TableNextColumn(); ImGui::Text("%d", used);
         ImGui::TableNextColumn(); ImGui::TextUnformatted(file.c_str());
       };
-      for (auto& [n, b] : db.tables().blocks) if (!b->path.empty() && !fromXref(b->name)) line(b->name, b->unloaded ? "Unloaded" : b->entities.empty() ? "Not found" : "Loaded", b->overlay ? "Overlay" : "Drawing", uses[lower(b->name)], b->path, false);
+      for (auto& [n, b] : db.tables().blocks) if (!b->path.empty() && !fromXref(b->name)) line(b->name, b->unloaded ? "Unloaded" : b->entities.empty() ? "Not found" : "Loaded", pdfPage(b->path) ? "PDF" : b->overlay ? "Overlay" : "Drawing", uses[lower(b->name)], b->path, false);
       for (auto& [f, c] : pics) line(f.substr(f.find_last_of("/\\") + 1), findFile(f, d().folder).empty() ? "Not found" : "Loaded", "Picture", c, f, true);
       ImGui::EndTable();
     }
@@ -1560,7 +1561,7 @@ void DraftUi::referencesWindow() {
     ImGui::SameLine();
     if (ImGui::Button("Detach")) act("Detach");
     ImGui::SameLine();
-    if (ImGui::Button("Open")) if (std::string f = findFile(b->path, d().folder); !f.empty()) open(f);
+    if (ImGui::Button("Open")) if (std::string f = findFile(b->path, d().folder); !f.empty()) { if (auto pg = pdfPage(f)) openWithSystem(pg->first); else open(f); }
     ImGui::SameLine();
     if (ImGui::Button("Insert again")) { s.str["insname"] = sel; run("INSERT;"); }
     ImGui::EndDisabled();
@@ -1573,7 +1574,8 @@ void DraftUi::referencesWindow() {
           for (auto& sp : spaces) for (Id i : std::vector<Id>(db.orderOf(sp))) if (auto* e = db.get(i); e->type == EType::Image && e->text.substr(e->text.find_last_of("/\\") + 1) == sel) { Entity k = *e; k.text = written(f); db.set(i, k); }
         });
       } else {
-        std::string f = openFileDialog("Where is this drawing?", {{"Drawings", {"dwg", "dxf", "akd"}}});
+        std::string f = openFileDialog("Where is this drawing?", {{"Drawings", {"dwg", "dxf", "akd", "pdf"}}});
+        if (auto was = pdfPage(b->path); was && pdfPage(f)) f = pdfPath(f, was->second);
         if (!f.empty()) {
           changeTables("Drawing file", [&](Tables& t) { if (auto* q = t.block(sel)) { BlockDef k = *q; k.path = written(f); t.blocks[k.name] = std::make_shared<const BlockDef>(k); } });
           loadXref(d(), sel);
@@ -1807,6 +1809,7 @@ void DraftUi::windows() {
   referencesWindow();
   viewsWindow();
   settingsByName();
+  pdfWindow();
   designCenter();
   toolPalettes();
   plotWindow();

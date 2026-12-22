@@ -205,9 +205,11 @@ sealed class Writer {
     // All names first: blocks may hold other blocks.
     foreach (var (h, es) in s.B) if (h[0].StartsWith("*Dnew")) pictures[h[0]] = es;
     static string path(string[] h) => h.Length > 4 ? h[4] : "";
-    foreach (var (h, _) in s.B) if (!doc.BlockRecords.Contains(h[0]) && !h[0].StartsWith("*D", StringComparison.OrdinalIgnoreCase)) doc.BlockRecords.Add(path(h) != "" ? new BlockRecord(h[0], path(h), h.Length > 5 && B(h[5])) : new BlockRecord(h[0]));
+    // Pages of PDFs aren't blocks in a DWG but objects of their own.
+    foreach (var (h, _) in s.B) if (Reader.PdfPath(path(h)) is { } pdf) pages[h[0]] = pdf;
+    foreach (var (h, _) in s.B) if (!pages.ContainsKey(h[0]) && !doc.BlockRecords.Contains(h[0]) && !h[0].StartsWith("*D", StringComparison.OrdinalIgnoreCase)) doc.BlockRecords.Add(path(h) != "" ? new BlockRecord(h[0], path(h), h.Length > 5 && B(h[5])) : new BlockRecord(h[0]));
     foreach (var (h, es) in s.B) {
-      if (!doc.BlockRecords.TryGetValue(h[0], out var b)) continue;
+      if (pages.ContainsKey(h[0]) || !doc.BlockRecords.TryGetValue(h[0], out var b)) continue;
       if (b.Name.StartsWith("*D", StringComparison.OrdinalIgnoreCase)) continue;        // pictures of dimensions belong to the dimensions
       if (path(h) != "") {
         if (b.BlockEntity.XRefPath != path(h)) b.BlockEntity.XRefPath = path(h);
@@ -220,6 +222,26 @@ sealed class Writer {
       if (h.Length > 3 && h[3] != (b.BlockEntity.Comments ?? "")) b.BlockEntity.Comments = h[3];
       Space(b, es, "");
     }
+  }
+
+  readonly Dictionary<string, (string file, string page)> pages = new(StringComparer.OrdinalIgnoreCase);
+  Entity Page(Rec r, PdfUnderlay old, (string file, string page) at) {
+    var def = old?.Definition as ACadSharp.Objects.PdfUnderlayDefinition;
+    if (def == null || !Is(def.File, at.file) || (def.Page ?? "1") != at.page) {
+      old = null;
+      def = doc.PdfDefinitions?.FirstOrDefault(d => Is(d.File, at.file) && (d.Page ?? "1") == at.page) ?? new ACadSharp.Objects.PdfUnderlayDefinition { File = at.file, Page = at.page, Name = r.S("bl") };
+    }
+    var e = old ?? new PdfUnderlay(def) { Flags = UnderlayDisplayFlags.ShowUnderlay | UnderlayDisplayFlags.AdjustForBackground, Contrast = 100, Fade = 0 };
+    var v = r.V;
+    e.InsertPoint = P(v[0]);
+    e.XScale = r.N("sx", 1);
+    e.YScale = r.N("sy", 1);
+    e.ZScale = Math.Abs(r.N("sx", 1));
+    e.Rotation = r.N("ro");
+    e.ClipBoundaryVertices.Clear();
+    e.Flags &= ~UnderlayDisplayFlags.ClippingOn;
+    if (r.Loops.Count > 0) { foreach (var q in T.Verts(r.Loops[0])) e.ClipBoundaryVertices.Add(new XY(q[0], q[1])); e.Flags |= UnderlayDisplayFlags.ClippingOn; }
+    return e;
   }
 
   // Makes a space hold exactly the records given: unchanged objects stay, changed ones are replaced.
@@ -405,6 +427,7 @@ sealed class Writer {
         return t;
       }
       case "INSERT": {
+        if (pages.TryGetValue(r.S("bl"), out var page)) return Page(r, old as PdfUnderlay, page);
         if (!doc.BlockRecords.TryGetValue(r.S("bl"), out var b)) return null;
         var i = old is Insert k && k.GetType() == typeof(Insert) && k.Block == b ? k : new Insert(b);
         i.InsertPoint = P(v[0]);

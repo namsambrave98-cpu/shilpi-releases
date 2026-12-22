@@ -18,10 +18,19 @@
 #include <algorithm>
 #include <charconv>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <unordered_map>
 #include <set>
 
 namespace ak::draft {
+
+bool savePng(const Bitmap& b, const std::string& path) {
+  std::ofstream f(std::filesystem::path(std::u8string(path.begin(), path.end())), std::ios::binary);
+  if (!f || b.w < 1 || b.h < 1) return false;
+  auto put = [](void* to, void* data, int n) { static_cast<std::ofstream*>(to)->write(static_cast<const char*>(data), n); };
+  return stbi_write_png_to_func(put, &f, b.w, b.h, 4, b.rgba.data(), b.w * 4) && f.flush();
+}
 
 namespace {
 // Tabs separate fields, so tabs, line ends and backslashes inside text are written \t \n \\.

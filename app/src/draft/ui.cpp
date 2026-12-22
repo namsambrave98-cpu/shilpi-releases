@@ -244,6 +244,9 @@ void DraftUi::request(const UiRequest& r) {
   else if (w == "redo") doUndo(true);
   else if (w == "quit") { if (dirty()) quitting_ = true; else host_.quit(); }
   else if (w == "xattach") attachXref(r.arg == "overlay");
+  else if (w == "pdfattach") choosePdf("", false);
+  else if (w == "pdfimport") choosePdf("", true);
+  else if (w == "pdfobjects") pdfInPlace(Id(std::strtoull(r.arg.c_str() + 5, nullptr, 10)), r.arg[0] == 'k');
   else if (w == "xref") flip(refs_);
   else if (w == "xreload") { if (loadXref(d(), r.arg)) print("\"" + r.arg + "\" loaded."); }
   else if (w == "image") attachPicture();
@@ -632,7 +635,7 @@ void DraftUi::ribbon(ImVec2 pos, ImVec2 size) {
        {{"COPYCLIP", "Copy", "COPYCLIP", {}}, {"CUTCLIP", "Cut", "CUTCLIP", {}}, {"COPY", "Copy with base point", "COPYBASE", {}}}},
   };
   static const std::vector<Panel> insert{
-      {"Reference", {{"XATTACH", "Attach", "XATTACH", {}}, {"IMAGE", "Picture", "IMAGEATTACH", {}}}, {{"XREF", "All references", "XREF", {}}, {"XCLIP", "Clip", "XCLIP", {}}}, true},
+      {"Reference", {{"XATTACH", "Attach", "XATTACH", {}}, {"IMAGE", "Picture", "IMAGEATTACH", {}}, {"PDF", "PDF", "PDFATTACH", {{"PDF", "Attach to draw over", "PDFATTACH", {}}, {"PDFOBJ", "Turn into objects", "PDFIMPORT", {}}}}}, {{"XREF", "All references", "XREF", {}}, {"XCLIP", "Clip", "XCLIP", {}}, {"PDFOBJ", "PDF to objects", "PDFIMPORT", {}}}, true},
       {"Block", {{"INSERT", "Insert", "INSERT", {}}, {"BLOCK", "Create", "BLOCK", {}}, {"REFEDIT", "Edit", "REFEDIT", {}}},
        {{"SAVE", "Save changes", "REFCLOSE Save", {}}, {"CLOSE", "Discard changes", "REFCLOSE Discard", {}}, {"COPY", "Add or take out", "REFSET", {}}, {"SAVE", "Save and go on", "BSAVE", {}}}, true},
       {"Attributes", {{"ATTDEF", "Define", "ATTDEF", {}}, {"TEXTEDIT", "Edit", "ATTEDIT", {}}}, {{"LIST", "Attributes of a block", "BATTMAN", {}}, {"REGEN", "Bring up to date", "ATTSYNC", {}}}, true},

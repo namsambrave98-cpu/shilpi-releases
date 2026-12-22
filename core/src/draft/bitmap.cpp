@@ -49,6 +49,15 @@ std::optional<Bitmap> loadBitmap(const std::string& path) {
   m.h = h;
   m.rgba.assign(p, p + std::size_t(w) * std::size_t(h) * 4);
   stbi_image_free(p);
+  // A photo from a PDF can have a second picture beside it that says how much of it shows.
+  if (auto k = bytes(path + ".mask.png", 1u << 30); !k.empty()) {
+    int kw = 0, kh = 0, kn = 0;
+    if (stbi_uc* q = stbi_load_from_memory(k.data(), int(k.size()), &kw, &kh, &kn, 4)) {
+      for (int y = 0; y < h; ++y) for (int x = 0; x < w; ++x) m.rgba[(std::size_t(y) * std::size_t(w) + std::size_t(x)) * 4 + 3] = q[(std::size_t(std::int64_t(y) * kh / h) * std::size_t(kw) + std::size_t(std::int64_t(x) * kw / w)) * 4 + 3];
+      stbi_image_free(q);
+      n = 4;
+    }
+  }
   if (n == 2 || n == 4) for (std::size_t i = 3; i < m.rgba.size() && !m.clear; i += 4) m.clear = m.rgba[i] != 255;
   return m;
 }

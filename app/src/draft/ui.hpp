@@ -71,6 +71,7 @@ struct DraftPrefs {
 inline bool escapeTaken = false;             // Escape closed a list this frame, so the window under it stays
 
 // A window that Escape closes, in the middle of the screen the first time.
+void openWithSystem(const std::string& p);
 void hatchTile(ImDrawList* dl, ImVec2 p, float z, const draft::HatchPattern& k);
 bool beginWindow(const char* title, bool* open, ImVec2 size, float k);
 
@@ -204,6 +205,15 @@ class DraftUi {
   void loadXrefs(Drawing& k);
   bool fillXrefs(draft::MemDb& db, const std::string& folder, std::vector<std::string> above, std::vector<std::string>& missing, const std::string& only = "");
   void attachXref(bool overlay);
+  struct PdfWants { bool lines = true, fills = true, texts = true, pictures = true, oneLayer = false; };
+  bool readPdf(const std::string& file, int page, bool objects, draft::MemDb& db, std::string& notes, const std::string& pictures);
+  std::vector<std::pair<double, double>> pdfPages(const std::string& file);
+  void attachPdf(const std::string& file, int page);
+  std::shared_ptr<draft::Clipboard> pdfObjects(const std::string& file, int page, const PdfWants& w);
+  void choosePdf(std::string file, bool objects);          // asks for the file when it is empty, and for the page when there are more
+  void pdfWindow();
+  void pdfInPlace(draft::Id id, bool keep);
+  struct { bool open = false, objects = false; std::string file; std::vector<std::pair<double, double>> pages; int page = 1; PdfWants want; } pdf_;
   void attachPicture();
   std::string written(const std::string& path) const;                   // relative to the drawing where that works
   void setFolder(Drawing& k, const std::string& path);

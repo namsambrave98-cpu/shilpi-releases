@@ -89,6 +89,23 @@ sealed class Reader {
     return had.name;
   }
 
+  // Pages of PDFs come out as attached drawings, "file.pdf" or "file.pdf|page".
+  readonly Dictionary<ulong, string> pageNames = new();
+  readonly Dictionary<string, string> pageFiles = new(StringComparer.OrdinalIgnoreCase);
+  string PageName(ACadSharp.Objects.PdfUnderlayDefinition d) {
+    if (pageNames.TryGetValue(d.Handle, out var had)) return had;
+    string page = string.IsNullOrEmpty(d.Page) ? "1" : d.Page, stem = Path.GetFileNameWithoutExtension(d.File.Replace('\\', '/'));
+    string n = string.IsNullOrEmpty(d.Name) ? stem + (page == "1" ? "" : " - page " + page) : d.Name, name = n.Replace('|', '_');
+    for (int k = 1; pageFiles.ContainsKey(name) || doc.BlockRecords.Contains(name); ++k) name = n + "-" + k;
+    pageFiles[name] = page == "1" ? d.File : d.File + "|" + page;
+    return pageNames[d.Handle] = name;
+  }
+  public static (string file, string page)? PdfPath(string p) {
+    int i = p.LastIndexOf('|');
+    var (f, n) = i > 0 ? (p[..i], p[(i + 1)..]) : (p, "1");
+    return f.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase) ? (f, n) : null;
+  }
+
   public string Everything() {
     // Objects first: they decide which extra dimension styles there are.
     var body = new StringBuilder();
@@ -103,6 +120,8 @@ sealed class Reader {
     }
     foreach (var r in Records(doc.ModelSpace, "")) r.Write(body);
     foreach (var l in Layouts()) foreach (var r in Records(l.AssociatedBlock, l.Name)) r.Write(body);
+    var under = new StringBuilder();
+    foreach (var (n, f) in pageFiles) under.Append("B\t").Append(T.Esc(n)).Append("\t0\t0\t\t").Append(T.Esc(f)).Append("\t0\t0\n/B\n");
     var o = new StringBuilder("AKRITI-DRAWING\t1\n");
     void row(string t, params object[] f) { o.Append(t); foreach (var x in f) o.Append('\t').Append(x switch { double d => T.Str(d), bool b => b ? "1" : "0", string s => T.Esc(s), null => "", _ => x.ToString() }); o.Append('\n'); }
     var h = doc.Header;
@@ -152,7 +171,7 @@ sealed class Reader {
       if (doc.RootDictionary.TryGetEntry<ACadSharp.Objects.CadDictionary>(States, out var st)) foreach (var x in st.OfType<ACadSharp.Objects.XRecord>())
         foreach (var e in x.Entries) if (e.Code == 1 && e.Value is string line) o.Append("Y\t").Append(T.Esc(x.Name)).Append('\t').Append(line.Replace(';', '\t')).Append('\n');
     } catch (Exception) { }
-    return o.Append(body).ToString();
+    return o.Append(under).Append(body).ToString();
   }
   public const string States = "AKRITI_LAYERSTATES";
   // Some programs leave "Acad:XRef" as the path of ordinary blocks; only the flags tell a real one.
@@ -212,6 +231,15 @@ sealed class Reader {
   Rec Convert(Entity e) {
     switch (e) {
       case TableEntity te: return Block(te, "ACAD_TABLE");
+      case PdfUnderlay p when p.Definition is ACadSharp.Objects.PdfUnderlayDefinition d && !string.IsNullOrEmpty(d.File): {
+        var r = new Rec { Type = "INSERT" }.Pts(new[] { P(p.InsertPoint) }).Set("bl", PageName(d)).Set("sx", p.XScale, 1).Set("sy", p.YScale, 1).Set("ro", p.Rotation);
+        if ((p.Flags.HasFlag(UnderlayDisplayFlags.ClippingOn) || !Coded) && p.ClipBoundaryVertices.Count > 1) {
+          var c = p.ClipBoundaryVertices.Select(q => new[] { q.X, q.Y }).ToList();
+          if (c.Count == 2) c = new() { c[0], new[] { c[1][0], c[0][1] }, c[1], new[] { c[0][0], c[1][1] } };
+          r.Loops.Add(T.Join(c));
+        }
+        return r;
+      }
       case Insert i: return Block(i, "");
       case AttributeDefinition ad: {
         var r = Text("ATTDEF", ad).Set("bl", ad.Prompt ?? "");

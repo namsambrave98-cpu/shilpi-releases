@@ -158,6 +158,7 @@ struct Entity {
   //   rotation how far the model is turned in it, closed = its view is locked.
   // Image: v = lower left, lower right and upper left corner of the whole picture, text = its file,
   //   loops[0] the part shown, as fractions of the width and height.
+  // Wipeout, Image: closed = without its edge.
   std::string group;                                 // objects with the same name here select together
 
   bool operator==(const Entity&) const = default;

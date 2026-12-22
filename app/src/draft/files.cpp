@@ -5,6 +5,7 @@
 
 #include <akriti/draft/display.hpp>
 #include <akriti/draft/file.hpp>
+#include <akriti/draft/pdf.hpp>
 
 #include <algorithm>
 #include <chrono>
@@ -142,6 +143,10 @@ fs::path scratch(const char* end) {
   fs::create_directories(d, ec);
   return d / ("a" + std::to_string(pid) + "-" + std::to_string(++n) + end);
 }
+struct Paper { const char* n; double w, h; };
+const Paper kPapers[] = {{"A4", 297, 210}, {"A3", 420, 297}, {"A2", 594, 420}, {"A1", 841, 594}, {"A0", 1189, 841}, {"Letter", 279.4, 215.9}, {"Tabloid", 431.8, 279.4}, {"Arch D", 914.4, 609.6}};
+}  // namespace
+
 void openWithSystem(const std::string& p) {
 #if defined(_WIN32)
   ShellExecuteW(nullptr, L"open", u8(p).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
@@ -149,12 +154,10 @@ void openWithSystem(const std::string& p) {
   (void)p;
 #endif
 }
-struct Paper { const char* n; double w, h; };
-const Paper kPapers[] = {{"A4", 297, 210}, {"A3", 420, 297}, {"A2", 594, 420}, {"A1", 841, 594}, {"A0", 1189, 841}, {"Letter", 279.4, 215.9}, {"Tabloid", 431.8, 279.4}, {"Arch D", 914.4, 609.6}};
-}  // namespace
 
 // Any drawing file into `db`. `copy`: keep the converter's private copy, and say where it is.
 bool DraftUi::readFile(const std::string& path, MemDb& db, std::string& notes, std::string* copy) {
+  if (auto page = pdfPage(path)) return readPdf(page->first, page->second, false, db, notes, "");
   const std::string e = ending(path);
   std::optional<std::string> text;
   std::error_code ec;
@@ -178,6 +181,84 @@ bool DraftUi::readFile(const std::string& path, MemDb& db, std::string& notes, s
   if (!readDrawing(*text, db, why)) { notes = why; return false; }
   if (!why.empty()) notes += (notes.empty() ? "" : "\n") + why;
   return true;
+}
+
+// One page of a PDF, in inches: to draw over, or as objects. Its pictures go to `pictures`, or to Akriti's own folder.
+bool DraftUi::readPdf(const std::string& file, int page, bool objects, MemDb& db, std::string& notes, const std::string& pictures) {
+  std::error_code ec;
+  const auto stamp = fs::last_write_time(u8(file), ec).time_since_epoch().count();
+  const auto id = std::hash<std::string>{}(str(fs::absolute(u8(file), ec)) + std::to_string(stamp));
+  std::ostringstream key;
+  key << std::hex << id;
+  const fs::path folder = pictures.empty() ? ownFolder() / "pdf" / key.str() : u8(pictures), mine = scratch(".pdf"), out = scratch(".akd");
+  std::string tag = pictures.empty() ? "page" : str(u8(file).stem());
+  tag += "-" + std::to_string(page);
+  if (!copyOver(u8(file), mine)) { notes = "The file could not be read."; return false; }
+  const int r = convert({"pdf", mine, out, u8(std::to_string(page)), objects ? "objects" : "trace", folder, u8(tag)});
+  std::optional<std::string> text;
+  if (r == 0) text = slurp(out);
+  if (auto n = slurp(remarksOf(out))) notes = *n;
+  if (r < 0) notes = "The part of Akriti that reads files (akriti-dwg) is missing next to the program.";
+  for (auto& f : {out, remarksOf(out), mine}) fs::remove(f, ec);
+  while (!notes.empty() && (notes.back() == '\n' || notes.back() == '\r')) notes.pop_back();
+  std::string why;
+  if (!text) return false;
+  if (!readDrawing(*text, db, why)) { notes = why; return false; }
+  if (objects) settlePdf(db);
+  return true;
+}
+// The size of each page in inches.
+std::vector<std::pair<double, double>> DraftUi::pdfPages(const std::string& file) {
+  std::vector<std::pair<double, double>> all;
+  const fs::path mine = scratch(".pdf"), out = scratch(".txt");
+  std::error_code ec;
+  if (!copyOver(u8(file), mine)) { print("Could not read " + str(u8(file).filename()) + "."); return all; }
+  const int r = convert({"pages", mine, out});
+  if (r == 0) if (auto t = slurp(out)) { std::istringstream s(*t); for (double w, h; s >> w >> h;) all.push_back({w, h}); }
+  if (all.empty()) {
+    auto n = slurp(remarksOf(out));
+    print("Could not read " + str(u8(file).filename()) + ". " + (r < 0 ? "The part of Akriti that reads files (akriti-dwg) is missing next to the program." : n ? *n : ""));
+  }
+  for (auto& f : {out, remarksOf(out), mine}) fs::remove(f, ec);
+  return all;
+}
+// A page as an attached drawing, then its place is asked for.
+void DraftUi::attachPdf(const std::string& file, int page) {
+  std::string name = str(u8(file).stem());
+  std::replace(name.begin(), name.end(), '|', '_');
+  if (page > 1) name += " - page " + std::to_string(page);
+  const std::string path = pdfPath(written(file), page);
+  if (auto* had = d().db.tables().block(name); had && !sameName(had->path, path)) for (int n = 1;; ++n) if (std::string q = name + "-" + std::to_string(n); !d().db.tables().block(q)) { name = q; break; }
+  if (auto* had = d().db.tables().block(name); !had || had->entities.empty()) {
+    changeTables("Attach PDF", [&](Tables& t) {
+      BlockDef b;
+      b.name = name;
+      b.path = path;
+      t.blocks[name] = std::make_shared<const BlockDef>(b);
+    });
+    if (!loadXref(d(), name)) { changeTables("Attach PDF", [&](Tables& t) { t.blocks.erase(name); }); return; }
+  }
+  ses().str["pdfname"] = name;
+  run("PDFATTACH");
+}
+// A page as objects, those kinds that were asked for.
+std::shared_ptr<Clipboard> DraftUi::pdfObjects(const std::string& file, int page, const PdfWants& w) {
+  MemDb q;
+  std::string notes;
+  const std::string beside = d().folder.empty() ? "" : str(u8(d().folder) / "PDF pictures");
+  if (!readPdf(file, page, true, q, notes, beside)) { print("Could not read " + str(u8(file).filename()) + ". " + notes); return nullptr; }
+  if (!notes.empty()) print(notes);
+  auto c = std::make_shared<Clipboard>();
+  c->tables = q.tables();
+  for (Id i : q.orderOf("")) {
+    Entity e = *q.get(i);
+    if ((e.type == EType::Text && !w.texts) || (e.type == EType::Hatch && !w.fills) || (e.type == EType::Image && !w.pictures) || (e.isCurve() && !w.lines)) continue;
+    if (e.type == EType::Image) e.text = written(e.text);
+    if (w.oneLayer) e.props.layer = d().db.tables().current.layer;
+    c->entities.push_back(std::move(e));
+  }
+  if (c->entities.empty()) print("There is nothing of that kind on the page.");
+  return c;
 }
 
 bool DraftUi::open(const std::string& path) {
@@ -250,8 +331,9 @@ std::string DraftUi::written(const std::string& path) const {
   return str(rel);
 }
 void DraftUi::attachXref(bool overlay) {
-  std::string p = openFileDialog("Attach a drawing", {{"Drawings", {"dwg", "dxf", "akd"}}});
+  std::string p = openFileDialog("Attach a drawing", {{"Drawings", {"dwg", "dxf", "akd", "pdf"}}});
   if (p.empty()) return;
+  if (pdfPage(p)) { choosePdf(p, false); return; }
   if (sameName(p, d().path)) { print("A drawing cannot be attached to itself."); return; }
   std::string name = str(u8(p).stem());
   std::replace(name.begin(), name.end(), '|', '_');

@@ -214,6 +214,7 @@ class Session {
   std::vector<UiRequest> requests;          // the app empties this
   std::vector<Entity> erased;               // by the last ERASE, for OOPS
   Clipboard outbox;                         // what WBLOCK is about to write
+  std::shared_ptr<const Clipboard> brought; // a PDF page that was read, waiting for its place
   static Clipboard& clipboard();            // shared by every open drawing
   std::map<std::string, double> num;        // remembered values: fillet radius, offset distance ...
   std::map<std::string, std::string> str;
@@ -293,6 +294,9 @@ void registerMore(Commands& c);
 void registerReferences(Commands& c);
 void registerShapes(Commands& c);
 void registerExtras(Commands& c);
+void registerPdf(Commands& c);
+// The objects of a page into a drawing. `scale`: how much larger they get, for their dashes.
+void putPage(Db& db, const Clipboard& page, const Xform& m, double scale);
 
 // What an object comes apart into, one level down. Empty: it does not.
 std::vector<Entity> brokenUp(const Session& s, const Entity& e);

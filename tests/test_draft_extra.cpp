@@ -5,6 +5,8 @@
 #include <akriti/draft/engine.hpp>
 #include <akriti/draft/file.hpp>
 #include <akriti/draft/geom2d.hpp>
+#include <akriti/draft/pdf.hpp>
+#include <akriti/draft/text.hpp>
 
 using namespace ak::draft;
 #define NEAR(a, b) CHECK((a) == doctest::Approx(b).epsilon(1e-7).scale(1))
@@ -276,4 +278,61 @@ TEST_CASE("draft CLOSELINE makes one line of two behind each other, a missed pic
   auto l = r.all(EType::Line);
   REQUIRE(l.size() == 1);
   NEAR(length(l[0]), 100);
+}
+
+TEST_CASE("draft PDF pages: names, placing over and as objects") {
+  auto p = pdfPage("a/plan.PDF|3");
+  REQUIRE(p);
+  CHECK(p->first == "a/plan.PDF");
+  CHECK(p->second == 3);
+  CHECK(pdfPage("a/plan.pdf")->second == 1);
+  CHECK(!pdfPage("a/plan.dwg"));
+  CHECK(pdfPath("x.pdf", 1) == "x.pdf");
+  CHECK(pdfPath("x.pdf", 2) == "x.pdf|2");
+  // What the reader gives: inches, and texts with the length they have on the page.
+  auto page = [] {
+    auto c = std::make_shared<Clipboard>();
+    MemDb q;
+    std::string why;
+    REQUIRE(readDrawing("AKRITI-DRAWING\t1\nT\tPDF_Dash1\t0.1,-0.05\tDashes\nL\tPDF_Text\t7\t-\tContinuous\t-3\t1\t0\t0\t1\t0\t\n"
+                        "E\tLINE\tv=0,0;4,0\tlt=PDF_Dash1\nE\tTEXT\tla=PDF_Text\tv=1,1\ttx=Kitchen\tht=0.1\tat=0\tbw=0.7\n", q, why));
+    settlePdf(q);
+    c->tables = q.tables();
+    for (Id i : q.order()) c->entities.push_back(*q.get(i));
+    return c;
+  };
+  Rig r;
+  r.s.brought = page();
+  r("-PDFIMPORT 100,50 ; 90");
+  REQUIRE(r.of(EType::Line) == 1);
+  AT(r.all(EType::Line)[0].p(0), 100, 50);
+  AT(r.all(EType::Line)[0].p(1), 100, 50 + 4 * 25.4);
+  CHECK(r.db.tables().linetype("PDF_Dash1"));
+  NEAR(r.all(EType::Line)[0].props.ltscale * r.db.tables().ltscale, 25.4);
+  REQUIRE(r.of(EType::Text) == 1);
+  const Entity t = r.all(EType::Text)[0];
+  NEAR(t.height, 2.54);
+  const Box2 b = layoutText(t, r.db.tables()).box;
+  CHECK(b.hi.x - b.lo.x == doctest::Approx(0.7 * 25.4).epsilon(0.01));
+  CHECK(!r.s.brought);
+  r.db.undo();
+  CHECK(r.db.order().empty());
+  // Two points of the page that lie 2 units apart are 1000 apart in truth.
+  r.s.brought = page();
+  r("-PDFIMPORT 0,0 R 0,0 2,0 1000 0");
+  NEAR(length(r.all(EType::Line)[0]), 4 * 25.4 * 500);
+  // Attached: a block that points at the file.
+  Tables q = r.db.tables();
+  BlockDef k;
+  k.name = "plan", k.path = "plan.pdf|2", k.entities = {makeLine({0, 0}, {1, 0})};
+  q.blocks["plan"] = std::make_shared<const BlockDef>(k);
+  r.db.setTables(q);
+  r.s.str["pdfname"] = "plan";
+  r("PDFATTACH 10,10 2 0");
+  REQUIRE(r.of(EType::Insert) == 1);
+  NEAR(r.all(EType::Insert)[0].sx, 2);
+  MemDb back;
+  std::string why;
+  REQUIRE(readDrawing(writeDrawing(r.db), back, why));
+  CHECK(back.tables().block("plan")->path == "plan.pdf|2");
 }

@@ -272,7 +272,7 @@ struct Draw {
         if (!pic.at.empty()) pics->push_back(std::move(pic));
       }
     }
-    if (!o.plotting) for (std::size_t i = 0; i < edge.size(); ++i) line(edge[i], edge[(i + 1) % edge.size()]);
+    if (!o.plotting && !e.closed) for (std::size_t i = 0; i < edge.size(); ++i) line(edge[i], edge[(i + 1) % edge.size()]);
     if (pics && findFile(e.text, o.folder).empty()) {     // cannot be found: its name stands in its place
       const std::string name = e.text.substr(e.text.find_last_of("/\\") + 1);
       const P2 u = e.p(1) - e.p(0);
@@ -440,7 +440,7 @@ struct Draw {
         rgba = 0xFF000000 | (b & 255) << 16 | (b & 0xFF00) | (b >> 16 & 255);
         area({p});
         rgba = keep;
-        if (!p.empty() && !o.plotting) { p.push_back(p.front()); for (std::size_t i = 0; i + 1 < p.size(); ++i) line(p[i], p[i + 1]); }
+        if (!p.empty() && !o.plotting && !e.closed) { p.push_back(p.front()); for (std::size_t i = 0; i + 1 < p.size(); ++i) line(p[i], p[i + 1]); }
         break;
       }
       case EType::Image: image(e); break;
@@ -470,6 +470,11 @@ std::string findFile(const std::string& written, const std::string& folder) {
   auto path = [](const std::string& s) { return fs::path(std::u8string(s.begin(), s.end())); };
   auto text = [](const fs::path& p) { auto s = p.u8string(); return std::string(s.begin(), s.end()); };
   if (written.empty()) return "";
+  // One page of a PDF: "plan.pdf|3".
+  if (const auto page = written.find_last_of('|'); page != std::string::npos) {
+    const std::string f = findFile(written.substr(0, page), folder);
+    return f.empty() ? f : f + written.substr(page);
+  }
   std::string slash = written;
 #if !defined(_WIN32)
   std::replace(slash.begin(), slash.end(), '\\', '/');
