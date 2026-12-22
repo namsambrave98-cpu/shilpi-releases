@@ -57,4 +57,16 @@ spline in one drawing had to be dropped by it.
 - In DXF, an ordinate dimension drawn in a turned UCS loses that turn.
 - Dynamic blocks keep their current shape but may lose their grips.
 - 3D solids are carried as they are, not edited.
-- AutoLISP, VBA and custom objects from add-ons are not run.
+- Heights: objects are drawn flat, and those that lie above or below the paper
+  keep their height in the file until they are edited or `FLATTEN` is used.
+- Attached PDF pages are saved as PDF underlays. What clips them is lost in DXF.
+- A view on a sheet that is no rectangle is saved with its outline as a clipped
+  viewport. In DXF it becomes a rectangle again.
+- Fields are saved as ordinary text that shows the last result, with the wording
+  kept as Akriti's own extra data. Other programs see the text and do not update it.
+- Constraints and named sizes are kept as Akriti's own record in the DWG. Other
+  programs see only the geometry. DXF loses them.
+- DXF files of the AutoCAD 12 kind leave out which class each value belongs to.
+  The library then loses the middle of arcs and points of dimensions, so Akriti
+  puts them back (`tools/dwg/Program.cs`, checked by `check_dxf.py`).
+- VBA and custom objects from add-ons are not run. AutoLISP is, by Akriti itself.

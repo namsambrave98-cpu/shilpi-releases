@@ -147,8 +147,31 @@ command line below, the same command names and short forms (`L`, `PL`, `C`,
   `SCRIPT` plays it. `ALIASEDIT` makes your own short forms. `AUTOLAYER` puts
   dimensions, hatches and texts on their own layers. `SYSVDLG` lists settings
   by name, such as `LTSCALE`, which can also be typed as they are.
-- **Not there yet.** Tables are saved as lines and text. PDF files can't be
-  attached, and there are no constraints, sheet sets or spelling check. The full list is in
+- **PDF files.** `PDFATTACH` puts a page in the drawing to draw over, at its own
+  size. `PDFIMPORT` turns a page into lines, hatches, texts and pictures.
+- **Constraints and named sizes.** The Parametric tab. `AUTOCONSTRAIN` ties
+  corners and right angles together, the `GC...` commands set one rule each and
+  the `DC...` commands a size. A size can be a sum of others, as in
+  `width/2 - 18`. `PARAMETERS` lists them all; click a size to change it.
+- **Texts that update by themselves.** `FIELD` puts in the area of a room, the
+  length of a line, a date, the sheet's name or number. They follow the drawing.
+- **Views of any outline.** `VPCLIP` cuts a view on a sheet to a circle or any
+  closed shape.
+- **Sheet sets.** `SHEETSET` (Ctrl+4) lists the sheets of a whole job from many
+  drawings, in groups. It opens, numbers and adds sheets, plots them all into
+  one PDF, and puts the list on a sheet as a table. Fields such as *Number in
+  the sheet set* fill in a title block. The list is a small `.aksheets` file
+  beside the drawings.
+- **Spelling.** `SPELL` goes through the texts and learns your own words.
+- **Routines and scripts.** `APPLOAD` loads AutoLISP routines (`.lsp`) and
+  scripts (`.scr`) as commands, each time Akriti starts if you tick it. Two to
+  try are in `examples/lisp`: `SHELVES` and `LENGTHS`. An expression such as
+  `(* 2 1220)` can be typed in the command line. A whole routine is one step to
+  undo. Compiled files (`.fas`, `.vlx`, `.arx`, `.grx`), dialog boxes in DCL and most
+  `vla-` functions do not run. Load only files from people you trust.
+- **Old DXF files**, as cutting machines write them, open and can be saved as DWG.
+- **Not there yet.** Tables are saved as lines and text. Sheet sets of other
+  programs (`.dst`) can't be read. The full list is in
   [parity/GSTAR_COMMANDS.md](parity/GSTAR_COMMANDS.md).
 
 ## Drawing sheets

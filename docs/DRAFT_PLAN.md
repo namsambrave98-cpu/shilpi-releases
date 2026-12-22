@@ -94,6 +94,5 @@ Each group is finished, tried by hand and committed before the next.
 7. Layouts, viewports, plotting.
 8. The weekly list, then Classic workspace.
 
-Groups 1 to 7, the weekly commands of 8 and most of the later ones are done
-(December 2026). Still to come: table objects, PDF underlays, constraints,
-fields, sheet sets, spelling and the Classic workspace.
+All eight groups and the later list are done (December 2026), except table
+objects in DWG files and the Classic workspace.
