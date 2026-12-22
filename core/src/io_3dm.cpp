@@ -14,6 +14,10 @@
 
 #include "opennurbs_public.h"
 
+#include <BSplCLib.hxx>
+#include <BRepCheck_Analyzer.hxx>
+#include <Precision.hxx>
+#include <TopoDS_Solid.hxx>
 #include <BRepBuilderAPI_MakeEdge.hxx>
 #include <BRepBuilderAPI_MakeFace.hxx>
 #include <BRepBuilderAPI_MakePolygon.hxx>
@@ -31,11 +35,15 @@
 #include <Geom2d_BSplineCurve.hxx>
 #include <Geom2d_TrimmedCurve.hxx>
 #include <GeomConvert.hxx>
+#include <GeomProjLib.hxx>
 #include <Geom_BSplineCurve.hxx>
 #include <Geom_BSplineSurface.hxx>
+#include <Geom_Plane.hxx>
 #include <Geom_RectangularTrimmedSurface.hxx>
 #include <Geom_TrimmedCurve.hxx>
+#include <ShapeFix_Edge.hxx>
 #include <ShapeFix_Face.hxx>
+#include <Standard_Failure.hxx>
 #include <ShapeFix_Shape.hxx>
 #include <ShapeFix_Solid.hxx>
 #include <ShapeFix_Wire.hxx>
@@ -90,7 +98,59 @@ void knotsToOcct(const double* onKnots, int count, std::vector<double>& knots, s
   }
 }
 
+// A periodic openNURBS curve as a periodic OpenCASCADE curve: the CVs without their
+// wrapped copies, and one period of knots. Null when it does not come out the same.
+Handle(Geom_BSplineCurve) periodicToOcct(const ON_NurbsCurve& nc, double scale) {
+  if (!nc.IsPeriodic()) return nullptr;
+  const int d = nc.m_order - 1, m = nc.m_cv_count - d;
+  if (m < 2 || d < 1) return nullptr;
+  std::vector<double> kv;
+  std::vector<int> mv;
+  const double* k = nc.m_knot;
+  double span = std::max(1e-300, std::abs(k[d - 1 + m] - k[d - 1]));
+  for (int i = d - 1; i <= d - 1 + m; ++i) {
+    if (!kv.empty() && std::abs(k[i] - kv.back()) <= 1e-12 * span) mv.back()++;
+    else kv.push_back(k[i]), mv.push_back(1);
+  }
+  if (kv.size() < 2) return nullptr;
+  mv.back() = mv.front();
+  int sum = 0;
+  for (std::size_t i = 0; i + 1 < mv.size(); ++i) sum += mv[i];
+  if (sum != m) return nullptr;
+  TColStd_Array1OfReal knots(1, int(kv.size()));
+  TColStd_Array1OfInteger mults(1, int(mv.size()));
+  for (std::size_t i = 0; i < kv.size(); ++i) knots.SetValue(int(i) + 1, kv[i]), mults.SetValue(int(i) + 1, mv[i]);
+  ON_Interval dom = nc.Domain();
+  for (int shift = 0; shift < m; ++shift) {
+    TColgp_Array1OfPnt poles(1, m);
+    TColStd_Array1OfReal weights(1, m);
+    for (int i = 0; i < m; ++i) {
+      ON_4dPoint p;
+      nc.GetCV((i + shift) % m, p);
+      double w = nc.m_is_rat ? p.w : 1.0;
+      poles.SetValue(i + 1, gp_Pnt(p.x / w * scale, p.y / w * scale, (nc.m_dim > 2 ? p.z / w : 0.0) * scale));
+      weights.SetValue(i + 1, w);
+    }
+    Handle(Geom_BSplineCurve) bc;
+    try {
+      bc = nc.m_is_rat ? new Geom_BSplineCurve(poles, weights, knots, mults, d, true)
+                       : new Geom_BSplineCurve(poles, knots, mults, d, true);
+    } catch (...) {
+      return nullptr;
+    }
+    bool same = true;
+    for (int i = 0; i <= 16 && same; ++i) {
+      double t = dom.ParameterAt(i / 16.0);
+      ON_3dPoint a = nc.PointAt(t) * scale;
+      same = bc->Value(t).Distance(gp_Pnt(a.x, a.y, a.z)) <= 1e-7 * std::max(1.0, a.DistanceTo(ON_3dPoint::Origin));
+    }
+    if (same) return bc;
+  }
+  return nullptr;
+}
+
 Handle(Geom_BSplineCurve) toOcct(ON_NurbsCurve nc, double scale) {
+  if (auto per = periodicToOcct(nc, scale)) return per;
   nc.ClampEnd(2);
   const int d = nc.m_order - 1, n = nc.m_cv_count;
   std::vector<double> kv;
@@ -275,7 +335,188 @@ TopoDS_Face brepFaceToOcct(const ON_Brep& b, const ON_BrepFace& f, double scale,
   return face;
 }
 
+// A 2D trim curve laid along its edge: reversed when the trim runs against the edge, and
+// its parameters mapped linearly onto the edge's [e0, e1] (BRepLib::SameParameter then
+// makes them agree exactly).
+Handle(Geom2d_BSplineCurve) trimAlongEdge(const ON_BrepTrim& t, double e0, double e1) {
+  ON_NurbsCurve nc;
+  if (!t.GetNurbForm(nc)) return nullptr;
+  Handle(Geom2d_BSplineCurve) c = toOcct2d(nc);
+  if (t.m_bRev3d) c->Reverse();
+  TColStd_Array1OfReal k(1, c->NbKnots());
+  c->Knots(k);
+  BSplCLib::Reparametrize(e0, e1, k);
+  c->SetKnots(k);
+  return c;
+}
+
+// Rebuild an openNURBS brep with its own topology: one OpenCASCADE edge per brep edge,
+// shared by the faces that share it, seams as seam edges and collapsed trims at poles as
+// degenerate edges. Nothing is sewn, so nothing moves or goes missing.
+TopoDS_Shape brepToShapeTopo(const ON_Brep& b, double scale, double tol) {
+  BRep_Builder bb;
+  const double tolMin = std::max(1e-7, tol * 1e-3);
+  auto tolOf = [&](double t) { return (t >= 0 && std::isfinite(t)) ? std::max(tolMin, t * scale) : std::max(tolMin, tol); };
+  std::vector<TopoDS_Vertex> V(b.m_V.Count());
+  for (int i = 0; i < b.m_V.Count(); ++i) {
+    ON_3dPoint p = b.m_V[i].point * scale;
+    bb.MakeVertex(V[i], gp_Pnt(p.x, p.y, p.z), tolOf(b.m_V[i].m_tolerance));
+  }
+  std::vector<TopoDS_Edge> E(b.m_E.Count());
+  std::vector<std::pair<double, double>> range(b.m_E.Count());
+  for (int i = 0; i < b.m_E.Count(); ++i) {
+    const ON_BrepEdge& be = b.m_E[i];
+    ON_NurbsCurve nc;
+    if (!be.GetNurbForm(nc)) throw std::runtime_error("edge without a curve");
+    Handle(Geom_BSplineCurve) c = toOcct(nc, scale);
+    double e0 = c->FirstParameter(), e1 = c->LastParameter();
+    const double et = tolOf(be.m_tolerance);
+    bb.MakeEdge(E[i], c, et);
+    TopoDS_Vertex v0 = V[be.m_vi[0]], v1 = V[be.m_vi[1]];
+    bb.Add(E[i], v0.Oriented(TopAbs_FORWARD));
+    bb.Add(E[i], v1.Oriented(TopAbs_REVERSED));
+    bb.Range(E[i], e0, e1);
+    range[i] = {e0, e1};
+  }
+  std::vector<TopoDS_Face> F;
+  for (int fi = 0; fi < b.m_F.Count(); ++fi) {
+    const ON_BrepFace& bf = b.m_F[fi];
+    const ON_Surface* srf = bf.SurfaceOf();
+    ON_NurbsSurface ns;
+    // GetNurbForm returns 2 when the NURBS form is parameterised differently (the trims
+    // would then not fit it); that case goes to the older path.
+    if (!srf || srf->GetNurbForm(ns) != 1) throw std::runtime_error("surface parameterisation differs");
+    Handle(Geom_BSplineSurface) gs = toOcct(ns, scale);
+    TopoDS_Face face;
+    bb.MakeFace(face, gs, Precision::Confusion());
+    for (int li = 0; li < bf.m_li.Count(); ++li) {
+      const ON_BrepLoop& loop = b.m_L[bf.m_li[li]];
+      TopoDS_Wire w;
+      bb.MakeWire(w);
+      for (int ti = 0; ti < loop.m_ti.Count(); ++ti) {
+        const ON_BrepTrim& t = b.m_T[loop.m_ti[ti]];
+        if (t.m_type == ON_BrepTrim::singular) {
+          // A pole: an edge of zero length with a 2D curve along the collapsed side.
+          ON_NurbsCurve nc2;
+          if (!t.GetNurbForm(nc2)) throw std::runtime_error("trim without a curve");
+          Handle(Geom2d_BSplineCurve) pc = toOcct2d(nc2);
+          TopoDS_Edge d;
+          bb.MakeEdge(d);
+          bb.UpdateEdge(d, pc, face, tolMin);
+          bb.Degenerated(d, true);
+          bb.Range(d, pc->FirstParameter(), pc->LastParameter());
+          TopoDS_Vertex v = V[t.m_vi[0]];
+          bb.Add(d, v.Oriented(TopAbs_FORWARD));
+          bb.Add(d, v.Oriented(TopAbs_REVERSED));
+          bb.Add(w, d);
+          continue;
+        }
+        if (t.m_ei < 0) throw std::runtime_error("trim without an edge");
+        auto [e0, e1] = range[t.m_ei];
+        Handle(Geom2d_BSplineCurve) pc = trimAlongEdge(t, e0, e1);
+        if (pc.IsNull()) throw std::runtime_error("trim without a curve");
+        TopoDS_Edge& e = E[t.m_ei];
+        if (t.m_type == ON_BrepTrim::seam) {
+          // The other trim of the same edge in this face: the pair makes a seam.
+          const ON_BrepTrim* mate = nullptr;
+          for (int lj = 0; lj < bf.m_li.Count() && !mate; ++lj)
+            for (int tj : b.m_L[bf.m_li[lj]].m_ti)
+              if (&b.m_T[tj] != &t && b.m_T[tj].m_ei == t.m_ei) mate = &b.m_T[tj];
+          if (!mate) throw std::runtime_error("seam without its mate");
+          if (!t.m_bRev3d) {
+            // Only once per seam, from its forward trim: C1 for the forward use, C2 for the reversed.
+            Handle(Geom2d_BSplineCurve) pm = trimAlongEdge(*mate, e0, e1);
+            bb.UpdateEdge(e, pc, pm, face, BRep_Tool::Tolerance(e));
+          }
+        } else {
+          bb.UpdateEdge(e, pc, face, BRep_Tool::Tolerance(e));
+        }
+        if (std::getenv("AKRITI_DEBUG_3DM"))
+          std::fprintf(stderr, "  import face %d trim %d edge %d rev %d pc (%g,%g)->(%g,%g) on [%g,%g]\n", fi, ti, t.m_ei,
+                       int(t.m_bRev3d), pc->StartPoint().X(), pc->StartPoint().Y(), pc->EndPoint().X(), pc->EndPoint().Y(), e0, e1);
+        bb.Add(w, t.m_bRev3d ? e.Reversed() : e.Oriented(TopAbs_FORWARD));
+      }
+      w.Closed(true);
+      bb.Add(face, w);
+    }
+    if (bf.m_bRev) face.Reverse();
+    F.push_back(face);
+  }
+  if (F.empty()) return {};
+  TopoDS_Shape out;
+  if (F.size() == 1 && !b.IsSolid()) {
+    out = F[0];
+  } else {
+    TopoDS_Shell sh;
+    bb.MakeShell(sh);
+    for (auto& f : F) bb.Add(sh, f);
+    out = sh;
+  }
+  BRepLib::SameParameter(out, tolMin, true);
+  // SameParameter can leave a rational trim curve with zero weights, which nothing can
+  // evaluate or save; those trims are worked out again from the edge and the surface.
+  for (TopExp_Explorer fx(out, TopAbs_FACE); fx.More(); fx.Next()) {
+    TopoDS_Face f = TopoDS::Face(fx.Current());
+    for (TopExp_Explorer ex(f, TopAbs_EDGE); ex.More(); ex.Next()) {
+      TopoDS_Edge e = TopoDS::Edge(ex.Current());
+      if (BRep_Tool::Degenerated(e)) continue;
+      double a, z;
+      auto pc = Handle(Geom2d_BSplineCurve)::DownCast(BRep_Tool::CurveOnSurface(e, f, a, z));
+      if (pc.IsNull() || !pc->IsRational()) continue;
+      double lo = 1e300;
+      for (int i = 1; i <= pc->NbPoles(); ++i) lo = std::min(lo, pc->Weight(i));
+      if (lo > 1e-9) continue;
+      ShapeFix_Edge sfe;
+      const bool seam = BRep_Tool::IsClosed(e, f);
+      sfe.FixRemovePCurve(e, f);
+      sfe.FixAddPCurve(e, f, seam, tolMin);
+      sfe.FixSameParameter(e, f, tolMin);
+    }
+  }
+  if (std::getenv("AKRITI_DEBUG_3DM"))
+    for (TopExp_Explorer fx(out, TopAbs_FACE); fx.More(); fx.Next())
+      for (TopExp_Explorer ex(fx.Current(), TopAbs_EDGE); ex.More(); ex.Next()) {
+        double a, z;
+        auto pc = BRep_Tool::CurveOnSurface(TopoDS::Edge(ex.Current()), TopoDS::Face(fx.Current()), a, z);
+        if (!pc.IsNull())
+          std::fprintf(stderr, "  after sameparam pc (%g,%g)->(%g,%g) on [%g,%g]\n", pc->Value(a).X(), pc->Value(a).Y(),
+                       pc->Value(z).X(), pc->Value(z).Y(), a, z);
+      }
+  BRepLib::UpdateTolerances(out, false);
+  if (b.IsSolid()) {
+    TopoDS_Shell sh = TopoDS::Shell(out);
+    sh.Closed(true);
+    TopoDS_Solid so;
+    bb.MakeSolid(so);
+    bb.Add(so, sh);
+    BRepLib::OrientClosedSolid(so);
+    out = so;
+  }
+  return out;
+}
+
 TopoDS_Shape brepToShape(const ON_Brep& b, double scale, double tol, int& problems) {
+  // First, the brep's own topology: exact and complete when the file is clean.
+  if (!std::getenv("AKRITI_3DM_SEW")) {
+    try {
+      TopoDS_Shape s = brepToShapeTopo(b, scale, tol);
+      if (!s.IsNull()) {
+        BRepCheck_Analyzer ok(s);
+        if (ok.IsValid()) return s;
+        ShapeFix_Shape fix(s);
+        fix.SetPrecision(std::max(1e-7, tol * 1e-3));
+        fix.SetMaxTolerance(std::max(tol, 1e-4));
+        fix.Perform();
+        if (std::getenv("AKRITI_DEBUG_3DM")) std::fprintf(stderr, "topology import needed ShapeFix\n");
+        if (BRepCheck_Analyzer(fix.Shape()).IsValid()) return fix.Shape();
+        if (std::getenv("AKRITI_DEBUG_3DM")) std::fprintf(stderr, "topology import not valid; sewing instead\n");
+      }
+    } catch (const std::exception& e) {
+      if (std::getenv("AKRITI_DEBUG_3DM")) std::fprintf(stderr, "topology import: %s; sewing instead\n", e.what());
+    } catch (const Standard_Failure& e) {
+      if (std::getenv("AKRITI_DEBUG_3DM")) std::fprintf(stderr, "topology import: %s; sewing instead\n", e.GetMessageString());
+    }
+  }
   BRepBuilderAPI_Sewing sew(std::max(tol, 1e-4));
   int faces = 0;
   for (int fi = 0; fi < b.m_F.Count(); ++fi) {
@@ -298,13 +539,20 @@ TopoDS_Shape brepToShape(const ON_Brep& b, double scale, double tol, int& proble
       sh.Closed(true);
       s = sh;
     }
+    std::vector<TopoDS_Shape> parts;
     for (TopExp_Explorer e(s, TopAbs_SHELL); e.More(); e.Next()) {
       ShapeFix_Solid fs;
       TopoDS_Solid solid = fs.SolidFromShell(TopoDS::Shell(e.Current()));
-      if (!solid.IsNull()) {
-        s = solid;
-        break;
-      }
+      parts.push_back(solid.IsNull() ? e.Current() : TopoDS_Shape(solid));
+    }
+    if (parts.size() == 1) {
+      s = parts[0];
+    } else if (parts.size() > 1) {
+      TopoDS_Compound comp;
+      BRep_Builder cb;
+      cb.MakeCompound(comp);
+      for (auto& p : parts) cb.Add(comp, p);
+      s = comp;
     }
   }
   return s;
@@ -312,7 +560,52 @@ TopoDS_Shape brepToShape(const ON_Brep& b, double scale, double tol, int& proble
 
 // ---- OpenCASCADE -> openNURBS -------------------------------------------------------------
 
+// A periodic OpenCASCADE curve as a periodic openNURBS curve (wrapped CVs, unclamped
+// knots), as Rhino keeps closed smooth curves. Null when it does not come out the same.
+ON_NurbsCurve* periodicToOn(const Handle(Geom_BSplineCurve)& bc) {
+  if (!bc->IsPeriodic()) return nullptr;
+  const int d = bc->Degree(), m = bc->NbPoles();
+  const bool rat = bc->IsRational();
+  // One period of knots, repeated by multiplicity, then unrolled either side.
+  std::vector<double> f;
+  for (int i = 1; i < bc->NbKnots(); ++i)
+    for (int j = 0; j < bc->Multiplicity(i); ++j) f.push_back(bc->Knot(i));
+  if (int(f.size()) != m) return nullptr;
+  const double T = bc->Knot(bc->NbKnots()) - bc->Knot(1);
+  auto u = [&](int i) {
+    int q = (i >= 0) ? i / m : -((-i + m - 1) / m);
+    int r = i - q * m;
+    return f[r] + T * q;
+  };
+  // Which pole comes first in openNURBS's wrapped list depends on how the period is cut;
+  // try each start and keep the one that traces the same curve.
+  for (int shift = 0; shift < m; ++shift) {
+    auto* nc = new ON_NurbsCurve(3, rat, d + 1, m + d);
+    for (int i = 0; i < m + 2 * d - 1; ++i) nc->m_knot[i] = u(i - (d - 1));
+    for (int i = 0; i < m + d; ++i) {
+      int j = (i + shift) % m + 1;
+      gp_Pnt p = bc->Pole(j);
+      if (rat) {
+        double w = bc->Weight(j);
+        nc->SetCV(i, ON_4dPoint(p.X() * w, p.Y() * w, p.Z() * w, w));
+      } else {
+        nc->SetCV(i, ON_3dPoint(p.X(), p.Y(), p.Z()));
+      }
+    }
+    bool same = true;
+    for (int i = 0; i <= 16 && same; ++i) {
+      double t = bc->FirstParameter() + (bc->LastParameter() - bc->FirstParameter()) * i / 16;
+      ON_3dPoint a = nc->PointAt(t);
+      same = bc->Value(t).Distance(gp_Pnt(a.x, a.y, a.z)) <= 1e-7 * std::max(1.0, a.DistanceTo(ON_3dPoint::Origin));
+    }
+    if (same) return nc;
+    delete nc;
+  }
+  return nullptr;
+}
+
 ON_NurbsCurve* toOn(Handle(Geom_BSplineCurve) bc) {
+  if (auto* per = periodicToOn(bc)) return per;
   bc = Handle(Geom_BSplineCurve)::DownCast(bc->Copy());
   if (bc->IsPeriodic()) bc->SetNotPeriodic();
   const int d = bc->Degree(), n = bc->NbPoles();
@@ -334,8 +627,15 @@ ON_NurbsCurve* toOn(Handle(Geom_BSplineCurve) bc) {
 }
 
 ON_NurbsCurve* toOn2d(Handle(Geom2d_BSplineCurve) bc) {
-  bc = Handle(Geom2d_BSplineCurve)::DownCast(bc->Copy());
-  if (bc->IsPeriodic()) bc->SetNotPeriodic();
+  if (std::getenv("AKRITI_DEBUG_3DM") && bc->IsRational()) {
+    double lo = 1e300, hi = 0;
+    for (int i = 1; i <= bc->NbPoles(); ++i) lo = std::min(lo, bc->Weight(i)), hi = std::max(hi, bc->Weight(i));
+    if (lo < 1e-6) std::fprintf(stderr, "toOn2d weights %g..%g poles %d degree %d\n", lo, hi, bc->NbPoles(), bc->Degree());
+  }
+  if (bc->IsPeriodic()) {
+    bc = Handle(Geom2d_BSplineCurve)::DownCast(bc->Copy());
+    bc->SetNotPeriodic();
+  }
   const int d = bc->Degree(), n = bc->NbPoles();
   const bool rat = bc->IsRational();
   auto* nc = new ON_NurbsCurve(2, rat, d + 1, n);
@@ -387,8 +687,24 @@ Handle(Geom_BSplineCurve) edgeCurve(const TopoDS_Edge& e) {
   Handle(Geom_Curve) c = BRep_Tool::Curve(e, loc, f, l);
   if (c.IsNull()) return nullptr;
   c = Handle(Geom_Curve)::DownCast(c->Transformed(loc.Transformation()));
-  Handle(Geom_TrimmedCurve) tc = new Geom_TrimmedCurve(c, f, l);
-  return GeomConvert::CurveToBSplineCurve(tc);
+  // A whole periodic curve (a full circle, a closed smooth spline) stays periodic, as Rhino
+  // keeps it; anything else is cut to the edge's range.
+  if (c->IsPeriodic() && std::abs((l - f) - c->Period()) < 1e-9 * std::max(1.0, c->Period())) {
+    Handle(Geom_BSplineCurve) whole = Handle(Geom_BSplineCurve)::DownCast(c->Copy());
+    if (whole.IsNull()) whole = GeomConvert::CurveToBSplineCurve(c);
+    if (!whole.IsNull() && whole->IsPeriodic() && std::abs(whole->FirstParameter() - f) < 1e-9) return whole;
+  }
+  if (auto bs = Handle(Geom_BSplineCurve)::DownCast(c);
+      !bs.IsNull() && std::abs(bs->FirstParameter() - f) < 1e-12 && std::abs(bs->LastParameter() - l) < 1e-12)
+    return Handle(Geom_BSplineCurve)::DownCast(bs->Copy());
+  try {
+    if (!c->IsPeriodic()) f = std::max(f, c->FirstParameter()), l = std::min(l, c->LastParameter());
+    if (!(l - f > 1e-12)) return nullptr;
+    Handle(Geom_TrimmedCurve) tc = new Geom_TrimmedCurve(c, f, l);
+    return GeomConvert::CurveToBSplineCurve(tc);
+  } catch (const Standard_Failure&) {
+    return nullptr;
+  }
 }
 
 ON_Curve* edgesToOnCurve(const TopoDS_Shape& s) {
@@ -413,9 +729,50 @@ ON_Curve* edgesToOnCurve(const TopoDS_Shape& s) {
   return pc;
 }
 
+// The part [f, l] of a 2D trim curve as a B-spline. Edges often carry parameters a hair
+// outside a B-spline's own range; those are clamped instead of failing.
+Handle(Geom2d_BSplineCurve) pcurveSpan(const Handle(Geom2d_Curve)& pc, double f, double l) {
+  try {
+    Handle(Geom2d_Curve) c = pc;
+    if (auto tc = Handle(Geom2d_TrimmedCurve)::DownCast(c); !tc.IsNull()) c = tc->BasisCurve();
+    if (!c->IsPeriodic()) {
+      const double a = c->FirstParameter(), b = c->LastParameter(), eps = 1e-9 * std::max(1.0, std::abs(b - a));
+      if (f < a) f = a;
+      if (l > b) l = b;
+      if (auto bs = Handle(Geom2d_BSplineCurve)::DownCast(c);
+          !bs.IsNull() && std::abs(f - a) <= eps && std::abs(l - b) <= eps)
+        return Handle(Geom2d_BSplineCurve)::DownCast(bs->Copy());
+    }
+    if (!(l - f > 1e-12)) return nullptr;
+    if (auto bs = Handle(Geom2d_BSplineCurve)::DownCast(c); !bs.IsNull()) {
+      // A piece of a B-spline is cut exactly, keeping its weights.
+      Handle(Geom2d_BSplineCurve) piece = Handle(Geom2d_BSplineCurve)::DownCast(bs->Copy());
+      if (piece->IsPeriodic() && l > piece->LastParameter() + 1e-12) piece->SetNotPeriodic();
+      piece->Segment(f, l);
+      return piece;
+    }
+    return Geom2dConvert::CurveToBSplineCurve(new Geom2d_TrimmedCurve(c, f, l));
+  } catch (const Standard_Failure& e) {
+    if (std::getenv("AKRITI_DEBUG_3DM")) std::fprintf(stderr, "pcurve span [%g,%g] of %s: %s\n", f, l, pc->DynamicType()->Name(), e.GetMessageString());
+    return nullptr;
+  }
+}
+
 ON_Brep* shapeToBrep(const TopoDS_Shape& in, std::string& problem) {
-  BRepBuilderAPI_NurbsConvert nc(in, true);
-  TopoDS_Shape s = nc.Shape();
+  // Shapes that are already NURBS (or planes, whose parameters NURBS keeps) are written as
+  // they are; NurbsConvert would rebuild every trim curve and can wrap the trims of closed
+  // edges on closed surfaces the wrong way round.
+  bool alreadyNurbs = true;
+  for (TopExp_Explorer fe(in, TopAbs_FACE); fe.More() && alreadyNurbs; fe.Next()) {
+    Handle(Geom_Surface) g = BRep_Tool::Surface(TopoDS::Face(fe.Current()));
+    if (auto rt = Handle(Geom_RectangularTrimmedSurface)::DownCast(g); !rt.IsNull()) g = rt->BasisSurface();
+    alreadyNurbs = !g.IsNull() && (g->IsKind(STANDARD_TYPE(Geom_BSplineSurface)) || g->IsKind(STANDARD_TYPE(Geom_Plane)));
+  }
+  TopoDS_Shape s = in;
+  if (!alreadyNurbs) {
+    BRepBuilderAPI_NurbsConvert nc(in, true);
+    s = nc.Shape();
+  }
   auto* b = ON_Brep::New();
   std::map<const void*, int> vIndex;  // TShape -> ON vertex index
   std::map<const void*, int> eIndex;  // TShape -> ON edge index
@@ -476,7 +833,36 @@ ON_Brep* shapeToBrep(const TopoDS_Shape& in, std::string& problem) {
           problem = "an edge has no curve on its face";
           continue;
         }
-        Handle(Geom2d_BSplineCurve) pbs = Geom2dConvert::CurveToBSplineCurve(new Geom2d_TrimmedCurve(pc, f, l));
+        Handle(Geom2d_BSplineCurve) pbs = pcurveSpan(pc, f, l);
+        if (!pbs.IsNull() && pbs->IsRational()) {
+          // A trim curve with a zero weight cannot be saved: project the edge onto the surface instead.
+          double lo = 1e300;
+          for (int i = 1; i <= pbs->NbPoles(); ++i) lo = std::min(lo, pbs->Weight(i));
+          if (lo <= 1e-9) {
+            double cf, cl;
+            Handle(Geom_Curve) c3 = BRep_Tool::Curve(e, cf, cl);
+            Handle(Geom_Surface) sf = BRep_Tool::Surface(face);
+            Handle(Geom2d_Curve) proj;
+            if (!c3.IsNull()) {
+              try {
+                double tl = BRep_Tool::Tolerance(e);
+                proj = GeomProjLib::Curve2d(c3, cf, cl, sf, tl);
+              } catch (const Standard_Failure&) {
+              }
+            }
+            pbs = proj.IsNull() ? nullptr : pcurveSpan(proj, proj->FirstParameter(), proj->LastParameter());
+            if (!pbs.IsNull()) {
+              // Keep the trim on the same side of a seam as the original.
+              gp_Vec2d shift(pc->Value(f), pbs->StartPoint());
+              if (shift.Magnitude() > 1e-6 && pc->Value(f).Distance(pbs->StartPoint().Translated(-shift)) < 1e-9)
+                pbs->Translate(-shift);
+            }
+          }
+        }
+        if (pbs.IsNull()) {
+          problem = "an edge's curve on its face could not be converted";
+          continue;
+        }
         bool rev = e.Orientation() == TopAbs_REVERSED;
         if (BRep_Tool::Degenerated(e)) {
           // A collapsed edge at a pole: a singular trim on a vertex.
@@ -492,6 +878,14 @@ ON_Brep* shapeToBrep(const TopoDS_Shape& in, std::string& problem) {
         if (ei < 0) continue;
         ON_NurbsCurve* c2 = toOn2d(pbs);
         if (rev) c2->Reverse();
+        if (std::getenv("AKRITI_DEBUG_3DM")) {
+          ON_3dPoint a = c2->PointAtStart(), z = c2->PointAtEnd();
+          gp_Pnt2d pa = pc->Value(f), pz = pc->Value(l), pm = pc->Value(0.5 * (f + l));
+          std::fprintf(stderr, "    mid (%g,%g) surface %s uper=%d\n", pm.X(), pm.Y(), BRep_Tool::Surface(face)->DynamicType()->Name(), int(BRep_Tool::Surface(face)->IsUPeriodic()));
+          std::fprintf(stderr, "  face %d loop %d edge %d rev=%d seam=%d f=%g l=%g pc=%s per=%d [%g,%g] occt (%g,%g)->(%g,%g) on (%g,%g)->(%g,%g)\n", fi, li, ei,
+                       int(rev), int(BRep_Tool::IsClosed(e, face)), f, l, pc->DynamicType()->Name(), int(pc->IsPeriodic()),
+                       pc->FirstParameter(), pc->LastParameter(), pa.X(), pa.Y(), pz.X(), pz.Y(), a.x, a.y, z.x, z.y);
+        }
         int c2i = b->AddTrimCurve(c2);
         ON_BrepTrim& t = b->NewTrim(b->m_E[ei], rev, b->m_L[li], c2i);
         t.m_tolerance[0] = t.m_tolerance[1] = 1e-7;
@@ -668,14 +1062,24 @@ void export3dm(const Document& doc, const std::string& path, const ExportOptions
         break;
       }
       case GeomKind::Curve:
-        geom = edgesToOnCurve(o->shape);
+        try {
+          geom = edgesToOnCurve(o->shape);
+        } catch (const Standard_Failure&) {
+          geom = nullptr;
+        }
         break;
       case GeomKind::Surface:
       case GeomKind::PolySurface:
       case GeomKind::Solid: {
         std::string why;
-        geom = shapeToBrep(o->shape, why);
+        try {
+          geom = shapeToBrep(o->shape, why);
+        } catch (const Standard_Failure& e) {
+          why = std::string("a surface could not be written: ") + e.GetMessageString();
+          geom = nullptr;
+        }
         if (!why.empty()) problems = why;
+        if (std::getenv("AKRITI_DEBUG_3DM")) std::fprintf(stderr, "export #%d: %s%s\n", int(o->id), geom ? "ok" : "FAILED ", why.c_str());
         break;
       }
       default:
