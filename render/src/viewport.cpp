@@ -4,6 +4,8 @@
 
 #include <akriti/materials.hpp>
 
+#include <stb_image.h>
+
 #include <wgpu.h>
 
 #include <algorithm>
@@ -40,6 +42,7 @@ struct ObjectUniform {
   std::uint32_t ids[4];
   float color2[4];  // Rendered: pattern colour
   float mat[4];     // Rendered: metallic, roughness, pattern, pattern size (mm)
+  float tex[4];     // Rendered: x 1 when an image texture is bound, y its repeat size (mm)
 };
 static_assert(sizeof(ObjectUniform) <= kObjStride);
 
@@ -222,6 +225,15 @@ ViewportRenderer::~ViewportRenderer() {
   releaseIf(shadowSampler_, wgpuSamplerRelease);
   releaseIf(groundVerts_, wgpuBufferRelease);
   releaseIf(groundIdx_, wgpuBufferRelease);
+  textures_[""] = white_;
+  for (auto& [k, t] : textures_) {
+    releaseIf(t.group, wgpuBindGroupRelease);
+    releaseIf(t.view, wgpuTextureViewRelease);
+    releaseIf(t.tex, wgpuTextureRelease);
+  }
+  releaseIf(textureSampler_, wgpuSamplerRelease);
+  releaseIf(renderLayout_, wgpuPipelineLayoutRelease);
+  releaseIf(textureLayout_, wgpuBindGroupLayoutRelease);
   releaseIf(pipelineLayout_, wgpuPipelineLayoutRelease);
   releaseIf(frameLayout_, wgpuBindGroupLayoutRelease);
   releaseIf(objectLayout_, wgpuBindGroupLayoutRelease);
@@ -285,6 +297,33 @@ void ViewportRenderer::createPipelines() {
     pd.bindGroupLayouts = layouts;
     pipelineLayout_ = wgpuDeviceCreatePipelineLayout(dev, &pd);
 
+    // Group 2 (Rendered faces only): an image texture and its sampler.
+    WGPUBindGroupLayoutEntry te[2] = {WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT, WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT};
+    te[0].binding = 0;
+    te[0].visibility = WGPUShaderStage_Fragment;
+    te[0].texture.sampleType = WGPUTextureSampleType_Float;
+    te[0].texture.viewDimension = WGPUTextureViewDimension_2D;
+    te[1].binding = 1;
+    te[1].visibility = WGPUShaderStage_Fragment;
+    te[1].sampler.type = WGPUSamplerBindingType_Filtering;
+    WGPUBindGroupLayoutDescriptor tld = WGPU_BIND_GROUP_LAYOUT_DESCRIPTOR_INIT;
+    tld.entryCount = 2;
+    tld.entries = te;
+    textureLayout_ = wgpuDeviceCreateBindGroupLayout(dev, &tld);
+    WGPUBindGroupLayout rl[3] = {frameLayout_, objectLayout_, textureLayout_};
+    WGPUPipelineLayoutDescriptor rpd = WGPU_PIPELINE_LAYOUT_DESCRIPTOR_INIT;
+    rpd.bindGroupLayoutCount = 3;
+    rpd.bindGroupLayouts = rl;
+    renderLayout_ = wgpuDeviceCreatePipelineLayout(dev, &rpd);
+    WGPUSamplerDescriptor tsd = WGPU_SAMPLER_DESCRIPTOR_INIT;
+    tsd.addressModeU = tsd.addressModeV = WGPUAddressMode_Repeat;
+    tsd.magFilter = tsd.minFilter = WGPUFilterMode_Linear;
+    tsd.mipmapFilter = WGPUMipmapFilterMode_Linear;
+    tsd.maxAnisotropy = 4;
+    textureSampler_ = wgpuDeviceCreateSampler(dev, &tsd);
+    const std::uint8_t px[4] = {255, 255, 255, 255};
+    white_ = makeTexture(px, 1, 1, "white");
+
     auto frameGroup = [&](WGPUTextureView depth) {
       WGPUBindGroupEntry be[3] = {WGPU_BIND_GROUP_ENTRY_INIT, WGPU_BIND_GROUP_ENTRY_INIT, WGPU_BIND_GROUP_ENTRY_INIT};
       be[0].binding = 0;
@@ -340,7 +379,7 @@ void ViewportRenderer::createPipelines() {
 
   auto make = [&](const char* vs, const char* fs, const WGPUVertexBufferLayout& vbl, WGPUPrimitiveTopology topo,
                   WGPUTextureFormat fmt, int samples, bool depthWrite, WGPUCompareFunction cmp, int bias, bool blend,
-                  WGPUCullMode cull = WGPUCullMode_None) {
+                  WGPUCullMode cull = WGPUCullMode_None, WGPUPipelineLayout layout = nullptr) {
     WGPUBlendState bs = WGPU_BLEND_STATE_INIT;
     bs.color.srcFactor = WGPUBlendFactor_SrcAlpha;
     bs.color.dstFactor = WGPUBlendFactor_OneMinusSrcAlpha;
@@ -365,7 +404,7 @@ void ViewportRenderer::createPipelines() {
     ds.depthBias = -bias;
     ds.depthBiasSlopeScale = bias ? -1.0f : 0.0f;
     WGPURenderPipelineDescriptor pd = WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT;
-    pd.layout = pipelineLayout_;
+    pd.layout = layout ? layout : pipelineLayout_;
     pd.vertex.module = sm;
     pd.vertex.entryPoint = sv(vs);
     pd.vertex.bufferCount = 1;
@@ -402,9 +441,9 @@ void ViewportRenderer::createPipelines() {
     shadowPipe_ = wgpuDeviceCreateRenderPipeline(gpu_.device(), &pd);
   }
   meshRenderPipe_ = make("vs_mesh", "fs_render", meshVbl, WGPUPrimitiveTopology_TriangleList, kColorFormat, s, true,
-                         WGPUCompareFunction_Greater, 2, false);
+                         WGPUCompareFunction_Greater, 2, false, WGPUCullMode_None, renderLayout_);
   meshGlassPipe_ = make("vs_mesh", "fs_render", meshVbl, WGPUPrimitiveTopology_TriangleList, kColorFormat, s, false,
-                        WGPUCompareFunction_Greater, 2, true);
+                        WGPUCompareFunction_Greater, 2, true, WGPUCullMode_None, renderLayout_);
   meshXrayPipe_ = make("vs_mesh", "fs_mesh", meshVbl, WGPUPrimitiveTopology_TriangleList, kColorFormat, s, false,
                        WGPUCompareFunction_Greater, 2, true);
   edgePipe_ = make("vs_edge", "fs_edge", edgeVbl, WGPUPrimitiveTopology_LineList, kColorFormat, s, true,
@@ -478,6 +517,7 @@ void ViewportRenderer::writeObjectUniforms(const Document& doc, const Camera& ca
   order.clear();
   slotToId_.clear();
   glass_.clear();
+  slotTexture_.clear();
   std::vector<std::uint8_t> data;
   for (auto& [id, entry] : cache_.entries()) {
     auto o = doc.get(id);
@@ -513,6 +553,15 @@ void ViewportRenderer::writeObjectUniforms(const Document& doc, const Camera& ca
       }
     }
     glass_.push_back(isGlass);
+    WGPUBindGroup tg = white_.group;
+    if (opt.rendered && !curveLike)
+      if (auto tm = textureOf(*o))
+        if (WGPUBindGroup g = textureGroup(tm->path)) {
+          tg = g;
+          u.tex[0] = 1, u.tex[1] = float(tm->size);
+          if (!materialOf(*o)) setColor(u.color, Color{255, 255, 255}, 1.0f);  // the image is the colour
+        }
+    slotTexture_.push_back(tg);
     Color ec = sel ? opt.selection : (curveLike ? c : opt.edgeColor);
     setColor(u.edgeColor, ec, 1.0f);
     u.ids[0] = std::uint32_t(slotToId_.size());
@@ -567,6 +616,8 @@ void ViewportRenderer::drawScene(WGPURenderPassEncoder pass, const std::vector<O
       bool g = !pick && opt.rendered && i < glass_.size() && glass_[i];
       if (g != glassPass) continue;
       bindObject(i);
+      if (opt.rendered && !pick && !opt.xray)
+        wgpuRenderPassEncoderSetBindGroup(pass, 2, i < slotTexture_.size() ? slotTexture_[i] : white_.group, 0, nullptr);
       wgpuRenderPassEncoderSetVertexBuffer(pass, 0, e.vertices, 0, WGPU_WHOLE_SIZE);
       wgpuRenderPassEncoderSetIndexBuffer(pass, e.indices, WGPUIndexFormat_Uint32, 0, WGPU_WHOLE_SIZE);
       wgpuRenderPassEncoderDrawIndexed(pass, e.indexCount, 1, 0, 0, 0);
@@ -787,6 +838,7 @@ void ViewportRenderer::render(const Document& doc, const Camera& cam, const Disp
     wgpuRenderPassEncoderSetBindGroup(pass, 0, frameGroup_, 0, nullptr);
     std::uint32_t off = std::uint32_t(groundSlot_ * kObjStride);
     wgpuRenderPassEncoderSetBindGroup(pass, 1, objectGroup_, 1, &off);
+    wgpuRenderPassEncoderSetBindGroup(pass, 2, white_.group, 0, nullptr);
     wgpuRenderPassEncoderSetVertexBuffer(pass, 0, groundVerts_, 0, WGPU_WHOLE_SIZE);
     wgpuRenderPassEncoderSetIndexBuffer(pass, groundIdx_, WGPUIndexFormat_Uint32, 0, WGPU_WHOLE_SIZE);
     wgpuRenderPassEncoderDrawIndexed(pass, 6, 1, 0, 0, 0);
@@ -806,6 +858,86 @@ void ViewportRenderer::render(const Document& doc, const Camera& cam, const Disp
   wgpuQueueSubmit(gpu_.queue(), 1, &cb);
   wgpuCommandBufferRelease(cb);
   wgpuCommandEncoderRelease(enc);
+}
+
+
+ViewportRenderer::GpuTexture ViewportRenderer::makeTexture(const std::uint8_t* rgba, int w, int h, const char* label) {
+  GpuTexture t;
+  int levels = 1;
+  while ((w >> levels) > 0 || (h >> levels) > 0) ++levels;
+  WGPUTextureDescriptor td = WGPU_TEXTURE_DESCRIPTOR_INIT;
+  td.size = {std::uint32_t(w), std::uint32_t(h), 1};
+  td.format = WGPUTextureFormat_RGBA8Unorm;
+  td.usage = WGPUTextureUsage_TextureBinding | WGPUTextureUsage_CopyDst;
+  td.mipLevelCount = std::uint32_t(levels);
+  td.label = sv(label);
+  t.tex = wgpuDeviceCreateTexture(gpu_.device(), &td);
+  // Mip levels made here with a 2 x 2 box filter, so nothing depends on GPU-side generation.
+  std::vector<std::uint8_t> cur(rgba, rgba + std::size_t(w) * h * 4);
+  int cw = w, ch = h;
+  for (int lv = 0; lv < levels; ++lv) {
+    WGPUTexelCopyTextureInfo dst = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT;
+    dst.texture = t.tex;
+    dst.mipLevel = std::uint32_t(lv);
+    WGPUTexelCopyBufferLayout lay = WGPU_TEXEL_COPY_BUFFER_LAYOUT_INIT;
+    lay.bytesPerRow = std::uint32_t(cw * 4);
+    lay.rowsPerImage = std::uint32_t(ch);
+    WGPUExtent3D ext{std::uint32_t(cw), std::uint32_t(ch), 1};
+    wgpuQueueWriteTexture(gpu_.queue(), &dst, cur.data(), cur.size(), &lay, &ext);
+    if (lv + 1 == levels) break;
+    int nw = std::max(1, cw / 2), nh = std::max(1, ch / 2);
+    std::vector<std::uint8_t> next(std::size_t(nw) * nh * 4);
+    for (int y = 0; y < nh; ++y)
+      for (int x = 0; x < nw; ++x)
+        for (int c = 0; c < 4; ++c) {
+          int sum = 0;
+          for (int dy = 0; dy < 2; ++dy)
+            for (int dx = 0; dx < 2; ++dx) {
+              int sx = std::min(cw - 1, x * 2 + dx), sy = std::min(ch - 1, y * 2 + dy);
+              sum += cur[(std::size_t(sy) * cw + sx) * 4 + c];
+            }
+          next[(std::size_t(y) * nw + x) * 4 + c] = std::uint8_t(sum / 4);
+        }
+    cur.swap(next);
+    cw = nw, ch = nh;
+  }
+  t.view = wgpuTextureCreateView(t.tex, nullptr);
+  WGPUBindGroupEntry be[2] = {WGPU_BIND_GROUP_ENTRY_INIT, WGPU_BIND_GROUP_ENTRY_INIT};
+  be[0].binding = 0;
+  be[0].textureView = t.view;
+  be[1].binding = 1;
+  be[1].sampler = textureSampler_;
+  WGPUBindGroupDescriptor bd = WGPU_BIND_GROUP_DESCRIPTOR_INIT;
+  bd.layout = textureLayout_;
+  bd.entryCount = 2;
+  bd.entries = be;
+  t.group = wgpuDeviceCreateBindGroup(gpu_.device(), &bd);
+  return t;
+}
+
+WGPUBindGroup ViewportRenderer::textureGroup(const std::string& path) {
+  auto it = textures_.find(path);
+  if (it != textures_.end()) return it->second.group;
+  GpuTexture t;  // stays empty when the file can't be read, so it isn't tried every frame
+  int w = 0, h = 0, n = 0;
+  if (std::uint8_t* px = stbi_load(path.c_str(), &w, &h, &n, 4)) {
+    // Keep textures at 2048 px or less: halve big images on the CPU first.
+    std::vector<std::uint8_t> img(px, px + std::size_t(w) * h * 4);
+    stbi_image_free(px);
+    while (w > 2048 || h > 2048) {
+      int nw = std::max(1, w / 2), nh = std::max(1, h / 2);
+      std::vector<std::uint8_t> next(std::size_t(nw) * nh * 4);
+      for (int y = 0; y < nh; ++y)
+        for (int x = 0; x < nw; ++x)
+          for (int c = 0; c < 4; ++c)
+            next[(std::size_t(y) * nw + x) * 4 + c] = img[(std::size_t(std::min(h - 1, y * 2)) * w + std::min(w - 1, x * 2)) * 4 + c];
+      img.swap(next);
+      w = nw, h = nh;
+    }
+    t = makeTexture(img.data(), w, h, "image texture");
+  }
+  textures_[path] = t;
+  return t.group;
 }
 
 namespace {

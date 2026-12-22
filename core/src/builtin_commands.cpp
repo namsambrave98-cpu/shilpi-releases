@@ -21,6 +21,7 @@
 
 #include <cmath>
 #include <iomanip>
+#include <cstdio>
 #include <map>
 #include <sstream>
 
@@ -1083,6 +1084,23 @@ void registerBuiltinCommands(CommandRegistry& r) {
                 c.doc().replace(id, o);
               }
               c.print("Material " + m->name + " on " + std::to_string(c.objects(0).size()) + " object(s)");
+            }});
+    add(r, {"AssignTexture", {}, "Lay an image (PNG or JPG) on objects from three sides; size is one repeat in mm",
+            "Render", Persona::All, {objs("Objects"), text("Image file", ""), num("Size of one repeat (mm)", "1000")},
+            [](CommandContext& c) {
+              std::string path = c.text(1);
+              if (path.size() > 1 && path.front() == '"' && path.back() == '"') path = path.substr(1, path.size() - 2);
+              if (path.empty()) throw GeometryError("give the image file, or none to take the texture off");
+              if (path != "none") {
+                if (FILE* f = std::fopen(path.c_str(), "rb")) std::fclose(f);
+                else throw GeometryError("cannot open " + path);
+              }
+              for (auto id : c.objects(0)) {
+                Object o = *c.doc().get(id);
+                if (path == "none") o.userText.erase(kTextureKey);
+                else o.userText[kTextureKey] = encodeTexture({path, c.number(2)});
+                c.doc().replace(id, o);
+              }
             }});
     add(r, {"Materials", {}, "List the built-in render materials", "Render", Persona::All, {},
             [](CommandContext& c) {

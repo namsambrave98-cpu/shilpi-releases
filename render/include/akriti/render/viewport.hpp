@@ -137,6 +137,20 @@ class ViewportRenderer {
   BBox groundBox_;
   std::size_t groundSlot_ = 0;
   bool groundOn_ = false;
+  // Image textures (Rendered mode), loaded once per file and kept by path.
+  struct GpuTexture {
+    WGPUTexture tex = nullptr;
+    WGPUTextureView view = nullptr;
+    WGPUBindGroup group = nullptr;
+  };
+  std::map<std::string, GpuTexture> textures_;
+  GpuTexture white_;
+  WGPUBindGroupLayout textureLayout_ = nullptr;
+  WGPUPipelineLayout renderLayout_ = nullptr;
+  WGPUSampler textureSampler_ = nullptr;
+  std::vector<WGPUBindGroup> slotTexture_;  // per draw slot
+  GpuTexture makeTexture(const std::uint8_t* rgba, int w, int h, const char* label);
+  WGPUBindGroup textureGroup(const std::string& path);
   std::vector<bool> glass_;  // per draw slot: drawn after the opaque faces with blending
   WGPURenderPipeline meshPipe_ = nullptr, meshXrayPipe_ = nullptr, edgePipe_ = nullptr, overlayPipe_ = nullptr,
                      overlayTopPipe_ = nullptr, meshPickPipe_ = nullptr, edgePickPipe_ = nullptr;

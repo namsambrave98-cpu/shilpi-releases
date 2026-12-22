@@ -709,6 +709,33 @@ void App::propertiesPanel() {
       }
       ImGui::EndCombo();
     }
+    // Image texture, laid from three sides.
+    auto tm = textureOf(*o);
+    std::string label = tm ? fileName(tm->path) : std::string("(none)");
+    if (ImGui::Button(("Image: " + label).c_str())) {
+      std::string path = openFileDialog("Image texture", {{"Images", {"png", "jpg", "jpeg", "bmp", "tga"}}});
+      if (!path.empty()) {
+        Object m = *o;
+        m.userText[kTextureKey] = encodeTexture({path, tm ? tm->size : 1000.0});
+        doc_.replace(id, m);
+        views_[activeView_].opt.rendered = true;
+      }
+    }
+    if (tm) {
+      ImGui::SameLine();
+      if (ImGui::SmallButton("Remove")) {
+        Object m = *o;
+        m.userText.erase(kTextureKey);
+        doc_.replace(id, m);
+      } else {
+        float size = float(tm->size);
+        if (ImGui::InputFloat("Repeat (mm)", &size, 0, 0, "%.0f", ImGuiInputTextFlags_EnterReturnsTrue) && size > 0) {
+          Object m = *o;
+          m.userText[kTextureKey] = encodeTexture({tm->path, size});
+          doc_.replace(id, m);
+        }
+      }
+    }
   }
   ImGui::SeparatorText("Size");
   auto b = geom::boundingBox(o->shape, true);

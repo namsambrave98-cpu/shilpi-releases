@@ -76,4 +76,22 @@ const RenderMaterial* materialOf(const Object& o) {
   return nullptr;
 }
 
+std::optional<TextureMap> textureOf(const Object& o) {
+  auto it = o.userText.find(kTextureKey);
+  if (it == o.userText.end()) return std::nullopt;
+  auto bar = it->second.find('|');
+  if (bar == std::string::npos) return std::nullopt;
+  TextureMap t;
+  try {
+    t.size = std::stod(it->second.substr(0, bar));
+  } catch (...) {
+    return std::nullopt;
+  }
+  t.path = it->second.substr(bar + 1);
+  if (t.path.empty() || t.size <= 0) return std::nullopt;
+  return t;
+}
+
+std::string encodeTexture(const TextureMap& t) { return std::to_string(t.size) + "|" + t.path; }
+
 }  // namespace ak

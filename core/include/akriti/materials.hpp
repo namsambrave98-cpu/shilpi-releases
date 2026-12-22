@@ -6,6 +6,7 @@
 #include <akriti/document.hpp>
 #include <akriti/types.hpp>
 
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -35,5 +36,15 @@ const RenderMaterial* findMaterial(const std::string& name);
 inline const char* kMaterialKey = "akriti.render.material";
 // The material an object renders with: its own, else its BIM material if the library knows it, else none.
 const RenderMaterial* materialOf(const Object& o);
+
+// An image texture laid on an object from three sides (no UVs needed), as Rhino's box mapping does.
+// Stored in user text as "size|path"; size is the width of one repeat of the image in mm.
+inline const char* kTextureKey = "akriti.render.texture";
+struct TextureMap {
+  std::string path;
+  double size = 1000;
+};
+std::optional<TextureMap> textureOf(const Object& o);
+std::string encodeTexture(const TextureMap& t);
 
 }  // namespace ak

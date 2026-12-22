@@ -20,6 +20,7 @@ struct Obj {
   ids       : vec4<u32>,  // x: pick slot
   color2    : vec4<f32>,  // Rendered: pattern colour
   mat       : vec4<f32>,  // Rendered: metallic, roughness, pattern, pattern size (mm)
+  tex       : vec4<f32>,  // Rendered: x 1 with an image texture, y its repeat (mm)
 };
 @group(0) @binding(0) var<uniform> frame : Frame;
 @group(1) @binding(0) var<uniform> obj : Obj;
@@ -161,7 +162,16 @@ fn aces(x : vec3<f32>) -> vec3<f32> {
 }
 fn toLinear(c : vec3<f32>) -> vec3<f32> { return pow(c, vec3<f32>(2.2)); }
 
+@group(2) @binding(0) var imageTex : texture_2d<f32>;
+@group(2) @binding(1) var imageSampler : sampler;
+
 @fragment fn fs_render(i : MeshOut, @builtin(front_facing) front : bool) -> @location(0) vec4<f32> {
+  // Image texture from three sides (sampled first, in uniform control flow).
+  let ts = max(obj.tex.y, 0.001);
+  let tq = i.world / ts;
+  let tx = textureSample(imageTex, imageSampler, vec2<f32>(tq.y, -tq.z));
+  let ty = textureSample(imageTex, imageSampler, vec2<f32>(tq.x, -tq.z));
+  let tz = textureSample(imageTex, imageSampler, vec2<f32>(tq.x, -tq.y));
   var n = normalize(i.normal);
   let v = -normalize(frame.viewDir.xyz);
   if (dot(n, v) < 0.0) { n = -n; }
@@ -170,6 +180,11 @@ fn toLinear(c : vec3<f32>) -> vec3<f32> { return pow(c, vec3<f32>(2.2)); }
   var metal = clamp(obj.mat.x, 0.0, 1.0);
   var rough = clamp(obj.mat.y, 0.03, 1.0);
   var base = toLinear(obj.color.rgb);
+  if (obj.tex.x > 0.5) {
+    var tw = pow(abs(n), vec3<f32>(4.0));
+    tw = tw / (tw.x + tw.y + tw.z);
+    base = base * toLinear((tx * tw.x + ty * tw.y + tz * tw.z).rgb);
+  }
   if (kind != 0) {
     // Three projections, blended by how squarely the surface faces each axis.
     var w = pow(abs(n), vec3<f32>(4.0));
