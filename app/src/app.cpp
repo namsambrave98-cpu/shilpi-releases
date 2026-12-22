@@ -473,6 +473,9 @@ void App::menuBar() {
     ImGui::EndMenu();
   }
   if (ImGui::BeginMenu("Help")) {
+    if (ImGui::MenuItem("Example nodes: drilled panel")) loadDemoGraph();
+    if (ImGui::MenuItem("Example nodes: data trees")) loadTreeDemoGraph();
+    ImGui::Separator();
     if (ImGui::MenuItem("About Akriti")) showAbout_ = true;
     ImGui::EndMenu();
   }
