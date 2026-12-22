@@ -1,0 +1,569 @@
+// Keys and typed app commands on the Model screen. The defaults follow Rhino's documented
+// shortcuts; any of them can be changed in Help > Keyboard shortcuts (kept in the settings
+// file). Commands that belong to the window rather than the model (New, Zoom, Paste ...)
+// are listed here with the options they offer on the command line.
+#include "app.hpp"
+
+#include <akriti/geometry.hpp>
+
+#include <imgui.h>
+#include <misc/cpp/imgui_stdlib.h>
+
+#include <algorithm>
+#include <cctype>
+#include <cstdlib>
+#include <sstream>
+
+namespace ak::app {
+
+namespace {
+
+std::string lower(std::string s) {
+  for (auto& c : s) c = char(std::tolower((unsigned char)c));
+  return s;
+}
+
+struct NamedKey {
+  const char* name;
+  ImGuiKey key;
+};
+const std::vector<NamedKey>& namedKeys() {
+  static const std::vector<NamedKey> k = [] {
+    std::vector<NamedKey> v;
+    static const char* letters[] = {"A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M",
+                                    "N", "O", "P", "Q", "R", "S", "T", "U", "V", "W", "X", "Y", "Z"};
+    for (int i = 0; i < 26; ++i) v.push_back({letters[i], ImGuiKey(ImGuiKey_A + i)});
+    static const char* digits[] = {"0", "1", "2", "3", "4", "5", "6", "7", "8", "9"};
+    for (int i = 0; i < 10; ++i) v.push_back({digits[i], ImGuiKey(ImGuiKey_0 + i)});
+    static const char* f[] = {"F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11", "F12"};
+    for (int i = 0; i < 12; ++i) v.push_back({f[i], ImGuiKey(ImGuiKey_F1 + i)});
+    v.push_back({"Home", ImGuiKey_Home});
+    v.push_back({"End", ImGuiKey_End});
+    v.push_back({"PageUp", ImGuiKey_PageUp});
+    v.push_back({"PageDown", ImGuiKey_PageDown});
+    v.push_back({"Insert", ImGuiKey_Insert});
+    v.push_back({"Delete", ImGuiKey_Delete});
+    v.push_back({"Tab", ImGuiKey_Tab});
+    return v;
+  }();
+  return k;
+}
+
+// "Ctrl+Shift+E" to its parts; key None when it cannot be read.
+struct Chord {
+  ImGuiKey key = ImGuiKey_None;
+  bool ctrl = false, shift = false, alt = false;
+};
+Chord parseChord(const std::string& s) {
+  Chord c;
+  std::stringstream ss(s);
+  std::string part;
+  while (std::getline(ss, part, '+')) {
+    std::string p = lower(part);
+    if (p == "ctrl") c.ctrl = true;
+    else if (p == "shift") c.shift = true;
+    else if (p == "alt") c.alt = true;
+    else
+      for (auto& k : namedKeys())
+        if (lower(k.name) == p) c.key = k.key;
+  }
+  return c;
+}
+
+const std::vector<Shortcut>& defaultShortcuts() {
+  static const std::vector<Shortcut> k = {
+      {"F1", "Help", "Help on the running command, or the command list"},
+      {"F2", "CommandHistory", "Command history window"},
+      {"F3", "Properties", "Properties panel"},
+      {"F5", "SelectionFilterToggle", "Selection filter on or off"},
+      {"F6", "Camera", "Show the perspective camera in the other views"},
+      {"F7", "Grid", "Grid lines in the active view"},
+      {"F8", "Ortho", "Ortho on or off"},
+      {"F9", "Snap", "Grid snap on or off"},
+      {"F10", "PointsOn", "Control points on"},
+      {"F11", "PointsOff", "Control points off"},
+      {"Ctrl+F1", "SetMaximizedViewport Top", "Top view, maximised"},
+      {"Ctrl+F2", "SetMaximizedViewport Front", "Front view, maximised"},
+      {"Ctrl+F3", "SetMaximizedViewport Right", "Right view, maximised"},
+      {"Ctrl+F4", "SetMaximizedViewport Perspective", "Perspective view, maximised"},
+      {"Home", "UndoView", "Previous view"},
+      {"End", "RedoView", "Next view"},
+      {"Ctrl+Tab", "NextViewport", "Next viewport"},
+      {"Ctrl+A", "SelAll", "Select everything"},
+      {"Ctrl+B", "Block", "Make a block"},
+      {"Ctrl+C", "CopyToClipboard", "Copy to the clipboard"},
+      {"Ctrl+F", "FindText", "Find text"},
+      {"Ctrl+G", "Group", "Group"},
+      {"Ctrl+Shift+G", "Ungroup", "Ungroup"},
+      {"Ctrl+H", "Hide", "Hide"},
+      {"Ctrl+Alt+H", "Show", "Show everything hidden"},
+      {"Ctrl+Shift+H", "ShowSelected", "Show some hidden objects"},
+      {"Ctrl+I", "Insert", "Insert a block"},
+      {"Ctrl+J", "Join", "Join"},
+      {"Ctrl+L", "Lock", "Lock"},
+      {"Ctrl+Alt+L", "Unlock", "Unlock everything"},
+      {"Ctrl+Shift+L", "UnlockSelected", "Unlock some objects"},
+      {"Ctrl+M", "MaxViewport", "Maximise or restore the active view"},
+      {"Ctrl+N", "New", "New file"},
+      {"Ctrl+O", "Open", "Open a file"},
+      {"Ctrl+P", "Print", "Print"},
+      {"Ctrl+Q", "Exit", "Close Akriti"},
+      {"Ctrl+S", "Save", "Save"},
+      {"Ctrl+T", "Trim", "Trim"},
+      {"Ctrl+Shift+S", "Split", "Split"},
+      {"Ctrl+V", "Paste", "Paste"},
+      {"Ctrl+W", "Zoom Window", "Zoom to a dragged rectangle"},
+      {"Ctrl+Shift+E", "Zoom Extents", "Zoom to everything in the active view"},
+      {"Ctrl+Alt+E", "Zoom All", "Zoom to everything in every view"},
+      {"Ctrl+X", "Cut", "Cut to the clipboard"},
+      {"Ctrl+Y", "Redo", "Redo"},
+      {"Ctrl+Z", "Undo", "Undo"},
+      {"Ctrl+Alt+W", "SetDisplayMode Wireframe", "Wireframe"},
+      {"Ctrl+Alt+S", "SetDisplayMode Shaded", "Shaded"},
+      {"Ctrl+Alt+R", "SetDisplayMode Rendered", "Rendered"},
+      {"Ctrl+Alt+G", "SetDisplayMode Ghosted", "Ghosted"},
+      {"Ctrl+Alt+X", "SetDisplayMode XRay", "X-ray"},
+      {"Delete", "Delete", "Delete the selection"},
+  };
+  return k;
+}
+
+}  // namespace
+
+const std::vector<Shortcut>& App::shortcuts() {
+  if (shortcuts_.empty()) {
+    shortcuts_ = defaultShortcuts();
+    for (auto& [chord, cmd] : keyOverrides_) {
+      bool found = false;
+      for (auto& s : shortcuts_)
+        if (lower(s.chord) == lower(chord)) s.command = cmd, s.about = "", found = true;
+      if (!found) shortcuts_.push_back({chord, cmd, ""});
+    }
+  }
+  return shortcuts_;
+}
+
+// ---- app commands -----------------------------------------------------------------------------
+
+const std::vector<AppCommand>& App::appCommands() {
+  using V = std::vector<std::string>;
+  const V views{"Top", "Front", "Right", "Perspective", "Bottom", "Back", "Left"};
+  const V sides{"Left", "Right", "Up", "Down"};
+  static const std::vector<AppCommand> list = {
+      {"Zoom", "Zoom the active view", "Drag a window to zoom, or", {"All", "Extents", "Selected", "Window", "Target", "Factor", "In", "Out"}, "Window"},
+      {"Pan", "Slide the active view", "Pan", sides, ""},
+      {"RotateView", "Turn the view", "Turn the view", sides, ""},
+      {"RotateCamera", "Turn the camera", "Turn the camera", sides, ""},
+      {"SetView", "Look from a standard side", "View", views, ""},
+      {"NamedView", "Save and bring back views", "Named view", {"List", "Save", "Restore", "Delete"}, "List"},
+      {"SetDisplayMode", "How the active view is drawn", "Display mode", {"Wireframe", "Shaded", "Rendered", "Ghosted", "XRay"}, "Shaded"},
+      {"SetActiveViewport", "Make a view active", "View", {"Top", "Front", "Right", "Perspective"}, ""},
+      {"SetMaximizedViewport", "Maximise a view", "View", {"Top", "Front", "Right", "Perspective"}, ""},
+      {"GumballAlignment", "What the gumball lines up with", "Align the gumball to", {"CPlane", "World"}, "CPlane"},
+      {"SetSnap", "Grid snap spacing", "Grid snap spacing in mm", {}, "1"},
+      {"SnapSize", "Object snap reach in pixels", "Object snap reach in pixels", {}, "12"},
+      {"OrthoAngle", "Angle that Ortho holds to", "Ortho angle in degrees", {}, "90"},
+      {"NudgeStep", "How far Alt+arrow keys move objects", "Nudge step in mm", {}, "1"},
+      {"ZoomLens", "Lens length of the perspective view", "Lens length in mm", {}, "50"},
+      {"PerspectiveAngle", "Opening angle of the perspective view", "Angle in degrees", {}, "35"},
+      {"Isometric", "Isometric view", "", {}, ""},
+      {"Plan", "Look straight down on the construction plane", "", {}, ""},
+      {"Parallel", "Parallel projection", "", {}, ""},
+      {"Perspective", "Perspective projection", "", {}, ""},
+      {"UndoView", "Previous view", "", {}, ""},
+      {"RedoView", "Next view", "", {}, ""},
+      {"ZoomNaked", "Zoom to open edges", "", {}, ""},
+      {"MoveTargetToObjects", "Turn the view about the selection", "", {}, ""},
+      {"MaxViewport", "Maximise or restore the active view", "", {}, ""},
+      {"4View", "Back to four views", "", {}, ""},
+      {"NextViewport", "Next view", "", {}, ""},
+      {"PrevViewport", "Previous view window", "", {}, ""},
+      {"LockViewport", "Hold the view still", "", {}, ""},
+      {"SynchronizeViews", "Line up the parallel views", "", {}, ""},
+      {"CopyCPlaneToAll", "Use this construction plane in every view", "", {}, ""},
+      {"SynchronizeCPlanes", "Use this construction plane in every view", "", {}, ""},
+      {"ToggleLeftSidebar", "Tools on the left on or off", "", {}, ""},
+      {"ToggleRightSidebar", "Panels on the right on or off", "", {}, ""},
+      {"Fullscreen", "Fill the screen", "", {}, ""},
+      {"Grid", "Grid lines on or off", "", {}, ""},
+      {"Shade", "Shading on or off in the active view", "", {}, ""},
+      {"Camera", "Show the perspective camera in the other views", "", {}, ""},
+      {"ShowDir", "Show directions", "", {}, ""},
+      {"ShowDirOff", "Hide directions", "", {}, ""},
+      {"ShowEnds", "Show curve ends", "", {}, ""},
+      {"ShowEndsOff", "Hide curve ends", "", {}, ""},
+      {"Ortho", "Ortho on or off", "", {}, ""},
+      {"Planar", "Stay level with the last point, on or off", "", {}, ""},
+      {"Osnap", "Object snaps on or off", "", {}, ""},
+      {"DisableOsnap", "Object snaps on or off", "", {}, ""},
+      {"Snap", "Grid snap on or off", "", {}, ""},
+      {"SnapToOccluded", "Snap to points behind surfaces", "", {}, ""},
+      {"Crosshair", "Crosshair across the view on or off", "", {}, ""},
+      {"Gumball", "Gumball on or off", "", {}, ""},
+      {"SelectionFilter", "Selection filter on or off", "", {}, ""},
+      {"SelectionFilterToggle", "Selection filter on or off", "", {}, ""},
+      {"SelectionFilterEnable", "Selection filter on or off", "", {}, ""},
+      {"SelectionFilterEdges", "Edge picking on or off", "", {}, ""},
+      {"SelectionFilterFaces", "Face picking on or off", "", {}, ""},
+      {"ViewCaptureToFile", "Save a picture of the view", "", {}, ""},
+      {"CommandHistory", "Command history window", "", {}, ""},
+      {"CommandList", "How many commands there are", "", {}, ""},
+      {"Help", "Commands and keys", "", {}, ""},
+      {"Repeat", "Run the last command again", "", {}, ""},
+      {"New", "New file", "", {}, ""},
+      {"Open", "Open a file", "", {}, ""},
+      {"Import", "Bring in a file", "", {}, ""},
+      {"Save", "Save", "", {}, ""},
+      {"SaveAs", "Save under another name", "", {}, ""},
+      {"Export", "Export the selection, or everything", "", {}, ""},
+      {"Exit", "Close Akriti", "", {}, ""},
+      {"CopyToClipboard", "Copy the selection", "", {}, ""},
+      {"Cut", "Cut the selection", "", {}, ""},
+      {"Paste", "Paste what was copied", "", {}, ""},
+      {"Properties", "Properties panel", "", {}, ""},
+      {"Layer", "Layers panel", "", {}, ""},
+      {"Grasshopper", "Run Grasshopper definitions through Rhino on this computer", "", {}, ""},
+      {"KeyboardShortcuts", "The keys and what they do", "", {}, ""},
+      {"PointsOn", "Control points on", "", {}, ""},
+      {"PointsOff", "Control points off", "", {}, ""},
+      {"Zebra", "Zebra stripes on surfaces", "", {}, ""},
+      {"ZebraOff", "Zebra stripes off", "", {}, ""},
+      {"EMap", "Environment map on surfaces", "", {}, ""},
+      {"EMapOff", "Environment map off", "", {}, ""},
+      {"CurvatureAnalysis", "Curvature colours on surfaces", "", {}, ""},
+      {"CurvatureAnalysisOff", "Curvature colours off", "", {}, ""},
+      {"DraftAngleAnalysis", "Draft angle colours", "", {}, ""},
+      {"DraftAngleAnalysisOff", "Draft angle colours off", "", {}, ""},
+      {"ShowEdges", "Show naked edges", "", {}, ""},
+      {"ShowEdgesOff", "Hide naked edges", "", {}, ""},
+      {"CurvatureGraph", "Curvature comb on curves", "", {}, ""},
+      {"CurvatureGraphOff", "Curvature comb off", "", {}, ""},
+  };
+  return list;
+}
+
+const AppCommand* App::findAppCommand(const std::string& name) {
+  std::string n = lower(name);
+  for (auto& c : appCommands())
+    if (lower(c.name) == n) return &c;
+  return nullptr;
+}
+
+// Names that start with what was typed: model commands and app commands together, and only
+// when there are none, names that contain it.
+std::vector<std::string> App::completeCommand(const std::string& typed) {
+  std::string t = lower(typed);
+  std::vector<std::string> a, b;
+  auto look = [&](const std::string& name) {
+    std::string l = lower(name);
+    if (l.rfind(t, 0) == 0) a.push_back(name);
+    else if (l.find(t) != std::string::npos) b.push_back(name);
+  };
+  for (auto* c : CommandRegistry::instance().all()) look(c->name);
+  for (auto& c : appCommands())
+    if (!CommandRegistry::instance().find(c.name)) look(c.name);
+  auto& r = a.empty() ? b : a;
+  std::stable_sort(r.begin(), r.end(), [](const std::string& x, const std::string& y) {
+    return x.size() != y.size() ? x.size() < y.size() : x < y;
+  });
+  return r;
+}
+
+// Lines the window itself answers. `ask`: with no option given, offer them on the command line.
+bool App::windowCommand(const std::string& line, bool ask) {
+  std::string head = line.substr(0, line.find(' '));
+  if (ask && head == line)
+    if (auto* c = findAppCommand(head); c && !c->ask.empty()) {
+      asking_ = *c;
+      if (c->name == "Zoom") zoomWindow_ = true;
+      focusInput_ = true;
+      return true;
+    }
+  return pointsCommand(line) || displayModeCommand(line) || viewCommand(line);
+}
+
+// The answer to a window command's options ("Zoom", then "Extents").
+void App::answerAsking(const std::string& text) {
+  AppCommand c = *asking_;
+  std::string t = text.empty() ? c.def : text;
+  if (t.empty()) return print("Choose one of the options, or Esc to stop");
+  if (!c.options.empty()) {
+    std::string first = lower(t.substr(0, t.find(' ')));
+    bool ok = false;
+    for (auto& o : c.options)
+      if (lower(o).rfind(first, 0) == 0) {
+        t = o + (t.find(' ') == std::string::npos ? "" : t.substr(t.find(' ')));
+        ok = true;
+        break;
+      }
+    // Zoom takes a typed factor straight away.
+    if (!ok && c.name == "Zoom" && std::atof(first.c_str()) > 0) t = "Factor " + first, ok = true;
+    if (!ok) return print("Choose one of the options, or Esc to stop");
+    std::string l = lower(t);
+    if (c.name == "Zoom" && l == "factor") {
+      asking_ = AppCommand{"Zoom Factor", "", "Zoom factor", {}, "2"};
+      return;
+    }
+    if (c.name == "NamedView" && t.find(' ') == std::string::npos && l != "list") {
+      asking_ = AppCommand{"NamedView " + t, "", "Name of the view", {}, ""};
+      return;
+    }
+  }
+  asking_.reset();
+  if (!(c.name == "Zoom" && lower(t) == "window")) zoomWindow_ = false;
+  print(c.name + " " + t);
+  windowCommand(c.name + " " + t, false);
+}
+
+// ---- keyboard ----------------------------------------------------------------------------------
+
+void App::runShortcut(const std::string& command) {
+  const bool busy = session_.status() == CommandSession::Status::Collecting;
+  std::string head = lower(command.substr(0, command.find(' ')));
+  if (busy) {
+    // While a command runs, Ctrl+Z takes back its last point; view and snap keys still work.
+    if (head == "undo") {
+      session_.feedText("undo");
+      return;
+    }
+    static const char* through[] = {"help",   "commandhistory", "properties", "camera",         "grid",  "ortho",
+                                    "snap",   "undoview",       "redoview",   "setdisplaymode", "zoom",  "nextviewport",
+                                    "osnap",  "planar",         "crosshair",  "maxviewport",    "layer", "setmaximizedviewport",
+                                    "selectionfiltertoggle"};
+    for (auto* t : through)
+      if (head == t) {
+        windowCommand(command, false);
+        return;
+      }
+    session_.cancel();
+  }
+  asking_.reset();
+  if (windowCommand(command, false)) {
+    history_.push_back(command);
+    return;
+  }
+  if (!CommandRegistry::instance().find(command.substr(0, command.find(' ')))) {
+    print(command + " is not in Akriti's 3D side yet");
+    return;
+  }
+  if (command.find(' ') == std::string::npos) startCommand(command);
+  else runCommandLine(command);
+}
+
+void App::handleKeys() {
+  ImGuiIO& io = ImGui::GetIO();
+  // A tap of Alt (down and up again quickly) turns a drag into a copy.
+  const bool altPressed = ImGui::IsKeyPressed(ImGuiKey_LeftAlt, false) || ImGui::IsKeyPressed(ImGuiKey_RightAlt, false);
+  const bool altReleased = ImGui::IsKeyReleased(ImGuiKey_LeftAlt) || ImGui::IsKeyReleased(ImGuiKey_RightAlt);
+  if (altPressed) altDownAt_ = ImGui::GetTime();
+  altTapped_ = altReleased && ImGui::GetTime() - altDownAt_ < 0.4;
+
+  // Typing goes to the command line unless another box has the keys.
+  const bool otherBox = io.WantTextInput && !cmdActive_;
+  const bool cmdFree = !otherBox && input_.empty();
+
+
+  auto pressed = [&](const Shortcut& s) {
+    Chord c = parseChord(s.chord);
+    if (c.key == ImGuiKey_None || c.ctrl != io.KeyCtrl || c.shift != io.KeyShift || c.alt != io.KeyAlt) return false;
+    bool function = c.key >= ImGuiKey_F1 && c.key <= ImGuiKey_F12;
+    if (otherBox && !function) return false;
+    // With text on the command line these keys edit it.
+    bool edits = c.key == ImGuiKey_Delete || c.key == ImGuiKey_Home || c.key == ImGuiKey_End ||
+                 (c.ctrl && !c.shift && !c.alt &&
+                  (c.key == ImGuiKey_A || c.key == ImGuiKey_C || c.key == ImGuiKey_V || c.key == ImGuiKey_X ||
+                   c.key == ImGuiKey_Z || c.key == ImGuiKey_Y));
+    if (edits && !cmdFree) return false;
+    if (c.key == ImGuiKey_Delete && doc_.selection().empty()) return false;
+    return ImGui::IsKeyPressed(c.key, false);
+  };
+  for (auto& s : shortcuts())
+    if (!s.command.empty() && pressed(s)) {
+      runShortcut(s.command);
+      break;
+    }
+
+  if (cmdFree && !radialOpen_) {
+    // Tab: hold the direction from the last point; again for a circle; again to let go.
+    if (ImGui::IsKeyPressed(ImGuiKey_Tab, false) && !io.KeyCtrl && !io.KeyAlt && pointWanted()) pressTab();
+    // Arrow keys turn a perspective view and slide a parallel one; with Alt they nudge objects.
+    double x = 0, y = 0, z = 0;
+    if (ImGui::IsKeyPressed(ImGuiKey_LeftArrow)) x = -1;
+    if (ImGui::IsKeyPressed(ImGuiKey_RightArrow)) x = 1;
+    if (ImGui::IsKeyPressed(ImGuiKey_UpArrow)) y = 1;
+    if (ImGui::IsKeyPressed(ImGuiKey_DownArrow)) y = -1;
+    if (ImGui::IsKeyPressed(ImGuiKey_PageUp)) z = 1;
+    if (ImGui::IsKeyPressed(ImGuiKey_PageDown)) z = -1;
+    if (x != 0 || y != 0 || z != 0) {
+      ViewPanel& v = views_[activeView_];
+      if (io.KeyAlt) {
+        if (session_.status() != CommandSession::Status::Collecting) nudge(x, y, z);
+      } else if (!v.locked) {
+        if (ImGui::GetTime() - v.lastWheelSave > 0.8) saveView(v);
+        v.lastWheelSave = ImGui::GetTime();
+        double h = std::max(1.f, v.size.y);
+        if (z != 0) v.cam.zoom(z > 0 ? 0.85 : 1 / 0.85);
+        else if (v.cam.kind == render::ViewKind::Perspective && !io.KeyShift) v.cam.orbit(x * 15, y * 15);
+        else v.cam.pan(-x * h * 0.05, y * h * 0.05, h);
+      }
+    }
+  }
+
+  if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
+    if (objDrag_.armed) {
+      objDrag_ = ObjDrag{};
+      dragButton_ = -1;
+      dragging_ = false;
+    } else if (gumball_.active >= 0) {
+      gumball_.active = Gumball::None;
+    } else if (asking_ || zoomWindow_) {
+      asking_.reset();
+      zoomWindow_ = false;
+    } else if (session_.status() == CommandSession::Status::Collecting) {
+      session_.cancel();
+    } else if (!otherBox) {
+      if (!cpSel_.empty()) cpSel_.clear();
+      else if (!pointsOn_.empty()) pointsCommand("PointsOff");
+      subSel_.clear();
+      doc_.clearSelection();
+    }
+    input_.clear();
+  }
+
+  // The command line takes the keys whenever nothing else needs them, as in Rhino. What was
+  // typed before it had them is kept.
+  const bool popup = ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
+  if (!io.WantTextInput && !popup && !ImGui::IsAnyItemActive() && !gumball_.typedOpen) {
+    if (ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false) ||
+        ImGui::IsKeyPressed(ImGuiKey_Space, false)) {
+      submitInput();
+    } else if (!io.KeyCtrl) {
+      for (ImWchar c : io.InputQueueCharacters)
+        if (c > 32 && c < 0x10000) {
+          char u[5] = {};
+          if (c < 0x80) u[0] = char(c);
+          else if (c < 0x800) u[0] = char(0xC0 | (c >> 6)), u[1] = char(0x80 | (c & 0x3F));
+          else u[0] = char(0xE0 | (c >> 12)), u[1] = char(0x80 | ((c >> 6) & 0x3F)), u[2] = char(0x80 | (c & 0x3F));
+          input_ += u;
+        }
+    }
+    focusInput_ = true;
+    cursorToEnd_ = true;
+  }
+}
+
+// Does Space end what is typed, as Enter does? Not inside free text, and not after a window
+// command that takes words of its own ("NamedView Save front elevation").
+bool App::spaceSubmits() const {
+  if (asking_) return asking_->options.empty() ? asking_->name.rfind("NamedView", 0) != 0 : input_.find(' ') == std::string::npos;
+  if (session_.status() == CommandSession::Status::Collecting) {
+    auto* in = session_.currentInput();
+    return !in || in->kind != InputKind::Text;
+  }
+  if (input_.empty()) return true;
+  if (input_.find(' ') != std::string::npos) return false;
+  if (CommandRegistry::instance().find(input_)) return true;
+  if (auto* c = findAppCommand(input_)) return !c->ask.empty();
+  return false;
+}
+
+// ---- windows: help, history, shortcuts --------------------------------------------------------
+
+void App::helpWindow() {
+  if (!showHelp_) return;
+  ImGui::SetNextWindowSize({620 * ImGui::GetFontSize() / 13.0f, 460 * ImGui::GetFontSize() / 13.0f}, ImGuiCond_Appearing);
+  if (ImGui::Begin("Help", &showHelp_, ImGuiWindowFlags_NoCollapse)) {
+    ImGui::SetNextItemWidth(-1);
+    ImGui::InputTextWithHint("##find", "Find a command", &helpFind_);
+    ImGui::BeginChild("list");
+    std::string f = lower(helpFind_);
+    if (ImGui::BeginTable("cmds", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_Resizable)) {
+      ImGui::TableSetupColumn("Command", ImGuiTableColumnFlags_WidthStretch, 0.28f);
+      ImGui::TableSetupColumn("What it does", ImGuiTableColumnFlags_WidthStretch, 0.52f);
+      ImGui::TableSetupColumn("Key", ImGuiTableColumnFlags_WidthStretch, 0.20f);
+      ImGui::TableHeadersRow();
+      auto row = [&](const std::string& name, const std::string& help) {
+        if (!f.empty() && lower(name).find(f) == std::string::npos && lower(help).find(f) == std::string::npos) return;
+        ImGui::TableNextRow();
+        ImGui::TableNextColumn();
+        if (ImGui::Selectable(name.c_str(), false, ImGuiSelectableFlags_SpanAllColumns)) startCommand(name);
+        ImGui::TableNextColumn();
+        ImGui::TextWrapped("%s", help.c_str());
+        ImGui::TableNextColumn();
+        for (auto& s : shortcuts())
+          if (lower(s.command) == lower(name)) ImGui::TextUnformatted(s.chord.c_str());
+      };
+      for (auto* c : CommandRegistry::instance().all()) row(c->name, c->help);
+      for (auto& c : appCommands())
+        if (!CommandRegistry::instance().find(c.name)) row(c.name, c.help);
+      ImGui::EndTable();
+    }
+    ImGui::EndChild();
+  }
+  ImGui::End();
+}
+
+void App::historyWindow() {
+  if (!showHistory_) return;
+  ImGui::SetNextWindowSize({620 * ImGui::GetFontSize() / 13.0f, 400 * ImGui::GetFontSize() / 13.0f}, ImGuiCond_Appearing);
+  if (ImGui::Begin("Command history", &showHistory_, ImGuiWindowFlags_NoCollapse)) {
+    std::string all;
+    for (auto& l : log_) all += l + "\n";
+    if (ImGui::Button("Copy all")) ImGui::SetClipboardText(all.c_str());
+    ImGui::InputTextMultiline("##h", &all, {-1, -1}, ImGuiInputTextFlags_ReadOnly);
+  }
+  ImGui::End();
+}
+
+void App::keysWindow() {
+  if (!showKeys_) return;
+  ImGui::SetNextWindowSize({560 * ImGui::GetFontSize() / 13.0f, 480 * ImGui::GetFontSize() / 13.0f}, ImGuiCond_Appearing);
+  if (ImGui::Begin("Keyboard shortcuts", &showKeys_, ImGuiWindowFlags_NoCollapse)) {
+    ImGui::TextWrapped(
+        "While a point is wanted: Shift turns Ortho the other way, Tab locks the direction (again: a circle), Ctrl+click "
+        "starts the elevator, Alt turns object snaps the other way. Type 40 for a distance, <30 for an angle.");
+    ImGui::TextWrapped(
+        "While dragging: tap Alt to copy, hold Ctrl to lift. Alt+arrows nudge. Ctrl+Shift+click picks a face or an edge.");
+    ImGui::Separator();
+    static std::string newKey, newCmd;
+    ImGui::SetNextItemWidth(130);
+    ImGui::InputTextWithHint("##nk", "Ctrl+Shift+D", &newKey);
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(220);
+    ImGui::InputTextWithHint("##nc", "Command (empty turns the key off)", &newCmd);
+    ImGui::SameLine();
+    if (ImGui::Button("Set")) {
+      if (parseChord(newKey).key == ImGuiKey_None) {
+        print("Type a key such as F4, Ctrl+D or Ctrl+Shift+D");
+      } else {
+        keyOverrides_[newKey] = newCmd;
+        shortcuts_.clear();
+        savePrefs();
+        newKey.clear(), newCmd.clear();
+      }
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Defaults")) keyOverrides_.clear(), shortcuts_.clear(), savePrefs();
+    ImGui::BeginChild("keys");
+    if (ImGui::BeginTable("k", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV)) {
+      ImGui::TableSetupColumn("Key", ImGuiTableColumnFlags_WidthStretch, 0.2f);
+      ImGui::TableSetupColumn("Command", ImGuiTableColumnFlags_WidthStretch, 0.4f);
+      ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthStretch, 0.4f);
+      ImGui::TableHeadersRow();
+      for (auto& s : shortcuts()) {
+        ImGui::TableNextRow();
+        ImGui::TableNextColumn();
+        if (ImGui::Selectable(s.chord.c_str(), false, ImGuiSelectableFlags_SpanAllColumns)) newKey = s.chord, newCmd = s.command;
+        ImGui::TableNextColumn();
+        ImGui::TextUnformatted(s.command.c_str());
+        ImGui::TableNextColumn();
+        ImGui::TextDisabled("%s", s.about.c_str());
+      }
+      ImGui::EndTable();
+    }
+    ImGui::EndChild();
+  }
+  ImGui::End();
+}
+
+}  // namespace ak::app

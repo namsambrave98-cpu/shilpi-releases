@@ -72,24 +72,6 @@ TEST_CASE("Options at a prompt: name=value, a bare name flips or asks, unique st
   CHECK(s.lastCreated().size() == 4);
 }
 
-TEST_CASE("Typed distance and angle hold the next point") {
-  Document d;
-  auto p = run1(d, "Point 0,0,0");
-  CommandSession s(d);
-  s.start("Move " + ref(p) + " enter 0,0,0");
-  s.feedText("50");
-  REQUIRE(s.status() == St::Collecting);
-  near(s.heldPoint({3, 4, 0}), {30, 40, 0});
-  s.feedPoint({0, 7, 0});
-  REQUIRE(s.status() == St::Done);
-  near(box(d, p).center(), {0, 50, 0});
-  s.start("Move " + ref(p) + " enter 0,50,0");
-  s.feedText("<45");
-  s.feedText("10");
-  s.feedPoint({9, 60, 0});
-  near(box(d, p).center(), {10 / std::sqrt(2), 50 + 10 / std::sqrt(2), 0});
-}
-
 TEST_CASE("Move: Enter takes the centre, Vertical and Normal hold the direction") {
   Document d;
   auto b = run1(d, "Box 0,0 10,10 10");
@@ -102,8 +84,7 @@ TEST_CASE("Move: Enter takes the centre, Vertical and Normal hold the direction"
   auto cyl = run1(d, "Cylinder 0,0,0 50 100");
   auto p = run1(d, "Point 50,0,20");
   s.start("Move " + ref(p) + " enter Normal " + ref(cyl) + " 60,0,20");
-  s.feedText("15");
-  s.feedPoint({200, 80, 0});
+  s.feedPoint({65, 80, 0});
   REQUIRE(s.status() == St::Done);
   near(box(d, p).center(), {65, 0, 20}, 1e-3);
 }

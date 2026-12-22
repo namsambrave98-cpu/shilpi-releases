@@ -19,6 +19,8 @@ number of computers at no cost. None of them limits commercial or in-house use.
 | [SCOWL word lists](http://wordlist.aspell.net) (Debian `wamerican` and `wbritish`) | 2020.12.07 | permissive, several notices | `share/words/english.txt`, the words the spelling check knows | Keep the notices, in `share/words/LICENSE.txt`. |
 | [.NET runtime](https://github.com/dotnet/runtime) | 8.0 | MIT | Packed inside `akriti-dwg` so nothing has to be installed | Keep the copyright notice. |
 | [doctest](https://github.com/doctest/doctest) | 2.4.12 | MIT | Unit tests (not shipped) | None. |
+| [rhino3dm](https://github.com/mcneel/rhino3dm) | 8.17 | MIT | The stand-in for testing the Grasshopper link (not shipped) | None. |
+| [Mono.Cecil](https://github.com/jbevain/cecil) | 0.11.6 | MIT | `tools/grasshopper/CheckSdk` (not shipped) | None. |
 
 Build-time only: CMake (BSD 3-clause), Ninja (Apache 2.0), vcpkg (MIT).
 
@@ -26,5 +28,7 @@ Not used, on purpose:
 
 - **Diligent Engine** — its Metal backend is under a commercial licence.
 - **Parasolid, ACIS, Rhino SDK/RhinoCommon** — closed, per-seat licences.
+  The optional Grasshopper plug-in (tools/grasshopper) is built with McNeel's published SDK
+  packages and runs inside the user's own Rhino; none of McNeel's files are part of Akriti.
 - **Qt** — a candidate for a later, more polished UI shell under LGPL 3; not
   used yet.

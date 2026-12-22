@@ -1,0 +1,36 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    The Grasshopper plug-in. One file, AkritiLink.gha, for Rhino 8 and Rhino 9: built against the
+    first Rhino 8 SDK so both can load it. It is plain .NET code with no processor of its own (AnyCPU),
+    so it runs the same in Rhino on Intel and AMD PCs and in Rhino 9 on Windows on ARM.
+
+      dotnet build -c Release                         build the plug-in
+      dotnet build -c Release -p:Rhino=9.1.26315.13001   check that it also builds with Rhino 9's SDK
+  -->
+  <PropertyGroup>
+    <Rhino Condition="'$(Rhino)' == ''">8.0.23304.9001</Rhino>
+    <TargetFramework Condition="$(Rhino.StartsWith('8.'))">net7.0</TargetFramework>
+    <TargetFramework Condition="!$(Rhino.StartsWith('8.'))">net8.0</TargetFramework>
+    <CheckEolTargetFramework>false</CheckEolTargetFramework>
+    <PlatformTarget>AnyCPU</PlatformTarget>
+    <AssemblyName>AkritiLink</AssemblyName>
+    <RootNamespace>AkritiLink</RootNamespace>
+    <Version>0.1.0</Version>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <TargetExt>.gha</TargetExt>
+    <DebugType>none</DebugType>
+    <NoWarn>NU1701</NoWarn>
+    <Deterministic>true</Deterministic>
+    <PathMap>$(MSBuildProjectDirectory)/..=/akriti-link</PathMap>
+    <GenerateDependencyFile>false</GenerateDependencyFile>
+    <GenerateRuntimeConfigurationFiles>false</GenerateRuntimeConfigurationFiles>
+    <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../Shared/*.cs" LinkBase="Shared" />
+    <!-- McNeel's published SDK packages, for building only: Rhino brings its own copies. -->
+    <PackageReference Include="Grasshopper" Version="$(Rhino)" ExcludeAssets="runtime" />
+    <PackageReference Include="RhinoCommon" Version="$(Rhino)" ExcludeAssets="runtime" />
+  </ItemGroup>
+</Project>
