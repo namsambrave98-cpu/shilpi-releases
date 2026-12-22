@@ -24,6 +24,7 @@ struct DisplayOptions {
   bool grid = true;
   bool axes = true;
   bool xray = false;                 // see-through faces
+  bool showHidden = false;           // draw hidden objects ghosted, so they can be picked (ShowSelected)
   bool rendered = false;             // Rendered mode: materials, textures, sun and sky lighting
   bool shadows = true;               // Rendered: sun shadows
   bool groundPlane = true;           // Rendered: a ground under the model that takes shadows
@@ -153,6 +154,8 @@ class ViewportRenderer {
   std::vector<WGPUBindGroup> slotTexture_;  // per draw slot
   GpuTexture makeTexture(const std::uint8_t* rgba, int w, int h, const char* label);
   WGPUBindGroup textureGroup(const std::string& path);
+  std::vector<bool> ghost_;  // per draw slot: a hidden object drawn as edges for picking
+  bool lastShowHidden_ = false;
   std::vector<bool> glass_;  // per draw slot: drawn after the opaque faces with blending
   WGPURenderPipeline meshPipe_ = nullptr, meshXrayPipe_ = nullptr, edgePipe_ = nullptr, overlayPipe_ = nullptr,
                      overlayTopPipe_ = nullptr, meshPickPipe_ = nullptr, edgePickPipe_ = nullptr;

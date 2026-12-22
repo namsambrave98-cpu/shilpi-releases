@@ -130,6 +130,8 @@ class App {
   void gumballTypedInput();
   // selection tools (select_tools.cpp)
   bool selectable(const Object& o) const;
+  bool showHiddenNow() const;
+  bool cmdLineIdle_ = false;   // the command line has the keys but nothing typed: Ctrl shortcuts still work  // ShowSelected is asking for hidden objects: draw them ghosted to pick
   std::vector<ObjectId> rectSelect(const ViewPanel& v, double x0, double y0, double x1, double y1, std::uint32_t pw,
                                    std::uint32_t ph, bool crossing) const;
   std::vector<ObjectId> withGroups(const std::vector<ObjectId>& ids) const;  // add the rest of each outermost group

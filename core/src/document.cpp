@@ -76,8 +76,15 @@ Color Document::displayColor(const Object& o) const {
 }
 
 bool Document::isVisible(const Object& o) const {
+  if (o.hidden) return false;
   auto* l = layer(o.layer);
   return !l || l->visible;
+}
+
+bool Document::isLocked(const Object& o) const {
+  if (o.locked) return true;
+  auto* l = layer(o.layer);
+  return l && l->locked;
 }
 
 BBox Document::boundingBox(bool visibleOnly) const {

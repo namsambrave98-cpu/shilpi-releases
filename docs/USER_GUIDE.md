@@ -33,6 +33,16 @@ cannot be picked by clicking or by a box, and the button turns orange.
 after them. Groups are kept in Akriti files and in .3dm files. The Properties
 panel shows the group of what is selected.
 
+**Hiding and locking** (the *Visibility* tools): `Hide` (Ctrl+H) takes objects
+out of view and `Show` (Ctrl+Alt+H) brings them all back; `ShowSelected` draws
+the hidden ones see-through so you can pick the ones to bring back. `Lock`
+(Ctrl+L) keeps objects in view, greyed, so you can snap to them but not pick
+or change them; `Unlock` (Ctrl+Alt+L) and `UnlockSelected` free them. A
+locked layer locks its objects the same way. `Isolate` hides everything but
+the chosen objects and `Unisolate` brings back what it hid; `IsolateLock` and
+`UnisolateLock` do the same with locking. `HideSwap` and `LockSwap` swap the
+two sides. Hidden and locked objects keep that state in Akriti and .3dm files.
+
 ## Mouse
 
 | Action | Effect |
@@ -58,6 +68,8 @@ panel shows the group of what is selected.
 | Ctrl+Z / Ctrl+Y | Undo / redo |
 | Ctrl+S, Ctrl+O, Ctrl+N | Save, open or import, new |
 | Ctrl+E | Zoom extents in every view |
+| Ctrl+H / Ctrl+Alt+H | Hide the selection / show everything hidden |
+| Ctrl+L / Ctrl+Alt+L | Lock the selection / unlock everything |
 | Delete | Delete the selection |
 | F4 / F7 / F8 | Shaded on/off, grid on/off, ortho on/off |
 

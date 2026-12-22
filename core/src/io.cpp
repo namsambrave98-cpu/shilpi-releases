@@ -171,7 +171,12 @@ void exportFile(const Document& doc, const std::string& path, const ExportOption
   if (e == "step" || e == "stp") return exportStep(doc, path, opt);
   if (e == "iges" || e == "igs") return exportIges(doc, path, opt);
   if (e == "stl") return exportStl(doc, path, opt);
-  if (e == "3dm") return export3dm(doc, path, opt);
+  if (e == "3dm") {
+    // .3dm keeps hidden objects and layers that are off, marked as such, like Rhino's own files.
+    ExportOptions all = opt;
+    all.visibleOnly = false;
+    return export3dm(doc, path, all);
+  }
   if (e == "dxf") return exportDxf(doc, path, opt);
   if (e == "svg") return exportSvg(doc, path, opt);
   if (e == "ifc") {
@@ -210,6 +215,8 @@ std::string toAkrString(const Document& doc) {
     if (o->color) jo["color"] = o->color->toHex();
     if (!o->userText.empty()) jo["userText"] = o->userText;
     if (!o->groups.empty()) jo["groups"] = o->groups;
+    if (o->hidden) jo["hidden"] = o->hidden;
+    if (o->locked) jo["locked"] = o->locked;
     jo["faceNames"] = o->names.faces;
     if (o->drafting)
       jo["drafting"] = {{"linetype", o->drafting->linetype}, {"lineweight", o->drafting->lineweight},
@@ -258,6 +265,8 @@ void fromAkrString(Document& doc, const std::string& text) {
     if (jo.contains("color")) o.color = Color::fromHex(jo["color"].get<std::string>());
     if (jo.contains("userText")) o.userText = jo["userText"].get<std::map<std::string, std::string>>();
     if (jo.contains("groups")) o.groups = jo["groups"].get<std::vector<std::string>>();
+    o.hidden = jo.value("hidden", std::uint8_t(0));
+    o.locked = jo.value("locked", std::uint8_t(0));
     o.names.faces = jo.value("faceNames", std::vector<std::string>{});
     if (jo.contains("drafting")) {
       DraftingComponent d;

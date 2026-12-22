@@ -87,6 +87,8 @@ struct Object {
   std::optional<Color> color;         // empty = by layer
   std::map<std::string, std::string> userText;
   std::vector<std::string> groups;    // group names, innermost first; picking one member picks the outermost group
+  std::uint8_t hidden = 0;            // 0 shown, 1 hidden (Hide), 2 hidden by Isolate
+  std::uint8_t locked = 0;            // 0 free, 1 locked (Lock), 2 locked by IsolateLock: seen and snapped to, not picked
   std::optional<DraftingComponent> drafting;
   std::optional<Annotation> annotation;
   std::optional<BimComponent> bim;
@@ -119,7 +121,9 @@ class Document {
   const Layer* layer(LayerId id) const;
   const Layer* layerByName(const std::string& name) const;
   Color displayColor(const Object& o) const;
-  bool isVisible(const Object& o) const;
+  bool isVisible(const Object& o) const;            // its layer is on and it is not hidden
+  bool isLocked(const Object& o) const;             // it or its layer is locked
+  bool isSelectable(const Object& o) const { return isVisible(o) && !isLocked(o); }
   BBox boundingBox(bool visibleOnly = true) const;
 
   // ---- editing (outside a transaction each call becomes its own undo step)

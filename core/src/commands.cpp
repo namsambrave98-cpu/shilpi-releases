@@ -372,7 +372,8 @@ CommandSession::Status CommandSession::feedToken(const std::string& tok) {
       std::vector<ObjectId> ids;
       if (lt == "all") {
         for (auto id : doc_.objectIds())
-          if (auto o = doc_.get(id); o && doc_.isVisible(*o) && (!in->filter || in->filter(*o))) ids.push_back(id);
+          if (auto o = doc_.get(id); o && (in->anyState || doc_.isSelectable(*o)) && (!in->filter || in->filter(*o)))
+            ids.push_back(id);
       } else if (lt == "last") {
         // What the last command made (all of it, like Rhino), else the newest object.
         for (auto id : doc_.lastCreated())
@@ -440,9 +441,14 @@ CommandSession::Status CommandSession::feedPoint(const Vec3& p) {
 CommandSession::Status CommandSession::feedObjects(const std::vector<ObjectId>& ids) {
   auto* in = currentInput();
   if (!in || in->kind != InputKind::Objects) return status_;
+  int hiddenOrLocked = 0;
   for (auto id : ids) {
     auto o = doc_.get(refObject(id));
     if (!o) continue;
+    if (!in->anyState && !doc_.isSelectable(*o)) {
+      ++hiddenOrLocked;
+      continue;
+    }
     if (isSubRef(id)) {
       if (isFaceRef(id) ? !in->acceptFaces : !in->acceptEdges) continue;
       Object edge;
@@ -457,6 +463,8 @@ CommandSession::Status CommandSession::feedObjects(const std::vector<ObjectId>& 
     }
     if (std::find(repeatObjects_.begin(), repeatObjects_.end(), id) == repeatObjects_.end()) repeatObjects_.push_back(id);
   }
+  if (hiddenOrLocked && repeatObjects_.empty())
+    say(hiddenOrLocked == 1 ? "That object is hidden or locked (Show, Unlock)" : "Those objects are hidden or locked (Show, Unlock)");
   if (!in->repeat && (int)repeatObjects_.size() >= in->minCount) {
     values_[index_++] = repeatObjects_;
     repeatObjects_.clear();

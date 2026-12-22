@@ -1618,7 +1618,7 @@ void registerBuiltinCommands(CommandRegistry& r) {
           [](CommandContext& c) {
             std::vector<ObjectId> ids;
             for (auto id : c.doc().objectIds())
-              if (c.doc().isVisible(*c.doc().get(id))) ids.push_back(id);
+              if (c.doc().isSelectable(*c.doc().get(id))) ids.push_back(id);
             c.doc().selectOnly(ids);
           },
           false});
@@ -1722,6 +1722,7 @@ void registerBuiltinCommands(CommandRegistry& r) {
   registerSelectionCommands(r);
   registerEverydayCommands(r);
   registerCleanupCommands(r);
+  registerVisibilityCommands(r);
 }
 
 }  // namespace ak

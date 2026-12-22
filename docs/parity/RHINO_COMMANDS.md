@@ -4,7 +4,7 @@ Build order for matching Rhino. Names come from McNeel's public Rhino 8 command 
 
 Status: **has** means Akriti has a command of that name (or a Rhino alias). **partial** means a related Akriti command covers part of it. **lacks** means nothing yet. **not applicable** means the command only makes sense inside Rhino itself (its licence, plug-ins, account or website); the note says why, and these are not built. The last column says how the Akriti command was checked: by hand with the mouse in the running app, run in the app from its command line, by an automated test, or not yet tried. A "has" is not a claim that every Rhino option is there.
 
-Totals: 1075 Rhino commands listed. has 294, partial 12, lacks 746, not applicable 23.
+Totals: 1075 Rhino commands listed. has 306, partial 12, lacks 734, not applicable 23.
 
 | Group | has | partial | lacks | not applicable |
 |---|---|---|---|---|
@@ -14,7 +14,7 @@ Totals: 1075 Rhino commands listed. has 294, partial 12, lacks 746, not applicab
 | meshes | 0 | 0 | 109 | 0 |
 | SubD | 0 | 0 | 55 | 0 |
 | rendering | 1 | 0 | 78 | 0 |
-| display and interface | 8 | 3 | 156 | 0 |
+| display and interface | 20 | 3 | 144 | 0 |
 | file and settings | 0 | 7 | 72 | 0 |
 | hardware (digitizer arms) | 0 | 0 | 11 | 0 |
 | not applicable | 0 | 0 | 0 | 23 |
@@ -483,12 +483,12 @@ Totals: 1075 Rhino commands listed. has 294, partial 12, lacks 746, not applicab
 | HatchScale | P3 later | everyday work | lacks |  |  |
 | HBar | P3 later | everyday work | lacks |  |  |
 | Help | P3 later | display and interface | lacks |  |  |
-| Hide | P3 later | display and interface | lacks |  |  |
+| Hide | P3 later | display and interface | has | tested in app by hand |  |
 | HideInDetail | P3 later | display and interface | lacks |  |  |
 | HideLayersInDetail | P3 later | display and interface | lacks |  |  |
 | HidePt | P3 later | display and interface | lacks |  |  |
 | HideRenderMesh | P3 later | meshes | lacks |  |  |
-| HideSwap | P3 later | display and interface | lacks |  |  |
+| HideSwap | P3 later | display and interface | has | run in the app |  |
 | HighlightObjectLayers | P3 later | display and interface | lacks |  |  |
 | History | P3 later | everyday work | lacks |  |  |
 | HistoryPurge | P3 later | everyday work | lacks |  |  |
@@ -513,8 +513,8 @@ Totals: 1075 Rhino commands listed. has 294, partial 12, lacks 746, not applicab
 | IntersectSelf | P3 later | everyday work | lacks |  |  |
 | Invert | P3 later | everyday work | has | run in the app |  |
 | InvertPt | P3 later | everyday work | lacks |  |  |
-| Isolate | P3 later | display and interface | lacks |  |  |
-| IsolateLock | P3 later | display and interface | lacks |  |  |
+| Isolate | P3 later | display and interface | has | run in the app |  |
+| IsolateLock | P3 later | display and interface | has | run in the app |  |
 | Isometric | P3 later | display and interface | lacks |  |  |
 | JoinCopy | P3 later | everyday work | lacks |  |  |
 | Lasso | P3 later | display and interface | lacks |  |  |
@@ -533,8 +533,8 @@ Totals: 1075 Rhino commands listed. has 294, partial 12, lacks 746, not applicab
 | Linetypes | P3 later | everyday work | lacks |  |  |
 | List | P3 later | everyday work | lacks |  |  |
 | LoadScript | P3 later | file and settings | lacks |  |  |
-| Lock | P3 later | display and interface | lacks |  |  |
-| LockSwap | P3 later | display and interface | lacks |  |  |
+| Lock | P3 later | display and interface | has | tested in app by hand |  |
+| LockSwap | P3 later | display and interface | has | run in the app |  |
 | LockViewport | P3 later | display and interface | lacks |  |  |
 | Login | P3 later | not applicable | not applicable |  | signs in to a McNeel (Rhino) account |
 | Logout | P3 later | not applicable | not applicable |  | signs out of a McNeel (Rhino) account |
@@ -938,7 +938,7 @@ Totals: 1075 Rhino commands listed. has 294, partial 12, lacks 746, not applicab
 | ShadeSelected | P3 later | display and interface | lacks |  |  |
 | Shear | P3 later | everyday work | has | run in the app | missing: shears in the construction plane |
 | ShortPath | P3 later | everyday work | lacks |  |  |
-| Show | P3 later | display and interface | lacks |  |  |
+| Show | P3 later | display and interface | has | tested in app by hand |  |
 | ShowDir | P3 later | display and interface | lacks |  |  |
 | ShowDirOff | P3 later | display and interface | lacks |  |  |
 | ShowEdgesOff | P3 later | display and interface | has | run in the app |  |
@@ -949,7 +949,7 @@ Totals: 1075 Rhino commands listed. has 294, partial 12, lacks 746, not applicab
 | ShowOsnap | P3 later | display and interface | lacks |  |  |
 | ShowPt | P3 later | display and interface | lacks |  |  |
 | ShowRenderMesh | P3 later | meshes | lacks |  |  |
-| ShowSelected | P3 later | display and interface | lacks |  |  |
+| ShowSelected | P3 later | display and interface | has | tested in app by hand |  |
 | ShowSelectedInDetail | P3 later | display and interface | lacks |  |  |
 | ShowToolbar | P3 later | display and interface | lacks |  |  |
 | ShowZBuffer | P3 later | rendering | lacks |  |  |
@@ -1046,11 +1046,11 @@ Totals: 1075 Rhino commands listed. has 294, partial 12, lacks 746, not applicab
 | Ungroup | P3 later | everyday work | has | run in the app |  |
 | UngroupAll | P3 later | everyday work | has | run in the app |  |
 | UnifyMeshNormals | P3 later | meshes | lacks |  |  |
-| Unisolate | P3 later | display and interface | lacks |  |  |
-| UnisolateLock | P3 later | display and interface | lacks |  |  |
+| Unisolate | P3 later | display and interface | has | run in the app |  |
+| UnisolateLock | P3 later | display and interface | has | run in the app |  |
 | UnjoinEdge | P3 later | everyday work | lacks |  |  |
-| Unlock | P3 later | display and interface | lacks |  |  |
-| UnlockSelected | P3 later | display and interface | lacks |  |  |
+| Unlock | P3 later | display and interface | has | tested in app by hand |  |
+| UnlockSelected | P3 later | display and interface | has | run in the app |  |
 | UnpackTextures | P3 later | rendering | lacks |  |  |
 | UnrollSrfUV | P3 later | everyday work | lacks |  |  |
 | UntrimBorder | P3 later | everyday work | lacks |  |  |

@@ -76,6 +76,9 @@ const std::vector<std::pair<const char*, std::vector<Tool>>>& toolsFor(Persona p
                      {"Array", "ArrayLinear"}, {"Polar array", "ArrayPolar"},
                      {"Bend", "Bend"}, {"Twist", "Twist"}, {"Taper", "Taper"}, {"Flow along curve", "Flow"},
                      {"Flow along surface", "FlowAlongSrf"}, {"Orient on surface", "OrientOnSrf"}, {"Array on surface", "ArraySrf"}}},
+      {"Visibility", {{"Hide", "Hide"}, {"Show all", "Show"}, {"Show some", "ShowSelected"}, {"Hide swap", "HideSwap"},
+                      {"Isolate", "Isolate"}, {"Unisolate", "Unisolate"}, {"Lock", "Lock"}, {"Unlock all", "Unlock"},
+                      {"Unlock some", "UnlockSelected"}, {"Lock swap", "LockSwap"}}},
       {"CPlane", {{"3 points", "CPlane3Pt"}, {"On object", "CPlaneObject"}, {"Origin", "CPlaneOrigin"},
                   {"Elevation", "CPlaneElevation"}, {"Reset", "CPlane View"}}},
       {"Analyse", {{"Zebra", "Zebra"}, {"Environment map", "EMap"}, {"Analysis off", "ZebraOff"},
@@ -1023,6 +1026,7 @@ void App::commandArea(const ImVec2& pos, const ImVec2& size) {
                                     ImGuiInputTextFlags_CallbackCompletion,
                                 cb, this);
   bool inputActive = ImGui::IsItemActive();
+  cmdLineIdle_ = inputActive && input_.empty();
   ImVec2 inputPos = ImGui::GetItemRectMin();
   if (enter) {
     submitInput();
@@ -1311,6 +1315,7 @@ void App::viewport(ViewPanel& v, int index) {
   if (hoverView_ == index || (hoverView_ < 0 && activeView_ == index)) overlay = previewLines(v);
   for (auto& l : gumballPreview(index)) overlay.push_back(l);
   for (auto& l : curvatureOverlay()) overlay.push_back(l);
+  v.opt.showHidden = showHiddenNow();
   v.vr->render(doc_, v.cam, v.opt, overlay);
   ImDrawList* dl = ImGui::GetWindowDrawList();
   dl->AddImage(ImTextureRef(ImTextureID(v.vr->colorView())), p0, {p0.x + avail.x, p0.y + avail.y}, {0, 0},
@@ -1414,6 +1419,12 @@ void App::handleKeys() {
   if (ctrl && ImGui::IsKeyPressed(ImGuiKey_E)) zoomExtentsAll();
   if (ctrl && ImGui::IsKeyPressed(ImGuiKey_Q)) quit_ = true;
   if (ctrl && ImGui::IsKeyPressed(ImGuiKey_A) && !textInputActive()) runCommandLine("SelAll");
+  // Rhino's keys for hiding and locking: Ctrl+H / Ctrl+Alt+H, Ctrl+L / Ctrl+Alt+L.
+  if (ctrl && (!textInputActive() || cmdLineIdle_)) {
+    bool alt = io.KeyAlt;
+    if (ImGui::IsKeyPressed(ImGuiKey_H)) startCommand(alt ? "Show" : "Hide");
+    if (ImGui::IsKeyPressed(ImGuiKey_L)) startCommand(alt ? "Unlock" : "Lock");
+  }
   if (ImGui::IsKeyPressed(ImGuiKey_F8)) snaps_.ortho = !snaps_.ortho, savePrefs();
   if (ImGui::IsKeyPressed(ImGuiKey_F7)) views_[activeView_].opt.grid = !views_[activeView_].opt.grid;
   if (ImGui::IsKeyPressed(ImGuiKey_F4)) views_[activeView_].opt.shaded = !views_[activeView_].opt.shaded;

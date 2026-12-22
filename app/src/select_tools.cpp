@@ -12,7 +12,23 @@
 
 namespace ak::app {
 
+bool App::showHiddenNow() const {
+  auto* in = session_.currentInput();
+  if (!in || in->kind != InputKind::Objects || !in->anyState) return false;
+  for (auto& [id, o] : doc_.state().objects)
+    if (o->hidden && (!in->filter || in->filter(*o))) return true;
+  return false;
+}
+
 bool App::selectable(const Object& o) const {
+  // Hidden and locked objects are never picked, except by ShowSelected and UnlockSelected.
+  auto* in = session_.currentInput();
+  bool any = in && in->kind == InputKind::Objects && in->anyState;
+  if (any) {
+    if (!in->filter || !in->filter(o)) return false;
+  } else if (!doc_.isSelectable(o)) {
+    return false;
+  }
   const SelectionFilter& f = selFilter_;
   if (!f.on) return true;
   if (o.annotation) return f.annotations;
@@ -58,7 +74,7 @@ std::vector<ObjectId> App::rectSelect(const ViewPanel& v, double x0, double y0, 
   // ... and, from the geometry, what lies inside or crosses it, hidden or not.
   for (auto& [id, e] : cache_.entries()) {
     auto o = doc_.get(id);
-    if (!o || !doc_.isVisible(*o) || !e.mesh) continue;
+    if (!o || !e.mesh || !(doc_.isVisible(*o) || (o->hidden && showHiddenNow()))) continue;
     const DisplayMesh& m = *e.mesh;
     bool anyIn = false, allIn = true, any = false;
     auto test = [&](const Vec3& p) {

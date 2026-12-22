@@ -617,6 +617,8 @@ ImportReport import3dm(Document& doc, const std::string& path) {
       a->GetGroupList(gl);
       for (int i = 0; i < gl.Count(); ++i)
         if (groupNames.count(gl[i])) o.groups.push_back(groupNames[gl[i]]);
+      if (a->Mode() == ON::hidden_object) o.hidden = 1;
+      else if (a->Mode() == ON::locked_object) o.locked = 1;
     }
     doc.add(std::move(o));
     rep.objects++;
@@ -690,6 +692,8 @@ void export3dm(const Document& doc, const std::string& path, const ExportOptions
     for (auto& [k, v] : o->userText) attr->SetUserString(wide(k).Array(), wide(v).Array());
     for (auto& g : o->groups)
       if (groupIndex.count(g)) attr->AddToGroup(groupIndex[g]);
+    if (o->hidden) attr->SetMode(ON::hidden_object);
+    else if (o->locked) attr->SetMode(ON::locked_object);
     if (o->bim) {
       attr->SetUserString(L"IfcClass", wide(o->bim->ifcClass).Array());
       if (!o->bim->level.empty()) attr->SetUserString(L"Level", wide(o->bim->level).Array());

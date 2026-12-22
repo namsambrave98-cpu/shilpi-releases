@@ -517,11 +517,13 @@ void ViewportRenderer::writeObjectUniforms(const Document& doc, const Camera& ca
   order.clear();
   slotToId_.clear();
   glass_.clear();
+  ghost_.clear();
   slotTexture_.clear();
   std::vector<std::uint8_t> data;
   for (auto& [id, entry] : cache_.entries()) {
     auto o = doc.get(id);
-    if (!o || !doc.isVisible(*o)) continue;
+    const bool ghost = o && !doc.isVisible(*o) && o->hidden && opt.showHidden;
+    if (!o || !(doc.isVisible(*o) || ghost)) continue;
     order.push_back(id);
     slotToId_.push_back(id);
     ObjectUniform u{};
@@ -535,8 +537,11 @@ void ViewportRenderer::writeObjectUniforms(const Document& doc, const Camera& ca
     if (!curveLike && int(c.r) + c.g + c.b < 90) face = Color{205, 205, 200};
     if (sel) face = Color{std::uint8_t((face.r + opt.selection.r) / 2), std::uint8_t((face.g + opt.selection.g) / 2),
                           std::uint8_t((face.b + opt.selection.b) / 2)};
-    setColor(u.color, face, opt.xray ? 0.35f : 1.0f);
-    bool isGlass = false;
+    // Locked objects are drawn greyed, like Rhino's locked colour.
+    if (doc.isLocked(*o) && !sel)
+      face = Color{std::uint8_t((face.r + 2 * 160) / 3), std::uint8_t((face.g + 2 * 160) / 3), std::uint8_t((face.b + 2 * 160) / 3)};
+    setColor(u.color, face, (opt.xray || ghost) ? 0.35f : 1.0f);
+    bool isGlass = ghost;
     if (opt.rendered && !curveLike) {
       if (const RenderMaterial* m = materialOf(*o)) {
         Color b = m->base;
@@ -553,6 +558,7 @@ void ViewportRenderer::writeObjectUniforms(const Document& doc, const Camera& ca
       }
     }
     glass_.push_back(isGlass);
+    ghost_.push_back(ghost);
     WGPUBindGroup tg = white_.group;
     if (opt.rendered && !curveLike)
       if (auto tm = textureOf(*o))
@@ -563,6 +569,8 @@ void ViewportRenderer::writeObjectUniforms(const Document& doc, const Camera& ca
         }
     slotTexture_.push_back(tg);
     Color ec = sel ? opt.selection : (curveLike ? c : opt.edgeColor);
+    if (doc.isLocked(*o) && !sel) ec = Color{std::uint8_t((ec.r + 2 * 150) / 3), std::uint8_t((ec.g + 2 * 150) / 3), std::uint8_t((ec.b + 2 * 150) / 3)};
+    if (ghost && !sel) ec = Color{150, 150, 160};
     setColor(u.edgeColor, ec, 1.0f);
     u.ids[0] = std::uint32_t(slotToId_.size());
     std::size_t at = data.size();
@@ -609,10 +617,12 @@ void ViewportRenderer::drawScene(WGPURenderPassEncoder pass, const std::vector<O
     std::uint32_t off = std::uint32_t(slot * kObjStride);
     wgpuRenderPassEncoderSetBindGroup(pass, 1, objectGroup_, 1, &off);
   };
-  auto drawFaces = [&](bool glassPass) {
+  auto drawFaces = [&](bool glassPass, bool ghostPass = false) {
     for (std::size_t i = 0; i < order.size(); ++i) {
       const auto& e = entries.at(order[i]);
       if (!e.indexCount) continue;
+      // Hidden objects shown for picking are drawn see-through, after everything else.
+      if (!pick && (i < ghost_.size() && ghost_[i]) != ghostPass) continue;
       bool g = !pick && opt.rendered && i < glass_.size() && glass_[i];
       if (g != glassPass) continue;
       bindObject(i);
@@ -630,6 +640,10 @@ void ViewportRenderer::drawScene(WGPURenderPassEncoder pass, const std::vector<O
     if (rend) {
       wgpuRenderPassEncoderSetPipeline(pass, meshGlassPipe_);
       drawFaces(true);
+    }
+    if (!pick && std::find(ghost_.begin(), ghost_.end(), true) != ghost_.end()) {
+      wgpuRenderPassEncoderSetPipeline(pass, meshXrayPipe_);
+      drawFaces(false, true);
     }
   }
   wgpuRenderPassEncoderSetPipeline(pass, pick ? edgePickPipe_ : edgePipe_);
@@ -692,6 +706,7 @@ void ViewportRenderer::render(const Document& doc, const Camera& cam, const Disp
     createPipelines();
   }
   cache_.sync(doc);
+  lastShowHidden_ = opt.showHidden;
 
   // Ground plane and sun shadows for Rendered views.
   BBox scene = doc.boundingBox();
@@ -1003,6 +1018,7 @@ void ViewportRenderer::renderIds(const Document& doc, const Camera& cam) {
   wgpuQueueWriteBuffer(gpu_.queue(), frameBuf_, 0, &fu, sizeof fu);
   std::vector<ObjectId> order;
   DisplayOptions opt;
+  opt.showHidden = lastShowHidden_;
   writeObjectUniforms(doc, cam, opt, order);
   WGPUCommandEncoder enc = wgpuDeviceCreateCommandEncoder(gpu_.device(), nullptr);
   WGPURenderPassColorAttachment ca = WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT;

@@ -34,6 +34,7 @@ struct InputSpec {
   std::function<bool(const Object&)> filter;  // for Objects
   bool acceptEdges = false;              // Objects: an edge of a surface or solid may stand for a curve
   bool acceptFaces = false;              // Objects: one face of a polysurface or solid may stand for a surface
+  bool anyState = false;                 // Objects: hidden and locked objects may be picked too (ShowSelected, UnlockSelected)
 };
 
 // An edge of an object, used where a command takes curves: "#5.e3" is edge 3
@@ -129,6 +130,7 @@ void registerModellingCommands(CommandRegistry& reg);  // modelling_commands.cpp
 void registerSelectionCommands(CommandRegistry& reg);  // selection_commands.cpp
 void registerEverydayCommands(CommandRegistry& reg);   // everyday_commands.cpp
 void registerCleanupCommands(CommandRegistry& reg);    // cleanup_commands.cpp
+void registerVisibilityCommands(CommandRegistry& reg); // visibility_commands.cpp
 
 // Parse "x,y,z", "x,y", "@dx,dy,dz" (relative) or "@dist<angle" (polar, on the cplane).
 std::optional<Vec3> parsePoint(const std::string& text, const Plane& cplane, const std::optional<Vec3>& last);

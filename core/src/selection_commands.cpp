@@ -130,7 +130,7 @@ void selectWhere(CommandContext& c, const Pred& pred) {
   int n = 0;
   for (auto id : c.doc().objectIds()) {
     auto o = c.doc().get(id);
-    if (!o || !c.doc().isVisible(*o)) continue;
+    if (!o || !c.doc().isSelectable(*o)) continue;
     if (c.doc().selection().count(id)) continue;
     if (!pred(c.doc(), *o)) continue;
     c.doc().select(id);
@@ -240,7 +240,7 @@ void registerSelectionCommands(CommandRegistry& r) {
     std::map<std::string, std::vector<ObjectId>> groups;
     for (auto id : c.doc().objectIds()) {
       auto o = c.doc().get(id);
-      if (!o || !c.doc().isVisible(*o)) continue;
+      if (!o || !c.doc().isSelectable(*o)) continue;
       groups[fingerprint(*o)].push_back(id);
     }
     int n = 0;
@@ -378,7 +378,7 @@ void registerSelectionCommands(CommandRegistry& r) {
           [](CommandContext& c) {
             std::vector<ObjectId> flip;
             for (auto id : c.doc().objectIds())
-              if (auto o = c.doc().get(id); o && c.doc().isVisible(*o) && !c.doc().selection().count(id)) flip.push_back(id);
+              if (auto o = c.doc().get(id); o && c.doc().isSelectable(*o) && !c.doc().selection().count(id)) flip.push_back(id);
             c.doc().selectOnly(flip);
             c.resultMessage = std::to_string(flip.size()) + (flip.size() == 1 ? " object" : " objects") + " selected";
           },
@@ -538,7 +538,7 @@ void registerSelectionCommands(CommandRegistry& r) {
             std::map<ObjectId, std::vector<Vec3>> ends;
             for (auto id : d.objectIds()) {
               auto o = d.get(id);
-              if (!o || !d.isVisible(*o) || !plainCurve(*o)) continue;
+              if (!o || !d.isSelectable(*o) || !plainCurve(*o)) continue;
               std::vector<Vec3> e;
               TopTools_IndexedDataMapOfShapeListOfShape vm;
               TopExp::MapShapesAndAncestors(o->shape, TopAbs_VERTEX, TopAbs_EDGE, vm);
