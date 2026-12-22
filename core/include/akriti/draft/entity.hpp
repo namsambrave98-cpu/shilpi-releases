@@ -162,6 +162,7 @@ struct Entity {
   // Image: v = lower left, lower right and upper left corner of the whole picture, text = its file,
   //   loops[0] the part shown, as fractions of the width and height.
   // Wipeout, Image: closed = without its edge.
+  double lift = 0;                                   // from a file: how high it lies there. Drawn flat; FLATTEN sets it to 0
   std::string group;                                 // objects with the same name here select together
 
   bool operator==(const Entity&) const = default;

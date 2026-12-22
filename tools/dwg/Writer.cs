@@ -396,6 +396,7 @@ sealed class Writer {
         foreach (var k in new[] { "la", "co", "tc", "lt", "ls", "lw" }) { a.F.Remove(k); if (now.F.TryGetValue(k, out var v)) a.F[k] = v; }
         if (now.Same(a)) { Props(old, r); return old; }
         old.GetType().GetProperty("Normal")?.SetValue(old, XYZ.AxisZ);
+        if (old is LwPolyline or Polyline2D or Hatch) old.GetType().GetProperty("Elevation")?.SetValue(old, 0.0);
       }
     }
     var e = Shape(r, old);

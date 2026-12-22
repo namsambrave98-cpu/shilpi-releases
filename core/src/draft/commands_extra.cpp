@@ -482,7 +482,18 @@ Task<> cmdCloseline(Session& s) {
 
 Task<> cmdFlatten(Session& s) {
   const auto ids = co_await s.select("Select objects to convert to 2D");
-  if (!ids.empty()) s.print(std::to_string(ids.size()) + (ids.size() == 1 ? " object lies" : " objects lie") + " flat already: these drawings have no heights.");
+  if (ids.empty()) co_return;
+  int n = 0;
+  double most = 0;
+  for (Id i : ids) if (Entity e = *s.db.get(i); e.lift != 0) {
+    most = std::max(most, std::fabs(e.lift));
+    e.lift = 0;
+    s.db.set(i, std::move(e));
+    ++n;
+  }
+  const int flat = int(ids.size()) - n;
+  if (n) s.print(std::to_string(n) + (n == 1 ? " object" : " objects") + " brought down to the paper, from up to " + s.len(most) + " above or below it.");
+  if (flat) s.print(std::to_string(flat) + (flat == 1 ? " object lies" : " objects lie") + " flat already.");
 }
 
 // ---- filling an area with a block or a picture -----------------------------------------------------------------------
@@ -1014,7 +1025,7 @@ const Variable* variable(const std::string& name) {
 std::pair<std::size_t, std::size_t> compareDrawings(MemDb& out, const MemDb& a, const MemDb& b) {
   Tables t = a.tables();
   auto plain = [](Entity e) {
-    e.handle.clear(), e.group.clear(), e.sources.clear(), e.raw.clear();
+    e.handle.clear(), e.group.clear(), e.sources.clear(), e.raw.clear(), e.lift = 0;
     if (e.type == EType::Dimension) e.block.clear();
     return e;
   };

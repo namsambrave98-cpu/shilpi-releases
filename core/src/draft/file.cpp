@@ -130,6 +130,7 @@ void write(std::string& o, const Entity& e, const std::string& picture = "", con
   auto I = [&](const char* k, int v, int def) { if (v != def) { o += '\t'; o += k; o += '='; o += std::to_string(v); } };
   S("h", e.handle, ""); S("sp", e.space, ""); S("la", e.props.layer, "0"); I("co", e.props.color, kByLayer);
   if (e.props.trueColor) { o += "\ttc="; o += std::to_string(*e.props.trueColor); }
+  N("hz", e.lift, 0);
   S("lt", e.props.linetype, "ByLayer"); N("ls", e.props.ltscale, 1); I("lw", e.props.lineweight, kLwByLayer);
   o += "\tv=";
   vertices(o, e.v);
@@ -180,6 +181,7 @@ std::optional<Entity> read(const std::vector<std::string_view>& f) {
     else if (is("ls")) e.props.ltscale = num(v) > 0 ? num(v) : 1;
     else if (is("lw")) e.props.lineweight = whole(v);
     else if (is("h")) e.handle = unesc(v);
+    else if (is("hz")) e.lift = num(v);
     else if (is("sp")) e.space = unesc(v);
     else if (is("cl")) e.closed = whole(v) != 0;
     else if (is("r")) e.radius = num(v);

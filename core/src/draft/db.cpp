@@ -447,6 +447,7 @@ Id MemDb::add(Entity e) {
   note(id);
   if (e.space.empty()) e.space = space;
   if (recording_ && e.type == EType::Dimension) e.block.clear();
+  if (recording_) e.lift = 0;
   if (recording_) e.handle.clear();                      // a copy is a new object to the file it came from
   std::string sp = e.space;
   put(id, std::make_shared<const Entity>(std::move(e)));

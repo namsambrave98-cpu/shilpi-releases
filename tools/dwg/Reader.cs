@@ -250,16 +250,43 @@ sealed class Reader {
     if (around.Count > 0) r.Set("so", string.Join(",", around));
   }
 
+  // How far an object lies above or below the paper. It is drawn flat here; FLATTEN takes this away and the saved file follows.
+  static double Height(Entity e) {
+    static double Far(params double[] z) { double m = 0; foreach (double d in z) if (double.IsFinite(d) && Math.Abs(d) > Math.Abs(m)) m = d; return Math.Abs(m) < 1e-6 ? 0 : m; }
+    return e switch {
+      Line l => Far(l.StartPoint.Z, l.EndPoint.Z),
+      Point p => Far(p.Location.Z),
+      Circle c => Far(c.Center.Z),
+      Ellipse c => Far(c.Center.Z, c.MajorAxisEndPoint.Z),
+      LwPolyline p => Far(p.Elevation),
+      Polyline3D p => Far(p.Vertices.Select(v => v.Location.Z).ToArray()),
+      Polyline2D p => Far(p.Elevation),
+      Spline s => Far(s.ControlPoints.Select(v => v.Z).Concat(s.FitPoints.Select(v => v.Z)).ToArray()),
+      TextEntity t => Far(t.InsertPoint.Z, t.AlignmentPoint.Z),
+      MText m => Far(m.InsertPoint.Z),
+      Insert i => Far(i.InsertPoint.Z),
+      Hatch h => Far(h.Elevation),
+      Solid q => Far(q.FirstCorner.Z, q.SecondCorner.Z, q.ThirdCorner.Z, q.FourthCorner.Z),
+      Face3D q => Far(q.FirstCorner.Z, q.SecondCorner.Z, q.ThirdCorner.Z, q.FourthCorner.Z),
+      XLine x => Far(x.FirstPoint.Z, x.Direction.Z),
+      Ray x => Far(x.StartPoint.Z, x.Direction.Z),
+      Leader l => Far(l.Vertices.Select(v => v.Z).ToArray()),
+      Dimension d => Far(d.DefinitionPoint.Z),
+      _ => 0,
+    };
+  }
+
   public Rec Record(Entity e, string space) {
     if (space != "" && IsEdge(e)) return null;
     if (e.IsInvisible) return null;
     Rec r;
     try { r = Convert(e); } catch (Exception x) { r = null; if (Environment.GetEnvironmentVariable("AKRITI_DWG_TRACE") != null) Console.Error.WriteLine(e.Handle.ToString("X") + " " + x); }
     if (r == null) {
-      if (e is not Viewport) { var k = e.GetType().Name; Skipped[k] = Skipped.GetValueOrDefault(k) + 1; }
+      if (e is not (Viewport or AttributeEntity or Seqend)) { var k = e.GetType().Name; Skipped[k] = Skipped.GetValueOrDefault(k) + 1; }
       return null;
     }
     Fields(e, r);
+    r.Set("hz", Height(e));
     r.Set("h", e.Handle.ToString("X"));
     r.Set("sp", space);
     r.Set("la", e.Layer?.Name ?? "0", "0");

@@ -668,3 +668,23 @@ TEST_CASE("draft sheet set: a list that keeps its order, numbers and fields") {
   CHECK(pdf.find("FEFF0B85") != std::string::npos);
   CHECK(pdf.find("/Count 2") != std::string::npos);
 }
+
+TEST_CASE("draft FLATTEN brings objects down to the paper") {
+  Rig r;
+  MemDb q;
+  std::string why;
+  r("LINE 0,0 10,0 ;")("CIRCLE 5,5 2");
+  std::string t = writeDrawing(r.db);
+  t.replace(t.find("\tv="), 3, "\thz=12.5\tv=");
+  REQUIRE(readDrawing(t, r.db, why));
+  CHECK(r.all(EType::Line)[0].lift == 12.5);
+  CHECK(writeDrawing(r.db).find("hz=12.5") != std::string::npos);
+  r("COPY 5,0 ; 0,0 0,20;");
+  CHECK(r.all(EType::Line)[1].lift == 0);                   // a new object lies flat
+  r("FLATTEN ALL ;");
+  CHECK(r.said("1 object brought down to the paper, from up to 12.5"));
+  CHECK(r.said("2 objects lie flat already"));
+  CHECK(r.all(EType::Line)[0].lift == 0);
+  r.db.undo();
+  CHECK(r.all(EType::Line)[0].lift == 12.5);
+}
