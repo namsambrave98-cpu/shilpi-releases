@@ -432,6 +432,16 @@ struct Draw {
       case EType::Hatch: hatch(e); break;
       case EType::Text:
       case EType::MText:
+        if (!e.field.empty() && !o.plotting) {             // a grey ground says that it works itself out
+          const double g = e.height * 0.2;
+          const auto q = layoutText(e, t).box.grown(g);
+          const Xform at = Xform::move(e.p()) * Xform::rotate({}, e.rotation);
+          const std::uint32_t keep = rgba;
+          rgba = (o.background & 255) > 128 ? 0xFFE2E5E9 : 0xFF4A443E;
+          quad(at(q.lo), at({q.hi.x, q.lo.y}), at(q.hi), at({q.lo.x, q.hi.y}));
+          rgba = keep;
+        }
+        [[fallthrough]];
       case EType::AttDef: text(e); break;
       case EType::Wipeout: {
         std::vector<P2> p;

@@ -34,7 +34,7 @@ sealed class Rec {
     // A curve given only by the points it passes through: Akriti works out the rest itself.
     bool fit = Type == "SPLINE" && (S("v") == "" || r.S("v") == "") && S("ft") != "" && T.Alike(S("ft"), r.S("ft"), "v");
     foreach (var k in F.Keys.Union(r.F.Keys)) {
-      if (k is "h" or "gr" or "sp" or "so" || (k == "ft" && Type == "HATCH")) continue;
+      if (k is "h" or "gr" or "sp" or "so" or "fd" || (k == "ft" && Type == "HATCH")) continue;
       if (fit && (k is "v" or "kn" or "dg" or "wo" or "cl")) continue;
       if (!T.Alike(F.GetValueOrDefault(k), r.F.GetValueOrDefault(k), k)) return false;
     }

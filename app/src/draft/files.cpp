@@ -6,6 +6,7 @@
 #include <akriti/draft/display.hpp>
 #include <akriti/draft/file.hpp>
 #include <akriti/draft/pdf.hpp>
+#include <akriti/draft/spell.hpp>
 
 #include <algorithm>
 #include <chrono>
@@ -396,6 +397,8 @@ void DraftUi::openDialog() {
 bool DraftUi::saveTo(const std::string& path) {
   if (ses().busy()) ses().escape();
   setFolder(d(), path);
+  d().db.file = path;
+  d().db.updateFields(true);
   const std::string e = ending(path), text = writeDrawing(d().db, ending(path) != ".akd", d().folder);
   std::error_code ec;
   if (e == ".akd") {
@@ -546,6 +549,7 @@ std::vector<PlotJob> DraftUi::plotJobs() const {
 bool DraftUi::plotPdf(const std::string& path) {
   auto pages = plotJobs();
   if (pages.empty()) { print("Nothing to plot."); return false; }
+  d().db.updateFields(true);
   std::string pdf = draft::plotPdf(d().db, pages);
   if (!spill(u8(path), pdf)) { print("Could not write " + path + "."); return false; }
   print("Plotted to " + str(u8(path).filename()) + ", " + std::to_string(pages.size()) + (pages.size() == 1 ? " page." : " pages."));
@@ -642,7 +646,26 @@ void DraftUi::autosave() {
   for (auto& k : docs_) if (k->dirty()) spill(dir / u8(str(u8(k->name).stem()) + ".akd"), writeDrawing(k->db));
 }
 
+// The list of words for SPELL comes with the app; words people add are kept beside their settings.
+void DraftUi::keepWords() const {
+  std::string t;
+  std::vector<std::string> w(Speller::instance().learnt.begin(), Speller::instance().learnt.end());
+  std::sort(w.begin(), w.end());
+  for (auto& q : w) t += q + "\n";
+  spill(ownFolder() / "my words.txt", t);
+}
+static std::string wordList() {
+  if (auto own = slurp(ownFolder() / "my words.txt")) for (std::size_t i = 0; i < own->size();) {
+    const std::size_t e = std::min(own->find('\n', i), own->size());
+    if (e > i) Speller::instance().learn(own->substr(i, e - i));
+    i = e + 1;
+  }
+  for (auto p : {programFolder() / ".." / "share" / "akriti" / "words" / "english.txt", programFolder() / "words" / "english.txt"}) if (auto t = slurp(p)) return *t;
+  return "";
+}
+
 void DraftUi::loadPrefs() {
+  Speller::instance().source = wordList;
   // Working copies left by a run that ended badly go after a week.
   std::error_code ec;
   std::vector<fs::path> old;

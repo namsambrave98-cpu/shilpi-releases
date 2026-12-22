@@ -143,14 +143,14 @@ Task<> cmdTextedit(Session& s) {
     if (e.type == EType::Insert) {
       if (e.attribs.empty()) { s.print("Object has no editable text."); continue; }
       for (auto& a : e.attribs) {
-        Reply k = co_await s.askText(a.tag, a.value);
+        Reply k = co_await s.askText(a.tag, a.field.empty() ? a.value : a.field);
         if (k.kind == Reply::Text) a.value = k.s;
       }
       s.db.set(id, e);
       continue;
     }
     if (e.type != EType::Text && e.type != EType::MText && e.type != EType::Dimension && e.type != EType::Leader && e.type != EType::AttDef) { s.print("Object has no editable text."); continue; }
-    std::string now = e.type == EType::Dimension && e.text.empty() ? "<>" : e.type == EType::AttDef && !e.attribs.empty() ? e.attribs[0].tag : e.text;
+    std::string now = e.type == EType::Dimension && e.text.empty() ? "<>" : e.type == EType::AttDef && !e.attribs.empty() ? e.attribs[0].tag : !e.field.empty() ? e.field : e.text;
     for (std::size_t p; (p = now.find('\n')) != std::string::npos;) now.replace(p, 1, "\\P");
     Reply k = co_await s.askText("Enter new text", now);
     if (k.kind == Reply::Text) {

@@ -212,6 +212,10 @@ class DraftUi {
   std::shared_ptr<draft::Clipboard> pdfObjects(const std::string& file, int page, const PdfWants& w);
   void choosePdf(std::string file, bool objects);          // asks for the file when it is empty, and for the page when there are more
   void pdfWindow();
+  void fieldWindow();
+  void spellWindow();
+  struct { bool open = false; int kind = 0, unit = 0, places = 2, date = 0; bool name = true; std::string format = "dd/MM/yyyy", block, code; } field_;
+  std::string spellTo_, spellFor_;
   void pdfInPlace(draft::Id id, bool keep);
   struct { bool open = false, objects = false; std::string file; std::vector<std::pair<double, double>> pages; int page = 1; PdfWants want; } pdf_;
   void attachPicture();
@@ -225,6 +229,7 @@ class DraftUi {
   void autosave();
   void loadPrefs();
   void savePrefs() const;
+  void keepWords() const;                                  // those added to the dictionary
 
   render::Gpu& gpu_;
   Host host_;

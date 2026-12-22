@@ -574,6 +574,7 @@ void MemDb::followBoundaries() {
 void MemDb::commit() {
   if (!recording_) return;
   followBoundaries();
+  followFields();
   compact();
   recording_ = false;
   for (auto& [id, was] : before_) {

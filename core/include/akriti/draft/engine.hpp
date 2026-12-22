@@ -295,6 +295,8 @@ void registerReferences(Commands& c);
 void registerShapes(Commands& c);
 void registerExtras(Commands& c);
 void registerPdf(Commands& c);
+void registerFields(Commands& c);
+void registerSpell(Commands& c);
 // The objects of a page into a drawing. `scale`: how much larger they get, for their dashes.
 void putPage(Db& db, const Clipboard& page, const Xform& m, double scale);
 

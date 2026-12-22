@@ -5,7 +5,9 @@
 #include <akriti/draft/engine.hpp>
 #include <akriti/draft/file.hpp>
 #include <akriti/draft/geom2d.hpp>
+#include <akriti/draft/fields.hpp>
 #include <akriti/draft/pdf.hpp>
+#include <akriti/draft/spell.hpp>
 #include <akriti/draft/text.hpp>
 
 using namespace ak::draft;
@@ -391,4 +393,85 @@ TEST_CASE("draft VPCLIP: a viewport of any outline") {
   r("CIRCLE 350,25 20")("VPCLIP 300,20 370,25");
   CHECK(r.all(EType::Viewport)[1].loops.size() == 1);
   CHECK(r.of(EType::Circle) == 0);
+}
+
+TEST_CASE("draft FIELD: texts that work themselves out") {
+  Rig r;
+  r("REC 0,0 2000,1000")("-FIELD A M 1000,0 ; 0,-100");
+  REQUIRE(r.of(EType::Text) == 1);
+  CHECK(r.all(EType::Text)[0].text == "2.00 m\xC2\xB2");
+  CHECK(r.all(EType::Text)[0].field == "%<Area m2:2>%");
+  r("SCALE 1000,0 ; 0,0 2");
+  CHECK(r.all(EType::Text)[0].text == "8.00 m\xC2\xB2");
+  r.db.undo();
+  CHECK(r.all(EType::Text)[0].text == "2.00 m\xC2\xB2");
+  r("COPY 1000,0 0,-100 ; 0,0 5000,0 ;");                  // both: the copy measures the copy
+  r("SCALE 6000,0 ; 5000,0 3");
+  CHECK(r.all(EType::Text)[0].text == "2.00 m\xC2\xB2");
+  CHECK(r.all(EType::Text)[1].text == "18.00 m\xC2\xB2");
+  auto kept = [&] {
+    MemDb b;
+    std::string why;
+    REQUIRE(readDrawing(writeDrawing(r.db), b, why));
+    std::string all;
+    for (Id i : b.order()) if (auto* e = b.get(i); e->type == EType::Text) all += e->text + "|" + e->field + "|" + std::to_string(e->sources.size()) + ";";
+    return all;
+  };
+  CHECK(kept() == "2.00 m\xC2\xB2|%<Area m2:2>%|1;18.00 m\xC2\xB2|%<Area m2:2>%|1;");
+  r("ERASE 1000,0 ;");
+  CHECK(r.all(EType::Text)[0].text == "####");
+  r("ERASE ALL ;");
+  // Typed by hand, mixed with words, several at once.
+  r("CIRCLE 0,0 10")("LINE 100,0 130,0 ;")("-FIELD W Total: %<Length :1>% on %<Layer @1>%;10,0 115,0 ; 0,50");
+  CHECK(r.all(EType::Text)[0].text == "Total: 92.8 on 0");
+  r("TEXTEDIT 1,51 plain;;");
+  CHECK(r.all(EType::Text)[0].text == "plain");
+  CHECK(r.all(EType::Text)[0].field.empty());
+  r.db.file = "/x/Kitchen plan.dwg";
+  r("DT 0,80 2.5 0 %<File>% %<Date yyyy>% %<Nonsense>%;;");
+  CHECK(r.all(EType::Text)[1].text == "Kitchen plan " + dateText("yyyy") + " ####");
+  r.db.file = "/x/Other.dwg";
+  CHECK(r.db.updateFields(true));
+  CHECK(r.all(EType::Text)[1].text.rfind("Other ", 0) == 0);
+  // A title block whose attribute gives the sheet's name.
+  Tables t = r.db.tables();
+  t.layouts = {LayoutDef{}, LayoutDef{}};
+  t.layouts[1].name = "Section A";
+  r.db.setTables(t);
+  r("ATTDEF SHEET;Sheet;%<Sheet>% %<SheetNumber>%/%<Sheets>%;0,0 5 0");
+  r("BLOCK title;0,0 L ; D");
+  r.db.space = "Section A";
+  r("INSERT title;0,0 1 ; 0 ;");
+  REQUIRE(r.of(EType::Insert) == 1);
+  CHECK(r.all(EType::Insert)[0].attribs[0].value == "Section A 2/2");
+  r("LAYOUT R ;Section B;");
+  bool renamed = false;
+  for (auto& l : r.db.tables().layouts) for (Id i : r.db.orderOf(l.name)) if (auto* e = r.db.get(i); e->type == EType::Insert) renamed |= e->attribs[0].value == "Section B 2/2";
+  CHECK(renamed);
+  r.db.space.clear();
+  CHECK(dateText("d/M").find('/') != std::string::npos);
+}
+
+TEST_CASE("draft SPELL") {
+  Speller k;
+  k.load("kitchen\nplatform\nwall\npanel\npaneling\nthe\nplywood\nIndia\nreceive\ncan't\nform\r\n");
+  CHECK(k.knows("KITCHEN"));
+  CHECK(k.knows("wall's"));
+  CHECK(k.knows("India"));
+  CHECK(!k.knows("india"));
+  CHECK(k.guesses("PLTFORM")[0] == "PLATFORM");
+  CHECK(k.guesses("Recieve")[0] == "Receive");
+  CHECK(k.guesses("wallpanel")[0] == "wall panel");
+  auto bad = [&](const char* t) { std::string o; for (auto& m : misspelt(t, k)) o += m.word + "@" + std::to_string(m.at) + " "; return o; };
+  CHECK(bad("the kitchn, 12mm plywod M10x30 A_xyz plan.dwg SS MDF can't") == "kitchn@4 plywod@17 ");
+  CHECK(bad("WALL\nPANNEL 5'-6\"") == "PANNEL@5 ");
+  auto& book = Speller::instance();
+  book.load("kitchen\nplatform\nwall\npanel\n");
+  Rig r;
+  r("DT 0,0 5 0 KITCHEN PLTFORM;pannel pannel xylo;;")("SPELL ;;C;panel;D;");
+  CHECK(r.all(EType::Text)[0].text == "KITCHEN PLATFORM");
+  CHECK(r.all(EType::Text)[1].text == "panel panel xylo");
+  CHECK(r.said("3 word(s) changed"));
+  CHECK(book.learnt.count("xylo"));
+  book.learnt.clear();
 }

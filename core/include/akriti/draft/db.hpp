@@ -223,6 +223,8 @@ class MemDb : public Db {
 
   // "" is the model; otherwise a layout's name. New objects go to the current space.
   std::string space;
+  std::string file;                                     // where the drawing is saved, or its name; for fields
+  bool updateFields(bool dates);                        // works out texts with fields again; true when one changed
   void setHandle(Id id, const std::string& h);          // no change to the drawing itself
   const std::vector<Id>& orderOf(const std::string& sp) const;
   std::uint64_t rev(Id id) const;                       // changes whenever the object does
@@ -243,6 +245,7 @@ class MemDb : public Db {
   void put(Id id, Ptr e);
   void dropPictures(const Tables& was, const Tables& is);
   void followBoundaries();
+  void followFields();
   void note(Id id);
   std::vector<Id>& own(const std::string& sp);
   void compact() const;

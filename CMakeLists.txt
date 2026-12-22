@@ -43,4 +43,7 @@ if(AKRITI_BUILD_TESTS)
   add_subdirectory(tests)
 endif()
 
+# The word list for the spelling check, where the app looks for it from the build folder too.
+file(COPY share/words DESTINATION "${CMAKE_BINARY_DIR}/share/akriti")
+
 include(AkritiInstall)

@@ -145,7 +145,8 @@ void write(std::string& o, const Entity& e, const std::string& picture = "", con
     S("rw", raw, "");
     if (plainText(raw, multi) != e.text) S("tx", e.text, "");
   } else S("tx", e.text, "");
- S("st", e.style, "Standard"); N("ht", e.height, d.height); N("ro", e.rotation, 0); N("wf", e.widthFactor, 1); N("bw", e.boxWidth, 0); I("at", e.attach, 1);
+  S("fd", e.field, "");
+  S("st", e.style, "Standard"); N("ht", e.height, d.height); N("ro", e.rotation, 0); N("wf", e.widthFactor, 1); N("bw", e.boxWidth, 0); I("at", e.attach, 1);
   S("pt", e.pattern, "SOLID"); N("ps", e.patternScale, 1); N("pa", e.patternAngle, 0);
   for (auto& l : e.loops) { o += "\tlo="; vertices(o, l); }
   for (auto& l : e.patternLines) {
@@ -156,7 +157,7 @@ void write(std::string& o, const Entity& e, const std::string& picture = "", con
   }
   S("bl", picture.empty() ? e.block : picture, ""); N("sx", e.sx, 1); N("sy", e.sy, 1); S("dm", e.dim, ""); S("gr", e.group, ""); S("so", around, "");
   o += '\n';
-  for (auto& a : e.attribs) Row(o, "A") << a.tag << a.value << a.pos.x << a.pos.y << a.height << a.rotation;
+  for (auto& a : e.attribs) Row(o, "A") << a.tag << a.value << a.pos.x << a.pos.y << a.height << a.rotation << a.field;
 }
 
 std::optional<Entity> read(const std::vector<std::string_view>& f) {
@@ -190,6 +191,7 @@ std::optional<Entity> read(const std::vector<std::string_view>& f) {
     else if (is("wo")) e.weights = numbers(v);
     else if (is("ft")) { for (auto& p : vertices(v)) e.fit.push_back(p.p); }
     else if (is("tx")) e.text = unesc(v);
+    else if (is("fd")) e.field = unesc(v);
     else if (is("rw")) e.raw = unesc(v);
     else if (is("st")) e.style = unesc(v);
     else if (is("ht")) e.height = num(v);
@@ -327,12 +329,12 @@ bool readDrawing(const std::string& text, MemDb& db, std::string& why) {
       last = nullptr;
       if (!block) nth.push_back(q ? int(all.size()) : -1);
       if (!q) { ++bad; continue; }
-      if (!block && q->type == EType::Hatch) for (auto& w : f) if (w.rfind("so=", 0) == 0) follow.push_back({all.size(), std::string(w.substr(3))});
+      if (!block) for (auto& w : f) if (w.rfind("so=", 0) == 0) follow.push_back({all.size(), std::string(w.substr(3))});
       auto& to = block ? block->entities : all;
       to.push_back(std::move(*q));
       last = &to.back();
     } else if (f[0] == "A") {
-      if (last && f.size() > 6) last->attribs.push_back({S(1), S(2), {N(3), N(4)}, std::max(0.0, N(5)), N(6)});
+      if (last && f.size() > 6) last->attribs.push_back({S(1), S(2), {N(3), N(4)}, std::max(0.0, N(5)), N(6), S(7)});
     } else if (f[0] == "B") {
       block = std::make_shared<BlockDef>();
       block->name = S(1);

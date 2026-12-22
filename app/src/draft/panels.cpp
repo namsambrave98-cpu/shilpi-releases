@@ -399,7 +399,7 @@ void DraftUi::properties(ImVec2 p, ImVec2 size) {
         name("Contents");
         static Id editing = 0;
         static std::string buf;
-        std::string now = ty == EType::AttDef ? (first.attribs.empty() ? "" : first.attribs[0].tag) : first.text;
+        std::string now = ty == EType::AttDef ? (first.attribs.empty() ? "" : first.attribs[0].tag) : !first.field.empty() ? first.field : first.text;
         if (editing != ids[0]) buf = now;
         ImGui::SetNextItemWidth(w);
         if (ty == EType::MText) ImGui::InputTextMultiline("##txt", &buf, {w, 58 * ui_}); else ImGui::InputTextWithHint("##txt", ty == EType::Dimension ? "measured" : "", &buf);
@@ -1338,6 +1338,9 @@ void DraftUi::textEditor() {
   bool ok = false, open = true;
   if (ImGui::Begin("Text", &open, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings)) {
     for (auto [l, t] : {std::pair("\xC3\x98", "\xC3\x98"), {"\xC2\xB0", "\xC2\xB0"}, {"\xC2\xB1", "\xC2\xB1"}, {"\xC3\x97", "\xC3\x97"}, {"\xC2\xB2", "\xC2\xB2"}}) { if (ImGui::Button(l)) editText_ += t; ImGui::SameLine(); }
+    if (ImGui::Button("Field")) field_.open = true;
+    ImGui::SetItemTooltip("Put in a date, the sheet's name and so on");
+    ImGui::SameLine();
     ImGui::TextDisabled("Ctrl+Enter when done");
     if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
     ok = ImGui::InputTextMultiline("##t", &editText_, {-FLT_MIN, -34 * ui_}, ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_CtrlEnterForNewLine * 0);
@@ -1810,6 +1813,8 @@ void DraftUi::windows() {
   viewsWindow();
   settingsByName();
   pdfWindow();
+  fieldWindow();
+  spellWindow();
   designCenter();
   toolPalettes();
   plotWindow();

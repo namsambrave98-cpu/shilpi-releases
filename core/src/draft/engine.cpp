@@ -214,6 +214,8 @@ Commands& Commands::instance() {
     registerShapes(k);
     registerExtras(k);
     registerPdf(k);
+    registerFields(k);
+    registerSpell(k);
     return k;
   }();
   return c;

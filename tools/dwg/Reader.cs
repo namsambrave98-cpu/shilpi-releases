@@ -230,6 +230,24 @@ sealed class Reader {
     return q;
   }
 
+  // Texts that work themselves out: the wording and the objects they measure are kept as Akriti's own note.
+  static void Fields(Entity e, Rec r) {
+    if (e is not (TextEntity or MText or Insert) || !e.ExtendedData.TryGet(App, out var x)) return;
+    string key = null;
+    var text = new StringBuilder();
+    var around = new List<string>();
+    void done() {
+      if (key == null) return;
+      if (key == "") r.Set("fd", T.Unesc(text.ToString())); else if (int.TryParse(key, out int n) && n < r.Attribs.Count) r.Attribs[n] = r.Attribs[n].Take(6).Append(T.Unesc(text.ToString())).ToArray();
+      text.Clear();
+    }
+    foreach (var q in x.Records)
+      if (q is ACadSharp.XData.ExtendedDataString s) { if (s.Value.StartsWith("FIELD:")) { done(); key = s.Value[6..]; } else if (key != null) text.Append(s.Value); }
+      else if (q is ACadSharp.XData.ExtendedDataHandle k && key != null) around.Add("#" + k.Value.ToString("X"));
+    done();
+    if (around.Count > 0) r.Set("so", string.Join(",", around));
+  }
+
   public Rec Record(Entity e, string space) {
     if (space != "" && IsEdge(e)) return null;
     if (e.IsInvisible) return null;
@@ -239,6 +257,7 @@ sealed class Reader {
       if (e is not Viewport) { var k = e.GetType().Name; Skipped[k] = Skipped.GetValueOrDefault(k) + 1; }
       return null;
     }
+    Fields(e, r);
     r.Set("h", e.Handle.ToString("X"));
     r.Set("sp", space);
     r.Set("la", e.Layer?.Name ?? "0", "0");

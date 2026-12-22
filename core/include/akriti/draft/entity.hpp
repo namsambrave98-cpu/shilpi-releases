@@ -104,6 +104,7 @@ struct Attrib {
   std::string tag, value;
   P2 pos;
   double height = 2.5, rotation = 0;
+  std::string field;                                 // when it works itself out: the wording, value holds the result
   bool operator==(const Attrib&) const = default;
 };
 
@@ -152,6 +153,7 @@ struct Entity {
   // Dimension: "Linear", "Aligned", "Radius", "Diameter", "Angular", "Ordinate", "ArcLength"
   std::string dim;
   std::string space;                                 // "" = model, else the layout it lies on
+  std::string field;                                 // Text and MText that work themselves out: the wording, with %<...>%. See fields.hpp
   std::string raw;                                   // Text and MText from a file: with its formatting codes
   std::string handle;                                // from a DWG or DXF, so saving keeps what Akriti doesn't show
   // Viewport: loops[0] its outline when it is no rectangle, as fractions of sx and sy from the centre;
@@ -164,6 +166,7 @@ struct Entity {
 
   bool operator==(const Entity&) const = default;
   P2 p(std::size_t i = 0) const { return i < v.size() ? v[i].p : P2{}; }
+  bool fielded() const { if (!field.empty()) return true; for (auto& a : attribs) if (!a.field.empty()) return true; return false; }
   bool isCurve() const { return type >= EType::Line && type <= EType::Spline; }
 };
 

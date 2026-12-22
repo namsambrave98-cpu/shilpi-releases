@@ -205,7 +205,7 @@ void DraftUi::request(const UiRequest& r) {
     double f = std::atof(s.c_str());
     if (f > 0) d().view().pixel = s.back() == 'x' ? d().view().pixel / f : f / std::max(1.f, areaSize_.y);
   } else if (w == "pan" && r.pts.size() > 1) d().view().center = d().view().center + (r.pts[0] - r.pts[1]);
-  else if (w == "regen") { d().model.invalidate(); d().sheet.paper.invalidate(); d().sheet.ports.clear(); canvas_.forgetPictures(); }
+  else if (w == "regen") { d().db.updateFields(true); d().model.invalidate(); d().sheet.paper.invalidate(); d().sheet.ports.clear(); canvas_.forgetPictures(); }
   else if (w == "clean") flip(clean_);
   else if (w == "properties") flip(prefs_.properties);
   else if (w == "layers") flip(layers_);
@@ -244,6 +244,15 @@ void DraftUi::request(const UiRequest& r) {
   else if (w == "redo") doUndo(true);
   else if (w == "quit") { if (dirty()) quitting_ = true; else host_.quit(); }
   else if (w == "xattach") attachXref(r.arg == "overlay");
+  else if (w == "field") field_.open = true;
+  else if (w == "learnt") keepWords();
+  else if (w == "lookat" && r.pts.size() > 1) {            // bring it into view, close enough to read
+    auto& v = d().view();
+    const double wide = areaSize_.x * v.pixel, high = areaSize_.y * v.pixel;
+    const P2 a = v.toEye(r.pts[0] - v.center), b = v.toEye(r.pts[1] - v.center);
+    const double most = std::max({std::fabs(a.x), std::fabs(b.x)}) * 2, tall = std::max(std::fabs(a.y), std::fabs(b.y)) * 2;
+    if (most > wide * 0.9 || tall > high * 0.9 || dist(r.pts[0], r.pts[1]) < wide / 40) { remember(); zoomPoints({r.pts[0], r.pts[1]}, 5); }
+  }
   else if (w == "pdfattach") choosePdf("", false);
   else if (w == "pdfimport") choosePdf("", true);
   else if (w == "pdfobjects") pdfInPlace(Id(std::strtoull(r.arg.c_str() + 5, nullptr, 10)), r.arg[0] == 'k');
@@ -333,6 +342,11 @@ void DraftUi::frame() {
 
   writeMap();
   syncPort();
+  if (const std::string& f = d().path.empty() ? d().name : d().path; d().db.file != f) {   // opened, or saved under a new name
+    const bool clean = !d().dirty();
+    d().db.file = f;
+    if (d().db.updateFields(true) && clean) d().saved = d().db.change();
+  }
   if (auto& sp = d().db.space; !sp.empty()) {              // undoing can take the sheet away
     bool there = false;
     for (auto& l : d().db.tables().layouts) there |= l.name == sp;
@@ -643,7 +657,7 @@ void DraftUi::ribbon(ImVec2 pos, ImVec2 size) {
       {"Content", {{"ADCENTER", "Design Center", "ADCENTER", {}}, {"PALETTES", "Tool palettes", "TOOLPALETTES", {}}}, {}},
   };
   static const std::vector<Panel> annotate{
-      {"Text", {{"MTEXT", "Multiline", "MTEXT", {}}, {"TEXT", "Single line", "TEXT", {}}}, {{"TEXTEDIT", "Edit text", "TEXTEDIT", {}}, {"STYLE", "Text styles", "STYLE", {}}, {"FIND", "Find, replace", "FIND", {}}}, true},
+      {"Text", {{"MTEXT", "Multiline", "MTEXT", {}}, {"TEXT", "Single line", "TEXT", {}}}, {{"TEXTEDIT", "Edit text", "TEXTEDIT", {}}, {"STYLE", "Text styles", "STYLE", {}}, {"FIND", "Find, replace", "FIND", {}}, {"FIELD", "Field", "FIELD", {}}, {"SPELL", "Spelling", "SPELL", {}}, {"REGEN", "Update fields", "UPDATEFIELD", {}}}, true},
       {"Dimensions", {{"DIM", "Dimension", "DIM", {}}}, dims, true},
       {"Dimension tools", {{"QDIM", "Quick", "QDIM", {}}}, {{"DIMCENTER", "Centre mark", "DIMCENTER", {}}, {"DIMLINEAR", "Even spacing", "DIMSPACE", {}}, {"TEXTEDIT", "Move text", "DIMTEDIT", {}}, {"DIMSTYLE", "Dimension styles", "DIMSTYLE", {}}, {"CENTERLINE", "Centre line", "CENTERLINE", {}}, {"DIMALIGNED", "Edit dimensions", "DIMEDIT", {}}, {"DIMBREAK", "Break", "DIMBREAK", {}}, {"DIMJOGGED", "Jogged radius", "DIMJOGGED", {}}, {"OPTIONS", "Override", "DIMOVERRIDE", {}}, {"TOLERANCE", "Tolerance", "TOLERANCE", {}}}, true},
       {"Leaders", {{"MLEADER", "Leader", "MLEADER", {}}}, {{"DIMSTYLE", "Leader style", "MLEADERSTYLE", {}}}, true},

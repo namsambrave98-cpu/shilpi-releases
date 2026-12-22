@@ -89,7 +89,7 @@ Task<> cmdBlock(Session& s) {
     e.type = EType::Insert;
     e.v = {{base}};
     e.block = name;
-    for (auto& q : b.entities) if (q.type == EType::AttDef && !q.attribs.empty()) e.attribs.push_back({q.attribs[0].tag, q.attribs[0].value, q.p(), q.height, q.rotation});
+    for (auto& q : b.entities) if (q.type == EType::AttDef && !q.attribs.empty()) e.attribs.push_back({q.attribs[0].tag, q.attribs[0].value, q.p(), q.height, q.rotation, {}});
     s.add(e);
   }
   s.print("Block \"" + name + "\" defined with " + std::to_string(b.entities.size()) + (b.entities.size() == 1 ? " object." : " objects."));
@@ -152,7 +152,7 @@ Task<> cmdInsert(Session& s) {
     Entity q = d;
     transform(q, m);
     Reply k = co_await s.askText(d.block.empty() ? d.attribs[0].tag : d.block, d.attribs[0].value);
-    e.attribs.push_back({d.attribs[0].tag, k.kind == Reply::Text ? k.s : d.attribs[0].value, q.p(), q.height, q.rotation});
+    e.attribs.push_back({d.attribs[0].tag, k.kind == Reply::Text ? k.s : d.attribs[0].value, q.p(), q.height, q.rotation, {}});
   }
   s.add(e);
 }
@@ -172,7 +172,7 @@ Task<> cmdAttdef(Session& s) {
   Entity e;
   e.type = EType::AttDef;
   e.v = {{at.p}};
-  e.attribs = {{tag, d.kind == Reply::Text ? d.s : "", at.p, 0, 0}};
+  e.attribs = {{tag, d.kind == Reply::Text ? d.s : "", at.p, 0, 0, {}}};
   e.block = p.kind == Reply::Text ? p.s : tag;
   e.height = h.kind == Reply::Number && h.n > 0 ? h.n : s.tables().textHeight;
   e.rotation = s.direction(r, 0);
@@ -187,7 +187,7 @@ Task<> cmdAttedit(Session& s) {
   Entity e = *s.db.get(id);
   if (e.type != EType::Insert || e.attribs.empty()) throw Fail("That block has no editable attributes.");
   for (auto& a : e.attribs) {
-    Reply k = co_await s.askText(a.tag, a.value);
+    Reply k = co_await s.askText(a.tag, a.field.empty() ? a.value : a.field);
     if (k.kind == Reply::Text) a.value = k.s;
   }
   s.db.set(id, e);

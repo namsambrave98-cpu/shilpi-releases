@@ -269,6 +269,7 @@ sealed class Writer {
       order.Add(e);
       made[w] = e;
       if (w.Handle != "") byHandle[w.Handle] = e;
+      if (e is TextEntity or MText or Insert && (w.S("fd") != "" || w.Attribs.Any(a => a.Length > 6 && a[6] != "") || e.ExtendedData.TryGet(Reader.App, out _))) fielded.Add((e, w));
       if (e is Hatch hat) { have.TryGetValue(w.Handle, out var was); hatches.Add((hat, w, was.r?.S("so") ?? "", was.r?.S("ft") ?? "")); }
       if (w.S("gr") != "" && !w.S("gr").StartsWith("*refedit")) (groups.TryGetValue(w.S("gr"), out var g) ? g : groups[w.S("gr")] = new()).Add(e);
       foreach (var extra in pending) { Put(b, extra); }
@@ -298,7 +299,28 @@ sealed class Writer {
   readonly Dictionary<string, Entity> byHandle = new(StringComparer.OrdinalIgnoreCase);
   readonly List<(Hatch h, Rec want, string so, string ft)> hatches = new();
   // Notes on each hatch which objects it follows. Once everything is in place, since a hatch lies behind them.
+  readonly List<(Entity e, Rec want)> fielded = new();
+  void Fields() {
+    foreach (var (e, w) in fielded) {
+      var own = new List<ACadSharp.XData.ExtendedDataRecord>();
+      void say(string key, string text) {
+        own.Add(new ACadSharp.XData.ExtendedDataString("FIELD:" + key));
+        for (int i = 0; i < text.Length; i += 200) own.Add(new ACadSharp.XData.ExtendedDataString(text.Substring(i, Math.Min(200, text.Length - i))));
+      }
+      if (w.S("fd") != "") say("", T.Esc(w.S("fd")));
+      for (int i = 0; i < w.Attribs.Count; ++i) if (w.Attribs[i].Length > 6 && w.Attribs[i][6] != "") say(i.ToString(), T.Esc(w.Attribs[i][6]));
+      if (own.Count > 0) foreach (var q in w.S("so").Split(',', StringSplitOptions.RemoveEmptyEntries)) {
+        Entity o = null;
+        if (q[0] == '#') byHandle.TryGetValue(q[1..], out o);
+        else if (int.TryParse(q, out int n) && n >= 0 && n < s.E.Count) made.TryGetValue(s.E[n], out o);
+        if (o != null) own.Add(new ACadSharp.XData.ExtendedDataHandle(o.Handle));
+      }
+      if (e.ExtendedData.TryGet(Reader.App, out var had)) { had.Records.Clear(); had.Records.AddRange(own); }
+      else if (own.Count > 0) e.ExtendedData.Add(Reader.App, new ACadSharp.XData.ExtendedData(own));
+    }
+  }
   void Follow() {
+    Fields();
     foreach (var (h, w, so, ft) in hatches) {
       string want = w.S("so");
       if (want == "" || want == "-" && so == "") continue;       // nothing said about it
