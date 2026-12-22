@@ -522,19 +522,24 @@ std::vector<ObjectId> CommandSession::runLine(Document& doc, const std::string& 
   });
   s.cplane = cplane;
   auto st = s.start(line);
-  // Inputs left over that have defaults or are repeating get finished with Enter.
-  int guard = 0;
-  while (st == Status::Collecting && guard++ < 64) {
-    auto* in = s.currentInput();
-    if (!in) break;
-    bool canEnter = !in->defaultValue.empty() || in->repeat || in->minCount == 0 ||
-                    (in->kind == InputKind::Objects && !s.repeatObjects_.empty());
-    if (!canEnter) break;
-    st = s.enter();
-  }
+  if (st == Status::Collecting) st = s.finishWithDefaults();
   if (st == Status::Collecting) throw GeometryError("\"" + line + "\" is missing: " + s.prompt());
   if (st != Status::Done) throw GeometryError(err.empty() ? "command failed: " + line : err);
   return s.lastCreated();
+}
+
+CommandSession::Status CommandSession::finishWithDefaults() {
+  // Inputs left over that have defaults or are repeating get finished with Enter.
+  int guard = 0;
+  while (status_ == Status::Collecting && guard++ < 64) {
+    auto* in = currentInput();
+    if (!in) break;
+    bool canEnter = !in->defaultValue.empty() || in->repeat || in->minCount == 0 ||
+                    (in->kind == InputKind::Objects && !repeatObjects_.empty());
+    if (!canEnter) break;
+    enter();
+  }
+  return status_;
 }
 
 }  // namespace ak

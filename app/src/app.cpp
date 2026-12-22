@@ -19,6 +19,7 @@
 #include <cfloat>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <map>
 #include <sstream>
 
@@ -38,12 +39,21 @@ const std::vector<std::pair<const char*, std::vector<Tool>>>& toolsFor(Persona p
   static const std::vector<std::pair<const char*, std::vector<Tool>>> model = {
       {"Curves", {{"Line", "Line"}, {"Polyline", "Polyline"}, {"Rectangle", "Rectangle"}, {"Circle", "Circle"},
                   {"Arc", "Arc"}, {"Interp curve", "InterpCrv"}, {"Control curve", "Curve"}}},
+      {"Surface", {{"Corner points", "SrfPt"}, {"Edge curves", "EdgeSrf"}, {"Planar curves", "PlanarSrf"},
+                   {"Plane", "Plane"}, {"Extrude curve", "ExtrudeCrv"}, {"Extrude to point", "ExtrudeCrvToPoint"},
+                   {"Tapered extrude", "ExtrudeCrvTapered"}, {"Loft", "Loft"}, {"Revolve", "Revolve"},
+                   {"Rail revolve", "RailRevolve"}, {"Sweep 1 rail", "Sweep1"}, {"Sweep 2 rails", "Sweep2"},
+                   {"Network", "NetworkSrf"}, {"Patch", "Patch"}, {"Blend surface", "BlendSrf"}}},
+      {"Surface tools", {{"Trim", "Trim"}, {"Split", "Split"}, {"Untrim", "Untrim"}, {"Shrink trimmed", "ShrinkTrimmedSrf"},
+                         {"Extend", "ExtendSrf"}, {"Rebuild", "Rebuild"}, {"Flip", "Flip"}, {"Offset", "OffsetSrf"},
+                         {"Isocurve", "ExtractIsocurve"}, {"Duplicate edge", "DupEdge"},
+                         {"Duplicate border", "DupBorder"}, {"Contour", "Contour"}, {"Join", "Join"},
+                         {"Explode", "Explode"}}},
       {"Solids", {{"Box", "Box"}, {"Sphere", "Sphere"}, {"Cylinder", "Cylinder"}, {"Cone", "Cone"}, {"Torus", "Torus"},
-                  {"Extrude", "ExtrudeCrv"}, {"Revolve", "Revolve"}, {"Loft", "Loft"}, {"Sweep 1", "Sweep1"},
-                  {"Pipe", "Pipe"}, {"Planar srf", "PlanarSrf"}}},
-      {"Edit", {{"Union", "BooleanUnion"}, {"Difference", "BooleanDifference"}, {"Intersect", "BooleanIntersection"},
-                {"Fillet edges", "FilletEdge"}, {"Chamfer", "ChamferEdge"}, {"Shell", "Shell"}, {"Cap", "Cap"},
-                {"Join", "Join"}, {"Explode", "Explode"}, {"Split", "SplitByPlane"}}},
+                  {"Extrude surface", "ExtrudeSrf"}, {"Pipe", "Pipe"}, {"Cap", "Cap"}, {"Union", "BooleanUnion"},
+                  {"Difference", "BooleanDifference"}, {"Intersect", "BooleanIntersection"},
+                  {"Fillet edges", "FilletEdge"}, {"Chamfer", "ChamferEdge"}, {"Shell", "Shell"},
+                  {"Split by plane", "SplitByPlane"}}},
       {"Transform", {{"Move", "Move"}, {"Copy", "Copy"}, {"Rotate", "Rotate"}, {"Scale", "Scale"}, {"Mirror", "Mirror"},
                      {"Array", "ArrayLinear"}, {"Polar array", "ArrayPolar"}}},
       {"CPlane", {{"3 points", "CPlane3Pt"}, {"On object", "CPlaneObject"}, {"Origin", "CPlaneOrigin"},
@@ -85,8 +95,8 @@ std::vector<Tool> radialFor(Persona p) {
       return {{"IFC class", "IfcClass"}, {"Level", "Level"}, {"Material", "Material"}, {"Schedule", "Schedule"},
               {"Box", "Box"}, {"Extrude", "ExtrudeCrv"}, {"Move", "Move"}, {"Copy", "Copy"}};
     default:
-      return {{"Box", "Box"}, {"Extrude", "ExtrudeCrv"}, {"Difference", "BooleanDifference"}, {"Fillet", "FilletEdge"},
-              {"Move", "Move"}, {"Copy", "Copy"}, {"Rotate", "Rotate"}, {"Mirror", "Mirror"}};
+      return {{"Loft", "Loft"}, {"Sweep 2", "Sweep2"}, {"Network", "NetworkSrf"}, {"Trim", "Trim"},
+              {"Extrude", "ExtrudeCrv"}, {"Blend", "BlendSrf"}, {"Move", "Move"}, {"Copy", "Copy"}};
   }
 }
 
@@ -146,7 +156,11 @@ std::string App::title() const {
 void App::print(const std::string& line) {
   std::stringstream ss(line);
   std::string l;
-  while (std::getline(ss, l)) log_.push_back(l);
+  static const bool echo = std::getenv("AKRITI_ECHO_LOG") != nullptr;  // for automated UI checks
+  while (std::getline(ss, l)) {
+    log_.push_back(l);
+    if (echo) std::printf("%s\n", l.c_str()), std::fflush(stdout);
+  }
   while (log_.size() > 400) log_.pop_front();
   scrollLog_ = true;
 }
@@ -328,11 +342,15 @@ void App::runCommands(const std::string& list) {
     while (!line.empty() && line.front() == ' ') line.erase(line.begin());
     if (line.rfind("persona ", 0) == 0) setPersonaByName(line.substr(8));
     else if (line == "graph demo") loadDemoGraph();
+    else if (line == "zoom all") zoomExtentsAll();
     else if (line.rfind("show sheet ", 0) == 0) sheetPreview_ = std::atoi(line.c_str() + 11) - 1;
     else if (!line.empty()) {
       // Same path as typing the line, so construction planes and selection carry over.
       if (session_.status() == CommandSession::Status::Collecting) session_.cancel();
+      // A scripted line names its objects itself; the last result's selection must not pre-fill it.
+      if (line.find('#') != std::string::npos) doc_.clearSelection();
       runCommandLine(line);
+      if (session_.status() == CommandSession::Status::Collecting) session_.finishWithDefaults();
       if (session_.status() == CommandSession::Status::Collecting) {
         print("\"" + line + "\" is missing: " + session_.prompt());
         session_.cancel();
@@ -1074,7 +1092,17 @@ void App::viewport(ViewPanel& v, int index) {
             if (!hit) hit.id = textHit(v, m);
             if (commandWantsObjects()) {
               if (hit) {
-                session_.feedObjects({hit.id});
+                // Inputs that take edges get the picked edge of a surface or solid, as in Rhino's edge picking.
+                auto* in = session_.currentInput();
+                auto o = doc_.get(hit.id);
+                bool hasFaces = o && (o->kind() == GeomKind::Surface || o->kind() == GeomKind::PolySurface ||
+                                      o->kind() == GeomKind::Solid);
+                if (in && in->acceptEdges && hit.edge > 0 && hasFaces) {
+                  session_.feedObjects({edgeRef(hit.id, hit.edge)});
+                  print("Picked edge " + std::to_string(hit.edge) + " of object " + std::to_string(hit.id));
+                } else {
+                  session_.feedObjects({hit.id});
+                }
                 doc_.select(hit.id);
               }
             } else if (hit) {

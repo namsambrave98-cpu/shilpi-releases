@@ -137,6 +137,8 @@ class CommandSession {
   Status feedObjects(const std::vector<ObjectId>& ids);
   // Enter: accept the default, or finish a repeating input.
   Status enter();
+  // Press Enter on every remaining input that has a default (used when a whole line is scripted).
+  Status finishWithDefaults();
   Status cancel();
 
   Status status() const { return status_; }
