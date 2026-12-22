@@ -869,6 +869,21 @@ void App::commandArea(const ImVec2& pos, const ImVec2& size) {
   ImGui::AlignTextToFramePadding();
   ImGui::TextColored(ImVec4(0.95f, 0.75f, 0.35f, 1), "%s:", prompt.c_str());
   ImGui::SameLine();
+  // Choices can be clicked, as Rhino's command-line options can.
+  if (auto* in = session_.currentInput(); in && in->kind == InputKind::Choice && session_.status() == CommandSession::Status::Collecting) {
+    std::string pick;
+    for (auto& ch : in->choices) {
+      bool def = ch == in->defaultValue;
+      if (def) ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
+      if (ImGui::SmallButton(ch.c_str())) pick = ch;
+      if (def) ImGui::PopStyleColor();
+      ImGui::SameLine();
+    }
+    if (!pick.empty()) {
+      runCommandLine(pick);
+      focusInput_ = true;
+    }
+  }
   ImGui::SetNextItemWidth(-1);
   if (focusInput_) {
     ImGui::SetKeyboardFocusHere();
