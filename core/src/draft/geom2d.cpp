@@ -416,7 +416,22 @@ bool insidePolygon(const std::vector<P2>& q, P2 p) {
 }
 
 bool insideLoop(const std::vector<Vertex>& l, P2 p) {
-  // Winding by total turning angle handles arcs exactly enough after flattening them finely.
+  // The polygon of the corners, then each arc adds or takes away the piece between it and its chord.
+  Entity e;
+  e.type = EType::Polyline;
+  e.v = l;
+  e.closed = true;
+  std::vector<P2> corners;
+  for (auto& v : l) corners.push_back(v.p);
+  bool in = insidePolygon(corners, p), sure = true;
+  for (auto& s : segs(e)) {
+    if (!s.arc || !sure) continue;
+    const P2 u = s.b - s.a;
+    const double side = u.cross(p - s.a), way = u.cross(s.at(0.5) - s.a);
+    if (std::fabs(side) < 1e-12 * (u.dot(u) + (p - s.a).dot(p - s.a))) sure = false;   // on the line of the chord
+    if ((side > 0) == (way > 0) && dist(p, s.c) < s.r) in = !in;
+  }
+  if (sure) return in;
   Box2 b;
   for (auto& v : l) b.add(v.p);
   double tol = b.valid() ? dist(b.lo, b.hi) * 1e-4 : 1e-3;
@@ -544,6 +559,7 @@ Box2 bounds(const Entity& e) {
 }
 
 double distanceTo(const Entity& e, P2 p) {
+  if (approx(e)) return dist(pointAt(e, closest(e, p)), p);
   if (e.isCurve()) {
     double best = kInf;
     for (auto& s : segs(e)) {

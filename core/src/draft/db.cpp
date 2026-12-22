@@ -161,7 +161,8 @@ void attachDrawing(Tables& t, const std::string& name, const Tables& from, const
     BlockDef k = *b;
     k.name = pre(b->name, 'b');
     for (auto& e : k.entities) renamed(e, pre), e.handle.clear();
-    t.blocks[k.name] = std::make_shared<const BlockDef>(std::move(k));
+    auto made = std::make_shared<const BlockDef>(std::move(k));   // by itself: the right side runs first and would empty the name
+    t.blocks[made->name] = made;
   }
   BlockDef k;
   if (auto* had = t.block(name)) k = *had;
@@ -170,7 +171,8 @@ void attachDrawing(Tables& t, const std::string& name, const Tables& from, const
   k.entities = es;
   std::erase_if(k.entities, [](auto& e) { return e.type == EType::AttDef || e.type == EType::Viewport; });
   for (auto& e : k.entities) renamed(e, pre), e.handle.clear(), e.space.clear(), e.group.clear();
-  t.blocks[k.name] = std::make_shared<const BlockDef>(std::move(k));
+  auto made = std::make_shared<const BlockDef>(std::move(k));
+  t.blocks[made->name] = made;
 }
 
 void bindDrawing(Tables& t, std::vector<Entity*> drawn, const std::string& name) {
@@ -186,7 +188,8 @@ void bindDrawing(Tables& t, std::vector<Entity*> drawn, const std::string& name)
     k.name = f(k.name, 'b');
     if (sameName(b->name, name)) k.path.clear(), k.overlay = false;
     for (auto& e : k.entities) renamed(e, f);
-    all[k.name] = k == *b ? b : std::make_shared<const BlockDef>(std::move(k));
+    auto made = k == *b ? b : std::make_shared<const BlockDef>(std::move(k));
+    all[made->name] = made;
   }
   t.blocks = std::move(all);
   for (auto* e : drawn) renamed(*e, f);
