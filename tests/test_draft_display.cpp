@@ -1,4 +1,4 @@
-#include <doctest/doctest.h>
+#include <doctest.h>
 
 #include <akriti/draft/display.hpp>
 #include <akriti/draft/geom2d.hpp>

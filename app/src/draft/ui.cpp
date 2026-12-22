@@ -184,7 +184,7 @@ void DraftUi::request(const UiRequest& r) {
     double f = std::atof(s.c_str());
     if (f > 0) d().view().pixel = s.back() == 'x' ? d().view().pixel / f : f / std::max(1.f, areaSize_.y);
   } else if (w == "pan" && r.pts.size() > 1) d().view().center = d().view().center + (r.pts[0] - r.pts[1]);
-  else if (w == "regen") { d().model.invalidate(); d().paper.invalidate(); d().ports.clear(); }
+  else if (w == "regen") { d().model.invalidate(); d().sheet.paper.invalidate(); d().sheet.ports.clear(); }
   else if (w == "clean") flip(clean_);
   else if (w == "properties") flip(prefs_.properties);
   else if (w == "layers") flip(layers_);
@@ -243,6 +243,8 @@ void DraftUi::frame() {
   const float s = ui_;
   ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 3 * s);
   ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {6 * s, 4 * s});
+  ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1);
+  ImGui::PushStyleColor(ImGuiCol_Border, IM_COL32(92, 102, 116, 110));
   ImGui::PushStyleColor(ImGuiCol_ButtonHovered, kHover);
   ImGui::PushStyleColor(ImGuiCol_ButtonActive, kOn);
   ImGui::PushStyleColor(ImGuiCol_Header, kOn);
@@ -283,8 +285,8 @@ void DraftUi::frame() {
   windows();
   requests();
   autosave();
-  ImGui::PopStyleColor(10);
-  ImGui::PopStyleVar(2);
+  ImGui::PopStyleColor(11);
+  ImGui::PopStyleVar(3);
 }
 
 // ---- buttons ----------------------------------------------------------------------------------------------------

@@ -355,6 +355,17 @@ bool readDrawing(const std::string& text, MemDb& db, std::string& why) {
   return true;
 }
 
+ModelPlot modelPlot(const MemDb& db, const PlotJob& j) {
+  Box2 paper{{j.margin, j.margin}, {j.width - j.margin, j.height - j.margin}};
+  Box2 win = j.window;
+  if (!win.valid()) for (Id i : db.orderOf("")) if (auto t = db.get(i)->type; t != EType::XLine && t != EType::Ray && db.visible(i)) win.add(db.box(i));
+  if (!win.valid()) return {};
+  double w = std::max(win.hi.x - win.lo.x, 1e-9), h = std::max(win.hi.y - win.lo.y, 1e-9);
+  double mm = j.scale > 0 ? j.scale : std::min((paper.hi.x - paper.lo.x) / w, (paper.hi.y - paper.lo.y) / h);
+  P2 to = j.centre ? paper.center() : paper.lo + P2{j.offX, j.offY} + P2{w, h} * (mm / 2);
+  return {{win.center() - P2{w, h} / 2, win.center() + P2{w, h} / 2}, mm, to};
+}
+
 // ---- PDF ------------------------------------------------------------------------------------------------------------
 namespace {
 struct Page { std::string ops; double w, h; };
@@ -434,13 +445,9 @@ Page drawPage(const MemDb& db, const PlotJob& j) {
     part(j.space, {j.ox, j.oy}, {0, 0}, j.unit, {{0, 0}, {j.width, j.height}}, j.unit, {});
     return pg;
   }
-  Box2 paper{{j.margin, j.margin}, {j.width - j.margin, j.height - j.margin}};
-  Box2 win = j.window;
-  if (!win.valid()) for (Id i : db.orderOf("")) if (auto t = db.get(i)->type; t != EType::XLine && t != EType::Ray && db.visible(i)) win.add(db.box(i));
+  auto [win, mm, to] = modelPlot(db, j);
   if (!win.valid()) return pg;
-  double w = std::max(win.hi.x - win.lo.x, 1e-9), h = std::max(win.hi.y - win.lo.y, 1e-9);
-  double mm = j.scale > 0 ? j.scale : std::min((paper.hi.x - paper.lo.x) / w, (paper.hi.y - paper.lo.y) / h);
-  P2 to = j.centre ? paper.center() : paper.lo + P2{j.offX, j.offY} + P2{w, h} * (mm / 2);
+  const double w = win.hi.x - win.lo.x, h = win.hi.y - win.lo.y;
   Box2 clip{to - P2{w, h} * (mm / 2), to + P2{w, h} * (mm / 2)};
   clip.lo = {std::max(clip.lo.x, 0.0), std::max(clip.lo.y, 0.0)};
   clip.hi = {std::min(clip.hi.x, j.width), std::min(clip.hi.y, j.height)};

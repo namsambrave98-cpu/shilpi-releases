@@ -234,7 +234,8 @@ void registerView(Commands& c) {
   add("SELECTALL", {"AI_SELALL"}, "Edit", "Select everything", cmdSelectall);
   add("SELECTSIMILAR", {}, "Edit", "Select objects like the picked ones", cmdSelectsimilar);
   add("FASTSEL", {"FS"}, "Edit", "Select everything connected to an object", cmdFastsel);
-  add("QSELECT", {"FILTER", "FI"}, "Edit", "Select by type, layer and colour", cmdQselect);
+  add("QSELECT", {}, "Edit", "Quick Select window", ask("qselect"));
+  add("FILTER", {"FI", "-QSELECT"}, "Edit", "Select by type, layer and colour", cmdQselect);
   add("HIDEOBJECTS", {}, "Edit", "Hide objects for now", cmdHide);
   add("ISOLATEOBJECTS", {"ISOLATE"}, "Edit", "Hide everything else for now", cmdIsolate);
   add("UNISOLATEOBJECTS", {"UNISOLATE", "UNHIDE"}, "Edit", "Show hidden objects again", cmdUnisolate);

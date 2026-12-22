@@ -1,4 +1,4 @@
-#include <doctest/doctest.h>
+#include <doctest.h>
 
 #include <akriti/draft/engine.hpp>
 #include <akriti/draft/file.hpp>

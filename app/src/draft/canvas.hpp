@@ -81,6 +81,7 @@ class Scene {
     double pixelsPerMm = 3.8;
     double ltscale = 1;
     std::vector<std::string> frozen;   // layers off in this view
+    bool plotting = false;             // as on paper: no viewport frames, nothing from layers that do not plot
     bool operator==(const Settings&) const = default;
   };
   // Refreshes what changed. `now`: do not wait for the mouse to rest before redoing the detail.

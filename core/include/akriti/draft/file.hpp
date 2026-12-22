@@ -27,6 +27,9 @@ struct PlotJob {
   bool lineweights = true;
   std::string colours = "Colour";       // Colour, Monochrome, Grey
 };
+// Where a plot of the model lands: the part shown, paper mm per unit, and its middle on the paper.
+struct ModelPlot { Box2 window; double mm = 1; P2 middle; };
+ModelPlot modelPlot(const MemDb& db, const PlotJob& job);
 // A PDF file's bytes, all lines and letters as vectors.
 std::string plotPdf(const MemDb& db, const PlotJob& job);
 std::string plotPdf(const MemDb& db, const std::vector<PlotJob>& pages);

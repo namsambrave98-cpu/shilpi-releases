@@ -267,6 +267,7 @@ void Scene::update(Canvas& c, const MemDb& db, const std::string& space, const P
     opt_.pixelsPerMm = s.pixelsPerMm;
     opt_.ltscale = s.ltscale;
     opt_.frozen = s.frozen;
+    opt_.plotting = s.plotting;
     Box2 all;
     for (Id i : order) if (auto ty = db.get(i)->type; ty != EType::XLine && ty != EType::Ray) all.add(db.box(i));
     double span = all.valid() ? std::max(all.hi.x - all.lo.x, all.hi.y - all.lo.y) : 0;

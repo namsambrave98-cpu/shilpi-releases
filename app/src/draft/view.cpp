@@ -472,7 +472,7 @@ void DraftUi::highlight() {
   // Redone only when the selection, the drawing or the detail changes.
   std::uint64_t key = d().db.change() * 1000003 + std::uint64_t(cur_) * 7919 + s.selection.size();
   for (Id i : s.selection) key = key * 31 + i;
-  Scene& sc = d().db.space.empty() ? d().model : d().paper;
+  Scene& sc = d().db.space.empty() ? d().model : d().sheet.paper;
   DisplayOptions o = sc.options();
   key = key * 31 + std::uint64_t(o.pixel * 1e6) + std::uint64_t(std::llabs((long long)(o.origin.x * 1e3)));
   if (key != markedKey_) {
@@ -505,30 +505,26 @@ void DraftUi::highlight() {
   } else preview_.count = 0;
 }
 
-void DraftUi::layoutArea(ImVec2, ImVec2, const Scene::Settings& st) {
-  auto& k = d();
+// One sheet: the paper, the model through its viewports, and what lies on the paper itself.
+void DraftUi::drawSheet(Canvas& c, SheetScene& sc, const std::string& name, const Placement& v, int W, int H, const Scene::Settings& st, bool frame, const Ink& ink) {
+  auto& db = d().db;
   const LayoutDef* l = nullptr;
-  for (auto& q : k.db.tables().layouts) if (q.name == k.db.space) l = &q;
-  Placement v = placement();
-  const float fs = ImGui::GetIO().DisplayFramebufferScale.x;
-  const int W = int(areaSize_.x * fs), H = int(areaSize_.y * fs);
+  for (auto& q : db.tables().layouts) if (q.name == name) l = &q;
   Scene::Settings paper = st;
   paper.background = 0xFFFFFF;
-  const double unit = l ? l->unit : 1;
-  paper.pixelsPerMm = 1 / (v.pixel * unit);
-  k.paper.update(canvas_, k.db, k.db.space, v, W, H, paper, false);
-  // Views of the model on the sheet.
+  paper.pixelsPerMm = 1 / (v.pixel * (l ? l->unit : 1));
+  sc.paper.update(c, db, name, v, W, H, paper, false);
   struct Port { Id id; Placement at; };
   std::vector<Port> ports;
-  for (Id i : k.db.order()) {
-    const Entity& e = *k.db.get(i);
-    if (e.type != EType::Viewport || !k.db.visible(i) || e.v.size() < 2 || e.patternScale <= 0) continue;
+  for (Id i : db.orderOf(name)) {
+    const Entity& e = *db.get(i);
+    if (e.type != EType::Viewport || !db.visible(i) || e.v.size() < 2 || e.patternScale <= 0) continue;
     Placement p;
     p.center = e.p(1);
     p.pixel = v.pixel / e.patternScale;
-    P2 c = e.p();
-    p.x = float(v.x + (c.x - v.center.x) / v.pixel);
-    p.y = float(v.y - (c.y - v.center.y) / v.pixel);
+    P2 o = e.p();
+    p.x = float(v.x + (o.x - v.center.x) / v.pixel);
+    p.y = float(v.y - (o.y - v.center.y) / v.pixel);
     float w = float(e.sx / v.pixel), h = float(e.sy / v.pixel);
     p.cx = int(std::floor(p.x - w / 2));
     p.cy = int(std::floor(p.y - h / 2));
@@ -538,28 +534,74 @@ void DraftUi::layoutArea(ImVec2, ImVec2, const Scene::Settings& st) {
     Scene::Settings ms = paper;
     ms.ltscale = 1 / e.patternScale;
     ms.frozen = frozenIn(e);
-    k.ports[i].update(canvas_, k.db, "", p, W, H, ms, false);
+    sc.ports[i].update(c, db, "", p, W, H, ms, false);
     ports.push_back({i, p});
   }
-  highlight();
-  canvas_.begin(W, H, 0x5B6169);
-  if (l) {
-    std::vector<Piece> sheet;
-    auto box = [&](double x0, double y0, double x1, double y1, std::uint32_t c) {
-      sheet.push_back({float(x0), float(y0), float(x1), float(y0), float(x1), float(y1), float(x0), float(y1), c, 0});
-    };
-    double t = v.pixel * 5;
+  c.begin(W, H, frame ? 0x5B6169 : 0xFFFFFF);
+  if (l && frame) {
     const Box2 b = l->sheet();
-    box(b.lo.x + t, b.lo.y - t, b.hi.x + t, b.hi.y - t, 0x80000000);
-    box(b.lo.x, b.lo.y, b.hi.x, b.hi.y, 0xFFFFFFFF);
-    static std::unique_ptr<Batch> sheetBatch;
-    static Canvas* owner = nullptr;
-    if (!sheetBatch || owner != &canvas_) sheetBatch = std::make_unique<Batch>(), owner = &canvas_;
-    canvas_.upload(*sheetBatch, sheet, {});
-    canvas_.draw(*sheetBatch, v);
+    const std::string key = name + std::to_string(v.pixel) + std::to_string(b.hi.x) + "," + std::to_string(b.hi.y) + "," + std::to_string(b.lo.x) + "," + std::to_string(b.lo.y);
+    if (key != sc.key) {
+      sc.key = key;
+      std::vector<Piece> sheet;
+      auto box = [&](double x0, double y0, double x1, double y1, std::uint32_t q) { sheet.push_back({float(x0), float(y0), float(x1), float(y0), float(x1), float(y1), float(x0), float(y1), q, 0}); };
+      double t = v.pixel * 5;
+      box(b.lo.x + t, b.lo.y - t, b.hi.x + t, b.hi.y - t, 0x80000000);
+      box(b.lo.x, b.lo.y, b.hi.x, b.hi.y, 0xFFFFFFFF);
+      c.upload(sc.sheet, sheet, {});
+    }
+    c.draw(sc.sheet, v);
   }
-  for (auto& p : ports) canvas_.draw(k.ports[p.id].batch(), p.at);
-  canvas_.draw(k.paper.batch(), v);
+  for (auto& p : ports) c.draw(sc.ports[p.id].batch(), p.at, ink);
+  c.draw(sc.paper.batch(), v, ink);
+}
+
+void DraftUi::layoutArea(ImVec2, ImVec2, const Scene::Settings& st) {
+  const float fs = ImGui::GetIO().DisplayFramebufferScale.x;
+  highlight();
+  drawSheet(canvas_, d().sheet, d().db.space, placement(), int(areaSize_.x * fs), int(areaSize_.y * fs), st, true, {});
+}
+
+// What the plot will look like, in a box of the plot window.
+void DraftUi::plotPreview(ImVec2 at, ImVec2 size, const draft::PlotJob& j) {
+  if (!plotCanvas_) plotCanvas_ = std::make_unique<Canvas>(gpu_);
+  auto& c = *plotCanvas_;
+  const float fs = ImGui::GetIO().DisplayFramebufferScale.x;
+  const int W = std::max(8, int(size.x * fs)), H = std::max(8, int(size.y * fs));
+  const Ink ink = j.colours == "Monochrome" ? Ink{true, 0xFF000000, 0, false} : Ink{};
+  Scene::Settings st;
+  st.background = 0xFFFFFF;
+  st.lineweights = j.lineweights;
+  st.plotting = true;
+  const double mmPerPixel = j.width / W;
+  Placement v;
+  v.x = float(W) / 2;
+  v.y = float(H) / 2;
+  if (plotDoc_ != &d() || plotSpace_ != j.space) { plotSheet_ = std::make_unique<SheetScene>(); plotDoc_ = &d(); plotSpace_ = j.space; }
+  if (!j.space.empty()) {
+    v.center = P2{j.ox, j.oy} + P2{j.width, j.height} / (2 * j.unit);
+    v.pixel = mmPerPixel / j.unit;
+    drawSheet(c, *plotSheet_, j.space, v, W, H, st, false, ink);
+  } else {
+    auto [win, mm, to] = modelPlot(d().db, j);
+    c.begin(W, H, 0xFFFFFF);
+    if (win.valid()) {
+      v.center = win.center();
+      v.pixel = mmPerPixel / mm;
+      v.x = float(to.x / mmPerPixel);
+      v.y = float((j.height - to.y) / mmPerPixel);
+      const P2 h = (win.hi - win.lo) * (mm / mmPerPixel / 2);
+      v.cx = int(v.x - h.x);
+      v.cy = int(v.y - h.y);
+      v.cw = std::max(1, int(2 * h.x + 1));
+      v.ch = std::max(1, int(2 * h.y + 1));
+      st.pixelsPerMm = 1 / mmPerPixel;
+      plotSheet_->paper.update(c, d().db, "", v, W, H, st, false);
+      c.draw(plotSheet_->paper.batch(), v, ink);
+    }
+  }
+  c.end();
+  ImGui::GetWindowDrawList()->AddImage(ImTextureRef(ImTextureID(c.view())), at, {at.x + size.x, at.y + size.y});
 }
 
 void DraftUi::drawingArea(ImVec2 p, ImVec2 size) {

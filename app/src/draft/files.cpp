@@ -311,7 +311,7 @@ static PlotJob jobOf(const MemDb& db, const std::string& space) {
   return j;
 }
 
-bool DraftUi::plotPdf(const std::string& path) {
+std::vector<PlotJob> DraftUi::plotJobs() const {
   auto& p = plotSet_;
   const std::string& sp = d().db.space;
   std::vector<PlotJob> pages;
@@ -322,10 +322,9 @@ bool DraftUi::plotPdf(const std::string& path) {
   } else {
     PlotJob j;
     for (auto& q : kPapers) if (p.paper == q.n) j.width = p.landscape ? q.w : q.h, j.height = p.landscape ? q.h : q.w;
-    if (p.what == 0) { P2 h{double(areaSize_.x) / 2, double(areaSize_.y) / 2}; h = h * d().view().pixel; j.window = {d().view().center - h, d().view().center + h}; }
+    if (p.what == 0) { P2 h{double(areaSize_.x) / 2, double(areaSize_.y) / 2}; h = h * docs_[std::size_t(cur_)]->views[d().db.space].pixel; j.window = {docs_[std::size_t(cur_)]->views[d().db.space].center - h, docs_[std::size_t(cur_)]->views[d().db.space].center + h}; }
     if (p.what == 2) j.window = p.window;
     j.scale = p.fit ? 0 : 1 / std::max(1e-9, p.scale);
-    if (sameName(d().db.tables().insunits, "Inches") && !p.fit) j.scale *= 1;   // the scale is paper mm to drawing units
     j.centre = p.centre;
     j.offX = p.offX;
     j.offY = p.offY;
@@ -333,6 +332,11 @@ bool DraftUi::plotPdf(const std::string& path) {
     j.colours = p.style == 1 ? "Monochrome" : p.style == 2 ? "Grey" : "Colour";
     pages.push_back(j);
   }
+  return pages;
+}
+
+bool DraftUi::plotPdf(const std::string& path) {
+  auto pages = plotJobs();
   if (pages.empty()) { print("Nothing to plot."); return false; }
   std::string pdf = draft::plotPdf(d().db, pages);
   if (!spill(u8(path), pdf)) { print("Could not write " + path + "."); return false; }
@@ -343,7 +347,7 @@ bool DraftUi::plotPdf(const std::string& path) {
 void DraftUi::plotWindow() {
   if (!plot_) return;
   auto& p = plotSet_;
-  ImGui::SetNextWindowSize({620 * ui_, 400 * ui_}, ImGuiCond_Appearing);
+  ImGui::SetNextWindowSize({880 * ui_, 480 * ui_}, ImGuiCond_Appearing);
   ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, {0.5f, 0.5f});
   if (ImGui::Begin("Plot", &plot_, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings)) {
     if (ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows) && !ImGui::IsAnyItemActive() && ImGui::IsKeyPressed(ImGuiKey_Escape, false)) plot_ = false;
@@ -393,55 +397,14 @@ void DraftUi::plotWindow() {
     ImGui::SameLine();
     // Preview: the same pieces the PDF gets.
     ImGui::BeginChild("r", {0, -36 * ui_}, ImGuiChildFlags_Borders);
-    PlotJob j;
-    if (model) for (auto& q : kPapers) { if (p.paper == q.n) j.width = p.landscape ? q.w : q.h, j.height = p.landscape ? q.h : q.w; }
-    else j = jobOf(d().db, d().db.space);
+    auto pages = plotJobs();
+    const PlotJob j = pages.empty() ? PlotJob{} : pages[0];
     ImVec2 o = ImGui::GetCursorScreenPos(), av = ImGui::GetContentRegionAvail();
-    float k = std::min(av.x / float(j.width), av.y / float(j.height)) * 0.94f;
-    ImVec2 a{o.x + (av.x - float(j.width) * k) / 2, o.y + (av.y - float(j.height) * k) / 2}, b{a.x + float(j.width) * k, a.y + float(j.height) * k};
-    auto* dl = ImGui::GetWindowDrawList();
-    dl->AddRectFilled(a, b, IM_COL32(255, 255, 255, 255));
-    if (model) {
-      Box2 win;
-      P2 h = P2{double(areaSize_.x) / 2, double(areaSize_.y) / 2} * d().view().pixel;
-      if (p.what == 0) win = {d().view().center - h, d().view().center + h};
-      else if (p.what == 2) win = p.window;
-      else for (Id i : d().db.orderOf("")) if (auto t = d().db.get(i)->type; t != EType::XLine && t != EType::Ray && d().db.visible(i)) win.add(d().db.box(i));
-      if (win.valid()) {
-        double ww = std::max(1e-9, win.hi.x - win.lo.x), wh = std::max(1e-9, win.hi.y - win.lo.y), mm = p.fit ? std::min((j.width - 10) / ww, (j.height - 10) / wh) : 1 / p.scale;
-        P2 c = p.centre ? P2{j.width / 2, j.height / 2} : P2{5 + p.offX + ww * mm / 2, 5 + p.offY + wh * mm / 2};
-        dl->PushClipRect(a, b, true);
-        ImVec2 q0{a.x + float(c.x - ww * mm / 2) * k, b.y - float(c.y + wh * mm / 2) * k}, q1{a.x + float(c.x + ww * mm / 2) * k, b.y - float(c.y - wh * mm / 2) * k};
-        dl->PushClipRect(q0, q1, true);
-        // A light sketch: enough pieces to see what goes where.
-        static std::vector<Piece> sketch;
-        static std::uint64_t key = 0;
-        static P2 origin;
-        const double px = 1 / (mm * k);
-        std::uint64_t now = d().db.change() * 131 + std::uint64_t(px * 1e6) + std::uint64_t(cur_) * 17;
-        if (now != key) {
-          key = now;
-          sketch.clear();
-          DisplayOptions od;
-          od.background = 0xFFFFFF;
-          od.pixel = px;
-          od.origin = origin = win.center();
-          od.clip = win;
-          od.plotting = true;
-          for (Id i : d().db.orderOf("")) { if (d().db.visible(i) && d().db.box(i).overlaps(win)) display(*d().db.get(i), d().db.tables(), od, sketch); if (sketch.size() > 60000) break; }
-        }
-        auto at = [&](float x, float y) { return ImVec2(a.x + float(c.x + (origin.x - win.center().x + double(x)) * mm) * k, b.y - float(c.y + (origin.y - win.center().y + double(y)) * mm) * k); };
-        for (auto& g : sketch) {
-          ImU32 col = p.style == 0 ? g.rgba : IM_COL32(0, 0, 0, 255);
-          if (g.width > 0) dl->AddLine(at(g.x0, g.y0), at(g.x1, g.y1), col); else dl->AddQuadFilled(at(g.x0, g.y0), at(g.x1, g.y1), at(g.x2, g.y2), at(g.x3, g.y3), col);
-        }
-        dl->PopClipRect();
-        dl->AddRect(q0, q1, IM_COL32(60, 120, 220, 160));
-        dl->PopClipRect();
-        ImGui::SetCursorScreenPos({o.x, o.y});
-        ImGui::TextDisabled("1:%s", formatLength(1 / mm, 2, 2).c_str());
-      }
-    } else dl->AddText({a.x + 10, a.y + 10}, IM_COL32(90, 90, 90, 255), "The sheet as you see it");
+    float k = std::min(av.x / float(j.width), (av.y - 20 * ui_) / float(j.height)) * 0.96f;
+    ImVec2 a{o.x + (av.x - float(j.width) * k) / 2, o.y + 20 * ui_ + (av.y - 20 * ui_ - float(j.height) * k) / 2};
+    if (k > 0 && !pages.empty()) plotPreview(a, {float(j.width) * k, float(j.height) * k}, j);
+    if (model) { auto m = modelPlot(d().db, j); ImGui::TextDisabled("%.0f x %.0f mm, 1:%s", j.width, j.height, formatLength(1 / m.mm, 2, 2).c_str()); }
+    else ImGui::TextDisabled("%s, page 1 of %d", j.space.c_str(), int(pages.size()));
     ImGui::EndChild();
     static bool show = true;
     if (ImGui::Button("Save PDF...", {120 * ui_, 0})) {

@@ -6,6 +6,7 @@
 #include "canvas.hpp"
 
 #include <akriti/draft/engine.hpp>
+#include <akriti/draft/file.hpp>
 #include <akriti/draft/geom2d.hpp>
 
 #include <imgui.h>
@@ -22,6 +23,9 @@ namespace ak::app {
 
 struct DraftView { draft::P2 center; double pixel = 1; bool fit = true; };
 
+// A sheet as it is drawn: the paper, each viewport, the white rectangle.
+struct SheetScene { Scene paper; std::map<draft::Id, Scene> ports; Batch sheet; std::string key; };
+
 struct Drawing {
   explicit Drawing(std::function<void(const std::string&)> print) : session(db, std::move(print)) {}
   draft::MemDb db;
@@ -31,8 +35,8 @@ struct Drawing {
   std::uint64_t saved = 0;                   // db.change() when last saved
   std::map<std::string, DraftView> views;
   std::vector<std::pair<std::string, DraftView>> back;   // for zoom previous
-  Scene model, paper;
-  std::map<draft::Id, Scene> ports;
+  Scene model;
+  SheetScene sheet;
   bool dirty() const { return db.change() != saved; }
   DraftView& view() { return views[db.space]; }
 };
@@ -103,6 +107,8 @@ class DraftUi {
   // view.cpp: the drawing area
   void drawingArea(ImVec2 p, ImVec2 size);
   void layoutArea(ImVec2 p, ImVec2 size, const Scene::Settings& st);
+  void drawSheet(Canvas& c, SheetScene& sc, const std::string& name, const Placement& v, int W, int H, const Scene::Settings& st, bool frame, const Ink& ink);
+  void plotPreview(ImVec2 at, ImVec2 size, const draft::PlotJob& j);
   void mouse(bool hovered);
   void leftClick(bool shift);
   void finishWindow(P2 to, bool shift);
@@ -157,6 +163,7 @@ class DraftUi {
   void writeBlock();
   void runScript();
   void plotWindow();
+  std::vector<draft::PlotJob> plotJobs() const;
   bool plotPdf(const std::string& path);
   void autosave();
   void loadPrefs();
@@ -223,6 +230,10 @@ class DraftUi {
   double tableCol_ = 30, tableRow_ = 8;
   struct Plot { std::string paper = "A3"; bool landscape = true; int what = 1; bool fit = true; double scale = 100; int style = 1; bool centre = true; double offX = 0, offY = 0; bool weights = true; draft::Box2 window; } plotSet_;
   bool pickPlotWindow_ = false;
+  std::unique_ptr<Canvas> plotCanvas_;
+  std::unique_ptr<SheetScene> plotSheet_;
+  const void* plotDoc_ = nullptr;
+  std::string plotSpace_;
   double autosaved_ = 0;
 };
 

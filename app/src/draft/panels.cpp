@@ -862,7 +862,7 @@ void DraftUi::textStyleWindow() {
       for (auto& f : fonts) if (find.empty() || lower(f).find(lower(find)) != std::string::npos) if (ImGui::Selectable(f.c_str(), sameName(f, k.font))) k.font = f, c = true;
       ImGui::EndCombo();
     }
-    c |= lengthField("Height (0 = ask)", k.height, 100 * ui_);
+    c |= numberField("Height (0 = ask)", k.height, 100 * ui_);
     c |= numberField("Width factor", k.widthFactor, 100 * ui_);
     double ob = std::round(k.oblique * 180 / kPi * 1e6) / 1e6;
     if (numberField("Slant, degrees", ob, 100 * ui_)) k.oblique = std::clamp(ob, -85.0, 85.0) * kPi / 180, c = true;
@@ -924,15 +924,15 @@ void DraftUi::dimStyleWindow() {
     ImGui::SeparatorText("Lines and arrows");
     ImGui::SetNextItemWidth(w);
     if (ImGui::BeginCombo("Arrow", k.arrowType.c_str())) { for (auto* a : {"Closed", "Open", "Tick", "Dot", "None"}) if (ImGui::Selectable(a, k.arrowType == a)) k.arrowType = a, c = true; ImGui::EndCombo(); }
-    c |= lengthField("Arrow size", k.arrow, w);
-    c |= lengthField("Gap from the object", k.extOffset, w);
-    c |= lengthField("Past the dimension line", k.extBeyond, w);
-    c |= lengthField("Baseline spacing", k.baseline, w);
+    c |= numberField("Arrow size", k.arrow, w);
+    c |= numberField("Gap from the object", k.extOffset, w);
+    c |= numberField("Past the dimension line", k.extBeyond, w);
+    c |= numberField("Baseline spacing", k.baseline, w);
     ImGui::SeparatorText("Text");
     ImGui::SetNextItemWidth(w);
     if (ImGui::BeginCombo("Text style", k.textStyle.c_str())) { for (auto& a : t.textStyles) if (ImGui::Selectable(a.name.c_str(), a.name == k.textStyle)) k.textStyle = a.name, c = true; ImGui::EndCombo(); }
-    c |= lengthField("Text height", k.text, w);
-    c |= lengthField("Gap around text", k.gap, w);
+    c |= numberField("Text height", k.text, w);
+    c |= numberField("Gap around text", k.gap, w);
     c |= ImGui::Checkbox("Above the line", &k.textAbove);
     c |= ImGui::Checkbox("In line with the dimension", &k.textAligned);
     ImGui::SeparatorText("Units");
@@ -1268,7 +1268,7 @@ void DraftUi::selectWindow() {
 
 void DraftUi::tableWindow() {
   if (!table_) return;
-  if (begin("Table", &table_, {620, 380}, ui_)) {
+  if (begin("Table", &table_, {680, 380}, ui_)) {
     if (tableCells_.empty()) tableCells_.assign(4, std::vector<std::string>(3));
     int rows = int(tableCells_.size()), cols = int(tableCells_[0].size());
     ImGui::SetNextItemWidth(100 * ui_);
