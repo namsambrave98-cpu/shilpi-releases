@@ -213,6 +213,13 @@ int main(int argc, char** argv) {
     for (int i = 0; i < n; ++i) a->openFile(paths[i]);
   });
 
+  // The window's close button asks about unsaved work, also from the taskbar while minimised.
+  glfwSetWindowCloseCallback(window, [](GLFWwindow* w) {
+    glfwSetWindowShouldClose(w, GLFW_FALSE);
+    if (glfwGetWindowAttrib(w, GLFW_ICONIFIED)) glfwRestoreWindow(w);
+    static_cast<app::App*>(glfwGetWindowUserPointer(w))->requestQuit();
+  });
+
   // Optional: save a screenshot after N frames and exit (used for automated UI checks).
   int shotFrames = std::getenv("AKRITI_SCREENSHOT_FRAMES") ? std::atoi(std::getenv("AKRITI_SCREENSHOT_FRAMES")) : 0;
   const char* shotScript = std::getenv("AKRITI_STARTUP_COMMANDS");

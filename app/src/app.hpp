@@ -121,6 +121,7 @@ class App {
   // drawn into before ImGui renders.
   void frame();
   bool quitRequested() const { return quit_; }
+  void requestQuit();  // asks about unsaved work first
   bool resting() const;  // the screen has nothing to animate, so the next frame can wait for input
   void openFile(const std::string& path);
   // Run fully typed command lines separated by ';' (start-up scripts, demos).
@@ -265,7 +266,13 @@ class App {
   void zoomExtentsAll();
   void newDocument();
   void openDialog();
-  void saveDocument(bool saveAs);
+  void startNew();
+  void loadFile(const std::string& path, bool own);  // own: an Akriti file, which replaces the model
+  bool saveDocument(bool saveAs);  // false: called off or failed
+  bool unsaved() const;
+  void markSaved();
+  void askThen(std::function<void()> then);
+  void savePrompt();
   void exportDialog(bool selectedOnly);
   std::vector<render::OverlayLine> previewLines(const ViewPanel& v) const;
   bool commandWantsPoint() const;
@@ -374,6 +381,9 @@ class App {
   // file
   std::string currentPath_;
   std::uint64_t savedChange_ = 0;
+  std::string savedGraph_;       // the nodes when last saved
+  std::function<void()> asked_;  // waits for the answer to "Save changes?"
+  bool askedFromDraft_ = false;
   bool quit_ = false;
   double fps_ = 0;
 };

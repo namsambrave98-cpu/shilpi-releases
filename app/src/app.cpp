@@ -162,7 +162,7 @@ App::App(render::Gpu& gpu, GLFWwindow* window)
     views_[i].cam.kind = render::viewFromName(names[i]);
     views_[i].vr = std::make_unique<render::ViewportRenderer>(gpu_, cache_);
   }
-  draft_ = std::make_unique<DraftUi>(gpu_, DraftUi::Host{[this] { setPersona(Persona::Model); }, [this] { setPersona(Persona::Bim); }, [this] { quit_ = true; },
+  draft_ = std::make_unique<DraftUi>(gpu_, DraftUi::Host{[this] { setPersona(Persona::Model); }, [this] { setPersona(Persona::Bim); }, [this] { requestQuit(); }, [this] { quit_ = true; },
                                                          [this](const std::string& p) { setPersona(Persona::Model); openFile(p); }});
   loadPrefs();
   setPersona(Persona::Model);
@@ -180,7 +180,7 @@ App::App(render::Gpu& gpu, GLFWwindow* window)
   print(buildInfo());
   print("Graphics: " + gpu_.info().adapter + " (" + gpu_.info().backend + ")");
   print("Type a command (Box, Line, ExtrudeCrv ...), or pick a tool on the left. Right-click repeats; middle-click opens the radial menu.");
-  savedChange_ = doc_.changeCounter();
+  markSaved();
 }
 
 App::~App() = default;
@@ -189,7 +189,7 @@ bool App::resting() const { return persona_ == Persona::Draft && draft_->resting
 std::string App::title() const {
   if (persona_ == Persona::Draft) return draft_->title();
   std::string t = currentPath_.empty() ? "Untitled" : fileName(currentPath_);
-  if (doc_.changeCounter() != savedChange_) t += " *";
+  if (unsaved()) t += " *";
   return t + " - Akriti";
 }
 
@@ -317,13 +317,68 @@ void App::submitInput() {
 
 // ---- files ----------------------------------------------------------------------------------
 
+bool App::unsaved() const { return doc_.changeCounter() != savedChange_ || (graph_.nodes().empty() ? "" : graph_.toJson()) != savedGraph_; }
+
+void App::markSaved() {
+  savedChange_ = doc_.changeCounter();
+  savedGraph_ = graph_.nodes().empty() ? "" : graph_.toJson();
+}
+
+// Do something that would lose unsaved work: ask first, unless a script is running.
+void App::askThen(std::function<void()> then) {
+  if (scripted_ || !unsaved()) return then();
+  if (persona_ == Persona::Draft) {
+    setPersona(Persona::Model);
+    askedFromDraft_ = true;
+  }
+  asked_ = std::move(then);
+}
+
+// Close Akriti: the model is asked about first, then each open drawing.
+void App::requestQuit() {
+  askThen([this] {
+    if (draft_->dirty()) setPersona(Persona::Draft);
+    draft_->askClose();
+  });
+}
+
+void App::savePrompt() {
+  if (!asked_) return;
+  const char* id = "Save changes?##model";
+  if (!ImGui::IsPopupOpen(id)) ImGui::OpenPopup(id);
+  ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Always, {0.5f, 0.5f});
+  if (!ImGui::BeginPopupModal(id, nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings)) return;
+  ImGui::Text("Save changes to %s?", currentPath_.empty() ? "the model, which has no file yet" : fileName(currentPath_).c_str());
+  ImGui::Spacing();
+  const ImVec2 size{95 * uiPx(), 0};
+  int answer = 0;
+  if (ImGui::Button("Save", size)) answer = 1;
+  ImGui::SameLine();
+  if (ImGui::Button("Don't save", size)) answer = 2;
+  ImGui::SameLine();
+  if (ImGui::Button("Cancel", size) || ImGui::IsKeyPressed(ImGuiKey_Escape, false)) answer = 3;
+  // A save that was called off or failed leaves the question up.
+  if (answer == 1 && !saveDocument(false)) answer = 0;
+  if (answer) ImGui::CloseCurrentPopup();
+  ImGui::EndPopup();
+  if (!answer) return;
+  auto then = std::exchange(asked_, nullptr);
+  const bool back = std::exchange(askedFromDraft_, false);
+  if (answer != 3) then();
+  else if (back) setPersona(Persona::Draft);
+}
+
 void App::newDocument() {
+  askThen([this] { startNew(); });
+}
+
+void App::startNew() {
   if (session_.status() == CommandSession::Status::Collecting) session_.cancel();
   doc_ = Document();
   graph_.fromJson("");
   grasshopper_->documentReplaced();
   currentPath_.clear();
-  savedChange_ = doc_.changeCounter();
+  markSaved();
   zoomExtentsAll();
   print("New document");
 }
@@ -334,16 +389,26 @@ void App::openFile(const std::string& path) {
     draft_->open(path);
     return;
   }
+  const bool own = path.size() > 4 && path.substr(path.size() - 4) == ".akr";
+  if (own && !scripted_ && unsaved()) return askThen([this, path] { loadFile(path, true); });
+  loadFile(path, own);
+}
+
+void App::loadFile(const std::string& path, bool own) {
   try {
-    if (path.size() > 4 && path.substr(path.size() - 4) == ".akr") {
-      doc_ = Document();
-      io::loadAkr(doc_, path);
+    if (own) {
+      // A file that can't be read leaves the open model as it was.
+      Document fresh;
+      io::loadAkr(fresh, path);
+      if (session_.status() == CommandSession::Status::Collecting) session_.cancel();
+      doc_ = std::move(fresh);
       auto g = doc_.state().notes.find("akriti.graph");
       graph_.fromJson(g != doc_.state().notes.end() ? g->second : "");
       if (!graph_.nodes().empty()) showNodes_ = true;
       grasshopper_->documentReplaced();
       currentPath_ = path;
-      savedChange_ = doc_.changeCounter();
+      if (graph_.anyDirty()) graph_.evaluate(&doc_);  // running its nodes is no change to save
+      markSaved();
       print("Opened " + fileName(path) + ": " + doc_.summary());
     } else {
       auto r = io::importFile(doc_, path);
@@ -365,18 +430,23 @@ void App::openDialog() {
   openFile(p);
 }
 
-void App::saveDocument(bool saveAs) {
+bool App::saveDocument(bool saveAs) {
   std::string p = currentPath_;
   if (saveAs || p.empty()) p = saveFileDialog("Save Akriti document", {{"Akriti", {"akr"}}}, "untitled.akr");
-  if (p.empty()) return;
+  if (p.empty()) {
+    if (!nativeDialogsAvailable()) print("No file dialog on this system, so there is nowhere to save to");
+    return false;
+  }
   try {
     if (!graph_.nodes().empty()) doc_.setNote("akriti.graph", graph_.toJson());
     io::saveAkr(doc_, p);
     currentPath_ = p;
-    savedChange_ = doc_.changeCounter();
+    markSaved();
     print("Saved " + fileName(p));
+    return true;
   } catch (const std::exception& e) {
     print(std::string("Save failed: ") + e.what());
+    return false;
   }
 }
 
@@ -445,17 +515,11 @@ void App::zoomExtentsAll() {
 
 void App::frame() {
   fps_ = ImGui::GetIO().Framerate;
-  if (glfwWindowShouldClose(window_) && draft_->dirty()) {
-    // Unsaved drawings are asked about first.
-    glfwSetWindowShouldClose(window_, GLFW_FALSE);
-    persona_ = Persona::Draft;
-    draft_->run("QUIT");
-  }
   if (persona_ == Persona::Draft) {
     draft_->frame();
     return;
   }
-  handleKeys();
+  if (!asked_) handleKeys();
   applyCPlaneChange();
   watchAids();
   const ImGuiViewport* vp = ImGui::GetMainViewport();
@@ -494,6 +558,7 @@ void App::frame() {
   statusBar({origin.x, bottom + cmdH}, {full.x, statusH});
   grasshopper_->frame(s);
   radialMenu();
+  savePrompt();
   if (showAbout_) aboutWindow();
   helpWindow();
   historyWindow();
@@ -511,7 +576,7 @@ void App::menuBar() {
     if (ImGui::MenuItem("Export all...")) exportDialog(false);
     if (ImGui::MenuItem("Export selected...", nullptr, false, !doc_.selection().empty())) exportDialog(true);
     ImGui::Separator();
-    if (ImGui::MenuItem("Quit", "Ctrl+Q")) quit_ = true;
+    if (ImGui::MenuItem("Quit", "Ctrl+Q")) requestQuit();
     ImGui::EndMenu();
   }
   if (ImGui::BeginMenu("Edit")) {
