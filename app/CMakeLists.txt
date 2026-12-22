@@ -33,6 +33,7 @@ add_executable(akriti WIN32 MACOSX_BUNDLE
   src/draft/ui.cpp
   src/draft/view.cpp
   src/draft/panels.cpp
+  src/draft/extras.cpp
   src/draft/files.cpp)
 target_link_libraries(akriti PRIVATE akriti::core akriti::render akriti_imgui akriti::flags)
 if(TARGET akriti_python_embed)

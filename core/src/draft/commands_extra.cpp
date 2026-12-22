@@ -1002,6 +1002,82 @@ const Variable* variable(const std::string& name) {
   return nullptr;
 }
 
+std::pair<std::size_t, std::size_t> compareDrawings(MemDb& out, const MemDb& a, const MemDb& b) {
+  Tables t = a.tables();
+  auto plain = [](Entity e) {
+    e.handle.clear(), e.group.clear(), e.sources.clear(), e.raw.clear();
+    if (e.type == EType::Dimension) e.block.clear();
+    return e;
+  };
+  Ents eb;
+  for (Id i : b.orderOf("")) if (b.get(i)->type != EType::Viewport) eb.push_back(plain(*b.get(i)));
+  // A block of the same name with other contents, its own or in a block inside it, goes by another name here so that both show.
+  Tables tb = b.tables();
+  std::set<std::string> other;
+  auto name = [](std::string n) { for (char& c : n) c = char(std::toupper((unsigned char)c)); return n; };
+  for (bool more = true; more;) {
+    more = false;
+    for (auto& [n, d] : tb.blocks) {
+      const BlockDef& q = *d;
+      auto* p = a.tables().block(q.name);
+      if (!p || other.count(name(q.name))) continue;
+      bool same = p->entities.size() == q.entities.size();
+      for (std::size_t i = 0; same && i < q.entities.size(); ++i) same = plain(p->entities[i]) == plain(q.entities[i]) && !(q.entities[i].type == EType::Insert && other.count(name(q.entities[i].block)));
+      if (!same) other.insert(name(q.name)), more = true;
+    }
+  }
+  auto rename = [&](Entity& e) { if (e.type == EType::Insert && other.count(name(e.block))) e.block += " (other)"; };
+  for (auto& e : eb) rename(e);
+  decltype(tb.blocks) named;
+  for (auto& [n, d] : tb.blocks) {
+    BlockDef q = *d;
+    for (auto& e : q.entities) rename(e);
+    if (other.count(name(q.name))) q.name += " (other)";
+    std::string key = q.name;
+    named[key] = std::make_shared<const BlockDef>(std::move(q));
+  }
+  tb.blocks = std::move(named);
+  adoptTables(t, tb, eb);
+  auto layer = [&](const char* n, int color) { if (!t.layer(n)) { LayerDef l; l.name = n; t.layers.push_back(l); } t.layer(n)->color = color; };
+  layer("Same", 8), layer("Only in this", 1), layer("Only in the other", 3), layer("Differences", 2);
+  std::multimap<std::pair<int, long long>, std::size_t> look;
+  auto key = [](const Entity& e) { const P2 p = e.p(); return std::pair{int(e.type), (long long)(std::llround((std::fabs(p.x) < 1e12 ? p.x : 0) * 16) * 1000003 + std::llround((std::fabs(p.y) < 1e12 ? p.y : 0) * 16))}; };
+  for (std::size_t i = 0; i < eb.size(); ++i) look.emplace(key(eb[i]), i);
+  std::vector<char> used(eb.size(), 0);
+  std::vector<std::pair<Entity, const char*>> all;
+  std::size_t na = 0, nb = 0;
+  std::vector<Box2> spots;
+  Box2 whole;
+  for (Id i : a.orderOf("")) {
+    if (a.get(i)->type == EType::Viewport) continue;
+    Entity e = plain(*a.get(i));
+    if (e.type != EType::XLine && e.type != EType::Ray) whole.add(a.box(i));
+    bool same = false;
+    for (auto [k, end] = look.equal_range(key(e)); k != end && !same; ++k) if (!used[k->second] && eb[k->second] == e) used[k->second] = 1, same = true;
+    if (!same) ++na, spots.push_back(a.box(i));
+    all.push_back({std::move(e), same ? "Same" : "Only in this"});
+  }
+  for (std::size_t i = 0; i < eb.size(); ++i) if (!used[i]) { ++nb; const Box2 q = boundsIn(eb[i], tb); spots.push_back(q); if (std::fabs(q.lo.x) < 1e200) whole.add(q); all.push_back({eb[i], "Only in the other"}); }
+  out.setTables(t);
+  // What differs lies on top.
+  std::stable_sort(all.begin(), all.end(), [](auto& x, auto& y) { return (x.second[0] == 'S') > (y.second[0] == 'S'); });
+  for (auto& [e, l] : all) { e.props.layer = l; e.props.color = kByLayer; e.props.trueColor.reset(); e.space.clear(); out.add(std::move(e)); }
+  // One box for changes that lie together.
+  const double room = whole.valid() ? dist(whole.lo, whole.hi) * 0.006 : 1;
+  std::vector<Box2> boxes;
+  for (auto q : spots) {
+    if (!q.valid() || std::fabs(q.lo.x) > 1e200) continue;
+    q = q.grown(room);
+    for (bool grew = true; grew;) {
+      grew = false;
+      for (std::size_t i = 0; i < boxes.size(); ++i) if (boxes[i].overlaps(q)) { q.add(boxes[i]); boxes.erase(boxes.begin() + std::ptrdiff_t(i)); grew = true; break; }
+    }
+    boxes.push_back(q);
+  }
+  for (auto& q : boxes) { Entity e = makePolyline({q.lo, {q.hi.x, q.lo.y}, q.hi, {q.lo.x, q.hi.y}}, true); e.props.layer = "Differences"; out.add(e); }
+  return {na, nb};
+}
+
 void registerExtras(Commands& c) {
   auto add = [&](const char* n, Strs a, const char* g, const char* h, CommandFn f, bool edits = true, bool first = true) { c.add({n, std::move(a), g, h, std::move(f), edits, first}); };
   add("TEXTFIT", {}, "Annotate", "Stretch or shrink a text between two points", cmdTextfit, true, false);

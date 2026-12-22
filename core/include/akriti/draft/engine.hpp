@@ -308,6 +308,10 @@ struct Variable {
 const std::vector<Variable>& variables();
 const Variable* variable(const std::string& name);
 
+// Two drawings in one: what is the same in grey, what only `a` has in red, what only `b` has in green, with a box
+// round each place that differs. Returns how many objects are only in each.
+std::pair<std::size_t, std::size_t> compareDrawings(MemDb& out, const MemDb& a, const MemDb& b);
+
 // Bring the layers, line types, styles and blocks that `e` uses from one drawing into another.
 void adoptTables(Tables& into, const Tables& from, const std::vector<Entity>& e);
 

@@ -259,7 +259,14 @@ void DraftUi::request(const UiRequest& r) {
     if (std::fabs(d().view().angle) < 1e-12) d().view().angle = 0;
     zoomExtents();
     syncPort();
-  } else if (w == "views") viewlist_ = true;
+  } else if (w == "sysvars") sysvars_ = true;
+  else if (w == "adcenter") flip(center_);
+  else if (w == "palettes") flip(palettes_);
+  else if (w == "compare") compareWith();
+  else if (w == "savelist") keepText(r.arg, false);
+  else if (w == "savescript") keepText(r.arg, true);
+  else if (w == "saveprefs") savePrefs();
+  else if (w == "views") viewlist_ = true;
   else if (w == "viewsave") {
     auto& v = d().view();
     ViewDef k{r.arg, d().db.space, v.center, double(areaSize_.x) * v.pixel, double(areaSize_.y) * v.pixel, v.angle == 0 ? 0 : -v.angle};
@@ -579,9 +586,9 @@ void DraftUi::ribbon(ImVec2 pos, ImVec2 size) {
   auto* dl = ImGui::GetWindowDrawList();
   const float th = 24 * ui_;
   dl->AddRectFilled(pos, {pos.x + size.x, pos.y + th}, kBar);
-  static const char* tabs[] = {"Home", "Insert", "Annotate", "Layout", "View", "Manage", "Output"};
+  static const char* tabs[] = {"Home", "Insert", "Annotate", "Layout", "View", "Manage", "Output", "Express"};
   float x = pos.x + 6 * ui_;
-  for (int i = 0; i < 7; ++i) {
+  for (int i = 0; i < int(std::size(tabs)); ++i) {
     float bw = ImGui::CalcTextSize(tabs[i]).x + 22 * ui_;
     ImGui::SetCursorScreenPos({x, pos.y});
     ImGui::PushID(i);
@@ -627,21 +634,22 @@ void DraftUi::ribbon(ImVec2 pos, ImVec2 size) {
   static const std::vector<Panel> insert{
       {"Reference", {{"XATTACH", "Attach", "XATTACH", {}}, {"IMAGE", "Picture", "IMAGEATTACH", {}}}, {{"XREF", "All references", "XREF", {}}, {"XCLIP", "Clip", "XCLIP", {}}}, true},
       {"Block", {{"INSERT", "Insert", "INSERT", {}}, {"BLOCK", "Create", "BLOCK", {}}, {"REFEDIT", "Edit", "REFEDIT", {}}},
-       {{"SAVE", "Save changes", "REFCLOSE Save", {}}, {"CLOSE", "Discard changes", "REFCLOSE Discard", {}}, {"COPY", "Add or take out", "REFSET", {}}}, true},
+       {{"SAVE", "Save changes", "REFCLOSE Save", {}}, {"CLOSE", "Discard changes", "REFCLOSE Discard", {}}, {"COPY", "Add or take out", "REFSET", {}}, {"SAVE", "Save and go on", "BSAVE", {}}}, true},
       {"Attributes", {{"ATTDEF", "Define", "ATTDEF", {}}, {"TEXTEDIT", "Edit", "ATTEDIT", {}}}, {{"LIST", "Attributes of a block", "BATTMAN", {}}, {"REGEN", "Bring up to date", "ATTSYNC", {}}}, true},
       {"Block tools", {}, {{"LIST", "Count blocks", "BCOUNT", {}}, {"BURST", "Explode, keep text", "BURST", {}}, {"COPY", "Copy from a block", "NCOPY", {}}, {"ID", "Change base point", "CHANGEBASE", {}}}, true},
+      {"Content", {{"ADCENTER", "Design Center", "ADCENTER", {}}, {"PALETTES", "Tool palettes", "TOOLPALETTES", {}}}, {}},
   };
   static const std::vector<Panel> annotate{
       {"Text", {{"MTEXT", "Multiline", "MTEXT", {}}, {"TEXT", "Single line", "TEXT", {}}}, {{"TEXTEDIT", "Edit text", "TEXTEDIT", {}}, {"STYLE", "Text styles", "STYLE", {}}, {"FIND", "Find, replace", "FIND", {}}}, true},
       {"Dimensions", {{"DIM", "Dimension", "DIM", {}}}, dims, true},
-      {"Dimension tools", {{"QDIM", "Quick", "QDIM", {}}}, {{"DIMCENTER", "Centre mark", "DIMCENTER", {}}, {"DIMLINEAR", "Even spacing", "DIMSPACE", {}}, {"TEXTEDIT", "Move text", "DIMTEDIT", {}}, {"DIMSTYLE", "Dimension styles", "DIMSTYLE", {}}, {"CENTERLINE", "Centre line", "CENTERLINE", {}}, {"DIMALIGNED", "Edit dimensions", "DIMEDIT", {}}, {"DIMBREAK", "Break", "DIMBREAK", {}}, {"DIMJOGGED", "Jogged radius", "DIMJOGGED", {}}, {"OPTIONS", "Override", "DIMOVERRIDE", {}}}, true},
+      {"Dimension tools", {{"QDIM", "Quick", "QDIM", {}}}, {{"DIMCENTER", "Centre mark", "DIMCENTER", {}}, {"DIMLINEAR", "Even spacing", "DIMSPACE", {}}, {"TEXTEDIT", "Move text", "DIMTEDIT", {}}, {"DIMSTYLE", "Dimension styles", "DIMSTYLE", {}}, {"CENTERLINE", "Centre line", "CENTERLINE", {}}, {"DIMALIGNED", "Edit dimensions", "DIMEDIT", {}}, {"DIMBREAK", "Break", "DIMBREAK", {}}, {"DIMJOGGED", "Jogged radius", "DIMJOGGED", {}}, {"OPTIONS", "Override", "DIMOVERRIDE", {}}, {"TOLERANCE", "Tolerance", "TOLERANCE", {}}}, true},
       {"Leaders", {{"MLEADER", "Leader", "MLEADER", {}}}, {{"DIMSTYLE", "Leader style", "MLEADERSTYLE", {}}}, true},
       {"Tables", {{"TABLE", "Table", "TABLE", {}}}, {}},
       {"Markup", {{"REVCLOUD", "Rev cloud", "REVCLOUD", {}}, {"WIPEOUT", "Wipeout", "WIPEOUT", {}}}, {}},
   };
   static const std::vector<Panel> layout{
       {"Layout", {{"NEW", "New sheet", "LAYOUT New", {}}, {"LAYOUT", "Page setup", "PAGESETUP", {}}}, {{"COPY", "Copy sheet", "LAYOUT Copy", {}}, {"TEXTEDIT", "Rename sheet", "LAYOUT Rename", {}}, {"ERASE", "Delete sheet", "LAYOUT Delete", {}}}, true},
-      {"Viewports", {{"VPORTS", "Rectangle", "MVIEW", {}}}, {{"SCALE", "Scale", "VPSCALE", {}}, {"PAN", "View through", "VPVIEW", {}}, {"ZOOMWIN", "Work in the model", "MSPACE", {}}, {"LAYOUT", "Back to the sheet", "PSPACE", {}}}, true},
+      {"Viewports", {{"VPORTS", "Rectangle", "MVIEW", {}}}, {{"LAYOUT", "Several at once", "VIEWPORTS", {}}, {"SCALE", "Scale", "VPSCALE", {}}, {"PAN", "View through", "VPVIEW", {}}, {"ZOOMWIN", "Work in the model", "MSPACE", {}}, {"LAYOUT", "Back to the sheet", "PSPACE", {}}}, true},
       {"Output", {{"PLOT", "Plot", "PLOT", {}}}, {}},
   };
   static const std::vector<Panel> view{
@@ -661,7 +669,16 @@ void DraftUi::ribbon(ImVec2 pos, ImVec2 size) {
       {"Plot", {{"PLOT", "Plot", "PLOT", {}}, {"LAYOUT", "Page setup", "PAGESETUP", {}}}, {}},
       {"Files", {{"SAVEAS", "Save as", "SAVEAS", {}}}, {}},
   };
-  const std::vector<Panel>* all[] = {&home, &insert, &annotate, &layout, &view, &manage, &output};
+  static const std::vector<Panel> express{
+      {"Text", {{"ARCTEXT", "Arc text", "ARCTEXT", {}}}, {{"TEXTFIT", "Fit text", "TEXTFIT", {}}, {"TEXTMASK", "Mask behind text", "TEXTMASK", {}}, {"WIPEOUT", "Remove mask", "TEXTUNMASK", {}}, {"TXTEXP", "Text to lines", "TXTEXP", {}}}, true},
+      {"Modify", {{"EXTRIM", "Extrim", "EXTRIM", {}}, {"CLOSELINE", "Close line", "CLOSELINE", {}}}, {{"MOCORO", "Move, copy, turn", "MOCORO", {}}, {"STRETCH", "Multiple stretch", "MSTRETCH", {}}, {"XPLODE", "Explode with options", "XPLODE", {}}}, true},
+      {"Draw", {{"SUPERHATCH", "Super hatch", "SUPERHATCH", {}}}, {}},
+      {"Measure", {{"RAPIDDIST", "Quick measure", "RAPIDDIST", {}}, {"AREATABLE", "Area table", "AREATABLE", {}}}, {{"LIST", "Lists of objects", "DATAEXTRACTION", {}}}, true},
+      {"Layers", {{"AUTOLAYER", "Auto layer", "AUTOLAYER", {}}}, {}},
+      {"Steps", {{"RECORD", "Record", "ACTRECORD", {}}, {"STOP", "Stop", "ACTSTOP", {}}}, {{"OPEN", "Play", "SCRIPT", {}}, {"COMPARE", "Compare", "COMPARE", {}}}, true},
+      {"Settings", {}, {{"TEXTEDIT", "Short forms", "ALIASEDIT", {}}, {"OPTIONS", "Settings by name", "SYSVDLG", {}}}, true},
+  };
+  const std::vector<Panel>* all[] = {&home, &insert, &annotate, &layout, &view, &manage, &output, &express};
   auto& ps = *all[ribbonTab_];
   const float h = size.y - th;
   // Panels that do not fit fold into a button, the last ones first.
@@ -848,6 +865,8 @@ void DraftUi::keys() {
     if (hit(ImGuiKey_V)) run(shift ? "PASTEBLOCK" : "PASTECLIP");
     if (hit(ImGuiKey_0)) clean_ = !clean_;
     if (hit(ImGuiKey_1)) prefs_.properties = !prefs_.properties;
+    if (hit(ImGuiKey_2)) center_ = !center_;
+    if (hit(ImGuiKey_3)) palettes_ = !palettes_;
     if (hit(ImGuiKey_9)) prefs_.commandLines = prefs_.commandLines > 1 ? 1 : 3;
     if (hit(ImGuiKey_Tab) && docs_.size() > 1) cur_ = (cur_ + (shift ? int(docs_.size()) - 1 : 1)) % int(docs_.size()), hot_.clear();
     if (hit(ImGuiKey_F4)) request({"close", "", {}});

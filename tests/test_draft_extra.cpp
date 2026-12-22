@@ -1,0 +1,266 @@
+// The less common tools, each run to its result.
+#include <doctest.h>
+
+#include <akriti/draft/display.hpp>
+#include <akriti/draft/engine.hpp>
+#include <akriti/draft/file.hpp>
+#include <akriti/draft/geom2d.hpp>
+
+using namespace ak::draft;
+#define NEAR(a, b) CHECK((a) == doctest::Approx(b).epsilon(1e-7).scale(1))
+#define AT(p, X, Y) do { P2 q_ = (p); NEAR(q_.x, X); NEAR(q_.y, Y); } while (0)
+
+namespace {
+struct Rig {
+  MemDb db;
+  std::string log;
+  Session s{db, [this](const std::string& m) { log += m + "\n"; }};
+  Rig() { s.pickRadius = 0.2; }
+  Rig& operator()(const std::string& line) {
+    s.script(line);
+    INFO("left waiting at: " << s.prompt() << "\nlog: " << log);
+    CHECK(!s.busy());
+    if (s.busy()) s.escape();
+    return *this;
+  }
+  std::vector<Entity> all(EType t) const { std::vector<Entity> o; for (Id i : db.order()) if (db.get(i)->type == t) o.push_back(*db.get(i)); return o; }
+  int of(EType t) const { return int(all(t).size()); }
+  bool said(const std::string& w) const { return log.find(w) != std::string::npos; }
+};
+double total(const std::vector<Entity>& es) { double n = 0; for (auto& e : es) n += length(e); return n; }
+}  // namespace
+
+TEST_CASE("draft EXTRIM") {
+  Rig r;
+  r("CIRCLE 0,0 10")("LINE -20,0 20,0 ;")("LINE 0,-5 0,5 ;")("LINE -30,30 30,30 ;")("EXTRIM 0,10 15,15");
+  CHECK(total(r.all(EType::Line)) == doctest::Approx(20 + 10 + 60));
+  r.db.undo();
+  r("EXTRIM 0,10 1,1");
+  CHECK(r.of(EType::Line) == 4);                           // two stubs, the short one untouched since nothing crosses it, the far one
+  CHECK(total(r.all(EType::Line)) == doctest::Approx(20 + 10 + 60));
+  Rig q;
+  q("LINE 0,-50 0,50 ;")("CIRCLE 0,0 10")("XLINE H 3,3 ;")("EXTRIM 0,40 5,5");
+  REQUIRE(q.of(EType::Arc) == 1);
+  AT(pointAt(q.all(EType::Arc)[0], kPi), -10, 0);
+  REQUIRE(q.of(EType::Ray) == 1);
+  AT(q.all(EType::Ray)[0].p(0), 0, 3);
+  CHECK(q.all(EType::Ray)[0].p(1).x < 0);
+}
+
+TEST_CASE("draft MOCORO, MSTRETCH, XPLODE") {
+  Rig r;
+  r("LINE 0,0 10,0 ;")("MOCORO 5,0 ; 0,0 M 5,5 R 90 S 2 C @0,0 U X");
+  auto l = r.all(EType::Line);
+  REQUIRE(l.size() == 2);                                  // Undo took back the scaling, the copy stays
+  std::vector<double> len{length(l[0]), length(l[1])};
+  std::sort(len.begin(), len.end());
+  NEAR(len[0], 10);
+  NEAR(len[1], 20);
+  AT(l[0].p(0), 5, 5);
+  Rig m;
+  m("RECTANG 0,0 10,10")("RECTANG 20,0 30,10")("MSTRETCH 8,12 12,-2 28,12 32,-2 ; 0,0 5,0");
+  for (auto& e : m.all(EType::Polyline)) NEAR(area(e), 150);
+  Rig x;
+  x("RECTANG 0,0 10,10")("XPLODE 5,0 ; C red;");
+  CHECK(x.of(EType::Line) == 4);
+  for (auto& e : x.all(EType::Line)) CHECK(e.props.color == 1);
+}
+
+TEST_CASE("draft CLOSELINE") {
+  Rig r;
+  r("LINE 0,0 10,0 ;")("LINE 12,3 12,20 ;")("CLOSELINE 9,0 12,4 ;");
+  auto l = r.all(EType::Line);
+  AT(l[0].p(1), 12, 0);
+  AT(l[1].p(0), 12, 0);
+  Rig q;                                                   // parallel lines get a round end
+  q("LINE 0,0 10,0 ;")("LINE 0,4 8,4 ;")("CLOSELINE 9,0 7,4 ;");
+  REQUIRE(q.of(EType::Arc) == 1);
+  auto a = q.all(EType::Arc)[0];
+  NEAR(a.radius, 2);
+  AT(a.p(), 10, 2);
+  AT(pointAt(a, (a.a0 + a.a1) / 2), 12, 2);
+  AT(q.all(EType::Line)[1].p(1), 10, 4);
+  Rig p;
+  p("PLINE 0,0 10,0 10,10 ;")("CLOSELINE 5,0 10,5 ;");
+  CHECK(isClosed(p.all(EType::Polyline)[0]));
+}
+
+TEST_CASE("draft text: TEXTFIT, TEXTMASK, TXTEXP, ARCTEXT") {
+  Rig r;
+  r("DT 0,0 5 0 Hello;;")("TEXTFIT 1,1 100,0 ;");
+  Box2 b = boundsIn(r.all(EType::Text)[0], r.db.tables());
+  CHECK(b.hi.x == doctest::Approx(100).epsilon(1e-3));
+  r("LINE -10,2 120,2 ;")("DRAWORDER 50,2 ; B")("TEXTMASK .5 ALL ;");
+  CHECK(r.of(EType::Wipeout) == 1);
+  auto order = r.db.order();
+  REQUIRE(order.size() == 3);
+  CHECK(r.db.get(order[1])->type == EType::Wipeout);
+  CHECK(r.db.get(order[2])->type == EType::Text);
+  r("TEXTUNMASK ALL ;");
+  CHECK(r.of(EType::Wipeout) == 0);
+  CHECK(r.all(EType::Text)[0].group.empty());
+  r("ERASE 50,2 ;")("TXTEXP ALL ;");
+  CHECK(r.of(EType::Text) == 0);
+  Box2 k;
+  for (Id i : r.db.order()) k.add(r.db.box(i));
+  CHECK(k.hi.x == doctest::Approx(100).epsilon(0.05));
+  Rig a;
+  a("CIRCLE 0,0 50")("ARCTEXT 50,0 AROUND;5 2 O");
+  auto t = a.all(EType::Text);
+  REQUIRE(t.size() == 6);
+  CHECK(t[0].text == "A");
+  CHECK(t[0].p().x < 0);                                   // reads left to right over the top
+  CHECK(t[5].p().x > 0);
+  for (auto& e : t) CHECK(std::fabs(e.p().len() - 52) < 0.2);
+}
+
+TEST_CASE("draft SUPERHATCH fills an area with blocks and cuts them at its edge") {
+  Rig r;
+  r("CIRCLE 0,0 1")("BLOCK dot;0,0 ALL ; D")("RECTANG 10,10 20,15")("SUPERHATCH B dot;1 0 11,11 ;");
+  auto in = r.all(EType::Insert);
+  CHECK(in.size() == 15);                                  // five across, three up, the top row cut
+  int cut = 0;
+  for (auto& e : in) {
+    cut += !e.loops.empty();
+    const Box2 b = boundsIn(e, r.db.tables());
+    CHECK(b.hi.y < 15 + 1e-6);
+    CHECK(b.hi.x < 20 + 1e-6);
+  }
+  CHECK(cut >= 5);
+  r("ERASE L ;")("CIRCLE 100,100 10")("CIRCLE 100,100 3")("SUPERHATCH W 100,107 ;");
+  REQUIRE(r.of(EType::Wipeout) == 1);
+  Entity rim = r.all(EType::Wipeout)[0];
+  rim.type = EType::Polyline;
+  rim.closed = true;
+  CHECK(area(rim) == doctest::Approx(kPi * 91).epsilon(0.01));
+}
+
+TEST_CASE("draft lists: AREATABLE, DATAEXTRACTION, RAPIDDIST") {
+  Rig r;
+  r("RECTANG 0,0 10,10")("CIRCLE 30,5 5")("AREATABLE Y Y 5,5 O 35,5 ; 0,-20");
+  CHECK(r.said("Total area = 178.5398"));
+  bool sum = false, one = false;
+  for (auto& e : r.all(EType::Text)) sum |= e.text == "178.5398", one |= e.text == "100";
+  CHECK(sum);
+  CHECK(one);
+  CHECK(r.of(EType::MText) == 2);
+  r("DATAEXTRACTION E F");
+  REQUIRE(!r.s.requests.empty());
+  CHECK(r.s.requests.back().what == "savelist");
+  CHECK(r.s.requests.back().arg.find("Circle\t0\t1\t31.4159\t78.5398") != std::string::npos);
+  r("RAPIDDIST 15,5 ;");
+  CHECK(r.said("Distances: 15"));                          // the gap between the rectangle and the circle
+  r("CIRCLE 100,100 1")("BLOCK dot;100,100 L ; D")("INSERT dot;60,0 1 ; 0")("DATAEXTRACTION B T 0,-60");
+  bool dot = false;
+  for (auto& e : r.all(EType::Text)) dot |= e.text == "dot";
+  CHECK(dot);
+}
+
+TEST_CASE("draft TOLERANCE and VIEWPORTS") {
+  Rig r;
+  r("TOLERANCE PO D0.2;A;B;; 0,0");
+  CHECK(r.of(EType::MText) == 3);
+  CHECK(r.all(EType::MText)[0].text == "\xC3\x98" "0.2");
+  CHECK(r.of(EType::Polyline) == 4);
+  Tables t = r.db.tables();
+  t.layouts = {LayoutDef{}};
+  r.db.setTables(t);
+  r.db.space = r.db.tables().layouts[0].name;
+  r("VIEWPORTS 3 H 0,0 200,100");
+  auto v = r.all(EType::Viewport);
+  REQUIRE(v.size() == 3);
+  NEAR(v[0].sx, 200);
+  NEAR(v[1].sx, 100);
+}
+
+TEST_CASE("draft AUTOLAYER, SETVAR, ALIASEDIT, BSAVE") {
+  Rig r;
+  r("AUTOLAYER ON")("DLI 0,0 10,0 5,5")("LINE 0,0 10,0 ;")("DT 0,0 5 0 x;;");
+  CHECK(r.all(EType::Dimension)[0].props.layer == "Dimensions");
+  CHECK(r.all(EType::Text)[0].props.layer == "Text");
+  CHECK(r.all(EType::Line)[0].props.layer == "0");
+  r("AUTOLAYER A LINE;Lines;OF")("LINE 0,0 10,0 ;");
+  CHECK(r.all(EType::Line)[1].props.layer == "0");
+  r("SETVAR LTSCALE;2.5");
+  NEAR(r.db.tables().ltscale, 2.5);
+  r("TEXTSIZE 7");                                         // the name on its own
+  NEAR(r.db.tables().textHeight, 7);
+  r("SETVAR LUPREC;99");
+  CHECK(r.said("That is not a value it takes"));
+  r("SETVAR ?;");
+  CHECK(r.said("FILLETRAD"));
+  for (auto& v : variables()) { INFO(v.name); CHECK(v.set(r.s, v.get(r.s))); }   // each takes its own value back
+  r("ALIASEDIT A QQ;CIRCLE;;")("QQ 0,0 3");
+  CHECK(r.of(EType::Circle) == 1);
+  r("ALIASEDIT R QQ;;");
+  CHECK(!Commands::instance().find("QQ"));
+  Rig b;
+  b("LINE 0,0 10,0 ;")("BLOCK k;0,0 ALL ; D")("INSERT k;0,0 1 ; 0")("REFEDIT 5,0")("CIRCLE 5,5 1")("REFSET A 6,5 ;")("BSAVE");
+  CHECK(b.db.tables().block("k")->entities.size() == 2);
+  b("REFCLOSE D");
+  CHECK(b.db.tables().block("k")->entities.size() == 2);
+}
+
+TEST_CASE("draft ACTRECORD plays back the same") {
+  Rig r;
+  r("ACTRECORD");
+  r.s.text("LINE");
+  r.s.point({1, 2});
+  r.s.text("@10,0");
+  r.s.enter();
+  r("CIRCLE 5,5 3");
+  r.s.text("ERASE");
+  r.s.window({{0, 0}, {20, 0}, {20, 3}, {0, 3}}, true);
+  r.s.enter();
+  r("ACTSTOP");
+  REQUIRE(!r.s.requests.empty());
+  const std::string all = r.s.requests.back().arg;
+  Rig q;
+  INFO(all);
+  q(all);
+  CHECK(q.db.order().size() == r.db.order().size());
+  CHECK(q.of(EType::Circle) == r.of(EType::Circle));
+}
+
+TEST_CASE("draft COMPARE shows what differs between two drawings") {
+  Rig a, b;
+  for (Rig* r : {&a, &b}) {
+    (*r)("LINE 0,0 100,0 ;")("CIRCLE 50,50 10")("LINE 200,0 200,5 ;")("BLOCK door;200,0 200,2 ; D")("INSERT door;0,80 1 1 0");
+  }
+  MemDb same;
+  auto n = compareDrawings(same, a.db, b.db);
+  CHECK(n.first == 0);
+  CHECK(n.second == 0);
+  CHECK(std::all_of(same.order().begin(), same.order().end(), [&](Id i) { return same.get(i)->props.layer == "Same"; }));
+  a("CIRCLE 20,20 3");
+  b("ERASE 50,60 ;")("CIRCLE 50,50 12")("LAYER M Wall;;")("LINE 80,0 80,3 ;");
+  const auto before = a.db.order().size();
+  MemDb out;
+  n = compareDrawings(out, a.db, b.db);
+  CHECK(n.first == 2);                                     // the small circle and the old size of the big one
+  CHECK(n.second == 2);
+  CHECK(a.db.order().size() == before);
+  int only = 0, other = 0, box = 0;
+  for (Id i : out.order()) {
+    const auto& e = *out.get(i);
+    CHECK(e.props.color == kByLayer);
+    only += e.props.layer == "Only in this", other += e.props.layer == "Only in the other", box += e.props.layer == "Differences";
+  }
+  CHECK(only == 2);
+  CHECK(other == 2);
+  CHECK(box == 3);                                         // both sizes of the circle share one box
+  // The same block name with other contents.
+  Rig c, d;
+  c("LINE 0,0 10,0 ;")("BLOCK b;0,0 5,0 ; D")("INSERT b;0,0 1 1 0");
+  d("LINE 0,0 20,0 ;")("BLOCK b;0,0 5,0 ; D")("INSERT b;0,0 1 1 0");
+  MemDb o2;
+  n = compareDrawings(o2, c.db, d.db);
+  CHECK(n.first == 1);
+  CHECK(n.second == 1);
+  std::vector<double> w;
+  for (Id i : o2.order()) if (o2.get(i)->type == EType::Insert) w.push_back(o2.box(i).hi.x - o2.box(i).lo.x);
+  std::sort(w.begin(), w.end());
+  REQUIRE(w.size() == 2);
+  NEAR(w[0], 10);
+  NEAR(w[1], 20);
+}

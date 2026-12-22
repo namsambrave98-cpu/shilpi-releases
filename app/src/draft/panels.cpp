@@ -41,7 +41,8 @@ const char* kind(EType t) {
   }
   return "Object";
 }
-bool begin(const char* title, bool* open, ImVec2 size, float k) {
+}  // namespace
+bool beginWindow(const char* title, bool* open, ImVec2 size, float k) {
   ImGui::SetNextWindowSize({size.x * k, size.y * k}, ImGuiCond_Appearing);
   ImVec2 c = ImGui::GetMainViewport()->GetCenter();
   ImGui::SetNextWindowPos(c, ImGuiCond_Appearing, {0.5f, 0.5f});
@@ -49,6 +50,8 @@ bool begin(const char* title, bool* open, ImVec2 size, float k) {
   if (open && !escapeTaken && ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows) && !ImGui::IsAnyItemActive() && ImGui::IsKeyPressed(ImGuiKey_Escape, false)) *open = false;
   return shown;
 }
+namespace {
+bool begin(const char* title, bool* open, ImVec2 size, float k) { return beginWindow(title, open, size, k); }
 }  // namespace
 
 // ---- making changes ------------------------------------------------------------------------------------------------
@@ -1240,6 +1243,51 @@ void DraftUi::hatchWindow() {
   ImGui::End();
 }
 
+// A block as a small picture with its name; true when clicked.
+bool DraftUi::blockTile(const Tables& t, const std::shared_ptr<const BlockDef>& b, float z) {
+  ImGui::PushID(b->name.c_str());
+  const ImVec2 p = ImGui::GetCursorScreenPos();
+  const bool hit = ImGui::InvisibleButton("b", {z, z + 18 * ui_});
+  auto* dl = ImGui::GetWindowDrawList();
+  dl->AddRectFilled(p, {p.x + z, p.y + z}, ImGui::IsItemHovered() ? IM_COL32(70, 82, 98, 255) : IM_COL32(33, 40, 48, 255), 3 * ui_);
+  if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", b->name.c_str());
+  if (ImGui::IsItemVisible()) {
+    // Holding on to the block keeps its address from being used for another one.
+    struct Shown { std::shared_ptr<const BlockDef> of; std::vector<Piece> p; };
+    static std::map<const BlockDef*, Shown> cache;
+    auto [it, fresh] = cache.try_emplace(b.get());
+    auto& ps = it->second.p;
+    if (fresh) {
+      it->second.of = b;
+      Entity e;
+      e.type = EType::Insert;
+      e.block = b->name;
+      e.v = {{{0, 0}}};
+      Box2 q = boundsIn(e, t);
+      if (q.valid()) {
+        double px = std::max({(q.hi.x - q.lo.x) / 74, (q.hi.y - q.lo.y) / 74, 1e-9});
+        DisplayOptions o;
+        o.pixel = px;
+        o.origin = q.center();
+        display(e, t, o, ps);
+        if (ps.size() > 6000) ps.resize(6000);
+        for (auto& g : ps) for (float* f : {&g.x0, &g.y0, &g.x1, &g.y1, &g.x2, &g.y2, &g.x3, &g.y3}) *f = float(*f / px);
+      }
+    }
+    const ImVec2 c{p.x + z / 2, p.y + z / 2};
+    const float k = z / 84;
+    for (auto& g : ps) {
+      if (g.width > 0) dl->AddLine({c.x + g.x0 * k, c.y - g.y0 * k}, {c.x + g.x1 * k, c.y - g.y1 * k}, g.rgba);
+      else dl->AddQuadFilled({c.x + g.x0 * k, c.y - g.y0 * k}, {c.x + g.x1 * k, c.y - g.y1 * k}, {c.x + g.x2 * k, c.y - g.y2 * k}, {c.x + g.x3 * k, c.y - g.y3 * k}, g.rgba);
+    }
+  }
+  dl->PushClipRect({p.x, p.y + z}, {p.x + z, p.y + z + 18 * ui_}, true);
+  dl->AddText({p.x + 2, p.y + z + 1}, kDim, b->name.c_str());
+  dl->PopClipRect();
+  ImGui::PopID();
+  return hit;
+}
+
 void DraftUi::insertWindow() {
   auto& s = ses();
   if (!s.busy() || s.command()->name != "INSERT" || !s.wantsText() || !s.ask() || s.ask()->prompt != "Enter block name") return;
@@ -1257,41 +1305,7 @@ void DraftUi::insertWindow() {
       if (k.empty() || k[0] == '*' || b->entities.empty() || (!find.empty() && lower(k).find(lower(find)) == std::string::npos)) continue;
       ++shown;
       if (col++ % cols) ImGui::SameLine(0, 6 * ui_);
-      ImGui::PushID(k.c_str());
-      ImVec2 p = ImGui::GetCursorScreenPos();
-      if (ImGui::InvisibleButton("b", {z, z + 18 * ui_})) pickName = b->name;
-      auto* dl = ImGui::GetWindowDrawList();
-      dl->AddRectFilled(p, {p.x + z, p.y + z}, ImGui::IsItemHovered() ? IM_COL32(70, 82, 98, 255) : IM_COL32(33, 40, 48, 255), 3 * ui_);
-      if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", b->name.c_str());
-      if (ImGui::IsItemVisible()) {
-        static std::map<const BlockDef*, std::vector<Piece>> cache;
-        auto [it, fresh] = cache.try_emplace(b.get());
-        if (fresh) {
-          Entity e;
-          e.type = EType::Insert;
-          e.block = k;
-          e.v = {{{0, 0}}};
-          Box2 q = boundsIn(e, d().db.tables());
-          if (q.valid()) {
-            double px = std::max({(q.hi.x - q.lo.x) / 74, (q.hi.y - q.lo.y) / 74, 1e-9});
-            DisplayOptions o;
-            o.pixel = px;
-            o.origin = q.center();
-            display(e, d().db.tables(), o, it->second);
-            if (it->second.size() > 6000) it->second.resize(6000);
-            for (auto& g : it->second) for (float* f : {&g.x0, &g.y0, &g.x1, &g.y1, &g.x2, &g.y2, &g.x3, &g.y3}) *f = float(*f / px);
-          }
-        }
-        ImVec2 c{p.x + z / 2, p.y + z / 2};
-        for (auto& g : it->second) {
-          if (g.width > 0) dl->AddLine({c.x + g.x0 * ui_, c.y - g.y0 * ui_}, {c.x + g.x1 * ui_, c.y - g.y1 * ui_}, g.rgba);
-          else dl->AddQuadFilled({c.x + g.x0 * ui_, c.y - g.y0 * ui_}, {c.x + g.x1 * ui_, c.y - g.y1 * ui_}, {c.x + g.x2 * ui_, c.y - g.y2 * ui_}, {c.x + g.x3 * ui_, c.y - g.y3 * ui_}, g.rgba);
-        }
-      }
-      dl->PushClipRect({p.x, p.y + z}, {p.x + z, p.y + z + 18 * ui_}, true);
-      dl->AddText({p.x + 2, p.y + z + 1}, kDim, b->name.c_str());
-      dl->PopClipRect();
-      ImGui::PopID();
+      if (blockTile(d().db.tables(), b, z)) pickName = b->name;
     }
     if (!shown) ImGui::TextWrapped("%s", find.empty() ? "This drawing has no blocks yet. Select objects and use Create to make one." : "No block with that name.");
     if (!pickName.empty()) { s.text(pickName); requests(); }
@@ -1789,6 +1803,9 @@ void DraftUi::windows() {
   layoutWindow();
   referencesWindow();
   viewsWindow();
+  settingsByName();
+  designCenter();
+  toolPalettes();
   plotWindow();
   closeWindow();
   // Quick properties beside a new selection
