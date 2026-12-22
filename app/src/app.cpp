@@ -167,6 +167,7 @@ App::App(render::Gpu& gpu, GLFWwindow* window)
   loadPrefs();
   setPersona(Persona::Model);
   nodeEditor_ = std::make_unique<NodeEditor>(graph_);
+  grasshopper_ = std::make_unique<GrasshopperPanel>(doc_, [this](const std::string& m) { print(m); });
 #if AKRITI_HAVE_PYTHON
   graph_.setPythonHook([this](const std::string& code, const std::map<std::string, std::string>& in,
                               std::map<std::string, std::string>& out, std::string& log) {
@@ -250,6 +251,7 @@ void App::startCommand(const std::string& name) {
   zoomWindow_ = false;
   if (windowCommand(name, true)) return;
   applyCPlaneChange();
+  if (grasshopper_->command(name)) return;
   session_.cplane = views_[activeView_].cam.cplane();
   session_.start(name);
   feedSubObjects();
@@ -269,6 +271,7 @@ void App::runCommandLine(const std::string& line) {
     zoomWindow_ = false;
     if (windowCommand(line, !scripted_)) return;
     applyCPlaneChange();
+    if (grasshopper_->command(line)) return;
     session_.cplane = views_[activeView_].cam.cplane();
     session_.start(line);
     feedSubObjects();
@@ -318,6 +321,7 @@ void App::newDocument() {
   if (session_.status() == CommandSession::Status::Collecting) session_.cancel();
   doc_ = Document();
   graph_.fromJson("");
+  grasshopper_->documentReplaced();
   currentPath_.clear();
   savedChange_ = doc_.changeCounter();
   zoomExtentsAll();
@@ -337,6 +341,7 @@ void App::openFile(const std::string& path) {
       auto g = doc_.state().notes.find("akriti.graph");
       graph_.fromJson(g != doc_.state().notes.end() ? g->second : "");
       if (!graph_.nodes().empty()) showNodes_ = true;
+      grasshopper_->documentReplaced();
       currentPath_ = path;
       savedChange_ = doc_.changeCounter();
       print("Opened " + fileName(path) + ": " + doc_.summary());
@@ -487,6 +492,7 @@ void App::frame() {
   viewportArea({origin.x + leftW, top}, {full.x - leftW - rightW, viewH});
   commandArea({origin.x, bottom}, {full.x, cmdH});
   statusBar({origin.x, bottom + cmdH}, {full.x, statusH});
+  grasshopper_->frame(s);
   radialMenu();
   if (showAbout_) aboutWindow();
   helpWindow();
@@ -559,6 +565,7 @@ void App::menuBar() {
     if (ImGui::MenuItem("Show directions of the selection")) runCommandLine("ShowDir");
     if (ImGui::MenuItem("Hide directions")) runCommandLine("ShowDirOff");
     if (ImGui::MenuItem("Save a picture of this view")) runCommandLine("ViewCaptureToFile");
+    if (ImGui::MenuItem("Grasshopper", nullptr, grasshopper_->shown())) runCommandLine("Grasshopper");
     if (ImGui::MenuItem("Tool palette", nullptr, leftBar_)) leftBar_ = !leftBar_;
     if (ImGui::MenuItem("Side panel", nullptr, rightBar_)) rightBar_ = !rightBar_;
     ImGui::EndMenu();

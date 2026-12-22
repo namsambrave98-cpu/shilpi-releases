@@ -4,6 +4,7 @@
 #pragma once
 
 #include "draft/ui.hpp"
+#include "gh_panel.hpp"
 #include "node_editor.hpp"
 #include "snaps.hpp"
 
@@ -364,6 +365,7 @@ class App {
   graph::Graph graph_;
   std::unique_ptr<NodeEditor> nodeEditor_;
   bool showNodes_ = false;
+  std::unique_ptr<GrasshopperPanel> grasshopper_;  // gh_panel.cpp
 
   // file
   std::string currentPath_;

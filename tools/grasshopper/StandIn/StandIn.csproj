@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    A pretend Grasshopper for testing the link where there is no Rhino. It runs the plug-in's own
+    connection, message and geometry code (Shared/) with a made-up definition behind it. Geometry goes
+    through rhino3dm, McNeel's free library with the same .3dm classes RhinoCommon has.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <AssemblyName>akriti-gh-standin</AssemblyName>
+    <RootNamespace>AkritiLink</RootNamespace>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../Shared/*.cs" LinkBase="Shared" />
+    <PackageReference Include="Rhino3dm" Version="8.17.0" />
+  </ItemGroup>
+</Project>
