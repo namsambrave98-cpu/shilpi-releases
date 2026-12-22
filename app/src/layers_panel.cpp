@@ -122,6 +122,7 @@ float penPixels(double w) { return w < 0 ? 0.f : std::max(1.f, float((w == 0 ? 0
 
 bool printWidthList(double current, double& picked) {
   bool done = false;
+  ImGui::BeginChild("widths", {200, ImGui::GetTextLineHeightWithSpacing() * 14});
   for (double w : standardPrintWidths()) {
     ImGui::PushID(int(w * 100000));
     ImVec2 at = ImGui::GetCursorScreenPos();
@@ -132,6 +133,7 @@ bool printWidthList(double current, double& picked) {
     if (w >= 0) d->AddLine({at.x + 80, at.y + h / 2}, {at.x + 184, at.y + h / 2}, ImGui::GetColorU32(ImGuiCol_Text), penPixels(w));
     ImGui::PopID();
   }
+  ImGui::EndChild();
   ImGui::Separator();
   static float own = 0.25f;
   ImGui::SetNextItemWidth(80);
@@ -665,19 +667,19 @@ void LayersPanel::table(const std::vector<Shown>& rows) {
     ImGui::TableSetupColumn(name, ImGuiTableColumnFlags_WidthFixed | (shown ? 0 : ImGuiTableColumnFlags_DefaultHide), w * em);
   };
   ImGui::TableSetupColumn("Name", ImGuiTableColumnFlags_WidthFixed | ImGuiTableColumnFlags_NoHide | ImGuiTableColumnFlags_NoReorder, 8 * em);
-  col("Current", 1.6f);
+  col("Current", 3.3f);
   col("On", 1.6f);
-  col("Lock", 1.6f);
+  col("Lock", 2.2f);
   col("Color", 2.4f);
   col("Material", 5.5f);
   col("Linetype", 5.5f);
-  col("Print color", 2.2f);
+  col("Print color", 4.6f);
   col("Print width", 4.8f);
-  col("Section style", 4.8f);
-  col("Model on", 2.2f, false);
-  col("New detail on", 2.2f, false);
+  col("Section style", 5.6f);
+  col("Model on", 4.0f, false);
+  col("New detail on", 5.8f, false);
   std::string names[4] = {std::string(where) + " on", std::string(where) + " color", std::string(where) + " print color", std::string(where) + " print width"};
-  const float widths[4] = {2.2f, 2.4f, 2.2f, 4.8f};
+  const float widths[4] = {4.2f, 5.0f, 7.0f, 7.0f};
   for (int i = 0; i < 4; ++i)
     ImGui::TableSetupColumn((names[i] + "###view" + std::to_string(i)).c_str(), ImGuiTableColumnFlags_WidthFixed, widths[i] * em);
   for (int i = 0; i < 4; ++i) ImGui::TableSetColumnEnabled(cViewOn + i, view.layout != 0);

@@ -788,6 +788,9 @@ void ViewportRenderer::writeObjectUniforms(const Document& doc, const Camera& ca
         }
         Color ink = st->hatchColor.value_or(own);
         if (hp && hp->solid) back = ink;
+        // Hatch and fill in the same colour would leave nothing to see.
+        else if (fill && !st->hatchColor && std::abs(ink.r - back.r) + std::abs(ink.g - back.g) + std::abs(ink.b - back.b) < 60)
+          ink = back.r * 0.3 + back.g * 0.59 + back.b * 0.11 > 70 ? Color{20, 20, 20} : Color{235, 235, 235};
         setColor(u.color, tint(back), 1.0f);
         setColor(u.color2, tint(ink), 1.0f);
         const Plane& f = cap.frame;
