@@ -131,6 +131,28 @@ TopoDS_Shape srfPtGrid(const std::vector<Vec3>& points, int rows);    // a surfa
 TopoDS_Shape heightfield(const std::string& imagePath, const Vec3& corner, double width, double depth, double height,
                          int samplesU, int samplesV);
 
+
+// ---- fifth set
+TopoDS_Shape srfControlPtGrid(const std::vector<Vec3>& points, int rows, int degree);  // points become control points
+TopoDS_Shape reparameterize(const TopoDS_Shape& s, double u0, double u1, double v0, double v1);  // curves use u only
+double naturalLength(const TopoDS_Shape& s, bool vDirection);  // for "Automatic": the length along u (or v)
+TopoDS_Shape applyCrv(const TopoDS_Shape& curve, const TopoDS_Shape& surface);  // x, y of the curve read as (u, v)
+TopoDS_Shape curveThroughSrfControlPt(const TopoDS_Shape& surface, const Vec3& near, bool vDirection);
+TopoDS_Shape shrinkTrimmedSrfToEdge(const TopoDS_Shape& s);
+TopoDS_Shape splitFace(const TopoDS_Shape& owner, const TopoDS_Shape& face, const std::vector<TopoDS_Shape>& curves,
+                       const Vec3& direction);  // curves projected along direction cut that face only
+TopoDS_Shape splitEdge(const TopoDS_Shape& owner, const TopoDS_Shape& edge, const Vec3& at);
+TopoDS_Shape mergeEdge(const TopoDS_Shape& owner);  // edges that meet smoothly along one face become one
+TopoDS_Shape joinEdge(const std::vector<TopoDS_Shape>& pieces, double tolerance);  // sew with a looser tolerance
+TopoDS_Shape drape(const std::vector<TopoDS_Shape>& targets, const Vec3& corner0, const Vec3& corner1,
+                   const Vec3& down, int samplesU, int samplesV);
+TopoDS_Shape fitSrf(const TopoDS_Shape& s, int degree, double tolerance);
+struct EdgeGap { double position = 0, tangentDegrees = 0; Vec3 at; };
+std::vector<EdgeGap> edgeContinuity(const TopoDS_Shape& s);  // per shared edge: largest gap and kink
+struct SurfaceFrame { Vec3 origin, xAxis, yAxis, normal; };
+SurfaceFrame frameAt(const TopoDS_Shape& surface, const Vec3& near);
+std::vector<SurfaceFrame> frameGrid(const TopoDS_Shape& surface, int uCount, int vCount);
+
 // ---- control points (Rhino's PointsOn editing)
 // The control points of a one-edge curve or a one-face surface, as NURBS. For a surface they run U-major:
 // index = i * vCount + j. uCount / vCount are 0 for a curve.

@@ -12,13 +12,15 @@ tested = set()
 for f in glob.glob('/home/user/akriti/tests/*.cpp'):
     for s in re.findall(r'"([A-Za-z0-9]+)[ "]', open(f).read()):
         if s in akr: tested.add(s)
-hand = {'BlendSrf','Sweep2','Trim','ExtractSrf','Intersect','ExtrudeCrvToPoint','PointsOn','Zebra','SetDisplayMode','Fin','CurvatureGraph','UnrollSrf','MatchSrf','Heightfield','DraftAngleAnalysis','ShowEdges'}            # picked with the mouse in the running app
+hand = {'BlendSrf','Sweep2','Trim','ExtractSrf','Intersect','ExtrudeCrvToPoint','PointsOn','Zebra','SetDisplayMode','Fin','CurvatureGraph','UnrollSrf','MatchSrf','Heightfield','DraftAngleAnalysis','ShowEdges','SplitFace'}            # picked with the mouse in the running app
 inapp = {'Sweep2','EdgeSrf','Patch','NetworkSrf','ExtrudeCrvToPoint','ExtrudeCrvTapered','Trim','Contour','RailRevolve',
          'SrfPt','Untrim','Split','ShrinkTrimmedSrf','Flip','ExtendSrf','Rebuild','ExtractIsocurve','DupEdge','DupBorder','Plane','Circle','Line','InterpCrv','Arc','Rectangle','Sphere',
   'Cap','Explode','ExtrudeAlong','IntersectTwoSets','Join','OffsetSrf','Pipe','PlanarSrf','ProjectToCPlane','Revolve','Section','Sweep1',
   'ArrayLinear','ArrayPolar','BooleanIntersection','BoundingBox','ChamferEdge','Cone','Copy','Distance','Ellipse','FilletCrv','FilletEdge',
   'Length','Make2D','Mirror','Offset','Polygon','Scale1D','Shell','Torus','ChangeLayer','Delete','Materials','Redo','SelAll','SelNone',
-  'SetUserText','Undo','What','EMap','EMapOff','ZebraOff','PointsOff','CurvatureGraphOff','ShowEdgesOff','DraftAngleAnalysisOff','ExtrudeCrvAlongCrv'}
+  'SetUserText','Undo','What','EMap','EMapOff','ZebraOff','PointsOff','CurvatureGraphOff','ShowEdgesOff','DraftAngleAnalysisOff','ExtrudeCrvAlongCrv',
+  'Drape','SrfControlPtGrid','ArraySrf','Reparameterize','EdgeContinuity','ApplyCrv','CurveThroughSrfControlPt','ShrinkTrimmedSrfToEdge',
+  'SplitEdge','MergeEdge','JoinEdge','FitSrf','OrientOnSrf'}
 names = []
 for fn in ['/home/user/akriti/tools/rhino_names_a_sh.txt','/home/user/akriti/tools/rhino_names_sh_z.txt']:
     for n in re.split(r'[,\n]', open(fn).read()):

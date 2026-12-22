@@ -4,11 +4,11 @@ Build order for matching Rhino. Names come from McNeel's public Rhino 8 command 
 
 Status: **has** means Akriti has a command of that name (or a Rhino alias). **partial** means a related Akriti command covers part of it. **lacks** means nothing yet. **not applicable** means the command only makes sense inside Rhino itself (its licence, plug-ins, account or website); the note says why, and these are not built. The last column says how the Akriti command was checked: by hand with the mouse in the running app, run in the app from its command line, by an automated test, or not yet tried. A "has" is not a claim that every Rhino option is there.
 
-Totals: 1075 Rhino commands listed. has 138, partial 13, lacks 901, not applicable 23.
+Totals: 1075 Rhino commands listed. has 152, partial 13, lacks 887, not applicable 23.
 
 | Group | has | partial | lacks | not applicable |
 |---|---|---|---|---|
-| P1 surfaces | 69 | 0 | 31 | 0 |
+| P1 surfaces | 83 | 0 | 17 | 0 |
 | P2 modelling | 49 | 1 | 36 | 0 |
 | everyday work | 12 | 2 | 355 | 0 |
 | meshes | 0 | 0 | 109 | 0 |
@@ -21,8 +21,8 @@ Totals: 1075 Rhino commands listed. has 138, partial 13, lacks 901, not applicab
 
 | Rhino command | Priority | Group | Status | Checked | Note |
 |---|---|---|---|---|---|
-| ApplyCrv | P1 surfaces |  | lacks |  |  |
-| ArraySrf | P1 surfaces |  | lacks |  |  |
+| ApplyCrv | P1 surfaces |  | has | run in the app |  |
+| ArraySrf | P1 surfaces |  | has | run in the app |  |
 | BlendSrf | P1 surfaces |  | has | tested in app by hand |  |
 | Bridge | P1 surfaces |  | lacks |  |  |
 | Cap | P1 surfaces |  | has | run in the app |  |
@@ -32,14 +32,14 @@ Totals: 1075 Rhino commands listed. has 138, partial 13, lacks 901, not applicab
 | Contour | P1 surfaces |  | has | run in the app |  |
 | CreateUVCrv | P1 surfaces |  | has | automated test |  |
 | CurvatureAnalysis | P1 surfaces |  | lacks |  |  |
-| CurveThroughSrfControlPt | P1 surfaces |  | lacks |  |  |
+| CurveThroughSrfControlPt | P1 surfaces |  | has | run in the app |  |
 | DevLoft | P1 surfaces |  | lacks |  |  |
 | DraftAngleAnalysis | P1 surfaces |  | has | tested in app by hand |  |
-| Drape | P1 surfaces |  | lacks |  |  |
+| Drape | P1 surfaces |  | has | run in the app |  |
 | DupBorder | P1 surfaces |  | has | run in the app |  |
 | DupEdge | P1 surfaces |  | has | run in the app |  |
 | DupFaceBorder | P1 surfaces |  | has | automated test |  |
-| EdgeContinuity | P1 surfaces |  | lacks |  |  |
+| EdgeContinuity | P1 surfaces |  | has | run in the app |  |
 | EdgeSrf | P1 surfaces |  | has | run in the app |  |
 | EMap | P1 surfaces |  | has | run in the app |  |
 | EvaluateUVPt | P1 surfaces |  | has | automated test |  |
@@ -60,7 +60,7 @@ Totals: 1075 Rhino commands listed. has 138, partial 13, lacks 901, not applicab
 | FilletSrfToRail | P1 surfaces |  | lacks |  |  |
 | Fin | P1 surfaces |  | has | tested in app by hand |  |
 | FitCurveToSurface | P1 surfaces |  | lacks |  |  |
-| FitSrf | P1 surfaces |  | lacks |  |  |
+| FitSrf | P1 surfaces |  | has | run in the app |  |
 | FlattenSrf | P1 surfaces |  | lacks |  |  |
 | Flip | P1 surfaces |  | has | run in the app |  |
 | FlowAlongSrf | P1 surfaces |  | lacks |  |  |
@@ -71,18 +71,18 @@ Totals: 1075 Rhino commands listed. has 138, partial 13, lacks 901, not applicab
 | Intersect | P1 surfaces |  | has | tested in app by hand |  |
 | IntersectTwoSets | P1 surfaces |  | has | run in the app |  |
 | Join | P1 surfaces |  | has | run in the app | missing: no tolerance option |
-| JoinEdge | P1 surfaces |  | lacks |  |  |
+| JoinEdge | P1 surfaces |  | has | run in the app |  |
 | Loft | P1 surfaces |  | has | automated test |  |
 | MakeNonPeriodic | P1 surfaces |  | has | automated test |  |
 | MakePeriodic | P1 surfaces |  | has | automated test |  |
 | MatchSrf | P1 surfaces |  | has | tested in app by hand |  |
 | MergeAllEdges | P1 surfaces |  | has | automated test |  |
-| MergeEdge | P1 surfaces |  | lacks |  |  |
+| MergeEdge | P1 surfaces |  | has | run in the app |  |
 | MergeSrf | P1 surfaces |  | has | automated test |  |
 | MultiPipe | P1 surfaces |  | lacks |  |  |
 | NetworkSrf | P1 surfaces |  | has | run in the app |  |
 | OffsetSrf | P1 surfaces |  | has | run in the app | missing: no Solid, Loose, per-face flip; keeps the input |
-| OrientOnSrf | P1 surfaces |  | lacks |  |  |
+| OrientOnSrf | P1 surfaces |  | has | run in the app |  |
 | Patch | P1 surfaces |  | has | run in the app |  |
 | Pipe | P1 surfaces |  | has | run in the app | missing: one radius only; no start/end radii, Thick, round caps |
 | PlanarSrf | P1 surfaces |  | has | run in the app |  |
@@ -96,7 +96,7 @@ Totals: 1075 Rhino commands listed. has 138, partial 13, lacks 901, not applicab
 | RebuildUV | P1 surfaces |  | has | automated test |  |
 | RefitTrim | P1 surfaces |  | lacks |  |  |
 | RemoveKnot | P1 surfaces |  | has | automated test |  |
-| Reparameterize | P1 surfaces |  | lacks |  |  |
+| Reparameterize | P1 surfaces |  | has | run in the app |  |
 | ReplaceEdge | P1 surfaces |  | lacks |  |  |
 | Revolve | P1 surfaces |  | has | run in the app | missing: full turn only by axis points; no start/end angle, Deformable |
 | Ribbon | P1 surfaces |  | has | automated test |  |
@@ -104,14 +104,14 @@ Totals: 1075 Rhino commands listed. has 138, partial 13, lacks 901, not applicab
 | SetSurfaceTangent | P1 surfaces |  | lacks |  |  |
 | ShowEdges | P1 surfaces |  | has | tested in app by hand |  |
 | ShrinkTrimmedSrf | P1 surfaces |  | has | run in the app |  |
-| ShrinkTrimmedSrfToEdge | P1 surfaces |  | lacks |  |  |
+| ShrinkTrimmedSrfToEdge | P1 surfaces |  | has | run in the app |  |
 | Silhouette | P1 surfaces |  | lacks |  |  |
 | Smash | P1 surfaces |  | lacks |  |  |
 | Split | P1 surfaces |  | has | run in the app |  |
-| SplitEdge | P1 surfaces |  | lacks |  |  |
-| SplitFace | P1 surfaces |  | lacks |  |  |
+| SplitEdge | P1 surfaces |  | has | run in the app |  |
+| SplitFace | P1 surfaces |  | has | tested in app by hand |  |
 | Squish | P1 surfaces |  | lacks |  |  |
-| SrfControlPtGrid | P1 surfaces |  | lacks |  |  |
+| SrfControlPtGrid | P1 surfaces |  | has | run in the app |  |
 | SrfPt | P1 surfaces |  | has | run in the app |  |
 | SrfPtGrid | P1 surfaces |  | has | automated test |  |
 | Sweep1 | P1 surfaces |  | has | run in the app | missing: one profile; no Freeform/Roadlike frames, closed sweep, rebuild |
