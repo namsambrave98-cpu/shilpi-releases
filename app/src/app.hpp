@@ -100,6 +100,7 @@ struct SelectionFilter {
 };
 
 class LayersPanel;
+class MaterialsPanel;
 // A key and the command it runs; "Ctrl+Shift+E", "Zoom Extents".
 struct Shortcut {
   std::string chord, command, about;
@@ -281,6 +282,7 @@ class App {
   int maximized_ = -1;
   Persona persona_ = Persona::Model;
   std::unique_ptr<LayersPanel> layersUi_;    // layers_panel.hpp
+  std::unique_ptr<MaterialsPanel> materialsUi_;  // materials_panel.hpp
   std::unique_ptr<DraftUi> draft_;           // the 2D drafting screen, draft/ui.hpp
   SnapSettings snaps_;
   SnapResult hoverSnap_;

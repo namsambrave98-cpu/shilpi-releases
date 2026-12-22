@@ -4,6 +4,7 @@
 
 #include "file_dialog.hpp"
 #include "layers_panel.hpp"
+#include "materials_panel.hpp"
 
 #include <akriti/geometry.hpp>
 #include <akriti/materials.hpp>
@@ -164,6 +165,10 @@ App::App(render::Gpu& gpu, GLFWwindow* window)
     views_[i].vr = std::make_unique<render::ViewportRenderer>(gpu_, cache_);
   }
   layersUi_ = std::make_unique<LayersPanel>(doc_, [this](const std::string& m) { print(m); });
+  materialsUi_ = std::make_unique<MaterialsPanel>(doc_, gpu_, cache_, MaterialsPanel::Host{[this](const std::string& m) { print(m); },
+                                                                                            [this](const std::string& c) { runCommandLine(c); },
+                                                                                            [this] { views_[activeView_].opt.rendered = true, views_[activeView_].opt.shaded = true; },
+                                                                                            [this] { showSideTab_ = 2, rightBar_ = true; }});
   draft_ = std::make_unique<DraftUi>(gpu_, DraftUi::Host{[this] { setPersona(Persona::Model); }, [this] { setPersona(Persona::Bim); }, [this] { quit_ = true; },
                                                          [this](const std::string& p) { setPersona(Persona::Model); openFile(p); }});
   loadPrefs();
@@ -457,6 +462,7 @@ void App::frame() {
     draft_->frame();
     return;
   }
+  materialsUi_->newFrame();
   handleKeys();
   applyCPlaneChange();
   watchAids();
@@ -497,6 +503,7 @@ void App::frame() {
   grasshopper_->frame(s);
   radialMenu();
   layersUi_->windows();
+  materialsUi_->windows();
   if (showAbout_) aboutWindow();
   helpWindow();
   historyWindow();
@@ -688,6 +695,10 @@ void App::sidePanel(const ImVec2& pos, const ImVec2& size) {
       layersPanel();
       ImGui::EndTabItem();
     }
+    if (ImGui::BeginTabItem("Materials", nullptr, showSideTab_ == 2 ? ImGuiTabItemFlags_SetSelected : 0)) {
+      materialsUi_->draw();
+      ImGui::EndTabItem();
+    }
     if (persona_ == Persona::Model && ImGui::BeginTabItem("Sheets")) {
       sheetsPanel();
       ImGui::EndTabItem();
@@ -738,6 +749,7 @@ void App::propertiesPanel() {
       else if (g != shared) same = false;
     }
     if (same && !shared.empty()) ImGui::Text("Group: %s", shared.c_str());
+    materialsUi_->objectProperties();
     layersUi_->objectProperties();
     return;
   }
@@ -783,55 +795,7 @@ void App::propertiesPanel() {
       doc_.replace(id, m);
     }
   }
-  // Render material (shown in Rendered views)
-  if (o->kind() != GeomKind::Curve && o->kind() != GeomKind::Point && !o->annotation) {
-    const RenderMaterial* cur = materialOf(*o);
-    if (ImGui::BeginCombo("Material", cur ? cur->name.c_str() : "(display colour)")) {
-      if (ImGui::Selectable("(display colour)", !cur)) {
-        Object m = *o;
-        m.userText.erase(kMaterialKey);
-        doc_.replace(id, m);
-      }
-      std::string group;
-      for (auto& mat : materialLibrary()) {
-        if (mat.group != group) ImGui::SeparatorText((group = mat.group).c_str());
-        if (ImGui::Selectable(mat.name.c_str(), cur == &mat)) {
-          Object m = *o;
-          m.userText[kMaterialKey] = mat.name;
-          doc_.replace(id, m);
-          views_[activeView_].opt.rendered = true;
-        }
-      }
-      ImGui::EndCombo();
-    }
-    // Image texture, laid from three sides.
-    auto tm = textureOf(*o);
-    std::string label = tm ? fileName(tm->path) : std::string("(none)");
-    if (ImGui::Button(("Image: " + label).c_str())) {
-      std::string path = openFileDialog("Image texture", {{"Images", {"png", "jpg", "jpeg", "bmp", "tga"}}});
-      if (!path.empty()) {
-        Object m = *o;
-        m.userText[kTextureKey] = encodeTexture({path, tm ? tm->size : 1000.0});
-        doc_.replace(id, m);
-        views_[activeView_].opt.rendered = true;
-      }
-    }
-    if (tm) {
-      ImGui::SameLine();
-      if (ImGui::SmallButton("Remove")) {
-        Object m = *o;
-        m.userText.erase(kTextureKey);
-        doc_.replace(id, m);
-      } else {
-        float size = float(tm->size);
-        if (ImGui::InputFloat("Repeat (mm)", &size, 0, 0, "%.0f", ImGuiInputTextFlags_EnterReturnsTrue) && size > 0) {
-          Object m = *o;
-          m.userText[kTextureKey] = encodeTexture({tm->path, size});
-          doc_.replace(id, m);
-        }
-      }
-    }
-  }
+  materialsUi_->objectProperties();
   layersUi_->objectProperties();
   ImGui::SeparatorText("Size");
   auto b = geom::boundingBox(o->shape, true);
@@ -1288,6 +1252,7 @@ void App::viewport(ViewPanel& v, int index) {
   bool hovered = ImGui::IsItemHovered();
   ImVec2 m = io.MousePos;
   double mx = (m.x - p0.x) * scale, my = (m.y - p0.y) * scale;
+  materialsUi_->dropOnView([&] { return v.vr->pick(doc_, v.cam, int(mx), int(my), 2); });
 
   if (hovered || (objDrag_.armed && objDrag_.view == index) || (cpDrag_.active && cpDrag_.view == index) ||
       (gumball_.active >= 0 && gumball_.view == index)) {
@@ -1472,6 +1437,7 @@ void App::viewport(ViewPanel& v, int index) {
   for (auto& l : gumballPreview(index)) overlay.push_back(l);
   for (auto& l : curvatureOverlay()) overlay.push_back(l);
   for (auto& l : directionOverlay(v)) overlay.push_back(l);
+  v.opt.waitForTextures = false;
   v.opt.showHidden = showHiddenNow();
   applyPrintDisplay(v.opt);
   v.vr->render(doc_, v.cam, v.opt, overlay);

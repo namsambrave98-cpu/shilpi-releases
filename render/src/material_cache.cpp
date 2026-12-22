@@ -13,8 +13,7 @@ namespace ak::render {
 
 namespace {
 
-constexpr int kMaxPicture = 2048;
-constexpr int kPatternPixels = 1024;
+constexpr std::size_t kJobs = 2;     // images made at a time; each already uses every core
 
 // These mirror the structs in shaders_material.hpp.
 struct SlotUniform {
@@ -102,7 +101,7 @@ FrameAxes axes(const Plane& p, bool mirrored, const Vec3& origin) {
 
 }  // namespace
 
-MaterialCache::MaterialCache(Gpu& gpu) : gpu_(gpu) {
+MaterialCache::MaterialCache(Gpu& gpu, int pixels) : gpu_(gpu), pixels_(pixels) {
   WGPUDevice dev = gpu_.device();
   {
     WGPUBindGroupLayoutEntry e[8];
@@ -227,7 +226,7 @@ MaterialCache::Pixels MaterialCache::fromPattern(const TextureMap2D& t, int reso
   return p;
 }
 
-MaterialCache::Pixels MaterialCache::fromPicture(const std::shared_ptr<const std::string>& bytes) {
+MaterialCache::Pixels MaterialCache::fromPicture(const std::shared_ptr<const std::string>& bytes, int most) {
   Pixels p;
   int w = 0, h = 0, n = 0;
   if (!bytes) return p;
@@ -235,7 +234,7 @@ MaterialCache::Pixels MaterialCache::fromPicture(const std::shared_ptr<const std
   if (!px) return p;
   p.fullW = w, p.fullH = h;
   // Big pictures are averaged down to what the GPU takes in one go.
-  const double k = std::max({1.0, double(w) / kMaxPicture, double(h) / kMaxPicture});
+  const double k = std::max({1.0, double(w) / most, double(h) / most});
   p.w = std::max(1, int(w / k)), p.h = std::max(1, int(h / k));
   std::vector<std::uint8_t> img(std::size_t(p.w) * p.h * 4);
   if (p.w == w && p.h == h) {
@@ -295,12 +294,12 @@ MaterialCache::Texture& MaterialCache::texture(const Document& doc, const Textur
     // Two documents can hold different pictures of one name.
     if (auto it = doc.state().pictures.find(t.image); it != doc.state().pictures.end()) key += "|" + std::to_string(reinterpret_cast<std::uintptr_t>(it->second.get()));
   } else {
-    key = "p|" + patternKey(t, kPatternPixels);
+    key = "p|" + patternKey(t, pixels_);
   }
   auto it = textures_.find(key);
   if (it != textures_.end()) {
     it->second.used = frame_;
-    if (!it->second.standIn || !wait_) return it->second;
+    if (!it->second.standIn || (!wait_ && (jobs_.count(key) || jobs_.size() >= kJobs))) return it->second;
   }
   const bool forColour = picture && srgb;
   auto finish = [&](Pixels p) -> Texture& {
@@ -327,21 +326,22 @@ MaterialCache::Texture& MaterialCache::texture(const Document& doc, const Textur
       return finish(std::move(p));
     }
     if (picture) bytes = pictureBytes(doc, t.image);
-    return finish(picture ? fromPicture(bytes) : fromPattern(t, kPatternPixels));
+    return finish(picture ? fromPicture(bytes, pixels_ * 2) : fromPattern(t, pixels_));
   }
   // A small stand-in now, the real one from another thread as soon as it is ready.
-  if (job == jobs_.end()) {
+  if (job == jobs_.end() && jobs_.size() < kJobs) {
     Job j;
     j.srgb = forColour;
     if (picture) {
       bytes = pictureBytes(doc, t.image);
-      j.result = std::async(std::launch::async, [bytes] { return fromPicture(bytes); });
+      j.result = std::async(std::launch::async, [bytes, most = pixels_ * 2] { return fromPicture(bytes, most); });
     } else {
-      j.result = std::async(std::launch::async, [t] { return fromPattern(t, kPatternPixels); });
+      j.result = std::async(std::launch::async, [t, px = pixels_] { return fromPattern(t, px); });
     }
     jobs_[key] = std::move(j);
     pending_ = int(jobs_.size());
   }
+  if (it != textures_.end()) return it->second;
   Texture& s = finish(picture ? Pixels{} : fromPattern(t, 64));
   s.standIn = true;
   return s;
@@ -393,7 +393,11 @@ WGPUBindGroup MaterialCache::material(const Document& doc, const MaterialPtr& m)
   if (!m) return plain_.group;
   Group& g = groups_[m.get()];
   // Never made anew twice in a frame: draws already listed hold on to the first one.
-  if (g.group && (g.made == generation_ || g.used == frame_)) {
+  bool unfinished = false;
+  if (g.group && !wait_ && g.used != frame_)
+    for (auto& k : g.keys)
+      if (auto it = textures_.find(k); it != textures_.end() && it->second.standIn && !jobs_.count(k) && jobs_.size() < kJobs) unfinished = true;
+  if (g.group && ((g.made == generation_ && !unfinished) || g.used == frame_)) {
     if (g.used != frame_)
       for (auto& k : g.keys)
         if (auto it = textures_.find(k); it != textures_.end()) it->second.used = frame_;

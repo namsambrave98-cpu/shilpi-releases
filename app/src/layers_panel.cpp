@@ -1,4 +1,5 @@
 #include "layers_panel.hpp"
+#include "materials_panel.hpp"
 
 #include <akriti/layers.hpp>
 #include <akriti/materials.hpp>

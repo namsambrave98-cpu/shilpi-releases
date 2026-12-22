@@ -68,6 +68,7 @@ class SceneCache {
  public:
   // Give another cache to share its materials and textures (the material editor's small pictures do).
   explicit SceneCache(Gpu& gpu, const SceneCache* shareMaterials = nullptr);
+  SceneCache(Gpu& gpu, std::shared_ptr<MaterialCache> materials) : gpu_(gpu), materials_(std::move(materials)) {}
   ~SceneCache();
   void sync(const Document& doc);
   void clear();

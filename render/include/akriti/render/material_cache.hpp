@@ -21,7 +21,8 @@ namespace ak::render {
 
 class MaterialCache {
  public:
-  explicit MaterialCache(Gpu& gpu);
+  // `pixels` is the size of pattern images; pictures are kept to twice that.
+  explicit MaterialCache(Gpu& gpu, int pixels = 1024);
   ~MaterialCache();
   MaterialCache(const MaterialCache&) = delete;
   MaterialCache& operator=(const MaterialCache&) = delete;
@@ -74,10 +75,11 @@ class MaterialCache {
   void drop(Group& g);
   WGPUBindGroup makeGroup(WGPUBuffer buffer, WGPUTextureView views[6]);
   static Pixels fromPattern(const TextureMap2D& t, int resolution);
-  static Pixels fromPicture(const std::shared_ptr<const std::string>& bytes);
+  static Pixels fromPicture(const std::shared_ptr<const std::string>& bytes, int most);
   static void makeLevels(Pixels& p);
 
   Gpu& gpu_;
+  int pixels_;
   WGPUBindGroupLayout materialLayout_ = nullptr, mappingLayout_ = nullptr;
   WGPUSampler sampler_ = nullptr;
   Texture white_;
