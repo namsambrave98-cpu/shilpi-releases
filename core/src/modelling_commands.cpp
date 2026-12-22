@@ -296,7 +296,6 @@ void registerModellingCommands(CommandRegistry& r) {
             if (a.length() < 1e-12 || b.length() < 1e-12) throw GeometryError("each line needs two different points");
             double ang = std::atan2(a.cross(b).length(), a.dot(b)) * 180.0 / kPi;
             c.resultMessage = "Angle = " + fmt(ang, 4) + " degrees (" + fmt(180 - ang, 4) + " the other way)";
-            c.print(c.resultMessage);
           },
           false});
 
