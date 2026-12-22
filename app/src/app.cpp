@@ -351,6 +351,7 @@ void App::runCommands(const std::string& list) {
     while (!line.empty() && line.front() == ' ') line.erase(line.begin());
     if (line.rfind("persona ", 0) == 0) setPersonaByName(line.substr(8));
     else if (line == "graph demo") loadDemoGraph();
+    else if (line == "graph trees") loadTreeDemoGraph();
     else if (line == "zoom all") zoomExtentsAll();
     else if (line.rfind("show sheet ", 0) == 0) sheetPreview_ = std::atoi(line.c_str() + 11) - 1;
     else if (!line.empty()) {

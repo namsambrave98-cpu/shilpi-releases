@@ -2,18 +2,18 @@
 
 Build order for Akriti's node editor. This lists the most used Grasshopper components by tab, by their public names, written from memory and still to be checked against McNeel's component reference. It is not the full set: Grasshopper ships well over a thousand components. Nothing here comes from Grasshopper's code, icons or help.
 
-Grasshopper itself and its SDK only run inside an installed, licensed Rhino, so Akriti has its own node engine with nodes that do the same jobs. Data trees (branches and paths) are not in Akriti yet: its nodes pass single values or flat lists, which is why every Sets tree component is listed as lacking.
+Grasshopper itself and its SDK only run inside an installed, licensed Rhino, so Akriti has its own node engine with nodes that do the same jobs. Data trees work as in Grasshopper: branches with paths such as {0;2}, matched branch by branch, with the last branch repeating for shorter inputs. Load the example with the startup line "graph trees".
 
-Totals: 241 components listed. has 37, partial 4, lacks 200.
+Totals: 241 components listed. has 53, partial 4, lacks 184.
 
 | Tab | Priority | has | partial | lacks |
 |---|---|---|---|---|
 | Params | P2 | 5 | 0 | 15 |
 | Maths | P2 | 4 | 0 | 25 |
-| Sets | P1 | 1 | 0 | 30 |
+| Sets | P1 | 15 | 0 | 16 |
 | Vector | P2 | 1 | 1 | 22 |
-| Curve | P1 | 6 | 0 | 33 |
-| Surface | P1 | 17 | 1 | 31 |
+| Curve | P1 | 7 | 0 | 32 |
+| Surface | P1 | 18 | 1 | 30 |
 | Mesh | P3 | 0 | 0 | 13 |
 | Intersect | P2 | 0 | 0 | 9 |
 | Transform | P2 | 2 | 2 | 14 |
@@ -72,30 +72,30 @@ Totals: 241 components listed. has 37, partial 4, lacks 200.
 | Maths | Gate Or | P2 | lacks |  |
 | Maths | Gate Not | P2 | lacks |  |
 | Sets | Series | P1 | has | node Series |
-| Sets | Range | P1 | lacks |  |
+| Sets | Range | P1 | has | node Range |
 | Sets | Fibonacci | P1 | lacks |  |
-| Sets | List Item | P1 | lacks |  |
-| Sets | List Length | P1 | lacks |  |
-| Sets | Reverse List | P1 | lacks |  |
-| Sets | Sort List | P1 | lacks |  |
-| Sets | Shift List | P1 | lacks |  |
+| Sets | List Item | P1 | has | node List Item |
+| Sets | List Length | P1 | has | node List Length |
+| Sets | Reverse List | P1 | has | node Reverse List |
+| Sets | Sort List | P1 | has | node Sort List |
+| Sets | Shift List | P1 | has | node Shift List |
 | Sets | Cull Pattern | P1 | lacks |  |
 | Sets | Cull Index | P1 | lacks |  |
 | Sets | Dispatch | P1 | lacks |  |
 | Sets | Weave | P1 | lacks |  |
-| Sets | Merge | P1 | lacks |  |
-| Sets | Partition List | P1 | lacks |  |
+| Sets | Merge | P1 | has | node Merge |
+| Sets | Partition List | P1 | has | node Partition List |
 | Sets | Sub List | P1 | lacks |  |
 | Sets | Insert Items | P1 | lacks |  |
 | Sets | Replace Items | P1 | lacks |  |
-| Sets | Flatten Tree | P1 | lacks |  |
-| Sets | Graft Tree | P1 | lacks |  |
-| Sets | Simplify Tree | P1 | lacks |  |
-| Sets | Flip Matrix | P1 | lacks |  |
+| Sets | Flatten Tree | P1 | has | node Flatten Tree |
+| Sets | Graft Tree | P1 | has | node Graft Tree |
+| Sets | Simplify Tree | P1 | has | node Simplify Tree |
+| Sets | Flip Matrix | P1 | has | node Flip Matrix |
 | Sets | Path Mapper | P1 | lacks |  |
-| Sets | Tree Branch | P1 | lacks |  |
+| Sets | Tree Branch | P1 | has | node Tree Branch |
 | Sets | Explode Tree | P1 | lacks |  |
-| Sets | Entwine | P1 | lacks |  |
+| Sets | Entwine | P1 | has | node Entwine |
 | Sets | Cross Reference | P1 | lacks |  |
 | Sets | Duplicate Data | P1 | lacks |  |
 | Sets | Repeat Data | P1 | lacks |  |
@@ -128,7 +128,7 @@ Totals: 241 components listed. has 37, partial 4, lacks 200.
 | Vector | Pull Point | P2 | lacks |  |
 | Curve | Line | P1 | has | node Line |
 | Curve | Line SDL | P1 | lacks |  |
-| Curve | Polyline | P1 | lacks |  |
+| Curve | Polyline | P1 | has | node Polyline |
 | Curve | Rectangle | P1 | has | node Rectangle |
 | Curve | Circle | P1 | has | node Circle |
 | Curve | Circle CNR | P1 | lacks |  |
@@ -190,7 +190,7 @@ Totals: 241 components listed. has 37, partial 4, lacks 200.
 | Surface | Brep Edges | P1 | lacks |  |
 | Surface | Evaluate Surface | P1 | lacks |  |
 | Surface | Surface Closest Point | P1 | lacks |  |
-| Surface | Divide Surface | P1 | lacks |  |
+| Surface | Divide Surface | P1 | has | node Divide Surface |
 | Surface | Isotrim | P1 | lacks |  |
 | Surface | Surface Frames | P1 | lacks |  |
 | Surface | Area | P1 | has | node Area |

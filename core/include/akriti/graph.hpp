@@ -29,14 +29,24 @@ const char* portTypeName(PortType t);
 
 struct Value;
 using List = std::vector<Value>;
+// A data tree, as in Grasshopper: branches of items, each under a path such as {0;2}.
+using Path = std::vector<int>;
+struct Branch;
+struct Tree {
+  std::vector<Branch> branches;
+  std::size_t itemCount() const;
+};
+std::string pathText(const Path& p);  // "{0;2}"
 struct Value {
-  std::variant<std::monostate, double, Vec3, NamedShape, std::string, List> v;
+  std::variant<std::monostate, double, Vec3, NamedShape, std::string, List, Tree> v;
   Value() = default;
   Value(double d) : v(d) {}
   Value(Vec3 p) : v(p) {}
   Value(NamedShape s) : v(std::move(s)) {}
   Value(std::string s) : v(std::move(s)) {}
   Value(List l) : v(std::move(l)) {}
+  Value(Tree t) : v(std::move(t)) {}
+  bool isTree() const { return std::holds_alternative<Tree>(v); }
   bool empty() const { return std::holds_alternative<std::monostate>(v); }
   bool isList() const { return std::holds_alternative<List>(v); }
   double number(double fallback = 0) const;
@@ -45,6 +55,15 @@ struct Value {
   std::string text() const;
   std::string describe() const;  // "12.5", "(0, 0, 10)", "solid", "list of 4"
 };
+
+struct Branch {
+  Path path;
+  List items;
+};
+// Any value as a tree: a tree as it is, a list as one branch {0}, one item as a branch of one.
+Tree asTree(const Value& v);
+// Every item of a value, depth first (lists and trees flattened).
+List flatItems(const Value& v);
 
 struct PortSpec {
   std::string name;
@@ -70,6 +89,7 @@ struct NodeType {
   std::vector<PortSpec> outputs;
   std::function<void(EvalContext&)> eval;
   bool mapsOverLists = true;  // evaluate once per item when a Shape/Number input receives a list
+  bool treeAware = false;     // gets data trees as they are (tree tools); others are matched branch by branch
 };
 
 struct Node {

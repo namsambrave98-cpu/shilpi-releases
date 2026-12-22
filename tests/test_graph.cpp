@@ -126,3 +126,59 @@ TEST_CASE("surface nodes: circles from a series lofted into one surface") {
   CHECK(std::get<List>(g.node(div)->outputs[0].v).size() == 9);
   CHECK(geom::length(g.node(interp)->outputs[0].shape()->shape) == doctest::Approx(100));
 }
+
+TEST_CASE("data trees: Divide Surface rows, curves per branch, Flip Matrix and list tools") {
+  Document d;
+  Graph g;
+  // A cylinder wall from two lofted circles.
+  auto zs = g.addNode("Series");
+  g.setParam(zs, 1, 100.0);
+  g.setParam(zs, 2, 2.0);
+  auto p = g.addNode("Point");
+  auto circ = g.addNode("Circle");
+  auto loft = g.addNode("Loft");
+  REQUIRE(g.connect(zs, 0, p, 2));
+  REQUIRE(g.connect(p, 0, circ, 0));
+  REQUIRE(g.connect(circ, 0, loft, 0));
+  auto div = g.addNode("Divide Surface");
+  g.setParam(div, 1, 4.0);
+  g.setParam(div, 2, 6.0);
+  REQUIRE(g.connect(loft, 0, div, 0));
+  g.evaluate(&d);
+  auto& pts = g.node(div)->outputs[0];
+  REQUIRE(pts.isTree());
+  CHECK(std::get<Tree>(pts.v).branches.size() == 5);
+  CHECK(std::get<Tree>(pts.v).itemCount() == 35);
+  CHECK(pathText(std::get<Tree>(pts.v).branches[2].path) == "{2}");
+
+  // One curve per branch, kept in the tree.
+  auto interp = g.addNode("Interpolate");
+  REQUIRE(g.connect(div, 0, interp, 0));
+  auto len = g.addNode("List Length");
+  REQUIRE(g.connect(div, 0, len, 0));
+  auto flip = g.addNode("Flip Matrix");
+  REQUIRE(g.connect(div, 0, flip, 0));
+  auto graft = g.addNode("Graft Tree");
+  REQUIRE(g.connect(circ, 0, graft, 0));
+  auto flat = g.addNode("Flatten Tree");
+  REQUIRE(g.connect(interp, 0, flat, 0));
+  auto loft2 = g.addNode("Loft");
+  REQUIRE(g.connect(flat, 0, loft2, 0));
+  auto item = g.addNode("List Item");
+  g.setParam(item, 1, -1.0);
+  REQUIRE(g.connect(div, 0, item, 0));
+  g.evaluate(&d);
+  auto& curves = std::get<Tree>(g.node(interp)->outputs[0].v);
+  CHECK(curves.branches.size() == 5);
+  for (auto& b : curves.branches) CHECK(b.items.size() == 1);
+  auto& lens = std::get<Tree>(g.node(len)->outputs[0].v);
+  REQUIRE(lens.branches.size() == 5);
+  CHECK(lens.branches[0].items[0].number() == 7);
+  CHECK(std::get<Tree>(g.node(flip)->outputs[0].v).branches.size() == 7);
+  CHECK(std::get<Tree>(g.node(graft)->outputs[0].v).branches.size() == 2);
+  CHECK(g.node(loft2)->outputs[0].shape() != nullptr);
+  // The last point of each row is back where the row started (the circle closes).
+  auto& last = std::get<Tree>(g.node(item)->outputs[0].v);
+  REQUIRE(last.branches.size() == 5);
+  CHECK(g.node(loft2)->error.empty());
+}

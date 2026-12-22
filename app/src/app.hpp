@@ -78,6 +78,7 @@ class App {
   void runCommands(const std::string& list);
   void setPersonaByName(const std::string& name);
   void loadDemoGraph();
+  void loadTreeDemoGraph();  // graph_demos.cpp
   void print(const std::string& line);
   std::string title() const;
 

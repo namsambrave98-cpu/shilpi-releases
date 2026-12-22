@@ -4,11 +4,13 @@
 #include <akriti/surfaces.hpp>
 
 #include <BRepAdaptor_CompCurve.hxx>
+#include <BRepAdaptor_Surface.hxx>
 #include <BRepBuilderAPI_MakeWire.hxx>
 #include <GCPnts_UniformAbscissa.hxx>
 #include <TopExp_Explorer.hxx>
 #include <TopoDS.hxx>
 
+#include <algorithm>
 #include <cmath>
 
 namespace ak::graph {
@@ -29,12 +31,8 @@ const NamedShape& needShape(const EvalContext& c, int i) {
 // Every shape in an input that may be one shape or a list of them.
 std::vector<NamedShape> shapesOf(const Value& v) {
   std::vector<NamedShape> out;
-  if (auto* l = std::get_if<List>(&v.v)) {
-    for (auto& x : *l)
-      for (auto& s : shapesOf(x)) out.push_back(s);
-  } else if (auto* s = v.shape()) {
-    out.push_back(*s);
-  }
+  for (auto& x : flatItems(v))
+    if (auto* s = std::get_if<NamedShape>(&x.v)) out.push_back(*s);
   return out;
 }
 std::vector<TopoDS_Shape> rawShapes(const Value& v) {
@@ -44,14 +42,11 @@ std::vector<TopoDS_Shape> rawShapes(const Value& v) {
 }
 std::vector<Vec3> pointsOf(const Value& v) {
   std::vector<Vec3> out;
-  if (auto* l = std::get_if<List>(&v.v)) {
-    for (auto& x : *l)
-      for (auto& p : pointsOf(x)) out.push_back(p);
-  } else if (std::holds_alternative<Vec3>(v.v)) {
-    out.push_back(v.point());
-  }
+  for (auto& x : flatItems(v))
+    if (std::holds_alternative<Vec3>(x.v)) out.push_back(x.point());
   return out;
 }
+PortSpec any(const char* n) { return {n, PortType::Any, {}}; }
 NamedShape fresh(const TopoDS_Shape& s) { return NamedShape{s, {}}; }
 
 Plane at(const Vec3& o) {
@@ -223,6 +218,187 @@ void registerBuiltinNodes(NodeLibrary& lib) {
                l.push_back(Vec3{q.X(), q.Y(), q.Z()});
              }
              c.outputs[0] = l;
+           }});
+
+
+  // ---- data trees and lists (names follow Grasshopper's Sets tab)
+  auto treeNode = [&](NodeType t) {
+    t.mapsOverLists = false;
+    t.treeAware = true;
+    lib.add(t);
+  };
+  treeNode({"Graft Tree", "Sets", "Put every item in a branch of its own", {any("tree")}, {any("tree")},
+            [](EvalContext& c) {
+              Tree in = asTree(c.inputs[0]), out;
+              for (auto& b : in.branches)
+                for (std::size_t i = 0; i < b.items.size(); ++i) {
+                  Branch nb{b.path, {b.items[i]}};
+                  nb.path.push_back(int(i));
+                  out.branches.push_back(nb);
+                }
+              c.outputs[0] = out;
+            }});
+  treeNode({"Flatten Tree", "Sets", "All items in one branch {0}", {any("tree")}, {any("tree")},
+            [](EvalContext& c) {
+              Tree out;
+              out.branches.push_back({{0}, flatItems(c.inputs[0])});
+              c.outputs[0] = out;
+            }});
+  treeNode({"Simplify Tree", "Sets", "Drop the path indices every branch shares", {any("tree")}, {any("tree")},
+            [](EvalContext& c) {
+              Tree t = asTree(c.inputs[0]);
+              if (t.branches.size() > 1) {
+                std::size_t depth = t.branches[0].path.size();
+                for (auto& b : t.branches) depth = std::min(depth, b.path.size());
+                std::vector<bool> same(depth, true);
+                for (std::size_t k = 0; k < depth; ++k)
+                  for (auto& b : t.branches) same[k] = same[k] && b.path[k] == t.branches[0].path[k];
+                for (auto& b : t.branches) {
+                  Path p;
+                  for (std::size_t k = 0; k < b.path.size(); ++k)
+                    if (k >= depth || !same[k]) p.push_back(b.path[k]);
+                  if (p.empty()) p.push_back(0);
+                  b.path = p;
+                }
+              } else if (t.branches.size() == 1) {
+                t.branches[0].path = {0};
+              }
+              c.outputs[0] = t;
+            }});
+  treeNode({"Flip Matrix", "Sets", "Swap rows and columns: item i of every branch goes to branch {i}", {any("tree")},
+            {any("tree")},
+            [](EvalContext& c) {
+              Tree t = asTree(c.inputs[0]), out;
+              std::size_t cols = 0;
+              for (auto& b : t.branches) cols = std::max(cols, b.items.size());
+              for (std::size_t i = 0; i < cols; ++i) {
+                Branch nb{{int(i)}, {}};
+                for (auto& b : t.branches)
+                  if (i < b.items.size()) nb.items.push_back(b.items[i]);
+                out.branches.push_back(nb);
+              }
+              c.outputs[0] = out;
+            }});
+  treeNode({"Tree Branch", "Sets", "The items of one branch, by its number in the tree", {any("tree"), num("branch", 0)},
+            {any("list")},
+            [](EvalContext& c) {
+              Tree t = asTree(c.inputs[0]);
+              if (t.branches.empty()) throw GeometryError("the tree is empty");
+              long k = std::lround(c.inputs[1].number());
+              long n = long(t.branches.size());
+              c.outputs[0] = t.branches[std::size_t(((k % n) + n) % n)].items;
+            }});
+  treeNode({"Entwine", "Sets", "Each input becomes a branch {0}, {1}, {2} ...", {any("a"), any("b"), any("c"), any("d")},
+            {any("tree")},
+            [](EvalContext& c) {
+              Tree out;
+              for (int i = 0; i < 4; ++i)
+                if (!c.inputs[std::size_t(i)].empty()) out.branches.push_back({{i}, flatItems(c.inputs[std::size_t(i)])});
+              c.outputs[0] = out;
+            }});
+  treeNode({"Merge", "Sets", "Join two streams; branches with the same path are joined", {any("a"), any("b")},
+            {any("tree")},
+            [](EvalContext& c) {
+              Tree out;
+              for (int i = 0; i < 2; ++i) {
+                if (c.inputs[std::size_t(i)].empty()) continue;
+                for (auto& b : asTree(c.inputs[std::size_t(i)]).branches) {
+                  auto it = std::find_if(out.branches.begin(), out.branches.end(), [&](const Branch& x) { return x.path == b.path; });
+                  if (it == out.branches.end()) out.branches.push_back(b);
+                  else it->items.insert(it->items.end(), b.items.begin(), b.items.end());
+                }
+              }
+              c.outputs[0] = out;
+            }});
+  treeNode({"Partition List", "Sets", "Cut each branch into branches of a given size", {any("list"), num("size", 2)},
+            {any("tree")},
+            [](EvalContext& c) {
+              Tree in = asTree(c.inputs[0]), out;
+              std::size_t size = std::size_t(std::max(1L, std::lround(c.inputs[1].number())));
+              for (auto& b : in.branches)
+                for (std::size_t i = 0, k = 0; i < b.items.size(); i += size, ++k) {
+                  Branch nb{b.path, {}};
+                  nb.path.push_back(int(k));
+                  for (std::size_t j = i; j < std::min(b.items.size(), i + size); ++j) nb.items.push_back(b.items[j]);
+                  out.branches.push_back(nb);
+                }
+              c.outputs[0] = out;
+            }});
+  auto listNode = [&](NodeType t) {
+    t.mapsOverLists = false;
+    lib.add(t);
+  };
+  auto listOf = [](const Value& v) { return v.isList() ? std::get<List>(v.v) : flatItems(v); };
+  listNode({"List Item", "Sets", "The item at an index (negative counts from the end, and it wraps)",
+            {any("list"), num("index", 0)}, {any("item")},
+            [listOf](EvalContext& c) {
+              List l = listOf(c.inputs[0]);
+              if (l.empty()) throw GeometryError("the list is empty");
+              long n = long(l.size()), k = std::lround(c.inputs[1].number());
+              c.outputs[0] = l[std::size_t(((k % n) + n) % n)];
+            }});
+  listNode({"List Length", "Sets", "How many items", {any("list")}, {num("length", 0)},
+            [listOf](EvalContext& c) { c.outputs[0] = double(listOf(c.inputs[0]).size()); }});
+  listNode({"Reverse List", "Sets", "The items in reverse order", {any("list")}, {any("list")},
+            [listOf](EvalContext& c) {
+              List l = listOf(c.inputs[0]);
+              std::reverse(l.begin(), l.end());
+              c.outputs[0] = l;
+            }});
+  listNode({"Shift List", "Sets", "Move items along by an offset, wrapping round", {any("list"), num("shift", 1)},
+            {any("list")},
+            [listOf](EvalContext& c) {
+              List l = listOf(c.inputs[0]);
+              if (!l.empty()) {
+                long n = long(l.size()), k = ((std::lround(c.inputs[1].number()) % n) + n) % n;
+                std::rotate(l.begin(), l.begin() + k, l.end());
+              }
+              c.outputs[0] = l;
+            }});
+  listNode({"Sort List", "Sets", "Numbers from smallest to largest", {any("numbers")}, {any("numbers")},
+            [listOf](EvalContext& c) {
+              List l = listOf(c.inputs[0]);
+              std::stable_sort(l.begin(), l.end(), [](const Value& a, const Value& b) { return a.number() < b.number(); });
+              c.outputs[0] = l;
+            }});
+  lib.add({"Range", "Sets", "Numbers evenly spaced from start to end, in a number of steps",
+           {num("start", 0), num("end", 1), num("steps", 10)}, {num("numbers", 0)},
+           [](EvalContext& c) {
+             List l;
+             int n = std::max(1, int(std::lround(c.inputs[2].number())));
+             double a = c.inputs[0].number(), b = c.inputs[1].number();
+             for (int i = 0; i <= n; ++i) l.push_back(a + (b - a) * i / n);
+             c.outputs[0] = l;
+           },
+           false});
+  listNode({"Polyline", "Curves", "Straight segments through a list of points", {pt("points")}, {shp("curve")},
+            [](EvalContext& c) {
+              auto p = pointsOf(c.inputs[0]);
+              if (p.size() < 2) throw GeometryError("Polyline needs two or more points");
+              c.outputs[0] = geom::polyline(p);
+            }});
+  lib.add({"Divide Surface", "Surface", "A grid of points on a surface: one branch per row", {shp("surface"), num("u", 10), num("v", 10)},
+           {pt("points")},
+           [](EvalContext& c) {
+             TopoDS_Face f;
+             for (TopExp_Explorer e(needShape(c, 0).shape, TopAbs_FACE); e.More(); e.Next()) {
+               f = TopoDS::Face(e.Current());
+               break;
+             }
+             if (f.IsNull()) throw GeometryError("Divide Surface needs a surface");
+             BRepAdaptor_Surface sa(f);
+             int nu = std::max(1, int(std::lround(c.inputs[1].number()))), nv = std::max(1, int(std::lround(c.inputs[2].number())));
+             double u0 = sa.FirstUParameter(), u1 = sa.LastUParameter(), v0 = sa.FirstVParameter(), v1 = sa.LastVParameter();
+             Tree t;
+             for (int i = 0; i <= nu; ++i) {
+               Branch b{{i}, {}};
+               for (int j = 0; j <= nv; ++j) {
+                 gp_Pnt q = sa.Value(u0 + (u1 - u0) * i / nu, v0 + (v1 - v0) * j / nv);
+                 b.items.push_back(Vec3{q.X(), q.Y(), q.Z()});
+               }
+               t.branches.push_back(b);
+             }
+             c.outputs[0] = t;
            }});
 
   // ---- analysis and fabrication
