@@ -100,12 +100,25 @@ sealed class Reader {
     foreach (var d in doc.DimensionStyles.Concat(own.Values.Select(x => x.style))) row("D", d.Name, d.Style?.Name ?? "Standard", d.ScaleFactor, d.ArrowSize, d.TextHeight, d.DimensionLineGap, d.ExtensionLineOffset, d.ExtensionLineExtension, d.LinearScaleFactor, d.DimensionLineIncrement,
         Math.Clamp((int)d.LinearUnitFormat, 1, 6), (int)d.DecimalPlaces, d.Prefix ?? "", d.Suffix ?? "", Arrow(d), (int)d.TextVerticalAlignment != 0, !d.TextInsideHorizontal, ((int)d.ZeroHandling & 8) == 0);
     foreach (var l in Layouts()) {
-      double w = l.PaperWidth, q = l.PaperHeight, k = (int)l.PaperUnits == 0 ? 25.4 : 1;
-      if (((int)l.PaperRotation & 1) == 1) (w, q) = (q, w);
-      if (w < 10 || q < 10) (w, q) = (420, 297);
+      double w = l.PaperWidth, q = l.PaperHeight;
+      // Margins and offsets are given for the sheet as it lies in the printer.
+      bool turned = ((int)l.PaperRotation & 1) == 1;
+      if (turned) (w, q) = (q, w);
+      bool real = w >= 10 && q >= 10;
+      if (!real) (w, q) = (420, 297);
       var m = l.UnprintableMargin;
-      double left = m.Left, bottom = m.Bottom;
-      row("P", l.Name, w, q, 5.0, l.PaperSize ?? "", "Colour", k, -left / k, -bottom / k);
+      double left = turned ? m.Bottom : m.Left, bottom = turned ? m.Right : m.Bottom, right = turned ? m.Top : m.Right, top = turned ? m.Left : m.Top;
+      left += turned ? l.PlotOriginY : l.PlotOriginX;
+      bottom += turned ? l.PlotOriginX : l.PlotOriginY;
+      double k = (int)l.PaperUnits == 0 ? 25.4 : 1, x = 0, y = 0;
+      if (real && l.NumeratorScale > 0 && l.DenominatorScale > 0) k = k * l.NumeratorScale / l.DenominatorScale;
+      if (l.PlotType == ACadSharp.Objects.PlotType.Window && l.WindowUpperLeftX > l.WindowLowerLeftX) (x, y) = (l.WindowLowerLeftX, l.WindowLowerLeftY);
+      else if (l.PlotType == ACadSharp.Objects.PlotType.DrawingExtents && l.MaxExtents.X > l.MinExtents.X && l.MaxExtents.Y > l.MinExtents.Y && Math.Abs(l.MinExtents.X) < 1e15) {
+        (x, y) = (l.MinExtents.X, l.MinExtents.Y);
+        if ((int)l.ScaledFit == 0) k = Math.Min((w - left - right) / (l.MaxExtents.X - x), (q - bottom - top) / (l.MaxExtents.Y - y));
+      }
+      if (!(k > 1e-9) || !double.IsFinite(k)) k = 1;
+      row("P", l.Name, w, q, 5.0, l.PaperSize ?? "", "Colour", k, x - left / k, y - bottom / k);
     }
     return o.Append(body).ToString();
   }

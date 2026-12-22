@@ -65,6 +65,7 @@ class DraftUi {
   void run(const std::string& line);         // as if typed; ';' or a line end is Enter
   static bool handles(const std::string& path);
   std::string title() const;
+  bool resting() const;                      // nothing moves: frames can wait for the mouse
   bool dirty() const;
 
  private:
@@ -145,7 +146,8 @@ class DraftUi {
   bool layerPicker(const char* id, std::string& v, float w);
   void edit(const std::string& label, const std::function<void()>& f);
   void changeTables(const std::string& label, const std::function<void(draft::Tables&)>& f);
-  bool lengthField(const char* id, double& v, float w = -1);
+  bool lengthField(const char* id, double& v, float w = -1, bool plain = false);
+  bool numberField(const char* id, double& v, float w = -1) { return lengthField(id, v, w, true); }   // no feet and inches
 
   // files.cpp
   bool save(bool as);
@@ -195,6 +197,8 @@ class DraftUi {
   bool openMenu_ = false;
   ImVec2 menuAt_{0, 0};
   int lastCommandCount_ = 0;
+  std::uint64_t seen_ = 0;
+  double active_ = 0;                        // when something last happened
 
   // windows
   bool layers_ = false, dsettings_ = false, dimstyle_ = false, style_ = false, linetype_ = false, options_ = false, units_ = false, help_ = false,

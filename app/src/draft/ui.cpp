@@ -58,6 +58,7 @@ void DraftUi::print(const std::string& s) {
   logToEnd_ = true;
 }
 
+bool DraftUi::resting() const { return ImGui::GetTime() - active_ > 1.5; }
 std::string DraftUi::title() const { return d().name + (d().dirty() ? " *" : "") + " - Akriti"; }
 bool DraftUi::dirty() const { for (auto& k : docs_) if (k->dirty()) return true; return false; }
 
@@ -178,6 +179,10 @@ void DraftUi::frame() {
   ImGuiIO& io = ImGui::GetIO();
   io.ConfigFlags &= ~ImGuiConfigFlags_NavEnableKeyboard;     // Space and arrows belong to the command line
   ui_ = ImGui::GetFontSize() / 15.0f;
+  bool live = io.MouseDelta.x != 0 || io.MouseDelta.y != 0 || io.MouseWheel != 0 || io.InputQueueCharacters.Size > 0 || ImGui::IsAnyMouseDown() || active_ == 0;
+  for (int k = ImGuiKey_NamedKey_BEGIN; k < ImGuiKey_NamedKey_END && !live; ++k) live = ImGui::IsKeyDown(ImGuiKey(k));
+  if (live || seen_ != d().db.change()) active_ = ImGui::GetTime();
+  seen_ = d().db.change();
   const float s = ui_;
   ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 3 * s);
   ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {6 * s, 4 * s});

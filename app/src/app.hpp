@@ -74,6 +74,7 @@ class App {
   // drawn into before ImGui renders.
   void frame();
   bool quitRequested() const { return quit_; }
+  bool resting() const;  // the screen has nothing to animate, so the next frame can wait for input
   void openFile(const std::string& path);
   // Run fully typed command lines separated by ';' (start-up scripts, demos).
   void runCommands(const std::string& list);

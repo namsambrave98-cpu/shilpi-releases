@@ -318,11 +318,11 @@ void DraftUi::plotWindow() {
         ImGui::SetNextItemWidth(w);
         std::string now = "1:" + formatLength(p.scale, 2, 3);
         if (ImGui::BeginCombo("##sc", now.c_str())) { for (double k : {1., 2., 5., 10., 20., 25., 50., 75., 100., 200., 250., 500., 1000.}) if (ImGui::Selectable(("1:" + formatLength(k, 2, 0)).c_str())) p.scale = k; ImGui::EndCombo(); }
-        lengthField("units per mm", p.scale, 80 * ui_);
+        numberField("units per mm", p.scale, 80 * ui_);
         p.scale = std::max(1e-9, p.scale);
       }
       ImGui::Checkbox("Centre on the paper", &p.centre);
-      if (!p.centre) { lengthField("From left, mm", p.offX, 80 * ui_); lengthField("From bottom, mm", p.offY, 80 * ui_); }
+      if (!p.centre) { numberField("From left, mm", p.offX, 80 * ui_); numberField("From bottom, mm", p.offY, 80 * ui_); }
       ImGui::SeparatorText("Colours");
       ImGui::RadioButton("Colour", &p.style, 0);
       ImGui::SameLine();

@@ -151,6 +151,7 @@ void Canvas::resize(int w, int h) {
   if (resolveView_) wgpuTextureViewRelease(resolveView_), wgpuTextureRelease(resolve_);
   w_ = w;
   h_ = h;
+  fresh_ = true;
   WGPUTextureDescriptor td = WGPU_TEXTURE_DESCRIPTOR_INIT;
   td.size = {std::uint32_t(w), std::uint32_t(h), 1};
   td.format = WGPUTextureFormat_RGBA8Unorm;
@@ -165,6 +166,7 @@ void Canvas::resize(int w, int h) {
 }
 
 void Canvas::upload(Batch& b, const std::vector<Piece>& p, P2 origin) {
+  b.version = ++versions_;
   b.count = std::uint32_t(p.size());
   b.origin = origin;
   if (p.empty()) return;
@@ -182,7 +184,19 @@ void Canvas::upload(Batch& b, const std::vector<Piece>& p, P2 origin) {
 
 void Canvas::begin(int w, int h, std::uint32_t bg) {
   resize(std::max(w, 1), std::max(h, 1));
-  slot_ = 0;
+  calls_.clear();
+  background_ = bg;
+}
+void Canvas::draw(const Batch& b, const Placement& at, const Ink& ink) {
+  if (b.count && calls_.size() < kSlots) calls_.push_back({&b, b.version, at, ink});
+}
+
+void Canvas::end() {
+  if (!fresh_ && calls_ == shown_ && background_ == shownBackground_) return;
+  fresh_ = false;
+  shown_ = calls_;
+  shownBackground_ = background_;
+  const std::uint32_t bg = background_;
   WGPURenderPassColorAttachment ca = WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT;
   ca.view = colorView_;
   ca.resolveTarget = resolveView_;
@@ -192,42 +206,40 @@ void Canvas::begin(int w, int h, std::uint32_t bg) {
   WGPURenderPassDescriptor rp = WGPU_RENDER_PASS_DESCRIPTOR_INIT;
   rp.colorAttachmentCount = 1;
   rp.colorAttachments = &ca;
-  enc_ = wgpuDeviceCreateCommandEncoder(gpu_.device(), nullptr);
-  pass_ = wgpuCommandEncoderBeginRenderPass(enc_, &rp);
-  wgpuRenderPassEncoderSetPipeline(pass_, pipe_);
-}
-
-void Canvas::draw(const Batch& b, const Placement& at, const Ink& ink) {
-  if (!b.count || slot_ >= kSlots) return;
-  Uniform u{};
-  u.scale = float(1 / at.pixel);
-  u.shift[0] = float(at.x + (b.origin.x - at.center.x) / at.pixel);
-  u.shift[1] = float(at.y - (b.origin.y - at.center.y) / at.pixel);
-  u.size[0] = float(w_);
-  u.size[1] = float(h_);
-  u.extra = ink.extra;
-  u.dash = ink.dash ? 1.f : 0.f;
-  u.tint = ink.tint ? 1.f : 0.f;
-  for (int i = 0; i < 4; ++i) u.color[i] = float(ink.color >> (8 * i) & 255) / 255.f;
-  const std::uint32_t off = slot_++ * kStride;
-  wgpuQueueWriteBuffer(gpu_.queue(), uniforms_, off, &u, sizeof u);
-  if (at.cw > 0) {
-    int x0 = std::clamp(at.cx, 0, w_), y0 = std::clamp(at.cy, 0, h_), x1 = std::clamp(at.cx + at.cw, 0, w_), y1 = std::clamp(at.cy + at.ch, 0, h_);
-    if (x1 <= x0 || y1 <= y0) return;
-    wgpuRenderPassEncoderSetScissorRect(pass_, std::uint32_t(x0), std::uint32_t(y0), std::uint32_t(x1 - x0), std::uint32_t(y1 - y0));
-  } else wgpuRenderPassEncoderSetScissorRect(pass_, 0, 0, std::uint32_t(w_), std::uint32_t(h_));
-  wgpuRenderPassEncoderSetBindGroup(pass_, 0, group_, 1, &off);
-  wgpuRenderPassEncoderSetVertexBuffer(pass_, 0, b.buffer, 0, std::uint64_t(b.count) * sizeof(Piece));
-  wgpuRenderPassEncoderDraw(pass_, 6, b.count, 0, 0);
-}
-
-void Canvas::end() {
-  wgpuRenderPassEncoderEnd(pass_);
-  wgpuRenderPassEncoderRelease(pass_);
-  WGPUCommandBuffer cb = wgpuCommandEncoderFinish(enc_, nullptr);
+  WGPUCommandEncoder enc = wgpuDeviceCreateCommandEncoder(gpu_.device(), nullptr);
+  WGPURenderPassEncoder pass = wgpuCommandEncoderBeginRenderPass(enc, &rp);
+  wgpuRenderPassEncoderSetPipeline(pass, pipe_);
+  std::uint32_t slot = 0;
+  for (auto& c : calls_) {
+    const Batch& b = *c.b;
+    const Placement& at = c.at;
+    Uniform u{};
+    u.scale = float(1 / at.pixel);
+    u.shift[0] = float(at.x + (b.origin.x - at.center.x) / at.pixel);
+    u.shift[1] = float(at.y - (b.origin.y - at.center.y) / at.pixel);
+    u.size[0] = float(w_);
+    u.size[1] = float(h_);
+    u.extra = c.ink.extra;
+    u.dash = c.ink.dash ? 1.f : 0.f;
+    u.tint = c.ink.tint ? 1.f : 0.f;
+    for (int i = 0; i < 4; ++i) u.color[i] = float(c.ink.color >> (8 * i) & 255) / 255.f;
+    const std::uint32_t off = slot++ * kStride;
+    wgpuQueueWriteBuffer(gpu_.queue(), uniforms_, off, &u, sizeof u);
+    if (at.cw > 0) {
+      int x0 = std::clamp(at.cx, 0, w_), y0 = std::clamp(at.cy, 0, h_), x1 = std::clamp(at.cx + at.cw, 0, w_), y1 = std::clamp(at.cy + at.ch, 0, h_);
+      if (x1 <= x0 || y1 <= y0) continue;
+      wgpuRenderPassEncoderSetScissorRect(pass, std::uint32_t(x0), std::uint32_t(y0), std::uint32_t(x1 - x0), std::uint32_t(y1 - y0));
+    } else wgpuRenderPassEncoderSetScissorRect(pass, 0, 0, std::uint32_t(w_), std::uint32_t(h_));
+    wgpuRenderPassEncoderSetBindGroup(pass, 0, group_, 1, &off);
+    wgpuRenderPassEncoderSetVertexBuffer(pass, 0, b.buffer, 0, std::uint64_t(b.count) * sizeof(Piece));
+    wgpuRenderPassEncoderDraw(pass, 6, b.count, 0, 0);
+  }
+  wgpuRenderPassEncoderEnd(pass);
+  wgpuRenderPassEncoderRelease(pass);
+  WGPUCommandBuffer cb = wgpuCommandEncoderFinish(enc, nullptr);
   wgpuQueueSubmit(gpu_.queue(), 1, &cb);
   wgpuCommandBufferRelease(cb);
-  wgpuCommandEncoderRelease(enc_);
+  wgpuCommandEncoderRelease(enc);
 }
 
 void Scene::update(Canvas& c, const MemDb& db, const std::string& space, const Placement& v, int w, int h, const Settings& s, bool now) {

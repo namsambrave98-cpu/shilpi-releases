@@ -67,18 +67,19 @@ void DraftUi::changeTables(const std::string& label, const std::function<void(Ta
   if (!busy) d().db.commit();
 }
 
-bool DraftUi::lengthField(const char* id, double& v, float w) {
+bool DraftUi::lengthField(const char* id, double& v, float w, bool plain) {
+  auto show = [&](double q) { return plain ? formatLength(q, 2, 6) : ses().len(q); };
   ImGuiID key = ImGui::GetID(id);
   std::string k = std::to_string(key);
   auto it = fieldText_.find(k);
-  std::string t = it != fieldText_.end() ? it->second : ses().len(v);
+  std::string t = it != fieldText_.end() ? it->second : show(v);
   ImGui::SetNextItemWidth(w == 0 ? -FLT_MIN : w);
   bool enter = ImGui::InputText(id, &t, ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll);
   if (ImGui::IsItemActive()) fieldText_[k] = t;
   else if (it != fieldText_.end()) {
     std::string typed = it->second;
     fieldText_.erase(it);
-    if (enter || ImGui::IsItemDeactivatedAfterEdit() || typed != ses().len(v)) {
+    if (enter || ImGui::IsItemDeactivatedAfterEdit() || typed != show(v)) {
       if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) return false;
       if (auto n = parseLength(typed); n && std::fabs(*n - v) > 1e-12) { v = *n; return true; }
     }
@@ -308,7 +309,7 @@ void DraftUi::properties(ImVec2 p, ImVec2 size) {
       name("Color"); if (colorCombo("##c", q, w, true)) changeTables("Color", [&](Tables& k) { k.current.color = q.color; k.current.trueColor = q.trueColor; }); done();
       name("Layer"); if (layerPicker("##l", q.layer, w)) changeTables("Layer", [&](Tables& k) { k.current.layer = q.layer; }); done();
       name("Linetype"); if (linetypeCombo("##t", q.linetype, w, true)) changeTables("Linetype", [&](Tables& k) { k.current.linetype = q.linetype; }); done();
-      name("Line scale"); if (lengthField("##s", q.ltscale, w)) changeTables("Linetype scale", [&](Tables& k) { k.current.ltscale = std::max(1e-6, q.ltscale); }); done();
+      name("Line scale"); if (numberField("##s", q.ltscale, w)) changeTables("Linetype scale", [&](Tables& k) { k.current.ltscale = std::max(1e-6, q.ltscale); }); done();
       name("Line weight"); if (lineweightCombo("##w", q.lineweight, w, true)) changeTables("Lineweight", [&](Tables& k) { k.current.lineweight = q.lineweight; }); done();
     }
     if (section("Drawing")) {
@@ -321,8 +322,8 @@ void DraftUi::properties(ImVec2 p, ImVec2 size) {
       ImGui::SetNextItemWidth(w);
       if (ImGui::BeginCombo("##ds", t.dimStyle.c_str())) { for (auto& k : t.dimStyles) if (ImGui::Selectable(k.name.c_str(), k.name == t.dimStyle)) changeTables("Dimension style", [&](Tables& q2) { q2.dimStyle = k.name; }); ImGui::EndCombo(); }
       done();
-      name("Dim scale"); { double k0 = t.dimStyleDef(t.dimStyle).scale; if (lengthField("##dk", k0, w) && k0 > 0) changeTables("Dimension scale", [&](Tables& k) { for (auto& q2 : k.dimStyles) if (sameName(q2.name, k.dimStyle)) q2.scale = k0; }); } done();
-      name("All lines x"); { double k0 = t.ltscale; if (lengthField("##lk", k0, w) && k0 > 0) changeTables("Line type scale", [&](Tables& k) { k.ltscale = k0; }); } done();
+      name("Dim scale"); { double k0 = t.dimStyleDef(t.dimStyle).scale; if (numberField("##dk", k0, w) && k0 > 0) changeTables("Dimension scale", [&](Tables& k) { for (auto& q2 : k.dimStyles) if (sameName(q2.name, k.dimStyle)) q2.scale = k0; }); } done();
+      name("All lines x"); { double k0 = t.ltscale; if (numberField("##lk", k0, w) && k0 > 0) changeTables("Line type scale", [&](Tables& k) { k.ltscale = k0; }); } done();
       name("Units"); if (ImGui::Button(t.insunits.c_str(), {w, 0})) units_ = true; done();
     }
     if (section("View")) {
@@ -860,9 +861,9 @@ void DraftUi::textStyleWindow() {
       ImGui::EndCombo();
     }
     c |= lengthField("Height (0 = ask)", k.height, 100 * ui_);
-    c |= lengthField("Width factor", k.widthFactor, 100 * ui_);
+    c |= numberField("Width factor", k.widthFactor, 100 * ui_);
     double ob = std::round(k.oblique * 180 / kPi * 1e6) / 1e6;
-    if (lengthField("Slant, degrees", ob, 100 * ui_)) k.oblique = std::clamp(ob, -85.0, 85.0) * kPi / 180, c = true;
+    if (numberField("Slant, degrees", ob, 100 * ui_)) k.oblique = std::clamp(ob, -85.0, 85.0) * kPi / 180, c = true;
     if (c) changeTables("Text style", [&](Tables& q) { k.widthFactor = std::max(0.01, k.widthFactor); k.height = std::max(0.0, k.height); q.textStyles[std::size_t(styleSel_)] = k; });
     // Sample
     ImVec2 p = ImGui::GetCursorScreenPos();
@@ -917,7 +918,7 @@ void DraftUi::dimStyleWindow() {
     DimStyleDef k = t.dimStyles[std::size_t(dimSel_)];
     bool c = false;
     const float w = 110 * ui_;
-    c |= lengthField("Overall scale", k.scale, w);
+    c |= numberField("Overall scale", k.scale, w);
     ImGui::SeparatorText("Lines and arrows");
     ImGui::SetNextItemWidth(w);
     if (ImGui::BeginCombo("Arrow", k.arrowType.c_str())) { for (auto* a : {"Closed", "Open", "Tick", "Dot", "None"}) if (ImGui::Selectable(a, k.arrowType == a)) k.arrowType = a, c = true; ImGui::EndCombo(); }
@@ -939,7 +940,7 @@ void DraftUi::dimStyleWindow() {
     if (ImGui::Combo("Format", &a, lu, 5)) k.units = a + 1, c = true;
     ImGui::SetNextItemWidth(w);
     c |= ImGui::SliderInt("Precision", &k.precision, 0, 8);
-    c |= lengthField("Measure x", k.lfac, w);
+    c |= numberField("Measure x", k.lfac, w);
     c |= ImGui::Checkbox("Show trailing zeros", &k.zeroTrail);
     ImGui::SetNextItemWidth(w);
     c |= ImGui::InputText("Prefix", &k.prefix);
@@ -1000,7 +1001,7 @@ void DraftUi::linetypeWindow() {
   if (begin("Line Types", &linetype_, {560, 380}, ui_)) {
     Tables t = d().db.tables();
     double k = t.ltscale;
-    if (lengthField("Scale of all line types (LTSCALE)", k, 100 * ui_) && k > 0) changeTables("Line type scale", [&](Tables& q) { q.ltscale = k; });
+    if (numberField("Scale of all line types (LTSCALE)", k, 100 * ui_) && k > 0) changeTables("Line type scale", [&](Tables& q) { q.ltscale = k; });
     if (ImGui::BeginTable("t", 3, ImGuiTableFlags_ScrollY | ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV, {0, 0})) {
       ImGui::TableSetupColumn("Name", ImGuiTableColumnFlags_WidthFixed, 150 * ui_);
       ImGui::TableSetupColumn("Appearance", ImGuiTableColumnFlags_WidthFixed, 170 * ui_);
@@ -1099,8 +1100,8 @@ void DraftUi::hatchWindow() {
     ImGui::EndChild();
     ImGui::Text("%s", now.c_str());
     double sc = s.remembered("hpscale", 1), an = std::round(s.remembered("hpang", 0) * 180 / kPi * 1e6) / 1e6;
-    if (lengthField("Scale", sc, 90 * ui_) && sc > 0) s.num["hpscale"] = sc;
-    if (lengthField("Angle", an, 90 * ui_)) s.num["hpang"] = an * kPi / 180;
+    if (numberField("Scale", sc, 90 * ui_) && sc > 0) s.num["hpscale"] = sc;
+    if (numberField("Angle", an, 90 * ui_)) s.num["hpang"] = an * kPi / 180;
     ImGui::SameLine();
     if (ImGui::Button("Done")) { s.enter(); requests(); }
   }
@@ -1337,8 +1338,8 @@ void DraftUi::layoutWindow() {
       if (ImGui::RadioButton("Landscape", land == 1) && !land) std::swap(k.width, k.height), c = true;
       ImGui::SameLine();
       if (ImGui::RadioButton("Portrait", land == 0) && land) std::swap(k.width, k.height), c = true;
-      if (lengthField("Width, mm", k.width, 100 * ui_)) k.paper = "Custom", c = true;
-      if (lengthField("Height, mm", k.height, 100 * ui_)) k.paper = "Custom", c = true;
+      if (numberField("Width, mm", k.width, 100 * ui_)) k.paper = "Custom", c = true;
+      if (numberField("Height, mm", k.height, 100 * ui_)) k.paper = "Custom", c = true;
       ImGui::SetNextItemWidth(180 * ui_);
       if (ImGui::BeginCombo("Plot colours", k.plotStyle.c_str())) { for (auto* q : {"Colour", "Monochrome", "Grey"}) if (ImGui::Selectable(q, k.plotStyle == q)) k.plotStyle = q, c = true; ImGui::EndCombo(); }
       if (c && k.width > 1 && k.height > 1) changeTables("Page setup", [&](Tables& q) { for (auto& z : q.layouts) if (z.name == k.name) z = k; });

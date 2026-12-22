@@ -293,6 +293,7 @@ std::string plainText(const std::string& r, bool multi) {
         std::size_t e = r.find(';', i);
         std::string s = r.substr(i + 1, e == std::string::npos ? std::string::npos : e - i - 1);
         for (char& q : s) if (q == '#' || q == '^') q = '/';
+        if (!s.empty() && !out.empty() && std::isdigit((unsigned char)out.back()) && std::isdigit((unsigned char)s[0])) out += ' ';   // 4 1/2, not 41/2
         out += s;
         i = e == std::string::npos ? r.size() : e;
         break;

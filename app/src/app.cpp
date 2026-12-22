@@ -158,6 +158,7 @@ App::App(render::Gpu& gpu, GLFWwindow* window)
 
 App::~App() = default;
 
+bool App::resting() const { return persona_ == Persona::Draft && draft_->resting(); }
 std::string App::title() const {
   if (persona_ == Persona::Draft) return draft_->title();
   std::string t = currentPath_.empty() ? "Untitled" : fileName(currentPath_);

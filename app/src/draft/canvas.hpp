@@ -16,6 +16,7 @@ struct Batch {
   WGPUBuffer buffer = nullptr;
   std::uint64_t capacity = 0;
   std::uint32_t count = 0;
+  std::uint64_t version = 0;    // changes with every upload
   draft::P2 origin;
   Batch() = default;
   Batch(const Batch&) = delete;
@@ -29,12 +30,14 @@ struct Placement {
   double pixel = 1;             // drawing units per pixel
   float x = 0, y = 0;           // that point on the picture, pixels from the top left
   int cx = 0, cy = 0, cw = 0, ch = 0;   // only draw inside this box; cw 0 = everywhere
+  bool operator==(const Placement&) const = default;
 };
 struct Ink {
   bool tint = false;            // draw in `color` instead of each object's own
   std::uint32_t color = 0xFFFFFFFF;  // 0xAABBGGRR
   float extra = 0;              // pixels added to the line width
   bool dash = false;            // broken line, for selected objects
+  bool operator==(const Ink&) const = default;
 };
 
 class Canvas {
@@ -60,9 +63,12 @@ class Canvas {
   WGPUTexture color_ = nullptr, resolve_ = nullptr;
   WGPUTextureView colorView_ = nullptr, resolveView_ = nullptr;
   int w_ = 0, h_ = 0;
-  WGPUCommandEncoder enc_ = nullptr;
-  WGPURenderPassEncoder pass_ = nullptr;
-  std::uint32_t slot_ = 0;
+  // What this frame shows. The picture is only drawn again when that differs from the last one.
+  struct Call { const Batch* b; std::uint64_t version; Placement at; Ink ink; bool operator==(const Call&) const = default; };
+  std::vector<Call> calls_, shown_;
+  std::uint32_t background_ = 0, shownBackground_ = 0;
+  bool fresh_ = true;
+  std::uint64_t versions_ = 0;
 };
 
 // The pieces of one space of a drawing, kept up to date as it is edited.

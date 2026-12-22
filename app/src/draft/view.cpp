@@ -115,7 +115,8 @@ void DraftUi::findSnap(P2 raw) {
   if (!wantsPoint) { track_.clear(); trackDirs_.clear(); return; }
   const std::optional<P2> base = a->base;
   const bool forced = s.oneSnap != 0;
-  const unsigned mask = forced ? (s.oneSnap & ~(1u << 31)) : prefs_.osnap ? prefs_.snapMask : 0;
+  const bool plain = s.command() && s.command()->name == "ZOOM";
+  const unsigned mask = plain ? 0 : forced ? (s.oneSnap & ~(1u << 31)) : prefs_.osnap ? prefs_.snapMask : 0;
 
   if (mask) {
     // Curves near the cursor, blocks and dimensions opened up.

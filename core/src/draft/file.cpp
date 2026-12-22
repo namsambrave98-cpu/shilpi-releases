@@ -363,7 +363,7 @@ Page drawPage(const MemDb& db, const PlotJob& j) {
   constexpr double kPt = 72 / 25.4;
   Page pg{"", j.width * kPt, j.height * kPt};
   std::string& o = pg.ops;
-  auto n = [&](double v) { char b[32]; int k = std::snprintf(b, sizeof b, "%.3f", v); while (k > 1 && b[k - 1] == '0') --k; if (b[k - 1] == '.') --k; o.append(b, std::size_t(k)); o += ' '; };
+  auto n = [&](double v) { char b[32]; int k = std::snprintf(b, sizeof b, "%.2f", v); while (k > 1 && b[k - 1] == '0') --k; if (b[k - 1] == '.') --k; o.append(b, std::size_t(k)); o += ' '; };
   // `mm` paper millimetres per unit, `from` the drawing point at paper point `to`.
   auto part = [&](const std::string& space, P2 from, P2 to, double mm, const Box2& clip, double unit, const std::vector<std::string>& frozen) {
     o += "q ";
