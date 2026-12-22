@@ -1,0 +1,250 @@
+// Small helpers shared by the files that register commands (internal to akriti_core).
+#pragma once
+#include <akriti/commands.hpp>
+#include <akriti/drafting.hpp>
+#include <akriti/geometry.hpp>
+#include <akriti/naming.hpp>
+
+#include "occt_util.hpp"
+
+#include <gp_Ax1.hxx>
+#include <gp_Ax3.hxx>
+#include <gp_Trsf.hxx>
+#include <BRepAdaptor_Curve.hxx>
+#include <TopExp_Explorer.hxx>
+#include <TopoDS.hxx>
+
+#include <cmath>
+#include <functional>
+#include <iomanip>
+#include <sstream>
+#include <string>
+#include <vector>
+
+namespace ak::cmdutil {
+
+constexpr double kPi = 3.14159265358979323846;
+
+inline bool isCurve(const Object& o) { return o.kind() == GeomKind::Curve; }
+inline bool hasFaces(const Object& o) {
+  auto k = o.kind();
+  return k == GeomKind::Surface || k == GeomKind::PolySurface || k == GeomKind::Solid;
+}
+inline bool isSolid(const Object& o) { return o.kind() == GeomKind::Solid; }
+inline bool notEmpty(const Object& o) { return o.kind() != GeomKind::Empty; }
+
+inline InputSpec pt(const std::string& prompt, const std::string& def = "") {
+  InputSpec s;
+  s.kind = InputKind::Point;
+  s.prompt = prompt;
+  s.defaultValue = def;
+  return s;
+}
+inline InputSpec pts(const std::string& prompt, int minCount) {
+  InputSpec s = pt(prompt);
+  s.repeat = true;
+  s.minCount = minCount;
+  return s;
+}
+inline InputSpec num(const std::string& prompt, const std::string& def = "") {
+  InputSpec s;
+  s.kind = InputKind::Number;
+  s.prompt = prompt;
+  s.defaultValue = def;
+  return s;
+}
+inline InputSpec choice(const std::string& prompt, std::vector<std::string> c, const std::string& def) {
+  InputSpec s;
+  s.kind = InputKind::Choice;
+  s.prompt = prompt;
+  s.choices = std::move(c);
+  s.defaultValue = def;
+  return s;
+}
+inline InputSpec text(const std::string& prompt, const std::string& def = "") {
+  InputSpec s;
+  s.kind = InputKind::Text;
+  s.prompt = prompt;
+  s.defaultValue = def;
+  return s;
+}
+inline InputSpec objs(const std::string& prompt, std::function<bool(const Object&)> filter = notEmpty, int minCount = 1,
+               bool repeat = true) {
+  InputSpec s;
+  s.kind = InputKind::Objects;
+  s.prompt = prompt;
+  s.filter = std::move(filter);
+  s.minCount = minCount;
+  s.repeat = repeat;
+  return s;
+}
+inline InputSpec obj1(const std::string& prompt, std::function<bool(const Object&)> filter = notEmpty) {
+  return objs(prompt, std::move(filter), 1, false);
+}
+
+inline NamedShape named(Document& d, ObjectId id) {
+  auto o = d.get(id);
+  if (!o) throw GeometryError("object " + std::to_string(id) + " is gone");
+  return {o->shape, o->names};
+}
+
+// Replace an object's geometry in place, keeping its layer, name and components.
+inline void replaceGeometry(CommandContext& c, ObjectId id, const NamedShape& s) { c.doc().replaceShape(id, s.shape, s.names); }
+
+inline drafting::PointMap trsfMap(const gp_Trsf& t) {
+  return [t](const Vec3& p) { return occ::toVec(occ::P(p).Transformed(t)); };
+}
+
+// Transform one object. Geometry goes through `res`; annotations are rebuilt from
+// their mapped points so dimensions stay true. `fresh` gives the copy new face names.
+inline Object transformedObject(const Object& src, const NamedShape& res, const drafting::PointMap& map, const char* freshTag) {
+  Object o = src;
+  o.shape = res.shape;
+  o.names = freshTag ? nameFresh(res.shape, nextTag(freshTag)) : res.names;
+  if (o.annotation) {
+    Annotation a = *o.annotation;
+    o.shape = drafting::mapAnnotation(a, map);
+    o.annotation = a;
+    o.names = {};
+  }
+  return o;
+}
+
+// Apply a transform in place (copy == nullptr) or as a copy with fresh names.
+inline ObjectId applyTransform(CommandContext& c, ObjectId id, const NamedShape& res, const drafting::PointMap& map,
+                        const char* copyTag = nullptr) {
+  auto src = c.doc().get(id);
+  if (!src) throw GeometryError("object " + std::to_string(id) + " is gone");
+  Object o = transformedObject(*src, res, map, copyTag);
+  if (copyTag) {
+    o.id = kNoObject;
+    return c.doc().add(o);
+  }
+  c.doc().replace(id, o);
+  return id;
+}
+
+inline gp_Trsf translation(const Vec3& d) {
+  gp_Trsf t;
+  t.SetTranslation(occ::V(d));
+  return t;
+}
+inline gp_Trsf rotation(const Vec3& center, const Vec3& axis, double deg) {
+  gp_Trsf t;
+  t.SetRotation(gp_Ax1(occ::P(center), occ::D(axis)), deg * kPi / 180.0);
+  return t;
+}
+
+inline std::string fmt(double v, int prec = 3) {
+  std::ostringstream os;
+  os << std::fixed << std::setprecision(prec) << v;
+  std::string s = os.str();
+  if (s.find('.') != std::string::npos) {
+    while (!s.empty() && s.back() == '0') s.pop_back();
+    if (!s.empty() && s.back() == '.') s.pop_back();
+  }
+  return s;
+}
+
+inline Plane planeAt(const Plane& cp, const Vec3& origin) {
+  Plane p = cp;
+  p.origin = origin;
+  return p;
+}
+
+inline void add(CommandRegistry& r, CommandDef d) { r.add(std::move(d)); }
+
+// The visible curve object nearest a picked point (within `maxDist` if positive).
+inline ObjectId nearestCurve(Document& d, const Vec3& p, double maxDist = -1) {
+  auto pv = geom::point(p).shape;
+  ObjectId best = kNoObject;
+  double bestD = 1e300;
+  for (auto id : d.objectIds()) {
+    auto o = d.get(id);
+    if (!o || o->annotation || o->kind() != GeomKind::Curve || !d.isVisible(*o)) continue;
+    double dd = geom::distance(o->shape, pv);
+    if (dd < bestD) {
+      bestD = dd;
+      best = id;
+    }
+  }
+  if (best == kNoObject || (maxDist > 0 && bestD > maxDist)) throw GeometryError("no curve near that point");
+  return best;
+}
+
+// The visible curve or surface object nearest a picked point.
+inline ObjectId nearestCurveOrSurface(Document& d, const Vec3& p) {
+  auto pv = geom::point(p).shape;
+  ObjectId best = kNoObject;
+  double bestD = 1e300;
+  for (auto id : d.objectIds()) {
+    auto o = d.get(id);
+    if (!o || o->annotation || !d.isVisible(*o)) continue;
+    auto k = o->kind();
+    if (k != GeomKind::Curve && k != GeomKind::Surface && k != GeomKind::PolySurface && k != GeomKind::Solid) continue;
+    double dd = geom::distance(o->shape, pv);
+    if (dd < bestD) bestD = dd, best = id;
+  }
+  if (best == kNoObject) throw GeometryError("nothing to trim near that point");
+  return best;
+}
+
+// Replace a curve by pieces: the first keeps the object, the rest are copies of it.
+inline void replaceByPieces(CommandContext& c, ObjectId id, const std::vector<TopoDS_Shape>& pieces) {
+  auto src = c.doc().get(id);
+  if (pieces.empty()) {
+    c.doc().remove(id);
+    return;
+  }
+  for (std::size_t i = 0; i < pieces.size(); ++i) {
+    Object o = *src;
+    o.shape = pieces[i];
+    o.names = {};
+    if (i == 0) {
+      c.doc().replace(id, o);
+      c.created.push_back(id);
+    } else {
+      o.id = kNoObject;
+      c.created.push_back(c.doc().add(o));
+    }
+  }
+}
+
+inline ObjectId addAnnotation(CommandContext& c, Annotation a) {
+  Object o;
+  o.shape = drafting::build(a);
+  o.annotation = a;
+  o.layer = c.doc().state().currentLayer;
+  ObjectId id = c.doc().add(std::move(o));
+  c.created.push_back(id);
+  return id;
+}
+
+inline Annotation annotationOn(const Plane& cp, const std::string& kind, std::vector<Vec3> pts, double height,
+                        const std::string& text = "<>") {
+  Annotation a;
+  a.kind = kind;
+  a.plane = cp;
+  if (!pts.empty()) a.plane.origin = pts.front();
+  a.points = std::move(pts);
+  a.height = height;
+  a.text = text;
+  return a;
+}
+
+inline bool isClosedCurveObj(const Object& o) { return o.kind() == GeomKind::Curve && drafting::isClosed(o.shape); }
+
+// Centre and radius of a circle or arc object.
+inline bool circleOf(const TopoDS_Shape& s, Vec3& centre, double& radius, Vec3& onCurve) {
+  TopExp_Explorer ex(s, TopAbs_EDGE);
+  if (!ex.More()) return false;
+  BRepAdaptor_Curve cu(TopoDS::Edge(ex.Current()));
+  if (cu.GetType() != GeomAbs_Circle) return false;
+  gp_Circ ci = cu.Circle();
+  centre = occ::toVec(ci.Location());
+  radius = ci.Radius();
+  onCurve = occ::toVec(cu.Value(cu.FirstParameter()));
+  return true;
+}
+
+}  // namespace ak::cmdutil

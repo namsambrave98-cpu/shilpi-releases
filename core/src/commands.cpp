@@ -267,6 +267,10 @@ CommandSession::Status CommandSession::start(const std::string& line) {
   repeatPoints_.clear();
   repeatObjects_.clear();
   created_.clear();
+  // A new command starts free: no rubber band or ortho lock from the last command's
+  // point. Typed relative input (r5,0 or @5,0) may still start from it.
+  if (lastPoint_) anchor_ = lastPoint_;
+  lastPoint_.reset();
   status_ = Status::Collecting;
   // Objects selected before the command count as the first object input, unless the
   // line itself names objects (scripts: "BooleanDifference #1 enter #2").
@@ -322,7 +326,7 @@ CommandSession::Status CommandSession::feedToken(const std::string& tok) {
   }
   switch (in->kind) {
     case InputKind::Point: {
-      auto p = parsePoint(tok, cplane, lastPoint_);
+      auto p = parsePoint(tok, cplane, lastPoint_ ? lastPoint_ : anchor_);
       if (!p && in->repeat && (int)repeatPoints_.size() >= in->minCount) {
         enter();
         return feedToken(tok);
