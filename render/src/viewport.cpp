@@ -9,6 +9,7 @@
 #include <wgpu.h>
 
 #include <akriti/clipping.hpp>
+#include <akriti/sections.hpp>
 
 #include <algorithm>
 #include <chrono>
@@ -22,7 +23,7 @@ namespace ak::render {
 
 namespace {
 
-constexpr std::uint64_t kObjStride = 256;  // dynamic uniform offsets must be 256-byte aligned
+constexpr std::uint64_t kObjStride = 512;  // dynamic uniform offsets must be 256-byte aligned
 constexpr WGPUTextureFormat kColorFormat = WGPUTextureFormat_RGBA8Unorm;
 constexpr WGPUTextureFormat kDepthFormat = WGPUTextureFormat_Depth32Float;
 constexpr WGPUTextureFormat kIdFormat = WGPUTextureFormat_RG32Uint;
@@ -38,6 +39,7 @@ struct FrameUniform {
   float shadow[4];        // x: shadows on, y: shadow map texel size (mm)
   float clip[4][4];       // clipping planes: normal, offset from the camera target
   float clipInfo[4];      // x: how many
+  float screen[4];        // width, height (px), depth step for wide lines
 };
 struct ObjectUniform {
   float offset[4];
@@ -47,11 +49,15 @@ struct ObjectUniform {
   float color2[4];  // Rendered: pattern colour
   float mat[4];     // Rendered: metallic, roughness, pattern, pattern size (mm)
   float tex[4];     // Rendered: x 1 when an image texture is bound, y its repeat size (mm)
+  float line[4];    // edges: width (px), dash entries, model mm per pattern mm, pattern length
+  float dash[8];
+  float hatchU[4], hatchV[4], hatchInfo[4];
+  float hatch[12][4];
 };
 static_assert(sizeof(ObjectUniform) <= kObjStride);
 
-void fillClips(FrameUniform& fu, const Document& doc, const Camera& cam) {
-  auto planes = clip::active(doc, 4);
+void fillClips(FrameUniform& fu, const Document& doc, const Camera& cam, const ViewContext& view) {
+  auto planes = clip::active(doc, 4, view);
   for (std::size_t k = 0; k < planes.size(); ++k) {
     const Vec3& n = planes[k].normal;
     fu.clip[k][0] = float(n.x), fu.clip[k][1] = float(n.y), fu.clip[k][2] = float(n.z);
@@ -94,6 +100,16 @@ void releaseIf(T& h, void (*fn)(T)) {
   if (h) fn(h);
   h = nullptr;
 }
+
+// Views without shaded faces draw outlines in the object's own colour.
+bool shownAsWire(const DisplayOptions& o) { return o.printDisplay || o.hiddenLine || (!o.shaded && !o.rendered); }
+
+// The whole picture's shape when only a part of it (Camera::crop) fills the texture.
+double wholeAspect(const Camera& c, double w, double h) {
+  if (!c.crop) return w / std::max(h, 1.0);
+  return (w / std::max(c.crop->x1 - c.crop->x0, 1e-9)) / (std::max(h, 1.0) / std::max(c.crop->y1 - c.crop->y0, 1e-9));
+}
+double wholeHeight(const Camera& c, double h) { return c.crop ? h / std::max(c.crop->y1 - c.crop->y0, 1e-9) : h; }
 
 // Clip the segment a-b (model mm) to the visible volume of `vp` (which expects positions
 // relative to `origin`). Returns false if nothing is visible.
@@ -143,11 +159,15 @@ void SceneCache::release(Entry& e) {
   releaseIf(e.vertices, wgpuBufferRelease);
   releaseIf(e.indices, wgpuBufferRelease);
   releaseIf(e.edges, wgpuBufferRelease);
+  releaseIf(e.lengths, wgpuBufferRelease);
 }
 
 void SceneCache::clear() {
   for (auto& [id, e] : entries_) release(e);
   entries_.clear();
+  for (auto& [k, e] : capEntries_) release(e);
+  capEntries_.clear();
+  capShapes_.clear();
 }
 
 std::shared_ptr<const DisplayMesh> SceneCache::mesh(ObjectId id) const {
@@ -178,7 +198,14 @@ void SceneCache::sync(const Document& doc) {
     release(e);
     e.id = id;
     e.revision = o->revision;
-    auto m = std::make_shared<DisplayMesh>(tessellate(o->shape));
+    upload(e, std::make_shared<DisplayMesh>(tessellate(o->shape)), o->kind() == GeomKind::Curve);
+  }
+  lastSyncMs_ = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+}
+
+// `wholeCurves`: dashes run on from one edge to the next where they join (a polyline is one line).
+void SceneCache::upload(Entry& e, std::shared_ptr<const DisplayMesh> m, bool wholeCurves) {
+  {
     // Interleave position, normal and face index for the GPU.
     std::vector<std::uint8_t> v(m->positions.size() / 3 * 28);
     for (std::size_t i = 0, n = m->positions.size() / 3; i < n; ++i) {
@@ -194,8 +221,8 @@ void SceneCache::sync(const Document& doc) {
         std::uint32_t vi = m->indices[t * 3 + k];
         std::memcpy(v.data() + vi * 28 + 24, &m->triangleFace[t], 4);
       }
-    e.vertices = upload(gpu_, v.data(), v.size(), WGPUBufferUsage_Vertex, "mesh vertices");
-    e.indices = upload(gpu_, m->indices.data(), m->indices.size() * 4, WGPUBufferUsage_Index, "mesh indices");
+    e.vertices = render::upload(gpu_, v.data(), v.size(), WGPUBufferUsage_Vertex, "mesh vertices");
+    e.indices = render::upload(gpu_, m->indices.data(), m->indices.size() * 4, WGPUBufferUsage_Index, "mesh indices");
     e.indexCount = std::uint32_t(m->indices.size());
     std::vector<std::uint8_t> ev(m->edgePoints.size() / 3 * 16);
     for (std::size_t i = 0, n = m->edgePoints.size() / 3; i < n; ++i) {
@@ -204,12 +231,47 @@ void SceneCache::sync(const Document& doc) {
       std::uint32_t edge = m->segmentEdge[i / 2];
       std::memcpy(f + 3, &edge, 4);
     }
-    e.edges = upload(gpu_, ev.data(), ev.size(), WGPUBufferUsage_Vertex, "edge vertices");
+    e.edges = render::upload(gpu_, ev.data(), ev.size(), WGPUBufferUsage_Vertex, "edge vertices");
+    std::vector<float> len(m->segmentEdge.size() * 2);
+    double run = 0;
+    for (std::size_t k = 0; k < m->segmentEdge.size(); ++k) {
+      const float* p = m->edgePoints.data() + k * 6;
+      bool joined = k > 0 && std::memcmp(p, p - 3, 12) == 0;
+      if (k > 0 && !(m->segmentEdge[k] == m->segmentEdge[k - 1] || (wholeCurves && joined))) run = 0;
+      double dx = p[3] - p[0], dy = p[4] - p[1], dz = p[5] - p[2];
+      len[k * 2] = float(run);
+      run += std::sqrt(dx * dx + dy * dy + dz * dz);
+      len[k * 2 + 1] = float(run);
+    }
+    e.lengths = render::upload(gpu_, len.data(), len.size() * 4, WGPUBufferUsage_Vertex, "edge lengths");
     e.edgeVertexCount = std::uint32_t(m->edgePoints.size() / 3);
     e.pointCount = (m->indices.empty() && m->edgePoints.empty()) ? std::uint32_t(m->vertices.size()) : 0;
     e.mesh = std::move(m);
   }
-  lastSyncMs_ = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+}
+
+std::vector<SceneCache::Cap> SceneCache::caps(const Document& doc, const ViewContext& view) {
+  std::vector<Cap> out;
+  auto cuts = sections::cuts(doc, view);
+  if (cuts.empty()) return out;
+  if (capEntries_.size() > 4000) {
+    for (auto& [k, e] : capEntries_) release(e);
+    capEntries_.clear();
+    capShapes_.clear();
+  }
+  for (auto& c : cuts) {
+    auto key = std::make_pair((const void*)c.region.TShape().get(), (const void*)c.outline.TShape().get());
+    auto it = capEntries_.find(key);
+    if (it == capEntries_.end()) {
+      Entry e;
+      auto m = std::make_shared<DisplayMesh>(tessellate(c.region.IsNull() ? c.outline : c.region));
+      upload(e, m, false);
+      it = capEntries_.emplace(key, std::move(e)).first;
+      capShapes_.push_back(c.region), capShapes_.push_back(c.outline);  // the key's addresses stay taken
+    }
+    out.push_back({c.object, c.plane, c.planeIndex, c.frame, &it->second});
+  }
+  return out;
 }
 
 // ---- viewport renderer ------------------------------------------------------------------------
@@ -228,6 +290,7 @@ ViewportRenderer::~ViewportRenderer() {
   releaseIf(overlayTopPipe_, wgpuRenderPipelineRelease);
   releaseIf(meshPickPipe_, wgpuRenderPipelineRelease);
   releaseIf(edgePickPipe_, wgpuRenderPipelineRelease);
+  for (auto* p : {&capPipe_, &wideEdgePipe_, &wideHiddenPipe_}) releaseIf(*p, wgpuRenderPipelineRelease);
   releaseIf(frameGroup_, wgpuBindGroupRelease);
   releaseIf(shadowFrameGroup_, wgpuBindGroupRelease);
   releaseIf(objectGroup_, wgpuBindGroupRelease);
@@ -357,7 +420,8 @@ void ViewportRenderer::createPipelines() {
     shadowFrameGroup_ = frameGroup(dummyDepthView_);
   }
 
-  for (auto* p : {&shadowPipe_, &meshRenderPipe_, &meshGlassPipe_, &meshPipe_, &meshXrayPipe_, &edgePipe_, &overlayPipe_, &overlayTopPipe_, &meshPickPipe_, &edgePickPipe_})
+  for (auto* p : {&shadowPipe_, &meshRenderPipe_, &meshGlassPipe_, &meshPipe_, &meshXrayPipe_, &edgePipe_, &overlayPipe_, &overlayTopPipe_, &meshPickPipe_, &edgePickPipe_,
+                  &capPipe_, &wideEdgePipe_, &wideHiddenPipe_})
     releaseIf(*p, wgpuRenderPipelineRelease);
 
   WGPUShaderModule sm = gpu_.shader(shaders::kViewport, "viewport shaders");
@@ -466,6 +530,43 @@ void ViewportRenderer::createPipelines() {
                       WGPUCompareFunction_GreaterEqual, 0, true);
   overlayTopPipe_ = make("vs_overlay", "fs_overlay", ovVbl, WGPUPrimitiveTopology_LineList, kColorFormat, s, false,
                          WGPUCompareFunction_Always, 0, true);
+  capPipe_ = make("vs_mesh", "fs_cap", meshVbl, WGPUPrimitiveTopology_TriangleList, kColorFormat, s, true,
+                  WGPUCompareFunction_Greater, 2, true);
+  {
+    // Wide edges: the same line buffer read one segment at a time, beside its running lengths.
+    WGPUVertexAttribute wa[4];
+    for (auto& a : wa) a = WGPU_VERTEX_ATTRIBUTE_INIT;
+    wa[0].format = WGPUVertexFormat_Float32x3, wa[0].offset = 0, wa[0].shaderLocation = 0;
+    wa[1].format = WGPUVertexFormat_Uint32, wa[1].offset = 12, wa[1].shaderLocation = 1;
+    wa[2].format = WGPUVertexFormat_Float32x3, wa[2].offset = 16, wa[2].shaderLocation = 2;
+    wa[3].format = WGPUVertexFormat_Float32x2, wa[3].offset = 0, wa[3].shaderLocation = 3;
+    WGPUVertexBufferLayout vb[2] = {WGPU_VERTEX_BUFFER_LAYOUT_INIT, WGPU_VERTEX_BUFFER_LAYOUT_INIT};
+    vb[0].arrayStride = 32, vb[0].stepMode = WGPUVertexStepMode_Instance, vb[0].attributeCount = 3, vb[0].attributes = wa;
+    vb[1].arrayStride = 8, vb[1].stepMode = WGPUVertexStepMode_Instance, vb[1].attributeCount = 1, vb[1].attributes = wa + 3;
+    WGPUBlendState bs = WGPU_BLEND_STATE_INIT;
+    bs.color.srcFactor = WGPUBlendFactor_SrcAlpha, bs.color.dstFactor = WGPUBlendFactor_OneMinusSrcAlpha;
+    bs.color.operation = WGPUBlendOperation_Add;
+    bs.alpha.srcFactor = WGPUBlendFactor_One, bs.alpha.dstFactor = WGPUBlendFactor_OneMinusSrcAlpha;
+    bs.alpha.operation = WGPUBlendOperation_Add;
+    WGPUColorTargetState ct = WGPU_COLOR_TARGET_STATE_INIT;
+    ct.format = kColorFormat, ct.blend = &bs, ct.writeMask = WGPUColorWriteMask_All;
+    WGPUFragmentState fsd = WGPU_FRAGMENT_STATE_INIT;
+    fsd.module = sm, fsd.entryPoint = sv("fs_wide"), fsd.targetCount = 1, fsd.targets = &ct;
+    for (bool hidden : {false, true}) {
+      WGPUDepthStencilState ds = WGPU_DEPTH_STENCIL_STATE_INIT;
+      ds.format = kDepthFormat;
+      ds.depthWriteEnabled = hidden ? WGPUOptionalBool_False : WGPUOptionalBool_True;
+      ds.depthCompare = hidden ? WGPUCompareFunction_Less : WGPUCompareFunction_GreaterEqual;
+      WGPURenderPipelineDescriptor pd = WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT;
+      pd.layout = pipelineLayout_;
+      pd.vertex.module = sm, pd.vertex.entryPoint = sv("vs_wide"), pd.vertex.bufferCount = 2, pd.vertex.buffers = vb;
+      pd.primitive.topology = WGPUPrimitiveTopology_TriangleList;
+      pd.depthStencil = &ds;
+      pd.multisample.count = std::uint32_t(s);
+      pd.fragment = &fsd;
+      (hidden ? wideHiddenPipe_ : wideEdgePipe_) = wgpuDeviceCreateRenderPipeline(gpu_.device(), &pd);
+    }
+  }
   meshPickPipe_ = make("vs_mesh", "fs_mesh_pick", meshVbl, WGPUPrimitiveTopology_TriangleList, kIdFormat, 1, true,
                        WGPUCompareFunction_Greater, 2, false);
   edgePickPipe_ = make("vs_edge", "fs_edge_pick", edgeVbl, WGPUPrimitiveTopology_LineList, kIdFormat, 1, true,
@@ -527,24 +628,69 @@ void ViewportRenderer::resize(std::uint32_t w, std::uint32_t h) {
 }
 
 void ViewportRenderer::writeObjectUniforms(const Document& doc, const Camera& cam, const DisplayOptions& opt,
-                                           std::vector<ObjectId>& order) {
+                                           std::vector<ObjectId>& order, bool pick) {
   order.clear();
   slotToId_.clear();
+  lines_.clear();
+  capSlots_.clear();
+  const bool hiddenLine = opt.hiddenLine && !opt.rendered;
+  const bool wire = !opt.shaded && !opt.rendered && !hiddenLine;
+  const Color paper{std::uint8_t(opt.background[0] * 255), std::uint8_t(opt.background[1] * 255), std::uint8_t(opt.background[2] * 255)};
+  // How each layer looks from here, worked out once.
+  const auto looks = doc.layerLooks(opt.view);
+  std::set<ObjectId> hiddenHere;
+  if (opt.view.detail)
+    if (auto d = doc.get(opt.view.detail); d && d->detail) hiddenHere = d->detail->hidden;
+  auto look = [&](const Object& o) -> const LayerLook* {
+    auto it = looks.find(o.layer);
+    return it == looks.end() ? nullptr : &it->second;
+  };
+  auto shown = [&](const Object& o) {
+    if (o.space != opt.view.space() || o.hidden || hiddenHere.count(o.id)) return false;
+    auto* k = look(o);
+    return !k || k->visible;
+  };
+  auto penOf = [&](const Object& o) {   // mm, or kNoPrint
+    auto* k = look(o);
+    double w = o.plot.printWidth ? *o.plot.printWidth : k ? k->printWidth : 0;
+    return w < 0 ? kNoPrint : w == 0 ? doc.state().defaultPrintWidth : w;
+  };
+  auto lineColor = [&](const Object& o) {
+    auto* k = look(o);
+    Color c = o.color ? *o.color : k ? k->color : Color{};
+    if (opt.printDisplay && !o.plot.printColorByDisplay) c = o.plot.printColor ? *o.plot.printColor : k ? k->printColor : Color{0, 0, 0};
+    if (opt.printDisplay && opt.grayscale) {
+      std::uint8_t g = std::uint8_t(0.299 * c.r + 0.587 * c.g + 0.114 * c.b);
+      c = Color{g, g, g};
+    }
+    return c;
+  };
+  auto setLine = [&](ObjectUniform& u, const Object& o, double width, const Linetype* lt) {
+    u.line[0] = float(width);
+    if (!lt || !opt.linetypes || lt->dashes.size() < 2) return;
+    u.line[1] = float(std::min<std::size_t>(lt->dashes.size(), 8));
+    u.line[2] = float(opt.patternScale * o.plot.linetypeScale);
+    for (std::size_t i = 0; i < 8 && i < lt->dashes.size(); ++i) u.dash[i] = float(lt->dashes[i]), u.line[3] += float(lt->dashes[i]);
+  };
   glass_.clear();
   ghost_.clear();
   slotTexture_.clear();
   std::vector<std::uint8_t> data;
   for (auto& [id, entry] : cache_.entries()) {
     auto o = doc.get(id);
-    const bool ghost = o && !doc.isVisible(*o) && o->hidden && opt.showHidden;
-    if (!o || !(doc.isVisible(*o) || ghost)) continue;
+    if (!o) continue;
+    const bool ghost = o->hidden && opt.showHidden && o->space == opt.view.space();
+    if (!shown(*o) && !ghost) continue;
+    const double pen = penOf(*o);
+    if (opt.printDisplay && pen < 0 && !pick) continue;   // does not print
     order.push_back(id);
     slotToId_.push_back(id);
     ObjectUniform u{};
     Vec3 off = entry.mesh->origin - cam.target;
     u.offset[0] = float(off.x), u.offset[1] = float(off.y), u.offset[2] = float(off.z);
     bool sel = doc.selection().count(id) > 0;
-    Color c = doc.displayColor(*o);
+    Color c = lineColor(*o);
+    if (opt.printDisplay && entry.indexCount) c = o->color ? *o->color : look(*o) ? look(*o)->color : Color{};  // faces keep their display colour
     // Very dark layer colours (the default black) shade as a neutral light grey, like most modellers.
     bool curveLike = entry.indexCount == 0;
     Color face = c;
@@ -552,12 +698,14 @@ void ViewportRenderer::writeObjectUniforms(const Document& doc, const Camera& ca
     if (sel) face = Color{std::uint8_t((face.r + opt.selection.r) / 2), std::uint8_t((face.g + opt.selection.g) / 2),
                           std::uint8_t((face.b + opt.selection.b) / 2)};
     // Locked objects are drawn greyed, like Rhino's locked colour.
-    if (doc.isLocked(*o) && !sel)
+    const bool locked = o->locked || (look(*o) && look(*o)->locked);
+    if (locked && !sel && !opt.printDisplay)
       face = Color{std::uint8_t((face.r + 2 * 160) / 3), std::uint8_t((face.g + 2 * 160) / 3), std::uint8_t((face.b + 2 * 160) / 3)};
+    if (hiddenLine && !ghost) face = paper;
     setColor(u.color, face, (opt.xray || ghost) ? 0.35f : 1.0f);
     bool isGlass = ghost;
     if (opt.rendered && !curveLike) {
-      if (const RenderMaterial* m = materialOf(*o)) {
+      if (const RenderMaterial* m = materialOf(doc, *o)) {
         Color b = m->base;
         if (sel) b = Color{std::uint8_t((b.r + opt.selection.r) / 2), std::uint8_t((b.g + opt.selection.g) / 2),
                            std::uint8_t((b.b + opt.selection.b) / 2)};
@@ -579,20 +727,109 @@ void ViewportRenderer::writeObjectUniforms(const Document& doc, const Camera& ca
         if (WGPUBindGroup g = textureGroup(tm->path)) {
           tg = g;
           u.tex[0] = 1, u.tex[1] = float(tm->size);
-          if (!materialOf(*o)) setColor(u.color, Color{255, 255, 255}, 1.0f);  // the image is the colour
+          if (!materialOf(doc, *o)) setColor(u.color, Color{255, 255, 255}, 1.0f);  // the image is the colour
         }
     slotTexture_.push_back(tg);
-    Color ec = sel ? opt.selection : (curveLike ? c : opt.edgeColor);
-    if (doc.isLocked(*o) && !sel) ec = Color{std::uint8_t((ec.r + 2 * 150) / 3), std::uint8_t((ec.g + 2 * 150) / 3), std::uint8_t((ec.b + 2 * 150) / 3)};
+    Color ec = sel ? opt.selection : (curveLike || wire || hiddenLine || opt.printDisplay) ? lineColor(*o) : opt.edgeColor;
+    if (locked && !sel && !opt.printDisplay) ec = Color{std::uint8_t((ec.r + 2 * 150) / 3), std::uint8_t((ec.g + 2 * 150) / 3), std::uint8_t((ec.b + 2 * 150) / 3)};
     if (ghost && !sel) ec = Color{150, 150, 160};
     setColor(u.edgeColor, ec, 1.0f);
     u.ids[0] = std::uint32_t(slotToId_.size());
+    SlotLine line;
+    line.width = opt.printDisplay ? std::max(1.0f, float(pen * opt.pixelsPerMm)) : 1.0f;
+    setLine(u, *o, line.width, &doc.linetypeOf(*o));
+    line.wide = line.width > 1.25f || u.line[1] > 1.5f || opt.hiddenDashed;
+    lines_.push_back(line);
     std::size_t at = data.size();
     data.resize(at + kObjStride, 0);
     std::memcpy(data.data() + at, &u, sizeof u);
   }
+  const std::size_t objectSlots = slotToId_.size();
+  // Then what clipping planes cut: a filled, hatched face and an outline for each object.
+  if (opt.sections && opt.view.space() == 0) {
+    for (auto& cap : cache_.caps(doc, opt.view)) {
+      auto o = doc.get(cap.object), po = doc.get(cap.plane);
+      if (!o || !shown(*o)) continue;
+      const double pen = penOf(*o);
+      if (opt.printDisplay && pen < 0 && !pick) continue;
+      static const SectionStyle plain;
+      const SectionStyle* st = doc.sectionStyle(*o, po.get());
+      if (!st) st = &plain;
+      auto slotOf = [&](const ObjectUniform& u) {
+        std::size_t at = data.size();
+        data.resize(at + kObjStride, 0);
+        std::memcpy(data.data() + at, &u, sizeof u);
+        slotToId_.push_back(cap.object);
+        return slotToId_.size() - 1;
+      };
+      ObjectUniform u{};
+      Vec3 off = cap.entry->mesh->origin - cam.target;
+      u.offset[0] = float(off.x), u.offset[1] = float(off.y), u.offset[2] = float(off.z);
+      u.ids[0] = std::uint32_t(slotToId_.size() + 1);
+      u.ids[1] = std::uint32_t(cap.planeIndex + 1);
+      const bool sel = doc.selection().count(cap.object) > 0;
+      const Color own = lineColor(*o);
+      auto tint = [&](Color c) {
+        if (opt.printDisplay && opt.grayscale) {
+          std::uint8_t g = std::uint8_t(0.299 * c.r + 0.587 * c.g + 0.114 * c.b);
+          c = Color{g, g, g};
+        }
+        return sel ? Color{std::uint8_t((c.r + opt.selection.r) / 2), std::uint8_t((c.g + opt.selection.g) / 2), std::uint8_t((c.b + opt.selection.b) / 2)} : c;
+      };
+      if (cap.entry->indexCount) {
+        const HatchPattern* hp = st->hatch.empty() ? nullptr : doc.hatch(st->hatch);
+        const bool viewportFill = st->background == SectionStyle::Background::Viewport && !wire;
+        bool fill = st->background == SectionStyle::Background::Color || viewportFill || (hp && hp->solid);
+        Color back = st->backgroundColor.value_or(own);
+        if (st->background != SectionStyle::Background::Color) {
+          back = o->color ? *o->color : look(*o) ? look(*o)->color : own;
+          if (int(back.r) + back.g + back.b < 90) back = Color{205, 205, 200};
+          if (hiddenLine) back = paper;
+        }
+        Color ink = st->hatchColor.value_or(own);
+        if (hp && hp->solid) back = ink;
+        setColor(u.color, tint(back), 1.0f);
+        setColor(u.color2, tint(ink), 1.0f);
+        const Plane& f = cap.frame;
+        auto axis = [&](float out[4], const Vec3& a) {
+          out[0] = float(a.x), out[1] = float(a.y), out[2] = float(a.z), out[3] = float(a.dot(f.origin - cam.target));
+        };
+        axis(u.hatchU, f.xAxis), axis(u.hatchV, f.yAxis);
+        if (hp && !hp->solid) {
+          const double kRad = 3.14159265358979323846 / 180, r = st->hatchAngle * kRad;
+          std::size_t n = std::min<std::size_t>(hp->lines.size(), 6);
+          u.hatchInfo[0] = float(n);
+          for (std::size_t k = 0; k < n; ++k) {
+            const auto& h = hp->lines[k];
+            double a = h.angleDeg * kRad + r;
+            float* q = u.hatch[k * 2];
+            q[0] = float(std::cos(a)), q[1] = float(std::sin(a));
+            q[2] = float(h.baseX * std::cos(r) - h.baseY * std::sin(r)), q[3] = float(h.baseX * std::sin(r) + h.baseY * std::cos(r));
+            q[4] = float(h.offsetX), q[5] = float(h.offsetY);
+            if (h.dashes.size() >= 2) q[6] = float(h.dashes[0]), q[7] = float(h.dashes[1]);
+          }
+        }
+        u.hatchInfo[1] = float(opt.hatchScale * st->hatchScale);
+        u.hatchInfo[2] = opt.printDisplay ? float(std::max(0.5, pen * opt.pixelsPerMm / 2)) : 0.5f;
+        u.hatchInfo[3] = fill ? 0.f : 1.f;
+        if (fill || u.hatchInfo[0] > 0) capSlots_.push_back({cap.entry, slotOf(u), true, false});
+      }
+      if (st->boundary && cap.entry->edgeVertexCount) {
+        ObjectUniform v = u;
+        v.ids[0] = std::uint32_t(slotToId_.size() + 1);
+        std::memset(v.hatchInfo, 0, sizeof v.hatchInfo);
+        Color bc = st->boundaryColor.value_or(shownAsWire(opt) ? own : opt.edgeColor);
+        setColor(v.edgeColor, sel ? opt.selection : tint(bc), 1.0f);
+        double px = (opt.printDisplay ? pen * opt.pixelsPerMm : 1.0) * std::max(0.0, st->boundaryWidthScale);
+        const Linetype* lt = st->boundaryLinetype.empty() ? nullptr : doc.linetype(st->boundaryLinetype);
+        setLine(v, *o, std::max(1.0, px), lt);
+        capSlots_.push_back({cap.entry, slotOf(v), false, true});
+      }
+    }
+  }
   // The ground plane takes the slot after the objects.
   groundSlot_ = slotToId_.size();
+  (void)objectSlots;
   if (groundOn_) {
     ObjectUniform u{};
     Vec3 off = groundBox_.min - cam.target;
@@ -647,7 +884,7 @@ void ViewportRenderer::drawScene(WGPURenderPassEncoder pass, const std::vector<O
       wgpuRenderPassEncoderDrawIndexed(pass, e.indexCount, 1, 0, 0, 0);
     }
   };
-  if (opt.shaded || opt.rendered || pick) {
+  if (opt.shaded || opt.rendered || opt.hiddenLine || pick) {
     bool rend = opt.rendered && !pick && !opt.xray;
     wgpuRenderPassEncoderSetPipeline(pass, pick ? meshPickPipe_ : rend ? meshRenderPipe_ : (opt.xray ? meshXrayPipe_ : meshPipe_));
     drawFaces(false);
@@ -660,16 +897,51 @@ void ViewportRenderer::drawScene(WGPURenderPassEncoder pass, const std::vector<O
       drawFaces(false, true);
     }
   }
+  // Cut faces of clipping planes.
+  if (!capSlots_.empty()) {
+    wgpuRenderPassEncoderSetPipeline(pass, pick ? meshPickPipe_ : capPipe_);
+    for (auto& c : capSlots_)
+      if (c.fill) {
+        bindObject(c.slot);
+        wgpuRenderPassEncoderSetVertexBuffer(pass, 0, c.entry->vertices, 0, WGPU_WHOLE_SIZE);
+        wgpuRenderPassEncoderSetIndexBuffer(pass, c.entry->indices, WGPUIndexFormat_Uint32, 0, WGPU_WHOLE_SIZE);
+        wgpuRenderPassEncoderDrawIndexed(pass, c.entry->indexCount, 1, 0, 0, 0);
+      }
+  }
+  if (!pick) {
+    const bool noEdges = !opt.edges || opt.rendered;
+    if (opt.hiddenLine && opt.hiddenDashed && !opt.rendered)
+      for (std::size_t i = 0; i < order.size(); ++i)
+        if (const auto& e = entries.at(order[i]); e.edgeVertexCount && e.indexCount) drawWide(pass, e, i, true);
+    for (std::size_t i = 0; i < order.size(); ++i) {
+      const auto& e = entries.at(order[i]);
+      if (!e.edgeVertexCount || (noEdges && e.indexCount) || !(i < lines_.size() && lines_[i].wide)) continue;
+      drawWide(pass, e, i, false);
+    }
+    for (auto& c : capSlots_)
+      if (c.outline) drawWide(pass, *c.entry, c.slot, false);
+  }
   wgpuRenderPassEncoderSetPipeline(pass, pick ? edgePickPipe_ : edgePipe_);
   for (std::size_t i = 0; i < order.size(); ++i) {
     const auto& e = entries.at(order[i]);
     if (!e.edgeVertexCount) continue;
+    if (!pick && i < lines_.size() && lines_[i].wide) continue;
     // Surface edges can be hidden; curves are always drawn.
     if (!pick && (!opt.edges || opt.rendered) && e.indexCount) continue;  // Rendered hides surface edges, as Rhino does
     bindObject(i);
     wgpuRenderPassEncoderSetVertexBuffer(pass, 0, e.edges, 0, WGPU_WHOLE_SIZE);
     wgpuRenderPassEncoderDraw(pass, e.edgeVertexCount, 1, 0, 0);
   }
+}
+
+void ViewportRenderer::drawWide(WGPURenderPassEncoder pass, const SceneCache::Entry& e, std::size_t slot, bool hidden) {
+  if (!e.edges || !e.lengths) return;
+  std::uint32_t off = std::uint32_t(slot * kObjStride);
+  wgpuRenderPassEncoderSetPipeline(pass, hidden ? wideHiddenPipe_ : wideEdgePipe_);
+  wgpuRenderPassEncoderSetBindGroup(pass, 1, objectGroup_, 1, &off);
+  wgpuRenderPassEncoderSetVertexBuffer(pass, 0, e.edges, 0, WGPU_WHOLE_SIZE);
+  wgpuRenderPassEncoderSetVertexBuffer(pass, 1, e.lengths, 0, WGPU_WHOLE_SIZE);
+  wgpuRenderPassEncoderDraw(pass, 6, e.edgeVertexCount / 2, 0, 0);
 }
 
 void ViewportRenderer::gridLines(const Camera& cam, const DisplayOptions& opt, std::vector<float>& out) const {
@@ -747,7 +1019,7 @@ void ViewportRenderer::render(const Document& doc, const Camera& cam, const Disp
   }
 
   FrameUniform fu{};
-  auto vp = cam.viewProjection(double(w_) / h_);
+  auto vp = cam.viewProjection(wholeAspect(cam, w_, h_));
   const bool shadows = opt.rendered && opt.shadows && scene.valid();
   if (shadows) {
     // Orthographic view from the sun over the model (target-relative coordinates).
@@ -773,8 +1045,17 @@ void ViewportRenderer::render(const Document& doc, const Camera& cam, const Disp
   Vec3 f = cam.forward();
   fu.viewDir[0] = float(f.x), fu.viewDir[1] = float(f.y), fu.viewDir[2] = float(f.z);
   fu.target[0] = float(cam.target.x), fu.target[1] = float(cam.target.y), fu.target[2] = float(cam.target.z);
-  fillClips(fu, doc, cam);
-  fu.params[1] = opt.rendered ? 1.0f : 0.0f;
+  fillClips(fu, doc, cam, opt.view);
+  fu.screen[0] = float(w_), fu.screen[1] = float(h_);
+  // Lift wide lines off the faces they edge: by about two pixels' depth.
+  if (!cam.perspective()) {
+    double D = std::max(cam.distance, 4 * std::max(cam.sceneRadius, 1e-3)) + 4 * std::max(cam.sceneRadius, 1e-3);
+    fu.screen[2] = float(2 * cam.mmPerPixel(wholeHeight(cam, h_)) / (2 * D));
+  } else {
+    fu.screen[2] = float(2e-6);
+  }
+  pickView_ = opt.view, pickSections_ = opt.sections;
+  fu.params[1] = opt.rendered ? 1.0f : opt.hiddenLine ? 2.0f : 0.0f;
   fu.params[2] = float(opt.analysis);
   fu.params[3] = opt.curvatureRed;
   wgpuQueueWriteBuffer(gpu_.queue(), frameBuf_, 0, &fu, sizeof fu);
@@ -791,12 +1072,13 @@ void ViewportRenderer::render(const Document& doc, const Camera& cam, const Disp
       top.insert(top.end(), {float(q.x), float(q.y), float(q.z), c.r / 255.f, c.g / 255.f, c.b / 255.f, 1.f});
     }
   };
-  double px = cam.mmPerPixel(h_);
+  double px = cam.mmPerPixel(wholeHeight(cam, h_));
   for (auto& [id, e] : cache_.entries()) {
     if (!e.pointCount) continue;
     auto o = doc.get(id);
-    if (!o || !doc.isVisible(*o)) continue;
-    Color c = doc.selection().count(id) ? opt.selection : doc.displayColor(*o);
+    if (!o || !doc.isVisible(*o, opt.view)) continue;
+    if (opt.printDisplay && doc.printWidth(*o, opt.view) < 0) continue;
+    Color c = doc.selection().count(id) ? opt.selection : opt.printDisplay ? doc.printColor(*o, opt.view) : doc.displayColor(*o, opt.view);
     Vec3 r = cam.right() * (4 * px), u = cam.up() * (4 * px);
     for (auto& p : e.mesh->vertices) pushTop(p - r - u, p + r + u, c), pushTop(p - r + u, p + r - u, c);
   }
@@ -845,6 +1127,7 @@ void ViewportRenderer::render(const Document& doc, const Camera& cam, const Disp
   ca.storeOp = msaa_ > 1 ? WGPUStoreOp_Discard : WGPUStoreOp_Store;
   ca.clearValue = {opt.background[0], opt.background[1], opt.background[2], opt.background[3]};
   if (opt.rendered) ca.clearValue = {0.80, 0.84, 0.88, 1.0};  // soft sky
+  if (opt.transparent) ca.clearValue = {opt.background[0], opt.background[1], opt.background[2], 0};
   WGPURenderPassDepthStencilAttachment da = WGPU_RENDER_PASS_DEPTH_STENCIL_ATTACHMENT_INIT;
   da.view = depthView_;
   da.depthLoadOp = WGPULoadOp_Clear;
@@ -1028,14 +1311,15 @@ void ViewportRenderer::renderIds(const Document& doc, const Camera& cam) {
   if (!meshPickPipe_) createPipelines();
   cache_.sync(doc);
   FrameUniform fu{};
-  auto vp = cam.viewProjection(double(w_) / h_);
+  auto vp = cam.viewProjection(wholeAspect(cam, w_, h_));
   std::memcpy(fu.viewProj, vp.data(), sizeof fu.viewProj);
-  fillClips(fu, doc, cam);
+  fillClips(fu, doc, cam, pickView_);
   wgpuQueueWriteBuffer(gpu_.queue(), frameBuf_, 0, &fu, sizeof fu);
   std::vector<ObjectId> order;
   DisplayOptions opt;
   opt.showHidden = lastShowHidden_;
-  writeObjectUniforms(doc, cam, opt, order);
+  opt.view = pickView_, opt.sections = pickSections_;
+  writeObjectUniforms(doc, cam, opt, order, true);
   WGPUCommandEncoder enc = wgpuDeviceCreateCommandEncoder(gpu_.device(), nullptr);
   WGPURenderPassColorAttachment ca = WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT;
   ca.view = idsView_;

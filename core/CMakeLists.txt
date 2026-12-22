@@ -5,6 +5,14 @@
 add_library(akriti_core
   src/types.cpp
   src/document.cpp
+  src/plotting.cpp
+  src/layers.cpp
+  src/layer_commands.cpp
+  src/plot_json.cpp
+  src/sections.cpp
+  src/layouts.cpp
+  src/layout_commands.cpp
+  src/pdf_writer.cpp
   src/naming.cpp
   src/geometry.cpp
   src/drafting.cpp
@@ -29,6 +37,7 @@ add_library(akriti_core
   src/builtin_commands.cpp
   src/io.cpp
   src/io_3dm.cpp
+  src/io_3dm_plot.cpp
   src/version.cpp
   src/graph.cpp
   src/builtin_nodes.cpp

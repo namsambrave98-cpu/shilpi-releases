@@ -3,6 +3,7 @@
 // MakeUniform, ConvertToBeziers, OffsetMultiple) and flat curve booleans
 // (PlanarUnion, PlanarDifference, PlanarIntersection).
 #include <akriti/commands.hpp>
+#include <akriti/layers.hpp>
 #include <akriti/modelling.hpp>
 
 #include "command_helpers.hpp"
@@ -139,6 +140,7 @@ void registerCleanupCommands(CommandRegistry& r) {
               Object o = *c.doc().get(id);
               o.layer = src->layer;
               o.color = src->color;
+              o.plot = src->plot;
               if (src->drafting) {
                 DraftingComponent d = o.drafting.value_or(DraftingComponent{});
                 d.linetype = src->drafting->linetype;
@@ -191,28 +193,17 @@ void registerCleanupCommands(CommandRegistry& r) {
             c.doc().setCurrentLayer(l);
             c.resultMessage = "Current layer: " + c.doc().layer(l)->name;
           }});
-  auto showLayers = [](CommandContext& c, LayerId only, bool onlyOn) {
-    for (auto& l : c.doc().state().layers) {
-      Layer x = l;
-      x.visible = onlyOn ? (l.id == only) : (l.id == only ? false : l.visible);
-      if (x.id == c.doc().state().currentLayer && !x.visible) continue;  // the current layer stays on
-      if (!(x == l)) c.doc().setLayer(x);
-    }
-  };
   add(r, {"OneLayerOn", {}, "Show only one layer and hide every other", "General", Persona::All, {text("Layer name")},
-          [showLayers](CommandContext& c) {
+          [](CommandContext& c) {
             auto* l = c.doc().layerByName(c.text(0));
             if (!l) throw GeometryError("there is no layer called " + c.text(0));
-            LayerId id = l->id;
-            c.doc().setCurrentLayer(id);
-            showLayers(c, id, true);
+            layers::oneLayerOn(c.doc(), l->id);
           }});
   add(r, {"OneLayerOff", {}, "Hide one layer", "General", Persona::All, {text("Layer name")},
-          [showLayers](CommandContext& c) {
+          [](CommandContext& c) {
             auto* l = c.doc().layerByName(c.text(0));
             if (!l) throw GeometryError("there is no layer called " + c.text(0));
-            if (l->id == c.doc().state().currentLayer) throw GeometryError("the current layer cannot be hidden");
-            showLayers(c, l->id, false);
+            layers::setVisible(c.doc(), {l->id}, false);
           }});
   add(r, {"DupLayer", {}, "Make a copy of a layer, with or without its objects", "General", Persona::All,
           {text("Layer to copy"), text("Name of the copy"), choice("Copy its objects", {"No", "Yes"}, "No")},

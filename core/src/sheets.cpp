@@ -62,10 +62,10 @@ std::vector<ObjectPtr> viewObjects(const Document& doc, const std::vector<Object
   std::vector<ObjectPtr> out;
   if (ids.empty()) {
     for (auto& [id, o] : doc.state().objects)
-      if (doc.isVisible(*o)) out.push_back(o);
+      if (doc.isVisible(*o, {})) out.push_back(o);
   } else {
     for (auto id : ids)
-      if (auto o = doc.get(id); o && doc.isVisible(*o)) out.push_back(o);
+      if (auto o = doc.get(id); o && doc.isVisible(*o, {})) out.push_back(o);
   }
   return out;
 }

@@ -19,8 +19,9 @@ bool isClippingPlane(const Object& o);
 bool isEnabled(const Object& o);
 // The plane of a clipping-plane object: its centre and the normal its corners turn about.
 ClipPlane planeOf(const Object& o);
-// Every enabled, visible clipping plane in the document (at most `limit`).
-std::vector<ClipPlane> active(const Document& doc, std::size_t limit = 4);
+// Every enabled, visible clipping plane in the document (at most `limit`), or those that cut
+// a detail when `view` is one. A layout's page itself is never cut.
+std::vector<ClipPlane> active(const Document& doc, std::size_t limit = 4, const ViewContext& view = {});
 // Is a point clipped away by any of these planes?
 bool clipped(const std::vector<ClipPlane>& planes, const Vec3& p);
 

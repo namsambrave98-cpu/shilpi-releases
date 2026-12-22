@@ -3,6 +3,7 @@
 #include <akriti/history.hpp>
 
 #include "file_dialog.hpp"
+#include "layers_panel.hpp"
 
 #include <akriti/geometry.hpp>
 #include <akriti/materials.hpp>
@@ -162,6 +163,7 @@ App::App(render::Gpu& gpu, GLFWwindow* window)
     views_[i].cam.kind = render::viewFromName(names[i]);
     views_[i].vr = std::make_unique<render::ViewportRenderer>(gpu_, cache_);
   }
+  layersUi_ = std::make_unique<LayersPanel>(doc_, [this](const std::string& m) { print(m); });
   draft_ = std::make_unique<DraftUi>(gpu_, DraftUi::Host{[this] { setPersona(Persona::Model); }, [this] { setPersona(Persona::Bim); }, [this] { quit_ = true; },
                                                          [this](const std::string& p) { setPersona(Persona::Model); openFile(p); }});
   loadPrefs();
@@ -246,7 +248,7 @@ void App::startCommand(const std::string& name) {
   if (session_.status() == CommandSession::Status::Collecting) session_.cancel();
   print("Command: " + name);
   history_.push_back(name);
-  if (pointsCommand(name) || displayModeCommand(name) || viewCommand(name)) return;
+  if (pointsCommand(name) || displayModeCommand(name) || viewCommand(name) || layoutCommand(name)) return;
   applyCPlaneChange();
   session_.cplane = views_[activeView_].cam.cplane();
   session_.start(name);
@@ -262,7 +264,7 @@ void App::runCommandLine(const std::string& line) {
     session_.feedText(line);
   } else {
     print("Command: " + line);
-    if (pointsCommand(line) || displayModeCommand(line) || viewCommand(line)) return;
+    if (pointsCommand(line) || displayModeCommand(line) || viewCommand(line) || layoutCommand(line)) return;
     applyCPlaneChange();
     session_.cplane = views_[activeView_].cam.cplane();
     session_.start(line);
@@ -464,6 +466,7 @@ void App::frame() {
   commandArea({origin.x, bottom}, {full.x, cmdH});
   statusBar({origin.x, bottom + cmdH}, {full.x, statusH});
   radialMenu();
+  layersUi_->windows();
   if (showAbout_) aboutWindow();
 }
 
@@ -503,6 +506,8 @@ void App::menuBar() {
     ImGui::MenuItem("Edges", nullptr, &o.edges);
     ImGui::MenuItem("X-ray", nullptr, &o.xray);
     ImGui::MenuItem("Grid", "F7", &o.grid);
+    if (ImGui::MenuItem("Print display (print colours and widths)", nullptr, printDisplay_)) runCommandLine("PrintDisplay");
+    if (ImGui::MenuItem("Linetypes", nullptr, linetypeDisplay_)) runCommandLine("LinetypeDisplay");
     if (ImGui::MenuItem("Gumball", nullptr, &gumballOn_)) savePrefs();
     if (ImGui::BeginMenu("Gumball alignment")) {
       if (ImGui::MenuItem("Construction plane", nullptr, gumballAlign_ == GumballAlign::CPlane))
@@ -658,52 +663,8 @@ void App::sidePanel(const ImVec2& pos, const ImVec2& size) {
 }
 
 void App::layersPanel() {
-  const auto& layers = doc_.state().layers;
-  if (ImGui::BeginTable("layers", 4, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingFixedFit)) {
-    ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed);
-    ImGui::TableSetupColumn("Layer", ImGuiTableColumnFlags_WidthStretch);
-    ImGui::TableSetupColumn("On");
-    ImGui::TableSetupColumn("Lock");
-    ImGui::TableHeadersRow();
-    for (auto l : layers) {
-      ImGui::PushID(int(l.id));
-      ImGui::TableNextRow();
-      ImGui::TableNextColumn();
-      float c[3] = {l.color.r / 255.f, l.color.g / 255.f, l.color.b / 255.f};
-      if (ImGui::ColorEdit3("##c", c, ImGuiColorEditFlags_NoInputs | ImGuiColorEditFlags_NoLabel)) {
-        l.color = Color{std::uint8_t(c[0] * 255), std::uint8_t(c[1] * 255), std::uint8_t(c[2] * 255), 255};
-        doc_.setLayer(l);
-      }
-      ImGui::TableNextColumn();
-      bool current = doc_.state().currentLayer == l.id;
-      if (ImGui::Selectable(l.name.c_str(), current)) doc_.setCurrentLayer(l.id);
-      ImGui::TableNextColumn();
-      if (ImGui::Checkbox("##v", &l.visible)) doc_.setLayer(l);
-      ImGui::TableNextColumn();
-      if (ImGui::Checkbox("##l", &l.locked)) doc_.setLayer(l);
-      ImGui::PopID();
-    }
-    ImGui::EndTable();
-  }
-  static std::string newName;
-  ImGui::SetNextItemWidth(-60);
-  ImGui::InputTextWithHint("##newlayer", "New layer name", &newName);
-  ImGui::SameLine();
-  if (ImGui::Button("Add") && !newName.empty()) {
-    doc_.setCurrentLayer(doc_.addLayer(newName));
-    newName.clear();
-  }
-  if (!doc_.selection().empty()) {
-    ImGui::Separator();
-    if (ImGui::Button("Move selected to current layer", {-1, 0})) {
-      Transaction tx(doc_, "Change layer");
-      for (auto id : doc_.selection()) {
-        Object o = *doc_.get(id);
-        o.layer = doc_.state().currentLayer;
-        doc_.replace(id, o);
-      }
-    }
-  }
+  if (layersUi_->floating()) ImGui::TextDisabled("The layers are in a window of their own.");
+  else layersUi_->draw();
 }
 
 void App::propertiesPanel() {
@@ -733,6 +694,7 @@ void App::propertiesPanel() {
       else if (g != shared) same = false;
     }
     if (same && !shared.empty()) ImGui::Text("Group: %s", shared.c_str());
+    layersUi_->objectProperties();
     return;
   }
   ObjectId id = *sel.begin();
@@ -753,9 +715,9 @@ void App::propertiesPanel() {
   }
   // Layer
   const Layer* l = doc_.layer(o->layer);
-  if (ImGui::BeginCombo("Layer", l ? l->name.c_str() : "?")) {
+  if (ImGui::BeginCombo("Layer", l ? doc_.layerPath(l->id).c_str() : "?")) {
     for (auto& ly : doc_.state().layers)
-      if (ImGui::Selectable(ly.name.c_str(), ly.id == o->layer)) {
+      if (ImGui::Selectable((doc_.layerPath(ly.id) + "##" + std::to_string(ly.id)).c_str(), ly.id == o->layer)) {
         Object m = *o;
         m.layer = ly.id;
         doc_.replace(id, m);
@@ -826,6 +788,7 @@ void App::propertiesPanel() {
       }
     }
   }
+  layersUi_->objectProperties();
   ImGui::SeparatorText("Size");
   auto b = geom::boundingBox(o->shape, true);
   ImGui::Text("Box: %.3f × %.3f × %.3f mm", b.size().x, b.size().y, b.size().z);
@@ -1131,9 +1094,9 @@ void App::statusBar(const ImVec2& pos, const ImVec2& size) {
   if (prefsChanged) savePrefs();
   ImGui::TextDisabled("|");
   ImGui::SameLine();
-  ImGui::Text("%s  |  layer %s  |  %s", unitName(doc_.state().units),
-              doc_.layer(doc_.state().currentLayer) ? doc_.layer(doc_.state().currentLayer)->name.c_str() : "?",
-              doc_.summary().c_str());
+  layersUi_->statusPane();
+  ImGui::SameLine();
+  ImGui::Text("|  %s  |  %s", unitName(doc_.state().units), doc_.summary().c_str());
   ImGui::SameLine(ImGui::GetWindowWidth() - 330);
   ImGui::TextDisabled("%s %s | %llu tris | %.0f fps", gpu_.info().backend.c_str(), gpu_.info().type.c_str(),
                       (unsigned long long)cache_.triangleCount(), fps_);
@@ -1365,6 +1328,7 @@ void App::viewport(ViewPanel& v, int index) {
   for (auto& l : curvatureOverlay()) overlay.push_back(l);
   for (auto& l : directionOverlay(v)) overlay.push_back(l);
   v.opt.showHidden = showHiddenNow();
+  applyPrintDisplay(v.opt);
   v.vr->render(doc_, v.cam, v.opt, overlay);
   ImDrawList* dl = ImGui::GetWindowDrawList();
   dl->AddImage(ImTextureRef(ImTextureID(v.vr->colorView())), p0, {p0.x + avail.x, p0.y + avail.y}, {0, 0},

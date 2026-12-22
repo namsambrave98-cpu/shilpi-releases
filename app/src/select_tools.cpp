@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <set>
 
 namespace ak::app {
@@ -194,6 +195,9 @@ void App::loadPrefs() {
   b("filter.edges", selFilter_.edges);
   b("filter.faces", selFilter_.faces);
   b("gumball.on", gumballOn_);
+  b("view.printdisplay", printDisplay_);
+  b("view.linetypes", linetypeDisplay_);
+  if (auto it = s.find("view.printthickness"); it != s.end() && std::atof(it->second.c_str()) > 0) printThickness_ = float(std::atof(it->second.c_str()));
   if (auto it = s.find("gumball.align"); it != s.end())
     gumballAlign_ = it->second == "World" ? GumballAlign::World : GumballAlign::CPlane;
 }
@@ -219,6 +223,9 @@ void App::savePrefs() const {
   b("filter.edges", selFilter_.edges);
   b("filter.faces", selFilter_.faces);
   b("gumball.on", gumballOn_);
+  b("view.printdisplay", printDisplay_);
+  b("view.linetypes", linetypeDisplay_);
+  s["view.printthickness"] = std::to_string(printThickness_);
   s["gumball.align"] = gumballAlign_ == GumballAlign::World ? "World" : "CPlane";
   saveModelSettings(s);
 }

@@ -38,11 +38,18 @@ ClipPlane planeOf(const Object& o) {
   return c;
 }
 
-std::vector<ClipPlane> active(const Document& doc, std::size_t limit) {
+std::vector<ClipPlane> active(const Document& doc, std::size_t limit, const ViewContext& view) {
   std::vector<ClipPlane> out;
+  if (view.space() != 0) return out;
+  if (view.detail)
+    if (auto d = doc.get(view.detail); d && d->detail && d->detail->clipping) {
+      for (auto id : *d->detail->clipping)
+        if (auto o = doc.get(id); o && isClippingPlane(*o) && out.size() < limit) out.push_back(planeOf(*o));
+      return out;
+    }
   for (auto& [id, o] : doc.state().objects) {
     if (out.size() >= limit) break;
-    if (isClippingPlane(*o) && isEnabled(*o) && doc.isVisible(*o)) out.push_back(planeOf(*o));
+    if (isClippingPlane(*o) && isEnabled(*o) && doc.isVisible(*o, {})) out.push_back(planeOf(*o));
   }
   return out;
 }
