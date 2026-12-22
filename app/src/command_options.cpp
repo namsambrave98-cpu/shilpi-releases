@@ -87,44 +87,94 @@ std::string shown(const OptionSpec& o) {
 }
 }  // namespace
 
+// The prompt without the list of choices: those are buttons beside it.
+std::string App::promptText() const {
+  std::string p = session_.prompt();
+  auto* in = session_.currentInput();
+  if (!in || in->kind != InputKind::Choice || in->choices.empty()) return p;
+  std::string list = " (";
+  for (std::size_t i = 0; i < in->choices.size(); ++i) list += (i ? "/" : "") + in->choices[i];
+  if (auto at = p.find(list + ")"); at != std::string::npos) p.erase(at, list.size() + 1);
+  return p;
+}
+
 bool App::optionRow() {
   if (asking_ || session_.status() != CommandSession::Status::Collecting) return false;
   auto* in = session_.currentInput();
-  if (!in || in->options.empty() || in->window) return false;  // a window shows them instead
-  bool used = false;
-  std::string press;
+  if (!in) return false;
+  struct Item {
+    std::string label;
+    bool lit;
+    const OptionSpec* option;  // null for a choice
+  };
+  std::vector<Item> items;
+  const auto options = session_.options();
+  if (!in->window)  // otherwise a window shows them
+    for (auto& o : options) items.push_back({shown(o), o.kind == OptionSpec::Toggle && o.value == o.values.back(), &o});
+  if (in->kind == InputKind::Choice && !in->window)
+    for (auto& ch : in->choices) items.push_back({ch, ch == in->defaultValue, nullptr});
+  if (items.empty()) return false;
+
+  std::string press, choose;
   std::pair<std::string, std::string> set;
-  for (auto& o : session_.options()) {
-    ImGui::PushID(o.name.c_str());
-    const bool on = o.kind == OptionSpec::Toggle && o.value == o.values.back();
-    if (on) ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
-    // Keep room for typing: options that don't fit go into a "more" list.
-    const bool clicked = ImGui::SmallButton(shown(o).c_str());
-    if (on) ImGui::PopStyleColor();
+  auto values = [&](const OptionSpec& o) {
+    for (auto& v : o.values)
+      if (ImGui::MenuItem(v.c_str(), nullptr, v == o.value)) set = {o.name, v};
+  };
+  // Keep room for typing: what doesn't fit goes under "More".
+  const float gap = ImGui::GetStyle().ItemSpacing.x, pad = 2 * ImGui::GetStyle().FramePadding.x;
+  float room = ImGui::GetContentRegionAvail().x - 260 * uiPx();
+  std::size_t n = 0;
+  for (; n < items.size(); ++n) {
+    auto& it = items[n];
+    float w = ImGui::CalcTextSize(it.label.c_str()).x + pad + gap;
+    if (w > room) break;
+    room -= w;
+    ImGui::PushID(int(n));
+    if (it.lit) ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
+    const bool clicked = ImGui::SmallButton(it.label.c_str());
+    if (it.lit) ImGui::PopStyleColor();
     if (clicked) {
-      if (o.kind == OptionSpec::List) ImGui::OpenPopup("values");
-      else press = o.name;
+      if (!it.option) choose = it.label;
+      else if (it.option->kind == OptionSpec::List) ImGui::OpenPopup("values");
+      else press = it.option->name;
     }
-    if (ImGui::BeginPopup("values")) {
-      for (auto& v : o.values)
-        if (ImGui::MenuItem(v.c_str(), nullptr, v == o.value)) set = {o.name, v};
+    if (it.option && ImGui::BeginPopup("values")) {
+      values(*it.option);
       ImGui::EndPopup();
     }
     ImGui::PopID();
     ImGui::SameLine();
-    if (ImGui::GetContentRegionAvail().x < 220 * uiPx()) break;
   }
-  if (!press.empty()) {
-    print(session_.prompt() + ": " + press);
-    session_.pressOption(press);
-    used = true;
-  } else if (!set.first.empty()) {
-    print(session_.prompt() + ": " + set.first + "=" + set.second);
-    session_.setOption(set.first, set.second);
-    used = true;
+  if (n < items.size()) {
+    if (ImGui::SmallButton("More...")) ImGui::OpenPopup("more options");
+    if (ImGui::BeginPopup("more options")) {
+      for (; n < items.size(); ++n) {
+        auto& it = items[n];
+        if (!it.option) {
+          if (ImGui::MenuItem(it.label.c_str(), nullptr, it.lit)) choose = it.label;
+        } else if (it.option->kind == OptionSpec::List) {
+          if (ImGui::BeginMenu(it.label.c_str())) {
+            values(*it.option);
+            ImGui::EndMenu();
+          }
+        } else if (ImGui::MenuItem(it.label.c_str())) {
+          press = it.option->name;
+        }
+      }
+      ImGui::EndPopup();
+    }
+    ImGui::SameLine();
   }
-  if (used && !session_.currentInput() && session_.status() == CommandSession::Status::Collecting) session_.feedText("enter");
-  return used;
+  if (!choose.empty()) {
+    runCommandLine(choose);
+    return true;
+  }
+  if (press.empty() && set.first.empty()) return false;
+  print(promptText() + ": " + (press.empty() ? set.first + "=" + set.second : press));
+  if (!press.empty()) session_.pressOption(press);
+  else session_.setOption(set.first, set.second);
+  return true;
 }
 
 // One option in the window. True when its value changed.
@@ -286,6 +336,9 @@ void App::drawPreviewLabel(const ViewPanel& v, ImDrawList* dl) const {
   const float u = uiPx();
   ImVec2 m = ImGui::GetIO().MousePos, ts = ImGui::CalcTextSize(previewNow_.label.c_str());
   ImVec2 at{m.x + 16 * u, m.y + 18 * u};
+  const ImVec2 lim = dl->GetClipRectMax();  // keep the figure inside the view
+  if (at.x + ts.x + 6 * u > lim.x) at.x = m.x - ts.x - 16 * u;
+  if (at.y + ts.y + 4 * u > lim.y) at.y = m.y - ts.y - 18 * u;
   dl->AddRectFilled({at.x - 4 * u, at.y - 2 * u}, {at.x + ts.x + 4 * u, at.y + ts.y + 2 * u}, IM_COL32(255, 255, 255, 225), 3 * u);
   dl->AddText(at, IM_COL32(20, 20, 20, 255), previewNow_.label.c_str());
 }

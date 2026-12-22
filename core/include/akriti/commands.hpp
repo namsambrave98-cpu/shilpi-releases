@@ -127,6 +127,7 @@ class Answers {
   double number(const std::string& key, double otherwise) const { return isNumber(key) ? number(key) : otherwise; }
   std::string text(const std::string& key) const;
   std::vector<ObjectId> objects(const std::string& key) const;
+  ObjectId object(const std::string& key) const;  // the first; throws when there is none yet
   // Options: the current value, "" when the option does not exist. An action is on once it was used.
   std::string opt(const std::string& name) const;
   bool on(const std::string& name) const { auto v = opt(name); return v == "Yes" || v == "On"; }

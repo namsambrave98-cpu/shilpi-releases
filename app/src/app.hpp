@@ -192,7 +192,8 @@ class App {
   void addMoved(std::vector<render::OverlayLine>& out, const std::vector<ObjectId>& ids,
                 const std::function<Vec3(const Vec3&)>& map, Color c) const;
   // command_options.cpp: options at a prompt, their window, and live previews
-  bool optionRow();                        // true when an option was clicked
+  bool optionRow();
+  std::string promptText() const;                        // true when an option was clicked
   void optionWindow();
   bool optionWidget(const OptionSpec& o, float width);
   std::vector<render::OverlayLine> commandPreview() const;

@@ -242,6 +242,11 @@ std::vector<ObjectId> Answers::objects(const std::string& key) const {
     if (auto* o = std::get_if<std::vector<ObjectId>>(v)) return *o;
   return {};
 }
+ObjectId Answers::object(const std::string& key) const {
+  auto o = objects(key);
+  if (o.empty()) throw GeometryError("missing object");
+  return o.front();
+}
 std::string Answers::opt(const std::string& name) const {
   auto it = options_.find(name);
   return it == options_.end() ? std::string() : it->second;

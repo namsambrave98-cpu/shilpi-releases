@@ -316,7 +316,7 @@ void registerArrayCommands(CommandRegistry& r) {
   InputSpec path = obj1("Select path curve", isCurve);
   path.acceptEdges = true;
   auto alongCurve = [](const Answers& a) {
-    auto crv = shapeOfRef(a.doc, a.objects("path").front());
+    auto crv = shapeOfRef(a.doc, a.object("path"));
     const double L = curveLength(crv);
     const bool closed = drafting::isClosed(crv);
     std::vector<double> at;
@@ -383,7 +383,7 @@ void registerArrayCommands(CommandRegistry& r) {
              }
              if (a.has("accept")) return std::nullopt;
              std::vector<Opt> o{method};
-             double L = curveLength(shapeOfRef(a.doc, a.objects("path").front()));
+             double L = curveLength(shapeOfRef(a.doc, a.object("path")));
              if (a.opt("Method") == "Distance") o.push_back(Opt::number("Distance", fmt(a.number("d", L / std::max(1.0, a.number("n", 5) - 1)), 6), false));
              else o.push_back(Opt::number("Items", fmt(a.number("n", 5)), false));
              o.push_back(way), o.push_back(other), o.push_back(show);
@@ -405,7 +405,7 @@ void registerArrayCommands(CommandRegistry& r) {
              if (a.has("n") || a.has("d") || a.has("at")) return std::nullopt;
              if (m == "Points") {
                auto s = keyed(pts("Points along the curve", 1), "at", {method});
-               s.onShape = shapeOfRef(a.doc, a.objects("path").front());
+               s.onShape = shapeOfRef(a.doc, a.object("path"));
                s.rubberBand = false;
                return s;
              }
@@ -413,7 +413,7 @@ void registerArrayCommands(CommandRegistry& r) {
              return keyed(count("Number of items", "5"), "n", {method});
            },
            [](const Answers& a) {
-             auto crv = shapeOfRef(a.doc, a.objects("path").front()), srf = shapeOfRef(a.doc, a.objects("srf").front());
+             auto crv = shapeOfRef(a.doc, a.object("path")), srf = shapeOfRef(a.doc, a.object("srf"));
              std::vector<Vec3> at;
              if (a.has("at")) at = a.points("at");
              else if (a.has("d")) at = mdl::divideLength(crv, a.number("d"));

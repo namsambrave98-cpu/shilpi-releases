@@ -266,7 +266,7 @@ void registerTransformCommands(CommandRegistry& r) {
             s.acceptEdges = s.acceptFaces = true;
             return keyed(s, "target");
           }
-          auto shape = shapeOfRef(a.doc, a.objects("target").front());
+          auto shape = shapeOfRef(a.doc, a.object("target"));
           if (!a.has("base")) {
             auto s = keyed(pt("Point on it to move from"), "base");
             s.onShape = shape;
@@ -373,7 +373,7 @@ void registerTransformCommands(CommandRegistry& r) {
     if (a.on("UseLastAxis") && gLastAxis) return {a.has("axis1") ? a.point("axis1") : gLastAxis->first, gLastAxis->second};
     if (a.has("srf")) {
       Vec3 p = a.point("axis1");
-      return {p, srf::frameAt(shapeOfRef(a.doc, a.objects("srf").front()), p).normal};
+      return {p, srf::frameAt(shapeOfRef(a.doc, a.object("srf")), p).normal};
     }
     Vec3 d = a.point("axis2") - a.point("axis1");
     if (d.length() < 1e-9) throw GeometryError("the axis needs two different points");
@@ -395,7 +395,7 @@ void registerTransformCommands(CommandRegistry& r) {
           if (!a.has("srf")) return keyed(surfaceInput("Surface to take the axis from"), "srf");
           if (!a.has("axis1")) {
             auto s = keyed(pt("Point on the surface"), "axis1");
-            s.onShape = shapeOfRef(a.doc, a.objects("srf").front());
+            s.onShape = shapeOfRef(a.doc, a.object("srf"));
             return s;
           }
         } else if (!last) {
@@ -616,7 +616,7 @@ void registerTransformCommands(CommandRegistry& r) {
     if (a.on("YAxis")) return Map::mirror(c.origin, c.xAxis);
     if (a.on("ZAxis")) return Map::mirror(c.origin, c.normal());
     if (a.has("plane")) {
-      auto p = drafting::planeOf(shapeOfRef(a.doc, a.objects("plane").front()), a.cplane);
+      auto p = drafting::planeOf(shapeOfRef(a.doc, a.object("plane")), a.cplane);
       if (!p) throw GeometryError("the mirror object must be flat");
       return Map::mirror(p->origin, p->normal());
     }
@@ -757,7 +757,7 @@ void registerTransformCommands(CommandRegistry& r) {
         if (a.on("OnCurve") && !a.has("crv")) return keyed(curveInput("Curve the objects are on"), "crv");
         if (!a.has("base")) {
           auto s = keyed(pt("Base point"), "base", {Opt::action("OnCurve"), xf::copyOption()});
-          if (a.on("OnCurve")) s.onShape = shapeOfRef(a.doc, a.objects("crv").front()), s.options = {xf::copyOption()};
+          if (a.on("OnCurve")) s.onShape = shapeOfRef(a.doc, a.object("crv")), s.options = {xf::copyOption()};
           return s;
         }
         if (!a.has("crv")) return keyed(curveInput("Curve to orient on"), "crv");
@@ -766,12 +766,12 @@ void registerTransformCommands(CommandRegistry& r) {
         if (!a.on("OnCurve")) o.push_back(Opt::toggle("Perpendicular", false)), o.push_back(Opt::toggle("XFlip", false)), o.push_back(Opt::toggle("YFlip", false));
         o.push_back(Opt::number("Rotate", "0", false));
         auto s = keyed(a.on("Copy") ? pts("Points on the curve", 1) : pt("Point on the curve"), "to", o);
-        s.onShape = shapeOfRef(a.doc, a.objects("crv").front());
+        s.onShape = shapeOfRef(a.doc, a.object("crv"));
         s.rubberBand = false;
         return s;
       },
       [](const Answers& a) {
-        auto crv = shapeOfRef(a.doc, a.objects("crv").front());
+        auto crv = shapeOfRef(a.doc, a.object("crv"));
         const Plane& cp = a.startCPlane;
         Vec3 b = a.point("base"), up = cp.normal();
         std::vector<Placement> out;
@@ -813,12 +813,12 @@ void registerTransformCommands(CommandRegistry& r) {
       if (a.has("to")) return std::nullopt;
       auto s = keyed(a.on("Copy") || a.opt("Copy").empty() ? at : pt("Point on the edge"), "to",
                      {xf::copyOption(true), Opt::toggle("FlipSurface", false), Opt::toggle("ReverseCurve", false)});
-      s.onShape = shapeOfRef(a.doc, a.objects("edge").front());
+      s.onShape = shapeOfRef(a.doc, a.object("edge"));
       s.rubberBand = false;
       return s;
     };
     auto where = [](const Answers& a) {
-      ObjectId ref = a.objects("edge").front();
+      ObjectId ref = a.object("edge");
       if (!isEdgeRef(ref)) throw GeometryError("pick an edge of a surface");
       auto whole = a.doc.get(refObject(ref))->shape;
       auto edgeShape = shapeOfRef(a.doc, ref);
@@ -827,10 +827,10 @@ void registerTransformCommands(CommandRegistry& r) {
       if (!faces.Contains(edgeShape) || faces.FindFromKey(edgeShape).IsEmpty()) throw GeometryError("that edge has no surface beside it");
       TopoDS_Shape face = faces.FindFromKey(edgeShape).First();
       Vec3 s0, s1, t0, t1;
-      mdl::curveEnds(a.doc.get(refObject(a.objects("obj").front()))->shape, s0, s1, t0, t1);
+      mdl::curveEnds(a.doc.get(refObject(a.object("obj")))->shape, s0, s1, t0, t1);
       const bool rev = a.on("ReverseCurve");
       Vec3 start = rev ? s1 : s0, dir = rev ? -t1 : t0;
-      auto pl = drafting::planeOf(a.doc.get(refObject(a.objects("obj").front()))->shape, a.cplane);
+      auto pl = drafting::planeOf(a.doc.get(refObject(a.object("obj")))->shape, a.cplane);
       Vec3 side = sideways(dir, pl ? pl->normal() : a.cplane.normal());
       std::vector<Placement> out;
       for (auto& p : a.points("to")) {
@@ -860,7 +860,7 @@ void registerTransformCommands(CommandRegistry& r) {
     if (a.on("OnSurface") && !a.has("srf")) return keyed(surfaceInput("Surface the objects are on"), "srf");
     if (!a.has("base")) {
       auto s = keyed(pt("Base point"), "base", {Opt::action("OnSurface")});
-      if (a.has("srf")) s.onShape = shapeOfRef(a.doc, a.objects("srf").front()), s.options.clear();
+      if (a.has("srf")) s.onShape = shapeOfRef(a.doc, a.object("srf")), s.options.clear();
       return s;
     }
     if (!a.has("ref")) return opt(keyed(pt("Reference point for direction (Enter: construction plane x)"), "ref"));
@@ -872,7 +872,7 @@ void registerTransformCommands(CommandRegistry& r) {
     else o.push_back(Opt::number("ScaleBy", "1", false));
     if (a.opt("Rigid") == "No") o.push_back(Opt::toggle("ConstrainNormal", false));
     auto s = keyed(a.on("Copy") || a.opt("Copy").empty() ? pts("Points on the surface", 1) : pt("Point on the surface"), "to", o);
-    s.onShape = shapeOfRef(a.doc, a.objects("srf").front());
+    s.onShape = shapeOfRef(a.doc, a.object("srf"));
     s.rubberBand = false;
     return s;
   };
@@ -884,7 +884,7 @@ void registerTransformCommands(CommandRegistry& r) {
     SrfFrames f;
     f.o = a.point("base");
     f.z = a.startCPlane.normal();
-    if (a.on("OnSurface")) f.z = srf::frameAt(shapeOfRef(a.doc, a.objects("srf").front()), f.o).normal;
+    if (a.on("OnSurface")) f.z = srf::frameAt(shapeOfRef(a.doc, a.object("srf")), f.o).normal;
     Vec3 x = a.isPoint("ref") ? a.point("ref") - f.o : a.startCPlane.xAxis;
     f.x = sideways(f.z, x);
     f.y = f.z.cross(f.x);
@@ -895,7 +895,7 @@ void registerTransformCommands(CommandRegistry& r) {
   };
   auto srfPlacement = [srfFrames](const Answers& a, const Vec3& p) {
     auto f = srfFrames(a);
-    auto g = srf::frameAt(shapeOfRef(a.doc, a.objects("srf").front()), p);
+    auto g = srf::frameAt(shapeOfRef(a.doc, a.object("srf")), p);
     Vec3 n = a.on("ConstrainNormal") && a.opt("Rigid") == "No" ? a.cplane.normal() : g.normal;
     if (a.on("Flip")) n = -n;
     Vec3 x = sideways(n, g.xAxis), y = n.cross(x);
@@ -923,7 +923,7 @@ void registerTransformCommands(CommandRegistry& r) {
         return;
       }
       auto f = srfFrames(a);
-      auto s = shapeOfRef(a.doc, a.objects("srf").front());
+      auto s = shapeOfRef(a.doc, a.object("srf"));
       for (auto& p : to)
         warpObjects(c, a.objects("obj"), wrapOnSurface(s, p, f.o, f.x, f.y, f.z, f.turn, f.size, a.on("Flip")), a.on("Copy"), "orientsrf");
     };
@@ -936,7 +936,7 @@ void registerTransformCommands(CommandRegistry& r) {
         return xf::show(c, out, a.objects("obj"), at);
       }
       auto f = srfFrames(a);
-      auto s = shapeOfRef(a.doc, a.objects("srf").front());
+      auto s = shapeOfRef(a.doc, a.object("srf"));
       for (auto& p : a.points("to")) {
         auto w = wrapOnSurface(s, p, f.o, f.x, f.y, f.z, f.turn, f.size, a.on("Flip"));
         for (auto id : a.objects("obj")) out.moved.push_back({id, w});
@@ -959,7 +959,7 @@ void registerTransformCommands(CommandRegistry& r) {
       if (!a.has("srf")) return keyed(surfaceInput("Surface to wrap onto"), "srf");
       if (!a.has("to")) {
         auto s = keyed(pt("Point on the surface"), "to", o);
-        s.onShape = shapeOfRef(a.doc, a.objects("srf").front());
+        s.onShape = shapeOfRef(a.doc, a.object("srf"));
         s.rubberBand = false;
         return s;
       }
@@ -967,7 +967,7 @@ void registerTransformCommands(CommandRegistry& r) {
       return std::nullopt;
     };
     auto setup = [](const Answers& a, SrfFrames& f, TopoDS_Shape& s) {
-      s = shapeOfRef(a.doc, a.objects("srf").front());
+      s = shapeOfRef(a.doc, a.object("srf"));
       f.o = a.point("base");
       f.z = a.startCPlane.normal();
       Vec3 x = a.isPoint("ref") ? a.point("ref") - f.o : a.startCPlane.xAxis;
@@ -1086,7 +1086,7 @@ void registerTransformCommands(CommandRegistry& r) {
       std::vector<Vec3> d(un.size());
       std::function<Vec3(const Vec3&)> onto;
       if (m == "ToCurve") {
-        auto s = shapeOfRef(a.doc, a.objects("crv").front());
+        auto s = shapeOfRef(a.doc, a.object("crv"));
         onto = [s](const Vec3& p) { return geom::closestPoint(s, p); };
       } else if (m == "ToLine") {
         Vec3 o = a.point("p1"), u = (a.point("p2") - o).normalized();
@@ -1357,7 +1357,7 @@ void registerTransformCommands(CommandRegistry& r) {
     auto mapFor = [](const Answers& a, ObjectId id) {
       double r = a.isNumber("radius") ? a.number("radius") : (a.point("radius") - a.point("base")).length();
       Vec3 c = xf::boxOf(a.doc, id).center();
-      double dist = a.has("ref") ? geom::distance(shapeOfRef(a.doc, a.objects("ref").front()), geom::point(c).shape) : (c - a.point("base")).length();
+      double dist = a.has("ref") ? geom::distance(shapeOfRef(a.doc, a.object("ref")), geom::point(c).shape) : (c - a.point("base")).length();
       return Map::move((a.point("to") - a.point("base")) * falloff(dist, r));
     };
     d.run = [mapFor](CommandContext& c) {
