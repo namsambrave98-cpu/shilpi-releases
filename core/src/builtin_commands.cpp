@@ -2,9 +2,17 @@
 // already know (Box, ExtrudeCrv, BooleanDifference, FilletEdge ...) because
 // typed commands are muscle memory; the implementation is Akriti's own.
 #include <akriti/commands.hpp>
+#include <akriti/drafting.hpp>
 #include <akriti/geometry.hpp>
 
+#include "occt_util.hpp"
+
+#include <gp_Ax1.hxx>
+#include <gp_Trsf.hxx>
+
+#include <BRepAdaptor_Curve.hxx>
 #include <TopExp_Explorer.hxx>
+#include <TopoDS.hxx>
 
 #include <cmath>
 #include <iomanip>
@@ -83,6 +91,50 @@ NamedShape named(Document& d, ObjectId id) {
 // Replace an object's geometry in place, keeping its layer, name and components.
 void replaceGeometry(CommandContext& c, ObjectId id, const NamedShape& s) { c.doc().replaceShape(id, s.shape, s.names); }
 
+drafting::PointMap trsfMap(const gp_Trsf& t) {
+  return [t](const Vec3& p) { return occ::toVec(occ::P(p).Transformed(t)); };
+}
+
+// Transform one object. Geometry goes through `res`; annotations are rebuilt from
+// their mapped points so dimensions stay true. `fresh` gives the copy new face names.
+Object transformedObject(const Object& src, const NamedShape& res, const drafting::PointMap& map, const char* freshTag) {
+  Object o = src;
+  o.shape = res.shape;
+  o.names = freshTag ? nameFresh(res.shape, nextTag(freshTag)) : res.names;
+  if (o.annotation) {
+    Annotation a = *o.annotation;
+    o.shape = drafting::mapAnnotation(a, map);
+    o.annotation = a;
+    o.names = {};
+  }
+  return o;
+}
+
+// Apply a transform in place (copy == nullptr) or as a copy with fresh names.
+ObjectId applyTransform(CommandContext& c, ObjectId id, const NamedShape& res, const drafting::PointMap& map,
+                        const char* copyTag = nullptr) {
+  auto src = c.doc().get(id);
+  if (!src) throw GeometryError("object " + std::to_string(id) + " is gone");
+  Object o = transformedObject(*src, res, map, copyTag);
+  if (copyTag) {
+    o.id = kNoObject;
+    return c.doc().add(o);
+  }
+  c.doc().replace(id, o);
+  return id;
+}
+
+gp_Trsf translation(const Vec3& d) {
+  gp_Trsf t;
+  t.SetTranslation(occ::V(d));
+  return t;
+}
+gp_Trsf rotation(const Vec3& center, const Vec3& axis, double deg) {
+  gp_Trsf t;
+  t.SetRotation(gp_Ax1(occ::P(center), occ::D(axis)), deg * kPi / 180.0);
+  return t;
+}
+
 std::string fmt(double v, int prec = 3) {
   std::ostringstream os;
   os << std::fixed << std::setprecision(prec) << v;
@@ -101,6 +153,82 @@ Plane planeAt(const Plane& cp, const Vec3& origin) {
 }
 
 void add(CommandRegistry& r, CommandDef d) { r.add(std::move(d)); }
+
+// The visible curve object nearest a picked point (within `maxDist` if positive).
+ObjectId nearestCurve(Document& d, const Vec3& p, double maxDist = -1) {
+  auto pv = geom::point(p).shape;
+  ObjectId best = kNoObject;
+  double bestD = 1e300;
+  for (auto id : d.objectIds()) {
+    auto o = d.get(id);
+    if (!o || o->annotation || o->kind() != GeomKind::Curve || !d.isVisible(*o)) continue;
+    double dd = geom::distance(o->shape, pv);
+    if (dd < bestD) {
+      bestD = dd;
+      best = id;
+    }
+  }
+  if (best == kNoObject || (maxDist > 0 && bestD > maxDist)) throw GeometryError("no curve near that point");
+  return best;
+}
+
+// Replace a curve by pieces: the first keeps the object, the rest are copies of it.
+void replaceByPieces(CommandContext& c, ObjectId id, const std::vector<TopoDS_Shape>& pieces) {
+  auto src = c.doc().get(id);
+  if (pieces.empty()) {
+    c.doc().remove(id);
+    return;
+  }
+  for (std::size_t i = 0; i < pieces.size(); ++i) {
+    Object o = *src;
+    o.shape = pieces[i];
+    o.names = {};
+    if (i == 0) {
+      c.doc().replace(id, o);
+      c.created.push_back(id);
+    } else {
+      o.id = kNoObject;
+      c.created.push_back(c.doc().add(o));
+    }
+  }
+}
+
+ObjectId addAnnotation(CommandContext& c, Annotation a) {
+  Object o;
+  o.shape = drafting::build(a);
+  o.annotation = a;
+  o.layer = c.doc().state().currentLayer;
+  ObjectId id = c.doc().add(std::move(o));
+  c.created.push_back(id);
+  return id;
+}
+
+Annotation annotationOn(const Plane& cp, const std::string& kind, std::vector<Vec3> pts, double height,
+                        const std::string& text = "<>") {
+  Annotation a;
+  a.kind = kind;
+  a.plane = cp;
+  if (!pts.empty()) a.plane.origin = pts.front();
+  a.points = std::move(pts);
+  a.height = height;
+  a.text = text;
+  return a;
+}
+
+bool isClosedCurveObj(const Object& o) { return o.kind() == GeomKind::Curve && drafting::isClosed(o.shape); }
+
+// Centre and radius of a circle or arc object.
+bool circleOf(const TopoDS_Shape& s, Vec3& centre, double& radius, Vec3& onCurve) {
+  TopExp_Explorer ex(s, TopAbs_EDGE);
+  if (!ex.More()) return false;
+  BRepAdaptor_Curve cu(TopoDS::Edge(ex.Current()));
+  if (cu.GetType() != GeomAbs_Circle) return false;
+  gp_Circ ci = cu.Circle();
+  centre = occ::toVec(ci.Location());
+  radius = ci.Radius();
+  onCurve = occ::toVec(cu.Value(cu.FirstParameter()));
+  return true;
+}
 
 }  // namespace
 
@@ -409,40 +537,33 @@ void registerBuiltinCommands(CommandRegistry& r) {
           {objs("Objects to move"), pt("Point to move from"), pt("Point to move to")},
           [](CommandContext& c) {
             Vec3 d = c.point(2) - c.point(1);
-            for (auto id : c.objects(0)) {
-              replaceGeometry(c, id, geom::move(named(c.doc(), id), d));
-              c.created.push_back(id);
-            }
+            for (auto id : c.objects(0))
+              c.created.push_back(applyTransform(c, id, geom::move(named(c.doc(), id), d), trsfMap(translation(d))));
           }});
   add(r, {"Copy", {"Co", "CP"}, "Copy objects from one point to another", "Transform", Persona::All,
           {objs("Objects to copy"), pt("Point to copy from"), pt("Point to copy to")},
           [](CommandContext& c) {
             Vec3 d = c.point(2) - c.point(1);
-            for (auto id : c.objects(0)) {
-              auto src = c.doc().get(id);
-              Object o = *src;
-              o.id = kNoObject;
-              auto moved = geom::move({src->shape, src->names}, d);
-              o.shape = moved.shape;
-              o.names = nameFresh(moved.shape, nextTag("copy"));
-              c.created.push_back(c.doc().add(o));
-            }
+            for (auto id : c.objects(0))
+              c.created.push_back(
+                  applyTransform(c, id, geom::move(named(c.doc(), id), d), trsfMap(translation(d)), "copy"));
           }});
   add(r, {"Rotate", {"Ro"}, "Rotate objects about a centre on the construction plane", "Transform", Persona::All,
           {objs("Objects to rotate"), pt("Centre of rotation"), num("Angle in degrees", "90")},
           [](CommandContext& c) {
-            for (auto id : c.objects(0)) {
-              replaceGeometry(c, id, geom::rotate(named(c.doc(), id), c.point(1), c.cplane().normal(), c.number(2)));
-              c.created.push_back(id);
-            }
+            Vec3 axis = c.cplane().normal();
+            for (auto id : c.objects(0))
+              c.created.push_back(applyTransform(c, id, geom::rotate(named(c.doc(), id), c.point(1), axis, c.number(2)),
+                                                 trsfMap(rotation(c.point(1), axis, c.number(2)))));
           }});
   add(r, {"Scale", {"Sc"}, "Scale objects equally in all directions", "Transform", Persona::All,
           {objs("Objects to scale"), pt("Origin point"), num("Scale factor", "2")},
           [](CommandContext& c) {
-            for (auto id : c.objects(0)) {
-              replaceGeometry(c, id, geom::scale(named(c.doc(), id), c.point(1), c.number(2)));
-              c.created.push_back(id);
-            }
+            gp_Trsf t;
+            t.SetScale(occ::P(c.point(1)), c.number(2));
+            for (auto id : c.objects(0))
+              c.created.push_back(
+                  applyTransform(c, id, geom::scale(named(c.doc(), id), c.point(1), c.number(2)), trsfMap(t)));
           }});
   add(r, {"Scale1D", {}, "Scale objects along the construction plane x axis", "Transform", Persona::All,
           {objs("Objects to scale"), pt("Origin point"), num("Scale factor", "2")},
@@ -450,10 +571,13 @@ void registerBuiltinCommands(CommandRegistry& r) {
             const Plane& cp = c.cplane();
             double f = c.number(2);
             Vec3 fx{1 + (f - 1) * std::abs(cp.xAxis.x), 1 + (f - 1) * std::abs(cp.xAxis.y), 1 + (f - 1) * std::abs(cp.xAxis.z)};
-            for (auto id : c.objects(0)) {
-              replaceGeometry(c, id, geom::scaleNonUniform(named(c.doc(), id), c.point(1), fx));
-              c.created.push_back(id);
-            }
+            Vec3 o = c.point(1);
+            drafting::PointMap map = [o, fx](const Vec3& p) {
+              Vec3 d = p - o;
+              return o + Vec3{d.x * fx.x, d.y * fx.y, d.z * fx.z};
+            };
+            for (auto id : c.objects(0))
+              c.created.push_back(applyTransform(c, id, geom::scaleNonUniform(named(c.doc(), id), o, fx), map));
           }});
   add(r, {"Mirror", {"Mi"}, "Mirror objects across a line on the construction plane", "Transform", Persona::All,
           {objs("Objects to mirror"), pt("Start of mirror line"), pt("End of mirror line"),
@@ -463,20 +587,11 @@ void registerBuiltinCommands(CommandRegistry& r) {
             Vec3 n = (b - a).cross(c.cplane().normal()).normalized();
             if (n.length() < 0.5) throw GeometryError("the mirror line needs two different points");
             bool keep = c.text(3) == "Yes";
-            for (auto id : c.objects(0)) {
-              auto src = c.doc().get(id);
-              auto res = geom::mirror({src->shape, src->names}, a, n);
-              if (keep) {
-                Object o = *src;
-                o.id = kNoObject;
-                o.shape = res.shape;
-                o.names = nameFresh(res.shape, nextTag("mirror"));
-                c.created.push_back(c.doc().add(o));
-              } else {
-                replaceGeometry(c, id, res);
-                c.created.push_back(id);
-              }
-            }
+            gp_Trsf t;
+            t.SetMirror(gp_Ax2(occ::P(a), occ::D(n)));
+            for (auto id : c.objects(0))
+              c.created.push_back(applyTransform(c, id, geom::mirror(named(c.doc(), id), a, n), trsfMap(t),
+                                                 keep ? "mirror" : nullptr));
           }});
   add(r, {"ArrayLinear", {"Array"}, "Copies spaced along a direction", "Transform", Persona::All,
           {objs("Objects to array"), num("Number of items", "3"), pt("First reference point"), pt("Second reference point")},
@@ -484,15 +599,9 @@ void registerBuiltinCommands(CommandRegistry& r) {
             int n = c.integer(1);
             Vec3 step = c.point(3) - c.point(2);
             for (auto id : c.objects(0)) {
-              auto src = c.doc().get(id);
-              for (int i = 1; i < n; ++i) {
-                Object o = *src;
-                o.id = kNoObject;
-                auto moved = geom::move({src->shape, src->names}, step * double(i));
-                o.shape = moved.shape;
-                o.names = nameFresh(moved.shape, nextTag("array"));
-                c.created.push_back(c.doc().add(o));
-              }
+              for (int i = 1; i < n; ++i)
+                c.created.push_back(applyTransform(c, id, geom::move(named(c.doc(), id), step * double(i)),
+                                                   trsfMap(translation(step * double(i))), "array"));
             }
           }});
   add(r, {"ArrayPolar", {}, "Copies rotated around a centre", "Transform", Persona::All,
@@ -502,15 +611,10 @@ void registerBuiltinCommands(CommandRegistry& r) {
             double fill = c.number(3);
             double step = std::abs(std::abs(fill) - 360.0) < 1e-9 ? fill / n : fill / std::max(1, n - 1);
             for (auto id : c.objects(0)) {
-              auto src = c.doc().get(id);
-              for (int i = 1; i < n; ++i) {
-                Object o = *src;
-                o.id = kNoObject;
-                auto rot = geom::rotate({src->shape, src->names}, c.point(1), c.cplane().normal(), step * i);
-                o.shape = rot.shape;
-                o.names = nameFresh(rot.shape, nextTag("array"));
-                c.created.push_back(c.doc().add(o));
-              }
+              Vec3 axis = c.cplane().normal();
+              for (int i = 1; i < n; ++i)
+                c.created.push_back(applyTransform(c, id, geom::rotate(named(c.doc(), id), c.point(1), axis, step * i),
+                                                   trsfMap(rotation(c.point(1), axis, step * i)), "array"));
             }
           }});
   add(r, {"Delete", {"Del", "Erase"}, "Delete objects", "General", Persona::All, {objs("Objects to delete")},
@@ -519,6 +623,157 @@ void registerBuiltinCommands(CommandRegistry& r) {
           }});
 
   // ---------------------------------------------------------------- drawing and fabrication
+
+  // ---------------------------------------------------------------- drafting
+  const Persona draftAll = Persona::All;
+  add(r, {"Trim", {"Tr"}, "Cut curves at cutting objects and remove the picked parts", "Drafting", draftAll,
+          {objs("Cutting objects"), pts("Point on a part to remove", 1)},
+          [](CommandContext& c) {
+            std::vector<TopoDS_Shape> cutters;
+            for (auto id : c.objects(0)) cutters.push_back(c.doc().get(id)->shape);
+            for (const auto& p : c.points(1)) {
+              ObjectId id = nearestCurve(c.doc(), p);
+              auto cur = c.doc().get(id);
+              std::vector<TopoDS_Shape> tools;
+              for (std::size_t i = 0; i < cutters.size(); ++i)
+                if (!cutters[i].IsSame(cur->shape)) tools.push_back(cutters[i]);
+              auto pieces = drafting::trimCurve(cur->shape, tools, p);
+              // A trimmed cutter keeps cutting with its new shape.
+              for (auto& t : cutters)
+                if (t.IsSame(cur->shape) && !pieces.empty()) t = pieces.front();
+              replaceByPieces(c, id, pieces);
+            }
+          }});
+  add(r, {"Split", {}, "Cut curves into pieces where cutting objects cross them", "Drafting", draftAll,
+          {objs("Cutting objects"), objs("Curves to split", isCurve)},
+          [](CommandContext& c) {
+            std::vector<TopoDS_Shape> cutters;
+            for (auto id : c.objects(0)) cutters.push_back(c.doc().get(id)->shape);
+            for (auto id : c.objects(1)) {
+              auto cur = c.doc().get(id);
+              std::vector<TopoDS_Shape> tools;
+              for (const auto& t : cutters)
+                if (!t.IsSame(cur->shape)) tools.push_back(t);
+              replaceByPieces(c, id, drafting::splitCurve(cur->shape, tools));
+            }
+          }});
+  add(r, {"Extend", {"Ex"}, "Lengthen a curve's end in a straight line", "Drafting", draftAll,
+          {pt("Point near the end to extend"), num("Length to add")},
+          [](CommandContext& c) {
+            ObjectId id = nearestCurve(c.doc(), c.point(0));
+            replaceByPieces(c, id, {drafting::extendCurve(c.doc().get(id)->shape, c.point(0), c.number(1))});
+          }});
+  add(r, {"Text", {"T"}, "Place text on the construction plane", "Drafting", draftAll,
+          {pt("Text location"), text("Text"), num("Text height", "3.5")},
+          [](CommandContext& c) { addAnnotation(c, annotationOn(c.cplane(), "Text", {c.point(0)}, c.number(2), c.text(1))); }});
+  add(r, {"Dim", {"DimLinear", "Dimension"}, "Horizontal or vertical dimension on the construction plane", "Drafting",
+          draftAll, {pt("First dimension point"), pt("Second dimension point"), pt("Dimension line location"),
+                     num("Text height", "3.5")},
+          [](CommandContext& c) {
+            addAnnotation(c, annotationOn(c.cplane(), "Linear", {c.point(0), c.point(1), c.point(2)}, c.number(3)));
+          }});
+  add(r, {"DimAligned", {"DimA"}, "Dimension along the line between two points", "Drafting", draftAll,
+          {pt("First dimension point"), pt("Second dimension point"), pt("Dimension line location"),
+           num("Text height", "3.5")},
+          [](CommandContext& c) {
+            addAnnotation(c, annotationOn(c.cplane(), "Aligned", {c.point(0), c.point(1), c.point(2)}, c.number(3)));
+          }});
+  auto dimRound = [](const char* kind) {
+    return [kind](CommandContext& c) {
+      Vec3 ctr, on;
+      double rad;
+      if (!circleOf(c.doc().get(c.object(0))->shape, ctr, rad, on)) throw GeometryError("pick a circle or an arc");
+      Vec3 loc = c.point(1);
+      Vec3 d = (loc - ctr).normalized();
+      Vec3 rim = d.length() > 0.5 ? ctr + d * rad : on;
+      addAnnotation(c, annotationOn(c.cplane(), kind, {ctr, rim, loc}, c.number(2)));
+    };
+  };
+  auto isRound = [](const Object& o) {
+    Vec3 a, b;
+    double r;
+    return o.kind() == GeomKind::Curve && circleOf(o.shape, a, r, b);
+  };
+  add(r, {"DimRadius", {"DimR"}, "Radius dimension of a circle or arc", "Drafting", draftAll,
+          {obj1("Circle or arc", isRound), pt("Text location"), num("Text height", "3.5")}, dimRound("Radius")});
+  add(r, {"DimDiameter", {"DimD"}, "Diameter dimension of a circle or arc", "Drafting", draftAll,
+          {obj1("Circle or arc", isRound), pt("Text location"), num("Text height", "3.5")}, dimRound("Diameter")});
+  add(r, {"DimAngle", {}, "Angle between two lines from a vertex", "Drafting", draftAll,
+          {pt("Vertex"), pt("Point on first leg"), pt("Point on second leg"), pt("Arc location"),
+           num("Text height", "3.5")},
+          [](CommandContext& c) {
+            addAnnotation(c, annotationOn(c.cplane(), "Angle", {c.point(0), c.point(1), c.point(2), c.point(3)},
+                                          c.number(4)));
+          }});
+  add(r, {"Leader", {"Ld"}, "Arrow with a note", "Drafting", draftAll,
+          {pts("Leader point (arrow first)", 2), text("Text"), num("Text height", "3.5")},
+          [](CommandContext& c) { addAnnotation(c, annotationOn(c.cplane(), "Leader", c.points(0), c.number(2), c.text(1))); }});
+  add(r, {"SetText", {"EditText"}, "Change the text of text, a dimension or a leader (<> is the measurement)",
+          "Drafting", draftAll,
+          {obj1("Annotation", [](const Object& o) { return o.annotation.has_value(); }), text("New text")},
+          [](CommandContext& c) {
+            Object o = *c.doc().get(c.object(0));
+            Annotation a = *o.annotation;
+            a.text = c.text(1);
+            o.shape = drafting::build(a);
+            o.annotation = a;
+            c.doc().replace(o.id, o);
+            c.created.push_back(o.id);
+          }});
+  {
+    InputSpec pat = choice("Pattern", drafting::hatchPatterns(), "Lines");
+    add(r, {"Hatch", {"H"}, "Fill closed curves with a hatch pattern", "Drafting", draftAll,
+            {objs("Closed curves to fill (outer and holes)", isClosedCurveObj), pat, num("Pattern scale", "1"),
+             num("Pattern rotation in degrees", "0")},
+            [](CommandContext& c) {
+              std::vector<TopoDS_Shape> b;
+              for (auto id : c.objects(0)) b.push_back(c.doc().get(id)->shape);
+              auto shape = drafting::hatch(b, c.text(1), c.number(2), c.number(3));
+              ObjectId id = c.addResult({shape, {}}, "");
+              Object o = *c.doc().get(id);
+              DraftingComponent dc = o.drafting.value_or(DraftingComponent{});
+              dc.hatch = c.text(1);
+              o.drafting = dc;
+              c.doc().replace(id, o);
+            }});
+  }
+
+  // ---------------------------------------------------------------- construction planes
+  add(r, {"CPlane", {"CP0"}, "Set the active view's construction plane to a standard one", "View", Persona::All,
+          {choice("Construction plane", {"View", "Top", "Front", "Right"}, "View")},
+          [](CommandContext& c) {
+            std::string k = c.text(0);
+            if (k == "View") c.setCPlane(std::nullopt);
+            else c.setCPlane(k == "Top" ? Plane::worldXY() : k == "Front" ? Plane::worldXZ() : Plane::worldYZ());
+          },
+          false});
+  add(r, {"CPlane3Pt", {"CP3"}, "Construction plane through an origin, an x-axis point and a y-direction point",
+          "View", Persona::All, {pt("Origin"), pt("Point on x axis"), pt("Point in the y direction")},
+          [](CommandContext& c) { c.setCPlane(drafting::plane3Pt(c.point(0), c.point(1), c.point(2))); }, false});
+  add(r, {"CPlaneOrigin", {"CPO"}, "Move the construction plane's origin", "View", Persona::All, {pt("New origin")},
+          [](CommandContext& c) {
+            Plane p = c.cplane();
+            p.origin = c.point(0);
+            c.setCPlane(p);
+          },
+          false});
+  add(r, {"CPlaneElevation", {"CPE"}, "Raise or lower the construction plane along its normal", "View", Persona::All,
+          {num("Distance along the normal")},
+          [](CommandContext& c) {
+            Plane p = c.cplane();
+            p.origin = p.origin + p.normal() * c.number(0);
+            c.setCPlane(p);
+          },
+          false});
+  add(r, {"CPlaneObject", {"CPObj"}, "Construction plane on a flat curve, face or surface", "View", Persona::All,
+          {obj1("Flat object")},
+          [](CommandContext& c) {
+            auto p = drafting::planeOf(c.doc().get(c.object(0))->shape, c.cplane());
+            if (!p) throw GeometryError("that object is not flat");
+            c.setCPlane(*p);
+          },
+          false});
+
   add(r, {"Make2D", {"M2D"}, "Hidden-line 2D drawing of objects, laid on the construction plane", "Drawing",
           Persona::Draft,
           {objs("Objects to draw", hasFaces), choice("View", {"Top", "Front", "Right", "Back", "Left", "Bottom", "Iso"}, "Top"),

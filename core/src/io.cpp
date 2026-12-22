@@ -1,4 +1,5 @@
 #include <akriti/geometry.hpp>
+#include <akriti/drafting.hpp>
 #include <akriti/io.hpp>
 #include <akriti/tessellate.hpp>
 
@@ -204,6 +205,14 @@ std::string toAkrString(const Document& doc) {
       jo["bim"] = {{"ifcClass", o->bim->ifcClass}, {"globalId", o->bim->globalId}, {"level", o->bim->level},
                    {"material", o->bim->material}, {"properties", o->bim->properties}};
     if (o->parametric) jo["parametric"] = {{"nodeId", o->parametric->nodeId}};
+    if (o->annotation) {
+      const auto& a = *o->annotation;
+      auto v3 = [](const Vec3& v) { return json::array({v.x, v.y, v.z}); };
+      json pts = json::array();
+      for (auto& p : a.points) pts.push_back(v3(p));
+      jo["annotation"] = {{"kind", a.kind}, {"points", pts}, {"text", a.text}, {"height", a.height},
+                          {"plane", {{"origin", v3(a.plane.origin)}, {"x", v3(a.plane.xAxis)}, {"y", v3(a.plane.yAxis)}}}};
+    }
     jo["brep"] = shapeToText(o->shape);
     j["objects"].push_back(std::move(jo));
   }
@@ -255,6 +264,22 @@ void fromAkrString(Document& doc, const std::string& text) {
     }
     if (jo.contains("parametric")) o.parametric = ParametricComponent{jo["parametric"].value("nodeId", std::uint64_t(0))};
     o.shape = shapeFromText(jo.value("brep", ""));
+    if (jo.contains("annotation")) {
+      auto& ja = jo["annotation"];
+      auto v3 = [](const json& v) { return Vec3{v.at(0).get<double>(), v.at(1).get<double>(), v.at(2).get<double>()}; };
+      Annotation a;
+      a.kind = ja.value("kind", "Text");
+      for (auto& p : ja.value("points", json::array())) a.points.push_back(v3(p));
+      a.text = ja.value("text", "<>");
+      a.height = ja.value("height", 3.5);
+      if (ja.contains("plane")) {
+        a.plane.origin = v3(ja["plane"]["origin"]);
+        a.plane.xAxis = v3(ja["plane"]["x"]);
+        a.plane.yAxis = v3(ja["plane"]["y"]);
+      }
+      o.shape = drafting::build(a);  // also fills in the shown text and its placement
+      o.annotation = a;
+    }
     doc.add(std::move(o));
   }
   if (j.contains("currentLayer")) doc.setCurrentLayer(j["currentLayer"].get<LayerId>());
@@ -325,6 +350,36 @@ struct Seg2 {
   std::string linetype;
   Color color;
 };
+
+struct Text2 {
+  Vec3 p;               // centre of the baseline, XY
+  double angleDeg = 0;  // reading direction, counter-clockwise from +X
+  double height = 3.5;
+  std::string text, layer;
+  Color color;
+};
+
+std::vector<Text2> texts2D(const Document& doc, const ExportOptions& opt) {
+  std::vector<Text2> out;
+  for (auto& o : exportObjects(doc, opt)) {
+    if (!o->annotation || o->annotation->display.empty()) continue;
+    const auto& a = *o->annotation;
+    Text2 t;
+    t.p = {a.textPoint.x, a.textPoint.y, 0};
+    t.angleDeg = std::atan2(a.textDir.y, a.textDir.x) * 180 / M_PI;
+    t.height = a.height;
+    t.text = a.display;
+    t.layer = doc.layer(o->layer) ? doc.layer(o->layer)->name : "0";
+    t.color = doc.displayColor(*o);
+    out.push_back(std::move(t));
+  }
+  return out;
+}
+
+std::string replaceAll(std::string s, const std::string& a, const std::string& b) {
+  for (std::size_t pos = 0; (pos = s.find(a, pos)) != std::string::npos; pos += b.size()) s.replace(pos, a.size(), b);
+  return s;
+}
 
 // Break every edge into DXF-friendly pieces, projected to XY.
 std::vector<Seg2> flatten2D(const Document& doc, const ExportOptions& opt) {
@@ -497,6 +552,22 @@ void exportDxf(const Document& doc, const std::string& path, const ExportOptions
         break;
     }
   }
+  for (auto& t : texts2D(doc, opt)) {
+    // R12 text uses %%c for the diameter sign and %%d for degrees.
+    std::string txt = replaceAll(replaceAll(t.text, "\xC3\x98", "%%c"), "\xC2\xB0", "%%d");
+    g(0, "TEXT");
+    g(8, t.layer);
+    g(10, t.p.x);
+    g(20, t.p.y);
+    g(30, 0.0);
+    g(40, t.height);
+    g(1, txt);
+    g(50, t.angleDeg);
+    g(72, 1);  // centred on the alignment point
+    g(11, t.p.x);
+    g(21, t.p.y);
+    g(31, 0.0);
+  }
   g(0, "ENDSEC");
   g(0, "EOF");
   writeAll(path, o.str());
@@ -504,7 +575,9 @@ void exportDxf(const Document& doc, const std::string& path, const ExportOptions
 
 void exportSvg(const Document& doc, const std::string& path, const ExportOptions& opt) {
   auto segs = flatten2D(doc, opt);
+  auto texts = texts2D(doc, opt);
   BBox b;
+  for (auto& t : texts) b.add(t.p);
   for (auto& s : segs) {
     if (s.kind == Seg2::Polyline)
       for (auto& p : s.pts) b.add(p);
@@ -541,7 +614,16 @@ void exportSvg(const Document& doc, const std::string& path, const ExportOptions
       o << "\" stroke=\"" << stroke << '"' << dash << "/>\n";
     }
   }
-  o << "</g>\n</svg>\n";
+  o << "</g>\n";
+  // Text outside the flipped group so it reads the right way up.
+  for (auto& t : texts) {
+    double x = t.p.x + m - b.min.x, y = h - m + b.min.y - t.p.y;
+    std::string txt = replaceAll(replaceAll(replaceAll(t.text, "&", "&amp;"), "<", "&lt;"), ">", "&gt;");
+    o << "<text x=\"" << x << "\" y=\"" << y << "\" font-size=\"" << t.height
+      << "\" font-family=\"sans-serif\" text-anchor=\"middle\" fill=\"" << t.color.toHex() << "\" transform=\"rotate("
+      << -t.angleDeg << ' ' << x << ' ' << y << ")\">" << txt << "</text>\n";
+  }
+  o << "</svg>\n";
   writeAll(path, o.str());
 }
 

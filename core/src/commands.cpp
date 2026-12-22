@@ -453,6 +453,11 @@ CommandSession::Status CommandSession::execute() {
     def_->run(ctx);
     if (modifies) doc_.commit();
     created_ = ctx.created;
+    if (ctx.cplaneChanged) {
+      cplaneChanged_ = true;
+      newCPlane_ = ctx.newCPlane;
+      if (ctx.newCPlane) cplane = *ctx.newCPlane;
+    }
     if (!created_.empty()) doc_.selectOnly(created_);
     if (!ctx.resultMessage.empty()) say(ctx.resultMessage);
     status_ = Status::Done;

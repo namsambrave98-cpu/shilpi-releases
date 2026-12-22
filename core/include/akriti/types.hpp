@@ -66,6 +66,7 @@ struct Plane {
   static Plane worldXY() { return {}; }
   static Plane worldXZ() { return {{0, 0, 0}, {1, 0, 0}, {0, 0, 1}}; }
   static Plane worldYZ() { return {{0, 0, 0}, {0, 1, 0}, {0, 0, 1}}; }
+  bool operator==(const Plane&) const = default;
 };
 
 enum class LengthUnit { Millimetre, Centimetre, Metre, Inch, Foot };

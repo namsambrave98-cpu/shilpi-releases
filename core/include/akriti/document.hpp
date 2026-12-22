@@ -46,6 +46,22 @@ struct DraftingComponent {
   bool operator==(const DraftingComponent&) const = default;
 };
 
+// Text, dimensions and leaders. The defining points are kept so the object can be
+// rebuilt (and its measurement updated) after it is moved, rotated or scaled; the
+// object's shape holds the lines and arrowheads, built by drafting::build.
+struct Annotation {
+  std::string kind = "Text";          // Text, Linear, Aligned, Radius, Diameter, Angle, Leader
+  std::vector<Vec3> points;           // defining points (see drafting.hpp per kind)
+  Plane plane;                        // the drawing plane
+  std::string text = "<>";            // "<>" stands for the measured value
+  double height = 3.5;                // text height, mm on the sheet / model
+  // Filled in by drafting::build:
+  std::string display;                // the text as shown
+  Vec3 textPoint;                     // centre of the text baseline
+  Vec3 textDir{1, 0, 0};              // reading direction
+  bool operator==(const Annotation&) const = default;
+};
+
 // BIM persona data: IFC semantics. Only exchange and schedules for now.
 struct BimComponent {
   std::string ifcClass = "IfcBuildingElementProxy";
@@ -71,6 +87,7 @@ struct Object {
   std::optional<Color> color;         // empty = by layer
   std::map<std::string, std::string> userText;
   std::optional<DraftingComponent> drafting;
+  std::optional<Annotation> annotation;
   std::optional<BimComponent> bim;
   std::optional<ParametricComponent> parametric;
   std::uint64_t revision = 0;         // set by the document; changes whenever the object changes

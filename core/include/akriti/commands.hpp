@@ -74,6 +74,14 @@ class CommandContext {
   ObjectId addResult(const NamedShape& s, const std::string& name = "");
   std::vector<ObjectId> created;  // ids the command added
   std::string resultMessage;
+  // Commands that change the construction plane (nullopt = follow the view again).
+  void setCPlane(std::optional<Plane> p) {
+    cplaneChanged = true;
+    newCPlane = p;
+    if (p) cplane_ = *p;
+  }
+  bool cplaneChanged = false;
+  std::optional<Plane> newCPlane;
 
  private:
   Document& doc_;
@@ -126,6 +134,14 @@ class CommandSession {
   const std::vector<Vec3>& pendingPoints() const { return repeatPoints_; }
   std::vector<ObjectId> lastCreated() const { return created_; }
   std::string lastCommandName() const { return lastName_; }
+  // After a command that set the construction plane: true once, with the new plane
+  // (nullopt = the view's own plane again).
+  bool takeCPlaneChange(std::optional<Plane>& plane) {
+    if (!cplaneChanged_) return false;
+    cplaneChanged_ = false;
+    plane = newCPlane_;
+    return true;
+  }
 
   Plane cplane = Plane::worldXY();
 
@@ -149,6 +165,8 @@ class CommandSession {
   std::optional<Vec3> lastPoint_;
   std::vector<ObjectId> created_;
   std::string lastName_;
+  bool cplaneChanged_ = false;
+  std::optional<Plane> newCPlane_;
   Status status_ = Status::Idle;
 };
 

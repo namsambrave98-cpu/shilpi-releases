@@ -1,0 +1,190 @@
+#include <akriti/commands.hpp>
+#include <akriti/drafting.hpp>
+#include <akriti/geometry.hpp>
+#include <akriti/io.hpp>
+
+#include <TopExp_Explorer.hxx>
+
+#include <doctest.h>
+
+#include <fstream>
+#include <sstream>
+
+using namespace ak;
+
+namespace {
+ObjectId run1(Document& d, const std::string& line) {
+  auto ids = CommandSession::runLine(d, line);
+  REQUIRE(!ids.empty());
+  return ids.front();
+}
+int countEdges(const TopoDS_Shape& s) {
+  int n = 0;
+  for (TopExp_Explorer e(s, TopAbs_EDGE); e.More(); e.Next()) ++n;
+  return n;
+}
+std::string slurp(const std::string& p) {
+  std::ifstream f(p, std::ios::binary);
+  std::stringstream ss;
+  ss << f.rdbuf();
+  return ss.str();
+}
+}  // namespace
+
+TEST_CASE("trim removes the picked part of a crossing line") {
+  Document d;
+  auto a = run1(d, "Line 0,0 100,0");
+  auto b = run1(d, "Line 50,-50 50,50");
+  CommandSession::runLine(d, "Trim #" + std::to_string(b) + " enter 80,0 enter");
+  CHECK(geom::length(d.get(a)->shape) == doctest::Approx(50));
+  CHECK(geom::boundingBox(d.get(a)->shape).max.x == doctest::Approx(50));
+  CHECK(d.objectCount() == 2);
+}
+
+TEST_CASE("trim a closed rectangle between two cutters keeps one open piece") {
+  Document d;
+  auto r = run1(d, "Rectangle 0,0 100,50");
+  auto c1 = run1(d, "Line 30,-10 30,60");
+  auto c2 = run1(d, "Line 70,-10 70,60");
+  auto out =
+      CommandSession::runLine(d, "Trim #" + std::to_string(c1) + " #" + std::to_string(c2) + " enter 50,50 enter");
+  // The cutters cross top and bottom: the top middle (40) goes, three pieces stay.
+  REQUIRE(out.size() == 3);
+  CHECK(out[0] == r);
+  double total = 0;
+  for (auto id : out) total += geom::length(d.get(id)->shape);
+  CHECK(total == doctest::Approx(260));
+  CHECK_FALSE(drafting::isClosed(d.get(r)->shape));
+}
+
+TEST_CASE("split makes two pieces, extend adds length") {
+  Document d;
+  auto a = run1(d, "Line 0,0 100,0");
+  auto b = run1(d, "Line 25,-5 25,5");
+  auto out = CommandSession::runLine(d, "Split #" + std::to_string(b) + " enter #" + std::to_string(a) + " enter");
+  REQUIRE(out.size() == 2);
+  double l0 = geom::length(d.get(out[0])->shape), l1 = geom::length(d.get(out[1])->shape);
+  CHECK(l0 + l1 == doctest::Approx(100));
+  CHECK(std::min(l0, l1) == doctest::Approx(25));
+  CHECK_THROWS(CommandSession::runLine(d, "Split #" + std::to_string(b) + " enter #" + std::to_string(b) + " enter"));
+
+  Document e;
+  auto l = run1(e, "Line 0,0 10,0");
+  CommandSession::runLine(e, "Extend 10,0 5");
+  CHECK(geom::length(e.get(l)->shape) == doctest::Approx(15));
+}
+
+TEST_CASE("linear dimensions measure horizontally or vertically by placement") {
+  Document d;
+  auto h = run1(d, "Dim 0,0 600,400 300,-50 3.5");
+  auto a = d.get(h)->annotation;
+  REQUIRE(a);
+  CHECK(a->display == "600");
+  CHECK(a->textDir.x == doctest::Approx(1));
+  auto v = run1(d, "Dim 0,0 600,400 -50,200 3.5");
+  CHECK(d.get(v)->annotation->display == "400");
+  auto al = run1(d, "DimAligned 0,0 300,400 0,100");
+  CHECK(d.get(al)->annotation->display == "500");
+  CHECK(countEdges(d.get(h)->shape) >= 3 + 6);  // two extension lines, dim line, two arrows
+}
+
+TEST_CASE("dimensions follow moves and update when scaled") {
+  Document d;
+  auto id = run1(d, "Dim 0,0 100,0 50,-20 2.5");
+  CommandSession::runLine(d, "Move #" + std::to_string(id) + " enter 0,0 100,100");
+  auto a = *d.get(id)->annotation;
+  CHECK(a.points[0].x == doctest::Approx(100));
+  CHECK(a.display == "100");
+  CommandSession::runLine(d, "Scale #" + std::to_string(id) + " enter 100,100 2");
+  a = *d.get(id)->annotation;
+  CHECK(a.display == "200");
+  CHECK(a.height == doctest::Approx(5));
+  CommandSession::runLine(d, "Rotate #" + std::to_string(id) + " enter 100,100 90");
+  a = *d.get(id)->annotation;
+  CHECK(a.display == "200");  // still measures along its own (rotated) plane
+}
+
+TEST_CASE("radius, diameter, angle, text and leaders") {
+  Document d;
+  auto c = run1(d, "Circle 0,0 25");
+  auto r = run1(d, "DimRadius #" + std::to_string(c) + " 50,50 3.5");
+  CHECK(d.get(r)->annotation->display == "R25");
+  auto dd = run1(d, "DimDiameter #" + std::to_string(c) + " 10,5 3.5");
+  CHECK(d.get(dd)->annotation->display == "\xC3\x98" "50");
+  auto ang = run1(d, "DimAngle 0,0 100,0 0,100 50,50 3.5");
+  CHECK(d.get(ang)->annotation->display == "90\xC2\xB0");
+  auto t = run1(d, "Text 10,10 Shelf 5");
+  CHECK(d.get(t)->annotation->display == "Shelf");
+  auto ld = run1(d, "Leader 0,0 20,20 enter \"18mm ply\" 3.5");
+  CHECK(d.get(ld)->annotation->display == "18mm ply");
+  CommandSession::runLine(d, "SetText #" + std::to_string(r) + " \"<> TYP\"");
+  CHECK(d.get(r)->annotation->display == "R25 TYP");
+}
+
+TEST_CASE("hatch fills a region, with holes") {
+  Document d;
+  auto outer = run1(d, "Rectangle 0,0 100,50");
+  auto h = run1(d, "Hatch #" + std::to_string(outer) + " enter Lines 1 0");
+  auto hs = d.get(h)->shape;
+  CHECK(countEdges(hs) > 20);
+  BBox b = geom::boundingBox(hs);
+  CHECK(b.min.x >= -1e-3);
+  CHECK(b.max.x <= 100 + 1e-3);
+  CHECK(d.get(h)->drafting->hatch == "Lines");
+  auto hole = run1(d, "Circle 50,25 10");
+  auto s = run1(d, "Hatch #" + std::to_string(outer) + " #" + std::to_string(hole) + " enter Solid 1 0");
+  CHECK(geom::area(d.get(s)->shape) == doctest::Approx(5000 - 3.14159265358979 * 100).epsilon(1e-4));
+  // Lines skip the hole: nothing of the pattern lies inside the circle's middle.
+  auto h2 = run1(d, "Hatch #" + std::to_string(outer) + " #" + std::to_string(hole) + " enter Grid 1 0");
+  CHECK(geom::distance(d.get(h2)->shape, geom::point({50, 25, 0}).shape) > 9.9);
+}
+
+TEST_CASE("construction plane commands report the new plane") {
+  Document d;
+  CommandSession s(d);
+  s.start("CPlane3Pt 10,0,0 10,10,0 10,0,10");
+  REQUIRE(s.status() == CommandSession::Status::Done);
+  std::optional<Plane> p;
+  REQUIRE(s.takeCPlaneChange(p));
+  REQUIRE(p);
+  CHECK(p->origin.x == doctest::Approx(10));
+  CHECK(p->normal().x == doctest::Approx(1));
+  // Later commands in the session draw on it.
+  s.start("Circle 0,0 5");
+  auto bb = geom::boundingBox(d.get(s.lastCreated()[0])->shape);
+  CHECK(bb.max.x == doctest::Approx(10).epsilon(1e-6));
+  CHECK(bb.size().z == doctest::Approx(10));
+  s.start("CPlane View");
+  REQUIRE(s.takeCPlaneChange(p));
+  CHECK_FALSE(p);
+  auto sq = run1(d, "Rectangle 0,0,5 10,10,5");
+  s.start("CPlaneObject #" + std::to_string(sq));
+  REQUIRE(s.takeCPlaneChange(p));
+  CHECK(p->origin.z == doctest::Approx(5));
+}
+
+TEST_CASE("annotations survive save, open and 2D export") {
+  Document d;
+  run1(d, "Rectangle 0,0 600,720");
+  run1(d, "Dim 0,0 600,0 300,-60 25");
+  run1(d, "DimRadius #" + std::to_string(run1(d, "Circle 300,360 20")) + " 400,450 25");
+  std::string akr = io::toAkrString(d);
+  Document e;
+  io::fromAkrString(e, akr);
+  int found = 0;
+  for (auto id : e.objectIds())
+    if (auto o = e.get(id); o->annotation) {
+      ++found;
+      CHECK(!o->annotation->display.empty());
+    }
+  CHECK(found == 2);
+  std::string tmp = AKRITI_TEST_TMP;
+  io::exportFile(e, tmp + "/dims.svg");
+  io::exportFile(e, tmp + "/dims.dxf");
+  auto svg = slurp(tmp + "/dims.svg");
+  auto dxf = slurp(tmp + "/dims.dxf");
+  CHECK(svg.find(">600</text>") != std::string::npos);
+  CHECK(svg.find(">R20</text>") != std::string::npos);
+  CHECK(dxf.find("TEXT\n8\n") != std::string::npos);
+  CHECK(dxf.find("\n600\n") != std::string::npos);
+}
