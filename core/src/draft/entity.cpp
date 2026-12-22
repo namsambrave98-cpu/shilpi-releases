@@ -254,6 +254,13 @@ void transform(Entity& e, const Xform& m) {
           if (mir) q.bulge = -q.bulge;
         }
       e.patternScale *= s;
+      for (auto& l : e.patternLines) {
+        double g = l.angle * kPi / 180;
+        l.angle = turn(g) * 180 / kPi;
+        l.origin = m(l.origin);
+        l.step = {l.step.x * s, l.step.y * (mir ? -s : s)};
+        for (auto& d : l.dashes) d *= s;
+      }
       e.patternAngle = mir ? -(e.patternAngle - 0) + 2 * turn(0) - turn(0) : e.patternAngle + turn(0);
       break;
     case EType::Insert: {

@@ -386,14 +386,13 @@ double area(const Entity& e) {
     return std::fabs(A);
   }
   if (approx(e)) {
-    auto pts = flatten(e, 0);
     Range r = range(e);
     int n = sampleCount(e) * 4;
     P2 a = pointAt(e, r.lo), first = a;
     for (int i = 1; i <= n; ++i) {
       double tm = r.lo + (r.hi - r.lo) * (i - 0.5) / n;
       P2 b = pointAt(e, r.lo + (r.hi - r.lo) * i / n), m = pointAt(e, tm);
-      A += a.cross(b) + (m - a).cross(b - a) * (4.0 / 3.0) * -1.0;
+      A += a.cross(b) + (m - a).cross(b - a) * (4.0 / 3.0);
       a = b;
     }
     A += a.cross(first);
@@ -1038,28 +1037,37 @@ Leg legOf(const Entity& e, P2 pick) {
   }
   return l;
 }
-// Keep the picked side and move the other end to p.
-Entity cutLeg(const Entity& e, P2 pick, P2 p) {
+// Keep the side of `corner` that was picked and move the other end to p.
+Entity cutLeg(const Entity& e, P2 pick, P2 corner, P2 p) {
   Entity r = e;
   if (e.type == EType::Line) {
-    double t = closest(e, pick);
     P2 u = e.p(1) - e.p(0);
-    double tp = (p - e.p(0)).dot(u) / u.dot(u);
-    r.v[tp > t ? 1 : 0].p = p;
+    double k = (pick - corner).dot(u);
+    if (std::fabs(k) < 1e-12 * u.dot(u)) k = ((e.p(0) + e.p(1)) * 0.5 - corner).dot(u);
+    r.v[k > 0 ? 0 : 1].p = p;
   } else if (e.type == EType::XLine || e.type == EType::Ray) {
     P2 u = tangentAt(e, 0).unit();
-    double s = (pick - p).dot(u);
+    double s = (pick - corner).dot(u);
     if (e.type == EType::Ray && s < 0) r.type = EType::Line, r.v = {{e.p()}, {p}};
     else r.type = EType::Ray, r.v = {{p}, {p + u * (s >= 0 ? 1 : -1)}};
   } else if (e.type == EType::Arc) {
-    double t = closest(e, pick), a = (p - e.p()).angle();
-    // Distance from the pick to the cut going each way decides which end moves.
-    double fwd = norm2pi(a - t), back = norm2pi(t - a);
-    if (fwd < back) r.a1 = t + fwd;
-    else r.a0 = t - back;
-    if (r.a0 < 0) r.a0 += 2 * kPi, r.a1 += 2 * kPi;
+    double t = closest(e, pick), c = (corner - e.p()).angle(), a = (p - e.p()).angle();
+    double mid = (e.a0 + e.a1) / 2;
+    if (std::fabs(std::remainder(t - c, 2 * kPi)) < 1e-9) t = mid;
+    if (std::remainder(t - c, 2 * kPi) > 0) r.a0 = e.a1 - norm2pi(e.a1 - a);   // picked anticlockwise of the corner
+    else r.a1 = e.a0 + norm2pi(a - e.a0);
+    while (r.a0 < 0) r.a0 += 2 * kPi, r.a1 += 2 * kPi;
   }
   return r;
+}
+// Where the two picked curves (run on if need be) meet, nearest the picks.
+P2 cornerOf(const Seg& a, const Seg& b, P2 p1, P2 p2, P2 fallback) {
+  std::vector<SegHit> h;
+  meet(a, b, h);
+  if (h.empty()) return fallback;
+  P2 q = h[0].p;
+  for (auto& k : h) if (dist(k.p, p1) + dist(k.p, p2) < dist(q, p1) + dist(q, p2)) q = k.p;
+  return q;
 }
 }  // namespace
 
@@ -1094,7 +1102,7 @@ std::optional<FilletResult> fillet(const Entity& a, P2 p1, const Entity& b, P2 p
     if (h.empty()) return std::nullopt;
     P2 q = h[0].p;
     for (auto& k : h) if (dist(k.p, p1) + dist(k.p, p2) < dist(q, p1) + dist(q, p2)) q = k.p;
-    if (trim) out.first = cutLeg(a, p1, q), out.second = cutLeg(b, p2, q);
+    if (trim) out.first = cutLeg(a, p1, q, q), out.second = cutLeg(b, p2, q, q);
     return out;
   }
   // The centre is r away from both: cross the offsets on each side.
@@ -1132,8 +1140,8 @@ std::optional<FilletResult> fillet(const Entity& a, P2 p1, const Entity& b, P2 p
     }
   if (best >= 1e99) return std::nullopt;
   if (trim) {
-    out.first = cutLeg(a, p1, t1);
-    out.second = cutLeg(b, p2, t2);
+    out.first = cutLeg(a, p1, cornerOf(A.s, B.s, p1, p2, t1), t1);
+    out.second = cutLeg(b, p2, cornerOf(A.s, B.s, p1, p2, t2), t2);
     for (auto* q : {&out.first, &out.second})
       if (q->type == EType::Line && dist(q->p(0), q->p(1)) < 1e-9) return std::nullopt;
   }
@@ -1154,7 +1162,7 @@ std::optional<FilletResult> chamfer(const Entity& a, P2 p1, const Entity& b, P2 
   if ((p2 - o).dot(w) < 0) w = -w;
   P2 q1 = o + u * d1, q2 = o + w * d2;
   FilletResult out{a, b, std::nullopt, false};
-  if (trim) out.first = cutLeg(a, p1, q1), out.second = cutLeg(b, p2, q2);
+  if (trim) out.first = cutLeg(a, p1, o, q1), out.second = cutLeg(b, p2, o, q2);
   if (d1 > 1e-12 || d2 > 1e-12) out.arc = makeLine(q1, q2), out.arc->props = a.props;
   return out;
 }

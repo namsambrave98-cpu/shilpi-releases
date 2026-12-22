@@ -107,6 +107,15 @@ struct Attrib {
   bool operator==(const Attrib&) const = default;
 };
 
+// One family of parallel strokes in a hatch pattern.
+struct HatchLine {
+  double angle = 0;                                  // degrees
+  P2 origin;
+  P2 step;                                           // to the next line: along it, across it
+  std::vector<double> dashes;
+  bool operator==(const HatchLine&) const = default;
+};
+
 struct Entity {
   EType type = EType::Line;
   Props props;
@@ -134,12 +143,14 @@ struct Entity {
   std::string pattern = "SOLID";
   double patternScale = 1, patternAngle = 0;
   std::vector<std::vector<Vertex>> loops;
+  std::vector<HatchLine> patternLines;               // a pattern that came with a file, already scaled and turned
   // Insert
   std::string block;                                 // AttDef: the prompt
   double sx = 1, sy = 1;
   std::vector<Attrib> attribs;                       // AttDef: one, tag and default
   // Dimension: "Linear", "Aligned", "Radius", "Diameter", "Angular", "Ordinate", "ArcLength"
   std::string dim;
+  std::string group;                                 // objects with the same name here select together
 
   bool operator==(const Entity&) const = default;
   P2 p(std::size_t i = 0) const { return i < v.size() ? v[i].p : P2{}; }
