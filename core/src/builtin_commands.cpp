@@ -22,6 +22,7 @@
 #include <cmath>
 #include <iomanip>
 #include <cstdio>
+#include <functional>
 #include <map>
 #include <sstream>
 
@@ -1121,7 +1122,11 @@ void registerBuiltinCommands(CommandRegistry& r) {
                         std::pair{"EMap", "Environment map analysis in shaded views"}, std::pair{"EMapOff", "Turn the environment map off"},
                         std::pair{"SetDisplayMode", "Wireframe, Shaded or Rendered for the active view"},
                         std::pair{"CurvatureGraph", "Curvature comb on the selected curves"},
-                        std::pair{"CurvatureGraphOff", "Hide curvature combs"}})
+                        std::pair{"CurvatureGraphOff", "Hide curvature combs"},
+                        std::pair{"DraftAngleAnalysis", "Colour faces by their draft angle to the construction plane"},
+                        std::pair{"DraftAngleAnalysisOff", "Turn draft angle colours off"},
+                        std::pair{"ShowEdges", "Show naked (open) edges of surfaces and polysurfaces"},
+                        std::pair{"ShowEdgesOff", "Hide naked edges"}})
       add(r, {n, {}, h, "Analysis", Persona::All, {}, [](CommandContext&) { throw GeometryError("this works in the app's viewports"); }});
     add(r, {"Fin", {}, "A strip standing out from a surface along a curve on it", "Surfaces", Persona::All,
             {crv("Curve on the surface", 1, false), srfIn("Surface", false), num("Height", "20")},
@@ -1206,6 +1211,74 @@ void registerBuiltinCommands(CommandRegistry& r) {
               o.names = nameFresh(o.shape, nextTag("match"));
               c.doc().replace(id, o);
               c.created.push_back(id);
+            }});
+    auto replaceEach = [](CommandContext& c, std::size_t input, std::function<TopoDS_Shape(const TopoDS_Shape&)> op,
+                          const char* tag) {
+      for (auto id : c.objects(input)) {
+        Object o = *c.doc().get(id);
+        o.shape = op(o.shape);
+        o.names = nameFresh(o.shape, nextTag(tag));
+        c.doc().replace(id, o);
+        c.created.push_back(id);
+      }
+    };
+    add(r, {"UntrimAll", {}, "Remove every trim from every face of surfaces and polysurfaces", "Surfaces", Persona::All,
+            {srfIn("Surfaces or polysurfaces")},
+            [replaceEach](CommandContext& c) { replaceEach(c, 0, srf::untrimAll, "untrim"); }});
+    add(r, {"RebuildUV", {}, "Rebuild a surface with its own point count in each direction", "Surfaces", Persona::All,
+            {objs("Surfaces", [](const Object& o) { return o.kind() == GeomKind::Surface; }), num("U point count", "10"),
+             num("V point count", "10"), num("Degree", "3")},
+            [replaceEach](CommandContext& c) {
+              int u = c.integer(1), v = c.integer(2), d = c.integer(3);
+              replaceEach(c, 0, [=](const TopoDS_Shape& s) { return srf::rebuildUV(s, u, v, d); }, "rebuild");
+            }});
+    add(r, {"RemoveKnot", {}, "Remove the knot of a curve nearest a point", "Surfaces", Persona::All,
+            {objs("Curve", isCurve, 1, false), pt("Point near the knot")},
+            [](CommandContext& c) {
+              ObjectId id = c.object(0);
+              Object o = *c.doc().get(id);
+              o.shape = srf::removeKnot(o.shape, c.point(1));
+              o.names = {};
+              c.doc().replace(id, o);
+              c.created.push_back(id);
+            }});
+    for (bool periodic : {true, false})
+      add(r, {periodic ? "MakePeriodic" : "MakeNonPeriodic", {},
+              periodic ? "Make closed curves smooth all the way round" : "Give closed curves a kink-free fixed seam",
+              "Surfaces", Persona::All, {objs("Closed curves", isCurve)},
+              [replaceEach, periodic](CommandContext& c) {
+                replaceEach(c, 0, [periodic](const TopoDS_Shape& s) { return srf::makePeriodic(s, periodic); }, "periodic");
+              }});
+    add(r, {"MergeAllEdges", {}, "Merge edges and faces that meet smoothly, so polysurfaces have fewer pieces", "Surfaces",
+            Persona::All, {srfIn("Polysurfaces")},
+            [replaceEach](CommandContext& c) { replaceEach(c, 0, srf::mergeAllEdges, "merged"); }});
+    add(r, {"RebuildEdges", {}, "Rebuild edge curves from the trims, to repair badly made models", "Surfaces",
+            Persona::All, {srfIn("Surfaces or polysurfaces")},
+            [replaceEach](CommandContext& c) { replaceEach(c, 0, srf::rebuildEdges, "edges"); }});
+    add(r, {"CreateUVCrv", {}, "Lay a surface's trim curves flat on the XY plane in its (u, v) space", "Surfaces",
+            Persona::All, {srfIn("Surface", false)},
+            [](CommandContext& c) {
+              for (auto& w : srf::createUVCrv(c.shapes(0)[0])) c.addResult({w, {}});
+            }});
+    add(r, {"EvaluateUVPt", {}, "Report the (u, v) parameters of a point on a surface", "Surfaces", Persona::All,
+            {srfIn("Surface", false), pt("Point on the surface")},
+            [](CommandContext& c) {
+              auto [u, v] = srf::evaluateUV(c.shapes(0)[0], c.point(1));
+              char buf[96];
+              std::snprintf(buf, sizeof buf, "u = %.6g, v = %.6g", u, v);
+              c.print(buf);
+            }});
+    add(r, {"SrfPtGrid", {}, "A surface through a grid of points, given row by row", "Surfaces", Persona::All,
+            {num("Number of rows", "3"), pts("Points, row by row", 4)},
+            [fresh](CommandContext& c) { c.addResult(fresh(srf::srfPtGrid(c.points(1), c.integer(0)), "ptgrid")); }});
+    add(r, {"Heightfield", {}, "A surface from an image's brightness (white is high)", "Surfaces", Persona::All,
+            {text("Image file", ""), pt("Corner"), num("Width (mm)", "1000"), num("Depth (mm)", "1000"),
+             num("Height for white (mm)", "100"), num("Samples each way", "50")},
+            [fresh](CommandContext& c) {
+              std::string path = c.text(0);
+              if (path.size() > 1 && path.front() == '"' && path.back() == '"') path = path.substr(1, path.size() - 2);
+              int n = c.integer(5);
+              c.addResult(fresh(srf::heightfield(path, c.point(1), c.number(2), c.number(3), c.number(4), n, n), "height"));
             }});
     add(r, {"Contour", {}, "Section curves through objects at even spacing", "Surfaces", Persona::All,
             {objs("Objects to contour"), pt("Contour plane base point"), pt("Direction perpendicular to the planes"),

@@ -4,13 +4,13 @@ Build order for matching Rhino. Names come from McNeel's public Rhino 8 command 
 
 Status: **has** means Akriti has a command of that name (or a Rhino alias). **partial** means a related Akriti command covers part of it. **lacks** means nothing yet. The last column says how the Akriti command was checked: by hand with the mouse in the running app, run in the app from its command line, by an automated test, or not yet tried. A "has" is not a claim that every Rhino option is there.
 
-Totals: 1012 Rhino commands listed. has 123, partial 13, lacks 876.
+Totals: 1012 Rhino commands listed. has 138, partial 13, lacks 861.
 
 | Priority | has | partial | lacks |
 |---|---|---|---|
-| P1 surfaces | 56 | 0 | 42 |
+| P1 surfaces | 69 | 0 | 29 |
 | P2 modelling | 49 | 1 | 36 |
-| P3 later | 18 | 12 | 798 |
+| P3 later | 20 | 12 | 796 |
 
 | Rhino command | Priority | Status | Checked | Note |
 |---|---|---|---|---|
@@ -23,11 +23,11 @@ Totals: 1012 Rhino commands listed. has 123, partial 13, lacks 876.
 | ChangeDegree | P1 surfaces | has | automated test |  |
 | ConnectSrf | P1 surfaces | lacks |  |  |
 | Contour | P1 surfaces | has | run in the app |  |
-| CreateUVCrv | P1 surfaces | lacks |  |  |
+| CreateUVCrv | P1 surfaces | has | automated test |  |
 | CurvatureAnalysis | P1 surfaces | lacks |  |  |
 | CurveThroughSrfControlPt | P1 surfaces | lacks |  |  |
 | DevLoft | P1 surfaces | lacks |  |  |
-| DraftAngleAnalysis | P1 surfaces | lacks |  |  |
+| DraftAngleAnalysis | P1 surfaces | has | tested in app by hand |  |
 | Drape | P1 surfaces | lacks |  |  |
 | DupBorder | P1 surfaces | has | run in the app |  |
 | DupEdge | P1 surfaces | has | run in the app |  |
@@ -35,7 +35,7 @@ Totals: 1012 Rhino commands listed. has 123, partial 13, lacks 876.
 | EdgeContinuity | P1 surfaces | lacks |  |  |
 | EdgeSrf | P1 surfaces | has | run in the app |  |
 | EMap | P1 surfaces | has | not yet tried |  |
-| EvaluateUVPt | P1 surfaces | lacks |  |  |
+| EvaluateUVPt | P1 surfaces | has | automated test |  |
 | Explode | P1 surfaces | has | not yet tried |  |
 | ExtendSrf | P1 surfaces | has | run in the app |  |
 | ExtractIsocurve | P1 surfaces | has | run in the app |  |
@@ -57,7 +57,7 @@ Totals: 1012 Rhino commands listed. has 123, partial 13, lacks 876.
 | FlattenSrf | P1 surfaces | lacks |  |  |
 | Flip | P1 surfaces | has | run in the app |  |
 | FlowAlongSrf | P1 surfaces | lacks |  |  |
-| Heightfield | P1 surfaces | lacks |  |  |
+| Heightfield | P1 surfaces | has | tested in app by hand |  |
 | InsertEdge | P1 surfaces | lacks |  |  |
 | InsertKnot | P1 surfaces | has | automated test |  |
 | InterpCrvOnSrf | P1 surfaces | has | automated test |  |
@@ -66,10 +66,10 @@ Totals: 1012 Rhino commands listed. has 123, partial 13, lacks 876.
 | Join | P1 surfaces | has | not yet tried |  |
 | JoinEdge | P1 surfaces | lacks |  |  |
 | Loft | P1 surfaces | has | automated test |  |
-| MakeNonPeriodic | P1 surfaces | lacks |  |  |
-| MakePeriodic | P1 surfaces | lacks |  |  |
+| MakeNonPeriodic | P1 surfaces | has | automated test |  |
+| MakePeriodic | P1 surfaces | has | automated test |  |
 | MatchSrf | P1 surfaces | has | tested in app by hand |  |
-| MergeAllEdges | P1 surfaces | lacks |  |  |
+| MergeAllEdges | P1 surfaces | has | automated test |  |
 | MergeEdge | P1 surfaces | lacks |  |  |
 | MergeSrf | P1 surfaces | has | automated test |  |
 | MultiPipe | P1 surfaces | lacks |  |  |
@@ -85,17 +85,17 @@ Totals: 1012 Rhino commands listed. has 123, partial 13, lacks 876.
 | Pull | P1 surfaces | has | automated test |  |
 | RailRevolve | P1 surfaces | has | run in the app |  |
 | Rebuild | P1 surfaces | has | run in the app |  |
-| RebuildEdges | P1 surfaces | lacks |  |  |
-| RebuildUV | P1 surfaces | lacks |  |  |
+| RebuildEdges | P1 surfaces | has | automated test |  |
+| RebuildUV | P1 surfaces | has | automated test |  |
 | RefitTrim | P1 surfaces | lacks |  |  |
-| RemoveKnot | P1 surfaces | lacks |  |  |
+| RemoveKnot | P1 surfaces | has | automated test |  |
 | Reparameterize | P1 surfaces | lacks |  |  |
 | ReplaceEdge | P1 surfaces | lacks |  |  |
 | Revolve | P1 surfaces | has | not yet tried |  |
 | Ribbon | P1 surfaces | has | automated test |  |
 | Section | P1 surfaces | has | not yet tried |  |
 | SetSurfaceTangent | P1 surfaces | lacks |  |  |
-| ShowEdges | P1 surfaces | lacks |  |  |
+| ShowEdges | P1 surfaces | has | tested in app by hand |  |
 | ShrinkTrimmedSrf | P1 surfaces | has | run in the app |  |
 | ShrinkTrimmedSrfToEdge | P1 surfaces | lacks |  |  |
 | Silhouette | P1 surfaces | lacks |  |  |
@@ -104,13 +104,13 @@ Totals: 1012 Rhino commands listed. has 123, partial 13, lacks 876.
 | SplitEdge | P1 surfaces | lacks |  |  |
 | SplitFace | P1 surfaces | lacks |  |  |
 | SrfPt | P1 surfaces | has | run in the app |  |
-| SrfPtGrid | P1 surfaces | lacks |  |  |
+| SrfPtGrid | P1 surfaces | has | automated test |  |
 | Sweep1 | P1 surfaces | has | not yet tried |  |
 | Sweep2 | P1 surfaces | has | tested in app by hand |  |
 | Trim | P1 surfaces | has | tested in app by hand |  |
 | UnrollSrf | P1 surfaces | has | tested in app by hand |  |
 | Untrim | P1 surfaces | has | run in the app |  |
-| UntrimAll | P1 surfaces | lacks |  |  |
+| UntrimAll | P1 surfaces | has | automated test |  |
 | Zebra | P1 surfaces | has | tested in app by hand |  |
 | Align | P2 modelling | lacks |  |  |
 | Angle | P2 modelling | lacks |  |  |
@@ -128,7 +128,7 @@ Totals: 1012 Rhino commands listed. has 123, partial 13, lacks 876.
 | BooleanDifference | P2 modelling | has | automated test |  |
 | BooleanIntersection | P2 modelling | has | not yet tried |  |
 | BooleanSplit | P2 modelling | lacks |  |  |
-| BooleanUnion | P2 modelling | has | not yet tried |  |
+| BooleanUnion | P2 modelling | has | automated test |  |
 | BoundingBox | P2 modelling | has | not yet tried |  |
 | Box | P2 modelling | has | automated test |  |
 | Cage | P2 modelling | lacks |  |  |
@@ -142,7 +142,7 @@ Totals: 1012 Rhino commands listed. has 123, partial 13, lacks 876.
 | Copy | P2 modelling | has | not yet tried |  |
 | CPlane | P2 modelling | has | automated test |  |
 | CreateSolid | P2 modelling | lacks |  |  |
-| Curve | P2 modelling | has | not yet tried |  |
+| Curve | P2 modelling | has | automated test |  |
 | CurveBoolean | P2 modelling | lacks |  |  |
 | Cylinder | P2 modelling | has | automated test |  |
 | Dim | P2 modelling | has | automated test |  |
@@ -373,7 +373,7 @@ Totals: 1012 Rhino commands listed. has 123, partial 13, lacks 876.
 | Domain | P3 later | lacks |  |  |
 | Dot | P3 later | lacks |  |  |
 | DownloadLibraryTextures | P3 later | lacks |  |  |
-| DraftAngleAnalysisOff | P3 later | lacks |  |  |
+| DraftAngleAnalysisOff | P3 later | has | not yet tried |  |
 | DraftAnglePoint | P3 later | lacks |  |  |
 | DragCopy | P3 later | lacks |  |  |
 | DragMode | P3 later | lacks |  |  |
@@ -932,7 +932,7 @@ Totals: 1012 Rhino commands listed. has 123, partial 13, lacks 876.
 | Show | P3 later | lacks |  |  |
 | ShowDir | P3 later | lacks |  |  |
 | ShowDirOff | P3 later | lacks |  |  |
-| ShowEdgesOff | P3 later | lacks |  |  |
+| ShowEdgesOff | P3 later | has | not yet tried |  |
 | ShowEnds | P3 later | lacks |  |  |
 | ShowEndsOff | P3 later | lacks |  |  |
 | ShowInDetail | P3 later | lacks |  |  |

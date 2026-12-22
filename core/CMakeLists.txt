@@ -27,6 +27,7 @@ target_include_directories(akriti_core PUBLIC
   $<INSTALL_INTERFACE:include>
   PRIVATE src)
 target_include_directories(akriti_core SYSTEM PUBLIC ${OpenCASCADE_INCLUDE_DIR})
+target_include_directories(akriti_core PRIVATE ${stb_SOURCE_DIR})
 target_link_libraries(akriti_core
   PUBLIC ${AKRITI_OCCT_LIBS} akriti::flags
   PRIVATE nlohmann_json::nlohmann_json)

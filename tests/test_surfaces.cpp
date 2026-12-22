@@ -6,6 +6,10 @@
 #include <TopExp_Explorer.hxx>
 #include <TopTools_IndexedMapOfShape.hxx>
 
+#include <cmath>
+#include <cstdio>
+#include <fstream>
+
 #include <doctest.h>
 
 using namespace ak;
@@ -381,4 +385,62 @@ TEST_CASE("MatchSrf moves a surface's edge onto another's, with tangency") {
   // Near the join A rises at B's slope (0.2): 5 mm back from the edge it is about 1 mm lower.
   auto probe = geom::point({115, 50, 9}).shape;
   CHECK(geom::distance(d.get(a)->shape, probe) < 0.6);
+}
+
+TEST_CASE("UntrimAll, RebuildUV, MergeAllEdges, RebuildEdges, CreateUVCrv and EvaluateUVPt") {
+  Document d;
+  auto s = run1(d, "SrfPt 0,0 100,0 100,100 0,100");
+  auto c = run1(d, "Circle 50,50 20");
+  CommandSession::runLine(d, "Trim " + ref(s) + " " + ref(c) + " enter 50,50");
+  ObjectId trimmed = 0;
+  for (auto id : d.objectIds())
+    if (d.get(id)->kind() == GeomKind::Surface) trimmed = id;
+  REQUIRE(trimmed != 0);
+  double holed = geom::area(d.get(trimmed)->shape);
+  CHECK(holed < 10000 - 1000);
+  // CreateUVCrv gives the outer square and the hole.
+  auto uv = CommandSession::runLine(d, "CreateUVCrv " + ref(trimmed));
+  CHECK(uv.size() == 2);
+  CommandSession::runLine(d, "EvaluateUVPt " + ref(trimmed) + " 25,25");
+  CommandSession::runLine(d, "UntrimAll " + ref(trimmed) + " enter");
+  CHECK(geom::area(d.get(trimmed)->shape) == doctest::Approx(10000).epsilon(0.01));
+  CommandSession::runLine(d, "RebuildUV " + ref(trimmed) + " enter 6 4 3");
+  CHECK(geom::area(d.get(trimmed)->shape) == doctest::Approx(10000).epsilon(0.01));
+  auto box = run1(d, "Box 0,0,0 10,10 10");
+  CommandSession::runLine(d, "RebuildEdges " + ref(box) + " enter");
+  CHECK(count(d.get(box)->shape, TopAbs_FACE) == 6);
+  // Two boxes unioned leave split faces; MergeAllEdges brings them back to 6.
+  auto b2 = run1(d, "Box 10,0,0 20,10 10");
+  auto u = run1(d, "BooleanUnion " + ref(box) + " " + ref(b2) + " enter");
+  CommandSession::runLine(d, "MergeAllEdges " + ref(u) + " enter");
+  CHECK(count(d.get(u)->shape, TopAbs_FACE) == 6);
+}
+
+TEST_CASE("SrfPtGrid, Heightfield, MakePeriodic and RemoveKnot") {
+  Document d;
+  auto g = run1(d, "SrfPtGrid 3 0,0,0 50,0,10 100,0,0 0,50,10 50,50,20 100,50,10 0,100,0 50,100,10 100,100,0 enter");
+  CHECK(kind(d, g) == GeomKind::Surface);
+  CHECK(geom::distance(d.get(g)->shape, geom::point({50, 50, 20}).shape) < 1e-3);
+  // A 4 x 4 grey image that brightens from black on the left to white on the right.
+  std::string path = "heightfield_test.pgm";
+  {
+    std::ofstream f(path, std::ios::binary);
+    f << "P5\n4 4\n255\n";
+    for (int r = 0; r < 4; ++r)
+      for (int col = 0; col < 4; ++col) f.put(char(col * 85));
+  }
+  auto h = run1(d, "Heightfield " + path + " 0,0 400 400 50 12");
+  auto bb = geom::boundingBox(d.get(h)->shape, true);
+  CHECK(bb.max.z == doctest::Approx(50).epsilon(0.05));
+  CHECK(bb.min.z == doctest::Approx(0).epsilon(0.05));
+  std::remove(path.c_str());
+  auto c = run1(d, "Circle 0,0 30");
+  CommandSession::runLine(d, "MakeNonPeriodic " + ref(c) + " enter");
+  CommandSession::runLine(d, "MakePeriodic " + ref(c) + " enter");
+  CHECK(geom::length(d.get(c)->shape) == doctest::Approx(2 * M_PI * 30).epsilon(0.01));
+  auto cv = run1(d, "Curve 0,0 10,10 20,0 30,10 40,0 50,10 enter");
+  double before = geom::length(d.get(cv)->shape);
+  CommandSession::runLine(d, "InsertKnot " + ref(cv) + " 25,5 enter");
+  CommandSession::runLine(d, "RemoveKnot " + ref(cv) + " 25,5");
+  CHECK(geom::length(d.get(cv)->shape) == doctest::Approx(before).epsilon(0.05));
 }

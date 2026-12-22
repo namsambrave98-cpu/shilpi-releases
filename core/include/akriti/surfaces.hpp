@@ -117,6 +117,20 @@ std::vector<std::pair<Vec3, Vec3>> curvatureComb(const TopoDS_Shape& curve, int 
 TopoDS_Shape matchSrf(const TopoDS_Shape& edgeA, const TopoDS_Shape& a, const TopoDS_Shape& edgeB, const TopoDS_Shape& b,
                       int continuity);
 
+// ---- fourth set
+TopoDS_Shape untrimAll(const TopoDS_Shape& s);                       // every face back to its full surface
+TopoDS_Shape rebuildUV(const TopoDS_Shape& s, int uCount, int vCount, int degree);
+TopoDS_Shape removeKnot(const TopoDS_Shape& curve, const Vec3& near);  // the interior knot nearest a point
+TopoDS_Shape makePeriodic(const TopoDS_Shape& curve, bool periodic);   // closed curves: smooth (periodic) or not
+TopoDS_Shape mergeAllEdges(const TopoDS_Shape& s);                     // edges that meet smoothly become one
+TopoDS_Shape rebuildEdges(const TopoDS_Shape& s);                      // 3D edge curves rebuilt from the trims
+std::vector<TopoDS_Shape> createUVCrv(const TopoDS_Shape& surface);    // trim curves laid flat in (u, v) on XY
+std::pair<double, double> evaluateUV(const TopoDS_Shape& surface, const Vec3& p);
+TopoDS_Shape srfPtGrid(const std::vector<Vec3>& points, int rows);    // a surface through rows of points
+// Heightfield: a surface from an image's brightness; size in mm, height for white.
+TopoDS_Shape heightfield(const std::string& imagePath, const Vec3& corner, double width, double depth, double height,
+                         int samplesU, int samplesV);
+
 // ---- control points (Rhino's PointsOn editing)
 // The control points of a one-edge curve or a one-face surface, as NURBS. For a surface they run U-major:
 // index = i * vCount + j. uCount / vCount are 0 for a curve.

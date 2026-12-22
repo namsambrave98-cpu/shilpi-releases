@@ -4,11 +4,19 @@
 
 #include "occt_util.hpp"
 
+// Image reading for Heightfield; static, so it never clashes with the renderer's copy.
+#define STB_IMAGE_STATIC
+#define STB_IMAGE_IMPLEMENTATION
+#include <stb_image.h>
+
 #include <BRepAdaptor_CompCurve.hxx>
 #include <BRepAdaptor_Curve.hxx>
 #include <BRepAlgoAPI_Common.hxx>
 #include <BRepAlgoAPI_Section.hxx>
 #include <BRepLib.hxx>
+#include <ShapeFix_Shape.hxx>
+#include <ShapeUpgrade_UnifySameDomain.hxx>
+#include <gp.hxx>
 #include <Geom_ConicalSurface.hxx>
 #include <Geom_CylindricalSurface.hxx>
 #include <Geom_Plane.hxx>
@@ -1453,6 +1461,170 @@ TopoDS_Shape matchSrf(const TopoDS_Shape& edgeA, const TopoDS_Shape& a, const To
   fit.Interpolate(grid);
   require(fit.IsDone(), "could not refit the surface");
   return BRepBuilderAPI_MakeFace(fit.Surface(), Precision::Confusion()).Face();
+}
+
+// ---------------------------------------------------------------- fourth set
+TopoDS_Shape untrimAll(const TopoDS_Shape& s) {
+  TopoDS_Compound c;
+  BRep_Builder b;
+  b.MakeCompound(c);
+  int n = 0;
+  for (TopExp_Explorer f(s, TopAbs_FACE); f.More(); f.Next(), ++n) b.Add(c, untrim(f.Current()));
+  require(n > 0, "pick surfaces or polysurfaces");
+  return n == 1 ? untrim(TopExp_Explorer(s, TopAbs_FACE).Current()) : TopoDS_Shape(c);
+}
+
+TopoDS_Shape rebuildUV(const TopoDS_Shape& s, int uCount, int vCount, int degree) {
+  require(uCount > degree && vCount > degree && degree >= 1 && degree <= 11, "point counts must be more than the degree");
+  TopoDS_Face f = firstFace(s);
+  Handle(Geom_Surface) g = BRep_Tool::Surface(f);
+  double u0, u1, v0, v1;
+  BRepTools::UVBounds(f, u0, u1, v0, v1);
+  // Sample densely, then fit with the requested number of control points each way.
+  TColgp_Array2OfPnt grid(1, uCount, 1, vCount);
+  for (int i = 1; i <= uCount; ++i)
+    for (int j = 1; j <= vCount; ++j)
+      grid.SetValue(i, j, g->Value(u0 + (u1 - u0) * (i - 1) / (uCount - 1), v0 + (v1 - v0) * (j - 1) / (vCount - 1)));
+  GeomAPI_PointsToBSplineSurface fit(grid, degree, degree, degree >= 3 ? GeomAbs_C2 : GeomAbs_C0, 1e-6);
+  require(fit.IsDone(), "could not rebuild the surface");
+  return BRepBuilderAPI_MakeFace(fit.Surface(), Precision::Confusion()).Face();
+}
+
+TopoDS_Shape removeKnot(const TopoDS_Shape& curve, const Vec3& near) {
+  Handle(Geom_BSplineCurve) bs = bspline(curve);
+  require(bs->NbKnots() > 2, "this curve has no interior knots");
+  GeomAPI_ProjectPointOnCurve pr(P(near), bs);
+  require(pr.NbPoints() > 0, "no point of the curve there");
+  double t = pr.LowerDistanceParameter();
+  int best = 2;
+  for (int i = 2; i < bs->NbKnots(); ++i)
+    if (std::abs(bs->Knot(i) - t) < std::abs(bs->Knot(best) - t)) best = i;
+  int mult = bs->Multiplicity(best);
+  // Remove it outright: the shape may change a little, as in Rhino.
+  require(bs->RemoveKnot(best, mult - 1, 1e30), "could not remove that knot");
+  return BRepBuilderAPI_MakeEdge(bs).Edge();
+}
+
+TopoDS_Shape makePeriodic(const TopoDS_Shape& curve, bool periodic) {
+  Handle(Geom_BSplineCurve) bs = bspline(curve);
+  require(bs->StartPoint().Distance(bs->EndPoint()) < 1e-6 * std::max(1.0, diag(curve)), "the curve must be closed");
+  if (periodic) {
+    if (!bs->IsPeriodic()) {
+      // Refit through points so the seam is as smooth as the rest of the curve.
+      auto pts = sample(curve, std::max(8, bs->NbPoles() + 2));
+      pts.pop_back();
+      Handle(TColgp_HArray1OfPnt) arr = new TColgp_HArray1OfPnt(1, int(pts.size()));
+      for (std::size_t i = 0; i < pts.size(); ++i) arr->SetValue(int(i) + 1, P(pts[i]));
+      GeomAPI_Interpolate it(arr, Standard_True, 1e-7);
+      it.Perform();
+      require(it.IsDone(), "could not make the curve periodic");
+      bs = it.Curve();
+    }
+  } else if (bs->IsPeriodic()) {
+    bs->SetNotPeriodic();
+  }
+  return BRepBuilderAPI_MakeEdge(bs).Edge();
+}
+
+TopoDS_Shape mergeAllEdges(const TopoDS_Shape& s) {
+  ShapeUpgrade_UnifySameDomain u(s, Standard_True, Standard_False, Standard_True);
+  u.Build();
+  return u.Shape();
+}
+
+TopoDS_Shape rebuildEdges(const TopoDS_Shape& s) {
+  TopoDS_Shape c = BRepBuilderAPI_Copy(s).Shape();
+  BRepLib::BuildCurves3d(c);
+  BRepLib::SameParameter(c, 1e-5, Standard_True);
+  ShapeFix_Shape fix(c);
+  fix.Perform();
+  return fix.Shape();
+}
+
+std::vector<TopoDS_Shape> createUVCrv(const TopoDS_Shape& surface) {
+  TopoDS_Face f = TopoDS::Face(firstFace(surface).Oriented(TopAbs_FORWARD));
+  std::vector<TopoDS_Shape> out;
+  Handle(Geom_Plane) xy = new Geom_Plane(gp::XOY());
+  for (TopExp_Explorer w(f, TopAbs_WIRE); w.More(); w.Next()) {
+    BRepBuilderAPI_MakeWire mw;
+    for (BRepTools_WireExplorer we(TopoDS::Wire(w.Current()), f); we.More(); we.Next()) {
+      double a, b;
+      Handle(Geom2d_Curve) pc = BRep_Tool::CurveOnSurface(we.Current(), f, a, b);
+      if (pc.IsNull()) continue;
+      TopoDS_Edge e = BRepBuilderAPI_MakeEdge(pc, xy, a, b).Edge();
+      BRepLib::BuildCurves3d(e);
+      mw.Add(e);
+    }
+    if (mw.IsDone()) out.push_back(mw.Wire());
+  }
+  require(!out.empty(), "this surface has no trim curves");
+  return out;
+}
+
+std::pair<double, double> evaluateUV(const TopoDS_Shape& surface, const Vec3& p) {
+  TopoDS_Face f = nearestFace(surface, p);
+  ShapeAnalysis_Surface sas(BRep_Tool::Surface(f));
+  gp_Pnt2d uv = sas.ValueOfUV(P(p), 1e-7);
+  return {uv.X(), uv.Y()};
+}
+
+TopoDS_Shape srfPtGrid(const std::vector<Vec3>& points, int rows) {
+  require(rows >= 2, "the grid needs two or more rows");
+  require(points.size() % std::size_t(rows) == 0, "the number of points must be a multiple of the rows");
+  int cols = int(points.size()) / rows;
+  require(cols >= 2, "the grid needs two or more points in each row");
+  TColgp_Array2OfPnt grid(1, rows, 1, cols);
+  for (int r = 0; r < rows; ++r)
+    for (int c = 0; c < cols; ++c) grid.SetValue(r + 1, c + 1, P(points[std::size_t(r * cols + c)]));
+  GeomAPI_PointsToBSplineSurface fit;
+  fit.Interpolate(grid);
+  require(fit.IsDone(), "could not fit a surface through the points");
+  return BRepBuilderAPI_MakeFace(fit.Surface(), Precision::Confusion()).Face();
+}
+
+TopoDS_Shape heightfield(const std::string& imagePath, const Vec3& corner, double width, double depth, double height,
+                         int samplesU, int samplesV) {
+  require(samplesU >= 2 && samplesV >= 2 && samplesU <= 400 && samplesV <= 400, "use 2 to 400 samples each way");
+  int w = 0, h = 0, n = 0;
+  unsigned char* px = stbi_load(imagePath.c_str(), &w, &h, &n, 1);
+  require(px != nullptr, "could not read that image (PNG, JPG, BMP or TGA)");
+  auto grey = [&](double fx, double fy) {
+    // Bilinear brightness 0..1; image row 0 is the top, which goes to the far (+y) side.
+    double x = std::clamp(fx, 0.0, 1.0) * (w - 1), y = (1.0 - std::clamp(fy, 0.0, 1.0)) * (h - 1);
+    int x0 = int(x), y0 = int(y), x1 = std::min(x0 + 1, w - 1), y1 = std::min(y0 + 1, h - 1);
+    double tx = x - x0, ty = y - y0;
+    auto at = [&](int xx, int yy) { return px[std::size_t(yy) * w + xx] / 255.0; };
+    return (at(x0, y0) * (1 - tx) + at(x1, y0) * tx) * (1 - ty) + (at(x0, y1) * (1 - tx) + at(x1, y1) * tx) * ty;
+  };
+  TColgp_Array2OfPnt grid(1, samplesU, 1, samplesV);
+  for (int i = 0; i < samplesU; ++i)
+    for (int j = 0; j < samplesV; ++j) {
+      double fx = double(i) / (samplesU - 1), fy = double(j) / (samplesV - 1);
+      grid.SetValue(i + 1, j + 1, P(corner + Vec3{fx * width, fy * depth, grey(fx, fy) * height}));
+    }
+  stbi_image_free(px);
+  // As in other modellers, the samples become the surface's control points rather than points to pass
+  // through: a fit through a sharp image overshoots wildly, while a control net stays inside 0..height.
+  auto knots = [](int count, int degree, TColStd_Array1OfReal*& k, TColStd_Array1OfInteger*& m) {
+    int distinct = count - degree + 1;
+    k = new TColStd_Array1OfReal(1, distinct);
+    m = new TColStd_Array1OfInteger(1, distinct);
+    for (int i = 1; i <= distinct; ++i) {
+      k->SetValue(i, double(i - 1) / (distinct - 1));
+      m->SetValue(i, (i == 1 || i == distinct) ? degree + 1 : 1);
+    }
+  };
+  int du = std::min(3, samplesU - 1), dv = std::min(3, samplesV - 1);
+  TColStd_Array1OfReal *uk = nullptr, *vk = nullptr;
+  TColStd_Array1OfInteger *um = nullptr, *vm = nullptr;
+  knots(samplesU, du, uk, um);
+  knots(samplesV, dv, vk, vm);
+  Handle(Geom_BSplineSurface) bs = new Geom_BSplineSurface(grid, *uk, *vk, *um, *vm, du, dv);
+  delete uk;
+  delete vk;
+  delete um;
+  delete vm;
+  return BRepBuilderAPI_MakeFace(bs, Precision::Confusion()).Face();
 }
 
 }  // namespace ak::srf

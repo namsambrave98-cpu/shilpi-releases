@@ -5,7 +5,10 @@
 #include <akriti/geometry.hpp>
 #include <akriti/surfaces.hpp>
 
+#include <BRepAdaptor_CompCurve.hxx>
+#include <TopoDS.hxx>
 #include <TopoDS_TShape.hxx>
+#include <TopoDS_Wire.hxx>
 
 #include <algorithm>
 #include <cctype>
@@ -76,6 +79,19 @@ bool App::displayModeCommand(const std::string& line) {
   if (l == "zebra") return analysis(1, "Zebra stripes on. Smooth joins show unbroken stripes. ZebraOff turns them off.");
   if (l == "zebraoff" || l == "emapoff") return analysis(0, "Surface analysis off");
   if (l == "emap") return analysis(2, "Environment map on. EMapOff turns it off.");
+  if (l == "draftangleanalysis")
+    return analysis(3, "Draft angle: green draws upwards (more than 3 degrees), blue is near vertical, red is undercut.");
+  if (l == "draftangleanalysisoff") return analysis(0, "Draft angle colours off");
+  if (l == "showedges") {
+    showNaked_ = true;
+    print("Naked edges shown in magenta. ShowEdgesOff hides them.");
+    return true;
+  }
+  if (l == "showedgesoff") {
+    showNaked_ = false;
+    print("Naked edges hidden");
+    return true;
+  }
   if (l == "curvaturegraph") {
     int n = 0;
     for (auto id : doc_.selection())
@@ -104,6 +120,32 @@ bool App::displayModeCommand(const std::string& line) {
 
 std::vector<render::OverlayLine> App::curvatureOverlay() {
   std::vector<render::OverlayLine> out;
+  if (showNaked_) {
+    // Edges used by one face only, sampled as short lines. Cached per object revision.
+    for (auto id : doc_.objectIds()) {
+      auto o = doc_.get(id);
+      if (!o || !doc_.isVisible(*o) || o->kind() == GeomKind::Curve || o->kind() == GeomKind::Point) continue;
+      auto& cache = nakedCache_[id];
+      if (cache.first != o->revision || cache.second.empty()) {
+        cache.first = o->revision;
+        cache.second.clear();
+        try {
+          for (auto& w : srf::dupBorder(o->shape)) {
+            BRepAdaptor_CompCurve cc(TopoDS::Wire(w));
+            const int N = 60;
+            gp_Pnt prev = cc.Value(cc.FirstParameter());
+            for (int i = 1; i <= N; ++i) {
+              gp_Pnt q = cc.Value(cc.FirstParameter() + (cc.LastParameter() - cc.FirstParameter()) * i / N);
+              cache.second.push_back({Vec3{prev.X(), prev.Y(), prev.Z()}, Vec3{q.X(), q.Y(), q.Z()}, Color{230, 0, 200}});
+              prev = q;
+            }
+          }
+        } catch (const std::exception&) {
+        }
+      }
+      out.insert(out.end(), cache.second.begin(), cache.second.end());
+    }
+  }
   for (auto it = curvatureOn_.begin(); it != curvatureOn_.end();) {
     auto o = doc_.get(*it);
     if (!o) {
