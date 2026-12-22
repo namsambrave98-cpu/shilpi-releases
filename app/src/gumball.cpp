@@ -132,6 +132,8 @@ void App::gumballUpdate(ViewPanel& v, int index, ImVec2 p0, float scale, std::ui
                 proj(g.centre + (ej * kPlaneHi + ek * kPlaneLo) * g.size, q[1]) &&
                 proj(g.centre + (ej * kPlaneHi + ek * kPlaneHi) * g.size, q[2]) &&
                 proj(g.centre + (ej * kPlaneLo + ek * kPlaneHi) * g.size, q[3]);
+      // Seen edge-on the square is only a line, and would swallow the arrow it lies on.
+      ok = ok && std::abs(ImTriangleArea(q[0], q[1], q[2])) > 12;
       if (ok && ImTriangleContainsPoint(q[0], q[1], q[2], m)) g.hover = Gumball::PlaneX + i;
       if (ok && ImTriangleContainsPoint(q[0], q[2], q[3], m)) g.hover = Gumball::PlaneX + i;
     }
