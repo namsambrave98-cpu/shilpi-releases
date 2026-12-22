@@ -740,48 +740,53 @@ Task<> cmdJoin(Session& s) {
   else s.print(std::to_string(joined) + " objects joined into " + std::to_string(done.size()) + (done.size() == 1 ? " object" : " objects"));
 }
 
+}  // namespace
+std::vector<Entity> brokenUp(const Session& s, const Entity& e) {
+  Ents parts;
+  if (e.type == EType::Polyline) parts = explode(e);
+  else if (e.type == EType::Insert) {
+    auto* b = s.tables().block(e.block);
+    if (b) {
+      Xform m = Xform::move(e.p()) * Xform::rotate({}, e.rotation) * Xform::scale({}, e.sx, e.sy) * Xform::move(-b->base);
+      // One level: blocks inside stay blocks. Attribute values go, their definitions come back.
+      for (auto q : b->entities) transform(q, m), parts.push_back(q);
+    }
+  } else if (e.type == EType::Dimension || e.type == EType::Leader) parts = expand(e, s.tables());
+  else if (e.type == EType::Hatch) return {};
+  else if (e.type == EType::MText) {
+    // One text per line.
+    std::string line;
+    int n = 0;
+    double top = 0;
+    Box2 b = bounds(e);
+    (void)b;
+    std::string t = e.text + "\n";
+    int rows = int(std::count(t.begin(), t.end(), '\n'));
+    int col = (e.attach - 1) % 3, row = (e.attach - 1) / 3;
+    double lh = e.height * 5 / 3, H = e.height + (rows - 1) * lh;
+    top = row == 0 ? 0 : row == 1 ? H / 2 : H;
+    for (char c : t) {
+      if (c != '\n') { line += c; continue; }
+      Entity x = makeText({}, line, e.height, e.rotation);
+      double w = 0;
+      for (unsigned char q : line) if ((q & 0xC0) != 0x80) w += 0.62 * e.height;
+      P2 u = polar({}, e.rotation, 1), nrm = u.perp();
+      x.v[0].p = e.p() + u * (-w * col / 2) + nrm * (top - e.height - n * lh);
+      x.style = e.style;
+      x.props = e.props;
+      if (!line.empty()) parts.push_back(x);
+      line.clear();
+      ++n;
+    }
+  }
+  return parts;
+}
+namespace {
 Task<> cmdExplode(Session& s) {
   auto ids = co_await s.select();
   int no = 0;
   for (Id i : ids) {
-    Entity e = *s.db.get(i);
-    Ents parts;
-    if (e.type == EType::Polyline) parts = explode(e);
-    else if (e.type == EType::Insert) {
-      auto* b = s.tables().block(e.block);
-      if (b) {
-        Xform m = Xform::move(e.p()) * Xform::rotate({}, e.rotation) * Xform::scale({}, e.sx, e.sy) * Xform::move(-b->base);
-        // One level: blocks inside stay blocks. Attribute values go, their definitions come back.
-        for (auto q : b->entities) transform(q, m), parts.push_back(q);
-      }
-    } else if (e.type == EType::Dimension || e.type == EType::Leader) parts = expand(e, s.tables());
-    else if (e.type == EType::Hatch) { ++no; continue; }
-    else if (e.type == EType::MText) {
-      // One text per line.
-      std::string line;
-      int n = 0;
-      double top = 0;
-      Box2 b = bounds(e);
-      (void)b;
-      std::string t = e.text + "\n";
-      int rows = int(std::count(t.begin(), t.end(), '\n'));
-      int col = (e.attach - 1) % 3, row = (e.attach - 1) / 3;
-      double lh = e.height * 5 / 3, H = e.height + (rows - 1) * lh;
-      top = row == 0 ? 0 : row == 1 ? H / 2 : H;
-      for (char c : t) {
-        if (c != '\n') { line += c; continue; }
-        Entity x = makeText({}, line, e.height, e.rotation);
-        double w = 0;
-        for (unsigned char q : line) if ((q & 0xC0) != 0x80) w += 0.62 * e.height;
-        P2 u = polar({}, e.rotation, 1), nrm = u.perp();
-        x.v[0].p = e.p() + u * (-w * col / 2) + nrm * (top - e.height - n * lh);
-        x.style = e.style;
-        x.props = e.props;
-        if (!line.empty()) parts.push_back(x);
-        line.clear();
-        ++n;
-      }
-    }
+    const Ents parts = brokenUp(s, *s.db.get(i));
     if (parts.empty()) { ++no; continue; }
     s.db.erase(i);
     for (auto& p : parts) s.add(p, false);
