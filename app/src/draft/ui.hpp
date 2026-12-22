@@ -112,6 +112,7 @@ class DraftUi {
   void fileTabs(ImVec2 p, ImVec2 size);
   void spaceTabs(ImVec2 p, ImVec2 size);
   void commandLine(ImVec2 p, ImVec2 size);
+  bool optionList(ImVec2 at, const std::vector<std::string>& keys);
   void statusBar(ImVec2 p, ImVec2 size);
   void keys();
   void submit(bool enterKey);

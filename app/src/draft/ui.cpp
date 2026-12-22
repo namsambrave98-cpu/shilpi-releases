@@ -897,6 +897,33 @@ void DraftUi::keys() {
   if (enter && !editing_) submit(true);
 }
 
+// The options of a question in a small list that ends at `at`. True when one was clicked.
+bool DraftUi::optionList(ImVec2 at, const std::vector<std::string>& keys) {
+  ImGui::SetNextWindowPos({at.x, at.y - 4 * ui_}, ImGuiCond_Always, {0, 1});
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {6 * ui_, 6 * ui_});
+  std::string pick;
+  if (ImGui::Begin("##options", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav)) {
+    ImGui::BringWindowToDisplayFront(ImGui::GetCurrentWindow());
+    float wide = 0;
+    for (auto& k : keys) wide = std::max(wide, ImGui::CalcTextSize(k.c_str()).x);
+    for (auto& k : keys) {
+      const ImVec2 o = ImGui::GetCursorScreenPos();
+      if (ImGui::Selectable(("##" + k).c_str(), false, 0, {wide + 16 * ui_, 0})) pick = k;
+      float x = o.x + 6 * ui_;
+      for (char c : k) { const char q[2] = {c, 0}; ImGui::GetWindowDrawList()->AddText({x, o.y}, std::isupper((unsigned char)c) || std::isdigit((unsigned char)c) ? kAccent : kInk, q); x += ImGui::CalcTextSize(q).x; }
+    }
+  }
+  ImGui::End();
+  ImGui::PopStyleVar();
+  if (pick.empty()) return false;
+  auto& s = ses();
+  print(s.prompt() + " " + pick);
+  s.cursor = cursor_;
+  s.text(pick);
+  requests();
+  return true;
+}
+
 void DraftUi::commandLine(ImVec2 p, ImVec2 size) {
   FixedWindow w("##command", p, size, IM_COL32(30, 34, 40, 255), {6 * ui_, 2 * ui_});
   auto* dl = ImGui::GetWindowDrawList();
@@ -920,7 +947,14 @@ void DraftUi::commandLine(ImVec2 p, ImVec2 size) {
   else if (auto* a = s.ask()) {
     put(s.command()->name + "  ", kAccent);
     put(a->prompt, kInk);
-    if (!a->keys.empty()) {
+    // Options that don't fit in the line stand in a list above it.
+    float need = 60 * ui_;
+    for (auto& k : a->keys) need += ImGui::CalcTextSize(k.c_str()).x + ImGui::CalcTextSize(" ").x;
+    const bool list = x + need > p.x + size.x - 120 * ui_;
+    if (list) {
+      if (optionList({x, p.y}, a->keys)) { dl->PopClipRect(); return; }
+      put(", from the list", kDim);
+    } else if (!a->keys.empty()) {
       put(" or [", kDim);
       for (std::size_t i = 0; i < a->keys.size(); ++i) {
         if (i) put(" ", kDim);
@@ -940,7 +974,11 @@ void DraftUi::commandLine(ImVec2 p, ImVec2 size) {
     if (!a->def.empty()) put(" <" + a->def + ">", kInk);
     put(": ", kInk);
   }
+  // A long answer shows its end, where the next letter goes.
+  const float room = p.x + size.x - 12 * ui_ - x, wide = ImGui::CalcTextSize(typed_.c_str()).x;
+  if (wide > room) dl->PushClipRect({x, p.y}, {x + room + 2, p.y + size.y}, true), x -= wide - room;
   put(typed_, kInk);
+  if (wide > room) dl->PopClipRect();
   if (std::fmod(ImGui::GetTime(), 1.0) < 0.6) dl->AddLine({x + 1, y + 1}, {x + 1, y + lh - 3}, kInk, ui_);
   dl->PopClipRect();
   // Commands that start with what is typed, in a list above.

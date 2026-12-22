@@ -243,7 +243,8 @@ void DraftUi::keepText(const std::string& text, bool script) {
   using Filters = std::vector<FileFilter>;
   std::string p = script ? saveFileDialog("Keep the steps as", Filters{{"Script", {"scr"}}}, "steps.scr") : saveFileDialog("Save the list", Filters{{"Spreadsheet list", {"csv"}}}, "list.csv");
   if (p.empty()) return;
-  if (fileName(p).find('.') == std::string::npos) p += script ? ".scr" : ".csv";
+  const std::string ext = script ? ".scr" : ".csv";       // never in place of a drawing
+  if (p.size() < 4 || !sameName(p.substr(p.size() - 4), ext)) p += ext;
   std::string out = text;
   if (!script) {
     out = "\xEF\xBB\xBF";                                  // so spreadsheets read the letters right

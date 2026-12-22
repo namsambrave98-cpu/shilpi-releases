@@ -612,7 +612,8 @@ Task<> cmdRapiddist(Session& s) {
       }
       auto show = [&](P2 a, P2 b, bool across) {
         out.push_back(makeLine(a, b));
-        Entity x = makeText((a + b) / 2 + (across ? P2{0, px * 4} : P2{px * 4, 0}), q->len(dist(a, b)), h);
+        const P2 end = dist(a, c) > dist(b, c) ? a : b;       // clear of the crosshair
+        Entity x = makeText(c + (end - c) * 0.55 + (across ? P2{0, px * 4} : P2{px * 4, 0}), q->len(dist(a, b)), h);
         out.push_back(x);
       };
       for (int k = 0; k < 2; ++k) {

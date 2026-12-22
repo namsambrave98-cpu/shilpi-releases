@@ -774,7 +774,11 @@ Task<Reply> Session::askEntity(std::string prompt, std::vector<std::string> keys
   q.def = def;
   q.preview = pv;
   q.want = WantPick | (windows ? unsigned(WantWindow) : 0u);
-  co_return co_await ask(std::move(q));
+  for (;;) {
+    Reply r = co_await ask(q);
+    if (windows || r.kind != Reply::Pick || r.id) co_return r;
+    print("Nothing there. Pick again, or press Enter to stop.");
+  }
 }
 
 Task<std::vector<Id>> Session::select(std::string prompt, bool usePicked) {
