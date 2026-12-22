@@ -258,6 +258,11 @@ the model and update when a slider changes. The Python node gets inputs `x`,
 `y`, `z`; the variables named in its *outputs* field (default `a`) become its
 outputs.
 
+## Grasshopper
+
+**View > Grasshopper** runs your own Grasshopper definitions in the Rhino on this
+computer and keeps their result in the model. See [GRASSHOPPER.md](GRASSHOPPER.md).
+
 ## Python
 
 The *Python* tab runs scripts against the open document as one undo step.

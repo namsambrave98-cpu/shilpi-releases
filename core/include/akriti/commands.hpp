@@ -35,6 +35,9 @@ struct InputSpec {
   bool acceptEdges = false;              // Objects: an edge of a surface or solid may stand for a curve
   bool acceptFaces = false;              // Objects: one face of a polysurface or solid may stand for a surface
   bool anyState = false;                 // Objects: hidden and locked objects may be picked too (ShowSelected, UnlockSelected)
+  // Number: what clicking gives. Distance from the last point; or, with two clicks, the angle
+  // between two directions from the last point (Rotate) or the ratio of two distances (Scale).
+  enum class Measure { Distance, Angle, Ratio } measure = Measure::Distance;
   int onObject = -1;                     // Point: a point on the object picked at this input; a click lands on its surface
 };
 
@@ -168,6 +171,10 @@ class CommandSession {
   // The objects already given for input `i` (empty if it is not an object input or not given yet).
   std::vector<ObjectId> objectsGiven(int i) const;
   std::optional<Vec3> lastPoint() const { return lastPoint_; }
+  // The first reference point clicked for an angle or a scale factor, while the second is awaited.
+  std::optional<Vec3> referencePoint() const { return refPoint_; }
+  // What a click at p would give for the current number (distance, angle or ratio), for previews.
+  std::optional<double> measured(const Vec3& p) const;
   const std::vector<Vec3>& pendingPoints() const { return repeatPoints_; }
   std::vector<ObjectId> lastCreated() const { return created_; }
   std::string lastCommandName() const { return lastName_; }
@@ -206,6 +213,7 @@ class CommandSession {
   std::vector<ObjectId> repeatObjects_;
   std::optional<Vec3> lastPoint_;
   std::optional<Vec3> anchor_;  // last point of an earlier command, for typed relative input
+  std::optional<Vec3> refPoint_;
   std::vector<ObjectId> created_;
   std::string lastName_;
   bool cplaneChanged_ = false;

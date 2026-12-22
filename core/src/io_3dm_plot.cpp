@@ -31,6 +31,8 @@ constexpr double kPi = 3.14159265358979323846;
 constexpr const wchar_t* kDocKey = L"akriti.plot";       // what .3dm has no place for: layer states and scales
 constexpr const wchar_t* kDetailKey = L"akriti.detail";  // a detail's display mode when Rhino has none like it
 
+constexpr const char* kSystemHatches[] = {"Solid", "Hatch1", "Hatch2", "Hatch3", "HatchDash", "Grid", "Grid60", "Plus", "Squares"};
+
 std::string utf8(const ON_wString& w) {
   ON_String s(w);
   return s.Array() ? std::string(s.Array()) : std::string();
@@ -109,6 +111,10 @@ struct Reader::Impl {
   }
 
   void tables() {
+    // Rhino's own linetypes and patterns have fixed negative numbers and are often not in the file's table.
+    const char* lt[] = {"Hidden", "Dashed", "DashDot", "Center", "Border", "Dots"};
+    for (int i = 0; i < 6; ++i) linetypes[-4 - i] = lt[i];
+    for (int i = 0; i < 9; ++i) hatches[-1 - i] = kSystemHatches[i];
     each<ON_Linetype>(ON_ModelComponent::Type::LinePattern, [&](const ON_Linetype& l) {
       Linetype t;
       t.name = utf8(l.Name());
@@ -510,6 +516,9 @@ struct Writer::Impl {
   int hatch(const std::string& name) {
     const HatchPattern* h = doc.hatch(name);
     if (!h) return ON_UNSET_INT_INDEX;
+    for (int i = 0; i < 9; ++i)
+      if (h->name == kSystemHatches[i] && *h == *std::find_if(standardHatches().begin(), standardHatches().end(), [&](auto& x) { return x.name == h->name; }))
+        return -1 - i;
     if (auto it = hatches.find(h->name); it != hatches.end()) return it->second;
     ON_HatchPattern p;
     p.SetName(wide(h->name).Array());

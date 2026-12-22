@@ -351,7 +351,7 @@ void registerBuiltinCommands(CommandRegistry& r) {
                   applyTransform(c, id, geom::move(named(c.doc(), id), d), trsfMap(translation(d)), "copy"));
           }});
   add(r, {"Rotate", {"Ro"}, "Rotate objects about a centre on the construction plane", "Transform", Persona::All,
-          {objs("Objects to rotate"), pt("Centre of rotation"), num("Angle in degrees", "90")},
+          {objs("Objects to rotate"), pt("Centre of rotation"), measuring(num("Angle in degrees", "90"), InputSpec::Measure::Angle)},
           [](CommandContext& c) {
             Vec3 axis = c.cplane().normal();
             for (auto id : c.objects(0))
@@ -359,7 +359,7 @@ void registerBuiltinCommands(CommandRegistry& r) {
                                                  trsfMap(rotation(c.point(1), axis, c.number(2)))));
           }});
   add(r, {"Scale", {"Sc"}, "Scale objects equally in all directions", "Transform", Persona::All,
-          {objs("Objects to scale"), pt("Origin point"), num("Scale factor", "2")},
+          {objs("Objects to scale"), pt("Origin point"), measuring(num("Scale factor", "2"), InputSpec::Measure::Ratio)},
           [](CommandContext& c) {
             gp_Trsf t;
             t.SetScale(occ::P(c.point(1)), c.number(2));
@@ -368,7 +368,7 @@ void registerBuiltinCommands(CommandRegistry& r) {
                   applyTransform(c, id, geom::scale(named(c.doc(), id), c.point(1), c.number(2)), trsfMap(t)));
           }});
   add(r, {"Scale1D", {}, "Scale objects along the construction plane x axis", "Transform", Persona::All,
-          {objs("Objects to scale"), pt("Origin point"), num("Scale factor", "2")},
+          {objs("Objects to scale"), pt("Origin point"), measuring(num("Scale factor", "2"), InputSpec::Measure::Ratio)},
           [](CommandContext& c) {
             const Plane& cp = c.cplane();
             double f = c.number(2);
