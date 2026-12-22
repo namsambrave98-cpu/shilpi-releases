@@ -4,13 +4,13 @@ Build order for matching Rhino. Names come from McNeel's public Rhino 8 command 
 
 Status: **has** means Akriti has a command of that name (or a Rhino alias). **partial** means a related Akriti command covers part of it. **lacks** means nothing yet. **not applicable** means the command only makes sense inside Rhino itself (its licence, plug-ins, account or website); the note says why, and these are not built. The last column says how the Akriti command was checked: by hand with the mouse in the running app, run in the app from its command line, by an automated test, or not yet tried. A "has" is not a claim that every Rhino option is there.
 
-Totals: 1075 Rhino commands listed. has 306, partial 12, lacks 734, not applicable 23.
+Totals: 1075 Rhino commands listed. has 317, partial 12, lacks 723, not applicable 23.
 
 | Group | has | partial | lacks | not applicable |
 |---|---|---|---|---|
 | P1 surfaces | 97 | 0 | 0 | 0 |
 | P2 modelling | 85 | 0 | 1 | 0 |
-| everyday work | 103 | 2 | 264 | 0 |
+| everyday work | 114 | 2 | 253 | 0 |
 | meshes | 0 | 0 | 109 | 0 |
 | SubD | 0 | 0 | 55 | 0 |
 | rendering | 1 | 0 | 78 | 0 |
@@ -234,8 +234,8 @@ Totals: 1075 Rhino commands listed. has 306, partial 12, lacks 734, not applicab
 | AreaCentroid | P3 later | everyday work | has | run in the app |  |
 | AreaMoments | P3 later | everyday work | has | run in the app |  |
 | ArrayCrvOnSrf | P3 later | everyday work | lacks |  |  |
-| ArrayHole | P3 later | everyday work | lacks |  |  |
-| ArrayHolePolar | P3 later | everyday work | lacks |  |  |
+| ArrayHole | P3 later | everyday work | has | run in the app |  |
+| ArrayHolePolar | P3 later | everyday work | has | run in the app |  |
 | Arrowhead | P3 later | everyday work | lacks |  |  |
 | AssignBlankTexture | P3 later | rendering | lacks |  |  |
 | AttachGHSData | P3 later | file and settings | lacks |  |  |
@@ -313,7 +313,7 @@ Totals: 1075 Rhino commands listed. has 306, partial 12, lacks 734, not applicab
 | ConvertToSingleSpans | P3 later | everyday work | lacks |  |  |
 | CopyCPlaneSettingsToAll | P3 later | display and interface | lacks |  |  |
 | CopyCPlaneToAll | P3 later | display and interface | lacks |  |  |
-| CopyHole | P3 later | everyday work | lacks |  |  |
+| CopyHole | P3 later | everyday work | has | run in the app |  |
 | CopyLayout | P3 later | everyday work | lacks |  |  |
 | CopyLinkedBlockDefinition | P3 later | everyday work | lacks |  |  |
 | CopyRenderWindowToClipboard | P3 later | rendering | lacks |  |  |
@@ -541,7 +541,7 @@ Totals: 1075 Rhino commands listed. has 306, partial 12, lacks 734, not applicab
 | MacroEditor | P3 later | file and settings | lacks |  |  |
 | Macros | P3 later | file and settings | lacks |  |  |
 | Maelstrom | P3 later | everyday work | lacks |  |  |
-| MakeHole | P3 later | everyday work | lacks |  |  |
+| MakeHole | P3 later | everyday work | has | run in the app |  |
 | MakeSubDFriendly | P3 later | SubD | lacks |  |  |
 | MakeUniform | P3 later | everyday work | has | run in the app | missing: drops weights on rational curves |
 | MakeUniformUV | P3 later | everyday work | lacks |  |  |
@@ -589,13 +589,13 @@ Totals: 1075 Rhino commands listed. has 306, partial 12, lacks 734, not applicab
 | MeshTruncatedCone | P3 later | meshes | lacks |  |  |
 | MigratePlugins | P3 later | not applicable | not applicable |  | moves Rhino plug-ins between Rhino versions |
 | Minimize | P3 later | display and interface | lacks |  |  |
-| MirrorHole | P3 later | everyday work | lacks |  |  |
+| MirrorHole | P3 later | everyday work | has | run in the app |  |
 | ModelBasepoint | P3 later | file and settings | lacks |  |  |
 | ModifyRadius | P3 later | everyday work | lacks |  |  |
 | MoveCrv | P3 later | everyday work | lacks |  |  |
 | MoveEdge | P3 later | everyday work | lacks |  |  |
 | MoveExtractedIsocurve | P3 later | everyday work | lacks |  |  |
-| MoveHole | P3 later | everyday work | lacks |  |  |
+| MoveHole | P3 later | everyday work | has | tested in app by hand |  |
 | MoveTargetToObjects | P3 later | display and interface | lacks |  |  |
 | MoveUntrimmedEdge | P3 later | everyday work | lacks |  |  |
 | MoveUntrimmedFace | P3 later | everyday work | lacks |  |  |
@@ -653,7 +653,7 @@ Totals: 1075 Rhino commands listed. has 306, partial 12, lacks 734, not applicab
 | PerspectiveAngle | P3 later | display and interface | lacks |  |  |
 | PerspectiveMatch | P3 later | display and interface | lacks |  |  |
 | Picture | P3 later | display and interface | lacks |  |  |
-| PlaceHole | P3 later | everyday work | lacks |  |  |
+| PlaceHole | P3 later | everyday work | has | run in the app |  |
 | Plan | P3 later | display and interface | lacks |  |  |
 | Planar | P3 later | everyday work | lacks |  |  |
 | PlanarDifference | P3 later | everyday work | has | run in the app |  |
@@ -751,14 +751,14 @@ Totals: 1075 Rhino commands listed. has 306, partial 12, lacks 734, not applicab
 | Restore | P3 later | display and interface | lacks |  |  |
 | RevCloud | P3 later | everyday work | lacks |  |  |
 | Revert | P3 later | file and settings | lacks |  |  |
-| RevolvedHole | P3 later | everyday work | lacks |  |  |
+| RevolvedHole | P3 later | everyday work | has | run in the app |  |
 | Rib | P3 later | everyday work | lacks |  |  |
 | RibbonOffset | P3 later | everyday work | lacks |  |  |
 | RLeaderEdit | P3 later | everyday work | lacks |  |  |
 | RotateCamera | P3 later | display and interface | lacks |  |  |
-| RotateHole | P3 later | everyday work | lacks |  |  |
+| RotateHole | P3 later | everyday work | has | run in the app |  |
 | RotateView | P3 later | display and interface | lacks |  |  |
-| RoundHole | P3 later | everyday work | lacks |  |  |
+| RoundHole | P3 later | everyday work | has | tested in app by hand |  |
 | RTextEdit | P3 later | everyday work | lacks |  |  |
 | Run | P3 later | file and settings | lacks |  |  |
 | RunPythonScript | P3 later | file and settings | lacks |  |  |
@@ -1054,7 +1054,7 @@ Totals: 1075 Rhino commands listed. has 306, partial 12, lacks 734, not applicab
 | UnpackTextures | P3 later | rendering | lacks |  |  |
 | UnrollSrfUV | P3 later | everyday work | lacks |  |  |
 | UntrimBorder | P3 later | everyday work | lacks |  |  |
-| UntrimHoles | P3 later | everyday work | lacks |  |  |
+| UntrimHoles | P3 later | everyday work | has | run in the app |  |
 | Unweld | P3 later | meshes | lacks |  |  |
 | UnweldEdge | P3 later | meshes | lacks |  |  |
 | UnweldVertex | P3 later | meshes | lacks |  |  |

@@ -43,6 +43,17 @@ the chosen objects and `Unisolate` brings back what it hid; `IsolateLock` and
 `UnisolateLock` do the same with locking. `HideSwap` and `LockSwap` swap the
 two sides. Hidden and locked objects keep that state in Akriti and .3dm files.
 
+**Holes** (the *Holes* tools): `RoundHole` drills a round hole where you click
+on a surface, through or to a depth. `MakeHole` cuts flat closed curves in,
+square to their plane; `PlaceHole` sets a closed curve onto a surface by a base
+point; `RevolvedHole` spins a profile round its axis into a drill shape (a
+countersink, say) and sinks it in. To change a hole that is already there,
+click an edge round its rim: `MoveHole` closes it and opens it elsewhere,
+`CopyHole`, `MirrorHole`, `ArrayHole` and `ArrayHolePolar` add copies, and
+`RotateHole` turns it round a point. While a command asks for a point on the
+object, the cursor rides on its surface. `UntrimHoles` removes the holes from
+a surface.
+
 ## Mouse
 
 | Action | Effect |

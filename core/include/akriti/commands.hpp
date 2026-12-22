@@ -35,6 +35,7 @@ struct InputSpec {
   bool acceptEdges = false;              // Objects: an edge of a surface or solid may stand for a curve
   bool acceptFaces = false;              // Objects: one face of a polysurface or solid may stand for a surface
   bool anyState = false;                 // Objects: hidden and locked objects may be picked too (ShowSelected, UnlockSelected)
+  int onObject = -1;                     // Point: a point on the object picked at this input; a click lands on its surface
 };
 
 // An edge of an object, used where a command takes curves: "#5.e3" is edge 3
@@ -131,6 +132,7 @@ void registerSelectionCommands(CommandRegistry& reg);  // selection_commands.cpp
 void registerEverydayCommands(CommandRegistry& reg);   // everyday_commands.cpp
 void registerCleanupCommands(CommandRegistry& reg);    // cleanup_commands.cpp
 void registerVisibilityCommands(CommandRegistry& reg); // visibility_commands.cpp
+void registerHoleCommands(CommandRegistry& reg);       // hole_commands.cpp
 
 // Parse "x,y,z", "x,y", "@dx,dy,dz" (relative) or "@dist<angle" (polar, on the cplane).
 std::optional<Vec3> parsePoint(const std::string& text, const Plane& cplane, const std::optional<Vec3>& last);
@@ -158,6 +160,8 @@ class CommandSession {
   const CommandDef* command() const { return def_; }
   std::string prompt() const;            // e.g. "First corner of box"
   const InputSpec* currentInput() const;
+  // The objects already given for input `i` (empty if it is not an object input or not given yet).
+  std::vector<ObjectId> objectsGiven(int i) const;
   std::optional<Vec3> lastPoint() const { return lastPoint_; }
   const std::vector<Vec3>& pendingPoints() const { return repeatPoints_; }
   std::vector<ObjectId> lastCreated() const { return created_; }

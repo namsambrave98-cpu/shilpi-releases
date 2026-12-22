@@ -85,4 +85,32 @@ TopoDS_Shape moveFace(const TopoDS_Shape& solid, const TopoDS_Shape& face, doubl
 TopoDS_Shape blendEdge(const TopoDS_Shape& solid, const std::vector<TopoDS_Shape>& edges, double radius,
                        int* smoothCount = nullptr, int* total = nullptr);
 
+// ---- holes (holes.cpp)
+// Drill a round hole into the face nearest `pointOnSurface`, straight in along its
+// normal; `depth` <= 0 goes right through.
+TopoDS_Shape drillCylinder(const TopoDS_Shape& s, const Vec3& pointOnSurface, double radius, double depth,
+                           Vec3* centre = nullptr, Vec3* direction = nullptr);
+// Cut flat closed curves through a solid or polysurface along `direction`: to `depth`,
+// or right through both ways when `bothSides` (or depth <= 0).
+TopoDS_Shape cutHoleFromCurves(const TopoDS_Shape& s, const std::vector<TopoDS_Shape>& curves, const Vec3& direction,
+                               double depth, bool bothSides);
+// Place a flat closed curve's `base` point on the surface at `target`, facing along the
+// surface, turned by `turn` radians, and cut it in (depth <= 0: through).
+TopoDS_Shape placeHole(const TopoDS_Shape& s, const TopoDS_Shape& profile, const Vec3& base, const Vec3& target,
+                       double depth, double turn);
+// Revolve a profile round its axis into a drill shape and sink it at `target`, the axis
+// start on the surface and the axis pointing in.
+TopoDS_Shape revolvedHole(const TopoDS_Shape& s, const TopoDS_Shape& profile, const Vec3& axisStart, const Vec3& axisEnd,
+                          const Vec3& target);
+// An existing hole, found from an edge round its rim: the hole as a solid, the object
+// with the hole filled in, the middle of the rim and the direction into the object.
+struct HoleParts {
+  TopoDS_Shape hole, filled;
+  Vec3 rimCentre, direction;
+};
+HoleParts takeHole(const TopoDS_Shape& s, const TopoDS_Shape& rimEdge);
+TopoDS_Shape cutHole(const TopoDS_Shape& s, const TopoDS_Shape& hole);
+// A surface or polysurface with every inner trim boundary removed.
+TopoDS_Shape untrimHoles(const TopoDS_Shape& s);
+
 }  // namespace ak::mdl

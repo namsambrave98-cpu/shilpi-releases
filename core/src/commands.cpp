@@ -438,6 +438,12 @@ CommandSession::Status CommandSession::feedPoint(const Vec3& p) {
   return advance();
 }
 
+std::vector<ObjectId> CommandSession::objectsGiven(int i) const {
+  if (i < 0 || std::size_t(i) >= values_.size() || std::size_t(i) >= index_) return {};
+  if (auto v = std::get_if<std::vector<ObjectId>>(&values_[i])) return *v;
+  return {};
+}
+
 CommandSession::Status CommandSession::feedObjects(const std::vector<ObjectId>& ids) {
   auto* in = currentInput();
   if (!in || in->kind != InputKind::Objects) return status_;

@@ -211,12 +211,20 @@ void Document::begin(const std::string& label) {
     txStart_ = state_;
     txLabel_ = label;
     txDirty_ = false;
+    txNested_.clear();
+  } else {
+    // A transaction inside another (a command run by a script): remember where it began,
+    // so a failure undoes only this command.
+    txNested_.push_back({state_, txDirty_});
   }
 }
 
 void Document::commit() {
   if (txDepth_ == 0) return;
-  if (--txDepth_ > 0) return;
+  if (--txDepth_ > 0) {
+    if (!txNested_.empty()) txNested_.pop_back();
+    return;
+  }
   if (!txDirty_) return;
   undo_.push_back(Step{txLabel_, std::move(txStart_)});
   if (undo_.size() > undoLimit_) undo_.erase(undo_.begin());
@@ -227,7 +235,20 @@ void Document::commit() {
 
 void Document::rollback() {
   if (txDepth_ == 0) return;
+  if (txDepth_ > 1 && !txNested_.empty()) {
+    // Undo only the inner transaction; the outer one carries on.
+    --txDepth_;
+    state_ = std::move(txNested_.back().first);
+    txDirty_ = txNested_.back().second;
+    txNested_.pop_back();
+    for (auto it = selection_.begin(); it != selection_.end();)
+      it = state_.objects.count(*it) ? std::next(it) : selection_.erase(it);
+    ++changeCounter_;
+    notify();
+    return;
+  }
   txDepth_ = 0;
+  txNested_.clear();
   if (txDirty_) {
     state_ = std::move(txStart_);
     for (auto it = selection_.begin(); it != selection_.end();)

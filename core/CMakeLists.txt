@@ -17,6 +17,8 @@ add_library(akriti_core
   src/everyday_commands.cpp
   src/cleanup_commands.cpp
   src/visibility_commands.cpp
+  src/holes.cpp
+  src/hole_commands.cpp
   src/materials.cpp
   src/tessellate.cpp
   src/commands.cpp

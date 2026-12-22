@@ -76,6 +76,10 @@ const std::vector<std::pair<const char*, std::vector<Tool>>>& toolsFor(Persona p
                      {"Array", "ArrayLinear"}, {"Polar array", "ArrayPolar"},
                      {"Bend", "Bend"}, {"Twist", "Twist"}, {"Taper", "Taper"}, {"Flow along curve", "Flow"},
                      {"Flow along surface", "FlowAlongSrf"}, {"Orient on surface", "OrientOnSrf"}, {"Array on surface", "ArraySrf"}}},
+      {"Holes", {{"Round hole", "RoundHole"}, {"Hole from curves", "MakeHole"}, {"Place hole", "PlaceHole"},
+                 {"Revolved hole", "RevolvedHole"}, {"Move hole", "MoveHole"}, {"Copy hole", "CopyHole"},
+                 {"Rotate hole", "RotateHole"}, {"Mirror hole", "MirrorHole"}, {"Array holes", "ArrayHole"},
+                 {"Polar array holes", "ArrayHolePolar"}, {"Untrim holes", "UntrimHoles"}}},
       {"Visibility", {{"Hide", "Hide"}, {"Show all", "Show"}, {"Show some", "ShowSelected"}, {"Hide swap", "HideSwap"},
                       {"Isolate", "Isolate"}, {"Unisolate", "Unisolate"}, {"Lock", "Lock"}, {"Unlock all", "Unlock"},
                       {"Unlock some", "UnlockSelected"}, {"Lock swap", "LockSwap"}}},
@@ -1209,6 +1213,16 @@ void App::viewport(ViewPanel& v, int index) {
     snaps_.enabled = !ImGui::IsKeyDown(ImGuiMod_Alt);
     snaps_.hideBehind = (v.opt.shaded || v.opt.rendered) && !v.opt.xray;
     hoverSnap_ = snap(doc_, cache_, v.cam, mx, my, pw, ph, snaps_, session_.lastPoint());
+    // A point that belongs on an object (a hole's centre): the cursor rides on its surface
+    // unless an object snap already found a point.
+    if (auto* in = session_.currentInput(); in && in->kind == InputKind::Point && in->onObject >= 0 && !hoverSnap_.snapped) {
+      auto given = session_.objectsGiven(in->onObject);
+      if (!given.empty())
+        if (auto hit = hitObject(cache_, v.cam.rayAt(mx, my, pw, ph), refObject(given.front()))) {
+          hoverSnap_.point = *hit;
+          hoverSnap_.kind = "On";
+        }
+    }
     // Wheel zoom at the cursor.
     if (io.MouseWheel != 0) v.cam.zoomAt(std::pow(0.85, io.MouseWheel), mx, my, pw, ph);
     // Begin a drag or a click.

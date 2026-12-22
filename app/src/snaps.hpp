@@ -35,4 +35,7 @@ struct SnapResult {
 SnapResult snap(const Document& doc, const render::SceneCache& cache, const render::Camera& cam, double px, double py,
                 double w, double h, const SnapSettings& s, const std::optional<Vec3>& lastPoint);
 
+// Where a view ray first meets one object's shaded faces, if it does.
+std::optional<Vec3> hitObject(const render::SceneCache& cache, const render::Ray& ray, ObjectId id);
+
 }  // namespace ak::app

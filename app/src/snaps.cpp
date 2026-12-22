@@ -57,6 +57,32 @@ bool blocked(const render::SceneCache& cache, const render::Ray& ray, double tMa
 
 }  // namespace
 
+std::optional<Vec3> hitObject(const render::SceneCache& cache, const render::Ray& ray, ObjectId id) {
+  auto it = cache.entries().find(id);
+  if (it == cache.entries().end() || !it->second.mesh || it->second.mesh->indices.empty()) return std::nullopt;
+  const auto& m = *it->second.mesh;
+  Vec3 org = ray.origin - m.origin;
+  auto P = [&](std::uint32_t i) { return Vec3{m.positions[3 * i], m.positions[3 * i + 1], m.positions[3 * i + 2]}; };
+  double best = 1e300;
+  for (std::size_t i = 0; i + 2 < m.indices.size(); i += 3) {
+    Vec3 a = P(m.indices[i]), b = P(m.indices[i + 1]), c = P(m.indices[i + 2]);
+    Vec3 e1 = b - a, e2 = c - a, pv = ray.dir.cross(e2);
+    double det = e1.dot(pv);
+    if (std::abs(det) < 1e-18) continue;
+    double inv = 1 / det;
+    Vec3 tv = org - a;
+    double u = tv.dot(pv) * inv;
+    if (u < 0 || u > 1) continue;
+    Vec3 qv = tv.cross(e1);
+    double v = ray.dir.dot(qv) * inv;
+    if (v < 0 || u + v > 1) continue;
+    double t = e2.dot(qv) * inv;
+    if (t > 0 && t < best) best = t;
+  }
+  if (best > 1e299) return std::nullopt;
+  return ray.origin + ray.dir * best;
+}
+
 SnapResult snap(const Document& doc, const render::SceneCache& cache, const render::Camera& cam, double px, double py,
                 double w, double h, const SnapSettings& s, const std::optional<Vec3>& lastPoint) {
   SnapResult r;

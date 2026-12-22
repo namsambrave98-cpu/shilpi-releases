@@ -1723,6 +1723,7 @@ void registerBuiltinCommands(CommandRegistry& r) {
   registerEverydayCommands(r);
   registerCleanupCommands(r);
   registerVisibilityCommands(r);
+  registerHoleCommands(r);
 }
 
 }  // namespace ak

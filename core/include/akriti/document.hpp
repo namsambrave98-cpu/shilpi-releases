@@ -186,6 +186,7 @@ class Document {
   State txStart_;
   std::string txLabel_;
   int txDepth_ = 0;
+  std::vector<std::pair<State, bool>> txNested_;  // state and dirty flag where each inner transaction began
   bool txDirty_ = false;
   std::vector<Step> undo_;
   std::vector<Step> redo_;
