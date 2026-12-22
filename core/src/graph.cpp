@@ -312,8 +312,10 @@ void evalPlain(const NodeType& t, Node& n, const std::vector<Value>& inputs, Gra
     std::vector<Value> one = inputs;
     for (auto& v : one)
       if (v.isList()) {
-        auto& l = std::get<List>(v.v);
-        v = l.empty() ? Value() : l[std::min(k, l.size() - 1)];
+        // Copied out first: the item lives inside the list it replaces.
+        const auto& l = std::get<List>(v.v);
+        Value item = l.empty() ? Value() : l[std::min(k, l.size() - 1)];
+        v = std::move(item);
       }
     EvalContext ctx{n, one, std::vector<Value>(t.outputs.size()), g};
     t.eval(ctx);
@@ -475,12 +477,22 @@ json valueToJson(const Value& v) {
   if (auto* d = std::get_if<double>(&v.v)) return {{"n", *d}};
   if (auto* p = std::get_if<Vec3>(&v.v)) return {{"p", {p->x, p->y, p->z}}};
   if (auto* s = std::get_if<std::string>(&v.v)) return {{"t", *s}};
+  if (auto* l = std::get_if<List>(&v.v)) {
+    json a = json::array();
+    for (auto& x : *l) a.push_back(valueToJson(x));
+    return json{{"l", a}};
+  }
   return json::object();
 }
 Value valueFromJson(const json& j) {
   if (j.contains("n")) return Value(j["n"].get<double>());
   if (j.contains("p")) return Value(Vec3{j["p"][0], j["p"][1], j["p"][2]});
   if (j.contains("t")) return Value(j["t"].get<std::string>());
+  if (j.contains("l")) {
+    List l;
+    for (auto& x : j["l"]) l.push_back(valueFromJson(x));
+    return Value(std::move(l));
+  }
   return {};
 }
 }  // namespace

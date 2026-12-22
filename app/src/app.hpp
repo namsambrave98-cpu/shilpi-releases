@@ -99,6 +99,8 @@ struct SelectionFilter {
   bool edges = true, faces = true;  // sub-objects for commands that take them
 };
 
+class AiScreen;
+
 // A key and the command it runs; "Ctrl+Shift+E", "Zoom Extents".
 struct Shortcut {
   std::string chord, command, about;
@@ -113,6 +115,8 @@ struct AppCommand {
 };
 
 class App {
+  friend class AiScreen;  // ai_screen.hpp: AI apps and the AI tab
+
  public:
   App(render::Gpu& gpu, GLFWwindow* window);
   ~App();
@@ -122,6 +126,7 @@ class App {
   void frame();
   bool quitRequested() const { return quit_; }
   void requestQuit();  // asks about unsaved work first
+  void pumpAi();        // every turn of the main loop, also while minimised
   bool resting() const;  // the screen has nothing to animate, so the next frame can wait for input
   void openFile(const std::string& path);
   // Run fully typed command lines separated by ';' (start-up scripts, demos).
@@ -287,6 +292,8 @@ class App {
   int activeView_ = 3;
   int maximized_ = -1;
   Persona persona_ = Persona::Model;
+  std::unique_ptr<AiScreen> ai_;
+  std::string* printTo_ = nullptr;           // set while an AI runs a view command: its messages go there
   std::unique_ptr<DraftUi> draft_;           // the 2D drafting screen, draft/ui.hpp
   SnapSettings snaps_;
   SnapResult hoverSnap_;

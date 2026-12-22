@@ -14,6 +14,8 @@ namespace ak::render {
 void snapshot(const Document& doc, const std::string& pngPath, const std::string& view = "Perspective", int width = 1280,
               int height = 800, const DisplayOptions& opt = {});
 
+// The same as writePng, into memory. Empty when it fails.
+std::vector<std::uint8_t> encodePng(const std::vector<std::uint8_t>& rgba, int width, int height);
 bool writePng(const std::string& path, const std::vector<std::uint8_t>& rgba, int width, int height);
 
 }  // namespace ak::render

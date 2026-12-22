@@ -33,6 +33,7 @@ add_executable(akriti WIN32 MACOSX_BUNDLE
   src/gh_panel.cpp
   src/gh_setup.cpp
   src/file_dialog.cpp
+  src/ai_screen.cpp
   src/draft/canvas.cpp
   src/draft/icons.cpp
   src/draft/ui.cpp
@@ -42,7 +43,7 @@ add_executable(akriti WIN32 MACOSX_BUNDLE
   src/draft/rules.cpp
   src/draft/sheets.cpp
   src/draft/files.cpp)
-target_link_libraries(akriti PRIVATE akriti::core akriti::link akriti::render akriti_imgui akriti::flags)
+target_link_libraries(akriti PRIVATE akriti::core akriti::ai akriti::link akriti::render akriti_imgui akriti::flags)
 if(TARGET akriti_python_embed)
   target_link_libraries(akriti PRIVATE akriti_python_embed)
   target_compile_definitions(akriti PRIVATE AKRITI_HAVE_PYTHON=1)
