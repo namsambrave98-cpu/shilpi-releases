@@ -9,6 +9,7 @@
 #include <imgui.h>
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 
@@ -49,6 +50,14 @@ void App::trackCursor(ViewPanel& v, double mx, double my, std::uint32_t pw, std:
   s.radiusPx = snaps_.radiusPx * uiPx();
   s.osnap = wanted && (snaps_.osnap != altDown());
   s.hideBehind = (v.opt.shaded || v.opt.rendered) && !v.opt.xray && !snapOccluded_;
+  s.from = trackBase();
+  if (snaps_.planar) s.level = s.from;
+  // A one-shot snap, typed or Shift-clicked, stands in for the others for one point.
+  if (oneShot_ && wanted) {
+    for (auto& n : snapNames()) s.*(n.flag) = false;
+    s.*(oneShot_) = true;
+    s.osnap = true;
+  }
   if (gumball_.active >= 0) s.skip = &doc_.selection();
   SnapResult os;
   if (s.osnap) os = snap(doc_, cache_, v.cam, mx, my, pw, ph, s);
@@ -74,6 +83,7 @@ void App::trackCursor(ViewPanel& v, double mx, double my, std::uint32_t pw, std:
   hoverTrack_ = cursor::track(ray.origin, ray.dir, v.cam.cplane(), trackBase(), held, a);
   hoverSnap_.point = hoverTrack_.point;
   hoverSnap_.snapped = os.snapped;
+  hoverSnap_.from3d = os.from3d;
   hoverSnap_.kind = held ? os.kind : hoverTrack_.kind;
   hoverSnap_.at = held ? *held : hoverTrack_.point;
 }
@@ -83,6 +93,16 @@ void App::trackCursor(ViewPanel& v, double mx, double my, std::uint32_t pw, std:
 bool App::typedConstraint(const std::string& text) {
   auto* in = session_.currentInput();
   if (!in || in->kind != InputKind::Point) return false;
+  // The name of an object snap uses it for this one point.
+  for (auto& n : snapNames()) {
+    std::string a = text, b = n.name;
+    for (auto& c : a) c = char(std::tolower((unsigned char)c));
+    for (auto& c : b) c = char(std::tolower((unsigned char)c));
+    if (a == b) {
+      oneShot_ = n.flag;
+      return true;
+    }
+  }
   Vec3 p;
   switch (cursor::typed(text, session_.lastPoint(), aids_, p)) {
     case cursor::Typed::Constraint:
@@ -118,12 +138,16 @@ void App::watchAids() {
   if (k == aidsKey_) return;
   aidsKey_ = k;
   aids_.clearOnce();
+  oneShot_ = nullptr;
 }
 
 std::string App::aidsText() const {
   std::string s;
   char b[64];
   auto part = [&](const char* t) { s += (s.empty() ? "" : ", ") + std::string(t); };
+  if (oneShot_)
+    for (auto& n : snapNames())
+      if (n.flag == oneShot_) part((std::string(n.name) + " snap").c_str());
   if (aids_.elevator) part("elevator");
   if (aids_.lock == cursor::Aids::Lock::Line) part("direction locked");
   if (aids_.lock == cursor::Aids::Lock::Circle) part("circle locked");
@@ -212,6 +236,10 @@ void App::drawCursor(const ViewPanel& v, int index, ImDrawList* dl, ImVec2 p0, I
       dl->AddCircleFilled(q, 2.5f * u, IM_COL32(255, 255, 255, 230));
       dl->AddCircle(q, 3.5f * u, IM_COL32(20, 20, 20, 200));
     }
+  }
+  if (hovered && hoverSnap_.snapped && hoverSnap_.from3d) {
+    ImVec2 t;
+    if (proj(*hoverSnap_.from3d, t) && proj(hoverSnap_.at, q)) dl->AddLine(t, q, IM_COL32(255, 255, 255, 230), u);
   }
   if (hovered && hoverSnap_.snapped && proj(hoverSnap_.at, q)) {
     dl->AddRect({q.x - 5 * u, q.y - 5 * u}, {q.x + 5 * u, q.y + 5 * u}, IM_COL32(255, 255, 255, 255), 0.0f, 0, 2.0f * u);
@@ -316,7 +344,8 @@ void App::armObjectDrag(ViewPanel& v, int index, double mx, double my, std::uint
   if (s.osnap) r = snap(doc_, cache_, v.cam, mx, my, pw, ph, s);
   if (!r.snapped) {
     s.osnap = s.near = true;
-    s.end = s.mid = s.center = s.point = false;
+    for (auto& n : snapNames()) s.*(n.flag) = false;
+    s.near = true;
     s.hideBehind = false;
     if (auto on = hitObject(cache_, v.cam.rayAt(mx, my, pw, ph), hit.id)) r.point = *on, r.snapped = true;
     else r = snap(doc_, cache_, v.cam, mx, my, pw, ph, s);

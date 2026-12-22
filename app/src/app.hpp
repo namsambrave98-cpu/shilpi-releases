@@ -207,6 +207,7 @@ class App {
   void zoomToRect(ViewPanel& v, double x0, double y0, double x1, double y1, std::uint32_t pw, std::uint32_t ph);
   cursor::Aids aids_;
   AidsKey aidsKey_;
+  bool SnapSettings::*oneShot_ = nullptr;  // a snap used for one point only
   cursor::Track hoverTrack_;
   ObjDrag objDrag_;
   std::vector<ClipItem> clipboard_;
