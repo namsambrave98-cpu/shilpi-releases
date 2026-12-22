@@ -94,6 +94,6 @@ Each group is finished, tried by hand and committed before the next.
 7. Layouts, viewports, plotting.
 8. The weekly list, then Classic workspace.
 
-Groups 1 to 7 and the weekly commands of 8 are done (December 2026). Still to
-come: hatches that follow their boundary, table objects, the 35 later commands
-in parity/GSTAR_COMMANDS.md and the Classic workspace.
+Groups 1 to 7, the weekly commands of 8 and most of the later ones are done
+(December 2026). Still to come: table objects, PDF underlays, constraints,
+fields, sheet sets, spelling and the Classic workspace.

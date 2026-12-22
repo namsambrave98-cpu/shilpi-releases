@@ -143,6 +143,9 @@ class Commands {
   const Command* find(const std::string& nameOrAlias) const;
   std::vector<const Command*> complete(const std::string& prefix, std::size_t limit = 12) const;
   const std::vector<Command>& all() const { return list_; }
+  // Short forms the user made: they win over the built-in ones. An empty command takes one away.
+  bool alias(const std::string& shortForm, const std::string& command);
+  std::map<std::string, std::string> own;    // short form to command
 
  private:
   std::vector<Command> list_;
@@ -214,6 +217,11 @@ class Session {
   static Clipboard& clipboard();            // shared by every open drawing
   std::map<std::string, double> num;        // remembered values: fillet radius, offset distance ...
   std::map<std::string, std::string> str;
+  // Layers new objects go to by themselves (AUTOLAYER): a command or "DIM", "TEXT", "HATCH" to a layer name.
+  std::map<std::string, std::string> autoLayers;
+  bool autoLayer = false;
+  // ACTRECORD: what was typed and picked since, one answer a line.
+  std::optional<std::string> recording;
   double remembered(const char* k, double d) const { auto i = num.find(k); return i == num.end() ? d : i->second; }
 
   Task<Reply> askPoint(std::string prompt, std::vector<std::string> keys = {}, std::optional<P2> base = {}, Preview pv = {}, std::string def = "");
@@ -246,6 +254,8 @@ class Session {
   double direction(const Reply& r, double otherwise) const { return r.kind != Reply::Number ? tables().ucs.angle + otherwise : r.clicked ? r.n : r.n + tables().ucs.angle; }
 
  private:
+  struct Noted;
+  int depth_ = 0;
   void resume(Reply r);
   void finish();
   std::optional<P2> typedPoint(const std::string& s, const std::optional<P2>& from, bool relative) const;
@@ -282,6 +292,25 @@ void registerLayout(Commands& c);
 void registerMore(Commands& c);
 void registerReferences(Commands& c);
 void registerShapes(Commands& c);
+void registerExtras(Commands& c);
+
+// What an object comes apart into, one level down. Empty: it does not.
+std::vector<Entity> brokenUp(const Session& s, const Entity& e);
+// Asks where a table goes and draws it. Cells are separated by tabs, rows by line ends.
+Task<> placeTable(Session& s, std::string cells);
+
+// Settings by their well-known names, for SETVAR and the settings window.
+struct Variable {
+  std::string name, help;
+  std::function<std::string(Session&)> get;
+  std::function<bool(Session&, const std::string&)> set;   // false: not a value it takes
+};
+const std::vector<Variable>& variables();
+const Variable* variable(const std::string& name);
+
+// Two drawings in one: what is the same in grey, what only `a` has in red, what only `b` has in green, with a box
+// round each place that differs. Returns how many objects are only in each.
+std::pair<std::size_t, std::size_t> compareDrawings(MemDb& out, const MemDb& a, const MemDb& b);
 
 // Bring the layers, line types, styles and blocks that `e` uses from one drawing into another.
 void adoptTables(Tables& into, const Tables& from, const std::vector<Entity>& e);

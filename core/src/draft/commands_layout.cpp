@@ -155,15 +155,8 @@ Task<> cmdVpview(Session& s) {
 }
 
 // Rows of cells as lines and text, tied together as a group: every drafting program reads them the same.
-Task<> cmdTable(Session& s) {
-  std::string cells = s.str.count("tablecells") ? s.str["tablecells"] : "";
-  if (cells.empty()) {
-    Reply c = co_await s.askNumber("Enter number of columns", {}, "3");
-    Reply r = co_await s.askNumber("Enter number of rows", {}, "4");
-    int nc = c.kind == Reply::Number ? std::clamp(int(c.n), 1, 100) : 3, nr = r.kind == Reply::Number ? std::clamp(int(r.n), 1, 1000) : 4;
-    for (int i = 0; i < nr; ++i) cells += std::string(std::size_t(nc - 1), '\t') + "\n";
-  }
-  s.str["tablecells"].clear();
+}  // namespace
+Task<> placeTable(Session& s, std::string cells) {
   std::vector<Strs> g;
   for (std::size_t a = 0; a < cells.size();) {
     std::size_t e = std::min(cells.find('\n', a), cells.size());
@@ -206,6 +199,18 @@ Task<> cmdTable(Session& s) {
   int n = 1;
   for (Id i : s.db.order()) if (s.db.get(i)->group.rfind("Table", 0) == 0) n = std::max(n, std::atoi(s.db.get(i)->group.c_str() + 5) + 1);
   for (auto& e : build(p.p)) { e.group = "Table" + std::to_string(n); s.add(e); }
+}
+namespace {
+Task<> cmdTable(Session& s) {
+  std::string cells = s.str.count("tablecells") ? s.str["tablecells"] : "";
+  if (cells.empty()) {
+    Reply c = co_await s.askNumber("Enter number of columns", {}, "3");
+    Reply r = co_await s.askNumber("Enter number of rows", {}, "4");
+    int nc = c.kind == Reply::Number ? std::clamp(int(c.n), 1, 100) : 3, nr = r.kind == Reply::Number ? std::clamp(int(r.n), 1, 1000) : 4;
+    for (int i = 0; i < nr; ++i) cells += std::string(std::size_t(nc - 1), '\t') + "\n";
+  }
+  s.str["tablecells"].clear();
+  co_await placeTable(s, cells);
 }
 
 Task<> cmdCopytolayer(Session& s) {

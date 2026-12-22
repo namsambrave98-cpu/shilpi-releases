@@ -6,6 +6,7 @@
 #include "canvas.hpp"
 
 #include <akriti/draft/engine.hpp>
+#include <akriti/draft/hatch.hpp>
 #include <akriti/draft/file.hpp>
 #include <akriti/draft/geom2d.hpp>
 
@@ -69,6 +70,10 @@ struct DraftPrefs {
 
 inline bool escapeTaken = false;             // Escape closed a list this frame, so the window under it stays
 
+// A window that Escape closes, in the middle of the screen the first time.
+void hatchTile(ImDrawList* dl, ImVec2 p, float z, const draft::HatchPattern& k);
+bool beginWindow(const char* title, bool* open, ImVec2 size, float k);
+
 class DraftUi {
  public:
   struct Host {
@@ -109,6 +114,7 @@ class DraftUi {
   void fileTabs(ImVec2 p, ImVec2 size);
   void spaceTabs(ImVec2 p, ImVec2 size);
   void commandLine(ImVec2 p, ImVec2 size);
+  bool optionList(ImVec2 at, const std::vector<std::string>& keys);
   void statusBar(ImVec2 p, ImVec2 size);
   void keys();
   void submit(bool enterKey);
@@ -170,6 +176,14 @@ class DraftUi {
   void referencesWindow();
   void viewsWindow();
   void kindsPopup();
+  bool blockTile(const draft::Tables& t, const std::shared_ptr<const draft::BlockDef>& b, float z);
+
+  // extras.cpp
+  void settingsByName();
+  void designCenter();
+  void toolPalettes();
+  void compareWith();
+  void keepText(const std::string& text, bool script);
   bool colorCombo(const char* id, draft::Props& p, float w, bool byLayer);
   bool colorPopup(int& index, std::optional<std::uint32_t>& rgb, bool byLayer);
   bool linetypeCombo(const char* id, std::string& v, float w, bool byLayer);
@@ -249,7 +263,8 @@ class DraftUi {
 
   // windows
   bool layers_ = false, dsettings_ = false, dimstyle_ = false, style_ = false, linetype_ = false, options_ = false, units_ = false, help_ = false,
-       textscr_ = false, qselect_ = false, ptype_ = false, table_ = false, plot_ = false, pagesetup_ = false, refs_ = false, viewlist_ = false;
+       textscr_ = false, qselect_ = false, ptype_ = false, table_ = false, plot_ = false, pagesetup_ = false, refs_ = false, viewlist_ = false,
+       sysvars_ = false, center_ = false, palettes_ = false;
   bool clean_ = false;
   int closing_ = -1;
   bool quitting_ = false;

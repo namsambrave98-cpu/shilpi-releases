@@ -378,6 +378,21 @@ sealed class Reader {
         r.Lines.Add(string.Join(",", n.Select(T.Str)));
       }
     r.F["v"] = "";
+    // The objects it follows: Akriti's own note of them, or the file's.
+    var around = new List<ulong>();
+    XY? seed = null;
+    if (h.ExtendedData.TryGet(App, out var x)) {
+      foreach (var q in x.Records)
+        if (q is ACadSharp.XData.ExtendedDataHandle k) around.Add(k.Value);
+        else if (q is ACadSharp.XData.ExtendedDataWorldCoordinate c) seed = new XY(c.Value.X, c.Value.Y);
+    } else if (h.IsAssociative && !f) {
+      foreach (var p in h.Paths) foreach (var q in p.Entities) if (q != null && !around.Contains(q.Handle)) around.Add(q.Handle);
+      if (h.SeedPoints.Count > 0 && (h.SeedPoints[0].X != 0 || h.SeedPoints[0].Y != 0)) seed = h.SeedPoints[0];
+    }
+    if (around.Count > 0) {
+      r.Set("so", string.Join(",", around.Select(q => "#" + q.ToString("X"))));
+      if (seed is { } at) r.Set("ft", T.Join(new[] { new[] { at.X, at.Y } }));
+    }
     if (h.GradientColor is { Enabled: true } g && g.Colors.Count > 0) {
       int rgb(Color c) => c.IsTrueColor ? (c.R << 16) | (c.G << 8) | c.B : Rgb(c);
       int a = rgb(g.Colors[0].Color), b = g.Colors.Count > 1 ? rgb(g.Colors[^1].Color) : 0xFFFFFF;

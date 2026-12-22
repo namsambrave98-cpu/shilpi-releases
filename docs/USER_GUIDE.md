@@ -133,8 +133,22 @@ command line below, the same command names and short forms (`L`, `PL`, `C`,
   only a part. Files are found beside the drawing first.
 - **Snaps.** The first point of a command is free unless a snap point is really
   close. Perpendicular is off until you tick it in `DSETTINGS`.
-- **Not there yet.** Hatches do not follow their boundary, and tables are saved
-  as lines and text. The full list is in
+- **Hatches** follow the objects around them when those change. *Follows edge* in
+  Properties, or *Associative* while hatching, turns it off.
+- **Express tab.** Text along an arc, a clear patch behind text, trimming all on one
+  side of a curve, several stretches at once, filling an area with a block,
+  distances that follow the cursor (`RAPIDDIST`), and tables of areas
+  (`AREATABLE`) or of everything in the drawing (`DATAEXTRACTION`).
+- **Compare.** `COMPARE` puts this drawing and another in a new tab: red is only
+  here, green only there, yellow boxes show where.
+- **Other drawings.** `ADCENTER` (Ctrl+2) takes blocks, layers and styles from another
+  drawing. `TOOLPALETTES` (Ctrl+3) keeps blocks and hatches at hand.
+- **Repeating work.** `ACTRECORD` writes down what you do until `ACTSTOP`, and
+  `SCRIPT` plays it. `ALIASEDIT` makes your own short forms. `AUTOLAYER` puts
+  dimensions, hatches and texts on their own layers. `SYSVDLG` lists settings
+  by name, such as `LTSCALE`, which can also be typed as they are.
+- **Not there yet.** Tables are saved as lines and text. PDF files can't be
+  attached, and there are no constraints, sheet sets or spelling check. The full list is in
   [parity/GSTAR_COMMANDS.md](parity/GSTAR_COMMANDS.md).
 
 ## Drawing sheets

@@ -571,7 +571,18 @@ void DraftUi::loadPrefs() {
   for (auto& f : old) fs::remove(f, ec);
   auto t = slurp(ownFolder() / "draft-settings.txt");
   if (!t) return;
-  std::istringstream f(*t);
+  // Short forms of the user's own stand on lines that start with "alias".
+  std::string plain;
+  {
+    std::istringstream all(*t);
+    for (std::string l; std::getline(all, l);) {
+      std::istringstream w(l);
+      std::string tag, a, c;
+      if (w >> tag && tag == "alias") { if (w >> a >> c) Commands::instance().alias(a, c); }
+      else plain += l + "\n";
+    }
+  }
+  std::istringstream f(plain);
   std::string k;
   double v;
   auto& p = prefs_;
@@ -593,6 +604,7 @@ void DraftUi::savePrefs() const {
   o << "snapVersion 2\nosnap " << p.osnap << "\northo " << p.ortho << "\npolar " << p.polar << "\notrack " << p.otrack << "\ngrid " << p.grid << "\nsnap " << p.snap << "\ndyn " << p.dyn << "\nlwt " << p.lwt << "\nqp " << p.qp << "\nsnapMask " << p.snapMask
     << "\npolarStep " << p.polarStep << "\ngridStep " << p.gridStep << "\nsnapStep " << p.snapStep << "\nbackground " << p.background << "\ncrosshair " << p.crosshair << "\npickbox " << p.pickbox << "\naperture " << p.aperture << "\ngripSize " << p.gripSize
     << "\ncommandLines " << p.commandLines << "\nproperties " << p.properties << "\nribbon " << p.ribbon << "\nwheelReverse " << p.wheelReverse << "\nrightClickEnter " << p.rightClickEnter << "\nautosaveMinutes " << p.autosaveMinutes << "\n";
+  for (auto& [a, c] : Commands::instance().own) o << "alias " << a << " " << c << "\n";
   spill(ownFolder() / "draft-settings.txt", o.str());
 }
 

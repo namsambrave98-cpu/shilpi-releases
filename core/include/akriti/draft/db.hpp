@@ -242,6 +242,7 @@ class MemDb : public Db {
   };
   void put(Id id, Ptr e);
   void dropPictures(const Tables& was, const Tables& is);
+  void followBoundaries();
   void note(Id id);
   std::vector<Id>& own(const std::string& sp);
   void compact() const;

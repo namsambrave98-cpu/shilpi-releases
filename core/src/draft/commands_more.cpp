@@ -73,7 +73,18 @@ Task<> cmdHatchedit(Session& s) {
     else s.print("That is not a hatch.");
   }
   Entity e = *s.db.get(id);
-  Reply p = co_await s.askText("Enter a pattern name", e.pattern);
+  Reply p;
+  for (;;) {
+    std::vector<std::string> keys{"Associate"};
+    if (!e.sources.empty()) keys[0] = "Disassociate";
+    p = co_await s.askText("Enter a pattern name", e.pattern, keys);
+    if (p.key("Disassociate")) e.sources.clear(), e.fit.clear();
+    else if (p.key("Associate")) {
+      e.sources = boundarySources(s.db, e.loops);
+      s.print(e.sources.empty() ? "No objects run along all of its edge." : "The hatch now follows " + std::to_string(e.sources.size()) + (e.sources.size() == 1 ? " object." : " objects."));
+    } else break;
+    s.db.set(id, e);
+  }
   std::string name = p.kind == Reply::Text ? p.s : e.pattern;
   double scale = e.patternScale, angle = e.patternAngle;
   if (!sameName(name, "SOLID")) {
@@ -201,6 +212,7 @@ Task<> cmdWblock(Session& s) {
     if (ids.empty()) co_return;
     for (Id i : ids) out.entities.push_back(*s.db.get(i));
   }
+  for (auto& e : out.entities) e.sources.clear();
   s.ui({"wblock", "", {}});
 }
 }  // namespace

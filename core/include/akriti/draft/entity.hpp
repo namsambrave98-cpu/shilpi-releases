@@ -144,6 +144,7 @@ struct Entity {
   double patternScale = 1, patternAngle = 0;         // a gradient: its name and colours are in `block`, see Gradient
   std::vector<std::vector<Vertex>> loops;            // Insert: loops[0] clips it, in the block's own coordinates
   std::vector<HatchLine> patternLines;               // a pattern that came with a file, already scaled and turned
+  std::vector<std::uint64_t> sources;                // the objects around it, when it follows them; fit[0] is the point picked inside. {0} = some that are not shown
   // Insert
   std::string block;                                 // AttDef: the prompt
   double sx = 1, sy = 1;

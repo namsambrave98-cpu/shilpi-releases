@@ -1,6 +1,7 @@
 #include <akriti/draft/db.hpp>
 #include <akriti/draft/dims.hpp>
 #include <akriti/draft/geom2d.hpp>
+#include <akriti/draft/hatch.hpp>
 #include <akriti/draft/text.hpp>
 
 #include <algorithm>
@@ -170,7 +171,7 @@ void attachDrawing(Tables& t, const std::string& name, const Tables& from, const
   k.unloaded = false;
   k.entities = es;
   std::erase_if(k.entities, [](auto& e) { return e.type == EType::AttDef || e.type == EType::Viewport; });
-  for (auto& e : k.entities) renamed(e, pre), e.handle.clear(), e.space.clear(), e.group.clear();
+  for (auto& e : k.entities) renamed(e, pre), e.handle.clear(), e.space.clear(), e.group.clear(), e.sources.clear();
   auto made = std::make_shared<const BlockDef>(std::move(k));
   t.blocks[made->name] = made;
 }
@@ -225,7 +226,10 @@ std::vector<Entity> expand(const Entity& e, const Tables& t, int depth) {
   for (auto& q : b->entities) {
     if (q.type == EType::AttDef) continue;
     if (q.type == EType::Dimension && !q.block.empty()) {
-      for (auto& p : expand(q, t, depth + 1)) { transform(p, m); if (p.props.layer == "0") p.props.layer = e.props.layer; out.push_back(std::move(p)); }
+      Entity w = q;
+      if (w.props.layer == "0") w.props.layer = e.props.layer;
+      if (w.props.color == kByBlock && !w.props.trueColor) w.props.color = e.props.color, w.props.trueColor = e.props.trueColor;
+      for (auto& p : expand(w, t, depth + 1)) { transform(p, m); out.push_back(std::move(p)); }
       continue;
     }
     Entity c = q;
@@ -519,8 +523,51 @@ void MemDb::begin(const std::string& label) {
   before_.clear();
   recording_ = true;
 }
+static bool sameShape(Entity a, const Entity& b) {
+  a.props = b.props, a.handle = b.handle, a.group = b.group;
+  return a == b;
+}
+// Hatches that belong to the objects around them are filled again when those change.
+void MemDb::followBoundaries() {
+  std::vector<Id> changed, fresh, hatches;
+  for (auto& [id, was] : before_) {
+    auto i = items_.find(id);
+    const Ptr is = i == items_.end() ? nullptr : i->second.e;
+    if (was == is) continue;
+    changed.push_back(id);
+    if (!was && is) fresh.push_back(id);
+  }
+  if (changed.empty()) return;
+  for (auto& [id, i] : items_) if (i.e->type == EType::Hatch && !i.e->sources.empty()) hatches.push_back(id);
+  if (hatches.empty()) return;
+  std::sort(changed.begin(), changed.end());
+  auto touched = [&](Id i) { return std::binary_search(changed.begin(), changed.end(), i); };
+  auto was = [&](Id i) -> const Entity* { auto k = before_.find(i); return k == before_.end() ? get(i) : k->second.get(); };
+  for (Id id : hatches) {
+    Entity h = *get(id);
+    const Entity* old = was(id);
+    if (!old) {                                            // new: drawn just now, or a copy, which belongs to the copied objects
+      if (boundarySources(*this, h.loops, &h.sources).size() == h.sources.size()) continue;
+      h.sources = boundarySources(*this, h.loops, &fresh);
+      set(id, h);
+      continue;
+    }
+    if (h.sources != old->sources) continue;               // the command saw to it
+    const bool moved = std::any_of(h.sources.begin(), h.sources.end(), [&](Id i) { return touched(i) && (!was(i) || !get(i) || !(sameShape(*was(i), *get(i)))); });
+    if (!moved) {
+      if (h.loops != old->loops) h.sources.clear(), set(id, h);   // taken away from its edge
+      continue;
+    }
+    Entity k = h;
+    k.loops = old->loops;
+    if (auto l = refill(*this, k, was)) h.loops = std::move(*l);
+    else h.sources.clear();
+    if (!(h == *get(id))) set(id, h);
+  }
+}
 void MemDb::commit() {
   if (!recording_) return;
+  followBoundaries();
   compact();
   recording_ = false;
   for (auto& [id, was] : before_) {

@@ -212,6 +212,7 @@ Commands& Commands::instance() {
     registerMore(k);
     registerReferences(k);
     registerShapes(k);
+    registerExtras(k);
     return k;
   }();
   return c;
@@ -225,8 +226,17 @@ void Commands::add(Command c) {
 const Command* Commands::find(const std::string& n) const {
   std::string k = lower(n);
   while (!k.empty() && (k[0] == '_' || k[0] == '.' || k[0] == '\'')) k.erase(k.begin());
+  if (auto o = own.find(k); o != own.end()) k = lower(o->second);
   auto i = by_.find(k);
   return i == by_.end() ? nullptr : &list_[i->second];
+}
+bool Commands::alias(const std::string& a, const std::string& command) {
+  const std::string k = lower(a);
+  if (k.empty() || k.find(' ') != std::string::npos) return false;
+  if (command.empty()) return own.erase(k) > 0;
+  if (!by_.count(lower(command))) return false;
+  own[k] = list_[by_[lower(command)]].name;
+  return true;
 }
 std::vector<const Command*> Commands::complete(const std::string& prefix, std::size_t limit) const {
   std::string p = lower(prefix);
@@ -270,6 +280,10 @@ std::string Session::prompt() const {
 bool Session::start(const std::string& name) {
   auto* c = Commands::instance().find(name);
   if (!c) {
+    if (auto* v = variable(name)) {                        // a setting's name on its own asks for its value
+      str["setvar"] = v->name;
+      return start("SETVAR");
+    }
     print("Unknown command \"" + name + "\".");
     return false;
   }
@@ -366,8 +380,17 @@ bool Session::matchKey(const std::string& t, std::string& key) const {
   return hit != nullptr;
 }
 
+// Writes an answer down while ACTRECORD runs, but not what the answer sets off in turn.
+struct Session::Noted {
+  Session& s;
+  Noted(Session& q, const std::optional<std::string>& a) : s(q) { if (++s.depth_ == 1 && s.recording && a) *s.recording += *a + "\n"; }
+  ~Noted() { --s.depth_; }
+};
+static std::string exact(P2 p) { char b[80]; std::snprintf(b, sizeof b, "%.10g,%.10g", p.x, p.y); return b; }
+
 void Session::point(P2 p) {
   if (!waiting_) return;
+  Noted n(*this, "*" + exact(p));
   Reply r;
   if (ask_.want & (WantNumber | WantAngle) && !(ask_.want & WantPoint)) {
     if (!ask_.base) return;
@@ -390,6 +413,7 @@ void Session::point(P2 p) {
 
 void Session::pick(Id id, P2 at, bool shift) {
   if (!waiting_ || !(ask_.want & WantPick)) return;
+  Noted n(*this, "*" + exact(at));
   Reply r;
   r.kind = Reply::Pick;
   r.id = id;
@@ -400,6 +424,9 @@ void Session::pick(Id id, P2 at, bool shift) {
 
 void Session::window(const std::vector<P2>& poly, bool crossing, bool shift) {
   if (!waiting_ || !(ask_.want & WantWindow)) return;
+  std::string all = crossing ? "CP" : "WP";
+  for (P2 q : poly) all += "\n*" + exact(q);
+  Noted n(*this, all + "\n");
   Reply r;
   r.kind = Reply::Window;
   r.poly = poly;
@@ -417,6 +444,7 @@ std::optional<P2> Session::typedPoint(const std::string& s, const std::optional<
 }
 
 void Session::text(const std::string& in) {
+  Noted n(*this, !waiting_ && lower(in).rfind("act", 0) == 0 ? std::nullopt : std::optional<std::string>(in));
   std::string s = in;
   if (!waiting_) {
     while (!s.empty() && s.front() == ' ') s.erase(s.begin());
@@ -612,7 +640,17 @@ std::vector<Id> Session::pickWindow(const std::vector<P2>& poly, bool crossing) 
 }
 
 Id Session::add(Entity e, bool cur) {
-  if (cur) e.props = tables().current;
+  if (cur) {
+    e.props = tables().current;
+    if (autoLayer && cmd_) {
+      auto to = autoLayers.find(cmd_->name);
+      if (to == autoLayers.end()) to = autoLayers.find(e.type == EType::Dimension || e.type == EType::Leader ? "DIM" : e.type == EType::Text || e.type == EType::MText ? "TEXT" : e.type == EType::Hatch ? "HATCH" : "");
+      if (to != autoLayers.end() && !to->second.empty()) {
+        if (!tables().layer(to->second)) { Tables t = tables(); LayerDef l; l.name = to->second; t.layers.push_back(l); db.setTables(t); }
+        e.props.layer = tables().layer(to->second)->name;
+      }
+    }
+  }
   Id id = db.add(std::move(e));
   created.push_back(id);
   return id;
@@ -736,7 +774,11 @@ Task<Reply> Session::askEntity(std::string prompt, std::vector<std::string> keys
   q.def = def;
   q.preview = pv;
   q.want = WantPick | (windows ? unsigned(WantWindow) : 0u);
-  co_return co_await ask(std::move(q));
+  for (;;) {
+    Reply r = co_await ask(q);
+    if (windows || r.kind != Reply::Pick || r.id) co_return r;
+    print("Nothing there. Pick again, or press Enter to stop.");
+  }
 }
 
 Task<std::vector<Id>> Session::select(std::string prompt, bool usePicked) {

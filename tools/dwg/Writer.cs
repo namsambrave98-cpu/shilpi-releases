@@ -52,6 +52,7 @@ sealed class Writer {
     Blocks();
     Space(doc.ModelSpace, s.E.Where(e => e.Space == "").ToList(), "");
     Layouts();
+    Follow();
     Clips();
     Groups();
     Purge();
@@ -243,6 +244,9 @@ sealed class Writer {
         Put(b, e);
       }
       order.Add(e);
+      made[w] = e;
+      if (w.Handle != "") byHandle[w.Handle] = e;
+      if (e is Hatch hat) { have.TryGetValue(w.Handle, out var was); hatches.Add((hat, w, was.r?.S("so") ?? "", was.r?.S("ft") ?? "")); }
       if (w.S("gr") != "" && !w.S("gr").StartsWith("*refedit")) (groups.TryGetValue(w.S("gr"), out var g) ? g : groups[w.S("gr")] = new()).Add(e);
       foreach (var extra in pending) { Put(b, extra); }
       pending.Clear();
@@ -264,6 +268,34 @@ sealed class Writer {
     }
   }
   static void Put(BlockRecord b, Entity e) => b.Entities.Add(e);
+
+  readonly Dictionary<Rec, Entity> made = new();
+  readonly Dictionary<string, Entity> byHandle = new(StringComparer.OrdinalIgnoreCase);
+  readonly List<(Hatch h, Rec want, string so, string ft)> hatches = new();
+  // Notes on each hatch which objects it follows. Once everything is in place, since a hatch lies behind them.
+  void Follow() {
+    foreach (var (h, w, so, ft) in hatches) {
+      string want = w.S("so");
+      if (want == "" || want == "-" && so == "") continue;       // nothing said about it
+      if (want == so && (so == "" || w.S("ft") == ft && (h.IsAssociative || h.ExtendedData.TryGet(Reader.App, out _)))) continue;
+      var own = new List<ACadSharp.XData.ExtendedDataRecord>();
+      bool all = true;
+      foreach (var q in want == "-" ? Array.Empty<string>() : want.Split(',', StringSplitOptions.RemoveEmptyEntries)) {
+        Entity e = null;
+        if (q[0] == '#') byHandle.TryGetValue(q[1..], out e);
+        else if (int.TryParse(q, out int n) && n >= 0 && n < s.E.Count) made.TryGetValue(s.E[n], out e);
+        if (e == null) { all = false; break; }
+        own.Add(new ACadSharp.XData.ExtendedDataHandle(e.Handle));
+      }
+      if (!all) own.Clear();
+      if (own.Count > 0) {
+        own.Insert(0, new ACadSharp.XData.ExtendedDataString("AROUND"));
+        if (w.S("ft") != "") own.Add(new ACadSharp.XData.ExtendedDataWorldCoordinate(P(T.Verts(w.S("ft"))[0])));
+      }
+      if (h.ExtendedData.TryGet(Reader.App, out var had)) { had.Records.Clear(); had.Records.AddRange(own); }
+      else if (own.Count > 0 || h.IsAssociative) h.ExtendedData.Add(Reader.App, new ACadSharp.XData.ExtendedData(own));
+    }
+  }
   // Akriti draws its own dimensions; other programs show this picture of them.
   readonly Dictionary<string, List<Rec>> pictures = new();
   int picture;
