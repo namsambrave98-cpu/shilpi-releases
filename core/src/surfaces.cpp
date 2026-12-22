@@ -1368,4 +1368,91 @@ std::vector<std::pair<Vec3, Vec3>> curvatureComb(const TopoDS_Shape& curve, int 
   return out;
 }
 
+TopoDS_Shape matchSrf(const TopoDS_Shape& edgeA, const TopoDS_Shape& a, const TopoDS_Shape& edgeB, const TopoDS_Shape& b,
+                      int continuity) {
+  TopoDS_Face fa = nearestFace(a, sample(edgeA, 3)[1]);
+  Handle(Geom_Surface) ga = BRep_Tool::Surface(fa);
+  double u0, u1, v0, v1;
+  BRepTools::UVBounds(fa, u0, u1, v0, v1);
+  // Which side of A's parameter rectangle is the picked edge?
+  const int K = 9;
+  auto ea = sample(edgeA, K);
+  int side = -1;
+  double best = 1e300;
+  for (int i = 0; i < 4; ++i) {
+    auto sp = sidePoints(ga, u0, u1, v0, v1, i, K);
+    double d = 0;
+    for (auto& p : ea) {
+      double m = 1e300;
+      for (auto& q : sp) m = std::min(m, (p - q).length());
+      d = std::max(d, m);
+    }
+    if (d < best) best = d, side = i;
+  }
+  require(best < 1e-3 * diag(a) + 1e-6, "pick an untrimmed edge of the surface to change");
+  // Point of A at (across, along): across 0 on the matched side .. 1 on the far side.
+  auto at = [&](double across, double along) {
+    double u, v;
+    if (side == 0 || side == 1) {
+      u = side == 0 ? u0 + (u1 - u0) * across : u1 - (u1 - u0) * across;
+      v = v0 + (v1 - v0) * along;
+    } else {
+      v = side == 2 ? v0 + (v1 - v0) * across : v1 - (v1 - v0) * across;
+      u = u0 + (u1 - u0) * along;
+    }
+    return toVec(ga->Value(u, v));
+  };
+  const int R = 20, C = 20;
+  // The target edge, run the same way as A's edge.
+  auto tb = sample(edgeB, C);
+  if ((tb.front() - at(0, 0)).length() + (tb.back() - at(0, 1)).length() >
+      (tb.back() - at(0, 0)).length() + (tb.front() - at(0, 1)).length())
+    std::reverse(tb.begin(), tb.end());
+  // B's direction away from its edge, at each target point, for tangency.
+  std::vector<Vec3> intoB(C);
+  if (continuity >= 1) {
+    TopoDS_Face fb = nearestFace(b, tb[C / 2]);
+    Handle(Geom_Surface) gb = BRep_Tool::Surface(fb);
+    ShapeAnalysis_Surface sb(gb);
+    for (int c = 0; c < C; ++c) {
+      gp_Pnt2d uv = sb.ValueOfUV(P(tb[c]), 1e-7);
+      gp_Pnt q;
+      gp_Vec du, dv;
+      gb->D1(uv.X(), uv.Y(), q, du, dv);
+      gp_Vec n = du.Crossed(dv);
+      // Along the curve, then across it within B's tangent plane.
+      Vec3 t = (tb[std::min(c + 1, C - 1)] - tb[std::max(c - 1, 0)]).normalized();
+      Vec3 dir = toVec(n).normalized().cross(t).normalized();
+      // Point it into B: a short step that way must stay on B.
+      BRepExtrema_DistShapeShape probe(BRepBuilderAPI_MakeVertex(P(tb[c] + dir * (1e-2 * diag(b)))).Vertex(), fb);
+      if (!probe.IsDone() || probe.Value() > 1e-3 * diag(b)) dir = dir * -1.0;
+      intoB[c] = dir;
+    }
+  }
+  TColgp_Array2OfPnt grid(1, R, 1, C);
+  for (int c = 0; c < C; ++c) {
+    double along = double(c) / (C - 1);
+    Vec3 shift = tb[c] - at(0, along);
+    double h = (at(1.0 / (R - 1), along) - at(0, along)).length();
+    for (int r = 0; r < R; ++r) {
+      double across = double(r) / (R - 1);
+      // The move fades out smoothly towards the far side.
+      double w = std::pow(1.0 - across, 3.0) * (1 + 3 * across);
+      Vec3 p = at(across, along) + shift * w;
+      if (continuity >= 1 && r > 0 && r <= 2) {
+        // Rows next to the edge line up with B's surface, continued backwards across the join.
+        Vec3 tangentRow = tb[c] - intoB[c] * (h * r);
+        double k = r == 1 ? 1.0 : 0.75;
+        p = p * (1 - k) + tangentRow * k;
+      }
+      grid.SetValue(r + 1, c + 1, P(p));
+    }
+  }
+  // Interpolate the grid, so the matched edge passes exactly through the target points.
+  GeomAPI_PointsToBSplineSurface fit;
+  fit.Interpolate(grid);
+  require(fit.IsDone(), "could not refit the surface");
+  return BRepBuilderAPI_MakeFace(fit.Surface(), Precision::Confusion()).Face();
+}
+
 }  // namespace ak::srf

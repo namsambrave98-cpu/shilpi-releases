@@ -354,3 +354,31 @@ TEST_CASE("MergeSrf joins two surfaces that share an edge; UnrollSrf lays a cyli
   REQUIRE(fc.size() == 1);
   CHECK(geom::area(d.get(fc[0])->shape) == doctest::Approx(geom::area(d.get(cone)->shape)).epsilon(0.01));
 }
+
+TEST_CASE("MatchSrf moves a surface's edge onto another's, with tangency") {
+  Document d;
+  auto a = run1(d, "SrfPt 0,0 100,0 100,100 0,100");
+  auto b = run1(d, "SrfPt 120,0,10 220,0,30 220,100,30 120,100,10");
+  auto edgeAt = [&](ObjectId id, double x) {
+    TopTools_IndexedMapOfShape m;
+    TopExp::MapShapes(d.get(id)->shape, TopAbs_EDGE, m);
+    for (int i = 1; i <= m.Extent(); ++i) {
+      auto bb = geom::boundingBox(m(i), true);
+      if (std::abs(bb.min.x - x) < 1e-6 && std::abs(bb.max.x - x) < 1e-6) return i;
+    }
+    return 0;
+  };
+  int ea = edgeAt(a, 100), eb = edgeAt(b, 120);
+  REQUIRE(ea > 0);
+  REQUIRE(eb > 0);
+  CommandSession::runLine(d, "MatchSrf " + ref(a) + ".e" + std::to_string(ea) + " " + ref(b) + ".e" + std::to_string(eb) +
+                                 " Tangency");
+  // A now reaches B's edge.
+  auto bbA = geom::boundingBox(d.get(a)->shape, true);
+  CHECK(bbA.max.x == doctest::Approx(120).epsilon(0.002));
+  auto pv = geom::point({120, 50, 10}).shape;
+  CHECK(geom::distance(d.get(a)->shape, pv) < 0.2);
+  // Near the join A rises at B's slope (0.2): 5 mm back from the edge it is about 1 mm lower.
+  auto probe = geom::point({115, 50, 9}).shape;
+  CHECK(geom::distance(d.get(a)->shape, probe) < 0.6);
+}

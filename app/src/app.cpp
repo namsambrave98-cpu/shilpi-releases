@@ -54,7 +54,7 @@ const std::vector<std::pair<const char*, std::vector<Tool>>>& toolsFor(Persona p
                          {"Change degree", "ChangeDegree"}, {"Insert knot", "InsertKnot"}, {"Curve on srf", "InterpCrvOnSrf"}, {"Flip", "Flip"}, {"Offset", "OffsetSrf"},
                          {"Isocurve", "ExtractIsocurve"}, {"Duplicate edge", "DupEdge"},
                          {"Duplicate border", "DupBorder"}, {"Face border", "DupFaceBorder"},
-                         {"Merge surfaces", "MergeSrf"}, {"Unroll", "UnrollSrf"},
+                         {"Merge surfaces", "MergeSrf"}, {"Match surface", "MatchSrf"}, {"Unroll", "UnrollSrf"},
                          {"Extract surface", "ExtractSrf"}, {"Intersect", "Intersect"}, {"Project", "Project"},
                          {"Pull", "Pull"}, {"Contour", "Contour"}, {"Join", "Join"},
                          {"Explode", "Explode"}}},

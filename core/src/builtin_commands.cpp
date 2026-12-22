@@ -1192,6 +1192,21 @@ void registerBuiltinCommands(CommandRegistry& r) {
               if (skipped) c.print(std::to_string(skipped) + " face(s) could not be unrolled (only flat, cylindrical and conical faces unroll exactly)");
               if (c.created.empty()) throw GeometryError("nothing here unrolls exactly (only flat, cylindrical and conical faces do)");
             }});
+    add(r, {"MatchSrf", {}, "Change a surface near its edge so it meets another surface's edge", "Surfaces",
+            Persona::All,
+            {crv("Untrimmed edge of the surface to change", 1, false), crv("Edge to match", 1, false),
+             choice("Continuity", {"Position", "Tangency"}, "Tangency")},
+            [ownerOf](CommandContext& c) {
+              ObjectId ea = c.object(0), eb = c.object(1);
+              if (!isEdgeRef(ea)) throw GeometryError("pick an edge of the surface to change");
+              ObjectId id = refObject(ea);
+              TopoDS_Shape other = isEdgeRef(eb) ? ownerOf(c, eb) : c.shapes(1)[0];
+              Object o = *c.doc().get(id);
+              o.shape = srf::matchSrf(c.shapes(0)[0], o.shape, c.shapes(1)[0], other, c.text(2) == "Tangency" ? 1 : 0);
+              o.names = nameFresh(o.shape, nextTag("match"));
+              c.doc().replace(id, o);
+              c.created.push_back(id);
+            }});
     add(r, {"Contour", {}, "Section curves through objects at even spacing", "Surfaces", Persona::All,
             {objs("Objects to contour"), pt("Contour plane base point"), pt("Direction perpendicular to the planes"),
              num("Distance between contours", "10")},

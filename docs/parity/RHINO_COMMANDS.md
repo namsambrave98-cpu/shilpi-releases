@@ -4,11 +4,11 @@ Build order for matching Rhino. Names come from McNeel's public Rhino 8 command 
 
 Status: **has** means Akriti has a command of that name (or a Rhino alias). **partial** means a related Akriti command covers part of it. **lacks** means nothing yet. The last column says how the Akriti command was checked: by hand with the mouse in the running app, run in the app from its command line, by an automated test, or not yet tried. A "has" is not a claim that every Rhino option is there.
 
-Totals: 1012 Rhino commands listed. has 122, partial 13, lacks 877.
+Totals: 1012 Rhino commands listed. has 123, partial 13, lacks 876.
 
 | Priority | has | partial | lacks |
 |---|---|---|---|
-| P1 surfaces | 55 | 0 | 43 |
+| P1 surfaces | 56 | 0 | 42 |
 | P2 modelling | 49 | 1 | 36 |
 | P3 later | 18 | 12 | 798 |
 
@@ -68,7 +68,7 @@ Totals: 1012 Rhino commands listed. has 122, partial 13, lacks 877.
 | Loft | P1 surfaces | has | automated test |  |
 | MakeNonPeriodic | P1 surfaces | lacks |  |  |
 | MakePeriodic | P1 surfaces | lacks |  |  |
-| MatchSrf | P1 surfaces | lacks |  |  |
+| MatchSrf | P1 surfaces | has | tested in app by hand |  |
 | MergeAllEdges | P1 surfaces | lacks |  |  |
 | MergeEdge | P1 surfaces | lacks |  |  |
 | MergeSrf | P1 surfaces | has | automated test |  |

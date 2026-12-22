@@ -112,6 +112,11 @@ TopoDS_Shape unrollSrf(const TopoDS_Shape& surface);
 // CurvatureGraph: comb lines (point, tip) along a curve; scale is in mm per unit of curvature x 1000.
 std::vector<std::pair<Vec3, Vec3>> curvatureComb(const TopoDS_Shape& curve, int samples, double scale);
 
+// MatchSrf: change surface A near one of its untrimmed edges so that edge meets an edge of B,
+// in position (continuity 0) or also in tangency (1). A is refitted; B does not change.
+TopoDS_Shape matchSrf(const TopoDS_Shape& edgeA, const TopoDS_Shape& a, const TopoDS_Shape& edgeB, const TopoDS_Shape& b,
+                      int continuity);
+
 // ---- control points (Rhino's PointsOn editing)
 // The control points of a one-edge curve or a one-face surface, as NURBS. For a surface they run U-major:
 // index = i * vCount + j. uCount / vCount are 0 for a curve.
