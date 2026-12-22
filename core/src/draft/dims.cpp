@@ -1,6 +1,7 @@
 #include <akriti/draft/dims.hpp>
 #include <akriti/draft/engine.hpp>
 #include <akriti/draft/geom2d.hpp>
+#include <akriti/draft/text.hpp>
 
 #include <algorithm>
 
@@ -92,11 +93,6 @@ struct Pen {
     put(e);
   }
 };
-double textWidth(const std::string& s, double h) {
-  int n = 0;
-  for (unsigned char c : s) if ((c & 0xC0) != 0x80) ++n;
-  return n * h * 0.62;
-}
 // Text reads from the bottom or the right.
 double readable(double a) {
   a = std::remainder(a, 2 * kPi);
@@ -111,7 +107,9 @@ std::vector<Entity> drawDimension(const Entity& d, const Tables& t) {
   const double k = s.scale > 0 ? s.scale : 1, H = s.text * k, A = s.arrow * k;
   Pen pen{out, d.props, s, k};
   const std::string str = dimensionText(d, t);
-  const double W = textWidth(str, H);
+  static const TextStyleDef plain;
+  auto* ts = t.textStyleDef(s.textStyle);
+  const double W = textWidth(str, ts ? *ts : plain, H);
 
   if (d.dim == "Linear" || d.dim == "Aligned") {
     if (d.v.size() < 3) return out;

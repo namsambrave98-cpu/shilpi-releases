@@ -11,6 +11,8 @@
 #include <memory>
 #include <set>
 #include <string>
+#include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace ak::draft {
@@ -65,6 +67,16 @@ struct BlockDef {
   bool operator==(const BlockDef&) const = default;
 };
 
+// A paper sheet, its size in millimetres. Its objects are the ones whose `space` is its name.
+struct LayoutDef {
+  std::string name = "Layout1";
+  double width = 420, height = 297;
+  double margin = 5;
+  std::string paper = "A3";
+  std::string plotStyle = "Colour";     // Colour, Monochrome, Grey
+  bool operator==(const LayoutDef&) const = default;
+};
+
 struct Tables {
   std::vector<LayerDef> layers{LayerDef{}};
   std::vector<LinetypeDef> linetypes;
@@ -79,6 +91,9 @@ struct Tables {
   // Units: how lengths and angles are shown.
   int lunits = 2, luprec = 4, aunits = 0, auprec = 0;
   std::string insunits = "Millimeters";
+  int pointMode = 0;                                     // how POINT objects show (PDMODE)
+  double pointSize = 0;                                  // 0 = 5% of the screen (PDSIZE)
+  std::vector<LayoutDef> layouts;
 
   Tables();
   LayerDef* layer(const std::string& name);
@@ -130,33 +145,59 @@ Box2 boundsIn(const Entity& e, const Tables& t, int depth = 0);
 std::vector<Entity> expand(const Entity& e, const Tables& t, int depth = 0);
 double pickDistance(const Entity& e, const Tables& t, P2 p);
 
+// The drawing in memory. Each command is one undo step holding only what it touched.
 class MemDb : public Db {
  public:
   const Entity* get(Id id) const override;
   Id add(Entity e) override;
   void set(Id id, Entity e) override;
   void erase(Id id) override;
-  const std::vector<Id>& order() const override { return s_.order; }
-  void setOrder(std::vector<Id> ids) override { s_.order = std::move(ids); }
-  const Tables& tables() const override { return *s_.tables; }
-  void setTables(Tables t) override { s_.tables = std::make_shared<const Tables>(std::move(t)); }
+  const std::vector<Id>& order() const override;        // of the current space
+  void setOrder(std::vector<Id> ids) override;
+  const Tables& tables() const override { return *tables_; }
+  void setTables(Tables t) override;
   const Box2& box(Id id) const override;
-  void begin(const std::string&) override { start_ = s_; }
+  void begin(const std::string& label) override;
   void commit() override;
-  void rollback() override { s_ = start_; }
+  void rollback() override;
   bool undo() override;
   bool redo() override;
+  const std::string undoLabel() const { return undo_.empty() ? "" : undo_.back().label; }
+  const std::string redoLabel() const { return redo_.empty() ? "" : redo_.back().label; }
+
+  // "" is the model; otherwise a layout's name. New objects go to the current space.
+  std::string space;
+  const std::vector<Id>& orderOf(const std::string& sp) const;
+  std::uint64_t rev(Id id) const;                       // changes whenever the object does
+  std::uint64_t change() const { return change_; }      // changes whenever anything does
+  std::uint64_t tablesRev() const { return tablesRev_; }
+  std::size_t size() const { return items_.size(); }
 
  private:
-  struct Item { std::shared_ptr<const Entity> e; mutable std::optional<Box2> box; };
-  struct State {
-    std::map<Id, Item> items;
-    std::vector<Id> order;
-    std::shared_ptr<const Tables> tables = std::make_shared<const Tables>();
+  using Ptr = std::shared_ptr<const Entity>;
+  using Order = std::shared_ptr<std::vector<Id>>;
+  struct Item { Ptr e; std::uint64_t rev = 0; mutable std::optional<Box2> box; };
+  struct Step {
+    std::string label;
+    std::vector<std::pair<Id, std::pair<Ptr, Ptr>>> items;
+    std::map<std::string, Order> o0, o1;
+    std::shared_ptr<const Tables> t0, t1;
   };
-  State s_, start_;
-  std::vector<State> undo_, redo_;
+  void put(Id id, Ptr e);
+  void note(Id id);
+  std::vector<Id>& own(const std::string& sp);
+  void compact() const;
+  void apply(const Step& s, bool forward);
+  std::unordered_map<Id, Item> items_;
+  mutable std::map<std::string, Order> orders_;
+  mutable std::unordered_set<Id> gone_;                 // erased, still to be taken out of the orders
+  std::shared_ptr<const Tables> tables_ = std::make_shared<const Tables>();
+  std::vector<Step> undo_, redo_;
+  bool recording_ = false;
+  Step now_;
+  std::unordered_map<Id, Ptr> before_;
   Id next_ = 1;
+  std::uint64_t change_ = 1, tablesRev_ = 1;
 };
 
 }  // namespace ak::draft

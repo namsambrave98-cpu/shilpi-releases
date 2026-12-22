@@ -26,9 +26,9 @@ Xform Xform::mirror(P2 p, P2 q) {
 
 namespace {
 struct TN { EType t; const char* n; };
-constexpr std::array<TN, 18> kNames{{{EType::Point, "POINT"}, {EType::Line, "LINE"}, {EType::XLine, "XLINE"}, {EType::Ray, "RAY"},
+constexpr std::array<TN, 19> kNames{{{EType::Point, "POINT"}, {EType::Line, "LINE"}, {EType::XLine, "XLINE"}, {EType::Ray, "RAY"},
   {EType::Circle, "CIRCLE"}, {EType::Arc, "ARC"}, {EType::Ellipse, "ELLIPSE"}, {EType::Polyline, "LWPOLYLINE"}, {EType::Spline, "SPLINE"},
-  {EType::Solid, "SOLID"}, {EType::Text, "TEXT"}, {EType::MText, "MTEXT"}, {EType::Dimension, "DIMENSION"}, {EType::Leader, "LEADER"},
+  {EType::Solid, "SOLID"}, {EType::Text, "TEXT"}, {EType::MText, "MTEXT"}, {EType::Dimension, "DIMENSION"}, {EType::Leader, "LEADER"}, {EType::Viewport, "VIEWPORT"},
   {EType::Hatch, "HATCH"}, {EType::Insert, "INSERT"}, {EType::AttDef, "ATTDEF"}, {EType::Wipeout, "WIPEOUT"}}};
 }  // namespace
 
@@ -275,6 +275,12 @@ void transform(Entity& e, const Xform& m) {
       }
       break;
     }
+    case EType::Viewport:
+      e.sx *= s;
+      e.sy *= s;
+      e.patternScale *= s;
+      if (!e.v.empty()) e.v[0].p = m(e.v[0].p);
+      return;                                            // the model point it looks at stays
     default: break;
   }
   for (auto& q : e.v) q.p = m(q.p);

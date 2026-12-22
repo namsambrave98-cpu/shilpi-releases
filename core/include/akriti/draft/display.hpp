@@ -1,0 +1,36 @@
+// Akriti drafting: what the drawing looks like, as line pieces and filled
+// four-sided pieces. The screen, the plot preview and PDF all use this list.
+#pragma once
+
+#include <akriti/draft/text.hpp>
+
+namespace ak::draft {
+
+// Positions are relative to DisplayOptions::origin. width > 0: a line from (x0,y0) to (x1,y1),
+// that many pixels wide. width 0: the filled area of all four corners.
+struct Piece {
+  float x0, y0, x1, y1, x2, y2, x3, y3;
+  std::uint32_t rgba = 0xFFFFFFFF;       // 0xAABBGGRR, as the graphics card reads it
+  float width = 1;
+};
+static_assert(sizeof(Piece) == 40);
+
+struct DisplayOptions {
+  P2 origin;
+  double pixel = 1;                      // drawing units per pixel, or per 1/10 mm when plotting
+  std::uint32_t background = 0x212830;   // 0xRRGGBB
+  bool lineweights = false;
+  double pixelsPerMm = 3.8;
+  bool plotting = false;                 // leave out layers that do not plot, viewport frames
+  bool mono = false, grey = false;
+  Box2 clip;                             // endless lines are cut to this
+  double ltscale = 1;                    // extra factor (viewport scale)
+};
+
+void display(const Entity& e, const Tables& t, const DisplayOptions& o, std::vector<Piece>& out);
+std::uint32_t displayColor(const Props& p, const Tables& t, const DisplayOptions& o);
+// The flat path cut into the dashes of a line type; ends always carry a dash.
+void dashed(const std::vector<P2>& path, const std::vector<double>& pattern, double scale, double pixel,
+            const std::function<void(P2, P2)>& piece);
+
+}  // namespace ak::draft

@@ -1,6 +1,7 @@
 #include <akriti/draft/db.hpp>
 #include <akriti/draft/dims.hpp>
 #include <akriti/draft/geom2d.hpp>
+#include <akriti/draft/text.hpp>
 
 #include <algorithm>
 #include <cctype>
@@ -150,7 +151,7 @@ std::vector<Entity> expand(const Entity& e, const Tables& t, int depth) {
 Box2 boundsIn(const Entity& e, const Tables& t, int depth) {
   if (e.type == EType::Insert || e.type == EType::Dimension || e.type == EType::Leader) {
     Box2 b;
-    if (depth < 16) for (auto& q : expand(e, t, depth)) if (q.type != EType::XLine && q.type != EType::Ray) b.add(bounds(q));
+    if (depth < 16) for (auto& q : expand(e, t, depth)) if (q.type != EType::XLine && q.type != EType::Ray) b.add(boundsIn(q, t, depth + 1));
     if (!b.valid()) for (auto& q : e.v) b.add(q.p);
     return b;
   }
@@ -160,15 +161,30 @@ Box2 boundsIn(const Entity& e, const Tables& t, int depth) {
     b.hi = {1e300, 1e300};
     return b;
   }
+  if (e.type == EType::Text || e.type == EType::MText || e.type == EType::AttDef) {
+    auto l = layoutText(e, t);
+    Box2 b;
+    for (P2 p : {l.box.lo, P2{l.box.hi.x, l.box.lo.y}, l.box.hi, P2{l.box.lo.x, l.box.hi.y}}) b.add(l.place(p));
+    return b;
+  }
   return bounds(e);
 }
 
 double pickDistance(const Entity& e, const Tables& t, P2 p) {
   if (e.type == EType::Insert || e.type == EType::Dimension || e.type == EType::Leader) {
     double d = 1e300;
-    for (auto& q : expand(e, t)) d = std::min(d, distanceTo(q, p));
+    for (auto& q : expand(e, t)) d = std::min(d, pickDistance(q, t, p));
     if (d > 1e299) for (auto& q : e.v) d = std::min(d, dist(q.p, p));
     return d;
+  }
+  if (e.type == EType::Text || e.type == EType::MText || e.type == EType::AttDef) {
+    auto l = layoutText(e, t);
+    P2 q = Xform::rotate({}, -e.rotation)(p - e.p());
+    return std::hypot(std::max({l.box.lo.x - q.x, 0.0, q.x - l.box.hi.x}), std::max({l.box.lo.y - q.y, 0.0, q.y - l.box.hi.y}));
+  }
+  if (e.type == EType::Viewport) {
+    double dx = std::fabs(p.x - e.p().x) - e.sx / 2, dy = std::fabs(p.y - e.p().y) - e.sy / 2;
+    return dx > 0 || dy > 0 ? std::hypot(std::max(dx, 0.0), std::max(dy, 0.0)) : std::min(-dx, -dy);
   }
   // A hatch or filled shape is picked on its area, but gives way to lines (see Session::pickAt).
   return distanceTo(e, p);
@@ -210,44 +226,149 @@ std::vector<Id> Db::withGroups(const std::vector<Id>& ids) const {
 }
 
 const Entity* MemDb::get(Id id) const {
-  auto i = s_.items.find(id);
-  return i == s_.items.end() ? nullptr : i->second.e.get();
+  auto i = items_.find(id);
+  return i == items_.end() ? nullptr : i->second.e.get();
 }
+std::uint64_t MemDb::rev(Id id) const {
+  auto i = items_.find(id);
+  return i == items_.end() ? 0 : i->second.rev;
+}
+void MemDb::put(Id id, Ptr e) {
+  ++change_;
+  if (e) items_[id] = {std::move(e), change_, {}};
+  else items_.erase(id);
+}
+void MemDb::note(Id id) {
+  if (!recording_) return;
+  auto i = items_.find(id);
+  before_.try_emplace(id, i == items_.end() ? nullptr : i->second.e);
+}
+void MemDb::compact() const {
+  if (gone_.empty()) return;
+  for (auto& [n, o] : orders_) {
+    bool any = false;
+    for (Id i : *o) if (gone_.count(i)) { any = true; break; }
+    if (!any) continue;
+    auto c = std::make_shared<std::vector<Id>>();
+    c->reserve(o->size());
+    for (Id i : *o) if (!gone_.count(i)) c->push_back(i);
+    o = std::move(c);
+  }
+  gone_.clear();
+}
+std::vector<Id>& MemDb::own(const std::string& sp) {
+  compact();
+  auto& o = orders_[sp];
+  if (!o) o = std::make_shared<std::vector<Id>>();
+  else if (o.use_count() > 1) o = std::make_shared<std::vector<Id>>(*o);
+  return *o;
+}
+const std::vector<Id>& MemDb::orderOf(const std::string& sp) const {
+  compact();
+  static const std::vector<Id> none;
+  auto i = orders_.find(sp);
+  return i == orders_.end() ? none : *i->second;
+}
+const std::vector<Id>& MemDb::order() const { return orderOf(space); }
+void MemDb::setOrder(std::vector<Id> ids) { own(space) = std::move(ids); ++change_; }
 Id MemDb::add(Entity e) {
   Id id = next_++;
-  s_.items[id] = {std::make_shared<const Entity>(std::move(e)), {}};
-  s_.order.push_back(id);
+  note(id);
+  if (e.space.empty()) e.space = space;
+  if (recording_) e.handle.clear();                      // a copy is a new object to the file it came from
+  std::string sp = e.space;
+  put(id, std::make_shared<const Entity>(std::move(e)));
+  own(sp).push_back(id);
   return id;
 }
 void MemDb::set(Id id, Entity e) {
-  auto i = s_.items.find(id);
-  if (i != s_.items.end()) i->second = {std::make_shared<const Entity>(std::move(e)), {}};
+  auto i = items_.find(id);
+  if (i == items_.end()) return;
+  note(id);
+  e.space = i->second.e->space;
+  put(id, std::make_shared<const Entity>(std::move(e)));
 }
 void MemDb::erase(Id id) {
-  if (s_.items.erase(id)) std::erase(s_.order, id);
+  if (!items_.count(id)) return;
+  note(id);
+  put(id, nullptr);
+  gone_.insert(id);
+}
+void MemDb::setTables(Tables t) {
+  tables_ = std::make_shared<const Tables>(std::move(t));
+  ++change_;
+  ++tablesRev_;
+  for (auto& [id, i] : items_) {
+    auto ty = i.e->type;
+    if (ty == EType::Insert || ty == EType::Dimension || ty == EType::Leader || ty == EType::Text || ty == EType::MText || ty == EType::AttDef) i.box.reset();
+  }
 }
 const Box2& MemDb::box(Id id) const {
-  auto i = s_.items.find(id);
+  auto i = items_.find(id);
   static const Box2 none;
-  if (i == s_.items.end()) return none;
+  if (i == items_.end()) return none;
   if (!i->second.box) i->second.box = boundsIn(*i->second.e, tables());
   return *i->second.box;
 }
+void MemDb::begin(const std::string& label) {
+  compact();
+  now_ = {};
+  now_.label = label;
+  now_.o0 = orders_;
+  now_.t0 = tables_;
+  before_.clear();
+  recording_ = true;
+}
 void MemDb::commit() {
-  undo_.push_back(start_);
+  if (!recording_) return;
+  compact();
+  recording_ = false;
+  for (auto& [id, was] : before_) {
+    auto i = items_.find(id);
+    Ptr is = i == items_.end() ? nullptr : i->second.e;
+    if (was != is) now_.items.push_back({id, {was, is}});
+  }
+  before_.clear();
+  now_.o1 = orders_;
+  now_.t1 = tables_;
+  if (now_.items.empty() && now_.o0 == now_.o1 && now_.t0 == now_.t1) return;
+  undo_.push_back(std::move(now_));
+  if (undo_.size() > 300) undo_.erase(undo_.begin());
   redo_.clear();
 }
+void MemDb::rollback() {
+  if (!recording_) return;
+  recording_ = false;
+  for (auto& [id, was] : before_) put(id, was);
+  before_.clear();
+  gone_.clear();
+  orders_ = now_.o0;
+  if (tables_ != now_.t0) tables_ = now_.t0, ++tablesRev_;
+  ++change_;
+}
+void MemDb::apply(const Step& s, bool fwd) {
+  compact();
+  for (auto& [id, p] : s.items) put(id, fwd ? p.second : p.first);
+  orders_ = fwd ? s.o1 : s.o0;
+  auto& t = fwd ? s.t1 : s.t0;
+  if (tables_ != t) {
+    Tables copy = *t;
+    setTables(std::move(copy));
+    tables_ = t;
+  }
+  ++change_;
+}
 bool MemDb::undo() {
-  if (undo_.empty()) return false;
-  redo_.push_back(s_);
-  s_ = undo_.back();
+  if (undo_.empty() || recording_) return false;
+  apply(undo_.back(), false);
+  redo_.push_back(std::move(undo_.back()));
   undo_.pop_back();
   return true;
 }
 bool MemDb::redo() {
-  if (redo_.empty()) return false;
-  undo_.push_back(s_);
-  s_ = redo_.back();
+  if (redo_.empty() || recording_) return false;
+  apply(redo_.back(), true);
+  undo_.push_back(std::move(redo_.back()));
   redo_.pop_back();
   return true;
 }

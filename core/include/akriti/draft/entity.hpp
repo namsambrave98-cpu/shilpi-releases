@@ -76,7 +76,7 @@ struct Xform {
   static Xform mirror(P2 p, P2 q);
 };
 
-enum class EType { Point, Line, XLine, Ray, Circle, Arc, Ellipse, Polyline, Spline, Solid, Text, MText, Dimension, Leader, Hatch, Insert, AttDef, Wipeout };
+enum class EType { Point, Line, XLine, Ray, Circle, Arc, Ellipse, Polyline, Spline, Solid, Text, MText, Dimension, Leader, Hatch, Insert, AttDef, Wipeout, Viewport };
 const char* typeName(EType t);                       // "LINE", "LWPOLYLINE" ... as LIST shows it
 std::optional<EType> typeFromName(const std::string& s);
 
@@ -150,6 +150,10 @@ struct Entity {
   std::vector<Attrib> attribs;                       // AttDef: one, tag and default
   // Dimension: "Linear", "Aligned", "Radius", "Diameter", "Angular", "Ordinate", "ArcLength"
   std::string dim;
+  std::string space;                                 // "" = model, else the layout it lies on
+  std::string raw;                                   // Text and MText from a file: with its formatting codes
+  std::string handle;                                // from a DWG or DXF, so saving keeps what Akriti doesn't show
+  // Viewport: v[0] centre on paper, sx by sy its size, v[1] model point in the middle, patternScale paper mm per unit.
   std::string group;                                 // objects with the same name here select together
 
   bool operator==(const Entity&) const = default;

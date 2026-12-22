@@ -501,6 +501,10 @@ static std::vector<std::vector<P2>> outline(const Entity& e) {
       for (auto& a : e.v) q.push_back(a.p);
       return {q};
     }
+    case EType::Viewport: {
+      P2 c = e.p(), h{e.sx / 2, e.sy / 2};
+      return {{c - h, {c.x + h.x, c.y - h.y}, c + h, {c.x - h.x, c.y + h.y}}};
+    }
     default: return {};
   }
 }
