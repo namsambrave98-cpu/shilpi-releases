@@ -1119,7 +1119,9 @@ void registerBuiltinCommands(CommandRegistry& r) {
             }});
     for (auto [n, h] : {std::pair{"Zebra", "Zebra stripe analysis in shaded views"}, std::pair{"ZebraOff", "Turn zebra stripes off"},
                         std::pair{"EMap", "Environment map analysis in shaded views"}, std::pair{"EMapOff", "Turn the environment map off"},
-                        std::pair{"SetDisplayMode", "Wireframe, Shaded or Rendered for the active view"}})
+                        std::pair{"SetDisplayMode", "Wireframe, Shaded or Rendered for the active view"},
+                        std::pair{"CurvatureGraph", "Curvature comb on the selected curves"},
+                        std::pair{"CurvatureGraphOff", "Hide curvature combs"}})
       add(r, {n, {}, h, "Analysis", Persona::All, {}, [](CommandContext&) { throw GeometryError("this works in the app's viewports"); }});
     add(r, {"Fin", {}, "A strip standing out from a surface along a curve on it", "Surfaces", Persona::All,
             {crv("Curve on the surface", 1, false), srfIn("Surface", false), num("Height", "20")},
@@ -1154,6 +1156,42 @@ void registerBuiltinCommands(CommandRegistry& r) {
     add(r, {"InterpCrvOnSrf", {}, "A smooth curve through points, lying on a surface", "Surfaces", Persona::All,
             {srfIn("Surface", false), pts("Points on the surface", 2)},
             [](CommandContext& c) { c.addResult({srf::interpCrvOnSrf(c.shapes(0)[0], c.points(1)), {}}); }});
+    add(r, {"MergeSrf", {}, "Make two untrimmed surfaces that share an edge into one smooth surface", "Surfaces",
+            Persona::All, {srfIn("First surface", false), srfIn("Second surface", false)},
+            [](CommandContext& c) {
+              ObjectId a = c.object(0), b2 = c.object(1);
+              if (a == b2) throw GeometryError("pick two different surfaces");
+              Object o = *c.doc().get(a);
+              o.shape = srf::mergeSrf(o.shape, c.doc().get(b2)->shape);
+              o.names = nameFresh(o.shape, nextTag("merge"));
+              c.doc().replace(a, o);
+              c.doc().remove(b2);
+              c.created.push_back(a);
+            }});
+    add(r, {"UnrollSrf", {"Unroll"}, "Lay flat, cylindrical or conical surfaces flat on the XY plane, beside them",
+            "Surfaces", Persona::All, {srfIn("Surfaces to unroll")},
+            [](CommandContext& c) {
+              int skipped = 0;
+              for (auto& s : c.shapes(0)) {
+                // Every face that unrolls exactly, laid in a row to the right of the original, on the ground.
+                auto bb = geom::boundingBox(s, true);
+                double x = bb.max.x + 20;
+                for (TopExp_Explorer e(s, TopAbs_FACE); e.More(); e.Next()) {
+                  TopoDS_Shape f;
+                  try {
+                    f = srf::unrollSrf(e.Current());
+                  } catch (const GeometryError&) {
+                    ++skipped;
+                    continue;
+                  }
+                  auto fb = geom::boundingBox(f, true);
+                  c.addResult({geom::move({f, {}}, Vec3{x - fb.min.x, bb.min.y - fb.min.y, -fb.min.z}).shape, {}});
+                  x += fb.size().x + 20;
+                }
+              }
+              if (skipped) c.print(std::to_string(skipped) + " face(s) could not be unrolled (only flat, cylindrical and conical faces unroll exactly)");
+              if (c.created.empty()) throw GeometryError("nothing here unrolls exactly (only flat, cylindrical and conical faces do)");
+            }});
     add(r, {"Contour", {}, "Section curves through objects at even spacing", "Surfaces", Persona::All,
             {objs("Objects to contour"), pt("Contour plane base point"), pt("Direction perpendicular to the planes"),
              num("Distance between contours", "10")},

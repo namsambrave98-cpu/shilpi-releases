@@ -105,6 +105,13 @@ TopoDS_Shape insertKnot(const TopoDS_Shape& curve, const Vec3& p);
 // InterpCrvOnSrf: a smooth curve through points, lying on the surface.
 TopoDS_Shape interpCrvOnSrf(const TopoDS_Shape& surface, const std::vector<Vec3>& points);
 
+// MergeSrf: two untrimmed surfaces that share a full edge, as one smooth surface (refitted).
+TopoDS_Shape mergeSrf(const TopoDS_Shape& a, const TopoDS_Shape& b);
+// UnrollSrf: a developable surface (plane, cylinder or cone, trimmed or not) laid flat on the world XY plane.
+TopoDS_Shape unrollSrf(const TopoDS_Shape& surface);
+// CurvatureGraph: comb lines (point, tip) along a curve; scale is in mm per unit of curvature x 1000.
+std::vector<std::pair<Vec3, Vec3>> curvatureComb(const TopoDS_Shape& curve, int samples, double scale);
+
 // ---- control points (Rhino's PointsOn editing)
 // The control points of a one-edge curve or a one-face surface, as NURBS. For a surface they run U-major:
 // index = i * vCount + j. uCount / vCount are 0 for a curve.

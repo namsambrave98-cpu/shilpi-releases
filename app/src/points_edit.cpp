@@ -76,6 +76,19 @@ bool App::displayModeCommand(const std::string& line) {
   if (l == "zebra") return analysis(1, "Zebra stripes on. Smooth joins show unbroken stripes. ZebraOff turns them off.");
   if (l == "zebraoff" || l == "emapoff") return analysis(0, "Surface analysis off");
   if (l == "emap") return analysis(2, "Environment map on. EMapOff turns it off.");
+  if (l == "curvaturegraph") {
+    int n = 0;
+    for (auto id : doc_.selection())
+      if (auto o = doc_.get(id); o && o->kind() == GeomKind::Curve) curvatureOn_.insert(id), ++n;
+    print(n ? "Curvature graph on for " + std::to_string(n) + " curve(s). CurvatureGraphOff hides it."
+            : "Select curves first, then CurvatureGraph");
+    return true;
+  }
+  if (l == "curvaturegraphoff") {
+    curvatureOn_.clear();
+    print("Curvature graph off");
+    return true;
+  }
   if (l.rfind("setdisplaymode", 0) != 0) return false;
   auto& o = views_[activeView_].opt;
   std::string mode = l.size() > 14 ? l.substr(15) : "";
@@ -87,6 +100,35 @@ bool App::displayModeCommand(const std::string& line) {
     return true;
   }
   return true;
+}
+
+std::vector<render::OverlayLine> App::curvatureOverlay() {
+  std::vector<render::OverlayLine> out;
+  for (auto it = curvatureOn_.begin(); it != curvatureOn_.end();) {
+    auto o = doc_.get(*it);
+    if (!o) {
+      it = curvatureOn_.erase(it);
+      continue;
+    }
+    try {
+      // Scale the comb so its tallest tooth is about a fifth of the curve's size.
+      auto comb = srf::curvatureComb(o->shape, 80, 1.0);
+      double maxLen = 0;
+      for (auto& [p, q] : comb) maxLen = std::max(maxLen, (q - p).length());
+      double size = geom::boundingBox(o->shape, true).diagonal();
+      double k = maxLen > 1e-12 ? size * 0.2 / maxLen : 1.0;
+      Vec3 prevTip;
+      for (std::size_t i = 0; i < comb.size(); ++i) {
+        Vec3 tip = comb[i].first + (comb[i].second - comb[i].first) * k;
+        out.push_back({comb[i].first, tip, Color{200, 40, 160}});
+        if (i) out.push_back({prevTip, tip, Color{200, 40, 160}});
+        prevTip = tip;
+      }
+    } catch (const std::exception&) {
+    }
+    ++it;
+  }
+  return out;
 }
 
 void App::pointsUpdate(ViewPanel& v, int index, ImVec2 p0, float scale, std::uint32_t pw, std::uint32_t ph,

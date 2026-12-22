@@ -54,6 +54,7 @@ const std::vector<std::pair<const char*, std::vector<Tool>>>& toolsFor(Persona p
                          {"Change degree", "ChangeDegree"}, {"Insert knot", "InsertKnot"}, {"Curve on srf", "InterpCrvOnSrf"}, {"Flip", "Flip"}, {"Offset", "OffsetSrf"},
                          {"Isocurve", "ExtractIsocurve"}, {"Duplicate edge", "DupEdge"},
                          {"Duplicate border", "DupBorder"}, {"Face border", "DupFaceBorder"},
+                         {"Merge surfaces", "MergeSrf"}, {"Unroll", "UnrollSrf"},
                          {"Extract surface", "ExtractSrf"}, {"Intersect", "Intersect"}, {"Project", "Project"},
                          {"Pull", "Pull"}, {"Contour", "Contour"}, {"Join", "Join"},
                          {"Explode", "Explode"}}},
@@ -67,6 +68,7 @@ const std::vector<std::pair<const char*, std::vector<Tool>>>& toolsFor(Persona p
       {"CPlane", {{"3 points", "CPlane3Pt"}, {"On object", "CPlaneObject"}, {"Origin", "CPlaneOrigin"},
                   {"Elevation", "CPlaneElevation"}, {"Reset", "CPlane View"}}},
       {"Analyse", {{"Zebra", "Zebra"}, {"Environment map", "EMap"}, {"Analysis off", "ZebraOff"},
+                   {"Curvature graph", "CurvatureGraph"}, {"Graph off", "CurvatureGraphOff"},
                    {"Distance", "Distance"}, {"Volume", "Volume"}, {"Area", "Area"}, {"Size", "BoundingBox"},
                    {"What", "What"}}}};
   static const std::vector<std::pair<const char*, std::vector<Tool>>> draft = {
@@ -1230,6 +1232,7 @@ void App::viewport(ViewPanel& v, int index) {
   std::vector<render::OverlayLine> overlay;
   if (hoverView_ == index || (hoverView_ < 0 && activeView_ == index)) overlay = previewLines(v);
   for (auto& l : gumballPreview(index)) overlay.push_back(l);
+  for (auto& l : curvatureOverlay()) overlay.push_back(l);
   v.vr->render(doc_, v.cam, v.opt, overlay);
   ImDrawList* dl = ImGui::GetWindowDrawList();
   dl->AddImage(ImTextureRef(ImTextureID(v.vr->colorView())), p0, {p0.x + avail.x, p0.y + avail.y}, {0, 0},

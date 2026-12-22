@@ -328,3 +328,29 @@ TEST_CASE("Fin, Ribbon, ChangeDegree, InsertKnot and InterpCrvOnSrf") {
   CHECK(geom::boundingBox(d.get(on)->shape, true).max.z == doctest::Approx(500).epsilon(0.001));
   CHECK(geom::distance(d.get(on)->shape, d.get(s)->shape) < 1e-3);
 }
+
+TEST_CASE("MergeSrf joins two surfaces that share an edge; UnrollSrf lays a cylinder and a cone flat") {
+  Document d;
+  auto a = run1(d, "SrfPt 0,0 100,0 100,100,20 0,100,20");
+  auto b = run1(d, "SrfPt 100,0 200,0,-10 200,100,30 100,100,20");
+  double area = geom::area(d.get(a)->shape) + geom::area(d.get(b)->shape);
+  CommandSession::runLine(d, "MergeSrf " + ref(a) + " " + ref(b));
+  CHECK(d.get(b) == nullptr);
+  CHECK(count(d.get(a)->shape, TopAbs_FACE) == 1);
+  CHECK(geom::area(d.get(a)->shape) == doctest::Approx(area).epsilon(0.02));
+
+  auto cyl = run1(d, "Cylinder 500,0,0 10 50");
+  auto flat = CommandSession::runLine(d, "UnrollSrf " + ref(cyl) + " enter");
+  REQUIRE(flat.size() == 3);  // two caps and the side
+  double total = 0;
+  for (auto id : flat) {
+    total += geom::area(d.get(id)->shape);
+    CHECK(geom::boundingBox(d.get(id)->shape, true).max.z == doctest::Approx(0).epsilon(1e-6));
+  }
+  CHECK(total == doctest::Approx(2 * 3.14159265 * 10 * 50 + 2 * 3.14159265 * 100).epsilon(0.01));
+
+  auto cone = run1(d, "ExtrudeCrvToPoint " + ref(run1(d, "Circle 800,0 30")) + " enter 800,0,40 No");
+  auto fc = CommandSession::runLine(d, "UnrollSrf " + ref(cone) + " enter");
+  REQUIRE(fc.size() == 1);
+  CHECK(geom::area(d.get(fc[0])->shape) == doctest::Approx(geom::area(d.get(cone)->shape)).epsilon(0.01));
+}

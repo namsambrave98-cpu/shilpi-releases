@@ -9,6 +9,10 @@
 #include <BRepAlgoAPI_Common.hxx>
 #include <BRepAlgoAPI_Section.hxx>
 #include <BRepLib.hxx>
+#include <Geom_ConicalSurface.hxx>
+#include <Geom_CylindricalSurface.hxx>
+#include <Geom_Plane.hxx>
+#include <functional>
 #include <Geom2dAPI_Interpolate.hxx>
 #include <Geom2d_BSplineCurve.hxx>
 #include <GeomAPI_ProjectPointOnCurve.hxx>
@@ -787,6 +791,7 @@ std::pair<TopoDS_Shape, std::vector<TopoDS_Shape>> extractFaces(const TopoDS_Sha
     out.push_back(BRepBuilderAPI_Copy(f).Shape());
   }
   TopoDS_Shape rest = rs->Apply(s);
+  if (rest.IsNull()) return {rest, out};
   // A solid with a face taken out is no longer closed: keep its shells, not the solid.
   if (rest.ShapeType() == TopAbs_SOLID || rest.ShapeType() == TopAbs_COMPSOLID) {
     std::vector<TopoDS_Shape> shells;
@@ -1204,6 +1209,163 @@ TopoDS_Shape interpCrvOnSrf(const TopoDS_Shape& surface, const std::vector<Vec3>
   TopoDS_Edge e = BRepBuilderAPI_MakeEdge(it.Curve(), g).Edge();
   BRepLib::BuildCurves3d(e);
   return e;
+}
+
+// ---------------------------------------------------------------- merge, unroll, curvature
+namespace {
+// Points of a face's boundary side: 0 u=u0, 1 u=u1, 2 v=v0, 3 v=v1, sampled along the other parameter.
+std::vector<Vec3> sidePoints(const Handle(Geom_Surface)& g, double u0, double u1, double v0, double v1, int side, int n) {
+  std::vector<Vec3> out;
+  for (int i = 0; i < n; ++i) {
+    double t = double(i) / (n - 1);
+    double u = side == 0 ? u0 : side == 1 ? u1 : u0 + (u1 - u0) * t;
+    double v = side == 2 ? v0 : side == 3 ? v1 : v0 + (v1 - v0) * t;
+    out.push_back(toVec(g->Value(u, v)));
+  }
+  return out;
+}
+}  // namespace
+
+TopoDS_Shape mergeSrf(const TopoDS_Shape& a, const TopoDS_Shape& b) {
+  TopoDS_Face fa = firstFace(a), fb = firstFace(b);
+  Handle(Geom_Surface) ga = BRep_Tool::Surface(fa), gb = BRep_Tool::Surface(fb);
+  double a0, a1, a2, a3, b0, b1, b2, b3;
+  BRepTools::UVBounds(fa, a0, a1, a2, a3);
+  BRepTools::UVBounds(fb, b0, b1, b2, b3);
+  double tol = 1e-3 * std::max(diag(a), diag(b));
+  const int K = 9;
+  int sa = -1, sb = -1;
+  bool reversed = false;
+  for (int i = 0; i < 4 && sa < 0; ++i)
+    for (int j = 0; j < 4 && sa < 0; ++j) {
+      auto pa = sidePoints(ga, a0, a1, a2, a3, i, K), pb = sidePoints(gb, b0, b1, b2, b3, j, K);
+      double fwd = 0, rev = 0;
+      for (int k = 0; k < K; ++k) {
+        fwd = std::max(fwd, (pa[k] - pb[k]).length());
+        rev = std::max(rev, (pa[k] - pb[K - 1 - k]).length());
+      }
+      if (fwd < tol) sa = i, sb = j;
+      else if (rev < tol) sa = i, sb = j, reversed = true;
+    }
+  require(sa >= 0, "the two surfaces must share a whole untrimmed edge");
+  // Grid rows run across the shared edge: A from its far side to the edge, then B from the edge outwards.
+  const int R = 16, C = 16;
+  auto rowPoint = [](const Handle(Geom_Surface)& g, double u0, double u1, double v0, double v1, int side, double across,
+                     double along) {
+    // across: 0 at the shared side .. 1 at the far side; along: 0..1 along the shared side.
+    double u, v;
+    if (side == 0 || side == 1) {
+      u = side == 0 ? u0 + (u1 - u0) * across : u1 - (u1 - u0) * across;
+      v = v0 + (v1 - v0) * along;
+    } else {
+      v = side == 2 ? v0 + (v1 - v0) * across : v1 - (v1 - v0) * across;
+      u = u0 + (u1 - u0) * along;
+    }
+    return g->Value(u, v);
+  };
+  TColgp_Array2OfPnt grid(1, 2 * R - 1, 1, C);
+  for (int r = 0; r < R; ++r)
+    for (int c = 0; c < C; ++c) {
+      double along = double(c) / (C - 1);
+      grid.SetValue(r + 1, c + 1, rowPoint(ga, a0, a1, a2, a3, sa, 1.0 - double(r) / (R - 1), along));
+    }
+  for (int r = 1; r < R; ++r)
+    for (int c = 0; c < C; ++c) {
+      double along = double(c) / (C - 1);
+      grid.SetValue(R + r, c + 1, rowPoint(gb, b0, b1, b2, b3, sb, double(r) / (R - 1), reversed ? 1.0 - along : along));
+    }
+  GeomAPI_PointsToBSplineSurface fit(grid, 3, 8, GeomAbs_C2, tol * 0.1);
+  require(fit.IsDone(), "could not merge these surfaces");
+  return BRepBuilderAPI_MakeFace(fit.Surface(), Precision::Confusion()).Face();
+}
+
+TopoDS_Shape unrollSrf(const TopoDS_Shape& surface) {
+  TopoDS_Face f = firstFace(surface);
+  TopLoc_Location loc;
+  Handle(Geom_Surface) g = BRep_Tool::Surface(f, loc);
+  if (auto rt = Handle(Geom_RectangularTrimmedSurface)::DownCast(g)) g = rt->BasisSurface();
+  std::function<gp_Pnt(double, double)> flat;
+  if (auto pl = Handle(Geom_Plane)::DownCast(g)) {
+    flat = [](double u, double v) { return gp_Pnt(u, v, 0); };
+  } else if (auto cy = Handle(Geom_CylindricalSurface)::DownCast(g)) {
+    double r = cy->Radius();
+    flat = [r](double u, double v) { return gp_Pnt(r * u, v, 0); };
+  } else if (auto co = Handle(Geom_ConicalSurface)::DownCast(g)) {
+    double R = co->RefRadius(), a = co->SemiAngle();
+    require(std::abs(std::sin(a)) > 1e-9, "this cone is a cylinder; unroll it as one");
+    double s0 = R / std::sin(a);
+    flat = [s0, a](double u, double v) {
+      double s = s0 + v, th = u * std::sin(a);
+      return gp_Pnt(s * std::cos(th), s * std::sin(th), 0);
+    };
+  } else {
+    throw GeometryError("only flat, cylindrical and conical surfaces unroll exactly; this one is curved two ways");
+  }
+  // Each trim loop: its 2D curve on the surface, sampled and laid flat.
+  TopoDS_Face fwd = TopoDS::Face(f.Oriented(TopAbs_FORWARD));
+  TopoDS_Wire outer = ShapeAnalysis::OuterWire(fwd);
+  auto flatWire = [&](const TopoDS_Wire& w) {
+    BRepBuilderAPI_MakeWire mw;
+    for (BRepTools_WireExplorer we(w, fwd); we.More(); we.Next()) {
+      double c0, c1;
+      Handle(Geom2d_Curve) pc = BRep_Tool::CurveOnSurface(we.Current(), fwd, c0, c1);
+      require(!pc.IsNull(), "a trim edge has no curve on the surface");
+      bool rev = we.Current().Orientation() == TopAbs_REVERSED;
+      const int N = 24;
+      TColgp_Array1OfPnt pts(1, N);
+      for (int i = 0; i < N; ++i) {
+        double t = c0 + (c1 - c0) * (rev ? double(N - 1 - i) : double(i)) / (N - 1);
+        gp_Pnt2d q = pc->Value(t);
+        pts.SetValue(i + 1, flat(q.X(), q.Y()));
+      }
+      if (pts(1).Distance(pts(N)) < 1e-9 && pts(1).Distance(pts(N / 2)) < 1e-9) continue;  // collapsed (a cone tip)
+      // Straight in 2D stays straight; otherwise a smooth fit.
+      gp_Vec chord(pts(1), pts(N));
+      double dev = 0;
+      for (int i = 2; i < N; ++i) dev = std::max(dev, gp_Vec(pts(1), pts(i)).Crossed(chord).Magnitude() / chord.Magnitude());
+      if (dev < 1e-7) mw.Add(BRepBuilderAPI_MakeEdge(pts(1), pts(N)).Edge());
+      else {
+        GeomAPI_PointsToBSpline fit(pts, 3, 8, GeomAbs_C2, 1e-6);
+        require(fit.IsDone(), "could not lay a trim edge flat");
+        Handle(Geom_BSplineCurve) bc = fit.Curve();
+        mw.Add(BRepBuilderAPI_MakeEdge(bc).Edge());
+      }
+    }
+    require(mw.IsDone(), "could not close an unrolled loop");
+    return mw.Wire();
+  };
+  BRepBuilderAPI_MakeFace mf(flatWire(outer), Standard_True);
+  for (TopExp_Explorer w(fwd, TopAbs_WIRE); w.More(); w.Next())
+    if (!w.Current().IsSame(outer)) mf.Add(flatWire(TopoDS::Wire(w.Current())));
+  require(mf.IsDone(), "could not build the flat shape");
+  ShapeFix_Face fix(mf.Face());
+  fix.Perform();
+  return fix.Face();
+}
+
+std::vector<std::pair<Vec3, Vec3>> curvatureComb(const TopoDS_Shape& curve, int samples, double scale) {
+  std::vector<std::pair<Vec3, Vec3>> out;
+  BRepAdaptor_CompCurve c(toWire(curve));
+  double a = c.FirstParameter(), b = c.LastParameter();
+  for (int i = 0; i <= samples; ++i) {
+    double t = a + (b - a) * i / samples;
+    gp_Pnt p;
+    gp_Vec d1, d2;
+    c.D2(t, p, d1, d2);
+    double l = d1.Magnitude();
+    if (l < 1e-12) continue;
+    gp_Vec k = d1.Crossed(d2);
+    double kappa = k.Magnitude() / (l * l * l);
+    if (kappa < 1e-12) {
+      out.push_back({toVec(p), toVec(p)});
+      continue;
+    }
+    // Direction from the curve towards its centre of curvature, drawn outwards (away from the centre), as Rhino does.
+    gp_Vec nrm = d1.Crossed(k);
+    nrm.Normalize();
+    out.push_back({toVec(p), toVec(p) - toVec(nrm) * (kappa * 1000.0 * scale)});
+  }
+  return out;
 }
 
 }  // namespace ak::srf

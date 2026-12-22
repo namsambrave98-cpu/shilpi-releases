@@ -4,13 +4,13 @@ Build order for matching Rhino. Names come from McNeel's public Rhino 8 command 
 
 Status: **has** means Akriti has a command of that name (or a Rhino alias). **partial** means a related Akriti command covers part of it. **lacks** means nothing yet. The last column says how the Akriti command was checked: by hand with the mouse in the running app, run in the app from its command line, by an automated test, or not yet tried. A "has" is not a claim that every Rhino option is there.
 
-Totals: 1012 Rhino commands listed. has 118, partial 13, lacks 881.
+Totals: 1012 Rhino commands listed. has 122, partial 13, lacks 877.
 
 | Priority | has | partial | lacks |
 |---|---|---|---|
-| P1 surfaces | 53 | 0 | 45 |
+| P1 surfaces | 55 | 0 | 43 |
 | P2 modelling | 49 | 1 | 36 |
-| P3 later | 16 | 12 | 800 |
+| P3 later | 18 | 12 | 798 |
 
 | Rhino command | Priority | Status | Checked | Note |
 |---|---|---|---|---|
@@ -71,7 +71,7 @@ Totals: 1012 Rhino commands listed. has 118, partial 13, lacks 881.
 | MatchSrf | P1 surfaces | lacks |  |  |
 | MergeAllEdges | P1 surfaces | lacks |  |  |
 | MergeEdge | P1 surfaces | lacks |  |  |
-| MergeSrf | P1 surfaces | lacks |  |  |
+| MergeSrf | P1 surfaces | has | automated test |  |
 | MultiPipe | P1 surfaces | lacks |  |  |
 | NetworkSrf | P1 surfaces | has | run in the app |  |
 | OffsetSrf | P1 surfaces | has | not yet tried |  |
@@ -108,7 +108,7 @@ Totals: 1012 Rhino commands listed. has 118, partial 13, lacks 881.
 | Sweep1 | P1 surfaces | has | not yet tried |  |
 | Sweep2 | P1 surfaces | has | tested in app by hand |  |
 | Trim | P1 surfaces | has | tested in app by hand |  |
-| UnrollSrf | P1 surfaces | lacks |  |  |
+| UnrollSrf | P1 surfaces | has | tested in app by hand |  |
 | Untrim | P1 surfaces | has | run in the app |  |
 | UntrimAll | P1 surfaces | lacks |  |  |
 | Zebra | P1 surfaces | has | tested in app by hand |  |
@@ -327,8 +327,8 @@ Totals: 1012 Rhino commands listed. has 118, partial 13, lacks 881.
 | CullDegenerateMeshFaces | P3 later | lacks |  |  |
 | Curvature | P3 later | lacks |  |  |
 | CurvatureAnalysisOff | P3 later | lacks |  |  |
-| CurvatureGraph | P3 later | lacks |  |  |
-| CurvatureGraphOff | P3 later | lacks |  |  |
+| CurvatureGraph | P3 later | has | tested in app by hand |  |
+| CurvatureGraphOff | P3 later | has | not yet tried |  |
 | CurveThroughPolyline | P3 later | lacks |  |  |
 | CurveThroughPt | P3 later | lacks |  |  |
 | Cut | P3 later | lacks |  |  |
