@@ -84,7 +84,10 @@ missing = {'OffsetSrf':'no Solid, Loose, per-face flip; keeps the input','Pipe':
  'CurveBoolean':'no AllRegions option','BlendEdge':'curvature-continuous only where each blend ends on flat faces, else stays round; no variable radius',
  'MoveFace':'along the face normal only','OffsetCrvOnSrf':'one distance; no through-point','ArrayCrv':'number of items only; no spacing by distance',
  'Align':'no Concentric option','CreateSolid':'every enclosed space becomes a solid','Catenary':'depth typed; gravity is the construction plane normal',
- 'Helix':'no Vertical or AroundCurve options','Spiral':'no AroundCurve option','Join':'no tolerance option','Explode':'no option to explode blocks'}
+ 'Helix':'no Vertical or AroundCurve options','Spiral':'no AroundCurve option',
+ 'SelBoundary':'boundary must be a flat closed curve','SelDup':'matches by size, box and measures','SelBox':'whole object inside an axis-aligned box',
+ 'Radius':'reports only; no dimension placed','Diameter':'reports only; no dimension placed','CrvDeviation':'reports numbers; no markers drawn',
+ 'Paraboloid':'by focal length and depth only','Shear':'shears in the construction plane','Join':'no tolerance option','Explode':'no option to explode blocks'}
 rows = []; cnt = collections.Counter(); pc = collections.Counter(); gc = collections.Counter()
 for n in sorted(names, key=lambda x: (prio(x), x.lower())):
     a = n if n in akr else aliases.get(n)

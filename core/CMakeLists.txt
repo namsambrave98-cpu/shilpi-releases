@@ -13,6 +13,8 @@ add_library(akriti_core
   src/surfaces.cpp
   src/modelling.cpp
   src/modelling_commands.cpp
+  src/selection_commands.cpp
+  src/everyday_commands.cpp
   src/materials.cpp
   src/tessellate.cpp
   src/commands.cpp
