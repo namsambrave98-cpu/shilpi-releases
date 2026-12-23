@@ -122,7 +122,10 @@ void AiScreen::pump() {
 }
 
 std::string AiScreen::busy() const {
-  if (app_.persona_ == Persona::Draft) return {};
+  if (app_.persona_ == Persona::Draft) {
+    const auto& k = app_.draft_->current();
+    return k.session.busy() && k.session.command() ? "the " + k.session.command()->name + " command" : std::string();
+  }
   if (app_.session_.status() == CommandSession::Status::Collecting && app_.session_.command()) return "the " + app_.session_.command()->name + " command";
   if (app_.gumball_.active >= 0 || app_.gumball_.typedOpen || app_.cpDrag_.active || app_.windowSelecting_) return "dragging something";
   return {};
@@ -133,18 +136,14 @@ std::string AiScreen::busy() const {
 Document& AiScreen::doc() { return app_.doc_; }
 graph::Graph& AiScreen::graph() { return app_.graph_; }
 std::string AiScreen::filePath() const { return app_.currentPath_; }
-bool AiScreen::unsaved() const { return app_.doc_.changeCounter() != app_.savedChange_; }
+bool AiScreen::unsaved() const { return app_.projectDirty(app_.project_); }
 Plane AiScreen::activePlane() const { return app_.views_[std::size_t(app_.activeView_)].cam.cplane(); }
 
 ai::json AiScreen::screen() const {
   ai::json j;
-  j["persona"] = personaName(app_.persona_);
-  if (app_.persona_ == Persona::Draft) j["about_persona"] = "The person is on the 2D drafting screen. These tools work on the 3D model, not on that drawing.";
-  j["active_view"] = app_.views_[std::size_t(app_.activeView_)].title;
-  ai::json v = ai::json::array();
-  for (auto& x : app_.views_) v.push_back(x.title);
-  j["views"] = v;
-  j["person_is_in_the_middle_of"] = busy().empty() ? ai::json(nullptr) : ai::json(busy());
+  j["screen"] = app_.persona_ == Persona::Draft ? "2D" : personaName(app_.persona_);
+  if (app_.persona_ != Persona::Draft) j["active_view"] = app_.views_[std::size_t(app_.activeView_)].title;
+  if (auto b = busy(); !b.empty()) j["person_is_in_the_middle_of"] = b;
   return j;
 }
 
@@ -164,6 +163,11 @@ std::string AiScreen::viewCommand(const std::string& line) {
 }
 
 std::vector<std::uint8_t> AiScreen::picture(const ai::PictureRequest& q) {
+  if (q.view == "active" && app_.persona_ == Persona::Draft) {
+    ai::PictureRequest d = q;
+    d.view = "draft";
+    return ai::flatPicture(*this, d);
+  }
   const auto& active = app_.views_[std::size_t(app_.activeView_)];
   render::Camera cam;
   render::DisplayOptions o;
@@ -212,9 +216,48 @@ void AiScreen::zoomTo(const std::vector<ObjectId>& ids) {
   v.cam.zoomExtents(b, v.size.y > 1 ? double(v.size.x) / v.size.y : 1.5);
 }
 
+// Opens in a tab of its own, so nothing of the person's is lost.
 void AiScreen::open(const std::string& path) {
-  app_.openFile(path);
-  if (app_.currentPath_ != path) throw ai::ToolError(app_.log_.empty() ? "The file could not be opened" : app_.log_.back());
+  for (auto key : app_.draft_->drawings()) {
+    Drawing* k = app_.draft_->find(key);
+    if (!k || k->path.empty() || !draft::sameName(k->path, path)) continue;
+    app_.draft_->select(key);
+    if (app_.persona_ != Persona::Draft) app_.switchProject(key);
+    app_.joinSides(onefile::Side::Drawing);
+    return;
+  }
+  if (!app_.openProject(path, false)) throw ai::ToolError(app_.log_.empty() ? "The file could not be opened" : app_.log_.back());
+}
+
+onefile::Links* AiScreen::links() { return &app_.links_; }
+draft::MemDb* AiScreen::drawing() {
+  Drawing* k = app_.draft_->find(app_.project_);
+  return k ? &k->db : nullptr;
+}
+draft::Session* AiScreen::drafting() {
+  Drawing* k = app_.draft_->find(app_.project_);
+  return k ? &k->session : nullptr;
+}
+void AiScreen::prepare() {
+  if (!busy().empty()) return;   // matching the two sides would end what the person is doing
+  const bool two = app_.persona_ == Persona::Draft;
+  auto now = [&] {
+    auto* m = drawing();
+    return std::array<std::uint64_t, 3>{two ? app_.draft_->current().key : app_.project_, app_.doc_.contentCounter(), m ? m->change() : 0};
+  };
+  if (joined_ == now()) return;
+  app_.joinSides(two ? onefile::Side::Drawing : onefile::Side::Model);
+  joined_ = now();
+}
+void AiScreen::exportDrawing(const std::string& path) {
+  Drawing* k = app_.draft_->find(app_.project_);
+  if (!k) throw ai::ToolError("There is no 2D drawing open");
+  const std::string said = ai::exportDrawingFile(k->db, path, filePath(), k->source);
+  if (!said.empty()) app_.print(said);
+}
+void AiScreen::drawingChanged() {
+  if (auto* m = drawing()) joined_ = {app_.project_, app_.doc_.contentCounter(), m->change()};   // the script has matched them
+  if (app_.persona_ == Persona::Draft) app_.showFromAbove();
 }
 
 void AiScreen::import(const std::string& path) {
@@ -224,8 +267,7 @@ void AiScreen::import(const std::string& path) {
 }
 
 void AiScreen::save(const std::string& path) {
-  Host::save(path);
-  app_.writeProject(path);
+  if (!app_.writeProject(path)) throw ai::ToolError(app_.log_.empty() ? "The file could not be saved" : app_.log_.back());
 }
 
 // ---- questions ------------------------------------------------------------------------------------
@@ -265,8 +307,9 @@ void AiScreen::questions() {
   if (q.kind == Question::Connect) {
     ImGui::TextWrapped("%s wants to use Akriti.", who.c_str());
     ImGui::Spacing();
-    ImGui::TextWrapped("It could look at the model that is open, and change it if you allow that. You can undo each change. "
-                       "Akriti still asks you before any file is saved, exported or opened.");
+    ImGui::TextWrapped("It could look at the drawing and model that are open, and change them if you allow that, by running small scripts inside Akriti. "
+                       "You can undo each script as one step. A script cannot reach the internet or your files: Akriti still asks you before "
+                       "any file is saved, exported or opened.");
     ImGui::Spacing();
     if (!q.caller.program.empty()) grey("Program: " + ai::plainText(q.caller.program, 300));
     ImGui::Spacing();
@@ -284,17 +327,21 @@ void AiScreen::questions() {
     if (press("Don't allow", ready)) answer(Access::None);
   } else {
     const auto& f = q.file;
-    std::string what = f.replacesModel ? "open this file in place of your model" : !f.write ? "read this file" : f.exists ? "save over this file" : "write a new file";
+    std::string what = f.replacesModel ? "open this file in a tab of its own" : !f.write ? "read this file" : f.exists ? "save over this file"
+                       : f.also.empty() ? "write a new file" : "write " + std::to_string(f.also.size() + 1) + " new files";
     ImGui::TextWrapped("%s wants to %s:", who.c_str(), what.c_str());
     ImGui::Spacing();
-    ImGui::TextWrapped("%s", ai::plainText(f.path, 600).c_str());
+    if (f.also.empty()) ImGui::TextWrapped("%s", ai::plainText(f.path, 600).c_str());
+    else if (ImGui::BeginChild("files", {0, std::min(10.0f, float(f.also.size() + 1)) * ImGui::GetTextLineHeightWithSpacing() * 1.4f}, ImGuiChildFlags_Borders)) {
+      ImGui::TextWrapped("%s", ai::plainText(f.path, 600).c_str());
+      for (auto& p : f.also) ImGui::TextWrapped("%s", ai::plainText(p, 600).c_str());
+    }
+    if (!f.also.empty()) ImGui::EndChild();
     ImGui::Spacing();
-    if (f.replacesModel && unsaved())
-      ImGui::TextColored({1, 0.7f, 0.3f, 1}, "Your model has changes that are not saved. They would be lost.");
     if (f.write && f.exists) ImGui::TextColored({1, 0.7f, 0.3f, 1}, "What is in that file now would be replaced.");
     if (!f.line.empty()) grey("Command: " + ai::plainText(f.line, 300));
     ImGui::Spacing();
-    if (press(f.write && f.exists ? "Save over it" : f.write ? "Write the file" : "Allow", ready)) g.answerFile(q.id, true, now), over = true;
+    if (press(f.write && f.exists ? "Save over it" : f.write ? (f.also.empty() ? "Write the file" : "Write the files") : "Allow", ready)) g.answerFile(q.id, true, now), over = true;
     ImGui::SameLine();
     if (press("Don't allow", ready)) g.answerFile(q.id, false, now), over = true;
   }

@@ -1,6 +1,8 @@
 // The 2D drawing as scripts see it.
 #include "toolbox_impl.hpp"
 
+#include <akriti/draft/files.hpp>
+
 #include <akriti/draft/geom2d.hpp>
 #include <akriti/draft/hatch.hpp>
 
@@ -78,6 +80,21 @@ std::string draftRefused(const draft::Command& c) {
   const std::string g = lower(c.group);
   if (g.find("routine") != std::string::npos || g.find("lisp") != std::string::npos || g.find("script") != std::string::npos) return c.name + " runs a routine of the person's own";
   return {};
+}
+
+std::string draftUsage(const std::string& name) {
+  // What it asks for depends on the answers; the first question is always the same.
+  draft::MemDb db;
+  draft::blankDrawing(db);
+  draft::Session s(db, [](const std::string&) {});
+  std::string p;
+  try {
+    if (s.start(name) && s.busy()) p = s.prompt();
+    if (s.busy()) s.escape();
+  } catch (...) {
+  }
+  while (!p.empty() && (p.back() == ' ' || p.back() == ':')) p.pop_back();
+  return "draft." + name + "(" + (p.empty() ? "" : ak::ai::plainText(p, 160) + " ...") + ")";
 }
 
 DraftRun draftCall(Host& h, const std::string& name, const json& args) {
@@ -207,7 +224,6 @@ static const char* friendly(EType t) {
 json draftGet(Host& h, const std::string& ref, const std::string& key) {
   auto& db = database(h);
   const Entity& e = *db.get(idFrom(db, ref));
-  const Tables& t = db.tables();
   auto one = [&](const std::string& k) -> json {
     const bool text = e.type == EType::Text || e.type == EType::MText || e.type == EType::AttDef;
     if (k == "kind" || k == "type") return friendly(e.type);
@@ -314,13 +330,15 @@ json draftSummary(Host& h) {
     ++kinds[lower(friendly(e.type))], ++layers[e.props.layer];
     box.add(db->box(id));
   }
+  if (kinds.empty() && h.links()) return nullptr;
   if (kinds.empty() && h.drawingPath().empty() && db->tables().layouts.empty()) return nullptr;
   json j;
-  if (!h.drawingPath().empty()) j["file"] = ak::ai::plainText(h.drawingPath(), 400);
+  const bool shared = h.links();   // one file with the model, whose summary has the rest
+  if (!shared && !h.drawingPath().empty()) j["file"] = ak::ai::plainText(h.drawingPath(), 400);
   if (!db->space.empty()) j["on_layout"] = ak::ai::plainText(db->space);
   if (db->tables().insunits != "Millimeters") j["units"] = db->tables().insunits;
   j["objects"] = kinds;
-  if (box.valid()) j["box"] = json::array({pt(box.lo), pt(box.hi)});
+  if (box.valid() && !shared) j["box"] = json::array({pt(box.lo), pt(box.hi)});
   json l = json::object();
   for (auto& x : db->tables().layers) {
     const int n = layers.count(x.name) ? layers[x.name] : 0;
@@ -332,12 +350,10 @@ json draftSummary(Host& h) {
     if (sameName(x.name, db->tables().current.layer)) s += " current";
     l[ak::ai::plainText(x.name)] = s == std::to_string(n) ? json(n) : json(s);
   }
-  j["layers"] = l;
-  if (!db->tables().layouts.empty()) {
-    json p = json::array();
-    for (auto& x : db->tables().layouts) p.push_back(ak::ai::plainText(x.name, 60));
-    j["layouts"] = p;
-  }
+  if (!shared) j["layers"] = l;
+  json p = json::array();
+  for (auto& x : db->tables().layouts) if (!shared || !db->orderOf(x.name).empty()) p.push_back(ak::ai::plainText(x.name, 60));
+  if (!p.empty()) j["layouts"] = p;
   if (!db->tables().blocks.empty()) {
     json p = json::array();
     for (auto& [n, b] : db->tables().blocks) if (p.size() < 60 && n.rfind("*", 0) != 0) p.push_back(ak::ai::plainText(b->name, 60));

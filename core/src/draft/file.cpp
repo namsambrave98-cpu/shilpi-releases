@@ -33,6 +33,12 @@ bool savePng(const Bitmap& b, const std::string& path) {
   auto put = [](void* to, void* data, int n) { static_cast<std::ofstream*>(to)->write(static_cast<const char*>(data), n); };
   return stbi_write_png_to_func(put, &f, b.w, b.h, 4, b.rgba.data(), b.w * 4) && f.flush();
 }
+std::string pngBytes(const Bitmap& b) {
+  std::string s;
+  auto put = [](void* to, void* data, int n) { static_cast<std::string*>(to)->append(static_cast<const char*>(data), std::size_t(n)); };
+  if (b.w < 1 || b.h < 1 || !stbi_write_png_to_func(put, &s, b.w, b.h, 4, b.rgba.data(), b.w * 4)) s.clear();
+  return s;
+}
 
 namespace {
 // Tabs separate fields, so tabs, line ends and backslashes inside text are written \t \n \\.

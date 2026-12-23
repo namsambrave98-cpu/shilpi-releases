@@ -40,6 +40,8 @@ std::string ranges(const std::vector<std::uint64_t>& ids, char mark);   // "#5-9
 
 // ---- the 2D drawing (toolbox_draft.cpp)
 // Why a script may not run this one; empty = it may.
+BBox modelBox(const Document& d);                              // of the model, also while a page is open
+std::string draftUsage(const std::string& name);              // the name and what it asks first
 std::string draftRefused(const draft::Command& c);
 struct DraftRun { std::vector<draft::Id> made; std::string said; };
 // Runs one command, answers given one by one: numbers, texts, points, objects ({"$o":"d5"}), lists of them, null = Enter.

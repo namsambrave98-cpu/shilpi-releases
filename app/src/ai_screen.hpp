@@ -39,6 +39,14 @@ class AiScreen : public ai::Host {
   void open(const std::string& path) override;
   void import(const std::string& path) override;
   void save(const std::string& path) override;
+  onefile::Links* links() override;
+  void prepare() override;
+  draft::Session* drafting() override;
+  draft::MemDb* drawing() override;
+  std::string drawingPath() const override { return filePath(); }
+  void openDrawing(const std::string& path) override { open(path); }
+  void exportDrawing(const std::string& path) override;
+  void drawingChanged() override;
 
  private:
   std::string busy() const;
@@ -52,6 +60,7 @@ class AiScreen : public ai::Host {
   void saveSettings() const;
   void listen(bool on);
 
+  std::array<std::uint64_t, 3> joined_{};  // the project and its two sides when they were last matched
   std::atomic<bool> closing_{false};  // before desk_ and chat_, whose threads read it
   App& app_;
   ai::Desk desk_;

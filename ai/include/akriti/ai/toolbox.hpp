@@ -7,6 +7,7 @@
 #include <akriti/document.hpp>
 #include <akriti/draft/engine.hpp>
 #include <akriti/graph.hpp>
+#include <akriti/onefile.hpp>
 
 #include <cstdint>
 #include <optional>
@@ -36,6 +37,7 @@ struct Caller {
 struct PictureRequest {
   std::string view = "perspective", style = "shaded";
   std::vector<ObjectId> ids;
+  std::vector<draft::Id> drawn;   // the same in the 2D drawing
   double turn = 0;
   int width = 800, height = 560;
 };
@@ -61,18 +63,23 @@ class Host {
   virtual void save(const std::string& path);
   virtual void exportTo(const std::string& path, bool selectedOnly);
 
-  // ---- the 2D drawing that is open; null when there is none
+  // ---- the 2D drawing that is one file with the model; null when there is none
+  virtual onefile::Links* links() { return nullptr; }
+  // Before anything is looked at or changed: what was done on one side shows on the other.
+  virtual void prepare() {}
   virtual draft::Session* drafting() { return nullptr; }
   virtual draft::MemDb* drawing() { return nullptr; }
   virtual std::string drawingPath() const { return {}; }
   virtual void openDrawing(const std::string&) { throw ToolError("2D drawings need the drafting side"); }
-  virtual void saveDrawing(const std::string&) { throw ToolError("2D drawings need the drafting side"); }
-  virtual void drawingChanged() {}
+  // A copy of the drawing as .dwg, .dxf, .akd or .pdf; the open file stays the one it is.
+  virtual void exportDrawing(const std::string&) { throw ToolError("2D drawings need the drafting side"); }
+  virtual void drawingChanged() {}   // a script changed the drawing or the model
 
   // The command line: a person who runs a script there has said yes to its files, and it may read and write text.
   virtual bool trusted() const { return false; }
   virtual double secondsAllowed() const { return 20; }
   virtual void said(const std::string&) {}           // print(), as it happens
+  virtual std::vector<std::string> words() const { return {}; }  // `args` in a script
 };
 
 // What a call will do to a file, for the question put to the person.
@@ -135,10 +142,16 @@ class ToolBox {
 
   Host& host_;
   GraphUndo graphUndo_;
+  // What each script changed, so that taking it back undoes both sides or only the one.
+  struct Step { std::string label; bool three = false, two = false; onefile::Links links; };
+  std::vector<Step> steps_;
 };
 
 // A 2D drawing or a page to print, as a PNG picture, without a graphics card.
 std::vector<std::uint8_t> flatPicture(Host& h, const PictureRequest& q);
+
+// The drawing as .dwg, .dxf, .akd or .pdf. `original`: the DWG or DXF it came from. Gives what there is to say about it.
+std::string exportDrawingFile(draft::MemDb& db, const std::string& path, const std::string& openPath, const std::string& original);
 
 // What a script can use, in words, for people and for coding agents that work on the command line.
 std::string scriptGuide();

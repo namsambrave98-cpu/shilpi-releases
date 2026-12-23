@@ -22,7 +22,19 @@ std::string lower(std::string s) {
   return s;
 }
 
-double round6(double v) { return std::isfinite(v) ? std::round(v * 1e6) / 1e6 + 0.0 : 0; }
+double round6(double v) {
+  if (!std::isfinite(v)) return 0;
+  // Six decimals, and no more digits than the kernel's own precision is worth.
+  char b[40];
+  std::snprintf(b, sizeof b, "%.11g", std::round(v * 1e6) / 1e6);
+  return std::strtod(b, nullptr) + 0.0;
+}
+BBox modelBox(const Document& d) {
+  BBox b;
+  for (auto& [id, o] : d.state().objects)
+    if (o->space == 0) b.add(measure::box(*o));
+  return b;
+}
 json vec(const Vec3& p) { return json::array({round6(p.x), round6(p.y), round6(p.z)}); }
 json boxJson(const BBox& b) {
   if (!b.valid()) return nullptr;
@@ -197,7 +209,8 @@ std::string usage(const CommandDef& d, Document* doc) {
 std::string findCommands(const std::string& query, Document& doc) {
   std::vector<std::string> words;
   std::stringstream ss(lower(query));
-  for (std::string w; ss >> w;) words.push_back(w);
+  bool flat = false;   // "draft hatch", "2d hatch": only that side
+  for (std::string w; ss >> w;) (w == "draft" || w == "2d") && query.size() > w.size() ? void(flat = true) : words.push_back(w);
   std::string joined, why, out;
   for (auto& w : words) joined += w;
   struct Hit { int score; std::string text; };
@@ -218,7 +231,7 @@ std::string findCommands(const std::string& query, Document& doc) {
   };
   std::vector<std::pair<int, const CommandDef*>> three;
   for (auto* d : CommandRegistry::instance().all())
-    if (kindOf(*d, why) != Kind::Refused)
+    if (!flat && kindOf(*d, why) != Kind::Refused)
       if (int s = score(d->name, d->aliases, d->help, d->group)) three.push_back({s, d});
   std::stable_sort(three.begin(), three.end(), [](auto& a, auto& b) { return a.first > b.first; });
   std::vector<std::pair<int, const draft::Command*>> two;
@@ -230,10 +243,10 @@ std::string findCommands(const std::string& query, Document& doc) {
   const bool exact3 = !three.empty() && three[0].first >= 60, exact2 = !two.empty() && two[0].first >= 60;
   std::size_t n3 = exact3 ? 1 : exact2 ? 0 : 8, n2 = exact2 ? 1 : exact3 ? 0 : 6;
   for (std::size_t i = 0; i < three.size() && i < n3; ++i) out += usage(*three[i].second, i < 3 ? &doc : nullptr) + "  // " + three[i].second->help + "\n";
-  for (std::size_t i = 0; i < two.size() && i < n2; ++i) out += "draft." + two[i].second->name + "(...)  // 2D: " + two[i].second->help + "\n";
+  for (std::size_t i = 0; i < two.size() && i < n2; ++i) out += draftUsage(two[i].second->name) + "  // 2D: " + two[i].second->help + "\n";
   auto more = [&](std::size_t have, std::size_t shown, auto name) {
     std::string l;
-    for (std::size_t i = shown; i < have && i < shown + 12; ++i) l += (l.empty() ? "" : ", ") + name(i);
+    for (std::size_t i = shown; i < have && i < shown + 8; ++i) l += (l.empty() ? "" : ", ") + name(i);
     return l;
   };
   std::string l = more(three.size(), n3, [&](std::size_t i) { return three[i].second->name; });
@@ -383,6 +396,7 @@ ToolResult ToolBox::call(const std::string& tool, const json& a, const Caller& c
   for (auto& r : t->schema.value("required", json::array()))
     if (!a.contains(r.get<std::string>())) throw ToolError("\"" + r.get<std::string>() + "\" is missing");
   ToolResult r;
+  if (tool != "run_script") host_.prepare();
   if (tool == "get_model") r.data = getModel();
   else if (tool == "run_script") {
     r.data = runScript(a, c, approved, mayChange);
@@ -408,13 +422,33 @@ std::vector<std::uint8_t> ToolBox::picture(const json& a) {
   if (q.style != "shaded" && q.style != "rendered" && q.style != "wireframe" && q.style != "xray") throw ToolError("\"style\" must be shaded, rendered, wireframe or xray");
   if (a.contains("ids")) {
     if (!a["ids"].is_array() || a["ids"].size() > 500) throw ToolError("\"ids\" must be a list of at most 500 objects");
-    for (auto& x : a["ids"]) q.ids.push_back(refObject(refOf(host_.doc(), x.is_string() ? x.get<std::string>() : x.dump())));
+    for (auto& x : a["ids"]) {
+      const std::string s = x.is_string() ? x.get<std::string>() : x.is_object() && x.contains("$o") ? x["$o"].get<std::string>() : x.dump();
+      if (s.size() > 1 && s[0] == 'd') q.drawn.push_back(draft::Id(std::strtoull(s.c_str() + 1, nullptr, 10)));
+      else q.ids.push_back(refObject(refOf(host_.doc(), s)));
+    }
   }
   q.turn = number(a, "turn", 0, -3600, 3600);
   q.width = int(number(a, "width", q.width, 200, 1600));
   q.height = int(number(a, "height", q.height, 200, 1600));
+  if (!q.drawn.empty() && !a.contains("view")) q.view = "draft";
   if (q.view == "draft" || lower(q.view).rfind("page:", 0) == 0) return flatPicture(host_, q);
-  return host_.picture(q);
+  // A page may be open; the views show the model all the same.
+  struct Model {
+    Document& d;
+    ViewContext was;
+    explicit Model(Document& x) : d(x), was(x.view()) { d.setView({}); }
+    ~Model() { d.setView(was); }
+  };
+  if (q.view == "active" || host_.doc().view().space() == 0) return host_.picture(q);
+  const auto picked = host_.doc().selection();
+  std::vector<std::uint8_t> png;
+  {
+    Model m(host_.doc());
+    png = host_.picture(q);
+  }
+  host_.doc().selectOnly({picked.begin(), picked.end()});
+  return png;
 }
 
 std::string ToolBox::describe(const std::string& tool, const json& a) {
@@ -446,7 +480,7 @@ json ToolBox::getModel() const {
     if (o->bim && !o->bim->ifcClass.empty()) ++classes[plainText(o->bim->ifcClass, 40)];
   }
   j["objects"] = kinds;
-  if (!st.objects.empty()) j["box"] = boxJson(d.boundingBox());
+  if (!st.objects.empty()) j["box"] = boxJson(modelBox(d));
   json layers = json::object();
   for (auto& l : st.layers) {
     int n = perLayer.count(l.id) ? perLayer[l.id] : 0;
@@ -471,11 +505,13 @@ json ToolBox::getModel() const {
     json p = json::array();
     for (auto& l : st.layouts) p.push_back(plainText(l.name, 60));
     j["pages"] = p;
+    if (auto* on = d.layout(d.view().space())) j["on_page"] = plainText(on->name, 60);   // commands work there now
   }
   if (auto n = host_.graph().nodes().size()) j["graph_nodes"] = n;
   if (json dr = draftSummary(host_); !dr.is_null()) j["draft"] = dr;
   if (d.undoLabel().rfind(kUndoMark, 0) == 0) j["last_ai_change"] = plainText(d.undoLabel().substr(4));
-  for (auto& [k, v] : host_.screen().items()) j[k] = v;
+  const json screen = host_.screen();
+  for (auto& [k, v] : screen.items()) j[k] = v;
   return j;
 }
 

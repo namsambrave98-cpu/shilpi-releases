@@ -1,12 +1,21 @@
 // akriti-cli: run Akriti without a window.
 //
+//   akriti-cli script job.js [-i in.akr] [-o out.akr] [-o plan.dxf] [-o view.png] [-- words]
+//                                                run a script: 3D, 2D, BIM, pages and nodes
+//   akriti-cli eval "cad.Box([0,0,0],[60,40],2)" -o out.step
+//   akriti-cli help [words]                      what a script can use; with words, commands and their arguments
+//   akriti-cli model file.akr                    what is in a file, as JSON
+//   akriti-cli see file.dwg out.png [view]       a picture: perspective, top ..., draft, page:NAME
 //   akriti-cli run commands.txt [-o out.3dm]     run typed commands, one per line
 //   akriti-cli exec "Box 0,0 10,10 10" ... [-o out.step]
 //   akriti-cli convert in.3dm out.step           convert between formats
 //   akriti-cli info file.3dm                     list what is in a file
 //   akriti-cli script file.py [-o out.akr]        run a Python script (when built with Python)
+//   --live with script, eval, model and see      work in the Akriti window that is open
 //   akriti-cli snapshot in.akr out.png [view]     draw a picture (when built with the renderer)
 //   akriti-cli render in.akr out.png [view]       a picture made by following light, without a graphics card
+#include "script.hpp"
+
 #include <akriti/leave.hpp>
 #include <akriti/commands.hpp>
 #include <akriti/geometry.hpp>
@@ -34,6 +43,13 @@ using namespace ak;
 static int usage() {
   std::cout << buildInfo() << "\n\n"
             << "usage:\n"
+               "  akriti-cli script <job.js | -> [-i <in>] [-o <out> ...] [--view <view>] [--json] [-- words]\n"
+               "  akriti-cli eval \"<JavaScript>\" [the same]\n"
+               "  akriti-cli help [words]           what a script can use, or commands by words\n"
+               "  akriti-cli model <file>           what is in a file, as JSON\n"
+               "  akriti-cli see <file> <out.png> [view]\n"
+               "      view: perspective, top, front, right, back, left, bottom, draft (the 2D drawing) or page:NAME\n"
+               "      --live instead of a file: work in the Akriti window that is open\n\n"
                "  akriti-cli run <commands.txt> [-o <out>]\n"
                "  akriti-cli exec \"<command line>\" [\"<command line>\" ...] [-o <out>]\n"
                "  akriti-cli convert <in> <out>\n"
@@ -48,13 +64,14 @@ static int usage() {
 #endif
                "\nformats in: ";
   for (auto& e : io::importExtensions()) std::cout << e << ' ';
-  std::cout << "\nformats out: ";
+  std::cout << "dwg dxf akd\nformats out: ";
   for (auto& e : io::exportExtensions()) std::cout << e << ' ';
-  std::cout << "\n";
+  std::cout << "ifc dwg akd png\n";
   return 2;
 }
 
-static void printInfo(const Document& d) {
+static void printInfo(ai::Headless& h) {
+  const Document& d = h.doc();
   std::cout << d.summary() << "\n";
   for (auto& l : d.state().layers) std::cout << "  layer " << l.name << " " << l.color.toHex() << "\n";
   for (auto id : d.objectIds()) {
@@ -63,6 +80,10 @@ static void printInfo(const Document& d) {
     if (!o->name.empty()) std::cout << " \"" << o->name << "\"";
     std::cout << " on " << (d.layer(o->layer) ? d.layer(o->layer)->name : "?") << ": " << geom::describe(o->shape) << "\n";
   }
+  std::vector<std::string> spaces{""};
+  for (auto& l : h.drawing()->tables().layouts) spaces.push_back(l.name);
+  for (auto& sp : spaces)
+    if (const std::size_t n = h.drawing()->orderOf(sp).size()) std::cout << "  2D " << (sp.empty() ? "drawing" : "layout " + sp) << ": " << n << (n == 1 ? " object\n" : " objects\n");
 }
 
 static bool runLines(Document& d, const std::vector<std::string>& lines) {
@@ -83,38 +104,47 @@ static bool runLines(Document& d, const std::vector<std::string>& lines) {
   return true;
 }
 
-#if AKRITI_HAVE_RENDER
-// Shaded details of layouts need a graphics card; start one only when a page has such a detail.
-static void readyToPrint(const Document& d) {
-  static std::unique_ptr<render::Gpu> gpu;
-  if (gpu) return;
-  for (auto& [id, o] : d.state().objects)
-    if (o->detail && (o->detail->display == "Shaded" || o->detail->display == "Ghosted" || o->detail->display == "Rendered")) {
-      try {
-        gpu = std::make_unique<render::Gpu>();
-        render::printDetailsWith(*gpu);
-      } catch (const std::exception& e) {
-        std::cerr << "shaded details print as lines: " << e.what() << "\n";
-      }
-      return;
-    }
-}
-#else
-static void readyToPrint(const Document&) {}
-#endif
-
 static int run(int argc, char** argv) {
   std::vector<std::string> a(argv + 1, argv + argc);
   if (a.empty()) return usage();
-  std::string out, in;
-  for (std::size_t i = 0; i + 1 < a.size(); ++i) {
-    if (a[i] == "-o") out = a[i + 1], a.erase(a.begin() + i, a.begin() + i + 2), --i;
-    else if (a[i] == "-i") in = a[i + 1], a.erase(a.begin() + i, a.begin() + i + 2), --i;
+  std::vector<std::string> out, in, words;
+  std::string view;
+  bool live = false, json = false;
+  for (std::size_t i = 0; i < a.size(); ++i) {
+    auto take = [&](std::size_t n) { a.erase(a.begin() + std::ptrdiff_t(i), a.begin() + std::ptrdiff_t(i + n)), --i; };
+    if (a[i] == "--") {
+      words.assign(a.begin() + std::ptrdiff_t(i) + 1, a.end());
+      a.resize(i);
+      break;
+    }
+    if (a[i] == "-o" && i + 1 < a.size()) out.push_back(a[i + 1]), take(2);
+    else if (a[i] == "-i" && i + 1 < a.size()) in.push_back(a[i + 1]), take(2);
+    else if (a[i] == "--view" && i + 1 < a.size()) view = a[i + 1], take(2);
+    else if (a[i] == "--live") live = true, take(1);
+    else if (a[i] == "--json") json = true, take(1);
   }
+  if (a.empty()) return usage();
   const std::string cmd = a[0];
-  Document d;
   try {
-    if (!in.empty()) io::importFile(d, in);
+    if (cmd == "help") {
+      std::string q;
+      for (std::size_t i = 1; i < a.size(); ++i) q += (q.empty() ? "" : " ") + a[i];
+      return cli::guide(q);
+    }
+    if (cmd == "eval" || (cmd == "script" && a.size() >= 2 && !a[1].ends_with(".py"))) {
+      if (a.size() < 2) return usage();
+      if (a.size() > 2) throw std::runtime_error("unexpected \"" + a[2] + "\"; words for the script go after --");
+      return cli::script({cmd == "eval" ? a[1] : cli::readAll(a[1]), cmd == "eval" ? "" : a[1], in, out, words, view, live, json});
+    }
+    if (cmd == "model" && (live || a.size() >= 2)) return cli::model(live ? "" : a[1], live);
+    if (cmd == "see" && a.size() >= (live ? 2u : 3u)) {
+      const std::size_t o = live ? 1 : 2;
+      return cli::see(live ? "" : a[1], a.size() > o + 1 ? a[o + 1] : view, a[o], live);
+    }
+    ai::Headless h;
+    cli::setUp(h);
+    Document& d = h.doc();
+    for (auto& i : in) h.load(i);
     if (cmd == "commands") {
       const bool table = a.size() >= 2 && a[1] == "table";  // for the scripts in tools/
       for (auto* c : CommandRegistry::instance().all()) {
@@ -129,16 +159,13 @@ static int run(int argc, char** argv) {
       return 0;
     }
     if (cmd == "info" && a.size() >= 2) {
-      auto r = io::importFile(d, a[1]);
-      for (auto& w : r.warnings) std::cout << "warning: " << w << "\n";
-      printInfo(d);
+      h.load(a[1]);
+      printInfo(h);
       return 0;
     }
     if (cmd == "convert" && a.size() >= 3) {
-      auto r = io::importFile(d, a[1]);
-      for (auto& w : r.warnings) std::cout << "warning: " << w << "\n";
-      io::exportFile(d, a[2]);
-      std::cout << "wrote " << a[2] << " (" << r.summary() << ")\n";
+      h.load(a[1]);
+      cli::write(h, a[2], view);
       return 0;
     }
     if (cmd == "run" && a.size() >= 2) {
@@ -161,8 +188,8 @@ static int run(int argc, char** argv) {
 #endif
 #if AKRITI_HAVE_RENDER
     } else if (cmd == "snapshot" && a.size() >= 3) {
-      io::importFile(d, a[1]);
-      std::string view = a.size() >= 4 ? a[3] : "Perspective";
+      h.load(a[1]);
+      if (view.empty()) view = a.size() >= 4 ? a[3] : "Perspective";
       int w = a.size() >= 6 ? std::stoi(a[4]) : 1280, h = a.size() >= 6 ? std::stoi(a[5]) : 800;
       render::DisplayOptions look;
       look.rendered = a.size() >= 7 && a[6] == "Rendered";
@@ -170,7 +197,7 @@ static int run(int argc, char** argv) {
       std::cout << "wrote " << a[2] << "\n";
       return 0;
     } else if (cmd == "render" && a.size() >= 3) {
-      io::importFile(d, a[1]);
+      h.load(a[1]);
       const auto t0 = std::chrono::steady_clock::now();
       auto set = lighting::settings(d);
       const int w = a.size() >= 6 ? std::stoi(a[4]) : set.width ? set.width : 1280, h = a.size() >= 6 ? std::stoi(a[5]) : set.height ? set.height : 800;
@@ -188,12 +215,9 @@ static int run(int argc, char** argv) {
     } else {
       return usage();
     }
-    printInfo(d);
-    if (!out.empty()) {
-      readyToPrint(d);
-      io::exportFile(d, out);
-      std::cout << "wrote " << out << "\n";
-    }
+    h.prepare();
+    printInfo(h);
+    for (auto& o : out) cli::write(h, o, view);
   } catch (const std::exception& e) {
     std::cerr << "error: " << e.what() << "\n";
     return 1;

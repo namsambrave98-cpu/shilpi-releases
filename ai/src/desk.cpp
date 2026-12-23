@@ -95,30 +95,49 @@ void Desk::say(const Call& c, const std::string& what, bool failed, double now) 
   while (activity_.size() > 200) activity_.pop_front();
 }
 
+// New files are asked about in one question; one that replaces or reads something gets its own.
+static std::vector<FileUse> together(const std::vector<FileUse>& all) {
+  std::vector<FileUse> out;
+  std::size_t fresh = std::string::npos;
+  for (auto& u : all) {
+    bool had = false;
+    for (auto& o : out) had |= o.write == u.write && (o.path == u.path || std::find(o.also.begin(), o.also.end(), u.path) != o.also.end());
+    if (had) continue;
+    if (!u.write || u.exists || u.replacesModel || !u.line.empty()) out.push_back(u);
+    else if (fresh == std::string::npos) fresh = out.size(), out.push_back(u);
+    else if (out[fresh].also.size() < 100) out[fresh].also.push_back(u.path);
+  }
+  return out;
+}
+
 bool Desk::step(Call& c, double now) {
   if (c.since < 0) c.since = now;
   const bool outside = !c.caller.panel;
   const bool late = outside && now - c.since > patience;
   const ToolInfo* t = findTool(c.tool);
+  bool mayChange = true;
   try {
     if (!t) throw ToolError("This version of Akriti has no tool called " + plainText(c.tool, 60));
-    switch (gate_.connect(c.caller, t->effect != Effect::Look, now)) {
-      case Gate::Answer::Yes: break;
-      case Gate::Answer::No:
-        throw ToolError(t->effect == Effect::Look
-                            ? "The person has not allowed this app to use Akriti. They can change that in Akriti's AI tab"
-                            : "The person has not allowed this app to change anything in Akriti. They can change that in Akriti's AI tab");
+    // Being allowed to look is enough to start: a script that only reads is a look too.
+    switch (gate_.connect(c.caller, false, now)) {
+      case Gate::Answer::Yes: mayChange = t->effect != Effect::Look && gate_.connect(c.caller, true, now) == Gate::Answer::Yes; break;
+      case Gate::Answer::No: throw ToolError("The person has not allowed this app to use Akriti. They can change that in Akriti's AI tab");
       case Gate::Answer::Waiting:
         if (!late) return false;
         throw ToolError("Akriti is asking the person whether this app may connect, and they have not answered yet. Ask them to look at "
                         "Akriti, then call this again");
     }
     if (c.peer) live_[c.peer] = Gate::title(c.caller);
-    auto uses = box_.files(c.tool, c.args);
     std::vector<std::string> approved;
-    for (auto& u : uses) {
+    for (auto& u : c.wants) {
       switch (gate_.file(c.caller, u, now)) {
-        case Gate::Answer::Yes: approved.push_back(u.key()); break;
+        case Gate::Answer::Yes: {
+          FileUse one = u;
+          one.also.clear();
+          approved.push_back(one.key());
+          for (auto& p : u.also) one.path = p, approved.push_back(one.key());
+          break;
+        }
         case Gate::Answer::No: throw ToolError("The person said no to using the file " + plainText(u.path, 260));
         case Gate::Answer::Waiting:
           if (!late) return false;
@@ -134,8 +153,18 @@ bool Desk::step(Call& c, double now) {
         throw ToolError("The person is in the middle of " + plainText(b, 80) + ". Try again when they have finished");
       }
     }
-    for (auto& u : uses) gate_.used(c.caller, u);
-    ToolResult r = box_.call(c.tool, c.args, c.caller, approved);
+    for (auto& u : c.wants) gate_.used(c.caller, u);
+    ToolResult r;
+    try {
+      r = box_.call(c.tool, c.args, c.caller, approved, mayChange);
+    } catch (const NeedFiles& need) {
+      // It has done nothing yet. Ask about these too, and run it again with every yes.
+      auto more = together(need.uses);
+      if (more.empty() || c.wants.size() + more.size() > 20) throw ToolError("This script uses too many files at once");
+      c.wants.insert(c.wants.end(), more.begin(), more.end());
+      if (wake) wake();
+      return false;
+    }
     say(c, ToolBox::describe(c.tool, c.args), false, now);
     finish(c, r.toMcp());
   } catch (const std::exception& e) {

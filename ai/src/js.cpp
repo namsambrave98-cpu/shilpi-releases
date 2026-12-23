@@ -15,7 +15,7 @@ struct Run {
   std::exception_ptr stop;
 };
 
-int interrupted(JSRuntime*, void* p) {
+int interrupted(JSContext*, void* p) {
   auto* r = static_cast<Run*>(p);
   if (r->stopped) return 1;
   if (r->limited && std::chrono::steady_clock::now() > r->until) return r->late = true, 1;

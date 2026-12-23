@@ -11,6 +11,10 @@
 #include <TopExp.hxx>
 #include <TopTools_IndexedMapOfShape.hxx>
 #include <TopoDS.hxx>
+#include <TopoDS_Vertex.hxx>
+#include <TopoDS_Wire.hxx>
+#include <TopoDS_Edge.hxx>
+#include <TopoDS_Face.hxx>
 
 #include <algorithm>
 #include <chrono>
@@ -95,6 +99,7 @@ Object.assign(globalThis, {
   undo: () => call('undo'),
   print: (...a) => call('print', a.map(x => typeof x === 'string' ? x : JSON.stringify(x)).join(' ')),
 });
+Object.defineProperty(globalThis, 'args', {get: () => call('args'), configurable: true, set(v) { Object.defineProperty(globalThis, 'args', {value: v, writable: true}) }});
 globalThis.console = {log: print, warn: print, error: print, info: print};
 })())JS";
 
@@ -106,6 +111,7 @@ std::string num(double v) {
 }
 bool isObject(const json& j) { return j.is_object() && j.contains("$o"); }
 bool looksLikeRef(const std::string& s) { return s.size() > 1 && s[0] == '#' && std::isdigit((unsigned char)s[1]); }
+bool looksDrawn(const std::string& s) { return s.size() > 1 && s[0] == 'd' && s.find_first_not_of("0123456789", 1) == std::string::npos; }
 bool isRef(const json& j) { return isObject(j) || (j.is_string() && looksLikeRef(j.get<std::string>())); }
 std::string refString(const json& j) { return isObject(j) ? j["$o"].get<std::string>() : j.get<std::string>(); }
 bool isPoint(const json& j) { return j.is_array() && (j.size() == 2 || j.size() == 3) && std::all_of(j.begin(), j.end(), [](auto& x) { return x.is_number(); }); }
@@ -133,8 +139,13 @@ class Script {
     picked_.assign(d.selection().begin(), d.selection().end());
     graphBefore_ = h_.graph().toJson();
     noteBefore_ = note();
+    content_ = d.contentCounter();
+    viewBefore_ = d.view();
     d.begin(label_);
     d.clearSelection();
+    model_ = true;
+    seen_ = {d.contentCounter(), h_.drawing() ? h_.drawing()->change() : 0};
+    if (auto* l = h_.links()) links_ = *l;
     if (auto* m = h_.drawing()) {
       draftChange_ = m->change();
       spaceBefore_ = m->space;
@@ -159,11 +170,13 @@ class Script {
     open_ = false;
     Document& d = h_.doc();
     d.rollback();
+    d.setView(viewBefore_);
     if (h_.graph().toJson() != graphBefore_) {
       h_.graph().fromJson(graphBefore_);
       h_.graph().evaluate(nullptr);
     }
     d.selectOnly(picked_);
+    if (auto* l = h_.links()) *l = links_;
     if (auto* m = h_.drawing()) {
       if (h_.drafting()->busy()) h_.drafting()->escape();
       m->rollback();
@@ -174,12 +187,18 @@ class Script {
   }
 
   void keep(json& out) {
+    join();
     Document& d = h_.doc();
     std::vector<std::uint64_t> made, changed, removed, dmade, dchanged, dremoved;
     d.state().objects.differences(before_, [&](ObjectId id, const ObjectPtr* now, const ObjectPtr* was) {
       (now && was ? changed : now ? made : removed).push_back(id);
     });
     open_ = false;
+    ToolBox::Step step{label_, d.contentCounter() != content_, h_.drawing() && h_.drawing()->change() != draftChange_, links_};
+    if (step.three || step.two) {
+      box_.steps_.push_back(step);
+      if (box_.steps_.size() > 50) box_.steps_.erase(box_.steps_.begin());
+    }
     d.commit();
     if (!selects_) {
       std::vector<ObjectId> still;
@@ -191,7 +210,6 @@ class Script {
       box_.graphUndo_.note(label_, noteBefore_, graphBefore_, note());
     }
     if (auto* m = h_.drawing()) {
-      const bool moved = m->change() != draftChange_;
       m->commit();
       for (auto& sp : spaces(*m))
         for (auto id : m->orderOf(sp)) {
@@ -204,8 +222,8 @@ class Script {
         }
       for (auto& [id, r] : revs_) dremoved.push_back(id);
       h_.drafting()->selection.clear();
-      if (moved) h_.drawingChanged();
     }
+    if (step.three || step.two) h_.drawingChanged();
     auto tell = [&](const char* key, const std::vector<std::uint64_t>& a, const std::vector<std::uint64_t>& b) {
       std::string s = ranges(a, '#'), t = ranges(b, 'd');
       if (!s.empty() || !t.empty()) out[key] = s + (s.empty() || t.empty() ? "" : " ") + t;
@@ -213,6 +231,8 @@ class Script {
     tell("made", made, dmade);
     tell("changed", changed, dchanged);
     tell("removed", removed, dremoved);
+    if (!(d.view() == viewBefore_))
+      if (auto* on = d.layout(d.view().space())) out["on_page"] = plainText(on->name, 60);
     // A command can finish and still leave geometry that later steps choke on.
     std::vector<std::uint64_t> bad;
     for (std::size_t i = 0; i < made.size() && i < 60; ++i)
@@ -243,10 +263,57 @@ class Script {
     return i == n.end() ? std::string() : i->second;
   }
 
+  // The model and the drawing are one file: what a script does on one side is there on the other when it goes over.
+  void join() {
+    auto *l = h_.links();
+    auto* m = h_.drawing();
+    if (!l || !m) return;
+    const std::pair<std::uint64_t, std::uint64_t> now{h_.doc().contentCounter(), m->change()};
+    if (now == seen_) return;
+    const std::string sp = std::exchange(m->space, "");
+    onefile::sync(*m, h_.doc(), *l, model_ ? onefile::Side::Model : onefile::Side::Drawing);
+    m->space = sp;
+    seen_ = {h_.doc().contentCounter(), m->change()};
+  }
+  void on(bool model) {
+    if (model != model_) join();
+    model_ = model;
+  }
+  // "d5" where the model is asked: the curve it is there. And the other way.
+  std::string inModel(const std::string& ref) {
+    if (ref.empty() || ref[0] != 'd') return ref;
+    on(false);
+    on(true);
+    if (auto* l = h_.links())
+      for (auto& i : l->items)
+        if ("d" + std::to_string(i.ent) == ref && i.obj) return refText(i.obj);
+    throw ToolError("The 2D object " + plainText(ref, 30) + " has no counterpart in the model");
+  }
+  json inDrawing(const json& j) {
+    if (j.is_array()) {
+      json a = json::array();
+      for (auto& x : j) a.push_back(inDrawing(x));
+      return a;
+    }
+    if (!isRef(j) || refString(j)[0] != '#') return j;
+    on(true);
+    on(false);
+    const std::string ref = refString(j);
+    if (auto* l = h_.links())
+      for (auto& i : l->items)
+        if (refText(i.obj) == ref && i.ent) return {{"$o", "d" + std::to_string(i.ent)}};
+    throw ToolError(plainText(ref, 30) + " has no counterpart in the 2D drawing: a drawing holds flat lines, not solids and surfaces");
+  }
+
   // True: go on with the file. False: a file to write that needs a yes first; the script goes on without it,
   // so that one question can cover all of them, and is taken back at the end.
   bool mayUse(const FileUse& u) {
-    if (h_.trusted() || std::find(approved_.begin(), approved_.end(), u.key()) != approved_.end()) return true;
+    if (!mayChange && (u.write || u.replacesModel)) throw ToolError("The person allowed this app only to look. They can allow more in Akriti's AI tab");
+    if (h_.trusted() || std::find(approved_.begin(), approved_.end(), u.key()) != approved_.end()) {
+      if (u.write) written_.insert(u.path);
+      return true;
+    }
+    if (u.write && written_.count(u.path)) return true;   // this script made it a moment ago
     wanted.push_back(u);
     if (!u.write) throw JsStop{};
     return false;
@@ -353,12 +420,13 @@ class Script {
       }
       if (isRef(j)) {
         if (in->kind != InputKind::Objects && in->kind != InputKind::Text) fail("it asks for \"" + s.prompt() + "\", not an object");
-        feed(refText(refOf(d, refString(j))), j);
+        feed(refText(refOf(d, inModel(refString(j)))), j);
         if (still(n) && in->kind == InputKind::Objects) feed("enter", nullptr);
         return;
       }
       if (j.is_string()) {
         std::string t = j.get<std::string>();
+        if (in->kind == InputKind::Objects && looksDrawn(t)) return give({{"$o", t}});
         if (in->kind == InputKind::Text) {
           guardText(*def, in->prompt + " " + in->key, t);
           std::replace(t.begin(), t.end(), '"', '\'');
@@ -370,9 +438,9 @@ class Script {
         if (in->kind == InputKind::Objects) {
           if (j.empty()) fail("a list of objects is empty");
           for (auto& x : j) {
-            if (!isRef(x)) fail(plainText(x.dump(), 60) + " is not an object");
+            if (!isRef(x) && !(x.is_string() && looksDrawn(x.get<std::string>()))) fail(plainText(x.dump(), 60) + " is not an object");
             if (!still(n)) fail("it takes one object for \"" + in->prompt + "\"");
-            feed(refText(refOf(d, refString(x))), x);
+            feed(refText(refOf(d, inModel(refString(x)))), x);
           }
           if (still(n)) feed("enter", nullptr);
           return;
@@ -466,7 +534,7 @@ class Script {
         for (auto& [a, b] : o->userText) if (u.size() < 100) u[plainText(a, 80)] = plainText(b, 400);
         return o->annotation ? json(plainText(o->annotation->display, 400)) : u;
       }
-      if (what == "material") return o->bim && !o->bim->material.empty() ? json(plainText(o->bim->material)) : plainText(o->material);
+      if (what == "material") return o->bim && !o->bim->material.empty() ? json(plainText(o->bim->material)) : json(plainText(o->material));
       if (what == "ifc") return o->bim ? json(plainText(o->bim->ifcClass)) : json(nullptr);
       if (what == "level") return o->bim ? json(plainText(o->bim->level)) : json(nullptr);
       if (what == "groups") {
@@ -534,6 +602,10 @@ class Script {
   json run(const std::string& f, const json& a) {
     const json nothing(json::value_t::discarded);
     Document& d = h_.doc();
+    static const std::set<std::string> three{"cad", "cadline", "get", "set", "parts", "objects", "selected", "select", "layer", "graphedit", "graph", "model"};
+    static const std::set<std::string> two{"draft", "dget", "dset", "dobjects", "dlayer", "dspace"};
+    if (three.count(f)) on(true);
+    if (two.count(f)) on(false);
     if (f == "cad") return cad(a[0].get<std::string>(), a[1]);
     if (f == "cadline") {
       auto w = splitArgs(textOf(a, 0, "a command line"));
@@ -546,7 +618,7 @@ class Script {
       return cadLine(w[0], args);
     }
     if (f == "draft") {
-      auto r = draftCall(h_, a[0].get<std::string>(), a[1]);
+      auto r = draftCall(h_, a[0].get<std::string>(), inDrawing(a[1]));
       json made = json::array();
       for (auto id : r.made) made.push_back("d" + std::to_string(id));
       json j{{"made", made}};
@@ -652,6 +724,7 @@ class Script {
         if (!mayUse(u)) return nothing;
       }
       const bool two = a[1].value("from", "") == "draft" || e == "dwg" || e == "akd";
+      join();
       if (e == "png") {
         json q = a[1];
         q.erase("from");
@@ -677,6 +750,7 @@ class Script {
       json q = a[1];
       return run("export", json::array({a[0], q}));
     }
+    if (f == "args") return h_.words();
     if (f == "readtext" || f == "writetext") {
       if (!h_.trusted()) throw ToolError("Text files can only be read and written from the command line");
       const std::string p = textOf(a, 0, "a path");
@@ -723,7 +797,7 @@ class Script {
     if (h_.trusted()) p = trustedPath(p);
     else {
       FileUse u = fileUse(false, p);
-      u.replacesModel = e == "akr";
+      u.replacesModel = e == "akr" || isDrawingFile(p);
       p = u.path;
       mayUse(u);
     }
@@ -732,6 +806,7 @@ class Script {
     if (isDrawingFile(p)) h_.openDrawing(p);
     else if (e == "akr") h_.open(p);
     else h_.import(p);
+    h_.prepare();
     begin();
     return json(json::value_t::discarded);
   }
@@ -743,15 +818,21 @@ class Script {
   std::string label_;
   Plane plane_ = Plane::worldXY();
   ObjectMap before_;
+  ViewContext viewBefore_;
   std::vector<ObjectId> picked_;
+  std::set<std::string> written_;
   std::string graphBefore_, noteBefore_, spaceBefore_;
-  std::uint64_t draftChange_ = 0;
+  std::uint64_t draftChange_ = 0, content_ = 0;
+  std::pair<std::uint64_t, std::uint64_t> seen_;
+  onefile::Links links_;
+  bool model_ = true;             // the side the script is on
   std::map<draft::Id, std::uint64_t> revs_;
   std::size_t printedSize_ = 0;
   bool open_ = false, touched_ = false, selects_ = false;
 
  public:
   bool undone_ = false;
+  bool mayChange = true;
 };
 
 json ToolBox::runScript(const json& a, const Caller& c, const std::vector<std::string>& approved, bool mayChange) {
@@ -760,6 +841,8 @@ json ToolBox::runScript(const json& a, const Caller& c, const std::vector<std::s
   if (code.size() > 400000) throw ToolError("The script is too long");
   std::string first = code.substr(0, code.find('\n'));
   Script s(*this, c, approved, label(a, c, plainText(first, 40)));
+  s.mayChange = mayChange;
+  host_.prepare();
   s.begin();
   JsLimits limits;
   limits.seconds = host_.secondsAllowed();
@@ -794,8 +877,7 @@ json ToolBox::runScript(const json& a, const Caller& c, const std::vector<std::s
   json out = json::object();
   s.keep(out);
   if (s.saves) {
-    if (isDrawingFile(s.saveTo)) host_.saveDrawing(s.saveTo);
-    else host_.save(s.saveTo);
+    host_.save(s.saveTo);
     out["saved"] = s.saveTo;
   }
   if (!r.value.empty()) {
@@ -812,13 +894,22 @@ json ToolBox::runScript(const json& a, const Caller& c, const std::vector<std::s
 json ToolBox::undoChange() {
   Document& d = host_.doc();
   auto* m = host_.drawing();
-  const bool three = d.undoLabel().rfind(kUndoMark, 0) == 0, two = m && m->undoLabel().rfind(kUndoMark, 0) == 0;
+  auto ours = [](const std::string& l) { return l.rfind(kUndoMark, 0) == 0; };
+  Step s;
+  if (!steps_.empty()) s = steps_.back();
+  bool three = s.three && d.undoLabel() == s.label, two = s.two && m && m->undoLabel() == s.label;
+  // The person may have undone or drawn since; then only what still lies on top can go.
+  if (!three && !two) three = ours(d.undoLabel()), two = !three && m && ours(m->undoLabel());
   if (!three && !two) throw ToolError("The last change was not made by an AI, so it is the person's to undo");
-  // One script may have changed both sides; its two halves carry the same name.
-  const std::string a = three ? d.undoLabel() : "", b = two ? m->undoLabel() : "";
-  if (three && !(two && lastBoth_ == b && a != b)) d.undo(), graphUndo_.sync(d, host_.graph());
-  if (two && (!three || a == b || lastBoth_ == b)) m->undo(), host_.drawingChanged();
-  return {{"undone", plainText((three ? a : b).substr(4))}};
+  const std::string label = three ? d.undoLabel() : m->undoLabel();
+  if (three) d.undo(), graphUndo_.sync(d, host_.graph());
+  if (two) m->undo();
+  // Both sides are as they were, and so is what ties them.
+  if (auto* l = host_.links(); l && three == s.three && two == s.two && (three || two)) *l = s.links;
+  if (!steps_.empty()) steps_.pop_back();
+  host_.prepare();
+  host_.drawingChanged();
+  return {{"undone", plainText(label.substr(4))}};
 }
 
 std::string scriptGuide() {
