@@ -54,8 +54,7 @@ LayoutsUi::LayoutsUi(App& app) : a_(app) {
 }
 LayoutsUi::~LayoutsUi() = default;
 
-template <class F>
-void LayoutsUi::run(F f) {
+void LayoutsUi::run(const std::function<void()>& f) {
   try {
     f();
   } catch (const std::exception& e) {
@@ -424,7 +423,7 @@ void LayoutsUi::layoutMenu(LayoutId id) {
     doc.setView({id, 0});
     a_.startCommand("Detail");
   }
-  if (ImGui::MenuItem("Print...")) doc.setView({id, 0}), which_ = 0, print_ = front_ = true;
+  if (ImGui::MenuItem("Print...")) doc.setView({id, 0}), openPrint(id);
   if (ImGui::MenuItem("Properties...")) propsFor_ = id, props_ = front_ = true;
 }
 
@@ -456,7 +455,7 @@ void LayoutsUi::menu() {
   if (ImGui::MenuItem("Back to the page", nullptr, false, v.detail != 0)) enter(0);
   ImGui::Separator();
   if (ImGui::MenuItem("Print display", nullptr, a_.printDisplay_)) a_.runCommandLine("PrintDisplay");
-  if (ImGui::MenuItem("Print...", "Ctrl+P")) print_ = front_ = true;
+  if (ImGui::MenuItem("Print...", "Ctrl+P")) openPrint();
   ImGui::EndMenu();
 }
 
@@ -470,7 +469,7 @@ bool LayoutsUi::command(const std::string& line) {
   const auto& all = doc.state().layouts;
   if (h == "layout" && arg.empty()) return new_ = front_ = true;
   if (h == "layouts") return panel_ = front_ = true;
-  if (h == "print" && arg.empty()) return print_ = front_ = true;
+  if (h == "print" && arg.empty()) return openPrint(), true;
   if (h == "layoutproperties") {
     propsFor_ = doc.view().layout;
     if (!propsFor_) a_.print("Open a layout first");
@@ -754,6 +753,7 @@ void LayoutsUi::windows() {
   if (new_) newWindow();
   if (props_) propertiesWindow();
   if (print_) printWindow();
+  if (picking_) pickArea();
   if (import_) {
     bool open = true;
     ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, {0.5f, 0.5f});
@@ -778,196 +778,6 @@ void LayoutsUi::windows() {
 }
 
 // ================================================================ printing
-
-void LayoutsUi::preview(const layouts::Page& p, ImVec2 at, float k) {
-  ImDrawList* dl = ImGui::GetWindowDrawList();
-  auto pt = [&](const layouts::P2& q) { return ImVec2(at.x + float(q[0]) * k, at.y + float(p.height - q[1]) * k); };
-  dl->AddRectFilled(at, {at.x + float(p.width) * k, at.y + float(p.height) * k}, IM_COL32(255, 255, 255, 255));
-  dl->PushClipRect(at, {at.x + float(p.width) * k, at.y + float(p.height) * k}, true);
-  for (auto& g : p.groups) {
-    if (g.clip) dl->PushClipRect(pt({g.clip->x0, g.clip->y1}), pt({g.clip->x1, g.clip->y0}), true);
-    for (auto& i : g.items) {
-      const ImU32 c = im(i.pen.color);
-      if (i.kind == layouts::Item::Stroke) {
-        const float w = std::max(1.f, float(i.pen.width) * k);
-        for (auto& path : i.paths) {
-          std::vector<std::vector<Vec3>> parts;
-          std::vector<Vec3> line;
-          for (auto& q : path) line.push_back({q[0], q[1], 0});
-          if (!i.dashes.empty() && k * i.dashes[0] > 1.5) parts = dashPath(line, i.dashes, 1);
-          else parts = {line};
-          for (auto& part : parts) {
-            std::vector<ImVec2> q;
-            for (auto& v : part) q.push_back(pt({v.x, v.y}));
-            dl->AddPolyline(q.data(), int(q.size()), c, w);
-          }
-        }
-      } else if (i.kind == layouts::Item::Fill) {
-        std::vector<std::vector<draft::P2>> loops;
-        for (auto& l : i.paths) {
-          loops.emplace_back();
-          for (auto& q : l) loops.back().push_back({q[0], q[1]});
-        }
-        for (auto& f : draft::fillPieces(loops, false))
-          dl->AddQuadFilled(pt({f[0].x, f[0].y}), pt({f[1].x, f[1].y}), pt({f[2].x, f[2].y}), pt({f[3].x, f[3].y}), c);
-      } else if (i.kind == layouts::Item::Text) {
-        const float size = float(i.height) * k * 1.35f, ang = float(-i.angleDeg * 3.14159265358979 / 180);
-        const ImVec2 b = pt(i.at), ts = ImGui::GetFont()->CalcTextSizeA(size, FLT_MAX, 0, i.text.c_str());
-        const int v0 = dl->VtxBuffer.Size;
-        dl->AddText(ImGui::GetFont(), size, {b.x - ts.x / 2, b.y - size * 0.82f}, c, i.text.c_str());
-        for (int v = v0; v < dl->VtxBuffer.Size; ++v) {
-          ImVec2& x = dl->VtxBuffer[v].pos;
-          const float dx = x.x - b.x, dy = x.y - b.y;
-          x = {b.x + dx * std::cos(ang) - dy * std::sin(ang), b.y + dx * std::sin(ang) + dy * std::cos(ang)};
-        }
-      } else if (i.rgb && i.pxW > 0) {
-        // A coarse picture of the picture: one square for every few pixels.
-        const int step = std::max(1, i.pxW / 160);
-        const float dx = float(i.w) * k * step / i.pxW, dy = float(i.h) * k * step / i.pxH;
-        const ImVec2 o = pt({i.at[0], i.at[1] + i.h});
-        for (int y = 0; y < i.pxH; y += step)
-          for (int x = 0; x < i.pxW; x += step) {
-            const std::uint8_t* s = &(*i.rgb)[(std::size_t(y) * i.pxW + x) * 3];
-            if (s[0] > 250 && s[1] > 250 && s[2] > 250) continue;
-            const ImVec2 q{o.x + dx * float(x / step), o.y + dy * float(y / step)};
-            dl->AddRectFilled(q, {q.x + dx + 0.5f, q.y + dy + 0.5f}, IM_COL32(s[0], s[1], s[2], 255));
-          }
-      }
-    }
-    if (g.clip) dl->PopClipRect();
-  }
-  dl->PopClipRect();
-}
-
-void LayoutsUi::doPrint() {
-  Document& doc = a_.doc_;
-  std::vector<LayoutId> which;
-  if (which_ == 0) which = {doc.view().layout ? doc.view().layout : doc.state().layouts[0].id};
-  if (which_ == 2) which.assign(chosen_.begin(), chosen_.end());
-  std::string base = a_.currentPath_.empty() ? "Layouts" : fileName(a_.currentPath_);
-  base = base.substr(0, base.rfind('.'));
-  std::string path = saveFileDialog("Print to PDF", {{"PDF", {"pdf"}}}, base + ".pdf");
-  if (path.empty()) {
-    if (!nativeDialogsAvailable()) a_.print("No file window on this system; type -Print <file.pdf> instead");
-    return;
-  }
-  if (path.size() < 4 || lower(path.substr(path.size() - 4)) != ".pdf") path += ".pdf";
-  run([&] {
-    layouts::PrintOptions o = opt_;
-    if (ownDefault_) o.defaultWidth = defaultWidth_;
-    layouts::exportPdf(doc, which, path, o);
-    const std::size_t n = which.empty() ? doc.state().layouts.size() : which.size();
-    a_.print("Printed " + std::to_string(n) + (n == 1 ? " page to " : " pages to ") + path);
-    print_ = false;
-  });
-}
-
-void LayoutsUi::printWindow() {
-  Document& doc = a_.doc_;
-  ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, {0.5f, 0.5f});
-  ImGui::SetNextWindowSize({920 * uiPx(), 620 * uiPx()}, ImGuiCond_Appearing);
-  if (std::exchange(front_, false)) ImGui::SetNextWindowFocus();
-  if (!ImGui::Begin("Print", &print_, ImGuiWindowFlags_NoCollapse)) return ImGui::End();
-  const auto& all = doc.state().layouts;
-  if (all.empty()) {
-    ImGui::TextWrapped("There is nothing to print yet. A layout is a page with details that show the model to scale.");
-    if (ImGui::Button("New layout...")) new_ = front_ = true, print_ = false;
-    return ImGui::End();
-  }
-  ImGui::BeginChild("options", {300 * uiPx(), 0});
-  ImGui::SeparatorText("Pages");
-  ImGui::RadioButton("The open layout", &which_, 0);
-  ImGui::RadioButton("All layouts", &which_, 1);
-  ImGui::RadioButton("Chosen layouts", &which_, 2);
-  if (which_ == 2)
-    for (auto& l : all) {
-      bool on = chosen_.count(l.id) > 0;
-      ImGui::Indent();
-      if (ImGui::Checkbox((l.name + "##c" + std::to_string(l.id)).c_str(), &on)) on ? (void)chosen_.insert(l.id) : (void)chosen_.erase(l.id);
-      ImGui::Unindent();
-    }
-  std::vector<LayoutId> pages;
-  for (auto& l : all)
-    if (which_ == 1 || (which_ == 2 && chosen_.count(l.id)) || (which_ == 0 && l.id == (doc.view().layout ? doc.view().layout : all[0].id)))
-      pages.push_back(l.id);
-  previewAt_ = std::clamp(previewAt_, 0, std::max(0, int(pages.size()) - 1));
-
-  ImGui::SeparatorText("Destination");
-  ImGui::TextUnformatted("PDF, at true size (1:1)");
-  int vector = opt_.vector ? 0 : 1;
-  if (ImGui::RadioButton("Vector", &vector, 0)) opt_.vector = true;
-  ImGui::SameLine();
-  if (ImGui::RadioButton("Raster", &vector, 1)) opt_.vector = false;
-  int dpi = int(opt_.dpi);
-  ImGui::SetNextItemWidth(90 * uiPx());
-  if (ImGui::InputInt("dots per inch", &dpi, 0)) opt_.dpi = std::clamp(dpi, 72, 1200);
-  if (ImGui::IsItemHovered()) ImGui::SetTooltip("For shaded and rendered details, and for everything in Raster");
-  int color = int(opt_.color);
-  ImGui::SetNextItemWidth(160 * uiPx());
-  if (ImGui::Combo("Colour", &color, "Print colour\0Display colour\0Black and white\0")) opt_.color = layouts::ColorMode(color);
-
-  ImGui::SeparatorText("Linetypes and line widths");
-  ImGui::Checkbox("Print linetypes", &opt_.linetypes);
-  float by = float(opt_.widthScale);
-  ImGui::SetNextItemWidth(90 * uiPx());
-  if (ImGui::InputFloat("times every line width", &by, 0, 0, "%.3g")) opt_.widthScale = std::clamp(double(by), 0.01, 100.0);
-  ImGui::Checkbox("Own default width", &ownDefault_);
-  if (ownDefault_) {
-    ImGui::SameLine();
-    ImGui::SetNextItemWidth(70 * uiPx());
-    ImGui::InputDouble("mm", &defaultWidth_, 0, 0, "%.3g");
-    defaultWidth_ = std::clamp(defaultWidth_, 0.01, 10.0);
-  }
-  ImGui::SeparatorText("Visibility");
-  ImGui::Checkbox("Locked objects", &opt_.lockedObjects);
-  ImGui::Checkbox("Selected objects only", &opt_.onlySelected);
-  ImGui::Checkbox("Margins", &opt_.margins);
-  ImGui::Checkbox("Keep layers in the PDF", &opt_.pdfLayers);
-  ImGui::Spacing();
-  ImGui::BeginDisabled(pages.empty());
-  const bool go = ImGui::Button("Print", {110 * uiPx(), 0});
-  ImGui::EndDisabled();
-  ImGui::SameLine();
-  if (ImGui::Button("Close", {110 * uiPx(), 0})) print_ = false;
-  if (!printNote_.empty()) ImGui::TextWrapped("%s", printNote_.c_str());
-  ImGui::EndChild();
-  ImGui::SameLine();
-  ImGui::BeginChild("preview", {0, 0}, ImGuiChildFlags_Borders);
-  if (!pages.empty()) {
-    if (pages.size() > 1) {
-      if (ImGui::ArrowButton("##prev", ImGuiDir_Left) && previewAt_ > 0) --previewAt_;
-      ImGui::SameLine();
-      if (ImGui::ArrowButton("##next", ImGuiDir_Right) && previewAt_ + 1 < int(pages.size())) ++previewAt_;
-      ImGui::SameLine();
-      ImGui::Text("%s, %d of %zu", doc.layout(pages[std::size_t(previewAt_)])->name.c_str(), previewAt_ + 1, pages.size());
-    }
-    const LayoutId id = pages[std::size_t(previewAt_)];
-    char key[200];
-    std::snprintf(key, sizeof key, "%u %llu %d %d %d %d %d %d %g %g", id, (unsigned long long)doc.changeCounter(), int(opt_.color), int(opt_.vector),
-                  int(opt_.linetypes), int(opt_.lockedObjects), int(opt_.onlySelected), int(opt_.margins), opt_.widthScale,
-                  ownDefault_ ? defaultWidth_ : 0.0);
-    if (previewKey_ != key) {
-      previewKey_ = key;
-      run([&] {
-        layouts::PrintOptions o = opt_;
-        o.dpi = 60;                                   // enough for a preview
-        if (ownDefault_) o.defaultWidth = defaultWidth_;
-        preview_ = layouts::draw(doc, id, o);
-        printNote_.clear();
-        for (auto& g : preview_->groups)
-          if (!g.note.empty()) printNote_ = "Note: " + g.note;
-      });
-    }
-    if (preview_) {
-      const ImVec2 room = ImGui::GetContentRegionAvail(), at = ImGui::GetCursorScreenPos();
-      const float k = float(std::min(room.x / preview_->width, room.y / preview_->height));
-      preview(*preview_, {at.x + (room.x - float(preview_->width) * k) / 2, at.y + (room.y - float(preview_->height) * k) / 2}, k);
-    }
-  }
-  ImGui::EndChild();
-  ImGui::End();
-  if (go) doPrint();
-}
 
 // ================================================================ a detail in the Properties panel
 

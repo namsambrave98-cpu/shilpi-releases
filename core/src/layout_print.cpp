@@ -621,16 +621,124 @@ Page draw(const Document& doc, LayoutId id, const PrintOptions& opt) {
   return p;
 }
 
-Page drawModelView(const Document& doc, const DetailView& view, double width, double height, double margin, const PrintOptions& opt) {
+Rect printedArea(const Document& doc, const ViewPrint& v, const PrintOptions& opt) {
+  if (v.area == ViewPrint::Area::Window && v.window.width() > 1e-9 && v.window.height() > 1e-9) return v.window;
+  const double hw = std::max(v.viewWidth, 1e-6) / 2, hh = std::max(v.viewHeight, 1e-6) / 2;
+  if (v.area != ViewPrint::Area::Extents) return {-hw, -hh, hw, hh};
+  // Everything that prints, by its own lines rather than its box, so that nothing is lost and
+  // turned views are not loose.
+  const Axes ax = axesOf(v.view);
+  const ViewContext view{0, 0, opt.pane};
+  const auto planes = clip::active(doc, clip::kMaxPlanes, view);
+  Rect r{1e300, 1e300, -1e300, -1e300};
+  auto add = [&](const Vec3& p) {
+    Vec3 q = p - v.view.target;
+    double k = 1;
+    if (!v.view.isParallel()) {
+      double e = v.view.distance + q.dot(ax.dir);
+      if (e < v.view.distance * 1e-3) return;
+      k = v.view.distance / e;
+    }
+    double x = q.dot(ax.right) * k, y = q.dot(ax.up) * k;
+    r.x0 = std::min(r.x0, x), r.x1 = std::max(r.x1, x), r.y0 = std::min(r.y0, y), r.y1 = std::max(r.y1, y);
+  };
+  Group none;
+  Drawer d{doc, opt, view, none};
+  for (auto& [id, o] : doc.state().objects) {
+    if (o->space != 0 || o->detail || clip::isClippingPlane(*o) || !d.prints(*o)) continue;
+    const auto mine = clip::onlyFor(planes, *o);
+    auto put = [&](const Vec3& p) {
+      if (mine.empty() || !clip::clipped(mine, p)) add(p);
+    };
+    BBox b = geom::boundingBox(o->shape);
+    for (auto& path : paths(o->shape, std::max(b.valid() ? b.diagonal() * 1e-3 : 0.01, 1e-3)))
+      for (auto& p : path) put(p);
+    const auto k = o->kind();
+    if (k == GeomKind::Solid || k == GeomKind::PolySurface || k == GeomKind::Surface || k == GeomKind::Mesh) {
+      const DisplayMesh m = tessellate(o->shape);
+      for (std::size_t i = 0; i + 2 < m.positions.size(); i += 3) put(m.origin + Vec3{m.positions[i], m.positions[i + 1], m.positions[i + 2]});
+    }
+    if (o->annotation) {
+      const Annotation& a = *o->annotation;
+      const double w = a.height * 0.35 * double(a.display.size());
+      put(a.textPoint - a.textDir * w), put(a.textPoint + a.textDir * w);
+      put(a.textPoint + a.plane.normal().cross(a.textDir) * a.height);
+    }
+  }
+  for (auto& c : sections::cuts(doc, view))
+    for (auto& path : paths(c.outline, 0.1))
+      for (auto& p : path)
+        if (auto o = doc.get(c.object); o && d.prints(*o)) add(p);
+  if (r.x1 < r.x0) return {-hw, -hh, hw, hh};
+  if (r.width() < 1e-6) r.x0 -= 1, r.x1 += 1;
+  if (r.height() < 1e-6) r.y0 -= 1, r.y1 += 1;
+  return r;
+}
+
+namespace {
+Rect printable(const ViewPrint& v) {
+  Rect p{v.left, v.bottom, v.width - v.right, v.height - v.top};
+  if (p.width() < 1 || p.height() < 1) throw GeometryError("the margins leave no room on the paper");
+  return p;
+}
+double fitScale(const Rect& a, const Rect& p) { return std::max({a.width() / p.width(), a.height() / p.height(), 1e-9}); }
+}  // namespace
+
+double printedScale(const Document& doc, const ViewPrint& v, const PrintOptions& opt) {
+  return v.scale > 0 && v.view.isParallel() ? v.scale : fitScale(printedArea(doc, v, opt), printable(v));
+}
+
+Page drawView(const Document& doc, const ViewPrint& v, const PrintOptions& opt) {
+  const Rect room = printable(v), a = printedArea(doc, v, opt);
+  const double k = v.scale > 0 && v.view.isParallel() ? v.scale : fitScale(a, room);
+  const double w = a.width() / k, h = a.height() / k;     // on paper
+  double x = room.cx() - w / 2, y = room.cy() - h / 2;
+  if (!v.centered) {
+    using C = ViewPrint::Corner;
+    x = v.corner == C::LowerLeft || v.corner == C::UpperLeft ? room.x0 + v.offsetX : room.x1 - v.offsetX - w;
+    y = v.corner == C::LowerLeft || v.corner == C::LowerRight ? room.y0 + v.offsetY : room.y1 - v.offsetY - h;
+  }
+  Rect on{std::max(x, room.x0), std::max(y, room.y0), std::min(x + w, room.x1), std::min(y + h, room.y1)};
+  if (v.area == ViewPrint::Area::Extents) {    // lines along the very edge keep their full width
+    if (on.x0 == x) on.x0 -= 1;
+    if (on.y0 == y) on.y0 -= 1;
+    if (on.x1 == x + w) on.x1 += 1;
+    if (on.y1 == y + h) on.y1 += 1;
+    on = {std::max(on.x0, 0.0), std::max(on.y0, 0.0), std::min(on.x1, v.width), std::min(on.y1, v.height)};
+  }
   Page p;
-  p.name = "Model", p.width = width, p.height = height;
-  Object o;
-  o.shape = frameShape({margin, margin, width - margin, height - margin});
-  o.detail = view;
-  if (o.detail->scale <= 0) fit(doc, *o.detail, width - 2 * margin, height - 2 * margin);
-  Group g;
-  detailContents(doc, o, opt, {}, g);
-  p.groups.push_back(std::move(g));
+  p.name = v.view.title.empty() ? "Model" : v.view.title, p.width = v.width, p.height = v.height;
+  if (on.width() > 1e-6 && on.height() > 1e-6) {
+    Object o;
+    o.detail = v.view;
+    Rect frame = on;
+    if (v.view.isParallel()) {
+      // The frame is just what prints; the view moves so that its middle is in the middle.
+      const Axes ax = axesOf(v.view);
+      const double u = a.x0 + (on.cx() - x) * k, t = a.y0 + (on.cy() - y) * k;
+      o.detail->target = v.view.target + ax.right * u + ax.up * t;
+      o.detail->scale = k;
+    } else {
+      // The line of sight stays in the middle of the frame, which can then be larger than the paper.
+      const double cx = x - a.x0 / k, cy = y - a.y0 / k;
+      const double hw = std::max({cx - on.x0, on.x1 - cx, 1.0}), hh = std::max({cy - on.y0, on.y1 - cy, 1.0});
+      frame = {cx - hw, cy - hh, cx + hw, cy + hh};
+      o.detail->fov = 2 * std::atan(hh * k / v.view.distance) * 180 / kPi;
+    }
+    o.shape = frameShape(frame);
+    Group g;
+    detailContents(doc, o, opt, {0, 0, opt.pane}, g);
+    g.clip = on;
+    p.groups.push_back(std::move(g));
+  }
+  if (opt.margins) {
+    Group g;
+    Item m;
+    m.paths = {{{room.x0, room.y0}, {room.x1, room.y0}, {room.x1, room.y1}, {room.x0, room.y1}, {room.x0, room.y0}}};
+    m.pen = {0.1, Color{120, 120, 120}}, m.dashes = {2, 2};
+    g.items.push_back(m);
+    p.groups.push_back(std::move(g));
+  }
   return p;
 }
 

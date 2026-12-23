@@ -304,6 +304,29 @@ void registerLayoutCommands(CommandRegistry& r) {
             c.resultMessage = "Printed " + std::to_string(n) + (n == 1 ? " page to " : " pages to ") + path;
           },
           false});
+  add(r, {"-PrintView", {}, "Print a model view to a PDF file: everything in it, on one sheet at a scale", "File", Persona::All,
+          {text("PDF file"), views("View"), text("Paper: A4, A3 ... or width x height in mm", "A4"), choice("Orientation", {"Landscape", "Portrait"}, "Landscape"),
+           num("mm in the model for one mm on paper (0 = as large as fits)", "0"),
+           choice("Display mode", {"Wireframe", "Hidden", "Technical", "Shaded", "Ghosted", "Rendered"}, "Hidden")},
+          [](CommandContext& c) {
+            layouts::ViewPrint v;
+            layouts::setView(v.view, c.text(1));
+            v.view.title = c.text(1), v.view.display = c.text(5);
+            parseSize(c.text(2), c.text(3) == "Landscape", v.width, v.height);
+            v.area = layouts::ViewPrint::Area::Extents, v.scale = std::max(0.0, c.number(4));
+            BBox all;
+            for (auto& [id, o] : c.doc().state().objects)
+              if (o->space == 0 && c.doc().isVisible(*o, {})) all.add(geom::boundingBox(o->shape));
+            if (!all.valid()) throw GeometryError("there is nothing in the model to print");
+            v.view.target = all.center(), v.view.distance = all.diagonal() * 2 + 1;
+            std::string path = c.text(0);
+            if (path.size() < 4 || lower(path.substr(path.size() - 4)) != ".pdf") path += ".pdf";
+            layouts::savePdf(c.doc(), {layouts::drawView(c.doc(), v)}, path);
+            char k[40];
+            std::snprintf(k, sizeof k, "1:%.4g", layouts::printedScale(c.doc(), v));
+            c.resultMessage = "Printed the " + c.text(1) + " view to " + path + (v.view.isParallel() ? std::string(" at ") + k : "");
+          },
+          false});
 }
 
 }  // namespace ak

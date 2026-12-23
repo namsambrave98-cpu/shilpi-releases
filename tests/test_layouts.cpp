@@ -241,3 +241,56 @@ TEST_CASE("The PDF has every page at its exact size") {
   CHECK(pdf.find("/MediaBox [0 0 283.4646 141.7323]") != std::string::npos);
   CHECK(pdf.find("/Count 2") != std::string::npos);
 }
+
+TEST_CASE("A model view prints at the scale asked for, where it was asked for") {
+  Document d;
+  run(d, "Box 0,0,0 1000,600 200");
+  auto extent = [](const layouts::Page& p) {
+    layouts::Rect r{1e9, 1e9, -1e9, -1e9};
+    for (auto& g : p.groups)
+      for (auto& i : g.items)
+        for (auto& path : i.paths)
+          for (auto& q : path) r.x0 = std::min(r.x0, q[0]), r.x1 = std::max(r.x1, q[0]), r.y0 = std::min(r.y0, q[1]), r.y1 = std::max(r.y1, q[1]);
+    return r;
+  };
+  layouts::ViewPrint v;
+  layouts::setView(v.view, "Top");
+  v.view.target = {200, 100, 0}, v.view.display = "Hidden";
+  v.width = 297, v.height = 210;
+  v.area = layouts::ViewPrint::Area::Extents;
+  v.scale = 5;
+  auto r = extent(layouts::drawView(d, v));
+  CHECK(r.width() == doctest::Approx(200));
+  CHECK(r.height() == doctest::Approx(120));
+  CHECK(r.cx() == doctest::Approx(148.5));
+  CHECK(r.cy() == doctest::Approx(105));
+  v.centered = false, v.offsetX = 7, v.offsetY = 3, v.left = 20;
+  r = extent(layouts::drawView(d, v));
+  CHECK(r.x0 == doctest::Approx(27));
+  CHECK(r.y0 == doctest::Approx(13));
+  v.corner = layouts::ViewPrint::Corner::UpperRight;
+  r = extent(layouts::drawView(d, v));
+  CHECK(r.x1 == doctest::Approx(280));
+  CHECK(r.y1 == doctest::Approx(197));
+  // Fit: the longer way fills the room between the margins.
+  v.centered = true, v.scale = 0, v.left = 10;
+  CHECK(layouts::printedScale(d, v) == doctest::Approx(1000.0 / 277));
+  r = extent(layouts::drawView(d, v));
+  CHECK(r.width() == doctest::Approx(277));
+  // A window, in mm from the target: the left half of the box, at 1:4.
+  v.area = layouts::ViewPrint::Area::Window, v.window = {-200, -100, 300, 500}, v.scale = 4;
+  auto p = layouts::drawView(d, v);
+  REQUIRE(p.groups[0].clip);
+  CHECK(p.groups[0].clip->width() == doctest::Approx(125));
+  CHECK(p.groups[0].clip->height() == doctest::Approx(150));
+  r = extent(p);
+  CHECK(r.x0 == doctest::Approx(p.groups[0].clip->x0));     // the box starts at the window's edge
+  // A perspective keeps its line of sight; what is on it lands where the window says.
+  layouts::setView(v.view, "Perspective");
+  v.view.target = {500, 300, 100}, v.view.distance = 3000, v.scale = 0;
+  v.area = layouts::ViewPrint::Area::Extents;
+  r = extent(layouts::drawView(d, v));
+  CHECK(std::max(r.width() / 277, r.height() / 190) == doctest::Approx(1).epsilon(0.001));
+  CHECK(r.cx() == doctest::Approx(148.5).epsilon(0.001));
+  CHECK(r.cy() == doctest::Approx(105).epsilon(0.001));
+}

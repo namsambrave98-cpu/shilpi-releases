@@ -11,6 +11,7 @@
 
 #include <imgui.h>
 
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
@@ -68,7 +69,14 @@ class LayoutsUi {
   void preview(const layouts::Page& p, ImVec2 at, float scale);
   bool sizeFields(double& w, double& h);
   void doPrint();
-  template <class F> void run(F f);
+  void run(const std::function<void()>& f);
+  // print_window.cpp
+  void openPrint(LayoutId page = 0);                // on that page, the open one or the model view being worked in
+  void modelOptions();
+  void pickArea();
+  layouts::ViewPrint viewToPrint() const;
+  std::vector<LayoutId> pagesToPrint() const;
+  layouts::PrintOptions printOptions() const;
 
   App& a_;
   bool resync_ = false;
@@ -102,7 +110,14 @@ class LayoutsUi {
   std::set<LayoutId> importSel_;
   // Print window
   layouts::PrintOptions opt_;
-  int which_ = 0;                                   // 0 the open page, 1 all, 2 chosen
+  int which_ = 0;                                   // 0 the open page, 1 all, 2 chosen, 3 a model view
+  layouts::ViewPrint sheet_;                        // for a model view: paper, margins, area, place
+  int pane_ = 3, displayAs_ = 0;                    // which view; 0 = drawn as on screen, else kModes
+  bool fit_ = true;
+  double onPaper_ = 1, inModel_ = 10;               // the scale, in the units below
+  int paperUnit_ = 0, modelUnit_ = 0;
+  bool picking_ = false, pickDown_ = false;         // drawing the window to print in the view
+  ImVec2 pickFrom_{0, 0};
   std::set<LayoutId> chosen_;
   int previewAt_ = 0;
   bool ownDefault_ = false;
