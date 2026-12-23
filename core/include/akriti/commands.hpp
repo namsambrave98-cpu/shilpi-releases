@@ -13,6 +13,7 @@
 #include <map>
 #include <optional>
 #include <string>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -52,6 +53,7 @@ struct InputSpec {
   std::function<bool(const Object&)> filter;  // for Objects
   bool acceptEdges = false;              // Objects: an edge of a surface or solid may stand for a curve
   bool acceptFaces = false;              // Objects: one face of a polysurface or solid may stand for a surface
+  enum class MeshPart { None, Face, Edge, Vertex } meshPart = MeshPart::None;  // Objects: parts of meshes are picked, not whole ones
   bool anyState = false;                 // Objects: hidden and locked objects may be picked too (ShowSelected, UnlockSelected)
   // Number: what clicking gives. Distance from the last point; or, with two clicks, the angle
   // between two directions from the last point (Rotate) or the ratio of two distances (Scale).
@@ -76,14 +78,19 @@ struct InputSpec {
 // A face is "#5.f2", marked by bit 62.
 constexpr int kEdgeRefShift = 40;
 constexpr ObjectId kFaceRefBit = ObjectId(1) << 62;
+// A mesh vertex is "#5.v7", marked by bit 61.
+constexpr ObjectId kVertexRefBit = ObjectId(1) << 61;
 inline ObjectId edgeRef(ObjectId object, int edge) { return object | (ObjectId(edge) << kEdgeRefShift); }
 inline ObjectId faceRef(ObjectId object, int face) { return object | (ObjectId(face) << kEdgeRefShift) | kFaceRefBit; }
+inline ObjectId vertexRef(ObjectId object, int vertex) { return object | (ObjectId(vertex) << kEdgeRefShift) | kVertexRefBit; }
 inline bool isSubRef(ObjectId id) { return (id >> kEdgeRefShift) != 0; }
 inline bool isFaceRef(ObjectId id) { return (id & kFaceRefBit) != 0; }
-inline bool isEdgeRef(ObjectId id) { return isSubRef(id) && !isFaceRef(id); }
+inline bool isVertexRef(ObjectId id) { return (id & kVertexRefBit) != 0; }
+inline bool isEdgeRef(ObjectId id) { return isSubRef(id) && !isFaceRef(id) && !isVertexRef(id); }
 inline ObjectId refObject(ObjectId id) { return id & ((ObjectId(1) << kEdgeRefShift) - 1); }
-inline int refEdge(ObjectId id) { return int((id & ~kFaceRefBit) >> kEdgeRefShift); }
+inline int refEdge(ObjectId id) { return int((id & ~(kFaceRefBit | kVertexRefBit)) >> kEdgeRefShift); }
 inline int refFace(ObjectId id) { return refEdge(id); }
+inline int refVertex(ObjectId id) { return refEdge(id); }
 // The shape an id stands for: the object's shape, or one of its edges or faces.
 TopoDS_Shape shapeOfRef(const Document& doc, ObjectId id);
 
@@ -201,6 +208,7 @@ class CommandContext {
   // Add a shape on the current layer and select it; returns its id.
   ObjectId addResult(const NamedShape& s, const std::string& name = "");
   std::vector<ObjectId> created;  // ids the command added
+  std::vector<ObjectId> parts;    // faces, edges or vertices the command picked out for the next one
   std::string resultMessage;
   // Commands that change the construction plane (nullopt = follow the view again).
   void setCPlane(std::optional<Plane> p) {
@@ -255,6 +263,8 @@ void registerTransformCommands(CommandRegistry& reg);  // transform_commands.cpp
 void registerArrayCommands(CommandRegistry& reg);      // array_commands.cpp
 void registerAnnotationCommands(CommandRegistry& reg); // annotation_commands.cpp
 void registerHatchCommands(CommandRegistry& reg);      // hatch_commands.cpp
+void registerMeshCommands(CommandRegistry& reg);       // mesh_commands.cpp
+void registerMeshEditCommands(CommandRegistry& reg);   // mesh_edit_commands.cpp
 void registerMake2DCommands(CommandRegistry& reg);     // make2d_commands.cpp
 
 // Parse "x,y,z", "x,y", "@dx,dy,dz" (relative) or "@dist<angle" (polar, on the cplane).
@@ -304,6 +314,8 @@ class CommandSession {
   std::optional<double> measured(const Vec3& p) const;
   const std::vector<Vec3>& pendingPoints() const { return repeatPoints_; }
   std::vector<ObjectId> lastCreated() const { return created_; }
+  // Faces, edges or vertices the last command picked out, once.
+  std::vector<ObjectId> takeParts() { return std::exchange(parts_, {}); }
   std::string lastCommandName() const { return lastName_; }
   // After a command that set the construction plane: true once, with the new plane
   // (nullopt = the view's own plane again).
@@ -348,6 +360,7 @@ class CommandSession {
   std::optional<Vec3> anchor_;  // last point of an earlier command, for typed relative input
   std::optional<Vec3> refPoint_;
   std::vector<ObjectId> created_;
+  std::vector<ObjectId> parts_;
   std::string lastName_;
   bool cplaneChanged_ = false;
   std::optional<Plane> newCPlane_;

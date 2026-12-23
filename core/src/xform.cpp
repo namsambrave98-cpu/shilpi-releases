@@ -1,6 +1,7 @@
 // Affine maps and the shared way transform commands move, copy and preview objects.
 #include "xform.hpp"
 
+#include <akriti/mesh.hpp>
 #include <akriti/surfaces.hpp>
 
 #include <BRepBuilderAPI_GTransform.hxx>
@@ -106,6 +107,7 @@ Map Map::planes(const Plane& a, const Plane& b) {
 
 TopoDS_Shape apply(const TopoDS_Shape& s, const Map& f) {
   if (s.IsNull()) return s;
+  if (auto m = mesh::of(s)) return mesh::toShape(mesh::mapped(*m, [&](const Vec3& p) { return f(p); }, f.det() < 0));
   if (auto g = f.similarity()) {
     BRepBuilderAPI_Transform mk(s, *g, true);
     if (!mk.IsDone()) throw GeometryError("the transform failed");

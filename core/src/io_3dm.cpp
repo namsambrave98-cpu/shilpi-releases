@@ -138,7 +138,7 @@ static ImportReport importModel(Document& doc, const ONX_Model& model) {
     rep.objects++;
   }
   plot.finish();
-  if (rep.skipped) rep.warnings.push_back(std::to_string(rep.skipped) + " object(s) of types Akriti does not read yet (meshes, SubD, annotations) were skipped");
+  if (rep.skipped) rep.warnings.push_back(std::to_string(rep.skipped) + " object(s) of types Akriti does not read yet (SubD, point clouds, annotations) were skipped");
   looks.rest();
   return rep;
 }
@@ -215,6 +215,9 @@ static void fillModel(ONX_Model& model, const Document& doc, const ExportOptions
         if (std::getenv("AKRITI_DEBUG_3DM")) std::fprintf(stderr, "export #%d: %s%s\n", int(o->id), geom ? "ok" : "FAILED ", why.c_str());
         break;
       }
+      case GeomKind::Mesh:
+        geom = on3::shapeToMesh(o->shape);
+        break;
       default:
         break;
     }

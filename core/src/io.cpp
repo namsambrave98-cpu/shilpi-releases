@@ -5,6 +5,8 @@
 #include <akriti/drafting.hpp>
 #include <akriti/bim.hpp>
 #include <akriti/io.hpp>
+#include <akriti/mesh.hpp>
+#include "mesh_io.hpp"
 #include <akriti/layouts.hpp>
 #include <akriti/sheets.hpp>
 #include <akriti/tessellate.hpp>
@@ -145,13 +147,13 @@ std::vector<ObjectPtr> exportObjects(const Document& doc, const ExportOptions& o
 }
 
 std::vector<std::string> importExtensions() {
-  std::vector<std::string> v{"akr", "step", "stp", "iges", "igs"};
+  std::vector<std::string> v{"akr", "step", "stp", "iges", "igs", "stl", "obj", "ply"};
   if (has3dmSupport()) v.push_back("3dm");
   return v;
 }
 
 std::vector<std::string> exportExtensions() {
-  std::vector<std::string> v{"akr", "step", "stp", "iges", "igs", "stl", "dxf", "svg", "pdf", "ifc"};
+  std::vector<std::string> v{"akr", "step", "stp", "iges", "igs", "stl", "obj", "ply", "dxf", "svg", "pdf", "ifc"};
   if (has3dmSupport()) v.push_back("3dm");
   return v;
 }
@@ -168,6 +170,7 @@ ImportReport importFile(Document& doc, const std::string& path) {
   if (e == "step" || e == "stp") return importStep(doc, path);
   if (e == "iges" || e == "igs") return importIges(doc, path);
   if (e == "3dm") return import3dm(doc, path);
+  if (e == "stl" || e == "obj" || e == "ply") return meshio::importFile(doc, path, e);
   throw std::runtime_error("unknown file type: ." + e);
 }
 
@@ -176,7 +179,7 @@ void exportFile(const Document& doc, const std::string& path, const ExportOption
   if (e == "akr") return saveAkr(doc, path);
   if (e == "step" || e == "stp") return exportStep(doc, path, opt);
   if (e == "iges" || e == "igs") return exportIges(doc, path, opt);
-  if (e == "stl") return exportStl(doc, path, opt);
+  if (e == "stl" || e == "obj" || e == "ply") return meshio::exportFile(doc, path, e, opt);
   if (e == "3dm") {
     // .3dm keeps hidden objects and layers that are off, marked as such, like Rhino's own files.
     ExportOptions all = opt;
@@ -251,7 +254,8 @@ std::string toAkrString(const Document& doc) {
       jo["annotation"] = {{"kind", a.kind}, {"points", pts}, {"text", a.text}, {"height", a.height},
                           {"plane", {{"origin", v3(a.plane.origin)}, {"x", v3(a.plane.xAxis)}, {"y", v3(a.plane.yAxis)}}}};
     }
-    jo["brep"] = shapeToText(o->shape);
+    if (auto m = mesh::of(o->shape)) jo["mesh"] = meshio::toJson(*m);
+    else jo["brep"] = shapeToText(o->shape);
     j["objects"].push_back(std::move(jo));
   }
   return j.dump(1);
@@ -320,7 +324,7 @@ void fromAkrString(Document& doc, const std::string& text) {
       o.bim = b;
     }
     if (jo.contains("parametric")) o.parametric = ParametricComponent{jo["parametric"].value("nodeId", std::uint64_t(0))};
-    o.shape = shapeFromText(jo.value("brep", ""));
+    o.shape = jo.contains("mesh") ? mesh::toShape(meshio::fromJson(jo["mesh"])) : shapeFromText(jo.value("brep", ""));
     if (jo.contains("annotation")) {
       auto& ja = jo["annotation"];
       auto v3 = [](const json& v) { return Vec3{v.at(0).get<double>(), v.at(1).get<double>(), v.at(2).get<double>()}; };
@@ -366,9 +370,16 @@ ImportReport importIges(Document& doc, const std::string& path) {
   return addShapes(doc, r.OneShape(), base, "iges");
 }
 
+// STEP and IGES hold surfaces only.
+static void withoutMeshes(std::vector<ObjectPtr>& objs, const char* what) {
+  std::erase_if(objs, [](auto& o) { return o->kind() == GeomKind::Mesh; });
+  if (objs.empty()) throw std::runtime_error(std::string("meshes cannot go into ") + what + "; use STL, OBJ or 3DM, or MeshToNURB first");
+}
+
 void exportStep(const Document& doc, const std::string& path, const ExportOptions& opt) {
   auto objs = exportObjects(doc, opt);
   if (objs.empty()) throw std::runtime_error("nothing to export");
+  withoutMeshes(objs, "STEP");
   STEPControl_Writer w;
   Interface_Static::SetCVal("write.step.unit", "MM");
   Interface_Static::SetCVal("write.step.schema", "AP214IS");
@@ -381,20 +392,12 @@ void exportStep(const Document& doc, const std::string& path, const ExportOption
 void exportIges(const Document& doc, const std::string& path, const ExportOptions& opt) {
   auto objs = exportObjects(doc, opt);
   if (objs.empty()) throw std::runtime_error("nothing to export");
+  withoutMeshes(objs, "IGES");
   IGESControl_Controller::Init();
   IGESControl_Writer w("MM", 1);  // 1 = B-rep faces
   for (auto& o : objs) w.AddShape(o->shape);
   w.ComputeModel();
   if (!w.Write(path.c_str())) throw std::runtime_error("could not write " + path);
-}
-
-void exportStl(const Document& doc, const std::string& path, const ExportOptions& opt) {
-  auto objs = exportObjects(doc, opt);
-  TopoDS_Shape c = compoundOf(objs);
-  BRepMesh_IncrementalMesh(c, opt.stlDeflection, false, 0.3, true);
-  StlAPI_Writer w;
-  w.ASCIIMode() = false;
-  if (!w.Write(c, path.c_str())) throw std::runtime_error("could not write " + path);
 }
 
 // ---- 2D: DXF and SVG ---------------------------------------------------------------------

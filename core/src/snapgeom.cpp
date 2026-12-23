@@ -1,5 +1,7 @@
 #include <akriti/snapgeom.hpp>
 
+#include <akriti/mesh.hpp>
+
 #include <BRepAdaptor_Curve.hxx>
 #include <BRep_Tool.hxx>
 #include <Geom_BSplineCurve.hxx>
@@ -115,6 +117,10 @@ double nearestParam(const C& c, const Vec3& p) {
 }  // namespace
 
 TopoDS_Shape edgeOf(const TopoDS_Shape& shape, int index) {
+  if (auto m = mesh::of(shape)) {
+    const auto t = mesh::topologyOf(shape);
+    return index >= 1 && index <= int(t->edges.size()) ? mesh::edgeShape(*m, *t, index - 1) : TopoDS_Shape();
+  }
   TopTools_IndexedMapOfShape m;
   TopExp::MapShapes(shape, TopAbs_EDGE, m);
   return index >= 1 && index <= m.Extent() ? m(index) : TopoDS_Shape();

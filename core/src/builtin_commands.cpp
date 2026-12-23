@@ -1482,6 +1482,8 @@ void registerBuiltinCommands(CommandRegistry& r) {
   registerHistoryCommands(r);
   registerNurbsCommands(r);
   registerNurbsEditCommands(r);
+  registerMeshCommands(r);
+  registerMeshEditCommands(r);
   registerLayerCommands(r);
   registerLayoutCommands(r);
   registerTransformCommands(r);

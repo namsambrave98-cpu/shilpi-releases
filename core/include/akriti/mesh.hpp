@@ -64,6 +64,11 @@ struct Topology {
   std::vector<std::vector<int>> facesAt() const;  // of each topological vertex
 };
 
+// The same, worked out once for each mesh object; null when the shape is no mesh.
+std::shared_ptr<const Topology> topologyOf(const TopoDS_Shape& s);
+TopoDS_Shape faceShape(const Mesh& m, int face);                  // one face as a mesh of its own
+TopoDS_Shape edgeShape(const Mesh& m, const Topology& t, int edge);  // as a line
+
 // ---- looking
 Vec3 faceNormal(const Mesh& m, int face);   // zero for a face without area
 double faceArea(const Mesh& m, int face);
@@ -71,6 +76,8 @@ Vec3 faceCentre(const Mesh& m, int face);
 std::vector<Vec3> normals(const Mesh& m);   // the stored ones, or the average of the faces around
 BBox box(const Mesh& m);
 double area(const Mesh& m);
+Vec3 centroid(const Mesh& m);               // of the volume when closed, else of the area
+Vec3 closestPoint(const Mesh& m, const Vec3& p, int* face = nullptr);
 double volume(const Mesh& m);               // signed; means something for closed meshes only
 bool closed(const Mesh& m);
 bool manifold(const Mesh& m);
@@ -126,6 +133,9 @@ Mesh subdivided(const Mesh& m, int times);
 enum class By { Area, Aspect, EdgeLength, Draft };
 std::vector<int> facesBy(const Mesh& m, By what, double lo, double hi, const Vec3& up = {0, 0, 1});
 std::vector<int> connected(const Mesh& m, int face, double angleDeg);  // around `face` while the bend stays below
+
+// Flat faces and straight edges: one face for every mesh face, or one for every flat patch.
+TopoDS_Shape toBrep(const Mesh& m, bool mergeFlat);
 
 // ---- meeting other things (mesh_boolean.cpp)
 std::vector<std::vector<Vec3>> section(const Mesh& m, const Plane& p);

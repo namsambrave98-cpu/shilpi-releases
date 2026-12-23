@@ -24,7 +24,7 @@ TEST_CASE("Every prompt, option and preview holds up to random answers") {
       auto pick = [&](std::size_t n) { return std::size_t(rng() % n); };
       Document d;
       for (const char* l : {"Box 0,0 40,30 20", "Curve 0,50 40,80 90,50 120,60 enter", "Circle 60,0 15", "Line 0,-20 80,-35",
-                            "Plane 100,0 150,40", "Rectangle 0,100 60,130", "Sphere 200,0,0 12", "Text 10,10 hello", "Point 5,5,5"}) {
+                            "Plane 100,0 150,40", "Rectangle 0,100 60,130", "Sphere 200,0,0 12", "Text 10,10 hello", "Point 5,5,5", "MeshBox 0,-80 30,-50 20 XFaces=2 YFaces=2 ZFaces=2"}) {
         d.clearSelection();
         try {
           CommandSession::runLine(d, l);

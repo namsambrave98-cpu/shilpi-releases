@@ -1,4 +1,5 @@
 #include <akriti/geometry.hpp>
+#include <akriti/mesh.hpp>
 #include <akriti/sections.hpp>
 
 #include "occt_util.hpp"
@@ -73,6 +74,25 @@ void cut(const TopoDS_Shape& shape, const Plane& f, bool fillOpen, TopoDS_Shape&
   BBox box = geom::boundingBox(shape);
   if (!box.valid()) return;
   gp_Pln pln(gp_Ax3(occ::P(f.origin), occ::D(f.normal()), occ::D(f.xAxis)));
+  if (auto m = mesh::of(shape)) {
+    double u0, u1, v0, v1;
+    if (!inside(f, box, u0, u1, v0, v1)) return;
+    std::vector<TopoDS_Shape> lines, loops;
+    for (auto& l : mesh::section(*m, f)) {
+      if (l.size() < 2) continue;
+      const bool ring = l.size() > 3 && (l.front() - l.back()).length() < 1e-5;
+      if (ring) l.pop_back();
+      auto s = geom::polyline(l, ring).shape;
+      lines.push_back(s);
+      if (ring) loops.push_back(s);
+    }
+    outline = compoundOf(lines);
+    if (!loops.empty() && (fillOpen || mesh::closed(*m))) try {
+        region = geom::planarSurface(loops).shape;
+      } catch (const std::exception&) {
+      }
+    return;
+  }
   std::vector<TopoDS_Shape> faces, edges;
   auto addFaces = [&](const TopoDS_Shape& s) {
     TopTools_IndexedMapOfShape em;
@@ -145,7 +165,7 @@ std::vector<Cut> cuts(const Document& doc, const ViewContext& view, std::size_t 
       if (lk != looks.end() && !lk->second.visible) continue;
       if (!doc.isVisible(*o, view) || !clip::cuts(planes[k], *o)) continue;
       auto kind = o->kind();
-      if (kind != GeomKind::Solid && kind != GeomKind::PolySurface && kind != GeomKind::Surface) continue;
+      if (kind != GeomKind::Solid && kind != GeomKind::PolySurface && kind != GeomKind::Surface && kind != GeomKind::Mesh) continue;
       auto* st = doc.sectionStyle(*o, planeObj.get());
       bool fill = st && st->fillOpen;
       const void* key = o->shape.TShape().get();

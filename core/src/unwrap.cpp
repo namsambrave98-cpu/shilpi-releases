@@ -4,6 +4,7 @@
 // islands. An island of flat faces unfolds exactly; a curved one is flattened by least
 // squares conformal maps (Levy et al. 2002: angles kept) and, for the default method,
 // relaxed as rigidly as possible (Liu et al. 2008: sizes kept too).
+#include <akriti/mesh.hpp>
 #include <akriti/geometry.hpp>
 #include <akriti/mapping.hpp>
 
@@ -392,6 +393,7 @@ UvLayout run(const TopoDS_Shape& s, const Options& opt) {
   TopTools_IndexedMapOfShape faces, edges;
   TopExp::MapShapes(s, TopAbs_FACE, faces);
   TopExp::MapShapes(s, TopAbs_EDGE, edges);
+  if (mesh::isMesh(s)) throw GeometryError("unwrapping works on surfaces and solids; a mesh keeps the texture coordinates it has");
   if (faces.Extent() == 0) throw GeometryError("there are no faces to unwrap");
   Mesh m = meshOf(s, faces);
   if (m.tri.empty()) throw GeometryError("the part could not be meshed");

@@ -1,4 +1,5 @@
 #include <akriti/document.hpp>
+#include <akriti/mesh.hpp>
 #include <akriti/geometry.hpp>
 #include <akriti/mapping.hpp>
 
@@ -31,6 +32,7 @@ const char* geomKindName(GeomKind k) {
 
 GeomKind classify(const TopoDS_Shape& s) {
   if (s.IsNull()) return GeomKind::Empty;
+  if (mesh::isMesh(s)) return GeomKind::Mesh;
   if (TopExp_Explorer(s, TopAbs_SOLID).More()) return GeomKind::Solid;
   int faces = 0;
   for (TopExp_Explorer e(s, TopAbs_FACE); e.More(); e.Next()) ++faces;

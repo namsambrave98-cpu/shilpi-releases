@@ -917,6 +917,7 @@ std::vector<Converted> convertAll(const std::vector<Source>& objects, double tol
       else if (auto* c = ON_Curve::Cast(g)) r.shape = curveToShape(*c, scale);
       else if (auto* b = ON_Brep::Cast(g)) r.shape = brepToShape(*b, scale, tol, r.notes);
       else if (auto* s = ON_Surface::Cast(g)) r.shape = surfaceToShape(*s, scale, tol, r.notes);
+      else if (auto* m = ON_Mesh::Cast(g)) r.shape = meshToShape(*m, scale);
       else if (auto* x = ON_Extrusion::Cast(g)) {
         std::unique_ptr<ON_Brep> xb(x->BrepForm());
         if (xb) r.shape = brepToShape(*xb, scale, tol, r.notes);

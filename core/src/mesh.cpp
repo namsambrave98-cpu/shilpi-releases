@@ -21,6 +21,7 @@
 #include <algorithm>
 #include <cmath>
 #include <map>
+#include <mutex>
 #include <numeric>
 #include <set>
 #include <sstream>
@@ -33,6 +34,8 @@ class MeshCarrier : public Poly_Triangulation {
  public:
   MeshCarrier(int nodes, int tris) : Poly_Triangulation(nodes, tris, false) {}
   MeshPtr mesh;
+  std::once_flag once;
+  std::shared_ptr<const mesh::Topology> topology;
   DEFINE_STANDARD_RTTIEXT(MeshCarrier, Poly_Triangulation)
 };
 IMPLEMENT_STANDARD_RTTIEXT(MeshCarrier, Poly_Triangulation)
@@ -117,6 +120,23 @@ MeshPtr of(const TopoDS_Shape& s) {
     return Vec3{q.X(), q.Y(), q.Z()};
   };
   return std::make_shared<const Mesh>(mapped(*base, map, tr.IsNegative() != back));
+}
+
+std::shared_ptr<const Topology> topologyOf(const TopoDS_Shape& s) {
+  TopoDS_Face f;
+  if (!bareFace(s, f)) return nullptr;
+  TopLoc_Location loc;
+  Handle(MeshCarrier) c = Handle(MeshCarrier)::DownCast(BRep_Tool::Triangulation(f, loc));
+  if (c.IsNull() || !loc.IsIdentity() || f.Orientation() == TopAbs_REVERSED) return std::make_shared<const Topology>(*of(s));
+  std::call_once(c->once, [&] { c->topology = std::make_shared<const Topology>(*c->mesh); });
+  return c->topology;
+}
+
+TopoDS_Shape faceShape(const Mesh& m, int face) { return toShape(withFaces(m, {face})); }
+
+TopoDS_Shape edgeShape(const Mesh& m, const Topology& t, int edge) {
+  const Vec3 &a = m.v[t.first[t.edges[edge].a]], &b = m.v[t.first[t.edges[edge].b]];
+  return geom::line(a, b).shape;
 }
 
 // ---- topology -------------------------------------------------------------------------------
@@ -208,6 +228,42 @@ BBox box(const Mesh& m) {
   for (auto& f : m.f)
     for (int i = 0; i < 4; ++i) b.add(m.v[f[i]]);
   return b;
+}
+Vec3 centroid(const Mesh& m) {
+  const Vec3 o = box(m).center();
+  Vec3 cv{}, ca{};
+  double v = 0, a = 0;
+  for (auto& t : triangles(m)) {
+    const Vec3 p = m.v[t[0]] - o, q = m.v[t[1]] - o, r = m.v[t[2]] - o;
+    const double w = p.dot(q.cross(r)), s = (q - p).cross(r - p).length();
+    cv += (p + q + r) * w, v += w;
+    ca += (p + q + r) * s, a += s;
+  }
+  if (closed(m) && std::abs(v) > 1e-12 * box(m).diagonal() * a) return o + cv / (4 * v);
+  return a > 0 ? o + ca / (3 * a) : o;
+}
+Vec3 closestPoint(const Mesh& m, const Vec3& p, int* face) {
+  std::vector<int> from;
+  double best = 1e300;
+  Vec3 at = p;
+  const auto tris = triangles(m, &from);
+  for (std::size_t i = 0; i < tris.size(); ++i) {
+    // Ericson's regions: a corner, a side or the inside.
+    const Vec3 &a = m.v[tris[i][0]], &b = m.v[tris[i][1]], &c = m.v[tris[i][2]];
+    const Vec3 ab = b - a, ac = c - a, ap = p - a, bp = p - b, cp = p - c;
+    const double d1 = ab.dot(ap), d2 = ac.dot(ap), d3 = ab.dot(bp), d4 = ac.dot(bp), d5 = ab.dot(cp), d6 = ac.dot(cp);
+    const double va = d3 * d6 - d5 * d4, vb = d5 * d2 - d1 * d6, vc = d1 * d4 - d3 * d2;
+    Vec3 q;
+    if (d1 <= 0 && d2 <= 0) q = a;
+    else if (d3 >= 0 && d4 <= d3) q = b;
+    else if (d6 >= 0 && d5 <= d6) q = c;
+    else if (vc <= 0 && d1 >= 0 && d3 <= 0) q = a + ab * (d1 / (d1 - d3));
+    else if (vb <= 0 && d2 >= 0 && d6 <= 0) q = a + ac * (d2 / (d2 - d6));
+    else if (va <= 0 && d4 - d3 >= 0 && d5 - d6 >= 0) q = b + (c - b) * ((d4 - d3) / ((d4 - d3) + (d5 - d6)));
+    else q = a + ab * (vb / (va + vb + vc)) + ac * (vc / (va + vb + vc));
+    if (double d = (q - p).length(); d < best) best = d, at = q, face ? void(*face = from[i]) : void();
+  }
+  return at;
 }
 double area(const Mesh& m) {
   double a = 0;

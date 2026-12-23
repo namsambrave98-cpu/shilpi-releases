@@ -1,4 +1,5 @@
 #include <akriti/mapping.hpp>
+#include <akriti/mesh.hpp>
 
 #include "occt_util.hpp"
 
@@ -66,6 +67,11 @@ namespace {
 // A few points tied to the shape's own parameters: they move with it whatever moved it.
 std::vector<Vec3> referencePoints(const TopoDS_Shape& s) {
   std::vector<Vec3> out;
+  if (auto m = mesh::of(s)) {
+    out.push_back({double(m->v.size()), double(m->f.size()), 1});
+    for (std::size_t i = 0, step = std::max<std::size_t>(1, m->v.size() / 16); i < m->v.size() && out.size() < 20; i += step) out.push_back(m->v[i]);
+    return out;
+  }
   TopTools_IndexedMapOfShape verts, faces;
   TopExp::MapShapes(s, TopAbs_VERTEX, verts);
   TopExp::MapShapes(s, TopAbs_FACE, faces);
@@ -315,6 +321,7 @@ Plane autoFrame(const TopoDS_Shape& s) {
   Vec3 N, X;
   double best = 0;
   TopoDS_Face main;
+  if (mesh::isMesh(s)) return {};
   for (TopExp_Explorer e(s, TopAbs_FACE); e.More(); e.Next()) {
     const TopoDS_Face& f = TopoDS::Face(e.Current());
     BRepAdaptor_Surface a(f, false);
@@ -432,6 +439,14 @@ SurfaceUv surfaceCoordinates(const TopoDS_Shape& s, const DisplayMesh& mesh) {
   const std::size_t n = mesh.positions.size() / 3;
   out.uv.assign(n * 2, 0);
   out.mm.assign(n * 2, 0);
+  if (auto m = mesh::of(s)) {
+    // A mesh brings its own texture coordinates, or none.
+    std::size_t i = 0;
+    for (auto& f : m->f)
+      for (int k = 0; k < f.size() && i < n && !m->uv.empty(); ++k, ++i)
+        out.uv[i * 2] = float(m->uv[f[k]][0]), out.uv[i * 2 + 1] = float(m->uv[f[k]][1]);
+    return out;
+  }
   TopTools_IndexedMapOfShape faces;
   TopExp::MapShapes(s, TopAbs_FACE, faces);
   std::size_t at = 0;
@@ -648,6 +663,7 @@ std::vector<float> coordinates(const TopoDS_Shape& s, const TextureMapping& m, c
 
 std::vector<Vec3> shapePoints(const TopoDS_Shape& s) {
   std::vector<Vec3> out;
+  if (auto m = mesh::of(s)) return m->v;
   for (TopExp_Explorer e(s, TopAbs_EDGE); e.More(); e.Next()) {
     const TopoDS_Edge& ed = TopoDS::Edge(e.Current());
     if (BRep_Tool::Degenerated(ed)) continue;

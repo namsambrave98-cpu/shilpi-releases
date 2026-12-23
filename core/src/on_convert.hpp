@@ -11,6 +11,7 @@
 class ON_Brep;
 class ON_Curve;
 class ON_Geometry;
+class ON_Mesh;
 class ON_Surface;
 
 namespace ak::io::on3 {
@@ -37,6 +38,8 @@ struct Source {
 // Every object at once, on all processor cores. Same order as given.
 std::vector<Converted> convertAll(const std::vector<Source>& objects, double tol);
 
+TopoDS_Shape meshToShape(const ON_Mesh& m, double scale);
+ON_Mesh* shapeToMesh(const TopoDS_Shape& s);
 ON_Curve* shapeToCurve(const TopoDS_Shape& s);  // null when there is no curve in it
 ON_Brep* shapeToBrep(const TopoDS_Shape& s, std::string& problem);
 

@@ -48,7 +48,6 @@ ImportReport importIges(Document& doc, const std::string& path);
 ImportReport import3dm(Document& doc, const std::string& path);
 void exportStep(const Document& doc, const std::string& path, const ExportOptions& opt);
 void exportIges(const Document& doc, const std::string& path, const ExportOptions& opt);
-void exportStl(const Document& doc, const std::string& path, const ExportOptions& opt);
 void export3dm(const Document& doc, const std::string& path, const ExportOptions& opt);
 void exportDxf(const Document& doc, const std::string& path, const ExportOptions& opt);
 void exportSvg(const Document& doc, const std::string& path, const ExportOptions& opt);

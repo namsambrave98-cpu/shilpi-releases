@@ -1,4 +1,6 @@
 #include <akriti/geometry.hpp>
+#include <akriti/mesh.hpp>
+#include <akriti/tessellate.hpp>
 
 #include "occt_util.hpp"
 
@@ -679,6 +681,8 @@ NamedShape splitByPlane(const NamedShape& s, const Plane& plane) {
 // ---- transforms ---------------------------------------------------------------------
 
 NamedShape transform(const NamedShape& s, const gp_Trsf& t) {
+  if (auto m = mesh::of(s.shape))
+    return {mesh::toShape(mesh::mapped(*m, [&](const Vec3& p) { return toVec(P(p).Transformed(t)); }, t.IsNegative())), s.names};
   BRepBuilderAPI_Transform mk(s.shape, t, true);
   require(mk.IsDone(), "the transform failed");
   // A transform keeps the topology and its order, so names carry over by position.
@@ -705,6 +709,9 @@ NamedShape scale(const NamedShape& s, const Vec3& c, double f) {
 }
 
 NamedShape scaleNonUniform(const NamedShape& s, const Vec3& c, const Vec3& f) {
+  if (auto m = mesh::of(s.shape))
+    return {mesh::toShape(mesh::mapped(*m, [&](const Vec3& p) { return Vec3{c.x + (p.x - c.x) * f.x, c.y + (p.y - c.y) * f.y, c.z + (p.z - c.z) * f.z}; },
+                                       f.x * f.y * f.z < 0)), s.names};
   gp_GTrsf g;
   g.SetValue(1, 1, f.x);
   g.SetValue(2, 2, f.y);
@@ -726,6 +733,7 @@ NamedShape mirror(const NamedShape& s, const Vec3& p, const Vec3& normal) {
 BBox boundingBox(const TopoDS_Shape& s, bool optimal) {
   BBox out;
   if (s.IsNull()) return out;
+  if (auto m = mesh::of(s)) return mesh::box(*m);
   Bnd_Box b;
   if (optimal) BRepBndLib::AddOptimal(s, b, false, false);
   else BRepBndLib::Add(s, b, false);
@@ -744,9 +752,15 @@ GProp_GProps massProperties(const TopoDS_Shape& s, bool volume) {
   return p;
 }
 
-double volume(const TopoDS_Shape& s) { return massProperties(s, true).Mass(); }
+double volume(const TopoDS_Shape& s) {
+  if (auto m = mesh::of(s)) return mesh::closed(*m) ? std::abs(mesh::volume(*m)) : 0;
+  return massProperties(s, true).Mass();
+}
 
-double area(const TopoDS_Shape& s) { return massProperties(s, false).Mass(); }
+double area(const TopoDS_Shape& s) {
+  if (auto m = mesh::of(s)) return mesh::area(*m);
+  return massProperties(s, false).Mass();
+}
 
 double length(const TopoDS_Shape& s) {
   // Adaptive integration per edge: BRepGProp's fixed Gauss points are off by 0.1% on an ellipse.
@@ -763,6 +777,7 @@ double length(const TopoDS_Shape& s) {
 }
 
 Vec3 centroid(const TopoDS_Shape& s) {
+  if (auto m = mesh::of(s)) return mesh::centroid(*m);
   GProp_GProps p;
   if (TopExp_Explorer(s, TopAbs_SOLID).More()) p = massProperties(s, true);
   else if (TopExp_Explorer(s, TopAbs_FACE).More()) p = massProperties(s, false);
@@ -771,12 +786,31 @@ Vec3 centroid(const TopoDS_Shape& s) {
 }
 
 double distance(const TopoDS_Shape& a, const TopoDS_Shape& b) {
+  const auto ma = mesh::of(a), mb = mesh::of(b);
+  if (ma || mb) {
+    const Mesh& m = ma ? *ma : *mb;
+    const TopoDS_Shape& other = ma ? b : a;
+    if (other.ShapeType() == TopAbs_VERTEX) {
+      const Vec3 p = toVec(BRep_Tool::Pnt(TopoDS::Vertex(other)));
+      return (mesh::closestPoint(m, p) - p).length();
+    }
+    // From the points of each to the other: close enough for picking and reports.
+    double best = 1e300;
+    const Mesh o = ma && mb ? *mb : Mesh{};
+    std::vector<Vec3> pts = o.v;
+    if (pts.empty())
+      for (auto& l : tessellate(other).edgePolylines) pts.insert(pts.end(), l.begin(), l.end());
+    for (std::size_t i = 0, step = std::max<std::size_t>(1, pts.size() / 500); i < pts.size(); i += step)
+      best = std::min(best, (mesh::closestPoint(m, pts[i]) - pts[i]).length());
+    return best;
+  }
   BRepExtrema_DistShapeShape d(a, b);
   require(d.IsDone(), "could not measure the distance");
   return d.Value();
 }
 
 Vec3 closestPoint(const TopoDS_Shape& s, const Vec3& p) {
+  if (auto m = mesh::of(s)) return mesh::closestPoint(*m, p);
   // Solids measure from their skin, so that a point inside still lands on the surface.
   TopoDS_Shape target = s;
   if (TopExp_Explorer(s, TopAbs_SOLID).More()) {
@@ -789,10 +823,11 @@ Vec3 closestPoint(const TopoDS_Shape& s, const Vec3& p) {
   return toVec(d.PointOnShape1(1));
 }
 
-bool isValid(const TopoDS_Shape& s) { return !s.IsNull() && BRepCheck_Analyzer(s).IsValid(); }
+bool isValid(const TopoDS_Shape& s) { return !s.IsNull() && (mesh::isMesh(s) || BRepCheck_Analyzer(s).IsValid()); }
 
 std::string describe(const TopoDS_Shape& s) {
   if (s.IsNull()) return "empty";
+  if (auto m = mesh::of(s)) return mesh::describe(*m);
   TopTools_IndexedMapOfShape f, e, v, so;
   TopExp::MapShapes(s, TopAbs_FACE, f);
   TopExp::MapShapes(s, TopAbs_EDGE, e);
@@ -815,6 +850,7 @@ std::string describe(const TopoDS_Shape& s) {
 
 NamedShape flattenToPlane(const TopoDS_Shape& s, const Plane& plane) {
   Vec3 n = plane.normal();
+  if (auto m = mesh::of(s)) return {mesh::toShape(mesh::mapped(*m, [&](const Vec3& p) { return p - n * n.dot(p - plane.origin); })), {}};
   // P' = P - n (n . (P - O))  ->  matrix I - n n^T, translation n (n . O)
   gp_GTrsf g;
   double m[3][3] = {{1 - n.x * n.x, -n.x * n.y, -n.x * n.z},

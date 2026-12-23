@@ -28,6 +28,7 @@ struct DisplayMesh {
   std::vector<std::vector<Vec3>> edgePolylines;
   std::vector<Vec3> vertices;                // topological vertices
   std::vector<Vec3> edgeMidpoints;
+  std::vector<Vec3> meshVertices;            // of a polygon mesh
   std::vector<Vec3> arcCenters;              // centres of circular edges
 
   std::size_t triangleCount() const { return indices.size() / 3; }

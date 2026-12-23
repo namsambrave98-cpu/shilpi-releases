@@ -1,4 +1,5 @@
 #include <akriti/geometry.hpp>
+#include <akriti/mesh.hpp>
 #include <akriti/tessellate.hpp>
 
 #include <BRepAdaptor_Curve.hxx>
@@ -27,11 +28,58 @@ void pushRel(std::vector<float>& v, const gp_Pnt& p, const Vec3& o) {
   v.push_back(float(p.Z() - o.z));
 }
 
+// A polygon mesh as it is: every face with corners of its own (picking tells faces apart by them).
+DisplayMesh showMesh(const Mesh& s, const mesh::Topology& t) {
+  DisplayMesh m;
+  m.box = mesh::box(s);
+  m.origin = m.box.valid() ? m.box.center() : Vec3{};
+  const auto n = mesh::normals(s);
+  std::vector<int> from;
+  const auto tris = mesh::triangles(s, &from);
+  m.positions.reserve(s.f.size() * 12), m.normals.reserve(s.f.size() * 12), m.indices.reserve(tris.size() * 3);
+  std::size_t k = 0;
+  for (std::size_t fi = 0; fi < s.f.size(); ++fi) {
+    const auto& f = s.f[fi];
+    const std::uint32_t base = std::uint32_t(m.positions.size() / 3);
+    for (int i = 0; i < f.size(); ++i) {
+      const Vec3 &p = s.v[f[i]], &q = n[f[i]];
+      pushRel(m.positions, gp_Pnt(p.x, p.y, p.z), m.origin);
+      m.normals.insert(m.normals.end(), {float(q.x), float(q.y), float(q.z)});
+    }
+    for (; k < tris.size() && from[k] == int(fi); ++k) {
+      for (int v : tris[k])
+        for (int i = 0; i < f.size(); ++i)
+          if (f[i] == v) {
+            m.indices.push_back(base + std::uint32_t(i));
+            break;
+          }
+      m.triangleFace.push_back(std::uint32_t(fi + 1));
+    }
+  }
+  // Inside an ngon the edges between its faces don't show.
+  std::vector<int> group(s.f.size(), -1);
+  for (std::size_t g = 0; g < s.ngons.size(); ++g)
+    for (int f : s.ngons[g]) group[f] = int(g);
+  const bool lines = t.edges.size() <= 20000;
+  for (std::size_t e = 0; e < t.edges.size(); ++e) {
+    const auto& E = t.edges[e];
+    if (E.uses.size() == 2 && group[E.uses[0][0]] >= 0 && group[E.uses[0][0]] == group[E.uses[1][0]]) continue;
+    const Vec3 &a = s.v[t.first[E.a]], &b = s.v[t.first[E.b]];
+    pushRel(m.edgePoints, gp_Pnt(a.x, a.y, a.z), m.origin), pushRel(m.edgePoints, gp_Pnt(b.x, b.y, b.z), m.origin);
+    m.segmentEdge.push_back(std::uint32_t(e + 1));
+    if (lines) m.edgePolylines.push_back({a, b});
+    m.edgeMidpoints.push_back((a + b) * 0.5);
+  }
+  for (int i : t.first) m.meshVertices.push_back(s.v[i]);
+  return m;
+}
+
 }  // namespace
 
 DisplayMesh tessellate(const TopoDS_Shape& shape, const TessellationOptions& opt) {
   DisplayMesh m;
   if (shape.IsNull()) return m;
+  if (auto poly = mesh::of(shape)) return showMesh(*poly, *mesh::topologyOf(shape));
   m.box = geom::boundingBox(shape);
   m.origin = m.box.valid() ? m.box.center() : Vec3{};
   double diag = std::max(m.box.diagonal(), 1e-6);

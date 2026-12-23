@@ -1,5 +1,6 @@
 #include <akriti/commands.hpp>
 #include <akriti/history.hpp>
+#include <akriti/mesh.hpp>
 
 #include <TopExp.hxx>
 #include <TopTools_IndexedMapOfShape.hxx>
@@ -10,6 +11,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <mutex>
+#include <set>
 #include <sstream>
 
 namespace ak {
@@ -260,6 +262,14 @@ TopoDS_Shape shapeOfRef(const Document& doc, ObjectId id) {
   auto o = doc.get(refObject(id));
   if (!o) throw GeometryError("object " + std::to_string(refObject(id)) + " is gone");
   if (!isSubRef(id)) return o->shape;
+  if (auto m = mesh::of(o->shape)) {
+    const auto t = mesh::topologyOf(o->shape);
+    const int i = refEdge(id) - 1, n = isFaceRef(id) ? int(m->f.size()) : isVertexRef(id) ? t->count() : int(t->edges.size());
+    if (i < 0 || i >= n) throw GeometryError("the mesh " + std::to_string(refObject(id)) + " has no such part");
+    if (isFaceRef(id)) return mesh::faceShape(*m, i);
+    return isVertexRef(id) ? geom::point(m->v[t->first[i]]).shape : mesh::edgeShape(*m, *t, i);
+  }
+  if (isVertexRef(id)) throw GeometryError("only meshes have vertices to pick");
   if (isFaceRef(id)) {
     TopTools_IndexedMapOfShape faces;
     TopExp::MapShapes(o->shape, TopAbs_FACE, faces);
@@ -771,7 +781,16 @@ CommandSession::Status CommandSession::feedToken(const std::string& tok) {
         double d;
         auto dotE = lower(t).find(".e");
         auto dotF = lower(t).find(".f");
-        if (dotF != std::string::npos) {  // #5.f2: face 2 of object 5
+        auto dotV = lower(t).find(".v");
+        if (dotV != std::string::npos) {  // #5.v7: vertex 7 of mesh 5
+          double v;
+          if (parseDouble(t.substr(0, dotV), d) && parseDouble(t.substr(dotV + 2), v) && doc_.get(ObjectId(d)) && v >= 1) {
+            ids.push_back(vertexRef(ObjectId(d), int(v)));
+          } else {
+            say("Type a mesh vertex as #object.vN, for example #5.v7");
+            return status_;
+          }
+        } else if (dotF != std::string::npos) {  // #5.f2: face 2 of object 5
           double f;
           if (parseDouble(t.substr(0, dotF), d) && parseDouble(t.substr(dotF + 2), f) && doc_.get(ObjectId(d)) && f >= 1)
             ids.push_back(faceRef(ObjectId(d), int(f)));
@@ -863,6 +882,8 @@ CommandSession::Status CommandSession::feedObjects(const std::vector<ObjectId>& 
   auto* in = currentInput();
   if (!in || in->kind != InputKind::Objects) return status_;
   int hiddenOrLocked = 0;
+  std::set<ObjectId> seen;
+  std::string partHint;
   for (auto id : ids) {
     auto o = doc_.get(refObject(id));
     if (!o) continue;
@@ -871,7 +892,17 @@ CommandSession::Status CommandSession::feedObjects(const std::vector<ObjectId>& 
       continue;
     }
     if (isSubRef(id)) {
-      if (isFaceRef(id) ? !in->acceptFaces : !in->acceptEdges) continue;
+      using Part = InputSpec::MeshPart;
+      if (o->kind() == GeomKind::Mesh && in->meshPart != Part::None) {
+        const Part p = isFaceRef(id) ? Part::Face : isVertexRef(id) ? Part::Vertex : Part::Edge;
+        const auto t = mesh::topologyOf(o->shape);
+        const int n = p == Part::Face ? int(t->sides.size()) : p == Part::Vertex ? t->count() : int(t->edges.size());
+        if (p != in->meshPart || refEdge(id) > n) continue;
+        if (seen.empty()) seen.insert(repeatObjects_.begin(), repeatObjects_.end());
+        if (seen.insert(id).second) repeatObjects_.push_back(id);
+        continue;
+      }
+      if (isVertexRef(id) || (isFaceRef(id) ? !in->acceptFaces : !in->acceptEdges)) continue;
       Object edge;
       try {
         edge.shape = shapeOfRef(doc_, id);
@@ -879,11 +910,15 @@ CommandSession::Status CommandSession::feedObjects(const std::vector<ObjectId>& 
         continue;
       }
       if (in->filter && !in->filter(edge)) continue;
-    } else if (in->filter && !in->filter(*o)) {
+    } else if ((in->filter && !in->filter(*o)) || in->meshPart != InputSpec::MeshPart::None) {
+      if (in->meshPart != InputSpec::MeshPart::None && o->kind() == GeomKind::Mesh && !in->window)
+        partHint = in->meshPart == InputSpec::MeshPart::Face ? "f" : in->meshPart == InputSpec::MeshPart::Edge ? "e" : "v";
       continue;
     }
     if (std::find(repeatObjects_.begin(), repeatObjects_.end(), id) == repeatObjects_.end()) repeatObjects_.push_back(id);
   }
+  if (!partHint.empty() && repeatObjects_.empty())
+    say(std::string("Click the ") + (partHint == "f" ? "faces" : partHint == "e" ? "edges" : "vertices") + " of the mesh, or type them as #object." + partHint + "N");
   if (hiddenOrLocked && repeatObjects_.empty())
     say(hiddenOrLocked == 1 ? "That object is hidden or locked (Show, Unlock)" : "Those objects are hidden or locked (Show, Unlock)");
   if (!in->repeat && (int)repeatObjects_.size() >= in->minCount) {
@@ -963,7 +998,7 @@ CommandSession::Status CommandSession::execute() {
       history::afterCommand(doc_, *def_, record, cplane, ctx.created, print_);
     }
     if (modifies) doc_.commit();
-    created_ = ctx.created;
+    created_ = ctx.created, parts_ = ctx.parts;
     if (!created_.empty()) doc_.setLastCreated(created_);
     if (ctx.cplaneChanged) {
       cplaneChanged_ = true;

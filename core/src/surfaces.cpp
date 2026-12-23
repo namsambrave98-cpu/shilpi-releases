@@ -2,6 +2,7 @@
 #include <akriti/geometry.hpp>
 #include <akriti/nurbs.hpp>
 #include <akriti/surfaces.hpp>
+#include <akriti/mesh.hpp>
 
 #include "occt_util.hpp"
 
@@ -2390,6 +2391,7 @@ void refineCurve(Handle(Geom_BSplineCurve)& bc, int minSpans) {
 
 TopoDS_Shape deform(const TopoDS_Shape& s, const Warp& warp, int minSpans) {
   require(!s.IsNull(), "nothing to deform");
+  if (auto m = mesh::of(s)) return mesh::toShape(mesh::mapped(*m, warp));
   // NURBS-convert the whole shape so every face's trims stay consistent with its new surface.
   BRepBuilderAPI_NurbsConvert nc(s, true);
   TopoDS_Shape ns = nc.Shape();
