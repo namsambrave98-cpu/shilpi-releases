@@ -1121,3 +1121,29 @@ TEST_CASE("NetworkSrf through closed curves is smooth all the way round") {
     }
   }
 }
+
+TEST_CASE("RemoveMicroEdges takes a sliver of a face out of a solid and leaves it closed") {
+  Document d;
+  const auto b = one(d, "Box 0,0,0 100,60,0 40");
+  const auto l1 = one(d, "Line 40,0,40 40,60,40"), l2 = one(d, "Line 40.003,0,40 40.003,60,40");
+  auto top = [&](double x) {
+    TopTools_IndexedMapOfShape m;
+    TopExp::MapShapes(shape(d, b), TopAbs_FACE, m);
+    for (int i = 1; i <= m.Extent(); ++i)
+      if (geom::distance(m(i), geom::point({x, 30, 40}).shape) < 1e-9) return ref(b) + ".f" + std::to_string(i);
+    return std::string();
+  };
+  run(d, "SplitFace " + top(70) + " " + ref(l1) + " enter");
+  run(d, "SplitFace " + top(70) + " " + ref(l2) + " enter");
+  REQUIRE(count(shape(d, b), TopAbs_FACE) == 8);
+  std::string said;
+  run(d, "RemoveMicroEdges " + ref(b) + " enter 0.001", &said);
+  CHECK(said.find("Nothing that small") != std::string::npos);
+  run(d, "RemoveMicroEdges " + ref(b) + " enter 0.005", &said);
+  const TopoDS_Shape s = shape(d, b);
+  CHECK(count(s, TopAbs_FACE) == 7);
+  CHECK(valid(s));
+  CHECK(d.get(b)->kind() == GeomKind::Solid);
+  CHECK(nurbs::countEdges(s).naked == 0);
+  CHECK(geom::volume(s) == doctest::Approx(240000).epsilon(1e-4));
+}

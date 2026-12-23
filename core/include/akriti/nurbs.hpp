@@ -186,5 +186,8 @@ TopoDS_Shape joinSurfaces(const std::vector<TopoDS_Shape>& parts, double tol, bo
                           BRepTools_History* history = nullptr);
 // UnjoinEdge: the faces on both sides of the given edges let go of each other.
 std::vector<TopoDS_Shape> unjoinEdges(const TopoDS_Shape& s, const std::vector<TopoDS_Shape>& edges);
+// RemoveMicroEdges: edges shorter and faces narrower than `size` taken out, and their neighbours
+// joined in their place. Counts what went. Throws when the object is still not sound after that.
+TopoDS_Shape removeMicro(const TopoDS_Shape& s, double size, int& faces, int& edges);
 
 }  // namespace ak::nurbs
