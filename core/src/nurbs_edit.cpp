@@ -172,8 +172,8 @@ TopoDS_Shape insertMidKnots(const TopoDS_Shape& s, Dir dir) {
   });
 }
 
-TopoDS_Shape removeKnot(const TopoDS_Shape& s, const Vec3& near, Dir dir) {
-  return apply(s, &near, dir, false, takeOutKnot);
+TopoDS_Shape removeKnot(const TopoDS_Shape& s, const Vec3& nearTo, Dir dir) {
+  return apply(s, &nearTo, dir, false, takeOutKnot);
 }
 
 TopoDS_Shape removeMultiKnots(const TopoDS_Shape& s, bool kinks, double maxKink, int& removed) {
@@ -258,8 +258,8 @@ void dropControlPoint(Spline& x, int i) {
 }
 }  // namespace
 
-TopoDS_Shape removeControlPoint(const TopoDS_Shape& s, const Vec3& near, Dir dir) {
-  const int k = nearestControlPoint(s, near);
+TopoDS_Shape removeControlPoint(const TopoDS_Shape& s, const Vec3& nearTo, Dir dir) {
+  const int k = nearestControlPoint(s, nearTo);
   if (isCurveShape(s)) {
     auto c = curveNurbs(s);
     if (c->IsPeriodic()) {

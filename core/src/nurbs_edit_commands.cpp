@@ -332,6 +332,9 @@ void registerNurbsEditCommands(CommandRegistry& r) {
             if (join) c.doc().remove(ib);
             else if (average) put(c, ib, b2, "match");
           }});
+  add(r, {"EndBulge", {}, "Make a curve leave its end faster or slower, keeping its direction and curvature there", "Curves", Persona::All,
+          {objs("Open curve", isCurve, 1, false), ptOn("Point near the end to change"), num("Bulge (1 stays, 2 is twice as strong)", "1.5")},
+          [](CommandContext& c) { put(c, c.object(0), nurbs::endBulge(shapeOf(c, 0), c.point(1), c.number(2)), "bulge"); }});
   add(r, {"MatchSrf", {}, "Change a surface near an untrimmed edge so it meets another surface's edge", group, Persona::All,
           {edgeOnly("Untrimmed edge of the surface to change"), edgeOrCurve("Edge to match"),
            choice("Continuity", {"Position", "Tangency", "Curvature"}, "Tangency"),

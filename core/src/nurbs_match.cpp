@@ -438,10 +438,10 @@ struct End {
   gp_Vec d1, d2;  // derivatives into the curve
 };
 // The end of a spline curve nearest a point; the spline is turned so that end is its start.
-bool turnToEnd(Spline& s, const Vec3& near) {
+bool turnToEnd(Spline& s, const Vec3& nearTo) {
   const Num a = s.cp.front(), b = s.cp.back();
   const gp_Pnt pa(a[0] / a[3], a[1] / a[3], a[2] / a[3]), pb(b[0] / b[3], b[1] / b[3], b[2] / b[3]);
-  const bool atEnd = pb.Distance(P(near)) < pa.Distance(P(near));
+  const bool atEnd = pb.Distance(P(nearTo)) < pa.Distance(P(nearTo));
   if (atEnd) s.reverse();
   return atEnd;
 }
@@ -470,13 +470,13 @@ Spline curveSpline(const TopoDS_Shape& s) {
 }  // namespace
 
 Continuity curveContinuity(const TopoDS_Shape& a, const Vec3& nearA, const TopoDS_Shape& b, const Vec3& nearB) {
-  auto piece = [](const TopoDS_Shape& s, const Vec3& near) {
+  auto piece = [](const TopoDS_Shape& s, const Vec3& nearTo) {
     // Of a polycurve, the edge that ends nearest.
     TopoDS_Shape best = s;
     double d = 1e300;
     for (TopExp_Explorer e(s, TopAbs_EDGE); e.More(); e.Next()) {
       BRepAdaptor_Curve c(TopoDS::Edge(e.Current()));
-      const double x = std::min(c.Value(c.FirstParameter()).Distance(P(near)), c.Value(c.LastParameter()).Distance(P(near)));
+      const double x = std::min(c.Value(c.FirstParameter()).Distance(P(nearTo)), c.Value(c.LastParameter()).Distance(P(nearTo)));
       if (x < d) d = x, best = e.Current();
     }
     return best;
@@ -511,12 +511,12 @@ void addRoom(Spline& s, int rows) {
   }
 }
 
-void setEnd(Spline& s, const gp_Pnt& p, const gp_Vec& dir, const gp_Vec& k, Match m) {
+void setEnd(Spline& s, const gp_Pnt& p, const gp_Vec& dir, const gp_Vec& k, Match m, double speed = 1) {
   const End was = endOf(s);
-  const double v = was.d1.Magnitude();
+  const double v0 = was.d1.Magnitude(), v = v0 * speed;
   const gp_Vec d1 = m >= Match::Tangency ? dir * v : was.d1;
   gp_Vec d2 = was.d2;
-  if (m == Match::Curvature) d2 = k * (v * v) + dir * was.d2.Dot(was.d1 / v);
+  if (m == Match::Curvature) d2 = k * (v * v) + dir * (was.d2.Dot(was.d1 / v0) * speed);
   const Num h = s.eval(s.a());
   const Spline ds = s.derivative();
   const Num d = ds.eval(s.a()), e = s.deg >= 2 ? ds.derivative().eval(s.a()) : Num(4, 0.0);
@@ -563,6 +563,18 @@ TopoDS_Shape matchCurve(const TopoDS_Shape& a, const Vec3& nearA, const TopoDS_S
   }
   if (rx) x.reverse();
   return curveShape(toCurve(x));
+}
+
+TopoDS_Shape endBulge(const TopoDS_Shape& curve, const Vec3& nearTo, double factor) {
+  require(factor > 0, "the bulge must be more than zero");
+  Spline s = fromCurve(curveNurbs(curve));
+  const bool turned = turnToEnd(s, nearTo);
+  s.raiseDegreeTo(std::max(s.deg, 2));
+  addRoom(s, 6);
+  const End e = endOf(s);
+  setEnd(s, e.p, e.t.Reversed(), e.k, Match::Curvature, factor);
+  if (turned) s.reverse();
+  return curveShape(toCurve(s));
 }
 
 TopoDS_Shape matchSurface(const TopoDS_Shape& a, const TopoDS_Shape& edgeA, const TopoDS_Shape& edgeB, const TopoDS_Shape& faceB, Match m,
@@ -658,7 +670,7 @@ TopoDS_Shape matchSurface(const TopoDS_Shape& a, const TopoDS_Shape& edgeA, cons
     // Measured on the finished surface, along the edge it was matched to.
     *reached = Continuity{};
     if (!faceB.IsNull()) {
-      TopoDS_Edge near;
+      TopoDS_Edge joint;
       double best = 1e300;
       const gp_Pnt q = target->point(0.5);
       for (TopExp_Explorer x(result, TopAbs_EDGE); x.More(); x.Next()) {
@@ -666,9 +678,9 @@ TopoDS_Shape matchSurface(const TopoDS_Shape& a, const TopoDS_Shape& edgeA, cons
         double p0, p1;
         Handle(Geom_Curve) c = BRep_Tool::Curve(TopoDS::Edge(x.Current()), p0, p1);
         const double d = c->Value(nearestParameter(c, p0, p1, q)).Distance(q);
-        if (d < best) best = d, near = TopoDS::Edge(x.Current());
+        if (d < best) best = d, joint = TopoDS::Edge(x.Current());
       }
-      *reached = edgeContinuity(eb, faceB, near, result);
+      *reached = edgeContinuity(eb, faceB, joint, result);
     }
   }
   return result;

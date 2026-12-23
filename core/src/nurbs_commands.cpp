@@ -174,6 +174,16 @@ void registerNurbsCommands(CommandRegistry& r) {
             c.resultMessage = n ? "Selected " + std::to_string(n) + " bad object" + (n == 1 ? "" : "s") : "No bad objects";
           },
           false});
+  add(r, {"SelNonManifold", {}, "Select objects with an edge shared by more than two surfaces", "Select", Persona::All, {},
+          [](CommandContext& c) {
+            int n = 0;
+            for (auto id : c.doc().objectIds()) {
+              auto o = c.doc().get(id);
+              if (o && c.doc().isSelectable(*o) && nurbs::countEdges(o->shape).nonManifold) c.doc().select(id), ++n;
+            }
+            c.resultMessage = n ? "Selected " + std::to_string(n) + " object" + (n == 1 ? "" : "s") : "No non-manifold edges";
+          },
+          false});
   add(r, {"ExtractBadSrf", {}, "Pull the faces that fail the check out of polysurfaces, as separate surfaces",
           "Analyze", Persona::Model, {objs("Polysurfaces", hasFaces)},
           [](CommandContext& c) {

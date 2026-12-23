@@ -24,7 +24,7 @@ enum class Dir { U, V, Both };  // which way on a surface; curves ignore it
 TopoDS_Shape insertKnot(const TopoDS_Shape& s, const Vec3& at, Dir dir = Dir::Both, bool symmetrical = false);
 // One knot in the middle of every span. The shape stays.
 TopoDS_Shape insertMidKnots(const TopoDS_Shape& s, Dir dir = Dir::Both);
-TopoDS_Shape removeKnot(const TopoDS_Shape& s, const Vec3& near, Dir dir = Dir::Both);
+TopoDS_Shape removeKnot(const TopoDS_Shape& s, const Vec3& nearTo, Dir dir = Dir::Both);
 // Repeated knots down to one. Full kinks go only when `kinks` is set and the corner is not
 // sharper than `maxKinkDegrees`. `removed` counts them.
 TopoDS_Shape removeMultiKnots(const TopoDS_Shape& s, bool kinks, double maxKinkDegrees, int& removed);
@@ -35,7 +35,7 @@ TopoDS_Shape makeUniform(const TopoDS_Shape& s, Dir dir = Dir::Both);
 // A control point (on a surface a row) put in where picked, on the control polygon. The other
 // control points stay, so the shape changes a little.
 TopoDS_Shape insertControlPoint(const TopoDS_Shape& s, const Vec3& at, Dir dir = Dir::Both);
-TopoDS_Shape removeControlPoint(const TopoDS_Shape& s, const Vec3& near, Dir dir = Dir::U);
+TopoDS_Shape removeControlPoint(const TopoDS_Shape& s, const Vec3& nearTo, Dir dir = Dir::U);
 // Control points by number: curves from 0 on; surfaces u-major, i * vCount + j.
 struct Points {
   std::vector<Vec3> at;
@@ -90,6 +90,9 @@ enum class Match { Position = 0, Tangency = 1, Curvature = 2 };
 // second curve, moved to meet halfway.
 TopoDS_Shape matchCurve(const TopoDS_Shape& a, const Vec3& nearA, const TopoDS_Shape& b, const Vec3& nearB, Match m,
                         bool preserveOtherEnd, bool average, TopoDS_Shape* bOut = nullptr);
+// EndBulge: the end nearest a point leaves with `factor` times its speed. Its tangent direction and
+// curvature stay, and so does the other end.
+TopoDS_Shape endBulge(const TopoDS_Shape& curve, const Vec3& nearTo, double factor);
 // MatchSrf: the untrimmed edge of surface `a` made to meet an edge of face b (or a free curve
 // when faceB is null; position only). Only the rows of control points next to the edge move.
 TopoDS_Shape matchSurface(const TopoDS_Shape& a, const TopoDS_Shape& edgeA, const TopoDS_Shape& edgeB,

@@ -380,10 +380,10 @@ bool revolution(const ON_RevSurface& s, double scale, Surf& r) {
     const gp_Pnt p0 = prof->Value(c.a), p1 = prof->Value(c.b);
     const gp_Vec d(ln->Position().Direction());
     const double dz = d.Dot(gp_Vec(z)), r0 = p0.Distance(foot(p0)), r1 = p1.Distance(foot(p1));
-    const gp_Pnt& far = r0 >= r1 ? p0 : p1;
+    const gp_Pnt& wide = r0 >= r1 ? p0 : p1;
     const double rf = std::max(r0, r1);
     if (rf > 1e-7 && std::abs(dz) > 1e-6) {
-      const gp_Dir x(gp_Vec(foot(far), far));
+      const gp_Dir x(gp_Vec(foot(wide), wide));
       const double off = std::abs(gp_Vec(o, p0).Dot(gp_Vec(z).Crossed(gp_Vec(x)))) + std::abs(d.Dot(gp_Vec(z).Crossed(gp_Vec(x))));
       const double slope = d.Dot(gp_Vec(x));
       if (off < small && std::abs(slope) < 1e-12) {

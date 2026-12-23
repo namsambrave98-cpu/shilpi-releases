@@ -118,8 +118,8 @@ Edge edgeAt(Document& d, const std::string& r) {
   return x;
 }
 // How the edge of one object meets another object's nearest edge.
-nurbs::Continuity meets(Document& d, const Edge& fixed, ObjectId moved, const Vec3& near) {
-  const Edge b = edgeAt(d, edgeNear(d, moved, near));
+nurbs::Continuity meets(Document& d, const Edge& fixed, ObjectId moved, const Vec3& nearTo) {
+  const Edge b = edgeAt(d, edgeNear(d, moved, nearTo));
   return nurbs::edgeContinuity(fixed.e, fixed.f, b.e, b.f);
 }
 Vec3 middleOf(const TopoDS_Shape& edge) {
@@ -406,12 +406,28 @@ TEST_CASE("Match joins curve ends in position, tangency and curvature") {
   CHECK(said.find("not touching") != std::string::npos);
 }
 
+TEST_CASE("EndBulge changes how strongly a curve leaves its end and nothing else there") {
+  Document d;
+  const auto c = one(d, "Curve 0,0,0 10,20,0 30,30,5 45,20,15 60,0,0 enter");
+  const TopoDS_Shape was = shape(d, c);
+  run(d, "EndBulge " + ref(c) + " 60,0,0 2");
+  const auto b0 = crvOf(was), b1 = crvOf(shape(d, c));
+  GeomLProp_CLProps p0(b0, b0->LastParameter(), 2, 1e-12), p1(b1, b1->LastParameter(), 2, 1e-12), q0(b0, b0->FirstParameter(), 2, 1e-12),
+      q1(b1, b1->FirstParameter(), 2, 1e-12);
+  CHECK(p0.Value().Distance(p1.Value()) < 1e-12);
+  CHECK(p1.D1().Magnitude() / p0.D1().Magnitude() == doctest::Approx(2).epsilon(1e-12));
+  CHECK(p0.D1().Angle(p1.D1()) < 1e-12);
+  CHECK(p0.Curvature() == doctest::Approx(p1.Curvature()).epsilon(1e-10));
+  CHECK((q0.D1() - q1.D1()).Magnitude() < 1e-10);
+  CHECK((q0.D2() - q1.D2()).Magnitude() < 1e-9);
+}
+
 TEST_CASE("MatchSrf meets another surface exactly and moves only the rows next to the edge") {
   for (std::string k : {"Position", "Tangency", "Curvature"}) {
     CAPTURE(k);
     Document d;
     const auto fixed = loft(d, kA, kB), moved = loft(d, kC, kD);
-    const TopoDS_Shape far = shape(d, one(d, kD));
+    const TopoDS_Shape other = shape(d, one(d, kD));
     const std::string e1 = edgeNear(d, fixed, {47, 58, 22}), e2 = edgeNear(d, moved, {47, 101, 28});
     const Edge target = edgeAt(d, e1);
     run(d, "MatchSrf " + e2 + " " + e1 + " " + k);
@@ -419,7 +435,7 @@ TEST_CASE("MatchSrf meets another surface exactly and moves only the rows next t
     CHECK(c.distance < 1e-11);
     if (k != "Position") CHECK(c.angle < 1e-9);
     if (k == "Curvature") CHECK(c.curvature < 1e-11);
-    CHECK(offCurve(far, shape(d, moved)) < 1e-9);
+    CHECK(offCurve(other, shape(d, moved)) < 1e-9);
     CHECK(valid(shape(d, moved)));
     CHECK(srfOf(shape(d, moved))->NbUPoles() * srfOf(shape(d, moved))->NbVPoles() <= 30);  // still light to edit
   }

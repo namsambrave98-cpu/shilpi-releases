@@ -43,18 +43,18 @@ Crossing nearest(const Handle(Geom_BSplineCurve)& x, const Handle(Geom_BSplineCu
   std::vector<gp_Pnt> q;
   for (int j = 0; j <= M; ++j) q.push_back(y->Value(b0 + (b1 - b0) * j / M));
   Crossing best;
-  std::vector<Crossing> near;
+  std::vector<Crossing> starts;
   for (int i = 0; i <= N; ++i) {
     const double a = a0 + (a1 - a0) * i / N;
     const gp_Pnt p = x->Value(a);
     Crossing c;
     for (int j = 0; j <= M; ++j)
       if (const double d = p.Distance(q[std::size_t(j)]); d < c.gap) c = {a, b0 + (b1 - b0) * j / M, d};
-    near.push_back(c);
+    starts.push_back(c);
   }
-  std::sort(near.begin(), near.end(), [](const Crossing& p, const Crossing& r) { return p.gap < r.gap; });
-  near.resize(std::min<std::size_t>(near.size(), 6));
-  for (Crossing c : near) {
+  std::sort(starts.begin(), starts.end(), [](const Crossing& p, const Crossing& r) { return p.gap < r.gap; });
+  starts.resize(std::min<std::size_t>(starts.size(), 6));
+  for (Crossing c : starts) {
     for (int k = 0; k < 30; ++k) {
       gp_Pnt p, r;
       gp_Vec d1, d2, e1, e2;
