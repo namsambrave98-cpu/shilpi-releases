@@ -457,6 +457,30 @@ void App::pointsUpdate(ViewPanel& v, int index, ImVec2 p0, float scale, std::uin
   }
 }
 
+bool App::pickPointsIn(const ViewPanel& v, double x0, double y0, double x1, double y1, std::uint32_t pw, std::uint32_t ph) {
+  if (pointsOn_.empty() || session_.status() == CommandSession::Status::Collecting) return false;
+  std::set<std::pair<ObjectId, int>> in;
+  for (auto id : pointsOn_) {
+    const auto o = doc_.get(id);
+    const auto* net = controlNet(id);
+    if (!net || !o || !doc_.isSelectable(*o)) continue;
+    for (int i = 0; i < int(net->points.size()); ++i) {
+      double x, y;
+      if (hiddenPoints_.count({id, i}) || !v.cam.project(net->points[std::size_t(i)], pw, ph, x, y)) continue;
+      if (x >= std::min(x0, x1) && x <= std::max(x0, x1) && y >= std::min(y0, y1) && y <= std::max(y0, y1)) in.insert({id, i});
+    }
+  }
+  if (in.empty()) return false;
+  const ImGuiIO& io = ImGui::GetIO();
+  if (io.KeyCtrl) {
+    for (auto& p : in) cpSel_.erase(p);
+  } else {
+    if (!io.KeyShift) cpSel_.clear();
+    cpSel_.insert(in.begin(), in.end());
+  }
+  return true;
+}
+
 // Move the picked control points by a vector, as one undo step.
 void App::moveControlPointsBy(const Vec3& delta, bool say) {
   try {

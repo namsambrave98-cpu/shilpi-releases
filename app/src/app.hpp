@@ -425,6 +425,8 @@ class App {
   CpDrag cpDrag_;
   bool cpHover_ = false;
   const CpCache* controlNet(ObjectId id);
+  // Picks the control points shown inside a rectangle of the view (Shift adds, Ctrl takes away). False: there were none.
+  bool pickPointsIn(const ViewPanel& v, double x0, double y0, double x1, double y1, std::uint32_t pw, std::uint32_t ph);
   bool pointsCommand(const std::string& line);
   bool pickedPointsCommand(const std::string& lowered);  // Weight, MoveUVN, Delete, SelU ... on picked control points
   void editPicked(const char* undo, const std::function<TopoDS_Shape(const Object&, const std::vector<int>&)>& edit);

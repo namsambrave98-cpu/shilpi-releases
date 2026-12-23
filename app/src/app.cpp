@@ -1162,6 +1162,9 @@ void App::viewport(ViewPanel& v, int index) {
         asking_.reset();
       } else if (windowSelecting_) {
         double sx = (dragStart_.x - p0.x) * scale, sy = (dragStart_.y - p0.y) * scale;
+        if (pickPointsIn(v, sx, sy, mx, my, pw, ph)) {
+          // Control points go before objects, as in Rhino.
+        } else {
         // Left to right: window (whole object inside). Right to left: crossing (touching).
         auto ids = rectSelect(v, sx, sy, mx, my, pw, ph, mx < sx);
         if (commandWantsObjects()) {
@@ -1173,6 +1176,7 @@ void App::viewport(ViewPanel& v, int index) {
           for (auto id : withGroups(ids)) doc_.select(id);
         } else {
           doc_.selectOnly(withGroups(ids));
+        }
         }
       }
       dragButton_ = -1;
