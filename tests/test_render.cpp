@@ -1,5 +1,8 @@
 #include <akriti/commands.hpp>
 #include <akriti/render/offscreen.hpp>
+#include <akriti/render/raytrace.hpp>
+
+#include <cmath>
 
 #include <doctest.h>
 
@@ -64,4 +67,68 @@ TEST_CASE("render a shaded scene off-screen and pick an object") {
   std::size_t at = (std::size_t(sy) * 400 + std::size_t(sx)) * 4;
   // Teak is a warm brown: more red than blue.
   CHECK(int(rpx[at]) > int(rpx[at + 2]) + 20);
+}
+
+// ---- pictures made by following light: these need no graphics card
+namespace {
+// The middle pixels of a small picture from above, in linear light.
+double lightAt(const Document& d, double x, double y, int passes = 64) {
+  render::Camera c;
+  c.setView(render::ViewKind::Top);
+  c.target = {x, y, 0}, c.orthoHeight = 10;
+  lighting::Settings s;
+  s.passes = passes, s.clean = false;
+  render::RayPicture p(render::gatherRays(d), c, 16, 16, s, 2);
+  p.wait();
+  const auto v = p.light();
+  double sum = 0;
+  for (float f : v) sum += f;
+  return sum / double(v.size());
+}
+void lineOf(Document& d, const std::string& line) {
+  CommandSession s(d, {});
+  auto st = s.start(line);
+  if (st == CommandSession::Status::Collecting) st = s.finishWithDefaults();
+  INFO(line);
+  REQUIRE(st == CommandSession::Status::Done);
+}
+}  // namespace
+
+TEST_CASE("Followed light is as strong as it should be, and is stopped by what is in the way") {
+  Document d;
+  lineOf(d, "Box -1000,-1000,-10 1000,1000,-10 10");
+  lineOf(d, "Sun On=No accept");
+  lineOf(d, "GroundPlane On=No accept");
+  lineOf(d, "Environments Kind=Plain Top=#000000 Strength=0 accept");
+  CHECK(lightAt(d, 0, 0, 4) == doctest::Approx(0));
+  // As strong as the sun, straight down on a matt floor: what comes back is albedo x 2.4 / pi.
+  lineOf(d, "DirectionalLight 0,0,1000 0,0,0");
+  const double sunlit = lightAt(d, 300, 300);
+  const double albedo = std::pow(205 / 255.0, 2.2);
+  CHECK(sunlit == doctest::Approx(albedo * 2.4 / 3.14159265).epsilon(0.12));
+  lineOf(d, "Undo");
+  // A point light is that strong at its own distance, and a quarter of it twice as far away.
+  lineOf(d, "PointLight 0,0,500");
+  lineOf(d, "SelLight");
+  lineOf(d, "LightProperties FullAt=500 accept");
+  const double near_ = lightAt(d, 0, 0);
+  CHECK(near_ == doctest::Approx(sunlit).epsilon(0.05));
+  lineOf(d, "LightProperties FullAt=250 accept");
+  CHECK(lightAt(d, 0, 0) == doctest::Approx(near_ / 4).epsilon(0.05));
+  // A plate in between keeps it off, but not off what is beside it.
+  lineOf(d, "Box -50,-50,200 50,50,200 10");
+  CHECK(lightAt(d, 65, 0) < near_ / 60);
+  CHECK(lightAt(d, 400, 0) > near_ / 60);
+}
+
+TEST_CASE("A thing in even light all round is never brighter than that light") {
+  Document d;
+  lineOf(d, "Sphere 0,0,0 100");
+  lineOf(d, "Sun On=No accept");
+  lineOf(d, "GroundPlane On=No accept");
+  lineOf(d, "Environments Kind=Plain Top=#ffffff Strength=100 accept");
+  const double sky = lightAt(d, 500, 500, 4), ball = lightAt(d, 0, 0);
+  CHECK(sky > 0.5);
+  CHECK(ball < sky);
+  CHECK(ball > sky * 0.4);
 }
