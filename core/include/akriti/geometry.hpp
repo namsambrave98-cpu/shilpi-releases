@@ -64,6 +64,7 @@ NamedShape fillet(const NamedShape& solid, double radius, const std::vector<std:
 NamedShape chamfer(const NamedShape& solid, double distance, const std::vector<std::string>& edgeNames = {});
 NamedShape shell(const NamedShape& solid, double thickness, const std::vector<std::string>& openFaceNames);
 NamedShape offsetSurface(const NamedShape& shape, double distance);
+NamedShape thickenSurface(const NamedShape& s, double distance);  // a closed solid
 NamedShape cap(const NamedShape& openShape);
 std::vector<NamedShape> explode(const NamedShape& shape);
 

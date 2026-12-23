@@ -505,6 +505,9 @@ void registerTransformCommands(CommandRegistry& r) {
         if (auto s = askBase(a)) return s;
         if (auto s = askFactor(a, "Scale factor", "factor", 1)) {
           s->options = scaleOptions();
+          // After the first reference point the cursor rides the line it gave, as in Rhino.
+          if (a.isPoint("factor") && (a.point("factor") - base(a)).length() > 1e-9)
+            s->alongLine = {base(a), (a.point("factor") - base(a)).normalized()};
           return s;
         }
         if (a.isNumber("factor") && !a.has("dir")) {
@@ -542,6 +545,9 @@ void registerTransformCommands(CommandRegistry& r) {
           if (auto s = askFactor(a, std::string(names[i]) + " scale factor", keys[i], 1)) {
             if (!a.has(keys[i])) s->defaultValue = "1";
             s->options = scaleOptions({world});
+            // Each factor is measured along its own axis, so the cursor rides that axis.
+            const Plane p = a.on("WorldCoordinates") ? Plane::worldXY() : a.cplane;
+            s->alongLine = {base(a), i == 0 ? p.xAxis : i == 1 ? p.yAxis : p.normal()};
             return s;
           }
         return std::nullopt;

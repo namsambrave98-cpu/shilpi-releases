@@ -255,7 +255,7 @@ TopoDS_Shape placeHole(const TopoDS_Shape& s, const TopoDS_Shape& profile, const
   Vec3 xh = std::abs(outward.z) < 0.9 ? Vec3{0, 0, 1}.cross(outward) : Vec3{1, 0, 0};
   gp_Ax3 to(P(at), D(outward), D(xh.normalized()));
   gp_Trsf t;
-  t.SetTransformation(to, from);
+  t.SetDisplacement(from, to);   // carries the drawn profile onto the surface
   gp_Trsf spin;
   spin.SetRotation(gp_Ax1(P(at), D(outward)), turn);
   TopoDS_Shape placed = BRepBuilderAPI_Transform(c, spin * t, true).Shape();
@@ -298,7 +298,7 @@ TopoDS_Shape revolvedHole(const TopoDS_Shape& s, const TopoDS_Shape& profile, co
   gp_Ax3 from(P(axisStart), D(axis.normalized()));
   gp_Ax3 to(P(at), D(outward * -1.0));
   gp_Trsf t;
-  t.SetTransformation(to, from);
+  t.SetDisplacement(from, to);   // carries the drawn profile onto the surface
   TopoDS_Shape tool = BRepBuilderAPI_Transform(body, t, true).Shape();
   return cut(s, tool);
 }

@@ -75,3 +75,10 @@ if(NOT CMAKE_CROSSCOMPILING AND TARGET OpenNURBS)
     target_link_libraries(audit_commands PRIVATE akriti::core)
   endif()
 endif()
+
+# The command audit: every command run the way a person would, with what it should make measured.
+file(GLOB AKRITI_AUDIT_SOURCES ${CMAKE_SOURCE_DIR}/tools/command_audit/*.cpp)
+if(AKRITI_AUDIT_SOURCES)
+  add_executable(command_audit EXCLUDE_FROM_ALL ${AKRITI_AUDIT_SOURCES})
+  target_link_libraries(command_audit PRIVATE akriti::core)
+endif()

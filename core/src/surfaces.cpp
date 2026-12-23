@@ -2460,6 +2460,19 @@ TopoDS_Shape deform(const TopoDS_Shape& s, const Warp& warp, int minSpans) {
   if (!mesh::mixed(s).empty()) throw GeometryError("blocks and mixed objects cannot be bent; explode them first");
   require(!s.IsNull(), "nothing to deform");
   if (auto m = mesh::of(s)) return mesh::toShape(mesh::mapped(*m, warp));
+  // Points move with the rest (Flow, Twist, Bend ... on a point object or a set of them).
+  if (!TopExp_Explorer(s, TopAbs_EDGE).More()) {
+    std::vector<TopoDS_Vertex> points;
+    for (TopExp_Explorer e(s, TopAbs_VERTEX); e.More(); e.Next())
+      points.push_back(BRepBuilderAPI_MakeVertex(P(warp(toVec(BRep_Tool::Pnt(TopoDS::Vertex(e.Current())))))).Vertex());
+    require(!points.empty(), "nothing to deform");
+    if (points.size() == 1) return points[0];
+    BRep_Builder b;
+    TopoDS_Compound comp;
+    b.MakeCompound(comp);
+    for (auto& v : points) b.Add(comp, v);
+    return comp;
+  }
   // NURBS-convert the whole shape so every face's trims stay consistent with its new surface.
   BRepBuilderAPI_NurbsConvert nc(s, true);
   TopoDS_Shape ns = nc.Shape();
