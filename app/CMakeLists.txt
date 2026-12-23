@@ -28,7 +28,7 @@ add_executable(akriti WIN32 MACOSX_BUNDLE
   src/graph_demos.cpp
   src/snaps.cpp
   src/layers_panel.cpp
-  src/layout_ui.cpp
+  src/layout_ui.cpp src/layout_view.cpp
   src/command_options.cpp
   src/settings.cpp
   src/gumball.cpp

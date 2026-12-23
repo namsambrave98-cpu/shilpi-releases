@@ -9,6 +9,7 @@
 #include "ai_screen.hpp"
 #include "icons3d.hpp"
 #include "layers_panel.hpp"
+#include "layout_view.hpp"
 
 #include <akriti/geometry.hpp>
 #include <akriti/history.hpp>
@@ -45,7 +46,7 @@ struct ToolTab {
 const std::vector<ToolTab>& modelTabs() {
   static const std::vector<ToolTab> t = {
       {"Standard",
-       {{"New"}, {"Open", "Import"}, {"Save", "SaveAs"}, {"Export"}, {"|"}, {"Cut"}, {"CopyToClipboard"}, {"Paste"},
+       {{"New"}, {"Open", "Import"}, {"Save", "SaveAs"}, {"Print"}, {"Export"}, {"|"}, {"Cut"}, {"CopyToClipboard"}, {"Paste"},
         {"Undo", "Redo"}, {"|"}, {"Pan"}, {"RotateView"}, {"Zoom Window", "Zoom Target"}, {"Zoom Extents", "Zoom All"},
         {"Zoom Selected"}, {"UndoView", "RedoView"}, {"4View", "MaxViewport"}, {"SetView Right", "SetView Perspective"},
         {"NamedView"}, {"CPlaneOrigin", "CPlane View"}, {"|"}, {"SelAll", "SelNone"}, {"Hide", "Show"}, {"Lock", "Unlock"},
@@ -71,7 +72,8 @@ const std::vector<ToolTab>& modelTabs() {
         {"SelGroup"}, {"SelDup"}, {"SelBoundary"}, {"SelChain"}, {"|"}, {"SelectionFilterToggle"}}},
       {"Viewport Layout",
        {{"4View"}, {"MaxViewport"}, {"NextViewport", "PrevViewport"}, {"LockViewport"}, {"SynchronizeViews"},
-        {"CopyCPlaneToAll"}, {"NamedView"}, {"|"}, {"Sheet"}, {"TitleBlock"}, {"ExportPDF"}}},
+        {"CopyCPlaneToAll"}, {"NamedView"}, {"|"}, {"Layout", "Layouts"}, {"Detail"}, {"DetailScale"}, {"DetailLock", "DetailUnlock"},
+        {"LayoutProperties"}, {"PreviousPage"}, {"NextPage"}, {"Print"}, {"|"}, {"Sheet"}, {"TitleBlock"}, {"ExportPDF"}}},
       {"Visibility",
        {{"Hide", "Show"}, {"Show"}, {"ShowSelected"}, {"HideSwap"}, {"Isolate", "Unisolate"}, {"|"}, {"Lock", "Unlock"},
         {"Unlock"}, {"UnlockSelected"}, {"LockSwap"}, {"IsolateLock", "UnisolateLock"}, {"|"}, {"Layer", "LayerStateManager"}, {"OneLayerOn", "OneLayerOff"}}},
@@ -103,8 +105,8 @@ const std::vector<ToolTab>& modelTabs() {
         {"|"}, {"ViewCaptureToFile"}}},
       {"Drafting",
        {{"Dim"}, {"DimAligned"}, {"DimAngle"}, {"DimRadius"}, {"DimDiameter"}, {"|"}, {"Text"}, {"Leader"}, {"SetText"},
-        {"Hatch"}, {"|"}, {"Make2D"}, {"Section"}, {"SectionZ"}, {"FlatProfile"}, {"ProjectToCPlane"}, {"|"}, {"Sheet"},
-        {"TitleBlock"}, {"ExportPDF"}}},
+        {"Hatch"}, {"|"}, {"Make2D"}, {"Section"}, {"SectionZ"}, {"FlatProfile"}, {"ProjectToCPlane"}, {"|"}, {"Layout"}, {"Detail"}, {"Print"},
+        {"Sheet"}, {"TitleBlock"}, {"ExportPDF"}}},
       {"Analyze",
        {{"Distance"}, {"Length"}, {"Angle"}, {"Radius", "Diameter"}, {"BoundingBox"}, {"Area"}, {"Volume"}, {"AreaCentroid"},
         {"VolumeCentroid"}, {"EvaluatePt"}, {"|"}, {"Curvature"}, {"CurvatureGraph", "CurvatureGraphOff"}, {"CrvDeviation"},
@@ -298,6 +300,8 @@ void App::menuBar() {
     if (ImGui::MenuItem("Export selected...", nullptr, false, !doc_.selection().empty())) exportDialog(true);
     if (ImGui::MenuItem("Export all...")) exportDialog(false);
     list({"Export IFC=ExportIFC", "Export PDF=ExportPDF", "-"});
+    if (ImGui::MenuItem("Print...", "Ctrl+P")) layoutsUi_->command("Print");
+    ImGui::Separator();
     menuCommand("Exit", "Exit");
     ImGui::EndMenu();
   }
@@ -407,10 +411,11 @@ void App::menuBar() {
   if (ImGui::BeginMenu("Dimension")) {
     list({"Linear dimension=Dim", "Aligned dimension=DimAligned", "Angle dimension=DimAngle", "Radial dimension=DimRadius",
           "Diameter dimension=DimDiameter", "Leader", "Text block=Text", "Edit text=SetText", "-", "Hatch", "-",
-          "Make 2-D drawing=Make2D", "Plan cut=SectionZ", "Flat profile=FlatProfile", "-", "New sheet=Sheet",
+          "Make 2-D drawing=Make2D", "Plan cut=SectionZ", "Flat profile=FlatProfile", "-", "New drawing sheet=Sheet",
           "Title block=TitleBlock"});
     ImGui::EndMenu();
   }
+  layoutsUi_->menu();
   if (ImGui::BeginMenu("Tools")) {
     if (ImGui::BeginMenu("Object snap")) {
       if (ImGui::MenuItem("Object snaps on", nullptr, &snaps_.osnap)) savePrefs();
@@ -706,9 +711,11 @@ void App::drawAxisIcon(const ViewPanel& v, ImDrawList* dl, ImVec2 corner) const 
 // a right click opens the view's menu.
 void App::viewportTitle(ViewPanel& v, int index, ImVec2 p0) {
   const float u = uiPx();
-  std::string title = render::viewName(v.cam.kind);
-  if (v.cam.kind == render::ViewKind::Perspective && v.cam.parallel) title = "Parallel";
-  if (v.locked) title += " (locked)";
+  std::string title = index < 4 ? render::viewName(v.cam.kind) : layoutsUi_->title(index);
+  v.titleSize = {0, 0};
+  if (title.empty()) return;  // a layout page has its tab only
+  if (index < 4 && v.cam.kind == render::ViewKind::Perspective && v.cam.parallel) title = "Parallel";
+  if (v.locked && index < 4) title += " (locked)";
   const bool dark = v.opt.background[0] < 0.5f, active = activeView_ == index;
   ImVec2 ts = ImGui::CalcTextSize(title.c_str());
   ImVec2 box{ts.x + 26 * u, ts.y + 6 * u};
@@ -726,7 +733,7 @@ void App::viewportTitle(ViewPanel& v, int index, ImVec2 p0) {
   dl->AddTriangleFilled(a, {a.x + 8 * u, a.y}, {a.x + 4 * u, a.y + 5 * u}, tc);
   if (hot && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) activeView_ = index;
   const bool arrow = ImGui::GetIO().MousePos.x > a.x - 3 * u;
-  if (hot && !arrow && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) maximized_ = maximized_ < 0 ? index : -1;
+  if (index < 4 && hot && !arrow && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) maximized_ = maximized_ < 0 ? index : -1;
   if (hot && (ImGui::IsMouseReleased(ImGuiMouseButton_Right) || (arrow && ImGui::IsMouseReleased(ImGuiMouseButton_Left)))) {
     activeView_ = index;
     ImGui::OpenPopup("viewmenu");
@@ -734,8 +741,10 @@ void App::viewportTitle(ViewPanel& v, int index, ImVec2 p0) {
   ImGui::SetNextWindowPos({p.x, p.y + box.y + 2 * u}, ImGuiCond_Appearing);
   if (!ImGui::BeginPopup("viewmenu")) return;
   auto& o = v.opt;
-  menuCommand(maximized_ < 0 ? "Maximize" : "Restore", "MaxViewport");
-  ImGui::Separator();
+  if (index < 4) {
+    menuCommand(maximized_ < 0 ? "Maximize" : "Restore", "MaxViewport");
+    ImGui::Separator();
+  }
   if (ImGui::BeginMenu("Zoom")) {
     for (auto* z : {"Window", "Extents", "Selected", "Target", "All"})
       menuCommand(z, (std::string("Zoom ") + z).c_str());
@@ -782,44 +791,8 @@ void App::viewportTitle(ViewPanel& v, int index, ImVec2 p0) {
   ImGui::EndPopup();
 }
 
-void App::viewportTabs(const ImVec2& pos, const ImVec2& size) {
-  const float u = uiPx();
-  ImGui::SetNextWindowPos(pos);
-  ImGui::SetNextWindowSize(size);
-  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {4 * u, 0});
-  ImGui::PushStyleVar(ImGuiStyleVar_WindowMinSize, {1, 1});
-  ImGui::Begin("##viewtabs", nullptr, kPane | ImGuiWindowFlags_NoScrollWithMouse);
-  ImDrawList* dl = ImGui::GetWindowDrawList();
-  auto tab = [&](const char* id, const std::string& text, bool on) {
-    ImVec2 ts = ImGui::CalcTextSize(text.c_str()), p = ImGui::GetCursorScreenPos(), b{ts.x + 18 * u, size.y - 2 * u};
-    ImGui::PushID(id);
-    bool hit = ImGui::InvisibleButton("t", b);
-    ImGui::PopID();
-    if (on || ImGui::IsItemHovered())
-      dl->AddRectFilled(p, {p.x + b.x, p.y + b.y}, themed(on ? ImGuiCol_TabSelected : ImGuiCol_TabHovered), 4 * u,
-                        ImDrawFlags_RoundCornersBottom);
-    if (on) dl->AddLine({p.x, p.y + 1}, {p.x + b.x, p.y + 1}, IM_COL32(217, 115, 26, 255), 2 * u);
-    dl->AddText({p.x + 9 * u, p.y + (b.y - ts.y) / 2}, themed(on ? ImGuiCol_Text : ImGuiCol_TextDisabled), text.c_str());
-    ImGui::SameLine(0, 2 * u);
-    return hit;
-  };
-  for (int i = 0; i < 4; ++i) {
-    if (tab(std::to_string(i).c_str(), render::viewName(views_[i].cam.kind), sheetPreview_ < 0 && activeView_ == i)) {
-      activeView_ = i;
-      sheetPreview_ = -1;
-      if (maximized_ >= 0) maximized_ = i;
-    }
-    if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) maximized_ = maximized_ < 0 ? i : -1;
-  }
-  // Sheets show after the views, as Rhino's layouts do.
-  auto sheetsNow = sheets::load(doc_);
-  for (int i = 0; i < int(sheetsNow.size()); ++i)
-    if (tab(("s" + std::to_string(i)).c_str(), sheetsNow[i].name, sheetPreview_ == i)) sheetPreview_ = i, sheetSel_ = i;
-  if (tab("+", "+", false)) startCommand("Sheet");
-  if (ImGui::IsItemHovered()) ImGui::SetTooltip("New sheet");
-  ImGui::End();
-  ImGui::PopStyleVar(2);
-}
+// The four views, then the layout pages, then the drawing sheets.
+void App::viewportTabs(const ImVec2& pos, const ImVec2& size) { layoutsUi_->tabs(pos, size); }
 
 // ---- panels on the right ----------------------------------------------------------------------------
 

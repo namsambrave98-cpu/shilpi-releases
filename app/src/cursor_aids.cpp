@@ -3,6 +3,7 @@
 // objects, live previews of what a command will move, sub-object picking, the clipboard and
 // nudging. The rules for where a point lands are in core (akriti/cursor.hpp).
 #include "app.hpp"
+#include "layout_view.hpp"
 
 #include <akriti/geometry.hpp>
 
@@ -56,6 +57,7 @@ void App::trackCursor(ViewPanel& v, double mx, double my, std::uint32_t pw, std:
   if (gumball_.active >= 0) s.skip = &doc_.selection();
   SnapResult os;
   if (s.osnap) os = snap(doc_, cache_, v.cam, mx, my, pw, ph, s);
+  if (s.osnap && !os.snapped && layoutsUi_->snapThrough(v, mx, my, pw, ph, os.kind, os.point)) os.snapped = true;
   std::optional<Vec3> held;
   if (os.snapped) held = os.point;
   // A point that belongs on an object (a hole's centre): the cursor rides on its surface

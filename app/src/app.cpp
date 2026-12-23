@@ -5,6 +5,7 @@
 
 #include "file_dialog.hpp"
 #include "layers_panel.hpp"
+#include "layout_view.hpp"
 
 #include <akriti/geometry.hpp>
 #include <akriti/materials.hpp>
@@ -83,6 +84,7 @@ App::App(render::Gpu& gpu, GLFWwindow* window)
     views_[i].vr = std::make_unique<render::ViewportRenderer>(gpu_, cache_);
   }
   layersUi_ = std::make_unique<LayersPanel>(doc_, [this](const std::string& m) { print(m); });
+  layoutsUi_ = std::make_unique<LayoutsUi>(*this);
   draft_ = std::make_unique<DraftUi>(gpu_, DraftUi::Host{[this] { setPersona(Persona::Model); }, [this] { setPersona(Persona::Bim); }, [this] { requestQuit(); }, [this] { quit_ = true; },
                                                          [this](const std::string& p) { setPersona(Persona::Model); openFile(p); }});
   loadPrefs();
@@ -496,6 +498,7 @@ void App::frame() {
   radialMenu();
   optionWindow();
   layersUi_->windows();
+  layoutsUi_->windows();
   savePrompt();
   if (showAbout_) aboutWindow();
   ai_->draw();
@@ -544,8 +547,8 @@ void App::propertiesPanel() {
   ObjectId id = *sel.begin();
   auto o = doc_.get(id);
   if (!o) return;
-  ImGui::Text("#%llu  %s", (unsigned long long)id, geomKindName(o->kind()));
-  ImGui::TextWrapped("%s", geom::describe(o->shape).c_str());
+  ImGui::Text("#%llu  %s", (unsigned long long)id, o->detail ? "detail" : geomKindName(o->kind()));
+  if (!o->detail) ImGui::TextWrapped("%s", geom::describe(o->shape).c_str());
   if (!o->groups.empty()) {
     std::string g;
     for (auto it = o->groups.rbegin(); it != o->groups.rend(); ++it) g += (g.empty() ? "" : " > ") + *it;
@@ -632,6 +635,7 @@ void App::propertiesPanel() {
       }
     }
   }
+  layoutsUi_->detailProperties(id);
   layersUi_->objectProperties();
   ImGui::SeparatorText("Size");
   auto b = geom::boundingBox(o->shape, true);
@@ -811,6 +815,7 @@ void App::viewportArea(const ImVec2& pos, const ImVec2& size) {
     sheetPreview(pos, size);
     if (sheetPreview_ >= 0) return;
   }
+  if (layoutsUi_->area(pos, size)) return;  // a layout page in place of the views
   if (maximized_ >= 0) {
     views_[maximized_].pos = pos;
     views_[maximized_].size = size;
@@ -840,7 +845,7 @@ std::vector<render::OverlayLine> App::previewLines(const ViewPanel& v) const {
   Vec3 cur = hoverSnap_.point;
   std::string cmd = session_.command() ? session_.command()->name : "";
   Plane cp = v.cam.cplane();
-  if ((cmd == "Rectangle" || cmd == "Box" || cmd == "Plane") && in->kind == InputKind::Point) {
+  if ((cmd == "Rectangle" || cmd == "Box" || cmd == "Plane" || cmd == "Detail") && in->kind == InputKind::Point) {
     Vec3 d = cur - *last;
     Vec3 a = *last, b = *last + cp.xAxis * d.dot(cp.xAxis), c = b + cp.yAxis * d.dot(cp.yAxis),
          e = *last + cp.yAxis * d.dot(cp.yAxis);
@@ -881,7 +886,8 @@ void App::viewport(ViewPanel& v, int index) {
   std::uint32_t pw = std::uint32_t(std::max(1.f, avail.x * scale)), ph = std::uint32_t(std::max(1.f, avail.y * scale));
   v.vr->resize(pw, ph);
   if (v.fitPending && avail.x > 4 && avail.y > 4) {
-    v.cam.zoomExtents(doc_.boundingBox(), double(pw) / ph);
+    if (index < 4) v.cam.zoomExtents(doc_.boundingBox(), double(pw) / ph);
+    else layoutsUi_->fit(v, double(pw) / ph);
     v.fitPending = false;
   }
   ImVec2 p0 = ImGui::GetCursorScreenPos();
@@ -894,14 +900,20 @@ void App::viewport(ViewPanel& v, int index) {
   bool hovered = ImGui::IsItemHovered() && !onTitle;
   double mx = (m.x - p0.x) * scale, my = (m.y - p0.y) * scale;
 
-  if (hovered || (objDrag_.armed && objDrag_.view == index) || (cpDrag_.active && cpDrag_.view == index) ||
+  const bool passive = layoutsUi_->passive(index);  // the page around the detail being worked in
+  if (hovered && index >= 4 && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) && !pointWanted() && !commandWantsObjects()) {
+    layoutsUi_->clickedTwice(index, m);
+    objDrag_ = ObjDrag{};
+    dragButton_ = -1;
+  }
+  if ((hovered && !passive) || (objDrag_.armed && objDrag_.view == index) || (cpDrag_.active && cpDrag_.view == index) ||
       (gumball_.active >= 0 && gumball_.view == index)) {
     trackCursor(v, mx, my, pw, ph);
     hoverView_ = index;
     hoverValid_ = hoverSeen_ = true;
   }
-  gumballUpdate(v, index, p0, scale, pw, ph, hovered);
-  pointsUpdate(v, index, p0, scale, pw, ph, hovered);
+  if (!passive) gumballUpdate(v, index, p0, scale, pw, ph, hovered);
+  if (!passive) pointsUpdate(v, index, p0, scale, pw, ph, hovered);
   const bool gumballBusy = gumball_.active >= 0 || (hovered && gumball_.hover >= 0) || cpDrag_.active || (hovered && cpHover_);
   if (hovered) {
     // Wheel zoom at the cursor.
@@ -913,7 +925,7 @@ void App::viewport(ViewPanel& v, int index) {
     }
     // Begin a drag or a click.
     for (int b = 0; b < 3; ++b)
-      if (ImGui::IsMouseClicked(b) && !(b == ImGuiMouseButton_Left && gumballBusy)) {
+      if (ImGui::IsMouseClicked(b) && !(b == ImGuiMouseButton_Left && (gumballBusy || passive))) {
         dragButton_ = b;
         dragStart_ = m;
         dragging_ = false;
@@ -925,7 +937,7 @@ void App::viewport(ViewPanel& v, int index) {
             !io.KeyShift && !io.KeyCtrl)
           armObjectDrag(v, index, mx, my, pw, ph);
       }
-    if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Middle) && persona_ == Persona::Model)
+    if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Middle) && persona_ == Persona::Model && index < 4)
       maximized_ = maximized_ < 0 ? index : -1;
   }
   if (activeView_ == index && dragButton_ >= 0) {
@@ -1080,22 +1092,27 @@ void App::viewport(ViewPanel& v, int index) {
   for (auto& l : directionOverlay(v)) overlay.push_back(l);
   v.opt.showHidden = showHiddenNow();
   applyPrintDisplay(v.opt);
+  layoutsUi_->prepare(v, index);
+  if (passive) overlay.clear();
   v.vr->render(doc_, v.cam, v.opt, overlay);
   ImDrawList* dl = ImGui::GetWindowDrawList();
+  layoutsUi_->underlay(v, index, dl, p0, avail);
   dl->AddImage(ImTextureRef(ImTextureID(v.vr->colorView())), p0, {p0.x + avail.x, p0.y + avail.y}, {0, 0},
                {v.vr->uvRight(), v.vr->uvBottom()});
 
   drawAnnotations(v, dl, p0, scale, pw, ph);
-  drawPreviewLabel(v, dl);
-  gumballDraw(v, index, dl, p0, scale, pw, ph);
-  if (gumball_.typedOpen && gumball_.view == index) gumballTypedInput();
-  pointsDraw(v, index, dl, p0, scale, pw, ph);
-  drawSubObjects(v, dl, p0, scale, pw, ph);
+  if (!passive) {
+    drawPreviewLabel(v, dl);
+    gumballDraw(v, index, dl, p0, scale, pw, ph);
+    if (gumball_.typedOpen && gumball_.view == index) gumballTypedInput();
+    pointsDraw(v, index, dl, p0, scale, pw, ph);
+    drawSubObjects(v, dl, p0, scale, pw, ph);
+  }
   // Axes in the corner, active frame, cursor, window-selection rectangle.
-  drawAxisIcon(v, dl, {p0.x, p0.y + avail.y});
-  if (activeView_ == index && maximized_ < 0)
+  if (index < 4) drawAxisIcon(v, dl, {p0.x, p0.y + avail.y});
+  if (activeView_ == index && maximized_ < 0 && index < 4)
     dl->AddRect(p0, {p0.x + avail.x, p0.y + avail.y}, IM_COL32(230, 120, 30, 200), 0.0f, 0, 2.0f);
-  drawCursor(v, index, dl, p0, avail, scale, pw, ph, hovered);
+  if (!passive) drawCursor(v, index, dl, p0, avail, scale, pw, ph, hovered);
   if (objDrag_.active && objDrag_.view == index) {
     char lab[64];
     std::snprintf(lab, sizeof lab, "%s%.6g mm", objDrag_.copy ? "copy, " : "", objDrag_.delta.length());
@@ -1165,7 +1182,7 @@ void App::drawAnnotations(ViewPanel& v, ImDrawList* dl, ImVec2 p0, float scale, 
   const auto& sel = doc_.selection();
   for (auto id : doc_.objectIds()) {
     auto o = doc_.get(id);
-    if (!o || !o->annotation || o->annotation->display.empty() || !doc_.isVisible(*o)) continue;
+    if (!o || !o->annotation || o->annotation->display.empty() || !doc_.isVisible(*o, v.opt.view)) continue;
     const Annotation& a = *o->annotation;
     Vec3 up = a.plane.normal().cross(a.textDir).normalized();
     ImVec2 b, r, u;
@@ -1179,7 +1196,7 @@ void App::drawAnnotations(ViewPanel& v, ImDrawList* dl, ImVec2 p0, float scale, 
     const char* txt = a.display.c_str();
     ImVec2 ts = font->CalcTextSizeA(size, FLT_MAX, 0.0f, txt);
     ImVec2 pos{b.x - ts.x * 0.5f, b.y - size * 0.82f};
-    Color c = sel.count(id) ? v.opt.selection : doc_.displayColor(*o);
+    Color c = sel.count(id) ? v.opt.selection : doc_.displayColor(*o, v.opt.view);
     int v0 = dl->VtxBuffer.Size;
     dl->AddText(font, size, pos, col(c), txt);
     for (int i = v0; i < dl->VtxBuffer.Size; ++i) dl->VtxBuffer[i].pos = rotateAbout(dl->VtxBuffer[i].pos, b, cs, sn);

@@ -3,6 +3,7 @@
 #include <akriti/drafting.hpp>
 #include <akriti/bim.hpp>
 #include <akriti/io.hpp>
+#include <akriti/layouts.hpp>
 #include <akriti/sheets.hpp>
 #include <akriti/tessellate.hpp>
 
@@ -189,6 +190,7 @@ void exportFile(const Document& doc, const std::string& path, const ExportOption
     return;
   }
   if (e == "pdf") {
+    if (!doc.state().layouts.empty()) return layouts::exportPdf(doc, {}, path);
     auto all = sheets::load(doc);
     return all.empty() ? sheets::exportPdfQuick(doc, path) : sheets::exportPdf(doc, all, path);
   }

@@ -19,7 +19,7 @@ add_executable(akriti_tests
   test_clipping.cpp
   test_history.cpp
   test_nurbs.cpp
-  test_layers.cpp
+  test_layers.cpp test_layouts.cpp
   test_transforms.cpp
   test_flows.cpp
   test_draft_geom.cpp

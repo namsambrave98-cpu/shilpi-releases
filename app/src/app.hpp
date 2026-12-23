@@ -103,6 +103,7 @@ struct SelectionFilter {
 class AiScreen;
 
 class LayersPanel;
+class LayoutsUi;
 // A key and the command it runs; "Ctrl+Shift+E", "Zoom Extents".
 struct Shortcut {
   std::string chord, command, about;
@@ -118,6 +119,7 @@ struct AppCommand {
 
 class App {
   friend class AiScreen;  // ai_screen.hpp: AI apps and the AI tab
+  friend class LayoutsUi;  // layout_view.cpp draws the page through the same views
 
  public:
   App(render::Gpu& gpu, GLFWwindow* window);
@@ -319,13 +321,14 @@ class App {
   Document doc_;
   render::SceneCache cache_;
   CommandSession session_;
-  std::array<ViewPanel, 4> views_;
+  std::array<ViewPanel, 6> views_;           // four of the model, then the layout page and the detail being worked in
   int activeView_ = 3;
   int maximized_ = -1;
   Persona persona_ = Persona::Model;
   std::unique_ptr<AiScreen> ai_;
   std::string* printTo_ = nullptr;           // set while an AI runs a view command: its messages go there
   std::unique_ptr<LayersPanel> layersUi_;    // layers_panel.hpp
+  std::unique_ptr<LayoutsUi> layoutsUi_;     // layout_view.hpp
   std::unique_ptr<DraftUi> draft_;           // the 2D drafting screen, draft/ui.hpp
   SnapSettings snaps_;
   SnapResult hoverSnap_;

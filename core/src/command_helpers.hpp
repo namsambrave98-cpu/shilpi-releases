@@ -3,6 +3,7 @@
 #include <akriti/commands.hpp>
 #include <akriti/drafting.hpp>
 #include <akriti/geometry.hpp>
+#include <akriti/layouts.hpp>
 #include <akriti/naming.hpp>
 
 #include "occt_util.hpp"
@@ -215,7 +216,22 @@ inline void replaceByPieces(CommandContext& c, ObjectId id, const std::vector<To
   }
 }
 
+// On a page, a dimension whose points all lie in one scaled detail reads in the model's lengths.
+inline double measureScaleAt(const Document& d, const Annotation& a) {
+  const ViewContext v = d.view();
+  if (!v.layout || v.detail || a.kind == "Text" || a.kind == "Leader" || a.kind == "Angle") return a.measureScale;
+  ObjectPtr in;
+  const std::size_t n = std::min<std::size_t>(a.points.size(), 2);   // the third point only places the line
+  for (std::size_t i = 0; i < n; ++i) {
+    auto at = layouts::detailAt(d, v.layout, a.points[i].x, a.points[i].y);
+    if (!at || (in && in != at)) return a.measureScale;
+    in = at;
+  }
+  return in && in->detail->isParallel() ? in->detail->scale : a.measureScale;
+}
+
 inline ObjectId addAnnotation(CommandContext& c, Annotation a) {
+  a.measureScale = measureScaleAt(c.doc(), a);
   Object o;
   o.shape = drafting::build(a);
   o.annotation = a;

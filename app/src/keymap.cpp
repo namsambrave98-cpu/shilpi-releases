@@ -4,6 +4,7 @@
 // are listed here with the options they offer on the command line.
 #include "app.hpp"
 #include "layers_panel.hpp"
+#include "layout_view.hpp"
 
 #include <akriti/geometry.hpp>
 
@@ -153,6 +154,13 @@ const std::vector<AppCommand>& App::appCommands() {
   const V views{"Top", "Front", "Right", "Perspective", "Bottom", "Back", "Left"};
   const V sides{"Left", "Right", "Up", "Down"};
   static const std::vector<AppCommand> list = {
+      {"Layout", "Make a new layout page", "", {}, ""},
+      {"Layouts", "The Layouts panel", "", {}, ""},
+      {"LayoutProperties", "Name, size and margins of the open layout", "", {}, ""},
+      {"ImportLayout", "Bring layouts in from another file", "", {}, ""},
+      {"NextPage", "Go to the next layout", "", {}, ""},
+      {"PreviousPage", "Go to the layout before", "", {}, ""},
+      {"Print", "Print layouts to a PDF", "", {}, ""},
       {"LayerStateManager", "Save and bring back sets of layer settings", "", {}, ""},
       {"PrintDisplay", "Show print colours and widths in the views", "Print display", {"On", "Off", "Toggle"}, "Toggle"},
       {"LinetypeDisplay", "Show dashed linetypes in the views", "", {}, ""},
@@ -358,8 +366,8 @@ void App::runShortcut(const std::string& command) {
 
 void App::handleKeys() {
   ImGuiIO& io = ImGui::GetIO();
-  // The Layers panel has the keys while it is in front: F2 renames there, Delete deletes layers.
-  if (layersUi_->takesKeys()) return;
+  // The Layers and Layouts panels have the keys while in front: F2 renames there, Delete deletes layers.
+  if (layersUi_->takesKeys() || layoutsUi_->takesKeys()) return;
   // Esc shuts an open menu or list before it means anything else.
   if (ImGui::IsKeyPressed(ImGuiKey_Escape, false) && ImGui::GetCurrentContext()->OpenPopupStack.Size > 0) {
     ImGui::ClosePopupToLevel(ImGui::GetCurrentContext()->OpenPopupStack.Size - 1, true);
@@ -446,7 +454,7 @@ void App::handleKeys() {
   // The command line takes the keys whenever nothing else needs them, as in Rhino. The keys go
   // by what has them at this moment, so nothing typed quickly after a click or Enter is lost.
   const bool popup = ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
-  if (!popup && !ImGui::IsAnyItemActive() && !gumball_.typedOpen && !layersUi_->inFront()) {
+  if (!popup && !ImGui::IsAnyItemActive() && !gumball_.typedOpen && !layersUi_->inFront() && !layoutsUi_->inFront()) {
     std::string typed;
     if (!io.KeyCtrl)
       for (ImWchar c : io.InputQueueCharacters) appendUtf8(typed, c);
