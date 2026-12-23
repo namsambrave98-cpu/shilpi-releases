@@ -271,6 +271,8 @@ class App {
   ObjDrag objDrag_;
   std::vector<ClipItem> clipboard_;
   Document::State clipFrom_;               // the document it was copied from: blocks and layers
+  std::optional<Vec3> pickPoint(const ViewPanel& v, const render::PickHit& hit, double mx, double my, double pw, double ph) const;
+  void sayPick(const ViewPanel& v, ObjectId ref, const render::PickHit& hit, double mx, double my, double pw, double ph);
   bool anyMesh_ = false;                    // is there a mesh in the model?
   std::vector<ObjectId> subSel_;           // picked faces and edges (Ctrl+Shift+click)
   double nudgeStep_[3] = {1, 0.1, 10};     // mm: alone, with Ctrl, with Shift

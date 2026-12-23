@@ -227,7 +227,7 @@ void registerBuiltinCommands(CommandRegistry& r) {
             replaceGeometry(c, c.object(0), res);
             c.created.push_back(c.object(0));
           }});
-  add(r, {"FilletEdge", {"Fillet", "FE"}, "Round edges of solids (all edges, or named edges)", "Solid tools",
+  add(r, {"FilletEdge", {"FE"}, "Round edges of solids (all edges, or named edges)", "Solid tools",
           Persona::Model, {objs("Solids to fillet", hasFaces), num("Radius", "1"), text("Edge names, or all", "all")},
           [](CommandContext& c) {
             std::vector<std::string> names;
@@ -242,7 +242,7 @@ void registerBuiltinCommands(CommandRegistry& r) {
               c.created.push_back(id);
             }
           }});
-  add(r, {"ChamferEdge", {"Chamfer"}, "Bevel every edge of solids", "Solid tools", Persona::Model,
+  add(r, {"ChamferEdge", {}, "Bevel every edge of solids", "Solid tools", Persona::Model,
           {objs("Solids to chamfer", hasFaces), num("Distance", "1")},
           [](CommandContext& c) {
             for (auto id : c.objects(0)) {
@@ -401,12 +401,6 @@ void registerBuiltinCommands(CommandRegistry& r) {
                                          ? drafting::splitCurve(cur->shape, tools)
                                          : srf::splitSurface(cur->shape, tools, c.cplane().normal()));
             }
-          }});
-  add(r, {"Extend", {"Ex"}, "Lengthen a curve's end in a straight line", "Drafting", draftAll,
-          {pt("Point near the end to extend"), num("Length to add")},
-          [](CommandContext& c) {
-            ObjectId id = nearestCurve(c.doc(), c.point(0));
-            replaceByPieces(c, id, {drafting::extendCurve(c.doc().get(id)->shape, c.point(0), c.number(1))});
           }});
   // ---------------------------------------------------------------- construction planes
   add(r, {"CPlane", {"CP0"}, "Set the active view's construction plane to a standard one", "View", Persona::All,
@@ -1415,6 +1409,7 @@ void registerBuiltinCommands(CommandRegistry& r) {
   registerHatchCommands(r);
   registerMake2DCommands(r);
   registerBlockCommands(r);
+  registerCurveCommands(r);
 }
 
 }  // namespace ak

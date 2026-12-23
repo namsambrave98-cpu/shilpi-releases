@@ -1055,12 +1055,15 @@ void App::viewport(ViewPanel& v, int index) {
                   else print(part == Part::Vertex ? "Click closer to a vertex of the mesh" : "Click closer to an edge of the mesh");
                   hit = render::PickHit{};
                 } else if (in && in->acceptEdges && hit.edge > 0 && (hasFaces || piece) && (!selFilter_.on || selFilter_.edges)) {
+                  sayPick(v, edgeRef(hit.id, hit.edge), hit, mx, my, pw, ph);
                   session_.feedObjects({edgeRef(hit.id, hit.edge)});
                   print("Picked edge " + std::to_string(hit.edge) + " of object " + std::to_string(hit.id));
                 } else if (in && in->acceptFaces && hit.face > 0 && hasFaces && (!selFilter_.on || selFilter_.faces)) {
+                  sayPick(v, faceRef(hit.id, hit.face), hit, mx, my, pw, ph);
                   session_.feedObjects({faceRef(hit.id, hit.face)});
                   print("Picked face " + std::to_string(hit.face) + " of object " + std::to_string(hit.id));
                 } else {
+                  sayPick(v, hit.id, hit, mx, my, pw, ph);
                   session_.feedObjects({hit.id});
                 }
                 if (hit) doc_.select(hit.id);

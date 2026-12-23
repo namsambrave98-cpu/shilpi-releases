@@ -143,6 +143,8 @@ class Answers {
   std::string opt(const std::string& name) const;
   bool on(const std::string& name) const { auto v = opt(name); return v == "Yes" || v == "On"; }
   double num(const std::string& name, double otherwise = 0) const;
+  // Where an object was clicked (or typed as #5@x,y,z), for commands that care which end or side.
+  std::optional<Vec3> picked(ObjectId id) const;
   const OptionValues& options() const { return options_; }
   const std::vector<std::string>& keys() const { return keys_; }  // of the answers so far, in order
 
@@ -267,6 +269,7 @@ std::vector<Object> explodedAnnotation(const Document& doc, const Object& o);  /
 void registerHatchCommands(CommandRegistry& reg);      // hatch_commands.cpp
 void registerMeshCommands(CommandRegistry& reg);       // mesh_commands.cpp
 void registerMeshEditCommands(CommandRegistry& reg);   // mesh_edit_commands.cpp
+void registerCurveCommands(CommandRegistry& reg);      // curve_commands.cpp
 void registerBlockCommands(CommandRegistry& reg);      // block_commands.cpp
 void registerMake2DCommands(CommandRegistry& reg);     // make2d_commands.cpp
 
@@ -286,6 +289,7 @@ class CommandSession {
   Status feedText(const std::string& text);
   Status feedPoint(const Vec3& p);
   Status feedObjects(const std::vector<ObjectId>& ids);
+  void pickedAt(ObjectId id, const Vec3& p);  // said before feedObjects: where the click met the object
   // Options at the current prompt. setOption takes a value; pressOption does what a click does
   // (flips Yes/No, moves a list on, runs an action). False when there is no such option here.
   std::vector<OptionSpec> options() const;               // with their present values

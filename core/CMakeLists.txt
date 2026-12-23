@@ -39,6 +39,8 @@ add_library(akriti_core
   src/modelling_commands.cpp
   src/blocks.cpp
   src/block_commands.cpp
+  src/curve_chain.cpp
+  src/curve_commands.cpp
   src/selection_commands.cpp
   src/everyday_commands.cpp
   src/cleanup_commands.cpp

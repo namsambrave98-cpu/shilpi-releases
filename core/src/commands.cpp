@@ -249,6 +249,20 @@ ObjectId Answers::object(const std::string& key) const {
   if (o.empty()) throw GeometryError("missing object");
   return o.front();
 }
+namespace {
+std::string pickKey(ObjectId id) { return "\x01pick" + std::to_string(id); }  // kept among the options, so history has it too
+}
+std::optional<Vec3> Answers::picked(ObjectId id) const {
+  auto it = options_.find(pickKey(id));
+  if (it == options_.end()) return std::nullopt;
+  Vec3 p;
+  return std::sscanf(it->second.c_str(), "%lf %lf %lf", &p.x, &p.y, &p.z) == 3 ? std::optional<Vec3>(p) : std::nullopt;
+}
+void CommandSession::pickedAt(ObjectId id, const Vec3& p) {
+  char b[128];
+  std::snprintf(b, sizeof b, "%.17g %.17g %.17g", p.x, p.y, p.z);
+  if (def_ && def_->next) options_[pickKey(id)] = b;
+}
 std::string Answers::opt(const std::string& name) const {
   auto it = options_.find(name);
   return it == options_.end() ? std::string() : it->second;
@@ -784,6 +798,11 @@ CommandSession::Status CommandSession::feedToken(const std::string& tok) {
       } else {
         std::string t = tok[0] == '#' ? tok.substr(1) : tok;
         double d;
+        std::optional<Vec3> where;
+        if (auto at = t.find('@'); at != std::string::npos) {
+          where = parsePoint(t.substr(at + 1), cplane, lastPoint_);
+          t = t.substr(0, at);
+        }
         auto dotE = lower(t).find(".e");
         auto dotF = lower(t).find(".f");
         auto dotV = lower(t).find(".v");
@@ -816,6 +835,7 @@ CommandSession::Status CommandSession::feedToken(const std::string& tok) {
           say("Select objects in a viewport, or type all, last or an object number like #3");
           return status_;
         }
+        if (where && !ids.empty()) pickedAt(ids.back(), *where);
       }
       return feedObjects(ids);
     }
@@ -1014,7 +1034,8 @@ CommandSession::Status CommandSession::execute() {
     if (!ctx.resultMessage.empty()) say(ctx.resultMessage);
     status_ = Status::Done;
     if (def_->next && !scripted_ && !replaying_)
-      for (auto& [k, v] : options_) rememberedOptions()[def_->name][k] = v;
+      for (auto& [k, v] : options_)
+        if (k[0] != '\x01') rememberedOptions()[def_->name][k] = v;
   } catch (const std::exception& e) {
     if (modifies) doc_.rollback();
     say(def_->name + ": " + e.what());

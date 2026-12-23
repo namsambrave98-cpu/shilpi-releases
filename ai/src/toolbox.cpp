@@ -624,10 +624,14 @@ json ToolBox::findCommands(const json& a) const {
   for (auto* d : all) {
     if (!group.empty() && lower(d->group) != group) continue;
     int score = words.empty() ? 1 : 0;
+    const bool whole = words.size() == 1;
+    std::string joined;
+    for (auto& w : words) joined += w;
+    if (!whole && !joined.empty() && lower(d->name) == joined) score += 100;
     std::string n = lower(d->name), h = lower(d->help), g = lower(d->group);
     for (auto& w : words) {
       std::string stem = w.size() > 4 && w.back() == 's' ? w.substr(0, w.size() - 1) : w;
-      if (n == w) score += 100;
+      if (n == w) score += whole ? 100 : 20;   // "fillet edge" means FilletEdge, not Fillet
       else if (std::any_of(d->aliases.begin(), d->aliases.end(), [&](auto& x) { return lower(x) == w; })) score += 60;
       else if (n.find(stem) != std::string::npos) score += 12;
       if (h.find(stem) != std::string::npos) score += 5;

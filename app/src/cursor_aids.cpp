@@ -564,6 +564,29 @@ void App::pasteFromClipboard() {
   print("Pasted " + std::to_string(made.size()) + " object" + (made.size() == 1 ? "" : "s") + " in place");
 }
 
+// Where on an object a click fell: on the face under the cursor, else the nearest place on its lines.
+std::optional<Vec3> App::pickPoint(const ViewPanel& v, const render::PickHit& hit, double mx, double my, double pw, double ph) const {
+  if (hit.face > 0 && !hit.edge)
+    if (auto p = hitObject(cache_, v.cam.rayAt(mx, my, pw, ph), hit.id)) return p;
+  auto it = cache_.entries().find(hit.id);
+  if (it == cache_.entries().end() || !it->second.mesh) return std::nullopt;
+  std::optional<Vec3> best;
+  double d = 1e300;
+  for (auto& l : it->second.mesh->edgePolylines)
+    for (std::size_t i = 1; i < l.size(); ++i) {
+      double ax, ay, bx, by;
+      if (!v.cam.project(l[i - 1], pw, ph, ax, ay) || !v.cam.project(l[i], pw, ph, bx, by)) continue;
+      const double dx = bx - ax, dy = by - ay, n = dx * dx + dy * dy;
+      const double t = n > 0 ? std::clamp(((mx - ax) * dx + (my - ay) * dy) / n, 0.0, 1.0) : 0;
+      const double q = std::hypot(ax + dx * t - mx, ay + dy * t - my);
+      if (q < d) d = q, best = l[i - 1] + (l[i] - l[i - 1]) * t;
+    }
+  return best;
+}
+void App::sayPick(const ViewPanel& v, ObjectId ref, const render::PickHit& hit, double mx, double my, double pw, double ph) {
+  if (auto p = pickPoint(v, hit, mx, my, pw, ph)) session_.pickedAt(ref, *p);
+}
+
 // ---- zoom window ------------------------------------------------------------------------------
 
 void App::zoomToRect(ViewPanel& v, double x0, double y0, double x1, double y1, std::uint32_t pw, std::uint32_t ph) {
