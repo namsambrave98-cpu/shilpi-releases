@@ -714,7 +714,7 @@ void registerBuiltinCommands(CommandRegistry& r) {
     add(r, {"InterpCrvOnSrf", {}, "A smooth curve through points, lying on a surface", "Surfaces", Persona::All,
             {srfIn("Surface", false), pts("Points on the surface", 2)},
             [](CommandContext& c) { c.addResult({srf::interpCrvOnSrf(c.shapes(0)[0], c.points(1)), {}}); }});
-    add(r, {"UnrollSrf", {"Unroll"}, "Lay flat, cylindrical or conical surfaces flat on the XY plane, beside them",
+    add(r, {"UnrollSrf", {"Unroll", "UnrollSrfUV"}, "Lay flat, cylindrical or conical surfaces flat on the XY plane, beside them",
             "Surfaces", Persona::All, {srfIn("Surfaces to unroll")},
             [](CommandContext& c) {
               int skipped = 0;
@@ -1386,6 +1386,7 @@ void registerBuiltinCommands(CommandRegistry& r) {
   registerLightCommands(r);
   registerAnimationCommands(r);
   registerSubDCommands(r);
+  registerMoreCommands(r);
   registerShapingCommands(r);
 }
 

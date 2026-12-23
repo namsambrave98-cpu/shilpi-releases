@@ -66,6 +66,16 @@ ImportReport import3dm(Document& doc, const std::string& path) {
   return importModel(doc, model);
 }
 
+ImportReport rescue3dm(Document& doc, const std::string& path) {
+  ONX_Model model;
+  ON_wString errs;
+  ON_TextLog log(errs);
+  const bool whole = model.Read(path.c_str(), &log);
+  ImportReport rep = importModel(doc, model);
+  if (!whole) rep.warnings.push_back("the file is damaged; this is what could be read");
+  return rep;
+}
+
 ImportReport import3dmBytes(Document& doc, const std::vector<std::uint8_t>& bytes) {
   ONX_Model model;
   ON_wString errs;
@@ -463,6 +473,7 @@ ImportReport import3dm(Document&, const std::string&) {
 void export3dm(const Document&, const std::string&, const ExportOptions&) {
   throw std::runtime_error("this build was made without .3dm support");
 }
+ImportReport rescue3dm(Document& d, const std::string& p) { return import3dm(d, p); }
 ImportReport import3dmBytes(Document&, const std::vector<std::uint8_t>&) {
   throw std::runtime_error("this build was made without .3dm support");
 }

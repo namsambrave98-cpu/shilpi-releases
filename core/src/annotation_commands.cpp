@@ -871,7 +871,7 @@ void registerAnnotationCommands(CommandRegistry& r) {
   // ---- SetText
   {
     CommandDef d;
-    d.name = "SetText", d.aliases = {"EditText", "TextEdit"}, d.group = "Drafting";
+    d.name = "SetText", d.aliases = {"EditText", "TextEdit", "RTextEdit", "RLeaderEdit"}, d.group = "Drafting";
     d.help = "Change the words of text, a dimension or a leader (<> is the measurement)";
     d.inputs = {obj1("Select the text, dimension or leader", isNote), text("New text")};
     d.next = [](const Answers& a) -> Next {
