@@ -1,6 +1,10 @@
 // The built-in command set. Names follow the habits of NURBS modellers people
 // already know (Box, ExtrudeCrv, BooleanDifference, FilletEdge ...) because
 // typed commands are muscle memory; the implementation is Akriti's own.
+#include <TopTools_ListOfShape.hxx>
+#include <TopTools_IndexedDataMapOfShapeListOfShape.hxx>
+#include <TopExp.hxx>
+#include <BRep_Tool.hxx>
 #include <TopoDS_Iterator.hxx>
 #include <akriti/commands.hpp>
 #include <akriti/mesh.hpp>
@@ -1166,23 +1170,44 @@ void registerBuiltinCommands(CommandRegistry& r) {
             if (t <= 0 || h <= 0) throw GeometryError("thickness and height must be positive");
             double z0 = bim::elevationOf(c.doc(), bim::currentLevel(c.doc()));
             Vec3 up = c.cplane().normal();
-            std::vector<NamedShape> parts;
-            for (std::size_t i = 1; i < p.size(); ++i) {
-              Vec3 a = p[i - 1] + up * z0, b = p[i] + up * z0;
-              Vec3 d = (b - a);
-              double len = d.length();
-              if (len < 1e-9) continue;
-              d = d / len;
-              // Lengthen inner joints by half the thickness so corners close.
-              double e0 = i > 1 ? t / 2 : 0, e1 = i + 1 < p.size() ? t / 2 : 0;
-              Plane pl;
-              pl.xAxis = d;
-              pl.yAxis = up.cross(d).normalized();
-              pl.origin = a - d * e0 - pl.yAxis * (t / 2);
-              parts.push_back(geom::boxOnPlane(pl, pl.origin, len + e0 + e1, t, h));
+            std::vector<Vec3> at;
+            for (auto& q : p)
+              if (at.empty() || (q + up * z0 - at.back()).length() > 1e-9) at.push_back(q + up * z0);
+            if (at.size() < 2) throw GeometryError("the wall needs two different points");
+            const bool closed = at.size() > 3 && (at.front() - at.back()).length() < 1e-6;
+            // Both faces of the wall are the line offset by half the thickness, so every corner is
+            // mitred whatever its angle, also where a closed run of walls meets itself.
+            NamedShape wall;
+            try {
+              Plane pl = c.cplane();
+              pl.origin = at[0];
+              const TopoDS_Shape line = geom::polyline(at, false).shape;
+              const TopoDS_Shape l = geom::offsetCurve(line, t / 2, pl).shape, m = geom::offsetCurve(line, -t / 2, pl).shape;
+              TopoDS_Shape plan;
+              if (closed) plan = geom::planarSurface({l, m}).shape;
+              else {
+                auto endsOf = [](const TopoDS_Shape& w) {
+                  TopTools_IndexedDataMapOfShapeListOfShape used;
+                  TopExp::MapShapesAndAncestors(w, TopAbs_VERTEX, TopAbs_EDGE, used);
+                  std::vector<Vec3> ends;
+                  for (int i = 1; i <= used.Extent(); ++i)
+                    if (used(i).Extent() == 1) {
+                      const gp_Pnt q = BRep_Tool::Pnt(TopoDS::Vertex(used.FindKey(i)));
+                      ends.push_back({q.X(), q.Y(), q.Z()});
+                    }
+                  if (ends.size() != 2) throw GeometryError("no ends");
+                  return ends;
+                };
+                const std::vector<Vec3> x = endsOf(l), y = endsOf(m);
+                const bool across = (x[0] - y[0]).length() > (x[0] - y[1]).length();
+                plan = geom::planarSurface({geom::joinCurves({l, geom::line(x[1], y[across ? 0 : 1]).shape, m,
+                                                              geom::line(y[across ? 1 : 0], x[0]).shape}, 1e-3).shape}).shape;
+              }
+              wall = geom::extrude({plan, {}}, up * h, true);
+              if (!geom::isValid(wall.shape) || geom::volume(wall.shape) <= 0) throw GeometryError("no wall");
+            } catch (const std::exception&) {
+              throw GeometryError("these points do not make a wall that thick; try fewer points or a thinner wall");
             }
-            if (parts.empty()) throw GeometryError("the wall needs two different points");
-            NamedShape wall = parts.size() == 1 ? parts[0] : geom::booleanUnion(parts);
             bimResult(c, wall, "IfcWall", "Wall");
           }});
   add(r, {"Slab", {"Floor"}, "Slab from a closed curve, going down from the current level", "BIM", Persona::All,

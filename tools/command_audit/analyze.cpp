@@ -61,6 +61,8 @@ void analyzeCases() {
 
   C("Wall", "", "Wall 0,0 1000,0 enter 230 3000", "n=1 kind=solid v=690000000");
   C("Wall", "", "Wall 0,0 1000,0 1000,1000 enter 100 1000", "n=1 kind=solid v=200000000");
+  C("Wall", "", "Wall 0,0 6000,0 6000,4000 0,4000 0,0 enter 230 3000", "n=1 kind=solid v=13800000000 faces=10");  // a closed room has no notch
+  C("Wall", "", "Wall 8000,0 12000,0 14000,3000 enter 230 3000", "n=1 v=5247830380 faces=10");              // mitred at any angle
   C("Slab", "Rectangle 0,0 1000,1000", "Slab $1 150", "kind=solid v=150000000");
   C("Column", "", "Column 0,0 300 300 3000", "kind=solid v=270000000");
   C("AddLevel", "", "AddLevel First 3000", "");
