@@ -324,8 +324,13 @@ void App::submitInput() {
   if (session_.status() != CommandSession::Status::Collecting) {
     auto args = splitArgs(line);
     if (!args.empty() && !CommandRegistry::instance().find(args[0]) && !findAppCommand(args[0])) {
+      // Only a name that begins with what was typed is run unasked: one that merely holds it
+      // somewhere inside ("All" in Wall) is offered in the list, not run.
       auto c = completeCommand(args[0]);
-      if (!c.empty()) line = c.front() + line.substr(args[0].size());
+      auto begins = [&](const std::string& name) {
+        return name.size() >= args[0].size() && std::equal(args[0].begin(), args[0].end(), name.begin(), [](unsigned char x, unsigned char y) { return std::tolower(x) == std::tolower(y); });
+      };
+      if (!c.empty() && (begins(c.front()) || aliasFor(args[0]))) line = c.front() + line.substr(args[0].size());
     }
   } else {
     if (typedConstraint(line)) return;

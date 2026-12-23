@@ -776,6 +776,11 @@ CommandSession::Status CommandSession::feedToken(const std::string& tok) {
     }
     case InputKind::Objects: {
       bool objectToken = tok[0] == '#' || lt == "all" || lt == "last" || lt == "selected" || lt == "sel";
+      if (double v; !in->numberOption.empty() && repeatObjects_.empty() && tok[0] != '#' && parseDouble(tok, v)) {
+        if (v <= 0) say(in->numberOption + " must be more than zero");
+        else setOption(in->numberOption, tok), say(in->numberOption + " is " + tok + ". Now pick the edges, then Enter.");
+        return status_;
+      }
       if (!objectToken && (int)repeatObjects_.size() >= std::max(1, in->minCount)) {
         // The object list is finished; this token belongs to the next input.
         enter();

@@ -34,6 +34,9 @@ void solidCases() {
   C("FilletEdge", B, "FilletEdge $1 enter 1 all", "kind=solid v=975.587 faces=26");
   C("FilletEdge", B, "FilletEdge $1.e(0,0,5) enter 2 all", "kind=solid v=991.416 faces=7");
   C("ChamferEdge", B, "ChamferEdge $1 enter 1 all", "kind=solid v=946 faces=26");
+  // Rhino's order: the number first, then the edges.
+  C("FilletEdge", B, "FilletEdge 2 $1.e(0,0,5) enter", "kind=solid v=991.416 faces=7");
+  C("ChamferEdge", B, "ChamferEdge 2 $1.e(0,0,5) enter", "kind=solid v=980 faces=7");
   C("ChamferEdge", B, "ChamferEdge $1.e(0,0,5) enter 2 all", "kind=solid v=980 faces=7");
   C("BlendEdge", B, "BlendEdge $1.e(0,0,5) enter 2", "kind=solid faces=7");
   C("Shell", B, "Shell $1.f(5,5,10) enter 1", "kind=solid v=424 faces=11");

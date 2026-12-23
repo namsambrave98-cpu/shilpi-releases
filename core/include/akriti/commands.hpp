@@ -58,6 +58,7 @@ struct InputSpec {
   bool orWhole = false;                  // Objects: with meshPart, a whole object typed or selected stands for all its parts
   bool fresh = false;                    // Objects: always asked for; what is selected already is not taken (edges to round)
   bool anyState = false;                 // Objects: hidden and locked objects may be picked too (ShowSelected, UnlockSelected)
+  std::string numberOption;              // Objects: a plain number typed before anything is picked sets this option (Rhino's NextRadius)
   // Number: what clicking gives. Distance from the last point; or, with two clicks, the angle
   // between two directions from the last point (Rotate) or the ratio of two distances (Scale).
   enum class Measure { Distance, Angle, Ratio } measure = Measure::Distance;

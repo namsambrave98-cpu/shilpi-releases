@@ -384,13 +384,24 @@ void registerSolidEditCommands(CommandRegistry& r) {
     d.name = name, d.aliases = std::move(aliases), d.group = "Solid tools", d.help = help, d.persona = Persona::Model;
     d.inputs = {edgesInput(chamfer ? "Edges to bevel, or whole solids" : "Edges to round, or whole solids"), num(chamfer ? "Distance" : "Radius", "1"), text("Edge names, or all", "all")};
     d.next = [chamfer](const Answers& a) -> Next {
-      const std::vector<Opt> o{chamfer ? Opt::number("OtherDistance", "0", false) : Opt::number("EndRadius", "0", false), Opt::text("Names", "all", false)};
-      if (!a.has("edges")) return keyed(edgesInput(chamfer ? "Edges to bevel, or whole solids" : "Edges to round, or whole solids"), "edges", o);
-      if (!a.has("size"))
+      const std::string next = chamfer ? "NextDistance" : "NextRadius";
+      std::vector<Opt> o{chamfer ? Opt::number("OtherDistance", "0", false) : Opt::number("EndRadius", "0", false), Opt::text("Names", "all", false)};
+      if (!a.has("edges")) {
+        // As in Rhino, a number typed here is the size to use.
+        o.insert(o.begin(), Opt::text(next, "ask", false));
+        InputSpec s = keyed(edgesInput(chamfer ? "Edges to bevel, or whole solids (a number sets the distance)" : "Edges to round, or whole solids (a number sets the radius)"), "edges", o);
+        s.numberOption = next;
+        return s;
+      }
+      const std::string set = a.opt(next);
+      if (!a.has("size") && (set.empty() || set == "ask"))
         return keyed(num(chamfer ? "Distance" : "Radius", "1"), "size", o);
       return std::nullopt;
     };
-    auto make = [chamfer](const Answers& a, CommandContext& c) {
+    auto sizeOf = [chamfer](const Answers& a) {
+      return a.isNumber("size") ? a.number("size") : a.num(chamfer ? "NextDistance" : "NextRadius", 1);
+    };
+    auto make = [chamfer, sizeOf](const Answers& a, CommandContext& c) {
       std::vector<std::pair<ObjectId, NamedShape>> out;
       std::vector<std::string> names;
       if (a.opt("Names") != "all") {
@@ -407,12 +418,12 @@ void registerSolidEditCommands(CommandRegistry& r) {
           if (e.IsNull()) throw GeometryError("edge " + n + " no longer exists");
           es.push_back(TopoDS::Edge(e));
         }
-        out.push_back({id, bevelled(s, es, a.number("size"), a.num(chamfer ? "OtherDistance" : "EndRadius", 0), chamfer)});
+        out.push_back({id, bevelled(s, es, sizeOf(a), a.num(chamfer ? "OtherDistance" : "EndRadius", 0), chamfer)});
       }
       return out;
     };
-    d.preview = [make](CommandContext& c, CommandPreview& out) {
-      if (!c.a().has("size")) return;
+    d.preview = [make, chamfer](CommandContext& c, CommandPreview& out) {
+      if (!c.a().has("size") && c.a().opt(chamfer ? "NextDistance" : "NextRadius") == "ask") return;
       for (auto& [id, s] : make(c.a(), c)) out.shapes.push_back(s.shape);
     };
     d.run = [make](CommandContext& c) {

@@ -186,7 +186,7 @@ void registerSelectionCommands(CommandRegistry& r) {
     return !o.annotation && (o.kind() == GeomKind::PolySurface || (o.kind() == GeomKind::Solid && faceCount(o.shape) > 1));
   });
   addSel(r, "SelClosedPolysrf", "Select all closed polysurfaces (solids)",
-         [](const Document&, const Object& o) { return !o.annotation && o.kind() == GeomKind::Solid && faceCount(o.shape) > 1; });
+         [](const Document&, const Object& o) { return !o.annotation && o.kind() == GeomKind::Solid; });
   addSel(r, "SelOpenPolysrf", "Select all open polysurfaces", [](const Document&, const Object& o) {
     return !o.annotation && o.kind() == GeomKind::PolySurface && nakedEdges(o.shape) > 0;
   });

@@ -13,7 +13,7 @@ void selectCases() {
   C("SelAnnotation", S, "SelAnnotation", "sel=$7,$8");
   C("SelSrf", S, "SelSrf", "sel=$2");
   C("SelPolysrf", S, "SelPolysrf", "sel=$1");
-  C("SelClosedPolysrf", S, "SelClosedPolysrf", "sel=$1");
+  C("SelClosedPolysrf", S, "SelClosedPolysrf", "sel=$1,$10");  // every closed solid, a sphere too
   C("SelClosedSrf", S, "SelClosedSrf", "sel=$10");
   C("SelOpenSrf", S, "SelOpenSrf", "sel=$2");
   C("SelClosedCrv", S, "SelClosedCrv", "sel=$4");
