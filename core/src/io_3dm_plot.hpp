@@ -23,6 +23,7 @@ class Reader {
   // Layer, colours, linetype, widths, section style, and the page it is on.
   void attributes(const ON_3dmObjectAttributes& a, Object& o) const;
   void added(const ON_3dmObjectAttributes* a, ObjectId id);
+  std::string hatchName(int index) const;  // of a pattern in the file
   // What needs every object to be there: per-detail settings.
   void finish();
 
@@ -41,6 +42,7 @@ class Writer {
   std::vector<ObjectPtr> pageObjects() const;
   // Geometry for details and clipping planes; null for everything else.
   ON_Object* geometry(const Object& o) const;
+  int hatchIndex(const std::string& name) const;  // of a pattern in the file, adding it when needed
   void attributes(const Object& o, ON_3dmObjectAttributes& a) const;
 
  private:

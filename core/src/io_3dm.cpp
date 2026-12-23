@@ -12,6 +12,7 @@
 
 #if AKRITI_HAVE_3DM
 
+#include "io_3dm_notes.hpp"
 #include "io_3dm_plot.hpp"
 #include "opennurbs_public.h"
 
@@ -73,6 +74,7 @@ static ImportReport importModel(Document& doc, const ONX_Model& model) {
   Transaction tx(doc, "Import 3dm");
   plot3dm::Reader plot(model, doc, scale);  // layers, linetypes, section styles and pages
   rep.layers = plot.layers();
+  notes3dm::Reader notes(model, doc, scale, [&](int i) { return plot.hatchName(i); });  // text, dimensions, hatches
 
   std::map<int, std::string> groupNames;
   {
@@ -105,17 +107,27 @@ static ImportReport importModel(Document& doc, const ONX_Model& model) {
       rep.objects++;
       continue;
     }
-    const TopoDS_Shape& shape = cv.shape;
-    const int problems = cv.notes;
-    if (!cv.error.empty()) rep.warnings.push_back("object skipped: " + cv.error);
-    if (shape.IsNull()) {
+    Object o;
+    bool note = false;
+    try {
+      note = notes.object(*g, a, plot.scaleOf(a), o);
+    } catch (const std::exception& e) {
+      rep.warnings.push_back(std::string("object skipped: ") + e.what());
+      rep.skipped++;
+      continue;
+    }
+    const TopoDS_Shape& shape = note ? o.shape : cv.shape;
+    const int problems = note ? 0 : cv.notes;
+    if (!note && !cv.error.empty()) rep.warnings.push_back("object skipped: " + cv.error);
+    if (shape.IsNull() && !note) {
       rep.skipped++;
       continue;
     }
     if (problems) rep.warnings.push_back(std::to_string(problems) + " damaged part(s) in one object as saved in the file; Check shows it");
-    Object o;
-    o.shape = shape;
-    o.names = nameFresh(shape, nextTag("3dm"));
+    if (!note) {
+      o.shape = shape;
+      o.names = nameFresh(shape, nextTag("3dm"));
+    }
     if (a) {
       o.name = utf8(a->m_name);
       plot.attributes(*a, o);
@@ -123,7 +135,8 @@ static ImportReport importModel(Document& doc, const ONX_Model& model) {
         o.color = Color{(std::uint8_t)a->m_color.Red(), (std::uint8_t)a->m_color.Green(), (std::uint8_t)a->m_color.Blue(), 255};
       ON_ClassArray<ON_UserString> us;
       a->GetUserStrings(us);
-      for (int i = 0; i < us.Count(); ++i) o.userText[utf8(us[i].m_key)] = utf8(us[i].m_string_value);
+      for (int i = 0; i < us.Count(); ++i)
+        if (utf8(us[i].m_key) != "Akriti") o.userText[utf8(us[i].m_key)] = utf8(us[i].m_string_value);
       ON_SimpleArray<int> gl;
       a->GetGroupList(gl);
       for (int i = 0; i < gl.Count(); ++i)
@@ -131,11 +144,21 @@ static ImportReport importModel(Document& doc, const ONX_Model& model) {
       if (a->Mode() == ON::hidden_object) o.hidden = 1;
       else if (a->Mode() == ON::locked_object) o.locked = 1;
     }
-    plot.added(a, doc.add(std::move(o)));
+    if (a && a->m_object_decoration != ON::no_object_decoration && !note) {
+      CurveArrows arrows;
+      if (a->m_object_decoration & ON::start_arrowhead) arrows.start = "Triangle";
+      if (a->m_object_decoration & ON::end_arrowhead) arrows.end = "Triangle";
+      if (!o.drafting) o.drafting.emplace();
+      o.drafting->arrows = arrows;
+    }
+    const ObjectId added = doc.add(std::move(o));
+    plot.added(a, added);
+    notes.added(a, added);
     rep.objects++;
   }
   plot.finish();
-  if (rep.skipped) rep.warnings.push_back(std::to_string(rep.skipped) + " object(s) of types Akriti does not read yet (meshes, SubD, annotations) were skipped");
+  notes.finish();
+  if (rep.skipped) rep.warnings.push_back(std::to_string(rep.skipped) + " object(s) of types Akriti does not read yet (meshes, SubD, blocks) were skipped");
   return rep;
 }
 
@@ -165,6 +188,7 @@ static void fillModel(ONX_Model& model, const Document& doc, const ExportOptions
   model.m_properties.m_Application.m_application_details = L"Open-source CAD (OpenCASCADE + openNURBS)";
 
   const plot3dm::Writer plot(model, doc, !opt.selectedOnly);  // layers, linetypes, section styles and pages
+  notes3dm::Writer notes(model, doc, [&](const std::string& h) { return plot.hatchIndex(h); });  // text, dimensions, hatches
 
   std::map<std::string, int> groupIndex;
   for (auto& [id, o] : doc.state().objects)
@@ -181,7 +205,10 @@ static void fillModel(ONX_Model& model, const Document& doc, const ExportOptions
   auto objects = exportObjects(doc, opt);
   for (auto& o : plot.pageObjects()) objects.push_back(o);
   for (auto& o : objects) {
+    auto* attr = new ON_3dmObjectAttributes();
+    std::vector<ON_Object*> more;         // a table is several objects
     ON_Object* geom = plot.geometry(*o);  // details and clipping planes
+    if (!geom) geom = notes.geometry(*o, *attr, more);
     if (!geom) switch (o->kind()) {
       case GeomKind::Point: {
         TopExp_Explorer e(o->shape, TopAbs_VERTEX);
@@ -213,8 +240,11 @@ static void fillModel(ONX_Model& model, const Document& doc, const ExportOptions
       default:
         break;
     }
-    if (!geom) continue;
-    auto* attr = new ON_3dmObjectAttributes();
+    if (!geom) {
+      delete attr;
+      continue;
+    }
+    attr->m_uuid = notes.uuid(o->id);
     attr->m_layer_index = plot.layerIndex(o->layer);
     attr->m_name = wide(o->name);
     if (o->color) {
@@ -232,6 +262,11 @@ static void fillModel(ONX_Model& model, const Document& doc, const ExportOptions
       if (!o->bim->material.empty()) attr->SetUserString(L"Material", wide(o->bim->material).Array());
     }
     plot.attributes(*o, *attr);
+    for (auto* g : more) {
+      auto* part = new ON_3dmObjectAttributes(*attr);
+      part->m_uuid = ON_nil_uuid;
+      model.AddManagedModelGeometryComponent(g, part);
+    }
     model.AddManagedModelGeometryComponent(geom, attr);
     ++written;
   }

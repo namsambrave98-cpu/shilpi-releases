@@ -25,6 +25,7 @@ json annotation(const Annotation& a) {
   for (auto& p : a.points) pts.push_back(v3(p));
   json j = {{"kind", a.kind}, {"points", pts}, {"text", a.text}, {"height", a.height}, {"plane", plane(a.plane)}, {"style", a.style}};
   if (!a.overrides.empty()) j["set"] = a.overrides;
+  if (a.measureScale != 1) j["measureScale"] = a.measureScale;
   if (a.textAt) j["textAt"] = v3(*a.textAt);
   if (!a.refs.empty()) j["refs"] = a.refs, j["value"] = a.value;
   return j;
@@ -39,6 +40,7 @@ Annotation annotation(const json& j) {
   if (j.contains("textAt")) a.textAt = v3(j["textAt"]);
   a.refs = j.value("refs", std::vector<ObjectId>{});
   a.value = j.value("value", 0.0);
+  a.measureScale = j.value("measureScale", 1.0);
   a.style = j.value("style", "Default");
   a.overrides = j.value("set", std::map<std::string, std::string>{});
   if (!j.contains("style")) {

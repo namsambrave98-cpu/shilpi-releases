@@ -200,9 +200,7 @@ std::vector<Annotation> linearNotes(const Answers& a, const std::string& kind) {
     t *= kPi / 180;
     along = pl.xAxis * std::cos(t) + pl.yAxis * std::sin(t);
   } else if (kind == "Linear") {
-    Vec3 off = loc - (p1 + p2) * 0.5;
-    bool level = dir == "Horizontal" || (dir != "Vertical" && std::abs(off.dot(pl.yAxis)) >= std::abs(off.dot(pl.xAxis)));
-    along = level ? pl.xAxis : pl.yAxis;
+    along = dir == "Horizontal" ? pl.xAxis : dir == "Vertical" ? pl.yAxis : drafting::linearAxis(pl, p1, p2, loc);
     if (dir == "Horizontal" || dir == "Vertical" || a.has("more")) k = "Rotated";
   } else {
     along = xf::alongPlane(pl, p2 - p1).normalized();

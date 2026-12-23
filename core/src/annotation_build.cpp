@@ -564,15 +564,27 @@ int pieces(const TopoDS_Shape& curve) {
 }
 bool isDimension(const Annotation& a) { return a.kind != "Text" && a.kind != "Dot" && a.kind != "Leader" && a.kind != "Table"; }
 
+// A linear dimension runs level when its line is placed over or under the points, upright when
+// beside them; between two points on a level or upright line there is only one way.
+Vec3 linearAxis(const Plane& pl, const Vec3& p, const Vec3& q, const Vec3& at) {
+  auto uv = [&](const Vec3& v) { return std::pair{(v - p).dot(pl.xAxis), (v - p).dot(pl.yAxis)}; };
+  auto [u, v] = uv(q);
+  auto [x, y] = uv(at);
+  const double eps = 1e-6 * (std::abs(u) + std::abs(v));
+  if (std::abs(u) <= eps) return pl.yAxis;
+  if (std::abs(v) <= eps) return pl.xAxis;
+  const bool besideX = x < std::min(0.0, u) || x > std::max(0.0, u), besideY = y < std::min(0.0, v) || y > std::max(0.0, v);
+  if (besideX != besideY) return besideY ? pl.xAxis : pl.yAxis;
+  return std::abs(y - v / 2) >= std::abs(x - u / 2) ? pl.xAxis : pl.yAxis;
+}
+
 double measure(const Annotation& a) {
   const auto& p = a.points;
   const Plane& pl = a.plane;
   if ((a.kind == "Linear" || a.kind == "Aligned") && p.size() >= 3) {
     Vec3 d = inPlane(pl, p[1] - p[0]);
     if (a.kind == "Aligned") return d.length() * a.measureScale;
-    Vec3 mid = (p[0] + p[1]) * 0.5, off = inPlane(pl, p[2] - mid);
-    bool horizontal = std::abs(off.dot(pl.yAxis)) >= std::abs(off.dot(pl.xAxis));
-    return std::abs(d.dot(horizontal ? pl.xAxis : pl.yAxis)) * a.measureScale;
+    return std::abs(d.dot(linearAxis(pl, p[0], p[1], p[2]))) * a.measureScale;
   }
   if ((a.kind == "Rotated" || a.kind == "Ordinate") && p.size() >= 4) {
     Vec3 d = inPlane(pl, p[3] - p[0]).normalized();
@@ -673,8 +685,7 @@ TopoDS_Shape build(Annotation& a) {
       dirA = inPlane(pl, p[1] - p[0]).normalized();
       if (dirA.length() < 0.5) throw GeometryError("the two points are the same");
     } else {
-      Vec3 mid = (p[0] + p[1]) * 0.5, off = p[2] - mid;
-      dirA = std::abs(off.dot(pl.yAxis)) >= std::abs(off.dot(pl.xAxis)) ? pl.xAxis : pl.yAxis;
+      dirA = linearAxis(pl, p[0], p[1], p[2]);
     }
     Vec3 dirB = n.cross(dirA).normalized();
     double lineAt = (p[2] - p[0]).dot(dirB);

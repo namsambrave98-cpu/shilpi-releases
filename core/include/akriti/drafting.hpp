@@ -47,6 +47,8 @@ TopoDS_Shape extendCurve(const TopoDS_Shape& curve, const Vec3& pick, double len
 // Fills in everything below "Filled in by" and returns the lines. annotation::resolve first
 // takes the style and the measured objects from the document.
 TopoDS_Shape build(Annotation& a);
+// The way a Linear dimension from p to q measures when its line goes through `at`.
+Vec3 linearAxis(const Plane& pl, const Vec3& p, const Vec3& q, const Vec3& at);
 // The measured value for a dimension (mm, mm2, mm3 or degrees); 0 for text and leaders.
 double measure(const Annotation& a);
 // The measurement as it is written: "600", "4'-1 1/4\"", "R250", "\u00D8500", "45\u00B0".

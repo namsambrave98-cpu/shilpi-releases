@@ -59,6 +59,7 @@ add_library(akriti_core
   src/on_convert_in.cpp
   src/on_convert_out.cpp
   src/io_3dm_plot.cpp
+  src/io_3dm_notes.cpp
   src/version.cpp
   src/graph.cpp
   src/builtin_nodes.cpp
@@ -124,7 +125,7 @@ set_target_properties(akriti_core PROPERTIES WINDOWS_EXPORT_ALL_SYMBOLS ON)
 # 7.x still needs; Akriti keeps using them so it builds against both.
 if(NOT MSVC)
   target_compile_options(akriti_core PRIVATE -Wno-deprecated-declarations)
-  set_source_files_properties(src/io_3dm.cpp src/io_3dm_plot.cpp src/on_convert_in.cpp src/on_convert_out.cpp PROPERTIES COMPILE_OPTIONS "-Wno-unknown-pragmas")
+  set_source_files_properties(src/io_3dm.cpp src/io_3dm_plot.cpp src/io_3dm_notes.cpp src/on_convert_in.cpp src/on_convert_out.cpp PROPERTIES COMPILE_OPTIONS "-Wno-unknown-pragmas")
 else()
   target_compile_options(akriti_core PRIVATE /wd4996)
 endif()
