@@ -539,6 +539,34 @@ TEST_CASE("AI: the tools cost little to carry and hold up") {
     }
 }
 
+TEST_CASE("AI: every 2D and 3D command can be called, and ends") {
+  Window h;
+  ToolBox t(h);
+  run(t, "cad.Box([0,0,0],[100,60],20); cad.Line([0,0,0],[50,80,0]); draft.CIRCLE([200,0],30); draft.PLINE([0,0],[100,0],[100,50],'C'); draft.TEXT([0,90],5,0,'word')");
+  const auto objects = h.doc().objectCount();
+  const auto drawn = h.drawing()->order().size();
+  std::vector<std::string> calls;
+  for (auto* c : CommandRegistry::instance().all()) calls.push_back("cad[" + json(c->name).dump() + "]");
+  const std::size_t three = calls.size();
+  for (auto& c : draft::Commands::instance().all()) calls.push_back("draft[" + json(c.name).dump() + "]");
+  int worked = 0;
+  for (std::size_t i = 0; i < calls.size(); ++i)
+    for (auto* args : {"()", "(objects(),[0,0,0],[30,10,0],5)", "([0,0],[40,0],[40,30],7)", "(draft.objects(),[0,0],[10,5])", "('#1',2)"}) {
+      const std::string c = calls[i] + args;
+      CAPTURE(c);
+      // Thrown away at the end, so that each call meets the same model.
+      const auto why = failure([&] { run(t, c + "; throw new Error('worked')"); });
+      if (why.find("worked") != std::string::npos) ++worked;
+      CHECK(why != "");
+      REQUIRE(h.doc().objectCount() == objects);
+      REQUIRE(h.drawing()->order().size() == drawn);
+      REQUIRE_FALSE(h.doc().inTransaction());
+      REQUIRE_FALSE(h.drafting()->busy());
+    }
+  MESSAGE(three << " 3D and " << calls.size() - three << " 2D commands called, " << worked << " calls went through");
+  CHECK(worked > 600);
+}
+
 TEST_CASE("AI: permissions") {
   Gate g;
   CHECK(g.connect(claude, false, 0) == Gate::Answer::Waiting);
