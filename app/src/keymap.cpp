@@ -4,6 +4,7 @@
 // are listed here with the options they offer on the command line.
 #include "app.hpp"
 #include "layers_panel.hpp"
+#include "layout_view.hpp"
 
 #include <akriti/geometry.hpp>
 
@@ -153,6 +154,14 @@ const std::vector<AppCommand>& App::appCommands() {
   const V views{"Top", "Front", "Right", "Perspective", "Bottom", "Back", "Left"};
   const V sides{"Left", "Right", "Up", "Down"};
   static const std::vector<AppCommand> list = {
+      {"AnnotationStyles", "How dimensions and text look: fonts, arrows, units", "", {}, ""},
+      {"Layout", "Make a new layout page", "", {}, ""},
+      {"Layouts", "The Layouts panel", "", {}, ""},
+      {"LayoutProperties", "Name, size and margins of the open layout", "", {}, ""},
+      {"ImportLayout", "Bring layouts in from another file", "", {}, ""},
+      {"NextPage", "Go to the next layout", "", {}, ""},
+      {"PreviousPage", "Go to the layout before", "", {}, ""},
+      {"Print", "Print layouts to a PDF", "", {}, ""},
       {"LayerStateManager", "Save and bring back sets of layer settings", "", {}, ""},
       {"PrintDisplay", "Show print colours and widths in the views", "Print display", {"On", "Off", "Toggle"}, "Toggle"},
       {"LinetypeDisplay", "Show dashed linetypes in the views", "", {}, ""},
@@ -285,7 +294,7 @@ bool App::windowCommand(const std::string& line, bool ask) {
       focusInput_ = true;
       return true;
     }
-  return layoutCommand(line) || pointsCommand(line) || displayModeCommand(line) || viewCommand(line);
+  return notesCommand(line) || layoutCommand(line) || pointsCommand(line) || displayModeCommand(line) || viewCommand(line);
 }
 
 // The answer to a window command's options ("Zoom", then "Extents").
@@ -358,8 +367,8 @@ void App::runShortcut(const std::string& command) {
 
 void App::handleKeys() {
   ImGuiIO& io = ImGui::GetIO();
-  // The Layers panel has the keys while it is in front: F2 renames there, Delete deletes layers.
-  if (layersUi_->takesKeys()) return;
+  // The Layers and Layouts panels have the keys while in front: F2 renames there, Delete deletes layers.
+  if (layersUi_->takesKeys() || layoutsUi_->takesKeys()) return;
   // Esc shuts an open menu or list before it means anything else.
   if (ImGui::IsKeyPressed(ImGuiKey_Escape, false) && ImGui::GetCurrentContext()->OpenPopupStack.Size > 0) {
     ImGui::ClosePopupToLevel(ImGui::GetCurrentContext()->OpenPopupStack.Size - 1, true);
@@ -446,7 +455,8 @@ void App::handleKeys() {
   // The command line takes the keys whenever nothing else needs them, as in Rhino. What was
   // typed before it had them is kept.
   const bool popup = ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
-  if (!io.WantTextInput && !popup && !ImGui::IsAnyItemActive() && !gumball_.typedOpen && !layersUi_->inFront()) {
+  if (!io.WantTextInput && !popup && !ImGui::IsAnyItemActive() && !gumball_.typedOpen && !layersUi_->inFront() &&
+      !layoutsUi_->inFront()) {
     if (ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false) ||
         ImGui::IsKeyPressed(ImGuiKey_Space, false)) {
       submitInput();

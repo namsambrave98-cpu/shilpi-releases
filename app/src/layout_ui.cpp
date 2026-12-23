@@ -2,6 +2,7 @@
 // rather than to the document.
 #include "app.hpp"
 #include "layers_panel.hpp"
+#include "layout_view.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -17,6 +18,7 @@ std::string lower(std::string s) {
 }  // namespace
 
 bool App::layoutCommand(const std::string& line) {
+  if (layoutsUi_->command(line)) return true;
   std::stringstream ss(line);
   std::string cmd, arg, arg2;
   ss >> cmd >> arg >> arg2;

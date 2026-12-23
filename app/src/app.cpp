@@ -5,6 +5,7 @@
 
 #include "file_dialog.hpp"
 #include "layers_panel.hpp"
+#include "layout_view.hpp"
 
 #include <akriti/geometry.hpp>
 #include <akriti/materials.hpp>
@@ -87,6 +88,14 @@ const std::vector<std::pair<const char*, std::vector<Tool>>>& toolsFor(Persona p
       {"Deform", {{"Shear", "Shear"}, {"Stretch", "Stretch"}, {"Soft move", "SoftMove"}, {"Bend", "Bend"}, {"Twist", "Twist"},
                   {"Taper", "Taper"}, {"Maelstrom", "Maelstrom"}, {"Flow along curve", "Flow"},
                   {"Flow along surface", "FlowAlongSrf"}, {"Splop", "Splop"}}},
+      {"Dimensions", {{"Dimension", "Dim"}, {"Aligned", "DimAligned"}, {"Rotated", "DimRotated"}, {"Angle", "DimAngle"},
+                      {"Radius", "DimRadius"}, {"Diameter", "DimDiameter"}, {"Ordinate", "DimOrdinate"}, {"Centre mark", "Centermark"},
+                      {"Curve length", "DimCurveLength"}, {"Area", "DimArea"}, {"Volume", "DimVolume"}, {"Between faces", "DimCreaseAngle"},
+                      {"Move text", "DimMoveText"}, {"Recentre text", "DimRecenterText"}, {"Styles", "AnnotationStyles"}}},
+      {"Text and hatch", {{"Text", "Text"}, {"Leader", "Leader"}, {"Table", "Table"}, {"Dot", "Dot"}, {"Edit text", "SetText"},
+                          {"Letters as solids", "TextObject"}, {"Match style", "MatchAnnotation"}, {"Hatch", "Hatch"},
+                          {"Edit hatch", "HatchEdit"}, {"Revision cloud", "RevCloud"}, {"Arrowheads", "Arrowhead"}}},
+      {"Drawing from 3D", {{"Make 2D", "Make2D"}, {"Section", "Section"}, {"Plan cut", "SectionZ"}, {"Flat profile", "FlatProfile"}}},
       {"Holes", {{"Round hole", "RoundHole"}, {"Hole from curves", "MakeHole"}, {"Place hole", "PlaceHole"},
                  {"Revolved hole", "RevolvedHole"}, {"Move hole", "MoveHole"}, {"Copy hole", "CopyHole"},
                  {"Rotate hole", "RotateHole"}, {"Mirror hole", "MirrorHole"}, {"Array holes", "ArrayHole"},
@@ -109,9 +118,13 @@ const std::vector<std::pair<const char*, std::vector<Tool>>>& toolsFor(Persona p
       {"Modify", {{"Trim", "Trim"}, {"Split", "Split"}, {"Extend", "Extend"}, {"Offset", "Offset"},
                   {"Fillet corners", "FilletCrv"}, {"Join", "Join"}, {"Explode", "Explode"}, {"Move", "Move"},
                   {"Copy", "Copy"}, {"Rotate", "Rotate"}, {"Mirror", "Mirror"}, {"Delete", "Delete"}}},
-      {"Annotate", {{"Dimension", "Dim"}, {"Aligned dim", "DimAligned"}, {"Radius dim", "DimRadius"},
-                    {"Diameter dim", "DimDiameter"}, {"Angle dim", "DimAngle"}, {"Text", "Text"}, {"Leader", "Leader"},
-                    {"Hatch", "Hatch"}, {"Edit text", "SetText"}}},
+      {"Dimensions", {{"Dimension", "Dim"}, {"Aligned", "DimAligned"}, {"Rotated", "DimRotated"}, {"Angle", "DimAngle"},
+                      {"Radius", "DimRadius"}, {"Diameter", "DimDiameter"}, {"Ordinate", "DimOrdinate"}, {"Centre mark", "Centermark"},
+                      {"Curve length", "DimCurveLength"}, {"Area", "DimArea"}, {"Volume", "DimVolume"}, {"Between faces", "DimCreaseAngle"},
+                      {"Move text", "DimMoveText"}, {"Recentre text", "DimRecenterText"}, {"Styles", "AnnotationStyles"}}},
+      {"Text and hatch", {{"Text", "Text"}, {"Leader", "Leader"}, {"Table", "Table"}, {"Dot", "Dot"}, {"Edit text", "SetText"},
+                          {"Letters as solids", "TextObject"}, {"Match style", "MatchAnnotation"}, {"Hatch", "Hatch"},
+                          {"Edit hatch", "HatchEdit"}, {"Revision cloud", "RevCloud"}, {"Arrowheads", "Arrowhead"}}},
       {"From 3D", {{"Make 2D", "Make2D"}, {"Plan cut", "SectionZ"}, {"Section", "Section"}, {"Flat profile", "FlatProfile"},
                    {"Flatten", "ProjectToCPlane"}}},
       {"Measure", {{"Distance", "Distance"}, {"Length", "Length"}, {"Area", "Area"}}}};
@@ -172,6 +185,7 @@ App::App(render::Gpu& gpu, GLFWwindow* window)
     views_[i].vr = std::make_unique<render::ViewportRenderer>(gpu_, cache_);
   }
   layersUi_ = std::make_unique<LayersPanel>(doc_, [this](const std::string& m) { print(m); });
+  layoutsUi_ = std::make_unique<LayoutsUi>(*this);
   draft_ = std::make_unique<DraftUi>(gpu_, DraftUi::Host{[this] { setPersona(Persona::Model); }, [this] { setPersona(Persona::Bim); }, [this] { requestQuit(); }, [this] { quit_ = true; },
                                                          [this](const std::string& p) { setPersona(Persona::Model); openFile(p); }});
   loadPrefs();
@@ -576,7 +590,9 @@ void App::frame() {
   grasshopper_->frame(s);
   radialMenu();
   optionWindow();
+  stylesWindow();
   layersUi_->windows();
+  layoutsUi_->windows();
   savePrompt();
   if (showAbout_) aboutWindow();
   ai_->draw();
@@ -595,6 +611,8 @@ void App::menuBar() {
     ImGui::Separator();
     if (ImGui::MenuItem("Export all...")) exportDialog(false);
     if (ImGui::MenuItem("Export selected...", nullptr, false, !doc_.selection().empty())) exportDialog(true);
+    ImGui::Separator();
+    if (ImGui::MenuItem("Print...", "Ctrl+P")) layoutsUi_->command("Print");
     ImGui::Separator();
     if (ImGui::MenuItem("Quit", "Ctrl+Q")) requestQuit();
     ImGui::EndMenu();
@@ -657,6 +675,7 @@ void App::menuBar() {
     if (ImGui::MenuItem("Side panel", nullptr, rightBar_)) rightBar_ = !rightBar_;
     ImGui::EndMenu();
   }
+  layoutsUi_->menu();
   if (ImGui::BeginMenu("Commands")) {
     std::map<std::string, std::vector<const CommandDef*>> groups;
     for (auto* c : CommandRegistry::instance().all()) groups[c->group].push_back(c);
@@ -824,19 +843,23 @@ void App::propertiesPanel() {
       else if (g != shared) same = false;
     }
     if (same && !shared.empty()) ImGui::Text("Group: %s", shared.c_str());
+    annotationProperties();
     layersUi_->objectProperties();
     return;
   }
   ObjectId id = *sel.begin();
   auto o = doc_.get(id);
   if (!o) return;
-  ImGui::Text("#%llu  %s", (unsigned long long)id, geomKindName(o->kind()));
-  ImGui::TextWrapped("%s", geom::describe(o->shape).c_str());
+  ImGui::Text("#%llu  %s", (unsigned long long)id, o->detail ? "detail" : geomKindName(o->kind()));
+  if (!o->detail) ImGui::TextWrapped("%s", geom::describe(o->shape).c_str());
   if (!o->groups.empty()) {
     std::string g;
     for (auto it = o->groups.rbegin(); it != o->groups.rend(); ++it) g += (g.empty() ? "" : " > ") + *it;
     ImGui::TextWrapped("Group: %s", g.c_str());
   }
+  annotationProperties();
+  o = doc_.get(id);
+  if (!o) return;
   std::string name = o->name;
   if (ImGui::InputText("Name", &name, ImGuiInputTextFlags_EnterReturnsTrue)) {
     Object m = *o;
@@ -918,6 +941,7 @@ void App::propertiesPanel() {
       }
     }
   }
+  layoutsUi_->detailProperties(id);
   layersUi_->objectProperties();
   ImGui::SeparatorText("Size");
   auto b = geom::boundingBox(o->shape, true);
@@ -1270,7 +1294,8 @@ void App::statusBar(const ImVec2& pos, const ImVec2& size) {
 
 // ---- viewports --------------------------------------------------------------------------------
 
-void App::viewportArea(const ImVec2& pos, const ImVec2& size) {
+void App::viewportArea(const ImVec2& pos, const ImVec2& whole) {
+  ImVec2 size = whole;
   // Every view draws the cursor's point, so where it was is kept until all are drawn.
   hoverSeen_ = false;
   struct Settle {
@@ -1284,6 +1309,7 @@ void App::viewportArea(const ImVec2& pos, const ImVec2& size) {
     sheetPreview(pos, size);
     if (sheetPreview_ >= 0) return;
   }
+  if (layoutsUi_->area(pos, size)) return;  // the page tabs, and a page when one is open
   if (maximized_ >= 0) {
     views_[maximized_].pos = pos;
     views_[maximized_].size = size;
@@ -1313,7 +1339,7 @@ std::vector<render::OverlayLine> App::previewLines(const ViewPanel& v) const {
   Vec3 cur = hoverSnap_.point;
   std::string cmd = session_.command() ? session_.command()->name : "";
   Plane cp = v.cam.cplane();
-  if ((cmd == "Rectangle" || cmd == "Box" || cmd == "Plane") && in->kind == InputKind::Point) {
+  if ((cmd == "Rectangle" || cmd == "Box" || cmd == "Plane" || cmd == "Detail") && in->kind == InputKind::Point) {
     Vec3 d = cur - *last;
     Vec3 a = *last, b = *last + cp.xAxis * d.dot(cp.xAxis), c = b + cp.yAxis * d.dot(cp.yAxis),
          e = *last + cp.yAxis * d.dot(cp.yAxis);
@@ -1354,7 +1380,8 @@ void App::viewport(ViewPanel& v, int index) {
   std::uint32_t pw = std::uint32_t(std::max(1.f, avail.x * scale)), ph = std::uint32_t(std::max(1.f, avail.y * scale));
   v.vr->resize(pw, ph);
   if (v.fitPending && avail.x > 4 && avail.y > 4) {
-    v.cam.zoomExtents(doc_.boundingBox(), double(pw) / ph);
+    if (index < 4) v.cam.zoomExtents(doc_.boundingBox(), double(pw) / ph);
+    else layoutsUi_->fit(v, double(pw) / ph);
     v.fitPending = false;
   }
   ImVec2 p0 = ImGui::GetCursorScreenPos();
@@ -1365,14 +1392,28 @@ void App::viewport(ViewPanel& v, int index) {
   ImVec2 m = io.MousePos;
   double mx = (m.x - p0.x) * scale, my = (m.y - p0.y) * scale;
 
-  if (hovered || (objDrag_.armed && objDrag_.view == index) || (cpDrag_.active && cpDrag_.view == index) ||
+  const bool passive = layoutsUi_->passive(index);  // the page around the detail being worked in
+  if (hovered && index >= 4 && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) && !pointWanted() && !commandWantsObjects()) {
+    layoutsUi_->clickedTwice(index, m);
+    objDrag_ = ObjDrag{};
+    dragButton_ = -1;
+  }
+  // Double-click on text or a dimension: change its words.
+  if (hovered && index < 4 && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) && session_.status() != CommandSession::Status::Collecting)
+    if (auto id = textHit(v, m); id != kNoObject) {
+      objDrag_ = ObjDrag{};
+      dragButton_ = -1;
+      runCommandLine("SetText #" + std::to_string(id));
+      focusInput_ = true;
+    }
+  if ((hovered && !passive) || (objDrag_.armed && objDrag_.view == index) || (cpDrag_.active && cpDrag_.view == index) ||
       (gumball_.active >= 0 && gumball_.view == index)) {
     trackCursor(v, mx, my, pw, ph);
     hoverView_ = index;
     hoverValid_ = hoverSeen_ = true;
   }
-  gumballUpdate(v, index, p0, scale, pw, ph, hovered);
-  pointsUpdate(v, index, p0, scale, pw, ph, hovered);
+  if (!passive) gumballUpdate(v, index, p0, scale, pw, ph, hovered);
+  if (!passive) pointsUpdate(v, index, p0, scale, pw, ph, hovered);
   const bool gumballBusy = gumball_.active >= 0 || (hovered && gumball_.hover >= 0) || cpDrag_.active || (hovered && cpHover_);
   if (hovered) {
     // Wheel zoom at the cursor.
@@ -1384,7 +1425,7 @@ void App::viewport(ViewPanel& v, int index) {
     }
     // Begin a drag or a click.
     for (int b = 0; b < 3; ++b)
-      if (ImGui::IsMouseClicked(b) && !(b == ImGuiMouseButton_Left && gumballBusy)) {
+      if (ImGui::IsMouseClicked(b) && !(b == ImGuiMouseButton_Left && (gumballBusy || passive))) {
         dragButton_ = b;
         dragStart_ = m;
         dragging_ = false;
@@ -1396,7 +1437,7 @@ void App::viewport(ViewPanel& v, int index) {
             !io.KeyShift && !io.KeyCtrl)
           armObjectDrag(v, index, mx, my, pw, ph);
       }
-    if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Middle) && persona_ == Persona::Model)
+    if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Middle) && persona_ == Persona::Model && index < 4)
       maximized_ = maximized_ < 0 ? index : -1;
   }
   if (activeView_ == index && dragButton_ >= 0) {
@@ -1551,25 +1592,30 @@ void App::viewport(ViewPanel& v, int index) {
   for (auto& l : directionOverlay(v)) overlay.push_back(l);
   v.opt.showHidden = showHiddenNow();
   applyPrintDisplay(v.opt);
+  layoutsUi_->prepare(v, index);
+  if (passive) overlay.clear();
   v.vr->render(doc_, v.cam, v.opt, overlay);
   ImDrawList* dl = ImGui::GetWindowDrawList();
+  layoutsUi_->underlay(v, index, dl, p0, avail);
   dl->AddImage(ImTextureRef(ImTextureID(v.vr->colorView())), p0, {p0.x + avail.x, p0.y + avail.y}, {0, 0},
                {v.vr->uvRight(), v.vr->uvBottom()});
 
   drawAnnotations(v, dl, p0, scale, pw, ph);
-  drawPreviewLabel(v, dl);
-  gumballDraw(v, index, dl, p0, scale, pw, ph);
-  if (gumball_.typedOpen && gumball_.view == index) gumballTypedInput();
-  pointsDraw(v, index, dl, p0, scale, pw, ph);
-  drawSubObjects(v, dl, p0, scale, pw, ph);
+  if (!passive) {
+    drawPreviewLabel(v, dl);
+    gumballDraw(v, index, dl, p0, scale, pw, ph);
+    if (gumball_.typedOpen && gumball_.view == index) gumballTypedInput();
+    pointsDraw(v, index, dl, p0, scale, pw, ph);
+    drawSubObjects(v, dl, p0, scale, pw, ph);
+  }
   // Title, active frame, snap marker, window-selection rectangle.
   ImU32 titleCol = activeView_ == index ? IM_COL32(230, 120, 30, 255) : IM_COL32(60, 60, 60, 255);
   if (v.opt.background[0] < 0.5f) titleCol = IM_COL32(220, 220, 220, 255);
-  std::string title = render::viewName(v.cam.kind);
+  std::string title = index < 4 ? render::viewName(v.cam.kind) : layoutsUi_->title(index);
   dl->AddText({p0.x + 8, p0.y + 6}, titleCol, title.c_str());
-  if (activeView_ == index && maximized_ < 0)
+  if (activeView_ == index && maximized_ < 0 && index < 4)
     dl->AddRect(p0, {p0.x + avail.x, p0.y + avail.y}, IM_COL32(230, 120, 30, 200), 0.0f, 0, 2.0f);
-  drawCursor(v, index, dl, p0, avail, scale, pw, ph, hovered);
+  if (!passive) drawCursor(v, index, dl, p0, avail, scale, pw, ph, hovered);
   if (objDrag_.active && objDrag_.view == index) {
     char lab[64];
     std::snprintf(lab, sizeof lab, "%s%.6g mm", objDrag_.copy ? "copy, " : "", objDrag_.delta.length());
@@ -1581,6 +1627,11 @@ void App::viewport(ViewPanel& v, int index) {
     dl->AddRect(dragStart_, m, crossing ? IM_COL32(60, 160, 60, 220) : IM_COL32(60, 100, 200, 220));
   }
   // View menu on the title.
+  if (title.empty()) {
+    ImGui::End();
+    ImGui::PopStyleVar(2);
+    return;
+  }
   ImGui::SetCursorScreenPos({p0.x + 4, p0.y + 2});
   ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0, 0, 0, 0));
   ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0, 0, 0, 0));
@@ -1596,7 +1647,7 @@ void App::viewport(ViewPanel& v, int index) {
       }
     ImGui::Separator();
     if (ImGui::MenuItem("Zoom extents")) v.fitPending = true;
-    if (ImGui::MenuItem(maximized_ < 0 ? "Maximise" : "Restore four views")) maximized_ = maximized_ < 0 ? index : -1;
+    if (index < 4 && ImGui::MenuItem(maximized_ < 0 ? "Maximise" : "Restore four views")) maximized_ = maximized_ < 0 ? index : -1;
     ImGui::MenuItem("Shaded", nullptr, &v.opt.shaded);
     ImGui::MenuItem("Rendered", nullptr, &v.opt.rendered);
     ImGui::MenuItem("X-ray", nullptr, &v.opt.xray);
@@ -1656,33 +1707,17 @@ void App::drawAnnotations(ViewPanel& v, ImDrawList* dl, ImVec2 p0, float scale, 
     out = {float(p0.x + sx / scale), float(p0.y + sy / scale)};
     return true;
   };
-  ImFont* font = ImGui::GetFont();
   const auto& sel = doc_.selection();
   for (auto id : doc_.objectIds()) {
     auto o = doc_.get(id);
-    if (!o || !o->annotation || o->annotation->display.empty() || !doc_.isVisible(*o)) continue;
-    const Annotation& a = *o->annotation;
-    Vec3 up = a.plane.normal().cross(a.textDir).normalized();
-    ImVec2 b, r, u;
-    if (!proj(a.textPoint, b) || !proj(a.textPoint + a.textDir * a.height, r) || !proj(a.textPoint + up * a.height, u))
-      continue;
-    float size = std::hypot(u.x - b.x, u.y - b.y);
-    if (size < 4.0f) continue;
-    size = std::min(size, 300.0f);
-    float ang = std::atan2(r.y - b.y, r.x - b.x);
-    float cs = std::cos(ang), sn = std::sin(ang);
-    const char* txt = a.display.c_str();
-    ImVec2 ts = font->CalcTextSizeA(size, FLT_MAX, 0.0f, txt);
-    ImVec2 pos{b.x - ts.x * 0.5f, b.y - size * 0.82f};
-    Color c = sel.count(id) ? v.opt.selection : doc_.displayColor(*o);
-    int v0 = dl->VtxBuffer.Size;
-    dl->AddText(font, size, pos, col(c), txt);
-    for (int i = v0; i < dl->VtxBuffer.Size; ++i) dl->VtxBuffer[i].pos = rotateAbout(dl->VtxBuffer[i].pos, b, cs, sn);
-    ViewPanel::TextBox box{id, {}};
-    ImVec2 corners[4] = {{pos.x, pos.y}, {pos.x + ts.x, pos.y}, {pos.x + ts.x, b.y + size * 0.2f}, {pos.x, b.y + size * 0.2f}};
-    for (int k = 0; k < 4; ++k) box.q[k] = rotateAbout(corners[k], b, cs, sn);
-    v.textBoxes.push_back(box);
+    if (!o || !doc_.isVisible(*o)) continue;
+    const Color c = sel.count(id) ? v.opt.selection : doc_.displayColor(*o);
+    if (o->drafting && (o->drafting->fill || o->drafting->arrows)) drawHatchExtras(*o, dl, c, proj);
+    if (o->annotation) drawAnnotation(v, dl, id, *o->annotation, c, proj);
   }
+  // Dimensions and text as the running command would make them.
+  if (session_.status() == CommandSession::Status::Collecting && previewFrame_ == ImGui::GetFrameCount())
+    for (auto& a : previewNow_.notes) drawAnnotation(v, dl, kNoObject, a, Color{220, 60, 40}, proj);
 }
 
 ObjectId App::textHit(const ViewPanel& v, ImVec2 m) const {

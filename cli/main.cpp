@@ -12,6 +12,7 @@
 #include <akriti/version.hpp>
 
 #if AKRITI_HAVE_RENDER
+#include <akriti/render/detail.hpp>
 #include <akriti/render/offscreen.hpp>
 #endif
 #if AKRITI_HAVE_PYTHON
@@ -20,6 +21,7 @@
 
 #include <fstream>
 #include <iostream>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -75,6 +77,26 @@ static bool runLines(Document& d, const std::vector<std::string>& lines) {
   }
   return true;
 }
+
+#if AKRITI_HAVE_RENDER
+// Shaded details of layouts need a graphics card; start one only when a page has such a detail.
+static void readyToPrint(const Document& d) {
+  static std::unique_ptr<render::Gpu> gpu;
+  if (gpu) return;
+  for (auto& [id, o] : d.state().objects)
+    if (o->detail && (o->detail->display == "Shaded" || o->detail->display == "Ghosted" || o->detail->display == "Rendered")) {
+      try {
+        gpu = std::make_unique<render::Gpu>();
+        render::printDetailsWith(*gpu);
+      } catch (const std::exception& e) {
+        std::cerr << "shaded details print as lines: " << e.what() << "\n";
+      }
+      return;
+    }
+}
+#else
+static void readyToPrint(const Document&) {}
+#endif
 
 int main(int argc, char** argv) {
   std::vector<std::string> a(argv + 1, argv + argc);
@@ -138,6 +160,7 @@ int main(int argc, char** argv) {
     }
     printInfo(d);
     if (!out.empty()) {
+      readyToPrint(d);
       io::exportFile(d, out);
       std::cout << "wrote " << out << "\n";
     }

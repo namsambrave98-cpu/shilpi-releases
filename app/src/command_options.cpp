@@ -321,7 +321,7 @@ std::vector<render::OverlayLine> App::commandPreview() const {
   for (auto& sh : pv->shapes) drawShape(sh);
   for (auto& a : previewNow_.notes) {
     try {
-      drawShape(drafting::build(a));
+      drawShape(drafting::build(a));  // also fills in the letters, drawn by drawAnnotations
     } catch (...) {
     }
   }
