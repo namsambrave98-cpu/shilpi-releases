@@ -1019,9 +1019,9 @@ void MaterialsPanel::mappingPage(const std::vector<ObjectId>& picked) {
   bool uses = false;
   if (mat)
     for (auto& t : mat->tex) uses = uses || (t.active() && t.projection != TexProjection::Flat && t.channel == channel_);
-  if (!have.empty() && !uses) {
+  if (mat && !have.empty() && !uses) {
     ImGui::TextWrapped("The material does not use this channel.");
-    if (mat && documentMaterial(doc_, mat->id) && ImGui::Button("Lay its textures by this channel")) {
+    if (documentMaterial(doc_, mat->id) && ImGui::Button("Lay its textures by this channel")) {
       doc_.editMaterials("Use mapping channel", [&](Document::State& st) {
         for (auto& x : st.materials)
           if (x->id == mat->id) {
