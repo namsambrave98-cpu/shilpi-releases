@@ -5,6 +5,8 @@
 #include <akriti/surfaces.hpp>
 
 #include <BRepBuilderAPI_GTransform.hxx>
+#include <ShapeFix_Shape.hxx>
+#include <BRepCheck_Analyzer.hxx>
 #include <BRepBuilderAPI_Transform.hxx>
 #include <BRepBuilderAPI_MakeVertex.hxx>
 #include <BRep_Tool.hxx>
@@ -105,6 +107,15 @@ Map Map::planes(const Plane& a, const Plane& b) {
   return frames(a.origin, a.xAxis, a.yAxis, a.normal(), b.origin, b.xAxis, b.yAxis, b.normal());
 }
 
+// A stretch turns curved faces into splines, and where fillets meet the kernel can leave edges
+// that no longer sit on their faces within tolerance. Such a result is repaired here.
+static TopoDS_Shape sound(const TopoDS_Shape& from, const TopoDS_Shape& made) {
+  if (BRepCheck_Analyzer(made).IsValid() || !BRepCheck_Analyzer(from).IsValid()) return made;
+  ShapeFix_Shape fix(made);
+  fix.Perform();
+  return BRepCheck_Analyzer(fix.Shape()).IsValid() ? fix.Shape() : made;
+}
+
 TopoDS_Shape apply(const TopoDS_Shape& s, const Map& f) {
   if (s.IsNull()) return s;
   if (auto m = mesh::of(s)) return mesh::toShape(mesh::mapped(*m, [&](const Vec3& p) { return f(p); }, f.det() < 0));
@@ -124,7 +135,7 @@ TopoDS_Shape apply(const TopoDS_Shape& s, const Map& f) {
     g.SetTranslationPart(gp_XYZ(f.t.x, f.t.y, f.t.z));
     BRepBuilderAPI_GTransform mk(s, g, true);
     if (!mk.IsDone()) throw GeometryError("the transform failed");
-    return mk.Shape();
+    return sound(s, mk.Shape());
   }
   auto kind = classify(s);
   if (kind == GeomKind::Solid || kind == GeomKind::PolySurface)
