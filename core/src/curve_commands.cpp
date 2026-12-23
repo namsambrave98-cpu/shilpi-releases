@@ -265,9 +265,10 @@ void cornerCommand(CommandRegistry& r, const std::string& name, const std::strin
     o.push_back(Opt::toggle("Join", false));
     if (what != "connect") o.push_back(Opt::toggle("Trim", true));
     o.push_back(Opt::list("ExtendArcsBy", {"Arc", "Line"}, "Arc"));
-    if (!a.has("one")) return curvePick("First curve to " + what + ", near the corner", "one", o);
-    if (!a.has("two")) return curvePick("Second curve", "two", o);
-    return std::nullopt;
+    if (a.has("one") && a.has("two")) return std::nullopt;
+    InputSpec s = !a.has("one") ? curvePick("First curve to " + what + ", near the corner", "one", o) : curvePick("Second curve", "two", o);
+    if (what == "fillet") s.numberOption = "Radius";  // a number typed at either pick is the radius
+    return s;
   };
   d.run = [what](CommandContext& c) {
     const Answers a = c.a();

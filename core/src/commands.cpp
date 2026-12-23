@@ -785,7 +785,7 @@ CommandSession::Status CommandSession::feedToken(const std::string& tok) {
       bool objectToken = tok[0] == '#' || lt == "all" || lt == "last" || lt == "selected" || lt == "sel";
       if (double v; !in->numberOption.empty() && repeatObjects_.empty() && tok[0] != '#' && parseDouble(tok, v)) {
         if (v <= 0) say(in->numberOption + " must be more than zero");
-        else setOption(in->numberOption, tok), say(in->numberOption + " is " + tok + ". Now pick the edges, then Enter.");
+        else setOption(in->numberOption, tok), say(in->numberOption + " is " + tok + (in->repeat ? ". Now pick the edges, then Enter." : ". Now pick the curves."));
         return status_;
       }
       if (!objectToken && (int)repeatObjects_.size() >= std::max(1, in->minCount)) {

@@ -46,6 +46,7 @@ void curveCases() {
   C("Divide", L, "Divide $1 enter Length 4", "n=3");
   C("Extend", L, "Extend 10,0 5", "n=0 l=15 box=0,0,0,15,0,0");
   C("Extend", L, "Extend 0,0 5", "l=15 box=-5,0,0,10,0,0");
+  C("Fillet", "Line 0,0 10,0; Line 0,0 0,10", "Fillet 2 $1@5,0 $2@0,5", "n=1 l=19.142");  // a typed number is the radius
   C("Fillet", "Line 0,0 10,0; Line 0,0 0,10", "Fillet Radius=2 $1 $2", "");
   C("Fillet", "Line 0,0 10,0; Line 0,0 0,10", "Fillet Radius=2 Join=Yes $1 $2", "l=19.142");
   C("Chamfer", "Line 0,0 10,0; Line 0,0 0,10", "Chamfer Distances=2 $1 $2", "");
