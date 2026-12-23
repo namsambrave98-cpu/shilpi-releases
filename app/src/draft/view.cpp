@@ -152,6 +152,7 @@ void DraftUi::zoomExtents() {
     if (t != EType::XLine && t != EType::Ray && d().db.visible(i)) b.add(d().db.box(i));
   }
   if (!d().db.space.empty()) for (auto& l : d().db.tables().layouts) if (l.name == d().db.space) b.add(l.sheet());
+  if (d().db.space.empty()) for (auto& [p, q] : d().above) b.add(p), b.add(q);
   if (!b.valid()) { b.add(P2{0, 0}); b.add(P2{420, 297}); }
   if (b.hi.x - b.lo.x < 1e-9 && b.hi.y - b.lo.y < 1e-9) b = b.grown(10);
   remember();
@@ -965,7 +966,20 @@ void DraftUi::drawingArea(ImVec2 p, ImVec2 size) {
   if (model) {
     d().model.update(canvas_, d().db, "", v, W, H, st, false);
     highlight();
+    if (d().aboveRev != aboveShown_ || v.pixel < abovePixel_ / 4 || v.pixel > abovePixel_ * 4) {
+      // Positions are kept as distances from one point, so far-off drawings stay exact.
+      aboveShown_ = d().aboveRev, abovePixel_ = v.pixel;
+      std::vector<Piece> pieces;
+      Box2 box;
+      for (auto& [p, q] : d().above) box.add(p), box.add(q);
+      const P2 origin = box.valid() ? box.center() : P2{};
+      const std::uint32_t ink = light(prefs_.background) ? 0xFF8C8A84 : 0xFF8A827C;
+      for (auto& [p, q] : d().above)
+        pieces.push_back({float(p.x - origin.x), float(p.y - origin.y), float(q.x - origin.x), float(q.y - origin.y), 0, 0, 0, 0, ink, 1});
+      canvas_.upload(aboveBatch_, pieces, origin);
+    }
     canvas_.begin(W, H, st.background);
+    canvas_.draw(aboveBatch_, v, {});
     canvas_.draw(d().model.batch(), v);
   } else layoutArea(p, size, st);
   const bool lit = !model || light(prefs_.background);

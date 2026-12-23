@@ -531,6 +531,7 @@ void Document::rollback() {
     for (auto it = selection_.begin(); it != selection_.end();)
       it = state_.objects.count(*it) ? std::next(it) : selection_.erase(it);
     ++changeCounter_;
+    ++contentCounter_;
     notify();
     return;
   }
@@ -541,6 +542,7 @@ void Document::rollback() {
     for (auto it = selection_.begin(); it != selection_.end();)
       it = state_.objects.count(*it) ? std::next(it) : selection_.erase(it);
     ++changeCounter_;
+    ++contentCounter_;
     notify();
   }
   txStart_ = State{};
@@ -574,6 +576,7 @@ bool Document::undo() {
   for (auto it = selection_.begin(); it != selection_.end();)
     it = state_.objects.count(*it) ? std::next(it) : selection_.erase(it);
   ++changeCounter_;
+  ++contentCounter_;
   ++restoreCounter_;
   notify();
   return true;
@@ -588,6 +591,7 @@ bool Document::redo() {
   for (auto it = selection_.begin(); it != selection_.end();)
     it = state_.objects.count(*it) ? std::next(it) : selection_.erase(it);
   ++changeCounter_;
+  ++contentCounter_;
   ++restoreCounter_;
   notify();
   return true;
@@ -622,6 +626,7 @@ void Document::clearSelection() {
 void Document::touch() {
   txDirty_ = true;
   ++changeCounter_;
+  ++contentCounter_;
 }
 
 void Document::notify() {

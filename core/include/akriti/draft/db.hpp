@@ -242,12 +242,14 @@ class MemDb : public Db {
   void rollback() override;
   bool undo() override;
   bool redo() override;
+  void clearUndo() { undo_.clear(), redo_.clear(); }
   const std::string undoLabel() const { return undo_.empty() ? "" : undo_.back().label; }
   const std::string redoLabel() const { return redo_.empty() ? "" : redo_.back().label; }
 
   // "" is the model; otherwise a layout's name. New objects go to the current space.
   std::string space;
   std::string file;                                     // where the drawing is saved, or its name; for fields
+  bool asGiven = false;                                 // what is added keeps its height and handle
   std::string notice;                                   // what the last commit has to say; empty for nothing
   bool updateFields(bool dates);                        // works out texts with fields again; true when one changed
   void setHandle(Id id, const std::string& h);          // no change to the drawing itself

@@ -435,7 +435,7 @@ void App::menuBar() {
       ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.85f, 0.45f, 0.10f, 1));
       ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1, 1, 1, 1));
     }
-    if (ImGui::SmallButton(labels[i])) setPersona(who[i]);
+    if (ImGui::SmallButton(labels[i])) changeScreen(who[i]);
     if (on) ImGui::PopStyleColor(2);
     ImGui::SameLine(0, 8 * uiPx());
   }

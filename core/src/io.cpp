@@ -390,7 +390,7 @@ Object objectFrom(const Document& doc, const json& jo) {
 
 // ---- native ----------------------------------------------------------------------------
 
-std::string toAkrString(const Document& doc) {
+std::string toAkrString(const Document& doc, const std::map<std::string, std::string>& extras) {
   const auto& st = doc.state();
   json j;
   j["format"] = "akriti";
@@ -414,12 +414,14 @@ std::string toAkrString(const Document& doc) {
     j["objects"].push_back(objectJson(o));
   }
   notejson::writeState(j, doc.state());
-  return j.dump(1);
+  if (!extras.empty()) j["extras"] = extras;
+  return j.dump(1, ' ', false, json::error_handler_t::replace);
 }
 
-void fromAkrString(Document& doc, const std::string& text) {
+void fromAkrString(Document& doc, const std::string& text, std::map<std::string, std::string>* extras) {
   json j = json::parse(text);
   if (j.value("format", "") != "akriti") throw std::runtime_error("not an Akriti document");
+  if (extras) *extras = j.value("extras", std::map<std::string, std::string>{});
   Transaction tx(doc, "Open");
   doc.setView({});
   doc.clear();

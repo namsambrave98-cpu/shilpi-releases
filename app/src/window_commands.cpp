@@ -304,7 +304,7 @@ std::vector<std::uint8_t> App::pictureOf(ViewPanel& v, double scaleBy, int& pw, 
 }
 
 // ---------------------------------------------------------------- files
-bool App::saveCopy(const fs::path& path) {
+bool App::saveCopy(const fs::path& path, bool withDrawing) {
   Document d;
   d.editState("Copy", [&](Document::State& s) { s = doc_.state(); });
   if (!graph_.nodes().empty()) d.setNote("akriti.graph", graph_.toJson());
@@ -312,7 +312,15 @@ bool App::saveCopy(const fs::path& path) {
   if (path.has_parent_path()) fs::create_directories(path.parent_path(), ec);
   fs::path part = path;
   part += ".part";
-  io::saveAkr(d, part.string());
+  if (withDrawing) {
+    std::ofstream f(part, std::ios::binary);
+    const std::string text = akrText(d);
+    f.write(text.data(), std::streamsize(text.size()));
+    f.close();
+    if (!f) return false;
+  } else {
+    io::saveAkr(d, part.string());
+  }
   fs::rename(part, path, ec);
   if (ec) fs::remove(path, ec), fs::rename(part, path, ec);
   return !ec;
@@ -337,7 +345,7 @@ void App::autosave() {
   if (autosaved_ && autosaved_->second == doc_.changeCounter()) return;
   try {
     const fs::path p = autosavePath();
-    if (saveCopy(p)) autosaved_ = {p, doc_.changeCounter()};
+    if (saveCopy(p, true)) autosaved_ = {p, doc_.changeCounter()};
   } catch (const std::exception& e) {
     print(std::string("Autosave: ") + e.what());
   }
@@ -627,11 +635,7 @@ bool App::moreCommand(const std::string& line) {
         num.insert(0, std::max<std::size_t>(digits.empty() ? 3 : digits.size(), num.size()) - num.size(), '0');
         const fs::path q = p.parent_path() / (base + num + ".akr");
         if (fs::exists(q)) continue;
-        if (!graph_.nodes().empty()) doc_.setNote("akriti.graph", graph_.toJson());
-        io::saveAkr(doc_, q.string());
-        currentPath_ = q.string();
-        markSaved();
-        return say("Saved " + q.filename().string());
+        return writeProject(q.string()) ? true : say("Could not save " + q.filename().string());
       }
       return true;
     }
