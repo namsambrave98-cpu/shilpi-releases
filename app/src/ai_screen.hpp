@@ -47,6 +47,7 @@ class AiScreen : public ai::Host {
   void openDrawing(const std::string& path) override { open(path); }
   void exportDrawing(const std::string& path) override;
   void drawingChanged() override;
+  void takenBack(bool wasUnsaved) override;
 
  private:
   std::string busy() const;
@@ -61,6 +62,7 @@ class AiScreen : public ai::Host {
   void listen(bool on);
 
   std::array<std::uint64_t, 3> joined_{};  // the project and its two sides when they were last matched
+  bool empty_ = false;                     // there was nothing before the script
   std::atomic<bool> closing_{false};  // before desk_ and chat_, whose threads read it
   App& app_;
   ai::Desk desk_;

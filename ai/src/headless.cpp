@@ -169,7 +169,8 @@ void Headless::write(const std::string& path) {
   const std::string e = extensionOf(path);
   prepare();
   if (e != "akr") {
-    if (draft::isDrawingFile(path)) {
+    // Without the converter a DXF still holds the model's curves.
+    if (draft::isDrawingFile(path) && (e != "dxf" || (draft::dwgReady() && !db_.order().empty()))) {
       const auto left = onefile::modelOnly(doc_, links_).size();
       exportDrawing(path);
       if (left) remark("This format holds only the 2D drawing: " + std::to_string(left) + " 3D objects are not in it. An .akr file keeps both");

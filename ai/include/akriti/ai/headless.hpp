@@ -31,6 +31,7 @@ class Headless : public Host {
   graph::Graph& graph() override { return graph_; }
   std::string filePath() const override { return path_; }
   bool unsaved() const override { return doc_.contentCounter() != saved_.first || db_.change() != saved_.second; }
+  std::string viewCommand(const std::string&) override { return {}; }   // zooming changes nothing without a window
   std::vector<std::uint8_t> picture(const PictureRequest& q) override;
   void open(const std::string& path) override;
   void import(const std::string& path) override;
@@ -42,6 +43,9 @@ class Headless : public Host {
   std::string drawingPath() const override { return path_; }
   void openDrawing(const std::string& path) override;
   void exportDrawing(const std::string& path) override;
+  void takenBack(bool wasUnsaved) override {
+    if (!wasUnsaved) saved_ = {doc_.contentCounter(), db_.change()};
+  }
   bool trusted() const override { return true; }
   double secondsAllowed() const override { return seconds; }
   std::vector<std::string> words() const override { return args; }

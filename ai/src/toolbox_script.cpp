@@ -2,6 +2,7 @@
 #include "toolbox_impl.hpp"
 
 #include <akriti/ai/js.hpp>
+#include <akriti/draft/files.hpp>
 #include <akriti/geometry.hpp>
 #include <akriti/io.hpp>
 
@@ -141,6 +142,7 @@ class Script {
     noteBefore_ = note();
     content_ = d.contentCounter();
     viewBefore_ = d.view();
+    unsaved_ = h_.unsaved();
     d.begin(label_);
     d.clearSelection();
     model_ = true;
@@ -184,6 +186,7 @@ class Script {
       h_.drafting()->requests.clear();
       h_.drafting()->selection.clear();
     }
+    h_.takenBack(unsaved_);
   }
 
   void keep(json& out) {
@@ -503,9 +506,9 @@ class Script {
       if (what == "color") return d.displayColor(*o).toHex();
       if (what == "box") return boxJson(geom::boundingBox(shape, true));
       if (what == "center") return k == GeomKind::Empty ? json(nullptr) : vec(geom::centroid(shape));
-      if (what == "volume") return k == GeomKind::Solid ? json(round6(geom::volume(shape))) : json(nullptr);
-      if (what == "area") return k == GeomKind::Solid || k == GeomKind::Surface || k == GeomKind::PolySurface ? json(round6(geom::area(shape))) : json(nullptr);
-      if (what == "length") return k == GeomKind::Curve ? json(round6(geom::length(shape))) : json(nullptr);
+      if (what == "volume") return k == GeomKind::Solid ? json(tidy(geom::volume(shape))) : json(nullptr);
+      if (what == "area") return k == GeomKind::Solid || k == GeomKind::Surface || k == GeomKind::PolySurface ? json(tidy(geom::area(shape))) : json(nullptr);
+      if (what == "length") return k == GeomKind::Curve ? json(tidy(geom::length(shape))) : json(nullptr);
       if (what == "normal") {
         if (shape.ShapeType() != TopAbs_FACE) return nullptr;
         BRepGProp_Face f(TopoDS::Face(shape));
@@ -723,7 +726,8 @@ class Script {
         p = u.path;
         if (!mayUse(u)) return nothing;
       }
-      const bool two = a[1].value("from", "") == "draft" || e == "dwg" || e == "akd";
+      const bool two = a[1].value("from", "") == "draft" || e == "dwg" || e == "akd" ||
+                       (e == "dxf" && draft::dwgReady() && h_.drawing() && !h_.drawing()->order().empty() && !a[1].contains("objects") && !flag(a[1], "selected") && a[1].value("from", "") != "model");
       join();
       if (e == "png") {
         json q = a[1];
@@ -828,7 +832,7 @@ class Script {
   bool model_ = true;             // the side the script is on
   std::map<draft::Id, std::uint64_t> revs_;
   std::size_t printedSize_ = 0;
-  bool open_ = false, touched_ = false, selects_ = false;
+  bool unsaved_ = false, open_ = false, touched_ = false, selects_ = false;
 
  public:
   bool undone_ = false;

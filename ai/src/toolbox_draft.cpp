@@ -36,7 +36,7 @@ std::string num(double v) {
   if (std::string(b).find('e') != std::string::npos) std::snprintf(b, sizeof b, "%.10f", v);
   return b;
 }
-json pt(P2 p) { return json::array({round6(p.x), round6(p.y)}); }
+json pt(P2 p) { return json::array({tidy(p.x), tidy(p.y)}); }
 
 bool isPoint(const json& j) { return j.is_array() && (j.size() == 2 || j.size() == 3) && std::all_of(j.begin(), j.end(), [](auto& x) { return x.is_number(); }); }
 P2 pointFrom(const json& j) {
@@ -102,8 +102,10 @@ DraftRun draftCall(Host& h, const std::string& name, const json& args) {
   auto& db = database(h);
   auto* c = draft::Commands::instance().find(name);
   if (!c) {
-    std::string near;
-    for (auto* x : draft::Commands::instance().complete(name.substr(0, 3), 12)) near += (near.empty() ? "" : ", ") + x->name;
+    std::vector<std::string> all;
+    for (auto& x : draft::Commands::instance().all()) all.push_back(x.name);
+    std::string near = closeNames(name, all);
+    if (near.empty()) for (auto* x : draft::Commands::instance().complete(name.substr(0, 3), 12)) near += (near.empty() ? "" : ", ") + x->name;
     throw ToolError("No 2D command is called " + ak::ai::plainText(name, 40) + (near.empty() ? "" : ". Near it: " + near));
   }
   if (auto why = draftRefused(*c); !why.empty()) throw ToolError(why);
@@ -196,7 +198,12 @@ DraftRun draftCall(Host& h, const std::string& name, const json& args) {
 
   if (!s.start(c->name)) stop("it could not be started");
   requests();
-  for (std::size_t i = 0; i < args.size(); ++i) give(args[i]);
+  // Objects end the picking by themselves, so the Enter that a person would press after them is not needed.
+  for (std::size_t i = 0; i < args.size(); ++i) {
+    const bool picking = s.ask() && s.ask()->selecting;
+    give(args[i]);
+    if (picking && i + 1 < args.size() && args[i + 1].is_null() && !args[i].is_null() && !(s.ask() && s.ask()->selecting)) ++i;
+  }
   // Enter ends commands that go on asking, and takes what is offered for the rest.
   std::string prompt;
   for (int i = 0; s.busy() && i < 12; ++i) {
@@ -238,16 +245,16 @@ json draftGet(Host& h, const std::string& ref, const std::string& key) {
     if (k == "center") return e.isCurve() && e.type != EType::Circle && e.type != EType::Arc && e.type != EType::Ellipse ? pt(db.box(idFrom(db, ref)).center()) : pt(e.p());
     if (k == "points") {
       json a = json::array();
-      for (auto& v : e.v) if (a.size() < 2000) a.push_back(v.bulge ? json::array({round6(v.p.x), round6(v.p.y), round6(v.bulge)}) : pt(v.p));
+      for (auto& v : e.v) if (a.size() < 2000) a.push_back(v.bulge ? json::array({tidy(v.p.x), tidy(v.p.y), tidy(v.bulge)}) : pt(v.p));
       return a;
     }
     if (k == "closed") return e.closed || e.type == EType::Circle;
-    if (k == "radius") return e.type == EType::Circle || e.type == EType::Arc ? json(round6(e.radius)) : json(nullptr);
-    if (k == "length") return e.isCurve() ? json(round6(length(e))) : json(nullptr);
-    if (k == "area") return e.isCurve() || e.type == EType::Hatch ? json(round6(area(e))) : json(nullptr);
+    if (k == "radius") return e.type == EType::Circle || e.type == EType::Arc ? json(tidy(e.radius)) : json(nullptr);
+    if (k == "length") return e.isCurve() ? json(tidy(length(e))) : json(nullptr);
+    if (k == "area") return e.isCurve() || e.type == EType::Hatch ? json(tidy(area(e))) : json(nullptr);
     if (k == "text") return text ? json(ak::ai::plainText(e.text, 2000)) : e.type == EType::Dimension ? json(ak::ai::plainText(e.text, 200)) : json(nullptr);
-    if (k == "height") return text ? json(round6(e.height)) : json(nullptr);
-    if (k == "rotation") return round6(e.rotation * 180 / kPi);
+    if (k == "height") return text ? json(tidy(e.height)) : json(nullptr);
+    if (k == "rotation") return tidy(e.rotation * 180 / kPi);
     if (k == "block") return e.type == EType::Insert ? json(ak::ai::plainText(e.block)) : json(nullptr);
     if (k == "attributes") {
       json a = json::object();

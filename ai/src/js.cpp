@@ -1,3 +1,4 @@
+#include <cmath>
 #include <akriti/ai/js.hpp>
 
 #include <quickjs.h>
@@ -68,7 +69,7 @@ std::string problem(JSContext* c, const Run& r, double seconds) {
       for (at += 7; at < t.size() && t[at] >= '0' && t[at] <= '9'; ++at) line += t[at];
   }
   JS_FreeValue(c, e);
-  if (r.late) s = "the script ran longer than " + std::to_string(int(seconds)) + " seconds";
+  if (r.late) s = "the script ran longer than " + std::to_string(int(std::ceil(seconds))) + (seconds > 1 ? " seconds" : " second");
   if (s.rfind("Error: ", 0) == 0) s = s.substr(7);
   return s + (line.empty() ? "" : " (line " + line + ")");
 }
@@ -101,14 +102,20 @@ JsResult runJs(const std::string& code, const std::string& prelude, const JsNati
     // body of a function, where `return` is allowed. Both keep the line numbers.
     JSValue f = JS_Eval(c, code.data(), code.size(), "script", JS_EVAL_TYPE_GLOBAL | JS_EVAL_FLAG_COMPILE_ONLY);
     if (JS_IsException(f)) {
-      JS_FreeValue(c, JS_GetException(c));
+      const std::string first = problem(c, r, limits.seconds);   // takes the exception
       const std::string body = "(function(){" + code + "\n})()";
       f = JS_Eval(c, body.data(), body.size(), "script", JS_EVAL_TYPE_GLOBAL | JS_EVAL_FLAG_COMPILE_ONLY);
+      if (JS_IsException(f)) {
+        JS_FreeValue(c, JS_GetException(c));
+        f = JS_UNDEFINED;
+        out.error = first;
+      }
     }
-    JSValue v = JS_IsException(f) ? f : JS_EvalFunction(c, f);
+    JSValue v = !out.error.empty() ? JS_UNDEFINED : JS_EvalFunction(c, f);
     JSValue j = JS_UNDEFINED;
-    if (!JS_IsException(v)) j = JS_JSONStringify(c, v, JS_UNDEFINED, JS_UNDEFINED);
-    if (JS_IsException(v) || JS_IsException(j)) out.error = problem(c, r, limits.seconds);
+    if (out.error.empty() && !JS_IsException(v)) j = JS_JSONStringify(c, v, JS_UNDEFINED, JS_UNDEFINED);
+    if (!out.error.empty()) {
+    } else if (JS_IsException(v) || JS_IsException(j)) out.error = problem(c, r, limits.seconds);
     else {
       out.ok = true;
       if (JS_IsString(j)) out.value = text(c, j);

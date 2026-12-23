@@ -75,6 +75,9 @@ class Host {
   virtual void exportDrawing(const std::string&) { throw ToolError("2D drawings need the drafting side"); }
   virtual void drawingChanged() {}   // a script changed the drawing or the model
 
+  // A script was taken back, so everything is as it was; the counters that tell of changes are not.
+  virtual void takenBack(bool wasUnsaved) { (void)wasUnsaved; }
+
   // The command line: a person who runs a script there has said yes to its files, and it may read and write text.
   virtual bool trusted() const { return false; }
   virtual double secondsAllowed() const { return 20; }

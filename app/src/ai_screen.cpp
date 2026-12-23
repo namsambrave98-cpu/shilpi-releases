@@ -239,6 +239,7 @@ draft::Session* AiScreen::drafting() {
   return k ? &k->session : nullptr;
 }
 void AiScreen::prepare() {
+  empty_ = app_.doc_.objectCount() == 0;
   if (!busy().empty()) return;   // matching the two sides would end what the person is doing
   const bool two = app_.persona_ == Persona::Draft;
   auto now = [&] {
@@ -255,9 +256,20 @@ void AiScreen::exportDrawing(const std::string& path) {
   const std::string said = ai::exportDrawingFile(k->db, path, filePath(), k->source);
   if (!said.empty()) app_.print(said);
 }
+void AiScreen::takenBack(bool wasUnsaved) {
+  Drawing* k = app_.draft_->find(app_.project_);
+  if (!k) return;
+  if (!wasUnsaved) k->saved = k->db.change(), app_.markSaved();
+  if (joined_[0] == app_.project_) joined_ = {app_.project_, app_.doc_.contentCounter(), k->db.change()};
+}
 void AiScreen::drawingChanged() {
   if (auto* m = drawing()) joined_ = {app_.project_, app_.doc_.contentCounter(), m->change()};   // the script has matched them
   if (app_.persona_ == Persona::Draft) app_.showFromAbove();
+  if (empty_ && app_.doc_.objectCount()) {   // show the first things made
+    empty_ = false;
+    app_.zoomExtentsAll();
+    if (app_.persona_ == Persona::Draft) app_.draft_->current().view().fit = true;
+  }
 }
 
 void AiScreen::import(const std::string& path) {

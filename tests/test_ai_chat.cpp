@@ -59,7 +59,7 @@ json textBlock(const char* t) { return {{"type", "text"}, {"text", t}}; }
 TEST_CASE("AI panel: Claude draws with the tools and answers") {
   Setup s;
   json thinking{{"type", "thinking"}, {"thinking", ""}, {"signature", "abc"}};
-  json call{{"type", "tool_use"}, {"id", "t1"}, {"name", "run_commands"}, {"input", {{"commands", {"Box 0,0,0 10,10,0 10"}}, {"label", "a cube"}}}};
+  json call{{"type", "tool_use"}, {"id", "t1"}, {"name", "run_script"}, {"input", {{"code", "cad.Box([0,0,0],[10,10],10)"}, {"label", "a cube"}}}};
   json look{{"type", "tool_use"}, {"id", "t2"}, {"name", "see_view"}, {"input", json::object()}};
   json first = json::array({thinking, textBlock("I'll draw it."), call, look});
   s.replies = {claude(first, "tool_use"), claude(json::array({textBlock("Done: a 10 mm cube.")}), "end_turn")};
@@ -84,14 +84,14 @@ TEST_CASE("AI panel: Claude draws with the tools and answers") {
   CHECK(s.sent[1].body.find("sk-test") == std::string::npos);
   std::string shown;
   for (auto& l : s.chat.lines()) shown += l.text + "\n";
-  CHECK(shown == "draw a 10 mm cube\nI'll draw it.\nRan 1 command: a cube\nDone: a 10 mm cube.\n");
+  CHECK(shown == "draw a 10 mm cube\nI'll draw it.\nRan a script: a cube\nDone: a 10 mm cube.\n");
   s.host.d.undo();
   CHECK(s.host.d.objectCount() == 0);
 }
 
 TEST_CASE("AI panel: a failed tool goes back to the AI as an error") {
   Setup s;
-  json call{{"type", "tool_use"}, {"id", "t1"}, {"name", "run_commands"}, {"input", {{"commands", {"Bxo 1"}}}}};
+  json call{{"type", "tool_use"}, {"id", "t1"}, {"name", "run_script"}, {"input", {{"code", "cad.Bxo(1)"}}}};
   json odd{{"type", "tool_use"}, {"id", "t2"}, {"name", "rm_rf"}, {"input", json::object()}};
   s.replies = {claude(json::array({call, odd}), "tool_use"), claude(json::array({textBlock("Sorry.")}), "end_turn")};
   s.chat.say("x");
@@ -117,7 +117,7 @@ TEST_CASE("AI panel: problems are explained and can be tried again") {
   CHECK(s.chat.lines().back().text == "Hi.");
   CHECK(s.body(1)["messages"].size() == 1);
   // An answer cut off while asking for a tool runs nothing and leaves the talk usable.
-  json call{{"type", "tool_use"}, {"id", "t9"}, {"name", "run_commands"}, {"input", {{"commands", {"Sphere 0,0,0 5"}}}}};
+  json call{{"type", "tool_use"}, {"id", "t9"}, {"name", "run_script"}, {"input", {{"code", "cad.Sphere([0,0,0],5)"}}}};
   s.replies = {claude(json::array({call}), "max_tokens")};
   s.chat.say("draw");
   s.run();
@@ -139,9 +139,9 @@ TEST_CASE("AI panel: problems are explained and can be tried again") {
 TEST_CASE("AI panel: a model on this computer") {
   Setup s;
   s.chat.service = {Service::Compatible, "http://localhost:11434/v1/", "some-model", "", true};
-  json call{{"id", "c1"}, {"type", "function"}, {"function", {{"name", "run_commands"}, {"arguments", R"({"commands":["Sphere 0,0,0 5"]})"}}}};
+  json call{{"id", "c1"}, {"type", "function"}, {"function", {{"name", "run_script"}, {"arguments", R"J({"code":"cad.Sphere([0,0,0],5)"})J"}}}};
   json look{{"id", "c2"}, {"type", "function"}, {"function", {{"name", "see_view"}, {"arguments", "{}"}}}};
-  json bad{{"id", "c3"}, {"type", "function"}, {"function", {{"name", "run_commands"}, {"arguments", "{oops"}}}};
+  json bad{{"id", "c3"}, {"type", "function"}, {"function", {{"name", "run_script"}, {"arguments", "{oops"}}}};
   auto reply = [](json m) { return HttpReply{200, json{{"choices", json::array({{{"message", m}}})}}.dump(), ""}; };
   s.replies = {reply({{"role", "assistant"}, {"content", nullptr}, {"tool_calls", {call, look, bad}}}), reply({{"role", "assistant"}, {"content", "A ball."}})};
   s.chat.say("a ball");

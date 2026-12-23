@@ -35,7 +35,12 @@ BBox modelBox(const Document& d) {
     if (o->space == 0) b.add(measure::box(*o));
   return b;
 }
-json vec(const Vec3& p) { return json::array({round6(p.x), round6(p.y), round6(p.z)}); }
+json tidy(double v) {   // 150, not 150.0: shorter to read
+  v = round6(v);
+  if (std::abs(v) < 1e15 && v == std::floor(v)) return static_cast<long long>(v);
+  return v;
+}
+json vec(const Vec3& p) { return json::array({tidy(p.x), tidy(p.y), tidy(p.z)}); }
 json boxJson(const BBox& b) {
   if (!b.valid()) return nullptr;
   return json::array({vec(b.min), vec(b.max)});
@@ -137,8 +142,35 @@ const CommandDef* findCommand(const std::string& name) {
   return r.find("-" + name);
 }
 
+// How many letters are wrong, missing or too many.
+static std::size_t slips(const std::string& a, const std::string& b) {
+  std::vector<std::size_t> row(b.size() + 1);
+  for (std::size_t j = 0; j <= b.size(); ++j) row[j] = j;
+  for (std::size_t i = 1; i <= a.size(); ++i) {
+    std::size_t corner = row[0];
+    row[0] = i;
+    for (std::size_t j = 1; j <= b.size(); ++j) {
+      const std::size_t up = row[j];
+      row[j] = std::min({row[j] + 1, row[j - 1] + 1, corner + (a[i - 1] == b[j - 1] ? 0 : 1)});
+      corner = up;
+    }
+  }
+  return row[b.size()];
+}
+std::string closeNames(const std::string& w, const std::vector<std::string>& all) {
+  std::string out;
+  const std::string a = lower(w);
+  if (a.size() < 3 || a.size() > 40) return out;
+  for (std::size_t most = 1; most <= 2; ++most)
+    for (auto& n : all)
+      if (out.size() < 100 && slips(a, lower(n)) == most) out += (out.empty() ? "" : ", ") + n;
+  return out;
+}
 std::string nearNames(const std::string& w) {
-  std::string near;
+  std::vector<std::string> all;
+  for (auto* c : CommandRegistry::instance().all()) all.push_back(c->name);
+  std::string near = closeNames(w, all);
+  if (near.empty())
   for (auto& s : CommandRegistry::instance().complete(w.substr(0, 4))) {
     near += (near.empty() ? "" : ", ") + s;
     if (near.size() > 120) break;
@@ -498,7 +530,7 @@ json ToolBox::getModel() const {
   if (!classes.empty()) j["building"] = classes;
   if (auto lv = bim::levels(d); lv.size() > 1 || !classes.empty()) {
     json x = json::object();
-    for (auto& l : lv) x[plainText(l.name, 60)] = round6(l.elevation);
+    for (auto& l : lv) x[plainText(l.name, 60)] = tidy(l.elevation);
     j["levels"] = x;
   }
   if (!st.layouts.empty()) {
