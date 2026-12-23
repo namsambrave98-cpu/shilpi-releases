@@ -13,6 +13,7 @@
 #if AKRITI_HAVE_3DM
 
 #include "io_3dm_plot.hpp"
+#include "io_3dm_render.hpp"
 #include "opennurbs_public.h"
 
 #include "on_convert.hpp"
@@ -73,6 +74,7 @@ static ImportReport importModel(Document& doc, const ONX_Model& model) {
   Transaction tx(doc, "Import 3dm");
   plot3dm::Reader plot(model, doc, scale);  // layers, linetypes, section styles and pages
   rep.layers = plot.layers();
+  render3dm::Reader looks(model, doc, scale);  // materials, pictures and texture mapping
 
   std::map<int, std::string> groupNames;
   {
@@ -119,6 +121,7 @@ static ImportReport importModel(Document& doc, const ONX_Model& model) {
     if (a) {
       o.name = utf8(a->m_name);
       plot.attributes(*a, o);
+      looks.object(*a, *g, o);
       if (a->ColorSource() == ON::color_from_object)
         o.color = Color{(std::uint8_t)a->m_color.Red(), (std::uint8_t)a->m_color.Green(), (std::uint8_t)a->m_color.Blue(), 255};
       ON_ClassArray<ON_UserString> us;
@@ -136,6 +139,7 @@ static ImportReport importModel(Document& doc, const ONX_Model& model) {
   }
   plot.finish();
   if (rep.skipped) rep.warnings.push_back(std::to_string(rep.skipped) + " object(s) of types Akriti does not read yet (meshes, SubD, annotations) were skipped");
+  looks.rest();
   return rep;
 }
 
@@ -164,6 +168,7 @@ static void fillModel(ONX_Model& model, const Document& doc, const ExportOptions
   model.m_properties.m_Application.m_application_name = L"Akriti";
   model.m_properties.m_Application.m_application_details = L"Open-source CAD (OpenCASCADE + openNURBS)";
 
+  render3dm::Writer looks(model, doc, !opt.selectedOnly);  // materials, pictures and texture mapping
   const plot3dm::Writer plot(model, doc, !opt.selectedOnly);  // layers, linetypes, section styles and pages
 
   std::map<std::string, int> groupIndex;
@@ -232,6 +237,7 @@ static void fillModel(ONX_Model& model, const Document& doc, const ExportOptions
       if (!o->bim->material.empty()) attr->SetUserString(L"Material", wide(o->bim->material).Array());
     }
     plot.attributes(*o, *attr);
+    looks.object(*o, *attr, geom);
     model.AddManagedModelGeometryComponent(geom, attr);
     ++written;
   }

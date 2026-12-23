@@ -1,4 +1,6 @@
 #include "plot_json.hpp"
+#include "texture_json.hpp"
+
 #include <akriti/geometry.hpp>
 #include <akriti/drafting.hpp>
 #include <akriti/bim.hpp>
@@ -210,6 +212,7 @@ std::string toAkrString(const Document& doc) {
   j["notes"] = st.notes;
   for (auto& l : st.layers) j["layers"].push_back(plotjson::layer(l));
   plotjson::writeState(j, st);
+  texjson::writeState(j, st);
   j["objects"] = json::array();
   for (auto& [id, o] : st.objects) {
     json jo;
@@ -232,6 +235,7 @@ std::string toAkrString(const Document& doc) {
     }
     plotjson::writeObject(jo, *o);
     jo["faceNames"] = o->names.faces;
+    texjson::writeObject(jo, *o);
     if (o->drafting)
       jo["drafting"] = {{"linetype", o->drafting->linetype}, {"lineweight", o->drafting->lineweight},
                         {"hatch", o->drafting->hatch}};
@@ -261,6 +265,7 @@ void fromAkrString(Document& doc, const std::string& text) {
   doc.clear();
   for (auto& jl : j.value("layers", json::array())) doc.setLayer(plotjson::layer(jl));
   plotjson::readState(j, doc);
+  texjson::readState(j, doc);
   std::string u = j.value("units", "mm");
   for (auto lu : {LengthUnit::Millimetre, LengthUnit::Centimetre, LengthUnit::Metre, LengthUnit::Inch, LengthUnit::Foot})
     if (u == unitName(lu)) doc.setUnits(lu);
@@ -296,6 +301,7 @@ void fromAkrString(Document& doc, const std::string& text) {
     }
     plotjson::readObject(jo, o);
     o.names.faces = jo.value("faceNames", std::vector<std::string>{});
+    texjson::readObject(jo, o);
     if (jo.contains("drafting")) {
       DraftingComponent d;
       d.linetype = jo["drafting"].value("linetype", "ByLayer");
@@ -335,7 +341,9 @@ void fromAkrString(Document& doc, const std::string& text) {
     doc.add(std::move(o));
   }
   if (j.contains("currentLayer")) doc.setCurrentLayer(j["currentLayer"].get<LayerId>());
+  upgradeOldMaterials(doc);
 }
+
 
 void saveAkr(const Document& doc, const std::string& path) { writeAll(path, toAkrString(doc)); }
 void loadAkr(Document& doc, const std::string& path) { fromAkrString(doc, readAll(path)); }
@@ -680,3 +688,8 @@ void exportSvg(const Document& doc, const std::string& path, const ExportOptions
 }
 
 }  // namespace ak::io
+
+namespace ak::texjson {
+std::string shapeText(const TopoDS_Shape& s) { return io::shapeToText(s); }
+TopoDS_Shape textShape(const std::string& t) { return io::shapeFromText(t); }
+}  // namespace ak::texjson

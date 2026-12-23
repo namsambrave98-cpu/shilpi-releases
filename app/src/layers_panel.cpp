@@ -1,4 +1,5 @@
 #include "layers_panel.hpp"
+#include "materials_panel.hpp"
 
 #include <akriti/layers.hpp>
 #include <akriti/materials.hpp>
@@ -743,7 +744,7 @@ void LayersPanel::table(const std::vector<Shown>& rows) {
       colorPopup("colorp", l.color, [&](const Color& c) { layers::edit(doc_, "Layer colour", targets(l.id), [&](Layer& x) { x.color = c; }); });
     }
     if (cell(cMaterial)) {
-      const RenderMaterial* m = l.material.empty() ? nullptr : findMaterial(l.material);
+      MaterialPtr m = l.material.empty() ? nullptr : documentMaterial(doc_, l.material);
       auto k = icon("mat");
       ImDrawList* d = ImGui::GetWindowDrawList();
       ImVec2 c{k.a.x + line * 0.5f, k.c.y};
@@ -755,11 +756,10 @@ void LayersPanel::table(const std::vector<Shown>& rows) {
       if (k.clicked) ImGui::OpenPopup("matp");
       ImGui::SetNextWindowSizeConstraints({0, 0}, {FLT_MAX, ImGui::GetFontSize() * 24});
       if (ImGui::BeginPopup("matp")) {
-        if (ImGui::Selectable("None", !m)) edit("Layer material", [](Layer& x) { x.material.clear(); });
-        std::string group;
-        for (auto& mat : materialLibrary()) {
-          if (mat.group != group) ImGui::SeparatorText((group = mat.group).c_str());
-          if (ImGui::Selectable(mat.name.c_str(), m == &mat)) edit("Layer material", [&](Layer& x) { x.material = mat.name; });
+        std::string id = m ? m->id : "";
+        if (materialList(doc_, id, "None")) {
+          edit("Layer material", [&](Layer& x) { x.material = id; });
+          ImGui::CloseCurrentPopup();
         }
         ImGui::EndPopup();
       }

@@ -6,6 +6,7 @@
 
 #include "file_dialog.hpp"
 #include "layers_panel.hpp"
+#include "materials_panel.hpp"
 #include "layout_view.hpp"
 
 #include <akriti/geometry.hpp>
@@ -85,6 +86,10 @@ App::App(render::Gpu& gpu, GLFWwindow* window)
     views_[i].vr = std::make_unique<render::ViewportRenderer>(gpu_, cache_);
   }
   layersUi_ = std::make_unique<LayersPanel>(doc_, [this](const std::string& m) { print(m); });
+  materialsUi_ = std::make_unique<MaterialsPanel>(doc_, gpu_, cache_, MaterialsPanel::Host{[this](const std::string& m) { print(m); },
+                                                                                            [this](const std::string& c) { runCommandLine(c); },
+                                                                                            [this] { views_[activeView_].opt.rendered = true, views_[activeView_].opt.shaded = true; },
+                                                                                            [this] { showSideTab_ = kMaterialsTab, rightBar_ = true; }});
   layoutsUi_ = std::make_unique<LayoutsUi>(*this);
   draft_ = std::make_unique<DraftUi>(gpu_, DraftUi::Host{[this] { setPersona(Persona::Model); }, [this] { setPersona(Persona::Bim); }, [this] { requestQuit(); }, [this] { quit_ = true; },
                                                          [this](const std::string& p) { setPersona(Persona::Model); openFile(p); }});
@@ -451,6 +456,7 @@ void App::frame() {
     ai_->draw();
     return;
   }
+  materialsUi_->newFrame();
   if (!asked_) handleKeys();
   applyCPlaneChange();
   watchAids();
@@ -499,6 +505,7 @@ void App::frame() {
   radialMenu();
   optionWindow();
   layersUi_->windows();
+  materialsUi_->windows();
   layoutsUi_->windows();
   savePrompt();
   if (showAbout_) aboutWindow();
@@ -542,6 +549,7 @@ void App::propertiesPanel() {
       else if (g != shared) same = false;
     }
     if (same && !shared.empty()) ImGui::Text("Group: %s", shared.c_str());
+    materialsUi_->objectProperties();
     layersUi_->objectProperties();
     return;
   }
@@ -587,55 +595,7 @@ void App::propertiesPanel() {
       doc_.replace(id, m);
     }
   }
-  // Render material (shown in Rendered views)
-  if (o->kind() != GeomKind::Curve && o->kind() != GeomKind::Point && !o->annotation) {
-    const RenderMaterial* cur = materialOf(*o);
-    if (ImGui::BeginCombo("Material", cur ? cur->name.c_str() : "(display colour)")) {
-      if (ImGui::Selectable("(display colour)", !cur)) {
-        Object m = *o;
-        m.userText.erase(kMaterialKey);
-        doc_.replace(id, m);
-      }
-      std::string group;
-      for (auto& mat : materialLibrary()) {
-        if (mat.group != group) ImGui::SeparatorText((group = mat.group).c_str());
-        if (ImGui::Selectable(mat.name.c_str(), cur == &mat)) {
-          Object m = *o;
-          m.userText[kMaterialKey] = mat.name;
-          doc_.replace(id, m);
-          views_[activeView_].opt.rendered = true;
-        }
-      }
-      ImGui::EndCombo();
-    }
-    // Image texture, laid from three sides.
-    auto tm = textureOf(*o);
-    std::string label = tm ? fileName(tm->path) : std::string("(none)");
-    if (ImGui::Button(("Image: " + label).c_str())) {
-      std::string path = openFileDialog("Image texture", {{"Images", {"png", "jpg", "jpeg", "bmp", "tga"}}});
-      if (!path.empty()) {
-        Object m = *o;
-        m.userText[kTextureKey] = encodeTexture({path, tm ? tm->size : 1000.0});
-        doc_.replace(id, m);
-        views_[activeView_].opt.rendered = true;
-      }
-    }
-    if (tm) {
-      ImGui::SameLine();
-      if (ImGui::SmallButton("Remove")) {
-        Object m = *o;
-        m.userText.erase(kTextureKey);
-        doc_.replace(id, m);
-      } else {
-        float size = float(tm->size);
-        if (ImGui::InputFloat("Repeat (mm)", &size, 0, 0, "%.0f", ImGuiInputTextFlags_EnterReturnsTrue) && size > 0) {
-          Object m = *o;
-          m.userText[kTextureKey] = encodeTexture({tm->path, size});
-          doc_.replace(id, m);
-        }
-      }
-    }
-  }
+  materialsUi_->objectProperties();
   layoutsUi_->detailProperties(id);
   clippingProperties(id);
   layersUi_->objectProperties();
@@ -901,6 +861,7 @@ void App::viewport(ViewPanel& v, int index) {
   const bool onTitle = m.x >= p0.x && m.y >= p0.y && m.x < p0.x + v.titleSize.x && m.y < p0.y + v.titleSize.y;
   bool hovered = ImGui::IsItemHovered() && !onTitle;
   double mx = (m.x - p0.x) * scale, my = (m.y - p0.y) * scale;
+  materialsUi_->dropOnView([&] { return v.vr->pick(doc_, v.cam, int(mx), int(my), 2); });
 
   const bool passive = layoutsUi_->passive(index);  // the page around the detail being worked in
   if (hovered && index >= 4 && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) && !pointWanted() && !commandWantsObjects()) {
@@ -916,7 +877,8 @@ void App::viewport(ViewPanel& v, int index) {
   }
   if (!passive) gumballUpdate(v, index, p0, scale, pw, ph, hovered);
   if (!passive) pointsUpdate(v, index, p0, scale, pw, ph, hovered);
-  const bool gumballBusy = gumball_.active >= 0 || (hovered && gumball_.hover >= 0) || cpDrag_.active || (hovered && cpHover_);
+  const bool mappingBusy = !passive && dragButton_ < 0 && materialsUi_->handles().update(v.cam, index, p0, scale, pw, ph, hovered);
+  const bool gumballBusy = mappingBusy || gumball_.active >= 0 || (hovered && gumball_.hover >= 0) || cpDrag_.active || (hovered && cpHover_);
   if (hovered) {
     // Wheel zoom at the cursor.
     if (io.MouseWheel != 0 && !v.locked) {
@@ -1093,6 +1055,7 @@ void App::viewport(ViewPanel& v, int index) {
   for (auto& l : gumballPreview(index)) overlay.push_back(l);
   for (auto& l : curvatureOverlay()) overlay.push_back(l);
   for (auto& l : directionOverlay(v)) overlay.push_back(l);
+  v.opt.waitForTextures = false;
   v.opt.showHidden = showHiddenNow();
   applyPrintDisplay(v.opt);
   layoutsUi_->prepare(v, index);
@@ -1109,6 +1072,7 @@ void App::viewport(ViewPanel& v, int index) {
     drawPreviewLabel(v, dl);
     gumballDraw(v, index, dl, p0, scale, pw, ph);
     if (gumball_.typedOpen && gumball_.view == index) gumballTypedInput();
+    materialsUi_->handles().draw(v.cam, index, dl, p0, scale, pw, ph);
     pointsDraw(v, index, dl, p0, scale, pw, ph);
     drawSubObjects(v, dl, p0, scale, pw, ph);
   }

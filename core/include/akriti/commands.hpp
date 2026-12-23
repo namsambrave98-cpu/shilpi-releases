@@ -57,6 +57,8 @@ struct InputSpec {
   // between two directions from the last point (Rotate) or the ratio of two distances (Scale).
   enum class Measure { Distance, Angle, Ratio } measure = Measure::Distance;
   int onObject = -1;                     // Point: a point on the object picked at this input; a click lands on its surface
+  std::function<bool(const std::vector<std::variant<std::monostate, Vec3, double, std::string, std::vector<ObjectId>, std::vector<Vec3>>>&)> when;
+                                         // asked only when this says so, from the answers so far; empty = always
   // ---- used by commands that choose their prompts as they go (CommandDef::next)
   std::string key;                       // the name the answer is kept under
   std::vector<OptionSpec> options;       // offered at this prompt
@@ -243,6 +245,8 @@ void registerHoleCommands(CommandRegistry& reg);       // hole_commands.cpp
 void registerClippingCommands(CommandRegistry& reg);   // clipping_commands.cpp
 void registerHistoryCommands(CommandRegistry& reg);    // history.cpp
 void registerNurbsCommands(CommandRegistry& reg);      // nurbs_commands.cpp
+void registerMaterialCommands(CommandRegistry& reg);   // material_commands.cpp
+void registerMappingCommands(CommandRegistry& reg);    // mapping_commands.cpp
 void registerNurbsEditCommands(CommandRegistry& reg);  // nurbs_edit_commands.cpp
 void registerLayerCommands(CommandRegistry& reg);      // layer_commands.cpp
 void registerLayoutCommands(CommandRegistry& reg);     // layout_commands.cpp
@@ -324,6 +328,8 @@ class CommandSession {
  private:
   Status feedToken(const std::string& tok);
   Status advance();
+  void skipUnasked();
+  void feedTokens(const std::vector<std::string>& toks, std::size_t first);
   Status execute();
   void say(const std::string& s) { if (print_) print_(s); }
   bool refreshStep();                    // ask the command what comes next; true when there is nothing more

@@ -278,13 +278,43 @@ title block fields once for all sheets. *Show sheet* previews it on screen and
 *Export PDF* writes every sheet as a vector PDF. From the command line:
 `Sheet A3 Standard First`, `TitleBlock Title "Base cabinet"`, `ExportPDF cabinet.pdf`.
 
+## Materials
+
+Tick *Rendered* above the views to see materials, light and shadows. The *Materials* tab on the right shows the ones
+in this file; *Library* opens about 70 ready ones (woods, metals, stone, brick, tiles, glass, paint, fabric, laminate).
+
+- **Give a material:** drag it onto an object, or select objects and double-click it. *To layer* gives it to a layer: everything
+  on it that has no material of its own shows it. `MaterialByLayer` takes an object's own away. Hold Ctrl+Shift and pick single faces first to give them another one.
+- **Change it:** click it and use the editor below: colour, gloss, metallic, reflectivity, transparency, lacquer, sheen, glow.
+  Click a number to type it, drag to slide it. A drag is one step for Undo.
+- **Textures:** for colour, bump, roughness, metallic, opacity and glow, each a pattern (wood, brick, tiles, marble, stone,
+  concrete, fabric and more) or a picture of your own. The picture is kept inside the file.
+- **Laid at real size:** *Size* is the width of one repeat in millimetres. Wood runs along the length of a part, shows its end
+  grain, and turns with the part. *GrainDirection* or *Turn the grain* sets it another way.
+- Typed: `AssignMaterial`, `AssignTexture`, `NewMaterial`, `SetMaterial`, `SetMaterialTexture`, `SelMaterialName`,
+  `RenderMergeIdenticalMaterials`, `ExportMaterial` and `ImportMaterial` (one material as an `.akm` file).
+
+## Texture mapping
+
+*Properties > Texture mapping* says how textures lie on the selected objects: *Planar*, *Box*, *Cylindrical*, *Spherical*,
+*Surface*, *Unwrapped*, from another surface, or the same as another object. Each has a size, a place, a repeat, an offset and
+a rotation, and an object can have several, one to a channel. A texture uses the channel written in its settings.
+
+- *Handles* (`MappingWidget`) shows the mapping in the views: arrows move it, arcs turn it, squares size it.
+- `Unwrap` lays the faces flat, cut along edges you pick or by itself. `UVEditor` then moves, turns, sizes and packs the
+  pieces over the picture, and saves their outline as a picture to paint on.
+- The mapping goes with the object when it is moved, turned, scaled or mirrored.
+
 ## Files
 
 *File > Open or import* reads `.akr`, `.3dm`, `.step`/`.stp` and
 `.iges`/`.igs` (you can also drop files on the window). *Save* writes `.akr`,
-which keeps everything, including the node graph. *Export* writes `.3dm`,
+which keeps everything, including the node graph, materials and the pictures they use. *Export* writes `.3dm`,
 STEP, IGES, STL, DXF and SVG — all objects or only the selection — and PDF
 (the drawing sheets, or the Top view when there are none).
+
+Materials, their pictures and the texture mapping also go through `.3dm`. Patterns are written as pictures, so other
+programs show them too.
 
 ## Nodes
 

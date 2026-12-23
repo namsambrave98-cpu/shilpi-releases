@@ -763,50 +763,8 @@ void registerBuiltinCommands(CommandRegistry& r) {
             [](CommandContext&) { throw GeometryError("PointsOn works in the app's viewports"); }});
     add(r, {"PointsOff", {}, "Hide control points (F11)", "Surfaces", Persona::All, {},
             [](CommandContext&) { throw GeometryError("PointsOff works in the app's viewports"); }});
-    add(r, {"AssignMaterial", {"RenderMaterial"}, "Give objects a render material (see Materials for the list)", "Render",
-            Persona::All, {objs("Objects"), text("Material", "Teak wood")},
-            [](CommandContext& c) {
-              auto* m = findMaterial(c.text(1));
-              if (!m) throw GeometryError("no material called \"" + c.text(1) + "\"; type Materials to see the list");
-              for (auto id : c.objects(0)) {
-                Object o = *c.doc().get(id);
-                o.userText[kMaterialKey] = m->name;
-                c.doc().replace(id, o);
-              }
-              c.print("Material " + m->name + " on " + std::to_string(c.objects(0).size()) + " object(s)");
-            }});
-    add(r, {"AssignTexture", {}, "Lay an image (PNG or JPG) on objects from three sides; size is one repeat in mm",
-            "Render", Persona::All, {objs("Objects"), text("Image file", ""), num("Size of one repeat (mm)", "1000")},
-            [](CommandContext& c) {
-              std::string path = c.text(1);
-              if (path.size() > 1 && path.front() == '"' && path.back() == '"') path = path.substr(1, path.size() - 2);
-              if (path.empty()) throw GeometryError("give the image file, or none to take the texture off");
-              if (path != "none") {
-                if (FILE* f = std::fopen(path.c_str(), "rb")) std::fclose(f);
-                else throw GeometryError("cannot open " + path);
-              }
-              for (auto id : c.objects(0)) {
-                Object o = *c.doc().get(id);
-                if (path == "none") o.userText.erase(kTextureKey);
-                else o.userText[kTextureKey] = encodeTexture({path, c.number(2)});
-                c.doc().replace(id, o);
-              }
-            }});
-    add(r, {"Materials", {}, "List the built-in render materials", "Render", Persona::All, {},
-            [](CommandContext& c) {
-              std::string group, line;
-              for (auto& m : materialLibrary()) {
-                if (m.group != group) {
-                  if (!line.empty()) c.print(line);
-                  group = m.group;
-                  line = group + ": ";
-                } else {
-                  line += ", ";
-                }
-                line += m.name;
-              }
-              if (!line.empty()) c.print(line);
-            }});
+    registerMaterialCommands(r);
+    registerMappingCommands(r);
     for (auto [n, h] : {std::pair{"Zebra", "Zebra stripe analysis in shaded views"}, std::pair{"ZebraOff", "Turn zebra stripes off"},
                         std::pair{"EMap", "Environment map analysis in shaded views"}, std::pair{"EMapOff", "Turn the environment map off"},
                         std::pair{"SetDisplayMode", "Wireframe, Shaded or Rendered for the active view"},

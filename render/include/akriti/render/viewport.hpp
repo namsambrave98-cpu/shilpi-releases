@@ -9,6 +9,7 @@
 #include <akriti/document.hpp>
 #include <akriti/render/camera.hpp>
 #include <akriti/render/gpu.hpp>
+#include <akriti/render/material_cache.hpp>
 #include <akriti/tessellate.hpp>
 
 #include <cstdint>
@@ -29,6 +30,7 @@ struct DisplayOptions {
   bool rendered = false;             // Rendered mode: materials, textures, sun and sky lighting
   bool shadows = true;               // Rendered: sun shadows
   bool groundPlane = true;           // Rendered: a ground under the model that takes shadows
+  bool waitForTextures = true;       // off: small stand-ins until big textures are ready (the app)
   float curvatureRed = 0.02f;         // CurvatureAnalysis: 1 / the radius drawn red (mm)
   int analysis = 0;                  // surface analysis in shaded views: 0 none, 1 zebra stripes, 2 environment map
   // Where the view looks from: the model, a layout's page, or the model through a detail.
@@ -66,7 +68,9 @@ struct PickHit {
 // GPU buffers for every object, shared by all viewports. Rebuilt per object when it changes.
 class SceneCache {
  public:
-  explicit SceneCache(Gpu& gpu);
+  // Give another cache to share its materials and textures (the material editor's small pictures do).
+  explicit SceneCache(Gpu& gpu, const SceneCache* shareMaterials = nullptr);
+  SceneCache(Gpu& gpu, std::shared_ptr<MaterialCache> materials) : gpu_(gpu), materials_(std::move(materials)) {}
   ~SceneCache();
   void sync(const Document& doc);
   void clear();
@@ -82,6 +86,12 @@ class SceneCache {
     std::uint32_t indexCount = 0;
     std::uint32_t edgeVertexCount = 0;
     std::uint32_t pointCount = 0;    // point objects are drawn as small crosses
+    // For Rendered views, made when first needed.
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> faceRange;  // per face: first index, count
+    WGPUBuffer uvs = nullptr;        // the surface's own coordinates 0..1 and mm, two stored sets (32 bytes)
+    WGPUBuffer mappingBuf = nullptr;
+    WGPUBindGroup mappingGroup = nullptr;
+    std::shared_ptr<const ObjectMapping> mapping, uvMapping;
   };
   const std::map<ObjectId, Entry>& entries() const { return entries_; }
   std::shared_ptr<const DisplayMesh> mesh(ObjectId id) const;
@@ -97,11 +107,19 @@ class SceneCache {
   std::vector<Cap> caps(const Document& doc, const ViewContext& view);
   std::uint64_t triangleCount() const;
   double lastSyncMs() const { return lastSyncMs_; }
+  MaterialCache& materials() const { return *materials_; }
+  // The mapping uniform of an object, and its stored texture coordinates.
+  WGPUBindGroup mappingGroup(ObjectId id, const Object& o);
+  WGPUBuffer textureCoordinates(ObjectId id, const Object& o);
+  WGPUBuffer noCoordinates(std::uint32_t vertices);  // zeros, for objects that need none
 
  private:
   void release(Entry& e);
   void upload(Entry& e, std::shared_ptr<const DisplayMesh> m, bool wholeCurves);
   Gpu& gpu_;
+  std::shared_ptr<MaterialCache> materials_;
+  WGPUBuffer zeros_ = nullptr;
+  std::uint32_t zeroCount_ = 0;
   std::map<ObjectId, Entry> entries_;
   std::map<std::pair<const void*, const void*>, Entry> capEntries_;  // by the region's and outline's own data
   std::vector<TopoDS_Shape> capShapes_;
@@ -174,25 +192,24 @@ class ViewportRenderer {
   BBox groundBox_;
   std::size_t groundSlot_ = 0;
   bool groundOn_ = false;
-  // Image textures (Rendered mode), loaded once per file and kept by path.
-  struct GpuTexture {
-    WGPUTexture tex = nullptr;
-    WGPUTextureView view = nullptr;
-    WGPUBindGroup group = nullptr;
-  };
-  std::map<std::string, GpuTexture> textures_;
-  GpuTexture white_;
-  WGPUBindGroupLayout textureLayout_ = nullptr;
   WGPUPipelineLayout renderLayout_ = nullptr;
-  WGPUSampler textureSampler_ = nullptr;
-  std::vector<WGPUBindGroup> slotTexture_;  // per draw slot
-  GpuTexture makeTexture(const std::uint8_t* rgba, int w, int h, const char* label);
-  WGPUBindGroup textureGroup(const std::string& path);
+  // What to draw in Rendered views: a run of faces of one object with one material.
+  struct Draw {
+    std::size_t slot = 0;
+    std::uint32_t first = 0, count = 0;
+    WGPUBindGroup material = nullptr, mapping = nullptr;
+    WGPUBuffer uvs = nullptr;
+    bool glass = false;
+    double distance = 0;
+  };
+  std::vector<Draw> draws_;
+  void addDraws(const Document& doc, const Camera& cam, ObjectId id, const Object& o, const SceneCache::Entry& e, std::size_t slot);
   std::vector<bool> ghost_;  // per draw slot: a hidden object drawn as edges for picking
   bool lastShowHidden_ = false;
   struct SlotLine {
     float width = 1;          // pixels
     bool wide = false;        // needs drawWide
+    bool picked = false;      // a selected object
     bool draw = true;
   };
   std::vector<SlotLine> lines_;                // per draw slot
@@ -203,7 +220,6 @@ class ViewportRenderer {
   };
   std::vector<CapSlot> capSlots_;
   WGPURenderPipeline capPipe_ = nullptr, wideEdgePipe_ = nullptr, wideHiddenPipe_ = nullptr;
-  std::vector<bool> glass_;  // per draw slot: drawn after the opaque faces with blending
   WGPURenderPipeline meshPipe_ = nullptr, meshXrayPipe_ = nullptr, edgePipe_ = nullptr, overlayPipe_ = nullptr,
                      overlayTopPipe_ = nullptr, meshPickPipe_ = nullptr, edgePickPipe_ = nullptr;
   WGPUBuffer frameBuf_ = nullptr, objectBuf_ = nullptr, overlayBuf_ = nullptr;
