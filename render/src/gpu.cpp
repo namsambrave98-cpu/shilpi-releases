@@ -1,4 +1,5 @@
 #include <akriti/render/gpu.hpp>
+#include <akriti/trace.hpp>
 
 #include <wgpu.h>
 
@@ -108,9 +109,17 @@ Gpu::Gpu(WGPUInstance instance, WGPUSurface surface) {
   dd.uncapturedErrorCallbackInfo.callback = [](WGPUDevice const*, WGPUErrorType type, WGPUStringView msg, void* u1, void*) {
     auto* self = static_cast<Gpu*>(u1);
     self->lastError_ = str(msg);
+    if (self->errors_++ < 40) trace::note("graphics error: " + self->lastError_.substr(0, 700));
     std::fprintf(stderr, "[gpu error %d] %s\n", int(type), self->lastError_.c_str());
   };
   dd.uncapturedErrorCallbackInfo.userdata1 = this;
+  dd.deviceLostCallbackInfo.mode = WGPUCallbackMode_AllowSpontaneous;
+  dd.deviceLostCallbackInfo.callback = [](WGPUDevice const*, WGPUDeviceLostReason reason, WGPUStringView msg, void* u1, void*) {
+    if (reason == WGPUDeviceLostReason_Destroyed) return;   // by us
+    static_cast<Gpu*>(u1)->lost_ = true;
+    trace::note("the graphics are gone: " + str(msg));
+  };
+  dd.deviceLostCallbackInfo.userdata1 = this;
   struct DeviceResult {
     WGPUDevice d = nullptr;
     std::string msg;
@@ -147,6 +156,16 @@ Gpu::~Gpu() {
   if (device_) wgpuDeviceRelease(device_);
   if (adapter_) wgpuAdapterRelease(adapter_);
   if (ownsInstance_ && instance_) wgpuInstanceRelease(instance_);
+}
+
+bool Gpu::submit(WGPUCommandEncoder encoder) {
+  const unsigned before = errors_;
+  WGPUCommandBuffer cb = wgpuCommandEncoderFinish(encoder, nullptr);
+  wgpuCommandEncoderRelease(encoder);
+  const bool good = cb && errors_ == before && !lost_;
+  if (good) wgpuQueueSubmit(queue_, 1, &cb);
+  if (cb) wgpuCommandBufferRelease(cb);
+  return good;
 }
 
 void Gpu::waitIdle() { wgpuDevicePoll(device_, true, nullptr); }

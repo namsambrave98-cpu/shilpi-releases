@@ -494,10 +494,7 @@ void Canvas::paint(WGPUTextureView into, std::size_t from, std::size_t to, bool 
   }
   wgpuRenderPassEncoderEnd(pass);
   wgpuRenderPassEncoderRelease(pass);
-  WGPUCommandBuffer cb = wgpuCommandEncoderFinish(enc, nullptr);
-  wgpuQueueSubmit(gpu_.queue(), 1, &cb);
-  wgpuCommandBufferRelease(cb);
-  wgpuCommandEncoderRelease(enc);
+  gpu_.submit(enc);
 }
 
 void Scene::update(Canvas& c, const MemDb& db, const std::string& space, const Placement& v, int w, int h, const Settings& s, bool now) {

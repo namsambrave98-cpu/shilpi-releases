@@ -29,6 +29,7 @@
 #include <filesystem>
 #include <iostream>
 #include <string>
+#include <thread>
 #include <vector>
 
 #if defined(_WIN32)
@@ -158,13 +159,27 @@ void screenPicture(render::Gpu& gpu, app::App& a, WGPUTextureFormat format, int 
   ImGui_ImplWGPU_RenderDrawData(ImGui::GetDrawData(), pass);
   wgpuRenderPassEncoderEnd(pass);
   wgpuRenderPassEncoderRelease(pass);
-  WGPUCommandBuffer cb = wgpuCommandEncoderFinish(enc, nullptr);
-  wgpuQueueSubmit(gpu.queue(), 1, &cb);
-  wgpuCommandBufferRelease(cb);
-  wgpuCommandEncoderRelease(enc);
+  gpu.submit(enc);
   a.takeScreen(render::readPicture(gpu, tex, w, h, format == WGPUTextureFormat_BGRA8Unorm || format == WGPUTextureFormat_BGRA8UnormSrgb), w, h);
   wgpuTextureViewRelease(view);
   wgpuTextureRelease(tex);
+}
+
+// The graphics driver stopped, or shows nothing for long while the person wants to leave. What is not saved
+// is kept, and the program ends with a word instead of standing there.
+static void giveUp(render::Gpu& gpu, app::App& a, GLFWwindow* window, double since) {
+  static bool said = false;
+  if (!said) said = true, trace::note(gpu.lost() ? "no more pictures: the graphics are gone" : "no picture could be shown for " + std::to_string(int(glfwGetTime() - since)) + " s");
+  if (!gpu.lost() && !a.quitAsked()) return;
+  const bool kept = a.rescue();
+  trace::note(kept ? "unsaved work was kept; closing" : "nothing was unsaved; closing");
+#if defined(_WIN32)
+  MessageBoxW(glfwGetWin32Window(window), kept ? L"The graphics of this computer stopped, so Akriti has to close.\n\nYour unsaved work was kept. Start Akriti again and type Autosave Recover (RECOVER in a 2D drawing)."
+                                               : L"The graphics of this computer stopped, so Akriti has to close. Everything was saved.\n\nPlease start it again.",
+              L"Akriti", MB_OK | MB_ICONWARNING);
+#endif
+  (void)window;
+  ak::leave(gpu.lost() ? 1 : 0);
 }
 
 static int run(int argc, char** argv) {
@@ -286,6 +301,7 @@ static int run(int argc, char** argv) {
   int frameNo = 0;
   std::string lastTitle;
   bool warmed = false;
+  double failingSince = -1;  // since when no picture could be shown
 
   while (!glfwWindowShouldClose(window) && !application.quitRequested()) {
     if (application.resting()) glfwWaitEventsTimeout(0.25);
@@ -300,6 +316,7 @@ static int run(int argc, char** argv) {
     lastFrame = glfwGetTime();
     if (glfwGetWindowAttrib(window, GLFW_ICONIFIED)) {
       glfwWaitEventsTimeout(0.1);
+      failingSince = -1;
       continue;
     }
     glfwGetFramebufferSize(window, &fbw, &fbh);
@@ -316,10 +333,20 @@ static int run(int argc, char** argv) {
     if (st.status != WGPUSurfaceGetCurrentTextureStatus_SuccessOptimal &&
         st.status != WGPUSurfaceGetCurrentTextureStatus_SuccessSuboptimal) {
       if (st.texture) wgpuTextureRelease(st.texture);
+      if (failingSince < 0) failingSince = glfwGetTime();
+      if (gpu->lost() || glfwGetTime() - failingSince > 3) giveUp(*gpu, application, window, failingSince);
+      std::this_thread::sleep_for(std::chrono::milliseconds(15));
       configure(*gpu, ss, fbw, fbh);
       continue;
     }
     glfwPollEvents();
+    // The window may have got another size while we waited: a picture of the new size does not fit on the old one.
+    int nowW = 0, nowH = 0;
+    glfwGetFramebufferSize(window, &nowW, &nowH);
+    if (nowW != fbw || nowH != fbh) {
+      wgpuTextureRelease(st.texture);
+      continue;
+    }
 
     std::unique_ptr<trace::Step> drawing;
     if (frameNo < 5) drawing = std::make_unique<trace::Step>("drawing frame " + std::to_string(frameNo + 1));
@@ -352,12 +379,11 @@ static int run(int argc, char** argv) {
     ImGui_ImplWGPU_RenderDrawData(ImGui::GetDrawData(), pass);
     wgpuRenderPassEncoderEnd(pass);
     wgpuRenderPassEncoderRelease(pass);
-    WGPUCommandBuffer cb = wgpuCommandEncoderFinish(enc, nullptr);
-    wgpuQueueSubmit(gpu->queue(), 1, &cb);
-    wgpuCommandBufferRelease(cb);
-    wgpuCommandEncoderRelease(enc);
+    gpu->submit(enc);
     if (application.wantsScreen()) screenPicture(*gpu, application, ss.format, fbw, fbh);
     wgpuSurfacePresent(ss.surface);
+    failingSince = -1;
+    if (gpu->lost()) giveUp(*gpu, application, window, 0);
     wgpuTextureViewRelease(view);
     wgpuTextureRelease(st.texture);
     if (trace::Timer::on()) trace::Timer::took("in all", trace::Timer::now() - began), trace::Timer::picture();
@@ -367,15 +393,12 @@ static int run(int argc, char** argv) {
     if (shotFrames && frameNo >= shotFrames) break;
   }
 
-  ImGui_ImplWGPU_Shutdown();
-  ImGui_ImplGlfw_Shutdown();
-  ImGui::DestroyContext();
-  wgpuSurfaceRelease(ss.surface);
-  gpu.reset();
-  wgpuInstanceRelease(instance);
-  glfwDestroyWindow(window);
-  glfwTerminate();
-  return 0;
+  // Gone at once. The system takes back windows, memory and graphics by itself; tidying them up here means
+  // waiting for shaders under way, sockets and drivers, and the window would stand there not answering.
+  glfwHideWindow(window);
+  application.goodbye();
+  trace::note("closed");
+  ak::leave(0);
 }
 
 #if AKRITI_CLI_IN_APP

@@ -48,7 +48,7 @@ DraftUi::DraftUi(render::Gpu& gpu, Host host) : gpu_(gpu), host_(std::move(host)
   loadPrefs();
   newDrawing();
 }
-DraftUi::~DraftUi() { savePrefs(); }
+DraftUi::~DraftUi() = default;
 
 void DraftUi::print(const std::string& s) {
   static const bool echo = std::getenv("AKRITI_ECHO_LOG") != nullptr;

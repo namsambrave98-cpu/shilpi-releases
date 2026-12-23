@@ -135,10 +135,23 @@ App::App(render::Gpu& gpu, GLFWwindow* window)
   startUpNotes();
 }
 
-App::~App() {
-  // Closed in the ordinary way: what was not saved was let go on purpose.
+App::~App() = default;
+// Closed in the ordinary way: what was not saved was let go on purpose.
+void App::goodbye() {
   std::error_code ec;
   if (autosaved_) std::filesystem::remove(autosaved_->first, ec);
+  savePrefs();
+  draft_->goodbye();
+}
+bool App::quitAsked() const { return quit_ || asked_ || draft_->quitting(); }
+bool App::rescue() {
+  bool kept = false;
+  try {
+    if (unsaved()) kept = saveCopy(autosavePath());
+  } catch (const std::exception& e) {
+    trace::note(std::string("the model could not be kept: ") + e.what());
+  }
+  return draft_->rescue() || kept;
 }
 
 bool App::resting() const {

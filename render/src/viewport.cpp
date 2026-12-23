@@ -1479,10 +1479,7 @@ bool ViewportRenderer::render(const Document& doc, const Camera& cam, const Disp
   }
   wgpuRenderPassEncoderEnd(pass);
   wgpuRenderPassEncoderRelease(pass);
-  WGPUCommandBuffer cb = wgpuCommandEncoderFinish(enc, nullptr);
-  wgpuQueueSubmit(gpu_.queue(), 1, &cb);
-  wgpuCommandBufferRelease(cb);
-  wgpuCommandEncoderRelease(enc);
+  gpu_.submit(enc);
   return true;
 }
 
@@ -1508,10 +1505,7 @@ std::vector<std::uint8_t> readTexture(Gpu& g, WGPUTexture tex, int x0, int y0, i
   dst.layout.rowsPerImage = std::uint32_t(h);
   WGPUExtent3D size{std::uint32_t(w), std::uint32_t(h), 1};
   wgpuCommandEncoderCopyTextureToBuffer(enc, &src, &dst, &size);
-  WGPUCommandBuffer cb = wgpuCommandEncoderFinish(enc, nullptr);
-  wgpuQueueSubmit(g.queue(), 1, &cb);
-  wgpuCommandBufferRelease(cb);
-  wgpuCommandEncoderRelease(enc);
+  g.submit(enc);
   MapWait mw;
   WGPUBufferMapCallbackInfo ci = WGPU_BUFFER_MAP_CALLBACK_INFO_INIT;
   ci.mode = WGPUCallbackMode_AllowSpontaneous;
@@ -1601,10 +1595,7 @@ void ViewportRenderer::renderIds(const Document& doc, const Camera& cam) {
   pickSlots_ = slotToId_;
   wgpuRenderPassEncoderEnd(pass);
   wgpuRenderPassEncoderRelease(pass);
-  WGPUCommandBuffer cb = wgpuCommandEncoderFinish(enc, nullptr);
-  wgpuQueueSubmit(gpu_.queue(), 1, &cb);
-  wgpuCommandBufferRelease(cb);
-  wgpuCommandEncoderRelease(enc);
+  gpu_.submit(enc);
 }
 
 std::vector<std::uint32_t> ViewportRenderer::readIds(int x0, int y0, int w, int h) {

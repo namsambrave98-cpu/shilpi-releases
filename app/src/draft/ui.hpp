@@ -93,6 +93,9 @@ class DraftUi {
   };
   DraftUi(render::Gpu& gpu, Host host);
   ~DraftUi();
+  void goodbye() { savePrefs(); }
+  bool quitting() const { return quitting_; }
+  bool rescue();   // safety copies of every unsaved drawing; false when there was none
   void askClose();  // ask about each unsaved drawing, then leave
 
   void frame();

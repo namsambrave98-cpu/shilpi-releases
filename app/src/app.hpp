@@ -147,6 +147,9 @@ class App {
   // drawn into before ImGui renders.
   void frame();
   bool quitRequested() const { return quit_; }
+  bool quitAsked() const;  // the question about unsaved work is up, or the program is about to end
+  void goodbye();          // the last thing before the program ends
+  bool rescue();           // keep copies of what is not saved; false when there was nothing
   void requestQuit();  // asks about unsaved work first
   void pumpAi();        // every turn of the main loop, also while minimised
   // Start-up is over: get the shaders the views have not needed yet ready meanwhile.

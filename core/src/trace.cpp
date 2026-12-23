@@ -46,7 +46,18 @@ void open(const std::filesystem::path& p) {
   s.start = std::chrono::steady_clock::now();
   std::error_code e;
   std::filesystem::create_directories(p.parent_path(), e);
-  s.file.open(p, std::ios::trunc);
+  // The logs of the last runs stay beside it: startup-log-1.txt is the run before this one.
+  auto old = [&](int n) { return p.parent_path() / (p.stem().string() + "-" + std::to_string(n) + p.extension().string()); };
+  std::error_code none;
+  if (std::filesystem::exists(p, none)) {
+    std::filesystem::remove(old(8), none);
+    for (int n = 7; n > 0; --n) std::filesystem::rename(old(n), old(n + 1), none);
+    std::filesystem::rename(p, old(1), none);
+  }
+  // Another Akriti that is open now holds its log: this one gets a name of its own.
+  std::filesystem::path mine = p;
+  if (std::filesystem::exists(p, none)) mine = p.parent_path() / (p.stem().string() + "-second-" + std::to_string(std::chrono::system_clock::now().time_since_epoch().count() / 1000000000 % 100000) + p.extension().string());
+  s.file.open(mine, std::ios::trunc);
   s.open = s.file.good();
   if (!s.open) return;
   s.watch = std::thread([] {

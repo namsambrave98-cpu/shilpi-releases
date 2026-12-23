@@ -99,10 +99,7 @@ MaterialPreviews::Picture MaterialPreviews::get(const Document& doc, const Mater
     WGPUExtent3D ext{std::uint32_t(kSize), std::uint32_t(kSize), 1};
     WGPUCommandEncoder enc = wgpuDeviceCreateCommandEncoder(gpu_.device(), nullptr);
     wgpuCommandEncoderCopyTextureToTexture(enc, &src, &dst, &ext);
-    WGPUCommandBuffer cb = wgpuCommandEncoderFinish(enc, nullptr);
-    wgpuQueueSubmit(gpu_.queue(), 1, &cb);
-    wgpuCommandBufferRelease(cb);
-    wgpuCommandEncoderRelease(enc);
+    gpu_.submit(enc);
     it = cells_.emplace(m.get(), Cell{index, frame_, m}).first;
   }
   it->second.used = frame_;

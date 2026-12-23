@@ -647,10 +647,15 @@ void DraftUi::autosave() {
   const double now = ImGui::GetTime();
   if (prefs_.autosaveMinutes <= 0 || ses().busy() || now - autosaved_ < prefs_.autosaveMinutes * 60.0) return;
   autosaved_ = now;
+  rescue();
+}
+bool DraftUi::rescue() {
+  bool any = false;
   fs::path dir = ownFolder() / "safety copies";
   std::error_code ec;
   fs::create_directories(dir, ec);
-  for (auto& k : docs_) if (k->dirty()) spill(dir / u8(str(u8(k->name).stem()) + ".akd"), writeDrawing(k->db));
+  for (auto& k : docs_) if (k->dirty()) any = spill(dir / u8(str(u8(k->name).stem()) + ".akd"), writeDrawing(k->db)) || any;
+  return any;
 }
 
 // The list of words for SPELL comes with the app; words people add are kept beside their settings.

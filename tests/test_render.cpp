@@ -277,3 +277,29 @@ TEST_CASE("many small objects drawn together look as they do one by one") {
   CHECK(found > 10);
   CHECK(a.pickRect(d, cam, 0, 0, 479, 359).size() > 100);
 }
+
+TEST_CASE("work with a mistake in it is left out, and the program goes on") {
+  Gpu gpu;
+  WGPUTextureDescriptor td = WGPU_TEXTURE_DESCRIPTOR_INIT;
+  td.size = {64, 64, 1}, td.format = WGPUTextureFormat_RGBA8Unorm, td.usage = WGPUTextureUsage_RenderAttachment;
+  WGPUTexture tex = wgpuDeviceCreateTexture(gpu.device(), &td);
+  WGPUTextureView view = wgpuTextureCreateView(tex, nullptr);
+  auto draw = [&](std::uint32_t w) {
+    WGPURenderPassColorAttachment ca = WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT;
+    ca.view = view, ca.loadOp = WGPULoadOp_Clear, ca.storeOp = WGPUStoreOp_Store;
+    WGPURenderPassDescriptor rp = WGPU_RENDER_PASS_DESCRIPTOR_INIT;
+    rp.colorAttachmentCount = 1, rp.colorAttachments = &ca;
+    WGPUCommandEncoder enc = wgpuDeviceCreateCommandEncoder(gpu.device(), nullptr);
+    WGPURenderPassEncoder pass = wgpuCommandEncoderBeginRenderPass(enc, &rp);
+    wgpuRenderPassEncoderSetScissorRect(pass, 0, 0, w, 64);  // too wide: what a window that shrank asks for
+    wgpuRenderPassEncoderEnd(pass);
+    wgpuRenderPassEncoderRelease(pass);
+    return gpu.submit(enc);
+  };
+  CHECK(draw(64));
+  CHECK_FALSE(draw(100));
+  CHECK(draw(64));
+  gpu.waitIdle();
+  wgpuTextureViewRelease(view);
+  wgpuTextureRelease(tex);
+}
