@@ -660,6 +660,38 @@ std::vector<float> coordinates(const TopoDS_Shape& s, const TextureMapping& m, c
   return out;
 }
 
+std::shared_ptr<const UvLayout> baked(const TopoDS_Shape& s, const TextureMapping& m, const DisplayMesh& mesh) {
+  const std::vector<float> uv = coordinates(s, m, mesh);
+  auto out = std::make_shared<UvLayout>();
+  TopTools_IndexedMapOfShape faces;
+  TopExp::MapShapes(s, TopAbs_FACE, faces);
+  std::size_t at = 0;
+  for (int fi = 1; fi <= faces.Extent(); ++fi) {
+    UvFace f;
+    f.island = fi - 1;
+    TopLoc_Location loc;
+    Handle(Poly_Triangulation) tri = BRep_Tool::Triangulation(TopoDS::Face(faces(fi)), loc);
+    if (!tri.IsNull()) {
+      const std::size_t count = std::size_t(tri->NbNodes());
+      if (tri->HasUVNodes() && (at + count) * 2 <= uv.size()) {
+        for (std::size_t i = 0; i < count; ++i) {
+          const gp_Pnt2d q = tri->UVNode(int(i) + 1);
+          f.st.push_back(float(q.X())), f.st.push_back(float(q.Y()));
+        }
+        f.uv.assign(uv.begin() + long(at * 2), uv.begin() + long((at + count) * 2));
+        for (int i = 1; i <= tri->NbTriangles(); ++i) {
+          int a, b, c;
+          tri->Triangle(i).Get(a, b, c);
+          for (int k : {a, b, c}) f.tri.push_back(std::uint32_t(k - 1));
+        }
+      }
+      at += count;
+    }
+    out->faces.push_back(std::move(f));
+  }
+  return out;
+}
+
 // ---- fitting --------------------------------------------------------------------------------------
 
 std::vector<Vec3> shapePoints(const TopoDS_Shape& s) {

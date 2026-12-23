@@ -345,6 +345,7 @@ void App::loadPrefs() {
       }
       if (all.size() == 2 && !(all[0].panels.empty() && all[1].panels.empty())) stacks_ = all;
     }
+    if (k == "export.dxf") dxfScheme_ = std::clamp(std::atoi(v.c_str()), 0, 2);
     if (k == "ui.icons") iconInk_ = std::clamp(std::atoi(v.c_str()), 0, 2);
     if (k.rfind("macro.", 0) == 0) {   // one line in the file: \\n between its lines
       std::string t;
@@ -433,6 +434,7 @@ void App::savePrefs() const {
   for (auto& [k, v] : keyOverrides_) s["key." + k] = v;
   for (auto& [k, v] : aliases_) s["alias." + k] = v;
   s["ui.icons"] = std::to_string(iconInk_);
+  s["export.dxf"] = std::to_string(dxfScheme_);
   std::string stacks;
   for (auto& p : stacks_) {
     stacks += std::to_string(p.open);

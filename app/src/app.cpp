@@ -497,6 +497,7 @@ void App::exportDialog(bool selectedOnly) {
   std::string p = saveFileDialog(selectedOnly ? "Export selected" : "Export all", f, "export.3dm");
   if (p.empty()) return;
   io::ExportOptions o;
+  o.curveTolerance = dxfScheme_ == 1 ? 0.001 : dxfScheme_ == 2 ? 0.1 : 0.01;
   o.selectedOnly = selectedOnly;
   try {
     io::exportFile(doc_, p, o);
@@ -1084,7 +1085,7 @@ void App::viewport(ViewPanel& v, int index) {
   if (!passive && shape_.kind == ShapePick::None) pointsUpdate(v, index, p0, scale, pw, ph, hovered);
   const bool mappingBusy = !passive && dragButton_ < 0 && materialsUi_->handles().update(v.cam, index, p0, scale, pw, ph, hovered);
   const bool shaping = !passive && modelView(index) && shapeUpdate(v, index, p0, scale, pw, ph, hovered);
-  const bool gumballBusy = shaping || mappingBusy || gumball_.active >= 0 || (hovered && gumball_.hover >= 0) || cpDrag_.active || (hovered && cpHover_);
+  const bool gumballBusy = shaping || mappingBusy || gumball_.active >= 0 || (hovered && gumball_.hover >= 0) || cpDrag_.active || (hovered && cpHover_) || (hovered && viewWidgetIn_ == index && !viewWidgetHot_.empty());
   if (hovered) {
     // Wheel zoom at the cursor.
     if (io.MouseWheel != 0 && !v.locked) {
@@ -1320,6 +1321,7 @@ void App::viewport(ViewPanel& v, int index) {
 
   drawAnnotations(v, dl, p0, scale, pw, ph);
   drawClipping(v, dl, p0, scale, pw, ph);
+  if (viewWidgets_ && modelView(index)) namedViewWidgets(v, index, dl, p0, scale, pw, ph);
   if (!passive) {
     drawPreviewLabel(v, dl);
     gumballDraw(v, index, dl, p0, scale, pw, ph);

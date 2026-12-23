@@ -308,6 +308,7 @@ SubD objects are smooth forms shaped by a cage of points, edges and faces, as in
 - **Faces:** `ExtrudeSubD`, `Inset`, `SubDivide`, `Bridge`, `Fill`, `InsertPoint`, `DeleteFaces`. Delete with an edge or point picked melts the faces beside it into one.
 - **Edges:** `Crease` makes edges sharp and `RemoveCrease` smooth again; `Bevel`, `InsertEdge`, `Slide`, `Stitch`. `SelEdgeLoop`, `SelEdgeRing` and `SelFaceLoop` pick whole rows from one edge.
 - **Both sides alike:** `Reflect` keeps two halves the same while you work on one; `RemoveSymmetry` ends it.
+- **Alike all the way round:** `Radiate` takes one slice from the centre and repeats it, so that a change to one part goes to all; `RadiateFind` finds this from two faces of a SubD that is built that way already. A change that runs into its own copies stays by itself and ends the symmetry.
 - `SubDDisplayToggle` switches between the smooth form and its cage. `ToNURBS` turns a SubD into ordinary surfaces. Booleans, fillets
   and other cutting commands do that by themselves. SubD objects are kept in .akr and .3dm files.
 

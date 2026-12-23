@@ -242,6 +242,11 @@ class App {
   std::vector<PanelStack> stacks_ = usualStacks();    // always two; one may be empty
   double panelSplit_ = 0.45;                          // height of the upper one
   std::string panelDrag_;
+  int dxfScheme_ = 0;                                 // 0 default, 1 fine, 2 coarse
+  bool viewWidgets_ = false;                          // the cameras of the named views are drawn
+  std::string viewWidgetHot_;                         // the one under the mouse
+  int viewWidgetIn_ = -1;
+  void namedViewWidgets(ViewPanel& v, int index, ImDrawList* dl, ImVec2 p0, float scale, std::uint32_t pw, std::uint32_t ph);
   const std::vector<std::string>& panelNames() const;
   bool panelShown(const std::string& name) const;
   void showPanel(const std::string& name);

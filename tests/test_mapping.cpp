@@ -347,3 +347,19 @@ TEST_CASE("the smaller material and mapping commands") {
   REQUIRE_FALSE(said.empty());
   s.start("RenderReportImageFiles"), s.start("RefreshAllTextures");
 }
+
+TEST_CASE("BakeMapping keeps the look and lets go of the mapping's shape") {
+  Document d;
+  auto id = run(d, "Box 0,0,0 200,100 50");
+  run(d, "ApplyBoxMapping " + ref(id) + " enter Object Yes 1");
+  run(d, "EditMapping " + ref(id) + " enter 1 Rotation 0 0 30");
+  const auto mesh = tessellate(d.get(id)->shape);
+  const auto was = mapping::coordinates(d.get(id)->shape, ch(d, id), mesh);
+  run(d, "BakeMapping " + ref(id) + " enter 1");
+  CHECK(ch(d, id).type == MappingType::Unwrap);
+  const auto now = mapping::coordinates(d.get(id)->shape, ch(d, id), mesh);
+  REQUIRE(was.size() == now.size());
+  float off = 0;
+  for (std::size_t i = 0; i < was.size(); ++i) off = std::max(off, std::abs(was[i] - now[i]));
+  CHECK(off < 1e-4f);
+}

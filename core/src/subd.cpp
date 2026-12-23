@@ -182,7 +182,7 @@ SubD refined(const SubD& s, int times) {
   for (int i = 0; i < times; ++i) {
     const Net n(r);
     SubD q = step(r, n, sharpOf(r, n));
-    q.mirror = s.mirror, q.flat = s.flat;
+    q.mirror = s.mirror, q.around = s.around, q.turns = s.turns, q.flat = s.flat;
     r = std::move(q);
   }
   return r;
@@ -911,8 +911,9 @@ void follow(Object& o) {
     for (auto& p : f->cage.v) p = map(p);
     if (det(t) < 0)
       for (auto& q : f->cage.f) std::reverse(q.begin(), q.end());
-    if (f->cage.mirror) {
-      auto& p = *f->cage.mirror;
+    for (auto* m : {&f->cage.mirror, &f->cage.around}) {
+      if (!*m) continue;
+      auto& p = **m;
       const Vec3 at = map(p.origin), x = map(p.origin + p.xAxis) - at, y = map(p.origin + p.yAxis) - at;
       p.origin = at, p.xAxis = x.normalized(), p.yAxis = (y - p.xAxis * y.dot(p.xAxis)).normalized();
     }
@@ -926,7 +927,7 @@ void follow(Object& o) {
   for (size_t i = 0; i < n; ++i)
     if (const int k = was.vertexOf[i]; k >= 0) want[S(k)] = b[i];
   SubD c = was.cage;
-  c.mirror.reset();
+  c.mirror.reset(), c.around.reset(), c.turns = 0;
   if (c.flat) c.v = want;
   else c = through(std::move(c), want);
   try {
@@ -959,6 +960,7 @@ std::string describe(const SubD& s) {
   std::string r = std::string(closed(s) ? "closed" : "open") + " SubD, " + std::to_string(s.f.size()) + " faces, " + std::to_string(n.edges.size()) + " edges, " + std::to_string(s.v.size()) + " points";
   if (!s.crease.empty()) r += ", " + std::to_string(s.crease.size()) + (s.crease.size() == 1 ? " crease" : " creases");
   if (s.mirror) r += ", the same on both sides of a plane";
+  if (s.around) r += ", the same " + std::to_string(s.turns) + " times round a line";
   return r;
 }
 

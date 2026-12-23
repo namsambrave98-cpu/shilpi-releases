@@ -261,7 +261,7 @@ void App::menuBar() {
           "Loft=SubDLoft", "Sweep 1 rail=SubDSweep1", "Sweep 2 rails=SubDSweep2", "Multipipe=MultiPipe", "-", "Convert to SubD=ToSubD", "Convert to NURBS=ToNURBS", "Quad remesh=QuadRemesh", "SubD from mesh=AutomaticSubDFromMesh", "-",
           "Faces>", "Extrude=ExtrudeSubD", "Inset", "Subdivide=SubDivide", "Bridge", "Fill", "Insert point=InsertPoint", "Delete faces=DeleteFaces", "<",
           "Edges>", "Crease", "Remove crease=RemoveCrease", "Crease on or off=SubDCrease", "-", "Bevel", "Insert edge=InsertEdge", "Expand edges=SubDExpandEdges", "Slide", "Spin edge=SubDSpinEdge", "Stitch", "<",
-          "Whole object>", "Offset=OffsetSubD", "Symmetry=Reflect", "Remove symmetry=RemoveSymmetry", "Repair=RepairSubD", "Divide along creases=DivideAlongCreases", "Smooth or flat display=SubDDisplayToggle", "<",
+          "Whole object>", "Offset=OffsetSubD", "Symmetry=Reflect", "Radial symmetry=Radiate", "Radial symmetry from faces=RadiateFind", "Remove symmetry=RemoveSymmetry", "Repair=RepairSubD", "Divide along creases=DivideAlongCreases", "Smooth or flat display=SubDDisplayToggle", "<",
           "Curves for SubD>", "Make friendly=MakeSubDFriendly", "Undo friendly=SubDUnfriend", "Select friendly=SelSubDFriendlyCrv", "<", "-",
           "Select>", "Edge loop=SelEdgeLoop", "Edge ring=SelEdgeRing", "Face loop=SelFaceLoop", "Faces to boundary=SelFacesToBoundary", "Sharp, smooth or open edges=SelSubDEdges", "-", "All SubD=SelSubD", "Open SubD=SelOpenSubD", "Closed SubD=SelClosedSubD", "-", "Faces, edges, points or all=SubDFaceEdgeVertexToggle", "<",
           "Snap to SubD=SnapToSubDObject"});
