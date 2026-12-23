@@ -831,6 +831,7 @@ void DraftUi::drawingArea(ImVec2 p, ImVec2 size) {
     canvas_.draw(d().model.batch(), v);
   } else layoutArea(p, size, st);
   const bool lit = !model || light(prefs_.background);
+  canvas_.live();
   canvas_.draw(hovered_, v, {true, lit ? 0xFFE08020u : 0xFFFFC080u, 1.5f, false});
   canvas_.draw(marked_, v, {true, lit ? 0xFFC04000u : 0xFFFFA050u, 1.f, true});
   canvas_.draw(rulesBatch_, v, {});

@@ -15,6 +15,7 @@
 
 #include <cstdint>
 #include <map>
+#include <tuple>
 #include <memory>
 #include <optional>
 #include <vector>
@@ -122,6 +123,14 @@ class SceneCache {
   std::uint64_t triangleCount() const;
   double lastSyncMs() const { return lastSyncMs_; }
   MaterialCache& materials() const { return *materials_; }
+  // What a view draws into before its picture is finished. Nothing in it is kept from one picture to
+  // the next, so views of the same size share one: these are the biggest things in graphics memory.
+  struct Drawing {
+    WGPUTexture color = nullptr, depth = nullptr;  // several samples a pixel; no colour with only one
+    WGPUTextureView colorView = nullptr, depthView = nullptr;
+    ~Drawing();
+  };
+  std::shared_ptr<Drawing> drawing(std::uint32_t w, std::uint32_t h, int samples);
   // The mapping uniform of an object, and its stored texture coordinates.
   WGPUBindGroup mappingGroup(ObjectId id, const Object& o);
   WGPUBuffer textureCoordinates(ObjectId id, const Object& o);
@@ -132,6 +141,7 @@ class SceneCache {
   void upload(Entry& e, std::shared_ptr<const DisplayMesh> m, bool wholeCurves);
   Gpu& gpu_;
   std::shared_ptr<MaterialCache> materials_;
+  std::map<std::tuple<std::uint32_t, std::uint32_t, int>, std::weak_ptr<Drawing>> drawings_;
   WGPUBuffer zeros_ = nullptr;
   std::uint32_t zeroCount_ = 0;
   std::map<ObjectId, Entry> entries_;
@@ -227,9 +237,9 @@ class ViewportRenderer {
   int msaa_ = 4;
   std::vector<WGPUTextureView> retiredViews_;  // kept alive: UI layers may cache bind groups by view handle
 
-  WGPUTexture color_ = nullptr, resolve_ = nullptr, depth_ = nullptr, ids_ = nullptr, idDepth_ = nullptr;
-  WGPUTextureView colorView_ = nullptr, resolveView_ = nullptr, depthView_ = nullptr, idsView_ = nullptr,
-                  idDepthView_ = nullptr;
+  std::shared_ptr<SceneCache::Drawing> drawing_;
+  WGPUTexture resolve_ = nullptr, ids_ = nullptr, idDepth_ = nullptr;
+  WGPUTextureView resolveView_ = nullptr, idsView_ = nullptr, idDepthView_ = nullptr;
 
   std::shared_ptr<Pipelines> pipes_;
   // Sun shadow map and the ground plane (Rendered mode).

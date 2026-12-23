@@ -69,6 +69,75 @@ TEST_CASE("render a shaded scene off-screen and pick an object") {
   CHECK(int(rpx[at]) > int(rpx[at + 2]) + 20);
 }
 
+TEST_CASE("a view is drawn again only when it would look different") {
+  Document d;
+  const auto box = CommandSession::runLine(d, "Box 0,0,0 100,60 40");
+  d.clearSelection();
+  Gpu gpu;
+  SceneCache cache(gpu);
+  ViewportRenderer vr(gpu, cache), other(gpu, cache);
+  vr.resize(320, 240), other.resize(320, 240);
+  Camera cam;
+  cam.kind = ViewKind::Perspective;
+  cam.zoomExtents(d.boundingBox(), 320.0 / 240.0);
+  DisplayOptions opt;
+  CHECK(vr.render(d, cam, opt));
+  const auto first = vr.readPixels();
+  CHECK_FALSE(vr.render(d, cam, opt));
+  // Another view shares what is drawn into, and finding what is under the cursor uses the same numbers.
+  Camera top;
+  top.kind = ViewKind::Top;
+  top.zoomExtents(d.boundingBox(), 320.0 / 240.0);
+  CHECK(other.render(d, top, opt));
+  CHECK(vr.pick(d, cam, 160, 120, 2).id == box[0]);
+  CHECK_FALSE(vr.render(d, cam, opt));
+  CHECK(vr.readPixels() == first);
+
+  // The camera, the way of drawing, the selection, the model, lines over it, the size: each draws it again.
+  cam.yawDeg += 10;
+  CHECK(vr.render(d, cam, opt));
+  CHECK(vr.readPixels() != first);
+  cam.yawDeg -= 10;
+  CHECK(vr.render(d, cam, opt));
+  CHECK(vr.readPixels() == first);
+  opt.shaded = false;
+  CHECK(vr.render(d, cam, opt));
+  opt.shaded = true;
+  CHECK(vr.render(d, cam, opt));
+  d.select(box[0]);
+  CHECK(vr.render(d, cam, opt));
+  CHECK(vr.readPixels() != first);
+  d.clearSelection();
+  CHECK(vr.render(d, cam, opt));
+  CHECK(vr.render(d, cam, opt, {{{0, 0, 0}, {100, 100, 100}, Color{255, 0, 0}}}));
+  CHECK_FALSE(vr.render(d, cam, opt, {{{0, 0, 0}, {100, 100, 100}, Color{255, 0, 0}}}));
+  CHECK(vr.render(d, cam, opt));
+  CommandSession::runLine(d, "Sphere 50,30,60 20");
+  CHECK(vr.render(d, cam, opt));
+  CHECK(d.undo());
+  d.clearSelection();
+  CHECK(vr.render(d, cam, opt));
+  CHECK(vr.readPixels() == first);
+  vr.resize(300, 240);
+  CHECK(vr.render(d, cam, opt));
+
+  // Fewer pixels while moving, the whole picture still shown.
+  vr.resize(320, 240);
+  opt.sharpness = 0.5f;
+  CHECK(vr.render(d, cam, opt));
+  CHECK(vr.readPixels().size() == 160u * 120u * 4u);
+  CHECK(vr.uvRight() == doctest::Approx(160.0 / 512));
+  opt.sharpness = 1;
+  CHECK(vr.render(d, cam, opt));
+  CHECK(vr.readPixels() == first);
+
+  // Another document is another picture, though it had as many changes.
+  Document e;
+  CommandSession::runLine(e, "Box 0,0,0 100,60 40");
+  e.clearSelection();
+  CHECK(e.changeCounter() != d.changeCounter());
+}
+
 // ---- pictures made by following light: these need no graphics card
 namespace {
 // The middle pixels of a small picture from above, in linear light.

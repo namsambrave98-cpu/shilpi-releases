@@ -46,6 +46,33 @@ TEST_CASE("a transaction is one undo step and rollback restores state") {
   CHECK(d.objectCount() == 0);
 }
 
+TEST_CASE("the measures of an object are worked out once and follow its shape") {
+  Document d;
+  auto b = geom::box({0, 0, 0}, {10, 20, 30});
+  const ObjectId id = d.addShape(b.shape, b.names);
+  CHECK(measure::faces(*d.get(id)) == 6);
+  CHECK_FALSE(measure::known(*d.get(id)));
+  CHECK(measure::volume(*d.get(id)) == doctest::Approx(6000));
+  CHECK(measure::area(*d.get(id)) == doctest::Approx(2200));
+  CHECK(measure::known(*d.get(id)));
+  CHECK(measure::describe(*d.get(id)) == geom::describe(b.shape));
+  // A new name keeps them; a new shape does not.
+  Object o = *d.get(id);
+  o.name = "block";
+  d.replace(id, o);
+  CHECK(measure::known(*d.get(id)));
+  auto moved = geom::move(b, {5, 0, 0});
+  d.replaceShape(id, moved.shape, moved.names);
+  CHECK_FALSE(measure::known(*d.get(id)));
+  CHECK(measure::box(*d.get(id)).min.x == doctest::Approx(5));
+  CHECK(d.boundingBox().max.x == doctest::Approx(15));
+  CHECK(d.undo());
+  CHECK(d.boundingBox().max.x == doctest::Approx(10));
+  CHECK(d.summary() == "1 solid on 1 layer");
+  d.remove(id);
+  CHECK(d.summary() == "empty on 1 layer");
+}
+
 TEST_CASE("layers and display colour") {
   Document d;
   LayerId red = d.addLayer("Cut", Color{255, 0, 0});

@@ -74,12 +74,21 @@ struct P { @builtin(position) pos : vec4f, @location(0) uv : vec2f };
   return o;
 }
 @fragment fn pfs(v : P) -> @location(0) vec4f { return textureSample(pic, smp, v.uv); }
+
+// The picture kept from before, dot for dot
+@vertex fn uvs(@builtin(vertex_index) i : u32) -> @builtin(position) vec4f {
+  return vec4f(select(-1.0, 3.0, i == 1u), select(-1.0, 3.0, i == 2u), 0.0, 1.0);
+}
+@fragment fn ufs(@builtin(position) at : vec4f) -> @location(0) vec4f { return textureLoad(pic, vec2i(at.xy), 0); }
 )";
 }  // namespace
 
-Canvas::Canvas(render::Gpu& g) : gpu_(g) {
-  WGPUDevice d = g.device();
-  WGPUShaderModule sm = g.shader(kShader, "draft lines");
+Canvas::Canvas(render::Gpu& g) : gpu_(g) {}
+
+void Canvas::make() {
+  if (layout_) return;
+  WGPUDevice d = gpu_.device();
+  WGPUShaderModule sm = gpu_.shader(kShader, "draft lines");
 
   WGPUBindGroupLayoutEntry le = WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT;
   le.binding = 0;
@@ -189,6 +198,12 @@ Canvas::Canvas(render::Gpu& g) : gpu_(g) {
   pd.vertex.entryPoint = render::sv("pvs");
   pd.vertex.buffers = &pb;
   for (int k = 0; k < 2; ++k) when(k), picPipe_[k] = wgpuDeviceCreateRenderPipeline(d, &pd);
+  fs.entryPoint = render::sv("ufs");
+  pd.vertex.entryPoint = render::sv("uvs");
+  pd.vertex.bufferCount = 0;
+  pd.vertex.buffers = nullptr;
+  when(0);
+  under_ = wgpuDeviceCreateRenderPipeline(d, &pd);
   wgpuPipelineLayoutRelease(pll);
   wgpuShaderModuleRelease(sm);
   WGPUSamplerDescriptor sd = WGPU_SAMPLER_DESCRIPTOR_INIT;
@@ -277,6 +292,9 @@ Canvas::~Canvas() {
   if (resolveView_) wgpuTextureViewRelease(resolveView_);
   if (color_) wgpuTextureRelease(color_);
   if (resolve_) wgpuTextureRelease(resolve_);
+  if (stillGroup_) wgpuBindGroupRelease(stillGroup_);
+  if (stillView_) wgpuTextureViewRelease(stillView_), wgpuTextureRelease(still_);
+  if (under_) wgpuRenderPipelineRelease(under_);
   if (group_) wgpuBindGroupRelease(group_);
   if (uniforms_) wgpuBufferRelease(uniforms_);
   if (layout_) wgpuBindGroupLayoutRelease(layout_);
@@ -289,6 +307,8 @@ void Canvas::resize(int w, int h) {
   if (colorView_) wgpuTextureViewRelease(colorView_), wgpuTextureRelease(color_);
   if (resolveView_) wgpuTextureViewRelease(resolveView_), wgpuTextureRelease(resolve_);
   if (areasView_) wgpuTextureViewRelease(areasView_), wgpuTextureRelease(areas_);
+  if (stillGroup_) wgpuBindGroupRelease(stillGroup_);
+  if (stillView_) wgpuTextureViewRelease(stillView_), wgpuTextureRelease(still_);
   w_ = w;
   h_ = h;
   fresh_ = true;
@@ -307,9 +327,23 @@ void Canvas::resize(int w, int h) {
   resolve_ = wgpuDeviceCreateTexture(gpu_.device(), &td);
   colorView_ = wgpuTextureCreateView(color_, nullptr);
   resolveView_ = wgpuTextureCreateView(resolve_, nullptr);
+  still_ = wgpuDeviceCreateTexture(gpu_.device(), &td);
+  stillView_ = wgpuTextureCreateView(still_, nullptr);
+  shows_ = resolveView_;
+  WGPUBindGroupEntry be[2] = {WGPU_BIND_GROUP_ENTRY_INIT, WGPU_BIND_GROUP_ENTRY_INIT};
+  be[0].binding = 0;
+  be[0].textureView = stillView_;
+  be[1].binding = 1;
+  be[1].sampler = sampler_;
+  WGPUBindGroupDescriptor gd = WGPU_BIND_GROUP_DESCRIPTOR_INIT;
+  gd.layout = picLayout_;
+  gd.entryCount = 2;
+  gd.entries = be;
+  stillGroup_ = wgpuDeviceCreateBindGroup(gpu_.device(), &gd);
 }
 
 void Canvas::upload(Batch& b, const std::vector<Piece>& p, P2 origin, const std::vector<Picture>& pictures, const std::string& folder) {
+  make();
   b.version = ++versions_;
   b.count = std::uint32_t(p.size());
   b.origin = origin;
@@ -353,6 +387,8 @@ void Canvas::upload(Batch& b, const std::vector<Piece>& p, P2 origin, const std:
 }
 
 void Canvas::begin(int w, int h, std::uint32_t bg) {
+  make();
+  stills_ = std::size_t(-1);
   resize(std::max(w, 1), std::max(h, 1));
   calls_.clear();
   background_ = bg;
@@ -367,14 +403,25 @@ void Canvas::within(const Batch& area, const Placement& at) {
 }
 
 void Canvas::end() {
+  const std::size_t stills = std::min(stills_, calls_.size());
   if (!fresh_ && calls_ == shown_ && background_ == shownBackground_) return;
+  const bool same = !fresh_ && background_ == shownBackground_ && kept_.size() == stills && std::equal(kept_.begin(), kept_.end(), calls_.begin());
   fresh_ = false;
+  if (!same) {
+    kept_.assign(calls_.begin(), calls_.begin() + std::ptrdiff_t(stills));
+    paint(stillView_, 0, stills, false);
+  }
+  shows_ = stillView_;
+  if (stills < calls_.size()) paint(resolveView_, stills, calls_.size(), true), shows_ = resolveView_;
   shown_ = calls_;
   shownBackground_ = background_;
+}
+
+void Canvas::paint(WGPUTextureView into, std::size_t from, std::size_t to, bool overStill) {
   const std::uint32_t bg = background_;
   WGPURenderPassColorAttachment ca = WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT;
   ca.view = colorView_;
-  ca.resolveTarget = resolveView_;
+  ca.resolveTarget = into;
   ca.loadOp = WGPULoadOp_Clear;
   ca.storeOp = WGPUStoreOp_Discard;
   ca.clearValue = {(bg >> 16 & 255) / 255.0, (bg >> 8 & 255) / 255.0, (bg & 255) / 255.0, 1};
@@ -389,8 +436,16 @@ void Canvas::end() {
   rp.depthStencilAttachment = &da;
   WGPUCommandEncoder enc = wgpuDeviceCreateCommandEncoder(gpu_.device(), nullptr);
   WGPURenderPassEncoder pass = wgpuCommandEncoderBeginRenderPass(enc, &rp);
-  std::uint32_t slot = 0;
-  for (auto& c : calls_) {
+  if (overStill) {
+    const std::uint32_t none = 0;
+    wgpuRenderPassEncoderSetPipeline(pass, under_);
+    wgpuRenderPassEncoderSetStencilReference(pass, 0);
+    wgpuRenderPassEncoderSetBindGroup(pass, 0, group_, 1, &none);
+    wgpuRenderPassEncoderSetBindGroup(pass, 1, stillGroup_, 0, nullptr);
+    wgpuRenderPassEncoderDraw(pass, 3, 1, 0, 0);
+  }
+  for (std::size_t n = from; n < to; ++n) {
+    const Call& c = calls_[n];
     const Batch& b = *c.b;
     const Placement& at = c.at;
     Uniform u{};
@@ -407,7 +462,7 @@ void Canvas::end() {
     u.dash = c.ink.dash ? 1.f : 0.f;
     u.tint = c.ink.tint ? 1.f : 0.f;
     for (int i = 0; i < 4; ++i) u.color[i] = float(c.ink.color >> (8 * i) & 255) / 255.f;
-    const std::uint32_t slotAt = slot++ * kStride;
+    const std::uint32_t slotAt = std::uint32_t(n) * std::uint32_t(kStride);
     wgpuQueueWriteBuffer(gpu_.queue(), uniforms_, slotAt, &u, sizeof u);
     if (at.cw > 0) {
       int x0 = std::clamp(at.cx, 0, w_), y0 = std::clamp(at.cy, 0, h_), x1 = std::clamp(at.cx + at.cw, 0, w_), y1 = std::clamp(at.cy + at.ch, 0, h_);

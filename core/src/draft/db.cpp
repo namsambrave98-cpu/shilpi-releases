@@ -376,14 +376,36 @@ bool Db::editable(Id id) const {
 std::vector<Id> Db::inBox(const Box2& b) const {
   std::vector<Id> out;
   std::map<std::string, bool> seen;
-  for (Id id : order())
-    if (box(id).overlaps(b)) {
-      if (hidden.count(id)) continue;
-      auto [i, fresh] = seen.try_emplace(get(id)->props.layer, true);
-      if (fresh) i->second = visible(id);
-      if (i->second) out.push_back(id);
-    }
+  auto look = [&](Id id) {
+    if (hidden.count(id)) return;
+    auto [i, fresh] = seen.try_emplace(get(id)->props.layer, true);
+    if (fresh) i->second = visible(id);
+    if (i->second) out.push_back(id);
+  };
+  if (auto* all = boxes()) {
+    for (auto& [q, id] : *all)
+      if (q.overlaps(b)) look(id);
+  } else {
+    for (Id id : order())
+      if (box(id).overlaps(b)) look(id);
+  }
   return out;
+}
+
+const std::vector<std::pair<Box2, Id>>* MemDb::boxes() const {
+  // While a command is changing things one after the other, gathering them each time would cost more.
+  if (boxesAt_ != change_ || boxesIn_ != space) {
+    if (recording_ && boxesAsked_ != change_) {
+      boxesAsked_ = change_;
+      return nullptr;
+    }
+    const auto& ids = order();
+    boxes_.clear();
+    boxes_.reserve(ids.size());
+    for (Id id : ids) boxes_.push_back({box(id), id});
+    boxesAt_ = change_, boxesIn_ = space;
+  }
+  return &boxes_;
 }
 
 std::vector<Id> Db::withGroups(const std::vector<Id>& ids) const {

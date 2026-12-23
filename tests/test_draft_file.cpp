@@ -36,6 +36,33 @@ TEST_CASE("draft files: a drawing written and read back is the same drawing") {
   CHECK(writeDrawing(b) == text);
 }
 
+TEST_CASE("draft: what lies near a point is found through every change") {
+  MemDb a;
+  Session s(a, [](const std::string&) {});
+  for (int i = 0; i < 50; ++i) s.script("L " + std::to_string(i * 10) + ",0 " + std::to_string(i * 10) + ",5 ;");
+  auto near = [&](double x) { Box2 b; b.add(P2{x, 2}); return a.inBox(b.grown(1)).size(); };
+  CHECK(near(100) == 1);
+  CHECK(near(105) == 0);
+  s.script("L 105,0 105,5 ;");
+  CHECK(near(105) == 1);
+  CHECK(a.undo());
+  CHECK(near(105) == 0);
+  a.begin("x");
+  Entity e = *a.get(a.order()[0]);
+  for (auto& v : e.v) v.p.x = 105;
+  const Id id = a.add(e);
+  CHECK(near(105) == 1);
+  CHECK(near(105) == 1);
+  a.erase(id);
+  CHECK(near(105) == 0);
+  CHECK(near(105) == 0);
+  a.commit();
+  a.space = "Layout1";
+  CHECK(near(100) == 0);
+  a.space = "";
+  CHECK(near(100) == 1);
+}
+
 TEST_CASE("draft files: damaged text is refused or skipped, never trusted") {
   MemDb d;
   std::string why;

@@ -436,6 +436,33 @@ std::vector<SceneCache::Cap> SceneCache::caps(const Document& doc, const ViewCon
   return out;
 }
 
+SceneCache::Drawing::~Drawing() {
+  releaseIf(colorView, wgpuTextureViewRelease);
+  releaseIf(depthView, wgpuTextureViewRelease);
+  releaseIf(color, wgpuTextureRelease);
+  releaseIf(depth, wgpuTextureRelease);
+}
+
+std::shared_ptr<SceneCache::Drawing> SceneCache::drawing(std::uint32_t w, std::uint32_t h, int samples) {
+  auto& kept = drawings_[{w, h, samples}];
+  if (auto d = kept.lock()) return d;
+  auto tex = [&](WGPUTextureFormat f, const char* label) {
+    WGPUTextureDescriptor td = WGPU_TEXTURE_DESCRIPTOR_INIT;
+    td.size = {w, h, 1};
+    td.format = f;
+    td.usage = WGPUTextureUsage_RenderAttachment;
+    td.sampleCount = std::uint32_t(samples);
+    td.label = sv(label);
+    return wgpuDeviceCreateTexture(gpu_.device(), &td);
+  };
+  auto d = std::make_shared<Drawing>();
+  if (samples > 1) d->color = tex(kColorFormat, "drawing colour"), d->colorView = wgpuTextureCreateView(d->color, nullptr);
+  d->depth = tex(kDepthFormat, "drawing depth"), d->depthView = wgpuTextureCreateView(d->depth, nullptr);
+  kept = d;
+  std::erase_if(drawings_, [](auto& p) { return p.second.expired(); });
+  return d;
+}
+
 // ---- viewport renderer ------------------------------------------------------------------------
 
 ViewportRenderer::ViewportRenderer(Gpu& gpu, SceneCache& cache) : gpu_(gpu), cache_(cache) {
@@ -518,15 +545,12 @@ void ViewportRenderer::shadowMap() {
 }
 
 void ViewportRenderer::releaseTargets() {
-  releaseIf(colorView_, wgpuTextureViewRelease);
+  drawing_.reset();
   if (resolveView_) retiredViews_.push_back(resolveView_);
   resolveView_ = nullptr;
-  releaseIf(depthView_, wgpuTextureViewRelease);
   releaseIf(idsView_, wgpuTextureViewRelease);
   releaseIf(idDepthView_, wgpuTextureViewRelease);
-  releaseIf(color_, wgpuTextureRelease);
   releaseIf(resolve_, wgpuTextureRelease);
-  releaseIf(depth_, wgpuTextureRelease);
   releaseIf(ids_, wgpuTextureRelease);
   releaseIf(idDepth_, wgpuTextureRelease);
 }
@@ -542,15 +566,11 @@ void ViewportRenderer::createTargets() {
     td.label = sv(label);
     return wgpuDeviceCreateTexture(gpu_.device(), &td);
   };
-  const bool ms = msaa_ > 1;
-  if (ms) color_ = tex(kColorFormat, WGPUTextureUsage_RenderAttachment, msaa_, "viewport msaa colour");
+  drawing_ = cache_.drawing(tw_, th_, msaa_);
   resolve_ = tex(kColorFormat,
                  WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_TextureBinding | WGPUTextureUsage_CopySrc,
                  1, "viewport colour");
-  depth_ = tex(kDepthFormat, WGPUTextureUsage_RenderAttachment, msaa_, "viewport depth");
-  if (ms) colorView_ = wgpuTextureCreateView(color_, nullptr);
   resolveView_ = wgpuTextureCreateView(resolve_, nullptr);
-  depthView_ = wgpuTextureCreateView(depth_, nullptr);
   seen_.reset();
 }
 
@@ -1211,7 +1231,7 @@ bool ViewportRenderer::render(const Document& doc, const Camera& cam, const Disp
     wgpuRenderPassEncoderRelease(sp);
   }
   WGPURenderPassColorAttachment ca = WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT;
-  ca.view = msaa_ > 1 ? colorView_ : resolveView_;
+  ca.view = msaa_ > 1 ? drawing_->colorView : resolveView_;
   ca.resolveTarget = msaa_ > 1 ? resolveView_ : nullptr;
   ca.loadOp = WGPULoadOp_Clear;
   ca.storeOp = msaa_ > 1 ? WGPUStoreOp_Discard : WGPUStoreOp_Store;
@@ -1219,7 +1239,7 @@ bool ViewportRenderer::render(const Document& doc, const Camera& cam, const Disp
   if (opt.rendered) ca.clearValue = {fu.sky[0], fu.sky[1], fu.sky[2], 1.0};  // soft sky
   if (opt.transparent) ca.clearValue = {opt.background[0], opt.background[1], opt.background[2], 0};
   WGPURenderPassDepthStencilAttachment da = WGPU_RENDER_PASS_DEPTH_STENCIL_ATTACHMENT_INIT;
-  da.view = depthView_;
+  da.view = drawing_->depthView;
   da.depthLoadOp = WGPULoadOp_Clear;
   da.depthStoreOp = WGPUStoreOp_Discard;
   da.depthClearValue = 0.0f;

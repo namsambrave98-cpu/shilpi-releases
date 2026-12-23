@@ -186,6 +186,9 @@ class Db {
   virtual const Tables& tables() const = 0;
   virtual void setTables(Tables t) = 0;
   virtual const Box2& box(Id id) const = 0;             // cached bounds, blocks included
+  // The bounds of everything in the current space, in order, one after the other in memory: looked
+  // through at every move of the mouse. Empty when there is no such list.
+  virtual const std::vector<std::pair<Box2, Id>>* boxes() const { return nullptr; }
   virtual void begin(const std::string& label) = 0;
   virtual void commit() = 0;
   virtual void rollback() = 0;
@@ -233,6 +236,7 @@ class MemDb : public Db {
   const Tables& tables() const override { return *tables_; }
   void setTables(Tables t) override;
   const Box2& box(Id id) const override;
+  const std::vector<std::pair<Box2, Id>>* boxes() const override;
   void begin(const std::string& label) override;
   void commit() override;
   void rollback() override;
@@ -273,6 +277,9 @@ class MemDb : public Db {
   void compact() const;
   void apply(const Step& s, bool forward);
   std::unordered_map<Id, Item> items_;
+  mutable std::vector<std::pair<Box2, Id>> boxes_;
+  mutable std::uint64_t boxesAt_ = 0, boxesAsked_ = 0;                   // the change they were gathered at
+  mutable std::string boxesIn_;                         // and the space
   mutable std::map<std::string, Order> orders_;
   mutable std::unordered_set<Id> gone_;                 // erased, still to be taken out of the orders
   std::shared_ptr<const Tables> tables_ = std::make_shared<const Tables>();
