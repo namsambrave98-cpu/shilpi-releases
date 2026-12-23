@@ -1,6 +1,7 @@
 #include "file_dialog.hpp"
 
 #include <cstdio>
+#include <cstring>
 #include <cstdlib>
 
 #if defined(_WIN32)
@@ -145,5 +146,37 @@ std::string saveFileDialog(const std::string& title, const std::vector<FileFilte
 }
 
 #endif
+
+std::string copyPicture(const std::vector<std::uint8_t>& px, int pw, int ph) {
+#ifdef _WIN32
+  const std::size_t row = std::size_t(pw) * 4;
+  if (px.size() < row * std::size_t(ph)) return "Could not make the picture";
+  HGLOBAL mem = GlobalAlloc(GMEM_MOVEABLE, sizeof(BITMAPINFOHEADER) + row * std::size_t(ph));
+  if (!mem) return "There is not enough memory for the picture";
+  auto* to = static_cast<std::uint8_t*>(GlobalLock(mem));
+  BITMAPINFOHEADER bi{};
+  bi.biSize = sizeof bi, bi.biWidth = pw, bi.biHeight = ph, bi.biPlanes = 1, bi.biBitCount = 32, bi.biCompression = BI_RGB;
+  std::memcpy(to, &bi, sizeof bi);
+  to += sizeof bi;
+  for (int y = 0; y < ph; ++y)
+    for (int x = 0; x < pw; ++x) {
+      const std::uint8_t* s = &px[(std::size_t(ph - 1 - y) * std::size_t(pw) + std::size_t(x)) * 4];
+      std::uint8_t* d = to + (std::size_t(y) * std::size_t(pw) + std::size_t(x)) * 4;
+      d[0] = s[2], d[1] = s[1], d[2] = s[0], d[3] = 255;
+    }
+  GlobalUnlock(mem);
+  if (!OpenClipboard(nullptr)) {
+    GlobalFree(mem);
+    return "Another program holds the clipboard; try again";
+  }
+  EmptyClipboard();
+  const bool ok = SetClipboardData(CF_DIB, mem) != nullptr;
+  CloseClipboard();
+  return ok ? "" : "The clipboard did not take the picture";
+#else
+  (void)px, (void)pw, (void)ph;
+  return "Pictures go to the clipboard on Windows; ViewCaptureToFile saves one here";
+#endif
+}
 
 }  // namespace ak::app

@@ -18,12 +18,6 @@
 #endif
 
 
-#ifdef _WIN32
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <windows.h>
-#endif
 #include <misc/cpp/imgui_stdlib.h>
 
 #include <GLFW/glfw3.h>
@@ -700,30 +694,9 @@ bool App::moreCommand(const std::string& line) {
     if (h == "viewcapturetoclipboard") {
       int pw = 0, ph = 0;
       const auto px = pictureOf(v, number(1, 1), pw, ph);
-#ifdef _WIN32
-      const std::size_t row = std::size_t(pw) * 4;
-      HGLOBAL mem = GlobalAlloc(GMEM_MOVEABLE, sizeof(BITMAPINFOHEADER) + row * std::size_t(ph));
-      if (!mem || px.size() < row * std::size_t(ph)) return say("Could not make the picture");
-      auto* to = static_cast<std::uint8_t*>(GlobalLock(mem));
-      BITMAPINFOHEADER bi{};
-      bi.biSize = sizeof bi, bi.biWidth = pw, bi.biHeight = ph, bi.biPlanes = 1, bi.biBitCount = 32, bi.biCompression = BI_RGB;
-      std::memcpy(to, &bi, sizeof bi);
-      to += sizeof bi;
-      for (int y = 0; y < ph; ++y)
-        for (int x = 0; x < pw; ++x) {
-          const std::uint8_t* s = &px[(std::size_t(ph - 1 - y) * std::size_t(pw) + std::size_t(x)) * 4];
-          std::uint8_t* d = to + (std::size_t(y) * std::size_t(pw) + std::size_t(x)) * 4;
-          d[0] = s[2], d[1] = s[1], d[2] = s[0], d[3] = 255;
-        }
-      GlobalUnlock(mem);
-      if (!OpenClipboard(nullptr)) return GlobalFree(mem), say("Another program holds the clipboard; try again");
-      EmptyClipboard();
-      const bool ok = SetClipboardData(CF_DIB, mem) != nullptr;
-      CloseClipboard();
-      return say(ok ? "Copied a picture of " + v.title : "The clipboard did not take the picture");
-#else
-      return say(px.empty() ? "Could not make the picture" : "Pictures go to the clipboard on Windows; ViewCaptureToFile saves one here");
-#endif
+      if (px.empty()) return say("Could not make the picture");
+      const std::string trouble = copyPicture(px, pw, ph);
+      return say(trouble.empty() ? "Copied a picture of " + v.title : trouble);
     }
   } catch (const std::exception& e) {
     return fail(e);
