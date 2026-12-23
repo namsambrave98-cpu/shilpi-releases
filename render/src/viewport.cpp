@@ -44,6 +44,11 @@ struct FrameUniform {
   float sun[4], sunColor[4], around[3][4];
   float lamps[8][4][4], lampInfo[4];
 };
+// What is kept for each of many objects drawn together (Row in the shaders).
+struct ObjectRow {
+  float offset[4], color[4], edgeColor[4];
+  std::uint32_t ids[4];
+};
 struct ObjectUniform {
   float offset[4];
   float color[4];
@@ -58,8 +63,15 @@ struct ObjectUniform {
 };
 static_assert(sizeof(ObjectUniform) <= kObjStride);
 
+// The view's matrix for points measured from the anchor.
+void fillView(FrameUniform& fu, const Mat4& vp, const Vec3& shift) {
+  for (int k = 0; k < 16; ++k) fu.viewProj[k] = float(vp[std::size_t(k)]);
+  for (int row = 0; row < 4; ++row)
+    fu.viewProj[12 + row] = float(double(vp[std::size_t(row)]) * shift.x + double(vp[std::size_t(4 + row)]) * shift.y + double(vp[std::size_t(8 + row)]) * shift.z + double(vp[std::size_t(12 + row)]));
+}
+
 // The sun, the light all round and the first eight lights of the model.
-void setLights(FrameUniform& fu, const Document& doc, const Camera& cam, const Vec3& to, const Vec3& light, const lighting::Sun& sun) {
+void setLights(FrameUniform& fu, const Document& doc, const Vec3& from, const Vec3& to, const Vec3& light, const lighting::Sun& sun) {
   auto put = [](float* out, const Vec3& v, double w) { out[0] = float(v.x), out[1] = float(v.y), out[2] = float(v.z), out[3] = float(w); };
   put(fu.sun, to, 0), put(fu.sunColor, light, 0);
   const auto round = lighting::surroundings(doc);
@@ -86,18 +98,18 @@ void setLights(FrameUniform& fu, const Document& doc, const Camera& cam, const V
     const auto& l = *o->light;
     Vec3 c = lighting::linear(l.color) * (2.4 * l.power / 100);
     if (l.kind != LightSource::Directional) c = c * (l.reach * l.reach);
-    put(fu.lamps[n][0], s->at - cam.target, int(l.kind)), put(fu.lamps[n][1], s->dir, s->cosRim), put(fu.lamps[n][2], c, 0), put(fu.lamps[n][3], s->u, s->cosFull);
+    put(fu.lamps[n][0], s->at - from, int(l.kind)), put(fu.lamps[n][1], s->dir, s->cosRim), put(fu.lamps[n][2], c, 0), put(fu.lamps[n][3], s->u, s->cosFull);
     ++n;
   }
   fu.lampInfo[0] = float(n);
 }
 
-void fillClips(FrameUniform& fu, const Document& doc, const Camera& cam, const ViewContext& view) {
+void fillClips(FrameUniform& fu, const Document& doc, const Vec3& from, const ViewContext& view) {
   auto planes = clip::active(doc, clip::kMaxPlanes, view);
   for (std::size_t k = 0; k < planes.size(); ++k) {
     const Vec3& n = planes[k].normal;
     fu.clip[k][0] = float(n.x), fu.clip[k][1] = float(n.y), fu.clip[k][2] = float(n.z);
-    fu.clip[k][3] = float(n.dot(planes[k].origin - cam.target));
+    fu.clip[k][3] = float(n.dot(planes[k].origin - from));
   }
   fu.clipInfo[0] = float(planes.size());
 }
@@ -204,6 +216,7 @@ SceneCache::~SceneCache() {
 }
 
 void SceneCache::release(Entry& e) {
+  if (e.pool) e.pool = nullptr, --seated_;
   releaseIf(e.vertices, wgpuBufferRelease);
   releaseIf(e.indices, wgpuBufferRelease);
   releaseIf(e.edges, wgpuBufferRelease);
@@ -274,6 +287,7 @@ WGPUBuffer SceneCache::noCoordinates(std::uint32_t n) {
 void SceneCache::clear() {
   for (auto& [id, e] : entries_) release(e);
   entries_.clear();
+  pools_.clear(), seats_ = 0, seated_ = 0, synced_ = {};
   for (auto& [k, e] : capEntries_) release(e);
   capEntries_.clear();
   capShapes_.clear();
@@ -316,19 +330,30 @@ void SceneCache::sync(const Document& doc) {
   if (syncedWith_ == &doc && syncedAt_ == doc.changeCounter()) return;
   auto t0 = std::chrono::steady_clock::now();
   const auto& objs = doc.state().objects;
-  for (auto it = entries_.begin(); it != entries_.end();) {
-    auto own = objs.find(owner(it->first));
-    if (own == objs.end() || (it->second.part && it->second.revision != own->second->revision)) {
-      release(it->second);
-      it = entries_.erase(it);
-    } else {
-      ++it;
+  auto drop = [&](ObjectId id) {   // with the members of blocks drawn for it
+    if (auto it = entries_.find(id); it != entries_.end()) release(it->second), entries_.erase(it);
+    for (std::size_t n = 0;; ++n) {
+      auto it = entries_.find(partId(id, n));
+      if (it == entries_.end()) break;
+      release(it->second), entries_.erase(it);
     }
+  };
+  if (syncedWith_ != &doc) {
+    // Another document: only what is the very same object stays.
+    std::vector<ObjectId> gone;
+    for (auto& [key, e] : entries_)
+      if (!(key >> 63) && !objs.count(key)) gone.push_back(key);
+    for (ObjectId id : gone) drop(id);
+    synced_ = {};
   }
-  for (auto& [id, o] : objs) {
+  synced_.differences(objs, [&](ObjectId id, const ObjectPtr*, const ObjectPtr* now) {
+    if (!now) return drop(id);
+    const ObjectPtr& o = *now;
+    if (auto it = entries_.find(id); it != entries_.end()) {
+      if (it->second.mesh && it->second.revision == o->revision) return;
+      drop(id);
+    }
     auto& e = entries_[id];
-    if (e.mesh && e.revision == o->revision) continue;
-    release(e);
     e.id = id;
     e.revision = o->revision;
     e.taken = o->block.has_value();
@@ -338,7 +363,6 @@ void SceneCache::sync(const Document& doc) {
       std::size_t n = 0;
       for (auto& m : blocks::drawn(doc, *o)) {
         auto& p = entries_[partId(id, n++)];
-        release(p);
         p.id = id, p.revision = o->revision, p.part = m;
         auto t = std::make_shared<DisplayMesh>(tessellate(m->shape));
         upload(p, t, m->kind() == GeomKind::Curve);
@@ -346,19 +370,70 @@ void SceneCache::sync(const Document& doc) {
         all.push_back(*t);
       }
       e.mesh = std::make_shared<DisplayMesh>(together(all));
-      continue;
+      return;
     }
     auto t = std::make_shared<DisplayMesh>(tessellate(o->shape));
     if (o->subd) withoutSpokes(*t, *o->subd);
     upload(e, t, o->kind() == GeomKind::Curve);
     if (o->annotation) e.pointCount = 0;  // text has points at its corners; they are not point objects
-  }
+  });
+  synced_ = objs;
+  if (seats_ > 2000 && seated_ * 2 < seats_) pack();
+  send();
   syncedWith_ = &doc, syncedAt_ = doc.changeCounter();
   lastSyncMs_ = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
 }
 
+SceneCache::Pool::~Pool() {
+  for (WGPUBuffer* b : {&vertices, &seats, &indices, &near, &edges, &edgeSeats, &lengths}) releaseIf(*b, wgpuBufferRelease);
+}
+
+void SceneCache::send() {
+  auto put = [&](WGPUBuffer b, auto& waiting, std::uint64_t end) {   // ending where the pool now ends
+    using T = typename std::decay_t<decltype(waiting)>::value_type;
+    if (waiting.empty()) return;
+    wgpuQueueWriteBuffer(gpu_.queue(), b, end * sizeof(T) - waiting.size() * sizeof(T), waiting.data(), waiting.size() * sizeof(T));
+    waiting.clear(), waiting.shrink_to_fit();
+  };
+  for (auto& p : pools_) {
+    put(p->vertices, p->v, std::uint64_t(p->vertexCount) * 28);
+    put(p->seats, p->vs, p->vertexCount);
+    put(p->indices, p->i, p->indexCount);
+    put(p->near, p->n, p->indexCount);
+    put(p->edges, p->e, std::uint64_t(p->edgeCount) * 16);
+    put(p->edgeSeats, p->es, p->edgeCount);
+    put(p->lengths, p->l, p->edgeCount);
+  }
+}
+
+void SceneCache::pack() {
+  auto old = std::move(pools_);
+  pools_.clear(), seats_ = 0, seated_ = 0;
+  for (auto& [key, e] : entries_)
+    if (e.pool) e.pool = nullptr, fill(e, *e.mesh, e.wholeCurves, true);
+}
+
 // `wholeCurves`: dashes run on from one edge to the next where they join (a polyline is one line).
 void SceneCache::upload(Entry& e, std::shared_ptr<const DisplayMesh> m, bool wholeCurves) {
+  e.indexCount = std::uint32_t(m->indices.size());
+  e.faceRange.clear();
+  for (std::size_t t = 0; t < m->triangleFace.size(); ++t) {
+    std::size_t f = m->triangleFace[t];
+    if (e.faceRange.size() < f) e.faceRange.resize(f, {0u, 0u});
+    if (!f) continue;
+    auto& r = e.faceRange[f - 1];
+    if (!r.second) r.first = std::uint32_t(t * 3);
+    r.second += 3;
+  }
+  e.edgeVertexCount = std::uint32_t(m->edgePoints.size() / 3);
+  e.pointCount = (m->indices.empty() && m->edgePoints.empty()) ? std::uint32_t(m->vertices.size()) : 0;
+  e.wholeCurves = wholeCurves;
+  fill(e, *m, wholeCurves, e.id != 0);   // cut faces have buffers of their own
+  e.mesh = std::move(m);
+}
+
+void SceneCache::fill(Entry& e, const DisplayMesh& mesh, bool wholeCurves, bool share) {
+  const DisplayMesh* m = &mesh;
   {
     // Interleave position, normal and face index for the GPU.
     std::vector<std::uint8_t> v(m->positions.size() / 3 * 28);
@@ -375,17 +450,6 @@ void SceneCache::upload(Entry& e, std::shared_ptr<const DisplayMesh> m, bool who
         std::uint32_t vi = m->indices[t * 3 + k];
         std::memcpy(v.data() + vi * 28 + 24, &m->triangleFace[t], 4);
       }
-    e.vertices = render::upload(gpu_, v.data(), v.size(), WGPUBufferUsage_Vertex, "mesh vertices");
-    e.indices = render::upload(gpu_, m->indices.data(), m->indices.size() * 4, WGPUBufferUsage_Index, "mesh indices");
-    e.indexCount = std::uint32_t(m->indices.size());
-    e.faceRange.clear();
-    for (std::size_t t = 0; t < m->triangleFace.size(); ++t) {
-      std::size_t f = m->triangleFace[t];
-      if (e.faceRange.size() < f) e.faceRange.resize(f, {0u, 0u});
-      auto& r = e.faceRange[f - 1];
-      if (!r.second) r.first = std::uint32_t(t * 3);
-      r.second += 3;
-    }
     std::vector<std::uint8_t> ev(m->edgePoints.size() / 3 * 16);
     for (std::size_t i = 0, n = m->edgePoints.size() / 3; i < n; ++i) {
       float* f = reinterpret_cast<float*>(ev.data() + i * 16);
@@ -393,7 +457,6 @@ void SceneCache::upload(Entry& e, std::shared_ptr<const DisplayMesh> m, bool who
       std::uint32_t edge = m->segmentEdge[i / 2];
       std::memcpy(f + 3, &edge, 4);
     }
-    e.edges = render::upload(gpu_, ev.data(), ev.size(), WGPUBufferUsage_Vertex, "edge vertices");
     std::vector<float> len(m->segmentEdge.size() * 2);
     double run = 0;
     for (std::size_t k = 0; k < m->segmentEdge.size(); ++k) {
@@ -405,10 +468,44 @@ void SceneCache::upload(Entry& e, std::shared_ptr<const DisplayMesh> m, bool who
       run += std::sqrt(dx * dx + dy * dy + dz * dz);
       len[k * 2 + 1] = float(run);
     }
-    e.lengths = render::upload(gpu_, len.data(), len.size() * 4, WGPUBufferUsage_Vertex, "edge lengths");
-    e.edgeVertexCount = std::uint32_t(m->edgePoints.size() / 3);
-    e.pointCount = (m->indices.empty() && m->edgePoints.empty()) ? std::uint32_t(m->vertices.size()) : 0;
-    e.mesh = std::move(m);
+    const std::uint32_t nv = std::uint32_t(v.size() / 28), ne = std::uint32_t(ev.size() / 16), ni = std::uint32_t(m->indices.size());
+    constexpr std::uint32_t kSmall = 6000;
+    if (!share || nv > kSmall || ne > kSmall || ni > 4 * kSmall || !(nv || ne)) {
+      e.vertices = render::upload(gpu_, v.data(), v.size(), WGPUBufferUsage_Vertex, "mesh vertices");
+      e.indices = render::upload(gpu_, m->indices.data(), m->indices.size() * 4, WGPUBufferUsage_Index, "mesh indices");
+      e.edges = render::upload(gpu_, ev.data(), ev.size(), WGPUBufferUsage_Vertex, "edge vertices");
+      e.lengths = render::upload(gpu_, len.data(), len.size() * 4, WGPUBufferUsage_Vertex, "edge lengths");
+      return;
+    }
+    const std::uint32_t room = (ni + 5) / 6 * 6;   // whole triangles, and an even number of them for the 16 bit ones
+    if (pools_.empty() || pools_.back()->vertexCount + nv > pools_.back()->vertexRoom || pools_.back()->indexCount + room > pools_.back()->indexRoom ||
+        pools_.back()->edgeCount + ne > pools_.back()->edgeRoom) {
+      auto p = std::make_unique<Pool>();
+      const std::uint32_t k = 1u << std::min<std::size_t>(pools_.size() + 1, 5);   // the first ones are smaller
+      p->vertexRoom = 4096 * k, p->indexRoom = 6 * 2048 * k, p->edgeRoom = 4096 * k;
+      auto buffer = [&](std::uint64_t bytes, WGPUBufferUsage use, const char* label) { return makeBuffer(gpu_.device(), bytes, use | WGPUBufferUsage_CopyDst, label); };
+      p->vertices = buffer(std::uint64_t(p->vertexRoom) * 28, WGPUBufferUsage_Vertex, "small shapes");
+      p->seats = buffer(std::uint64_t(p->vertexRoom) * 4, WGPUBufferUsage_Vertex, "their seats");
+      p->indices = buffer(std::uint64_t(p->indexRoom) * 4, WGPUBufferUsage_Index, "their faces");
+      p->near = buffer(std::uint64_t(p->indexRoom) * 2, WGPUBufferUsage_Index, "their faces, each by itself");
+      p->edges = buffer(std::uint64_t(p->edgeRoom) * 16, WGPUBufferUsage_Vertex, "their edges");
+      p->edgeSeats = buffer(std::uint64_t(p->edgeRoom) * 4, WGPUBufferUsage_Vertex, "their edges' seats");
+      p->lengths = buffer(std::uint64_t(p->edgeRoom) * 4, WGPUBufferUsage_Vertex, "their edges' lengths");
+      pools_.push_back(std::move(p));
+    }
+    Pool& p = *pools_.back();
+    e.pool = &p, e.seat = seats_++, ++seated_;
+    e.vertex0 = p.vertexCount, e.index0 = p.indexCount, e.edge0 = p.edgeCount;
+    p.v.insert(p.v.end(), v.begin(), v.end());
+    p.vs.insert(p.vs.end(), nv, e.seat);
+    p.e.insert(p.e.end(), ev.begin(), ev.end());
+    p.es.insert(p.es.end(), ne, e.seat);
+    p.l.insert(p.l.end(), len.begin(), len.end());
+    for (std::uint32_t k = 0; k < room; ++k) {
+      const std::uint32_t at = k < ni ? m->indices[k] : 0;
+      p.i.push_back(e.vertex0 + at), p.n.push_back(std::uint16_t(at));
+    }
+    p.vertexCount += nv, p.indexCount += room, p.edgeCount += ne;
   }
 }
 
@@ -474,6 +571,9 @@ ViewportRenderer::~ViewportRenderer() {
   for (auto v : retiredViews_) wgpuTextureViewRelease(v);
   releaseIf(frameGroup_, wgpuBindGroupRelease);
   releaseIf(shadowFrameGroup_, wgpuBindGroupRelease);
+  releaseIf(rowsGroup_, wgpuBindGroupRelease);
+  releaseIf(rowsBuf_, wgpuBufferRelease);
+  releaseIf(seatsBuf_, wgpuBufferRelease);
   releaseIf(objectGroup_, wgpuBindGroupRelease);
   releaseIf(shadowView_, wgpuTextureViewRelease);
   releaseIf(dummyDepthView_, wgpuTextureViewRelease);
@@ -545,7 +645,7 @@ void ViewportRenderer::shadowMap() {
 }
 
 void ViewportRenderer::releaseTargets() {
-  drawing_.reset();
+  drawing_.reset(), picked_.reset();
   if (resolveView_) retiredViews_.push_back(resolveView_);
   resolveView_ = nullptr;
   releaseIf(idsView_, wgpuTextureViewRelease);
@@ -602,9 +702,28 @@ void ViewportRenderer::resize(std::uint32_t w, std::uint32_t h) {
   createTargets();
 }
 
-void ViewportRenderer::writeObjectUniforms(const Document& doc, const Camera& cam, const DisplayOptions& opt,
-                                           std::vector<ObjectId>& order, bool pick) {
-  order.clear();
+void ViewportRenderer::placeAnchor(const Camera& cam) {
+  if (!((cam.target - anchor_).length() < 2e4 * cam.mmPerPixel(wholeHeight(cam, std::max(h_, 1u))))) anchor_ = cam.target;
+}
+
+void ViewportRenderer::writeObjectUniforms(const Document& doc, const Camera& cam, const DisplayOptions& opt, bool pick) {
+  // Draw small objects together when there are many of them, and the shaders for that are there.
+  const bool together = opt.together && pipes_->rowsLayout() && cache_.seated() >= 150 && !cache_.pools().empty();
+  const bool plainFaces = pick || opt.shaded || opt.hiddenLine;
+  auto have = [&](Pipe p) { return opt.waitForTextures || pipes_->ready(p, msaa_); };
+  manyEdges_ = together && have(pick ? Pipe::ManyEdgePick : Pipe::ManyEdge);
+  manyFaces_ = together && plainFaces && (pick || !opt.rendered || opt.xray) && have(pick ? Pipe::ManyMeshPick : opt.xray ? Pipe::ManyXray : Pipe::ManyMesh);
+  {
+    // The same as last time but for the camera? (Not so for materials, which are kept by use, and cut faces.)
+    Written now{&doc, doc.changeCounter(), anchor_, opt, realReady_, manyFaces_, manyEdges_};
+    now.opt.sharpness = 1;
+    if (!pick && written_ && *written_ == now && draws_.empty() && capSlots_.empty() && !groundOn_) return;
+    written_.reset();
+    if (!pick) written_ = std::move(now);
+  }
+  drawn_.clear(), own_.clear(), firstLevel_ = std::size_t(-1);
+  std::vector<std::uint32_t> seats(manyFaces_ || manyEdges_ ? cache_.seats() : 0, ~0u);
+  std::vector<ObjectRow> rows;
   slotToId_.clear();
   lines_.clear();
   capSlots_.clear();
@@ -655,27 +774,34 @@ void ViewportRenderer::writeObjectUniforms(const Document& doc, const Camera& ca
   cache_.materials().setWait(opt.waitForTextures);
   std::vector<std::uint8_t> data;
   // In their usual order, but flat things with a draw order after (over) the ones below them.
-  std::vector<std::pair<int, const std::pair<const ObjectId, SceneCache::Entry>*>> all;
+  struct One {
+    int rank;
+    const std::pair<const ObjectId, SceneCache::Entry>* kv;
+    ObjectPtr o;
+  };
+  std::vector<One> all;
+  all.reserve(cache_.entries().size());
   for (auto& kv : cache_.entries()) {
+    if (kv.second.taken) continue;
     auto o = kv.second.part ? kv.second.part : doc.get(SceneCache::owner(kv.first));
-    all.push_back({o ? o->plot.drawOrder : 0, &kv});
+    if (o) all.push_back({o->plot.drawOrder, &kv, o});
   }
-  std::stable_sort(all.begin(), all.end(), [](auto& a, auto& b) { return a.first < b.first; });
-  for (auto& [rank, kv] : all) {
+  auto below = [](const One& a, const One& b) { return a.rank < b.rank; };
+  if (!std::is_sorted(all.begin(), all.end(), below)) std::stable_sort(all.begin(), all.end(), below);
+  for (auto& [rank, kv, o] : all) {
     const auto& [key, entry] = *kv;
     const ObjectId id = SceneCache::owner(key);
-    auto o = entry.part ? entry.part : doc.get(id);
-    if (!o || entry.taken) continue;
     if (entry.part)
       if (auto u = doc.get(id); !u || (!shown(*u) && !(u->hidden && opt.showHidden))) continue;
     const bool ghost = o->hidden && opt.showHidden && o->space == opt.view.space();
     if (!shown(*o) && !ghost) continue;
     const double pen = penOf(*o);
     if (opt.printDisplay && pen < 0 && !pick) continue;   // does not print
-    order.push_back(key);
+    if (rank >= 0) firstLevel_ = std::min(firstLevel_, drawn_.size());
+    drawn_.push_back(&entry);
     slotToId_.push_back(id);
     ObjectUniform u{};
-    Vec3 off = entry.mesh->origin - cam.target;
+    Vec3 off = entry.mesh->origin - anchor_;
     u.offset[0] = float(off.x), u.offset[1] = float(off.y), u.offset[2] = float(off.z);
     bool sel = opt.showSelection && doc.selection().count(id) > 0;
     Color c = lineColor(*o);
@@ -714,12 +840,29 @@ void ViewportRenderer::writeObjectUniforms(const Document& doc, const Camera& ca
     setLine(u, *o, line.width, &doc.linetypeOf(*o));
     line.wide = line.width > 1.25f || u.line[1] > 1.5f || opt.hiddenDashed;
     line.picked = sel;
+    const bool faces = entry.indexCount && (plainFaces || opt.rendered || mine != Look::View);
+    // Surface edges can be hidden, and Rendered shows only those of picked objects.
+    const bool edges = entry.edgeVertexCount && (pick || !entry.indexCount || (opt.edges && !opt.rendered) || (opt.rendered && sel && opt.edges) || opt.hiddenDashed);
+    const bool simple = entry.pool && !rank;
+    line.facesMany = faces && manyFaces_ && simple && !ghost && mine == Look::View;
+    line.edgesMany = edges && manyEdges_ && simple && (pick || !line.wide);
     lines_.push_back(line);
-    std::size_t at = data.size();
-    data.resize(at + kObjStride, 0);
-    std::memcpy(data.data() + at, &u, sizeof u);
+    if (line.facesMany || line.edgesMany)
+      seats[entry.seat] = std::uint32_t(rows.size()) | (line.facesMany ? 0 : 0x80000000u) | (line.edgesMany ? 0 : 0x40000000u);
+    if (line.facesMany || line.edgesMany) {
+      ObjectRow& w = rows.emplace_back();
+      std::memcpy(w.offset, u.offset, 16), std::memcpy(w.color, u.color, 16), std::memcpy(w.edgeColor, u.edgeColor, 16), std::memcpy(w.ids, u.ids, 16);
+    }
+    if ((faces && !line.facesMany) || (edges && !line.edgesMany)) {
+      own_.push_back(std::uint32_t(data.size() / kObjStride));
+      std::size_t at = data.size();
+      data.resize(at + kObjStride, 0);
+      std::memcpy(data.data() + at, &u, sizeof u);
+    } else {
+      own_.push_back(0);
+    }
   }
-  const std::size_t objectSlots = slotToId_.size();
+  if (firstLevel_ == std::size_t(-1)) firstLevel_ = drawn_.size();
   // Then what clipping planes cut: a filled, hatched face and an outline for each object.
   if (opt.sections && opt.view.space() == 0) {
     for (auto& cap : cache_.caps(doc, opt.view)) {
@@ -732,13 +875,14 @@ void ViewportRenderer::writeObjectUniforms(const Document& doc, const Camera& ca
       if (!st) st = &plain;
       auto slotOf = [&](const ObjectUniform& u) {
         std::size_t at = data.size();
+        own_.push_back(std::uint32_t(at / kObjStride));
         data.resize(at + kObjStride, 0);
         std::memcpy(data.data() + at, &u, sizeof u);
         slotToId_.push_back(cap.object);
         return slotToId_.size() - 1;
       };
       ObjectUniform u{};
-      Vec3 off = cap.entry->mesh->origin - cam.target;
+      Vec3 off = cap.entry->mesh->origin - anchor_;
       u.offset[0] = float(off.x), u.offset[1] = float(off.y), u.offset[2] = float(off.z);
       u.ids[0] = std::uint32_t(slotToId_.size() + 1);
       u.ids[1] = std::uint32_t(cap.planeIndex + 1);
@@ -771,7 +915,7 @@ void ViewportRenderer::writeObjectUniforms(const Document& doc, const Camera& ca
         setColor(u.color2, tint(ink), 1.0f);
         const Plane& f = cap.frame;
         auto axis = [&](float out[4], const Vec3& a) {
-          out[0] = float(a.x), out[1] = float(a.y), out[2] = float(a.z), out[3] = float(a.dot(f.origin - cam.target));
+          out[0] = float(a.x), out[1] = float(a.y), out[2] = float(a.z), out[3] = float(a.dot(f.origin - anchor_));
         };
         axis(u.hatchU, f.xAxis), axis(u.hatchV, f.yAxis);
         if (hp && !hp->solid) {
@@ -808,14 +952,14 @@ void ViewportRenderer::writeObjectUniforms(const Document& doc, const Camera& ca
   }
   // The ground plane takes the slot after the objects.
   groundSlot_ = slotToId_.size();
-  (void)objectSlots;
   if (groundOn_) {
     ObjectUniform u{};
-    Vec3 off = groundBox_.min - cam.target;
+    Vec3 off = groundBox_.min - anchor_;
     u.offset[0] = float(off.x), u.offset[1] = float(off.y), u.offset[2] = float(off.z);
     setColor(u.color, Color{186, 183, 177}, 1.0f);
     u.mat[3] = lighting::ground(doc).shadowOnly ? 1.f : 0.f;
     u.mat[1] = 0.85f, u.mat[2] = float((groundBox_.max.x - groundBox_.min.x) / 2);
+    own_.push_back(std::uint32_t(data.size() / kObjStride));
     std::size_t at = data.size();
     data.resize(at + kObjStride, 0);
     std::memcpy(data.data() + at, &u, sizeof u);
@@ -837,6 +981,51 @@ void ViewportRenderer::writeObjectUniforms(const Document& doc, const Camera& ca
     objectGroup_ = wgpuDeviceCreateBindGroup(gpu_.device(), &bd);
   }
   wgpuQueueWriteBuffer(gpu_.queue(), objectBuf_, 0, data.data(), data.size());
+  if (rows.empty()) {
+    manyFaces_ = manyEdges_ = false;
+    return;
+  }
+  const std::uint64_t rowBytes = rows.size() * sizeof(ObjectRow), seatBytes = seats.size() * 4;
+  if (!rowsGroup_ || rowsSize_ < rowBytes || seatsSize_ < seatBytes) {
+    releaseIf(rowsGroup_, wgpuBindGroupRelease);
+    releaseIf(rowsBuf_, wgpuBufferRelease);
+    releaseIf(seatsBuf_, wgpuBufferRelease);
+    rowsSize_ = rowBytes * 3 / 2 / 64 * 64 + 64, seatsSize_ = seatBytes * 3 / 2 / 4 * 4 + 64;
+    rowsBuf_ = makeBuffer(gpu_.device(), rowsSize_, WGPUBufferUsage_Storage | WGPUBufferUsage_CopyDst, "rows of objects");
+    seatsBuf_ = makeBuffer(gpu_.device(), seatsSize_, WGPUBufferUsage_Storage | WGPUBufferUsage_CopyDst, "rows by seat");
+    WGPUBindGroupEntry be[2] = {WGPU_BIND_GROUP_ENTRY_INIT, WGPU_BIND_GROUP_ENTRY_INIT};
+    be[0].binding = 0, be[0].buffer = rowsBuf_, be[0].size = rowsSize_;
+    be[1].binding = 1, be[1].buffer = seatsBuf_, be[1].size = seatsSize_;
+    WGPUBindGroupDescriptor bd = WGPU_BIND_GROUP_DESCRIPTOR_INIT;
+    bd.layout = pipes_->rowsLayout();
+    bd.entryCount = 2;
+    bd.entries = be;
+    rowsGroup_ = wgpuDeviceCreateBindGroup(gpu_.device(), &bd);
+  }
+  wgpuQueueWriteBuffer(gpu_.queue(), rowsBuf_, 0, rows.data(), rowBytes);
+  wgpuQueueWriteBuffer(gpu_.queue(), seatsBuf_, 0, seats.data(), seatBytes);
+}
+
+namespace {
+// An object's faces by themselves, for DrawIndexed from firstFace on; its edges are bound from their first on.
+void bindFaces(WGPURenderPassEncoder pass, const SceneCache::Entry& e) {
+  if (e.pool) {
+    wgpuRenderPassEncoderSetVertexBuffer(pass, 0, e.pool->vertices, std::uint64_t(e.vertex0) * 28, WGPU_WHOLE_SIZE);
+    wgpuRenderPassEncoderSetIndexBuffer(pass, e.pool->near, WGPUIndexFormat_Uint16, 0, WGPU_WHOLE_SIZE);
+  } else {
+    wgpuRenderPassEncoderSetVertexBuffer(pass, 0, e.vertices, 0, WGPU_WHOLE_SIZE);
+    wgpuRenderPassEncoderSetIndexBuffer(pass, e.indices, WGPUIndexFormat_Uint32, 0, WGPU_WHOLE_SIZE);
+  }
+}
+std::uint32_t firstFace(const SceneCache::Entry& e) { return e.pool ? e.index0 : 0; }
+void bindEdges(WGPURenderPassEncoder pass, const SceneCache::Entry& e) {
+  wgpuRenderPassEncoderSetVertexBuffer(pass, 0, e.pool ? e.pool->edges : e.edges, e.pool ? std::uint64_t(e.edge0) * 16 : 0, WGPU_WHOLE_SIZE);
+}
+}  // namespace
+
+void ViewportRenderer::bindObject(WGPURenderPassEncoder pass, std::size_t slot) {
+  const std::uint32_t off = std::uint32_t(own_[slot] * kObjStride);
+  wgpuRenderPassEncoderSetBindGroup(pass, 1, objectGroup_, 1, &off);
 }
 
 // The runs of faces of an object that share a material, opaque ones in any order, see-through ones from the back.
@@ -901,74 +1090,86 @@ void ViewportRenderer::addDraws(const Document& doc, const Camera& cam, ObjectId
   }
 }
 
-void ViewportRenderer::drawScene(WGPURenderPassEncoder pass, const std::vector<ObjectId>& order, bool pick,
-                                 const DisplayOptions& opt) {
+void ViewportRenderer::drawScene(WGPURenderPassEncoder pass, bool pick, const DisplayOptions& opt) {
   wgpuRenderPassEncoderSetBindGroup(pass, 0, frameGroup_, 0, nullptr);
-  const auto& entries = cache_.entries();
-  auto bindObject = [&](std::size_t slot) {
-    std::uint32_t off = std::uint32_t(slot * kObjStride);
-    wgpuRenderPassEncoderSetBindGroup(pass, 1, objectGroup_, 1, &off);
+  auto together = [&](Pipe p) {   // the small objects, all at once
+    wgpuRenderPassEncoderSetPipeline(pass, pipes_->get(p, msaa_));
+    wgpuRenderPassEncoderSetBindGroup(pass, 1, rowsGroup_, 0, nullptr);
+    const bool edges = p == Pipe::ManyEdge || p == Pipe::ManyEdgePick;
+    for (auto& pool : cache_.pools()) {
+      if (!(edges ? pool->edgeCount : pool->indexCount)) continue;
+      wgpuRenderPassEncoderSetVertexBuffer(pass, 0, edges ? pool->edges : pool->vertices, 0, WGPU_WHOLE_SIZE);
+      wgpuRenderPassEncoderSetVertexBuffer(pass, 1, edges ? pool->edgeSeats : pool->seats, 0, WGPU_WHOLE_SIZE);
+      if (edges) {
+        wgpuRenderPassEncoderDraw(pass, pool->edgeCount, 1, 0, 0);
+      } else {
+        wgpuRenderPassEncoderSetIndexBuffer(pass, pool->indices, WGPUIndexFormat_Uint32, 0, WGPU_WHOLE_SIZE);
+        wgpuRenderPassEncoderDrawIndexed(pass, pool->indexCount, 1, 0, 0, 0);
+      }
+    }
   };
   auto lookAt = [&](std::size_t i) { return pick || i >= looks_.size() ? Look::View : looks_[i]; };
-  auto drawFaces = [&](bool ghostPass, std::optional<Look> only = {}) {
-    for (std::size_t i = 0; i < order.size(); ++i) {
-      const auto& e = entries.at(order[i]);
-      if (!e.indexCount) continue;
+  auto drawFaces = [&](Pipe pipe, std::optional<Pipe> many, bool ghostPass, std::optional<Look> only = {}) {
+    wgpuRenderPassEncoderSetPipeline(pass, pipes_->get(pipe, msaa_));
+    for (std::size_t i = 0; i <= drawn_.size(); ++i) {
+      if (many && i == firstLevel_) together(*many), wgpuRenderPassEncoderSetPipeline(pass, pipes_->get(pipe, msaa_));
+      if (i == drawn_.size()) break;
+      const auto& e = *drawn_[i];
+      if (!e.indexCount || lines_[i].facesMany) continue;
       if (only ? lookAt(i) != *only : lookAt(i) != Look::View) continue;
       // Hidden objects shown for picking are drawn see-through, after everything else.
       if (!pick && (i < ghost_.size() && ghost_[i]) != ghostPass) continue;
-      bindObject(i);
-      wgpuRenderPassEncoderSetVertexBuffer(pass, 0, e.vertices, 0, WGPU_WHOLE_SIZE);
-      wgpuRenderPassEncoderSetIndexBuffer(pass, e.indices, WGPUIndexFormat_Uint32, 0, WGPU_WHOLE_SIZE);
-      wgpuRenderPassEncoderDrawIndexed(pass, e.indexCount, 1, 0, 0, 0);
+      bindObject(pass, i);
+      bindFaces(pass, e);
+      wgpuRenderPassEncoderDrawIndexed(pass, e.indexCount, 1, firstFace(e), 0, 0);
     }
   };
   auto drawMaterials = [&](bool glass) {
     for (const Draw& d : draws_) {
       if (d.glass != glass) continue;
-      const auto& e = entries.at(order[d.slot]);
-      bindObject(d.slot);
+      const auto& e = *drawn_[d.slot];
+      bindObject(pass, d.slot);
       wgpuRenderPassEncoderSetBindGroup(pass, 2, d.material, 0, nullptr);
       wgpuRenderPassEncoderSetBindGroup(pass, 3, d.mapping, 0, nullptr);
-      wgpuRenderPassEncoderSetVertexBuffer(pass, 0, e.vertices, 0, WGPU_WHOLE_SIZE);
+      bindFaces(pass, e);
       wgpuRenderPassEncoderSetVertexBuffer(pass, 1, d.uvs, 0, WGPU_WHOLE_SIZE);
-      wgpuRenderPassEncoderSetIndexBuffer(pass, e.indices, WGPUIndexFormat_Uint32, 0, WGPU_WHOLE_SIZE);
-      wgpuRenderPassEncoderDrawIndexed(pass, d.count, 1, d.first, 0, 0);
+      wgpuRenderPassEncoderDrawIndexed(pass, d.count, 1, firstFace(e) + d.first, 0, 0);
     }
   };
   if (opt.shaded || opt.rendered || opt.hiddenLine || pick) {
     bool rend = opt.rendered && !pick && !opt.xray;
-    wgpuRenderPassEncoderSetPipeline(pass, pick ? pipes_->get(Pipe::MeshPick, msaa_) : rend ? pipes_->get(Pipe::Render, msaa_) : (opt.xray ? pipes_->get(Pipe::Xray, msaa_) : pipes_->get(Pipe::Mesh, msaa_)));
     if (rend) {
+      wgpuRenderPassEncoderSetPipeline(pass, pipes_->get(Pipe::Render, msaa_));
       drawMaterials(false);
       std::stable_sort(draws_.begin(), draws_.end(), [](const Draw& a, const Draw& b) { return a.distance > b.distance; });
       wgpuRenderPassEncoderSetPipeline(pass, pipes_->get(Pipe::Glass, msaa_));
       drawMaterials(true);
     } else {
-      drawFaces(false);
+      const Pipe one = pick ? Pipe::MeshPick : opt.xray ? Pipe::Xray : Pipe::Mesh;
+      const Pipe many = pick ? Pipe::ManyMeshPick : opt.xray ? Pipe::ManyXray : Pipe::ManyMesh;
+      drawFaces(one, manyFaces_ ? std::optional(many) : std::nullopt, false);
     }
     if (!pick && std::find(ghost_.begin(), ghost_.end(), true) != ghost_.end()) {
-      wgpuRenderPassEncoderSetPipeline(pass, pipes_->get(Pipe::Xray, msaa_));
-      drawFaces(true);
+      drawFaces(Pipe::Xray, {}, true);
     }
   }
   // Objects with a display mode of their own, whatever the view's is.
   if (!pick) {
     auto have = [&](Look l) { return std::find(looks_.begin(), looks_.end(), l) != looks_.end(); };
     const bool rend = opt.rendered && !opt.xray;
-    if (have(Look::Plain)) wgpuRenderPassEncoderSetPipeline(pass, pipes_->get(Pipe::Mesh, msaa_)), drawFaces(false, Look::Plain);
+    if (have(Look::Plain)) drawFaces(Pipe::Mesh, {}, false, Look::Plain);
     if (have(Look::Real) && !rend) {
       wgpuRenderPassEncoderSetPipeline(pass, pipes_->get(Pipe::Render, msaa_)), drawMaterials(false);
       wgpuRenderPassEncoderSetPipeline(pass, pipes_->get(Pipe::Glass, msaa_)), drawMaterials(true);
     }
-    if (have(Look::Clear)) wgpuRenderPassEncoderSetPipeline(pass, pipes_->get(Pipe::Xray, msaa_)), drawFaces(false, Look::Clear);
+    if (have(Look::Clear)) drawFaces(Pipe::Xray, {}, false, Look::Clear);
   }
   // Cut faces of clipping planes.
   if (!capSlots_.empty()) {
     wgpuRenderPassEncoderSetPipeline(pass, pick ? pipes_->get(Pipe::MeshPick, msaa_) : pipes_->get(Pipe::Cap, msaa_));
     for (auto& c : capSlots_)
       if (c.fill) {
-        bindObject(c.slot);
+        bindObject(pass, c.slot);
         wgpuRenderPassEncoderSetVertexBuffer(pass, 0, c.entry->vertices, 0, WGPU_WHOLE_SIZE);
         wgpuRenderPassEncoderSetIndexBuffer(pass, c.entry->indices, WGPUIndexFormat_Uint32, 0, WGPU_WHOLE_SIZE);
         wgpuRenderPassEncoderDrawIndexed(pass, c.entry->indexCount, 1, 0, 0, 0);
@@ -977,37 +1178,39 @@ void ViewportRenderer::drawScene(WGPURenderPassEncoder pass, const std::vector<O
   if (!pick) {
     const bool noEdges = !opt.edges || opt.rendered;
     if (opt.hiddenLine && opt.hiddenDashed && !opt.rendered)
-      for (std::size_t i = 0; i < order.size(); ++i)
-        if (const auto& e = entries.at(order[i]); e.edgeVertexCount && e.indexCount) drawWide(pass, e, i, true);
-    for (std::size_t i = 0; i < order.size(); ++i) {
-      const auto& e = entries.at(order[i]);
+      for (std::size_t i = 0; i < drawn_.size(); ++i)
+        if (const auto& e = *drawn_[i]; e.edgeVertexCount && e.indexCount) drawWide(pass, e, i, true);
+    for (std::size_t i = 0; i < drawn_.size(); ++i) {
+      const auto& e = *drawn_[i];
       if (!e.edgeVertexCount || (noEdges && e.indexCount) || !(i < lines_.size() && lines_[i].wide)) continue;
       drawWide(pass, e, i, false);
     }
     for (auto& c : capSlots_)
       if (c.outline) drawWide(pass, *c.entry, c.slot, false);
   }
-  wgpuRenderPassEncoderSetPipeline(pass, pick ? pipes_->get(Pipe::EdgePick, msaa_) : pipes_->get(Pipe::Edge, msaa_));
-  for (std::size_t i = 0; i < order.size(); ++i) {
-    const auto& e = entries.at(order[i]);
-    if (!e.edgeVertexCount) continue;
+  const auto edgePipe = pipes_->get(pick ? Pipe::EdgePick : Pipe::Edge, msaa_);
+  wgpuRenderPassEncoderSetPipeline(pass, edgePipe);
+  for (std::size_t i = 0; i <= drawn_.size(); ++i) {
+    if (manyEdges_ && i == firstLevel_) together(pick ? Pipe::ManyEdgePick : Pipe::ManyEdge), wgpuRenderPassEncoderSetPipeline(pass, edgePipe);
+    if (i == drawn_.size()) break;
+    const auto& e = *drawn_[i];
+    if (!e.edgeVertexCount || lines_[i].edgesMany) continue;
     if (!pick && i < lines_.size() && lines_[i].wide) continue;
     // Surface edges can be hidden; curves are always drawn.
     // Rendered hides surface edges, as Rhino does, but shows those of picked objects in the highlight colour.
     if (!pick && (!opt.edges || (opt.rendered && !(i < lines_.size() && lines_[i].picked))) && e.indexCount) continue;
-    bindObject(i);
-    wgpuRenderPassEncoderSetVertexBuffer(pass, 0, e.edges, 0, WGPU_WHOLE_SIZE);
+    bindObject(pass, i);
+    bindEdges(pass, e);
     wgpuRenderPassEncoderDraw(pass, e.edgeVertexCount, 1, 0, 0);
   }
 }
 
 void ViewportRenderer::drawWide(WGPURenderPassEncoder pass, const SceneCache::Entry& e, std::size_t slot, bool hidden) {
-  if (!e.edges || !e.lengths) return;
-  std::uint32_t off = std::uint32_t(slot * kObjStride);
+  if (!e.pool && (!e.edges || !e.lengths)) return;
   wgpuRenderPassEncoderSetPipeline(pass, hidden ? pipes_->get(Pipe::WideHidden, msaa_) : pipes_->get(Pipe::Wide, msaa_));
-  wgpuRenderPassEncoderSetBindGroup(pass, 1, objectGroup_, 1, &off);
-  wgpuRenderPassEncoderSetVertexBuffer(pass, 0, e.edges, 0, WGPU_WHOLE_SIZE);
-  wgpuRenderPassEncoderSetVertexBuffer(pass, 1, e.lengths, 0, WGPU_WHOLE_SIZE);
+  bindObject(pass, slot);
+  bindEdges(pass, e);
+  wgpuRenderPassEncoderSetVertexBuffer(pass, 1, e.pool ? e.pool->lengths : e.lengths, e.pool ? std::uint64_t(e.edge0) * 4 : 0, WGPU_WHOLE_SIZE);
   wgpuRenderPassEncoderDraw(pass, 6, e.edgeVertexCount / 2, 0, 0);
 }
 
@@ -1032,7 +1235,7 @@ void ViewportRenderer::gridLines(const Camera& cam, const DisplayOptions& opt, s
   auto push = [&](Vec3 a, Vec3 b, float r, float g, float bl, float al) {
     if (!clipToView(vp, cam.target, a, b)) return;
     for (const Vec3* p : {&a, &b}) {
-      Vec3 q = *p - cam.target;
+      Vec3 q = *p - anchor_;
       out.insert(out.end(), {float(q.x), float(q.y), float(q.z), r, g, bl, al});
     }
   };
@@ -1111,6 +1314,7 @@ bool ViewportRenderer::render(const Document& doc, const Camera& cam, const Disp
     }
   }
 
+  placeAnchor(cam);
   FrameUniform fu{};
   auto vp = cam.viewProjection(wholeAspect(cam, w_, h_));
   const lighting::Sun sun = opt.rendered ? opt.sun ? *opt.sun : lighting::sun(doc) : lighting::Sun{};
@@ -1119,7 +1323,7 @@ bool ViewportRenderer::render(const Document& doc, const Camera& cam, const Disp
   if (shadows) {
     shadowMap();
     // Orthographic view from the sun over the model (target-relative coordinates).
-    Vec3 c = scene.center() - cam.target;
+    Vec3 c = scene.center() - anchor_;
     double R = std::max(scene.diagonal() * 0.6, 1.0);
     Vec3 f = sunDir * -1.0;
     Vec3 rgt = (std::abs(f.z) > 0.9999 ? Vec3{1, 0, 0} : f.cross(Vec3{0, 0, 1})).normalized();
@@ -1137,15 +1341,15 @@ bool ViewportRenderer::render(const Document& doc, const Camera& cam, const Disp
     fu.shadow[0] = 1;
     fu.shadow[1] = float(2 * R / kShadowSize);
   }
-  std::memcpy(fu.viewProj, vp.data(), sizeof fu.viewProj);
+  fillView(fu, vp, anchor_ - cam.target);
   Vec3 f = cam.forward();
   fu.viewDir[0] = float(f.x), fu.viewDir[1] = float(f.y), fu.viewDir[2] = float(f.z);
-  fu.target[0] = float(cam.target.x), fu.target[1] = float(cam.target.y), fu.target[2] = float(cam.target.z);
-  fillClips(fu, doc, cam, opt.view);
-  Vec3 eye = cam.eye() - cam.target;
+  fu.target[0] = float(anchor_.x), fu.target[1] = float(anchor_.y), fu.target[2] = float(anchor_.z);
+  fillClips(fu, doc, anchor_, opt.view);
+  Vec3 eye = cam.eye() - anchor_;
   fu.eye[0] = float(eye.x), fu.eye[1] = float(eye.y), fu.eye[2] = float(eye.z), fu.eye[3] = cam.perspective() ? 1.f : 0.f;
   fu.sky[0] = 0.80f, fu.sky[1] = 0.84f, fu.sky[2] = 0.88f;
-  if (opt.rendered) setLights(fu, doc, cam, sunDir, sunLight, sun);
+  if (opt.rendered) setLights(fu, doc, anchor_, sunDir, sunLight, sun);
   fu.screen[0] = float(dw_), fu.screen[1] = float(dh_);
   // Lift wide lines off the faces they edge: by about two pixels' depth.
   if (!cam.perspective()) {
@@ -1161,8 +1365,7 @@ bool ViewportRenderer::render(const Document& doc, const Camera& cam, const Disp
   wgpuQueueWriteBuffer(gpu_.queue(), frameBuf_, 0, &fu, sizeof fu);
 
   timed.emplace("  render: objects");
-  std::vector<ObjectId> order;
-  writeObjectUniforms(doc, cam, opt, order);
+  writeObjectUniforms(doc, cam, opt);
 
   timed.emplace("  render: grid, points, extras");
   // Grid, point markers and command overlays as one coloured line list.
@@ -1170,7 +1373,7 @@ bool ViewportRenderer::render(const Document& doc, const Camera& cam, const Disp
   if (opt.grid && !groundOn_) gridLines(cam, opt, grid);  // the ground would hide all but stray ends of it
   auto pushTop = [&](const Vec3& a, const Vec3& b, const Color& c) {
     for (const Vec3* p : {&a, &b}) {
-      Vec3 q = *p - cam.target;
+      Vec3 q = *p - anchor_;
       top.insert(top.end(), {float(q.x), float(q.y), float(q.z), c.r / 255.f, c.g / 255.f, c.b / 255.f, 1.f});
     }
   };
@@ -1198,7 +1401,7 @@ bool ViewportRenderer::render(const Document& doc, const Camera& cam, const Disp
   timed.emplace("  render: orders to the graphics");
   WGPUCommandEncoder enc = wgpuDeviceCreateCommandEncoder(gpu_.device(), nullptr);
   // The sun sees the same as last time when only the camera turned.
-  const ShadowOf shadowNow{&doc, doc.changeCounter(), cache_.materials().generation(), sunDir, cam.target, opt.view};
+  const ShadowOf shadowNow{&doc, doc.changeCounter(), cache_.materials().generation(), sunDir, anchor_, opt.view};
   if (shadows && !(shadowOf_ && *shadowOf_ == shadowNow)) {
     shadowOf_ = shadowNow;
     WGPURenderPassDepthStencilAttachment sd = WGPU_RENDER_PASS_DEPTH_STENCIL_ATTACHMENT_INIT;
@@ -1212,19 +1415,15 @@ bool ViewportRenderer::render(const Document& doc, const Camera& cam, const Disp
     {
       wgpuRenderPassEncoderSetPipeline(sp, pipes_->get(Pipe::Shadow, msaa_));
       wgpuRenderPassEncoderSetBindGroup(sp, 0, shadowFrameGroup_, 0, nullptr);
-      const auto& entries = cache_.entries();
       std::size_t bound = std::size_t(-1);
       for (const Draw& d : draws_) {
         if (d.glass) continue;  // see-through faces let the sun by
         if (d.slot != bound) {
-          const auto& e = entries.at(order[d.slot]);
-          std::uint32_t off = std::uint32_t(d.slot * kObjStride);
-          wgpuRenderPassEncoderSetBindGroup(sp, 1, objectGroup_, 1, &off);
-          wgpuRenderPassEncoderSetVertexBuffer(sp, 0, e.vertices, 0, WGPU_WHOLE_SIZE);
-          wgpuRenderPassEncoderSetIndexBuffer(sp, e.indices, WGPUIndexFormat_Uint32, 0, WGPU_WHOLE_SIZE);
+          bindObject(sp, d.slot);
+          bindFaces(sp, *drawn_[d.slot]);
           bound = d.slot;
         }
-        wgpuRenderPassEncoderDrawIndexed(sp, d.count, 1, d.first, 0, 0);
+        wgpuRenderPassEncoderDrawIndexed(sp, d.count, 1, firstFace(*drawn_[d.slot]) + d.first, 0, 0);
       }
     }
     wgpuRenderPassEncoderEnd(sp);
@@ -1261,8 +1460,7 @@ bool ViewportRenderer::render(const Document& doc, const Camera& cam, const Disp
   if (groundOn_ && !opt.xray) {
     wgpuRenderPassEncoderSetPipeline(pass, pipes_->get(Pipe::Render, msaa_));
     wgpuRenderPassEncoderSetBindGroup(pass, 0, frameGroup_, 0, nullptr);
-    std::uint32_t off = std::uint32_t(groundSlot_ * kObjStride);
-    wgpuRenderPassEncoderSetBindGroup(pass, 1, objectGroup_, 1, &off);
+    bindObject(pass, groundSlot_);
     wgpuRenderPassEncoderSetBindGroup(pass, 2, cache_.materials().material(doc, ground.material.empty() ? nullptr : documentMaterial(doc, ground.material)), 0, nullptr);
     wgpuRenderPassEncoderSetBindGroup(pass, 3, cache_.materials().noMapping(), 0, nullptr);
     wgpuRenderPassEncoderSetVertexBuffer(pass, 0, groundVerts_, 0, WGPU_WHOLE_SIZE);
@@ -1270,7 +1468,7 @@ bool ViewportRenderer::render(const Document& doc, const Camera& cam, const Disp
     wgpuRenderPassEncoderSetIndexBuffer(pass, groundIdx_, WGPUIndexFormat_Uint32, 0, WGPU_WHOLE_SIZE);
     wgpuRenderPassEncoderDrawIndexed(pass, 6, 1, 0, 0, 0);
   }
-  drawScene(pass, order, false, opt);
+  drawScene(pass, false, opt);
   if (!top.empty()) {
     wgpuRenderPassEncoderSetPipeline(pass, pipes_->get(Pipe::OverlayTop, msaa_));
     wgpuRenderPassEncoderSetBindGroup(pass, 0, frameGroup_, 0, nullptr);
@@ -1365,16 +1563,22 @@ void ViewportRenderer::renderIds(const Document& doc, const Camera& cam) {
   if (!pipes_) createPipelines();
   pickTargets();
   cache_.sync(doc);
+  {
+    // Moving the mouse over a view that stays as it is asks the same picture again and again.
+    Picked now{&doc, doc.changeCounter(), cam, pickView_, pickSections_, lastShowHidden_, w_, h_};
+    if (picked_ && *picked_ == now) return;
+    picked_ = std::move(now);
+  }
+  placeAnchor(cam);
   FrameUniform fu{};
   auto vp = cam.viewProjection(wholeAspect(cam, w_, h_));
-  std::memcpy(fu.viewProj, vp.data(), sizeof fu.viewProj);
-  fillClips(fu, doc, cam, pickView_);
+  fillView(fu, vp, anchor_ - cam.target);
+  fillClips(fu, doc, anchor_, pickView_);
   wgpuQueueWriteBuffer(gpu_.queue(), frameBuf_, 0, &fu, sizeof fu);
-  std::vector<ObjectId> order;
   DisplayOptions opt;
   opt.showHidden = lastShowHidden_;
   opt.view = pickView_, opt.sections = pickSections_;
-  writeObjectUniforms(doc, cam, opt, order, true);
+  writeObjectUniforms(doc, cam, opt, true);
   WGPUCommandEncoder enc = wgpuDeviceCreateCommandEncoder(gpu_.device(), nullptr);
   WGPURenderPassColorAttachment ca = WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT;
   ca.view = idsView_;
@@ -1393,7 +1597,8 @@ void ViewportRenderer::renderIds(const Document& doc, const Camera& cam) {
   WGPURenderPassEncoder pass = wgpuCommandEncoderBeginRenderPass(enc, &rp);
   wgpuRenderPassEncoderSetViewport(pass, 0, 0, float(w_), float(h_), 0, 1);
   wgpuRenderPassEncoderSetScissorRect(pass, 0, 0, w_, h_);
-  drawScene(pass, order, true, opt);
+  drawScene(pass, true, opt);
+  pickSlots_ = slotToId_;
   wgpuRenderPassEncoderEnd(pass);
   wgpuRenderPassEncoderRelease(pass);
   WGPUCommandBuffer cb = wgpuCommandEncoderFinish(enc, nullptr);
@@ -1421,12 +1626,12 @@ PickHit ViewportRenderer::pick(const Document& doc, const Camera& cam, int x, in
   for (int j = 0; j < h; ++j)
     for (int i = 0; i < w; ++i) {
       std::uint32_t slot = ids[(j * w + i) * 2], sub = ids[(j * w + i) * 2 + 1];
-      if (!slot || slot > slotToId_.size()) continue;
+      if (!slot || slot > pickSlots_.size()) continue;
       double dx = x0 + i - x, dy = y0 + j - y;
       double d = dx * dx + dy * dy - ((sub & 0x80000000u) ? (first == PickFirst::Edges ? 1e6 : first == PickFirst::Faces ? -1e6 : 2.5) : 0.0);  // prefer edges and curves a little
       if (d < best) {
         best = d;
-        hit.id = slotToId_[slot - 1];
+        hit.id = pickSlots_[slot - 1];
         hit.edge = (sub & 0x80000000u) ? int(sub & 0x7fffffffu) : 0;
         hit.face = (sub & 0x80000000u) ? 0 : int(sub);
       }
@@ -1445,7 +1650,7 @@ std::vector<ObjectId> ViewportRenderer::pickRect(const Document& doc, const Came
   auto ids = readIds(x0, y0, x1 - x0 + 1, y1 - y0 + 1);
   std::set<ObjectId> found;
   for (std::size_t i = 0; i < ids.size(); i += 2)
-    if (ids[i] && ids[i] <= slotToId_.size()) found.insert(slotToId_[ids[i] - 1]);
+    if (ids[i] && ids[i] <= pickSlots_.size()) found.insert(pickSlots_[ids[i] - 1]);
   return {found.begin(), found.end()};
 }
 

@@ -130,7 +130,7 @@ void App::clippingProperties(ObjectId id) {
   if (ImGui::Button("Match...")) ImGui::OpenPopup("clipmatch");
   if (ImGui::BeginPopup("clipmatch")) {
     int n = 0;
-    for (auto& [other, x] : std::map<ObjectId, ObjectPtr>(doc_.state().objects)) {
+    for (auto& [other, x] : ObjectMap(doc_.state().objects)) {
       if (other == id || !clip::isClippingPlane(*x)) continue;
       ++n;
       if (!ImGui::Selectable(((x->name.empty() ? "Clipping plane" : x->name) + "##" + std::to_string(other)).c_str())) continue;
@@ -158,7 +158,8 @@ void App::drawClipping(const ViewPanel& v, ImDrawList* dl, ImVec2 p0, float scal
     out = {float(p0.x + sx / scale), float(p0.y + sy / scale)};
     return true;
   };
-  for (auto& [id, o] : doc_.state().objects) {
+  for (auto& o : *doc_.special()) {
+    const ObjectId id = o->id;
     if (!clip::isClippingPlane(*o) || !doc_.isVisible(*o, v.opt.view)) continue;
     const bool sel = doc_.selection().count(id) > 0;
     const bool labelled = o->clip && o->clip->label != ClipOptions::Label::None && !o->name.empty();

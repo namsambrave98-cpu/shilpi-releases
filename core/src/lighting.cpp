@@ -127,13 +127,14 @@ double strengthAt(const LightSource& l, const Shape& s, const Vec3& p) {
 
 std::vector<ObjectPtr> lights(const Document& doc) {
   std::vector<ObjectPtr> out;
-  for (auto& [id, o] : doc.state().objects)
+  for (auto& o : *doc.special())
     if (o->light && o->light->on && o->light->power > 0 && doc.isVisible(*o)) out.push_back(o);
   return out;
 }
 
 BBox litBox(const Document& doc) {
-  if (std::none_of(doc.state().objects.begin(), doc.state().objects.end(), [](auto& p) { return p.second->light.has_value(); })) return doc.boundingBox();
+  const auto more = doc.special();
+  if (std::none_of(more->begin(), more->end(), [](auto& o) { return o->light.has_value(); })) return doc.boundingBox();
   BBox b;
   for (auto& [id, o] : doc.state().objects)
     if (!o->light && doc.isVisible(*o)) b.add(measure::box(*o));

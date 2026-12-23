@@ -18,6 +18,7 @@
 
 #include <array>
 #include <functional>
+#include <akriti/objectmap.hpp>
 #include <map>
 #include <memory>
 #include <optional>
@@ -308,6 +309,7 @@ struct Object {
 };
 
 using ObjectPtr = std::shared_ptr<const Object>;
+using ObjectMap = PieceMap<ObjectId, ObjectPtr>;
 
 // A block: objects kept once and used in many places. They are stored about the base point,
 // which is the origin here. They may be uses of other blocks.
@@ -329,7 +331,7 @@ struct BlockEditing {
 class Document {
  public:
   struct State {
-    std::map<ObjectId, ObjectPtr> objects;
+    ObjectMap objects;
     std::vector<Layer> layers;
     LayerId currentLayer = 0;
     LengthUnit units = LengthUnit::Millimetre;
@@ -388,6 +390,9 @@ class Document {
   bool isLocked(const Object& o) const;             // it or its layer is locked
   bool isSelectable(const Object& o) const { return isVisible(o) && !isLocked(o); }
   BBox boundingBox(bool visibleOnly = true) const;
+  // The few objects with more to them than a shape on a layer (text, dimensions, arrows, hatches, blocks,
+  // clipping planes, lights, details), in order: for what is looked through at every picture.
+  std::shared_ptr<const std::vector<ObjectPtr>> special() const;
 
   // ---- editing (outside a transaction each call becomes its own undo step)
   ObjectId add(Object obj);
@@ -485,6 +490,8 @@ class Document {
   std::uint64_t changeCounter_ = freshCounter();
   std::uint64_t restoreCounter_ = 0;
   mutable std::pair<std::uint64_t, std::string> summary_{0, {}};
+  mutable ObjectMap specialOf_;                          // the objects special_ was gathered from
+  mutable std::shared_ptr<const std::vector<ObjectPtr>> special_;
   std::vector<std::function<void()>> listeners_;
 };
 

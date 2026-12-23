@@ -56,6 +56,7 @@ struct DisplayOptions {
   Color edgeColor{20, 20, 24};
   int msaa = 4;
   float sharpness = 1;               // below 1: fewer pixels, stretched to the view, to stay smooth while it moves
+  bool together = true;              // small objects in a few big draws when there are many; false: one by one
   bool operator==(const DisplayOptions&) const = default;
 };
 
@@ -85,7 +86,24 @@ class SceneCache {
   void sync(const Document& doc);
   void clear();
 
+  // Small shapes lie one after another in shared buffers, so that thousands of objects are drawn in a few
+  // orders to the graphics. Each has a seat, a number that its vertices carry.
+  struct Pool {
+    WGPUBuffer vertices = nullptr, seats = nullptr;          // as an entry's own, and the seat of each
+    WGPUBuffer indices = nullptr, near = nullptr;            // into the whole pool (32 bits); from the shape's first vertex (16 bits)
+    WGPUBuffer edges = nullptr, edgeSeats = nullptr, lengths = nullptr;
+    std::uint32_t vertexRoom = 0, indexRoom = 0, edgeRoom = 0;
+    std::uint32_t vertexCount = 0, indexCount = 0, edgeCount = 0;
+    // What waits to be sent to the graphics.
+    std::vector<std::uint8_t> v, e;
+    std::vector<std::uint32_t> vs, i, es;
+    std::vector<std::uint16_t> n;
+    std::vector<float> l;
+    ~Pool();
+  };
   struct Entry {
+    const Pool* pool = nullptr;      // the shared buffers it lies in, from these places on; else it has its own
+    std::uint32_t seat = 0, vertex0 = 0, index0 = 0, edge0 = 0;
     ObjectId id = 0;
     std::uint64_t revision = 0;
     std::shared_ptr<const DisplayMesh> mesh;
@@ -94,6 +112,7 @@ class SceneCache {
     WGPUBuffer vertices = nullptr;   // pos3 normal3 face1 (28 bytes)
     WGPUBuffer indices = nullptr;
     WGPUBuffer edges = nullptr;      // pos3 edge1 (16 bytes)
+    bool wholeCurves = false;
     WGPUBuffer lengths = nullptr;    // per segment: distance along the curve at both ends, for dashes
     std::uint32_t indexCount = 0;
     std::uint32_t edgeVertexCount = 0;
@@ -107,6 +126,9 @@ class SceneCache {
   };
   // Members of blocks follow the use they belong to, under ids no object has: partId(use, n).
   const std::map<ObjectId, Entry>& entries() const { return entries_; }
+  const std::vector<std::unique_ptr<Pool>>& pools() const { return pools_; }
+  std::uint32_t seats() const { return seats_; }        // how many were given
+  std::size_t seated() const { return seated_; }        // and are still in use
   static ObjectId partId(ObjectId use, std::size_t n) { return (ObjectId(n + 1) << 32) | use | (ObjectId(1) << 63); }
   static ObjectId owner(ObjectId id) { return id >> 63 ? id & 0xffffffffu : id; }
   std::shared_ptr<const DisplayMesh> mesh(ObjectId id) const;
@@ -139,12 +161,19 @@ class SceneCache {
  private:
   void release(Entry& e);
   void upload(Entry& e, std::shared_ptr<const DisplayMesh> m, bool wholeCurves);
+  void fill(Entry& e, const DisplayMesh& m, bool wholeCurves, bool share);
+  void send();                                          // the pools' new shapes to the graphics
+  void pack();                                          // the pools again without the shapes that are gone
+  std::vector<std::unique_ptr<Pool>> pools_;
+  std::uint32_t seats_ = 0;
+  std::size_t seated_ = 0;
   Gpu& gpu_;
   std::shared_ptr<MaterialCache> materials_;
   std::map<std::tuple<std::uint32_t, std::uint32_t, int>, std::weak_ptr<Drawing>> drawings_;
   WGPUBuffer zeros_ = nullptr;
   std::uint32_t zeroCount_ = 0;
   std::map<ObjectId, Entry> entries_;
+  ObjectMap synced_;                      // the objects the entries are of
   const Document* syncedWith_ = nullptr;  // and at which change of it: the same again needs no look
   std::uint64_t syncedAt_ = 0;
   std::map<std::pair<const void*, const void*>, Entry> capEntries_;  // by the region's and outline's own data
@@ -196,8 +225,29 @@ class ViewportRenderer {
   WGPUBindGroup frameGroup(WGPUTextureView shadows);
   void releaseTargets();
   void writeObjectUniforms(const Document& doc, const Camera& cam, const DisplayOptions& opt,
-                           std::vector<ObjectId>& order, bool pick = false);
-  void drawScene(WGPURenderPassEncoder pass, const std::vector<ObjectId>& order, bool pickPass, const DisplayOptions& opt);
+                           bool pick = false);
+  void drawScene(WGPURenderPassEncoder pass, bool pickPass, const DisplayOptions& opt);
+  void bindObject(WGPURenderPassEncoder pass, std::size_t slot);
+  // Offsets are measured from a point that follows the camera's target only when it has gone far, so that
+  // moving the view leaves what is written for each object as it is.
+  Vec3 anchor_;
+  void placeAnchor(const Camera& cam);
+  struct Written {
+    const Document* doc = nullptr;
+    std::uint64_t change = 0;
+    Vec3 anchor;
+    DisplayOptions opt;
+    bool real = false, faces = false, edges = false;
+    bool operator==(const Written&) const = default;
+  };
+  std::optional<Written> written_;             // what the slots hold, where a turn of the camera does not change them
+  std::vector<const SceneCache::Entry*> drawn_;  // per draw slot
+  std::vector<std::uint32_t> own_;             // per draw slot: its place in the uniforms, for what is drawn by itself
+  std::size_t firstLevel_ = 0;                 // the first slot that is not to lie under the others
+  bool manyFaces_ = false, manyEdges_ = false;  // draw small objects together
+  WGPUBuffer rowsBuf_ = nullptr, seatsBuf_ = nullptr;
+  std::uint64_t rowsSize_ = 0, seatsSize_ = 0;
+  WGPUBindGroup rowsGroup_ = nullptr;
   void renderIds(const Document& doc, const Camera& cam);
   // Edges as strips of triangles: any width, dashed. `hidden` draws what lies behind faces.
   void drawWide(WGPURenderPassEncoder pass, const SceneCache::Entry& e, std::size_t slot, bool hidden);
@@ -218,6 +268,17 @@ class ViewportRenderer {
     bool operator==(const Seen&) const = default;
   };
   std::optional<Seen> seen_;
+  struct Picked {
+    const Document* doc = nullptr;
+    std::uint64_t change = 0;
+    Camera cam;
+    ViewContext view;
+    bool sections = true, showHidden = false;
+    std::uint32_t w = 0, h = 0;
+    bool operator==(const Picked&) const = default;
+  };
+  std::optional<Picked> picked_;   // what the picture of numbers is of
+  std::vector<ObjectId> pickSlots_;  // and whose numbers they are
   void pickTargets();              // made when something is first picked
   void shadowMap();                // made when a view first shows shadows
   struct ShadowOf {
@@ -270,7 +331,7 @@ class ViewportRenderer {
     float width = 1;          // pixels
     bool wide = false;        // needs drawWide
     bool picked = false;      // a selected object
-    bool draw = true;
+    bool facesMany = false, edgesMany = false;  // drawn with the others
   };
   std::vector<SlotLine> lines_;                // per draw slot
   struct CapSlot {

@@ -52,6 +52,19 @@ Pipelines::Pipelines(WGPUDevice dev, WGPUBindGroupLayout material, WGPUBindGroup
   pd.bindGroupLayouts = layouts;
   plain_ = wgpuDeviceCreatePipelineLayout(dev, &pd);
 
+  WGPUBindGroupLayoutEntry re[2] = {WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT, WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT};
+  re[0].binding = 0, re[0].visibility = WGPUShaderStage_Vertex | WGPUShaderStage_Fragment, re[0].buffer.type = WGPUBufferBindingType_ReadOnlyStorage;
+  re[1].binding = 1, re[1].visibility = WGPUShaderStage_Vertex, re[1].buffer.type = WGPUBufferBindingType_ReadOnlyStorage;
+  WGPUBindGroupLayoutDescriptor red = WGPU_BIND_GROUP_LAYOUT_DESCRIPTOR_INIT;
+  red.entryCount = 2, red.entries = re;
+  WGPULimits limits = WGPU_LIMITS_INIT;
+  if (wgpuDeviceGetLimits(dev, &limits) == WGPUStatus_Success && limits.maxStorageBuffersPerShaderStage >= 2) {   // very old graphics have none
+    rows_ = wgpuDeviceCreateBindGroupLayout(dev, &red);
+    WGPUBindGroupLayout ml[2] = {frame_, rows_};
+    pd.bindGroupLayouts = ml;
+    many_ = wgpuDeviceCreatePipelineLayout(dev, &pd);
+  }
+
   // Rendered faces also have a material (group 2) and the object's texture mapping (group 3).
   WGPUBindGroupLayout rl[4] = {frame_, object_, material, mapping};
   WGPUPipelineLayoutDescriptor rpd = WGPU_PIPELINE_LAYOUT_DESCRIPTOR_INIT;
@@ -72,12 +85,14 @@ Pipelines::~Pipelines() {
   for (auto& m : module_) releaseIf(m, wgpuShaderModuleRelease);
   releaseIf(plain_, wgpuPipelineLayoutRelease);
   releaseIf(rendered_, wgpuPipelineLayoutRelease);
+  releaseIf(many_, wgpuPipelineLayoutRelease);
+  releaseIf(rows_, wgpuBindGroupLayoutRelease);
   releaseIf(frame_, wgpuBindGroupLayoutRelease);
   releaseIf(object_, wgpuBindGroupLayoutRelease);
   wgpuDeviceRelease(device_);
 }
 
-Pipelines::Key Pipelines::keyOf(Pipe p, int msaa) { return {p, p == Pipe::MeshPick || p == Pipe::EdgePick || p == Pipe::Shadow ? 1 : msaa}; }
+Pipelines::Key Pipelines::keyOf(Pipe p, int msaa) { return {p, p == Pipe::MeshPick || p == Pipe::EdgePick || p == Pipe::Shadow || p == Pipe::ManyMeshPick || p == Pipe::ManyEdgePick ? 1 : msaa}; }
 
 WGPURenderPipeline Pipelines::get(Pipe p, int msaa) {
   const Key k = keyOf(p, msaa);
@@ -117,7 +132,7 @@ bool Pipelines::ready(Pipe p, int msaa) {
 void Pipelines::warm(int msaa) {
   std::lock_guard g(lock_);
   for (int i = 0; i < kPipeCount; ++i)
-    if (Pipe(i) != Pipe::Render && Pipe(i) != Pipe::Glass) ask(keyOf(Pipe(i), msaa));
+    if (i < int(Pipe::Render)) ask(keyOf(Pipe(i), msaa));
 }
 
 bool Pipelines::busy() {
@@ -144,16 +159,18 @@ void Pipelines::work() {
 }
 
 // The plain views' shaders are apart from the materials', which are long.
-WGPUShaderModule Pipelines::module(bool rendered) {
+WGPUShaderModule Pipelines::module(int which) {
   std::lock_guard g(modules_);
-  auto& m = module_[rendered];
+  auto& m = module_[which];
   if (!m) {
-    const std::string text = rendered ? std::string(shaders::kViewport) + shaders::kMaterial : std::string(shaders::kViewport);
+    std::string text = shaders::kViewport;
+    if (which == 1) text += shaders::kMaterial;
+    if (which == 2) text.replace(text.find(shaders::kOneObject), std::string(shaders::kOneObject).size(), shaders::kManyObjects), text += shaders::kMany;
     WGPUShaderSourceWGSL src = WGPU_SHADER_SOURCE_WGSL_INIT;
     src.code = {text.data(), text.size()};
     WGPUShaderModuleDescriptor d = WGPU_SHADER_MODULE_DESCRIPTOR_INIT;
     d.nextInChain = &src.chain;
-    d.label = sv(rendered ? "material shaders" : "viewport shaders");
+    d.label = sv(which == 1 ? "material shaders" : which == 2 ? "shaders for many objects" : "viewport shaders");
     m = wgpuDeviceCreateShaderModule(device_, &d);
   }
   return m;
@@ -161,9 +178,9 @@ WGPUShaderModule Pipelines::module(bool rendered) {
 
 WGPURenderPipeline Pipelines::make(Key key) {
   const auto [pipe, s] = key;
-  static const char* names[kPipeCount] = {"faces", "edges", "overlay", "overlay on top", "wide edges", "hidden edges", "see-through faces", "cut faces", "picking faces", "picking edges", "shadows", "materials", "glass"};
+  static const char* names[kPipeCount] = {"faces", "edges", "overlay", "overlay on top", "wide edges", "hidden edges", "see-through faces", "cut faces", "picking faces", "picking edges", "shadows", "materials", "glass", "many faces", "many see-through faces", "many edges", "picking many faces", "picking many edges"};
   const trace::Step step(std::string("shader for ") + names[int(pipe)] + " (" + std::to_string(s) + " samples)");
-  const WGPUShaderModule sm = module(pipe == Pipe::Render || pipe == Pipe::Glass);
+  const WGPUShaderModule sm = module(pipe >= Pipe::ManyMesh ? 2 : pipe >= Pipe::Render ? 1 : 0);
 
   // Vertex layouts.
   WGPUVertexAttribute meshAttr[3];
@@ -192,6 +209,12 @@ WGPURenderPipeline Pipelines::make(Key key) {
   edgeVbl.attributeCount = 2;
   edgeVbl.attributes = edgeAttr;
 
+  // Beside each vertex of shared buffers, the seat of its object.
+  WGPUVertexAttribute seatAttr = WGPU_VERTEX_ATTRIBUTE_INIT;
+  seatAttr.format = WGPUVertexFormat_Uint32, seatAttr.offset = 0;
+  WGPUVertexBufferLayout seatVbl[2] = {WGPU_VERTEX_BUFFER_LAYOUT_INIT, WGPU_VERTEX_BUFFER_LAYOUT_INIT};
+  seatVbl[1].arrayStride = 4, seatVbl[1].attributeCount = 1, seatVbl[1].attributes = &seatAttr;
+
   WGPUVertexAttribute ovAttr[2];
   for (auto& a : ovAttr) a = WGPU_VERTEX_ATTRIBUTE_INIT;
   ovAttr[0].format = WGPUVertexFormat_Float32x3, ovAttr[0].offset = 0, ovAttr[0].shaderLocation = 0;
@@ -206,6 +229,8 @@ WGPURenderPipeline Pipelines::make(Key key) {
                   WGPUCullMode cull = WGPUCullMode_None, WGPUPipelineLayout layout = nullptr) {
     WGPUBlendState bs = WGPU_BLEND_STATE_INIT;
     // Rendered colours come with their cover already worked in, so reflections stay on clear glass.
+    const bool many = pipe >= Pipe::ManyMesh;
+    if (many) seatVbl[0] = vbl, seatAttr.shaderLocation = std::uint32_t(vbl.attributeCount);
     bs.color.srcFactor = layout ? WGPUBlendFactor_One : WGPUBlendFactor_SrcAlpha;
     bs.color.dstFactor = WGPUBlendFactor_OneMinusSrcAlpha;
     bs.color.operation = WGPUBlendOperation_Add;
@@ -229,11 +254,11 @@ WGPURenderPipeline Pipelines::make(Key key) {
     ds.depthBias = -bias;
     ds.depthBiasSlopeScale = bias ? -1.0f : 0.0f;
     WGPURenderPipelineDescriptor pd = WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT;
-    pd.layout = layout ? layout : plain_;
+    pd.layout = layout ? layout : many ? many_ : plain_;
     pd.vertex.module = sm;
     pd.vertex.entryPoint = sv(vs);
-    pd.vertex.bufferCount = layout ? 2 : 1;
-    pd.vertex.buffers = layout ? texVbl : &vbl;
+    pd.vertex.bufferCount = layout || many ? 2 : 1;
+    pd.vertex.buffers = layout ? texVbl : many ? seatVbl : &vbl;
     pd.primitive.topology = topo;
     pd.primitive.cullMode = cull;
     pd.depthStencil = &ds;
@@ -256,6 +281,11 @@ WGPURenderPipeline Pipelines::make(Key key) {
     case Pipe::Cap: return make("vs_mesh", "fs_cap", meshVbl, kTriangles, kColorFormat, s, true, WGPUCompareFunction_Greater, 2, true);
     case Pipe::MeshPick: return make("vs_mesh", "fs_mesh_pick", meshVbl, kTriangles, kIdFormat, 1, true, WGPUCompareFunction_Greater, 2, false);
     case Pipe::EdgePick: return make("vs_edge", "fs_edge_pick", edgeVbl, kLines, kIdFormat, 1, true, WGPUCompareFunction_GreaterEqual, 0, false);
+    case Pipe::ManyMesh: return make("vs_many", "fs_many", meshVbl, kTriangles, kColorFormat, s, true, WGPUCompareFunction_Greater, 2, false);
+    case Pipe::ManyXray: return make("vs_many", "fs_many", meshVbl, kTriangles, kColorFormat, s, false, WGPUCompareFunction_Greater, 2, true);
+    case Pipe::ManyEdge: return make("vs_many_edges", "fs_many_edges", edgeVbl, kLines, kColorFormat, s, true, WGPUCompareFunction_GreaterEqual, 0, true);
+    case Pipe::ManyMeshPick: return make("vs_many", "fs_many_pick", meshVbl, kTriangles, kIdFormat, 1, true, WGPUCompareFunction_Greater, 2, false);
+    case Pipe::ManyEdgePick: return make("vs_many_edges", "fs_many_edges_pick", edgeVbl, kLines, kIdFormat, 1, true, WGPUCompareFunction_GreaterEqual, 0, false);
     default: break;
   }
   if (pipe == Pipe::Shadow) {

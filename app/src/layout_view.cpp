@@ -320,8 +320,8 @@ void LayoutsUi::drawDetail(ImDrawList* dl, const Object& o, ImVec2 p0, ImVec2 av
   const ViewContext before = a_.doc_.view();
   a_.doc_.peekView({o.space, o.id});
   std::vector<ObjectId> ids;
-  for (auto& [id, t] : a_.doc_.state().objects)
-    if (t->space == 0 && a_.doc_.isVisible(*t)) ids.push_back(id);
+  for (auto& t : *a_.doc_.special())
+    if (t->space == 0 && a_.doc_.isVisible(*t)) ids.push_back(t->id);
   a_.drawHatchBackgrounds(dl, ids, proj);
   for (auto id : ids) {
     auto t = a_.doc_.get(id);

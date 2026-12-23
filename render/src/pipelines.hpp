@@ -21,8 +21,9 @@ constexpr WGPUTextureFormat kColorFormat = WGPUTextureFormat_RGBA8Unorm;
 constexpr WGPUTextureFormat kDepthFormat = WGPUTextureFormat_Depth32Float;
 constexpr WGPUTextureFormat kIdFormat = WGPUTextureFormat_RG32Uint;
 
-enum class Pipe { Mesh, Edge, Overlay, OverlayTop, Wide, WideHidden, Xray, Cap, MeshPick, EdgePick, Shadow, Render, Glass };
-constexpr int kPipeCount = 13;
+enum class Pipe { Mesh, Edge, Overlay, OverlayTop, Wide, WideHidden, Xray, Cap, MeshPick, EdgePick, Shadow, Render, Glass,
+                  ManyMesh, ManyXray, ManyEdge, ManyMeshPick, ManyEdgePick };  // many small objects in one draw
+constexpr int kPipeCount = 18;
 
 class Pipelines {
  public:
@@ -33,6 +34,7 @@ class Pipelines {
 
   WGPUBindGroupLayout frameLayout() const { return frame_; }    // group 0
   WGPUBindGroupLayout objectLayout() const { return object_; }  // group 1
+  WGPUBindGroupLayout rowsLayout() const { return rows_; }      // group 1 of the ones for many objects
 
   WGPURenderPipeline get(Pipe p, int msaa);    // waits until it is there
   bool ready(Pipe p, int msaa);                // false: it is being made meanwhile
@@ -43,15 +45,15 @@ class Pipelines {
   using Key = std::pair<Pipe, int>;
   static Key keyOf(Pipe p, int msaa);
   WGPURenderPipeline make(Key k);
-  WGPUShaderModule module(bool rendered);
+  WGPUShaderModule module(int which);         // 0: the plain views, 1: materials, 2: many objects
   void work();
   void ask(Key k);                             // with the lock held
 
   WGPUDevice device_;
-  WGPUBindGroupLayout frame_ = nullptr, object_ = nullptr;
-  WGPUPipelineLayout plain_ = nullptr, rendered_ = nullptr;
+  WGPUBindGroupLayout frame_ = nullptr, object_ = nullptr, rows_ = nullptr;
+  WGPUPipelineLayout plain_ = nullptr, rendered_ = nullptr, many_ = nullptr;
   std::mutex modules_;
-  WGPUShaderModule module_[2] = {nullptr, nullptr};
+  WGPUShaderModule module_[3] = {nullptr, nullptr, nullptr};
   std::mutex lock_;
   std::condition_variable wake_, done_;
   std::map<Key, WGPURenderPipeline> made_;

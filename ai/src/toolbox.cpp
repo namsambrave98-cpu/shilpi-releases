@@ -262,7 +262,7 @@ class Step {
 struct Changes {
   std::vector<ObjectId> made, changed, removed;
 };
-Changes compare(const std::map<ObjectId, ObjectPtr>& a, const std::map<ObjectId, ObjectPtr>& b) {
+Changes compare(const ObjectMap& a, const ObjectMap& b) {
   Changes c;
   for (auto& [id, o] : b) {
     auto i = a.find(id);

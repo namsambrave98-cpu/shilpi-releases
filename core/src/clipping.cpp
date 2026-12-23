@@ -100,7 +100,7 @@ bool cuts(const ClipPlane& p, const Object& o) {
 std::vector<ClipPlane> active(const Document& doc, std::size_t limit, const ViewContext& view) {
   std::vector<ClipPlane> out;
   if (view.space() != 0) return out;
-  for (auto& [id, o] : doc.state().objects) {
+  for (auto& o : *doc.special()) {
     if (!isClippingPlane(*o) || !cutsView(doc, *o, view)) continue;
     if (!view.detail && !doc.isVisible(*o, {})) continue;
     ClipPlane p = planeOf(*o);

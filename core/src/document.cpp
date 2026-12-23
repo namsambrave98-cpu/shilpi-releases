@@ -1,6 +1,7 @@
 #include <akriti/document.hpp>
 #include <akriti/mesh.hpp>
 #include <akriti/geometry.hpp>
+#include <akriti/clipping.hpp>
 #include <akriti/mapping.hpp>
 #include <akriti/subd.hpp>
 
@@ -57,8 +58,8 @@ Document::Document() {
 }
 
 ObjectPtr Document::get(ObjectId id) const {
-  auto it = state_.objects.find(id);
-  return it == state_.objects.end() ? nullptr : it->second;
+  auto* o = state_.objects.get(id);
+  return o ? *o : nullptr;
 }
 
 std::vector<ObjectId> Document::objectIds() const {
@@ -292,6 +293,17 @@ std::uint64_t Document::freshCounter() {
   return (++documents) << 36;
 }
 
+std::shared_ptr<const std::vector<ObjectPtr>> Document::special() const {
+  static std::mutex m;
+  std::lock_guard g(m);
+  if (special_ && specialOf_.sameAs(state_.objects)) return special_;
+  auto out = std::make_shared<std::vector<ObjectPtr>>();
+  for (auto& [id, o] : state_.objects)
+    if (o->annotation || o->drafting || o->block || o->light || o->detail || o->clip || clip::isClippingPlane(*o)) out->push_back(o);
+  specialOf_ = state_.objects, special_ = out;
+  return special_;
+}
+
 BBox Document::boundingBox(bool visibleOnly) const {
   BBox b;
   for (auto& [id, o] : state_.objects) {
@@ -325,7 +337,7 @@ ObjectId Document::add(Object obj) {
   mapping::follow(obj);
   obj.revision = nextRevision();
   ObjectId id = obj.id;
-  state_.objects[id] = std::make_shared<const Object>(std::move(obj));
+  state_.objects.set(id, std::make_shared<const Object>(std::move(obj)));
   touch();
   return id;
 }
@@ -343,12 +355,12 @@ void Document::replace(ObjectId id, Object obj) {
   AutoTx tx(*this, "Edit");
   obj.id = id;
   // What bends or cuts a shape cannot do that to a block, which stays what its definition says.
-  if (const auto& old = state_.objects[id]; old->block && obj.block == old->block && !obj.shape.IsPartner(old->shape))
+  if (const auto old = state_.objects.at(id); old->block && obj.block == old->block && !obj.shape.IsPartner(old->shape))
     throw GeometryError("a block cannot be changed that way; explode it first, or edit the block");
   subd::follow(obj);
   mapping::follow(obj);
   obj.revision = nextRevision();
-  state_.objects[id] = std::make_shared<const Object>(std::move(obj));
+  state_.objects.set(id, std::make_shared<const Object>(std::move(obj)));
   touch();
 }
 
@@ -482,12 +494,7 @@ std::set<ObjectId> Document::changedInTransaction() const {
   std::set<ObjectId> out;
   if (txDepth_ == 0) return out;
   const State& before = txNested_.empty() ? txStart_ : txNested_.back().first;
-  for (auto& [id, o] : state_.objects) {
-    auto it = before.objects.find(id);
-    if (it == before.objects.end() || it->second != o) out.insert(id);
-  }
-  for (auto& [id, o] : before.objects)
-    if (!state_.objects.count(id)) out.insert(id);
+  state_.objects.differences(before.objects, [&](ObjectId id, const ObjectPtr*, const ObjectPtr*) { out.insert(id); });
   return out;
 }
 
@@ -550,7 +557,7 @@ std::size_t Document::undoObjects(const std::set<ObjectId>& ids) {
       auto was = s->before.objects.find(id);
       if (was == s->before.objects.end()) break;  // it was made here
       if (was->second->revision >= now->second->revision) continue;
-      now->second = was->second;
+      state_.objects.set(id, was->second);
       touch(), ++n;
       break;
     }

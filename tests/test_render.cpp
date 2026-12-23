@@ -201,3 +201,79 @@ TEST_CASE("A thing in even light all round is never brighter than that light") {
   CHECK(ball < sky);
   CHECK(ball > sky * 0.4);
 }
+
+TEST_CASE("many small objects drawn together look as they do one by one") {
+  Document d;
+  std::vector<ObjectId> all;
+  for (int i = 0; i < 200; ++i) {
+    const std::string x = std::to_string(i % 20 * 30), y = std::to_string(i / 20 * 30);
+    const auto id = CommandSession::runLine(d, i % 3 == 0 ? "Box " + x + "," + y + ",0 20,18 " + std::to_string(5 + i % 7 * 6) : i % 3 == 1 ? "Circle " + x + "," + y + ",0 9" : "Sphere " + x + "," + y + ",10 9");
+    REQUIRE(id.size() == 1);
+    all.push_back(id[0]);
+  }
+  d.clearSelection();
+  Gpu gpu;
+  SceneCache cache(gpu);
+  ViewportRenderer a(gpu, cache), b(gpu, cache);
+  a.resize(480, 360), b.resize(480, 360);
+  Camera cam;
+  cam.kind = ViewKind::Perspective;
+  cam.zoomExtents(d.boundingBox(), 480.0 / 360.0);
+  DisplayOptions opt;
+  opt.waitForTextures = true;  // and for the shaders
+  // Pixels that differ, but for rounding at the edges of shapes.
+  auto differ = [&] {
+    DisplayOptions alone = opt;
+    alone.together = false;
+    a.render(d, cam, opt), b.render(d, cam, alone);
+    const auto p = a.readPixels(), q = b.readPixels();
+    std::size_t n = 0;
+    for (std::size_t i = 0; i < p.size(); i += 4) n += std::abs(p[i] - q[i]) + std::abs(p[i + 1] - q[i + 1]) + std::abs(p[i + 2] - q[i + 2]) > 24;
+    return n;
+  };
+  CHECK(differ() < 30);
+  CHECK(cache.seated() == 200);
+  CHECK(cache.pools().size() >= 1);
+  // Turning and moving the view, wireframe, see-through, hidden lines.
+  cam.yawDeg += 25;
+  CHECK(differ() < 30);
+  cam.target += Vec3{40, 25, 5};
+  CHECK(differ() < 30);
+  for (int way = 0; way < 4; ++way) {
+    opt.shaded = way == 1, opt.xray = way == 1, opt.hiddenLine = way == 2, opt.rendered = way == 3;
+    CAPTURE(way);
+    CHECK(differ() < (way == 1 ? 400 : 30));
+  }
+  opt.shaded = true, opt.rendered = false;
+  // Selected, hidden, dashed, changed, deleted, undone, behind a layer that is off.
+  d.select(all[3]), d.select(all[40]);
+  CHECK(differ() < 30);
+  CommandSession::runLine(d, "Hide");
+  CHECK(differ() < 30);
+  opt.showHidden = true;
+  CHECK(differ() < 30);
+  opt.showHidden = false;
+  d.select(all[60]), d.select(all[61]);
+  CommandSession::runLine(d, "Move 0,0,0 0,0,40");
+  CHECK(differ() < 30);
+  CommandSession::runLine(d, "Delete");
+  CHECK(cache.seated() == 200);
+  CHECK(differ() < 30);
+  CHECK(cache.seated() == 198);
+  CHECK(d.undo());
+  CHECK(differ() < 30);
+  CHECK(cache.seated() == 200);
+  CommandSession::runLine(d, "ClippingPlane 300,150,20 500,350,20");
+  d.clearSelection();
+  CHECK(differ() < 30);
+  // What is under the cursor, and in a window.
+  a.pickRect(d, cam, 0, 0, 1, 1);
+  int found = 0;
+  for (int x = 40; x < 480; x += 37)
+    for (int y = 30; y < 360; y += 29) {
+      const auto h = a.pick(d, cam, x, y, 1);
+      found += h.id != kNoObject;
+    }
+  CHECK(found > 10);
+  CHECK(a.pickRect(d, cam, 0, 0, 479, 359).size() > 100);
+}

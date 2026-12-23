@@ -102,6 +102,12 @@ WGSL. There is no OpenGL anywhere.
   `AKRITI_TIMES=1` prints where the time of a picture goes.
 - **Slow graphics.** A moving view that takes over 42 ms a picture is drawn with fewer pixels
   (`DisplayOptions::sharpness`) until it stands still, as long as that helps.
+- **Many objects.** Small shapes lie one after another in the shared buffers of `SceneCache::Pool`. When there
+  are 150 or more, all that need nothing special (a thick or dashed line, a material, a mode of their own) are
+  drawn in a few big draws; each vertex carries its object's seat, which leads to a row with colour and place.
+  What is written for each object is measured from an anchor, so turning or moving the view writes none of it.
+  The document's objects are an `ObjectMap`: a copy for undo shares its pieces, and two copies are compared by
+  the pieces that differ. `Document::special()` lists the few objects that are more than a shape on a layer.
 - **Off-screen.** The same renderer draws into textures for the app and into
   memory for snapshots and tests. On Linux it also runs on the software
   Vulkan driver (lavapipe), which is how CI tests rendering without a GPU.

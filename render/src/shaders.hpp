@@ -75,6 +75,10 @@ fn isClipped(rel : vec3<f32>) -> bool {
 }
 
 @fragment fn fs_mesh(i : MeshOut, @builtin(front_facing) front : bool) -> @location(0) vec4<f32> {
+  return meshColor(i, front);
+}
+
+fn meshColor(i : MeshOut, front : bool) -> vec4<f32> {
   if (isClipped(i.rel)) { discard; }
   if (frame.params.y > 1.5) { return obj.color; }   // hidden-line views: faces only cover what is behind
   // How fast the normal turns per mm across the screen: a curvature estimate (1 / radius) for analysis.
@@ -290,6 +294,81 @@ struct OverlayOut {
 
 @fragment fn fs_overlay(i : OverlayOut) -> @location(0) vec4<f32> {
   return i.color;
+}
+)WGSL";
+
+// Many small objects in one draw. Their shapes lie one after another in shared buffers, each vertex with
+// the seat of its object; the seat gives the row of what the object looks like in this view.
+inline const char* kOneObject = "@group(1) @binding(0) var<uniform> obj : Obj;";
+inline const char* kManyObjects = R"WGSL(
+struct Row { offset : vec4<f32>, color : vec4<f32>, edgeColor : vec4<f32>, ids : vec4<u32> };
+@group(1) @binding(0) var<storage, read> rows : array<Row>;
+@group(1) @binding(1) var<storage, read> seats : array<u32>;   // row; top bit: no faces here, next: no edges
+var<private> obj : Obj;
+fn take(row : u32) {
+  obj.offset = rows[row].offset;
+  obj.color = rows[row].color;
+  obj.edgeColor = rows[row].edgeColor;
+  obj.ids = rows[row].ids;
+}
+)WGSL";
+inline const char* kMany = R"WGSL(
+struct ManyOut {
+  @builtin(position) pos : vec4<f32>,
+  @location(0) normal : vec3<f32>,
+  @location(1) @interpolate(flat) face : u32,
+  @location(2) world : vec3<f32>,
+  @location(3) rel : vec3<f32>,
+  @location(4) @interpolate(flat) row : u32,
+};
+@vertex fn vs_many(@location(0) p : vec3<f32>, @location(1) n : vec3<f32>, @location(2) face : u32, @location(3) seat : u32) -> ManyOut {
+  var o : ManyOut;
+  let s = seats[seat];
+  if ((s & 0x80000000u) != 0u) { o.pos = vec4<f32>(2.0, 2.0, 2.0, 1.0); return o; }   // outside the picture
+  o.row = s & 0x3fffffffu;
+  let at = p + rows[o.row].offset.xyz;
+  o.pos = frame.viewProj * vec4<f32>(at, 1.0);
+  o.normal = n;
+  o.face = face;
+  o.world = at + frame.camTarget.xyz;
+  o.rel = at;
+  return o;
+}
+@fragment fn fs_many(i : ManyOut, @builtin(front_facing) front : bool) -> @location(0) vec4<f32> {
+  take(i.row);
+  return meshColor(MeshOut(i.pos, i.normal, i.face, i.world, i.rel), front);
+}
+@fragment fn fs_many_pick(i : ManyOut) -> @location(0) vec2<u32> {
+  take(i.row);
+  if (isClipped(i.rel)) { discard; }
+  return vec2<u32>(obj.ids.x, i.face);
+}
+
+struct ManyLine {
+  @builtin(position) pos : vec4<f32>,
+  @location(0) @interpolate(flat) edge : u32,
+  @location(1) rel : vec3<f32>,
+  @location(2) @interpolate(flat) row : u32,
+};
+@vertex fn vs_many_edges(@location(0) p : vec3<f32>, @location(1) edge : u32, @location(2) seat : u32) -> ManyLine {
+  var o : ManyLine;
+  let s = seats[seat];
+  if ((s & 0x40000000u) != 0u) { o.pos = vec4<f32>(2.0, 2.0, 2.0, 1.0); return o; }
+  o.row = s & 0x3fffffffu;
+  o.rel = p + rows[o.row].offset.xyz;
+  o.pos = frame.viewProj * vec4<f32>(o.rel, 1.0);
+  o.edge = edge;
+  return o;
+}
+@fragment fn fs_many_edges(i : ManyLine) -> @location(0) vec4<f32> {
+  take(i.row);
+  if (isClipped(i.rel)) { discard; }
+  return obj.edgeColor;
+}
+@fragment fn fs_many_edges_pick(i : ManyLine) -> @location(0) vec2<u32> {
+  take(i.row);
+  if (isClipped(i.rel)) { discard; }
+  return vec2<u32>(obj.ids.x, i.edge | 0x80000000u);
 }
 )WGSL";
 

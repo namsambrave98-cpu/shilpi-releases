@@ -1430,11 +1430,13 @@ void App::drawAnnotations(ViewPanel& v, ImDrawList* dl, ImVec2 p0, float scale, 
     return true;
   };
   const auto& sel = doc_.selection();
-  const auto ids = doc_.objectIds();
-  drawHatchBackgrounds(dl, ids, proj);
-  for (auto id : ids) {
-    auto o = doc_.get(id);
-    if (!o || !doc_.isVisible(*o)) continue;
+  const auto more = doc_.special();
+  std::vector<ObjectId> ids;
+  for (auto& o : *more) ids.push_back(o->id);
+  if (!ids.empty()) drawHatchBackgrounds(dl, ids, proj);
+  for (auto& o : *more) {
+    const ObjectId id = o->id;
+    if (!doc_.isVisible(*o)) continue;
     const Color c = sel.count(id) ? v.opt.selection : doc_.displayColor(*o);
     if (o->drafting && o->drafting->arrows) drawCurveArrows(*o, dl, c, proj);
     if (o->annotation) drawAnnotation(v, dl, id, *o->annotation, c, proj);
