@@ -25,7 +25,7 @@ add_executable(akriti_tests
   test_layers.cpp test_layouts.cpp
   test_transforms.cpp
   test_flows.cpp
-  test_mesh.cpp
+  test_mesh.cpp test_blocks.cpp
   test_annotations.cpp test_make2d.cpp test_3dm_notes.cpp
   test_draft_geom.cpp
   test_draft_commands.cpp

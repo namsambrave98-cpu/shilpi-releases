@@ -383,6 +383,7 @@ Plane grainFrame(const ObjectMapping& m, bool& mirrored) {
 }
 
 void follow(Object& o) {
+  if (o.block) return void(o.mapping.reset());  // its members carry their own
   if (o.shape.IsNull() || o.annotation) return;
   if (!TopExp_Explorer(o.shape, TopAbs_FACE).More()) return;
   if (o.mapping && !o.mapping->ref.empty()) {

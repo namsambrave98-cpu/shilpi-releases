@@ -82,6 +82,8 @@ class SceneCache {
     ObjectId id = 0;
     std::uint64_t revision = 0;
     std::shared_ptr<const DisplayMesh> mesh;
+    ObjectPtr part;                  // a member of a block, drawn for the use of the block `id` belongs to
+    bool taken = false;              // a use of a block: its members are drawn instead
     WGPUBuffer vertices = nullptr;   // pos3 normal3 face1 (28 bytes)
     WGPUBuffer indices = nullptr;
     WGPUBuffer edges = nullptr;      // pos3 edge1 (16 bytes)
@@ -96,7 +98,10 @@ class SceneCache {
     WGPUBindGroup mappingGroup = nullptr;
     std::shared_ptr<const ObjectMapping> mapping, uvMapping;
   };
+  // Members of blocks follow the use they belong to, under ids no object has: partId(use, n).
   const std::map<ObjectId, Entry>& entries() const { return entries_; }
+  static ObjectId partId(ObjectId use, std::size_t n) { return (ObjectId(n + 1) << 32) | use | (ObjectId(1) << 63); }
+  static ObjectId owner(ObjectId id) { return id >> 63 ? id & 0xffffffffu : id; }
   std::shared_ptr<const DisplayMesh> mesh(ObjectId id) const;
   // The cut faces and outlines to be seen from a view, one entry per object and clipping plane.
   struct Cap {

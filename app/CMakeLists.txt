@@ -33,6 +33,7 @@ add_executable(akriti WIN32 MACOSX_BUNDLE
   src/command_options.cpp
   src/annotation_draw.cpp
   src/annotation_panel.cpp
+  src/block_panel.cpp
   src/settings.cpp
   src/gumball.cpp
   src/select_tools.cpp

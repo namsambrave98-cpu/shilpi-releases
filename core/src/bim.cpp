@@ -1,4 +1,5 @@
 // Akriti core: levels and IFC4 export (written directly as STEP physical file text).
+#include <TopExp_Explorer.hxx>
 #include <akriti/bim.hpp>
 #include <akriti/geometry.hpp>
 #include <akriti/tessellate.hpp>
@@ -172,7 +173,7 @@ struct Writer {
 
 bool exportable(const Object& o) {
   auto k = o.kind();
-  return !o.annotation && (k == GeomKind::Solid || k == GeomKind::PolySurface || k == GeomKind::Surface || k == GeomKind::Mesh);
+  return !o.annotation && (k == GeomKind::Solid || k == GeomKind::PolySurface || k == GeomKind::Surface || k == GeomKind::Mesh || (k == GeomKind::Block && TopExp_Explorer(o.shape, TopAbs_FACE).More()));
 }
 
 int attributeCount(const std::string& cls) {

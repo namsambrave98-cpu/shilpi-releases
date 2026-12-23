@@ -27,6 +27,9 @@
 #include <cstdlib>
 #include <map>
 #include <memory>
+#include <akriti/blocks.hpp>
+#include <functional>
+#include <set>
 #include <stdexcept>
 
 namespace ak::io {
@@ -39,6 +42,10 @@ std::string utf8(const ON_wString& w) {
 }
 
 ON_wString wide(const std::string& s) { return ON_wString(s.c_str()); }
+std::string uuidText(const ON_UUID& id) {
+  char b[64];
+  return ON_UuidToString(id, b);
+}
 
 // ---- openNURBS -> OpenCASCADE -------------------------------------------------------------
 
@@ -87,6 +94,23 @@ static ImportReport importModel(Document& doc, const ONX_Model& model) {
         groupNames[g->Index()] = nm.empty() ? "Group" + std::to_string(g->Index() + 1) : nm;
       }
   }
+  // Blocks: their numbers here, and which objects of the file are parts of one.
+  std::map<std::string, int> blockIds;
+  std::set<std::string> inBlocks;
+  std::vector<const ON_InstanceDefinition*> definitions;
+  {
+    int id = 0;
+    for (auto& b : doc.state().blocks) id = std::max(id, b->id);
+    ONX_ModelComponentIterator dit(model, ON_ModelComponent::Type::InstanceDefinition);
+    for (const ON_ModelComponent* mc = dit.FirstComponent(); mc; mc = dit.NextComponent())
+      if (auto* d = ON_InstanceDefinition::Cast(mc)) {
+        definitions.push_back(d);
+        blockIds[uuidText(d->Id())] = ++id;
+        for (int i = 0; i < d->InstanceGeometryIdList().Count(); ++i) inBlocks.insert(uuidText(d->InstanceGeometryIdList()[i]));
+      }
+  }
+  std::map<std::string, Object> parts;                                      // members, by their id in the file
+  std::vector<std::pair<Object, const ON_3dmObjectAttributes*>> blockUses;  // added last, when the blocks are known
   // The geometry of every object, converted on all cores before anything is added.
   std::vector<on3::Source> geometry;
   {
@@ -110,8 +134,22 @@ static ImportReport importModel(Document& doc, const ONX_Model& model) {
       continue;
     }
     Object o;
+    const auto* ref = ON_InstanceRef::Cast(g);
+    if (ref) {
+      auto at = blockIds.find(uuidText(ref->m_instance_definition_uuid));
+      if (at == blockIds.end()) {
+        rep.skipped++;
+        continue;
+      }
+      BlockRef r;
+      r.block = at->second;
+      const double k = plot.scaleOf(a);
+      for (int i = 0; i < 3; ++i)
+        for (int c = 0; c < 4; ++c) r.at[std::size_t(i * 4 + c)] = ref->m_xform.m_xform[i][c] * (c == 3 ? k : 1);
+      o.block = r;
+    }
     bool note = false;
-    try {
+    if (!ref) try {
       note = notes.object(*g, a, plot.scaleOf(a), o);
     } catch (const std::exception& e) {
       rep.warnings.push_back(std::string("object skipped: ") + e.what());
@@ -120,20 +158,20 @@ static ImportReport importModel(Document& doc, const ONX_Model& model) {
     }
     const TopoDS_Shape& shape = note ? o.shape : cv.shape;
     const int problems = note ? 0 : cv.notes;
-    if (!note && !cv.error.empty()) rep.warnings.push_back("object skipped: " + cv.error);
-    if (shape.IsNull() && !note) {
+    if (!note && !ref && !cv.error.empty()) rep.warnings.push_back("object skipped: " + cv.error);
+    if (shape.IsNull() && !note && !ref) {
       rep.skipped++;
       continue;
     }
-    if (problems) rep.warnings.push_back(std::to_string(problems) + " damaged part(s) in one object as saved in the file; Check shows it");
-    if (!note) {
+    if (problems && !ref) rep.warnings.push_back(std::to_string(problems) + " damaged part(s) in one object as saved in the file; Check shows it");
+    if (!note && !ref) {
       o.shape = shape;
       o.names = nameFresh(shape, nextTag("3dm"));
     }
     if (a) {
       o.name = utf8(a->m_name);
       plot.attributes(*a, o);
-      looks.object(*a, *g, o);
+      if (!ref) looks.object(*a, *g, o);
       if (a->ColorSource() == ON::color_from_object)
         o.color = Color{(std::uint8_t)a->m_color.Red(), (std::uint8_t)a->m_color.Green(), (std::uint8_t)a->m_color.Blue(), 255};
       ON_ClassArray<ON_UserString> us;
@@ -154,14 +192,52 @@ static ImportReport importModel(Document& doc, const ONX_Model& model) {
       if (!o.drafting) o.drafting.emplace();
       o.drafting->arrows = arrows;
     }
+    if (a && (a->Mode() == ON::idef_object || inBlocks.count(uuidText(a->m_uuid)))) {
+      o.space = 0, o.hidden = o.locked = 0;
+      parts[uuidText(a->m_uuid)] = std::move(o);
+      continue;
+    }
+    if (ref) {
+      blockUses.push_back({std::move(o), a});
+      continue;
+    }
     const ObjectId added = doc.add(std::move(o));
     plot.added(a, added);
     notes.added(a, added);
     rep.objects++;
   }
+  if (!definitions.empty()) {
+    std::vector<BlockPtr> fresh;
+    for (auto* d : definitions) {
+      auto b = std::make_shared<BlockDef>();
+      b->id = blockIds[uuidText(d->Id())];
+      b->name = utf8(d->Name()), b->description = utf8(d->Description()), b->url = utf8(d->URL());
+      if (b->name.empty()) b->name = "Block " + std::to_string(b->id);
+      std::string name = b->name;
+      auto taken = [&](const std::string& n) { return blocks::find(doc, n) || std::any_of(fresh.begin(), fresh.end(), [&](auto& f) { return f->name == n; }); };
+      for (int i = 2; taken(name); ++i) name = b->name + " " + std::to_string(i);
+      b->name = name;
+      for (int i = 0; i < d->InstanceGeometryIdList().Count(); ++i)
+        if (auto it = parts.find(uuidText(d->InstanceGeometryIdList()[i])); it != parts.end()) b->objects.push_back(std::make_shared<const Object>(it->second));
+      fresh.push_back(b);
+    }
+    doc.editState("Import 3dm", [&](Document::State& s) { s.blocks.insert(s.blocks.end(), fresh.begin(), fresh.end()); });
+    for (auto& [o, a] : blockUses) {
+      try {
+        o.shape = blocks::use(doc, o.block->block, o.block->at).shape;
+      } catch (const std::exception&) {
+        rep.skipped++;   // an empty block
+        continue;
+      }
+      const ObjectId added = doc.add(std::move(o));
+      plot.added(a, added);
+      notes.added(a, added);
+      rep.objects++;
+    }
+  }
   plot.finish();
   notes.finish();
-  if (rep.skipped) rep.warnings.push_back(std::to_string(rep.skipped) + " object(s) of types Akriti does not read yet (SubD, point clouds, blocks) were skipped");
+  if (rep.skipped) rep.warnings.push_back(std::to_string(rep.skipped) + " object(s) of types Akriti does not read yet (SubD, point clouds) were skipped");
   looks.rest();
   return rep;
 }
@@ -207,12 +283,29 @@ static void fillModel(ONX_Model& model, const Document& doc, const ExportOptions
 
   int written = 0;
   std::string problems;
-  auto objects = exportObjects(doc, opt);
+  ExportOptions whole = opt;
+  whole.keepBlocks = true;
+  auto objects = exportObjects(doc, whole);
   for (auto& o : plot.pageObjects()) objects.push_back(o);
-  for (auto& o : objects) {
+  std::map<int, ON_UUID> blockIds;
+  // Writes one object; member: as part of a block. Gives the ids it got in the file.
+  auto put = [&](const ObjectPtr& o, bool member) {
+    std::vector<ON_UUID> ids;
     auto* attr = new ON_3dmObjectAttributes();
     std::vector<ON_Object*> more;         // a table is several objects
     ON_Object* geom = plot.geometry(*o);  // details and clipping planes
+    if (!geom && o->block) {
+      if (auto at = blockIds.find(o->block->block); at != blockIds.end()) {
+        auto* ref = new ON_InstanceRef();
+        ref->m_instance_definition_uuid = at->second;
+        ref->m_xform = ON_Xform::IdentityTransformation;
+        for (int i = 0; i < 3; ++i)
+          for (int c = 0; c < 4; ++c) ref->m_xform.m_xform[i][c] = o->block->at[std::size_t(i * 4 + c)];
+        const BBox b = geom::boundingBox(o->shape);
+        if (b.valid()) ref->m_bbox = ON_BoundingBox(ON_3dPoint(b.min.x, b.min.y, b.min.z), ON_3dPoint(b.max.x, b.max.y, b.max.z));
+        geom = ref;
+      }
+    }
     if (!geom) geom = notes.geometry(*o, *attr, more);
     if (!geom) switch (o->kind()) {
       case GeomKind::Point: {
@@ -250,9 +343,10 @@ static void fillModel(ONX_Model& model, const Document& doc, const ExportOptions
     }
     if (!geom) {
       delete attr;
-      continue;
+      return ids;
     }
-    attr->m_uuid = notes.uuid(o->id);
+    if (member) ON_CreateUuid(attr->m_uuid);
+    else attr->m_uuid = notes.uuid(o->id);
     attr->m_layer_index = plot.layerIndex(o->layer);
     attr->m_name = wide(o->name);
     if (o->color) {
@@ -262,7 +356,8 @@ static void fillModel(ONX_Model& model, const Document& doc, const ExportOptions
     for (auto& [k, v] : o->userText) attr->SetUserString(wide(k).Array(), wide(v).Array());
     for (auto& g : o->groups)
       if (groupIndex.count(g)) attr->AddToGroup(groupIndex[g]);
-    if (o->hidden) attr->SetMode(ON::hidden_object);
+    if (member) attr->SetMode(ON::idef_object);
+    else if (o->hidden) attr->SetMode(ON::hidden_object);
     else if (o->locked) attr->SetMode(ON::locked_object);
     if (o->bim) {
       attr->SetUserString(L"IfcClass", wide(o->bim->ifcClass).Array());
@@ -270,15 +365,51 @@ static void fillModel(ONX_Model& model, const Document& doc, const ExportOptions
       if (!o->bim->material.empty()) attr->SetUserString(L"Material", wide(o->bim->material).Array());
     }
     plot.attributes(*o, *attr);
-    looks.object(*o, *attr, geom);
+    if (!o->block) looks.object(*o, *attr, geom);
     for (auto* g : more) {
       auto* part = new ON_3dmObjectAttributes(*attr);
-      part->m_uuid = ON_nil_uuid;
+      if (member) ON_CreateUuid(part->m_uuid), ids.push_back(part->m_uuid);
+      else part->m_uuid = ON_nil_uuid;
       model.AddManagedModelGeometryComponent(g, part);
     }
+    ids.push_back(attr->m_uuid);
     model.AddManagedModelGeometryComponent(geom, attr);
     ++written;
-  }
+    return ids;
+  };
+  // Blocks first, those inside others before them.
+  std::set<int> wanted;
+  std::function<void(const Object&)> want = [&](const Object& o) {
+    if (!o.block || !wanted.insert(o.block->block).second) return;
+    if (auto b = blocks::find(doc, o.block->block))
+      for (auto& m : b->objects) want(*m);
+  };
+  for (auto& o : objects) want(*o);
+  if (!opt.selectedOnly)
+    for (auto& b : doc.state().blocks) {
+      wanted.insert(b->id);
+      for (auto& m : b->objects) want(*m);
+    }
+  std::function<void(int)> putBlock = [&](int id) {
+    auto b = blocks::find(doc, id);
+    if (!b || blockIds.count(id)) return;
+    for (auto& m : b->objects)
+      if (m->block) putBlock(m->block->block);
+    ON_InstanceDefinition d;
+    d.SetName(wide(b->name).Array());
+    d.SetDescription(wide(b->description).Array());
+    d.SetURL(wide(b->url).Array());
+    d.SetUnitSystem(ON::LengthUnitSystem::Millimeters);
+    d.SetInstanceDefinitionType(ON_InstanceDefinition::IDEF_UPDATE_TYPE::Static);
+    ON_SimpleArray<ON_UUID> list;
+    for (auto& m : b->objects)
+      for (auto& u : put(m, true)) list.Append(u);
+    d.SetInstanceGeometryIdList(list);
+    auto ref = model.AddModelComponent(d, true);
+    if (auto* added = ref.ModelComponent()) blockIds[id] = added->Id();
+  };
+  for (int id : wanted) putBlock(id);
+  for (auto& o : objects) put(o, false);
 }
 
 }  // namespace ak::io

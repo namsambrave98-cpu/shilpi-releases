@@ -5,6 +5,7 @@
 #include "app.hpp"
 #include "layout_view.hpp"
 
+#include <akriti/blocks.hpp>
 #include <akriti/geometry.hpp>
 
 #include <imgui.h>
@@ -514,6 +515,7 @@ void App::drawSubObjects(const ViewPanel& v, ImDrawList* dl, ImVec2 p0, float sc
 void App::copyToClipboard() {
   if (doc_.selection().empty()) return print("Select objects first, then copy them");
   clipboard_.clear();
+  clipFrom_ = doc_.state();
   for (auto id : doc_.selection()) {
     auto o = doc_.get(id);
     if (!o) continue;
@@ -529,6 +531,7 @@ void App::pasteFromClipboard() {
   if (clipboard_.empty()) return print("Nothing copied yet (Ctrl+C copies the selected objects)");
   Transaction tx(doc_, "Paste");
   std::vector<ObjectId> made;
+  std::map<int, int> blockIds;
   std::map<std::string, std::string> groups;  // pasted objects get groups of their own
   for (auto& c : clipboard_) {
     Object o = c.object;
@@ -536,6 +539,11 @@ void App::pasteFromClipboard() {
     o.history.reset();
     const Layer* l = doc_.layerByName(c.layer.name);
     o.layer = l ? l->id : doc_.addLayer(c.layer.name, c.layer.color);
+    if (o.block) {
+      const int was = o.block->block;
+      o.block->block = blocks::bring(doc_, clipFrom_, was, blockIds);
+      if (o.block->block != was) o.shape = blocks::use(doc_, o.block->block, o.block->at).shape;
+    }
     for (auto& g : o.groups) {
       auto& n = groups[g];
       if (n.empty()) {

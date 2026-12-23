@@ -2,6 +2,7 @@
 #include "plot_json.hpp"
 #include "texture_json.hpp"
 
+#include <akriti/blocks.hpp>
 #include <akriti/annotation.hpp>
 #include <akriti/geometry.hpp>
 #include <akriti/drafting.hpp>
@@ -143,6 +144,11 @@ std::vector<ObjectPtr> exportObjects(const Document& doc, const ExportOptions& o
     // The model only: what sits on layout pages prints with them (and .3dm writes it itself).
     if (o->space != 0 || o->detail) continue;
     if (opt.visibleOnly && !doc.isVisible(*o, {})) continue;
+    if (o->block && !opt.keepBlocks) {   // files without blocks get what the block shows
+      for (auto& m : blocks::drawn(doc, *o))
+        if (!opt.visibleOnly || doc.isVisible(*m, {})) out.push_back(m);
+      continue;
+    }
     out.push_back(o);
   }
   return out;
@@ -186,6 +192,7 @@ void exportFile(const Document& doc, const std::string& path, const ExportOption
     // .3dm keeps hidden objects and layers that are off, marked as such, like Rhino's own files.
     ExportOptions all = opt;
     all.visibleOnly = false;
+    all.keepBlocks = true;
     return export3dm(doc, path, all);
   }
   if (e == "dxf") return exportDxf(doc, path, opt);
@@ -204,6 +211,118 @@ void exportFile(const Document& doc, const std::string& path, const ExportOption
   throw std::runtime_error("unknown file type: ." + e);
 }
 
+namespace {
+json objectJson(const ObjectPtr& o) {
+  json jo;
+  jo["id"] = o->id;
+  jo["name"] = o->name;
+  jo["layer"] = o->layer;
+  if (o->color) jo["color"] = o->color->toHex();
+  if (!o->userText.empty()) jo["userText"] = o->userText;
+  if (!o->groups.empty()) jo["groups"] = o->groups;
+  if (o->hidden) jo["hidden"] = o->hidden;
+  if (o->locked) jo["locked"] = o->locked;
+  if (o->history) {
+    const auto& h = *o->history;
+    json vals = json::array();
+    for (auto& v : h.values) vals.push_back({{"k", int(v.kind)}, {"n", v.nums}, {"i", v.ids}, {"t", v.text}});
+    const auto& p = h.cplane;
+    jo["history"] = {{"command", h.command}, {"group", std::to_string(h.group)}, {"index", h.index},
+                     {"cplane", {p.origin.x, p.origin.y, p.origin.z, p.xAxis.x, p.xAxis.y, p.xAxis.z, p.yAxis.x, p.yAxis.y, p.yAxis.z}},
+                     {"values", vals}};
+  }
+  plotjson::writeObject(jo, *o);
+  jo["faceNames"] = o->names.faces;
+  texjson::writeObject(jo, *o);
+  if (o->drafting)
+    jo["drafting"] = {{"linetype", o->drafting->linetype}, {"lineweight", o->drafting->lineweight},
+                      {"hatch", o->drafting->hatch}};
+  if (o->drafting) notejson::writeDrafting(jo["drafting"], *o->drafting);
+  if (o->bim)
+    jo["bim"] = {{"ifcClass", o->bim->ifcClass}, {"globalId", o->bim->globalId}, {"level", o->bim->level},
+                 {"material", o->bim->material}, {"properties", o->bim->properties}};
+  if (o->parametric) jo["parametric"] = {{"nodeId", o->parametric->nodeId}};
+  if (o->annotation) {
+    jo["annotation"] = notejson::annotation(*o->annotation);
+  }
+  if (o->block) {
+    jo["block"] = {{"id", o->block->block}, {"at", o->block->at}};
+    return jo;
+  }
+  if (auto m = mesh::of(o->shape)) jo["mesh"] = meshio::toJson(*m);
+  else jo["brep"] = shapeToText(o->shape);
+  return jo;
+}
+
+Object objectFrom(const Document& doc, const json& jo) {
+  Object o;
+  o.id = jo.value("id", ObjectId(0));
+  o.name = jo.value("name", "");
+  o.layer = jo.value("layer", 0u);
+  if (jo.contains("color")) o.color = Color::fromHex(jo["color"].get<std::string>());
+  if (jo.contains("userText")) o.userText = jo["userText"].get<std::map<std::string, std::string>>();
+  if (jo.contains("groups")) o.groups = jo["groups"].get<std::vector<std::string>>();
+  o.hidden = jo.value("hidden", std::uint8_t(0));
+  o.locked = jo.value("locked", std::uint8_t(0));
+  if (jo.contains("history")) {
+    const auto& jh = jo["history"];
+    HistoryRecord h;
+    h.command = jh.value("command", "");
+    h.group = std::stoull(jh.value("group", std::string("0")));
+    h.index = jh.value("index", 0);
+    auto c = jh.value("cplane", std::vector<double>{});
+    if (c.size() == 9) h.cplane = Plane{{c[0], c[1], c[2]}, {c[3], c[4], c[5]}, {c[6], c[7], c[8]}};
+    for (auto& jv : jh.value("values", json::array())) {
+      HistoryValue v;
+      v.kind = HistoryValue::Kind(jv.value("k", 0));
+      v.nums = jv.value("n", std::vector<double>{});
+      v.ids = jv.value("i", std::vector<ObjectId>{});
+      v.text = jv.value("t", "");
+      h.values.push_back(v);
+    }
+    if (!h.command.empty() && h.group) o.history = h;
+  }
+  plotjson::readObject(jo, o);
+  o.names.faces = jo.value("faceNames", std::vector<std::string>{});
+  texjson::readObject(jo, o);
+  if (jo.contains("drafting")) {
+    DraftingComponent d;
+    d.linetype = jo["drafting"].value("linetype", "ByLayer");
+    d.lineweight = jo["drafting"].value("lineweight", -1.0);
+    d.hatch = jo["drafting"].value("hatch", "");
+    notejson::readDrafting(jo["drafting"], d);
+    o.drafting = d;
+  }
+  if (jo.contains("bim")) {
+    BimComponent b;
+    auto& jb = jo["bim"];
+    b.ifcClass = jb.value("ifcClass", "IfcBuildingElementProxy");
+    b.globalId = jb.value("globalId", "");
+    b.level = jb.value("level", "");
+    b.material = jb.value("material", "");
+    if (jb.contains("properties")) b.properties = jb["properties"].get<std::map<std::string, std::string>>();
+    o.bim = b;
+  }
+  if (jo.contains("parametric")) o.parametric = ParametricComponent{jo["parametric"].value("nodeId", std::uint64_t(0))};
+  if (jo.contains("block")) {
+    BlockRef r;
+    r.block = jo["block"].value("id", 0);
+    r.at = jo["block"]["at"].get<std::array<double, 12>>();
+    o.block = r;   // its shape comes from the definition, once every block has been read
+    return o;
+  }
+  o.shape = jo.contains("mesh") ? mesh::toShape(meshio::fromJson(jo["mesh"])) : shapeFromText(jo.value("brep", ""));
+  if (jo.contains("annotation")) {
+    Annotation a = notejson::annotation(jo["annotation"]);
+    a.measureScale = jo.value("measureScale", 1.0);
+    annotation::resolve(doc, a);
+    o.shape = drafting::build(a);  // also fills in the shown text and its placement
+    o.annotation = a;
+  }
+  return o;
+}
+}  // namespace
+
 // ---- native ----------------------------------------------------------------------------
 
 std::string toAkrString(const Document& doc) {
@@ -218,43 +337,16 @@ std::string toAkrString(const Document& doc) {
   for (auto& l : st.layers) j["layers"].push_back(plotjson::layer(l));
   plotjson::writeState(j, st);
   texjson::writeState(j, st);
+  for (auto& b : st.blocks) {
+    json jb = {{"id", b->id}, {"name", b->name}, {"description", b->description}, {"url", b->url}, {"file", b->file}, {"objects", json::array()}};
+    for (auto& m : b->objects) jb["objects"].push_back(objectJson(m));
+    j["blocks"].push_back(std::move(jb));
+  }
+  if (st.blockEdit)
+    j["blockEdit"] = {{"block", st.blockEdit->block}, {"use", objectJson(st.blockEdit->use)}, {"members", st.blockEdit->members}, {"first", st.blockEdit->first}};
   j["objects"] = json::array();
   for (auto& [id, o] : st.objects) {
-    json jo;
-    jo["id"] = id;
-    jo["name"] = o->name;
-    jo["layer"] = o->layer;
-    if (o->color) jo["color"] = o->color->toHex();
-    if (!o->userText.empty()) jo["userText"] = o->userText;
-    if (!o->groups.empty()) jo["groups"] = o->groups;
-    if (o->hidden) jo["hidden"] = o->hidden;
-    if (o->locked) jo["locked"] = o->locked;
-    if (o->history) {
-      const auto& h = *o->history;
-      json vals = json::array();
-      for (auto& v : h.values) vals.push_back({{"k", int(v.kind)}, {"n", v.nums}, {"i", v.ids}, {"t", v.text}});
-      const auto& p = h.cplane;
-      jo["history"] = {{"command", h.command}, {"group", std::to_string(h.group)}, {"index", h.index},
-                       {"cplane", {p.origin.x, p.origin.y, p.origin.z, p.xAxis.x, p.xAxis.y, p.xAxis.z, p.yAxis.x, p.yAxis.y, p.yAxis.z}},
-                       {"values", vals}};
-    }
-    plotjson::writeObject(jo, *o);
-    jo["faceNames"] = o->names.faces;
-    texjson::writeObject(jo, *o);
-    if (o->drafting)
-      jo["drafting"] = {{"linetype", o->drafting->linetype}, {"lineweight", o->drafting->lineweight},
-                        {"hatch", o->drafting->hatch}};
-    if (o->drafting) notejson::writeDrafting(jo["drafting"], *o->drafting);
-    if (o->bim)
-      jo["bim"] = {{"ifcClass", o->bim->ifcClass}, {"globalId", o->bim->globalId}, {"level", o->bim->level},
-                   {"material", o->bim->material}, {"properties", o->bim->properties}};
-    if (o->parametric) jo["parametric"] = {{"nodeId", o->parametric->nodeId}};
-    if (o->annotation) {
-      jo["annotation"] = notejson::annotation(*o->annotation);
-    }
-    if (auto m = mesh::of(o->shape)) jo["mesh"] = meshio::toJson(*m);
-    else jo["brep"] = shapeToText(o->shape);
-    j["objects"].push_back(std::move(jo));
+    j["objects"].push_back(objectJson(o));
   }
   notejson::writeState(j, doc.state());
   return j.dump(1);
@@ -275,65 +367,37 @@ void fromAkrString(Document& doc, const std::string& text) {
     if (u == unitName(lu)) doc.setUnits(lu);
   const json notes = j.value("notes", json::object());  // kept: items() only points into it
   for (auto& [k, v] : notes.items()) doc.setNote(k, v.get<std::string>());
+  if (j.contains("blocks")) {
+    std::vector<BlockPtr> all;
+    for (auto& jb : j["blocks"]) {
+      auto b = std::make_shared<BlockDef>();
+      b->id = jb.value("id", 0), b->name = jb.value("name", ""), b->description = jb.value("description", "");
+      b->url = jb.value("url", ""), b->file = jb.value("file", "");
+      for (auto& jo : jb.value("objects", json::array())) b->objects.push_back(std::make_shared<const Object>(objectFrom(doc, jo)));
+      all.push_back(b);
+    }
+    doc.editState("Open", [&](Document::State& s) { s.blocks = all; });
+  }
   for (auto& jo : j.value("objects", json::array())) {
-    Object o;
-    o.id = jo.value("id", ObjectId(0));
-    o.name = jo.value("name", "");
-    o.layer = jo.value("layer", 0u);
-    if (jo.contains("color")) o.color = Color::fromHex(jo["color"].get<std::string>());
-    if (jo.contains("userText")) o.userText = jo["userText"].get<std::map<std::string, std::string>>();
-    if (jo.contains("groups")) o.groups = jo["groups"].get<std::vector<std::string>>();
-    o.hidden = jo.value("hidden", std::uint8_t(0));
-    o.locked = jo.value("locked", std::uint8_t(0));
-    if (jo.contains("history")) {
-      const auto& jh = jo["history"];
-      HistoryRecord h;
-      h.command = jh.value("command", "");
-      h.group = std::stoull(jh.value("group", std::string("0")));
-      h.index = jh.value("index", 0);
-      auto c = jh.value("cplane", std::vector<double>{});
-      if (c.size() == 9) h.cplane = Plane{{c[0], c[1], c[2]}, {c[3], c[4], c[5]}, {c[6], c[7], c[8]}};
-      for (auto& jv : jh.value("values", json::array())) {
-        HistoryValue v;
-        v.kind = HistoryValue::Kind(jv.value("k", 0));
-        v.nums = jv.value("n", std::vector<double>{});
-        v.ids = jv.value("i", std::vector<ObjectId>{});
-        v.text = jv.value("t", "");
-        h.values.push_back(v);
-      }
-      if (!h.command.empty() && h.group) o.history = h;
-    }
-    plotjson::readObject(jo, o);
-    o.names.faces = jo.value("faceNames", std::vector<std::string>{});
-    texjson::readObject(jo, o);
-    if (jo.contains("drafting")) {
-      DraftingComponent d;
-      d.linetype = jo["drafting"].value("linetype", "ByLayer");
-      d.lineweight = jo["drafting"].value("lineweight", -1.0);
-      d.hatch = jo["drafting"].value("hatch", "");
-      notejson::readDrafting(jo["drafting"], d);
-      o.drafting = d;
-    }
-    if (jo.contains("bim")) {
-      BimComponent b;
-      auto& jb = jo["bim"];
-      b.ifcClass = jb.value("ifcClass", "IfcBuildingElementProxy");
-      b.globalId = jb.value("globalId", "");
-      b.level = jb.value("level", "");
-      b.material = jb.value("material", "");
-      if (jb.contains("properties")) b.properties = jb["properties"].get<std::map<std::string, std::string>>();
-      o.bim = b;
-    }
-    if (jo.contains("parametric")) o.parametric = ParametricComponent{jo["parametric"].value("nodeId", std::uint64_t(0))};
-    o.shape = jo.contains("mesh") ? mesh::toShape(meshio::fromJson(jo["mesh"])) : shapeFromText(jo.value("brep", ""));
-    if (jo.contains("annotation")) {
-      Annotation a = notejson::annotation(jo["annotation"]);
-      a.measureScale = jo.value("measureScale", 1.0);
-      annotation::resolve(doc, a);
-      o.shape = drafting::build(a);  // also fills in the shown text and its placement
-      o.annotation = a;
+    Object o = objectFrom(doc, jo);
+    if (o.block) {
+      if (!blocks::find(doc, o.block->block)) continue;
+      const Object at = blocks::use(doc, o.block->block, o.block->at);
+      o.shape = at.shape;
     }
     doc.add(std::move(o));
+  }
+  if (j.contains("blockEdit")) {
+    BlockEditing e;
+    e.block = j["blockEdit"].value("block", 0);
+    e.members = j["blockEdit"]["members"].get<std::vector<ObjectId>>();
+    e.first = j["blockEdit"].value("first", ObjectId(0));
+    Object u = objectFrom(doc, j["blockEdit"]["use"]);
+    if (u.block && blocks::find(doc, e.block)) {
+      u.shape = blocks::use(doc, e.block, u.block->at).shape;
+      e.use = std::make_shared<const Object>(std::move(u));
+      doc.editState("Open", [&](Document::State& s) { s.blockEdit = e; });
+    }
   }
   annotation::refresh(doc);
   if (j.contains("currentLayer")) doc.setCurrentLayer(j["currentLayer"].get<LayerId>());

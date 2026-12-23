@@ -1,3 +1,4 @@
+#include <akriti/blocks.hpp>
 #include <akriti/render/viewport.hpp>
 
 #include "shaders.hpp"
@@ -258,7 +259,8 @@ void SceneCache::sync(const Document& doc) {
   auto t0 = std::chrono::steady_clock::now();
   const auto& objs = doc.state().objects;
   for (auto it = entries_.begin(); it != entries_.end();) {
-    if (!objs.count(it->first)) {
+    auto own = objs.find(owner(it->first));
+    if (own == objs.end() || (it->second.part && it->second.revision != own->second->revision)) {
       release(it->second);
       it = entries_.erase(it);
     } else {
@@ -271,6 +273,23 @@ void SceneCache::sync(const Document& doc) {
     release(e);
     e.id = id;
     e.revision = o->revision;
+    e.taken = o->block.has_value();
+    if (o->block) {
+      // The whole is kept for snapping and window picks; what is seen are the members.
+      std::vector<DisplayMesh> all;
+      std::size_t n = 0;
+      for (auto& m : blocks::drawn(doc, *o)) {
+        auto& p = entries_[partId(id, n++)];
+        release(p);
+        p.id = id, p.revision = o->revision, p.part = m;
+        auto t = std::make_shared<DisplayMesh>(tessellate(m->shape));
+        upload(p, t, m->kind() == GeomKind::Curve);
+        if (m->annotation) p.pointCount = 0;
+        all.push_back(*t);
+      }
+      e.mesh = std::make_shared<DisplayMesh>(together(all));
+      continue;
+    }
     upload(e, std::make_shared<DisplayMesh>(tessellate(o->shape)), o->kind() == GeomKind::Curve);
     if (o->annotation) e.pointCount = 0;  // text has points at its corners; they are not point objects
   }
@@ -741,14 +760,17 @@ void ViewportRenderer::writeObjectUniforms(const Document& doc, const Camera& ca
   draws_.clear();
   cache_.materials().setWait(opt.waitForTextures);
   std::vector<std::uint8_t> data;
-  for (auto& [id, entry] : cache_.entries()) {
-    auto o = doc.get(id);
-    if (!o) continue;
+  for (auto& [key, entry] : cache_.entries()) {
+    const ObjectId id = SceneCache::owner(key);
+    auto o = entry.part ? entry.part : doc.get(id);
+    if (!o || entry.taken) continue;
+    if (entry.part)
+      if (auto u = doc.get(id); !u || (!shown(*u) && !(u->hidden && opt.showHidden))) continue;
     const bool ghost = o->hidden && opt.showHidden && o->space == opt.view.space();
     if (!shown(*o) && !ghost) continue;
     const double pen = penOf(*o);
     if (opt.printDisplay && pen < 0 && !pick) continue;   // does not print
-    order.push_back(id);
+    order.push_back(key);
     slotToId_.push_back(id);
     ObjectUniform u{};
     Vec3 off = entry.mesh->origin - cam.target;
@@ -772,7 +794,7 @@ void ViewportRenderer::writeObjectUniforms(const Document& doc, const Camera& ca
       if (sel) setColor(u.color2, opt.selection, 0.18f), face = c;
       setColor(u.color, face, ghost ? 0.35f : 1.0f);
       u.mat[1] = 0.5f;
-      if (!ghost) addDraws(doc, cam, id, *o, entry, slotToId_.size() - 1);
+      if (!ghost) addDraws(doc, cam, key, *o, entry, slotToId_.size() - 1);
     }
     ghost_.push_back(ghost);
     Color ec = sel ? opt.selection : (curveLike || wire || hiddenLine || opt.printDisplay) ? lineColor(*o) : opt.edgeColor;
@@ -1202,10 +1224,11 @@ void ViewportRenderer::render(const Document& doc, const Camera& cam, const Disp
     }
   };
   double px = cam.mmPerPixel(wholeHeight(cam, h_));
-  for (auto& [id, e] : cache_.entries()) {
+  for (auto& [key, e] : cache_.entries()) {
     if (!e.pointCount) continue;
-    auto o = doc.get(id);
-    if (!o || !doc.isVisible(*o, opt.view)) continue;
+    const ObjectId id = SceneCache::owner(key);
+    auto o = e.part ? e.part : doc.get(id);
+    if (!o || (e.part && !doc.isVisible(*doc.get(id), opt.view)) || !doc.isVisible(*o, opt.view)) continue;
     if (opt.printDisplay && doc.printWidth(*o, opt.view) < 0) continue;
     Color c = doc.selection().count(id) ? opt.selection : opt.printDisplay && !opt.displayColors ? doc.printColor(*o, opt.view) : doc.displayColor(*o, opt.view);
     Vec3 r = cam.right() * (4 * px), u = cam.up() * (4 * px);
@@ -1432,6 +1455,7 @@ PickHit ViewportRenderer::pick(const Document& doc, const Camera& cam, int x, in
         hit.face = (sub & 0x80000000u) ? 0 : int(sub);
       }
     }
+  if (auto o = doc.get(hit.id); o && o->block) hit.face = hit.edge = 0;  // numbers inside a member mean nothing outside
   return hit;
 }
 

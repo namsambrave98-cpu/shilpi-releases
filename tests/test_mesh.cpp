@@ -316,12 +316,16 @@ TEST_CASE("Every command survives being given a mesh") {
   for (auto* def : CommandRegistry::instance().all()) {
     if (only && def->name != only) continue;
     if (def->group == "Files" || def->group == "File") continue;
-    for (int round = 0; round < 3; ++round) {
+    for (int round = 0; round < 4; ++round) {   // the last with a block of a box, a mesh and a text
       CAPTURE(def->name);
       Document d;
       run(d, "Box 100,0 140,30 20");
       run(d, "Line 0,-20 80,-35");
       auto id = run(d, round == 1 ? "MeshSphere 0,0,0 20 VerticalFaces=6 AroundFaces=8" : "MeshBox 0,0 40,40 20 XFaces=2 YFaces=2 ZFaces=2").at(0);
+      if (round == 3) {
+        run(d, "Box 60,0 80,10 20"), run(d, "Text 0,50 Name");
+        id = run(d, "Block #" + std::to_string(id) + " #" + std::to_string(id + 1) + " #" + std::to_string(id + 2) + " enter 0,0,0 Part").at(0);
+      }
       d.clearSelection();
       CommandSession s(d);
       s.start(def->name);

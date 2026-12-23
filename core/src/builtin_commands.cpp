@@ -176,7 +176,7 @@ void registerBuiltinCommands(CommandRegistry& r) {
             c.addResult(geom::loft(s, c.text(1) == "Yes", c.text(2) == "Straight"));
           }});
   add(r, {"Sweep1", {}, "Sweep a profile along one rail", "Surfaces", Persona::Model,
-          {obj1("Rail", isCurve), obj1("Profile curve", notEmpty), choice("Solid", {"Yes", "No"}, "Yes")},
+          {obj1("Rail", isCurve), obj1("Profile curve", notMesh), choice("Solid", {"Yes", "No"}, "Yes")},
           [](CommandContext& c) {
             c.addResult(geom::sweep1(named(c.doc(), c.object(0)), named(c.doc(), c.object(1)), c.text(2) == "Yes"));
           }});
@@ -281,6 +281,14 @@ void registerBuiltinCommands(CommandRegistry& r) {
           [](CommandContext& c) {
             for (auto id : c.objects(0)) {
               auto src = c.doc().get(id);
+              if (src->block) {  // one level: blocks inside stay blocks
+                for (auto o : blocks::members(c.doc(), *src, false)) {
+                  o.id = kNoObject, o.space = src->space, o.revision = 1;
+                  c.created.push_back(c.doc().add(std::move(o)));
+                }
+                c.doc().remove(id);
+                continue;
+              }
               if (src->annotation) {  // lines, arrowheads and plain text; text becomes curves
                 if (src->annotation->kind == "Dot") continue;
                 for (auto& o : explodedAnnotation(c.doc(), *src)) c.created.push_back(c.doc().add(o));
@@ -1406,6 +1414,7 @@ void registerBuiltinCommands(CommandRegistry& r) {
   registerAnnotationCommands(r);
   registerHatchCommands(r);
   registerMake2DCommands(r);
+  registerBlockCommands(r);
 }
 
 }  // namespace ak

@@ -192,6 +192,16 @@ Commands here change the control points and knots themselves; trims and holes st
 - **Mending:** `RemoveMicroEdges` takes out slivers and tiny edges that make `Check` say an object is not valid.
 - **Joining:** `Join` joins edges within twice the tolerance and never moves the surfaces. `JoinEdge` closes wider gaps, `UnjoinEdge` opens a joined edge, `NonmanifoldMerge` lets more than two surfaces share one. `ShowEdges` marks naked edges in magenta and non-manifold ones in orange.
 
+## Blocks
+- `Block` (Ctrl+B) keeps picked objects once, under a name, and puts one use of them in their place. `Insert` (Ctrl+I)
+  puts more uses in the model, at any scale and turn, or brings in a whole file as a block. A linked file can be read
+  again after it changes.
+- `BlockEdit` opens a block where it stands: change its parts, draw new ones, then press Save in the bar at the top of
+  the view. Every use follows. Cancel leaves the block as it was.
+- `BlockManager` lists the blocks with how often each is used, and renames, selects, edits and deletes them.
+- Parts keep their own layers, colours and materials. A use can be moved, turned, scaled and mirrored, not bent or cut:
+  `Explode` takes it apart one level, `ExplodeBlock` all the way down. Blocks go to and from .3dm files as blocks.
+
 ## Meshes
 - `Mesh` makes a mesh from surfaces and solids; the Mesh menu and the Mesh Tools tab hold the shapes (box, sphere,
   cylinder, cone and more), the booleans, repair, welding, reducing and the tools that take faces apart. STL, OBJ and

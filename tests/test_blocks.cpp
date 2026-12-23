@@ -1,0 +1,148 @@
+#include <akriti/blocks.hpp>
+#include <akriti/commands.hpp>
+#include <akriti/geometry.hpp>
+#include <akriti/io.hpp>
+#include <akriti/layers.hpp>
+#include <akriti/tessellate.hpp>
+#include <doctest.h>
+
+using namespace ak;
+
+namespace {
+std::vector<ObjectId> run(Document& d, const std::string& line) { return CommandSession::runLine(d, line); }
+Document& chair(Document& d) {
+  run(d, "Box 0,0 10,10 20");
+  run(d, "MeshBox 20,0 30,10 10");
+  run(d, "Text 0,-20,0 \"Chair\"");
+  run(d, "Block all enter 0,0,0 Chair");
+  return d;
+}
+}  // namespace
+
+TEST_CASE("Blocks: make, insert, move, scale and take apart") {
+  Document d;
+  chair(d);
+  REQUIRE(d.objectCount() == 1);
+  REQUIRE(d.state().blocks.size() == 1);
+  CHECK(d.state().blocks[0]->objects.size() == 3);
+  auto id = d.objectIds()[0];
+  CHECK(d.get(id)->kind() == GeomKind::Block);
+  auto two = run(d, "Insert Chair Scale=2 Rotation=90 100,0,0");
+  REQUIRE(two.size() == 1);
+  BBox b = geom::boundingBox(d.get(two[0])->shape);
+  CHECK(b.max.z == doctest::Approx(40).epsilon(1e-6));
+  CHECK(b.min.x == doctest::Approx(80).epsilon(1e-3));   // turned a quarter, twice the size
+  auto m = run(d, "Move #" + std::to_string(two[0]) + " enter 0,0,0 0,0,7");
+  CHECK(geom::boundingBox(d.get(two[0])->shape).max.z == doctest::Approx(47).epsilon(1e-6));
+  CHECK(d.get(two[0])->block->at[11] == doctest::Approx(7));
+  CHECK(tessellate(d.get(id)->shape).triangleCount() == 1212);
+  CHECK_THROWS(run(d, "Bend #" + std::to_string(id) + " enter 0,0,0 0,0,20 45"));
+  auto parts = run(d, "Explode #" + std::to_string(two[0]) + " enter");
+  CHECK(parts.size() == 3);
+  CHECK(blocks::uses(d, d.state().blocks[0]->id).size() == 1);
+  double v = 0;
+  for (auto p : parts)
+    if (d.get(p)->kind() == GeomKind::Solid) v += geom::volume(d.get(p)->shape);
+  CHECK(v == doctest::Approx(2000 * 8));
+}
+
+TEST_CASE("Blocks: every use follows an edit, and undo takes it back") {
+  Document d;
+  chair(d);
+  run(d, "Insert Chair 100,0,0");
+  run(d, "Insert Chair Scale=3 200,0,0");
+  auto ids = d.objectIds();
+  run(d, "BlockEdit #" + std::to_string(ids[1]));
+  CHECK(d.objectCount() == 5);   // two uses and three members
+  run(d, "Sphere 105,5,40 5");
+  // The document can be saved in the middle of it.
+  Document mid;
+  io::fromAkrString(mid, io::toAkrString(d));
+  REQUIRE(mid.state().blockEdit);
+  run(mid, "BlockEditEnd Cancel");
+  CHECK(mid.objectCount() == 3);
+  run(d, "BlockEditEnd Save");
+  CHECK(d.objectCount() == 3);
+  CHECK(d.state().blocks[0]->objects.size() == 4);
+  CHECK(geom::boundingBox(d.get(ids[0])->shape).max.z == doctest::Approx(45).epsilon(1e-3));
+  CHECK(geom::boundingBox(d.get(ids[2])->shape).max.z == doctest::Approx(135).epsilon(1e-3));
+  d.undo();
+  CHECK(d.state().blockEdit);
+  d.undo(), d.undo();
+  CHECK(!d.state().blockEdit);
+  CHECK(geom::boundingBox(d.get(ids[0])->shape).max.z == doctest::Approx(20).epsilon(1e-3));
+}
+
+TEST_CASE("Blocks inside blocks, and what cannot be") {
+  Document d;
+  chair(d);
+  run(d, "Insert Chair 100,0,0");
+  run(d, "Block all enter 0,0,0 Room");
+  REQUIRE(d.objectCount() == 1);
+  auto room = blocks::find(d, "room");
+  REQUIRE(room);
+  auto id = d.objectIds()[0];
+  CHECK(blocks::members(d, *d.get(id), true).size() == 6);
+  CHECK(blocks::members(d, *d.get(id), false).size() == 2);
+  CHECK_THROWS(run(d, "Block all enter 0,0,0 Redefine=Yes Chair"));  // a chair holding a room of chairs
+  run(d, "RenameBlock Chair Stool");
+  run(d, "Insert Stool ScaleY=-1 0,300,0");
+  run(d, "SelMirroredBlocks");
+  CHECK(d.selection().size() == 1);
+  run(d, "BlockResetScale selected enter");
+  for (auto i : d.objectIds()) CHECK((blocks::mirrored(d.get(i)->block->at) || d.get(i)->block->at[5] == 1));
+  run(d, "DeleteBlock Stool");
+  CHECK(d.objectCount() == 0);          // the room held nothing else
+  CHECK(d.state().blocks.empty());
+}
+
+TEST_CASE("Blocks go through .akr and .3dm") {
+  Document d;
+  chair(d);
+  run(d, "Insert Chair Scale=2 Rotation=30 100,0,0");
+  run(d, "Block all enter 5,5,0 Room");
+  run(d, "Insert Room ScaleX=-1 0,400,0");
+  auto check = [&](const Document& e) {
+    REQUIRE(e.state().blocks.size() == 2);
+    REQUIRE(e.objectCount() == d.objectCount());
+    auto a = d.objectIds(), b = e.objectIds();
+    for (std::size_t i = 0; i < a.size(); ++i) {
+      REQUIRE(e.get(b[i])->block);
+      BBox x = geom::boundingBox(d.get(a[i])->shape), y = geom::boundingBox(e.get(b[i])->shape);
+      CHECK((x.min - y.min).length() < 1e-2);
+      CHECK((x.max - y.max).length() < 1e-2);
+    }
+    CHECK(blocks::find(e, "Chair")->objects.size() == 3);
+  };
+  Document e;
+  io::fromAkrString(e, io::toAkrString(d));
+  check(e);
+  if (io::has3dmSupport()) {
+    Document f;
+    io::import3dmBytes(f, io::export3dmBytes(d));
+    check(f);
+  }
+  // Files without blocks get what the blocks show.
+  CHECK(io::exportObjects(d, {}).size() == 12);
+}
+
+TEST_CASE("A file as a block, and tidying") {
+  Document src;
+  run(src, "Box 0,0 10,10 10");
+  io::exportFile(src, "/tmp/akriti_part.akr");
+  Document d;
+  run(d, "Insert LinkFile=Yes /tmp/akriti_part.akr 50,0,0");
+  REQUIRE(d.state().blocks.size() == 1);
+  CHECK(d.state().blocks[0]->name == "akriti_part");
+  run(src, "Sphere 0,0,30 5");
+  io::exportFile(src, "/tmp/akriti_part.akr");
+  run(d, "UpdateLinkedBlocks");
+  CHECK(d.state().blocks[0]->objects.size() == 2);
+  CHECK(geom::boundingBox(d.get(d.objectIds()[0])->shape).max.z == doctest::Approx(35).epsilon(1e-3));
+  run(d, "ExplodeBlock all enter");
+  CHECK(d.objectCount() == 2);
+  d.addLayer("Empty one");
+  run(d, "Purge");
+  CHECK(d.state().blocks.empty());
+  CHECK(!d.layerByName("Empty one"));
+}

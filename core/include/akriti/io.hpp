@@ -27,6 +27,7 @@ struct ImportReport {
 struct ExportOptions {
   bool selectedOnly = false;
   bool visibleOnly = true;
+  bool keepBlocks = false;            // exportObjects gives the uses of blocks as they are, not what they show
   double stlDeflection = 0.05;        // mm
   double curveTolerance = 0.01;       // mm, for turning splines into polylines in DXF/SVG
 };

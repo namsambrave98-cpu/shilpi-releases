@@ -267,6 +267,7 @@ std::vector<Object> explodedAnnotation(const Document& doc, const Object& o);  /
 void registerHatchCommands(CommandRegistry& reg);      // hatch_commands.cpp
 void registerMeshCommands(CommandRegistry& reg);       // mesh_commands.cpp
 void registerMeshEditCommands(CommandRegistry& reg);   // mesh_edit_commands.cpp
+void registerBlockCommands(CommandRegistry& reg);      // block_commands.cpp
 void registerMake2DCommands(CommandRegistry& reg);     // make2d_commands.cpp
 
 // Parse "x,y,z", "x,y", "@dx,dy,dz" (relative) or "@dist<angle" (polar, on the cplane).

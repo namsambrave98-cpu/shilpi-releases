@@ -4,6 +4,7 @@
 #include <akriti/mesh.hpp>
 #include <imgui_internal.h>
 #include <akriti/annotation.hpp>
+#include <akriti/blocks.hpp>
 #include <akriti/clipping.hpp>
 #include <akriti/drafting.hpp>
 #include <akriti/hatching.hpp>
@@ -540,6 +541,7 @@ void App::frame() {
   radialMenu();
   optionWindow();
   stylesWindow();
+  blockWindows();
   layersUi_->windows();
   materialsUi_->windows();
   layoutsUi_->windows();
@@ -593,7 +595,7 @@ void App::propertiesPanel() {
   ObjectId id = *sel.begin();
   auto o = doc_.get(id);
   if (!o) return;
-  const bool special = o->detail || o->annotation || hatching::isHatch(*o) || clip::isClippingPlane(*o);
+  const bool special = o->detail || o->block || o->annotation || hatching::isHatch(*o) || clip::isClippingPlane(*o);
   ImGui::Text("#%llu  %s", (unsigned long long)id, o->detail ? "detail" : clip::isClippingPlane(*o) ? "clipping plane" : o->annotation ? annotation::kindName(o->annotation->kind).c_str() : hatching::isHatch(*o) ? "hatch" : geomKindName(o->kind()));
   if (!special) ImGui::TextWrapped("%s", geom::describe(o->shape).c_str());
   if (!o->groups.empty()) {
@@ -602,6 +604,7 @@ void App::propertiesPanel() {
     ImGui::TextWrapped("Group: %s", g.c_str());
   }
   annotationProperties();
+  if (o->block) blockProperties(*o);
   o = doc_.get(id);
   if (!o) return;
   std::string name = o->name;
@@ -1224,6 +1227,13 @@ void App::drawAnnotations(ViewPanel& v, ImDrawList* dl, ImVec2 p0, float scale, 
     const Color c = sel.count(id) ? v.opt.selection : doc_.displayColor(*o);
     if (o->drafting && o->drafting->arrows) drawCurveArrows(*o, dl, c, proj);
     if (o->annotation) drawAnnotation(v, dl, id, *o->annotation, c, proj);
+    if (o->block)
+      for (auto& m : blocks::drawn(doc_, *o)) {
+        if ((!m->annotation && !(m->drafting && m->drafting->arrows)) || !doc_.isVisible(*m)) continue;
+        const Color mc = sel.count(id) ? v.opt.selection : doc_.displayColor(*m);
+        if (m->annotation) drawAnnotation(v, dl, id, *m->annotation, mc, proj);
+        else drawCurveArrows(*m, dl, mc, proj);
+      }
   }
   // Dimensions and text as the running command would make them.
   if (session_.status() == CommandSession::Status::Collecting && previewFrame_ == ImGui::GetFrameCount())

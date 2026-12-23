@@ -76,10 +76,41 @@ DisplayMesh showMesh(const Mesh& s, const mesh::Topology& t) {
 
 }  // namespace
 
+DisplayMesh together(const std::vector<DisplayMesh>& parts) {
+  DisplayMesh m;
+  for (auto& p : parts) m.box.add(p.box);
+  m.origin = m.box.valid() ? m.box.center() : Vec3{};
+  std::uint32_t faces = 0, edges = 0;
+  for (auto& p : parts) {
+    const Vec3 d = p.origin - m.origin;
+    const std::uint32_t base = std::uint32_t(m.positions.size() / 3);
+    auto shift = [&](const std::vector<float>& from, std::vector<float>& to) {
+      for (std::size_t i = 0; i + 2 < from.size(); i += 3)
+        to.insert(to.end(), {float(from[i] + d.x), float(from[i + 1] + d.y), float(from[i + 2] + d.z)});
+    };
+    shift(p.positions, m.positions), shift(p.edgePoints, m.edgePoints);
+    m.normals.insert(m.normals.end(), p.normals.begin(), p.normals.end());
+    std::uint32_t f = faces, e = edges;
+    for (auto i : p.indices) m.indices.push_back(base + i);
+    for (auto i : p.triangleFace) m.triangleFace.push_back(faces + i), f = std::max(f, faces + i);
+    for (auto i : p.segmentEdge) m.segmentEdge.push_back(edges + i), e = std::max(e, edges + i);
+    faces = f, edges = e;
+    auto all = [](auto& to, auto& from) { to.insert(to.end(), from.begin(), from.end()); };
+    all(m.edgePolylines, p.edgePolylines), all(m.vertices, p.vertices), all(m.edgeMidpoints, p.edgeMidpoints);
+    all(m.meshVertices, p.meshVertices), all(m.arcCenters, p.arcCenters);
+  }
+  return m;
+}
+
 DisplayMesh tessellate(const TopoDS_Shape& shape, const TessellationOptions& opt) {
   DisplayMesh m;
   if (shape.IsNull()) return m;
   if (auto poly = mesh::of(shape)) return showMesh(*poly, *mesh::topologyOf(shape));
+  if (auto parts = mesh::mixed(shape); !parts.empty()) {
+    std::vector<DisplayMesh> all;
+    for (auto& p : parts) all.push_back(tessellate(p, opt));
+    return together(all);
+  }
   m.box = geom::boundingBox(shape);
   m.origin = m.box.valid() ? m.box.center() : Vec3{};
   double diag = std::max(m.box.diagonal(), 1e-6);

@@ -172,7 +172,7 @@ Map rigidOf(const Map& f, const Vec3& centre) { return Map::move(f(centre) - cen
 ObjectId place(CommandContext& c, ObjectId id, const Map& f, const char* copyTag) {
   auto src = c.doc().get(id);
   if (!src) throw GeometryError("object " + std::to_string(id) + " is gone");
-  NamedShape res{src->annotation || hatching::isHatch(*src) ? src->shape : apply(src->shape, f), src->names};
+  NamedShape res{src->annotation || src->block || hatching::isHatch(*src) ? src->shape : apply(src->shape, f), src->names};
   // A non-uniform map rebuilds faces in the same order, so their names carry over.
   return applyTransform(c, id, res, [f](const Vec3& p) { return f(p); }, copyTag, [f](const TopoDS_Shape& s) { return apply(s, f); });
 }

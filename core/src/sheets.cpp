@@ -1,4 +1,5 @@
 // Akriti core: drawing sheets, their layout, and vector PDF output.
+#include <akriti/blocks.hpp>
 #include <akriti/drafting.hpp>
 #include <akriti/annotation.hpp>
 #include <akriti/geometry.hpp>
@@ -66,11 +67,13 @@ std::string viewLabel(const std::string& d) {
 std::vector<ObjectPtr> viewObjects(const Document& doc, const std::vector<ObjectId>& ids) {
   std::vector<ObjectPtr> out;
   if (ids.empty()) {
-    for (auto& [id, o] : doc.state().objects)
-      if (doc.isVisible(*o, {})) out.push_back(o);
+    out = blocks::flat(doc, {});
   } else {
     for (auto id : ids)
-      if (auto o = doc.get(id); o && doc.isVisible(*o, {})) out.push_back(o);
+      if (auto o = doc.get(id); o && doc.isVisible(*o, {})) {
+        if (!o->block) out.push_back(o);
+        else for (auto& m : blocks::drawn(doc, *o)) if (doc.isVisible(*m, {})) out.push_back(m);
+      }
   }
   return out;
 }

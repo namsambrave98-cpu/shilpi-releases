@@ -26,6 +26,7 @@ const char* geomKindName(GeomKind k) {
     case GeomKind::PolySurface: return "polysurface";
     case GeomKind::Solid: return "solid";
     case GeomKind::Mesh: return "mesh";
+    case GeomKind::Block: return "block instance";
   }
   return "?";
 }
@@ -280,6 +281,9 @@ void Document::replace(ObjectId id, Object obj) {
   if (!state_.objects.count(id)) throw std::out_of_range("no object " + std::to_string(id));
   AutoTx tx(*this, "Edit");
   obj.id = id;
+  // What bends or cuts a shape cannot do that to a block, which stays what its definition says.
+  if (const auto& old = state_.objects[id]; old->block && obj.block == old->block && !obj.shape.IsPartner(old->shape))
+    throw GeometryError("a block cannot be changed that way; explode it first, or edit the block");
   mapping::follow(obj);
   obj.revision = nextRevision();
   state_.objects[id] = std::make_shared<const Object>(std::move(obj));
@@ -307,6 +311,8 @@ bool Document::remove(ObjectId id) {
 void Document::clear() {
   AutoTx tx(*this, "Clear");
   state_.objects.clear();
+  state_.blocks.clear();
+  state_.blockEdit.reset();
   selection_.clear();
   touch();
 }

@@ -16,6 +16,7 @@
 
 #include <TopoDS_Shape.hxx>
 
+#include <array>
 #include <functional>
 #include <map>
 #include <memory>
@@ -26,7 +27,7 @@
 
 namespace ak {
 
-enum class GeomKind { Empty, Point, Curve, Surface, PolySurface, Solid, Mesh };
+enum class GeomKind { Empty, Point, Curve, Surface, PolySurface, Solid, Mesh, Block };
 const char* geomKindName(GeomKind k);
 GeomKind classify(const TopoDS_Shape& shape);
 
@@ -234,6 +235,13 @@ struct HistoryRecord {
   bool operator==(const HistoryRecord&) const = default;
 };
 
+// Where one use of a block sits: p' = M p + t, as three rows of four numbers.
+struct BlockRef {
+  int block = 0;                      // BlockDef::id
+  std::array<double, 12> at{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0};
+  bool operator==(const BlockRef&) const = default;
+};
+
 struct Object {
   ObjectId id = kNoObject;
   TopoDS_Shape shape;
@@ -257,12 +265,30 @@ struct Object {
   LayoutId space = 0;                 // 0 = in the model, else on this layout's page
   std::optional<DetailView> detail;   // a detail on a layout
   std::optional<ClipOptions> clip;    // a clipping plane's settings; empty = cuts everything everywhere
+  std::optional<BlockRef> block;      // one use of a block; `shape` is then all of it together (see blocks.hpp)
   std::uint64_t revision = 0;         // set by the document; changes whenever the object changes
 
-  GeomKind kind() const { return classify(shape); }
+  GeomKind kind() const { return block ? GeomKind::Block : classify(shape); }
 };
 
 using ObjectPtr = std::shared_ptr<const Object>;
+
+// A block: objects kept once and used in many places. They are stored about the base point,
+// which is the origin here. They may be uses of other blocks.
+struct BlockDef {
+  int id = 0;
+  std::string name, description, url;
+  std::string file;                   // read from this file and brought up to date from it; empty = the document's own
+  std::vector<ObjectPtr> objects;
+};
+using BlockPtr = std::shared_ptr<const BlockDef>;
+// A block being edited in place (BlockEdit): its use is taken out and its members lie in the model.
+struct BlockEditing {
+  int block = 0;
+  ObjectPtr use;
+  std::vector<ObjectId> members;
+  ObjectId first = 0;                 // objects made from here on belong to the block too
+};
 
 class Document {
  public:
@@ -279,6 +305,8 @@ class Document {
     std::vector<Linetype> linetypes;   // the document's own, beside the standard ones
     std::vector<HatchPattern> hatches; // likewise
     std::vector<LayerState> layerStates;
+    std::vector<BlockPtr> blocks;      // sorted by name in lists, not here
+    std::optional<BlockEditing> blockEdit;
     double linetypeScale = 1;          // model views: model mm per mm of pattern
     double hatchScale = 1;             // model views: likewise for section hatches
     double defaultPrintWidth = 0.25;   // mm, what "Default" prints as

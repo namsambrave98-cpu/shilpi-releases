@@ -664,6 +664,18 @@ NamedShape section(const TopoDS_Shape& shape, const Plane& plane) {
     require(!lines.empty(), "the plane does not cut the object");
     return {lines.size() == 1 ? lines[0] : makeCompound(lines), {}};
   }
+  if (auto parts = mesh::mixed(shape); !parts.empty()) {
+    std::vector<TopoDS_Shape> cut;
+    for (auto& p : parts) {
+      try {
+        cut.push_back(section(p, plane).shape);
+      } catch (const GeometryError&) {
+        // not reached by the plane
+      }
+    }
+    require(!cut.empty(), "the plane does not cut the object");
+    return {makeCompound(cut), {}};
+  }
   BRepAlgoAPI_Section sec(shape, Pln(plane), false);
   sec.ComputePCurveOn1(true);
   sec.Approximation(true);
@@ -700,6 +712,10 @@ NamedShape splitByPlane(const NamedShape& s, const Plane& plane) {
 NamedShape transform(const NamedShape& s, const gp_Trsf& t) {
   if (auto m = mesh::of(s.shape))
     return {mesh::toShape(mesh::mapped(*m, [&](const Vec3& p) { return toVec(P(p).Transformed(t)); }, t.IsNegative())), s.names};
+  if (auto parts = mesh::mixed(s.shape); !parts.empty()) {
+    for (auto& p : parts) p = transform({p, {}}, t).shape;
+    return {makeCompound(parts), s.names};
+  }
   BRepBuilderAPI_Transform mk(s.shape, t, true);
   require(mk.IsDone(), "the transform failed");
   // A transform keeps the topology and its order, so names carry over by position.
@@ -751,6 +767,10 @@ BBox boundingBox(const TopoDS_Shape& s, bool optimal) {
   BBox out;
   if (s.IsNull()) return out;
   if (auto m = mesh::of(s)) return mesh::box(*m);
+  if (auto parts = mesh::mixed(s); !parts.empty()) {
+    for (auto& p : parts) out.add(boundingBox(p, optimal));
+    return out;
+  }
   Bnd_Box b;
   if (optimal) BRepBndLib::AddOptimal(s, b, false, false);
   else BRepBndLib::Add(s, b, false);

@@ -184,6 +184,7 @@ const std::vector<SideTool>& sideTools() {
       {{"Explode", "ExtractSrf"}, {}},
       {{"Trim", "Untrim"}, {}},
       {{"Split", "SplitByPlane"}, {}},
+      {{"Block", "BlockManager"}, {{"Block"}, {"Insert"}, {"BlockManager"}, {"BlockEdit"}, {"ReplaceBlock"}, {"AddObjectsToBlock"}, {"CreateUniqueBlock"}, {"ExplodeBlock"}, {"BlockResetScale"}}},
       {{"Group", "Ungroup"}, {{"Group"}, {"Ungroup"}, {"UngroupAll"}, {"AddToGroup"}, {"RemoveFromGroup"}, {"SetGroupName"}, {"SelGroup"}}},
       {{"PointsOn", "PointsOff"}, {{"PointsOn"}, {"PointsOff"}, {"InsertKnot"}, {"RemoveKnot"}, {"InsertKink"}, {"RemoveControlPoint"}, {"Weight"}, {"Smooth"}}},
       {{"Move"}, {}},
@@ -345,7 +346,8 @@ void App::menuBar() {
           "InsertKnot", "RemoveKnot", "RemoveMultiKnot", "InsertKink", "InsertControlPoint",
           "RemoveControlPoint", "InsertEditPoint", "Edit weight=Weight", "MoveUVN", "Move seam=CrvSeam", "Move surface seam=SrfSeam", "<", "Visibility>", "Hide",
           "Show", "ShowSelected", "HideSwap", "-", "Lock", "Unlock", "UnlockSelected", "LockSwap", "-", "Isolate", "Unisolate",
-          "<", "Groups>", "Group", "Ungroup", "UngroupAll", "AddToGroup", "RemoveFromGroup", "SetGroupName", "<", "Layers>",
+          "<", "Groups>", "Group", "Ungroup", "UngroupAll", "AddToGroup", "RemoveFromGroup", "SetGroupName", "<", "Blocks>", "Make block=Block", "Insert", "Block manager=BlockManager", "-", "Edit in place=BlockEdit", "ReplaceBlock", "AddObjectsToBlock", "CreateUniqueBlock",
+          "Reset scale=BlockResetScale", "ExplodeBlock", "UpdateLinkedBlocks", "-", "Select blocks=SelBlockInstance", "Select by name=SelBlockInstanceNamed", "Select mirrored=SelMirroredBlocks", "-", "Purge", "<", "Layers>",
           "Layers window=Layer", "Layer states=LayerStateManager", "OneLayerOn", "OneLayerOff", "MatchLayer", "Change object layer=ChangeLayer", "CopyToLayer", "<",
           "-", "Join", "Explode", "Trim", "Split", "Rebuild", "ChangeDegree", "-", "Match properties=MatchProperties",
           "Object properties=Properties"});

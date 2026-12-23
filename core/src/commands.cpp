@@ -747,7 +747,12 @@ CommandSession::Status CommandSession::feedToken(const std::string& tok) {
       return status_;
     case InputKind::Choice: {
       for (auto& c : in->choices)
-        if (lower(c) == lt || lower(c).rfind(lt, 0) == 0) {
+        if (lower(c) == lt) {
+          store(c);
+          return status_;
+        }
+      for (auto& c : in->choices)
+        if (lower(c).rfind(lt, 0) == 0) {
           store(c);
           return status_;
         }

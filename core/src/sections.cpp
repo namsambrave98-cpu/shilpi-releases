@@ -1,3 +1,4 @@
+#include <akriti/blocks.hpp>
 #include <akriti/geometry.hpp>
 #include <akriti/mesh.hpp>
 #include <akriti/sections.hpp>
@@ -157,11 +158,13 @@ std::vector<Cut> cuts(const Document& doc, const ViewContext& view, std::size_t 
   // By the shape's own data, which the entry keeps alive so its address stays its own.
   thread_local std::unordered_multimap<const void*, Kept> cache;
   auto looks = doc.layerLooks(view);
+  const auto objects = blocks::flat(doc, view);
   for (std::size_t k = 0; k < planes.size(); ++k) {
     if (planes[k].back && planes[k].options.depth < 1e-6) continue;   // a slice with no thickness has one face
     Plane frame = frameOf(planes[k]);
     auto planeObj = doc.get(planes[k].id);
-    for (auto& [id, o] : doc.state().objects) {
+    for (auto& o : objects) {
+      const ObjectId id = o->id;
       if (o->space != 0 || o->annotation || o->detail || clip::isClippingPlane(*o)) continue;
       auto lk = looks.find(o->layer);
       if (lk != looks.end() && !lk->second.visible) continue;

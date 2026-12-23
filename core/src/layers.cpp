@@ -238,6 +238,20 @@ void remove(Document& doc, const std::vector<LayerId>& ids) {
   if (gone.size() >= doc.state().layers.size()) throw std::runtime_error("a document needs at least one layer");
   Transaction tx(doc, "Delete layer");
   for (auto id : objectsOn(doc, ids, true)) doc.remove(id);
+  // Members of blocks move to the current layer: other uses of the block still show them.
+  doc.editState("Delete layer", [&](Document::State& s) {
+    for (auto& b : s.blocks)
+      if (std::any_of(b->objects.begin(), b->objects.end(), [&](auto& m) { return gone.count(m->layer) > 0; })) {
+        auto d = std::make_shared<BlockDef>(*b);
+        for (auto& m : d->objects)
+          if (gone.count(m->layer)) {
+            auto n = std::make_shared<Object>(*m);
+            n->layer = s.currentLayer;
+            m = n;
+          }
+        b = d;
+      }
+  });
   std::vector<std::pair<ObjectId, Object>> details;
   for (auto& [id, o] : doc.state().objects)
     if (o->clip) {

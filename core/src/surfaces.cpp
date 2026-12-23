@@ -696,6 +696,12 @@ std::vector<TopoDS_Shape> trimSurface(const TopoDS_Shape& s, const std::vector<T
 
 std::vector<TopoDS_Shape> contour(const TopoDS_Shape& s, const Vec3& base, const Vec3& direction, double interval) {
   require(interval > 0, "the contour spacing must be positive");
+  if (auto parts = mesh::mixed(s); !parts.empty()) {
+    std::vector<TopoDS_Shape> all;
+    for (auto& p : parts)
+      for (auto& c : contour(p, base, direction, interval)) all.push_back(c);
+    return all;
+  }
   Vec3 d = direction.normalized();
   require(d.length() > 0.5, "the contour direction needs two different points");
   BBox b = geom::boundingBox(s);
@@ -2400,6 +2406,7 @@ void refineCurve(Handle(Geom_BSplineCurve)& bc, int minSpans) {
 }  // namespace
 
 TopoDS_Shape deform(const TopoDS_Shape& s, const Warp& warp, int minSpans) {
+  if (!mesh::mixed(s).empty()) throw GeometryError("blocks and mixed objects cannot be bent; explode them first");
   require(!s.IsNull(), "nothing to deform");
   if (auto m = mesh::of(s)) return mesh::toShape(mesh::mapped(*m, warp));
   // NURBS-convert the whole shape so every face's trims stay consistent with its new surface.

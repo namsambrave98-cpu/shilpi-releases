@@ -231,6 +231,11 @@ class App {
   void stylesWindow();
   bool notesCommand(const std::string& line);
   bool showStyles_ = false;
+  // block_panel.cpp
+  void blockWindows();
+  bool blockCommand(const std::string& line);
+  void blockProperties(const Object& o);
+  bool showBlocks_ = false, askInsert_ = false;
   bool optionRow();
   std::string promptText() const;                        // true when an option was clicked
   void optionWindow();
@@ -265,6 +270,7 @@ class App {
   cursor::Track hoverTrack_;
   ObjDrag objDrag_;
   std::vector<ClipItem> clipboard_;
+  Document::State clipFrom_;               // the document it was copied from: blocks and layers
   bool anyMesh_ = false;                    // is there a mesh in the model?
   std::vector<ObjectId> subSel_;           // picked faces and edges (Ctrl+Shift+click)
   double nudgeStep_[3] = {1, 0.1, 10};     // mm: alone, with Ctrl, with Shift

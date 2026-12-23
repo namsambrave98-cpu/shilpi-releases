@@ -1,5 +1,6 @@
 // Small helpers shared by the files that register commands (internal to akriti_core).
 #pragma once
+#include <akriti/blocks.hpp>
 #include <akriti/commands.hpp>
 #include <akriti/drafting.hpp>
 #include <akriti/geometry.hpp>
@@ -33,7 +34,7 @@ inline bool hasFaces(const Object& o) {
   auto k = o.kind();
   return k == GeomKind::Surface || k == GeomKind::PolySurface || k == GeomKind::Solid;
 }
-inline bool notMesh(const Object& o) { return o.kind() != GeomKind::Empty && o.kind() != GeomKind::Mesh; }
+inline bool notMesh(const Object& o) { auto k = o.kind(); return k != GeomKind::Empty && k != GeomKind::Mesh && k != GeomKind::Block; }
 inline bool cuttable(const Object& o) { return hasFaces(o) || o.kind() == GeomKind::Mesh; }
 inline bool isSolid(const Object& o) { return o.kind() == GeomKind::Solid; }
 inline bool notEmpty(const Object& o) { return o.kind() != GeomKind::Empty; }
@@ -125,6 +126,18 @@ inline ObjectId applyTransform(CommandContext& c, ObjectId id, const NamedShape&
                         const char* copyTag = nullptr, const std::function<TopoDS_Shape(const TopoDS_Shape&)>& shapes = {}) {
   auto src = c.doc().get(id);
   if (!src) throw GeometryError("object " + std::to_string(id) + " is gone");
+  if (src->block) {
+    // A block can be moved, turned, scaled and sheared, not bent.
+    const Vec3 t = map({}), x = map({1, 0, 0}) - t, y = map({0, 1, 0}) - t, z = map({0, 0, 1}) - t, far = map({700, 300, 500});
+    if ((far - (t + x * 700 + y * 300 + z * 500)).length() > 1e-6 * (1 + far.length())) throw GeometryError("a block cannot be bent; explode it first, or edit the block");
+    Object b = blocks::placed(c.doc(), *src, {x.x, y.x, z.x, t.x, x.y, y.y, z.y, t.y, x.z, y.z, z.z, t.z});
+    if (copyTag) {
+      b.id = kNoObject;
+      return c.doc().add(b);
+    }
+    c.doc().replace(id, b);
+    return id;
+  }
   Object o = transformedObject(*src, res, map, copyTag);
   if (hatching::isHatch(o)) hatching::map(c.doc(), o, shapes ? shapes : [&](const TopoDS_Shape& s) { return srf::deform(s, map, 1); }, map);
   if (copyTag) {

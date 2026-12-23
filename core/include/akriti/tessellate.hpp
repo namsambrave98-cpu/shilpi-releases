@@ -40,6 +40,7 @@ struct TessellationOptions {
   double relativeQuality = 0.002;  // automatic deflection as a share of the box diagonal
 };
 
+DisplayMesh together(const std::vector<DisplayMesh>& parts);  // as one; faces and edges are numbered on
 DisplayMesh tessellate(const TopoDS_Shape& shape, const TessellationOptions& opt = {});
 
 }  // namespace ak

@@ -1,5 +1,6 @@
 // What a layout prints: every page object and every detail as pens, fills, texts and
 // pictures in mm on the page.
+#include <akriti/blocks.hpp>
 #include <akriti/mesh.hpp>
 #include <akriti/annotation.hpp>
 #include <akriti/clipping.hpp>
@@ -470,7 +471,7 @@ void detailContents(const Document& doc, const Object& frameObj, const PrintOpti
   const bool dashedHidden = v.display == "Technical";
 
   std::vector<ObjectPtr> solid, loose;
-  for (auto& [id, o] : doc.state().objects) {
+  for (auto& o : blocks::flat(doc, view)) {
     if (o->space != 0 || clip::isClippingPlane(*o) || !d.prints(*o)) continue;
     auto k = o->kind();
     bool faces = !o->annotation && (k == GeomKind::Solid || k == GeomKind::PolySurface || k == GeomKind::Surface || k == GeomKind::Mesh);
@@ -698,7 +699,7 @@ Rect printedArea(const Document& doc, const ViewPrint& v, const PrintOptions& op
   };
   Group none;
   Drawer d{doc, opt, view, none};
-  for (auto& [id, o] : doc.state().objects) {
+  for (auto& o : blocks::flat(doc, view)) {
     if (o->space != 0 || o->detail || clip::isClippingPlane(*o) || !d.prints(*o)) continue;
     const auto mine = clip::onlyFor(planes, *o);
     auto put = [&](const Vec3& p) {

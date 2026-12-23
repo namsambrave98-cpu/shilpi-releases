@@ -66,6 +66,8 @@ struct Topology {
 
 // The same, worked out once for each mesh object; null when the shape is no mesh.
 std::shared_ptr<const Topology> topologyOf(const TopoDS_Shape& s);
+// The parts of a compound with a mesh among them (what a block shows); empty for anything else.
+std::vector<TopoDS_Shape> mixed(const TopoDS_Shape& s);
 TopoDS_Shape faceShape(const Mesh& m, int face);                  // one face as a mesh of its own
 TopoDS_Shape edgeShape(const Mesh& m, const Topology& t, int edge);  // as a line
 

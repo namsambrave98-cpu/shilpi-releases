@@ -15,6 +15,7 @@
 #include <TopExp.hxx>
 #include <TopLoc_Location.hxx>
 #include <TopTools_IndexedMapOfShape.hxx>
+#include <TopoDS_Iterator.hxx>
 #include <TopoDS.hxx>
 #include <TopoDS_Face.hxx>
 
@@ -120,6 +121,23 @@ MeshPtr of(const TopoDS_Shape& s) {
     return Vec3{q.X(), q.Y(), q.Z()};
   };
   return std::make_shared<const Mesh>(mapped(*base, map, tr.IsNegative() != back));
+}
+
+std::vector<TopoDS_Shape> mixed(const TopoDS_Shape& s) {
+  std::vector<TopoDS_Shape> out;
+  if (s.IsNull() || s.ShapeType() != TopAbs_COMPOUND || isMesh(s)) return out;
+  bool any = false;
+  for (TopoDS_Iterator it(s); it.More(); it.Next()) {
+    any |= isMesh(it.Value());
+    if (auto in = mixed(it.Value()); !in.empty()) {
+      any = true;
+      out.insert(out.end(), in.begin(), in.end());
+    } else {
+      out.push_back(it.Value());
+    }
+  }
+  if (!any) out.clear();
+  return out;
 }
 
 std::shared_ptr<const Topology> topologyOf(const TopoDS_Shape& s) {
