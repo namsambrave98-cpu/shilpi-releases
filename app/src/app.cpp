@@ -224,6 +224,7 @@ bool App::commandWantsObjects() const {
 
 void App::startCommand(const std::string& given) {
   // Delete with parts of a mesh picked takes the faces there, not the whole object.
+  if (given == "Delete" && session_.status() != CommandSession::Status::Collecting && deleteSoftParts()) return;
   bool faces = given == "Delete" && doc_.selection().empty() && !subSel_.empty();
   if (faces) {
     std::vector<ObjectId> refs;
@@ -672,8 +673,8 @@ void App::propertiesPanel() {
   auto o = doc_.get(id);
   if (!o) return;
   const bool special = o->detail || o->block || o->annotation || hatching::isHatch(*o) || clip::isClippingPlane(*o);
-  ImGui::Text("#%llu  %s", (unsigned long long)id, o->detail ? "detail" : clip::isClippingPlane(*o) ? "clipping plane" : o->annotation ? annotation::kindName(o->annotation->kind).c_str() : hatching::isHatch(*o) ? "hatch" : geomKindName(o->kind()));
-  if (!special) ImGui::TextWrapped("%s", geom::describe(o->shape).c_str());
+  ImGui::Text("#%llu  %s", (unsigned long long)id, o->detail ? "detail" : clip::isClippingPlane(*o) ? "clipping plane" : o->annotation ? annotation::kindName(o->annotation->kind).c_str() : hatching::isHatch(*o) ? "hatch" : o->subd ? "SubD" : geomKindName(o->kind()));
+  if (!special) ImGui::TextWrapped("%s", o->subd ? subd::describe(o->subd->cage).c_str() : geom::describe(o->shape).c_str());
   if (!o->groups.empty()) {
     std::string g;
     for (auto it = o->groups.rbegin(); it != o->groups.rend(); ++it) g += (g.empty() ? "" : " > ") + *it;
@@ -1149,7 +1150,7 @@ void App::viewport(ViewPanel& v, int index) {
                 if (hit) doc_.select(hit.id);
               }
             } else if (hit && io.KeyCtrl && io.KeyShift) {
-              if (auto o = doc_.get(hit.id); o && o->kind() == GeomKind::Mesh)
+              if (auto o = doc_.get(hit.id); o && (o->kind() == GeomKind::Mesh || o->subd))
                 hit.vertex = refVertex(meshVertexAt(v, hit.id, mx, my, pw, ph, 5 * uiPx()));
               pickSubObject(hit);
             } else if (hit) {

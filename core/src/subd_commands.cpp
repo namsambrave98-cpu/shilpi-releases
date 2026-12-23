@@ -886,6 +886,83 @@ void registerSubDCommands(CommandRegistry& r) {
               c.resultMessage = count(size_t(n), "object") + " added to the selection";
             }});
   };
+  // Rows of edges and faces, given back as picked parts.
+  auto partsOf = [&](const std::string& name, const std::string& help, std::vector<InputSpec> in, std::vector<Opt> options, std::function<void(const Host&, const Answers&, std::set<int>& faces, std::set<int>& edges)> f) {
+    CommandDef d = flow({name, {}, help, "Select", Persona::Model, std::move(in), nullptr}, std::move(options));
+    d.modifiesDocument = false;
+    d.run = [f](CommandContext& c) {
+      const Answers a = c.a();
+      size_t count = 0;
+      for (auto& h : hosts(c.doc(), a.objects("a0"))) {
+        std::set<int> faces, edges;
+        f(h, a, faces, edges);
+        count += faces.size() + edges.size();
+        const auto o = c.doc().get(h.id);
+        if (h.mesh) {
+          for (int k : faces) c.parts.push_back(faceRef(h.id, k + 1));
+          const auto t = mesh::topologyOf(o->shape);
+          const Net n(h.cage);
+          for (size_t k = 0; k < t->edges.size(); ++k)
+            if (edges.count(n.edge(t->edges[k].a, t->edges[k].b))) c.parts.push_back(edgeRef(h.id, int(k) + 1));
+        } else {
+          for (size_t k = 0; k < o->subd->faceOf.size(); ++k)
+            if (faces.count(o->subd->faceOf[k])) c.parts.push_back(faceRef(h.id, int(k) + 1));
+          for (size_t k = 0; k < o->subd->edgeOf.size(); ++k)
+            if (edges.count(o->subd->edgeOf[k])) c.parts.push_back(edgeRef(h.id, int(k) + 1));
+        }
+      }
+      if (!count) throw GeometryError("there is nothing like that here");
+      c.resultMessage = std::to_string(count) + (count == 1 ? " part picked" : " parts picked");
+    };
+    add(r, std::move(d));
+  };
+  partsOf("SelEdgeLoop", "Pick the edges that go on from an edge, end to end", {edgesIn("Edges")}, {}, [](const Host& h, const Answers&, auto&, auto& edges) {
+    const Net n(h.cage);
+    for (int e : h.edges)
+      for (int k : subd::edgeLoop(h.cage, n, e)) edges.insert(k);
+  });
+  partsOf("SelEdgeRing", "Pick the edges that lie beside an edge, face after face", {edgesIn("Edges")}, {}, [](const Host& h, const Answers&, auto&, auto& edges) {
+    const Net n(h.cage);
+    for (int e : h.edges)
+      for (int k : subd::edgeRing(h.cage, n, e)) edges.insert(k);
+  });
+  partsOf("SelFaceLoop", "Pick the row of faces that an edge crosses", {edgesIn("Edges")}, {}, [](const Host& h, const Answers&, auto& faces, auto&) {
+    const Net n(h.cage);
+    for (int e : h.edges)
+      for (int k : subd::faceLoop(h.cage, n, e)) faces.insert(k);
+  });
+  partsOf("SelFacesToBoundary", "Pick the faces on one side of a row of edges", {edgesIn("Edges that go round the faces")}, {Opt::toggle("OtherSide", false)}, [](const Host& h, const Answers& a, auto& faces, auto&) {
+    const Net n(h.cage);
+    if (h.order.empty()) return;
+    // From a face beside the first edge, without going over the edges.
+    auto from = [&](int f) {
+      std::set<int> in{f};
+      std::vector<int> todo{f};
+      while (!todo.empty()) {
+        const int q = todo.back();
+        todo.pop_back();
+        for (int e : n.faceEdges[S(q)])
+          if (!h.edges.count(e))
+            for (int g : n.edgeFaces[S(e)])
+              if (in.insert(g).second) todo.push_back(g);
+      }
+      return in;
+    };
+    const auto& f = n.edgeFaces[S(h.order[0])];
+    const auto one = from(f[0]), two = f.size() > 1 ? from(f[1]) : std::set<int>{};
+    const bool small = two.empty() || one.size() <= two.size();
+    const auto& way = small != a.on("OtherSide") ? one : two;
+    faces.insert(way.begin(), way.end());
+  });
+  partsOf("SelSubDEdges", "Pick the sharp, smooth or open edges of SubD objects", {objs("SubD objects", isSubD)}, {Opt::list("Which", {"Sharp", "Smooth", "Open"}, "Sharp")}, [](const Host& h, const Answers& a, auto&, auto& edges) {
+    const Net n(h.cage);
+    for (size_t e = 0; e < n.edges.size(); ++e) {
+      const bool open = n.open(int(e)), sharp = h.cage.crease.count({n.edges[e][0], n.edges[e][1]}) > 0;
+      const std::string w = a.opt("Which");
+      if (w == "Open" ? open : w == "Sharp" ? sharp && !open : !sharp && !open) edges.insert(int(e));
+    }
+  });
+
   sel("SelSubD", "Select all SubD objects", isSubD);
   sel("SelOpenSubD", "Select SubD objects with openings", [](const Object& o) { return o.subd && !subd::closed(o.subd->cage); });
   sel("SelClosedSubD", "Select SubD objects without openings", [](const Object& o) { return o.subd && subd::closed(o.subd->cage); });

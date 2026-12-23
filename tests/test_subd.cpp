@@ -476,3 +476,44 @@ TEST_CASE("SubD objects go through a Rhino file with their cages") {
   }
   CHECK(geom::volume(d.get(d.objectIds()[0])->shape) + geom::volume(d.get(d.objectIds()[1])->shape) == doctest::Approx(1e6).epsilon(1e-5));
 }
+
+TEST_CASE("Rows of edges and faces of SubD objects are picked, and edges melt away") {
+  Checked b;
+  const auto x = b.make("SubDBox 0,0,0 100,100,0 100 XFaces=4 YFaces=4 ZFaces=4", true);
+  const auto o = b.doc.get(x);
+  const auto& c = o->subd->cage;
+  const subd::Net n(c);
+  // An edge in the middle of a side.
+  int at = -1;
+  for (std::size_t e = 0; e < n.edges.size() && at < 0; ++e) {
+    const Vec3 m = (c.v[std::size_t(n.edges[e][0])] + c.v[std::size_t(n.edges[e][1])]) * 0.5;
+    if (std::abs(m.x - 50) < 1e-6 && std::abs(m.z - 37.5) < 1e-6 && m.y < 0.001) at = int(e);
+  }
+  REQUIRE(at >= 0);
+  int k = 0;
+  for (std::size_t i = 0; i < o->subd->edgeOf.size(); ++i)
+    if (o->subd->edgeOf[i] == at) k = int(i) + 1;
+  REQUIRE(k > 0);
+  auto parts = [&](const std::string& cmd) {
+    CommandSession s(b.doc, [](const std::string&) {});
+    s.start(cmd);
+    s.feedObjects({edgeRef(x, k)});
+    s.finishWithDefaults();
+    return s.takeParts();
+  };
+  CHECK(parts("SelEdgeLoop").size() == subd::edgeLoop(c, n, at).size());
+  CHECK(parts("SelEdgeLoop").size() == 16);
+  CHECK(parts("SelEdgeRing").size() == 16);
+  const auto f = parts("SelFaceLoop");
+  CHECK(f.size() == 16);
+  CHECK(std::all_of(f.begin(), f.end(), [](ObjectId r) { return isFaceRef(r); }));
+  const SubD d = subd::dissolved(c, {at});
+  CHECK(d.f.size() == c.f.size() - 1);
+  CHECK(subd::trouble(d).empty());
+  CHECK(subd::closed(d));
+  const auto& ring = n.vertexEdges[std::size_t(n.edges[std::size_t(at)][0])];
+  const SubD p = subd::dissolved(c, {ring.begin(), ring.end()});
+  CHECK(p.f.size() == c.f.size() - 3);
+  CHECK(p.v.size() == c.v.size() - 1);
+  CHECK(geom::volume(subd::form(p)->shape) == doctest::Approx(geom::volume(o->shape)).epsilon(0.05));
+}

@@ -138,6 +138,50 @@ SubD withoutFaces(const SubD& s, const std::set<int>& faces) {
   return compact(std::move(r));
 }
 
+SubD dissolved(const SubD& s, const std::set<int>& edges) {
+  const Net n(s);
+  std::vector<int> group(s.f.size());
+  std::iota(group.begin(), group.end(), 0);
+  std::function<int(int)> root = [&](int i) { return group[S(i)] == i ? i : group[S(i)] = root(group[S(i)]); };
+  for (int e : edges)
+    for (size_t k = 1; k < n.edgeFaces[S(e)].size(); ++k) group[S(root(n.edgeFaces[S(e)][k]))] = root(n.edgeFaces[S(e)][0]);
+  std::map<int, std::vector<int>> by;
+  for (size_t i = 0; i < s.f.size(); ++i) by[root(int(i))].push_back(int(i));
+  SubD r = s;
+  r.f.clear();
+  for (auto& [k, fs] : by) {
+    if (fs.size() == 1) {
+      r.f.push_back(s.f[S(fs[0])]);
+      continue;
+    }
+    // Round the faces, without the sides they share.
+    std::map<int, int> next;
+    const std::set<int> in(fs.begin(), fs.end());
+    for (int f : fs)
+      for (size_t j = 0; j < s.f[S(f)].size(); ++j) {
+        const int e = n.faceEdges[S(f)][j];
+        int own = 0;
+        for (int q : n.edgeFaces[S(e)]) own += in.count(q) ? 1 : 0;
+        if (own > 1) continue;
+        if (!next.emplace(s.f[S(f)][j], s.f[S(f)][(j + 1) % s.f[S(f)].size()]).second) throw GeometryError("the faces there cannot become one");
+      }
+    std::vector<int> loop;
+    if (!next.empty())
+      for (int v = next.begin()->first; loop.size() <= next.size(); v = next[v]) {
+        if (!loop.empty() && v == loop[0]) break;
+        loop.push_back(v);
+      }
+    if (loop.size() < 3 || loop.size() != next.size()) throw GeometryError("the faces there cannot become one");
+    r.f.push_back(loop);
+  }
+  if (r.f.size() == s.f.size()) throw GeometryError("there is no face on the other side of that edge");
+  std::set<Key> sides;
+  for (auto& f : r.f)
+    for (size_t j = 0; j < f.size(); ++j) sides.insert(key(f[j], f[(j + 1) % f.size()]));
+  std::erase_if(r.crease, [&](auto& c) { return !sides.count(c); });
+  return compact(std::move(r));
+}
+
 SubD extruded(const SubD& s, const std::set<int>& faces, const std::set<int>& openEdges, const std::function<Vec3(int, const Vec3&)>& to, std::vector<int>* made) {
   const Net n(s);
   SubD r = s;

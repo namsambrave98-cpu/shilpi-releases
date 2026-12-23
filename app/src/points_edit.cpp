@@ -35,14 +35,17 @@ const App::CpCache* App::controlNet(ObjectId id) {
   if (!o) return nullptr;
   const void* key = o->shape.TShape().get();
   const bool corner = o->kind() == GeomKind::PolySurface || o->kind() == GeomKind::Solid;
-  const bool edit = editPoints_.count(id) != 0 || corner || o->cage.has_value();  // no lines between them
+  const bool edit = editPoints_.count(id) != 0 || corner || o->cage.has_value() || o->subd;  // no lines between them
   auto it = cpCache_.find(id);
   if (it != cpCache_.end() && it->second.tshape == key && it->second.edit == edit) return &it->second;
   CpCache c;
   c.tshape = key;
   c.edit = edit;
   try {
-    if (o->cage) {
+    if (o->subd) {
+      c.points = o->subd->cage.v;
+      c.links = subd::Net(o->subd->cage).edges;
+    } else if (o->cage) {
       c.points = cage::points(*o);
     } else if (corner) {
       c.points = corners::of(o->shape);
@@ -114,7 +117,7 @@ bool App::pointsCommand(const std::string& line) {
   if (l == "pointson") {
     int n = 0;
     for (auto id : doc_.selection())
-      if (auto o = doc_.get(id); o && (o->cage || srf::hasControlPoints(o->shape))) pointsOn_.insert(id), editPoints_.erase(id), ++n;
+      if (auto o = doc_.get(id); o && (o->cage || o->subd || srf::hasControlPoints(o->shape))) pointsOn_.insert(id), editPoints_.erase(id), ++n;
     if (n == 0) print("Select curves, surfaces or cages first, then PointsOn (F10). SolidPtOn shows the corners of solids and polysurfaces.");
     else print("Control points on for " + std::to_string(n) + " object" + (n == 1 ? "" : "s") +
                ". Click points to pick them (Shift adds), drag to move. PointsOff (F11) hides them.");
@@ -124,7 +127,7 @@ bool App::pointsCommand(const std::string& line) {
   if (l == "solidpton") {
     int n = 0;
     for (auto id : doc_.selection())
-      if (auto o = doc_.get(id); o && (o->kind() == GeomKind::PolySurface || o->kind() == GeomKind::Solid)) pointsOn_.insert(id), editPoints_.erase(id), ++n;
+      if (auto o = doc_.get(id); o && !o->subd && (o->kind() == GeomKind::PolySurface || o->kind() == GeomKind::Solid)) pointsOn_.insert(id), editPoints_.erase(id), ++n;
     print(n ? "Corners on for " + std::to_string(n) + (n == 1 ? " object" : " objects") + ". Drag a corner and the faces around it follow." : "Select solids or polysurfaces first, then SolidPtOn");
     if (n) doc_.clearSelection();
     return true;
@@ -205,6 +208,14 @@ bool App::pickedPointsCommand(const std::string& l) {
       print("Edit points are only for moving. PointsOn shows the control points.");
       return true;
     }
+  if (const auto o = doc_.get(cpSel_.begin()->first); o && o->subd) {
+    if (cmd != "delete") return print("The points of a SubD have no weights and no surface directions of their own; drag them or use the gumball"), true;
+    if (!doc_.selection().empty()) return false;
+    subSel_.clear();
+    for (auto& [id, i] : cpSel_) subSel_.push_back(vertexRef(id, i + 1));
+    cpSel_.clear();
+    return deleteSoftParts();
+  }
   if (cmd != "delete") {
     // The model's own command, with the object and the picked points already given.
     const ObjectId id = cpSel_.begin()->first;
@@ -394,10 +405,10 @@ void App::pointsUpdate(ViewPanel& v, int index, ImVec2 p0, float scale, std::uin
   if (cpDrag_.view != index && cpDrag_.active) return;
   if (!cpDrag_.active) cpHover_ = false;
   if (pointsOn_.empty() || session_.status() == CommandSession::Status::Collecting) return;
+  if (gumball_.active >= 0 || (gumball_.hover > Gumball::None && gumball_.hover != Gumball::Free && hovered)) return;
 
   ImGuiIO& io = ImGui::GetIO();
   ImVec2 m = io.MousePos;
-  double mx = (m.x - p0.x) * scale, my = (m.y - p0.y) * scale;
 
   if (!cpDrag_.active && hovered) {
     // The control point under the cursor, if any.
@@ -483,6 +494,12 @@ bool App::pickPointsIn(const ViewPanel& v, double x0, double y0, double x1, doub
 
 // Move the picked control points by a vector, as one undo step.
 void App::moveControlPointsBy(const Vec3& delta, bool say) {
+  if (std::any_of(cpSel_.begin(), cpSel_.end(), [&](auto& p) { auto o = doc_.get(p.first); return o && o->subd; })) {
+    gp_Trsf t;
+    t.SetTranslation(gp_Vec(delta.x, delta.y, delta.z));
+    changeParts("Move control points", [&](const Vec3& p) { return p + delta; }, t);
+    return;
+  }
   try {
     editPicked("Move control points", [&](const Object& o, const std::vector<int>& picked) {
       const TopoDS_Shape& s = o.shape;
@@ -537,6 +554,7 @@ void App::pointsDraw(const ViewPanel& v, int index, ImDrawList* dl, ImVec2 p0, f
       ImVec2 qa, qb;
       if (proj(pts[a], qa) && proj(pts[b], qb)) dl->AddLine(qa, qb, line, 1.0f);
     };
+    for (auto& e : net->links) seg(e[0], e[1]);
     if (net->edit) {  // these lie on the curve: nothing to connect
     } else if (net->uCount == 0) {
       for (int i = 0; i + 1 < int(pts.size()); ++i) seg(i, i + 1);

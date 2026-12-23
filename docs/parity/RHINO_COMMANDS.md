@@ -4,15 +4,15 @@ Build order for matching Rhino. Names come from McNeel's public Rhino 8 command 
 
 Status: **has** means Akriti has a command of that name (or a Rhino alias). **partial** means a related Akriti command covers part of it. **lacks** means nothing yet. **not applicable** means the command only makes sense inside Rhino itself (its licence, plug-ins, account or website); the note says why, and these are not built. The last column says how the Akriti command was checked: by hand with the mouse in the running app, run in the app from its command line, by an automated test, or not yet tried. A "has" is not a claim that every Rhino option is there.
 
-Totals: 1075 Rhino commands listed. has 923, partial 0, lacks 129, not applicable 23.
+Totals: 1075 Rhino commands listed. has 968, partial 0, lacks 84, not applicable 23.
 
 | Group | has | partial | lacks | not applicable |
 |---|---|---|---|---|
 | P1 surfaces | 97 | 0 | 0 | 0 |
 | P2 modelling | 86 | 0 | 0 | 0 |
 | everyday work | 349 | 0 | 20 | 0 |
-| meshes | 106 | 0 | 3 | 0 |
-| SubD | 3 | 0 | 52 | 0 |
+| meshes | 107 | 0 | 2 | 0 |
+| SubD | 47 | 0 | 8 | 0 |
 | rendering | 73 | 0 | 6 | 0 |
 | display and interface | 154 | 0 | 13 | 0 |
 | file and settings | 55 | 0 | 24 | 0 |
@@ -242,13 +242,13 @@ Totals: 1075 Rhino commands listed. has 923, partial 0, lacks 129, not applicabl
 | Audit | P3 later | file and settings | has | automated test |  |
 | Audit3dmFile | P3 later | file and settings | has | not yet tried |  |
 | AutoAlignCPlane | P3 later | everyday work | has | run in the app |  |
-| AutomaticSubDFromMesh | P3 later | SubD | lacks |  |  |
+| AutomaticSubDFromMesh | P3 later | SubD | has | automated test |  |
 | Autosave | P3 later | file and settings | has | run in the app |  |
 | BackgroundBitmap | P3 later | display and interface | lacks |  |  |
 | Bake | P3 later | rendering | lacks |  |  |
 | BakeMapping | P3 later | rendering | lacks |  |  |
 | BatchRenderNamedViews | P3 later | rendering | has | run in the app |  |
-| Bevel | P3 later | SubD | lacks |  |  |
+| Bevel | P3 later | SubD | has | automated test |  |
 | Blend | P3 later | everyday work | has | run in the app | as BlendCrv |
 | Block | P3 later | everyday work | has | automated test |  |
 | BlockEdit | P3 later | everyday work | has | automated test |  |
@@ -257,7 +257,7 @@ Totals: 1075 Rhino commands listed. has 923, partial 0, lacks 129, not applicabl
 | Boss | P3 later | everyday work | has | automated test |  |
 | Bounce | P3 later | everyday work | has | automated test |  |
 | BoxEdit | P3 later | everyday work | has | automated test |  |
-| Bridge | P3 later | SubD | lacks |  |  |
+| Bridge | P3 later | SubD | has | automated test |  |
 | BringForward | P3 later | everyday work | has | automated test |  |
 | BringToFront | P3 later | everyday work | has | automated test |  |
 | BringViewportToTop | P3 later | display and interface | has | run in the app |  |
@@ -320,7 +320,7 @@ Totals: 1075 Rhino commands listed. has 923, partial 0, lacks 129, not applicabl
 | CopyToClipboard | P3 later | everyday work | has | run in the app |  |
 | CopyToLayer | P3 later | everyday work | has | run in the app |  |
 | CopyViewportToDetail | P3 later | everyday work | has | run in the app |  |
-| Crease | P3 later | SubD | lacks |  |  |
+| Crease | P3 later | SubD | has | automated test |  |
 | CreaseSplitting | P3 later | SubD | lacks |  |  |
 | CreateRegions | P3 later | everyday work | has | automated test |  |
 | CreateUniqueBlock | P3 later | everyday work | has | not yet tried |  |
@@ -343,7 +343,7 @@ Totals: 1075 Rhino commands listed. has 923, partial 0, lacks 129, not applicabl
 | CutVolume | P3 later | everyday work | has | automated test |  |
 | DecimalPoint | P3 later | display and interface | lacks |  |  |
 | Delete | P3 later | everyday work | has | run in the app |  |
-| DeleteFaces | P3 later | SubD | lacks |  |  |
+| DeleteFaces | P3 later | SubD | has | automated test |  |
 | DeleteMeshNgons | P3 later | meshes | has | not yet tried |  |
 | DeleteSubCrv | P3 later | everyday work | has | run in the app |  |
 | Detail | P3 later | everyday work | has | not yet tried |  |
@@ -372,7 +372,7 @@ Totals: 1075 Rhino commands listed. has 923, partial 0, lacks 129, not applicabl
 | DisplayCommandPrompt | P3 later | display and interface | has | run in the app |  |
 | DisplayProperties | P3 later | display and interface | has | run in the app |  |
 | Distribute | P3 later | everyday work | has | automated test |  |
-| DivideAlongCreases | P3 later | SubD | lacks |  |  |
+| DivideAlongCreases | P3 later | SubD | has | not yet tried |  |
 | DocumentProperties | P3 later | file and settings | has | run in the app |  |
 | DocumentPropertiesPage | P3 later | file and settings | has | run in the app |  |
 | DocumentText | P3 later | file and settings | has | run in the app |  |
@@ -442,10 +442,10 @@ Totals: 1075 Rhino commands listed. has 923, partial 0, lacks 129, not applicabl
 | ExtractUVMesh | P3 later | meshes | has | not yet tried |  |
 | ExtractWireframe | P3 later | display and interface | has | automated test |  |
 | ExtrudeMesh | P3 later | meshes | has | not yet tried |  |
-| ExtrudeSubD | P3 later | SubD | lacks |  |  |
+| ExtrudeSubD | P3 later | SubD | has | automated test |  |
 | Fair | P3 later | everyday work | has | run in the app | missing: relaxes control points; no curvature graph shown |
 | FileExplorer | P3 later | file and settings | has | run in the app |  |
-| Fill | P3 later | SubD | lacks |  |  |
+| Fill | P3 later | SubD | has | automated test |  |
 | FilletCorners | P3 later | everyday work | has | automated test |  |
 | FillMeshHole | P3 later | meshes | has | not yet tried |  |
 | FillMeshHoles | P3 later | meshes | has | automated test |  |
@@ -504,12 +504,12 @@ Totals: 1075 Rhino commands listed. has 923, partial 0, lacks 129, not applicabl
 | InfinitePlane | P3 later | everyday work | has | automated test |  |
 | Insert | P3 later | file and settings | has | automated test |  |
 | InsertControlPoint | P3 later | everyday work | has | automated test |  |
-| InsertEdge | P3 later | SubD | lacks |  |  |
+| InsertEdge | P3 later | SubD | has | automated test |  |
 | InsertEditPoint | P3 later | everyday work | has | not yet tried |  |
 | InsertKink | P3 later | everyday work | has | automated test |  |
 | InsertLineIntoCrv | P3 later | everyday work | has | automated test |  |
-| InsertPoint | P3 later | SubD | lacks |  |  |
-| Inset | P3 later | SubD | lacks |  |  |
+| InsertPoint | P3 later | SubD | has | automated test |  |
+| Inset | P3 later | SubD | has | automated test |  |
 | IntersectSelf | P3 later | everyday work | has | automated test |  |
 | Invert | P3 later | everyday work | has | run in the app |  |
 | InvertPt | P3 later | everyday work | has | run in the app |  |
@@ -542,7 +542,7 @@ Totals: 1075 Rhino commands listed. has 923, partial 0, lacks 129, not applicabl
 | Macros | P3 later | file and settings | has | run in the app |  |
 | Maelstrom | P3 later | everyday work | has | automated test |  |
 | MakeHole | P3 later | everyday work | has | run in the app |  |
-| MakeSubDFriendly | P3 later | SubD | lacks |  |  |
+| MakeSubDFriendly | P3 later | SubD | has | automated test |  |
 | MakeUniform | P3 later | everyday work | has | run in the app | missing: drops weights on rational curves |
 | MakeUniformUV | P3 later | everyday work | has | not yet tried |  |
 | MappingWidget | P3 later | rendering | has | tested in app by hand |  |
@@ -602,7 +602,7 @@ Totals: 1075 Rhino commands listed. has 923, partial 0, lacks 129, not applicabl
 | MoveUVN | P3 later | everyday work | has | automated test |  |
 | MPlane | P3 later | everyday work | has | run in the app |  |
 | MultiPause | P3 later | display and interface | has | run in the app |  |
-| MultiPipe | P3 later | SubD | lacks |  |  |
+| MultiPipe | P3 later | SubD | has | automated test |  |
 | NamedCPlane | P3 later | everyday work | has | run in the app |  |
 | NamedPosition | P3 later | display and interface | has | automated test |  |
 | NamedSelections | P3 later | display and interface | has | run in the app |  |
@@ -624,7 +624,7 @@ Totals: 1075 Rhino commands listed. has 923, partial 0, lacks 129, not applicabl
 | OffsetMesh | P3 later | meshes | has | not yet tried |  |
 | OffsetMultiple | P3 later | everyday work | has | run in the app |  |
 | OffsetNormal | P3 later | everyday work | has | not yet tried |  |
-| OffsetSubD | P3 later | SubD | lacks |  |  |
+| OffsetSubD | P3 later | SubD | has | automated test |  |
 | OneLayerOff | P3 later | everyday work | has | run in the app |  |
 | OneLayerOn | P3 later | everyday work | has | run in the app |  |
 | OneView | P3 later | display and interface | has | run in the app |  |
@@ -642,7 +642,7 @@ Totals: 1075 Rhino commands listed. has 923, partial 0, lacks 129, not applicabl
 | OrthoSnapToCPlaneZ | P3 later | display and interface | has | run in the app |  |
 | Osnap | P3 later | display and interface | has | run in the app |  |
 | PackageManager | P3 later | not applicable | not applicable |  | McNeel's online plug-in store for Rhino |
-| PackSubDFaces | P3 later | SubD | lacks |  |  |
+| PackSubDFaces | P3 later | SubD | has | automated test | as PackTextures |
 | PackTextures | P3 later | rendering | has | automated test |  |
 | Pan | P3 later | display and interface | has | run in the app |  |
 | Parabola3Pt | P3 later | everyday work | has | automated test |  |
@@ -691,7 +691,7 @@ Totals: 1075 Rhino commands listed. has 923, partial 0, lacks 129, not applicabl
 | PushPull | P3 later | everyday work | has | automated test |  |
 | PushViewportToBack | P3 later | display and interface | has | run in the app |  |
 | QuadrangulateMesh | P3 later | meshes | has | not yet tried |  |
-| QuadRemesh | P3 later | meshes | lacks |  |  |
+| QuadRemesh | P3 later | meshes | has | automated test |  |
 | Radiate | P3 later | everyday work | lacks |  |  |
 | RadiateFind | P3 later | everyday work | lacks |  |  |
 | Radius | P3 later | everyday work | has | run in the app | missing: reports only; no dimension placed |
@@ -709,7 +709,7 @@ Totals: 1075 Rhino commands listed. has 923, partial 0, lacks 129, not applicabl
 | ReduceMesh | P3 later | meshes | has | not yet tried |  |
 | ReducePointCloud | P3 later | meshes | has | not yet tried |  |
 | ReducePolyline | P3 later | everyday work | has | run in the app |  |
-| Reflect | P3 later | SubD | lacks |  |  |
+| Reflect | P3 later | SubD | has | automated test |  |
 | RefreshAllTextures | P3 later | rendering | has | automated test |  |
 | RefreshShade | P3 later | display and interface | has | run in the app |  |
 | ReleaseFromCage | P3 later | everyday work | has | automated test |  |
@@ -717,13 +717,13 @@ Totals: 1075 Rhino commands listed. has 923, partial 0, lacks 129, not applicabl
 | RememberCopyOptions | P3 later | everyday work | has | not yet tried |  |
 | RemoveAllNakedMicroEdges | P3 later | everyday work | has | not yet tried |  |
 | RemoveControlPoint | P3 later | everyday work | has | automated test |  |
-| RemoveCrease | P3 later | SubD | lacks |  |  |
+| RemoveCrease | P3 later | SubD | has | automated test |  |
 | RemoveFromGroup | P3 later | everyday work | has | run in the app |  |
 | RemoveGuide | P3 later | everyday work | has | automated test |  |
 | RemoveMappingChannel | P3 later | rendering | has | automated test |  |
 | RemoveMultiKnot | P3 later | everyday work | has | automated test |  |
 | RemovePerFaceColors | P3 later | meshes | has | not yet tried |  |
-| RemoveSymmetry | P3 later | SubD | lacks |  |  |
+| RemoveSymmetry | P3 later | SubD | has | automated test |  |
 | Render | P3 later | rendering | has | run in the app |  |
 | RenderArctic | P3 later | rendering | has | run in the app |  |
 | RenderAssignMaterialToLayer | P3 later | rendering | has | tested in app by hand |  |
@@ -741,7 +741,7 @@ Totals: 1075 Rhino commands listed. has 923, partial 0, lacks 129, not applicabl
 | RenderReportImageFiles | P3 later | rendering | has | automated test |  |
 | RenderReportMissingImageFiles | P3 later | rendering | has | automated test |  |
 | RenderWindow | P3 later | rendering | has | run in the app |  |
-| RepairSubD | P3 later | SubD | lacks |  |  |
+| RepairSubD | P3 later | SubD | has | automated test |  |
 | Repeat | P3 later | display and interface | has | run in the app |  |
 | ReplaceBlock | P3 later | everyday work | has | not yet tried |  |
 | Rescue3dmFile | P3 later | file and settings | lacks |  |  |
@@ -797,7 +797,7 @@ Totals: 1075 Rhino commands listed. has 923, partial 0, lacks 129, not applicabl
 | SelClosedMesh | P3 later | meshes | has | not yet tried |  |
 | SelClosedPolysrf | P3 later | everyday work | has | run in the app |  |
 | SelClosedSrf | P3 later | everyday work | has | run in the app |  |
-| SelClosedSubD | P3 later | SubD | lacks |  |  |
+| SelClosedSubD | P3 later | SubD | has | not yet tried |  |
 | SelColor | P3 later | everyday work | has | run in the app |  |
 | SelConnected | P3 later | everyday work | has | run in the app |  |
 | SelConnectedMeshFaces | P3 later | meshes | has | not yet tried |  |
@@ -865,7 +865,7 @@ Totals: 1075 Rhino commands listed. has 923, partial 0, lacks 129, not applicabl
 | SelOpenMesh | P3 later | meshes | has | not yet tried |  |
 | SelOpenPolysrf | P3 later | everyday work | has | run in the app |  |
 | SelOpenSrf | P3 later | everyday work | has | run in the app |  |
-| SelOpenSubD | P3 later | SubD | lacks |  |  |
+| SelOpenSubD | P3 later | SubD | has | automated test |  |
 | SelParents | P3 later | everyday work | has | run in the app |  |
 | SelPicture | P3 later | everyday work | has | automated test |  |
 | SelPlanarCrv | P3 later | everyday work | has | run in the app |  |
@@ -881,9 +881,9 @@ Totals: 1075 Rhino commands listed. has 923, partial 0, lacks 129, not applicabl
 | SelShortCrv | P3 later | everyday work | has | run in the app |  |
 | SelSmall | P3 later | everyday work | has | run in the app |  |
 | SelSrf | P3 later | everyday work | has | run in the app |  |
-| SelSubD | P3 later | SubD | lacks |  |  |
+| SelSubD | P3 later | SubD | has | automated test |  |
 | SelSubDEdges | P3 later | SubD | lacks |  |  |
-| SelSubDFriendlyCrv | P3 later | SubD | lacks |  |  |
+| SelSubDFriendlyCrv | P3 later | SubD | has | automated test |  |
 | SelText | P3 later | everyday work | has | run in the app |  |
 | SelTrimmedSrf | P3 later | everyday work | has | run in the app |  |
 | SelU | P3 later | everyday work | has | run in the app |  |
@@ -957,7 +957,7 @@ Totals: 1075 Rhino commands listed. has 923, partial 0, lacks 129, not applicabl
 | SimplifyCrv | P3 later | everyday work | has | run in the app |  |
 | Sketch | P3 later | everyday work | has | run in the app |  |
 | Slab | P3 later | everyday work | has | run in the app |  |
-| Slide | P3 later | SubD | lacks |  |  |
+| Slide | P3 later | SubD | has | automated test |  |
 | SmartTrack | P3 later | display and interface | has | run in the app |  |
 | Smooth | P3 later | everyday work | has | automated test |  |
 | Snap | P3 later | display and interface | has | run in the app |  |
@@ -987,27 +987,27 @@ Totals: 1075 Rhino commands listed. has 923, partial 0, lacks 129, not applicabl
 | SrfSeam | P3 later | everyday work | has | automated test |  |
 | STEPTree | P3 later | file and settings | lacks |  |  |
 | StepUnitsAndTolerance | P3 later | file and settings | lacks |  |  |
-| Stitch | P3 later | SubD | lacks |  |  |
+| Stitch | P3 later | SubD | has | automated test |  |
 | Stretch | P3 later | everyday work | has | automated test |  |
 | SubCrv | P3 later | everyday work | has | run in the app |  |
-| SubDBox | P3 later | SubD | lacks |  |  |
-| SubDCone | P3 later | SubD | lacks |  |  |
-| SubDCrease | P3 later | SubD | lacks |  |  |
-| SubDCylinder | P3 later | SubD | lacks |  |  |
-| SubDDisplayToggle | P3 later | SubD | lacks |  |  |
-| SubDEllipsoid | P3 later | SubD | lacks |  |  |
-| SubDExpandEdges | P3 later | SubD | lacks |  |  |
+| SubDBox | P3 later | SubD | has | automated test |  |
+| SubDCone | P3 later | SubD | has | automated test |  |
+| SubDCrease | P3 later | SubD | has | automated test |  |
+| SubDCylinder | P3 later | SubD | has | automated test |  |
+| SubDDisplayToggle | P3 later | SubD | has | automated test |  |
+| SubDEllipsoid | P3 later | SubD | has | automated test |  |
+| SubDExpandEdges | P3 later | SubD | has | automated test |  |
 | SubDFaceEdgeVertexToggle | P3 later | SubD | lacks |  |  |
-| SubDivide | P3 later | SubD | lacks |  |  |
-| SubDLoft | P3 later | SubD | lacks |  |  |
-| SubDPlane | P3 later | SubD | lacks |  |  |
-| SubDSphere | P3 later | SubD | lacks |  |  |
-| SubDSpinEdge | P3 later | SubD | lacks |  |  |
-| SubDSweep1 | P3 later | SubD | lacks |  |  |
-| SubDSweep2 | P3 later | SubD | lacks |  |  |
-| SubDTorus | P3 later | SubD | lacks |  |  |
-| SubDTruncatedCone | P3 later | SubD | lacks |  |  |
-| SubDUnfriend | P3 later | SubD | lacks |  |  |
+| SubDivide | P3 later | SubD | has | automated test |  |
+| SubDLoft | P3 later | SubD | has | automated test |  |
+| SubDPlane | P3 later | SubD | has | automated test |  |
+| SubDSphere | P3 later | SubD | has | automated test |  |
+| SubDSpinEdge | P3 later | SubD | has | automated test |  |
+| SubDSweep1 | P3 later | SubD | has | automated test |  |
+| SubDSweep2 | P3 later | SubD | has | automated test |  |
+| SubDTorus | P3 later | SubD | has | automated test |  |
+| SubDTruncatedCone | P3 later | SubD | has | automated test |  |
+| SubDUnfriend | P3 later | SubD | has | automated test |  |
 | Sun | P3 later | rendering | has | automated test |  |
 | SwapMeshEdge | P3 later | meshes | has | not yet tried |  |
 | SwapView | P3 later | display and interface | lacks |  |  |
@@ -1024,11 +1024,11 @@ Totals: 1075 Rhino commands listed. has 923, partial 0, lacks 129, not applicabl
 | ToggleLeftSidebar | P3 later | display and interface | has | run in the app |  |
 | ToggleRenderMesh | P3 later | meshes | has | run in the app |  |
 | ToggleRightSidebar | P3 later | display and interface | has | run in the app |  |
-| ToNURBS | P3 later | SubD | lacks |  |  |
+| ToNURBS | P3 later | SubD | has | automated test |  |
 | Toolbar | P3 later | display and interface | has | run in the app |  |
 | ToolbarLock | P3 later | display and interface | lacks |  |  |
 | ToolbarReset | P3 later | display and interface | lacks |  |  |
-| ToSubD | P3 later | SubD | lacks |  |  |
+| ToSubD | P3 later | SubD | has | automated test |  |
 | TriangulateMesh | P3 later | meshes | has | not yet tried |  |
 | TriangulateNonPlanarQuads | P3 later | meshes | has | not yet tried |  |
 | TriangulateRenderMeshes | P3 later | meshes | has | run in the app |  |

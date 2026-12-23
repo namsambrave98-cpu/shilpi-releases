@@ -157,6 +157,8 @@ const std::vector<AppCommand>& App::appCommands() {
   static const std::vector<AppCommand> list = {
       {"Materials", "Materials panel: make, edit and assign materials", "", {}, ""},
       {"MaterialLibrary", "Akriti's own materials", "", {}, ""},
+      {"SnapToSubDObject", "Object snaps on SubD objects on or off", "", {}, ""},
+      {"SubDFaceEdgeVertexToggle", "Ctrl+Shift+click picks faces, edges, points or all of them", "", {}, ""},
       {"MappingWidget", "Handles to move, turn and size the texture mapping of the selection", "", {}, ""},
       {"MappingWidgetOff", "Hide the texture mapping handles", "", {}, ""},
       {"UVEditor", "Move, turn and size the pieces of unwrapped textures", "", {}, ""},

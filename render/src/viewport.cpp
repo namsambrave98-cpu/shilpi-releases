@@ -1,3 +1,4 @@
+#include <akriti/subd.hpp>
 #include <akriti/blocks.hpp>
 #include <akriti/render/viewport.hpp>
 
@@ -287,6 +288,27 @@ std::uint64_t SceneCache::triangleCount() const {
   return n;
 }
 
+namespace {
+// A face of a SubD with more than four sides is made of several patches; the lines between them are not its edges.
+void withoutSpokes(DisplayMesh& m, const SubDForm& f) {
+  std::size_t n = 0;
+  for (std::size_t s = 0; s < m.segmentEdge.size(); ++s) {
+    const std::size_t e = m.segmentEdge[s] - 1;
+    if (e < f.edgeOf.size() && f.edgeOf[e] < 0) continue;
+    m.segmentEdge[n] = m.segmentEdge[s];
+    std::copy_n(m.edgePoints.begin() + std::ptrdiff_t(6 * s), 6, m.edgePoints.begin() + std::ptrdiff_t(6 * n));
+    ++n;
+  }
+  m.segmentEdge.resize(n), m.edgePoints.resize(6 * n);
+  auto thin = [](std::vector<Vec3>& v, const std::vector<int>& of) {
+    if (v.size() != of.size()) return;
+    std::size_t i = 0;
+    std::erase_if(v, [&](const Vec3&) { return of[i++] < 0; });
+  };
+  thin(m.vertices, f.vertexOf), thin(m.edgeMidpoints, f.edgeOf);
+}
+}  // namespace
+
 void SceneCache::sync(const Document& doc) {
   auto t0 = std::chrono::steady_clock::now();
   const auto& objs = doc.state().objects;
@@ -322,7 +344,9 @@ void SceneCache::sync(const Document& doc) {
       e.mesh = std::make_shared<DisplayMesh>(together(all));
       continue;
     }
-    upload(e, std::make_shared<DisplayMesh>(tessellate(o->shape)), o->kind() == GeomKind::Curve);
+    auto t = std::make_shared<DisplayMesh>(tessellate(o->shape));
+    if (o->subd) withoutSpokes(*t, *o->subd);
+    upload(e, t, o->kind() == GeomKind::Curve);
     if (o->annotation) e.pointCount = 0;  // text has points at its corners; they are not point objects
   }
   lastSyncMs_ = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();

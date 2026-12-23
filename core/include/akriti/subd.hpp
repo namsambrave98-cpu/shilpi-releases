@@ -90,6 +90,7 @@ SubD joined(const std::vector<const SubD*>& parts, double tol, bool creaseSeams)
 SubD moved(SubD s, const std::set<int>& points, const std::function<Vec3(const Vec3&)>& f);
 std::set<int> pointsOf(const SubD& s, const Net& n, const std::set<int>& faces, const std::set<int>& edges, const std::set<int>& points);
 SubD withoutFaces(const SubD& s, const std::set<int>& faces);
+SubD dissolved(const SubD& s, const std::set<int>& edges);                         // edges go, the faces beside them become one
 SubD extruded(const SubD& s, const std::set<int>& faces, const std::set<int>& openEdges, const std::function<Vec3(int, const Vec3&)>& to, std::vector<int>* made = nullptr);
 SubD inset(const SubD& s, const std::set<int>& faces, double distance, bool each);
 SubD beveled(const SubD& s, const std::set<int>& edges, double distance, int segments, bool keepMiddle);

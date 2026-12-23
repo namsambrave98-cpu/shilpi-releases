@@ -108,6 +108,12 @@ const std::vector<ToolTab>& modelTabs() {
         {"FillMeshHole", "FillMeshHoles"}, {"MatchMeshEdge"}, {"UnifyMeshNormals", "Flip"}, {"Weld", "WeldEdge"}, {"Unweld", "UnweldEdge"}, {"|"}, {"ReduceMesh"},
         {"TriangulateMesh", "QuadrangulateMesh"}, {"SwapMeshEdge"}, {"SplitMeshEdge"}, {"CollapseMeshEdge", "CollapseMeshFace"}, {"ExtractMeshFaces", "DeleteMeshFaces"},
         {"ExtractConnectedMeshFaces"}, {"MeshOutline"}, {"PolygonCount"}}},
+      {"SubD Tools",
+       {{"SubDBox"}, {"SubDSphere", "SubDEllipsoid"}, {"SubDCylinder"}, {"SubDCone", "SubDTruncatedCone"}, {"SubDTorus"}, {"SubDPlane"}, {"|"},
+        {"SubDLoft"}, {"SubDSweep1", "SubDSweep2"}, {"MultiPipe"}, {"ToSubD", "ToNURBS"}, {"QuadRemesh"}, {"|"},
+        {"ExtrudeSubD"}, {"Inset"}, {"Bevel"}, {"InsertEdge", "SubDExpandEdges"}, {"InsertPoint"}, {"SubDivide"}, {"Slide"}, {"Bridge"}, {"Fill"}, {"Stitch"}, {"DeleteFaces"}, {"|"},
+        {"Crease", "RemoveCrease"}, {"SubDDisplayToggle"}, {"Reflect", "RemoveSymmetry"}, {"OffsetSubD"}, {"RepairSubD"}, {"|"},
+        {"SelEdgeLoop", "SelEdgeRing"}, {"SelFaceLoop", "SelFacesToBoundary"}, {"SelSubD"}, {"SubDFaceEdgeVertexToggle"}, {"PointsOn", "PointsOff"}}},
       {"Render Tools",
        {{"Render", "RenderPreview"}, {"RenderWindow", "RenderInWindow"}, {"RenderArctic"}, {"SetDisplayMode Rendered", "SetDisplayMode Shaded"}, {"|"},
         {"PointLight"}, {"Spotlight", "EditLightByLooking"}, {"LinearLight"}, {"RectangularLight"}, {"DirectionalLight"}, {"Lights", "SelLight"}, {"Sun"}, {"Environments"}, {"GroundPlane"}, {"RenderSettings"}, {"PlayAnimation", "RecordAnimation"}, {"|"}, {"Materials", "Libraries"}, {"AssignMaterial", "MaterialByLayer"},
@@ -175,6 +181,9 @@ const std::vector<SideTool>& sideTools() {
        {{"BooleanUnion"}, {"BooleanDifference"}, {"BooleanIntersection"}, {"BooleanSplit"}, {"Boolean2Objects"},
         {"CreateSolid"}, {"FilletEdge"}, {"BlendEdge"}, {"ChamferEdge"}, {"Shell"}, {"Cap"}, {"ExtractSrf"}, {"MoveFace"},
         {"RoundHole"}, {"MakeHole"}, {"PlaceHole"}, {"ArrayHole"}}},
+      {{"SubDBox"},
+       {{"SubDBox"}, {"SubDSphere"}, {"SubDCylinder"}, {"SubDCone"}, {"SubDTorus"}, {"SubDPlane"}, {"SubDLoft"}, {"MultiPipe"}, {"ToSubD"}, {"QuadRemesh"},
+        {"ExtrudeSubD"}, {"Inset"}, {"Bevel"}, {"InsertEdge"}, {"SubDivide"}, {"Bridge"}, {"Fill"}, {"Crease"}, {"RemoveCrease"}, {"SubDDisplayToggle"}, {"ToNURBS"}}},
       {{"Mesh"},
        {{"Mesh"}, {"MeshBox"}, {"MeshSphere"}, {"MeshCylinder"}, {"MeshCone"}, {"MeshTorus"}, {"MeshPlane"}, {"3DFace"}, {"MeshPolyline"}, {"PlanarMesh"},
         {"MeshPatch"}, {"MeshRepair"}, {"ReduceMesh"}, {"MeshBooleanUnion"}, {"MeshBooleanDifference"}, {"MeshSplit"}, {"Weld"}, {"Unweld"}, {"MeshToNURB"}}},
@@ -424,6 +433,17 @@ void App::menuBar() {
           "Solid edit tools>", "Round hole=RoundHole", "Make hole=MakeHole", "Place hole=PlaceHole",
           "Revolved hole=RevolvedHole", "Move hole=MoveHole", "Copy hole=CopyHole", "Rotate hole=RotateHole",
           "Mirror hole=MirrorHole", "Array hole=ArrayHole", "Array hole polar=ArrayHolePolar", "Delete holes=UntrimHoles", "-", "Merge two coplanar faces=MergeCoplanarFace", "Merge all coplanar faces=MergeAllCoplanarFaces", "<"});
+    ImGui::EndMenu();
+  }
+  if (ImGui::BeginMenu("SubD")) {
+    list({"SubD primitives>", "Box=SubDBox", "Sphere=SubDSphere", "Ellipsoid=SubDEllipsoid", "Cylinder=SubDCylinder", "Cone=SubDCone", "Truncated cone=SubDTruncatedCone", "Torus=SubDTorus", "Plane=SubDPlane", "<",
+          "Loft=SubDLoft", "Sweep 1 rail=SubDSweep1", "Sweep 2 rails=SubDSweep2", "Multipipe=MultiPipe", "-", "Convert to SubD=ToSubD", "Convert to NURBS=ToNURBS", "Quad remesh=QuadRemesh", "SubD from mesh=AutomaticSubDFromMesh", "-",
+          "Faces>", "Extrude=ExtrudeSubD", "Inset", "Subdivide=SubDivide", "Bridge", "Fill", "Insert point=InsertPoint", "Delete faces=DeleteFaces", "<",
+          "Edges>", "Crease", "Remove crease=RemoveCrease", "Crease on or off=SubDCrease", "-", "Bevel", "Insert edge=InsertEdge", "Expand edges=SubDExpandEdges", "Slide", "Spin edge=SubDSpinEdge", "Stitch", "<",
+          "Whole object>", "Offset=OffsetSubD", "Symmetry=Reflect", "Remove symmetry=RemoveSymmetry", "Repair=RepairSubD", "Divide along creases=DivideAlongCreases", "Smooth or flat display=SubDDisplayToggle", "<",
+          "Curves for SubD>", "Make friendly=MakeSubDFriendly", "Undo friendly=SubDUnfriend", "Select friendly=SelSubDFriendlyCrv", "<", "-",
+          "Select>", "Edge loop=SelEdgeLoop", "Edge ring=SelEdgeRing", "Face loop=SelFaceLoop", "Faces to boundary=SelFacesToBoundary", "Sharp, smooth or open edges=SelSubDEdges", "-", "All SubD=SelSubD", "Open SubD=SelOpenSubD", "Closed SubD=SelClosedSubD", "-", "Faces, edges, points or all=SubDFaceEdgeVertexToggle", "<",
+          "Snap to SubD=SnapToSubDObject"});
     ImGui::EndMenu();
   }
   if (ImGui::BeginMenu("Mesh")) {
