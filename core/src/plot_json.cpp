@@ -246,6 +246,7 @@ void writeObject(json& j, const Object& o) {
   if (o.plot.printWidth) p["printWidth"] = *o.plot.printWidth;
   if (o.plot.sectionByPlane) p["sectionByPlane"] = true;
   if (o.plot.section) p["section"] = section(*o.plot.section);
+  if (!o.plot.display.empty()) p["display"] = o.plot.display;
   if (o.plot.drawOrder) p["drawOrder"] = o.plot.drawOrder;
   j["plot"] = p;
 }
@@ -274,6 +275,7 @@ void readObject(const json& j, Object& o) {
   if (p.contains("printWidth")) o.plot.printWidth = p["printWidth"].get<double>();
   o.plot.sectionByPlane = p.value("sectionByPlane", false);
   if (p.contains("section")) o.plot.section = section(p["section"]);
+  o.plot.display = p.value("display", "");
   o.plot.drawOrder = p.value("drawOrder", 0);
 }
 

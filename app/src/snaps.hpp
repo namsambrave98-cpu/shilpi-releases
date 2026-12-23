@@ -31,6 +31,7 @@ struct SnapSettings {
   bool planar = false;  // stay level with the last point
   bool osnap = true;    // the Osnap button: all object snaps on or off (remembered between sessions)
   bool hideBehind = true;  // in shaded views, ignore snap points hidden behind surfaces
+  bool locked = true;      // locked objects are snapped to
   double gridStep = 1.0;
   double radiusPx = 12;
   std::optional<Vec3> level; // Planar: Project goes to the level through this point instead

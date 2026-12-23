@@ -41,6 +41,7 @@ add_library(akriti_core
   src/block_commands.cpp
   src/curve_chain.cpp
   src/curve_commands.cpp
+  src/document_commands.cpp
   src/object_commands.cpp
   src/solid_edit_commands.cpp
   src/selection_commands.cpp

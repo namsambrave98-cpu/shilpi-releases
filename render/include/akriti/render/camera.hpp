@@ -29,6 +29,7 @@ struct Camera {
   double yawDeg = -60;      // perspective orbit angles
   double pitchDeg = 30;
   double fovYDeg = 35;
+  static inline double extentsBorder = 1.1;  // Zoom Extents: times the model's size
   double orthoHeight = 500; // mm of model visible top to bottom in parallel views
   double sceneRadius = 1000;
   double rollDeg = 0;       // the picture turned about the line of sight (RotateView in a detail)

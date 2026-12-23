@@ -111,7 +111,7 @@ void registerModellingCommands(CommandRegistry& r) {
   add(r, {"ArcBlend", {}, "Two arcs that join the nearest ends of two curves, tangent to both", "Curves", Persona::All,
           {curveIn("First curve (near the end to join)"), curveIn("Second curve")},
           [](CommandContext& c) { c.addResult(freshShape(mdl::arcBlend(c.shapes(0)[0], c.shapes(1)[0]), "arcblend")); }});
-  add(r, {"BlendCrv", {}, "Curve that joins the nearest ends of two curves smoothly", "Curves", Persona::All,
+  add(r, {"BlendCrv", {"Blend"}, "Curve that joins the nearest ends of two curves smoothly", "Curves", Persona::All,
           {curveIn("First curve (near the end to join)"), curveIn("Second curve"),
            choice("Continuity", {"Curvature", "Tangency"}, "Curvature"), num("Bulge", "1")},
           [](CommandContext& c) {

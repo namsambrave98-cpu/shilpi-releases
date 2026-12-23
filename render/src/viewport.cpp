@@ -757,6 +757,7 @@ void ViewportRenderer::writeObjectUniforms(const Document& doc, const Camera& ca
     for (std::size_t i = 0; i < 8 && i < lt->dashes.size(); ++i) u.dash[i] = float(lt->dashes[i]), u.line[3] += float(lt->dashes[i]);
   };
   ghost_.clear();
+  looks_.clear();
   draws_.clear();
   cache_.materials().setWait(opt.waitForTextures);
   std::vector<std::uint8_t> data;
@@ -797,8 +798,12 @@ void ViewportRenderer::writeObjectUniforms(const Document& doc, const Camera& ca
     if (locked && !sel && !opt.printDisplay)
       face = Color{std::uint8_t((face.r + 2 * 160) / 3), std::uint8_t((face.g + 2 * 160) / 3), std::uint8_t((face.b + 2 * 160) / 3)};
     if (hiddenLine && !ghost) face = paper;
-    setColor(u.color, face, (opt.xray || ghost) ? 0.35f : 1.0f);
-    if (opt.rendered && !curveLike) {
+    // An object's own display mode wins over the view's.
+    const std::string& own = o->plot.display;
+    const Look mine = curveLike || pick || hiddenLine || ghost || own.empty() ? Look::View : own == "Wireframe" ? Look::None : own == "Ghosted" ? Look::Clear : own == "Shaded" ? Look::Plain : Look::Real;
+    looks_.push_back(mine);
+    setColor(u.color, face, (opt.xray || ghost || mine == Look::Clear) ? 0.35f : 1.0f);
+    if (!curveLike && (mine == Look::Real || (opt.rendered && mine == Look::View))) {
       if (sel) setColor(u.color2, opt.selection, 0.18f), face = c;
       setColor(u.color, face, ghost ? 0.35f : 1.0f);
       u.mat[1] = 0.5f;
@@ -1010,10 +1015,12 @@ void ViewportRenderer::drawScene(WGPURenderPassEncoder pass, const std::vector<O
     std::uint32_t off = std::uint32_t(slot * kObjStride);
     wgpuRenderPassEncoderSetBindGroup(pass, 1, objectGroup_, 1, &off);
   };
-  auto drawFaces = [&](bool ghostPass) {
+  auto lookAt = [&](std::size_t i) { return pick || i >= looks_.size() ? Look::View : looks_[i]; };
+  auto drawFaces = [&](bool ghostPass, std::optional<Look> only = {}) {
     for (std::size_t i = 0; i < order.size(); ++i) {
       const auto& e = entries.at(order[i]);
       if (!e.indexCount) continue;
+      if (only ? lookAt(i) != *only : lookAt(i) != Look::View) continue;
       // Hidden objects shown for picking are drawn see-through, after everything else.
       if (!pick && (i < ghost_.size() && ghost_[i]) != ghostPass) continue;
       bindObject(i);
@@ -1050,6 +1057,17 @@ void ViewportRenderer::drawScene(WGPURenderPassEncoder pass, const std::vector<O
       wgpuRenderPassEncoderSetPipeline(pass, meshXrayPipe_);
       drawFaces(true);
     }
+  }
+  // Objects with a display mode of their own, whatever the view's is.
+  if (!pick) {
+    auto have = [&](Look l) { return std::find(looks_.begin(), looks_.end(), l) != looks_.end(); };
+    const bool rend = opt.rendered && !opt.xray;
+    if (have(Look::Plain)) wgpuRenderPassEncoderSetPipeline(pass, meshPipe_), drawFaces(false, Look::Plain);
+    if (have(Look::Real) && !rend) {
+      wgpuRenderPassEncoderSetPipeline(pass, meshRenderPipe_), drawMaterials(false);
+      wgpuRenderPassEncoderSetPipeline(pass, meshGlassPipe_), drawMaterials(true);
+    }
+    if (have(Look::Clear)) wgpuRenderPassEncoderSetPipeline(pass, meshXrayPipe_), drawFaces(false, Look::Clear);
   }
   // Cut faces of clipping planes.
   if (!capSlots_.empty()) {

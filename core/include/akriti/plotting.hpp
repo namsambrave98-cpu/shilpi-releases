@@ -91,6 +91,7 @@ struct PlotAttributes {
   std::optional<double> printWidth;             // empty = by layer
   bool sectionByPlane = false;                  // use the clipping plane's own style
   std::optional<SectionStyle> section;          // empty = by layer (unless by plane)
+  std::string display;                          // shown this way in every view: Wireframe, Shaded, Ghosted, Rendered; empty = as the view
   int drawOrder = 0;                            // flat things: higher is drawn over lower
   bool operator==(const PlotAttributes&) const = default;
 };

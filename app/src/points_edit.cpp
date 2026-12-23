@@ -115,6 +115,7 @@ bool App::pointsCommand(const std::string& line) {
     return true;
   }
   if (l == "pointsoff") {
+    hiddenPoints_.clear();
     pointsOn_.clear();
     editPoints_.clear();
     cpSel_.clear();
@@ -390,7 +391,7 @@ void App::pointsUpdate(ViewPanel& v, int index, ImVec2 p0, float scale, std::uin
       if (!net) continue;
       for (int i = 0; i < int(net->points.size()); ++i) {
         double sx, sy;
-        if (!v.cam.project(net->points[i], pw, ph, sx, sy)) continue;
+        if (hiddenPoints_.count({id, i}) || !v.cam.project(net->points[i], pw, ph, sx, sy)) continue;
         double d = std::hypot(p0.x + sx / scale - m.x, p0.y + sy / scale - m.y);
         if (d < bd) bd = d, best = {id, i}, bestP = net->points[i];
       }
@@ -498,7 +499,7 @@ void App::pointsDraw(const ViewPanel& v, int index, ImDrawList* dl, ImVec2 p0, f
     }
     for (int i = 0; i < int(pts.size()); ++i) {
       ImVec2 q;
-      if (!proj(pts[i], q)) continue;
+      if (hiddenPoints_.count({id, i}) || !proj(pts[i], q)) continue;
       bool sel = cpSel_.count({id, i}) != 0;
       float r = (sel ? 4.0f : 3.0f) * uiPx();
       dl->AddRectFilled({q.x - r, q.y - r}, {q.x + r, q.y + r}, sel ? IM_COL32(255, 220, 40, 255) : IM_COL32(250, 250, 250, 255));

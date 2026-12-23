@@ -70,7 +70,7 @@ const std::vector<ToolTab>& modelTabs() {
       {"Select",
        {{"SelAll", "SelNone"}, {"Invert"}, {"SelLast"}, {"SelPrev"}, {"|"}, {"SelPt"}, {"SelCrv"}, {"SelOpenCrv"},
         {"SelClosedCrv"}, {"SelSrf"}, {"SelPolysrf"}, {"SelText"}, {"SelDim"}, {"|"}, {"SelLayer"}, {"SelColor"}, {"SelName"},
-        {"SelGroup"}, {"SelDup"}, {"SelBoundary"}, {"SelChain"}, {"|"}, {"SelectionFilterToggle"}}},
+        {"SelGroup"}, {"SelDup"}, {"SelBoundary"}, {"SelChain"}, {"|"}, {"Lasso"}, {"SelCircular"}, {"SelFence"}, {"SelBrush", "SelBrushPoints"}, {"NamedSelections"}, {"|"}, {"SelectionFilterToggle"}}},
       {"Viewport Layout",
        {{"4View"}, {"MaxViewport"}, {"NextViewport", "PrevViewport"}, {"LockViewport"}, {"SynchronizeViews"},
         {"CopyCPlaneToAll"}, {"NamedView"}, {"|"}, {"Layout", "Layouts"}, {"Detail"}, {"DetailScale"}, {"DetailLock", "DetailUnlock"},
@@ -99,7 +99,7 @@ const std::vector<ToolTab>& modelTabs() {
       {"Solid Tools",
        {{"BooleanUnion"}, {"BooleanDifference"}, {"BooleanIntersection"}, {"BooleanSplit"}, {"Boolean2Objects"},
         {"CreateSolid"}, {"|"}, {"FilletEdge"}, {"BlendEdge"}, {"ChamferEdge"}, {"Shell"}, {"Cap"}, {"ExtractSrf"},
-        {"MoveFace"}, {"SplitByPlane"}, {"|"}, {"RoundHole"}, {"MakeHole"}, {"PlaceHole"}, {"RevolvedHole"}, {"MoveHole"},
+        {"MoveFace", "PushPull"}, {"Boss", "Rib"}, {"MergeCoplanarFace", "MergeAllCoplanarFaces"}, {"WireCut"}, {"SplitByPlane"}, {"|"}, {"RoundHole"}, {"MakeHole"}, {"PlaceHole"}, {"RevolvedHole"}, {"MoveHole"},
         {"CopyHole"}, {"RotateHole"}, {"MirrorHole"}, {"ArrayHole"}, {"ArrayHolePolar"}, {"UntrimHoles"}}},
       {"Mesh Tools",
        {{"Mesh", "MeshToNURB"}, {"MeshBox"}, {"MeshSphere", "MeshEllipsoid"}, {"MeshCylinder"}, {"MeshCone", "MeshTruncatedCone"}, {"MeshTorus"}, {"MeshPlane", "3DFace"},
@@ -319,10 +319,10 @@ void App::menuBar() {
     }
   };
   if (ImGui::BeginMenu("File")) {
-    list({"New", "Open", "-", "Save", "Save as...=SaveAs", "-", "Import...=Import"});
+    list({"New", "Open", "-", "Save", "Save as...=SaveAs", "Save the next number=IncrementalSave", "Save a copy...=SaveACopy", "Save as template=SaveAsTemplate", "Revert", "Notes", "-", "Import...=Import"});
     if (ImGui::MenuItem("Export selected...", nullptr, false, !doc_.selection().empty())) exportDialog(true);
     if (ImGui::MenuItem("Export all...")) exportDialog(false);
-    list({"Export IFC=ExportIFC", "Export PDF=ExportPDF", "-"});
+    list({"Export IFC=ExportIFC", "Export PDF=ExportPDF", "-", "Document properties=DocumentProperties", "-"});
     if (ImGui::MenuItem("Print...", "Ctrl+P")) layoutsUi_->command("Print");
     ImGui::Separator();
     menuCommand("Exit", "Exit");
@@ -342,14 +342,14 @@ void App::menuBar() {
           "Last created=SelLast", "-", "Points=SelPt", "Curves=SelCrv", "Open curves=SelOpenCrv", "Closed curves=SelClosedCrv",
           "Surfaces=SelSrf", "Polysurfaces=SelPolysrf", "Text=SelText", "Dimensions=SelDim", "Duplicates=SelDup", "-",
           "By layer=SelLayer", "By colour=SelColor", "By material=SelMaterialName", "By name=SelName", "By group=SelGroup", "Chain of curves=SelChain",
-          "Boundary=SelBoundary", "<", "Control points>", "Control points on=PointsOn", "Edit points on=EditPtOn", "Control points off=PointsOff", "-",
+          "Boundary=SelBoundary", "By linetype=SelLinetype", "With history=SelObjectsWithHistory", "-", "Lasso", "Circle=SelCircular", "Fence=SelFence", "Brush=SelBrush", "Inside a pipe=SelVolumePipe", "-", "Saved selections=NamedSelections", "<", "Control points>", "Control points on=PointsOn", "Edit points on=EditPtOn", "Control points off=PointsOff", "-",
           "InsertKnot", "RemoveKnot", "RemoveMultiKnot", "InsertKink", "InsertControlPoint",
           "RemoveControlPoint", "InsertEditPoint", "Edit weight=Weight", "MoveUVN", "Move seam=CrvSeam", "Move surface seam=SrfSeam", "<", "Visibility>", "Hide",
           "Show", "ShowSelected", "HideSwap", "-", "Lock", "Unlock", "UnlockSelected", "LockSwap", "-", "Isolate", "Unisolate",
           "<", "Groups>", "Group", "Ungroup", "UngroupAll", "AddToGroup", "RemoveFromGroup", "SetGroupName", "<", "Blocks>", "Make block=Block", "Insert", "Block manager=BlockManager", "-", "Edit in place=BlockEdit", "ReplaceBlock", "AddObjectsToBlock", "CreateUniqueBlock",
           "Reset scale=BlockResetScale", "ExplodeBlock", "UpdateLinkedBlocks", "-", "Select blocks=SelBlockInstance", "Select by name=SelBlockInstanceNamed", "Select mirrored=SelMirroredBlocks", "-", "Purge", "<", "Layers>",
-          "Layers window=Layer", "Layer states=LayerStateManager", "OneLayerOn", "OneLayerOff", "MatchLayer", "Change object layer=ChangeLayer", "CopyToLayer", "<",
-          "-", "Join", "Explode", "Trim", "Split", "Rebuild", "ChangeDegree", "-", "Match properties=MatchProperties",
+          "Layers window=Layer", "Layer states=LayerStateManager", "OneLayerOn", "OneLayerOff", "LayerBook", "MatchLayer", "Change object layer=ChangeLayer", "CopyToLayer", "<",
+          "-", "Join", "Explode", "Trim", "Split", "Rebuild", "ChangeDegree", "-", "Draw order>", "Bring to front=BringToFront", "Bring forward=BringForward", "Send backward=SendBackward", "Send to back=SendToBack", "Clear draw order=ClearDrawOrder", "<", "Undo selected only=UndoSelected", "Match properties=MatchProperties",
           "Object properties=Properties"});
     ImGui::EndMenu();
   }
@@ -362,7 +362,7 @@ void App::menuBar() {
           "Origin=CPlaneOrigin", "Elevation=CPlaneElevation", "To object=CPlaneObject", "3 points=CPlane3Pt",
           "From view=CPlane View", "Same in all views=CopyCPlaneToAll", "<", "Viewport layout>", "4 viewports=4View",
           "Maximise or restore=MaxViewport", "Next=NextViewport", "Lock this view=LockViewport",
-          "Line up parallel views=SynchronizeViews", "<", "Capture to file=ViewCaptureToFile", "-"});
+          "Line up parallel views=SynchronizeViews", "<", "Clipping>", "ClippingPlane", "Look at a section=ViewClippingSections", "Extract sections=ExtractClippingSections", "Extract slices=ExtractClippingSlices", "Section drawings=ClippingDrawings", "Update section drawings=UpdateClippingDrawings", "<", "Object display mode=SetObjectDisplayMode", "Picture", "Capture to file=ViewCaptureToFile", "Capture to clipboard=ViewCaptureToClipboard", "-"});
     auto& o = views_[activeView_].opt;
     auto mode = [&](const char* label, const char* cmd, bool on) { menuCommand(label, cmd, on); };
     mode("Wireframe", "SetDisplayMode Wireframe", !o.shaded && !o.rendered);
@@ -383,7 +383,7 @@ void App::menuBar() {
   if (ImGui::BeginMenu("Curve")) {
     list({"Point object>", "Single point=Point", "Multiple points=Points", "Point grid=PointGrid",
           "Closest point=ClosestPt", "Divide curve=Divide", "<", "Line>", "Single line=Line", "Line segments=Lines",
-          "Through points=LineThroughPt", "<", "Polyline", "Free-form>", "Control points=Curve", "Interpolate points=InterpCrv",
+          "Through points=LineThroughPt", "<", "Polyline", "Free-form>", "Sketch", "Control points=Curve", "Interpolate points=InterpCrv",
           "On surface=InterpCrvOnSrf", "Through points=CurveThroughPt", "Helix", "Spiral", "Conic", "Parabola", "Hyperbola",
           "Catenary", "Handle curve=HandleCurve", "Shortest path on surface=ShortPath", "<", "Circle", "Arc", "Ellipse", "Rectangle", "Polygon", "-", "Extend curve=Extend",
           "Fillet curves=Fillet", "Fillet corners=FilletCorners", "Chamfer curves=Chamfer", "Connect", "Offset>", "Offset curve=Offset", "Offset several=OffsetMultiple",
@@ -402,11 +402,11 @@ void App::menuBar() {
           "Extrude curve>", "Straight=ExtrudeCrv", "Along curve=ExtrudeCrvAlongCrv", "To point=ExtrudeCrvToPoint",
           "Tapered=ExtrudeCrvTapered", "Ribbon", "Normal to surface=Fin", "<", "Loft", "Sweep 1 rail=Sweep1",
           "Sweep 2 rails=Sweep2", "Curve network=NetworkSrf", "Revolve", "Rail revolve=RailRevolve", "Patch", "Drape",
-          "Heightfield", "Developable loft=DevLoft", "-", "Extend surface=ExtendSrf", "Fillet surfaces=FilletSrf",
-          "Chamfer surfaces=ChamferSrf", "Offset surface=OffsetSrf", "Blend surface=BlendSrf", "Match=MatchSrf",
+          "Heightfield", "Developable loft=DevLoft", "Cut plane=CutPlane", "-", "Extend surface=ExtendSrf", "Fillet surfaces=FilletSrf",
+          "Chamfer surfaces=ChamferSrf", "Variable fillet, chamfer, blend>", "Fillet=VariableFilletSrf", "Chamfer=VariableChamferSrf", "Blend=VariableBlendSrf", "Offset=VariableOffsetSrf", "<", "Tween surfaces=TweenSurfaces", "Offset surface=OffsetSrf", "Blend surface=BlendSrf", "Match=MatchSrf",
           "Merge=MergeSrf", "Connect=ConnectSrf", "-", "Unroll developable=UnrollSrf", "Squish", "Smash", "-",
           "Surface edit tools>", "Rebuild", "Rebuild U and V=RebuildUV", "Refit to tolerance=FitSrf",
-          "Change degree=ChangeDegree", "Untrim", "Untrim all=UntrimAll", "Shrink trimmed=ShrinkTrimmedSrf",
+          "Change degree=ChangeDegree", "Untrim", "Untrim all=UntrimAll", "Untrim border=UntrimBorder", "Shrink trimmed=ShrinkTrimmedSrf", "Convert to single spans=ConvertToSingleSpans", "Soft edit=SoftEditSrf",
           "Split edge=SplitEdge", "Merge edge=MergeEdge", "Join 2 naked edges=JoinEdge", "Unjoin edge=UnjoinEdge", "Rebuild edges=RebuildEdges",
           "Make periodic=MakePeriodic", "Make non-periodic=MakeNonPeriodic", "Reparameterize", "Flip", "<"});
     ImGui::EndMenu();
@@ -419,10 +419,10 @@ void App::menuBar() {
           "Tapered=ExtrudeSrfTapered", "<", "-", "Union=BooleanUnion", "Difference=BooleanDifference",
           "Intersection=BooleanIntersection", "Boolean split=BooleanSplit", "Boolean two objects=Boolean2Objects",
           "Create solid=CreateSolid", "-", "Fillet edge>", "Fillet edge=FilletEdge", "Blend edge=BlendEdge",
-          "Chamfer edge=ChamferEdge", "<", "Cap planar holes=Cap", "Shell", "Extract surface=ExtractSrf", "Move face=MoveFace",
+          "Chamfer edge=ChamferEdge", "<", "Cap planar holes=Cap", "Shell", "Extract surface=ExtractSrf", "Move face=MoveFace", "Push and pull=PushPull", "Boss", "Rib", "Wire cut=WireCut",
           "Solid edit tools>", "Round hole=RoundHole", "Make hole=MakeHole", "Place hole=PlaceHole",
           "Revolved hole=RevolvedHole", "Move hole=MoveHole", "Copy hole=CopyHole", "Rotate hole=RotateHole",
-          "Mirror hole=MirrorHole", "Array hole=ArrayHole", "Array hole polar=ArrayHolePolar", "Delete holes=UntrimHoles", "<"});
+          "Mirror hole=MirrorHole", "Array hole=ArrayHole", "Array hole polar=ArrayHolePolar", "Delete holes=UntrimHoles", "-", "Merge two coplanar faces=MergeCoplanarFace", "Merge all coplanar faces=MergeAllCoplanarFaces", "<"});
     ImGui::EndMenu();
   }
   if (ImGui::BeginMenu("Mesh")) {
@@ -479,9 +479,10 @@ void App::menuBar() {
     }
     if (ImGui::MenuItem("Record history", nullptr, history::recording()))
       runCommandLine(history::recording() ? "History No Yes" : "History Yes Yes");
-    list({"Update history now=HistoryUpdate", "-", "Command history=CommandHistory", "Keyboard shortcuts=KeyboardShortcuts",
+    list({"Update history now=HistoryUpdate", "-", "Command history=CommandHistory", "Keyboard shortcuts=KeyboardShortcuts", "Macros", "Calculator=Calc",
           "Gumball alignment=GumballAlignment", "Grid snap spacing=SetSnap", "Ortho angle=OrthoAngle", "Nudge step=NudgeStep"});
     ImGui::Separator();
+    menuCommand("Options", "Options");
     if (ImGui::BeginMenu("All commands")) {
       std::map<std::string, std::vector<const CommandDef*>> groups;
       for (auto* c : CommandRegistry::instance().all()) groups[c->group].push_back(c);
@@ -504,8 +505,8 @@ void App::menuBar() {
           "Curvature colours off=CurvatureAnalysisOff", "Draft angle=DraftAngleAnalysis", "Draft angle off=DraftAngleAnalysisOff",
           "Zebra", "Zebra off=ZebraOff", "Environment map=EMap", "Environment map off=EMapOff", "<", "Mass properties>", "Area",
           "Area centroid=AreaCentroid", "Area moments=AreaMoments", "Volume", "Volume centroid=VolumeCentroid",
-          "Volume moments=VolumeMoments", "<", "Edge tools>", "Show naked edges=ShowEdges", "Hide naked edges=ShowEdgesOff",
-          "Zoom to naked edges=ZoomNaked", "Edge continuity=EdgeContinuity", "<", "Direction=Dir", "Diagnostics>", "Check",
+          "Volume moments=VolumeMoments", "Hydrostatics", "Volume shared with a box=CutVolume", "<", "Clash", "Edge tools>", "Show naked edges=ShowEdges", "Hide naked edges=ShowEdgesOff",
+          "Zoom to naked edges=ZoomNaked", "Edge continuity=EdgeContinuity", "<", "Direction=Dir", "Diagnostics>", "Check every object=Audit", "Check",
           "Select bad objects=SelBadObjects", "Extract bad surface=ExtractBadSrf", "List", "What", "<"});
     ImGui::EndMenu();
   }
@@ -619,6 +620,17 @@ void App::toolButton(const char* left, const char* right, float size) {
 
 float App::toolbarHeight() const { return ImGui::GetFrameHeight() + 34 * uiPx() + 6 * uiPx(); }
 float App::sideBarWidth() const { return 2 * 32 * uiPx() + 10 * uiPx(); }
+
+bool App::showToolbarTab(const std::string& name) {
+  const auto& tabs = persona_ == Persona::Bim ? bimTabs() : modelTabs();
+  auto low = [](std::string s) {
+    for (auto& c : s) c = char(std::tolower((unsigned char)c));
+    return s;
+  };
+  for (std::size_t i = 0; i < tabs.size(); ++i)
+    if (low(tabs[i].name).rfind(low(name), 0) == 0) return toolTab_ = int(i), true;
+  return false;
+}
 
 void App::toolbars(const ImVec2& pos, const ImVec2& size) {
   const auto& tabs = persona_ == Persona::Bim ? bimTabs() : modelTabs();

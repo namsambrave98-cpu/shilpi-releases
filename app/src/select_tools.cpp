@@ -201,6 +201,8 @@ void App::loadPrefs() {
   b("snap.grid", snaps_.grid);
   b("snap.ortho", snaps_.ortho);
   b("snap.planar", snaps_.planar);
+  b("snap.locked", snapLocked_);
+  b("ui.viewtabs", viewTabs_);
   b("view.crosshair", crosshair_);
   auto n = [&](const char* k, double& v) {
     if (auto it = s.find(k); it != s.end())
@@ -212,8 +214,17 @@ void App::loadPrefs() {
   n("nudge.step", nudgeStep_[0]);
   n("nudge.ctrl", nudgeStep_[1]);
   n("nudge.shift", nudgeStep_[2]);
-  for (auto& [k, v] : s)
+  if (auto it = s.find("file.autosave"); it != s.end()) autosaveMinutes_ = std::max(0.0, std::atof(it->second.c_str()));
+  for (auto& [k, v] : s) {
     if (k.rfind("key.", 0) == 0) keyOverrides_[k.substr(4)] = v;
+    if (k.rfind("macro.", 0) == 0) {   // one line in the file: \\n between its lines
+      std::string t;
+      for (std::size_t i = 0; i < v.size(); ++i)
+        if (v[i] == '\\' && i + 1 < v.size()) t += v[++i] == 'n' ? '\n' : v[i];
+        else t += v[i];
+      macros_[k.substr(6)] = t;
+    }
+  }
   b("filter.on", selFilter_.on);
   b("filter.points", selFilter_.points);
   b("filter.curves", selFilter_.curves);
@@ -231,6 +242,7 @@ void App::loadPrefs() {
   b("ui.world", worldCoords_);
   n("ui.commandRows", cmdRows_);
   n("ui.panelWidth", rightWidth_);
+  n("view.border", render::Camera::extentsBorder);
   b("view.printdisplay", printDisplay_);
   b("view.linetypes", linetypeDisplay_);
   if (auto it = s.find("view.printthickness"); it != s.end() && std::atof(it->second.c_str()) > 0) printThickness_ = float(std::atof(it->second.c_str()));
@@ -257,6 +269,8 @@ void App::savePrefs() const {
   b("snap.grid", snaps_.grid);
   b("snap.ortho", snaps_.ortho);
   b("snap.planar", snaps_.planar);
+  b("snap.locked", snapLocked_);
+  b("ui.viewtabs", viewTabs_);
   b("view.crosshair", crosshair_);
   auto n = [&](const char* k, double v) {
     char buf[40];
@@ -270,6 +284,12 @@ void App::savePrefs() const {
   n("nudge.ctrl", nudgeStep_[1]);
   n("nudge.shift", nudgeStep_[2]);
   for (auto& [k, v] : keyOverrides_) s["key." + k] = v;
+  n("file.autosave", autosaveMinutes_);
+  for (auto& [k, v] : macros_) {
+    std::string t;
+    for (char c : v) t += c == '\n' ? std::string("\\n") : c == '\\' ? std::string("\\\\") : c == '\r' ? std::string() : std::string(1, c);
+    s["macro." + k] = t;
+  }
   b("filter.on", selFilter_.on);
   b("filter.points", selFilter_.points);
   b("filter.curves", selFilter_.curves);
@@ -287,6 +307,7 @@ void App::savePrefs() const {
   b("ui.world", worldCoords_);
   n("ui.commandRows", cmdRows_);
   n("ui.panelWidth", rightWidth_);
+  n("view.border", render::Camera::extentsBorder);
   b("view.printdisplay", printDisplay_);
   b("view.linetypes", linetypeDisplay_);
   s["view.printthickness"] = std::to_string(printThickness_);

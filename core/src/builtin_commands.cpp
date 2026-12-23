@@ -811,7 +811,7 @@ void registerBuiltinCommands(CommandRegistry& r) {
                         (TopExp_Explorer(o.shape, TopAbs_FACE).More() ? ", v " + fmt(v0) + " to " + fmt(v1) : ""));
               }
             }});
-    add(r, {"ApplyCrv", {}, "Wrap curves drawn on the XY plane onto a surface, reading x and y as its (u, v)", "Surfaces",
+    add(r, {"ApplyCrv", {"ApplyCurves"}, "Wrap curves drawn on the XY plane onto a surface, reading x and y as its (u, v)", "Surfaces",
             Persona::All, {crv("Curves to apply"), srfIn("Surface", false)},
             [fresh](CommandContext& c) {
               auto s = c.shapes(1)[0];
@@ -1374,6 +1374,7 @@ void registerBuiltinCommands(CommandRegistry& r) {
   registerMake2DCommands(r);
   registerBlockCommands(r);
   registerCurveCommands(r);
+  registerDocumentCommands(r);
   registerObjectCommands(r);
   registerSolidEditCommands(r);
 }

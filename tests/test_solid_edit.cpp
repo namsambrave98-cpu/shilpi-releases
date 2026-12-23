@@ -242,3 +242,44 @@ TEST_CASE("Moving one piece of a curve, and drawings of sections") {
   run(c, "UpdateClippingDrawings", &said);
   CHECK(said == "1 drawing drawn again");
 }
+
+TEST_CASE("Document text, base point, display modes and pictures") {
+  Document d;
+  std::string said;
+  run(d, "SetDocumentUserText Client Asha"), run(d, "GetDocumentUserText Client", &said);
+  CHECK(said == "1 value");
+  run(d, "Box 0,0,0 10,10,0 10");
+  run(d, "SetObjectDisplayMode #1 enter Wireframe");
+  CHECK(d.get(1)->plot.display == "Wireframe");
+  run(d, "Audit", &said);
+  CHECK(said == "Checked 1 object: no faults");
+  run(d, "ModelBasepoint 10,0,0");
+  const auto dir = std::filesystem::temp_directory_path();
+  const std::string part = (dir / "akriti-basepoint.akr").string();
+  io::saveAkr(d, part);
+  Document e;
+  io::loadAkr(e, part);
+  CHECK(e.get(1)->plot.display == "Wireframe");
+  Document h;
+  const auto put = run(h, "Insert \"" + part + "\" 100,0,0");
+  REQUIRE(put.size() == 1);
+  CHECK(geom::boundingBox(h.get(put[0])->shape).max.x == doctest::Approx(100));
+  run(d, "ClearAllObjectDisplayModes");
+  CHECK(d.get(1)->plot.display.empty());
+  run(d, "ExtractWireframe #1 enter", &said);
+  CHECK(said == "12 curves");
+
+  // A picture of 2 by 1 pixels.
+  const std::string pic = (dir / "akriti two.bmp").string();
+  {
+    const unsigned char bmp[] = {'B', 'M', 62, 0, 0, 0, 0, 0, 0, 0, 54, 0, 0, 0, 40, 0, 0, 0, 2, 0, 0, 0, 1, 0, 0, 0, 1, 0, 24, 0, 0, 0, 0, 0, 8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 255, 255, 0, 0, 0, 0};
+    std::ofstream(pic, std::ios::binary).write(reinterpret_cast<const char*>(bmp), sizeof bmp);
+  }
+  Document q;
+  const auto p = run(q, "Picture \"" + pic + "\" 0,0 200");
+  REQUIRE(p.size() == 1);
+  CHECK(geom::area(q.get(p[0])->shape) == doctest::Approx(200 * 100));
+  CHECK_FALSE(q.get(p[0])->material.empty());
+  run(q, "SelPicture", &said);
+  CHECK(said == "1 picture selected");
+}

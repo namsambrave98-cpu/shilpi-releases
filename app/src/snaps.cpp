@@ -147,7 +147,7 @@ SnapResult snap(const Document& doc, const render::SceneCache& cache, const rend
                                   s.quadrant || s.knot || s.vertex);
   for (auto& [id, e] : cache.entries()) {
     auto o = doc.get(id);
-    if (!o || !doc.isVisible(*o) || !e.mesh || (s.skip && s.skip->count(id))) continue;
+    if (!o || !doc.isVisible(*o) || !e.mesh || (s.skip && s.skip->count(id)) || (!s.locked && doc.isLocked(*o))) continue;
     const auto& m = *e.mesh;
     // Skip objects whose box is far from the cursor on screen.
     if (m.box.valid()) {

@@ -391,6 +391,7 @@ class Document {
   // Put these objects back as they were before their own last change. Returns how many changed.
   std::size_t undoObjects(const std::set<ObjectId>& ids);
   bool redo();
+  void clearUndo() { undo_.clear(), redo_.clear(); }
   void setUndoLimit(std::size_t n) { undoLimit_ = n; }
 
   // ---- selection (not part of undo)

@@ -321,7 +321,10 @@ int fromFile(Document& doc, const std::string& path, const std::string& name, bo
     parts.push_back(std::move(n));
   }
   if (parts.empty()) throw GeometryError("that file holds nothing a block can use");
-  return define(doc, name, parts, Plane::worldXY(), "", "", linked ? path : "");
+  Plane at = Plane::worldXY();   // the file's own base point (ModelBasepoint)
+  if (auto it = other.state().notes.find("basepoint"); it != other.state().notes.end())
+    std::sscanf(it->second.c_str(), "%lf,%lf,%lf", &at.origin.x, &at.origin.y, &at.origin.z);
+  return define(doc, name, parts, at, "", "", linked ? path : "");
 }
 
 void update(Document& doc, int id) {

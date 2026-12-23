@@ -625,18 +625,9 @@ bool App::viewCommand(const std::string& line) {
       }
     }
     if (lower(std::filesystem::path(path).extension().string()) != ".png") path += ".png";
-    scaleBy = std::clamp(scaleBy, 0.25, 4.0);
-    float fs = ImGui::GetIO().DisplayFramebufferScale.x;
-    int pw = std::max(16, int(v.size.x * fs * scaleBy)), ph = std::max(16, int(v.size.y * fs * scaleBy));
     try {
-      render::ViewportRenderer vr(gpu_, cache_);
-      vr.resize(std::uint32_t(pw), std::uint32_t(ph));
-      render::DisplayOptions o = v.opt;
-      o.showHidden = false;
-      std::vector<render::OverlayLine> overlay = curvatureOverlay();
-      for (auto& l : directionOverlay(v)) overlay.push_back(l);
-      vr.render(doc_, v.cam, o, overlay);
-      auto px = vr.readPixels();
+      int pw = 0, ph = 0;
+      const auto px = pictureOf(v, scaleBy, pw, ph);
       if (px.empty() || !render::writePng(path, px, pw, ph)) throw std::runtime_error("could not write the file");
       print("Saved " + std::to_string(pw) + " x " + std::to_string(ph) + " picture of " + v.title + " to " + path);
     } catch (const std::exception& e) {

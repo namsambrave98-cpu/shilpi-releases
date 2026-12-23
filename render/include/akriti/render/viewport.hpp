@@ -212,6 +212,8 @@ class ViewportRenderer {
   };
   std::vector<Draw> draws_;
   void addDraws(const Document& doc, const Camera& cam, ObjectId id, const Object& o, const SceneCache::Entry& e, std::size_t slot);
+  enum class Look { View, None, Clear, Plain, Real };  // per draw slot: as the view, or the object's own mode
+  std::vector<Look> looks_;
   std::vector<bool> ghost_;  // per draw slot: a hidden object drawn as edges for picking
   bool lastShowHidden_ = false;
   struct SlotLine {

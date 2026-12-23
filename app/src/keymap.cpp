@@ -233,6 +233,71 @@ const std::vector<AppCommand>& App::appCommands() {
       {"CommandList", "How many commands there are", "", {}, ""},
       {"Help", "Commands and keys", "", {}, ""},
       {"Repeat", "Run the last command again", "", {}, ""},
+      {"SelWindow", "Pick what lies wholly inside a rectangle", "", {}, ""},
+      {"SelCrossing", "Pick what a rectangle holds or touches", "", {}, ""},
+      {"SelRectangular", "Pick with a rectangle", "Take what is", {"Window", "Crossing", "InvertWindow", "InvertCrossing"}, "Window"},
+      {"SelCircular", "Pick with a circle", "Take what is", {"Window", "Crossing", "InvertWindow", "InvertCrossing"}, "Window"},
+      {"SelFence", "Pick what a line crosses", "", {}, ""},
+      {"Lasso", "Pick by drawing round things", "Take what is", {"Crossing", "Window", "InvertWindow", "InvertCrossing"}, "Crossing"},
+      {"SelBrush", "Pick by painting over things", "Width of the brush in pixels", {}, "24"},
+      {"SelBrushPoints", "Pick points by painting over them", "Width of the brush in pixels", {}, "24"},
+      {"Sketch", "Draw a curve freehand, on a surface or the construction plane", "The curve is", {"Open", "Closed"}, "Open"},
+      {"NamedSelections", "Keep selections and bring them back", "", {}, ""},
+      {"PtOffSelected", "Hide the control points of the picked objects", "", {}, ""},
+      {"HidePt", "Hide the picked control points", "", {}, ""},
+      {"ShowPt", "Show hidden control points again", "", {}, ""},
+      {"InvertPt", "Pick the other control points", "", {}, ""},
+      {"SelConnected", "Also pick the control points beside the picked ones", "", {}, ""},
+      {"SelControlPointRegion", "Pick every control point between the picked ones", "", {}, ""},
+      {"DollyZoom", "Change the lens and keep the size of what is looked at", "Lens length in mm", {}, "50"},
+      {"NextOrthoViewport", "Next parallel view", "", {}, ""},
+      {"NextPerspectiveViewport", "Next perspective view", "", {}, ""},
+      {"ZoomEnds", "Zoom to the ends of the selected curves, one after another", "", {}, ""},
+      {"SetZoomExtentsBorder", "How much Zoom Extents leaves free", "Times the size of the model", {}, "1.1"},
+      {"OrientCameraToSrf", "Look square onto the selected surface", "", {}, ""},
+      {"ViewClippingSections", "Look square onto what a clipping plane cuts", "", {}, ""},
+      {"CopyCPlaneSettingsToAll", "Show the grid in every view as in this one", "", {}, ""},
+      {"HighlightObjectLayers", "Say which layers the selected objects are on", "", {}, ""},
+      {"ProjectOsnap", "Snaps go down onto the construction plane, on or off", "", {}, ""},
+      {"SnapToLocked", "Snap to locked objects, on or off", "", {}, ""},
+      {"ShowOsnap", "Object snap bar on or off", "", {}, ""},
+      {"ViewportTabs", "Tabs under the views on or off", "", {}, ""},
+      {"SetPlanar", "Stay level with the last point", "Planar", {"On", "Off", "Toggle"}, "Toggle"},
+      {"SelectionFilterNone", "Let nothing through the selection filter", "", {}, ""},
+      {"GumballReset", "Put a moved gumball back on its objects", "", {}, ""},
+      {"GumballRelocate", "Move the gumball without its objects", "", {}, ""},
+      {"GumballSettings", "Gumball options", "", {}, ""},
+      {"Options", "Options for this file and for Akriti", "", {}, ""},
+      {"OptionsPage", "Options for this file and for Akriti", "", {}, ""},
+      {"DocumentProperties", "Units, tolerance and other settings of this file", "", {}, ""},
+      {"DocumentPropertiesPage", "Units, tolerance and other settings of this file", "", {}, ""},
+      {"PropertiesPage", "Properties panel", "", {}, ""},
+      {"DisplayProperties", "Display panel", "", {}, ""},
+      {"DocumentText", "Keys and values kept with the file", "", {}, ""},
+      {"Notes", "Notes kept with the file", "", {}, ""},
+      {"MacroEditor", "Write and run lists of commands", "", {}, ""},
+      {"Macros", "Write and run lists of commands", "", {}, ""},
+      {"PopupMenu", "The round menu at the cursor", "", {}, ""},
+      {"PopupPopular", "The commands you use most", "", {}, ""},
+      {"ShowToolbar", "Bring a toolbar tab to the front", "Toolbar", {}, ""},
+      {"Toolbar", "Bring a toolbar tab to the front", "Toolbar", {}, ""},
+      {"Minimize", "Put the window away", "", {}, ""},
+      {"Restore", "Window back to its size", "", {}, ""},
+      {"EditPythonScript", "Python panel", "", {}, ""},
+      {"ScriptEditor", "Python panel", "", {}, ""},
+      {"EditScript", "Python panel", "", {}, ""},
+      {"RunPythonScript", "Run a Python file", "", {}, ""},
+      {"SaveACopy", "Save under another name and go on in this file", "", {}, ""},
+      {"SaveSmall", "Save", "", {}, ""},
+      {"IncrementalSave", "Save as the next number: Chair 001, Chair 002", "", {}, ""},
+      {"SaveAsTemplate", "New files start as this one", "", {}, ""},
+      {"Revert", "Go back to the file as it was saved", "", {}, ""},
+      {"Autosave", "Keep a copy of unsaved work", "Autosave", {"Now", "Recover", "Off", "5", "10", "20"}, "Now"},
+      {"SetWorkingFolder", "The folder file names without one are in", "", {}, ""},
+      {"OptionsExport", "Save Akriti's options as a file", "", {}, ""},
+      {"OptionsImport", "Take options from a file", "", {}, ""},
+      {"ReadCommandFile", "Run the commands in a text file", "", {}, ""},
+      {"ViewCaptureToClipboard", "Copy a picture of the view", "", {}, ""},
       {"New", "New file", "", {}, ""},
       {"Open", "Open a file", "", {}, ""},
       {"Import", "Bring in a file", "", {}, ""},
@@ -314,7 +379,7 @@ bool App::windowCommand(const std::string& line, bool ask) {
       focusInput_ = true;
       return true;
     }
-  return blockCommand(line) || notesCommand(line) || materialsUi_->command(line) || layoutCommand(line) || pointsCommand(line) || displayModeCommand(line) || viewCommand(line);
+  return moreCommand(line) || blockCommand(line) || notesCommand(line) || materialsUi_->command(line) || layoutCommand(line) || pointsCommand(line) || displayModeCommand(line) || viewCommand(line);
 }
 
 // The answer to a window command's options ("Zoom", then "Extents").
@@ -458,6 +523,8 @@ void App::handleKeys() {
       dragging_ = false;
     } else if (gumball_.active >= 0) {
       gumball_.active = Gumball::None;
+    } else if (shape_.kind != ShapePick::None) {
+      shape_ = ShapePick{};
     } else if (asking_ || zoomWindow_) {
       asking_.reset();
       zoomWindow_ = false;

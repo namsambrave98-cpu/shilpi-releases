@@ -117,9 +117,15 @@ App::App(render::Gpu& gpu, GLFWwindow* window)
   print("Type a command (Box, Line, ExtrudeCrv ...), or pick a tool on the left. Right-click repeats; middle-click opens the radial menu.");
   markSaved();
   ai_ = std::make_unique<AiScreen>(*this);
+  startTemplate();
+  startUpNotes();
 }
 
-App::~App() = default;
+App::~App() {
+  // Closed in the ordinary way: what was not saved was let go on purpose.
+  std::error_code ec;
+  if (autosaved_) std::filesystem::remove(autosaved_->first, ec);
+}
 
 bool App::resting() const { return persona_ == Persona::Draft && draft_->resting(); }
 std::string App::title() const {
@@ -206,6 +212,8 @@ void App::startCommand(const std::string& given) {
     if (faces) subSel_ = refs;
   }
   const std::string name = faces ? "DeleteMeshFaces" : given;
+  if (commandWantsObjects() && shapeCommand(name)) return;   // SelWindow and its like answer the running command
+  shape_ = ShapePick{};
   if (session_.status() == CommandSession::Status::Collecting) session_.cancel();
   print("Command: " + name);
   history_.push_back(name);
@@ -227,6 +235,7 @@ void App::runCommandLine(const std::string& line) {
   historyPos_ = -1;
   if (session_.status() == CommandSession::Status::Collecting) {
     print(session_.prompt() + ": " + line);
+    if (commandWantsObjects() && shapeCommand(line)) return;
     session_.feedText(line);
   } else {
     print("Command: " + line);
@@ -344,6 +353,7 @@ void App::startNew() {
   currentPath_.clear();
   markSaved();
   zoomExtentsAll();
+  startTemplate();
   print("New document");
 }
 
@@ -532,9 +542,9 @@ void App::frame() {
     ImGui::End();
     ImGui::PopStyleVar();
   }
-  const float tabsH = ImGui::GetFrameHeight();
+  const float tabsH = viewTabs_ ? ImGui::GetFrameHeight() : 0.f;
   viewportArea({origin.x + leftW, top}, {full.x - leftW - rightW, viewH - tabsH});
-  viewportTabs({origin.x + leftW, top + viewH - tabsH}, {full.x - leftW - rightW, tabsH});
+  if (viewTabs_) viewportTabs({origin.x + leftW, top + viewH - tabsH}, {full.x - leftW - rightW, tabsH});
   if (snapBar_) snapBar({origin.x, bottom}, {full.x, snapH});
   statusBar({origin.x, bottom + snapH}, {full.x, statusH});
   grasshopper_->frame(s);
@@ -542,6 +552,8 @@ void App::frame() {
   optionWindow();
   stylesWindow();
   blockWindows();
+  moreWindows();
+  autosave();
   layersUi_->windows();
   materialsUi_->windows();
   layoutsUi_->windows();
@@ -935,10 +947,11 @@ void App::viewport(ViewPanel& v, int index) {
     hoverView_ = index;
     hoverValid_ = hoverSeen_ = true;
   }
-  if (!passive) gumballUpdate(v, index, p0, scale, pw, ph, hovered);
-  if (!passive) pointsUpdate(v, index, p0, scale, pw, ph, hovered);
+  if (!passive && shape_.kind == ShapePick::None) gumballUpdate(v, index, p0, scale, pw, ph, hovered);
+  if (!passive && shape_.kind == ShapePick::None) pointsUpdate(v, index, p0, scale, pw, ph, hovered);
   const bool mappingBusy = !passive && dragButton_ < 0 && materialsUi_->handles().update(v.cam, index, p0, scale, pw, ph, hovered);
-  const bool gumballBusy = mappingBusy || gumball_.active >= 0 || (hovered && gumball_.hover >= 0) || cpDrag_.active || (hovered && cpHover_);
+  const bool shaping = !passive && index < 4 && shapeUpdate(v, index, p0, scale, pw, ph, hovered);
+  const bool gumballBusy = shaping || mappingBusy || gumball_.active >= 0 || (hovered && gumball_.hover >= 0) || cpDrag_.active || (hovered && cpHover_);
   if (hovered) {
     // Wheel zoom at the cursor.
     if (io.MouseWheel != 0 && !v.locked) {
@@ -1161,6 +1174,7 @@ void App::viewport(ViewPanel& v, int index) {
     std::snprintf(lab, sizeof lab, "%s%.6g mm", objDrag_.copy ? "copy, " : "", objDrag_.delta.length());
     dl->AddText({m.x + 14, m.y + 10}, IM_COL32(20, 20, 20, 255), lab);
   }
+  if (index < 4) shapeDraw(index, dl);
   if (windowSelecting_ && activeView_ == index) {
     bool crossing = m.x < dragStart_.x;
     dl->AddRectFilled(dragStart_, m, crossing ? IM_COL32(60, 160, 60, 40) : IM_COL32(60, 100, 200, 40));

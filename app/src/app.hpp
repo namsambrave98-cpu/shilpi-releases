@@ -22,6 +22,8 @@
 #include <map>
 #include <set>
 #include <deque>
+#include <filesystem>
+#include <optional>
 #include <functional>
 #include <memory>
 #include <string>
@@ -444,6 +446,42 @@ class App {
   void pointsDraw(const ViewPanel& v, int index, ImDrawList* dl, ImVec2 p0, float scale, std::uint32_t pw,
                   std::uint32_t ph);
   ImVec2 radialCenter_{0, 0};
+
+  // window_commands.cpp: picking with a shape, Sketch, files, options and their windows
+  struct ShapePick {
+    enum Kind { None, Rect, Circle, Fence, Lasso, Brush, BrushPoints, Sketch } kind = None;
+    enum Mode { Window, Crossing, InvertWindow, InvertCrossing } mode = Window;
+    double width = 24;                                // of the brush, pixels
+    bool closed = false;                              // Sketch
+    int view = -1;                                    // where the drag runs; -1 = not begun
+    std::vector<ImVec2> path;
+  };
+  ShapePick shape_;
+  bool shapeCommand(const std::string& line);
+  bool shapeUpdate(ViewPanel& v, int index, ImVec2 p0, float scale, std::uint32_t pw, std::uint32_t ph, bool hovered);
+  void shapeDraw(int index, ImDrawList* dl) const;
+  std::vector<ObjectId> shapeSelect(const ViewPanel& v, const std::vector<std::array<double, 2>>& q, ShapePick::Kind kind, ShapePick::Mode mode, double reach, std::uint32_t pw, std::uint32_t ph) const;
+  void sketchCurve(ViewPanel& v, const std::vector<std::array<double, 2>>& q, bool closed, std::uint32_t pw, std::uint32_t ph);
+  bool moreCommand(const std::string& line);
+  void moreWindows();
+  void runLines(const std::string& text);             // a macro or a file of commands
+  std::vector<std::uint8_t> pictureOf(ViewPanel& v, double scaleBy, int& pw, int& ph);
+  bool saveCopy(const std::filesystem::path& path);
+  std::filesystem::path autosavePath() const;
+  void autosave();
+  void startUpNotes();
+  void startFrom(const std::filesystem::path& file);
+  void startTemplate();
+  bool showToolbarTab(const std::string& name);       // shell.cpp
+  bool showOptions_ = false, showNotes_ = false, showDocText_ = false, showMacros_ = false, showSelections_ = false, popupPopular_ = false;
+  int optionsPage_ = 0;
+  double autosaveMinutes_ = 10;                       // 0 = off
+  double autosaveAt_ = 0;
+  std::optional<std::pair<std::filesystem::path, std::uint64_t>> autosaved_;
+  std::map<std::string, std::string> macros_;
+  std::string macroText_;
+  std::set<std::pair<ObjectId, int>> hiddenPoints_;   // HidePt
+  bool snapLocked_ = true, viewTabs_ = true;
 
   // layers, print display and layouts (layout_ui.cpp)
   bool layoutCommand(const std::string& line);

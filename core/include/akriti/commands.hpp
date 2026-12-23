@@ -273,6 +273,7 @@ void registerMeshEditCommands(CommandRegistry& reg);   // mesh_edit_commands.cpp
 void registerCurveCommands(CommandRegistry& reg);      // curve_commands.cpp
 void registerSolidEditCommands(CommandRegistry& reg);  // solid_edit_commands.cpp
 void registerObjectCommands(CommandRegistry& reg);     // object_commands.cpp
+void registerDocumentCommands(CommandRegistry& reg);   // document_commands.cpp
 void registerBlockCommands(CommandRegistry& reg);      // block_commands.cpp
 void registerMake2DCommands(CommandRegistry& reg);     // make2d_commands.cpp
 

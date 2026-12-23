@@ -267,9 +267,9 @@ void Camera::zoomExtents(const BBox& box, double aspect) {
   target = box.center();
   double r = std::max(box.diagonal() / 2, 1e-3);
   sceneRadius = r;
-  double fit = r * 2.2;
+  double fit = r * 2 * extentsBorder;
   orthoHeight = aspect >= 1 ? fit : fit / aspect;
-  distance = (r * 1.15) / std::sin(rad(fovYDeg) / 2) / std::min(1.0, aspect);
+  distance = (r * 1.045 * extentsBorder) / std::sin(rad(fovYDeg) / 2) / std::min(1.0, aspect);
 }
 
 void Camera::setView(ViewKind k) {
