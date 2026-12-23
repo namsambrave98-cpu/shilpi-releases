@@ -1,6 +1,7 @@
 // The built-in command set. Names follow the habits of NURBS modellers people
 // already know (Box, ExtrudeCrv, BooleanDifference, FilletEdge ...) because
 // typed commands are muscle memory; the implementation is Akriti's own.
+#include <TopoDS_Iterator.hxx>
 #include <akriti/commands.hpp>
 #include <akriti/mesh.hpp>
 #include <akriti/clipping.hpp>
@@ -116,10 +117,10 @@ void registerBuiltinCommands(CommandRegistry& r) {
           [](CommandContext& c) {
             c.addResult(geom::cylinder(planeAt(c.cplane(), c.point(0)), c.number(1), c.number(2)));
           }});
-  add(r, {"Cone", {}, "Cone or truncated cone", "Solids", Persona::Model,
-          {pt("Centre of base"), num("Base radius"), num("Top radius", "0"), num("Height")},
+  add(r, {"Cone", {}, "Cone with a point (TruncatedCone for a flat top)", "Solids", Persona::Model,
+          {pt("Centre of base"), num("Radius"), num("Height")},
           [](CommandContext& c) {
-            c.addResult(geom::cone(planeAt(c.cplane(), c.point(0)), c.number(1), c.number(2), c.number(3)));
+            c.addResult(geom::cone(planeAt(c.cplane(), c.point(0)), c.number(1), 0, c.number(2)));
           }});
   add(r, {"Torus", {}, "Ring torus", "Solids", Persona::Model,
           {pt("Centre of torus"), num("Ring radius"), num("Tube radius")},
@@ -227,11 +228,31 @@ void registerBuiltinCommands(CommandRegistry& r) {
             replaceGeometry(c, c.object(0), res);
             c.created.push_back(c.object(0));
           }});
-  add(r, {"OffsetSrf", {}, "Offset surfaces or solids by a distance", "Solid tools", Persona::Model,
-          {objs("Surfaces to offset", hasFaces), num("Distance", "1")},
-          [](CommandContext& c) {
-            for (auto id : c.objects(0)) c.addResult(geom::offsetSurface(named(c.doc(), id), c.number(1)));
-          }});
+  {
+    CommandDef d;
+    d.name = "OffsetSrf";
+    d.help = "Offset surfaces or solids by a distance; Solid=Yes gives a surface thickness";
+    d.group = "Solid tools";
+    d.persona = Persona::Model;
+    d.inputs = {objs("Surfaces to offset", hasFaces), num("Distance", "1")};
+    d.next = [](const Answers& a) -> std::optional<InputSpec> {
+      auto obj = objs("Surfaces to offset", hasFaces);
+      obj.key = "obj";
+      if (!a.has("obj")) return obj;
+      if (a.has("distance")) return std::nullopt;
+      auto s = num("Distance", "1");
+      s.key = "distance";
+      s.options = {OptionSpec::toggle("Solid", false)};
+      return s;
+    };
+    d.run = [](CommandContext& c) {
+      auto a = c.a();
+      for (auto id : a.objects("obj"))
+        c.addResult(a.on("Solid") ? geom::thickenSurface(named(c.doc(), id), a.number("distance"))
+                                  : geom::offsetSurface(named(c.doc(), id), a.number("distance")));
+    };
+    add(r, std::move(d));
+  }
   add(r, {"Cap", {}, "Fill flat openings to make a closed solid", "Solid tools", Persona::Model,
           {objs("Open surfaces to cap", hasFaces)},
           [](CommandContext& c) {
@@ -300,13 +321,32 @@ void registerBuiltinCommands(CommandRegistry& r) {
             p.origin = a;
             p.xAxis = (b - a).normalized();
             p.yAxis = c.cplane().normal();
+            bool cut = false;
             for (auto id : c.objects(0)) {
               auto res = geom::splitByPlane(named(c.doc(), id), p);
-              auto parts = geom::explode(res);
-              (void)parts;
-              replaceGeometry(c, id, res);
-              c.created.push_back(id);
+              // Each piece is an object of its own, as with Split.
+              std::vector<TopoDS_Shape> parts;
+              if (res.shape.ShapeType() == TopAbs_COMPOUND)
+                for (TopoDS_Iterator it(res.shape); it.More(); it.Next()) parts.push_back(it.Value());
+              else parts.push_back(res.shape);
+              if (parts.size() < 2) continue;
+              cut = true;
+              const Object src = *c.doc().get(id);
+              for (std::size_t i = 0; i < parts.size(); ++i) {
+                Object o = src;
+                o.shape = parts[i];
+                o.names = i ? nameFresh(parts[i], nextTag("split")) : res.names;
+                o.history.reset();
+                if (i == 0) {
+                  c.doc().replace(id, o);
+                  c.created.push_back(id);
+                } else {
+                  o.id = kNoObject;
+                  c.created.push_back(c.doc().add(o));
+                }
+              }
             }
+            if (!cut) throw GeometryError("the line does not cut through the objects");
           }});
 
   // ---------------------------------------------------------------- transforms

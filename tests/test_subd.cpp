@@ -517,3 +517,78 @@ TEST_CASE("Rows of edges and faces of SubD objects are picked, and edges melt aw
   CHECK(p.v.size() == c.v.size() - 1);
   CHECK(geom::volume(subd::form(p)->shape) == doctest::Approx(geom::volume(o->shape)).epsilon(0.05));
 }
+
+TEST_CASE("Radiate and RadiateFind keep a SubD the same all the way round") {
+  Checked b;
+  const auto x = b.run("SubDBox 0,0,0 100,100,0 50 Crease=No XFaces=4 YFaces=4 ZFaces=2");
+  REQUIRE(x);
+  auto spun = [](const SubD& s, Vec3 at, int n) {   // the worst distance from a turned point to the nearest one
+    double worst = 0;
+    for (auto& p : s.v) {
+      const double a = 2 * 3.14159265358979 / n, c = std::cos(a), q = std::sin(a);
+      const Vec3 d = p - at, t = at + Vec3{c * d.x - q * d.y, q * d.x + c * d.y, d.z};
+      double best = 1e300;
+      for (auto& o : s.v) best = std::min(best, (o - t).length());
+      worst = std::max(worst, best);
+    }
+    return worst;
+  };
+  // Pull one corner out, then make all four the same.
+  b.make("Radiate " + id(x) + " enter 50,50,0 100,50,0 4", true);
+  CHECK(b.cage(x).turns == 4);
+  CHECK(spun(b.cage(x), {50, 50, 0}, 4) < 1e-6);
+  const auto before = b.cage(x).f.size();
+  CHECK(before == 64);
+  b.make("Inset " + b.face(x, [](const Vec3& p) { return p.z > 40 && p.x > 75 && p.y > 55 && p.y < 75; }) + " enter 3 Faces=Each", true);
+  CHECK(b.cage(x).turns == 4);
+  CHECK(b.cage(x).f.size() == before + 16);
+  CHECK(spun(b.cage(x), {50, 50, 0}, 4) < 1e-6);
+  // One point moved: its three partners follow.
+  SubD s = b.cage(x);
+  int k = 0;
+  for (std::size_t i = 0; i < s.v.size(); ++i) if ((s.v[i] - s.v[std::size_t(k)]).dot({1, 1, 1}) > 0) k = int(i);
+  const SubD m = subd::moved(s, {k}, [](const Vec3& p) { return p + Vec3{7, 3, 5}; });
+  CHECK(spun(m, {50, 50, 0}, 4) < 1e-6);
+  CHECK((m.v[std::size_t(k)] - s.v[std::size_t(k)]).length() > 5);
+  // It goes along when the object is moved, and into the file.
+  b.run("Move " + id(x) + " enter 0,0,0 300,0,0");
+  CHECK(b.cage(x).around->origin.x == doctest::Approx(350));
+  Document d;
+  io::fromAkrString(d, io::toAkrString(b.doc));
+  CHECK(d.get(x)->subd->cage.turns == 4);
+  b.make("RemoveSymmetry " + id(x) + " enter", true);
+  CHECK(b.cage(x).turns == 0);
+  // A slice whose sides differ is refused, and the object stays.
+  const auto y = b.run("SubDBox 0,0,0 100,60,0 50 Crease=No XFaces=3 YFaces=2 ZFaces=1");
+  b.run("Radiate " + id(y) + " enter 50,30,0 100,30,0 4", false);
+  CHECK(b.cage(y).turns == 0);
+
+  // A ring of twelve found from two of its faces a quarter apart, though it is a little out of shape.
+  std::vector<std::vector<Vec3>> rings;
+  for (int i = 0; i < 12; ++i) {
+    std::vector<Vec3> r;
+    for (int j = 0; j < 6; ++j) {
+      const double a = i * 3.14159265358979 / 6, c = j * 3.14159265358979 / 3, w = 60 + 15 * std::cos(c) + (i == 2 ? 0.5 : 0);
+      r.push_back({w * std::cos(a), w * std::sin(a), 15 * std::sin(c)});
+    }
+    rings.push_back(r);
+  }
+  const SubD ring = subd::sweepRings(rings, true, true, false);
+  REQUIRE(ring.f.size() == 72);
+  auto near = [&](double deg) {
+    const double a = deg * 3.14159265358979 / 180;
+    const Vec3 at{std::cos(a) * 75, std::sin(a) * 75, 7};
+    int best = 0;
+    double far = 1e300;
+    for (std::size_t i = 0; i < ring.f.size(); ++i) {
+      Vec3 c;
+      for (int v : ring.f[i]) c += ring.v[std::size_t(v)] / double(ring.f[i].size());
+      if ((c - at).length() < far) far = (c - at).length(), best = int(i);
+    }
+    return best;
+  };
+  const SubD r = subd::foundAround(ring, near(15), near(105));
+  CHECK(r.turns == 4);
+  CHECK(std::abs(r.around->normal().z) == doctest::Approx(1).epsilon(1e-3));
+  CHECK(subd::foundAround(ring, near(15), near(45)).turns == 12);
+}

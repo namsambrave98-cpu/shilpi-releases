@@ -22,6 +22,9 @@
 
 namespace ak::app {
 
+std::optional<std::string> readText(const std::string& path);   // toolbars_ui.cpp
+bool writeText(const std::string& path, const std::string& text);
+
 namespace {
 std::string low(std::string s) {
   for (auto& c : s) c = char(std::tolower((unsigned char)c));
@@ -294,6 +297,32 @@ bool App::lastCommand(const std::string& line) {
     savePrefs();
     return say("Menus, toolbars and panels are back where they were at first");
   }
+  if (h == "selnamedviewwidget") {
+    const auto& notes = doc_.state().notes;
+    if (!viewWidgets_ && std::none_of(notes.begin(), notes.end(), [](auto& n) { return n.first.rfind("view:", 0) == 0; })) return say("There are no named views; NamedView Save <name> keeps one");
+    viewWidgets_ = !viewWidgets_, viewWidgetHot_.clear();
+    return say(viewWidgets_ ? "Each named view shows where it looks from. Click a name to go there; the same command hides them." : "The named views are hidden again");
+  }
+  if (h == "exportruifile") {
+    const std::string p = !rest.empty() ? rest : saveFileDialog("Save the toolbars", {{"Akriti toolbars", {"json"}}}, "akriti-toolbars.json");
+    if (p.empty()) return true;
+    writeText(p, bars().text());
+    return say(std::filesystem::exists(p) ? "The toolbars are saved in " + std::filesystem::path(p).filename().string() + "; ImportToolbars reads them" : "That file could not be written");
+  }
+  if (h == "importtoolbars") {
+    const std::string p = !rest.empty() ? rest : openFileDialog("Toolbars to take", {{"Akriti toolbars", {"json"}}});
+    if (p.empty()) return true;
+    const auto text = readText(p);
+    if (!text || !bars().read(*text, standardBars(persona_ == Persona::Bim))) return say("That file holds no Akriti toolbars; nothing changed");
+    barsMoved_ = true;
+    saveBars();
+    return say("The toolbars are as in that file. ToolbarReset brings the first ones back.");
+  }
+  if (h == "acadschemes") {
+    if (!r.empty()) dxfScheme_ = r[0] == 'f' ? 1 : r[0] == 'c' ? 2 : 0;
+    savePrefs();
+    return say(std::string("DXF files follow curves to within ") + (dxfScheme_ == 1 ? "0.001" : dxfScheme_ == 2 ? "0.1" : "0.01") + " mm");
+  }
   if (h == "toolbarlock") {
     bars().locked = r.rfind('y', 0) == 0 || (r.rfind('n', 0) != 0 && !bars().locked);
     saveBars();
@@ -352,6 +381,56 @@ bool App::lastCommand(const std::string& line) {
     return say("Snaps, filters, gumball, toolbars and panels are as they were at first. Your keys and macros are kept.");
   }
   return false;
+}
+
+// Where each named view looks from, with its name; a click on the name goes there.
+void App::namedViewWidgets(ViewPanel& v, int index, ImDrawList* dl, ImVec2 p0, float scale, std::uint32_t pw, std::uint32_t ph) {
+  const float u = uiPx();
+  const ImVec2 m = ImGui::GetIO().MousePos;
+  const bool here = ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
+  if (viewWidgetIn_ == index || !here) viewWidgetHot_ = viewWidgetIn_ == index ? "" : viewWidgetHot_;
+  auto at = [&](const Vec3& p, ImVec2& out) {
+    double x, y;
+    if (!v.cam.project(p, pw, ph, x, y)) return false;
+    out = {float(p0.x + x / scale), float(p0.y + y / scale)};
+    return true;
+  };
+  const ImU32 line = IM_COL32(200, 90, 200, 255);
+  std::string go;
+  for (auto& [key, text] : doc_.state().notes) {
+    if (key.rfind("view:", 0) != 0) continue;
+    render::Camera c = v.cam;
+    if (!cameraFromText(text, c)) continue;
+    const Vec3 eye = c.eye();
+    const double hh = c.perspective() ? c.distance * std::tan(c.fovYDeg * 3.14159265358979 / 360) : c.orthoHeight / 2;
+    const Vec3 r = c.right() * (hh * 0.45), up = c.up() * (hh * 0.3), mid = eye + (c.target - eye) * 0.3;   // the first part of what it sees
+    const Vec3 q[4] = {mid - r - up, mid + r - up, mid + r + up, mid - r + up};
+    ImVec2 e, s[4];
+    const bool seen = at(eye, e);
+    bool all = true;
+    for (int i = 0; i < 4; ++i) all = at(q[i], s[i]) && all;
+    if (all)
+      for (int i = 0; i < 4; ++i) {
+        dl->AddLine(s[i], s[(i + 1) % 4], line, u);
+        if (seen) dl->AddLine(e, s[i], line, u);
+      }
+    if (!seen) continue;
+    // A name past the edge of the view waits at the edge.
+    const std::string name = key.substr(5);
+    const ImVec2 ts = ImGui::CalcTextSize(name.c_str()), box{ts.x + 10 * u, ts.y + 4 * u};
+    const ImVec2 b{std::clamp(e.x + 6 * u, p0.x + 4 * u, std::max(p0.x + 4 * u, p0.x + float(pw) / scale - box.x - 4 * u)),
+                   std::clamp(e.y - box.y / 2, p0.y + 28 * u, std::max(p0.y + 28 * u, p0.y + float(ph) / scale - box.y - 4 * u))};
+    const bool hot = here && m.x >= b.x && m.x <= b.x + box.x && m.y >= b.y && m.y <= b.y + box.y;
+    if (hot) viewWidgetHot_ = name, viewWidgetIn_ = index;
+    if (hot && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) go = name;
+    dl->AddRectFilled(b, {b.x + box.x, b.y + box.y}, hot ? IM_COL32(217, 115, 26, 255) : line, 3 * u);
+    dl->AddText({b.x + 5 * u, b.y + 2 * u}, IM_COL32_WHITE, name.c_str());
+  }
+  if (go.empty()) return;
+  if (!v.cam.perspective())   // not over the plan one looks at: in a perspective view, if one is open
+    for (auto& p : panes_)
+      if (views_[std::size_t(p.view)].cam.perspective()) activeView_ = p.view;
+  viewCommand("NamedView Restore " + go);
 }
 
 }  // namespace ak::app

@@ -530,6 +530,47 @@ void registerMoreCommands(CommandRegistry& r) {
     add(r, d);
   }
 
+  {
+    CommandDef d;
+    d.name = "LimitReferenceModel", d.group = "Files", d.help = "Show only the part of attached files and linked blocks that lies in a box, to keep big ones light";
+    d.inputs = {choice("Show", {"Box", "All"}, "Box"), pt("First corner of the box"), pt("Opposite corner")};
+    d.next = [](const Answers& a) -> std::optional<InputSpec> {
+      auto keyed = [](InputSpec s, const char* k) { s.key = k; return s; };
+      if (!a.has("what")) return keyed(choice("Show", {"Box", "All"}, "Box"), "what");
+      if (a.text("what") == "All") return std::nullopt;
+      if (!a.has("from")) return keyed(pt("First corner of the box"), "from");
+      if (!a.has("to")) return keyed(pt("Opposite corner"), "to");
+      if (!a.has("height")) return keyed(num("Height, or 0 for all heights", "0"), "height");
+      return std::nullopt;
+    };
+    d.run = [](CommandContext& c) {
+      const Answers a = c.a();
+      std::optional<BBox> box;
+      if (a.text("what") == "Box") {
+        const Vec3 up = a.cplane.normal(), p = a.point("from");
+        const double h = a.number("height"), far = 1e9;
+        BBox b;
+        for (double k : {std::abs(h) < 1e-9 ? -far : std::min(0.0, h), std::abs(h) < 1e-9 ? far : std::max(0.0, h)}) b.add(p + up * k), b.add(a.point("to") + up * k);
+        box = b;
+      }
+      std::vector<ObjectId> of;
+      for (auto id : c.doc().objectIds())
+        if (auto o = c.doc().get(id); o->block)
+          if (auto b = blocks::find(c.doc(), o->block->block); b && !b->file.empty()) of.push_back(id);
+      if (of.empty()) throw GeometryError("there is no attached file or linked block; Worksession attaches one");
+      std::size_t n = 0;
+      for (auto id : of) {
+        try {
+          blocks::limit(c.doc(), id, box), ++n;
+        } catch (const GeometryError& e) {
+          c.print(std::string("One is shown as it was: ") + e.what());
+        }
+      }
+      c.resultMessage = box ? counted(n, "file") + " shown only inside the box; LimitReferenceModel All shows everything again" : counted(n, "file") + " shown whole";
+    };
+    add(r, d);
+  }
+
   // ---- moving with a falloff
   {
     CommandDef d;

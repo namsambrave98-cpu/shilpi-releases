@@ -101,6 +101,9 @@ std::vector<float> customCoordinates(const TopoDS_Shape& s, const TextureMapping
 // Final coordinates per mesh corner for any channel (2 per corner).
 std::vector<float> coordinates(const TopoDS_Shape& s, const TextureMapping& m, const DisplayMesh& mesh);
 
+// Any mapping as coordinates kept with each face, as it lies on the mesh shown now.
+std::shared_ptr<const UvLayout> baked(const TopoDS_Shape& s, const TextureMapping& m, const DisplayMesh& mesh);
+
 // Mappings that fit an object (or several), in given axes.
 TextureMapping fit(MappingType t, const BBox& worldBox);
 TextureMapping fit(MappingType t, const Plane& axes, const std::vector<Vec3>& points);

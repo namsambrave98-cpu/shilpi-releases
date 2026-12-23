@@ -105,6 +105,7 @@ missing = {'OffsetSrf':'no Solid, Loose, per-face flip; keeps the input','Pipe':
  'Paraboloid':'by focal length and depth only',
  'MatchProperties':'layer, colour, line style, optionally name and user text; not material yet','Fair':'relaxes control points; no curvature graph shown',
  'MakeUniform':'drops weights on rational curves','DupLayer':'copies one layer, not its sub-layers','Shear':'shears in the construction plane','Join':'no tolerance option','Explode':'no option to explode blocks'}
+LACKS = {'AttachGHSData': 'notes for GHS, a ship stability program; of use only with its export', 'NestedClippingDrawing': 'the public pages read so far do not say what it does'}
 rows = []; cnt = collections.Counter(); pc = collections.Counter(); gc = collections.Counter()
 for n in sorted(names, key=lambda x: (prio(x), x.lower())):
     a = n if n in akr else aliases.get(n)
@@ -117,7 +118,7 @@ for n in sorted(names, key=lambda x: (prio(x), x.lower())):
     elif prio(n) == 'P3 later' and category(n) == 'not applicable':
         st, how, note = 'not applicable', '', NOT_APPLICABLE[n]
     else:
-        st, how, note = 'lacks', '', ''
+        st, how, note = 'lacks', '', ('needs a digitizer arm to build and try it with' if category(n).startswith('hardware') else LACKS.get(n, ''))
     if st == 'has' and a in missing: note = (note + '; ' if note else '') + 'missing: ' + missing[a]
     grp = category(n) if prio(n) == 'P3 later' else prio(n)
     cnt[st]+=1; pc[(prio(n),st)]+=1; gc[(grp,st)]+=1

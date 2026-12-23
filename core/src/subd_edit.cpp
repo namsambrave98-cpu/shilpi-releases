@@ -18,6 +18,8 @@
 
 namespace ak::subd {
 
+using cmdutil::kPi;
+
 namespace {
 using std::size_t;
 size_t S(int i) { return size_t(i); }
@@ -110,9 +112,55 @@ std::set<int> pointsOf(const SubD& s, const Net& n, const std::set<int>& faces, 
   return r;
 }
 
+namespace {
+Vec3 turnedAbout(const Plane& axis, const Vec3& p, double angle) {
+  const Vec3 q = p - axis.origin, z = axis.normal();
+  const double x = q.dot(axis.xAxis), y = q.dot(axis.yAxis), c = std::cos(angle), s = std::sin(angle);
+  return axis.origin + axis.xAxis * (x * c - y * s) + axis.yAxis * (x * s + y * c) + z * q.dot(z);
+}
+
+// Points by where they are.
+struct Places {
+  double tol;
+  std::map<std::array<long, 3>, std::vector<int>> cells;
+  const std::vector<Vec3>* v;
+  std::array<long, 3> cell(const Vec3& p, int x = 0, int y = 0, int z = 0) const { return {std::lround(p.x / tol / 2) + x, std::lround(p.y / tol / 2) + y, std::lround(p.z / tol / 2) + z}; }
+  Places(const std::vector<Vec3>& all, double t) : tol(t), v(&all) {
+    for (size_t i = 0; i < all.size(); ++i) cells[cell(all[i])].push_back(int(i));
+  }
+  int at(const Vec3& p) const {
+    for (int x = -1; x <= 1; ++x)
+      for (int y = -1; y <= 1; ++y)
+        for (int z = -1; z <= 1; ++z)
+          if (auto it = cells.find(cell(p, x, y, z)); it != cells.end())
+            for (int k : it->second)
+              if (((*v)[S(k)] - p).length() <= tol) return k;
+    return -1;
+  }
+};
+}  // namespace
+
 SubD moved(SubD s, const std::set<int>& points, const std::function<Vec3(const Vec3&)>& f) {
   const SubD was = s;
   for (int k : points) s.v[S(k)] = f(s.v[S(k)]);
+  if (s.around && s.turns > 1) {
+    // The first moved point of each round leads, the others follow in their places.
+    const Plane& axis = *s.around;
+    const Vec3 z = axis.normal();
+    const double tol = sizeOf(was) * 1e-5, step = 2 * kPi / s.turns;
+    const Places where(was.v, tol);
+    std::set<int> done;
+    for (int k : points) {
+      if (!done.insert(k).second) continue;
+      const Vec3 q = was.v[S(k)] - axis.origin;
+      if ((q - z * q.dot(z)).length() < tol) {
+        s.v[S(k)] = axis.origin + z * (s.v[S(k)] - axis.origin).dot(z);
+        continue;
+      }
+      for (int i = 1; i < s.turns; ++i)
+        if (const int twin = where.at(turnedAbout(axis, was.v[S(k)], i * step)); twin >= 0 && done.insert(twin).second) s.v[S(twin)] = turnedAbout(axis, s.v[S(k)], i * step);
+    }
+  }
   if (s.mirror) {
     // The twins of the moved points move as their mirror images.
     const Plane& p = *s.mirror;
@@ -874,7 +922,7 @@ SubD offset(const SubD& s, double d, bool solid) {
   SubD r = s;
   const int m = int(s.v.size());
   r.v.insert(r.v.end(), o.v.begin(), o.v.end());
-  r.mirror.reset();
+  r.mirror.reset(), r.around.reset(), r.turns = 0;
   auto turn = [](std::vector<int> f) {
     std::reverse(f.begin(), f.end());
     return f;
@@ -897,7 +945,9 @@ SubD offset(const SubD& s, double d, bool solid) {
   return r;
 }
 
-SubD reflected(const SubD& s, const Plane& p, bool keepAlike) {
+namespace {
+// What lies on the side of a plane that its normal points to, cut along it. `d`: how far each point is from the plane.
+SubD halfOf(const SubD& s, const Plane& p, std::vector<double>* far = nullptr) {
   const Vec3 z = p.normal();
   const double tol = sizeOf(s) * 1e-6;
   SubD r;
@@ -942,6 +992,22 @@ SubD reflected(const SubD& s, const Plane& p, bool keepAlike) {
     if (any && g.size() > 2) half.push_back(g);
   }
   if (half.empty()) throw GeometryError("nothing lies on the side to keep; turn the plane round");
+  r.f = half, r.crease = crease;
+  for (int c : s.corner)
+    if (d[S(c)] >= 0) r.corner.insert(c);
+  if (far) *far = d;
+  return r;
+}
+
+}  // namespace
+
+SubD reflected(const SubD& s, const Plane& p, bool keepAlike) {
+  const Vec3 z = p.normal();
+  std::vector<double> d;
+  SubD r = halfOf(s, p, &d);
+  const auto half = r.f;
+  const auto crease = r.crease;
+  const auto corner = r.corner;
   const size_t m = r.v.size();
   std::vector<int> image(m);
   for (size_t i = 0; i < m; ++i) {
@@ -952,20 +1018,250 @@ SubD reflected(const SubD& s, const Plane& p, bool keepAlike) {
     image[i] = int(r.v.size());
     r.v.push_back(r.v[i] - z * (2 * d[i]));
   }
-  r.f = half, r.crease = crease;
   for (auto& f : half) {
     std::vector<int> g;
     for (auto k = f.rbegin(); k != f.rend(); ++k) g.push_back(image[S(*k)]);
     r.f.push_back(g);
   }
   for (auto [a, b] : crease) r.crease.insert(key(image[S(a)], image[S(b)]));
-  for (int c : s.corner)
-    if (d[S(c)] > 0) r.corner.insert(c), r.corner.insert(image[S(c)]);
+  for (int c : corner) r.corner.insert(image[S(c)]);
   if (keepAlike) r.mirror = p;
   return compact(std::move(r));
 }
 
+SubD radiated(const SubD& s, const Plane& axis, int turns, bool keepAlike) {
+  if (turns < 2 || turns > 1000) throw GeometryError("the number of times must be from 2 to 1000");
+  const double step = 2 * kPi / turns, tol = sizeOf(s) * 1e-5;
+  auto cutAt = [&](double angle, bool after) {
+    const Vec3 way = turnedAbout(axis, axis.origin + axis.xAxis, angle) - axis.origin;
+    return after ? Plane{axis.origin, axis.normal(), way} : Plane{axis.origin, way, axis.normal()};   // normals: along the turn, and against it
+  };
+  SubD w = compact(halfOf(s, cutAt(0, true)));
+  if (turns > 2) w = compact(halfOf(w, cutAt(step, false)));
+  // One side of the slice has to fit the other.
+  {
+    const Places where(w.v, tol);
+    auto onSide = [&](const Vec3& p, double angle) {
+      const Vec3 q = turnedAbout(axis, p, -angle) - axis.origin;
+      return std::abs(q.dot(axis.yAxis)) < tol && q.dot(axis.xAxis) > tol;
+    };
+    for (auto& p : w.v)
+      if ((onSide(p, 0) && where.at(turnedAbout(axis, p, step)) < 0) || (onSide(p, step) && where.at(turnedAbout(axis, p, -step)) < 0))
+        throw GeometryError("the two sides of that slice don't fit each other; take a number of times that goes evenly into the faces round the axis, or another place to start");
+  }
+  SubD r;
+  r.flat = s.flat;
+  const int n = int(w.v.size());
+  for (int k = 0; k < turns; ++k) {
+    for (auto& p : w.v) r.v.push_back(turnedAbout(axis, p, k * step));
+    for (auto f : w.f) {
+      for (int& i : f) i += k * n;
+      r.f.push_back(f);
+    }
+    for (auto [a, b] : w.crease) r.crease.insert(key(a + k * n, b + k * n));
+    for (int c : w.corner) r.corner.insert(c + k * n);
+  }
+  r = repaired(r, tol);
+  if (keepAlike) r.around = axis, r.turns = turns;
+  return r;
+}
+
+SubD foundAround(const SubD& s, int from, int to) {
+  if (from == to || s.f[S(from)].size() != s.f[S(to)].size()) throw GeometryError("pick two different faces with the same number of sides");
+  const Net net(s);
+  const size_t sides = s.f[S(from)].size();
+  double best = 1e300;
+  SubD found;
+  // Lay the first face on the other, turned each way it fits, and see whether every face then lands on a face.
+  for (size_t shift = 0; shift < sides; ++shift) {
+    std::vector<int> v(s.v.size(), -1), f(s.f.size(), -1);
+    bool ok = true;
+    auto lay = [&](int a, int b, size_t off, std::vector<int>& next) {
+      const auto &x = s.f[S(a)], &y = s.f[S(b)];
+      if (x.size() != y.size() || (f[S(a)] >= 0 && f[S(a)] != b)) return false;
+      const bool fresh = f[S(a)] < 0;
+      f[S(a)] = b;
+      for (size_t i = 0; i < x.size(); ++i) {
+        int& t = v[S(x[i])];
+        const int want = y[(i + off) % y.size()];
+        if (t >= 0 && t != want) return false;
+        t = want;
+      }
+      if (fresh) next.push_back(a);
+      return true;
+    };
+    std::vector<int> work;
+    ok = lay(from, to, shift, work);
+    while (ok && !work.empty()) {
+      const int a = work.back();
+      work.pop_back();
+      for (int e : net.faceEdges[S(a)]) {
+        const int g = net.edge(v[S(net.edges[S(e)][0])], v[S(net.edges[S(e)][1])]);
+        if (g < 0 || net.edgeFaces[S(g)].size() != net.edgeFaces[S(e)].size() || s.crease.count(key(net.edges[S(e)][0], net.edges[S(e)][1])) != s.crease.count(key(net.edges[S(g)][0], net.edges[S(g)][1]))) {
+          ok = false;
+          break;
+        }
+        for (int b : net.edgeFaces[S(e)]) {
+          if (b == a) continue;
+          int other = -1;
+          for (int q : net.edgeFaces[S(g)]) if (q != f[S(a)]) other = q;
+          if (other < 0) { ok = false; break; }
+          const auto &x = s.f[S(b)], &y = s.f[S(other)];
+          const auto i = std::find(x.begin(), x.end(), net.edges[S(e)][0]) - x.begin();
+          const auto j = std::find(y.begin(), y.end(), v[S(net.edges[S(e)][0])]) - y.begin();
+          if (x.size() != y.size() || size_t(j) == y.size()) { ok = false; break; }
+          if (!lay(b, other, (size_t(j) + y.size() - size_t(i)) % y.size(), work)) { ok = false; break; }
+        }
+        if (!ok) break;
+      }
+    }
+    if (!ok || std::count(f.begin(), f.end(), -1) || std::count(v.begin(), v.end(), -1)) continue;
+    // How many times until everything is back, and round what line.
+    std::vector<std::vector<int>> power{std::vector<int>(s.v.size())};
+    std::iota(power[0].begin(), power[0].end(), 0);
+    while (power.size() < 1001) {
+      std::vector<int> next(s.v.size());
+      for (size_t i = 0; i < next.size(); ++i) next[i] = v[S(power.back()[i])];
+      if (next == power[0]) break;
+      power.push_back(std::move(next));
+    }
+    const int n = int(power.size());
+    if (n < 2 || n > 1000) continue;
+    Vec3 z, mid;
+    std::vector<Vec3> c(s.v.size());
+    for (size_t i = 0; i < s.v.size(); ++i) {
+      for (auto& p : power) c[i] += s.v[S(p[i])] / double(n);
+      mid += c[i] / double(s.v.size());
+    }
+    for (size_t i = 0; i < s.v.size(); ++i) z += (s.v[i] - c[i]).cross(s.v[S(v[i])] - c[i]);
+    if (n == 2) {
+      // Half a turn: the line that all middles lie on.
+      z = {};
+      for (auto& q : c)
+        if (Vec3 w = q - mid; w.length() > z.length()) z = w;
+      if (z.length() < 1e-9) {
+        std::vector<Vec3> u;
+        for (size_t i = 0; i < s.v.size(); ++i)
+          if (Vec3 w = s.v[i] - c[i]; w.length() > 1e-9) u.push_back(w);
+        for (auto& w : u)
+          if (Vec3 q = u[0].cross(w); q.length() > z.length()) z = q;
+      }
+    }
+    if (z.length() < 1e-12) continue;
+    Plane axis;
+    axis.origin = mid;
+    z = z.normalized();
+    axis.xAxis = z.cross(std::abs(z.x) < 0.9 ? Vec3{1, 0, 0} : Vec3{0, 1, 0}).normalized();
+    axis.yAxis = z.cross(axis.xAxis);
+    double si = 0, co = 0;
+    for (size_t i = 0; i < s.v.size(); ++i) {
+      const Vec3 a = s.v[i] - mid, b = s.v[S(v[i])] - mid;
+      const double ax = a.dot(axis.xAxis), ay = a.dot(axis.yAxis), bx = b.dot(axis.xAxis), by = b.dot(axis.yAxis);
+      co += ax * bx + ay * by, si += ax * by - ay * bx;
+    }
+    const long m = std::lround(std::atan2(si, co) / (2 * kPi / n));
+    if (std::gcd(std::abs(m), long(n)) != 1) continue;
+    const double turn = double(m) * 2 * kPi / n;
+    SubD r = s;
+    double off = 0;
+    for (size_t i = 0; i < s.v.size(); ++i) {
+      Vec3 p;
+      for (int k = 0; k < n; ++k) p += turnedAbout(axis, s.v[S(power[S(k)][i])], -turn * k) / double(n);
+      off += (p - s.v[i]).length(), r.v[i] = p;
+    }
+    if (off >= best) continue;
+    best = off, r.around = axis, r.turns = n, r.mirror.reset();
+    found = std::move(r);
+  }
+  if (best > 1e299) throw GeometryError("the SubD isn't built the same way round from one of those faces to the other");
+  return found;
+}
+
+namespace {
+// Every face that changed is changed the same way all the way round.
+SubD alikeAround(const SubD& now, const SubD& before) {
+  const Plane& axis = *before.around;
+  const int n = before.turns;
+  const double step = 2 * kPi / n, tol = std::max(sizeOf(before), sizeOf(now)) * 1e-5;
+  SubD r = now;
+  // One list of points for both, each with its images round the axis.
+  std::vector<Vec3> all;
+  std::map<std::array<long, 3>, std::vector<int>> cells;
+  auto cell = [&](const Vec3& p, int x, int y, int z) { return std::array<long, 3>{std::lround(p.x / tol / 2) + x, std::lround(p.y / tol / 2) + y, std::lround(p.z / tol / 2) + z}; };
+  auto id = [&](const Vec3& p) {
+    for (int x = -1; x <= 1; ++x)
+      for (int y = -1; y <= 1; ++y)
+        for (int z = -1; z <= 1; ++z)
+          if (auto it = cells.find(cell(p, x, y, z)); it != cells.end())
+            for (int k : it->second)
+              if ((all[S(k)] - p).length() <= tol) return k;
+    all.push_back(p);
+    cells[cell(p, 0, 0, 0)].push_back(int(all.size()) - 1);
+    return int(all.size()) - 1;
+  };
+  using Face = std::vector<int>;
+  auto same = [](Face f) {   // starting at its lowest number
+    std::rotate(f.begin(), std::min_element(f.begin(), f.end()), f.end());
+    return f;
+  };
+  auto facesOf = [&](const SubD& s) {
+    std::set<Face> out;
+    for (auto f : s.f) {
+      for (int& k : f) k = id(s.v[S(k)]);
+      out.insert(same(f));
+    }
+    return out;
+  };
+  auto turned = [&](const Face& f, int k) {
+    Face g;
+    for (int i : f) g.push_back(id(turnedAbout(axis, Vec3(all[S(i)]), k * step)));
+    return same(g);
+  };
+  const std::set<Face> was = facesOf(before), is = facesOf(now);
+  std::set<Face> faces = is;
+  std::vector<Face> gone, fresh;
+  std::set_difference(was.begin(), was.end(), is.begin(), is.end(), std::back_inserter(gone));
+  std::set_difference(is.begin(), is.end(), was.begin(), was.end(), std::back_inserter(fresh));
+  for (int k = 1; k < n; ++k)
+    for (auto& f : gone) faces.erase(turned(f, k));
+  for (int k = 0; k < n; ++k)
+    for (auto& f : fresh) faces.insert(turned(f, k));
+  auto keysOf = [&](const SubD& s) {
+    std::pair<std::set<Key>, std::set<int>> out;
+    for (auto [a, b] : s.crease) out.first.insert(key(id(s.v[S(a)]), id(s.v[S(b)])));
+    for (int c : s.corner) out.second.insert(id(s.v[S(c)]));
+    return out;
+  };
+  const auto k0 = keysOf(before), k1 = keysOf(now);
+  auto spread = [&](const Key& e, int k) { return key(id(turnedAbout(axis, Vec3(all[S(e.first)]), k * step)), id(turnedAbout(axis, Vec3(all[S(e.second)]), k * step))); };
+  std::set<Key> crease = k1.first;
+  std::set<int> corner = k1.second;
+  for (int k = 1; k < n; ++k) {
+    for (auto& e : k0.first) if (!k1.first.count(e)) crease.erase(spread(e, k));
+    for (int c : k0.second) if (!k1.second.count(c)) corner.erase(id(turnedAbout(axis, Vec3(all[S(c)]), k * step)));
+  }
+  for (int k = 1; k < n; ++k) {
+    for (auto& e : k1.first) if (!k0.first.count(e)) crease.insert(spread(e, k));
+    for (int c : k1.second) if (!k0.second.count(c)) corner.insert(id(turnedAbout(axis, Vec3(all[S(c)]), k * step)));
+  }
+  r.f.assign(faces.begin(), faces.end()), r.v = all, r.crease = crease, r.corner = corner;
+  r.around.reset(), r.turns = 0;
+  r = compact(std::move(r));
+  // Changes that run into their own copies can't be told apart: then the change stays as made, by itself.
+  const Net net(r);
+  const bool fits = oriented(r) && std::all_of(net.edgeFaces.begin(), net.edgeFaces.end(), [](auto& u) { return u.size() < 3; }) &&
+                    std::all_of(r.crease.begin(), r.crease.end(), [&](auto& e) { return net.edge(e.first, e.second) >= 0; });
+  if (!fits) {
+    r = now, r.around.reset(), r.turns = 0;
+    return r;
+  }
+  r.around = before.around, r.turns = n;
+  return r;
+}
+}  // namespace
+
 SubD alike(const SubD& now, const SubD& before) {
+  if (before.around && before.turns > 1) return alikeAround(now, before);
   if (!before.mirror) return now;
   Plane p = *before.mirror;
   const Vec3 z = p.normal();

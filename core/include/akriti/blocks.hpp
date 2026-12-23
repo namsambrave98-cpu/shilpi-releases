@@ -6,6 +6,7 @@
 
 #include <functional>
 #include <map>
+#include <optional>
 #include <set>
 #include <string>
 #include <vector>
@@ -54,6 +55,9 @@ void beginEdit(Document& doc, ObjectId use);
 void endEdit(Document& doc, bool keep);
 
 Object use(const Document& doc, int id, const Matrix& at);  // to be added to the document
+// Of an attached file or a linked block: only what reaches into a box (in the model), or all of it again.
+constexpr const char* kLimit = "LimitReferenceModel";   // user text on the use
+void limit(Document& doc, ObjectId use, const std::optional<BBox>& box);
 // The words that each use of a block fills in for itself (its texts' attribute fields), each key once.
 struct Attribute {
   std::string key, prompt, standard;
