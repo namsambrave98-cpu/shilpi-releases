@@ -8,6 +8,9 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+#ifndef RRF_SUBKEY_WOW6464KEY  // the headers hide it when building for Windows 7
+#define RRF_SUBKEY_WOW6464KEY 0x00010000
+#endif
 
 #include <filesystem>
 #include <fstream>

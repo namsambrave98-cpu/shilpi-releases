@@ -484,7 +484,8 @@ bool App::spaceSubmits() const {
   }
   if (input_.empty()) return true;
   if (input_.find(' ') != std::string::npos) return false;
-  if (CommandRegistry::instance().find(input_)) return true;
+  // GrasshopperSet, GrasshopperOpen and the like take words on the same line.
+  if (auto* c = CommandRegistry::instance().find(input_)) return c->group != "Grasshopper" || c->name == "Grasshopper";
   if (auto* c = findAppCommand(input_)) return !c->ask.empty();
   return false;
 }
