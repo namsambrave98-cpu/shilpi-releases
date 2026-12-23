@@ -141,7 +141,8 @@ void App::optionsWindow() {
   const float k = ImGui::GetFontSize() / 13.0f;
   const ImVec2 mid = ImGui::GetMainViewport()->GetCenter();
   ImGui::SetNextWindowPos({mid.x, mid.y + 60 * k}, ImGuiCond_Appearing, {0.5f, 0.5f});   // the toolbars stay in sight
-  ImGui::SetNextWindowSize({820 * k, 560 * k}, ImGuiCond_Appearing);
+  const ImVec2 room = ImGui::GetMainViewport()->WorkSize;
+  ImGui::SetNextWindowSize({std::min(820 * k, room.x * 0.9f), std::min(560 * k, room.y * 0.8f)}, ImGuiCond_Appearing);
   if (ImGui::Begin("Options", &showOptions_, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoDocking)) {
     const ImVec2 wp = ImGui::GetWindowPos(), ws = ImGui::GetWindowSize();
     optionsBox_ = {wp.x, wp.y, wp.x + ws.x, wp.y + ws.y};
