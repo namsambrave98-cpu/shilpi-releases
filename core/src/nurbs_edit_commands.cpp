@@ -347,21 +347,33 @@ void blendPreview(CommandContext& c, CommandPreview& out) {
   }
   const nurbs::Blend b = blendOf(a, n.state);
   out.shapes.push_back(b.surface());
-  for (auto& h : b.shapes()) {
-    const auto p = b.section(h.t);
-    for (std::size_t i = 0; i + 1 < p.size(); ++i) out.lines.push_back({p[i], p[i + 1]});
+  auto across = [&](double t) {  // the shape curve at one place, by repeated halfway points
+    const auto p = b.section(t);
     std::vector<Vec3> q;
-    for (int i = 0; i <= 24; ++i) {  // the shape curve itself, by repeated halfway points
+    for (int i = 0; i <= 24; ++i) {
       std::vector<Vec3> k = p;
       for (std::size_t m = k.size(); m > 1; --m)
         for (std::size_t j = 0; j + 1 < m; ++j) k[j] = k[j] + (k[j + 1] - k[j]) * (i / 24.0);
       q.push_back(k[0]);
     }
     for (std::size_t i = 0; i + 1 < q.size(); ++i) out.lines.push_back({q[i], q[i + 1]});
-    const double r = (p.back() - p.front()).length() * 0.02;
-    for (auto& x : b.handles())
-      if (std::abs(b.shapes()[std::size_t(x.shape)].t - h.t) < 1e-12)
-        for (const Vec3& d : {Vec3{r, 0, 0}, Vec3{0, r, 0}, Vec3{0, 0, r}}) out.lines.push_back({x.at - d, x.at + d});
+  };
+  for (int i = 1; i < 8; ++i) across(i / 8.0);
+  const auto handles = b.handles();
+  for (int k = 0; k < int(b.shapes().size()); ++k) {
+    const double t = b.shapes()[std::size_t(k)].t;
+    across(t);
+    const auto p = b.section(t);
+    for (std::size_t i = 0; i + 1 < p.size(); ++i) out.lines.push_back({p[i], p[i + 1]});
+    const double r = (p.back() - p.front()).length() * 0.03;
+    for (auto& x : handles) {
+      if (x.shape != k) continue;
+      Vec3 c[8];
+      for (int i = 0; i < 8; ++i) c[i] = x.at + Vec3{i & 1 ? r : -r, i & 2 ? r : -r, i & 4 ? r : -r};
+      for (int i = 0; i < 8; ++i)
+        for (int e = 1; e < 8; e <<= 1)
+          if (!(i & e)) out.lines.push_back({c[i], c[i | e]});
+    }
   }
 }
 

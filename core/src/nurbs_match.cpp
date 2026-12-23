@@ -328,20 +328,20 @@ std::vector<EdgeOf> chainFrom(const EdgeOf& start, const std::vector<EdgeOf>& am
       more = false;
       double best = degrees / kDeg;
       std::size_t pick = 0;
-      bool far = false;
+      bool other = false;
       for (std::size_t i = 0; i < among.size(); ++i) {
         if (used[i]) continue;
         for (bool last : {false, true}) {
           const Tip t = tip(among[i].edge, last);
           if (t.p.Distance(at.p) > tol || t.d.Magnitude() < 1e-12 || at.d.Magnitude() < 1e-12) continue;
-          if (const double a = t.d.Reversed().Angle(at.d); a < best) best = a, pick = i, far = !last, more = true;
+          if (const double a = t.d.Reversed().Angle(at.d); a < best) best = a, pick = i, other = !last, more = true;
         }
       }
       if (!more) break;
       used[pick] = true;
       if (way == 1) r.push_back(among[pick]);
       else r.insert(r.begin(), among[pick]);
-      at = tip(among[pick].edge, far);
+      at = tip(among[pick].edge, other);
       if (way == 1 && at.p.Distance(first.p) < tol) return r;  // all the way round
     }
   }

@@ -186,6 +186,11 @@ Commands here change the control points and knots themselves; trims and holes st
 - **Points:** `PointsOn` (F10) shows control points, `EditPtOn` shows points on the curve itself. Click to pick, Shift adds, drag or use the gumball. `SelU`, `SelV` and `SelUV` pick whole rows, `NextU` and its relatives step along them. With points picked, `Weight`, `MoveUVN` and Delete work on them; on a surface, whole rows can be deleted.
 - **Structure:** `InsertKnot`, `RemoveKnot`, `ChangeDegree` and `SrfSeam` or `CrvSeam` keep the shape (removing knots may change it a little). `InsertControlPoint` leaves the other points in place, so the shape changes a little. `MakePeriodic` makes closed shapes smooth all the way round.
 - **Meeting smoothly:** `Match` and `GCon` for curves, `MatchSrf`, `BlendSrf` and `EdgeContinuity` for surfaces. The report gives gap, angle and curvature difference; G0 is position, G1 tangency, G2 curvature.
+- **Shaping a blend:** after the two edges `BlendSrf` shows its shape curves with handles. Click a handle, then its new place; Enter makes the surface. `Symmetric` moves the other side too, `Turning` lets a handle swing sideways, and `Click to` adds or removes shape curves. `SameHeight` and `PlanarSections` work as in Rhino. The blend stays smooth at both edges whatever you do. With Record History on it follows when its inputs change.
+- **Edges in several pieces:** `ChainEdges=Yes` in `MatchSrf` and `BlendSrf` takes every edge that carries on smoothly from the one you pick, also on other surfaces.
+- **Matching both ways:** `Average=Yes` in `MatchSrf` changes both surfaces so they meet halfway. `ClosestPoints=Yes` fits a short edge onto part of a long one. `Isocurves` sets which way the isocurves cross the edge.
+- **From curves:** `Sweep2` keeps the rails exactly and uses the sections' own control points. `NetworkSrf` takes closed curves too, in one direction or both.
+- **Mending:** `RemoveMicroEdges` takes out slivers and tiny edges that make `Check` say an object is not valid.
 - **Joining:** `Join` joins edges within twice the tolerance and never moves the surfaces. `JoinEdge` closes wider gaps, `UnjoinEdge` opens a joined edge, `NonmanifoldMerge` lets more than two surfaces share one. `ShowEdges` marks naked edges in magenta and non-manifold ones in orange.
 
 ## Drafting

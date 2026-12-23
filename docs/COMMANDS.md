@@ -9,7 +9,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `Array` |  | All | Copies in rows, columns and levels |
 | `ArrayLinear` |  | All | Copies spaced along a direction |
 | `ArrayPolar` |  | All | Copies rotated around a centre |
-| `BlendSrf` |  | All | Smooth surface joining two surface edges |
+| `BlendSrf` |  | All | Smooth surface joining two surface edges, with handles for its shape |
 | `BooleanDifference` | Difference, BD, Subtract | Model | Cut solids away from others |
 | `BooleanIntersection` | Intersection, BI | Model | Keep only the shared volume of two solids |
 | `BooleanUnion` | Union, BU | Model | Join solids into one |
@@ -56,7 +56,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `MakePeriodic` |  | All | Make closed curves and surfaces smooth all the way round |
 | `MakeUniform` |  | All | Give curves and surfaces evenly spaced knots, keeping their control points |
 | `Match` |  | All | Change the end of a curve so it carries on from another curve or edge |
-| `MatchSrf` |  | All | Change a surface near an untrimmed edge so it meets another surface's edge |
+| `MatchSrf` |  | All | Change a surface near an untrimmed edge so it meets another surface's edge, or a chain of edges |
 | `Material` |  | All | Set the material of objects |
 | `MergeSrf` |  | All | Make two untrimmed surfaces that share an edge into one surface |
 | `Mirror` | Mi | All | Mirror objects across a line on the construction plane |
@@ -77,6 +77,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `Redo` |  | All | Redo the last undone change |
 | `RemoveControlPoint` |  | All | Take out the control point (on a surface the row) nearest a point; the shape changes a little |
 | `RemoveKnot` |  | All | Remove the knot of a curve or surface nearest a point |
+| `RemoveMicroEdges` |  | All | Take edges and slivers of faces out that are too small to matter, and close up behind them |
 | `RemoveMultiKnot` |  | All | Bring repeated knots down to one; where they are not a kink the shape stays |
 | `Revolve` | Rev | Model | Revolve curves around an axis |
 | `Rotate` | Ro | All | Rotate objects about a centre on the construction plane |
