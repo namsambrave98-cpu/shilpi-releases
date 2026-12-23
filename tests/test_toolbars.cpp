@@ -82,3 +82,49 @@ TEST_CASE("toolbars: what the user made is kept, and later versions add to it") 
   for (auto* bad : {"", "{", "[]", "{\"bars\":3}", "{\"bars\":[],\"groups\":[{\"bars\":[4]}],\"known\":[]}"}) CHECK(!r.read(bad, standard));
   CHECK(r.text() == before);
 }
+
+TEST_CASE("toolbars: the left side shows what makes things for the picked tab") {
+  BarLayout l = standardBars(false);
+  const auto left = [](const BarLayout& k) { return k.shownIn(k.groups[std::size_t(k.where("Main").first)]); };
+  CHECK(left(l) == "Main");                                  // Standard
+  for (auto [tab, set] : {std::pair{"Curve Tools", "Make Curves"}, {"Surface Tools", "Make Surfaces"}, {"Solid Tools", "Make Solids"},
+                          {"Mesh Tools", "Make Meshes"}, {"SubD Tools", "Make SubD"}, {"Render Tools", "Make Lights"}, {"Drafting", "Make Notes"}}) {
+    l.open(tab);
+    CHECK(left(l) == set);
+    CHECK(l.find(set)->tools.front().left == "Cancel");
+    CHECK(!l.shown(set));                                    // not a tab of its own
+  }
+  l.open("Transform");
+  CHECK(left(l) == "Main");
+  l.pick(0, l.where("Solid Tools").second);
+  CHECK(left(l) == "Make Solids");
+
+  // Kept between runs; turned off, "Main" stays.
+  BarLayout r;
+  REQUIRE(r.read(l.text(), standardBars(false)));
+  CHECK(left(r) == "Make Solids");
+  CHECK(!r.shown("Make Solids"));
+  r.follow = false;
+  BarLayout q;
+  REQUIRE(q.read(r.text(), standardBars(false)));
+  CHECK(left(q) == "Main");
+
+  // It goes with the left side wherever the user puts that, and a set placed by hand is not doubled.
+  l.place({"Main"}, Edge::Float, {20, 30});
+  CHECK(left(l) == "Make Solids");
+  l.place({"Make Solids"}, Edge::Right);
+  CHECK(left(l) == "Main");
+  l.hide("Make Solids");
+  CHECK(left(l) == "Make Solids");
+
+  // A file from before this: the tab that was open decides, and no set comes up as a tab.
+  BarLayout old = standardBars(false);
+  old.open("Surface Tools");
+  std::string t = old.text();
+  for (const char* key : {"\"picked\"", "\"follow\""}) t.replace(t.find(key), 2, "\"x");
+  REQUIRE(r.read(t, standardBars(false)));
+  CHECK(left(r) == "Make Surfaces");
+
+  BarLayout bim = standardBars(true);
+  CHECK(left(bim) == "Make BIM");
+}

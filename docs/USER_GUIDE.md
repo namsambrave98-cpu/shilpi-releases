@@ -198,6 +198,10 @@ The gear at the top right of every screen, or `Options`, opens the settings.
 - With the *Toolbars* page of Options open, click a button to change what it does, its right click, its picture and the relatives behind its triangle. Drag commands from the list onto a toolbar, and drag buttons off to take them away.
 - `ToolbarReset` puts everything back.
 
+### The left side follows the tab
+
+The tabs at the top mostly hold the tools that change things. The left side shows the ways of making them for the tab you picked: curves for *Curve Tools*, surfaces (loft, sweeps, network, patch...) for *Surface Tools*, and so on for solids, meshes, SubD, lights (*Render Tools*), notes (*Drafting*) and BIM. The other tabs keep the general tools there. Each set is a toolbar of its own (*Make Curves*, *Make Surfaces*...) that you can change like any other. To keep the general tools there all the time, right-click the dotted handle and untick *Left side follows the tab*.
+
 ## Typing points and values
 
 - `10,20` or `10,20,5` — a point on the view's construction plane

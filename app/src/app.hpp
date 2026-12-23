@@ -191,6 +191,7 @@ class App {
   void barButtons(const std::string& bar, ImVec2 room, float size, bool upright);
   void barStrip(int group, ImVec2 pos, float width, bool gear);
   void barContextMenu();
+  void toolbarTicks();
   void newBar();
   ImVec4 dockedBars(ImVec4 at, float rightW);         // gives what is left
   void floatingBars();
