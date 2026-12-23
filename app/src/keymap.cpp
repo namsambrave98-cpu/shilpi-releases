@@ -159,6 +159,27 @@ const std::vector<AppCommand>& App::appCommands() {
       {"MaterialLibrary", "Akriti's own materials", "", {}, ""},
       {"SnapToSubDObject", "Object snaps on SubD objects on or off", "", {}, ""},
       {"SubDFaceEdgeVertexToggle", "Ctrl+Shift+click picks faces, edges, points or all of them", "", {}, ""},
+      {"GumballAutoReset", "Whether the gumball goes back to its own directions after a turn", "", {}, ""},
+      {"GumballDynamicRelocate", "Whether dragging the middle of the gumball moves the gumball alone", "", {}, ""},
+      {"GumballScaleMode", "Typed sizes at the gumball's scale squares: a factor or a size", "Scale by", {"Relative", "Absolute"}, "Relative"},
+      {"DragCopy", "Whether dragging objects leaves the originals", "", {}, ""},
+      {"SwapView", "Two views change places", "", {}, ""},
+      {"ShadeSelected", "Show the selected objects shaded in every view, or as the view does", "", {}, ""},
+      {"BackgroundBitmap", "A picture behind a view that stays still", "Picture behind the view", {"Place", "Gray", "Remove"}, "Place"},
+      {"Menus", "Show or hide the menus along the top", "", {}, ""},
+      {"ToolbarReset", "Menus, toolbars and panels as they were at first", "", {}, ""},
+      {"ToolbarLock", "Whether toolbars can be moved", "", {}, ""},
+      {"PopupToolbar", "A toolbar as a list at the cursor", "", {}, ""},
+      {"Containers", "Show or hide the tools on the left and the panels on the right", "Show or hide", {"Left", "Right", "Show", "Hide"}, "Right"},
+      {"Linetypes", "The linetypes: see them and give one to objects", "", {}, ""},
+      {"ContentFilter", "Find materials in the library", "", {}, ""},
+      {"DownloadLibraryTextures", "The library's textures come with Akriti", "", {}, ""},
+      {"SelMappingWidget", "Handles of the texture mapping of the selection", "", {}, ""},
+      {"DecimalPoint", "Decimal point or comma in dimensions", "Decimal mark", {"Point", "Comma"}, "Point"},
+      {"LoadScript", "Run a Python file", "", {}, ""},
+      {"RunScript", "Run a Python file", "", {}, ""},
+      {"Run", "Open a file, folder or program", "", {}, ""},
+      {"Reset", "Snaps, filters, gumball and toolbars as they were at first", "Put everything back as it was at first?", {"Yes", "No"}, "No"},
       {"MappingWidget", "Handles to move, turn and size the texture mapping of the selection", "", {}, ""},
       {"MappingWidgetOff", "Hide the texture mapping handles", "", {}, ""},
       {"UVEditor", "Move, turn and size the pieces of unwrapped textures", "", {}, ""},
@@ -468,7 +489,7 @@ bool App::windowCommand(const std::string& line, bool ask) {
       focusInput_ = true;
       return true;
     }
-  return renderCommand(line) || extraCommand(line) || moreCommand(line) || blockCommand(line) || notesCommand(line) || materialsUi_->command(line) || layoutCommand(line) || pointsCommand(line) || displayModeCommand(line) || viewCommand(line);
+  return lastCommand(line) || renderCommand(line) || extraCommand(line) || moreCommand(line) || blockCommand(line) || notesCommand(line) || materialsUi_->command(line) || layoutCommand(line) || pointsCommand(line) || displayModeCommand(line) || viewCommand(line);
 }
 
 // The answer to a window command's options ("Zoom", then "Extents").

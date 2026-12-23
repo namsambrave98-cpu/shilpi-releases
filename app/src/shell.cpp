@@ -303,6 +303,7 @@ bool App::menuCommand(const char* label, const char* command, bool on, bool enab
 }
 
 void App::menuBar() {
+  if (!menus_) return;
   if (!ImGui::BeginMainMenuBar()) return;
   // Lists of commands; "Name>" opens a submenu that "<" closes, "-" draws a line.
   auto list = [&](std::initializer_list<const char*> items) {
@@ -372,7 +373,7 @@ void App::menuBar() {
           "Origin=CPlaneOrigin", "Elevation=CPlaneElevation", "To object=CPlaneObject", "3 points=CPlane3Pt",
           "From view=CPlane View", "Same in all views=CopyCPlaneToAll", "-", "Named construction planes=NamedCPlane", "Moves with an object=MPlane", "Follows the selection=AutoAlignCPlane", "<", "Guides>", "Add guide=AddGuide", "Remove guide=RemoveGuide", "SmartTrack", "<", "Viewport layout>", "4 viewports=4View", "3 viewports=3View", "Split top and bottom=SplitViewportHorizontal", "Split side by side=SplitViewportVertical", "New viewport=NewViewport", "New viewport window=NewFloatingViewport", "Into its own window or back=ToggleFloatingViewport", "Close viewport=CloseViewport", "-",
           "Maximise or restore=MaxViewport", "Next=NextViewport", "Lock this view=LockViewport",
-          "Line up parallel views=SynchronizeViews", "<", "Clipping>", "ClippingPlane", "Look at a section=ViewClippingSections", "Extract sections=ExtractClippingSections", "Extract slices=ExtractClippingSlices", "Section drawings=ClippingDrawings", "Update section drawings=UpdateClippingDrawings", "<", "Object display mode=SetObjectDisplayMode", "Picture", "Capture to file=ViewCaptureToFile", "Capture to clipboard=ViewCaptureToClipboard", "Picture of the window=ScreenCaptureToFile", "Viewport properties=ViewportProperties", "-"});
+          "Line up parallel views=SynchronizeViews", "Swap two views=SwapView", "<", "Picture behind the view>", "Place=BackgroundBitmap", "Turn the camera to it=PerspectiveMatch", "Take it away=BackgroundBitmap Remove", "<", "Clipping>", "ClippingPlane", "Look at a section=ViewClippingSections", "Extract sections=ExtractClippingSections", "Extract slices=ExtractClippingSlices", "Section drawings=ClippingDrawings", "Update section drawings=UpdateClippingDrawings", "<", "Object display mode=SetObjectDisplayMode", "Picture", "Capture to file=ViewCaptureToFile", "Capture to clipboard=ViewCaptureToClipboard", "Picture of the window=ScreenCaptureToFile", "Viewport properties=ViewportProperties", "-"});
     auto& o = views_[activeView_].opt;
     auto mode = [&](const char* label, const char* cmd, bool on) { menuCommand(label, cmd, on); };
     mode("Wireframe", "SetDisplayMode Wireframe", !o.shaded && !o.rendered);
@@ -470,7 +471,7 @@ void App::menuBar() {
           "Non-uniform=ScaleNU", "By plane=ScaleByPlane", "<", "Mirror", "Orient>", "2 points=Orient", "3 points=Orient3Pt", "On surface=OrientOnSrf", "On curve=OrientOnCrv", "Curve to edge=OrientCrvToEdge", "To another CPlane=RemapCPlane", "<",
           "Array>", "Rectangular=Array", "Linear=ArrayLinear", "Polar=ArrayPolar", "Along curve=ArrayCrv", "Along surface=ArraySrf", "Along curve on surface=ArrayCrvOnSrf", "<", "-", "Align", "Distribute",
           "Set points=SetPt", "Project to CPlane=ProjectToCPlane", "Box edit=BoxEdit", "-", "Twist", "Bend", "Taper", "Shear", "Stretch", "Cage editing>", "Cage", "Bend with a cage=CageEdit", "Let go=ReleaseFromCage", "Originals=ExtractOriginalCaptives", "-", "Select captives=SelCaptives", "Select controls=SelControls", "<", "Symmetry",
-          "Soft move=SoftMove", "Maelstrom", "Flow along curve=Flow", "Flow along surface=FlowAlongSrf", "Splop", "Smooth"});
+          "Soft move=SoftMove", "Soft move, turn or scale=SoftTransform", "Maelstrom", "Flow along curve=Flow", "Flow along surface=FlowAlongSrf", "Splop", "Smooth"});
     ImGui::EndMenu();
   }
   if (ImGui::BeginMenu("Dimension")) {
@@ -648,6 +649,22 @@ void App::toolButton(const char* left, const char* right, float size) {
 
 float App::toolbarHeight() const { return ImGui::GetFrameHeight() + 34 * uiPx() + 6 * uiPx(); }
 float App::sideBarWidth() const { return 2 * 32 * uiPx() + 10 * uiPx(); }
+
+std::vector<std::string> App::toolbarCommands(const std::string& name) const {
+  auto low = [](std::string s) {
+    for (auto& c : s) c = char(std::tolower((unsigned char)c));
+    return s;
+  };
+  std::vector<std::string> out;
+  for (auto& t : persona_ == Persona::Bim ? bimTabs() : modelTabs())
+    if (low(t.name).rfind(low(name), 0) == 0) {
+      for (auto& b : t.tools)
+        for (const char* c : {b.left, b.right})
+          if (c && *c != '|') out.push_back(c);
+      break;
+    }
+  return out;
+}
 
 bool App::showToolbarTab(const std::string& name) {
   const auto& tabs = persona_ == Persona::Bim ? bimTabs() : modelTabs();

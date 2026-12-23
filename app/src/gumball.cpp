@@ -83,6 +83,10 @@ void App::gumballPlace(const ViewPanel& v) {
   g.axes[0] = cp.xAxis;
   g.axes[1] = cp.yAxis;
   g.axes[2] = cp.normal();
+  if (!g.turnedFor.empty()) {
+    if (g.turnedFor == gumballKey()) std::copy(g.turned, g.turned + 3, g.axes);
+    else g.turnedFor.clear();
+  }
 }
 
 void App::gumballUpdate(ViewPanel& v, int index, ImVec2 p0, float scale, std::uint32_t pw, std::uint32_t ph,
@@ -177,7 +181,7 @@ void App::gumballUpdate(ViewPanel& v, int index, ImVec2 p0, float scale, std::ui
       g.uniform = false;
       g.copy = false;
       // Ctrl-drag on the centre square moves the gumball itself.
-      g.relocating = g.active == Gumball::Free && io.KeyCtrl;
+      g.relocating = g.active == Gumball::Free && io.KeyCtrl != gumballDynamic_;
       g.dragged = false;
       g.pressAt = m;
       activeView_ = index;
@@ -287,6 +291,18 @@ void App::gumballApply(int handle, double value, const Vec3& delta, bool uniform
   if ((isMove(handle) || isExt(handle) || isPlane(handle) || handle == Gumball::Free) && delta.length() < 1e-9) return;
   if (isRot(handle) && std::abs(value) < 1e-9) return;
   if (isScale(handle) && std::abs(value - 1) < 1e-12) return;
+  struct Keep {   // after the change: with GumballAutoReset off, the gumball keeps its place and turn
+    App& a;
+    Vec3 axes[3], centre;
+    ~Keep() {
+      if (a.gumballReset_) return;
+      auto& g = a.gumball_;
+      std::copy(axes, axes + 3, g.turned);
+      g.turnedFor = g.placedFor = a.gumballKey(), g.placed = centre;
+    }
+  } keep{*this, {g.axes[0], g.axes[1], g.axes[2]}, g.centre + (isExt(handle) ? Vec3{} : delta)};
+  if (isRot(handle))
+    for (auto& u : keep.axes) u = rotateVec(u, g.axes[ax], value);
   if (g.parts) {
     if (isExt(handle)) return extrudeParts(delta);
     gp_Trsf t;
@@ -393,7 +409,7 @@ void App::gumballTypedInput() {
   if (!g.typedOpen) return;
   int h = g.typedHandle;
   const char* what = isRot(h)                                ? "Angle in degrees"
-                     : isScale(h)                            ? (ImGui::IsKeyDown(ImGuiMod_Shift) ? "Scale factor (all axes)" : "Scale factor")
+                     : isScale(h)                            ? (gumballSizes_ ? "New size in mm" : ImGui::IsKeyDown(ImGuiMod_Shift) ? "Scale factor (all axes)" : "Scale factor")
                      : isExt(h)                              ? "Extrude distance"
                      : isPlane(h) || h == Gumball::Free ? "Move by x,y in that plane"
                                                              : "Move distance";
@@ -430,6 +446,17 @@ void App::gumballTypedInput() {
   double val = std::strtod(g.typed.c_str(), &end);
   if (end == g.typed.c_str()) return print("Type a number");
   if (isMove(h) || isExt(h)) return gumballApply(h, 0, g.axes[ax] * val, false);
+  if (isScale(h) && gumballSizes_) {
+    // The size along the axis now, from the corners of the box.
+    double lo = 1e300, hi = -1e300;
+    for (int k = 0; k < 8; ++k) {
+      const double d = Vec3{k & 1 ? g.box.max.x : g.box.min.x, k & 2 ? g.box.max.y : g.box.min.y, k & 4 ? g.box.max.z : g.box.min.z}.dot(g.axes[ax]);
+      lo = std::min(lo, d), hi = std::max(hi, d);
+    }
+    if (hi - lo < 1e-9) return print("There is no size along that direction to change");
+    if (val <= 0) return print("Type a size above zero");
+    val /= hi - lo;
+  }
   gumballApply(h, val, {}, isScale(h) && g.typedUniform);
 }
 

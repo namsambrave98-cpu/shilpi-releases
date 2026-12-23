@@ -104,6 +104,8 @@ Point at a view's title and open its menu, then **Viewport layout**: split the v
 
 WindowLayout keeps the panels and views under a name and brings them back. ViewportProperties shows the lens, the camera and what it looks at. WalkAbout walks with the arrow keys, Turntable keeps turning, TiltView turns the picture.
 
+`BackgroundBitmap` puts a photo behind a view, and `PerspectiveMatch` turns the camera until the model lies on it: click six points of the model, each followed by its place in the photo.
+
 ### Guides and SmartTrack
 
 - **AddGuide** draws an endless line by two points; the cursor snaps to guides and to where they cross. RemoveGuide takes one away, or all. They are kept in the file.
@@ -418,6 +420,8 @@ STEP, IGES, STL, DXF and SVG — all objects or only the selection — and PDF
 
 Materials, their pictures and the texture mapping also go through `.3dm`. Patterns are written as pictures, so other
 programs show them too.
+
+`Worksession Attach` shows another file behind this one: locked, but there to snap to. `Worksession Refresh` reads it again after someone has saved it. `STEPTree`, `StepUnitsAndTolerance` and `IGESStudy` tell what is in such a file before you open it, and `Rescue3dmFile` brings in what can still be read of a damaged Rhino file.
 
 ### Options, notes and copies
 

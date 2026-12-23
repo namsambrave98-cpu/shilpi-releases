@@ -262,15 +262,21 @@ bool isExtrusion(const Object& o) {
   return false;
 }
 
+TopoDS_Face oneFace(const TopoDS_Shape& s) {
+  TopExp_Explorer f(s, TopAbs_FACE);
+  if (!f.More() || BRep_Tool::Surface(TopoDS::Face(f.Current())).IsNull()) throw GeometryError("pick a surface");
+  return TopoDS::Face(f.Current());
+}
+
 // ---- isocurves
 struct IsoOn {
   bool alongU = false;       // it runs in U
   double off = 1e300;        // how far the curve lies from an isocurve, in the surface's own measure
 };
 IsoOn isoOf(const TopoDS_Shape& face, const TopoDS_Shape& curve) {
-  TopExp_Explorer fx(face, TopAbs_FACE), ex(curve, TopAbs_EDGE);
-  if (!fx.More() || !ex.More()) throw GeometryError("pick a surface and a curve");
-  const TopoDS_Face f = TopoDS::Face(fx.Current());
+  TopExp_Explorer ex(curve, TopAbs_EDGE);
+  if (!ex.More()) throw GeometryError("pick a surface and a curve");
+  const TopoDS_Face f = oneFace(face);
   ShapeAnalysis_Surface s(BRep_Tool::Surface(f));
   double u0, u1, v0, v1;
   BRepTools::UVBounds(f, u0, u1, v0, v1);
@@ -293,6 +299,11 @@ IsoOn isoOf(const TopoDS_Shape& face, const TopoDS_Shape& curve) {
 constexpr const char* kSession = "Worksession";   // user text on the uses of attached files
 
 }  // namespace
+
+std::vector<Vec3>& matchPairs() {
+  static std::vector<Vec3> p;
+  return p;
+}
 
 void registerMoreCommands(CommandRegistry& r) {
   auto add = [](CommandRegistry& reg, CommandDef d) { reg.add(std::move(d)); };
@@ -557,6 +568,20 @@ void registerMoreCommands(CommandRegistry& r) {
     add(r, d);
   }
 
+  {
+    // Six pairs. The window that asked turns its camera (it knows what the places are on the screen).
+    CommandDef d;
+    d.name = "PerspectiveMatch", d.group = "View", d.help = "Turn the camera so the model lies on the picture behind the view: six points of the model, each with its place in the picture";
+    for (int i = 0; i < 6; ++i) d.inputs.push_back(pt("Point " + std::to_string(i + 1) + " on the model")), d.inputs.push_back(pt("Where point " + std::to_string(i + 1) + " is in the picture"));
+    for (std::size_t i = 0; i < d.inputs.size(); ++i) d.inputs[i].key = (i % 2 ? "q" : "p") + std::to_string(i / 2);
+    d.run = [](CommandContext& c) {
+      matchPairs().clear();
+      for (std::size_t i = 0; i < 12; ++i) matchPairs().push_back(c.point(i));
+    };
+    d.modifiesDocument = false;
+    add(r, d);
+  }
+
   // ---- extrusions are ordinary solids and surfaces here
   add(r, {"SelExtrusion", {}, "Select objects that are extrusions: one outline pushed along a line", "Select", Persona::All, {}, [](CommandContext& c) {
             std::vector<ObjectId> ids(c.doc().selection().begin(), c.doc().selection().end());
@@ -594,7 +619,7 @@ void registerMoreCommands(CommandRegistry& r) {
       o.shape = moved(c), o.names = nameFresh(o.shape, nextTag("iso")), o.history.reset();
       c.doc().replace(o.id, o), c.created.push_back(o.id);
     };
-    d.preview = [moved](CommandContext& c, CommandPreview& out) { out.shapes.push_back(moved(c)); };
+    d.preview = [moved](CommandContext& c, CommandPreview& out) { if (c.has(2)) out.shapes.push_back(moved(c)); };
     add(r, d);
   }
   add(r, {"SplitRefitSurface", {"SplitRefitSrf"}, "Split a surface with curves and rebuild the parts so the cuts are their own edges", "Surfaces", Persona::All,
@@ -653,11 +678,11 @@ void registerMoreCommands(CommandRegistry& r) {
     auto laid = [](CommandContext& c) {
       BBox b;
       for (auto id : c.objects(0)) b.add(xf::boxOf(c.doc(), id));
-      const TopoDS_Face f = TopoDS::Face(TopExp_Explorer(c.shapes(1)[0], TopAbs_FACE).Current());
+      const TopoDS_Face f = oneFace(c.shapes(1)[0]);
       const Handle(Geom_Surface) s = BRep_Tool::Surface(f);
       double u0, u1, v0, v1;
       BRepTools::UVBounds(f, u0, u1, v0, v1);
-      const double w = std::max(1e-9, b.max.x - b.min.x), h = std::max(1e-9, b.max.y - b.min.y), k = c.number(2) * (c.text(3) == "Yes" ? -1 : 1) * (f.Orientation() == TopAbs_REVERSED ? -1 : 1);
+      const double w = std::max(1e-9, b.max.x - b.min.x), h = std::max(1e-9, b.max.y - b.min.y), k = (c.has(2) ? c.number(2) : 1) * (c.has(3) && c.text(3) == "Yes" ? -1 : 1) * (f.Orientation() == TopAbs_REVERSED ? -1 : 1);
       auto to = [=](const Vec3& p) {
         gp_Pnt q;
         gp_Vec a, e;
@@ -688,12 +713,12 @@ void registerMoreCommands(CommandRegistry& r) {
         c.created.push_back(c.doc().add(std::move(o)));
       }
     };
-    d.preview = [laid](CommandContext& c, CommandPreview& out) { out.shapes = laid(c); };
+    d.preview = [laid](CommandContext& c, CommandPreview& out) { if (c.has(1)) out.shapes = laid(c); };
     add(r, d);
   }
   add(r, {"SetMeshSurfaceParameters", {}, "Give a mesh the texture coordinates of the surface it lies on", "Mesh", Persona::All, {objs("Meshes", [](const Object& o) { return o.kind() == GeomKind::Mesh; }), objs("Surface", oneSurface, 1, false)},
           [](CommandContext& c) {
-            const TopoDS_Face f = TopoDS::Face(TopExp_Explorer(c.shapes(1)[0], TopAbs_FACE).Current());
+            const TopoDS_Face f = oneFace(c.shapes(1)[0]);
             ShapeAnalysis_Surface s(BRep_Tool::Surface(f));
             double u0, u1, v0, v1, far = 0;
             BRepTools::UVBounds(f, u0, u1, v0, v1);
