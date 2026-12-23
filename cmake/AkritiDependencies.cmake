@@ -139,3 +139,25 @@ if(AKRITI_BUILD_TESTS)
     FetchContent_Populate(doctest)
   endif()
 endif()
+
+# --- QuickJS-ng (MIT): the script language of the AI tools and the command line. Only the language itself: without
+# its library of file and system functions, so a script reaches nothing but what Akriti gives it. ---
+FetchContent_Declare(quickjs
+  URL https://github.com/quickjs-ng/quickjs/archive/refs/tags/v0.18.0.tar.gz
+  URL_HASH SHA256=28bcd89aa3683fd2a946537e5ce3f11cc46b5cbf3383c7561aaef3df5ff9f1dd
+  DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+  SOURCE_SUBDIR akriti-do-not-build)
+FetchContent_MakeAvailable(quickjs)
+add_library(akriti_js STATIC ${quickjs_SOURCE_DIR}/quickjs.c ${quickjs_SOURCE_DIR}/dtoa.c
+  ${quickjs_SOURCE_DIR}/libregexp.c ${quickjs_SOURCE_DIR}/libunicode.c)
+target_include_directories(akriti_js SYSTEM PUBLIC ${quickjs_SOURCE_DIR})
+target_compile_definitions(akriti_js PRIVATE _GNU_SOURCE QUICKJS_NG_BUILD)
+set_target_properties(akriti_js PROPERTIES C_STANDARD 11 C_EXTENSIONS ON)
+if(MSVC)
+  target_compile_options(akriti_js PRIVATE /w /std:c11 /experimental:c11atomics)
+else()
+  target_compile_options(akriti_js PRIVATE -w -fwrapv -funsigned-char)
+endif()
+if(UNIX)
+  target_link_libraries(akriti_js PUBLIC m)
+endif()

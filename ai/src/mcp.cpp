@@ -31,7 +31,7 @@ json McpServer::toolsJson() const {
   for (auto& t : toolList()) {
     json a{{"title", t.title},
            {"readOnlyHint", t.effect == Effect::Look},
-           {"destructiveHint", t.effect == Effect::Files || t.name == "run_commands" || t.name == "edit_graph"},
+           {"destructiveHint", t.effect != Effect::Look},
            {"openWorldHint", false}};
     out.push_back({{"name", t.name}, {"title", t.title}, {"description", t.description}, {"inputSchema", t.schema}, {"annotations", a}});
   }

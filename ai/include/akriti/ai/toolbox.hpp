@@ -5,6 +5,7 @@
 #include <akriti/ai/tool_list.hpp>
 #include <akriti/commands.hpp>
 #include <akriti/document.hpp>
+#include <akriti/draft/engine.hpp>
 #include <akriti/graph.hpp>
 
 #include <cstdint>
@@ -19,6 +20,11 @@ namespace ak::ai {
 struct ToolError : std::runtime_error {
   using std::runtime_error::runtime_error;
 };
+struct FileUse;
+// A script wants files the person has not said yes to. It has done nothing: ask, then call again with the yes.
+struct NeedFiles {
+  std::vector<FileUse> uses;
+};
 
 // Who is asking. Shown to the person and written in the undo list.
 struct Caller {
@@ -31,7 +37,7 @@ struct PictureRequest {
   std::string view = "perspective", style = "shaded";
   std::vector<ObjectId> ids;
   double turn = 0;
-  int width = 1000, height = 700;
+  int width = 800, height = 560;
 };
 
 class Host {
@@ -53,6 +59,20 @@ class Host {
   virtual void open(const std::string& path);    // .akr: replaces the model
   virtual void import(const std::string& path);  // anything else: adds to it
   virtual void save(const std::string& path);
+  virtual void exportTo(const std::string& path, bool selectedOnly);
+
+  // ---- the 2D drawing that is open; null when there is none
+  virtual draft::Session* drafting() { return nullptr; }
+  virtual draft::MemDb* drawing() { return nullptr; }
+  virtual std::string drawingPath() const { return {}; }
+  virtual void openDrawing(const std::string&) { throw ToolError("2D drawings need the drafting side"); }
+  virtual void saveDrawing(const std::string&) { throw ToolError("2D drawings need the drafting side"); }
+  virtual void drawingChanged() {}
+
+  // The command line: a person who runs a script there has said yes to its files, and it may read and write text.
+  virtual bool trusted() const { return false; }
+  virtual double secondsAllowed() const { return 20; }
+  virtual void said(const std::string&) {}           // print(), as it happens
 };
 
 // What a call will do to a file, for the question put to the person.
@@ -62,6 +82,7 @@ struct FileUse {
   bool exists = false;  // writing replaces a file
   std::string line;     // the command line, when a command does it
   bool replacesModel = false;
+  std::vector<std::string> also;  // more new files of the same call, asked about together
   std::string key() const;  // the same for the same act
 };
 
@@ -92,31 +113,35 @@ class GraphUndo {
 class ToolBox {
  public:
   explicit ToolBox(Host& h) : host_(h) {}
-  // Files the call would read or write. Throws ToolError for a call that is not allowed or makes no sense.
-  std::vector<FileUse> files(const std::string& tool, const json& args) const;
-  // Do it. `approved` holds the keys of the file uses the person said yes to; others are refused.
-  ToolResult call(const std::string& tool, const json& args, const Caller& caller, const std::vector<std::string>& approved = {});
-  // One line for the app's activity list, such as "ran 3 commands: drill holes".
+  // Do it. `approved` holds the keys of the file uses the person said yes to; throws NeedFiles when a script
+  // wants others. `mayChange` false: a script that changes anything is taken back and refused.
+  ToolResult call(const std::string& tool, const json& args, const Caller& caller, const std::vector<std::string>& approved = {},
+                  bool mayChange = true);
+  // One line for the app's activity list, such as "ran a script: drill holes".
   static std::string describe(const std::string& tool, const json& args);
   // Call every frame.
   void sync() { graphUndo_.sync(host_.doc(), host_.graph()); }
 
  private:
+  friend class Script;
   json getModel() const;
-  json listObjects(const json& a) const;
-  json getObjects(const json& a) const;
-  json findCommands(const json& a) const;
-  json runCommands(const json& a, const Caller& c);
+  json runScript(const json& a, const Caller& c, const std::vector<std::string>& approved, bool mayChange);
   json undoChange();
-  json selectObjects(const json& a);
-  json findNodes(const json& a) const;
+  std::string findNodes(const std::string& words) const;
   json getGraph() const;
-  json editGraph(const json& a, const Caller& c);
+  json editGraph(const json& operations);
+  std::vector<std::uint8_t> picture(const json& a);
   std::string label(const json& a, const Caller& c, const std::string& fallback) const;
 
   Host& host_;
   GraphUndo graphUndo_;
 };
+
+// A 2D drawing or a page to print, as a PNG picture, without a graphics card.
+std::vector<std::uint8_t> flatPicture(Host& h, const PictureRequest& q);
+
+// What a script can use, in words, for people and for coding agents that work on the command line.
+std::string scriptGuide();
 
 // Text from a model or an app, made safe to pass on: valid, on one line, no hidden characters, not too long.
 std::string plainText(const std::string& s, std::size_t max = 200);

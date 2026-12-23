@@ -350,6 +350,8 @@ class CommandSession {
     return true;
   }
 
+  void setScripted(bool on) { scripted_ = on; }   // options start from their defaults, not from the last use
+
   Plane cplane = Plane::worldXY();
   ViewInfo view;                         // set by the app before a command starts and at each click
 
