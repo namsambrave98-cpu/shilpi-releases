@@ -178,7 +178,7 @@ static void giveUp(render::Gpu& gpu, app::App& a, GLFWwindow* window, double sin
 #if defined(_WIN32)
   MessageBoxW(glfwGetWin32Window(window), kept ? L"The graphics of this computer stopped, so Akriti has to close.\n\nYour unsaved work was kept. Start Akriti again and type Autosave Recover (RECOVER in a 2D drawing)."
                                                : L"The graphics of this computer stopped, so Akriti has to close. Everything was saved.\n\nPlease start it again.",
-              L"Akriti", MB_OK | MB_ICONWARNING);
+              L"Akriti", 0x30);
 #endif
   (void)window;
   ak::leave(gpu.lost() ? 1 : 0);
