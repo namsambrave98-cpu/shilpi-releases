@@ -6,7 +6,9 @@
 // To add a tool: put its command in a toolbar or flyout below. To add a panel: add a tab in
 // sidePanel(). Labels and tooltips come from the command's own help.
 #include "app.hpp"
+#include "ai_screen.hpp"
 #include "icons3d.hpp"
+#include "layers_panel.hpp"
 
 #include <akriti/geometry.hpp>
 #include <akriti/history.hpp>
@@ -72,11 +74,13 @@ const std::vector<ToolTab>& modelTabs() {
         {"CopyCPlaneToAll"}, {"NamedView"}, {"|"}, {"Sheet"}, {"TitleBlock"}, {"ExportPDF"}}},
       {"Visibility",
        {{"Hide", "Show"}, {"Show"}, {"ShowSelected"}, {"HideSwap"}, {"Isolate", "Unisolate"}, {"|"}, {"Lock", "Unlock"},
-        {"Unlock"}, {"UnlockSelected"}, {"LockSwap"}, {"IsolateLock", "UnisolateLock"}, {"|"}, {"OneLayerOn", "OneLayerOff"}}},
+        {"Unlock"}, {"UnlockSelected"}, {"LockSwap"}, {"IsolateLock", "UnisolateLock"}, {"|"}, {"Layer", "LayerStateManager"}, {"OneLayerOn", "OneLayerOff"}}},
       {"Transform",
-       {{"Move"}, {"Copy"}, {"Rotate", "Rotate3D"}, {"Scale"}, {"Scale2D"}, {"Scale1D"}, {"ScaleNU"}, {"Mirror"}, {"|"},
-        {"Orient"}, {"Orient3Pt"}, {"OrientOnSrf"}, {"Align"}, {"SetPt"}, {"|"}, {"ArrayLinear"}, {"ArrayPolar"}, {"ArrayCrv"},
-        {"ArraySrf"}, {"|"}, {"Twist"}, {"Bend"}, {"Taper"}, {"Shear"}, {"Flow"}, {"FlowAlongSrf"}, {"Smooth"}}},
+       {{"Move"}, {"Copy"}, {"Rotate", "Rotate3D"}, {"Scale"}, {"Scale2D"}, {"Scale1D"}, {"ScaleNU"}, {"Mirror"}, {"BoxEdit"},
+        {"|"}, {"Orient"}, {"Orient3Pt"}, {"OrientOnSrf"}, {"OrientOnCrv"}, {"OrientCrvToEdge"}, {"RemapCPlane"}, {"Align"},
+        {"Distribute"}, {"SetPt"}, {"ProjectToCPlane"}, {"|"}, {"Array"}, {"ArrayLinear"}, {"ArrayPolar"}, {"ArrayCrv"},
+        {"ArraySrf"}, {"ArrayCrvOnSrf"}, {"|"}, {"Twist"}, {"Bend"}, {"Taper"}, {"Shear"}, {"Stretch"}, {"SoftMove"},
+        {"Maelstrom"}, {"Flow"}, {"FlowAlongSrf"}, {"Splop"}, {"Smooth"}}},
       {"Curve Tools",
        {{"FilletCrv"}, {"BlendCrv"}, {"ArcBlend"}, {"Offset"}, {"OffsetMultiple"}, {"Extend"}, {"CloseCrv"}, {"Join"}, {"|"},
         {"Rebuild"}, {"RebuildCrvNonUniform"}, {"FitCrv"}, {"Fair"}, {"SimplifyCrv"}, {"ChangeDegree"}, {"InsertKnot"},
@@ -168,7 +172,10 @@ const std::vector<SideTool>& sideTools() {
       {{"Rotate", "Rotate3D"}, {}},
       {{"Scale", "Scale1D"}, {{"Scale"}, {"Scale2D"}, {"Scale1D"}, {"ScaleNU"}}},
       {{"Mirror"}, {}},
-      {{"ArrayLinear"}, {{"ArrayLinear"}, {"ArrayPolar"}, {"ArrayCrv"}, {"ArraySrf"}, {"Align"}, {"Orient"}, {"Orient3Pt"}, {"OrientOnSrf"}, {"SetPt"}, {"Twist"}, {"Bend"}, {"Taper"}, {"Shear"}, {"Flow"}, {"FlowAlongSrf"}}},
+      {{"Array", "ArrayPolar"},
+       {{"Array"}, {"ArrayLinear"}, {"ArrayPolar"}, {"ArrayCrv"}, {"ArraySrf"}, {"ArrayCrvOnSrf"}, {"Align"}, {"Distribute"},
+        {"Orient"}, {"Orient3Pt"}, {"OrientOnSrf"}, {"SetPt"}, {"Twist"}, {"Bend"}, {"Taper"}, {"Shear"}, {"Flow"},
+        {"FlowAlongSrf"}}},
       {{"Text"}, {{"Text"}, {"SetText"}, {"Leader"}, {"Hatch"}}},
       {{"Dim"}, {{"Dim"}, {"DimAligned"}, {"DimAngle"}, {"DimRadius"}, {"DimDiameter"}, {"Leader"}, {"Text"}, {"Hatch"}}},
       {{"Check", "SelBadObjects"}, {{"Check"}, {"What"}, {"List"}, {"Distance"}, {"Length"}, {"Angle"}, {"Radius"}, {"Area"}, {"Volume"}, {"BoundingBox"}, {"CurvatureGraph"}, {"Zebra"}, {"EMap"}}},
@@ -311,7 +318,7 @@ void App::menuBar() {
           "InsertKnot", "RemoveKnot", "InsertKink", "RemoveControlPoint", "Edit weight=Weight", "<", "Visibility>", "Hide",
           "Show", "ShowSelected", "HideSwap", "-", "Lock", "Unlock", "UnlockSelected", "LockSwap", "-", "Isolate", "Unisolate",
           "<", "Groups>", "Group", "Ungroup", "UngroupAll", "AddToGroup", "RemoveFromGroup", "SetGroupName", "<", "Layers>",
-          "Layers panel=Layer", "OneLayerOn", "OneLayerOff", "MatchLayer", "Change object layer=ChangeLayer", "CopyToLayer", "<",
+          "Layers window=Layer", "Layer states=LayerStateManager", "OneLayerOn", "OneLayerOff", "MatchLayer", "Change object layer=ChangeLayer", "CopyToLayer", "<",
           "-", "Join", "Explode", "Trim", "Split", "Rebuild", "ChangeDegree", "-", "Match properties=MatchProperties",
           "Object properties=Properties"});
     ImGui::EndMenu();
@@ -333,6 +340,8 @@ void App::menuBar() {
     mode("Rendered", "SetDisplayMode Rendered", o.rendered);
     mode("Ghosted", "SetDisplayMode Ghosted", o.shaded && !o.rendered && o.xray);
     ImGui::MenuItem("Edges", nullptr, &o.edges);
+    if (ImGui::MenuItem("Print display (print colours and widths)", nullptr, printDisplay_)) runCommandLine("PrintDisplay");
+    if (ImGui::MenuItem("Linetypes", nullptr, linetypeDisplay_)) runCommandLine("LinetypeDisplay");
     ImGui::Separator();
     menuCommand("Grid", "Grid", o.grid);
     menuCommand("Crosshair", "Crosshair", crosshair_);
@@ -388,10 +397,10 @@ void App::menuBar() {
   }
   if (ImGui::BeginMenu("Transform")) {
     list({"Move", "Copy", "Rotate", "Rotate 3-D=Rotate3D", "Scale>", "Scale 3-D=Scale", "Scale 2-D=Scale2D", "Scale 1-D=Scale1D",
-          "Non-uniform=ScaleNU", "<", "Mirror", "Orient>", "2 points=Orient", "3 points=Orient3Pt", "On surface=OrientOnSrf", "<",
-          "Array>", "Linear=ArrayLinear", "Polar=ArrayPolar", "Along curve=ArrayCrv", "Along surface=ArraySrf", "<", "-", "Align",
-          "Set points=SetPt", "Project to CPlane=ProjectToCPlane", "-", "Twist", "Bend", "Taper", "Shear", "Flow along curve=Flow",
-          "Flow along surface=FlowAlongSrf", "Smooth"});
+          "Non-uniform=ScaleNU", "By plane=ScaleByPlane", "<", "Mirror", "Orient>", "2 points=Orient", "3 points=Orient3Pt", "On surface=OrientOnSrf", "On curve=OrientOnCrv", "Curve to edge=OrientCrvToEdge", "To another CPlane=RemapCPlane", "<",
+          "Array>", "Rectangular=Array", "Linear=ArrayLinear", "Polar=ArrayPolar", "Along curve=ArrayCrv", "Along surface=ArraySrf", "Along curve on surface=ArrayCrvOnSrf", "<", "-", "Align", "Distribute",
+          "Set points=SetPt", "Project to CPlane=ProjectToCPlane", "Box edit=BoxEdit", "-", "Twist", "Bend", "Taper", "Shear", "Stretch",
+          "Soft move=SoftMove", "Maelstrom", "Flow along curve=Flow", "Flow along surface=FlowAlongSrf", "Splop", "Smooth"});
     ImGui::EndMenu();
   }
   if (ImGui::BeginMenu("Dimension")) {
@@ -450,8 +459,8 @@ void App::menuBar() {
     ImGui::EndMenu();
   }
   if (ImGui::BeginMenu("Panels")) {
-    const char* names[] = {"Properties", "Layers", "Display", "Views", "Sheets", "Python"};
-    for (int i = 0; i < 6; ++i)
+    const char* names[] = {"Properties", "Layers", "Display", "Views", "Sheets", "Python", "AI"};
+    for (int i = 0; i < 7; ++i)
       if (ImGui::MenuItem(names[i])) rightBar_ = true, showSideTab_ = i;
     ImGui::Separator();
     if (ImGui::MenuItem("Tools on the left", nullptr, &leftBar_)) savePrefs();
@@ -791,7 +800,7 @@ void App::viewportTabs(const ImVec2& pos, const ImVec2& size) {
     if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) maximized_ = maximized_ < 0 ? i : -1;
   }
   // Sheets show after the views, as Rhino's layouts do.
-  auto sheetsNow = sheets::sheetsOf(doc_);
+  auto sheetsNow = sheets::load(doc_);
   for (int i = 0; i < int(sheetsNow.size()); ++i)
     if (tab(("s" + std::to_string(i)).c_str(), sheetsNow[i].name, sheetPreview_ == i)) sheetPreview_ = i, sheetSel_ = i;
   if (tab("+", "+", false)) startCommand("Sheet");
@@ -843,6 +852,10 @@ void App::sidePanel(const ImVec2& pos, const ImVec2& size) {
     }
     if (tab("Python")) {
       pythonPanel();
+      ImGui::EndTabItem();
+    }
+    if (tab("AI")) {
+      ai_->tab();
       ImGui::EndTabItem();
     }
     if (persona_ == Persona::Bim && tab("Schedule")) {
@@ -1061,51 +1074,7 @@ void App::statusBar(const ImVec2& pos, const ImVec2& size) {
   flat("delta", b, 90 * u);
   if (ImGui::IsItemHovered()) ImGui::SetTooltip("Units, or the distance from the last point while drawing");
   ImGui::SameLine();
-  // Layer of the selection, or the current one: click to change it.
-  {
-    LayerId lid = doc_.state().currentLayer;
-    bool mixed = false;
-    if (!doc_.selection().empty()) {
-      bool first = true;
-      for (auto id : doc_.selection())
-        if (auto o = doc_.get(id)) {
-          if (first) lid = o->layer, first = false;
-          else if (o->layer != lid) mixed = true;
-        }
-    }
-    const Layer* l = doc_.layer(lid);
-    ImVec2 p = ImGui::GetCursorScreenPos();
-    if (flat("layer", "      " + (mixed ? std::string("Varies") : l ? l->name : "?"), 150 * u)) ImGui::OpenPopup("layerpick");
-    if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) rightBar_ = true, showSideTab_ = 1;
-    if (l && !mixed) {
-      float s = 11 * u, y = p.y + (ImGui::GetFrameHeight() - s) / 2;
-      dl->AddRectFilled({p.x + 6 * u, y}, {p.x + 6 * u + s, y + s}, IM_COL32(l->color.r, l->color.g, l->color.b, 255));
-      dl->AddRect({p.x + 6 * u, y}, {p.x + 6 * u + s, y + s}, themed(ImGuiCol_Border));
-    }
-    if (ImGui::BeginPopup("layerpick")) {
-      ImGui::TextDisabled(doc_.selection().empty() ? "Current layer" : "Move the selection to");
-      for (auto ly : doc_.state().layers) {
-        ImGui::PushID(int(ly.id));
-        bool vis = ly.visible;
-        if (ImGui::Checkbox("##v", &vis)) ly.visible = vis, doc_.setLayer(ly);
-        ImGui::SameLine();
-        if (ImGui::Selectable(ly.name.c_str(), ly.id == lid)) {
-          if (doc_.selection().empty()) {
-            doc_.setCurrentLayer(ly.id);
-          } else {
-            Transaction tx(doc_, "Change layer");
-            for (auto id : std::vector<ObjectId>(doc_.selection().begin(), doc_.selection().end())) {
-              Object o = *doc_.get(id);
-              o.layer = ly.id;
-              doc_.replace(id, o);
-            }
-          }
-        }
-        ImGui::PopID();
-      }
-      ImGui::EndPopup();
-    }
-  }
+  layersUi_->statusPane();
   ImGui::SameLine(0, 10 * u);
   if (pane("Grid Snap", snaps_.grid, "Points land on the grid (F9). Right click: spacing")) snaps_.grid = !snaps_.grid;
   if (ImGui::BeginPopupContextItem("gs")) {
@@ -1203,11 +1172,25 @@ void App::commandArea(const ImVec2& pos, const ImVec2& size) {
                ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
                    ImGuiWindowFlags_NoBringToFrontOnFocus);
   float inputH = ImGui::GetFrameHeightWithSpacing();
+  // Drag the lower border for more or fewer lines of history.
+  {
+    ImVec2 keep = ImGui::GetCursorPos();
+    ImGui::SetCursorScreenPos({pos.x, pos.y + size.y - 5 * uiPx()});
+    ImGui::InvisibleButton("##rows", {size.x, 5 * uiPx()});
+    if (ImGui::IsItemHovered() || ImGui::IsItemActive()) ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeNS);
+    if (ImGui::IsItemActive()) {
+      float rows = (ImGui::GetIO().MousePos.y - pos.y - ImGui::GetFrameHeight() - 14 * uiPx()) / ImGui::GetTextLineHeightWithSpacing();
+      cmdRows_ = std::clamp(int(std::lround(rows)), 1, 20);
+      scrollLog_ = true;
+    }
+    if (ImGui::IsItemDeactivated()) savePrefs();
+    ImGui::SetCursorPos(keep);
+  }
   ImGui::BeginChild("log", {0, -inputH}, ImGuiChildFlags_None);
   for (auto& l : log_) {
     bool err = l.find("failed") != std::string::npos || l.find("Unknown") != std::string::npos ||
                l.find(": the ") != std::string::npos || l.find("error") != std::string::npos;
-    if (err) ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.95f, 0.55f, 0.45f, 1));
+    if (err) ImGui::PushStyleColor(ImGuiCol_Text, lightTheme_ ? ImVec4(0.75f, 0.15f, 0.10f, 1) : ImVec4(0.95f, 0.55f, 0.45f, 1));
     ImGui::TextUnformatted(l.c_str());
     if (err) ImGui::PopStyleColor();
   }
@@ -1218,11 +1201,11 @@ void App::commandArea(const ImVec2& pos, const ImVec2& size) {
   ImGui::EndChild();
 
   std::string prompt = asking_ ? asking_->ask + (asking_->def.empty() ? "" : " <" + asking_->def + ">")
-                       : session_.status() == CommandSession::Status::Collecting ? session_.prompt()
+                       : session_.status() == CommandSession::Status::Collecting ? promptText()
                                                                                  : "Command";
   if (std::string held = aidsText(); !held.empty() && !asking_) prompt += " [" + held + "]";
   ImGui::AlignTextToFramePadding();
-  ImGui::TextColored(ImVec4(0.95f, 0.75f, 0.35f, 1), "%s:", prompt.c_str());
+  ImGui::TextColored(lightTheme_ ? ImVec4(0.72f, 0.33f, 0.02f, 1) : ImVec4(0.95f, 0.75f, 0.35f, 1), "%s:", prompt.c_str());
   ImGui::SameLine();
   // Choices can be clicked, as Rhino's command-line options can.
   if (asking_ && !asking_->options.empty()) {
@@ -1235,20 +1218,8 @@ void App::commandArea(const ImVec2& pos, const ImVec2& size) {
       answerAsking(pick);
       focusInput_ = true;
     }
-  } else
-  if (auto* in = session_.currentInput(); in && in->kind == InputKind::Choice && session_.status() == CommandSession::Status::Collecting) {
-    std::string pick;
-    for (auto& ch : in->choices) {
-      bool def = ch == in->defaultValue;
-      if (def) ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
-      if (ImGui::SmallButton(ch.c_str())) pick = ch;
-      if (def) ImGui::PopStyleColor();
-      ImGui::SameLine();
-    }
-    if (!pick.empty()) {
-      runCommandLine(pick);
-      focusInput_ = true;
-    }
+  } else if (optionRow()) {
+    focusInput_ = true;
   }
   ImGui::SetNextItemWidth(-1);
   if (focusInput_) {
@@ -1295,6 +1266,7 @@ void App::commandArea(const ImVec2& pos, const ImVec2& size) {
   cmdActive_ = inputActive;
   enter = enter || spaceEnter_;
   ImVec2 inputPos = ImGui::GetItemRectMin();
+  const float under = ImGui::GetItemRectMax().y;
   if (ImGui::BeginPopupContextItem("recent")) {
     // Right-click: the last commands, newest first.
     std::set<std::string> seen;
@@ -1309,7 +1281,7 @@ void App::commandArea(const ImVec2& pos, const ImVec2& size) {
     ImGui::ClearActiveID();  // the box starts empty again next frame
     focusInput_ = true;
   }
-  // Autocomplete list above the command line while typing a command name.
+  // Autocomplete list under the command line while typing a command name.
   suggestions_.clear();
   if (inputActive && !input_.empty() && session_.status() != CommandSession::Status::Collecting &&
       input_.find(' ') == std::string::npos && !asking_)
@@ -1317,7 +1289,7 @@ void App::commandArea(const ImVec2& pos, const ImVec2& size) {
   if (!suggestions_.empty()) {
     int n = std::min<int>(int(suggestions_.size()), 8);
     float h = n * ImGui::GetTextLineHeightWithSpacing() + 8;
-    ImGui::SetNextWindowPos({inputPos.x, inputPos.y - h - 2});
+    ImGui::SetNextWindowPos({inputPos.x, under + 2});
     ImGui::SetNextWindowSize({680 * uiPx(), h});
     ImGui::Begin("##suggest", nullptr,
                  ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoSavedSettings |

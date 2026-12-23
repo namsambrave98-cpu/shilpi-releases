@@ -163,14 +163,16 @@ void App::selectionFilterPopup() {
     }
     ImGui::EndPopup();
   }
-  if (changed) {
-    // Drop selected objects the filter now excludes, as Rhino does.
-    std::vector<ObjectId> keep;
-    for (auto id : doc_.selection())
-      if (auto o = doc_.get(id); o && selectable(*o)) keep.push_back(id);
-    if (keep.size() != doc_.selection().size()) doc_.selectOnly(keep);
-    savePrefs();
-  }
+  if (changed) applyFilterChange();
+}
+
+void App::applyFilterChange() {
+  // Drop selected objects the filter now excludes, as Rhino does.
+  std::vector<ObjectId> keep;
+  for (auto id : doc_.selection())
+    if (auto o = doc_.get(id); o && selectable(*o)) keep.push_back(id);
+  if (keep.size() != doc_.selection().size()) doc_.selectOnly(keep);
+  savePrefs();
 }
 
 void App::loadPrefs() {
@@ -217,6 +219,16 @@ void App::loadPrefs() {
   b("filter.edges", selFilter_.edges);
   b("filter.faces", selFilter_.faces);
   b("gumball.on", gumballOn_);
+  b("ui.light", lightTheme_);
+  b("ui.osnaps", snapBar_);
+  b("ui.left", leftBar_);
+  b("ui.right", rightBar_);
+  b("ui.world", worldCoords_);
+  n("ui.commandRows", cmdRows_);
+  n("ui.panelWidth", rightWidth_);
+  b("view.printdisplay", printDisplay_);
+  b("view.linetypes", linetypeDisplay_);
+  if (auto it = s.find("view.printthickness"); it != s.end() && std::atof(it->second.c_str()) > 0) printThickness_ = float(std::atof(it->second.c_str()));
   if (auto it = s.find("gumball.align"); it != s.end())
     gumballAlign_ = it->second == "World" ? GumballAlign::World : GumballAlign::CPlane;
 }
@@ -263,6 +275,16 @@ void App::savePrefs() const {
   b("filter.edges", selFilter_.edges);
   b("filter.faces", selFilter_.faces);
   b("gumball.on", gumballOn_);
+  b("ui.light", lightTheme_);
+  b("ui.osnaps", snapBar_);
+  b("ui.left", leftBar_);
+  b("ui.right", rightBar_);
+  b("ui.world", worldCoords_);
+  n("ui.commandRows", cmdRows_);
+  n("ui.panelWidth", rightWidth_);
+  b("view.printdisplay", printDisplay_);
+  b("view.linetypes", linetypeDisplay_);
+  s["view.printthickness"] = std::to_string(printThickness_);
   s["gumball.align"] = gumballAlign_ == GumballAlign::World ? "World" : "CPlane";
   saveModelSettings(s);
 }

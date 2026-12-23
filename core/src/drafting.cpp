@@ -317,7 +317,7 @@ TopoDS_Shape build(Annotation& a) {
   for (const auto& q : a.points) p.push_back(project(pl, q));
   const double gap = h * 0.4, ext = h * 0.5;
 
-  std::string measured = formatMeasure(a, measure(a));
+  std::string measured = formatMeasure(a, a.kind == "Angle" ? measure(a) : measure(a) * a.measureScale);
   a.display = a.text;
   for (std::size_t pos; (pos = a.display.find("<>")) != std::string::npos;) a.display.replace(pos, 2, measured);
 

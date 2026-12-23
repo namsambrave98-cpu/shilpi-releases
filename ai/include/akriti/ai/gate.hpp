@@ -1,0 +1,68 @@
+// Who may use Akriti's tools, and what the person has said yes or no to.
+// Pure bookkeeping: the app draws the questions and saves the settings. Main thread only.
+#pragma once
+
+#include <akriti/ai/toolbox.hpp>
+
+#include <cstdint>
+#include <map>
+#include <string>
+#include <vector>
+
+namespace ak::ai {
+
+enum class Access { None, Look, Change };
+
+// A question on the person's screen.
+struct Question {
+  enum Kind { Connect, File } kind = Connect;
+  std::uint64_t id = 0;
+  Caller caller;
+  FileUse file;
+  double asked = 0;
+};
+
+struct AllowedApp {
+  std::string name;     // as shown when it was allowed
+  std::string program;  // pipe::programKey of the program that started it
+  Access access = Access::None;
+};
+
+class Gate {
+ public:
+  enum class Answer { Yes, No, Waiting };
+
+  // `now` is any clock in seconds.
+  Answer connect(const Caller& c, bool changes, double now);
+  Answer file(const Caller& c, const FileUse& u, double now);
+  // Uses up the yes for a file, so the next time asks again.
+  void used(const Caller& c, const FileUse& u);
+
+  const std::vector<Question>& questions() const { return questions_; }
+  void answerConnect(std::uint64_t id, Access a, bool remember, double now);
+  void answerFile(std::uint64_t id, bool yes, double now);
+
+  // Remembered apps, for the settings file and the list in the app.
+  const std::vector<AllowedApp>& remembered() const { return remembered_; }
+  void forget(std::size_t i);
+  void forgetSession();  // drops everything that was only allowed or refused for now
+  std::string save() const;
+  void load(const std::string& text);
+
+  // How the person sees a caller: the program Windows reports, and the name it gives itself if that says more.
+  static std::string title(const Caller& c);
+
+ private:
+  static std::string keyOf(const Caller& c);
+  struct Said {
+    bool yes = false;
+    double until = 0;
+  };
+  std::vector<Question> questions_;
+  std::vector<AllowedApp> remembered_;
+  std::map<std::string, Access> session_;
+  std::map<std::string, Said> files_;
+  std::uint64_t next_ = 1;
+};
+
+}  // namespace ak::ai

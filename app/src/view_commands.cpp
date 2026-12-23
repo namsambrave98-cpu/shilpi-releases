@@ -550,7 +550,7 @@ bool App::viewCommand(const std::string& line) {
   if (h == "save") return saveDocument(false), true;
   if (h == "saveas") return saveDocument(true), true;
   if (h == "export") return exportDialog(!doc_.selection().empty()), true;
-  if (h == "exit") return quit_ = true, true;
+  if (h == "exit") return requestQuit(), true;
   if (h == "copytoclipboard") return copyToClipboard(), true;
   if (h == "cut") {
     if (doc_.selection().empty()) return print("Select objects first, then cut them"), true;
@@ -559,9 +559,9 @@ bool App::viewCommand(const std::string& line) {
     return true;
   }
   if (h == "paste") return pasteFromClipboard(), true;
-  if (h == "properties" || h == "layer") {
+  if (h == "properties") {
     rightBar_ = true;
-    showSideTab_ = h == "properties" ? 0 : 1;
+    showSideTab_ = 0;
     return true;
   }
   if (h == "keyboardshortcuts") return showKeys_ = true, true;

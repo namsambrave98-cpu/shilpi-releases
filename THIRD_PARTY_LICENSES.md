@@ -18,6 +18,7 @@ number of computers at no cost. None of them limits commercial or in-house use.
 | [PdfPig](https://github.com/UglyToad/PdfPig) | 0.1.16 | Apache 2.0 | Reading PDF pages, in `akriti-dwg` | Keep the licence and notice. |
 | [SCOWL word lists](http://wordlist.aspell.net) (Debian `wamerican` and `wbritish`) | 2020.12.07 | permissive, several notices | `share/words/english.txt`, the words the spelling check knows | Keep the notices, in `share/words/LICENSE.txt`. |
 | [.NET runtime](https://github.com/dotnet/runtime) | 8.0 | MIT | Packed inside `akriti-dwg` so nothing has to be installed | Keep the copyright notice. |
+| [libcurl](https://curl.se/libcurl/) | the system's own | curl licence (MIT style) | The AI tab's web requests on Linux and macOS; Windows uses its own WinHTTP | Keep the copyright notice if it is shipped with a build. |
 | [doctest](https://github.com/doctest/doctest) | 2.4.12 | MIT | Unit tests (not shipped) | None. |
 | [rhino3dm](https://github.com/mcneel/rhino3dm) | 8.17 | MIT | The stand-in for testing the Grasshopper link (not shipped) | None. |
 | [Mono.Cecil](https://github.com/jbevain/cecil) | 0.11.6 | MIT | `tools/grasshopper/CheckSdk` (not shipped) | None. |
