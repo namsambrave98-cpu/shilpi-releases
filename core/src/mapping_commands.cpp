@@ -354,7 +354,7 @@ void registerMappingCommands(CommandRegistry& r) {
               }
             }});
   }
-  add(r, {"PackTextures", {}, "Give every face its own part of the picture", group, Persona::All, {objs("Parts", hasFaces), channelInput()},
+  add(r, {"PackTextures", {"PackSubDFaces"}, "Give every face its own part of the picture", group, Persona::All, {objs("Parts", hasFaces), channelInput()},
           [](CommandContext& c) {
             for (auto id : c.objects(0)) {
               auto shape = c.doc().get(id)->shape;

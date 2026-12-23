@@ -936,7 +936,7 @@ CommandSession::Status CommandSession::feedObjects(const std::vector<ObjectId>& 
         continue;
       }
       if (in->filter && !in->filter(edge)) continue;
-    } else if ((in->filter && !in->filter(*o)) || in->meshPart != InputSpec::MeshPart::None) {
+    } else if ((in->filter && !in->filter(*o)) || (in->meshPart != InputSpec::MeshPart::None && !in->orWhole)) {
       if (in->meshPart != InputSpec::MeshPart::None && o->kind() == GeomKind::Mesh && !in->window)
         partHint = in->meshPart == InputSpec::MeshPart::Face ? "f" : in->meshPart == InputSpec::MeshPart::Edge ? "e" : "v";
       continue;

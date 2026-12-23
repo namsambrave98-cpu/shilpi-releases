@@ -1385,6 +1385,7 @@ void registerBuiltinCommands(CommandRegistry& r) {
   registerMeshWrapCommands(r);
   registerLightCommands(r);
   registerAnimationCommands(r);
+  registerSubDCommands(r);
   registerShapingCommands(r);
 }
 
