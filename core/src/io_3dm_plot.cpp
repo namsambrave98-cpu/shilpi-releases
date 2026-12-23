@@ -386,6 +386,7 @@ void Reader::attributes(const ON_3dmObjectAttributes& a, Object& o) const {
   if (a.LinetypeSource() == ON::linetype_from_object) q.linetype = p_->linetype(a.m_linetype_index);
   if (a.LinetypePatternScale() > 0) q.linetypeScale = a.LinetypePatternScale();
   if (a.PlotColorSource() == ON::plot_color_from_object && isSet(a.m_plot_color)) q.printColor = color(a.m_plot_color);
+  q.drawOrder = a.m_display_order;
   if (a.PlotColorSource() == ON::plot_color_from_display) q.printColorByDisplay = true;
   if (a.PlotWeightSource() == ON::plot_weight_from_object) q.printWidth = widthIn(a.m_plot_weight_mm);
   if (a.SectionAttributesSource() == ON::SectionAttributesSource::FromObject) q.section = p_->sectionOf(a);
@@ -870,6 +871,7 @@ void Writer::attributes(const Object& o, ON_3dmObjectAttributes& a) const {
   if (q.printColorByDisplay) a.SetPlotColorSource(ON::plot_color_from_display);
   else if (q.printColor) a.SetPlotColorSource(ON::plot_color_from_object), a.m_plot_color = color(*q.printColor);
   if (q.printWidth) a.SetPlotWeightSource(ON::plot_weight_from_object), a.m_plot_weight_mm = *q.printWidth;
+  a.m_display_order = q.drawOrder;
   if (q.section) a.SetCustomSectionStyle(p_->section(*q.section)), a.SetSectionAttributesSource(ON::SectionAttributesSource::FromObject);
   if (q.sectionByPlane) a.SetSectionAttributesSource(ON::SectionAttributesSource::FromSectioner);
   for (auto& [id, vp] : p_->details)

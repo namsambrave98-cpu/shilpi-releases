@@ -448,7 +448,7 @@ CommandSession::Status CommandSession::start(const std::string& line) {
     return (!t.empty() && t[0] == '#') || l == "all" || l == "last" || l == "sel" || l == "selected";
   };
   bool namesObjects = args.size() > 1 && looksLikeObjects(args[1]);
-  if (!namesObjects && first && first->kind == InputKind::Objects && !doc_.selection().empty()) {
+  if (!namesObjects && first && first->kind == InputKind::Objects && !first->fresh && !doc_.selection().empty()) {
     std::vector<ObjectId> sel(doc_.selection().begin(), doc_.selection().end());
     if (first->filter) {
       std::vector<ObjectId> keep;

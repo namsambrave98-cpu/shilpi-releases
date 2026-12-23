@@ -1,0 +1,244 @@
+#include <akriti/clipping.hpp>
+#include <akriti/commands.hpp>
+#include <akriti/geometry.hpp>
+#include <akriti/io.hpp>
+#include <doctest.h>
+
+#include <TopExp_Explorer.hxx>
+#include <filesystem>
+#include <fstream>
+
+using namespace ak;
+
+namespace {
+std::vector<ObjectId> run(Document& d, const std::string& line, std::string* said = nullptr) {
+  return CommandSession::runLine(d, line, Plane::worldXY(), [said](const std::string& s) {
+    if (said) *said = s;
+  });
+}
+double vol(const Document& d, ObjectId id) { return geom::volume(d.get(id)->shape); }
+int faces(const Document& d, ObjectId id) {
+  int n = 0;
+  for (TopExp_Explorer f(d.get(id)->shape, TopAbs_FACE); f.More(); f.Next()) ++n;
+  return n;
+}
+// The face of an object whose middle is nearest a point, and likewise an edge.
+std::string part(const Document& d, ObjectId id, char what, const Vec3& near) {
+  double best = 1e300;
+  std::string r;
+  for (int i = 1; i < 200; ++i) {
+    try {
+      const ObjectId ref = what == 'f' ? faceRef(id, i) : edgeRef(id, i);
+      const TopoDS_Shape s = shapeOfRef(d, ref);
+      if (s.IsNull()) break;
+      if (const double q = (geom::centroid(s) - near).length(); q < best) best = q, r = "#" + std::to_string(id) + "." + what + std::to_string(i);
+    } catch (const std::exception&) {
+      break;
+    }
+  }
+  return r;
+}
+constexpr double kPi = 3.14159265358979323846;
+}  // namespace
+
+TEST_CASE("Edges that are picked are rounded and bevelled, the rest stay") {
+  Document d;
+  run(d, "Box 0,0,0 100,60,0 40");
+  const std::string e = part(d, 1, 'e', {0, 0, 20});
+  run(d, "FilletEdge " + e + " enter 10");
+  CHECK(vol(d, 1) == doctest::Approx(240000 - (100 - 25 * kPi) * 40));
+  CHECK(faces(d, 1) == 7);
+  d.undo();
+  run(d, "ChamferEdge OtherDistance=20 " + e + " enter 10");
+  CHECK(vol(d, 1) == doctest::Approx(240000 - 100 * 40));
+  d.undo();
+  run(d, "FilletEdge EndRadius=20 " + e + " enter 10");   // from 10 to 20
+  CHECK(vol(d, 1) == doctest::Approx(240000 - (1 - kPi / 4) * 40 * (100 + 200 + 400) / 3).epsilon(1e-3));
+  d.undo();
+  run(d, "FilletEdge #1 enter 5");
+  CHECK(faces(d, 1) == 26);
+  d.undo();
+  // A selected solid is not taken for its edges: the command asks.
+  d.select(1);
+  CommandSession s(d);
+  s.start("FilletEdge");
+  REQUIRE(s.currentInput());
+  CHECK(s.currentInput()->kind == InputKind::Objects);
+  s.cancel();
+  // Open on top.
+  run(d, "Shell " + part(d, 1, 'f', {50, 30, 40}) + " enter 2");
+  CHECK(vol(d, 1) == doctest::Approx(240000 - 96.0 * 56 * 38));
+}
+
+TEST_CASE("Boss, Rib, PushPull and merging faces") {
+  Document d;
+  run(d, "Box 0,0,0 100,60,0 40");
+  run(d, "Circle 50,30,60 10");
+  run(d, "Boss #2 enter #1 0 Yes");
+  CHECK(vol(d, 1) == doctest::Approx(240000 + 100 * kPi * 20));
+  run(d, "PushPull " + part(d, 1, 'f', {50, 30, 0}) + " 5");
+  CHECK(vol(d, 1) == doctest::Approx(240000 + 100 * kPi * 20 + 30000));
+  CHECK(faces(d, 1) == 8);     // the sides ran on: no seams
+  run(d, "PushPull " + part(d, 1, 'f', {0, 30, 17}) + " -10");
+  CHECK(vol(d, 1) == doctest::Approx(90 * 60 * 45 + 100 * kPi * 20));
+
+  Document r;   // an L of two plates, with a rib between them
+  run(r, "Box 0,0,0 100,60,0 5"), run(r, "Box 0,0,5 5,60,5 95"), run(r, "BooleanUnion all enter");
+  const ObjectId l = r.objectIds()[0];
+  run(r, "Line 5,30,60 60,30,5");
+  const ObjectId k = r.objectIds()[1];
+  const double was = vol(r, l);
+  run(r, "Rib #" + std::to_string(k) + " 4 #" + std::to_string(l) + " AcrossCurvePlane");
+  CHECK(vol(r, l) == doctest::Approx(was + 55.0 * 55 / 2 * 4).epsilon(1e-6));
+
+  std::string said;
+  Document q;
+  run(q, "Plane 0,0 10,10"), run(q, "Plane 10,0 20,10"), run(q, "Join all enter");
+  const ObjectId j = q.objectIds()[0];
+  REQUIRE(faces(q, j) == 2);
+  run(q, "MergeAllCoplanarFaces all enter", &said);
+  CHECK(said == "1 face fewer");
+  CHECK(faces(q, j) == 1);
+}
+
+TEST_CASE("Taking one border of a surface away") {
+  Document d;
+  run(d, "Circle 50,30 50"), run(d, "Circle 40,30 5"), run(d, "PlanarSrf all enter");
+  const ObjectId id = d.objectIds().back();
+  REQUIRE(geom::area(d.get(id)->shape) == doctest::Approx(kPi * 2475));
+  run(d, "UntrimBorder " + part(d, id, 'e', {40, 30, 0}));
+  CHECK(geom::area(d.get(id)->shape) == doctest::Approx(kPi * 2500));
+  d.undo();
+  std::string outer;
+  for (int i = 1; i <= 2; ++i)
+    if (geom::length(shapeOfRef(d, edgeRef(id, i))) > 100) outer = "#" + std::to_string(id) + ".e" + std::to_string(i);
+  run(d, "UntrimBorder " + outer);
+  CHECK(geom::area(d.get(id)->shape) == doctest::Approx(10000 - kPi * 25));
+}
+
+TEST_CASE("Cutting with a wire, planes and boxes") {
+  Document d;
+  std::string said;
+  run(d, "Box 0,0,0 100,60,0 40"), run(d, "Line 30,-10,0 30,70,0");
+  const auto p = run(d, "WireCut #2 #1 enter CPlaneNormal Yes");
+  REQUIRE(p.size() == 2);
+  CHECK(vol(d, p[0]) == doctest::Approx(70 * 60 * 40));
+  CHECK(vol(d, p[1]) == doctest::Approx(30 * 60 * 40));
+  Document e;
+  run(e, "Box 0,0,0 10,10,0 10"), run(e, "Box 5,5,5 15,15,5 10");
+  run(e, "CutVolume #1 #2", &said);
+  CHECK(said == "Shared volume 125 mm3");
+  run(e, "Clash #1 enter #2 enter 0 Yes", &said);
+  CHECK(said == "1 clash");
+  CHECK(e.objectCount() == 3);
+  run(e, "Hydrostatics #1 enter 5 1000", &said);
+  CHECK(said == "Displacement 0.0005 kg");
+  const auto k = run(e, "InfinitePlane #1 enter 0,0,4 XY");
+  REQUIRE(k.size() == 1);
+  CHECK(geom::length(e.get(k[0])->shape) == doctest::Approx(40));
+}
+
+TEST_CASE("Surfaces that change along their way") {
+  Document d;
+  run(d, "Plane 0,0 100,60");
+  const auto o = run(d, "VariableOffsetSrf #1 0 10 20 10");
+  const BBox b = geom::boundingBox(d.get(o[0])->shape, true);
+  CHECK(std::max(std::abs(b.max.z), std::abs(b.min.z)) == doctest::Approx(20).epsilon(1e-6));
+  CHECK(geom::distance(d.get(o[0])->shape, geom::point({0, 0, 0}).shape) < 1e-6);
+  run(d, "Copy #1 enter 0,0,0 0,0,40");
+  const ObjectId top = d.objectIds().back();
+  const auto t = run(d, "TweenSurfaces #1 #" + std::to_string(top) + " 3");
+  REQUIRE(t.size() == 3);
+  CHECK(geom::centroid(d.get(t[1])->shape).z == doctest::Approx(20));
+
+  for (std::string what : {"Fillet", "Chamfer", "Blend"}) {
+    CAPTURE(what);
+    Document e;
+    run(e, "Plane 0,0 100,60"), run(e, "Plane 0,0 100,60"), run(e, "Rotate3D #2 enter 0,30,0 1,30,0 90");
+    const auto m = run(e, "Variable" + what + "Srf #1@50,50,0 #2@50,30,25 5 15");
+    REQUIRE(m.size() == 3);
+    // At the start the plane keeps 25 of its 30, at the end 15.
+    CHECK(geom::area(e.get(1)->shape) == doctest::Approx(2000).epsilon(1e-3));
+    CHECK(geom::distance(e.get(m[2])->shape, e.get(1)->shape) < 1e-3);
+    CHECK(geom::distance(e.get(m[2])->shape, e.get(2)->shape) < 1e-3);
+  }
+  Document s;
+  run(s, "Box 0,0,0 100,100,0 100");
+  const auto k = run(s, "SphereTangentToThreeSurfaces " + part(s, 1, 'f', {0, 50, 50}) + " " + part(s, 1, 'f', {50, 0, 50}) + " " + part(s, 1, 'f', {50, 50, 0}) + " enter 10 12,9,14");
+  CHECK((geom::centroid(s.get(k[0])->shape) - Vec3{10, 10, 10}).length() < 1e-4);
+}
+
+TEST_CASE("Selecting, draw order and undo of one object") {
+  Document d;
+  std::string said;
+  run(d, "Line 0,0 10,0"), run(d, "Line 0,5 10,5"), run(d, "Box 0,0,0 1,1,0 1");
+  run(d, "SetUserText #1 enter Code A-12");
+  run(d, "SelValue A-*", &said);
+  CHECK(said == "1 object added to the selection");
+  run(d, "GetUserText #1 enter Code", &said);
+  CHECK(said == "1 value");
+  run(d, "SetLinetype #2 enter Dashed");
+  d.clearSelection(), run(d, "SelLinetype dashed");
+  CHECK(d.selection() == std::set<ObjectId>{2});
+  d.clearSelection(), run(d, "SelVolumePipe #1 6 Inside");
+  CHECK(d.selection() == std::set<ObjectId>{2, 3});
+  d.clearSelection();
+  run(d, "BringToFront #1 enter");
+  CHECK(d.get(1)->plot.drawOrder == 1);
+  run(d, "SendToBack #2 enter"), run(d, "BringForward #1 enter");
+  CHECK(d.get(2)->plot.drawOrder == -1);
+  CHECK(d.get(1)->plot.drawOrder == 2);
+  const auto file = (std::filesystem::temp_directory_path() / "order.3dm").string();
+  { std::ofstream(file, std::ios::binary); io::export3dm(d, file, {}); }
+  Document back;
+  io::import3dm(back, file);
+  std::multiset<int> orders;
+  for (auto id : back.objectIds()) orders.insert(back.get(id)->plot.drawOrder);
+  CHECK(orders == std::multiset<int>{-1, 0, 2});
+
+  run(d, "Move #3 enter 0,0 100,0"), run(d, "Move #1 enter 0,0 0,50");
+  run(d, "UndoSelected #3 enter");
+  CHECK(geom::centroid(d.get(3)->shape).x == doctest::Approx(0.5));
+  CHECK(geom::centroid(d.get(1)->shape).y == doctest::Approx(50));
+  run(d, "UndoMultiple 3", &said);
+  CHECK(said == "Undid 3 steps");
+  CHECK(geom::centroid(d.get(1)->shape).y == doctest::Approx(0));
+  run(d, "RedoMultiple 2");
+  CHECK(geom::centroid(d.get(1)->shape).y == doctest::Approx(50));
+  CHECK(geom::centroid(d.get(3)->shape).x == doctest::Approx(100.5));
+}
+
+TEST_CASE("Moving one piece of a curve, and drawings of sections") {
+  Document d;
+  run(d, "Polyline 0,0 10,0 10,10 20,10 enter");
+  run(d, "MoveCrv #1.e2 0,0 5,0");
+  CHECK(geom::length(d.get(1)->shape) == doctest::Approx(15 + 10 + 5));
+  Document s;
+  run(s, "Plane 0,0 100,60"), run(s, "Line 20,30 60,40");
+  run(s, "ExtendCrvOnSrf #2 #1 Both");
+  CHECK(geom::length(s.get(2)->shape) == doctest::Approx(100 * std::hypot(1, 0.25)).epsilon(1e-6));
+
+  Document c;
+  std::string said;
+  run(c, "Box 0,0,0 100,60,0 40"), run(c, "Box 20,20,20 50,30,20 60");
+  run(c, "ClippingPlane -50,-50,30 150,150,30");
+  ObjectId plane = kNoObject;
+  for (auto id : c.objectIds())
+    if (clip::isClippingPlane(*c.get(id))) plane = id;
+  REQUIRE(plane != kNoObject);
+  const std::string p = "#" + std::to_string(plane);
+  const auto slices = run(c, "ExtractClippingSlices " + p + " enter #1 enter");
+  REQUIRE(slices.size() == 1);
+  CHECK(geom::area(c.get(slices[0])->shape) == doctest::Approx(6000));
+  run(c, "Delete last enter");
+  const auto made = run(c, "ClippingDrawings " + p + " enter 500,0", &said);
+  CHECK(said == "1 drawing made");
+  REQUIRE(made.size() == 3);     // two outlines, and what is seen behind
+  const BBox b = geom::boundingBox(c.get(made[0])->shape);
+  CHECK(b.max.x - b.min.x == doctest::Approx(100).epsilon(1e-4));
+  CHECK(std::abs(b.max.z) < 1e-6);
+  CHECK(b.min.x > 300);
+  run(c, "Move #1 enter 0,0 0,7");
+  run(c, "UpdateClippingDrawings", &said);
+  CHECK(said == "1 drawing drawn again");
+}

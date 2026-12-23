@@ -161,7 +161,7 @@ TEST_CASE("Rational surfaces, trimmed faces and joined solids through .3dm") {
   auto planar = CommandSession::runLine(d, "PlanarSrf #2 #3 enter")[0];
   auto box = CommandSession::runLine(d, "Box 200,0,0 240,30,20 20")[0];
   auto ball = CommandSession::runLine(d, "Sphere 300,0,0 15")[0];
-  CommandSession::runLine(d, "FilletEdge #" + std::to_string(box) + " enter 3 all");
+  CommandSession::runLine(d, "FilletEdge #" + std::to_string(box) + " enter 3");
   Document e = through3dm(d, "breps");
   // Match objects by their place.
   auto find = [&](const Document& doc, double x) -> ObjectPtr {

@@ -760,7 +760,15 @@ void ViewportRenderer::writeObjectUniforms(const Document& doc, const Camera& ca
   draws_.clear();
   cache_.materials().setWait(opt.waitForTextures);
   std::vector<std::uint8_t> data;
-  for (auto& [key, entry] : cache_.entries()) {
+  // In their usual order, but flat things with a draw order after (over) the ones below them.
+  std::vector<std::pair<int, const std::pair<const ObjectId, SceneCache::Entry>*>> all;
+  for (auto& kv : cache_.entries()) {
+    auto o = kv.second.part ? kv.second.part : doc.get(SceneCache::owner(kv.first));
+    all.push_back({o ? o->plot.drawOrder : 0, &kv});
+  }
+  std::stable_sort(all.begin(), all.end(), [](auto& a, auto& b) { return a.first < b.first; });
+  for (auto& [rank, kv] : all) {
+    const auto& [key, entry] = *kv;
     const ObjectId id = SceneCache::owner(key);
     auto o = entry.part ? entry.part : doc.get(id);
     if (!o || entry.taken) continue;

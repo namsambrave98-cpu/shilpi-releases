@@ -388,6 +388,8 @@ class Document {
   std::string undoLabel() const { return undo_.empty() ? "" : undo_.back().label; }
   std::string redoLabel() const { return redo_.empty() ? "" : redo_.back().label; }
   bool undo();
+  // Put these objects back as they were before their own last change. Returns how many changed.
+  std::size_t undoObjects(const std::set<ObjectId>& ids);
   bool redo();
   void setUndoLimit(std::size_t n) { undoLimit_ = n; }
 

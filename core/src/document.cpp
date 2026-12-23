@@ -477,6 +477,25 @@ void Document::rollback() {
   txStart_ = State{};
 }
 
+std::size_t Document::undoObjects(const std::set<ObjectId>& ids) {
+  AutoTx tx(*this, "UndoSelected");
+  std::size_t n = 0;
+  for (auto id : ids) {
+    auto now = state_.objects.find(id);
+    if (now == state_.objects.end()) continue;
+    for (auto s = undo_.rbegin(); s != undo_.rend(); ++s) {
+      if (s->label == "UndoSelected") continue;   // so that doing it twice goes back two changes
+      auto was = s->before.objects.find(id);
+      if (was == s->before.objects.end()) break;  // it was made here
+      if (was->second->revision >= now->second->revision) continue;
+      now->second = was->second;
+      touch(), ++n;
+      break;
+    }
+  }
+  return n;
+}
+
 bool Document::undo() {
   if (undo_.empty() || inTransaction()) return false;
   Step s = std::move(undo_.back());

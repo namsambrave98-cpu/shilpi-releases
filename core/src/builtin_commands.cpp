@@ -227,42 +227,6 @@ void registerBuiltinCommands(CommandRegistry& r) {
             replaceGeometry(c, c.object(0), res);
             c.created.push_back(c.object(0));
           }});
-  add(r, {"FilletEdge", {"FE"}, "Round edges of solids (all edges, or named edges)", "Solid tools",
-          Persona::Model, {objs("Solids to fillet", hasFaces), num("Radius", "1"), text("Edge names, or all", "all")},
-          [](CommandContext& c) {
-            std::vector<std::string> names;
-            if (c.text(2) != "all") {
-              std::stringstream ss(c.text(2));
-              std::string n;
-              while (std::getline(ss, n, ';'))
-                if (!n.empty()) names.push_back(n);
-            }
-            for (auto id : c.objects(0)) {
-              replaceGeometry(c, id, geom::fillet(named(c.doc(), id), c.number(1), names));
-              c.created.push_back(id);
-            }
-          }});
-  add(r, {"ChamferEdge", {}, "Bevel every edge of solids", "Solid tools", Persona::Model,
-          {objs("Solids to chamfer", hasFaces), num("Distance", "1")},
-          [](CommandContext& c) {
-            for (auto id : c.objects(0)) {
-              replaceGeometry(c, id, geom::chamfer(named(c.doc(), id), c.number(1)));
-              c.created.push_back(id);
-            }
-          }});
-  add(r, {"Shell", {}, "Hollow a solid with the given wall thickness; name faces to leave open", "Solid tools",
-          Persona::Model, {obj1("Solid to shell", isSolid), num("Wall thickness", "1"), text("Open faces (names, ;)", "none")},
-          [](CommandContext& c) {
-            std::vector<std::string> names;
-            if (c.text(2) != "none") {
-              std::stringstream ss(c.text(2));
-              std::string n;
-              while (std::getline(ss, n, ';'))
-                if (!n.empty()) names.push_back(n);
-            }
-            replaceGeometry(c, c.object(0), geom::shell(named(c.doc(), c.object(0)), c.number(1), names));
-            c.created.push_back(c.object(0));
-          }});
   add(r, {"OffsetSrf", {}, "Offset surfaces or solids by a distance", "Solid tools", Persona::Model,
           {objs("Surfaces to offset", hasFaces), num("Distance", "1")},
           [](CommandContext& c) {
@@ -1410,6 +1374,8 @@ void registerBuiltinCommands(CommandRegistry& r) {
   registerMake2DCommands(r);
   registerBlockCommands(r);
   registerCurveCommands(r);
+  registerObjectCommands(r);
+  registerSolidEditCommands(r);
 }
 
 }  // namespace ak

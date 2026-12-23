@@ -55,6 +55,7 @@ struct InputSpec {
   bool acceptSegments = false;           // Objects: with acceptEdges, one piece of a polyline or joined curve too
   bool acceptFaces = false;              // Objects: one face of a polysurface or solid may stand for a surface
   enum class MeshPart { None, Face, Edge, Vertex } meshPart = MeshPart::None;  // Objects: parts of meshes are picked, not whole ones
+  bool fresh = false;                    // Objects: always asked for; what is selected already is not taken (edges to round)
   bool anyState = false;                 // Objects: hidden and locked objects may be picked too (ShowSelected, UnlockSelected)
   // Number: what clicking gives. Distance from the last point; or, with two clicks, the angle
   // between two directions from the last point (Rotate) or the ratio of two distances (Scale).
@@ -270,6 +271,8 @@ void registerHatchCommands(CommandRegistry& reg);      // hatch_commands.cpp
 void registerMeshCommands(CommandRegistry& reg);       // mesh_commands.cpp
 void registerMeshEditCommands(CommandRegistry& reg);   // mesh_edit_commands.cpp
 void registerCurveCommands(CommandRegistry& reg);      // curve_commands.cpp
+void registerSolidEditCommands(CommandRegistry& reg);  // solid_edit_commands.cpp
+void registerObjectCommands(CommandRegistry& reg);     // object_commands.cpp
 void registerBlockCommands(CommandRegistry& reg);      // block_commands.cpp
 void registerMake2DCommands(CommandRegistry& reg);     // make2d_commands.cpp
 

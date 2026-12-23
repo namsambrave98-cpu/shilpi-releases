@@ -254,6 +254,7 @@ void hatchesFirst(std::vector<ObjectPtr>& v) {
   std::stable_partition(v.begin(), v.end(), [](const ObjectPtr& o) {
     return o->drafting && !o->drafting->hatch.empty() && TopExp_Explorer(o->shape, TopAbs_FACE).More();
   });
+  std::stable_sort(v.begin(), v.end(), [](const ObjectPtr& a, const ObjectPtr& b) { return a->plot.drawOrder < b->plot.drawOrder; });
 }
 
 // ---- the page's own objects
