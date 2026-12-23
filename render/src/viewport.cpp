@@ -563,6 +563,7 @@ void ViewportRenderer::createPipelines() {
       pd.primitive.topology = WGPUPrimitiveTopology_TriangleList;
       pd.depthStencil = &ds;
       pd.multisample.count = std::uint32_t(s);
+      fsd.entryPoint = sv(hidden ? "fs_wide_hidden" : "fs_wide");
       pd.fragment = &fsd;
       (hidden ? wideHiddenPipe_ : wideEdgePipe_) = wgpuDeviceCreateRenderPipeline(gpu_.device(), &pd);
     }

@@ -164,11 +164,13 @@ void LayoutsUi::page(const ImVec2& pos, const ImVec2& size) {
     if (ImGui::IsMouseDragging(ImGuiMouseButton_Right, 4) || ImGui::IsMouseDragging(ImGuiMouseButton_Middle, 4))
       pg.cam.pan(io.MouseDelta.x, io.MouseDelta.y, ph);
   }
-  // The active detail's thick frame.
-  ImDrawList* dl = ImGui::GetForegroundDrawList();
-  dl->PushClipRect(pos, {pos.x + size.x, pos.y + size.y});
-  dl->AddRect({a.x - 1, a.y - 1}, {b.x + 1, b.y + 1}, IM_COL32(20, 20, 20, 255), 0.f, 3 * uiPx());
-  dl->PopClipRect();
+  // The active detail's thick frame, just inside it so that other windows stay in front.
+  if (ImGuiWindow* w5 = ImGui::FindWindowByName("##view5")) {
+    ImDrawList* dl = w5->DrawList;
+    dl->PushClipRect(pos, {pos.x + size.x, pos.y + size.y});
+    dl->AddRect({a.x - 1, a.y - 1}, {b.x + 1, b.y + 1}, IM_COL32(20, 20, 20, 255), 0.f, 3 * uiPx());
+    dl->PopClipRect();
+  }
   storeActive(false);
 }
 
@@ -372,13 +374,18 @@ void LayoutsUi::tabs(const ImVec2& pos, float width) {
   ImGui::Begin("##layouttabs", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBringToFrontOnFocus);
   const LayoutId open = doc.view().layout;
   LayoutId go = open;
-  bool menu = false;
-  if (ImGui::BeginTabBar("pages", ImGuiTabBarFlags_FittingPolicyScroll | ImGuiTabBarFlags_NoTooltip)) {
+  bool menu = false, astray = false;
+  // Tabs keep the order they first came in, so a new order gets a new bar.
+  std::string bar = "pages";
+  for (auto& l : doc.state().layouts) bar += "," + std::to_string(l.id);
+  if (bar != std::exchange(bar_, bar)) resync_ = true;
+  if (ImGui::BeginTabBar(bar.c_str(), ImGuiTabBarFlags_FittingPolicyScroll | ImGuiTabBarFlags_NoTooltip)) {
     auto tab = [&](const char* label, LayoutId id) {
       // The document says which tab is open; a click asks for another.
-      const bool sync = last_ != open && id == open;
+      const bool sync = (last_ != open || resync_) && id == open;
       bool on = ImGui::BeginTabItem(label, nullptr, sync ? ImGuiTabItemFlags_SetSelected : 0);
       if (on) ImGui::EndTabItem();
+      if (on && id != open) astray = true;
       if (ImGui::IsItemClicked(ImGuiMouseButton_Left)) go = id;
       if (id && ImGui::IsItemClicked(ImGuiMouseButton_Right)) menuFor_ = id, menu = true;
       if (id && ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(0)) propsFor_ = id, props_ = front_ = true;
@@ -389,6 +396,7 @@ void LayoutsUi::tabs(const ImVec2& pos, float width) {
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("New layout");
     ImGui::EndTabBar();
   }
+  resync_ = astray && go == open;                    // a right click picks a tab too; the open one is put back
   if (go != open) doc.setView({go, 0});
   if (menu) ImGui::OpenPopup("tabmenu");
   if (ImGui::BeginPopup("tabmenu")) {
@@ -407,7 +415,7 @@ void LayoutsUi::layoutMenu(LayoutId id) {
   if (ImGui::MenuItem("New layout...")) new_ = front_ = true;
   if (ImGui::MenuItem("Duplicate")) run([&] { doc.setView({layouts::copy(doc, id), 0}); });
   if (ImGui::MenuItem("Delete")) run([&] { layouts::remove(doc, id); });
-  if (ImGui::MenuItem("Rename")) renaming_ = id, renameText_ = doc.layout(id)->name, renameFocus_ = panel_ = front_ = true;
+  if (ImGui::MenuItem("Rename", "F2")) startRename(id);
   ImGui::Separator();
   if (ImGui::MenuItem("Move left")) layouts::move(doc, id, -1);
   if (ImGui::MenuItem("Move right")) layouts::move(doc, id, 1);
@@ -609,12 +617,22 @@ void LayoutsUi::propertiesWindow() {
   ImGui::End();
 }
 
+void LayoutsUi::startRename(LayoutId id) {
+  const Layout* l = a_.doc_.layout(id);
+  if (!l) return;
+  renaming_ = id, renameText_ = l->name, search_.clear();
+  renameFocus_ = panel_ = front_ = panelFront_ = true;
+}
+
 void LayoutsUi::panel() {
   Document& doc = a_.doc_;
   std::erase_if(sel_, [&](LayoutId id) { return !doc.layout(id); });
-  ImGui::SetNextWindowSize({360 * uiPx(), 320 * uiPx()}, ImGuiCond_FirstUseEver);
+  ImGui::SetNextWindowSize({520 * uiPx(), 320 * uiPx()}, ImGuiCond_FirstUseEver);
   if (std::exchange(front_, false)) ImGui::SetNextWindowFocus();
   if (!ImGui::Begin("Layouts", &panel_, ImGuiWindowFlags_NoCollapse)) return ImGui::End();
+  panelAt_ = ImGui::GetFrameCount();
+  if (ImGui::IsMouseClicked(0) || ImGui::IsMouseClicked(1))
+    panelFront_ = ImGui::IsWindowHovered(ImGuiHoveredFlags_RootAndChildWindows | ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
   const LayoutId open = doc.view().layout;
   const bool any = !sel_.empty();
   auto each = [&](auto f) {
@@ -702,7 +720,33 @@ void LayoutsUi::panel() {
     }
     ImGui::EndTable();
   }
+  // The panel's own keys, when it was clicked last.
+  if (inFront() && !renaming_ && !ImGui::GetIO().WantTextInput && !ImGui::GetCurrentContext()->OpenPopupStack.Size) {
+    const auto& pages = doc.state().layouts;
+    auto at = std::find_if(pages.begin(), pages.end(), [&](auto& l) { return l.id == anchor_; });
+    if (ImGui::IsKeyPressed(ImGuiKey_F2) && any) startRename(*sel_.begin());
+    else if (ImGui::IsKeyPressed(ImGuiKey_Delete) && any) run([&] { each([&](LayoutId id) { layouts::remove(doc, id); }); });
+    else if (ImGui::IsKeyPressed(ImGuiKey_UpArrow) && at != pages.end() && at != pages.begin()) anchor_ = (--at)->id, sel_ = {anchor_};
+    else if (ImGui::IsKeyPressed(ImGuiKey_DownArrow) && at != pages.end() && at + 1 != pages.end()) anchor_ = (++at)->id, sel_ = {anchor_};
+    else if (ImGui::GetIO().KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_A)) for (auto& l : pages) sel_.insert(l.id);
+  }
   ImGui::End();
+}
+
+bool LayoutsUi::inFront() const {
+  if (!panel_ || !panelFront_ || ImGui::GetFrameCount() - panelAt_ > 1) return false;
+  if (renaming_ || ImGui::GetIO().KeyCtrl) return true;
+  for (ImWchar c : ImGui::GetIO().InputQueueCharacters)
+    if (c > 32) return false;
+  return true;
+}
+
+bool LayoutsUi::takesKeys() const {
+  if (!inFront()) return false;
+  if (renaming_) return true;
+  for (auto k : {ImGuiKey_F2, ImGuiKey_Delete, ImGuiKey_UpArrow, ImGuiKey_DownArrow})
+    if (ImGui::IsKeyPressed(k)) return true;
+  return ImGui::GetIO().KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_A);
 }
 
 void LayoutsUi::windows() {
@@ -820,7 +864,7 @@ void LayoutsUi::doPrint() {
 void LayoutsUi::printWindow() {
   Document& doc = a_.doc_;
   ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, {0.5f, 0.5f});
-  ImGui::SetNextWindowSize({900 * uiPx(), 560 * uiPx()}, ImGuiCond_Appearing);
+  ImGui::SetNextWindowSize({920 * uiPx(), 620 * uiPx()}, ImGuiCond_Appearing);
   if (std::exchange(front_, false)) ImGui::SetNextWindowFocus();
   if (!ImGui::Begin("Print", &print_, ImGuiWindowFlags_NoCollapse)) return ImGui::End();
   const auto& all = doc.state().layouts;

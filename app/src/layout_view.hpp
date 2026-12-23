@@ -42,6 +42,8 @@ class LayoutsUi {
   void windows();
   void detailProperties(ObjectId id);
   bool command(const std::string& line);
+  bool inFront() const;                             // the Layouts panel was clicked last
+  bool takesKeys() const;                           // and one of its own keys is pressed
   void menu();                                      // the Layout menu
 
  private:
@@ -59,6 +61,7 @@ class LayoutsUi {
   void storeActive(bool now);
   void layoutMenu(LayoutId id);
   void panel();
+  void startRename(LayoutId id);
   void newWindow();
   void propertiesWindow();
   void printWindow();
@@ -68,6 +71,8 @@ class LayoutsUi {
   template <class F> void run(F f);
 
   App& a_;
+  bool resync_ = false;
+  std::string bar_;                                 // the tabs' order last frame
   LayoutId last_ = 0;                               // the page shown last frame
   int modelView_ = 3;                               // the active model view to go back to
   std::map<ObjectId, Shown> shown_;
@@ -81,6 +86,8 @@ class LayoutsUi {
   std::uint64_t modelBoxAt_ = ~std::uint64_t(0);
   const BBox& modelBox();
 
+  bool panelFront_ = false;
+  int panelAt_ = -9;                                // the frame the panel was drawn in
   bool panel_ = false, new_ = false, props_ = false, print_ = false;
   bool front_ = false;                              // bring the window just opened to the front
   LayoutId menuFor_ = 0, renaming_ = 0, propsFor_ = 0;

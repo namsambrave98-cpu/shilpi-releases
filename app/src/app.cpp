@@ -750,8 +750,8 @@ void App::propertiesPanel() {
   ObjectId id = *sel.begin();
   auto o = doc_.get(id);
   if (!o) return;
-  ImGui::Text("#%llu  %s", (unsigned long long)id, geomKindName(o->kind()));
-  ImGui::TextWrapped("%s", geom::describe(o->shape).c_str());
+  ImGui::Text("#%llu  %s", (unsigned long long)id, o->detail ? "detail" : geomKindName(o->kind()));
+  if (!o->detail) ImGui::TextWrapped("%s", geom::describe(o->shape).c_str());
   if (!o->groups.empty()) {
     std::string g;
     for (auto it = o->groups.rbegin(); it != o->groups.rend(); ++it) g += (g.empty() ? "" : " > ") + *it;
@@ -1246,7 +1246,7 @@ std::vector<render::OverlayLine> App::previewLines(const ViewPanel& v) const {
   Vec3 cur = hoverSnap_.point;
   std::string cmd = session_.command() ? session_.command()->name : "";
   Plane cp = v.cam.cplane();
-  if ((cmd == "Rectangle" || cmd == "Box" || cmd == "Plane") && in->kind == InputKind::Point) {
+  if ((cmd == "Rectangle" || cmd == "Box" || cmd == "Plane" || cmd == "Detail") && in->kind == InputKind::Point) {
     Vec3 d = cur - *last;
     Vec3 a = *last, b = *last + cp.xAxis * d.dot(cp.xAxis), c = b + cp.yAxis * d.dot(cp.yAxis),
          e = *last + cp.yAxis * d.dot(cp.yAxis);

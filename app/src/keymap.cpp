@@ -4,6 +4,7 @@
 // are listed here with the options they offer on the command line.
 #include "app.hpp"
 #include "layers_panel.hpp"
+#include "layout_view.hpp"
 
 #include <akriti/geometry.hpp>
 
@@ -365,8 +366,8 @@ void App::runShortcut(const std::string& command) {
 
 void App::handleKeys() {
   ImGuiIO& io = ImGui::GetIO();
-  // The Layers panel has the keys while it is in front: F2 renames there, Delete deletes layers.
-  if (layersUi_->takesKeys()) return;
+  // The Layers and Layouts panels have the keys while in front: F2 renames there, Delete deletes layers.
+  if (layersUi_->takesKeys() || layoutsUi_->takesKeys()) return;
   // Esc shuts an open menu or list before it means anything else.
   if (ImGui::IsKeyPressed(ImGuiKey_Escape, false) && ImGui::GetCurrentContext()->OpenPopupStack.Size > 0) {
     ImGui::ClosePopupToLevel(ImGui::GetCurrentContext()->OpenPopupStack.Size - 1, true);
@@ -453,7 +454,8 @@ void App::handleKeys() {
   // The command line takes the keys whenever nothing else needs them, as in Rhino. What was
   // typed before it had them is kept.
   const bool popup = ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
-  if (!io.WantTextInput && !popup && !ImGui::IsAnyItemActive() && !gumball_.typedOpen && !layersUi_->inFront()) {
+  if (!io.WantTextInput && !popup && !ImGui::IsAnyItemActive() && !gumball_.typedOpen && !layersUi_->inFront() &&
+      !layoutsUi_->inFront()) {
     if (ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false) ||
         ImGui::IsKeyPressed(ImGuiKey_Space, false)) {
       submitInput();
