@@ -10,6 +10,7 @@
 
 #include <akriti/graph.hpp>
 
+#include <akriti/animation.hpp>
 #include <akriti/commands.hpp>
 #include <akriti/cursor.hpp>
 #include <akriti/document.hpp>
@@ -107,6 +108,7 @@ class AiScreen;
 
 class LayersPanel;
 class MaterialsPanel;
+struct RenderTools;  // render_tools.hpp
 class LayoutsUi;
 // A key and the command it runs; "Ctrl+Shift+E", "Zoom Extents".
 struct Shortcut {
@@ -467,6 +469,8 @@ class App {
     bool closed = false;                              // Sketch
     int view = -1;                                    // where the drag runs; -1 = not begun
     std::vector<ImVec2> path;
+    // Rect: gets the part of the view dragged over (0..1, left, top, right, bottom) in place of picking.
+    std::function<void(int, const std::array<double, 4>&)> took;
   };
   ShapePick shape_;
   bool shapeCommand(const std::string& line);
@@ -500,6 +504,33 @@ class App {
   static std::string saveCameraText(const render::Camera& c);
   static std::string freePicturePath(const std::string& name);
   bool extraCommand(const std::string& line);
+
+  // render_tools.cpp: Render and its window, the Rendering panel, animations
+  struct PictureAsk {
+    bool quick = false, arctic = false, inView = false, blowUp = false, quiet = false;
+    int view = -1;
+    std::optional<render::Camera> cam;
+    std::optional<lighting::Sun> sun;
+    std::optional<render::Camera::Crop> part;
+    std::string title, saveTo;
+  };
+  std::unique_ptr<RenderTools> render_;
+  void startPicture(ViewPanel& v, const PictureAsk& ask);
+  std::vector<std::uint8_t> renderedPicture() const;
+  void showFrame(int index);
+  static render::Camera frameCamera(render::Camera c, const animation::Frame& f);
+  void stopAnimation();
+  void renderFrame();
+  void renderWindows();
+  void renderPanel();
+  void renderOver(int index, ImDrawList* dl, ImVec2 p0, ImVec2 size);
+  bool renderCommand(const std::string& line);
+  void lightProperties(const std::vector<ObjectId>& ids);
+  void aimLight(const Object& o, const Vec3& at, const Vec3& dir, double length);
+  ObjectPtr lightMeant(bool spotOnly) const;
+  std::vector<render::OverlayLine> renderMeshOverlay() const;
+  static bool cameraFromText(const std::string& s, render::Camera& c);
+
   void extraFrame();
   void extraWindows();
   bool scriptWord(const std::string& line, const std::string& rest);

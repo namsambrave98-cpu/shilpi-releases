@@ -279,6 +279,36 @@ const std::vector<AppCommand>& App::appCommands() {
       {"ZoomNonManifold", "Zoom to edges with more than two faces", "", {}, ""},
       {"Zoom1To1", "Show things at their real size", "", {}, ""},
       {"Zoom1To1Calibrate", "Tell Akriti how large the screen is", "Width of the Akriti window in mm", {}, ""},
+      {"Render", "Make a picture with real light and shadow", "", {}, ""},
+      {"RenderPreview", "Make a quick picture", "", {}, ""},
+      {"RenderArctic", "Make a picture with everything white", "", {}, ""},
+      {"RenderWindow", "Make a picture of a part of the view", "", {}, ""},
+      {"RenderPreviewWindow", "Make a quick picture of a part of the view", "", {}, ""},
+      {"RenderInWindow", "Make a picture of a part of the view, in the view itself", "", {}, ""},
+      {"RenderPreviewInWindow", "Make a quick picture of a part of the view, in the view itself", "", {}, ""},
+      {"RenderBlowup", "Make a picture of a part of the view as large as a whole one", "", {}, ""},
+      {"CloseRenderWindow", "Stop and close the picture", "", {}, ""},
+      {"SaveRenderWindowAs", "Save the picture Render made", "", {}, ""},
+      {"CopyRenderWindowToClipboard", "Copy the picture Render made", "", {}, ""},
+      {"RenderOpenLastRendering", "Show the last picture Render made again", "", {}, ""},
+      {"RenderOpenRenderImage", "Show a picture from a file in the Render window", "", {}, ""},
+      {"Rendering", "Size and quality of pictures", "", {}, ""},
+      {"Lights", "The lights of the model", "", {}, ""},
+      {"BatchRenderNamedViews", "Make a picture of every named view", "", {}, ""},
+      {"PlayAnimation", "Show the animation that was set up", "", {}, ""},
+      {"RecordAnimation", "Make the pictures of the animation that was set up", "Pictures made as", {"View", "Render"}, "View"},
+      {"ViewFirstFrame", "Go to the first picture of the animation", "", {}, ""},
+      {"ViewLastFrame", "Go to the last picture of the animation", "", {}, ""},
+      {"ViewNextFrame", "Go to the next picture of the animation", "", {}, ""},
+      {"ViewPreviousFrame", "Go to the picture of the animation before", "", {}, ""},
+      {"ViewFrameNumber", "Go to a picture of the animation", "Number of the picture", {}, "1"},
+      {"SetSpotlightToView", "Put a spotlight where the camera is", "", {}, ""},
+      {"SetViewToSpotlight", "Look out of a spotlight", "", {}, ""},
+      {"EditLightByLooking", "Aim a light by looking out of it", "", {}, ""},
+      {"ShowRenderMesh", "Show the mesh objects are drawn with", "", {}, ""},
+      {"HideRenderMesh", "Hide the mesh objects are drawn with", "", {}, ""},
+      {"ToggleRenderMesh", "Show or hide the mesh objects are drawn with", "", {}, ""},
+      {"TriangulateRenderMeshes", "The meshes objects are drawn with are triangles", "", {}, ""},
       {"FlatShade", "Show every facet of the display", "", {}, ""},
       {"ShowZBuffer", "Show how far away things are", "", {}, ""},
       {"RefreshShade", "Make the pictures of the objects afresh", "", {}, ""},
@@ -436,7 +466,7 @@ bool App::windowCommand(const std::string& line, bool ask) {
       focusInput_ = true;
       return true;
     }
-  return extraCommand(line) || moreCommand(line) || blockCommand(line) || notesCommand(line) || materialsUi_->command(line) || layoutCommand(line) || pointsCommand(line) || displayModeCommand(line) || viewCommand(line);
+  return renderCommand(line) || extraCommand(line) || moreCommand(line) || blockCommand(line) || notesCommand(line) || materialsUi_->command(line) || layoutCommand(line) || pointsCommand(line) || displayModeCommand(line) || viewCommand(line);
 }
 
 // The answer to a window command's options ("Zoom", then "Extents").

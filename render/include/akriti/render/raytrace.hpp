@@ -22,6 +22,7 @@ struct RayGather {
   std::function<std::shared_ptr<const DisplayMesh>(const Object&)> mesh;
   // Used in place of the document's own, for a sun that moves in an animation.
   std::optional<lighting::Sun> sun;
+  bool arctic = false;                      // everything white, in even light
   bool objects = true;                      // false: only what is round the model
 };
 std::shared_ptr<const RayScene> gatherRays(const Document& doc, const RayGather& how = {});

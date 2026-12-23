@@ -597,6 +597,7 @@ fn envShare(f0 : vec3<f32>, rough : f32, nv : f32) -> vec3<f32> {
   var shade = pow(toneMap(sum * 1.4), vec3<f32>(1.0 / 2.2));
   if (obj.mat.z > 0.0) {
     // The ground runs out into the sky instead of ending at an edge.
+    if (obj.mat.w > 0.5) { shade = frame.sky.rgb * (0.6 + 0.4 * lit); }
     let d = length(i.local.xy - vec2<f32>(obj.mat.z)) / obj.mat.z;
     shade = mix(shade, frame.sky.rgb, smoothstep(0.35, 0.98, d));
   }

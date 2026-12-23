@@ -123,3 +123,49 @@ TEST_CASE("Animations give a camera or a sun for each picture") {
   a = animation::get(b.doc);
   CHECK(animation::frame(b.doc, a, a.frames - 1).label == "2026-12-31 12:00");
 }
+
+TEST_CASE("Lights and the sun go through a Rhino file") {
+  if (!io::has3dmSupport()) return;
+  Bench b;
+  b.run("Box 0,0,0 100,100,0 100");
+  b.run("Spotlight 0,0,0 500 0,0,2000");
+  b.run("PointLight 1,2,3");
+  b.run("LinearLight 0,0,0 100,0,50");
+  const auto r = b.run("RectangularLight 0,0,1000 400,200,1000 Down");
+  b.run("DirectionalLight 0,0,100 50,0,0");
+  b.run("LightProperties " + id(r) + " enter Power=40 Color=#ff8800 FullAt=700 Shadow=50 accept");
+  b.run("Sun On=Yes By=Time Day=2026-12-21 Hour=9.5 Latitude=11 Longitude=77 Zone=5.5 North=20 accept");
+  b.run("GroundPlane On=Yes Automatic=No Height=-30 ShadowOnly=Yes accept");
+  REQUIRE(lighting::ground(b.doc).height == -30);
+  const std::string f = tempFile("lights.3dm");
+  io::export3dm(b.doc, f, {});
+  Document d;
+  io::import3dm(d, f);
+  REQUIRE(lighting::lights(d).size() == 5);
+  auto want = lighting::lights(b.doc), got = lighting::lights(d);
+  for (auto& o : want) {
+    const auto s = lighting::read(*o);
+    bool found = false;
+    for (auto& q : got) {
+      if (q->light->kind != o->light->kind) continue;
+      const auto t = lighting::read(*q);
+      found = true;
+      CHECK((t->at - s->at).length() < 1e-6);
+      CHECK((t->dir - s->dir).length() < 1e-6);
+      CHECK((t->u - s->u).length() < 1e-6);
+      CHECK(t->cosRim == doctest::Approx(s->cosRim));
+      CHECK(t->cosFull == doctest::Approx(s->cosFull).epsilon(0.001));
+      CHECK(q->light->reach == doctest::Approx(o->light->reach));
+      CHECK(q->light->power == doctest::Approx(o->light->power));
+      CHECK(q->light->color == o->light->color);
+      CHECK(q->light->shadow == doctest::Approx(o->light->shadow));
+      CHECK(q->name == o->name);
+    }
+    CHECK(found);
+  }
+  const auto s = lighting::sun(b.doc), t = lighting::sun(d);
+  CHECK((lighting::towards(s) - lighting::towards(t)).length() < 1e-3);
+  CHECK(t.latitude == doctest::Approx(11));
+  CHECK(lighting::ground(d).height == doctest::Approx(-30));
+  CHECK(lighting::ground(d).shadowOnly);
+}

@@ -14,6 +14,7 @@
 
 #include "io_3dm_notes.hpp"
 #include "io_3dm_plot.hpp"
+#include "io_3dm_light.hpp"
 #include "io_3dm_render.hpp"
 #include "opennurbs_public.h"
 
@@ -80,6 +81,7 @@ static ImportReport importModel(Document& doc, const ONX_Model& model) {
   double tol = model.m_settings.m_ModelUnitsAndTolerances.m_absolute_tolerance * scale;
 
   Transaction tx(doc, "Import 3dm");
+  const bool first = doc.objectCount() == 0;
   plot3dm::Reader plot(model, doc, scale);  // layers, linetypes, section styles and pages
   rep.layers = plot.layers();
   notes3dm::Reader notes(model, doc, scale, [&](int i) { return plot.hatchName(i); });  // text, dimensions, hatches
@@ -206,6 +208,32 @@ static ImportReport importModel(Document& doc, const ONX_Model& model) {
     notes.added(a, added);
     rep.objects++;
   }
+  // Lights are kept apart from the rest in the file.
+  int lamps = 0;
+  {
+    ONX_ModelComponentIterator lit(model, ON_ModelComponent::Type::RenderLight);
+    for (const ON_ModelComponent* mc = lit.FirstComponent(); mc; mc = lit.NextComponent()) {
+      const auto* mg = ON_ModelGeometryComponent::Cast(mc);
+      const auto* l = mg ? ON_Light::Cast(mg->Geometry(nullptr)) : nullptr;
+      const ON_3dmObjectAttributes* a = mg ? mg->Attributes(nullptr) : nullptr;
+      if (!l) continue;
+      Object o;
+      if (!light3dm::read(*l, a, plot.scaleOf(a), o)) {
+        rep.skipped++;
+        continue;
+      }
+      o.name = utf8(a && a->m_name.IsNotEmpty() ? a->m_name : l->LightName());
+      if (a) {
+        plot.attributes(*a, o);
+        if (a->Mode() == ON::hidden_object) o.hidden = 1;
+        else if (a->Mode() == ON::locked_object) o.locked = 1;
+      }
+      const ObjectId added = doc.add(std::move(o));
+      plot.added(a, added), notes.added(a, added);
+      rep.objects++, ++lamps;
+    }
+  }
+  if (first) light3dm::readSettings(model, doc, scale, lamps > 0);
   if (!definitions.empty()) {
     std::vector<BlockPtr> fresh;
     for (auto* d : definitions) {
@@ -271,6 +299,8 @@ static void fillModel(ONX_Model& model, const Document& doc, const ExportOptions
   const plot3dm::Writer plot(model, doc, !opt.selectedOnly);  // layers, linetypes, section styles and pages
   notes3dm::Writer notes(model, doc, [&](const std::string& h) { return plot.hatchIndex(h); });  // text, dimensions, hatches
 
+  if (!opt.selectedOnly) light3dm::writeSettings(model, doc);
+
   std::map<std::string, int> groupIndex;
   for (auto& [id, o] : doc.state().objects)
     for (auto& g : o->groups)
@@ -306,6 +336,7 @@ static void fillModel(ONX_Model& model, const Document& doc, const ExportOptions
         geom = ref;
       }
     }
+    if (!geom && o->light) geom = light3dm::write(*o, *attr);
     if (!geom) geom = notes.geometry(*o, *attr, more);
     if (!geom) switch (o->kind()) {
       case GeomKind::Point: {

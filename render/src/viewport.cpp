@@ -739,7 +739,8 @@ void ViewportRenderer::writeObjectUniforms(const Document& doc, const Camera& ca
     ObjectUniform u{};
     Vec3 off = groundBox_.min - cam.target;
     u.offset[0] = float(off.x), u.offset[1] = float(off.y), u.offset[2] = float(off.z);
-    setColor(u.color, Color{214, 210, 202}, 1.0f);
+    setColor(u.color, Color{186, 183, 177}, 1.0f);
+    u.mat[3] = lighting::ground(doc).shadowOnly ? 1.f : 0.f;
     u.mat[1] = 0.85f, u.mat[2] = float((groundBox_.max.x - groundBox_.min.x) / 2);
     std::size_t at = data.size();
     data.resize(at + kObjStride, 0);
@@ -1025,7 +1026,7 @@ void ViewportRenderer::render(const Document& doc, const Camera& cam, const Disp
 
   FrameUniform fu{};
   auto vp = cam.viewProjection(wholeAspect(cam, w_, h_));
-  const lighting::Sun sun = opt.rendered ? lighting::sun(doc) : lighting::Sun{};
+  const lighting::Sun sun = opt.rendered ? opt.sun ? *opt.sun : lighting::sun(doc) : lighting::Sun{};
   const Vec3 sunDir = lighting::towards(sun), sunLight = lighting::sunColor(sun);
   const bool shadows = opt.rendered && opt.shadows && scene.valid() && sunLight.x > 0;
   if (shadows) {
@@ -1169,7 +1170,7 @@ void ViewportRenderer::render(const Document& doc, const Camera& cam, const Disp
     wgpuRenderPassEncoderSetBindGroup(pass, 0, frameGroup_, 0, nullptr);
     std::uint32_t off = std::uint32_t(groundSlot_ * kObjStride);
     wgpuRenderPassEncoderSetBindGroup(pass, 1, objectGroup_, 1, &off);
-    wgpuRenderPassEncoderSetBindGroup(pass, 2, cache_.materials().material(doc, nullptr), 0, nullptr);
+    wgpuRenderPassEncoderSetBindGroup(pass, 2, cache_.materials().material(doc, ground.material.empty() ? nullptr : documentMaterial(doc, ground.material)), 0, nullptr);
     wgpuRenderPassEncoderSetBindGroup(pass, 3, cache_.materials().noMapping(), 0, nullptr);
     wgpuRenderPassEncoderSetVertexBuffer(pass, 0, groundVerts_, 0, WGPU_WHOLE_SIZE);
     wgpuRenderPassEncoderSetVertexBuffer(pass, 1, cache_.noCoordinates(4), 0, WGPU_WHOLE_SIZE);

@@ -549,6 +549,7 @@ bool CommandSession::setOption(const std::string& name, const std::string& value
   for (auto& o : in->options) {
     if (lower(o.name) != lower(name)) continue;
     std::string value = o.kind == OptionSpec::Text ? valueIn : bare(valueIn);
+    if (o.kind == OptionSpec::Number && valueIn.find('-') < valueIn.find_first_of("0123456789.")) value = "-" + value;   // a minus sign, not a script's dash
     if (o.kind == OptionSpec::Toggle || o.kind == OptionSpec::List) {
       std::string found;
       for (auto& v : o.values)

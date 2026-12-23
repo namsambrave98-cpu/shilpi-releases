@@ -446,7 +446,7 @@ std::shared_ptr<const RayScene> gatherRays(const Document& doc, const RayGather&
       if (auto q = mesh::of(o->shape)) p.closed = mesh::closed(*q);
     for (std::size_t c = 0; c < planes.size(); ++c)
       if (clip::cuts(planes[c], *o)) p.clips.push_back(int(c));
-    Color shown = doc.displayColor(*o, how.view);
+    Color shown = how.arctic ? Color{235, 235, 235} : doc.displayColor(*o, how.view);
     if (int(shown.r) + shown.g + shown.b < 90) shown = Color{205, 205, 200};
     std::map<std::uint32_t, std::uint32_t> byFace;
     const std::uint32_t part = std::uint32_t(s.parts.size());
@@ -455,7 +455,7 @@ std::shared_ptr<const RayScene> gatherRays(const Document& doc, const RayGather&
       const std::uint32_t face = t < m->triangleFace.size() ? m->triangleFace[t] : 0;
       auto it = byFace.find(face);
       if (it == byFace.end()) {
-        const auto mt = o->faceMaterials.empty() || !face ? materialOf(doc, *o) : materialOfFace(doc, *o, face);
+        const auto mt = how.arctic ? nullptr : o->faceMaterials.empty() || !face ? materialOf(doc, *o) : materialOfFace(doc, *o, face);
         it = byFace.emplace(face, material(mt, shown)).first;
         prepare(p, s.mats[it->second], *o, *m);
       }
@@ -491,7 +491,7 @@ std::shared_ptr<const RayScene> gatherRays(const Document& doc, const RayGather&
     sum += s.tris[i].e1.cross(s.tris[i].e2).len() * 0.5f * lum(m.glow);
     s.glowing.push_back(std::uint32_t(i)), s.glowSum.push_back(sum);
   }
-  for (auto& o : lighting::lights(doc)) {
+  for (auto& o : how.arctic ? std::vector<ObjectPtr>{} : lighting::lights(doc)) {
     const auto q = lighting::read(*o);
     if (!q) continue;
     const auto& l = *o->light;
@@ -503,8 +503,9 @@ std::shared_ptr<const RayScene> gatherRays(const Document& doc, const RayGather&
     s.lamps.push_back(k);
   }
   s.sun = how.sun ? *how.sun : lighting::sun(doc);
+  if (how.arctic) s.sun.on = false;
   s.sunDir = V(lighting::towards(s.sun)).unit(), s.sunColour = V(lighting::sunColor(s.sun));
-  s.round = lighting::surroundings(doc);
+  s.round = how.arctic ? lighting::Surroundings{lighting::Surroundings::Plain, Color{235, 240, 245}} : lighting::surroundings(doc);
   if (s.round.kind == lighting::Surroundings::Picture) {
     TextureMap2D t;
     t.pattern = TexturePattern::Image, t.image = s.round.picture;
@@ -537,10 +538,10 @@ std::shared_ptr<const RayScene> gatherRays(const Document& doc, const RayGather&
   if (g.on && box.valid()) {
     s.ground = true, s.groundShadow = g.shadowOnly;
     s.groundZ = float((g.automatic ? box.min.z : g.height) - s.centre.z) - (g.automatic ? s.size * 2e-5f : 0);
-    const auto m = g.material.empty() ? nullptr : documentMaterial(doc, g.material);
+    const auto m = g.material.empty() || how.arctic ? nullptr : documentMaterial(doc, g.material);
     s.groundPlain = !m, s.fade = s.size * 3, s.fadeAt = V{0, 0, 0};
     if (m) s.mats.push_back(matOf(doc, *m, images));
-    else s.mats.push_back({}), s.mats.back().base = {0.62f, 0.61f, 0.59f}, s.mats.back().rough = 0.9f, s.mats.back().f0 = 0.02f;
+    else s.mats.push_back({}), s.mats.back().base = {0.49f, 0.47f, 0.44f}, s.mats.back().rough = 0.9f, s.mats.back().f0 = 0.02f;
     s.groundMat = std::uint32_t(s.mats.size() - 1);
     s.groundPart.frame = s.groundPart.grain = Plane::worldXY(), s.groundPart.closed = true;
     s.groundPart.meshOrigin = s.centre;

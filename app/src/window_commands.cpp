@@ -194,6 +194,11 @@ bool App::shapeUpdate(ViewPanel& v, int index, ImVec2 p0, float scale, std::uint
     shape_ = s, shape_.view = -1, shape_.path.clear();
     return true;
   }
+  if (s.took) {
+    auto f = [](double v, double all) { return std::clamp(v / all, 0.0, 1.0); };
+    s.took(index, {f(std::min(a[0], b[0]), pw), f(std::min(a[1], b[1]), ph), f(std::max(a[0], b[0]), pw), f(std::max(a[1], b[1]), ph)});
+    return true;
+  }
   std::vector<P2> q;
   if (s.kind == K::Rect) q = {a, {b[0], a[1]}, b, {a[0], b[1]}};
   else if (s.kind == K::Circle) {

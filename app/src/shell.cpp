@@ -109,7 +109,8 @@ const std::vector<ToolTab>& modelTabs() {
         {"TriangulateMesh", "QuadrangulateMesh"}, {"SwapMeshEdge"}, {"SplitMeshEdge"}, {"CollapseMeshEdge", "CollapseMeshFace"}, {"ExtractMeshFaces", "DeleteMeshFaces"},
         {"ExtractConnectedMeshFaces"}, {"MeshOutline"}, {"PolygonCount"}}},
       {"Render Tools",
-       {{"SetDisplayMode Rendered", "SetDisplayMode Shaded"}, {"|"}, {"Materials", "Libraries"}, {"AssignMaterial", "MaterialByLayer"},
+       {{"Render", "RenderPreview"}, {"RenderWindow", "RenderInWindow"}, {"RenderArctic"}, {"SetDisplayMode Rendered", "SetDisplayMode Shaded"}, {"|"},
+        {"PointLight"}, {"Spotlight", "EditLightByLooking"}, {"LinearLight"}, {"RectangularLight"}, {"DirectionalLight"}, {"Lights", "SelLight"}, {"Sun"}, {"Environments"}, {"GroundPlane"}, {"RenderSettings"}, {"PlayAnimation", "RecordAnimation"}, {"|"}, {"Materials", "Libraries"}, {"AssignMaterial", "MaterialByLayer"},
         {"AssignMaterialToFaces", "RemoveFaceMaterials"}, {"AssignMaterialToLayer"}, {"AssignTexture"}, {"SelMaterialName", "SelRenderColor"},
         {"|"}, {"ApplyPlanarMapping"}, {"ApplyBoxMapping"}, {"ApplyCylindricalMapping"}, {"ApplySphericalMapping"},
         {"ApplySurfaceMapping", "ApplyCustomMapping"}, {"Unwrap", "PackTextures"}, {"UVEditor"}, {"MappingWidget", "MappingWidgetOff"},
@@ -511,7 +512,14 @@ void App::menuBar() {
     ImGui::EndMenu();
   }
   if (ImGui::BeginMenu("Render")) {
-    list({"Rendered view=SetDisplayMode Rendered", "Shaded view=SetDisplayMode Shaded", "-", "Materials panel=Materials", "Material library=Libraries",
+    list({"Render", "Preview=RenderPreview", "Part of the view>", "In the Render window=RenderWindow", "In the view=RenderInWindow", "Enlarged=RenderBlowup", "<",
+          "All white=RenderArctic", "Named views to files=BatchRenderNamedViews", "Last picture=RenderOpenLastRendering", "Open a picture=RenderOpenRenderImage", "-",
+          "Make a light>", "Point light=PointLight", "Spotlight", "Line that shines=LinearLight", "Panel that shines=RectangularLight", "From one direction=DirectionalLight", "-",
+          "Move by its highlight=EditLightByHighlight", "Aim by looking out of it=EditLightByLooking", "Spotlight to the view=SetSpotlightToView", "View to the spotlight=SetViewToSpotlight", "Select lights=SelLight", "<",
+          "Lights", "Sun", "Surroundings=Environments", "Ground=GroundPlane", "Settings=RenderSettings", "Pick what is sharp=SetViewFocusDistance", "-",
+          "Animation>", "Turn round the model=SetTurntableAnimation", "Along a path=SetPathAnimation", "Fly through=SetFlythroughAnimation", "Sun through a day=SetOneDaySunAnimation", "Sun through the year=SetSeasonalSunAnimation", "-",
+          "Play=PlayAnimation", "Record=RecordAnimation", "First picture=ViewFirstFrame", "Previous picture=ViewPreviousFrame", "Next picture=ViewNextFrame", "Last picture=ViewLastFrame", "Go to picture=ViewFrameNumber", "<", "-",
+          "Rendered view=SetDisplayMode Rendered", "Shaded view=SetDisplayMode Shaded", "-", "Materials panel=Materials", "Material library=Libraries",
           "Assign material>", "To objects=AssignMaterial", "To faces=AssignMaterialToFaces", "To a layer=AssignMaterialToLayer",
           "To the layers of objects=RenderAssignMaterialToLayersOfObjects", "-", "Objects go by layer=MaterialByLayer",
           "Faces go by object=RemoveFaceMaterials", "<", "Assign texture=AssignTexture", "Material tools>",
