@@ -514,7 +514,9 @@ void App::propertiesPanel() {
   if (sel.empty()) {
     ImGui::TextWrapped("%s", doc_.summary().c_str());
     ImGui::Spacing();
-    ImGui::TextDisabled("Select an object to see and edit its properties.");
+    ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+    ImGui::TextWrapped("Select an object to see and edit its properties.");
+    ImGui::PopStyleColor();
     ImGui::Spacing();
     ImGui::Text("Units: %s", unitName(doc_.state().units));
     ImGui::Text("Tolerance: %.4f mm", doc_.state().absoluteTolerance);
@@ -883,11 +885,13 @@ void App::viewport(ViewPanel& v, int index) {
     v.fitPending = false;
   }
   ImVec2 p0 = ImGui::GetCursorScreenPos();
+  ImGui::SetNextItemAllowOverlap();  // the title sits on top
   ImGui::InvisibleButton("canvas", avail,
                          ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight |
                              ImGuiButtonFlags_MouseButtonMiddle);
-  bool hovered = ImGui::IsItemHovered();
   ImVec2 m = io.MousePos;
+  const bool onTitle = m.x >= p0.x && m.y >= p0.y && m.x < p0.x + v.titleSize.x && m.y < p0.y + v.titleSize.y;
+  bool hovered = ImGui::IsItemHovered() && !onTitle;
   double mx = (m.x - p0.x) * scale, my = (m.y - p0.y) * scale;
 
   if (hovered || (objDrag_.armed && objDrag_.view == index) || (cpDrag_.active && cpDrag_.view == index) ||

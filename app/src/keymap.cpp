@@ -443,25 +443,33 @@ void App::handleKeys() {
     input_.clear();
   }
 
-  // The command line takes the keys whenever nothing else needs them, as in Rhino. What was
-  // typed before it had them is kept.
+  // The command line takes the keys whenever nothing else needs them, as in Rhino. The keys go
+  // by what has them at this moment, so nothing typed quickly after a click or Enter is lost.
   const bool popup = ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
-  if (!io.WantTextInput && !popup && !ImGui::IsAnyItemActive() && !gumball_.typedOpen && !layersUi_->inFront()) {
-    if (ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false) ||
-        ImGui::IsKeyPressed(ImGuiKey_Space, false)) {
-      submitInput();
-    } else if (!io.KeyCtrl) {
-      for (ImWchar c : io.InputQueueCharacters)
-        if (c > 32 && c < 0x10000) {
-          char u[5] = {};
-          if (c < 0x80) u[0] = char(c);
-          else if (c < 0x800) u[0] = char(0xC0 | (c >> 6)), u[1] = char(0x80 | (c & 0x3F));
-          else u[0] = char(0xE0 | (c >> 12)), u[1] = char(0x80 | ((c >> 6) & 0x3F)), u[2] = char(0x80 | (c & 0x3F));
-          input_ += u;
-        }
-    }
+  if (!popup && !ImGui::IsAnyItemActive() && !gumball_.typedOpen && !layersUi_->inFront()) {
+    std::string typed;
+    if (!io.KeyCtrl)
+      for (ImWchar c : io.InputQueueCharacters) appendUtf8(typed, c);
+    io.InputQueueCharacters.resize(0);
+    feedTyped(typed);
+    if (ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false)) submitInput();
     focusInput_ = true;
     cursorToEnd_ = true;
+  }
+}
+
+void App::appendUtf8(std::string& to, unsigned c) {
+  if (c < 32 || c == 127 || c >= 0x10000) return;
+  if (c < 0x80) to += char(c);
+  else if (c < 0x800) (to += char(0xC0 | (c >> 6))) += char(0x80 | (c & 0x3F));
+  else ((to += char(0xE0 | (c >> 12))) += char(0x80 | ((c >> 6) & 0x3F))) += char(0x80 | (c & 0x3F));
+}
+
+// Characters typed while the command box could not take them itself, in their order.
+void App::feedTyped(const std::string& text) {
+  for (char c : text) {
+    if (c == ' ' && spaceSubmits()) submitInput();
+    else input_ += c;
   }
 }
 

@@ -232,6 +232,7 @@ void App::applyTheme(bool light) {
   c[ImGuiCol_ScrollbarGrabHovered] = {0.65f, 0.66f, 0.68f, 1};
   c[ImGuiCol_ScrollbarGrabActive] = {0.55f, 0.56f, 0.58f, 1};
   c[ImGuiCol_CheckMark] = accent;
+  c[ImGuiCol_CheckboxSelectedBg] = {1, 1, 1, 1};
   c[ImGuiCol_SliderGrab] = accent;
   c[ImGuiCol_Button] = {0.86f, 0.87f, 0.88f, 1};
   c[ImGuiCol_ButtonHovered] = with(accent, 0.35f);
@@ -503,7 +504,7 @@ void App::menuBar() {
 void App::toolButton(const char* left, const char* right, float size) {
   ImGui::PushID(left);
   ImVec2 p = ImGui::GetCursorScreenPos();
-  ImGui::InvisibleButton("b", {size, size}, ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight);
+  const bool hit = ImGui::InvisibleButton("b", {size, size}, ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight);
   const bool hot = ImGui::IsItemHovered(), held = ImGui::IsItemActive();
   std::string name = left;
   std::string head = name.substr(0, name.find(' '));
@@ -532,8 +533,7 @@ void App::toolButton(const char* left, const char* right, float size) {
     if (right) tip += "\nRight click, " + about(right);
     ImGui::SetTooltip("%s", tip.c_str());
   }
-  bool l = hot && ImGui::IsMouseReleased(ImGuiMouseButton_Left) && ImGui::IsItemDeactivated();
-  bool r = hot && ImGui::IsMouseReleased(ImGuiMouseButton_Right) && ImGui::IsItemDeactivated();
+  const bool l = hit && ImGui::IsMouseReleased(ImGuiMouseButton_Left), r = hit && !l;
   ImGui::PopID();
   if (l && name == "Cancel") {
     if (session_.status() == CommandSession::Status::Collecting) session_.cancel();
@@ -566,8 +566,19 @@ void App::toolbars(const ImVec2& pos, const ImVec2& size) {
     bool on = i == toolTab_;
     ImVec2 ts = ImGui::CalcTextSize(tabs[i].name), p = ImGui::GetCursorScreenPos();
     ImVec2 box{ts.x + 14 * uiPx(), ImGui::GetFrameHeight() - 2 * uiPx()};
+    // On a narrow window the last tabs go into a list; the open one always shows.
+    if (p.x + box.x + (i + 1 < int(tabs.size()) ? 34 * uiPx() : 0) > pos.x + size.x - 8 * uiPx()) {
+      if (ImGui::SmallButton(toolTab_ >= i ? (std::string(">> ") + tabs[toolTab_].name).c_str() : ">>")) ImGui::OpenPopup("more tabs");
+      if (ImGui::BeginPopup("more tabs")) {
+        for (int k = i; k < int(tabs.size()); ++k)
+          if (ImGui::MenuItem(tabs[k].name, nullptr, k == toolTab_)) toolTab_ = k;
+        ImGui::EndPopup();
+      }
+      ImGui::SameLine();
+      break;
+    }
     ImGui::PushID(i);
-    if (ImGui::InvisibleButton("tab", box)) toolTab_ = i, savePrefs();
+    if (ImGui::InvisibleButton("tab", box)) toolTab_ = i;
     ImGui::PopID();
     if (on || ImGui::IsItemHovered())
       dl->AddRectFilled(p, {p.x + box.x, p.y + box.y}, themed(on ? ImGuiCol_TabSelected : ImGuiCol_TabHovered), 4 * uiPx(),
@@ -633,7 +644,7 @@ void App::sideBar(const ImVec2& pos, const ImVec2& size) {
     if (i % 2) ImGui::SameLine();
     ImVec2 p = ImGui::GetCursorScreenPos();
     ImVec2 m = ImGui::GetIO().MousePos;
-    const bool over = m.x >= p.x && m.x < p.x + b && m.y >= p.y && m.y < p.y + b && ImGui::IsWindowHovered();
+    const bool over = m.x >= p.x && m.x < p.x + b && m.y >= p.y && m.y < p.y + b && ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
     const bool corner = !t.flyout.empty() && over && m.x > p.x + b * 0.66f && m.y > p.y + b * 0.66f;
     if (corner) {
       // The small triangle opens the relatives at once.
@@ -702,6 +713,7 @@ void App::viewportTitle(ViewPanel& v, int index, ImVec2 p0) {
   ImVec2 ts = ImGui::CalcTextSize(title.c_str());
   ImVec2 box{ts.x + 26 * u, ts.y + 6 * u};
   ImVec2 p{p0.x + 4 * u, p0.y + 4 * u};
+  v.titleSize = {box.x + 4 * u, box.y + 4 * u};
   ImGui::SetCursorScreenPos(p);
   ImGui::InvisibleButton("##title", box, ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight);
   const bool hot = ImGui::IsItemHovered();
@@ -818,8 +830,9 @@ void App::sidePanel(const ImVec2& pos, const ImVec2& size) {
                ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoMove |
                    ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBringToFrontOnFocus);
   // Drag the left border to change the width.
-  ImGui::SetCursorScreenPos(pos);
-  ImGui::InvisibleButton("##width", {5 * uiPx(), size.y});
+  const float pad = ImGui::GetStyle().WindowPadding.y;
+  ImGui::SetCursorScreenPos({pos.x, pos.y + pad});
+  ImGui::InvisibleButton("##width", {5 * uiPx(), size.y - 2 * pad - 1});
   if (ImGui::IsItemHovered() || ImGui::IsItemActive()) ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
   if (ImGui::IsItemActive()) rightWidth_ = std::clamp(rightWidth_ - double(ImGui::GetIO().MouseDelta.x / uiPx()), 180.0, 900.0);
   if (ImGui::IsItemDeactivated()) savePrefs();
@@ -1222,14 +1235,27 @@ void App::commandArea(const ImVec2& pos, const ImVec2& size) {
     focusInput_ = true;
   }
   ImGui::SetNextItemWidth(-1);
+  const ImGuiID boxId = ImGui::GetID("##cmd");
   if (focusInput_) {
-    ImGui::SetKeyboardFocusHere();
+    // Asking again while the box has the keys would drop what is typed in this frame.
+    if (ImGui::GetActiveID() != boxId) ImGui::SetKeyboardFocusHere();
     focusInput_ = false;
   }
   auto cb = [](ImGuiInputTextCallbackData* d) -> int {
     auto* self = static_cast<App*>(d->UserData);
     if (d->EventFlag == ImGuiInputTextFlags_CallbackCharFilter) {
-      if (d->EventChar != ' ' || !self->spaceSubmits()) return 0;
+      if (self->spaceEnter_) {  // typed after that Space, before the line was taken
+        appendUtf8(self->typedAhead_, d->EventChar);
+        return 1;
+      }
+      // Only at the end of the line: the text so far is what counts.
+      if (d->EventChar != ' ') return 0;
+      auto* state = ImGui::GetInputTextState(ImGui::GetActiveID());
+      const std::string was = std::exchange(self->input_, state ? std::string(state->TextA.Data ? state->TextA.Data : "", std::size_t(state->TextLen)) : self->input_);
+      if (!self->spaceSubmits()) {
+        self->input_ = was;
+        return 0;
+      }
       self->spaceEnter_ = true;
       return 1;
     }
@@ -1257,11 +1283,15 @@ void App::commandArea(const ImVec2& pos, const ImVec2& size) {
     return 0;
   };
   spaceEnter_ = false;
+  typedAhead_.clear();
+  ImGuiIO& io = ImGui::GetIO();
+  const bool keep = std::exchange(io.ConfigInputTextEnterKeepActive, true);
   bool enter = ImGui::InputText("##cmd", &input_,
                                 ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_CallbackHistory |
                                     ImGuiInputTextFlags_CallbackCompletion | ImGuiInputTextFlags_CallbackCharFilter |
                                     ImGuiInputTextFlags_CallbackAlways,
                                 cb, this);
+  io.ConfigInputTextEnterKeepActive = keep;
   bool inputActive = ImGui::IsItemActive();
   cmdActive_ = inputActive;
   enter = enter || spaceEnter_;
@@ -1278,7 +1308,9 @@ void App::commandArea(const ImVec2& pos, const ImVec2& size) {
   }
   if (enter) {
     submitInput();
-    ImGui::ClearActiveID();  // the box starts empty again next frame
+    feedTyped(typedAhead_);
+    // The box keeps the keys and shows what is left.
+    if (auto* state = ImGui::GetInputTextState(boxId)) state->ReloadUserBufAndMoveToEnd();
     focusInput_ = true;
   }
   // Autocomplete list under the command line while typing a command name.

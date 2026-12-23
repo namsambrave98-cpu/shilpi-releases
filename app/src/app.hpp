@@ -44,6 +44,7 @@ struct ViewPanel {
   render::DisplayOptions opt;
   std::unique_ptr<render::ViewportRenderer> vr;
   ImVec2 pos{0, 0}, size{0, 0};
+  ImVec2 titleSize{0, 0};                    // the corner its title takes
   bool fitPending = true;
   bool locked = false;                       // LockViewport: no orbit, pan or zoom
   std::vector<render::Camera> camUndo, camRedo;  // UndoView / RedoView
@@ -263,6 +264,8 @@ class App {
   void answerAsking(const std::string& text);
   void runShortcut(const std::string& command);
   bool spaceSubmits() const;
+  void feedTyped(const std::string& text);
+  static void appendUtf8(std::string& to, unsigned c);
   void helpWindow();
   void historyWindow();
   void keysWindow();
@@ -335,6 +338,7 @@ class App {
   std::vector<std::string> history_;
   int historyPos_ = -1;
   std::deque<std::string> log_;
+  std::string typedAhead_;                             // typed in the same moment as the Space before it
   bool focusInput_ = true;
   bool scrollLog_ = false;
   std::vector<std::string> suggestions_;
