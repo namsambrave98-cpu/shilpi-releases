@@ -79,6 +79,30 @@ TEST_CASE("Files shown behind the open one, and linked blocks") {
   }
   b.run("Worksession Refresh");
   CHECK(b.box(id).max.x == doctest::Approx(700));
+  // Only a part of it: a second box far off is left out until All.
+  {
+    Document d;
+    CommandSession s(d, [](const std::string&) {});
+    s.start("Box 500,0,0 700,50,0 20");
+    CommandSession t(d, [](const std::string&) {});
+    t.start("Box 5000,0,0 5100,50,0 20");
+    io::saveAkr(d, b.file("other.akr"));
+  }
+  b.run("Worksession Refresh");
+  CHECK(b.box(id).max.x == doctest::Approx(5100));
+  b.run("LimitReferenceModel Box 400,-100,0 800,200,0 0");
+  CHECK(b.box(id).max.x == doctest::Approx(700));
+  b.run("Worksession Refresh");
+  CHECK(b.box(id).max.x == doctest::Approx(700));
+  b.run("LimitReferenceModel All");
+  CHECK(b.box(id).max.x == doctest::Approx(5100));
+  {
+    Document d;
+    CommandSession s(d, [](const std::string&) {});
+    s.start("Box 500,0,0 700,50,0 20");
+    io::saveAkr(d, b.file("other.akr"));
+  }
+  b.run("Worksession Refresh");
   b.run("ExportLinkedBlocks " + b.file("out"));
   CHECK(fs::exists(b.dir / "out" / "other.akr"));
   const std::string name = b.doc.state().blocks[0]->name;

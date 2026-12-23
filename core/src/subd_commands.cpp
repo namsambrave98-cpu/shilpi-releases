@@ -669,7 +669,7 @@ void registerSubDCommands(CommandRegistry& r) {
                    for (auto [x, y] : two[0].cage.crease) h.cage.crease.insert({x + off, y + off});
                    for (int k : two[0].cage.corner) h.cage.corner.insert(k + off);
                    for (int& k : B) k += off;
-                   h.cage.mirror.reset();
+                   h.cage.mirror.reset(), h.cage.around.reset(), h.cage.turns = 0;
                  }
                  if (two[0].faces.size() < two[0].cage.f.size())
                    for (int f : two[0].faces) gone.insert(same ? f : f + foff);
@@ -787,7 +787,7 @@ void registerSubDCommands(CommandRegistry& r) {
                    for (auto [p, q] : two[0].cage.crease) h.cage.crease.insert({p + off, q + off});
                    for (int k : two[0].cage.corner) h.cage.corner.insert(k + off);
                    for (int& k : y) k += off;
-                   h.cage.mirror.reset();
+                   h.cage.mirror.reset(), h.cage.around.reset(), h.cage.turns = 0;
                  }
                  double best = 1e300;
                  std::vector<int> to;
@@ -851,6 +851,43 @@ void registerSubDCommands(CommandRegistry& r) {
     };
     add(r, std::move(d));
   }
+  {
+    CommandDef d{"Radiate", {}, "Make a SubD the same all the way round: one slice of it, repeated", "SubD", Persona::Model, {objs("SubD objects", isSubD), pt("Centre"), pt("Where the slice starts"), num("How many times", "4")}, nullptr};
+    d = flow(std::move(d), {Opt::toggle("KeepAlike", true).as("Changes to one part go to the others too")});
+    auto make = [](const SubD& s, const Answers& a) {
+      Plane p;
+      const Vec3 up = a.cplane.normal();
+      p.origin = a.point("a1");
+      Vec3 x = (a.has("a2") ? a.point("a2") : p.origin + a.cplane.xAxis) - p.origin;
+      x = x - up * x.dot(up);
+      if (x.length() < 1e-9) throw GeometryError("the two points must differ");
+      p.xAxis = x.normalized(), p.yAxis = up.cross(p.xAxis);
+      return subd::radiated(s, p, int(std::lround(a.has("a3") ? a.number("a3") : 4)), a.on("KeepAlike"));
+    };
+    d.run = [make](CommandContext& c) {
+      const Answers a = c.a();
+      for (auto& h : hosts(c.doc(), a.objects("a0"))) {
+        Object q = *c.doc().get(h.id);
+        subd::reshape(q, make(h.cage, a));
+        c.doc().replace(h.id, q), c.created.push_back(h.id);
+      }
+    };
+    d.preview = [make](CommandContext& c, CommandPreview& out) {
+      const Answers a = c.a();
+      if (!a.has("a1")) return;
+      for (auto& h : hosts(c.doc(), a.objects("a0"))) show(out, make(h.cage, a), false);
+    };
+    add(r, std::move(d));
+  }
+  add(r, {"RadiateFind", {}, "Find how a SubD goes round by two of its faces, and keep it the same all the way round", "SubD", Persona::Model, {facesIn("A face, and the next one of its kind round the axis")}, [](CommandContext& c) {
+            const auto hs = hosts(c.doc(), c.objects(0));
+            if (hs.size() != 1 || hs[0].mesh || hs[0].faces.size() != 2) throw GeometryError("pick two faces of one SubD");
+            Object o = *c.doc().get(hs[0].id);
+            const SubD s = subd::foundAround(hs[0].cage, *hs[0].faces.begin(), *hs[0].faces.rbegin());
+            subd::reshape(o, s);
+            c.doc().replace(o.id, o), c.created.push_back(o.id);
+            c.resultMessage = "The same " + std::to_string(s.turns) + " times round. RemoveSymmetry lets the parts differ again.";
+          }});
   auto plain = [](std::function<bool(SubD&, std::string&)> f) {
     return [f](CommandContext& c) {
       int n = 0;
@@ -867,9 +904,9 @@ void registerSubDCommands(CommandRegistry& r) {
       c.resultMessage = !text.empty() ? text : count(size_t(n), "object") + " changed";
     };
   };
-  add(r, {"RemoveSymmetry", {}, "Let the two sides of a mirrored SubD differ again", "SubD", Persona::Model, {objs("SubD objects", isSubD)}, plain([](SubD& s, std::string&) {
-            const bool any = s.mirror.has_value();
-            s.mirror.reset();
+  add(r, {"RemoveSymmetry", {}, "Let the sides of a SubD made alike by Reflect or Radiate differ again", "SubD", Persona::Model, {objs("SubD objects", isSubD)}, plain([](SubD& s, std::string&) {
+            const bool any = s.mirror || s.around;
+            s.mirror.reset(), s.around.reset(), s.turns = 0;
             return any;
           })});
   add(r, {"RepairSubD", {}, "Join stray points, drop bad faces and turn faces the same way", "SubD", Persona::Model, {objs("SubD objects", isSubD)}, plain([](SubD& s, std::string& did) {

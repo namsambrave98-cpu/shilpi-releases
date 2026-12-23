@@ -33,6 +33,8 @@ struct SubD {
   std::set<std::pair<int, int>> crease;       // sharp edges, lower number first; open edges always are
   std::set<int> corner;                       // points the surface goes to with a sharp corner
   std::optional<Plane> mirror;                // Reflect: both sides of this plane stay alike
+  std::optional<Plane> around;                // Radiate: the same `turns` times round this plane's normal
+  int turns = 0;
   bool flat = false;                          // shown as the cage itself (SubDDisplayToggle)
   bool operator==(const SubD&) const = default;
 };
@@ -104,6 +106,8 @@ SubD slid(const SubD& s, const std::set<int>& edges, double part);              
 SubD spun(const SubD& s, int edge);
 SubD offset(const SubD& s, double distance, bool solid);
 SubD reflected(const SubD& s, const Plane& p, bool keepAlike);
+SubD radiated(const SubD& s, const Plane& axis, int turns, bool keepAlike);          // the slice that starts at the plane's X, repeated
+SubD foundAround(const SubD& s, int face, int other);                              // made exactly alike round the axis that takes one face to the other
 SubD alike(const SubD& now, const SubD& before);    // after an edit of a mirrored cage: the other side follows
 std::vector<std::vector<int>> openLoops(const SubD& s);
 

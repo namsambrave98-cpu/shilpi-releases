@@ -261,15 +261,19 @@ NamedShape offsetCurve(const TopoDS_Shape& planarCurve, double distance, const P
   bool open = !isClosedWire(w);
   BRepOffsetAPI_MakeOffset mo;
   if (open) {
-    // Open curves need a planar face reference; build one from the cplane.
-    BRepBuilderAPI_MakeFace mf(Pln(plane));
+    // Open curves need a planar face reference; build one from the cplane. The kernel reads
+    // only the size of the distance for an open curve, so the other side is asked for by
+    // turning that plane over.
+    Plane side = plane;
+    if (distance < 0) side.yAxis = -side.yAxis;
+    BRepBuilderAPI_MakeFace mf(Pln(side));
     mo.Init(mf.Face(), GeomAbs_Arc, true);
     mo.AddWire(w);
   } else {
     mo.Init(GeomAbs_Arc, false);
     mo.AddWire(w);
   }
-  mo.Perform(distance);
+  mo.Perform(open ? std::abs(distance) : distance);
   require(mo.IsDone(), "the offset failed; try a smaller distance");
   return {unwrap(mo.Shape()), {}};
 }
@@ -594,6 +598,18 @@ NamedShape offsetSurface(const NamedShape& s, double distance) {
   mk.PerformByJoin(s.shape, distance, 1e-5);
   require(mk.IsDone(), "the offset failed");
   return {mk.Shape(), propagateNames({s}, mk.Shape(), &mk, nextTag("offset"))};
+}
+
+// A surface given thickness: the face, its copy a distance away and the walls between them.
+NamedShape thickenSurface(const NamedShape& s, double distance) {
+  require(std::abs(distance) > 1e-9, "the distance must not be zero");
+  require(!TopExp_Explorer(s.shape, TopAbs_SOLID).More(), "that is a solid already; use Shell, or Solid=No");
+  BRepOffsetAPI_MakeThickSolid mk;
+  mk.MakeThickSolidBySimple(s.shape, distance);
+  require(mk.IsDone(), "the surface could not be given thickness");
+  TopoDS_Shape out = mk.Shape();
+  if (volume(out) < 0) out.Reverse();
+  return {out, propagateNames({s}, out, &mk, nextTag("thick"))};
 }
 
 NamedShape cap(const NamedShape& s) {

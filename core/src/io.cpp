@@ -268,6 +268,7 @@ json objectJson(const ObjectPtr& o) {
     const SubD& s = o->subd->cage;
     json js = {{"faces", s.f}, {"creases", s.crease}, {"corners", s.corner}, {"flat", s.flat}};
     for (auto& p : s.v) js["points"].push_back({p.x, p.y, p.z});
+    if (s.around) js["turns"] = s.turns, js["around"] = {s.around->origin.x, s.around->origin.y, s.around->origin.z, s.around->xAxis.x, s.around->xAxis.y, s.around->xAxis.z, s.around->yAxis.x, s.around->yAxis.y, s.around->yAxis.z};
     if (s.mirror) js["mirror"] = {s.mirror->origin.x, s.mirror->origin.y, s.mirror->origin.z, s.mirror->xAxis.x, s.mirror->xAxis.y, s.mirror->xAxis.z, s.mirror->yAxis.x, s.mirror->yAxis.y, s.mirror->yAxis.z};
     jo["subd"] = std::move(js);
   }
@@ -361,6 +362,7 @@ Object objectFrom(const Document& doc, const json& jo) {
     for (auto& p : js.at("points")) s.v.push_back({p[0].get<double>(), p[1].get<double>(), p[2].get<double>()});
     s.f = js.at("faces").get<std::vector<std::vector<int>>>();
     s.crease = js.value("creases", std::set<std::pair<int, int>>{}), s.corner = js.value("corners", std::set<int>{}), s.flat = js.value("flat", false);
+    if (auto m = js.value("around", std::vector<double>{}); m.size() == 9 && js.value("turns", 0) > 1 && js.value("turns", 0) <= 1000) s.around = Plane{{m[0], m[1], m[2]}, {m[3], m[4], m[5]}, {m[6], m[7], m[8]}}, s.turns = js.value("turns", 0);
     if (auto m = js.value("mirror", std::vector<double>{}); m.size() == 9) s.mirror = Plane{{m[0], m[1], m[2]}, {m[3], m[4], m[5]}, {m[6], m[7], m[8]}};
     o.subd = subd::form(std::move(s));
     o.shape = o.subd->shape;
@@ -390,7 +392,7 @@ Object objectFrom(const Document& doc, const json& jo) {
 
 // ---- native ----------------------------------------------------------------------------
 
-std::string toAkrString(const Document& doc) {
+std::string toAkrString(const Document& doc, const std::map<std::string, std::string>& extras) {
   const auto& st = doc.state();
   json j;
   j["format"] = "akriti";
@@ -414,12 +416,14 @@ std::string toAkrString(const Document& doc) {
     j["objects"].push_back(objectJson(o));
   }
   notejson::writeState(j, doc.state());
-  return j.dump(1);
+  if (!extras.empty()) j["extras"] = extras;
+  return j.dump(1, ' ', false, json::error_handler_t::replace);
 }
 
-void fromAkrString(Document& doc, const std::string& text) {
+void fromAkrString(Document& doc, const std::string& text, std::map<std::string, std::string>* extras) {
   json j = json::parse(text);
   if (j.value("format", "") != "akriti") throw std::runtime_error("not an Akriti document");
+  if (extras) *extras = j.value("extras", std::map<std::string, std::string>{});
   Transaction tx(doc, "Open");
   doc.setView({});
   doc.clear();

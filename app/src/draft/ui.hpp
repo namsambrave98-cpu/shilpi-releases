@@ -41,6 +41,9 @@ struct SheetScene { Scene paper; std::map<draft::Id, Scene> ports; std::map<draf
 
 struct Drawing {
   explicit Drawing(std::function<void(const std::string&)> print) : session(db, std::move(print)) {}
+  const std::uint64_t key = [] { static std::uint64_t n = 0; return ++n; }();   // tells the drawings apart; the 3D side keeps each one's model by it
+  std::vector<std::pair<draft::P2, draft::P2>> above;   // what only the model holds, seen from above
+  std::uint64_t aboveRev = 0;                          // changes with `above`, never the same for two
   draft::MemDb db;
   draft::Session session;
   std::string name, path;                    // path empty: never saved
@@ -88,21 +91,39 @@ class DraftUi {
   struct Host {
     std::function<void()> toModel;           // switch to the 3D persona
     std::function<void()> toBim;
-    std::function<void()> quit;              // asked to close Akriti: the 3D side is asked first, then askClose()
-    std::function<void()> leave;             // every drawing has been saved or let go
+    std::function<void()> quit;              // asked to close Akriti
     std::function<void(const std::string&)> openOther;     // not a drawing: hand it to the 3D side
     std::function<void()> options;           // the Options window, shared by all screens
+    // A drawing and its model are one file, and the 3D side looks after it.
+    std::function<bool(std::uint64_t)> modelChanged;
+    std::function<bool(bool)> save;          // the current drawing with its model; true: as a new file
+    std::function<void(std::uint64_t)> close;              // one drawing tab: ask first
   };
   DraftUi(render::Gpu& gpu, Host host);
   ~DraftUi();
   void goodbye() { savePrefs(); }
-  bool quitting() const { return quitting_; }
+  // ---- the drawings, for the side that keeps them together with their models
+  Drawing& current() { return d(); }
+  Drawing* find(std::uint64_t key);
+  std::vector<std::uint64_t> drawings() const;
+  void select(std::uint64_t key);
+  std::unique_ptr<Drawing> blank(const std::string& name);    // empty, with the usual tables
+  std::uint64_t add(std::unique_ptr<Drawing> k);             // a new tab, made current
+  std::uint64_t fresh();                                     // a new untitled drawing, made current
+  void remove(std::uint64_t key);
+  bool dirty(const Drawing& k) const { return k.dirty() || (host_.modelChanged && host_.modelChanged(k.key)); }
+  bool saveTo(const std::string& path);      // DWG, DXF or AKD
+  void settle();                             // leave a command that is half way
+  void attachLinked(Drawing& k) { loadXrefs(k); }   // attached drawings and pictures, after reading
+  // The part of the model space on screen: its middle, how much of it from top to bottom, how many pixels that is.
+  struct Framing { draft::P2 center; double height = 0, pixels = 0; };
+  std::optional<Framing> framing() const;
+  void frameTo(draft::P2 center, double height);
   bool rescue();   // safety copies of every unsaved drawing; false when there was none
   void settings();                           // the page of this screen in the Options window
   std::map<std::string, std::string>& ownKeys() { return keys_; }   // keys to commands; an empty one turns the keys off
   static const std::vector<Shortcut>& usualKeys();
   void keepSettings() { savePrefs(); }
-  void askClose();  // ask about each unsaved drawing, then leave
 
   void frame();
   bool open(const std::string& path);        // DWG, DXF or AKD
@@ -195,7 +216,6 @@ class DraftUi {
   void selectWindow();
   void pointStyleWindow();
   void tableWindow();
-  void closeWindow();
   void layoutWindow();
   void referencesWindow();
   void viewsWindow();
@@ -220,8 +240,7 @@ class DraftUi {
   bool numberField(const char* id, double& v, float w = -1) { return lengthField(id, v, w, true); }   // no feet and inches
 
   // files.cpp
-  bool save(bool as);
-  bool saveTo(const std::string& path);
+  bool save(bool as) { return host_.save(as); }
   void openDialog();
   bool readFile(const std::string& path, draft::MemDb& db, std::string& notes, std::string* copy = nullptr);
   bool loadXref(Drawing& k, const std::string& block);                  // read an attached drawing again
@@ -247,6 +266,9 @@ class DraftUi {
   std::vector<Sign> signs_;
   std::vector<std::pair<draft::Box2, int>> sizeSpots_;
   Batch rulesBatch_;
+  Batch aboveBatch_;                        // the model's own things, from above
+  std::uint64_t aboveShown_ = 0;
+  double abovePixel_ = 0;
   std::uint64_t rulesKey_ = 0;
   int rule_ = -1;
   bool ruleOpen_ = false, parameters_ = false;
@@ -346,9 +368,6 @@ class DraftUi {
        textscr_ = false, qselect_ = false, ptype_ = false, table_ = false, plot_ = false, pagesetup_ = false, refs_ = false, viewlist_ = false,
        sysvars_ = false, center_ = false, palettes_ = false;
   bool clean_ = false;
-  int closing_ = -1;
-  bool quitting_ = false;
-  std::vector<std::pair<std::size_t, std::uint64_t>> letGo_;  // drawings answered "Don't save" while quitting, for Cancel
   int ribbonTab_ = 0;
   std::string editText_;
   bool editing_ = false;

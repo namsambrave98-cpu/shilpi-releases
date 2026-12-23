@@ -16,6 +16,7 @@
 
 #include <algorithm>
 #include <map>
+#include <sstream>
 #include <unordered_map>
 
 namespace ak::blocks {
@@ -170,6 +171,16 @@ Object placed(const Document& doc, const Object& src, const Matrix& m) {
 std::vector<Object> members(const Document& doc, const Object& u, bool deep) {
   std::vector<Object> out;
   if (u.block) collect(doc, *u.block, u.userText, deep, 0, out);
+  if (auto it = u.userText.find(kLimit); it != u.userText.end()) {
+    // Only what reaches into the box.
+    std::istringstream s(it->second);
+    Vec3 a, b;
+    if (s >> a.x >> a.y >> a.z >> b.x >> b.y >> b.z)
+      std::erase_if(out, [&](const Object& o) {
+        const BBox q = geom::boundingBox(o.shape);
+        return !q.valid() || q.max.x < a.x || q.min.x > b.x || q.max.y < a.y || q.min.y > b.y || q.max.z < a.z || q.min.z > b.z;
+      });
+  }
   return out;
 }
 
@@ -181,6 +192,25 @@ Object use(const Document& doc, int id, const Matrix& at) {
   for (auto& k : attributes(doc, id)) o.userText.emplace(k.key, k.standard);
   o.shape = together(members(doc, o, true));
   return o;
+}
+
+void limit(Document& doc, ObjectId id, const std::optional<BBox>& box) {
+  auto o = doc.get(id);
+  if (!o || !o->block) throw GeometryError("that is not a block or an attached file");
+  Object n = *o;
+  if (box) {
+    std::ostringstream s;
+    s.precision(17);
+    s << box->min.x << ' ' << box->min.y << ' ' << box->min.z << ' ' << box->max.x << ' ' << box->max.y << ' ' << box->max.z;
+    n.userText[kLimit] = s.str();
+  } else {
+    n.userText.erase(kLimit);
+  }
+  const auto parts = members(doc, n, true);
+  if (parts.empty()) throw GeometryError("nothing of it lies in that box");
+  n.shape = together(parts);
+  doc.editState("Block", [&](Document::State& s) { s.objects.erase(id); });   // replace() keeps the shape of a block
+  doc.add(std::move(n));
 }
 
 std::vector<Attribute> attributes(const Document& doc, int id) {

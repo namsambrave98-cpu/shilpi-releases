@@ -4,18 +4,18 @@ Build order for matching Rhino. Names come from McNeel's public Rhino 8 command 
 
 Status: **has** means Akriti has a command of that name (or a Rhino alias). **partial** means a related Akriti command covers part of it. **lacks** means nothing yet. **not applicable** means the command only makes sense inside Rhino itself (its licence, plug-ins, account or website); the note says why, and these are not built. The last column says how the Akriti command was checked: by hand with the mouse in the running app, run in the app from its command line, by an automated test, or not yet tried. A "has" is not a claim that every Rhino option is there.
 
-Totals: 1075 Rhino commands listed. has 1032, partial 0, lacks 20, not applicable 23.
+Totals: 1075 Rhino commands listed. has 1039, partial 0, lacks 13, not applicable 23.
 
 | Group | has | partial | lacks | not applicable |
 |---|---|---|---|---|
 | P1 surfaces | 97 | 0 | 0 | 0 |
 | P2 modelling | 86 | 0 | 0 | 0 |
-| everyday work | 365 | 0 | 4 | 0 |
+| everyday work | 368 | 0 | 1 | 0 |
 | meshes | 109 | 0 | 0 | 0 |
 | SubD | 55 | 0 | 0 | 0 |
-| rendering | 78 | 0 | 1 | 0 |
+| rendering | 79 | 0 | 0 | 0 |
 | display and interface | 167 | 0 | 0 | 0 |
-| file and settings | 75 | 0 | 4 | 0 |
+| file and settings | 78 | 0 | 1 | 0 |
 | hardware (digitizer arms) | 0 | 0 | 11 | 0 |
 | not applicable | 0 | 0 | 0 | 23 |
 
@@ -208,7 +208,7 @@ Totals: 1075 Rhino commands listed. has 1032, partial 0, lacks 20, not applicabl
 | 3View | P3 later | display and interface | has | run in the app |  |
 | 4View | P3 later | display and interface | has | run in the app |  |
 | About | P3 later | not applicable | not applicable |  | Rhino's own about box; Akriti has Help > About |
-| AcadSchemes | P3 later | file and settings | lacks |  |  |
+| AcadSchemes | P3 later | file and settings | has | run in the app |  |
 | AddGuide | P3 later | everyday work | has | automated test |  |
 | AddMissingBlockAttributeKeys | P3 later | file and settings | has | automated test |  |
 | AddNextU | P3 later | everyday work | has | run in the app |  |
@@ -238,7 +238,7 @@ Totals: 1075 Rhino commands listed. has 1032, partial 0, lacks 20, not applicabl
 | ArrayHolePolar | P3 later | everyday work | has | run in the app |  |
 | Arrowhead | P3 later | everyday work | has | automated test |  |
 | AssignBlankTexture | P3 later | rendering | has | automated test |  |
-| AttachGHSData | P3 later | file and settings | lacks |  |  |
+| AttachGHSData | P3 later | file and settings | lacks |  | notes for GHS, a ship stability program; of use only with its export |
 | Audit | P3 later | file and settings | has | automated test |  |
 | Audit3dmFile | P3 later | file and settings | has | not yet tried |  |
 | AutoAlignCPlane | P3 later | everyday work | has | run in the app |  |
@@ -246,7 +246,7 @@ Totals: 1075 Rhino commands listed. has 1032, partial 0, lacks 20, not applicabl
 | Autosave | P3 later | file and settings | has | run in the app |  |
 | BackgroundBitmap | P3 later | display and interface | has | run in the app |  |
 | Bake | P3 later | rendering | has | automated test |  |
-| BakeMapping | P3 later | rendering | lacks |  |  |
+| BakeMapping | P3 later | rendering | has | automated test |  |
 | BatchRenderNamedViews | P3 later | rendering | has | run in the app |  |
 | Bevel | P3 later | SubD | has | automated test |  |
 | Blend | P3 later | everyday work | has | run in the app | as BlendCrv |
@@ -348,17 +348,17 @@ Totals: 1075 Rhino commands listed. has 1032, partial 0, lacks 20, not applicabl
 | DeleteSubCrv | P3 later | everyday work | has | run in the app |  |
 | Detail | P3 later | everyday work | has | not yet tried |  |
 | Diameter | P3 later | everyday work | has | run in the app | missing: reports only; no dimension placed |
-| DigBeep | P3 later | hardware (digitizer arms) | lacks |  |  |
-| DigCalibrate | P3 later | hardware (digitizer arms) | lacks |  |  |
-| DigCamera | P3 later | hardware (digitizer arms) | lacks |  |  |
-| DigClick | P3 later | hardware (digitizer arms) | lacks |  |  |
-| DigDisconnect | P3 later | hardware (digitizer arms) | lacks |  |  |
-| Digitize | P3 later | hardware (digitizer arms) | lacks |  |  |
-| DigLine | P3 later | hardware (digitizer arms) | lacks |  |  |
-| DigPause | P3 later | hardware (digitizer arms) | lacks |  |  |
-| DigScale | P3 later | hardware (digitizer arms) | lacks |  |  |
-| DigSection | P3 later | hardware (digitizer arms) | lacks |  |  |
-| DigSketch | P3 later | hardware (digitizer arms) | lacks |  |  |
+| DigBeep | P3 later | hardware (digitizer arms) | lacks |  | needs a digitizer arm to build and try it with |
+| DigCalibrate | P3 later | hardware (digitizer arms) | lacks |  | needs a digitizer arm to build and try it with |
+| DigCamera | P3 later | hardware (digitizer arms) | lacks |  | needs a digitizer arm to build and try it with |
+| DigClick | P3 later | hardware (digitizer arms) | lacks |  | needs a digitizer arm to build and try it with |
+| DigDisconnect | P3 later | hardware (digitizer arms) | lacks |  | needs a digitizer arm to build and try it with |
+| Digitize | P3 later | hardware (digitizer arms) | lacks |  | needs a digitizer arm to build and try it with |
+| DigLine | P3 later | hardware (digitizer arms) | lacks |  | needs a digitizer arm to build and try it with |
+| DigPause | P3 later | hardware (digitizer arms) | lacks |  | needs a digitizer arm to build and try it with |
+| DigScale | P3 later | hardware (digitizer arms) | lacks |  | needs a digitizer arm to build and try it with |
+| DigSection | P3 later | hardware (digitizer arms) | lacks |  | needs a digitizer arm to build and try it with |
+| DigSketch | P3 later | hardware (digitizer arms) | lacks |  | needs a digitizer arm to build and try it with |
 | DimArea | P3 later | everyday work | has | automated test |  |
 | DimCreaseAngle | P3 later | everyday work | has | automated test |  |
 | DimCurveLength | P3 later | everyday work | has | automated test |  |
@@ -412,7 +412,7 @@ Totals: 1075 Rhino commands listed. has 1032, partial 0, lacks 20, not applicabl
 | ExportClippingDrawings | P3 later | file and settings | has | not yet tried |  |
 | ExportClippingSectionInfo | P3 later | file and settings | has | not yet tried |  |
 | ExportLinkedBlocks | P3 later | file and settings | has | automated test |  |
-| ExportRuiFile | P3 later | file and settings | lacks |  |  |
+| ExportRuiFile | P3 later | file and settings | has | run in the app |  |
 | ExportWithOrigin | P3 later | file and settings | has | not yet tried |  |
 | ExtendCrvOnSrf | P3 later | everyday work | has | automated test |  |
 | ExtendDynamic | P3 later | everyday work | has | run in the app | as Extend |
@@ -526,7 +526,7 @@ Totals: 1075 Rhino commands listed. has 1032, partial 0, lacks 20, not applicabl
 | Layouts | P3 later | everyday work | has | run in the app |  |
 | Libraries | P3 later | rendering | has | tested in app by hand |  |
 | Lights | P3 later | rendering | has | run in the app |  |
-| LimitReferenceModel | P3 later | file and settings | lacks |  |  |
+| LimitReferenceModel | P3 later | file and settings | has | automated test |  |
 | LinearLight | P3 later | rendering | has | automated test |  |
 | LineThroughPt | P3 later | everyday work | has | run in the app |  |
 | LinetypeDisplay | P3 later | display and interface | has | run in the app |  |
@@ -607,7 +607,7 @@ Totals: 1075 Rhino commands listed. has 1032, partial 0, lacks 20, not applicabl
 | NamedPosition | P3 later | display and interface | has | automated test |  |
 | NamedSelections | P3 later | display and interface | has | run in the app |  |
 | NamedView | P3 later | display and interface | has | run in the app |  |
-| NestedClippingDrawing | P3 later | everyday work | lacks |  |  |
+| NestedClippingDrawing | P3 later | everyday work | lacks |  | the public pages read so far do not say what it does |
 | New | P3 later | file and settings | has | run in the app |  |
 | NewFloatingViewport | P3 later | display and interface | has | run in the app |  |
 | NewViewport | P3 later | display and interface | has | run in the app |  |
@@ -692,8 +692,8 @@ Totals: 1075 Rhino commands listed. has 1032, partial 0, lacks 20, not applicabl
 | PushViewportToBack | P3 later | display and interface | has | run in the app |  |
 | QuadrangulateMesh | P3 later | meshes | has | not yet tried |  |
 | QuadRemesh | P3 later | meshes | has | automated test |  |
-| Radiate | P3 later | everyday work | lacks |  |  |
-| RadiateFind | P3 later | everyday work | lacks |  |  |
+| Radiate | P3 later | everyday work | has | automated test |  |
+| RadiateFind | P3 later | everyday work | has | not yet tried |  |
 | Radius | P3 later | everyday work | has | run in the app | missing: reports only; no dimension placed |
 | ReadCommandFile | P3 later | file and settings | has | run in the app |  |
 | ReadEveryIGESEntity | P3 later | file and settings | has | not yet tried |  |
@@ -857,7 +857,7 @@ Totals: 1075 Rhino commands listed. has 1032, partial 0, lacks 20, not applicabl
 | SelMirroredBlocks | P3 later | everyday work | has | automated test |  |
 | SelNakedMeshEdgePt | P3 later | meshes | has | not yet tried |  |
 | SelName | P3 later | everyday work | has | run in the app |  |
-| SelNamedViewWidget | P3 later | everyday work | lacks |  |  |
+| SelNamedViewWidget | P3 later | everyday work | has | run in the app |  |
 | SelNone | P3 later | everyday work | has | run in the app |  |
 | SelNonManifold | P3 later | meshes | has | not yet tried |  |
 | SelObjectsWithHistory | P3 later | everyday work | has | not yet tried |  |

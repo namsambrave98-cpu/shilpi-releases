@@ -5,6 +5,7 @@ add_executable(akriti_tests
   test_naming.cpp
   test_commands.cpp
   test_cursor.cpp
+  test_onefile.cpp
   test_fingers.cpp
   test_toolbars.cpp
   ../app/src/toolbars.cpp
@@ -74,4 +75,11 @@ if(NOT CMAKE_CROSSCOMPILING AND TARGET OpenNURBS)
     add_executable(audit_commands ${CMAKE_SOURCE_DIR}/tools/nurbs_audit/audit_commands.cpp)
     target_link_libraries(audit_commands PRIVATE akriti::core)
   endif()
+endif()
+
+# The command audit: every command run the way a person would, with what it should make measured.
+file(GLOB AKRITI_AUDIT_SOURCES ${CMAKE_SOURCE_DIR}/tools/command_audit/*.cpp)
+if(AKRITI_AUDIT_SOURCES)
+  add_executable(command_audit EXCLUDE_FROM_ALL ${AKRITI_AUDIT_SOURCES})
+  target_link_libraries(command_audit PRIVATE akriti::core)
 endif()

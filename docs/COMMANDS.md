@@ -53,6 +53,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `Audit3dmFile` |  | All | Check a file without opening it in place of this one |
 | `AutomaticSubDFromMesh` | AutoSubDFromMesh | Model | A smooth SubD of few faces over a mesh |
 | `Bake` |  | All | Turn the colour patterns of objects into pictures, for programs that only know pictures |
+| `BakeMapping` |  | All | Turn a texture mapping into coordinates of the object's own, as it lies now; the UV editor can then change them |
 | `Bend` |  | All | Bend objects along a spine into an arc of the given angle |
 | `Bevel` |  | Model | Cut edges off by a strip of faces |
 | `BlendCrv` | Blend | All | Curve that joins the nearest ends of two curves smoothly |
@@ -379,6 +380,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `Length` | Len | All | Length of curves or edges |
 | `Level` | Storey | BIM | Put objects on a building level |
 | `LightProperties` |  | Model | Change lights: on or off, strength, colour, rim |
+| `LimitReferenceModel` |  | All | Show only the part of attached files and linked blocks that lies in a box, to keep big ones light |
 | `Line` | L | All | Straight line between two points |
 | `LinearLight` |  | Model | A line that shines, such as a tube or an LED strip |
 | `Lines` |  | All | Separate straight lines: each click pair after the first continues from the last end |
@@ -533,6 +535,8 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `Pyramid` |  | Model | Pyramid on a regular polygon base |
 | `QuadrangulateMesh` |  | All | Merge pairs of mesh triangles into quads where they are flat enough |
 | `QuadRemesh` |  | All | Even four-sided faces over a mesh, a surface or a solid |
+| `Radiate` |  | Model | Make a SubD the same all the way round: one slice of it, repeated |
+| `RadiateFind` |  | Model | Find how a SubD goes round by two of its faces, and keep it the same all the way round |
 | `Radius` |  | All | Report the radius of a circle or arc, or the radius of curvature at a point |
 | `RailRevolve` |  | All | Revolve a profile about an axis with a rail setting its size |
 | `ReadEveryIGESEntity` |  | All | Open hidden entries of IGES files too, or not |
@@ -568,7 +572,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `RemoveMicroEdges` |  | All | Take edges and slivers of faces out that are too small to matter, and close up behind them |
 | `RemoveMultiKnot` |  | All | Bring repeated knots down to one; where they are not a kink the shape stays |
 | `RemovePerFaceColors` |  | All | Take single face colours off meshes |
-| `RemoveSymmetry` |  | Model | Let the two sides of a mirrored SubD differ again |
+| `RemoveSymmetry` |  | Model | Let the sides of a SubD made alike by Reflect or Radiate differ again |
 | `RenameBlock` |  | All | Give a block another name |
 | `RenameLayout` |  | All | Give a page another name |
 | `RenderAssignMaterialToLayer` | AssignMaterialToLayer | All | Give a layer a render material: objects by layer show it |

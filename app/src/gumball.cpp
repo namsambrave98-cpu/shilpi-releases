@@ -343,6 +343,9 @@ void App::gumballApply(int handle, double value, const Vec3& delta, bool uniform
       s.feedObjects(g.ids);
       s.enter();
     }
+    // What a typed command was last told does not carry over to a handle: Rigid would move
+    // objects apart instead of scaling them, and Copy and WorldCoordinates are the gumball's own.
+    for (const char* o : {"Rigid", "Copy", "WorldCoordinates"}) s.setOption(o, "No");
   };
   char num[64];
   if (isMove(handle) || isPlane(handle) || handle == Gumball::Free) {

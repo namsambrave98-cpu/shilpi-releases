@@ -83,17 +83,53 @@ static void writeMap() {
 }
 
 bool DraftUi::resting() const { return !book_ && ImGui::GetTime() - active_ > 1.5; }
-std::string DraftUi::title() const { return d().name + (d().dirty() ? " *" : "") + " - Akriti"; }
-void DraftUi::askClose() {
-  letGo_.clear();
-  if (dirty()) quitting_ = true;
-  else host_.leave();
-}
-bool DraftUi::dirty() const { for (auto& k : docs_) if (k->dirty()) return true; return false; }
+std::string DraftUi::title() const { return d().name + (dirty(d()) ? " *" : "") + " - Akriti"; }
+bool DraftUi::dirty() const { for (auto& k : docs_) if (dirty(*k)) return true; return false; }
 
-void DraftUi::newDrawing() {
+Drawing* DraftUi::find(std::uint64_t key) {
+  for (auto& k : docs_) if (k->key == key) return k.get();
+  return nullptr;
+}
+std::vector<std::uint64_t> DraftUi::drawings() const {
+  std::vector<std::uint64_t> out;
+  for (auto& k : docs_) out.push_back(k->key);
+  return out;
+}
+void DraftUi::select(std::uint64_t key) {
+  for (std::size_t i = 0; i < docs_.size(); ++i)
+    if (docs_[i]->key == key && cur_ != int(i)) settle(), leavePort(), cur_ = int(i), hot_.clear();
+}
+std::uint64_t DraftUi::add(std::unique_ptr<Drawing> k) {
+  const std::uint64_t key = k->key;
+  docs_.push_back(std::move(k));
+  cur_ = int(docs_.size()) - 1;
+  hot_.clear();
+  return key;
+}
+std::uint64_t DraftUi::fresh() { newDrawing(); return d().key; }
+void DraftUi::remove(std::uint64_t key) {
+  for (std::size_t i = 0; i < docs_.size(); ++i)
+    if (docs_[i]->key == key) { closeDrawing(int(i)); return; }
+}
+std::optional<DraftUi::Framing> DraftUi::framing() const {
+  if (docs_.empty() || areaSize_.y < 8 || !d().shown().empty() || d().view().fit) return std::nullopt;
+  return Framing{d().view().center, d().view().pixel * areaSize_.y, areaSize_.y};
+}
+void DraftUi::frameTo(P2 center, double height) {
+  if (docs_.empty() || areaSize_.y < 8 || !d().shown().empty() || height <= 0) return;
+  d().view().center = center;
+  d().view().pixel = height / areaSize_.y;
+  d().view().fit = false;
+}
+void DraftUi::settle() {
+  if (docs_.empty()) return;
+  if (ses().busy()) ses().escape();
+  hot_.clear();
+}
+void DraftUi::newDrawing() { add(blank("Drawing" + std::to_string(++untitled_))); }
+std::unique_ptr<Drawing> DraftUi::blank(const std::string& name) {
   auto k = std::make_unique<Drawing>([this](const std::string& s) { print(s); });
-  k->name = "Drawing" + std::to_string(++untitled_);
+  k->name = name;
   Tables t;
   t.linetypes = standardLinetypes(true);
   t.textStyles[0].font = "simplex.shx";
@@ -107,8 +143,7 @@ void DraftUi::newDrawing() {
   k->view().center = {210, 148.5};
   k->view().pixel = 420.0 / 1200;
   k->view().fit = false;
-  docs_.push_back(std::move(k));
-  cur_ = int(docs_.size()) - 1;
+  return k;
 }
 
 void DraftUi::closeDrawing(int i) {
@@ -232,7 +267,7 @@ void DraftUi::request(const UiRequest& r) {
   else if (w == "open") openDialog();
   else if (w == "save") save(false);
   else if (w == "saveas") save(true);
-  else if (w == "close") { if (d().dirty()) closing_ = cur_; else closeDrawing(cur_); }
+  else if (w == "close") host_.close(d().key);
   else if (w == "plot") plot_ = true;
   else if (w == "plotall") {
     if (d().db.space.empty() && !d().db.tables().layouts.empty()) request({"space", d().db.tables().layouts[0].name, {}});
@@ -525,7 +560,7 @@ void DraftUi::quickBar(ImVec2 p, ImVec2 size) {
   }
   ImGui::SetCursorScreenPos({x - 32 * ui_, p.y + 3 * ui_});
   if (iconButton("gear", "OPTIONS", "", {24 * ui_, 24 * ui_}, false, "Options: settings, keys, short names", 0)) host_.options();
-  std::string t = (d().dirty() ? d().name + " *" : d().name);
+  std::string t = (dirty(d()) ? d().name + " *" : d().name);
   ImVec2 ts = ImGui::CalcTextSize(t.c_str());
   dl->AddText({p.x + (size.x - ts.x) / 2, p.y + (size.y - ts.y) / 2}, kDim, t.c_str());
 }
@@ -770,7 +805,7 @@ void DraftUi::fileTabs(ImVec2 p, ImVec2 size) {
   int close = -1;
   for (int i = 0; i < int(docs_.size()); ++i) {
     auto& k = *docs_[std::size_t(i)];
-    std::string t = k.name + (k.dirty() ? "*" : "");
+    std::string t = k.name + (dirty(k) ? "*" : "");
     float bw = ImGui::CalcTextSize(t.c_str()).x + 40 * ui_;
     ImGui::PushID(i);
     ImGui::SetCursorScreenPos({x, p.y});
@@ -786,7 +821,7 @@ void DraftUi::fileTabs(ImVec2 p, ImVec2 size) {
   }
   ImGui::SetCursorScreenPos({x + 2 * ui_, p.y + 2 * ui_});
   if (iconButton("+", "ID", "", {20 * ui_, 20 * ui_}, false, "New drawing", 0)) newDrawing();
-  if (close >= 0) { if (docs_[std::size_t(close)]->dirty()) closing_ = close; else closeDrawing(close); }
+  if (close >= 0) host_.close(docs_[std::size_t(close)]->key);
 }
 
 void DraftUi::spaceTabs(ImVec2 p, ImVec2 size) {

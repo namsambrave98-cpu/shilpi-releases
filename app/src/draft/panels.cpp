@@ -1767,35 +1767,6 @@ void DraftUi::historyWindow() {
   ImGui::End();
 }
 
-void DraftUi::closeWindow() {
-  if (closing_ >= int(docs_.size())) closing_ = -1;
-  if (closing_ < 0 && !quitting_) return;
-  ImGui::OpenPopup("Save changes?");
-  ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Always, {0.5f, 0.5f});
-  if (ImGui::BeginPopupModal("Save changes?", nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove)) {
-    if (quitting_) {
-      int next = -1;
-      for (int i = 0; i < int(docs_.size()); ++i) if (docs_[std::size_t(i)]->dirty()) { next = i; break; }
-      if (next < 0) { ImGui::CloseCurrentPopup(); ImGui::EndPopup(); quitting_ = false; host_.leave(); return; }
-      cur_ = next;
-    } else cur_ = closing_;
-    ImGui::Text("Save changes to %s?", d().name.c_str());
-    ImGui::Spacing();
-    if (ImGui::Button("Save", {90 * ui_, 0})) {
-      if (save(false)) { if (!quitting_) { closeDrawing(closing_); closing_ = -1; ImGui::CloseCurrentPopup(); } }
-    }
-    ImGui::SameLine();
-    if (ImGui::Button("Don't save", {90 * ui_, 0})) { if (quitting_) letGo_.push_back({std::size_t(cur_), d().saved}), d().saved = d().db.change(); else { closeDrawing(closing_); closing_ = -1; ImGui::CloseCurrentPopup(); } }
-    ImGui::SameLine();
-    if (ImGui::Button("Cancel", {90 * ui_, 0}) || ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
-      for (auto& [i, was] : letGo_) if (i < docs_.size()) docs_[i]->saved = was;  // still unsaved after all
-      letGo_.clear();
-      closing_ = -1; quitting_ = false; ImGui::CloseCurrentPopup();
-    }
-    ImGui::EndPopup();
-  }
-}
-
 void DraftUi::windows() {
   layerWindow();
   draftingSettings();
@@ -1825,7 +1796,6 @@ void DraftUi::windows() {
   designCenter();
   toolPalettes();
   plotWindow();
-  closeWindow();
   // Quick properties beside a new selection
   if (prefs_.qp && !ses().busy() && !ses().selection.empty() && !prefs_.properties) {
     Box2 b;

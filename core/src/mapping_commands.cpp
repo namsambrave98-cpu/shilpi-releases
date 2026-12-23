@@ -2,6 +2,7 @@
 #include "command_helpers.hpp"
 
 #include <akriti/mapping.hpp>
+#include <akriti/mesh.hpp>
 #include <akriti/materials.hpp>
 
 #include <TopExp.hxx>
@@ -206,6 +207,20 @@ void registerMappingCommands(CommandRegistry& r) {
             m.custom = c.doc().get(c.object(1))->shape;
             for (auto id : c.objects(0))
               if (id != c.object(1)) mapping::setChannel(c.doc(), id, m);
+          }});
+  add(r, {"BakeMapping", {}, "Turn a texture mapping into coordinates of the object's own, as it lies now; the UV editor can then change them", group, Persona::All, {objs("Objects", hasFaces), channelInput()},
+          [](CommandContext& c) {
+            const int ch = channelOf(c, 1);
+            int n = 0;
+            for (auto id : c.objects(0)) {
+              auto o = c.doc().get(id);
+              auto* m = o->mapping ? o->mapping->channel(ch) : nullptr;
+              if (!m || m->type == MappingType::Unwrap || mesh::of(o->shape)) continue;
+              const DisplayMesh shown = tessellate(o->shape);
+              setLayout(c, id, ch, mapping::baked(o->shape, *m, shown)), ++n;
+            }
+            if (!n) throw GeometryError("none of these has a mapping on that channel to bake; meshes and unwrapped objects have coordinates of their own already");
+            c.resultMessage = n == 1 ? "1 object has its own coordinates now" : std::to_string(n) + " objects have their own coordinates now";
           }});
   add(r, {"ExtractCustomMappingObject", {}, "Get back the surface kept in a custom mapping", group, Persona::All, {obj1("Object", hasFaces), channelInput()},
           [](CommandContext& c) {

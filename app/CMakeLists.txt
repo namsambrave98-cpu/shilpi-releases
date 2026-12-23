@@ -19,6 +19,8 @@ endif()
 
 add_executable(akriti WIN32 MACOSX_BUNDLE
   src/main.cpp
+  src/onefile_app.cpp
+  src/onefile_app.cpp
   src/app.cpp
   src/points_edit.cpp
   src/soft_edit.cpp
