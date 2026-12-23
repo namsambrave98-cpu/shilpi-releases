@@ -104,6 +104,7 @@ struct SelectionFilter {
 class AiScreen;
 
 class LayersPanel;
+class MaterialsPanel;
 class LayoutsUi;
 // A key and the command it runs; "Ctrl+Shift+E", "Zoom Extents".
 struct Shortcut {
@@ -171,6 +172,8 @@ class App {
   void sheetsPanel();
   void sheetPreview(const ImVec2& pos, const ImVec2& size);
   void applyCPlaneChange();
+  void clippingProperties(ObjectId id);                     // clip_ui.cpp
+  void drawClipping(const ViewPanel& v, ImDrawList* dl, ImVec2 p0, float scale, std::uint32_t pw, std::uint32_t ph);
   void drawAnnotations(ViewPanel& v, ImDrawList* dl, ImVec2 p0, float scale, std::uint32_t pw, std::uint32_t ph);
   ObjectId textHit(const ViewPanel& v, ImVec2 m) const;
   void gumballUpdate(ViewPanel& v, int index, ImVec2 p0, float scale, std::uint32_t pw, std::uint32_t ph, bool hovered);
@@ -292,6 +295,7 @@ class App {
   bool spaceEnter_ = false;                // Space pressed as Enter
   bool showHelp_ = false, showHistory_ = false, showKeys_ = false;
   std::string helpFind_;
+  static constexpr int kMaterialsTab = 100;  // a number of its own, so the others keep theirs
   int showSideTab_ = -1;                   // bring this side panel tab to the front once
   std::vector<ObjectId> rectSelect(const ViewPanel& v, double x0, double y0, double x1, double y1, std::uint32_t pw,
                                    std::uint32_t ph, bool crossing) const;
@@ -341,6 +345,7 @@ class App {
   std::unique_ptr<AiScreen> ai_;
   std::string* printTo_ = nullptr;           // set while an AI runs a view command: its messages go there
   std::unique_ptr<LayersPanel> layersUi_;    // layers_panel.hpp
+  std::unique_ptr<MaterialsPanel> materialsUi_;  // materials_panel.hpp
   std::unique_ptr<LayoutsUi> layoutsUi_;     // layout_view.hpp
   std::unique_ptr<DraftUi> draft_;           // the 2D drafting screen, draft/ui.hpp
   SnapSettings snaps_;

@@ -342,13 +342,14 @@ std::vector<Seen> hiddenLines(const std::vector<TopoDS_Shape>& shapes, const Det
 // Which parts of loose curves stand behind faces: triangles sorted into cells of the page.
 class Occluders {
  public:
-  Occluders(const Rect& f, const std::vector<clip::ClipPlane>& planes) : frame_(f), planes_(planes) {
+  explicit Occluders(const Rect& f) : frame_(f) {
     cell_ = std::max({f.width() / 200, f.height() / 200, 0.5});
     nx_ = int(f.width() / cell_) + 1, ny_ = int(f.height() / cell_) + 1;
     cells_.resize(std::size_t(nx_) * ny_);
   }
   // page: x, y on the page and depth, larger is farther.
-  void add(const DisplayMesh& m, const std::function<bool(const Vec3&, Vec3&)>& page) {
+  void add(const DisplayMesh& m, const std::vector<clip::ClipPlane>& planes, const std::function<bool(const Vec3&, Vec3&)>& page) {
+    planes_.push_back(planes);
     double eps = std::max(m.box.diagonal() * 0.004, 1e-4);
     std::vector<Vec3> model(m.positions.size() / 3), on(model.size());
     std::vector<char> ok(model.size());
@@ -359,7 +360,7 @@ class Occluders {
     for (std::size_t t = 0; t + 2 < m.indices.size(); t += 3) {
       auto i = m.indices[t], j = m.indices[t + 1], k = m.indices[t + 2];
       if (!ok[i] || !ok[j] || !ok[k]) continue;
-      Tri tr{{on[i], on[j], on[k]}, {model[i], model[j], model[k]}, eps};
+      Tri tr{{on[i], on[j], on[k]}, {model[i], model[j], model[k]}, eps, planes_.size() - 1};
       double det = (on[j].x - on[i].x) * (on[k].y - on[i].y) - (on[k].x - on[i].x) * (on[j].y - on[i].y);
       if (std::abs(det) < 1e-12) continue;
       auto clampX = [&](double x) { return std::clamp(int((x - frame_.x0) / cell_), 0, nx_ - 1); };
@@ -384,7 +385,7 @@ class Occluders {
       double v = ((b.x - a.x) * (p.y - a.y) - (p.x - a.x) * (b.y - a.y)) / det;
       if (u < 0 || v < 0 || u + v > 1) continue;
       if (a.z + (b.z - a.z) * u + (c.z - a.z) * v > p.z - t.eps) continue;
-      if (!planes_.empty() && clip::clipped(planes_, t.model[0] + (t.model[1] - t.model[0]) * u + (t.model[2] - t.model[0]) * v)) continue;
+      if (const auto& pl = planes_[t.planes]; !pl.empty() && clip::clipped(pl, t.model[0] + (t.model[1] - t.model[0]) * u + (t.model[2] - t.model[0]) * v)) continue;
       return true;
     }
     return false;
@@ -395,9 +396,10 @@ class Occluders {
   struct Tri {
     Vec3 on[3], model[3];
     double eps;
+    std::size_t planes;    // the clipping planes of its object
   };
   Rect frame_;
-  std::vector<clip::ClipPlane> planes_;
+  std::vector<std::vector<clip::ClipPlane>> planes_;
   double cell_ = 1;
   int nx_ = 1, ny_ = 1;
   std::vector<Tri> tris_;
@@ -413,7 +415,7 @@ void detailContents(const Document& doc, const Object& frameObj, const PrintOpti
   const Axes ax = axesOf(v);
   const double per = v.isParallel() ? v.scale : 2 * v.distance * std::tan(v.fov * kPi / 360) / std::max(f.height(), 1e-9);
   const double defl = 0.01 * per;        // a hundredth of a mm on paper
-  const auto planes = clip::active(doc, 4, view);
+  const auto planes = clip::active(doc, clip::kMaxPlanes, view);
   const double nearZ = v.distance * 1e-3;
   auto page = [&](const Vec3& p, Vec3& out) {
     Vec3 q = p - v.target;
@@ -427,9 +429,9 @@ void detailContents(const Document& doc, const Object& frameObj, const PrintOpti
     return true;
   };
   // 3D paths to the page: cut by the clipping planes and in front of the eye.
-  auto onPage = [&](std::vector<std::vector<Vec3>> p, int skipPlane = -1) {
+  auto onPage = [&](const Object& o, std::vector<std::vector<Vec3>> p, int skipPlane = -1) {
     for (std::size_t i = 0; i < planes.size(); ++i)
-      if (int(i) != skipPlane) p = cutPath(p, [&](const Vec3& q) { return (q - planes[i].origin).dot(planes[i].normal) - 1e-7; });
+      if (int(i) != skipPlane && clip::cuts(planes[i], o)) p = cutPath(p, [&](const Vec3& q) { return (q - planes[i].origin).dot(planes[i].normal) - 1e-7; });
     if (!v.isParallel()) p = cutPath(p, [&](const Vec3& q) { return nearZ * 1.01 - (v.distance + (q - v.target).dot(ax.dir)); });
     std::vector<std::vector<Vec3>> out;
     for (auto& path : p) {
@@ -474,7 +476,7 @@ void detailContents(const Document& doc, const Object& frameObj, const PrintOpti
     (faces ? solid : loose).push_back(o);
   }
   if (!drawn && wire) {
-    for (auto& o : solid) d.stroke(*o, flatAll(onPage(paths(o->shape, defl))), d.width(*o), d.color(*o), d.dashes(*o));
+    for (auto& o : solid) d.stroke(*o, flatAll(onPage(*o, paths(o->shape, defl))), d.width(*o), d.color(*o), d.dashes(*o));
   } else if (!drawn) {
     std::vector<TopoDS_Shape> shapes;
     std::vector<ObjectPtr> from;
@@ -482,7 +484,7 @@ void detailContents(const Document& doc, const Object& frameObj, const PrintOpti
       TopoDS_Shape s = o->shape;
       if (!planes.empty()) {
         try {
-          s = sections::clipped(s, planes);
+          s = sections::clipped(s, clip::onlyFor(planes, *o));
         } catch (const Standard_Failure&) {
           g.note = "an object could not be cut by a clipping plane";
         }
@@ -495,7 +497,7 @@ void detailContents(const Document& doc, const Object& frameObj, const PrintOpti
       seen = hiddenLines(shapes, v, defl);
     } catch (const Standard_Failure&) {
       g.note = "hidden lines could not be worked out; the detail prints as a wireframe";
-      for (auto& o : solid) d.stroke(*o, flatAll(onPage(paths(o->shape, defl))), d.width(*o), d.color(*o), d.dashes(*o));
+      for (auto& o : solid) d.stroke(*o, flatAll(onPage(*o, paths(o->shape, defl))), d.width(*o), d.color(*o), d.dashes(*o));
     }
     // Lines come back at the target's depth, in mm there.
     auto place = [&](const std::vector<std::vector<Vec3>>& p) {
@@ -528,7 +530,17 @@ void detailContents(const Document& doc, const Object& frameObj, const PrintOpti
       const Color own = d.color(*o);
       const double w = d.width(*o);
       const HatchPattern* hp = st->hatch.empty() ? nullptr : doc.hatch(st->hatch);
-      auto loops = sections::loops(c.region, c.frame, defl);
+      // The other planes may take part of the cut face away.
+      TopoDS_Shape region = c.region;
+      if (std::vector<clip::ClipPlane> rest; planes.size() > 1 && !region.IsNull()) {
+        for (std::size_t i = 0; i < planes.size(); ++i)
+          if (int(i) != c.planeIndex && clip::cuts(planes[i], *o)) rest.push_back(planes[i]);
+        try {
+          region = sections::clipped(region, rest);
+        } catch (const Standard_Failure&) {
+        }
+      }
+      auto loops = sections::loops(region, c.frame, defl);
       auto lift = [&](double a, double b) { return c.frame.origin + c.frame.xAxis * a + c.frame.yAxis * b; };
       std::vector<std::vector<P2>> area;
       for (auto& l : loops) {
@@ -537,29 +549,27 @@ void detailContents(const Document& doc, const Object& frameObj, const PrintOpti
           if (Vec3 x; page(lift(p[0], p[1]), x)) q.push_back({x.x, x.y});
         if (q.size() > 2) area.push_back(q);
       }
-      if (planes.size() < 2) {   // with several planes a cut face can itself be cut; its lines below are
-        if (hp && hp->solid) d.fill(*o, area, d.tone(st->hatchColor.value_or(own)));
-        else if (st->background == SectionStyle::Background::Color) d.fill(*o, area, d.tone(st->backgroundColor.value_or(own)));
-        else if (!wire && st->background == SectionStyle::Background::Viewport) d.fill(*o, area, Color{255, 255, 255});
-      }
-      if (hp && !hp->solid) {
+      if (hp && hp->solid) d.fill(*o, area, d.tone(st->hatchColor.value_or(own)));
+      else if (st->background == SectionStyle::Background::Color) d.fill(*o, area, d.tone(st->backgroundColor.value_or(own)));
+      else if (!wire && st->background == SectionStyle::Background::Viewport) d.fill(*o, area, Color{255, 255, 255});
+      if (hp && !hp->solid && !(wire && c.back)) {
         std::vector<std::vector<Vec3>> lines;
         for (auto& l : sections::hatchLines(loops, *hp, st->hatchScale * per, st->hatchAngle))
           lines.push_back({lift(l[0], l[1]), lift(l[2], l[3])});
-        d.stroke(*o, flatAll(onPage(lines, c.planeIndex)), w, d.tone(st->hatchColor.value_or(own)));
+        d.stroke(*o, flatAll(onPage(*o, lines, c.planeIndex)), w, d.tone(st->hatchColor.value_or(own)));
       }
       if (st->boundary && st->boundaryWidthScale > 0) {
         std::vector<double> dash;
         if (auto* lt = st->boundaryLinetype.empty() ? nullptr : doc.linetype(st->boundaryLinetype)) dash = lt->dashes;
-        d.stroke(*o, flatAll(onPage(paths(c.outline, defl), c.planeIndex)), w <= 0.001 ? w : w * st->boundaryWidthScale,
+        d.stroke(*o, flatAll(onPage(*o, paths(c.outline, defl), c.planeIndex)), w <= 0.001 ? w : w * st->boundaryWidthScale,
                  d.tone(st->boundaryColor.value_or(own)), dash);
       }
     }
   // Curves, points and annotations. In hidden-line details faces hide the curves behind them.
   std::unique_ptr<Occluders> occ;
   if (!drawn && !wire && !solid.empty() && !loose.empty()) {
-    occ = std::make_unique<Occluders>(f, planes);
-    for (auto& o : solid) occ->add(tessellate(o->shape), page);
+    occ = std::make_unique<Occluders>(f);
+    for (auto& o : solid) occ->add(tessellate(o->shape), clip::onlyFor(planes, *o), page);
   }
   hatchesFirst(loose);
   for (auto& o : loose) note(d, *o, d.color(*o), page, Pass::Backgrounds);
@@ -576,7 +586,7 @@ void detailContents(const Document& doc, const Object& frameObj, const PrintOpti
       } else {
         p = paths(o->shape, defl);
       }
-      auto on = onPage(p);
+      auto on = onPage(*o, p);
       if (occ && !occ->empty()) {
         std::vector<std::vector<Vec3>> vis;
         for (auto& path : on) {
@@ -604,7 +614,7 @@ void detailContents(const Document& doc, const Object& frameObj, const PrintOpti
       if (o->drafting && !o->drafting->hatch.empty() && TopExp_Explorer(o->shape, TopAbs_FACE).More()) d.fill(*o, flatAll(on), c);
       else d.stroke(*o, flatAll(on), w, c, o->annotation ? std::vector<double>{} : d.dashes(*o));
     }
-    if (o->annotation && !planes.empty() && clip::clipped(planes, o->annotation->textPoint)) continue;
+    if (o->annotation && !planes.empty() && clip::clipped(clip::onlyFor(planes, *o), o->annotation->textPoint)) continue;
     note(d, *o, c, page, Pass::Rest);
   }
 }
@@ -653,16 +663,124 @@ Page draw(const Document& doc, LayoutId id, const PrintOptions& opt) {
   return p;
 }
 
-Page drawModelView(const Document& doc, const DetailView& view, double width, double height, double margin, const PrintOptions& opt) {
+Rect printedArea(const Document& doc, const ViewPrint& v, const PrintOptions& opt) {
+  if (v.area == ViewPrint::Area::Window && v.window.width() > 1e-9 && v.window.height() > 1e-9) return v.window;
+  const double hw = std::max(v.viewWidth, 1e-6) / 2, hh = std::max(v.viewHeight, 1e-6) / 2;
+  if (v.area != ViewPrint::Area::Extents) return {-hw, -hh, hw, hh};
+  // Everything that prints, by its own lines rather than its box, so that nothing is lost and
+  // turned views are not loose.
+  const Axes ax = axesOf(v.view);
+  const ViewContext view{0, 0, opt.pane};
+  const auto planes = clip::active(doc, clip::kMaxPlanes, view);
+  Rect r{1e300, 1e300, -1e300, -1e300};
+  auto add = [&](const Vec3& p) {
+    Vec3 q = p - v.view.target;
+    double k = 1;
+    if (!v.view.isParallel()) {
+      double e = v.view.distance + q.dot(ax.dir);
+      if (e < v.view.distance * 1e-3) return;
+      k = v.view.distance / e;
+    }
+    double x = q.dot(ax.right) * k, y = q.dot(ax.up) * k;
+    r.x0 = std::min(r.x0, x), r.x1 = std::max(r.x1, x), r.y0 = std::min(r.y0, y), r.y1 = std::max(r.y1, y);
+  };
+  Group none;
+  Drawer d{doc, opt, view, none};
+  for (auto& [id, o] : doc.state().objects) {
+    if (o->space != 0 || o->detail || clip::isClippingPlane(*o) || !d.prints(*o)) continue;
+    const auto mine = clip::onlyFor(planes, *o);
+    auto put = [&](const Vec3& p) {
+      if (mine.empty() || !clip::clipped(mine, p)) add(p);
+    };
+    BBox b = geom::boundingBox(o->shape);
+    for (auto& path : paths(o->shape, std::max(b.valid() ? b.diagonal() * 1e-3 : 0.01, 1e-3)))
+      for (auto& p : path) put(p);
+    const auto k = o->kind();
+    if (k == GeomKind::Solid || k == GeomKind::PolySurface || k == GeomKind::Surface || k == GeomKind::Mesh) {
+      const DisplayMesh m = tessellate(o->shape);
+      for (std::size_t i = 0; i + 2 < m.positions.size(); i += 3) put(m.origin + Vec3{m.positions[i], m.positions[i + 1], m.positions[i + 2]});
+    }
+    if (o->annotation) {
+      const Annotation& a = *o->annotation;
+      const double w = a.height * 0.35 * double(a.display.size());
+      put(a.textPoint - a.textDir * w), put(a.textPoint + a.textDir * w);
+      put(a.textPoint + a.plane.normal().cross(a.textDir) * a.height);
+    }
+  }
+  for (auto& c : sections::cuts(doc, view))
+    for (auto& path : paths(c.outline, 0.1))
+      for (auto& p : path)
+        if (auto o = doc.get(c.object); o && d.prints(*o)) add(p);
+  if (r.x1 < r.x0) return {-hw, -hh, hw, hh};
+  if (r.width() < 1e-6) r.x0 -= 1, r.x1 += 1;
+  if (r.height() < 1e-6) r.y0 -= 1, r.y1 += 1;
+  return r;
+}
+
+namespace {
+Rect printable(const ViewPrint& v) {
+  Rect p{v.left, v.bottom, v.width - v.right, v.height - v.top};
+  if (p.width() < 1 || p.height() < 1) throw GeometryError("the margins leave no room on the paper");
+  return p;
+}
+double fitScale(const Rect& a, const Rect& p) { return std::max({a.width() / p.width(), a.height() / p.height(), 1e-9}); }
+}  // namespace
+
+double printedScale(const Document& doc, const ViewPrint& v, const PrintOptions& opt) {
+  return v.scale > 0 && v.view.isParallel() ? v.scale : fitScale(printedArea(doc, v, opt), printable(v));
+}
+
+Page drawView(const Document& doc, const ViewPrint& v, const PrintOptions& opt) {
+  const Rect room = printable(v), a = printedArea(doc, v, opt);
+  const double k = v.scale > 0 && v.view.isParallel() ? v.scale : fitScale(a, room);
+  const double w = a.width() / k, h = a.height() / k;     // on paper
+  double x = room.cx() - w / 2, y = room.cy() - h / 2;
+  if (!v.centered) {
+    using C = ViewPrint::Corner;
+    x = v.corner == C::LowerLeft || v.corner == C::UpperLeft ? room.x0 + v.offsetX : room.x1 - v.offsetX - w;
+    y = v.corner == C::LowerLeft || v.corner == C::LowerRight ? room.y0 + v.offsetY : room.y1 - v.offsetY - h;
+  }
+  Rect on{std::max(x, room.x0), std::max(y, room.y0), std::min(x + w, room.x1), std::min(y + h, room.y1)};
+  if (v.area == ViewPrint::Area::Extents) {    // lines along the very edge keep their full width
+    if (on.x0 == x) on.x0 -= 1;
+    if (on.y0 == y) on.y0 -= 1;
+    if (on.x1 == x + w) on.x1 += 1;
+    if (on.y1 == y + h) on.y1 += 1;
+    on = {std::max(on.x0, 0.0), std::max(on.y0, 0.0), std::min(on.x1, v.width), std::min(on.y1, v.height)};
+  }
   Page p;
-  p.name = "Model", p.width = width, p.height = height;
-  Object o;
-  o.shape = frameShape({margin, margin, width - margin, height - margin});
-  o.detail = view;
-  if (o.detail->scale <= 0) fit(doc, *o.detail, width - 2 * margin, height - 2 * margin);
-  Group g;
-  detailContents(doc, o, opt, {}, g);
-  p.groups.push_back(std::move(g));
+  p.name = v.view.title.empty() ? "Model" : v.view.title, p.width = v.width, p.height = v.height;
+  if (on.width() > 1e-6 && on.height() > 1e-6) {
+    Object o;
+    o.detail = v.view;
+    Rect frame = on;
+    if (v.view.isParallel()) {
+      // The frame is just what prints; the view moves so that its middle is in the middle.
+      const Axes ax = axesOf(v.view);
+      const double u = a.x0 + (on.cx() - x) * k, t = a.y0 + (on.cy() - y) * k;
+      o.detail->target = v.view.target + ax.right * u + ax.up * t;
+      o.detail->scale = k;
+    } else {
+      // The line of sight stays in the middle of the frame, which can then be larger than the paper.
+      const double cx = x - a.x0 / k, cy = y - a.y0 / k;
+      const double hw = std::max({cx - on.x0, on.x1 - cx, 1.0}), hh = std::max({cy - on.y0, on.y1 - cy, 1.0});
+      frame = {cx - hw, cy - hh, cx + hw, cy + hh};
+      o.detail->fov = 2 * std::atan(hh * k / v.view.distance) * 180 / kPi;
+    }
+    o.shape = frameShape(frame);
+    Group g;
+    detailContents(doc, o, opt, {0, 0, opt.pane}, g);
+    g.clip = on;
+    p.groups.push_back(std::move(g));
+  }
+  if (opt.margins) {
+    Group g;
+    Item m;
+    m.paths = {{{room.x0, room.y0}, {room.x1, room.y0}, {room.x1, room.y1}, {room.x0, room.y1}, {room.x0, room.y0}}};
+    m.pen = {0.1, Color{120, 120, 120}}, m.dashes = {2, 2};
+    g.items.push_back(m);
+    p.groups.push_back(std::move(g));
+  }
   return p;
 }
 

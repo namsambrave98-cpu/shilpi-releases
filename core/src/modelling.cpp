@@ -995,7 +995,7 @@ TopoDS_Shape blendEdge(const TopoDS_Shape& solid, const std::vector<TopoDS_Shape
   std::set<const void*> filletFaces;
   std::vector<TopoDS_Face> fillets;
   for (int i = 1; i <= mk.NbSurfaces(); ++i)
-    for (TopTools_ListIteratorOfListOfShape it(mk.NewFaces(i)); it.More(); it.Next()) {
+    for (TopTools_ListOfShape::Iterator it(mk.NewFaces(i)); it.More(); it.Next()) {
       fillets.push_back(TopoDS::Face(it.Value()));
       filletFaces.insert(it.Value().TShape().get());
     }
@@ -1005,7 +1005,7 @@ TopoDS_Shape blendEdge(const TopoDS_Shape& solid, const std::vector<TopoDS_Shape
   TopExp::MapShapesAndAncestors(round, TopAbs_EDGE, TopAbs_FACE, e2f);
   auto other = [&](const TopoDS_Edge& e, const TopoDS_Face& f) -> TopoDS_Face {
     if (!e2f.Contains(e)) return {};
-    for (TopTools_ListIteratorOfListOfShape it(e2f.FindFromKey(e)); it.More(); it.Next())
+    for (TopTools_ListOfShape::Iterator it(e2f.FindFromKey(e)); it.More(); it.Next())
       if (!it.Value().IsSame(f)) return TopoDS::Face(it.Value());
     return {};
   };

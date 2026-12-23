@@ -112,7 +112,7 @@ std::vector<TopoDS_Shape> chains(const std::vector<TopoDS_Edge>& edges, const To
     mw.Add(list);
     if (mw.IsDone()) out.push_back(mw.Wire());
     else
-      for (TopTools_ListIteratorOfListOfShape it(list); it.More(); it.Next()) out.push_back(it.Value());
+      for (TopTools_ListOfShape::Iterator it(list); it.More(); it.Next()) out.push_back(it.Value());
   }
   return out;
 }

@@ -12,7 +12,7 @@ tested = set()
 for f in glob.glob('/home/user/akriti/tests/*.cpp'):
     for s in re.findall(r'"([A-Za-z0-9]+)[ "]', open(f).read()):
         if s in akr: tested.add(s)
-hand = {'Group','BlendSrf','Sweep2','Trim','ExtractSrf','Intersect','ExtrudeCrvToPoint','PointsOn','Zebra','SetDisplayMode','Fin','CurvatureGraph','UnrollSrf','MatchSrf','Heightfield','DraftAngleAnalysis','ShowEdges','SplitFace','Hide','Show','ShowSelected','Lock','Unlock','RoundHole','MoveHole','UndoView','ShowDir','ClippingPlane','History'}            # picked with the mouse in the running app
+hand = {'ApplyBoxMapping','ApplyCylindricalMapping','MappingWidget','MappingWidgetOff','Unwrap','UVEditor','RenderAssignMaterialToObjects','RenderAssignMaterialToLayer','Libraries','Group','BlendSrf','Sweep2','Trim','ExtractSrf','Intersect','ExtrudeCrvToPoint','PointsOn','Zebra','SetDisplayMode','Fin','CurvatureGraph','UnrollSrf','MatchSrf','Heightfield','DraftAngleAnalysis','ShowEdges','SplitFace','Hide','Show','ShowSelected','Lock','Unlock','RoundHole','MoveHole','UndoView','ShowDir','ClippingPlane','History'}            # picked with the mouse in the running app
 inapp = {'Sweep2','EdgeSrf','Patch','NetworkSrf','ExtrudeCrvToPoint','ExtrudeCrvTapered','Trim','Contour','RailRevolve',
          'SrfPt','Untrim','Split','ShrinkTrimmedSrf','Flip','ExtendSrf','Rebuild','ExtractIsocurve','DupEdge','DupBorder','Plane','Circle','Line','InterpCrv','Arc','Rectangle','Sphere',
   'Cap','Explode','ExtrudeAlong','IntersectTwoSets','Join','OffsetSrf','Pipe','PlanarSrf','ProjectToCPlane','Revolve','Section','Sweep1',

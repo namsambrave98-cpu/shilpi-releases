@@ -10,6 +10,7 @@
 
 #include <TopoDS_Shape.hxx>
 
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -93,13 +94,71 @@ TopoDS_Shape matchCurve(const TopoDS_Shape& a, const Vec3& nearA, const TopoDS_S
 // EndBulge: the end nearest a point leaves with `factor` times its speed. Its tangent direction and
 // curvature stay, and so does the other end.
 TopoDS_Shape endBulge(const TopoDS_Shape& curve, const Vec3& nearTo, double factor);
-// MatchSrf: the untrimmed edge of surface `a` made to meet an edge of face b (or a free curve
-// when faceB is null; position only). Only the rows of control points next to the edge move.
-TopoDS_Shape matchSurface(const TopoDS_Shape& a, const TopoDS_Shape& edgeA, const TopoDS_Shape& edgeB,
-                          const TopoDS_Shape& faceB, Match m, Match preserveOtherEnd, Continuity* reached = nullptr);
-// BlendSrf: a surface between two edges, to a set continuity with each side.
-TopoDS_Shape blendSurface(const TopoDS_Shape& edge1, const TopoDS_Shape& face1, const TopoDS_Shape& edge2,
-                          const TopoDS_Shape& face2, Match m1, Match m2, double bulge1, double bulge2);
+// An edge with the face it belongs to; a free curve has no face.
+struct EdgeOf {
+  TopoDS_Shape edge, face;
+};
+// Edges that carry on smoothly from `start` on both sides, in order, picked from `among`. Edges
+// follow each other when their ends lie within tol and their directions within `degrees`.
+std::vector<EdgeOf> chainFrom(const EdgeOf& start, const std::vector<EdgeOf>& among, double tol, double degrees = 1);
+
+// MatchSrf: the untrimmed edge of surface `a` made to meet an edge or a chain of edges of other
+// faces (or a free curve; position only). Only the rows of control points next to the edge move.
+enum class Isocurves { Automatic, Preserve, Perpendicular };  // which way they cross the edge
+struct MatchOptions {
+  Match continuity = Match::Tangency;
+  Match preserveOtherEnd = Match::Position;
+  Isocurves isocurves = Isocurves::Automatic;
+  bool closestPoints = false;  // each place of the edge goes to the nearest place of the target, instead of end to end
+  bool average = false;        // both surfaces change and meet halfway; the target must be an untrimmed edge too
+};
+struct Matched {
+  TopoDS_Shape surface, other;  // `other` only when averaging
+  Continuity reached;
+};
+Matched matchSurface(const TopoDS_Shape& a, const TopoDS_Shape& edgeA, const std::vector<EdgeOf>& target, const MatchOptions& o);
+
+// BlendSrf: a surface between two edges or chains of edges. Its shape curves can be set at places
+// along the edges; between those places the settings change smoothly.
+struct BlendShape {
+  double t = 0;                 // where along the edges, 0..1
+  double bulge[2] = {1, 1};     // strength at each side, 1 = as wide as the gap asks for
+  double slide[2] = {0, 0};     // where the second handle sits along the first one's direction
+  double turn[2] = {0, 0};      // radians away from the usual direction
+};
+struct BlendOptions {
+  Match continuity[2] = {Match::Curvature, Match::Curvature};
+  double bulge[2] = {1, 1};
+  bool sameHeight = false;      // the same strength where the gap is wide and where it is narrow
+  bool planar = false;          // shape curves lie in planes with this normal
+  Vec3 planeNormal;
+  std::vector<BlendShape> shapes;  // none: both ends as they come (one place on closed edges)
+};
+struct BlendHandle {
+  int shape = 0, side = 0, order = 1;  // order 1 sets the strength and direction, 2 the curvature's reach
+  Vec3 at, axis, normal;  // it moves along the axis, or with turning in the plane with this normal
+};
+class Blend {
+ public:
+  Blend(const std::vector<EdgeOf>& first, const std::vector<EdgeOf>& second, const BlendOptions& o);
+  Blend(Blend&&) noexcept;
+  Blend& operator=(Blend&&) noexcept;
+  ~Blend();
+  TopoDS_Shape surface() const;
+  const std::vector<BlendShape>& shapes() const;
+  std::vector<BlendHandle> handles() const;
+  std::vector<Vec3> section(double t) const;  // the control points of the shape curve there
+  double placeOf(const Vec3& p) const;        // the place along the edges nearest a point of either
+  // The shapes after moving a handle, adding a shape or taking one away.
+  std::vector<BlendShape> moved(int handle, const Vec3& to, bool symmetric, bool turning) const;
+  std::vector<BlendShape> added(double t) const;
+  std::vector<BlendShape> removed(int shape) const;
+
+ private:
+  struct Impl;
+  std::unique_ptr<Impl> p_;
+};
+
 // MergeSrf: two untrimmed surfaces that share a side, as one. When they already meet smoothly the
 // shape stays; otherwise `smooth` decides between rounding the joint off and keeping the crease.
 TopoDS_Shape mergeSurfaces(const TopoDS_Shape& a, const TopoDS_Shape& b, bool smooth, double tol);
@@ -107,6 +166,11 @@ TopoDS_Shape mergeSurfaces(const TopoDS_Shape& a, const TopoDS_Shape& b, bool sm
 // NetworkSrf: a surface through curves in two directions, each family in order. Every curve of one
 // must cross every curve of the other. The outermost curves are its sides.
 TopoDS_Shape networkSurface(const std::vector<TopoDS_Shape>& first, const std::vector<TopoDS_Shape>& second, double tol);
+
+// Sweep2: sections carried along two rails. The rails are the edges of the result and the sections
+// lie on it. The height follows the distance between the rails unless `maintainHeight` is set.
+TopoDS_Shape sweepTwoRails(const TopoDS_Shape& rail1, const TopoDS_Shape& rail2, const std::vector<TopoDS_Shape>& sections,
+                           bool maintainHeight, double tol);
 
 // ---- edges of joined surfaces
 struct EdgeCounts {
@@ -122,5 +186,8 @@ TopoDS_Shape joinSurfaces(const std::vector<TopoDS_Shape>& parts, double tol, bo
                           BRepTools_History* history = nullptr);
 // UnjoinEdge: the faces on both sides of the given edges let go of each other.
 std::vector<TopoDS_Shape> unjoinEdges(const TopoDS_Shape& s, const std::vector<TopoDS_Shape>& edges);
+// RemoveMicroEdges: edges shorter and faces narrower than `size` taken out, and their neighbours
+// joined in their place. Counts what went. Throws when the object is still not sound after that.
+TopoDS_Shape removeMicro(const TopoDS_Shape& s, double size, int& faces, int& edges);
 
 }  // namespace ak::nurbs

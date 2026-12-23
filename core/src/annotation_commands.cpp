@@ -1346,7 +1346,7 @@ void registerAnnotationCommands(CommandRegistry& r) {
   addSel("SelDimCentermark", "Select all centre marks", kind("CentreMark"));
   addSel("SelDot", "Select all dots", kind("Dot"));
   addSel("SelTable", "Select all tables", kind("Table"));
-  addSel("SelDimOverride", "Select text and dimensions with settings of their own", [](const Object& o) { return o.annotation && !o.annotation->overrides.empty(); });
+  addSel("SelDimOverride", "Select text and dimensions with settings of their own", [](const Object& o) { return o.annotation && o.annotation->kind != "Dot" && !o.annotation->overrides.empty(); });
   addSel("SelDimTextOverride", "Select dimensions whose figure was replaced by words",
          [](const Object& o) { return isDim(o) && o.annotation->kind != "CentreMark" && o.annotation->text.find("<>") == std::string::npos; });
   {

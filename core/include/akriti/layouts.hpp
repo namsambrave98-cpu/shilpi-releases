@@ -96,6 +96,7 @@ struct PrintOptions {
   bool onlySelected = false;
   bool pdfLayers = true;             // layers that can be switched in a PDF reader
   bool margins = false;              // a dashed line where the margins are
+  int pane = -1;                     // a model view: which of the four, for its clipping planes
 };
 
 using P2 = std::array<double, 2>;
@@ -134,10 +135,27 @@ using Rasterizer = std::function<std::vector<std::uint8_t>(const Document&, cons
 void setRasterizer(Rasterizer r);
 
 Page draw(const Document& doc, LayoutId id, const PrintOptions& opt = {});
-// One view of the model on a page of its own, at a scale (0 = fit): printing a model view.
-Page drawModelView(const Document& doc, const DetailView& view, double width, double height, double margin,
-                   const PrintOptions& opt = {});
+// Printing a model view: a sheet of paper, the part of the view that goes on it, the scale
+// and where it lies on the paper.
+struct ViewPrint {
+  DetailView view;                   // the camera; its scale is worked out
+  double width = 297, height = 210;  // the paper
+  double left = 10, right = 10, top = 10, bottom = 10;  // margins
+  enum class Area { View, Extents, Window } area = Area::View;
+  double viewWidth = 0, viewHeight = 0;   // what the view shows on screen, mm at the target
+  Rect window;                       // Area::Window: mm at the target, right and up from it
+  double scale = 0;                  // mm of model for one mm of paper; 0 = as large as fits
+  bool centered = true;
+  enum class Corner { LowerLeft, LowerRight, UpperLeft, UpperRight } corner = Corner::LowerLeft;
+  double offsetX = 0, offsetY = 0;   // from that corner of the printable area
+};
+// What of the view prints, mm at the target.
+Rect printedArea(const Document& doc, const ViewPrint& v, const PrintOptions& opt = {});
+// The scale it comes out at: v.scale, or the one that fits.
+double printedScale(const Document& doc, const ViewPrint& v, const PrintOptions& opt = {});
+Page drawView(const Document& doc, const ViewPrint& v, const PrintOptions& opt = {});
 std::string pdf(const Document& doc, const std::vector<Page>& pages, const PrintOptions& opt = {});
+void savePdf(const Document& doc, const std::vector<Page>& pages, const std::string& path, const PrintOptions& opt = {});
 // The given pages (empty = all) as one PDF.
 void exportPdf(const Document& doc, const std::vector<LayoutId>& which, const std::string& path, const PrintOptions& opt = {});
 

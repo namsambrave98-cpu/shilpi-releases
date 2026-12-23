@@ -756,3 +756,394 @@ TEST_CASE("Whatever makes a surface, .3dm takes it out and back in") {
     CHECK(back == doctest::Approx(area).epsilon(l[0] == 'O' ? 1e-5 : 1e-8));
   }
 }
+
+namespace {
+// Two lofted surfaces with a gap, the edges on both sides of it, and a blend set up between them.
+struct Gap {
+  Document d;
+  ObjectId a, b;
+  std::string e1, e2;
+  Edge t1, t2;
+  Gap() {
+    a = loft(d, kA, kB), b = loft(d, kC, kD);
+    e1 = edgeNear(d, a, {47, 58, 22}), e2 = edgeNear(d, b, {47, 101, 28});
+    t1 = edgeAt(d, e1), t2 = edgeAt(d, e2);
+  }
+  nurbs::Blend blend(const nurbs::BlendOptions& o) const { return nurbs::Blend({{t1.e, t1.f}}, {{t2.e, t2.f}}, o); }
+};
+// The worst of how a surface meets two edges.
+nurbs::Continuity meetsBoth(const Edge& x, const Edge& y, const TopoDS_Shape& s) {
+  nurbs::Continuity r;
+  for (const Edge* e : {&x, &y}) {
+    TopoDS_Shape best;
+    double g = 1e300;
+    for (TopExp_Explorer i(s, TopAbs_EDGE); i.More(); i.Next())
+      if (const double k = geom::distance(i.Current(), geom::point(middleOf(e->e)).shape); k < g) g = k, best = i.Current();
+    const auto c = nurbs::edgeContinuity(e->e, e->f, best, faceOf(s));
+    r.distance = std::max(r.distance, c.distance), r.angle = std::max(r.angle, c.angle), r.curvature = std::max(r.curvature, c.curvature);
+  }
+  return r;
+}
+void smoothJoint(const nurbs::Continuity& c) {
+  CHECK(c.distance < 1e-5);
+  CHECK(c.angle < 1e-3);
+  CHECK(c.curvature < 1e-5);
+}
+}  // namespace
+
+TEST_CASE("BlendSrf: handles go where they are put and the blend stays smooth at both edges") {
+  Gap g;
+  nurbs::BlendOptions o;
+  const auto plain = g.blend(o);
+  smoothJoint(meetsBoth(g.t1, g.t2, plain.surface()));
+  const auto h = plain.handles();
+  REQUIRE(h.size() == 8);  // two shapes, two sides, two handles each
+  for (bool symmetric : {false, true})
+    for (std::size_t i = 0; i < h.size(); ++i) {
+      CAPTURE(i);
+      CAPTURE(symmetric);
+      o.shapes = plain.moved(int(i), h[i].at + h[i].axis * 6, symmetric, false);
+      const auto b = g.blend(o);
+      CHECK((b.handles()[i].at - (h[i].at + h[i].axis * 6)).length() < 1e-6);
+      const auto s = b.surface();
+      smoothJoint(meetsBoth(g.t1, g.t2, s));
+      CHECK(valid(s));
+      const auto n = nurbs::controlPoints(s);
+      CHECK(std::min(n.uCount, n.vCount) == 6);
+      CHECK(std::max(n.uCount, n.vCount) < 80);
+    }
+  // Turned sideways: the handle keeps to the tangent plane.
+  o.shapes = plain.moved(0, h[0].at + Vec3{8, 0, 0}, false, true);
+  auto b = g.blend(o);
+  const Vec3 off = b.handles()[0].at - h[0].at;
+  CHECK(off.length() > 4);
+  CHECK(std::abs(off.dot(h[0].normal)) < 1e-9);
+  smoothJoint(meetsBoth(g.t1, g.t2, b.surface()));
+  // A shape in the middle changes nothing until it is moved, and then only what is near stays put at the ends.
+  o.shapes = plain.added(0.4);
+  REQUIRE(o.shapes.size() == 3);
+  CHECK(offSurface(g.blend(o).surface(), plain.surface()) < 1e-9);
+  b = g.blend(o);
+  o.shapes = b.moved(4, b.handles()[4].at + b.handles()[4].axis * 10, true, false);
+  b = g.blend(o);
+  smoothJoint(meetsBoth(g.t1, g.t2, b.surface()));
+  CHECK((b.section(0)[1] - plain.section(0)[1]).length() < 1e-6);
+  CHECK((b.section(0.4)[1] - plain.section(0.4)[1]).length() > 9);
+  CHECK(b.removed(1).size() == 2);
+}
+
+TEST_CASE("BlendSrf: planar sections, same height, trimmed and rational edges") {
+  Gap g;
+  nurbs::BlendOptions o;
+  o.planar = true, o.planeNormal = {1, 0, 0};
+  const auto p = g.blend(o);
+  smoothJoint(meetsBoth(g.t1, g.t2, p.surface()));
+  for (double t : {0.0, 0.3, 0.71, 1.0}) {
+    CAPTURE(t);
+    const auto s = p.section(t);
+    for (auto& q : s) CHECK(std::abs(q.x - s[0].x) < 1e-6);
+  }
+  // Across the finished surface too: each line across keeps to its plane.
+  const auto srf = srfOf(p.surface());
+  double u0, u1, v0, v1;
+  srf->Bounds(u0, u1, v0, v1);
+  for (int j = 0; j <= 10; ++j)
+    for (int i = 0; i <= 10; ++i)
+      CHECK(std::abs(srf->Value(u0 + (u1 - u0) * i / 10, v0 + (v1 - v0) * j / 10).X() - srf->Value(u0, v0 + (v1 - v0) * j / 10).X()) < 1e-4);
+  CHECK_THROWS(g.blend([] { nurbs::BlendOptions x; x.planar = true, x.planeNormal = {0, 1, 0}; return x; }()));
+  o = {}, o.sameHeight = true;
+  const auto e = g.blend(o);
+  smoothJoint(meetsBoth(g.t1, g.t2, e.surface()));
+  const auto x = e.section(0), y = e.section(1);
+  CHECK((x[1] - x[0]).length() == doctest::Approx((y[1] - y[0]).length()).epsilon(1e-6));
+
+  Document d;  // a trimmed edge to an untrimmed one, with a handle moved
+  const auto wall = one(d, "ExtrudeCrv " + ref(one(d, "Line -20,30,0 120,45,0")) + " enter 80 No");
+  const auto trimmed = cut(d, loft(d, kA, kB), wall, [](const TopoDS_Shape& s) { return geom::centroid(s).y < 30; });
+  const auto s = loft(d, kC, kD);
+  const Edge t1 = edgeAt(d, edgeNear(d, trimmed, {50, 37, 27})), t2 = edgeAt(d, edgeNear(d, s, {47, 101, 28}));
+  o = {};
+  const nurbs::Blend b({{t1.e, t1.f}}, {{t2.e, t2.f}}, o);
+  smoothJoint(meetsBoth(t1, t2, b.surface()));
+  o.shapes = b.moved(0, b.handles()[0].at + b.handles()[0].axis * 5, true, false);
+  smoothJoint(meetsBoth(t1, t2, nurbs::Blend({{t1.e, t1.f}}, {{t2.e, t2.f}}, o).surface()));
+}
+
+TEST_CASE("BlendSrf: closed edges whose seams lie on different sides do not twist") {
+  Document d;
+  const auto c1 = one(d, "ExtrudeCrv " + ref(one(d, "Circle 0,0,0 20")) + " enter 30 No");
+  const auto c = one(d, "Circle 10,0,80 35");
+  run(d, "CrvSeam " + ref(c) + " 10,-35,80");
+  const auto c2 = one(d, "ExtrudeCrv " + ref(c) + " enter 30 No");
+  const Edge t1 = edgeAt(d, edgeNear(d, c1, {0, 20, 30})), t2 = edgeAt(d, edgeNear(d, c2, {10, 35, 80}));
+  nurbs::BlendOptions o;
+  const nurbs::Blend b({{t1.e, t1.f}}, {{t2.e, t2.f}}, o);
+  smoothJoint(meetsBoth(t1, t2, b.surface()));
+  for (double t : {0.0, 0.25, 0.6}) {
+    const auto s = b.section(t);  // straight up, not round the side
+    CHECK((s.back() - s.front()).length() < 60);
+  }
+  o.shapes = b.moved(0, b.handles()[0].at + b.handles()[0].axis * 4, true, false);
+  o.shapes = nurbs::Blend({{t1.e, t1.f}}, {{t2.e, t2.f}}, o).added(0.5);
+  const nurbs::Blend n({{t1.e, t1.f}}, {{t2.e, t2.f}}, o);
+  o.shapes = n.moved(4, n.handles()[4].at + n.handles()[4].axis * 8, false, false);
+  const auto s = nurbs::Blend({{t1.e, t1.f}}, {{t2.e, t2.f}}, o).surface();
+  smoothJoint(meetsBoth(t1, t2, s));
+  CHECK(valid(s));
+}
+
+TEST_CASE("BlendSrf at the command line: handles, shapes and options, and history makes it again") {
+  Gap g;
+  Document& d = g.d;
+  const auto h = g.blend({}).handles();
+  auto at = [](const Vec3& p) {
+    char t[120];
+    std::snprintf(t, sizeof t, "%.12g,%.12g,%.12g", p.x, p.y, p.z);
+    return std::string(t);
+  };
+  run(d, "History Yes Yes");
+  CommandSession c(d);
+  c.start("BlendSrf " + g.e1 + " " + g.e2);
+  REQUIRE(c.status() == CommandSession::Status::Collecting);
+  CHECK(c.preview(std::nullopt)->shapes.size() == 1);
+  CHECK((c.heldPoint(h[2].at + Vec3{1, 1, 0}) - h[2].at).length() < 1e-9);  // the cursor rides on the handles
+  c.feedText("Symmetric=Yes");
+  c.feedText(at(h[0].at));
+  CHECK(c.prompt() == "New place for the handle");
+  const Vec3 to = h[0].at + h[0].axis * 5;
+  CHECK((c.heldPoint(to + h[0].normal * 3) - to).length() < 1e-9);  // and then along the handle's line
+  c.feedText(at(to));
+  c.feedText("Handles=AddShape");
+  c.feedText("50,60,25");
+  c.feedText("Handles=Move");
+  REQUIRE(c.status() == CommandSession::Status::Collecting);
+  c.feedText("1.2");
+  c.enter();
+  REQUIRE(c.status() == CommandSession::Status::Done);
+  const auto s = c.lastCreated().at(0);
+  smoothJoint(meetsBoth(g.t1, g.t2, shape(d, s)));
+  CHECK(offSurface(shape(d, s), g.blend({}).surface()) > 0.5);
+  // The input moves; the blend follows with its shapes.
+  const TopoDS_Shape was = shape(d, s);
+  run(d, "Move " + ref(g.b) + " enter 0,0,0 0,10,5");
+  CHECK(offSurface(shape(d, s), was) > 2);
+  smoothJoint(meetsBoth(edgeAt(d, g.e1), edgeAt(d, g.e2), shape(d, s)));
+  run(d, "History No Yes");
+}
+
+TEST_CASE("Chains of edges: MatchSrf and BlendSrf along several surfaces at once") {
+  Document d;
+  // A curved strip cut in three; its pieces are separate surfaces.
+  const auto strip = loft(d, kA, kB);
+  const auto w1 = one(d, "ExtrudeCrv " + ref(one(d, "Line 30,-20,-50 33,90,-50")) + " enter 200 No");
+  const auto w2 = one(d, "ExtrudeCrv " + ref(one(d, "Line 70,-20,-50 64,90,-50")) + " enter 200 No");
+  const auto pieces = run(d, "Split " + ref(w1) + " " + ref(w2) + " enter " + ref(strip) + " enter");
+  run(d, "Delete " + ref(w1) + " " + ref(w2) + " enter");
+  REQUIRE(pieces.size() == 3);
+  std::vector<Edge> all;
+  for (const Vec3 p : {Vec3{10, 64, 16}, Vec3{47, 58, 22}, Vec3{90, 58, 6}}) {
+    double g = 1e300;
+    std::string best;
+    for (auto id : pieces) {
+      const auto e = edgeNear(d, id, p);
+      if (const double x = geom::distance(edgeAt(d, e).e, geom::point(p).shape); x < g) g = x, best = e;
+    }
+    all.push_back(edgeAt(d, best));
+  }
+  const auto other = loft(d, kC, kD);
+  const std::string from = edgeNear(d, other, {47, 101, 28}), to = [&] {
+    for (auto id : pieces)
+      if (const auto e = edgeNear(d, id, {47, 58, 22}); edgeAt(d, e).e.IsSame(all[1].e)) return e;
+    return std::string();
+  }();
+  REQUIRE(!to.empty());
+  const Edge mine = edgeAt(d, from);
+  const auto s = one(d, "BlendSrf " + to + " " + from + " 1 ChainEdges=Yes");
+  for (auto& e : all) smoothJoint(meetsBoth(e, mine, shape(d, s)));
+  const auto n = nurbs::controlPoints(shape(d, s));
+  CHECK(n.uCount * n.vCount < 500);
+  CHECK(valid(shape(d, s)));
+  std::string said;
+  run(d, "MatchSrf " + from + " " + to + " Curvature ChainEdges=Yes", &said);
+  CHECK(said.find("Matched to 3 edges. G2") != std::string::npos);
+  for (auto& e : all) {
+    const auto c = meets(d, e, other, middleOf(e.e));
+    smoothJoint(c);
+  }
+  CHECK(valid(shape(d, other)));
+}
+
+TEST_CASE("MatchSrf Average: both surfaces meet halfway") {
+  for (std::string k : {"Position", "Tangency", "Curvature"}) {
+    CAPTURE(k);
+    Gap g;
+    Document& d = g.d;
+    const TopoDS_Shape far1 = shape(d, one(d, kA)), far2 = shape(d, one(d, kD));
+    std::string said;
+    run(d, "MatchSrf " + g.e2 + " " + g.e1 + " " + k + " Average=Yes", &said);
+    const Vec3 mid = (middleOf(g.t1.e) + middleOf(g.t2.e)) * 0.5;
+    const Edge x = edgeAt(d, edgeNear(d, g.a, mid)), y = edgeAt(d, edgeNear(d, g.b, mid));
+    const auto c = nurbs::edgeContinuity(x.e, x.f, y.e, y.f);
+    CHECK(c.distance < 1e-10);
+    if (k != "Position") CHECK(c.angle < 1e-7);
+    if (k == "Curvature") CHECK(c.curvature < 1e-10);
+    CHECK(geom::distance(x.e, geom::point(mid).shape) < 2);  // the edges run differently, so nearly the middle
+    CHECK(offCurve(far1, shape(d, g.a)) < 1e-9);
+    CHECK(offCurve(far2, shape(d, g.b)) < 1e-9);
+    CHECK(valid(shape(d, g.a)));
+    CHECK(valid(shape(d, g.b)));
+  }
+}
+
+TEST_CASE("MatchSrf: isocurve direction and closest points") {
+  for (std::string iso : {"Automatic", "Preserve", "Perpendicular"}) {
+    CAPTURE(iso);
+    Gap g;
+    run(g.d, "MatchSrf " + g.e2 + " " + g.e1 + " Curvature Isocurves=" + iso);
+    smoothJoint(meets(g.d, g.t1, g.b, middleOf(g.t1.e)));
+    CHECK(valid(shape(g.d, g.b)));
+  }
+  // A short edge onto part of a long one.
+  Document d;
+  const auto a = loft(d, kA, kB);
+  const auto s = loft(d, "Curve 30,90,20 45,95,24 60,90,20 enter", "Curve 30,120,20 45,125,30 60,120,20 enter");
+  const Edge t = edgeAt(d, edgeNear(d, a, {47, 58, 22}));
+  run(d, "MatchSrf " + edgeNear(d, s, {45, 94, 23}) + " " + edgeNear(d, a, {47, 58, 22}) + " Curvature ClosestPoints=Yes");
+  const Edge mine = edgeAt(d, edgeNear(d, s, {47, 58, 22}));
+  const auto c = nurbs::edgeContinuity(mine.e, mine.f, t.e, t.f);
+  smoothJoint(c);
+  CHECK(geom::length(mine.e) < 45);
+}
+
+TEST_CASE("Sweep2 keeps to rails and sections with few control points") {
+  struct Case {
+    std::string what;
+    std::vector<std::string> rails, sections;
+    int most;     // control points allowed
+    int faces;
+    double off;   // how far curves may be from the surface
+    const char* height;
+  };
+  const std::vector<Case> cases{
+      {"straight rails, an arc", {"Line 0,0 0,200", "Line 100,0 100,200"}, {"Arc 0,0 50,0,30 100,0"}, 12, 1, 1e-9, "No"},
+      {"curved rails, one section", {kA, kB}, {"Curve 0,0,0 -5,20,30 5,40,25 0,60,10 enter"}, 130, 1, 1e-3, "No"},
+      {"curved rails, the same height", {kA, kB}, {"Curve 0,0,0 -5,20,30 5,40,25 0,60,10 enter"}, 130, 1, 1e-3, "Yes"},
+      {"three sections of different build", {"Curve 0,0,0 50,10,0 100,0,0 enter", "Curve 0,60,0 50,40,0 100,60,0 enter"},
+       {"Line 0,0,0 0,60,0", "Arc 100,0,0 100,30,20 100,60,0", "Curve 50,5,0 50,15,20 50,35,25 50,50,0 enter"}, 400, 1, 1e-3, "No"},
+      {"rails that touch at the end", {"Curve 0,0,0 50,-20,0 100,30,0 enter", "Curve 0,60,0 50,70,0 100,30,0 enter"}, {"Arc 0,0,0 0,30,25 0,60,0"}, 200, 1, 1e-3, "No"},
+      {"a section with corners", {"Line 0,0,0 100,0,0", "Line 0,60,0 100,60,0"}, {"Polyline 0,0,0 0,10,20 0,50,20 0,60,0 enter"}, 60, 3, 1e-9, "No"},
+      {"round rails", {"Circle 0,0,0 50", "Circle 0,0,40 30"}, {"Curve 50,0,0 60,0,20 30,0,40 enter"}, 200, 1, 1e-3, "No"},
+      {"rails of different pace", {"Curve 0,0,0 10,5,0 20,5,0 100,0,0 enter", "Curve 0,60,0 80,60,10 95,60,10 100,60,0 enter"}, {"Line 0,0,0 0,60,0"}, 90, 1, 1e-3, "No"},
+  };
+  for (auto& c : cases) {
+    CAPTURE(c.what);
+    Document d;
+    std::vector<ObjectId> r, s;
+    for (auto& l : c.rails) r.push_back(one(d, l));
+    std::string line = "Sweep2 " + ref(r[0]) + " " + ref(r[1]);
+    for (auto& l : c.sections) s.push_back(one(d, l)), line += " " + ref(s.back());
+    const auto made = one(d, line + " enter " + c.height);
+    const TopoDS_Shape x = shape(d, made);
+    CHECK(valid(x));
+    CHECK(count(x, TopAbs_FACE) == c.faces);
+    int n = 0;
+    for (TopExp_Explorer f(x, TopAbs_FACE); f.More(); f.Next()) n += int(nurbs::controlPoints(f.Current()).at.size());
+    CHECK(n <= c.most);
+    for (auto& all : {r, s})
+      for (auto id : all) {
+        const TopoDS_Shape k = shape(d, id);
+        for (TopExp_Explorer e(k, TopAbs_EDGE); e.More(); e.Next()) CHECK(offCurve(e.Current(), x) < c.off);
+      }
+  }
+}
+
+TEST_CASE("NetworkSrf through closed curves is smooth all the way round") {
+  Document d;
+  std::vector<std::string> curves;
+  int ways = 1;
+  const double off = 5e-4;  // half the document's tolerance
+  SUBCASE("rings along four profiles, seams on different sides") {
+    curves = {"Circle 0,0,0 20", "Circle 0,0,30 30", "Circle 0,0,70 15"};
+    for (const char* k : {"1,0", "0,1", "-1,0", "0,-1"}) {
+      double x, y;
+      std::sscanf(k, "%lf,%lf", &x, &y);
+      char l[200];
+      std::snprintf(l, sizeof l, "InterpCrv %g,%g,0 %g,%g,30 %g,%g,70 enter", 20 * x, 20 * y, 30 * x, 30 * y, 15 * x, 15 * y);
+      curves.push_back(l);
+    }
+  }
+  SUBCASE("two profiles and long rings") {
+    curves = {"Ellipse 0,0,0 30 20", "Ellipse 0,0,50 35 25", "InterpCrv 30,0,0 40,0,20 35,0,50 enter", "InterpCrv -30,0,0 -45,0,30 -35,0,50 enter"};
+  }
+  SUBCASE("rings with a corner where they start keep it") {
+    curves = {"InterpCrv 30,0,0 0,20,0 -20,0,0 0,-25,0 30,0,0 enter", "InterpCrv 35,0,50 0,25,50 -35,0,50 0,-20,50 35,0,50 enter", "InterpCrv 30,0,0 40,0,20 35,0,50 enter", "InterpCrv -20,0,0 -40,0,30 -35,0,50 enter"};
+    ways = 0;
+  }
+  SUBCASE("closed both ways") {
+    ways = 2;
+    curves = {"Circle 0,0,0 50", "Circle 0,0,0 70", "Circle 0,0,10 60", "Circle 0,0,-10 60"};
+  }
+  std::vector<ObjectId> c;
+  for (auto& l : curves) c.push_back(one(d, l));
+  if (ways == 2)
+    for (int i = 0; i < 5; ++i) {
+      const auto r = one(d, "Circle 60,0,0 10");
+      run(d, "Rotate3D " + ref(r) + " enter 60,0,0 70,0,0 90");
+      run(d, "Rotate " + ref(r) + " enter 0,0,0 " + std::to_string(i * 72));
+      c.push_back(r);
+    }
+  if (ways) run(d, "CrvSeam " + ref(c[1]) + " 0,-30,30");
+  std::string l = "NetworkSrf";
+  for (auto id : c) l += " " + ref(id);
+  const auto s = one(d, l + " enter");
+  const TopoDS_Shape x = shape(d, s);
+  REQUIRE(count(x, TopAbs_FACE) == 1);
+  CHECK(valid(x));
+  for (auto id : c) CHECK(offCurve(shape(d, id), x) < off);
+  const auto b = srfOf(x);
+  CHECK(int(b->IsUClosed()) + int(b->IsVClosed()) == std::max(1, ways));
+  CHECK(b->NbUPoles() * b->NbVPoles() < 2600);
+  if (ways == 0) return;
+  // Across the seam: the same tangent plane and curvature on both sides.
+  double u0, u1, v0, v1;
+  b->Bounds(u0, u1, v0, v1);
+  for (int dir = 0; dir < 2; ++dir) {
+    if (!(dir == 0 ? b->IsUClosed() : b->IsVClosed())) continue;
+    for (int i = 1; i < 10; ++i) {
+      gp_Pnt p, q;
+      gp_Vec a1, a2, a11, a22, a12, b1, b2, b11, b22, b12;
+      const double u = u0 + (u1 - u0) * i / 10, v = v0 + (v1 - v0) * i / 10;
+      b->D2(dir == 0 ? u0 : u, dir == 0 ? v : v0, p, a1, a2, a11, a22, a12);
+      b->D2(dir == 0 ? u1 : u, dir == 0 ? v : v1, q, b1, b2, b11, b22, b12);
+      CHECK(p.Distance(q) < 1e-9);
+      CHECK((a1 - b1).Magnitude() + (a2 - b2).Magnitude() < 1e-6 * (a1.Magnitude() + a2.Magnitude()));
+      CHECK((a11 - b11).Magnitude() + (a22 - b22).Magnitude() < 1e-5 * (a11.Magnitude() + a22.Magnitude()));
+    }
+  }
+}
+
+TEST_CASE("RemoveMicroEdges takes a sliver of a face out of a solid and leaves it closed") {
+  Document d;
+  const auto b = one(d, "Box 0,0,0 100,60,0 40");
+  const auto l1 = one(d, "Line 40,0,40 40,60,40"), l2 = one(d, "Line 40.003,0,40 40.003,60,40");
+  auto top = [&](double x) {
+    TopTools_IndexedMapOfShape m;
+    TopExp::MapShapes(shape(d, b), TopAbs_FACE, m);
+    for (int i = 1; i <= m.Extent(); ++i)
+      if (geom::distance(m(i), geom::point({x, 30, 40}).shape) < 1e-9) return ref(b) + ".f" + std::to_string(i);
+    return std::string();
+  };
+  run(d, "SplitFace " + top(70) + " " + ref(l1) + " enter");
+  run(d, "SplitFace " + top(70) + " " + ref(l2) + " enter");
+  REQUIRE(count(shape(d, b), TopAbs_FACE) == 8);
+  std::string said;
+  run(d, "RemoveMicroEdges " + ref(b) + " enter 0.001", &said);
+  CHECK(said.find("Nothing that small") != std::string::npos);
+  run(d, "RemoveMicroEdges " + ref(b) + " enter 0.005", &said);
+  const TopoDS_Shape s = shape(d, b);
+  CHECK(count(s, TopAbs_FACE) == 7);
+  CHECK(valid(s));
+  CHECK(d.get(b)->kind() == GeomKind::Solid);
+  CHECK(nurbs::countEdges(s).naked == 0);
+  CHECK(geom::volume(s) == doctest::Approx(240000).epsilon(1e-4));
+}

@@ -82,11 +82,10 @@ these are also in the *View* menu, which can hide the tool palette and the
 side panel too.
 
 **Clipping planes**: `ClippingPlane` draws a rectangle on the construction
-plane that hides everything on the side you drew it from, in every view, so
-you can see inside a model. Move or rotate it like any curve; `Flip` turns it
-round; `DisableClippingPlane` and `EnableClippingPlane` switch it off and on
-(hiding it switches it off too); `ClippingSections` draws the curves where it
-cuts the objects. Up to four clipping planes cut at once.
+plane that hides everything on the side you drew it from, so you can see
+inside a model. Move or rotate it like any curve; `Flip` turns it round;
+`ClippingSections` draws the curves where it cuts the objects. Up to eight
+cut a view at once. See *Clipping planes* below for views, objects and depth.
 
 ## Mouse
 
@@ -186,18 +185,27 @@ Commands here change the control points and knots themselves; trims and holes st
 - **Points:** `PointsOn` (F10) shows control points, `EditPtOn` shows points on the curve itself. Click to pick, Shift adds, drag or use the gumball. `SelU`, `SelV` and `SelUV` pick whole rows, `NextU` and its relatives step along them. With points picked, `Weight`, `MoveUVN` and Delete work on them; on a surface, whole rows can be deleted.
 - **Structure:** `InsertKnot`, `RemoveKnot`, `ChangeDegree` and `SrfSeam` or `CrvSeam` keep the shape (removing knots may change it a little). `InsertControlPoint` leaves the other points in place, so the shape changes a little. `MakePeriodic` makes closed shapes smooth all the way round.
 - **Meeting smoothly:** `Match` and `GCon` for curves, `MatchSrf`, `BlendSrf` and `EdgeContinuity` for surfaces. The report gives gap, angle and curvature difference; G0 is position, G1 tangency, G2 curvature.
+- **Shaping a blend:** after the two edges `BlendSrf` shows its shape curves with handles. Click a handle, then its new place; Enter makes the surface. `Symmetric` moves the other side too, `Turning` lets a handle swing sideways, and `Click to` adds or removes shape curves. `SameHeight` and `PlanarSections` work as in Rhino. The blend stays smooth at both edges whatever you do. With Record History on it follows when its inputs change.
+- **Edges in several pieces:** `ChainEdges=Yes` in `MatchSrf` and `BlendSrf` takes every edge that carries on smoothly from the one you pick, also on other surfaces.
+- **Matching both ways:** `Average=Yes` in `MatchSrf` changes both surfaces so they meet halfway. `ClosestPoints=Yes` fits a short edge onto part of a long one. `Isocurves` sets which way the isocurves cross the edge.
+- **From curves:** `Sweep2` keeps the rails exactly and uses the sections' own control points. `NetworkSrf` takes closed curves too, in one direction or both.
+- **Mending:** `RemoveMicroEdges` takes out slivers and tiny edges that make `Check` say an object is not valid.
 - **Joining:** `Join` joins edges within twice the tolerance and never moves the surfaces. `JoinEdge` closes wider gaps, `UnjoinEdge` opens a joined edge, `NonmanifoldMerge` lets more than two surfaces share one. `ShowEdges` marks naked edges in magenta and non-manifold ones in orange.
 
 ## Drafting
 
-`Trim` (cutting objects, then click the parts to remove), `Split` and `Extend`
-edit curves. `Dim` makes a horizontal or vertical dimension depending on where
-you put the line; `DimAligned`, `DimRadius`, `DimDiameter` and `DimAngle` do
-the rest, `Text` and `Leader` add notes, and `SetText` changes the words (`<>`
-stands for the measurement, so `<> TYP` shows `R25 TYP`). Dimensions follow
-Move, Rotate and Mirror and re-measure when scaled. `Hatch` fills closed
-curves (outer boundary plus holes) with Lines, Cross, Grid, Dense, Horizontal,
-Vertical or Solid at a scale and angle.
+The **Drafting** toolbar holds these tools; the Dimension menu and the Text, Dimension and Hatch buttons on the left hold the same ones. Every tool previews what it will make at the mouse, and tools with many options show them in a small window as well as at the command line. The same tools work in the model and on layout pages.
+
+- **Trimming:** `Trim` (cutting objects, then click the parts to remove), `Split` and `Extend` edit curves.
+- **Dimensions:** `Dim` makes a level or upright dimension depending on where you put the line. `DimAligned`, `DimRotated`, `DimAngle`, `DimRadius`, `DimDiameter`, `DimOrdinate` and `Centermark` do the rest. `Continue` and `Baseline` make a run of dimensions, and `Object` measures a line, an edge or one side of a polyline. `DimArea`, `DimCurveLength`, `DimVolume` and `DimCreaseAngle` write the figure of an object and rewrite it when the object changes.
+- **Words:** `Text`, `Leader`, `Dot`, `Table` (a bar between the cells, a new line for each row) and `TextObject` (letters as curves, surfaces or solids). Double-click a text or a dimension to change its words. In a dimension `<>` stands for the measurement, so `<> TYP` shows `R25 TYP`. `FindText` finds and replaces words in the whole model.
+- **Styles:** `AnnotationStyles` opens the list of styles: font, height, arrows, units, feet and inches, second units, tolerances and the scale of the model. **New** starts from a ready style, such as *Feet and inches 1:50*. Changing a style changes everything made with it. The Properties panel can give one dimension or text its own settings, shown with an x that takes them back; `MatchAnnotation` copies them and `DimRemoveOverrides` clears them.
+- **Moving the text:** `DimMoveText`, or drag its points with F10; `DimRecenterText` puts it back. Dimensions follow Move, Rotate and Mirror and measure again when scaled.
+- **Hatches:** `Hatch` fills closed curves, or the area you click inside. Choose the pattern, scale, rotation and background colour. `HatchBase` moves where the pattern starts, `HatchBoundary` gives the outline back, and the Properties panel changes the rest.
+- **Marks:** `RevCloud` draws a revision cloud through points you click, or along a curve. `Arrowhead` puts arrows on the ends of curves.
+- **Views as drawings:** `Make2D` turns objects into lines for the current view, the CPlane, or four views in first or third angle projection. Visible, hidden, tangent and cut lines go to layers of their own, and dimensions can come along.
+- **On a page:** snap a dimension to the model through a detail and it reads the model's real length.
+- **Rhino files:** dimensions, texts, leaders, dots, centre marks, hatches and styles are written to .3dm as Rhino's own kinds, so they can be edited there, and are read back. Tables and areas go out as text and lines. Gradient hatches come in as solid.
 
 ## Draft 2D
 
@@ -279,13 +287,43 @@ title block fields once for all sheets. *Show sheet* previews it on screen and
 *Export PDF* writes every sheet as a vector PDF. From the command line:
 `Sheet A3 Standard First`, `TitleBlock Title "Base cabinet"`, `ExportPDF cabinet.pdf`.
 
+## Materials
+
+Tick *Rendered* above the views to see materials, light and shadows. The *Materials* tab on the right shows the ones
+in this file; *Library* opens about 70 ready ones (woods, metals, stone, brick, tiles, glass, paint, fabric, laminate).
+
+- **Give a material:** drag it onto an object, or select objects and double-click it. *To layer* gives it to a layer: everything
+  on it that has no material of its own shows it. `MaterialByLayer` takes an object's own away. Hold Ctrl+Shift and pick single faces first to give them another one.
+- **Change it:** click it and use the editor below: colour, gloss, metallic, reflectivity, transparency, lacquer, sheen, glow.
+  Click a number to type it, drag to slide it. A drag is one step for Undo.
+- **Textures:** for colour, bump, roughness, metallic, opacity and glow, each a pattern (wood, brick, tiles, marble, stone,
+  concrete, fabric and more) or a picture of your own. The picture is kept inside the file.
+- **Laid at real size:** *Size* is the width of one repeat in millimetres. Wood runs along the length of a part, shows its end
+  grain, and turns with the part. *GrainDirection* or *Turn the grain* sets it another way.
+- Typed: `AssignMaterial`, `AssignTexture`, `NewMaterial`, `SetMaterial`, `SetMaterialTexture`, `SelMaterialName`,
+  `RenderMergeIdenticalMaterials`, `ExportMaterial` and `ImportMaterial` (one material as an `.akm` file).
+
+## Texture mapping
+
+*Properties > Texture mapping* says how textures lie on the selected objects: *Planar*, *Box*, *Cylindrical*, *Spherical*,
+*Surface*, *Unwrapped*, from another surface, or the same as another object. Each has a size, a place, a repeat, an offset and
+a rotation, and an object can have several, one to a channel. A texture uses the channel written in its settings.
+
+- *Handles* (`MappingWidget`) shows the mapping in the views: arrows move it, arcs turn it, squares size it.
+- `Unwrap` lays the faces flat, cut along edges you pick or by itself. `UVEditor` then moves, turns, sizes and packs the
+  pieces over the picture, and saves their outline as a picture to paint on.
+- The mapping goes with the object when it is moved, turned, scaled or mirrored.
+
 ## Files
 
 *File > Open or import* reads `.akr`, `.3dm`, `.step`/`.stp` and
 `.iges`/`.igs` (you can also drop files on the window). *Save* writes `.akr`,
-which keeps everything, including the node graph. *Export* writes `.3dm`,
+which keeps everything, including the node graph, materials and the pictures they use. *Export* writes `.3dm`,
 STEP, IGES, STL, DXF and SVG — all objects or only the selection — and PDF
 (the drawing sheets, or the Top view when there are none).
+
+Materials, their pictures and the texture mapping also go through `.3dm`. Patterns are written as pictures, so other
+programs show them too.
 
 ## Nodes
 
@@ -329,5 +367,15 @@ being worked in. `PrintDisplay` shows print colours and widths on screen.
 - `HideInDetail`, `HideLayersInDetail` and the Layers window's detail columns hide things in one detail only.
 - `ChangeSpace` moves objects between the page and the model and keeps them where they appear.
 - Dimensions drawn on a page over a detail read the model's lengths.
-- **Ctrl+P** prints to PDF at true size: a 1000 mm part in a 1:10 detail measures 100 mm on paper, and a 0.5 mm line is 0.5 mm wide.
+- **Ctrl+P** prints layouts, or a model view: choose the paper, what prints (the view, its extents or a window you drag), the scale and
+  the place on the paper. On Windows it goes to a PDF or a printer. Everything prints at true size: a 1000 mm part in a 1:10 detail measures 100 mm on paper, and a 0.5 mm line is 0.5 mm wide.
   In the PDF viewer, print at "Actual size".
+
+## Clipping planes
+
+- `ClippingPlane` cuts the view it is drawn in, as in Rhino. Its options make it upright (`Shape=Vertical`: two ends and a height),
+  from its middle or by three points, give it a depth, or make it cut every view.
+- Select one and look in Properties: **Custom depth** leaves only a slice behind the plane (0 shows the cut alone), **Objects clipped**
+  limits it to chosen objects and layers or leaves them whole, and **Views clipped** has every view and every detail.
+- `EnableClippingPlane` and `DisableClippingPlane` work on the view being worked in; `AllViews=Yes` does them all.
+  `SelClippingPlaneInViewport` selects the planes that cut a view, and `ClearClippingSections` takes them off it.

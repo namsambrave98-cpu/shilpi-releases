@@ -38,6 +38,9 @@ add_library(akriti_core
   src/nurbs_core.cpp
   src/nurbs_edit.cpp
   src/nurbs_match.cpp
+  src/nurbs_target.cpp
+  src/nurbs_blend.cpp
+  src/nurbs_sweep.cpp
   src/nurbs_network.cpp
   src/nurbs_join.cpp
   src/nurbs_commands.cpp
@@ -49,6 +52,13 @@ add_library(akriti_core
   src/clipping_commands.cpp
   src/history.cpp
   src/materials.cpp
+  src/material_library.cpp
+  src/material_commands.cpp
+  src/procedural.cpp
+  src/texture_json.cpp
+  src/mapping.cpp
+  src/mapping_commands.cpp
+  src/unwrap.cpp
   src/tessellate.cpp
   src/commands.cpp
   src/cursor.cpp
@@ -60,6 +70,7 @@ add_library(akriti_core
   src/on_convert_out.cpp
   src/io_3dm_plot.cpp
   src/io_3dm_notes.cpp
+  src/io_3dm_render.cpp
   src/version.cpp
   src/graph.cpp
   src/builtin_nodes.cpp
@@ -125,7 +136,7 @@ set_target_properties(akriti_core PROPERTIES WINDOWS_EXPORT_ALL_SYMBOLS ON)
 # 7.x still needs; Akriti keeps using them so it builds against both.
 if(NOT MSVC)
   target_compile_options(akriti_core PRIVATE -Wno-deprecated-declarations)
-  set_source_files_properties(src/io_3dm.cpp src/io_3dm_plot.cpp src/io_3dm_notes.cpp src/on_convert_in.cpp src/on_convert_out.cpp PROPERTIES COMPILE_OPTIONS "-Wno-unknown-pragmas")
+  set_source_files_properties(src/io_3dm.cpp src/io_3dm_plot.cpp src/io_3dm_notes.cpp src/io_3dm_render.cpp src/on_convert_in.cpp src/on_convert_out.cpp PROPERTIES COMPILE_OPTIONS "-Wno-unknown-pragmas")
 else()
   target_compile_options(akriti_core PRIVATE /wd4996)
 endif()

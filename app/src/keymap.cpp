@@ -3,6 +3,7 @@
 // file). Commands that belong to the window rather than the model (New, Zoom, Paste ...)
 // are listed here with the options they offer on the command line.
 #include "app.hpp"
+#include "materials_panel.hpp"
 #include "layers_panel.hpp"
 #include "layout_view.hpp"
 
@@ -154,6 +155,12 @@ const std::vector<AppCommand>& App::appCommands() {
   const V views{"Top", "Front", "Right", "Perspective", "Bottom", "Back", "Left"};
   const V sides{"Left", "Right", "Up", "Down"};
   static const std::vector<AppCommand> list = {
+      {"Materials", "Materials panel: make, edit and assign materials", "", {}, ""},
+      {"MaterialLibrary", "Akriti's own materials", "", {}, ""},
+      {"MappingWidget", "Handles to move, turn and size the texture mapping of the selection", "", {}, ""},
+      {"MappingWidgetOff", "Hide the texture mapping handles", "", {}, ""},
+      {"UVEditor", "Move, turn and size the pieces of unwrapped textures", "", {}, ""},
+      {"Libraries", "The library of ready materials", "", {"MaterialLibrary"}, ""},
       {"AnnotationStyles", "How dimensions and text look: fonts, arrows, units", "", {}, ""},
       {"Layout", "Make a new layout page", "", {}, ""},
       {"Layouts", "The Layouts panel", "", {}, ""},
@@ -306,7 +313,7 @@ bool App::windowCommand(const std::string& line, bool ask) {
       focusInput_ = true;
       return true;
     }
-  return notesCommand(line) || layoutCommand(line) || pointsCommand(line) || displayModeCommand(line) || viewCommand(line);
+  return notesCommand(line) || materialsUi_->command(line) || layoutCommand(line) || pointsCommand(line) || displayModeCommand(line) || viewCommand(line);
 }
 
 // The answer to a window command's options ("Zoom", then "Extents").

@@ -434,13 +434,19 @@ CommandSession::Status CommandSession::start(const std::string& line) {
     }
     if ((int)sel.size() >= first->minCount) store(sel);
   }
-  for (std::size_t i = 1; i < args.size() && status_ == Status::Collecting; ++i) feedToken(args[i]);
+  feedTokens(args, 1);
   if (status_ == Status::Collecting) return advance();
   return status_;
 }
 
+// Pass over inputs that the answers so far make pointless (InputSpec::when).
+void CommandSession::skipUnasked() {
+  while (def_ && index_ < def_->inputs.size() && def_->inputs[index_].when && !def_->inputs[index_].when(values_)) ++index_;
+}
+
 CommandSession::Status CommandSession::advance() {
   if (status_ != Status::Collecting) return status_;
+  skipUnasked();
   if (!currentInput()) return execute();
   return status_;
 }
@@ -655,14 +661,26 @@ CommandSession::Status CommandSession::feedText(const std::string& text) {
     return advance();
   }
   if (toks.empty()) return enter();
-  for (auto& t : toks) {
-    if (status_ != Status::Collecting) break;
-    feedToken(t);
-  }
+  feedTokens(toks, 0);
   return advance();
 }
 
+void CommandSession::feedTokens(const std::vector<std::string>& toks, std::size_t first) {
+  for (std::size_t i = first; i < toks.size() && status_ == Status::Collecting; ++i) {
+    skipUnasked();
+    // The last answer may be several words: AssignMaterial #1 enter White marble.
+    if (index_ + 1 == def_->inputs.size() && def_->inputs[index_].kind == InputKind::Text && lower(toks[i]) != "enter") {
+      std::string rest = toks[i];
+      while (++i < toks.size()) rest += " " + toks[i];
+      feedToken(rest);
+      return;
+    }
+    feedToken(toks[i]);
+  }
+}
+
 CommandSession::Status CommandSession::feedToken(const std::string& tok) {
+  if (status_ == Status::Collecting) skipUnasked();
   auto* in = currentInput();
   if (!in) return status_;
   std::string lt = lower(tok);

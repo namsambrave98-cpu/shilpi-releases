@@ -70,6 +70,8 @@ Handle(Geom_BSplineSurface) toSurface(const Net& n);
 // ---- shapes
 // The one edge of a curve object as a B-spline in the direction the curve runs (a copy).
 Handle(Geom_BSplineCurve) curveNurbs(const TopoDS_Shape& s);
+// The same for an object of several edges end to end; joints become full knots.
+Handle(Geom_BSplineCurve) wholeCurve(const TopoDS_Shape& s);
 // The one face of a surface object with a B-spline surface, in place (no location), and a copy of
 // that surface. Trims are carried over; analytic surfaces are converted.
 TopoDS_Face faceNurbs(const TopoDS_Shape& s, Handle(Geom_BSplineSurface)& surface);
@@ -78,6 +80,8 @@ bool untrimmed(const TopoDS_Face& f);  // the trims are just the sides of the su
 // The face with another surface of the same parameter range under its trims. With `sameShape` the
 // surface only has another structure and the edges stay as they are; otherwise the edges follow.
 TopoDS_Face withSurface(const TopoDS_Face& f, const Handle(Geom_BSplineSurface)& s, bool sameShape);
+// A net as a surface object: one face, or several joined ones where it has creases.
+TopoDS_Shape creasedSurface(const Net& n, double tol);
 TopoDS_Shape curveShape(const Handle(Geom_BSplineCurve)& c);
 
 // Parameter of the point of a curve nearest p; finds it on kinked and closed curves too.

@@ -30,6 +30,10 @@ enum class GeomKind { Empty, Point, Curve, Surface, PolySurface, Solid, Mesh };
 const char* geomKindName(GeomKind k);
 GeomKind classify(const TopoDS_Shape& shape);
 
+struct RenderMaterial;                // materials.hpp
+struct ObjectMapping;                 // mapping.hpp
+using MaterialPtr = std::shared_ptr<const RenderMaterial>;
+
 // `visible` and `locked` are the layer's own switches. A sublayer is seen only while
 // every layer above it is on too, and it keeps its own switch meanwhile
 // (Document::layerVisible, layerLocked).
@@ -103,6 +107,18 @@ struct DetailView {
   std::optional<std::set<ObjectId>> clipping;  // clipping planes that cut this detail; empty = those that are on
   bool isParallel() const { return parallel || kind != "Perspective"; }
   bool operator==(const DetailView&) const = default;
+};
+
+// What a clipping plane cuts, beside the plane itself.
+struct ClipOptions {
+  bool deep = false;                  // only `depth` mm behind the plane stays; 0 leaves the cut alone
+  double depth = 0;
+  enum class Cuts { All, Include, Exclude } cuts = Cuts::All;  // everything, only what is listed, all but that
+  std::set<ObjectId> objects;
+  std::set<LayerId> layers;
+  std::optional<std::set<int>> panes; // the model views it cuts; empty = every view, details too
+  enum class Label { None, Dot, Text } label = Label::None;
+  bool operator==(const ClipOptions&) const = default;
 };
 
 // Draft persona data: how the object prints on a sheet.
@@ -226,6 +242,9 @@ struct Object {
   LayerId layer = 0;
   std::optional<Color> color;         // empty = by layer
   std::map<std::string, std::string> userText;
+  std::string material;               // render material (id), empty = by layer
+  std::map<std::string, std::string> faceMaterials;  // face name -> material, for faces that differ
+  std::shared_ptr<const ObjectMapping> mapping;      // texture frame and mapping channels; follows the shape
   std::vector<std::string> groups;    // group names, innermost first; picking one member picks the outermost group
   std::uint8_t hidden = 0;            // 0 shown, 1 hidden (Hide), 2 hidden by Isolate
   std::uint8_t locked = 0;            // 0 free, 1 locked (Lock), 2 locked by IsolateLock: seen and snapped to, not picked
@@ -237,6 +256,7 @@ struct Object {
   PlotAttributes plot;                // linetype, print colour and width, section style
   LayoutId space = 0;                 // 0 = in the model, else on this layout's page
   std::optional<DetailView> detail;   // a detail on a layout
+  std::optional<ClipOptions> clip;    // a clipping plane's settings; empty = cuts everything everywhere
   std::uint64_t revision = 0;         // set by the document; changes whenever the object changes
 
   GeomKind kind() const { return classify(shape); }
@@ -253,6 +273,8 @@ class Document {
     LengthUnit units = LengthUnit::Millimetre;
     double absoluteTolerance = 0.001;  // mm, used for joins, snaps and exports
     std::map<std::string, std::string> notes;  // document-level user text
+    std::vector<MaterialPtr> materials;        // render materials, in panel order
+    std::map<std::string, std::shared_ptr<const std::string>> pictures;  // texture image files kept in the document
     std::vector<Layout> layouts;       // in page order
     std::vector<Linetype> linetypes;   // the document's own, beside the standard ones
     std::vector<HatchPattern> hatches; // likewise
@@ -318,6 +340,8 @@ class Document {
   void setUnits(LengthUnit u);
   void setNote(const std::string& key, const std::string& value);
   void removeNote(const std::string& key);
+  // Change the material table and pictures directly, as one undo step (see materials.hpp).
+  void editMaterials(const std::string& label, const std::function<void(State&)>& f);
   // Change layers, layouts, linetypes and settings directly, as one undo step.
   void editState(const std::string& label, const std::function<void(State&)>& f);
 

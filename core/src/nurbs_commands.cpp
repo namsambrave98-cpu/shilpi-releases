@@ -24,6 +24,7 @@
 #include <TopExp.hxx>
 #include <TopExp_Explorer.hxx>
 #include <TopTools_IndexedDataMapOfShapeListOfShape.hxx>
+#include <TopTools_IndexedMapOfShape.hxx>
 #include <TopoDS.hxx>
 #include <TopoDS_Edge.hxx>
 #include <TopoDS_Face.hxx>
@@ -136,7 +137,7 @@ void registerNurbsCommands(CommandRegistry& r) {
                                  ", largest tolerance " + g6(maxTolerance(o->shape)) + " mm";
               if (o->kind() == GeomKind::Surface || o->kind() == GeomKind::PolySurface || o->kind() == GeomKind::Solid)
                 line += ", " + edgeCounts(o->shape);
-              if (!ok) line += ". ExtractBadSrf pulls out the bad faces.";
+              if (!ok) line += ". RemoveMicroEdges mends slivers and tiny edges; ExtractBadSrf pulls out the bad faces.";
               c.print(line);
             }
           },
@@ -162,6 +163,27 @@ void registerNurbsCommands(CommandRegistry& r) {
             c.resultMessage = n ? "Selected " + std::to_string(n) + " object" + (n == 1 ? "" : "s") : "No non-manifold edges";
           },
           false});
+  add(r, {"RemoveMicroEdges", {}, "Take edges and slivers of faces out that are too small to matter, and close up behind them", "Surfaces", Persona::All,
+          {objs("Surfaces or polysurfaces", hasFaces), num("Smaller than, in mm", "0.005")},
+          [](CommandContext& c) {
+            if (!(c.number(1) > 0)) throw GeometryError("the size must be more than zero");
+            int faces = 0, edges = 0, changed = 0;
+            for (auto ref : c.objects(0)) {
+              Object o = *c.doc().get(refObject(ref));
+              int f = 0, e = 0;
+              const TopoDS_Shape s = nurbs::removeMicro(o.shape, c.number(1), f, e);
+              if (f + e == 0) continue;
+              o.shape = s;
+              TopTools_IndexedMapOfShape m;
+              TopExp::MapShapes(s, TopAbs_FACE, m);
+              if (int(o.names.faces.size()) != m.Extent()) o.names = nameFresh(s, nextTag("micro"));
+              c.doc().replace(o.id, o);
+              c.created.push_back(o.id);
+              faces += f, edges += e, ++changed;
+            }
+            c.resultMessage = changed ? "Took out " + std::to_string(faces) + " sliver" + (faces == 1 ? "" : "s") + " and " + std::to_string(edges) + " edge" + (edges == 1 ? "" : "s")
+                                      : "Nothing that small was found";
+          }});
   add(r, {"ExtractBadSrf", {}, "Pull the faces that fail the check out of polysurfaces, as separate surfaces",
           "Analyze", Persona::Model, {objs("Polysurfaces", hasFaces)},
           [](CommandContext& c) {

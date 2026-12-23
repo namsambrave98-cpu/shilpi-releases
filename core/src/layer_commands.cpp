@@ -96,9 +96,9 @@ void registerLayerCommands(CommandRegistry& r) {
               edit([&](Layer& l) { l.printWidth = w; });
             } else if (what == "Material") {
               wantValue();
-              auto* m = findMaterial(value);
-              if (!m && value != "None") throw GeometryError("there is no material called " + value);
-              edit([&](Layer& l) { l.material = m ? m->name : ""; });
+              std::string m = value == "None" ? "" : ensureMaterial(d, value);
+              if (m.empty() && value != "None") throw GeometryError("there is no material called " + value);
+              edit([&](Layer& l) { l.material = m; });
             } else if (what == "Rename") wantValue(), layers::rename(d, id, value);
             else if (what == "Duplicate") layers::duplicate(d, {id}, false);
             else if (what == "MoveUnder") {
@@ -250,14 +250,6 @@ void registerLayerCommands(CommandRegistry& r) {
           [](CommandContext& c) {
             bool plane = c.text(1) == "ByClippingPlane";
             editPlot(c, c.objects(0), [&](PlotAttributes& p) { p.section.reset(), p.sectionByPlane = plane; });
-          }});
-  add(r, {"RenderAssignMaterialToLayer", {}, "Give a layer a render material", "Render", Persona::Model,
-          {text("Layer"), text("Material (None takes it off)")},
-          [](CommandContext& c) {
-            LayerId id = need(c.doc(), c.text(0));
-            auto* m = findMaterial(c.text(1));
-            if (!m && c.text(1) != "None") throw GeometryError("there is no material called " + c.text(1));
-            layers::edit(c.doc(), "Layer material", {id}, [&](Layer& l) { l.material = m ? m->name : ""; });
           }});
 }
 

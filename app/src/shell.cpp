@@ -9,6 +9,7 @@
 #include "ai_screen.hpp"
 #include "icons3d.hpp"
 #include "layers_panel.hpp"
+#include "materials_panel.hpp"
 #include "layout_view.hpp"
 
 #include <akriti/geometry.hpp>
@@ -101,8 +102,11 @@ const std::vector<ToolTab>& modelTabs() {
         {"MoveFace"}, {"SplitByPlane"}, {"|"}, {"RoundHole"}, {"MakeHole"}, {"PlaceHole"}, {"RevolvedHole"}, {"MoveHole"},
         {"CopyHole"}, {"RotateHole"}, {"MirrorHole"}, {"ArrayHole"}, {"ArrayHolePolar"}, {"UntrimHoles"}}},
       {"Render Tools",
-       {{"SetDisplayMode Rendered", "SetDisplayMode Shaded"}, {"|"}, {"AssignMaterial"}, {"AssignTexture"}, {"Materials"},
-        {"|"}, {"ViewCaptureToFile"}}},
+       {{"SetDisplayMode Rendered", "SetDisplayMode Shaded"}, {"|"}, {"Materials", "Libraries"}, {"AssignMaterial", "MaterialByLayer"},
+        {"AssignMaterialToFaces", "RemoveFaceMaterials"}, {"AssignMaterialToLayer"}, {"AssignTexture"}, {"SelMaterialName", "SelRenderColor"},
+        {"|"}, {"ApplyPlanarMapping"}, {"ApplyBoxMapping"}, {"ApplyCylindricalMapping"}, {"ApplySphericalMapping"},
+        {"ApplySurfaceMapping", "ApplyCustomMapping"}, {"Unwrap", "PackTextures"}, {"UVEditor"}, {"MappingWidget", "MappingWidgetOff"},
+        {"GrainDirection", "ApplyOcsMapping"}, {"MatchMapping"}, {"RemoveMappingChannel"}, {"|"}, {"ViewCaptureToFile"}}},
       {"Drafting",
        {{"Dim"}, {"DimAligned"}, {"DimRotated"}, {"DimAngle"}, {"DimRadius"}, {"DimDiameter"}, {"DimOrdinate"}, {"Centermark"},
         {"DimCurveLength"}, {"DimArea"}, {"DimVolume"}, {"DimCreaseAngle"}, {"|"}, {"Text", "SetText"}, {"Leader"}, {"Table"},
@@ -326,7 +330,7 @@ void App::menuBar() {
     list({"Select objects>", "All objects=SelAll", "None=SelNone", "Invert", "Previous selection=SelPrev",
           "Last created=SelLast", "-", "Points=SelPt", "Curves=SelCrv", "Open curves=SelOpenCrv", "Closed curves=SelClosedCrv",
           "Surfaces=SelSrf", "Polysurfaces=SelPolysrf", "Text=SelText", "Dimensions=SelDim", "Duplicates=SelDup", "-",
-          "By layer=SelLayer", "By colour=SelColor", "By name=SelName", "By group=SelGroup", "Chain of curves=SelChain",
+          "By layer=SelLayer", "By colour=SelColor", "By material=SelMaterialName", "By name=SelName", "By group=SelGroup", "Chain of curves=SelChain",
           "Boundary=SelBoundary", "<", "Control points>", "Control points on=PointsOn", "Edit points on=EditPtOn", "Control points off=PointsOff", "-",
           "InsertKnot", "RemoveKnot", "RemoveMultiKnot", "InsertKink", "InsertControlPoint",
           "RemoveControlPoint", "InsertEditPoint", "Edit weight=Weight", "MoveUVN", "Move seam=CrvSeam", "Move surface seam=SrfSeam", "<", "Visibility>", "Hide",
@@ -475,14 +479,27 @@ void App::menuBar() {
     ImGui::EndMenu();
   }
   if (ImGui::BeginMenu("Render")) {
-    list({"Rendered view=SetDisplayMode Rendered", "Shaded view=SetDisplayMode Shaded", "-", "Assign material=AssignMaterial",
-          "Assign texture=AssignTexture", "Material list=Materials", "-", "Capture to file=ViewCaptureToFile"});
+    list({"Rendered view=SetDisplayMode Rendered", "Shaded view=SetDisplayMode Shaded", "-", "Materials panel=Materials", "Material library=Libraries",
+          "Assign material>", "To objects=AssignMaterial", "To faces=AssignMaterialToFaces", "To a layer=AssignMaterialToLayer",
+          "To the layers of objects=RenderAssignMaterialToLayersOfObjects", "-", "Objects go by layer=MaterialByLayer",
+          "Faces go by object=RemoveFaceMaterials", "<", "Assign texture=AssignTexture", "Material tools>",
+          "Merge identical=RenderMergeIdenticalMaterials", "Match display colour=SynchronizeRenderColors",
+          "List pictures=RenderReportImageFiles", "List missing pictures=RenderReportMissingImageFiles",
+          "Read pictures again=RefreshAllTextures", "-", "Save a material=ExportMaterial", "Open a material=ImportMaterial", "<", "-",
+          "Texture mapping>", "Planar=ApplyPlanarMapping", "Box=ApplyBoxMapping", "Cylindrical=ApplyCylindricalMapping",
+          "Spherical=ApplySphericalMapping", "Surface=ApplySurfaceMapping", "Custom=ApplyCustomMapping", "-", "Unwrap",
+          "UV editor=UVEditor", "Pack faces=PackTextures", "Unpack faces=UnpackTextures", "-", "Show handles=MappingWidget",
+          "Hide handles=MappingWidgetOff", "Edit by numbers=EditMapping", "Match=MatchMapping", "Remove=RemoveMappingChannel", "-",
+          "Turn the grain=GrainDirection", "Set part axes=ApplyOcsMapping", "<", "-", "Capture to file=ViewCaptureToFile"});
     ImGui::EndMenu();
   }
   if (ImGui::BeginMenu("Panels")) {
     const char* names[] = {"Properties", "Layers", "Display", "Views", "Sheets", "Python", "AI"};
     for (int i = 0; i < 7; ++i)
       if (ImGui::MenuItem(names[i])) rightBar_ = true, showSideTab_ = i;
+    menuCommand("Materials", "Materials");
+    menuCommand("Material library", "Libraries");
+    menuCommand("UV editor", "UVEditor");
     ImGui::Separator();
     if (ImGui::MenuItem("Tools on the left", nullptr, &leftBar_)) savePrefs();
     if (ImGui::MenuItem("Panels on the right", nullptr, &rightBar_)) savePrefs();
@@ -816,7 +833,8 @@ void App::sidePanel(const ImVec2& pos, const ImVec2& size) {
   ImGui::SetNextWindowSize(size);
   ImGui::Begin("##side", nullptr,
                ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoMove |
-                   ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBringToFrontOnFocus);
+                   ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoScrollbar |
+                   ImGuiWindowFlags_NoScrollWithMouse);
   // Drag the left border to change the width.
   const float pad = ImGui::GetStyle().WindowPadding.y;
   ImGui::SetCursorScreenPos({pos.x, pos.y + pad});
@@ -830,39 +848,26 @@ void App::sidePanel(const ImVec2& pos, const ImVec2& size) {
     int me = at++;
     return ImGui::BeginTabItem(name, nullptr, showSideTab_ == me ? ImGuiTabItemFlags_SetSelected : 0);
   };
+  // The tabs stay; what is under them scrolls.
+  auto body = [](auto&& panel) {
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, IM_COL32(0, 0, 0, 0));
+    ImGui::BeginChild("body");
+    ImGui::PopStyleColor();
+    panel();
+    ImGui::EndChild();
+    ImGui::EndTabItem();
+  };
   if (ImGui::BeginTabBar("side", ImGuiTabBarFlags_FittingPolicyScroll)) {
-    if (tab("Properties")) {
-      propertiesPanel();
-      ImGui::EndTabItem();
-    }
-    if (tab("Layers")) {
-      layersPanel();
-      ImGui::EndTabItem();
-    }
-    if (tab("Display")) {
-      displayPanel();
-      ImGui::EndTabItem();
-    }
-    if (tab("Views")) {
-      viewsPanel();
-      ImGui::EndTabItem();
-    }
-    if (tab("Sheets")) {
-      sheetsPanel();
-      ImGui::EndTabItem();
-    }
-    if (tab("Python")) {
-      pythonPanel();
-      ImGui::EndTabItem();
-    }
-    if (tab("AI")) {
-      ai_->tab();
-      ImGui::EndTabItem();
-    }
-    if (persona_ == Persona::Bim && tab("Schedule")) {
-      schedulePanel();
-      ImGui::EndTabItem();
-    }
+    if (tab("Properties")) body([&] { propertiesPanel(); });
+    if (tab("Layers")) body([&] { layersPanel(); });
+    if (ImGui::BeginTabItem("Materials", nullptr, showSideTab_ == kMaterialsTab ? ImGuiTabItemFlags_SetSelected : 0))
+      body([&] { materialsUi_->draw(); });
+    if (tab("Display")) body([&] { displayPanel(); });
+    if (tab("Views")) body([&] { viewsPanel(); });
+    if (tab("Sheets")) body([&] { sheetsPanel(); });
+    if (tab("Python")) body([&] { pythonPanel(); });
+    if (tab("AI")) body([&] { ai_->tab(); });
+    if (persona_ == Persona::Bim && tab("Schedule")) body([&] { schedulePanel(); });
     showSideTab_ = -1;
     ImGui::EndTabBar();
   }

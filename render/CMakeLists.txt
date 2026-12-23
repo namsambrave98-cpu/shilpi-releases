@@ -3,6 +3,8 @@ add_library(akriti_render
   src/gpu.cpp
   src/camera.cpp
   src/viewport.cpp
+  src/material_cache.cpp
+  src/material_preview.cpp
   src/detail.cpp
   src/offscreen.cpp)
 add_library(akriti::render ALIAS akriti_render)

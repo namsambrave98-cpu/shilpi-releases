@@ -263,3 +263,28 @@ TEST_CASE("Akriti files keep styles, overrides, moved text, hatches and arrowhea
   CHECK(geom::boundingBox(e.get(h)->drafting->fill->region, true).min.x == doctest::Approx(10));
   CHECK(e.get(l)->drafting->arrows == d.get(l)->drafting->arrows);
 }
+
+TEST_CASE("Styles are copied, text is resized, dimensions get a layer, and notes are selected by kind") {
+  Document d;
+  run(d, "NewAnnotationStyle \"Feet and inches 1:10\" Feet");
+  run(d, "DupAnnotationStyle Feet Kitchen");
+  run(d, "SetCurrentAnnotationStyle Kitchen");
+  run(d, "SetDimensionLayer Sizes");
+  auto a = one(d, "Dim 0,0 2438.4,0 1200,-200");
+  CHECK(says(d, a) == "8'-0\"");
+  CHECK(note(d, a).style == "Kitchen");
+  CHECK(d.layerPath(d.get(a)->layer) == "Sizes");
+  run(d, "SetDimensionLayer Current");
+  auto b = one(d, "DimOrdinate 0,0 100,50 100,200");
+  CHECK(d.layerPath(d.get(b)->layer) != "Sizes");
+  const double before = annotation::number(note(d, a), "TextHeight");
+  run(d, "ScaleTextHeight " + ref(a) + " enter 2");
+  CHECK(annotation::number(note(d, a), "TextHeight") == doctest::Approx(before * 2));
+  auto dot = one(d, "Dot A1 5,5");
+  auto picked = [&](const std::string& l) { return run(d, l), d.selection(); };
+  CHECK(picked("SelDimOverride") == std::set<ObjectId>{a});
+  CHECK(picked("SelDimOrdinate") == std::set<ObjectId>{b});
+  CHECK(picked("SelDot") == std::set<ObjectId>{dot});
+  CHECK(picked("SelAnnotationStyle Kitchen").count(a));
+  CHECK(picked("SelAnnotationStyle Feet").empty());
+}

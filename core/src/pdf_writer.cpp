@@ -310,6 +310,10 @@ void exportPdf(const Document& doc, const std::vector<LayoutId>& which, const st
   std::vector<Page> pages;
   for (auto& l : doc.state().layouts)
     if (which.empty() || std::find(which.begin(), which.end(), l.id) != which.end()) pages.push_back(draw(doc, l.id, opt));
+  savePdf(doc, pages, path, opt);
+}
+
+void savePdf(const Document& doc, const std::vector<Page>& pages, const std::string& path, const PrintOptions& opt) {
   const std::string data = pdf(doc, pages, opt);
   std::ofstream f(std::filesystem::u8path(path), std::ios::binary);
   f.write(data.data(), std::streamsize(data.size()));

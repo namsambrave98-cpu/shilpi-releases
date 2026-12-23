@@ -25,6 +25,7 @@ void selectWholeOnDoubleClick() {
 void App::tellView(const ViewPanel& v) {
   ViewInfo i;
   i.name = v.title;
+  if (std::size_t at = std::size_t(&v - views_.data()); at < 4) i.pane = int(at);
   i.screen = Plane{v.cam.target, v.cam.right(), v.cam.up()};
   i.perspective = v.cam.perspective();
   i.eye = v.cam.eye();
@@ -272,7 +273,7 @@ void App::optionWindow() {
     for (auto& o : session_.options())
       if (optionWidget(o, width)) break;  // the list may have changed
     in = session_.currentInput();
-    if (in && in->kind != InputKind::Point) {
+    if (in && (in->kind != InputKind::Point || in->minCount == 0)) {
       ImGui::Separator();
       if (ImGui::Button("OK", {width * 0.45f, 0})) session_.enter();
       ImGui::SameLine();
