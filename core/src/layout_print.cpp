@@ -1,7 +1,10 @@
 // What a layout prints: every page object and every detail as pens, fills, texts and
 // pictures in mm on the page.
+#include <akriti/mesh.hpp>
+#include <akriti/annotation.hpp>
 #include <akriti/clipping.hpp>
 #include <akriti/draft/text.hpp>
+#include <akriti/drafting.hpp>
 #include <akriti/geometry.hpp>
 #include <akriti/layouts.hpp>
 #include <akriti/sections.hpp>
@@ -183,6 +186,75 @@ std::vector<P2> flat(const std::vector<Vec3>& p) {
   return out;
 }
 
+// Arrowheads, masks and letters of an annotation, and arrowheads on curves. `page` brings a
+// point onto the paper in mm; false = not to be seen.
+enum class Pass { Backgrounds, Masks, Rest };
+void note(const Drawer& d, const Object& o, const Color& c, const std::function<bool(const Vec3&, Vec3&)>& page, Pass pass) {
+  auto loop = [&](const auto& pts) {
+    std::vector<P2> l;
+    for (auto& p : pts) {
+      Vec3 q;
+      if (!page(p, q)) return std::vector<P2>{};
+      l.push_back({q.x, q.y});
+    }
+    return l;
+  };
+  auto poly = [&](const auto& pts, const Color& col) {
+    if (auto l = loop(pts); l.size() > 2) d.fill(o, {l}, col);
+  };
+  if (o.drafting && o.drafting->fill && o.drafting->fill->background && pass == Pass::Backgrounds) {
+    Plane pl = o.drafting->fill->plane;
+    std::vector<std::vector<P2>> loops;
+    for (auto& l : sections::loops(o.drafting->fill->region, pl, 0.05)) {
+      std::vector<Vec3> w;
+      for (auto& p : l) w.push_back(pl.toWorld(p[0], p[1]));
+      if (auto q = loop(w); q.size() > 2) loops.push_back(q);
+    }
+    if (!loops.empty()) d.fill(o, loops, d.tone(*o.drafting->fill->background));
+  }
+  if (o.annotation && pass == Pass::Masks)
+    for (auto& f : o.annotation->fills)
+      if (f.mask) poly(f.loop, d.tone(f.color.value_or(Color{255, 255, 255})));
+  if (pass != Pass::Rest) return;
+  for (auto& f : drafting::curveArrows(o)) poly(f, c);
+  if (!o.annotation) return;
+  const Annotation& a = *o.annotation;
+  for (auto& f : a.fills)
+    if (!f.mask) poly(f.loop, c);
+  if (a.kind == "Dot") {
+    Vec3 q;
+    if (page(a.points[0], q)) {
+      const double h = 2.5, w = annotation::textWidth(a, a.display) * h / 2 + 1.2;
+      d.fill(o, {{{q.x - w, q.y - 1.2}, {q.x + w, q.y - 1.2}, {q.x + w, q.y + h + 1.2}, {q.x - w, q.y + h + 1.2}}}, c);
+      d.text(o, a.display, {q.x, q.y}, h, 0, c.r + c.g + c.b < 380 ? Color{255, 255, 255} : Color{0, 0, 0});
+    }
+    return;
+  }
+  if (annotation::plainFont(a)) {
+    for (auto& r : a.runs) {
+      Vec3 at = r.at - r.dir * (annotation::textWidth(a, r.text) * r.height * 0.5 * r.align), up = a.plane.normal().cross(r.dir).normalized(), b, x, y;
+      if (!page(at, b) || !page(at + r.dir * r.height, x) || !page(at + up * r.height, y)) continue;
+      double h = std::hypot(y.x - b.x, y.y - b.y), l = std::hypot(x.x - b.x, x.y - b.y);
+      if (l < h * 0.2 || h < 0.05) continue;   // seen from the side
+      d.text(o, r.text, {b.x, b.y}, h, std::atan2(x.y - b.y, x.x - b.x) * 180 / kPi, c);
+    }
+    return;
+  }
+  auto l = annotation::letters(a, 2);
+  std::vector<std::vector<P2>> strokes;
+  for (auto& s : l.strokes)
+    if (auto q = loop(s); q.size() > 1) strokes.push_back(q);
+  if (!strokes.empty()) d.stroke(o, strokes, d.width(o), c);
+  for (auto& f : l.fills) poly(f, c);
+}
+
+// Hatches lie under the lines, as on the screen: solid ones first.
+void hatchesFirst(std::vector<ObjectPtr>& v) {
+  std::stable_partition(v.begin(), v.end(), [](const ObjectPtr& o) {
+    return o->drafting && !o->drafting->hatch.empty() && TopExp_Explorer(o->shape, TopAbs_FACE).More();
+  });
+}
+
 // ---- the page's own objects
 void pageObject(const Drawer& d, const Object& o) {
   const double w = d.width(o);
@@ -193,6 +265,7 @@ void pageObject(const Drawer& d, const Object& o) {
     d.stroke(o, {{{p.x - 0.5, p.y - 0.5}, {p.x + 0.5, p.y + 0.5}}, {{p.x - 0.5, p.y + 0.5}, {p.x + 0.5, p.y - 0.5}}}, w, c);
     return;
   }
+  note(d, o, c, [](const Vec3& p, Vec3& q) { return q = p, true; }, Pass::Masks);
   // Solid hatches and other flat faces are filled; everything else is lines.
   bool faces = TopExp_Explorer(o.shape, TopAbs_FACE).More();
   if (faces && o.drafting && !o.drafting->hatch.empty()) {
@@ -205,10 +278,7 @@ void pageObject(const Drawer& d, const Object& o) {
     for (auto& q : paths(o.shape, 0.01)) p.push_back(flat(q));
     d.stroke(o, p, w, c, o.annotation ? std::vector<double>{} : d.dashes(o));
   }
-  if (o.annotation && !o.annotation->display.empty()) {
-    const Annotation& a = *o.annotation;
-    d.text(o, a.display, {a.textPoint.x, a.textPoint.y}, a.height, std::atan2(a.textDir.y, a.textDir.x) * 180 / kPi, c);
-  }
+  note(d, o, c, [](const Vec3& p, Vec3& q) { return q = p, true; }, Pass::Rest);
 }
 
 // ---- hidden lines
@@ -268,32 +338,6 @@ std::vector<Seen> hiddenLines(const std::vector<TopoDS_Shape>& shapes, const Det
     take(out[i].hidden, r.OutLineHCompound(shapes[i]));
   }
   return out;
-}
-
-// The part of a shape clipping planes leave.
-TopoDS_Shape clippedShape(const TopoDS_Shape& s, const std::vector<clip::ClipPlane>& planes) {
-  TopoDS_Shape cur = s;
-  for (auto& p : planes) {
-    BBox b = geom::boundingBox(cur);
-    if (!b.valid()) return {};
-    double lo = 1e300, hi = -1e300;
-    for (int i = 0; i < 8; ++i) {
-      Vec3 q{i & 1 ? b.max.x : b.min.x, i & 2 ? b.max.y : b.min.y, i & 4 ? b.max.z : b.min.z};
-      double h = (q - p.origin).dot(p.normal);
-      lo = std::min(lo, h), hi = std::max(hi, h);
-    }
-    if (hi <= 1e-9) continue;    // nothing to take away
-    if (lo >= -1e-9) return {};  // all of it goes
-    Plane f = sections::frameOf(p);
-    Vec3 c = b.center() - f.origin;
-    double r = b.diagonal() + 1, u = c.dot(f.xAxis), v = c.dot(f.yAxis);
-    gp_Pln pln(gp_Ax3(occ::P(f.origin), occ::D(f.normal()), occ::D(f.xAxis)));
-    TopoDS_Face face = BRepBuilderAPI_MakeFace(pln, u - r, u + r, v - r, v + r).Face();
-    TopoDS_Shape away = BRepPrimAPI_MakePrism(face, occ::V(f.normal() * (hi + r))).Shape();
-    BRepAlgoAPI_Cut cut(cur, away);
-    if (cut.IsDone() && !cut.HasErrors()) cur = cut.Shape();
-  }
-  return cur;
 }
 
 // Which parts of loose curves stand behind faces: triangles sorted into cells of the page.
@@ -430,6 +474,17 @@ void detailContents(const Document& doc, const Object& frameObj, const PrintOpti
     if (o->space != 0 || clip::isClippingPlane(*o) || !d.prints(*o)) continue;
     auto k = o->kind();
     bool faces = !o->annotation && (k == GeomKind::Solid || k == GeomKind::PolySurface || k == GeomKind::Surface || k == GeomKind::Mesh);
+    if (auto m = mesh::of(o->shape)) {
+      // Drawn by its flat patches, so that only edges that show a bend are lines.
+      try {
+        auto c = std::make_shared<Object>(*o);
+        c->shape = mesh::toBrep(*m, true);
+        solid.push_back(c);
+      } catch (const GeometryError& e) {
+        g.note = e.what();
+      }
+      continue;
+    }
     (faces ? solid : loose).push_back(o);
   }
   if (!drawn && wire) {
@@ -441,7 +496,7 @@ void detailContents(const Document& doc, const Object& frameObj, const PrintOpti
       TopoDS_Shape s = o->shape;
       if (!planes.empty()) {
         try {
-          s = clippedShape(s, clip::onlyFor(planes, *o));
+          s = sections::clipped(s, clip::onlyFor(planes, *o));
         } catch (const Standard_Failure&) {
           g.note = "an object could not be cut by a clipping plane";
         }
@@ -493,7 +548,7 @@ void detailContents(const Document& doc, const Object& frameObj, const PrintOpti
         for (std::size_t i = 0; i < planes.size(); ++i)
           if (int(i) != c.planeIndex && clip::cuts(planes[i], *o)) rest.push_back(planes[i]);
         try {
-          region = clippedShape(region, rest);
+          region = sections::clipped(region, rest);
         } catch (const Standard_Failure&) {
         }
       }
@@ -528,9 +583,12 @@ void detailContents(const Document& doc, const Object& frameObj, const PrintOpti
     occ = std::make_unique<Occluders>(f);
     for (auto& o : solid) occ->add(tessellate(o->shape), clip::onlyFor(planes, *o), page);
   }
+  hatchesFirst(loose);
+  for (auto& o : loose) note(d, *o, d.color(*o), page, Pass::Backgrounds);
   for (auto& o : loose) {
     const double w = d.width(*o);
     const Color c = d.color(*o);
+    note(d, *o, c, page, Pass::Masks);
     if (!drawn) {
       std::vector<std::vector<Vec3>> p;
       if (o->kind() == GeomKind::Point && !o->annotation) {
@@ -568,15 +626,8 @@ void detailContents(const Document& doc, const Object& frameObj, const PrintOpti
       if (o->drafting && !o->drafting->hatch.empty() && TopExp_Explorer(o->shape, TopAbs_FACE).More()) d.fill(*o, flatAll(on), c);
       else d.stroke(*o, flatAll(on), w, c, o->annotation ? std::vector<double>{} : d.dashes(*o));
     }
-    if (o->annotation && !o->annotation->display.empty()) {
-      const Annotation& a = *o->annotation;
-      Vec3 b, r, u, up = a.plane.normal().cross(a.textDir).normalized();
-      if (!planes.empty() && clip::clipped(clip::onlyFor(planes, *o), a.textPoint)) continue;
-      if (!page(a.textPoint, b) || !page(a.textPoint + a.textDir * a.height, r) || !page(a.textPoint + up * a.height, u)) continue;
-      double h = std::hypot(u.x - b.x, u.y - b.y), l = std::hypot(r.x - b.x, r.y - b.y);
-      if (l < h * 0.2 || h < 0.05) continue;   // seen from the side
-      d.text(*o, a.display, {b.x, b.y}, h, std::atan2(r.y - b.y, r.x - b.x) * 180 / kPi, c);
-    }
+    if (o->annotation && !planes.empty() && clip::clipped(clip::onlyFor(planes, *o), o->annotation->textPoint)) continue;
+    note(d, *o, c, page, Pass::Rest);
   }
 }
 
@@ -608,6 +659,9 @@ Page draw(const Document& doc, LayoutId id, const PrintOptions& opt) {
   }
   Group g;
   Drawer d{doc, opt, page, g};
+  hatchesFirst(rest);
+  for (auto& o : rest)
+    if (d.prints(*o)) note(d, *o, d.color(*o), [](const Vec3& p, Vec3& q) { return q = p, true; }, Pass::Backgrounds);
   for (auto& o : rest)
     if (d.prints(*o)) pageObject(d, *o);
   if (opt.margins) {

@@ -2,6 +2,7 @@
 // click to pick them (Shift adds, Ctrl removes), drag to move them on the construction plane.
 #include "app.hpp"
 
+#include <akriti/annotation.hpp>
 #include <akriti/geometry.hpp>
 #include <akriti/history.hpp>
 #include <akriti/nurbs.hpp>
@@ -13,6 +14,7 @@
 #include <TopoDS_Edge.hxx>
 
 #include <algorithm>
+#include <set>
 #include <sstream>
 #include <cctype>
 #include <cmath>
@@ -56,6 +58,9 @@ static std::string takeObjectArgs(Document& doc, const std::string& lowered) {
   std::stringstream ss(lowered);
   std::string head, tok;
   ss >> head;
+  // Only these take objects here: "Zoom all" or "Hide all" mean something else.
+  static const std::set<std::string> takes{"pointson", "editpton", "curvaturegraph", "showedges"};
+  if (!takes.count(head)) return lowered;
   std::vector<ObjectId> ids;
   bool any = false;
   while (ss >> tok) {
@@ -134,6 +139,7 @@ void App::editPicked(const char* undo, const std::function<TopoDS_Shape(const To
   }
   // What was made from these with history follows them.
   history::update(doc_, changed, [this](const std::string& m) { print(m); });
+  annotation::refresh(doc_, changed);
 }
 
 bool App::pickedPointsCommand(const std::string& l) {

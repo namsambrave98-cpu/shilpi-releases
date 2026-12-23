@@ -52,6 +52,7 @@ struct InputSpec {
   std::vector<std::string> choices;      // for Choice
   std::function<bool(const Object&)> filter;  // for Objects
   bool acceptEdges = false;              // Objects: an edge of a surface or solid may stand for a curve
+  bool acceptSegments = false;           // Objects: with acceptEdges, one piece of a polyline or joined curve too
   bool acceptFaces = false;              // Objects: one face of a polysurface or solid may stand for a surface
   enum class MeshPart { None, Face, Edge, Vertex } meshPart = MeshPart::None;  // Objects: parts of meshes are picked, not whole ones
   bool anyState = false;                 // Objects: hidden and locked objects may be picked too (ShowSelected, UnlockSelected)
@@ -262,6 +263,7 @@ void registerLayoutCommands(CommandRegistry& reg);     // layout_commands.cpp
 void registerTransformCommands(CommandRegistry& reg);  // transform_commands.cpp
 void registerArrayCommands(CommandRegistry& reg);      // array_commands.cpp
 void registerAnnotationCommands(CommandRegistry& reg); // annotation_commands.cpp
+std::vector<Object> explodedAnnotation(const Document& doc, const Object& o);  // its lines, arrowheads and text apart
 void registerHatchCommands(CommandRegistry& reg);      // hatch_commands.cpp
 void registerMeshCommands(CommandRegistry& reg);       // mesh_commands.cpp
 void registerMeshEditCommands(CommandRegistry& reg);   // mesh_edit_commands.cpp

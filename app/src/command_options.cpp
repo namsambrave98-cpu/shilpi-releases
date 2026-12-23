@@ -7,6 +7,7 @@
 #include <akriti/tessellate.hpp>
 
 #include <imgui.h>
+#include <imgui_internal.h>
 #include <misc/cpp/imgui_stdlib.h>
 
 #include <algorithm>
@@ -14,6 +15,11 @@
 #include <cmath>
 
 namespace ak::app {
+
+void selectWholeOnDoubleClick() {
+  if (!ImGui::IsItemActive() || !ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) return;
+  if (auto* t = ImGui::GetInputTextState(ImGui::GetItemID())) t->SelectAll();
+}
 
 // What the running command may ask about the view it is in.
 void App::tellView(const ViewPanel& v) {
@@ -168,7 +174,7 @@ bool App::optionRow() {
     ImGui::SameLine();
   }
   if (!choose.empty()) {
-    runCommandLine(choose);
+    runCommandLine(choose.find(' ') == std::string::npos ? choose : "\"" + choose + "\"");
     return true;
   }
   if (press.empty() && set.first.empty()) return false;
@@ -180,7 +186,8 @@ bool App::optionRow() {
 
 // One option in the window. True when its value changed.
 bool App::optionWidget(const OptionSpec& o, float width) {
-  const std::string label = o.label.empty() ? o.name : o.label;
+  std::string label = o.label.empty() ? o.name : o.label, more;
+  if (auto p = label.find(" ("); p != std::string::npos) more = label, label.erase(p);
   ImGui::PushID(o.name.c_str());
   bool changed = false;
   if (o.kind == OptionSpec::Toggle) {
@@ -191,6 +198,7 @@ bool App::optionWidget(const OptionSpec& o, float width) {
   } else {
     ImGui::AlignTextToFramePadding();
     ImGui::TextUnformatted(label.c_str());
+    if (!more.empty() && ImGui::IsItemHovered()) ImGui::SetTooltip("%s", more.c_str());
     ImGui::SameLine(width * 0.45f);
     ImGui::SetNextItemWidth(-1);
     if (o.kind == OptionSpec::List) {
@@ -199,15 +207,34 @@ bool App::optionWidget(const OptionSpec& o, float width) {
           if (ImGui::Selectable(v.c_str(), v == o.value)) session_.setOption(o.name, v), changed = true;
         ImGui::EndCombo();
       }
+    } else if (o.name == "Font") {
+      if (ImGui::BeginCombo("##v", o.value.c_str())) {
+        for (auto& v : fontFamilies())
+          if (ImGui::Selectable(v.c_str(), v == o.value)) session_.setOption(o.name, v), changed = true;
+        ImGui::EndCombo();
+      }
+    } else if (o.kind == OptionSpec::Text && o.value.size() == 7 && o.value[0] == '#') {
+      Color c = Color::fromHex(o.value, Color{255, 255, 255});
+      float v[3] = {c.r / 255.f, c.g / 255.f, c.b / 255.f};
+      if (ImGui::ColorEdit3("##v", v, ImGuiColorEditFlags_NoInputs))
+        session_.setOption(o.name, Color{std::uint8_t(v[0] * 255 + 0.5f), std::uint8_t(v[1] * 255 + 0.5f), std::uint8_t(v[2] * 255 + 0.5f)}.toHex()), changed = true;
     } else {
       // The text being typed is kept here until it is finished (Enter, Tab or a click elsewhere).
       auto it = optionEdit_.find(o.name);
       std::string text = it == optionEdit_.end() ? o.value : it->second;
       bool enter = false;
       if (o.kind == OptionSpec::Text && o.name == "Text") {
+        if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();  // type the words straight away
         ImGui::InputTextMultiline("##v", &text, {-1, ImGui::GetTextLineHeight() * 4});
       } else {
         enter = ImGui::InputText("##v", &text, ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll);
+        selectWholeOnDoubleClick();
+      }
+      if (ImGui::IsItemActive() && ImGui::GetIO().KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_Enter)) {  // done writing
+        session_.setOption(o.name, text);
+        if (auto* in = session_.currentInput(); in && in->kind != InputKind::Point) session_.enter();
+        ImGui::PopID();
+        return true;
       }
       if (ImGui::IsItemActive()) {
         optionEdit_[o.name] = text;
@@ -232,7 +259,11 @@ void App::optionWindow() {
   if (!in || !in->window) return;
   const float u = uiPx(), width = 300 * u;
   const ImGuiViewport* vp = ImGui::GetMainViewport();
-  ImGui::SetNextWindowPos({vp->WorkPos.x + 190 * u, vp->WorkPos.y + 90 * u}, ImGuiCond_Appearing);
+  // In the lower left of the views, clear of the tools and of the Top view.
+  float left = 1e9f, bottom = 0;
+  for (auto& v : views_)
+    if (v.size.x > 1) left = std::min(left, v.pos.x), bottom = std::max(bottom, v.pos.y + v.size.y);
+  if (bottom > 0) ImGui::SetNextWindowPos({left + 10 * u, bottom - 10 * u}, ImGuiCond_Appearing, {0, 1});
   ImGui::SetNextWindowSizeConstraints({width, 0}, {width * 1.6f, vp->WorkSize.y * 0.85f});
   std::string title = session_.command()->name + "###options";
   bool open = true;
@@ -322,7 +353,7 @@ std::vector<render::OverlayLine> App::commandPreview() const {
   for (auto& sh : pv->shapes) drawShape(sh);
   for (auto& a : previewNow_.notes) {
     try {
-      drawShape(drafting::build(a));
+      drawShape(drafting::build(a));  // also fills in the letters, drawn by drawAnnotations
     } catch (...) {
     }
   }

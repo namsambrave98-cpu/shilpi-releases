@@ -529,10 +529,10 @@ TEST_CASE("Copies made with history follow their source, options included") {
 
 TEST_CASE("Transforms keep dimensions and text true") {
   Document d;
-  auto t = run1(d, "Text 10,0,0 Shelf 5");
+  auto t = run1(d, "Text 10,0,0 Shelf");
   auto m = run1(d, "Mirror " + ref(t) + " enter YAxis");
   CHECK(d.get(m)->annotation->points[0].x == doctest::Approx(-10));
-  auto dim = run1(d, "Dim 0,0 100,0 50,20 3.5");
+  auto dim = run1(d, "Dim 0,0 100,0 50,20");
   run(d, "Scale1D " + ref(dim) + " enter 0,0,0 2 1,0,0");
   CHECK(d.get(dim)->annotation->display == "200");
 }

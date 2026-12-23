@@ -3,6 +3,8 @@
 #include <akriti/commands.hpp>
 #include <akriti/drafting.hpp>
 #include <akriti/geometry.hpp>
+#include <akriti/hatching.hpp>
+#include <akriti/surfaces.hpp>
 #include <akriti/layouts.hpp>
 #include <akriti/naming.hpp>
 
@@ -120,10 +122,11 @@ inline Object transformedObject(const Object& src, const NamedShape& res, const 
 
 // Apply a transform in place (copy == nullptr) or as a copy with fresh names.
 inline ObjectId applyTransform(CommandContext& c, ObjectId id, const NamedShape& res, const drafting::PointMap& map,
-                        const char* copyTag = nullptr) {
+                        const char* copyTag = nullptr, const std::function<TopoDS_Shape(const TopoDS_Shape&)>& shapes = {}) {
   auto src = c.doc().get(id);
   if (!src) throw GeometryError("object " + std::to_string(id) + " is gone");
   Object o = transformedObject(*src, res, map, copyTag);
+  if (hatching::isHatch(o)) hatching::map(c.doc(), o, shapes ? shapes : [&](const TopoDS_Shape& s) { return srf::deform(s, map, 1); }, map);
   if (copyTag) {
     o.id = kNoObject;
     return c.doc().add(o);

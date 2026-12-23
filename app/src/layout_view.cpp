@@ -311,27 +311,25 @@ void LayoutsUi::drawDetail(ImDrawList* dl, const Object& o, ImVec2 p0, ImVec2 av
   dl->AddImage(ImTextureRef(ImTextureID(s.vr->colorView())), p, q, {0, 0}, {s.vr->uvRight(), s.vr->uvBottom()});
   // Texts and dimensions of the model, as the views draw them.
   dl->PushClipRect(p, q, true);
-  ImFont* font = ImGui::GetFont();
-  for (auto& [id, t] : a_.doc_.state().objects) {
-    if (t->space != 0 || !t->annotation || t->annotation->display.empty() || !a_.doc_.isVisible(*t, {o.space, o.id})) continue;
-    const Annotation& n = *t->annotation;
-    const Vec3 up = n.plane.normal().cross(n.textDir).normalized();
-    double bx, by, rx, ry, ux, uy;
-    if (!layouts::toPage(o, n.textPoint, bx, by) || !layouts::toPage(o, n.textPoint + n.textDir * n.height, rx, ry) ||
-        !layouts::toPage(o, n.textPoint + up * n.height, ux, uy))
-      continue;
-    const float size = float(std::hypot(ux - bx, uy - by) * pixelsPerMm());
-    if (size < 3) continue;
-    const float ang = float(-std::atan2(ry - by, rx - bx));
-    const ImVec2 c = toScreen(bx, by), ts = font->CalcTextSizeA(size, FLT_MAX, 0, n.display.c_str());
-    const int v0 = dl->VtxBuffer.Size;
-    dl->AddText(font, size, {c.x - ts.x / 2, c.y - size * 0.82f}, im(a_.doc_.displayColor(*t, {o.space, o.id})), n.display.c_str());
-    for (int i = v0; i < dl->VtxBuffer.Size; ++i) {
-      ImVec2& x = dl->VtxBuffer[i].pos;
-      const float dx = x.x - c.x, dy = x.y - c.y;
-      x = {c.x + dx * std::cos(ang) - dy * std::sin(ang), c.y + dx * std::sin(ang) + dy * std::cos(ang)};
-    }
+  auto proj = [&](const Vec3& m, ImVec2& out) {
+    double x, y;
+    if (!layouts::toPage(o, m, x, y)) return false;
+    out = toScreen(x, y);
+    return true;
+  };
+  const ViewContext before = a_.doc_.view();
+  a_.doc_.setView({o.space, o.id});
+  std::vector<ObjectId> ids;
+  for (auto& [id, t] : a_.doc_.state().objects)
+    if (t->space == 0 && a_.doc_.isVisible(*t)) ids.push_back(id);
+  a_.drawHatchBackgrounds(dl, ids, proj);
+  for (auto id : ids) {
+    auto t = a_.doc_.get(id);
+    const Color c = a_.doc_.displayColor(*t);
+    if (t->drafting && t->drafting->arrows) a_.drawCurveArrows(*t, dl, c, proj);
+    if (t->annotation) a_.drawAnnotation(a_.views_[a_.activeView_], dl, kNoObject, *t->annotation, c, proj);
   }
+  a_.doc_.setView(before);
   dl->PopClipRect();
 }
 

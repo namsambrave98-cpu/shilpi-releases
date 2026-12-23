@@ -161,6 +161,7 @@ const std::vector<AppCommand>& App::appCommands() {
       {"MappingWidgetOff", "Hide the texture mapping handles", "", {}, ""},
       {"UVEditor", "Move, turn and size the pieces of unwrapped textures", "", {}, ""},
       {"Libraries", "The library of ready materials", "", {"MaterialLibrary"}, ""},
+      {"AnnotationStyles", "How dimensions and text look: fonts, arrows, units", "", {}, ""},
       {"Layout", "Make a new layout page", "", {}, ""},
       {"Layouts", "The Layouts panel", "", {}, ""},
       {"LayoutProperties", "Name, size and margins of the open layout", "", {}, ""},
@@ -312,7 +313,7 @@ bool App::windowCommand(const std::string& line, bool ask) {
       focusInput_ = true;
       return true;
     }
-  return materialsUi_->command(line) || layoutCommand(line) || pointsCommand(line) || displayModeCommand(line) || viewCommand(line);
+  return notesCommand(line) || materialsUi_->command(line) || layoutCommand(line) || pointsCommand(line) || displayModeCommand(line) || viewCommand(line);
 }
 
 // The answer to a window command's options ("Zoom", then "Extents").

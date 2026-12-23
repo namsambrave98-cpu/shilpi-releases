@@ -115,9 +115,12 @@ const std::vector<ToolTab>& modelTabs() {
         {"ApplySurfaceMapping", "ApplyCustomMapping"}, {"Unwrap", "PackTextures"}, {"UVEditor"}, {"MappingWidget", "MappingWidgetOff"},
         {"GrainDirection", "ApplyOcsMapping"}, {"MatchMapping"}, {"RemoveMappingChannel"}, {"|"}, {"ViewCaptureToFile"}}},
       {"Drafting",
-       {{"Dim"}, {"DimAligned"}, {"DimAngle"}, {"DimRadius"}, {"DimDiameter"}, {"|"}, {"Text"}, {"Leader"}, {"SetText"},
-        {"Hatch"}, {"|"}, {"Make2D"}, {"Section"}, {"SectionZ"}, {"FlatProfile"}, {"ProjectToCPlane"}, {"|"}, {"Layout"}, {"Detail"}, {"Print"},
-        {"Sheet"}, {"TitleBlock"}, {"ExportPDF"}}},
+       {{"Dim"}, {"DimAligned"}, {"DimRotated"}, {"DimAngle"}, {"DimRadius"}, {"DimDiameter"}, {"DimOrdinate"}, {"Centermark"},
+        {"DimCurveLength"}, {"DimArea"}, {"DimVolume"}, {"DimCreaseAngle"}, {"|"}, {"Text", "SetText"}, {"Leader"}, {"Table"},
+        {"Dot", "ConvertDots"}, {"TextObject"}, {"FindText"}, {"|"}, {"Hatch", "HatchEdit"}, {"HatchBase"}, {"HatchBoundary"}, {"RevCloud"},
+        {"Arrowhead"}, {"|"}, {"AnnotationStyles"}, {"MatchAnnotation"}, {"DimMoveText", "DimRecenterText"},
+        {"DimRemoveOverrides", "SelDimOverride"}, {"|"}, {"Make2D"}, {"Section"}, {"SectionZ"}, {"FlatProfile"}, {"ProjectToCPlane"},
+        {"|"}, {"Layout"}, {"Detail"}, {"Print"}}},
       {"Analyze",
        {{"Distance"}, {"Length"}, {"Angle"}, {"Radius", "Diameter"}, {"BoundingBox"}, {"Area"}, {"Volume"}, {"AreaCentroid"},
         {"VolumeCentroid"}, {"EvaluatePt"}, {"|"}, {"Curvature"}, {"CurvatureGraph", "CurvatureGraphOff"}, {"CrvDeviation"},
@@ -192,8 +195,13 @@ const std::vector<SideTool>& sideTools() {
        {{"Array"}, {"ArrayLinear"}, {"ArrayPolar"}, {"ArrayCrv"}, {"ArraySrf"}, {"ArrayCrvOnSrf"}, {"Align"}, {"Distribute"},
         {"Orient"}, {"Orient3Pt"}, {"OrientOnSrf"}, {"SetPt"}, {"Twist"}, {"Bend"}, {"Taper"}, {"Shear"}, {"Flow"},
         {"FlowAlongSrf"}}},
-      {{"Text"}, {{"Text"}, {"SetText"}, {"Leader"}, {"Hatch"}}},
-      {{"Dim"}, {{"Dim"}, {"DimAligned"}, {"DimAngle"}, {"DimRadius"}, {"DimDiameter"}, {"Leader"}, {"Text"}, {"Hatch"}}},
+      {{"Text", "SetText"},
+       {{"Text"}, {"SetText"}, {"Leader"}, {"Table"}, {"Dot"}, {"TextObject"}, {"FindText"}, {"ScaleTextHeight"}, {"MatchAnnotation"},
+        {"AnnotationStyles"}}},
+      {{"Dim", "DimAligned"},
+       {{"Dim"}, {"DimAligned"}, {"DimRotated"}, {"DimAngle"}, {"DimRadius"}, {"DimDiameter"}, {"DimOrdinate"}, {"Centermark"},
+        {"DimCurveLength"}, {"DimArea"}, {"DimVolume"}, {"DimCreaseAngle"}, {"Leader"}, {"AnnotationStyles"}}},
+      {{"Hatch", "HatchEdit"}, {{"Hatch"}, {"HatchEdit"}, {"HatchBase"}, {"HatchBoundary"}, {"RevCloud"}, {"Arrowhead"}}},
       {{"Check", "SelBadObjects"}, {{"Check"}, {"What"}, {"List"}, {"Distance"}, {"Length"}, {"Angle"}, {"Radius"}, {"Area"}, {"Volume"}, {"BoundingBox"}, {"CurvatureGraph"}, {"Zebra"}, {"EMap"}}},
   };
   return t;
@@ -443,9 +451,15 @@ void App::menuBar() {
     ImGui::EndMenu();
   }
   if (ImGui::BeginMenu("Dimension")) {
-    list({"Linear dimension=Dim", "Aligned dimension=DimAligned", "Angle dimension=DimAngle", "Radial dimension=DimRadius",
-          "Diameter dimension=DimDiameter", "Leader", "Text block=Text", "Edit text=SetText", "-", "Hatch", "-",
-          "Make 2-D drawing=Make2D", "Plan cut=SectionZ", "Flat profile=FlatProfile", "-", "New drawing sheet=Sheet",
+    list({"Linear dimension=Dim", "Aligned dimension=DimAligned", "Rotated dimension=DimRotated", "Angle dimension=DimAngle",
+          "Radial dimension=DimRadius", "Diameter dimension=DimDiameter", "Ordinate dimension=DimOrdinate", "Centre mark=Centermark",
+          "Curve length=DimCurveLength", "Area=DimArea", "Volume=DimVolume", "Angle between faces=DimCreaseAngle", "-", "Leader",
+          "Text block=Text", "Table", "Text dot=Dot", "Edit text=SetText", "Find text=FindText", "Letters as curves or solids=TextObject",
+          "Text height by a factor=ScaleTextHeight", "-", "Hatch", "Edit hatch=HatchEdit", "Hatch base point=HatchBase",
+          "Hatch boundary=HatchBoundary", "Import hatch patterns=ImportHatchPatterns", "Revision cloud=RevCloud", "Arrowheads on curves=Arrowhead", "-",
+          "Move dimension text=DimMoveText", "Recentre dimension text=DimRecenterText", "Match annotation=MatchAnnotation",
+          "Remove dimension overrides=DimRemoveOverrides", "Layer for dimensions=SetDimensionLayer", "Annotation styles=AnnotationStyles", "-",
+          "Make 2-D drawing=Make2D", "Section", "Plan cut=SectionZ", "Flat profile=FlatProfile", "-", "New drawing sheet=Sheet",
           "Title block=TitleBlock"});
     ImGui::EndMenu();
   }

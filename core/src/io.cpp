@@ -1,6 +1,8 @@
+#include "note_json.hpp"
 #include "plot_json.hpp"
 #include "texture_json.hpp"
 
+#include <akriti/annotation.hpp>
 #include <akriti/geometry.hpp>
 #include <akriti/drafting.hpp>
 #include <akriti/bim.hpp>
@@ -242,22 +244,19 @@ std::string toAkrString(const Document& doc) {
     if (o->drafting)
       jo["drafting"] = {{"linetype", o->drafting->linetype}, {"lineweight", o->drafting->lineweight},
                         {"hatch", o->drafting->hatch}};
+    if (o->drafting) notejson::writeDrafting(jo["drafting"], *o->drafting);
     if (o->bim)
       jo["bim"] = {{"ifcClass", o->bim->ifcClass}, {"globalId", o->bim->globalId}, {"level", o->bim->level},
                    {"material", o->bim->material}, {"properties", o->bim->properties}};
     if (o->parametric) jo["parametric"] = {{"nodeId", o->parametric->nodeId}};
     if (o->annotation) {
-      const auto& a = *o->annotation;
-      auto v3 = [](const Vec3& v) { return json::array({v.x, v.y, v.z}); };
-      json pts = json::array();
-      for (auto& p : a.points) pts.push_back(v3(p));
-      jo["annotation"] = {{"kind", a.kind}, {"points", pts}, {"text", a.text}, {"height", a.height},
-                          {"plane", {{"origin", v3(a.plane.origin)}, {"x", v3(a.plane.xAxis)}, {"y", v3(a.plane.yAxis)}}}};
+      jo["annotation"] = notejson::annotation(*o->annotation);
     }
     if (auto m = mesh::of(o->shape)) jo["mesh"] = meshio::toJson(*m);
     else jo["brep"] = shapeToText(o->shape);
     j["objects"].push_back(std::move(jo));
   }
+  notejson::writeState(j, doc.state());
   return j.dump(1);
 }
 
@@ -269,6 +268,7 @@ void fromAkrString(Document& doc, const std::string& text) {
   doc.clear();
   for (auto& jl : j.value("layers", json::array())) doc.setLayer(plotjson::layer(jl));
   plotjson::readState(j, doc);
+  notejson::readState(j, doc);
   texjson::readState(j, doc);
   std::string u = j.value("units", "mm");
   for (auto lu : {LengthUnit::Millimetre, LengthUnit::Centimetre, LengthUnit::Metre, LengthUnit::Inch, LengthUnit::Foot})
@@ -311,6 +311,7 @@ void fromAkrString(Document& doc, const std::string& text) {
       d.linetype = jo["drafting"].value("linetype", "ByLayer");
       d.lineweight = jo["drafting"].value("lineweight", -1.0);
       d.hatch = jo["drafting"].value("hatch", "");
+      notejson::readDrafting(jo["drafting"], d);
       o.drafting = d;
     }
     if (jo.contains("bim")) {
@@ -326,24 +327,15 @@ void fromAkrString(Document& doc, const std::string& text) {
     if (jo.contains("parametric")) o.parametric = ParametricComponent{jo["parametric"].value("nodeId", std::uint64_t(0))};
     o.shape = jo.contains("mesh") ? mesh::toShape(meshio::fromJson(jo["mesh"])) : shapeFromText(jo.value("brep", ""));
     if (jo.contains("annotation")) {
-      auto& ja = jo["annotation"];
-      auto v3 = [](const json& v) { return Vec3{v.at(0).get<double>(), v.at(1).get<double>(), v.at(2).get<double>()}; };
-      Annotation a;
-      a.kind = ja.value("kind", "Text");
-      for (auto& p : ja.value("points", json::array())) a.points.push_back(v3(p));
-      a.text = ja.value("text", "<>");
-      a.height = ja.value("height", 3.5);
+      Annotation a = notejson::annotation(jo["annotation"]);
       a.measureScale = jo.value("measureScale", 1.0);
-      if (ja.contains("plane")) {
-        a.plane.origin = v3(ja["plane"]["origin"]);
-        a.plane.xAxis = v3(ja["plane"]["x"]);
-        a.plane.yAxis = v3(ja["plane"]["y"]);
-      }
+      annotation::resolve(doc, a);
       o.shape = drafting::build(a);  // also fills in the shown text and its placement
       o.annotation = a;
     }
     doc.add(std::move(o));
   }
+  annotation::refresh(doc);
   if (j.contains("currentLayer")) doc.setCurrentLayer(j["currentLayer"].get<LayerId>());
   upgradeOldMaterials(doc);
 }
@@ -427,14 +419,17 @@ std::vector<Text2> texts2D(const Document& doc, const ExportOptions& opt) {
   for (auto& o : exportObjects(doc, opt)) {
     if (!o->annotation || o->annotation->display.empty()) continue;
     const auto& a = *o->annotation;
-    Text2 t;
-    t.p = {a.textPoint.x, a.textPoint.y, 0};
-    t.angleDeg = std::atan2(a.textDir.y, a.textDir.x) * 180 / M_PI;
-    t.height = a.height;
-    t.text = a.display;
-    t.layer = doc.layer(o->layer) ? doc.layerPath(o->layer) : "0";
-    t.color = doc.displayColor(*o);
-    out.push_back(std::move(t));
+    for (auto& r : a.runs) {
+      Text2 t;
+      Vec3 c = r.at - r.dir * (annotation::textWidth(a, r.text) * r.height * 0.5 * r.align);
+      t.p = {c.x, c.y, 0};
+      t.angleDeg = std::atan2(r.dir.y, r.dir.x) * 180 / M_PI;
+      t.height = r.height;
+      t.text = r.text;
+      t.layer = doc.layer(o->layer) ? doc.layerPath(o->layer) : "0";
+      t.color = doc.displayColor(*o);
+      out.push_back(std::move(t));
+    }
   }
   return out;
 }
@@ -487,6 +482,15 @@ std::vector<Seg2> flatten2D(const Document& doc, const ExportOptions& opt) {
       }
       out.push_back(std::move(s));
     }
+    if (o->annotation)  // arrowheads as outlines
+      for (auto& f : o->annotation->fills) {
+        if (f.mask) continue;
+        Seg2 s;
+        s.layer = layer, s.linetype = "Continuous", s.color = col;
+        for (auto& q : f.loop) s.pts.push_back({q.x, q.y, 0});
+        s.pts.push_back(s.pts.front());
+        out.push_back(std::move(s));
+      }
   }
   return out;
 }

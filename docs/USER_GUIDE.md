@@ -194,14 +194,18 @@ Commands here change the control points and knots themselves; trims and holes st
 
 ## Drafting
 
-`Trim` (cutting objects, then click the parts to remove), `Split` and `Extend`
-edit curves. `Dim` makes a horizontal or vertical dimension depending on where
-you put the line; `DimAligned`, `DimRadius`, `DimDiameter` and `DimAngle` do
-the rest, `Text` and `Leader` add notes, and `SetText` changes the words (`<>`
-stands for the measurement, so `<> TYP` shows `R25 TYP`). Dimensions follow
-Move, Rotate and Mirror and re-measure when scaled. `Hatch` fills closed
-curves (outer boundary plus holes) with Lines, Cross, Grid, Dense, Horizontal,
-Vertical or Solid at a scale and angle.
+The **Drafting** toolbar holds these tools; the Dimension menu and the Text, Dimension and Hatch buttons on the left hold the same ones. Every tool previews what it will make at the mouse, and tools with many options show them in a small window as well as at the command line. The same tools work in the model and on layout pages.
+
+- **Trimming:** `Trim` (cutting objects, then click the parts to remove), `Split` and `Extend` edit curves.
+- **Dimensions:** `Dim` makes a level or upright dimension depending on where you put the line. `DimAligned`, `DimRotated`, `DimAngle`, `DimRadius`, `DimDiameter`, `DimOrdinate` and `Centermark` do the rest. `Continue` and `Baseline` make a run of dimensions, and `Object` measures a line, an edge or one side of a polyline. `DimArea`, `DimCurveLength`, `DimVolume` and `DimCreaseAngle` write the figure of an object and rewrite it when the object changes.
+- **Words:** `Text`, `Leader`, `Dot`, `Table` (a bar between the cells, a new line for each row) and `TextObject` (letters as curves, surfaces or solids). Double-click a text or a dimension to change its words. In a dimension `<>` stands for the measurement, so `<> TYP` shows `R25 TYP`. `FindText` finds and replaces words in the whole model.
+- **Styles:** `AnnotationStyles` opens the list of styles: font, height, arrows, units, feet and inches, second units, tolerances and the scale of the model. **New** starts from a ready style, such as *Feet and inches 1:50*. Changing a style changes everything made with it. The Properties panel can give one dimension or text its own settings, shown with an x that takes them back; `MatchAnnotation` copies them and `DimRemoveOverrides` clears them.
+- **Moving the text:** `DimMoveText`, or drag its points with F10; `DimRecenterText` puts it back. Dimensions follow Move, Rotate and Mirror and measure again when scaled.
+- **Hatches:** `Hatch` fills closed curves, or the area you click inside. Choose the pattern, scale, rotation and background colour. `HatchBase` moves where the pattern starts, `HatchBoundary` gives the outline back, and the Properties panel changes the rest.
+- **Marks:** `RevCloud` draws a revision cloud through points you click, or along a curve. `Arrowhead` puts arrows on the ends of curves.
+- **Views as drawings:** `Make2D` turns objects into lines for the current view, the CPlane, or four views in first or third angle projection. Visible, hidden, tangent and cut lines go to layers of their own, and dimensions can come along.
+- **On a page:** snap a dimension to the model through a detail and it reads the model's real length.
+- **Rhino files:** dimensions, texts, leaders, dots, centre marks, hatches and styles are written to .3dm as Rhino's own kinds, so they can be edited there, and are read back. Tables and areas go out as text and lines. Gradient hatches come in as solid.
 
 ## Draft 2D
 

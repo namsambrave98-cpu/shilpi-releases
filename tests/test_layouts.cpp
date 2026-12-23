@@ -230,7 +230,7 @@ TEST_CASE("Layouts come across from another file") {
 TEST_CASE("The PDF has every page at its exact size") {
   Sheet s;
   run(s.d, "-Layout Small 100x50 Landscape 0 FirstAngle");
-  run(s.d, "Text 50,25 \"Size \xC3\x98 12\" 5");
+  run(s.d, "Text 50,25 \"Size \xC3\x98 12\"");
   std::string path = std::string(AKRITI_TEST_TMP) + "/layouts.pdf";
   run(s.d, "-Print " + path + " * PrintColor");
   std::ifstream f(path, std::ios::binary);

@@ -27,6 +27,8 @@ struct Cut {
 Plane frameOf(const clip::ClipPlane& p);
 // Cut one shape. `fillOpen`: closed outlines of open surfaces are filled too.
 void cut(const TopoDS_Shape& shape, const Plane& frame, bool fillOpen, TopoDS_Shape& region, TopoDS_Shape& outline);
+// The part of a shape clipping planes leave.
+TopoDS_Shape clipped(const TopoDS_Shape& s, const std::vector<clip::ClipPlane>& planes);
 // Every cut to be seen from a view. Results are kept, so asking again every frame is cheap.
 std::vector<Cut> cuts(const Document& doc, const ViewContext& view, std::size_t planes = clip::kMaxPlanes);
 

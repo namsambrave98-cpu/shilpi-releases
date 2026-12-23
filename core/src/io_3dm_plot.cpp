@@ -367,6 +367,10 @@ Reader::Reader(const ONX_Model& model, Document& doc, double modelScale) : p_(ne
   p_->pageTable();
 }
 Reader::~Reader() = default;
+std::string Reader::hatchName(int index) const {
+  auto it = p_->hatches.find(index);
+  return it == p_->hatches.end() ? "" : it->second;
+}
 int Reader::layers() const { return p_->count; }
 
 double Reader::scaleOf(const ON_3dmObjectAttributes* a) const {
@@ -555,10 +559,10 @@ struct Writer::Impl {
     auto* added = ON_Linetype::Cast(model.AddModelComponent(l, true).ModelComponent());
     return linetypes[t->name] = added ? added->Index() : -1;
   }
-  int hatch(const std::string& name) {
+  int hatch(const std::string& name, bool inFile = false) {
     const HatchPattern* h = doc.hatch(name);
     if (!h) return ON_UNSET_INT_INDEX;
-    for (int i = 0; i < 9; ++i)
+    for (int i = 0; i < 9 && !inFile; ++i)
       if (h->name == kSystemHatches[i] && *h == *std::find_if(standardHatches().begin(), standardHatches().end(), [&](auto& x) { return x.name == h->name; }))
         return -1 - i;
     if (auto it = hatches.find(h->name); it != hatches.end()) return it->second;
@@ -752,6 +756,7 @@ Writer::Writer(ONX_Model& model, const Document& doc, bool wholeDocument) : p_(n
   if (wholeDocument) p_->pageTable();
 }
 Writer::~Writer() = default;
+int Writer::hatchIndex(const std::string& name) const { return p_->hatch(name, true); }
 
 int Writer::layerIndex(LayerId id) const {
   auto it = p_->layers.find(id);

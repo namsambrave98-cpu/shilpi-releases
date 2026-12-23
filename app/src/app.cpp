@@ -1,7 +1,10 @@
 #include "app.hpp"
 #include "ai_screen.hpp"
 
+#include <akriti/annotation.hpp>
 #include <akriti/clipping.hpp>
+#include <akriti/drafting.hpp>
+#include <akriti/hatching.hpp>
 #include <akriti/history.hpp>
 
 #include "file_dialog.hpp"
@@ -349,6 +352,8 @@ void App::loadFile(const std::string& path, bool own) {
       if (!graph_.nodes().empty()) showNodes_ = true;
       grasshopper_->documentReplaced();
       currentPath_ = path;
+      annotation::setFileName(path);
+      annotation::refresh(doc_);
       if (graph_.anyDirty()) graph_.evaluate(&doc_);  // running its nodes is no change to save
       markSaved();
       print("Opened " + fileName(path) + ": " + doc_.summary());
@@ -383,6 +388,8 @@ bool App::saveDocument(bool saveAs) {
     if (!graph_.nodes().empty()) doc_.setNote("akriti.graph", graph_.toJson());
     io::saveAkr(doc_, p);
     currentPath_ = p;
+    annotation::setFileName(p);
+    annotation::refresh(doc_);
     markSaved();
     print("Saved " + fileName(p));
     return true;
@@ -514,6 +521,7 @@ void App::frame() {
   grasshopper_->frame(s);
   radialMenu();
   optionWindow();
+  stylesWindow();
   layersUi_->windows();
   materialsUi_->windows();
   layoutsUi_->windows();
@@ -559,6 +567,7 @@ void App::propertiesPanel() {
       else if (g != shared) same = false;
     }
     if (same && !shared.empty()) ImGui::Text("Group: %s", shared.c_str());
+    annotationProperties();
     materialsUi_->objectProperties();
     layersUi_->objectProperties();
     return;
@@ -566,13 +575,17 @@ void App::propertiesPanel() {
   ObjectId id = *sel.begin();
   auto o = doc_.get(id);
   if (!o) return;
-  ImGui::Text("#%llu  %s", (unsigned long long)id, o->detail ? "detail" : clip::isClippingPlane(*o) ? "clipping plane" : geomKindName(o->kind()));
-  if (!o->detail && !clip::isClippingPlane(*o)) ImGui::TextWrapped("%s", geom::describe(o->shape).c_str());
+  const bool special = o->detail || o->annotation || hatching::isHatch(*o) || clip::isClippingPlane(*o);
+  ImGui::Text("#%llu  %s", (unsigned long long)id, o->detail ? "detail" : clip::isClippingPlane(*o) ? "clipping plane" : o->annotation ? annotation::kindName(o->annotation->kind).c_str() : hatching::isHatch(*o) ? "hatch" : geomKindName(o->kind()));
+  if (!special) ImGui::TextWrapped("%s", geom::describe(o->shape).c_str());
   if (!o->groups.empty()) {
     std::string g;
     for (auto it = o->groups.rbegin(); it != o->groups.rend(); ++it) g += (g.empty() ? "" : " > ") + *it;
     ImGui::TextWrapped("Group: %s", g.c_str());
   }
+  annotationProperties();
+  o = doc_.get(id);
+  if (!o) return;
   std::string name = o->name;
   if (ImGui::InputText("Name", &name, ImGuiInputTextFlags_EnterReturnsTrue)) {
     Object m = *o;
@@ -879,6 +892,14 @@ void App::viewport(ViewPanel& v, int index) {
     objDrag_ = ObjDrag{};
     dragButton_ = -1;
   }
+  // Double-click on text or a dimension: change its words.
+  if (hovered && index < 4 && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) && session_.status() != CommandSession::Status::Collecting)
+    if (auto id = textHit(v, m); id != kNoObject) {
+      objDrag_ = ObjDrag{};
+      dragButton_ = -1;
+      runCommandLine("SetText #" + std::to_string(id));
+      focusInput_ = true;
+    }
   if ((hovered && !passive) || (objDrag_.armed && objDrag_.view == index) || (cpDrag_.active && cpDrag_.view == index) ||
       (gumball_.active >= 0 && gumball_.view == index)) {
     trackCursor(v, mx, my, pw, ph);
@@ -997,13 +1018,14 @@ void App::viewport(ViewPanel& v, int index) {
                 auto o = doc_.get(hit.id);
                 bool hasFaces = o && (o->kind() == GeomKind::Surface || o->kind() == GeomKind::PolySurface ||
                                       o->kind() == GeomKind::Solid);
+                const bool piece = in && in->acceptSegments && o && o->kind() == GeomKind::Curve && drafting::pieces(o->shape) > 1;
                 if (part != Part::None && o && o->kind() == GeomKind::Mesh) {
                   ObjectId ref = part == Part::Face && hit.face > 0 ? faceRef(hit.id, hit.face) : part == Part::Edge && hit.edge > 0 ? edgeRef(hit.id, hit.edge) : kNoObject;
                   if (part == Part::Vertex) ref = meshVertexAt(v, hit.id, mx, my, pw, ph, 12 * uiPx());
                   if (ref != kNoObject) session_.feedObjects({ref});
                   else print(part == Part::Vertex ? "Click closer to a vertex of the mesh" : "Click closer to an edge of the mesh");
                   hit = render::PickHit{};
-                } else if (in && in->acceptEdges && hit.edge > 0 && hasFaces && (!selFilter_.on || selFilter_.edges)) {
+                } else if (in && in->acceptEdges && hit.edge > 0 && (hasFaces || piece) && (!selFilter_.on || selFilter_.edges)) {
                   session_.feedObjects({edgeRef(hit.id, hit.edge)});
                   print("Picked edge " + std::to_string(hit.edge) + " of object " + std::to_string(hit.id));
                 } else if (in && in->acceptFaces && hit.face > 0 && hasFaces && (!selFilter_.on || selFilter_.faces)) {
@@ -1167,33 +1189,19 @@ void App::drawAnnotations(ViewPanel& v, ImDrawList* dl, ImVec2 p0, float scale, 
     out = {float(p0.x + sx / scale), float(p0.y + sy / scale)};
     return true;
   };
-  ImFont* font = ImGui::GetFont();
   const auto& sel = doc_.selection();
-  for (auto id : doc_.objectIds()) {
+  const auto ids = doc_.objectIds();
+  drawHatchBackgrounds(dl, ids, proj);
+  for (auto id : ids) {
     auto o = doc_.get(id);
-    if (!o || !o->annotation || o->annotation->display.empty() || !doc_.isVisible(*o, v.opt.view)) continue;
-    const Annotation& a = *o->annotation;
-    Vec3 up = a.plane.normal().cross(a.textDir).normalized();
-    ImVec2 b, r, u;
-    if (!proj(a.textPoint, b) || !proj(a.textPoint + a.textDir * a.height, r) || !proj(a.textPoint + up * a.height, u))
-      continue;
-    float size = std::hypot(u.x - b.x, u.y - b.y);
-    if (size < 4.0f) continue;
-    size = std::min(size, 300.0f);
-    float ang = std::atan2(r.y - b.y, r.x - b.x);
-    float cs = std::cos(ang), sn = std::sin(ang);
-    const char* txt = a.display.c_str();
-    ImVec2 ts = font->CalcTextSizeA(size, FLT_MAX, 0.0f, txt);
-    ImVec2 pos{b.x - ts.x * 0.5f, b.y - size * 0.82f};
-    Color c = sel.count(id) ? v.opt.selection : doc_.displayColor(*o, v.opt.view);
-    int v0 = dl->VtxBuffer.Size;
-    dl->AddText(font, size, pos, col(c), txt);
-    for (int i = v0; i < dl->VtxBuffer.Size; ++i) dl->VtxBuffer[i].pos = rotateAbout(dl->VtxBuffer[i].pos, b, cs, sn);
-    ViewPanel::TextBox box{id, {}};
-    ImVec2 corners[4] = {{pos.x, pos.y}, {pos.x + ts.x, pos.y}, {pos.x + ts.x, b.y + size * 0.2f}, {pos.x, b.y + size * 0.2f}};
-    for (int k = 0; k < 4; ++k) box.q[k] = rotateAbout(corners[k], b, cs, sn);
-    v.textBoxes.push_back(box);
+    if (!o || !doc_.isVisible(*o)) continue;
+    const Color c = sel.count(id) ? v.opt.selection : doc_.displayColor(*o);
+    if (o->drafting && o->drafting->arrows) drawCurveArrows(*o, dl, c, proj);
+    if (o->annotation) drawAnnotation(v, dl, id, *o->annotation, c, proj);
   }
+  // Dimensions and text as the running command would make them.
+  if (session_.status() == CommandSession::Status::Collecting && previewFrame_ == ImGui::GetFrameCount())
+    for (auto& a : previewNow_.notes) drawAnnotation(v, dl, kNoObject, a, Color{220, 60, 40}, proj);
 }
 
 ObjectId App::textHit(const ViewPanel& v, ImVec2 m) const {

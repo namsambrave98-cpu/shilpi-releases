@@ -296,6 +296,18 @@ TEST_CASE("Parts of meshes: picking, taking out, repair") {
   CHECK(geom::length(d.get(o[0])->shape) == doctest::Approx(40));
 }
 
+TEST_CASE("A mesh is drawn in 2D by its bends, not by every triangle") {
+  Document d;
+  run(d, "MeshBox 0,0 40,30 20 XFaces=4 YFaces=4 ZFaces=4");
+  auto out = run(d, "Make2D all enter");
+  REQUIRE(!out.empty());
+  double len = 0;
+  for (auto id : out)
+    if (d.get(id)->kind() == GeomKind::Curve) len += geom::length(d.get(id)->shape);
+  CHECK(len > 100);
+  CHECK(len < 2000);
+}
+
 // Commands made for surfaces and curves meet a mesh, whole and in parts: they may refuse, not crash.
 TEST_CASE("Every command survives being given a mesh") {
   using St = CommandSession::Status;

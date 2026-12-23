@@ -140,7 +140,11 @@ class OutlineFont : public Font {
   const std::vector<std::array<P2, 4>>& fill(char32_t c, int d) const override {
     d = std::clamp(d, 0, 2);
     auto [it, fresh] = cache_[d].try_emplace(c);
-    if (!fresh) return it->second;
+    if (fresh) it->second = fillPieces(outline(c, d), true);
+    return it->second;
+  }
+  std::vector<std::vector<P2>> outline(char32_t c, int d) const override {
+    d = std::clamp(d, 0, 2);
     stbtt_vertex* v = nullptr;
     int n = stbtt_GetCodepointShape(&info_, int(c), &v);
     std::vector<std::vector<P2>> loops;
@@ -159,8 +163,7 @@ class OutlineFont : public Font {
       }
     }
     stbtt_FreeShape(&info_, v);
-    it->second = fillPieces(loops, true);
-    return it->second;
+    return loops;
   }
 
  private:

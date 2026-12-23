@@ -31,6 +31,8 @@ add_executable(akriti WIN32 MACOSX_BUNDLE
   src/layout_ui.cpp src/layout_view.cpp src/clip_ui.cpp src/print_window.cpp src/printer.cpp
   src/materials_panel.cpp src/mapping_tools.cpp
   src/command_options.cpp
+  src/annotation_draw.cpp
+  src/annotation_panel.cpp
   src/settings.cpp
   src/gumball.cpp
   src/select_tools.cpp

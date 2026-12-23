@@ -37,6 +37,7 @@ namespace ak::app {
 
 // Screen sizes below are for a 100% display; on a 200% one (a Surface) they double.
 inline float uiPx() { return ImGui::GetFontSize() / 15.0f; }
+void selectWholeOnDoubleClick();  // after a text box: a double click takes 3.5, not only the 5
 
 struct ViewPanel {
   std::string title;
@@ -117,6 +118,8 @@ struct AppCommand {
   std::vector<std::string> options;  // clickable; empty with `ask` set = a typed value
   std::string def;                   // what Enter picks
 };
+
+const std::vector<std::string>& fontFamilies();  // for lists of fonts (annotation_panel.cpp)
 
 class App {
   friend class AiScreen;  // ai_screen.hpp: AI apps and the AI tab
@@ -218,6 +221,16 @@ class App {
   void addMoved(std::vector<render::OverlayLine>& out, const std::vector<ObjectId>& ids,
                 const std::function<Vec3(const Vec3&)>& map, Color c) const;
   // command_options.cpp: options at a prompt, their window, and live previews
+  // annotation_draw.cpp: letters, arrowheads, masks and dots over a view. `proj`: model to screen.
+  using Projector = std::function<bool(const Vec3&, ImVec2&)>;
+  void drawAnnotation(ViewPanel& v, ImDrawList* dl, ObjectId id, const Annotation& a, const Color& c, const Projector& proj) const;
+  void drawCurveArrows(const Object& o, ImDrawList* dl, const Color& c, const Projector& proj) const;
+  void drawHatchBackgrounds(ImDrawList* dl, const std::vector<ObjectId>& ids, const Projector& proj) const;
+  // annotation_panel.cpp
+  void annotationProperties();
+  void stylesWindow();
+  bool notesCommand(const std::string& line);
+  bool showStyles_ = false;
   bool optionRow();
   std::string promptText() const;                        // true when an option was clicked
   void optionWindow();
