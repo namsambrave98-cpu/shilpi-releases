@@ -262,13 +262,13 @@ void App::sketchCurve(ViewPanel& v, const std::vector<std::array<double, 2>>& q,
     p = n;
   }
   const double step = v.cam.mmPerPixel(double(ph)) * 10;
-  std::vector<Vec3> far{p.front()};
+  std::vector<Vec3> kept{p.front()};
   for (auto& x : p)
-    if ((x - far.back()).length() > step) far.push_back(x);
-  if (!closed && (p.back() - far.back()).length() > step * 0.2) far.push_back(p.back());
-  if (closed && far.size() > 3 && (far.back() - far.front()).length() < step) far.pop_back();
+    if ((x - kept.back()).length() > step) kept.push_back(x);
+  if (!closed && (p.back() - kept.back()).length() > step * 0.2) kept.push_back(p.back());
+  if (closed && kept.size() > 3 && (kept.back() - kept.front()).length() < step) kept.pop_back();
   try {
-    TopoDS_Shape s = geom::interpCurve(far.size() > 2 ? far : p, closed).shape;
+    TopoDS_Shape s = geom::interpCurve(kept.size() > 2 ? kept : p, closed).shape;
     if (!on && !closed) try {
         s = mdl::fitCrv(s, 3, step * 0.1);
       } catch (const std::exception&) {
