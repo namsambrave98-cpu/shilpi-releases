@@ -500,8 +500,11 @@ void App::toolbarsPage(float k) {
   // The toolbars, ticked when they show.
   ImGui::BeginChild("bars", {170 * k, 0}, ImGuiChildFlags_Borders);
   if (ImGui::Button("New", {-1, 0})) editBar_ = l.add("My tools").name, editTool_ = -1, l.place({editBar_}, Edge::Float, {95, 210}), barsMoved_ = true;
-  const std::vector<Toolbar> all = l.bars;
+  std::vector<Toolbar> all = l.bars;
+  // The sets of the left side go last, under a line of their own.
+  const auto sets = std::stable_partition(all.begin(), all.end(), [](const Toolbar& b) { return !isSideSet(b.name); }) - all.begin();
   for (auto& b : all) {
+    if (sets < std::ptrdiff_t(all.size()) && &b == &all[std::size_t(sets)]) ImGui::SeparatorText("Left side");
     ImGui::PushID(b.name.c_str());
     bool on = l.shown(b.name);
     if (ImGui::Checkbox("##on", &on)) on ? l.open(b.name) : l.hide(b.name);
@@ -517,6 +520,8 @@ void App::toolbarsPage(float k) {
   ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
   ImGui::TextWrapped("Drag buttons to move them, here or on the toolbars themselves. Drag one off to take it away, or a command from the list below to add it. Drag a toolbar by its tab to dock it at any side or let it float.");
   ImGui::PopStyleColor();
+  ImGui::Checkbox("The left side follows the picked tab", &l.follow);
+  if (const std::string tab = tabOf(bar->name); !tab.empty()) ImGui::TextDisabled("Shows on the left while the %s tab is picked.", tab.c_str());
   if (!standard) {
     static std::string name, of;
     if (of != bar->name) of = name = bar->name;
