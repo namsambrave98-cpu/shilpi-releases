@@ -7,6 +7,7 @@
 #include <BRepBuilderAPI_Transform.hxx>
 #include <BRepBuilderAPI_MakeVertex.hxx>
 #include <BRep_Tool.hxx>
+#include <TopoDS_Vertex.hxx>
 #include <gp_GTrsf.hxx>
 
 #include <algorithm>
@@ -130,6 +131,7 @@ TopoDS_Shape apply(const TopoDS_Shape& s, const Map& f) {
 }
 
 BBox boxOf(const Document& doc, ObjectId id) {
+  // The weak pointer tells an object apart from an older one that had the same address.
   static std::unordered_map<const void*, std::pair<std::weak_ptr<const Object>, BBox>> cache;
   auto o = doc.get(id);
   if (!o) return {};

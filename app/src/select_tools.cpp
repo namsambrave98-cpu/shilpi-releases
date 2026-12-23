@@ -184,6 +184,13 @@ void App::loadPrefs() {
   b("snap.cen", snaps_.center);
   b("snap.near", snaps_.near);
   b("snap.point", snaps_.point);
+  b("snap.int", snaps_.intersection);
+  b("snap.perp", snaps_.perpendicular);
+  b("snap.tan", snaps_.tangent);
+  b("snap.quad", snaps_.quadrant);
+  b("snap.knot", snaps_.knot);
+  b("snap.vertex", snaps_.vertex);
+  b("snap.project", snaps_.project);
   b("snap.grid", snaps_.grid);
   b("snap.ortho", snaps_.ortho);
   b("snap.planar", snaps_.planar);
@@ -226,6 +233,13 @@ void App::savePrefs() const {
   b("snap.cen", snaps_.center);
   b("snap.near", snaps_.near);
   b("snap.point", snaps_.point);
+  b("snap.int", snaps_.intersection);
+  b("snap.perp", snaps_.perpendicular);
+  b("snap.tan", snaps_.tangent);
+  b("snap.quad", snaps_.quadrant);
+  b("snap.knot", snaps_.knot);
+  b("snap.vertex", snaps_.vertex);
+  b("snap.project", snaps_.project);
   b("snap.grid", snaps_.grid);
   b("snap.ortho", snaps_.ortho);
   b("snap.planar", snaps_.planar);

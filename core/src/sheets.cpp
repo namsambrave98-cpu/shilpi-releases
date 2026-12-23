@@ -8,6 +8,7 @@
 #include "occt_util.hpp"
 
 #include <BRepBuilderAPI_MakePolygon.hxx>
+#include <TopoDS_Wire.hxx>
 #include <BRepAdaptor_Curve.hxx>
 #include <BRep_Tool.hxx>
 #include <GCPnts_QuasiUniformDeflection.hxx>

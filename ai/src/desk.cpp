@@ -1,0 +1,192 @@
+#include <akriti/ai/desk.hpp>
+
+#include <akriti/ai/mcp.hpp>
+
+#include <algorithm>
+
+namespace ak::ai {
+
+namespace {
+std::string dump(const json& j) { return j.dump(-1, ' ', false, json::error_handler_t::replace); }
+}  // namespace
+
+bool Desk::start(const std::string& channel) {
+  return server_.start(
+      channel, [this](const pipe::Peer& p, const std::string& l) { onLine(p, l); },
+      [this](const pipe::Peer& p) {
+        std::lock_guard g(m_);
+        closed_.push_back(p.id);
+      });
+}
+
+void Desk::stop() {
+  server_.stop();
+  std::lock_guard g(m_);
+  incoming_.clear();
+  std::erase_if(queue_, [](auto& c) { return c.peer != 0; });
+  live_.clear();
+}
+
+void Desk::setWindow(const std::string& title, double since) {
+  std::lock_guard g(m_);
+  window_ = title;
+  sinceUsed_ = since;
+}
+
+// Background thread.
+void Desk::onLine(const pipe::Peer& p, const std::string& line) {
+  json m = json::parse(line, nullptr, false);
+  if (!m.is_object() || !m.contains("type") || !m["type"].is_string()) return server_.drop(p.id);
+  const std::string type = m["type"].get<std::string>();
+  auto text = [&](const json& j, const char* k) { return j.is_object() && j.contains(k) && j[k].is_string() ? j[k].get<std::string>() : std::string(); };
+  if (type == "hello") {
+    json r;
+    {
+      std::lock_guard g(m_);
+      r = {{"type", "hello"}, {"app", "akriti"}, {"since_used", sinceUsed_}};
+    }
+    server_.send(p.id, dump(r));
+    return;
+  }
+  {
+    std::lock_guard g(m_);
+    if (type == "cancel") {
+      cancelled_.push_back({p.id, m.value("id", json(nullptr))});
+    } else if (type == "call") {
+      Call c;
+      c.peer = p.id;
+      c.linkId = m.value("id", json(nullptr));
+      c.caller.name = text(m.value("client", json::object()), "name");
+      // akriti-mcp is only the go-between: what matters is the program that started it.
+      const std::string self = pipe::programName(p.program);
+      c.caller.program = self == "akriti-mcp" && !p.launcher.empty() ? p.launcher : p.program;
+      c.tool = text(m, "tool");
+      c.args = m.value("args", json::object());
+      if (!c.args.is_object()) c.args = json::object();
+      if (incoming_.size() < 256) incoming_.push_back(std::move(c));
+    }
+  }
+  if (wake) wake();
+}
+
+std::uint64_t Desk::submit(const Caller& c, const std::string& tool, const json& args, Done done) {
+  Call x;
+  x.id = next_++;
+  x.caller = c;
+  x.tool = tool;
+  x.args = args;
+  x.done = std::move(done);
+  queue_.push_back(std::move(x));
+  return next_ - 1;
+}
+
+void Desk::cancel(std::uint64_t id) {
+  std::erase_if(queue_, [&](auto& c) { return c.id == id; });
+}
+
+void Desk::finish(Call& c, const json& result) {
+  if (c.done) c.done(result);
+  else server_.send(c.peer, dump({{"type", "result"}, {"id", c.linkId}, {"result", result}}));
+}
+
+void Desk::say(const Call& c, const std::string& what, bool failed, double now) {
+  activity_.push_back({now, c.caller.panel ? "AI panel" : Gate::title(c.caller), what, failed});
+  ++said_;
+  while (activity_.size() > 200) activity_.pop_front();
+}
+
+bool Desk::step(Call& c, double now) {
+  if (c.since < 0) c.since = now;
+  const bool outside = !c.caller.panel;
+  const bool late = outside && now - c.since > patience;
+  const ToolInfo* t = findTool(c.tool);
+  try {
+    if (!t) throw ToolError("This version of Akriti has no tool called " + plainText(c.tool, 60));
+    switch (gate_.connect(c.caller, t->effect != Effect::Look, now)) {
+      case Gate::Answer::Yes: break;
+      case Gate::Answer::No:
+        throw ToolError(t->effect == Effect::Look
+                            ? "The person has not allowed this app to use Akriti. They can change that in Akriti's AI tab"
+                            : "The person has not allowed this app to change anything in Akriti. They can change that in Akriti's AI tab");
+      case Gate::Answer::Waiting:
+        if (!late) return false;
+        throw ToolError("Akriti is asking the person whether this app may connect, and they have not answered yet. Ask them to look at "
+                        "Akriti, then call this again");
+    }
+    if (c.peer) live_[c.peer] = Gate::title(c.caller);
+    auto uses = box_.files(c.tool, c.args);
+    std::vector<std::string> approved;
+    for (auto& u : uses) {
+      switch (gate_.file(c.caller, u, now)) {
+        case Gate::Answer::Yes: approved.push_back(u.key()); break;
+        case Gate::Answer::No: throw ToolError("The person said no to using the file " + plainText(u.path, 260));
+        case Gate::Answer::Waiting:
+          if (!late) return false;
+          throw ToolError("Akriti is asking the person about the file " + plainText(u.path, 260) +
+                          ", and they have not answered yet. Ask them to look at Akriti, then call this again with the same arguments");
+      }
+    }
+    // Looking is always possible; changes wait until the person is not half way through something.
+    if (t->effect != Effect::Look && busy) {
+      std::string b = busy();
+      if (!b.empty()) {
+        if (!late) return false;
+        throw ToolError("The person is in the middle of " + plainText(b, 80) + ". Try again when they have finished");
+      }
+    }
+    for (auto& u : uses) gate_.used(c.caller, u);
+    ToolResult r = box_.call(c.tool, c.args, c.caller, approved);
+    say(c, ToolBox::describe(c.tool, c.args), false, now);
+    finish(c, r.toMcp());
+  } catch (const std::exception& e) {
+    say(c, "got an error (" + c.tool + "): " + plainText(e.what(), 160), true, now);
+    finish(c, errorResult(plainText(e.what(), 2000)));
+  } catch (...) {
+    say(c, "got an error (" + plainText(c.tool, 40) + ") from the geometry kernel", true, now);
+    finish(c, errorResult("The geometry kernel reported an error"));
+  }
+  return true;
+}
+
+void Desk::pump(double now) {
+  {
+    std::lock_guard g(m_);
+    for (auto& c : incoming_) c.id = next_++, queue_.push_back(std::move(c));
+    incoming_.clear();
+    for (auto& [peer, id] : cancelled_) std::erase_if(queue_, [&](auto& c) { return c.peer == peer && c.peer && c.linkId == id; });
+    cancelled_.clear();
+    for (auto peer : closed_) {
+      std::erase_if(queue_, [&](auto& c) { return c.peer == peer; });
+      live_.erase(peer);
+    }
+    closed_.clear();
+  }
+  // First come, first served for each app; one that waits for an answer does not hold up another.
+  std::set<std::uint64_t> held;
+  for (auto it = queue_.begin(); it != queue_.end();) {
+    if (held.count(it->peer)) {
+      ++it;
+      continue;
+    }
+    Call c = std::move(*it);
+    if (!step(c, now)) {
+      held.insert(c.peer);
+      *it = std::move(c);
+      ++it;
+      continue;
+    }
+    // finish() may have queued the next call of the panel: the iterator stays good in a list.
+    it = queue_.erase(it);
+    break;  // one finished call a frame keeps the screen alive
+  }
+  if (!queue_.empty() && held.empty() && wake) wake();
+  box_.sync();
+}
+
+std::vector<std::string> Desk::connected() const {
+  std::set<std::string> s;
+  for (auto& [id, t] : live_) s.insert(t);
+  return {s.begin(), s.end()};
+}
+
+}  // namespace ak::ai

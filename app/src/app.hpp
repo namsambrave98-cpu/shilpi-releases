@@ -99,6 +99,8 @@ struct SelectionFilter {
   bool edges = true, faces = true;  // sub-objects for commands that take them
 };
 
+class AiScreen;
+
 class LayersPanel;
 // A key and the command it runs; "Ctrl+Shift+E", "Zoom Extents".
 struct Shortcut {
@@ -114,6 +116,8 @@ struct AppCommand {
 };
 
 class App {
+  friend class AiScreen;  // ai_screen.hpp: AI apps and the AI tab
+
  public:
   App(render::Gpu& gpu, GLFWwindow* window);
   ~App();
@@ -122,6 +126,8 @@ class App {
   // drawn into before ImGui renders.
   void frame();
   bool quitRequested() const { return quit_; }
+  void requestQuit();  // asks about unsaved work first
+  void pumpAi();        // every turn of the main loop, also while minimised
   bool resting() const;  // the screen has nothing to animate, so the next frame can wait for input
   void openFile(const std::string& path);
   // Run fully typed command lines separated by ';' (start-up scripts, demos).
@@ -221,6 +227,7 @@ class App {
   void zoomToRect(ViewPanel& v, double x0, double y0, double x1, double y1, std::uint32_t pw, std::uint32_t ph);
   cursor::Aids aids_;
   AidsKey aidsKey_;
+  bool SnapSettings::*oneShot_ = nullptr;  // a snap used for one point only
   cursor::Track hoverTrack_;
   ObjDrag objDrag_;
   std::vector<ClipItem> clipboard_;
@@ -278,7 +285,13 @@ class App {
   void zoomExtentsAll();
   void newDocument();
   void openDialog();
-  void saveDocument(bool saveAs);
+  void startNew();
+  void loadFile(const std::string& path, bool own);  // own: an Akriti file, which replaces the model
+  bool saveDocument(bool saveAs);  // false: called off or failed
+  bool unsaved() const;
+  void markSaved();
+  void askThen(std::function<void()> then);
+  void savePrompt();
   void exportDialog(bool selectedOnly);
   std::vector<render::OverlayLine> previewLines(const ViewPanel& v) const;
   bool commandWantsPoint() const;
@@ -293,6 +306,8 @@ class App {
   int activeView_ = 3;
   int maximized_ = -1;
   Persona persona_ = Persona::Model;
+  std::unique_ptr<AiScreen> ai_;
+  std::string* printTo_ = nullptr;           // set while an AI runs a view command: its messages go there
   std::unique_ptr<LayersPanel> layersUi_;    // layers_panel.hpp
   std::unique_ptr<DraftUi> draft_;           // the 2D drafting screen, draft/ui.hpp
   SnapSettings snaps_;
@@ -394,6 +409,9 @@ class App {
   // file
   std::string currentPath_;
   std::uint64_t savedChange_ = 0;
+  std::string savedGraph_;       // the nodes when last saved
+  std::function<void()> asked_;  // waits for the answer to "Save changes?"
+  bool askedFromDraft_ = false;
   bool quit_ = false;
   double fps_ = 0;
 };

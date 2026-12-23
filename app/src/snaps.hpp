@@ -8,6 +8,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <vector>
 
 namespace ak::app {
 
@@ -17,6 +18,13 @@ struct SnapSettings {
   bool center = true;
   bool near = false;
   bool point = true;
+  bool intersection = true;
+  bool perpendicular = false;
+  bool tangent = false;
+  bool quadrant = false;
+  bool knot = false;
+  bool vertex = false;  // mesh vertices
+  bool project = false; // snapped points go down onto the construction plane
   bool grid = false;
   bool ortho = false;   // F8: hold to multiples of orthoAngle from the last point
   double orthoAngle = 90;
@@ -25,6 +33,8 @@ struct SnapSettings {
   bool hideBehind = true;  // in shaded views, ignore snap points hidden behind surfaces
   double gridStep = 1.0;
   double radiusPx = 12;
+  std::optional<Vec3> level; // Planar: Project goes to the level through this point instead
+  std::optional<Vec3> from;  // the last point: Perp and Tan are measured from it
   const std::set<ObjectId>* skip = nullptr;  // objects being dragged: not snapped to
 };
 
@@ -32,8 +42,18 @@ struct SnapResult {
   Vec3 point;
   std::string kind;  // "End", "Mid", "Cen", "Near", "Point", "Grid", ""
   bool snapped = false;  // an object snap found it
+  std::optional<Vec3> from3d;  // Project: the true point it was projected from
   Vec3 at;               // where the marker goes (the snapped point, even when a lock holds the cursor elsewhere)
 };
+
+// The snaps by name, for the Osnap panel, one-shot snaps and the settings file.
+struct SnapName {
+  const char* name;   // as typed for a one-shot snap, and shown on the marker
+  const char* label;  // on the panel
+  bool SnapSettings::*flag;
+  const char* tip;
+};
+const std::vector<SnapName>& snapNames();
 
 // Find the object snap under a cursor position in a viewport. Grid snap, ortho and the other
 // drawing aids are applied afterwards (akriti/cursor.hpp).

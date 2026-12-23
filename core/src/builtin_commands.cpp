@@ -1570,12 +1570,12 @@ void registerBuiltinCommands(CommandRegistry& r) {
   registerClippingCommands(r);
   registerHistoryCommands(r);
   registerNurbsCommands(r);
+  registerLayerCommands(r);
+  registerLayoutCommands(r);
   registerTransformCommands(r);
   registerArrayCommands(r);
   registerAnnotationCommands(r);
   registerHatchCommands(r);
-  registerLayerCommands(r);
-  registerLayoutCommands(r);
 }
 
 }  // namespace ak

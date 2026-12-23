@@ -165,7 +165,7 @@ struct Reader::Impl {
         for (int d = 0; d < l.DashCount(); ++d) hl.dashes.push_back(std::abs(l.Dash(d)) * k);
         p.lines.push_back(hl);
       }
-      auto near = [](const HatchPattern& a, const HatchPattern& b) {
+      auto alike = [](const HatchPattern& a, const HatchPattern& b) {
         if (a.solid != b.solid || a.lines.size() != b.lines.size()) return false;
         for (std::size_t i = 0; i < a.lines.size(); ++i) {
           auto &x = a.lines[i], &y = b.lines[i];
@@ -179,7 +179,7 @@ struct Reader::Impl {
       for (int n = 2;; ++n) {
         const HatchPattern* have = doc.hatch(p.name);
         if (!have) break;
-        if (near(*have, p)) {
+        if (alike(*have, p)) {
           hatches[h.Index()] = have->name;
           return;
         }
@@ -770,11 +770,11 @@ ON_Object* Writer::geometry(const Object& o) const {
   w.m_vp.SetCameraLocation(pnt(v.target - a.dir * back));
   w.m_vp.SetCameraDirection(dir(a.dir * back));
   w.m_vp.SetCameraUp(dir(a.up));
-  double n = std::max(back * 0.001, v.isParallel() ? 0.01 : 1.0), far = back + (v.target - box.center()).length() + reach;
+  double n = std::max(back * 0.001, v.isParallel() ? 0.01 : 1.0), farAt = back + (v.target - box.center()).length() + reach;
   double hw, hh;
   if (v.isParallel()) hw = r.width() * v.scale / 2, hh = r.height() * v.scale / 2;
   else hh = n * std::tan(v.fov * kPi / 360), hw = hh * r.width() / r.height();
-  w.m_vp.SetFrustum(-hw, hw, -hh, hh, n, far);
+  w.m_vp.SetFrustum(-hw, hw, -hh, hh, n, farAt);
   w.m_vp.SetScreenPort(0, int(std::lround(r.width() * 4)), int(std::lround(r.height() * 4)), 0, 0, 0xffff);
   w.SetTargetPoint(pnt(v.target));
   w.m_vp.SetViewportId(p_->details.at(o.id));

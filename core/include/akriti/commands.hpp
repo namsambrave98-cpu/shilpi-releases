@@ -242,14 +242,14 @@ void registerHoleCommands(CommandRegistry& reg);       // hole_commands.cpp
 void registerClippingCommands(CommandRegistry& reg);   // clipping_commands.cpp
 void registerHistoryCommands(CommandRegistry& reg);    // history.cpp
 void registerNurbsCommands(CommandRegistry& reg);      // nurbs_commands.cpp
+void registerLayerCommands(CommandRegistry& reg);      // layer_commands.cpp
+void registerLayoutCommands(CommandRegistry& reg);     // layout_commands.cpp
 void registerTransformCommands(CommandRegistry& reg);  // transform_commands.cpp
 void registerArrayCommands(CommandRegistry& reg);      // array_commands.cpp
 void registerAnnotationCommands(CommandRegistry& reg); // annotation_commands.cpp
 std::vector<Object> explodedAnnotation(const Document& doc, const Object& o);  // its lines, arrowheads and text apart
 void registerHatchCommands(CommandRegistry& reg);      // hatch_commands.cpp
 void registerMake2DCommands(CommandRegistry& reg);     // make2d_commands.cpp
-void registerLayerCommands(CommandRegistry& reg);      // layer_commands.cpp
-void registerLayoutCommands(CommandRegistry& reg);     // layout_commands.cpp
 
 // Parse "x,y,z", "x,y", "@dx,dy,dz" (relative) or "@dist<angle" (polar, on the cplane).
 std::optional<Vec3> parsePoint(const std::string& text, const Plane& cplane, const std::optional<Vec3>& last);

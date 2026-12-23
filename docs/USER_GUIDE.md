@@ -292,6 +292,11 @@ outputs.
 **View > Grasshopper** runs your own Grasshopper definitions in the Rhino on this
 computer and keeps their result in the model. See [GRASSHOPPER.md](GRASSHOPPER.md).
 
+## AI
+
+The *AI* tab lets an AI work in the open model, and connects Claude Desktop and Claude Code.
+See [AI.md](AI.md).
+
 ## Python
 
 The *Python* tab runs scripts against the open document as one undo step.

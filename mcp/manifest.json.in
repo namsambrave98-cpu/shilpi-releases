@@ -1,0 +1,20 @@
+{
+  "manifest_version": "0.3",
+  "name": "akriti",
+  "display_name": "Akriti",
+  "version": "@PROJECT_VERSION@",
+  "description": "Lets Claude look at and work in the model open in Akriti on this computer.",
+  "long_description": "Ask Claude about the model that is open in Akriti, or ask it to draw, change, measure, build node graphs and look at views.\n\nAkriti has to be open. It asks you before Claude connects and before any file is opened, saved or exported. Every change Claude makes is one Undo in Akriti. The connection stays on this computer.",
+  "author": { "name": "Akriti" },
+  "server": {
+    "type": "binary",
+    "entry_point": "server/akriti-mcp.exe",
+    "mcp_config": { "command": "${__dirname}/server/akriti-mcp.exe", "args": [] }
+  },
+  "tools": [
+@AKRITI_MCPB_TOOLS@
+  ],
+  "keywords": ["CAD", "3D", "modelling"],
+  "license": "Apache-2.0",
+  "compatibility": { "platforms": ["win32"] }
+}
