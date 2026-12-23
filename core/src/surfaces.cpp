@@ -348,6 +348,8 @@ TopoDS_Shape networkSrf(const std::vector<TopoDS_Shape>& curves) {
     try {
       return nurbs::networkSurface(a, b, 1e-3);
     } catch (const GeometryError&) {  // not a full grid, as when three sides meet: fit a surface instead
+      for (auto& c : curves)
+        if (const auto p = sample(c, 2); (p[0] - p[1]).length() < 1e-7) throw;  // a fitted one has no way round
     }
   }
   BRepOffsetAPI_MakeFilling fill(3, 15, 2, Standard_False, 1e-5, 1e-4, 0.01, 0.1, 8, 9);

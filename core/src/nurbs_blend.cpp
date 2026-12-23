@@ -7,6 +7,7 @@
 #include <akriti/geometry.hpp>
 
 #include "nurbs_target.hpp"
+#include "nurbs_through.hpp"
 #include "occt_util.hpp"
 
 #include <BRepBuilderAPI_MakeFace.hxx>
@@ -26,41 +27,6 @@ void require(bool ok, const char* why) {
   if (!ok) throw GeometryError(why);
 }
 
-// Values between places along the edges: a cubic spline that is smooth to the second derivative,
-// round the seam as well on closed edges.
-class Between {
- public:
-  Between(std::vector<double> x, std::vector<double> y, bool closed) : x_(std::move(x)), y_(std::move(y)), closed_(closed) {
-    const std::size_t n = x_.size();
-    m_.assign(n, 0.0);
-    flat_ = std::all_of(y_.begin(), y_.end(), [&](double v) { return v == y_[0]; });
-    if (flat_ || n < 3 - std::size_t(closed)) return;
-    if (closed) x_.push_back(x_[0] + 1), y_.push_back(y_[0]), m_.push_back(0);
-    // Second derivatives, by relaxation: a handful of places, strongly diagonal.
-    const std::size_t e = x_.size();
-    for (int it = 0; it < 200; ++it)
-      for (std::size_t i = closed ? 0 : 1; i + 1 < e; ++i) {
-        const std::size_t p = i ? i - 1 : e - 2;
-        const double h0 = i ? x_[i] - x_[p] : x_[e - 1] - x_[e - 2], h1 = x_[i + 1] - x_[i];
-        const double s0 = (y_[i] - y_[p]) / h0, s1 = (y_[i + 1] - y_[i]) / h1;
-        m_[i] = (6 * (s1 - s0) - h0 * m_[p] - h1 * m_[i + 1]) / (2 * (h0 + h1));
-        if (i == 0) m_[e - 1] = m_[0];
-      }
-  }
-  double operator()(double t) const {
-    if (flat_ || x_.size() == 1) return y_[0];
-    if (closed_ && t < x_[0]) t += 1;
-    std::size_t i = 0;
-    while (i + 2 < x_.size() && t > x_[i + 1]) ++i;
-    const double h = x_[i + 1] - x_[i], b = std::clamp((t - x_[i]) / h, 0.0, 1.0), a = 1 - b;
-    return a * y_[i] + b * y_[i + 1] + ((a * a * a - a) * m_[i] + (b * b * b - b) * m_[i + 1]) * h * h / 6;
-  }
-
- private:
-  std::vector<double> x_, y_, m_;
-  bool closed_, flat_ = false;
-};
-
 }  // namespace
 
 struct Blend::Impl {
@@ -72,7 +38,7 @@ struct Blend::Impl {
   Num tu;            // knots across
   double size = 1;
   double w0 = 1, w1 = 1, wm = 1;  // width of the gap at both ends and halfway
-  std::vector<Between> bulge, slide, turn;  // one for each side
+  std::vector<Smooth> bulge, slide, turn;  // one for each side
 
   double width(double t) const { return o.sameHeight ? wm : w0 + (w1 - w0) * t; }
   bool plain(int s) const {

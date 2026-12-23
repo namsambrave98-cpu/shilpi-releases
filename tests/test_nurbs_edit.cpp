@@ -1056,3 +1056,68 @@ TEST_CASE("Sweep2 keeps to rails and sections with few control points") {
       }
   }
 }
+
+TEST_CASE("NetworkSrf through closed curves is smooth all the way round") {
+  Document d;
+  std::vector<std::string> curves;
+  int ways = 1;
+  const double off = 5e-4;  // half the document's tolerance
+  SUBCASE("rings along four profiles, seams on different sides") {
+    curves = {"Circle 0,0,0 20", "Circle 0,0,30 30", "Circle 0,0,70 15"};
+    for (const char* k : {"1,0", "0,1", "-1,0", "0,-1"}) {
+      double x, y;
+      std::sscanf(k, "%lf,%lf", &x, &y);
+      char l[200];
+      std::snprintf(l, sizeof l, "InterpCrv %g,%g,0 %g,%g,30 %g,%g,70 enter", 20 * x, 20 * y, 30 * x, 30 * y, 15 * x, 15 * y);
+      curves.push_back(l);
+    }
+  }
+  SUBCASE("two profiles and long rings") {
+    curves = {"Ellipse 0,0,0 30 20", "Ellipse 0,0,50 35 25", "InterpCrv 30,0,0 40,0,20 35,0,50 enter", "InterpCrv -30,0,0 -45,0,30 -35,0,50 enter"};
+  }
+  SUBCASE("rings with a corner where they start keep it") {
+    curves = {"InterpCrv 30,0,0 0,20,0 -20,0,0 0,-25,0 30,0,0 enter", "InterpCrv 35,0,50 0,25,50 -35,0,50 0,-20,50 35,0,50 enter", "InterpCrv 30,0,0 40,0,20 35,0,50 enter", "InterpCrv -20,0,0 -40,0,30 -35,0,50 enter"};
+    ways = 0;
+  }
+  SUBCASE("closed both ways") {
+    ways = 2;
+    curves = {"Circle 0,0,0 50", "Circle 0,0,0 70", "Circle 0,0,10 60", "Circle 0,0,-10 60"};
+  }
+  std::vector<ObjectId> c;
+  for (auto& l : curves) c.push_back(one(d, l));
+  if (ways == 2)
+    for (int i = 0; i < 5; ++i) {
+      const auto r = one(d, "Circle 60,0,0 10");
+      run(d, "Rotate3D " + ref(r) + " enter 60,0,0 70,0,0 90");
+      run(d, "Rotate " + ref(r) + " enter 0,0,0 " + std::to_string(i * 72));
+      c.push_back(r);
+    }
+  if (ways) run(d, "CrvSeam " + ref(c[1]) + " 0,-30,30");
+  std::string l = "NetworkSrf";
+  for (auto id : c) l += " " + ref(id);
+  const auto s = one(d, l + " enter");
+  const TopoDS_Shape x = shape(d, s);
+  REQUIRE(count(x, TopAbs_FACE) == 1);
+  CHECK(valid(x));
+  for (auto id : c) CHECK(offCurve(shape(d, id), x) < off);
+  const auto b = srfOf(x);
+  CHECK(int(b->IsUClosed()) + int(b->IsVClosed()) == std::max(1, ways));
+  CHECK(b->NbUPoles() * b->NbVPoles() < 2600);
+  if (ways == 0) return;
+  // Across the seam: the same tangent plane and curvature on both sides.
+  double u0, u1, v0, v1;
+  b->Bounds(u0, u1, v0, v1);
+  for (int dir = 0; dir < 2; ++dir) {
+    if (!(dir == 0 ? b->IsUClosed() : b->IsVClosed())) continue;
+    for (int i = 1; i < 10; ++i) {
+      gp_Pnt p, q;
+      gp_Vec a1, a2, a11, a22, a12, b1, b2, b11, b22, b12;
+      const double u = u0 + (u1 - u0) * i / 10, v = v0 + (v1 - v0) * i / 10;
+      b->D2(dir == 0 ? u0 : u, dir == 0 ? v : v0, p, a1, a2, a11, a22, a12);
+      b->D2(dir == 0 ? u1 : u, dir == 0 ? v : v1, q, b1, b2, b11, b22, b12);
+      CHECK(p.Distance(q) < 1e-9);
+      CHECK((a1 - b1).Magnitude() + (a2 - b2).Magnitude() < 1e-6 * (a1.Magnitude() + a2.Magnitude()));
+      CHECK((a11 - b11).Magnitude() + (a22 - b22).Magnitude() < 1e-5 * (a11.Magnitude() + a22.Magnitude()));
+    }
+  }
+}

@@ -6,10 +6,9 @@
 #include <akriti/geometry.hpp>
 #include <akriti/nurbs.hpp>
 
+#include "nurbs_target.hpp"
 #include "nurbs_through.hpp"
 
-#include <BRepBuilderAPI_MakeFace.hxx>
-#include <Precision.hxx>
 #include <TopExp_Explorer.hxx>
 #include <TopoDS.hxx>
 
@@ -69,6 +68,9 @@ struct Family {
   std::vector<Handle(Geom_BSplineCurve)> c;
   std::vector<Num> at;  // own parameters where each curve meets the curves of the other family
   Num common;           // the shared ones
+  std::vector<Lengths> len;  // when not empty, `at` counts by length: some curve does not run evenly
+  bool closed = false;  // its curves are; the first crossing then counts again at the end
+  bool smooth = false;  // and they run on smoothly there
 };
 
 // Shared parameters for a family: the average of what the curves have.
@@ -80,21 +82,76 @@ void share(Family& f) {
   f.common[0] = 0, f.common[n - 1] = 1;
 }
 
+// How a curve carries on over a place: 3 for a corner, 2 where the curvature jumps, else 1. Its
+// parameters may jump there without that; `even` says whether they do.
+int breakBetween(const Handle(Geom_BSplineCurve)& c, double before, double after, bool& even) {
+  gp_Pnt p;
+  gp_Vec a, b, a2, b2;
+  c->D2(before, p, a, a2), c->D2(after, p, b, b2);
+  const double la = a.Magnitude(), lb = b.Magnitude();
+  if ((a - b).Magnitude() > 1e-5 * (la + lb) || (a2 - b2).Magnitude() > 1e-4 * (a2.Magnitude() + b2.Magnitude()) + 1e-9 * la) even = false;
+  if (la < 1e-12 || lb < 1e-12 || a.Angle(b) > 1e-4) return 3;
+  const gp_Vec ka = a.Crossed(a2) / (la * la * la), kb = b.Crossed(b2) / (lb * lb * lb);
+  return (ka - kb).Magnitude() > 1e-4 * (ka.Magnitude() + kb.Magnitude()) ? 2 : 1;
+}
+int breakAt(const Handle(Geom_BSplineCurve)& c, int k, bool& even) {
+  if (c->Degree() - c->Multiplicity(k) >= 2) return 1;
+  const double x = c->Knot(k), e = 1e-9 * (c->LastParameter() - c->FirstParameter());
+  return breakBetween(c, x - e, x + e, even);
+}
+// Curves whose parameters jump, like circles made of arcs, are taken by length instead.
+void even(Family& f) {
+  bool ok = true;
+  f.smooth = f.closed;
+  for (auto& c : f.c) {
+    for (int k = 2; k < c->NbKnots(); ++k) breakAt(c, k, ok);
+    if (f.closed) f.smooth &= breakBetween(c, c->LastParameter(), c->FirstParameter(), ok) < 3;
+  }
+  if (ok) return;
+  for (std::size_t i = 0; i < f.c.size(); ++i) {
+    f.len.emplace_back(f.c[i]);
+    for (double& p : f.at[i]) p = f.len[i].share(p);
+  }
+}
+
+// The two ends of a closed direction brought to the same first and second derivative. They differ
+// by no more than the curves were allowed to when they got their common knots.
+void closeUp(Spline& s) {
+  Spline r = s;
+  r.reverse();
+  auto ends = [](const Spline& x) {
+    const Spline d = x.derivative(), e = d.derivative();
+    return Start{{x.cp.front(), d.cp.front(), e.cp.front()}};
+  };
+  if (s.n() < 7) return;
+  Start a = ends(s), b = ends(r);
+  for (std::size_t c = 0; c < a.h[0].size(); ++c) {
+    const double p = 0.5 * (a.h[0][c] + b.h[0][c]), d = 0.5 * (a.h[1][c] - b.h[1][c]), e = 0.5 * (a.h[2][c] + b.h[2][c]);
+    a.h[0][c] = b.h[0][c] = p, a.h[1][c] = d, b.h[1][c] = -d, a.h[2][c] = b.h[2][c] = e;
+  }
+  Num q[3], w[3];
+  startRows(s.deg, s.t, a, q[0], q[1], q[2]), startRows(r.deg, r.t, b, w[0], w[1], w[2]);
+  for (std::size_t i = 0; i < 3; ++i) s.cp[i] = q[i], s.cp[s.cp.size() - 1 - i] = w[i];
+}
+
 // All curves of a family as cubics with the same knots over [0, 1], within tol.
 std::vector<Spline> commonKnots(const Family& f, double tol) {
   std::vector<Pace> pace;
-  for (auto& a : f.at) pace.emplace_back(f.common, a);
+  for (auto& a : f.at) pace.emplace_back(f.common, a, f.smooth);
   auto value = [&](std::size_t i, double u) {
-    const gp_Pnt p = f.c[i]->Value(std::clamp(pace[i](u), f.c[i]->FirstParameter(), f.c[i]->LastParameter()));
+    const double q = f.len.empty() ? pace[i](u) : f.len[i].at(pace[i](u));
+    const gp_Pnt p = f.c[i]->Value(std::clamp(q, f.c[i]->FirstParameter(), f.c[i]->LastParameter()));
     return Num{p.X(), p.Y(), p.Z()};
   };
   std::vector<double> knots;
   for (std::size_t i = 0; i < f.c.size(); ++i) {
     std::vector<double> own;
     for (int k = 1; k <= f.c[i]->NbKnots(); ++k) {
-      const double x = f.c[i]->Knot(k);
+      const double x = f.len.empty() ? f.c[i]->Knot(k) : f.len[i].share(f.c[i]->Knot(k));
       if (x <= f.at[i].front() + 1e-9 || x >= f.at[i].back() - 1e-9) continue;
-      const int mult = std::clamp(f.c[i]->Multiplicity(k) + 3 - f.c[i]->Degree(), 1, 3);
+      bool jumps = true;
+      int mult = breakAt(f.c[i], k, jumps);
+      if (!f.len.empty() && mult == 1) continue;  // nothing happens there by length
       own.insert(own.end(), std::size_t(mult), pace[i].inverse(x));
     }
     knots = mergeKnots(knots, own, 1e-6);
@@ -103,7 +160,10 @@ std::vector<Spline> commonKnots(const Family& f, double tol) {
   for (int pass = 0; pass < 12; ++pass) {
     const Num t = clampedKnots(3, 0, 1, knots);
     r.clear();
-    for (std::size_t i = 0; i < f.c.size(); ++i) r.push_back(interpolate(3, t, [&](double u) { return value(i, u); }));
+    for (std::size_t i = 0; i < f.c.size(); ++i) {
+      r.push_back(interpolate(3, t, [&](double u) { return value(i, u); }));
+      if (f.smooth) closeUp(r.back());
+    }
     std::vector<double> x{0};
     for (double k : knots)
       if (k > x.back() + 1e-12) x.push_back(k);
@@ -126,20 +186,18 @@ std::vector<Spline> commonKnots(const Family& f, double tol) {
   return r;
 }
 
-// Rows of values at `at` in the second direction, each a spline in the first, as a net.
-Net skin(const std::vector<Spline>& rows, const Num& at) {
-  const int q = std::min<int>(3, int(at.size()) - 1);
+// Rows of values at places in the second direction, each a spline in the first, as a net.
+Net skin(const std::vector<Spline>& rows, const Through& way) {
   Net n;
-  n.degV = q;
-  n.tv = throughKnots(q, at);
-  const auto m = toPoints(q, n.tv, at);
+  n.degV = way.deg;
+  n.tv = way.t;
   n.u.deg = rows[0].deg, n.u.t = rows[0].t;
   for (std::size_t i = 0; i < rows[0].cp.size(); ++i) {
     Num row;
-    for (std::size_t j = 0; j < at.size(); ++j) {
+    for (auto& m : way.m) {
       std::array<double, 4> p{0, 0, 0, 1};
-      for (std::size_t k = 0; k < at.size(); ++k)
-        for (std::size_t c = 0; c < 3; ++c) p[c] += m[j][k] * rows[k].cp[i][c];
+      for (std::size_t k = 0; k < m.size(); ++k)
+        for (std::size_t c = 0; c < 3; ++c) p[c] += m[k] * rows[k].cp[i][c];
       row.insert(row.end(), p.begin(), p.end());
     }
     n.u.cp.push_back(row);
@@ -147,11 +205,39 @@ Net skin(const std::vector<Spline>& rows, const Num& at) {
   return n;
 }
 
+bool isClosed(const Handle(Geom_BSplineCurve)& c) { return c->StartPoint().Distance(c->EndPoint()) < 1e-7; }
+
 void matchKnots(Net& a, Net& b) {
   makeCompatible(a.u, b.u);
   Net x = a.transposed(), y = b.transposed();
   makeCompatible(x.u, y.u);
   a = x.transposed(), b = y.transposed();
+}
+
+void turn(Family& f, std::size_t i) {
+  for (double& p : f.at[i]) p = f.c[i]->ReversedParameter(p);
+  f.c[i] = Handle(Geom_BSplineCurve)::DownCast(f.c[i]->Reversed());
+}
+// Closed curves of a family: the crossings in order along the first, and the others round the same way.
+void sameWay(Family& f) {
+  const std::size_t n = f.at[0].size();
+  auto share = [&](std::size_t i, std::size_t j) { return (f.at[i][j] - f.c[i]->FirstParameter()) / (f.c[i]->LastParameter() - f.c[i]->FirstParameter()); };
+  for (std::size_t i = 1; i < f.c.size(); ++i) {
+    double same = 0, back = 0;  // how the crossings go round; with few of them, how the curves do
+    for (std::size_t j = 1; j + 1 < n; ++j) same += std::abs(share(i, j) - share(0, j)), back += std::abs(1 - share(i, j) - share(0, j));
+    if (std::abs(same - back) < 0.05 * double(n)) {
+      same = back = 0;
+      const gp_Vec off(f.c[0]->StartPoint(), f.c[i]->StartPoint());
+      for (double t : {0.2, 0.4, 0.6, 0.8}) {
+        auto at = [&](std::size_t k, double x) { return f.c[k]->Value(f.c[k]->FirstParameter() + (f.c[k]->LastParameter() - f.c[k]->FirstParameter()) * x); };
+        same += at(0, t).Translated(off).Distance(at(i, t)), back += at(0, t).Translated(off).Distance(at(i, 1 - t));
+      }
+    }
+    if (back < same) {
+      turn(f, i);
+      std::swap(f.at[i].front(), f.at[i].back());
+    }
+  }
 }
 
 }  // namespace
@@ -170,49 +256,87 @@ TopoDS_Shape networkSurface(const std::vector<TopoDS_Shape>& first, const std::v
       x[i][j] = nearest(a.c[i], b.c[j]);
       if (x[i][j].gap > std::max(10 * tol, 1e-3 * size)) throw GeometryError("every curve of one direction must cross every curve of the other");
     }
+  // Along a closed curve the order of the others is the order it meets them in.
+  if (isClosed(a.c[0]) || isClosed(b.c[0])) {
+    std::vector<std::size_t> p(na), q(nb);
+    std::iota(p.begin(), p.end(), 0), std::iota(q.begin(), q.end(), 0);
+    if (isClosed(a.c[0])) std::sort(q.begin(), q.end(), [&](std::size_t i, std::size_t j) { return x[0][i].a < x[0][j].a; });
+    if (isClosed(b.c[0])) std::sort(p.begin(), p.end(), [&](std::size_t i, std::size_t j) { return x[i][0].b < x[j][0].b; });
+    const auto was = x;
+    const Family fa = a, fb = b;
+    for (std::size_t i = 0; i < na; ++i) {
+      a.c[i] = fa.c[p[i]];
+      for (std::size_t j = 0; j < nb; ++j) b.c[j] = fb.c[q[j]], x[i][j] = was[p[i]][q[j]];
+    }
+  }
+  // Closed curves start on the first curve that crosses them.
+  a.closed = std::all_of(a.c.begin(), a.c.end(), isClosed), b.closed = std::all_of(b.c.begin(), b.c.end(), isClosed);
+  const bool closed[2] = {a.closed, b.closed};
+  for (int way = 0; way < 2; ++way) {
+    if (!closed[way]) continue;
+    Family& f = way == 0 ? a : b;
+    for (std::size_t i = 0; i < f.c.size(); ++i) {
+      const gp_Pnt p = f.c[i]->Value(way == 0 ? x[i][0].a : x[0][i].b);
+      f.c[i] = curveNurbs(makeNonPeriodic(moveSeam(curveShape(f.c[i]), {p.X(), p.Y(), p.Z()})));
+    }
+  }
+  if (a.closed || b.closed)
+    for (std::size_t i = 0; i < na; ++i)
+      for (std::size_t j = 0; j < nb; ++j) x[i][j] = nearest(a.c[i], b.c[j]);
   // Curves run the same way: the crossings rise along each.
   a.at.assign(na, Num(nb)), b.at.assign(nb, Num(na));
   for (std::size_t i = 0; i < na; ++i)
     for (std::size_t j = 0; j < nb; ++j) a.at[i][j] = x[i][j].a, b.at[j][i] = x[i][j].b;
-  for (Family* f : {&a, &b})
-    for (std::size_t i = 0; i < f->c.size(); ++i) {
-      if (f->at[i].front() > f->at[i].back()) {
-        for (double& p : f->at[i]) p = f->c[i]->ReversedParameter(p);
-        f->c[i] = Handle(Geom_BSplineCurve)::DownCast(f->c[i]->Reversed());
+  for (Family* f : {&a, &b}) {
+    if (f->closed) {
+      for (std::size_t i = 0; i < f->c.size(); ++i) {
+        f->at[i][0] = f->c[i]->FirstParameter();
+        f->at[i].push_back(f->c[i]->LastParameter());
       }
+      sameWay(*f);
+    }
+    for (std::size_t i = 0; i < f->c.size(); ++i) {
+      if (f->at[i].front() > f->at[i].back()) turn(*f, i);
       for (std::size_t j = 0; j + 1 < f->at[i].size(); ++j)
         if (f->at[i][j + 1] - f->at[i][j] < 1e-9 * (f->c[i]->LastParameter() - f->c[i]->FirstParameter()))
           throw GeometryError("the curves of one direction cross those of the other in different orders");
     }
+  }
+  // A closed direction ends with its first curve again.
+  if (a.closed) b.c.push_back(b.c[0]), b.at.push_back(b.at[0]);
+  if (b.closed) a.c.push_back(a.c[0]), a.at.push_back(a.at[0]);
+  even(a), even(b);
   share(a), share(b);
-  const auto ra = commonKnots(a, 0.05 * tol), rb = commonKnots(b, 0.05 * tol);
-  Net s = skin(ra, b.common), t = skin(rb, a.common).transposed();
+  const auto ra = commonKnots(a, 0.2 * tol), rb = commonKnots(b, 0.2 * tol);
+  const Through alongA(a.common, a.smooth), alongB(b.common, b.smooth);
+  Net s = skin(ra, alongB), t = skin(rb, alongA).transposed();
   // The surface through the crossings.
   std::vector<Spline> rows;
-  const int q = std::min<int>(3, int(nb) - 1);
-  const Num tq = throughKnots(q, a.common);
-  const auto m = toPoints(q, tq, a.common);
-  for (std::size_t i = 0; i < na; ++i) {
+  for (std::size_t i = 0; i < a.c.size(); ++i) {
     Spline r;
-    r.deg = q, r.t = tq;
-    for (std::size_t j = 0; j < nb; ++j) {
+    r.deg = alongA.deg, r.t = alongA.t;
+    for (auto& m : alongA.m) {
       Num p(3, 0.0);
-      for (std::size_t k = 0; k < nb; ++k) {
-        const gp_Pnt c = b.c[k]->Value(b.at[k][i]);
-        p[0] += m[j][k] * c.X(), p[1] += m[j][k] * c.Y(), p[2] += m[j][k] * c.Z();
+      for (std::size_t k = 0; k < m.size(); ++k) {
+        const gp_Pnt c = b.c[k]->Value(b.len.empty() ? b.at[k][i] : b.len[k].at(b.at[k][i]));
+        p[0] += m[k] * c.X(), p[1] += m[k] * c.Y(), p[2] += m[k] * c.Z();
       }
       r.cp.push_back(p);
     }
     rows.push_back(r);
   }
-  Net c = skin(rows, b.common);
+  Net c = skin(rows, alongB);
   matchKnots(s, t), matchKnots(s, c), matchKnots(t, c), matchKnots(s, t);
   for (std::size_t i = 0; i < s.u.cp.size(); ++i)
     for (std::size_t k = 0; k < s.u.cp[i].size(); ++k)
       s.u.cp[i][k] = k % 4 == 3 ? 1.0 : s.u.cp[i][k] + t.u.cp[i][k] - c.u.cp[i][k];
-  BRepBuilderAPI_MakeFace mk(toSurface(s), Precision::Confusion());
-  if (!mk.IsDone()) throw GeometryError("the network surface came out degenerate");
-  return mk.Face();
+  if (a.smooth) closeUp(s.u);
+  if (b.smooth) {
+    Net v = s.transposed();
+    closeUp(v.u);
+    s = v.transposed();
+  }
+  return creasedSurface(s, tol);
 }
 
 }  // namespace ak::nurbs

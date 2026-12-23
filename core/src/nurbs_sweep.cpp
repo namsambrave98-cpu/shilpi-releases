@@ -25,54 +25,6 @@ void require(bool ok, const char* why) {
   if (!ok) throw GeometryError(why);
 }
 
-// Length along a curve as a share of the whole, and the way back.
-class Lengths {
- public:
-  explicit Lengths(const Handle(Geom_BSplineCurve)& c) : c_(c) {
-    at_ = {c->FirstParameter()}, sum_ = {0};
-    for (int k = 1; k < c->NbKnots(); ++k)
-      for (int i = 1; i <= 8; ++i) {
-        const double b = c->Knot(k) + (c->Knot(k + 1) - c->Knot(k)) * i / 8;
-        sum_.push_back(sum_.back() + piece(at_.back(), b));
-        at_.push_back(b);
-      }
-  }
-  double share(double u) const {
-    std::size_t i = std::size_t(std::upper_bound(at_.begin(), at_.end(), u) - at_.begin());
-    i = std::clamp<std::size_t>(i, 1, at_.size() - 1) - 1;
-    return (sum_[i] + piece(at_[i], u)) / sum_.back();
-  }
-  double at(double share) const {
-    const double want = std::clamp(share, 0.0, 1.0) * sum_.back();
-    std::size_t i = std::size_t(std::upper_bound(sum_.begin(), sum_.end(), want) - sum_.begin());
-    i = std::clamp<std::size_t>(i, 1, sum_.size() - 1) - 1;
-    double u = at_[i] + (at_[i + 1] - at_[i]) * (want - sum_[i]) / std::max(1e-300, sum_[i + 1] - sum_[i]);
-    for (int k = 0; k < 8; ++k) {
-      const double v = speed(u);
-      if (v < 1e-12) break;
-      u = std::clamp(u - (sum_[i] + piece(at_[i], u) - want) / v, at_[i], at_[i + 1]);
-    }
-    return u;
-  }
-
- private:
-  double speed(double u) const {
-    gp_Pnt p;
-    gp_Vec d;
-    c_->D1(u, p, d);
-    return d.Magnitude();
-  }
-  double piece(double a, double b) const {  // Gauss, 5 points
-    static const double x[] = {0, 0.5384693101056831, 0.9061798459386640}, w[] = {0.5688888888888889, 0.4786286704993665, 0.2369268850561891};
-    const double m = 0.5 * (a + b), h = 0.5 * (b - a);
-    double s = w[0] * speed(m);
-    for (int i = 1; i < 3; ++i) s += w[i] * (speed(m - h * x[i]) + speed(m + h * x[i]));
-    return s * h;
-  }
-  Handle(Geom_BSplineCurve) c_;
-  std::vector<double> at_, sum_;
-};
-
 struct Rails {
   Spline a, b;                 // over [0, 1]
   Handle(Geom_BSplineCurve) ca, cb;
