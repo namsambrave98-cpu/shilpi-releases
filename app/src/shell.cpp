@@ -282,15 +282,7 @@ void App::menuBar() {
           "Self-intersection=MeshSelfIntersect", "-", "Mesh to NURB=MeshToNURB", "Render mesh=ExtractRenderMesh", "Polygon count=PolygonCount", "Point cloud=PointCloud"});
     ImGui::EndMenu();
   }
-  if (ImGui::BeginMenu("Transform")) {
-    list({"Move", "Copy", "Rotate", "Rotate 3-D=Rotate3D", "Scale>", "Scale 3-D=Scale", "Scale 2-D=Scale2D", "Scale 1-D=Scale1D",
-          "Non-uniform=ScaleNU", "By plane=ScaleByPlane", "<", "Mirror", "Orient>", "2 points=Orient", "3 points=Orient3Pt", "On surface=OrientOnSrf", "On curve=OrientOnCrv", "Curve to edge=OrientCrvToEdge", "To another CPlane=RemapCPlane", "<",
-          "Array>", "Rectangular=Array", "Linear=ArrayLinear", "Polar=ArrayPolar", "Along curve=ArrayCrv", "Along surface=ArraySrf", "Along curve on surface=ArrayCrvOnSrf", "<", "-", "Align", "Distribute",
-          "Set points=SetPt", "Project to CPlane=ProjectToCPlane", "Box edit=BoxEdit", "-", "Twist", "Bend", "Taper", "Shear", "Stretch", "Cage editing>", "Cage", "Bend with a cage=CageEdit", "Let go=ReleaseFromCage", "Originals=ExtractOriginalCaptives", "-", "Select captives=SelCaptives", "Select controls=SelControls", "<", "Symmetry",
-          "Soft move=SoftMove", "Soft move, turn or scale=SoftTransform", "Maelstrom", "Flow along curve=Flow", "Flow along surface=FlowAlongSrf", "Splop", "Smooth"});
-    ImGui::EndMenu();
-  }
-  if (ImGui::BeginMenu("Dimension")) {
+  if (ImGui::BeginMenu("Drafting")) {
     list({"Linear dimension=Dim", "Aligned dimension=DimAligned", "Rotated dimension=DimRotated", "Angle dimension=DimAngle",
           "Radial dimension=DimRadius", "Diameter dimension=DimDiameter", "Ordinate dimension=DimOrdinate", "Centre mark=Centermark",
           "Curve length=DimCurveLength", "Area=DimArea", "Volume=DimVolume", "Angle between faces=DimCreaseAngle", "-", "Leader",
@@ -301,9 +293,18 @@ void App::menuBar() {
           "Remove dimension overrides=DimRemoveOverrides", "Layer for dimensions=SetDimensionLayer", "Annotation styles=AnnotationStyles", "-",
           "Make 2-D drawing=Make2D", "Section", "Plan cut=SectionZ", "Flat profile=FlatProfile", "-", "New drawing sheet=Sheet",
           "Title block=TitleBlock"});
+    ImGui::Separator();
+    layoutsUi_->menu();
     ImGui::EndMenu();
   }
-  layoutsUi_->menu();
+  if (ImGui::BeginMenu("Transform")) {
+    list({"Move", "Copy", "Rotate", "Rotate 3-D=Rotate3D", "Scale>", "Scale 3-D=Scale", "Scale 2-D=Scale2D", "Scale 1-D=Scale1D",
+          "Non-uniform=ScaleNU", "By plane=ScaleByPlane", "<", "Mirror", "Orient>", "2 points=Orient", "3 points=Orient3Pt", "On surface=OrientOnSrf", "On curve=OrientOnCrv", "Curve to edge=OrientCrvToEdge", "To another CPlane=RemapCPlane", "<",
+          "Array>", "Rectangular=Array", "Linear=ArrayLinear", "Polar=ArrayPolar", "Along curve=ArrayCrv", "Along surface=ArraySrf", "Along curve on surface=ArrayCrvOnSrf", "<", "-", "Align", "Distribute",
+          "Set points=SetPt", "Project to CPlane=ProjectToCPlane", "Box edit=BoxEdit", "-", "Twist", "Bend", "Taper", "Shear", "Stretch", "Cage editing>", "Cage", "Bend with a cage=CageEdit", "Let go=ReleaseFromCage", "Originals=ExtractOriginalCaptives", "-", "Select captives=SelCaptives", "Select controls=SelControls", "<", "Symmetry",
+          "Soft move=SoftMove", "Soft move, turn or scale=SoftTransform", "Maelstrom", "Flow along curve=Flow", "Flow along surface=FlowAlongSrf", "Splop", "Smooth"});
+    ImGui::EndMenu();
+  }
   if (ImGui::BeginMenu("Tools")) {
     if (ImGui::BeginMenu("Object snap")) {
       if (ImGui::MenuItem("Object snaps on", nullptr, &snaps_.osnap)) savePrefs();
@@ -321,7 +322,7 @@ void App::menuBar() {
           "Gumball alignment=GumballAlignment", "Grid snap spacing=SetSnap", "Ortho angle=OrthoAngle", "Nudge step=NudgeStep"});
     ImGui::Separator();
     if (ImGui::MenuItem("Toolbars...")) optionsAt("Toolbars");
-    if (ImGui::MenuItem("Short names for commands...")) optionsAt("Short names");
+    if (ImGui::MenuItem("Aliases...")) optionsAt("Aliases");
     menuCommand("Options", "Options");
     if (ImGui::BeginMenu("All commands")) {
       std::map<std::string, std::vector<const CommandDef*>> groups;
@@ -372,17 +373,31 @@ void App::menuBar() {
           "Turn the grain=GrainDirection", "Set part axes=ApplyOcsMapping", "<", "-", "Capture to file=ViewCaptureToFile"});
     ImGui::EndMenu();
   }
-  if (ImGui::BeginMenu("Panels")) {
-    const char* names[] = {"Properties", "Layers", "Display", "Views", "Sheets", "Python", "AI"};
-    for (int i = 0; i < 7; ++i)
-      if (ImGui::MenuItem(names[i])) rightBar_ = true, showSideTab_ = i;
-    menuCommand("Materials", "Materials");
-    menuCommand("Material library", "Libraries");
-    menuCommand("UV editor", "UVEditor");
-    ImGui::Separator();
+  if (ImGui::BeginMenu("Window")) {
+    if (ImGui::BeginMenu("Panels")) {
+      for (auto& n : panelNames())
+        if (ImGui::MenuItem(n.c_str(), nullptr, panelShown(n))) showPanel(n);
+      ImGui::Separator();
+      menuCommand("Material library", "Libraries");
+      menuCommand("UV editor", "UVEditor");
+      ImGui::EndMenu();
+    }
+    if (ImGui::BeginMenu("Toolbars")) {
+      const std::vector<Toolbar> all = bars().bars;
+      for (auto& b : all)
+        if (bool on = bars().shown(b.name); ImGui::MenuItem(b.name.c_str(), nullptr, on)) on ? bars().hide(b.name) : bars().open(b.name);
+      ImGui::Separator();
+      if (ImGui::MenuItem("Change them...")) optionsAt("Toolbars");
+      menuCommand("Back as they were", "ToolbarReset");
+      ImGui::EndMenu();
+    }
+    list({"4 viewports=4View", "3 viewports=3View", "Maximize or restore=MaxViewport", "-"});
     if (ImGui::MenuItem("Tools on the left", nullptr, &leftBar_)) savePrefs();
     if (ImGui::MenuItem("Panels on the right", nullptr, &rightBar_)) savePrefs();
-    if (ImGui::MenuItem("Osnap strip", nullptr, &snapBar_)) savePrefs();
+    if (ImGui::MenuItem("Object snap and filter bar", nullptr, &snapBar_)) savePrefs();
+    ImGui::Separator();
+    menuCommand("Window layouts", "WindowLayout");
+    menuCommand("Command history", "CommandHistory");
     ImGui::EndMenu();
   }
   if (ImGui::BeginMenu("Help")) {
@@ -540,51 +555,189 @@ void App::viewportTitle(ViewPanel& v, int index, ImVec2 p0) {
 // The four views, then the layout pages, then the drawing sheets.
 void App::viewportTabs(const ImVec2& pos, const ImVec2& size) { layoutsUi_->tabs(pos, size); }
 
+static const char* panelIcon(const std::string& n) {
+  if (n == "Layers") return "Layer";
+  if (n == "Views") return "NamedView";
+  if (n == "Sheets") return "Sheet";
+  return n == "Properties" ? "Properties" : n == "Materials" ? "Materials" : n == "Display" ? "Display" : n == "Python" ? "Python" : n == "Schedule" ? "Schedule" : "AI";
+}
+
+std::vector<App::PanelStack> App::usualStacks() { return {{{"Layers", "Materials", "Display", "Views"}, 0}, {{"Properties", "Sheets", "Python", "AI"}, 0}}; }
+
 // ---- panels on the right ----------------------------------------------------------------------------
 
+const std::vector<std::string>& App::panelNames() const {
+  static const std::vector<std::string> model = {"Properties", "Layers", "Materials", "Display", "Views", "Sheets", "Python", "AI"};
+  static const std::vector<std::string> bim = [] { auto v = model; v.push_back("Schedule"); return v; }();
+  return persona_ == Persona::Bim ? bim : model;
+}
+bool App::panelShown(const std::string& name) const {
+  return rightBar_ && std::any_of(stacks_.begin(), stacks_.end(), [&](auto& s) { return s.open < int(s.panels.size()) && s.panels[std::size_t(s.open)] == name; });
+}
+
+// To the front in its own place; one that was closed comes back in the lower one.
+void App::showPanel(const std::string& name) {
+  rightBar_ = true;
+  for (auto& s : stacks_)
+    for (std::size_t i = 0; i < s.panels.size(); ++i)
+      if (s.panels[i] == name) return void(s.open = int(i));
+  stacks_.back().panels.push_back(name);
+  stacks_.back().open = int(stacks_.back().panels.size()) - 1;
+  savePrefs();
+}
+
+void App::panelBody(const std::string& n) {
+  if (n == "Properties") propertiesPanel();
+  else if (n == "Layers") layersPanel();
+  else if (n == "Materials") materialsUi_->draw();
+  else if (n == "Display") displayPanel();
+  else if (n == "Views") viewsPanel();
+  else if (n == "Sheets") sheetsPanel();
+  else if (n == "Python") pythonPanel();
+  else if (n == "AI") ai_->tab();
+  else if (n == "Schedule") schedulePanel();
+}
+
+// Two panels one above the other, each with its tabs as icons down the right edge.
 void App::sidePanel(const ImVec2& pos, const ImVec2& size) {
+  const float u = uiPx();
+  if (showSideTab_ >= 0) {
+    static const char* byNumber[] = {"Properties", "Layers", "Display", "Views", "Sheets", "Python", "AI", "Schedule"};
+    showPanel(showSideTab_ == kMaterialsTab ? "Materials" : byNumber[std::clamp(showSideTab_, 0, 7)]);
+    showSideTab_ = -1;
+  }
+  if (persona_ == Persona::Bim && std::none_of(stacks_.begin(), stacks_.end(), [](auto& s) { return std::count(s.panels.begin(), s.panels.end(), "Schedule"); })) stacks_[0].panels.push_back("Schedule");
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {0, 0});
   ImGui::SetNextWindowPos(pos);
   ImGui::SetNextWindowSize(size);
-  ImGui::Begin("##side", nullptr,
-               ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoMove |
-                   ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoScrollbar |
-                   ImGuiWindowFlags_NoScrollWithMouse);
+  ImGui::Begin("##side", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBringToFrontOnFocus |
+                                      ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+  ImGui::PopStyleVar();
+  ImDrawList* dl = ImGui::GetWindowDrawList();
   // Drag the left border to change the width.
-  const float pad = ImGui::GetStyle().WindowPadding.y;
-  ImGui::SetCursorScreenPos({pos.x, pos.y + pad});
-  ImGui::InvisibleButton("##width", {5 * uiPx(), size.y - 2 * pad - 1});
+  ImGui::SetCursorScreenPos(pos);
+  ImGui::InvisibleButton("##width", {5 * u, size.y});
   if (ImGui::IsItemHovered() || ImGui::IsItemActive()) ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
-  if (ImGui::IsItemActive()) rightWidth_ = std::clamp(rightWidth_ - double(ImGui::GetIO().MouseDelta.x / uiPx()), 180.0, 900.0);
+  if (ImGui::IsItemActive()) rightWidth_ = std::clamp(rightWidth_ - double(ImGui::GetIO().MouseDelta.x / u), 180.0, 900.0);
   if (ImGui::IsItemDeactivated()) savePrefs();
-  ImGui::SetCursorScreenPos({pos.x + ImGui::GetStyle().WindowPadding.x, pos.y + ImGui::GetStyle().WindowPadding.y});
-  int at = 0;
-  auto tab = [&](const char* name) {
-    int me = at++;
-    return ImGui::BeginTabItem(name, nullptr, showSideTab_ == me ? ImGuiTabItemFlags_SetSelected : 0);
-  };
-  // The tabs stay; what is under them scrolls.
-  auto body = [](auto&& panel) {
+
+  auto known = [&](const std::string& n) { const auto& all = panelNames(); return std::find(all.begin(), all.end(), n) != all.end(); };
+  const int shown = int(std::count_if(stacks_.begin(), stacks_.end(), [&](auto& s) { return std::any_of(s.panels.begin(), s.panels.end(), known); }));
+  const float strip = 34 * u, head = ImGui::GetFrameHeight() + 2 * u;
+  const ImVec2 mouse = ImGui::GetIO().MousePos;
+  float y = pos.y;
+  struct Change { int from = -1, to = -1; std::string panel; int at = -1; } change;
+  bool changed = false, drawn = false;
+  for (int k = 0; k < int(stacks_.size()); ++k) {
+    auto& s = stacks_[std::size_t(k)];
+    if (std::none_of(s.panels.begin(), s.panels.end(), known)) continue;
+    s.open = std::clamp(s.open, 0, int(s.panels.size()) - 1);
+    if (!known(s.panels[std::size_t(s.open)])) s.open = int(std::find_if(s.panels.begin(), s.panels.end(), known) - s.panels.begin());
+    const bool last = drawn || shown < 2;
+    const float h = last ? pos.y + size.y - y : std::floor(size.y * float(std::clamp(panelSplit_, 0.15, 0.85)));
+    const std::string open = s.panels[std::size_t(s.open)];
+    ImGui::PushID(k);
+    // The name, and a gear with what can be done with it.
+    dl->AddRectFilled({pos.x + 5 * u, y}, {pos.x + size.x, y + head}, themed(ImGuiCol_TitleBg));
+    dl->AddText({pos.x + 12 * u, y + (head - ImGui::GetFontSize()) / 2}, themed(ImGuiCol_Text), open.c_str());
+    const float g = head - 6 * u;
+    const ImVec2 gp{pos.x + size.x - g - 6 * u, y + 3 * u};
+    ImGui::SetCursorScreenPos(gp);
+    if (ImGui::InvisibleButton("##gear", {g, g})) ImGui::OpenPopup("panelmenu");
+    if (ImGui::IsItemHovered()) dl->AddRectFilled(gp, {gp.x + g, gp.y + g}, themed(ImGuiCol_ButtonHovered), 3 * u);
+    drawIcon3d(dl, "Options", {gp.x + g * 0.1f, gp.y + g * 0.1f}, g * 0.8f, themed(ImGuiCol_Text), iconAccent());
+    // Its tabs down the right edge.
+    float iy = y + head + 3 * u;
+    const float ix = pos.x + size.x - strip + 2 * u, b = strip - 4 * u;
+    std::string menuOf;
+    for (int i = 0; i < int(s.panels.size()); ++i) {
+      const std::string n = s.panels[std::size_t(i)];
+      if (!known(n) || iy + b > y + h) continue;
+      const ImVec2 p{ix, iy};
+      ImGui::SetCursorScreenPos(p);
+      ImGui::PushID(n.c_str());
+      if (ImGui::InvisibleButton("tab", {b, b}, ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight)) {
+        s.open = i, changed = true;
+        if (ImGui::IsMouseReleased(ImGuiMouseButton_Right)) menuOf = n;
+      }
+      const bool hot = ImGui::IsItemHovered();
+      if (ImGui::IsItemActive() && ImGui::IsMouseDragging(ImGuiMouseButton_Left, 6 * u)) {
+        // Along the strip, or over to the other panel.
+        ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeAll);
+        auto* fg = ImGui::GetForegroundDrawList();
+        drawIcon3d(fg, panelIcon(n), {mouse.x + 6 * u, mouse.y + 6 * u}, b * 0.7f, themed(ImGuiCol_Text), iconAccent());
+        panelDrag_ = n;
+      }
+      if (i == s.open) dl->AddRectFilled(p, {p.x + b, p.y + b}, themed(ImGuiCol_TabSelected), 4 * u), dl->AddLine({p.x, p.y + 3 * u}, {p.x, p.y + b - 3 * u}, IM_COL32(217, 115, 26, 255), 2 * u);
+      else if (hot) dl->AddRectFilled(p, {p.x + b, p.y + b}, themed(ImGuiCol_ButtonHovered), 4 * u);
+      drawIcon3d(dl, panelIcon(n), {p.x + b * 0.16f, p.y + b * 0.16f}, b * 0.68f, themed(ImGuiCol_Text), iconAccent());
+      if (hot && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("%s", n.c_str());
+      ImGui::PopID();
+      iy += b + 2 * u;
+    }
+    if (iy + b <= y + h) {
+      ImGui::SetCursorScreenPos({ix, iy});
+      ImGui::PushStyleColor(ImGuiCol_Button, 0);
+      if (ImGui::Button("+", {b, b * 0.8f})) ImGui::OpenPopup("add panel");
+      ImGui::PopStyleColor();
+      if (ImGui::IsItemHovered()) ImGui::SetTooltip("More panels");
+    }
+    if (ImGui::BeginPopup("add panel")) {
+      for (auto& n : panelNames()) {
+        int where = -1;
+        for (int q = 0; q < int(stacks_.size()); ++q) if (std::count(stacks_[std::size_t(q)].panels.begin(), stacks_[std::size_t(q)].panels.end(), n)) where = q;
+        if (ImGui::MenuItem(n.c_str(), nullptr, where == k)) change = {where, where == k ? -2 : k, n, -1};
+      }
+      ImGui::EndPopup();
+    }
+    if (!menuOf.empty()) ImGui::OpenPopup("panelmenu");
+    if (ImGui::BeginPopup("panelmenu")) {
+      ImGui::TextDisabled("%s", open.c_str());
+      if (ImGui::MenuItem(k == 0 ? "Move to the lower panel" : "Move to the upper panel")) change = {k, 1 - k, open, -1};
+      if (ImGui::MenuItem("Close")) change = {k, -2, open, -1};
+      ImGui::Separator();
+      if (ImGui::MenuItem("Hide the panels")) rightBar_ = false, changed = true;
+      if (ImGui::MenuItem("Put the panels back as they were")) stacks_ = usualStacks(), panelSplit_ = 0.45, changed = true, change = {};
+      ImGui::EndPopup();
+      if (stacks_.size() < 2 || k >= int(stacks_.size())) { ImGui::PopID(); break; }
+    }
+    // What is in it.
+    ImGui::SetCursorScreenPos({pos.x + 8 * u, y + head + 4 * u});
     ImGui::PushStyleColor(ImGuiCol_ChildBg, IM_COL32(0, 0, 0, 0));
-    ImGui::BeginChild("body");
+    ImGui::BeginChild("body", {size.x - strip - 12 * u, h - head - 8 * u});
     ImGui::PopStyleColor();
-    panel();
+    panelBody(open);
     ImGui::EndChild();
-    ImGui::EndTabItem();
-  };
-  if (ImGui::BeginTabBar("side", ImGuiTabBarFlags_FittingPolicyScroll)) {
-    if (tab("Properties")) body([&] { propertiesPanel(); });
-    if (tab("Layers")) body([&] { layersPanel(); });
-    if (ImGui::BeginTabItem("Materials", nullptr, showSideTab_ == kMaterialsTab ? ImGuiTabItemFlags_SetSelected : 0))
-      body([&] { materialsUi_->draw(); });
-    if (tab("Display")) body([&] { displayPanel(); });
-    if (tab("Views")) body([&] { viewsPanel(); });
-    if (tab("Sheets")) body([&] { sheetsPanel(); });
-    if (tab("Python")) body([&] { pythonPanel(); });
-    if (tab("AI")) body([&] { ai_->tab(); });
-    if (persona_ == Persona::Bim && tab("Schedule")) body([&] { schedulePanel(); });
-    showSideTab_ = -1;
-    ImGui::EndTabBar();
+    y += h;
+    if (!last) {
+      dl->AddLine({pos.x + 5 * u, y - u}, {pos.x + size.x, y - u}, themed(ImGuiCol_Border), u);
+      ImGui::SetCursorScreenPos({pos.x + 5 * u, y - 4 * u});
+      ImGui::InvisibleButton("##split", {size.x - 5 * u, 6 * u});
+      if (ImGui::IsItemHovered() || ImGui::IsItemActive()) ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeNS);
+      if (ImGui::IsItemActive()) panelSplit_ = std::clamp(double((mouse.y - pos.y) / size.y), 0.15, 0.85);
+      if (ImGui::IsItemDeactivated()) changed = true;
+    }
+    if (!panelDrag_.empty() && ImGui::IsMouseReleased(ImGuiMouseButton_Left) && mouse.x > pos.x && mouse.y >= y - h && mouse.y < y) {
+      int from = -1;
+      for (int q = 0; q < int(stacks_.size()); ++q) if (std::count(stacks_[std::size_t(q)].panels.begin(), stacks_[std::size_t(q)].panels.end(), panelDrag_)) from = q;
+      change = {from, k, panelDrag_, std::max(0, int((mouse.y - (y - h) - head) / (b + 2 * u)))};
+    }
+    drawn = true;
+    ImGui::PopID();
   }
+  if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) panelDrag_.clear();
+  if (!change.panel.empty()) {
+    if (change.from >= 0) std::erase(stacks_[std::size_t(change.from)].panels, change.panel);
+    if (change.to >= 0) {
+      auto& s = stacks_[std::size_t(change.to)];
+      const int at = change.at < 0 ? int(s.panels.size()) : std::min(change.at, int(s.panels.size()));
+      s.panels.insert(s.panels.begin() + at, change.panel);
+      s.open = at;
+    }
+    changed = true;
+  }
+  if (std::all_of(stacks_.begin(), stacks_.end(), [&](auto& s) { return std::none_of(s.panels.begin(), s.panels.end(), known); })) stacks_ = usualStacks(), rightBar_ = false;
+  if (changed) savePrefs();
   ImGui::End();
 }
 
@@ -651,9 +804,18 @@ void App::snapBar(const ImVec2& pos, const ImVec2& size) {
   ImGui::SetNextWindowPos(pos);
   ImGui::SetNextWindowSize(size);
   ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {6 * u, 3 * u});
-  ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, {3 * u, 2 * u});
-  anyMesh_ = std::any_of(cache_.entries().begin(), cache_.entries().end(), [](auto& e) { return e.second.mesh && !e.second.mesh->meshVertices.empty(); });
+  ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, {6 * u, 2 * u});
   ImGui::Begin("##osnaps", nullptr, kPane | ImGuiWindowFlags_NoScrollWithMouse);
+  // A button that stays down.
+  auto toggle = [&](const char* name, bool* held) {
+    const bool on = *held;
+    ImGui::PushStyleColor(ImGuiCol_Button, on ? ImVec4(0.85f, 0.45f, 0.10f, 0.30f) : ImVec4(0, 0, 0, 0));
+    ImGui::PushStyleColor(ImGuiCol_Text, themed(on ? ImGuiCol_Text : ImGuiCol_TextDisabled));
+    const bool hit = ImGui::Button(name);
+    ImGui::PopStyleColor(2);
+    if (hit) *held = !on;
+    return hit;
+  };
   auto head = [&](const char* name, bool on) {
     ImGui::PushStyleColor(ImGuiCol_Button, on ? themed(ImGuiCol_TabSelected) : 0);
     ImGui::PushStyleColor(ImGuiCol_Text, themed(on ? ImGuiCol_Text : ImGuiCol_TextDisabled));
@@ -662,12 +824,8 @@ void App::snapBar(const ImVec2& pos, const ImVec2& size) {
     ImGui::SameLine();
     return hit;
   };
-  if (head("Osnap", !snapBarFilter_)) snapBarFilter_ = false;
-  if (head("Filter", snapBarFilter_)) snapBarFilter_ = true;
-  ImGui::Dummy({4 * u, 1});
-  ImGui::SameLine();
   bool changed = false;
-  if (snapBarFilter_) {
+  auto filterBar = [&] {
     struct F {
       const char* name;
       bool SelectionFilter::*flag;
@@ -678,7 +836,7 @@ void App::snapBar(const ImVec2& pos, const ImVec2& size) {
                            {"Edges", &S::edges}, {"Faces", &S::faces}};
     ImGui::BeginDisabled(!selFilter_.on);
     for (auto& f : fs) {
-      changed |= ImGui::Checkbox(f.name, &(selFilter_.*(f.flag)));
+      changed |= toggle(f.name, &(selFilter_.*(f.flag)));
       if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) {
         // Right click: only this kind; again: everything.
         bool alone = selFilter_.*(f.flag);
@@ -687,19 +845,19 @@ void App::snapBar(const ImVec2& pos, const ImVec2& size) {
         for (auto& g : fs) selFilter_.*(g.flag) = alone || g.flag == f.flag;
         changed = true;
       }
-      ImGui::SameLine(0, 10 * u);
+      ImGui::SameLine(0, 4 * u);
     }
     ImGui::EndDisabled();
     bool off = !selFilter_.on;
-    if (ImGui::Checkbox("Disable", &off)) selFilter_.on = !off, changed = true;
+    if (toggle("Disable", &off)) selFilter_.on = !off, changed = true;
     if (changed) applyFilterChange();
-  } else {
+  };
+  auto snapRow = [&] {
     ImGui::BeginDisabled(!snaps_.osnap);
     for (auto& n : snapNames()) {
-      if (n.flag == &SnapSettings::vertex && !snaps_.vertex && !anyMesh_) continue;  // only with meshes to snap to
       bool on = snaps_.*(n.flag), once = oneShot_ == n.flag;
       if (once) ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32(214, 96, 10, 255));
-      if (ImGui::Checkbox(n.label, &on)) {
+      if (toggle(n.label, &on)) {
         // Shift: this snap for one point only.
         if (ImGui::GetIO().KeyShift) oneShot_ = pointWanted() ? n.flag : nullptr;
         else snaps_.*(n.flag) = on, solo_ = nullptr, changed = true;
@@ -719,19 +877,40 @@ void App::snapBar(const ImVec2& pos, const ImVec2& size) {
         }
         changed = true;
       }
-      ImGui::SameLine(0, 10 * u);
+      ImGui::SameLine(0, 4 * u);
     }
     ImGui::TextDisabled("|");
-    ImGui::SameLine(0, 10 * u);
-    changed |= ImGui::Checkbox("Project", &snaps_.project);
+    ImGui::SameLine(0, 4 * u);
+    changed |= toggle("Project", &snaps_.project);
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) ImGui::SetTooltip("Snapped points go down onto the construction plane");
-    ImGui::SameLine(0, 10 * u);
+    ImGui::SameLine(0, 4 * u);
     ImGui::EndDisabled();
     bool off = !snaps_.osnap;
-    if (ImGui::Checkbox("Disable", &off)) snaps_.osnap = !off, changed = true;
+    if (toggle("Disable", &off)) snaps_.osnap = !off, changed = true;
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) ImGui::SetTooltip("Hold Alt to turn snaps the other way for a moment");
+    if (changed) savePrefs();
+  };
+  // Both side by side where there is room, the filter at the right; else one at a time.
+  const bool both = snapsWide_ + filterWide_ + 40 * u < size.x;
+  if (!both) {
+    if (head("Osnap", !snapBarFilter_)) snapBarFilter_ = false;
+    if (head("Filter", snapBarFilter_)) snapBarFilter_ = true;
   }
-  if (changed) savePrefs();
+  if (both || !snapBarFilter_) {
+    const float x = ImGui::GetCursorScreenPos().x;
+    snapRow();
+    ImGui::SameLine(0, 0);
+    snapsWide_ = ImGui::GetCursorScreenPos().x - x;
+  }
+  if (both || snapBarFilter_) {
+    if (both) ImGui::SetCursorScreenPos({pos.x + size.x - filterWide_ - 8 * u, pos.y + 3 * u});
+    const float x = ImGui::GetCursorScreenPos().x;
+    if (both) ImGui::GetWindowDrawList()->AddLine({x - 6 * u, pos.y + 5 * u}, {x - 6 * u, pos.y + size.y - 5 * u}, themed(ImGuiCol_Border), u);
+    changed = false;
+    filterBar();
+    ImGui::SameLine(0, 0);
+    filterWide_ = ImGui::GetCursorScreenPos().x - x;
+  }
   ImGui::End();
   ImGui::PopStyleVar(2);
 }
@@ -820,8 +999,6 @@ void App::statusBar(const ImVec2& pos, const ImVec2& size) {
   ImGui::SameLine();
   if (pane("Planar", snaps_.planar, "Keep points level with the last one")) snaps_.planar = !snaps_.planar;
   ImGui::SameLine();
-  if (pane("SmartTrack", smartTrack_, "Rest on a snap for a moment: lines through that point then hold the cursor")) runShortcut("SmartTrack");
-  ImGui::SameLine();
   if (pane("Osnap", snaps_.osnap && snapBar_, "Object snaps. Right click: which ones")) {
     if (!snapBar_) snapBar_ = snaps_.osnap = true;
     else snaps_.osnap = !snaps_.osnap;
@@ -835,6 +1012,8 @@ void App::statusBar(const ImVec2& pos, const ImVec2& size) {
     ImGui::EndPopup();
   }
   ImGui::SameLine();
+  if (pane("SmartTrack", smartTrack_, "Rest on a snap for a moment: lines through that point then hold the cursor")) runShortcut("SmartTrack");
+  ImGui::SameLine();
   if (pane("Gumball", gumballOn_, "Handles for moving, turning and scaling the selection. Right click: alignment")) gumballOn_ = !gumballOn_;
   if (ImGui::BeginPopupContextItem("gb")) {
     if (ImGui::MenuItem("Align to CPlane", nullptr, gumballAlign_ == GumballAlign::CPlane)) gumballAlign_ = GumballAlign::CPlane, savePrefs();
@@ -845,11 +1024,13 @@ void App::statusBar(const ImVec2& pos, const ImVec2& size) {
     ImGui::EndPopup();
   }
   ImGui::SameLine();
+  if (pane("Auto CPlane", autoCPlane_, "The construction plane follows what is picked, and goes back after")) runShortcut("AutoAlignCPlane"), changed = false;
+  ImGui::SameLine();
   if (pane("Record History", history::recording(), "Lofts and other results follow their curves when they change"))
     runCommandLine(history::recording() ? "History No Yes" : "History Yes Yes");
   ImGui::SameLine();
   if (pane("Filter", selFilter_.on, "Selection filter. Right click: which kinds can be picked")) {
-    if (snapBar_ && snapBarFilter_) selFilter_.on = !selFilter_.on, applyFilterChange();
+    if (snapBar_) selFilter_.on = !selFilter_.on, applyFilterChange();
     else snapBar_ = snapBarFilter_ = true;
   }
   if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) ImGui::OpenPopup("selfilter");

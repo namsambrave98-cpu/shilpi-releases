@@ -188,6 +188,7 @@ class App {
   void barButtons(const std::string& bar, ImVec2 room, float size, bool upright);
   void barStrip(int group, ImVec2 pos, float width, bool gear);
   void barContextMenu();
+  void newBar();
   ImVec4 dockedBars(ImVec4 at, float rightW);         // gives what is left
   void floatingBars();
   void dragBars();
@@ -234,6 +235,16 @@ class App {
   bool menuCommand(const char* label, const char* command, bool on = false, bool enabled = true);
   std::string shortcutFor(const std::string& command);
   void sidePanel(const ImVec2& pos, const ImVec2& size);
+  struct PanelStack { std::vector<std::string> panels; int open = 0; };
+  static std::vector<PanelStack> usualStacks();
+  std::vector<PanelStack> stacks_ = usualStacks();    // always two; one may be empty
+  double panelSplit_ = 0.45;                          // height of the upper one
+  std::string panelDrag_;
+  const std::vector<std::string>& panelNames() const;
+  bool panelShown(const std::string& name) const;
+  void showPanel(const std::string& name);
+  void panelBody(const std::string& name);
+  float snapsWide_ = 0, filterWide_ = 0;
   void commandArea(const ImVec2& pos, const ImVec2& size);
   void statusBar(const ImVec2& pos, const ImVec2& size);
   void viewportArea(const ImVec2& pos, const ImVec2& size);

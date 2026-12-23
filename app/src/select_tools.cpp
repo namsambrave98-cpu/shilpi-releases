@@ -11,6 +11,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <set>
+#include <sstream>
 
 namespace ak::app {
 
@@ -331,6 +332,19 @@ void App::loadPrefs() {
     if (k == "drag.mode") dragMode_ = std::clamp(std::atoi(v.c_str()), 0, 2);
     if (k.rfind("key.", 0) == 0) keyOverrides_[k.substr(4)] = v;
     if (k.rfind("alias.", 0) == 0) aliases_[k.substr(6)] = v;
+    if (k == "ui.panels") {
+      std::vector<PanelStack> all;
+      std::istringstream parts(v);
+      for (std::string one; std::getline(parts, one, '|') && all.size() < 2;) {
+        PanelStack p;
+        std::istringstream in(one);
+        std::string name;
+        if (std::getline(in, name, ',')) p.open = std::max(0, std::atoi(name.c_str()));
+        while (std::getline(in, name, ',')) if (!name.empty()) p.panels.push_back(name);
+        all.push_back(std::move(p));
+      }
+      if (all.size() == 2 && !(all[0].panels.empty() && all[1].panels.empty())) stacks_ = all;
+    }
     if (k == "ui.icons") iconInk_ = std::clamp(std::atoi(v.c_str()), 0, 2);
     if (k.rfind("macro.", 0) == 0) {   // one line in the file: \\n between its lines
       std::string t;
@@ -372,6 +386,7 @@ void App::loadPrefs() {
   n("ui.commandRows", cmdRows_);
   n("ui.size", uiSize_);
   n("ui.panelWidth", rightWidth_);
+  n("ui.panelSplit", panelSplit_);
   n("view.border", render::Camera::extentsBorder);
   b("view.printdisplay", printDisplay_);
   b("view.linetypes", linetypeDisplay_);
@@ -418,6 +433,14 @@ void App::savePrefs() const {
   for (auto& [k, v] : keyOverrides_) s["key." + k] = v;
   for (auto& [k, v] : aliases_) s["alias." + k] = v;
   s["ui.icons"] = std::to_string(iconInk_);
+  std::string stacks;
+  for (auto& p : stacks_) {
+    stacks += std::to_string(p.open);
+    for (auto& name : p.panels) stacks += "," + name;
+    stacks += "|";
+  }
+  s["ui.panels"] = stacks;
+  n("ui.panelSplit", panelSplit_);
   n("ui.size", uiSize_);
   n("file.autosave", autosaveMinutes_);
   for (auto& [k, v] : macros_) {

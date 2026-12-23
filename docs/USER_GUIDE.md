@@ -24,7 +24,7 @@ Click an object to select it. Drag a box from left to right for a **window**
 (only objects wholly inside are picked) or from right to left for a
 **crossing** (anything the box touches, hidden or not). A drag that starts on
 an object moves it, as in Rhino; hold Alt before you press to draw a box from
-there, or choose *Only picked objects move* under Options, Mouse and selection.
+there, or choose *Only picked objects move* under Options, Mouse and Selection.
 Tap or hold Alt while dragging to leave a copy. When several objects lie under
 a click, a small list asks which one, and shows each as you point at it. The **selection
 filter** (*Filter* in the status bar) sets which kinds can be picked: points,
@@ -165,7 +165,7 @@ In Macros and command files, `Pause` waits for one answer and `MultiPause` until
 The gear at the top right of every screen, or `Options`, opens the settings.
 
 - **Keyboard**: press *Set a key...*, press the keys, type or pick a command, *Keep*. The 3D and drafting screens have their own keys.
-- **Short names**: `ze` runs `Zoom Extents`. Rhino's usual ones are there; add yours, with options if you like. The drafting screen keeps its own list.
+- **Aliases**, short names for commands: `ze` runs `Zoom Extents`. Rhino's usual ones are there; add yours, with options if you like. The drafting screen keeps its own list.
 - **Toolbars**: see below.
 
 ### Moving and changing toolbars
@@ -457,7 +457,7 @@ programs show them too.
 
 ### Options, notes and copies
 
-- `Options` holds the settings of the file (units, tolerance, scales) and of Akriti: appearance, view, mouse, snaps, gumball, keys, short names, toolbars, the drafting screen and files. The box at its top finds a setting by name.
+- `Options` holds the settings of the file (units, tolerance, scales) and of Akriti: appearance, view, mouse, snaps, gumball, keys, aliases, toolbars, the drafting screen and files. The box at its top finds a setting by name.
 - Unsaved work is kept every 10 minutes. If Akriti closes by accident, `Autosave Recover` opens the newest copy.
 - `IncrementalSave` saves as the next number, `SaveACopy` leaves you in the file you had, `SaveAsTemplate` makes new files start as this one, `Revert` goes back to the saved file.
 - `Notes` and `DocumentText` are kept with the file. `Macros` keeps lists of commands to run again.

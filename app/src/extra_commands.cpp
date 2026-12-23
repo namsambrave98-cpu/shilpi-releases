@@ -74,8 +74,10 @@ Plane at(const gp_Trsf& t, const Plane& p) {
 void App::resetPanes(int count) {
   panes_.clear();
   if (count == 3) panes_ = {{0, 0, 0, 0.5, 0.5, false, {}, {}}, {1, 0, 0.5, 0.5, 1, false, {}, {}}, {3, 0.5, 0, 1, 1, false, {}, {}}};
-  else
-    for (int i = 0; i < 4; ++i) panes_.push_back({i, (i % 2) * 0.5, (i / 2) * 0.5, (i % 2) * 0.5 + 0.5, (i / 2) * 0.5 + 0.5, false, {}, {}});
+  else {
+    static constexpr int order[] = {0, 3, 1, 2};  // Top and Perspective above Front and Right, as Rhino opens now
+    for (int i = 0; i < 4; ++i) panes_.push_back({order[i], (i % 2) * 0.5, (i / 2) * 0.5, (i % 2) * 0.5 + 0.5, (i / 2) * 0.5 + 0.5, false, {}, {}});
+  }
   if (!paneOf(activeView_) && modelView(activeView_)) activeView_ = 3;
 }
 

@@ -244,7 +244,7 @@ void App::barStrip(int g, ImVec2 pos, float width, bool gear) {
   ImDrawList* dl = ImGui::GetWindowDrawList();
   strips_.push_back({{pos.x, pos.y, pos.x + width, pos.y + h}, g, int(group.bars.size())});
   float x = pos.x;
-  const float end = pos.x + width - (gear ? h + 4 * u : 0);
+  const float end = pos.x + width - (gear ? 2 * h + 8 * u : 0);
   if (!l.locked && group.edge != Edge::Float) {
     ImGui::SetCursorScreenPos({x, pos.y});
     ImGui::InvisibleButton("##grip", {9 * u, h});
@@ -285,6 +285,27 @@ void App::barStrip(int g, ImVec2 pos, float width, bool gear) {
     x += box.x + 2 * u;
   }
   if (gear) {
+    const ImVec2 q{pos.x + width - 2 * h - 5 * u, pos.y};
+    ImGui::SetCursorScreenPos(q);
+    if (ImGui::InvisibleButton("##more", {h, h})) ImGui::OpenPopup("add bar");
+    if (ImGui::IsItemHovered()) dl->AddRectFilled(q, {q.x + h, q.y + h}, col(ImGuiCol_ButtonHovered), 4 * u), ImGui::SetTooltip("Show another toolbar, or make one");
+    dl->AddLine({q.x + h * 0.25f, q.y + h / 2}, {q.x + h * 0.75f, q.y + h / 2}, col(ImGuiCol_Text), 1.5f * u);
+    dl->AddLine({q.x + h / 2, q.y + h * 0.25f}, {q.x + h / 2, q.y + h * 0.75f}, col(ImGuiCol_Text), 1.5f * u);
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {8 * u, 6 * u});
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {10 * u, 8 * u});
+    if (ImGui::BeginPopup("add bar")) {
+      const std::vector<Toolbar> all = l.bars;
+      bool any = false;
+      for (auto& b : all)
+        if (!l.shown(b.name)) {
+          any = true;
+          if (ImGui::MenuItem(b.name.c_str())) l.open(b.name);
+        }
+      if (any) ImGui::Separator();
+      if (ImGui::MenuItem("New toolbar")) newBar();
+      ImGui::EndPopup();
+    }
+    ImGui::PopStyleVar(2);
     const ImVec2 p{pos.x + width - h - 2 * u, pos.y};
     ImGui::SetCursorScreenPos(p);
     if (ImGui::InvisibleButton("##gear", {h, h})) barMenu_.clear(), ImGui::OpenPopup("barmenu");
@@ -295,6 +316,12 @@ void App::barStrip(int g, ImVec2 pos, float width, bool gear) {
     barContextMenu();
     ImGui::EndPopup();
   }
+}
+
+void App::newBar() {
+  const std::string made = bars().add("My tools").name;
+  bars().open(made);
+  optionsAt("Toolbars"), editBar_ = made, editTool_ = -1;
 }
 
 // What a right click on a tab, or the gear at the end of the strip, offers.
@@ -327,11 +354,7 @@ void App::barContextMenu() {
     ImGui::PopItemFlag();
     ImGui::EndMenu();
   }
-  if (ImGui::MenuItem("New toolbar")) {
-    const std::string made = l.add("My tools").name;
-    l.open(made);
-    optionsAt("Toolbars"), editBar_ = made, editTool_ = -1;
-  }
+  if (ImGui::MenuItem("New toolbar")) newBar();
   if (ImGui::BeginMenu("Size of the buttons")) {
     for (auto [label, s] : {std::pair{"Small", 26.f}, {"Medium", 32.f}, {"Large", 40.f}, {"Very large", 50.f}})
       if (ImGui::MenuItem(label, nullptr, l.button == s)) l.button = s;

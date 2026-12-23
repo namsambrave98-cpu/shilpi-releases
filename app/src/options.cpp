@@ -34,19 +34,19 @@ struct Page {
   const char* words;                         // found by the search box too
 };
 constexpr Page kPages[] = {
-    {"This document", "Units", "tolerance millimetre feet inch metre"},
-    {"This document", "Lines and hatches", "linetype scale print width annotation styles dimensions"},
-    {"This document", "About this file", "notes user text summary"},
-    {"Akriti", "Appearance", "theme dark light colour icons size interface crosshair tabs panels"},
-    {"Akriti", "View", "display zoom linetypes background gradient camera border"},
-    {"Akriti", "Mouse and selection", "drag window crossing copy alt pick click filter pen touch"},
-    {"Akriti", "Snaps and tracking", "osnap ortho planar smarttrack grid snap polar elevator tab"},
-    {"Akriti", "Gumball and dragging", "nudge arrows move align world"},
-    {"Akriti", "Keyboard", "shortcuts keys ctrl function"},
-    {"Akriti", "Short names", "aliases commands abbreviations"},
-    {"Akriti", "Toolbars", "buttons icons tabs customise customize move"},
-    {"Akriti", "Drafting screen", "2d crosshair pickbox grips snap reach right click wheel"},
-    {"Akriti", "Files", "autosave template export import backup"},
+    {"Document Properties", "Linetypes and Hatch", "linetype scale print width annotation styles dimensions lines"},
+    {"Document Properties", "Notes and User Text", "summary about file"},
+    {"Document Properties", "Units", "tolerance millimetre feet inch metre"},
+    {"Akriti Options", "Aliases", "short names commands abbreviations"},
+    {"Akriti Options", "Appearance", "theme dark light colour icons size interface tabs panels menus"},
+    {"Akriti Options", "Drafting Screen", "2d crosshair pickbox grips snap reach right click wheel"},
+    {"Akriti Options", "Files", "autosave template export import backup defaults"},
+    {"Akriti Options", "Gumball", "nudge arrows move align world dragging"},
+    {"Akriti Options", "Keyboard", "shortcuts keys ctrl function"},
+    {"Akriti Options", "Modeling Aids", "osnap object snaps ortho planar smarttrack grid snap tracking elevator tab"},
+    {"Akriti Options", "Mouse and Selection", "drag window crossing copy alt pick click filter pen touch selection menu"},
+    {"Akriti Options", "Toolbars", "buttons icons tabs customise customize move"},
+    {"Akriti Options", "View", "display zoom linetypes background gradient camera border crosshair"},
 };
 
 // Short names that people coming from Rhino have in their fingers.
@@ -100,7 +100,7 @@ void App::runMacro(const std::string& text) {
 
 void App::optionsAt(const std::string& page) {
   if (!page.empty()) optionsPage_ = page;
-  else if (!showOptions_ && persona_ == Persona::Draft) optionsPage_ = "Drafting screen";
+  else if (!showOptions_ && persona_ == Persona::Draft) optionsPage_ = "Drafting Screen";
   showOptions_ = true;
   optionsFind_.clear();
 }
@@ -180,7 +180,7 @@ void App::optionsWindow() {
     };
     const std::string page = optionsPage_;
     ImGui::SeparatorText(page.c_str());
-    if (page == "Units" || page == "Lines and hatches") {
+    if (page == "Units" || page == "Linetypes and Hatch") {
       auto state = [&](const char* label, const char* undo, double Document::State::*field, double lo, double hi) {
         double x = doc_.state().*field;
         const double was = x;
@@ -205,7 +205,7 @@ void App::optionsWindow() {
         if (ImGui::Button("Annotation styles...")) showStyles_ = true;
       }
       changed = false;
-    } else if (page == "About this file") {
+    } else if (page == "Notes and User Text") {
       ImGui::TextWrapped("%s", doc_.summary().c_str());
       ImGui::Spacing();
       if (ImGui::Button("Notes...")) showNotes_ = true;
@@ -243,7 +243,7 @@ void App::optionsWindow() {
       changed |= ImGui::Checkbox("Status bar shows world coordinates", &worldCoords_);
       number("Zoom Extents border", render::Camera::extentsBorder, 0.5, 5);
       note("1.1 leaves a tenth free round the model.");
-    } else if (page == "Mouse and selection") {
+    } else if (page == "Mouse and Selection") {
       ImGui::TextUnformatted("A drag that starts on an object that is not picked");
       int only2 = dragSelectedOnly_;
       changed |= ImGui::RadioButton("moves it, as in Rhino", &only2, 0);
@@ -259,7 +259,7 @@ void App::optionsWindow() {
       note("The filter's own boxes are in the bar at the bottom, under Filter.");
       ImGui::SeparatorText("Pen and fingers");
       note("A pen works like the mouse; its side button is the right button. One finger picks and drags, two slide and zoom, three turn the view, and a long press is the right button.");
-    } else if (page == "Snaps and tracking") {
+    } else if (page == "Modeling Aids") {
       changed |= ImGui::Checkbox("Object snaps", &snaps_.osnap);
       if (ImGui::BeginTable("snaps", 3)) {
         for (auto& n : snapNames()) {
@@ -281,7 +281,7 @@ void App::optionsWindow() {
       changed |= ImGui::Checkbox("Grid snap", &snaps_.grid);
       number("Grid snap spacing (mm)", snaps_.gridStep, 1e-6, 1e6);
       note("While a point is asked for: Shift turns Ortho the other way, Tab locks the direction, Ctrl+click starts the elevator, Alt turns object snaps the other way.");
-    } else if (page == "Gumball and dragging") {
+    } else if (page == "Gumball") {
       changed |= ImGui::Checkbox("Gumball", &gumballOn_);
       bool world = gumballAlign_ == GumballAlign::World;
       if (ImGui::Checkbox("It follows the world axes", &world)) gumballAlign_ = world ? GumballAlign::World : GumballAlign::CPlane, changed = true;
@@ -297,12 +297,12 @@ void App::optionsWindow() {
       number("with Shift", nudgeStep_[2], 1e-6, 1e6);
     } else if (page == "Keyboard") {
       keysPage(k);
-    } else if (page == "Short names") {
+    } else if (page == "Aliases") {
       aliasesPage(k);
     } else if (page == "Toolbars") {
       barsPage_ = persona_ != Persona::Draft;
       toolbarsPage(k);
-    } else if (page == "Drafting screen") {
+    } else if (page == "Drafting Screen") {
       draft_->settings();
     } else {
       number("Keep unsaved work every (minutes)", autosaveMinutes_, 0, 1000);

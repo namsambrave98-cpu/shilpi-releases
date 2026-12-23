@@ -108,7 +108,7 @@ App::App(render::Gpu& gpu, GLFWwindow* window)
   layoutsUi_ = std::make_unique<LayoutsUi>(*this);
   at("drafting screen");
   draft_ = std::make_unique<DraftUi>(gpu_, DraftUi::Host{[this] { setPersona(Persona::Model); }, [this] { setPersona(Persona::Bim); }, [this] { requestQuit(); }, [this] { quit_ = true; },
-                                                         [this](const std::string& p) { setPersona(Persona::Model); openFile(p); }, [this] { optionsAt("Drafting screen"); }});
+                                                         [this](const std::string& p) { setPersona(Persona::Model); openFile(p); }, [this] { optionsAt("Drafting Screen"); }});
   at("settings");
   loadPrefs();
   loadBars();

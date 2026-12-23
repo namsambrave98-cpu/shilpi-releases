@@ -571,13 +571,13 @@ bool App::moreCommand(const std::string& line) {
   if (h == "gumballrelocate") return say("Hold Ctrl and drag the gumball to where you want it; GumballReset puts it back");
 
   // ---- windows
-  if (h == "options" || h == "optionspage" || h == "gumballsettings") return optionsAt(h == "gumballsettings" ? "Gumball and dragging" : ""), true;
+  if (h == "options" || h == "optionspage" || h == "gumballsettings") return optionsAt(h == "gumballsettings" ? "Gumball" : ""), true;
   if (h == "documentproperties" || h == "documentpropertiespage") return optionsAt("Units"), true;
   if (h == "propertiespage") return windowCommand("Properties", false), true;
   if (h == "displayproperties") return rightBar_ = true, showSideTab_ = 2, true;
   if (h == "documenttext" || h == "notes") return (h == "notes" ? showNotes_ : showDocText_) = true, true;
   if (h == "macroeditor" || h == "macros") return showMacros_ = true, true;
-  if (h == "commandaliases" || h == "aliases") return optionsAt("Short names"), true;
+  if (h == "commandaliases" || h == "aliases") return optionsAt("Aliases"), true;
   if (h == "popupmenu") return radialOpen_ = true, radialCenter_ = ImGui::GetIO().MousePos, true;
   if (h == "popuppopular") return popupPopular_ = true, true;
   if (h == "toolbar" || h == "showtoolbar") {
