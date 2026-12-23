@@ -4,6 +4,11 @@ akr = {}
 for line in subprocess.run([sys.argv[1],'commands'],capture_output=True,text=True).stdout.splitlines():
     m = re.match(r'(\S+)\s+\[([^,\]]+)', line)
     if m: akr[m.group(1)] = m.group(2)
+# Commands of the window itself (views, panels, files) are listed in the app's keymap.
+app = open(root+'/app/src/keymap.cpp').read()
+app = app[app.index('App::appCommands()'):app.index('App::findAppCommand')]
+for n in re.findall(r'\n      \{"([A-Za-z0-9]+)"', app): akr.setdefault(n, 'App'); 
+inwindow = set(re.findall(r'\n      \{"([A-Za-z0-9]+)"', app))
 aliases = {}
 for line in subprocess.run([sys.argv[1],'commands','table'],capture_output=True,text=True).stdout.splitlines():
     f = line.split('\t')
@@ -104,7 +109,7 @@ for n in sorted(names, key=lambda x: (prio(x), x.lower())):
     a = n if n in akr else aliases.get(n)
     if a:
         st = 'has'
-        how = 'tested in app by hand' if a in hand else ('run in the app' if a in inapp else ('automated test' if a in tested else 'not yet tried'))
+        how = 'tested in app by hand' if a in hand else ('run in the app' if a in inapp or a in inwindow else ('automated test' if a in tested else 'not yet tried'))
         note = '' if a == n else 'as ' + a
     elif n in partial:
         st, how, note = 'partial', '', partial[n]

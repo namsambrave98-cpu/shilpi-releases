@@ -4,18 +4,18 @@ Build order for matching Rhino. Names come from McNeel's public Rhino 8 command 
 
 Status: **has** means Akriti has a command of that name (or a Rhino alias). **partial** means a related Akriti command covers part of it. **lacks** means nothing yet. **not applicable** means the command only makes sense inside Rhino itself (its licence, plug-ins, account or website); the note says why, and these are not built. The last column says how the Akriti command was checked: by hand with the mouse in the running app, run in the app from its command line, by an automated test, or not yet tried. A "has" is not a claim that every Rhino option is there.
 
-Totals: 1075 Rhino commands listed. has 580, partial 9, lacks 463, not applicable 23.
+Totals: 1075 Rhino commands listed. has 616, partial 1, lacks 435, not applicable 23.
 
 | Group | has | partial | lacks | not applicable |
 |---|---|---|---|---|
 | P1 surfaces | 97 | 0 | 0 | 0 |
 | P2 modelling | 85 | 0 | 1 | 0 |
-| everyday work | 189 | 2 | 178 | 0 |
+| everyday work | 210 | 1 | 158 | 0 |
 | meshes | 96 | 0 | 13 | 0 |
 | SubD | 0 | 0 | 55 | 0 |
-| rendering | 27 | 0 | 52 | 0 |
-| display and interface | 83 | 0 | 84 | 0 |
-| file and settings | 3 | 7 | 69 | 0 |
+| rendering | 28 | 0 | 51 | 0 |
+| display and interface | 86 | 0 | 81 | 0 |
+| file and settings | 14 | 0 | 65 | 0 |
 | hardware (digitizer arms) | 0 | 0 | 11 | 0 |
 | not applicable | 0 | 0 | 0 | 23 |
 
@@ -211,12 +211,12 @@ Totals: 1075 Rhino commands listed. has 580, partial 9, lacks 463, not applicabl
 | AcadSchemes | P3 later | file and settings | lacks |  |  |
 | AddGuide | P3 later | everyday work | lacks |  |  |
 | AddMissingBlockAttributeKeys | P3 later | file and settings | lacks |  |  |
-| AddNextU | P3 later | everyday work | lacks |  |  |
-| AddNextV | P3 later | everyday work | lacks |  |  |
+| AddNextU | P3 later | everyday work | has | run in the app |  |
+| AddNextV | P3 later | everyday work | has | run in the app |  |
 | AddNgonsToMesh | P3 later | meshes | has | automated test |  |
 | AddObjectsToBlock | P3 later | everyday work | lacks |  |  |
-| AddPrevU | P3 later | everyday work | lacks |  |  |
-| AddPrevV | P3 later | everyday work | lacks |  |  |
+| AddPrevU | P3 later | everyday work | has | run in the app |  |
+| AddPrevV | P3 later | everyday work | has | run in the app |  |
 | AddToGroup | P3 later | everyday work | has | run in the app |  |
 | Alerter | P3 later | not applicable | not applicable |  | Rhino's internal alert test command |
 | AlignProfiles | P3 later | everyday work | lacks |  |  |
@@ -264,7 +264,7 @@ Totals: 1075 Rhino commands listed. has 580, partial 9, lacks 463, not applicabl
 | CageEdit | P3 later | everyday work | lacks |  |  |
 | Calc | P3 later | everyday work | lacks |  |  |
 | CalcRPN | P3 later | everyday work | lacks |  |  |
-| Camera | P3 later | display and interface | lacks |  |  |
+| Camera | P3 later | display and interface | has | run in the app |  |
 | Cancel | P3 later | display and interface | lacks |  |  |
 | Centermark | P3 later | everyday work | has | automated test |  |
 | ChangeLayer | P3 later | everyday work | has | run in the app |  |
@@ -317,7 +317,7 @@ Totals: 1075 Rhino commands listed. has 580, partial 9, lacks 463, not applicabl
 | CopyLayout | P3 later | everyday work | has | automated test |  |
 | CopyLinkedBlockDefinition | P3 later | everyday work | lacks |  |  |
 | CopyRenderWindowToClipboard | P3 later | rendering | lacks |  |  |
-| CopyToClipboard | P3 later | everyday work | lacks |  |  |
+| CopyToClipboard | P3 later | everyday work | has | run in the app |  |
 | CopyToLayer | P3 later | everyday work | has | run in the app |  |
 | CopyViewportToDetail | P3 later | everyday work | lacks |  |  |
 | Crease | P3 later | SubD | lacks |  |  |
@@ -338,7 +338,7 @@ Totals: 1075 Rhino commands listed. has 580, partial 9, lacks 463, not applicabl
 | CurvatureGraphOff | P3 later | display and interface | has | run in the app |  |
 | CurveThroughPolyline | P3 later | everyday work | has | run in the app |  |
 | CurveThroughPt | P3 later | everyday work | has | run in the app |  |
-| Cut | P3 later | everyday work | lacks |  |  |
+| Cut | P3 later | everyday work | has | run in the app |  |
 | CutPlane | P3 later | everyday work | lacks |  |  |
 | CutVolume | P3 later | everyday work | lacks |  |  |
 | DecimalPoint | P3 later | display and interface | lacks |  |  |
@@ -395,7 +395,7 @@ Totals: 1075 Rhino commands listed. has 580, partial 9, lacks 463, not applicabl
 | EditClippingDrawings | P3 later | everyday work | lacks |  |  |
 | EditLightByHighlight | P3 later | rendering | lacks |  |  |
 | EditLightByLooking | P3 later | rendering | lacks |  |  |
-| EditPtOn | P3 later | everyday work | lacks |  |  |
+| EditPtOn | P3 later | everyday work | has | run in the app |  |
 | EditPythonScript | P3 later | file and settings | lacks |  |  |
 | EditScript | P3 later | file and settings | lacks |  |  |
 | EMapOff | P3 later | display and interface | has | run in the app |  |
@@ -405,9 +405,9 @@ Totals: 1075 Rhino commands listed. has 580, partial 9, lacks 463, not applicabl
 | EnterEnd | P3 later | display and interface | lacks |  |  |
 | Environments | P3 later | rendering | lacks |  |  |
 | EvaluatePt | P3 later | everyday work | has | run in the app |  |
-| Exit | P3 later | file and settings | lacks |  |  |
+| Exit | P3 later | file and settings | has | run in the app |  |
 | ExplodeBlock | P3 later | everyday work | lacks |  |  |
-| Export | P3 later | file and settings | partial |  | File > Export |
+| Export | P3 later | file and settings | has | run in the app |  |
 | ExportBitmaps | P3 later | file and settings | lacks |  |  |
 | ExportClippingDrawings | P3 later | file and settings | lacks |  |  |
 | ExportClippingSectionInfo | P3 later | file and settings | lacks |  |  |
@@ -459,7 +459,7 @@ Totals: 1075 Rhino commands listed. has 580, partial 9, lacks 463, not applicabl
 | GetIssueState | P3 later | not applicable | not applicable |  | looks up a bug in McNeel's own issue tracker |
 | GetUserText | P3 later | everyday work | lacks |  |  |
 | GradientView | P3 later | display and interface | lacks |  |  |
-| Grasshopper | P3 later | file and settings | partial |  | own node editor (Nodes button) |
+| Grasshopper | P3 later | file and settings | has | run in the app |  |
 | GrasshopperDeveloperSettings | P3 later | not applicable | not applicable |  | Grasshopper plug-in development settings for Rhino's Grasshopper |
 | GrasshopperFolders | P3 later | not applicable | not applicable |  | folders where Rhino's Grasshopper looks for its plug-ins |
 | GrasshopperGetSDKDocumentation | P3 later | not applicable | not applicable |  | downloads McNeel's Grasshopper SDK help |
@@ -497,9 +497,9 @@ Totals: 1075 Rhino commands listed. has 580, partial 9, lacks 463, not applicabl
 | Hyperlink | P3 later | file and settings | lacks |  |  |
 | IgesImportOptions | P3 later | file and settings | lacks |  |  |
 | IGESStudy | P3 later | file and settings | lacks |  |  |
-| Import | P3 later | file and settings | partial |  | File > Import |
+| Import | P3 later | file and settings | has | run in the app |  |
 | ImportAnnotationStyles | P3 later | file and settings | lacks |  |  |
-| ImportLayout | P3 later | file and settings | lacks |  |  |
+| ImportLayout | P3 later | file and settings | has | run in the app |  |
 | IncrementalSave | P3 later | file and settings | lacks |  |  |
 | InfinitePlane | P3 later | everyday work | lacks |  |  |
 | Insert | P3 later | file and settings | lacks |  |  |
@@ -520,16 +520,16 @@ Totals: 1075 Rhino commands listed. has 580, partial 9, lacks 463, not applicabl
 | Lasso | P3 later | display and interface | lacks |  |  |
 | Layer | P3 later | everyday work | has | run in the app |  |
 | LayerBook | P3 later | everyday work | lacks |  |  |
-| LayerStateManager | P3 later | everyday work | lacks |  |  |
-| Layout | P3 later | everyday work | lacks |  |  |
-| LayoutProperties | P3 later | everyday work | lacks |  |  |
-| Layouts | P3 later | everyday work | lacks |  |  |
-| Libraries | P3 later | rendering | lacks |  |  |
+| LayerStateManager | P3 later | everyday work | has | run in the app |  |
+| Layout | P3 later | everyday work | has | run in the app |  |
+| LayoutProperties | P3 later | everyday work | has | run in the app |  |
+| Layouts | P3 later | everyday work | has | run in the app |  |
+| Libraries | P3 later | rendering | has | tested in app by hand |  |
 | Lights | P3 later | rendering | lacks |  |  |
 | LimitReferenceModel | P3 later | file and settings | lacks |  |  |
 | LinearLight | P3 later | rendering | lacks |  |  |
 | LineThroughPt | P3 later | everyday work | has | run in the app |  |
-| LinetypeDisplay | P3 later | display and interface | lacks |  |  |
+| LinetypeDisplay | P3 later | display and interface | has | run in the app |  |
 | Linetypes | P3 later | everyday work | lacks |  |  |
 | List | P3 later | everyday work | has | automated test |  |
 | LoadScript | P3 later | file and settings | lacks |  |  |
@@ -608,13 +608,13 @@ Totals: 1075 Rhino commands listed. has 580, partial 9, lacks 463, not applicabl
 | NamedSelections | P3 later | display and interface | lacks |  |  |
 | NamedView | P3 later | display and interface | has | run in the app |  |
 | NestedClippingDrawing | P3 later | everyday work | lacks |  |  |
-| New | P3 later | file and settings | partial |  | File > New |
+| New | P3 later | file and settings | has | run in the app |  |
 | NewFloatingViewport | P3 later | display and interface | lacks |  |  |
 | NewViewport | P3 later | display and interface | lacks |  |  |
 | NextOrthoViewport | P3 later | display and interface | lacks |  |  |
 | NextPerspectiveViewport | P3 later | display and interface | lacks |  |  |
-| NextU | P3 later | everyday work | lacks |  |  |
-| NextV | P3 later | everyday work | lacks |  |  |
+| NextU | P3 later | everyday work | has | run in the app |  |
+| NextV | P3 later | everyday work | has | run in the app |  |
 | NextViewport | P3 later | display and interface | has | run in the app |  |
 | NextViewportToTop | P3 later | display and interface | lacks |  |  |
 | NoEcho | P3 later | file and settings | lacks |  |  |
@@ -628,7 +628,7 @@ Totals: 1075 Rhino commands listed. has 580, partial 9, lacks 463, not applicabl
 | OneLayerOff | P3 later | everyday work | has | run in the app |  |
 | OneLayerOn | P3 later | everyday work | has | run in the app |  |
 | OneView | P3 later | display and interface | has | run in the app |  |
-| Open | P3 later | file and settings | partial |  | File > Open |
+| Open | P3 later | file and settings | has | run in the app |  |
 | OpenURL | P3 later | file and settings | lacks |  |  |
 | Options | P3 later | file and settings | lacks |  |  |
 | OptionsExport | P3 later | file and settings | lacks |  |  |
@@ -638,7 +638,7 @@ Totals: 1075 Rhino commands listed. has 580, partial 9, lacks 463, not applicabl
 | OrientCrvToEdge | P3 later | everyday work | has | automated test |  |
 | OrientOnCrv | P3 later | everyday work | has | automated test |  |
 | Ortho | P3 later | display and interface | has | run in the app |  |
-| OrthoAngle | P3 later | display and interface | lacks |  |  |
+| OrthoAngle | P3 later | display and interface | has | run in the app |  |
 | OrthoSnapToCPlaneZ | P3 later | display and interface | lacks |  |  |
 | Osnap | P3 later | display and interface | has | run in the app |  |
 | PackageManager | P3 later | not applicable | not applicable |  | McNeel's online plug-in store for Rhino |
@@ -647,7 +647,7 @@ Totals: 1075 Rhino commands listed. has 580, partial 9, lacks 463, not applicabl
 | Pan | P3 later | display and interface | has | run in the app |  |
 | Parabola3Pt | P3 later | everyday work | lacks |  |  |
 | Paraboloid | P3 later | everyday work | has | run in the app | missing: by focal length and depth only |
-| Paste | P3 later | everyday work | lacks |  |  |
+| Paste | P3 later | everyday work | has | run in the app |  |
 | PatchSingleFace | P3 later | everyday work | lacks |  |  |
 | Pause | P3 later | display and interface | lacks |  |  |
 | PerspectiveAngle | P3 later | display and interface | has | run in the app |  |
@@ -655,7 +655,7 @@ Totals: 1075 Rhino commands listed. has 580, partial 9, lacks 463, not applicabl
 | Picture | P3 later | display and interface | lacks |  |  |
 | PlaceHole | P3 later | everyday work | has | run in the app |  |
 | Plan | P3 later | display and interface | has | run in the app |  |
-| Planar | P3 later | everyday work | lacks |  |  |
+| Planar | P3 later | everyday work | has | run in the app |  |
 | PlanarDifference | P3 later | everyday work | has | run in the app |  |
 | PlanarIntersection | P3 later | everyday work | has | run in the app |  |
 | PlanarMesh | P3 later | meshes | has | automated test |  |
@@ -677,13 +677,13 @@ Totals: 1075 Rhino commands listed. has 580, partial 9, lacks 463, not applicabl
 | PopupMenu | P3 later | display and interface | lacks |  |  |
 | PopupPopular | P3 later | display and interface | lacks |  |  |
 | PopupToolbar | P3 later | display and interface | lacks |  |  |
-| PrevU | P3 later | everyday work | lacks |  |  |
-| PrevV | P3 later | everyday work | lacks |  |  |
+| PrevU | P3 later | everyday work | has | run in the app |  |
+| PrevV | P3 later | everyday work | has | run in the app |  |
 | PrevViewport | P3 later | display and interface | has | run in the app |  |
-| Print | P3 later | file and settings | lacks |  |  |
-| PrintDisplay | P3 later | file and settings | lacks |  |  |
+| Print | P3 later | file and settings | has | run in the app |  |
+| PrintDisplay | P3 later | file and settings | has | run in the app |  |
 | ProjectOsnap | P3 later | display and interface | lacks |  |  |
-| Properties | P3 later | everyday work | partial |  | Properties panel |
+| Properties | P3 later | everyday work | has | run in the app |  |
 | PropertiesPage | P3 later | everyday work | lacks |  |  |
 | PtOffSelected | P3 later | everyday work | lacks |  |  |
 | Purge | P3 later | file and settings | lacks |  |  |
@@ -763,9 +763,9 @@ Totals: 1075 Rhino commands listed. has 580, partial 9, lacks 463, not applicabl
 | Run | P3 later | file and settings | lacks |  |  |
 | RunPythonScript | P3 later | file and settings | lacks |  |  |
 | RunScript | P3 later | file and settings | lacks |  |  |
-| Save | P3 later | file and settings | partial |  | File > Save |
+| Save | P3 later | file and settings | has | run in the app |  |
 | SaveACopy | P3 later | file and settings | lacks |  |  |
-| SaveAs | P3 later | file and settings | partial |  | File > Save As |
+| SaveAs | P3 later | file and settings | has | run in the app |  |
 | SaveAsTemplate | P3 later | file and settings | lacks |  |  |
 | SaveClippingSectionCPlanes | P3 later | file and settings | lacks |  |  |
 | SaveClippingSectionViews | P3 later | file and settings | lacks |  |  |
@@ -886,10 +886,10 @@ Totals: 1075 Rhino commands listed. has 580, partial 9, lacks 463, not applicabl
 | SelSubDFriendlyCrv | P3 later | SubD | lacks |  |  |
 | SelText | P3 later | everyday work | has | run in the app |  |
 | SelTrimmedSrf | P3 later | everyday work | has | run in the app |  |
-| SelU | P3 later | everyday work | lacks |  |  |
+| SelU | P3 later | everyday work | has | run in the app |  |
 | SelUntrimmedSrf | P3 later | everyday work | has | run in the app |  |
-| SelUV | P3 later | everyday work | lacks |  |  |
-| SelV | P3 later | everyday work | lacks |  |  |
+| SelUV | P3 later | everyday work | has | run in the app |  |
+| SelV | P3 later | everyday work | has | run in the app |  |
 | SelValue | P3 later | everyday work | lacks |  |  |
 | SelVisible | P3 later | everyday work | has | run in the app |  |
 | SelVolumeObject | P3 later | everyday work | has | run in the app |  |
