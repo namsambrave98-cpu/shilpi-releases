@@ -592,6 +592,7 @@ void App::frame() {
     cageShown_ = doc_.lastCreated()[0];
     if (doc_.get(cageShown_)) pointsOn_.insert(cageShown_), editPoints_.erase(cageShown_), doc_.clearSelection();
   }
+  shortcutTaken_ = false;
   if (!asked_) handleKeys();
   extraFrame();
   renderFrame();

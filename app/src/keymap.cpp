@@ -615,6 +615,7 @@ void App::handleKeys() {
   };
   for (auto& s : shortcuts())
     if (!s.command.empty() && pressed(s)) {
+      shortcutTaken_ = io.KeyCtrl;  // else Ctrl+V pastes text into the command line as well as objects
       runShortcut(s.command);
       break;
     }
