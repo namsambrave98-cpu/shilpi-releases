@@ -358,7 +358,6 @@ std::shared_ptr<Pipelines> MaterialCache::pipelines(std::uint64_t frameBytes, st
 }
 
 void MaterialCache::tick() {
-  ++frame_;
   for (auto it = jobs_.begin(); it != jobs_.end();) {
     if (it->second.result.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
       ++it;
@@ -378,13 +377,17 @@ void MaterialCache::tick() {
     it = jobs_.erase(it);
   }
   pending_ = int(jobs_.size());
+}
+
+void MaterialCache::drawing() {
+  ++frame_;
   if (frame_ % 64 == 0) {
     for (auto it = groups_.begin(); it != groups_.end();)
-      if (it->second.used + 120 < frame_) drop(it->second), it = groups_.erase(it);
+      if (it->second.used + 2000 < frame_) drop(it->second), it = groups_.erase(it);
       else ++it;
     // Groups keep their textures alive in WebGPU itself, so only the handles go here.
     for (auto it = textures_.begin(); it != textures_.end();)
-      if (it->second.used + 2000 < frame_ && !jobs_.count(it->first)) drop(it->second), it = textures_.erase(it);
+      if (it->second.used + 4000 < frame_ && !jobs_.count(it->first)) drop(it->second), it = textures_.erase(it);
       else ++it;
   }
 }
@@ -395,6 +398,7 @@ void MaterialCache::refresh() {
     else ++it;
   for (auto& [k, g] : groups_) drop(g);
   groups_.clear();
+  ++generation_;
 }
 
 // ---- materials -------------------------------------------------------------------------------------

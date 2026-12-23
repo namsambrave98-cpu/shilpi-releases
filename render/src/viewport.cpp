@@ -1,3 +1,5 @@
+#include <akriti/trace.hpp>
+#include <optional>
 #include <akriti/subd.hpp>
 #include <akriti/blocks.hpp>
 #include <akriti/render/viewport.hpp>
@@ -275,6 +277,7 @@ void SceneCache::clear() {
   for (auto& [k, e] : capEntries_) release(e);
   capEntries_.clear();
   capShapes_.clear();
+  syncedWith_ = nullptr;
 }
 
 std::shared_ptr<const DisplayMesh> SceneCache::mesh(ObjectId id) const {
@@ -310,6 +313,7 @@ void withoutSpokes(DisplayMesh& m, const SubDForm& f) {
 }  // namespace
 
 void SceneCache::sync(const Document& doc) {
+  if (syncedWith_ == &doc && syncedAt_ == doc.changeCounter()) return;
   auto t0 = std::chrono::steady_clock::now();
   const auto& objs = doc.state().objects;
   for (auto it = entries_.begin(); it != entries_.end();) {
@@ -349,6 +353,7 @@ void SceneCache::sync(const Document& doc) {
     upload(e, t, o->kind() == GeomKind::Curve);
     if (o->annotation) e.pointCount = 0;  // text has points at its corners; they are not point objects
   }
+  syncedWith_ = &doc, syncedAt_ = doc.changeCounter();
   lastSyncMs_ = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
 }
 
@@ -458,8 +463,9 @@ ViewportRenderer::~ViewportRenderer() {
 void ViewportRenderer::createPipelines() {
   WGPUDevice dev = gpu_.device();
   if (!pipes_) pipes_ = cache_.materials().pipelines(sizeof(FrameUniform), sizeof(ObjectUniform));
-  if (!shadowTex_) {
-    // Shadow map, a 1x1 stand-in for the shadow pass itself, and the comparison sampler.
+  if (!dummyDepth_) {
+    // A 1x1 stand-in for the shadow map (until there are shadows, and in the shadow pass itself),
+    // and the comparison sampler.
     auto depthTex = [&](std::uint32_t size, const char* label) {
       WGPUTextureDescriptor td = WGPU_TEXTURE_DESCRIPTOR_INIT;
       td.size = {size, size, 1};
@@ -468,8 +474,6 @@ void ViewportRenderer::createPipelines() {
       td.label = sv(label);
       return wgpuDeviceCreateTexture(dev, &td);
     };
-    shadowTex_ = depthTex(kShadowSize, "sun shadow map");
-    shadowView_ = wgpuTextureCreateView(shadowTex_, nullptr);
     dummyDepth_ = depthTex(1, "no shadow");
     dummyDepthView_ = wgpuTextureCreateView(dummyDepth_, nullptr);
     WGPUSamplerDescriptor smd = WGPU_SAMPLER_DESCRIPTOR_INIT;
@@ -479,25 +483,38 @@ void ViewportRenderer::createPipelines() {
     smd.addressModeU = smd.addressModeV = WGPUAddressMode_ClampToEdge;
     shadowSampler_ = wgpuDeviceCreateSampler(dev, &smd);
 
-    auto frameGroup = [&](WGPUTextureView depth) {
-      WGPUBindGroupEntry be[3] = {WGPU_BIND_GROUP_ENTRY_INIT, WGPU_BIND_GROUP_ENTRY_INIT, WGPU_BIND_GROUP_ENTRY_INIT};
-      be[0].binding = 0;
-      be[0].buffer = frameBuf_;
-      be[0].size = sizeof(FrameUniform);
-      be[1].binding = 1;
-      be[1].textureView = depth;
-      be[2].binding = 2;
-      be[2].sampler = shadowSampler_;
-      WGPUBindGroupDescriptor bd = WGPU_BIND_GROUP_DESCRIPTOR_INIT;
-      bd.layout = pipes_->frameLayout();
-      bd.entryCount = 3;
-      bd.entries = be;
-      return wgpuDeviceCreateBindGroup(dev, &bd);
-    };
-    frameGroup_ = frameGroup(shadowView_);
+    frameGroup_ = frameGroup(dummyDepthView_);
     shadowFrameGroup_ = frameGroup(dummyDepthView_);
   }
+}
 
+WGPUBindGroup ViewportRenderer::frameGroup(WGPUTextureView depth) {
+  WGPUBindGroupEntry be[3] = {WGPU_BIND_GROUP_ENTRY_INIT, WGPU_BIND_GROUP_ENTRY_INIT, WGPU_BIND_GROUP_ENTRY_INIT};
+  be[0].binding = 0;
+  be[0].buffer = frameBuf_;
+  be[0].size = sizeof(FrameUniform);
+  be[1].binding = 1;
+  be[1].textureView = depth;
+  be[2].binding = 2;
+  be[2].sampler = shadowSampler_;
+  WGPUBindGroupDescriptor bd = WGPU_BIND_GROUP_DESCRIPTOR_INIT;
+  bd.layout = pipes_->frameLayout();
+  bd.entryCount = 3;
+  bd.entries = be;
+  return wgpuDeviceCreateBindGroup(gpu_.device(), &bd);
+}
+
+void ViewportRenderer::shadowMap() {
+  if (shadowTex_) return;
+  WGPUTextureDescriptor td = WGPU_TEXTURE_DESCRIPTOR_INIT;
+  td.size = {kShadowSize, kShadowSize, 1};
+  td.format = kDepthFormat;
+  td.usage = WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_TextureBinding;
+  td.label = sv("sun shadow map");
+  shadowTex_ = wgpuDeviceCreateTexture(gpu_.device(), &td);
+  shadowView_ = wgpuTextureCreateView(shadowTex_, nullptr);
+  releaseIf(frameGroup_, wgpuBindGroupRelease);
+  frameGroup_ = frameGroup(shadowView_);
 }
 
 void ViewportRenderer::releaseTargets() {
@@ -531,11 +548,24 @@ void ViewportRenderer::createTargets() {
                  WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_TextureBinding | WGPUTextureUsage_CopySrc,
                  1, "viewport colour");
   depth_ = tex(kDepthFormat, WGPUTextureUsage_RenderAttachment, msaa_, "viewport depth");
-  ids_ = tex(kIdFormat, WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_CopySrc, 1, "viewport ids");
-  idDepth_ = tex(kDepthFormat, WGPUTextureUsage_RenderAttachment, 1, "viewport id depth");
   if (ms) colorView_ = wgpuTextureCreateView(color_, nullptr);
   resolveView_ = wgpuTextureCreateView(resolve_, nullptr);
   depthView_ = wgpuTextureCreateView(depth_, nullptr);
+  seen_.reset();
+}
+
+void ViewportRenderer::pickTargets() {
+  if (ids_) return;
+  auto tex = [&](WGPUTextureFormat f, WGPUTextureUsage u, const char* label) {
+    WGPUTextureDescriptor td = WGPU_TEXTURE_DESCRIPTOR_INIT;
+    td.size = {tw_, th_, 1};
+    td.format = f;
+    td.usage = u;
+    td.label = sv(label);
+    return wgpuDeviceCreateTexture(gpu_.device(), &td);
+  };
+  ids_ = tex(kIdFormat, WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_CopySrc, "viewport ids");
+  idDepth_ = tex(kDepthFormat, WGPUTextureUsage_RenderAttachment, "viewport id depth");
   idsView_ = wgpuTextureCreateView(ids_, nullptr);
   idDepthView_ = wgpuTextureCreateView(idDepth_, nullptr);
 }
@@ -999,7 +1029,7 @@ void ViewportRenderer::gridLines(const Camera& cam, const DisplayOptions& opt, s
   }
 }
 
-void ViewportRenderer::render(const Document& doc, const Camera& cam, const DisplayOptions& wanted,
+bool ViewportRenderer::render(const Document& doc, const Camera& cam, const DisplayOptions& wanted,
                               const std::vector<OverlayLine>& overlay) {
   if (!w_ || !h_) resize(640, 480);
   int wantMsaa = std::max(1, wanted.msaa);
@@ -1010,18 +1040,31 @@ void ViewportRenderer::render(const Document& doc, const Camera& cam, const Disp
   realReady_ = opt.waitForTextures;
   auto needsReal = [&] {
     if (opt.rendered) return true;
-    for (auto& [id, o] : doc.state().objects)
-      if (o->plot.display == "Rendered") return true;
-    return false;
+    if (!ownReal_ || ownReal_->first != doc.changeCounter()) {
+      const auto& all = doc.state().objects;
+      ownReal_ = {doc.changeCounter(), std::any_of(all.begin(), all.end(), [](auto& o) { return o.second->plot.display == "Rendered"; })};
+    }
+    return ownReal_->second;
   };
   if (!realReady_ && needsReal()) {
     realReady_ = materialsReady(msaa_);
     if (opt.rendered && !realReady_) opt.rendered = false, opt.shaded = true;
   }
+  auto timed = std::make_optional<trace::Timer>("  render: new shapes");
   cache_.sync(doc);
   cache_.materials().tick();
+  // Nothing to be seen has changed: the last picture is still right.
+  {
+    Seen now{&doc, doc.changeCounter(), cache_.materials().generation(), w_, h_, realReady_, cam, opt, overlay};
+    if (seen_ && *seen_ == now) return false;
+    seen_ = std::move(now);
+  }
+  cache_.materials().drawing();
   lastShowHidden_ = opt.showHidden;
+  dw_ = std::max(1u, std::uint32_t(std::lround(w_ * std::clamp(opt.sharpness, 0.1f, 1.f))));
+  dh_ = std::max(1u, std::uint32_t(std::lround(h_ * std::clamp(opt.sharpness, 0.1f, 1.f))));
 
+  timed.emplace("  render: extents and light");
   // Ground plane and sun shadows for Rendered views.
   BBox scene = opt.rendered ? lighting::litBox(doc) : doc.boundingBox();
   const lighting::Ground ground = opt.rendered ? lighting::ground(doc) : lighting::Ground{};
@@ -1054,6 +1097,7 @@ void ViewportRenderer::render(const Document& doc, const Camera& cam, const Disp
   const Vec3 sunDir = lighting::towards(sun), sunLight = lighting::sunColor(sun);
   const bool shadows = opt.rendered && opt.shadows && scene.valid() && sunLight.x > 0;
   if (shadows) {
+    shadowMap();
     // Orthographic view from the sun over the model (target-relative coordinates).
     Vec3 c = scene.center() - cam.target;
     double R = std::max(scene.diagonal() * 0.6, 1.0);
@@ -1082,7 +1126,7 @@ void ViewportRenderer::render(const Document& doc, const Camera& cam, const Disp
   fu.eye[0] = float(eye.x), fu.eye[1] = float(eye.y), fu.eye[2] = float(eye.z), fu.eye[3] = cam.perspective() ? 1.f : 0.f;
   fu.sky[0] = 0.80f, fu.sky[1] = 0.84f, fu.sky[2] = 0.88f;
   if (opt.rendered) setLights(fu, doc, cam, sunDir, sunLight, sun);
-  fu.screen[0] = float(w_), fu.screen[1] = float(h_);
+  fu.screen[0] = float(dw_), fu.screen[1] = float(dh_);
   // Lift wide lines off the faces they edge: by about two pixels' depth.
   if (!cam.perspective()) {
     double D = std::max(cam.distance, 4 * std::max(cam.sceneRadius, 1e-3)) + 4 * std::max(cam.sceneRadius, 1e-3);
@@ -1096,9 +1140,11 @@ void ViewportRenderer::render(const Document& doc, const Camera& cam, const Disp
   fu.params[3] = opt.curvatureRed;
   wgpuQueueWriteBuffer(gpu_.queue(), frameBuf_, 0, &fu, sizeof fu);
 
+  timed.emplace("  render: objects");
   std::vector<ObjectId> order;
   writeObjectUniforms(doc, cam, opt, order);
 
+  timed.emplace("  render: grid, points, extras");
   // Grid, point markers and command overlays as one coloured line list.
   std::vector<float> grid, top;
   if (opt.grid && !groundOn_) gridLines(cam, opt, grid);  // the ground would hide all but stray ends of it
@@ -1129,9 +1175,12 @@ void ViewportRenderer::render(const Document& doc, const Camera& cam, const Disp
   if (!grid.empty()) wgpuQueueWriteBuffer(gpu_.queue(), overlayBuf_, 0, grid.data(), grid.size() * 4);
   if (!top.empty()) wgpuQueueWriteBuffer(gpu_.queue(), overlayBuf_, grid.size() * 4, top.data(), top.size() * 4);
 
+  timed.emplace("  render: orders to the graphics");
   WGPUCommandEncoder enc = wgpuDeviceCreateCommandEncoder(gpu_.device(), nullptr);
-  {
-    // Shadow pass (cleared even when off, so the map reads as fully lit).
+  // The sun sees the same as last time when only the camera turned.
+  const ShadowOf shadowNow{&doc, doc.changeCounter(), cache_.materials().generation(), sunDir, cam.target, opt.view};
+  if (shadows && !(shadowOf_ && *shadowOf_ == shadowNow)) {
+    shadowOf_ = shadowNow;
     WGPURenderPassDepthStencilAttachment sd = WGPU_RENDER_PASS_DEPTH_STENCIL_ATTACHMENT_INIT;
     sd.view = shadowView_;
     sd.depthLoadOp = WGPULoadOp_Clear;
@@ -1140,7 +1189,7 @@ void ViewportRenderer::render(const Document& doc, const Camera& cam, const Disp
     WGPURenderPassDescriptor srp = WGPU_RENDER_PASS_DESCRIPTOR_INIT;
     srp.depthStencilAttachment = &sd;
     WGPURenderPassEncoder sp = wgpuCommandEncoderBeginRenderPass(enc, &srp);
-    if (shadows) {
+    {
       wgpuRenderPassEncoderSetPipeline(sp, pipes_->get(Pipe::Shadow, msaa_));
       wgpuRenderPassEncoderSetBindGroup(sp, 0, shadowFrameGroup_, 0, nullptr);
       const auto& entries = cache_.entries();
@@ -1179,8 +1228,8 @@ void ViewportRenderer::render(const Document& doc, const Camera& cam, const Disp
   rp.colorAttachments = &ca;
   rp.depthStencilAttachment = &da;
   WGPURenderPassEncoder pass = wgpuCommandEncoderBeginRenderPass(enc, &rp);
-  wgpuRenderPassEncoderSetViewport(pass, 0, 0, float(w_), float(h_), 0, 1);
-  wgpuRenderPassEncoderSetScissorRect(pass, 0, 0, w_, h_);
+  wgpuRenderPassEncoderSetViewport(pass, 0, 0, float(dw_), float(dh_), 0, 1);
+  wgpuRenderPassEncoderSetScissorRect(pass, 0, 0, dw_, dh_);
   if (!grid.empty()) {
     wgpuRenderPassEncoderSetPipeline(pass, pipes_->get(Pipe::Overlay, msaa_));
     wgpuRenderPassEncoderSetBindGroup(pass, 0, frameGroup_, 0, nullptr);
@@ -1216,6 +1265,7 @@ void ViewportRenderer::render(const Document& doc, const Camera& cam, const Disp
   wgpuQueueSubmit(gpu_.queue(), 1, &cb);
   wgpuCommandBufferRelease(cb);
   wgpuCommandEncoderRelease(enc);
+  return true;
 }
 
 
@@ -1288,11 +1338,12 @@ bool ViewportRenderer::warming() const { return pipes_ && pipes_->busy(); }
 
 std::vector<std::uint8_t> ViewportRenderer::readPixels() {
   if (!resolve_) return {};
-  return readTexture(gpu_, resolve_, 0, 0, int(w_), int(h_), 4);
+  return readTexture(gpu_, resolve_, 0, 0, int(dw_), int(dh_), 4);
 }
 
 void ViewportRenderer::renderIds(const Document& doc, const Camera& cam) {
   if (!pipes_) createPipelines();
+  pickTargets();
   cache_.sync(doc);
   FrameUniform fu{};
   auto vp = cam.viewProjection(wholeAspect(cam, w_, h_));

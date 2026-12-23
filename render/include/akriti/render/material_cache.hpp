@@ -40,8 +40,12 @@ class MaterialCache {
 
   // Wait for big textures instead of showing small stand-ins until they are ready (pictures to files, tests).
   void setWait(bool w) { wait_ = w; }
-  // Once per frame: takes in finished textures and drops what has not been used for a while.
+  // Once per frame: takes in finished textures.
   void tick();
+  // A picture is about to be drawn: drops what the last few thousand did not need.
+  void drawing();
+  // Changes when a picture drawn before would look different now.
+  std::uint64_t generation() const { return generation_; }
   // Work is still going on: draw again soon.
   bool busy() const { return pending_ > 0; }
   // The graphics pipelines, shared by every view that shares these materials.

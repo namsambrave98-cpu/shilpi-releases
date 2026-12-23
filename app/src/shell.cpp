@@ -1386,7 +1386,7 @@ void App::commandArea(const ImVec2& pos, const ImVec2& size) {
   bool enter = ImGui::InputText("##cmd", &input_,
                                 ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_CallbackHistory |
                                     ImGuiInputTextFlags_CallbackCompletion | ImGuiInputTextFlags_CallbackCharFilter |
-                                    ImGuiInputTextFlags_CallbackAlways,
+                                    ImGuiInputTextFlags_CallbackAlways | ImGuiInputTextFlags_EscapeClearsAll,  // not back to what it held first
                                 cb, this);
   io.ConfigInputTextEnterKeepActive = keep;
   bool inputActive = ImGui::IsItemActive();

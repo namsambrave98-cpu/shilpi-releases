@@ -54,6 +54,7 @@ struct Camera {
   // a detail zoomed far in is drawn at full sharpness without a huge texture.
   struct Crop {
     double x0 = 0, y0 = 0, x1 = 1, y1 = 1;
+    bool operator==(const Crop&) const = default;
   };
   std::optional<Crop> crop;
   // Pixel (0..w, 0..h, y down) to a ray in model space. With a crop, w x h is the part drawn.
@@ -69,11 +70,35 @@ struct Camera {
   void zoomAt(double factor, double px, double py, double w, double h);
   void zoomExtents(const BBox& box, double aspect);
   void setView(ViewKind k);
+  bool operator==(const Camera&) const = default;
 
  private:
+  friend class Projector;
   void uncrop(double& w, double& h, double& x0, double& y0) const;
   Vec3 plainUp() const;
   Mat4 wholeProjection(double aspect) const;
+};
+
+// Camera::project for many points: what depends only on the camera is worked out once.
+class Projector {
+ public:
+  Projector(const Camera& c, double w, double h);
+  bool project(const Vec3& p, double& px, double& py) const {
+    const Vec3 d = p - from_;
+    double x = d.dot(r_), y = d.dot(u_);
+    if (deep_) {
+      const double z = d.dot(f_);
+      if (z <= 1e-9) return false;
+      x /= z, y /= z;
+    }
+    px = x * sx_ + cx_, py = cy_ - y * sy_;
+    return true;
+  }
+
+ private:
+  Vec3 from_, f_, u_, r_;
+  double sx_, sy_, cx_, cy_;
+  bool deep_;
 };
 
 // Where a ray meets a plane; false if parallel.

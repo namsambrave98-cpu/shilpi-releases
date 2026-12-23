@@ -1,8 +1,10 @@
 #include <akriti/trace.hpp>
 
+#include <algorithm>
 #include <chrono>
 #include <condition_variable>
 #include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <map>
@@ -100,6 +102,34 @@ Step::~Step() {
   if (id_ < 0) return;
   s.busy.erase(id_);
   s.line(what_ + " took " + std::to_string(int((s.now() - from_) * 1000)) + " ms");
+}
+
+namespace {
+struct Part { double sum = 0, longest = 0; int times = 0; };
+std::map<std::string, Part>& parts() {
+  static auto* p = new std::map<std::string, Part>;
+  return *p;
+}
+}  // namespace
+bool Timer::on() {
+  static const bool wanted = std::getenv("AKRITI_TIMES") != nullptr;
+  return wanted;
+}
+double Timer::now() { return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
+void Timer::took(const char* part, double ms) {
+  auto& p = parts()[part];
+  p.sum += ms, p.longest = std::max(p.longest, ms), ++p.times;
+}
+void Timer::picture() {
+  if (!on()) return;
+  static double since = now();
+  static int pictures = 0;
+  ++pictures;
+  const double t = now();
+  if (t - since < 2000) return;
+  std::fprintf(stderr, "TIMES %d pictures in %.1f s\n", pictures, (t - since) / 1000);
+  for (auto& [name, p] : parts()) std::fprintf(stderr, "TIMES   %-28s %8.2f ms a picture, longest %8.2f, %.1f times\n", name.c_str(), p.sum / pictures, p.longest, double(p.times) / pictures);
+  parts().clear(), pictures = 0, since = t;
 }
 
 }  // namespace ak::trace

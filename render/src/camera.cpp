@@ -188,27 +188,18 @@ double Camera::mmPerPixel(double h) const {
   return orthoHeight / std::max(h, 1.0);
 }
 
-bool Camera::project(const Vec3& p, double w, double h, double& px, double& py) const {
+Projector::Projector(const Camera& c, double w, double h) {
   double x0, y0;
-  uncrop(w, h, x0, y0);
-  Vec3 f = forward(), u = up(), r = right();
-  Vec3 d = p - target;
-  double x = d.dot(r), y = d.dot(u);
-  if (perspective()) {
-    Vec3 e = p - eye();
-    double z = e.dot(f);
-    if (z <= 1e-9) return false;
-    double t = std::tan(rad(fovYDeg) / 2);
-    double nx = (e.dot(r) / z) / (t * w / h), ny = (e.dot(u) / z) / t;
-    px = (nx + 1) * 0.5 * w - x0;
-    py = (1 - ny) * 0.5 * h - y0;
-    return true;
-  }
-  double hh = orthoHeight / 2, hw = hh * w / h;
-  px = (x / hw + 1) * 0.5 * w - x0;
-  py = (1 - y / hh) * 0.5 * h - y0;
-  return true;
+  c.uncrop(w, h, x0, y0);
+  f_ = c.forward(), u_ = c.up(), r_ = c.right();
+  deep_ = c.perspective();
+  from_ = deep_ ? c.eye() : c.target;
+  const double half = deep_ ? std::tan(rad(c.fovYDeg) / 2) : c.orthoHeight / 2;  // height seen from the middle up
+  sy_ = 0.5 * h / half, sx_ = sy_;  // pixels are square
+  cx_ = 0.5 * w - x0, cy_ = 0.5 * h - y0;
 }
+
+bool Camera::project(const Vec3& p, double w, double h, double& px, double& py) const { return Projector(*this, w, h).project(p, px, py); }
 
 void Camera::setParallel(bool on) {
   if (kind != ViewKind::Perspective || on == parallel) return;

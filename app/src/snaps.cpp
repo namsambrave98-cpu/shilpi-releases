@@ -4,6 +4,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <map>
+#include <memory>
 #include <vector>
 
 namespace ak::app {
@@ -55,6 +57,39 @@ bool blocked(const render::SceneCache& cache, const render::Ray& ray, double tMa
     }
   }
   return false;
+}
+
+// A big mesh is looked at in pieces: only those near the cursor on screen are worth a closer look.
+struct Pieces {
+  std::weak_ptr<const DisplayMesh> of;
+  static constexpr std::size_t kSize = 512;
+  std::vector<BBox> vertices, edgeMids, meshVertices, segments;  // of each kSize in turn; empty where there are few
+};
+const Pieces& piecesOf(const std::shared_ptr<const DisplayMesh>& m) {
+  static std::map<const DisplayMesh*, Pieces> all;
+  auto it = all.find(m.get());
+  if (it != all.end() && it->second.of.lock() == m) return it->second;
+  std::erase_if(all, [](auto& p) { return p.second.of.expired(); });
+  Pieces p;
+  p.of = m;
+  auto points = [](const std::vector<Vec3>& v, std::vector<BBox>& out) {
+    if (v.size() < 4 * Pieces::kSize) return;
+    for (std::size_t i = 0; i < v.size(); ++i) {
+      if (i % Pieces::kSize == 0) out.emplace_back();
+      out.back().add(v[i]);
+    }
+  };
+  points(m->vertices, p.vertices);
+  points(m->edgeMidpoints, p.edgeMids);
+  points(m->meshVertices, p.meshVertices);
+  if (m->segmentEdge.size() >= 4 * Pieces::kSize)
+    for (std::size_t i = 0; i < m->segmentEdge.size(); ++i) {
+      if (i % Pieces::kSize == 0) p.segments.emplace_back();
+      const float* q = &m->edgePoints[6 * i];
+      p.segments.back().add(m->origin + Vec3{q[0], q[1], q[2]});
+      p.segments.back().add(m->origin + Vec3{q[3], q[4], q[5]});
+    }
+  return all[m.get()] = std::move(p);
 }
 
 }  // namespace
@@ -111,6 +146,7 @@ SnapResult snap(const Document& doc, const render::SceneCache& cache, const rend
   if (!render::intersect(ray, cp, onPlane)) onPlane = cam.target;
   r.point = onPlane;
   if (!s.osnap) return r;
+  const render::Projector look(cam, w, h);
 
   // Candidates within reach of the cursor; the nearest one that is not hidden wins.
   struct Cand {
@@ -124,14 +160,14 @@ SnapResult snap(const Document& doc, const render::SceneCache& cache, const rend
   const double reach = s.radiusPx * s.radiusPx;
   auto consider = [&](const Vec3& p, const char* kind, int rank = 0) {
     double sx, sy;
-    if (!cam.project(p, w, h, sx, sy)) return;
+    if (!look.project(p, sx, sy)) return;
     double d = (sx - px) * (sx - px) + (sy - py) * (sy - py);
     if (d < reach) cands.push_back({d, p, kind, sx, sy, rank});
   };
   // A point elsewhere that the curve under the cursor stands for (its centre, its middle).
   auto stands = [&](const Vec3& p, const char* kind, double d2) {
     double sx, sy;
-    if (cam.project(p, w, h, sx, sy)) cands.push_back({d2, p, kind, sx, sy, 1});
+    if (look.project(p, sx, sy)) cands.push_back({d2, p, kind, sx, sy, 1});
   };
 
   struct NearEdge {
@@ -145,6 +181,25 @@ SnapResult snap(const Document& doc, const render::SceneCache& cache, const rend
   const bool wantEdges = s.near || s.intersection || s.perpendicular || s.tangent || s.quadrant || s.knot || s.center || s.mid;
   const bool onlyMid = s.mid && !(s.end || s.near || s.point || s.center || s.intersection || s.perpendicular || s.tangent ||
                                   s.quadrant || s.knot || s.vertex);
+  // Is a box within `pad` pixels of the cursor? One that reaches behind the eye may be.
+  auto close = [&](const BBox& b, double pad) {
+    double lo[2] = {1e300, 1e300}, hi[2] = {-1e300, -1e300};
+    for (int k = 0; k < 8; ++k) {
+      double sx, sy;
+      if (!look.project({k & 1 ? b.max.x : b.min.x, k & 2 ? b.max.y : b.min.y, k & 4 ? b.max.z : b.min.z}, sx, sy)) return true;
+      lo[0] = std::min(lo[0], sx), lo[1] = std::min(lo[1], sy), hi[0] = std::max(hi[0], sx), hi[1] = std::max(hi[1], sy);
+    }
+    return px >= lo[0] - pad && px <= hi[0] + pad && py >= lo[1] - pad && py <= hi[1] + pad;
+  };
+  auto eachPoint = [&](const std::vector<Vec3>& v, const std::vector<BBox>& boxes, const char* kind) {
+    if (boxes.empty()) {
+      for (auto& p : v) consider(p, kind);
+      return;
+    }
+    for (std::size_t b = 0; b < boxes.size(); ++b)
+      if (close(boxes[b], s.radiusPx))
+        for (std::size_t i = b * Pieces::kSize, n = std::min(v.size(), i + Pieces::kSize); i < n; ++i) consider(v[i], kind);
+  };
   for (auto& [id, e] : cache.entries()) {
     auto o = doc.get(id);
     if (!o || !doc.isVisible(*o) || !e.mesh || (s.skip && s.skip->count(id)) || (!s.locked && doc.isLocked(*o)) || (!s.meshes && o->kind() == GeomKind::Mesh) || (!s.subd && o->subd)) continue;
@@ -155,43 +210,53 @@ SnapResult snap(const Document& doc, const render::SceneCache& cache, const rend
       bool all = true;
       for (int k = 0; k < 8 && all; ++k) {
         double sx, sy;
-        all = cam.project({k & 1 ? m.box.max.x : m.box.min.x, k & 2 ? m.box.max.y : m.box.min.y, k & 4 ? m.box.max.z : m.box.min.z},
-                          w, h, sx, sy);
+        all = look.project({k & 1 ? m.box.max.x : m.box.min.x, k & 2 ? m.box.max.y : m.box.min.y, k & 4 ? m.box.max.z : m.box.min.z}, sx, sy);
         lo[0] = std::min(lo[0], sx), lo[1] = std::min(lo[1], sy), hi[0] = std::max(hi[0], sx), hi[1] = std::max(hi[1], sy);
       }
       // (A centre can lie outside an arc's box, so keep a wide margin when Cen is on.)
       double pad = s.radiusPx + (s.center ? std::max(hi[0] - lo[0], hi[1] - lo[1]) : 0);
       if (all && (px < lo[0] - pad || px > hi[0] + pad || py < lo[1] - pad || py > hi[1] + pad)) continue;
     }
+    const Pieces& pieces = piecesOf(e.mesh);
     if (o->annotation) {  // the points it was made from, not the corners of its letters
       if (s.end || s.point)
         for (auto& v : o->annotation->points) consider(v, "Point");
     } else if (s.end || (s.point && e.pointCount))
-      for (auto& v : m.vertices) consider(v, e.pointCount ? "Point" : "End");
+      eachPoint(m.vertices, pieces.vertices, e.pointCount ? "Point" : "End");
     if (s.vertex)
-      for (auto& v : m.meshVertices) consider(v, "Vertex");
+      eachPoint(m.meshVertices, pieces.meshVertices, "Vertex");
     if (s.mid)
-      for (auto& v : m.edgeMidpoints) consider(v, "Mid");
+      eachPoint(m.edgeMidpoints, pieces.edgeMids, "Mid");
     if (s.center)
       for (auto& v : m.arcCenters) consider(v, "Cen");
     if (!wantEdges || e.pointCount) continue;
     // Edges passing under the cursor, from their display polylines.
     std::size_t seg = 0;
     while (seg < m.segmentEdge.size()) {
+      if (!pieces.segments.empty() && seg % Pieces::kSize == 0 && !close(pieces.segments[seg / Pieces::kSize], s.radiusPx)) {
+        seg += Pieces::kSize;
+        continue;
+      }
       const int ei = int(m.segmentEdge[seg]);
       double best = reach;
       Vec3 at;
-      for (; seg < m.segmentEdge.size() && int(m.segmentEdge[seg]) == ei; ++seg) {
+      const std::size_t stop = pieces.segments.empty() ? m.segmentEdge.size() : std::min(m.segmentEdge.size(), (seg / Pieces::kSize + 1) * Pieces::kSize);
+      for (; seg < stop && int(m.segmentEdge[seg]) == ei; ++seg) {
         const float* q = &m.edgePoints[6 * seg];
         Vec3 a = m.origin + Vec3{q[0], q[1], q[2]}, b = m.origin + Vec3{q[3], q[4], q[5]};
         double ax, ay, bx, by;
-        if (!cam.project(a, w, h, ax, ay) || !cam.project(b, w, h, bx, by)) continue;
+        if (!look.project(a, ax, ay) || !look.project(b, bx, by)) continue;
         double dx = bx - ax, dy = by - ay, L = dx * dx + dy * dy;
         double t = L > 0 ? std::clamp(((px - ax) * dx + (py - ay) * dy) / L, 0.0, 1.0) : 0.0;
         double d = (ax + dx * t - px) * (ax + dx * t - px) + (ay + dy * t - py) * (ay + dy * t - py);
         if (d < best) best = d, at = a + (b - a) * t;
       }
-      if (best < reach) edges.push_back({id, ei, {}, at, best});
+      if (best >= reach) continue;
+      if (!edges.empty() && edges.back().id == id && edges.back().edge == ei) {  // the same edge, from the piece before
+        if (best < edges.back().d2) edges.back().at = at, edges.back().d2 = best;
+      } else {
+        edges.push_back({id, ei, {}, at, best});
+      }
     }
   }
 

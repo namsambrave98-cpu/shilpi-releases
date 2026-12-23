@@ -201,4 +201,8 @@ static int run(int argc, char** argv) {
   return 0;
 }
 
+#if AKRITI_CLI_IN_APP
+int akritiCli(int argc, char** argv) { return run(argc, argv); }  // from akriti.exe --cli
+#else
 int main(int argc, char** argv) { ak::leave(run(argc, argv)); }
+#endif

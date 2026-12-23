@@ -1,3 +1,12 @@
+# A small download that starts quickly: ordinary optimisation, and nothing in the programs that is
+# never used. Set before the bundled libraries are added, so that it counts for them too.
+if(NOT MSVC AND NOT APPLE)
+  set(CMAKE_C_FLAGS_RELEASE "-O2 -DNDEBUG")
+  set(CMAKE_CXX_FLAGS_RELEASE "-O2 -DNDEBUG")
+  add_compile_options($<$<CONFIG:Release>:-ffunction-sections> $<$<CONFIG:Release>:-fdata-sections>)
+  add_link_options($<$<CONFIG:Release>:-Wl,--gc-sections>)
+endif()
+
 # Shared compiler settings for every Akriti target.
 add_library(akriti_flags INTERFACE)
 add_library(akriti::flags ALIAS akriti_flags)

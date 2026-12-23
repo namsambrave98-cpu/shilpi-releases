@@ -12,7 +12,10 @@
 #include <TopoDS_Iterator.hxx>
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
+#include <mutex>
+#include <optional>
 #include <sstream>
 #include <stdexcept>
 
@@ -234,11 +237,66 @@ bool Document::isLocked(const Object& o) const {
   return layer(o.layer) && layerLook(o.layer, view_).locked;
 }
 
+// ---- measures kept with the objects ------------------------------------------------------------
+
+struct Measured {
+  TopoDS_Shape shape;  // what they belong to
+  std::optional<BBox> box, exactBox;
+  std::optional<double> volume, area, length;
+  std::optional<std::string> words;
+  std::optional<int> faces;
+};
+namespace measure {
+namespace {
+std::mutex& guard() {
+  static std::mutex m;
+  return m;
+}
+std::shared_ptr<const Measured> kept(const Object& o) {
+  std::lock_guard g(guard());
+  return o.measured && o.measured->shape.IsEqual(o.shape) ? o.measured : nullptr;
+}
+template <class T, class F>
+T value(const Object& o, std::optional<T> Measured::*part, F&& work) {
+  if (auto k = kept(o); k && (*k).*part) return *((*k).*part);
+  T v = work();  // outside the lock: this can take long
+  std::lock_guard g(guard());
+  auto n = std::make_shared<Measured>(o.measured && o.measured->shape.IsEqual(o.shape) ? *o.measured : Measured{o.shape});
+  (*n).*part = v;
+  o.measured = n;
+  return v;
+}
+}  // namespace
+BBox box(const Object& o) { return value(o, &Measured::box, [&] { return geom::boundingBox(o.shape); }); }
+BBox exactBox(const Object& o) { return value(o, &Measured::exactBox, [&] { return geom::boundingBox(o.shape, true); }); }
+double volume(const Object& o) { return value(o, &Measured::volume, [&] { return geom::volume(o.shape); }); }
+double area(const Object& o) { return value(o, &Measured::area, [&] { return geom::area(o.shape); }); }
+double length(const Object& o) { return value(o, &Measured::length, [&] { return geom::length(o.shape); }); }
+const std::string describe(const Object& o) { return value(o, &Measured::words, [&] { return geom::describe(o.shape); }); }
+int faces(const Object& o) {
+  return value(o, &Measured::faces, [&] {
+    if (auto m = mesh::of(o.shape)) return 0;  // a mesh is summed up at once
+    int n = 0;
+    for (TopExp_Explorer e(o.shape, TopAbs_FACE); e.More(); e.Next()) ++n;
+    return n;
+  });
+}
+bool known(const Object& o) {
+  auto k = kept(o);
+  return k && k->area && (k->volume || classify(o.shape) != GeomKind::Solid);
+}
+}  // namespace measure
+
+std::uint64_t Document::freshCounter() {
+  static std::atomic<std::uint64_t> documents{0};
+  return (++documents) << 36;
+}
+
 BBox Document::boundingBox(bool visibleOnly) const {
   BBox b;
   for (auto& [id, o] : state_.objects) {
     if (visibleOnly ? !isVisible(*o) : o->space != view_.space()) continue;
-    b.add(geom::boundingBox(o->shape));
+    b.add(measure::box(*o));
   }
   return b;
 }
@@ -564,6 +622,7 @@ void Document::notify() {
 }
 
 std::string Document::summary() const {
+  if (summary_.first == changeCounter_) return summary_.second;
   std::map<GeomKind, int> counts;
   int texts = 0, dims = 0, hatches = 0;
   for (auto& [id, o] : state_.objects)
@@ -586,6 +645,7 @@ std::string Document::summary() const {
   }
   if (first) os << "empty";
   os << " on " << state_.layers.size() << " layer" << (state_.layers.size() == 1 ? "" : "s");
+  summary_ = {changeCounter_, os.str()};
   return os.str();
 }
 

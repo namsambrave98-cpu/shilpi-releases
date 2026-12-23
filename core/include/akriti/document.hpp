@@ -272,6 +272,7 @@ struct LightSource {
 };
 
 struct SubDForm;
+struct Measured;
 struct Object {
   ObjectId id = kNoObject;
   TopoDS_Shape shape;
@@ -301,6 +302,7 @@ struct Object {
   std::optional<LightSource> light;
   std::shared_ptr<const SubDForm> subd;        // the cage of a SubD, whose smooth surface is `shape` (subd.hpp)
   std::uint64_t revision = 0;         // set by the document; changes whenever the object changes
+  mutable std::shared_ptr<const Measured> measured;  // what measure::... worked out for this shape already
 
   GeomKind kind() const { return block ? GeomKind::Block : light ? GeomKind::Light : classify(shape); }
 };
@@ -439,7 +441,11 @@ class Document {
   const std::vector<ObjectId>& lastCreated() const { return lastCreated_; }
   void setLastCreated(std::vector<ObjectId> ids) { lastCreated_ = std::move(ids); }
 
+  // Look from somewhere else for a moment: nothing changes and nothing is deselected. Put it back after.
+  void peekView(const ViewContext& v) { view_ = v; }
+
   // Increases on every change to objects, layers or selection. Views poll it.
+  // Two documents never give the same number, so it also tells one document from the next.
   std::uint64_t changeCounter() const { return changeCounter_; }
   // Increases on every undo and redo.
   std::uint64_t restoreCounter() const { return restoreCounter_; }
@@ -447,7 +453,7 @@ class Document {
   void onChanged(std::function<void()> cb) { listeners_.push_back(std::move(cb)); }
 
   // A short summary such as "3 solids, 2 curves on 4 layers".
-  std::string summary() const;
+  std::string summary() const;  // counted again only after a change
 
  private:
   struct Step {
@@ -458,6 +464,7 @@ class Document {
   void touch();
   void notify();
   std::uint64_t nextRevision() { return ++revision_; }
+  static std::uint64_t freshCounter();
 
   State state_;
   ViewContext view_;
@@ -475,10 +482,24 @@ class Document {
   ObjectId nextId_ = 1;
   LayerId nextLayerId_ = 1;
   std::uint64_t revision_ = 0;
-  std::uint64_t changeCounter_ = 0;
+  std::uint64_t changeCounter_ = freshCounter();
   std::uint64_t restoreCounter_ = 0;
+  mutable std::pair<std::uint64_t, std::string> summary_{0, {}};
   std::vector<std::function<void()>> listeners_;
 };
+
+// The size of an object, worked out once and kept with it for as long as its shape stays. What is
+// asked for at every picture (extents, properties, the gumball) must come from here.
+namespace measure {
+BBox box(const Object& o);        // quick, may be a little large
+BBox exactBox(const Object& o);
+double volume(const Object& o);   // mm3
+double area(const Object& o);
+double length(const Object& o);
+const std::string describe(const Object& o);
+int faces(const Object& o);       // how much work volume and area are
+bool known(const Object& o);      // volume and area are worked out already
+}  // namespace measure
 
 // RAII helper: commits on scope exit unless an exception is in flight.
 class Transaction {

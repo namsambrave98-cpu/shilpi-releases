@@ -1,4 +1,13 @@
 # akriti-cli: headless tool for scripts, batch conversion and snapshots.
+if(WIN32 AND AKRITI_BUILD_APP AND AKRITI_BUILD_RENDER)
+  # The tool is part of akriti.exe (app/CMakeLists.txt); this only starts it.
+  add_executable(akriti-cli launch.cpp ${CMAKE_SOURCE_DIR}/app/win/akriti.rc)
+  target_link_libraries(akriti-cli PRIVATE akriti::flags)
+  if(MINGW)
+    target_link_options(akriti-cli PRIVATE -static)
+  endif()
+  return()
+endif()
 add_executable(akriti-cli main.cpp)
 target_link_libraries(akriti-cli PRIVATE akriti::core)
 if(TARGET akriti_render)

@@ -54,11 +54,14 @@ struct DisplayOptions {
   Color selection{240, 170, 20};
   Color edgeColor{20, 20, 24};
   int msaa = 4;
+  float sharpness = 1;               // below 1: fewer pixels, stretched to the view, to stay smooth while it moves
+  bool operator==(const DisplayOptions&) const = default;
 };
 
 struct OverlayLine {
   Vec3 a, b;
   Color color{0, 0, 0};
+  bool operator==(const OverlayLine&) const = default;
 };
 
 // What wins when several things lie under the cursor.
@@ -132,6 +135,8 @@ class SceneCache {
   WGPUBuffer zeros_ = nullptr;
   std::uint32_t zeroCount_ = 0;
   std::map<ObjectId, Entry> entries_;
+  const Document* syncedWith_ = nullptr;  // and at which change of it: the same again needs no look
+  std::uint64_t syncedAt_ = 0;
   std::map<std::pair<const void*, const void*>, Entry> capEntries_;  // by the region's and outline's own data
   std::vector<TopoDS_Shape> capShapes_;
   double lastSyncMs_ = 0;
@@ -151,14 +156,15 @@ class ViewportRenderer {
   std::uint32_t width() const { return w_; }
   std::uint32_t height() const { return h_; }
 
-  void render(const Document& doc, const Camera& cam, const DisplayOptions& opt,
+  // Draws only when something to be seen differs from the last picture; returns whether it drew.
+  bool render(const Document& doc, const Camera& cam, const DisplayOptions& opt,
               const std::vector<OverlayLine>& overlay = {});
   WGPUTextureView colorView() const { return resolveView_; }
   WGPUTexture colorTexture() const { return resolve_; }
   // The colour texture can be larger than the viewport (it grows in steps so window
   // resizing does not reallocate every frame); show only this part of it.
-  float uvRight() const { return tw_ ? float(w_) / float(tw_) : 1.f; }
-  float uvBottom() const { return th_ ? float(h_) / float(th_) : 1.f; }
+  float uvRight() const { return tw_ ? float(dw_) / float(tw_) : 1.f; }
+  float uvBottom() const { return th_ ? float(dh_) / float(th_) : 1.f; }
 
   // RGBA8 pixels of the last render, top row first.
   // Get the shaders ready on another thread, so that no view has to wait for them later.
@@ -175,7 +181,9 @@ class ViewportRenderer {
  private:
   void createPipelines();
   bool realReady_ = true;            // the material shaders are there
+  std::optional<std::pair<std::uint64_t, bool>> ownReal_;  // at this change of the document: does an object ask for Rendered itself
   void createTargets();
+  WGPUBindGroup frameGroup(WGPUTextureView shadows);
   void releaseTargets();
   void writeObjectUniforms(const Document& doc, const Camera& cam, const DisplayOptions& opt,
                            std::vector<ObjectId>& order, bool pick = false);
@@ -188,9 +196,33 @@ class ViewportRenderer {
   std::vector<std::uint32_t> readIds(int x0, int y0, int w, int h);
   void gridLines(const Camera& cam, const DisplayOptions& opt, std::vector<float>& out) const;
 
+  // What the last picture was made from. The same again needs no drawing.
+  struct Seen {
+    const Document* doc = nullptr;
+    std::uint64_t change = 0, textures = 0;
+    std::uint32_t w = 0, h = 0;
+    bool real = false;
+    Camera cam;
+    DisplayOptions opt;
+    std::vector<OverlayLine> overlay;
+    bool operator==(const Seen&) const = default;
+  };
+  std::optional<Seen> seen_;
+  void pickTargets();              // made when something is first picked
+  void shadowMap();                // made when a view first shows shadows
+  struct ShadowOf {
+    const Document* doc = nullptr;
+    std::uint64_t change = 0, textures = 0;
+    Vec3 sun, target;
+    ViewContext view;
+    bool operator==(const ShadowOf&) const = default;
+  };
+  std::optional<ShadowOf> shadowOf_;  // what the shadow map holds
+
   Gpu& gpu_;
   SceneCache& cache_;
   std::uint32_t w_ = 0, h_ = 0;    // viewport size in pixels
+  std::uint32_t dw_ = 0, dh_ = 0;  // the part of the texture drawn into: the same, or less while moving
   std::uint32_t tw_ = 0, th_ = 0;  // allocated texture size
   int msaa_ = 4;
   std::vector<WGPUTextureView> retiredViews_;  // kept alive: UI layers may cache bind groups by view handle

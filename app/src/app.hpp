@@ -55,6 +55,8 @@ struct ViewPanel {
   bool fitPending = true;
   bool locked = false;                       // LockViewport: no orbit, pan or zoom
   std::vector<render::Camera> camUndo, camRedo;  // UndoView / RedoView
+  render::Camera camBefore;                  // where it looked from at the last picture, and when that last changed
+  double movedAt = -10;
   double lastWheelSave = -10;                // when a wheel zoom last saved the view
   // Screen quads of the text drawn last frame, for picking text objects.
   struct TextBox {
@@ -200,6 +202,17 @@ class App {
   void gumballUpdate(ViewPanel& v, int index, ImVec2 p0, float scale, std::uint32_t pw, std::uint32_t ph, bool hovered);
   void gumballDraw(const ViewPanel& v, int index, ImDrawList* dl, ImVec2 p0, float scale, std::uint32_t pw,
                    std::uint32_t ph);
+  void layOver(const ViewPanel& v, ImDrawList* dl, const std::vector<render::OverlayLine>& lines, ImVec2 p0, ImVec2 avail);
+  void measureAll();               // volume and area of what is selected
+  // On slow graphics a moving view is drawn with fewer pixels, and sharp again as soon as it stands still.
+  struct Smooth {
+    int level = 0, run = 0;        // pixels left out; pictures in this movement
+    double pace = 0, before = 0;   // seconds a picture, now and before the last step down
+    bool gaveUp = false;           // fewer pixels did not help: the time goes elsewhere
+    bool moved = false, drew = false;
+    void picture(double interval);
+    float sharpness(ViewPanel& v, double now);
+  } smooth_;
   std::vector<render::OverlayLine> gumballPreview(int index);
   std::set<ObjectId> gumballKey() const;
   void gumballPlace(const ViewPanel& v);

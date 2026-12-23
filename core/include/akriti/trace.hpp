@@ -22,4 +22,25 @@ class Step {
   double from_ = 0;
   int id_ = -1;
 };
+// Where the time of a picture goes: with AKRITI_TIMES set, the average and the longest time of
+// each named part are printed every two seconds. Without it a timer costs next to nothing.
+class Timer {
+ public:
+  explicit Timer(const char* part) : part_(on() ? part : nullptr) {
+    if (part_) from_ = now();
+  }
+  ~Timer() {
+    if (part_) took(part_, now() - from_);
+  }
+  Timer(const Timer&) = delete;
+  Timer& operator=(const Timer&) = delete;
+  static bool on();
+  static double now();                            // milliseconds
+  static void took(const char* part, double ms);  // adds to a part
+  static void picture();                          // one picture is finished
+
+ private:
+  const char* part_;
+  double from_ = 0;
+};
 }  // namespace ak::trace

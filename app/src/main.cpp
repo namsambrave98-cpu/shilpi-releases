@@ -27,6 +27,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <iostream>
 #include <string>
 #include <vector>
 
@@ -77,6 +78,11 @@ void configure(render::Gpu& gpu, SurfaceState& s, int w, int h) {
   c.height = std::uint32_t(h);
   c.presentMode = WGPUPresentMode_Fifo;
   c.alphaMode = WGPUCompositeAlphaMode_Auto;
+  // What is seen follows the hand closely: at most one picture waits to be shown.
+  WGPUSurfaceConfigurationExtras extras{};
+  extras.chain.sType = WGPUSType(WGPUSType_SurfaceConfigurationExtras);
+  extras.desiredMaximumFrameLatency = 1;
+  c.nextInChain = &extras.chain;
   wgpuSurfaceConfigure(s.surface, &c);
   s.width = w;
   s.height = h;
@@ -303,21 +309,8 @@ static int run(int argc, char** argv) {
     // Commands given in AKRITI_STARTUP_COMMANDS (';'-separated) run once the window is up.
     if (shotScript && frameNo == 2) application.runCommands(shotScript);
 
-    std::unique_ptr<trace::Step> drawing;
-    if (frameNo < 5) drawing = std::make_unique<trace::Step>("drawing frame " + std::to_string(frameNo + 1));
-    ImGui_ImplWGPU_NewFrame();
-    ImGui_ImplGlfw_NewFrame();
-    ImGui::NewFrame();
-    application.frame();
-    ImGui::Render();
-    if (drawing) drawing = nullptr, drawing = std::make_unique<trace::Step>("showing frame " + std::to_string(frameNo + 1));
-
-    std::string t = application.title();
-    if (t != lastTitle) {
-      glfwSetWindowTitle(window, t.c_str());
-      lastTitle = t;
-    }
-
+    // The screen's turn is waited for first and the mouse asked last, so the picture shows where the
+    // hand is now and not where it was a picture ago.
     WGPUSurfaceTexture st = WGPU_SURFACE_TEXTURE_INIT;
     wgpuSurfaceGetCurrentTexture(ss.surface, &st);
     if (st.status != WGPUSurfaceGetCurrentTextureStatus_SuccessOptimal &&
@@ -326,6 +319,25 @@ static int run(int argc, char** argv) {
       configure(*gpu, ss, fbw, fbh);
       continue;
     }
+    glfwPollEvents();
+
+    std::unique_ptr<trace::Step> drawing;
+    if (frameNo < 5) drawing = std::make_unique<trace::Step>("drawing frame " + std::to_string(frameNo + 1));
+    const double began = trace::Timer::now();
+    ImGui_ImplWGPU_NewFrame();
+    ImGui_ImplGlfw_NewFrame();
+    ImGui::NewFrame();
+    application.frame();
+    ImGui::Render();
+    if (trace::Timer::on()) trace::Timer::took("the program", trace::Timer::now() - began);
+    if (drawing) drawing = nullptr, drawing = std::make_unique<trace::Step>("showing frame " + std::to_string(frameNo + 1));
+
+    std::string t = application.title();
+    if (t != lastTitle) {
+      glfwSetWindowTitle(window, t.c_str());
+      lastTitle = t;
+    }
+
     WGPUTextureView view = wgpuTextureCreateView(st.texture, nullptr);
     WGPURenderPassColorAttachment ca = WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT;
     ca.view = view;
@@ -348,6 +360,7 @@ static int run(int argc, char** argv) {
     wgpuSurfacePresent(ss.surface);
     wgpuTextureViewRelease(view);
     wgpuTextureRelease(st.texture);
+    if (trace::Timer::on()) trace::Timer::took("in all", trace::Timer::now() - began), trace::Timer::picture();
     ++frameNo;
     if (frameNo <= 5) trace::note("frame " + std::to_string(frameNo) + " is on the screen, " + std::to_string(fbw) + " x " + std::to_string(fbh));
     if (frameNo == 3) application.warmUp();
@@ -365,4 +378,29 @@ static int run(int argc, char** argv) {
   return 0;
 }
 
-int main(int argc, char** argv) { ak::leave(run(argc, argv)); }
+#if AKRITI_CLI_IN_APP
+int akritiCli(int argc, char** argv);
+// A program with windows has no console of its own: write to the one it was started from.
+static void useConsole() {
+  AttachConsole(ATTACH_PARENT_PROCESS);
+  auto ours = [](DWORD which) {
+    HANDLE h = GetStdHandle(which);
+    return h && h != INVALID_HANDLE_VALUE && GetFileType(h) != FILE_TYPE_CHAR && GetFileType(h) != FILE_TYPE_UNKNOWN;  // a file or a pipe
+  };
+  if (!ours(STD_OUTPUT_HANDLE)) std::freopen("CONOUT$", "w", stdout);
+  if (!ours(STD_ERROR_HANDLE)) std::freopen("CONOUT$", "w", stderr);
+}
+#endif
+
+int main(int argc, char** argv) {
+#if AKRITI_CLI_IN_APP
+  if (argc > 1 && std::strcmp(argv[1], "--cli") == 0) {
+    useConsole();
+    const int code = akritiCli(argc - 1, argv + 1);
+    std::cout.flush();
+    std::fflush(nullptr);
+    ak::leave(code);
+  }
+#endif
+  ak::leave(run(argc, argv));
+}

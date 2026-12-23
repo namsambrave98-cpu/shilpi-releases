@@ -70,7 +70,7 @@ void App::gumballPlace(const ViewPanel& v) {
   g.parts = gumballOnParts();
   if (g.parts) box = partsCache_.box;
   for (auto id : doc_.selection())
-    if (auto o = doc_.get(id)) box.add(geom::boundingBox(o->shape));
+    if (auto o = doc_.get(id)) box.add(measure::box(*o));
   if (!box.valid()) return;
   Plane cp = gumballAlign_ == GumballAlign::World ? Plane::worldXY() : v.cam.cplane();
   g.centre = box.center();

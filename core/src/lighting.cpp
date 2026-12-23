@@ -136,7 +136,7 @@ BBox litBox(const Document& doc) {
   if (std::none_of(doc.state().objects.begin(), doc.state().objects.end(), [](auto& p) { return p.second->light.has_value(); })) return doc.boundingBox();
   BBox b;
   for (auto& [id, o] : doc.state().objects)
-    if (!o->light && doc.isVisible(*o)) b.add(geom::boundingBox(o->shape));
+    if (!o->light && doc.isVisible(*o)) b.add(measure::box(*o));
   return b;
 }
 

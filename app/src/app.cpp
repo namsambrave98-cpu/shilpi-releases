@@ -37,7 +37,9 @@
 #include <cstdio>
 #include <cstdlib>
 #include <map>
+#include <optional>
 #include <sstream>
+#include <utility>
 
 namespace ak::app {
 
@@ -325,7 +327,11 @@ void App::submitInput() {
 
 // ---- files ----------------------------------------------------------------------------------
 
-bool App::unsaved() const { return doc_.changeCounter() != savedChange_ || (graph_.nodes().empty() ? "" : graph_.toJson()) != savedGraph_; }
+bool App::unsaved() const {
+  if (doc_.changeCounter() != savedChange_) return true;
+  if (graph_.nodes().empty() && savedGraph_.empty()) return false;
+  return (graph_.nodes().empty() ? "" : graph_.toJson()) != savedGraph_;
+}
 
 void App::markSaved() {
   savedChange_ = doc_.changeCounter();
@@ -535,6 +541,7 @@ void App::zoomExtentsAll() {
 
 void App::frame() {
   fps_ = ImGui::GetIO().Framerate;
+  smooth_.picture(ImGui::GetIO().DeltaTime);
   if (persona_ == Persona::Draft) {
     draft_->frame();
     ai_->draw();
@@ -542,7 +549,9 @@ void App::frame() {
   }
   // The first frames say in the start-up log which part they are at.
   std::unique_ptr<trace::Step> part;
+  std::optional<trace::Timer> timed;
   auto at = [&, first = drawn_++ < 3](const char* what) {
+    timed.reset(), timed.emplace(what);
     if (first) part = nullptr, part = std::make_unique<trace::Step>(what);
   };
   at("keys");
@@ -652,10 +661,21 @@ void App::propertiesPanel() {
   }
   if (sel.size() > 1) {
     ImGui::Text("%zu objects selected", sel.size());
-    double vol = 0;
-    for (auto id : sel)
-      if (auto o = doc_.get(id); o && o->kind() == GeomKind::Solid) vol += geom::volume(o->shape);
-    if (vol > 0) ImGui::Text("Total volume: %.1f cm³", vol / 1000);
+    // A volume of many faces takes time, so a big selection is measured only when asked.
+    static std::pair<std::uint64_t, int> looked{0, 0};
+    if (looked.first != doc_.changeCounter()) {
+      looked = {doc_.changeCounter(), 0};
+      for (auto id : sel)
+        if (auto o = doc_.get(id); o && o->kind() == GeomKind::Solid) looked.second += measure::known(*o) ? 1 : 1 + measure::faces(*o);
+    }
+    if (looked.second > 300) {
+      if (ImGui::Button("Work out the total volume")) measureAll(), looked.first = 0;
+    } else if (looked.second) {
+      double vol = 0;
+      for (auto id : sel)
+        if (auto o = doc_.get(id); o && o->kind() == GeomKind::Solid) vol += measure::volume(*o);
+      if (vol > 0) ImGui::Text("Total volume: %.1f cm³", vol / 1000);
+    }
     // The outermost group shared by every selected object, if there is one.
     std::string shared;
     bool same = true;
@@ -677,7 +697,7 @@ void App::propertiesPanel() {
   if (!o) return;
   const bool special = o->detail || o->block || o->annotation || hatching::isHatch(*o) || clip::isClippingPlane(*o);
   ImGui::Text("#%llu  %s", (unsigned long long)id, o->detail ? "detail" : clip::isClippingPlane(*o) ? "clipping plane" : o->annotation ? annotation::kindName(o->annotation->kind).c_str() : hatching::isHatch(*o) ? "hatch" : o->subd ? "SubD" : geomKindName(o->kind()));
-  if (!special) ImGui::TextWrapped("%s", o->subd ? subd::describe(o->subd->cage).c_str() : geom::describe(o->shape).c_str());
+  if (!special) ImGui::TextWrapped("%s", o->subd ? subd::describe(o->subd->cage).c_str() : measure::describe(*o).c_str());
   if (!o->groups.empty()) {
     std::string g;
     for (auto it = o->groups.rbegin(); it != o->groups.rend(); ++it) g += (g.empty() ? "" : " > ") + *it;
@@ -729,12 +749,19 @@ void App::propertiesPanel() {
   clippingProperties(id);
   layersUi_->objectProperties();
   ImGui::SeparatorText("Size");
-  auto b = geom::boundingBox(o->shape, true);
-  ImGui::Text("Box: %.3f × %.3f × %.3f mm", b.size().x, b.size().y, b.size().z);
-  if (o->kind() == GeomKind::Solid) ImGui::Text("Volume: %.3f cm³", geom::volume(o->shape) / 1000);
-  if (o->kind() == GeomKind::Solid || o->kind() == GeomKind::Surface || o->kind() == GeomKind::PolySurface)
-    ImGui::Text("Area: %.3f cm²", geom::area(o->shape) / 100);
-  if (o->kind() == GeomKind::Curve) ImGui::Text("Length: %.3f mm", geom::length(o->shape));
+  // Worked out once for a shape. One with many faces waits until it is asked for.
+  if (!measure::known(*o) && measure::faces(*o) > 60) {
+    auto b = measure::box(*o);
+    ImGui::Text("Box: about %.0f × %.0f × %.0f mm", b.size().x, b.size().y, b.size().z);
+    if (ImGui::Button("Measure it exactly")) measureAll();
+  } else {
+    auto b = measure::exactBox(*o);
+    ImGui::Text("Box: %.3f × %.3f × %.3f mm", b.size().x, b.size().y, b.size().z);
+    if (o->kind() == GeomKind::Solid) ImGui::Text("Volume: %.3f cm³", measure::volume(*o) / 1000);
+    if (o->kind() == GeomKind::Solid || o->kind() == GeomKind::Surface || o->kind() == GeomKind::PolySurface)
+      ImGui::Text("Area: %.3f cm²", measure::area(*o) / 100);
+    if (o->kind() == GeomKind::Curve) ImGui::Text("Length: %.3f mm", measure::length(*o));
+  }
 
   ImGui::SeparatorText("User text");
   for (auto& [k, v] : o->userText) {
@@ -780,6 +807,15 @@ void App::propertiesPanel() {
   }
 }
 
+void App::measureAll() {
+  for (auto id : doc_.selection())
+    if (auto o = doc_.get(id)) {
+      const auto k = o->kind();
+      if (k == GeomKind::Solid) measure::volume(*o);
+      if (k == GeomKind::Solid || k == GeomKind::Surface || k == GeomKind::PolySurface) measure::area(*o);
+    }
+}
+
 void App::schedulePanel() {
   struct Row {
     int count = 0;
@@ -792,7 +828,7 @@ void App::schedulePanel() {
                       : std::make_tuple(std::string("(unclassified)"), std::string(), std::string());
     auto& r = rows[key];
     r.count++;
-    if (o->kind() == GeomKind::Solid) r.volume += geom::volume(o->shape);
+    if (o->kind() == GeomKind::Solid) r.volume += measure::volume(*o);
   }
   if (ImGui::BeginTable("sched", 5, ImGuiTableFlags_RowBg | ImGuiTableFlags_Borders | ImGuiTableFlags_Resizable)) {
     for (auto* h : {"Class", "Level", "Material", "Count", "Volume m³"}) ImGui::TableSetupColumn(h);
@@ -1014,7 +1050,7 @@ void App::viewport(ViewPanel& v, int index) {
     }
   if ((hovered && !passive) || (objDrag_.armed && objDrag_.view == index) || (cpDrag_.active && cpDrag_.view == index) ||
       (gumball_.active >= 0 && gumball_.view == index)) {
-    trackCursor(v, mx, my, pw, ph);
+    { trace::Timer t("view: cursor and snaps"); trackCursor(v, mx, my, pw, ph); }
     hoverView_ = index;
     hoverValid_ = hoverSeen_ = true;
   }
@@ -1213,6 +1249,7 @@ void App::viewport(ViewPanel& v, int index) {
 
   // Render into the viewport texture, then show it.
   std::vector<render::OverlayLine> overlay;
+  auto t1 = std::make_optional<trace::Timer>("view: lines to show");
   overlay = previewLines(v);  // in every view, as Rhino does
   if (objDrag_.active) addMoved(overlay, objDrag_.ids, [this](const Vec3& p) { return p + objDrag_.delta; }, Color{230, 120, 30});
   for (auto& l : gumballPreview(index)) overlay.push_back(l);
@@ -1227,7 +1264,15 @@ void App::viewport(ViewPanel& v, int index) {
   if (modelView(index)) v.opt.transparent = gradient_ || photo;
   layoutsUi_->prepare(v, index);
   if (passive) overlay.clear();
-  if (!redrawOff_) v.vr->render(doc_, v.cam, v.opt, overlay);
+  t1.emplace("view: drawing the model");
+  // Lines that come and go with the cursor are laid over the picture, so the model itself is drawn
+  // again only when it, or the way it is looked at, changes.
+  constexpr std::size_t kMostLaidOver = 12000;
+  const bool laid = overlay.size() <= kMostLaidOver;
+  v.opt.sharpness = smooth_.sharpness(v, ImGui::GetTime());
+  if (!redrawOff_ && v.vr->render(doc_, v.cam, v.opt, laid ? std::vector<render::OverlayLine>{} : overlay)) smooth_.drew = true;
+  v.opt.sharpness = 1;
+  t1.emplace("view: drawing over it");
   ImDrawList* dl = ImGui::GetWindowDrawList();
   layoutsUi_->underlay(v, index, dl, p0, avail);
   if (photo) photoBehind(v, dl, p0, avail);
@@ -1240,6 +1285,7 @@ void App::viewport(ViewPanel& v, int index) {
   }
   dl->AddImage(ImTextureRef(ImTextureID(v.vr->colorView())), p0, {p0.x + avail.x, p0.y + avail.y}, {0, 0},
                {v.vr->uvRight(), v.vr->uvBottom()});
+  if (laid) layOver(v, dl, overlay, p0, avail);
   renderOver(index, dl, p0, avail);
 
   drawAnnotations(v, dl, p0, scale, pw, ph);
@@ -1271,6 +1317,66 @@ void App::viewport(ViewPanel& v, int index) {
   viewportTitle(v, index, p0);
   inFloat_ ? ImGui::EndChild() : ImGui::End();
   ImGui::PopStyleVar(2);
+}
+
+void App::layOver(const ViewPanel& v, ImDrawList* dl, const std::vector<render::OverlayLine>& lines, ImVec2 p0, ImVec2 avail) {
+  if (lines.empty()) return;
+  const render::Mat4 m = v.cam.viewProjection(double(avail.x) / std::max(avail.y, 1.f));
+  struct Clip { double x, y, w; };
+  auto at = [&](const Vec3& p) {
+    const Vec3 q = p - v.cam.target;
+    return Clip{m[0] * q.x + m[4] * q.y + m[8] * q.z + m[12], m[1] * q.x + m[5] * q.y + m[9] * q.z + m[13], m[3] * q.x + m[7] * q.y + m[11] * q.z + m[15]};
+  };
+  const double nearest = v.cam.perspective() ? v.cam.distance * 1e-3 : -1;
+  auto cut = [](const Clip& a, const Clip& b, double t) { return Clip{a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.w + (b.w - a.w) * t}; };
+  dl->PushClipRect(p0, {p0.x + avail.x, p0.y + avail.y}, true);
+  for (auto& l : lines) {
+    Clip a = at(l.a), b = at(l.b);
+    if (a.w < nearest && b.w < nearest) continue;  // behind the eye
+    if (a.w < nearest) a = cut(a, b, (nearest - a.w) / (b.w - a.w));
+    else if (b.w < nearest) b = cut(b, a, (nearest - b.w) / (a.w - b.w));
+    // Cut off at three times the picture's size, or far ends lose their direction.
+    double t0 = 0, t1 = 1;
+    auto side = [&](double da, double db) {  // inside where the value is not negative
+      if (da < 0 && db < 0) t1 = -1;
+      else if (da < 0) t0 = std::max(t0, da / (da - db));
+      else if (db < 0) t1 = std::min(t1, da / (da - db));
+    };
+    side(3 * a.w - a.x, 3 * b.w - b.x), side(3 * a.w + a.x, 3 * b.w + b.x);
+    side(3 * a.w - a.y, 3 * b.w - b.y), side(3 * a.w + a.y, 3 * b.w + b.y);
+    if (t0 >= t1) {
+      if (t0 > t1) continue;
+    }
+    const Clip c = cut(a, b, t0), d = cut(a, b, t1);
+    const ImVec2 pa{p0.x + float((c.x / c.w + 1) * 0.5 * avail.x), p0.y + float((1 - c.y / c.w) * 0.5 * avail.y)};
+    const ImVec2 pb{p0.x + float((d.x / d.w + 1) * 0.5 * avail.x), p0.y + float((1 - d.y / d.w) * 0.5 * avail.y)};
+    dl->AddLine(pa, pb, IM_COL32(l.color.r, l.color.g, l.color.b, 255), 1.0f);
+  }
+  dl->PopClipRect();
+}
+
+// ---- staying smooth ---------------------------------------------------------------------------------
+
+// Once per picture, with the time since the one before.
+void App::Smooth::picture(double interval) {
+  const bool moving = std::exchange(moved, false) && std::exchange(drew, false);
+  if (!moving) {
+    run = 0;
+    return;
+  }
+  if (++run < 3) return;                    // the first pictures of a movement tell little
+  pace = run == 3 ? interval : pace + (interval - pace) * 0.25;
+  if (run < 8 || level >= 2 || gaveUp || pace < 0.042) return;
+  // Fewer pixels while it moves, as long as that helps.
+  if (level && pace > before * 0.85) level = 0, gaveUp = true;
+  else before = pace, ++level;
+  run = 0;
+}
+
+float App::Smooth::sharpness(ViewPanel& v, double now) {
+  if (!(v.cam == v.camBefore)) v.camBefore = v.cam, v.movedAt = now, moved = true;
+  static constexpr float kSharp[] = {1.f, 0.67f, 0.5f};
+  return now - v.movedAt < 0.2 ? kSharp[level] : 1.f;
 }
 
 void App::radialMenu() {

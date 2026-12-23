@@ -66,8 +66,8 @@ const BBox& LayoutsUi::modelBox() {
   if (modelBoxAt_ != a_.doc_.changeCounter()) {
     modelBoxAt_ = a_.doc_.changeCounter();
     modelBox_ = BBox{};
-    for (auto& [id, e] : a_.cache_.entries())
-      if (auto o = a_.doc_.get(id); o && o->space == 0 && e.mesh) modelBox_.add(e.mesh->box);
+    for (auto& [id, o] : a_.doc_.state().objects)
+      if (o->space == 0) modelBox_.add(measure::box(*o));
   }
   return modelBox_;
 }
@@ -318,7 +318,7 @@ void LayoutsUi::drawDetail(ImDrawList* dl, const Object& o, ImVec2 p0, ImVec2 av
     return true;
   };
   const ViewContext before = a_.doc_.view();
-  a_.doc_.setView({o.space, o.id});
+  a_.doc_.peekView({o.space, o.id});
   std::vector<ObjectId> ids;
   for (auto& [id, t] : a_.doc_.state().objects)
     if (t->space == 0 && a_.doc_.isVisible(*t)) ids.push_back(id);
@@ -329,7 +329,7 @@ void LayoutsUi::drawDetail(ImDrawList* dl, const Object& o, ImVec2 p0, ImVec2 av
     if (t->drafting && t->drafting->arrows) a_.drawCurveArrows(*t, dl, c, proj);
     if (t->annotation) a_.drawAnnotation(a_.views_[a_.activeView_], dl, kNoObject, *t->annotation, c, proj);
   }
-  a_.doc_.setView(before);
+  a_.doc_.peekView(before);
   dl->PopClipRect();
 }
 
@@ -346,10 +346,10 @@ bool LayoutsUi::snapThrough(const ViewPanel& v, double px, double py, double w, 
   SnapSettings s = a_.snaps_;
   s.radiusPx = a_.snaps_.radiusPx * uiPx();
   s.hideBehind = o->detail->display != "Wireframe" && o->detail->display != "Ghosted";
-  a_.doc_.setView({c.layout, o->id});                // snap to what this detail shows
+  a_.doc_.peekView({c.layout, o->id});               // snap to what this detail shows
   SnapResult found;
   run([&] { found = snap(a_.doc_, a_.cache_, cam, (r.origin.x - f.x0) * k, (f.y1 - r.origin.y) * k, f.width() * k, f.height() * k, s); });
-  a_.doc_.setView(c);
+  a_.doc_.peekView(c);
   double x, y;
   if (!found.snapped || !layouts::toPage(*o, found.point, x, y)) return false;
   at = {x, y, 0};

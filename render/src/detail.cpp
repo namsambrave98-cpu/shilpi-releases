@@ -55,7 +55,7 @@ void printDetailsWith(Gpu& gpu) {
     ViewportRenderer vr(gpu, cache);
     BBox box;
     for (auto& [id, o] : doc.state().objects)
-      if (o->space == 0 && doc.isVisible(*o, {detail.space, detail.id, po.pane})) box.add(geom::boundingBox(o->shape));
+      if (o->space == 0 && doc.isVisible(*o, {detail.space, detail.id, po.pane})) box.add(measure::box(*o));
     Camera cam = detailCamera(detail, box);
     const double perMm = w / std::max(layouts::frameOf(detail).width(), 1e-9);
     DisplayOptions opt = detailOptions(doc, detail, perMm * po.widthScale);

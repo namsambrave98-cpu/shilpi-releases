@@ -127,6 +127,16 @@ Gpu::Gpu(WGPUInstance instance, WGPUSurface surface) {
   dcb.userdata1 = &dr;
   wgpuAdapterRequestDevice(adapter_, &dd, dcb);
   for (int i = 0; !dr.done && i < 10000; ++i) wgpuInstanceProcessEvents(instance_);
+  if (!dr.d) {
+    // Old or simple graphics may offer less than the usual limits: take what there is.
+    WGPULimits limits = WGPU_LIMITS_INIT;
+    if (wgpuAdapterGetLimits(adapter_, &limits) == WGPUStatus_Success) {
+      dr = {};
+      dd.requiredLimits = &limits;
+      wgpuAdapterRequestDevice(adapter_, &dd, dcb);
+      for (int i = 0; !dr.done && i < 10000; ++i) wgpuInstanceProcessEvents(instance_);
+    }
+  }
   if (!dr.d) throw std::runtime_error("could not open the graphics device: " + dr.msg);
   device_ = dr.d;
   queue_ = wgpuDeviceGetQueue(device_);
