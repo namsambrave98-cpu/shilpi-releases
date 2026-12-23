@@ -1195,7 +1195,10 @@ struct RayPicture::Impl {
     const Tracer t{*scene, set.bounces, std::max(scene->size, 1.f) * 4e-6f + float(cam.distance) * 1e-7f};
     const V fwd(cam.forward()), up(cam.up()), right(cam.right());
     const bool persp = cam.perspective();
-    const double hh = persp ? std::tan(cam.fovYDeg * 3.14159265358979 / 360) : cam.orthoHeight / 2, ww = hh * w / h;
+    // A picture of only a part of the view (Camera::crop) is as large as asked for.
+    const Camera::Crop part = cam.crop ? *cam.crop : Camera::Crop{};
+    const double pw = part.x1 - part.x0, ph = part.y1 - part.y0;
+    const double hh = persp ? std::tan(cam.fovYDeg * 3.14159265358979 / 360) : cam.orthoHeight / 2, ww = hh * (w / pw) / (h / ph);
     const V eye(cam.eye() - scene->centre), target(cam.target - scene->centre);
     const float back = scene->size * 4 + (eye - target).len();
     const int x0 = k % tilesX * kTile, y0 = k / tilesX * kTile, x1 = std::min(x0 + kTile, w), y1 = std::min(y0 + kTile, h);
@@ -1206,7 +1209,7 @@ struct RayPicture::Impl {
         // A soft pixel: a tent two pixels wide.
         auto tent = [](float r) { return r < 0.5f ? std::sqrt(2 * r) - 1 : 1 - std::sqrt(2 - 2 * r); };
         const float jx = tent(d.one()), jy = tent(d.one());
-        const float a = float(((x + 0.5 + jx) / w * 2 - 1) * ww), b = float((1 - (y + 0.5 + jy) / h * 2) * hh);
+        const float a = float(((part.x0 + (x + 0.5 + jx) / w * pw) * 2 - 1) * ww), b = float((1 - (part.y0 + (y + 0.5 + jy) / h * ph) * 2) * hh);
         Ray3 r;
         if (persp) {
           r.o = eye, r.d = (fwd + right * a + up * b);

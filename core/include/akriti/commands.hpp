@@ -279,6 +279,7 @@ void registerCageCommands(CommandRegistry& reg);       // cage.cpp
 void registerShapingCommands(CommandRegistry& reg);    // shaping_commands.cpp
 void registerPositionCommands(CommandRegistry& reg);   // positions.cpp
 void registerLightCommands(CommandRegistry& reg);      // light_commands.cpp
+void registerAnimationCommands(CommandRegistry& reg);  // animation.cpp
 void registerMeshWrapCommands(CommandRegistry& reg);   // mesh_wrap.cpp
 void registerMake2DCommands(CommandRegistry& reg);     // make2d_commands.cpp
 
