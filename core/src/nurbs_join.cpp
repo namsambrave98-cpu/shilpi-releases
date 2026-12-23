@@ -223,7 +223,7 @@ std::vector<TopoDS_Shape> unjoinEdges(const TopoDS_Shape& s, const std::vector<T
   return parts;
 }
 
-TopoDS_Shape removeMicro(const TopoDS_Shape& s, double size, int& faces, int& edges) {
+TopoDS_Shape removeMicro(const TopoDS_Shape& s, double largest, int& faces, int& edges) {
   auto count = [](const TopoDS_Shape& x, TopAbs_ShapeEnum t) {
     TopTools_IndexedMapOfShape m;
     TopExp::MapShapes(x, t, m);
@@ -231,6 +231,7 @@ TopoDS_Shape removeMicro(const TopoDS_Shape& s, double size, int& faces, int& ed
   };
   const int f0 = count(s, TopAbs_FACE), e0 = count(s, TopAbs_EDGE), open0 = countEdges(s).naked;
   const double area = geom::area(s);
+  double size = largest;
   auto small = [&](const TopoDS_Shape& x) {  // faces narrower than the size, closed up behind them
     ShapeFix_FixSmallFace f;
     f.Init(x);
@@ -256,7 +257,11 @@ TopoDS_Shape removeMicro(const TopoDS_Shape& s, double size, int& faces, int& ed
   TopoDS_Shape best = s;
   faces = edges = 0;
   bool good = BRepCheck_Analyzer(s).IsValid();
-  for (int way = 0; way < 3; ++way) {
+  // What is not sound is mended with as little change as will do; else everything that small goes.
+  const bool mend = !good;
+  for (int k = 0; k < (mend ? 9 : 3) && !(mend && good); ++k) {
+    const int way = 2 - k % 3;
+    size = mend ? largest * (k < 3 ? 0.2 : k < 6 ? 0.5 : 1) : largest;
     TopoDS_Shape x;
     try {
       x = way == 0 ? shortOnes(small(s)) : way == 1 ? small(s) : shortOnes(s);
