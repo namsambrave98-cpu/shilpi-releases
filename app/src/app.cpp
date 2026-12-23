@@ -1,4 +1,5 @@
 #include "app.hpp"
+#include "pick_box.hpp"
 #include "ai_screen.hpp"
 
 #include <akriti/trace.hpp>
@@ -1264,11 +1265,8 @@ void App::viewport(ViewPanel& v, int index) {
     dl->AddText({m.x + 14, m.y + 10}, IM_COL32(20, 20, 20, 255), lab);
   }
   if (modelView(index)) shapeDraw(index, dl);
-  if (windowSelecting_ && activeView_ == index) {
-    bool crossing = m.x < dragStart_.x;
-    dl->AddRectFilled(dragStart_, m, crossing ? IM_COL32(60, 160, 60, 40) : IM_COL32(60, 100, 200, 40));
-    dl->AddRect(dragStart_, m, crossing ? IM_COL32(60, 160, 60, 220) : IM_COL32(60, 100, 200, 220));
-  }
+  // A zoom window is the same box whichever way it is drawn.
+  if (windowSelecting_ && activeView_ == index) drawPickBox(dl, dragStart_, m, !zoomDragging_ && m.x < dragStart_.x, uiPx());
   viewportTitle(v, index, p0);
   inFloat_ ? ImGui::EndChild() : ImGui::End();
   ImGui::PopStyleVar(2);

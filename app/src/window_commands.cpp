@@ -1,6 +1,7 @@
 // More commands the window answers: picking with a circle, a lasso, a fence or a brush, Sketch,
 // saved selections, options, autosave and copies of the file, macros, and pictures of a view.
 #include "app.hpp"
+#include "pick_box.hpp"
 #include "file_dialog.hpp"
 #include "settings.hpp"
 
@@ -231,7 +232,7 @@ void App::shapeDraw(int index, ImDrawList* dl) const {
   if (shape_.kind == K::Brush || shape_.kind == K::BrushPoints) dl->AddCircle(m, float(shape_.width / 2), line);
   if (shape_.view != index || shape_.path.empty()) return;
   const ImVec2 a = shape_.path.front();
-  if (shape_.kind == K::Rect) dl->AddRectFilled(a, m, fill), dl->AddRect(a, m, line);
+  if (shape_.kind == K::Rect) drawPickBox(dl, a, m, shape_.mode == ShapePick::Crossing || shape_.mode == ShapePick::InvertCrossing, uiPx());
   else if (shape_.kind == K::Circle) {
     const float r = std::hypot(m.x - a.x, m.y - a.y);
     dl->AddCircleFilled(a, r, fill, 64), dl->AddCircle(a, r, line, 64);
