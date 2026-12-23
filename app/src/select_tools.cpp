@@ -221,6 +221,8 @@ void App::loadPrefs() {
     if (k.rfind("layout.", 0) == 0) windowLayouts_[k.substr(7)] = v;
     if (k == "drag.mode") dragMode_ = std::clamp(std::atoi(v.c_str()), 0, 2);
     if (k.rfind("key.", 0) == 0) keyOverrides_[k.substr(4)] = v;
+    if (k.rfind("alias.", 0) == 0) aliases_[k.substr(6)] = v;
+    if (k == "ui.icons") iconInk_ = std::clamp(std::atoi(v.c_str()), 0, 2);
     if (k.rfind("macro.", 0) == 0) {   // one line in the file: \\n between its lines
       std::string t;
       for (std::size_t i = 0; i < v.size(); ++i)
@@ -258,6 +260,7 @@ void App::loadPrefs() {
   b("ui.right", rightBar_);
   b("ui.world", worldCoords_);
   n("ui.commandRows", cmdRows_);
+  n("ui.size", uiSize_);
   n("ui.panelWidth", rightWidth_);
   n("view.border", render::Camera::extentsBorder);
   b("view.printdisplay", printDisplay_);
@@ -303,6 +306,9 @@ void App::savePrefs() const {
   n("drag.strength", dragStrength_);
   n("view.screenmm", screenMm_);
   for (auto& [k, v] : keyOverrides_) s["key." + k] = v;
+  for (auto& [k, v] : aliases_) s["alias." + k] = v;
+  s["ui.icons"] = std::to_string(iconInk_);
+  n("ui.size", uiSize_);
   n("file.autosave", autosaveMinutes_);
   for (auto& [k, v] : macros_) {
     std::string t;

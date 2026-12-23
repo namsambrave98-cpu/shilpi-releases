@@ -3,6 +3,7 @@
 // file). Commands that belong to the window rather than the model (New, Zoom, Paste ...)
 // are listed here with the options they offer on the command line.
 #include "app.hpp"
+#include "chord.hpp"
 #include "materials_panel.hpp"
 #include "layers_panel.hpp"
 #include "layout_view.hpp"
@@ -52,27 +53,6 @@ const std::vector<NamedKey>& namedKeys() {
     return v;
   }();
   return k;
-}
-
-// "Ctrl+Shift+E" to its parts; key None when it cannot be read.
-struct Chord {
-  ImGuiKey key = ImGuiKey_None;
-  bool ctrl = false, shift = false, alt = false;
-};
-Chord parseChord(const std::string& s) {
-  Chord c;
-  std::stringstream ss(s);
-  std::string part;
-  while (std::getline(ss, part, '+')) {
-    std::string p = lower(part);
-    if (p == "ctrl") c.ctrl = true;
-    else if (p == "shift") c.shift = true;
-    else if (p == "alt") c.alt = true;
-    else
-      for (auto& k : namedKeys())
-        if (lower(k.name) == p) c.key = k.key;
-  }
-  return c;
 }
 
 const std::vector<Shortcut>& defaultShortcuts() {
@@ -134,6 +114,34 @@ const std::vector<Shortcut>& defaultShortcuts() {
 }
 
 }  // namespace
+
+Chord parseChord(const std::string& s) {
+  Chord c;
+  std::stringstream ss(s);
+  std::string part;
+  while (std::getline(ss, part, '+')) {
+    std::string p = lower(part);
+    if (p == "ctrl") c.ctrl = true;
+    else if (p == "shift") c.shift = true;
+    else if (p == "alt") c.alt = true;
+    else
+      for (auto& k : namedKeys())
+        if (lower(k.name) == p) c.key = k.key;
+  }
+  return c;
+}
+
+bool Chord::pressed() const {
+  const auto& io = ImGui::GetIO();
+  return key != ImGuiKey_None && ctrl == io.KeyCtrl && shift == io.KeyShift && alt == io.KeyAlt && ImGui::IsKeyPressed(key, false);
+}
+
+std::string chordNow() {
+  const auto& io = ImGui::GetIO();
+  for (auto& k : namedKeys())
+    if (ImGui::IsKeyPressed(k.key, false)) return std::string(io.KeyCtrl ? "Ctrl+" : "") + (io.KeyShift ? "Shift+" : "") + (io.KeyAlt ? "Alt+" : "") + k.name;
+  return "";
+}
 
 const std::vector<Shortcut>& App::shortcuts() {
   if (shortcuts_.empty()) {
@@ -482,6 +490,7 @@ std::vector<std::string> App::completeCommand(const std::string& typed) {
       return p != q ? p > q : x.size() != y.size() ? x.size() < y.size() : x < y;
     });
   if (t.size() > 1 || a.empty()) a.insert(a.end(), b.begin(), b.end());
+  if (auto k = aliasFor(typed)) a.insert(a.begin(), k->first);      // Enter runs the short name
   return a;
 }
 
@@ -569,7 +578,7 @@ void App::runShortcut(const std::string& command) {
 void App::handleKeys() {
   ImGuiIO& io = ImGui::GetIO();
   // The Layers and Layouts panels have the keys while in front: F2 renames there, Delete deletes layers.
-  if (layersUi_->takesKeys() || layoutsUi_->takesKeys()) return;
+  if (layersUi_->takesKeys() || layoutsUi_->takesKeys() || takingKey_) return;
   // Esc shuts an open menu or list before it means anything else.
   if (ImGui::IsKeyPressed(ImGuiKey_Escape, false) && ImGui::GetCurrentContext()->OpenPopupStack.Size > 0) {
     ImGui::ClosePopupToLevel(ImGui::GetCurrentContext()->OpenPopupStack.Size - 1, true);
@@ -746,57 +755,6 @@ void App::historyWindow() {
     for (auto& l : log_) all += l + "\n";
     if (ImGui::Button("Copy all")) ImGui::SetClipboardText(all.c_str());
     ImGui::InputTextMultiline("##h", &all, {-1, -1}, ImGuiInputTextFlags_ReadOnly);
-  }
-  ImGui::End();
-}
-
-void App::keysWindow() {
-  if (!showKeys_) return;
-  ImGui::SetNextWindowSize({560 * ImGui::GetFontSize() / 13.0f, 480 * ImGui::GetFontSize() / 13.0f}, ImGuiCond_Appearing);
-  if (ImGui::Begin("Keyboard shortcuts", &showKeys_, ImGuiWindowFlags_NoCollapse)) {
-    ImGui::TextWrapped(
-        "While a point is wanted: Shift turns Ortho the other way, Tab locks the direction (again: a circle), Ctrl+click "
-        "starts the elevator, Alt turns object snaps the other way. Type 40 for a distance, <30 for an angle.");
-    ImGui::TextWrapped(
-        "While dragging: tap Alt to copy, hold Ctrl to lift. Alt+arrows nudge. Ctrl+Shift+click picks a face or an edge.");
-    ImGui::Separator();
-    static std::string newKey, newCmd;
-    ImGui::SetNextItemWidth(130);
-    ImGui::InputTextWithHint("##nk", "Ctrl+Shift+D", &newKey);
-    ImGui::SameLine();
-    ImGui::SetNextItemWidth(220);
-    ImGui::InputTextWithHint("##nc", "Command (empty turns the key off)", &newCmd);
-    ImGui::SameLine();
-    if (ImGui::Button("Set")) {
-      if (parseChord(newKey).key == ImGuiKey_None) {
-        print("Type a key such as F4, Ctrl+D or Ctrl+Shift+D");
-      } else {
-        keyOverrides_[newKey] = newCmd;
-        shortcuts_.clear();
-        savePrefs();
-        newKey.clear(), newCmd.clear();
-      }
-    }
-    ImGui::SameLine();
-    if (ImGui::Button("Defaults")) keyOverrides_.clear(), shortcuts_.clear(), savePrefs();
-    ImGui::BeginChild("keys");
-    if (ImGui::BeginTable("k", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV)) {
-      ImGui::TableSetupColumn("Key", ImGuiTableColumnFlags_WidthStretch, 0.2f);
-      ImGui::TableSetupColumn("Command", ImGuiTableColumnFlags_WidthStretch, 0.4f);
-      ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthStretch, 0.4f);
-      ImGui::TableHeadersRow();
-      for (auto& s : shortcuts()) {
-        ImGui::TableNextRow();
-        ImGui::TableNextColumn();
-        if (ImGui::Selectable(s.chord.c_str(), false, ImGuiSelectableFlags_SpanAllColumns)) newKey = s.chord, newCmd = s.command;
-        ImGui::TableNextColumn();
-        ImGui::TextUnformatted(s.command.c_str());
-        ImGui::TableNextColumn();
-        ImGui::TextDisabled("%s", s.about.c_str());
-      }
-      ImGui::EndTable();
-    }
-    ImGui::EndChild();
   }
   ImGui::End();
 }

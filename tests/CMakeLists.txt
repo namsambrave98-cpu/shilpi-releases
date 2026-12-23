@@ -6,6 +6,8 @@ add_executable(akriti_tests
   test_commands.cpp
   test_cursor.cpp
   test_fingers.cpp
+  test_toolbars.cpp
+  ../app/src/toolbars.cpp
   test_io.cpp
   test_graph.cpp
   test_drafting.cpp

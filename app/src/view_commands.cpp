@@ -585,7 +585,7 @@ bool App::viewCommand(const std::string& line) {
     showSideTab_ = 0;
     return true;
   }
-  if (h == "keyboardshortcuts") return showKeys_ = true, true;
+  if (h == "keyboardshortcuts") return optionsAt("Keyboard"), true;
   if (h == "osnap") return onOff(snaps_.osnap, "Object snaps"), true;
   if (h == "disableosnap") return onOff(snaps_.osnap, "Object snaps"), true;
   if (h == "snap") return onOff(snaps_.grid, "Grid snap"), true;

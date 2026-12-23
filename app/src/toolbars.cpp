@@ -1,0 +1,466 @@
+// The toolbars themselves and how a user's changes are kept (toolbars.hpp).
+//
+// To add a tool: put its command on a toolbar or in a flyout below. Labels and tooltips come from the
+// command's own help, icons from icons3d.cpp.
+#include "toolbars.hpp"
+
+#include <nlohmann/json.hpp>
+
+#include <algorithm>
+#include <cctype>
+#include <cmath>
+#include <set>
+
+namespace ak::app {
+
+namespace {
+
+struct ToolButton {
+  const char* left;
+  const char* right = nullptr;
+};
+struct ToolTab {
+  const char* name;
+  std::vector<ToolButton> tools;
+};
+
+const std::vector<ToolTab>& modelTabs() {
+  static const std::vector<ToolTab> t = {
+      {"Standard",
+       {{"New"}, {"Open", "Import"}, {"Save", "SaveAs"}, {"Print"}, {"Export"}, {"|"}, {"Cut"}, {"CopyToClipboard"}, {"Paste"},
+        {"Undo", "Redo"}, {"|"}, {"Pan"}, {"RotateView"}, {"Zoom Window", "Zoom Target"}, {"Zoom Extents", "Zoom All"},
+        {"Zoom Selected"}, {"UndoView", "RedoView"}, {"4View", "MaxViewport"}, {"SetView Right", "SetView Perspective"},
+        {"NamedView"}, {"CPlaneOrigin", "CPlane View"}, {"|"}, {"SelAll", "SelNone"}, {"Hide", "Show"}, {"Lock", "Unlock"},
+        {"Layer"}, {"Properties"}, {"|"}, {"SetDisplayMode Wireframe"}, {"SetDisplayMode Shaded"}, {"SetDisplayMode Rendered"},
+        {"SetDisplayMode Ghosted"}, {"|"}, {"PointsOn", "PointsOff"}, {"Dim"}, {"Distance"}, {"Gumball"}, {"Grasshopper"},
+        {"Help"}}},
+      {"CPlanes",
+       {{"CPlaneOrigin"}, {"CPlaneElevation"}, {"CPlaneObject"}, {"CPlane3Pt"}, {"CPlane View"}, {"CPlane"}, {"|"},
+        {"CopyCPlaneToAll"}, {"Plan"}, {"|"}, {"Grid"}, {"SetSnap", "Snap"}}},
+      {"Set View",
+       {{"Pan"}, {"RotateView"}, {"Zoom Window"}, {"Zoom Extents"}, {"Zoom Selected"}, {"UndoView", "RedoView"}, {"|"},
+        {"SetView Top"}, {"SetView Bottom"}, {"SetView Front"}, {"SetView Back"}, {"SetView Left"}, {"SetView Right"},
+        {"SetView Perspective"}, {"Isometric"}, {"Plan"}, {"|"}, {"Parallel", "Perspective"}, {"ZoomLens"}, {"Camera"},
+        {"NamedView"}, {"MoveTargetToObjects"}}},
+      {"Display",
+       {{"SetDisplayMode Wireframe"}, {"SetDisplayMode Shaded"}, {"SetDisplayMode Rendered"}, {"SetDisplayMode Ghosted"},
+        {"SetDisplayMode XRay"}, {"|"}, {"Grid"}, {"Crosshair"}, {"ShowDir", "ShowDirOff"}, {"ShowEnds", "ShowEndsOff"},
+        {"ShowEdges", "ShowEdgesOff"}, {"|"}, {"ClippingPlane"}, {"EnableClippingPlane", "DisableClippingPlane"},
+        {"ClippingSections"}, {"|"}, {"ViewCaptureToFile"}, {"Fullscreen"}}},
+      {"Select",
+       {{"SelAll", "SelNone"}, {"Invert"}, {"SelLast"}, {"SelPrev"}, {"|"}, {"SelPt"}, {"SelCrv"}, {"SelOpenCrv"},
+        {"SelClosedCrv"}, {"SelSrf"}, {"SelPolysrf"}, {"SelText"}, {"SelDim"}, {"|"}, {"SelLayer"}, {"SelColor"}, {"SelName"},
+        {"SelGroup"}, {"SelDup"}, {"SelBoundary"}, {"SelChain"}, {"|"}, {"Lasso"}, {"SelCircular"}, {"SelFence"}, {"SelBrush", "SelBrushPoints"}, {"NamedSelections"}, {"|"}, {"SelectionFilterToggle"}}},
+      {"Viewport Layout",
+       {{"4View", "3View"}, {"MaxViewport"}, {"SplitViewportVertical", "SplitViewportHorizontal"}, {"NewViewport", "NewFloatingViewport"}, {"CloseViewport"}, {"NextViewport", "PrevViewport"}, {"LockViewport"}, {"SynchronizeViews"},
+        {"CopyCPlaneToAll"}, {"NamedView"}, {"|"}, {"Layout", "Layouts"}, {"Detail"}, {"DetailScale"}, {"DetailLock", "DetailUnlock"},
+        {"LayoutProperties"}, {"PreviousPage"}, {"NextPage"}, {"Print"}, {"|"}, {"Sheet"}, {"TitleBlock"}, {"ExportPDF"}}},
+      {"Visibility",
+       {{"Hide", "Show"}, {"Show"}, {"ShowSelected"}, {"HideSwap"}, {"Isolate", "Unisolate"}, {"|"}, {"Lock", "Unlock"},
+        {"Unlock"}, {"UnlockSelected"}, {"LockSwap"}, {"IsolateLock", "UnisolateLock"}, {"|"}, {"Layer", "LayerStateManager"}, {"OneLayerOn", "OneLayerOff"}}},
+      {"Transform",
+       {{"Move"}, {"Copy"}, {"Rotate", "Rotate3D"}, {"Scale"}, {"Scale2D"}, {"Scale1D"}, {"ScaleNU"}, {"Mirror"}, {"BoxEdit"},
+        {"|"}, {"Orient"}, {"Orient3Pt"}, {"OrientOnSrf"}, {"OrientOnCrv"}, {"OrientCrvToEdge"}, {"RemapCPlane"}, {"Align"},
+        {"Distribute"}, {"SetPt"}, {"ProjectToCPlane"}, {"|"}, {"Array"}, {"ArrayLinear"}, {"ArrayPolar"}, {"ArrayCrv"},
+        {"ArraySrf"}, {"ArrayCrvOnSrf"}, {"|"}, {"Twist"}, {"Bend"}, {"Taper"}, {"Shear"}, {"Stretch"}, {"SoftMove"}, {"CageEdit", "ReleaseFromCage"},
+        {"Maelstrom"}, {"Flow"}, {"FlowAlongSrf"}, {"Splop"}, {"Smooth"}}},
+      {"Curve Tools",
+       {{"Fillet", "FilletCorners"}, {"Chamfer"}, {"Connect"}, {"BlendCrv"}, {"ArcBlend"}, {"Offset"}, {"OffsetMultiple"}, {"TweenCurves"}, {"Extend"}, {"CloseCrv"}, {"Join"}, {"|"},
+        {"Rebuild"}, {"RebuildCrvNonUniform"}, {"FitCrv"}, {"Fair"}, {"SimplifyCrv"}, {"ChangeDegree"}, {"InsertKnot"},
+        {"RemoveKnot", "RemoveMultiKnot"}, {"InsertControlPoint"}, {"Weight"}, {"EndBulge"}, {"Match"}, {"CrvSeam"}, {"|"}, {"PointsOn", "PointsOff"}, {"EditPtOn", "InsertEditPoint"}, {"GCon"}, {"CurvatureGraph", "CurvatureGraphOff"}, {"Divide"},
+        {"SubCrv"}, {"ExtractSubCrv"}, {"CurveBoolean"}, {"PlanarUnion"}, {"PlanarDifference"}, {"PlanarIntersection"},
+        {"MatchCrvDir"}, {"ShowDir"}}},
+      {"Surface Tools",
+       {{"FilletSrf"}, {"ChamferSrf"}, {"BlendSrf"}, {"OffsetSrf"}, {"MatchSrf"}, {"MergeSrf"}, {"ConnectSrf"}, {"|"},
+        {"Trim"}, {"Split"}, {"Untrim", "UntrimAll"}, {"ShrinkTrimmedSrf"}, {"ExtendSrf"}, {"SplitFace"}, {"SplitEdge"},
+        {"MergeEdge"}, {"JoinEdge", "UnjoinEdge"}, {"SrfSeam"}, {"|"}, {"Rebuild"}, {"RebuildUV"}, {"RebuildEdges"}, {"ChangeDegree"}, {"InsertKnot"},
+        {"InsertControlPoint"}, {"MoveUVN"}, {"PointsOn", "PointsOff"}, {"|"}, {"UnrollSrf"}, {"Squish"}, {"Smash"}, {"Flip"}, {"Zebra", "ZebraOff"},
+        {"EMap", "EMapOff"}, {"CurvatureAnalysis", "CurvatureAnalysisOff"}, {"EdgeContinuity"}}},
+      {"Solid Tools",
+       {{"BooleanUnion"}, {"BooleanDifference"}, {"BooleanIntersection"}, {"BooleanSplit"}, {"Boolean2Objects"},
+        {"CreateSolid"}, {"|"}, {"FilletEdge"}, {"BlendEdge"}, {"ChamferEdge"}, {"Shell"}, {"Cap"}, {"ExtractSrf"},
+        {"MoveFace", "PushPull"}, {"Boss", "Rib"}, {"MergeCoplanarFace", "MergeAllCoplanarFaces"}, {"WireCut"}, {"SplitByPlane"}, {"|"}, {"RoundHole"}, {"MakeHole"}, {"PlaceHole"}, {"RevolvedHole"}, {"MoveHole"},
+        {"CopyHole"}, {"RotateHole"}, {"MirrorHole"}, {"ArrayHole"}, {"ArrayHolePolar"}, {"UntrimHoles"}}},
+      {"Mesh Tools",
+       {{"Mesh", "MeshToNURB"}, {"MeshBox"}, {"MeshSphere", "MeshEllipsoid"}, {"MeshCylinder"}, {"MeshCone", "MeshTruncatedCone"}, {"MeshTorus"}, {"MeshPlane", "3DFace"},
+        {"MeshPolyline", "PlanarMesh"}, {"MeshPatch", "MeshFromPoints"}, {"|"}, {"MeshBooleanUnion"}, {"MeshBooleanDifference"}, {"MeshBooleanIntersection"},
+        {"MeshBooleanSplit"}, {"MeshSplit", "SplitMeshWithCurve"}, {"MeshTrim"}, {"OffsetMesh"}, {"ExtrudeMesh"}, {"|"}, {"MeshRepair", "Check"},
+        {"FillMeshHole", "FillMeshHoles"}, {"MatchMeshEdge"}, {"UnifyMeshNormals", "Flip"}, {"Weld", "WeldEdge"}, {"Unweld", "UnweldEdge"}, {"|"}, {"ReduceMesh"},
+        {"TriangulateMesh", "QuadrangulateMesh"}, {"SwapMeshEdge"}, {"SplitMeshEdge"}, {"CollapseMeshEdge", "CollapseMeshFace"}, {"ExtractMeshFaces", "DeleteMeshFaces"},
+        {"ExtractConnectedMeshFaces"}, {"MeshOutline"}, {"PolygonCount"}}},
+      {"SubD Tools",
+       {{"SubDBox"}, {"SubDSphere", "SubDEllipsoid"}, {"SubDCylinder"}, {"SubDCone", "SubDTruncatedCone"}, {"SubDTorus"}, {"SubDPlane"}, {"|"},
+        {"SubDLoft"}, {"SubDSweep1", "SubDSweep2"}, {"MultiPipe"}, {"ToSubD", "ToNURBS"}, {"QuadRemesh"}, {"|"},
+        {"ExtrudeSubD"}, {"Inset"}, {"Bevel"}, {"InsertEdge", "SubDExpandEdges"}, {"InsertPoint"}, {"SubDivide"}, {"Slide"}, {"Bridge"}, {"Fill"}, {"Stitch"}, {"DeleteFaces"}, {"|"},
+        {"Crease", "RemoveCrease"}, {"SubDDisplayToggle"}, {"Reflect", "RemoveSymmetry"}, {"OffsetSubD"}, {"RepairSubD"}, {"|"},
+        {"SelEdgeLoop", "SelEdgeRing"}, {"SelFaceLoop", "SelFacesToBoundary"}, {"SelSubD"}, {"SubDFaceEdgeVertexToggle"}, {"PointsOn", "PointsOff"}}},
+      {"Render Tools",
+       {{"Render", "RenderPreview"}, {"RenderWindow", "RenderInWindow"}, {"RenderArctic"}, {"SetDisplayMode Rendered", "SetDisplayMode Shaded"}, {"|"},
+        {"PointLight"}, {"Spotlight", "EditLightByLooking"}, {"LinearLight"}, {"RectangularLight"}, {"DirectionalLight"}, {"Lights", "SelLight"}, {"Sun"}, {"Environments"}, {"GroundPlane"}, {"RenderSettings"}, {"PlayAnimation", "RecordAnimation"}, {"|"}, {"Materials", "Libraries"}, {"AssignMaterial", "MaterialByLayer"},
+        {"AssignMaterialToFaces", "RemoveFaceMaterials"}, {"AssignMaterialToLayer"}, {"AssignTexture"}, {"SelMaterialName", "SelRenderColor"},
+        {"|"}, {"ApplyPlanarMapping"}, {"ApplyBoxMapping"}, {"ApplyCylindricalMapping"}, {"ApplySphericalMapping"},
+        {"ApplySurfaceMapping", "ApplyCustomMapping"}, {"Unwrap", "PackTextures"}, {"UVEditor"}, {"MappingWidget", "MappingWidgetOff"},
+        {"GrainDirection", "ApplyOcsMapping"}, {"MatchMapping"}, {"RemoveMappingChannel"}, {"|"}, {"ViewCaptureToFile"}}},
+      {"Drafting",
+       {{"Dim"}, {"DimAligned"}, {"DimRotated"}, {"DimAngle"}, {"DimRadius"}, {"DimDiameter"}, {"DimOrdinate"}, {"Centermark"},
+        {"DimCurveLength"}, {"DimArea"}, {"DimVolume"}, {"DimCreaseAngle"}, {"|"}, {"Text", "SetText"}, {"Leader"}, {"Table"},
+        {"Dot", "ConvertDots"}, {"TextObject"}, {"FindText"}, {"|"}, {"Hatch", "HatchEdit"}, {"HatchBase"}, {"HatchBoundary"}, {"RevCloud"},
+        {"Arrowhead"}, {"|"}, {"AnnotationStyles"}, {"MatchAnnotation"}, {"DimMoveText", "DimRecenterText"},
+        {"DimRemoveOverrides", "SelDimOverride"}, {"|"}, {"Make2D"}, {"Section"}, {"SectionZ"}, {"FlatProfile"}, {"ProjectToCPlane"},
+        {"|"}, {"Layout"}, {"Detail"}, {"Print"}}},
+      {"Analyze",
+       {{"Distance"}, {"Length"}, {"Angle"}, {"Radius", "Diameter"}, {"BoundingBox"}, {"Area"}, {"Volume"}, {"AreaCentroid"},
+        {"VolumeCentroid"}, {"EvaluatePt"}, {"|"}, {"Curvature"}, {"CurvatureGraph", "CurvatureGraphOff"}, {"CrvDeviation"},
+        {"Zebra", "ZebraOff"}, {"EMap", "EMapOff"}, {"DraftAngleAnalysis", "DraftAngleAnalysisOff"},
+        {"ShowEdges", "ShowEdgesOff"}, {"ShowDir", "ShowDirOff"}, {"|"}, {"What"}, {"List"}, {"Check"}, {"SelBadObjects"}}}};
+  return t;
+}
+
+const std::vector<ToolTab>& bimTabs() {
+  static const std::vector<ToolTab> t = {
+      {"BIM",
+       {{"Wall"}, {"Slab"}, {"Column"}, {"ExtrudeCrv"}, {"SectionZ"}, {"SplitByPlane"}, {"|"}, {"AddLevel"},
+        {"CurrentLevel"}, {"|"}, {"IfcClass"}, {"Level"}, {"Material"}, {"SetUserText"}, {"|"}, {"Schedule"}, {"Volume"},
+        {"Area"}, {"ExportIFC"}}}};
+  return t;
+}
+
+// The tools down the left side: each may open a flyout of its relatives.
+struct SideTool {
+  ToolButton tool;
+  std::vector<ToolButton> flyout;
+};
+const std::vector<SideTool>& sideTools() {
+  static const std::vector<SideTool> t = {
+      {{"Cancel"}, {}},
+      {{"Point", "Points"}, {{"Point"}, {"Points"}, {"PointGrid"}, {"Divide"}, {"ExtractPt"}, {"ClosestPt"}, {"AreaCentroid"}}},
+      {{"Polyline", "Lines"}, {{"Line"}, {"Polyline"}, {"Lines"}, {"LineThroughPt"}, {"CurveThroughPolyline"}}},
+      {{"Curve", "CurveThroughPt"},
+       {{"Curve"}, {"InterpCrv"}, {"InterpCrvOnSrf"}, {"CurveThroughPt"}, {"Helix"}, {"Spiral"}, {"Conic"}, {"Parabola"},
+        {"Hyperbola"}, {"Catenary"}}},
+      {{"Circle"}, {}},
+      {{"Ellipse"}, {}},
+      {{"Arc"}, {{"Arc"}, {"ArcBlend"}}},
+      {{"Rectangle"}, {}},
+      {{"Polygon"}, {}},
+      {{"Fillet"},
+       {{"Fillet"}, {"FilletCorners"}, {"Chamfer"}, {"Connect"}, {"BlendCrv"}, {"ArcBlend"}, {"Offset"}, {"OffsetMultiple"}, {"Extend"}, {"CloseCrv"}, {"Rebuild"},
+        {"FitCrv"}, {"SimplifyCrv"}, {"CurveBoolean"}}},
+      {{"SrfPt"},
+       {{"SrfPt"}, {"EdgeSrf"}, {"PlanarSrf"}, {"NetworkSrf"}, {"Loft"}, {"Patch"}, {"Drape"}, {"Heightfield"}, {"SrfPtGrid"},
+        {"Plane"}, {"ExtrudeCrv"}, {"ExtrudeCrvAlongCrv"}, {"ExtrudeCrvToPoint"}, {"ExtrudeCrvTapered"}, {"Fin"}, {"Ribbon"},
+        {"Sweep1"}, {"Sweep2"}, {"Revolve"}, {"RailRevolve"}, {"DevLoft"}}},
+      {{"FilletSrf"},
+       {{"FilletSrf"}, {"ChamferSrf"}, {"BlendSrf"}, {"MatchSrf"}, {"MergeSrf"}, {"ExtendSrf"}, {"OffsetSrf"}, {"Rebuild"},
+        {"ChangeDegree"}, {"Untrim"}, {"ShrinkTrimmedSrf"}, {"UnrollSrf"}, {"Squish"}}},
+      {{"Box"},
+       {{"Box"}, {"Cylinder"}, {"Sphere"}, {"Ellipsoid"}, {"Paraboloid"}, {"Cone"}, {"TruncatedCone"}, {"Pyramid"},
+        {"TruncatedPyramid"}, {"Tube"}, {"Torus"}, {"Pipe"}, {"ExtrudeCrv"}, {"ExtrudeSrf"}, {"ExtrudeSrfToPoint"},
+        {"ExtrudeSrfTapered"}, {"ExtrudeSrfAlongCrv"}}},
+      {{"BooleanUnion"},
+       {{"BooleanUnion"}, {"BooleanDifference"}, {"BooleanIntersection"}, {"BooleanSplit"}, {"Boolean2Objects"},
+        {"CreateSolid"}, {"FilletEdge"}, {"BlendEdge"}, {"ChamferEdge"}, {"Shell"}, {"Cap"}, {"ExtractSrf"}, {"MoveFace"},
+        {"RoundHole"}, {"MakeHole"}, {"PlaceHole"}, {"ArrayHole"}}},
+      {{"SubDBox"},
+       {{"SubDBox"}, {"SubDSphere"}, {"SubDCylinder"}, {"SubDCone"}, {"SubDTorus"}, {"SubDPlane"}, {"SubDLoft"}, {"MultiPipe"}, {"ToSubD"}, {"QuadRemesh"},
+        {"ExtrudeSubD"}, {"Inset"}, {"Bevel"}, {"InsertEdge"}, {"SubDivide"}, {"Bridge"}, {"Fill"}, {"Crease"}, {"RemoveCrease"}, {"SubDDisplayToggle"}, {"ToNURBS"}}},
+      {{"Mesh"},
+       {{"Mesh"}, {"MeshBox"}, {"MeshSphere"}, {"MeshCylinder"}, {"MeshCone"}, {"MeshTorus"}, {"MeshPlane"}, {"3DFace"}, {"MeshPolyline"}, {"PlanarMesh"},
+        {"MeshPatch"}, {"MeshRepair"}, {"ReduceMesh"}, {"MeshBooleanUnion"}, {"MeshBooleanDifference"}, {"MeshSplit"}, {"Weld"}, {"Unweld"}, {"MeshToNURB"}}},
+      {{"Project"},
+       {{"Project"}, {"Pull"}, {"Intersect"}, {"IntersectTwoSets"}, {"DupEdge"}, {"DupBorder"}, {"DupFaceBorder"},
+        {"ExtractIsocurve"}, {"Contour"}, {"Section"}, {"Silhouette"}, {"Make2D"}, {"CreateUVCrv"}, {"ApplyCrv"}}},
+      {{"Join"}, {}},
+      {{"Explode", "ExtractSrf"}, {}},
+      {{"Trim", "Untrim"}, {}},
+      {{"Split", "SplitByPlane"}, {}},
+      {{"Block", "BlockManager"}, {{"Block"}, {"Insert"}, {"BlockManager"}, {"BlockEdit"}, {"ReplaceBlock"}, {"AddObjectsToBlock"}, {"CreateUniqueBlock"}, {"ExplodeBlock"}, {"BlockResetScale"}}},
+      {{"Group", "Ungroup"}, {{"Group"}, {"Ungroup"}, {"UngroupAll"}, {"AddToGroup"}, {"RemoveFromGroup"}, {"SetGroupName"}, {"SelGroup"}}},
+      {{"PointsOn", "PointsOff"}, {{"PointsOn"}, {"PointsOff"}, {"InsertKnot"}, {"RemoveKnot"}, {"InsertKink"}, {"RemoveControlPoint"}, {"Weight"}, {"Smooth"}}},
+      {{"Move"}, {}},
+      {{"Copy"}, {}},
+      {{"Rotate", "Rotate3D"}, {}},
+      {{"Scale", "Scale1D"}, {{"Scale"}, {"Scale2D"}, {"Scale1D"}, {"ScaleNU"}}},
+      {{"Mirror"}, {}},
+      {{"Array", "ArrayPolar"},
+       {{"Array"}, {"ArrayLinear"}, {"ArrayPolar"}, {"ArrayCrv"}, {"ArraySrf"}, {"ArrayCrvOnSrf"}, {"Align"}, {"Distribute"},
+        {"Orient"}, {"Orient3Pt"}, {"OrientOnSrf"}, {"SetPt"}, {"Twist"}, {"Bend"}, {"Taper"}, {"Shear"}, {"Flow"},
+        {"FlowAlongSrf"}}},
+      {{"Text", "SetText"},
+       {{"Text"}, {"SetText"}, {"Leader"}, {"Table"}, {"Dot"}, {"TextObject"}, {"FindText"}, {"ScaleTextHeight"}, {"MatchAnnotation"},
+        {"AnnotationStyles"}}},
+      {{"Dim", "DimAligned"},
+       {{"Dim"}, {"DimAligned"}, {"DimRotated"}, {"DimAngle"}, {"DimRadius"}, {"DimDiameter"}, {"DimOrdinate"}, {"Centermark"},
+        {"DimCurveLength"}, {"DimArea"}, {"DimVolume"}, {"DimCreaseAngle"}, {"Leader"}, {"AnnotationStyles"}}},
+      {{"Hatch", "HatchEdit"}, {{"Hatch"}, {"HatchEdit"}, {"HatchBase"}, {"HatchBoundary"}, {"RevCloud"}, {"Arrowhead"}}},
+      {{"Check", "SelBadObjects"}, {{"Check"}, {"What"}, {"List"}, {"Distance"}, {"Length"}, {"Angle"}, {"Radius"}, {"Area"}, {"Volume"}, {"BoundingBox"}, {"CurvatureGraph"}, {"Zebra"}, {"EMap"}}},
+  };
+  return t;
+}
+
+
+Tool tool(const ToolButton& b) {
+  Tool t;
+  t.left = b.left;
+  if (b.right) t.right = b.right;
+  return t;
+}
+std::string lower(std::string s) {
+  for (auto& c : s) c = char(std::tolower((unsigned char)c));
+  return s;
+}
+
+using nlohmann::json;
+const char* const kEdges[] = {"top", "left", "right", "bottom", "float"};
+
+json toJson(const Tool& t) {
+  json j{{"left", t.left}};
+  if (!t.right.empty()) j["right"] = t.right;
+  if (!t.icon.empty()) j["icon"] = t.icon;
+  if (!t.tip.empty()) j["tip"] = t.tip;
+  for (auto& m : t.more) j["more"].push_back(toJson(m));
+  return j;
+}
+Tool toTool(const json& j, int depth = 0) {
+  Tool t;
+  t.left = j.at("left").get<std::string>();
+  t.right = j.value("right", "");
+  t.icon = j.value("icon", "");
+  t.tip = j.value("tip", "");
+  if (depth < 2 && j.contains("more"))
+    for (auto& m : j["more"]) t.more.push_back(toTool(m, depth + 1));
+  return t;
+}
+
+}  // namespace
+
+BarLayout standardBars(bool bim) {
+  BarLayout l;
+  BarGroup top, side;
+  for (auto& t : bim ? bimTabs() : modelTabs()) {
+    Toolbar b;
+    b.name = t.name;
+    for (auto& k : t.tools) b.tools.push_back(tool(k));
+    top.bars.push_back(b.name);
+    l.bars.push_back(std::move(b));
+  }
+  Toolbar main;
+  main.name = "Main";
+  for (auto& s : sideTools()) {
+    main.tools.push_back(tool(s.tool));
+    for (auto& k : s.flyout) main.tools.back().more.push_back(tool(k));
+  }
+  l.bars.push_back(std::move(main));
+  side.bars = {"Main"};
+  side.edge = Edge::Left;
+  l.groups = {top, side};
+  return l;
+}
+
+Toolbar* BarLayout::find(const std::string& name) {
+  const std::string n = lower(name);
+  if (n.empty()) return nullptr;
+  for (auto& b : bars) if (lower(b.name) == n) return &b;
+  for (auto& b : bars) if (lower(b.name).rfind(n, 0) == 0) return &b;
+  return nullptr;
+}
+
+std::pair<int, int> BarLayout::where(const std::string& name) const {
+  for (std::size_t g = 0; g < groups.size(); ++g)
+    for (std::size_t i = 0; i < groups[g].bars.size(); ++i)
+      if (groups[g].bars[i] == name) return {int(g), int(i)};
+  return {-1, -1};
+}
+
+void BarLayout::tidy() {
+  for (auto& g : groups) g.open = std::clamp(g.open, 0, std::max(0, int(g.bars.size()) - 1));
+  std::erase_if(groups, [](const BarGroup& g) { return g.bars.empty(); });
+}
+
+void BarLayout::open(const std::string& name) {
+  auto [g, i] = where(name);
+  if (g >= 0) return void(groups[std::size_t(g)].open = i);
+  for (std::size_t k = 0; k < groups.size(); ++k)
+    if (groups[k].edge == Edge::Top) {
+      groups[k].bars.push_back(name);
+      groups[k].open = int(groups[k].bars.size()) - 1;
+      return;
+    }
+  place({name}, Edge::Top);
+}
+
+void BarLayout::hide(const std::string& name) {
+  auto [g, i] = where(name);
+  if (g < 0) return;
+  auto& k = groups[std::size_t(g)];
+  k.bars.erase(k.bars.begin() + i);
+  if (k.open > i) --k.open;
+  tidy();
+}
+
+void BarLayout::join(const std::string& name, int group, int place) {
+  if (group < 0 || group >= int(groups.size())) return;
+  auto [g, i] = where(name);
+  auto& to = groups[std::size_t(group)];
+  if (g == group && place > i) --place;
+  if (g >= 0) {
+    auto& k = groups[std::size_t(g)];
+    k.bars.erase(k.bars.begin() + i);
+    if (g != group && k.open > i) --k.open;
+  }
+  place = std::clamp(place, 0, int(to.bars.size()));
+  to.bars.insert(to.bars.begin() + place, name);
+  to.open = place;
+  tidy();
+}
+
+void BarLayout::place(const std::vector<std::string>& names, Edge edge, Spot pos, Spot size) {
+  for (auto& n : names) hide(n);
+  BarGroup g;
+  g.bars = names;
+  g.edge = edge, g.pos = pos, g.size = size;
+  groups.push_back(std::move(g));
+}
+
+void BarLayout::dockGroup(int group, Edge edge) {
+  if (group < 0 || group >= int(groups.size())) return;
+  BarGroup g = groups[std::size_t(group)];
+  groups.erase(groups.begin() + group);
+  g.edge = edge;
+  groups.push_back(std::move(g));
+}
+
+void BarLayout::mergeGroup(int from, int into, int place) {
+  if (from < 0 || into < 0 || from == into || from >= int(groups.size()) || into >= int(groups.size())) return;
+  auto& a = groups[std::size_t(from)];
+  auto& b = groups[std::size_t(into)];
+  place = std::clamp(place, 0, int(b.bars.size()));
+  b.bars.insert(b.bars.begin() + place, a.bars.begin(), a.bars.end());
+  b.open = place + a.open;
+  a.bars.clear();
+  tidy();
+}
+
+Toolbar& BarLayout::add(const std::string& name) {
+  std::string n = name.empty() ? "My tools" : name, u = n;
+  auto taken = [&](const std::string& s) { return std::any_of(bars.begin(), bars.end(), [&](auto& b) { return lower(b.name) == lower(s); }); };
+  for (int i = 2; taken(u); ++i) u = n + " " + std::to_string(i);
+  bars.push_back({u, {}, true});
+  return bars.back();
+}
+
+bool BarLayout::rename(const std::string& name, const std::string& to) {
+  if (to.empty() || std::any_of(bars.begin(), bars.end(), [&](auto& b) { return b.name != name && lower(b.name) == lower(to); })) return false;
+  for (auto& b : bars)
+    if (b.name == name) {
+      if (!standardPlace(name).empty()) return false;       // Akriti's own keep their names, or an update would bring them back
+      b.name = to, b.own = true;
+      for (auto& g : groups) std::replace(g.bars.begin(), g.bars.end(), name, to);
+      return true;
+    }
+  return false;
+}
+
+void BarLayout::remove(const std::string& name) {
+  for (bool bim : {false, true}) {
+    const BarLayout s = standardBars(bim);
+    for (auto& b : s.bars)
+      if (b.name == name) {
+        for (auto& k : bars) if (k.name == name) k = b;
+        return;
+      }
+  }
+  hide(name);
+  std::erase_if(bars, [&](auto& b) { return b.name == name; });
+}
+
+void BarLayout::insert(const std::string& bar, int at, Tool t) {
+  for (auto& b : bars)
+    if (b.name == bar) {
+      b.tools.insert(b.tools.begin() + std::clamp(at, 0, int(b.tools.size())), std::move(t));
+      b.own = true;
+      return;
+    }
+}
+
+Tool BarLayout::take(const std::string& bar, int at) {
+  for (auto& b : bars)
+    if (b.name == bar && at >= 0 && at < int(b.tools.size())) {
+      Tool t = std::move(b.tools[std::size_t(at)]);
+      b.tools.erase(b.tools.begin() + at);
+      b.own = true;
+      return t;
+    }
+  return {};
+}
+
+std::string standardPlace(const std::string& name) {
+  for (bool bim : {false, true})
+    for (auto& t : bim ? bimTabs() : modelTabs())
+      if (name == t.name) return bim ? "BIM" : "Model";
+  return name == "Main" ? "Model" : "";
+}
+
+std::string BarLayout::text() const {
+  json j{{"version", 1}, {"locked", locked}, {"button", button}, {"bars", json::array()}, {"groups", json::array()}, {"known", json::array()}};
+  for (auto& b : bars) {
+    if (!standardPlace(b.name).empty()) j["known"].push_back(b.name);
+    if (!b.own) continue;
+    json k{{"name", b.name}, {"tools", json::array()}};
+    for (auto& t : b.tools) k["tools"].push_back(toJson(t));
+    j["bars"].push_back(k);
+  }
+  for (auto& g : groups)
+    j["groups"].push_back({{"bars", g.bars}, {"open", g.open}, {"edge", kEdges[int(g.edge)]}, {"x", g.pos.x}, {"y", g.pos.y}, {"w", g.size.x}, {"h", g.size.y}});
+  return j.dump(1, ' ', false, json::error_handler_t::replace);
+}
+
+bool BarLayout::read(const std::string& text, const BarLayout& standard) {
+  try {
+    const json j = json::parse(text);
+    BarLayout l = standard;
+    l.groups.clear();
+    l.locked = j.value("locked", false);
+    l.button = std::clamp(j.value("button", 32.f), 20.f, 64.f);
+    for (auto& k : j.at("bars")) {
+      Toolbar b;
+      b.name = k.at("name").get<std::string>();
+      b.own = true;
+      if (b.name.empty()) continue;
+      for (auto& t : k.at("tools")) b.tools.push_back(toTool(t));
+      auto at = std::find_if(l.bars.begin(), l.bars.end(), [&](auto& o) { return o.name == b.name; });
+      if (at == l.bars.end()) l.bars.push_back(std::move(b));
+      else *at = std::move(b);
+    }
+    std::set<std::string> used;
+    for (auto& k : j.at("groups")) {
+      BarGroup g;
+      for (auto& n : k.at("bars")) {
+        const std::string s = n.get<std::string>();
+        if (std::any_of(l.bars.begin(), l.bars.end(), [&](auto& b) { return b.name == s; }) && used.insert(s).second) g.bars.push_back(s);
+      }
+      g.open = k.value("open", 0);
+      const std::string e = k.value("edge", "top");
+      for (int i = 0; i < 5; ++i) if (e == kEdges[i]) g.edge = Edge(i);
+      auto num = [&](const char* n) { const float v = k.value(n, 0.f); return std::isfinite(v) ? std::clamp(v, -2e4f, 2e4f) : 0.f; };
+      g.pos = {num("x"), num("y")}, g.size = {num("w"), num("h")};
+      l.groups.push_back(std::move(g));
+    }
+    // A toolbar that a later version of Akriti brought shows; one the user hid stays hidden.
+    std::set<std::string> known;
+    for (auto& n : j.at("known")) known.insert(n.get<std::string>());
+    l.tidy();
+    for (auto& b : standard.bars) if (!known.count(b.name) && !l.shown(b.name)) {
+      std::vector<int> open;
+      for (auto& g : l.groups) open.push_back(g.open);
+      l.open(b.name);
+      for (std::size_t i = 0; i < open.size(); ++i) l.groups[i].open = open[i];
+    }
+    *this = std::move(l);
+    return true;
+  } catch (const std::exception&) {
+    return false;
+  }
+}
+
+}  // namespace ak::app

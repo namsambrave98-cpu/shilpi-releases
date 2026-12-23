@@ -3,6 +3,7 @@
 // all commands live in akriti/draft; this is only what you see and touch.
 #pragma once
 
+#include "../chord.hpp"
 #include "canvas.hpp"
 
 #include <akriti/draft/engine.hpp>
@@ -90,12 +91,17 @@ class DraftUi {
     std::function<void()> quit;              // asked to close Akriti: the 3D side is asked first, then askClose()
     std::function<void()> leave;             // every drawing has been saved or let go
     std::function<void(const std::string&)> openOther;     // not a drawing: hand it to the 3D side
+    std::function<void()> options;           // the Options window, shared by all screens
   };
   DraftUi(render::Gpu& gpu, Host host);
   ~DraftUi();
   void goodbye() { savePrefs(); }
   bool quitting() const { return quitting_; }
   bool rescue();   // safety copies of every unsaved drawing; false when there was none
+  void settings();                           // the page of this screen in the Options window
+  std::map<std::string, std::string>& ownKeys() { return keys_; }   // keys to commands; an empty one turns the keys off
+  static const std::vector<Shortcut>& usualKeys();
+  void keepSettings() { savePrefs(); }
   void askClose();  // ask about each unsaved drawing, then leave
 
   void frame();
@@ -180,7 +186,6 @@ class DraftUi {
   void dimStyleWindow();
   void textStyleWindow();
   void linetypeWindow();
-  void optionsWindow();
   void unitsWindow();
   void helpWindow();
   void historyWindow();
@@ -289,6 +294,7 @@ class DraftUi {
   std::vector<std::unique_ptr<Drawing>> docs_;
   int cur_ = 0, untitled_ = 0;
   DraftPrefs prefs_;
+  std::map<std::string, std::string> keys_;
 
   // command line
   std::deque<std::string> log_;
@@ -336,7 +342,7 @@ class DraftUi {
   double active_ = 0;                        // when something last happened
 
   // windows
-  bool layers_ = false, dsettings_ = false, dimstyle_ = false, style_ = false, linetype_ = false, options_ = false, units_ = false, help_ = false,
+  bool layers_ = false, dsettings_ = false, dimstyle_ = false, style_ = false, linetype_ = false, units_ = false, help_ = false,
        textscr_ = false, qselect_ = false, ptype_ = false, table_ = false, plot_ = false, pagesetup_ = false, refs_ = false, viewlist_ = false,
        sysvars_ = false, center_ = false, palettes_ = false;
   bool clean_ = false;

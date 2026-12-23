@@ -3,6 +3,8 @@
 // later be replaced (for example by Qt 6 or a touch UI) without touching geometry.
 #pragma once
 
+#include "toolbars.hpp"
+#include "chord.hpp"
 #include "draft/ui.hpp"
 #include "gh_panel.hpp"
 #include "node_editor.hpp"
@@ -121,9 +123,6 @@ struct RenderTools;  // render_tools.hpp
 class ScreenPicture;
 class LayoutsUi;
 // A key and the command it runs; "Ctrl+Shift+E", "Zoom Extents".
-struct Shortcut {
-  std::string chord, command, about;
-};
 
 // A command answered by the window (New, Zoom, Paste ...) and what it offers on the command line.
 struct AppCommand {
@@ -175,10 +174,56 @@ class App {
   // layout
   // the frame round the views (shell.cpp)
   void menuBar();
-  void toolbars(const ImVec2& pos, const ImVec2& size);
-  float toolbarHeight() const;
-  void sideBar(const ImVec2& pos, const ImVec2& size);
-  float sideBarWidth() const;
+  // toolbars that can be moved and changed (toolbars_ui.cpp)
+  BarLayout bars_[2];                                 // of the 3D and the BIM screen
+  std::string barsSaved_[2];                          // as they stand in their files
+  BarLayout& bars();
+  const BarLayout& bars() const;
+  void loadBars();
+  void saveBars();
+  bool editingBars() const;
+  bool toolButton(const Tool& t, float size);
+  void runTool(const std::string& line);
+  void barButton(const std::string& bar, int index, float size);
+  void barButtons(const std::string& bar, ImVec2 room, float size, bool upright);
+  void barStrip(int group, ImVec2 pos, float width, bool gear);
+  void barContextMenu();
+  ImVec4 dockedBars(ImVec4 at, float rightW);         // gives what is left
+  void floatingBars();
+  void dragBars();
+  struct BarSlot { ImVec4 box; std::string bar; int index; };
+  struct BarArea { ImVec4 box; std::string bar; };
+  struct BarTab { ImVec4 box; int group, index; };
+  struct BarPlace { ImVec4 box; int group, count; };
+  std::vector<BarSlot> slots_;                        // where everything stands in this frame
+  std::vector<BarArea> areas_;
+  std::vector<BarTab> tabs_;
+  std::vector<BarPlace> strips_;
+  ImVec4 barsView_{0, 0, 0, 0};
+  struct BarDrag { int group = -1; std::string bar; ImVec2 from{0, 0}; bool on = false, floats = false; } movingBar_;   // no bar: the whole group
+  struct ToolDrag { Tool tool; std::string bar; int index = -1; ImVec2 from{0, 0}; bool on = false; } toolDrag_;      // no bar: from the list of commands
+  bool barsMoved_ = false;                            // put the floating ones where the layout says
+  std::string barMenu_, editBar_;
+  int editTool_ = -1;
+  bool barsPage_ = false;                             // the Toolbars page of the options is open
+  // options (options.cpp)
+  void optionsAt(const std::string& page);
+  void optionsWindow();
+  void toolbarsPage(float k);
+  void keysPage(float k);
+  void aliasesPage(float k);
+  void commandField(const char* id, std::string& text, float width);
+  std::string optionsPage_ = "Units", optionsFind_, keyFind_, keyNew_, keyCommand_, aliasNew_, aliasCommand_, commandFind_;
+  std::string optionsShown_;
+  int optionsDraft_ = 0;
+  bool takingKey_ = false;                            // the next keys pressed are for the keys page
+  ImVec4 optionsBox_{0, 0, 0, 0};
+  std::map<std::string, std::string> aliases_;        // the user's own: short name to command, empty turns one off
+  std::optional<std::pair<std::string, std::string>> aliasFor(const std::string& typed) const;
+  void runMacro(const std::string& text);
+  int iconInk_ = 0;                                   // blue, orange or grey
+  ImU32 iconAccent() const;
+  double uiSize_ = 100;                               // percent; from the next start
   void viewportTabs(const ImVec2& pos, const ImVec2& size);
   void viewportTitle(ViewPanel& v, int index, ImVec2 p0);
   void drawAxisIcon(const ViewPanel& v, ImDrawList* dl, ImVec2 corner) const;
@@ -187,7 +232,6 @@ class App {
   void viewsPanel();
   void applyTheme(bool light);
   bool menuCommand(const char* label, const char* command, bool on = false, bool enabled = true);
-  void toolButton(const char* left, const char* right, float size);
   std::string shortcutFor(const std::string& command);
   void sidePanel(const ImVec2& pos, const ImVec2& size);
   void commandArea(const ImVec2& pos, const ImVec2& size);
@@ -335,14 +379,13 @@ class App {
   static void appendUtf8(std::string& to, unsigned c);
   void helpWindow();
   void historyWindow();
-  void keysWindow();
   std::vector<Shortcut> shortcuts_;
   std::map<std::string, std::string> keyOverrides_;
   std::optional<AppCommand> asking_;       // a window command waiting for one of its options
   bool cmdActive_ = false;                 // the command line has the keys
   bool cursorToEnd_ = false;               // put the text cursor after what is typed
   bool spaceEnter_ = false;                // Space pressed as Enter
-  bool showHelp_ = false, showHistory_ = false, showKeys_ = false;
+  bool showHelp_ = false, showHistory_ = false;
   std::string helpFind_;
   static constexpr int kMaterialsTab = 100;  // a number of its own, so the others keep theirs
   int showSideTab_ = -1;                   // bring this side panel tab to the front once
@@ -496,7 +539,6 @@ class App {
   bool lightTheme_ = true;
   bool worldCoords_ = false;                          // status bar: world instead of construction plane
   int infoPane_ = 0;
-  int toolTab_ = 0;
   double cmdRows_ = 3;                                // lines of history above the command prompt
   double rightWidth_ = 300;
   const SnapSettings* soloSaved() const { return solo_ ? &soloKeep_ : nullptr; }
@@ -648,9 +690,8 @@ class App {
   void startUpNotes();
   void startFrom(const std::filesystem::path& file);
   void startTemplate();
-  bool showToolbarTab(const std::string& name);       // shell.cpp
+  bool showToolbarTab(const std::string& name);       // toolbars_ui.cpp
   bool showOptions_ = false, showNotes_ = false, showDocText_ = false, showMacros_ = false, showSelections_ = false, popupPopular_ = false;
-  int optionsPage_ = 0;
   double autosaveMinutes_ = 10;                       // 0 = off
   double autosaveAt_ = 0;
   std::optional<std::pair<std::filesystem::path, std::uint64_t>> autosaved_;

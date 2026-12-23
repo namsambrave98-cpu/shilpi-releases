@@ -289,11 +289,16 @@ bool App::lastCommand(const std::string& line) {
   // ---- toolbars and menus
   if (h == "menus") return flip(menus_, "Menus along the top (type Menus again to change it)");
   if (h == "toolbarreset") {
-    menus_ = leftBar_ = rightBar_ = snapBar_ = true, toolTab_ = 0;
+    menus_ = leftBar_ = rightBar_ = snapBar_ = true, bars() = standardBars(persona_ == Persona::Bim), barsMoved_ = true;
+    saveBars();
     savePrefs();
     return say("Menus, toolbars and panels are back where they were at first");
   }
-  if (h == "toolbarlock") return say("The toolbars and panels are fixed in place, so nothing can be dragged out of place");
+  if (h == "toolbarlock") {
+    bars().locked = r.rfind('y', 0) == 0 || (r.rfind('n', 0) != 0 && !bars().locked);
+    saveBars();
+    return say(bars().locked ? "The toolbars are locked in place; ToolbarLock again to move them" : "The toolbars can be dragged");
+  }
   if (h == "popuptoolbar") {
     if (rest.empty() || toolbarCommands(rest).empty()) return say(rest.empty() ? "PopupToolbar <name>, such as Curve Tools" : "No toolbar called " + rest);
     popupBar_ = rest, popupBarNew_ = true;
@@ -341,7 +346,7 @@ bool App::lastCommand(const std::string& line) {
     snaps_ = SnapSettings{}, selFilter_ = SelectionFilter{};
     menus_ = leftBar_ = rightBar_ = snapBar_ = crosshair_ = gumballOn_ = gumballReset_ = lightTheme_ = true;
     gumballDynamic_ = gumballSizes_ = dragCopies_ = gradient_ = worldCoords_ = false;
-    gumballAlign_ = GumballAlign::CPlane, toolTab_ = 0;
+    gumballAlign_ = GumballAlign::CPlane, smartTrack_ = true, dragSelectedOnly_ = false;
     applyFilterChange();
     savePrefs();
     return say("Snaps, filters, gumball, toolbars and panels are as they were at first. Your keys and macros are kept.");

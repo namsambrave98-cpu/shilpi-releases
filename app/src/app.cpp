@@ -108,9 +108,10 @@ App::App(render::Gpu& gpu, GLFWwindow* window)
   layoutsUi_ = std::make_unique<LayoutsUi>(*this);
   at("drafting screen");
   draft_ = std::make_unique<DraftUi>(gpu_, DraftUi::Host{[this] { setPersona(Persona::Model); }, [this] { setPersona(Persona::Bim); }, [this] { requestQuit(); }, [this] { quit_ = true; },
-                                                         [this](const std::string& p) { setPersona(Persona::Model); openFile(p); }});
+                                                         [this](const std::string& p) { setPersona(Persona::Model); openFile(p); }, [this] { optionsAt("Drafting screen"); }});
   at("settings");
   loadPrefs();
+  loadBars();
   setPersona(Persona::Model);
   nodeEditor_ = std::make_unique<NodeEditor>(graph_);
   at("Grasshopper");
@@ -306,7 +307,8 @@ void App::submitInput() {
   suggestAt_ = -1;
   input_.clear();
   suggestions_.clear();
-  if (!chosen.empty()) return startCommand(chosen);
+  if (!chosen.empty() && !aliasFor(chosen)) return startCommand(chosen);
+  if (!chosen.empty()) line = chosen;
   if (asking_) return answerAsking(line);
   if (line.empty()) {
     if (render_->looking) return void(render_->lookDone = true);
@@ -315,6 +317,9 @@ void App::submitInput() {
     else if (!session_.lastCommandName().empty()) startCommand(session_.lastCommandName());
     return;
   }
+  // The user's short names, and those of Rhino.
+  if (session_.status() != CommandSession::Status::Collecting)
+    if (auto k = aliasFor(line)) return print(line + " is short for " + k->second), runMacro(k->second);
   // At the command prompt, a partly typed name picks the first suggestion (like autocomplete).
   if (session_.status() != CommandSession::Status::Collecting) {
     auto args = splitArgs(line);
@@ -560,6 +565,7 @@ void App::frame() {
   smooth_.picture(ImGui::GetIO().DeltaTime);
   if (persona_ == Persona::Draft) {
     draft_->frame();
+    optionsWindow();
     ai_->draw();
     return;
   }
@@ -601,24 +607,24 @@ void App::frame() {
   at("command line and toolbars");
   commandArea({origin.x, y}, {full.x, cmdH});
   y += cmdH;
-  float barsH = toolbarHeight();
-  toolbars({origin.x, y}, {full.x, barsH});
-  y += barsH;
   const float statusH = ImGui::GetFrameHeight() + 6 * uiPx();
   const float snapH = snapBar_ ? ImGui::GetFrameHeight() + 6 * uiPx() : 0.f;
   float bottom = origin.y + full.y - statusH - snapH;
-  float leftW = leftBar_ ? sideBarWidth() : 0.f;
   float rightW = rightBar_ ? std::clamp(float(rightWidth_) * uiPx(), 180 * uiPx(), full.x * 0.5f) : 0.f;
-  if (leftBar_) sideBar({origin.x, y}, {leftW, bottom - y});
+  const ImVec4 left = dockedBars({origin.x, y, origin.x + full.x, bottom}, rightW);
+  const float leftW = left.x - origin.x;
+  const float foot = std::exchange(bottom, left.w);
+  y = left.y;
   at("panels");
   if (rightBar_) sidePanel({origin.x + full.x - rightW, y}, {rightW, bottom - y});
+  const float viewRight = barsView_.z;                                  // toolbars may be docked beside the panels
   const float top = y;
   float viewH = bottom - top;
   if (showNodes_) {
     float nodesH = std::floor(viewH * 0.45f);
     viewH -= nodesH;
     ImGui::SetNextWindowPos({origin.x + leftW, top + viewH});
-    ImGui::SetNextWindowSize({full.x - leftW - rightW, nodesH});
+    ImGui::SetNextWindowSize({viewRight - origin.x - leftW, nodesH});
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {0, 0});
     ImGui::Begin("##nodes", nullptr,
                  ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
@@ -629,11 +635,11 @@ void App::frame() {
   }
   const float tabsH = viewTabs_ ? ImGui::GetFrameHeight() : 0.f;
   at("views");
-  viewportArea({origin.x + leftW, top}, {full.x - leftW - rightW, viewH - tabsH});
-  if (viewTabs_) viewportTabs({origin.x + leftW, top + viewH - tabsH}, {full.x - leftW - rightW, tabsH});
+  viewportArea({origin.x + leftW, top}, {viewRight - origin.x - leftW, viewH - tabsH});
+  if (viewTabs_) viewportTabs({origin.x + leftW, top + viewH - tabsH}, {viewRight - origin.x - leftW, tabsH});
   at("status bar");
-  if (snapBar_) snapBar({origin.x, bottom}, {full.x, snapH});
-  statusBar({origin.x, bottom + snapH}, {full.x, statusH});
+  if (snapBar_) snapBar({origin.x, foot}, {full.x, snapH});
+  statusBar({origin.x, foot + snapH}, {full.x, statusH});
   at("windows");
   grasshopper_->frame(s);
   radialMenu();
@@ -643,6 +649,7 @@ void App::frame() {
   moreWindows();
   extraWindows();
   toolbarPopup();
+  floatingBars();
   linetypeWindow();
   renderWindows();
   autosave();
@@ -654,7 +661,8 @@ void App::frame() {
   ai_->draw();
   helpWindow();
   historyWindow();
-  keysWindow();
+  optionsWindow();
+  dragBars();
 }
 
 void App::layersPanel() {

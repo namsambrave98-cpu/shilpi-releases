@@ -843,9 +843,8 @@ void DraftUi::draftingSettings() {
   ImGui::End();
 }
 
-void DraftUi::optionsWindow() {
-  if (!options_) return;
-  if (begin("Settings", &options_, {440, 380}, ui_)) {
+void DraftUi::settings() {
+  {
     ImGui::SeparatorText("Screen");
     float c[3] = {float(prefs_.background >> 16 & 255) / 255.f, float(prefs_.background >> 8 & 255) / 255.f, float(prefs_.background & 255) / 255.f};
     ImGui::SetNextItemWidth(200 * ui_);
@@ -878,7 +877,6 @@ void DraftUi::optionsWindow() {
     ImGui::SameLine();
     if (ImGui::Button("Units...")) units_ = true;
   }
-  ImGui::End();
 }
 
 void DraftUi::unitsWindow() {
@@ -1804,7 +1802,6 @@ void DraftUi::windows() {
   dimStyleWindow();
   textStyleWindow();
   linetypeWindow();
-  optionsWindow();
   unitsWindow();
   pointStyleWindow();
   helpWindow();

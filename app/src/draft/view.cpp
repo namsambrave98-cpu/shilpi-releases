@@ -724,7 +724,7 @@ void DraftUi::contextMenu() {
     item("Find text...", "FIND", "FIND");
     if (ImGui::MenuItem("Properties", "Ctrl+1", prefs_.properties)) prefs_.properties = !prefs_.properties;
     if (!d().shown().empty()) { if (d().port) { if (ImGui::MenuItem("Back to the sheet")) run("PSPACE"); } else item("Work through a viewport", "MSPACE"); }
-    if (ImGui::MenuItem("Settings...")) options_ = true;
+    if (ImGui::MenuItem("Settings...")) host_.options();
   }
   ImGui::EndPopup();
 }

@@ -1,6 +1,7 @@
 #include "ui.hpp"
 
 #include "icons.hpp"
+#include "../chord.hpp"
 
 #include <akriti/version.hpp>
 
@@ -219,7 +220,7 @@ void DraftUi::request(const UiRequest& r) {
   else if (w == "dimstyle") dimstyle_ = true;
   else if (w == "style") style_ = true;
   else if (w == "linetype") linetype_ = true;
-  else if (w == "options") options_ = true;
+  else if (w == "options") host_.options();
   else if (w == "units") units_ = true;
   else if (w == "ptype") ptype_ = true;
   else if (w == "table") table_ = true;
@@ -498,7 +499,7 @@ void DraftUi::quickBar(ImVec2 p, ImVec2 size) {
     ImGui::Separator();
     if (ImGui::MenuItem("Units...")) units_ = true;
     if (ImGui::MenuItem("Purge unused")) run("PURGE All");
-    if (ImGui::MenuItem("Settings...")) options_ = true;
+    if (ImGui::MenuItem("Settings...")) host_.options();
     if (ImGui::MenuItem("Commands", "F1")) help_ = true;
     ImGui::Separator();
     if (ImGui::MenuItem("Quit", "Ctrl+Q")) run("QUIT");
@@ -522,6 +523,8 @@ void DraftUi::quickBar(ImVec2 p, ImVec2 size) {
     if (ImGui::Button(names[i], {82 * ui_, 24 * ui_})) { if (i == 1) host_.toModel(); if (i == 2) host_.toBim(); }
     ImGui::PopStyleColor(2);
   }
+  ImGui::SetCursorScreenPos({x - 32 * ui_, p.y + 3 * ui_});
+  if (iconButton("gear", "OPTIONS", "", {24 * ui_, 24 * ui_}, false, "Options: settings, keys, short names", 0)) host_.options();
   std::string t = (d().dirty() ? d().name + " *" : d().name);
   ImVec2 ts = ImGui::CalcTextSize(t.c_str());
   dl->AddText({p.x + (size.x - ts.x) / 2, p.y + (size.y - ts.y) / 2}, kDim, t.c_str());
@@ -866,9 +869,26 @@ void DraftUi::submit(bool) {
   requests();
 }
 
+const std::vector<Shortcut>& DraftUi::usualKeys() {
+  static const std::vector<Shortcut> k = {
+      {"F1", "HELP", "Commands and keys"}, {"F2", "TEXTSCR", "Command history"}, {"F3", "OSNAP on or off", ""}, {"F7", "Grid on or off", ""}, {"F8", "Ortho on or off", ""},
+      {"F9", "Snap to spacing on or off", ""}, {"F10", "Polar tracking on or off", ""}, {"F11", "Object snap tracking on or off", ""}, {"F12", "Dynamic input on or off", ""},
+      {"Ctrl+N", "NEW", "New drawing"}, {"Ctrl+O", "OPEN", "Open"}, {"Ctrl+S", "QSAVE", "Save"}, {"Ctrl+Shift+S", "SAVEAS", "Save under another name"}, {"Ctrl+P", "PLOT", "Print"},
+      {"Ctrl+Q", "QUIT", "Close Akriti"}, {"Ctrl+Z", "U", "Undo"}, {"Ctrl+Y", "REDO", "Redo"}, {"Ctrl+A", "SELECTALL", "Pick everything"}, {"Ctrl+C", "COPYCLIP", "Copy"},
+      {"Ctrl+Shift+C", "COPYBASE", "Copy with a base point"}, {"Ctrl+X", "CUTCLIP", "Cut"}, {"Ctrl+V", "PASTECLIP", "Paste"}, {"Ctrl+Shift+V", "PASTEBLOCK", "Paste as a block"},
+      {"Ctrl+0", "CLEANSCREENON", "Clean screen"}, {"Ctrl+1", "PROPERTIES", "Properties"}, {"Ctrl+Tab", "Next drawing", ""}, {"Delete", "ERASE", "Erase what is picked"},
+  };
+  return k;
+}
+
 void DraftUi::keys() {
   ImGuiIO& io = ImGui::GetIO();
   const bool ctrl = io.KeyCtrl, shift = io.KeyShift;
+  for (auto& [chord, command] : keys_)                      // function keys work while a box has the letters
+    if (const Chord c = parseChord(chord); c.key >= ImGuiKey_F1 && c.key <= ImGuiKey_F12 && c.pressed()) {
+      if (!command.empty()) run(command);
+      return;
+    }
   auto hit = [](ImGuiKey k, bool rep = false) { return ImGui::IsKeyPressed(k, rep); };
   escapeTaken = false;
   if (hit(ImGuiKey_Escape)) {
@@ -891,6 +911,11 @@ void DraftUi::keys() {
   if (hit(ImGuiKey_F11)) flip(prefs_.otrack, "Otrack");
   if (hit(ImGuiKey_F12)) flip(prefs_.dyn, "Dynamic input");
   if (io.WantTextInput) return;
+  for (auto& [chord, command] : keys_)                      // the user's own come first
+    if (const Chord c = parseChord(chord); c.pressed()) {
+      if (!command.empty()) run(command);
+      return;
+    }
   const bool popup = ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
   if (ctrl && !io.KeyAlt) {
     if (hit(ImGuiKey_N)) run("NEW");

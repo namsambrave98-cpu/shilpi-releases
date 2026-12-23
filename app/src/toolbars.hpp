@@ -1,0 +1,69 @@
+#pragma once
+// The toolbars of the 3D and BIM screens: what is on them, which stand together as tabs, and where. A user
+// can move, float, hide, change and add them; that is kept in toolbars.json beside the other settings.
+// Nothing here draws (toolbars_ui.cpp does).
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace ak::app {
+
+// A button: `left` runs on a click and `right` on a right click. "|" leaves a gap.
+struct Tool {
+  std::string left, right;
+  std::string icon, tip;                     // the picture of another command; own words for the tip
+  std::vector<Tool> more;                    // its relatives, in a flyout
+  bool gap() const { return left == "|"; }
+  bool operator==(const Tool&) const = default;
+};
+struct Toolbar {
+  std::string name;
+  std::vector<Tool> tools;
+  bool own = false;                          // made or changed by the user
+};
+enum class Edge { Top, Left, Right, Bottom, Float };
+struct Spot { float x = 0, y = 0; bool operator==(const Spot&) const = default; };
+// Toolbars that share a place, one of them open.
+struct BarGroup {
+  std::vector<std::string> bars;
+  int open = 0;
+  Edge edge = Edge::Top;
+  Spot pos, size;                            // of a floating one, in the interface's own unit
+  const std::string& current() const { static const std::string none; return bars.empty() ? none : bars[std::size_t(open)]; }
+};
+
+struct BarLayout {
+  std::vector<Toolbar> bars;
+  std::vector<BarGroup> groups;
+  bool locked = false;                       // nothing can be dragged by accident
+  float button = 32;                         // size of a button
+
+  Toolbar* find(const std::string& name);    // by its start, any case
+  const Toolbar* find(const std::string& name) const { return const_cast<BarLayout*>(this)->find(name); }
+  std::pair<int, int> where(const std::string& name) const;   // group and place in it; -1 when hidden
+  bool shown(const std::string& name) const { return where(name).first >= 0; }
+
+  void open(const std::string& name);        // to the front; a hidden one comes back
+  void hide(const std::string& name);
+  void join(const std::string& name, int group, int place);   // as a tab of that group
+  void place(const std::vector<std::string>& names, Edge edge, Spot pos = {}, Spot size = {});   // as a group of its own
+  void dockGroup(int group, Edge edge);
+  void mergeGroup(int from, int into, int place);
+
+  Toolbar& add(const std::string& name);     // a new empty one; the name is made unique
+  bool rename(const std::string& name, const std::string& to);
+  void remove(const std::string& name);      // one of the user's own goes; a standard one is as it was
+  void insert(const std::string& bar, int at, Tool t);
+  Tool take(const std::string& bar, int at);
+
+  std::string text() const;                  // JSON
+  bool read(const std::string& text, const BarLayout& standard);   // false and unchanged when it makes no sense
+
+ private:
+  void tidy();
+};
+
+BarLayout standardBars(bool bim);
+std::string standardPlace(const std::string& name);   // "" when the bar is not one of Akriti's own
+
+}  // namespace ak::app

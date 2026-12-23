@@ -571,12 +571,13 @@ bool App::moreCommand(const std::string& line) {
   if (h == "gumballrelocate") return say("Hold Ctrl and drag the gumball to where you want it; GumballReset puts it back");
 
   // ---- windows
-  if (h == "options" || h == "optionspage" || h == "gumballsettings") return showOptions_ = true, optionsPage_ = h == "gumballsettings" ? 1 : optionsPage_, true;
-  if (h == "documentproperties" || h == "documentpropertiespage") return showOptions_ = true, optionsPage_ = 0, true;
+  if (h == "options" || h == "optionspage" || h == "gumballsettings") return optionsAt(h == "gumballsettings" ? "Gumball and dragging" : ""), true;
+  if (h == "documentproperties" || h == "documentpropertiespage") return optionsAt("Units"), true;
   if (h == "propertiespage") return windowCommand("Properties", false), true;
   if (h == "displayproperties") return rightBar_ = true, showSideTab_ = 2, true;
   if (h == "documenttext" || h == "notes") return (h == "notes" ? showNotes_ : showDocText_) = true, true;
   if (h == "macroeditor" || h == "macros") return showMacros_ = true, true;
+  if (h == "commandaliases" || h == "aliases") return optionsAt("Short names"), true;
   if (h == "popupmenu") return radialOpen_ = true, radialCenter_ = ImGui::GetIO().MousePos, true;
   if (h == "popuppopular") return popupPopular_ = true, true;
   if (h == "toolbar" || h == "showtoolbar") {
@@ -696,7 +697,7 @@ bool App::moreCommand(const std::string& line) {
       for (std::string l; std::getline(f, l);)
         if (const auto e = l.find('='); e != std::string::npos && e > 0) s[l.substr(0, e)] = l.substr(e + 1, l.find('\r') == std::string::npos ? std::string::npos : l.find('\r') - e - 1), ++n;
       if (!n) return say("There are no options in that file");
-      saveModelSettings(s), keyOverrides_.clear(), shortcuts_.clear(), loadPrefs(), applyTheme(lightTheme_);
+      saveModelSettings(s), keyOverrides_.clear(), aliases_.clear(), shortcuts_.clear(), loadPrefs(), applyTheme(lightTheme_);
       return say("Took over " + std::to_string(n) + " options");
     }
     if (h == "readcommandfile") {
@@ -760,102 +761,6 @@ void App::startTemplate() {
 void App::moreWindows() {
   const float k = ImGui::GetFontSize() / 13.0f;
   const ImVec2 mid = ImGui::GetMainViewport()->GetCenter();
-  if (showOptions_) {
-    ImGui::SetNextWindowPos(mid, ImGuiCond_Appearing, {0.5f, 0.5f});
-    ImGui::SetNextWindowSize({520 * k, 440 * k}, ImGuiCond_Appearing);
-    if (ImGui::Begin("Options", &showOptions_, ImGuiWindowFlags_NoCollapse)) {
-      static const char* pages[] = {"This document", "Drawing aids", "View", "Files"};
-      ImGui::BeginChild("pages", {130 * k, 0}, ImGuiChildFlags_Borders);
-      for (int i = 0; i < 4; ++i)
-        if (ImGui::Selectable(pages[i], optionsPage_ == i)) optionsPage_ = i;
-      ImGui::Separator();
-      if (ImGui::Selectable("Keys...")) showKeys_ = true;
-      if (ImGui::Selectable("Annotation styles...")) showStyles_ = true;
-      ImGui::EndChild();
-      ImGui::SameLine();
-      ImGui::BeginChild("page");
-      ImGui::PushItemWidth(150 * k);
-      bool changed = false;
-      auto number = [&](const char* label, double& value, double lo, double hi) {
-        double x = value;
-        if (ImGui::InputDouble(label, &x, 0, 0, "%.6g", ImGuiInputTextFlags_EnterReturnsTrue) || (ImGui::IsItemDeactivatedAfterEdit() && x != value)) {
-          if (x >= lo && x <= hi) value = x, changed = true;
-        }
-      };
-      if (optionsPage_ == 0) {
-        ImGui::SeparatorText("Units and tolerance");
-        const LengthUnit all[] = {LengthUnit::Millimetre, LengthUnit::Centimetre, LengthUnit::Metre, LengthUnit::Inch, LengthUnit::Foot};
-        if (ImGui::BeginCombo("Units", unitName(doc_.state().units))) {
-          for (auto u : all)
-            if (ImGui::Selectable(unitName(u), u == doc_.state().units)) doc_.setUnits(u);
-          ImGui::EndCombo();
-        }
-        auto state = [&](const char* label, const char* undo, double Document::State::*field, double lo, double hi) {
-          double x = doc_.state().*field;
-          const double was = x;
-          number(label, x, lo, hi);
-          if (x != was) doc_.editState(undo, [&](Document::State& s) { s.*field = x; });
-        };
-        state("Absolute tolerance (mm)", "Tolerance", &Document::State::absoluteTolerance, 1e-6, 10);
-        ImGui::SeparatorText("Lines and hatches");
-        state("Linetype scale", "Linetype scale", &Document::State::linetypeScale, 1e-6, 1e6);
-        state("Hatch scale", "Hatch scale", &Document::State::hatchScale, 1e-6, 1e6);
-        state("Default print width (mm)", "Print width", &Document::State::defaultPrintWidth, 0.01, 10);
-        changed = false;
-        ImGui::SeparatorText("About this file");
-        ImGui::TextWrapped("%s", doc_.summary().c_str());
-        if (ImGui::Button("Notes...")) showNotes_ = true;
-        ImGui::SameLine();
-        if (ImGui::Button("User text...")) showDocText_ = true;
-      } else if (optionsPage_ == 1) {
-        ImGui::SeparatorText("Snaps");
-        changed |= ImGui::Checkbox("Object snaps", &snaps_.osnap);
-        changed |= ImGui::Checkbox("Project snaps onto the construction plane", &snaps_.project);
-        changed |= ImGui::Checkbox("Snap to locked objects", &snapLocked_);
-        changed |= ImGui::Checkbox("Snap to points behind surfaces", &snapOccluded_);
-        number("Reach of snaps (pixels)", snaps_.radiusPx, 2, 100);
-        changed |= ImGui::Checkbox("Grid snap", &snaps_.grid);
-        number("Grid snap spacing (mm)", snaps_.gridStep, 1e-6, 1e6);
-        ImGui::SeparatorText("Ortho and tracking");
-        changed |= ImGui::Checkbox("Ortho", &snaps_.ortho);
-        number("Ortho angle (degrees)", snaps_.orthoAngle, 1, 180);
-        changed |= ImGui::Checkbox("Planar", &snaps_.planar);
-        ImGui::SeparatorText("Moving things");
-        number("Alt+arrows move by (mm)", nudgeStep_[0], 1e-6, 1e6);
-        number("With Ctrl", nudgeStep_[1], 1e-6, 1e6);
-        number("With Shift", nudgeStep_[2], 1e-6, 1e6);
-        changed |= ImGui::Checkbox("Gumball", &gumballOn_);
-        bool world = gumballAlign_ == GumballAlign::World;
-        if (ImGui::Checkbox("The gumball follows the world axes", &world)) gumballAlign_ = world ? GumballAlign::World : GumballAlign::CPlane, changed = true;
-      } else if (optionsPage_ == 2) {
-        if (ImGui::Checkbox("Light theme", &lightTheme_)) applyTheme(lightTheme_), changed = true;
-        changed |= ImGui::Checkbox("Crosshair across the view", &crosshair_);
-        changed |= ImGui::Checkbox("Show linetypes", &linetypeDisplay_);
-        changed |= ImGui::Checkbox("Status bar shows world coordinates", &worldCoords_);
-        changed |= ImGui::Checkbox("Object snap bar", &snapBar_);
-        changed |= ImGui::Checkbox("Viewport tabs", &viewTabs_);
-        number("Zoom Extents border", render::Camera::extentsBorder, 0.5, 5);
-        ImGui::TextDisabled("1.1 leaves a tenth free round the model");
-      } else {
-        number("Keep unsaved work every (minutes)", autosaveMinutes_, 0, 1000);
-        ImGui::TextWrapped("0 turns it off. If Akriti closes by accident, Autosave Recover opens the copy.");
-        if (ImGui::Button("New files start as this one")) moreCommand("SaveAsTemplate");
-        std::error_code ec;
-        if (const fs::path t = templateFolder() / "Default.akr"; fs::exists(t, ec)) {
-          ImGui::SameLine();
-          if (ImGui::Button("Start empty again")) fs::remove(t, ec);
-        }
-        ImGui::Separator();
-        if (ImGui::Button("Export options...")) moreCommand("OptionsExport");
-        ImGui::SameLine();
-        if (ImGui::Button("Import options...")) moreCommand("OptionsImport");
-      }
-      if (changed) savePrefs();
-      ImGui::PopItemWidth();
-      ImGui::EndChild();
-    }
-    ImGui::End();
-  }
   if (showNotes_) {
     ImGui::SetNextWindowPos(mid, ImGuiCond_Appearing, {0.5f, 0.5f});
     ImGui::SetNextWindowSize({420 * k, 320 * k}, ImGuiCond_Appearing);

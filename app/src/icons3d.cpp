@@ -554,6 +554,7 @@ const std::unordered_map<std::string, const char*>& icons() {
       {"EvaluatePt", "l 12 3 12 21 l 3 12 21 12 ! d 12 12 2.6"},
       {"History", "c 12 12 9 ! l 12 6 12 12 16 15"},
       {"MatchProperties", "=MATCHPROP"},
+      {"Options", "=OPTIONS"},
       {"ChangeLayer", "z 12 3 21 8 12 13 3 8 ! l 5 17 19 17 l 15 13.5 19 17 15 20.5"},
       {"SetUserText", "r 3 4 21 20 ! l 6 9 10 9 l 13 9 18 9 l 6 14 10 14 l 13 14 18 14"},
       {"Osnap", "r 6 6 18 18 ! d 12 12 2.4 l 12 1 12 6 l 12 18 12 23 l 1 12 6 12 l 18 12 23 12"},
@@ -567,11 +568,12 @@ const std::unordered_map<std::string, const char*>& icons() {
 bool hasIcon3d(const std::string& name) { return icons().count(name) != 0; }
 
 void drawIcon3d(ImDrawList* dl, const std::string& name, ImVec2 at, float size, ImU32 ink, ImU32 accent) {
+  const ImU32 wash = (accent & ~IM_COL32_A_MASK) | (ImU32(46) << IM_COL32_A_SHIFT);
   auto it = icons().find(name);
   if (it == icons().end()) it = icons().find(name.substr(0, name.find(' ')));
   if (it != icons().end()) {
-    if (it->second[0] == '=') return drawIcon(dl, it->second + 1, at, size, ink, accent);
-    return drawIconText(dl, it->second, at, size, ink, accent);
+    if (it->second[0] == '=') return drawIcon(dl, it->second + 1, at, size, ink, accent, wash);
+    return drawIconText(dl, it->second, at, size, ink, accent, wash);
   }
   // Initials: the capitals of the command's name.
   std::string s;

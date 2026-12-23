@@ -220,6 +220,10 @@ static int run(int argc, char** argv) {
 #else
   float uiScale = std::max(1.0f, xs);
 #endif
+  {
+    const auto kept = ak::app::loadModelSettings();
+    if (auto i = kept.find("ui.size"); i != kept.end()) uiScale *= std::clamp(float(std::atof(i->second.c_str())) / 100, 0.7f, 2.f);
+  }
   if (const char* env = std::getenv("AKRITI_UI_SCALE")) uiScale = float(std::atof(env));
 
   WGPUInstance instance = render::Gpu::createInstance();

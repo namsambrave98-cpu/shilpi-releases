@@ -207,11 +207,11 @@ const std::unordered_map<std::string, const char*>& table() {
 
 bool hasIcon(const char* n) { return table().count(n) > 0; }
 
-void drawIcon(ImDrawList* dl, const char* name, ImVec2 o, float size, ImU32 ink, ImU32 accent) {
-  if (auto it = table().find(name); it != table().end()) drawIconText(dl, it->second, o, size, ink, accent);
+void drawIcon(ImDrawList* dl, const char* name, ImVec2 o, float size, ImU32 ink, ImU32 accent, ImU32 wash) {
+  if (auto it = table().find(name); it != table().end()) drawIconText(dl, it->second, o, size, ink, accent, wash);
 }
 
-void drawIconText(ImDrawList* dl, const char* s, ImVec2 o, float size, ImU32 ink, ImU32 accent) {
+void drawIconText(ImDrawList* dl, const char* s, ImVec2 o, float size, ImU32 ink, ImU32 accent, ImU32 wash) {
   const float k = size / 24, th = size < 22 ? 1.3f : size / 24 * 1.5f;
   ImU32 col = ink;
   bool dash = false;
@@ -242,6 +242,13 @@ void drawIconText(ImDrawList* dl, const char* s, ImVec2 o, float size, ImU32 ink
     }
     std::vector<ImVec2> p;
     if (c == 'l' || c == 'z' || c == 'f') for (std::size_t i = 0; i + 1 < n.size(); i += 2) p.push_back(P(n[i], n[i + 1]));
+    // Closed shapes are tinted, so that a surface or a solid reads as one at a glance.
+    if (wash && !dash) {
+      if (c == 'z' && p.size() > 2) dl->AddConcavePolyFilled(p.data(), int(p.size()), wash);
+      else if (c == 'c' && n.size() > 2) dl->AddCircleFilled(P(n[0], n[1]), n[2] * k, wash);
+      else if (c == 'e' && n.size() > 3) dl->AddEllipseFilled(P(n[0], n[1]), {n[2] * k, n[3] * k}, wash);
+      else if (c == 'r' && n.size() > 3) dl->AddRectFilled(P(std::min(n[0], n[2]), std::min(n[1], n[3])), P(std::max(n[0], n[2]), std::max(n[1], n[3])), wash);
+    }
     if (c == 'l') path(p, false);
     else if (c == 'z') path(p, true);
     else if (c == 'f') dl->AddConcavePolyFilled(p.data(), int(p.size()), col);
