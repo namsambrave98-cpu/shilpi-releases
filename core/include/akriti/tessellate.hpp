@@ -38,6 +38,7 @@ struct TessellationOptions {
   double linearDeflection = -1.0;  // mm; negative = automatic from size
   double angularDeflectionDeg = 15.0;
   double relativeQuality = 0.002;  // automatic deflection as a share of the box diagonal
+  int isocurves = 0;               // lines along faces, added to the edge lines with segmentEdge 0
 };
 
 DisplayMesh together(const std::vector<DisplayMesh>& parts);  // as one; faces and edges are numbered on

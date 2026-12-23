@@ -158,6 +158,7 @@ struct Part {                              // one object, or a member of a block
   mapping::SurfaceUv own;                  // the surface's own coordinates, when something needs them
   std::vector<std::uint32_t> index;
   std::vector<int> clips;                  // the planes that cut it
+  bool casts = true, receives = true;      // shadows
 };
 
 struct Tri {
@@ -437,6 +438,7 @@ std::shared_ptr<const RayScene> gatherRays(const Document& doc, const RayGather&
   for (auto& [o, m] : all) {
     Part p;
     p.origin = V(m->origin - s.centre), p.meshOrigin = m->origin, p.mapping = o->mapping;
+    p.casts = o->castsShadows, p.receives = o->receivesShadows;
     p.frame = o->mapping ? o->mapping->frame : Plane::worldXY(), p.mirrored = o->mapping && o->mapping->mirrored;
     p.grain = p.frame, p.grainMirrored = p.mirrored;
     if (o->mapping) p.grain = mapping::grainFrame(*o->mapping, p.grainMirrored);
@@ -602,6 +604,7 @@ bool walk(const RayScene& s, const Ray3& r, Hit& h) {
         if (d <= 0 || d >= h.t) continue;
         if (!s.parts[t.part].clips.empty() && cutAway(s, s.parts[t.part], r.o + r.d * d)) continue;
         if (kAnyHit) {
+          if (!s.parts[t.part].casts) continue;
           const Mat& m = s.mats[t.mat];
           if (!m.glass && !m.tex[int(TexSlot::Opacity)].on && !(m.tex[0].on && m.tex[0].t.useAlpha)) return true;
         }
@@ -644,6 +647,7 @@ struct Surface {
   V base, glow;
   float metal = 0, rough = 0.5f, f0 = 0.04f, opacity = 1, ior = 1.5f, coat = 0, coatRough = 0.05f, sheen = 0;
   bool unlit = false, glass = false, solid = false;
+  bool takesShadows = true;
 };
 
 struct At {                                // for textures
@@ -805,6 +809,7 @@ Surface surfaceAt(const RayScene& s, const Ray3& r, const Hit& h) {
     ns = (n[0] * (1 - h.u - h.v) + n[1] * h.u + n[2] * h.v).unit();
     if (ns.dot(o.ng) < 0) o.ng = -o.ng;    // the corners know which side is out
     at.part = &s.parts[t.part];
+    o.takesShadows = at.part->receives;
     at.p = s.centre + wide(o.p);
     at.tri = t.corner, at.u = h.u, at.v = h.v;
     o.solid = at.part->closed;
@@ -971,7 +976,7 @@ struct Tracer {
       const V f = b.eval(to, pdf) * light * weight;
       if (f.top() <= 0) return;
       if (bare) *bare += f;
-      sum += f * mix(V(1), open(from, to, dist), shadow);
+      sum += f * mix(V(1), q.takesShadows ? open(from, to, dist) : V(1), shadow);
     };
     if (s.sunColour.top() > 0) {
       // The sun is a small disc, a little larger here so that shadows stay soft in few passes.

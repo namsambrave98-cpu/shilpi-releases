@@ -2,6 +2,7 @@
 // travel with an object; named construction planes; words for scripts (Pause, Enter, SetRedrawOff);
 // window layouts, pictures of the whole screen, and the smaller view commands.
 #include "app.hpp"
+#include "properties_panel.hpp"
 #include "file_dialog.hpp"
 
 #include <akriti/clipping.hpp>
@@ -831,49 +832,8 @@ void App::extraWindows() {
   const float k = uiPx();
   ViewPanel& v = views_[std::size_t(activeView_)];
   ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, {0.5f, 0.5f});
-  if (ImGui::Begin("Viewport properties", &showViewProps_, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_AlwaysAutoResize)) {
-    ImGui::PushItemWidth(230 * k);
-    ImGui::InputText("Title", &v.title);
-    const float dpi = ImGui::GetIO().DisplayFramebufferScale.x;
-    ImGui::TextDisabled("%d x %d pixels", int(v.size.x * dpi), int(v.size.y * dpi));
-    ImGui::SeparatorText("Projection");
-    const bool flat = v.cam.kind != render::ViewKind::Perspective || v.cam.parallel;
-    if (ImGui::RadioButton("Parallel", flat) && !flat) runShortcut("Parallel");
-    ImGui::SameLine();
-    if (ImGui::RadioButton("Perspective", !flat) && flat) runShortcut("Perspective");
-    if (!flat) {
-      double lens = 12.0 / std::tan(v.cam.fovYDeg * kPi / 360);
-      if (ImGui::InputDouble("Lens length (mm)", &lens, 0, 0, "%.4g") && lens > 1 && lens < 1000) v.cam.fovYDeg = 2 * std::atan(12.0 / lens) * 180 / kPi;
-    }
-    ImGui::SeparatorText("Camera");
-    auto point = [&](const char* label, const Vec3& p, const std::function<void(const Vec3&)>& set) {
-      double q[3] = {p.x, p.y, p.z};
-      if (ImGui::InputScalarN(label, ImGuiDataType_Double, q, 3, nullptr, nullptr, "%.4g", ImGuiInputTextFlags_None) && ImGui::IsItemDeactivatedAfterEdit()) set({q[0], q[1], q[2]});
-      else if (ImGui::IsItemDeactivatedAfterEdit()) set({q[0], q[1], q[2]});
-    };
-    const Vec3 eye = v.cam.eye(), target = v.cam.target;
-    auto look = [&](const Vec3& e, const Vec3& t) {
-      const Vec3 d = e - t;
-      if (d.length() < 1e-6 || v.locked) return;
-      saveView(v);
-      v.cam.target = t;
-      if (v.cam.kind != render::ViewKind::Perspective) return;
-      v.cam.distance = d.length();
-      v.cam.yawDeg = std::atan2(d.y, d.x) * 180 / kPi;
-      v.cam.pitchDeg = std::clamp(std::asin(std::clamp(d.z / d.length(), -1.0, 1.0)) * 180 / kPi, -89.5, 89.5);
-    };
-    if (v.cam.kind == render::ViewKind::Perspective) point("Location", eye, [&](const Vec3& p) { look(p, target); });
-    point("Target", target, [&](const Vec3& p) { look(eye, p); });
-    double tilt = v.cam.rollDeg;
-    if (ImGui::InputDouble("Tilt (degrees)", &tilt, 0, 0, "%.4g")) v.cam.rollDeg = std::remainder(tilt, 360.0);
-    ImGui::SeparatorText("View");
-    ImGui::Checkbox("Locked", &v.locked);
-    ImGui::SameLine();
-    ImGui::Checkbox("Grid", &v.opt.grid);
-    ImGui::SameLine();
-    ImGui::Checkbox("Axes", &v.opt.axes);
-    ImGui::PopItemWidth();
-  }
+  ImGui::SetNextWindowSize({360 * k, 0}, ImGuiCond_Appearing);
+  if (ImGui::Begin("Viewport properties", &showViewProps_, ImGuiWindowFlags_NoCollapse)) propsUi_->viewRows(v);
   ImGui::End();
 }
 

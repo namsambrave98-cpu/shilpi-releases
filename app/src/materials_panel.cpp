@@ -1,6 +1,7 @@
 #include "materials_panel.hpp"
 
 #include "file_dialog.hpp"
+#include "prop_rows.hpp"
 
 #include <akriti/commands.hpp>
 #include <akriti/geometry.hpp>
@@ -13,8 +14,12 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <set>
 
 namespace ak::app {
+
+using props::anglesOf;
+using props::axesOf;
 
 namespace {
 
@@ -689,106 +694,332 @@ void MaterialsPanel::dropOnView(const std::function<render::PickHit()>& pick) {
   host_.print("Material " + documentMaterial(doc_, id)->name + (ids[0] == hit.id ? " on " + std::to_string(ids.size()) + " object(s)" : " on one face"));
 }
 
-// ---- Properties ----------------------------------------------------------------------------------------
+// ---- Properties: the Material and Texture mapping pages ------------------------------------------------
 
-void MaterialsPanel::objectProperties() {
-  std::vector<ObjectId> ids;
-  for (auto id : doc_.selection())
-    if (auto o = doc_.get(id); o && o->mapping) ids.push_back(id);  // things with faces
-  if (ids.empty()) return;
-  ImGui::SeparatorText("Material");
-  auto first = doc_.get(ids[0]);
-  auto shown = materialOf(doc_, *first);
-  bool same = true;
-  for (auto id : ids) same = same && doc_.get(id)->material == first->material;
-  std::string id = first->material;
-  const Layer* l = doc_.layer(first->layer);
-  auto lm = l ? documentMaterial(doc_, l->material) : nullptr;
-  std::string none = lm ? "By layer: " + lm->name : "(display colour)";
-  if (!same) none = "(several)", id.clear();
-  ImGui::SetNextItemWidth(-60 * px());
-  if (materialCombo("##material", doc_, id, none.c_str())) {
-    assignMaterial(doc_, ids, id);
-    host_.showRendered();
+namespace {
+// Objects of the selection that have faces, which is what materials and mappings are for.
+std::vector<ObjectId> withFaces(const Document& doc, const std::vector<ObjectId>& ids) {
+  std::vector<ObjectId> out;
+  for (auto id : ids)
+    if (auto o = doc.get(id); o && o->mapping) out.push_back(id);
+  return out;
+}
+}  // namespace
+
+// A drag on a slider or a colour is one step for Undo; it ends in newFrame.
+void MaterialsPanel::change(const char* what, const std::function<void()>& f) {
+  guard([&] {
+    if (!editing_ && ImGui::IsAnyItemActive() && !doc_.inTransaction()) doc_.begin(what), editing_ = true;
+    f();
+  });
+}
+
+void MaterialsPanel::materialPage(const std::vector<ObjectId>& picked, const std::vector<ObjectId>& faces) {
+  const auto ids = withFaces(doc_, picked);
+  if (ids.empty() && faces.empty()) {
+    ImGui::TextWrapped("Nothing here takes a material. Pick a surface, a solid or a mesh.");
+    return;
   }
-  if (same && shown) {
-    ImGui::SameLine();
-    if (ImGui::Button("Edit")) {
+  if (!faces.empty() && props::section("Picked faces")) {
+    if (props::begin("faces")) {
+      props::say("Faces", std::to_string(faces.size()).c_str());
+      // The material they all have of their own, if it is one and the same.
+      std::string id;
+      bool one = true, any = false;
+      for (auto r : faces) {
+        std::string mine;
+        if (auto o = doc_.get(refObject(r)); o && refFace(r) >= 1 && std::size_t(refFace(r)) <= o->names.faces.size())
+          if (auto it = o->faceMaterials.find(o->names.faces[std::size_t(refFace(r) - 1)]); it != o->faceMaterials.end()) mine = it->second;
+        one = one && (!any || mine == id);
+        id = mine, any = true;
+      }
+      if (!one) id.clear();
+      props::row("Material");
+      if (materialCombo("##facemat", doc_, id, one ? "As the object" : "Varies")) {
+        guard([&] { assignMaterial(doc_, faces, id); });
+        host_.showRendered();
+      }
+      props::row("");
+      if (ImGui::Button("Same as the rest")) guard([&] { assignMaterial(doc_, faces, ""); });
+      props::end();
+    }
+  }
+  if (ids.empty()) return;
+  const auto first = doc_.get(ids[0]);
+  bool same = true, sameLayer = true, own = false, byLayer = false;
+  for (auto i : ids) {
+    const auto o = doc_.get(i);
+    same = same && o->material == first->material;
+    sameLayer = sameLayer && o->layer == first->layer;
+    (o->material.empty() ? byLayer : own) = true;
+  }
+  const Layer* l = doc_.layer(first->layer);
+  const auto layers = l ? documentMaterial(doc_, l->material) : nullptr;
+  MaterialPtr shown = same && (!first->material.empty() || sameLayer) ? materialOf(doc_, *first) : nullptr;
+  if (props::section("Material") && props::begin("material")) {
+    props::row("Taken from");
+    const char* from = own && byLayer ? "Varies" : own ? "The object" : "Its layer";
+    if (ImGui::BeginCombo("##from", from)) {
+      if (ImGui::Selectable("Its layer", byLayer && !own)) guard([&] { assignMaterial(doc_, ids, ""); });
+      if (ImGui::Selectable("The object", own && !byLayer)) guard([&] {
+          // Each keeps what it shows now, as its own.
+          Transaction t(doc_, "Material by object");
+          for (auto i : ids) {
+            const auto o = doc_.get(i);
+            if (!o->material.empty()) continue;
+            const auto m = materialOf(doc_, *o);
+            assignMaterial(doc_, {i}, m && documentMaterial(doc_, m->id) ? m->id : ensureMaterial(doc_, m ? m->name : "White plaster"));
+          }
+        });
+      ImGui::EndCombo();
+    }
+    props::row("Material");
+    std::string id = same ? first->material : std::string();
+    std::string none = layers ? "By layer: " + layers->name : "(display colour)";
+    if (!same) none = "Varies";
+    if (materialCombo("##material", doc_, id, none.c_str())) {
+      guard([&] { assignMaterial(doc_, ids, id); });
+      host_.showRendered();
+    }
+    props::row("");
+    ImGui::BeginDisabled(!shown);
+    if (ImGui::Button("Edit...")) {
       current_ = documentMaterial(doc_, shown->id) ? shown->id : ensureMaterial(doc_, shown->name);
       host_.openPanel();
     }
-  }
-  if (!first->faceMaterials.empty() && ids.size() == 1) {
-    ImGui::Text("%zu face(s) have their own material", first->faceMaterials.size());
+    hint("Every setting and picture of it, in the Materials panel");
+    ImGui::EndDisabled();
     ImGui::SameLine();
-    if (ImGui::SmallButton("Remove##faces")) host_.run("RemoveFaceMaterials");
+    if (ImGui::Button("New...")) guard([&] {
+        Transaction t(doc_, "New material");
+        const std::string fresh = addMaterial(doc_, newMaterial("Custom"));
+        assignMaterial(doc_, ids, fresh);
+        current_ = fresh;
+        host_.showRendered();
+      });
+    props::end();
   }
-  mappingSection(ids[0]);
+  // What it looks like, and the values changed most, right here.
+  if (shown && documentMaterial(doc_, shown->id)) {
+    if (props::section("Preview")) preview(*shown);
+    if (props::section("Look")) {
+      const int uses = materialUses(doc_, shown->id);
+      if (uses > int(ids.size())) ImGui::TextDisabled("Changes all %d objects that use it", uses);
+      if (props::begin("look")) {
+        RenderMaterial m = *shown;
+        bool ch = false;
+        props::row("Name");
+        static std::string name;
+        static std::string of;
+        static bool typing = false;
+        if (!typing || of != m.id) name = m.name, of = m.id;
+        ImGui::InputText("##mname", &name);
+        typing = ImGui::IsItemActive();
+        if (ImGui::IsItemDeactivatedAfterEdit() && of == m.id && name != m.name && !name.empty()) m.name = freeMaterialName(doc_, name), ch = true;
+        props::row("Colour");
+        ch |= colorEdit("##base", m.base);
+        float gloss = 1 - m.roughness;
+        props::row("Gloss");
+        if (percent("##gloss", gloss)) m.roughness = 1 - gloss, ch = true;
+        props::row("Metallic");
+        ch |= percent("##metal", m.metallic);
+        props::row("Reflectivity");
+        ch |= percent("##refl", m.reflectivity);
+        props::row("Transparency");
+        ch |= percent("##clear", m.opacity, true);
+        if (m.opacity < 0.99f) {
+          props::row("Bends light (IOR)");
+          ch |= ImGui::SliderFloat("##ior", &m.ior, 1.f, 2.5f, "%.2f");
+        }
+        props::row("Lacquer");
+        ch |= percent("##coat", m.clearcoat);
+        props::end();
+        if (ch) change("Edit material", [&] {
+            doc_.editMaterials("Edit material", [&](Document::State& st) {
+              for (auto& x : st.materials)
+                if (x->id == m.id) x = std::make_shared<const RenderMaterial>(m);
+            });
+          });
+      }
+    }
+  }
+  if (ids.size() == 1 && !doc_.get(ids[0])->faceMaterials.empty() && props::section("Faces with their own")) {
+    const auto o = doc_.get(ids[0]);
+    if (props::begin("own")) {
+      for (auto& [face, mid] : o->faceMaterials) {
+        ImGui::PushID(face.c_str());
+        const auto at = std::find(o->names.faces.begin(), o->names.faces.end(), face);
+        const std::string label = at == o->names.faces.end() ? face : "Face " + std::to_string(at - o->names.faces.begin() + 1);
+        props::row(label.c_str());
+        std::string now = mid;
+        ImGui::SetNextItemWidth(-28 * px());
+        if (materialCombo("##m", doc_, now, "(as the object)") && at != o->names.faces.end())
+          guard([&] { assignMaterial(doc_, {faceRef(ids[0], int(at - o->names.faces.begin()) + 1)}, now); });
+        ImGui::PopID();
+      }
+      props::end();
+    }
+    if (ImGui::Button("Remove them all")) host_.run("RemoveFaceMaterials");
+  }
+  ImGui::Spacing();
+  ImGui::TextDisabled("Ctrl+Shift+click picks a single face.");
 }
 
-void MaterialsPanel::mappingSection(ObjectId id) {
-  auto o = doc_.get(id);
-  if (!ImGui::CollapsingHeader("Texture mapping")) return;
-  ImGui::PushItemWidth(-90 * px());
-  if (ImGui::Button("Turn the grain")) host_.run("GrainDirection Turn");
-  hint("Turns wood grain and brushed metal a quarter round on the selected parts");
-  ImGui::SameLine();
-  if (ImGui::Button("Along length")) host_.run("GrainDirection Length");
-  ImGui::SetNextItemWidth(100 * px());
-  if (ImGui::InputInt("Channel", &channel_)) channel_ = std::clamp(channel_, 1, 99999);
-  std::string n = std::to_string(channel_);
-  const TextureMapping* m = o->mapping->channel(channel_);
-  ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - 70 * px());
-  if (ImGui::BeginCombo("Mapping", m ? mappingTypeName(m->type) : "(surface)")) {
-    if (ImGui::Selectable("Planar")) host_.run("ApplyPlanarMapping Object UV " + n);
-    if (ImGui::Selectable("Box")) host_.run("ApplyBoxMapping Object Yes " + n);
-    if (ImGui::Selectable("Cylindrical")) host_.run("ApplyCylindricalMapping Object Yes " + n);
-    if (ImGui::Selectable("Spherical")) host_.run("ApplySphericalMapping Object " + n);
-    if (ImGui::Selectable("Surface")) host_.run("ApplySurfaceMapping " + n);
-    if (ImGui::Selectable("Unwrapped")) host_.run("Unwrap enter AsRigidAsPossible " + n);
-    if (ImGui::Selectable("From another surface...")) host_.run("ApplyCustomMapping");
-    if (ImGui::Selectable("Same as another object...")) host_.run("MatchMapping");
-    if (m && ImGui::Selectable("Take this channel off")) host_.run("RemoveMappingChannel " + n);
-    ImGui::EndCombo();
+void MaterialsPanel::mappingPage(const std::vector<ObjectId>& picked) {
+  const auto ids = withFaces(doc_, picked);
+  if (ids.empty()) {
+    ImGui::TextWrapped("Nothing here takes a texture mapping. Pick a surface, a solid or a mesh.");
+    return;
   }
-  o = doc_.get(id);
-  m = o && o->mapping ? o->mapping->channel(channel_) : nullptr;
-  if (m) {
-    TextureMapping k = *m;
-    bool ch = false;
-    auto three = [&](const char* label, Vec3& v, float speed, const char* fmt) {
-      double d[3] = {v.x, v.y, v.z};
-      if (!ImGui::DragScalarN(label, ImGuiDataType_Double, d, 3, speed, nullptr, nullptr, fmt)) return false;
-      v = {d[0], d[1], d[2]};
-      return true;
-    };
-    const bool shape = k.type == MappingType::Planar || k.type == MappingType::Box || k.type == MappingType::Cylindrical || k.type == MappingType::Spherical;
-    if (shape) {
-      Vec3 z = k.size;
-      if (three("Size", z, 1, "%.4g")) {
-        auto keep = [](double now, double want) { return std::copysign(std::max(std::abs(want), 0.001), now); };
-        k.size = {keep(k.size.x, z.x), keep(k.size.y, z.y), keep(k.size.z, z.z)};
-        ch = true;
+  const auto first = doc_.get(ids[0]);
+  // The channels any of them has.
+  std::set<int> numbers{channel_};
+  for (auto i : ids)
+    for (auto& c : doc_.get(i)->mapping->channels) numbers.insert(c.channel);
+
+  if (props::section("Channels")) {
+    if (ImGui::BeginTable("channels", 2, ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp)) {
+      ImGui::TableSetupColumn("Channel", ImGuiTableColumnFlags_WidthStretch, 0.3f);
+      ImGui::TableSetupColumn("Mapping", ImGuiTableColumnFlags_WidthStretch, 0.7f);
+      ImGui::TableHeadersRow();
+      for (int n : numbers) {
+        ImGui::TableNextRow();
+        ImGui::TableNextColumn();
+        if (ImGui::Selectable(std::to_string(n).c_str(), n == channel_, ImGuiSelectableFlags_SpanAllColumns)) channel_ = n;
+        ImGui::TableNextColumn();
+        const TextureMapping* m = first->mapping->channel(n);
+        bool same = true;
+        for (auto i : ids) {
+          const auto* k = doc_.get(i)->mapping->channel(n);
+          same = same && (k ? k->type : MappingType{}) == (m ? m->type : MappingType{});
+        }
+        ImGui::TextUnformatted(!same ? "Varies" : m ? mappingTypeName(m->type) : "(the surface's own)");
       }
-      ch |= three("Centre", k.frame.origin, 1, "%.5g");
+      ImGui::EndTable();
     }
-    ch |= three("Repeat", k.repeat, 0.02f, "%.4g");
-    ch |= three("Offset", k.offset, 0.005f, "%.4g");
-    ch |= three("Rotation", k.rotation, 0.5f, "%.4g");
-    if (k.type == MappingType::Box || k.type == MappingType::Cylindrical) ch |= ImGui::Checkbox("Capped", &k.capped);
-    if (k.type == MappingType::Planar) ch |= ImGui::Checkbox("Keep depth (UVW)", &k.uvw);
-    if (ch) {
-      if (!editing_ && ImGui::IsAnyItemActive()) doc_.begin("Edit mapping"), editing_ = true;
-      mapping::setChannel(doc_, id, k);
+    const std::string n = std::to_string(channel_);
+    if (ImGui::Button("Add or change")) ImGui::OpenPopup("mapping kinds");
+    ImGui::SameLine();
+    bool any = false;
+    for (auto i : ids) any = any || doc_.get(i)->mapping->channel(channel_);
+    ImGui::BeginDisabled(!any);
+    if (ImGui::Button("Remove")) host_.run("RemoveMappingChannel " + n);
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    int next = *numbers.rbegin() + 1;
+    const bool more = ImGui::Button("+ Channel");
+    hint("Another mapping beside these, for a texture that asks for it");
+    if (more) channel_ = std::min(next, 99999), ImGui::OpenPopup("mapping kinds");
+    if (ImGui::BeginPopup("mapping kinds")) {
+      auto run = [&](const std::string& c) { host_.run(c); };
+      if (ImGui::Selectable("Planar")) run("ApplyPlanarMapping Object UV " + n);
+      if (ImGui::Selectable("Box")) run("ApplyBoxMapping Object Yes " + n);
+      if (ImGui::Selectable("Cylindrical")) run("ApplyCylindricalMapping Object Yes " + n);
+      if (ImGui::Selectable("Spherical")) run("ApplySphericalMapping Object " + n);
+      if (ImGui::Selectable("Surface")) run("ApplySurfaceMapping " + n);
+      if (ImGui::Selectable("Unwrapped")) run("Unwrap enter AsRigidAsPossible " + n);
+      if (ImGui::Selectable("From another surface...")) run("ApplyCustomMapping");
+      if (ImGui::Selectable("Same as another object...")) run("MatchMapping");
+      ImGui::EndPopup();
     }
-    if (shape && ImGui::Button("Handles")) host_.run("MappingWidget");
-    if (k.type == MappingType::Unwrap && ImGui::Button("UV editor")) host_.run("UVEditor");
   }
-  auto mat = materialOf(doc_, *doc_.get(id));
+
+  // The settings of this channel. What differs between the objects says so; a change goes to all of them.
+  std::vector<std::pair<ObjectId, TextureMapping>> have;
+  for (auto i : ids)
+    if (const auto* m = doc_.get(i)->mapping->channel(channel_)) have.push_back({i, *m});
+  if (!have.empty()) {
+    const TextureMapping k = have[0].second;
+    auto apply = [&](const std::function<void(TextureMapping&)>& f) {
+      change("Edit mapping", [&] {
+        Transaction t(doc_, "Edit mapping");
+        for (auto& [i, m] : have) {
+          TextureMapping n = *doc_.get(i)->mapping->channel(channel_);
+          f(n);
+          mapping::setChannel(doc_, i, n);
+        }
+      });
+    };
+    // Three boxes, one for each of x, y and z; only the one changed is given to the others.
+    auto three = [&](const char* label, const std::function<Vec3(const TextureMapping&)>& get, const std::function<void(TextureMapping&, int, double)>& set,
+                     float speed, const char* fmt) {
+      props::row(label);
+      ImGui::PushID(label);
+      const Vec3 v = get(k);
+      const float w = (ImGui::GetContentRegionAvail().x - 2 * ImGui::GetStyle().ItemInnerSpacing.x) / 3;
+      for (int a = 0; a < 3; ++a) {
+        auto part = [a](const Vec3& p) { return a == 0 ? p.x : a == 1 ? p.y : p.z; };
+        bool same = true;
+        for (auto& h : have) same = same && std::abs(part(get(h.second)) - part(v)) < 1e-9;
+        double d = part(v);
+        if (a) ImGui::SameLine(0, ImGui::GetStyle().ItemInnerSpacing.x);
+        ImGui::SetNextItemWidth(w);
+        ImGui::PushID(a);
+        if (ImGui::DragScalar("##v", ImGuiDataType_Double, &d, speed, nullptr, nullptr, same ? fmt : "varies"))
+          apply([&](TextureMapping& m) { set(m, a, d); });
+        ImGui::PopID();
+      }
+      ImGui::PopID();
+    };
+    auto member = [](Vec3& p, int a) -> double& { return a == 0 ? p.x : a == 1 ? p.y : p.z; };
+    const bool shape = k.type == MappingType::Planar || k.type == MappingType::Box || k.type == MappingType::Cylindrical || k.type == MappingType::Spherical;
+    if (shape && props::section("Mapping shape") && props::begin("shape")) {
+      three("Size X Y Z", [](const TextureMapping& m) { return m.size; },
+            [&](TextureMapping& m, int a, double d) { member(m.size, a) = std::copysign(std::max(std::abs(d), 0.001), member(m.size, a)); }, 1, "%.5g");
+      three("Centre X Y Z", [](const TextureMapping& m) { return m.frame.origin; },
+            [&](TextureMapping& m, int a, double d) { member(m.frame.origin, a) = d; }, 1, "%.5g");
+      three("Turned X Y Z", [](const TextureMapping& m) { return anglesOf(m.frame.xAxis, m.frame.yAxis); },
+            [&](TextureMapping& m, int a, double d) {
+              Vec3 e = anglesOf(m.frame.xAxis, m.frame.yAxis);
+              member(e, a) = d;
+              axesOf(e, m.frame.xAxis, m.frame.yAxis);
+            }, 0.5f, "%.5g\xC2\xB0");
+      if (k.type == MappingType::Box || k.type == MappingType::Cylindrical) {
+        props::row("Capped");
+        bool on = k.capped;
+        if (ImGui::Checkbox("##capped", &on)) apply([&](TextureMapping& m) { m.capped = on; });
+      }
+      if (k.type == MappingType::Box) {
+        props::row("Sides");
+        if (ImGui::BeginCombo("##sides", k.divided ? "Own part each" : "Same on each")) {
+          if (ImGui::Selectable("The whole picture on each side", !k.divided)) apply([](TextureMapping& m) { m.divided = false; });
+          if (ImGui::Selectable("Each side its own part of it", k.divided)) apply([](TextureMapping& m) { m.divided = true; });
+          ImGui::EndCombo();
+        }
+      }
+      props::row("Projection");
+      if (ImGui::BeginCombo("##ray", k.ray ? "Along the surface" : "Closest point")) {
+        if (ImGui::Selectable("To the closest point", !k.ray)) apply([](TextureMapping& m) { m.ray = false; });
+        if (ImGui::Selectable("Along the surface", k.ray)) apply([](TextureMapping& m) { m.ray = true; });
+        ImGui::EndCombo();
+      }
+      if (k.type == MappingType::Planar) {
+        props::row("Keep depth (UVW)");
+        bool on = k.uvw;
+        if (ImGui::Checkbox("##uvw", &on)) apply([&](TextureMapping& m) { m.uvw = on; });
+      }
+      props::end();
+    }
+    if (props::section("Picture placement") && props::begin("uvw")) {
+      three("Repeat U V W", [](const TextureMapping& m) { return m.repeat; }, [&](TextureMapping& m, int a, double d) { member(m.repeat, a) = d; }, 0.02f, "%.4g");
+      three("Offset U V W", [](const TextureMapping& m) { return m.offset; }, [&](TextureMapping& m, int a, double d) { member(m.offset, a) = d; }, 0.005f, "%.4g");
+      three("Rotation U V W", [](const TextureMapping& m) { return m.rotation; }, [&](TextureMapping& m, int a, double d) { member(m.rotation, a) = d; }, 0.5f, "%.4g\xC2\xB0");
+      props::end();
+    }
+    if (ids.size() == 1 && shape && ImGui::Button("Show handles")) host_.run("MappingWidget " + std::to_string(channel_));
+    if (ids.size() == 1 && k.type == MappingType::Unwrap && ImGui::Button("UV editor")) host_.run("UVEditor");
+  }
+  if (props::section("Grain")) {
+    if (ImGui::Button("Turn a quarter")) host_.run("GrainDirection Turn");
+    hint("Turns wood grain and brushed metal a quarter round on the selected parts");
+    ImGui::SameLine();
+    if (ImGui::Button("Along the length")) host_.run("GrainDirection Length");
+  }
+  const auto mat = materialOf(doc_, *doc_.get(ids[0]));
   bool uses = false;
   if (mat)
     for (auto& t : mat->tex) uses = uses || (t.active() && t.projection != TexProjection::Flat && t.channel == channel_);
-  if (m && !uses) {
+  if (!have.empty() && !uses) {
     ImGui::TextWrapped("The material does not use this channel.");
     if (mat && documentMaterial(doc_, mat->id) && ImGui::Button("Lay its textures by this channel")) {
       doc_.editMaterials("Use mapping channel", [&](Document::State& st) {
@@ -805,7 +1036,6 @@ void MaterialsPanel::mappingSection(ObjectId id) {
       });
     }
   }
-  ImGui::PopItemWidth();
 }
 
 bool MaterialsPanel::command(const std::string& line) {

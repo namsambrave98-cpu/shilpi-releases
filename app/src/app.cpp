@@ -14,6 +14,7 @@
 #include "file_dialog.hpp"
 #include "layers_panel.hpp"
 #include "materials_panel.hpp"
+#include "properties_panel.hpp"
 #include "render_tools.hpp"
 #include "layout_view.hpp"
 
@@ -106,6 +107,7 @@ App::App(render::Gpu& gpu, GLFWwindow* window)
                                                                                             [this] { views_[activeView_].opt.rendered = true, views_[activeView_].opt.shaded = true; },
                                                                                             [this] { showSideTab_ = kMaterialsTab, rightBar_ = true; }});
   layoutsUi_ = std::make_unique<LayoutsUi>(*this);
+  propsUi_ = std::make_unique<PropertiesUi>(*this);
   at("drafting screen");
   draft_ = std::make_unique<DraftUi>(gpu_, DraftUi::Host{[this] { setPersona(Persona::Model); }, [this] { setPersona(Persona::Bim); }, [this] { requestQuit(); }, [this] { quit_ = true; },
                                                          [this](const std::string& p) { setPersona(Persona::Model); openFile(p); }, [this] { optionsAt("Drafting Screen"); }});
@@ -659,6 +661,7 @@ void App::frame() {
   layersUi_->windows();
   materialsUi_->windows();
   layoutsUi_->windows();
+  propsUi_->windows();
   savePrompt();
   if (showAbout_) aboutWindow();
   ai_->draw();
@@ -673,166 +676,7 @@ void App::layersPanel() {
   else layersUi_->draw();
 }
 
-void App::propertiesPanel() {
-  const auto& sel = doc_.selection();
-  if (sel.empty()) {
-    ImGui::TextWrapped("%s", doc_.summary().c_str());
-    ImGui::Spacing();
-    ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
-    ImGui::TextWrapped("Select an object to see and edit its properties.");
-    ImGui::PopStyleColor();
-    ImGui::Spacing();
-    ImGui::Text("Units: %s", unitName(doc_.state().units));
-    ImGui::Text("Tolerance: %.4f mm", doc_.state().absoluteTolerance);
-    return;
-  }
-  if (sel.size() > 1) {
-    ImGui::Text("%zu objects selected", sel.size());
-    // A volume of many faces takes time, so a big selection is measured only when asked.
-    static std::pair<std::uint64_t, int> looked{0, 0};
-    if (looked.first != doc_.changeCounter()) {
-      looked = {doc_.changeCounter(), 0};
-      for (auto id : sel)
-        if (auto o = doc_.get(id); o && o->kind() == GeomKind::Solid) looked.second += measure::known(*o) ? 1 : 1 + measure::faces(*o);
-    }
-    if (looked.second > 300) {
-      if (ImGui::Button("Work out the total volume")) measureAll(), looked.first = 0;
-    } else if (looked.second) {
-      double vol = 0;
-      for (auto id : sel)
-        if (auto o = doc_.get(id); o && o->kind() == GeomKind::Solid) vol += measure::volume(*o);
-      if (vol > 0) ImGui::Text("Total volume: %.1f cm³", vol / 1000);
-    }
-    // The outermost group shared by every selected object, if there is one.
-    std::string shared;
-    bool same = true;
-    for (auto id : sel) {
-      auto o = doc_.get(id);
-      std::string g = o && !o->groups.empty() ? o->groups.back() : "";
-      if (id == *sel.begin()) shared = g;
-      else if (g != shared) same = false;
-    }
-    if (same && !shared.empty()) ImGui::Text("Group: %s", shared.c_str());
-    annotationProperties();
-    if (std::all_of(sel.begin(), sel.end(), [&](ObjectId id) { auto o = doc_.get(id); return o && o->light; })) lightProperties({sel.begin(), sel.end()});
-    else materialsUi_->objectProperties();
-    layersUi_->objectProperties();
-    return;
-  }
-  ObjectId id = *sel.begin();
-  auto o = doc_.get(id);
-  if (!o) return;
-  const bool special = o->detail || o->block || o->annotation || hatching::isHatch(*o) || clip::isClippingPlane(*o);
-  ImGui::Text("#%llu  %s", (unsigned long long)id, o->detail ? "detail" : clip::isClippingPlane(*o) ? "clipping plane" : o->annotation ? annotation::kindName(o->annotation->kind).c_str() : hatching::isHatch(*o) ? "hatch" : o->subd ? "SubD" : geomKindName(o->kind()));
-  if (!special) ImGui::TextWrapped("%s", o->subd ? subd::describe(o->subd->cage).c_str() : measure::describe(*o).c_str());
-  if (!o->groups.empty()) {
-    std::string g;
-    for (auto it = o->groups.rbegin(); it != o->groups.rend(); ++it) g += (g.empty() ? "" : " > ") + *it;
-    ImGui::TextWrapped("Group: %s", g.c_str());
-  }
-  annotationProperties();
-  if (o->block) blockProperties(*o);
-  o = doc_.get(id);
-  if (!o) return;
-  std::string name = o->name;
-  if (ImGui::InputText("Name", &name, ImGuiInputTextFlags_EnterReturnsTrue)) {
-    Object m = *o;
-    m.name = name;
-    doc_.replace(id, m);
-  }
-  // Layer
-  const Layer* l = doc_.layer(o->layer);
-  if (ImGui::BeginCombo("Layer", l ? doc_.layerPath(l->id).c_str() : "?")) {
-    for (auto& ly : doc_.state().layers)
-      if (ImGui::Selectable((doc_.layerPath(ly.id) + "##" + std::to_string(ly.id)).c_str(), ly.id == o->layer)) {
-        Object m = *o;
-        m.layer = ly.id;
-        doc_.replace(id, m);
-      }
-    ImGui::EndCombo();
-  }
-  bool byLayer = !o->color.has_value();
-  if (ImGui::Checkbox("Colour by layer", &byLayer)) {
-    Object m = *o;
-    if (byLayer) m.color.reset();
-    else m.color = doc_.displayColor(*o);
-    doc_.replace(id, m);
-  }
-  if (o->color) {
-    float c[3] = {o->color->r / 255.f, o->color->g / 255.f, o->color->b / 255.f};
-    if (ImGui::ColorEdit3("Colour", c)) {
-      Object m = *o;
-      m.color = Color{std::uint8_t(c[0] * 255), std::uint8_t(c[1] * 255), std::uint8_t(c[2] * 255), 255};
-      doc_.replace(id, m);
-    }
-  }
-  if (o->light) {
-    ImGui::SeparatorText("Light");
-    lightProperties({id});
-  } else {
-    materialsUi_->objectProperties();
-  }
-  layoutsUi_->detailProperties(id);
-  clippingProperties(id);
-  layersUi_->objectProperties();
-  ImGui::SeparatorText("Size");
-  // Worked out once for a shape. One with many faces waits until it is asked for.
-  if (!measure::known(*o) && measure::faces(*o) > 60) {
-    auto b = measure::box(*o);
-    ImGui::Text("Box: about %.0f × %.0f × %.0f mm", b.size().x, b.size().y, b.size().z);
-    if (ImGui::Button("Measure it exactly")) measureAll();
-  } else {
-    auto b = measure::exactBox(*o);
-    ImGui::Text("Box: %.3f × %.3f × %.3f mm", b.size().x, b.size().y, b.size().z);
-    if (o->kind() == GeomKind::Solid) ImGui::Text("Volume: %.3f cm³", measure::volume(*o) / 1000);
-    if (o->kind() == GeomKind::Solid || o->kind() == GeomKind::Surface || o->kind() == GeomKind::PolySurface)
-      ImGui::Text("Area: %.3f cm²", measure::area(*o) / 100);
-    if (o->kind() == GeomKind::Curve) ImGui::Text("Length: %.3f mm", measure::length(*o));
-  }
-
-  ImGui::SeparatorText("User text");
-  for (auto& [k, v] : o->userText) {
-    ImGui::PushID(k.c_str());
-    std::string val = v;
-    if (ImGui::InputText(k.c_str(), &val, ImGuiInputTextFlags_EnterReturnsTrue)) {
-      Object m = *o;
-      m.userText[k] = val;
-      doc_.replace(id, m);
-    }
-    ImGui::PopID();
-  }
-  static std::string key, value;
-  ImGui::SetNextItemWidth(90);
-  ImGui::InputTextWithHint("##k", "key", &key);
-  ImGui::SameLine();
-  ImGui::SetNextItemWidth(-40);
-  ImGui::InputTextWithHint("##v", "value", &value);
-  ImGui::SameLine();
-  if (ImGui::Button("+") && !key.empty()) {
-    Object m = *o;
-    m.userText[key] = value;
-    doc_.replace(id, m);
-    key.clear();
-    value.clear();
-  }
-  if (persona_ == Persona::Bim || o->bim) {
-    ImGui::SeparatorText("BIM");
-    BimComponent bc = o->bim.value_or(BimComponent{});
-    bool changed = false;
-    changed |= ImGui::InputText("IFC class", &bc.ifcClass, ImGuiInputTextFlags_EnterReturnsTrue);
-    changed |= ImGui::InputText("Level", &bc.level, ImGuiInputTextFlags_EnterReturnsTrue);
-    changed |= ImGui::InputText("Material", &bc.material, ImGuiInputTextFlags_EnterReturnsTrue);
-    if (changed) {
-      Object m = *o;
-      m.bim = bc;
-      doc_.replace(id, m);
-    }
-  }
-  if (ImGui::CollapsingHeader("Face names")) {
-    for (std::size_t i = 0; i < o->names.faces.size(); ++i)
-      ImGui::BulletText("F%zu  %s", i + 1, o->names.faces[i].c_str());
-  }
-}
+void App::propertiesPanel() { propsUi_->draw(); }
 
 void App::measureAll() {
   for (auto id : doc_.selection())

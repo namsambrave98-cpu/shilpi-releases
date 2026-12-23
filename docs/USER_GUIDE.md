@@ -21,6 +21,25 @@
   shaded surface are skipped. *Filter* opens the selection filter. These
   settings are kept for the next session.
 
+## Properties
+
+The Properties panel is a row of pages, shown as icons at its top. Which pages there are follows what is picked,
+and the panel stays on the page you chose.
+
+- **Object:** name, layer, display colour and display mode, draw order, group, shadows in Rendered views and
+  Render, isocurves and their density, linetype and printing, section style, curve arrowheads and the size,
+  volume and area. **Match...** takes these from another object; **Details...** lists everything about one.
+- **Material** and **Texture mapping:** for surfaces, solids and meshes. The material's preview and main settings
+  are on the page itself. Ctrl+Shift+click picks one face, which can have a material of its own.
+- **Text**, **Dimension**, **Hatch**, **Light**, **Detail**, **Clipping plane** and **Block** appear when something
+  of that kind is picked. A block's copy can be moved, turned, resized or swapped for another block there.
+- **User text**, and **BIM** on the BIM screen.
+- With nothing picked: **View** (title, projection, display, camera and target, picture behind the view),
+  **Layout** when a layout is open, and **File**.
+
+With several objects picked, a setting on which they differ says *varies*; changing it gives all of them the new
+value.
+
 ## Selecting
 
 Click an object to select it. Drag a box from left to right for a **window**

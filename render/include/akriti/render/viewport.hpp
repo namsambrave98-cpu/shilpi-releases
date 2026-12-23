@@ -319,6 +319,7 @@ class ViewportRenderer {
     WGPUBindGroup material = nullptr, mapping = nullptr;
     WGPUBuffer uvs = nullptr;
     bool glass = false;
+    bool casts = true;                 // throws a shadow
     double distance = 0;
   };
   std::vector<Draw> draws_;

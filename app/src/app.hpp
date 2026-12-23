@@ -122,6 +122,7 @@ class MaterialsPanel;
 struct RenderTools;  // render_tools.hpp
 class ScreenPicture;
 class LayoutsUi;
+class PropertiesUi;
 // A key and the command it runs; "Ctrl+Shift+E", "Zoom Extents".
 
 // A command answered by the window (New, Zoom, Paste ...) and what it offers on the command line.
@@ -137,6 +138,7 @@ const std::vector<std::string>& fontFamilies();  // for lists of fonts (annotati
 class App {
   friend class AiScreen;  // ai_screen.hpp: AI apps and the AI tab
   friend class LayoutsUi;  // layout_view.cpp draws the page through the same views
+  friend class PropertiesUi;  // properties_panel.cpp: the Properties pages
 
  public:
   App(render::Gpu& gpu, GLFWwindow* window);
@@ -457,6 +459,7 @@ class App {
   std::unique_ptr<LayersPanel> layersUi_;    // layers_panel.hpp
   std::unique_ptr<MaterialsPanel> materialsUi_;  // materials_panel.hpp
   std::unique_ptr<LayoutsUi> layoutsUi_;     // layout_view.hpp
+  std::unique_ptr<PropertiesUi> propsUi_;    // properties_panel.hpp
   std::unique_ptr<DraftUi> draft_;           // the 2D drafting screen, draft/ui.hpp
   SnapSettings snaps_;
   SnapResult hoverSnap_;

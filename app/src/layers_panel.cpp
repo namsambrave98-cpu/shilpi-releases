@@ -1,4 +1,5 @@
 #include "layers_panel.hpp"
+#include "prop_rows.hpp"
 #include "materials_panel.hpp"
 
 #include <akriti/layers.hpp>
@@ -1135,13 +1136,12 @@ void LayersPanel::objectProperties() {
   if (objs.empty()) return;
   const Object& first = *objs.front();
   const PlotAttributes p = first.plot;
-  bool sameLt = true, sameScale = true, sameColor = true, sameWidth = true, sameSection = true;
+  bool sameLt = true, sameScale = true, sameColor = true, sameWidth = true;
   for (auto& o : objs) {
     sameLt &= o->plot.linetype == p.linetype;
     sameScale &= o->plot.linetypeScale == p.linetypeScale;
     sameColor &= o->plot.printColor == p.printColor && o->plot.printColorByDisplay == p.printColorByDisplay;
     sameWidth &= o->plot.printWidth == p.printWidth;
-    sameSection &= o->plot.section == p.section && o->plot.sectionByPlane == p.sectionByPlane;
   }
   auto set = [&](const char* label, const std::function<void(PlotAttributes&)>& f) {
     Transaction tx(doc_, label);
@@ -1151,39 +1151,53 @@ void LayersPanel::objectProperties() {
       if (n.plot != o->plot) doc_.replace(n.id, n);
     }
   };
-  ImGui::SeparatorText("Line and print");
-  const float w = ImGui::GetContentRegionAvail().x * 0.55f;
-  ImGui::SetNextItemWidth(w);
-  if (ImGui::BeginCombo("Linetype", !sameLt ? "Varies" : p.linetype.empty() ? "By layer" : p.linetype.c_str())) {
+  props::row("Linetype");
+  if (ImGui::BeginCombo("##linetype", !sameLt ? "Varies" : p.linetype.empty() ? "By layer" : p.linetype.c_str())) {
     if (ImGui::Selectable("By layer", sameLt && p.linetype.empty())) set("Linetype", [](PlotAttributes& a) { a.linetype.clear(); });
     std::string pick;
     if (linetypeList(doc_, sameLt ? p.linetype : "", pick)) set("Linetype", [&](PlotAttributes& a) { a.linetype = pick; });
     ImGui::EndCombo();
   }
   float sc = float(p.linetypeScale);
-  ImGui::SetNextItemWidth(w);
-  if (ImGui::InputFloat(sameScale ? "Linetype scale" : "Linetype scale (varies)", &sc, 0, 0, "%.3g", ImGuiInputTextFlags_EnterReturnsTrue) && sc > 0)
+  props::row("Linetype scale");
+  if (ImGui::InputFloat("##ltscale", &sc, 0, 0, sameScale ? "%.3g" : "varies", ImGuiInputTextFlags_EnterReturnsTrue) && sc > 0)
     set("Linetype scale", [&](PlotAttributes& a) { a.linetypeScale = sc; });
-  ImGui::SetNextItemWidth(w);
-  if (ImGui::BeginCombo("Print color", !sameColor ? "Varies" : p.printColorByDisplay ? "By display" : p.printColor ? "Custom" : "By layer")) {
+  props::row("Print colour");
+  if (ImGui::BeginCombo("##printcolour", !sameColor ? "Varies" : p.printColorByDisplay ? "By display" : p.printColor ? "Custom" : "By layer")) {
     if (ImGui::Selectable("By display")) set("Print colour", [](PlotAttributes& a) { a.printColorByDisplay = true, a.printColor.reset(); });
     if (ImGui::Selectable("By layer")) set("Print colour", [](PlotAttributes& a) { a.printColorByDisplay = false, a.printColor.reset(); });
     Color c = p.printColor.value_or(Color{0, 0, 0});
     if (pickColor("pc", c)) set("Print colour", [&](PlotAttributes& a) { a.printColorByDisplay = false, a.printColor = c; });
     ImGui::EndCombo();
   }
-  ImGui::SetNextItemWidth(w);
-  if (ImGui::BeginCombo("Print width", !sameWidth ? "Varies" : p.printWidth ? printWidthText(*p.printWidth).c_str() : "By layer")) {
+  props::row("Print width");
+  if (ImGui::BeginCombo("##printwidth", !sameWidth ? "Varies" : p.printWidth ? printWidthText(*p.printWidth).c_str() : "By layer")) {
     if (ImGui::Selectable("By layer")) set("Print width", [](PlotAttributes& a) { a.printWidth.reset(); });
     double pick = 0;
     if (printWidthList(p.printWidth.value_or(-99), pick)) set("Print width", [&](PlotAttributes& a) { a.printWidth = pick; });
     ImGui::EndCombo();
   }
-  auto k = first.kind();
-  const bool cuts = k == GeomKind::Solid || k == GeomKind::PolySurface || k == GeomKind::Surface || first.userText.count("ClippingPlane");
-  if (!cuts || first.detail) return;
-  ImGui::SetNextItemWidth(w);
-  if (ImGui::BeginCombo("Section style", !sameSection ? "Varies" : p.sectionByPlane ? "By clipping plane" : p.section ? "Custom" : "By layer")) {
+}
+
+// How it is filled and outlined where a clipping plane cuts it.
+void LayersPanel::sectionProperties() {
+  std::vector<ObjectPtr> objs;
+  for (auto id : doc_.selection())
+    if (auto o = doc_.get(id)) objs.push_back(o);
+  if (objs.empty()) return;
+  const PlotAttributes p = objs.front()->plot;
+  bool sameSection = true;
+  for (auto& o : objs) sameSection &= o->plot.section == p.section && o->plot.sectionByPlane == p.sectionByPlane;
+  auto set = [&](const char* label, const std::function<void(PlotAttributes&)>& f) {
+    Transaction tx(doc_, label);
+    for (auto& o : objs) {
+      Object n = *o;
+      f(n.plot);
+      if (n.plot != o->plot) doc_.replace(n.id, n);
+    }
+  };
+  props::row("Section style");
+  if (ImGui::BeginCombo("##section", !sameSection ? "Varies" : p.sectionByPlane ? "By clipping plane" : p.section ? "Custom" : "By layer")) {
     if (ImGui::Selectable("By layer")) set("Section style", [](PlotAttributes& a) { a.section.reset(), a.sectionByPlane = false; });
     if (ImGui::Selectable("By clipping plane")) set("Section style", [](PlotAttributes& a) { a.section.reset(), a.sectionByPlane = true; });
     if (ImGui::Selectable("Custom"))
@@ -1192,9 +1206,12 @@ void LayersPanel::objectProperties() {
   }
   if (sameSection && p.section && !p.sectionByPlane) {
     SectionStyle st = *p.section;
-    ImGui::Indent();
-    if (sectionEditor(st)) set("Section style", [&](PlotAttributes& a) { a.section = st; });
-    ImGui::Unindent();
+    props::row("Its settings");
+    if (ImGui::Button("Change...")) ImGui::OpenPopup("sectionstyle");
+    if (ImGui::BeginPopup("sectionstyle")) {
+      if (sectionEditor(st)) set("Section style", [&](PlotAttributes& a) { a.section = st; });
+      ImGui::EndPopup();
+    }
   }
 }
 

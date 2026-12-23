@@ -34,6 +34,7 @@ add_executable(akriti WIN32 MACOSX_BUNDLE
   src/graph_demos.cpp
   src/snaps.cpp
   src/layers_panel.cpp
+  src/properties_panel.cpp
   src/layout_ui.cpp src/layout_view.cpp src/clip_ui.cpp src/print_window.cpp src/printer.cpp
   src/materials_panel.cpp src/mapping_tools.cpp
   src/command_options.cpp

@@ -517,7 +517,7 @@ fn envShare(f0 : vec3<f32>, rough : f32, nv : f32) -> vec3<f32> {
   let specSun = ggx(nh, max(a, 0.004)) * shadowGeom(nv, max(nl, 0.001), rough) * F / max(4.0 * nv * nl, 0.02);
   // Sun shadow: 3 x 3 filtered look-up, nudged along the normal against acne.
   var lit = 1.0;
-  if (frame.shadow.x > 0.5) {
+  if (frame.shadow.x > 0.5 && obj.mat.x < 0.5) {
     let rel = i.rel + gn * frame.shadow.y * 1.5;
     let sc = frame.sunViewProj * vec4<f32>(rel, 1.0);
     let suv = vec2<f32>(sc.x * 0.5 + 0.5, 0.5 - sc.y * 0.5);
