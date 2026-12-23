@@ -137,6 +137,9 @@ class App {
   bool quitRequested() const { return quit_; }
   void requestQuit();  // asks about unsaved work first
   void pumpAi();        // every turn of the main loop, also while minimised
+  // Start-up is over: get the shaders the views have not needed yet ready meanwhile.
+  void warmUp();
+  bool warming() const;
   bool resting() const;  // the screen has nothing to animate, so the next frame can wait for input
   void openFile(const std::string& path);
   // Run fully typed command lines separated by ';' (start-up scripts, demos).
@@ -148,6 +151,9 @@ class App {
   std::string title() const;
 
  private:
+  void noticeActivity();
+  double lastActive_ = 0;
+  std::uint64_t lastSeen_ = 0;
   // layout
   // the frame round the views (shell.cpp)
   void menuBar();

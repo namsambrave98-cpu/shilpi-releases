@@ -127,13 +127,33 @@ App::~App() {
   if (autosaved_) std::filesystem::remove(autosaved_->first, ec);
 }
 
-bool App::resting() const { return persona_ == Persona::Draft && draft_->resting(); }
+bool App::resting() const {
+  if (persona_ == Persona::Draft) return draft_->resting();
+  return ImGui::GetTime() - lastActive_ > 0.8;
+}
+// Something moved, changed or is still being worked out: keep drawing.
+void App::noticeActivity() {
+  const ImGuiIO& io = ImGui::GetIO();
+  bool on = io.MouseDelta.x != 0 || io.MouseDelta.y != 0 || io.MouseWheel != 0 || io.MouseWheelH != 0 || io.InputQueueCharacters.Size > 0 ||
+            ImGui::IsAnyMouseDown() || io.KeyCtrl || io.KeyShift || io.KeyAlt;
+  for (int k = ImGuiKey_NamedKey_BEGIN; k < ImGuiKey_NamedKey_END && !on; ++k) on = ImGui::IsKeyDown(ImGuiKey(k)) || ImGui::IsKeyReleased(ImGuiKey(k));
+  const std::uint64_t seen = doc_.changeCounter() + log_.size();
+  on = on || seen != lastSeen_ || cache_.materials().busy();
+  for (auto& v : views_) on = on || (v.vr && v.vr->warming());
+  if (on) lastActive_ = ImGui::GetTime(), lastSeen_ = seen;
+}
 std::string App::title() const {
   if (persona_ == Persona::Draft) return draft_->title();
   std::string t = currentPath_.empty() ? "Untitled" : fileName(currentPath_);
   if (unsaved()) t += " *";
   return t + " - Akriti";
 }
+
+void App::warmUp() {
+  if (views_[0].vr) views_[0].vr->warmUp();
+}
+
+bool App::warming() const { return views_[0].vr && views_[0].vr->warming(); }
 
 void App::pumpAi() { ai_->pump(); }
 
@@ -499,6 +519,7 @@ void App::frame() {
     return;
   }
   materialsUi_->newFrame();
+  noticeActivity();
   if (!asked_) handleKeys();
   applyCPlaneChange();
   if (auto parts = session_.takeParts(); !parts.empty()) {

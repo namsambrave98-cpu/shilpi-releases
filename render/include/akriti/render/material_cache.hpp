@@ -19,6 +19,8 @@
 
 namespace ak::render {
 
+class Pipelines;
+
 class MaterialCache {
  public:
   // `pixels` is the size of pattern images; pictures are kept to twice that.
@@ -42,6 +44,8 @@ class MaterialCache {
   void tick();
   // Work is still going on: draw again soon.
   bool busy() const { return pending_ > 0; }
+  // The graphics pipelines, shared by every view that shares these materials.
+  std::shared_ptr<Pipelines> pipelines(std::uint64_t frameBytes, std::uint64_t objectBytes);
   // Read every picture from its file again.
   void refresh();
 
@@ -91,6 +95,7 @@ class MaterialCache {
   std::map<const RenderMaterial*, Group> groups_;
   std::uint64_t frame_ = 1, generation_ = 1;
   int pending_ = 0;
+  std::shared_ptr<Pipelines> pipelines_;
   bool wait_ = true;
 };
 

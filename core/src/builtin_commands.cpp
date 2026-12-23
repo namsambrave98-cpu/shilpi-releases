@@ -176,7 +176,7 @@ void registerBuiltinCommands(CommandRegistry& r) {
             c.addResult(geom::loft(s, c.text(1) == "Yes", c.text(2) == "Straight"));
           }});
   add(r, {"Sweep1", {}, "Sweep a profile along one rail", "Surfaces", Persona::Model,
-          {obj1("Rail", isCurve), obj1("Profile curve", notMesh), choice("Solid", {"Yes", "No"}, "Yes")},
+          {obj1("Rail", isCurve), obj1("Profile curve", [](const Object& o) { return isCurve(o) || o.kind() == GeomKind::Surface; }), choice("Solid", {"Yes", "No"}, "Yes")},
           [](CommandContext& c) {
             c.addResult(geom::sweep1(named(c.doc(), c.object(0)), named(c.doc(), c.object(1)), c.text(2) == "Yes"));
           }});
@@ -946,7 +946,10 @@ void registerBuiltinCommands(CommandRegistry& r) {
               "Surfaces", Persona::All, {srfIn("Surface", false)},
               [fresh, relax](CommandContext& c) {
                 auto res = srf::flatten(c.shapes(0)[0], relax);
-                c.addResult(fresh(res.flat, relax ? "squish" : "smash"));
+                const ObjectId made = c.addResult(fresh(res.flat, relax ? "squish" : "smash"));
+                Object o = *c.doc().get(made);  // SquishBack and SquishInfo find the surface again by this
+                o.userText["Flattened from"] = std::to_string(refObject(c.object(0))), o.userText["Flattened by"] = relax ? "Squish" : "Smash";
+                c.doc().replace(made, o);
                 c.print("Laid flat on the world XY plane at the origin; lengths change by up to " +
                         fmt(res.worstStretch * 100, 2) + "%");
               }});
@@ -1377,6 +1380,8 @@ void registerBuiltinCommands(CommandRegistry& r) {
   registerDocumentCommands(r);
   registerObjectCommands(r);
   registerSolidEditCommands(r);
+  registerCageCommands(r);
+  registerShapingCommands(r);
 }
 
 }  // namespace ak

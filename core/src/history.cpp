@@ -1,6 +1,7 @@
 // History: record how outputs were made and remake them when their inputs change.
 // Also the commands History, HistoryUpdate, HistoryPurge, SelChildren and SelParents.
 #include <akriti/annotation.hpp>
+#include <akriti/cage.hpp>
 #include <akriti/history.hpp>
 
 #include "command_helpers.hpp"
@@ -137,6 +138,8 @@ std::set<ObjectId> inputsOf(const HistoryRecord& r) {
 void update(Document& doc, std::set<ObjectId> changed, const std::function<void(const std::string&)>& print) {
   if (gDepth > 0) return;
   gRemade.clear();
+  const auto bent = cage::follow(doc, changed, print);  // what sits in a cage follows it
+  changed.insert(bent.begin(), bent.end());
   if (!gUpdating || changed.empty()) return;
   ++gDepth;
   try {

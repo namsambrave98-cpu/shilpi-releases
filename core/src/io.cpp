@@ -212,6 +212,17 @@ void exportFile(const Document& doc, const std::string& path, const ExportOption
 }
 
 namespace {
+json gridJson(const CageGrid& g) { return {g.nx, g.ny, g.nz, g.px, g.py, g.pz}; }
+std::optional<CageGrid> gridFrom(const json& j) {
+  const auto v = j.get<std::vector<int>>();
+  if (v.size() != 6) return {};
+  CageGrid g{v[0], v[1], v[2], v[3], v[4], v[5]};
+  for (int n : {g.nx, g.ny, g.nz})
+    if (n < 2 || n > 100) return {};
+  for (auto [p, n] : {std::pair{g.px, g.nx}, {g.py, g.ny}, {g.pz, g.nz}})
+    if (p < 1 || p >= n) return {};
+  return g;
+}
 json objectJson(const ObjectPtr& o) {
   json jo;
   jo["id"] = o->id;
@@ -251,6 +262,15 @@ json objectJson(const ObjectPtr& o) {
   }
   if (auto m = mesh::of(o->shape)) jo["mesh"] = meshio::toJson(*m);
   else jo["brep"] = shapeToText(o->shape);
+  if (o->cage) jo["cage"] = gridJson(*o->cage);
+  if (o->captive) {
+    const auto& k = *o->captive;
+    json jc = {{"control", k.control}, {"rest", shapeToText(k.rest)}, {"local", k.local}, {"falloff", k.falloff}};
+    if (auto m = mesh::of(k.shape)) jc["mesh"] = meshio::toJson(*m);
+    else jc["brep"] = shapeToText(k.shape);
+    if (k.grid) jc["grid"] = gridJson(*k.grid);
+    jo["captive"] = std::move(jc);
+  }
   return jo;
 }
 
@@ -318,6 +338,18 @@ Object objectFrom(const Document& doc, const json& jo) {
     annotation::resolve(doc, a);
     o.shape = drafting::build(a);  // also fills in the shown text and its placement
     o.annotation = a;
+  }
+  if (jo.contains("cage")) o.cage = gridFrom(jo["cage"]);
+  if (jo.contains("captive")) {
+    const auto& jc = jo["captive"];
+    auto k = std::make_shared<CaptiveLink>();
+    k->control = jc.value("control", ObjectId(0));
+    k->rest = shapeFromText(jc.value("rest", ""));
+    k->shape = jc.contains("mesh") ? mesh::toShape(meshio::fromJson(jc["mesh"])) : shapeFromText(jc.value("brep", ""));
+    k->local = jc.value("local", false), k->falloff = jc.value("falloff", 0.0);
+    if (jc.contains("grid")) k->grid = gridFrom(jc["grid"]);
+    k->made = o.shape;
+    if (k->control && !k->rest.IsNull() && !k->shape.IsNull()) o.captive = k;
   }
   return o;
 }

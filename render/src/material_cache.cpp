@@ -1,5 +1,7 @@
 #include <akriti/render/material_cache.hpp>
 
+#include "pipelines.hpp"
+
 #include <akriti/procedural.hpp>
 
 #include <stb_image.h>
@@ -345,6 +347,14 @@ MaterialCache::Texture& MaterialCache::texture(const Document& doc, const Textur
   Texture& s = finish(picture ? Pixels{} : fromPattern(t, 64));
   s.standIn = true;
   return s;
+}
+
+std::shared_ptr<Pipelines> MaterialCache::pipelines(std::uint64_t frameBytes, std::uint64_t objectBytes) {
+  // One set for the whole device: equal layouts are the same layout to it, whichever cache made them.
+  static std::map<WGPUDevice, std::weak_ptr<Pipelines>> all;
+  if (!pipelines_) pipelines_ = all[gpu_.device()].lock();
+  if (!pipelines_) all[gpu_.device()] = pipelines_ = std::make_shared<Pipelines>(gpu_.device(), materialLayout_, mappingLayout_, frameBytes, objectBytes);
+  return pipelines_;
 }
 
 void MaterialCache::tick() {

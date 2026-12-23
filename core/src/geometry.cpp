@@ -1,3 +1,4 @@
+#include <akriti/document.hpp>
 #include <akriti/geometry.hpp>
 #include <akriti/mesh.hpp>
 #include <akriti/tessellate.hpp>
@@ -446,6 +447,9 @@ NamedShape loft(const std::vector<NamedShape>& sections, bool solid, bool ruled)
 
 NamedShape sweep1(const NamedShape& rail, const NamedShape& profile, bool solid) {
   TopoDS_Wire spine = toWire(rail.shape);
+  // A solid has no single outline to sweep, and OpenCASCADE reads outside its own lists when given one.
+  const GeomKind kind = classify(profile.shape);
+  require(kind == GeomKind::Curve || kind == GeomKind::Surface, "sweep a curve or a single surface along the rail");
   TopoDS_Shape prof = asProfile(profile.shape, solid);
   NamedShape src{prof, prof.IsSame(profile.shape) ? profile.names : nameFresh(prof, nextTag("profile"))};
   BRepOffsetAPI_MakePipe mk(spine, prof);

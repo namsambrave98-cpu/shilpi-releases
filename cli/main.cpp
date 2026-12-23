@@ -6,6 +6,7 @@
 //   akriti-cli info file.3dm                     list what is in a file
 //   akriti-cli script file.py [-o out.akr]        run a Python script (when built with Python)
 //   akriti-cli snapshot in.akr out.png [view]     render a picture (when built with the renderer)
+#include <akriti/leave.hpp>
 #include <akriti/commands.hpp>
 #include <akriti/geometry.hpp>
 #include <akriti/io.hpp>
@@ -98,7 +99,7 @@ static void readyToPrint(const Document& d) {
 static void readyToPrint(const Document&) {}
 #endif
 
-int main(int argc, char** argv) {
+static int run(int argc, char** argv) {
   std::vector<std::string> a(argv + 1, argv + argc);
   if (a.empty()) return usage();
   std::string out, in;
@@ -178,3 +179,5 @@ int main(int argc, char** argv) {
   }
   return 0;
 }
+
+int main(int argc, char** argv) { ak::leave(run(argc, argv)); }

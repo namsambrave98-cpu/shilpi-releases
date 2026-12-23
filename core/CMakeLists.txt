@@ -40,6 +40,8 @@ add_library(akriti_core
   src/blocks.cpp
   src/block_commands.cpp
   src/curve_chain.cpp
+  src/cage.cpp
+  src/shaping_commands.cpp
   src/curve_commands.cpp
   src/document_commands.cpp
   src/object_commands.cpp
@@ -87,6 +89,7 @@ add_library(akriti_core
   src/io_3dm_notes.cpp
   src/io_3dm_render.cpp
   src/version.cpp
+  src/leave.cpp
   src/graph.cpp
   src/builtin_nodes.cpp
   src/draft/entity.cpp

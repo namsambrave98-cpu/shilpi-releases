@@ -155,6 +155,10 @@ class ViewportRenderer {
   float uvBottom() const { return th_ ? float(h_) / float(th_) : 1.f; }
 
   // RGBA8 pixels of the last render, top row first.
+  // Get the shaders ready on another thread, so that no view has to wait for them later.
+  void warmUp(int msaa = 4);
+  bool warming() const;
+  bool materialsReady(int msaa = 4);  // false: they are being made
   std::vector<std::uint8_t> readPixels();
   // What is under a pixel (searching `radius` pixels around it); renders the ID pass on demand.
   // edgesFirst: any edge or curve within the radius wins over the face under the cursor.
@@ -164,6 +168,7 @@ class ViewportRenderer {
 
  private:
   void createPipelines();
+  bool realReady_ = true;            // the material shaders are there
   void createTargets();
   void releaseTargets();
   void writeObjectUniforms(const Document& doc, const Camera& cam, const DisplayOptions& opt,
@@ -188,9 +193,7 @@ class ViewportRenderer {
   WGPUTextureView colorView_ = nullptr, resolveView_ = nullptr, depthView_ = nullptr, idsView_ = nullptr,
                   idDepthView_ = nullptr;
 
-  WGPUBindGroupLayout frameLayout_ = nullptr, objectLayout_ = nullptr;
-  WGPUPipelineLayout pipelineLayout_ = nullptr;
-  WGPURenderPipeline meshRenderPipe_ = nullptr, meshGlassPipe_ = nullptr, shadowPipe_ = nullptr;
+  std::shared_ptr<Pipelines> pipes_;
   // Sun shadow map and the ground plane (Rendered mode).
   WGPUTexture shadowTex_ = nullptr, dummyDepth_ = nullptr;
   WGPUTextureView shadowView_ = nullptr, dummyDepthView_ = nullptr;
@@ -200,7 +203,6 @@ class ViewportRenderer {
   BBox groundBox_;
   std::size_t groundSlot_ = 0;
   bool groundOn_ = false;
-  WGPUPipelineLayout renderLayout_ = nullptr;
   // What to draw in Rendered views: a run of faces of one object with one material.
   struct Draw {
     std::size_t slot = 0;
@@ -229,14 +231,10 @@ class ViewportRenderer {
     bool fill, outline;
   };
   std::vector<CapSlot> capSlots_;
-  WGPURenderPipeline capPipe_ = nullptr, wideEdgePipe_ = nullptr, wideHiddenPipe_ = nullptr;
-  WGPURenderPipeline meshPipe_ = nullptr, meshXrayPipe_ = nullptr, edgePipe_ = nullptr, overlayPipe_ = nullptr,
-                     overlayTopPipe_ = nullptr, meshPickPipe_ = nullptr, edgePickPipe_ = nullptr;
   WGPUBuffer frameBuf_ = nullptr, objectBuf_ = nullptr, overlayBuf_ = nullptr;
   std::uint64_t objectBufSize_ = 0, overlayBufSize_ = 0;
   WGPUBindGroup frameGroup_ = nullptr, objectGroup_ = nullptr;
   std::vector<ObjectId> slotToId_;  // pick slot (1-based) -> object id
-  int pipelineMsaa_ = -1;
 };
 
 }  // namespace ak::render

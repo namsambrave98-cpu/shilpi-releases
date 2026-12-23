@@ -2129,6 +2129,8 @@ FlatResult flatten(const TopoDS_Shape& surface, bool relax) {
     loopPts.push_back(edgesPts);
   }
   gp_Vec shift(-minx, -miny, 0);
+  for (int i = 1; i <= nn; ++i) res.from.push_back(toVec(p3[i])), res.laid.push_back({x[i] - minx, y[i] - miny, 0});
+  for (auto& t : tris) res.tris.push_back({t[0] - 1, t[1] - 1, t[2] - 1});
   for (std::size_t li = 0; li < loopPts.size(); ++li) {
     BRepBuilderAPI_MakeWire mw;
     for (std::size_t ei = 0; ei < loopPts[li].size(); ++ei) {

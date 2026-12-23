@@ -242,6 +242,22 @@ struct BlockRef {
   bool operator==(const BlockRef&) const = default;
 };
 
+// The points of a cage along its three directions, and the degree of each (see cage.hpp).
+struct CageGrid {
+  int nx = 4, ny = 4, nz = 4;
+  int px = 3, py = 3, pz = 3;
+  bool operator==(const CageGrid&) const = default;
+};
+// An object bent by a control object: its shape and the control's from when they were tied.
+struct CaptiveLink {
+  ObjectId control = kNoObject;
+  TopoDS_Shape shape, rest;
+  std::optional<CageGrid> grid;       // the control's, when it is a cage
+  bool local = false;                 // the pull fades out over `falloff` mm outside the control
+  double falloff = 0;
+  TopoDS_Shape made;                  // what the control last made of it
+};
+
 struct Object {
   ObjectId id = kNoObject;
   TopoDS_Shape shape;
@@ -266,6 +282,8 @@ struct Object {
   std::optional<DetailView> detail;   // a detail on a layout
   std::optional<ClipOptions> clip;    // a clipping plane's settings; empty = cuts everything everywhere
   std::optional<BlockRef> block;      // one use of a block; `shape` is then all of it together (see blocks.hpp)
+  std::optional<CageGrid> cage;       // a cage: a lattice of points to bend other objects with
+  std::shared_ptr<const CaptiveLink> captive;  // bent by a control object
   std::uint64_t revision = 0;         // set by the document; changes whenever the object changes
 
   GeomKind kind() const { return block ? GeomKind::Block : classify(shape); }

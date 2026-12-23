@@ -1,6 +1,8 @@
 #define DOCTEST_CONFIG_IMPLEMENT
 #include <doctest.h>
 
+#include <akriti/leave.hpp>
+
 #include <cstdio>
 #include <mutex>
 
@@ -38,5 +40,5 @@ int main(int argc, char** argv) {
   std::setvbuf(stdout, nullptr, _IONBF, 0);
   std::setvbuf(stderr, nullptr, _IONBF, 0);
   doctest::Context ctx(argc, argv);
-  return ctx.run();
+  ak::leave(ctx.run());
 }

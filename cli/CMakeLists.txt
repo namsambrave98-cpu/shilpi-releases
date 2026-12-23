@@ -9,3 +9,6 @@ if(TARGET akriti_python_embed)
   target_link_libraries(akriti-cli PRIVATE akriti_python_embed)
   target_compile_definitions(akriti-cli PRIVATE AKRITI_HAVE_PYTHON=1)
 endif()
+if(WIN32)
+  target_sources(akriti-cli PRIVATE ${CMAKE_SOURCE_DIR}/app/win/akriti.rc)  # file names in any script
+endif()

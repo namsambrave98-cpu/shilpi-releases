@@ -60,6 +60,7 @@ if(TARGET akriti_python_embed)
   target_compile_definitions(akriti PRIVATE AKRITI_HAVE_PYTHON=1)
 endif()
 if(WIN32)
+  target_sources(akriti PRIVATE win/akriti.rc)  # file names in any script
   target_link_libraries(akriti PRIVATE comdlg32)
   # Keep a console-free GUI app but still use main().
   if(MSVC)

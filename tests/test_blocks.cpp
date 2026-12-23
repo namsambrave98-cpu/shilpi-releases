@@ -5,6 +5,7 @@
 #include <akriti/layers.hpp>
 #include <akriti/tessellate.hpp>
 #include <doctest.h>
+#include "temp_file.hpp"
 
 using namespace ak;
 
@@ -129,13 +130,13 @@ TEST_CASE("Blocks go through .akr and .3dm") {
 TEST_CASE("A file as a block, and tidying") {
   Document src;
   run(src, "Box 0,0 10,10 10");
-  io::exportFile(src, "/tmp/akriti_part.akr");
+  io::exportFile(src, tempFile("akriti_part.akr"));
   Document d;
-  run(d, "Insert LinkFile=Yes /tmp/akriti_part.akr 50,0,0");
+  run(d, "Insert LinkFile=Yes \"" + tempFile("akriti_part.akr") + "\" 50,0,0");
   REQUIRE(d.state().blocks.size() == 1);
   CHECK(d.state().blocks[0]->name == "akriti_part");
   run(src, "Sphere 0,0,30 5");
-  io::exportFile(src, "/tmp/akriti_part.akr");
+  io::exportFile(src, tempFile("akriti_part.akr"));
   run(d, "UpdateLinkedBlocks");
   CHECK(d.state().blocks[0]->objects.size() == 2);
   CHECK(geom::boundingBox(d.get(d.objectIds()[0])->shape).max.z == doctest::Approx(35).epsilon(1e-3));

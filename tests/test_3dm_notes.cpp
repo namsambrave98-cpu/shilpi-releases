@@ -7,6 +7,7 @@
 #include <akriti/io.hpp>
 
 #include <doctest.h>
+#include "temp_file.hpp"
 
 #include <cstdlib>
 
@@ -53,7 +54,7 @@ TEST_CASE(".3dm: every kind of note comes back as it was") {
   if (!io::has3dmSupport()) return;
   Document d;
   sketch(d);
-  auto e = through(d, "/tmp/akriti_notes.3dm");
+  auto e = through(d, tempFile("akriti_notes.3dm"));
   auto a = notes(d), b = notes(e);
   REQUIRE(a.size() == 12);
   REQUIRE(b.size() == a.size());
@@ -83,10 +84,10 @@ TEST_CASE(".3dm: without Akriti's own hints the notes still say the same") {
   if (!io::has3dmSupport()) return;
   Document d;
   sketch(d);
-  io::exportFile(d, "/tmp/akriti_notes2.3dm");
+  io::exportFile(d, tempFile("akriti_notes2.3dm"));
   plain("1");
   Document e;
-  io::importFile(e, "/tmp/akriti_notes2.3dm");
+  io::importFile(e, tempFile("akriti_notes2.3dm"));
   plain("");
   auto a = notes(d), b = notes(e);
   REQUIRE(b.size() == a.size());
@@ -112,7 +113,7 @@ TEST_CASE(".3dm: styles, feet and inches, overrides, measured areas and fields")
   run(d, "AnnotationOverride #2 enter Arrow1 OpenTriangle");
   run(d, "DimArea #1 enter 500,500 900,2000");
   run(d, "Text 0,2500 \"On %<LayerName('#1')>%\"");
-  auto e = through(d, "/tmp/akriti_notes3.3dm");
+  auto e = through(d, tempFile("akriti_notes3.3dm"));
   auto b = notes(e);
   REQUIRE(b.size() == 3);
   CHECK(b[0]->annotation->style == "Kitchen");
@@ -134,7 +135,7 @@ TEST_CASE(".3dm: hatches keep their outline, holes, pattern, scale and colour be
   run(d, "Hatch #1 #2 enter Pattern=Grid Rotation=10 Scale=2 Background=Yes BackgroundColour=#ffe0a0 enter");
   run(d, "Circle 200,25 15");
   run(d, "Hatch #4 enter Pattern=Solid enter");
-  auto e = through(d, "/tmp/akriti_hatch.3dm");
+  auto e = through(d, tempFile("akriti_hatch.3dm"));
   std::vector<ObjectPtr> a, b;
   for (auto& [id, o] : d.state().objects)
     if (hatching::isHatch(*o)) a.push_back(o);
@@ -159,7 +160,7 @@ TEST_CASE(".3dm: a table goes out as lines and texts, arrowheads on a curve stay
   run(d, "Table 0,0 \"Part|Size\\nSide|600\"");
   run(d, "Line 0,50 100,50");
   run(d, "Arrowhead #2 enter End enter");
-  auto e = through(d, "/tmp/akriti_table.3dm");
+  auto e = through(d, tempFile("akriti_table.3dm"));
   int texts = 0, arrows = 0;
   for (auto& [id, o] : e.state().objects) texts += o->annotation && o->annotation->kind == "Text", arrows += o->drafting && o->drafting->arrows;
   CHECK(texts == 4);

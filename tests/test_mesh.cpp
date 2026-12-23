@@ -316,6 +316,7 @@ TEST_CASE("Every command survives being given a mesh") {
   for (auto* def : CommandRegistry::instance().all()) {
     if (only && def->name != only) continue;
     if (def->group == "Files" || def->group == "File") continue;
+    if (std::getenv("AKRITI_SAY")) std::fprintf(stderr, "%s\n", def->name.c_str()), std::fflush(stderr);  // a crash names its command
     for (int round = 0; round < 4; ++round) {   // the last with a block of a box, a mesh and a text
       CAPTURE(def->name);
       Document d;

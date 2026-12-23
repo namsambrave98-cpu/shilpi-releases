@@ -10,6 +10,7 @@
 #include <TopoDS_Shape.hxx>
 
 #include <string>
+#include <array>
 #include <functional>
 #include <vector>
 
@@ -147,6 +148,8 @@ struct FlatResult {
   TopoDS_Shape flat;                       // the flat face (holes kept), on the world XY plane
   std::vector<TopoDS_Shape> outline;       // one flat curve per edge of the original face, in the same order
   double worstStretch = 0;                 // largest relative change of a mesh edge's length
+  std::vector<Vec3> from, laid;            // points on the surface and where they lie in the flat pattern
+  std::vector<std::array<int, 3>> tris;    // triangles between them
 };
 FlatResult flatten(const TopoDS_Shape& surface, bool relax);
 // Rolling-ball fillet between a surface and a curve: tangent to the surface, through the curve.

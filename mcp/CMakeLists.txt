@@ -33,3 +33,6 @@ if(WIN32)
   add_custom_target(akriti-mcpb ALL DEPENDS "${AKRITI_MCPB}")
   install(FILES "${AKRITI_MCPB}" DESTINATION bin)
 endif()
+if(WIN32)
+  target_sources(akriti-mcp PRIVATE ${CMAKE_SOURCE_DIR}/app/win/akriti.rc)  # file names in any script
+endif()

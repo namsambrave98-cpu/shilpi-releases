@@ -68,7 +68,7 @@ MaterialPreviews::Picture MaterialPreviews::get(const Document& doc, const Mater
   if (!m) return p;
   auto it = cells_.find(m.get());
   if (it == cells_.end()) {
-    if (budget_ <= 0) return p;
+    if (budget_ <= 0 || !view_.materialsReady()) return p;
     --budget_;
     // Pictures of materials edited away make room for new ones.
     if (free_.empty() && next_ >= kPerPage)

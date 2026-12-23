@@ -1,6 +1,7 @@
 // Akriti desktop application: window, WebGPU surface and the frame loop.
 #include "app.hpp"
 
+#include <akriti/leave.hpp>
 #include <akriti/render/gpu.hpp>
 #include <akriti/version.hpp>
 
@@ -19,6 +20,7 @@
 #include <imgui_impl_glfw.h>
 #include <imgui_impl_wgpu.h>
 
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -125,9 +127,21 @@ void applyStyle(float scale) {
   s.ScaleAllSizes(scale);
 }
 
+// With AKRITI_TIMING set to a file, how long each part of starting up takes goes there.
+void timing(const char* what) {
+  static const char* path = std::getenv("AKRITI_TIMING");
+  if (!path) return;
+  static const auto start = std::chrono::steady_clock::now();
+  if (FILE* f = std::fopen(path, "a")) {
+    std::fprintf(f, "%8.0f ms  %s\n", std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count(), what);
+    std::fclose(f);
+  }
+}
+
 }  // namespace
 
-int main(int argc, char** argv) {
+static int run(int argc, char** argv) {
+  timing("start");
   glfwSetErrorCallback([](int code, const char* msg) { std::fprintf(stderr, "GLFW error %d: %s\n", code, msg); });
   if (!glfwInit()) {
     std::fprintf(stderr, "Could not start the window system.\n");
@@ -186,6 +200,7 @@ int main(int argc, char** argv) {
       return 1;
     }
   }
+  timing("graphics found");
   WGPUSurfaceCapabilities caps = WGPU_SURFACE_CAPABILITIES_INIT;
   wgpuSurfaceGetCapabilities(ss.surface, gpu->adapter(), &caps);
   if (caps.formatCount > 0) {
@@ -216,7 +231,9 @@ int main(int argc, char** argv) {
   ii.RenderTargetFormat = ss.format;
   ImGui_ImplWGPU_Init(&ii);
 
+  timing("fonts and window ready");
   app::App application(*gpu, window);
+  timing("program ready");
   for (int i = 1; i < argc; ++i) application.openFile(argv[i]);
 
   // Files dropped on the window are opened (or imported).
@@ -238,11 +255,18 @@ int main(int argc, char** argv) {
   const char* shotScript = std::getenv("AKRITI_STARTUP_COMMANDS");
   int frameNo = 0;
   std::string lastTitle;
+  bool warmed = false;
 
   while (!glfwWindowShouldClose(window) && !application.quitRequested()) {
     if (application.resting()) glfwWaitEventsTimeout(0.25);
     else glfwPollEvents();
     application.pumpAi();
+    static double lastFrame = 0, longest = 0;
+    if (!warmed && frameNo > 3) {
+      longest = std::max(longest, glfwGetTime() - lastFrame);
+      if (!application.warming()) warmed = true, timing(("every shader ready; the longest wait for a frame meanwhile was " + std::to_string(int(longest * 1000)) + " ms").c_str());
+    }
+    lastFrame = glfwGetTime();
     if (glfwGetWindowAttrib(window, GLFW_ICONIFIED)) {
       glfwWaitEventsTimeout(0.1);
       continue;
@@ -295,7 +319,8 @@ int main(int argc, char** argv) {
     wgpuSurfacePresent(ss.surface);
     wgpuTextureViewRelease(view);
     wgpuTextureRelease(st.texture);
-    ++frameNo;
+    if (++frameNo <= 5) timing(("frame " + std::to_string(frameNo)).c_str());
+    if (frameNo == 3) application.warmUp();
     if (shotFrames && frameNo >= shotFrames) break;
   }
 
@@ -309,3 +334,5 @@ int main(int argc, char** argv) {
   glfwTerminate();
   return 0;
 }
+
+int main(int argc, char** argv) { ak::leave(run(argc, argv)); }
