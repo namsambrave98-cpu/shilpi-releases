@@ -369,11 +369,26 @@ TopoDS_Shape networkSrf(const std::vector<TopoDS_Shape>& curves) {
 
 TopoDS_Shape patch(const std::vector<TopoDS_Shape>& input, int spans, bool trim) {
   require(!input.empty(), "pick curves or points to fit");
-  // Trim=Yes with one closed boundary curve: fill inside that boundary, so the patch ends at it.
+  // Trim=Yes with one closed boundary: fill inside it, so the patch ends at it. The boundary may
+  // be one closed curve or several that meet end to end (four lines round a square).
   if (trim) {
     int closedIndex = -1, closedCount = 0;
     for (int i = 0; i < int(input.size()); ++i)
       if (!isPoint(input[i]) && BRep_Tool::IsClosed(toWire(input[i]))) closedIndex = i, ++closedCount;
+    if (closedCount == 0) {
+      Handle(TopTools_HSequenceOfShape) edges = new TopTools_HSequenceOfShape, wires;
+      for (auto& s : input)
+        for (TopExp_Explorer e(s, TopAbs_EDGE); e.More(); e.Next()) edges->Append(e.Current());
+      if (edges->Length() > 1) {
+        ShapeAnalysis_FreeBounds::ConnectEdgesToWires(edges, 1e-4, Standard_False, wires);
+        if (wires->Length() == 1 && BRep_Tool::IsClosed(TopoDS::Wire(wires->Value(1)))) {
+          std::vector<TopoDS_Shape> one{wires->Value(1)};
+          for (auto& s : input)
+            if (isPoint(s)) one.push_back(s);
+          return patch(one, spans, trim);
+        }
+      }
+    }
     if (closedCount == 1) {
       BRepOffsetAPI_MakeFilling fill(3, 15, 2, Standard_False, 1e-5, 1e-4, 0.01, 0.1, std::clamp(spans, 3, 12), 9);
       for (TopExp_Explorer e(input[closedIndex], TopAbs_EDGE); e.More(); e.Next())
@@ -917,8 +932,8 @@ FilletResult filletSrf(const TopoDS_Shape& a, const Vec3& keepA, const TopoDS_Sh
       double d = distTo(f.Current(), keep);
       if (d < bd) bd = d, best = f.Current();
     }
-    require(pieces >= 2, "the two surfaces must cross each other");
-    return best;
+    require(pieces >= 1, "could not cut the surfaces at their intersection");
+    return best;   // one piece: the surfaces only meet along an edge, and all of it is kept
   };
   TopoDS_Shape fa = keepPart(a, b, keepA), fb = keepPart(b, a, keepB);
   BRepBuilderAPI_Sewing sew(1e-4 * std::max(diag(a), diag(b)));
@@ -932,7 +947,7 @@ FilletResult filletSrf(const TopoDS_Shape& a, const Vec3& keepA, const TopoDS_Sh
   std::vector<TopoDS_Edge> shared;
   for (int i = 1; i <= ef.Extent(); ++i)
     if (ef(i).Extent() == 2) shared.push_back(TopoDS::Edge(ef.FindKey(i)));
-  require(!shared.empty(), "the kept parts do not meet along an edge");
+  require(!shared.empty(), "the two surfaces must meet or cross each other");
   TopoDS_Shape result;
   if (chamfer) {
     BRepFilletAPI_MakeChamfer mc(shell);

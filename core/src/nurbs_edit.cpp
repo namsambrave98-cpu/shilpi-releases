@@ -1,4 +1,15 @@
 // Knots, control points, weights, degree and seams. See akriti/nurbs.hpp.
+#include <TopoDS.hxx>
+#include <BRep_Tool.hxx>
+#include <TopoDS_Vertex.hxx>
+#include <TopoDS_Wire.hxx>
+#include <TopExp_Explorer.hxx>
+#include <TopExp.hxx>
+#include <TopTools_HSequenceOfShape.hxx>
+#include <ShapeAnalysis_FreeBounds.hxx>
+#include <BRepTools_WireExplorer.hxx>
+#include <BRepBuilderAPI_MakePolygon.hxx>
+#include <BRepAdaptor_Curve.hxx>
 #include <akriti/geometry.hpp>
 #include <akriti/nurbs.hpp>
 
@@ -411,7 +422,47 @@ TopoDS_Shape moveUVN(const TopoDS_Shape& s, const std::vector<int>& which, doubl
   return setControlPoints(s, which, to);
 }
 
+// A polyline (straight pieces only): its corners move towards their neighbours, the ends stay.
+static TopoDS_Shape smoothPolyline(const TopoDS_Shape& s, double f, int steps, bool x, bool y, bool z) {
+  if (TopExp_Explorer(s, TopAbs_FACE).More()) return {};
+  Handle(TopTools_HSequenceOfShape) edges = new TopTools_HSequenceOfShape, wires;
+  for (TopExp_Explorer e(s, TopAbs_EDGE); e.More(); e.Next()) {
+    if (BRepAdaptor_Curve(TopoDS::Edge(e.Current())).GetType() != GeomAbs_Line) return {};
+    edges->Append(e.Current());
+  }
+  if (edges->Length() < 2) return {};
+  ShapeAnalysis_FreeBounds::ConnectEdgesToWires(edges, 1e-4, Standard_False, wires);
+  if (wires->Length() != 1) return {};
+  const TopoDS_Wire w = TopoDS::Wire(wires->Value(1));
+  std::vector<gp_Pnt> p;
+  BRepTools_WireExplorer at(w);
+  TopoDS_Vertex last;
+  for (; at.More(); at.Next()) {
+    p.push_back(BRep_Tool::Pnt(at.CurrentVertex()));
+    last = TopExp::LastVertex(at.Current(), Standard_True);
+  }
+  const bool closed = BRep_Tool::IsClosed(w);
+  if (!closed) p.push_back(BRep_Tool::Pnt(last));
+  const int n = int(p.size());
+  for (int q = 0; q < steps; ++q) {
+    const auto was = p;
+    for (int i = closed ? 0 : 1; i < (closed ? n : n - 1); ++i) {
+      const gp_XYZ m = (was[std::size_t((i + n - 1) % n)].XYZ() + was[std::size_t((i + 1) % n)].XYZ()) * 0.5;
+      gp_XYZ now = was[std::size_t(i)].XYZ();
+      if (x) now.SetX(now.X() + (m.X() - now.X()) * f);
+      if (y) now.SetY(now.Y() + (m.Y() - now.Y()) * f);
+      if (z) now.SetZ(now.Z() + (m.Z() - now.Z()) * f);
+      p[std::size_t(i)] = gp_Pnt(now);
+    }
+  }
+  BRepBuilderAPI_MakePolygon poly;
+  for (auto& v : p) poly.Add(v);
+  if (closed) poly.Close();
+  return poly.Wire();
+}
+
 TopoDS_Shape smooth(const TopoDS_Shape& s, double f, int steps, bool x, bool y, bool z) {
+  if (TopoDS_Shape poly = smoothPolyline(s, f, steps, x, y, z); !poly.IsNull()) return poly;
   Points c = controlPoints(s);
   auto mix = [&](const Vec3& p, const Vec3& m) {
     return Vec3{x ? p.x + (m.x - p.x) * f : p.x, y ? p.y + (m.y - p.y) * f : p.y, z ? p.z + (m.z - p.z) * f : p.z};

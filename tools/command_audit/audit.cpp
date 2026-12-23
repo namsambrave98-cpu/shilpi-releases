@@ -181,12 +181,14 @@ void C(const char* command, const std::string& setup, const std::string& line, c
 
 void transformCases();
 void solidCases();
+void surfaceCases();
 void curveCases();
 void draftingCases();
 int main(int argc, char** argv) {
   if (argc > 1) gOnly = argv[1];
   transformCases();
   solidCases();
+  surfaceCases();
   curveCases();
   draftingCases();
   printf("%d cases, %d failed\n", gRun, gFail);
