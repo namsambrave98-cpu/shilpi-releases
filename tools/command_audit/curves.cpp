@@ -5,6 +5,7 @@ void curveCases() {
   const std::string X = "Line 0,0 10,0; Line 5,-5 5,5";
   C("Line", "", "Line 1,2 11,2", "n=1 kind=curve l=10 box=1,2,0,11,2,0");
   C("Lines", "", "Lines 0,0 10,0 10,10 enter", "n=2 l=20");
+  C("Polyline", "", "Polyline 0,0 10,0 10,10 Close", "n=1 l=34.142");  // typed among the points
   C("Polyline", "", "Polyline 0,0 10,0 10,10 enter", "n=1 l=20");
   C("Polyline", "", "Polyline Close=Yes 0,0 10,0 10,10", "n=1");
   C("Rectangle", "", "Rectangle 0,0 10,5", "n=1 l=30 box=0,0,0,10,5,0");
@@ -13,6 +14,7 @@ void curveCases() {
   C("Ellipse", "", "Ellipse 0,0 10 5", "n=1 l=48.442 box=-10,-5,0,10,5,0");
   C("Polygon", "", "Polygon 0,0 10 6", "n=1 l=60");
   C("Curve", "", "Curve 0,0 5,10 10,0 enter 2", "n=1 box=0,0,0,10,5,0");
+  C("InterpCrv", "", "InterpCrv 0,0 10,0 10,10 0,10 Close", "n=1");
   C("InterpCrv", "", "InterpCrv 0,0 5,5 10,0 enter", "n=1 kind=curve");
   C("Point", "", "Point 1,2,3", "n=1 kind=point box=1,2,3,1,2,3");
   C("Points", "", "Points 0,0 1,1 2,2 enter", "n=3");
