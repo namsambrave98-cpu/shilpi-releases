@@ -262,6 +262,10 @@ json objectJson(const ObjectPtr& o) {
   }
   if (auto m = mesh::of(o->shape)) jo["mesh"] = meshio::toJson(*m);
   else jo["brep"] = shapeToText(o->shape);
+  if (o->light) {
+    const auto& l = *o->light;
+    jo["light"] = {{"kind", int(l.kind)}, {"on", l.on}, {"color", l.color.toHex()}, {"power", l.power}, {"reach", l.reach}, {"hardness", l.hardness}, {"shadow", l.shadow}};
+  }
   if (o->cage) jo["cage"] = gridJson(*o->cage);
   if (o->captive) {
     const auto& k = *o->captive;
@@ -338,6 +342,13 @@ Object objectFrom(const Document& doc, const json& jo) {
     annotation::resolve(doc, a);
     o.shape = drafting::build(a);  // also fills in the shown text and its placement
     o.annotation = a;
+  }
+  if (jo.contains("light")) {
+    const auto& k = jo["light"];
+    LightSource l;
+    l.kind = LightSource::Kind(std::clamp(k.value("kind", 0), 0, 4)), l.on = k.value("on", true), l.color = Color::fromHex(k.value("color", std::string("#ffffff")));
+    l.power = k.value("power", 100.0), l.reach = k.value("reach", 2000.0), l.hardness = k.value("hardness", 50.0), l.shadow = k.value("shadow", 100.0);
+    o.light = l;
   }
   if (jo.contains("cage")) o.cage = gridFrom(jo["cage"]);
   if (jo.contains("captive")) {

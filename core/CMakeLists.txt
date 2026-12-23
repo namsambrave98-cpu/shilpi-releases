@@ -42,6 +42,8 @@ add_library(akriti_core
   src/curve_chain.cpp
   src/cage.cpp
   src/positions.cpp
+  src/lighting.cpp
+  src/light_commands.cpp
   src/mesh_wrap.cpp
   src/shaping_commands.cpp
   src/curve_commands.cpp

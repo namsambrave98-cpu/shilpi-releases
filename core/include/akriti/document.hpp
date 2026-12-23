@@ -27,7 +27,7 @@
 
 namespace ak {
 
-enum class GeomKind { Empty, Point, Curve, Surface, PolySurface, Solid, Mesh, Block };
+enum class GeomKind { Empty, Point, Curve, Surface, PolySurface, Solid, Mesh, Block, Light };
 const char* geomKindName(GeomKind k);
 GeomKind classify(const TopoDS_Shape& shape);
 
@@ -258,6 +258,19 @@ struct CaptiveLink {
   TopoDS_Shape made;                  // what the control last made of it
 };
 
+// A light in the model. Where it is, where it shines and how large it is come from its lines
+// (lighting.hpp), so moving, turning and scaling it work as on any object.
+struct LightSource {
+  enum Kind { Point, Spot, Directional, Linear, Rectangular } kind = Point;
+  bool on = true;
+  Color color{255, 255, 255};
+  double power = 100;                 // percent
+  double reach = 2000;                // mm: at 100 % it lights things this far away as the sun does
+  double hardness = 50;               // spotlights: how sharp the rim is, percent
+  double shadow = 100;                // how dark its shadows are, percent
+  bool operator==(const LightSource&) const = default;
+};
+
 struct Object {
   ObjectId id = kNoObject;
   TopoDS_Shape shape;
@@ -284,9 +297,10 @@ struct Object {
   std::optional<BlockRef> block;      // one use of a block; `shape` is then all of it together (see blocks.hpp)
   std::optional<CageGrid> cage;       // a cage: a lattice of points to bend other objects with
   std::shared_ptr<const CaptiveLink> captive;  // bent by a control object
+  std::optional<LightSource> light;
   std::uint64_t revision = 0;         // set by the document; changes whenever the object changes
 
-  GeomKind kind() const { return block ? GeomKind::Block : classify(shape); }
+  GeomKind kind() const { return block ? GeomKind::Block : light ? GeomKind::Light : classify(shape); }
 };
 
 using ObjectPtr = std::shared_ptr<const Object>;

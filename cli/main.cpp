@@ -5,7 +5,8 @@
 //   akriti-cli convert in.3dm out.step           convert between formats
 //   akriti-cli info file.3dm                     list what is in a file
 //   akriti-cli script file.py [-o out.akr]        run a Python script (when built with Python)
-//   akriti-cli snapshot in.akr out.png [view]     render a picture (when built with the renderer)
+//   akriti-cli snapshot in.akr out.png [view]     draw a picture (when built with the renderer)
+//   akriti-cli render in.akr out.png [view]       a picture made by following light, without a graphics card
 #include <akriti/leave.hpp>
 #include <akriti/commands.hpp>
 #include <akriti/geometry.hpp>
@@ -15,11 +16,13 @@
 #if AKRITI_HAVE_RENDER
 #include <akriti/render/detail.hpp>
 #include <akriti/render/offscreen.hpp>
+#include <akriti/render/raytrace.hpp>
 #endif
 #if AKRITI_HAVE_PYTHON
 #include <akriti/python.hpp>
 #endif
 
+#include <chrono>
 #include <fstream>
 #include <iostream>
 #include <memory>
@@ -40,7 +43,8 @@ static int usage() {
                "  akriti-cli script <file.py> [-i <in>] [-o <out>]\n"
 #endif
 #if AKRITI_HAVE_RENDER
-               "  akriti-cli snapshot <in> <out.png> [Top|Front|Right|Perspective] [width height]\n"
+               "  akriti-cli snapshot <in> <out.png> [Top|Front|Right|Perspective] [width height] [Rendered]\n"
+               "  akriti-cli render <in> <out.png> [Top|Front|Right|Perspective] [width height] [passes]\n"
 #endif
                "\nformats in: ";
   for (auto& e : io::importExtensions()) std::cout << e << ' ';
@@ -160,8 +164,25 @@ static int run(int argc, char** argv) {
       io::importFile(d, a[1]);
       std::string view = a.size() >= 4 ? a[3] : "Perspective";
       int w = a.size() >= 6 ? std::stoi(a[4]) : 1280, h = a.size() >= 6 ? std::stoi(a[5]) : 800;
-      render::snapshot(d, a[2], view, w, h);
+      render::DisplayOptions look;
+      look.rendered = a.size() >= 7 && a[6] == "Rendered";
+      render::snapshot(d, a[2], view, w, h, look);
       std::cout << "wrote " << a[2] << "\n";
+      return 0;
+    } else if (cmd == "render" && a.size() >= 3) {
+      io::importFile(d, a[1]);
+      const auto t0 = std::chrono::steady_clock::now();
+      auto set = lighting::settings(d);
+      const int w = a.size() >= 6 ? std::stoi(a[4]) : set.width ? set.width : 1280, h = a.size() >= 6 ? std::stoi(a[5]) : set.height ? set.height : 800;
+      if (a.size() >= 7) set.passes = std::max(1, std::stoi(a[6]));
+      render::Camera cam;
+      cam.kind = render::viewFromName(a.size() >= 4 ? a[3] : "Perspective");
+      BBox b;
+      for (auto id : d.objectIds())
+        if (auto o = d.get(id); !o->light) b.add(geom::boundingBox(o->shape));
+      cam.zoomExtents(b, double(w) / h);
+      if (!render::writePng(a[2], render::rayPicture(d, cam, w, h, set), w, h)) throw std::runtime_error("could not write " + a[2]);
+      std::cout << "wrote " << a[2] << " in " << std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count() << " s\n";
       return 0;
 #endif
     } else {

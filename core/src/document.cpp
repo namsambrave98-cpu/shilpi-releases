@@ -27,6 +27,7 @@ const char* geomKindName(GeomKind k) {
     case GeomKind::Solid: return "solid";
     case GeomKind::Mesh: return "mesh";
     case GeomKind::Block: return "block instance";
+    case GeomKind::Light: return "light";
   }
   return "?";
 }
