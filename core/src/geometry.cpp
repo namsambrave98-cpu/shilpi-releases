@@ -256,26 +256,36 @@ NamedShape controlPointCurve(const std::vector<Vec3>& pts, int degree) {
   return {BRepBuilderAPI_MakeEdge(c).Edge(), {}};
 }
 
-NamedShape offsetCurve(const TopoDS_Shape& planarCurve, double distance, const Plane& plane) {
+NamedShape offsetCurve(const TopoDS_Shape& planarCurve, double distance, const Plane& plane, bool sharp) {
   TopoDS_Wire w = toWire(planarCurve);
   bool open = !isClosedWire(w);
-  BRepOffsetAPI_MakeOffset mo;
-  if (open) {
-    // Open curves need a planar face reference; build one from the cplane. The kernel reads
-    // only the size of the distance for an open curve, so the other side is asked for by
-    // turning that plane over.
-    Plane side = plane;
-    if (distance < 0) side.yAxis = -side.yAxis;
-    BRepBuilderAPI_MakeFace mf(Pln(side));
-    mo.Init(mf.Face(), GeomAbs_Arc, true);
-    mo.AddWire(w);
-  } else {
-    mo.Init(GeomAbs_Arc, false);
-    mo.AddWire(w);
-  }
-  mo.Perform(open ? std::abs(distance) : distance);
-  require(mo.IsDone(), "the offset failed; try a smaller distance");
-  return {unwrap(mo.Shape()), {}};
+  // Open curves need a planar face reference; build one from the cplane. The kernel reads
+  // only the size of the distance for an open curve, so the other side is asked for by
+  // turning that plane over.
+  Plane side = plane;
+  if (distance < 0) side.yAxis = -side.yAxis;
+  auto tried = [&](GeomAbs_JoinType join) -> TopoDS_Shape {
+    try {
+      BRepOffsetAPI_MakeOffset mo;
+      if (open) {
+        BRepBuilderAPI_MakeFace mf(Pln(side));
+        mo.Init(mf.Face(), join, true);
+      } else {
+        mo.Init(join, false);
+      }
+      mo.AddWire(w);
+      mo.Perform(open ? std::abs(distance) : distance);
+      if (!mo.IsDone() || mo.Shape().IsNull() || !BRepCheck_Analyzer(mo.Shape()).IsValid()) return {};
+      return mo.Shape();
+    } catch (const Standard_Failure&) {
+      return {};
+    }
+  };
+  // Corners stay sharp, as Rhino's do; where the kernel cannot, they are rounded.
+  TopoDS_Shape out = sharp ? tried(GeomAbs_Intersection) : TopoDS_Shape();
+  if (out.IsNull()) out = tried(GeomAbs_Arc);
+  require(!out.IsNull(), "the offset failed; try a smaller distance");
+  return {unwrap(out), {}};
 }
 
 NamedShape joinCurves(const std::vector<TopoDS_Shape>& curves, double tol) {
@@ -354,40 +364,68 @@ NamedShape torus(const Plane& plane, double majorR, double minorR) {
   return fresh(BRepPrimAPI_MakeTorus(Ax2(plane), majorR, minorR).Shape(), "torus");
 }
 
-NamedShape planarSurface(const std::vector<TopoDS_Shape>& closedCurves) {
+std::vector<TopoDS_Shape> planarRegions(const std::vector<TopoDS_Shape>& closedCurves) {
   require(!closedCurves.empty(), "select closed planar curves");
-  std::vector<std::pair<double, TopoDS_Wire>> wires;
+  struct Loop {
+    double area;
+    TopoDS_Wire wire;
+    TopoDS_Face face;
+    int parent = -1, depth = 0;
+  };
+  std::vector<Loop> loops;
   for (auto& c : closedCurves) {
     TopoDS_Wire w = toWire(c);
     require(isClosedWire(w), "every curve must be closed");
     BRepBuilderAPI_MakeFace mf(w, true);
     require(mf.IsDone(), "every curve must be flat");
-    wires.push_back({faceArea(mf.Face()), w});
+    loops.push_back({faceArea(mf.Face()), w, mf.Face()});
   }
-  std::sort(wires.begin(), wires.end(), [](auto& a, auto& b) { return a.first > b.first; });
-  // The largest curve is the outer boundary; curves inside it become holes.
-  BRepBuilderAPI_MakeFace mf(wires[0].second, true);
-  TopoDS_Face outer = mf.Face();
-  std::vector<TopoDS_Shape> faces;
-  BRepBuilderAPI_MakeFace withHoles(outer);
-  bool any = false;
-  for (std::size_t i = 1; i < wires.size(); ++i) {
-    BRepBuilderAPI_MakeFace inner(wires[i].second, true);
-    BRepExtrema_DistShapeShape d(outer, BRepBuilderAPI_MakeVertex(BRep_Tool::Pnt(TopExp::FirstVertex(
-                                            TopoDS::Edge(TopExp_Explorer(wires[i].second, TopAbs_EDGE).Current())))));
-    if (d.IsDone() && d.Value() < 1e-4) {
-      TopoDS_Wire hole = wires[i].second;
-      hole.Reverse();
-      withHoles.Add(hole);
-      any = true;
-    } else {
-      faces.push_back(inner.Face());
-    }
+  std::sort(loops.begin(), loops.end(), [](auto& a, auto& b) { return a.area > b.area; });
+  // A curve wholly inside another, on the same plane, is a hole in it; one inside a hole is an
+  // island again. Curves that cross or touch are left as regions of their own.
+  auto facing = [](const TopoDS_Face& f) {
+    BRepAdaptor_Surface su(f);
+    gp_Dir n = su.Plane().Axis().Direction();
+    return f.Orientation() == TopAbs_REVERSED ? n.Reversed() : n;
+  };
+  auto inside = [&](const Loop& in, const Loop& out) {
+    if (std::abs(facing(in.face).Dot(facing(out.face))) < 1 - 1e-9) return false;
+    BRepExtrema_DistShapeShape apart(out.wire, in.wire);
+    if (!apart.IsDone() || apart.Value() < 1e-4) return false;
+    TopExp_Explorer v(in.wire, TopAbs_VERTEX);
+    if (!v.More()) return false;
+    BRepExtrema_DistShapeShape d(out.face, v.Current());
+    return d.IsDone() && d.Value() < 1e-4;
+  };
+  for (std::size_t i = 1; i < loops.size(); ++i)
+    for (std::size_t j = i; j-- > 0;)  // the smallest one around it
+      if (inside(loops[i], loops[j])) {
+        loops[i].parent = int(j);
+        loops[i].depth = loops[j].depth + 1;
+        break;
+      }
+  std::vector<TopoDS_Shape> regions;
+  for (std::size_t i = 0; i < loops.size(); ++i) {
+    if (loops[i].depth % 2) continue;
+    BRepBuilderAPI_MakeFace mf(loops[i].face);
+    bool holes = false;
+    for (std::size_t k = i + 1; k < loops.size(); ++k)
+      if (loops[k].parent == int(i)) {
+        TopoDS_Wire hole = loops[k].wire;
+        if (facing(loops[k].face).Dot(facing(loops[i].face)) > 0) hole.Reverse();
+        mf.Add(hole);
+        holes = true;
+      }
+    TopoDS_Shape f = holes ? TopoDS_Shape(mf.Face()) : TopoDS_Shape(loops[i].face);
+    ShapeFix_Shape fix(f);
+    fix.Perform();
+    regions.push_back(fix.Shape());
   }
-  TopoDS_Shape f = any ? withHoles.Face() : outer;
-  ShapeFix_Shape fix(f);
-  fix.Perform();
-  faces.insert(faces.begin(), fix.Shape());
+  return regions;
+}
+
+NamedShape planarSurface(const std::vector<TopoDS_Shape>& closedCurves) {
+  const std::vector<TopoDS_Shape> faces = planarRegions(closedCurves);
   return fresh(faces.size() == 1 ? faces[0] : makeCompound(faces), "planarsrf");
 }
 

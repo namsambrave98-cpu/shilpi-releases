@@ -37,7 +37,7 @@ NamedShape polygon(const Plane& plane, double radius, int sides);
 NamedShape interpCurve(const std::vector<Vec3>& pts, bool closed = false);
 // Control-point NURBS curve (Rhino: Curve), degree 3 by default.
 NamedShape controlPointCurve(const std::vector<Vec3>& pts, int degree = 3);
-NamedShape offsetCurve(const TopoDS_Shape& planarCurve, double distance, const Plane& plane);
+NamedShape offsetCurve(const TopoDS_Shape& planarCurve, double distance, const Plane& plane, bool sharp = true);
 NamedShape joinCurves(const std::vector<TopoDS_Shape>& curves, double tol);
 NamedShape filletCurves(const TopoDS_Shape& planarWire, double radius);
 
@@ -48,6 +48,8 @@ NamedShape sphere(const Vec3& center, double radius);
 NamedShape cylinder(const Plane& base, double radius, double height);
 NamedShape cone(const Plane& base, double r1, double r2, double height);
 NamedShape torus(const Plane& plane, double majorR, double minorR);
+// The regions closed flat curves enclose: a curve inside another is a hole in it.
+std::vector<TopoDS_Shape> planarRegions(const std::vector<TopoDS_Shape>& closedCurves);
 NamedShape planarSurface(const std::vector<TopoDS_Shape>& closedCurves);
 NamedShape planeSurface(const Plane& plane, double w, double h);
 

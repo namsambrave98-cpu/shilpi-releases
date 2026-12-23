@@ -85,12 +85,31 @@ void registerBuiltinCommands(CommandRegistry& r) {
   add(r, {"Curve", {"Crv"}, "Control-point NURBS curve", "Curves", Persona::All,
           {pts("Next control point", 2), num("Degree", "3")},
           [](CommandContext& c) { c.addResult(geom::controlPointCurve(c.points(0), c.integer(1))); }});
-  add(r, {"Offset", {"O"}, "Offset a flat curve; a negative distance goes the other way", "Curves", Persona::All,
-          {obj1("Curve to offset", isCurve), num("Offset distance", "1")},
-          [](CommandContext& c) {
-            auto o = c.doc().get(c.object(0));
-            c.addResult(geom::offsetCurve(o->shape, c.number(1), c.cplane()));
-          }});
+  {
+    CommandDef d;
+    d.name = "Offset";
+    d.aliases = {"O"};
+    d.help = "Offset a flat curve; a negative distance goes the other way. Corner=Round rounds the corners";
+    d.group = "Curves";
+    d.persona = Persona::All;
+    d.inputs = {obj1("Curve to offset", isCurve), num("Offset distance", "1")};
+    d.next = [](const Answers& a) -> std::optional<InputSpec> {
+      auto obj = obj1("Curve to offset", isCurve);
+      obj.key = "obj";
+      if (!a.has("obj")) return obj;
+      if (a.has("distance")) return std::nullopt;
+      auto s = num("Offset distance", "1");
+      s.key = "distance";
+      s.options = {OptionSpec::list("Corner", {"Sharp", "Round"}, "Sharp")};
+      return s;
+    };
+    d.run = [](CommandContext& c) {
+      auto a = c.a();
+      auto o = c.doc().get(a.object("obj"));
+      c.addResult(geom::offsetCurve(o->shape, a.number("distance"), c.cplane(), a.opt("Corner") != "Round"));
+    };
+    add(r, std::move(d));
+  }
   add(r, {"FilletCrv", {"FilletCurve"}, "Round every corner of a closed flat curve", "Curves", Persona::All,
           {obj1("Closed curve", isCurve), num("Radius", "1")},
           [](CommandContext& c) {
@@ -153,6 +172,21 @@ void registerBuiltinCommands(CommandRegistry& r) {
           [](CommandContext& c) {
             Vec3 dir = c.cplane().normal() * c.number(1);
             bool solid = c.text(2) == "Yes";
+            // Closed curves one inside another extrude as one solid with holes (walls from two
+            // outlines), when they lie in one plane.
+            if (solid && c.objects(0).size() > 1) {
+              std::vector<TopoDS_Shape> curves;
+              for (auto id : c.objects(0))
+                if (auto o = c.doc().get(id); o && isCurve(*o)) curves.push_back(o->shape);
+              if (curves.size() == c.objects(0).size()) try {
+                  const std::vector<TopoDS_Shape> faces = geom::planarRegions(curves);
+                  if (faces.size() < curves.size()) {
+                    for (auto& f : faces) c.addResult(geom::extrude(NamedShape{f, {}}, dir, true));
+                    return;
+                  }
+                } catch (const std::exception&) {  // an open or crooked curve: one by one below
+                }
+            }
             for (auto id : c.objects(0)) c.addResult(geom::extrude(named(c.doc(), id), dir, solid));
           }});
   add(r, {"ExtrudeAlong", {}, "Extrude objects along a direction given by two points", "Solids", Persona::Model,

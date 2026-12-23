@@ -29,6 +29,11 @@ void curveCases() {
   C("Offset", L, "Offset $1 -2", "n=1 l=10 box=0,-2,0,10,-2,0");
   C("Offset", "Circle 0,0 5", "Offset $1 1", "n=1 l=37.699");
   C("Offset", "Circle 0,0 5", "Offset $1 -1", "n=1 l=25.133");
+  C("Offset", "Rectangle 0,0 10,10", "Offset $1 -1", "n=1 l=32");                        // corners stay sharp
+  C("Offset", "Rectangle 0,0 10,10", "Offset $1 Corner=Round -1", "n=1 l=32");           // inward corners are sharp either way
+  C("Offset", "Rectangle 0,0 10,10", "Offset $1 1", "n=1 l=48");
+  C("Offset", "Rectangle 0,0 10,10", "Offset $1 Corner=Round 1", "n=1 l=46.283");
+  C("Offset", "Polyline 0,0 10,0 10,10 enter", "Offset $1 -1", "n=1 l=22");
   C("Offset", "Rectangle 0,0 10,10", "Offset $1 -1", "n=1 l=32 box=1,1,0,9,9,0");
   C("Offset", "Polyline 0,0 10,0 10,10 enter", "Offset $1 2", "n=1");
   C("Offset", "Polyline 0,0 10,0 10,10 enter", "Offset $1 -2", "n=1 box=0,-2,0,12,10,0");
