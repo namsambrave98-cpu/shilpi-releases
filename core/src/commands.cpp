@@ -283,7 +283,7 @@ bool CommandSession::setOption(const std::string& typed) {
   return false;
 }
 
-std::string CommandSession::prompt() const {
+std::string CommandSession::prompt(bool withOptions) const {
   auto* in = currentInput();
   if (!in) return "Command";
   std::string p = in->prompt;
@@ -296,7 +296,7 @@ std::string CommandSession::prompt() const {
     p += refPoint_ ? ", or click the second reference point" : ", or click the first reference point";
   if (in->repeat) p += in->kind == InputKind::Objects ? ". Enter when done" : ". Enter when done";
   if (!in->defaultValue.empty()) p += " <" + in->defaultValue + ">";
-  if (auto opts = options(); !opts.empty()) {
+  if (auto opts = options(); withOptions && !opts.empty()) {
     p += " (";
     for (std::size_t i = 0; i < opts.size(); ++i) p += (i ? "  " : "") + opts[i].first->prompt + "=" + opts[i].second;
     p += ")";

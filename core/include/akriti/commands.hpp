@@ -168,7 +168,7 @@ class CommandSession {
 
   Status status() const { return status_; }
   const CommandDef* command() const { return def_; }
-  std::string prompt() const;            // e.g. "First corner of box"
+  std::string prompt(bool withOptions = true) const;  // e.g. "First corner of box"
   const InputSpec* currentInput() const;
   // The options of the running command with their values, and setting one. "Name=Value" works
   // anywhere on a typed line; a name alone moves a choice on to the next one. False: not an option.

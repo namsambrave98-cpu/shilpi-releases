@@ -47,6 +47,12 @@ InputSpec edgeOnly(const std::string& prompt, bool repeat = false) {
   s.acceptEdges = true;
   return s;
 }
+// A point on the curve or surface picked first; a click lands on it.
+InputSpec ptOn(const std::string& prompt) {
+  InputSpec s = pt(prompt);
+  s.onObject = 0;
+  return s;
+}
 InputSpec direction(const std::string& def = "U") { return option("Direction", {"U", "V", "Both"}, def); }
 Dir dirOf(const std::string& s) { return s == "V" ? Dir::V : s == "Both" ? Dir::Both : Dir::U; }
 Match matchOf(const std::string& s) {
@@ -164,7 +170,7 @@ void registerNurbsEditCommands(CommandRegistry& r) {
   for (auto [name, help] : {std::pair{"InsertKnot", "Add a knot to a curve or surface where you pick (the shape stays)"},
                             std::pair{"InsertEditPoint", "Add an edit point to a curve or surface where you pick (the shape stays)"}})
     add(r, {name, {}, help, group, Persona::All,
-            {obj1("Curve or surface", curveOrSurface), pt("Place for the knot"), direction(),
+            {obj1("Curve or surface", curveOrSurface), ptOn("Place for the knot"), direction(),
              option("Symmetrical", {"No", "Yes"}, "No"), option("Midpoints", {"No", "Yes"}, "No")},
             [](CommandContext& c) {
               const TopoDS_Shape was = shapeOf(c, 0);
@@ -175,14 +181,14 @@ void registerNurbsEditCommands(CommandRegistry& r) {
               sayPoints(c, was, now);
             }});
   add(r, {"RemoveKnot", {}, "Remove the knot of a curve or surface nearest a point", group, Persona::All,
-          {obj1("Curve or surface", curveOrSurface), pt("Point near the knot"), direction()},
+          {obj1("Curve or surface", curveOrSurface), ptOn("Point near the knot"), direction()},
           [](CommandContext& c) {
             const TopoDS_Shape was = shapeOf(c, 0), now = nurbs::removeKnot(was, c.point(1), dirOf(c.text(2)));
             put(c, c.object(0), now, "knot");
             sayPoints(c, was, now);
           }});
   add(r, {"InsertControlPoint", {}, "Add a control point to a curve, or a row of them to a surface, where you pick", group, Persona::All,
-          {obj1("Curve or surface", curveOrSurface), pt("Place for the control point"), direction()},
+          {obj1("Curve or surface", curveOrSurface), ptOn("Place for the control point"), direction()},
           [](CommandContext& c) {
             const TopoDS_Shape was = shapeOf(c, 0), now = nurbs::insertControlPoint(was, c.point(1), dirOf(c.text(2)));
             put(c, c.object(0), now, "points");
@@ -190,7 +196,7 @@ void registerNurbsEditCommands(CommandRegistry& r) {
           }});
   add(r, {"RemoveControlPoint", {}, "Take out the control point (on a surface the row) nearest a point; the shape changes a little",
           group, Persona::All,
-          {obj1("Curve or surface", curveOrSurface), pt("Point at or near the control point"), direction()},
+          {obj1("Curve or surface", curveOrSurface), ptOn("Point at or near the control point"), direction()},
           [](CommandContext& c) {
             const TopoDS_Shape was = shapeOf(c, 0), now = nurbs::removeControlPoint(was, c.point(1), dirOf(c.text(2)));
             put(c, c.object(0), now, "points");
@@ -220,17 +226,15 @@ void registerNurbsEditCommands(CommandRegistry& r) {
               for (auto id : c.objects(0))
                 put(c, id, nurbs::makeUniform(c.doc().get(id)->shape, dir == Dir::Both ? dir : dirOf(c.text(1))), "uniform");
             }});
-  add(r, {"Weight", {}, "Set the weight of the control point nearest a point", group, Persona::All,
-          {obj1("Curve or surface", curveOrSurface), pt("Point at or near the control point"), num("Weight", "1")},
+  add(r, {"Weight", {}, "Set the weight of control points: more than 1 pulls the shape closer", group, Persona::All,
+          {obj1("Curve or surface", curveOrSurface), pts("Points at or near the control points", 1), num("Weight", "1")},
           [](CommandContext& c) {
             const double w = c.number(2);
             if (w <= 0) throw GeometryError("a weight must be more than zero");
-            const int i = nurbs::nearestControlPoint(shapeOf(c, 0), c.point(1));
-            const TopoDS_Shape now = nurbs::setWeights(shapeOf(c, 0), {i}, w);
-            put(c, c.object(0), now, "weight");
-            const auto p = nurbs::controlPoints(now);
-            c.resultMessage = "Control point " + (p.uCount ? "(" + std::to_string(i / p.vCount + 1) + ", " + std::to_string(i % p.vCount + 1) + ")" : std::to_string(i + 1)) +
-                              " now weighs " + fmt(w, 6);
+            std::vector<int> which;
+            for (auto& p : c.points(1)) which.push_back(nurbs::nearestControlPoint(shapeOf(c, 0), p));
+            put(c, c.object(0), nurbs::setWeights(shapeOf(c, 0), which, w), "weight");
+            c.resultMessage = std::to_string(which.size()) + " control point" + (which.size() == 1 ? " weighs " : "s weigh ") + fmt(w, 6) + " now";
           }});
   add(r, {"MoveUVN", {}, "Move a surface's control point along the surface's own directions", group, Persona::All,
           {objs("Surface", oneSurface, 1, false), pts("Points at or near the control points", 1),
@@ -284,10 +288,10 @@ void registerNurbsEditCommands(CommandRegistry& r) {
             for (auto id : c.objects(0)) put(c, id, nurbs::makeNonPeriodic(c.doc().get(id)->shape), "periodic");
           }});
   add(r, {"CrvSeam", {}, "Move the start of a closed curve (the shape stays)", "Curves", Persona::All,
-          {objs("Closed curve", isCurve, 1, false), pt("New start")},
+          {objs("Closed curve", isCurve, 1, false), ptOn("New start")},
           [](CommandContext& c) { put(c, c.object(0), nurbs::moveSeam(shapeOf(c, 0), c.point(1)), "seam"); }});
   add(r, {"SrfSeam", {}, "Move the seam of a closed surface (the shape stays)", group, Persona::All,
-          {objs("Closed surface", oneSurface, 1, false), pt("New place for the seam"),
+          {objs("Closed surface", oneSurface, 1, false), ptOn("New place for the seam"),
            option("Direction", {"Auto", "U", "V", "Both"}, "Auto")},
           [](CommandContext& c) {
             Dir d = dirOf(c.text(2));

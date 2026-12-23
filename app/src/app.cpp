@@ -1056,7 +1056,7 @@ void App::commandArea(const ImVec2& pos, const ImVec2& size) {
   ImGui::EndChild();
 
   std::string prompt = asking_ ? asking_->ask + (asking_->def.empty() ? "" : " <" + asking_->def + ">")
-                       : session_.status() == CommandSession::Status::Collecting ? session_.prompt()
+                       : session_.status() == CommandSession::Status::Collecting ? session_.prompt(false)
                                                                                  : "Command";
   if (std::string held = aidsText(); !held.empty() && !asking_) prompt += " [" + held + "]";
   ImGui::AlignTextToFramePadding();
@@ -1091,7 +1091,7 @@ void App::commandArea(const ImVec2& pos, const ImVec2& size) {
   // Options wait beside the question; a click moves one on to its next choice.
   if (!asking_)
     for (auto& [opt, value] : session_.options()) {
-      if (ImGui::SmallButton((opt->prompt + "=" + value).c_str())) {
+      if (ImGui::SmallButton((opt->prompt + "=" + value + "###" + opt->prompt).c_str())) {
         if (opt->kind == InputKind::Choice) session_.setOption(opt->prompt);
         else input_ = opt->prompt + "=";
         focusInput_ = true;
@@ -1430,7 +1430,8 @@ void App::viewport(ViewPanel& v, int index) {
               session_.feedPoint(hoverSnap_.point);
             }
           } else {
-            auto hit = v.vr->pick(doc_, v.cam, int(mx), int(my), int(5 * uiPx()));
+            const bool edgesFirst = commandWantsObjects() && session_.currentInput() && session_.currentInput()->acceptEdges;
+            auto hit = v.vr->pick(doc_, v.cam, int(mx), int(my), int(5 * uiPx()), edgesFirst);
             if (!hit) hit.id = textHit(v, m);
             if (hit) {
               // The selection filter: a kind that is filtered out cannot be picked; look for

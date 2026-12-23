@@ -82,10 +82,27 @@ static std::string takeObjectArgs(Document& doc, const std::string& lowered) {
 bool App::pointsCommand(const std::string& line) {
   std::string l = takeObjectArgs(doc_, lowerOf(line));
   while (!l.empty() && l.back() == ' ') l.pop_back();
+  if (!cpSel_.empty() && session_.status() != CommandSession::Status::Collecting && pickedPointsCommand(l)) return true;
+  if (l == "selu" || l == "selv" || l == "seluv" || l == "nextu" || l == "nextv" || l == "prevu" || l == "prevv" || l.rfind("addnext", 0) == 0 ||
+      l.rfind("addprev", 0) == 0) {
+    print("Pick a control point first (PointsOn shows them)");
+    return true;
+  }
+  if (l == "editpton") {
+    int n = 0;
+    for (auto id : doc_.selection())
+      if (auto o = doc_.get(id); o && o->kind() == GeomKind::Curve && srf::hasControlPoints(o->shape))
+        pointsOn_.insert(id), editPoints_.insert(id), ++n;
+    print(n ? "Edit points on for " + std::to_string(n) + " curve" + (n == 1 ? "" : "s") + ". They lie on the curve; drag one and the curve goes through its new place."
+            : "Select curves first, then EditPtOn. Polycurves need Explode first.");
+    cpSel_.clear();
+    doc_.clearSelection();
+    return true;
+  }
   if (l == "pointson") {
     int n = 0;
     for (auto id : doc_.selection())
-      if (auto o = doc_.get(id); o && srf::hasControlPoints(o->shape)) pointsOn_.insert(id), ++n;
+      if (auto o = doc_.get(id); o && srf::hasControlPoints(o->shape)) pointsOn_.insert(id), editPoints_.erase(id), ++n;
     if (n == 0) print("Select curves or surfaces first, then PointsOn (F10). Polysurfaces need Explode first.");
     else print("Control points on for " + std::to_string(n) + " object" + (n == 1 ? "" : "s") +
                ". Click points to pick them (Shift adds), drag to move. PointsOff (F11) hides them.");
@@ -165,45 +182,45 @@ bool App::pickedPointsCommand(const std::string& l) {
       print("Edit points are only for moving. PointsOn shows the control points.");
       return true;
     }
-  try {
-    if (cmd == "weight") {
-      double w = 0;
-      if (!(ss >> w) || w <= 0) {
-        print("Type the weight on the same line, for example Weight 2 (more than 1 pulls the shape closer)");
-        return true;
-      }
-      editPicked("Weight", [w](const TopoDS_Shape& s, const std::vector<int>& i) { return nurbs::setWeights(s, i, w); });
-      print("Set the weight of " + count);
-    } else if (cmd == "moveuvn") {
-      double u = 0, v = 0, n = 0;
-      if (!(ss >> u >> v >> n)) {
-        print("Type the distances in U, V and along the normal on the same line, for example MoveUVN 0 0 10");
-        return true;
-      }
-      editPicked("MoveUVN", [=](const TopoDS_Shape& s, const std::vector<int>& i) { return nurbs::moveUVN(s, i, u, v, n); });
-      print("Moved " + count);
-    } else {
-      // Curves lose the picked points; surfaces lose whole rows.
-      editPicked("Delete control points", [](const TopoDS_Shape& s, const std::vector<int>& picked) {
-        const auto p = nurbs::controlPoints(s);
-        std::set<int> gone;
-        nurbs::Dir dir = nurbs::Dir::U;
-        if (p.uCount) {
-          std::set<int> us, vs;
-          for (int k : picked) us.insert(k / p.vCount), vs.insert(k % p.vCount);
-          if (us.size() * std::size_t(p.vCount) == picked.size()) gone = us;
-          else if (vs.size() * std::size_t(p.uCount) == picked.size()) gone = vs, dir = nurbs::Dir::V;
-          else throw GeometryError("on a surface, whole rows can be deleted; SelU or SelV picks the row");
-        } else {
-          gone.insert(picked.begin(), picked.end());
-        }
-        TopoDS_Shape r = s;
-        for (int k : gone) r = nurbs::removeControlPoint(r, p.at[std::size_t(!p.uCount ? k : dir == nurbs::Dir::U ? k * p.vCount : k)], dir);
-        return r;
-      });
-      cpSel_.clear();
-      print("Deleted " + count);
+  if (cmd != "delete") {
+    // The model's own command, with the object and the picked points already given.
+    const ObjectId id = cpSel_.begin()->first;
+    if (cpSel_.rbegin()->first != id) {
+      print("Pick control points of one object at a time for this");
+      return true;
     }
+    const auto* net = controlNet(id);
+    doc_.clearSelection();
+    session_.cplane = views_[activeView_].cam.cplane();
+    session_.start(cmd);
+    session_.feedObjects({id});
+    for (auto& [o, i] : cpSel_)
+      if (net && i < int(net->points.size())) session_.feedPoint(net->points[std::size_t(i)]);
+    session_.enter();
+    for (std::string t; ss >> t;) session_.feedText(t);
+    return true;
+  }
+  try {
+    // Curves lose the picked points; surfaces lose whole rows.
+    editPicked("Delete control points", [](const TopoDS_Shape& s, const std::vector<int>& picked) {
+      const auto p = nurbs::controlPoints(s);
+      std::set<int> gone;
+      nurbs::Dir dir = nurbs::Dir::U;
+      if (p.uCount) {
+        std::set<int> us, vs;
+        for (int k : picked) us.insert(k / p.vCount), vs.insert(k % p.vCount);
+        if (us.size() * std::size_t(p.vCount) == picked.size()) gone = us;
+        else if (vs.size() * std::size_t(p.uCount) == picked.size()) gone = vs, dir = nurbs::Dir::V;
+        else throw GeometryError("on a surface, whole rows can be deleted; SelU or SelV picks the row");
+      } else {
+        gone.insert(picked.begin(), picked.end());
+      }
+      TopoDS_Shape r = s;
+      for (int k : gone) r = nurbs::removeControlPoint(r, p.at[std::size_t(!p.uCount ? k : dir == nurbs::Dir::U ? k * p.vCount : k)], dir);
+      return r;
+    });
+    cpSel_.clear();
+    print("Deleted " + count);
   } catch (const std::exception& e) {
     print(std::string("Could not change the control points: ") + e.what());
   }

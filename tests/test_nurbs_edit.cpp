@@ -546,7 +546,7 @@ TEST_CASE("Join follows the tolerance, counts edges and keeps apart what does no
     const auto n = nurbs::countEdges(shape(d, a));
     CHECK(n.joined == 1);
     CHECK(n.naked == 6);
-    CHECK(said.find("6 naked edges") != std::string::npos);
+    CHECK(said.find("1 edge joined, 6 naked edges") != std::string::npos);
   }
   SUBCASE("further apart nothing is joined, and JoinEdge closes it") {
     const auto b = plane(2.5 * tol);

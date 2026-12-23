@@ -59,8 +59,21 @@ bool blocked(const render::SceneCache& cache, const render::Ray& ray, double tMa
 
 std::optional<Vec3> hitObject(const render::SceneCache& cache, const render::Ray& ray, ObjectId id) {
   auto it = cache.entries().find(id);
-  if (it == cache.entries().end() || !it->second.mesh || it->second.mesh->indices.empty()) return std::nullopt;
+  if (it == cache.entries().end() || !it->second.mesh) return std::nullopt;
   const auto& m = *it->second.mesh;
+  if (m.indices.empty()) {  // a curve: its point nearest the line of sight
+    std::optional<Vec3> r;
+    double least = 1e300;
+    const Vec3 d = ray.dir.normalized();
+    auto flat = [&](const Vec3& p) { return p - ray.origin - d * (p - ray.origin).dot(d); };
+    for (auto& pl : m.edgePolylines)
+      for (std::size_t i = 1; i < pl.size(); ++i) {
+        const Vec3 a = flat(pl[i - 1]), ab = flat(pl[i]) - a;
+        const double L = ab.dot(ab), t = L > 0 ? std::clamp(-a.dot(ab) / L, 0.0, 1.0) : 0.0, g = (a + ab * t).length();
+        if (g < least) least = g, r = pl[i - 1] + (pl[i] - pl[i - 1]) * t;
+      }
+    return r;
+  }
   Vec3 org = ray.origin - m.origin;
   auto P = [&](std::uint32_t i) { return Vec3{m.positions[3 * i], m.positions[3 * i + 1], m.positions[3 * i + 2]}; };
   double best = 1e300;
