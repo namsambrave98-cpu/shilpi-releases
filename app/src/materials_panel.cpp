@@ -131,7 +131,8 @@ bool materialCombo(const char* label, Document& doc, std::string& id, const char
 }
 
 MaterialsPanel::MaterialsPanel(Document& doc, render::Gpu& gpu, const render::SceneCache& cache, Host host)
-    : doc_(doc), host_(std::move(host)), previews_(std::make_unique<render::MaterialPreviews>(gpu)),
+    : doc_(doc), host_(std::move(host)), handles_(doc), uv_(doc, gpu, {host_.print, host_.run}),
+      refresh_([&cache] { cache.materials().refresh(); }), previews_(std::make_unique<render::MaterialPreviews>(gpu)),
       bigCache_(std::make_unique<render::SceneCache>(gpu, &cache)), big_(std::make_unique<render::ViewportRenderer>(gpu, *bigCache_)) {
   g_previews = previews_.get();
 }
@@ -414,17 +415,19 @@ bool MaterialsPanel::textureEditor(RenderMaterial& m, TexSlot slot) {
     if (t.pattern == TexturePattern::Image) ch |= ImGui::Checkbox("Normal map", &t.normalMap);
     if (!t.normalMap) ch |= number("Depth (mm)", t.depth, 0.01f, "%.3g", 0, 1000);
   }
-  const char* how[] = {"Real size, on every side", "Real size, from above", "Mapping channel"};
+  const char* how[] = {"Real size", "Real size, from above", "Fitted to the mapping"};
   int pr = int(t.projection);
   if (ImGui::Combo("Laid", &pr, how, 3)) {
     // Moving to a channel starts with the picture once over the mapping, as Rhino does.
     if (pr == 2 && t.projection != TexProjection::Channel) t.realSize = false;
     t.projection = TexProjection(pr), ch = true;
   }
-  hint("Real size needs no mapping: it follows each part's own axes.\nA mapping channel uses the object's planar, box, cylinder, ball, surface or unwrapped mapping.");
-  if (t.projection == TexProjection::Channel) {
+  hint("Real size: laid on every side of a part along its own axes, or by the part's mapping once it has one.\nFitted: stretched over the part's mapping, or over each surface where there is none.");
+  if (t.projection != TexProjection::Flat) {
     ch |= ImGui::InputInt("Channel", &t.channel);
     t.channel = std::clamp(t.channel, 1, 99999);
+  }
+  if (t.projection == TexProjection::Channel) {
     ch |= ImGui::Checkbox("Sizes in mm", &t.realSize);
     hint("On: the size below is the real size on the part.\nOff: the picture is fitted to the mapping and repeated.");
   }
@@ -533,7 +536,19 @@ void MaterialsPanel::editor() {
   }
   const std::string& T = m.type;
   const bool all = T == "PBR" || T == "Custom";
-  if (T != "Emission" && T != "Picture" && colorEdit("Colour", m.base)) ch = true;
+  const Color wasBase = m.base;
+  if (T != "Emission" && T != "Picture" && colorEdit("Colour", m.base)) {
+    ch = true;
+    // A pattern over the colour goes with it: its own two colours keep their difference.
+    auto& t = m.slot(TexSlot::Color);
+    if (t.used() && t.pattern != TexturePattern::Image) {
+      auto shift = [&](Color& c) {
+        auto k = [](int v, int now, int was) { return std::uint8_t(std::clamp(int(std::lround(v * double(now + 8) / (was + 8))), 0, 255)); };
+        c = Color{k(c.r, m.base.r, wasBase.r), k(c.g, m.base.g, wasBase.g), k(c.b, m.base.b, wasBase.b)};
+      };
+      shift(t.a), shift(t.b);
+    }
+  }
   if (all || T == "Metal" || T == "Plastic" || T == "Paint" || T == "Glass" || T == "Gem") ch |= percent(T == "Glass" || T == "Gem" ? "Clarity" : "Gloss", m.roughness, true);
   if (all) ch |= percent("Metallic", m.metallic);
   if (all || T == "Plastic" || T == "Paint" || T == "Picture") ch |= percent("Reflectivity", m.reflectivity);
@@ -645,6 +660,7 @@ void MaterialsPanel::library() {
 
 void MaterialsPanel::windows() {
   if (libraryOpen_) library();
+  uv_.draw();
 }
 
 void MaterialsPanel::dropOnView(const std::function<render::PickHit()>& pick) {
@@ -764,7 +780,7 @@ void MaterialsPanel::mappingSection(ObjectId id) {
   auto mat = materialOf(doc_, *doc_.get(id));
   bool uses = false;
   if (mat)
-    for (auto& t : mat->tex) uses = uses || (t.active() && t.projection == TexProjection::Channel && t.channel == channel_);
+    for (auto& t : mat->tex) uses = uses || (t.active() && t.projection != TexProjection::Flat && t.channel == channel_);
   if (m && !uses) {
     ImGui::TextWrapped("The material does not use this channel.");
     if (mat && documentMaterial(doc_, mat->id) && ImGui::Button("Lay its textures by this channel")) {
@@ -773,7 +789,10 @@ void MaterialsPanel::mappingSection(ObjectId id) {
           if (x->id == mat->id) {
             RenderMaterial r = *x;
             for (auto& t : r.tex)
-              if (t.used()) t.projection = TexProjection::Channel, t.channel = channel_;
+              if (t.used()) {
+                t.channel = channel_;
+                if (t.projection == TexProjection::Flat) t.projection = TexProjection::Box;
+              }
             x = std::make_shared<const RenderMaterial>(r);
           }
       });
@@ -786,6 +805,28 @@ bool MaterialsPanel::command(const std::string& line) {
   const std::string c = lower(line.substr(0, line.find(' ')));
   if (c == "materials" || c == "rendermaterialeditor" || c == "materialeditor") {
     host_.openPanel();
+    return true;
+  }
+  if (c == "mappingwidget") {
+    std::vector<ObjectId> ids(doc_.selection().begin(), doc_.selection().end());
+    int ch = std::atoi(line.substr(std::min(line.size(), c.size())).c_str());
+    if (ch < 1) ch = channel_;
+    if (ids.empty()) host_.print("Select objects first");
+    else if (!handles_.show(ids, ch)) host_.print("None of them has a planar, box, cylindrical or spherical mapping on channel " + std::to_string(ch));
+    else host_.print("Drag the arrows to move the mapping, the arcs to turn it, the squares to size it. MappingWidgetOff hides them.");
+    return true;
+  }
+  if (c == "mappingwidgetoff") {
+    handles_.hide();
+    return true;
+  }
+  if (c == "uveditor") {
+    uv_.open(doc_.selection().empty() ? kNoObject : *doc_.selection().begin(), channel_);
+    return true;
+  }
+  if (c == "refreshalltextures") {
+    refresh_();
+    host_.print("Pictures read again");
     return true;
   }
   if (c == "materiallibrary" || c == "libraries") {

@@ -3,6 +3,8 @@
 // selected objects (in Properties). Dragging a material onto a part gives it to the part.
 #pragma once
 
+#include "mapping_tools.hpp"
+
 #include <akriti/document.hpp>
 #include <akriti/materials.hpp>
 #include <akriti/render/material_preview.hpp>
@@ -41,6 +43,7 @@ class MaterialsPanel {
   void dropOnView(const std::function<render::PickHit()>& pick);
   bool command(const std::string& line);
   void edit(const std::string& id) { current_ = id; }
+  MappingHandles& handles() { return handles_; }
 
  private:
   void grid();
@@ -57,6 +60,9 @@ class MaterialsPanel {
 
   Document& doc_;
   Host host_;
+  MappingHandles handles_;
+  UvEditor uv_;
+  std::function<void()> refresh_;
   std::unique_ptr<render::MaterialPreviews> previews_;
   std::unique_ptr<render::SceneCache> bigCache_;
   std::unique_ptr<render::ViewportRenderer> big_;

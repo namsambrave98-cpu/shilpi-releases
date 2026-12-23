@@ -5,6 +5,7 @@
 // without dragging asks for a typed value. Every change runs as a normal command, so
 // it is one undo step.
 #include "app.hpp"
+#include "materials_panel.hpp"
 
 #include <akriti/geometry.hpp>
 
@@ -88,7 +89,7 @@ void App::gumballUpdate(ViewPanel& v, int index, ImVec2 p0, float scale, std::ui
   if (g.typedOpen) return;  // the typed-value box has the mouse
   if (g.active < 0) {
     g.hover = Gumball::None;
-    if (!gumballOn_ || busy || doc_.selection().empty() || dragButton_ >= 0) return;
+    if (!gumballOn_ || busy || doc_.selection().empty() || dragButton_ >= 0 || materialsUi_->handles().on()) return;
     gumballPlace(v);
     if (!g.box.valid()) return;
   }
@@ -424,7 +425,7 @@ std::vector<render::OverlayLine> App::gumballPreview(int index) const {
 void App::gumballDraw(const ViewPanel& v, int index, ImDrawList* dl, ImVec2 p0, float scale, std::uint32_t pw,
                       std::uint32_t ph) {
   const Gumball& g = gumball_;
-  bool show = gumballOn_ && session_.status() != CommandSession::Status::Collecting && !doc_.selection().empty();
+  bool show = gumballOn_ && !materialsUi_->handles().on() && session_.status() != CommandSession::Status::Collecting && !doc_.selection().empty();
   if (!show || (g.active >= 0 && g.view != index) || g.size <= 0) return;
   auto proj = [&](const Vec3& p, ImVec2& out) {
     double sx, sy;

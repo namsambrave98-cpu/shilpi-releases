@@ -195,10 +195,16 @@ fn finishUv(s : i32, t : vec2<f32>, x : vec2<f32>, y : vec2<f32>, layer : i32) -
   return o;
 }
 
+// Does this slot go by a mapping channel here? The box style does once the object has that channel.
+fn viaChannel(s : i32) -> bool {
+  let pr = mtl.s[s].i.z;
+  return pr == 2 || (pr == 0 && channelIndex(mtl.s[s].i.w) >= 0);
+}
+
 // Texture coordinates of a slot. For the box style, `axis` says which pair of sides.
 fn slotUv(s : i32, h : Here, axis : i32) -> Uv {
   let flags = mtl.s[s].f.x;
-  if (mtl.s[s].i.z == 2) {
+  if (viaChannel(s)) {
     let k = channelIndex(mtl.s[s].i.w);
     let real = (flags & 1) != 0;
     if (k < 0 || map.ch[k].i.x == 1) {
@@ -265,7 +271,7 @@ fn slotUv(s : i32, h : Here, axis : i32) -> Uv {
 // How much each pair of sides counts for the box style. Flat parts take one; round parts blend
 // softly between two where the texture has no edges that would show double.
 fn sideWeights(s : i32, h : Here) -> vec3<f32> {
-  if (mtl.s[s].i.z != 0) { return vec3<f32>(0.0, 0.0, 1.0); }
+  if (mtl.s[s].i.z != 0 || viaChannel(s)) { return vec3<f32>(0.0, 0.0, 1.0); }
   let g = select(0, 1, (mtl.s[s].f.x & 2) != 0);
   let n = vec3<f32>(dot(map.frame[g].x.xyz, h.n), dot(map.frame[g].y.xyz, h.n), dot(map.frame[g].z.xyz, h.n));
   let side = boxSide(vec3<f32>(0.0), n, true);

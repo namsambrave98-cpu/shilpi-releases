@@ -36,9 +36,10 @@ bool patternHasGrain(TexturePattern p);
 
 // Where a texture's coordinates come from.
 enum class TexProjection {
-  Box = 0,   // real size, laid on each side of the part in the part's own axes (Rhino's WCS/OCS box style)
+  Box = 0,   // real size: by the object's mapping channel once it has one, else laid on each side of the
+             // part in the part's own axes (like Rhino's WCS/OCS box style)
   Flat = 1,  // real size, straight down the part's Z axis (WCS/OCS)
-  Channel = 2,  // the object's mapping channel (planar, box, cylinder, sphere, surface, custom, unwrap)
+  Channel = 2,  // always the object's mapping channel, its surface's own coordinates without one (planar, box, cylinder, sphere, surface, custom, unwrap)
 };
 
 enum class TexSlot { Color = 0, Bump, Roughness, Metallic, Opacity, Emission };

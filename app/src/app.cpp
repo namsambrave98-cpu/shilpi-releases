@@ -1262,7 +1262,8 @@ void App::viewport(ViewPanel& v, int index) {
   }
   gumballUpdate(v, index, p0, scale, pw, ph, hovered);
   pointsUpdate(v, index, p0, scale, pw, ph, hovered);
-  const bool gumballBusy = gumball_.active >= 0 || (hovered && gumball_.hover >= 0) || cpDrag_.active || (hovered && cpHover_);
+  const bool mappingBusy = dragButton_ < 0 && materialsUi_->handles().update(v.cam, index, p0, scale, pw, ph, hovered);
+  const bool gumballBusy = mappingBusy || gumball_.active >= 0 || (hovered && gumball_.hover >= 0) || cpDrag_.active || (hovered && cpHover_);
   if (hovered) {
     // Wheel zoom at the cursor.
     if (io.MouseWheel != 0 && !v.locked) {
@@ -1448,6 +1449,7 @@ void App::viewport(ViewPanel& v, int index) {
   drawAnnotations(v, dl, p0, scale, pw, ph);
   gumballDraw(v, index, dl, p0, scale, pw, ph);
   if (gumball_.typedOpen && gumball_.view == index) gumballTypedInput();
+  materialsUi_->handles().draw(v.cam, index, dl, p0, scale, pw, ph);
   pointsDraw(v, index, dl, p0, scale, pw, ph);
   drawSubObjects(v, dl, p0, scale, pw, ph);
   // Title, active frame, snap marker, window-selection rectangle.

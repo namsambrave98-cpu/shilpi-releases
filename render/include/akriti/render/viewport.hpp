@@ -205,6 +205,7 @@ class ViewportRenderer {
   struct SlotLine {
     float width = 1;          // pixels
     bool wide = false;        // needs drawWide
+    bool picked = false;      // a selected object
     bool draw = true;
   };
   std::vector<SlotLine> lines_;                // per draw slot

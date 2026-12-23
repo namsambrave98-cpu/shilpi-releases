@@ -757,7 +757,7 @@ void ViewportRenderer::writeObjectUniforms(const Document& doc, const Camera& ca
     if (hiddenLine && !ghost) face = paper;
     setColor(u.color, face, (opt.xray || ghost) ? 0.35f : 1.0f);
     if (opt.rendered && !curveLike) {
-      if (sel) setColor(u.color2, opt.selection, 0.5f), face = c;
+      if (sel) setColor(u.color2, opt.selection, 0.18f), face = c;
       setColor(u.color, face, ghost ? 0.35f : 1.0f);
       u.mat[1] = 0.5f;
       if (!ghost) addDraws(doc, cam, id, *o, entry, slotToId_.size() - 1);
@@ -772,6 +772,7 @@ void ViewportRenderer::writeObjectUniforms(const Document& doc, const Camera& ca
     line.width = opt.printDisplay ? std::max(1.0f, float(pen * opt.pixelsPerMm)) : 1.0f;
     setLine(u, *o, line.width, &doc.linetypeOf(*o));
     line.wide = line.width > 1.25f || u.line[1] > 1.5f || opt.hiddenDashed;
+    line.picked = sel;
     lines_.push_back(line);
     std::size_t at = data.size();
     data.resize(at + kObjStride, 0);
@@ -901,8 +902,9 @@ void ViewportRenderer::addDraws(const Document& doc, const Camera& cam, ObjectId
   auto needsStored = [&](const MaterialPtr& m) {
     if (m)
       for (auto& t : m->tex)
-        if (t.active() && t.projection == TexProjection::Channel) {
+        if (t.active() && t.projection != TexProjection::Flat) {
           auto* c = o.mapping ? o.mapping->channel(t.channel) : nullptr;
+          if (!c && t.projection == TexProjection::Box) continue;
           if (!c || c->type == MappingType::Surface || c->type == MappingType::Custom || c->type == MappingType::Unwrap) return true;
         }
     return false;
@@ -1035,7 +1037,8 @@ void ViewportRenderer::drawScene(WGPURenderPassEncoder pass, const std::vector<O
     if (!e.edgeVertexCount) continue;
     if (!pick && i < lines_.size() && lines_[i].wide) continue;
     // Surface edges can be hidden; curves are always drawn.
-    if (!pick && (!opt.edges || opt.rendered) && e.indexCount) continue;  // Rendered hides surface edges, as Rhino does
+    // Rendered hides surface edges, as Rhino does, but shows those of picked objects in the highlight colour.
+    if (!pick && (!opt.edges || (opt.rendered && !(i < lines_.size() && lines_[i].picked))) && e.indexCount) continue;
     bindObject(i);
     wgpuRenderPassEncoderSetVertexBuffer(pass, 0, e.edges, 0, WGPU_WHOLE_SIZE);
     wgpuRenderPassEncoderDraw(pass, e.edgeVertexCount, 1, 0, 0);
