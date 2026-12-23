@@ -186,8 +186,11 @@ void afterCommand(Document& doc, const CommandDef& def, const std::vector<InputV
     }
   std::set<ObjectId> fresh;
   if (gRecording && hasObjectInput && !created.empty()) {
+    // A command that changed or used up one of its own inputs cannot be run again from them: with
+    // history it would act a second time on what it had already cut.
     bool inPlace = false;
     for (auto id : created) inPlace |= inputs.count(id) > 0;
+    for (auto id : inputs) inPlace |= changed.count(id) > 0 || !doc.get(id);
     if (!inPlace) {
       HistoryRecord rec;
       rec.command = def.name;

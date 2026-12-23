@@ -88,6 +88,10 @@ void selectCases() {
   C("Snapshots", "Line 0,0 5,0; Snapshots Save a; Move $1 enter 0,0,0 0,7,0", "Snapshots Restore a", "N=1 box=0,0,0,5,0,0");
   C("GetUserText", "Line 0,0 5,0; SetUserText $1 enter K V", "GetUserText $1 enter *", "out~K");
   C("History", "", "History Yes", "");
+  // With history being recorded, a command that edits its own input must act once, not twice.
+  C("ExtractMeshFaces", "History Yes; MeshBox 0,0 10,10 10", "ExtractMeshFaces $1.f(5,5,10) enter", "N=2 a=600");
+  C("History", "History Yes; Line 0,0 10,0; Line 0,10 10,10; Loft $1 $2 enter No Straight", "Move $2 enter 0,0,0 0,10,0", "N=3 a=200");
+  C("History", "", "History No", "");
   C("HistoryUpdate", "", "HistoryUpdate", "");
   C("SetName", "Line 0,0 5,0", "SetName $1 One", "");
 }

@@ -56,7 +56,7 @@ bool close(double got, double want) { return std::abs(got - want) <= std::max(1e
 }  // namespace
 
 void C(const char* command, const std::string& setup, const std::string& line, const std::string& expect) {
-  if (!gOnly.empty() && gOnly != command) return;
+  if (!gOnly.empty() && ("," + gOnly + ",").find("," + std::string(command) + ",") == std::string::npos) return;
   ++gRun;
   Document d;
   std::string printed, bad;
@@ -80,6 +80,10 @@ void C(const char* command, const std::string& setup, const std::string& line, c
   if (bad.empty()) {
     d.clearSelection();
     try {
+      if (getenv("AUDIT_SHOW")) {
+        for (auto id : before) printf("     before #%llu %s\n", (unsigned long long)id, geom::describe(d.get(id)->shape).c_str());
+        printf("     -> %s\n", fill(parts(line, before, d), before).c_str());
+      }
       CommandSession::runLine(d, fill(parts(line, before, d), before), Plane::worldXY(), say);
       if (wantErr) bad = "should have refused";
     } catch (const std::exception& e) {
@@ -100,6 +104,7 @@ void C(const char* command, const std::string& setup, const std::string& line, c
     int faces = 0, edges = 0;
     for (auto id : changed) {
       auto o = d.get(id);
+      if (getenv("AUDIT_SHOW")) printf("     #%llu a=%g v=%g %s\n", (unsigned long long)id, geom::area(o->shape), geom::volume(o->shape), geom::describe(o->shape).c_str());
       const TopoDS_Shape& s = o->shape;
       if (s.IsNull()) continue;
       box.add(geom::boundingBox(s, true));
@@ -186,6 +191,7 @@ void curveCases();
 void draftingCases();
 void selectCases();
 void analyzeCases();
+void meshCases();
 int main(int argc, char** argv) {
   if (argc > 1) gOnly = argv[1];
   transformCases();
@@ -195,6 +201,7 @@ int main(int argc, char** argv) {
   draftingCases();
   selectCases();
   analyzeCases();
+  meshCases();
   printf("%d cases, %d failed\n", gRun, gFail);
   return gFail ? 1 : 0;
 }
