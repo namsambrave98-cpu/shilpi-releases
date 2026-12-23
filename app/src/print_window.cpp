@@ -325,7 +325,7 @@ void LayoutsUi::printWindow() {
   if (!ImGui::Begin("Print", &print_, ImGuiWindowFlags_NoCollapse)) return ImGui::End();
   const auto& all = doc.state().layouts;
   if (all.empty()) which_ = 3;
-  ImGui::BeginChild("options", {355 * uiPx(), 0});
+  ImGui::BeginChild("options", {385 * uiPx(), 0});
   ImGui::SeparatorText("Print");
   ImGui::RadioButton("A model view", &which_, 3);
   ImGui::BeginDisabled(all.empty());

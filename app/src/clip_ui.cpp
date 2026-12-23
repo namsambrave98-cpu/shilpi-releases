@@ -90,6 +90,7 @@ void App::clippingProperties(ObjectId id) {
     if (ImGui::SmallButton("Clear##layers")) edit("Layers clipped", [](ClipOptions& c) { c.layers.clear(); });
     ImGui::EndDisabled();
     if (ImGui::BeginPopup("cliplayers")) {
+      ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1);
       for (auto& l : doc_.state().layers) {
         bool on = q.layers.count(l.id) > 0;
         if (ImGui::Checkbox((doc_.layerPath(l.id) + "##" + std::to_string(l.id)).c_str(), &on))
@@ -98,6 +99,7 @@ void App::clippingProperties(ObjectId id) {
             else c.layers.erase(l.id);
           });
       }
+      ImGui::PopStyleVar();
       ImGui::EndPopup();
     }
     ImGui::Unindent();

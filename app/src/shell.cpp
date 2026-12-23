@@ -802,7 +802,8 @@ void App::sidePanel(const ImVec2& pos, const ImVec2& size) {
   ImGui::SetNextWindowSize(size);
   ImGui::Begin("##side", nullptr,
                ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoMove |
-                   ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBringToFrontOnFocus);
+                   ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoScrollbar |
+                   ImGuiWindowFlags_NoScrollWithMouse);
   // Drag the left border to change the width.
   const float pad = ImGui::GetStyle().WindowPadding.y;
   ImGui::SetCursorScreenPos({pos.x, pos.y + pad});
@@ -816,39 +817,24 @@ void App::sidePanel(const ImVec2& pos, const ImVec2& size) {
     int me = at++;
     return ImGui::BeginTabItem(name, nullptr, showSideTab_ == me ? ImGuiTabItemFlags_SetSelected : 0);
   };
+  // The tabs stay; what is under them scrolls.
+  auto body = [](auto&& panel) {
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, IM_COL32(0, 0, 0, 0));
+    ImGui::BeginChild("body");
+    ImGui::PopStyleColor();
+    panel();
+    ImGui::EndChild();
+    ImGui::EndTabItem();
+  };
   if (ImGui::BeginTabBar("side", ImGuiTabBarFlags_FittingPolicyScroll)) {
-    if (tab("Properties")) {
-      propertiesPanel();
-      ImGui::EndTabItem();
-    }
-    if (tab("Layers")) {
-      layersPanel();
-      ImGui::EndTabItem();
-    }
-    if (tab("Display")) {
-      displayPanel();
-      ImGui::EndTabItem();
-    }
-    if (tab("Views")) {
-      viewsPanel();
-      ImGui::EndTabItem();
-    }
-    if (tab("Sheets")) {
-      sheetsPanel();
-      ImGui::EndTabItem();
-    }
-    if (tab("Python")) {
-      pythonPanel();
-      ImGui::EndTabItem();
-    }
-    if (tab("AI")) {
-      ai_->tab();
-      ImGui::EndTabItem();
-    }
-    if (persona_ == Persona::Bim && tab("Schedule")) {
-      schedulePanel();
-      ImGui::EndTabItem();
-    }
+    if (tab("Properties")) body([&] { propertiesPanel(); });
+    if (tab("Layers")) body([&] { layersPanel(); });
+    if (tab("Display")) body([&] { displayPanel(); });
+    if (tab("Views")) body([&] { viewsPanel(); });
+    if (tab("Sheets")) body([&] { sheetsPanel(); });
+    if (tab("Python")) body([&] { pythonPanel(); });
+    if (tab("AI")) body([&] { ai_->tab(); });
+    if (persona_ == Persona::Bim && tab("Schedule")) body([&] { schedulePanel(); });
     showSideTab_ = -1;
     ImGui::EndTabBar();
   }

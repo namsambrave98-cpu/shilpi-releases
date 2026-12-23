@@ -763,10 +763,12 @@ bool LayoutsUi::takesKeys() const {
 }
 
 void LayoutsUi::windows() {
+  ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1);   // white boxes on nearly white windows
   if (panel_) panel();
   if (new_) newWindow();
   if (props_) propertiesWindow();
   if (print_) printWindow();
+  ImGui::PopStyleVar();
   if (picking_) pickArea();
   if (import_) {
     bool open = true;
