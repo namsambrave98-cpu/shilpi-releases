@@ -191,6 +191,16 @@ TEST_CASE("Block attributes: each use says its own words") {
     if (e.get(id)->block)
       for (auto& m : blocks::drawn(e, *e.get(id))) there = there || (m->annotation && m->annotation->text == "D-02");
   CHECK(there);
+  if (io::has3dmSupport()) {
+    Document r;
+    io::import3dmBytes(r, io::export3dmBytes(d));
+    std::set<std::string> said;
+    for (auto id : r.objectIds())
+      if (r.get(id)->block)
+        for (auto& m : blocks::drawn(r, *r.get(id)))
+          if (m->annotation) said.insert(m->annotation->text);
+    CHECK(said == std::set<std::string>{"30", "D-01", "D-02"});
+  }
   bool plain = false;
   for (auto id : run(d, "ExplodeBlock #" + std::to_string(two[0]))) plain = plain || (d.get(id)->annotation && d.get(id)->annotation->text == "D-02");
   CHECK(plain);
