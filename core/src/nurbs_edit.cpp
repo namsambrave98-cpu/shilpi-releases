@@ -457,9 +457,9 @@ Num editParameters(const Handle(Geom_BSplineCurve)& c) {
     const int N = 40 * n;
     for (int q = 0; q < N; ++q) {
       const double t = double(q) / N, w = p->Value(a + T * t).X();
-      sx += w * std::cos(2 * M_PI * t), sy += w * std::sin(2 * M_PI * t);
+      sx += w * std::cos(2 * 3.14159265358979323846 * t), sy += w * std::sin(2 * 3.14159265358979323846 * t);
     }
-    double t = std::atan2(sy, sx) / (2 * M_PI);
+    double t = std::atan2(sy, sx) / (2 * 3.14159265358979323846);
     if (t < -1e-12) t += 1;
     r.push_back(a + T * std::max(0.0, t));
     p->SetPole(i, gp_Pnt(0, 0, 0));
