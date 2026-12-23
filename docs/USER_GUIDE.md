@@ -422,6 +422,17 @@ command line below, the same command names and short forms (`L`, `PL`, `C`,
   programs (`.dst`) can't be read. The full list is in
   [parity/GSTAR_COMMANDS.md](parity/GSTAR_COMMANDS.md).
 
+## One file for 2D and 3D
+
+The 2D drafting screen and the 3D screen are two looks at the same file.
+
+- Lines, arcs, circles, ellipses, polylines, splines and points are the same objects on both. Draw or change
+  them on either screen.
+- Text, dimensions, hatches and block inserts are seen in 3D and changed in 2D.
+- Solids, surfaces and meshes are seen from above in 2D, in grey.
+- **Save** as an Akriti file (.akr) to keep everything. A DWG or DXF holds the drawing only.
+- Each drawing tab has its own 3D model. Closing asks once for each file with unsaved work.
+
 ## Drawing sheets
 
 In the Model 3D persona, the *Sheets* tab makes sheets (A4 to A0) with views of
