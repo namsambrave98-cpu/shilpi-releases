@@ -252,6 +252,7 @@ void App::optionsWindow() {
       ImGui::Spacing();
       changed |= ImGui::Checkbox("Dragging always makes a copy", &dragCopies_);
       number("Strength of a drag (%)", dragStrength_, 1, 100);
+      changed |= ImGui::Checkbox("Ask which one when objects lie over each other", &choiceList_);
       ImGui::SeparatorText("What can be picked");
       if (ImGui::Checkbox("Use the selection filter", &selFilter_.on)) applyFilterChange();
       note("The filter's own boxes are in the bar at the bottom, under Filter.");

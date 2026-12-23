@@ -652,6 +652,12 @@ class App {
   bool walking_ = false;                             // WalkAbout: arrow keys walk
   bool showViewProps_ = false, checkNew_ = false, autoCPlane_ = false, cullPoints_ = false, showPrompt_ = true;
   bool gradient_ = false;                            // GradientView
+  // Which of the objects under a click? (select_tools.cpp)
+  struct Choice { std::vector<ObjectId> ids; ImVec2 at{0, 0}; ObjectId hover = kNoObject; bool add = false, away = false, fresh = false; } choice_;
+  bool choiceList_ = true;                            // ask at all
+  bool offerChoice(const ViewPanel& v, double mx, double my, std::uint32_t pw, std::uint32_t ph, ImVec2 at);
+  void choiceMenu();
+  void pickObject(ObjectId id, bool add, bool away);
   bool dragSelectedOnly_ = false;            // a drag that starts on something not picked draws a selection box
   bool smartTrack_ = true, orthoUp_ = false;
   std::vector<Vec3> smart_;                          // points tracked from

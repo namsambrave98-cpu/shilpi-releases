@@ -171,6 +171,115 @@ void App::selectionFilterPopup() {
   if (changed) applyFilterChange();
 }
 
+// ---- which of these? -------------------------------------------------------------------------------------
+
+// The objects whose lines pass within reach of a click, the nearest first. In a shaded view those hidden
+// well behind the front one are left out.
+bool App::offerChoice(const ViewPanel& v, double mx, double my, std::uint32_t pw, std::uint32_t ph, ImVec2 at) {
+  if (!choiceList_) return false;
+  const double reach = 5 * uiPx();
+  const Vec3 eye = v.cam.eye(), look = v.cam.forward();
+  struct Near { ObjectId id; double depth, last; };   // of the lines within reach, the front one and the one at the back
+  std::vector<Near> found;
+  for (auto& [id, e] : cache_.entries()) {
+    if (!e.mesh || !e.mesh->box.valid()) continue;
+    const DisplayMesh& m = *e.mesh;
+    // Its box on the screen first: most objects end there.
+    double x0 = 1e300, y0 = 1e300, x1 = -1e300, y1 = -1e300;
+    bool behind = false;
+    for (int i = 0; i < 8 && !behind; ++i) {
+      double sx, sy;
+      if (!v.cam.project({i & 1 ? m.box.max.x : m.box.min.x, i & 2 ? m.box.max.y : m.box.min.y, i & 4 ? m.box.max.z : m.box.min.z}, pw, ph, sx, sy)) behind = true;
+      else x0 = std::min(x0, sx), y0 = std::min(y0, sy), x1 = std::max(x1, sx), y1 = std::max(y1, sy);
+    }
+    if (!behind && (mx < x0 - reach || mx > x1 + reach || my < y0 - reach || my > y1 + reach)) continue;
+    auto o = doc_.get(id);
+    if (!o || !selectable(*o) || !(doc_.isVisible(*o) || (o->hidden && showHiddenNow()))) continue;
+    double depth = 1e300, last = -1e300;
+    bool hit = false;
+    auto near = [&](const Vec3& a, double ax, double ay, const Vec3& b, double bx, double by) {
+      const double dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
+      const double t = l2 > 0 ? std::clamp(((mx - ax) * dx + (my - ay) * dy) / l2, 0.0, 1.0) : 0;
+      if (const double d = std::hypot(ax + dx * t - mx, ay + dy * t - my); d <= reach) {
+        const double z = (a + (b - a) * t - eye).dot(look);
+        depth = std::min(depth, z), last = std::max(last, z), hit = true;
+      }
+    };
+    for (auto& pl : m.edgePolylines) {
+      double px = 0, py = 0;
+      bool have = false;
+      for (std::size_t i = 0; i < pl.size(); ++i) {
+        double sx, sy;
+        const bool ok = v.cam.project(pl[i], pw, ph, sx, sy);
+        if (ok && have) near(pl[i - 1], px, py, pl[i], sx, sy);
+        have = ok, px = sx, py = sy;
+      }
+    }
+    if (m.edgePolylines.empty())
+      for (auto& p : m.vertices)
+        if (double sx, sy; v.cam.project(p, pw, ph, sx, sy)) near(p, sx, sy, p, sx, sy);
+    if (hit) found.push_back({id, depth, last});
+  }
+  if (found.size() < 2) return false;
+  std::stable_sort(found.begin(), found.end(), [](auto& a, auto& b) { return a.depth < b.depth; });
+  const double behind = found[0].last + 4 * reach * v.cam.mmPerPixel(ph);
+  const bool solid = (v.opt.shaded || v.opt.rendered) && !v.opt.xray;
+  Choice c;
+  std::set<ObjectId> have;
+  for (auto& f : found) {
+    if (solid && f.depth > behind) break;
+    if (have.count(f.id)) continue;                          // the rest of a group already in the list
+    for (auto g : withGroups({f.id})) have.insert(g);
+    c.ids.push_back(f.id);
+    if (c.ids.size() == 20) break;
+  }
+  if (c.ids.size() < 2) return false;
+  c.at = at, c.fresh = true;
+  c.add = ImGui::GetIO().KeyShift, c.away = ImGui::GetIO().KeyCtrl;
+  choice_ = std::move(c);
+  return true;
+}
+
+void App::pickObject(ObjectId id, bool add, bool away) {
+  if (commandWantsObjects()) {
+    session_.feedObjects({id});
+    if (doc_.get(id)) doc_.select(id);
+    return;
+  }
+  subSel_.clear();
+  const auto ids = withGroups({id});
+  if (!add && !away) return doc_.selectOnly(ids);
+  for (auto i : ids) doc_.select(i, !away);
+}
+
+void App::choiceMenu() {
+  if (choice_.ids.empty()) return;
+  if (std::exchange(choice_.fresh, false)) ImGui::OpenPopup("##which");
+  choice_.hover = kNoObject;
+  const float u = uiPx();
+  ImGui::SetNextWindowPos({choice_.at.x + 10 * u, choice_.at.y + 6 * u}, ImGuiCond_Appearing);
+  if (!ImGui::BeginPopup("##which")) return void(choice_ = Choice{});
+  ObjectId pick = kNoObject;
+  for (std::size_t i = 0; i < choice_.ids.size(); ++i) {
+    auto o = doc_.get(choice_.ids[i]);
+    if (!o) continue;
+    const Color c = doc_.displayColor(*o);
+    const ImVec2 p = ImGui::GetCursorScreenPos();
+    std::string name = geomKindName(o->kind()) + (o->name.empty() ? std::string() : "  " + o->name);
+    if (!o->groups.empty()) name += "  (group)";
+    if (ImGui::Selectable(("     " + name + "##" + std::to_string(o->id)).c_str())) pick = o->id;
+    if (ImGui::IsItemHovered()) choice_.hover = o->id;
+    const float h = ImGui::GetTextLineHeight();
+    ImGui::GetWindowDrawList()->AddRectFilled({p.x + 2 * u, p.y + 2 * u}, {p.x + h - 2 * u, p.y + h - 2 * u}, IM_COL32(c.r, c.g, c.b, 255), 2 * u);
+  }
+  ImGui::Separator();
+  if (ImGui::Selectable("     None")) ImGui::CloseCurrentPopup();
+  const bool add = choice_.add, away = choice_.away;
+  if (pick != kNoObject) ImGui::CloseCurrentPopup();
+  ImGui::EndPopup();
+  if (pick != kNoObject) choice_ = Choice{}, pickObject(pick, add, away);
+}
+
 void App::applyFilterChange() {
   // Drop selected objects the filter now excludes, as Rhino does.
   std::vector<ObjectId> keep;
@@ -244,6 +353,7 @@ void App::loadPrefs() {
   b("snap.meshes", snaps_.meshes);
   b("snap.smarttracking", smartTrack_);
   b("mouse.dragselected", dragSelectedOnly_);
+  b("mouse.choice", choiceList_);
   b("view.gradient", gradient_);
   b("snap.orthoup", orthoUp_);
   b("check.new", checkNew_);
@@ -328,6 +438,7 @@ void App::savePrefs() const {
   b("snap.meshes", snaps_.meshes);
   b("snap.smarttracking", smartTrack_);
   b("mouse.dragselected", dragSelectedOnly_);
+  b("mouse.choice", choiceList_);
   b("view.gradient", gradient_);
   b("snap.orthoup", orthoUp_);
   b("check.new", checkNew_);
