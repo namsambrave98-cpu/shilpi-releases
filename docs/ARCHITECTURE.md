@@ -117,7 +117,7 @@ WGSL. There is no OpenGL anywhere.
 - `app/`: GLFW window, WebGPU surface, Dear ImGui. Viewports are textures
   drawn in ImGui windows. The layer is deliberately thin so it can later move
   to Qt 6 or a touch UI without touching geometry.
-- `cli/`: batch runs, conversion, info and snapshots.
+- `cli/`: the whole of Akriti without a window (docs/CLI.md), on the same core as the AI tools (`ai/`).
 - `python/`: the `akriti` module, embedded (app, CLI, Python node) and as an
   extension module.
 

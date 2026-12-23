@@ -35,6 +35,7 @@ TEST_CASE("Every prompt, option and preview holds up to random answers") {
       }
       d.clearSelection();
       CommandSession s(d);
+      s.setScripted(true);   // leaves no remembered options behind for the tests after it
       std::string trail = def->name;
       s.start(def->name);
       auto point = [&] { return Vec3{double(int(pick(200)) - 40), double(int(pick(160)) - 40), pick(3) ? 0.0 : double(pick(30))}; };

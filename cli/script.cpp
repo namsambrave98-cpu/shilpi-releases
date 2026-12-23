@@ -173,11 +173,16 @@ void setUp(ai::Headless& h) {
 #endif
 }
 
+// Only a 2D drawing in it: a picture shows that.
+static bool flat(ai::Headless& h) {
+  h.prepare();
+  return !h.drawing()->order().empty() && onefile::modelOnly(h.doc(), *h.links()).empty();
+}
+
 void write(ai::Headless& h, const std::string& path, const std::string& view) {
   if (isPicture(path)) {
     json q{{"width", 1280}, {"height", 800}};
-    // A file with only a 2D drawing is pictured as one.
-    q["view"] = !view.empty() ? view : h.doc().objectCount() == onefile::modelOnly(h.doc(), *h.links()).size() && h.doc().objectCount() == 0 ? "draft" : "perspective";
+    q["view"] = !view.empty() ? view : flat(h) ? "draft" : "perspective";
     ai::ToolBox box(h);
     put(path, box.call("see_view", q, {}).png);
   } else {

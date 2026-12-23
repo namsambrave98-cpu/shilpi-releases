@@ -3,8 +3,8 @@
   "name": "akriti",
   "display_name": "Akriti",
   "version": "@PROJECT_VERSION@",
-  "description": "Lets Claude look at and work in the model open in Akriti on this computer.",
-  "long_description": "Ask Claude about the model that is open in Akriti, or ask it to draw, change, measure, build node graphs and look at views.\n\nAkriti has to be open. It asks you before Claude connects and before any file is opened, saved or exported. Every change Claude makes is one Undo in Akriti. The connection stays on this computer.",
+  "description": "Lets Claude look at and work in the drawing and model open in Akriti on this computer.",
+  "long_description": "Ask Claude about the drawing or model that is open in Akriti, or ask it to draft in 2D, model in 3D, make building parts and pages, measure and build node graphs.\n\nAkriti has to be open. It asks you before Claude connects and before any file is opened, saved or exported. Every script Claude runs is one Undo in Akriti. The connection stays on this computer.",
   "author": { "name": "Akriti" },
   "server": {
     "type": "binary",
@@ -14,7 +14,7 @@
   "tools": [
 @AKRITI_MCPB_TOOLS@
   ],
-  "keywords": ["CAD", "3D", "modelling"],
+  "keywords": ["CAD", "2D", "3D", "BIM", "modelling"],
   "license": "Apache-2.0",
   "compatibility": { "platforms": ["win32"] }
 }

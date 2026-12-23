@@ -1,6 +1,7 @@
 // The 2D drawing as scripts see it.
 #include "toolbox_impl.hpp"
 
+#include <akriti/draft/dims.hpp>
 #include <akriti/draft/files.hpp>
 
 #include <akriti/draft/geom2d.hpp>
@@ -252,7 +253,7 @@ json draftGet(Host& h, const std::string& ref, const std::string& key) {
     if (k == "radius") return e.type == EType::Circle || e.type == EType::Arc ? json(tidy(e.radius)) : json(nullptr);
     if (k == "length") return e.isCurve() ? json(tidy(length(e))) : json(nullptr);
     if (k == "area") return e.isCurve() || e.type == EType::Hatch ? json(tidy(area(e))) : json(nullptr);
-    if (k == "text") return text ? json(ak::ai::plainText(e.text, 2000)) : e.type == EType::Dimension ? json(ak::ai::plainText(e.text, 200)) : json(nullptr);
+    if (k == "text") return text ? json(ak::ai::plainText(e.text, 2000)) : e.type == EType::Dimension ? json(ak::ai::plainText(draft::dimensionText(e, db.tables()), 200)) : json(nullptr);
     if (k == "height") return text ? json(tidy(e.height)) : json(nullptr);
     if (k == "rotation") return tidy(e.rotation * 180 / kPi);
     if (k == "block") return e.type == EType::Insert ? json(ak::ai::plainText(e.block)) : json(nullptr);

@@ -49,6 +49,7 @@ See [docs/ROADMAP.md](docs/ROADMAP.md) for what is still to come.
 ```sh
 akriti                                   # the desktop app
 akriti-cli run examples/cabinet.txt -o cabinet.3dm
+akriti-cli script examples/house.js -o house.akr -o house.ifc -o house.png   # 3D, 2D and BIM in one script
 akriti-cli script examples/profiles.py -o profiles.dxf
 akriti-cli convert model.3dm model.step
 akriti-cli snapshot model.3dm view.png Perspective
@@ -87,7 +88,7 @@ core/     headless geometry, document, commands, graph and file formats (no OS o
 render/   WebGPU renderer (wgpu-native), cameras, picking, snapshots
 python/   embedded Python and the akriti module
 app/      desktop shell: window, personas, panels, node canvas
-cli/      akriti-cli for scripts, conversion and snapshots
+cli/      akriti-cli: scripts, conversion and pictures without a window (docs/CLI.md)
 tests/    unit tests (doctest)
 docs/     architecture, roadmap, user guide
 ```
