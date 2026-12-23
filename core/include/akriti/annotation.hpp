@@ -52,6 +52,14 @@ void resolve(const Document& doc, Annotation& a);
 // Bring every annotation that measures or names one of `changed` up to date (all of them when empty).
 int refresh(Document& doc, const std::set<ObjectId>& changed = {});
 bool hasFields(const std::string& text);
+// Words in a block that each use fills in for itself: %<BlockAttributeText("key","prompt","default")>%,
+// or %<UserText("block","key","prompt","default")>%. The use keeps them in its user text.
+struct Attribute {
+  std::string key, prompt, standard;
+};
+std::vector<Attribute> attributes(const std::string& text);
+// Those fields replaced by what `words` holds, or by their defaults. False when there are none.
+bool fillAttributes(std::string& text, const std::map<std::string, std::string>& words);
 // The name of the open file, for the FileName field.
 void setFileName(const std::string& path);
 

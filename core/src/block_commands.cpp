@@ -1,7 +1,9 @@
 // Commands for blocks: make, insert, edit in place, take apart, swap, select and tidy.
 #include "xform.hpp"
 
+#include <akriti/annotation.hpp>
 #include <akriti/blocks.hpp>
+#include <akriti/drafting.hpp>
 #include <akriti/io.hpp>
 #include <akriti/layers.hpp>
 #include <akriti/materials.hpp>
@@ -84,6 +86,63 @@ void put(CommandRegistry& r, const std::string& name, std::vector<std::string> a
 }  // namespace
 
 void registerBlockCommands(CommandRegistry& r) {
+  {
+    CommandDef d;
+    d.name = "ConvertTextToBlockAttribute", d.group = "Blocks";
+    d.help = "Turn a text into one that each use of a block fills in for itself, like the number on a door";
+    d.inputs = {objs("Texts to turn into block attributes", [](const Object& o) { return o.annotation && o.annotation->kind == "Text"; }), text("Name of the attribute (key)", "Name"), text("What to ask for", "-")};
+    d.next = [](const Answers& a) -> std::optional<InputSpec> {
+      if (!a.has("obj")) return keyed(objs("Texts to turn into block attributes", [](const Object& o) { return o.annotation && o.annotation->kind == "Text"; }), "obj");
+      std::string now = "Name";
+      if (auto ids = a.objects("obj"); !ids.empty())
+        if (auto o = a.doc.get(refObject(ids.front())); o && !annotation::hasFields(o->annotation->text)) {
+          now = o->annotation->text.substr(0, o->annotation->text.find('\n'));
+          std::erase_if(now, [](char q) { return q == '"' || q == '(' || q == ')' || q == '%' || q == ','; });
+        }
+      if (!a.has("key")) return keyed(text("Name of the attribute (key)", now.empty() ? "Name" : now), "key");
+      if (!a.has("prompt")) return keyed(text("What to ask for", a.text("key")), "prompt");
+      return std::nullopt;
+    };
+    d.run = [](CommandContext& c) {
+      const Answers a = c.a();
+      auto plain = [](std::string s) {
+        std::erase_if(s, [](char q) { return q == '"' || q == '\n' || q == '\r'; });
+        return s;
+      };
+      const std::string key = plain(a.text("key"));
+      if (key.empty()) throw GeometryError("an attribute needs a name");
+      int n = 0;
+      for (auto ref : a.objects("obj")) {
+        const ObjectId id = refObject(ref);
+        Object o = *c.doc().get(id);
+        Annotation& t = *o.annotation;
+        if (!annotation::attributes(t.text).empty()) continue;
+        // Several texts at once are numbered, so that each can say something else.
+        const std::string k = n ? key + " " + std::to_string(n + 1) : key;
+        t.text = "%<BlockAttributeText(\"" + k + "\",\"" + plain(a.text("prompt")) + "\",\"" + (annotation::hasFields(t.text) ? "" : plain(t.text)) + "\")>%";
+        annotation::resolve(c.doc(), t);
+        o.shape = drafting::build(t);
+        c.doc().replace(id, o);
+        ++n;
+      }
+      c.resultMessage = n ? many(std::size_t(n), "text") + " turned into block attributes. Block puts them in a block; each use then has its own words under User text" : "Those texts are block attributes already";
+    };
+    add(r, d);
+  }
+  put(r, "AddMissingBlockAttributeKeys", {}, "Give every use of a block the attributes that its texts ask for and it doesn't have yet", {}, [](CommandContext& c) {
+    std::size_t keys = 0, n = 0;
+    const auto& picked = c.doc().selection();
+    const bool some = std::any_of(picked.begin(), picked.end(), [&](ObjectId id) { auto o = c.doc().get(id); return o && isBlock(*o); });
+    for (auto id : c.doc().objectIds()) {
+      auto o = c.doc().get(id);
+      if (!o->block || (some && !picked.count(id))) continue;
+      Object m = *o;
+      std::size_t before = keys;
+      for (auto& k : blocks::attributes(c.doc(), o->block->block)) keys += m.userText.emplace(k.key, k.standard).second;
+      if (keys != before) c.doc().replace(id, m), ++n;
+    }
+    c.resultMessage = keys ? many(keys, "attribute") + " added to " + many(n, "use") + " of blocks" : "No use of a block lacks an attribute";
+  });
   {
     CommandDef d;
     d.name = "Block", d.aliases = {"B", "BlockDefinition"}, d.group = "Blocks";
@@ -173,6 +232,12 @@ void registerBlockCommands(CommandRegistry& r) {
         }
       }
       c.resultMessage = "Inserted " + def->name;
+      if (a.opt("As") == "Block")
+        if (const auto k = blocks::attributes(c.doc(), id); !k.empty()) {
+          std::string t;
+          for (auto& x : k) t += (t.empty() ? "" : ", ") + (x.prompt.empty() ? x.key : x.prompt);
+          c.print("Fill in under User text in its properties: " + t);
+        }
     };
     add(r, d);
   }

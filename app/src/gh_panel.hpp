@@ -39,6 +39,7 @@ class GrasshopperPanel {
   Print print_;
   link::GrasshopperLink link_;
   bool open_ = false;
+  bool playing_ = false;   // GrasshopperPlayer: keep the result and let go as soon as it is there
   std::string say_;        // the last thing worth telling, shown at the bottom
   std::string lastError_;
 };

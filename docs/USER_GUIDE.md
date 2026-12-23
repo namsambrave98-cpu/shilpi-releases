@@ -251,6 +251,10 @@ CageEdit bends objects by a few points round them. Pick the objects, then a box,
 - `Block` (Ctrl+B) keeps picked objects once, under a name, and puts one use of them in their place. `Insert` (Ctrl+I)
   puts more uses in the model, at any scale and turn, or brings in a whole file as a block. A linked file can be read
   again after it changes.
+- Block attributes let each use say something of its own, like the number on a door. Type the text once,
+  run `ConvertTextToBlockAttribute` on it (a name for the attribute, and what to ask for), then make the block.
+  Each use keeps its words under User text in its properties. `AddMissingBlockAttributeKeys` gives older uses the
+  attributes that the block's texts got later. Rhino's own attribute fields are read the same way.
 - `BlockEdit` opens a block where it stands: change its parts, draw new ones, then press Save in the bar at the top of
   the view. Every use follows. Cancel leaves the block as it was.
 - `BlockManager` lists the blocks with how often each is used, and renames, selects, edits and deletes them.

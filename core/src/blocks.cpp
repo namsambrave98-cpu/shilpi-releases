@@ -1,6 +1,7 @@
 // Blocks: definitions, their uses, and the shapes the uses show.
 #include <akriti/blocks.hpp>
 
+#include <akriti/annotation.hpp>
 #include <akriti/drafting.hpp>
 #include <akriti/geometry.hpp>
 #include <akriti/hatching.hpp>
@@ -48,18 +49,24 @@ TopoDS_Shape together(const std::vector<Object>& parts) {
   return c;
 }
 
-void collect(const Document& doc, const BlockRef& ref, bool deep, int depth, std::vector<Object>& out) {
+// `words`: what the use says for the attribute fields of its texts.
+void collect(const Document& doc, const BlockRef& ref, const std::map<std::string, std::string>& words, bool deep, int depth, std::vector<Object>& out) {
   auto def = find(doc, ref.block);
   if (!def || depth > 40) return;
   for (auto& m : def->objects) {
     if (deep && m->block) {
       BlockRef inner = *m->block;
       inner.at = then(inner.at, ref.at);
-      collect(doc, inner, deep, depth + 1, out);
+      collect(doc, inner, m->userText, deep, depth + 1, out);
       continue;
     }
     try {
-      out.push_back(placed(doc, *m, ref.at));
+      Object o = placed(doc, *m, ref.at);
+      if (o.annotation && annotation::hasFields(o.annotation->text) && annotation::fillAttributes(o.annotation->text, words)) {
+        annotation::resolve(doc, *o.annotation);
+        o.shape = drafting::build(*o.annotation);
+      }
+      out.push_back(std::move(o));
     } catch (const GeometryError&) {
       // a solid squeezed flat by the use: nothing to show
     }
@@ -141,7 +148,7 @@ Object placed(const Document& doc, const Object& src, const Matrix& m) {
   if (o.block) {
     o.block->at = then(o.block->at, m);
     std::vector<Object> parts;
-    collect(doc, *o.block, true, 0, parts);
+    collect(doc, *o.block, o.userText, true, 0, parts);
     o.shape = together(parts);
     return o;
   }
@@ -162,7 +169,7 @@ Object placed(const Document& doc, const Object& src, const Matrix& m) {
 
 std::vector<Object> members(const Document& doc, const Object& u, bool deep) {
   std::vector<Object> out;
-  if (u.block) collect(doc, *u.block, deep, 0, out);
+  if (u.block) collect(doc, *u.block, u.userText, deep, 0, out);
   return out;
 }
 
@@ -171,8 +178,19 @@ Object use(const Document& doc, int id, const Matrix& at) {
   Object o;
   o.layer = doc.state().currentLayer;
   o.block = BlockRef{id, at};
+  for (auto& k : attributes(doc, id)) o.userText.emplace(k.key, k.standard);
   o.shape = together(members(doc, o, true));
   return o;
+}
+
+std::vector<Attribute> attributes(const Document& doc, int id) {
+  std::vector<Attribute> out;
+  if (auto b = find(doc, id))
+    for (auto& m : b->objects)
+      if (m->annotation && annotation::hasFields(m->annotation->text))
+        for (auto& k : annotation::attributes(m->annotation->text))
+          if (std::none_of(out.begin(), out.end(), [&](auto& o) { return o.key == k.key; })) out.push_back({k.key, k.prompt, k.standard});
+  return out;
 }
 
 void rebuild(Document& doc, const std::set<int>& changed) {
@@ -383,16 +401,17 @@ const std::vector<ObjectPtr>& drawn(const Document& doc, const Object& u) {
   struct Kept {
     TopoDS_Shape shape;
     std::vector<BlockPtr> blocks;
+    std::map<std::string, std::string> words;
     std::uint8_t hidden, locked;
     LayoutId space;
     std::vector<ObjectPtr> parts;
   };
   thread_local std::unordered_map<ObjectId, Kept> cache;
   auto& k = cache[u.id];
-  if (!k.parts.empty() && k.shape.IsEqual(u.shape) && k.hidden == u.hidden && k.locked == u.locked && k.space == u.space && k.blocks == doc.state().blocks)
+  if (!k.parts.empty() && k.shape.IsEqual(u.shape) && k.hidden == u.hidden && k.locked == u.locked && k.space == u.space && k.words == u.userText && k.blocks == doc.state().blocks)
     return k.parts;
   if (cache.size() > 50000) cache.clear();
-  Kept n{u.shape, doc.state().blocks, u.hidden, u.locked, u.space, {}};
+  Kept n{u.shape, doc.state().blocks, u.userText, u.hidden, u.locked, u.space, {}};
   for (auto& m : members(doc, u, true)) {
     m.id = u.id, m.hidden = u.hidden, m.locked = u.locked, m.space = u.space, m.revision = u.revision;
     n.parts.push_back(std::make_shared<const Object>(std::move(m)));

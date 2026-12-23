@@ -368,9 +368,21 @@ double areaOf(const TopoDS_Shape& s) {
   return classify(s) == GeomKind::Curve ? geom::area(geom::planarSurface({s}).shape) : geom::area(s);
 }
 
+std::optional<Attribute> attributeOf(const std::string& code) {
+  std::string name = lower(code.substr(0, code.find('(')));
+  while (!name.empty() && name.back() == ' ') name.pop_back();
+  auto arg = arguments(code);
+  if (name == "usertext" && !arg.empty() && lower(arg[0]) == "block") arg.erase(arg.begin());
+  else if (name != "blockattributetext") return std::nullopt;
+  if (arg.empty() || arg[0].empty()) return std::nullopt;
+  arg.resize(std::max<std::size_t>(arg.size(), 3));
+  return Attribute{arg[0], arg[1], arg[2]};
+}
+
 std::string fieldValue(const Document& doc, const Annotation& a, const std::string& code) {
   std::string name = lower(code.substr(0, code.find('(')));
   while (!name.empty() && name.back() == ' ') name.pop_back();
+  if (auto k = attributeOf(code)) return k->standard.empty() ? "<" + k->key + ">" : k->standard;  // outside a use
   auto arg = arguments(code);
   auto at = [&](std::size_t i) { return i < arg.size() ? arg[i] : std::string(); };
   if (name == "date" || name == "datemodified") return today(at(0).empty() ? "dd/MM/yyyy" : at(0));
@@ -417,6 +429,29 @@ std::vector<std::string> fieldsOf(const std::string& text) {
 }  // namespace
 
 void setFileName(const std::string& path) { gFile = path; }
+std::vector<Attribute> attributes(const std::string& text) {
+  std::vector<Attribute> out;
+  for (auto& f : fieldsOf(text))
+    if (auto k = attributeOf(f)) out.push_back(*k);
+  return out;
+}
+bool fillAttributes(std::string& text, const std::map<std::string, std::string>& words) {
+  bool any = false;
+  for (std::size_t p = 0; (p = text.find("%<", p)) != std::string::npos;) {
+    const auto e = text.find(">%", p);
+    if (e == std::string::npos) break;
+    auto k = attributeOf(text.substr(p + 2, e - p - 2));
+    if (!k) {
+      p = e + 2;
+      continue;
+    }
+    auto it = words.find(k->key);
+    std::string now = it != words.end() ? it->second : k->standard;
+    if (now.empty()) now = "<" + k->key + ">";   // still to be said; a space leaves the place blank
+    text.replace(p, e + 2 - p, now), p += now.size(), any = true;
+  }
+  return any;
+}
 bool hasFields(const std::string& text) { return text.find("%<") != std::string::npos; }
 
 void resolve(const Document& doc, Annotation& a) {

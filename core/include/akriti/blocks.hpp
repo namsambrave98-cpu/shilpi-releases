@@ -54,6 +54,11 @@ void beginEdit(Document& doc, ObjectId use);
 void endEdit(Document& doc, bool keep);
 
 Object use(const Document& doc, int id, const Matrix& at);  // to be added to the document
+// The words that each use of a block fills in for itself (its texts' attribute fields), each key once.
+struct Attribute {
+  std::string key, prompt, standard;
+};
+std::vector<Attribute> attributes(const Document& doc, int id);
 // The members of a use where they are in the model. All the way down, or one level.
 std::vector<Object> members(const Document& doc, const Object& use, bool deep);
 

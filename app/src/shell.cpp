@@ -358,7 +358,7 @@ void App::menuBar() {
           "RemoveControlPoint", "InsertEditPoint", "Edit weight=Weight", "MoveUVN", "Move seam=CrvSeam", "Move surface seam=SrfSeam", "<", "Visibility>", "Hide",
           "Show", "ShowSelected", "HideSwap", "-", "Lock", "Unlock", "UnlockSelected", "LockSwap", "-", "Isolate", "Unisolate",
           "<", "Groups>", "Group", "Ungroup", "UngroupAll", "AddToGroup", "RemoveFromGroup", "SetGroupName", "<", "Blocks>", "Make block=Block", "Insert", "Block manager=BlockManager", "-", "Edit in place=BlockEdit", "ReplaceBlock", "AddObjectsToBlock", "CreateUniqueBlock",
-          "Reset scale=BlockResetScale", "ExplodeBlock", "UpdateLinkedBlocks", "-", "Select blocks=SelBlockInstance", "Select by name=SelBlockInstanceNamed", "Select mirrored=SelMirroredBlocks", "-", "Purge", "<", "Layers>",
+          "Reset scale=BlockResetScale", "ExplodeBlock", "UpdateLinkedBlocks", "-", "Text to attribute=ConvertTextToBlockAttribute", "Add missing attributes=AddMissingBlockAttributeKeys", "-", "Select blocks=SelBlockInstance", "Select by name=SelBlockInstanceNamed", "Select mirrored=SelMirroredBlocks", "-", "Purge", "<", "Layers>",
           "Layers window=Layer", "Layer states=LayerStateManager", "OneLayerOn", "OneLayerOff", "LayerBook", "MatchLayer", "Change object layer=ChangeLayer", "CopyToLayer", "<",
           "-", "Join", "Explode", "Trim", "Split", "Rebuild", "ChangeDegree", "-", "Draw order>", "Bring to front=BringToFront", "Bring forward=BringForward", "Send backward=SendBackward", "Send to back=SendToBack", "Clear draw order=ClearDrawOrder", "<", "Undo selected only=UndoSelected", "Match properties=MatchProperties",
           "Object properties=Properties"});

@@ -1,3 +1,4 @@
+#include <akriti/annotation.hpp>
 #include <akriti/blocks.hpp>
 #include <akriti/commands.hpp>
 #include <akriti/geometry.hpp>
@@ -146,4 +147,51 @@ TEST_CASE("A file as a block, and tidying") {
   run(d, "Purge");
   CHECK(d.state().blocks.empty());
   CHECK(!d.layerByName("Empty one"));
+}
+
+TEST_CASE("Block attributes: each use says its own words") {
+  Document d;
+  run(d, "Box 0,0,0 10,10 20");
+  auto t = run(d, "Text 0,-20,0 \"D-01\"");
+  REQUIRE(t.size() == 1);
+  run(d, "ConvertTextToBlockAttribute #" + std::to_string(t[0]) + " enter Number \"Door number\"");
+  auto o = d.get(t[0]);
+  CHECK(o->annotation->text == "%<BlockAttributeText(\"Number\",\"Door number\",\"D-01\")>%");
+  CHECK(annotation::attributes(o->annotation->text).at(0).prompt == "Door number");
+  run(d, "Block all enter 0,0,0 Door");
+  auto two = run(d, "Insert Door 100,0,0");
+  REQUIRE(two.size() == 1);
+  auto words = [&](ObjectId id) {
+    for (auto& m : blocks::drawn(d, *d.get(id)))
+      if (m->annotation) return m->annotation->text;
+    return std::string();
+  };
+  const ObjectId first = d.objectIds()[0] == two[0] ? d.objectIds()[1] : d.objectIds()[0];
+  CHECK(d.get(two[0])->userText.at("Number") == "D-01");
+  CHECK(words(two[0]) == "D-01");
+  run(d, "SetUserText #" + std::to_string(two[0]) + " enter Number D-02");
+  CHECK(words(two[0]) == "D-02");
+  CHECK(words(first) == "D-01");
+
+  // Another attribute in the definition: the uses get its key when asked.
+  Object more = *d.get(run(d, "Text 0,-40,0 \"%<UserText('block','Fire','Fire rating','30')>%\"").at(0));
+  blocks::edit(d, 1, [&](BlockDef& b) { b.objects.push_back(std::make_shared<const Object>(more)); });
+  CHECK(d.get(two[0])->userText.count("Fire") == 0);
+  d.clearSelection();
+  run(d, "AddMissingBlockAttributeKeys");
+  CHECK(d.get(two[0])->userText.at("Fire") == "30");
+  CHECK(d.get(first)->userText.at("Fire") == "30");
+  CHECK(d.get(two[0])->userText.at("Number") == "D-02");
+
+  // Through a file and back, and taken apart into plain text.
+  Document e;
+  io::fromAkrString(e, io::toAkrString(d));
+  bool there = false;
+  for (auto id : e.objectIds())
+    if (e.get(id)->block)
+      for (auto& m : blocks::drawn(e, *e.get(id))) there = there || (m->annotation && m->annotation->text == "D-02");
+  CHECK(there);
+  bool plain = false;
+  for (auto id : run(d, "ExplodeBlock #" + std::to_string(two[0]))) plain = plain || (d.get(id)->annotation && d.get(id)->annotation->text == "D-02");
+  CHECK(plain);
 }

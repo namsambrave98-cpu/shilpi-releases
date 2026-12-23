@@ -4,18 +4,18 @@ Build order for matching Rhino. Names come from McNeel's public Rhino 8 command 
 
 Status: **has** means Akriti has a command of that name (or a Rhino alias). **partial** means a related Akriti command covers part of it. **lacks** means nothing yet. **not applicable** means the command only makes sense inside Rhino itself (its licence, plug-ins, account or website); the note says why, and these are not built. The last column says how the Akriti command was checked: by hand with the mouse in the running app, run in the app from its command line, by an automated test, or not yet tried. A "has" is not a claim that every Rhino option is there.
 
-Totals: 1075 Rhino commands listed. has 1029, partial 0, lacks 23, not applicable 23.
+Totals: 1075 Rhino commands listed. has 1032, partial 0, lacks 20, not applicable 23.
 
 | Group | has | partial | lacks | not applicable |
 |---|---|---|---|---|
 | P1 surfaces | 97 | 0 | 0 | 0 |
 | P2 modelling | 86 | 0 | 0 | 0 |
-| everyday work | 364 | 0 | 5 | 0 |
+| everyday work | 365 | 0 | 4 | 0 |
 | meshes | 109 | 0 | 0 | 0 |
 | SubD | 55 | 0 | 0 | 0 |
 | rendering | 78 | 0 | 1 | 0 |
 | display and interface | 167 | 0 | 0 | 0 |
-| file and settings | 73 | 0 | 6 | 0 |
+| file and settings | 75 | 0 | 4 | 0 |
 | hardware (digitizer arms) | 0 | 0 | 11 | 0 |
 | not applicable | 0 | 0 | 0 | 23 |
 
@@ -210,7 +210,7 @@ Totals: 1075 Rhino commands listed. has 1029, partial 0, lacks 23, not applicabl
 | About | P3 later | not applicable | not applicable |  | Rhino's own about box; Akriti has Help > About |
 | AcadSchemes | P3 later | file and settings | lacks |  |  |
 | AddGuide | P3 later | everyday work | has | automated test |  |
-| AddMissingBlockAttributeKeys | P3 later | file and settings | lacks |  |  |
+| AddMissingBlockAttributeKeys | P3 later | file and settings | has | automated test |  |
 | AddNextU | P3 later | everyday work | has | run in the app |  |
 | AddNextV | P3 later | everyday work | has | run in the app |  |
 | AddNgonsToMesh | P3 later | meshes | has | automated test |  |
@@ -308,7 +308,7 @@ Totals: 1075 Rhino commands listed. has 1029, partial 0, lacks 23, not applicabl
 | Convert | P3 later | everyday work | has | automated test |  |
 | ConvertDots | P3 later | everyday work | has | automated test |  |
 | ConvertExtrusion | P3 later | everyday work | has | not yet tried |  |
-| ConvertTextToBlockAttribute | P3 later | everyday work | lacks |  |  |
+| ConvertTextToBlockAttribute | P3 later | everyday work | has | automated test |  |
 | ConvertToBeziers | P3 later | everyday work | has | run in the app |  |
 | ConvertToSingleSpans | P3 later | everyday work | has | not yet tried |  |
 | CopyCPlaneSettingsToAll | P3 later | display and interface | has | run in the app |  |
@@ -465,7 +465,7 @@ Totals: 1075 Rhino commands listed. has 1029, partial 0, lacks 23, not applicabl
 | GrasshopperGetSDKDocumentation | P3 later | not applicable | not applicable |  | downloads McNeel's Grasshopper SDK help |
 | GrasshopperIgnorePlugin | P3 later | not applicable | not applicable |  | skips a Grasshopper plug-in assembly when Rhino's Grasshopper starts |
 | GrasshopperLoadOneByOne | P3 later | not applicable | not applicable |  | asks about each Grasshopper plug-in assembly as Rhino's Grasshopper starts |
-| GrasshopperPlayer | P3 later | file and settings | lacks |  |  |
+| GrasshopperPlayer | P3 later | file and settings | has | not yet tried |  |
 | GrasshopperPluginList | P3 later | not applicable | not applicable |  | lists Grasshopper plug-in assemblies loaded into Rhino |
 | Grid | P3 later | display and interface | has | run in the app |  |
 | GroundPlane | P3 later | rendering | has | automated test |  |

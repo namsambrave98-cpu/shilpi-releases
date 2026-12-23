@@ -38,6 +38,7 @@ std::string counted(std::size_t n, const char* one) {
 const std::pair<const char*, const char*> kCommands[] = {
     {"Grasshopper", "Show or hide the Grasshopper window"},
     {"GrasshopperOpen", "Open a .gh file in Grasshopper and use it here: GrasshopperOpen <path>"},
+    {"GrasshopperPlayer", "Run a .gh file once and keep its result as ordinary objects: GrasshopperPlayer <path>"},
     {"GrasshopperUse", "Use a definition that is open in Grasshopper: GrasshopperUse <name>"},
     {"GrasshopperSet", "Set an input: GrasshopperSet <input> <value>"},
     {"GrasshopperInput", "Give an input the selected objects: GrasshopperInput <input>"},
@@ -106,6 +107,17 @@ bool GrasshopperPanel::command(const std::string& line) {
     if (rest().empty()) openDialog();
     else link_.open(rest());
     if (!link_.error().empty()) print_(link_.error());
+    return true;
+  }
+  if (c == "grasshopperplayer") {
+    std::string p = rest();
+    if (p.empty()) p = openFileDialog("Run a Grasshopper definition", {{"Grasshopper", {"gh", "ghx"}}});
+    if (p.empty()) return true;
+    if (link_.definition()) link_.detach(doc_, false);
+    playing_ = true;
+    link_.open(p);
+    if (!link_.error().empty()) print_(link_.error()), playing_ = false;
+    else print_("Running " + fileName(p) + (link_.state() == GrasshopperLink::State::Connected ? "" : ". It starts when Grasshopper is open in Rhino on this computer"));
     return true;
   }
   if (c == "grasshopperuse") {
@@ -200,6 +212,12 @@ void GrasshopperPanel::frame(float scale) {
   if (link_.error() != lastError_) {
     lastError_ = link_.error();
     if (!lastError_.empty()) print_("Grasshopper: " + lastError_);
+  }
+  if (playing_ && !link_.error().empty()) playing_ = false;
+  if (playing_ && link_.definition() && !link_.solving() && link_.lastSolveMs() > 0) {
+    playing_ = false;
+    bake();
+    link_.detach(doc_, true);
   }
   if (open_) window(scale);
 }

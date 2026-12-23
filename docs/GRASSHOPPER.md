@@ -24,7 +24,7 @@ Akriti needs no Rhino for anything else, and its own nodes work beside this.
 - The result is on the layer *Grasshopper*. **Bake** keeps a copy as ordinary objects.
 - When Rhino closes, the last result stays. A saved model remembers the file and its inputs.
 
-Commands: `Grasshopper`, `GrasshopperOpen <path>`, `GrasshopperUse <name>`,
+Commands: `Grasshopper`, `GrasshopperOpen <path>`, `GrasshopperPlayer <path>` (runs a file once and keeps its result as ordinary objects), `GrasshopperUse <name>`,
 `GrasshopperSet <input> <value>`, `GrasshopperInput <input>`, `GrasshopperBake`, `GrasshopperOff`.
 
 Not yet: meshes in the result (Akriti has no mesh objects), lists of numbers as

@@ -8,6 +8,7 @@ for line in subprocess.run([sys.argv[1],'commands'],capture_output=True,text=Tru
 app = open(root+'/app/src/keymap.cpp').read()
 app = app[app.index('App::appCommands()'):app.index('App::findAppCommand')]
 for n in re.findall(r'\n      \{"([A-Za-z0-9]+)"', app): akr.setdefault(n, 'App'); 
+for n in re.findall(r'\{"(Grasshopper[A-Za-z]*)",', open(root+'/app/src/gh_panel.cpp').read()): akr.setdefault(n, 'App')
 inwindow = set(re.findall(r'\n      \{"([A-Za-z0-9]+)"', app))
 aliases = {}
 for line in subprocess.run([sys.argv[1],'commands','table'],capture_output=True,text=True).stdout.splitlines():

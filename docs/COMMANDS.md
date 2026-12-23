@@ -13,6 +13,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `4View` |  | All | Four views: Top, Front, Right and Perspective |
 | `AddGuide` |  | All | Endless guide lines that the cursor snaps to |
 | `AddLevel` | NewLevel | All | Add or move a building level (storey) at an elevation |
+| `AddMissingBlockAttributeKeys` |  | All | Give every use of a block the attributes that its texts ask for and it doesn't have yet |
 | `AddNgonsToMesh` |  | All | Show flat groups of mesh faces as one face each |
 | `AddObjectsToBlock` |  | All | Move objects into a block; every use of it gets them |
 | `AddToGroup` |  | All | Add objects to the group of another object |
@@ -125,6 +126,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `Convert` | ConvertCurves | All | Turn curves into lines, or into arcs and lines |
 | `ConvertDots` |  | All | Turn dots into text or points |
 | `ConvertExtrusion` |  | All | Turn extrusions into polysurfaces |
+| `ConvertTextToBlockAttribute` |  | All | Turn a text into one that each use of a block fills in for itself, like the number on a door |
 | `ConvertToBeziers` |  | All | Split curves into their single-span Bezier pieces, joined |
 | `ConvertToSingleSpans` |  | Model | Split surfaces at their knots into pieces of one span each |
 | `Copy` | Co, CP | All | Copy objects from one point to others |
