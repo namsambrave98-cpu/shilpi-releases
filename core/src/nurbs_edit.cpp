@@ -561,7 +561,7 @@ double cornerAt(const Handle(Geom_BSplineCurve)& c, double before, double after)
   gp_Vec a, b;
   c->LocalD1(before, std::max(1, c->LastUKnotIndex() - 1), c->LastUKnotIndex(), p, a);
   c->LocalD1(after, c->FirstUKnotIndex(), c->FirstUKnotIndex() + 1, p, b);
-  return a.Magnitude() < 1e-12 || b.Magnitude() < 1e-12 ? M_PI : a.Angle(b);
+  return a.Magnitude() < 1e-12 || b.Magnitude() < 1e-12 ? 3.14159265358979 : a.Angle(b);
 }
 constexpr double kNoCorner = 1e-5;  // radians
 
