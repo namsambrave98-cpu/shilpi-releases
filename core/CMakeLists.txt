@@ -31,6 +31,9 @@ add_library(akriti_core
   src/nurbs_core.cpp
   src/nurbs_edit.cpp
   src/nurbs_match.cpp
+  src/nurbs_target.cpp
+  src/nurbs_blend.cpp
+  src/nurbs_sweep.cpp
   src/nurbs_network.cpp
   src/nurbs_join.cpp
   src/nurbs_commands.cpp

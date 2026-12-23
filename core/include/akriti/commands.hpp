@@ -136,6 +136,7 @@ class Answers {
   bool on(const std::string& name) const { auto v = opt(name); return v == "Yes" || v == "On"; }
   double num(const std::string& name, double otherwise = 0) const;
   const OptionValues& options() const { return options_; }
+  const std::vector<std::string>& keys() const { return keys_; }  // of the answers so far, in order
 
  private:
   const InputValue* find(const std::string& key) const;

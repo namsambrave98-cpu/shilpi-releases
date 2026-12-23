@@ -18,7 +18,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `ArrayPolar` |  | All | Copies rotated around a centre |
 | `AssignMaterialToFaces` |  | All | Give single faces of a part their own material |
 | `AssignTexture` |  | All | Lay a picture (PNG or JPG) on objects at real size, on every side |
-| `BlendSrf` |  | All | Smooth surface joining two surface edges |
+| `BlendSrf` |  | All | Smooth surface joining two surface edges, with handles for its shape |
 | `BooleanDifference` | Difference, BD, Subtract | Model | Cut solids away from others |
 | `BooleanIntersection` | Intersection, BI | Model | Keep only the shared volume of two solids |
 | `BooleanUnion` | Union, BU | Model | Join solids into one |
@@ -74,7 +74,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `MappingWidgetOff` |  | All | Hide the texture mapping handles |
 | `Match` |  | All | Change the end of a curve so it carries on from another curve or edge |
 | `MatchMapping` |  | All | Give objects the texture mapping of another object |
-| `MatchSrf` |  | All | Change a surface near an untrimmed edge so it meets another surface's edge |
+| `MatchSrf` |  | All | Change a surface near an untrimmed edge so it meets another surface's edge, or a chain of edges |
 | `Material` |  | All | Set the material of objects |
 | `MaterialByLayer` |  | All | Objects take the material of their layer |
 | `Materials` |  | All | The document's materials and the built-in ones (opens the panel in the app) |
@@ -102,6 +102,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `RemoveFaceMaterials` |  | All | Take away the materials given to single faces |
 | `RemoveKnot` |  | All | Remove the knot of a curve or surface nearest a point |
 | `RemoveMappingChannel` |  | All | Take a mapping channel off objects (0 = all of them) |
+| `RemoveMicroEdges` |  | All | Take edges and slivers of faces out that are too small to matter, and close up behind them |
 | `RemoveMultiKnot` |  | All | Bring repeated knots down to one; where they are not a kink the shape stays |
 | `RenderAssignMaterialToLayer` | AssignMaterialToLayer | All | Give a layer a render material: objects by layer show it |
 | `RenderAssignMaterialToLayersOfObjects` |  | All | Give the layers of the picked objects a render material |

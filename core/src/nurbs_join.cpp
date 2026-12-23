@@ -4,13 +4,17 @@
 
 #include <BRepBuilderAPI_Copy.hxx>
 #include <BRepBuilderAPI_Sewing.hxx>
+#include <BRepCheck_Analyzer.hxx>
 #include <BRepLib.hxx>
 #include <BRepTools_History.hxx>
 #include <BRep_Builder.hxx>
 #include <BRep_Tool.hxx>
 #include <Geom2d_Curve.hxx>
 #include <Geom_Curve.hxx>
+#include <ShapeFix_FixSmallFace.hxx>
 #include <ShapeFix_Shell.hxx>
+#include <ShapeFix_Wireframe.hxx>
+#include <Standard_Failure.hxx>
 #include <TopExp.hxx>
 #include <TopExp_Explorer.hxx>
 #include <TopTools_IndexedDataMapOfShapeListOfShape.hxx>
@@ -217,6 +221,59 @@ std::vector<TopoDS_Shape> unjoinEdges(const TopoDS_Shape& s, const std::vector<T
     parts.push_back(sh);
   }
   return parts;
+}
+
+TopoDS_Shape removeMicro(const TopoDS_Shape& s, double largest, int& faces, int& edges) {
+  auto count = [](const TopoDS_Shape& x, TopAbs_ShapeEnum t) {
+    TopTools_IndexedMapOfShape m;
+    TopExp::MapShapes(x, t, m);
+    return m.Extent();
+  };
+  const int f0 = count(s, TopAbs_FACE), e0 = count(s, TopAbs_EDGE), open0 = countEdges(s).naked;
+  const double area = geom::area(s);
+  double size = largest;
+  auto small = [&](const TopoDS_Shape& x) {  // faces narrower than the size, closed up behind them
+    ShapeFix_FixSmallFace f;
+    f.Init(x);
+    f.SetPrecision(size), f.SetMaxTolerance(2 * size);
+    f.Perform();
+    return f.FixShape();
+  };
+  auto shortOnes = [&](const TopoDS_Shape& x) {  // edges shorter than the size, joined to the next
+    Handle(ShapeFix_Wireframe) w = new ShapeFix_Wireframe(x);
+    w->SetPrecision(size), w->SetMaxTolerance(2 * size);
+    w->ModeDropSmallEdges() = true;
+    w->FixSmallEdges();
+    return w->Shape();
+  };
+  // A result counts when it is sound, no more open than before, and as large as it was but for
+  // strips of that size along its edges.
+  auto sound = [&](const TopoDS_Shape& x) {
+    if (x.IsNull() || !BRepCheck_Analyzer(x).IsValid() || countEdges(x).naked > open0) return false;
+    double strip = 0;
+    for (TopExp_Explorer e(s, TopAbs_EDGE); e.More(); e.Next()) strip += geom::length(e.Current()) * size;
+    return count(x, TopAbs_SOLID) == count(s, TopAbs_SOLID) && std::abs(geom::area(x) - area) <= strip;
+  };
+  TopoDS_Shape best = s;
+  faces = edges = 0;
+  bool good = BRepCheck_Analyzer(s).IsValid();
+  // What is not sound is mended with as little change as will do; else everything that small goes.
+  const bool mend = !good;
+  for (int k = 0; k < (mend ? 9 : 3) && !(mend && good); ++k) {
+    const int way = 2 - k % 3;
+    size = mend ? largest * (k < 3 ? 0.2 : k < 6 ? 0.5 : 1) : largest;
+    TopoDS_Shape x;
+    try {
+      x = way == 0 ? shortOnes(small(s)) : way == 1 ? small(s) : shortOnes(s);
+    } catch (const Standard_Failure&) {
+      continue;
+    }
+    if (!sound(x)) continue;
+    const int f = f0 - count(x, TopAbs_FACE), e = e0 - count(x, TopAbs_EDGE);
+    if ((!good || f + e > 0) && (f + e > faces + edges || !good)) best = x, faces = f, edges = e, good = true;
+  }
+  if (!good) throw GeometryError("small edges and faces are not what is wrong here, or closing up behind them would change the object");
+  return best;
 }
 
 }  // namespace ak::nurbs

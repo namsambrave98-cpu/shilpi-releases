@@ -23,5 +23,5 @@ Apache-2.0 licence. Nothing here is built yet unless it says so.
 
 - **Hidden-line Make2D**: OpenCASCADE's HLRBRep can do it; Akriti's Make2D does not use it yet.
 - **Variable fillets and chamfers** (VariableFilletSrf, VariableChamferSrf): BRepFilletAPI supports radius laws; not wired up yet.
-- **G2 blends** (BlendSrf, BlendCrv with curvature continuity): OpenCASCADE has no G2 blend builder; Akriti's BlendSrf and MatchSrf use their own fitting and reach tangency (G1) now.
+- **G2 blends** (BlendSrf, MatchSrf, BlendCrv with curvature continuity): OpenCASCADE has no G2 blend builder; Akriti's BlendSrf and MatchSrf work out their own control points and reach curvature continuity, exactly along untrimmed edges and within 0.00001 mm along trims.
 - **Construction history** (History, HistoryUpdate): not part of any kernel; needs Akriti's own command replay.
