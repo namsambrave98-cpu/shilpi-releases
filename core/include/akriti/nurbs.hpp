@@ -101,6 +101,10 @@ TopoDS_Shape blendSurface(const TopoDS_Shape& edge1, const TopoDS_Shape& face1, 
 // shape stays; otherwise `smooth` decides between rounding the joint off and keeping the crease.
 TopoDS_Shape mergeSurfaces(const TopoDS_Shape& a, const TopoDS_Shape& b, bool smooth, double tol);
 
+// NetworkSrf: a surface through curves in two directions, each family in order. Every curve of one
+// must cross every curve of the other. The outermost curves are its sides.
+TopoDS_Shape networkSurface(const std::vector<TopoDS_Shape>& first, const std::vector<TopoDS_Shape>& second, double tol);
+
 // ---- edges of joined surfaces
 struct EdgeCounts {
   int naked = 0, joined = 0, nonManifold = 0, seams = 0;

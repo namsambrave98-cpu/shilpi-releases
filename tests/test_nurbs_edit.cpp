@@ -666,6 +666,39 @@ TEST_CASE(".3dm keeps the kind of surface, the trims and the joins") {
   CHECK(holes == 1);
 }
 
+TEST_CASE("NetworkSrf holds every curve") {
+  Document d;
+  std::vector<std::string> lines;
+  SUBCASE("three by three, crossing at uneven places") {
+    // Curves cut out of one bumpy surface at uneven places, so they cross exactly.
+    const auto s = loft(d, kA, kD);
+    run(d, "SelNone");
+    run(d, "SelCrv");
+    run(d, "Delete");
+    run(d, "MoveUVN " + ref(s) + " 60,60,25 enter 0 0 12");
+    for (const char* p : {"0,0", "20,20,20", "70,90,30", "100,150,20"})
+      for (const char* dir : {"U", "V"}) run(d, "ExtractIsocurve " + ref(s) + " " + p + " " + dir);
+    run(d, "Delete " + ref(s) + " enter");
+  }
+  SUBCASE("two by two lines and arcs") {
+    run(d, "Line 0,0 100,0");
+    run(d, "Line 0,80,10 100,80,20");
+    run(d, "Curve 0,0 -10,40,20 0,80,10 enter");
+    run(d, "Curve 100,0 105,40,-20 100,80,20 enter");
+  }
+  std::string l = "NetworkSrf";
+  std::vector<TopoDS_Shape> c;
+  for (auto id : d.objectIds())
+    if (d.get(id)->kind() == GeomKind::Curve && d.get(id)->name.empty()) l += " " + ref(id), c.push_back(shape(d, id));
+  REQUIRE(c.size() >= 4);
+  const auto s = one(d, l + " enter");
+  CHECK(d.get(s)->kind() == GeomKind::Surface);
+  for (auto& x : c) CHECK(offCurve(x, shape(d, s)) < 1e-4);
+  const auto b = srfOf(shape(d, s));
+  CHECK(b->UDegree() <= 3);
+  CHECK(b->NbUPoles() * b->NbVPoles() < 700);
+}
+
 TEST_CASE("Whatever makes a surface, .3dm takes it out and back in") {
   for (std::string l : {"SrfPt 0,0 50,5 60,40,10 0,40", "OffsetSrf # 5", "Patch #c #k enter 10", "Pipe #c 4", "Cone 0,0 20 5 40", "Torus 0,0 40 10", "Sphere 0,0,0 20",
                         "ExtrudeCrvToPoint #c enter 20,0,50 No", "EdgeSrf #c #k enter"}) {

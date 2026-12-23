@@ -402,6 +402,15 @@ TopoDS_Shape networkSrf(const std::vector<TopoDS_Shape>& curves) {
   };
   order(famA, curves[famB[0]]);
   order(famB, curves[famA[0]]);
+  {
+    std::vector<TopoDS_Shape> a, b;
+    for (int i : famA) a.push_back(curves[std::size_t(i)]);
+    for (int i : famB) b.push_back(curves[std::size_t(i)]);
+    try {
+      return nurbs::networkSurface(a, b, 1e-3);
+    } catch (const GeometryError&) {  // not a full grid, as when three sides meet: fit a surface instead
+    }
+  }
   BRepOffsetAPI_MakeFilling fill(3, 15, 2, Standard_False, 1e-5, 1e-4, 0.01, 0.1, 8, 9);
   std::vector<int> bound{famA.front(), famB.front(), famA.back(), famB.back()};
   for (int i : bound)
