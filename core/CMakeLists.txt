@@ -5,6 +5,9 @@
 add_library(akriti_core
   src/types.cpp
   src/document.cpp
+  src/mesh.cpp
+  src/mesh_edit.cpp
+  src/mesh_boolean.cpp
   src/plotting.cpp
   src/layers.cpp
   src/layer_commands.cpp
