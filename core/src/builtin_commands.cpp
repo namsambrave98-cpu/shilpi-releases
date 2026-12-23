@@ -2,6 +2,7 @@
 // already know (Box, ExtrudeCrv, BooleanDifference, FilletEdge ...) because
 // typed commands are muscle memory; the implementation is Akriti's own.
 #include <akriti/commands.hpp>
+#include <akriti/mesh.hpp>
 #include <akriti/clipping.hpp>
 #include <akriti/bim.hpp>
 #include <akriti/drafting.hpp>
@@ -33,6 +34,12 @@ namespace ak {
 
 using namespace cmdutil;
 
+
+// A mesh cuts as the flat faces it is made of.
+static TopoDS_Shape cutterShape(const Object& o) {
+  auto m = mesh::of(o.shape);
+  return m ? mesh::toBrep(*m, true) : o.shape;
+}
 
 void registerBuiltinCommands(CommandRegistry& r) {
   // ---------------------------------------------------------------- curves
@@ -140,7 +147,7 @@ void registerBuiltinCommands(CommandRegistry& r) {
           }});
   add(r, {"ExtrudeCrv", {"Extrude", "Ext"}, "Extrude curves straight along the construction plane normal",
           "Solids", Persona::Model,
-          {objs("Curves or surfaces to extrude", notEmpty), num("Extrusion distance", "10"),
+          {objs("Curves or surfaces to extrude", notMesh), num("Extrusion distance", "10"),
            choice("Solid", {"Yes", "No"}, "Yes")},
           [](CommandContext& c) {
             Vec3 dir = c.cplane().normal() * c.number(1);
@@ -148,14 +155,14 @@ void registerBuiltinCommands(CommandRegistry& r) {
             for (auto id : c.objects(0)) c.addResult(geom::extrude(named(c.doc(), id), dir, solid));
           }});
   add(r, {"ExtrudeAlong", {}, "Extrude objects along a direction given by two points", "Solids", Persona::Model,
-          {objs("Curves or surfaces to extrude", notEmpty), pt("Start of direction"), pt("End of direction"),
+          {objs("Curves or surfaces to extrude", notMesh), pt("Start of direction"), pt("End of direction"),
            choice("Solid", {"Yes", "No"}, "Yes")},
           [](CommandContext& c) {
             Vec3 dir = c.point(2) - c.point(1);
             for (auto id : c.objects(0)) c.addResult(geom::extrude(named(c.doc(), id), dir, c.text(3) == "Yes"));
           }});
   add(r, {"Revolve", {"Rev"}, "Revolve curves around an axis", "Solids", Persona::Model,
-          {objs("Curves to revolve", notEmpty), pt("Start of axis"), pt("End of axis"), num("Angle", "360")},
+          {objs("Curves to revolve", notMesh), pt("Start of axis"), pt("End of axis"), num("Angle", "360")},
           [](CommandContext& c) {
             for (auto id : c.objects(0))
               c.addResult(geom::revolve(named(c.doc(), id), c.point(1), c.point(2) - c.point(1), c.number(3)));
@@ -288,7 +295,7 @@ void registerBuiltinCommands(CommandRegistry& r) {
           }});
   add(r, {"Section", {"Contour1"}, "Section curves where a vertical plane through a line cuts objects", "Drawing",
           Persona::All,
-          {objs("Objects to section", hasFaces), pt("Start of section line"), pt("End of section line")},
+          {objs("Objects to section", cuttable), pt("Start of section line"), pt("End of section line")},
           [](CommandContext& c) {
             Vec3 a = c.point(1), b = c.point(2);
             Vec3 along = (b - a).normalized();
@@ -300,7 +307,7 @@ void registerBuiltinCommands(CommandRegistry& r) {
             for (auto id : c.objects(0)) c.addResult(geom::section(c.doc().get(id)->shape, p));
           }});
   add(r, {"SectionZ", {"Level cut"}, "Plan cut: section curves at a height above the construction plane", "Drawing",
-          Persona::All, {objs("Objects to cut", hasFaces), num("Cut height", "1000")},
+          Persona::All, {objs("Objects to cut", cuttable), num("Cut height", "1000")},
           [](CommandContext& c) {
             Plane p = c.cplane();
             p.origin = p.origin + p.normal() * c.number(1);
@@ -337,7 +344,7 @@ void registerBuiltinCommands(CommandRegistry& r) {
           {objs("Cutting objects"), pts("Point on a part to remove", 1)},
           [](CommandContext& c) {
             std::vector<TopoDS_Shape> cutters;
-            for (auto id : c.objects(0)) cutters.push_back(c.doc().get(id)->shape);
+            for (auto id : c.objects(0)) cutters.push_back(cutterShape(*c.doc().get(id)));
             for (const auto& p : c.points(1)) {
               ObjectId id = nearestCurveOrSurface(c.doc(), p);
               auto cur = c.doc().get(id);
@@ -360,9 +367,21 @@ void registerBuiltinCommands(CommandRegistry& r) {
             for (auto id : c.objects(0)) cutters.push_back(c.doc().get(id)->shape);
             for (auto id : c.objects(1)) {
               auto cur = c.doc().get(id);
+              if (auto m = mesh::of(cur->shape)) {
+                std::vector<MeshPtr> with;
+                for (auto& t : cutters)
+                  if (!t.IsSame(cur->shape) && TopExp_Explorer(t, TopAbs_FACE).More())
+                    with.push_back(std::make_shared<Mesh>(mesh::fromShape(t, std::clamp(geom::boundingBox(t).diagonal() * 0.001, 1e-4, 20.0), 12, 0, false)));
+                if (with.empty()) throw GeometryError("a mesh is split by surfaces and meshes; for curves use SplitMeshWithCurve");
+                const auto parts = mesh::split(*m, mesh::joined(with));
+                std::vector<TopoDS_Shape> s;
+                for (auto& x : parts) s.push_back(mesh::toShape(x));
+                if (s.size() > 1) replaceByPieces(c, id, s);
+                continue;
+              }
               std::vector<TopoDS_Shape> tools;
               for (const auto& t : cutters)
-                if (!t.IsSame(cur->shape)) tools.push_back(t);
+                if (!t.IsSame(cur->shape)) tools.push_back(mesh::isMesh(t) ? mesh::toBrep(*mesh::of(t), true) : t);
               replaceByPieces(c, id, cur->kind() == GeomKind::Curve
                                          ? drafting::splitCurve(cur->shape, tools)
                                          : srf::splitSurface(cur->shape, tools, c.cplane().normal()));
@@ -580,10 +599,17 @@ void registerBuiltinCommands(CommandRegistry& r) {
               }});
     }
     add(r, {"DupBorder", {}, "Copy the open border of surfaces and polysurfaces as curves", "Surfaces", Persona::All,
-            {srfIn("Surfaces or polysurfaces")},
+            {objs("Surfaces, polysurfaces or meshes", [](const Object& o) { return hasFaces(o) || o.kind() == GeomKind::Mesh; })},
             [](CommandContext& c) {
               for (auto& s : c.shapes(0))
-                for (auto& w : srf::dupBorder(s)) c.addResult({w, {}});
+                if (auto m = mesh::of(s)) {
+                  const mesh::Topology t(*m);
+                  for (auto& l : mesh::nakedLoops(*m, t)) {
+                    std::vector<Vec3> p;
+                    for (int v : l) p.push_back(m->v[t.first[v]]);
+                    c.addResult(geom::polyline(p, true));
+                  }
+                } else for (auto& w : srf::dupBorder(s)) c.addResult({w, {}});
             }});
     auto inPlace = [](const char* name, const char* help, std::function<TopoDS_Shape(const TopoDS_Shape&)> op) {
       return CommandDef{name, {}, help, "Surfaces", Persona::All,
@@ -602,12 +628,14 @@ void registerBuiltinCommands(CommandRegistry& r) {
     add(r, inPlace("ShrinkTrimmedSrf", "Shrink a trimmed surface's underlying surface to its trims", srf::shrinkTrimmedSrf));
     {
       auto f = inPlace("Flip", "Reverse the normal direction of surfaces (or the side a clipping plane cuts)", srf::flip);
-      f.inputs[0].filter = [](const Object& o) { return hasFaces(o) || clip::isClippingPlane(o); };
+      f.inputs[0].filter = [](const Object& o) { return hasFaces(o) || o.kind() == GeomKind::Mesh || clip::isClippingPlane(o); };
       f.run = [](CommandContext& c) {
         for (auto id : c.objects(0)) {
           Object o = *c.doc().get(id);
           if (clip::isClippingPlane(o)) {
             o.shape = o.shape.Reversed();
+          } else if (auto m = mesh::of(o.shape)) {
+            o.shape = mesh::toShape(mesh::flipped(*m));
           } else {
             o.shape = srf::flip(o.shape);
             o.names = nameFresh(o.shape, nextTag("edit"));
@@ -869,7 +897,7 @@ void registerBuiltinCommands(CommandRegistry& r) {
               c.addResult(fresh(srf::srfControlPtGrid(c.points(2), c.integer(0), c.integer(1)), "ctrlgrid"));
             }});
     add(r, {"Reparameterize", {}, "Set the parameter range (domain) of curves and surfaces", "Surfaces", Persona::All,
-            {objs("Curves or surfaces"), choice("Domain", {"Automatic", "Unit", "Custom"}, "Automatic"),
+            {objs("Curves or surfaces", notMesh), choice("Domain", {"Automatic", "Unit", "Custom"}, "Automatic"),
              num("U start", "0"), num("U end", "1"), num("V start", "0"), num("V end", "1")},
             [](CommandContext& c) {
               std::string how = c.text(1);

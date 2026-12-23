@@ -58,7 +58,10 @@ struct OverlayLine {
   Color color{0, 0, 0};
 };
 
+// What wins when several things lie under the cursor.
+enum class PickFirst { Nearest, Edges, Faces };
 struct PickHit {
+  int vertex = 0;  // of a mesh, 1-based; found by the app, not by the picking picture
   ObjectId id = kNoObject;
   int face = 0;   // 1-based face index in TopExp order, 0 = none
   int edge = 0;   // 1-based edge index, 0 = none
@@ -150,7 +153,7 @@ class ViewportRenderer {
   std::vector<std::uint8_t> readPixels();
   // What is under a pixel (searching `radius` pixels around it); renders the ID pass on demand.
   // edgesFirst: any edge or curve within the radius wins over the face under the cursor.
-  PickHit pick(const Document& doc, const Camera& cam, int x, int y, int radius = 4, bool edgesFirst = false);
+  PickHit pick(const Document& doc, const Camera& cam, int x, int y, int radius = 4, PickFirst first = PickFirst::Nearest);
   // Every object with any pixel inside the rectangle.
   std::vector<ObjectId> pickRect(const Document& doc, const Camera& cam, int x0, int y0, int x1, int y1);
 

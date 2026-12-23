@@ -177,7 +177,13 @@ bool App::commandWantsObjects() const {
   return in && in->kind == InputKind::Objects;
 }
 
-void App::startCommand(const std::string& name) {
+void App::startCommand(const std::string& given) {
+  // Delete with faces of a mesh picked takes those, not the whole object.
+  const bool faces = given == "Delete" && doc_.selection().empty() && !subSel_.empty() && std::all_of(subSel_.begin(), subSel_.end(), [&](ObjectId r) {
+    auto o = doc_.get(refObject(r));
+    return o && isFaceRef(r) && o->kind() == GeomKind::Mesh;
+  });
+  const std::string name = faces ? "DeleteMeshFaces" : given;
   if (session_.status() == CommandSession::Status::Collecting) session_.cancel();
   print("Command: " + name);
   history_.push_back(name);
@@ -459,6 +465,10 @@ void App::frame() {
   materialsUi_->newFrame();
   if (!asked_) handleKeys();
   applyCPlaneChange();
+  if (auto parts = session_.takeParts(); !parts.empty()) {
+    doc_.clearSelection();
+    subSel_ = std::move(parts);
+  }
   watchAids();
   const ImGuiViewport* vp = ImGui::GetMainViewport();
   const float s = ImGui::GetFontSize() / 13.0f;
@@ -965,8 +975,11 @@ void App::viewport(ViewPanel& v, int index) {
               session_.feedPoint(hoverSnap_.point);
             }
           } else {
-            const bool edgesFirst = commandWantsObjects() && session_.currentInput() && session_.currentInput()->acceptEdges;
-            auto hit = v.vr->pick(doc_, v.cam, int(mx), int(my), int(5 * uiPx()), edgesFirst);
+            using Part = InputSpec::MeshPart;
+            const InputSpec* wanted = commandWantsObjects() ? session_.currentInput() : nullptr;
+            const Part part = wanted ? wanted->meshPart : Part::None;
+            const auto first = part == Part::Face ? render::PickFirst::Faces : part == Part::Edge || (wanted && wanted->acceptEdges) ? render::PickFirst::Edges : render::PickFirst::Nearest;
+            auto hit = v.vr->pick(doc_, v.cam, int(mx), int(my), int(5 * uiPx()), first);
             if (!hit) hit.id = textHit(v, m);
             if (hit) {
               // The selection filter: a kind that is filtered out cannot be picked; look for
@@ -984,7 +997,13 @@ void App::viewport(ViewPanel& v, int index) {
                 auto o = doc_.get(hit.id);
                 bool hasFaces = o && (o->kind() == GeomKind::Surface || o->kind() == GeomKind::PolySurface ||
                                       o->kind() == GeomKind::Solid);
-                if (in && in->acceptEdges && hit.edge > 0 && hasFaces && (!selFilter_.on || selFilter_.edges)) {
+                if (part != Part::None && o && o->kind() == GeomKind::Mesh) {
+                  ObjectId ref = part == Part::Face && hit.face > 0 ? faceRef(hit.id, hit.face) : part == Part::Edge && hit.edge > 0 ? edgeRef(hit.id, hit.edge) : kNoObject;
+                  if (part == Part::Vertex) ref = meshVertexAt(v, hit.id, mx, my, pw, ph, 12 * uiPx());
+                  if (ref != kNoObject) session_.feedObjects({ref});
+                  else print(part == Part::Vertex ? "Click closer to a vertex of the mesh" : "Click closer to an edge of the mesh");
+                  hit = render::PickHit{};
+                } else if (in && in->acceptEdges && hit.edge > 0 && hasFaces && (!selFilter_.on || selFilter_.edges)) {
                   session_.feedObjects({edgeRef(hit.id, hit.edge)});
                   print("Picked edge " + std::to_string(hit.edge) + " of object " + std::to_string(hit.id));
                 } else if (in && in->acceptFaces && hit.face > 0 && hasFaces && (!selFilter_.on || selFilter_.faces)) {
@@ -993,9 +1012,11 @@ void App::viewport(ViewPanel& v, int index) {
                 } else {
                   session_.feedObjects({hit.id});
                 }
-                doc_.select(hit.id);
+                if (hit) doc_.select(hit.id);
               }
             } else if (hit && io.KeyCtrl && io.KeyShift) {
+              if (auto o = doc_.get(hit.id); o && o->kind() == GeomKind::Mesh)
+                hit.vertex = refVertex(meshVertexAt(v, hit.id, mx, my, pw, ph, 5 * uiPx()));
               pickSubObject(hit);
             } else if (hit) {
               subSel_.clear();

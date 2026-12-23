@@ -10,6 +10,8 @@
 #include <imgui.h>
 
 #include <algorithm>
+#include <map>
+#include <unordered_set>
 #include <cctype>
 #include <cmath>
 #include <cstdio>
@@ -398,32 +400,55 @@ void App::nudge(double right, double up, double out) {
 
 // ---- parts of objects ---------------------------------------------------------------------------
 
-// Ctrl+Shift+click picks a face or an edge; commands that take them start with it.
+// Ctrl+Shift+click picks a face, an edge or a mesh vertex; commands that take them start with it.
 void App::pickSubObject(const render::PickHit& hit) {
   auto o = doc_.get(hit.id);
   if (!o || !selectable(*o) || (hit.edge <= 0 && hit.face <= 0)) return;
-  bool edge = hit.edge > 0;
-  if (o->kind() == GeomKind::Curve || (selFilter_.on && !(edge ? selFilter_.edges : selFilter_.faces))) return;
-  ObjectId ref = edge ? edgeRef(hit.id, hit.edge) : faceRef(hit.id, hit.face);
+  const bool vertex = hit.vertex > 0, edge = !vertex && hit.edge > 0;
+  if (o->kind() == GeomKind::Curve || (selFilter_.on && !vertex && !(edge ? selFilter_.edges : selFilter_.faces))) return;
+  ObjectId ref = vertex ? vertexRef(hit.id, hit.vertex) : edge ? edgeRef(hit.id, hit.edge) : faceRef(hit.id, hit.face);
   doc_.clearSelection();
   auto it = std::find(subSel_.begin(), subSel_.end(), ref);
   if (it != subSel_.end()) {
     subSel_.erase(it);
   } else {
     subSel_.push_back(ref);
-    print(std::string(edge ? "Edge " : "Face ") + std::to_string(edge ? hit.edge : hit.face) + " of object " +
-          std::to_string(hit.id) + " picked. " +
-          (edge ? "FilletEdge, ChamferEdge, DupEdge and others use it." : "MoveFace, ExtractSrf and others use it."));
+    const bool mesh = o->kind() == GeomKind::Mesh;
+    print(std::string(vertex ? "Vertex " : edge ? "Edge " : "Face ") + std::to_string(refEdge(ref)) + " of object " + std::to_string(hit.id) + " picked. " +
+          (mesh ? (vertex ? "WeldVertices, CollapseMeshVertex and others use it." : edge ? "WeldEdge, SwapMeshEdge, FillMeshHole and others use it."
+                                                                                       : "Delete, ExtractMeshFaces, ExtrudeMesh and others use it.")
+                : edge ? "FilletEdge, ChamferEdge, DupEdge and others use it." : "MoveFace, ExtractSrf and others use it."));
   }
+}
+
+ObjectId App::meshVertexAt(const ViewPanel& v, ObjectId id, double mx, double my, std::uint32_t pw, std::uint32_t ph, double reach) const {
+  auto e = cache_.entries().find(id);
+  if (e == cache_.entries().end() || !e->second.mesh) return kNoObject;
+  const auto& pts = e->second.mesh->meshVertices;
+  const Vec3 eye = v.cam.eye();
+  double best = reach, depth = 1e300;
+  int at = 0;
+  for (std::size_t i = 0; i < pts.size(); ++i) {
+    double sx, sy;
+    if (!v.cam.project(pts[i], pw, ph, sx, sy)) continue;
+    const double d = std::hypot(sx - mx, sy - my), z = (pts[i] - eye).length();
+    if (d < best - 1 || (d < best + 1 && z < depth && d < reach)) best = std::min(best, d), depth = z, at = int(i) + 1;
+  }
+  return at ? vertexRef(id, at) : kNoObject;
 }
 
 void App::feedSubObjects() {
   if (subSel_.empty() || session_.status() != CommandSession::Status::Collecting) return;
   auto* in = session_.currentInput();
   if (!in || in->kind != InputKind::Objects) return;
+  using Part = InputSpec::MeshPart;
   std::vector<ObjectId> use;
-  for (auto r : subSel_)
-    if (isFaceRef(r) ? in->acceptFaces : in->acceptEdges) use.push_back(r);
+  for (auto r : subSel_) {
+    auto o = doc_.get(refObject(r));
+    if (!o) continue;
+    const Part p = isFaceRef(r) ? Part::Face : isVertexRef(r) ? Part::Vertex : Part::Edge;
+    if (in->meshPart != Part::None ? in->meshPart == p && o->kind() == GeomKind::Mesh : isFaceRef(r) ? in->acceptFaces : isEdgeRef(r) && in->acceptEdges) use.push_back(r);
+  }
   if (use.empty()) return;
   subSel_.clear();
   auto before = session_.answered();
@@ -433,37 +458,54 @@ void App::feedSubObjects() {
 
 void App::drawSubObjects(const ViewPanel& v, ImDrawList* dl, ImVec2 p0, float scale, std::uint32_t pw,
                          std::uint32_t ph) {
-  for (auto it = subSel_.begin(); it != subSel_.end();) {
-    auto e = cache_.entries().find(refObject(*it));
-    auto o = doc_.get(refObject(*it));
-    if (!o || e == cache_.entries().end() || !e->second.mesh) {
-      it = subSel_.erase(it);
-      continue;
-    }
+  std::erase_if(subSel_, [&](ObjectId r) {
+    auto e = cache_.entries().find(refObject(r));
+    return !doc_.get(refObject(r)) || e == cache_.entries().end() || !e->second.mesh;
+  });
+  // By object, with what is being given to the running command.
+  struct Picked {
+    std::unordered_set<int> faces, edges, vertices;
+  };
+  std::map<ObjectId, Picked> by;
+  auto put = [&](ObjectId r) {
+    auto& p = by[refObject(r)];
+    (isFaceRef(r) ? p.faces : isVertexRef(r) ? p.vertices : p.edges).insert(refEdge(r));
+  };
+  for (auto r : subSel_) put(r);
+  for (auto r : session_.pendingObjects())
+    if (isSubRef(r)) put(r);
+  for (auto& [id, k] : by) {
+    auto e = cache_.entries().find(id);
+    if (e == cache_.entries().end() || !e->second.mesh) continue;
     const DisplayMesh& m = *e->second.mesh;
-    auto proj = [&](const float* p, ImVec2& out) {
+    auto proj = [&](const Vec3& p, ImVec2& out) {
       double sx, sy;
-      if (!v.cam.project(m.origin + Vec3{p[0], p[1], p[2]}, pw, ph, sx, sy)) return false;
+      if (!v.cam.project(p, pw, ph, sx, sy)) return false;
       out = {float(p0.x + sx / scale), float(p0.y + sy / scale)};
       return true;
     };
-    if (isFaceRef(*it)) {
-      for (std::size_t t = 0; t < m.triangleFace.size(); ++t) {
-        if (int(m.triangleFace[t]) != refFace(*it)) continue;
+    auto at = [&](const float* p) { return m.origin + Vec3{p[0], p[1], p[2]}; };
+    // More than this many triangles would slow the drawing down; the rest are picked all the same.
+    std::size_t left = 20000;
+    if (!k.faces.empty())
+      for (std::size_t t = 0; t < m.triangleFace.size() && left; ++t) {
+        if (!k.faces.count(int(m.triangleFace[t]))) continue;
         ImVec2 q[3];
         bool ok = true;
-        for (int k = 0; k < 3; ++k) ok = ok && proj(&m.positions[3 * m.indices[3 * t + k]], q[k]);
-        if (ok) dl->AddTriangleFilled(q[0], q[1], q[2], IM_COL32(255, 210, 0, 110));
+        for (int c = 0; c < 3; ++c) ok = ok && proj(at(&m.positions[3 * m.indices[3 * t + std::size_t(c)]]), q[c]);
+        if (ok) dl->AddTriangleFilled(q[0], q[1], q[2], IM_COL32(255, 210, 0, 110)), --left;
       }
-    } else {
-      for (std::size_t k = 0; k < m.segmentEdge.size(); ++k) {
-        if (int(m.segmentEdge[k]) != refEdge(*it)) continue;
+    if (!k.edges.empty())
+      for (std::size_t s = 0; s < m.segmentEdge.size() && left; ++s) {
+        if (!k.edges.count(int(m.segmentEdge[s]))) continue;
         ImVec2 a, b;
-        if (proj(&m.edgePoints[6 * k], a) && proj(&m.edgePoints[6 * k + 3], b))
-          dl->AddLine(a, b, IM_COL32(255, 200, 0, 255), 4.0f * uiPx());
+        if (proj(at(&m.edgePoints[6 * s]), a) && proj(at(&m.edgePoints[6 * s + 3]), b)) dl->AddLine(a, b, IM_COL32(255, 200, 0, 255), 4.0f * uiPx()), --left;
       }
+    for (int i : k.vertices) {
+      ImVec2 a;
+      if (left && i >= 1 && i <= int(m.meshVertices.size()) && proj(m.meshVertices[std::size_t(i) - 1], a))
+        dl->AddCircleFilled(a, 4.0f * uiPx(), IM_COL32(255, 200, 0, 255)), --left;
     }
-    ++it;
   }
 }
 

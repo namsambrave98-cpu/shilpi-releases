@@ -1,6 +1,7 @@
 // Commands that edit curves and surfaces as NURBS: knots, control points, weights, degree, seams,
 // matching, blending, merging and joining. The geometry is in nurbs_*.cpp.
 #include <akriti/commands.hpp>
+#include <akriti/mesh.hpp>
 #include <akriti/geometry.hpp>
 #include <akriti/nurbs.hpp>
 
@@ -703,11 +704,22 @@ void registerNurbsEditCommands(CommandRegistry& r) {
   // ---- edges
   add(r, {"Join", {"J"}, "Join curves or surfaces that touch", "General", Persona::All, {objs("Objects to join", notEmpty, 2)},
           [](CommandContext& c) {
-            std::vector<ObjectId> curves, surfaces;
+            std::vector<ObjectId> curves, surfaces, meshes;
             for (auto id : c.objects(0)) {
               const Object o = *c.doc().get(id);
               if (hasFaces(o)) surfaces.push_back(id);
               else if (isCurve(o)) curves.push_back(id);
+              else if (o.kind() == GeomKind::Mesh) meshes.push_back(id);
+            }
+            if (meshes.size() >= 2) {
+              // Meshes become one object; their vertices stay as they are (Weld joins those).
+              std::vector<MeshPtr> parts;
+              for (auto id : meshes) parts.push_back(mesh::of(c.doc().get(id)->shape));
+              replaceGeometry(c, meshes[0], {mesh::toShape(mesh::joined(parts)), {}});
+              c.created.push_back(meshes[0]);
+              for (std::size_t i = 1; i < meshes.size(); ++i) c.doc().remove(meshes[i]);
+              c.resultMessage = std::to_string(meshes.size()) + " meshes joined into one";
+              if (curves.size() < 2 && surfaces.size() < 2) return;
             }
             if (curves.size() < 2 && surfaces.size() < 2) throw GeometryError("pick at least two curves or two surfaces");
             const double tol = c.doc().state().absoluteTolerance;

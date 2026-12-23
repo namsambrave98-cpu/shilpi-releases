@@ -295,3 +295,59 @@ TEST_CASE("Parts of meshes: picking, taking out, repair") {
   REQUIRE(o.size() == 1);
   CHECK(geom::length(d.get(o[0])->shape) == doctest::Approx(40));
 }
+
+// Commands made for surfaces and curves meet a mesh, whole and in parts: they may refuse, not crash.
+TEST_CASE("Every command survives being given a mesh") {
+  using St = CommandSession::Status;
+  const char* only = std::getenv("AKRITI_FLOW");
+  std::vector<std::string> took;
+  for (auto* def : CommandRegistry::instance().all()) {
+    if (only && def->name != only) continue;
+    if (def->group == "Files" || def->group == "File") continue;
+    for (int round = 0; round < 3; ++round) {
+      CAPTURE(def->name);
+      Document d;
+      run(d, "Box 100,0 140,30 20");
+      run(d, "Line 0,-20 80,-35");
+      auto id = run(d, round == 1 ? "MeshSphere 0,0,0 20 VerticalFaces=6 AroundFaces=8" : "MeshBox 0,0 40,40 20 XFaces=2 YFaces=2 ZFaces=2").at(0);
+      d.clearSelection();
+      CommandSession s(d);
+      s.start(def->name);
+      bool gave = false;
+      int k = 0;
+      for (int step = 0; step < 16 && s.status() == St::Collecting; ++step) {
+        auto* in = s.currentInput();
+        if (!in) break;
+        const auto before = s.answered();
+        ++k;
+        switch (in->kind) {
+          case InputKind::Objects: {
+            std::vector<ObjectId> ids{id};
+            using P = InputSpec::MeshPart;
+            if (in->meshPart == P::Face) ids = {faceRef(id, 1), faceRef(id, 2)};
+            else if (in->meshPart == P::Edge) ids = {edgeRef(id, 1)};
+            else if (in->meshPart == P::Vertex) ids = {vertexRef(id, 1)};
+            else if (round == 2 && in->acceptEdges) ids = {edgeRef(id, 1), edgeRef(id, 2)};
+            else if (round == 2 && in->acceptFaces) ids = {faceRef(id, 1)};
+            else gave = gave || !in->filter || in->filter(*d.get(id));
+            if (in->filter && in->meshPart == P::None && !isSubRef(ids[0]) && !in->filter(*d.get(id))) ids = {ObjectId(k % 2 ? 1 : 2)};
+            s.feedObjects(ids);
+            if (s.status() == St::Collecting && s.answered() == before) s.enter();
+            break;
+          }
+          case InputKind::Point: s.feedPoint({double(7 * k), double(5 * k % 11), in->repeat ? 0.0 : double(3 * k % 5)}); break;
+          case InputKind::Number:
+          case InputKind::Integer: in->defaultValue.empty() ? s.feedText("2") : s.enter(); break;
+          case InputKind::Text: s.feedText("name"); break;
+          case InputKind::Choice: in->defaultValue.empty() && !in->choices.empty() ? s.feedText(in->choices[0]) : s.enter(); break;
+        }
+        s.preview(Vec3{30, 20, 5});
+        if (s.status() == St::Collecting && s.answered() == before && k > 8) s.enter();
+      }
+      if (round == 0 && gave && s.status() == St::Done) took.push_back(def->name);
+      if (s.status() == St::Collecting) s.cancel();
+    }
+  }
+  if (std::getenv("AKRITI_LIST")) for (auto& n : took) std::printf("%s ", n.c_str());
+  CHECK((only || took.size() > 60));
+}

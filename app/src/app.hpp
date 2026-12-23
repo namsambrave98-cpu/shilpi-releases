@@ -240,6 +240,8 @@ class App {
   void moveControlPointsBy(const Vec3& delta, bool say);  // points_edit.cpp
   void pickSubObject(const render::PickHit& hit);
   void feedSubObjects();
+  // The mesh vertex nearest the cursor, as a reference; kNoObject when none is close.
+  ObjectId meshVertexAt(const ViewPanel& v, ObjectId id, double mx, double my, std::uint32_t pw, std::uint32_t ph, double reach) const;
   void drawSubObjects(const ViewPanel& v, ImDrawList* dl, ImVec2 p0, float scale, std::uint32_t pw, std::uint32_t ph);
   void copyToClipboard();
   void pasteFromClipboard();
@@ -250,6 +252,7 @@ class App {
   cursor::Track hoverTrack_;
   ObjDrag objDrag_;
   std::vector<ClipItem> clipboard_;
+  bool anyMesh_ = false;                    // is there a mesh in the model?
   std::vector<ObjectId> subSel_;           // picked faces and edges (Ctrl+Shift+click)
   double nudgeStep_[3] = {1, 0.1, 10};     // mm: alone, with Ctrl, with Shift
   bool crosshair_ = true;

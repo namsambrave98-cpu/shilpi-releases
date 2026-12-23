@@ -307,6 +307,8 @@ class CommandSession {
   const InputSpec* currentInput() const;
   // The objects already given for input `i` (empty if it is not an object input or not given yet).
   std::vector<ObjectId> objectsGiven(int i) const;
+  // Those picked so far for the present input, before Enter.
+  const std::vector<ObjectId>& pendingObjects() const { return repeatObjects_; }
   std::optional<Vec3> lastPoint() const { return lastPoint_; }
   // The first reference point clicked for an angle or a scale factor, while the second is awaited.
   std::optional<Vec3> referencePoint() const { return refPoint_; }

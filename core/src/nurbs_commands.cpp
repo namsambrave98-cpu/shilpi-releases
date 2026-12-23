@@ -1,6 +1,7 @@
 // Checking NURBS geometry, and two small edits: InsertKink, SetPt, Check, SelBadObjects,
 // ExtractBadSrf and List. The rest of NURBS editing is in nurbs_edit_commands.cpp.
 #include <akriti/commands.hpp>
+#include <akriti/mesh.hpp>
 #include <akriti/geometry.hpp>
 #include <akriti/nurbs.hpp>
 
@@ -132,6 +133,20 @@ void registerNurbsCommands(CommandRegistry& r) {
           [](CommandContext& c) {
             for (auto ref : c.objects(0)) {
               auto o = c.doc().get(refObject(ref));
+              if (auto m = mesh::of(o->shape)) {
+                const mesh::Topology t(*m);
+                int bent = 0;
+                for (std::size_t f = 0; f < m->f.size(); ++f) bent += mesh::faceArea(*m, int(f)) < 1e-12;
+                const auto twice = mesh::duplicateFaces(*m).size();
+                std::string line = "#" + std::to_string(o->id) + " " + mesh::describe(*m);
+                if (bent) line += ", " + std::to_string(bent) + " faces without an area";
+                if (twice) line += ", " + std::to_string(twice) + " double faces";
+                if (!mesh::oriented(*m)) line += ", faces turned different ways";
+                if (bent || twice || !mesh::manifold(*m) || !mesh::oriented(*m)) line += ". MeshRepair mends this.";
+                else line += ". Good.";
+                c.print(line);
+                continue;
+              }
               bool ok = BRepCheck_Analyzer(o->shape).IsValid();
               std::string line = "#" + std::to_string(o->id) + " " + std::string(geomKindName(o->kind())) + ": " + (ok ? "valid" : "NOT valid") +
                                  ", largest tolerance " + g6(maxTolerance(o->shape)) + " mm";
@@ -148,7 +163,8 @@ void registerNurbsCommands(CommandRegistry& r) {
             for (auto id : c.doc().objectIds()) {
               auto o = c.doc().get(id);
               if (!o || !c.doc().isSelectable(*o) || o->kind() == GeomKind::Empty) continue;
-              if (!BRepCheck_Analyzer(o->shape).IsValid()) c.doc().select(id), ++n;
+              const auto m = mesh::of(o->shape);
+              if (m ? !mesh::manifold(*m) || !mesh::oriented(*m) || !mesh::duplicateFaces(*m).empty() : !BRepCheck_Analyzer(o->shape).IsValid()) c.doc().select(id), ++n;
             }
             c.resultMessage = n ? "Selected " + std::to_string(n) + " bad object" + (n == 1 ? "" : "s") : "No bad objects";
           },
@@ -158,7 +174,7 @@ void registerNurbsCommands(CommandRegistry& r) {
             int n = 0;
             for (auto id : c.doc().objectIds()) {
               auto o = c.doc().get(id);
-              if (o && c.doc().isSelectable(*o) && nurbs::countEdges(o->shape).nonManifold) c.doc().select(id), ++n;
+              if (o && c.doc().isSelectable(*o) && (mesh::isMesh(o->shape) ? !mesh::manifold(*mesh::of(o->shape)) : nurbs::countEdges(o->shape).nonManifold > 0)) c.doc().select(id), ++n;
             }
             c.resultMessage = n ? "Selected " + std::to_string(n) + " object" + (n == 1 ? "" : "s") : "No non-manifold edges";
           },

@@ -102,6 +102,11 @@ std::vector<ObjectId> App::rectSelect(const ViewPanel& v, double x0, double y0, 
       }
     }
     for (auto& p : m.vertices) test(p);
+    if (crossing ? !anyIn : allIn)
+      for (auto& p : m.meshVertices) {
+        test(p);
+        if (crossing ? anyIn : !allIn) break;
+      }
     std::size_t n = m.positions.size() / 3, stride = std::max<std::size_t>(1, n / 4000);
     for (std::size_t i = 0; i < n; i += stride)
       test(Vec3{m.positions[3 * i], m.positions[3 * i + 1], m.positions[3 * i + 2]} + m.origin);

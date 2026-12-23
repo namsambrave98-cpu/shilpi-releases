@@ -101,6 +101,13 @@ const std::vector<ToolTab>& modelTabs() {
         {"CreateSolid"}, {"|"}, {"FilletEdge"}, {"BlendEdge"}, {"ChamferEdge"}, {"Shell"}, {"Cap"}, {"ExtractSrf"},
         {"MoveFace"}, {"SplitByPlane"}, {"|"}, {"RoundHole"}, {"MakeHole"}, {"PlaceHole"}, {"RevolvedHole"}, {"MoveHole"},
         {"CopyHole"}, {"RotateHole"}, {"MirrorHole"}, {"ArrayHole"}, {"ArrayHolePolar"}, {"UntrimHoles"}}},
+      {"Mesh Tools",
+       {{"Mesh", "MeshToNURB"}, {"MeshBox"}, {"MeshSphere", "MeshEllipsoid"}, {"MeshCylinder"}, {"MeshCone", "MeshTruncatedCone"}, {"MeshTorus"}, {"MeshPlane", "3DFace"},
+        {"MeshPolyline", "PlanarMesh"}, {"MeshPatch", "MeshFromPoints"}, {"|"}, {"MeshBooleanUnion"}, {"MeshBooleanDifference"}, {"MeshBooleanIntersection"},
+        {"MeshBooleanSplit"}, {"MeshSplit", "SplitMeshWithCurve"}, {"MeshTrim"}, {"OffsetMesh"}, {"ExtrudeMesh"}, {"|"}, {"MeshRepair", "Check"},
+        {"FillMeshHole", "FillMeshHoles"}, {"MatchMeshEdge"}, {"UnifyMeshNormals", "Flip"}, {"Weld", "WeldEdge"}, {"Unweld", "UnweldEdge"}, {"|"}, {"ReduceMesh"},
+        {"TriangulateMesh", "QuadrangulateMesh"}, {"SwapMeshEdge"}, {"SplitMeshEdge"}, {"CollapseMeshEdge", "CollapseMeshFace"}, {"ExtractMeshFaces", "DeleteMeshFaces"},
+        {"ExtractConnectedMeshFaces"}, {"MeshOutline"}, {"PolygonCount"}}},
       {"Render Tools",
        {{"SetDisplayMode Rendered", "SetDisplayMode Shaded"}, {"|"}, {"Materials", "Libraries"}, {"AssignMaterial", "MaterialByLayer"},
         {"AssignMaterialToFaces", "RemoveFaceMaterials"}, {"AssignMaterialToLayer"}, {"AssignTexture"}, {"SelMaterialName", "SelRenderColor"},
@@ -164,6 +171,9 @@ const std::vector<SideTool>& sideTools() {
        {{"BooleanUnion"}, {"BooleanDifference"}, {"BooleanIntersection"}, {"BooleanSplit"}, {"Boolean2Objects"},
         {"CreateSolid"}, {"FilletEdge"}, {"BlendEdge"}, {"ChamferEdge"}, {"Shell"}, {"Cap"}, {"ExtractSrf"}, {"MoveFace"},
         {"RoundHole"}, {"MakeHole"}, {"PlaceHole"}, {"ArrayHole"}}},
+      {{"Mesh"},
+       {{"Mesh"}, {"MeshBox"}, {"MeshSphere"}, {"MeshCylinder"}, {"MeshCone"}, {"MeshTorus"}, {"MeshPlane"}, {"3DFace"}, {"MeshPolyline"}, {"PlanarMesh"},
+        {"MeshPatch"}, {"MeshRepair"}, {"ReduceMesh"}, {"MeshBooleanUnion"}, {"MeshBooleanDifference"}, {"MeshSplit"}, {"Weld"}, {"Unweld"}, {"MeshToNURB"}}},
       {{"Project"},
        {{"Project"}, {"Pull"}, {"Intersect"}, {"IntersectTwoSets"}, {"DupEdge"}, {"DupBorder"}, {"DupFaceBorder"},
         {"ExtractIsocurve"}, {"Contour"}, {"Section"}, {"Silhouette"}, {"Make2D"}, {"CreateUVCrv"}, {"ApplyCrv"}}},
@@ -403,6 +413,25 @@ void App::menuBar() {
           "Solid edit tools>", "Round hole=RoundHole", "Make hole=MakeHole", "Place hole=PlaceHole",
           "Revolved hole=RevolvedHole", "Move hole=MoveHole", "Copy hole=CopyHole", "Rotate hole=RotateHole",
           "Mirror hole=MirrorHole", "Array hole=ArrayHole", "Array hole polar=ArrayHolePolar", "Delete holes=UntrimHoles", "<"});
+    ImGui::EndMenu();
+  }
+  if (ImGui::BeginMenu("Mesh")) {
+    list({"From surface or solid=Mesh", "Mesh primitives>", "Box=MeshBox", "Sphere=MeshSphere", "Ellipsoid=MeshEllipsoid", "Cylinder=MeshCylinder",
+          "Cone=MeshCone", "Truncated cone=MeshTruncatedCone", "Torus=MeshTorus", "Plane=MeshPlane", "3-D face=3DFace", "<", "From closed polyline=MeshPolyline",
+          "From planar curves=PlanarMesh", "From points=MeshFromPoints", "From lines=MeshFromLines", "Patch=MeshPatch", "-", "Mesh boolean>",
+          "Union=MeshBooleanUnion", "Difference=MeshBooleanDifference", "Intersection=MeshBooleanIntersection", "Boolean split=MeshBooleanSplit", "<",
+          "Mesh edit tools>", "Split=MeshSplit", "Trim=MeshTrim", "Split with curve=SplitMeshWithCurve", "Split disjoint=SplitDisjointMesh", "Join", "Offset=OffsetMesh",
+          "Extrude faces=ExtrudeMesh", "Reduce=ReduceMesh", "Subdivide=SubdivideMesh", "-", "Triangulate=TriangulateMesh", "Triangulate non-planar quads=TriangulateNonPlanarQuads",
+          "Quadrangulate=QuadrangulateMesh", "Add ngons=AddNgonsToMesh", "Delete ngons=DeleteMeshNgons", "-", "Collapse edge=CollapseMeshEdge", "Collapse face=CollapseMeshFace",
+          "Collapse vertex=CollapseMeshVertex", "Split edge=SplitMeshEdge", "Swap edge=SwapMeshEdge", "Merge 2 faces=Merge2MeshFaces", "Delete faces=DeleteMeshFaces", "<",
+          "Weld>", "Weld", "Weld edge=WeldEdge", "Weld vertices=WeldVertices", "-", "Unweld", "Unweld edge=UnweldEdge", "Unweld vertex=UnweldVertex", "<",
+          "Mesh repair tools>", "Mesh repair=MeshRepair", "Check", "Fill hole=FillMeshHole", "Fill holes=FillMeshHoles", "Match mesh edge=MatchMeshEdge",
+          "Unify normals=UnifyMeshNormals", "Flip normals=Flip", "Rebuild normals=RebuildMeshNormals", "Rebuild mesh=RebuildMesh", "Cull degenerate faces=CullDegenerateMeshFaces", "<",
+          "Extract from mesh>", "Faces=ExtractMeshFaces", "Faces by area=ExtractMeshFacesByArea", "Faces by aspect ratio=ExtractMeshFacesByAspectRatio",
+          "Faces by edge length=ExtractMeshFacesByEdgeLength", "Faces by draft angle=ExtractMeshFacesByDraftAngle", "Connected faces=ExtractConnectedMeshFaces",
+          "Mesh part=ExtractMeshPart", "Duplicate faces=ExtractDuplicateMeshFaces", "Non-manifold edges=ExtractNonManifoldMeshEdges", "Edges=ExtractMeshEdges",
+          "Duplicate edge=DupMeshEdge", "Duplicate hole boundary=DupMeshHoleBoundary", "Outline=MeshOutline", "<", "Intersect meshes=MeshIntersect",
+          "Self-intersection=MeshSelfIntersect", "-", "Mesh to NURB=MeshToNURB", "Render mesh=ExtractRenderMesh", "Polygon count=PolygonCount", "Point cloud=PointCloud"});
     ImGui::EndMenu();
   }
   if (ImGui::BeginMenu("Transform")) {
@@ -924,6 +953,7 @@ void App::snapBar(const ImVec2& pos, const ImVec2& size) {
   ImGui::SetNextWindowSize(size);
   ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {6 * u, 3 * u});
   ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, {3 * u, 2 * u});
+  anyMesh_ = std::any_of(cache_.entries().begin(), cache_.entries().end(), [](auto& e) { return e.second.mesh && !e.second.mesh->meshVertices.empty(); });
   ImGui::Begin("##osnaps", nullptr, kPane | ImGuiWindowFlags_NoScrollWithMouse);
   auto head = [&](const char* name, bool on) {
     ImGui::PushStyleColor(ImGuiCol_Button, on ? themed(ImGuiCol_TabSelected) : 0);
@@ -967,7 +997,7 @@ void App::snapBar(const ImVec2& pos, const ImVec2& size) {
   } else {
     ImGui::BeginDisabled(!snaps_.osnap);
     for (auto& n : snapNames()) {
-      if (n.flag == &SnapSettings::vertex) continue;  // shown once there are meshes to snap to
+      if (n.flag == &SnapSettings::vertex && !snaps_.vertex && !anyMesh_) continue;  // only with meshes to snap to
       bool on = snaps_.*(n.flag), once = oneShot_ == n.flag;
       if (once) ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32(214, 96, 10, 255));
       if (ImGui::Checkbox(n.label, &on)) {

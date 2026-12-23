@@ -31,6 +31,8 @@ inline bool hasFaces(const Object& o) {
   auto k = o.kind();
   return k == GeomKind::Surface || k == GeomKind::PolySurface || k == GeomKind::Solid;
 }
+inline bool notMesh(const Object& o) { return o.kind() != GeomKind::Empty && o.kind() != GeomKind::Mesh; }
+inline bool cuttable(const Object& o) { return hasFaces(o) || o.kind() == GeomKind::Mesh; }
 inline bool isSolid(const Object& o) { return o.kind() == GeomKind::Solid; }
 inline bool notEmpty(const Object& o) { return o.kind() != GeomKind::Empty; }
 

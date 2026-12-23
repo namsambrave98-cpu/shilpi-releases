@@ -165,6 +165,8 @@ SnapResult snap(const Document& doc, const render::SceneCache& cache, const rend
     }
     if (s.end || (s.point && e.pointCount))
       for (auto& v : m.vertices) consider(v, e.pointCount ? "Point" : "End");
+    if (s.vertex)
+      for (auto& v : m.meshVertices) consider(v, "Vertex");
     if (s.mid)
       for (auto& v : m.edgeMidpoints) consider(v, "Mid");
     if (s.center)

@@ -712,6 +712,16 @@ std::vector<TopoDS_Shape> contour(const TopoDS_Shape& s, const Vec3& base, const
   std::vector<TopoDS_Shape> out;
   for (long k = k0; k <= k1; ++k) {
     Plane pl{base + d * (double(k) * interval), x, y};
+    if (mesh::isMesh(s)) {
+      try {
+        const auto cut = geom::section(s, pl).shape;
+        if (cut.ShapeType() != TopAbs_COMPOUND) out.push_back(cut);
+        else
+          for (TopoDS_Iterator it(cut); it.More(); it.Next()) out.push_back(it.Value());
+      } catch (const GeometryError&) {  // nothing at this height
+      }
+      continue;
+    }
     try {
       auto sec = geom::section(s, pl);
       if (TopExp_Explorer(sec.shape, TopAbs_EDGE).More()) out.push_back(sec.shape);

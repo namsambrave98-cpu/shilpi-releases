@@ -414,7 +414,7 @@ void App::handleKeys() {
                   (c.key == ImGuiKey_A || c.key == ImGuiKey_C || c.key == ImGuiKey_V || c.key == ImGuiKey_X ||
                    c.key == ImGuiKey_Z || c.key == ImGuiKey_Y));
     if (edits && !cmdFree) return false;
-    if (c.key == ImGuiKey_Delete && doc_.selection().empty()) return false;
+    if (c.key == ImGuiKey_Delete && doc_.selection().empty() && subSel_.empty()) return false;
     return ImGui::IsKeyPressed(c.key, false);
   };
   for (auto& s : shortcuts())

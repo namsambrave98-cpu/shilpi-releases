@@ -1409,7 +1409,7 @@ std::vector<std::uint32_t> ViewportRenderer::readIds(int x0, int y0, int w, int 
   return v;
 }
 
-PickHit ViewportRenderer::pick(const Document& doc, const Camera& cam, int x, int y, int radius, bool edgesFirst) {
+PickHit ViewportRenderer::pick(const Document& doc, const Camera& cam, int x, int y, int radius, PickFirst first) {
   PickHit hit;
   if (!w_ || !h_) return hit;
   renderIds(doc, cam);
@@ -1423,7 +1423,7 @@ PickHit ViewportRenderer::pick(const Document& doc, const Camera& cam, int x, in
       std::uint32_t slot = ids[(j * w + i) * 2], sub = ids[(j * w + i) * 2 + 1];
       if (!slot || slot > slotToId_.size()) continue;
       double dx = x0 + i - x, dy = y0 + j - y;
-      double d = dx * dx + dy * dy - ((sub & 0x80000000u) ? (edgesFirst ? 1e6 : 2.5) : 0.0);  // prefer edges and curves a little
+      double d = dx * dx + dy * dy - ((sub & 0x80000000u) ? (first == PickFirst::Edges ? 1e6 : first == PickFirst::Faces ? -1e6 : 2.5) : 0.0);  // prefer edges and curves a little
       if (d < best) {
         best = d;
         hit.id = slotToId_[slot - 1];

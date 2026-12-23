@@ -182,7 +182,7 @@ void registerEverydayCommands(CommandRegistry& r) {
             }
           }});
   add(r, {"VolumeCentroid", {}, "Mark the volume centroid of closed solids with a point", "Analyze", Persona::All,
-          {objs("Closed solids", isSolid)},
+          {objs("Closed solids or meshes", [](const Object& o) { return isSolid(o) || o.kind() == GeomKind::Mesh; })},
           [](CommandContext& c) {
             for (auto id : c.objects(0)) {
               GProp_GProps g = geom::massProperties(c.doc().get(id)->shape, true);
@@ -216,7 +216,7 @@ void registerEverydayCommands(CommandRegistry& r) {
           Persona::All, {objs("Surfaces, polysurfaces or closed flat curves")}, [moments](CommandContext& c) { moments(c, false); },
           false});
   add(r, {"VolumeMoments", {}, "Report volume, centroid, moments of inertia and radii of gyration", "Analyze",
-          Persona::All, {objs("Closed solids", isSolid)}, [moments](CommandContext& c) { moments(c, true); }, false});
+          Persona::All, {objs("Closed solids or meshes", [](const Object& o) { return isSolid(o) || o.kind() == GeomKind::Mesh; })}, [moments](CommandContext& c) { moments(c, true); }, false});
   auto radius = [](CommandContext& c, bool diameter) {
     Vec3 p = c.point(1);
     auto s = c.shapes(0)[0];
@@ -245,7 +245,7 @@ void registerEverydayCommands(CommandRegistry& r) {
             {crvE, pt("Point on the curve")}, [radius](CommandContext& c) { radius(c, true); }, false});
   }
   add(r, {"Curvature", {}, "Report the curvature of a curve or surface at a point", "Analyze", Persona::All,
-          {obj1("Curve or surface"), pt("Point on it")},
+          {obj1("Curve or surface", notMesh), pt("Point on it")},
           [](CommandContext& c) {
             auto o = c.doc().get(c.object(0));
             Vec3 p = c.point(1);

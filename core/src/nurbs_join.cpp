@@ -1,4 +1,5 @@
 // Edges between faces: counting, joining, letting go. See akriti/nurbs.hpp.
+#include <akriti/mesh.hpp>
 #include <akriti/geometry.hpp>
 #include <akriti/nurbs.hpp>
 
@@ -77,6 +78,10 @@ TopoDS_Shape together(const std::vector<TopoDS_Shape>& s) {
 
 EdgeCounts countEdges(const TopoDS_Shape& s) {
   EdgeCounts n;
+  if (const auto t = mesh::topologyOf(s)) {
+    for (auto& e : t->edges) ++(e.uses.size() == 1 ? n.naked : e.uses.size() > 2 ? n.nonManifold : n.joined);
+    return n;
+  }
   for (auto& e : edgeUses(s)) {
     if (e.uses == 1) ++n.naked;
     else if (e.uses > 2) ++n.nonManifold;
@@ -88,6 +93,13 @@ EdgeCounts countEdges(const TopoDS_Shape& s) {
 
 std::vector<TopoDS_Shape> edgesOf(const TopoDS_Shape& s, EdgeKind kind) {
   std::vector<TopoDS_Shape> r;
+  if (const auto m = mesh::of(s)) {
+    const auto t = mesh::topologyOf(s);
+    for (std::size_t i = 0; i < t->edges.size() && r.size() < 100000; ++i)
+      if (const auto u = t->edges[i].uses.size(); kind == EdgeKind::All || (kind == EdgeKind::Naked && u == 1) || (kind == EdgeKind::NonManifold && u > 2))
+        r.push_back(mesh::edgeShape(*m, *t, int(i)));
+    return r;
+  }
   for (auto& e : edgeUses(s))
     if (kind == EdgeKind::All || (kind == EdgeKind::Naked && e.uses == 1) || (kind == EdgeKind::NonManifold && e.uses > 2)) r.push_back(e.e);
   return r;

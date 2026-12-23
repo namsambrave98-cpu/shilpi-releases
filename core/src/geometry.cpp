@@ -626,6 +626,13 @@ NamedShape cap(const NamedShape& s) {
 
 std::vector<NamedShape> explode(const NamedShape& s) {
   std::vector<NamedShape> out;
+  if (auto m = mesh::of(s.shape)) {
+    // At the unwelded edges.
+    const auto parts = mesh::pieces(*m, true);
+    require(parts.size() <= 5000, "this mesh would fall into more than 5000 pieces; weld it first");
+    for (auto& f : parts) out.push_back({mesh::toShape(mesh::withFaces(*m, f)), {}});
+    return out;
+  }
   TopTools_IndexedMapOfShape faces;
   TopExp::MapShapes(s.shape, TopAbs_FACE, faces);
   if (faces.Extent() > 1) {
@@ -647,6 +654,16 @@ std::vector<NamedShape> explode(const NamedShape& s) {
 }
 
 NamedShape section(const TopoDS_Shape& shape, const Plane& plane) {
+  if (auto m = mesh::of(shape)) {
+    std::vector<TopoDS_Shape> lines;
+    for (auto l : mesh::section(*m, plane)) {
+      const bool ring = l.size() > 3 && (l.front() - l.back()).length() < 1e-5;
+      if (ring) l.pop_back();
+      lines.push_back(polyline(l, ring).shape);
+    }
+    require(!lines.empty(), "the plane does not cut the object");
+    return {lines.size() == 1 ? lines[0] : makeCompound(lines), {}};
+  }
   BRepAlgoAPI_Section sec(shape, Pln(plane), false);
   sec.ComputePCurveOn1(true);
   sec.Approximation(true);
@@ -746,6 +763,10 @@ BBox boundingBox(const TopoDS_Shape& s, bool optimal) {
 }
 
 GProp_GProps massProperties(const TopoDS_Shape& s, bool volume) {
+  if (auto m = mesh::of(s)) {
+    require(!volume || mesh::closed(*m), "an open mesh has no volume");
+    return massProperties(mesh::toBrep(*m, false), volume);
+  }
   GProp_GProps p;
   if (volume) BRepGProp::VolumeProperties(s, p, 1e-9, true);
   else BRepGProp::SurfaceProperties(s, p, 1e-9);
@@ -870,8 +891,11 @@ NamedShape flattenToPlane(const TopoDS_Shape& s, const Plane& plane) {
   return {makeCompound(edges), {}};
 }
 
-Make2DResult make2D(const std::vector<TopoDS_Shape>& shapes, const Vec3& viewDir, const Vec3& up, bool exact) {
-  require(!shapes.empty(), "select objects to draw");
+Make2DResult make2D(const std::vector<TopoDS_Shape>& given, const Vec3& viewDir, const Vec3& up, bool exact) {
+  require(!given.empty(), "select objects to draw");
+  std::vector<TopoDS_Shape> shapes = given;
+  for (auto& s : shapes)
+    if (auto m = mesh::of(s)) s = mesh::toBrep(*m, true);
   Vec3 toEye = (-viewDir).normalized();
   Vec3 x = up.cross(toEye).normalized();
   require(x.length() > 0.5, "the up direction must not be parallel to the view");
