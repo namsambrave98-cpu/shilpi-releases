@@ -94,6 +94,14 @@ WGSL. There is no OpenGL anywhere.
   spacing to the zoom and is clipped on the CPU, and command preview lines.
 - **Picking.** An ID pass writes (object, face) or (object, edge) into an
   `RG32Uint` target on demand; clicks and window selection read it back.
+- **Only what changed.** `ViewportRenderer::render` keeps what the last picture was made from (document
+  change counter, camera, options, size) and does nothing when it is the same again. Lines that follow
+  the cursor are laid over the finished picture by the app, not drawn into it, and the 2D canvas keeps
+  the drawing as a picture under what moves. Whatever is asked for at every picture must be kept, not
+  worked out again: sizes of objects come from `measure::` (document.hpp), never from `geom::` directly.
+  `AKRITI_TIMES=1` prints where the time of a picture goes.
+- **Slow graphics.** A moving view that takes over 42 ms a picture is drawn with fewer pixels
+  (`DisplayOptions::sharpness`) until it stands still, as long as that helps.
 - **Off-screen.** The same renderer draws into textures for the app and into
   memory for snapshots and tests. On Linux it also runs on the software
   Vulkan driver (lavapipe), which is how CI tests rendering without a GPU.

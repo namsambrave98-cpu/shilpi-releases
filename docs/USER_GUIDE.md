@@ -98,6 +98,11 @@ inside a model. Move or rotate it like any curve; `Flip` turns it round;
 `ClippingSections` draws the curves where it cuts the objects. Up to eight
 cut a view at once. See *Clipping planes* below for views, objects and depth.
 
+On a computer with slow graphics a view is drawn with fewer dots while it turns or slides, so that
+it follows your hand, and sharp again as soon as it stands still. Views that do not change are not
+drawn again at all. The size, area and volume of an object with many faces are worked out when you
+press the button for it in Properties, so that a click on a big object never makes you wait.
+
 ### More views
 
 Point at a view's title and open its menu, then **Viewport layout**: split the view, open a new one, close it, or take it into a window of its own. The same is in View > Viewport layout and as commands: SplitViewportVertical, SplitViewportHorizontal, NewViewport, NewFloatingViewport, ToggleFloatingViewport, CloseViewport, 3View and 4View (back to the usual four). Drag the border between views to size them. There can be ten.
