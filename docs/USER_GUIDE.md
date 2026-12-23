@@ -63,7 +63,18 @@ is made again to follow. A chain follows along. Changing an output by itself
 and `SelChildren` and `SelParents` select what was made from the selection, or
 what it was made from. History is kept in Akriti files.
 
+### Picking with a shape
+
+Hold the left button and drag after starting one of these; they also answer a command that is asking for objects.
+
+- `SelWindow`, `SelCrossing`, `SelRectangular`, `SelCircular`: a rectangle or a circle, taking what is inside or what it touches.
+- `Lasso`: draw round things. `SelFence`: draw a line across them. `SelBrush`: paint over them.
+- Hold Ctrl while you let go to take objects off the selection.
+- `NamedSelections` keeps a selection under a name, in the file.
+
 ## Views
+
+`SetObjectDisplayMode` shows single objects as a wireframe, ghosted, shaded or rendered in every view. `Picture` lays a PNG or JPG in the model to draw over.
 
 Typed view commands act on the active view (the one with the orange name).
 `Zoom` takes Extents, All, Selected, In, Out, Factor or Target; `ZoomNaked`
@@ -177,6 +188,16 @@ points, `CPlaneObject` puts it on a flat face or curve, `CPlaneOrigin` and
 `CPlaneElevation` move it, and `CPlane View` (or *View > Reset construction
 plane*) goes back to the view's own plane. Typed coordinates are on the
 active construction plane.
+
+## Fillets, corners and edges
+
+- `Fillet` and `Chamfer` take two curves near the corner they make; `Connect` only brings them to the corner. Radius, Join and Trim are options on the command line. Pick the same polyline twice to round one of its corners, or use `FilletCorners` for all of them.
+- `Extend` takes a length, a point to reach, or objects to run into (`ToObjects=Yes`).
+- `FilletEdge` and `ChamferEdge` ask for edges: click them, or click a whole solid for all of its edges. `EndRadius` makes the radius change along the edge.
+- `Shell` leaves the faces you click open.
+- `PushPull`, `Boss` and `Rib` add to a solid or cut it; `WireCut` cuts it with a curve.
+- `VariableFilletSrf`, `VariableChamferSrf` and `VariableBlendSrf` join two crossing surfaces with a size that changes along the way.
+- `Sketch` draws a curve freehand, on the surface it starts on or on the construction plane.
 
 ## Editing curves and surfaces as NURBS
 
@@ -347,6 +368,14 @@ STEP, IGES, STL, DXF and SVG — all objects or only the selection — and PDF
 Materials, their pictures and the texture mapping also go through `.3dm`. Patterns are written as pictures, so other
 programs show them too.
 
+### Options, notes and copies
+
+- `Options` holds the settings of the file (units, tolerance, scales) and of Akriti (snaps, moving, view, files).
+- Unsaved work is kept every 10 minutes. If Akriti closes by accident, `Autosave Recover` opens the newest copy.
+- `IncrementalSave` saves as the next number, `SaveACopy` leaves you in the file you had, `SaveAsTemplate` makes new files start as this one, `Revert` goes back to the saved file.
+- `Notes` and `DocumentText` are kept with the file. `Macros` keeps lists of commands to run again.
+- `UndoMultiple` takes several steps back; `UndoSelected` takes back only the last change of the objects you pick.
+
 ## Nodes
 
 Press **Nodes** in the top bar. Right-click the canvas to add nodes, drag from
@@ -401,3 +430,9 @@ being worked in. `PrintDisplay` shows print colours and widths on screen.
   limits it to chosen objects and layers or leaves them whole, and **Views clipped** has every view and every detail.
 - `EnableClippingPlane` and `DisableClippingPlane` work on the view being worked in; `AllViews=Yes` does them all.
   `SelClippingPlaneInViewport` selects the planes that cut a view, and `ClearClippingSections` takes them off it.
+
+### Drawings of sections
+
+`ClippingDrawings` lays what a clipping plane cuts flat on the construction plane, with hatches and what is seen behind it. `UpdateClippingDrawings` draws them again after the model changed. `ExtractClippingSections` gives curves in place, `ExtractClippingSlices` surfaces.
+
+Flat objects have a draw order: `BringToFront`, `BringForward`, `SendBackward`, `SendToBack`.

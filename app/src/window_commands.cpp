@@ -91,7 +91,8 @@ std::vector<ObjectId> App::shapeSelect(const ViewPanel& v, const std::vector<std
       if (run < 24 && i + 1 < along.size() && i > 1) continue;
       run = 0;
       const int x = int(along[i][0]), y = int(along[i][1]);
-      for (auto id : v.vr->pickRect(doc_, v.cam, x - 1, y - 1, x + 1, y + 1)) seen.insert(id);
+      const int r = std::max(1, int(reach));
+      for (auto id : v.vr->pickRect(doc_, v.cam, x - r, y - r, x + r, y + r)) seen.insert(id);
     }
   }
   std::vector<ObjectId> out;
@@ -767,7 +768,9 @@ void App::startTemplate() {
 // ---------------------------------------------------------------- their windows
 void App::moreWindows() {
   const float k = ImGui::GetFontSize() / 13.0f;
+  const ImVec2 mid = ImGui::GetMainViewport()->GetCenter();
   if (showOptions_) {
+    ImGui::SetNextWindowPos(mid, ImGuiCond_Appearing, {0.5f, 0.5f});
     ImGui::SetNextWindowSize({520 * k, 440 * k}, ImGuiCond_Appearing);
     if (ImGui::Begin("Options", &showOptions_, ImGuiWindowFlags_NoCollapse)) {
       static const char* pages[] = {"This document", "Drawing aids", "View", "Files"};
@@ -863,6 +866,7 @@ void App::moreWindows() {
     ImGui::End();
   }
   if (showNotes_) {
+    ImGui::SetNextWindowPos(mid, ImGuiCond_Appearing, {0.5f, 0.5f});
     ImGui::SetNextWindowSize({420 * k, 320 * k}, ImGuiCond_Appearing);
     if (ImGui::Begin("Notes", &showNotes_, ImGuiWindowFlags_NoCollapse)) {
       static std::string text;
@@ -878,6 +882,7 @@ void App::moreWindows() {
     ImGui::End();
   }
   if (showDocText_) {
+    ImGui::SetNextWindowPos(mid, ImGuiCond_Appearing, {0.5f, 0.5f});
     ImGui::SetNextWindowSize({460 * k, 320 * k}, ImGuiCond_Appearing);
     if (ImGui::Begin("Document user text", &showDocText_, ImGuiWindowFlags_NoCollapse)) {
       static std::string key, value;
@@ -909,6 +914,7 @@ void App::moreWindows() {
     ImGui::End();
   }
   if (showMacros_) {
+    ImGui::SetNextWindowPos(mid, ImGuiCond_Appearing, {0.5f, 0.5f});
     ImGui::SetNextWindowSize({460 * k, 340 * k}, ImGuiCond_Appearing);
     if (ImGui::Begin("Macros", &showMacros_, ImGuiWindowFlags_NoCollapse)) {
       ImGui::TextWrapped("One command on each line, as you would type it.");
@@ -930,6 +936,7 @@ void App::moreWindows() {
     ImGui::End();
   }
   if (showSelections_) {
+    ImGui::SetNextWindowPos(mid, ImGuiCond_Appearing, {0.5f, 0.5f});
     ImGui::SetNextWindowSize({300 * k, 280 * k}, ImGuiCond_Appearing);
     if (ImGui::Begin("Saved selections", &showSelections_, ImGuiWindowFlags_NoCollapse)) {
       static std::string name;
