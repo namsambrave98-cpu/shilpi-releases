@@ -388,6 +388,10 @@ fn bump(h : Here, n : vec3<f32>) -> vec3<f32> {
 // ---- light ------------------------------------------------------------------------------------------
 // A photographer's daylight: sky above, ground below, and two big soft windows for metal and glass to show.
 fn skyColor(d : vec3<f32>) -> vec3<f32> {
+  if (frame.around[0].w < 0.5) {
+    let q = clamp(d.z, -1.0, 1.0);
+    return select(mix(frame.around[1].rgb, frame.around[0].rgb, pow(-min(q, 0.0), 0.4)), mix(frame.around[1].rgb, frame.around[2].rgb, pow(max(q, 0.0), 0.6)), q >= 0.0);
+  }
   let up = clamp(d.z, -1.0, 1.0);
   let horizon = vec3<f32>(0.86, 0.89, 0.93);
   let zenith = vec3<f32>(0.42, 0.58, 0.82);
@@ -409,13 +413,14 @@ fn softbox(d : vec3<f32>, to : vec3<f32>, side : vec3<f32>, half : vec2<f32>, bl
 fn environment(d : vec3<f32>, rough : f32) -> vec3<f32> {
   // The ground is darker right at the foot, so polished things have a horizon to show.
   var c = skyColor(d);
+  if (frame.around[0].w < 0.5) { return mix(c, (frame.around[0].rgb + 2.0 * frame.around[1].rgb + frame.around[2].rgb) * 0.25, rough * rough); }
   let edge = 0.03 + rough * 0.5;
   c = c * mix(0.62, 1.0, smoothstep(-edge, edge, d.z));
   c = mix(c, vec3<f32>(0.66, 0.70, 0.75), rough * rough * 1.4);
   let a = softbox(d, normalize(vec3<f32>(-0.62, -0.62, 0.48)), normalize(vec3<f32>(0.62, -0.62, 0.0)), vec2<f32>(0.55, 0.38), rough);
   let b = softbox(d, normalize(vec3<f32>(0.80, -0.35, 0.35)), normalize(vec3<f32>(0.35, 0.80, 0.0)), vec2<f32>(0.22, 0.50), rough);
   let t = softbox(d, vec3<f32>(0.0, 0.0, 1.0), vec3<f32>(1.0, 0.0, 0.0), vec2<f32>(0.5, 0.5), rough);
-  return c + vec3<f32>(1.0, 0.98, 0.94) * (a * 1.5 + b * 0.9 + t * 0.5);
+  return (c + vec3<f32>(1.0, 0.98, 0.94) * (a * 1.5 + b * 0.9 + t * 0.5)) * frame.around[0].x;
 }
 
 // Colours stay as chosen up to a bright tone, and only highlights are bent towards white, as in
@@ -498,8 +503,8 @@ fn envShare(f0 : vec3<f32>, rough : f32, nv : f32) -> vec3<f32> {
   if (dot(n, v) < 0.02) { n = normalize(n + v * (0.02 - dot(n, v))); }
 
   // Lights: a warm sun high in the south-west, the surroundings, and a weak headlight so nothing goes black.
-  let sunDir = normalize(vec3<f32>(-0.45, -0.55, 0.70));
-  let sunCol = vec3<f32>(1.0, 0.965, 0.90) * 2.4;
+  let sunDir = frame.sun.xyz;
+  let sunCol = frame.sunColor.rgb;
   let a = rough * rough;
   let f0 = mix(vec3<f32>(mtl.p.z), base, metal);
   let diffuseCol = base * (1.0 - metal);
@@ -531,10 +536,35 @@ fn envShare(f0 : vec3<f32>, rough : f32, nv : f32) -> vec3<f32> {
   }
   var skyDiffuse = mix(skyColor(vec3<f32>(0.0, 0.0, -1.0)), skyColor(vec3<f32>(0.0, 0.0, 1.0)), n.z * 0.5 + 0.5);
   skyDiffuse = mix(vec3<f32>(lum(skyDiffuse)), skyDiffuse, 0.35);  // or white things would look blue
+  if (frame.around[0].w > 0.5) { skyDiffuse = skyDiffuse * frame.around[0].x; }
   var diffuse = diffuseCol / PI * (vec3<f32>(1.0) - F) * sunCol * nl * lit;
   diffuse = diffuse + diffuseCol * skyDiffuse * (0.7 + 0.15 * lit) + diffuseCol * 0.08 * nv;
   let r = reflect(-v, n);
   var spec = min(specSun, vec3<f32>(12.0)) * sunCol * nl * lit;
+  // The lights in the model, without shadows here.
+  for (var k = 0; k < i32(frame.lampInfo.x); k = k + 1) {
+    let l0 = frame.lamps[k * 4];
+    let l1 = frame.lamps[k * 4 + 1];
+    let l2 = frame.lamps[k * 4 + 2];
+    let l3 = frame.lamps[k * 4 + 3];
+    var to = -l1.xyz;
+    var e = 1.0;
+    if (l0.w != 2.0) {
+      var at = l0.xyz;
+      if (l0.w == 3.0) { at = at + l3.xyz * clamp(dot(i.rel - at, l3.xyz) / max(dot(l3.xyz, l3.xyz), 1e-6), -1.0, 1.0); }
+      let d = at - i.rel;
+      let d2 = max(dot(d, d), 1.0);
+      to = d / sqrt(d2);
+      e = 1.0 / d2;
+      if (l0.w == 1.0) { e = e * smoothstep(l1.w, max(l3.w, l1.w + 1e-4), -dot(to, l1.xyz)); }
+      if (l0.w == 4.0) { e = e * max(-dot(to, l1.xyz), 0.0); }
+    }
+    let ln = max(dot(n, to), 0.0) * e;
+    let lh = normalize(v + to);
+    let lf = f0 + (max(vec3<f32>(1.0 - rough), f0) - f0) * pow(1.0 - max(dot(v, lh), 0.0), 5.0);
+    diffuse = diffuse + diffuseCol / PI * (vec3<f32>(1.0) - lf) * l2.rgb * ln;
+    spec = spec + min(ggx(max(dot(n, lh), 0.0), max(a, 0.004)) * shadowGeom(nv, max(dot(n, to), 0.001), rough) * lf / max(4.0 * nv * max(dot(n, to), 0.0), 0.02), vec3<f32>(12.0)) * l2.rgb * ln;
+  }
   // What is reflected is not there to be scattered, and a matt surface hides part of it in its own
   // hollows: without this, matt colours come out hazy.
   let share = envShare(f0, rough, nv);

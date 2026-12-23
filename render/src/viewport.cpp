@@ -8,6 +8,7 @@
 #include <wgpu.h>
 
 #include <akriti/clipping.hpp>
+#include <akriti/lighting.hpp>
 #include <akriti/sections.hpp>
 
 #include <algorithm>
@@ -24,7 +25,6 @@ namespace {
 
 constexpr std::uint64_t kObjStride = 512;  // dynamic uniform offsets must be 256-byte aligned
 constexpr std::uint32_t kShadowSize = 2048;
-const Vec3 kSunDir = Vec3{-0.45, -0.55, 0.70}.normalized();  // towards the sun; matches the shader
 
 struct FrameUniform {
   float viewProj[16];
@@ -38,6 +38,8 @@ struct FrameUniform {
   float screen[4];        // width, height (px), depth step for wide lines
   float eye[4];           // the eye, from the target; w: 1 in perspective
   float sky[4];           // Rendered: the background
+  float sun[4], sunColor[4], around[3][4];
+  float lamps[8][4][4], lampInfo[4];
 };
 struct ObjectUniform {
   float offset[4];
@@ -52,6 +54,40 @@ struct ObjectUniform {
   float hatch[12][4];
 };
 static_assert(sizeof(ObjectUniform) <= kObjStride);
+
+// The sun, the light all round and the first eight lights of the model.
+void setLights(FrameUniform& fu, const Document& doc, const Camera& cam, const Vec3& to, const Vec3& light, const lighting::Sun& sun) {
+  auto put = [](float* out, const Vec3& v, double w) { out[0] = float(v.x), out[1] = float(v.y), out[2] = float(v.z), out[3] = float(w); };
+  put(fu.sun, to, 0), put(fu.sunColor, light, 0);
+  const auto round = lighting::surroundings(doc);
+  const bool studio = round.kind == lighting::Surroundings::Studio;
+  if (studio) {
+    put(fu.around[0], Vec3{1, 1, 1} * (round.strength / 100), 1);
+  } else {
+    // Averages of three rings; a panorama counts by its own colours only in Render.
+    Vec3 c[3];
+    const double z[3] = {-0.7, 0.05, 0.8};
+    for (int k = 0; k < 3; ++k)
+      for (int q = 0; q < 12; ++q) {
+        const double t = q * 0.523599, r = std::sqrt(1 - z[k] * z[k]);
+        c[k] += lighting::skyAt(round, sun, {r * std::cos(t), r * std::sin(t), z[k]}, 0.5) / 12.0;
+      }
+    for (int k = 0; k < 3; ++k) put(fu.around[k], c[k], 0);
+    auto shown = [](double v) { return float(std::pow(std::clamp(v * 1.4, 0.0, 1.0), 1 / 2.2)); };
+    fu.sky[0] = shown(c[1].x), fu.sky[1] = shown(c[1].y), fu.sky[2] = shown(c[1].z);
+  }
+  int n = 0;
+  for (auto& o : lighting::lights(doc)) {
+    const auto s = lighting::read(*o);
+    if (!s || n == 8) continue;
+    const auto& l = *o->light;
+    Vec3 c = lighting::linear(l.color) * (2.4 * l.power / 100);
+    if (l.kind != LightSource::Directional) c = c * (l.reach * l.reach);
+    put(fu.lamps[n][0], s->at - cam.target, int(l.kind)), put(fu.lamps[n][1], s->dir, s->cosRim), put(fu.lamps[n][2], c, 0), put(fu.lamps[n][3], s->u, s->cosFull);
+    ++n;
+  }
+  fu.lampInfo[0] = float(n);
+}
 
 void fillClips(FrameUniform& fu, const Document& doc, const Camera& cam, const ViewContext& view) {
   auto planes = clip::active(doc, clip::kMaxPlanes, view);
@@ -962,14 +998,16 @@ void ViewportRenderer::render(const Document& doc, const Camera& cam, const Disp
   lastShowHidden_ = opt.showHidden;
 
   // Ground plane and sun shadows for Rendered views.
-  BBox scene = doc.boundingBox();
-  groundOn_ = opt.rendered && opt.groundPlane && scene.valid();
+  BBox scene = opt.rendered ? lighting::litBox(doc) : doc.boundingBox();
+  const lighting::Ground ground = opt.rendered ? lighting::ground(doc) : lighting::Ground{};
+  groundOn_ = opt.rendered && opt.groundPlane && ground.on && scene.valid();
   if (groundOn_) {
     double r = std::max(scene.diagonal(), 1.0) * 3.0;
     Vec3 c = scene.center();
     BBox gb;
-    gb.add({c.x - r, c.y - r, scene.min.z});
-    gb.add({c.x + r, c.y + r, scene.min.z});
+    const double z = ground.automatic ? scene.min.z : ground.height;
+    gb.add({c.x - r, c.y - r, z});
+    gb.add({c.x + r, c.y + r, z});
     if (!groundVerts_ || !(gb.min == groundBox_.min && gb.max == groundBox_.max)) {
       groundBox_ = gb;
       float w = float(gb.max.x - gb.min.x), d = float(gb.max.y - gb.min.y);
@@ -987,13 +1025,15 @@ void ViewportRenderer::render(const Document& doc, const Camera& cam, const Disp
 
   FrameUniform fu{};
   auto vp = cam.viewProjection(wholeAspect(cam, w_, h_));
-  const bool shadows = opt.rendered && opt.shadows && scene.valid();
+  const lighting::Sun sun = opt.rendered ? lighting::sun(doc) : lighting::Sun{};
+  const Vec3 sunDir = lighting::towards(sun), sunLight = lighting::sunColor(sun);
+  const bool shadows = opt.rendered && opt.shadows && scene.valid() && sunLight.x > 0;
   if (shadows) {
     // Orthographic view from the sun over the model (target-relative coordinates).
     Vec3 c = scene.center() - cam.target;
     double R = std::max(scene.diagonal() * 0.6, 1.0);
-    Vec3 f = kSunDir * -1.0;
-    Vec3 rgt = f.cross(Vec3{0, 0, 1}).normalized();
+    Vec3 f = sunDir * -1.0;
+    Vec3 rgt = (std::abs(f.z) > 0.9999 ? Vec3{1, 0, 0} : f.cross(Vec3{0, 0, 1})).normalized();
     Vec3 up = rgt.cross(f);
     auto set = [&](int row, const Vec3& a, double scale, double add) {
       fu.sunViewProj[0 * 4 + row] = float(a.x * scale);
@@ -1016,6 +1056,7 @@ void ViewportRenderer::render(const Document& doc, const Camera& cam, const Disp
   Vec3 eye = cam.eye() - cam.target;
   fu.eye[0] = float(eye.x), fu.eye[1] = float(eye.y), fu.eye[2] = float(eye.z), fu.eye[3] = cam.perspective() ? 1.f : 0.f;
   fu.sky[0] = 0.80f, fu.sky[1] = 0.84f, fu.sky[2] = 0.88f;
+  if (opt.rendered) setLights(fu, doc, cam, sunDir, sunLight, sun);
   fu.screen[0] = float(w_), fu.screen[1] = float(h_);
   // Lift wide lines off the faces they edge: by about two pixels' depth.
   if (!cam.perspective()) {
@@ -1101,7 +1142,7 @@ void ViewportRenderer::render(const Document& doc, const Camera& cam, const Disp
   ca.loadOp = WGPULoadOp_Clear;
   ca.storeOp = msaa_ > 1 ? WGPUStoreOp_Discard : WGPUStoreOp_Store;
   ca.clearValue = {opt.background[0], opt.background[1], opt.background[2], opt.background[3]};
-  if (opt.rendered) ca.clearValue = {0.80, 0.84, 0.88, 1.0};  // soft sky
+  if (opt.rendered) ca.clearValue = {fu.sky[0], fu.sky[1], fu.sky[2], 1.0};  // soft sky
   if (opt.transparent) ca.clearValue = {opt.background[0], opt.background[1], opt.background[2], 0};
   WGPURenderPassDepthStencilAttachment da = WGPU_RENDER_PASS_DEPTH_STENCIL_ATTACHMENT_INIT;
   da.view = depthView_;

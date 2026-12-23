@@ -26,6 +26,7 @@ Object make(LightSource::Kind kind, const Shape& s, double size);   // `size`: o
 double strengthAt(const LightSource& l, const Shape& s, const Vec3& p);
 Vec3 linear(const Color& c);                // display colour to linear light, 0..1
 std::vector<ObjectPtr> lights(const Document& doc);   // that are on and shown
+BBox litBox(const Document& doc);                     // round everything shown but the lights
 
 // ---- the sun ------------------------------------------------------------------------------------
 struct Sun {

@@ -17,6 +17,11 @@ struct Frame {
   screen    : vec4<f32>,  // x, y: picture size in pixels, z: depth step that lifts wide lines off faces
   eye       : vec4<f32>,  // the eye, from the camera target; w: 1 in perspective
   sky       : vec4<f32>,  // Rendered: background (display colour)
+  sun       : vec4<f32>,  // towards the sun
+  sunColor  : vec4<f32>,  // black: no sun
+  around    : array<vec4<f32>, 3>,   // light from below, from the side and from above; the first's w: 1 for the studio
+  lamps     : array<vec4<f32>, 32>,  // eight lights: place and kind, direction and rim, colour, half length (line) and full
+  lampInfo  : vec4<f32>,  // x: how many
 };
 struct Obj {
   offset    : vec4<f32>,  // object local origin minus camera target (mm)
