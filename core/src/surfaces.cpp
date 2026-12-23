@@ -115,7 +115,6 @@
 #include <TopExp_Explorer.hxx>
 #include <TopTools_IndexedDataMapOfShapeListOfShape.hxx>
 #include <TopTools_IndexedMapOfShape.hxx>
-#include <TopTools_ListIteratorOfListOfShape.hxx>
 #include <TopTools_ListOfShape.hxx>
 #include <TopoDS.hxx>
 #include <TopoDS_Compound.hxx>
@@ -728,7 +727,7 @@ std::vector<TopoDS_Shape> splitSurface(const TopoDS_Shape& s, const std::vector<
   require(sp.IsDone(), "could not cut the object");
   // Open polysurfaces, and single surfaces that came back in one shell, come apart along the cut.
   std::vector<TopoDS_Shape> cut, pieces;
-  for (TopTools_ListIteratorOfListOfShape e(sp.SectionEdges()); e.More(); e.Next()) cut.push_back(e.Value());
+  for (TopTools_ListOfShape::Iterator e(sp.SectionEdges()); e.More(); e.Next()) cut.push_back(e.Value());
   for (auto& piece : topChildren(sp.Shape())) {
     if (piece.ShapeType() == TopAbs_SHELL && !cut.empty()) {
       try {
