@@ -4,7 +4,7 @@ Build order for matching Rhino. Names come from McNeel's public Rhino 8 command 
 
 Status: **has** means Akriti has a command of that name (or a Rhino alias). **partial** means a related Akriti command covers part of it. **lacks** means nothing yet. **not applicable** means the command only makes sense inside Rhino itself (its licence, plug-ins, account or website); the note says why, and these are not built. The last column says how the Akriti command was checked: by hand with the mouse in the running app, run in the app from its command line, by an automated test, or not yet tried. A "has" is not a claim that every Rhino option is there.
 
-Totals: 1075 Rhino commands listed. has 968, partial 0, lacks 84, not applicable 23.
+Totals: 1075 Rhino commands listed. has 975, partial 0, lacks 77, not applicable 23.
 
 | Group | has | partial | lacks | not applicable |
 |---|---|---|---|---|
@@ -12,7 +12,7 @@ Totals: 1075 Rhino commands listed. has 968, partial 0, lacks 84, not applicable
 | P2 modelling | 86 | 0 | 0 | 0 |
 | everyday work | 349 | 0 | 20 | 0 |
 | meshes | 107 | 0 | 2 | 0 |
-| SubD | 47 | 0 | 8 | 0 |
+| SubD | 54 | 0 | 1 | 0 |
 | rendering | 73 | 0 | 6 | 0 |
 | display and interface | 154 | 0 | 13 | 0 |
 | file and settings | 55 | 0 | 24 | 0 |
@@ -826,11 +826,11 @@ Totals: 1075 Rhino commands listed. has 968, partial 0, lacks 84, not applicable
 | SelectionFilterNone | P3 later | display and interface | has | run in the app |  |
 | SelectionFilterToggle | P3 later | display and interface | has | run in the app |  |
 | SelectionFilterVertices | P3 later | display and interface | has | run in the app |  |
-| SelEdgeLoop | P3 later | SubD | lacks |  |  |
-| SelEdgeRing | P3 later | SubD | lacks |  |  |
+| SelEdgeLoop | P3 later | SubD | has | automated test |  |
+| SelEdgeRing | P3 later | SubD | has | automated test |  |
 | SelExtrusion | P3 later | everyday work | lacks |  |  |
-| SelFaceLoop | P3 later | SubD | lacks |  |  |
-| SelFacesToBoundary | P3 later | SubD | lacks |  |  |
+| SelFaceLoop | P3 later | SubD | has | automated test |  |
+| SelFacesToBoundary | P3 later | SubD | has | not yet tried |  |
 | SelFence | P3 later | everyday work | has | run in the app |  |
 | SelFontUse | P3 later | everyday work | has | not yet tried |  |
 | SelGroup | P3 later | everyday work | has | run in the app |  |
@@ -882,7 +882,7 @@ Totals: 1075 Rhino commands listed. has 968, partial 0, lacks 84, not applicable
 | SelSmall | P3 later | everyday work | has | run in the app |  |
 | SelSrf | P3 later | everyday work | has | run in the app |  |
 | SelSubD | P3 later | SubD | has | automated test |  |
-| SelSubDEdges | P3 later | SubD | lacks |  |  |
+| SelSubDEdges | P3 later | SubD | has | not yet tried |  |
 | SelSubDFriendlyCrv | P3 later | SubD | has | automated test |  |
 | SelText | P3 later | everyday work | has | run in the app |  |
 | SelTrimmedSrf | P3 later | everyday work | has | run in the app |  |
@@ -967,7 +967,7 @@ Totals: 1075 Rhino commands listed. has 968, partial 0, lacks 84, not applicable
 | SnapToMeshes | P3 later | meshes | has | run in the app |  |
 | SnapToMeshObject | P3 later | meshes | has | run in the app |  |
 | SnapToOccluded | P3 later | display and interface | has | run in the app |  |
-| SnapToSubDObject | P3 later | SubD | lacks |  |  |
+| SnapToSubDObject | P3 later | SubD | has | run in the app |  |
 | SoftEditCrv | P3 later | everyday work | has | not yet tried |  |
 | SoftEditSrf | P3 later | everyday work | has | not yet tried |  |
 | SoftMove | P3 later | everyday work | has | automated test |  |
@@ -997,7 +997,7 @@ Totals: 1075 Rhino commands listed. has 968, partial 0, lacks 84, not applicable
 | SubDDisplayToggle | P3 later | SubD | has | automated test |  |
 | SubDEllipsoid | P3 later | SubD | has | automated test |  |
 | SubDExpandEdges | P3 later | SubD | has | automated test |  |
-| SubDFaceEdgeVertexToggle | P3 later | SubD | lacks |  |  |
+| SubDFaceEdgeVertexToggle | P3 later | SubD | has | run in the app |  |
 | SubDivide | P3 later | SubD | has | automated test |  |
 | SubDLoft | P3 later | SubD | has | automated test |  |
 | SubDPlane | P3 later | SubD | has | automated test |  |
