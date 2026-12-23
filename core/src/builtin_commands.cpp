@@ -284,14 +284,21 @@ void registerBuiltinCommands(CommandRegistry& r) {
           {objs("Objects to explode", notEmpty)},
           [](CommandContext& c) {
             for (auto id : c.objects(0)) {
+              auto src = c.doc().get(id);
+              if (src->annotation) {  // lines, arrowheads and plain text; text becomes curves
+                if (src->annotation->kind == "Dot") continue;
+                for (auto& o : explodedAnnotation(c.doc(), *src)) c.created.push_back(c.doc().add(o));
+                c.doc().remove(id);
+                continue;
+              }
               auto parts = geom::explode(named(c.doc(), id));
               if (parts.size() <= 1) continue;
-              auto src = c.doc().get(id);
               for (auto& p : parts) {
                 Object o = *src;
                 o.id = kNoObject;
                 o.shape = p.shape;
                 o.names = p.names;
+                if (o.drafting) o.drafting->hatch.clear(), o.drafting->fill.reset();
                 c.created.push_back(c.doc().add(o));
               }
               c.doc().remove(id);
@@ -385,81 +392,6 @@ void registerBuiltinCommands(CommandRegistry& r) {
             ObjectId id = nearestCurve(c.doc(), c.point(0));
             replaceByPieces(c, id, {drafting::extendCurve(c.doc().get(id)->shape, c.point(0), c.number(1))});
           }});
-  add(r, {"Text", {"T"}, "Place text on the construction plane", "Drafting", draftAll,
-          {pt("Text location"), text("Text"), num("Text height", "3.5")},
-          [](CommandContext& c) { addAnnotation(c, annotationOn(c.cplane(), "Text", {c.point(0)}, c.number(2), c.text(1))); }});
-  add(r, {"Dim", {"DimLinear", "Dimension"}, "Horizontal or vertical dimension on the construction plane", "Drafting",
-          draftAll, {pt("First dimension point"), pt("Second dimension point"), pt("Dimension line location"),
-                     num("Text height", "3.5")},
-          [](CommandContext& c) {
-            addAnnotation(c, annotationOn(c.cplane(), "Linear", {c.point(0), c.point(1), c.point(2)}, c.number(3)));
-          }});
-  add(r, {"DimAligned", {"DimA"}, "Dimension along the line between two points", "Drafting", draftAll,
-          {pt("First dimension point"), pt("Second dimension point"), pt("Dimension line location"),
-           num("Text height", "3.5")},
-          [](CommandContext& c) {
-            addAnnotation(c, annotationOn(c.cplane(), "Aligned", {c.point(0), c.point(1), c.point(2)}, c.number(3)));
-          }});
-  auto dimRound = [](const char* kind) {
-    return [kind](CommandContext& c) {
-      Vec3 ctr, on;
-      double rad;
-      if (!circleOf(c.doc().get(c.object(0))->shape, ctr, rad, on)) throw GeometryError("pick a circle or an arc");
-      Vec3 loc = c.point(1);
-      Vec3 d = (loc - ctr).normalized();
-      Vec3 rim = d.length() > 0.5 ? ctr + d * rad : on;
-      addAnnotation(c, annotationOn(c.cplane(), kind, {ctr, rim, loc}, c.number(2)));
-    };
-  };
-  auto isRound = [](const Object& o) {
-    Vec3 a, b;
-    double r;
-    return o.kind() == GeomKind::Curve && circleOf(o.shape, a, r, b);
-  };
-  add(r, {"DimRadius", {"DimR"}, "Radius dimension of a circle or arc", "Drafting", draftAll,
-          {obj1("Circle or arc", isRound), pt("Text location"), num("Text height", "3.5")}, dimRound("Radius")});
-  add(r, {"DimDiameter", {"DimD"}, "Diameter dimension of a circle or arc", "Drafting", draftAll,
-          {obj1("Circle or arc", isRound), pt("Text location"), num("Text height", "3.5")}, dimRound("Diameter")});
-  add(r, {"DimAngle", {}, "Angle between two lines from a vertex", "Drafting", draftAll,
-          {pt("Vertex"), pt("Point on first leg"), pt("Point on second leg"), pt("Arc location"),
-           num("Text height", "3.5")},
-          [](CommandContext& c) {
-            addAnnotation(c, annotationOn(c.cplane(), "Angle", {c.point(0), c.point(1), c.point(2), c.point(3)},
-                                          c.number(4)));
-          }});
-  add(r, {"Leader", {"Ld"}, "Arrow with a note", "Drafting", draftAll,
-          {pts("Leader point (arrow first)", 2), text("Text"), num("Text height", "3.5")},
-          [](CommandContext& c) { addAnnotation(c, annotationOn(c.cplane(), "Leader", c.points(0), c.number(2), c.text(1))); }});
-  add(r, {"SetText", {"EditText"}, "Change the text of text, a dimension or a leader (<> is the measurement)",
-          "Drafting", draftAll,
-          {obj1("Annotation", [](const Object& o) { return o.annotation.has_value(); }), text("New text")},
-          [](CommandContext& c) {
-            Object o = *c.doc().get(c.object(0));
-            Annotation a = *o.annotation;
-            a.text = c.text(1);
-            o.shape = drafting::build(a);
-            o.annotation = a;
-            c.doc().replace(o.id, o);
-            c.created.push_back(o.id);
-          }});
-  {
-    InputSpec pat = choice("Pattern", drafting::hatchPatterns(), "Lines");
-    add(r, {"Hatch", {"H"}, "Fill closed curves with a hatch pattern", "Drafting", draftAll,
-            {objs("Closed curves to fill (outer and holes)", isClosedCurveObj), pat, num("Pattern scale", "1"),
-             num("Pattern rotation in degrees", "0")},
-            [](CommandContext& c) {
-              std::vector<TopoDS_Shape> b;
-              for (auto id : c.objects(0)) b.push_back(c.doc().get(id)->shape);
-              auto shape = drafting::hatch(b, c.text(1), c.number(2), c.number(3));
-              ObjectId id = c.addResult({shape, {}}, "");
-              Object o = *c.doc().get(id);
-              DraftingComponent dc = o.drafting.value_or(DraftingComponent{});
-              dc.hatch = c.text(1);
-              o.drafting = dc;
-              c.doc().replace(id, o);
-            }});
-  }
-
   // ---------------------------------------------------------------- construction planes
   add(r, {"CPlane", {"CP0"}, "Set the active view's construction plane to a standard one", "View", Persona::All,
           {choice("Construction plane", {"View", "Top", "Front", "Right"}, "View")},
@@ -1640,6 +1572,8 @@ void registerBuiltinCommands(CommandRegistry& r) {
   registerNurbsCommands(r);
   registerTransformCommands(r);
   registerArrayCommands(r);
+  registerAnnotationCommands(r);
+  registerHatchCommands(r);
   registerLayerCommands(r);
   registerLayoutCommands(r);
 }

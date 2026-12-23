@@ -1,7 +1,9 @@
 // What a layout prints: every page object and every detail as pens, fills, texts and
 // pictures in mm on the page.
+#include <akriti/annotation.hpp>
 #include <akriti/clipping.hpp>
 #include <akriti/draft/text.hpp>
+#include <akriti/drafting.hpp>
 #include <akriti/geometry.hpp>
 #include <akriti/layouts.hpp>
 #include <akriti/sections.hpp>
@@ -183,6 +185,67 @@ std::vector<P2> flat(const std::vector<Vec3>& p) {
   return out;
 }
 
+// Arrowheads, masks and letters of an annotation, and arrowheads on curves. `page` brings a
+// point onto the paper in mm; false = not to be seen.
+void note(const Drawer& d, const Object& o, const Color& c, const std::function<bool(const Vec3&, Vec3&)>& page, bool masksOnly) {
+  auto loop = [&](const auto& pts) {
+    std::vector<P2> l;
+    for (auto& p : pts) {
+      Vec3 q;
+      if (!page(p, q)) return std::vector<P2>{};
+      l.push_back({q.x, q.y});
+    }
+    return l;
+  };
+  auto poly = [&](const auto& pts, const Color& col) {
+    if (auto l = loop(pts); l.size() > 2) d.fill(o, {l}, col);
+  };
+  if (o.drafting && o.drafting->fill && o.drafting->fill->background && masksOnly) {
+    Plane pl = o.drafting->fill->plane;
+    std::vector<std::vector<P2>> loops;
+    for (auto& l : sections::loops(o.drafting->fill->region, pl, 0.05)) {
+      std::vector<Vec3> w;
+      for (auto& p : l) w.push_back(pl.toWorld(p[0], p[1]));
+      if (auto q = loop(w); q.size() > 2) loops.push_back(q);
+    }
+    if (!loops.empty()) d.fill(o, loops, d.tone(*o.drafting->fill->background));
+  }
+  if (o.annotation && masksOnly)
+    for (auto& f : o.annotation->fills)
+      if (f.mask) poly(f.loop, d.tone(f.color.value_or(Color{255, 255, 255})));
+  if (masksOnly) return;
+  for (auto& f : drafting::curveArrows(o)) poly(f, c);
+  if (!o.annotation) return;
+  const Annotation& a = *o.annotation;
+  for (auto& f : a.fills)
+    if (!f.mask) poly(f.loop, c);
+  if (a.kind == "Dot") {
+    Vec3 q;
+    if (page(a.points[0], q)) {
+      const double h = 2.5, w = annotation::textWidth(a, a.display) * h / 2 + 1.2;
+      d.fill(o, {{{q.x - w, q.y - 1.2}, {q.x + w, q.y - 1.2}, {q.x + w, q.y + h + 1.2}, {q.x - w, q.y + h + 1.2}}}, c);
+      d.text(o, a.display, {q.x, q.y}, h, 0, c.r + c.g + c.b < 380 ? Color{255, 255, 255} : Color{0, 0, 0});
+    }
+    return;
+  }
+  if (annotation::plainFont(a)) {
+    for (auto& r : a.runs) {
+      Vec3 at = r.at - r.dir * (annotation::textWidth(a, r.text) * r.height * 0.5 * r.align), up = a.plane.normal().cross(r.dir).normalized(), b, x, y;
+      if (!page(at, b) || !page(at + r.dir * r.height, x) || !page(at + up * r.height, y)) continue;
+      double h = std::hypot(y.x - b.x, y.y - b.y), l = std::hypot(x.x - b.x, x.y - b.y);
+      if (l < h * 0.2 || h < 0.05) continue;   // seen from the side
+      d.text(o, r.text, {b.x, b.y}, h, std::atan2(x.y - b.y, x.x - b.x) * 180 / kPi, c);
+    }
+    return;
+  }
+  auto l = annotation::letters(a, 2);
+  std::vector<std::vector<P2>> strokes;
+  for (auto& s : l.strokes)
+    if (auto q = loop(s); q.size() > 1) strokes.push_back(q);
+  if (!strokes.empty()) d.stroke(o, strokes, d.width(o), c);
+  for (auto& f : l.fills) poly(f, c);
+}
+
 // ---- the page's own objects
 void pageObject(const Drawer& d, const Object& o) {
   const double w = d.width(o);
@@ -193,6 +256,7 @@ void pageObject(const Drawer& d, const Object& o) {
     d.stroke(o, {{{p.x - 0.5, p.y - 0.5}, {p.x + 0.5, p.y + 0.5}}, {{p.x - 0.5, p.y + 0.5}, {p.x + 0.5, p.y - 0.5}}}, w, c);
     return;
   }
+  note(d, o, c, [](const Vec3& p, Vec3& q) { return q = p, true; }, true);
   // Solid hatches and other flat faces are filled; everything else is lines.
   bool faces = TopExp_Explorer(o.shape, TopAbs_FACE).More();
   if (faces && o.drafting && !o.drafting->hatch.empty()) {
@@ -205,10 +269,7 @@ void pageObject(const Drawer& d, const Object& o) {
     for (auto& q : paths(o.shape, 0.01)) p.push_back(flat(q));
     d.stroke(o, p, w, c, o.annotation ? std::vector<double>{} : d.dashes(o));
   }
-  if (o.annotation && !o.annotation->display.empty()) {
-    const Annotation& a = *o.annotation;
-    d.text(o, a.display, {a.textPoint.x, a.textPoint.y}, a.height, std::atan2(a.textDir.y, a.textDir.x) * 180 / kPi, c);
-  }
+  note(d, o, c, [](const Vec3& p, Vec3& q) { return q = p, true; }, false);
 }
 
 // ---- hidden lines
@@ -521,6 +582,7 @@ void detailContents(const Document& doc, const Object& frameObj, const PrintOpti
   for (auto& o : loose) {
     const double w = d.width(*o);
     const Color c = d.color(*o);
+    note(d, *o, c, page, true);
     if (!drawn) {
       std::vector<std::vector<Vec3>> p;
       if (o->kind() == GeomKind::Point && !o->annotation) {
@@ -558,15 +620,8 @@ void detailContents(const Document& doc, const Object& frameObj, const PrintOpti
       if (o->drafting && !o->drafting->hatch.empty() && TopExp_Explorer(o->shape, TopAbs_FACE).More()) d.fill(*o, flatAll(on), c);
       else d.stroke(*o, flatAll(on), w, c, o->annotation ? std::vector<double>{} : d.dashes(*o));
     }
-    if (o->annotation && !o->annotation->display.empty()) {
-      const Annotation& a = *o->annotation;
-      Vec3 b, r, u, up = a.plane.normal().cross(a.textDir).normalized();
-      if (!planes.empty() && clip::clipped(planes, a.textPoint)) continue;
-      if (!page(a.textPoint, b) || !page(a.textPoint + a.textDir * a.height, r) || !page(a.textPoint + up * a.height, u)) continue;
-      double h = std::hypot(u.x - b.x, u.y - b.y), l = std::hypot(r.x - b.x, r.y - b.y);
-      if (l < h * 0.2 || h < 0.05) continue;   // seen from the side
-      d.text(*o, a.display, {b.x, b.y}, h, std::atan2(r.y - b.y, r.x - b.x) * 180 / kPi, c);
-    }
+    if (o->annotation && !planes.empty() && clip::clipped(planes, o->annotation->textPoint)) continue;
+    note(d, *o, c, page, false);
   }
 }
 

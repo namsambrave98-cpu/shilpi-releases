@@ -1,0 +1,89 @@
+// Akriti core: annotation styles, and what dimensions and text look like.
+//
+// A style is a short list of settings that differ from the standard ones. Every setting is
+// described once, in styleFields(), and the style window, the overrides of one dimension,
+// files and MatchAnnotation all go by that list.
+#pragma once
+
+#include <akriti/document.hpp>
+
+#include <array>
+#include <functional>
+#include <string>
+#include <vector>
+
+namespace ak::annotation {
+
+struct StyleField {
+  enum Kind { Toggle, List, Number, Text, Font, Colour };
+  std::string key, group, label;
+  Kind kind = Text;
+  std::string standard;                  // the value when nothing is set; Yes/No for toggles
+  std::vector<std::string> choices;      // for List
+};
+const std::vector<StyleField>& styleFields();
+const StyleField* styleField(const std::string& key);  // any case; null when there is none
+// The value brought into the field's own form; throws std::runtime_error when it doesn't fit.
+std::string checked(const StyleField& f, const std::string& value);
+
+// ---- styles in a document
+std::vector<AnnotationStyle> styles(const Document& doc);         // at least "Default"
+const AnnotationStyle* find(const Document& doc, const std::string& name);  // null when not the document's own
+std::map<std::string, std::string> settings(const Document& doc, const std::string& name);
+// Add a style or change the one of that name; everything drawn with it follows.
+void put(Document& doc, const AnnotationStyle& style);
+void rename(Document& doc, const std::string& from, const std::string& to);
+void remove(Document& doc, const std::string& name, const std::string& instead = "Default");
+void setCurrent(Document& doc, const std::string& name);
+std::string freeName(const Document& doc, const std::string& base);
+// Ready-made ones: millimetres and feet-inches at usual drawing scales.
+const std::vector<AnnotationStyle>& starters();
+
+// ---- one annotation
+using Settings = std::map<std::string, std::string>;
+std::string value(const Annotation& a, const std::string& key);    // override, then style, then standard
+double number(const Annotation& a, const std::string& key);
+bool on(const Annotation& a, const std::string& key);
+// Set an override; empty takes it off again.
+void override_(Annotation& a, const std::string& key, const std::string& value);
+// Take the style, the measured objects and the fields from the document. drafting::build comes after it.
+void resolve(const Document& doc, Annotation& a);
+// Bring every annotation that measures or names one of `changed` up to date (all of them when empty).
+int refresh(Document& doc, const std::set<ObjectId>& changed = {});
+bool hasFields(const std::string& text);
+// The name of the open file, for the FileName field.
+void setFileName(const std::string& path);
+
+// ---- figures
+// "1250", "4'-1 1/4\"", "1.25 m" ... in the annotation's units. `alternate`: in its second units.
+std::string formatLength(const Annotation& a, double mm, bool alternate = false);
+std::string formatAngle(const Annotation& a, double degrees);
+std::string formatArea(const Annotation& a, double mm2);
+std::string formatVolume(const Annotation& a, double mm3);
+// The nearest fraction: 5.25 with 1/16 steps is "5 1/4".
+std::string fraction(double v, int denominator, bool showZeroWhole = false);
+
+// ---- drawing
+// Letters of every run as pen strokes (single-line fonts) and four-sided pieces (TrueType).
+struct Letters {
+  std::vector<std::vector<Vec3>> strokes;
+  std::vector<std::array<Vec3, 4>> fills;
+};
+// detail 0 (tiny) to 2 (large). `only`: one run.
+Letters letters(const Annotation& a, int detail = 1, int only = -1);
+double textWidth(const Annotation& a, const std::string& s);       // at height 1
+// The plain fonts a PDF has by itself (Arial and its look-alikes, not bold or italic).
+bool plainFont(const Annotation& a);
+// The four corners of the text, for picking, masks and moving it.
+std::array<Vec3, 4> textBox(const Annotation& a);
+// Letters as closed curves (or centre lines for single-line fonts): TextObject and Explode.
+TopoDS_Shape outlines(const Annotation& a, bool faces);
+
+// ---- arrowheads
+const std::vector<std::string>& arrowNames();
+// An arrowhead at `tip` pointing along `dir`: filled outlines and lines. Returns how far back
+// the dimension line should stop.
+double arrow(const std::string& name, const Vec3& tip, const Vec3& dir, const Vec3& normal, double size,
+             std::vector<std::vector<Vec3>>& fills, std::vector<std::vector<Vec3>>& lines);
+
+}  // namespace ak::annotation

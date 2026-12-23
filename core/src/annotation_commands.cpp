@@ -1,0 +1,1371 @@
+// Akriti core: dimensions, text, leaders, their styles, and the small drafting tools around them.
+#include <akriti/annotation.hpp>
+#include <akriti/modelling.hpp>
+#include <akriti/surfaces.hpp>
+
+#include "xform.hpp"
+
+#include <BRepAdaptor_CompCurve.hxx>
+#include <BRepBuilderAPI_MakeEdge.hxx>
+#include <BRepBuilderAPI_MakeWire.hxx>
+#include <BRep_Tool.hxx>
+#include <GCPnts_UniformAbscissa.hxx>
+#include <GC_MakeArcOfCircle.hxx>
+#include <GeomLProp_CLProps.hxx>
+#include <TopExp.hxx>
+#include <TopTools_ListOfShape.hxx>
+#include <TopoDS_Wire.hxx>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+
+namespace ak {
+
+using namespace cmdutil;
+using xf::keyed;
+using Next = std::optional<InputSpec>;
+using Opt = OptionSpec;
+
+namespace {
+
+void addCmd(CommandRegistry& r, CommandDef d) { r.add(std::move(d)); }
+bool isNote(const Object& o) { return o.annotation.has_value(); }
+bool isDim(const Object& o) { return o.annotation && drafting::isDimension(*o.annotation); }
+std::string num9(double v) {
+  char b[32];
+  std::snprintf(b, sizeof b, "%.9g", v);
+  return b;
+}
+// "\n" typed on the command line is a new line.
+std::string unescape(std::string s) {
+  for (std::size_t p = 0; (p = s.find("\\n", p)) != std::string::npos; ++p) s.replace(p, 2, "\n");
+  for (std::size_t p = 0; (p = s.find("\\t", p)) != std::string::npos; ++p) s.replace(p, 2, "\t");
+  return s;
+}
+std::string escape(std::string s) {
+  for (std::size_t p = 0; (p = s.find('\n', p)) != std::string::npos; p += 2) s.replace(p, 1, "\\n");
+  for (std::size_t p = 0; (p = s.find('\t', p)) != std::string::npos; p += 2) s.replace(p, 1, "\\t");
+  return s;
+}
+
+std::string lower(std::string s) {
+  for (auto& ch : s) ch = char(std::tolower((unsigned char)ch));
+  return s;
+}
+// Points at equal steps along a curve.
+std::vector<Vec3> along(const TopoDS_Shape& s, int steps) {
+  TopTools_ListOfShape l;
+  for (TopExp_Explorer e(s, TopAbs_EDGE); e.More(); e.Next()) l.Append(e.Current());
+  BRepBuilderAPI_MakeWire mw;
+  mw.Add(l);
+  if (!mw.IsDone()) throw GeometryError("pick one connected curve");
+  BRepAdaptor_CompCurve c(mw.Wire());
+  GCPnts_UniformAbscissa u(c, steps + 1, 1e-6);
+  if (!u.IsDone()) throw GeometryError("could not divide the curve");
+  std::vector<Vec3> out;
+  for (int i = 1; i <= u.NbPoints(); ++i) out.push_back(occ::toVec(c.Value(u.Parameter(i))));
+  return out;
+}
+
+// ---- round things
+struct Round {
+  Vec3 centre, on, a, b, normal;   // a and b: the ends of an arc
+  double r = 0;
+  bool closed = false;
+};
+std::optional<Round> roundOf(const TopoDS_Shape& s) {
+  Round out;
+  int edges = 0;
+  for (TopExp_Explorer e(s, TopAbs_EDGE); e.More(); e.Next()) {
+    BRepAdaptor_Curve c(TopoDS::Edge(e.Current()));
+    if (c.GetType() != GeomAbs_Circle) return std::nullopt;
+    gp_Circ k = c.Circle();
+    Vec3 ctr = occ::toVec(k.Location());
+    if (edges++ && ((ctr - out.centre).length() > 1e-4 || std::abs(out.r - k.Radius()) > 1e-4)) return std::nullopt;
+    if (edges == 1) {
+      out.centre = ctr, out.r = k.Radius(), out.normal = occ::toVec(k.Axis().Direction());
+      out.a = out.on = occ::toVec(c.Value(c.FirstParameter()));
+      out.b = occ::toVec(c.Value(c.LastParameter()));
+    } else {
+      out.b = occ::toVec(c.Value(c.LastParameter()));
+    }
+  }
+  if (!edges) return std::nullopt;
+  out.closed = (out.a - out.b).length() < 1e-6;
+  return out;
+}
+// The circle that fits a curve best at the point nearest p.
+std::optional<Round> roundAt(const TopoDS_Shape& s, const Vec3& p) {
+  if (auto k = roundOf(s)) {
+    Vec3 n = k->normal, d = p - k->centre;
+    d = d - n * d.dot(n);
+    if (d.length() > 1e-9) k->on = k->centre + d.normalized() * k->r;
+    return k;
+  }
+  double best = 1e300;
+  std::optional<Round> out;
+  for (TopExp_Explorer e(s, TopAbs_EDGE); e.More(); e.Next()) {
+    double f, l;
+    auto c = BRep_Tool::Curve(TopoDS::Edge(e.Current()), f, l);
+    if (c.IsNull()) continue;
+    double t = f, d = 1e300;
+    for (int pass = 0; pass < 6; ++pass) {
+      double lo = pass ? t - (l - f) / std::pow(20, pass) : f, hi = pass ? t + (l - f) / std::pow(20, pass) : l;
+      for (int i = 0; i <= 40; ++i) {
+        double u = std::clamp(lo + (hi - lo) * i / 40, f, l), q = (occ::toVec(c->Value(u)) - p).length();
+        if (q < d) d = q, t = u;
+      }
+    }
+    if (d >= best) continue;
+    GeomLProp_CLProps pr(c, t, 2, 1e-9);
+    if (!pr.IsTangentDefined() || pr.Curvature() < 1e-9) continue;
+    gp_Pnt ctr;
+    pr.CentreOfCurvature(ctr);
+    best = d;
+    Round k;
+    k.centre = occ::toVec(ctr), k.on = occ::toVec(c->Value(t)), k.r = 1 / pr.Curvature(), k.a = k.b = k.on;
+    out = k;
+  }
+  return out;
+}
+bool curveOnly(const Object& o) { return isCurve(o) && !o.annotation; }
+
+// ---- making them
+Opt styleOption(const Answers& a) {
+  std::vector<std::string> n;
+  for (auto& s : annotation::styles(a.doc)) n.push_back(s.name);
+  auto cur = a.doc.state().annotationStyle;
+  if (std::find(n.begin(), n.end(), cur) == n.end()) cur = "Default";
+  Opt o = Opt::list("AnnotationStyle", n, cur).as("Style");
+  o.remember = false;  // the current style says which
+  return o;
+}
+
+// A dimension lies on the construction plane's direction, through its first point.
+Annotation sketch(const Answers& a, const std::string& kind, std::vector<Vec3> pts) {
+  Annotation n;
+  n.kind = kind;
+  n.points = std::move(pts);
+  n.plane = a.cplane;
+  if (!n.points.empty()) n.plane.origin = n.points[0];
+  if (kind == "Text" || kind == "Leader" || kind == "Dot" || kind == "Table") n.text = "";
+  auto s = a.opt("AnnotationStyle");
+  n.style = s.empty() ? a.doc.state().annotationStyle : s;
+  return n;
+}
+void finish(const Document& doc, Annotation& n) {
+  // On a page over a detail, a dimension measures the model behind it.
+  annotation::resolve(doc, n);
+}
+ObjectId keep(CommandContext& c, Annotation n) {
+  finish(c.doc(), n);
+  Object o;
+  o.shape = drafting::build(n);
+  o.annotation = n;
+  o.layer = c.doc().state().currentLayer;
+  ObjectId id = c.doc().add(o);
+  if (drafting::isDimension(n)) {
+    auto& notes = c.doc().state().notes;
+    if (auto it = notes.find("akriti.dimensionLayer"); it != notes.end())
+      if (auto* l = c.doc().layerByName(it->second)) {
+        Object k = *c.doc().get(id);
+        k.layer = l->id;
+        c.doc().replace(id, k);
+      }
+  }
+  c.created.push_back(id);
+  return id;
+}
+void show(const Answers& a, CommandPreview& out, Annotation n) {
+  finish(a.doc, n);
+  out.notes.push_back(std::move(n));
+}
+
+// ---------------------------------------------------------------- linear dimensions
+
+// The dimensions a run of the command makes: one, or a chain of them.
+std::vector<Annotation> linearNotes(const Answers& a, const std::string& kind) {
+  std::vector<Annotation> out;
+  Vec3 p1 = a.point("p1"), p2 = a.point("p2");
+  Vec3 loc = a.point("loc");
+  const Plane& pl = a.cplane;
+  std::string k = kind, dir = a.opt("Direction");
+  Vec3 along;
+  if (kind == "Rotated") {
+    double t = a.isNumber("turn") ? a.number("turn") : xf::angleOn(pl, a.point("turn"), a.point("turn2"));
+    t *= kPi / 180;
+    along = pl.xAxis * std::cos(t) + pl.yAxis * std::sin(t);
+  } else if (kind == "Linear") {
+    Vec3 off = loc - (p1 + p2) * 0.5;
+    bool level = dir == "Horizontal" || (dir != "Vertical" && std::abs(off.dot(pl.yAxis)) >= std::abs(off.dot(pl.xAxis)));
+    along = level ? pl.xAxis : pl.yAxis;
+    if (dir == "Horizontal" || dir == "Vertical" || a.has("more")) k = "Rotated";
+  } else {
+    along = xf::alongPlane(pl, p2 - p1).normalized();
+    if (a.has("more")) k = "Rotated";
+  }
+  auto one = [&](const Vec3& q1, const Vec3& q2, const Vec3& at) {
+    auto n = sketch(a, k, {q1, q2, at});
+    if (k == "Rotated") n.points.push_back(q1 + along);
+    out.push_back(n);
+  };
+  one(p1, p2, loc);
+  auto more = a.points("more");
+  if (a.on("Baseline")) {
+    auto look = out[0];
+    annotation::resolve(a.doc, look);
+    double step = annotation::number(look, "BaselineSpacing") * annotation::number(look, "ModelScale");
+    Vec3 up = pl.normal().cross(along).normalized();
+    if ((loc - p1).dot(up) < 0) up = -up;
+    for (std::size_t i = 0; i < more.size(); ++i) one(p1, more[i], loc + up * (step * double(i + 1)));
+  } else {
+    Vec3 from = p2;
+    for (auto& q : more) one(from, q, loc), from = q;
+  }
+  return out;
+}
+
+void addLinear(CommandRegistry& r, const char* name, std::vector<std::string> aliases, const char* help, const std::string& kind) {
+  CommandDef d;
+  d.name = name, d.aliases = std::move(aliases), d.help = help, d.group = "Drafting";
+  d.inputs = {pt("First dimension point"), pt("Second dimension point"), pt("Dimension line location")};
+  d.next = [kind](const Answers& a) -> Next {
+    std::vector<Opt> o{styleOption(a)};
+    if (kind == "Rotated" && !a.has("turn")) {
+      auto s = keyed(pt("Rotation angle, or first point of the direction"), "turn", o);
+      s.orNumber = true;
+      return s;
+    }
+    if (kind == "Rotated" && a.isPoint("turn") && !a.has("turn2")) return keyed(pt("Second point of the direction"), "turn2", o);
+    if (a.on("Object") && !a.has("crv")) {
+      auto s = obj1("Select the line, curve or edge to dimension", curveOnly);
+      s.acceptEdges = true;
+      return keyed(s, "crv");
+    }
+    std::vector<Opt> chain = o;
+    chain.push_back(Opt::toggle("Continue", false));
+    chain.push_back(Opt::toggle("Baseline", false));
+    if (!a.has("p1") && !a.has("crv")) {
+      auto f = chain;
+      f.insert(f.begin(), Opt::action("Object"));
+      return keyed(pt("First dimension point"), "p1", f);
+    }
+    if (!a.has("p2") && !a.has("crv")) return keyed(pt("Second dimension point"), "p2", chain);
+    if (!a.has("loc")) {
+      auto f = chain;
+      if (kind == "Linear") f.push_back(Opt::list("Direction", {"Automatic", "Horizontal", "Vertical"}, "Automatic"));
+      auto s = keyed(pt("Dimension line location"), "loc", f);
+      s.rubberBand = false;
+      return s;
+    }
+    if ((a.on("Continue") || a.on("Baseline")) && !a.has("more")) {
+      auto s = keyed(pt("Next dimension point"), "more", chain);
+      s.repeat = true, s.minCount = 0, s.rubberBand = false;
+      return s;
+    }
+    return std::nullopt;
+  };
+  // With Object, the curve's ends stand in for the two points.
+  auto notes = [kind](const Answers& a) {
+    if (!a.has("crv")) return linearNotes(a, kind);
+    Vec3 e0, e1, t0, t1;
+    auto s = shapeOfRef(a.doc, a.object("crv"));
+    if (auto k = roundOf(s); k && k->closed) {
+      Vec3 loc = a.point("loc");
+      auto at = roundAt(s, loc);
+      return std::vector<Annotation>{sketch(a, "Diameter", {at->centre, at->on, loc})};
+    }
+    mdl::curveEnds(s, e0, e1, t0, t1);
+    std::vector<std::string> keys{"p1", "p2", "loc"};
+    std::vector<InputValue> values{e0, e1, a.point("loc")};
+    if (a.has("more")) keys.push_back("more"), values.push_back(a.points("more"));
+    if (a.isNumber("turn")) keys.push_back("turn"), values.push_back(a.number("turn"));
+    if (a.isPoint("turn")) keys.push_back("turn"), values.push_back(a.point("turn"));
+    if (a.isPoint("turn2")) keys.push_back("turn2"), values.push_back(a.point("turn2"));
+    Answers b(a.doc, a.cplane, keys, values, a.options(), a.startCPlane, a.view);
+    return linearNotes(b, kind);
+  };
+  d.run = [notes](CommandContext& c) {
+    auto a = c.a();
+    auto ns = notes(a);
+    for (auto& n : ns) keep(c, n);
+    if (ns.size() == 1) c.resultMessage = c.doc().get(c.created.back())->annotation->display;
+  };
+  d.preview = [notes](CommandContext& c, CommandPreview& out) {
+    auto a = c.a();
+    if (!a.has("loc")) {
+      if (a.isPoint("p1") && a.isPoint("p2")) out.lines.push_back({a.point("p1"), a.point("p2")});
+      return;
+    }
+    for (auto& n : notes(a)) show(a, out, n);
+  };
+  addCmd(r, d);
+}
+
+// ---------------------------------------------------------------- radius and diameter
+
+void addRound(CommandRegistry& r, const char* name, std::vector<std::string> aliases, const char* help, const std::string& kind) {
+  CommandDef d;
+  d.name = name, d.aliases = std::move(aliases), d.help = help, d.group = "Drafting";
+  auto pick = [] {
+    auto s = obj1("Select curve for the dimension", curveOnly);
+    s.acceptEdges = true;
+    return s;
+  };
+  d.inputs = {pick(), pt("Location for the dimension text")};
+  d.next = [pick](const Answers& a) -> Next {
+    std::vector<Opt> o{styleOption(a), Opt::toggle("PointOnCurve", false)};
+    if (!a.has("crv")) return keyed(pick(), "crv", o);
+    auto s = shapeOfRef(a.doc, a.object("crv"));
+    if ((a.on("PointOnCurve") || !roundOf(s)) && !a.has("on")) {
+      auto q = keyed(pt("Point on the curve"), "on", o);
+      q.onShape = s, q.rubberBand = false;
+      return q;
+    }
+    if (!a.has("loc")) {
+      auto q = keyed(pt("Location for the dimension text"), "loc", o);
+      q.rubberBand = false;
+      return q;
+    }
+    return std::nullopt;
+  };
+  auto make = [kind](const Answers& a) {
+    auto s = shapeOfRef(a.doc, a.object("crv"));
+    Vec3 loc = a.point("loc");
+    auto k = roundAt(s, a.has("on") ? a.point("on") : loc);
+    if (!k) throw GeometryError("the curve is straight there; pick a bend, a circle or an arc");
+    // Measured in the circle's own plane, so it reads true from any view.
+    auto n = sketch(a, kind, {k->centre, k->on, loc});
+    if (auto p = drafting::planeOf(s, a.cplane); p && std::abs(p->normal().dot(a.cplane.normal())) < 0.9999) {
+      p->origin = k->centre;
+      n.plane = *p;
+      n.points[2] = loc - p->normal() * (loc - k->centre).dot(p->normal());
+    }
+    return n;
+  };
+  d.run = [make](CommandContext& c) {
+    keep(c, make(c.a()));
+    c.resultMessage = c.doc().get(c.created.back())->annotation->display;
+  };
+  d.preview = [make](CommandContext& c, CommandPreview& out) {
+    auto a = c.a();
+    if (a.has("loc")) show(a, out, make(a));
+  };
+  addCmd(r, d);
+}
+
+// ---------------------------------------------------------------- text
+
+// The settings of a text that its command offers, as options of a window.
+struct TextSetting {
+  const char* option;
+  const char* key;
+};
+const TextSetting kTextSettings[] = {{"TextHeight", "TextHeight"}, {"Font", "Font"}, {"Bold", "Bold"}, {"Italic", "Italic"},
+                                     {"Horizontal", "HorizontalAlign"}, {"Vertical", "VerticalAlign"}, {"WrapWidth", "WrapWidth"},
+                                     {"Mask", "Mask"}, {"Frame", "MaskFrame"}};
+
+std::vector<Opt> settingOptions(const Answers& a, const Annotation* from = nullptr) {
+  Annotation base;
+  if (from) base = *from;
+  else base.style = a.opt("AnnotationStyle").empty() ? a.doc.state().annotationStyle : a.opt("AnnotationStyle");
+  annotation::resolve(a.doc, base);
+  std::vector<Opt> out;
+  for (auto& s : kTextSettings) {
+    auto* f = annotation::styleField(s.key);
+    std::string v = annotation::value(base, s.key);
+    Opt o = f->kind == annotation::StyleField::Toggle ? Opt::toggle(s.option, v == "Yes")
+            : f->kind == annotation::StyleField::List ? Opt::list(s.option, f->choices, v)
+            : f->kind == annotation::StyleField::Number ? Opt::number(s.option, v)
+                                                        : Opt::text(s.option, v);
+    o.remember = false;
+    out.push_back(o.as(f->label));
+  }
+  return out;
+}
+void applySettings(const Answers& a, Annotation& n) {
+  annotation::resolve(a.doc, n);
+  for (auto& s : kTextSettings)
+    if (auto v = a.opt(s.option); !v.empty()) annotation::override_(n, s.key, v);
+}
+std::string wordsOf(const Answers& a) { return a.has("text") ? unescape(a.text("text")) : unescape(a.opt("Text")); }
+Opt wordsOption(const std::string& now = "") {
+  auto o = Opt::text("Text", now, false);
+  return o.as("Text");
+}
+// The words, typed on the command line or in the window.
+InputSpec wordsInput(const Answers& a, std::vector<Opt> options, const std::string& def = "") {
+  auto s = text("Text", a.opt("Text").empty() ? def : a.opt("Text"));
+  s.window = true;
+  options.insert(options.begin(), wordsOption(def));
+  return keyed(s, "text", options);
+}
+
+// Pieces of an annotation as objects of their own.
+std::vector<Object> pieces(const Document& doc, const Object& src) {
+  std::vector<Object> out;
+  Object base = src;
+  base.id = kNoObject, base.annotation.reset(), base.names = {}, base.history.reset();
+  for (TopExp_Explorer e(src.shape, TopAbs_EDGE); e.More(); e.Next()) {
+    base.shape = e.Current();
+    out.push_back(base);
+  }
+  for (auto& f : src.annotation->fills) {
+    if (f.mask) continue;
+    std::vector<TopoDS_Shape> loop;
+    BRepBuilderAPI_MakeWire w;
+    for (std::size_t i = 0; i < f.loop.size(); ++i) {
+      Vec3 p = f.loop[i], q = f.loop[(i + 1) % f.loop.size()];
+      if ((q - p).length() > 1e-7) w.Add(BRepBuilderAPI_MakeEdge(occ::P(p), occ::P(q)).Edge());
+    }
+    if (!w.IsDone()) continue;
+    auto h = hatching::make(doc, hatching::region({w.Wire()})[0], "Solid", 1, 0, f.loop[0], src.annotation->plane);
+    Object o = base;
+    o.shape = h.shape, o.drafting = h.drafting;
+    out.push_back(o);
+  }
+  if (src.annotation->kind == "Text") {
+    base.shape = annotation::outlines(*src.annotation, false);
+    for (auto& p : geom::explode({base.shape, {}})) {
+      Object o = base;
+      o.shape = p.shape;
+      out.push_back(o);
+    }
+  } else {
+    for (auto& run : src.annotation->runs) {
+      Annotation t;
+      t.kind = "Text", t.text = run.text, t.style = src.annotation->style;
+      t.points = {run.at};
+      t.plane = {run.at, run.dir, src.annotation->plane.normal().cross(run.dir).normalized()};
+      annotation::resolve(doc, t);
+      annotation::override_(t, "TextHeight", num9(run.height / annotation::number(t, "ModelScale")));
+      annotation::override_(t, "HorizontalAlign", run.align < 0 ? "Left" : run.align > 0 ? "Right" : "Center");
+      annotation::override_(t, "VerticalAlign", "Bottom");
+      Object o = base;
+      o.shape = drafting::build(t);
+      o.annotation = t;
+      out.push_back(o);
+    }
+  }
+  return out;
+}
+
+void changeNotes(CommandContext& c, const std::vector<ObjectId>& ids, const std::function<void(Annotation&)>& f) {
+  int n = 0;
+  for (auto id : ids) {
+    auto o = c.doc().get(id);
+    if (!o || !o->annotation) continue;
+    Object k = *o;
+    f(*k.annotation);
+    annotation::resolve(c.doc(), *k.annotation);
+    k.shape = drafting::build(*k.annotation);
+    if (k.annotation == o->annotation) continue;
+    c.doc().replace(id, k);
+    c.created.push_back(id);
+    ++n;
+  }
+  c.resultMessage = std::to_string(n) + (n == 1 ? " object" : " objects") + " changed";
+}
+
+InputSpec notesInput(const std::string& prompt, bool dims = false) {
+  auto s = objs(prompt, dims ? isDim : isNote);
+  return s;
+}
+
+}  // namespace
+
+std::vector<Object> explodedAnnotation(const Document& doc, const Object& o) { return pieces(doc, o); }
+
+void registerAnnotationCommands(CommandRegistry& r) {
+  addLinear(r, "Dim", {"DimLinear", "Dimension"}, "Horizontal or vertical dimension; Continue and Baseline make a chain", "Linear");
+  addLinear(r, "DimAligned", {"DimA"}, "Dimension along the line between two points", "Aligned");
+  addLinear(r, "DimRotated", {}, "Dimension measured in a direction you give", "Rotated");
+  addRound(r, "DimRadius", {"DimR"}, "Radius of a circle, an arc or a bend in a curve", "Radius");
+  addRound(r, "DimDiameter", {"DimD"}, "Diameter of a circle, an arc or a bend in a curve", "Diameter");
+
+  // ---- DimAngle
+  {
+    CommandDef d;
+    d.name = "DimAngle", d.aliases = {"DimAngular"}, d.group = "Drafting";
+    d.help = "Angle of an arc, between two lines, or from three points";
+    auto pick = [](const std::string& p) {
+      auto s = obj1(p, curveOnly);
+      s.acceptEdges = true;
+      return s;
+    };
+    d.inputs = {pick("Select an arc or the first line"), pick("Select the second line"), pt("Dimension location")};
+    d.next = [pick](const Answers& a) -> Next {
+      std::vector<Opt> o{styleOption(a)};
+      if (a.on("Points")) {
+        if (!a.has("v")) return keyed(pt("Vertex of the angle"), "v", o);
+        if (!a.has("p1")) return keyed(pt("Point in the first direction"), "p1", o);
+        if (!a.has("p2")) {
+          auto s = keyed(pt("Point in the second direction"), "p2", o);
+          s.from = a.point("v");
+          return s;
+        }
+      } else {
+        auto f = o;
+        f.push_back(Opt::action("Points"));
+        if (!a.has("l1")) return keyed(pick("Select an arc or the first line"), "l1", f);
+        if (!roundOf(shapeOfRef(a.doc, a.object("l1"))) && !a.has("l2")) return keyed(pick("Select the second line"), "l2", o);
+      }
+      if (!a.has("loc")) {
+        auto s = keyed(pt("Dimension location"), "loc", o);
+        s.rubberBand = false;
+        return s;
+      }
+      return std::nullopt;
+    };
+    auto make = [](const Answers& a) {
+      Vec3 loc = a.point("loc");
+      if (a.has("v")) return sketch(a, "Angle", {a.point("v"), a.point("p1"), a.point("p2"), loc});
+      auto s1 = shapeOfRef(a.doc, a.object("l1"));
+      if (auto k = roundOf(s1)) {
+        if (k->closed) throw GeometryError("a full circle has no angle; pick an arc or two lines");
+        auto n = sketch(a, "Angle", {k->centre, k->a, k->b, loc});
+        if (auto p = drafting::planeOf(s1, a.cplane)) p->origin = k->centre, n.plane = *p;
+        // The side the arc is on, wherever the location is clicked: beyond it, or outside for the rest of the turn.
+        return n;
+      }
+      Vec3 a0, a1, b0, b1, t0, t1;
+      mdl::curveEnds(s1, a0, a1, t0, t1);
+      mdl::curveEnds(shapeOfRef(a.doc, a.object("l2")), b0, b1, t0, t1);
+      const Plane& pl = a.cplane;
+      auto flat = [&](const Vec3& p) { return std::pair{(p - pl.origin).dot(pl.xAxis), (p - pl.origin).dot(pl.yAxis)}; };
+      auto [x1, y1] = flat(a0);
+      auto [x2, y2] = flat(a1);
+      auto [x3, y3] = flat(b0);
+      auto [x4, y4] = flat(b1);
+      double det = (x2 - x1) * (y4 - y3) - (y2 - y1) * (x4 - x3);
+      if (std::abs(det) < 1e-9 * (a1 - a0).length() * (b1 - b0).length()) throw GeometryError("the two lines are parallel");
+      double t = ((x3 - x1) * (y4 - y3) - (y3 - y1) * (x4 - x3)) / det;
+      Vec3 v = pl.toWorld(x1 + (x2 - x1) * t, y1 + (y2 - y1) * t, (a0 - pl.origin).dot(pl.normal()));
+      // Of the four corners where the lines cross, the one the location is in.
+      Vec3 da = (a1 - a0).normalized(), db = (b1 - b0).normalized(), q = xf::alongPlane(pl, loc - v);
+      auto [ax, ay] = std::pair{da.dot(pl.xAxis), da.dot(pl.yAxis)};
+      auto [bx, by] = std::pair{db.dot(pl.xAxis), db.dot(pl.yAxis)};
+      double k = ax * by - ay * bx, qx = q.dot(pl.xAxis), qy = q.dot(pl.yAxis);
+      double u = (qx * by - qy * bx) / k, w = (ax * qy - ay * qx) / k;
+      auto leg = [&](const Vec3& e0, const Vec3& e1, Vec3 dir, double sign) {
+        dir = dir * (sign < 0 ? -1 : 1);
+        double l = std::max((e0 - v).dot(dir), (e1 - v).dot(dir));
+        return v + dir * std::max(l, 1e-3);
+      };
+      return sketch(a, "Angle", {v, leg(a0, a1, da, u), leg(b0, b1, db, w), loc});
+    };
+    d.run = [make](CommandContext& c) {
+      keep(c, make(c.a()));
+      c.resultMessage = c.doc().get(c.created.back())->annotation->display;
+    };
+    d.preview = [make](CommandContext& c, CommandPreview& out) {
+      auto a = c.a();
+      if (a.has("loc")) show(a, out, make(a));
+    };
+    addCmd(r, d);
+  }
+
+  // ---- DimOrdinate
+  {
+    CommandDef d;
+    d.name = "DimOrdinate", d.aliases = {"DimOrd"}, d.group = "Drafting";
+    d.help = "Distance from a base point along x or y, at the end of a leader";
+    d.inputs = {pt("Dimension location"), pt("Leader end point")};
+    d.next = [](const Answers& a) -> Next {
+      std::vector<Opt> o{styleOption(a), Opt::list("Direction", {"Automatic", "XDatum", "YDatum"}, "Automatic"),
+                         Opt::number("Kink1", "").as("Bend from the text"), Opt::number("Kink2", "").as("Length of the slope")};
+      if (a.on("Basepoint") && !a.has("base")) return keyed(pt("Base point"), "base");
+      if (!a.has("p")) {
+        auto f = o;
+        f.insert(f.begin() + 1, Opt::action("Basepoint"));
+        return keyed(pt("Dimension location"), "p", f);
+      }
+      if (!a.has("end")) return keyed(pt("Leader end point"), "end", o);
+      return std::nullopt;
+    };
+    auto make = [](const Answers& a) {
+      const Plane& pl = a.cplane;
+      Vec3 base = a.has("base") ? a.point("base") : pl.origin, p = a.point("p"), e = a.point("end"), off = e - p;
+      std::string dir = a.opt("Direction");
+      bool x = dir == "XDatum" || (dir != "YDatum" && std::abs(off.dot(pl.yAxis)) >= std::abs(off.dot(pl.xAxis)));
+      auto n = sketch(a, "Ordinate", {base, p, e, base + (x ? pl.xAxis : pl.yAxis)});
+      annotation::resolve(a.doc, n);
+      for (const char* k : {"Kink1", "Kink2"})
+        if (!a.opt(k).empty()) annotation::override_(n, k, a.opt(k));
+      return n;
+    };
+    d.run = [make](CommandContext& c) {
+      keep(c, make(c.a()));
+      c.resultMessage = c.doc().get(c.created.back())->annotation->display;
+    };
+    d.preview = [make](CommandContext& c, CommandPreview& out) {
+      auto a = c.a();
+      if (a.has("end")) show(a, out, make(a));
+    };
+    addCmd(r, d);
+  }
+
+  // ---- DimArea, DimCurveLength, DimVolume
+  auto addMeasured = [&](const char* name, const char* help, const char* prompt, const std::string& kind, std::function<bool(const Object&)> fits) {
+    CommandDef d;
+    d.name = name, d.group = "Drafting", d.help = help;
+    auto pick = [prompt, fits, kind] {
+      auto s = objs(prompt, fits);
+      s.acceptEdges = kind == "CurveLength", s.acceptFaces = kind == "Area";
+      return s;
+    };
+    d.inputs = {pick(), pts("Point on the leader", 1)};
+    d.next = [pick](const Answers& a) -> Next {
+      std::vector<Opt> o{styleOption(a), Opt::list("Type", {"Leader", "Text"}, "Leader"), Opt::text("Before", ""), Opt::text("After", "")};
+      if (!a.has("obj")) return keyed(pick(), "obj", o);
+      if (a.opt("Type") == "Text") {
+        if (!a.has("at")) return keyed(pt("Text location"), "at", o);
+      } else if (!a.has("pts")) {
+        auto s = keyed(pts("Point on the leader (arrow first)", 2), "pts", o);
+        return s;
+      }
+      return std::nullopt;
+    };
+    auto make = [kind](const Answers& a) {
+      auto n = sketch(a, kind, a.has("at") ? std::vector<Vec3>{a.point("at")} : a.points("pts"));
+      n.refs = a.objects("obj");
+      n.text = a.opt("Before") + "<>" + a.opt("After");
+      return n;
+    };
+    d.run = [make](CommandContext& c) {
+      keep(c, make(c.a()));
+      c.resultMessage = c.doc().get(c.created.back())->annotation->display;
+    };
+    d.preview = [make](CommandContext& c, CommandPreview& out) {
+      auto a = c.a();
+      if (a.has("at") || a.points("pts").size() > 1) show(a, out, make(a));
+    };
+    addCmd(r, d);
+  };
+  auto notNote = [](const Object& o) { return !o.annotation && notEmpty(o); };
+  addMeasured("DimCurveLength", "Length of curves, written on a leader or as text; follows the curves", "Select curves to measure", "CurveLength",
+              [](const Object& o) { return curveOnly(o); });
+  addMeasured("DimArea", "Area of closed curves, surfaces, solids or hatches; follows them", "Select objects to measure", "Area",
+              [notNote](const Object& o) { return notNote(o) && (hasFaces(o) || hatching::isHatch(o) || (isCurve(o) && drafting::isClosed(o.shape))); });
+  addMeasured("DimVolume", "Volume of solids, written on a leader or as text; follows them", "Select solids to measure", "Volume",
+              [notNote](const Object& o) { return notNote(o) && isSolid(o); });
+
+  // ---- DimCreaseAngle
+  {
+    CommandDef d;
+    d.name = "DimCreaseAngle", d.group = "Drafting", d.help = "Angle between two flat faces";
+    auto pick = [](const std::string& p) {
+      auto s = obj1(p, [](const Object& o) { return hasFaces(o); });
+      s.acceptFaces = true;
+      return s;
+    };
+    d.inputs = {pick("Select the first flat face"), pick("Select the second flat face"), pt("Dimension location")};
+    d.next = [pick](const Answers& a) -> Next {
+      std::vector<Opt> o{styleOption(a)};
+      if (!a.has("f1")) return keyed(pick("Select the first flat face"), "f1", o);
+      if (!a.has("f2")) return keyed(pick("Select the second flat face"), "f2", o);
+      if (!a.has("loc")) {
+        auto s = keyed(pt("Dimension location"), "loc", o);
+        s.rubberBand = false;
+        return s;
+      }
+      return std::nullopt;
+    };
+    auto make = [](const Answers& a) {
+      auto s1 = shapeOfRef(a.doc, a.object("f1")), s2 = shapeOfRef(a.doc, a.object("f2"));
+      auto p1 = drafting::planeOf(s1, a.cplane), p2 = drafting::planeOf(s2, a.cplane);
+      if (!p1 || !p2) throw GeometryError("both faces must be flat");
+      Vec3 n1 = p1->normal(), n2 = p2->normal(), l = n1.cross(n2);
+      if (l.length() < 1e-9) throw GeometryError("the faces are parallel");
+      l = l.normalized();
+      // The point of the crease nearest the location.
+      Vec3 loc = a.point("loc");
+      double d1 = n1.dot(p1->origin), d2 = n2.dot(p2->origin), c = n1.dot(n2), k = 1 - c * c;
+      Vec3 on = n1 * ((d1 - d2 * c) / k) + n2 * ((d2 - d1 * c) / k);
+      Vec3 v = on + l * (loc - on).dot(l);
+      auto toward = [&](const TopoDS_Shape& s, const Vec3& n) {
+        Vec3 q = geom::boundingBox(s, true).center() - v;
+        Vec3 e = l.cross(n).normalized();
+        return q.dot(e) < 0 ? -e : e;
+      };
+      Vec3 e1 = toward(s1, n1), e2 = toward(s2, n2);
+      double reach = std::max((loc - v).length(), 1.0);
+      auto n = sketch(a, "Angle", {v, v + e1 * reach, v + e2 * reach, loc});
+      Vec3 x = (e1 + e2).length() > 1e-6 ? (e1 + e2).normalized() : e1;
+      Vec3 z = l.dot(a.view.screen.normal()) < 0 ? -l : l;
+      n.plane = {v, z.cross(x).dot(Vec3{0, 0, 1}) >= 0 ? x : -x, {}};
+      n.plane.yAxis = z.cross(n.plane.xAxis).normalized();
+      return n;
+    };
+    d.run = [make](CommandContext& c) {
+      keep(c, make(c.a()));
+      c.resultMessage = c.doc().get(c.created.back())->annotation->display;
+    };
+    d.preview = [make](CommandContext& c, CommandPreview& out) {
+      auto a = c.a();
+      if (a.has("loc")) show(a, out, make(a));
+    };
+    addCmd(r, d);
+  }
+
+  // ---- Centermark
+  {
+    CommandDef d;
+    d.name = "Centermark", d.aliases = {"CentreMark"}, d.group = "Drafting", d.help = "Mark the centre of circles and arcs";
+    auto pick = [] {
+      auto s = objs("Select circles and arcs", [](const Object& o) { return !o.annotation && (hasFaces(o) || roundOf(o.shape).has_value()); });
+      s.acceptEdges = true;
+      return s;
+    };
+    d.inputs = {pick()};
+    d.next = [pick](const Answers& a) -> Next {
+      if (!a.has("obj"))
+        return keyed(pick(), "obj", {styleOption(a), Opt::list("Type", {"Mark", "MarkAndLines"}, "MarkAndLines"), Opt::number("Size", "")});
+      return std::nullopt;
+    };
+    d.run = [](CommandContext& c) {
+      auto a = c.a();
+      for (auto id : a.objects("obj")) {
+        auto s = shapeOfRef(c.doc(), id);
+        auto k = roundOf(s);
+        if (!k) {
+          c.print("one of them is not round; pick its round edge");
+          continue;
+        }
+        auto n = sketch(a, "CentreMark", {k->centre, k->on});
+        if (auto p = drafting::planeOf(s, a.cplane)) p->origin = k->centre, n.plane = *p;
+        annotation::resolve(c.doc(), n);
+        annotation::override_(n, "CentreMark", a.opt("Type"));
+        if (!a.opt("Size").empty()) annotation::override_(n, "CentreMarkSize", a.opt("Size"));
+        keep(c, n);
+      }
+    };
+    addCmd(r, d);
+  }
+
+  // ---- Text
+  {
+    CommandDef d;
+    d.name = "Text", d.aliases = {"T"}, d.group = "Drafting", d.help = "Place text on the construction plane";
+    d.inputs = {pt("Start point"), text("Text")};
+    d.next = [](const Answers& a) -> Next {
+      std::vector<Opt> o = settingOptions(a);
+      o.insert(o.begin(), styleOption(a));
+      if (!a.has("at")) {
+        o.insert(o.begin(), wordsOption());
+        auto s = keyed(pt("Start point of the text"), "at", o);
+        s.window = true;
+        return s;
+      }
+      if (!a.has("text") && a.opt("Text").empty()) return wordsInput(a, o);
+      return std::nullopt;
+    };
+    auto make = [](const Answers& a) {
+      auto n = sketch(a, "Text", {a.point("at")});
+      n.text = wordsOf(a);
+      applySettings(a, n);
+      return n;
+    };
+    d.run = [make](CommandContext& c) { keep(c, make(c.a())); };
+    d.preview = [make](CommandContext& c, CommandPreview& out) {
+      auto a = c.a();
+      if (!a.has("at")) return;
+      auto n = make(a);
+      if (n.text.empty()) n.text = "Text";
+      show(a, out, n);
+    };
+    addCmd(r, d);
+  }
+
+  // ---- Leader
+  {
+    CommandDef d;
+    d.name = "Leader", d.aliases = {"Ld"}, d.group = "Drafting", d.help = "Arrow with a note";
+    d.inputs = {pts("Point on the leader (arrow first)", 2), text("Text")};
+    auto lineOption = [](const Answers& a) {
+      Annotation b;
+      b.style = a.opt("AnnotationStyle").empty() ? a.doc.state().annotationStyle : a.opt("AnnotationStyle");
+      annotation::resolve(a.doc, b);
+      auto o = Opt::list("Line", {"Straight", "Curved", "None"}, annotation::value(b, "LeaderLine"));
+      o.remember = false;
+      auto w = Opt::list("Arrow", annotation::arrowNames(), annotation::value(b, "LeaderArrow"));
+      w.remember = false;
+      return std::vector<Opt>{o, w};
+    };
+    d.next = [lineOption](const Answers& a) -> Next {
+      std::vector<Opt> o{styleOption(a)};
+      for (auto& x : lineOption(a)) o.push_back(x);
+      if (!a.has("pts")) return keyed(pts("Point on the leader (arrow first)", 2), "pts", o);
+      if (!a.has("text")) return wordsInput(a, o);
+      return std::nullopt;
+    };
+    auto make = [](const Answers& a) {
+      auto n = sketch(a, "Leader", a.points("pts"));
+      n.text = wordsOf(a);
+      annotation::resolve(a.doc, n);
+      if (!a.opt("Line").empty()) annotation::override_(n, "LeaderLine", a.opt("Line"));
+      if (!a.opt("Arrow").empty()) annotation::override_(n, "LeaderArrow", a.opt("Arrow"));
+      return n;
+    };
+    d.run = [make](CommandContext& c) { keep(c, make(c.a())); };
+    d.preview = [make](CommandContext& c, CommandPreview& out) {
+      auto a = c.a();
+      if (a.points("pts").size() > 1) show(a, out, make(a));
+    };
+    addCmd(r, d);
+  }
+
+  // ---- Dot
+  {
+    CommandDef d;
+    d.name = "Dot", d.aliases = {"TextDot"}, d.group = "Drafting", d.help = "A small label that always faces you and keeps its size on screen";
+    d.inputs = {text("Dot text"), pt("Location for the dot")};
+    d.next = [](const Answers& a) -> Next {
+      if (!a.has("text")) return keyed(text("Dot text"), "text", {Opt::number("TextHeight", "14").as("Height on screen")});
+      if (!a.has("at")) return keyed(pt("Location for the dot"), "at");
+      return std::nullopt;
+    };
+    d.run = [](CommandContext& c) {
+      auto a = c.a();
+      auto n = sketch(a, "Dot", {a.point("at")});
+      n.text = unescape(a.text("text"));
+      annotation::resolve(c.doc(), n);
+      n.overrides["TextHeight"] = num9(std::clamp(a.num("TextHeight", 14), 4.0, 200.0));
+      keep(c, n);
+    };
+    addCmd(r, d);
+  }
+
+  // ---- ConvertDots
+  {
+    CommandDef d;
+    d.name = "ConvertDots", d.group = "Drafting", d.help = "Turn dots into text or points";
+    auto dots = objs("Select dots", [](const Object& o) { return o.annotation && o.annotation->kind == "Dot"; });
+    d.inputs = {dots};
+    d.next = [dots](const Answers& a) -> Next {
+      if (!a.has("obj")) return keyed(dots, "obj", {Opt::list("Output", {"Text", "Points"}, "Text"), Opt::toggle("DeleteInput", true)});
+      return std::nullopt;
+    };
+    d.run = [](CommandContext& c) {
+      auto a = c.a();
+      for (auto id : a.objects("obj")) {
+        Object o = *c.doc().get(id);
+        if (a.opt("Output") == "Points") {
+          o.shape = geom::point(o.annotation->points[0]).shape;
+          o.annotation.reset();
+        } else {
+          o.annotation->kind = "Text";
+          o.annotation->overrides.erase("TextHeight");
+          annotation::resolve(c.doc(), *o.annotation);
+          o.shape = drafting::build(*o.annotation);
+        }
+        if (a.on("DeleteInput")) c.doc().replace(id, o), c.created.push_back(id);
+        else o.id = kNoObject, c.created.push_back(c.doc().add(o));
+      }
+    };
+    addCmd(r, d);
+  }
+
+  // ---- SetText
+  {
+    CommandDef d;
+    d.name = "SetText", d.aliases = {"EditText", "TextEdit"}, d.group = "Drafting";
+    d.help = "Change the words of text, a dimension or a leader (<> is the measurement)";
+    d.inputs = {obj1("Select the text, dimension or leader", isNote), text("New text")};
+    d.next = [](const Answers& a) -> Next {
+      if (!a.has("obj")) return keyed(obj1("Select the text, dimension or leader", isNote), "obj");
+      if (!a.has("text")) return wordsInput(a, {}, escape(a.doc.get(a.object("obj"))->annotation->text));
+      return std::nullopt;
+    };
+    d.run = [](CommandContext& c) {
+      auto a = c.a();
+      auto words = wordsOf(a);
+      changeNotes(c, a.objects("obj"), [&](Annotation& n) { n.text = words; });
+    };
+    d.preview = [](CommandContext& c, CommandPreview& out) {
+      auto a = c.a();
+      if (!a.has("obj") || a.opt("Text").empty()) return;
+      auto n = *c.doc().get(a.object("obj"))->annotation;
+      n.text = wordsOf(a);
+      show(a, out, n);
+    };
+    addCmd(r, d);
+  }
+
+  // ---- FindText
+  {
+    CommandDef d;
+    d.name = "FindText", d.group = "Drafting", d.help = "Select text, dimensions, leaders and dots with given words, and replace the words if you like";
+    d.inputs = {text("Text to find")};
+    d.next = [](const Answers& a) -> Next {
+      if (!a.has("text"))
+        return keyed(text("Text to find"), "text", {Opt::toggle("MatchCase", false), Opt::toggle("WholeText", false), Opt::toggle("Replace", false)});
+      if (a.on("Replace") && !a.has("with")) {
+        auto s = keyed(text("Replace with"), "with");
+        s.minCount = 0;
+        return s;
+      }
+      return std::nullopt;
+    };
+    d.run = [](CommandContext& c) {
+      auto a = c.a();
+      auto low = [&](std::string s) {
+        if (!a.on("MatchCase")) std::transform(s.begin(), s.end(), s.begin(), [](unsigned char x) { return char(std::tolower(x)); });
+        return s;
+      };
+      const std::string what = low(a.text("text"));
+      if (what.empty()) throw GeometryError("type the words to look for");
+      std::vector<ObjectId> hits;
+      for (auto id : c.doc().objectIds()) {
+        auto o = c.doc().get(id);
+        if (!o->annotation || !c.doc().isSelectable(*o)) continue;
+        auto t = low(o->annotation->display.empty() ? o->annotation->text : o->annotation->display);
+        if (a.on("WholeText") ? t == what : t.find(what) != std::string::npos) hits.push_back(id);
+      }
+      c.doc().selectOnly(hits);
+      if (a.on("Replace"))
+        changeNotes(c, hits, [&](Annotation& n) {
+          std::string t = low(n.text), with = unescape(a.text("with"));
+          for (std::size_t p = 0; (p = t.find(what, p)) != std::string::npos; p += with.size()) n.text.replace(p, what.size(), with), t.replace(p, what.size(), with);
+        });
+      else c.resultMessage = std::to_string(hits.size()) + " found";
+    };
+    addCmd(r, d);
+  }
+
+  // ---- DimRecenterText
+  {
+    CommandDef d;
+    d.name = "DimRecenterText", d.aliases = {"DimRecentreText"}, d.group = "Drafting", d.help = "Put dimension text back in its usual place";
+    d.inputs = {notesInput("Select dimensions", true)};
+    d.run = [](CommandContext& c) { changeNotes(c, c.objects(0), [](Annotation& n) { n.textAt.reset(); }); };
+    addCmd(r, d);
+  }
+  {
+    CommandDef d;
+    d.name = "DimMoveText", d.group = "Drafting", d.help = "Move the text of a dimension or leader";
+    d.inputs = {obj1("Select a dimension or leader", [](const Object& o) { return o.annotation && o.annotation->kind != "Text" && o.annotation->kind != "Dot"; }), pt("New place for the text")};
+    d.next = [in = d.inputs](const Answers& a) -> Next {
+      if (!a.has("obj")) return keyed(in[0], "obj");
+      if (!a.has("at")) return keyed(in[1], "at");
+      return std::nullopt;
+    };
+    d.run = [](CommandContext& c) {
+      auto a = c.a();
+      changeNotes(c, a.objects("obj"), [&](Annotation& n) { n.textAt = a.point("at"); });
+    };
+    d.preview = [](CommandContext& c, CommandPreview& out) {
+      auto a = c.a();
+      if (!a.has("at")) return;
+      auto n = *c.doc().get(a.object("obj"))->annotation;
+      n.textAt = a.point("at");
+      show(a, out, n);
+    };
+    addCmd(r, d);
+  }
+
+  // ---- SetDimensionLayer
+  {
+    CommandDef d;
+    d.name = "SetDimensionLayer", d.group = "Drafting", d.help = "Put new dimensions on one layer, whichever is current";
+    d.inputs = {text("Layer for new dimensions (Current: the current layer)", "Current")};
+    d.run = [](CommandContext& c) {
+      std::string n = c.text(0);
+      if (lower(n) == "current") {
+        c.doc().removeNote("akriti.dimensionLayer");
+        c.resultMessage = "New dimensions go on the current layer";
+        return;
+      }
+      auto* l = c.doc().layerByName(n);
+      LayerId id = l ? l->id : c.doc().addLayer(n);
+      c.doc().setNote("akriti.dimensionLayer", c.doc().layerPath(id));
+      c.resultMessage = "New dimensions go on " + c.doc().layerPath(id);
+    };
+    addCmd(r, d);
+  }
+
+  // ---- ScaleTextHeight
+  {
+    CommandDef d;
+    d.name = "ScaleTextHeight", d.group = "Drafting", d.help = "Make text larger or smaller by a factor, where it stands";
+    d.inputs = {notesInput("Select text, dimensions, leaders and dots"), num("Scale factor", "1")};
+    d.run = [](CommandContext& c) {
+      double f = c.number(1);
+      if (f <= 0) throw GeometryError("the factor must be more than 0");
+      changeNotes(c, c.objects(0), [&](Annotation& n) { annotation::override_(n, "TextHeight", num9(annotation::number(n, "TextHeight") * f)); });
+    };
+    addCmd(r, d);
+  }
+
+  // ---- TextObject
+  {
+    CommandDef d;
+    d.name = "TextObject", d.group = "Drafting", d.help = "Letters as curves, surfaces or solids";
+    d.inputs = {pt("Insertion point"), text("Text")};
+    d.next = [](const Answers& a) -> Next {
+      std::vector<Opt> o{Opt::text("Font", "Arial"), Opt::toggle("Bold", false), Opt::toggle("Italic", false), Opt::number("TextHeight", "10").as("Height"),
+                         Opt::list("Output", {"Curves", "Surfaces", "Solids"}, "Solids"), Opt::number("Thickness", "2"),
+                         Opt::list("Horizontal", {"Left", "Center", "Right"}, "Left").as("Text sits"),
+                         Opt::list("Vertical", {"Top", "Middle", "Bottom"}, "Bottom").as("Point is at its"), Opt::toggle("Group", true).as("Group the letters")};
+      if (!a.has("at")) {
+        o.insert(o.begin(), wordsOption());
+        auto s = keyed(pt("Insertion point"), "at", o);
+        s.window = true;
+        return s;
+      }
+      if (!a.has("text") && a.opt("Text").empty()) return wordsInput(a, o);
+      return std::nullopt;
+    };
+    auto make = [](const Answers& a) {
+      Annotation n;
+      n.kind = "Text", n.points = {a.point("at")}, n.plane = a.cplane, n.text = wordsOf(a);
+      n.plane.origin = n.points[0];
+      n.overrides = {{"Font", a.opt("Font")}, {"Bold", a.opt("Bold")}, {"Italic", a.opt("Italic")}, {"HorizontalAlign", a.opt("Horizontal")}, {"VerticalAlign", a.opt("Vertical")}};
+      annotation::override_(n, "TextHeight", a.opt("TextHeight"));
+      return n;
+    };
+    d.run = [make](CommandContext& c) {
+      auto a = c.a();
+      auto n = make(a);
+      drafting::build(n);
+      const std::string out = a.opt("Output");
+      const double thick = a.num("Thickness", 2);
+      if (out == "Solids" && thick <= 0) throw GeometryError("the thickness must be more than 0");
+      auto shape = annotation::outlines(n, out != "Curves");
+      std::vector<ObjectId> made;
+      for (auto t = out == "Curves" ? TopAbs_WIRE : TopAbs_FACE; auto& s : [&] {
+             std::vector<TopoDS_Shape> v;
+             for (TopExp_Explorer e(shape, t); e.More(); e.Next()) v.push_back(e.Current());
+             return v;
+           }()) {
+        NamedShape ns{s, {}};
+        if (out == "Solids") ns = geom::extrude(ns, n.plane.normal() * thick, true);
+        made.push_back(c.addResult(ns, "text"));
+      }
+      if (made.empty()) throw GeometryError(out == "Curves" ? "there is nothing to draw" : "this font has single lines only; use Output=Curves or another font");
+      if (a.on("Group") && made.size() > 1) {
+        std::set<std::string> used;
+        for (auto& [id, x] : c.doc().state().objects) used.insert(x->groups.begin(), x->groups.end());
+        std::string g;
+        for (int i = 1; g.empty() || used.count(g); ++i) g = "Text" + std::to_string(i);
+        for (auto id : made) {
+          Object o = *c.doc().get(id);
+          o.groups.push_back(g);
+          c.doc().replace(id, o);
+        }
+      }
+    };
+    d.preview = [make](CommandContext& c, CommandPreview& out) {
+      auto a = c.a();
+      if (!a.has("at")) return;
+      auto n = make(a);
+      if (n.text.empty()) n.text = "Text";
+      out.notes.push_back(n);
+    };
+    addCmd(r, d);
+  }
+
+  // ---- Arrowhead
+  {
+    CommandDef d;
+    d.name = "Arrowhead", d.aliases = {"Arrowheads"}, d.group = "Drafting", d.help = "Arrowheads at the ends of curves";
+    auto pick = objs("Select open curves", [](const Object& o) { return curveOnly(o) && !hatching::isHatch(o) && !drafting::isClosed(o.shape); });
+    d.inputs = {pick};
+    d.next = [pick](const Answers& a) -> Next {
+      if (!a.has("obj"))
+        return keyed(pick, "obj", {Opt::list("Position", {"End", "Start", "Both", "None"}, "End"),
+                                   Opt::list("Type", {"Triangle", "ShortTriangle", "LongTriangle", "Dot", "Rectangle"}, "Triangle"), Opt::number("Size", "3")});
+      return std::nullopt;
+    };
+    d.run = [](CommandContext& c) {
+      auto a = c.a();
+      double size = a.num("Size", 3);
+      if (size <= 0) throw GeometryError("the size must be more than 0");
+      for (auto id : a.objects("obj")) {
+        Object o = *c.doc().get(id);
+        DraftingComponent dc = o.drafting.value_or(DraftingComponent{});
+        auto p = a.opt("Position"), t = a.opt("Type");
+        dc.arrows = p == "None" ? std::optional<CurveArrows>() : CurveArrows{p == "End" ? "" : t, p == "Start" ? "" : t, size};
+        o.drafting = dc;
+        c.doc().replace(id, o);
+        c.created.push_back(id);
+      }
+    };
+    addCmd(r, d);
+  }
+
+  // ---- MatchAnnotation
+  {
+    CommandDef d;
+    d.name = "MatchAnnotation", d.group = "Drafting", d.help = "Give text and dimensions the style and settings of another";
+    d.inputs = {notesInput("Select text, dimensions and leaders to change"), obj1("Select the one to match", isNote)};
+    d.run = [](CommandContext& c) {
+      auto src = c.doc().get(c.object(1));
+      changeNotes(c, c.objects(0), [&](Annotation& n) {
+        n.style = src->annotation->style;
+        n.overrides = src->annotation->overrides;
+      });
+    };
+    addCmd(r, d);
+  }
+
+  // ---- settings of one or many
+  {
+    CommandDef d;
+    d.name = "AnnotationOverride", d.aliases = {"DimOverride"}, d.group = "Drafting", d.help = "Change one setting of chosen text and dimensions, over their style";
+    d.inputs = {notesInput("Select text, dimensions and leaders"), text("Setting (such as TextHeight)"), text("Value (Style: back to the style's)")};
+    d.run = [](CommandContext& c) {
+      auto* f = annotation::styleField(c.text(1));
+      if (!f) throw GeometryError("there is no setting called " + c.text(1));
+      auto v = c.text(2);
+      changeNotes(c, c.objects(0), [&](Annotation& n) {
+        if (lower(v) == "style") n.overrides.erase(f->key);
+        else annotation::override_(n, f->key, v);
+      });
+    };
+    addCmd(r, d);
+  }
+  {
+    CommandDef d;
+    d.name = "DimRemoveOverrides", d.aliases = {"RemoveAnnotationOverrides"}, d.group = "Drafting", d.help = "Take text and dimensions back to their style";
+    d.inputs = {notesInput("Select text, dimensions and leaders")};
+    d.run = [](CommandContext& c) { changeNotes(c, c.objects(0), [](Annotation& n) { n.overrides.clear(); }); };
+    addCmd(r, d);
+  }
+
+  // ---- styles
+  auto styleNames = [](const Document& doc) {
+    std::vector<std::string> n;
+    for (auto& s : annotation::styles(doc)) n.push_back(s.name);
+    return n;
+  };
+  auto styleChoice = [styleNames](const Answers& a, const std::string& prompt, const std::string& def) {
+    auto s = choice(prompt, styleNames(a.doc), def);
+    return s;
+  };
+  {
+    CommandDef d;
+    d.name = "SetCurrentAnnotationStyle", d.aliases = {"SetCurrentDimStyle"}, d.group = "Drafting", d.help = "Choose the style new text and dimensions get";
+    d.inputs = {choice("Annotation style", {"Default"}, "Default")};
+    d.next = [styleChoice](const Answers& a) -> Next {
+      if (!a.has("name")) return keyed(styleChoice(a, "Annotation style", a.doc.state().annotationStyle), "name");
+      return std::nullopt;
+    };
+    d.run = [](CommandContext& c) { annotation::setCurrent(c.doc(), c.a().text("name")); };
+    addCmd(r, d);
+  }
+  {
+    CommandDef d;
+    d.name = "NewAnnotationStyle", d.group = "Drafting", d.help = "Add a ready-made style: millimetres, metres or feet and inches at a drawing scale";
+    std::vector<std::string> n;
+    for (auto& s : annotation::starters()) n.push_back(s.name);
+    auto pick = choice("Start from", n, n[0]);
+    d.inputs = {pick, text("Name", "Same")};
+    d.run = [](CommandContext& c) {
+      for (auto& s : annotation::starters()) {
+        if (s.name != c.text(0)) continue;
+        auto k = s;
+        k.name = annotation::freeName(c.doc(), c.text(1) == "Same" || c.text(1).empty() ? s.name : c.text(1));
+        annotation::put(c.doc(), k);
+        annotation::setCurrent(c.doc(), k.name);
+        c.resultMessage = k.name + " is the current annotation style";
+      }
+    };
+    addCmd(r, d);
+  }
+  {
+    CommandDef d;
+    d.name = "DupAnnotationStyle", d.aliases = {"DupDimStyle"}, d.group = "Drafting", d.help = "Copy an annotation style under a new name";
+    d.inputs = {choice("Style to copy", {"Default"}, "Default"), text("Name of the copy")};
+    d.next = [styleChoice](const Answers& a) -> Next {
+      if (!a.has("name")) return keyed(styleChoice(a, "Style to copy", a.doc.state().annotationStyle), "name");
+      if (!a.has("to")) return keyed(text("Name of the copy", annotation::freeName(a.doc, a.text("name") + " copy")), "to");
+      return std::nullopt;
+    };
+    d.run = [](CommandContext& c) {
+      auto a = c.a();
+      AnnotationStyle s{annotation::freeName(c.doc(), a.text("to")), annotation::settings(c.doc(), a.text("name"))};
+      annotation::put(c.doc(), s);
+    };
+    addCmd(r, d);
+  }
+  {
+    CommandDef d;
+    d.name = "DeleteAnnotationStyle", d.group = "Drafting", d.help = "Delete an annotation style; what used it gets the Default style";
+    d.inputs = {choice("Style to delete", {"Default"}, "")};
+    d.next = [styleNames](const Answers& a) -> Next {
+      if (a.has("name")) return std::nullopt;
+      auto n = styleNames(a.doc);
+      std::erase(n, "Default");
+      if (n.empty()) throw GeometryError("there is only the Default style, and it stays");
+      return keyed(choice("Style to delete", n, ""), "name");
+    };
+    d.run = [](CommandContext& c) { annotation::remove(c.doc(), c.a().text("name")); };
+    addCmd(r, d);
+  }
+  {
+    CommandDef d;
+    d.name = "SetAnnotationStyle", d.group = "Drafting", d.help = "Change one setting of an annotation style; everything drawn with it follows";
+    d.inputs = {text("Style", "Current"), text("Setting (such as TextHeight)"), text("Value")};
+    d.run = [](CommandContext& c) {
+      std::string n = c.text(0) == "Current" ? c.doc().state().annotationStyle : c.text(0);
+      auto* f = annotation::styleField(c.text(1));
+      if (!f) throw GeometryError("there is no setting called " + c.text(1));
+      auto* have = annotation::find(c.doc(), n);
+      AnnotationStyle s = have ? *have : AnnotationStyle{n, {}};
+      s.set[f->key] = annotation::checked(*f, c.text(2));
+      annotation::put(c.doc(), s);
+    };
+    addCmd(r, d);
+  }
+
+  // ---- RevCloud
+  {
+    CommandDef d;
+    d.name = "RevCloud", d.aliases = {"RevisionCloud"}, d.group = "Drafting", d.help = "A cloud of arcs round a change, along points you click or a curve";
+    d.inputs = {pts("Next point of the cloud", 3)};
+    d.next = [](const Answers& a) -> Next {
+      std::vector<Opt> o{Opt::number("Angle", "110").as("Angle of the arcs"), Opt::number("ArcLength", "10").as("Width of the arcs"),
+                         Opt::toggle("Flip", false), Opt::toggle("Close", true)};
+      if (a.on("Curve")) {
+        if (a.has("crv")) return a.has("ok") ? Next() : Next(keyed(xf::accept(o), "ok"));
+        return keyed(obj1("Select the curve to turn into a cloud", curveOnly), "crv", o);
+      }
+      if (!a.has("pts")) {
+        o.push_back(Opt::action("Curve"));
+        return keyed(pts("Next point of the cloud", 2), "pts", o);
+      }
+      return std::nullopt;
+    };
+    auto make = [](const Answers& a) {
+      double deg = a.num("Angle", 110), len = a.num("ArcLength", 10);
+      if (deg < 10 || deg > 270) throw GeometryError("the angle of the arcs must be from 10 to 270 degrees");
+      if (len <= 0) throw GeometryError("the arcs need a width");
+      std::vector<Vec3> path;
+      bool closed = a.on("Close");
+      if (a.has("crv")) {
+        auto s = shapeOfRef(a.doc, a.object("crv"));
+        closed = drafting::isClosed(s);
+        double total = geom::length(s);
+        int n = std::max(closed ? 3 : 1, int(std::lround(total / len)));
+        path = along(s, n);
+        if (closed && path.size() > 1) path.pop_back();
+      } else {
+        auto p = a.points("pts");
+        if (p.size() < 2) throw GeometryError("missing points");
+        for (std::size_t i = 0; i < p.size() - (closed && p.size() > 2 ? 0 : 1); ++i) {
+          Vec3 q0 = p[i], q1 = p[(i + 1) % p.size()];
+          int n = std::max(1, int(std::lround((q1 - q0).length() / len)));
+          if (n > 5000) throw GeometryError("the arcs are too small for this outline");
+          for (int k = 0; k < n; ++k) path.push_back(q0 + (q1 - q0) * (double(k) / n));
+        }
+        if (!(closed && p.size() > 2)) path.push_back(p.back()), closed = false;
+      }
+      const Vec3 n = a.cplane.normal();
+      // Bulge outwards whichever way round it was drawn.
+      double area = 0;
+      for (std::size_t i = 0; i < path.size(); ++i) area += path[i].cross(path[(i + 1) % path.size()]).dot(n);
+      double side = (area >= 0 ? -1.0 : 1.0) * (a.on("Flip") ? -1 : 1);
+      const double t = std::tan(deg * kPi / 720);
+      TopTools_ListOfShape edges;
+      for (std::size_t i = 0; i + (closed ? 0 : 1) < path.size(); ++i) {
+        Vec3 q0 = path[i], q1 = path[(i + 1) % path.size()], m = (q0 + q1) * 0.5, up = n.cross(q1 - q0) * (side * 0.5 * t);
+        if ((q1 - q0).length() < 1e-7) continue;
+        GC_MakeArcOfCircle arc(occ::P(q0), occ::P(m + up), occ::P(q1));
+        if (arc.IsDone()) edges.Append(BRepBuilderAPI_MakeEdge(arc.Value()).Edge());
+      }
+      BRepBuilderAPI_MakeWire w;
+      w.Add(edges);
+      if (!w.IsDone()) throw GeometryError("could not make the cloud");
+      return TopoDS_Shape(w.Wire());
+    };
+    d.run = [make](CommandContext& c) { c.addResult({make(c.a()), {}}, "cloud"); };
+    d.preview = [make](CommandContext& c, CommandPreview& out) { out.shapes.push_back(make(c.a())); };
+    addCmd(r, d);
+  }
+
+  // ---- Table
+  {
+    CommandDef d;
+    d.name = "Table", d.group = "Drafting", d.help = "A table of words and figures; the first row is its heading";
+    d.inputs = {pt("Top left corner"), text("Cells: Tab or | between them, a new line for each row")};
+    d.next = [](const Answers& a) -> Next {
+      std::vector<Opt> o{styleOption(a)};
+      if (!a.has("at")) {
+        o.insert(o.begin(), wordsOption().as("Cells (| between them)"));
+        auto s = keyed(pt("Top left corner"), "at", o);
+        s.window = true;
+        return s;
+      }
+      if (!a.has("text") && a.opt("Text").empty()) return wordsInput(a, o);
+      return std::nullopt;
+    };
+    auto make = [](const Answers& a) {
+      auto n = sketch(a, "Table", {a.point("at")});
+      n.text = wordsOf(a);
+      std::string t;
+      for (std::size_t i = 0; i < n.text.size(); ++i) {
+        if (n.text[i] != '|') { t += n.text[i]; continue; }
+        while (!t.empty() && t.back() == ' ') t.pop_back();
+        t += '\t';
+        while (i + 1 < n.text.size() && n.text[i + 1] == ' ') ++i;
+      }
+      n.text = t;
+      return n;
+    };
+    d.run = [make](CommandContext& c) { keep(c, make(c.a())); };
+    d.preview = [make](CommandContext& c, CommandPreview& out) {
+      auto a = c.a();
+      if (!a.has("at")) return;
+      auto n = make(a);
+      if (n.text.empty()) n.text = "Item\tSize\nA\t100";
+      show(a, out, n);
+    };
+    addCmd(r, d);
+  }
+
+  // ---- selecting
+  auto addSel = [&](const char* name, const char* help, std::function<bool(const Object&)> pred) {
+    CommandDef d;
+    d.name = name, d.help = help, d.group = "Select", d.modifiesDocument = false;
+    d.run = [pred](CommandContext& c) {
+      std::vector<ObjectId> hits;
+      for (auto id : c.doc().objectIds())
+        if (auto o = c.doc().get(id); c.doc().isSelectable(*o) && pred(*o)) hits.push_back(id);
+      int n = 0;
+      for (auto id : hits)
+        if (!c.doc().selection().count(id)) c.doc().select(id), ++n;
+      c.resultMessage = std::to_string(n) + " objects added to the selection";
+    };
+    addCmd(r, d);
+  };
+  auto kind = [](const char* k) { return [k](const Object& o) { return o.annotation && o.annotation->kind == k; }; };
+  addSel("SelDimOrdinate", "Select all ordinate dimensions", kind("Ordinate"));
+  addSel("SelDimCentermark", "Select all centre marks", kind("CentreMark"));
+  addSel("SelDot", "Select all dots", kind("Dot"));
+  addSel("SelTable", "Select all tables", kind("Table"));
+  addSel("SelDimOverride", "Select text and dimensions with settings of their own", [](const Object& o) { return o.annotation && !o.annotation->overrides.empty(); });
+  addSel("SelDimTextOverride", "Select dimensions whose figure was replaced by words",
+         [](const Object& o) { return isDim(o) && o.annotation->kind != "CentreMark" && o.annotation->text.find("<>") == std::string::npos; });
+  {
+    CommandDef d;
+    d.name = "SelAnnotationStyle", d.aliases = {"SelDimStyle"}, d.group = "Select", d.modifiesDocument = false;
+    d.help = "Select everything drawn with an annotation style";
+    d.inputs = {choice("Annotation style", {"Default"}, "Default")};
+    d.next = [styleChoice](const Answers& a) -> Next {
+      if (!a.has("name")) return keyed(styleChoice(a, "Annotation style", a.doc.state().annotationStyle), "name");
+      return std::nullopt;
+    };
+    d.run = [](CommandContext& c) {
+      auto n = c.a().text("name");
+      int k = 0;
+      for (auto id : c.doc().objectIds())
+        if (auto o = c.doc().get(id); o->annotation && o->annotation->style == n && c.doc().isSelectable(*o) && !c.doc().selection().count(id)) c.doc().select(id), ++k;
+      c.resultMessage = std::to_string(k) + " objects added to the selection";
+    };
+    addCmd(r, d);
+  }
+}
+
+}  // namespace ak

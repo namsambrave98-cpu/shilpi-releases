@@ -226,9 +226,12 @@ void warpObjects(CommandContext& c, const std::vector<ObjectId>& ids, const srf:
     if (o.annotation) {
       Annotation a = *o.annotation;
       for (auto& p : a.points) p = w(p);
+      if (a.textAt) a.textAt = w(*a.textAt);
       a.plane.origin = w(a.plane.origin);
       o.shape = drafting::build(a);
       o.annotation = a;
+    } else if (hatching::isHatch(o)) {
+      hatching::map(c.doc(), o, [&](const TopoDS_Shape& s) { return srf::deform(s, w); }, w);
     } else if (o.kind() == GeomKind::Point) {
       o.shape = geom::point(w(geom::boundingBox(o.shape).center())).shape;
     } else {
@@ -1302,11 +1305,14 @@ void registerTransformCommands(CommandRegistry& r) {
         if (o->annotation) {
           Annotation an = *o->annotation;
           for (auto& p : an.points) p = flat(p);
+          if (an.textAt) an.textAt = flat(*an.textAt);
           Plane cp = c.cplane();
           cp.origin = flat(an.plane.origin);
           an.plane = cp;
           n.shape = drafting::build(an);
           n.annotation = an;
+        } else if (hatching::isHatch(*o)) {
+          hatching::map(c.doc(), n, [&](const TopoDS_Shape& s) { return xf::apply(s, flat); }, [&](const Vec3& p) { return flat(p); });
         } else if (o->kind() == GeomKind::Solid || o->kind() == GeomKind::PolySurface) {
           n.shape = geom::flattenToPlane(o->shape, c.cplane()).shape;  // a solid leaves its edges
           n.names = {};

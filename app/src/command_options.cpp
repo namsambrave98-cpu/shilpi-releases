@@ -167,7 +167,7 @@ bool App::optionRow() {
     ImGui::SameLine();
   }
   if (!choose.empty()) {
-    runCommandLine(choose);
+    runCommandLine(choose.find(' ') == std::string::npos ? choose : "\"" + choose + "\"");
     return true;
   }
   if (press.empty() && set.first.empty()) return false;

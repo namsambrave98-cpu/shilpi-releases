@@ -245,6 +245,7 @@ void registerNurbsCommands(CommandRegistry& reg);      // nurbs_commands.cpp
 void registerTransformCommands(CommandRegistry& reg);  // transform_commands.cpp
 void registerArrayCommands(CommandRegistry& reg);      // array_commands.cpp
 void registerAnnotationCommands(CommandRegistry& reg); // annotation_commands.cpp
+std::vector<Object> explodedAnnotation(const Document& doc, const Object& o);  // its lines, arrowheads and text apart
 void registerHatchCommands(CommandRegistry& reg);      // hatch_commands.cpp
 void registerMake2DCommands(CommandRegistry& reg);     // make2d_commands.cpp
 void registerLayerCommands(CommandRegistry& reg);      // layer_commands.cpp

@@ -130,14 +130,14 @@ TopoDS_Shape apply(const TopoDS_Shape& s, const Map& f) {
 }
 
 BBox boxOf(const Document& doc, ObjectId id) {
-  static std::unordered_map<const void*, std::pair<std::uint64_t, BBox>> cache;
+  static std::unordered_map<const void*, std::pair<std::weak_ptr<const Object>, BBox>> cache;
   auto o = doc.get(id);
   if (!o) return {};
   auto it = cache.find(o.get());
-  if (it != cache.end() && it->second.first == o->revision) return it->second.second;
+  if (it != cache.end() && it->second.first.lock() == o) return it->second.second;
   if (cache.size() > 20000) cache.clear();
   BBox b = geom::boundingBox(o->shape, true);
-  cache[o.get()] = {o->revision, b};
+  cache[o.get()] = {o, b};
   return b;
 }
 BBox boxOf(const Document& doc, const std::vector<ObjectId>& ids) {
@@ -168,9 +168,9 @@ Map rigidOf(const Map& f, const Vec3& centre) { return Map::move(f(centre) - cen
 ObjectId place(CommandContext& c, ObjectId id, const Map& f, const char* copyTag) {
   auto src = c.doc().get(id);
   if (!src) throw GeometryError("object " + std::to_string(id) + " is gone");
-  NamedShape res{src->annotation ? src->shape : apply(src->shape, f), src->names};
+  NamedShape res{src->annotation || hatching::isHatch(*src) ? src->shape : apply(src->shape, f), src->names};
   // A non-uniform map rebuilds faces in the same order, so their names carry over.
-  return applyTransform(c, id, res, [f](const Vec3& p) { return f(p); }, copyTag);
+  return applyTransform(c, id, res, [f](const Vec3& p) { return f(p); }, copyTag, [f](const TopoDS_Shape& s) { return apply(s, f); });
 }
 
 void Regroup::operator()(ObjectId copy) {

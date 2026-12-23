@@ -19,6 +19,8 @@ class Font {
   virtual const std::vector<std::vector<P2>>& strokes(char32_t c, int detail) const = 0;
   // Outline fonts: filled four-sided pieces.
   virtual const std::vector<std::array<P2, 4>>& fill(char32_t c, int detail) const = 0;
+  // Outline fonts: the closed outlines the fills are made from.
+  virtual std::vector<std::vector<P2>> outline(char32_t, int) const { return {}; }
 };
 
 // "Arial", "arial.ttf", "romans.shx" ... falls back to something readable, never null.

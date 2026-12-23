@@ -17,6 +17,12 @@ add_library(akriti_core
   src/naming.cpp
   src/geometry.cpp
   src/drafting.cpp
+  src/annotation_style.cpp
+  src/annotation_build.cpp
+  src/annotation_commands.cpp
+  src/hatching.cpp
+  src/hatch_commands.cpp
+  src/note_json.cpp
   src/sheets.cpp
   src/bim.cpp
   src/surfaces.cpp

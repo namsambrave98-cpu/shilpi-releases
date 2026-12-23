@@ -106,27 +106,81 @@ struct DetailView {
 };
 
 // Draft persona data: how the object prints on a sheet.
+// What a hatch fills and how. The object's shape is made from this by hatching::build.
+struct HatchFill {
+  TopoDS_Shape region;                // flat faces, with holes
+  Plane plane;                        // the pattern starts at its origin and turns with its x axis
+  double scale = 1;                   // model mm for one mm of pattern
+  double angle = 0;                   // degrees
+  std::optional<Color> background;
+  bool operator==(const HatchFill& o) const {
+    return region.IsEqual(o.region) && plane == o.plane && scale == o.scale && angle == o.angle && background == o.background;
+  }
+};
+
+// An arrowhead at the ends of a curve.
+struct CurveArrows {
+  std::string start, end;             // names as in annotation::arrowNames; empty = none
+  double size = 3;                    // model mm
+  bool operator==(const CurveArrows&) const = default;
+};
+
 struct DraftingComponent {
   std::string linetype = "ByLayer";   // Continuous, Dashed, Hidden, Center ...
   double lineweight = -1.0;           // mm; negative means by layer
   std::string hatch;                  // hatch pattern name for closed regions; empty = none
+  std::optional<HatchFill> fill;      // for hatches
+  std::optional<CurveArrows> arrows;  // for curves
   bool operator==(const DraftingComponent&) const = default;
+};
+
+// How dimensions, text and leaders look: only the settings that differ from the standard
+// ones are kept, by the keys listed in annotation.hpp.
+struct AnnotationStyle {
+  std::string name = "Default";
+  std::map<std::string, std::string> set;
+  bool operator==(const AnnotationStyle&) const = default;
+};
+
+// One line of text as it is drawn. align: which part of the line sits at `at`.
+struct TextRun {
+  std::string text;
+  Vec3 at, dir{1, 0, 0};              // on the baseline; reading direction
+  double height = 3.5;                // of a capital letter, model mm
+  int align = 0;                      // -1 starts at `at`, 0 centred on it, 1 ends at it
+  bool operator==(const TextRun&) const = default;
+};
+struct AnnotationFill {
+  std::vector<Vec3> loop;             // a closed, simple outline
+  bool mask = false;                  // drawn behind the text: `color`, or the view's own background
+  std::optional<Color> color;         // empty: the object's colour
+  bool operator==(const AnnotationFill&) const = default;
 };
 
 // Text, dimensions and leaders. The defining points are kept so the object can be
 // rebuilt (and its measurement updated) after it is moved, rotated or scaled; the
-// object's shape holds the lines and arrowheads, built by drafting::build.
+// object's shape holds its lines, built by drafting::build.
 struct Annotation {
-  std::string kind = "Text";          // Text, Linear, Aligned, Radius, Diameter, Angle, Leader
+  std::string kind = "Text";          // see drafting.hpp
   std::vector<Vec3> points;           // defining points (see drafting.hpp per kind)
   Plane plane;                        // the drawing plane
-  std::string text = "<>";            // "<>" stands for the measured value
-  double height = 3.5;                // text height, mm on the sheet / model
+  std::string text = "<>";            // "<>" stands for the measured value; %<...>% are fields
+  std::string style = "Default";
+  std::map<std::string, std::string> overrides;  // settings of this one, over its style's
+  std::optional<Vec3> textAt;         // where the text was moved to by hand
+  std::vector<ObjectId> refs;         // the objects an area, length or volume is measured from
   double measureScale = 1;            // times the measured length: a dimension on a page over a 1:10 detail says 10x
+  // Kept up to date by annotation::refresh:
+  std::map<std::string, std::string> styled;     // the style's settings, so it can be rebuilt anywhere
+  std::map<std::string, std::string> fields;     // what each field of the text says now
+  double value = 0;                   // measured from refs
   // Filled in by drafting::build:
+  double height = 3.5;                // text height in effect, model mm
   std::string display;                // the text as shown
-  Vec3 textPoint;                     // centre of the text baseline
+  Vec3 textPoint;                     // centre of the first line's baseline
   Vec3 textDir{1, 0, 0};              // reading direction
+  std::vector<TextRun> runs;
+  std::vector<AnnotationFill> fills;  // arrowheads, dots, masks
   bool operator==(const Annotation&) const = default;
 };
 
@@ -206,6 +260,8 @@ class Document {
     double linetypeScale = 1;          // model views: model mm per mm of pattern
     double hatchScale = 1;             // model views: likewise for section hatches
     double defaultPrintWidth = 0.25;   // mm, what "Default" prints as
+    std::vector<AnnotationStyle> annotationStyles;  // the document's; "Default" is always there
+    std::string annotationStyle = "Default";        // for new dimensions and text
   };
 
   Document();

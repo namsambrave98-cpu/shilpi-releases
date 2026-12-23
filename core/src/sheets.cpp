@@ -1,9 +1,13 @@
 // Akriti core: drawing sheets, their layout, and vector PDF output.
 #include <akriti/drafting.hpp>
+#include <akriti/annotation.hpp>
 #include <akriti/geometry.hpp>
 #include <akriti/sheets.hpp>
 #include <akriti/version.hpp>
 
+#include "occt_util.hpp"
+
+#include <BRepBuilderAPI_MakePolygon.hxx>
 #include <BRepAdaptor_Curve.hxx>
 #include <BRep_Tool.hxx>
 #include <GCPnts_QuasiUniformDeflection.hxx>
@@ -401,15 +405,23 @@ Drawing draw(const Document& doc, const Sheet& sheet, int number, int count) {
       if (o->kind() == GeomKind::Point && !o->annotation) continue;
       double wgt = o->annotation ? 0.18 : (o->drafting && !o->drafting->hatch.empty()) ? 0.13 : 0.25;
       addEdges(d, o->shape, v, b, false, wgt, false, Color{0, 0, 0});
-      if (o->annotation && !o->annotation->display.empty()) {
-        const Annotation& a = *o->annotation;
+      if (!o->annotation) continue;
+      const Annotation& a = *o->annotation;
+      for (auto& f : a.fills) {
+        if (f.mask) continue;
+        BRepBuilderAPI_MakePolygon poly;
+        for (auto& p : f.loop) poly.Add(occ::P(p));
+        poly.Close();
+        if (poly.IsDone()) addEdges(d, poly.Wire(), v, b, false, wgt, false, Color{0, 0, 0});
+      }
+      for (auto& run : a.runs) {
         Text2 t;
-        Vec3 rel = a.textPoint - v.modelCentre;
+        Vec3 rel = run.at - run.dir * (annotation::textWidth(a, run.text) * run.height * 0.5 * run.align) - v.modelCentre;
         t.x = v.x + rel.dot(b.right) / v.scale;
         t.y = v.y + rel.dot(b.up) / v.scale;
-        t.height = a.height / v.scale;
-        t.angleDeg = std::atan2(a.textDir.dot(b.up), a.textDir.dot(b.right)) * 180 / M_PI;
-        t.text = a.display;
+        t.height = run.height / v.scale;
+        t.angleDeg = std::atan2(run.dir.dot(b.up), run.dir.dot(b.right)) * 180 / M_PI;
+        t.text = run.text;
         t.align = 1;
         d.texts.push_back(t);
       }

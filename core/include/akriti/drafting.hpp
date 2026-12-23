@@ -31,31 +31,35 @@ TopoDS_Shape extendCurve(const TopoDS_Shape& curve, const Vec3& pick, double len
 
 // ---- annotations ------------------------------------------------------------
 // Points per kind:
-//   Text      [position]
-//   Linear    [first point, second point, dimension line location]  (horizontal or vertical on the plane)
-//   Aligned   [first point, second point, dimension line location]
-//   Radius    [centre, point on the circle, text location]
-//   Diameter  [centre, point on the circle, text location]
-//   Angle     [vertex, point on first leg, point on second leg, arc location]
-//   Leader    [arrow tip, bends..., text location]
-// Fills in display, textPoint and textDir, and returns the lines and arrowheads.
+//   Text        [position]
+//   Dot         [position]                      a label that always faces you, the same size on screen
+//   Linear      [first point, second point, dimension line location]  (horizontal or vertical on the plane)
+//   Aligned     [first point, second point, dimension line location]
+//   Rotated     [first point, second point, dimension line location, first point + measuring direction]
+//   Radius      [centre, point on the circle, text location]
+//   Diameter    [centre, point on the circle, text location]
+//   Angle       [vertex, point on first leg, point on second leg, arc location]; measures the side the arc is on
+//   Ordinate    [base point, measured point, end of the leader, base point + measuring direction]
+//   CentreMark  [centre, point on the circle]
+//   Leader      [arrow tip, bends..., text location]
+//   Area, CurveLength, Volume   as Text or Leader; measured from `refs`
+//   Table       [top left corner]; `text` holds rows on lines and cells between tabs
+// Fills in everything below "Filled in by" and returns the lines. annotation::resolve first
+// takes the style and the measured objects from the document.
 TopoDS_Shape build(Annotation& a);
-// The measured value for a dimension (mm or degrees); 0 for text and leaders.
+// The measured value for a dimension (mm, mm2, mm3 or degrees); 0 for text and leaders.
 double measure(const Annotation& a);
-// Format a measurement the way drawings show it: "600", "12.5", "R250", "Ø500", "45°".
+// The measurement as it is written: "600", "4'-1 1/4\"", "R250", "\u00D8500", "45\u00B0".
 std::string formatMeasure(const Annotation& a, double value);
+// Kinds that measure something.
+bool isDimension(const Annotation& a);
 
 // Apply a point mapping (any transform) to an annotation and rebuild it.
 using PointMap = std::function<Vec3(const Vec3&)>;
 TopoDS_Shape mapAnnotation(Annotation& a, const PointMap& f);
 
-// ---- hatches ----------------------------------------------------------------
-// Pattern names: Solid, Lines (45 degrees), Cross, Grid, Horizontal, Vertical, Insulation.
-std::vector<std::string> hatchPatterns();
-// Fill the region bounded by closed planar curves (holes allowed) with a pattern.
-// Returns a face for Solid, otherwise the clipped pattern lines.
-TopoDS_Shape hatch(const std::vector<TopoDS_Shape>& boundaries, const std::string& pattern, double scale,
-                   double angleDeg);
+// The filled arrowheads at the ends of a curve that has them (DraftingComponent::arrows).
+std::vector<std::vector<Vec3>> curveArrows(const Object& o);
 
 // ---- construction planes ----------------------------------------------------
 // The plane of a planar curve, face or surface, oriented like `hint` where possible.
