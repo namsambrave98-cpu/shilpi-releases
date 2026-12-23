@@ -1,5 +1,6 @@
 // Akriti core: surface modelling on OpenCASCADE.
 #include <akriti/geometry.hpp>
+#include <akriti/nurbs.hpp>
 #include <akriti/surfaces.hpp>
 
 #include "occt_util.hpp"
@@ -114,6 +115,7 @@
 #include <TopExp_Explorer.hxx>
 #include <TopTools_IndexedDataMapOfShapeListOfShape.hxx>
 #include <TopTools_IndexedMapOfShape.hxx>
+#include <TopTools_ListIteratorOfListOfShape.hxx>
 #include <TopTools_ListOfShape.hxx>
 #include <TopoDS.hxx>
 #include <TopoDS_Compound.hxx>
@@ -400,6 +402,15 @@ TopoDS_Shape networkSrf(const std::vector<TopoDS_Shape>& curves) {
   };
   order(famA, curves[famB[0]]);
   order(famB, curves[famA[0]]);
+  {
+    std::vector<TopoDS_Shape> a, b;
+    for (int i : famA) a.push_back(curves[std::size_t(i)]);
+    for (int i : famB) b.push_back(curves[std::size_t(i)]);
+    try {
+      return nurbs::networkSurface(a, b, 1e-3);
+    } catch (const GeometryError&) {  // not a full grid, as when three sides meet: fit a surface instead
+    }
+  }
   BRepOffsetAPI_MakeFilling fill(3, 15, 2, Standard_False, 1e-5, 1e-4, 0.01, 0.1, 8, 9);
   std::vector<int> bound{famA.front(), famB.front(), famA.back(), famB.back()};
   for (int i : bound)
@@ -464,62 +475,6 @@ TopoDS_Shape patch(const std::vector<TopoDS_Shape>& input, int spans, bool trim)
   Handle(Geom_BSplineSurface) s = ap.Surface();
   require(!s.IsNull(), "could not fit a patch");
   return BRepBuilderAPI_MakeFace(s, Precision::Confusion()).Face();
-}
-
-TopoDS_Shape blendSrf(const TopoDS_Shape& edge1, const TopoDS_Shape& owner1, const TopoDS_Shape& edge2,
-                      const TopoDS_Shape& owner2, double bulge) {
-  const int N = 32;
-  auto p1 = sample(edge1, N), p2 = sample(edge2, N);
-  if ((p1.front() - p2.front()).length() + (p1.back() - p2.back()).length() >
-      (p1.front() - p2.back()).length() + (p1.back() - p2.front()).length())
-    std::reverse(p2.begin(), p2.end());
-  // Direction leaving the owning surface across the edge, at each sample.
-  auto outward = [&](const TopoDS_Shape& edge, const TopoDS_Shape& owner, const std::vector<Vec3>& pts,
-                     const std::vector<Vec3>& other) {
-    std::vector<Vec3> d(pts.size());
-    TopoDS_Face face;
-    if (!owner.IsNull() && edge.ShapeType() == TopAbs_EDGE) {
-      TopTools_IndexedDataMapOfShapeListOfShape m;
-      TopExp::MapShapesAndAncestors(owner, TopAbs_EDGE, TopAbs_FACE, m);
-      if (int i = m.FindIndex(edge); i > 0 && !m(i).IsEmpty()) face = TopoDS::Face(m(i).First());
-    }
-    for (std::size_t i = 0; i < pts.size(); ++i) {
-      Vec3 toOther = (other[i] - pts[i]).normalized();
-      if (face.IsNull()) {
-        d[i] = toOther;
-        continue;
-      }
-      Handle(Geom_Surface) s = BRep_Tool::Surface(face);
-      ShapeAnalysis_Surface sas(s);
-      gp_Pnt2d uv = sas.ValueOfUV(P(pts[i]), 1e-6);
-      gp_Pnt q;
-      gp_Vec du, dv;
-      s->D1(uv.X(), uv.Y(), q, du, dv);
-      Vec3 n = toVec(du).cross(toVec(dv)).normalized();
-      Vec3 t = (i + 1 < pts.size() ? pts[i + 1] - pts[i] : pts[i] - pts[i - 1]).normalized();
-      Vec3 c = n.cross(t).normalized();
-      // Point away from the surface: compare with the face's middle.
-      double u0, u1, v0, v1;
-      BRepTools::UVBounds(face, u0, u1, v0, v1);
-      Vec3 mid = toVec(s->Value((u0 + u1) / 2, (v0 + v1) / 2));
-      if (c.dot(mid - pts[i]) > 0) c = -c;
-      d[i] = c.length() > 0.5 ? c : toOther;
-    }
-    return d;
-  };
-  auto d1 = outward(edge1, owner1, p1, p2), d2 = outward(edge2, owner2, p2, p1);
-  std::vector<TopoDS_Wire> wires;
-  for (int i = 0; i < N; ++i) {
-    double k = bulge * (p2[i] - p1[i]).length() / 3.0;
-    TColgp_Array1OfPnt poles(1, 4);
-    poles.SetValue(1, P(p1[i]));
-    poles.SetValue(2, P(p1[i] + d1[i] * k));
-    poles.SetValue(3, P(p2[i] + d2[i] * k));
-    poles.SetValue(4, P(p2[i]));
-    Handle(Geom_BezierCurve) bz = new Geom_BezierCurve(poles);
-    wires.push_back(wireOf(bz));
-  }
-  return loftWires(wires);
 }
 
 TopoDS_Shape srfPt(const std::vector<Vec3>& c) {
@@ -771,11 +726,18 @@ std::vector<TopoDS_Shape> splitSurface(const TopoDS_Shape& s, const std::vector<
   sp.SetFuzzyValue(1e-6);
   sp.Build();
   require(sp.IsDone(), "could not cut the object");
-  auto pieces = topChildren(sp.Shape());
-  // A single face that came back as a shell or compound of faces: one piece per face.
-  if (pieces.size() == 1 && s.ShapeType() == TopAbs_FACE) {
-    pieces.clear();
-    for (TopExp_Explorer e(sp.Shape(), TopAbs_FACE); e.More(); e.Next()) pieces.push_back(e.Current());
+  // Open polysurfaces, and single surfaces that came back in one shell, come apart along the cut.
+  std::vector<TopoDS_Shape> cut, pieces;
+  for (TopTools_ListIteratorOfListOfShape e(sp.SectionEdges()); e.More(); e.Next()) cut.push_back(e.Value());
+  for (auto& piece : topChildren(sp.Shape())) {
+    if (piece.ShapeType() == TopAbs_SHELL && !cut.empty()) {
+      try {
+        for (auto& part : nurbs::unjoinEdges(piece, cut)) pieces.push_back(part);
+        continue;
+      } catch (const GeometryError&) {  // the cut does not pass through this one
+      }
+    }
+    pieces.push_back(piece);
   }
   require(pieces.size() >= 2, "the cutting objects don't cross this object");
   return pieces;
@@ -1091,74 +1053,18 @@ bool hasControlPoints(const TopoDS_Shape& s) {
 }
 
 ControlNet controlPoints(const TopoDS_Shape& s) {
-  ControlNet net;
-  TopoDS_Edge e;
-  TopoDS_Face f;
-  if (singleEdge(s, e)) {
-    auto bs = edgeNurbs(e);
-    require(!bs.IsNull(), "this curve has no control points");
-    for (int i = 1; i <= bs->NbPoles(); ++i) net.points.push_back(toVec(bs->Pole(i)));
-  } else if (singleFace(s, f)) {
-    auto bs = faceNurbs(f);
-    require(!bs.IsNull(), "this surface has no control points");
-    net.uCount = bs->NbUPoles();
-    net.vCount = bs->NbVPoles();
-    for (int i = 1; i <= net.uCount; ++i)
-      for (int j = 1; j <= net.vCount; ++j) net.points.push_back(toVec(bs->Pole(i, j)));
-  } else {
-    throw GeometryError("control points are for one curve or one surface; explode polysurfaces first");
-  }
-  return net;
+  auto p = nurbs::controlPoints(s);
+  return {std::move(p.at), p.uCount, p.vCount, p.closedU, p.closedV};
 }
 
 TopoDS_Shape moveControlPoints(const TopoDS_Shape& s, const std::vector<int>& indices, const Vec3& delta) {
-  TopoDS_Edge e;
-  TopoDS_Face f;
-  if (singleEdge(s, e)) {
-    auto bs = edgeNurbs(e);
-    require(!bs.IsNull(), "this curve has no control points");
-    for (int i : indices) {
-      require(i >= 0 && i < bs->NbPoles(), "no such control point");
-      bs->SetPole(i + 1, P(toVec(bs->Pole(i + 1)) + delta));
-    }
-    return BRepBuilderAPI_MakeEdge(bs).Edge();
+  const auto p = nurbs::controlPoints(s);
+  std::vector<Vec3> to;
+  for (int i : indices) {
+    require(i >= 0 && i < int(p.at.size()), "no such control point");
+    to.push_back(p.at[std::size_t(i)] + delta);
   }
-  require(singleFace(s, f), "control points are for one curve or one surface");
-  auto bs = faceNurbs(f);
-  require(!bs.IsNull(), "this surface has no control points");
-  int nv = bs->NbVPoles();
-  for (int k : indices) {
-    int i = k / nv + 1, j = k % nv + 1;
-    require(i >= 1 && i <= bs->NbUPoles(), "no such control point");
-    bs->SetPole(i, j, P(toVec(bs->Pole(i, j)) + delta));
-  }
-  // Keep the trims: the same 2D trim curves, laid on the moved surface; 3D edges rebuilt from them.
-  TopoDS_Face fwd = TopoDS::Face(f.Oriented(TopAbs_FORWARD));
-  TopoDS_Wire outer = ShapeAnalysis::OuterWire(fwd);
-  auto rebuildWire = [&](const TopoDS_Wire& w) {
-    BRepBuilderAPI_MakeWire mw;
-    for (BRepTools_WireExplorer we(w, fwd); we.More(); we.Next()) {
-      double a, b;
-      Handle(Geom2d_Curve) pc = BRep_Tool::CurveOnSurface(we.Current(), fwd, a, b);
-      require(!pc.IsNull(), "a trim edge has no curve on the surface");
-      TopoDS_Edge ne = BRepBuilderAPI_MakeEdge(pc, bs, a, b).Edge();
-      if (we.Current().Orientation() == TopAbs_REVERSED) ne.Reverse();
-      mw.Add(ne);
-    }
-    require(mw.IsDone(), "could not rebuild a trim loop");
-    return mw.Wire();
-  };
-  BRepBuilderAPI_MakeFace mf(bs, rebuildWire(outer));
-  for (TopExp_Explorer w(fwd, TopAbs_WIRE); w.More(); w.Next())
-    if (!w.Current().IsSame(outer)) mf.Add(rebuildWire(TopoDS::Wire(w.Current())));
-  require(mf.IsDone(), "could not rebuild the trimmed surface");
-  TopoDS_Face nf = mf.Face();
-  BRepLib::BuildCurves3d(nf);
-  ShapeFix_Face fix(nf);
-  fix.Perform();
-  nf = fix.Face();
-  if (f.Orientation() == TopAbs_REVERSED) nf.Reverse();
-  return nf;
+  return nurbs::setControlPoints(s, indices, to);
 }
 
 // ---------------------------------------------------------------- third set
@@ -1200,41 +1106,6 @@ TopoDS_Shape ribbon(const TopoDS_Shape& curve, const Vec3& planeNormal, double d
   return BRepFill::Face(a, b);
 }
 
-TopoDS_Shape changeDegree(const TopoDS_Shape& s, int degree) {
-  require(degree >= 1 && degree <= 11, "use a degree from 1 to 11");
-  if (TopExp_Explorer(s, TopAbs_FACE).More()) {
-    TopoDS_Face f = firstFace(s);
-    Handle(Geom_BSplineSurface) bs = Handle(Geom_BSplineSurface)::DownCast(BRep_Tool::Surface(f));
-    if (bs.IsNull()) {
-      double u0, u1, v0, v1;
-      BRepTools::UVBounds(f, u0, u1, v0, v1);
-      bs = GeomConvert::SurfaceToBSplineSurface(new Geom_RectangularTrimmedSurface(BRep_Tool::Surface(f), u0, u1, v0, v1));
-    } else {
-      bs = Handle(Geom_BSplineSurface)::DownCast(bs->Copy());
-    }
-    require(degree >= std::max(bs->UDegree(), bs->VDegree()), "lowering a surface's degree is not available yet; Rebuild it instead");
-    bs->IncreaseDegree(degree, degree);
-    return BRepBuilderAPI_MakeFace(bs, Precision::Confusion()).Face();
-  }
-  Handle(Geom_BSplineCurve) bs = bspline(s);
-  if (degree >= bs->Degree()) {
-    bs->IncreaseDegree(degree);
-    return BRepBuilderAPI_MakeEdge(bs).Edge();
-  }
-  Handle(GeomAdaptor_Curve) ad = new GeomAdaptor_Curve(bs);
-  GeomConvert_ApproxCurve ap(ad, 1e-3, GeomAbs_C0, 200, degree);
-  require(ap.HasResult(), "could not lower the degree");
-  return BRepBuilderAPI_MakeEdge(ap.Curve()).Edge();
-}
-
-TopoDS_Shape insertKnot(const TopoDS_Shape& curve, const Vec3& p) {
-  Handle(Geom_BSplineCurve) bs = bspline(curve);
-  GeomAPI_ProjectPointOnCurve pr(P(p), bs);
-  require(pr.NbPoints() > 0, "no point of the curve there");
-  bs->InsertKnot(pr.LowerDistanceParameter());
-  return BRepBuilderAPI_MakeEdge(bs).Edge();
-}
-
 TopoDS_Shape interpCrvOnSrf(const TopoDS_Shape& surface, const std::vector<Vec3>& points) {
   require(points.size() >= 2, "pick two or more points on the surface");
   TopoDS_Face f = nearestFace(surface, points.front());
@@ -1264,59 +1135,6 @@ std::vector<Vec3> sidePoints(const Handle(Geom_Surface)& g, double u0, double u1
   return out;
 }
 }  // namespace
-
-TopoDS_Shape mergeSrf(const TopoDS_Shape& a, const TopoDS_Shape& b) {
-  TopoDS_Face fa = firstFace(a), fb = firstFace(b);
-  Handle(Geom_Surface) ga = BRep_Tool::Surface(fa), gb = BRep_Tool::Surface(fb);
-  double a0, a1, a2, a3, b0, b1, b2, b3;
-  BRepTools::UVBounds(fa, a0, a1, a2, a3);
-  BRepTools::UVBounds(fb, b0, b1, b2, b3);
-  double tol = 1e-3 * std::max(diag(a), diag(b));
-  const int K = 9;
-  int sa = -1, sb = -1;
-  bool reversed = false;
-  for (int i = 0; i < 4 && sa < 0; ++i)
-    for (int j = 0; j < 4 && sa < 0; ++j) {
-      auto pa = sidePoints(ga, a0, a1, a2, a3, i, K), pb = sidePoints(gb, b0, b1, b2, b3, j, K);
-      double fwd = 0, rev = 0;
-      for (int k = 0; k < K; ++k) {
-        fwd = std::max(fwd, (pa[k] - pb[k]).length());
-        rev = std::max(rev, (pa[k] - pb[K - 1 - k]).length());
-      }
-      if (fwd < tol) sa = i, sb = j;
-      else if (rev < tol) sa = i, sb = j, reversed = true;
-    }
-  require(sa >= 0, "the two surfaces must share a whole untrimmed edge");
-  // Grid rows run across the shared edge: A from its far side to the edge, then B from the edge outwards.
-  const int R = 16, C = 16;
-  auto rowPoint = [](const Handle(Geom_Surface)& g, double u0, double u1, double v0, double v1, int side, double across,
-                     double along) {
-    // across: 0 at the shared side .. 1 at the far side; along: 0..1 along the shared side.
-    double u, v;
-    if (side == 0 || side == 1) {
-      u = side == 0 ? u0 + (u1 - u0) * across : u1 - (u1 - u0) * across;
-      v = v0 + (v1 - v0) * along;
-    } else {
-      v = side == 2 ? v0 + (v1 - v0) * across : v1 - (v1 - v0) * across;
-      u = u0 + (u1 - u0) * along;
-    }
-    return g->Value(u, v);
-  };
-  TColgp_Array2OfPnt grid(1, 2 * R - 1, 1, C);
-  for (int r = 0; r < R; ++r)
-    for (int c = 0; c < C; ++c) {
-      double along = double(c) / (C - 1);
-      grid.SetValue(r + 1, c + 1, rowPoint(ga, a0, a1, a2, a3, sa, 1.0 - double(r) / (R - 1), along));
-    }
-  for (int r = 1; r < R; ++r)
-    for (int c = 0; c < C; ++c) {
-      double along = double(c) / (C - 1);
-      grid.SetValue(R + r, c + 1, rowPoint(gb, b0, b1, b2, b3, sb, double(r) / (R - 1), reversed ? 1.0 - along : along));
-    }
-  GeomAPI_PointsToBSplineSurface fit(grid, 3, 8, GeomAbs_C2, tol * 0.1);
-  require(fit.IsDone(), "could not merge these surfaces");
-  return BRepBuilderAPI_MakeFace(fit.Surface(), Precision::Confusion()).Face();
-}
 
 TopoDS_Shape unrollSrf(const TopoDS_Shape& surface) {
   TopoDS_Face f = firstFace(surface);
@@ -1407,93 +1225,6 @@ std::vector<std::pair<Vec3, Vec3>> curvatureComb(const TopoDS_Shape& curve, int 
   return out;
 }
 
-TopoDS_Shape matchSrf(const TopoDS_Shape& edgeA, const TopoDS_Shape& a, const TopoDS_Shape& edgeB, const TopoDS_Shape& b,
-                      int continuity) {
-  TopoDS_Face fa = nearestFace(a, sample(edgeA, 3)[1]);
-  Handle(Geom_Surface) ga = BRep_Tool::Surface(fa);
-  double u0, u1, v0, v1;
-  BRepTools::UVBounds(fa, u0, u1, v0, v1);
-  // Which side of A's parameter rectangle is the picked edge?
-  const int K = 9;
-  auto ea = sample(edgeA, K);
-  int side = -1;
-  double best = 1e300;
-  for (int i = 0; i < 4; ++i) {
-    auto sp = sidePoints(ga, u0, u1, v0, v1, i, K);
-    double d = 0;
-    for (auto& p : ea) {
-      double m = 1e300;
-      for (auto& q : sp) m = std::min(m, (p - q).length());
-      d = std::max(d, m);
-    }
-    if (d < best) best = d, side = i;
-  }
-  require(best < 1e-3 * diag(a) + 1e-6, "pick an untrimmed edge of the surface to change");
-  // Point of A at (across, along): across 0 on the matched side .. 1 on the far side.
-  auto at = [&](double across, double along) {
-    double u, v;
-    if (side == 0 || side == 1) {
-      u = side == 0 ? u0 + (u1 - u0) * across : u1 - (u1 - u0) * across;
-      v = v0 + (v1 - v0) * along;
-    } else {
-      v = side == 2 ? v0 + (v1 - v0) * across : v1 - (v1 - v0) * across;
-      u = u0 + (u1 - u0) * along;
-    }
-    return toVec(ga->Value(u, v));
-  };
-  const int R = 20, C = 20;
-  // The target edge, run the same way as A's edge.
-  auto tb = sample(edgeB, C);
-  if ((tb.front() - at(0, 0)).length() + (tb.back() - at(0, 1)).length() >
-      (tb.back() - at(0, 0)).length() + (tb.front() - at(0, 1)).length())
-    std::reverse(tb.begin(), tb.end());
-  // B's direction away from its edge, at each target point, for tangency.
-  std::vector<Vec3> intoB(C);
-  if (continuity >= 1) {
-    TopoDS_Face fb = nearestFace(b, tb[C / 2]);
-    Handle(Geom_Surface) gb = BRep_Tool::Surface(fb);
-    ShapeAnalysis_Surface sb(gb);
-    for (int c = 0; c < C; ++c) {
-      gp_Pnt2d uv = sb.ValueOfUV(P(tb[c]), 1e-7);
-      gp_Pnt q;
-      gp_Vec du, dv;
-      gb->D1(uv.X(), uv.Y(), q, du, dv);
-      gp_Vec n = du.Crossed(dv);
-      // Along the curve, then across it within B's tangent plane.
-      Vec3 t = (tb[std::min(c + 1, C - 1)] - tb[std::max(c - 1, 0)]).normalized();
-      Vec3 dir = toVec(n).normalized().cross(t).normalized();
-      // Point it into B: a short step that way must stay on B.
-      BRepExtrema_DistShapeShape probe(BRepBuilderAPI_MakeVertex(P(tb[c] + dir * (1e-2 * diag(b)))).Vertex(), fb);
-      if (!probe.IsDone() || probe.Value() > 1e-3 * diag(b)) dir = dir * -1.0;
-      intoB[c] = dir;
-    }
-  }
-  TColgp_Array2OfPnt grid(1, R, 1, C);
-  for (int c = 0; c < C; ++c) {
-    double along = double(c) / (C - 1);
-    Vec3 shift = tb[c] - at(0, along);
-    double h = (at(1.0 / (R - 1), along) - at(0, along)).length();
-    for (int r = 0; r < R; ++r) {
-      double across = double(r) / (R - 1);
-      // The move fades out smoothly towards the far side.
-      double w = std::pow(1.0 - across, 3.0) * (1 + 3 * across);
-      Vec3 p = at(across, along) + shift * w;
-      if (continuity >= 1 && r > 0 && r <= 2) {
-        // Rows next to the edge line up with B's surface, continued backwards across the join.
-        Vec3 tangentRow = tb[c] - intoB[c] * (h * r);
-        double k = r == 1 ? 1.0 : 0.75;
-        p = p * (1 - k) + tangentRow * k;
-      }
-      grid.SetValue(r + 1, c + 1, P(p));
-    }
-  }
-  // Interpolate the grid, so the matched edge passes exactly through the target points.
-  GeomAPI_PointsToBSplineSurface fit;
-  fit.Interpolate(grid);
-  require(fit.IsDone(), "could not refit the surface");
-  return BRepBuilderAPI_MakeFace(fit.Surface(), Precision::Confusion()).Face();
-}
-
 // ---------------------------------------------------------------- fourth set
 TopoDS_Shape untrimAll(const TopoDS_Shape& s) {
   TopoDS_Compound c;
@@ -1519,42 +1250,6 @@ TopoDS_Shape rebuildUV(const TopoDS_Shape& s, int uCount, int vCount, int degree
   GeomAPI_PointsToBSplineSurface fit(grid, degree, degree, degree >= 3 ? GeomAbs_C2 : GeomAbs_C0, 1e-6);
   require(fit.IsDone(), "could not rebuild the surface");
   return BRepBuilderAPI_MakeFace(fit.Surface(), Precision::Confusion()).Face();
-}
-
-TopoDS_Shape removeKnot(const TopoDS_Shape& curve, const Vec3& near) {
-  Handle(Geom_BSplineCurve) bs = bspline(curve);
-  require(bs->NbKnots() > 2, "this curve has no interior knots");
-  GeomAPI_ProjectPointOnCurve pr(P(near), bs);
-  require(pr.NbPoints() > 0, "no point of the curve there");
-  double t = pr.LowerDistanceParameter();
-  int best = 2;
-  for (int i = 2; i < bs->NbKnots(); ++i)
-    if (std::abs(bs->Knot(i) - t) < std::abs(bs->Knot(best) - t)) best = i;
-  int mult = bs->Multiplicity(best);
-  // Remove it outright: the shape may change a little, as in Rhino.
-  require(bs->RemoveKnot(best, mult - 1, 1e30), "could not remove that knot");
-  return BRepBuilderAPI_MakeEdge(bs).Edge();
-}
-
-TopoDS_Shape makePeriodic(const TopoDS_Shape& curve, bool periodic) {
-  Handle(Geom_BSplineCurve) bs = bspline(curve);
-  require(bs->StartPoint().Distance(bs->EndPoint()) < 1e-6 * std::max(1.0, diag(curve)), "the curve must be closed");
-  if (periodic) {
-    if (!bs->IsPeriodic()) {
-      // Refit through points so the seam is as smooth as the rest of the curve.
-      auto pts = sample(curve, std::max(8, bs->NbPoles() + 2));
-      pts.pop_back();
-      Handle(TColgp_HArray1OfPnt) arr = new TColgp_HArray1OfPnt(1, int(pts.size()));
-      for (std::size_t i = 0; i < pts.size(); ++i) arr->SetValue(int(i) + 1, P(pts[i]));
-      GeomAPI_Interpolate it(arr, Standard_True, 1e-7);
-      it.Perform();
-      require(it.IsDone(), "could not make the curve periodic");
-      bs = it.Curve();
-    }
-  } else if (bs->IsPeriodic()) {
-    bs->SetNotPeriodic();
-  }
-  return BRepBuilderAPI_MakeEdge(bs).Edge();
 }
 
 TopoDS_Shape mergeAllEdges(const TopoDS_Shape& s) {
@@ -1891,31 +1586,6 @@ TopoDS_Shape mergeEdge(const TopoDS_Shape& owner) {
   return u.Shape();
 }
 
-TopoDS_Shape joinEdge(const std::vector<TopoDS_Shape>& pieces, double tolerance) {
-  require(pieces.size() >= 1, "pick surfaces or polysurfaces");
-  require(tolerance > 0, "the tolerance must be more than zero");
-  BRepBuilderAPI_Sewing sew(tolerance);
-  for (auto& p : pieces) sew.Add(p);
-  sew.Perform();
-  TopoDS_Shape r = sew.SewedShape();
-  require(!r.IsNull(), "nothing could be joined");
-  for (TopExp_Explorer e(r, TopAbs_SHELL); e.More(); e.Next()) {
-    BRepCheck_Analyzer chk(e.Current());
-    if (BRep_Tool::IsClosed(e.Current()) && chk.IsValid()) {
-      BRepBuilderAPI_MakeSolid ms(TopoDS::Shell(e.Current()));
-      if (ms.IsDone() && !TopExp_Explorer(r, TopAbs_SHELL).More()) return ms.Solid();
-    }
-  }
-  int shells = 0;
-  TopoDS_Shell only;
-  for (TopExp_Explorer e(r, TopAbs_SHELL); e.More(); e.Next()) only = TopoDS::Shell(e.Current()), ++shells;
-  if (shells == 1 && BRep_Tool::IsClosed(only)) {
-    BRepBuilderAPI_MakeSolid ms(only);
-    if (ms.IsDone()) return ms.Solid();
-  }
-  return r;
-}
-
 TopoDS_Shape drape(const std::vector<TopoDS_Shape>& targets, const Vec3& corner0, const Vec3& corner1, const Vec3& down,
                    int samplesU, int samplesV) {
   require(samplesU >= 2 && samplesV >= 2 && samplesU <= 300 && samplesV <= 300, "use 2 to 300 samples each way");
@@ -1989,50 +1659,6 @@ TopoDS_Shape fitSrf(const TopoDS_Shape& s, int degree, double tolerance) {
   TopoDS_Face nf = BRepBuilderAPI_MakeFace(fit.Surface(), Precision::Confusion()).Face();
   if (f.Orientation() == TopAbs_REVERSED) nf.Reverse();
   return nf;
-}
-
-std::vector<EdgeGap> edgeContinuity(const TopoDS_Shape& s) {
-  std::vector<EdgeGap> out;
-  TopTools_IndexedDataMapOfShapeListOfShape map;
-  TopExp::MapShapesAndAncestors(s, TopAbs_EDGE, TopAbs_FACE, map);
-  for (int i = 1; i <= map.Extent(); ++i) {
-    const auto& faces = map(i);
-    if (faces.Extent() != 2) continue;
-    TopoDS_Edge e = TopoDS::Edge(map.FindKey(i));
-    if (BRep_Tool::Degenerated(e)) continue;
-    TopoDS_Face fa = TopoDS::Face(faces.First()), fb = TopoDS::Face(faces.Last());
-    if (fa.IsSame(fb)) continue;  // a seam
-    BRepAdaptor_Curve c(e);
-    EdgeGap g;
-    const int N = 20;
-    for (int k = 0; k <= N; ++k) {
-      double t = c.FirstParameter() + (c.LastParameter() - c.FirstParameter()) * k / N;
-      gp_Pnt p = c.Value(t);
-      gp_Pnt pa, pb;
-      gp_Vec na, nb;
-      for (int side = 0; side < 2; ++side) {
-        TopoDS_Face f = side ? fb : fa;
-        Handle(Geom_Surface) gs = BRep_Tool::Surface(f);
-        ShapeAnalysis_Surface sas(gs);
-        gp_Pnt2d uv = sas.ValueOfUV(p, 1e-7);
-        gp_Vec du, dv;
-        gp_Pnt q;
-        gs->D1(uv.X(), uv.Y(), q, du, dv);
-        gp_Vec n = du.Crossed(dv);
-        if (n.Magnitude() > 1e-12) n.Normalize();
-        if (f.Orientation() == TopAbs_REVERSED) n.Reverse();
-        (side ? pb : pa) = q;
-        (side ? nb : na) = n;
-      }
-      double gap = pa.Distance(pb);
-      double ang = na.Magnitude() > 0.5 && nb.Magnitude() > 0.5 ? na.Angle(nb) * 180 / kPi : 0;
-      if (gap > g.position) g.position = gap;
-      if (ang > g.tangentDegrees) g.tangentDegrees = ang, g.at = toVec(p);
-      if (k == N / 2 && g.at == Vec3{}) g.at = toVec(p);
-    }
-    out.push_back(g);
-  }
-  return out;
 }
 
 namespace {

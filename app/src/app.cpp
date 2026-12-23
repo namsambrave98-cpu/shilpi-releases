@@ -1001,7 +1001,8 @@ void App::viewport(ViewPanel& v, int index) {
               session_.feedPoint(hoverSnap_.point);
             }
           } else {
-            auto hit = v.vr->pick(doc_, v.cam, int(mx), int(my), int(5 * uiPx()));
+            const bool edgesFirst = commandWantsObjects() && session_.currentInput() && session_.currentInput()->acceptEdges;
+            auto hit = v.vr->pick(doc_, v.cam, int(mx), int(my), int(5 * uiPx()), edgesFirst);
             if (!hit) hit.id = textHit(v, m);
             if (hit) {
               // The selection filter: a kind that is filtered out cannot be picked; look for

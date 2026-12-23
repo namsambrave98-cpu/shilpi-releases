@@ -130,7 +130,8 @@ class ViewportRenderer {
   // RGBA8 pixels of the last render, top row first.
   std::vector<std::uint8_t> readPixels();
   // What is under a pixel (searching `radius` pixels around it); renders the ID pass on demand.
-  PickHit pick(const Document& doc, const Camera& cam, int x, int y, int radius = 4);
+  // edgesFirst: any edge or curve within the radius wins over the face under the cursor.
+  PickHit pick(const Document& doc, const Camera& cam, int x, int y, int radius = 4, bool edgesFirst = false);
   // Every object with any pixel inside the rectangle.
   std::vector<ObjectId> pickRect(const Document& doc, const Camera& cam, int x0, int y0, int x1, int y1);
 

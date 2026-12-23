@@ -86,14 +86,14 @@ const std::vector<ToolTab>& modelTabs() {
       {"Curve Tools",
        {{"FilletCrv"}, {"BlendCrv"}, {"ArcBlend"}, {"Offset"}, {"OffsetMultiple"}, {"Extend"}, {"CloseCrv"}, {"Join"}, {"|"},
         {"Rebuild"}, {"RebuildCrvNonUniform"}, {"FitCrv"}, {"Fair"}, {"SimplifyCrv"}, {"ChangeDegree"}, {"InsertKnot"},
-        {"RemoveKnot"}, {"Weight"}, {"|"}, {"PointsOn", "PointsOff"}, {"CurvatureGraph", "CurvatureGraphOff"}, {"Divide"},
+        {"RemoveKnot", "RemoveMultiKnot"}, {"InsertControlPoint"}, {"Weight"}, {"EndBulge"}, {"Match"}, {"CrvSeam"}, {"|"}, {"PointsOn", "PointsOff"}, {"EditPtOn", "InsertEditPoint"}, {"GCon"}, {"CurvatureGraph", "CurvatureGraphOff"}, {"Divide"},
         {"SubCrv"}, {"ExtractSubCrv"}, {"CurveBoolean"}, {"PlanarUnion"}, {"PlanarDifference"}, {"PlanarIntersection"},
         {"MatchCrvDir"}, {"ShowDir"}}},
       {"Surface Tools",
        {{"FilletSrf"}, {"ChamferSrf"}, {"BlendSrf"}, {"OffsetSrf"}, {"MatchSrf"}, {"MergeSrf"}, {"ConnectSrf"}, {"|"},
         {"Trim"}, {"Split"}, {"Untrim", "UntrimAll"}, {"ShrinkTrimmedSrf"}, {"ExtendSrf"}, {"SplitFace"}, {"SplitEdge"},
-        {"MergeEdge"}, {"JoinEdge"}, {"|"}, {"Rebuild"}, {"RebuildUV"}, {"RebuildEdges"}, {"ChangeDegree"}, {"InsertKnot"},
-        {"PointsOn", "PointsOff"}, {"|"}, {"UnrollSrf"}, {"Squish"}, {"Smash"}, {"Flip"}, {"Zebra", "ZebraOff"},
+        {"MergeEdge"}, {"JoinEdge", "UnjoinEdge"}, {"SrfSeam"}, {"|"}, {"Rebuild"}, {"RebuildUV"}, {"RebuildEdges"}, {"ChangeDegree"}, {"InsertKnot"},
+        {"InsertControlPoint"}, {"MoveUVN"}, {"PointsOn", "PointsOff"}, {"|"}, {"UnrollSrf"}, {"Squish"}, {"Smash"}, {"Flip"}, {"Zebra", "ZebraOff"},
         {"EMap", "EMapOff"}, {"CurvatureAnalysis", "CurvatureAnalysisOff"}, {"EdgeContinuity"}}},
       {"Solid Tools",
        {{"BooleanUnion"}, {"BooleanDifference"}, {"BooleanIntersection"}, {"BooleanSplit"}, {"Boolean2Objects"},
@@ -319,8 +319,9 @@ void App::menuBar() {
           "Last created=SelLast", "-", "Points=SelPt", "Curves=SelCrv", "Open curves=SelOpenCrv", "Closed curves=SelClosedCrv",
           "Surfaces=SelSrf", "Polysurfaces=SelPolysrf", "Text=SelText", "Dimensions=SelDim", "Duplicates=SelDup", "-",
           "By layer=SelLayer", "By colour=SelColor", "By name=SelName", "By group=SelGroup", "Chain of curves=SelChain",
-          "Boundary=SelBoundary", "<", "Control points>", "Control points on=PointsOn", "Control points off=PointsOff", "-",
-          "InsertKnot", "RemoveKnot", "InsertKink", "RemoveControlPoint", "Edit weight=Weight", "<", "Visibility>", "Hide",
+          "Boundary=SelBoundary", "<", "Control points>", "Control points on=PointsOn", "Edit points on=EditPtOn", "Control points off=PointsOff", "-",
+          "InsertKnot", "RemoveKnot", "RemoveMultiKnot", "InsertKink", "InsertControlPoint",
+          "RemoveControlPoint", "InsertEditPoint", "Edit weight=Weight", "MoveUVN", "Move seam=CrvSeam", "Move surface seam=SrfSeam", "<", "Visibility>", "Hide",
           "Show", "ShowSelected", "HideSwap", "-", "Lock", "Unlock", "UnlockSelected", "LockSwap", "-", "Isolate", "Unisolate",
           "<", "Groups>", "Group", "Ungroup", "UngroupAll", "AddToGroup", "RemoveFromGroup", "SetGroupName", "<", "Layers>",
           "Layers window=Layer", "Layer states=LayerStateManager", "OneLayerOn", "OneLayerOff", "MatchLayer", "Change object layer=ChangeLayer", "CopyToLayer", "<",
@@ -367,7 +368,7 @@ void App::menuBar() {
           "Duplicate face border=DupFaceBorder", "Extract isocurve=ExtractIsocurve", "Intersection=Intersect", "Contour",
           "Section", "Silhouette", "Make 2-D drawing=Make2D", "Create UV curves=CreateUVCrv", "Apply UV curves=ApplyCrv", "<",
           "Curve edit tools>", "Rebuild", "Fit to tolerance=FitCrv", "Fair", "Simplify=SimplifyCrv", "Change degree=ChangeDegree",
-          "Make uniform=MakeUniform", "Close curve=CloseCrv", "Sub-curve=SubCrv", "Match direction=MatchCrvDir",
+          "Make uniform=MakeUniform", "Close curve=CloseCrv", "Sub-curve=SubCrv", "Match direction=MatchCrvDir", "Match end=Match", "End bulge=EndBulge",
           "Curve Boolean=CurveBoolean", "Planar union=PlanarUnion", "Planar difference=PlanarDifference",
           "Planar intersection=PlanarIntersection", "Convert to Beziers=ConvertToBeziers", "<"});
     ImGui::EndMenu();
@@ -382,8 +383,8 @@ void App::menuBar() {
           "Merge=MergeSrf", "Connect=ConnectSrf", "-", "Unroll developable=UnrollSrf", "Squish", "Smash", "-",
           "Surface edit tools>", "Rebuild", "Rebuild U and V=RebuildUV", "Refit to tolerance=FitSrf",
           "Change degree=ChangeDegree", "Untrim", "Untrim all=UntrimAll", "Shrink trimmed=ShrinkTrimmedSrf",
-          "Split edge=SplitEdge", "Merge edge=MergeEdge", "Join 2 naked edges=JoinEdge", "Rebuild edges=RebuildEdges",
-          "Make periodic=MakePeriodic", "Reparameterize", "Flip", "<"});
+          "Split edge=SplitEdge", "Merge edge=MergeEdge", "Join 2 naked edges=JoinEdge", "Unjoin edge=UnjoinEdge", "Rebuild edges=RebuildEdges",
+          "Make periodic=MakePeriodic", "Make non-periodic=MakeNonPeriodic", "Reparameterize", "Flip", "<"});
     ImGui::EndMenu();
   }
   if (ImGui::BeginMenu("Solid")) {
@@ -450,7 +451,7 @@ void App::menuBar() {
   if (ImGui::BeginMenu("Analyze")) {
     list({"Point=EvaluatePt", "Length", "Distance", "Angle", "Radius", "Diameter", "Bounding box=BoundingBox", "-", "Curve>",
           "Curvature graph on=CurvatureGraph", "Curvature graph off=CurvatureGraphOff", "Curvature circle=Curvature",
-          "Deviation=CrvDeviation", "<", "Surface>", "Curvature colours=CurvatureAnalysis",
+          "Deviation=CrvDeviation", "Continuity=GCon", "<", "Surface>", "Curvature colours=CurvatureAnalysis",
           "Curvature colours off=CurvatureAnalysisOff", "Draft angle=DraftAngleAnalysis", "Draft angle off=DraftAngleAnalysisOff",
           "Zebra", "Zebra off=ZebraOff", "Environment map=EMap", "Environment map off=EMapOff", "<", "Mass properties>", "Area",
           "Area centroid=AreaCentroid", "Area moments=AreaMoments", "Volume", "Volume centroid=VolumeCentroid",

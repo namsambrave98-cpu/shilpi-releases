@@ -129,7 +129,7 @@ std::vector<TopoDS_Shape> outlinesOf(const TopoDS_Shape& faces) {
 
 void registerCleanupCommands(CommandRegistry& r) {
   // ---------------------------------------------------------------- properties and layers
-  add(r, {"MatchProperties", {"Match"}, "Give objects the layer, colour and line style of another object",
+  add(r, {"MatchProperties", {}, "Give objects the layer, colour and line style of another object",
           "General", Persona::All,
           {objs("Objects to change"), obj1("Object to match"), choice("Name too", {"No", "Yes"}, "No"),
            choice("User text too", {"No", "Yes"}, "No")},
@@ -327,25 +327,6 @@ void registerCleanupCommands(CommandRegistry& r) {
               c.doc().replaceShape(id, res, {});
               c.created.push_back(id);
               c.print("#" + std::to_string(id) + ": " + std::to_string(poles) + " control points");
-            }
-          }});
-  add(r, {"MakeUniform", {}, "Give curves evenly spaced knots, keeping their control points", "Curves", Persona::All,
-          {objs("Curves", isCurve)},
-          [](CommandContext& c) {
-            for (auto id : c.objects(0)) {
-              auto b = bsplineOf(c.doc().get(id)->shape);
-              int np = b->NbPoles(), deg = b->Degree();
-              if (b->IsPeriodic()) b->SetNotPeriodic();
-              TColgp_Array1OfPnt poles(1, np);
-              b->Poles(poles);
-              int nk = np - deg + 1;
-              TColStd_Array1OfReal k(1, nk);
-              TColStd_Array1OfInteger m(1, nk);
-              for (int i = 1; i <= nk; ++i) k(i) = i - 1, m(i) = 1;
-              m(1) = m(nk) = deg + 1;
-              Handle(Geom_BSplineCurve) u = new Geom_BSplineCurve(poles, k, m, deg);  // weights dropped
-              c.doc().replaceShape(id, BRepBuilderAPI_MakeEdge(u).Edge(), {});
-              c.created.push_back(id);
             }
           }});
   add(r, {"ConvertToBeziers", {}, "Split curves into their single-span Bezier pieces, joined", "Curves", Persona::All,

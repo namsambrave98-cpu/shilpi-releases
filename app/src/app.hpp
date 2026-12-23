@@ -376,14 +376,18 @@ class App {
     const void* tshape = nullptr;
     std::vector<Vec3> points;
     int uCount = 0, vCount = 0;
+    bool closedU = false, closedV = false, edit = false;
   };
   std::set<ObjectId> pointsOn_;
+  std::set<ObjectId> editPoints_;  // those of pointsOn_ that show edit points instead (EditPtOn)
   std::set<std::pair<ObjectId, int>> cpSel_;
   std::map<ObjectId, CpCache> cpCache_;
   CpDrag cpDrag_;
   bool cpHover_ = false;
   const CpCache* controlNet(ObjectId id);
   bool pointsCommand(const std::string& line);
+  bool pickedPointsCommand(const std::string& lowered);  // Weight, MoveUVN, Delete, SelU ... on picked control points
+  void editPicked(const char* undo, const std::function<TopoDS_Shape(const TopoDS_Shape&, const std::vector<int>&)>& edit);
   bool displayModeCommand(const std::string& line);
   bool viewCommand(const std::string& line);          // view_commands.cpp: Zoom, Pan, SetView, NamedView ...
   void saveView(ViewPanel& v);                        // remember the camera for UndoView
