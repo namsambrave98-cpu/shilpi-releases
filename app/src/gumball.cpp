@@ -447,11 +447,18 @@ void App::gumballTypedInput() {
   if (end == g.typed.c_str()) return print("Type a number");
   if (isMove(h) || isExt(h)) return gumballApply(h, 0, g.axes[ax] * val, false);
   if (isScale(h) && gumballSizes_) {
-    // The size along the axis now, from the corners of the box.
+    // The size along the axis now, from what is drawn.
     double lo = 1e300, hi = -1e300;
-    for (int k = 0; k < 8; ++k) {
-      const double d = Vec3{k & 1 ? g.box.max.x : g.box.min.x, k & 2 ? g.box.max.y : g.box.min.y, k & 4 ? g.box.max.z : g.box.min.z}.dot(g.axes[ax]);
-      lo = std::min(lo, d), hi = std::max(hi, d);
+    auto take = [&](const Vec3& p) { const double d = p.dot(g.axes[ax]); lo = std::min(lo, d), hi = std::max(hi, d); };
+    if (g.parts) {
+      for (int k = 0; k < 8; ++k) take({k & 1 ? g.box.max.x : g.box.min.x, k & 2 ? g.box.max.y : g.box.min.y, k & 4 ? g.box.max.z : g.box.min.z});
+    } else {
+      for (auto id : g.ids)
+        if (auto e = cache_.entries().find(id); e != cache_.entries().end() && e->second.mesh) {
+          const auto& m = *e->second.mesh;
+          for (auto* all : {&m.positions, &m.edgePoints})
+            for (std::size_t i = 0; i + 2 < all->size(); i += 3) take(m.origin + Vec3{(*all)[i], (*all)[i + 1], (*all)[i + 2]});
+        }
     }
     if (hi - lo < 1e-9) return print("There is no size along that direction to change");
     if (val <= 0) return print("Type a size above zero");
