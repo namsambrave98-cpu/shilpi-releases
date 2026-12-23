@@ -203,14 +203,14 @@ TEST_CASE("Dimensions on a page read model lengths; ChangeSpace keeps things in 
   CHECK(s.d.get(dim[0])->space == s.page);
   CHECK(s.d.get(dim[0])->annotation->display.find("1000") != std::string::npos);
   s.d.setView({s.page, s.detail});
-  run(s.d, "ChangeSpace #" + std::to_string(s.box) + " enter -");
+  run(s.d, "ChangeSpace #" + std::to_string(s.box) + " enter enter");
   auto o = s.d.get(s.box);
   CHECK(o->space == s.page);
   auto b = geom::boundingBox(o->shape);
   CHECK(b.max.x - b.min.x == doctest::Approx(100).epsilon(1e-6));
   CHECK((b.max.x + b.min.x) / 2 == doctest::Approx(210).epsilon(1e-6));
   CHECK(s.d.view().detail == 0);
-  run(s.d, "ChangeSpace #" + std::to_string(s.box) + " enter -");
+  run(s.d, "ChangeSpace #" + std::to_string(s.box) + " enter enter");
   b = geom::boundingBox(s.d.get(s.box)->shape);
   CHECK(s.d.get(s.box)->space == 0);
   CHECK(b.max.x == doctest::Approx(1000).epsilon(1e-6));

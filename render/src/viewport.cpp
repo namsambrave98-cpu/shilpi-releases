@@ -648,6 +648,7 @@ void ViewportRenderer::writeObjectUniforms(const Document& doc, const Camera& ca
   };
   auto shown = [&](const Object& o) {
     if (o.space != opt.view.space() || o.hidden || hiddenHere.count(o.id)) return false;
+    if (opt.printDisplay && clip::isClippingPlane(o)) return false;          // they cut, but do not print
     auto* k = look(o);
     return !k || k->visible;
   };

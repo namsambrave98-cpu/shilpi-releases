@@ -245,18 +245,20 @@ void registerLayoutCommands(CommandRegistry& r) {
           }});
 
   // ---- between the page and the model
+  InputSpec through = objs("Detail to go through (Enter for the active one, or the only one on the page)", isDetail, 0);
+  through.repeat = false;
   add(r, {"ChangeSpace", {}, "Move objects from the model to the page through the active detail, or the other way", "Layout", Persona::All,
           {objs("Objects to move", [](const Object& o) { return notEmpty(o) && !o.detail; }),
-           text("Detail to go through (- for the active one, or the only one on the page)", "-")},
+           through},
           [](CommandContext& c) {
             auto& d = c.doc();
             const ViewContext v = d.view();
             if (!v.layout) throw GeometryError("open a layout first");
             ObjectPtr det = v.detail ? d.get(v.detail) : nullptr;
-            if (std::string t = c.text(1); t != "-") det = d.get(ObjectId(std::strtoull(t.c_str() + (t[0] == '#'), nullptr, 10)));
+            if (auto picked = c.objects(1); !picked.empty()) det = d.get(refObject(picked[0]));
             else if (!det)
               if (auto all = layouts::detailsOn(d, v.layout); all.size() == 1) det = all[0];
-            if (!det || !det->detail) throw GeometryError("say which detail to go through: its number is in Properties");
+            if (!det || !det->detail) throw GeometryError("there is more than one detail: pick the one to go through");
             gp_Trsf t = throughDetail(*det);
             const bool toPage = v.detail != 0;
             if (!toPage) t.Invert();
@@ -295,7 +297,8 @@ void registerLayoutCommands(CommandRegistry& r) {
             std::string path = c.text(0);
             if (path.size() < 4 || lower(path.substr(path.size() - 4)) != ".pdf") path += ".pdf";
             layouts::exportPdf(d, which, path, o);
-            c.resultMessage = "Printed " + std::to_string(which.empty() ? d.state().layouts.size() : which.size()) + " to " + path;
+            const std::size_t n = which.empty() ? d.state().layouts.size() : which.size();
+            c.resultMessage = "Printed " + std::to_string(n) + (n == 1 ? " page to " : " pages to ") + path;
           },
           false});
 }

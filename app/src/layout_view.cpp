@@ -856,7 +856,8 @@ void LayoutsUi::doPrint() {
     layouts::PrintOptions o = opt_;
     if (ownDefault_) o.defaultWidth = defaultWidth_;
     layouts::exportPdf(doc, which, path, o);
-    a_.print("Printed " + std::to_string(which.empty() ? doc.state().layouts.size() : which.size()) + " page(s) to " + path);
+    const std::size_t n = which.empty() ? doc.state().layouts.size() : which.size();
+    a_.print("Printed " + std::to_string(n) + (n == 1 ? " page to " : " pages to ") + path);
     print_ = false;
   });
 }
