@@ -82,7 +82,7 @@ const std::vector<ToolTab>& modelTabs() {
        {{"Move"}, {"Copy"}, {"Rotate", "Rotate3D"}, {"Scale"}, {"Scale2D"}, {"Scale1D"}, {"ScaleNU"}, {"Mirror"}, {"BoxEdit"},
         {"|"}, {"Orient"}, {"Orient3Pt"}, {"OrientOnSrf"}, {"OrientOnCrv"}, {"OrientCrvToEdge"}, {"RemapCPlane"}, {"Align"},
         {"Distribute"}, {"SetPt"}, {"ProjectToCPlane"}, {"|"}, {"Array"}, {"ArrayLinear"}, {"ArrayPolar"}, {"ArrayCrv"},
-        {"ArraySrf"}, {"ArrayCrvOnSrf"}, {"|"}, {"Twist"}, {"Bend"}, {"Taper"}, {"Shear"}, {"Stretch"}, {"SoftMove"},
+        {"ArraySrf"}, {"ArrayCrvOnSrf"}, {"|"}, {"Twist"}, {"Bend"}, {"Taper"}, {"Shear"}, {"Stretch"}, {"SoftMove"}, {"CageEdit", "ReleaseFromCage"},
         {"Maelstrom"}, {"Flow"}, {"FlowAlongSrf"}, {"Splop"}, {"Smooth"}}},
       {"Curve Tools",
        {{"Fillet", "FilletCorners"}, {"Chamfer"}, {"Connect"}, {"BlendCrv"}, {"ArcBlend"}, {"Offset"}, {"OffsetMultiple"}, {"TweenCurves"}, {"Extend"}, {"CloseCrv"}, {"Join"}, {"|"},
@@ -342,7 +342,7 @@ void App::menuBar() {
           "Last created=SelLast", "-", "Points=SelPt", "Curves=SelCrv", "Open curves=SelOpenCrv", "Closed curves=SelClosedCrv",
           "Surfaces=SelSrf", "Polysurfaces=SelPolysrf", "Text=SelText", "Dimensions=SelDim", "Duplicates=SelDup", "-",
           "By layer=SelLayer", "By colour=SelColor", "By material=SelMaterialName", "By name=SelName", "By group=SelGroup", "Chain of curves=SelChain",
-          "Boundary=SelBoundary", "By linetype=SelLinetype", "With history=SelObjectsWithHistory", "-", "Lasso", "Circle=SelCircular", "Fence=SelFence", "Brush=SelBrush", "Inside a pipe=SelVolumePipe", "-", "Saved selections=NamedSelections", "<", "Control points>", "Control points on=PointsOn", "Edit points on=EditPtOn", "Control points off=PointsOff", "-",
+          "Boundary=SelBoundary", "By linetype=SelLinetype", "With history=SelObjectsWithHistory", "-", "Lasso", "Circle=SelCircular", "Fence=SelFence", "Brush=SelBrush", "Inside a pipe=SelVolumePipe", "-", "Saved selections=NamedSelections", "<", "Control points>", "Control points on=PointsOn", "Edit points on=EditPtOn", "Corners of solids on=SolidPtOn", "Control points off=PointsOff", "-",
           "InsertKnot", "RemoveKnot", "RemoveMultiKnot", "InsertKink", "InsertControlPoint",
           "RemoveControlPoint", "InsertEditPoint", "Edit weight=Weight", "MoveUVN", "Move seam=CrvSeam", "Move surface seam=SrfSeam", "<", "Visibility>", "Hide",
           "Show", "ShowSelected", "HideSwap", "-", "Lock", "Unlock", "UnlockSelected", "LockSwap", "-", "Isolate", "Unisolate",
@@ -419,7 +419,7 @@ void App::menuBar() {
           "Tapered=ExtrudeSrfTapered", "<", "-", "Union=BooleanUnion", "Difference=BooleanDifference",
           "Intersection=BooleanIntersection", "Boolean split=BooleanSplit", "Boolean two objects=Boolean2Objects",
           "Create solid=CreateSolid", "-", "Fillet edge>", "Fillet edge=FilletEdge", "Blend edge=BlendEdge",
-          "Chamfer edge=ChamferEdge", "<", "Cap planar holes=Cap", "Shell", "Extract surface=ExtractSrf", "Move face=MoveFace", "Push and pull=PushPull", "Boss", "Rib", "Wire cut=WireCut",
+          "Chamfer edge=ChamferEdge", "<", "Cap planar holes=Cap", "Shell", "Extract surface=ExtractSrf", "Move face=MoveFace", "Move edge=MoveEdge", "Push and pull=PushPull", "Boss", "Rib", "Wire cut=WireCut",
           "Solid edit tools>", "Round hole=RoundHole", "Make hole=MakeHole", "Place hole=PlaceHole",
           "Revolved hole=RevolvedHole", "Move hole=MoveHole", "Copy hole=CopyHole", "Rotate hole=RotateHole",
           "Mirror hole=MirrorHole", "Array hole=ArrayHole", "Array hole polar=ArrayHolePolar", "Delete holes=UntrimHoles", "-", "Merge two coplanar faces=MergeCoplanarFace", "Merge all coplanar faces=MergeAllCoplanarFaces", "<"});
@@ -448,7 +448,7 @@ void App::menuBar() {
     list({"Move", "Copy", "Rotate", "Rotate 3-D=Rotate3D", "Scale>", "Scale 3-D=Scale", "Scale 2-D=Scale2D", "Scale 1-D=Scale1D",
           "Non-uniform=ScaleNU", "By plane=ScaleByPlane", "<", "Mirror", "Orient>", "2 points=Orient", "3 points=Orient3Pt", "On surface=OrientOnSrf", "On curve=OrientOnCrv", "Curve to edge=OrientCrvToEdge", "To another CPlane=RemapCPlane", "<",
           "Array>", "Rectangular=Array", "Linear=ArrayLinear", "Polar=ArrayPolar", "Along curve=ArrayCrv", "Along surface=ArraySrf", "Along curve on surface=ArrayCrvOnSrf", "<", "-", "Align", "Distribute",
-          "Set points=SetPt", "Project to CPlane=ProjectToCPlane", "Box edit=BoxEdit", "-", "Twist", "Bend", "Taper", "Shear", "Stretch",
+          "Set points=SetPt", "Project to CPlane=ProjectToCPlane", "Box edit=BoxEdit", "-", "Twist", "Bend", "Taper", "Shear", "Stretch", "Cage editing>", "Cage", "Bend with a cage=CageEdit", "Let go=ReleaseFromCage", "Originals=ExtractOriginalCaptives", "-", "Select captives=SelCaptives", "Select controls=SelControls", "<", "Symmetry",
           "Soft move=SoftMove", "Maelstrom", "Flow along curve=Flow", "Flow along surface=FlowAlongSrf", "Splop", "Smooth"});
     ImGui::EndMenu();
   }

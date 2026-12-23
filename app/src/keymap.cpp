@@ -313,6 +313,7 @@ const std::vector<AppCommand>& App::appCommands() {
       {"Grasshopper", "Run Grasshopper definitions through Rhino on this computer", "", {}, ""},
       {"KeyboardShortcuts", "The keys and what they do", "", {}, ""},
       {"PointsOn", "Control points on", "", {}, ""},
+      {"SolidPtOn", "Corner points of solids and polysurfaces on, to drag", "", {}, ""},
       {"PointsOff", "Control points off", "", {}, ""},
       {"EditPtOn", "Edit points on: points on the curve itself", "", {}, ""},
       {"SelU", "Pick the whole U row of the picked control points", "", {}, ""},

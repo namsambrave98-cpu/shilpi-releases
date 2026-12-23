@@ -3,6 +3,8 @@
 #include "app.hpp"
 
 #include <akriti/annotation.hpp>
+#include <akriti/cage.hpp>
+#include <akriti/corners.hpp>
 #include <akriti/geometry.hpp>
 #include <akriti/history.hpp>
 #include <akriti/nurbs.hpp>
@@ -32,14 +34,19 @@ const App::CpCache* App::controlNet(ObjectId id) {
   auto o = doc_.get(id);
   if (!o) return nullptr;
   const void* key = o->shape.TShape().get();
-  const bool edit = editPoints_.count(id) != 0;
+  const bool corner = o->kind() == GeomKind::PolySurface || o->kind() == GeomKind::Solid;
+  const bool edit = editPoints_.count(id) != 0 || corner || o->cage.has_value();  // no lines between them
   auto it = cpCache_.find(id);
   if (it != cpCache_.end() && it->second.tshape == key && it->second.edit == edit) return &it->second;
   CpCache c;
   c.tshape = key;
   c.edit = edit;
   try {
-    if (edit) {
+    if (o->cage) {
+      c.points = cage::points(*o);
+    } else if (corner) {
+      c.points = corners::of(o->shape);
+    } else if (edit) {
       c.points = nurbs::editPoints(o->shape);
     } else {
       auto net = nurbs::controlPoints(o->shape);
@@ -107,11 +114,19 @@ bool App::pointsCommand(const std::string& line) {
   if (l == "pointson") {
     int n = 0;
     for (auto id : doc_.selection())
-      if (auto o = doc_.get(id); o && srf::hasControlPoints(o->shape)) pointsOn_.insert(id), editPoints_.erase(id), ++n;
-    if (n == 0) print("Select curves or surfaces first, then PointsOn (F10). Polysurfaces need Explode first.");
+      if (auto o = doc_.get(id); o && (o->cage || srf::hasControlPoints(o->shape))) pointsOn_.insert(id), editPoints_.erase(id), ++n;
+    if (n == 0) print("Select curves, surfaces or cages first, then PointsOn (F10). SolidPtOn shows the corners of solids and polysurfaces.");
     else print("Control points on for " + std::to_string(n) + " object" + (n == 1 ? "" : "s") +
                ". Click points to pick them (Shift adds), drag to move. PointsOff (F11) hides them.");
     doc_.clearSelection();
+    return true;
+  }
+  if (l == "solidpton") {
+    int n = 0;
+    for (auto id : doc_.selection())
+      if (auto o = doc_.get(id); o && (o->kind() == GeomKind::PolySurface || o->kind() == GeomKind::Solid)) pointsOn_.insert(id), editPoints_.erase(id), ++n;
+    print(n ? "Corners on for " + std::to_string(n) + (n == 1 ? " object" : " objects") + ". Drag a corner and the faces around it follow." : "Select solids or polysurfaces first, then SolidPtOn");
+    if (n) doc_.clearSelection();
     return true;
   }
   if (l == "pointsoff") {
@@ -126,14 +141,15 @@ bool App::pointsCommand(const std::string& line) {
 }
 
 // Changes the objects whose control points are picked, as one undo step.
-void App::editPicked(const char* undo, const std::function<TopoDS_Shape(const TopoDS_Shape&, const std::vector<int>&)>& edit) {
+void App::editPicked(const char* undo, const std::function<TopoDS_Shape(const Object&, const std::vector<int>&)>& edit) {
   std::map<ObjectId, std::vector<int>> byObject;
   for (auto& [id, i] : cpSel_) byObject[id].push_back(i);
   Transaction t(doc_, undo);
   std::set<ObjectId> changed;
   for (auto& [id, idx] : byObject) {
     Object o = *doc_.get(id);
-    o.shape = edit(o.shape, idx);
+    o.shape = edit(o, idx);
+    if (corners::holds(o) ) o.names = nameFresh(o.shape, nextTag("corner"));
     o.history.reset();  // an output edited by hand no longer follows its inputs
     doc_.replace(id, o);
     changed.insert(id);
@@ -209,7 +225,9 @@ bool App::pickedPointsCommand(const std::string& l) {
   }
   try {
     // Curves lose the picked points; surfaces lose whole rows.
-    editPicked("Delete control points", [](const TopoDS_Shape& s, const std::vector<int>& picked) {
+    editPicked("Delete control points", [](const Object& o, const std::vector<int>& picked) {
+      const TopoDS_Shape& s = o.shape;
+      if (o.cage || corners::holds(o)) throw GeometryError("the points of a cage and the corners of a solid can be moved, not deleted");
       const auto p = nurbs::controlPoints(s);
       std::set<int> gone;
       nurbs::Dir dir = nurbs::Dir::U;
@@ -442,8 +460,11 @@ void App::pointsUpdate(ViewPanel& v, int index, ImVec2 p0, float scale, std::uin
 // Move the picked control points by a vector, as one undo step.
 void App::moveControlPointsBy(const Vec3& delta, bool say) {
   try {
-    editPicked("Move control points", [&](const TopoDS_Shape& s, const std::vector<int>& picked) {
-      const bool edit = std::any_of(cpSel_.begin(), cpSel_.end(), [&](auto& p) { return editPoints_.count(p.first) && doc_.get(p.first)->shape.IsSame(s); });
+    editPicked("Move control points", [&](const Object& o, const std::vector<int>& picked) {
+      const TopoDS_Shape& s = o.shape;
+      if (o.cage) return cage::movePoints(o, picked, delta);
+      if (corners::holds(o)) return corners::move(s, picked, delta);
+      const bool edit = editPoints_.count(o.id) > 0;
       if (!edit) return srf::moveControlPoints(s, picked, delta);
       TopoDS_Shape r = s;
       const auto p = nurbs::editPoints(s);

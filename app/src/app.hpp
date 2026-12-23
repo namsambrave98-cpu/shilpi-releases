@@ -140,6 +140,7 @@ class App {
   // Start-up is over: get the shaders the views have not needed yet ready meanwhile.
   void warmUp();
   bool warming() const;
+  std::string lastCommand() const { return session_.command() ? session_.command()->name : ""; }
   bool resting() const;  // the screen has nothing to animate, so the next frame can wait for input
   void openFile(const std::string& path);
   // Run fully typed command lines separated by ';' (start-up scripts, demos).
@@ -152,6 +153,8 @@ class App {
 
  private:
   void noticeActivity();
+  int drawn_ = 0;
+  ObjectId cageShown_ = kNoObject;
   double lastActive_ = 0;
   std::uint64_t lastSeen_ = 0;
   // layout
@@ -424,7 +427,7 @@ class App {
   const CpCache* controlNet(ObjectId id);
   bool pointsCommand(const std::string& line);
   bool pickedPointsCommand(const std::string& lowered);  // Weight, MoveUVN, Delete, SelU ... on picked control points
-  void editPicked(const char* undo, const std::function<TopoDS_Shape(const TopoDS_Shape&, const std::vector<int>&)>& edit);
+  void editPicked(const char* undo, const std::function<TopoDS_Shape(const Object&, const std::vector<int>&)>& edit);
   bool displayModeCommand(const std::string& line);
   bool viewCommand(const std::string& line);          // view_commands.cpp: Zoom, Pan, SetView, NamedView ...
   void saveView(ViewPanel& v);                        // remember the camera for UndoView

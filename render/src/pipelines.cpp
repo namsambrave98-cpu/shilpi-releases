@@ -4,6 +4,7 @@
 #include "shaders_material.hpp"
 
 #include <akriti/render/gpu.hpp>
+#include <akriti/trace.hpp>
 
 #include <vector>
 
@@ -159,6 +160,8 @@ WGPUShaderModule Pipelines::module(bool rendered) {
 
 WGPURenderPipeline Pipelines::make(Key key) {
   const auto [pipe, s] = key;
+  static const char* names[kPipeCount] = {"faces", "edges", "overlay", "overlay on top", "wide edges", "hidden edges", "see-through faces", "cut faces", "picking faces", "picking edges", "shadows", "materials", "glass"};
+  const trace::Step step(std::string("shader for ") + names[int(pipe)] + " (" + std::to_string(s) + " samples)");
   const WGPUShaderModule sm = module(pipe == Pipe::Render || pipe == Pipe::Glass);
 
   // Vertex layouts.

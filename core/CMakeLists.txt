@@ -90,6 +90,7 @@ add_library(akriti_core
   src/io_3dm_render.cpp
   src/version.cpp
   src/leave.cpp
+  src/trace.cpp
   src/graph.cpp
   src/builtin_nodes.cpp
   src/draft/entity.cpp

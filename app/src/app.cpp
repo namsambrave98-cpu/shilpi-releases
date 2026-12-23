@@ -1,6 +1,7 @@
 #include "app.hpp"
 #include "ai_screen.hpp"
 
+#include <akriti/trace.hpp>
 #include <akriti/mesh.hpp>
 #include <imgui_internal.h>
 #include <akriti/annotation.hpp>
@@ -85,23 +86,29 @@ bool textInputActive() { return ImGui::GetIO().WantTextInput; }
 
 App::App(render::Gpu& gpu, GLFWwindow* window)
     : gpu_(gpu), window_(window), cache_(gpu), session_(doc_, [this](const std::string& m) { print(m); }) {
+  std::unique_ptr<trace::Step> part;
+  auto at = [&](const char* what) { part = nullptr, part = std::make_unique<trace::Step>(what); };
   const char* names[4] = {"Top", "Front", "Right", "Perspective"};
   for (int i = 0; i < 4; ++i) {
     views_[i].title = names[i];
     views_[i].cam.kind = render::viewFromName(names[i]);
     views_[i].vr = std::make_unique<render::ViewportRenderer>(gpu_, cache_);
   }
+  at("layers and materials");
   layersUi_ = std::make_unique<LayersPanel>(doc_, [this](const std::string& m) { print(m); });
   materialsUi_ = std::make_unique<MaterialsPanel>(doc_, gpu_, cache_, MaterialsPanel::Host{[this](const std::string& m) { print(m); },
                                                                                             [this](const std::string& c) { runCommandLine(c); },
                                                                                             [this] { views_[activeView_].opt.rendered = true, views_[activeView_].opt.shaded = true; },
                                                                                             [this] { showSideTab_ = kMaterialsTab, rightBar_ = true; }});
   layoutsUi_ = std::make_unique<LayoutsUi>(*this);
+  at("drafting screen");
   draft_ = std::make_unique<DraftUi>(gpu_, DraftUi::Host{[this] { setPersona(Persona::Model); }, [this] { setPersona(Persona::Bim); }, [this] { requestQuit(); }, [this] { quit_ = true; },
                                                          [this](const std::string& p) { setPersona(Persona::Model); openFile(p); }});
+  at("settings");
   loadPrefs();
   setPersona(Persona::Model);
   nodeEditor_ = std::make_unique<NodeEditor>(graph_);
+  at("Grasshopper");
   grasshopper_ = std::make_unique<GrasshopperPanel>(doc_, [this](const std::string& m) { print(m); });
 #if AKRITI_HAVE_PYTHON
   graph_.setPythonHook([this](const std::string& code, const std::map<std::string, std::string>& in,
@@ -116,7 +123,9 @@ App::App(render::Gpu& gpu, GLFWwindow* window)
   print("Graphics: " + gpu_.info().adapter + " (" + gpu_.info().backend + ")");
   print("Type a command (Box, Line, ExtrudeCrv ...), or pick a tool on the left. Right-click repeats; middle-click opens the radial menu.");
   markSaved();
+  at("AI connection");
   ai_ = std::make_unique<AiScreen>(*this);
+  at("new file");
   startTemplate();
   startUpNotes();
 }
@@ -518,8 +527,19 @@ void App::frame() {
     ai_->draw();
     return;
   }
+  // The first frames say in the start-up log which part they are at.
+  std::unique_ptr<trace::Step> part;
+  auto at = [&, first = drawn_++ < 3](const char* what) {
+    if (first) part = nullptr, part = std::make_unique<trace::Step>(what);
+  };
+  at("keys");
   materialsUi_->newFrame();
   noticeActivity();
+  // A new control shows its points straight away.
+  if (session_.command() && session_.command()->name == "CageEdit" && session_.status() == CommandSession::Status::Done && !doc_.lastCreated().empty() && doc_.lastCreated()[0] != cageShown_) {
+    cageShown_ = doc_.lastCreated()[0];
+    if (doc_.get(cageShown_)) pointsOn_.insert(cageShown_), editPoints_.erase(cageShown_), doc_.clearSelection();
+  }
   if (!asked_) handleKeys();
   applyCPlaneChange();
   if (auto parts = session_.takeParts(); !parts.empty()) {
@@ -529,6 +549,7 @@ void App::frame() {
   watchAids();
   const ImGuiViewport* vp = ImGui::GetMainViewport();
   const float s = ImGui::GetFontSize() / 13.0f;
+  at("menus");
   menuBar();
   // Top to bottom, as in Rhino: command line, toolbars, viewports between the tools on the
   // left and the panels on the right, then object snaps and the status bar.
@@ -536,6 +557,7 @@ void App::frame() {
   const float line = ImGui::GetTextLineHeightWithSpacing();
   float y = origin.y;
   float cmdH = cmdRows_ * line + ImGui::GetFrameHeight() + 14 * uiPx();
+  at("command line and toolbars");
   commandArea({origin.x, y}, {full.x, cmdH});
   y += cmdH;
   float barsH = toolbarHeight();
@@ -547,6 +569,7 @@ void App::frame() {
   float leftW = leftBar_ ? sideBarWidth() : 0.f;
   float rightW = rightBar_ ? std::clamp(float(rightWidth_) * uiPx(), 180 * uiPx(), full.x * 0.5f) : 0.f;
   if (leftBar_) sideBar({origin.x, y}, {leftW, bottom - y});
+  at("panels");
   if (rightBar_) sidePanel({origin.x + full.x - rightW, y}, {rightW, bottom - y});
   const float top = y;
   float viewH = bottom - top;
@@ -564,10 +587,13 @@ void App::frame() {
     ImGui::PopStyleVar();
   }
   const float tabsH = viewTabs_ ? ImGui::GetFrameHeight() : 0.f;
+  at("views");
   viewportArea({origin.x + leftW, top}, {full.x - leftW - rightW, viewH - tabsH});
   if (viewTabs_) viewportTabs({origin.x + leftW, top + viewH - tabsH}, {full.x - leftW - rightW, tabsH});
+  at("status bar");
   if (snapBar_) snapBar({origin.x, bottom}, {full.x, snapH});
   statusBar({origin.x, bottom + snapH}, {full.x, statusH});
+  at("windows");
   grasshopper_->frame(s);
   radialMenu();
   optionWindow();

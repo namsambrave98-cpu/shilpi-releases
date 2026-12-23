@@ -2,6 +2,8 @@
 #include "app.hpp"
 
 #include <akriti/leave.hpp>
+#include <akriti/trace.hpp>
+#include "settings.hpp"
 #include <akriti/render/gpu.hpp>
 #include <akriti/version.hpp>
 
@@ -127,21 +129,12 @@ void applyStyle(float scale) {
   s.ScaleAllSizes(scale);
 }
 
-// With AKRITI_TIMING set to a file, how long each part of starting up takes goes there.
-void timing(const char* what) {
-  static const char* path = std::getenv("AKRITI_TIMING");
-  if (!path) return;
-  static const auto start = std::chrono::steady_clock::now();
-  if (FILE* f = std::fopen(path, "a")) {
-    std::fprintf(f, "%8.0f ms  %s\n", std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count(), what);
-    std::fclose(f);
-  }
-}
-
 }  // namespace
 
 static int run(int argc, char** argv) {
-  timing("start");
+  trace::open(app::settingsFolder() / "startup-log.txt");
+  trace::note(buildInfo());
+  auto step = std::make_unique<trace::Step>("opening the window");
   glfwSetErrorCallback([](int code, const char* msg) { std::fprintf(stderr, "GLFW error %d: %s\n", code, msg); });
   if (!glfwInit()) {
     std::fprintf(stderr, "Could not start the window system.\n");
@@ -200,7 +193,8 @@ static int run(int argc, char** argv) {
       return 1;
     }
   }
-  timing("graphics found");
+  trace::note("graphics: " + gpu->info().adapter + ", " + gpu->info().backend + ", screen scale " + std::to_string(uiScale));
+  step = std::make_unique<trace::Step>("fonts");
   WGPUSurfaceCapabilities caps = WGPU_SURFACE_CAPABILITIES_INIT;
   wgpuSurfaceGetCapabilities(ss.surface, gpu->adapter(), &caps);
   if (caps.formatCount > 0) {
@@ -231,9 +225,9 @@ static int run(int argc, char** argv) {
   ii.RenderTargetFormat = ss.format;
   ImGui_ImplWGPU_Init(&ii);
 
-  timing("fonts and window ready");
+  step = std::make_unique<trace::Step>("setting up the program");
   app::App application(*gpu, window);
-  timing("program ready");
+  step.reset();
   for (int i = 1; i < argc; ++i) application.openFile(argv[i]);
 
   // Files dropped on the window are opened (or imported).
@@ -260,11 +254,12 @@ static int run(int argc, char** argv) {
   while (!glfwWindowShouldClose(window) && !application.quitRequested()) {
     if (application.resting()) glfwWaitEventsTimeout(0.25);
     else glfwPollEvents();
+    trace::beat(application.lastCommand());
     application.pumpAi();
     static double lastFrame = 0, longest = 0;
     if (!warmed && frameNo > 3) {
       longest = std::max(longest, glfwGetTime() - lastFrame);
-      if (!application.warming()) warmed = true, timing(("every shader ready; the longest wait for a frame meanwhile was " + std::to_string(int(longest * 1000)) + " ms").c_str());
+      if (!application.warming()) warmed = true, trace::note("all shaders are ready; the longest wait for a picture meanwhile was " + std::to_string(int(longest * 1000)) + " ms");
     }
     lastFrame = glfwGetTime();
     if (glfwGetWindowAttrib(window, GLFW_ICONIFIED)) {
@@ -278,11 +273,14 @@ static int run(int argc, char** argv) {
     // Commands given in AKRITI_STARTUP_COMMANDS (';'-separated) run once the window is up.
     if (shotScript && frameNo == 2) application.runCommands(shotScript);
 
+    std::unique_ptr<trace::Step> drawing;
+    if (frameNo < 5) drawing = std::make_unique<trace::Step>("drawing frame " + std::to_string(frameNo + 1));
     ImGui_ImplWGPU_NewFrame();
     ImGui_ImplGlfw_NewFrame();
     ImGui::NewFrame();
     application.frame();
     ImGui::Render();
+    if (drawing) drawing = nullptr, drawing = std::make_unique<trace::Step>("showing frame " + std::to_string(frameNo + 1));
 
     std::string t = application.title();
     if (t != lastTitle) {
@@ -319,7 +317,8 @@ static int run(int argc, char** argv) {
     wgpuSurfacePresent(ss.surface);
     wgpuTextureViewRelease(view);
     wgpuTextureRelease(st.texture);
-    if (++frameNo <= 5) timing(("frame " + std::to_string(frameNo)).c_str());
+    ++frameNo;
+    if (frameNo <= 5) trace::note("frame " + std::to_string(frameNo) + " is on the screen, " + std::to_string(fbw) + " x " + std::to_string(fbh));
     if (frameNo == 3) application.warmUp();
     if (shotFrames && frameNo >= shotFrames) break;
   }
