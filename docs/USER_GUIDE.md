@@ -22,7 +22,11 @@
 
 Click an object to select it. Drag a box from left to right for a **window**
 (only objects wholly inside are picked) or from right to left for a
-**crossing** (anything the box touches, hidden or not). The **selection
+**crossing** (anything the box touches, hidden or not). A drag that starts on
+an object moves it, as in Rhino; hold Alt before you press to draw a box from
+there, or choose *Only picked objects move* under Options, Mouse and selection.
+Tap or hold Alt while dragging to leave a copy. When several objects lie under
+a click, a small list asks which one, and shows each as you point at it. The **selection
 filter** (*Filter* in the status bar) sets which kinds can be picked: points,
 curves, surfaces, polysurfaces and solids, meshes, annotations, and for
 commands that take them, edges and faces. While a kind is filtered out it
@@ -146,7 +150,8 @@ In Macros and command files, `Pause` waits for one answer and `MultiPause` until
 | Enter or Space | Finish input / repeat last command |
 | Esc | Cancel the command, or clear the selection |
 | Up / Down | Command history |
-| Tab | Complete the command name |
+| Letters | A list of commands that match; click one, or choose with Up and Down and press Enter |
+| Tab | Complete the command name; while a point is asked for, lock the direction |
 | Ctrl+Z / Ctrl+Y | Undo / redo |
 | Ctrl+S, Ctrl+O, Ctrl+N | Save, open or import, new |
 | Ctrl+E | Zoom extents in every view |
@@ -154,6 +159,22 @@ In Macros and command files, `Pause` waits for one answer and `MultiPause` until
 | Ctrl+L / Ctrl+Alt+L | Lock the selection / unlock everything |
 | Delete | Delete the selection |
 | F4 / F7 / F8 | Shaded on/off, grid on/off, ortho on/off |
+
+### Your own keys and short names
+
+The gear at the top right of every screen, or `Options`, opens the settings.
+
+- **Keyboard**: press *Set a key...*, press the keys, type or pick a command, *Keep*. The 3D and drafting screens have their own keys.
+- **Short names**: `ze` runs `Zoom Extents`. Rhino's usual ones are there; add yours, with options if you like. The drafting screen keeps its own list.
+- **Toolbars**: see below.
+
+### Moving and changing toolbars
+
+- Drag a tab along the strip to reorder it, off the strip to let it float, or to any side of the views to dock it there. Drop it on other tabs to join them. The dotted handle moves a whole group.
+- Hold Shift and drag a button to move it, with Ctrl too for a copy.
+- Right-click a tab, or click the small gear at the end of the strip, to hide and show toolbars, make a new one, change the size of the buttons or lock everything in place.
+- With the *Toolbars* page of Options open, click a button to change what it does, its right click, its picture and the relatives behind its triangle. Drag commands from the list onto a toolbar, and drag buttons off to take them away.
+- `ToolbarReset` puts everything back.
 
 ## Typing points and values
 
@@ -316,7 +337,9 @@ command line below, the same command names and short forms (`L`, `PL`, `C`,
   cancels, F3 snaps, F7 grid, F8 ortho, F9 snap to grid, F10 polar, F11
   tracking, F12 boxes at the cursor, Ctrl+1 properties, Ctrl+0 clean screen.
 - **Mouse.** Wheel zooms, wheel-drag pans, double wheel click shows
-  everything. Drag right for a window, left for a crossing window. Right-click
+  everything. Drag right for a window, left for a crossing window, also from on
+  top of an object. Drag something that is picked to move it, with Alt to copy
+  it. Tab locks the direction from the last point. Right-click
   for a menu, Shift+right-click for one-time snaps.
 - **Lengths.** Plain numbers are in the drawing's units. `5'6"` and `5'-6 1/2"`
   work in drawings made in inches. `@100<45` and `@50,0` are relative.
@@ -434,7 +457,7 @@ programs show them too.
 
 ### Options, notes and copies
 
-- `Options` holds the settings of the file (units, tolerance, scales) and of Akriti (snaps, moving, view, files).
+- `Options` holds the settings of the file (units, tolerance, scales) and of Akriti: appearance, view, mouse, snaps, gumball, keys, short names, toolbars, the drafting screen and files. The box at its top finds a setting by name.
 - Unsaved work is kept every 10 minutes. If Akriti closes by accident, `Autosave Recover` opens the newest copy.
 - `IncrementalSave` saves as the next number, `SaveACopy` leaves you in the file you had, `SaveAsTemplate` makes new files start as this one, `Revert` goes back to the saved file.
 - `Notes` and `DocumentText` are kept with the file. `Macros` keeps lists of commands to run again.
