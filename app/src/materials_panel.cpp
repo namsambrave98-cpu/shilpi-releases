@@ -135,6 +135,7 @@ MaterialsPanel::MaterialsPanel(Document& doc, render::Gpu& gpu, const render::Sc
       refresh_([&cache] { cache.materials().refresh(); }), previews_(std::make_unique<render::MaterialPreviews>(gpu)),
       bigCache_(std::make_unique<render::SceneCache>(gpu, &cache)), big_(std::make_unique<render::ViewportRenderer>(gpu, *bigCache_)) {
   g_previews = previews_.get();
+  ImGui::GetIO().ConfigDragClickToInputText = true;  // click a number to type it, drag to slide it
 }
 MaterialsPanel::~MaterialsPanel() { g_previews = nullptr; }
 
@@ -334,7 +335,7 @@ void MaterialsPanel::preview(const RenderMaterial& m) {
 }
 
 void MaterialsPanel::pickPicture(RenderMaterial& m, TexSlot slot) {
-  std::string p = openFileDialog("Picture for " + std::string(texSlotName(slot)), kPictures);
+  std::string p = openFileDialog("Picture for " + std::string(slot == TexSlot::Color ? "Colour" : texSlotName(slot)), kPictures);
   if (p.empty()) return;
   guard([&] {
     Transaction tx(doc_, "Texture picture");
@@ -363,7 +364,7 @@ bool MaterialsPanel::textureEditor(RenderMaterial& m, TexSlot slot) {
     ImGui::SameLine();
   }
   ImGui::SetNextItemWidth(t.used() ? ImGui::CalcItemWidth() - ImGui::GetFrameHeightWithSpacing() : ImGui::CalcItemWidth());
-  if (ImGui::BeginCombo(texSlotName(slot), what.c_str(), ImGuiComboFlags_HeightLarge)) {
+  if (ImGui::BeginCombo(slot == TexSlot::Color ? "Colour" : texSlotName(slot), what.c_str(), ImGuiComboFlags_HeightLarge)) {
     if (ImGui::Selectable("None", !t.used())) t = {}, ch = true;
     if (ImGui::Selectable("Picture...", t.pattern == TexturePattern::Image)) {
       ImGui::EndCombo();

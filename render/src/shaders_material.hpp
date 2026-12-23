@@ -391,7 +391,7 @@ fn skyColor(d : vec3<f32>) -> vec3<f32> {
   let up = clamp(d.z, -1.0, 1.0);
   let horizon = vec3<f32>(0.86, 0.89, 0.93);
   let zenith = vec3<f32>(0.42, 0.58, 0.82);
-  let ground = vec3<f32>(0.36, 0.34, 0.31);
+  let ground = vec3<f32>(0.52, 0.51, 0.49);
   if (up >= 0.0) { return mix(horizon, zenith, pow(up, 0.6)); }
   return mix(horizon, ground, pow(-up, 0.4));
 }
@@ -411,16 +411,23 @@ fn environment(d : vec3<f32>, rough : f32) -> vec3<f32> {
   var c = skyColor(d);
   let edge = 0.03 + rough * 0.5;
   c = c * mix(0.62, 1.0, smoothstep(-edge, edge, d.z));
-  c = mix(c, vec3<f32>(0.66, 0.70, 0.75), rough * rough * 0.8);
+  c = mix(c, vec3<f32>(0.66, 0.70, 0.75), rough * rough * 1.4);
   let a = softbox(d, normalize(vec3<f32>(-0.62, -0.62, 0.48)), normalize(vec3<f32>(0.62, -0.62, 0.0)), vec2<f32>(0.55, 0.38), rough);
   let b = softbox(d, normalize(vec3<f32>(0.80, -0.35, 0.35)), normalize(vec3<f32>(0.35, 0.80, 0.0)), vec2<f32>(0.22, 0.50), rough);
   let t = softbox(d, vec3<f32>(0.0, 0.0, 1.0), vec3<f32>(1.0, 0.0, 0.0), vec2<f32>(0.5, 0.5), rough);
   return c + vec3<f32>(1.0, 0.98, 0.94) * (a * 1.5 + b * 0.9 + t * 0.5);
 }
 
-fn aces(x : vec3<f32>) -> vec3<f32> {
-  let a = 2.51; let b = 0.03; let c = 2.43; let d = 0.59; let e = 0.14;
-  return clamp((x * (a * x + b)) / (x * (c * x + d) + e), vec3<f32>(0.0), vec3<f32>(1.0));
+// Colours stay as chosen up to a bright tone, and only highlights are bent towards white, as in
+// Khronos's published PBR Neutral curve for showing products in their true colours.
+fn toneMap(c : vec3<f32>) -> vec3<f32> {
+  let start = 0.72;
+  let peak = max(c.r, max(c.g, c.b));
+  if (peak < start) { return max(c, vec3<f32>(0.0)); }
+  let d = 1.0 - start;
+  let top = 1.0 - d * d / (peak + d - start);
+  let g = 1.0 - 1.0 / (0.15 * (peak - top) + 1.0);
+  return mix(max(c, vec3<f32>(0.0)) * (top / peak), vec3<f32>(top), g);
 }
 fn toLinear(c : vec3<f32>) -> vec3<f32> { return pow(c, vec3<f32>(2.2)); }
 
@@ -488,7 +495,7 @@ fn envShare(f0 : vec3<f32>, rough : f32, nv : f32) -> vec3<f32> {
 
   // Lights: a warm sun high in the south-west, the surroundings, and a weak headlight so nothing goes black.
   let sunDir = normalize(vec3<f32>(-0.45, -0.55, 0.70));
-  let sunCol = vec3<f32>(1.0, 0.95, 0.86) * 2.4;
+  let sunCol = vec3<f32>(1.0, 0.965, 0.90) * 2.4;
   let a = rough * rough;
   let f0 = mix(vec3<f32>(mtl.p.z), base, metal);
   let diffuseCol = base * (1.0 - metal);
@@ -518,12 +525,17 @@ fn envShare(f0 : vec3<f32>, rough : f32, nv : f32) -> vec3<f32> {
     // The side turned from the sun is dark whatever the map says.
     lit = lit * smoothstep(-0.02, 0.05, dot(gn, sunDir));
   }
-  let skyDiffuse = mix(skyColor(vec3<f32>(0.0, 0.0, -1.0)), skyColor(vec3<f32>(0.0, 0.0, 1.0)), n.z * 0.5 + 0.5);
+  var skyDiffuse = mix(skyColor(vec3<f32>(0.0, 0.0, -1.0)), skyColor(vec3<f32>(0.0, 0.0, 1.0)), n.z * 0.5 + 0.5);
+  skyDiffuse = mix(vec3<f32>(lum(skyDiffuse)), skyDiffuse, 0.35);  // or white things would look blue
   var diffuse = diffuseCol / PI * (vec3<f32>(1.0) - F) * sunCol * nl * lit;
   diffuse = diffuse + diffuseCol * skyDiffuse * (0.7 + 0.15 * lit) + diffuseCol * 0.08 * nv;
   let r = reflect(-v, n);
   var spec = min(specSun, vec3<f32>(12.0)) * sunCol * nl * lit;
-  spec = spec + environment(r, rough) * envShare(f0, rough, nv);
+  // What is reflected is not there to be scattered, and a matt surface hides part of it in its own
+  // hollows: without this, matt colours come out hazy.
+  let share = envShare(f0, rough, nv);
+  spec = spec + environment(r, rough) * share * mix(1.0, 0.4, rough * rough);
+  diffuse = diffuse * (vec3<f32>(1.0) - share);
   if (mtl.c.z > 0.0) {
     // Cloth: a soft glow where it turns away.
     diffuse = diffuse + mix(base, vec3<f32>(1.0), 0.3) * mtl.c.z * 0.5 * pow(1.0 - nv, 3.0) * skyDiffuse;
@@ -546,15 +558,17 @@ fn envShare(f0 : vec3<f32>, rough : f32, nv : f32) -> vec3<f32> {
   if (opacity < 0.99) {
     // The picture behind is in display colours, so the cover goes on after tone mapping.
     let cover = clamp(max(alpha, lum(sum)), 0.0, 1.0);
-    return vec4<f32>(pow(aces(sum / cover * 1.1), vec3<f32>(1.0 / 2.2)) * cover, cover);
+    return vec4<f32>(pow(toneMap(sum / cover * 1.4), vec3<f32>(1.0 / 2.2)) * cover, cover);
   }
-  var shade = pow(aces(sum * 1.1), vec3<f32>(1.0 / 2.2));
+  var shade = pow(toneMap(sum * 1.4), vec3<f32>(1.0 / 2.2));
   if (obj.mat.z > 0.0) {
     // The ground runs out into the sky instead of ending at an edge.
     let d = length(i.local.xy - vec2<f32>(obj.mat.z)) / obj.mat.z;
     shade = mix(shade, frame.sky.rgb, smoothstep(0.35, 0.98, d));
   }
-  return vec4<f32>(shade, 1.0);
+  // A breath of noise, so that wide soft shades have no bands.
+  let q = fract(sin(dot(floor(i.pos.xy), vec2<f32>(12.9898, 78.233))) * 43758.5453);
+  return vec4<f32>(shade + (q - 0.5) / 255.0, 1.0);
 }
 )WGSL";
 
