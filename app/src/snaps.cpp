@@ -251,7 +251,7 @@ SnapResult snap(const Document& doc, const render::SceneCache& cache, const rend
         double d = (ax + dx * t - px) * (ax + dx * t - px) + (ay + dy * t - py) * (ay + dy * t - py);
         if (d < best) best = d, at = a + (b - a) * t;
       }
-      if (best >= reach) continue;
+      if (best >= reach || ei == 0) continue;   // 0: an isocurve, which is not an edge
       if (!edges.empty() && edges.back().id == id && edges.back().edge == ei) {  // the same edge, from the piece before
         if (best < edges.back().d2) edges.back().at = at, edges.back().d2 = best;
       } else {

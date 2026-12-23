@@ -1,5 +1,6 @@
 // The Annotation Styles window, and the settings of selected dimensions, text and hatches in Properties.
 #include "app.hpp"
+#include "prop_rows.hpp"
 
 #include <akriti/annotation.hpp>
 #include <akriti/draft/text.hpp>
@@ -126,19 +127,9 @@ void table(const char* id, const std::function<void()>& rows) {
 // ---- Properties of selected dimensions and text ------------------------------------------------
 
 void App::annotationProperties() {
-  std::vector<ObjectId> notes, hatches;
-  for (auto id : doc_.selection()) {
-    auto o = doc_.get(id);
-    if (o && o->annotation) notes.push_back(id);
-    if (o && hatching::isHatch(*o) && o->drafting->fill) hatches.push_back(id);
-  }
-  const bool busy = session_.status() == CommandSession::Status::Collecting;
-  if (!hatches.empty() && notes.empty()) {
-    ImGui::SeparatorText("Hatch");
-    auto o = doc_.get(hatches[0]);
-    ImGui::Text("%s, scale %g, turned %g\xC2\xB0", o->drafting->hatch.c_str(), o->drafting->fill->scale, o->drafting->fill->angle);
-    if (ImGui::Button("Change pattern, scale or colour") && !busy) startCommand("HatchEdit");
-  }
+  std::vector<ObjectId> notes;
+  for (auto id : doc_.selection())
+    if (auto o = doc_.get(id); o && o->annotation) notes.push_back(id);
   if (notes.empty()) return;
   auto change = [&](const std::string& label, const std::function<void(Annotation&)>& f) {
     try {
@@ -155,7 +146,8 @@ void App::annotationProperties() {
     }
   };
   const Annotation a = *doc_.get(notes[0])->annotation;
-  ImGui::SeparatorText(notes.size() > 1 ? "Text and dimensions" : a.kind == "Text" ? "Text" : a.kind == "Leader" ? "Leader" : a.kind == "Table" ? "Table" : a.kind == "Dot" ? "Dot" : "Dimension");
+  const char* what = notes.size() > 1 ? "Text and dimensions" : a.kind == "Text" ? "Text" : a.kind == "Leader" ? "Leader" : a.kind == "Table" ? "Table" : a.kind == "Dot" ? "Dot" : "Dimension";
+  if (!props::section(what)) return;
 
   if (notes.size() == 1 && a.kind != "CentreMark") {
     static ObjectId whose = kNoObject;
@@ -167,12 +159,14 @@ void App::annotationProperties() {
     if (ImGui::IsItemDeactivatedAfterEdit() && words != a.text) change("Edit text", [&](Annotation& n) { n.text = words; });
     if (drafting::isDimension(a)) ImGui::TextDisabled("<> is the measured figure: %s", a.display.c_str());
   }
-  ImGui::SetNextItemWidth(-60 * uiPx());
-  if (ImGui::BeginCombo("Style", a.style.c_str())) {
+  if (!props::begin("notestyle")) return;
+  props::row("Style");
+  if (ImGui::BeginCombo("##style", a.style.c_str())) {
     for (auto& s : annotation::styles(doc_))
       if (ImGui::Selectable(s.name.c_str(), s.name == a.style)) change("Annotation style", [&](Annotation& n) { n.style = s.name; });
     ImGui::EndCombo();
   }
+  props::end();
   if (ImGui::Button("Edit styles")) showStyles_ = true;
   if (!a.overrides.empty()) {
     ImGui::SameLine();

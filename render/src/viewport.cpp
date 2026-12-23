@@ -364,7 +364,7 @@ void SceneCache::sync(const Document& doc) {
       for (auto& m : blocks::drawn(doc, *o)) {
         auto& p = entries_[partId(id, n++)];
         p.id = id, p.revision = o->revision, p.part = m;
-        auto t = std::make_shared<DisplayMesh>(tessellate(m->shape));
+        auto t = std::make_shared<DisplayMesh>(tessellate(m->shape, {.isocurves = m->isocurves}));
         upload(p, t, m->kind() == GeomKind::Curve);
         if (m->annotation) p.pointCount = 0;
         all.push_back(*t);
@@ -372,7 +372,7 @@ void SceneCache::sync(const Document& doc) {
       e.mesh = std::make_shared<DisplayMesh>(together(all));
       return;
     }
-    auto t = std::make_shared<DisplayMesh>(tessellate(o->shape));
+    auto t = std::make_shared<DisplayMesh>(tessellate(o->shape, {.isocurves = o->isocurves}));
     if (o->subd) withoutSpokes(*t, *o->subd);
     upload(e, t, o->kind() == GeomKind::Curve);
     if (o->annotation) e.pointCount = 0;  // text has points at its corners; they are not point objects
@@ -825,6 +825,7 @@ void ViewportRenderer::writeObjectUniforms(const Document& doc, const Camera& ca
     if (!curveLike && (mine == Look::Real || (opt.rendered && mine == Look::View))) {
       if (sel) setColor(u.color2, opt.selection, 0.18f), face = c;
       setColor(u.color, face, ghost ? 0.35f : 1.0f);
+      u.mat[0] = o->receivesShadows ? 0.f : 1.f;
       u.mat[1] = 0.5f;
       if (!ghost) addDraws(doc, cam, key, *o, entry, slotToId_.size() - 1);
     }
@@ -1050,6 +1051,7 @@ void ViewportRenderer::addDraws(const Document& doc, const Camera& cam, ObjectId
     const auto n = std::uint32_t(e.mesh->positions.size() / 3);
     d.uvs = needsStored(m) ? cache_.textureCoordinates(id, o) : cache_.noCoordinates(n);
     d.glass = m && m->opacity < 0.99f;
+    d.casts = o.castsShadows;
     d.distance = cam.perspective() ? (centre - cam.eye()).length() : (centre - cam.target).dot(cam.forward());
     draws_.push_back(d);
   };
@@ -1417,7 +1419,7 @@ bool ViewportRenderer::render(const Document& doc, const Camera& cam, const Disp
       wgpuRenderPassEncoderSetBindGroup(sp, 0, shadowFrameGroup_, 0, nullptr);
       std::size_t bound = std::size_t(-1);
       for (const Draw& d : draws_) {
-        if (d.glass) continue;  // see-through faces let the sun by
+        if (d.glass || !d.casts) continue;  // see-through faces let the sun by
         if (d.slot != bound) {
           bindObject(sp, d.slot);
           bindFaces(sp, *drawn_[d.slot]);

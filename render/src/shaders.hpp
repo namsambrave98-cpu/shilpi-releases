@@ -29,7 +29,7 @@ struct Obj {
   edgeColor : vec4<f32>,
   ids       : vec4<u32>,  // x: pick slot, y: cut faces: their own plane, z: a bit for each clipping plane that leaves it whole
   color2    : vec4<f32>,  // Rendered: highlight colour of picked objects, w: how much
-  mat       : vec4<f32>,  // Rendered, without a material: y roughness, z half the size of the ground (0 = not the ground)
+  mat       : vec4<f32>,  // Rendered: x 1 takes no shadows; without a material y roughness, z half the size of the ground (0 = not the ground)
   line      : vec4<f32>,  // edges: x width (px), y entries in the dash pattern, z model mm per pattern mm, w pattern length
   dash      : array<vec4<f32>, 2>,   // dash, gap, dash, gap ... (pattern mm)
   hatchU    : vec4<f32>,  // cut faces: x axis of the hatch and its start (mm, from the camera target)

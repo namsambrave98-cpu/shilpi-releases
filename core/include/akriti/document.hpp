@@ -294,6 +294,9 @@ struct Object {
   std::optional<BimComponent> bim;
   std::optional<ParametricComponent> parametric;
   PlotAttributes plot;                // linetype, print colour and width, section style
+  int isocurves = 0;                  // lines along a surface in the views: 0 none, else Rhino's density
+  bool castsShadows = true;           // in Rendered views and Render
+  bool receivesShadows = true;
   LayoutId space = 0;                 // 0 = in the model, else on this layout's page
   std::optional<DetailView> detail;   // a detail on a layout
   std::optional<ClipOptions> clip;    // a clipping plane's settings; empty = cuts everything everywhere
