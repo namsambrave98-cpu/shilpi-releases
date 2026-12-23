@@ -17,10 +17,6 @@ std::string str(WGPUStringView v) {
 // Which graphics APIs to try. Windows prefers Direct3D 12 (the most mature driver
 // path on Windows, Snapdragon included); AKRITI_GRAPHICS=vulkan|dx12|gl|all overrides.
 static WGPUInstanceBackend preferredBackends(bool fallback) {
-  if (const char* want = std::getenv("AKRITI_GRAPHICS")) {  // a way round a driver that misbehaves
-    if (std::string(want) == "vulkan") return WGPUInstanceBackend_Vulkan;
-    if (std::string(want) == "dx12") return WGPUInstanceBackend_DX12;
-  }
   if (const char* e = std::getenv("AKRITI_GRAPHICS")) {
     std::string v = e;
     if (v == "vulkan") return WGPUInstanceBackend_Vulkan;
