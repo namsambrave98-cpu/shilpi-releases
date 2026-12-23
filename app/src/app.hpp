@@ -204,7 +204,8 @@ class App {
   // annotation_draw.cpp: letters, arrowheads, masks and dots over a view. `proj`: model to screen.
   using Projector = std::function<bool(const Vec3&, ImVec2&)>;
   void drawAnnotation(ViewPanel& v, ImDrawList* dl, ObjectId id, const Annotation& a, const Color& c, const Projector& proj) const;
-  void drawHatchExtras(const Object& o, ImDrawList* dl, const Color& c, const Projector& proj) const;
+  void drawCurveArrows(const Object& o, ImDrawList* dl, const Color& c, const Projector& proj) const;
+  void drawHatchBackgrounds(ImDrawList* dl, const std::vector<ObjectId>& ids, const Projector& proj) const;
   // annotation_panel.cpp
   void annotationProperties();
   void stylesWindow();

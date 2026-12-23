@@ -6,8 +6,10 @@
 #include <BOPAlgo_Tools.hxx>
 #include <BRepAdaptor_Curve.hxx>
 #include <BRepAlgoAPI_Common.hxx>
+#include <BRepAlgoAPI_Cut.hxx>
 #include <BRepAlgoAPI_Section.hxx>
 #include <BRepBuilderAPI_MakeFace.hxx>
+#include <BRepPrimAPI_MakePrism.hxx>
 #include <BRepTools_WireExplorer.hxx>
 #include <BRep_Builder.hxx>
 #include <BRep_Tool.hxx>
@@ -253,6 +255,31 @@ std::vector<std::array<double, 4>> hatchLines(const std::vector<Loop>& ls, const
     }
   }
   return out;
+}
+
+TopoDS_Shape clipped(const TopoDS_Shape& s, const std::vector<clip::ClipPlane>& planes) {
+  TopoDS_Shape cur = s;
+  for (auto& p : planes) {
+    BBox b = geom::boundingBox(cur);
+    if (!b.valid()) return {};
+    double lo = 1e300, hi = -1e300;
+    for (int i = 0; i < 8; ++i) {
+      Vec3 q{i & 1 ? b.max.x : b.min.x, i & 2 ? b.max.y : b.min.y, i & 4 ? b.max.z : b.min.z};
+      double h = (q - p.origin).dot(p.normal);
+      lo = std::min(lo, h), hi = std::max(hi, h);
+    }
+    if (hi <= 1e-9) continue;    // nothing to take away
+    if (lo >= -1e-9) return {};  // all of it goes
+    Plane f = sections::frameOf(p);
+    Vec3 c = b.center() - f.origin;
+    double r = b.diagonal() + 1, u = c.dot(f.xAxis), v = c.dot(f.yAxis);
+    gp_Pln pln(gp_Ax3(occ::P(f.origin), occ::D(f.normal()), occ::D(f.xAxis)));
+    TopoDS_Face face = BRepBuilderAPI_MakeFace(pln, u - r, u + r, v - r, v + r).Face();
+    TopoDS_Shape away = BRepPrimAPI_MakePrism(face, occ::V(f.normal() * (hi + r))).Shape();
+    BRepAlgoAPI_Cut cut(cur, away);
+    if (cut.IsDone() && !cut.HasErrors()) cur = cut.Shape();
+  }
+  return cur;
 }
 
 }  // namespace ak::sections

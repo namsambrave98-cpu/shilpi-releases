@@ -22,6 +22,7 @@ add_library(akriti_core
   src/annotation_commands.cpp
   src/hatching.cpp
   src/hatch_commands.cpp
+  src/make2d_commands.cpp
   src/note_json.cpp
   src/sheets.cpp
   src/bim.cpp

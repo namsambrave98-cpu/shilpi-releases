@@ -1344,51 +1344,6 @@ void registerBuiltinCommands(CommandRegistry& r) {
           },
           false});
 
-  add(r, {"Make2D", {"M2D"}, "Hidden-line 2D drawing of objects, laid on the construction plane", "Drawing",
-          Persona::Draft,
-          {objs("Objects to draw", hasFaces), choice("View", {"Top", "Front", "Right", "Back", "Left", "Bottom", "Iso"}, "Top"),
-           choice("Hidden lines", {"Show", "Hide"}, "Hide")},
-          [](CommandContext& c) {
-            std::vector<TopoDS_Shape> shapes;
-            for (auto id : c.objects(0)) shapes.push_back(c.doc().get(id)->shape);
-            std::string v = c.text(1);
-            Vec3 dir{0, 0, -1}, up{0, 1, 0};
-            if (v == "Front") dir = {0, 1, 0}, up = {0, 0, 1};
-            else if (v == "Back") dir = {0, -1, 0}, up = {0, 0, 1};
-            else if (v == "Right") dir = {-1, 0, 0}, up = {0, 0, 1};
-            else if (v == "Left") dir = {1, 0, 0}, up = {0, 0, 1};
-            else if (v == "Bottom") dir = {0, 0, 1}, up = {0, 1, 0};
-            else if (v == "Iso") dir = Vec3{-1, 1, -1}.normalized(), up = {0, 0, 1};
-            auto res = geom::make2D(shapes, dir, up, true);
-            // Lay the drawing beside the model so it does not overlap.
-            BBox b;
-            for (auto& s : shapes) b.add(geom::boundingBox(s));
-            const double gap = std::max(10.0, b.size().x * 0.25);
-            BBox drawing = geom::boundingBox(res.visible);
-            drawing.add(geom::boundingBox(res.hidden));
-            Vec3 offset = drawing.valid() ? Vec3{b.max.x + gap - drawing.min.x, b.min.y - drawing.min.y, -drawing.min.z}
-                                          : Vec3{};
-            Document& d = c.doc();
-            LayerId vis = d.addLayer("Make2D::Visible", Color{0, 0, 0});
-            LayerId hid = d.addLayer("Make2D::Hidden", Color{140, 140, 140});
-            LayerId cur = d.state().currentLayer;
-            auto place = [&](const TopoDS_Shape& s, LayerId layer, bool hidden) {
-              if (s.IsNull() || !TopExp_Explorer(s, TopAbs_EDGE).More()) return;
-              auto moved = geom::move({s, {}}, offset);
-              Object o;
-              o.shape = moved.shape;
-              o.layer = layer;
-              if (hidden) {
-                DraftingComponent dc;
-                dc.linetype = "Hidden";
-                o.drafting = dc;
-              }
-              c.created.push_back(d.add(o));
-            };
-            place(res.visible, vis, false);
-            if (c.text(2) == "Show") place(res.hidden, hid, true);
-            d.setCurrentLayer(cur);
-          }});
   add(r, {"FlatProfile", {"Flatten", "LayFlat"}, "Copy the largest flat face of each object onto the world XY plane",
           "Fabrication", Persona::Draft, {objs("Objects to lay flat", hasFaces)},
           [](CommandContext& c) {
@@ -1576,6 +1531,7 @@ void registerBuiltinCommands(CommandRegistry& r) {
   registerArrayCommands(r);
   registerAnnotationCommands(r);
   registerHatchCommands(r);
+  registerMake2DCommands(r);
 }
 
 }  // namespace ak

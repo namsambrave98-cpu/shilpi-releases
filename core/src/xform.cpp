@@ -226,7 +226,7 @@ void setRememberCopy(bool on) { gRememberCopy = on; }
 
 InputSpec keyed(InputSpec s, std::string key, std::vector<OptionSpec> options) {
   s.key = std::move(key);
-  s.options = std::move(options);
+  if (!options.empty()) s.options = std::move(options);
   return s;
 }
 InputSpec objects(const std::string& prompt, int minCount) { return keyed(objs(prompt, notEmpty, minCount), "obj"); }

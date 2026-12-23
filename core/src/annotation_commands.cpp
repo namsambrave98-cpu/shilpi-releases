@@ -156,7 +156,10 @@ Annotation sketch(const Answers& a, const std::string& kind, std::vector<Vec3> p
 }
 void finish(const Document& doc, Annotation& n) {
   // On a page over a detail, a dimension measures the model behind it.
+  n.measureScale = measureScaleAt(doc, n);
   annotation::resolve(doc, n);
+  // Sizes on a page are sizes on paper: the scale for the model is not for them.
+  if (doc.view().space() != 0 && annotation::number(n, "ModelScale") != 1) annotation::override_(n, "ModelScale", "1");
 }
 ObjectId keep(CommandContext& c, Annotation n) {
   finish(c.doc(), n);

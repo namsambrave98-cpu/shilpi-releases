@@ -126,7 +126,7 @@ void App::drawAnnotation(ViewPanel& v, ImDrawList* dl, ObjectId id, const Annota
   }
 }
 
-void App::drawHatchExtras(const Object& o, ImDrawList* dl, const Color& c, const Projector& proj) const {
+void App::drawCurveArrows(const Object& o, ImDrawList* dl, const Color& c, const Projector& proj) const {
   for (auto& f : drafting::curveArrows(o)) {
     ImVec2 q[64];
     int n = 0;
@@ -134,41 +134,62 @@ void App::drawHatchExtras(const Object& o, ImDrawList* dl, const Color& c, const
       if (n < 64 && proj(p, q[n])) ++n;
     if (n > 2) dl->AddConvexPolyFilled(q, n, u32(c));
   }
-  if (!o.drafting->fill || !o.drafting->fill->background) return;
-  // The background as four-sided pieces, worked out once for each hatch.
+}
+
+// Coloured hatch backgrounds go over the view, so the lines that lie on them are drawn again on top.
+void App::drawHatchBackgrounds(ImDrawList* dl, const std::vector<ObjectId>& ids, const Projector& proj) const {
   struct Kept {
     std::uint64_t revision = 0;
     std::vector<std::array<Vec3, 4>> pieces;
   };
   static std::map<ObjectId, Kept> kept;
-  const HatchFill& h = *o.drafting->fill;
-  auto& k = kept[o.id];
-  if (k.revision != o.revision || k.pieces.empty()) {
-    k = {o.revision, {}};
-    std::vector<std::vector<draft::P2>> loops;
-    for (auto& l : sections::loops(h.region, h.plane, 0.05)) {
-      loops.emplace_back();
-      for (auto& p : l) loops.back().push_back({p[0], p[1]});
-    }
-    for (auto& q : draft::fillPieces(loops, false))
-      k.pieces.push_back({h.plane.toWorld(q[0].x, q[0].y), h.plane.toWorld(q[1].x, q[1].y), h.plane.toWorld(q[2].x, q[2].y), h.plane.toWorld(q[3].x, q[3].y)});
-  }
+  std::vector<BBox> over;
   const ImVec2 white = ImGui::GetFontTexUvWhitePixel();
-  for (auto& f : k.pieces) {
-    ImVec2 q[4];
-    bool ok = true;
-    for (int j = 0; j < 4; ++j) ok = ok && proj(f[std::size_t(j)], q[j]);
-    if (!ok) continue;
-    dl->PrimReserve(6, 4);
-    dl->PrimQuadUV(q[0], q[1], q[2], q[3], white, white, white, white, u32(*h.background));
+  for (auto id : ids) {
+    auto o = doc_.get(id);
+    if (!o || !o->drafting || !o->drafting->fill || !o->drafting->fill->background || !doc_.isVisible(*o)) continue;
+    const HatchFill& h = *o->drafting->fill;
+    auto& k = kept[id];
+    if (k.revision != o->revision || k.pieces.empty()) {  // four-sided pieces, worked out once
+      k = {o->revision, {}};
+      std::vector<std::vector<draft::P2>> loops;
+      for (auto& l : sections::loops(h.region, h.plane, 0.05)) {
+        loops.emplace_back();
+        for (auto& p : l) loops.back().push_back({p[0], p[1]});
+      }
+      for (auto& q : draft::fillPieces(loops, false))
+        k.pieces.push_back({h.plane.toWorld(q[0].x, q[0].y), h.plane.toWorld(q[1].x, q[1].y), h.plane.toWorld(q[2].x, q[2].y), h.plane.toWorld(q[3].x, q[3].y)});
+    }
+    BBox box;
+    for (auto& f : k.pieces) {
+      ImVec2 q[4];
+      bool ok = true;
+      for (int j = 0; j < 4; ++j) ok = ok && proj(f[std::size_t(j)], q[j]), box.add(f[std::size_t(j)]);
+      if (!ok) continue;
+      dl->PrimReserve(6, 4);
+      dl->PrimQuadUV(q[0], q[1], q[2], q[3], white, white, white, white, u32(*h.background));
+    }
+    if (box.valid()) over.push_back(box);
   }
-  // The pattern again, on top of its background.
-  if (auto it = cache_.entries().find(o.id); it != cache_.entries().end() && it->second.mesh)
+  if (over.empty()) return;
+  const auto& sel = doc_.selection();
+  for (auto id : ids) {
+    auto it = cache_.entries().find(id);
+    auto o = doc_.get(id);
+    if (!o || it == cache_.entries().end() || !it->second.mesh || !it->second.mesh->indices.empty() || !doc_.isVisible(*o)) continue;
+    const BBox& b = it->second.mesh->box;
+    bool on = false;
+    for (auto& r : over)
+      on |= b.valid() && b.min.x <= r.max.x + 1e-6 && b.max.x >= r.min.x - 1e-6 && b.min.y <= r.max.y + 1e-6 && b.max.y >= r.min.y - 1e-6 &&
+            b.min.z <= r.max.z + 1e-6 && b.max.z >= r.min.z - 1e-6;
+    if (!on) continue;
+    const ImU32 c = u32(sel.count(id) ? views_[activeView_].opt.selection : doc_.displayColor(*o));
     for (auto& l : it->second.mesh->edgePolylines)
       for (std::size_t i = 1; i < l.size(); ++i) {
         ImVec2 p, q;
-        if (proj(l[i - 1], p) && proj(l[i], q)) dl->AddLine(p, q, u32(c));
+        if (proj(l[i - 1], p) && proj(l[i], q)) dl->AddLine(p, q, c);
       }
+  }
 }
 
 }  // namespace ak::app

@@ -78,21 +78,22 @@ TEST_CASE("split makes two pieces, extend adds length") {
 
 TEST_CASE("linear dimensions measure horizontally or vertically by placement") {
   Document d;
-  auto h = run1(d, "Dim 0,0 600,400 300,-50 3.5");
+  auto h = run1(d, "Dim 0,0 600,400 300,-50");
   auto a = d.get(h)->annotation;
   REQUIRE(a);
   CHECK(a->display == "600");
   CHECK(a->textDir.x == doctest::Approx(1));
-  auto v = run1(d, "Dim 0,0 600,400 -50,200 3.5");
+  auto v = run1(d, "Dim 0,0 600,400 -50,200");
   CHECK(d.get(v)->annotation->display == "400");
   auto al = run1(d, "DimAligned 0,0 300,400 0,100");
   CHECK(d.get(al)->annotation->display == "500");
-  CHECK(countEdges(d.get(h)->shape) >= 3 + 6);  // two extension lines, dim line, two arrows
+  CHECK(countEdges(d.get(h)->shape) == 3);  // two extension lines and the dimension line
+  CHECK(d.get(h)->annotation->fills.size() == 2);  // the arrowheads
 }
 
 TEST_CASE("dimensions follow moves and update when scaled") {
   Document d;
-  auto id = run1(d, "Dim 0,0 100,0 50,-20 2.5");
+  auto id = run1(d, "Dim 0,0 100,0 50,-20");
   CommandSession::runLine(d, "Move #" + std::to_string(id) + " enter 0,0 100,100");
   auto a = *d.get(id)->annotation;
   CHECK(a.points[0].x == doctest::Approx(100));
@@ -100,7 +101,7 @@ TEST_CASE("dimensions follow moves and update when scaled") {
   CommandSession::runLine(d, "Scale #" + std::to_string(id) + " enter 100,100 2");
   a = *d.get(id)->annotation;
   CHECK(a.display == "200");
-  CHECK(a.height == doctest::Approx(5));
+  CHECK(a.height == doctest::Approx(3.5));  // the letters keep their size
   CommandSession::runLine(d, "Rotate #" + std::to_string(id) + " enter 100,100 90");
   a = *d.get(id)->annotation;
   CHECK(a.display == "200");  // still measures along its own (rotated) plane
@@ -109,15 +110,15 @@ TEST_CASE("dimensions follow moves and update when scaled") {
 TEST_CASE("radius, diameter, angle, text and leaders") {
   Document d;
   auto c = run1(d, "Circle 0,0 25");
-  auto r = run1(d, "DimRadius #" + std::to_string(c) + " 50,50 3.5");
+  auto r = run1(d, "DimRadius #" + std::to_string(c) + " 50,50");
   CHECK(d.get(r)->annotation->display == "R25");
-  auto dd = run1(d, "DimDiameter #" + std::to_string(c) + " 10,5 3.5");
+  auto dd = run1(d, "DimDiameter #" + std::to_string(c) + " 10,5");
   CHECK(d.get(dd)->annotation->display == "\xC3\x98" "50");
-  auto ang = run1(d, "DimAngle 0,0 100,0 0,100 50,50 3.5");
+  auto ang = run1(d, "DimAngle Points 0,0 100,0 0,100 50,50");
   CHECK(d.get(ang)->annotation->display == "90\xC2\xB0");
-  auto t = run1(d, "Text 10,10 Shelf 5");
+  auto t = run1(d, "Text 10,10 Shelf");
   CHECK(d.get(t)->annotation->display == "Shelf");
-  auto ld = run1(d, "Leader 0,0 20,20 enter \"18mm ply\" 3.5");
+  auto ld = run1(d, "Leader 0,0 20,20 enter \"18mm ply\"");
   CHECK(d.get(ld)->annotation->display == "18mm ply");
   CommandSession::runLine(d, "SetText #" + std::to_string(r) + " \"<> TYP\"");
   CHECK(d.get(r)->annotation->display == "R25 TYP");
@@ -126,18 +127,18 @@ TEST_CASE("radius, diameter, angle, text and leaders") {
 TEST_CASE("hatch fills a region, with holes") {
   Document d;
   auto outer = run1(d, "Rectangle 0,0 100,50");
-  auto h = run1(d, "Hatch #" + std::to_string(outer) + " enter Lines 1 0");
+  auto h = run1(d, "Hatch #" + std::to_string(outer) + " enter Pattern=Metal Scale=1 Rotation=0 enter");
   auto hs = d.get(h)->shape;
   CHECK(countEdges(hs) > 20);
   BBox b = geom::boundingBox(hs);
   CHECK(b.min.x >= -1e-3);
   CHECK(b.max.x <= 100 + 1e-3);
-  CHECK(d.get(h)->drafting->hatch == "Lines");
+  CHECK(d.get(h)->drafting->hatch == "Metal");
   auto hole = run1(d, "Circle 50,25 10");
-  auto s = run1(d, "Hatch #" + std::to_string(outer) + " #" + std::to_string(hole) + " enter Solid 1 0");
+  auto s = run1(d, "Hatch #" + std::to_string(outer) + " #" + std::to_string(hole) + " enter Pattern=Solid enter");
   CHECK(geom::area(d.get(s)->shape) == doctest::Approx(5000 - 3.14159265358979 * 100).epsilon(1e-4));
   // Lines skip the hole: nothing of the pattern lies inside the circle's middle.
-  auto h2 = run1(d, "Hatch #" + std::to_string(outer) + " #" + std::to_string(hole) + " enter Grid 1 0");
+  auto h2 = run1(d, "Hatch #" + std::to_string(outer) + " #" + std::to_string(hole) + " enter Pattern=Grid Rotation=0 enter");
   CHECK(geom::distance(d.get(h2)->shape, geom::point({50, 25, 0}).shape) > 9.9);
 }
 
@@ -168,8 +169,8 @@ TEST_CASE("construction plane commands report the new plane") {
 TEST_CASE("annotations survive save, open and 2D export") {
   Document d;
   run1(d, "Rectangle 0,0 600,720");
-  run1(d, "Dim 0,0 600,0 300,-60 25");
-  run1(d, "DimRadius #" + std::to_string(run1(d, "Circle 300,360 20")) + " 400,450 25");
+  run1(d, "Dim 0,0 600,0 300,-60");
+  run1(d, "DimRadius #" + std::to_string(run1(d, "Circle 300,360 20")) + " 400,450");
   std::string akr = io::toAkrString(d);
   Document e;
   io::fromAkrString(e, akr);
@@ -196,7 +197,7 @@ TEST_CASE("annotations survive save, open and 2D export") {
 TEST_CASE("sheets lay out views in projection and export a PDF") {
   Document d;
   run1(d, "Box 0,0 600,560 720");
-  run1(d, "Dim 0,0 600,0 300,-60 25");
+  run1(d, "Dim 0,0 600,0 300,-60");
   d.clearSelection();
   CommandSession::runLine(d, "Sheet A3 Standard First");
   auto sh = sheets::load(d);

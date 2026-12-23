@@ -1708,11 +1708,13 @@ void App::drawAnnotations(ViewPanel& v, ImDrawList* dl, ImVec2 p0, float scale, 
     return true;
   };
   const auto& sel = doc_.selection();
-  for (auto id : doc_.objectIds()) {
+  const auto ids = doc_.objectIds();
+  drawHatchBackgrounds(dl, ids, proj);
+  for (auto id : ids) {
     auto o = doc_.get(id);
     if (!o || !doc_.isVisible(*o)) continue;
     const Color c = sel.count(id) ? v.opt.selection : doc_.displayColor(*o);
-    if (o->drafting && (o->drafting->fill || o->drafting->arrows)) drawHatchExtras(*o, dl, c, proj);
+    if (o->drafting && o->drafting->arrows) drawCurveArrows(*o, dl, c, proj);
     if (o->annotation) drawAnnotation(v, dl, id, *o->annotation, c, proj);
   }
   // Dimensions and text as the running command would make them.

@@ -199,6 +199,7 @@ void SceneCache::sync(const Document& doc) {
     e.id = id;
     e.revision = o->revision;
     upload(e, std::make_shared<DisplayMesh>(tessellate(o->shape)), o->kind() == GeomKind::Curve);
+    if (o->annotation) e.pointCount = 0;  // text has points at its corners; they are not point objects
   }
   lastSyncMs_ = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
 }

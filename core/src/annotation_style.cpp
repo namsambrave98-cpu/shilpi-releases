@@ -338,7 +338,7 @@ std::vector<std::string> arguments(const std::string& s) {
   bool quoted = false;
   for (std::size_t i = a + 1; i < b; ++i) {
     char c = s[i];
-    if (c == '"') quoted = !quoted;
+    if (c == '"' || c == '\'') quoted = !quoted;
     else if (c == ',' && !quoted) out.push_back(cur), cur.clear();
     else if (c != ' ' || quoted || !cur.empty()) cur += c;
   }
@@ -352,6 +352,10 @@ ObjectPtr named(const Document& doc, const std::string& s) {
   for (auto id : doc.objectIds())
     if (auto o = doc.get(id); o->name == s) return o;
   return nullptr;
+}
+
+double areaOf(const TopoDS_Shape& s) {
+  return classify(s) == GeomKind::Curve ? geom::area(geom::planarSurface({s}).shape) : geom::area(s);
 }
 
 std::string fieldValue(const Document& doc, const Annotation& a, const std::string& code) {
@@ -377,7 +381,7 @@ std::string fieldValue(const Document& doc, const Annotation& a, const std::stri
   if (name == "objectname") return o->name;
   if (name == "layername") return doc.layerPath(o->layer);
   try {
-    if (name == "area") return formatArea(a, geom::area(o->shape));
+    if (name == "area") return formatArea(a, areaOf(o->drafting && o->drafting->fill ? o->drafting->fill->region : o->shape));
     if (name == "volume") return formatVolume(a, geom::volume(o->shape));
     if (name == "curvelength" || name == "length") return formatLength(a, geom::length(o->shape));
     if (name == "pointcoordinate") {
@@ -421,7 +425,7 @@ void resolve(const Document& doc, Annotation& a) {
       if (!o) continue;
       try {
         auto s = shapeOfRef(doc, id);
-        sum += a.kind == "Area" ? (classify(s) == GeomKind::Curve ? geom::area(geom::planarSurface({s}).shape) : geom::area(s))
+        sum += a.kind == "Area" ? areaOf(o->drafting && o->drafting->fill ? o->drafting->fill->region : s)
                : a.kind == "Volume" ? geom::volume(s) : geom::length(s);
         any = true;
       } catch (const std::exception&) {

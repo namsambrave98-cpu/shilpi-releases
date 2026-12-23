@@ -2,6 +2,7 @@
 // click to pick them (Shift adds, Ctrl removes), drag to move them on the construction plane.
 #include "app.hpp"
 
+#include <akriti/annotation.hpp>
 #include <akriti/geometry.hpp>
 #include <akriti/history.hpp>
 #include <akriti/surfaces.hpp>
@@ -307,6 +308,7 @@ void App::moveControlPointsBy(const Vec3& delta, bool say) {
     std::set<ObjectId> moved;
     for (auto& [id, idx] : byObject) moved.insert(id);
     history::update(doc_, moved, [this](const std::string& m) { print(m); });
+    annotation::refresh(doc_, moved);
     double d = delta.length();
     char buf[96];
     std::snprintf(buf, sizeof buf, "Moved %d control point%s by %.3f mm", int(cpSel_.size()),

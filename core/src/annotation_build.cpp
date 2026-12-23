@@ -612,7 +612,7 @@ TopoDS_Shape build(Annotation& a) {
     auto bl = figures(s, nullptr);
     const std::string ha = value(a, "HorizontalAlign"), va = value(a, "VerticalAlign");
     s.place(bl, p[0], ha == "Left" ? -1 : ha == "Right" ? 1 : 0, va == "Bottom" ? -1 : va == "Top" ? 1 : 0, pl.xAxis);
-    s.vertex(p[0]);
+    if (a.runs.empty()) s.vertex(p[0]);
   } else if (a.kind == "Dot") {
     need(1);
     figures(s, nullptr);
@@ -805,6 +805,7 @@ TopoDS_Shape build(Annotation& a) {
   }
   s.mask();
   if (!a.runs.empty()) {
+    for (auto& q : annotation::textBox(a)) s.vertex(q);  // so the letters count in the object's size
     auto& r = a.runs.front();
     a.textDir = r.dir;
     a.textPoint = r.at - r.dir * (annotation::textWidth(a, r.text) * r.height * 0.5 * r.align);

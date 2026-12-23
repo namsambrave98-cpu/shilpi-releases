@@ -163,7 +163,10 @@ SnapResult snap(const Document& doc, const render::SceneCache& cache, const rend
       double pad = s.radiusPx + (s.center ? std::max(hi[0] - lo[0], hi[1] - lo[1]) : 0);
       if (all && (px < lo[0] - pad || px > hi[0] + pad || py < lo[1] - pad || py > hi[1] + pad)) continue;
     }
-    if (s.end || (s.point && e.pointCount))
+    if (o->annotation) {  // the points it was made from, not the corners of its letters
+      if (s.end || s.point)
+        for (auto& v : o->annotation->points) consider(v, "Point");
+    } else if (s.end || (s.point && e.pointCount))
       for (auto& v : m.vertices) consider(v, e.pointCount ? "Point" : "End");
     if (s.mid)
       for (auto& v : m.edgeMidpoints) consider(v, "Mid");

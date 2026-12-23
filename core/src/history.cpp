@@ -1,5 +1,6 @@
 // History: record how outputs were made and remake them when their inputs change.
 // Also the commands History, HistoryUpdate, HistoryPurge, SelChildren and SelParents.
+#include <akriti/annotation.hpp>
 #include <akriti/history.hpp>
 
 #include "command_helpers.hpp"
@@ -209,6 +210,8 @@ void afterCommand(Document& doc, const CommandDef& def, const std::vector<InputV
   gRemade.clear();
   update(doc, changed, print);
   gRemade.clear();
+  // Areas, lengths and text fields that depend on what just changed.
+  if (auto now = doc.changedInTransaction(); !now.empty()) annotation::refresh(doc, now);
 }
 
 int updateAll(Document& doc, const std::function<void(const std::string&)>& print) {
