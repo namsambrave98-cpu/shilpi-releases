@@ -13,6 +13,7 @@
 #include <string>
 #include <vector>
 
+class GProp_GProps;
 class gp_Trsf;
 
 namespace ak {
@@ -64,7 +65,6 @@ NamedShape chamfer(const NamedShape& solid, double distance, const std::vector<s
 NamedShape shell(const NamedShape& solid, double thickness, const std::vector<std::string>& openFaceNames);
 NamedShape offsetSurface(const NamedShape& shape, double distance);
 NamedShape cap(const NamedShape& openShape);
-NamedShape join(const std::vector<NamedShape>& shapes, double tol);
 std::vector<NamedShape> explode(const NamedShape& shape);
 
 // Plane cut of a shape: the section curves where the plane meets it.
@@ -86,6 +86,9 @@ double volume(const TopoDS_Shape& s);
 double area(const TopoDS_Shape& s);
 double length(const TopoDS_Shape& s);
 Vec3 centroid(const TopoDS_Shape& s);
+// Area (volume = false) or volume, centroid and moments, integrated until they are right to 9 digits. The
+// kernel's quick version samples each surface at a fixed set of points and can be far off on spline surfaces.
+GProp_GProps massProperties(const TopoDS_Shape& s, bool volume);
 double distance(const TopoDS_Shape& a, const TopoDS_Shape& b);
 Vec3 closestPoint(const TopoDS_Shape& s, const Vec3& p);  // the point of a curve or surface nearest p
 bool isValid(const TopoDS_Shape& s);

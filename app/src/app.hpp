@@ -44,6 +44,7 @@ struct ViewPanel {
   render::DisplayOptions opt;
   std::unique_ptr<render::ViewportRenderer> vr;
   ImVec2 pos{0, 0}, size{0, 0};
+  ImVec2 titleSize{0, 0};                    // the corner its title takes
   bool fitPending = true;
   bool locked = false;                       // LockViewport: no orbit, pan or zoom
   std::vector<render::Camera> camUndo, camRedo;  // UndoView / RedoView
@@ -142,9 +143,22 @@ class App {
 
  private:
   // layout
+  // the frame round the views (shell.cpp)
   void menuBar();
-  void personaBar(float y, float h);
-  void toolPalette(const ImVec2& pos, const ImVec2& size);
+  void toolbars(const ImVec2& pos, const ImVec2& size);
+  float toolbarHeight() const;
+  void sideBar(const ImVec2& pos, const ImVec2& size);
+  float sideBarWidth() const;
+  void viewportTabs(const ImVec2& pos, const ImVec2& size);
+  void viewportTitle(ViewPanel& v, int index, ImVec2 p0);
+  void drawAxisIcon(const ViewPanel& v, ImDrawList* dl, ImVec2 corner) const;
+  void snapBar(const ImVec2& pos, const ImVec2& size);
+  void displayPanel();
+  void viewsPanel();
+  void applyTheme(bool light);
+  bool menuCommand(const char* label, const char* command, bool on = false, bool enabled = true);
+  void toolButton(const char* left, const char* right, float size);
+  std::string shortcutFor(const std::string& command);
   void sidePanel(const ImVec2& pos, const ImVec2& size);
   void commandArea(const ImVec2& pos, const ImVec2& size);
   void statusBar(const ImVec2& pos, const ImVec2& size);
@@ -254,6 +268,8 @@ class App {
   void answerAsking(const std::string& text);
   void runShortcut(const std::string& command);
   bool spaceSubmits() const;
+  void feedTyped(const std::string& text);
+  static void appendUtf8(std::string& to, unsigned c);
   void helpWindow();
   void historyWindow();
   void keysWindow();
@@ -271,6 +287,7 @@ class App {
   std::vector<ObjectId> withGroups(const std::vector<ObjectId>& ids) const;  // add the rest of each outermost group
   ObjectId filteredPick(const ViewPanel& v, double x, double y, std::uint32_t pw, std::uint32_t ph) const;
   void selectionFilterPopup();
+  void applyFilterChange();
   void loadPrefs();
   void savePrefs() const;
   void layersPanel();
@@ -326,6 +343,7 @@ class App {
   std::vector<std::string> history_;
   int historyPos_ = -1;
   std::deque<std::string> log_;
+  std::string typedAhead_;                             // typed in the same moment as the Space before it
   bool focusInput_ = true;
   bool scrollLog_ = false;
   std::vector<std::string> suggestions_;
@@ -360,20 +378,36 @@ class App {
     const void* tshape = nullptr;
     std::vector<Vec3> points;
     int uCount = 0, vCount = 0;
+    bool closedU = false, closedV = false, edit = false;
   };
   std::set<ObjectId> pointsOn_;
+  std::set<ObjectId> editPoints_;  // those of pointsOn_ that show edit points instead (EditPtOn)
   std::set<std::pair<ObjectId, int>> cpSel_;
   std::map<ObjectId, CpCache> cpCache_;
   CpDrag cpDrag_;
   bool cpHover_ = false;
   const CpCache* controlNet(ObjectId id);
   bool pointsCommand(const std::string& line);
+  bool pickedPointsCommand(const std::string& lowered);  // Weight, MoveUVN, Delete, SelU ... on picked control points
+  void editPicked(const char* undo, const std::function<TopoDS_Shape(const TopoDS_Shape&, const std::vector<int>&)>& edit);
   bool displayModeCommand(const std::string& line);
   bool viewCommand(const std::string& line);          // view_commands.cpp: Zoom, Pan, SetView, NamedView ...
   void saveView(ViewPanel& v);                        // remember the camera for UndoView
   std::vector<render::OverlayLine> directionOverlay(const ViewPanel& v);  // ShowDir, ShowEnds
   std::set<ObjectId> showDir_, showEnds_;
   bool leftBar_ = true, rightBar_ = true;
+  bool snapBar_ = true;                               // Osnap and selection filter strip
+  bool snapBarFilter_ = false;                        // it shows the filter instead of the snaps
+  bool lightTheme_ = true;
+  bool worldCoords_ = false;                          // status bar: world instead of construction plane
+  int infoPane_ = 0;
+  int toolTab_ = 0;
+  double cmdRows_ = 3;                                // lines of history above the command prompt
+  double rightWidth_ = 300;
+  const SnapSettings* soloSaved() const { return solo_ ? &soloKeep_ : nullptr; }
+  bool SnapSettings::*solo_ = nullptr;                // right-clicked snap: used alone until right-clicked again
+  SnapSettings soloKeep_;
+  std::string flyout_;                                // the open sidebar flyout
   bool snapOccluded_ = false;                         // SnapToOccluded: snap to points behind surfaces too              // ToggleLeftSidebar, ToggleRightSidebar
   std::set<ObjectId> curvatureOn_;                    // CurvatureGraph
   bool showNaked_ = false;                            // ShowEdges

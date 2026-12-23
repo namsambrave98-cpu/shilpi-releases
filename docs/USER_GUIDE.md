@@ -178,6 +178,15 @@ points, `CPlaneObject` puts it on a flat face or curve, `CPlaneOrigin` and
 plane*) goes back to the view's own plane. Typed coordinates are on the
 active construction plane.
 
+## Editing curves and surfaces as NURBS
+
+Commands here change the control points and knots themselves; trims and holes stay, and nothing is refitted unless the text says so.
+
+- **Points:** `PointsOn` (F10) shows control points, `EditPtOn` shows points on the curve itself. Click to pick, Shift adds, drag or use the gumball. `SelU`, `SelV` and `SelUV` pick whole rows, `NextU` and its relatives step along them. With points picked, `Weight`, `MoveUVN` and Delete work on them; on a surface, whole rows can be deleted.
+- **Structure:** `InsertKnot`, `RemoveKnot`, `ChangeDegree` and `SrfSeam` or `CrvSeam` keep the shape (removing knots may change it a little). `InsertControlPoint` leaves the other points in place, so the shape changes a little. `MakePeriodic` makes closed shapes smooth all the way round.
+- **Meeting smoothly:** `Match` and `GCon` for curves, `MatchSrf`, `BlendSrf` and `EdgeContinuity` for surfaces. The report gives gap, angle and curvature difference; G0 is position, G1 tangency, G2 curvature.
+- **Joining:** `Join` joins edges within twice the tolerance and never moves the surfaces. `JoinEdge` closes wider gaps, `UnjoinEdge` opens a joined edge, `NonmanifoldMerge` lets more than two surfaces share one. `ShowEdges` marks naked edges in magenta and non-manifold ones in orange.
+
 ## Drafting
 
 `Trim` (cutting objects, then click the parts to remove), `Split` and `Extend`

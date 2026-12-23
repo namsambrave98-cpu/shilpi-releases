@@ -240,6 +240,18 @@ const std::vector<AppCommand>& App::appCommands() {
       {"KeyboardShortcuts", "The keys and what they do", "", {}, ""},
       {"PointsOn", "Control points on", "", {}, ""},
       {"PointsOff", "Control points off", "", {}, ""},
+      {"EditPtOn", "Edit points on: points on the curve itself", "", {}, ""},
+      {"SelU", "Pick the whole U row of the picked control points", "", {}, ""},
+      {"SelV", "Pick the whole V row of the picked control points", "", {}, ""},
+      {"SelUV", "Pick both rows of the picked control points", "", {}, ""},
+      {"NextU", "Pick the next control point in U", "", {}, ""},
+      {"NextV", "Pick the next control point in V", "", {}, ""},
+      {"PrevU", "Pick the control point before in U", "", {}, ""},
+      {"PrevV", "Pick the control point before in V", "", {}, ""},
+      {"AddNextU", "Also pick the next control point in U", "", {}, ""},
+      {"AddNextV", "Also pick the next control point in V", "", {}, ""},
+      {"AddPrevU", "Also pick the control point before in U", "", {}, ""},
+      {"AddPrevV", "Also pick the control point before in V", "", {}, ""},
       {"Zebra", "Zebra stripes on surfaces", "", {}, ""},
       {"ZebraOff", "Zebra stripes off", "", {}, ""},
       {"EMap", "Environment map on surfaces", "", {}, ""},
@@ -248,7 +260,7 @@ const std::vector<AppCommand>& App::appCommands() {
       {"CurvatureAnalysisOff", "Curvature colours off", "", {}, ""},
       {"DraftAngleAnalysis", "Draft angle colours", "", {}, ""},
       {"DraftAngleAnalysisOff", "Draft angle colours off", "", {}, ""},
-      {"ShowEdges", "Show naked edges", "", {}, ""},
+      {"ShowEdges", "Show naked and non-manifold edges", "", {}, ""},
       {"ShowEdgesOff", "Hide naked edges", "", {}, ""},
       {"CurvatureGraph", "Curvature comb on curves", "", {}, ""},
       {"CurvatureGraphOff", "Curvature comb off", "", {}, ""},
@@ -451,26 +463,33 @@ void App::handleKeys() {
     input_.clear();
   }
 
-  // The command line takes the keys whenever nothing else needs them, as in Rhino. What was
-  // typed before it had them is kept.
+  // The command line takes the keys whenever nothing else needs them, as in Rhino. The keys go
+  // by what has them at this moment, so nothing typed quickly after a click or Enter is lost.
   const bool popup = ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
-  if (!io.WantTextInput && !popup && !ImGui::IsAnyItemActive() && !gumball_.typedOpen && !layersUi_->inFront() &&
-      !layoutsUi_->inFront()) {
-    if (ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false) ||
-        ImGui::IsKeyPressed(ImGuiKey_Space, false)) {
-      submitInput();
-    } else if (!io.KeyCtrl) {
-      for (ImWchar c : io.InputQueueCharacters)
-        if (c > 32 && c < 0x10000) {
-          char u[5] = {};
-          if (c < 0x80) u[0] = char(c);
-          else if (c < 0x800) u[0] = char(0xC0 | (c >> 6)), u[1] = char(0x80 | (c & 0x3F));
-          else u[0] = char(0xE0 | (c >> 12)), u[1] = char(0x80 | ((c >> 6) & 0x3F)), u[2] = char(0x80 | (c & 0x3F));
-          input_ += u;
-        }
-    }
+  if (!popup && !ImGui::IsAnyItemActive() && !gumball_.typedOpen && !layersUi_->inFront() && !layoutsUi_->inFront()) {
+    std::string typed;
+    if (!io.KeyCtrl)
+      for (ImWchar c : io.InputQueueCharacters) appendUtf8(typed, c);
+    io.InputQueueCharacters.resize(0);
+    feedTyped(typed);
+    if (ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false)) submitInput();
     focusInput_ = true;
     cursorToEnd_ = true;
+  }
+}
+
+void App::appendUtf8(std::string& to, unsigned c) {
+  if (c < 32 || c == 127 || c >= 0x10000) return;
+  if (c < 0x80) to += char(c);
+  else if (c < 0x800) (to += char(0xC0 | (c >> 6))) += char(0x80 | (c & 0x3F));
+  else ((to += char(0xE0 | (c >> 12))) += char(0x80 | ((c >> 6) & 0x3F))) += char(0x80 | (c & 0x3F));
+}
+
+// Characters typed while the command box could not take them itself, in their order.
+void App::feedTyped(const std::string& text) {
+  for (char c : text) {
+    if (c == ' ' && spaceSubmits()) submitInput();
+    else input_ += c;
   }
 }
 

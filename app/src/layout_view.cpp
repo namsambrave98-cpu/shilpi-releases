@@ -87,7 +87,7 @@ ImVec2 LayoutsUi::toScreen(double x, double y) const {
 
 // ================================================================ the screen
 
-bool LayoutsUi::area(const ImVec2& pos, ImVec2& size) {
+bool LayoutsUi::area(const ImVec2& pos, const ImVec2& size) {
   Document& doc = a_.doc_;
   // A page or detail can go by undo, by a command or with a new document.
   ViewContext v = doc.view();
@@ -97,10 +97,6 @@ bool LayoutsUi::area(const ImVec2& pos, ImVec2& size) {
   doc.setView(v);
   std::erase_if(shown_, [&](auto& s) { return !doc.get(s.first); });
 
-  const float h = ImGui::GetFrameHeight() + 4 * uiPx();
-  size.y -= h;
-  tabs({pos.x, pos.y + size.y}, size.x);
-  v = doc.view();
   if (v.layout != last_) {
     if (!last_) modelView_ = a_.activeView_;
     a_.activeView_ = v.layout ? kPage : modelView_ < 4 ? modelView_ : 3;
@@ -365,45 +361,63 @@ bool LayoutsUi::snapThrough(const ViewPanel& v, double px, double py, double w, 
 
 // ================================================================ tabs and menus
 
-void LayoutsUi::tabs(const ImVec2& pos, float width) {
+// The strip under the views: the model views, the layout pages and the drawing sheets.
+void LayoutsUi::tabs(const ImVec2& pos, const ImVec2& size) {
   Document& doc = a_.doc_;
+  const float u = uiPx();
   ImGui::SetNextWindowPos(pos);
-  ImGui::SetNextWindowSize({width, ImGui::GetFrameHeight() + 4 * uiPx()});
-  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {4 * uiPx(), 2 * uiPx()});
-  ImGui::Begin("##layouttabs", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBringToFrontOnFocus);
+  ImGui::SetNextWindowSize(size);
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {4 * u, 0});
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowMinSize, {1, 1});
+  ImGui::Begin("##viewtabs", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
+                                          ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoNav |
+                                          ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_HorizontalScrollbar);
+  // More tabs than fit: the wheel moves them along.
+  if (ImGui::IsWindowHovered() && ImGui::GetIO().MouseWheel != 0) ImGui::SetScrollX(ImGui::GetScrollX() - ImGui::GetIO().MouseWheel * 60 * u);
+  ImDrawList* dl = ImGui::GetWindowDrawList();
+  auto tab = [&](const std::string& id, const std::string& text, bool on) {
+    const ImVec2 ts = ImGui::CalcTextSize(text.c_str()), p = ImGui::GetCursorScreenPos(), b{ts.x + 18 * u, size.y - 2 * u};
+    ImGui::PushID(id.c_str());
+    const bool hit = ImGui::InvisibleButton("t", b);
+    ImGui::PopID();
+    if (on || ImGui::IsItemHovered())
+      dl->AddRectFilled(p, {p.x + b.x, p.y + b.y}, ImGui::GetColorU32(on ? ImGuiCol_TabSelected : ImGuiCol_TabHovered), 4 * u,
+                        ImDrawFlags_RoundCornersBottom);
+    if (on) dl->AddLine({p.x, p.y + 1}, {p.x + b.x, p.y + 1}, IM_COL32(217, 115, 26, 255), 2 * u);
+    dl->AddText({p.x + 9 * u, p.y + (b.y - ts.y) / 2}, ImGui::GetColorU32(on ? ImGuiCol_Text : ImGuiCol_TextDisabled), text.c_str());
+    ImGui::SameLine(0, 2 * u);
+    return hit;
+  };
   const LayoutId open = doc.view().layout;
-  LayoutId go = open;
-  bool menu = false, astray = false;
-  // Tabs keep the order they first came in, so a new order gets a new bar.
-  std::string bar = "pages";
-  for (auto& l : doc.state().layouts) bar += "," + std::to_string(l.id);
-  if (bar != std::exchange(bar_, bar)) resync_ = true;
-  if (ImGui::BeginTabBar(bar.c_str(), ImGuiTabBarFlags_FittingPolicyScroll | ImGuiTabBarFlags_NoTooltip)) {
-    auto tab = [&](const char* label, LayoutId id) {
-      // The document says which tab is open; a click asks for another.
-      const bool sync = (last_ != open || resync_) && id == open;
-      bool on = ImGui::BeginTabItem(label, nullptr, sync ? ImGuiTabItemFlags_SetSelected : 0);
-      if (on) ImGui::EndTabItem();
-      if (on && id != open) astray = true;
-      if (ImGui::IsItemClicked(ImGuiMouseButton_Left)) go = id;
-      if (id && ImGui::IsItemClicked(ImGuiMouseButton_Right)) menuFor_ = id, menu = true;
-      if (id && ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(0)) propsFor_ = id, props_ = front_ = true;
-    };
-    tab("Model", 0);
-    for (auto& l : doc.state().layouts) tab((l.name + "###page" + std::to_string(l.id)).c_str(), l.id);
-    if (ImGui::TabItemButton("+", ImGuiTabItemFlags_Trailing)) new_ = front_ = true;
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("New layout");
-    ImGui::EndTabBar();
+  const bool sheet = a_.sheetPreview_ >= 0;
+  for (int i = 0; i < 4; ++i) {
+    const bool on = !open && !sheet && a_.activeView_ == i;
+    if (tab("v" + std::to_string(i), render::viewName(a_.views_[i].cam.kind), on)) {
+      doc.setView({});
+      a_.sheetPreview_ = -1;
+      modelView_ = a_.activeView_ = i;
+      if (a_.maximized_ >= 0) a_.maximized_ = i;
+    }
+    if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(0)) a_.maximized_ = a_.maximized_ < 0 ? i : -1;
   }
-  resync_ = astray && go == open;                    // a right click picks a tab too; the open one is put back
-  if (go != open) doc.setView({go, 0});
+  bool menu = false;
+  for (auto& l : std::vector<Layout>(doc.state().layouts.begin(), doc.state().layouts.end())) {
+    if (tab("p" + std::to_string(l.id), l.name, l.id == open && !sheet)) doc.setView({l.id, 0}), a_.sheetPreview_ = -1;
+    if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) menuFor_ = l.id, menu = true;
+    if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(0)) propsFor_ = l.id, props_ = front_ = true;
+  }
+  if (tab("+", "+", false)) new_ = front_ = true;
+  if (ImGui::IsItemHovered()) ImGui::SetTooltip("New layout");
+  const auto drawn = sheets::load(doc);
+  for (int i = 0; i < int(drawn.size()); ++i)
+    if (tab("s" + std::to_string(i), drawn[i].name, a_.sheetPreview_ == i)) a_.sheetPreview_ = a_.sheetSel_ = i, doc.setView({});
   if (menu) ImGui::OpenPopup("tabmenu");
   if (ImGui::BeginPopup("tabmenu")) {
     layoutMenu(menuFor_);
     ImGui::EndPopup();
   }
   ImGui::End();
-  ImGui::PopStyleVar();
+  ImGui::PopStyleVar(2);
 }
 
 void LayoutsUi::layoutMenu(LayoutId id) {
