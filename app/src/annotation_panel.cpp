@@ -65,6 +65,7 @@ bool control(const StyleField& f, std::string& value, std::map<std::string, std:
       std::string t = it == typing.end() ? value : it->second;
       ImGui::SetNextItemWidth(-1);
       ImGui::InputText("##v", &t, ImGuiInputTextFlags_AutoSelectAll);
+      selectWholeOnDoubleClick();
       if (ImGui::IsItemActive()) typing[f.key] = t;
       else if (it != typing.end()) {
         typing.erase(it);

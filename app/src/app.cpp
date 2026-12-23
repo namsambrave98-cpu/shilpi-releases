@@ -340,6 +340,8 @@ void App::loadFile(const std::string& path, bool own) {
       if (!graph_.nodes().empty()) showNodes_ = true;
       grasshopper_->documentReplaced();
       currentPath_ = path;
+      annotation::setFileName(path);
+      annotation::refresh(doc_);
       if (graph_.anyDirty()) graph_.evaluate(&doc_);  // running its nodes is no change to save
       markSaved();
       print("Opened " + fileName(path) + ": " + doc_.summary());
@@ -374,6 +376,8 @@ bool App::saveDocument(bool saveAs) {
     if (!graph_.nodes().empty()) doc_.setNote("akriti.graph", graph_.toJson());
     io::saveAkr(doc_, p);
     currentPath_ = p;
+    annotation::setFileName(p);
+    annotation::refresh(doc_);
     markSaved();
     print("Saved " + fileName(p));
     return true;

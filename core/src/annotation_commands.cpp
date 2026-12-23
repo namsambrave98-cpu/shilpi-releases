@@ -1294,7 +1294,7 @@ void registerAnnotationCommands(CommandRegistry& r) {
     d.next = [](const Answers& a) -> Next {
       std::vector<Opt> o{styleOption(a)};
       if (!a.has("at")) {
-        o.insert(o.begin(), wordsOption().as("Cells (| between them)"));
+        o.insert(o.begin(), wordsOption().as("Cells, | between"));
         auto s = keyed(pt("Top left corner"), "at", o);
         s.window = true;
         return s;

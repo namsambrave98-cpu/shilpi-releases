@@ -37,6 +37,7 @@ namespace ak::app {
 
 // Screen sizes below are for a 100% display; on a 200% one (a Surface) they double.
 inline float uiPx() { return ImGui::GetFontSize() / 15.0f; }
+void selectWholeOnDoubleClick();  // after a text box: a double click takes 3.5, not only the 5
 
 struct ViewPanel {
   std::string title;

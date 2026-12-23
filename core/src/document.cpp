@@ -525,14 +525,24 @@ void Document::notify() {
 
 std::string Document::summary() const {
   std::map<GeomKind, int> counts;
+  int texts = 0, dims = 0, hatches = 0;
   for (auto& [id, o] : state_.objects)
-    if (!o->detail) counts[o->kind()]++;
+    if (o->detail) continue;
+    else if (o->drafting && o->drafting->fill) ++hatches;
+    else if (!o->annotation) counts[o->kind()]++;
+    else if (o->annotation->kind == "Text" || o->annotation->kind == "Table" || o->annotation->kind == "Dot" || o->annotation->kind == "Leader") ++texts;
+    else ++dims;
   std::ostringstream os;
   bool first = true;
   for (auto& [k, n] : counts) {
     if (!first) os << ", ";
     first = false;
     os << n << ' ' << geomKindName(k) << (n == 1 ? "" : "s");
+  }
+  for (auto& [name, n] : {std::pair{"text", texts}, std::pair{"dimension", dims}, std::pair{"hatch", hatches}}) {
+    if (!n) continue;
+    os << (first ? "" : ", ") << n << ' ' << name << (n == 1 ? "" : n && name[0] == 'h' ? "es" : "s");
+    first = false;
   }
   if (first) os << "empty";
   os << " on " << state_.layers.size() << " layer" << (state_.layers.size() == 1 ? "" : "s");

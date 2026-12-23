@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <cfloat>
 #include <cmath>
+#include <cstring>
 #include <map>
 
 namespace ak::app {
@@ -92,8 +93,12 @@ void App::drawAnnotation(ViewPanel& v, ImDrawList* dl, ObjectId id, const Annota
       const ImVec2 x{(e.x - b.x) / wide, (e.y - b.y) / wide}, y{(b.x - t.x) / cap, (b.y - t.y) / cap};  // right, and down
       const int v0 = dl->VtxBuffer.Size;
       const ImVec2 o{std::floor(b.x), std::floor(b.y)};
+      // The letters are laid out first and moved after, so they must not be cut to the view until then.
+      const ImVec4 clip = dl->_CmdHeader.ClipRect;
       dl->PushClipRectFullScreen();
+      const ImVec4 full = dl->_CmdHeader.ClipRect;
       dl->AddText(font, size, o, u32(c), r.text.c_str());
+      for (int k = dl->CmdBuffer.Size - 1; k >= 0 && !std::memcmp(&dl->CmdBuffer[k].ClipRect, &full, sizeof full); --k) dl->CmdBuffer[k].ClipRect = clip;
       dl->PopClipRect();
       const float base = size * 0.76f;                      // from the top of the line to the baseline
       for (int k = v0; k < dl->VtxBuffer.Size; ++k) {

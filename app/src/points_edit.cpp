@@ -14,6 +14,7 @@
 #include <TopoDS_Edge.hxx>
 
 #include <algorithm>
+#include <set>
 #include <sstream>
 #include <cctype>
 #include <cmath>
@@ -57,6 +58,9 @@ static std::string takeObjectArgs(Document& doc, const std::string& lowered) {
   std::stringstream ss(lowered);
   std::string head, tok;
   ss >> head;
+  // Only these take objects here: "Zoom all" or "Hide all" mean something else.
+  static const std::set<std::string> takes{"pointson", "editpton", "curvaturegraph", "showedges"};
+  if (!takes.count(head)) return lowered;
   std::vector<ObjectId> ids;
   bool any = false;
   while (ss >> tok) {

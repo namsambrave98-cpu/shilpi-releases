@@ -222,10 +222,10 @@ void registerSelectionCommands(CommandRegistry& r) {
          [](const Document&, const Object& o) { return plainCurve(o) && edgeCount(o.shape) > 1 && allEdgesLines(o.shape); });
   addSel(r, "SelText", "Select all text", [](const Document&, const Object& o) { return isAnno(o, {"Text"}); });
   addSel(r, "SelDim", "Select all dimensions", [](const Document&, const Object& o) {
-    return isAnno(o, {"Linear", "Aligned", "Radius", "Diameter", "Angle"});
+    return isAnno(o, {"Linear", "Aligned", "Rotated", "Radius", "Diameter", "Angle", "Ordinate", "Area", "Volume", "CurveLength", "CentreMark"});
   });
   addSel(r, "SelDimLinear", "Select all linear and aligned dimensions",
-         [](const Document&, const Object& o) { return isAnno(o, {"Linear", "Aligned"}); });
+         [](const Document&, const Object& o) { return isAnno(o, {"Linear", "Aligned", "Rotated"}); });
   addSel(r, "SelDimRadial", "Select all radius and diameter dimensions",
          [](const Document&, const Object& o) { return isAnno(o, {"Radius", "Diameter"}); });
   addSel(r, "SelDimAngular", "Select all angle dimensions", [](const Document&, const Object& o) { return isAnno(o, {"Angle"}); });

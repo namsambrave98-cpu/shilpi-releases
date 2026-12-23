@@ -7,6 +7,7 @@
 #include <akriti/tessellate.hpp>
 
 #include <imgui.h>
+#include <imgui_internal.h>
 #include <misc/cpp/imgui_stdlib.h>
 
 #include <algorithm>
@@ -14,6 +15,11 @@
 #include <cmath>
 
 namespace ak::app {
+
+void selectWholeOnDoubleClick() {
+  if (!ImGui::IsItemActive() || !ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) return;
+  if (auto* t = ImGui::GetInputTextState(ImGui::GetItemID())) t->SelectAll();
+}
 
 // What the running command may ask about the view it is in.
 void App::tellView(const ViewPanel& v) {
@@ -221,6 +227,7 @@ bool App::optionWidget(const OptionSpec& o, float width) {
         ImGui::InputTextMultiline("##v", &text, {-1, ImGui::GetTextLineHeight() * 4});
       } else {
         enter = ImGui::InputText("##v", &text, ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll);
+        selectWholeOnDoubleClick();
       }
       if (ImGui::IsItemActive() && ImGui::GetIO().KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_Enter)) {  // done writing
         session_.setOption(o.name, text);

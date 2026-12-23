@@ -187,7 +187,8 @@ std::vector<P2> flat(const std::vector<Vec3>& p) {
 
 // Arrowheads, masks and letters of an annotation, and arrowheads on curves. `page` brings a
 // point onto the paper in mm; false = not to be seen.
-void note(const Drawer& d, const Object& o, const Color& c, const std::function<bool(const Vec3&, Vec3&)>& page, bool masksOnly) {
+enum class Pass { Backgrounds, Masks, Rest };
+void note(const Drawer& d, const Object& o, const Color& c, const std::function<bool(const Vec3&, Vec3&)>& page, Pass pass) {
   auto loop = [&](const auto& pts) {
     std::vector<P2> l;
     for (auto& p : pts) {
@@ -200,7 +201,7 @@ void note(const Drawer& d, const Object& o, const Color& c, const std::function<
   auto poly = [&](const auto& pts, const Color& col) {
     if (auto l = loop(pts); l.size() > 2) d.fill(o, {l}, col);
   };
-  if (o.drafting && o.drafting->fill && o.drafting->fill->background && masksOnly) {
+  if (o.drafting && o.drafting->fill && o.drafting->fill->background && pass == Pass::Backgrounds) {
     Plane pl = o.drafting->fill->plane;
     std::vector<std::vector<P2>> loops;
     for (auto& l : sections::loops(o.drafting->fill->region, pl, 0.05)) {
@@ -210,10 +211,10 @@ void note(const Drawer& d, const Object& o, const Color& c, const std::function<
     }
     if (!loops.empty()) d.fill(o, loops, d.tone(*o.drafting->fill->background));
   }
-  if (o.annotation && masksOnly)
+  if (o.annotation && pass == Pass::Masks)
     for (auto& f : o.annotation->fills)
       if (f.mask) poly(f.loop, d.tone(f.color.value_or(Color{255, 255, 255})));
-  if (masksOnly) return;
+  if (pass != Pass::Rest) return;
   for (auto& f : drafting::curveArrows(o)) poly(f, c);
   if (!o.annotation) return;
   const Annotation& a = *o.annotation;
@@ -246,6 +247,13 @@ void note(const Drawer& d, const Object& o, const Color& c, const std::function<
   for (auto& f : l.fills) poly(f, c);
 }
 
+// Hatches lie under the lines, as on the screen: solid ones first.
+void hatchesFirst(std::vector<ObjectPtr>& v) {
+  std::stable_partition(v.begin(), v.end(), [](const ObjectPtr& o) {
+    return o->drafting && !o->drafting->hatch.empty() && TopExp_Explorer(o->shape, TopAbs_FACE).More();
+  });
+}
+
 // ---- the page's own objects
 void pageObject(const Drawer& d, const Object& o) {
   const double w = d.width(o);
@@ -256,7 +264,7 @@ void pageObject(const Drawer& d, const Object& o) {
     d.stroke(o, {{{p.x - 0.5, p.y - 0.5}, {p.x + 0.5, p.y + 0.5}}, {{p.x - 0.5, p.y + 0.5}, {p.x + 0.5, p.y - 0.5}}}, w, c);
     return;
   }
-  note(d, o, c, [](const Vec3& p, Vec3& q) { return q = p, true; }, true);
+  note(d, o, c, [](const Vec3& p, Vec3& q) { return q = p, true; }, Pass::Masks);
   // Solid hatches and other flat faces are filled; everything else is lines.
   bool faces = TopExp_Explorer(o.shape, TopAbs_FACE).More();
   if (faces && o.drafting && !o.drafting->hatch.empty()) {
@@ -269,7 +277,7 @@ void pageObject(const Drawer& d, const Object& o) {
     for (auto& q : paths(o.shape, 0.01)) p.push_back(flat(q));
     d.stroke(o, p, w, c, o.annotation ? std::vector<double>{} : d.dashes(o));
   }
-  note(d, o, c, [](const Vec3& p, Vec3& q) { return q = p, true; }, false);
+  note(d, o, c, [](const Vec3& p, Vec3& q) { return q = p, true; }, Pass::Rest);
 }
 
 // ---- hidden lines
@@ -553,10 +561,12 @@ void detailContents(const Document& doc, const Object& frameObj, const PrintOpti
     occ = std::make_unique<Occluders>(f, planes);
     for (auto& o : solid) occ->add(tessellate(o->shape), page);
   }
+  hatchesFirst(loose);
+  for (auto& o : loose) note(d, *o, d.color(*o), page, Pass::Backgrounds);
   for (auto& o : loose) {
     const double w = d.width(*o);
     const Color c = d.color(*o);
-    note(d, *o, c, page, true);
+    note(d, *o, c, page, Pass::Masks);
     if (!drawn) {
       std::vector<std::vector<Vec3>> p;
       if (o->kind() == GeomKind::Point && !o->annotation) {
@@ -595,7 +605,7 @@ void detailContents(const Document& doc, const Object& frameObj, const PrintOpti
       else d.stroke(*o, flatAll(on), w, c, o->annotation ? std::vector<double>{} : d.dashes(*o));
     }
     if (o->annotation && !planes.empty() && clip::clipped(planes, o->annotation->textPoint)) continue;
-    note(d, *o, c, page, false);
+    note(d, *o, c, page, Pass::Rest);
   }
 }
 
@@ -627,6 +637,9 @@ Page draw(const Document& doc, LayoutId id, const PrintOptions& opt) {
   }
   Group g;
   Drawer d{doc, opt, page, g};
+  hatchesFirst(rest);
+  for (auto& o : rest)
+    if (d.prints(*o)) note(d, *o, d.color(*o), [](const Vec3& p, Vec3& q) { return q = p, true; }, Pass::Backgrounds);
   for (auto& o : rest)
     if (d.prints(*o)) pageObject(d, *o);
   if (opt.margins) {
