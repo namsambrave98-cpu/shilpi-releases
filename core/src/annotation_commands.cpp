@@ -243,7 +243,7 @@ void addLinear(CommandRegistry& r, const char* name, std::vector<std::string> al
     if (kind == "Rotated" && a.isPoint("turn") && !a.has("turn2")) return keyed(pt("Second point of the direction"), "turn2", o);
     if (a.on("Object") && !a.has("crv")) {
       auto s = obj1("Select the line, curve or edge to dimension", curveOnly);
-      s.acceptEdges = true;
+      s.acceptEdges = s.acceptSegments = true;
       return keyed(s, "crv");
     }
     std::vector<Opt> chain = o;
@@ -313,7 +313,7 @@ void addRound(CommandRegistry& r, const char* name, std::vector<std::string> ali
   d.name = name, d.aliases = std::move(aliases), d.help = help, d.group = "Drafting";
   auto pick = [] {
     auto s = obj1("Select curve for the dimension", curveOnly);
-    s.acceptEdges = true;
+    s.acceptEdges = s.acceptSegments = true;
     return s;
   };
   d.inputs = {pick(), pt("Location for the dimension text")};
@@ -494,7 +494,7 @@ void registerAnnotationCommands(CommandRegistry& r) {
     d.help = "Angle of an arc, between two lines, or from three points";
     auto pick = [](const std::string& p) {
       auto s = obj1(p, curveOnly);
-      s.acceptEdges = true;
+      s.acceptEdges = s.acceptSegments = true;
       return s;
     };
     d.inputs = {pick("Select an arc or the first line"), pick("Select the second line"), pt("Dimension location")};
@@ -718,7 +718,7 @@ void registerAnnotationCommands(CommandRegistry& r) {
     d.name = "Centermark", d.aliases = {"CentreMark"}, d.group = "Drafting", d.help = "Mark the centre of circles and arcs";
     auto pick = [] {
       auto s = objs("Select circles and arcs", [](const Object& o) { return !o.annotation && (hasFaces(o) || roundOf(o.shape).has_value()); });
-      s.acceptEdges = true;
+      s.acceptEdges = s.acceptSegments = true;
       return s;
     };
     d.inputs = {pick()};

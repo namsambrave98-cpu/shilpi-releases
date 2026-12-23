@@ -1,6 +1,9 @@
 #include "app.hpp"
 #include "ai_screen.hpp"
 
+#include <akriti/annotation.hpp>
+#include <akriti/drafting.hpp>
+#include <akriti/hatching.hpp>
 #include <akriti/history.hpp>
 
 #include "file_dialog.hpp"
@@ -549,8 +552,8 @@ void App::propertiesPanel() {
   ObjectId id = *sel.begin();
   auto o = doc_.get(id);
   if (!o) return;
-  ImGui::Text("#%llu  %s", (unsigned long long)id, o->detail ? "detail" : geomKindName(o->kind()));
-  if (!o->detail) ImGui::TextWrapped("%s", geom::describe(o->shape).c_str());
+  ImGui::Text("#%llu  %s", (unsigned long long)id, o->detail ? "detail" : o->annotation ? annotation::kindName(o->annotation->kind).c_str() : hatching::isHatch(*o) ? "hatch" : geomKindName(o->kind()));
+  if (!o->detail && !o->annotation && !hatching::isHatch(*o)) ImGui::TextWrapped("%s", geom::describe(o->shape).c_str());
   if (!o->groups.empty()) {
     std::string g;
     for (auto it = o->groups.rbegin(); it != o->groups.rend(); ++it) g += (g.empty() ? "" : " > ") + *it;
@@ -1033,7 +1036,8 @@ void App::viewport(ViewPanel& v, int index) {
                 auto o = doc_.get(hit.id);
                 bool hasFaces = o && (o->kind() == GeomKind::Surface || o->kind() == GeomKind::PolySurface ||
                                       o->kind() == GeomKind::Solid);
-                if (in && in->acceptEdges && hit.edge > 0 && hasFaces && (!selFilter_.on || selFilter_.edges)) {
+                const bool piece = in && in->acceptSegments && o && o->kind() == GeomKind::Curve && drafting::pieces(o->shape) > 1;
+                if (in && in->acceptEdges && hit.edge > 0 && (hasFaces || piece) && (!selFilter_.on || selFilter_.edges)) {
                   session_.feedObjects({edgeRef(hit.id, hit.edge)});
                   print("Picked edge " + std::to_string(hit.edge) + " of object " + std::to_string(hit.id));
                 } else if (in && in->acceptFaces && hit.face > 0 && hasFaces && (!selFilter_.on || selFilter_.faces)) {

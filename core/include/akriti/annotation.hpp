@@ -21,6 +21,7 @@ struct StyleField {
   std::string standard;                  // the value when nothing is set; Yes/No for toggles
   std::vector<std::string> choices;      // for List
 };
+std::string kindName(const std::string& kind);  // "linear dimension", "text"
 const std::vector<StyleField>& styleFields();
 const StyleField* styleField(const std::string& key);  // any case; null when there is none
 // The value brought into the field's own form; throws std::runtime_error when it doesn't fit.

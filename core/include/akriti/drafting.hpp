@@ -53,6 +53,7 @@ double measure(const Annotation& a);
 std::string formatMeasure(const Annotation& a, double value);
 // Kinds that measure something.
 bool isDimension(const Annotation& a);
+int pieces(const TopoDS_Shape& curve);  // how many edges a curve is made of
 
 // Apply a point mapping (any transform) to an annotation and rebuild it.
 using PointMap = std::function<Vec3(const Vec3&)>;

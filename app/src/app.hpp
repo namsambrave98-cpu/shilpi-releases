@@ -117,6 +117,8 @@ struct AppCommand {
   std::string def;                   // what Enter picks
 };
 
+const std::vector<std::string>& fontFamilies();  // for lists of fonts (annotation_panel.cpp)
+
 class App {
   friend class AiScreen;  // ai_screen.hpp: AI apps and the AI tab
   friend class LayoutsUi;  // layout_view.cpp draws the page through the same views

@@ -17,6 +17,7 @@
 #include <GC_MakeArcOfCircle.hxx>
 #include <GeomAPI_Interpolate.hxx>
 #include <TColgp_HArray1OfPnt.hxx>
+#include <TopExp_Explorer.hxx>
 #include <TopoDS.hxx>
 #include <TopoDS_Compound.hxx>
 #include <TopoDS_Edge.hxx>
@@ -556,6 +557,11 @@ void centreMark(Sketch& s, const Vec3& c, double r) {
 
 }  // namespace
 
+int pieces(const TopoDS_Shape& curve) {
+  int n = 0;
+  for (TopExp_Explorer e(curve, TopAbs_EDGE); e.More(); e.Next()) ++n;
+  return n;
+}
 bool isDimension(const Annotation& a) { return a.kind != "Text" && a.kind != "Dot" && a.kind != "Leader" && a.kind != "Table"; }
 
 double measure(const Annotation& a) {

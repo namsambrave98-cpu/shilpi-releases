@@ -51,6 +51,7 @@ struct InputSpec {
   std::vector<std::string> choices;      // for Choice
   std::function<bool(const Object&)> filter;  // for Objects
   bool acceptEdges = false;              // Objects: an edge of a surface or solid may stand for a curve
+  bool acceptSegments = false;           // Objects: with acceptEdges, one piece of a polyline or joined curve too
   bool acceptFaces = false;              // Objects: one face of a polysurface or solid may stand for a surface
   bool anyState = false;                 // Objects: hidden and locked objects may be picked too (ShowSelected, UnlockSelected)
   // Number: what clicking gives. Distance from the last point; or, with two clicks, the angle

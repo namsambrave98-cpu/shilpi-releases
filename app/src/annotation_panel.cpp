@@ -14,10 +14,7 @@
 
 namespace ak::app {
 
-namespace {
-using annotation::StyleField;
-
-const std::vector<std::string>& families() {
+const std::vector<std::string>& fontFamilies() {
   static const std::vector<std::string> v = [] {
     std::vector<std::string> out{"Arial"};
     for (auto& f : draft::fontNames()) {
@@ -30,6 +27,10 @@ const std::vector<std::string>& families() {
   }();
   return v;
 }
+
+namespace {
+using annotation::StyleField;
+
 
 // One setting as a control. True when it was changed; the new value is in `value`.
 bool control(const StyleField& f, std::string& value, std::map<std::string, std::string>& typing) {
@@ -45,7 +46,7 @@ bool control(const StyleField& f, std::string& value, std::map<std::string, std:
     case StyleField::List: {
       ImGui::SetNextItemWidth(-1);
       if (ImGui::BeginCombo("##v", value.c_str())) {
-        for (auto& c : f.kind == StyleField::Font ? families() : f.choices)
+        for (auto& c : f.kind == StyleField::Font ? fontFamilies() : f.choices)
           if (ImGui::Selectable(c.c_str(), c == value)) value = c, changed = true;
         ImGui::EndCombo();
       }
@@ -88,6 +89,27 @@ bool groupFits(const std::string& group, const std::string& kind) {
   if (group == "Ordinates") return kind == "Ordinate";
   if (group == "Leaders") return kind == "Leader" || kind == "Area" || kind == "CurveLength" || kind == "Volume" || round;
   return true;
+}
+
+bool fieldFits(const std::string& key, const std::string& kind) {
+  const bool round = kind == "Radius" || kind == "Diameter", dim = kind != "Text" && kind != "Table" && kind != "Leader" && kind != "Dot";
+  if (key == "HorizontalAlign" || key == "VerticalAlign" || key == "WrapWidth") return !dim && kind != "Dot";
+  if (key == "BaselineSpacing") return false;  // for dimensions yet to be drawn
+  if (key == "CentreMark" || key == "CentreMarkSize") return round || kind == "CentreMark";
+  if (key.rfind("Extension", 0) == 0 || key == "LineBeyond") return !round && kind != "CentreMark";
+  if (key.rfind("RadialText", 0) == 0) return round;
+  if (key == "TextPlace" || key == "TextAngle") return !round;
+  if (key == "LeaderArrow" || key == "LeaderArrowSize") return kind == "Leader" || kind == "Area" || kind == "Volume" || kind == "CurveLength";
+  return true;
+}
+
+// "Wrap at width (0 = no)" shows as "Wrap at width", the rest when the mouse is on it.
+void label(const std::string& text, bool strong) {
+  auto p = text.find(" (");
+  const std::string shown = text.substr(0, p);
+  if (strong) ImGui::TextUnformatted(shown.c_str());
+  else ImGui::TextDisabled("%s", shown.c_str());
+  if (ImGui::IsItemHovered() && (p != std::string::npos || ImGui::CalcTextSize(shown.c_str()).x > ImGui::GetColumnWidth())) ImGui::SetTooltip("%s", text.c_str());
 }
 
 void table(const char* id, const std::function<void()>& rows) {
@@ -168,14 +190,13 @@ void App::annotationProperties() {
     if (!ImGui::TreeNodeEx(group.c_str(), group == "Text" ? ImGuiTreeNodeFlags_DefaultOpen : 0)) continue;
     table("settings", [&] {
       for (auto& s : annotation::styleFields()) {
-        if (s.group != group) continue;
+        if (s.group != group || !fieldFits(s.key, a.kind)) continue;
         const bool own = a.overrides.count(s.key) > 0;
         std::string v = annotation::value(a, s.key);
         ImGui::TableNextRow();
         ImGui::TableNextColumn();
         ImGui::AlignTextToFramePadding();
-        if (own) ImGui::TextUnformatted(s.label.c_str());
-        else ImGui::TextDisabled("%s", s.label.c_str());
+        label(s.label, own);
         ImGui::TableNextColumn();
         if (control(s, v, typing)) change(s.label, [&](Annotation& n) { annotation::override_(n, s.key, v); });
         ImGui::TableNextColumn();
@@ -196,6 +217,7 @@ void App::annotationProperties() {
 void App::stylesWindow() {
   if (!showStyles_) return;
   const float u = uiPx();
+  if (!views_.empty()) ImGui::SetNextWindowPos({views_[0].pos.x + 30 * u, views_[0].pos.y + 30 * u}, ImGuiCond_FirstUseEver);
   ImGui::SetNextWindowSize({640 * u, 560 * u}, ImGuiCond_FirstUseEver);
   if (!ImGui::Begin("Annotation styles", &showStyles_)) {
     ImGui::End();
@@ -282,7 +304,7 @@ void App::stylesWindow() {
         ImGui::TableNextRow();
         ImGui::TableNextColumn();
         ImGui::AlignTextToFramePadding();
-        ImGui::TextUnformatted(s.label.c_str());
+        label(s.label, true);
         ImGui::TableNextColumn();
         if (control(s, v, typing)) attempt([&] {
             AnnotationStyle k{sel, set};

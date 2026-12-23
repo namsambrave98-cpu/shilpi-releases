@@ -26,6 +26,16 @@ const std::vector<std::string> kLengthFormats{"Decimal", "Fractional", "FeetInch
 const std::vector<std::string> kFractions{"1", "1/2", "1/4", "1/8", "1/16", "1/32", "1/64"};
 }  // namespace
 
+std::string kindName(const std::string& kind) {
+  static const std::map<std::string, std::string> n = {
+      {"Text", "text"}, {"Leader", "leader"}, {"Table", "table"}, {"Dot", "text dot"}, {"CentreMark", "centre mark"},
+      {"Linear", "linear dimension"}, {"Aligned", "aligned dimension"}, {"Rotated", "rotated dimension"}, {"Radius", "radius dimension"},
+      {"Diameter", "diameter dimension"}, {"Angle", "angle dimension"}, {"Ordinate", "ordinate dimension"}, {"Area", "area"},
+      {"Volume", "volume"}, {"CurveLength", "curve length"}};
+  auto it = n.find(kind);
+  return it == n.end() ? "annotation" : it->second;
+}
+
 const std::vector<StyleField>& styleFields() {
   using F = StyleField;
   static const std::vector<F> fields = [] {
@@ -48,12 +58,12 @@ const std::vector<StyleField>& styleFields() {
     add(g, "MaskMargin", "Mask margin", F::Number, "1");
     add(g, "MaskFrame", "Frame", F::List, "None", {"None", "Rectangle", "Capsule"});
     g = "Dimension lines";
-    add(g, "ExtensionLine1", "First extension line", F::Toggle, "Yes");
-    add(g, "ExtensionLine2", "Second extension line", F::Toggle, "Yes");
-    add(g, "ExtensionBeyond", "Extension past the line", F::Number, "1.75");
+    add(g, "ExtensionLine1", "First extension", F::Toggle, "Yes");
+    add(g, "ExtensionLine2", "Second extension", F::Toggle, "Yes");
+    add(g, "ExtensionBeyond", "Extension past line", F::Number, "1.75");
     add(g, "ExtensionOffset", "Gap at the object", F::Number, "1.4");
-    add(g, "ExtensionLength", "Fixed extension length (0 = full)", F::Number, "0");
-    add(g, "LineBeyond", "Dimension line past the ends", F::Number, "0");
+    add(g, "ExtensionLength", "Fixed extension (0 = full length)", F::Number, "0");
+    add(g, "LineBeyond", "Line past the ends", F::Number, "0");
     add(g, "BaselineSpacing", "Baseline spacing", F::Number, "8");
     add(g, "CentreMark", "Centre mark", F::List, "None", {"None", "Mark", "MarkAndLines"});
     add(g, "CentreMarkSize", "Centre mark size", F::Number, "2.5");
@@ -63,7 +73,7 @@ const std::vector<StyleField>& styleFields() {
     add(g, "RadialTextPlace", "Radius text", F::List, "Above", {"Above", "InLine", "Below"});
     add(g, "RadialTextAngle", "Radius text turns", F::List, "Horizontal", {"Aligned", "Horizontal"});
     add(g, "TextGap", "Gap to the line", F::Number, "1.2");
-    add(g, "TextFit", "When there is no room", F::List, "Auto", {"Auto", "Inside", "Right", "Left"});
+    add(g, "TextFit", "When there's no room", F::List, "Auto", {"Auto", "Inside", "Right", "Left"});
     add(g, "Prefix", "Before the figure", F::Text, "");
     add(g, "Suffix", "After the figure", F::Text, "");
     g = "Arrows";
@@ -112,7 +122,7 @@ const std::vector<StyleField>& styleFields() {
     add(g, "Kink2", "Length of the slope", F::Number, "3");
     g = "Leaders";
     add(g, "LeaderLine", "Line", F::List, "Straight", {"Straight", "Curved", "None"});
-    add(g, "Landing", "Short level line at the text", F::Toggle, "Yes");
+    add(g, "Landing", "Level line at text", F::Toggle, "Yes");
     add(g, "LandingLength", "Its length", F::Number, "3");
     add(g, "LeaderTextPlace", "Text", F::List, "Middle", {"Middle", "Above"});
     add(g, "LeaderTextAngle", "Text turns", F::List, "Horizontal", {"Aligned", "Horizontal"});
