@@ -55,6 +55,14 @@ double curveLength(const TopoDS_Shape& s) { return geom::length(s); }
 bool close(double got, double want) { return std::abs(got - want) <= std::max(1e-3, 1e-3 * std::abs(want)); }
 }  // namespace
 
+void report(const char* command, const std::string& what, const std::string& wrong) {
+  if (!gOnly.empty() && ("," + gOnly + ",").find("," + std::string(command) + ",") == std::string::npos) return;
+  ++gRun;
+  if (wrong.empty()) printf("ok   %-22s %s\n", command, what.c_str());
+  else ++gFail, printf("FAIL %-22s %s\n     line : %s\n", command, wrong.c_str(), what.c_str());
+  fflush(stdout);
+}
+
 void C(const char* command, const std::string& setup, const std::string& line, const std::string& expect) {
   if (!gOnly.empty() && ("," + gOnly + ",").find("," + std::string(command) + ",") == std::string::npos) return;
   ++gRun;
@@ -192,6 +200,7 @@ void draftingCases();
 void selectCases();
 void analyzeCases();
 void meshCases();
+void fileCases();
 int main(int argc, char** argv) {
   if (argc > 1) gOnly = argv[1];
   transformCases();
@@ -202,6 +211,7 @@ int main(int argc, char** argv) {
   selectCases();
   analyzeCases();
   meshCases();
+  fileCases();
   printf("%d cases, %d failed\n", gRun, gFail);
   return gFail ? 1 : 0;
 }
