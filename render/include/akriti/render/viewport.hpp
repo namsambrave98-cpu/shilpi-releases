@@ -92,6 +92,7 @@ class SceneCache {
     int planeIndex = 0;
     Plane frame;
     const Entry* entry = nullptr;
+    bool back = false;
   };
   std::vector<Cap> caps(const Document& doc, const ViewContext& view);
   std::uint64_t triangleCount() const;

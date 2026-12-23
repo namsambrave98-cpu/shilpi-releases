@@ -12,7 +12,7 @@ struct Frame {
   camTarget : vec4<f32>,  // camera target (mm); world = local + offset + target
   sunViewProj : mat4x4<f32>,
   shadow    : vec4<f32>,  // x: on, y: shadow map texel (mm)
-  clip      : array<vec4<f32>, 4>,  // clipping planes: xyz normal, w its offset from the camera target
+  clip      : array<vec4<f32>, 8>,  // clipping planes: xyz normal, w its offset from the camera target
   clipInfo  : vec4<f32>,  // x: how many clipping planes
   screen    : vec4<f32>,  // x, y: picture size in pixels, z: depth step that lifts wide lines off faces
 };
@@ -20,7 +20,7 @@ struct Obj {
   offset    : vec4<f32>,  // object local origin minus camera target (mm)
   color     : vec4<f32>,
   edgeColor : vec4<f32>,
-  ids       : vec4<u32>,  // x: pick slot
+  ids       : vec4<u32>,  // x: pick slot, y: cut faces: their own plane, z: a bit for each clipping plane that leaves it whole
   color2    : vec4<f32>,  // Rendered: pattern colour
   mat       : vec4<f32>,  // Rendered: metallic, roughness, pattern, pattern size (mm)
   tex       : vec4<f32>,  // Rendered: x 1 with an image texture, y its repeat (mm)
@@ -48,7 +48,7 @@ struct MeshOut {
 fn isClipped(rel : vec3<f32>) -> bool {
   let n = u32(frame.clipInfo.x);
   for (var k = 0u; k < n; k = k + 1u) {
-    if (k + 1u == obj.ids.y) { continue; }   // a cut face lies on its own plane
+    if (k + 1u == obj.ids.y || (obj.ids.z & (1u << k)) != 0u) { continue; }   // a cut face lies on its own plane
     if (dot(frame.clip[k].xyz, rel) > frame.clip[k].w + 0.001) { return true; }
   }
   return false;
@@ -343,7 +343,7 @@ struct LineOut {
     var cover = clamp(half + 0.5 - d, 0.0, 1.0);
     let gapPx = abs(b.y) * pxPer;
     // Lines closer than the screen can show blend into an even tone.
-    cover = mix(clamp(2.0 * half / max(gapPx, 1e-6), 0.0, 1.0), cover, clamp((gapPx - 2.0) / 2.0, 0.0, 1.0));
+    cover = mix(clamp(2.0 * half / max(gapPx, 1e-6), 0.0, 0.45), cover, clamp((gapPx - 2.0) / 2.0, 0.0, 1.0));
     let period = b.z + b.w;
     if (b.w > 0.0) {
       let t = fract((x - row * b.x) / period) * period;

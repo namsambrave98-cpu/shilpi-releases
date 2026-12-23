@@ -99,9 +99,24 @@ struct Reader::Impl {
   std::map<ON_UUID, std::vector<ObjectId>, UuidLess> hiddenIn;
   struct Clip {
     ObjectId id;
-    std::set<ON_UUID, UuidLess> views;
+    std::set<ON_UUID, UuidLess> views, objects;
   };
   std::vector<Clip> clips;
+  std::map<ON_UUID, ObjectId, UuidLess> objects;     // by Rhino's id, for the lists of clipping planes
+
+  // The model views of the file, by which of our four they are.
+  std::map<ON_UUID, int, UuidLess> panes() const {
+    std::map<ON_UUID, int, UuidLess> out;
+    const auto& vs = model.m_settings.m_views;
+    for (int i = 0; i < vs.Count(); ++i) {
+      if (vs[i].m_view_type != ON::model_view_type) continue;
+      const ON_3dVector d = vs[i].m_vp.CameraDirection().UnitVector();
+      int at = 3;
+      if (!vs[i].m_vp.IsPerspectiveProjection()) at = std::abs(d.z) > 0.999 ? 0 : std::abs(d.y) > 0.999 ? 1 : std::abs(d.x) > 0.999 ? 2 : 3;
+      out[vs[i].m_vp.ViewportId()] = at;
+    }
+    return out;
+  }
 
   template <class T>
   void each(ON_ModelComponent::Type type, const std::function<void(const T&)>& f) const {
@@ -375,6 +390,7 @@ void Reader::attributes(const ON_3dmObjectAttributes& a, Object& o) const {
 
 void Reader::added(const ON_3dmObjectAttributes* a, ObjectId id) {
   if (!a) return;
+  p_->objects[a->m_uuid] = id;
   for (int i = 0; i < a->m_dmref.Count(); ++i)
     if (a->m_dmref[i].m_display_material_id == ON_DisplayMaterialRef::m_invisible_in_detail_id)
       p_->hiddenIn[a->m_dmref[i].m_viewport_id].push_back(id);
@@ -400,6 +416,20 @@ bool Reader::object(const ON_Geometry& g, const ON_3dmObjectAttributes* a) {
     const ON_UuidList& ids = c->m_clipping_plane.m_viewport_ids;
     for (int i = 0; i < ids.Count(); ++i) k.views.insert(ids.Array()[i]);
     if (!c->m_clipping_plane.m_bEnabled) k.views.clear();
+    const ON_ClippingPlane& cp = c->m_clipping_plane;
+    ClipOptions q;
+    q.deep = cp.DepthEnabled();
+    q.depth = cp.Depth() * p_->scale;
+    if (cp.ParticipationListsEnabled()) {
+      q.cuts = cp.ClipParticipationListsAreExclusionLists() ? ClipOptions::Cuts::Exclude : ClipOptions::Cuts::Include;
+      if (auto* l = cp.ObjectClipParticipationList())
+        for (int i = 0; i < l->Count(); ++i) k.objects.insert(l->Array()[i]);
+      if (auto* l = cp.LayerClipParticipationList())
+        for (int i = 0; i < l->Count(); ++i)
+          if (auto it = p_->layers.find((*l)[i]); it != p_->layers.end()) q.layers.insert(it->second);
+    }
+    if (a) q.label = ClipOptions::Label(std::clamp(int(a->ClippingPlaneLabelStyle()), 0, 2));
+    if (q != ClipOptions{}) o.clip = q;
     k.id = p_->doc.add(o);
     p_->clips.push_back(k);
     return true;
@@ -457,13 +487,24 @@ void Reader::finish() {
     });
   std::set<ON_UUID, UuidLess> detailIds;
   for (auto& d : p_->details) detailIds.insert(d.viewport), detailIds.insert(d.object);
+  const auto panes = p_->panes();
   for (auto& c : p_->clips) {
     // On in the model unless it cuts nothing, or only details.
     bool model = false;
+    std::set<int> in, all;
+    for (auto& [v, at] : panes) {
+      all.insert(at);
+      if (c.views.count(v)) in.insert(at);
+    }
     for (auto& v : c.views) model |= !detailIds.count(v) && !p_->pages.count(v);
-    if (model) continue;
     Object o = *doc.get(c.id);
-    o.userText[clip::kKey] = "off";
+    if (!model) o.userText[clip::kKey] = "off";
+    if (model && !in.empty() && in != all) {
+      if (!o.clip) o.clip.emplace();
+      o.clip->panes = in;
+    }
+    for (auto& u : c.objects)
+      if (auto it = p_->objects.find(u); it != p_->objects.end()) o.clip->objects.insert(it->second);
     doc.replace(c.id, o);
   }
   for (auto& d : p_->details) {
@@ -475,7 +516,7 @@ void Reader::finish() {
       std::set<ObjectId> cut, on;
       for (auto& c : p_->clips) {
         if (c.views.count(d.viewport) || c.views.count(d.object)) cut.insert(c.id);
-        if (clip::isEnabled(*doc.get(c.id))) on.insert(c.id);
+        if (clip::cutsView(doc, *doc.get(c.id), {o.space, d.id})) on.insert(c.id);
       }
       if (cut != on) o.detail->clipping = cut;
     }
@@ -494,7 +535,8 @@ struct Writer::Impl {
   std::map<std::string, int> linetypes, hatches;
   std::map<LayoutId, ON_UUID> pages;
   std::map<ObjectId, ON_UUID> details;
-  std::vector<ON_UUID> modelViews;
+  std::vector<std::pair<int, ON_UUID>> modelViews;   // with which of the four views it is
+  std::map<ObjectId, ON_UUID> listed;                // objects that clipping planes name
 
   static ON_UUID fresh() {
     ON_UUID u;
@@ -629,13 +671,14 @@ struct Writer::Impl {
     const ON_BoundingBox box(pnt(b.min), pnt(b.max));
     const struct {
       const wchar_t* name;
+      int pane;
       Vec3 dir, up;
       bool parallel;
       double l, r, t, b;
-    } v[] = {{L"Top", {0, 0, -1}, {0, 1, 0}, true, 0, 0.5, 0, 0.5},
-             {L"Perspective", {-0.5, 0.75, -0.45}, {0, 0, 1}, false, 0.5, 1, 0, 0.5},
-             {L"Front", {0, 1, 0}, {0, 0, 1}, true, 0, 0.5, 0.5, 1},
-             {L"Right", {-1, 0, 0}, {0, 0, 1}, true, 0.5, 1, 0.5, 1}};
+    } v[] = {{L"Top", 0, {0, 0, -1}, {0, 1, 0}, true, 0, 0.5, 0, 0.5},
+             {L"Perspective", 3, {-0.5, 0.75, -0.45}, {0, 0, 1}, false, 0.5, 1, 0, 0.5},
+             {L"Front", 1, {0, 1, 0}, {0, 0, 1}, true, 0, 0.5, 0.5, 1},
+             {L"Right", 2, {-1, 0, 0}, {0, 0, 1}, true, 0.5, 1, 0.5, 1}};
     for (auto& s : v) {
       ON_3dmView w;
       w.Default();
@@ -652,7 +695,7 @@ struct Writer::Impl {
       w.SetTargetPoint(box.Center());
       ON_UUID id = fresh();
       w.m_vp.SetViewportId(id);
-      modelViews.push_back(id);
+      modelViews.push_back({s.pane, id});
       model.m_settings.m_views.Append(w);
     }
   }
@@ -697,7 +740,12 @@ Writer::Writer(ONX_Model& model, const Document& doc, bool wholeDocument) : p_(n
   }
   p_->layerTable();
   bool clips = false;
-  for (auto& [id, o] : doc.state().objects) clips |= clip::isClippingPlane(*o);
+  for (auto& [id, o] : doc.state().objects) {
+    if (!clip::isClippingPlane(*o)) continue;
+    clips = true;
+    if (o->clip)
+      for (auto x : o->clip->objects) p_->listed.emplace(x, Impl::fresh());
+  }
   if (clips || !p_->pages.empty()) p_->views();
   if (wholeDocument) p_->pageTable();
 }
@@ -735,12 +783,24 @@ ON_Object* Writer::geometry(const Object& o) const {
     ON_ClippingPlane& k = s->m_clipping_plane;
     k.m_plane = pl;
     k.m_plane_id = Impl::fresh();
-    if (clip::isEnabled(o))
-      for (auto& v : p_->modelViews) k.m_viewport_ids.AddUuid(v);
+    for (auto& [pane, v] : p_->modelViews)
+      if (clip::cutsView(doc, o, {0, 0, pane})) k.m_viewport_ids.AddUuid(v);
     for (auto& [id, vp] : p_->details) {
       auto d = doc.get(id);
-      bool cuts = d->detail->clipping ? d->detail->clipping->count(o.id) > 0 : clip::isEnabled(o);
-      if (cuts) k.m_viewport_ids.AddUuid(vp);
+      if (clip::cutsView(doc, o, {d->space, id})) k.m_viewport_ids.AddUuid(vp);
+    }
+    if (o.clip) {
+      k.SetDepth(std::max(0.0, o.clip->depth));
+      k.SetDepthEnabled(o.clip->deep);
+      ON_SimpleArray<ON_UUID> ids;
+      ON_SimpleArray<int> on;
+      for (auto x : o.clip->objects)
+        if (doc.get(x)) ids.Append(p_->listed.at(x));
+      for (auto l : o.clip->layers) on.Append(layerIndex(l));
+      if (o.clip->cuts != ClipOptions::Cuts::All) {
+        k.SetParticipationLists(&ids, &on, o.clip->cuts == ClipOptions::Cuts::Exclude);
+        k.SetParticipationListsEnabled(true);
+      }
     }
     k.m_bEnabled = k.m_viewport_ids.Count() > 0;
     return s;
@@ -789,7 +849,10 @@ void Writer::attributes(const Object& o, ON_3dmObjectAttributes& a) const {
   if (auto d = p_->details.find(o.id); d != p_->details.end()) {
     a.m_uuid = d->second;     // the detail and its view share an id
     if (o.detail->display == "Hidden") a.SetUserString(kDetailKey, L"Hidden");
+  } else if (auto u = p_->listed.find(o.id); u != p_->listed.end()) {
+    a.m_uuid = u->second;
   }
+  if (o.clip) a.SetClippingPlaneLabelStyle(ON::SectionLabelStyle(int(o.clip->label)));
   if (clip::isClippingPlane(o)) a.SetUserString(wide(clip::kKey).Array(), nullptr);
   const PlotAttributes& q = o.plot;
   if (!q.linetype.empty()) {

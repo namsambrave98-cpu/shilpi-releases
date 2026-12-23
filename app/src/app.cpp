@@ -1,6 +1,7 @@
 #include "app.hpp"
 #include "ai_screen.hpp"
 
+#include <akriti/clipping.hpp>
 #include <akriti/history.hpp>
 
 #include "file_dialog.hpp"
@@ -836,8 +837,8 @@ void App::propertiesPanel() {
   ObjectId id = *sel.begin();
   auto o = doc_.get(id);
   if (!o) return;
-  ImGui::Text("#%llu  %s", (unsigned long long)id, o->detail ? "detail" : geomKindName(o->kind()));
-  if (!o->detail) ImGui::TextWrapped("%s", geom::describe(o->shape).c_str());
+  ImGui::Text("#%llu  %s", (unsigned long long)id, o->detail ? "detail" : clip::isClippingPlane(*o) ? "clipping plane" : geomKindName(o->kind()));
+  if (!o->detail && !clip::isClippingPlane(*o)) ImGui::TextWrapped("%s", geom::describe(o->shape).c_str());
   if (!o->groups.empty()) {
     std::string g;
     for (auto it = o->groups.rbegin(); it != o->groups.rend(); ++it) g += (g.empty() ? "" : " > ") + *it;
@@ -925,6 +926,7 @@ void App::propertiesPanel() {
     }
   }
   layoutsUi_->detailProperties(id);
+  clippingProperties(id);
   layersUi_->objectProperties();
   ImGui::SeparatorText("Size");
   auto b = geom::boundingBox(o->shape, true);
@@ -1576,6 +1578,7 @@ void App::viewport(ViewPanel& v, int index) {
                {v.vr->uvRight(), v.vr->uvBottom()});
 
   drawAnnotations(v, dl, p0, scale, pw, ph);
+  drawClipping(v, dl, p0, scale, pw, ph);
   if (!passive) {
     drawPreviewLabel(v, dl);
     gumballDraw(v, index, dl, p0, scale, pw, ph);

@@ -37,7 +37,7 @@ struct FrameUniform {
   float target[4];  // camera target in model mm: shaders add it back for world-fixed textures
   float sunViewProj[16];  // target-relative model to shadow map clip space
   float shadow[4];        // x: shadows on, y: shadow map texel size (mm)
-  float clip[4][4];       // clipping planes: normal, offset from the camera target
+  float clip[clip::kMaxPlanes][4];       // clipping planes: normal, offset from the camera target
   float clipInfo[4];      // x: how many
   float screen[4];        // width, height (px), depth step for wide lines
 };
@@ -57,13 +57,21 @@ struct ObjectUniform {
 static_assert(sizeof(ObjectUniform) <= kObjStride);
 
 void fillClips(FrameUniform& fu, const Document& doc, const Camera& cam, const ViewContext& view) {
-  auto planes = clip::active(doc, 4, view);
+  auto planes = clip::active(doc, clip::kMaxPlanes, view);
   for (std::size_t k = 0; k < planes.size(); ++k) {
     const Vec3& n = planes[k].normal;
     fu.clip[k][0] = float(n.x), fu.clip[k][1] = float(n.y), fu.clip[k][2] = float(n.z);
     fu.clip[k][3] = float(n.dot(planes[k].origin - cam.target));
   }
   fu.clipInfo[0] = float(planes.size());
+}
+
+// A bit for each clipping plane that does not cut this object.
+std::uint32_t spared(const std::vector<clip::ClipPlane>& planes, const Object& o) {
+  std::uint32_t bits = 0;
+  for (std::size_t k = 0; k < planes.size(); ++k)
+    if (!clip::cuts(planes[k], o)) bits |= 1u << k;
+  return bits;
 }
 
 WGPUBuffer makeBuffer(WGPUDevice d, std::uint64_t size, WGPUBufferUsage usage, const char* label) {
@@ -269,7 +277,7 @@ std::vector<SceneCache::Cap> SceneCache::caps(const Document& doc, const ViewCon
       it = capEntries_.emplace(key, std::move(e)).first;
       capShapes_.push_back(c.region), capShapes_.push_back(c.outline);  // the key's addresses stay taken
     }
-    out.push_back({c.object, c.plane, c.planeIndex, c.frame, &it->second});
+    out.push_back({c.object, c.plane, c.planeIndex, c.frame, &it->second, c.back});
   }
   return out;
 }
@@ -652,6 +660,7 @@ void ViewportRenderer::writeObjectUniforms(const Document& doc, const Camera& ca
     auto* k = look(o);
     return !k || k->visible;
   };
+  const auto clips = clip::active(doc, clip::kMaxPlanes, opt.view);
   auto penOf = [&](const Object& o) {   // mm, or kNoPrint
     auto* k = look(o);
     double w = o.plot.printWidth ? *o.plot.printWidth : k ? k->printWidth : 0;
@@ -737,6 +746,7 @@ void ViewportRenderer::writeObjectUniforms(const Document& doc, const Camera& ca
     if (ghost && !sel) ec = Color{150, 150, 160};
     setColor(u.edgeColor, ec, 1.0f);
     u.ids[0] = std::uint32_t(slotToId_.size());
+    u.ids[2] = clip::isClippingPlane(*o) ? ~0u : spared(clips, *o);
     SlotLine line;
     line.width = opt.printDisplay ? std::max(1.0f, float(pen * opt.pixelsPerMm)) : 1.0f;
     setLine(u, *o, line.width, &doc.linetypeOf(*o));
@@ -769,6 +779,7 @@ void ViewportRenderer::writeObjectUniforms(const Document& doc, const Camera& ca
       u.offset[0] = float(off.x), u.offset[1] = float(off.y), u.offset[2] = float(off.z);
       u.ids[0] = std::uint32_t(slotToId_.size() + 1);
       u.ids[1] = std::uint32_t(cap.planeIndex + 1);
+      u.ids[2] = spared(clips, *o);
       const bool sel = doc.selection().count(cap.object) > 0;
       const Color own = lineColor(*o);
       auto tint = [&](Color c) {
@@ -779,7 +790,7 @@ void ViewportRenderer::writeObjectUniforms(const Document& doc, const Camera& ca
         return sel ? Color{std::uint8_t((c.r + opt.selection.r) / 2), std::uint8_t((c.g + opt.selection.g) / 2), std::uint8_t((c.b + opt.selection.b) / 2)} : c;
       };
       if (cap.entry->indexCount) {
-        const HatchPattern* hp = st->hatch.empty() ? nullptr : doc.hatch(st->hatch);
+        const HatchPattern* hp = st->hatch.empty() || (wire && cap.back) ? nullptr : doc.hatch(st->hatch);
         const bool viewportFill = st->background == SectionStyle::Background::Viewport && !wire;
         bool fill = st->background == SectionStyle::Background::Color || viewportFill || (hp && hp->solid);
         Color back = st->backgroundColor.value_or(own);
@@ -792,7 +803,7 @@ void ViewportRenderer::writeObjectUniforms(const Document& doc, const Camera& ca
         if (hp && hp->solid) back = ink;
         // Hatch and fill in the same colour would leave nothing to see.
         else if (fill && !st->hatchColor && std::abs(ink.r - back.r) + std::abs(ink.g - back.g) + std::abs(ink.b - back.b) < 60)
-          ink = back.r * 0.3 + back.g * 0.59 + back.b * 0.11 > 70 ? Color{20, 20, 20} : Color{235, 235, 235};
+          ink = back.r * 0.3 + back.g * 0.59 + back.b * 0.11 > 45 ? Color{20, 20, 20} : Color{235, 235, 235};
         setColor(u.color, tint(back), 1.0f);
         setColor(u.color2, tint(ink), 1.0f);
         const Plane& f = cap.frame;

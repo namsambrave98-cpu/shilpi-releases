@@ -20,6 +20,7 @@ struct Cut {
   TopoDS_Shape region;         // faces; null when the object is open and its style does not fill it
   TopoDS_Shape outline;        // edges
   Plane frame;                 // axes for hatches: x runs level, the normal points at whoever looks at the cut
+  bool back = false;           // where a depth ends: wireframes draw no hatch there
 };
 
 // The plane's own axes: fixed to the world, so hatches of neighbouring objects line up.
@@ -27,7 +28,7 @@ Plane frameOf(const clip::ClipPlane& p);
 // Cut one shape. `fillOpen`: closed outlines of open surfaces are filled too.
 void cut(const TopoDS_Shape& shape, const Plane& frame, bool fillOpen, TopoDS_Shape& region, TopoDS_Shape& outline);
 // Every cut to be seen from a view. Results are kept, so asking again every frame is cheap.
-std::vector<Cut> cuts(const Document& doc, const ViewContext& view, std::size_t planes = 4);
+std::vector<Cut> cuts(const Document& doc, const ViewContext& view, std::size_t planes = clip::kMaxPlanes);
 
 // Closed loops of a region in its frame (u, v), curves as fine polylines.
 using Loop = std::vector<std::array<double, 2>>;

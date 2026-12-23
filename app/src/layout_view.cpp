@@ -251,7 +251,7 @@ void LayoutsUi::prepare(ViewPanel& v, int index) {
     v.opt = render::detailOptions(a_.doc_, t, pixelsPerMm() * ImGui::GetIO().DisplayFramebufferScale.x);
     v.opt.printDisplay = old.printDisplay, v.opt.linetypes = old.linetypes, v.opt.showHidden = old.showHidden;
   } else {
-    v.opt.view = {};
+    v.opt.view = {0, 0, index};
   }
 }
 

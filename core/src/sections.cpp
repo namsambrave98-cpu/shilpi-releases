@@ -136,13 +136,14 @@ std::vector<Cut> cuts(const Document& doc, const ViewContext& view, std::size_t 
   thread_local std::unordered_multimap<const void*, Kept> cache;
   auto looks = doc.layerLooks(view);
   for (std::size_t k = 0; k < planes.size(); ++k) {
+    if (planes[k].back && planes[k].options.depth < 1e-6) continue;   // a slice with no thickness has one face
     Plane frame = frameOf(planes[k]);
     auto planeObj = doc.get(planes[k].id);
     for (auto& [id, o] : doc.state().objects) {
       if (o->space != 0 || o->annotation || o->detail || clip::isClippingPlane(*o)) continue;
       auto lk = looks.find(o->layer);
       if (lk != looks.end() && !lk->second.visible) continue;
-      if (!doc.isVisible(*o, view)) continue;
+      if (!doc.isVisible(*o, view) || !clip::cuts(planes[k], *o)) continue;
       auto kind = o->kind();
       if (kind != GeomKind::Solid && kind != GeomKind::PolySurface && kind != GeomKind::Surface) continue;
       auto* st = doc.sectionStyle(*o, planeObj.get());
@@ -159,7 +160,7 @@ std::vector<Cut> cuts(const Document& doc, const ViewContext& view, std::size_t 
         it = &cache.emplace(key, c)->second;
       }
       if (it->region.IsNull() && it->outline.IsNull()) continue;
-      out.push_back({id, planes[k].id, int(k), it->region, it->outline, frame});
+      out.push_back({id, planes[k].id, int(k), it->region, it->outline, frame, planes[k].back});
     }
   }
   return out;

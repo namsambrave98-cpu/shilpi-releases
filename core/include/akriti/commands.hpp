@@ -98,6 +98,7 @@ using OptionValues = std::map<std::string, std::string>;
 // The view a command works in: what Make2D draws and what "from view" planes mean.
 struct ViewInfo {
   std::string name = "Top";
+  int pane = -1;                         // which of the four model views; -1 = not known, or a page or detail
   Plane screen;                          // x to the right and y up on the screen, through the view's target
   bool perspective = false;
   Vec3 eye{0, 0, 1000};                  // the camera, for perspective views

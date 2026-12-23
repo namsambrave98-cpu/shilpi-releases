@@ -104,6 +104,7 @@ std::optional<double> parsePrintWidth(const std::string& s);
 struct ViewContext {
   LayoutId layout = 0;
   std::uint64_t detail = 0;
+  int pane = -1;                    // which of the four model views; -1 = not said. Only clipping planes ask
   // The space whose objects are seen: 0 for the model, else a layout's page.
   LayoutId space() const { return detail ? 0 : layout; }
   bool operator==(const ViewContext&) const = default;

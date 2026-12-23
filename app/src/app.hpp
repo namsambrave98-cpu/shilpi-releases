@@ -154,6 +154,8 @@ class App {
   void sheetsPanel();
   void sheetPreview(const ImVec2& pos, const ImVec2& size);
   void applyCPlaneChange();
+  void clippingProperties(ObjectId id);                     // clip_ui.cpp
+  void drawClipping(const ViewPanel& v, ImDrawList* dl, ImVec2 p0, float scale, std::uint32_t pw, std::uint32_t ph);
   void drawAnnotations(ViewPanel& v, ImDrawList* dl, ImVec2 p0, float scale, std::uint32_t pw, std::uint32_t ph);
   ObjectId textHit(const ViewPanel& v, ImVec2 m) const;
   void gumballUpdate(ViewPanel& v, int index, ImVec2 p0, float scale, std::uint32_t pw, std::uint32_t ph, bool hovered);

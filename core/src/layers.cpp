@@ -240,7 +240,10 @@ void remove(Document& doc, const std::vector<LayerId>& ids) {
   for (auto id : objectsOn(doc, ids, true)) doc.remove(id);
   std::vector<std::pair<ObjectId, Object>> details;
   for (auto& [id, o] : doc.state().objects)
-    if (o->detail) {
+    if (o->clip) {
+      Object d = *o;
+      if (std::erase_if(d.clip->layers, [&](LayerId l) { return gone.count(l) > 0; })) details.push_back({id, d});
+    } else if (o->detail) {
       Object d = *o;
       if (std::erase_if(d.detail->layers, [&](auto& kv) { return gone.count(kv.first) > 0; })) details.push_back({id, d});
     }

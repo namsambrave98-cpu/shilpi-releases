@@ -213,7 +213,27 @@ DetailView detail(const json& j) {
   return d;
 }
 
+namespace {
+const char* const kCuts[] = {"All", "Include", "Exclude"};
+const char* const kLabels[] = {"None", "Dot", "Text"};
+int indexOf(const char* const (&names)[3], const std::string& s) {
+  for (int i = 0; i < 3; ++i)
+    if (s == names[i]) return i;
+  return 0;
+}
+}  // namespace
+
 void writeObject(json& j, const Object& o) {
+  if (o.clip) {
+    json c = json::object();
+    if (o.clip->deep) c["depth"] = o.clip->depth;
+    if (o.clip->cuts != ClipOptions::Cuts::All) c["cuts"] = kCuts[int(o.clip->cuts)];
+    if (!o.clip->objects.empty()) c["objects"] = o.clip->objects;
+    if (!o.clip->layers.empty()) c["layers"] = o.clip->layers;
+    if (o.clip->panes) c["views"] = *o.clip->panes;
+    if (o.clip->label != ClipOptions::Label::None) c["label"] = kLabels[int(o.clip->label)];
+    j["clip"] = c;
+  }
   if (o.space) j["space"] = o.space;
   if (o.detail) j["detail"] = detail(*o.detail);
   if (o.annotation && o.annotation->measureScale != 1) j["measureScale"] = o.annotation->measureScale;
@@ -230,6 +250,18 @@ void writeObject(json& j, const Object& o) {
 }
 
 void readObject(const json& j, Object& o) {
+  if (j.contains("clip")) {
+    const json& c = j["clip"];
+    ClipOptions q;
+    q.deep = c.contains("depth");
+    if (q.deep) q.depth = c["depth"].get<double>();
+    q.cuts = ClipOptions::Cuts(indexOf(kCuts, c.value("cuts", "All")));
+    q.objects = c.value("objects", std::set<ObjectId>{});
+    q.layers = c.value("layers", std::set<LayerId>{});
+    if (c.contains("views")) q.panes = c["views"].get<std::set<int>>();
+    q.label = ClipOptions::Label(indexOf(kLabels, c.value("label", "None")));
+    o.clip = q;
+  }
   o.space = j.value("space", 0u);
   if (j.contains("detail")) o.detail = detail(j["detail"]);
   if (!j.contains("plot")) return;

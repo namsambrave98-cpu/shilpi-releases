@@ -105,6 +105,18 @@ struct DetailView {
   bool operator==(const DetailView&) const = default;
 };
 
+// What a clipping plane cuts, beside the plane itself.
+struct ClipOptions {
+  bool deep = false;                  // only `depth` mm behind the plane stays; 0 leaves the cut alone
+  double depth = 0;
+  enum class Cuts { All, Include, Exclude } cuts = Cuts::All;  // everything, only what is listed, all but that
+  std::set<ObjectId> objects;
+  std::set<LayerId> layers;
+  std::optional<std::set<int>> panes; // the model views it cuts; empty = every view, details too
+  enum class Label { None, Dot, Text } label = Label::None;
+  bool operator==(const ClipOptions&) const = default;
+};
+
 // Draft persona data: how the object prints on a sheet.
 struct DraftingComponent {
   std::string linetype = "ByLayer";   // Continuous, Dashed, Hidden, Center ...
@@ -183,6 +195,7 @@ struct Object {
   PlotAttributes plot;                // linetype, print colour and width, section style
   LayoutId space = 0;                 // 0 = in the model, else on this layout's page
   std::optional<DetailView> detail;   // a detail on a layout
+  std::optional<ClipOptions> clip;    // a clipping plane's settings; empty = cuts everything everywhere
   std::uint64_t revision = 0;         // set by the document; changes whenever the object changes
 
   GeomKind kind() const { return classify(shape); }

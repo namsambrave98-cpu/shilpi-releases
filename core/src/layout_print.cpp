@@ -299,13 +299,14 @@ TopoDS_Shape clippedShape(const TopoDS_Shape& s, const std::vector<clip::ClipPla
 // Which parts of loose curves stand behind faces: triangles sorted into cells of the page.
 class Occluders {
  public:
-  Occluders(const Rect& f, const std::vector<clip::ClipPlane>& planes) : frame_(f), planes_(planes) {
+  explicit Occluders(const Rect& f) : frame_(f) {
     cell_ = std::max({f.width() / 200, f.height() / 200, 0.5});
     nx_ = int(f.width() / cell_) + 1, ny_ = int(f.height() / cell_) + 1;
     cells_.resize(std::size_t(nx_) * ny_);
   }
   // page: x, y on the page and depth, larger is farther.
-  void add(const DisplayMesh& m, const std::function<bool(const Vec3&, Vec3&)>& page) {
+  void add(const DisplayMesh& m, const std::vector<clip::ClipPlane>& planes, const std::function<bool(const Vec3&, Vec3&)>& page) {
+    planes_.push_back(planes);
     double eps = std::max(m.box.diagonal() * 0.004, 1e-4);
     std::vector<Vec3> model(m.positions.size() / 3), on(model.size());
     std::vector<char> ok(model.size());
@@ -316,7 +317,7 @@ class Occluders {
     for (std::size_t t = 0; t + 2 < m.indices.size(); t += 3) {
       auto i = m.indices[t], j = m.indices[t + 1], k = m.indices[t + 2];
       if (!ok[i] || !ok[j] || !ok[k]) continue;
-      Tri tr{{on[i], on[j], on[k]}, {model[i], model[j], model[k]}, eps};
+      Tri tr{{on[i], on[j], on[k]}, {model[i], model[j], model[k]}, eps, planes_.size() - 1};
       double det = (on[j].x - on[i].x) * (on[k].y - on[i].y) - (on[k].x - on[i].x) * (on[j].y - on[i].y);
       if (std::abs(det) < 1e-12) continue;
       auto clampX = [&](double x) { return std::clamp(int((x - frame_.x0) / cell_), 0, nx_ - 1); };
@@ -341,7 +342,7 @@ class Occluders {
       double v = ((b.x - a.x) * (p.y - a.y) - (p.x - a.x) * (b.y - a.y)) / det;
       if (u < 0 || v < 0 || u + v > 1) continue;
       if (a.z + (b.z - a.z) * u + (c.z - a.z) * v > p.z - t.eps) continue;
-      if (!planes_.empty() && clip::clipped(planes_, t.model[0] + (t.model[1] - t.model[0]) * u + (t.model[2] - t.model[0]) * v)) continue;
+      if (const auto& pl = planes_[t.planes]; !pl.empty() && clip::clipped(pl, t.model[0] + (t.model[1] - t.model[0]) * u + (t.model[2] - t.model[0]) * v)) continue;
       return true;
     }
     return false;
@@ -352,9 +353,10 @@ class Occluders {
   struct Tri {
     Vec3 on[3], model[3];
     double eps;
+    std::size_t planes;    // the clipping planes of its object
   };
   Rect frame_;
-  std::vector<clip::ClipPlane> planes_;
+  std::vector<std::vector<clip::ClipPlane>> planes_;
   double cell_ = 1;
   int nx_ = 1, ny_ = 1;
   std::vector<Tri> tris_;
@@ -370,7 +372,7 @@ void detailContents(const Document& doc, const Object& frameObj, const PrintOpti
   const Axes ax = axesOf(v);
   const double per = v.isParallel() ? v.scale : 2 * v.distance * std::tan(v.fov * kPi / 360) / std::max(f.height(), 1e-9);
   const double defl = 0.01 * per;        // a hundredth of a mm on paper
-  const auto planes = clip::active(doc, 4, view);
+  const auto planes = clip::active(doc, clip::kMaxPlanes, view);
   const double nearZ = v.distance * 1e-3;
   auto page = [&](const Vec3& p, Vec3& out) {
     Vec3 q = p - v.target;
@@ -384,9 +386,9 @@ void detailContents(const Document& doc, const Object& frameObj, const PrintOpti
     return true;
   };
   // 3D paths to the page: cut by the clipping planes and in front of the eye.
-  auto onPage = [&](std::vector<std::vector<Vec3>> p, int skipPlane = -1) {
+  auto onPage = [&](const Object& o, std::vector<std::vector<Vec3>> p, int skipPlane = -1) {
     for (std::size_t i = 0; i < planes.size(); ++i)
-      if (int(i) != skipPlane) p = cutPath(p, [&](const Vec3& q) { return (q - planes[i].origin).dot(planes[i].normal) - 1e-7; });
+      if (int(i) != skipPlane && clip::cuts(planes[i], o)) p = cutPath(p, [&](const Vec3& q) { return (q - planes[i].origin).dot(planes[i].normal) - 1e-7; });
     if (!v.isParallel()) p = cutPath(p, [&](const Vec3& q) { return nearZ * 1.01 - (v.distance + (q - v.target).dot(ax.dir)); });
     std::vector<std::vector<Vec3>> out;
     for (auto& path : p) {
@@ -431,7 +433,7 @@ void detailContents(const Document& doc, const Object& frameObj, const PrintOpti
     (faces ? solid : loose).push_back(o);
   }
   if (!drawn && wire) {
-    for (auto& o : solid) d.stroke(*o, flatAll(onPage(paths(o->shape, defl))), d.width(*o), d.color(*o), d.dashes(*o));
+    for (auto& o : solid) d.stroke(*o, flatAll(onPage(*o, paths(o->shape, defl))), d.width(*o), d.color(*o), d.dashes(*o));
   } else if (!drawn) {
     std::vector<TopoDS_Shape> shapes;
     std::vector<ObjectPtr> from;
@@ -439,7 +441,7 @@ void detailContents(const Document& doc, const Object& frameObj, const PrintOpti
       TopoDS_Shape s = o->shape;
       if (!planes.empty()) {
         try {
-          s = clippedShape(s, planes);
+          s = clippedShape(s, clip::onlyFor(planes, *o));
         } catch (const Standard_Failure&) {
           g.note = "an object could not be cut by a clipping plane";
         }
@@ -452,7 +454,7 @@ void detailContents(const Document& doc, const Object& frameObj, const PrintOpti
       seen = hiddenLines(shapes, v, defl);
     } catch (const Standard_Failure&) {
       g.note = "hidden lines could not be worked out; the detail prints as a wireframe";
-      for (auto& o : solid) d.stroke(*o, flatAll(onPage(paths(o->shape, defl))), d.width(*o), d.color(*o), d.dashes(*o));
+      for (auto& o : solid) d.stroke(*o, flatAll(onPage(*o, paths(o->shape, defl))), d.width(*o), d.color(*o), d.dashes(*o));
     }
     // Lines come back at the target's depth, in mm there.
     auto place = [&](const std::vector<std::vector<Vec3>>& p) {
@@ -485,7 +487,17 @@ void detailContents(const Document& doc, const Object& frameObj, const PrintOpti
       const Color own = d.color(*o);
       const double w = d.width(*o);
       const HatchPattern* hp = st->hatch.empty() ? nullptr : doc.hatch(st->hatch);
-      auto loops = sections::loops(c.region, c.frame, defl);
+      // The other planes may take part of the cut face away.
+      TopoDS_Shape region = c.region;
+      if (std::vector<clip::ClipPlane> rest; planes.size() > 1 && !region.IsNull()) {
+        for (std::size_t i = 0; i < planes.size(); ++i)
+          if (int(i) != c.planeIndex && clip::cuts(planes[i], *o)) rest.push_back(planes[i]);
+        try {
+          region = clippedShape(region, rest);
+        } catch (const Standard_Failure&) {
+        }
+      }
+      auto loops = sections::loops(region, c.frame, defl);
       auto lift = [&](double a, double b) { return c.frame.origin + c.frame.xAxis * a + c.frame.yAxis * b; };
       std::vector<std::vector<P2>> area;
       for (auto& l : loops) {
@@ -494,29 +506,27 @@ void detailContents(const Document& doc, const Object& frameObj, const PrintOpti
           if (Vec3 x; page(lift(p[0], p[1]), x)) q.push_back({x.x, x.y});
         if (q.size() > 2) area.push_back(q);
       }
-      if (planes.size() < 2) {   // with several planes a cut face can itself be cut; its lines below are
-        if (hp && hp->solid) d.fill(*o, area, d.tone(st->hatchColor.value_or(own)));
-        else if (st->background == SectionStyle::Background::Color) d.fill(*o, area, d.tone(st->backgroundColor.value_or(own)));
-        else if (!wire && st->background == SectionStyle::Background::Viewport) d.fill(*o, area, Color{255, 255, 255});
-      }
-      if (hp && !hp->solid) {
+      if (hp && hp->solid) d.fill(*o, area, d.tone(st->hatchColor.value_or(own)));
+      else if (st->background == SectionStyle::Background::Color) d.fill(*o, area, d.tone(st->backgroundColor.value_or(own)));
+      else if (!wire && st->background == SectionStyle::Background::Viewport) d.fill(*o, area, Color{255, 255, 255});
+      if (hp && !hp->solid && !(wire && c.back)) {
         std::vector<std::vector<Vec3>> lines;
         for (auto& l : sections::hatchLines(loops, *hp, st->hatchScale * per, st->hatchAngle))
           lines.push_back({lift(l[0], l[1]), lift(l[2], l[3])});
-        d.stroke(*o, flatAll(onPage(lines, c.planeIndex)), w, d.tone(st->hatchColor.value_or(own)));
+        d.stroke(*o, flatAll(onPage(*o, lines, c.planeIndex)), w, d.tone(st->hatchColor.value_or(own)));
       }
       if (st->boundary && st->boundaryWidthScale > 0) {
         std::vector<double> dash;
         if (auto* lt = st->boundaryLinetype.empty() ? nullptr : doc.linetype(st->boundaryLinetype)) dash = lt->dashes;
-        d.stroke(*o, flatAll(onPage(paths(c.outline, defl), c.planeIndex)), w <= 0.001 ? w : w * st->boundaryWidthScale,
+        d.stroke(*o, flatAll(onPage(*o, paths(c.outline, defl), c.planeIndex)), w <= 0.001 ? w : w * st->boundaryWidthScale,
                  d.tone(st->boundaryColor.value_or(own)), dash);
       }
     }
   // Curves, points and annotations. In hidden-line details faces hide the curves behind them.
   std::unique_ptr<Occluders> occ;
   if (!drawn && !wire && !solid.empty() && !loose.empty()) {
-    occ = std::make_unique<Occluders>(f, planes);
-    for (auto& o : solid) occ->add(tessellate(o->shape), page);
+    occ = std::make_unique<Occluders>(f);
+    for (auto& o : solid) occ->add(tessellate(o->shape), clip::onlyFor(planes, *o), page);
   }
   for (auto& o : loose) {
     const double w = d.width(*o);
@@ -530,7 +540,7 @@ void detailContents(const Document& doc, const Object& frameObj, const PrintOpti
       } else {
         p = paths(o->shape, defl);
       }
-      auto on = onPage(p);
+      auto on = onPage(*o, p);
       if (occ && !occ->empty()) {
         std::vector<std::vector<Vec3>> vis;
         for (auto& path : on) {
@@ -561,7 +571,7 @@ void detailContents(const Document& doc, const Object& frameObj, const PrintOpti
     if (o->annotation && !o->annotation->display.empty()) {
       const Annotation& a = *o->annotation;
       Vec3 b, r, u, up = a.plane.normal().cross(a.textDir).normalized();
-      if (!planes.empty() && clip::clipped(planes, a.textPoint)) continue;
+      if (!planes.empty() && clip::clipped(clip::onlyFor(planes, *o), a.textPoint)) continue;
       if (!page(a.textPoint, b) || !page(a.textPoint + a.textDir * a.height, r) || !page(a.textPoint + up * a.height, u)) continue;
       double h = std::hypot(u.x - b.x, u.y - b.y), l = std::hypot(r.x - b.x, r.y - b.y);
       if (l < h * 0.2 || h < 0.05) continue;   // seen from the side
