@@ -1381,6 +1381,8 @@ void registerBuiltinCommands(CommandRegistry& r) {
   registerObjectCommands(r);
   registerSolidEditCommands(r);
   registerCageCommands(r);
+  registerPositionCommands(r);
+  registerMeshWrapCommands(r);
   registerShapingCommands(r);
 }
 
