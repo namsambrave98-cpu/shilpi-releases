@@ -26,6 +26,7 @@ struct DisplayOptions {
   bool axes = true;
   bool xray = false;                 // see-through faces
   bool showHidden = false;           // draw hidden objects ghosted, so they can be picked (ShowSelected)
+  bool showSelection = true;         // draw selected objects in the selection colour
   bool rendered = false;             // Rendered mode: materials, textures, sun and sky lighting
   bool shadows = true;               // Rendered: sun shadows
   bool groundPlane = true;           // Rendered: a ground under the model that takes shadows

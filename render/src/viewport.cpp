@@ -741,7 +741,7 @@ void ViewportRenderer::writeObjectUniforms(const Document& doc, const Camera& ca
     ObjectUniform u{};
     Vec3 off = entry.mesh->origin - cam.target;
     u.offset[0] = float(off.x), u.offset[1] = float(off.y), u.offset[2] = float(off.z);
-    bool sel = doc.selection().count(id) > 0;
+    bool sel = opt.showSelection && doc.selection().count(id) > 0;
     Color c = lineColor(*o);
     if (opt.printDisplay && entry.indexCount) c = o->color ? *o->color : look(*o) ? look(*o)->color : Color{};  // faces keep their display colour
     // Very dark layer colours (the default black) shade as a neutral light grey, like most modellers.

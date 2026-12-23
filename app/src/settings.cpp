@@ -5,12 +5,17 @@
 #include <fstream>
 #include <sstream>
 
+#if defined(_WIN32)
+#include <windows.h>
+#elif defined(__APPLE__)
+#include <mach-o/dyld.h>
+#endif
+
 namespace ak::app {
 
 namespace fs = std::filesystem;
 
-namespace {
-fs::path settingsFile() {
+fs::path settingsFolder() {
   fs::path p;
 #if defined(_WIN32)
   if (const wchar_t* e = _wgetenv(L"AKRITI_HOME")) p = e;
@@ -22,8 +27,26 @@ fs::path settingsFile() {
   else p = fs::temp_directory_path() / "akriti";
   std::error_code ec;
   fs::create_directories(p, ec);
-  return p / "model-settings.txt";
+  return p;
 }
+
+fs::path programFolder() {
+#if defined(_WIN32)
+  wchar_t b[4096];
+  DWORD n = GetModuleFileNameW(nullptr, b, 4096);
+  return fs::path(std::wstring(b, n)).parent_path();
+#elif defined(__APPLE__)
+  char b[4096];
+  uint32_t n = sizeof b;
+  return _NSGetExecutablePath(b, &n) == 0 ? fs::weakly_canonical(b).parent_path() : fs::path();
+#else
+  std::error_code ec;
+  return fs::read_symlink("/proc/self/exe", ec).parent_path();
+#endif
+}
+
+namespace {
+fs::path settingsFile() { return settingsFolder() / "model-settings.txt"; }
 }  // namespace
 
 std::map<std::string, std::string> loadModelSettings() {

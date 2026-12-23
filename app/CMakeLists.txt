@@ -29,6 +29,7 @@ add_executable(akriti WIN32 MACOSX_BUNDLE
   src/materials_panel.cpp
   src/mapping_tools.cpp
   src/layout_ui.cpp
+  src/command_options.cpp
   src/settings.cpp
   src/gumball.cpp
   src/select_tools.cpp
@@ -37,6 +38,7 @@ add_executable(akriti WIN32 MACOSX_BUNDLE
   src/gh_panel.cpp
   src/gh_setup.cpp
   src/file_dialog.cpp
+  src/ai_screen.cpp
   src/draft/canvas.cpp
   src/draft/icons.cpp
   src/draft/ui.cpp
@@ -46,7 +48,7 @@ add_executable(akriti WIN32 MACOSX_BUNDLE
   src/draft/rules.cpp
   src/draft/sheets.cpp
   src/draft/files.cpp)
-target_link_libraries(akriti PRIVATE akriti::core akriti::link akriti::render akriti_imgui akriti::flags)
+target_link_libraries(akriti PRIVATE akriti::core akriti::ai akriti::link akriti::render akriti_imgui akriti::flags)
 target_include_directories(akriti PRIVATE ${stb_SOURCE_DIR})
 if(TARGET akriti_python_embed)
   target_link_libraries(akriti PRIVATE akriti_python_embed)
