@@ -67,7 +67,13 @@ void registerMaterialCommands(CommandRegistry& r) {
   add(r, {"RenderAssignMaterialToObjects", {"AssignMaterial", "RenderMaterial"}, "Give objects a render material (see Materials for the list)", group,
           Persona::All, {objs("Objects"), text("Material", "Teak wood")},
           [](CommandContext& c) {
-            std::string id = materialNamed(c, c.text(1));
+            const std::string want = c.text(1);
+            if (want == "None" || want == "none" || want == "ByLayer") {
+              assignMaterial(c.doc(), c.objects(0), "");
+              c.print(std::to_string(c.objects(0).size()) + " object(s) go by their layer");
+              return;
+            }
+            std::string id = materialNamed(c, want);
             assignMaterial(c.doc(), c.objects(0), id);
             c.print("Material " + nameOf(c.doc(), id) + " on " + std::to_string(c.objects(0).size()) + " object(s)");
           }});
@@ -214,6 +220,25 @@ void registerMaterialCommands(CommandRegistry& r) {
             }
             if (!line.empty()) c.print(line);
           }, false});
+  add(r, {"SelRenderColor", {}, "Select objects whose material has a colour (#rrggbb or r,g,b)", "Select", Persona::All, {text("Colour")},
+          [](CommandContext& c) {
+            Color want{0, 0, 0, 255};
+            int R, G, B;
+            const std::string t = c.text(0);
+            if (std::sscanf(t.c_str(), "%d,%d,%d", &R, &G, &B) == 3)
+              want.r = std::uint8_t(std::clamp(R, 0, 255)), want.g = std::uint8_t(std::clamp(G, 0, 255)), want.b = std::uint8_t(std::clamp(B, 0, 255));
+            else if (want = Color::fromHex(t, Color{1, 2, 3, 4}); want == Color{1, 2, 3, 4})
+              throw GeometryError("type a colour like #cc8844 or 200,140,70");
+            std::vector<ObjectId> ids;
+            for (auto id : c.doc().objectIds()) {
+              auto o = c.doc().get(id);
+              auto m = materialOf(c.doc(), *o);
+              if (m && c.doc().isSelectable(*o) && m->base.r == want.r && m->base.g == want.g && m->base.b == want.b) ids.push_back(id);
+            }
+            c.doc().selectOnly(ids);
+            c.print(std::to_string(ids.size()) + " object(s) selected");
+          },
+          false});
   add(r, {"SelMaterialName", {}, "Select objects by the name of their render material", "Select", Persona::All, {text("Material name (* at the end for a start of a name)")},
           [](CommandContext& c) {
             auto low = [](std::string s) {

@@ -1022,6 +1022,7 @@ static ImportReport importModel(Document& doc, const ONX_Model& model) {
   }
   plot.finish();
   if (rep.skipped) rep.warnings.push_back(std::to_string(rep.skipped) + " object(s) of types Akriti does not read yet (meshes, SubD, annotations) were skipped");
+  looks.rest();
   return rep;
 }
 
@@ -1050,7 +1051,7 @@ static void fillModel(ONX_Model& model, const Document& doc, const ExportOptions
   model.m_properties.m_Application.m_application_name = L"Akriti";
   model.m_properties.m_Application.m_application_details = L"Open-source CAD (OpenCASCADE + openNURBS)";
 
-  render3dm::Writer looks(model, doc);  // materials, pictures and texture mapping
+  render3dm::Writer looks(model, doc, !opt.selectedOnly);  // materials, pictures and texture mapping
   const plot3dm::Writer plot(model, doc, !opt.selectedOnly);  // layers, linetypes, section styles and pages
 
   std::map<std::string, int> groupIndex;

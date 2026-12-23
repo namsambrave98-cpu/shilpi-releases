@@ -243,6 +243,7 @@ TEST_CASE("materials and mappings go through .3dm") {
   run(d, "ApplyCylindricalMapping " + ref(cyl) + " enter Object No 2");
   run(d, "Unwrap " + ref(cyl) + " enter enter AsRigidAsPossible 1");
   assignMaterial(d, {faceRef(wall, 3)}, ensureMaterial(d, "Brass"));
+  ensureMaterial(d, "Teak wood");  // used by nothing, and still kept
   std::string path = std::string(AKRITI_TEST_TMP) + "/looks.3dm";
   io::export3dm(d, path, {});
   Document e;
@@ -259,6 +260,7 @@ TEST_CASE("materials and mappings go through .3dm") {
   REQUIRE(ids.size() == 4);
   // In the order they were written.
   same3(box, ids[0]), same3(cyl, ids[1]), same3(plank, ids[2]);
+  CHECK(e.state().materials.size() == d.state().materials.size());
   CHECK(e.get(ids[2])->material.empty());  // still by its layer
   CHECK(ch(e, ids[1]).type == MappingType::Unwrap);
   CHECK(*ch(e, ids[1]).layout == *ch(d, cyl).layout);
@@ -304,4 +306,44 @@ TEST_CASE("materials and mappings go through .3dm") {
   CHECK(pictureBytes(f, marble->slot(TexSlot::Color).image));
   CHECK(marble->roughness == doctest::Approx(findMaterial("Oak wood")->roughness));
 #endif
+}
+
+TEST_CASE("the smaller material and mapping commands") {
+  Document d;
+  auto box = run(d, "Box 0,0,0 1000,400 50"), cyl = run(d, "Cylinder 1500,200,0 100 300"), srf = run(d, "Plane 0,0,500 1000,400");
+  run(d, "ApplyOcsMapping " + ref(box) + " enter 0,0,0 0,1,0 1,0,0");
+  CHECK(same(d.get(box)->mapping->frame.xAxis, Vec3{0, 1, 0}));
+  run(d, "GrainDirection " + ref(box) + " enter Length");
+  CHECK(std::abs(d.get(box)->mapping->frame.xAxis.x) == doctest::Approx(1));
+  run(d, "ApplySurfaceMapping " + ref(cyl) + " enter 2");
+  CHECK(ch(d, cyl, 2).type == MappingType::Surface);
+  run(d, "PackTextures " + ref(box) + " enter 1");
+  CHECK(ch(d, box).type == MappingType::Unwrap);
+  run(d, "UnpackTextures " + ref(box) + " enter 1");
+  CHECK(ch(d, box).type == MappingType::Surface);
+  run(d, "ApplyCustomMapping " + ref(box) + " enter " + ref(srf) + " 1");
+  CHECK(ch(d, box).type == MappingType::Custom);
+  auto back = run(d, "ExtractCustomMappingObject " + ref(box) + " 1");
+  REQUIRE(back != kNoObject);
+  CHECK(back != box);
+  CHECK_THROWS(run(d, "ExtractCustomMappingObject " + ref(cyl) + " 2"));
+  run(d, "RenderAssignMaterialToLayersOfObjects " + ref(cyl) + " enter Brass");
+  CHECK(materialOf(d, *d.get(box))->name == "Brass");
+  run(d, "AssignMaterial " + ref(box) + " enter Teak wood");
+  CHECK(materialOf(d, *d.get(box))->name == "Teak wood");
+  run(d, "AssignMaterial " + ref(box) + " enter None");
+  CHECK(materialOf(d, *d.get(box))->name == "Brass");
+  run(d, "NewMaterial Paint One"), run(d, "NewMaterial Paint Two");
+  auto n = d.state().materials.size();
+  run(d, "RenderMergeIdenticalMaterials");
+  CHECK(d.state().materials.size() == n - 1);
+  run(d, "SynchronizeRenderColors " + ref(cyl) + " enter");
+  CHECK(materialOf(d, *d.get(cyl))->base == d.displayColor(*d.get(cyl)));
+  // A picture whose file has gone is reported, and one that is kept in the document is not.
+  std::vector<std::string> said;
+  auto tell = [&](const std::string& s) { said.push_back(s); };
+  CommandSession s(d, tell);
+  s.start("RenderReportMissingImageFiles");
+  REQUIRE_FALSE(said.empty());
+  s.start("RenderReportImageFiles"), s.start("RefreshAllTextures");
 }

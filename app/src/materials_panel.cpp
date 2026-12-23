@@ -341,10 +341,14 @@ void MaterialsPanel::pickPicture(RenderMaterial& m, TexSlot slot) {
     Transaction tx(doc_, "Texture picture");
     std::string name = keepPicture(doc_, p);
     auto& t = m.slot(slot);
-    const bool fresh = !t.used();
+    if (t.pattern != TexturePattern::Image) {
+      // A brick's or a tile's size says nothing about a picture.
+      TextureMap2D k;
+      k.width = 1000, k.amount = t.used() ? t.amount : k.amount, k.projection = t.projection, k.channel = t.channel;
+      t = k;
+    }
     t.pattern = TexturePattern::Image;
     t.image = name;
-    if (fresh && t.width <= 0) t.width = 1000;
     doc_.editMaterials("Texture picture", [&](Document::State& st) {
       for (auto& x : st.materials)
         if (x->id == m.id) x = std::make_shared<const RenderMaterial>(m);

@@ -305,7 +305,7 @@ void Writer::Impl::pictureSize(const std::string& image, int& w, int& h) {
   }
 }
 
-Writer::Writer(ONX_Model& model, const Document& doc) : p_(new Impl{model, doc, {}, {}, {}, {}}) {
+Writer::Writer(ONX_Model& model, const Document& doc, bool all) : p_(new Impl{model, doc, {}, {}, {}, {}}) {
   for (auto& [id, o] : doc.state().objects)
     for (auto& [face, mat] : o->faceMaterials)
       if (auto m = documentMaterial(doc, mat)) {
@@ -315,6 +315,8 @@ Writer::Writer(ONX_Model& model, const Document& doc) : p_(new Impl{model, doc, 
   for (auto& [id, o] : doc.state().objects)
     for (auto& [face, mat] : o->faceMaterials)
       if (auto m = documentMaterial(doc, mat)) p_->material(*m, {});
+  for (auto& m : doc.state().materials)
+    if (all) p_->material(*m, {});
   for (auto& l : doc.state().layers)
     if (auto m = l.material.empty() ? nullptr : documentMaterial(doc, l.material)) p_->material(*m, {});
 }
@@ -527,6 +529,15 @@ Reader::Reader(const ONX_Model& model, Document& doc, double scale) : p_(new Imp
         if (auto k = set.find(l.id); k != set.end()) l.material = k->second;
     });
 }
+void Reader::rest() {
+  // Named materials that nothing uses are kept too; the unnamed ones are left behind.
+  ONX_ModelComponentIterator it(p_->model, ON_ModelComponent::Type::RenderMaterial);
+  std::vector<int> all;
+  for (auto* c = it.FirstComponent(); c; c = it.NextComponent())
+    if (auto* m = ON_Material::Cast(c); m && m->Name().IsNotEmpty()) all.push_back(m->Index());
+  for (int i : all) p_->material(i);
+}
+
 Reader::~Reader() = default;
 
 void Reader::object(const ON_3dmObjectAttributes& a, const ON_Geometry& g, Object& o) {

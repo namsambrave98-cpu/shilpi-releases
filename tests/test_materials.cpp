@@ -75,6 +75,13 @@ TEST_CASE("materials by object, by layer and by face") {
   CHECK(nameOf(d, b) == "");
   run(d, "Undo");
   CHECK(nameOf(d, b) == "Teak wood");
+  {
+    auto teak = findMaterial("Teak wood")->base;
+    run(d, "SelRenderColor " + std::to_string(teak.r) + "," + std::to_string(teak.g) + "," + std::to_string(teak.b));
+    CHECK_FALSE(d.selection().empty());
+    for (auto id : d.selection()) CHECK(materialOf(d, *d.get(id))->base == teak);
+    CHECK_THROWS(run(d, "SelRenderColor teak"));
+  }
   run(d, "SelMaterialName Teak*");
   CHECK(d.selection().size() == 2);
 }

@@ -18,8 +18,8 @@ namespace ak::render3dm {
 
 class Writer {
  public:
-  // Adds the materials that layers and objects use. Make it before the layers are written.
-  Writer(ONX_Model& model, const Document& doc);
+  // Adds the materials that layers and objects use, or all of them. Make it before the layers are written.
+  Writer(ONX_Model& model, const Document& doc, bool all);
   ~Writer();
   // Material, mapping channels and, for a brep, the materials of single faces.
   void object(const Object& o, ON_3dmObjectAttributes& a, ON_Object* geometry);
@@ -35,6 +35,7 @@ class Reader {
   Reader(const ONX_Model& model, Document& doc, double modelScale);
   ~Reader();
   void object(const ON_3dmObjectAttributes& a, const ON_Geometry& g, Object& o);
+  void rest();   // at the end: materials nothing uses
 
  private:
   struct Impl;

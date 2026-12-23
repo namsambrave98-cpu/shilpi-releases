@@ -159,6 +159,7 @@ const std::vector<AppCommand>& App::appCommands() {
       {"MappingWidget", "Handles to move, turn and size the texture mapping of the selection", "", {}, ""},
       {"MappingWidgetOff", "Hide the texture mapping handles", "", {}, ""},
       {"UVEditor", "Move, turn and size the pieces of unwrapped textures", "", {}, ""},
+      {"Libraries", "The library of ready materials", "", {"MaterialLibrary"}, ""},
       {"LayerStateManager", "Save and bring back sets of layer settings", "", {}, ""},
       {"PrintDisplay", "Show print colours and widths in the views", "Print display", {"On", "Off", "Toggle"}, "Toggle"},
       {"LinetypeDisplay", "Show dashed linetypes in the views", "", {}, ""},

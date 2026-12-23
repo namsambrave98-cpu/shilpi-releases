@@ -199,8 +199,8 @@ Px concrete(double u, double v) {
   Cell c = cells(u, v, 22, 22, 421);
   double big = rnd(c.id, 1, 431) > 0.72 ? 1 - smooth(0.05, 0.05 + 0.10 * rnd(c.id, 2, 433), c.d1) : 0;
   Cell s = cells(u, v, 90, 90, 441);
-  double small = rnd(s.id, 1, 443) > 0.7 ? 1 - smooth(0.1, 0.24, s.d1) : 0;
-  double pore = std::max(big, 0.7 * small);
+  double little = rnd(s.id, 1, 443) > 0.7 ? 1 - smooth(0.1, 0.24, s.d1) : 0;
+  double pore = std::max(big, 0.7 * little);
   Px p;
   p.mix = sat(0.42 + 0.55 * cloud + 0.18 * fine + 0.6 * pore);
   p.height = sat(0.85 + 0.12 * fine - 0.85 * pore);
@@ -332,12 +332,12 @@ Px speckle(double u, double v) {
 }
 Px terrazzo(double u, double v) {
   double wx = 0.012 * fbm(u, v, 20, 20, 2, 1301), wy = 0.012 * fbm(u, v, 20, 20, 2, 1311);
-  Cell big = cells(u + wx, v + wy, 14, 14, 1321), small = cells(u - wy, v + wx, 44, 44, 1331);
+  Cell big = cells(u + wx, v + wy, 14, 14, 1321), little = cells(u - wy, v + wx, 44, 44, 1331);
   double chipBig = rnd(big.id, 1, 1341) > 0.35 ? smooth(0.10, 0.13, big.d2 - big.d1) * (1 - smooth(0.42, 0.46, big.d1)) : 0;
-  double chipSmall = rnd(small.id, 1, 1351) > 0.4 ? 1 - smooth(0.28, 0.34, small.d1) : 0;
+  double chipSmall = rnd(little.id, 1, 1351) > 0.4 ? 1 - smooth(0.28, 0.34, little.d1) : 0;
   Px p;
-  p.mix = std::max(chipBig * (0.45 + 0.55 * rnd(big.id, 2, 1361)), (1 - chipBig) * chipSmall * (0.4 + 0.6 * rnd(small.id, 2, 1371)));
-  p.tint = 0.9 * (chipBig * (rnd(big.id, 3, 1381) - 0.5) + (1 - chipBig) * chipSmall * (rnd(small.id, 3, 1391) - 0.5));
+  p.mix = std::max(chipBig * (0.45 + 0.55 * rnd(big.id, 2, 1361)), (1 - chipBig) * chipSmall * (0.4 + 0.6 * rnd(little.id, 2, 1371)));
+  p.tint = 0.9 * (chipBig * (rnd(big.id, 3, 1381) - 0.5) + (1 - chipBig) * chipSmall * (rnd(little.id, 3, 1391) - 0.5));
   return p;
 }
 Px waves(double u, double v) {
