@@ -27,9 +27,9 @@ class LayoutsUi {
   explicit LayoutsUi(App& app);
   ~LayoutsUi();
 
-  // Draws the tabs, and the page when one is open. True when the page took the place of the
-  // model views; otherwise `size` is what is left for them.
-  bool area(const ImVec2& pos, ImVec2& size);
+  // Draws the page when one is open. True when it took the place of the model views.
+  bool area(const ImVec2& pos, const ImVec2& size);
+  void tabs(const ImVec2& pos, const ImVec2& size);  // the strip of tabs under the views
   // Hooks of App::viewport for the page and the active detail.
   bool passive(int index) const;                    // the page while a detail is active: only looked at
   void fit(ViewPanel& v, double aspect);            // zoom extents: the page, or the model in the detail
@@ -52,7 +52,6 @@ class LayoutsUi {
     std::string key;
     ImVec2 a, b;                                    // the part on screen
   };
-  void tabs(const ImVec2& pos, float width);
   void page(const ImVec2& pos, const ImVec2& size);
   ImVec2 toScreen(double x, double y) const;
   double pixelsPerMm() const;
@@ -71,8 +70,6 @@ class LayoutsUi {
   template <class F> void run(F f);
 
   App& a_;
-  bool resync_ = false;
-  std::string bar_;                                 // the tabs' order last frame
   LayoutId last_ = 0;                               // the page shown last frame
   int modelView_ = 3;                               // the active model view to go back to
   std::map<ObjectId, Shown> shown_;

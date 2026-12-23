@@ -35,111 +35,10 @@ namespace {
 
 constexpr float kPi = 3.14159265f;
 
-// The persona tools: the command palette shown on the left for each persona.
 struct Tool {
   const char* label;
   const char* command;
 };
-
-const std::vector<std::pair<const char*, std::vector<Tool>>>& toolsFor(Persona p) {
-  static const std::vector<std::pair<const char*, std::vector<Tool>>> model = {
-      {"Curves", {{"Line", "Line"}, {"Polyline", "Polyline"}, {"Rectangle", "Rectangle"}, {"Circle", "Circle"},
-                  {"Arc", "Arc"}, {"Interp curve", "InterpCrv"}, {"Control curve", "Curve"}}},
-      {"Surface", {{"Corner points", "SrfPt"}, {"Point grid", "SrfPtGrid"}, {"Heightfield", "Heightfield"}, {"Edge curves", "EdgeSrf"}, {"Planar curves", "PlanarSrf"},
-                   {"Plane", "Plane"}, {"Extrude curve", "ExtrudeCrv"}, {"Extrude to point", "ExtrudeCrvToPoint"},
-                   {"Tapered extrude", "ExtrudeCrvTapered"}, {"Loft", "Loft"}, {"Revolve", "Revolve"},
-                   {"Rail revolve", "RailRevolve"}, {"Sweep 1 rail", "Sweep1"}, {"Sweep 2 rails", "Sweep2"},
-                   {"Network", "NetworkSrf"}, {"Patch", "Patch"}, {"Blend surface", "BlendSrf"},
-                   {"Srf to point", "ExtrudeSrfToPoint"}, {"Tapered srf", "ExtrudeSrfTapered"},
-                   {"Crv along crv", "ExtrudeCrvAlongCrv"}, {"Srf along crv", "ExtrudeSrfAlongCrv"},
-                   {"Fin", "Fin"}, {"Ribbon", "Ribbon"}, {"Control point grid", "SrfControlPtGrid"}, {"Drape", "Drape"},
-                   {"Developable loft", "DevLoft"}}},
-      {"Surface tools", {{"Trim", "Trim"}, {"Split", "Split"}, {"Untrim", "Untrim"}, {"Untrim all", "UntrimAll"}, {"Shrink trimmed", "ShrinkTrimmedSrf"},
-                         {"Extend", "ExtendSrf"}, {"Fillet surfaces", "FilletSrf"}, {"Chamfer surfaces", "ChamferSrf"},
-                         {"Points on", "PointsOn"}, {"Points off", "PointsOff"}, {"Rebuild", "Rebuild"},
-                         {"Rebuild U and V", "RebuildUV"}, {"Rebuild edges", "RebuildEdges"},
-                         {"Change degree", "ChangeDegree"}, {"Insert knot", "InsertKnot"}, {"Remove knot", "RemoveKnot"},
-                         {"Make periodic", "MakePeriodic"}, {"Make non-periodic", "MakeNonPeriodic"},
-                         {"Merge all edges", "MergeAllEdges"}, {"Merge edge", "MergeEdge"}, {"Split edge", "SplitEdge"},
-                         {"Split face", "SplitFace"}, {"Join edge", "JoinEdge"}, {"Fit surface", "FitSrf"},
-                         {"Reparameterize", "Reparameterize"}, {"Apply curves", "ApplyCrv"}, {"Shrink to edge", "ShrinkTrimmedSrfToEdge"},
-                         {"Connect surfaces", "ConnectSrf"}, {"Set edge tangent", "SetSurfaceTangent"}, {"Fit curve to srf", "FitCurveToSurface"},
-                         {"Squish", "Squish"}, {"Smash", "Smash"}, {"Fillet to curve", "FilletSrfCrv"}, {"Fillet to rail", "FilletSrfToRail"},
-                         {"Refit trim", "RefitTrim"}, {"Replace edge", "ReplaceEdge"}, {"Flatten outline", "FlattenSrf"}, {"Silhouette", "Silhouette"}, {"UV curves", "CreateUVCrv"}, {"Evaluate UV", "EvaluateUVPt"}, {"Curve on srf", "InterpCrvOnSrf"}, {"Flip", "Flip"}, {"Offset", "OffsetSrf"},
-                         {"Isocurve", "ExtractIsocurve"}, {"Duplicate edge", "DupEdge"},
-                         {"Duplicate border", "DupBorder"}, {"Face border", "DupFaceBorder"},
-                         {"Merge surfaces", "MergeSrf"}, {"Match surface", "MatchSrf"}, {"Unroll", "UnrollSrf"},
-                         {"Extract surface", "ExtractSrf"}, {"Intersect", "Intersect"}, {"Project", "Project"},
-                         {"Pull", "Pull"}, {"Contour", "Contour"}, {"Join", "Join"},
-                         {"Explode", "Explode"}}},
-      {"Solids", {{"Box", "Box"}, {"Sphere", "Sphere"}, {"Cylinder", "Cylinder"}, {"Cone", "Cone"}, {"Torus", "Torus"},
-                  {"Extrude surface", "ExtrudeSrf"}, {"Pipe", "Pipe"}, {"Cap", "Cap"}, {"Union", "BooleanUnion"},
-                  {"Difference", "BooleanDifference"}, {"Intersect", "BooleanIntersection"},
-                  {"Fillet edges", "FilletEdge"}, {"Chamfer", "ChamferEdge"}, {"Shell", "Shell"},
-                  {"Split by plane", "SplitByPlane"}}},
-      {"Transform", {{"Move", "Move"}, {"Copy", "Copy"}, {"Rotate", "Rotate"}, {"Rotate 3D", "Rotate3D"},
-                     {"Scale 3D", "Scale"}, {"Scale 2D", "Scale2D"}, {"Scale 1D", "Scale1D"}, {"Scale by numbers", "ScaleNU"},
-                     {"Scale by plane", "ScaleByPlane"}, {"Mirror", "Mirror"}, {"Align", "Align"}, {"Distribute", "Distribute"},
-                     {"Set points", "SetPt"}, {"Project to plane", "ProjectToCPlane"}, {"Box edit", "BoxEdit"}}},
-      {"Array", {{"Rectangular", "Array"}, {"Linear", "ArrayLinear"}, {"Polar", "ArrayPolar"}, {"Along curve", "ArrayCrv"},
-                 {"On surface", "ArraySrf"}, {"Curve on surface", "ArrayCrvOnSrf"}}},
-      {"Orient", {{"2 points", "Orient"}, {"3 points", "Orient3Pt"}, {"On surface", "OrientOnSrf"}, {"On curve", "OrientOnCrv"},
-                  {"Curve to edge", "OrientCrvToEdge"}, {"To another CPlane", "RemapCPlane"}}},
-      {"Deform", {{"Shear", "Shear"}, {"Stretch", "Stretch"}, {"Soft move", "SoftMove"}, {"Bend", "Bend"}, {"Twist", "Twist"},
-                  {"Taper", "Taper"}, {"Maelstrom", "Maelstrom"}, {"Flow along curve", "Flow"},
-                  {"Flow along surface", "FlowAlongSrf"}, {"Splop", "Splop"}}},
-      {"Dimensions", {{"Dimension", "Dim"}, {"Aligned", "DimAligned"}, {"Rotated", "DimRotated"}, {"Angle", "DimAngle"},
-                      {"Radius", "DimRadius"}, {"Diameter", "DimDiameter"}, {"Ordinate", "DimOrdinate"}, {"Centre mark", "Centermark"},
-                      {"Curve length", "DimCurveLength"}, {"Area", "DimArea"}, {"Volume", "DimVolume"}, {"Between faces", "DimCreaseAngle"},
-                      {"Move text", "DimMoveText"}, {"Recentre text", "DimRecenterText"}, {"Styles", "AnnotationStyles"}}},
-      {"Text and hatch", {{"Text", "Text"}, {"Leader", "Leader"}, {"Table", "Table"}, {"Dot", "Dot"}, {"Edit text", "SetText"},
-                          {"Letters as solids", "TextObject"}, {"Match style", "MatchAnnotation"}, {"Hatch", "Hatch"},
-                          {"Edit hatch", "HatchEdit"}, {"Revision cloud", "RevCloud"}, {"Arrowheads", "Arrowhead"}}},
-      {"Drawing from 3D", {{"Make 2D", "Make2D"}, {"Section", "Section"}, {"Plan cut", "SectionZ"}, {"Flat profile", "FlatProfile"}}},
-      {"Holes", {{"Round hole", "RoundHole"}, {"Hole from curves", "MakeHole"}, {"Place hole", "PlaceHole"},
-                 {"Revolved hole", "RevolvedHole"}, {"Move hole", "MoveHole"}, {"Copy hole", "CopyHole"},
-                 {"Rotate hole", "RotateHole"}, {"Mirror hole", "MirrorHole"}, {"Array holes", "ArrayHole"},
-                 {"Polar array holes", "ArrayHolePolar"}, {"Untrim holes", "UntrimHoles"}}},
-      {"Visibility", {{"Hide", "Hide"}, {"Show all", "Show"}, {"Show some", "ShowSelected"}, {"Hide swap", "HideSwap"},
-                      {"Isolate", "Isolate"}, {"Unisolate", "Unisolate"}, {"Lock", "Lock"}, {"Unlock all", "Unlock"},
-                      {"Unlock some", "UnlockSelected"}, {"Lock swap", "LockSwap"}, {"Clipping plane", "ClippingPlane"},
-                      {"Clipping on", "EnableClippingPlane"}, {"Clipping off", "DisableClippingPlane"},
-                      {"Clipping sections", "ClippingSections"}}},
-      {"CPlane", {{"3 points", "CPlane3Pt"}, {"On object", "CPlaneObject"}, {"Origin", "CPlaneOrigin"},
-                  {"Elevation", "CPlaneElevation"}, {"Reset", "CPlane View"}}},
-      {"Analyse", {{"Zebra", "Zebra"}, {"Environment map", "EMap"}, {"Analysis off", "ZebraOff"},
-                   {"Curvature", "CurvatureAnalysis"}, {"Draft angle", "DraftAngleAnalysis"}, {"Edge continuity", "EdgeContinuity"}, {"Curvature graph", "CurvatureGraph"}, {"Graph off", "CurvatureGraphOff"},
-                   {"Show naked edges", "ShowEdges"}, {"Hide naked edges", "ShowEdgesOff"},
-                   {"Distance", "Distance"}, {"Volume", "Volume"}, {"Area", "Area"}, {"Size", "BoundingBox"},
-                   {"What", "What"}}}};
-  static const std::vector<std::pair<const char*, std::vector<Tool>>> draft = {
-      {"Draw", {{"Line", "Line"}, {"Polyline", "Polyline"}, {"Rectangle", "Rectangle"}, {"Circle", "Circle"},
-                {"Arc", "Arc"}, {"Polygon", "Polygon"}, {"Ellipse", "Ellipse"}, {"Interp curve", "InterpCrv"}}},
-      {"Modify", {{"Trim", "Trim"}, {"Split", "Split"}, {"Extend", "Extend"}, {"Offset", "Offset"},
-                  {"Fillet corners", "FilletCrv"}, {"Join", "Join"}, {"Explode", "Explode"}, {"Move", "Move"},
-                  {"Copy", "Copy"}, {"Rotate", "Rotate"}, {"Mirror", "Mirror"}, {"Delete", "Delete"}}},
-      {"Dimensions", {{"Dimension", "Dim"}, {"Aligned", "DimAligned"}, {"Rotated", "DimRotated"}, {"Angle", "DimAngle"},
-                      {"Radius", "DimRadius"}, {"Diameter", "DimDiameter"}, {"Ordinate", "DimOrdinate"}, {"Centre mark", "Centermark"},
-                      {"Curve length", "DimCurveLength"}, {"Area", "DimArea"}, {"Volume", "DimVolume"}, {"Between faces", "DimCreaseAngle"},
-                      {"Move text", "DimMoveText"}, {"Recentre text", "DimRecenterText"}, {"Styles", "AnnotationStyles"}}},
-      {"Text and hatch", {{"Text", "Text"}, {"Leader", "Leader"}, {"Table", "Table"}, {"Dot", "Dot"}, {"Edit text", "SetText"},
-                          {"Letters as solids", "TextObject"}, {"Match style", "MatchAnnotation"}, {"Hatch", "Hatch"},
-                          {"Edit hatch", "HatchEdit"}, {"Revision cloud", "RevCloud"}, {"Arrowheads", "Arrowhead"}}},
-      {"From 3D", {{"Make 2D", "Make2D"}, {"Plan cut", "SectionZ"}, {"Section", "Section"}, {"Flat profile", "FlatProfile"},
-                   {"Flatten", "ProjectToCPlane"}}},
-      {"Measure", {{"Distance", "Distance"}, {"Length", "Length"}, {"Area", "Area"}}}};
-  static const std::vector<std::pair<const char*, std::vector<Tool>>> bim = {
-      {"Classify", {{"IFC class", "IfcClass"}, {"Level", "Level"}, {"Material", "Material"}, {"User text", "SetUserText"}}},
-      {"Quantities", {{"Schedule", "Schedule"}, {"Volume", "Volume"}, {"Area", "Area"}}},
-      {"Build", {{"Wall", "Wall"}, {"Slab", "Slab"}, {"Column", "Column"}, {"Extrude", "ExtrudeCrv"},
-                 {"Plan cut", "SectionZ"}, {"Split", "SplitByPlane"}}},
-      {"Levels", {{"Add level", "AddLevel"}, {"Current level", "CurrentLevel"}, {"Export IFC", "ExportIFC"}}}};
-  switch (p) {
-    case Persona::Draft: return draft;
-    case Persona::Bim: return bim;
-    default: return model;
-  }
-}
 
 // Eight commands on the radial menu, per persona.
 std::vector<Tool> radialFor(Persona p) {
@@ -237,6 +136,7 @@ void App::print(const std::string& line) {
 
 void App::setPersona(Persona p) {
   persona_ = p;
+  applyTheme(p != Persona::Draft && lightTheme_);  // the Draft screen is always dark
   if (p == Persona::Draft) return;  // has a screen of its own
   ImGui::GetIO().ConfigFlags &= ~ImGuiConfigFlags_NavEnableKeyboard;  // arrows, Tab and Alt have Rhino's meanings here
   for (auto& v : views_) v.opt = render::DisplayOptions{};
@@ -556,20 +456,25 @@ void App::frame() {
   const ImGuiViewport* vp = ImGui::GetMainViewport();
   const float s = ImGui::GetFontSize() / 13.0f;
   menuBar();
-  float menuH = ImGui::GetFrameHeight();
-  float barH = 34 * s;
-  float statusH = ImGui::GetFrameHeight() + 4 * s;
-  float cmdH = 150 * s;
-  float leftW = leftBar_ ? 150 * s : 0.f;
-  float rightW = rightBar_ ? 300 * s : 0.f;
-  ImVec2 origin = vp->WorkPos;
-  ImVec2 full = vp->WorkSize;
-  (void)menuH;
-  personaBar(origin.y, barH);
-  float top = origin.y + barH;
-  float bottom = origin.y + full.y - statusH - cmdH;
-  if (leftBar_) toolPalette({origin.x, top}, {leftW, bottom - top});
-  if (rightBar_) sidePanel({origin.x + full.x - rightW, top}, {rightW, bottom - top});
+  // Top to bottom, as in Rhino: command line, toolbars, viewports between the tools on the
+  // left and the panels on the right, then object snaps and the status bar.
+  ImVec2 origin = vp->WorkPos, full = vp->WorkSize;
+  const float line = ImGui::GetTextLineHeightWithSpacing();
+  float y = origin.y;
+  float cmdH = cmdRows_ * line + ImGui::GetFrameHeight() + 14 * uiPx();
+  commandArea({origin.x, y}, {full.x, cmdH});
+  y += cmdH;
+  float barsH = toolbarHeight();
+  toolbars({origin.x, y}, {full.x, barsH});
+  y += barsH;
+  const float statusH = ImGui::GetFrameHeight() + 6 * uiPx();
+  const float snapH = snapBar_ ? ImGui::GetFrameHeight() + 6 * uiPx() : 0.f;
+  float bottom = origin.y + full.y - statusH - snapH;
+  float leftW = leftBar_ ? sideBarWidth() : 0.f;
+  float rightW = rightBar_ ? std::clamp(float(rightWidth_) * uiPx(), 180 * uiPx(), full.x * 0.5f) : 0.f;
+  if (leftBar_) sideBar({origin.x, y}, {leftW, bottom - y});
+  if (rightBar_) sidePanel({origin.x + full.x - rightW, y}, {rightW, bottom - y});
+  const float top = y;
   float viewH = bottom - top;
   if (showNodes_) {
     float nodesH = std::floor(viewH * 0.45f);
@@ -584,9 +489,11 @@ void App::frame() {
     ImGui::End();
     ImGui::PopStyleVar();
   }
-  viewportArea({origin.x + leftW, top}, {full.x - leftW - rightW, viewH});
-  commandArea({origin.x, bottom}, {full.x, cmdH});
-  statusBar({origin.x, bottom + cmdH}, {full.x, statusH});
+  const float tabsH = ImGui::GetFrameHeight();
+  viewportArea({origin.x + leftW, top}, {full.x - leftW - rightW, viewH - tabsH});
+  viewportTabs({origin.x + leftW, top + viewH - tabsH}, {full.x - leftW - rightW, tabsH});
+  if (snapBar_) snapBar({origin.x, bottom}, {full.x, snapH});
+  statusBar({origin.x, bottom + snapH}, {full.x, statusH});
   grasshopper_->frame(s);
   radialMenu();
   optionWindow();
@@ -601,216 +508,6 @@ void App::frame() {
   keysWindow();
 }
 
-void App::menuBar() {
-  if (!ImGui::BeginMainMenuBar()) return;
-  if (ImGui::BeginMenu("File")) {
-    if (ImGui::MenuItem("New", "Ctrl+N")) newDocument();
-    if (ImGui::MenuItem("Open or import...", "Ctrl+O")) openDialog();
-    if (ImGui::MenuItem("Save", "Ctrl+S")) saveDocument(false);
-    if (ImGui::MenuItem("Save as...")) saveDocument(true);
-    ImGui::Separator();
-    if (ImGui::MenuItem("Export all...")) exportDialog(false);
-    if (ImGui::MenuItem("Export selected...", nullptr, false, !doc_.selection().empty())) exportDialog(true);
-    ImGui::Separator();
-    if (ImGui::MenuItem("Print...", "Ctrl+P")) layoutsUi_->command("Print");
-    ImGui::Separator();
-    if (ImGui::MenuItem("Quit", "Ctrl+Q")) requestQuit();
-    ImGui::EndMenu();
-  }
-  if (ImGui::BeginMenu("Edit")) {
-    if (ImGui::MenuItem(("Undo " + doc_.undoLabel()).c_str(), "Ctrl+Z", false, doc_.canUndo())) doc_.undo();
-    if (ImGui::MenuItem(("Redo " + doc_.redoLabel()).c_str(), "Ctrl+Y", false, doc_.canRedo())) doc_.redo();
-    ImGui::Separator();
-    if (ImGui::MenuItem("Cut", "Ctrl+X", false, !doc_.selection().empty())) runShortcut("Cut");
-    if (ImGui::MenuItem("Copy", "Ctrl+C", false, !doc_.selection().empty())) runShortcut("CopyToClipboard");
-    if (ImGui::MenuItem("Paste", "Ctrl+V", false, !clipboard_.empty())) runShortcut("Paste");
-    ImGui::Separator();
-    if (ImGui::MenuItem("Select all", "Ctrl+A")) runCommandLine("SelAll");
-    if (ImGui::MenuItem("Select none", "Esc")) doc_.clearSelection();
-    if (ImGui::MenuItem("Delete", "Del", false, !doc_.selection().empty())) runCommandLine("Delete");
-    ImGui::Separator();
-    if (ImGui::MenuItem("Record history", nullptr, history::recording()))
-      runCommandLine(history::recording() ? "History No Yes" : "History Yes Yes");
-    if (ImGui::MenuItem("Update history now")) runCommandLine("HistoryUpdate");
-    ImGui::EndMenu();
-  }
-  if (ImGui::BeginMenu("View")) {
-    if (ImGui::MenuItem("Zoom extents", "Ctrl+Alt+E")) zoomExtentsAll();
-    if (ImGui::MenuItem("Four viewports", nullptr, maximized_ < 0)) maximized_ = maximized_ < 0 ? activeView_ : -1;
-    auto& o = views_[activeView_].opt;
-    ImGui::MenuItem("Shaded", nullptr, &o.shaded);
-    ImGui::MenuItem("Rendered", nullptr, &o.rendered);
-    ImGui::MenuItem("Edges", nullptr, &o.edges);
-    ImGui::MenuItem("X-ray", nullptr, &o.xray);
-    ImGui::MenuItem("Grid", "F7", &o.grid);
-    if (ImGui::MenuItem("Print display (print colours and widths)", nullptr, printDisplay_)) runCommandLine("PrintDisplay");
-    if (ImGui::MenuItem("Linetypes", nullptr, linetypeDisplay_)) runCommandLine("LinetypeDisplay");
-    if (ImGui::MenuItem("Crosshair", nullptr, &crosshair_)) savePrefs();
-    if (ImGui::MenuItem("Gumball", nullptr, &gumballOn_)) savePrefs();
-    if (ImGui::BeginMenu("Gumball alignment")) {
-      if (ImGui::MenuItem("Construction plane", nullptr, gumballAlign_ == GumballAlign::CPlane))
-        gumballAlign_ = GumballAlign::CPlane, savePrefs();
-      if (ImGui::MenuItem("World", nullptr, gumballAlign_ == GumballAlign::World))
-        gumballAlign_ = GumballAlign::World, savePrefs();
-      ImGui::EndMenu();
-    }
-    if (ImGui::MenuItem("Reset construction plane")) views_[activeView_].cam.customCPlane.reset();
-    ImGui::Separator();
-    if (ImGui::MenuItem("Undo view change")) runCommandLine("UndoView");
-    if (ImGui::MenuItem("Redo view change")) runCommandLine("RedoView");
-    if (ImGui::MenuItem("Isometric")) runCommandLine("Isometric");
-    if (ImGui::MenuItem("Plan (look down on the construction plane)")) runCommandLine("Plan");
-    {
-      auto& c = views_[activeView_].cam;
-      bool par = c.kind == render::ViewKind::Perspective && c.parallel;
-      if (c.kind == render::ViewKind::Perspective && ImGui::MenuItem("Parallel projection", nullptr, par))
-        runCommandLine(par ? "Perspective" : "Parallel");
-    }
-    if (ImGui::MenuItem("Lock this view", nullptr, views_[activeView_].locked)) runCommandLine("LockViewport");
-    if (ImGui::MenuItem("Show directions of the selection")) runCommandLine("ShowDir");
-    if (ImGui::MenuItem("Hide directions")) runCommandLine("ShowDirOff");
-    if (ImGui::MenuItem("Save a picture of this view")) runCommandLine("ViewCaptureToFile");
-    if (ImGui::MenuItem("Grasshopper", nullptr, grasshopper_->shown())) runCommandLine("Grasshopper");
-    if (ImGui::MenuItem("Tool palette", nullptr, leftBar_)) leftBar_ = !leftBar_;
-    if (ImGui::MenuItem("Side panel", nullptr, rightBar_)) rightBar_ = !rightBar_;
-    ImGui::EndMenu();
-  }
-  layoutsUi_->menu();
-  if (ImGui::BeginMenu("Commands")) {
-    std::map<std::string, std::vector<const CommandDef*>> groups;
-    for (auto* c : CommandRegistry::instance().all()) groups[c->group].push_back(c);
-    for (auto& [g, cmds] : groups)
-      if (ImGui::BeginMenu(g.c_str())) {
-        for (auto* c : cmds)
-          if (ImGui::MenuItem(c->name.c_str())) startCommand(c->name);
-        ImGui::EndMenu();
-      }
-    ImGui::EndMenu();
-  }
-  if (ImGui::BeginMenu("Help")) {
-    if (ImGui::MenuItem("Command help", "F1")) runShortcut("Help");
-    if (ImGui::MenuItem("Keyboard shortcuts")) showKeys_ = true;
-    if (ImGui::MenuItem("Command history", "F2")) showHistory_ = true;
-    ImGui::Separator();
-    if (ImGui::MenuItem("Example nodes: drilled panel")) loadDemoGraph();
-    if (ImGui::MenuItem("Example nodes: data trees")) loadTreeDemoGraph();
-    ImGui::Separator();
-    if (ImGui::MenuItem("About Akriti")) showAbout_ = true;
-    ImGui::EndMenu();
-  }
-  ImGui::EndMainMenuBar();
-}
-
-void App::personaBar(float y, float h) {
-  const ImGuiViewport* vp = ImGui::GetMainViewport();
-  ImGui::SetNextWindowPos({vp->WorkPos.x, y});
-  ImGui::SetNextWindowSize({vp->WorkSize.x, h});
-  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {8, 4});
-  ImGui::Begin("##personas", nullptr,
-               ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
-                   ImGuiWindowFlags_NoBringToFrontOnFocus);
-  // Persona switcher, top left: one document, three ways of working on it.
-  struct P {
-    Persona p;
-    const char* label;
-    ImVec4 color;
-  };
-  const P ps[] = {{Persona::Draft, "Draft 2D", {0.26f, 0.48f, 0.80f, 1}},
-                  {Persona::Model, "Model 3D", {0.84f, 0.50f, 0.18f, 1}},
-                  {Persona::Bim, "BIM", {0.30f, 0.62f, 0.38f, 1}}};
-  for (auto& p : ps) {
-    bool on = persona_ == p.p;
-    ImGui::PushStyleColor(ImGuiCol_Button, on ? p.color : ImVec4(0.30f, 0.31f, 0.33f, 1));
-    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(p.color.x, p.color.y, p.color.z, 0.8f));
-    if (ImGui::Button(p.label, {90 * ImGui::GetFontSize() / 13.0f, 0})) setPersona(p.p);
-    ImGui::PopStyleColor(2);
-    ImGui::SameLine();
-  }
-  ImGui::TextDisabled("|");
-  ImGui::SameLine();
-  // Quick toggles that apply to every persona.
-  auto& o = views_[activeView_].opt;
-  ImGui::Checkbox("Shaded", &o.shaded);
-  ImGui::SameLine();
-  ImGui::Checkbox("Rendered", &o.rendered);
-  ImGui::SameLine();
-  ImGui::Checkbox("X-ray", &o.xray);
-  ImGui::SameLine();
-  ImGui::Checkbox("Grid", &o.grid);
-  ImGui::SameLine();
-  if (ImGui::Button("Zoom all")) zoomExtentsAll();
-  ImGui::SameLine();
-  if (ImGui::Button(maximized_ < 0 ? "One view" : "Four views")) maximized_ = maximized_ < 0 ? activeView_ : -1;
-  ImGui::SameLine();
-  if (ImGui::Button(showNodes_ ? "Hide nodes" : "Nodes")) showNodes_ = !showNodes_;
-  ImGui::SameLine();
-  if (ImGui::Button("Undo") && doc_.canUndo()) doc_.undo();
-  ImGui::SameLine();
-  if (ImGui::Button("Redo") && doc_.canRedo()) doc_.redo();
-  ImGui::End();
-  ImGui::PopStyleVar();
-}
-
-void App::toolPalette(const ImVec2& pos, const ImVec2& size) {
-  ImGui::SetNextWindowPos(pos);
-  ImGui::SetNextWindowSize(size);
-  ImGui::Begin("##tools", nullptr,
-               ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
-                   ImGuiWindowFlags_NoBringToFrontOnFocus);
-  float w = ImGui::GetContentRegionAvail().x;
-  for (auto& [group, tools] : toolsFor(persona_)) {
-    ImGui::SeparatorText(group);
-    for (auto& t : tools) {
-      bool running = session_.status() == CommandSession::Status::Collecting && session_.command() &&
-                     session_.command()->name == t.command;
-      if (running) ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
-      if (ImGui::Button(t.label, {w, 0})) startCommand(t.command);
-      if (running) ImGui::PopStyleColor();
-      if (ImGui::IsItemHovered()) {
-        if (auto* c = CommandRegistry::instance().find(t.command)) ImGui::SetTooltip("%s\n%s", c->name.c_str(), c->help.c_str());
-      }
-    }
-  }
-  ImGui::End();
-}
-
-void App::sidePanel(const ImVec2& pos, const ImVec2& size) {
-  ImGui::SetNextWindowPos(pos);
-  ImGui::SetNextWindowSize(size);
-  ImGui::Begin("##side", nullptr,
-               ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
-                   ImGuiWindowFlags_NoBringToFrontOnFocus);
-  if (ImGui::BeginTabBar("side")) {
-    if (ImGui::BeginTabItem("Properties", nullptr, showSideTab_ == 0 ? ImGuiTabItemFlags_SetSelected : 0)) {
-      propertiesPanel();
-      ImGui::EndTabItem();
-    }
-    if (ImGui::BeginTabItem("Layers", nullptr, showSideTab_ == 1 ? ImGuiTabItemFlags_SetSelected : 0)) {
-      layersPanel();
-      ImGui::EndTabItem();
-    }
-    if (persona_ == Persona::Model && ImGui::BeginTabItem("Sheets")) {
-      sheetsPanel();
-      ImGui::EndTabItem();
-    }
-    if (persona_ == Persona::Bim && ImGui::BeginTabItem("Schedule")) {
-      schedulePanel();
-      ImGui::EndTabItem();
-    }
-    if (ImGui::BeginTabItem("Python")) {
-      pythonPanel();
-      ImGui::EndTabItem();
-    }
-    if (ImGui::BeginTabItem("AI")) {
-      ai_->tab();
-      ImGui::EndTabItem();
-    }
-    showSideTab_ = -1;
-    ImGui::EndTabBar();
-  }
-  ImGui::End();
-}
-
 void App::layersPanel() {
   if (layersUi_->floating()) ImGui::TextDisabled("The layers are in a window of their own.");
   else layersUi_->draw();
@@ -821,7 +518,9 @@ void App::propertiesPanel() {
   if (sel.empty()) {
     ImGui::TextWrapped("%s", doc_.summary().c_str());
     ImGui::Spacing();
-    ImGui::TextDisabled("Select an object to see and edit its properties.");
+    ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+    ImGui::TextWrapped("Select an object to see and edit its properties.");
+    ImGui::PopStyleColor();
     ImGui::Spacing();
     ImGui::Text("Units: %s", unitName(doc_.state().units));
     ImGui::Text("Tolerance: %.4f mm", doc_.state().absoluteTolerance);
@@ -1105,197 +804,9 @@ void App::aboutWindow() {
   ImGui::End();
 }
 
-// ---- command area ----------------------------------------------------------------------------
-
-void App::commandArea(const ImVec2& pos, const ImVec2& size) {
-  ImGui::SetNextWindowPos(pos);
-  ImGui::SetNextWindowSize(size);
-  ImGui::Begin("##command", nullptr,
-               ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
-                   ImGuiWindowFlags_NoBringToFrontOnFocus);
-  float inputH = ImGui::GetFrameHeightWithSpacing();
-  ImGui::BeginChild("log", {0, -inputH}, ImGuiChildFlags_None);
-  for (auto& l : log_) {
-    bool err = l.find("failed") != std::string::npos || l.find("Unknown") != std::string::npos ||
-               l.find(": the ") != std::string::npos || l.find("error") != std::string::npos;
-    if (err) ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.95f, 0.55f, 0.45f, 1));
-    ImGui::TextUnformatted(l.c_str());
-    if (err) ImGui::PopStyleColor();
-  }
-  if (scrollLog_) {
-    ImGui::SetScrollHereY(1.0f);
-    scrollLog_ = false;
-  }
-  ImGui::EndChild();
-
-  std::string prompt = asking_ ? asking_->ask + (asking_->def.empty() ? "" : " <" + asking_->def + ">")
-                       : session_.status() == CommandSession::Status::Collecting ? promptText()
-                                                                                 : "Command";
-  if (std::string held = aidsText(); !held.empty() && !asking_) prompt += " [" + held + "]";
-  ImGui::AlignTextToFramePadding();
-  ImGui::TextColored(ImVec4(0.95f, 0.75f, 0.35f, 1), "%s:", prompt.c_str());
-  ImGui::SameLine();
-  // Choices can be clicked, as Rhino's command-line options can.
-  if (asking_ && !asking_->options.empty()) {
-    std::string pick;
-    for (auto& o : asking_->options) {
-      if (ImGui::SmallButton(o.c_str())) pick = o;
-      ImGui::SameLine();
-    }
-    if (!pick.empty()) {
-      answerAsking(pick);
-      focusInput_ = true;
-    }
-  } else if (optionRow()) {
-    focusInput_ = true;
-  }
-  ImGui::SetNextItemWidth(-1);
-  if (focusInput_) {
-    ImGui::SetKeyboardFocusHere();
-    focusInput_ = false;
-  }
-  auto cb = [](ImGuiInputTextCallbackData* d) -> int {
-    auto* self = static_cast<App*>(d->UserData);
-    if (d->EventFlag == ImGuiInputTextFlags_CallbackCharFilter) {
-      if (d->EventChar != ' ' || !self->spaceSubmits()) return 0;
-      self->spaceEnter_ = true;
-      return 1;
-    }
-    if (d->EventFlag == ImGuiInputTextFlags_CallbackAlways) {
-      if (self->cursorToEnd_) {
-        d->CursorPos = d->SelectionStart = d->SelectionEnd = d->BufTextLen;
-        self->cursorToEnd_ = false;
-      }
-      return 0;
-    }
-    if (d->EventFlag == ImGuiInputTextFlags_CallbackHistory) {
-      // With nothing typed the arrow keys belong to the view; Ctrl+Up and Ctrl+Down recall lines.
-      if (self->history_.empty() || ImGui::GetIO().KeyAlt ||
-          (d->BufTextLen == 0 && !ImGui::GetIO().KeyCtrl))
-        return 0;
-      int n = int(self->history_.size());
-      if (d->EventKey == ImGuiKey_UpArrow) self->historyPos_ = self->historyPos_ < 0 ? n - 1 : std::max(0, self->historyPos_ - 1);
-      else if (self->historyPos_ >= 0) self->historyPos_ = self->historyPos_ + 1 >= n ? -1 : self->historyPos_ + 1;
-      d->DeleteChars(0, d->BufTextLen);
-      if (self->historyPos_ >= 0) d->InsertChars(0, self->history_[self->historyPos_].c_str());
-    } else if (d->EventFlag == ImGuiInputTextFlags_CallbackCompletion && d->BufTextLen > 0 && !self->suggestions_.empty()) {
-      d->DeleteChars(0, d->BufTextLen);
-      d->InsertChars(0, self->suggestions_.front().c_str());
-    }
-    return 0;
-  };
-  spaceEnter_ = false;
-  bool enter = ImGui::InputText("##cmd", &input_,
-                                ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_CallbackHistory |
-                                    ImGuiInputTextFlags_CallbackCompletion | ImGuiInputTextFlags_CallbackCharFilter |
-                                    ImGuiInputTextFlags_CallbackAlways,
-                                cb, this);
-  bool inputActive = ImGui::IsItemActive();
-  cmdActive_ = inputActive;
-  enter = enter || spaceEnter_;
-  ImVec2 inputPos = ImGui::GetItemRectMin();
-  if (ImGui::BeginPopupContextItem("recent")) {
-    // Right-click: the last commands, newest first.
-    std::set<std::string> seen;
-    std::string pick;
-    for (std::size_t i = history_.size(); i-- > 0 && seen.size() < 20;)
-      if (seen.insert(history_[i]).second && ImGui::MenuItem(history_[i].c_str())) pick = history_[i];
-    if (!pick.empty()) runCommandLine(pick);
-    ImGui::EndPopup();
-  }
-  if (enter) {
-    submitInput();
-    ImGui::ClearActiveID();  // the box starts empty again next frame
-    focusInput_ = true;
-  }
-  // Autocomplete list above the command line while typing a command name.
-  suggestions_.clear();
-  if (inputActive && !input_.empty() && session_.status() != CommandSession::Status::Collecting &&
-      input_.find(' ') == std::string::npos && !asking_)
-    suggestions_ = completeCommand(input_);
-  if (!suggestions_.empty()) {
-    int n = std::min<int>(int(suggestions_.size()), 8);
-    float h = n * ImGui::GetTextLineHeightWithSpacing() + 8;
-    ImGui::SetNextWindowPos({inputPos.x, inputPos.y - h - 2});
-    ImGui::SetNextWindowSize({680 * uiPx(), h});
-    ImGui::Begin("##suggest", nullptr,
-                 ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoSavedSettings |
-                     ImGuiWindowFlags_Tooltip);
-    for (int i = 0; i < n; ++i) {
-      auto* c = CommandRegistry::instance().find(suggestions_[i]);
-      ImGui::Text("%s", suggestions_[i].c_str());
-      auto* w = c ? nullptr : findAppCommand(suggestions_[i]);
-      if (c || w) {
-        ImGui::SameLine(230 * uiPx());
-        ImGui::TextDisabled("%s", (c ? c->help : w->help).substr(0, 60).c_str());
-      }
-    }
-    ImGui::End();
-  }
-  ImGui::End();
-}
-
-void App::statusBar(const ImVec2& pos, const ImVec2& size) {
-  ImGui::SetNextWindowPos(pos);
-  ImGui::SetNextWindowSize(size);
-  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {8, 2});
-  ImGui::Begin("##status", nullptr,
-               ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
-                   ImGuiWindowFlags_NoBringToFrontOnFocus);
-  if (hoverValid_) {
-    const Vec3& p = hoverSnap_.point;
-    ImGui::Text("x %.3f  y %.3f  z %.3f", p.x, p.y, p.z);
-  } else {
-    ImGui::TextDisabled("x -  y -  z -");
-  }
-  ImGui::SameLine(290 * uiPx());
-  bool prefsChanged = false;
-  auto toggle = [&](const char* label, bool& v, const char* tip = nullptr) {
-    ImGui::PushStyleColor(ImGuiCol_Button, v ? ImVec4(0.25f, 0.45f, 0.70f, 1) : ImVec4(0.25f, 0.26f, 0.28f, 1));
-    if (ImGui::SmallButton(label)) v = !v, prefsChanged = true;
-    ImGui::PopStyleColor();
-    if (tip && ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tip);
-    ImGui::SameLine();
-  };
-  toggle("Osnap", snaps_.osnap, "Object snaps on or off (hold Alt to turn them the other way for a moment)");
-  ImGui::BeginDisabled(!snaps_.osnap);
-  toggle("End", snaps_.end);
-  toggle("Mid", snaps_.mid);
-  toggle("Cen", snaps_.center);
-  toggle("Near", snaps_.near);
-  toggle("Point", snaps_.point);
-  ImGui::EndDisabled();
-  toggle("Grid Snap", snaps_.grid, "F9: points land on the grid");
-  toggle("Ortho", snaps_.ortho, "F8: hold points to 90 degree steps from the last point (Shift turns it the other way)");
-  toggle("Planar", snaps_.planar, "Keep points level with the last one");
-  toggle("Gumball", gumballOn_, "Handles for moving, turning and scaling the selection");
-  {
-    bool filtered = selFilter_.on && !(selFilter_.points && selFilter_.curves && selFilter_.surfaces &&
-                                       selFilter_.polysurfaces && selFilter_.meshes && selFilter_.annotations);
-    ImGui::PushStyleColor(ImGuiCol_Button, filtered ? ImVec4(0.70f, 0.45f, 0.15f, 1) : ImVec4(0.25f, 0.26f, 0.28f, 1));
-    if (ImGui::SmallButton("Filter")) ImGui::OpenPopup("selfilter");
-    ImGui::PopStyleColor();
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Selection filter: which kinds of object can be picked");
-    selectionFilterPopup();
-    ImGui::SameLine();
-  }
-  if (prefsChanged) savePrefs();
-  ImGui::TextDisabled("|");
-  ImGui::SameLine();
-  layersUi_->statusPane();
-  ImGui::SameLine();
-  ImGui::Text("|  %s  |  %s", unitName(doc_.state().units), doc_.summary().c_str());
-  ImGui::SameLine(ImGui::GetWindowWidth() - 330 * uiPx());
-  ImGui::TextDisabled("%s %s | %llu tris | %.0f fps", gpu_.info().backend.c_str(), gpu_.info().type.c_str(),
-                      (unsigned long long)cache_.triangleCount(), fps_);
-  ImGui::End();
-  ImGui::PopStyleVar();
-}
-
 // ---- viewports --------------------------------------------------------------------------------
 
-void App::viewportArea(const ImVec2& pos, const ImVec2& whole) {
-  ImVec2 size = whole;
+void App::viewportArea(const ImVec2& pos, const ImVec2& size) {
   // Every view draws the cursor's point, so where it was is kept until all are drawn.
   hoverSeen_ = false;
   struct Settle {
@@ -1309,7 +820,7 @@ void App::viewportArea(const ImVec2& pos, const ImVec2& whole) {
     sheetPreview(pos, size);
     if (sheetPreview_ >= 0) return;
   }
-  if (layoutsUi_->area(pos, size)) return;  // the page tabs, and a page when one is open
+  if (layoutsUi_->area(pos, size)) return;  // a layout page in place of the views
   if (maximized_ >= 0) {
     views_[maximized_].pos = pos;
     views_[maximized_].size = size;
@@ -1385,11 +896,13 @@ void App::viewport(ViewPanel& v, int index) {
     v.fitPending = false;
   }
   ImVec2 p0 = ImGui::GetCursorScreenPos();
+  ImGui::SetNextItemAllowOverlap();  // the title sits on top
   ImGui::InvisibleButton("canvas", avail,
                          ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight |
                              ImGuiButtonFlags_MouseButtonMiddle);
-  bool hovered = ImGui::IsItemHovered();
   ImVec2 m = io.MousePos;
+  const bool onTitle = m.x >= p0.x && m.y >= p0.y && m.x < p0.x + v.titleSize.x && m.y < p0.y + v.titleSize.y;
+  bool hovered = ImGui::IsItemHovered() && !onTitle;
   double mx = (m.x - p0.x) * scale, my = (m.y - p0.y) * scale;
 
   const bool passive = layoutsUi_->passive(index);  // the page around the detail being worked in
@@ -1501,7 +1014,8 @@ void App::viewport(ViewPanel& v, int index) {
               session_.feedPoint(hoverSnap_.point);
             }
           } else {
-            auto hit = v.vr->pick(doc_, v.cam, int(mx), int(my), int(5 * uiPx()));
+            const bool edgesFirst = commandWantsObjects() && session_.currentInput() && session_.currentInput()->acceptEdges;
+            auto hit = v.vr->pick(doc_, v.cam, int(mx), int(my), int(5 * uiPx()), edgesFirst);
             if (!hit) hit.id = textHit(v, m);
             if (hit) {
               // The selection filter: a kind that is filtered out cannot be picked; look for
@@ -1608,11 +1122,8 @@ void App::viewport(ViewPanel& v, int index) {
     pointsDraw(v, index, dl, p0, scale, pw, ph);
     drawSubObjects(v, dl, p0, scale, pw, ph);
   }
-  // Title, active frame, snap marker, window-selection rectangle.
-  ImU32 titleCol = activeView_ == index ? IM_COL32(230, 120, 30, 255) : IM_COL32(60, 60, 60, 255);
-  if (v.opt.background[0] < 0.5f) titleCol = IM_COL32(220, 220, 220, 255);
-  std::string title = index < 4 ? render::viewName(v.cam.kind) : layoutsUi_->title(index);
-  dl->AddText({p0.x + 8, p0.y + 6}, titleCol, title.c_str());
+  // Axes in the corner, active frame, cursor, window-selection rectangle.
+  if (index < 4) drawAxisIcon(v, dl, {p0.x, p0.y + avail.y});
   if (activeView_ == index && maximized_ < 0 && index < 4)
     dl->AddRect(p0, {p0.x + avail.x, p0.y + avail.y}, IM_COL32(230, 120, 30, 200), 0.0f, 0, 2.0f);
   if (!passive) drawCursor(v, index, dl, p0, avail, scale, pw, ph, hovered);
@@ -1626,33 +1137,7 @@ void App::viewport(ViewPanel& v, int index) {
     dl->AddRectFilled(dragStart_, m, crossing ? IM_COL32(60, 160, 60, 40) : IM_COL32(60, 100, 200, 40));
     dl->AddRect(dragStart_, m, crossing ? IM_COL32(60, 160, 60, 220) : IM_COL32(60, 100, 200, 220));
   }
-  // View menu on the title.
-  if (title.empty()) {
-    ImGui::End();
-    ImGui::PopStyleVar(2);
-    return;
-  }
-  ImGui::SetCursorScreenPos({p0.x + 4, p0.y + 2});
-  ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0, 0, 0, 0));
-  ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0, 0, 0, 0));
-  if (ImGui::Button("##title", {ImGui::CalcTextSize(title.c_str()).x + 10, ImGui::GetTextLineHeight() + 6}))
-    ImGui::OpenPopup("viewmenu");
-  ImGui::PopStyleColor(2);
-  if (ImGui::BeginPopup("viewmenu")) {
-    for (auto k : {render::ViewKind::Top, render::ViewKind::Front, render::ViewKind::Right, render::ViewKind::Perspective,
-                   render::ViewKind::Bottom, render::ViewKind::Back, render::ViewKind::Left})
-      if (ImGui::MenuItem(render::viewName(k), nullptr, v.cam.kind == k)) {
-        v.cam.kind = k;
-        v.fitPending = true;
-      }
-    ImGui::Separator();
-    if (ImGui::MenuItem("Zoom extents")) v.fitPending = true;
-    if (index < 4 && ImGui::MenuItem(maximized_ < 0 ? "Maximise" : "Restore four views")) maximized_ = maximized_ < 0 ? index : -1;
-    ImGui::MenuItem("Shaded", nullptr, &v.opt.shaded);
-    ImGui::MenuItem("Rendered", nullptr, &v.opt.rendered);
-    ImGui::MenuItem("X-ray", nullptr, &v.opt.xray);
-    ImGui::EndPopup();
-  }
+  viewportTitle(v, index, p0);
   ImGui::End();
   ImGui::PopStyleVar(2);
 }

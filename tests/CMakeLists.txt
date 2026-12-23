@@ -19,6 +19,7 @@ add_executable(akriti_tests
   test_clipping.cpp
   test_history.cpp
   test_nurbs.cpp
+  test_nurbs_edit.cpp
   test_layers.cpp test_layouts.cpp
   test_transforms.cpp
   test_flows.cpp
@@ -56,4 +57,10 @@ endif()
 if(NOT CMAKE_CROSSCOMPILING AND TARGET OpenNURBS)
   add_executable(check3dm ${CMAKE_SOURCE_DIR}/tools/check3dm/check3dm.cpp)
   target_link_libraries(check3dm PRIVATE akriti::core OpenNURBS)
+  if(UNIX)
+    add_executable(audit3dm ${CMAKE_SOURCE_DIR}/tools/nurbs_audit/audit3dm.cpp)
+    target_link_libraries(audit3dm PRIVATE akriti::core OpenNURBS)
+    add_executable(audit_commands ${CMAKE_SOURCE_DIR}/tools/nurbs_audit/audit_commands.cpp)
+    target_link_libraries(audit_commands PRIVATE akriti::core)
+  endif()
 endif()

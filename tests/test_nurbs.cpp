@@ -200,11 +200,14 @@ TEST_CASE("NURBS edit commands keep the curve exact") {
   const int poles = before->NbPoles();
   TopoDS_Shape orig = d.get(crv)->shape;
 
-  SUBCASE("InsertControlPoint adds one point and keeps the shape") {
+  SUBCASE("InsertControlPoint adds one point and leaves the others where they are") {
     CommandSession::runLine(d, "InsertControlPoint #" + std::to_string(crv) + " 15,5");
     auto after = bsplineOf(d.get(crv)->shape);
-    CHECK(after->NbPoles() == poles + 1);
-    CHECK(maxGap(orig, d.get(crv)->shape) < 1e-9);
+    REQUIRE(after->NbPoles() == poles + 1);
+    int kept = 0;
+    for (int i = 1; i <= poles; ++i)
+      for (int j = 1; j <= poles + 1; ++j) kept += before->Pole(i).Distance(after->Pole(j)) < 1e-12;
+    CHECK(kept == poles);
   }
   SUBCASE("InsertKink puts a full knot and keeps the shape") {
     CommandSession::runLine(d, "InsertKink #" + std::to_string(crv) + " 20,0");

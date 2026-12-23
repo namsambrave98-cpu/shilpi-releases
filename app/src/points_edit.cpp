@@ -5,12 +5,13 @@
 #include <akriti/annotation.hpp>
 #include <akriti/geometry.hpp>
 #include <akriti/history.hpp>
+#include <akriti/nurbs.hpp>
 #include <akriti/surfaces.hpp>
 
-#include <BRepAdaptor_CompCurve.hxx>
+#include <BRepAdaptor_Curve.hxx>
 #include <TopoDS.hxx>
 #include <TopoDS_TShape.hxx>
-#include <TopoDS_Wire.hxx>
+#include <TopoDS_Edge.hxx>
 
 #include <algorithm>
 #include <sstream>
@@ -30,15 +31,21 @@ const App::CpCache* App::controlNet(ObjectId id) {
   auto o = doc_.get(id);
   if (!o) return nullptr;
   const void* key = o->shape.TShape().get();
+  const bool edit = editPoints_.count(id) != 0;
   auto it = cpCache_.find(id);
-  if (it != cpCache_.end() && it->second.tshape == key) return &it->second;
+  if (it != cpCache_.end() && it->second.tshape == key && it->second.edit == edit) return &it->second;
   CpCache c;
   c.tshape = key;
+  c.edit = edit;
   try {
-    auto net = srf::controlPoints(o->shape);
-    c.points = net.points;
-    c.uCount = net.uCount;
-    c.vCount = net.vCount;
+    if (edit) {
+      c.points = nurbs::editPoints(o->shape);
+    } else {
+      auto net = nurbs::controlPoints(o->shape);
+      c.points = net.at;
+      c.uCount = net.uCount, c.vCount = net.vCount;
+      c.closedU = net.closedU, c.closedV = net.closedV;
+    }
   } catch (const std::exception&) {
     return nullptr;
   }
@@ -76,10 +83,27 @@ static std::string takeObjectArgs(Document& doc, const std::string& lowered) {
 bool App::pointsCommand(const std::string& line) {
   std::string l = takeObjectArgs(doc_, lowerOf(line));
   while (!l.empty() && l.back() == ' ') l.pop_back();
+  if (!cpSel_.empty() && session_.status() != CommandSession::Status::Collecting && pickedPointsCommand(l)) return true;
+  if (l == "selu" || l == "selv" || l == "seluv" || l == "nextu" || l == "nextv" || l == "prevu" || l == "prevv" || l.rfind("addnext", 0) == 0 ||
+      l.rfind("addprev", 0) == 0) {
+    print("Pick a control point first (PointsOn shows them)");
+    return true;
+  }
+  if (l == "editpton") {
+    int n = 0;
+    for (auto id : doc_.selection())
+      if (auto o = doc_.get(id); o && o->kind() == GeomKind::Curve && srf::hasControlPoints(o->shape))
+        pointsOn_.insert(id), editPoints_.insert(id), ++n;
+    print(n ? "Edit points on for " + std::to_string(n) + " curve" + (n == 1 ? "" : "s") + ". They lie on the curve; drag one and the curve goes through its new place."
+            : "Select curves first, then EditPtOn. Polycurves need Explode first.");
+    cpSel_.clear();
+    doc_.clearSelection();
+    return true;
+  }
   if (l == "pointson") {
     int n = 0;
     for (auto id : doc_.selection())
-      if (auto o = doc_.get(id); o && srf::hasControlPoints(o->shape)) pointsOn_.insert(id), ++n;
+      if (auto o = doc_.get(id); o && srf::hasControlPoints(o->shape)) pointsOn_.insert(id), editPoints_.erase(id), ++n;
     if (n == 0) print("Select curves or surfaces first, then PointsOn (F10). Polysurfaces need Explode first.");
     else print("Control points on for " + std::to_string(n) + " object" + (n == 1 ? "" : "s") +
                ". Click points to pick them (Shift adds), drag to move. PointsOff (F11) hides them.");
@@ -88,11 +112,121 @@ bool App::pointsCommand(const std::string& line) {
   }
   if (l == "pointsoff") {
     pointsOn_.clear();
+    editPoints_.clear();
     cpSel_.clear();
     print("Control points off");
     return true;
   }
   return false;
+}
+
+// Changes the objects whose control points are picked, as one undo step.
+void App::editPicked(const char* undo, const std::function<TopoDS_Shape(const TopoDS_Shape&, const std::vector<int>&)>& edit) {
+  std::map<ObjectId, std::vector<int>> byObject;
+  for (auto& [id, i] : cpSel_) byObject[id].push_back(i);
+  Transaction t(doc_, undo);
+  std::set<ObjectId> changed;
+  for (auto& [id, idx] : byObject) {
+    Object o = *doc_.get(id);
+    o.shape = edit(o.shape, idx);
+    o.history.reset();  // an output edited by hand no longer follows its inputs
+    doc_.replace(id, o);
+    changed.insert(id);
+  }
+  // What was made from these with history follows them.
+  history::update(doc_, changed, [this](const std::string& m) { print(m); });
+  annotation::refresh(doc_, changed);
+}
+
+bool App::pickedPointsCommand(const std::string& l) {
+  std::stringstream ss(l);
+  std::string cmd;
+  ss >> cmd;
+  const std::string count = std::to_string(cpSel_.size()) + " control point" + (cpSel_.size() == 1 ? "" : "s");
+  // SelU, SelV and SelUV pick whole rows; Next, Prev, AddNext and AddPrev step to the neighbours.
+  auto rows = [&](bool u, bool v) {
+    std::set<std::pair<ObjectId, int>> out = cpSel_;
+    for (auto& [id, k] : cpSel_)
+      if (auto* n = controlNet(id); n && n->uCount) {
+        for (int i = 0; u && i < n->uCount; ++i) out.insert({id, i * n->vCount + k % n->vCount});
+        for (int j = 0; v && j < n->vCount; ++j) out.insert({id, k / n->vCount * n->vCount + j});
+      }
+    cpSel_ = out;
+  };
+  auto step = [&](int du, int dv, bool add) {
+    std::set<std::pair<ObjectId, int>> out;
+    if (add) out = cpSel_;
+    for (auto& [id, k] : cpSel_)
+      if (auto* n = controlNet(id)) {
+        const int nu = n->uCount ? n->uCount : int(n->points.size()), nv = n->uCount ? n->vCount : 1;
+        int i = k / nv + du, j = k % nv + dv;
+        if (n->closedU) i = (i + nu) % nu;
+        if (n->closedV) j = (j + nv) % nv;
+        out.insert({id, i < 0 || i >= nu || j < 0 || j >= nv ? k : i * nv + j});
+      }
+    cpSel_ = out;
+  };
+  if (cmd == "selu" || cmd == "selv" || cmd == "seluv") {
+    rows(cmd != "selv", cmd != "selu");
+    print(std::to_string(cpSel_.size()) + " control points picked");
+    return true;
+  }
+  for (bool add : {false, true})
+    for (auto [name, d] : {std::pair{"next", 1}, std::pair{"prev", -1}})
+      for (char way : {'u', 'v'})
+        if (cmd == std::string(add ? "add" : "") + name + way) {
+          step(way == 'u' ? d : 0, way == 'v' ? d : 0, add);
+          return true;
+        }
+  if (cmd != "weight" && cmd != "moveuvn" && cmd != "delete") return false;
+  for (auto& [id, i] : cpSel_)
+    if (editPoints_.count(id)) {
+      print("Edit points are only for moving. PointsOn shows the control points.");
+      return true;
+    }
+  if (cmd != "delete") {
+    // The model's own command, with the object and the picked points already given.
+    const ObjectId id = cpSel_.begin()->first;
+    if (cpSel_.rbegin()->first != id) {
+      print("Pick control points of one object at a time for this");
+      return true;
+    }
+    const auto* net = controlNet(id);
+    doc_.clearSelection();
+    session_.cplane = views_[activeView_].cam.cplane();
+    session_.start(cmd);
+    session_.feedObjects({id});
+    for (auto& [o, i] : cpSel_)
+      if (net && i < int(net->points.size())) session_.feedPoint(net->points[std::size_t(i)]);
+    session_.enter();
+    for (std::string t; ss >> t;) session_.feedText(t);
+    return true;
+  }
+  try {
+    // Curves lose the picked points; surfaces lose whole rows.
+    editPicked("Delete control points", [](const TopoDS_Shape& s, const std::vector<int>& picked) {
+      const auto p = nurbs::controlPoints(s);
+      std::set<int> gone;
+      nurbs::Dir dir = nurbs::Dir::U;
+      if (p.uCount) {
+        std::set<int> us, vs;
+        for (int k : picked) us.insert(k / p.vCount), vs.insert(k % p.vCount);
+        if (us.size() * std::size_t(p.vCount) == picked.size()) gone = us;
+        else if (vs.size() * std::size_t(p.uCount) == picked.size()) gone = vs, dir = nurbs::Dir::V;
+        else throw GeometryError("on a surface, whole rows can be deleted; SelU or SelV picks the row");
+      } else {
+        gone.insert(picked.begin(), picked.end());
+      }
+      TopoDS_Shape r = s;
+      for (int k : gone) r = nurbs::removeControlPoint(r, p.at[std::size_t(!p.uCount ? k : dir == nurbs::Dir::U ? k * p.vCount : k)], dir);
+      return r;
+    });
+    cpSel_.clear();
+    print("Deleted " + count);
+  } catch (const std::exception& e) {
+    print(std::string("Could not change the control points: ") + e.what());
+  }
+  return true;
 }
 
 bool App::displayModeCommand(const std::string& line) {
@@ -128,7 +262,14 @@ bool App::displayModeCommand(const std::string& line) {
   if (l == "draftangleanalysisoff") return analysis(0, "Draft angle colours off");
   if (l == "showedges") {
     showNaked_ = true;
-    print("Naked edges shown in magenta. ShowEdgesOff hides them.");
+    int naked = 0, nonManifold = 0;
+    for (auto id : doc_.objectIds())
+      if (auto o = doc_.get(id); o && doc_.isVisible(*o)) {
+        const auto n = nurbs::countEdges(o->shape);
+        naked += n.naked, nonManifold += n.nonManifold;
+      }
+    print(std::to_string(naked) + " naked edge" + (naked == 1 ? "" : "s") + " in magenta, " + std::to_string(nonManifold) +
+          " non-manifold in orange. ShowEdgesOff hides them.");
     return true;
   }
   if (l == "showedgesoff") {
@@ -166,25 +307,27 @@ bool App::displayModeCommand(const std::string& line) {
 std::vector<render::OverlayLine> App::curvatureOverlay() {
   std::vector<render::OverlayLine> out;
   if (showNaked_) {
-    // Edges used by one face only, sampled as short lines. Cached per object revision.
+    // Edges used by one face only, and by more than two, sampled as short lines. Cached per object revision.
     for (auto id : doc_.objectIds()) {
       auto o = doc_.get(id);
       if (!o || !doc_.isVisible(*o) || o->kind() == GeomKind::Curve || o->kind() == GeomKind::Point) continue;
       auto& cache = nakedCache_[id];
-      if (cache.first != o->revision || cache.second.empty()) {
+      if (cache.first != o->revision) {
         cache.first = o->revision;
         cache.second.clear();
         try {
-          for (auto& w : srf::dupBorder(o->shape)) {
-            BRepAdaptor_CompCurve cc(TopoDS::Wire(w));
-            const int N = 60;
-            gp_Pnt prev = cc.Value(cc.FirstParameter());
-            for (int i = 1; i <= N; ++i) {
-              gp_Pnt q = cc.Value(cc.FirstParameter() + (cc.LastParameter() - cc.FirstParameter()) * i / N);
-              cache.second.push_back({Vec3{prev.X(), prev.Y(), prev.Z()}, Vec3{q.X(), q.Y(), q.Z()}, Color{230, 0, 200}});
-              prev = q;
+          for (auto kind : {nurbs::EdgeKind::Naked, nurbs::EdgeKind::NonManifold})
+            for (auto& e : nurbs::edgesOf(o->shape, kind)) {
+              BRepAdaptor_Curve cc(TopoDS::Edge(e));
+              const int N = cc.GetType() == GeomAbs_Line ? 1 : 60;
+              gp_Pnt prev = cc.Value(cc.FirstParameter());
+              for (int i = 1; i <= N; ++i) {
+                gp_Pnt q = cc.Value(cc.FirstParameter() + (cc.LastParameter() - cc.FirstParameter()) * i / N);
+                cache.second.push_back({Vec3{prev.X(), prev.Y(), prev.Z()}, Vec3{q.X(), q.Y(), q.Z()},
+                                        kind == nurbs::EdgeKind::Naked ? Color{230, 0, 200} : Color{255, 130, 0}});
+                prev = q;
+              }
             }
-          }
         } catch (const std::exception&) {
         }
       }
@@ -293,25 +436,18 @@ void App::pointsUpdate(ViewPanel& v, int index, ImVec2 p0, float scale, std::uin
 
 // Move the picked control points by a vector, as one undo step.
 void App::moveControlPointsBy(const Vec3& delta, bool say) {
-  std::map<ObjectId, std::vector<int>> byObject;
-  for (auto& [id, i] : cpSel_) byObject[id].push_back(i);
   try {
-    Transaction t(doc_, "Move control points");
-    for (auto& [id, idx] : byObject) {
-      Object o = *doc_.get(id);
-      o.shape = srf::moveControlPoints(o.shape, idx, delta);
-      o.names = {};
-      o.history.reset();  // an output edited by hand no longer follows its inputs
-      doc_.replace(id, o);
-    }
-    // What was made from these with history follows them.
-    std::set<ObjectId> moved;
-    for (auto& [id, idx] : byObject) moved.insert(id);
-    history::update(doc_, moved, [this](const std::string& m) { print(m); });
-    annotation::refresh(doc_, moved);
+    editPicked("Move control points", [&](const TopoDS_Shape& s, const std::vector<int>& picked) {
+      const bool edit = std::any_of(cpSel_.begin(), cpSel_.end(), [&](auto& p) { return editPoints_.count(p.first) && doc_.get(p.first)->shape.IsSame(s); });
+      if (!edit) return srf::moveControlPoints(s, picked, delta);
+      TopoDS_Shape r = s;
+      const auto p = nurbs::editPoints(s);
+      for (int i : picked) r = nurbs::moveEditPoint(r, i, p[std::size_t(i)] + delta);
+      return r;
+    });
     double d = delta.length();
     char buf[96];
-    std::snprintf(buf, sizeof buf, "Moved %d control point%s by %.3f mm", int(cpSel_.size()),
+    std::snprintf(buf, sizeof buf, "Moved %d point%s by %.3f mm", int(cpSel_.size()),
                   cpSel_.size() == 1 ? "" : "s", d);
     if (say) print(buf);
   } catch (const std::exception& e) {
@@ -342,14 +478,18 @@ void App::pointsDraw(const ViewPanel& v, int index, ImDrawList* dl, ImVec2 p0, f
       ImVec2 qa, qb;
       if (proj(pts[a], qa) && proj(pts[b], qb)) dl->AddLine(qa, qb, line, 1.0f);
     };
-    if (net->uCount == 0) {
+    if (net->edit) {  // these lie on the curve: nothing to connect
+    } else if (net->uCount == 0) {
       for (int i = 0; i + 1 < int(pts.size()); ++i) seg(i, i + 1);
+      if (net->closedU) seg(int(pts.size()) - 1, 0);
     } else {
       int nu = net->uCount, nv = net->vCount;
       for (int i = 0; i < nu; ++i)
         for (int j = 0; j < nv; ++j) {
           if (j + 1 < nv) seg(i * nv + j, i * nv + j + 1);
           if (i + 1 < nu) seg(i * nv + j, (i + 1) * nv + j);
+          if (net->closedV && j + 1 == nv) seg(i * nv + j, i * nv);
+          if (net->closedU && i + 1 == nu) seg(i * nv + j, j);
         }
     }
     for (int i = 0; i < int(pts.size()); ++i) {

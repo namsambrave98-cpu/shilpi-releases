@@ -208,8 +208,10 @@ const std::unordered_map<std::string, const char*>& table() {
 bool hasIcon(const char* n) { return table().count(n) > 0; }
 
 void drawIcon(ImDrawList* dl, const char* name, ImVec2 o, float size, ImU32 ink, ImU32 accent) {
-  auto it = table().find(name);
-  if (it == table().end()) return;
+  if (auto it = table().find(name); it != table().end()) drawIconText(dl, it->second, o, size, ink, accent);
+}
+
+void drawIconText(ImDrawList* dl, const char* s, ImVec2 o, float size, ImU32 ink, ImU32 accent) {
   const float k = size / 24, th = size < 22 ? 1.3f : size / 24 * 1.5f;
   ImU32 col = ink;
   bool dash = false;
@@ -222,7 +224,6 @@ void drawIcon(ImDrawList* dl, const char* name, ImVec2 o, float size, ImU32 ink,
       for (float t = 0; t < L; t += st) { float e = std::min(t + st * 0.55f, L); dl->AddLine({p[i].x + dx * t / L, p[i].y + dy * t / L}, {p[i].x + dx * e / L, p[i].y + dy * e / L}, col, th); }
     }
   };
-  const char* s = it->second;
   while (*s) {
     char c = *s++;
     if (c == ' ') continue;
