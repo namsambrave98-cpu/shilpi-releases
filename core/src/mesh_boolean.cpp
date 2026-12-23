@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <deque>
 #include <map>
 #include <numeric>
 #include <set>
@@ -306,33 +307,31 @@ struct Flat {
       else e = slot(z, r), r = o;
       y = z;
     }
-    std::size_t tries = 0;
+    // First come, first served: an edge that cannot turn yet, or still crosses afterwards, waits at the
+    // back. (Turning the newest one first could go to and fro for ever.)
+    std::deque<std::array<int, 2>> wait(cross.begin(), cross.end());
     const std::size_t most = 64 + cross.size() * cross.size() * 4;
-    for (std::size_t k = 0; !cross.empty() && tries < most; ++tries) {
-      k %= cross.size();
-      const auto [u, w] = cross[k];
+    for (std::size_t tries = 0; !wait.empty() && tries < most; ++tries) {
+      const auto [u, w] = wait.front();
+      wait.pop_front();
       int f = -1, g = 0;
       around(u >= 0 ? u : w, [&](int z) {
         const int su = slot(z, u), sw = slot(z, w);
         if (su >= 0 && sw >= 0) return f = z, g = 3 - su - sw, true;
         return false;
       });
-      if (f < 0 || t[f].n[g] < 0) {
-        cross.erase(cross.begin() + std::ptrdiff_t(k));
-        continue;
-      }
+      if (f < 0 || t[f].n[g] < 0) continue;
       const int z = t[f].n[g], c0 = t[f].v[g], c1 = t[f].v[(g + 1) % 3], c2 = t[f].v[(g + 2) % 3];
       int d = 0;
       for (int j = 0; j < 3; ++j)
         if (t[z].v[j] != c1 && t[z].v[j] != c2) d = t[z].v[j];
       if (side(c0, c1, d) <= 0 || side(c0, d, c2) <= 0) {
-        ++k;
+        wait.push_back({u, w});
         continue;
       }
       flip(f, g);
-      cross.erase(cross.begin() + std::ptrdiff_t(k));
       const bool ends = c0 == a || c0 == b || d == a || d == b;
-      if (!ends && (side(a, b, c0) > 0) != (side(a, b, d) > 0)) cross.push_back({c0, d});
+      if (!ends && (side(a, b, c0) > 0) != (side(a, b, d) > 0)) wait.push_back({c0, d});
     }
     around(a, [&](int z) {
       const int s = slot(z, a);

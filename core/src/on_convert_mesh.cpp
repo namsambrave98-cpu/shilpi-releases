@@ -49,7 +49,8 @@ ON_Mesh* shapeToMesh(const TopoDS_Shape& s) {
   auto m = mesh::of(s);
   if (!m) return nullptr;
   auto out = std::make_unique<ON_Mesh>(int(m->f.size()), int(m->v.size()), true, !m->uv.empty());
-  for (auto& p : m->v) out->DoublePrecisionVertices().Append(ON_3dPoint(p.x, p.y, p.z));
+  ON_3dPointArray& at = out->DoublePrecisionVertices();  // once: asking again would clear it
+  for (auto& p : m->v) at.Append(ON_3dPoint(p.x, p.y, p.z));
   out->UpdateSinglePrecisionVertices();
   const auto n = mesh::normals(*m);
   for (std::size_t i = 0; i < m->v.size(); ++i) {
