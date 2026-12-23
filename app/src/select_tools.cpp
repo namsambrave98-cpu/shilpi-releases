@@ -214,8 +214,12 @@ void App::loadPrefs() {
   n("nudge.step", nudgeStep_[0]);
   n("nudge.ctrl", nudgeStep_[1]);
   n("nudge.shift", nudgeStep_[2]);
+  n("drag.strength", dragStrength_);
+  n("view.screenmm", screenMm_);
   if (auto it = s.find("file.autosave"); it != s.end()) autosaveMinutes_ = std::max(0.0, std::atof(it->second.c_str()));
   for (auto& [k, v] : s) {
+    if (k.rfind("layout.", 0) == 0) windowLayouts_[k.substr(7)] = v;
+    if (k == "drag.mode") dragMode_ = std::clamp(std::atoi(v.c_str()), 0, 2);
     if (k.rfind("key.", 0) == 0) keyOverrides_[k.substr(4)] = v;
     if (k.rfind("macro.", 0) == 0) {   // one line in the file: \\n between its lines
       std::string t;
@@ -234,6 +238,12 @@ void App::loadPrefs() {
   b("filter.annotations", selFilter_.annotations);
   b("filter.edges", selFilter_.edges);
   b("filter.faces", selFilter_.faces);
+  b("filter.vertices", selFilter_.vertices);
+  b("snap.meshes", snaps_.meshes);
+  b("snap.smarttrack", smartTrack_);
+  b("snap.orthoup", orthoUp_);
+  b("check.new", checkNew_);
+  b("view.cullpoints", cullPoints_);
   b("gumball.on", gumballOn_);
   b("ui.light", lightTheme_);
   b("ui.osnaps", snapBar_);
@@ -283,6 +293,8 @@ void App::savePrefs() const {
   n("nudge.step", nudgeStep_[0]);
   n("nudge.ctrl", nudgeStep_[1]);
   n("nudge.shift", nudgeStep_[2]);
+  n("drag.strength", dragStrength_);
+  n("view.screenmm", screenMm_);
   for (auto& [k, v] : keyOverrides_) s["key." + k] = v;
   n("file.autosave", autosaveMinutes_);
   for (auto& [k, v] : macros_) {
@@ -299,6 +311,12 @@ void App::savePrefs() const {
   b("filter.annotations", selFilter_.annotations);
   b("filter.edges", selFilter_.edges);
   b("filter.faces", selFilter_.faces);
+  b("filter.vertices", selFilter_.vertices);
+  b("snap.meshes", snaps_.meshes);
+  b("snap.smarttrack", smartTrack_);
+  b("snap.orthoup", orthoUp_);
+  b("check.new", checkNew_);
+  b("view.cullpoints", cullPoints_);
   b("gumball.on", gumballOn_);
   b("ui.light", lightTheme_);
   b("ui.osnaps", snapBar_);
@@ -312,6 +330,8 @@ void App::savePrefs() const {
   b("view.linetypes", linetypeDisplay_);
   s["view.printthickness"] = std::to_string(printThickness_);
   s["gumball.align"] = gumballAlign_ == GumballAlign::World ? "World" : "CPlane";
+  s["drag.mode"] = std::to_string(dragMode_);
+  for (auto& [k, v] : windowLayouts_) s["layout." + k] = v;
   saveModelSettings(s);
 }
 

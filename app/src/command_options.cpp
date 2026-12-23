@@ -25,7 +25,7 @@ void selectWholeOnDoubleClick() {
 void App::tellView(const ViewPanel& v) {
   ViewInfo i;
   i.name = v.title;
-  if (std::size_t at = std::size_t(&v - views_.data()); at < 4) i.pane = int(at);
+  if (std::size_t at = std::size_t(&v - views_.data()); modelView(int(at))) i.pane = int(at);
   i.screen = Plane{v.cam.target, v.cam.right(), v.cam.up()};
   i.perspective = v.cam.perspective();
   i.eye = v.cam.eye();

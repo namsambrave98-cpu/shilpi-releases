@@ -131,6 +131,36 @@ void applyStyle(float scale) {
 
 }  // namespace
 
+// ScreenCaptureToFile and ScreenCaptureToClipboard: the same frame once more, into a picture.
+void screenPicture(render::Gpu& gpu, app::App& a, WGPUTextureFormat format, int w, int h) {
+  WGPUTextureDescriptor td = WGPU_TEXTURE_DESCRIPTOR_INIT;
+  td.usage = WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_CopySrc;
+  td.size = {std::uint32_t(w), std::uint32_t(h), 1};
+  td.format = format;
+  WGPUTexture tex = wgpuDeviceCreateTexture(gpu.device(), &td);
+  WGPUTextureView view = wgpuTextureCreateView(tex, nullptr);
+  WGPURenderPassColorAttachment ca = WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT;
+  ca.view = view;
+  ca.loadOp = WGPULoadOp_Clear;
+  ca.storeOp = WGPUStoreOp_Store;
+  ca.clearValue = {0.12, 0.12, 0.13, 1};
+  WGPURenderPassDescriptor rp = WGPU_RENDER_PASS_DESCRIPTOR_INIT;
+  rp.colorAttachmentCount = 1;
+  rp.colorAttachments = &ca;
+  WGPUCommandEncoder enc = wgpuDeviceCreateCommandEncoder(gpu.device(), nullptr);
+  WGPURenderPassEncoder pass = wgpuCommandEncoderBeginRenderPass(enc, &rp);
+  ImGui_ImplWGPU_RenderDrawData(ImGui::GetDrawData(), pass);
+  wgpuRenderPassEncoderEnd(pass);
+  wgpuRenderPassEncoderRelease(pass);
+  WGPUCommandBuffer cb = wgpuCommandEncoderFinish(enc, nullptr);
+  wgpuQueueSubmit(gpu.queue(), 1, &cb);
+  wgpuCommandBufferRelease(cb);
+  wgpuCommandEncoderRelease(enc);
+  a.takeScreen(render::readPicture(gpu, tex, w, h, format == WGPUTextureFormat_BGRA8Unorm || format == WGPUTextureFormat_BGRA8UnormSrgb), w, h);
+  wgpuTextureViewRelease(view);
+  wgpuTextureRelease(tex);
+}
+
 static int run(int argc, char** argv) {
   trace::open(app::settingsFolder() / "startup-log.txt");
   trace::note(buildInfo());
@@ -314,6 +344,7 @@ static int run(int argc, char** argv) {
     wgpuQueueSubmit(gpu->queue(), 1, &cb);
     wgpuCommandBufferRelease(cb);
     wgpuCommandEncoderRelease(enc);
+    if (application.wantsScreen()) screenPicture(*gpu, application, ss.format, fbw, fbh);
     wgpuSurfacePresent(ss.surface);
     wgpuTextureViewRelease(view);
     wgpuTextureRelease(st.texture);

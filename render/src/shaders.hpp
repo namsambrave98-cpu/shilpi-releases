@@ -77,6 +77,7 @@ fn isClipped(rel : vec3<f32>) -> bool {
                  length(dpdy(i.normal)) / max(length(dpdy(i.world)), 1e-6));
   var n = normalize(i.normal);
   let v = -normalize(frame.viewDir.xyz);
+  if (frame.params.z > 4.5 && frame.params.z < 5.5) { n = normalize(cross(dpdx(i.world), dpdy(i.world))); }  // flat facets
   if (dot(n, v) < 0.0) { n = -n; }
   // Headlight plus a soft key light from above, like a studio setup.
   let key = normalize(vec3<f32>(0.35, -0.45, 0.82));
@@ -92,6 +93,9 @@ fn isClipped(rel : vec3<f32>) -> bool {
     let band = fract((asin(clamp(r.z, -1.0, 1.0)) / 3.14159 + 0.5) * 14.0);
     let s = smoothstep(0.46, 0.5, band) - smoothstep(0.96, 1.0, band);
     c = mix(vec3<f32>(0.05), vec3<f32>(0.97), s);
+  } else if (frame.params.z > 5.5) {
+    c = vec3<f32>(clamp(0.55 + dot(i.rel, v) * frame.params.w, 0.04, 1.0));   // depth: near is light
+  } else if (frame.params.z > 4.5) {
   } else if (frame.params.z > 3.5) {
     // Curvature: blue where flat, through green and yellow, to red at the radius given (params.w is 1 / radius).
     let t = clamp(curv / max(frame.params.w, 1e-9), 0.0, 1.0);

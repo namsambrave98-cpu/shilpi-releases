@@ -248,6 +248,60 @@ void registerPositionCommands(CommandRegistry& r) {
             layers::restoreState(d, "Snapshot " + name);
             c.resultMessage = "Back to " + name + (moved.changed ? "; " + std::to_string(moved.changed) + " objects have another shape now and stayed where they are" : "");
           }});
+
+  // ---- guides: endless lines to snap to, kept in the file (note "guides": a point and a direction each)
+  add(r, {"AddGuide", {}, "Endless guide lines that the cursor snaps to", "General", Persona::All, {pt("Point on the guide"), pt("Another point on the guide")}, [](CommandContext& c) {
+            const Vec3 a = c.point(0), d = c.point(1) - a;
+            if (d.length() < 1e-9) throw GeometryError("give two different points");
+            const Vec3 u = d.normalized();
+            std::ostringstream s;
+            s.precision(17);
+            const auto it = c.doc().state().notes.find("guides");
+            if (it != c.doc().state().notes.end()) s << it->second;
+            s << a.x << ' ' << a.y << ' ' << a.z << ' ' << u.x << ' ' << u.y << ' ' << u.z << '\n';
+            c.doc().setNote("guides", s.str());
+          }});
+  flow({"RemoveGuide", {}, "Take away guide lines", "General", Persona::All, {pt("Point near the guide")}, [](CommandContext& c) {
+          const auto it = c.doc().state().notes.find("guides");
+          if (it == c.doc().state().notes.end()) throw GeometryError("there are no guides");
+          if (c.a().opt("Which") == "All") return c.doc().removeNote("guides");
+          const Vec3 p = c.a().point("near");
+          std::istringstream s(it->second);
+          std::vector<std::string> lines;
+          std::size_t best = 0;
+          double least = 1e300;
+          for (std::string l; std::getline(s, l);) {
+            std::istringstream q(l);
+            Vec3 a, d;
+            if (!(q >> a.x >> a.y >> a.z >> d.x >> d.y >> d.z)) continue;
+            if (double k = (p - a).cross(d).length(); k < least) least = k, best = lines.size();
+            lines.push_back(l);
+          }
+          std::string kept;
+          for (std::size_t i = 0; i < lines.size(); ++i)
+            if (i != best) kept += lines[i] + "\n";
+          kept.empty() ? c.doc().removeNote("guides") : c.doc().setNote("guides", kept);
+        }},
+       [](const Answers& a) -> Next {
+         if (a.opt("Which") == "All" || a.has("near")) return std::nullopt;
+         InputSpec s = xf::keyed(pt("Point near the guide"), "near");
+         s.options = {Opt::list("Which", {"One", "All"}, "One")};
+         return s;
+       });
+  add(r, {"Select", {}, "Pick objects and leave them selected, for scripts", "Select", Persona::All, {objs("Objects to select")}, [](CommandContext& c) {
+            c.doc().selectOnly(c.objects(0));
+          }});
+  add(r, {"EarthAnchorPoint", {}, "Where on Earth a point of the model is", "Files", Persona::All,
+          {pt("Point of the model", "0,0,0"), num("Latitude in degrees, north is more than 0", "0"), num("Longitude in degrees, east is more than 0", "0"), num("Height above sea level in metres", "0"), num("Degrees from the model's Y to north, clockwise", "0")}, [](CommandContext& c) {
+            const Vec3 p = c.point(0);
+            const double la = c.number(1), lo = c.number(2);
+            if (std::abs(la) > 90 || std::abs(lo) > 180) throw GeometryError("latitude goes from -90 to 90, longitude from -180 to 180");
+            std::ostringstream s;
+            s.precision(12);
+            s << p.x << ' ' << p.y << ' ' << p.z << ' ' << la << ' ' << lo << ' ' << c.number(3) << ' ' << c.number(4);
+            c.doc().setNote("earth", s.str());
+            c.resultMessage = "The point " + fmt(p.x) + ", " + fmt(p.y) + ", " + fmt(p.z) + " is at " + fmt(std::abs(la), 6) + (la < 0 ? " south, " : " north, ") + fmt(std::abs(lo), 6) + (lo < 0 ? " west" : " east");
+          }});
 }
 
 }  // namespace ak

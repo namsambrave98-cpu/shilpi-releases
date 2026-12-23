@@ -99,13 +99,13 @@ bool LayoutsUi::area(const ImVec2& pos, const ImVec2& size) {
 
   if (v.layout != last_) {
     if (!last_) modelView_ = a_.activeView_;
-    a_.activeView_ = v.layout ? kPage : modelView_ < 4 ? modelView_ : 3;
+    a_.activeView_ = v.layout ? kPage : App::modelView(modelView_) ? modelView_ : 3;
     if (v.layout) a_.views_[kPage].fitPending = true;
     a_.gumball_.active = Gumball::None;
     last_ = v.layout;
   }
   if (!v.layout) {
-    if (a_.activeView_ >= 4) a_.activeView_ = 3;
+    if (!App::modelView(a_.activeView_)) a_.activeView_ = 3;
     return false;
   }
   page(pos, size);
@@ -388,7 +388,8 @@ void LayoutsUi::tabs(const ImVec2& pos, const ImVec2& size) {
   };
   const LayoutId open = doc.view().layout;
   const bool sheet = a_.sheetPreview_ >= 0;
-  for (int i = 0; i < 4; ++i) {
+  for (auto& pn : std::vector<App::Pane>(a_.panes_)) {
+    const int i = pn.view;
     const bool on = !open && !sheet && a_.activeView_ == i;
     if (tab("v" + std::to_string(i), render::viewName(a_.views_[i].cam.kind), on)) {
       doc.setView({});

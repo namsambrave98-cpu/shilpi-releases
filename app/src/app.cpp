@@ -89,6 +89,7 @@ App::App(render::Gpu& gpu, GLFWwindow* window)
   std::unique_ptr<trace::Step> part;
   auto at = [&](const char* what) { part = nullptr, part = std::make_unique<trace::Step>(what); };
   const char* names[4] = {"Top", "Front", "Right", "Perspective"};
+  resetPanes();
   for (int i = 0; i < 4; ++i) {
     views_[i].title = names[i];
     views_[i].cam.kind = render::viewFromName(names[i]);
@@ -167,6 +168,7 @@ bool App::warming() const { return views_[0].vr && views_[0].vr->warming(); }
 void App::pumpAi() { ai_->pump(); }
 
 void App::print(const std::string& line) {
+  if (noEcho_ && scripted_) return;
   if (printTo_) *printTo_ += (printTo_->empty() ? "" : "\n") + line;
   std::stringstream ss(line);
   std::string l;
@@ -473,8 +475,9 @@ void App::exportDialog(bool selectedOnly) {
   }
 }
 
-void App::runCommands(const std::string& list) {
+void App::runCommands(const std::string& list, bool more) {
   scripted_ = true;
+  if (!more) waiting_.reset();
   std::size_t a = 0;
   while (a <= list.size()) {
     std::size_t b = list.find(';', a);
@@ -492,6 +495,11 @@ void App::runCommands(const std::string& list) {
     else if (line.rfind("show sheet ", 0) == 0) sheetPreview_ = std::atoi(line.c_str() + 11) - 1;
     else if (!line.empty()) {
       // Same path as typing the line, so construction planes and selection carry over.
+      if (scriptWord(line, a + line.size() < list.size() ? list.substr(std::min(b + 1, list.size())) : "")) {
+        if (waiting_) break;  // Pause: the rest runs once it is answered
+        a = b + 1;
+        continue;
+      }
       if (session_.status() == CommandSession::Status::Collecting) session_.cancel();
       // A scripted line names its objects itself; the last result's selection must not pre-fill it.
       if (line.find('#') != std::string::npos) doc_.clearSelection();
@@ -505,7 +513,8 @@ void App::runCommands(const std::string& list) {
     a = b + 1;
   }
   scripted_ = false;
-  zoomExtentsAll();
+  if (!waiting_) redrawOff_ = noEcho_ = false;
+  if (!more && !waiting_) zoomExtentsAll();
 }
 
 void App::setPersonaByName(const std::string& n) {
@@ -541,6 +550,7 @@ void App::frame() {
     if (doc_.get(cageShown_)) pointsOn_.insert(cageShown_), editPoints_.erase(cageShown_), doc_.clearSelection();
   }
   if (!asked_) handleKeys();
+  extraFrame();
   applyCPlaneChange();
   if (auto parts = session_.takeParts(); !parts.empty()) {
     doc_.clearSelection();
@@ -600,6 +610,7 @@ void App::frame() {
   stylesWindow();
   blockWindows();
   moreWindows();
+  extraWindows();
   autosave();
   layersUi_->windows();
   materialsUi_->windows();
@@ -887,12 +898,7 @@ void App::viewportArea(const ImVec2& pos, const ImVec2& size) {
     viewport(views_[maximized_], maximized_);
     return;
   }
-  ImVec2 half{std::floor(size.x / 2), std::floor(size.y / 2)};
-  for (int i = 0; i < 4; ++i) {
-    views_[i].pos = {pos.x + (i % 2) * half.x, pos.y + (i / 2) * half.y};
-    views_[i].size = {i % 2 ? size.x - half.x : half.x, i / 2 ? size.y - half.y : half.y};
-    viewport(views_[i], i);
-  }
+  drawPanes(pos, size);  // extra_commands.cpp
 }
 
 std::vector<render::OverlayLine> App::previewLines(const ViewPanel& v) const {
@@ -937,21 +943,23 @@ std::vector<render::OverlayLine> App::previewLines(const ViewPanel& v) const {
 
 void App::viewport(ViewPanel& v, int index) {
   ImGuiIO& io = ImGui::GetIO();
-  ImGui::SetNextWindowPos(v.pos);
-  ImGui::SetNextWindowSize(v.size);
+  if (!inFloat_) ImGui::SetNextWindowPos(v.pos), ImGui::SetNextWindowSize(v.size);
   ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {1, 1});
   ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1);
   char name[32];
   std::snprintf(name, sizeof name, "##view%d", index);
-  ImGui::Begin(name, nullptr,
-               ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
-                   ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoBringToFrontOnFocus);
+  if (inFloat_)  // a view in a window of its own
+    ImGui::BeginChild(name, v.size, ImGuiChildFlags_Borders, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+  else
+    ImGui::Begin(name, nullptr,
+                 ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
+                     ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoBringToFrontOnFocus);
   ImVec2 avail = ImGui::GetContentRegionAvail();
   float scale = io.DisplayFramebufferScale.x;
   std::uint32_t pw = std::uint32_t(std::max(1.f, avail.x * scale)), ph = std::uint32_t(std::max(1.f, avail.y * scale));
   v.vr->resize(pw, ph);
   if (v.fitPending && avail.x > 4 && avail.y > 4) {
-    if (index < 4) v.cam.zoomExtents(doc_.boundingBox(), double(pw) / ph);
+    if (modelView(index)) v.cam.zoomExtents(doc_.boundingBox(), double(pw) / ph);
     else layoutsUi_->fit(v, double(pw) / ph);
     v.fitPending = false;
   }
@@ -974,14 +982,15 @@ void App::viewport(ViewPanel& v, int index) {
   double mx = (m.x - p0.x) * scale, my = (m.y - p0.y) * scale;
   materialsUi_->dropOnView([&] { return v.vr->pick(doc_, v.cam, int(mx), int(my), 2); });
 
+  if (barHot_ >= 0) hovered = false;  // a border between views is being moved
   const bool passive = layoutsUi_->passive(index);  // the page around the detail being worked in
-  if (hovered && index >= 4 && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) && !pointWanted() && !commandWantsObjects()) {
+  if (hovered && !modelView(index) && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) && !pointWanted() && !commandWantsObjects()) {
     layoutsUi_->clickedTwice(index, m);
     objDrag_ = ObjDrag{};
     dragButton_ = -1;
   }
   // Double-click on text or a dimension: change its words.
-  if (hovered && index < 4 && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) && session_.status() != CommandSession::Status::Collecting)
+  if (hovered && modelView(index) && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) && session_.status() != CommandSession::Status::Collecting)
     if (auto id = textHit(v, m); id != kNoObject) {
       objDrag_ = ObjDrag{};
       dragButton_ = -1;
@@ -997,7 +1006,7 @@ void App::viewport(ViewPanel& v, int index) {
   if (!passive && shape_.kind == ShapePick::None) gumballUpdate(v, index, p0, scale, pw, ph, hovered);
   if (!passive && shape_.kind == ShapePick::None) pointsUpdate(v, index, p0, scale, pw, ph, hovered);
   const bool mappingBusy = !passive && dragButton_ < 0 && materialsUi_->handles().update(v.cam, index, p0, scale, pw, ph, hovered);
-  const bool shaping = !passive && index < 4 && shapeUpdate(v, index, p0, scale, pw, ph, hovered);
+  const bool shaping = !passive && modelView(index) && shapeUpdate(v, index, p0, scale, pw, ph, hovered);
   const bool gumballBusy = shaping || mappingBusy || gumball_.active >= 0 || (hovered && gumball_.hover >= 0) || cpDrag_.active || (hovered && cpHover_);
   if (hovered) {
     // Wheel zoom at the cursor.
@@ -1021,7 +1030,7 @@ void App::viewport(ViewPanel& v, int index) {
             !io.KeyShift && !io.KeyCtrl)
           armObjectDrag(v, index, mx, my, pw, ph);
       }
-    if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Middle) && persona_ == Persona::Model && index < 4)
+    if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Middle) && persona_ == Persona::Model && modelView(index))
       maximized_ = maximized_ < 0 ? index : -1;
   }
   if (activeView_ == index && dragButton_ >= 0) {
@@ -1199,7 +1208,7 @@ void App::viewport(ViewPanel& v, int index) {
   applyPrintDisplay(v.opt);
   layoutsUi_->prepare(v, index);
   if (passive) overlay.clear();
-  v.vr->render(doc_, v.cam, v.opt, overlay);
+  if (!redrawOff_) v.vr->render(doc_, v.cam, v.opt, overlay);
   ImDrawList* dl = ImGui::GetWindowDrawList();
   layoutsUi_->underlay(v, index, dl, p0, avail);
   dl->AddImage(ImTextureRef(ImTextureID(v.vr->colorView())), p0, {p0.x + avail.x, p0.y + avail.y}, {0, 0},
@@ -1216,8 +1225,8 @@ void App::viewport(ViewPanel& v, int index) {
     drawSubObjects(v, dl, p0, scale, pw, ph);
   }
   // Axes in the corner, active frame, cursor, window-selection rectangle.
-  if (index < 4) drawAxisIcon(v, dl, {p0.x, p0.y + avail.y});
-  if (activeView_ == index && maximized_ < 0 && index < 4)
+  if (modelView(index)) drawAxisIcon(v, dl, {p0.x, p0.y + avail.y});
+  if (activeView_ == index && maximized_ < 0 && modelView(index))
     dl->AddRect(p0, {p0.x + avail.x, p0.y + avail.y}, IM_COL32(230, 120, 30, 200), 0.0f, 0, 2.0f);
   if (!passive) drawCursor(v, index, dl, p0, avail, scale, pw, ph, hovered);
   if (objDrag_.active && objDrag_.view == index) {
@@ -1225,14 +1234,14 @@ void App::viewport(ViewPanel& v, int index) {
     std::snprintf(lab, sizeof lab, "%s%.6g mm", objDrag_.copy ? "copy, " : "", objDrag_.delta.length());
     dl->AddText({m.x + 14, m.y + 10}, IM_COL32(20, 20, 20, 255), lab);
   }
-  if (index < 4) shapeDraw(index, dl);
+  if (modelView(index)) shapeDraw(index, dl);
   if (windowSelecting_ && activeView_ == index) {
     bool crossing = m.x < dragStart_.x;
     dl->AddRectFilled(dragStart_, m, crossing ? IM_COL32(60, 160, 60, 40) : IM_COL32(60, 100, 200, 40));
     dl->AddRect(dragStart_, m, crossing ? IM_COL32(60, 160, 60, 220) : IM_COL32(60, 100, 200, 220));
   }
   viewportTitle(v, index, p0);
-  ImGui::End();
+  inFloat_ ? ImGui::EndChild() : ImGui::End();
   ImGui::PopStyleVar(2);
 }
 

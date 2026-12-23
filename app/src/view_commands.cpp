@@ -44,14 +44,14 @@ std::string lower(std::string s) {
 bool sameCamera(const render::Camera& a, const render::Camera& b) {
   return a.kind == b.kind && a.parallel == b.parallel && (a.target - b.target).length() < 1e-9 &&
          std::abs(a.distance - b.distance) < 1e-9 && std::abs(a.orthoHeight - b.orthoHeight) < 1e-9 &&
-         std::abs(a.yawDeg - b.yawDeg) < 1e-9 && std::abs(a.pitchDeg - b.pitchDeg) < 1e-9;
+         std::abs(a.yawDeg - b.yawDeg) < 1e-9 && std::abs(a.pitchDeg - b.pitchDeg) < 1e-9 && a.rollDeg == b.rollDeg;
 }
 
 std::string saveCamera(const render::Camera& c) {
-  char buf[256];
-  std::snprintf(buf, sizeof buf, "%s %.17g %.17g %.17g %.17g %.17g %.17g %.17g %.17g %d", render::viewName(c.kind),
+  char buf[300];
+  std::snprintf(buf, sizeof buf, "%s %.17g %.17g %.17g %.17g %.17g %.17g %.17g %.17g %d %.17g", render::viewName(c.kind),
                 c.yawDeg, c.pitchDeg, c.distance, c.orthoHeight, c.fovYDeg, c.target.x, c.target.y, c.target.z,
-                c.parallel ? 1 : 0);
+                c.parallel ? 1 : 0, c.rollDeg);
   return buf;
 }
 
@@ -64,6 +64,7 @@ bool loadCamera(const std::string& s, render::Camera& c) {
         r.target.z))
     return false;
   ss >> par;
+  if (!(ss >> r.rollDeg)) r.rollDeg = 0;
   r.kind = render::viewFromName(kind);
   r.parallel = par != 0 && r.kind == render::ViewKind::Perspective;
   c = r;
@@ -93,6 +94,20 @@ void arrow(std::vector<render::OverlayLine>& out, const Vec3& from, const Vec3& 
 }
 
 }  // namespace
+
+std::string App::saveCameraText(const render::Camera& c) { return saveCamera(c); }
+
+// "<name> 1.png", or the next number that is free, among the user's pictures.
+std::string App::freePicturePath(const std::string& name) {
+  std::filesystem::path dir = std::filesystem::current_path();
+  if (const char* home = std::getenv("USERPROFILE")) dir = std::filesystem::path(home) / "Pictures";
+  else if (const char* home2 = std::getenv("HOME")) dir = std::filesystem::path(home2);
+  std::error_code ec;
+  if (!std::filesystem::is_directory(dir, ec)) dir = std::filesystem::current_path();
+  for (int n = 1; n < 10000; ++n)
+    if (auto p = dir / (name + " " + std::to_string(n) + ".png"); !std::filesystem::exists(p, ec)) return p.string();
+  return (dir / (name + ".png")).string();
+}
 
 void App::saveView(ViewPanel& v) {
   if (!v.camUndo.empty() && sameCamera(v.camUndo.back(), v.cam)) return;
@@ -236,8 +251,8 @@ bool App::viewCommand(const std::string& line) {
     return ids;
   };
   auto viewByName = [&](const std::string& n) -> int {
-    for (int i = 0; i < 4; ++i)
-      if (lower(views_[i].title) == n || lower(render::viewName(views_[i].cam.kind)) == n) return i;
+    for (auto& p : panes_)
+      if (const int i = p.view; lower(views_[i].title) == n || lower(render::viewName(views_[i].cam.kind)) == n) return i;
     return -1;
   };
 
@@ -349,7 +364,7 @@ bool App::viewCommand(const std::string& line) {
       std::string a = arg(1) == "world" || arg(1) == "cplane" ? arg(2) : arg(1);
       if (a == "perspective") {
         v.cam.setView(render::ViewKind::Perspective);
-        v.cam.parallel = false;
+        v.cam.parallel = false, v.cam.rollDeg = 0;
       } else if (a == "top" || a == "bottom" || a == "front" || a == "back" || a == "left" || a == "right") {
         std::string cap = a;
         cap[0] = char(std::toupper((unsigned char)cap[0]));
@@ -452,6 +467,7 @@ bool App::viewCommand(const std::string& line) {
     return true;
   }
   if (h == "4view") {
+    resetPanes();
     const render::ViewKind kinds[4] = {render::ViewKind::Top, render::ViewKind::Front, render::ViewKind::Right,
                                        render::ViewKind::Perspective};
     for (int i = 0; i < 4; ++i) {
@@ -465,7 +481,11 @@ bool App::viewCommand(const std::string& line) {
     return true;
   }
   if (h == "nextviewport" || h == "prevviewport") {
-    activeView_ = (activeView_ + (h == "nextviewport" ? 1 : 3)) % 4;
+    int at = 0;
+    for (int k = 0; k < int(panes_.size()); ++k)
+      if (panes_[std::size_t(k)].view == activeView_) at = k;
+    at = (at + (h == "nextviewport" ? 1 : int(panes_.size()) - 1)) % int(panes_.size());
+    activeView_ = panes_[std::size_t(at)].view;
     if (maximized_ >= 0) maximized_ = activeView_;
     print("Active view: " + views_[activeView_].title);
     return true;
@@ -611,18 +631,7 @@ bool App::viewCommand(const std::string& line) {
       else path += (path.empty() ? "" : " ") + w[i];
     }
     if (path.empty()) {
-      std::filesystem::path dir = std::filesystem::current_path();
-      if (const char* home = std::getenv("USERPROFILE")) dir = std::filesystem::path(home) / "Pictures";
-      else if (const char* home2 = std::getenv("HOME")) dir = std::filesystem::path(home2);
-      std::error_code ec;
-      if (!std::filesystem::is_directory(dir, ec)) dir = std::filesystem::current_path();
-      for (int n = 1; n < 10000; ++n) {
-        auto p = dir / ("Akriti capture " + std::to_string(n) + ".png");
-        if (!std::filesystem::exists(p, ec)) {
-          path = p.string();
-          break;
-        }
-      }
+      path = freePicturePath("Akriti capture");
     }
     if (lower(std::filesystem::path(path).extension().string()) != ".png") path += ".png";
     try {

@@ -257,6 +257,58 @@ const std::vector<AppCommand>& App::appCommands() {
       {"OrientCameraToSrf", "Look square onto the selected surface", "", {}, ""},
       {"ViewClippingSections", "Look square onto what a clipping plane cuts", "", {}, ""},
       {"CopyCPlaneSettingsToAll", "Show the grid in every view as in this one", "", {}, ""},
+      {"3View", "Three views", "", {}, ""},
+      {"SplitViewportHorizontal", "Split the view: one above the other", "", {}, ""},
+      {"SplitViewportVertical", "Split the view: side by side", "", {}, ""},
+      {"NewViewport", "One more view beside the active one", "", {}, ""},
+      {"NewFloatingViewport", "One more view in a window of its own", "", {}, ""},
+      {"ToggleFloatingViewport", "Take the view into its own window, or back", "", {}, ""},
+      {"CloseViewport", "Close the active view", "", {}, ""},
+      {"NextViewportToTop", "Bring the next view window to the front", "", {}, ""},
+      {"BringViewportToTop", "Bring the active view window to the front", "", {}, ""},
+      {"PushViewportToBack", "Put the view window behind the others", "", {}, ""},
+      {"ViewportProperties", "Lens, camera and target of the active view", "", {}, ""},
+      {"CopyViewportToDetail", "Give a view's camera to the details of the open layout", "Which view", {"Top", "Front", "Right", "Perspective"}, "Perspective"},
+      {"TiltView", "Turn the picture about the line of sight", "Tilt", {"Left", "Right", "Level"}, ""},
+      {"Turntable", "Keep the view turning", "Degrees a second", {}, "20"},
+      {"WalkAbout", "Walk through the model with the arrow keys", "", {}, ""},
+      {"ZoomNonManifold", "Zoom to edges with more than two faces", "", {}, ""},
+      {"Zoom1To1", "Show things at their real size", "", {}, ""},
+      {"Zoom1To1Calibrate", "Tell Akriti how large the screen is", "Width of the Akriti window in mm", {}, ""},
+      {"FlatShade", "Show every facet of the display", "", {}, ""},
+      {"ShowZBuffer", "Show how far away things are", "", {}, ""},
+      {"RefreshShade", "Make the pictures of the objects afresh", "", {}, ""},
+      {"ClearAllMeshes", "Make the pictures of the objects afresh", "", {}, ""},
+      {"ClearAnalysisMeshes", "Make the pictures of the objects afresh", "", {}, ""},
+      {"ScreenCaptureToFile", "Save a picture of the whole window", "", {}, ""},
+      {"ScreenCaptureToClipboard", "Copy a picture of the whole window", "", {}, ""},
+      {"NamedCPlane", "Save and bring back construction planes", "Named construction plane", {"List", "Save", "Restore", "Delete"}, "List"},
+      {"SaveClippingSectionCPlanes", "Keep a named construction plane for each clipping plane", "", {}, ""},
+      {"SaveClippingSectionViews", "Keep a named view square to each clipping plane", "", {}, ""},
+      {"MPlane", "A construction plane that moves with an object", "Construction plane of this view", {"Attach", "Detach"}, "Attach"},
+      {"AutoAlignCPlane", "The construction plane follows what is selected", "", {}, ""},
+      {"SmartTrack", "Lines through points you rest on hold the cursor", "", {}, ""},
+      {"OrthoSnapToCPlaneZ", "Ortho also holds square to the construction plane", "", {}, ""},
+      {"SnapToMeshes", "Object snaps on meshes on or off", "", {}, ""},
+      {"SnapToMeshObject", "Object snaps on meshes on or off", "", {}, ""},
+      {"CheckNewObjects", "Look over each new object for flaws", "", {}, ""},
+      {"CullControlPolygon", "Hide control points that face away", "", {}, ""},
+      {"SelectionFilterVertices", "Vertex picking on or off", "", {}, ""},
+      {"DragStrength", "How far dragged objects go, in percent", "Percent of the mouse", {}, "100"},
+      {"DragMode", "What dragged objects stay level with", "Drag level with", {"CPlane", "World", "View"}, "CPlane"},
+      {"WindowLayout", "Bring back saved panels and views", "", {}, ""},
+      {"SaveWindowLayout", "Keep the panels and views as they are now", "Name of the layout", {}, ""},
+      {"DisplayCommandPrompt", "Command history above the prompt on or off", "", {}, ""},
+      {"CommandPrompt", "Command history above the prompt on or off", "", {}, ""},
+      {"Pause", "In a macro: wait for an answer", "", {}, ""},
+      {"MultiPause", "In a macro: wait until the command ends", "", {}, ""},
+      {"Enter", "In a macro: press Enter", "", {}, ""},
+      {"EnterEnd", "In a macro: press Enter until the command ends", "", {}, ""},
+      {"Cancel", "Stop the running command", "", {}, ""},
+      {"Echo", "In a macro: show messages", "", {}, ""},
+      {"NoEcho", "In a macro: keep messages back", "", {}, ""},
+      {"SetRedrawOff", "In a macro: draw the views only at the end", "", {}, ""},
+      {"SetRedrawOn", "In a macro: draw the views again", "", {}, ""},
       {"HighlightObjectLayers", "Say which layers the selected objects are on", "", {}, ""},
       {"ProjectOsnap", "Snaps go down onto the construction plane, on or off", "", {}, ""},
       {"SnapToLocked", "Snap to locked objects, on or off", "", {}, ""},
@@ -380,7 +432,7 @@ bool App::windowCommand(const std::string& line, bool ask) {
       focusInput_ = true;
       return true;
     }
-  return moreCommand(line) || blockCommand(line) || notesCommand(line) || materialsUi_->command(line) || layoutCommand(line) || pointsCommand(line) || displayModeCommand(line) || viewCommand(line);
+  return extraCommand(line) || moreCommand(line) || blockCommand(line) || notesCommand(line) || materialsUi_->command(line) || layoutCommand(line) || pointsCommand(line) || displayModeCommand(line) || viewCommand(line);
 }
 
 // The answer to a window command's options ("Zoom", then "Extents").
@@ -405,8 +457,8 @@ void App::answerAsking(const std::string& text) {
       asking_ = AppCommand{"Zoom Factor", "", "Zoom factor", {}, "2"};
       return;
     }
-    if (c.name == "NamedView" && t.find(' ') == std::string::npos && l != "list") {
-      asking_ = AppCommand{"NamedView " + t, "", "Name of the view", {}, ""};
+    if ((c.name == "NamedCPlane" || c.name == "NamedView") && t.find(' ') == std::string::npos && l != "list") {
+      asking_ = AppCommand{c.name + " " + t, "", c.name == "NamedView" ? "Name of the view" : "Name of the construction plane", {}, ""};
       return;
     }
   }
@@ -430,7 +482,7 @@ void App::runShortcut(const std::string& command) {
     static const char* through[] = {"help",   "commandhistory", "properties", "camera",         "grid",  "ortho",
                                     "snap",   "undoview",       "redoview",   "setdisplaymode", "zoom",  "nextviewport",
                                     "osnap",  "planar",         "crosshair",  "maxviewport",    "layer", "setmaximizedviewport",
-                                    "selectionfiltertoggle"};
+                                    "selectionfiltertoggle", "smarttrack"};
     for (auto* t : through)
       if (head == t) {
         windowCommand(command, false);
@@ -502,6 +554,7 @@ void App::handleKeys() {
     if (ImGui::IsKeyPressed(ImGuiKey_DownArrow)) y = -1;
     if (ImGui::IsKeyPressed(ImGuiKey_PageUp)) z = 1;
     if (ImGui::IsKeyPressed(ImGuiKey_PageDown)) z = -1;
+    if (walking_ && !io.KeyAlt) x = y = z = 0;  // WalkAbout has the arrows (extra_commands.cpp)
     if (x != 0 || y != 0 || z != 0) {
       ViewPanel& v = views_[activeView_];
       if (io.KeyAlt) {

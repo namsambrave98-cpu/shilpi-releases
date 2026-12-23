@@ -42,7 +42,7 @@ void LayoutsUi::openPrint(LayoutId page) {
   Document& doc = a_.doc_;
   if (page) doc.setView({page, 0});
   which_ = doc.view().layout ? 0 : 3;
-  if (which_ == 3) pane_ = std::clamp(a_.maximized_ >= 0 ? a_.maximized_ : a_.activeView_, 0, 3);
+  if (which_ == 3) pane_ = a_.maximized_ >= 0 ? a_.maximized_ : App::modelView(a_.activeView_) ? a_.activeView_ : a_.panes_.front().view;
   sheet_.area = layouts::ViewPrint::Area::View;
   print_ = front_ = true;
 }
@@ -83,8 +83,8 @@ void LayoutsUi::modelOptions() {
   ImGui::SeparatorText("View");
   ImGui::SetNextItemWidth(150 * uiPx());
   if (ImGui::BeginCombo("View", render::viewName(a_.views_[std::size_t(pane_)].cam.kind))) {
-    for (int k = 0; k < 4; ++k)
-      if (ImGui::Selectable((std::string(render::viewName(a_.views_[std::size_t(k)].cam.kind)) + "##v" + std::to_string(k)).c_str(), k == pane_)) {
+    for (auto& pn : a_.panes_)
+      if (const int k = pn.view; ImGui::Selectable((std::string(render::viewName(a_.views_[std::size_t(k)].cam.kind)) + "##v" + std::to_string(k)).c_str(), k == pane_)) {
         if (k != pane_ && sheet_.area == P::Area::Window) sheet_.area = P::Area::View;
         pane_ = k;
       }

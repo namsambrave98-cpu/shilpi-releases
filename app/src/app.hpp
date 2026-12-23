@@ -100,7 +100,7 @@ enum class GumballAlign { CPlane, World };
 struct SelectionFilter {
   bool on = true;  // off: everything can be picked
   bool points = true, curves = true, surfaces = true, polysurfaces = true, meshes = true, annotations = true;
-  bool edges = true, faces = true;  // sub-objects for commands that take them
+  bool edges = true, faces = true, vertices = true;  // sub-objects for commands that take them
 };
 
 class AiScreen;
@@ -144,7 +144,7 @@ class App {
   bool resting() const;  // the screen has nothing to animate, so the next frame can wait for input
   void openFile(const std::string& path);
   // Run fully typed command lines separated by ';' (start-up scripts, demos).
-  void runCommands(const std::string& list);
+  void runCommands(const std::string& list, bool more = false);
   void setPersonaByName(const std::string& name);
   void loadDemoGraph();
   void loadTreeDemoGraph();  // graph_demos.cpp
@@ -360,7 +360,7 @@ class App {
   Document doc_;
   render::SceneCache cache_;
   CommandSession session_;
-  std::array<ViewPanel, 6> views_;           // four of the model, then the layout page and the detail being worked in
+  std::array<ViewPanel, 12> views_;          // four of the model, the layout page, the detail being worked in, and more of the model
   int activeView_ = 3;
   int maximized_ = -1;
   Persona persona_ = Persona::Model;
@@ -427,6 +427,7 @@ class App {
   const CpCache* controlNet(ObjectId id);
   // Picks the control points shown inside a rectangle of the view (Shift adds, Ctrl takes away). False: there were none.
   bool pickPointsIn(const ViewPanel& v, double x0, double y0, double x1, double y1, std::uint32_t pw, std::uint32_t ph);
+  bool pointCulled(const CpCache& n, int i, const ViewPanel& v) const;
   bool pointsCommand(const std::string& line);
   bool pickedPointsCommand(const std::string& lowered);  // Weight, MoveUVN, Delete, SelU ... on picked control points
   void editPicked(const char* undo, const std::function<TopoDS_Shape(const Object&, const std::vector<int>&)>& edit);
@@ -474,6 +475,73 @@ class App {
   std::vector<ObjectId> shapeSelect(const ViewPanel& v, const std::vector<std::array<double, 2>>& q, ShapePick::Kind kind, ShapePick::Mode mode, double reach, std::uint32_t pw, std::uint32_t ph) const;
   void sketchCurve(ViewPanel& v, const std::vector<std::array<double, 2>>& q, bool closed, std::uint32_t pw, std::uint32_t ph);
   bool moreCommand(const std::string& line);
+
+  // extra_commands.cpp: views in panes and windows, guides, tracking, moving construction planes, words for scripts
+  struct Pane {
+    int view = 0;
+    double x0 = 0, y0 = 0, x1 = 1, y1 = 1;           // part of the view area
+    bool floating = false;                           // in a window of its own
+    ImVec2 at{0, 0}, size{0, 0};                     // where that window opens
+  };
+  static bool modelView(int index) { return index < 4 || index > 5; }
+  std::vector<Pane> panes_;
+  void resetPanes(int count = 4);
+  void drawPanes(const ImVec2& pos, const ImVec2& size);
+  Pane* paneOf(int view);
+  int freeView();
+  bool closePane(int view);
+  bool splitPane(int view, bool sideBySide, render::ViewKind kind, bool copy);
+  std::string panesText() const;
+  void panesFrom(const std::string& s);
+  int barHot_ = -1;                                  // border between views under the mouse: 0 upright, 1 level
+  double barAt_ = 0;
+  bool barDrag_ = false, inFloat_ = false;
+  std::string raise_;                                // the floating view to bring to the front
+  static std::string saveCameraText(const render::Camera& c);
+  static std::string freePicturePath(const std::string& name);
+  bool extraCommand(const std::string& line);
+  void extraFrame();
+  void extraWindows();
+  bool scriptWord(const std::string& line, const std::string& rest);
+  struct Waiting {
+    std::string rest;
+    int answered = 0;
+    bool whole = false;                              // MultiPause: until the command ends
+  };
+  std::optional<Waiting> waiting_;
+  bool redrawOff_ = false, noEcho_ = false;
+  int turning_ = -1;                                 // Turntable: the view that turns
+  double turnSpeed_ = 20;                            // degrees a second
+  bool walking_ = false;                             // WalkAbout: arrow keys walk
+  bool showViewProps_ = false, checkNew_ = false, autoCPlane_ = false, cullPoints_ = false, showPrompt_ = true;
+  bool smartTrack_ = false, orthoUp_ = false;
+  std::vector<Vec3> smart_;                          // points tracked from
+  std::optional<Vec3> smartSeen_;
+  double smartSince_ = 0;
+  struct Held {
+    std::vector<std::pair<Vec3, Vec3>> lines;
+    std::string kind;
+    Vec3 point;
+  };
+  Held heldBy_;                                      // the guides that hold the cursor
+  std::vector<std::pair<Vec3, Vec3>> guides() const;
+  bool holdOnLines(const ViewPanel& v, double mx, double my, std::uint32_t pw, std::uint32_t ph);
+  void drawGuides(const ViewPanel& v, const std::function<void(const Vec3&, const Vec3&, unsigned, float)>& line) const;
+  std::set<ObjectId> autoSeen_;
+  std::uint64_t mplaneSeen_ = 0, checkSeen_ = 0;
+  void moveMPlanes();
+  double screenMm_ = 0;                              // Zoom1To1Calibrate: mm of one pixel
+  std::map<std::string, std::string> windowLayouts_;
+  std::string windowLayout() const;
+  void useWindowLayout(const std::string& s);
+  double dragStrength_ = 100;
+  int dragMode_ = 0;                                 // 0 construction plane, 1 world, 2 view
+  int shotWanted_ = 0;                               // 1 to a file, 2 to the clipboard
+  std::string shotPath_;
+ public:
+  bool wantsScreen() const { return shotWanted_ != 0; }
+  void takeScreen(const std::vector<std::uint8_t>& rgba, int w, int h);
+ private:
   void moreWindows();
   void runLines(const std::string& text);             // a macro or a file of commands
   std::vector<std::uint8_t> pictureOf(ViewPanel& v, double scaleBy, int& pw, int& ph);

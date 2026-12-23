@@ -377,6 +377,47 @@ void registerMeshWrapCommands(CommandRegistry& r) {
             }
             c.resultMessage = n ? "Thickness off" : "There is no thickness display";
           }});
+  add(r, {"AlignVertices", {}, "Bring mesh vertices that nearly meet to one place, within one mesh or between several", "Mesh", Persona::Model,
+          {objs("Meshes", isMesh), num("Vertices closer than this come together", "0.1")}, [](CommandContext& c) {
+            const double near = c.number(1);
+            if (!(near > 0)) throw GeometryError("the distance must be more than zero");
+            struct At { std::size_t mesh; int v; };
+            std::vector<ObjectId> ids;
+            std::vector<Mesh> m;
+            std::vector<At> all;
+            std::map<std::array<long long, 3>, std::vector<std::size_t>> cell;
+            auto key = [&](const Vec3& p) { return std::array<long long, 3>{(long long)std::floor(p.x / near), (long long)std::floor(p.y / near), (long long)std::floor(p.z / near)}; };
+            for (auto id : c.objects(0)) {
+              ids.push_back(refObject(id)), m.push_back(*meshOf(c.doc(), refObject(id)));
+              for (int k = 0; k < int(m.back().v.size()); ++k) cell[key(m.back().v[std::size_t(k)])].push_back(all.size()), all.push_back({m.size() - 1, k});
+            }
+            auto at = [&](std::size_t i) -> Vec3& { return m[all[i].mesh].v[std::size_t(all[i].v)]; };
+            // Round each vertex not yet taken, in order: its neighbours within reach go to their middle.
+            std::vector<char> done(all.size(), 0);
+            std::size_t moved = 0;
+            std::vector<std::pair<std::size_t, Vec3>> to;
+            for (std::size_t i = 0; i < all.size(); ++i) {
+              if (done[i]) continue;
+              std::vector<std::size_t> with;
+              const auto k = key(at(i));
+              for (int x = -1; x <= 1; ++x)
+                for (int y = -1; y <= 1; ++y)
+                  for (int z = -1; z <= 1; ++z)
+                    if (auto it = cell.find({k[0] + x, k[1] + y, k[2] + z}); it != cell.end())
+                      for (auto j : it->second)
+                        if (!done[j] && (at(j) - at(i)).length() <= near) with.push_back(j);
+              Vec3 mid;
+              for (auto j : with) mid += at(j) / double(with.size());
+              for (auto j : with) {
+                done[j] = 1;
+                if ((at(j) - mid).length() > 1e-9) to.push_back({j, mid}), ++moved;
+              }
+            }
+            if (!moved) throw GeometryError("no vertices are that close without meeting already");
+            for (auto& [j, p] : to) at(j) = p;
+            for (std::size_t i = 0; i < ids.size(); ++i) m[i].n.clear(), replaceMesh(c, ids[i], m[i]), c.created.push_back(ids[i]);
+            c.resultMessage = std::to_string(moved) + " vertices moved";
+          }});
 }
 
 }  // namespace ak

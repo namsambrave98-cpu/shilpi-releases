@@ -110,7 +110,7 @@ void App::clippingProperties(ObjectId id) {
     bool on = clip::cutsView(doc_, *doc_.get(id), v);
     if (ImGui::Checkbox(name.c_str(), &on)) clip::setCutsView(doc_, id, v, on);
   };
-  for (int k = 0; k < 4; ++k) view(std::string(render::viewName(views_[std::size_t(k)].cam.kind)) + "##view" + std::to_string(k), {0, 0, k});
+  for (auto& [k, x0, y0, x1, y1, fl, at, sz] : panes_) view(std::string(render::viewName(views_[std::size_t(k)].cam.kind)) + "##view" + std::to_string(k), {0, 0, k});
   const auto pages = doc_.state().layouts;
   for (auto& l : pages) {
     auto details = layouts::detailsOn(doc_, l.id);

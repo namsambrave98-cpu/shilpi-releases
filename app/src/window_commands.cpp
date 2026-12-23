@@ -463,8 +463,11 @@ bool App::moreCommand(const std::string& line) {
     return true;
   }
   if (h == "nextorthoviewport" || h == "nextperspectiveviewport") {
-    for (int k = 1; k <= 4; ++k) {
-      const int i = (activeView_ + k) % 4;
+    std::vector<int> order;
+    for (int turn = 0; turn < 2; ++turn)
+      for (auto& p : panes_)
+        if ((turn == 0) == (p.view > activeView_)) order.push_back(p.view);
+    for (const int i : order) {
       if (views_[i].cam.perspective() != (h == "nextperspectiveviewport")) continue;
       activeView_ = i;
       if (maximized_ >= 0) maximized_ = i;

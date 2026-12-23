@@ -1200,6 +1200,15 @@ std::vector<std::uint8_t> readTexture(Gpu& g, WGPUTexture tex, int x0, int y0, i
 }
 }  // namespace
 
+std::vector<std::uint8_t> readPicture(Gpu& gpu, WGPUTexture tex, int w, int h, bool bgra) {
+  auto px = readTexture(gpu, tex, 0, 0, w, h, 4);
+  for (std::size_t i = 0; i + 3 < px.size(); i += 4) {
+    if (bgra) std::swap(px[i], px[i + 2]);
+    px[i + 3] = 255;
+  }
+  return px;
+}
+
 void ViewportRenderer::warmUp(int msaa) {
   if (!pipes_) createPipelines();
   pipes_->warm(msaa);

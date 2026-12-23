@@ -409,7 +409,7 @@ void App::pointsUpdate(ViewPanel& v, int index, ImVec2 p0, float scale, std::uin
       if (!net) continue;
       for (int i = 0; i < int(net->points.size()); ++i) {
         double sx, sy;
-        if (hiddenPoints_.count({id, i}) || !v.cam.project(net->points[i], pw, ph, sx, sy)) continue;
+        if (hiddenPoints_.count({id, i}) || pointCulled(*net, i, v) || !v.cam.project(net->points[i], pw, ph, sx, sy)) continue;
         double d = std::hypot(p0.x + sx / scale - m.x, p0.y + sy / scale - m.y);
         if (d < bd) bd = d, best = {id, i}, bestP = net->points[i];
       }
@@ -466,7 +466,7 @@ bool App::pickPointsIn(const ViewPanel& v, double x0, double y0, double x1, doub
     if (!net || !o || !doc_.isSelectable(*o)) continue;
     for (int i = 0; i < int(net->points.size()); ++i) {
       double x, y;
-      if (hiddenPoints_.count({id, i}) || !v.cam.project(net->points[std::size_t(i)], pw, ph, x, y)) continue;
+      if (hiddenPoints_.count({id, i}) || pointCulled(*net, i, v) || !v.cam.project(net->points[std::size_t(i)], pw, ph, x, y)) continue;
       if (x >= std::min(x0, x1) && x <= std::max(x0, x1) && y >= std::min(y0, y1) && y <= std::max(y0, y1)) in.insert({id, i});
     }
   }
@@ -503,6 +503,15 @@ void App::moveControlPointsBy(const Vec3& delta, bool say) {
   } catch (const std::exception& e) {
     print(std::string("Could not move the control points: ") + e.what());
   }
+}
+
+// CullControlPolygon: points of a surface's net where it faces away from the viewer.
+bool App::pointCulled(const CpCache& n, int i, const ViewPanel& v) const {
+  if (!cullPoints_ || !n.uCount || n.edit) return false;
+  const int nu = n.uCount, nv = n.vCount, a = i / nv, b = i % nv;
+  auto p = [&](int u, int w) { return n.points[std::size_t(std::clamp(u, 0, nu - 1) * nv + std::clamp(w, 0, nv - 1))]; };
+  const Vec3 z = (p(a + 1, b) - p(a - 1, b)).cross(p(a, b + 1) - p(a, b - 1));
+  return z.dot(v.cam.perspective() ? p(a, b) - v.cam.eye() : v.cam.forward()) > 1e-9 * z.length();
 }
 
 void App::pointsDraw(const ViewPanel& v, int index, ImDrawList* dl, ImVec2 p0, float scale, std::uint32_t pw,
@@ -544,7 +553,7 @@ void App::pointsDraw(const ViewPanel& v, int index, ImDrawList* dl, ImVec2 p0, f
     }
     for (int i = 0; i < int(pts.size()); ++i) {
       ImVec2 q;
-      if (hiddenPoints_.count({id, i}) || !proj(pts[i], q)) continue;
+      if (hiddenPoints_.count({id, i}) || pointCulled(*net, i, v) || !proj(pts[i], q)) continue;
       bool sel = cpSel_.count({id, i}) != 0;
       float r = (sel ? 4.0f : 3.0f) * uiPx();
       dl->AddRectFilled({q.x - r, q.y - r}, {q.x + r, q.y + r}, sel ? IM_COL32(255, 220, 40, 255) : IM_COL32(250, 250, 250, 255));

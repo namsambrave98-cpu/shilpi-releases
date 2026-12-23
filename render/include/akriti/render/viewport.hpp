@@ -134,6 +134,9 @@ class SceneCache {
   double lastSyncMs_ = 0;
 };
 
+// A texture of 8 bits a channel (made with CopySrc) as opaque RGBA rows, the top one first.
+std::vector<std::uint8_t> readPicture(Gpu& gpu, WGPUTexture tex, int w, int h, bool bgra);
+
 class ViewportRenderer {
  public:
   ViewportRenderer(Gpu& gpu, SceneCache& cache);

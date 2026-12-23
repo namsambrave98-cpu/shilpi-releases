@@ -786,11 +786,11 @@ void App::drawAxisIcon(const ViewPanel& v, ImDrawList* dl, ImVec2 corner) const 
 // a right click opens the view's menu.
 void App::viewportTitle(ViewPanel& v, int index, ImVec2 p0) {
   const float u = uiPx();
-  std::string title = index < 4 ? render::viewName(v.cam.kind) : layoutsUi_->title(index);
+  std::string title = modelView(index) ? render::viewName(v.cam.kind) : layoutsUi_->title(index);
   v.titleSize = {0, 0};
   if (title.empty()) return;  // a layout page has its tab only
-  if (index < 4 && v.cam.kind == render::ViewKind::Perspective && v.cam.parallel) title = "Parallel";
-  if (v.locked && index < 4) title += " (locked)";
+  if (modelView(index) && v.cam.kind == render::ViewKind::Perspective && v.cam.parallel) title = "Parallel";
+  if (v.locked && modelView(index)) title += " (locked)";
   const bool dark = v.opt.background[0] < 0.5f, active = activeView_ == index;
   ImVec2 ts = ImGui::CalcTextSize(title.c_str());
   ImVec2 box{ts.x + 26 * u, ts.y + 6 * u};
@@ -808,7 +808,7 @@ void App::viewportTitle(ViewPanel& v, int index, ImVec2 p0) {
   dl->AddTriangleFilled(a, {a.x + 8 * u, a.y}, {a.x + 4 * u, a.y + 5 * u}, tc);
   if (hot && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) activeView_ = index;
   const bool arrow = ImGui::GetIO().MousePos.x > a.x - 3 * u;
-  if (index < 4 && hot && !arrow && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) maximized_ = maximized_ < 0 ? index : -1;
+  if (modelView(index) && hot && !arrow && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) maximized_ = maximized_ < 0 ? index : -1;
   if (hot && (ImGui::IsMouseReleased(ImGuiMouseButton_Right) || (arrow && ImGui::IsMouseReleased(ImGuiMouseButton_Left)))) {
     activeView_ = index;
     ImGui::OpenPopup("viewmenu");
@@ -816,7 +816,7 @@ void App::viewportTitle(ViewPanel& v, int index, ImVec2 p0) {
   ImGui::SetNextWindowPos({p.x, p.y + box.y + 2 * u}, ImGuiCond_Appearing);
   if (!ImGui::BeginPopup("viewmenu")) return;
   auto& o = v.opt;
-  if (index < 4) {
+  if (modelView(index)) {
     menuCommand(maximized_ < 0 ? "Maximize" : "Restore", "MaxViewport");
     ImGui::Separator();
   }
@@ -861,8 +861,21 @@ void App::viewportTitle(ViewPanel& v, int index, ImVec2 p0) {
   menuCommand("Lock view", "LockViewport", v.locked);
   menuCommand("Capture to file", "ViewCaptureToFile");
   ImGui::Separator();
-  menuCommand("4 viewports", "4View");
-  if (ImGui::MenuItem("Viewport properties")) doc_.clearSelection(), rightBar_ = true, showSideTab_ = 2;
+  if (modelView(index)) {
+    if (ImGui::BeginMenu("Viewport layout")) {
+      menuCommand("4 viewports", "4View");
+      menuCommand("3 viewports", "3View");
+      ImGui::Separator();
+      menuCommand("Split top and bottom", "SplitViewportHorizontal");
+      menuCommand("Split side by side", "SplitViewportVertical");
+      menuCommand("New viewport", "NewViewport");
+      menuCommand("New viewport window", "NewFloatingViewport");
+      menuCommand(paneOf(index) && paneOf(index)->floating ? "Back among the others" : "Into its own window", "ToggleFloatingViewport");
+      menuCommand("Close viewport", "CloseViewport");
+      ImGui::EndMenu();
+    }
+    menuCommand("Viewport properties", "ViewportProperties");
+  }
   ImGui::EndPopup();
 }
 
@@ -1148,6 +1161,8 @@ void App::statusBar(const ImVec2& pos, const ImVec2& size) {
   }
   ImGui::SameLine();
   if (pane("Planar", snaps_.planar, "Keep points level with the last one")) snaps_.planar = !snaps_.planar;
+  ImGui::SameLine();
+  if (pane("SmartTrack", smartTrack_, "Rest on a snap for a moment: lines through that point then hold the cursor")) runShortcut("SmartTrack");
   ImGui::SameLine();
   if (pane("Osnap", snaps_.osnap && snapBar_, "Object snaps. Right click: which ones")) {
     if (!snapBar_) snapBar_ = snaps_.osnap = true;

@@ -62,6 +62,7 @@ void App::trackCursor(ViewPanel& v, double mx, double my, std::uint32_t pw, std:
   if (s.osnap) os = snap(doc_, cache_, v.cam, mx, my, pw, ph, s);
   if (s.osnap && !os.snapped && layoutsUi_->snapThrough(v, mx, my, pw, ph, os.kind, os.point)) os.snapped = true;
   std::optional<Vec3> held;
+  heldBy_ = {};
   if (os.snapped) held = os.point;
   // A point that belongs on an object (a hole's centre): the cursor rides on its surface
   // unless an object snap already found a point.
@@ -73,6 +74,7 @@ void App::trackCursor(ViewPanel& v, double mx, double my, std::uint32_t pw, std:
         os.kind = "On";
       }
   }
+  if (!held && wanted && s.osnap && !(session_.currentInput() && !session_.currentInput()->onShape.IsNull()) && holdOnLines(v, mx, my, pw, ph)) held = heldBy_.point, os.kind = heldBy_.kind;
   cursor::Aids a = aids_;
   a.ortho = wanted && (snaps_.ortho != ImGui::GetIO().KeyShift);  // Shift: the other way while held
   a.orthoAngle = snaps_.orthoAngle;
@@ -86,7 +88,25 @@ void App::trackCursor(ViewPanel& v, double mx, double my, std::uint32_t pw, std:
   if (ruled && in->alongLine) a.elevator = in->alongLine->first, a.elevatorAxis = in->alongLine->second;
   if (ruled && !in->onShape.IsNull() && !held)
     if (auto on = nearestOnShape(v, in->onShape, mx, my, pw, ph)) held = *on, os.kind = "On";
-  hoverTrack_ = cursor::track(ray.origin, ray.dir, v.cam.cplane(), trackBase(), held, a);
+  Plane cp = v.cam.cplane();
+  if (objDrag_.armed && dragMode_) {
+    const Vec3 at = cp.origin;
+    if (dragMode_ == 1) cp = Plane::worldXY();
+    else cp.xAxis = v.cam.right(), cp.yAxis = v.cam.up(), cp.origin = at;
+  }
+  hoverTrack_ = cursor::track(ray.origin, ray.dir, cp, trackBase(), held, a);
+  // Ortho may hold square to the construction plane too, where that is nearer to the mouse.
+  if (orthoUp_ && a.ortho && !held && !a.elevator && a.lock == cursor::Aids::Lock::None)
+    if (const auto base = trackBase()) {
+      const Vec3 n = cp.normal(), w = *base - ray.origin;
+      const double b = n.dot(ray.dir), den = 1 - b * b;
+      double ax, ay, bx, by;
+      if (den > 1e-6) {
+        const Vec3 up = *base + n * ((b * ray.dir.dot(w) - n.dot(w)) / den);
+        if (v.cam.project(up, pw, ph, ax, ay) && (!v.cam.project(hoverTrack_.point, pw, ph, bx, by) || std::hypot(ax - mx, ay - my) < std::hypot(bx - mx, by - my)))
+          hoverTrack_.point = up, hoverTrack_.kind = "Ortho", hoverTrack_.guides = {{*base, up + n}};
+      }
+    }
   if (ruled) hoverTrack_.point = session_.heldPoint(hoverTrack_.point);
   hoverSnap_.point = hoverTrack_.point;
   hoverSnap_.snapped = os.snapped;
@@ -180,7 +200,6 @@ std::string App::aidsText() const {
 
 void App::drawCursor(const ViewPanel& v, int index, ImDrawList* dl, ImVec2 p0, ImVec2 size, float scale,
                      std::uint32_t pw, std::uint32_t ph, bool hovered) {
-  if (!hoverValid_) return;
   const bool dark = v.opt.background[0] < 0.5f;
   const bool wanted = pointWanted();
   auto proj = [&](const Vec3& p, ImVec2& out) {
@@ -203,6 +222,10 @@ void App::drawCursor(const ViewPanel& v, int index, ImDrawList* dl, ImVec2 p0, I
   };
   const float u = uiPx();
   dl->PushClipRect(p0, {p0.x + size.x, p0.y + size.y}, true);
+  drawGuides(v, [&](const Vec3& a, const Vec3& d, unsigned c, float w) { endless(a, d, c, w * u); });
+  if (!hoverValid_) return dl->PopClipRect();
+  for (auto& p : smart_)
+    if (ImVec2 t; wanted && proj(p, t)) dl->AddLine({t.x - 4 * u, t.y}, {t.x + 5 * u, t.y}, IM_COL32(230, 120, 30, 255), 1.5f * u), dl->AddLine({t.x, t.y - 4 * u}, {t.x, t.y + 5 * u}, IM_COL32(230, 120, 30, 255), 1.5f * u);
   const Vec3 at = hoverSnap_.point;
   if (wanted) {
     // What holds the point: the ortho or locked line, the elevator, or a circle.
@@ -348,7 +371,7 @@ void App::updateObjectDrag() {
     objDrag_.lift = false;
   }
   if (altTapped_) objDrag_.copy = !objDrag_.copy;
-  objDrag_.delta = hoverSnap_.point - objDrag_.base;
+  objDrag_.delta = (hoverSnap_.point - objDrag_.base) * (hoverSnap_.snapped ? 1 : dragStrength_ / 100);
 }
 
 void App::finishObjectDrag() {
@@ -406,7 +429,7 @@ void App::pickSubObject(const render::PickHit& hit) {
   auto o = doc_.get(hit.id);
   if (!o || !selectable(*o) || (hit.edge <= 0 && hit.face <= 0)) return;
   const bool vertex = hit.vertex > 0, edge = !vertex && hit.edge > 0;
-  if (o->kind() == GeomKind::Curve || (selFilter_.on && !vertex && !(edge ? selFilter_.edges : selFilter_.faces))) return;
+  if (o->kind() == GeomKind::Curve || (selFilter_.on && !vertex && !(edge ? selFilter_.edges : selFilter_.faces)) || (selFilter_.on && vertex && !selFilter_.vertices)) return;
   ObjectId ref = vertex ? vertexRef(hit.id, hit.vertex) : edge ? edgeRef(hit.id, hit.edge) : faceRef(hit.id, hit.face);
   doc_.clearSelection();
   auto it = std::find(subSel_.begin(), subSel_.end(), ref);

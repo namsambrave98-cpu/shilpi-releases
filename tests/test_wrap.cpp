@@ -6,6 +6,8 @@
 #include <akriti/mesh.hpp>
 #include <akriti/positions.hpp>
 
+#include <algorithm>
+
 using namespace ak;
 
 namespace {
@@ -108,4 +110,32 @@ TEST_CASE("Snapshots bring back places, visibility, layers and colours") {
   b.run("Snapshots Delete First");
   b.run("Snapshots List");
   CHECK(b.said.find("First") == std::string::npos);
+}
+
+TEST_CASE("Guides, Select, the earth anchor and AlignVertices") {
+  Bench b;
+  b.run("AddGuide 0,0,0 10,0,0");
+  b.run("AddGuide 0,50,0 0,60,0");
+  auto lines = [&] {
+    const auto it = b.doc.state().notes.find("guides");
+    return it == b.doc.state().notes.end() ? 0 : int(std::count(it->second.begin(), it->second.end(), '\n'));
+  };
+  CHECK(lines() == 2);
+  b.run("RemoveGuide 40,1,0");
+  CHECK(lines() == 1);
+  CHECK(b.doc.state().notes.at("guides").rfind("0 50 0", 0) == 0);
+  b.run("RemoveGuide Which=All");
+  CHECK(lines() == 0);
+  const auto a = b.run("Box 0,0,0 10,20 30");
+  b.run("Sphere 50,0,0 10");
+  b.run("Select " + id(a) + " enter");
+  CHECK(b.doc.selection().size() == 1);
+  CHECK(b.doc.selection().count(a) == 1);
+  b.run("EarthAnchorPoint 0,0,0 15.5 73.8 10 0");
+  CHECK(b.said.find("15.5") != std::string::npos);
+  b.doc.clearSelection();
+  const auto m = b.run("MeshBox 0,0,0 10,10 10"), n = b.run("MeshBox 10.05,0,0 20,10 10");
+  b.run("AlignVertices " + id(m) + " " + id(n) + " enter 0.1");
+  CHECK(b.box(m).max.x == doctest::Approx(10.025));
+  CHECK(b.box(n).min.x == doctest::Approx(10.025));
 }
