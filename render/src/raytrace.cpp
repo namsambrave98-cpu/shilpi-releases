@@ -280,6 +280,8 @@ Mat matOf(const Document& doc, const RenderMaterial& r, std::map<std::string, Im
   m.base = lin(r.base), m.metal = r.metallic, m.rough = r.roughness, m.f0 = 0.16f * r.reflectivity * r.reflectivity, m.opacity = r.opacity, m.ior = std::clamp(r.ior, 1.0f, 3.f);
   m.coat = r.clearcoat, m.coatRough = r.clearcoatRoughness, m.sheen = r.sheen, m.glow = lin(r.emission) * r.emissionStrength, m.unlit = r.unlit;
   m.glass = r.opacity < 0.99f;
+  // Clear glass has no milky body of its own; only what is meant to be half see-through keeps some.
+  if (m.glass) m.opacity = smooth(0.35f, 1.f, r.opacity);
   for (int s = 0; s < kTexSlots; ++s) {
     const auto& t = r.tex[std::size_t(s)];
     if (!t.active()) continue;
@@ -1177,7 +1179,7 @@ struct RayPicture::Impl {
 
   struct Sum {
     V light, albedo, normal;
-    float alpha = 0, depth = 0, n = 0;
+    float alpha = 0, depth = 0, n = 0, square = 0;   // square: of the brightness, for how noisy it is
   };
   std::vector<Sum> px;
   std::atomic<int> next{0}, finished{0};
@@ -1221,6 +1223,7 @@ struct RayPicture::Impl {
         const auto p = t.follow(r, d);
         Sum& s = px[std::size_t(y) * std::size_t(w) + std::size_t(x)];
         s.light += p.light, s.albedo += p.albedo, s.normal += p.normal, s.alpha += p.alpha, s.depth += p.depth, s.n += 1;
+        s.square += sq(lum(p.light));
       }
   }
 
@@ -1301,11 +1304,17 @@ std::vector<std::uint8_t> RayPicture::picture(bool clean, double exposure) const
   }
   if (clean) {
     // The light without the surfaces' own colours, so that textures stay sharp, is evened out in
-    // steps of 1, 2, 4 ... pixels wherever neighbours lie on the same surface and are not far apart.
-    for (std::size_t k = 0; k < n; ++k) c[k] = {c[k].x / (albedo[k].x + 0.02f), c[k].y / (albedo[k].y + 0.02f), c[k].z / (albedo[k].z + 0.02f)};
+    // steps of 1, 2, 4 ... pixels wherever neighbours lie on the same surface and differ by no more
+    // than the noise there: how much each pixel's rays disagree says how noisy it is.
+    std::vector<float> var(n), vt(n);
+    for (std::size_t k = 0; k < n; ++k) {
+      const auto& p = i.px[k];
+      const float m = lum(c[k]), a = lum(albedo[k]) + 0.02f, few = std::max(p.n, 1.f);
+      var[k] = p.n < 2 ? sq(m / a) : std::max(p.square / few - m * m, 0.f) / (few - 1) / (a * a);
+      c[k] = {c[k].x / (albedo[k].x + 0.02f), c[k].y / (albedo[k].y + 0.02f), c[k].z / (albedo[k].z + 0.02f)};
+      if (const float l = normal[k].len(); l > 1e-6f) normal[k] = normal[k] / l;
+    }
     std::vector<V> t(n);
-    const float passes = std::max(1.f, float(i.finished / std::max(i.tiles, 1)));
-    float sigma = 3.2f / std::sqrt(passes);
     const float far = std::max(i.scene->size, 1.f);
     auto rows = [&](const std::function<void(int)>& f) {
       std::atomic<int> y{0};
@@ -1317,29 +1326,46 @@ std::vector<std::uint8_t> RayPicture::picture(bool clean, double exposure) const
         });
       for (auto& q : crew) q.join();
     };
+    // Few rays judge their own noise badly: neighbours are asked too.
+    rows([&](int y) {
+      for (int x = 0; x < w; ++x) {
+        float sum = 0, all = 0;
+        for (int dy = -1; dy <= 1; ++dy)
+          for (int dx = -1; dx <= 1; ++dx) {
+            const int xx = x + dx, yy = y + dy;
+            if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue;
+            const float g = float((2 - std::abs(dx)) * (2 - std::abs(dy)));
+            sum += var[std::size_t(yy) * std::size_t(w) + std::size_t(xx)] * g, all += g;
+          }
+        vt[std::size_t(y) * std::size_t(w) + std::size_t(x)] = sum / all;
+      }
+    });
+    var.swap(vt);
     static constexpr float kernel[5] = {1.f / 16, 1.f / 4, 3.f / 8, 1.f / 4, 1.f / 16};
     for (int level = 0; level < 5; ++level) {
       const int step = 1 << level;
       rows([&](int y) {
         for (int x = 0; x < w; ++x) {
           const std::size_t k = std::size_t(y) * std::size_t(w) + std::size_t(x);
-          const float lk = lum(c[k]);
+          const float lk = lum(c[k]), noise = 1 / (3.5f * std::sqrt(var[k]) + 0.004f * (0.1f + lk));
           V sum;
-          float all = 0;
+          float all = 0, v2 = 0;
           for (int dy = -2; dy <= 2; ++dy)
             for (int dx = -2; dx <= 2; ++dx) {
               const int xx = x + dx * step, yy = y + dy * step;
               if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue;
               const std::size_t q = std::size_t(yy) * std::size_t(w) + std::size_t(xx);
-              const float dl = std::abs(lum(c[q]) - lk) / (sigma * (0.15f + std::sqrt(std::max(lk, 0.f)))), dn = std::max(0.f, 1 - normal[q].dot(normal[k])), dz = std::abs(depth[q] - depth[k]) / far, da = std::abs(alpha[q] - alpha[k]);
-              const float g = kernel[dx + 2] * kernel[dy + 2] * std::exp(-dl - dn * 60 - dz * 90 / float(step) - da * 8 - (albedo[q] - albedo[k]).len() * 6);
-              sum += c[q] * g, all += g;
+              float g = kernel[dx + 2] * kernel[dy + 2];
+              if (q != k) {
+                const float dl = std::abs(lum(c[q]) - lk) * noise, dn = std::max(0.f, 1 - normal[q].dot(normal[k])), dz = std::abs(depth[q] - depth[k]) / far, da = std::abs(alpha[q] - alpha[k]);
+                g *= std::exp(-dl - dn * 60 - dz * 90 / float(step) - da * 8 - (albedo[q] - albedo[k]).len() * 6);
+              }
+              sum += c[q] * g, all += g, v2 += var[q] * g * g;
             }
-          t[k] = all > 0 ? sum / all : c[k];
+          t[k] = sum / all, vt[k] = v2 / (all * all);
         }
       });
-      c.swap(t);
-      sigma *= 0.6f;
+      c.swap(t), var.swap(vt);
     }
     for (std::size_t k = 0; k < n; ++k) c[k] = c[k] * (albedo[k] + V(0.02f));
   }
