@@ -8,6 +8,7 @@
 // Then it writes the document to .3dm, checks every brep in it with openNURBS's own validity
 // test, reads it back and measures again.
 //   audit3dm [-v] file1.3dm [file2.3dm ...]
+#include <akriti/clipping.hpp>
 #include <akriti/document.hpp>
 #include <akriti/io.hpp>
 
@@ -67,7 +68,7 @@ std::vector<RefObject> refs(const ONX_Model& m) {
   for (const ON_ModelComponent* c = it.FirstComponent(); c; c = it.NextComponent()) {
     auto* g = ON_ModelGeometryComponent::Cast(c);
     const ON_Geometry* geo = g ? g->Geometry(nullptr) : nullptr;
-    if (!geo) continue;
+    if (!geo || ON_ClippingPlaneSurface::Cast(geo) || ON_DetailView::Cast(geo)) continue;  // not modelled geometry
     RefObject r;
     if (ON_Point::Cast(geo)) r.kind = "point";
     else if ((r.curve = ON_Curve::Cast(geo))) r.kind = "curve";
@@ -233,6 +234,7 @@ bool verbose = false;
 Totals compare(const std::vector<RefObject>& rs, const ak::Document& d, double scale, const char* pass) {
   Totals t;
   auto ids = d.objectIds();
+  std::erase_if(ids, [&](ak::ObjectId id) { return d.get(id)->detail || d.get(id)->userText.count(ak::clip::kKey); });
   if (ids.size() != rs.size()) t.missing = int(rs.size()) - int(ids.size());
   for (std::size_t i = 0; i < rs.size() && i < ids.size(); ++i) {
     const RefObject& r = rs[i];
