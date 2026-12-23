@@ -405,6 +405,7 @@ class App {
   std::map<std::string, std::string> keyOverrides_;
   std::optional<AppCommand> asking_;       // a window command waiting for one of its options
   bool cmdActive_ = false;                 // the command line has the keys
+  bool shortcutTaken_ = false;             // a shortcut used this frame's keys; the box must not too
   bool cursorToEnd_ = false;               // put the text cursor after what is typed
   bool spaceEnter_ = false;                // Space pressed as Enter
   bool showHelp_ = false, showHistory_ = false;

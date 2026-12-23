@@ -55,8 +55,16 @@ double curveLength(const TopoDS_Shape& s) { return geom::length(s); }
 bool close(double got, double want) { return std::abs(got - want) <= std::max(1e-3, 1e-3 * std::abs(want)); }
 }  // namespace
 
+void report(const char* command, const std::string& what, const std::string& wrong) {
+  if (!gOnly.empty() && ("," + gOnly + ",").find("," + std::string(command) + ",") == std::string::npos) return;
+  ++gRun;
+  if (wrong.empty()) printf("ok   %-22s %s\n", command, what.c_str());
+  else ++gFail, printf("FAIL %-22s %s\n     line : %s\n", command, wrong.c_str(), what.c_str());
+  fflush(stdout);
+}
+
 void C(const char* command, const std::string& setup, const std::string& line, const std::string& expect) {
-  if (!gOnly.empty() && gOnly != command) return;
+  if (!gOnly.empty() && ("," + gOnly + ",").find("," + std::string(command) + ",") == std::string::npos) return;
   ++gRun;
   Document d;
   std::string printed, bad;
@@ -80,6 +88,10 @@ void C(const char* command, const std::string& setup, const std::string& line, c
   if (bad.empty()) {
     d.clearSelection();
     try {
+      if (getenv("AUDIT_SHOW")) {
+        for (auto id : before) printf("     before #%llu %s\n", (unsigned long long)id, geom::describe(d.get(id)->shape).c_str());
+        printf("     -> %s\n", fill(parts(line, before, d), before).c_str());
+      }
       CommandSession::runLine(d, fill(parts(line, before, d), before), Plane::worldXY(), say);
       if (wantErr) bad = "should have refused";
     } catch (const std::exception& e) {
@@ -100,6 +112,7 @@ void C(const char* command, const std::string& setup, const std::string& line, c
     int faces = 0, edges = 0;
     for (auto id : changed) {
       auto o = d.get(id);
+      if (getenv("AUDIT_SHOW")) printf("     #%llu a=%g v=%g %s\n", (unsigned long long)id, geom::area(o->shape), geom::volume(o->shape), geom::describe(o->shape).c_str());
       const TopoDS_Shape& s = o->shape;
       if (s.IsNull()) continue;
       box.add(geom::boundingBox(s, true));
@@ -163,7 +176,7 @@ void C(const char* command, const std::string& setup, const std::string& line, c
       }
     }
     // Undo must bring back what was there.
-    if (bad.empty() && !changed.empty() && d.canUndo()) {
+    if (bad.empty() && !changed.empty() && d.canUndo() && std::string(command).find("Undo") == std::string::npos && std::string(command) != "Redo") {
       d.undo();
       std::set<ObjectId> back;
       for (auto id : d.objectIds()) back.insert(id);
@@ -181,14 +194,24 @@ void C(const char* command, const std::string& setup, const std::string& line, c
 
 void transformCases();
 void solidCases();
+void surfaceCases();
 void curveCases();
 void draftingCases();
+void selectCases();
+void analyzeCases();
+void meshCases();
+void fileCases();
 int main(int argc, char** argv) {
   if (argc > 1) gOnly = argv[1];
   transformCases();
   solidCases();
+  surfaceCases();
   curveCases();
   draftingCases();
+  selectCases();
+  analyzeCases();
+  meshCases();
+  fileCases();
   printf("%d cases, %d failed\n", gRun, gFail);
   return gFail ? 1 : 0;
 }

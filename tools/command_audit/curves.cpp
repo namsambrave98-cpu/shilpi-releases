@@ -5,6 +5,7 @@ void curveCases() {
   const std::string X = "Line 0,0 10,0; Line 5,-5 5,5";
   C("Line", "", "Line 1,2 11,2", "n=1 kind=curve l=10 box=1,2,0,11,2,0");
   C("Lines", "", "Lines 0,0 10,0 10,10 enter", "n=2 l=20");
+  C("Polyline", "", "Polyline 0,0 10,0 10,10 Close", "n=1 l=34.142");  // typed among the points
   C("Polyline", "", "Polyline 0,0 10,0 10,10 enter", "n=1 l=20");
   C("Polyline", "", "Polyline Close=Yes 0,0 10,0 10,10", "n=1");
   C("Rectangle", "", "Rectangle 0,0 10,5", "n=1 l=30 box=0,0,0,10,5,0");
@@ -13,6 +14,7 @@ void curveCases() {
   C("Ellipse", "", "Ellipse 0,0 10 5", "n=1 l=48.442 box=-10,-5,0,10,5,0");
   C("Polygon", "", "Polygon 0,0 10 6", "n=1 l=60");
   C("Curve", "", "Curve 0,0 5,10 10,0 enter 2", "n=1 box=0,0,0,10,5,0");
+  C("InterpCrv", "", "InterpCrv 0,0 10,0 10,10 0,10 Close", "n=1");
   C("InterpCrv", "", "InterpCrv 0,0 5,5 10,0 enter", "n=1 kind=curve");
   C("Point", "", "Point 1,2,3", "n=1 kind=point box=1,2,3,1,2,3");
   C("Points", "", "Points 0,0 1,1 2,2 enter", "n=3");
@@ -29,6 +31,11 @@ void curveCases() {
   C("Offset", L, "Offset $1 -2", "n=1 l=10 box=0,-2,0,10,-2,0");
   C("Offset", "Circle 0,0 5", "Offset $1 1", "n=1 l=37.699");
   C("Offset", "Circle 0,0 5", "Offset $1 -1", "n=1 l=25.133");
+  C("Offset", "Rectangle 0,0 10,10", "Offset $1 -1", "n=1 l=32");                        // corners stay sharp
+  C("Offset", "Rectangle 0,0 10,10", "Offset $1 Corner=Round -1", "n=1 l=32");           // inward corners are sharp either way
+  C("Offset", "Rectangle 0,0 10,10", "Offset $1 1", "n=1 l=48");
+  C("Offset", "Rectangle 0,0 10,10", "Offset $1 Corner=Round 1", "n=1 l=46.283");
+  C("Offset", "Polyline 0,0 10,0 10,10 enter", "Offset $1 -1", "n=1 l=22");
   C("Offset", "Rectangle 0,0 10,10", "Offset $1 -1", "n=1 l=32 box=1,1,0,9,9,0");
   C("Offset", "Polyline 0,0 10,0 10,10 enter", "Offset $1 2", "n=1");
   C("Offset", "Polyline 0,0 10,0 10,10 enter", "Offset $1 -2", "n=1 box=0,-2,0,12,10,0");
@@ -39,6 +46,7 @@ void curveCases() {
   C("Divide", L, "Divide $1 enter Length 4", "n=3");
   C("Extend", L, "Extend 10,0 5", "n=0 l=15 box=0,0,0,15,0,0");
   C("Extend", L, "Extend 0,0 5", "l=15 box=-5,0,0,10,0,0");
+  C("Fillet", "Line 0,0 10,0; Line 0,0 0,10", "Fillet 2 $1@5,0 $2@0,5", "n=1 l=19.142");  // a typed number is the radius
   C("Fillet", "Line 0,0 10,0; Line 0,0 0,10", "Fillet Radius=2 $1 $2", "");
   C("Fillet", "Line 0,0 10,0; Line 0,0 0,10", "Fillet Radius=2 Join=Yes $1 $2", "l=19.142");
   C("Chamfer", "Line 0,0 10,0; Line 0,0 0,10", "Chamfer Distances=2 $1 $2", "");

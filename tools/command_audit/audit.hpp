@@ -21,3 +21,5 @@
 #include <string>
 
 void C(const char* command, const std::string& setup, const std::string& line, const std::string& expect);
+// For checks that are not one command line: counted and printed like the others.
+void report(const char* command, const std::string& what, const std::string& wrong);

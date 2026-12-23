@@ -727,6 +727,13 @@ CommandSession::Status CommandSession::feedToken(const std::string& tok) {
   if (!in) return status_;
   switch (in->kind) {
     case InputKind::Point: {
+      // "Close" among the points closes the curve and ends the command, as in Rhino.
+      if (in->repeat && (lt == "close" || lt == "c") && repeatPoints_.size() >= 3 && index_ + 1 < def_->inputs.size())
+        if (const InputSpec& next = def_->inputs[index_ + 1];
+            next.kind == InputKind::Choice && lower(next.prompt).rfind("close", 0) == 0) {
+          enter();
+          return feedToken("Yes");
+        }
       // One number is an answer where the prompt takes one. (Elsewhere the app holds the cursor at that distance.)
       if (double d; parseDouble(tok, d)) {
         if (in->orNumber) {
@@ -776,6 +783,11 @@ CommandSession::Status CommandSession::feedToken(const std::string& tok) {
     }
     case InputKind::Objects: {
       bool objectToken = tok[0] == '#' || lt == "all" || lt == "last" || lt == "selected" || lt == "sel";
+      if (double v; !in->numberOption.empty() && repeatObjects_.empty() && tok[0] != '#' && parseDouble(tok, v)) {
+        if (v <= 0) say(in->numberOption + " must be more than zero");
+        else setOption(in->numberOption, tok), say(in->numberOption + " is " + tok + (in->repeat ? ". Now pick the edges, then Enter." : ". Now pick the curves."));
+        return status_;
+      }
       if (!objectToken && (int)repeatObjects_.size() >= std::max(1, in->minCount)) {
         // The object list is finished; this token belongs to the next input.
         enter();

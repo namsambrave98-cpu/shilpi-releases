@@ -1186,7 +1186,9 @@ void App::commandArea(const ImVec2& pos, const ImVec2& size) {
   bool enter = ImGui::InputText("##cmd", &input_,
                                 ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_CallbackHistory |
                                     ImGuiInputTextFlags_CallbackCompletion | ImGuiInputTextFlags_CallbackCharFilter |
-                                    ImGuiInputTextFlags_CallbackAlways | ImGuiInputTextFlags_EscapeClearsAll,  // not back to what it held first
+                                    ImGuiInputTextFlags_CallbackAlways | ImGuiInputTextFlags_EscapeClearsAll |  // not back to what it held first
+                                    // Ctrl+Z is the model's undo: the box's own would put old commands back on the line.
+                                    ImGuiInputTextFlags_NoUndoRedo | (shortcutTaken_ ? ImGuiInputTextFlags_ReadOnly : 0),
                                 cb, this);
   io.ConfigInputTextEnterKeepActive = keep;
   bool inputActive = ImGui::IsItemActive();

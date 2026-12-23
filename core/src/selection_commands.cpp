@@ -179,7 +179,7 @@ std::string fingerprint(const Object& o) {
 
 void registerSelectionCommands(CommandRegistry& r) {
   addSel(r, "SelCrv", "Select all curves", [](const Document&, const Object& o) { return plainCurve(o); });
-  addSel(r, "SelPt", "Select all point objects", [](const Document&, const Object& o) { return o.kind() == GeomKind::Point; });
+  addSel(r, "SelPt", "Select all point objects", [](const Document&, const Object& o) { return !o.annotation && o.kind() == GeomKind::Point; });
   addSel(r, "SelSrf", "Select all single surfaces",
          [](const Document&, const Object& o) { return !o.annotation && o.kind() == GeomKind::Surface; });
   addSel(r, "SelPolysrf", "Select all polysurfaces, open or closed", [](const Document&, const Object& o) {
@@ -192,7 +192,7 @@ void registerSelectionCommands(CommandRegistry& r) {
   });
   addSel(r, "SelClosedSrf", "Select all single surfaces that close on themselves (sphere, torus ...)",
          [](const Document&, const Object& o) {
-           return !o.annotation && faceCount(o.shape) == 1 && o.kind() != GeomKind::Curve && nakedEdges(o.shape) == 0;
+           return !o.annotation && (o.kind() == GeomKind::Surface || o.kind() == GeomKind::Solid) && faceCount(o.shape) == 1 && nakedEdges(o.shape) == 0;
          });
   addSel(r, "SelOpenSrf", "Select all single surfaces with open edges", [](const Document&, const Object& o) {
     return !o.annotation && o.kind() == GeomKind::Surface && nakedEdges(o.shape) > 0;
@@ -452,6 +452,9 @@ void registerSelectionCommands(CommandRegistry& r) {
             BBox box;
             box.add(c.point(0));
             box.add(c.point(1));
+            // Two clicks in one view give a flat box; it then reaches all the way through, as a window does.
+            for (double Vec3::*k : {&Vec3::x, &Vec3::y, &Vec3::z})
+              if (box.max.*k - box.min.*k < 1e-9) box.min.*k = -1e12, box.max.*k = 1e12;
             selectWhere(c, [box](const Document&, const Object& o) {
               BBox b = geom::boundingBox(o.shape, true);
               return b.valid() && b.min.x >= box.min.x - 1e-9 && b.min.y >= box.min.y - 1e-9 &&

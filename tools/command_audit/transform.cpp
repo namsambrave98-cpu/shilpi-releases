@@ -11,6 +11,8 @@ void transformCases() {
   C("Scale", B, "Scale $1 enter 0,0,0 2", "v=48000 box=0,0,0,20,40,60 faces=6");
   C("Scale", B, "Scale $1 enter 0,0,0 10,0,0 25,0,0", "box=0,0,0,25,50,75");
   C("Scale", B, "Scale $1 enter 0,0,0 0.5", "v=750 box=0,0,0,5,10,15");
+  // A slanted stretch of a filleted, joined solid stays a sound solid.
+  C("Scale1D", "Cylinder 0,0,0 8 20; Cylinder 8,0,0 5 30; BooleanUnion $1 $2 enter; FilletEdge $L all 1", "Scale1D $L enter 0,0,0 2.5 1,1,0", "");
   C("Scale1D", B, "Scale1D $1 enter 0,0,0 2 1,0,0", "v=12000 box=0,0,0,20,20,30 faces=6");
   C("Scale1D", B, "Scale1D $1 enter 0,0,0 3 0,0,1", "v=18000 box=0,0,0,10,20,90");
   C("Scale1D", B, "Scale1D $1 enter 0,0,0 0,10,0 0,5,0", "v=3000 box=0,0,0,10,10,30");

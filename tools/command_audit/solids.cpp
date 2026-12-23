@@ -20,6 +20,9 @@ void solidCases() {
   C("ExtrudeCrv", "Circle 0,0,0 3", "ExtrudeCrv $1 enter 10 Yes", "kind=solid v=282.743 faces=3");
   C("ExtrudeCrv", "Circle 0,0,0 3", "ExtrudeCrv $1 enter 10 No", "kind=surface a=188.496");
   C("ExtrudeCrv", "Line 0,0,0 10,0,0", "ExtrudeCrv $1 enter -4 Yes", "a=40 box=0,0,-4,10,0,0");
+  C("ExtrudeCrv", "Rectangle 0,0 10,10; Rectangle 2,2 8,8", "ExtrudeCrv $1 $2 enter 5 Yes", "n=1 kind=solid v=320 faces=10");  // nested: walls
+  C("ExtrudeCrv", "Rectangle 0,0 10,10; Rectangle 2,2 8,8; Rectangle 3,3 7,7; Rectangle 20,0 30,10", "ExtrudeCrv $* 5 Yes", "n=3");
+  C("ExtrudeCrv", "Rectangle 0,0 10,10; Rectangle 5,5 15,15", "ExtrudeCrv $1 $2 enter 5 Yes", "n=2");  // crossing outlines stay apart
   C("ExtrudeAlong", "Circle 0,0,0 3", "ExtrudeAlong $1 enter 0,0,0 0,5,10 Yes", "kind=solid v=282.743 box=-3,-3,0,3,8,10");
   C("Revolve", "Polyline 5,0,0 8,0,0 8,0,10 5,0,10 5,0,0 enter", "Revolve $1 enter 0,0,0 0,0,1 360", "kind=solid v=1225.22 box=-8,-8,0,8,8,10");
   C("Revolve", "Line 5,0,0 5,0,10", "Revolve $1 enter 0,0,0 0,0,1 90", "a=78.54 box=0,0,0,5,5,10");
@@ -34,6 +37,9 @@ void solidCases() {
   C("FilletEdge", B, "FilletEdge $1 enter 1 all", "kind=solid v=975.587 faces=26");
   C("FilletEdge", B, "FilletEdge $1.e(0,0,5) enter 2 all", "kind=solid v=991.416 faces=7");
   C("ChamferEdge", B, "ChamferEdge $1 enter 1 all", "kind=solid v=946 faces=26");
+  // Rhino's order: the number first, then the edges.
+  C("FilletEdge", B, "FilletEdge 2 $1.e(0,0,5) enter", "kind=solid v=991.416 faces=7");
+  C("ChamferEdge", B, "ChamferEdge 2 $1.e(0,0,5) enter", "kind=solid v=980 faces=7");
   C("ChamferEdge", B, "ChamferEdge $1.e(0,0,5) enter 2 all", "kind=solid v=980 faces=7");
   C("BlendEdge", B, "BlendEdge $1.e(0,0,5) enter 2", "kind=solid faces=7");
   C("Shell", B, "Shell $1.f(5,5,10) enter 1", "kind=solid v=424 faces=11");
