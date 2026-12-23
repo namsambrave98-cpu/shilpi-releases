@@ -43,6 +43,7 @@ add_library(akriti_core
   src/cage.cpp
   src/positions.cpp
   src/lighting.cpp
+  src/subd.cpp src/subd_edit.cpp src/subd_commands.cpp
   src/animation.cpp
   src/light_commands.cpp
   src/mesh_wrap.cpp

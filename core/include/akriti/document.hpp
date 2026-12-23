@@ -271,6 +271,7 @@ struct LightSource {
   bool operator==(const LightSource&) const = default;
 };
 
+struct SubDForm;
 struct Object {
   ObjectId id = kNoObject;
   TopoDS_Shape shape;
@@ -298,6 +299,7 @@ struct Object {
   std::optional<CageGrid> cage;       // a cage: a lattice of points to bend other objects with
   std::shared_ptr<const CaptiveLink> captive;  // bent by a control object
   std::optional<LightSource> light;
+  std::shared_ptr<const SubDForm> subd;        // the cage of a SubD, whose smooth surface is `shape` (subd.hpp)
   std::uint64_t revision = 0;         // set by the document; changes whenever the object changes
 
   GeomKind kind() const { return block ? GeomKind::Block : light ? GeomKind::Light : classify(shape); }

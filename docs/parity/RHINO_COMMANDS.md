@@ -4,17 +4,17 @@ Build order for matching Rhino. Names come from McNeel's public Rhino 8 command 
 
 Status: **has** means Akriti has a command of that name (or a Rhino alias). **partial** means a related Akriti command covers part of it. **lacks** means nothing yet. **not applicable** means the command only makes sense inside Rhino itself (its licence, plug-ins, account or website); the note says why, and these are not built. The last column says how the Akriti command was checked: by hand with the mouse in the running app, run in the app from its command line, by an automated test, or not yet tried. A "has" is not a claim that every Rhino option is there.
 
-Totals: 1075 Rhino commands listed. has 877, partial 0, lacks 175, not applicable 23.
+Totals: 1075 Rhino commands listed. has 923, partial 0, lacks 129, not applicable 23.
 
 | Group | has | partial | lacks | not applicable |
 |---|---|---|---|---|
 | P1 surfaces | 97 | 0 | 0 | 0 |
 | P2 modelling | 86 | 0 | 0 | 0 |
 | everyday work | 349 | 0 | 20 | 0 |
-| meshes | 102 | 0 | 7 | 0 |
+| meshes | 106 | 0 | 3 | 0 |
 | SubD | 3 | 0 | 52 | 0 |
-| rendering | 32 | 0 | 47 | 0 |
-| display and interface | 153 | 0 | 14 | 0 |
+| rendering | 73 | 0 | 6 | 0 |
+| display and interface | 154 | 0 | 13 | 0 |
 | file and settings | 55 | 0 | 24 | 0 |
 | hardware (digitizer arms) | 0 | 0 | 11 | 0 |
 | not applicable | 0 | 0 | 0 | 23 |
@@ -247,7 +247,7 @@ Totals: 1075 Rhino commands listed. has 877, partial 0, lacks 175, not applicabl
 | BackgroundBitmap | P3 later | display and interface | lacks |  |  |
 | Bake | P3 later | rendering | lacks |  |  |
 | BakeMapping | P3 later | rendering | lacks |  |  |
-| BatchRenderNamedViews | P3 later | rendering | lacks |  |  |
+| BatchRenderNamedViews | P3 later | rendering | has | run in the app |  |
 | Bevel | P3 later | SubD | lacks |  |  |
 | Blend | P3 later | everyday work | has | run in the app | as BlendCrv |
 | Block | P3 later | everyday work | has | automated test |  |
@@ -285,7 +285,7 @@ Totals: 1075 Rhino commands listed. has 877, partial 0, lacks 175, not applicabl
 | ClippingPlane | P3 later | everyday work | has | tested in app by hand |  |
 | ClippingPlaneProperties | P3 later | everyday work | has | run in the app |  |
 | ClippingSections | P3 later | everyday work | has | run in the app |  |
-| CloseRenderWindow | P3 later | rendering | lacks |  |  |
+| CloseRenderWindow | P3 later | rendering | has | run in the app |  |
 | ClosestPt | P3 later | everyday work | has | run in the app |  |
 | CloseViewport | P3 later | display and interface | has | run in the app |  |
 | CollapseMeshEdge | P3 later | meshes | has | not yet tried |  |
@@ -316,7 +316,7 @@ Totals: 1075 Rhino commands listed. has 877, partial 0, lacks 175, not applicabl
 | CopyHole | P3 later | everyday work | has | run in the app |  |
 | CopyLayout | P3 later | everyday work | has | automated test |  |
 | CopyLinkedBlockDefinition | P3 later | everyday work | lacks |  |  |
-| CopyRenderWindowToClipboard | P3 later | rendering | lacks |  |  |
+| CopyRenderWindowToClipboard | P3 later | rendering | has | run in the app |  |
 | CopyToClipboard | P3 later | everyday work | has | run in the app |  |
 | CopyToLayer | P3 later | everyday work | has | run in the app |  |
 | CopyViewportToDetail | P3 later | everyday work | has | run in the app |  |
@@ -366,7 +366,7 @@ Totals: 1075 Rhino commands listed. has 877, partial 0, lacks 175, not applicabl
 | DimRecenterText | P3 later | everyday work | has | automated test |  |
 | DimRotated | P3 later | everyday work | has | automated test |  |
 | DimVolume | P3 later | everyday work | has | automated test |  |
-| DirectionalLight | P3 later | rendering | lacks |  |  |
+| DirectionalLight | P3 later | rendering | has | automated test |  |
 | DisableClippingPlane | P3 later | everyday work | has | run in the app |  |
 | DisableOsnap | P3 later | display and interface | has | run in the app |  |
 | DisplayCommandPrompt | P3 later | display and interface | has | run in the app |  |
@@ -393,8 +393,8 @@ Totals: 1075 Rhino commands listed. has 877, partial 0, lacks 175, not applicabl
 | EarthAnchorPoint | P3 later | rendering | has | automated test |  |
 | Echo | P3 later | file and settings | has | run in the app |  |
 | EditClippingDrawings | P3 later | everyday work | has | not yet tried |  |
-| EditLightByHighlight | P3 later | rendering | lacks |  |  |
-| EditLightByLooking | P3 later | rendering | lacks |  |  |
+| EditLightByHighlight | P3 later | rendering | has | not yet tried |  |
+| EditLightByLooking | P3 later | rendering | has | run in the app |  |
 | EditPtOn | P3 later | everyday work | has | run in the app |  |
 | EditPythonScript | P3 later | file and settings | has | run in the app |  |
 | EditScript | P3 later | file and settings | has | run in the app |  |
@@ -403,7 +403,7 @@ Totals: 1075 Rhino commands listed. has 877, partial 0, lacks 175, not applicabl
 | EndBulge | P3 later | everyday work | has | automated test |  |
 | Enter | P3 later | display and interface | has | run in the app |  |
 | EnterEnd | P3 later | display and interface | has | run in the app |  |
-| Environments | P3 later | rendering | lacks |  |  |
+| Environments | P3 later | rendering | has | automated test |  |
 | EvaluatePt | P3 later | everyday work | has | run in the app |  |
 | Exit | P3 later | file and settings | has | run in the app |  |
 | ExplodeBlock | P3 later | everyday work | has | automated test |  |
@@ -468,7 +468,7 @@ Totals: 1075 Rhino commands listed. has 877, partial 0, lacks 175, not applicabl
 | GrasshopperPlayer | P3 later | file and settings | lacks |  |  |
 | GrasshopperPluginList | P3 later | not applicable | not applicable |  | lists Grasshopper plug-in assemblies loaded into Rhino |
 | Grid | P3 later | display and interface | has | run in the app |  |
-| GroundPlane | P3 later | rendering | lacks |  |  |
+| GroundPlane | P3 later | rendering | has | automated test |  |
 | Group | P3 later | everyday work | has | tested in app by hand |  |
 | Gumball | P3 later | display and interface | has | run in the app |  |
 | GumballAlignment | P3 later | display and interface | has | run in the app |  |
@@ -487,7 +487,7 @@ Totals: 1075 Rhino commands listed. has 877, partial 0, lacks 175, not applicabl
 | HideInDetail | P3 later | display and interface | has | automated test |  |
 | HideLayersInDetail | P3 later | display and interface | has | not yet tried |  |
 | HidePt | P3 later | display and interface | has | run in the app |  |
-| HideRenderMesh | P3 later | meshes | lacks |  |  |
+| HideRenderMesh | P3 later | meshes | has | run in the app |  |
 | HideSwap | P3 later | display and interface | has | run in the app |  |
 | HighlightObjectLayers | P3 later | display and interface | has | run in the app |  |
 | History | P3 later | everyday work | has | tested in app by hand |  |
@@ -525,9 +525,9 @@ Totals: 1075 Rhino commands listed. has 877, partial 0, lacks 175, not applicabl
 | LayoutProperties | P3 later | everyday work | has | run in the app |  |
 | Layouts | P3 later | everyday work | has | run in the app |  |
 | Libraries | P3 later | rendering | has | tested in app by hand |  |
-| Lights | P3 later | rendering | lacks |  |  |
+| Lights | P3 later | rendering | has | run in the app |  |
 | LimitReferenceModel | P3 later | file and settings | lacks |  |  |
-| LinearLight | P3 later | rendering | lacks |  |  |
+| LinearLight | P3 later | rendering | has | automated test |  |
 | LineThroughPt | P3 later | everyday work | has | run in the app |  |
 | LinetypeDisplay | P3 later | display and interface | has | run in the app |  |
 | Linetypes | P3 later | everyday work | lacks |  |  |
@@ -661,14 +661,14 @@ Totals: 1075 Rhino commands listed. has 877, partial 0, lacks 175, not applicabl
 | PlanarMesh | P3 later | meshes | has | automated test |  |
 | PlanarUnion | P3 later | everyday work | has | run in the app |  |
 | PlaneThroughPt | P3 later | everyday work | has | run in the app |  |
-| PlayAnimation | P3 later | rendering | lacks |  |  |
+| PlayAnimation | P3 later | rendering | has | run in the app |  |
 | PlugInManager | P3 later | not applicable | not applicable |  | loads and unloads Rhino plug-ins (.rhp files), which only run inside Rhino |
 | PointCloud | P3 later | meshes | has | not yet tried |  |
 | PointCloudContour | P3 later | meshes | has | not yet tried |  |
 | PointCloudSection | P3 later | meshes | has | not yet tried |  |
 | PointDeviation | P3 later | everyday work | has | automated test |  |
 | PointGrid | P3 later | everyday work | has | run in the app |  |
-| PointLight | P3 later | rendering | lacks |  |  |
+| PointLight | P3 later | rendering | has | automated test |  |
 | PointsFromUV | P3 later | everyday work | has | not yet tried |  |
 | PointsOff | P3 later | display and interface | has | run in the app |  |
 | PointsOn | P3 later | everyday work | has | tested in app by hand |  |
@@ -701,8 +701,8 @@ Totals: 1075 Rhino commands listed. has 877, partial 0, lacks 175, not applicabl
 | RebuildCrvNonUniform | P3 later | everyday work | has | run in the app |  |
 | RebuildMesh | P3 later | meshes | has | not yet tried |  |
 | RebuildMeshNormals | P3 later | meshes | has | not yet tried |  |
-| RecordAnimation | P3 later | rendering | lacks |  |  |
-| RectangularLight | P3 later | rendering | lacks |  |  |
+| RecordAnimation | P3 later | rendering | has | run in the app |  |
+| RectangularLight | P3 later | rendering | has | automated test |  |
 | Redo | P3 later | everyday work | has | run in the app |  |
 | RedoMultiple | P3 later | everyday work | has | automated test |  |
 | RedoView | P3 later | display and interface | has | run in the app |  |
@@ -724,23 +724,23 @@ Totals: 1075 Rhino commands listed. has 877, partial 0, lacks 175, not applicabl
 | RemoveMultiKnot | P3 later | everyday work | has | automated test |  |
 | RemovePerFaceColors | P3 later | meshes | has | not yet tried |  |
 | RemoveSymmetry | P3 later | SubD | lacks |  |  |
-| Render | P3 later | rendering | lacks |  |  |
-| RenderArctic | P3 later | rendering | lacks |  |  |
+| Render | P3 later | rendering | has | run in the app |  |
+| RenderArctic | P3 later | rendering | has | run in the app |  |
 | RenderAssignMaterialToLayer | P3 later | rendering | has | tested in app by hand |  |
 | RenderAssignMaterialToLayersOfObjects | P3 later | rendering | has | automated test |  |
 | RenderAssignMaterialToObjects | P3 later | rendering | has | tested in app by hand |  |
-| RenderBlowup | P3 later | rendering | lacks |  |  |
-| Rendering | P3 later | rendering | lacks |  |  |
-| RenderInWindow | P3 later | rendering | lacks |  |  |
+| RenderBlowup | P3 later | rendering | has | run in the app |  |
+| Rendering | P3 later | rendering | has | run in the app |  |
+| RenderInWindow | P3 later | rendering | has | run in the app |  |
 | RenderMergeIdenticalMaterials | P3 later | rendering | has | automated test |  |
-| RenderOpenLastRendering | P3 later | rendering | lacks |  |  |
-| RenderOpenRenderImage | P3 later | rendering | lacks |  |  |
-| RenderPreview | P3 later | rendering | lacks |  |  |
-| RenderPreviewInWindow | P3 later | rendering | lacks |  |  |
-| RenderPreviewWindow | P3 later | rendering | lacks |  |  |
+| RenderOpenLastRendering | P3 later | rendering | has | run in the app |  |
+| RenderOpenRenderImage | P3 later | rendering | has | run in the app |  |
+| RenderPreview | P3 later | rendering | has | run in the app |  |
+| RenderPreviewInWindow | P3 later | rendering | has | run in the app |  |
+| RenderPreviewWindow | P3 later | rendering | has | run in the app |  |
 | RenderReportImageFiles | P3 later | rendering | has | automated test |  |
 | RenderReportMissingImageFiles | P3 later | rendering | has | automated test |  |
-| RenderWindow | P3 later | rendering | lacks |  |  |
+| RenderWindow | P3 later | rendering | has | run in the app |  |
 | RepairSubD | P3 later | SubD | lacks |  |  |
 | Repeat | P3 later | display and interface | has | run in the app |  |
 | ReplaceBlock | P3 later | everyday work | has | not yet tried |  |
@@ -769,7 +769,7 @@ Totals: 1075 Rhino commands listed. has 877, partial 0, lacks 175, not applicabl
 | SaveAsTemplate | P3 later | file and settings | has | run in the app |  |
 | SaveClippingSectionCPlanes | P3 later | file and settings | has | run in the app |  |
 | SaveClippingSectionViews | P3 later | file and settings | has | run in the app |  |
-| SaveRenderWindowAs | P3 later | rendering | lacks |  |  |
+| SaveRenderWindowAs | P3 later | rendering | has | run in the app |  |
 | SaveSmall | P3 later | file and settings | has | run in the app |  |
 | SaveWindowLayout | P3 later | file and settings | has | run in the app |  |
 | ScaleByPlane | P3 later | everyday work | has | automated test |  |
@@ -842,7 +842,7 @@ Totals: 1075 Rhino commands listed. has 877, partial 0, lacks 175, not applicabl
 | SelLayer | P3 later | everyday work | has | run in the app |  |
 | SelLayerNumber | P3 later | everyday work | has | not yet tried |  |
 | SelLeader | P3 later | everyday work | has | run in the app |  |
-| SelLight | P3 later | rendering | lacks |  |  |
+| SelLight | P3 later | rendering | has | automated test |  |
 | SelLine | P3 later | everyday work | has | run in the app |  |
 | SelLinetype | P3 later | everyday work | has | automated test |  |
 | SelMappingWidget | P3 later | rendering | lacks |  |  |
@@ -905,7 +905,7 @@ Totals: 1075 Rhino commands listed. has 877, partial 0, lacks 175, not applicabl
 | SetDimensionLayer | P3 later | everyday work | has | automated test |  |
 | SetDisplayMode | P3 later | display and interface | has | tested in app by hand |  |
 | SetDocumentUserText | P3 later | file and settings | has | automated test |  |
-| SetFlythroughAnimation | P3 later | rendering | lacks |  |  |
+| SetFlythroughAnimation | P3 later | rendering | has | automated test |  |
 | SetGroupName | P3 later | everyday work | has | run in the app |  |
 | SetIgesLayerLevelMap | P3 later | file and settings | lacks |  |  |
 | SetLayerLinetype | P3 later | everyday work | has | not yet tried |  |
@@ -916,22 +916,22 @@ Totals: 1075 Rhino commands listed. has 877, partial 0, lacks 175, not applicabl
 | SetMeshSurfaceParameters | P3 later | meshes | lacks |  |  |
 | SetObjectDisplayMode | P3 later | display and interface | has | automated test |  |
 | SetObjectName | P3 later | everyday work | has | not yet tried |  |
-| SetOneDaySunAnimation | P3 later | rendering | lacks |  |  |
+| SetOneDaySunAnimation | P3 later | rendering | has | automated test |  |
 | SetOrtho | P3 later | display and interface | has | run in the app |  |
-| SetPathAnimation | P3 later | rendering | lacks |  |  |
+| SetPathAnimation | P3 later | rendering | has | automated test |  |
 | SetPerFaceColorByFacePack | P3 later | meshes | has | not yet tried |  |
 | SetPlanar | P3 later | everyday work | has | run in the app |  |
 | SetPt | P3 later | everyday work | has | automated test |  |
 | SetRedrawOff | P3 later | display and interface | has | run in the app |  |
 | SetRedrawOn | P3 later | display and interface | has | run in the app |  |
-| SetSeasonalSunAnimation | P3 later | rendering | lacks |  |  |
+| SetSeasonalSunAnimation | P3 later | rendering | has | automated test |  |
 | SetSnap | P3 later | display and interface | has | run in the app |  |
-| SetSpotlightToView | P3 later | rendering | lacks |  |  |
-| SetTurntableAnimation | P3 later | rendering | lacks |  |  |
+| SetSpotlightToView | P3 later | rendering | has | run in the app |  |
+| SetTurntableAnimation | P3 later | rendering | has | automated test |  |
 | SetUserText | P3 later | everyday work | has | run in the app |  |
 | SetView | P3 later | display and interface | has | run in the app |  |
-| SetViewFocusDistance | P3 later | display and interface | lacks |  |  |
-| SetViewToSpotlight | P3 later | rendering | lacks |  |  |
+| SetViewFocusDistance | P3 later | display and interface | has | not yet tried |  |
+| SetViewToSpotlight | P3 later | rendering | has | run in the app |  |
 | SetWorkingFolder | P3 later | file and settings | has | run in the app |  |
 | SetZoomExtentsBorder | P3 later | display and interface | has | run in the app |  |
 | Shade | P3 later | display and interface | has | run in the app |  |
@@ -948,7 +948,7 @@ Totals: 1075 Rhino commands listed. has 877, partial 0, lacks 175, not applicabl
 | ShowLayersInDetail | P3 later | display and interface | has | not yet tried |  |
 | ShowOsnap | P3 later | display and interface | has | run in the app |  |
 | ShowPt | P3 later | display and interface | has | run in the app |  |
-| ShowRenderMesh | P3 later | meshes | lacks |  |  |
+| ShowRenderMesh | P3 later | meshes | has | run in the app |  |
 | ShowSelected | P3 later | display and interface | has | tested in app by hand |  |
 | ShowSelectedInDetail | P3 later | display and interface | has | not yet tried |  |
 | ShowToolbar | P3 later | display and interface | has | run in the app |  |
@@ -981,7 +981,7 @@ Totals: 1075 Rhino commands listed. has 877, partial 0, lacks 175, not applicabl
 | SplitViewportHorizontal | P3 later | display and interface | has | run in the app |  |
 | SplitViewportVertical | P3 later | display and interface | has | run in the app |  |
 | Splop | P3 later | everyday work | has | automated test |  |
-| Spotlight | P3 later | rendering | lacks |  |  |
+| Spotlight | P3 later | rendering | has | automated test |  |
 | SquishBack | P3 later | everyday work | has | automated test |  |
 | SquishInfo | P3 later | everyday work | has | automated test |  |
 | SrfSeam | P3 later | everyday work | has | automated test |  |
@@ -1008,7 +1008,7 @@ Totals: 1075 Rhino commands listed. has 877, partial 0, lacks 175, not applicabl
 | SubDTorus | P3 later | SubD | lacks |  |  |
 | SubDTruncatedCone | P3 later | SubD | lacks |  |  |
 | SubDUnfriend | P3 later | SubD | lacks |  |  |
-| Sun | P3 later | rendering | lacks |  |  |
+| Sun | P3 later | rendering | has | automated test |  |
 | SwapMeshEdge | P3 later | meshes | has | not yet tried |  |
 | SwapView | P3 later | display and interface | lacks |  |  |
 | Symmetry | P3 later | SubD | has | automated test |  |
@@ -1022,7 +1022,7 @@ Totals: 1075 Rhino commands listed. has 877, partial 0, lacks 175, not applicabl
 | TiltView | P3 later | display and interface | has | run in the app |  |
 | ToggleFloatingViewport | P3 later | display and interface | has | run in the app |  |
 | ToggleLeftSidebar | P3 later | display and interface | has | run in the app |  |
-| ToggleRenderMesh | P3 later | meshes | lacks |  |  |
+| ToggleRenderMesh | P3 later | meshes | has | run in the app |  |
 | ToggleRightSidebar | P3 later | display and interface | has | run in the app |  |
 | ToNURBS | P3 later | SubD | lacks |  |  |
 | Toolbar | P3 later | display and interface | has | run in the app |  |
@@ -1031,7 +1031,7 @@ Totals: 1075 Rhino commands listed. has 877, partial 0, lacks 175, not applicabl
 | ToSubD | P3 later | SubD | lacks |  |  |
 | TriangulateMesh | P3 later | meshes | has | not yet tried |  |
 | TriangulateNonPlanarQuads | P3 later | meshes | has | not yet tried |  |
-| TriangulateRenderMeshes | P3 later | meshes | lacks |  |  |
+| TriangulateRenderMeshes | P3 later | meshes | has | run in the app |  |
 | TruncatedCone | P3 later | everyday work | has | run in the app |  |
 | TruncatedPyramid | P3 later | everyday work | has | run in the app |  |
 | Tube | P3 later | everyday work | has | run in the app |  |
@@ -1070,13 +1070,13 @@ Totals: 1075 Rhino commands listed. has 877, partial 0, lacks 175, not applicabl
 | ViewCaptureToClipboard | P3 later | display and interface | has | run in the app |  |
 | ViewCaptureToFile | P3 later | display and interface | has | run in the app |  |
 | ViewClippingSections | P3 later | everyday work | has | run in the app |  |
-| ViewFirstFrame | P3 later | rendering | lacks |  |  |
-| ViewFrameNumber | P3 later | rendering | lacks |  |  |
-| ViewLastFrame | P3 later | rendering | lacks |  |  |
-| ViewNextFrame | P3 later | rendering | lacks |  |  |
+| ViewFirstFrame | P3 later | rendering | has | run in the app |  |
+| ViewFrameNumber | P3 later | rendering | has | run in the app |  |
+| ViewLastFrame | P3 later | rendering | has | run in the app |  |
+| ViewNextFrame | P3 later | rendering | has | run in the app |  |
 | ViewportProperties | P3 later | display and interface | has | run in the app |  |
 | ViewportTabs | P3 later | display and interface | has | run in the app |  |
-| ViewPreviousFrame | P3 later | rendering | lacks |  |  |
+| ViewPreviousFrame | P3 later | rendering | has | run in the app |  |
 | VolumeCentroid | P3 later | everyday work | has | run in the app |  |
 | VolumeMoments | P3 later | everyday work | has | run in the app |  |
 | WalkAbout | P3 later | display and interface | has | run in the app |  |
