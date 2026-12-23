@@ -1,4 +1,5 @@
 #include "mapping_tools.hpp"
+#include "pick_box.hpp"
 
 #include "file_dialog.hpp"
 
@@ -545,8 +546,7 @@ void UvEditor::draw() {
     if (ImGui::IsKeyPressed(ImGuiKey_Escape)) doc_.rollback(), drag_ = 0;
     else if (!ImGui::IsMouseDown(0)) doc_.commit(), drag_ = 0;
   } else if (drag_ == 2) {
-    dl->AddRectFilled(from_, io.MousePos, IM_COL32(90, 150, 230, 40));
-    dl->AddRect(from_, io.MousePos, IM_COL32(90, 150, 230, 220));
+    drawPickBox(dl, from_, io.MousePos, false, ImGui::GetFontSize() / 15.f);  // both ways take the same points here
     if (!ImGui::IsMouseDown(0)) {
       ImVec2 a = U(from_);
       float x0 = std::min(a.x, mu.x), x1 = std::max(a.x, mu.x), y0 = std::min(a.y, mu.y), y1 = std::max(a.y, mu.y);

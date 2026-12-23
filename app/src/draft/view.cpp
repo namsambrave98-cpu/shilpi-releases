@@ -2,6 +2,7 @@
 #include "ui.hpp"
 
 #include "icons.hpp"
+#include "../pick_box.hpp"
 
 #include <akriti/draft/pdf.hpp>
 #include <akriti/draft/hatch.hpp>
@@ -1037,17 +1038,8 @@ void DraftUi::overlay(ImDrawList* dl) {
     }
   }
   if (windowing_) {
-    ImVec2 p = toScreen(windowFrom_), q = ImGui::GetMousePos();
-    const bool crossing = q.x < p.x;
-    ImVec2 lo{std::min(p.x, q.x), std::min(p.y, q.y)}, hi{std::max(p.x, q.x), std::max(p.y, q.y)};
-    dl->AddRectFilled(lo, hi, crossing ? IM_COL32(80, 200, 90, 50) : IM_COL32(70, 130, 255, 50));
-    if (crossing) {
-      auto dash = [&](ImVec2 a, ImVec2 b) {
-        float L = std::hypot(b.x - a.x, b.y - a.y);
-        for (float t = 0; t < L; t += 9) { float e = std::min(t + 5, L); dl->AddLine({a.x + (b.x - a.x) * t / L, a.y + (b.y - a.y) * t / L}, {a.x + (b.x - a.x) * e / L, a.y + (b.y - a.y) * e / L}, IM_COL32(110, 230, 120, 255)); }
-      };
-      dash(lo, {hi.x, lo.y}); dash({hi.x, lo.y}, hi); dash({lo.x, hi.y}, hi); dash(lo, {lo.x, hi.y});
-    } else dl->AddRect(lo, hi, IM_COL32(120, 170, 255, 255));
+    const ImVec2 p = toScreen(windowFrom_), q = ImGui::GetMousePos();
+    drawPickBox(dl, p, q, !pickPlotWindow_ && q.x < p.x, ui_);
   }
   const Ask* a = s.ask();
   if (over_) {
