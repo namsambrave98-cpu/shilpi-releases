@@ -82,11 +82,10 @@ these are also in the *View* menu, which can hide the tool palette and the
 side panel too.
 
 **Clipping planes**: `ClippingPlane` draws a rectangle on the construction
-plane that hides everything on the side you drew it from, in every view, so
-you can see inside a model. Move or rotate it like any curve; `Flip` turns it
-round; `DisableClippingPlane` and `EnableClippingPlane` switch it off and on
-(hiding it switches it off too); `ClippingSections` draws the curves where it
-cuts the objects. Up to four clipping planes cut at once.
+plane that hides everything on the side you drew it from, so you can see
+inside a model. Move or rotate it like any curve; `Flip` turns it round;
+`ClippingSections` draws the curves where it cuts the objects. Up to eight
+cut a view at once. See *Clipping planes* below for views, objects and depth.
 
 ## Mouse
 
