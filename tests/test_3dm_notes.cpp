@@ -70,15 +70,24 @@ TEST_CASE(".3dm: every kind of note comes back as it was") {
   }
 }
 
+static void plain(const char* on) {
+#ifdef _WIN32
+  _putenv_s("AKRITI_3DM_PLAIN", on);
+#else
+  if (*on) setenv("AKRITI_3DM_PLAIN", on, 1);
+  else unsetenv("AKRITI_3DM_PLAIN");
+#endif
+}
+
 TEST_CASE(".3dm: without Akriti's own hints the notes still say the same") {
   if (!io::has3dmSupport()) return;
   Document d;
   sketch(d);
   io::exportFile(d, "/tmp/akriti_notes2.3dm");
-  setenv("AKRITI_3DM_PLAIN", "1", 1);
+  plain("1");
   Document e;
   io::importFile(e, "/tmp/akriti_notes2.3dm");
-  unsetenv("AKRITI_3DM_PLAIN");
+  plain("");
   auto a = notes(d), b = notes(e);
   REQUIRE(b.size() == a.size());
   for (std::size_t i = 0; i < a.size(); ++i) {

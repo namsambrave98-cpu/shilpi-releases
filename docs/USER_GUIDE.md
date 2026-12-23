@@ -192,6 +192,18 @@ Commands here change the control points and knots themselves; trims and holes st
 - **Mending:** `RemoveMicroEdges` takes out slivers and tiny edges that make `Check` say an object is not valid.
 - **Joining:** `Join` joins edges within twice the tolerance and never moves the surfaces. `JoinEdge` closes wider gaps, `UnjoinEdge` opens a joined edge, `NonmanifoldMerge` lets more than two surfaces share one. `ShowEdges` marks naked edges in magenta and non-manifold ones in orange.
 
+## Meshes
+- `Mesh` makes a mesh from surfaces and solids; the Mesh menu and the Mesh Tools tab hold the shapes (box, sphere,
+  cylinder, cone and more), the booleans, repair, welding, reducing and the tools that take faces apart. STL, OBJ and
+  PLY files open as meshes, and meshes are kept in .akr and .3dm files.
+- Hold Ctrl+Shift and click a mesh to pick one face, edge or corner. Delete removes the picked faces (or the faces
+  around a picked edge or corner); the mesh commands use what is picked. Commands that ask for faces, edges or vertices
+  take plain clicks, or names such as `#5.f12`, `#5.e3` and `#5.v7`.
+- Vertex in the object snaps finds the corners of meshes. It shows only while the model holds a mesh.
+- Most other commands take meshes too: moving and bending, Trim and Split, Section, Contour, Volume, Make2D, prints.
+- `MeshToNURB` turns a mesh into surfaces, one for each flat patch. `MeshRepair` tells what is wrong with a mesh and
+  mends what it can. Colours given to vertices or faces are kept in files but not drawn yet.
+
 ## Drafting
 
 The **Drafting** toolbar holds these tools; the Dimension menu and the Text, Dimension and Hatch buttons on the left hold the same ones. Every tool previews what it will make at the mouse, and tools with many options show them in a small window as well as at the command line. The same tools work in the model and on layout pages.

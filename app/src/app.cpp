@@ -1,6 +1,8 @@
 #include "app.hpp"
 #include "ai_screen.hpp"
 
+#include <akriti/mesh.hpp>
+#include <imgui_internal.h>
 #include <akriti/annotation.hpp>
 #include <akriti/clipping.hpp>
 #include <akriti/drafting.hpp>
@@ -181,11 +183,27 @@ bool App::commandWantsObjects() const {
 }
 
 void App::startCommand(const std::string& given) {
-  // Delete with faces of a mesh picked takes those, not the whole object.
-  const bool faces = given == "Delete" && doc_.selection().empty() && !subSel_.empty() && std::all_of(subSel_.begin(), subSel_.end(), [&](ObjectId r) {
-    auto o = doc_.get(refObject(r));
-    return o && isFaceRef(r) && o->kind() == GeomKind::Mesh;
-  });
+  // Delete with parts of a mesh picked takes the faces there, not the whole object.
+  bool faces = given == "Delete" && doc_.selection().empty() && !subSel_.empty();
+  if (faces) {
+    std::vector<ObjectId> refs;
+    for (auto r : subSel_) {
+      auto o = doc_.get(refObject(r));
+      auto t = o ? mesh::topologyOf(o->shape) : nullptr;
+      if (!t) { faces = false; break; }
+      auto add = [&](int f) { if (std::find(refs.begin(), refs.end(), faceRef(o->id, f + 1)) == refs.end()) refs.push_back(faceRef(o->id, f + 1)); };
+      const int i = refEdge(r) - 1;
+      if (isFaceRef(r)) add(i);
+      else if (isVertexRef(r)) {
+        for (std::size_t f = 0; f < t->sides.size(); f++)
+          for (int e : t->sides[f])
+            if (e >= 0 && (t->edges[e].a == i || t->edges[e].b == i)) add(int(f));
+      } else if (i >= 0 && i < int(t->edges.size())) {
+        for (auto& u : t->edges[i].uses) add(u[0]);
+      }
+    }
+    if (faces) subSel_ = refs;
+  }
   const std::string name = faces ? "DeleteMeshFaces" : given;
   if (session_.status() == CommandSession::Status::Collecting) session_.cancel();
   print("Command: " + name);
@@ -883,6 +901,14 @@ void App::viewport(ViewPanel& v, int index) {
   ImVec2 m = io.MousePos;
   const bool onTitle = m.x >= p0.x && m.y >= p0.y && m.x < p0.x + v.titleSize.x && m.y < p0.y + v.titleSize.y;
   bool hovered = ImGui::IsItemHovered() && !onTitle;
+  // A click made while a text box still has the keys, or in the frame after the mouse came in,
+  // would be lost: the box holds the mouse and the title on top asks for a second look.
+  if (!hovered && !onTitle) {
+    const ImGuiContext& g = *ImGui::GetCurrentContext();
+    const bool click = ImGui::IsMouseClicked(0) || ImGui::IsMouseClicked(1) || ImGui::IsMouseClicked(2);
+    if ((click || cmdActive_) && (g.HoveredIdPreviousFrame == 0 || g.HoveredIdPreviousFrame == ImGui::GetItemID()))
+      hovered = ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem | ImGuiHoveredFlags_AllowWhenOverlappedByItem);
+  }
   double mx = (m.x - p0.x) * scale, my = (m.y - p0.y) * scale;
   materialsUi_->dropOnView([&] { return v.vr->pick(doc_, v.cam, int(mx), int(my), 2); });
 

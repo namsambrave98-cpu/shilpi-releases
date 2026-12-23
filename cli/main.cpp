@@ -111,8 +111,16 @@ int main(int argc, char** argv) {
   try {
     if (!in.empty()) io::importFile(d, in);
     if (cmd == "commands") {
-      for (auto* c : CommandRegistry::instance().all())
+      const bool table = a.size() >= 2 && a[1] == "table";  // for the scripts in tools/
+      for (auto* c : CommandRegistry::instance().all()) {
+        if (table) {
+          std::string al;
+          for (auto& s : c->aliases) al += (al.empty() ? "" : ", ") + s;
+          std::cout << c->name << "\t" << al << "\t" << c->group << "\t" << personaName(c->persona) << "\t" << c->help << "\n";
+          continue;
+        }
         std::cout << c->name << "  [" << c->group << ", " << personaName(c->persona) << "]  " << c->help << "\n";
+      }
       return 0;
     }
     if (cmd == "info" && a.size() >= 2) {

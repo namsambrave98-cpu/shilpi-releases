@@ -4,18 +4,18 @@ Build order for matching Rhino. Names come from McNeel's public Rhino 8 command 
 
 Status: **has** means Akriti has a command of that name (or a Rhino alias). **partial** means a related Akriti command covers part of it. **lacks** means nothing yet. **not applicable** means the command only makes sense inside Rhino itself (its licence, plug-ins, account or website); the note says why, and these are not built. The last column says how the Akriti command was checked: by hand with the mouse in the running app, run in the app from its command line, by an automated test, or not yet tried. A "has" is not a claim that every Rhino option is there.
 
-Totals: 1075 Rhino commands listed. has 474, partial 9, lacks 569, not applicable 23.
+Totals: 1075 Rhino commands listed. has 580, partial 9, lacks 463, not applicable 23.
 
 | Group | has | partial | lacks | not applicable |
 |---|---|---|---|---|
 | P1 surfaces | 97 | 0 | 0 | 0 |
 | P2 modelling | 85 | 0 | 1 | 0 |
-| everyday work | 185 | 2 | 182 | 0 |
-| meshes | 2 | 0 | 107 | 0 |
+| everyday work | 189 | 2 | 178 | 0 |
+| meshes | 96 | 0 | 13 | 0 |
 | SubD | 0 | 0 | 55 | 0 |
-| rendering | 28 | 0 | 51 | 0 |
-| display and interface | 77 | 0 | 90 | 0 |
-| file and settings | 0 | 7 | 72 | 0 |
+| rendering | 27 | 0 | 52 | 0 |
+| display and interface | 83 | 0 | 84 | 0 |
+| file and settings | 3 | 7 | 69 | 0 |
 | hardware (digitizer arms) | 0 | 0 | 11 | 0 |
 | not applicable | 0 | 0 | 0 | 23 |
 
@@ -38,7 +38,7 @@ Totals: 1075 Rhino commands listed. has 474, partial 9, lacks 569, not applicabl
 | DupBorder | P1 surfaces |  | has | run in the app |  |
 | DupEdge | P1 surfaces |  | has | run in the app |  |
 | DupFaceBorder | P1 surfaces |  | has | run in the app |  |
-| EdgeContinuity | P1 surfaces |  | has | tested in app by hand |  |
+| EdgeContinuity | P1 surfaces |  | has | run in the app |  |
 | EdgeSrf | P1 surfaces |  | has | run in the app |  |
 | EMap | P1 surfaces |  | has | run in the app |  |
 | EvaluateUVPt | P1 surfaces |  | has | run in the app |  |
@@ -64,11 +64,11 @@ Totals: 1075 Rhino commands listed. has 474, partial 9, lacks 569, not applicabl
 | Flip | P1 surfaces |  | has | run in the app |  |
 | FlowAlongSrf | P1 surfaces |  | has | run in the app | missing: no Rigid or Constrain normal options |
 | Heightfield | P1 surfaces |  | has | tested in app by hand |  |
-| InsertKnot | P1 surfaces |  | has | tested in app by hand |  |
+| InsertKnot | P1 surfaces |  | has | run in the app |  |
 | InterpCrvOnSrf | P1 surfaces |  | has | run in the app |  |
 | Intersect | P1 surfaces |  | has | tested in app by hand |  |
 | IntersectTwoSets | P1 surfaces |  | has | run in the app |  |
-| Join | P1 surfaces |  | has | tested in app by hand | missing: no tolerance option |
+| Join | P1 surfaces |  | has | run in the app | missing: no tolerance option |
 | JoinEdge | P1 surfaces |  | has | run in the app |  |
 | Loft | P1 surfaces |  | has | run in the app |  |
 | MakeNonPeriodic | P1 surfaces |  | has | run in the app |  |
@@ -79,13 +79,13 @@ Totals: 1075 Rhino commands listed. has 474, partial 9, lacks 569, not applicabl
 | MergeSrf | P1 surfaces |  | has | run in the app |  |
 | NetworkSrf | P1 surfaces |  | has | run in the app |  |
 | OffsetSrf | P1 surfaces |  | has | run in the app | missing: no Solid, Loose, per-face flip; keeps the input |
-| OrientOnSrf | P1 surfaces |  | has | run in the app | missing: asking scale and rotation again for every copy |
+| OrientOnSrf | P1 surfaces |  | has | run in the app |  |
 | Patch | P1 surfaces |  | has | run in the app |  |
 | Pipe | P1 surfaces |  | has | run in the app | missing: one radius only; no start/end radii, Thick, round caps |
 | PlanarSrf | P1 surfaces |  | has | run in the app |  |
 | Plane | P1 surfaces |  | has | run in the app |  |
 | Project | P1 surfaces |  | has | run in the app |  |
-| ProjectToCPlane | P1 surfaces |  | has | run in the app | |
+| ProjectToCPlane | P1 surfaces |  | has | run in the app |  |
 | Pull | P1 surfaces |  | has | run in the app |  |
 | RailRevolve | P1 surfaces |  | has | run in the app |  |
 | Rebuild | P1 surfaces |  | has | run in the app |  |
@@ -118,15 +118,15 @@ Totals: 1075 Rhino commands listed. has 474, partial 9, lacks 569, not applicabl
 | Untrim | P1 surfaces |  | has | run in the app |  |
 | UntrimAll | P1 surfaces |  | has | run in the app |  |
 | Zebra | P1 surfaces |  | has | tested in app by hand |  |
-| Align | P2 modelling |  | has | run in the app | |
+| Align | P2 modelling |  | has | run in the app | missing: no Concentric option |
 | Angle | P2 modelling |  | has | run in the app |  |
 | Arc | P2 modelling |  | has | run in the app | missing: three points only; no centre-start-end or tangent options |
 | ArcBlend | P2 modelling |  | has | run in the app |  |
 | Area | P2 modelling |  | has | run in the app |  |
-| Array | P2 modelling |  | has | run in the app | |
-| ArrayCrv | P2 modelling |  | has | run in the app | |
-| ArrayLinear | P2 modelling |  | has | run in the app | |
-| ArrayPolar | P2 modelling |  | has | run in the app | |
+| Array | P2 modelling |  | has | automated test |  |
+| ArrayCrv | P2 modelling |  | has | run in the app | missing: number of items only; no spacing by distance |
+| ArrayLinear | P2 modelling |  | has | run in the app | missing: no ArrayRect 3D grid |
+| ArrayPolar | P2 modelling |  | has | run in the app |  |
 | Bend | P2 modelling |  | has | run in the app | missing: angle typed, not a point to bend through; no Symmetric |
 | BlendCrv | P2 modelling |  | has | run in the app |  |
 | BlendEdge | P2 modelling |  | has | run in the app | missing: curvature-continuous only where each blend ends on flat faces, else stays round; no variable radius |
@@ -145,17 +145,17 @@ Totals: 1075 Rhino commands listed. has 474, partial 9, lacks 569, not applicabl
 | CloseCrv | P2 modelling |  | has | run in the app |  |
 | Cone | P2 modelling |  | has | run in the app | missing: no direction constraint |
 | Conic | P2 modelling |  | has | run in the app |  |
-| Copy | P2 modelling |  | has | run in the app | |
+| Copy | P2 modelling |  | has | run in the app | missing: one copy per run; no InPlace |
 | CPlane | P2 modelling |  | has | run in the app |  |
 | CreateSolid | P2 modelling |  | has | run in the app | missing: every enclosed space becomes a solid |
 | Curve | P2 modelling |  | has | run in the app |  |
 | CurveBoolean | P2 modelling |  | has | run in the app | missing: no AllRegions option |
 | Cylinder | P2 modelling |  | has | run in the app |  |
-| Dim | P2 modelling |  | has | tested in app by hand |  |
-| DimAligned | P2 modelling |  | has | tested in app by hand |  |
-| DimAngle | P2 modelling |  | has | tested in app by hand |  |
-| DimDiameter | P2 modelling |  | has | tested in app by hand |  |
-| DimRadius | P2 modelling |  | has | tested in app by hand |  |
+| Dim | P2 modelling |  | has | run in the app |  |
+| DimAligned | P2 modelling |  | has | run in the app |  |
+| DimAngle | P2 modelling |  | has | run in the app |  |
+| DimDiameter | P2 modelling |  | has | run in the app |  |
+| DimRadius | P2 modelling |  | has | run in the app |  |
 | Dir | P2 modelling |  | has | run in the app | missing: flips with an option; no direction arrows drawn yet |
 | Distance | P2 modelling |  | has | run in the app |  |
 | Divide | P2 modelling |  | has | run in the app |  |
@@ -166,23 +166,23 @@ Totals: 1075 Rhino commands listed. has 474, partial 9, lacks 569, not applicabl
 | FilletEdge | P2 modelling |  | has | run in the app | missing: all edges or named edges; no variable radius, rail type |
 | FitCrv | P2 modelling |  | has | run in the app |  |
 | Flow | P2 modelling |  | has | run in the app | missing: no Rigid, Stretch or Local options |
-| Hatch | P2 modelling |  | has | tested in app by hand | no gradient fills |
+| Hatch | P2 modelling |  | has | run in the app |  |
 | Helix | P2 modelling |  | has | run in the app | missing: no Vertical or AroundCurve options |
 | Hyperbola | P2 modelling |  | has | run in the app |  |
 | InterpCrv | P2 modelling |  | has | run in the app |  |
-| Leader | P2 modelling |  | has | tested in app by hand |  |
+| Leader | P2 modelling |  | has | run in the app |  |
 | Length | P2 modelling |  | has | run in the app |  |
 | Line | P2 modelling |  | has | run in the app |  |
 | Lines | P2 modelling |  | has | run in the app |  |
-| Make2D | P2 modelling |  | has | tested in app by hand |  |
+| Make2D | P2 modelling |  | has | run in the app | missing: no hidden lines, silhouettes or layout placement |
 | MatchCrvDir | P2 modelling |  | has | run in the app |  |
-| Mirror | P2 modelling |  | has | run in the app | |
-| Move | P2 modelling |  | has | run in the app | |
+| Mirror | P2 modelling |  | has | run in the app | missing: mirror line on the construction plane only |
+| Move | P2 modelling |  | has | run in the app |  |
 | MoveFace | P2 modelling |  | has | run in the app | missing: along the face normal only |
 | Offset | P2 modelling |  | has | run in the app | missing: no Through point, corner styles, BothSides, Cap |
 | OffsetCrvOnSrf | P2 modelling |  | has | run in the app | missing: one distance; no through-point |
-| Orient | P2 modelling |  | has | run in the app | |
-| Orient3Pt | P2 modelling |  | has | run in the app | |
+| Orient | P2 modelling |  | has | run in the app |  |
+| Orient3Pt | P2 modelling |  | has | run in the app |  |
 | Parabola | P2 modelling |  | has | run in the app |  |
 | Point | P2 modelling |  | has | run in the app |  |
 | Points | P2 modelling |  | has | run in the app |  |
@@ -190,33 +190,33 @@ Totals: 1075 Rhino commands listed. has 474, partial 9, lacks 569, not applicabl
 | Polyline | P2 modelling |  | has | run in the app |  |
 | Pyramid | P2 modelling |  | has | run in the app |  |
 | Rectangle | P2 modelling |  | has | run in the app |  |
-| Rotate | P2 modelling |  | has | run in the app | |
-| Rotate3D | P2 modelling |  | has | run in the app | |
-| Scale | P2 modelling |  | has | run in the app | |
-| Scale1D | P2 modelling |  | has | run in the app | |
-| Scale2D | P2 modelling |  | has | run in the app | |
-| ScaleNU | P2 modelling |  | has | run in the app | |
+| Rotate | P2 modelling |  | has | run in the app |  |
+| Rotate3D | P2 modelling |  | has | run in the app |  |
+| Scale | P2 modelling |  | has | run in the app |  |
+| Scale1D | P2 modelling |  | has | run in the app | missing: construction plane x only, not any direction |
+| Scale2D | P2 modelling |  | has | run in the app |  |
+| ScaleNU | P2 modelling |  | has | run in the app |  |
 | Shell | P2 modelling |  | has | run in the app | missing: open faces typed by name, not clicked |
 | Sphere | P2 modelling |  | has | run in the app |  |
 | Spiral | P2 modelling |  | has | run in the app | missing: no AroundCurve option |
 | Taper | P2 modelling |  | has | run in the app | missing: no Flat or Infinite options |
-| Text | P2 modelling |  | has | tested in app by hand | no stacked fractions |
+| Text | P2 modelling |  | has | run in the app |  |
 | Torus | P2 modelling |  | has | run in the app |  |
 | Twist | P2 modelling |  | has | run in the app | missing: no Infinite or Smooth options |
 | Volume | P2 modelling |  | has | run in the app |  |
-| 3DFace | P3 later | everyday work | lacks |  |  |
+| 3DFace | P3 later | everyday work | has | not yet tried |  |
 | 3View | P3 later | display and interface | lacks |  |  |
 | 4View | P3 later | display and interface | has | run in the app |  |
 | About | P3 later | not applicable | not applicable |  | Rhino's own about box; Akriti has Help > About |
 | AcadSchemes | P3 later | file and settings | lacks |  |  |
 | AddGuide | P3 later | everyday work | lacks |  |  |
 | AddMissingBlockAttributeKeys | P3 later | file and settings | lacks |  |  |
-| AddNextU | P3 later | everyday work | has | not yet tried |  |
-| AddNextV | P3 later | everyday work | has | not yet tried |  |
-| AddNgonsToMesh | P3 later | meshes | lacks |  |  |
+| AddNextU | P3 later | everyday work | lacks |  |  |
+| AddNextV | P3 later | everyday work | lacks |  |  |
+| AddNgonsToMesh | P3 later | meshes | has | automated test |  |
 | AddObjectsToBlock | P3 later | everyday work | lacks |  |  |
-| AddPrevU | P3 later | everyday work | has | not yet tried |  |
-| AddPrevV | P3 later | everyday work | has | not yet tried |  |
+| AddPrevU | P3 later | everyday work | lacks |  |  |
+| AddPrevV | P3 later | everyday work | lacks |  |  |
 | AddToGroup | P3 later | everyday work | has | run in the app |  |
 | Alerter | P3 later | not applicable | not applicable |  | Rhino's internal alert test command |
 | AlignProfiles | P3 later | everyday work | lacks |  |  |
@@ -225,7 +225,7 @@ Totals: 1075 Rhino commands listed. has 474, partial 9, lacks 569, not applicabl
 | ApplyCurves | P3 later | everyday work | lacks |  |  |
 | ApplyCustomMapping | P3 later | rendering | has | automated test |  |
 | ApplyCylindricalMapping | P3 later | rendering | has | tested in app by hand |  |
-| ApplyMesh | P3 later | meshes | lacks |  |  |
+| ApplyMesh | P3 later | meshes | has | not yet tried |  |
 | ApplyMeshUVN | P3 later | meshes | lacks |  |  |
 | ApplyOcsMapping | P3 later | rendering | has | automated test |  |
 | ApplyPlanarMapping | P3 later | rendering | has | automated test |  |
@@ -233,10 +233,10 @@ Totals: 1075 Rhino commands listed. has 474, partial 9, lacks 569, not applicabl
 | ApplySurfaceMapping | P3 later | rendering | has | automated test |  |
 | AreaCentroid | P3 later | everyday work | has | run in the app |  |
 | AreaMoments | P3 later | everyday work | has | run in the app |  |
-| ArrayCrvOnSrf | P3 later | everyday work | has | run in the app | |
+| ArrayCrvOnSrf | P3 later | everyday work | has | automated test |  |
 | ArrayHole | P3 later | everyday work | has | run in the app |  |
 | ArrayHolePolar | P3 later | everyday work | has | run in the app |  |
-| Arrowhead | P3 later | everyday work | has | tested in app by hand |  |
+| Arrowhead | P3 later | everyday work | has | automated test |  |
 | AssignBlankTexture | P3 later | rendering | lacks |  |  |
 | AttachGHSData | P3 later | file and settings | lacks |  |  |
 | Audit | P3 later | file and settings | lacks |  |  |
@@ -256,7 +256,7 @@ Totals: 1075 Rhino commands listed. has 474, partial 9, lacks 569, not applicabl
 | BlockResetScale | P3 later | everyday work | lacks |  |  |
 | Boss | P3 later | everyday work | lacks |  |  |
 | Bounce | P3 later | everyday work | lacks |  |  |
-| BoxEdit | P3 later | everyday work | has | run in the app | missing: history |
+| BoxEdit | P3 later | everyday work | has | automated test |  |
 | Bridge | P3 later | SubD | lacks |  |  |
 | BringForward | P3 later | everyday work | lacks |  |  |
 | BringToFront | P3 later | everyday work | lacks |  |  |
@@ -266,11 +266,11 @@ Totals: 1075 Rhino commands listed. has 474, partial 9, lacks 569, not applicabl
 | CalcRPN | P3 later | everyday work | lacks |  |  |
 | Camera | P3 later | display and interface | lacks |  |  |
 | Cancel | P3 later | display and interface | lacks |  |  |
-| Centermark | P3 later | everyday work | has | tested in app by hand |  |
+| Centermark | P3 later | everyday work | has | automated test |  |
 | ChangeLayer | P3 later | everyday work | has | run in the app |  |
-| ChangeSpace | P3 later | everyday work | lacks |  |  |
+| ChangeSpace | P3 later | everyday work | has | automated test |  |
 | ChangeToCurrentLayer | P3 later | everyday work | has | run in the app |  |
-| Check | P3 later | file and settings | lacks |  |  |
+| Check | P3 later | file and settings | has | automated test |  |
 | CheckInLicense | P3 later | not applicable | not applicable |  | returns a Rhino licence to McNeel's licence server |
 | CheckNewObjects | P3 later | file and settings | lacks |  |  |
 | CheckOutLicense | P3 later | not applicable | not applicable |  | borrows a Rhino licence from McNeel's licence server |
@@ -278,7 +278,7 @@ Totals: 1075 Rhino commands listed. has 474, partial 9, lacks 569, not applicabl
 | ClearAllMeshes | P3 later | meshes | lacks |  |  |
 | ClearAllObjectDisplayModes | P3 later | display and interface | lacks |  |  |
 | ClearAnalysisMeshes | P3 later | meshes | lacks |  |  |
-| ClearClippingSections | P3 later | everyday work | lacks |  |  |
+| ClearClippingSections | P3 later | everyday work | has | automated test |  |
 | ClearDrawOrder | P3 later | everyday work | lacks |  |  |
 | ClearUndo | P3 later | file and settings | lacks |  |  |
 | ClippingDrawings | P3 later | everyday work | lacks |  |  |
@@ -288,25 +288,25 @@ Totals: 1075 Rhino commands listed. has 474, partial 9, lacks 569, not applicabl
 | CloseRenderWindow | P3 later | rendering | lacks |  |  |
 | ClosestPt | P3 later | everyday work | has | run in the app |  |
 | CloseViewport | P3 later | display and interface | lacks |  |  |
-| CollapseMeshEdge | P3 later | meshes | lacks |  |  |
-| CollapseMeshFace | P3 later | meshes | lacks |  |  |
-| CollapseMeshFacesByArea | P3 later | meshes | lacks |  |  |
-| CollapseMeshFacesByAspectRatio | P3 later | meshes | lacks |  |  |
-| CollapseMeshFacesByEdgeLength | P3 later | meshes | lacks |  |  |
-| CollapseMeshVertex | P3 later | meshes | lacks |  |  |
+| CollapseMeshEdge | P3 later | meshes | has | not yet tried |  |
+| CollapseMeshFace | P3 later | meshes | has | not yet tried |  |
+| CollapseMeshFacesByArea | P3 later | meshes | has | not yet tried |  |
+| CollapseMeshFacesByAspectRatio | P3 later | meshes | has | not yet tried |  |
+| CollapseMeshFacesByEdgeLength | P3 later | meshes | has | not yet tried |  |
+| CollapseMeshVertex | P3 later | meshes | has | not yet tried |  |
 | CommandHelp | P3 later | display and interface | has | run in the app |  |
 | CommandHistory | P3 later | display and interface | has | run in the app |  |
 | CommandList | P3 later | display and interface | has | run in the app |  |
 | CommandPrompt | P3 later | display and interface | lacks |  |  |
 | Commands | P3 later | display and interface | has | run in the app |  |
-| ComputeVertexColors | P3 later | meshes | lacks |  |  |
+| ComputeVertexColors | P3 later | meshes | has | automated test |  |
 | Connect | P3 later | everyday work | lacks |  |  |
 | Containers | P3 later | everyday work | lacks |  |  |
 | ContentFilter | P3 later | rendering | lacks |  |  |
 | ContinueCurve | P3 later | everyday work | lacks |  |  |
 | ContinueInterpCrv | P3 later | everyday work | lacks |  |  |
 | Convert | P3 later | everyday work | lacks |  |  |
-| ConvertDots | P3 later | everyday work | has | run in the app |  |
+| ConvertDots | P3 later | everyday work | has | automated test |  |
 | ConvertExtrusion | P3 later | everyday work | lacks |  |  |
 | ConvertTextToBlockAttribute | P3 later | everyday work | lacks |  |  |
 | ConvertToBeziers | P3 later | everyday work | has | run in the app |  |
@@ -314,7 +314,7 @@ Totals: 1075 Rhino commands listed. has 474, partial 9, lacks 569, not applicabl
 | CopyCPlaneSettingsToAll | P3 later | display and interface | lacks |  |  |
 | CopyCPlaneToAll | P3 later | display and interface | has | run in the app |  |
 | CopyHole | P3 later | everyday work | has | run in the app |  |
-| CopyLayout | P3 later | everyday work | lacks |  |  |
+| CopyLayout | P3 later | everyday work | has | automated test |  |
 | CopyLinkedBlockDefinition | P3 later | everyday work | lacks |  |  |
 | CopyRenderWindowToClipboard | P3 later | rendering | lacks |  |  |
 | CopyToClipboard | P3 later | everyday work | lacks |  |  |
@@ -331,7 +331,7 @@ Totals: 1075 Rhino commands listed. has 474, partial 9, lacks 569, not applicabl
 | CrvStart | P3 later | everyday work | lacks |  |  |
 | CSec | P3 later | everyday work | lacks |  |  |
 | CullControlPolygon | P3 later | everyday work | lacks |  |  |
-| CullDegenerateMeshFaces | P3 later | meshes | lacks |  |  |
+| CullDegenerateMeshFaces | P3 later | meshes | has | not yet tried |  |
 | Curvature | P3 later | everyday work | has | run in the app |  |
 | CurvatureAnalysisOff | P3 later | display and interface | has | run in the app |  |
 | CurvatureGraph | P3 later | everyday work | has | tested in app by hand |  |
@@ -344,9 +344,9 @@ Totals: 1075 Rhino commands listed. has 474, partial 9, lacks 569, not applicabl
 | DecimalPoint | P3 later | display and interface | lacks |  |  |
 | Delete | P3 later | everyday work | has | run in the app |  |
 | DeleteFaces | P3 later | SubD | lacks |  |  |
-| DeleteMeshNgons | P3 later | meshes | lacks |  |  |
+| DeleteMeshNgons | P3 later | meshes | has | not yet tried |  |
 | DeleteSubCrv | P3 later | everyday work | has | run in the app |  |
-| Detail | P3 later | everyday work | lacks |  |  |
+| Detail | P3 later | everyday work | has | not yet tried |  |
 | Diameter | P3 later | everyday work | has | run in the app | missing: reports only; no dimension placed |
 | DigBeep | P3 later | hardware (digitizer arms) | lacks |  |  |
 | DigCalibrate | P3 later | hardware (digitizer arms) | lacks |  |  |
@@ -359,26 +359,26 @@ Totals: 1075 Rhino commands listed. has 474, partial 9, lacks 569, not applicabl
 | DigScale | P3 later | hardware (digitizer arms) | lacks |  |  |
 | DigSection | P3 later | hardware (digitizer arms) | lacks |  |  |
 | DigSketch | P3 later | hardware (digitizer arms) | lacks |  |  |
-| DimArea | P3 later | everyday work | has | run in the app |  |
-| DimCreaseAngle | P3 later | everyday work | has | run in the app |  |
-| DimCurveLength | P3 later | everyday work | has | run in the app |  |
-| DimOrdinate | P3 later | everyday work | has | tested in app by hand |  |
-| DimRecenterText | P3 later | everyday work | has | run in the app |  |
-| DimRotated | P3 later | everyday work | has | run in the app |  |
-| DimVolume | P3 later | everyday work | has | run in the app |  |
+| DimArea | P3 later | everyday work | has | automated test |  |
+| DimCreaseAngle | P3 later | everyday work | has | automated test |  |
+| DimCurveLength | P3 later | everyday work | has | automated test |  |
+| DimOrdinate | P3 later | everyday work | has | automated test |  |
+| DimRecenterText | P3 later | everyday work | has | automated test |  |
+| DimRotated | P3 later | everyday work | has | automated test |  |
+| DimVolume | P3 later | everyday work | has | automated test |  |
 | DirectionalLight | P3 later | rendering | lacks |  |  |
 | DisableClippingPlane | P3 later | everyday work | has | run in the app |  |
 | DisableOsnap | P3 later | display and interface | has | run in the app |  |
 | DisplayCommandPrompt | P3 later | display and interface | lacks |  |  |
 | DisplayProperties | P3 later | display and interface | lacks |  |  |
-| Distribute | P3 later | everyday work | has | run in the app | |
+| Distribute | P3 later | everyday work | has | automated test |  |
 | DivideAlongCreases | P3 later | SubD | lacks |  |  |
 | DocumentProperties | P3 later | file and settings | lacks |  |  |
 | DocumentPropertiesPage | P3 later | file and settings | lacks |  |  |
 | DocumentText | P3 later | file and settings | lacks |  |  |
 | DollyZoom | P3 later | display and interface | lacks |  |  |
 | Domain | P3 later | everyday work | lacks |  |  |
-| Dot | P3 later | everyday work | has | tested in app by hand |  |
+| Dot | P3 later | everyday work | has | automated test |  |
 | DownloadLibraryTextures | P3 later | rendering | lacks |  |  |
 | DraftAngleAnalysisOff | P3 later | display and interface | has | run in the app |  |
 | DraftAnglePoint | P3 later | everyday work | lacks |  |  |
@@ -386,16 +386,16 @@ Totals: 1075 Rhino commands listed. has 474, partial 9, lacks 569, not applicabl
 | DragMode | P3 later | display and interface | lacks |  |  |
 | DragStrength | P3 later | display and interface | lacks |  |  |
 | DrapePt | P3 later | everyday work | lacks |  |  |
-| DupAnnotationStyle | P3 later | everyday work | has | run in the app |  |
+| DupAnnotationStyle | P3 later | everyday work | has | automated test |  |
 | DupLayer | P3 later | everyday work | has | run in the app | missing: copies one layer, not its sub-layers |
-| DupMeshEdge | P3 later | meshes | lacks |  |  |
-| DupMeshHoleBoundary | P3 later | meshes | lacks |  |  |
+| DupMeshEdge | P3 later | meshes | has | not yet tried |  |
+| DupMeshHoleBoundary | P3 later | meshes | has | not yet tried |  |
 | EarthAnchorPoint | P3 later | rendering | lacks |  |  |
 | Echo | P3 later | file and settings | lacks |  |  |
 | EditClippingDrawings | P3 later | everyday work | lacks |  |  |
 | EditLightByHighlight | P3 later | rendering | lacks |  |  |
 | EditLightByLooking | P3 later | rendering | lacks |  |  |
-| EditPtOn | P3 later | everyday work | has | tested in app by hand |  |
+| EditPtOn | P3 later | everyday work | lacks |  |  |
 | EditPythonScript | P3 later | file and settings | lacks |  |  |
 | EditScript | P3 later | file and settings | lacks |  |  |
 | EMapOff | P3 later | display and interface | has | run in the app |  |
@@ -416,40 +416,40 @@ Totals: 1075 Rhino commands listed. has 474, partial 9, lacks 569, not applicabl
 | ExportWithOrigin | P3 later | file and settings | lacks |  |  |
 | ExtendCrvOnSrf | P3 later | everyday work | lacks |  |  |
 | ExtendDynamic | P3 later | everyday work | lacks |  |  |
-| ExtractAnalysisMesh | P3 later | meshes | lacks |  |  |
-| ExtractBadSrf | P3 later | file and settings | lacks |  |  |
+| ExtractAnalysisMesh | P3 later | meshes | has | not yet tried |  |
+| ExtractBadSrf | P3 later | file and settings | has | not yet tried |  |
 | ExtractClippingSections | P3 later | everyday work | lacks |  |  |
 | ExtractClippingSlices | P3 later | everyday work | lacks |  |  |
-| ExtractConnectedMeshFaces | P3 later | meshes | lacks |  |  |
+| ExtractConnectedMeshFaces | P3 later | meshes | has | not yet tried |  |
 | ExtractControlPolygon | P3 later | everyday work | lacks |  |  |
 | ExtractCurvatureGraph | P3 later | everyday work | lacks |  |  |
 | ExtractCustomMappingObject | P3 later | rendering | has | automated test |  |
-| ExtractDuplicateMeshFaces | P3 later | meshes | lacks |  |  |
+| ExtractDuplicateMeshFaces | P3 later | meshes | has | not yet tried |  |
 | ExtractLineTypeSegments | P3 later | everyday work | lacks |  |  |
-| ExtractMeshEdges | P3 later | meshes | lacks |  |  |
-| ExtractMeshFaces | P3 later | meshes | lacks |  |  |
-| ExtractMeshFacesByArea | P3 later | meshes | lacks |  |  |
-| ExtractMeshFacesByAspectRatio | P3 later | meshes | lacks |  |  |
-| ExtractMeshFacesByDraftAngle | P3 later | meshes | lacks |  |  |
-| ExtractMeshFacesByEdgeLength | P3 later | meshes | lacks |  |  |
-| ExtractMeshPart | P3 later | meshes | lacks |  |  |
-| ExtractNonManifoldMeshEdges | P3 later | meshes | lacks |  |  |
+| ExtractMeshEdges | P3 later | meshes | has | not yet tried |  |
+| ExtractMeshFaces | P3 later | meshes | has | tested in app by hand |  |
+| ExtractMeshFacesByArea | P3 later | meshes | has | not yet tried |  |
+| ExtractMeshFacesByAspectRatio | P3 later | meshes | has | not yet tried |  |
+| ExtractMeshFacesByDraftAngle | P3 later | meshes | has | not yet tried |  |
+| ExtractMeshFacesByEdgeLength | P3 later | meshes | has | not yet tried |  |
+| ExtractMeshPart | P3 later | meshes | has | not yet tried |  |
+| ExtractNonManifoldMeshEdges | P3 later | meshes | has | not yet tried |  |
 | ExtractOriginalCaptives | P3 later | everyday work | lacks |  |  |
 | ExtractPipedCurve | P3 later | everyday work | lacks |  |  |
 | ExtractPt | P3 later | everyday work | has | run in the app |  |
-| ExtractRenderMesh | P3 later | meshes | lacks |  |  |
+| ExtractRenderMesh | P3 later | meshes | has | not yet tried |  |
 | ExtractSubCrv | P3 later | everyday work | has | run in the app |  |
-| ExtractUVMesh | P3 later | meshes | lacks |  |  |
+| ExtractUVMesh | P3 later | meshes | has | not yet tried |  |
 | ExtractWireframe | P3 later | display and interface | lacks |  |  |
-| ExtrudeMesh | P3 later | meshes | lacks |  |  |
+| ExtrudeMesh | P3 later | meshes | has | not yet tried |  |
 | ExtrudeSubD | P3 later | SubD | lacks |  |  |
 | Fair | P3 later | everyday work | has | run in the app | missing: relaxes control points; no curvature graph shown |
 | FileExplorer | P3 later | file and settings | lacks |  |  |
 | Fill | P3 later | SubD | lacks |  |  |
 | FilletCorners | P3 later | everyday work | lacks |  |  |
-| FillMeshHole | P3 later | meshes | lacks |  |  |
-| FillMeshHoles | P3 later | meshes | lacks |  |  |
-| FindText | P3 later | everyday work | has | run in the app |  |
+| FillMeshHole | P3 later | meshes | has | not yet tried |  |
+| FillMeshHoles | P3 later | meshes | has | automated test |  |
+| FindText | P3 later | everyday work | has | automated test |  |
 | FixedLengthCrvEdit | P3 later | everyday work | lacks |  |  |
 | FlatShade | P3 later | display and interface | lacks |  |  |
 | FoldFace | P3 later | SubD | lacks |  |  |
@@ -479,13 +479,13 @@ Totals: 1075 Rhino commands listed. has 474, partial 9, lacks 569, not applicabl
 | GumballScaleMode | P3 later | display and interface | lacks |  |  |
 | GumballSettings | P3 later | display and interface | lacks |  |  |
 | HandleCurve | P3 later | everyday work | lacks |  |  |
-| HatchBase | P3 later | everyday work | has | tested in app by hand |  |
-| HatchScale | P3 later | everyday work | has | run in the app |  |
+| HatchBase | P3 later | everyday work | has | not yet tried |  |
+| HatchScale | P3 later | everyday work | has | automated test |  |
 | HBar | P3 later | everyday work | lacks |  |  |
 | Help | P3 later | display and interface | has | run in the app |  |
 | Hide | P3 later | display and interface | has | tested in app by hand |  |
-| HideInDetail | P3 later | display and interface | lacks |  |  |
-| HideLayersInDetail | P3 later | display and interface | lacks |  |  |
+| HideInDetail | P3 later | display and interface | has | automated test |  |
+| HideLayersInDetail | P3 later | display and interface | has | not yet tried |  |
 | HidePt | P3 later | display and interface | lacks |  |  |
 | HideRenderMesh | P3 later | meshes | lacks |  |  |
 | HideSwap | P3 later | display and interface | has | run in the app |  |
@@ -503,10 +503,10 @@ Totals: 1075 Rhino commands listed. has 474, partial 9, lacks 569, not applicabl
 | IncrementalSave | P3 later | file and settings | lacks |  |  |
 | InfinitePlane | P3 later | everyday work | lacks |  |  |
 | Insert | P3 later | file and settings | lacks |  |  |
-| InsertControlPoint | P3 later | everyday work | lacks |  |  |
+| InsertControlPoint | P3 later | everyday work | has | automated test |  |
 | InsertEdge | P3 later | SubD | lacks |  |  |
-| InsertEditPoint | P3 later | everyday work | lacks |  |  |
-| InsertKink | P3 later | everyday work | lacks |  |  |
+| InsertEditPoint | P3 later | everyday work | has | not yet tried |  |
+| InsertKink | P3 later | everyday work | has | automated test |  |
 | InsertLineIntoCrv | P3 later | everyday work | lacks |  |  |
 | InsertPoint | P3 later | SubD | lacks |  |  |
 | Inset | P3 later | SubD | lacks |  |  |
@@ -524,14 +524,14 @@ Totals: 1075 Rhino commands listed. has 474, partial 9, lacks 569, not applicabl
 | Layout | P3 later | everyday work | lacks |  |  |
 | LayoutProperties | P3 later | everyday work | lacks |  |  |
 | Layouts | P3 later | everyday work | lacks |  |  |
-| Libraries | P3 later | rendering | has | tested in app by hand | the built-in library; no web library |
+| Libraries | P3 later | rendering | lacks |  |  |
 | Lights | P3 later | rendering | lacks |  |  |
 | LimitReferenceModel | P3 later | file and settings | lacks |  |  |
 | LinearLight | P3 later | rendering | lacks |  |  |
 | LineThroughPt | P3 later | everyday work | has | run in the app |  |
 | LinetypeDisplay | P3 later | display and interface | lacks |  |  |
 | Linetypes | P3 later | everyday work | lacks |  |  |
-| List | P3 later | everyday work | lacks |  |  |
+| List | P3 later | everyday work | has | automated test |  |
 | LoadScript | P3 later | file and settings | lacks |  |  |
 | Lock | P3 later | display and interface | has | tested in app by hand |  |
 | LockSwap | P3 later | display and interface | has | run in the app |  |
@@ -540,7 +540,7 @@ Totals: 1075 Rhino commands listed. has 474, partial 9, lacks 569, not applicabl
 | Logout | P3 later | not applicable | not applicable |  | signs out of a McNeel (Rhino) account |
 | MacroEditor | P3 later | file and settings | lacks |  |  |
 | Macros | P3 later | file and settings | lacks |  |  |
-| Maelstrom | P3 later | everyday work | has | run in the app | |
+| Maelstrom | P3 later | everyday work | has | automated test |  |
 | MakeHole | P3 later | everyday work | has | run in the app |  |
 | MakeSubDFriendly | P3 later | SubD | lacks |  |  |
 | MakeUniform | P3 later | everyday work | has | run in the app | missing: drops weights on rational curves |
@@ -548,45 +548,45 @@ Totals: 1075 Rhino commands listed. has 474, partial 9, lacks 569, not applicabl
 | MappingWidget | P3 later | rendering | has | tested in app by hand |  |
 | MappingWidgetOff | P3 later | rendering | has | tested in app by hand |  |
 | MarkFoci | P3 later | everyday work | lacks |  |  |
-| Match | P3 later | everyday work | has | automated test |  |
-| MatchAnnotation | P3 later | everyday work | has | run in the app |  |
+| Match | P3 later | everyday work | has | run in the app |  |
+| MatchAnnotation | P3 later | everyday work | has | automated test |  |
 | MatchLayer | P3 later | everyday work | has | run in the app |  |
 | MatchMapping | P3 later | rendering | has | automated test |  |
-| MatchMeshEdge | P3 later | meshes | lacks |  |  |
+| MatchMeshEdge | P3 later | meshes | has | not yet tried |  |
 | MatchProperties | P3 later | everyday work | has | run in the app | missing: layer, colour, line style, optionally name and user text; not material yet |
 | Materials | P3 later | rendering | has | run in the app |  |
 | Maximize | P3 later | display and interface | has | run in the app |  |
 | MaxViewport | P3 later | display and interface | has | run in the app |  |
 | Menus | P3 later | display and interface | lacks |  |  |
-| Merge2MeshFaces | P3 later | meshes | lacks |  |  |
+| Merge2MeshFaces | P3 later | meshes | has | not yet tried |  |
 | MergeAllCoplanarFaces | P3 later | everyday work | lacks |  |  |
 | MergeCoplanarFace | P3 later | everyday work | lacks |  |  |
 | MergeCrv | P3 later | everyday work | lacks |  |  |
 | MergeFaces | P3 later | everyday work | lacks |  |  |
-| Mesh | P3 later | meshes | lacks |  |  |
-| MeshBooleanDifference | P3 later | meshes | lacks |  |  |
-| MeshBooleanIntersection | P3 later | meshes | lacks |  |  |
-| MeshBooleanSplit | P3 later | meshes | lacks |  |  |
-| MeshBooleanUnion | P3 later | meshes | lacks |  |  |
-| MeshBox | P3 later | meshes | lacks |  |  |
-| MeshCone | P3 later | meshes | lacks |  |  |
-| MeshCylinder | P3 later | meshes | lacks |  |  |
-| MeshEllipsoid | P3 later | meshes | lacks |  |  |
-| MeshFromLines | P3 later | meshes | lacks |  |  |
-| MeshFromPoints | P3 later | meshes | lacks |  |  |
-| MeshIntersect | P3 later | meshes | lacks |  |  |
-| MeshOutline | P3 later | meshes | lacks |  |  |
-| MeshPatch | P3 later | meshes | lacks |  |  |
-| MeshPlane | P3 later | meshes | lacks |  |  |
-| MeshPolyline | P3 later | meshes | lacks |  |  |
-| MeshRepair | P3 later | meshes | lacks |  |  |
-| MeshSelfIntersect | P3 later | meshes | lacks |  |  |
-| MeshSphere | P3 later | meshes | lacks |  |  |
-| MeshSplit | P3 later | meshes | lacks |  |  |
-| MeshToNURB | P3 later | meshes | lacks |  |  |
-| MeshTorus | P3 later | meshes | lacks |  |  |
-| MeshTrim | P3 later | meshes | lacks |  |  |
-| MeshTruncatedCone | P3 later | meshes | lacks |  |  |
+| Mesh | P3 later | meshes | has | tested in app by hand |  |
+| MeshBooleanDifference | P3 later | meshes | has | not yet tried |  |
+| MeshBooleanIntersection | P3 later | meshes | has | not yet tried |  |
+| MeshBooleanSplit | P3 later | meshes | has | not yet tried |  |
+| MeshBooleanUnion | P3 later | meshes | has | not yet tried |  |
+| MeshBox | P3 later | meshes | has | tested in app by hand |  |
+| MeshCone | P3 later | meshes | has | automated test |  |
+| MeshCylinder | P3 later | meshes | has | automated test |  |
+| MeshEllipsoid | P3 later | meshes | has | automated test |  |
+| MeshFromLines | P3 later | meshes | has | not yet tried |  |
+| MeshFromPoints | P3 later | meshes | has | not yet tried |  |
+| MeshIntersect | P3 later | meshes | has | not yet tried |  |
+| MeshOutline | P3 later | meshes | has | automated test |  |
+| MeshPatch | P3 later | meshes | has | not yet tried |  |
+| MeshPlane | P3 later | meshes | has | automated test |  |
+| MeshPolyline | P3 later | meshes | has | not yet tried |  |
+| MeshRepair | P3 later | meshes | has | automated test |  |
+| MeshSelfIntersect | P3 later | meshes | has | not yet tried |  |
+| MeshSphere | P3 later | meshes | has | tested in app by hand |  |
+| MeshSplit | P3 later | meshes | has | automated test |  |
+| MeshToNURB | P3 later | meshes | has | automated test |  |
+| MeshTorus | P3 later | meshes | has | automated test |  |
+| MeshTrim | P3 later | meshes | has | not yet tried |  |
+| MeshTruncatedCone | P3 later | meshes | has | automated test |  |
 | MigratePlugins | P3 later | not applicable | not applicable |  | moves Rhino plug-ins between Rhino versions |
 | Minimize | P3 later | display and interface | lacks |  |  |
 | MirrorHole | P3 later | everyday work | has | run in the app |  |
@@ -613,15 +613,15 @@ Totals: 1075 Rhino commands listed. has 474, partial 9, lacks 569, not applicabl
 | NewViewport | P3 later | display and interface | lacks |  |  |
 | NextOrthoViewport | P3 later | display and interface | lacks |  |  |
 | NextPerspectiveViewport | P3 later | display and interface | lacks |  |  |
-| NextU | P3 later | everyday work | has | not yet tried |  |
-| NextV | P3 later | everyday work | has | not yet tried |  |
+| NextU | P3 later | everyday work | lacks |  |  |
+| NextV | P3 later | everyday work | lacks |  |  |
 | NextViewport | P3 later | display and interface | has | run in the app |  |
 | NextViewportToTop | P3 later | display and interface | lacks |  |  |
 | NoEcho | P3 later | file and settings | lacks |  |  |
 | NonmanifoldMerge | P3 later | meshes | has | automated test |  |
 | Notes | P3 later | file and settings | lacks |  |  |
 | Notifications | P3 later | not applicable | not applicable |  | shows messages from McNeel's account service |
-| OffsetMesh | P3 later | meshes | lacks |  |  |
+| OffsetMesh | P3 later | meshes | has | not yet tried |  |
 | OffsetMultiple | P3 later | everyday work | has | run in the app |  |
 | OffsetNormal | P3 later | everyday work | lacks |  |  |
 | OffsetSubD | P3 later | SubD | lacks |  |  |
@@ -635,8 +635,8 @@ Totals: 1075 Rhino commands listed. has 474, partial 9, lacks 569, not applicabl
 | OptionsImport | P3 later | file and settings | lacks |  |  |
 | OptionsPage | P3 later | file and settings | lacks |  |  |
 | OrientCameraToSrf | P3 later | everyday work | lacks |  |  |
-| OrientCrvToEdge | P3 later | everyday work | has | automated test | |
-| OrientOnCrv | P3 later | everyday work | has | run in the app | |
+| OrientCrvToEdge | P3 later | everyday work | has | automated test |  |
+| OrientOnCrv | P3 later | everyday work | has | automated test |  |
 | Ortho | P3 later | display and interface | has | run in the app |  |
 | OrthoAngle | P3 later | display and interface | lacks |  |  |
 | OrthoSnapToCPlaneZ | P3 later | display and interface | lacks |  |  |
@@ -658,27 +658,27 @@ Totals: 1075 Rhino commands listed. has 474, partial 9, lacks 569, not applicabl
 | Planar | P3 later | everyday work | lacks |  |  |
 | PlanarDifference | P3 later | everyday work | has | run in the app |  |
 | PlanarIntersection | P3 later | everyday work | has | run in the app |  |
-| PlanarMesh | P3 later | meshes | lacks |  |  |
+| PlanarMesh | P3 later | meshes | has | automated test |  |
 | PlanarUnion | P3 later | everyday work | has | run in the app |  |
 | PlaneThroughPt | P3 later | everyday work | has | run in the app |  |
 | PlayAnimation | P3 later | rendering | lacks |  |  |
 | PlugInManager | P3 later | not applicable | not applicable |  | loads and unloads Rhino plug-ins (.rhp files), which only run inside Rhino |
-| PointCloud | P3 later | meshes | lacks |  |  |
-| PointCloudContour | P3 later | meshes | lacks |  |  |
-| PointCloudSection | P3 later | meshes | lacks |  |  |
+| PointCloud | P3 later | meshes | has | not yet tried |  |
+| PointCloudContour | P3 later | meshes | has | not yet tried |  |
+| PointCloudSection | P3 later | meshes | has | not yet tried |  |
 | PointDeviation | P3 later | everyday work | lacks |  |  |
 | PointGrid | P3 later | everyday work | has | run in the app |  |
 | PointLight | P3 later | rendering | lacks |  |  |
 | PointsFromUV | P3 later | everyday work | lacks |  |  |
 | PointsOff | P3 later | display and interface | has | run in the app |  |
 | PointsOn | P3 later | everyday work | has | tested in app by hand |  |
-| PolygonCount | P3 later | meshes | lacks |  |  |
-| PolylineOnMesh | P3 later | meshes | lacks |  |  |
+| PolygonCount | P3 later | meshes | has | not yet tried |  |
+| PolylineOnMesh | P3 later | meshes | has | not yet tried |  |
 | PopupMenu | P3 later | display and interface | lacks |  |  |
 | PopupPopular | P3 later | display and interface | lacks |  |  |
 | PopupToolbar | P3 later | display and interface | lacks |  |  |
-| PrevU | P3 later | everyday work | has | not yet tried |  |
-| PrevV | P3 later | everyday work | has | not yet tried |  |
+| PrevU | P3 later | everyday work | lacks |  |  |
+| PrevV | P3 later | everyday work | lacks |  |  |
 | PrevViewport | P3 later | display and interface | has | run in the app |  |
 | Print | P3 later | file and settings | lacks |  |  |
 | PrintDisplay | P3 later | file and settings | lacks |  |  |
@@ -690,7 +690,7 @@ Totals: 1075 Rhino commands listed. has 474, partial 9, lacks 569, not applicabl
 | PurgeRefObjects | P3 later | file and settings | lacks |  |  |
 | PushPull | P3 later | everyday work | lacks |  |  |
 | PushViewportToBack | P3 later | display and interface | lacks |  |  |
-| QuadrangulateMesh | P3 later | meshes | lacks |  |  |
+| QuadrangulateMesh | P3 later | meshes | has | not yet tried |  |
 | QuadRemesh | P3 later | meshes | lacks |  |  |
 | Radiate | P3 later | everyday work | lacks |  |  |
 | RadiateFind | P3 later | everyday work | lacks |  |  |
@@ -699,30 +699,30 @@ Totals: 1075 Rhino commands listed. has 474, partial 9, lacks 569, not applicabl
 | ReadEveryIGESEntity | P3 later | file and settings | lacks |  |  |
 | ReadViewportsFromFile | P3 later | file and settings | lacks |  |  |
 | RebuildCrvNonUniform | P3 later | everyday work | has | run in the app |  |
-| RebuildMesh | P3 later | meshes | lacks |  |  |
-| RebuildMeshNormals | P3 later | meshes | lacks |  |  |
+| RebuildMesh | P3 later | meshes | has | not yet tried |  |
+| RebuildMeshNormals | P3 later | meshes | has | not yet tried |  |
 | RecordAnimation | P3 later | rendering | lacks |  |  |
 | RectangularLight | P3 later | rendering | lacks |  |  |
 | Redo | P3 later | everyday work | has | run in the app |  |
 | RedoMultiple | P3 later | everyday work | lacks |  |  |
 | RedoView | P3 later | display and interface | has | run in the app |  |
-| ReduceMesh | P3 later | meshes | lacks |  |  |
-| ReducePointCloud | P3 later | meshes | lacks |  |  |
+| ReduceMesh | P3 later | meshes | has | not yet tried |  |
+| ReducePointCloud | P3 later | meshes | has | not yet tried |  |
 | ReducePolyline | P3 later | everyday work | has | run in the app |  |
 | Reflect | P3 later | SubD | lacks |  |  |
 | RefreshAllTextures | P3 later | rendering | has | automated test |  |
 | RefreshShade | P3 later | display and interface | lacks |  |  |
 | ReleaseFromCage | P3 later | everyday work | lacks |  |  |
-| RemapCPlane | P3 later | everyday work | has | run in the app | |
-| RememberCopyOptions | P3 later | everyday work | has | run in the app | |
+| RemapCPlane | P3 later | everyday work | has | automated test |  |
+| RememberCopyOptions | P3 later | everyday work | has | not yet tried |  |
 | RemoveAllNakedMicroEdges | P3 later | everyday work | lacks |  |  |
-| RemoveControlPoint | P3 later | everyday work | lacks |  |  |
+| RemoveControlPoint | P3 later | everyday work | has | automated test |  |
 | RemoveCrease | P3 later | SubD | lacks |  |  |
 | RemoveFromGroup | P3 later | everyday work | has | run in the app |  |
 | RemoveGuide | P3 later | everyday work | lacks |  |  |
 | RemoveMappingChannel | P3 later | rendering | has | automated test |  |
-| RemoveMultiKnot | P3 later | everyday work | lacks |  |  |
-| RemovePerFaceColors | P3 later | meshes | lacks |  |  |
+| RemoveMultiKnot | P3 later | everyday work | has | automated test |  |
+| RemovePerFaceColors | P3 later | meshes | has | not yet tried |  |
 | RemoveSymmetry | P3 later | SubD | lacks |  |  |
 | Render | P3 later | rendering | lacks |  |  |
 | RenderArctic | P3 later | rendering | lacks |  |  |
@@ -749,7 +749,7 @@ Totals: 1075 Rhino commands listed. has 474, partial 9, lacks 569, not applicabl
 | Reset | P3 later | display and interface | lacks |  |  |
 | ResetMessageBoxes | P3 later | not applicable | not applicable |  | resets Rhino's "don't show again" boxes |
 | Restore | P3 later | display and interface | lacks |  |  |
-| RevCloud | P3 later | everyday work | has | tested in app by hand |  |
+| RevCloud | P3 later | everyday work | has | automated test |  |
 | Revert | P3 later | file and settings | lacks |  |  |
 | RevolvedHole | P3 later | everyday work | has | run in the app |  |
 | Rib | P3 later | everyday work | lacks |  |  |
@@ -772,15 +772,15 @@ Totals: 1075 Rhino commands listed. has 474, partial 9, lacks 569, not applicabl
 | SaveRenderWindowAs | P3 later | rendering | lacks |  |  |
 | SaveSmall | P3 later | file and settings | lacks |  |  |
 | SaveWindowLayout | P3 later | file and settings | lacks |  |  |
-| ScaleByPlane | P3 later | everyday work | has | run in the app | |
-| ScalePositions | P3 later | everyday work | has | run in the app | |
-| ScaleTextHeight | P3 later | everyday work | has | run in the app |  |
+| ScaleByPlane | P3 later | everyday work | has | automated test |  |
+| ScalePositions | P3 later | everyday work | has | automated test |  |
+| ScaleTextHeight | P3 later | everyday work | has | automated test |  |
 | ScreenCaptureToClipboard | P3 later | display and interface | lacks |  |  |
 | ScreenCaptureToFile | P3 later | display and interface | lacks |  |  |
 | ScriptEditor | P3 later | file and settings | lacks |  |  |
 | SelAll | P3 later | everyday work | has | run in the app |  |
-| SelAnnotationStyle | P3 later | everyday work | has | run in the app |  |
-| SelBadObjects | P3 later | file and settings | lacks |  |  |
+| SelAnnotationStyle | P3 later | everyday work | has | automated test |  |
+| SelBadObjects | P3 later | file and settings | has | automated test |  |
 | SelBlockInstance | P3 later | everyday work | lacks |  |  |
 | SelBlockInstanceNamed | P3 later | everyday work | lacks |  |  |
 | SelBoundary | P3 later | everyday work | has | run in the app | missing: boundary must be a flat closed curve |
@@ -792,30 +792,30 @@ Totals: 1075 Rhino commands listed. has 474, partial 9, lacks 569, not applicabl
 | SelChildren | P3 later | everyday work | has | run in the app |  |
 | SelCircular | P3 later | everyday work | lacks |  |  |
 | SelClippingPlane | P3 later | everyday work | lacks |  |  |
-| SelClippingPlaneInViewport | P3 later | everyday work | lacks |  |  |
+| SelClippingPlaneInViewport | P3 later | everyday work | has | not yet tried |  |
 | SelClosedCrv | P3 later | everyday work | has | run in the app |  |
-| SelClosedMesh | P3 later | meshes | lacks |  |  |
+| SelClosedMesh | P3 later | meshes | has | not yet tried |  |
 | SelClosedPolysrf | P3 later | everyday work | has | run in the app |  |
 | SelClosedSrf | P3 later | everyday work | has | run in the app |  |
 | SelClosedSubD | P3 later | SubD | lacks |  |  |
 | SelColor | P3 later | everyday work | has | run in the app |  |
 | SelConnected | P3 later | everyday work | lacks |  |  |
-| SelConnectedMeshFaces | P3 later | meshes | lacks |  |  |
+| SelConnectedMeshFaces | P3 later | meshes | has | not yet tried |  |
 | SelControlPoint | P3 later | everyday work | lacks |  |  |
 | SelControlPointRegion | P3 later | everyday work | lacks |  |  |
 | SelControls | P3 later | everyday work | lacks |  |  |
 | SelCrossing | P3 later | everyday work | lacks |  |  |
 | SelCrv | P3 later | everyday work | has | run in the app |  |
-| SelDetail | P3 later | everyday work | lacks |  |  |
+| SelDetail | P3 later | everyday work | has | not yet tried |  |
 | SelDim | P3 later | everyday work | has | run in the app |  |
 | SelDimAngular | P3 later | everyday work | has | run in the app |  |
-| SelDimCentermark | P3 later | everyday work | has | run in the app |  |
+| SelDimCentermark | P3 later | everyday work | has | automated test |  |
 | SelDimLinear | P3 later | everyday work | has | run in the app |  |
-| SelDimOrdinate | P3 later | everyday work | has | run in the app |  |
-| SelDimOverride | P3 later | everyday work | has | run in the app |  |
+| SelDimOrdinate | P3 later | everyday work | has | automated test |  |
+| SelDimOverride | P3 later | everyday work | has | automated test |  |
 | SelDimRadial | P3 later | everyday work | has | run in the app |  |
-| SelDimTextOverride | P3 later | everyday work | has | run in the app |  |
-| SelDot | P3 later | everyday work | has | run in the app |  |
+| SelDimTextOverride | P3 later | everyday work | has | automated test |  |
+| SelDot | P3 later | everyday work | has | automated test |  |
 | SelDup | P3 later | everyday work | has | run in the app | missing: matches by size, box and measures |
 | SelDupAll | P3 later | everyday work | has | run in the app |  |
 | Select | P3 later | everyday work | lacks |  |  |
@@ -847,22 +847,22 @@ Totals: 1075 Rhino commands listed. has 474, partial 9, lacks 569, not applicabl
 | SelLinetype | P3 later | everyday work | lacks |  |  |
 | SelMappingWidget | P3 later | rendering | lacks |  |  |
 | SelMaterialName | P3 later | rendering | has | automated test |  |
-| SelMesh | P3 later | meshes | lacks |  |  |
-| SelMeshEdges | P3 later | meshes | lacks |  |  |
-| SelMeshFacesByArea | P3 later | meshes | lacks |  |  |
-| SelMeshFacesByAspectRatio | P3 later | meshes | lacks |  |  |
-| SelMeshFacesByDraftAngle | P3 later | meshes | lacks |  |  |
-| SelMeshFacesByEdgeLength | P3 later | meshes | lacks |  |  |
-| SelMeshPart | P3 later | meshes | lacks |  |  |
+| SelMesh | P3 later | meshes | has | not yet tried |  |
+| SelMeshEdges | P3 later | meshes | has | automated test |  |
+| SelMeshFacesByArea | P3 later | meshes | has | not yet tried |  |
+| SelMeshFacesByAspectRatio | P3 later | meshes | has | not yet tried |  |
+| SelMeshFacesByDraftAngle | P3 later | meshes | has | not yet tried |  |
+| SelMeshFacesByEdgeLength | P3 later | meshes | has | not yet tried |  |
+| SelMeshPart | P3 later | meshes | has | not yet tried |  |
 | SelMirroredBlocks | P3 later | everyday work | lacks |  |  |
-| SelNakedMeshEdgePt | P3 later | meshes | lacks |  |  |
+| SelNakedMeshEdgePt | P3 later | meshes | has | not yet tried |  |
 | SelName | P3 later | everyday work | has | run in the app |  |
 | SelNamedViewWidget | P3 later | everyday work | lacks |  |  |
 | SelNone | P3 later | everyday work | has | run in the app |  |
 | SelNonManifold | P3 later | meshes | has | not yet tried |  |
 | SelObjectsWithHistory | P3 later | everyday work | lacks |  |  |
 | SelOpenCrv | P3 later | everyday work | has | run in the app |  |
-| SelOpenMesh | P3 later | meshes | lacks |  |  |
+| SelOpenMesh | P3 later | meshes | has | not yet tried |  |
 | SelOpenPolysrf | P3 later | everyday work | has | run in the app |  |
 | SelOpenSrf | P3 later | everyday work | has | run in the app |  |
 | SelOpenSubD | P3 later | SubD | lacks |  |  |
@@ -874,7 +874,7 @@ Totals: 1075 Rhino commands listed. has 474, partial 9, lacks 569, not applicabl
 | SelPolysrf | P3 later | everyday work | has | run in the app |  |
 | SelPrev | P3 later | everyday work | has | run in the app |  |
 | SelPt | P3 later | everyday work | has | run in the app |  |
-| SelPtCloud | P3 later | meshes | lacks |  |  |
+| SelPtCloud | P3 later | meshes | has | not yet tried |  |
 | SelRectangular | P3 later | everyday work | lacks |  |  |
 | SelRenderColor | P3 later | rendering | has | automated test |  |
 | SelSelfIntersectingCrv | P3 later | everyday work | lacks |  |  |
@@ -886,10 +886,10 @@ Totals: 1075 Rhino commands listed. has 474, partial 9, lacks 569, not applicabl
 | SelSubDFriendlyCrv | P3 later | SubD | lacks |  |  |
 | SelText | P3 later | everyday work | has | run in the app |  |
 | SelTrimmedSrf | P3 later | everyday work | has | run in the app |  |
-| SelU | P3 later | everyday work | has | tested in app by hand |  |
+| SelU | P3 later | everyday work | lacks |  |  |
 | SelUntrimmedSrf | P3 later | everyday work | has | run in the app |  |
-| SelUV | P3 later | everyday work | has | not yet tried |  |
-| SelV | P3 later | everyday work | has | not yet tried |  |
+| SelUV | P3 later | everyday work | lacks |  |  |
+| SelV | P3 later | everyday work | lacks |  |  |
 | SelValue | P3 later | everyday work | lacks |  |  |
 | SelVisible | P3 later | everyday work | has | run in the app |  |
 | SelVolumeObject | P3 later | everyday work | has | run in the app |  |
@@ -899,10 +899,10 @@ Totals: 1075 Rhino commands listed. has 474, partial 9, lacks 569, not applicabl
 | SendBackward | P3 later | everyday work | lacks |  |  |
 | SendToBack | P3 later | everyday work | lacks |  |  |
 | SetActiveViewport | P3 later | display and interface | has | run in the app |  |
-| SetCurrentAnnotationStyle | P3 later | everyday work | has | run in the app |  |
+| SetCurrentAnnotationStyle | P3 later | everyday work | has | automated test |  |
 | SetCurrentRenderPlugIn | P3 later | not applicable | not applicable |  | chooses which Rhino render plug-in renders; Akriti has one renderer |
 | SetCustomLinetype | P3 later | everyday work | lacks |  |  |
-| SetDimensionLayer | P3 later | everyday work | has | run in the app |  |
+| SetDimensionLayer | P3 later | everyday work | has | automated test |  |
 | SetDisplayMode | P3 later | display and interface | has | tested in app by hand |  |
 | SetDocumentUserText | P3 later | file and settings | lacks |  |  |
 | SetFlythroughAnimation | P3 later | rendering | lacks |  |  |
@@ -910,8 +910,8 @@ Totals: 1075 Rhino commands listed. has 474, partial 9, lacks 569, not applicabl
 | SetIgesLayerLevelMap | P3 later | file and settings | lacks |  |  |
 | SetLayerLinetype | P3 later | everyday work | lacks |  |  |
 | SetLayerToObject | P3 later | everyday work | has | run in the app |  |
-| SetLinetype | P3 later | everyday work | lacks |  |  |
-| SetLinetypeScale | P3 later | display and interface | lacks |  |  |
+| SetLinetype | P3 later | everyday work | has | not yet tried |  |
+| SetLinetypeScale | P3 later | display and interface | has | not yet tried |  |
 | SetMaximizedViewport | P3 later | display and interface | has | run in the app |  |
 | SetMeshSurfaceParameters | P3 later | meshes | lacks |  |  |
 | SetObjectDisplayMode | P3 later | display and interface | lacks |  |  |
@@ -919,9 +919,9 @@ Totals: 1075 Rhino commands listed. has 474, partial 9, lacks 569, not applicabl
 | SetOneDaySunAnimation | P3 later | rendering | lacks |  |  |
 | SetOrtho | P3 later | display and interface | has | run in the app |  |
 | SetPathAnimation | P3 later | rendering | lacks |  |  |
-| SetPerFaceColorByFacePack | P3 later | meshes | lacks |  |  |
+| SetPerFaceColorByFacePack | P3 later | meshes | has | not yet tried |  |
 | SetPlanar | P3 later | everyday work | lacks |  |  |
-| SetPt | P3 later | everyday work | has | run in the app | |
+| SetPt | P3 later | everyday work | has | automated test |  |
 | SetRedrawOff | P3 later | display and interface | lacks |  |  |
 | SetRedrawOn | P3 later | display and interface | lacks |  |  |
 | SetSeasonalSunAnimation | P3 later | rendering | lacks |  |  |
@@ -936,7 +936,7 @@ Totals: 1075 Rhino commands listed. has 474, partial 9, lacks 569, not applicabl
 | SetZoomExtentsBorder | P3 later | display and interface | lacks |  |  |
 | Shade | P3 later | display and interface | has | run in the app |  |
 | ShadeSelected | P3 later | display and interface | lacks |  |  |
-| Shear | P3 later | everyday work | has | run in the app | |
+| Shear | P3 later | everyday work | has | run in the app | missing: shears in the construction plane |
 | ShortPath | P3 later | everyday work | lacks |  |  |
 | Show | P3 later | display and interface | has | tested in app by hand |  |
 | ShowDir | P3 later | display and interface | has | tested in app by hand |  |
@@ -944,13 +944,13 @@ Totals: 1075 Rhino commands listed. has 474, partial 9, lacks 569, not applicabl
 | ShowEdgesOff | P3 later | display and interface | has | run in the app |  |
 | ShowEnds | P3 later | display and interface | has | run in the app |  |
 | ShowEndsOff | P3 later | display and interface | has | run in the app |  |
-| ShowInDetail | P3 later | display and interface | lacks |  |  |
-| ShowLayersInDetail | P3 later | display and interface | lacks |  |  |
+| ShowInDetail | P3 later | display and interface | has | automated test |  |
+| ShowLayersInDetail | P3 later | display and interface | has | not yet tried |  |
 | ShowOsnap | P3 later | display and interface | lacks |  |  |
 | ShowPt | P3 later | display and interface | lacks |  |  |
 | ShowRenderMesh | P3 later | meshes | lacks |  |  |
 | ShowSelected | P3 later | display and interface | has | tested in app by hand |  |
-| ShowSelectedInDetail | P3 later | display and interface | lacks |  |  |
+| ShowSelectedInDetail | P3 later | display and interface | has | not yet tried |  |
 | ShowToolbar | P3 later | display and interface | lacks |  |  |
 | ShowZBuffer | P3 later | rendering | lacks |  |  |
 | ShrinkWrap | P3 later | meshes | lacks |  |  |
@@ -959,7 +959,7 @@ Totals: 1075 Rhino commands listed. has 474, partial 9, lacks 569, not applicabl
 | Slab | P3 later | everyday work | has | run in the app |  |
 | Slide | P3 later | SubD | lacks |  |  |
 | SmartTrack | P3 later | display and interface | lacks |  |  |
-| Smooth | P3 later | everyday work | lacks |  |  |
+| Smooth | P3 later | everyday work | has | automated test |  |
 | Snap | P3 later | display and interface | has | run in the app |  |
 | Snapshots | P3 later | rendering | lacks |  |  |
 | SnapSize | P3 later | display and interface | has | run in the app |  |
@@ -970,17 +970,17 @@ Totals: 1075 Rhino commands listed. has 474, partial 9, lacks 569, not applicabl
 | SnapToSubDObject | P3 later | SubD | lacks |  |  |
 | SoftEditCrv | P3 later | everyday work | lacks |  |  |
 | SoftEditSrf | P3 later | everyday work | lacks |  |  |
-| SoftMove | P3 later | everyday work | has | run in the app | |
+| SoftMove | P3 later | everyday work | has | automated test |  |
 | SoftTransform | P3 later | everyday work | lacks |  |  |
 | SolidPtOn | P3 later | everyday work | lacks |  |  |
 | SphereTangentToThreeSurfaces | P3 later | everyday work | lacks |  |  |
-| SplitDisjointMesh | P3 later | meshes | lacks |  |  |
-| SplitMeshEdge | P3 later | meshes | lacks |  |  |
-| SplitMeshWithCurve | P3 later | meshes | lacks |  |  |
+| SplitDisjointMesh | P3 later | meshes | has | not yet tried |  |
+| SplitMeshEdge | P3 later | meshes | has | not yet tried |  |
+| SplitMeshWithCurve | P3 later | meshes | has | not yet tried |  |
 | SplitRefitSurface | P3 later | everyday work | lacks |  |  |
 | SplitViewportHorizontal | P3 later | display and interface | lacks |  |  |
 | SplitViewportVertical | P3 later | display and interface | lacks |  |  |
-| Splop | P3 later | everyday work | has | run in the app | |
+| Splop | P3 later | everyday work | has | automated test |  |
 | Spotlight | P3 later | rendering | lacks |  |  |
 | SquishBack | P3 later | everyday work | lacks |  |  |
 | SquishInfo | P3 later | everyday work | lacks |  |  |
@@ -988,7 +988,7 @@ Totals: 1075 Rhino commands listed. has 474, partial 9, lacks 569, not applicabl
 | STEPTree | P3 later | file and settings | lacks |  |  |
 | StepUnitsAndTolerance | P3 later | file and settings | lacks |  |  |
 | Stitch | P3 later | SubD | lacks |  |  |
-| Stretch | P3 later | everyday work | has | run in the app | |
+| Stretch | P3 later | everyday work | has | automated test |  |
 | SubCrv | P3 later | everyday work | has | run in the app |  |
 | SubDBox | P3 later | SubD | lacks |  |  |
 | SubDCone | P3 later | SubD | lacks |  |  |
@@ -1009,14 +1009,14 @@ Totals: 1075 Rhino commands listed. has 474, partial 9, lacks 569, not applicabl
 | SubDTruncatedCone | P3 later | SubD | lacks |  |  |
 | SubDUnfriend | P3 later | SubD | lacks |  |  |
 | Sun | P3 later | rendering | lacks |  |  |
-| SwapMeshEdge | P3 later | meshes | lacks |  |  |
+| SwapMeshEdge | P3 later | meshes | has | not yet tried |  |
 | SwapView | P3 later | display and interface | lacks |  |  |
 | Symmetry | P3 later | SubD | lacks |  |  |
 | SynchronizeCPlanes | P3 later | display and interface | has | run in the app |  |
 | SynchronizeRenderColors | P3 later | rendering | has | automated test |  |
 | SynchronizeViews | P3 later | display and interface | has | run in the app |  |
 | SystemInfo | P3 later | not applicable | not applicable |  | Rhino's support report for McNeel; Akriti shows its version and graphics on start |
-| TextObject | P3 later | everyday work | has | tested in app by hand |  |
+| TextObject | P3 later | everyday work | has | automated test |  |
 | ThicknessAnalysis | P3 later | everyday work | lacks |  |  |
 | ThicknessAnalysisOff | P3 later | display and interface | lacks |  |  |
 | TiltView | P3 later | display and interface | lacks |  |  |
@@ -1029,8 +1029,8 @@ Totals: 1075 Rhino commands listed. has 474, partial 9, lacks 569, not applicabl
 | ToolbarLock | P3 later | display and interface | lacks |  |  |
 | ToolbarReset | P3 later | display and interface | lacks |  |  |
 | ToSubD | P3 later | SubD | lacks |  |  |
-| TriangulateMesh | P3 later | meshes | lacks |  |  |
-| TriangulateNonPlanarQuads | P3 later | meshes | lacks |  |  |
+| TriangulateMesh | P3 later | meshes | has | not yet tried |  |
+| TriangulateNonPlanarQuads | P3 later | meshes | has | not yet tried |  |
 | TriangulateRenderMeshes | P3 later | meshes | lacks |  |  |
 | TruncatedCone | P3 later | everyday work | has | run in the app |  |
 | TruncatedPyramid | P3 later | everyday work | has | run in the app |  |
@@ -1045,24 +1045,24 @@ Totals: 1075 Rhino commands listed. has 474, partial 9, lacks 569, not applicabl
 | UndoView | P3 later | display and interface | has | tested in app by hand |  |
 | Ungroup | P3 later | everyday work | has | run in the app |  |
 | UngroupAll | P3 later | everyday work | has | run in the app |  |
-| UnifyMeshNormals | P3 later | meshes | lacks |  |  |
+| UnifyMeshNormals | P3 later | meshes | has | not yet tried |  |
 | Unisolate | P3 later | display and interface | has | run in the app |  |
 | UnisolateLock | P3 later | display and interface | has | run in the app |  |
-| UnjoinEdge | P3 later | everyday work | has | tested in app by hand |  |
+| UnjoinEdge | P3 later | everyday work | has | automated test |  |
 | Unlock | P3 later | display and interface | has | tested in app by hand |  |
 | UnlockSelected | P3 later | display and interface | has | run in the app |  |
 | UnpackTextures | P3 later | rendering | has | automated test |  |
 | UnrollSrfUV | P3 later | everyday work | lacks |  |  |
 | UntrimBorder | P3 later | everyday work | lacks |  |  |
 | UntrimHoles | P3 later | everyday work | has | run in the app |  |
-| Unweld | P3 later | meshes | lacks |  |  |
-| UnweldEdge | P3 later | meshes | lacks |  |  |
-| UnweldVertex | P3 later | meshes | lacks |  |  |
+| Unweld | P3 later | meshes | has | not yet tried |  |
+| UnweldEdge | P3 later | meshes | has | not yet tried |  |
+| UnweldVertex | P3 later | meshes | has | not yet tried |  |
 | Unwrap | P3 later | rendering | has | tested in app by hand |  |
 | UpdateClippingDrawings | P3 later | everyday work | lacks |  |  |
 | UpdatePlugins | P3 later | not applicable | not applicable |  | updates Rhino plug-ins from McNeel's servers |
 | UseExtrusions | P3 later | everyday work | lacks |  |  |
-| UVEditor | P3 later | rendering | has | tested in app by hand | moves, turns, sizes and packs pieces; no editing of single points |
+| UVEditor | P3 later | rendering | has | tested in app by hand |  |
 | VariableBlendSrf | P3 later | everyday work | lacks |  |  |
 | VariableChamferSrf | P3 later | everyday work | lacks |  |  |
 | VariableFilletSrf | P3 later | everyday work | lacks |  |  |
@@ -1081,10 +1081,10 @@ Totals: 1075 Rhino commands listed. has 474, partial 9, lacks 569, not applicabl
 | VolumeMoments | P3 later | everyday work | has | run in the app |  |
 | WalkAbout | P3 later | display and interface | lacks |  |  |
 | WebBrowser | P3 later | not applicable | not applicable |  | opens Rhino's built-in web browser panel |
-| Weight | P3 later | everyday work | lacks |  |  |
-| Weld | P3 later | meshes | lacks |  |  |
-| WeldEdge | P3 later | meshes | lacks |  |  |
-| WeldVertices | P3 later | meshes | lacks |  |  |
+| Weight | P3 later | everyday work | has | automated test |  |
+| Weld | P3 later | meshes | has | automated test |  |
+| WeldEdge | P3 later | meshes | has | not yet tried |  |
+| WeldVertices | P3 later | meshes | has | not yet tried |  |
 | What | P3 later | everyday work | has | run in the app |  |
 | WindowLayout | P3 later | display and interface | lacks |  |  |
 | WireCut | P3 later | everyday work | lacks |  |  |

@@ -1,18 +1,19 @@
-import re, subprocess, glob, collections
+import re, subprocess, glob, collections, os, sys
+root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 akr = {}
-for line in subprocess.run(['/tmp/b-core/bin/akriti-cli','commands'],capture_output=True,text=True).stdout.splitlines():
+for line in subprocess.run([sys.argv[1],'commands'],capture_output=True,text=True).stdout.splitlines():
     m = re.match(r'(\S+)\s+\[([^,\]]+)', line)
     if m: akr[m.group(1)] = m.group(2)
-src = open('/home/user/akriti/core/src/builtin_commands.cpp').read()
-# aliases: add(r, {"Name", {"A","B"}
 aliases = {}
-for m in re.finditer(r'\{"([A-Za-z0-9]+)", \{([^}]*)\}', src):
-    for a in re.findall(r'"([A-Za-z0-9]+)"', m.group(2)): aliases[a] = m.group(1)
+for line in subprocess.run([sys.argv[1],'commands','table'],capture_output=True,text=True).stdout.splitlines():
+    f = line.split('\t')
+    for a in f[1].split(', '):
+        if a: aliases[a] = f[0]
 tested = set()
-for f in glob.glob('/home/user/akriti/tests/*.cpp'):
+for f in glob.glob(root+'/tests/*.cpp'):
     for s in re.findall(r'"([A-Za-z0-9]+)[ "]', open(f).read()):
         if s in akr: tested.add(s)
-hand = {'ApplyBoxMapping','ApplyCylindricalMapping','MappingWidget','MappingWidgetOff','Unwrap','UVEditor','RenderAssignMaterialToObjects','RenderAssignMaterialToLayer','Libraries','Group','BlendSrf','Sweep2','Trim','ExtractSrf','Intersect','ExtrudeCrvToPoint','PointsOn','Zebra','SetDisplayMode','Fin','CurvatureGraph','UnrollSrf','MatchSrf','Heightfield','DraftAngleAnalysis','ShowEdges','SplitFace','Hide','Show','ShowSelected','Lock','Unlock','RoundHole','MoveHole','UndoView','ShowDir','ClippingPlane','History'}            # picked with the mouse in the running app
+hand = {'DeleteMeshFaces','ExtractMeshFaces','Mesh','MeshBox','MeshSphere','ApplyBoxMapping','ApplyCylindricalMapping','MappingWidget','MappingWidgetOff','Unwrap','UVEditor','RenderAssignMaterialToObjects','RenderAssignMaterialToLayer','Libraries','Group','BlendSrf','Sweep2','Trim','ExtractSrf','Intersect','ExtrudeCrvToPoint','PointsOn','Zebra','SetDisplayMode','Fin','CurvatureGraph','UnrollSrf','MatchSrf','Heightfield','DraftAngleAnalysis','ShowEdges','SplitFace','Hide','Show','ShowSelected','Lock','Unlock','RoundHole','MoveHole','UndoView','ShowDir','ClippingPlane','History'}            # picked with the mouse in the running app
 inapp = {'Sweep2','EdgeSrf','Patch','NetworkSrf','ExtrudeCrvToPoint','ExtrudeCrvTapered','Trim','Contour','RailRevolve',
          'SrfPt','Untrim','Split','ShrinkTrimmedSrf','Flip','ExtendSrf','Rebuild','ExtractIsocurve','DupEdge','DupBorder','Plane','Circle','Line','InterpCrv','Arc','Rectangle','Sphere',
   'Cap','Explode','ExtrudeAlong','IntersectTwoSets','Join','OffsetSrf','Pipe','PlanarSrf','ProjectToCPlane','Revolve','Section','Sweep1',
@@ -33,7 +34,7 @@ inapp = {'Sweep2','EdgeSrf','Patch','NetworkSrf','ExtrudeCrvToPoint','ExtrudeCrv
   'ClippingPlane','EnableClippingPlane','DisableClippingPlane','ClippingPlaneProperties','ClippingSections',
   'History','HistoryUpdate','HistoryPurge','SelChildren','SelParents'}
 names = []
-for fn in ['/home/user/akriti/tools/rhino_names_a_sh.txt','/home/user/akriti/tools/rhino_names_sh_z.txt']:
+for fn in [root+'/tools/rhino_names_a_sh.txt',root+'/tools/rhino_names_sh_z.txt']:
     for n in re.split(r'[,\n]', open(fn).read()):
         n = n.strip()
         if n and re.match(r'^[A-Za-z0-9]+$', n) and n not in names: names.append(n)
@@ -71,7 +72,7 @@ def prio(n):
     if n in curves or n in solids: return 'P2 modelling'
     if re.match(r'^(Mesh|SubD|Render|Sel|Show|Hide|Set|Clipping|Dig|Grasshopper|Gumball|Layout|Detail|Named|Print|Rescue|Audit|Point[Cc]loud|Apply|Collapse|Cull|Extract[A-Z]*Mesh|Quad|Reduce|Light|Environment|Material|Texture|EMap|Snapshot)', n): return 'P3 later'
     return 'P3 later'
-exec(open('/home/user/akriti/tools/categories.py').read())
+exec(open(root+'/tools/categories.py').read())
 # Main Rhino options each Akriti command still lacks (from trying them in the app on Dec 22).
 missing = {'OffsetSrf':'no Solid, Loose, per-face flip; keeps the input','Pipe':'one radius only; no start/end radii, Thick, round caps',
  'Revolve':'full turn only by axis points; no start/end angle, Deformable','Section':'vertical planes only',
@@ -124,5 +125,5 @@ for p in ['P1 surfaces','P2 modelling','everyday work','meshes','SubD','renderin
     out.append(f'| {p} | {gc[(p,"has")]} | {gc[(p,"partial")]} | {gc[(p,"lacks")]} | {gc[(p,"not applicable")]} |')
 out += ['','| Rhino command | Priority | Group | Status | Checked | Note |','|---|---|---|---|---|---|']
 for r in rows: out.append('| ' + ' | '.join(r) + ' |')
-open('/home/user/akriti/docs/parity/RHINO_COMMANDS.md','w').write('\n'.join(out)+'\n')
+open(root+'/docs/parity/RHINO_COMMANDS.md','w').write('\n'.join(out)+'\n')
 print(len(rows), cnt); [print(k, gc[(k,'has')], gc[(k,'partial')], gc[(k,'lacks')], gc[(k,'not applicable')]) for k in sorted(set(g for g,_ in gc))]
