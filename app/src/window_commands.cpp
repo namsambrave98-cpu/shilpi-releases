@@ -194,6 +194,11 @@ bool App::shapeUpdate(ViewPanel& v, int index, ImVec2 p0, float scale, std::uint
     shape_ = s, shape_.view = -1, shape_.path.clear();
     return true;
   }
+  if (s.took) {
+    auto f = [](double v, double all) { return std::clamp(v / all, 0.0, 1.0); };
+    s.took(index, {f(std::min(a[0], b[0]), pw), f(std::min(a[1], b[1]), ph), f(std::max(a[0], b[0]), pw), f(std::max(a[1], b[1]), ph)});
+    return true;
+  }
   std::vector<P2> q;
   if (s.kind == K::Rect) q = {a, {b[0], a[1]}, b, {a[0], b[1]}};
   else if (s.kind == K::Circle) {
@@ -543,6 +548,16 @@ bool App::moreCommand(const std::string& line) {
   // ---- switches
   if (h == "projectosnap") return flip(snaps_.project, "Snaps projected onto the construction plane");
   if (h == "snaptolocked") return flip(snapLocked_, "Snapping to locked objects");
+  if (h == "snaptosubdobject") return flip(snaps_.subd, "Snapping to SubD objects");
+  if (h == "subdfaceedgevertextoggle") {
+    // Ctrl+Shift+click picks faces, then edges, then points, then all of them again.
+    auto& f = selFilter_;
+    const int now = f.on && f.faces && !f.edges ? 1 : f.on && f.edges && !f.faces ? 2 : f.on && f.vertices && !f.faces && !f.edges ? 3 : 0;
+    const int next = (now + 1) % 4;
+    f.on = true;
+    f.faces = next == 0 || next == 1, f.edges = next == 0 || next == 2, f.vertices = next == 0 || next == 3;
+    return say(next == 0 ? "Ctrl+Shift+click picks faces, edges and points" : next == 1 ? "Ctrl+Shift+click picks faces" : next == 2 ? "Ctrl+Shift+click picks edges" : "Ctrl+Shift+click picks points");
+  }
   if (h == "showosnap") return flip(snapBar_, "Object snap bar");
   if (h == "viewporttabs") return flip(viewTabs_, "Viewport tabs");
   if (h == "setplanar") return flip(snaps_.planar, "Planar");

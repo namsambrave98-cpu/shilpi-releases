@@ -9,6 +9,7 @@
 #include <akriti/bim.hpp>
 #include <akriti/io.hpp>
 #include <akriti/mesh.hpp>
+#include <akriti/subd.hpp>
 #include "mesh_io.hpp"
 #include <akriti/layouts.hpp>
 #include <akriti/sheets.hpp>
@@ -260,8 +261,21 @@ json objectJson(const ObjectPtr& o) {
     jo["block"] = {{"id", o->block->block}, {"at", o->block->at}};
     return jo;
   }
-  if (auto m = mesh::of(o->shape)) jo["mesh"] = meshio::toJson(*m);
+  if (o->subd) {
+    // The smooth surface is worked out again from the cage.
+    const SubD& s = o->subd->cage;
+    json js = {{"faces", s.f}, {"creases", s.crease}, {"corners", s.corner}, {"flat", s.flat}};
+    for (auto& p : s.v) js["points"].push_back({p.x, p.y, p.z});
+    if (s.mirror) js["mirror"] = {s.mirror->origin.x, s.mirror->origin.y, s.mirror->origin.z, s.mirror->xAxis.x, s.mirror->xAxis.y, s.mirror->xAxis.z, s.mirror->yAxis.x, s.mirror->yAxis.y, s.mirror->yAxis.z};
+    jo["subd"] = std::move(js);
+  }
+  if (o->subd) {
+  } else if (auto m = mesh::of(o->shape)) jo["mesh"] = meshio::toJson(*m);
   else jo["brep"] = shapeToText(o->shape);
+  if (o->light) {
+    const auto& l = *o->light;
+    jo["light"] = {{"kind", int(l.kind)}, {"on", l.on}, {"color", l.color.toHex()}, {"power", l.power}, {"reach", l.reach}, {"hardness", l.hardness}, {"shadow", l.shadow}};
+  }
   if (o->cage) jo["cage"] = gridJson(*o->cage);
   if (o->captive) {
     const auto& k = *o->captive;
@@ -331,13 +345,30 @@ Object objectFrom(const Document& doc, const json& jo) {
     o.block = r;   // its shape comes from the definition, once every block has been read
     return o;
   }
-  o.shape = jo.contains("mesh") ? mesh::toShape(meshio::fromJson(jo["mesh"])) : shapeFromText(jo.value("brep", ""));
+  if (!jo.contains("subd")) o.shape = jo.contains("mesh") ? mesh::toShape(meshio::fromJson(jo["mesh"])) : shapeFromText(jo.value("brep", ""));
   if (jo.contains("annotation")) {
     Annotation a = notejson::annotation(jo["annotation"]);
     a.measureScale = jo.value("measureScale", 1.0);
     annotation::resolve(doc, a);
     o.shape = drafting::build(a);  // also fills in the shown text and its placement
     o.annotation = a;
+  }
+  if (jo.contains("subd")) {
+    const auto& js = jo["subd"];
+    SubD s;
+    for (auto& p : js.at("points")) s.v.push_back({p[0].get<double>(), p[1].get<double>(), p[2].get<double>()});
+    s.f = js.at("faces").get<std::vector<std::vector<int>>>();
+    s.crease = js.value("creases", std::set<std::pair<int, int>>{}), s.corner = js.value("corners", std::set<int>{}), s.flat = js.value("flat", false);
+    if (auto m = js.value("mirror", std::vector<double>{}); m.size() == 9) s.mirror = Plane{{m[0], m[1], m[2]}, {m[3], m[4], m[5]}, {m[6], m[7], m[8]}};
+    o.subd = subd::form(std::move(s));
+    o.shape = o.subd->shape;
+  }
+  if (jo.contains("light")) {
+    const auto& k = jo["light"];
+    LightSource l;
+    l.kind = LightSource::Kind(std::clamp(k.value("kind", 0), 0, 4)), l.on = k.value("on", true), l.color = Color::fromHex(k.value("color", std::string("#ffffff")));
+    l.power = k.value("power", 100.0), l.reach = k.value("reach", 2000.0), l.hardness = k.value("hardness", 50.0), l.shadow = k.value("shadow", 100.0);
+    o.light = l;
   }
   if (jo.contains("cage")) o.cage = gridFrom(jo["cage"]);
   if (jo.contains("captive")) {

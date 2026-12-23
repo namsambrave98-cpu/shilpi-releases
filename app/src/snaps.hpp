@@ -32,6 +32,7 @@ struct SnapSettings {
   bool osnap = true;    // the Osnap button: all object snaps on or off (remembered between sessions)
   bool hideBehind = true;  // in shaded views, ignore snap points hidden behind surfaces
   bool meshes = true;      // meshes are snapped to
+  bool subd = true;        // SubD objects are snapped to
   bool locked = true;      // locked objects are snapped to
   double gridStep = 1.0;
   double radiusPx = 12;

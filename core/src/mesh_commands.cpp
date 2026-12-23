@@ -3,6 +3,8 @@
 // are Akriti's own.
 #include "mesh_cmd.hpp"
 
+#include <akriti/subd.hpp>
+
 #include <akriti/drafting.hpp>
 #include <akriti/surfaces.hpp>
 #include <akriti/tessellate.hpp>
@@ -57,6 +59,9 @@ InputSpec upward(const std::string& prompt, const std::string& key) {
   return s;
 }
 
+}  // namespace
+SubD softShape(const std::string& name, const Mesh& m, const Answers& a);  // subd_commands.cpp
+namespace {
 void primitive(CommandRegistry& r, const std::string& name, const std::string& help, std::vector<InputSpec> in, std::vector<Opt> opts,
                std::function<Mesh(const Answers&)> make, const std::string& liftFrom = "", const std::string& liftKey = "") {
   CommandDef d{name, {}, help, "Mesh", Persona::All, std::move(in), nullptr};
@@ -69,6 +74,12 @@ void primitive(CommandRegistry& r, const std::string& name, const std::string& h
       if (s && s->key == liftKey && a.isPoint(liftFrom)) s->alongLine = std::pair{a.point(liftFrom), a.cplane.normal()}, s->from = a.point(liftFrom);
       return s;
     };
+  }
+  if (name.rfind("SubD", 0) == 0) {
+    d.group = "SubD", d.persona = Persona::Model;
+    d.run = [make, name](CommandContext& c) { c.created.push_back(c.doc().add(subd::object(softShape(name, make(c.a()), c.a()), "subd"))); };
+    d.preview = [make, name](CommandContext& c, CommandPreview& out) { out.shapes.push_back(subd::form(softShape(name, make(c.a()), c.a()))->shape); };
+    return add(r, std::move(d));
   }
   d.run = [make](CommandContext& c) { c.addResult(fresh(make(c.a()))); };
   d.preview = [make](CommandContext& c, CommandPreview& out) { out.shapes.push_back(mesh::toShape(make(c.a()))); };
@@ -91,6 +102,69 @@ void registerShapes(CommandRegistry& r) {
     const Vec3 d = a.point("other") - p.origin;
     return std::array<double, 2>{d.dot(p.xAxis), d.dot(p.yAxis)};
   };
+  primitive(r, "SubDPlane", "Flat SubD between two corners",
+            {keyed(pt("First corner"), "first"), keyed(pt("Other corner"), "other")}, {n("XFaces", 4), n("YFaces", 4)}, [boxAt](const Answers& a) {
+              auto [x, y] = boxAt(a);
+              if (std::abs(x) < 1e-9 || std::abs(y) < 1e-9) throw GeometryError("the two corners must differ both ways");
+              return mesh::plane(at(a.cplane, a.point("first")), x, y, whole(a, "XFaces", 1), whole(a, "YFaces", 1));
+            });
+  primitive(r, "SubDBox", "Box as a SubD: rounded, or with sharp edges",
+            {keyed(pt("First corner of base"), "first"), keyed(pt("Other corner of base"), "other"), upward("Height", "height")},
+            {n("XFaces", 2), n("YFaces", 2), n("ZFaces", 2), Opt::toggle("Crease", false).as("Sharp edges")},
+            [boxAt](const Answers& a) {
+              auto [x, y] = boxAt(a);
+              return mesh::box(at(a.cplane, a.point("first")), x, y, a.has("height") ? heightOf(a, "height", "other") : 1e-3, whole(a, "XFaces", 1), whole(a, "YFaces", 1), whole(a, "ZFaces", 1));
+            },
+            "other", "height");
+  primitive(r, "SubDSphere", "Sphere as a SubD", {keyed(pt("Centre of sphere"), "base"), orNum(keyed(pt("Radius"), "radius"))}, {n("QuadFaces", 2)}, [](const Answers& a) {
+    const double q = a.isNumber("radius") ? a.number("radius") : (a.point("radius") - a.point("base")).length();
+    if (q <= 1e-9) throw GeometryError("the radius must not be zero");
+    return mesh::quadBall(at(a.cplane, a.point("base")), {q, q, q}, whole(a, "QuadFaces", 1));
+  });
+  primitive(r, "SubDEllipsoid", "Ellipsoid as a SubD, by its centre and three radii",
+            {keyed(pt("Centre of ellipsoid"), "base"), orNum(keyed(pt("First radius"), "x")), orNum(keyed(pt("Second radius"), "y")), orNum(keyed(pt("Third radius"), "z"))}, {n("QuadFaces", 2)},
+            [](const Answers& a) {
+              Plane p = at(a.cplane, a.point("base"));
+              const Vec3 up = p.normal();
+              if (a.isPoint("x")) {
+                Vec3 x = a.point("x") - p.origin;
+                x = x - up * x.dot(up);
+                if (x.length() > 1e-9) p.xAxis = x.normalized(), p.yAxis = up.cross(p.xAxis);
+              }
+              auto len = [&](const char* k) { return a.isNumber(k) ? a.number(k) : (a.point(k) - p.origin).length(); };
+              const double x = len("x"), y = a.has("y") ? len("y") : x, z = a.has("z") ? len("z") : y;
+              if (std::min({x, y, z}) <= 1e-9) throw GeometryError("no radius may be zero");
+              return mesh::quadBall(p, {x, y, z}, whole(a, "QuadFaces", 1));
+            });
+  auto softSteps = [n] { return std::vector<Opt>{n("VerticalFaces", 2), n("AroundFaces", 8), Opt::toggle("Cap", true)}; };
+  primitive(r, "SubDCylinder", "Cylinder as a SubD",
+            {keyed(pt("Base of cylinder"), "base"), orNum(keyed(pt("Radius"), "radius")), upward("End of cylinder", "height")}, softSteps(),
+            [](const Answers& a) {
+              const double q = lengthOf(a, "radius", "base");
+              return round(a, q, q, a.has("height") ? heightOf(a, "height", "base") : q * 0.01, false, false);
+            },
+            "base", "height");
+  primitive(r, "SubDCone", "Cone as a SubD",
+            {keyed(pt("Base of cone"), "base"), orNum(keyed(pt("Radius"), "radius")), upward("End of cone", "height")}, softSteps(),
+            [](const Answers& a) {
+              const double q = lengthOf(a, "radius", "base");
+              return round(a, q, 0, a.has("height") ? heightOf(a, "height", "base") : q * 0.01, false, false);
+            },
+            "base", "height");
+  primitive(r, "SubDTruncatedCone", "Cone with its tip cut off, as a SubD",
+            {keyed(pt("Base of truncated cone"), "base"), orNum(keyed(pt("Radius at base"), "radius")), upward("End of truncated cone", "height"), orNum(keyed(pt("Radius at end"), "end"))}, softSteps(),
+            [](const Answers& a) {
+              const double q = lengthOf(a, "radius", "base");
+              return round(a, q, a.has("end") ? lengthOf(a, "end", "base") : q, a.has("height") ? heightOf(a, "height", "base") : q * 0.01, false, false);
+            },
+            "base", "height");
+  primitive(r, "SubDTorus", "Torus as a SubD",
+            {keyed(pt("Centre of torus"), "base"), orNum(keyed(pt("Radius"), "radius")), orNum(keyed(pt("Second radius (the tube)"), "tube"))}, {n("AroundFaces", 8), n("TubeFaces", 6)}, [](const Answers& a) {
+              const double R = lengthOf(a, "radius", "base");
+              const double t = !a.has("tube") ? R / 4 : a.isNumber("tube") ? a.number("tube") : std::abs(flatDistance(a.cplane, a.point("base"), a.point("tube")) - R);
+              if (R <= 0 || t <= 0 || t >= R) throw GeometryError("the tube's radius must be smaller than the ring's");
+              return mesh::torus(at(a.cplane, a.point("base")), R, t, whole(a, "AroundFaces", 3), whole(a, "TubeFaces", 3));
+            });
   primitive(r, "MeshPlane", "Flat mesh between two corners",
             {keyed(pt("First corner"), "first"), keyed(pt("Other corner"), "other")}, {n("XFaces", 10), n("YFaces", 10)}, [boxAt](const Answers& a) {
               auto [x, y] = boxAt(a);

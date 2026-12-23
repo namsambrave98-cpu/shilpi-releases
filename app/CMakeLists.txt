@@ -21,6 +21,7 @@ add_executable(akriti WIN32 MACOSX_BUNDLE
   src/main.cpp
   src/app.cpp
   src/points_edit.cpp
+  src/soft_edit.cpp
   src/cursor_aids.cpp
   src/keymap.cpp
   src/shell.cpp
@@ -35,7 +36,7 @@ add_executable(akriti WIN32 MACOSX_BUNDLE
   src/annotation_panel.cpp
   src/block_panel.cpp
   src/window_commands.cpp
-  src/extra_commands.cpp
+  src/extra_commands.cpp src/render_tools.cpp
   src/settings.cpp
   src/gumball.cpp
   src/select_tools.cpp

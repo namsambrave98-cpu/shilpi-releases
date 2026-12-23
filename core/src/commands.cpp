@@ -549,6 +549,7 @@ bool CommandSession::setOption(const std::string& name, const std::string& value
   for (auto& o : in->options) {
     if (lower(o.name) != lower(name)) continue;
     std::string value = o.kind == OptionSpec::Text ? valueIn : bare(valueIn);
+    if (o.kind == OptionSpec::Number && valueIn.find('-') < valueIn.find_first_of("0123456789.")) value = "-" + value;   // a minus sign, not a script's dash
     if (o.kind == OptionSpec::Toggle || o.kind == OptionSpec::List) {
       std::string found;
       for (auto& v : o.values)
@@ -935,7 +936,7 @@ CommandSession::Status CommandSession::feedObjects(const std::vector<ObjectId>& 
         continue;
       }
       if (in->filter && !in->filter(edge)) continue;
-    } else if ((in->filter && !in->filter(*o)) || in->meshPart != InputSpec::MeshPart::None) {
+    } else if ((in->filter && !in->filter(*o)) || (in->meshPart != InputSpec::MeshPart::None && !in->orWhole)) {
       if (in->meshPart != InputSpec::MeshPart::None && o->kind() == GeomKind::Mesh && !in->window)
         partHint = in->meshPart == InputSpec::MeshPart::Face ? "f" : in->meshPart == InputSpec::MeshPart::Edge ? "e" : "v";
       continue;

@@ -130,6 +130,14 @@ Mesh collapseVertex(const Mesh& m, int topoVertex);
 Mesh mergeTwo(const Mesh& m, int faceA, int faceB);
 Mesh reduced(const Mesh& m, int faces, bool keepBorder = true);   // fewer triangles, by least change
 Mesh subdivided(const Mesh& m, int times);
+// The same form in about `faces` even four-sided faces (QuadRemesh). Edges folded more than
+// `keepAngle` stay where they are.
+struct QuadOptions {
+  int faces = 1000;
+  double keepAngle = 35;
+  bool keepBorder = true;
+};
+Mesh quads(const Mesh& m, const QuadOptions& how);
 
 // Faces by what they look like (0-based).
 enum class By { Area, Aspect, EdgeLength, Draft };

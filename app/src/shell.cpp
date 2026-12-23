@@ -108,8 +108,15 @@ const std::vector<ToolTab>& modelTabs() {
         {"FillMeshHole", "FillMeshHoles"}, {"MatchMeshEdge"}, {"UnifyMeshNormals", "Flip"}, {"Weld", "WeldEdge"}, {"Unweld", "UnweldEdge"}, {"|"}, {"ReduceMesh"},
         {"TriangulateMesh", "QuadrangulateMesh"}, {"SwapMeshEdge"}, {"SplitMeshEdge"}, {"CollapseMeshEdge", "CollapseMeshFace"}, {"ExtractMeshFaces", "DeleteMeshFaces"},
         {"ExtractConnectedMeshFaces"}, {"MeshOutline"}, {"PolygonCount"}}},
+      {"SubD Tools",
+       {{"SubDBox"}, {"SubDSphere", "SubDEllipsoid"}, {"SubDCylinder"}, {"SubDCone", "SubDTruncatedCone"}, {"SubDTorus"}, {"SubDPlane"}, {"|"},
+        {"SubDLoft"}, {"SubDSweep1", "SubDSweep2"}, {"MultiPipe"}, {"ToSubD", "ToNURBS"}, {"QuadRemesh"}, {"|"},
+        {"ExtrudeSubD"}, {"Inset"}, {"Bevel"}, {"InsertEdge", "SubDExpandEdges"}, {"InsertPoint"}, {"SubDivide"}, {"Slide"}, {"Bridge"}, {"Fill"}, {"Stitch"}, {"DeleteFaces"}, {"|"},
+        {"Crease", "RemoveCrease"}, {"SubDDisplayToggle"}, {"Reflect", "RemoveSymmetry"}, {"OffsetSubD"}, {"RepairSubD"}, {"|"},
+        {"SelEdgeLoop", "SelEdgeRing"}, {"SelFaceLoop", "SelFacesToBoundary"}, {"SelSubD"}, {"SubDFaceEdgeVertexToggle"}, {"PointsOn", "PointsOff"}}},
       {"Render Tools",
-       {{"SetDisplayMode Rendered", "SetDisplayMode Shaded"}, {"|"}, {"Materials", "Libraries"}, {"AssignMaterial", "MaterialByLayer"},
+       {{"Render", "RenderPreview"}, {"RenderWindow", "RenderInWindow"}, {"RenderArctic"}, {"SetDisplayMode Rendered", "SetDisplayMode Shaded"}, {"|"},
+        {"PointLight"}, {"Spotlight", "EditLightByLooking"}, {"LinearLight"}, {"RectangularLight"}, {"DirectionalLight"}, {"Lights", "SelLight"}, {"Sun"}, {"Environments"}, {"GroundPlane"}, {"RenderSettings"}, {"PlayAnimation", "RecordAnimation"}, {"|"}, {"Materials", "Libraries"}, {"AssignMaterial", "MaterialByLayer"},
         {"AssignMaterialToFaces", "RemoveFaceMaterials"}, {"AssignMaterialToLayer"}, {"AssignTexture"}, {"SelMaterialName", "SelRenderColor"},
         {"|"}, {"ApplyPlanarMapping"}, {"ApplyBoxMapping"}, {"ApplyCylindricalMapping"}, {"ApplySphericalMapping"},
         {"ApplySurfaceMapping", "ApplyCustomMapping"}, {"Unwrap", "PackTextures"}, {"UVEditor"}, {"MappingWidget", "MappingWidgetOff"},
@@ -174,6 +181,9 @@ const std::vector<SideTool>& sideTools() {
        {{"BooleanUnion"}, {"BooleanDifference"}, {"BooleanIntersection"}, {"BooleanSplit"}, {"Boolean2Objects"},
         {"CreateSolid"}, {"FilletEdge"}, {"BlendEdge"}, {"ChamferEdge"}, {"Shell"}, {"Cap"}, {"ExtractSrf"}, {"MoveFace"},
         {"RoundHole"}, {"MakeHole"}, {"PlaceHole"}, {"ArrayHole"}}},
+      {{"SubDBox"},
+       {{"SubDBox"}, {"SubDSphere"}, {"SubDCylinder"}, {"SubDCone"}, {"SubDTorus"}, {"SubDPlane"}, {"SubDLoft"}, {"MultiPipe"}, {"ToSubD"}, {"QuadRemesh"},
+        {"ExtrudeSubD"}, {"Inset"}, {"Bevel"}, {"InsertEdge"}, {"SubDivide"}, {"Bridge"}, {"Fill"}, {"Crease"}, {"RemoveCrease"}, {"SubDDisplayToggle"}, {"ToNURBS"}}},
       {{"Mesh"},
        {{"Mesh"}, {"MeshBox"}, {"MeshSphere"}, {"MeshCylinder"}, {"MeshCone"}, {"MeshTorus"}, {"MeshPlane"}, {"3DFace"}, {"MeshPolyline"}, {"PlanarMesh"},
         {"MeshPatch"}, {"MeshRepair"}, {"ReduceMesh"}, {"MeshBooleanUnion"}, {"MeshBooleanDifference"}, {"MeshSplit"}, {"Weld"}, {"Unweld"}, {"MeshToNURB"}}},
@@ -425,6 +435,17 @@ void App::menuBar() {
           "Mirror hole=MirrorHole", "Array hole=ArrayHole", "Array hole polar=ArrayHolePolar", "Delete holes=UntrimHoles", "-", "Merge two coplanar faces=MergeCoplanarFace", "Merge all coplanar faces=MergeAllCoplanarFaces", "<"});
     ImGui::EndMenu();
   }
+  if (ImGui::BeginMenu("SubD")) {
+    list({"SubD primitives>", "Box=SubDBox", "Sphere=SubDSphere", "Ellipsoid=SubDEllipsoid", "Cylinder=SubDCylinder", "Cone=SubDCone", "Truncated cone=SubDTruncatedCone", "Torus=SubDTorus", "Plane=SubDPlane", "<",
+          "Loft=SubDLoft", "Sweep 1 rail=SubDSweep1", "Sweep 2 rails=SubDSweep2", "Multipipe=MultiPipe", "-", "Convert to SubD=ToSubD", "Convert to NURBS=ToNURBS", "Quad remesh=QuadRemesh", "SubD from mesh=AutomaticSubDFromMesh", "-",
+          "Faces>", "Extrude=ExtrudeSubD", "Inset", "Subdivide=SubDivide", "Bridge", "Fill", "Insert point=InsertPoint", "Delete faces=DeleteFaces", "<",
+          "Edges>", "Crease", "Remove crease=RemoveCrease", "Crease on or off=SubDCrease", "-", "Bevel", "Insert edge=InsertEdge", "Expand edges=SubDExpandEdges", "Slide", "Spin edge=SubDSpinEdge", "Stitch", "<",
+          "Whole object>", "Offset=OffsetSubD", "Symmetry=Reflect", "Remove symmetry=RemoveSymmetry", "Repair=RepairSubD", "Divide along creases=DivideAlongCreases", "Smooth or flat display=SubDDisplayToggle", "<",
+          "Curves for SubD>", "Make friendly=MakeSubDFriendly", "Undo friendly=SubDUnfriend", "Select friendly=SelSubDFriendlyCrv", "<", "-",
+          "Select>", "Edge loop=SelEdgeLoop", "Edge ring=SelEdgeRing", "Face loop=SelFaceLoop", "Faces to boundary=SelFacesToBoundary", "Sharp, smooth or open edges=SelSubDEdges", "-", "All SubD=SelSubD", "Open SubD=SelOpenSubD", "Closed SubD=SelClosedSubD", "-", "Faces, edges, points or all=SubDFaceEdgeVertexToggle", "<",
+          "Snap to SubD=SnapToSubDObject"});
+    ImGui::EndMenu();
+  }
   if (ImGui::BeginMenu("Mesh")) {
     list({"From surface or solid=Mesh", "Mesh primitives>", "Box=MeshBox", "Sphere=MeshSphere", "Ellipsoid=MeshEllipsoid", "Cylinder=MeshCylinder",
           "Cone=MeshCone", "Truncated cone=MeshTruncatedCone", "Torus=MeshTorus", "Plane=MeshPlane", "3-D face=3DFace", "<", "From closed polyline=MeshPolyline",
@@ -511,7 +532,14 @@ void App::menuBar() {
     ImGui::EndMenu();
   }
   if (ImGui::BeginMenu("Render")) {
-    list({"Rendered view=SetDisplayMode Rendered", "Shaded view=SetDisplayMode Shaded", "-", "Materials panel=Materials", "Material library=Libraries",
+    list({"Render", "Preview=RenderPreview", "Part of the view>", "In the Render window=RenderWindow", "In the view=RenderInWindow", "Enlarged=RenderBlowup", "<",
+          "All white=RenderArctic", "Named views to files=BatchRenderNamedViews", "Last picture=RenderOpenLastRendering", "Open a picture=RenderOpenRenderImage", "-",
+          "Make a light>", "Point light=PointLight", "Spotlight", "Line that shines=LinearLight", "Panel that shines=RectangularLight", "From one direction=DirectionalLight", "-",
+          "Move by its highlight=EditLightByHighlight", "Aim by looking out of it=EditLightByLooking", "Spotlight to the view=SetSpotlightToView", "View to the spotlight=SetViewToSpotlight", "Select lights=SelLight", "<",
+          "Lights", "Sun", "Surroundings=Environments", "Ground=GroundPlane", "Settings=RenderSettings", "Pick what is sharp=SetViewFocusDistance", "-",
+          "Animation>", "Turn round the model=SetTurntableAnimation", "Along a path=SetPathAnimation", "Fly through=SetFlythroughAnimation", "Sun through a day=SetOneDaySunAnimation", "Sun through the year=SetSeasonalSunAnimation", "-",
+          "Play=PlayAnimation", "Record=RecordAnimation", "First picture=ViewFirstFrame", "Previous picture=ViewPreviousFrame", "Next picture=ViewNextFrame", "Last picture=ViewLastFrame", "Go to picture=ViewFrameNumber", "<", "-",
+          "Rendered view=SetDisplayMode Rendered", "Shaded view=SetDisplayMode Shaded", "-", "Materials panel=Materials", "Material library=Libraries",
           "Assign material>", "To objects=AssignMaterial", "To faces=AssignMaterialToFaces", "To a layer=AssignMaterialToLayer",
           "To the layers of objects=RenderAssignMaterialToLayersOfObjects", "-", "Objects go by layer=MaterialByLayer",
           "Faces go by object=RemoveFaceMaterials", "<", "Assign texture=AssignTexture", "Material tools>",

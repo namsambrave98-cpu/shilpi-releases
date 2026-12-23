@@ -42,6 +42,10 @@ add_library(akriti_core
   src/curve_chain.cpp
   src/cage.cpp
   src/positions.cpp
+  src/lighting.cpp
+  src/subd.cpp src/subd_edit.cpp src/subd_commands.cpp src/mesh_quad.cpp
+  src/animation.cpp
+  src/light_commands.cpp
   src/mesh_wrap.cpp
   src/shaping_commands.cpp
   src/curve_commands.cpp
@@ -89,6 +93,8 @@ add_library(akriti_core
   src/on_convert_out.cpp
   src/io_3dm_plot.cpp
   src/io_3dm_notes.cpp
+  src/io_3dm_light.cpp
+  src/io_3dm_subd.cpp
   src/io_3dm_render.cpp
   src/version.cpp
   src/leave.cpp
@@ -157,7 +163,7 @@ set_target_properties(akriti_core PROPERTIES WINDOWS_EXPORT_ALL_SYMBOLS ON)
 # 7.x still needs; Akriti keeps using them so it builds against both.
 if(NOT MSVC)
   target_compile_options(akriti_core PRIVATE -Wno-deprecated-declarations)
-  set_source_files_properties(src/io_3dm.cpp src/io_3dm_plot.cpp src/io_3dm_notes.cpp src/io_3dm_render.cpp src/on_convert_in.cpp src/on_convert_out.cpp src/on_convert_mesh.cpp PROPERTIES COMPILE_OPTIONS "-Wno-unknown-pragmas")
+  set_source_files_properties(src/io_3dm.cpp src/io_3dm_plot.cpp src/io_3dm_notes.cpp src/io_3dm_render.cpp src/io_3dm_light.cpp src/io_3dm_subd.cpp src/on_convert_in.cpp src/on_convert_out.cpp src/on_convert_mesh.cpp PROPERTIES COMPILE_OPTIONS "-Wno-unknown-pragmas")
 else()
   target_compile_options(akriti_core PRIVATE /wd4996)
 endif()

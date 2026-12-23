@@ -57,7 +57,7 @@ void App::trackCursor(ViewPanel& v, double mx, double my, std::uint32_t pw, std:
     s.*(oneShot_) = true;
     s.osnap = true;
   }
-  if (gumball_.active >= 0) s.skip = &doc_.selection();
+  if (gumball_.active >= 0) s.skip = &gumball_.skip;
   SnapResult os;
   if (s.osnap) os = snap(doc_, cache_, v.cam, mx, my, pw, ph, s);
   if (s.osnap && !os.snapped && layoutsUi_->snapThrough(v, mx, my, pw, ph, os.kind, os.point)) os.snapped = true;
@@ -418,6 +418,12 @@ void App::nudge(double right, double up, double out) {
   double step = nudgeStep_[io.KeyCtrl ? 1 : io.KeyShift ? 2 : 0];
   Vec3 d = (cp.xAxis * right + cp.yAxis * up + cp.normal() * out) * step;
   if (!cpSel_.empty()) return moveControlPointsBy(d, false);
+  if (gumballOnParts()) {
+    gp_Trsf t;
+    t.SetTranslation(gp_Vec(d.x, d.y, d.z));
+    changeParts("Nudge", [&](const Vec3& p) { return p + d; }, t);
+    return;
+  }
   if (doc_.selection().empty()) return;
   moveObjects({doc_.selection().begin(), doc_.selection().end()}, d, false, false);
 }
@@ -438,6 +444,7 @@ void App::pickSubObject(const render::PickHit& hit) {
   } else {
     subSel_.push_back(ref);
     const bool mesh = o->kind() == GeomKind::Mesh;
+    if (o->subd) return print(std::string(vertex ? "Point " : edge ? "Edge " : "Face ") + std::to_string(refEdge(ref)) + " of SubD " + std::to_string(hit.id) + (vertex ? " picked. Drag the gumball to shape it." : edge ? " picked. Drag the gumball, or use Crease, Bevel, InsertEdge, SelEdgeLoop." : " picked. Drag the gumball, or use Inset, ExtrudeSubD, Delete."));
     print(std::string(vertex ? "Vertex " : edge ? "Edge " : "Face ") + std::to_string(refEdge(ref)) + " of object " + std::to_string(hit.id) + " picked. " +
           (mesh ? (vertex ? "WeldVertices, CollapseMeshVertex and others use it." : edge ? "WeldEdge, SwapMeshEdge, FillMeshHole and others use it."
                                                                                        : "Delete, ExtractMeshFaces, ExtrudeMesh and others use it.")
@@ -448,7 +455,8 @@ void App::pickSubObject(const render::PickHit& hit) {
 ObjectId App::meshVertexAt(const ViewPanel& v, ObjectId id, double mx, double my, std::uint32_t pw, std::uint32_t ph, double reach) const {
   auto e = cache_.entries().find(id);
   if (e == cache_.entries().end() || !e->second.mesh) return kNoObject;
-  const auto& pts = e->second.mesh->meshVertices;
+  const auto* soft = softVertices(id);
+  const auto& pts = soft ? *soft : e->second.mesh->meshVertices;
   const Vec3 eye = v.cam.eye();
   double best = reach, depth = 1e300;
   int at = 0;
@@ -471,7 +479,7 @@ void App::feedSubObjects() {
     auto o = doc_.get(refObject(r));
     if (!o) continue;
     const Part p = isFaceRef(r) ? Part::Face : isVertexRef(r) ? Part::Vertex : Part::Edge;
-    if (in->meshPart != Part::None ? in->meshPart == p && o->kind() == GeomKind::Mesh : isFaceRef(r) ? in->acceptFaces : isEdgeRef(r) && in->acceptEdges) use.push_back(r);
+    if (o->kind() == GeomKind::Mesh ? in->meshPart == p : isFaceRef(r) ? in->acceptFaces : isEdgeRef(r) && in->acceptEdges) use.push_back(r);
   }
   if (use.empty()) return;
   subSel_.clear();
@@ -525,9 +533,11 @@ void App::drawSubObjects(const ViewPanel& v, ImDrawList* dl, ImVec2 p0, float sc
         ImVec2 a, b;
         if (proj(at(&m.edgePoints[6 * s]), a) && proj(at(&m.edgePoints[6 * s + 3]), b)) dl->AddLine(a, b, IM_COL32(255, 200, 0, 255), 4.0f * uiPx()), --left;
       }
+    const auto* soft = softVertices(id);
+    const auto& pts = soft ? *soft : m.meshVertices;
     for (int i : k.vertices) {
       ImVec2 a;
-      if (left && i >= 1 && i <= int(m.meshVertices.size()) && proj(m.meshVertices[std::size_t(i) - 1], a))
+      if (left && i >= 1 && i <= int(pts.size()) && proj(pts[std::size_t(i) - 1], a))
         dl->AddCircleFilled(a, 4.0f * uiPx(), IM_COL32(255, 200, 0, 255)), --left;
     }
   }

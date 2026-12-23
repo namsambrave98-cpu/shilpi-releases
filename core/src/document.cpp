@@ -2,6 +2,7 @@
 #include <akriti/mesh.hpp>
 #include <akriti/geometry.hpp>
 #include <akriti/mapping.hpp>
+#include <akriti/subd.hpp>
 
 #include <TopExp_Explorer.hxx>
 #include <TopoDS.hxx>
@@ -27,6 +28,7 @@ const char* geomKindName(GeomKind k) {
     case GeomKind::Solid: return "solid";
     case GeomKind::Mesh: return "mesh";
     case GeomKind::Block: return "block instance";
+    case GeomKind::Light: return "light";
   }
   return "?";
 }
@@ -261,6 +263,7 @@ ObjectId Document::add(Object obj) {
   if (!layer(obj.layer)) obj.layer = state_.currentLayer;
   // Copies of detail frames keep their own page; everything else lands where work is going on.
   if (obj.revision == 0 && obj.space == 0) obj.space = view_.space();
+  subd::follow(obj);
   mapping::follow(obj);
   obj.revision = nextRevision();
   ObjectId id = obj.id;
@@ -284,6 +287,7 @@ void Document::replace(ObjectId id, Object obj) {
   // What bends or cuts a shape cannot do that to a block, which stays what its definition says.
   if (const auto& old = state_.objects[id]; old->block && obj.block == old->block && !obj.shape.IsPartner(old->shape))
     throw GeometryError("a block cannot be changed that way; explode it first, or edit the block");
+  subd::follow(obj);
   mapping::follow(obj);
   obj.revision = nextRevision();
   state_.objects[id] = std::make_shared<const Object>(std::move(obj));

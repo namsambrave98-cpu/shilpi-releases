@@ -9,6 +9,9 @@
 
 #include <akriti/geometry.hpp>
 
+#include <gp_Ax1.hxx>
+#include <gp_Trsf.hxx>
+
 #include <imgui_internal.h>
 #include <misc/cpp/imgui_stdlib.h>
 
@@ -64,6 +67,8 @@ int axisOf(int h) {
 void App::gumballPlace(const ViewPanel& v) {
   Gumball& g = gumball_;
   BBox box;
+  g.parts = gumballOnParts();
+  if (g.parts) box = partsCache_.box;
   for (auto id : doc_.selection())
     if (auto o = doc_.get(id)) box.add(geom::boundingBox(o->shape));
   if (!box.valid()) return;
@@ -71,7 +76,7 @@ void App::gumballPlace(const ViewPanel& v) {
   g.centre = box.center();
   if (!g.placedFor.empty()) {
     // Ctrl-drag put it somewhere else; it stays there while the same objects are selected.
-    if (g.placedFor == doc_.selection()) g.centre = g.placed;
+    if (g.placedFor == gumballKey()) g.centre = g.placed;
     else g.placedFor.clear();
   }
   g.box = box;
@@ -89,7 +94,8 @@ void App::gumballUpdate(ViewPanel& v, int index, ImVec2 p0, float scale, std::ui
   if (g.typedOpen) return;  // the typed-value box has the mouse
   if (g.active < 0) {
     g.hover = Gumball::None;
-    if (!gumballOn_ || busy || doc_.selection().empty() || dragButton_ >= 0 || materialsUi_->handles().on()) return;
+    g.parts = gumballOnParts();
+    if (!gumballOn_ || busy || (doc_.selection().empty() && !gumballOnParts()) || dragButton_ >= 0 || materialsUi_->handles().on()) return;
     gumballPlace(v);
     if (!g.box.valid()) return;
   }
@@ -112,7 +118,7 @@ void App::gumballUpdate(ViewPanel& v, int index, ImVec2 p0, float scale, std::ui
   ImVec2 cs;
   if (!proj(g.centre, cs)) return;
 
-  if (g.active < 0 && hovered) {
+  if (g.active < 0 && hovered && !(cpHover_ && std::hypot(m.x - cs.x, m.y - cs.y) >= 8 * px)) {
     auto near = [&](const Vec3& p, float r) {
       ImVec2 q;
       return proj(p, q) && std::hypot(m.x - q.x, m.y - q.y) < r;
@@ -163,6 +169,8 @@ void App::gumballUpdate(ViewPanel& v, int index, ImVec2 p0, float scale, std::ui
       if (isMove(g.active) && ImGui::IsKeyDown(ImGuiMod_Ctrl)) g.active = Gumball::ExtX + axisOf(g.active);
       g.view = index;
       g.ids.assign(doc_.selection().begin(), doc_.selection().end());
+      g.skip = doc_.selection();
+      if (g.parts) for (auto& p : pickedParts()) g.skip.insert(p.id);
       g.delta = {};
       g.angle = 0;
       g.factor = 1;
@@ -258,12 +266,19 @@ void App::gumballUpdate(ViewPanel& v, int index, ImVec2 p0, float scale, std::ui
     if (g.relocating) {
       g.relocating = false;
       g.placed = g.centre + g.delta;
-      g.placedFor = doc_.selection();
+      g.placedFor = gumballKey();
       return;
     }
     double value = isRot(handle) ? g.angle : isScale(handle) ? g.factor : 0;
     gumballApply(handle, value, g.delta, g.uniform);
   }
+}
+
+std::set<ObjectId> App::gumballKey() const {
+  if (!doc_.selection().empty()) return {doc_.selection().begin(), doc_.selection().end()};
+  std::set<ObjectId> k(subSel_.begin(), subSel_.end());
+  for (auto& [id, i] : cpSel_) k.insert(id);
+  return k;
 }
 
 void App::gumballApply(int handle, double value, const Vec3& delta, bool uniform) {
@@ -272,6 +287,25 @@ void App::gumballApply(int handle, double value, const Vec3& delta, bool uniform
   if ((isMove(handle) || isExt(handle) || isPlane(handle) || handle == Gumball::Free) && delta.length() < 1e-9) return;
   if (isRot(handle) && std::abs(value) < 1e-9) return;
   if (isScale(handle) && std::abs(value - 1) < 1e-12) return;
+  if (g.parts) {
+    if (isExt(handle)) return extrudeParts(delta);
+    gp_Trsf t;
+    std::optional<gp_Trsf> rigid;
+    std::function<Vec3(const Vec3&)> f;
+    const Vec3 c = g.centre, u = ax >= 0 ? g.axes[ax] : Vec3{};
+    if (isRot(handle)) {
+      t.SetRotation(gp_Ax1(gp_Pnt(c.x, c.y, c.z), gp_Dir(u.x, u.y, u.z)), value * kPiG / 180);
+      rigid = t, f = [=](const Vec3& p) { return c + rotateVec(p - c, u, value); };
+    } else if (isScale(handle)) {
+      if (uniform) t.SetScale(gp_Pnt(c.x, c.y, c.z), value), rigid = t;
+      f = [=](const Vec3& p) { return uniform ? c + (p - c) * value : p + u * ((p - c).dot(u) * (value - 1)); };
+    } else {
+      t.SetTranslation(gp_Vec(delta.x, delta.y, delta.z));
+      rigid = t, f = [=](const Vec3& p) { return p + delta; };
+    }
+    if (changeParts(isRot(handle) ? "Rotate parts" : isScale(handle) ? "Scale parts" : "Move parts", f, rigid) && !g.placedFor.empty() && !isRot(handle) && !isScale(handle)) g.placed = g.placed + delta;
+    return;
+  }
   // Alt tapped: the change goes to a copy, and the originals stay.
   std::optional<Transaction> tx;
   if (g.copy && !isExt(handle)) {
@@ -399,7 +433,7 @@ void App::gumballTypedInput() {
   gumballApply(h, val, {}, isScale(h) && g.typedUniform);
 }
 
-std::vector<render::OverlayLine> App::gumballPreview(int index) const {
+std::vector<render::OverlayLine> App::gumballPreview(int index) {
   std::vector<render::OverlayLine> out;
   const Gumball& g = gumball_;
   (void)index;  // drawn in every view
@@ -411,12 +445,14 @@ std::vector<render::OverlayLine> App::gumballPreview(int index) const {
     return out;
   }
   // The objects themselves, where they would go.
-  addMoved(out, g.ids, [&](const Vec3& p) {
+  auto to = [&](const Vec3& p) {
     Vec3 d = p - g.centre;
     if (isRot(g.active)) return g.centre + rotateVec(d, g.axes[ax], g.angle);
     if (isScale(g.active)) return g.uniform ? g.centre + d * g.factor : p + g.axes[ax] * (d.dot(g.axes[ax]) * (g.factor - 1));
     return p + g.delta;
-  }, col);
+  };
+  if (g.parts) partsMoved(out, to, col);
+  else addMoved(out, g.ids, to, col);
   if (isMove(g.active) || isExt(g.active) || isPlane(g.active) || g.active == Gumball::Free)
     out.push_back({g.centre, g.centre + g.delta, col});
   return out;
@@ -425,7 +461,7 @@ std::vector<render::OverlayLine> App::gumballPreview(int index) const {
 void App::gumballDraw(const ViewPanel& v, int index, ImDrawList* dl, ImVec2 p0, float scale, std::uint32_t pw,
                       std::uint32_t ph) {
   const Gumball& g = gumball_;
-  bool show = gumballOn_ && !materialsUi_->handles().on() && session_.status() != CommandSession::Status::Collecting && !doc_.selection().empty();
+  bool show = gumballOn_ && !materialsUi_->handles().on() && session_.status() != CommandSession::Status::Collecting && (!doc_.selection().empty() || (g.parts && !(subSel_.empty() && cpSel_.empty())));
   if (!show || (g.active >= 0 && g.view != index) || g.size <= 0) return;
   auto proj = [&](const Vec3& p, ImVec2& out) {
     double sx, sy;

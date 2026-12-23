@@ -7,6 +7,7 @@
 #pragma once
 
 #include <akriti/document.hpp>
+#include <akriti/lighting.hpp>
 #include <akriti/render/camera.hpp>
 #include <akriti/render/gpu.hpp>
 #include <akriti/render/material_cache.hpp>
@@ -15,6 +16,7 @@
 #include <cstdint>
 #include <map>
 #include <memory>
+#include <optional>
 #include <vector>
 
 namespace ak::render {
@@ -46,6 +48,7 @@ struct DisplayOptions {
   double hatchScale = 1;             // model mm for one mm of hatch pattern
   bool sections = true;              // fill and outline what clipping planes cut
   bool grayscale = false;            // print display in black and white
+  std::optional<lighting::Sun> sun;  // Rendered: in place of the document's own (animations)
   bool transparent = false;          // no background, to lay over something else
   std::array<float, 4> background{0.78f, 0.79f, 0.80f, 1.0f};
   Color selection{240, 170, 20};

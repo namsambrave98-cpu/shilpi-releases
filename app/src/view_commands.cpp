@@ -96,6 +96,7 @@ void arrow(std::vector<render::OverlayLine>& out, const Vec3& from, const Vec3& 
 }  // namespace
 
 std::string App::saveCameraText(const render::Camera& c) { return saveCamera(c); }
+bool App::cameraFromText(const std::string& s, render::Camera& c) { return loadCamera(s, c); }
 
 // "<name> 1.png", or the next number that is free, among the user's pictures.
 std::string App::freePicturePath(const std::string& name) {
@@ -105,7 +106,7 @@ std::string App::freePicturePath(const std::string& name) {
   std::error_code ec;
   if (!std::filesystem::is_directory(dir, ec)) dir = std::filesystem::current_path();
   for (int n = 1; n < 10000; ++n)
-    if (auto p = dir / (name + " " + std::to_string(n) + ".png"); !std::filesystem::exists(p, ec)) return p.string();
+    if (auto p = dir / (name + " " + std::to_string(n) + ".png"); !std::filesystem::exists(p, ec) && !std::filesystem::exists(dir / (name + " " + std::to_string(n)), ec)) return p.string();
   return (dir / (name + ".png")).string();
 }
 

@@ -199,7 +199,8 @@ Select objects and the gumball appears at their centre.
 
 Moves snap to round steps, scales to 0.05 and rotations to 5°; hold Alt to drag
 freely. Click a handle without dragging to type an exact distance, angle or
-factor. Each change is one undo step. *View > Gumball alignment* lines it up
+factor. Each change is one undo step. The gumball also works on parts: pick faces, edges
+or corners with Ctrl+Shift+click, or points after `PointsOn`, and drag. *View > Gumball alignment* lines it up
 with the view's construction plane or with the world axes. Turn it off in
 *View > Gumball*.
 
@@ -262,6 +263,18 @@ CageEdit bends objects by a few points round them. Pick the objects, then a box,
   mends what it can. Colours given to vertices or faces are kept in files but not drawn yet.
 
 ShrinkWrap makes one closed mesh round anything, open or overlapping, for printing. ThicknessAnalysis colours where solids and closed meshes are thin; ThicknessAnalysisOff ends it.
+
+## SubD
+SubD objects are smooth forms shaped by a cage of points, edges and faces, as in Rhino. The SubD menu and the SubD Tools tab hold them.
+
+- **Start:** `SubDBox`, `SubDSphere` and the other shapes, `SubDLoft`, `SubDSweep1`, `SubDSweep2`, `MultiPipe` along lines, or
+  `ToSubD` on a mesh or surface. `QuadRemesh` makes an even net of four-sided faces from any object, as a mesh or SubD.
+- **Shape:** Ctrl+Shift+click a face, edge or point and drag the gumball. Its dots pull new faces out. `PointsOn` (F10) shows the cage.
+- **Faces:** `ExtrudeSubD`, `Inset`, `SubDivide`, `Bridge`, `Fill`, `InsertPoint`, `DeleteFaces`. Delete with an edge or point picked melts the faces beside it into one.
+- **Edges:** `Crease` makes edges sharp and `RemoveCrease` smooth again; `Bevel`, `InsertEdge`, `Slide`, `Stitch`. `SelEdgeLoop`, `SelEdgeRing` and `SelFaceLoop` pick whole rows from one edge.
+- **Both sides alike:** `Reflect` keeps two halves the same while you work on one; `RemoveSymmetry` ends it.
+- `SubDDisplayToggle` switches between the smooth form and its cage. `ToNURBS` turns a SubD into ordinary surfaces. Booleans, fillets
+  and other cutting commands do that by themselves. SubD objects are kept in .akr and .3dm files.
 
 ## Drafting
 
@@ -373,6 +386,16 @@ in this file; *Library* opens about 70 ready ones (woods, metals, stone, brick, 
   grain, and turns with the part. *GrainDirection* or *Turn the grain* sets it another way.
 - Typed: `AssignMaterial`, `AssignTexture`, `NewMaterial`, `SetMaterial`, `SetMaterialTexture`, `SelMaterialName`,
   `RenderMergeIdenticalMaterials`, `ExportMaterial` and `ImportMaterial` (one material as an `.akm` file).
+
+## Rendering
+- `Render` opens a window where the picture grows clearer as it works; stop when it is good enough, then save or copy it. `RenderInWindow`
+  renders a part of the view in place, `RenderArctic` shows the form in white. Size, quality and the background are in the Rendering panel (`RenderSettings`).
+- **Lights:** `PointLight`, `Spotlight`, `LinearLight`, `RectangularLight` and `DirectionalLight`, listed in the panel's *Lights* tab.
+  `EditLightByLooking` aims a light by looking from it. `Sun` sets the sun by place, day and hour; `GroundPlane` puts a floor under the model.
+- **Several views:** `BatchRenderNamedViews` renders every saved view into a folder.
+- **Animations:** `SetTurntableAnimation`, `SetPathAnimation`, `SetFlythroughAnimation`, `SetOneDaySunAnimation` and `SetSeasonalSunAnimation` set one up,
+  `PlayAnimation` shows it and `RecordAnimation` saves its pictures with a page that plays them.
+- The processor does the work, so large pictures take a while.
 
 ## Texture mapping
 

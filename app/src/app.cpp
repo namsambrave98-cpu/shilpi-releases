@@ -14,6 +14,7 @@
 #include "file_dialog.hpp"
 #include "layers_panel.hpp"
 #include "materials_panel.hpp"
+#include "render_tools.hpp"
 #include "layout_view.hpp"
 
 #include <akriti/geometry.hpp>
@@ -97,6 +98,7 @@ App::App(render::Gpu& gpu, GLFWwindow* window)
   }
   at("layers and materials");
   layersUi_ = std::make_unique<LayersPanel>(doc_, [this](const std::string& m) { print(m); });
+  render_ = std::make_unique<RenderTools>();
   materialsUi_ = std::make_unique<MaterialsPanel>(doc_, gpu_, cache_, MaterialsPanel::Host{[this](const std::string& m) { print(m); },
                                                                                             [this](const std::string& c) { runCommandLine(c); },
                                                                                             [this] { views_[activeView_].opt.rendered = true, views_[activeView_].opt.shaded = true; },
@@ -222,6 +224,7 @@ bool App::commandWantsObjects() const {
 
 void App::startCommand(const std::string& given) {
   // Delete with parts of a mesh picked takes the faces there, not the whole object.
+  if (given == "Delete" && session_.status() != CommandSession::Status::Collecting && deleteSoftParts()) return;
   bool faces = given == "Delete" && doc_.selection().empty() && !subSel_.empty();
   if (faces) {
     std::vector<ObjectId> refs;
@@ -288,6 +291,7 @@ void App::submitInput() {
   suggestions_.clear();
   if (asking_) return answerAsking(line);
   if (line.empty()) {
+    if (render_->looking) return void(render_->lookDone = true);
     if (acceptHeldPoint()) return;
     if (session_.status() == CommandSession::Status::Collecting) session_.enter();
     else if (!session_.lastCommandName().empty()) startCommand(session_.lastCommandName());
@@ -551,6 +555,7 @@ void App::frame() {
   }
   if (!asked_) handleKeys();
   extraFrame();
+  renderFrame();
   applyCPlaneChange();
   if (auto parts = session_.takeParts(); !parts.empty()) {
     doc_.clearSelection();
@@ -611,6 +616,7 @@ void App::frame() {
   blockWindows();
   moreWindows();
   extraWindows();
+  renderWindows();
   autosave();
   layersUi_->windows();
   materialsUi_->windows();
@@ -658,7 +664,8 @@ void App::propertiesPanel() {
     }
     if (same && !shared.empty()) ImGui::Text("Group: %s", shared.c_str());
     annotationProperties();
-    materialsUi_->objectProperties();
+    if (std::all_of(sel.begin(), sel.end(), [&](ObjectId id) { auto o = doc_.get(id); return o && o->light; })) lightProperties({sel.begin(), sel.end()});
+    else materialsUi_->objectProperties();
     layersUi_->objectProperties();
     return;
   }
@@ -666,8 +673,8 @@ void App::propertiesPanel() {
   auto o = doc_.get(id);
   if (!o) return;
   const bool special = o->detail || o->block || o->annotation || hatching::isHatch(*o) || clip::isClippingPlane(*o);
-  ImGui::Text("#%llu  %s", (unsigned long long)id, o->detail ? "detail" : clip::isClippingPlane(*o) ? "clipping plane" : o->annotation ? annotation::kindName(o->annotation->kind).c_str() : hatching::isHatch(*o) ? "hatch" : geomKindName(o->kind()));
-  if (!special) ImGui::TextWrapped("%s", geom::describe(o->shape).c_str());
+  ImGui::Text("#%llu  %s", (unsigned long long)id, o->detail ? "detail" : clip::isClippingPlane(*o) ? "clipping plane" : o->annotation ? annotation::kindName(o->annotation->kind).c_str() : hatching::isHatch(*o) ? "hatch" : o->subd ? "SubD" : geomKindName(o->kind()));
+  if (!special) ImGui::TextWrapped("%s", o->subd ? subd::describe(o->subd->cage).c_str() : geom::describe(o->shape).c_str());
   if (!o->groups.empty()) {
     std::string g;
     for (auto it = o->groups.rbegin(); it != o->groups.rend(); ++it) g += (g.empty() ? "" : " > ") + *it;
@@ -709,7 +716,12 @@ void App::propertiesPanel() {
       doc_.replace(id, m);
     }
   }
-  materialsUi_->objectProperties();
+  if (o->light) {
+    ImGui::SeparatorText("Light");
+    lightProperties({id});
+  } else {
+    materialsUi_->objectProperties();
+  }
   layoutsUi_->detailProperties(id);
   clippingProperties(id);
   layersUi_->objectProperties();
@@ -1138,7 +1150,7 @@ void App::viewport(ViewPanel& v, int index) {
                 if (hit) doc_.select(hit.id);
               }
             } else if (hit && io.KeyCtrl && io.KeyShift) {
-              if (auto o = doc_.get(hit.id); o && o->kind() == GeomKind::Mesh)
+              if (auto o = doc_.get(hit.id); o && (o->kind() == GeomKind::Mesh || o->subd))
                 hit.vertex = refVertex(meshVertexAt(v, hit.id, mx, my, pw, ph, 5 * uiPx()));
               pickSubObject(hit);
             } else if (hit) {
@@ -1203,6 +1215,8 @@ void App::viewport(ViewPanel& v, int index) {
   for (auto& l : gumballPreview(index)) overlay.push_back(l);
   for (auto& l : curvatureOverlay()) overlay.push_back(l);
   for (auto& l : directionOverlay(v)) overlay.push_back(l);
+  if (!render_->meshes.empty())
+    for (auto& l : renderMeshOverlay()) overlay.push_back(l);
   v.opt.waitForTextures = false;
   v.opt.showHidden = showHiddenNow();
   applyPrintDisplay(v.opt);
@@ -1221,6 +1235,7 @@ void App::viewport(ViewPanel& v, int index) {
   }
   dl->AddImage(ImTextureRef(ImTextureID(v.vr->colorView())), p0, {p0.x + avail.x, p0.y + avail.y}, {0, 0},
                {v.vr->uvRight(), v.vr->uvBottom()});
+  renderOver(index, dl, p0, avail);
 
   drawAnnotations(v, dl, p0, scale, pw, ph);
   drawClipping(v, dl, p0, scale, pw, ph);

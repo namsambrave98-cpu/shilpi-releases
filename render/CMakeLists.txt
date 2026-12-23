@@ -7,7 +7,8 @@ add_library(akriti_render
   src/material_cache.cpp
   src/material_preview.cpp
   src/detail.cpp
-  src/offscreen.cpp)
+  src/offscreen.cpp
+  src/raytrace.cpp)
 add_library(akriti::render ALIAS akriti_render)
 target_include_directories(akriti_render PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
