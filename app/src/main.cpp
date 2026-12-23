@@ -134,7 +134,20 @@ int main(int argc, char** argv) {
     return 1;
   }
   glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
-  GLFWwindow* window = glfwCreateWindow(1600, 960, "Akriti", nullptr, nullptr);
+  glfwWindowHint(GLFW_MAXIMIZED, GLFW_TRUE);  // the whole screen, as CAD programs open
+  // Restored, it is most of the screen, whatever its scale.
+  int winW = 1600, winH = 960;
+  if (auto* mon = glfwGetPrimaryMonitor()) {
+    int mx, my, mw = 0, mh = 0;
+    glfwGetMonitorWorkarea(mon, &mx, &my, &mw, &mh);
+    float ms = 1, msy = 1;
+#if !defined(__APPLE__)
+    glfwGetMonitorContentScale(mon, &ms, &msy);
+#endif
+    if (mw > 0 && mh > 0) winW = std::min(int(1600 * ms), mw * 9 / 10), winH = std::min(int(960 * ms), mh * 9 / 10);
+    if (mw <= 1600 || mh <= 960) winW = std::min(mw, 1600), winH = std::min(mh, 960);
+  }
+  GLFWwindow* window = glfwCreateWindow(winW, winH, "Akriti", nullptr, nullptr);
   if (!window) {
     std::fprintf(stderr, "Could not open a window.\n");
     return 1;

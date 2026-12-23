@@ -6,6 +6,8 @@
 // are turned into NURBS first.
 #if AKRITI_HAVE_3DM
 
+#include <string>  // first: with MinGW, the standard headers say what processor this is
+
 #include "opennurbs_public.h"
 
 #include "on_convert.hpp"

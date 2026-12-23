@@ -157,7 +157,18 @@ Mat4 Camera::wholeProjection(double aspect) const {
   return mul(orthoReversed(-w, w, -h, h, D * 1e-6, 2 * D), lookAt(eyeRel, f, up()));
 }
 
+// With a crop, a pixel of the part becomes a pixel of the whole picture.
+void Camera::uncrop(double& w, double& h, double& x0, double& y0) const {
+  x0 = y0 = 0;
+  if (!crop) return;
+  w /= std::max(crop->x1 - crop->x0, 1e-9), h /= std::max(crop->y1 - crop->y0, 1e-9);
+  x0 = crop->x0 * w, y0 = crop->y0 * h;
+}
+
 Ray Camera::rayAt(double px, double py, double w, double h) const {
+  double x0, y0;
+  uncrop(w, h, x0, y0);
+  px += x0, py += y0;
   double nx = (2 * px / w) - 1, ny = 1 - (2 * py / h);
   Vec3 f = forward(), u = up(), r = right();
   if (perspective()) {
@@ -171,11 +182,15 @@ Ray Camera::rayAt(double px, double py, double w, double h) const {
 }
 
 double Camera::mmPerPixel(double h) const {
+  double w = 1, x0, y0;
+  uncrop(w, h, x0, y0);
   if (perspective()) return 2 * distance * std::tan(rad(fovYDeg) / 2) / std::max(h, 1.0);
   return orthoHeight / std::max(h, 1.0);
 }
 
 bool Camera::project(const Vec3& p, double w, double h, double& px, double& py) const {
+  double x0, y0;
+  uncrop(w, h, x0, y0);
   Vec3 f = forward(), u = up(), r = right();
   Vec3 d = p - target;
   double x = d.dot(r), y = d.dot(u);
@@ -185,13 +200,13 @@ bool Camera::project(const Vec3& p, double w, double h, double& px, double& py) 
     if (z <= 1e-9) return false;
     double t = std::tan(rad(fovYDeg) / 2);
     double nx = (e.dot(r) / z) / (t * w / h), ny = (e.dot(u) / z) / t;
-    px = (nx + 1) * 0.5 * w;
-    py = (1 - ny) * 0.5 * h;
+    px = (nx + 1) * 0.5 * w - x0;
+    py = (1 - ny) * 0.5 * h - y0;
     return true;
   }
   double hh = orthoHeight / 2, hw = hh * w / h;
-  px = (x / hw + 1) * 0.5 * w;
-  py = (1 - y / hh) * 0.5 * h;
+  px = (x / hw + 1) * 0.5 * w - x0;
+  py = (1 - y / hh) * 0.5 * h - y0;
   return true;
 }
 
