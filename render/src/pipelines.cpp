@@ -116,7 +116,8 @@ bool Pipelines::ready(Pipe p, int msaa) {
 
 void Pipelines::warm(int msaa) {
   std::lock_guard g(lock_);
-  for (int i = 0; i < kPipeCount; ++i) ask(keyOf(Pipe(i), msaa));
+  for (int i = 0; i < kPipeCount; ++i)
+    if (Pipe(i) != Pipe::Render && Pipe(i) != Pipe::Glass) ask(keyOf(Pipe(i), msaa));
 }
 
 bool Pipelines::busy() {

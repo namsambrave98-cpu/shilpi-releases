@@ -467,16 +467,20 @@ fn envShare(f0 : vec3<f32>, rough : f32, nv : f32) -> vec3<f32> {
   var metal = mtl.p.x;
   var rough = select(mtl.p.y, obj.mat.y, shown);
   var glow = mtl.e.rgb;
-  if (mtl.s[0].i.x != 0) {
-    let t = sampleSlot(0, h);
-    base = mix(base, t.c, clamp(t.amount, 0.0, 1.0));
-    opacity = opacity * mix(1.0, t.alpha, clamp(mtl.s[0].a.w, 0.0, 1.0));
-    rough = rough + t.rough * t.amount;
+  // One loop, so that the long way to a texture is in the program once: Direct3D's translator takes
+  // minutes over five copies of it.
+  for (var s = 0; s < 6; s = s + 1) {
+    if (s == 1 || mtl.s[s].i.x == 0) { continue; }
+    let t = sampleSlot(s, h);
+    if (s == 0) {
+      base = mix(base, t.c, clamp(t.amount, 0.0, 1.0));
+      opacity = opacity * mix(1.0, t.alpha, clamp(mtl.s[0].a.w, 0.0, 1.0));
+      rough = rough + t.rough * t.amount;
+    } else if (s == 2) { rough = mix(rough, lum(t.c), t.amount);
+    } else if (s == 3) { metal = mix(metal, lum(t.c), t.amount);
+    } else if (s == 4) { opacity = opacity * mix(1.0, lum(t.c), t.amount);
+    } else { glow = mix(glow, t.c * max(1.0, lum(glow)), t.amount); }
   }
-  if (mtl.s[2].i.x != 0) { let t = sampleSlot(2, h); rough = mix(rough, lum(t.c), t.amount); }
-  if (mtl.s[3].i.x != 0) { let t = sampleSlot(3, h); metal = mix(metal, lum(t.c), t.amount); }
-  if (mtl.s[4].i.x != 0) { let t = sampleSlot(4, h); opacity = opacity * mix(1.0, lum(t.c), t.amount); }
-  if (mtl.s[5].i.x != 0) { let t = sampleSlot(5, h); glow = mix(glow, t.c * max(1.0, lum(glow)), t.amount); }
   if (opacity < 0.02) { discard; }
   // Picked objects take the highlight colour.
   base = mix(base, toLinear(obj.color2.rgb), obj.color2.a);

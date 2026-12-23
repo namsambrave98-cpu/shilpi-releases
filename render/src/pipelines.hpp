@@ -36,7 +36,7 @@ class Pipelines {
 
   WGPURenderPipeline get(Pipe p, int msaa);    // waits until it is there
   bool ready(Pipe p, int msaa);                // false: it is being made meanwhile
-  void warm(int msaa);                         // make them all, on the thread
+  void warm(int msaa);                         // make all but the long ones of Rendered views, on the thread
   bool busy();                                 // some are still being made
 
  private:
