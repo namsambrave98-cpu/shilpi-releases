@@ -24,6 +24,24 @@ enum class Persona : unsigned { Draft = 1, Model = 2, Bim = 4, All = 7 };
 inline unsigned operator&(Persona a, Persona b) { return unsigned(a) & unsigned(b); }
 const char* personaName(Persona p);
 
+// An option offered beside a prompt, as on Rhino's command line: "Copy=No", "Mode=3D",
+// "Number=5", or a word that does something ("XAxis"). Typed as a name, name=value, or clicked.
+struct OptionSpec {
+  enum Kind { Toggle, List, Number, Text, Action };
+  std::string name;
+  Kind kind = Toggle;
+  std::string value = "No";              // the value when the command starts for the first time
+  std::vector<std::string> values{"No", "Yes"};  // for Toggle and List
+  bool remember = true;                  // the next run starts with the value last used
+  std::string label;                     // what the option window shows; empty = the name
+  static OptionSpec toggle(std::string n, bool on, bool keep = true) { return {std::move(n), Toggle, on ? "Yes" : "No", {"No", "Yes"}, keep, {}}; }
+  static OptionSpec list(std::string n, std::vector<std::string> v, std::string def) { return {std::move(n), List, std::move(def), std::move(v), true, {}}; }
+  static OptionSpec number(std::string n, std::string def, bool keep = true) { return {std::move(n), Number, std::move(def), {}, keep, {}}; }
+  static OptionSpec text(std::string n, std::string def, bool keep = true) { return {std::move(n), Text, std::move(def), {}, keep, {}}; }
+  static OptionSpec action(std::string n) { return {std::move(n), Action, "", {}, false, {}}; }
+  OptionSpec as(std::string l) const { OptionSpec o = *this; o.label = std::move(l); return o; }
+};
+
 struct InputSpec {
   InputKind kind = InputKind::Point;
   std::string prompt;
@@ -39,6 +57,16 @@ struct InputSpec {
   // between two directions from the last point (Rotate) or the ratio of two distances (Scale).
   enum class Measure { Distance, Angle, Ratio } measure = Measure::Distance;
   int onObject = -1;                     // Point: a point on the object picked at this input; a click lands on its surface
+  // ---- used by commands that choose their prompts as they go (CommandDef::next)
+  std::string key;                       // the name the answer is kept under
+  std::vector<OptionSpec> options;       // offered at this prompt
+  bool orNumber = false;                 // Point: a typed number is an answer too (a factor, an angle)
+  std::function<Vec3(const Vec3&)> adjust;  // Point: where the picked point really goes (on an axis, in a plane)
+  std::optional<std::pair<Vec3, Vec3>> alongLine;  // Point: held on this line (a point on it, its direction)
+  TopoDS_Shape onShape;                  // Point: held on this curve or surface
+  std::optional<Vec3> from;              // Point: the rubber band starts here, not at the last point
+  bool rubberBand = true;                // Point: draw the line from the last point
+  bool window = false;                   // show the options in a window as well (Make2D, Hatch, TextObject)
 };
 
 // An edge of an object, used where a command takes curves: "#5.e3" is edge 3
@@ -57,10 +85,70 @@ inline int refFace(ObjectId id) { return refEdge(id); }
 // The shape an id stands for: the object's shape, or one of its edges or faces.
 TopoDS_Shape shapeOfRef(const Document& doc, ObjectId id);
 
+inline bool operator==(const InputSpec& a, const InputSpec& b) {
+  return a.kind == b.kind && a.key == b.key && a.prompt == b.prompt;
+}
+
 using InputValue = std::variant<std::monostate, Vec3, double, std::string, std::vector<ObjectId>, std::vector<Vec3>>;
 
 class CommandContext;
 using CommandFn = std::function<void(CommandContext&)>;
+using OptionValues = std::map<std::string, std::string>;
+
+// The view a command works in: what Make2D draws and what "from view" planes mean.
+struct ViewInfo {
+  std::string name = "Top";
+  Plane screen;                          // x to the right and y up on the screen, through the view's target
+  bool perspective = false;
+  Vec3 eye{0, 0, 1000};                  // the camera, for perspective views
+  double width = 0, height = 0;          // what the view shows, at the target; 0 = not known
+  double lens = 0;                       // eye to target distance for perspective views
+};
+
+// The answers given so far, by name. Commands with their own flow read them here.
+class Answers {
+ public:
+  Answers(const Document& doc, const Plane& cplane, const std::vector<std::string>& keys,
+          const std::vector<InputValue>& values, const OptionValues& options, const Plane& startCPlane,
+          const ViewInfo& view)
+      : doc(doc), cplane(cplane), startCPlane(startCPlane), view(view), keys_(keys), values_(values), options_(options) {}
+  const Document& doc;
+  const Plane& cplane;                   // of the view last clicked in
+  const Plane& startCPlane;              // where the command was started
+  const ViewInfo& view;
+
+  bool has(const std::string& key) const { return find(key) != nullptr; }
+  bool isNumber(const std::string& key) const;
+  bool isPoint(const std::string& key) const;
+  Vec3 point(const std::string& key) const;
+  Vec3 point(const std::string& key, const Vec3& otherwise) const { return isPoint(key) ? point(key) : otherwise; }
+  std::vector<Vec3> points(const std::string& key) const;
+  double number(const std::string& key) const;
+  double number(const std::string& key, double otherwise) const { return isNumber(key) ? number(key) : otherwise; }
+  std::string text(const std::string& key) const;
+  std::vector<ObjectId> objects(const std::string& key) const;
+  ObjectId object(const std::string& key) const;  // the first; throws when there is none yet
+  // Options: the current value, "" when the option does not exist. An action is on once it was used.
+  std::string opt(const std::string& name) const;
+  bool on(const std::string& name) const { auto v = opt(name); return v == "Yes" || v == "On"; }
+  double num(const std::string& name, double otherwise = 0) const;
+  const OptionValues& options() const { return options_; }
+
+ private:
+  const InputValue* find(const std::string& key) const;
+  const std::vector<std::string>& keys_;
+  const std::vector<InputValue>& values_;
+  const OptionValues& options_;
+};
+
+// What a command would do if the cursor's point were the answer: drawn while you move the mouse.
+struct CommandPreview {
+  std::vector<std::pair<ObjectId, std::function<Vec3(const Vec3&)>>> moved;  // objects where they would land
+  std::vector<std::pair<Vec3, Vec3>> lines;
+  std::vector<TopoDS_Shape> shapes;
+  std::vector<Annotation> notes;                                             // dimensions and text as they would be
+  std::string label;                                                         // shown beside the cursor ("x 1.5", "45 degrees")
+};
 
 struct CommandDef {
   std::string name;
@@ -71,6 +159,10 @@ struct CommandDef {
   std::vector<InputSpec> inputs;
   CommandFn run;
   bool modifiesDocument = true;
+  // Commands that choose their prompts as they go: the next thing to ask, given the answers and
+  // options so far; nullopt = run. `inputs` then only describes the usual path (help, tools).
+  std::function<std::optional<InputSpec>(const Answers&)> next;
+  std::function<void(CommandContext&, CommandPreview&)> preview;
 };
 
 // What a running command sees.
@@ -95,6 +187,13 @@ class CommandContext {
   ObjectId object(std::size_t i) const;
   bool has(std::size_t i) const;
 
+  // Answers by name, for commands with CommandDef::next.
+  Answers a() const { return Answers(doc_, cplane_, keys_, values_, options_, startCPlane_, view_); }
+  void setFlow(std::vector<std::string> keys, OptionValues options, const Plane& startCPlane, const ViewInfo& view) {
+    keys_ = std::move(keys), options_ = std::move(options), startCPlane_ = startCPlane, view_ = view;
+  }
+  const ViewInfo& view() const { return view_; }
+
   // Add a shape on the current layer and select it; returns its id.
   ObjectId addResult(const NamedShape& s, const std::string& name = "");
   std::vector<ObjectId> created;  // ids the command added
@@ -113,6 +212,10 @@ class CommandContext {
   Plane cplane_;
   std::vector<InputValue> values_;
   std::function<void(const std::string&)> print_;
+  std::vector<std::string> keys_;
+  OptionValues options_;
+  Plane startCPlane_;
+  ViewInfo view_;
 };
 
 class CommandRegistry {
@@ -141,6 +244,11 @@ void registerHistoryCommands(CommandRegistry& reg);    // history.cpp
 void registerNurbsCommands(CommandRegistry& reg);      // nurbs_commands.cpp
 void registerLayerCommands(CommandRegistry& reg);      // layer_commands.cpp
 void registerLayoutCommands(CommandRegistry& reg);     // layout_commands.cpp
+void registerTransformCommands(CommandRegistry& reg);  // transform_commands.cpp
+void registerArrayCommands(CommandRegistry& reg);      // array_commands.cpp
+void registerAnnotationCommands(CommandRegistry& reg); // annotation_commands.cpp
+void registerHatchCommands(CommandRegistry& reg);      // hatch_commands.cpp
+void registerMake2DCommands(CommandRegistry& reg);     // make2d_commands.cpp
 
 // Parse "x,y,z", "x,y", "@dx,dy,dz" (relative) or "@dist<angle" (polar, on the cplane).
 std::optional<Vec3> parsePoint(const std::string& text, const Plane& cplane, const std::optional<Vec3>& last);
@@ -158,6 +266,18 @@ class CommandSession {
   Status feedText(const std::string& text);
   Status feedPoint(const Vec3& p);
   Status feedObjects(const std::vector<ObjectId>& ids);
+  // Options at the current prompt. setOption takes a value; pressOption does what a click does
+  // (flips Yes/No, moves a list on, runs an action). False when there is no such option here.
+  std::vector<OptionSpec> options() const;               // with their present values
+  bool setOption(const std::string& name, const std::string& value);
+  bool pressOption(const std::string& name);
+  // A click or the cursor, brought onto the prompt's own line, curve, surface or plane.
+  Vec3 heldPoint(const Vec3& p) const;
+  bool wantsOptionValue() const { return !wantOption_.empty(); }
+  // How many answers were given: changes whenever the prompt moves on.
+  std::size_t answered() const { return def_ && def_->next ? values_.size() : index_; }
+  // What the command would make with `cursor` as the next answer. nullopt: nothing to show.
+  std::optional<CommandPreview> preview(const std::optional<Vec3>& cursor);
   // Enter: accept the default, or finish a repeating input.
   Status enter();
   // Press Enter on every remaining input that has a default (used when a whole line is scripted).
@@ -188,6 +308,7 @@ class CommandSession {
   }
 
   Plane cplane = Plane::worldXY();
+  ViewInfo view;                         // set by the app before a command starts and at each click
 
   // Run a command again with answers given beforehand (history). Hidden and locked
   // objects may be among them. Throws on failure; returns what it made.
@@ -203,6 +324,9 @@ class CommandSession {
   Status advance();
   Status execute();
   void say(const std::string& s) { if (print_) print_(s); }
+  bool refreshStep();                    // ask the command what comes next; true when there is nothing more
+  bool optionToken(const std::string& tok);
+  void store(InputValue v);
 
   Document& doc_;
   std::function<void(const std::string&)> print_;
@@ -220,6 +344,13 @@ class CommandSession {
   std::optional<Plane> newCPlane_;
   Status status_ = Status::Idle;
   bool replaying_ = false;
+  bool scripted_ = false;                // runLine: options start from their defaults, not from the last use
+  // Commands with their own flow.
+  std::optional<InputSpec> step_;
+  std::vector<std::string> keys_;
+  OptionValues options_;
+  Plane startCPlane_;
+  std::string wantOption_;               // the option whose value is typed next ("Number" then 5)
 };
 
 std::vector<std::string> splitArgs(const std::string& line);

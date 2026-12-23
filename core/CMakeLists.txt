@@ -29,6 +29,9 @@ add_library(akriti_core
   src/holes.cpp
   src/hole_commands.cpp
   src/nurbs_commands.cpp
+  src/xform.cpp
+  src/transform_commands.cpp
+  src/array_commands.cpp
   src/clipping.cpp
   src/clipping_commands.cpp
   src/history.cpp
@@ -36,6 +39,7 @@ add_library(akriti_core
   src/tessellate.cpp
   src/commands.cpp
   src/cursor.cpp
+  src/snapgeom.cpp
   src/builtin_commands.cpp
   src/io.cpp
   src/io_3dm.cpp

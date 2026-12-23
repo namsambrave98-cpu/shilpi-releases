@@ -1,4 +1,5 @@
 #include "app.hpp"
+#include "ai_screen.hpp"
 
 #include <akriti/history.hpp>
 
@@ -76,10 +77,17 @@ const std::vector<std::pair<const char*, std::vector<Tool>>>& toolsFor(Persona p
                   {"Difference", "BooleanDifference"}, {"Intersect", "BooleanIntersection"},
                   {"Fillet edges", "FilletEdge"}, {"Chamfer", "ChamferEdge"}, {"Shell", "Shell"},
                   {"Split by plane", "SplitByPlane"}}},
-      {"Transform", {{"Move", "Move"}, {"Copy", "Copy"}, {"Rotate", "Rotate"}, {"Scale", "Scale"}, {"Mirror", "Mirror"},
-                     {"Array", "ArrayLinear"}, {"Polar array", "ArrayPolar"},
-                     {"Bend", "Bend"}, {"Twist", "Twist"}, {"Taper", "Taper"}, {"Flow along curve", "Flow"},
-                     {"Flow along surface", "FlowAlongSrf"}, {"Orient on surface", "OrientOnSrf"}, {"Array on surface", "ArraySrf"}}},
+      {"Transform", {{"Move", "Move"}, {"Copy", "Copy"}, {"Rotate", "Rotate"}, {"Rotate 3D", "Rotate3D"},
+                     {"Scale 3D", "Scale"}, {"Scale 2D", "Scale2D"}, {"Scale 1D", "Scale1D"}, {"Scale by numbers", "ScaleNU"},
+                     {"Scale by plane", "ScaleByPlane"}, {"Mirror", "Mirror"}, {"Align", "Align"}, {"Distribute", "Distribute"},
+                     {"Set points", "SetPt"}, {"Project to plane", "ProjectToCPlane"}, {"Box edit", "BoxEdit"}}},
+      {"Array", {{"Rectangular", "Array"}, {"Linear", "ArrayLinear"}, {"Polar", "ArrayPolar"}, {"Along curve", "ArrayCrv"},
+                 {"On surface", "ArraySrf"}, {"Curve on surface", "ArrayCrvOnSrf"}}},
+      {"Orient", {{"2 points", "Orient"}, {"3 points", "Orient3Pt"}, {"On surface", "OrientOnSrf"}, {"On curve", "OrientOnCrv"},
+                  {"Curve to edge", "OrientCrvToEdge"}, {"To another CPlane", "RemapCPlane"}}},
+      {"Deform", {{"Shear", "Shear"}, {"Stretch", "Stretch"}, {"Soft move", "SoftMove"}, {"Bend", "Bend"}, {"Twist", "Twist"},
+                  {"Taper", "Taper"}, {"Maelstrom", "Maelstrom"}, {"Flow along curve", "Flow"},
+                  {"Flow along surface", "FlowAlongSrf"}, {"Splop", "Splop"}}},
       {"Holes", {{"Round hole", "RoundHole"}, {"Hole from curves", "MakeHole"}, {"Place hole", "PlaceHole"},
                  {"Revolved hole", "RevolvedHole"}, {"Move hole", "MoveHole"}, {"Copy hole", "CopyHole"},
                  {"Rotate hole", "RotateHole"}, {"Mirror hole", "MirrorHole"}, {"Array holes", "ArrayHole"},
@@ -166,7 +174,7 @@ App::App(render::Gpu& gpu, GLFWwindow* window)
   }
   layersUi_ = std::make_unique<LayersPanel>(doc_, [this](const std::string& m) { print(m); });
   layoutsUi_ = std::make_unique<LayoutsUi>(*this);
-  draft_ = std::make_unique<DraftUi>(gpu_, DraftUi::Host{[this] { setPersona(Persona::Model); }, [this] { setPersona(Persona::Bim); }, [this] { quit_ = true; },
+  draft_ = std::make_unique<DraftUi>(gpu_, DraftUi::Host{[this] { setPersona(Persona::Model); }, [this] { setPersona(Persona::Bim); }, [this] { requestQuit(); }, [this] { quit_ = true; },
                                                          [this](const std::string& p) { setPersona(Persona::Model); openFile(p); }});
   loadPrefs();
   setPersona(Persona::Model);
@@ -184,7 +192,8 @@ App::App(render::Gpu& gpu, GLFWwindow* window)
   print(buildInfo());
   print("Graphics: " + gpu_.info().adapter + " (" + gpu_.info().backend + ")");
   print("Type a command (Box, Line, ExtrudeCrv ...), or pick a tool on the left. Right-click repeats; middle-click opens the radial menu.");
-  savedChange_ = doc_.changeCounter();
+  markSaved();
+  ai_ = std::make_unique<AiScreen>(*this);
 }
 
 App::~App() = default;
@@ -193,11 +202,14 @@ bool App::resting() const { return persona_ == Persona::Draft && draft_->resting
 std::string App::title() const {
   if (persona_ == Persona::Draft) return draft_->title();
   std::string t = currentPath_.empty() ? "Untitled" : fileName(currentPath_);
-  if (doc_.changeCounter() != savedChange_) t += " *";
+  if (unsaved()) t += " *";
   return t + " - Akriti";
 }
 
+void App::pumpAi() { ai_->pump(); }
+
 void App::print(const std::string& line) {
+  if (printTo_) *printTo_ += (printTo_->empty() ? "" : "\n") + line;
   std::stringstream ss(line);
   std::string l;
   static const bool echo = std::getenv("AKRITI_ECHO_LOG") != nullptr;  // for automated UI checks
@@ -257,6 +269,7 @@ void App::startCommand(const std::string& name) {
   applyCPlaneChange();
   if (grasshopper_->command(name)) return;
   session_.cplane = views_[activeView_].cam.cplane();
+  tellView(views_[activeView_]);
   session_.start(name);
   feedSubObjects();
   focusInput_ = true;
@@ -277,6 +290,7 @@ void App::runCommandLine(const std::string& line) {
     applyCPlaneChange();
     if (grasshopper_->command(line)) return;
     session_.cplane = views_[activeView_].cam.cplane();
+    tellView(views_[activeView_]);
     session_.start(line);
     feedSubObjects();
   }
@@ -321,13 +335,68 @@ void App::submitInput() {
 
 // ---- files ----------------------------------------------------------------------------------
 
+bool App::unsaved() const { return doc_.changeCounter() != savedChange_ || (graph_.nodes().empty() ? "" : graph_.toJson()) != savedGraph_; }
+
+void App::markSaved() {
+  savedChange_ = doc_.changeCounter();
+  savedGraph_ = graph_.nodes().empty() ? "" : graph_.toJson();
+}
+
+// Do something that would lose unsaved work: ask first, unless a script is running.
+void App::askThen(std::function<void()> then) {
+  if (scripted_ || !unsaved()) return then();
+  if (persona_ == Persona::Draft) {
+    setPersona(Persona::Model);
+    askedFromDraft_ = true;
+  }
+  asked_ = std::move(then);
+}
+
+// Close Akriti: the model is asked about first, then each open drawing.
+void App::requestQuit() {
+  askThen([this] {
+    if (draft_->dirty()) setPersona(Persona::Draft);
+    draft_->askClose();
+  });
+}
+
+void App::savePrompt() {
+  if (!asked_) return;
+  const char* id = "Save changes?##model";
+  if (!ImGui::IsPopupOpen(id)) ImGui::OpenPopup(id);
+  ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Always, {0.5f, 0.5f});
+  if (!ImGui::BeginPopupModal(id, nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings)) return;
+  ImGui::Text("Save changes to %s?", currentPath_.empty() ? "the model, which has no file yet" : fileName(currentPath_).c_str());
+  ImGui::Spacing();
+  const ImVec2 size{95 * uiPx(), 0};
+  int answer = 0;
+  if (ImGui::Button("Save", size)) answer = 1;
+  ImGui::SameLine();
+  if (ImGui::Button("Don't save", size)) answer = 2;
+  ImGui::SameLine();
+  if (ImGui::Button("Cancel", size) || ImGui::IsKeyPressed(ImGuiKey_Escape, false)) answer = 3;
+  // A save that was called off or failed leaves the question up.
+  if (answer == 1 && !saveDocument(false)) answer = 0;
+  if (answer) ImGui::CloseCurrentPopup();
+  ImGui::EndPopup();
+  if (!answer) return;
+  auto then = std::exchange(asked_, nullptr);
+  const bool back = std::exchange(askedFromDraft_, false);
+  if (answer != 3) then();
+  else if (back) setPersona(Persona::Draft);
+}
+
 void App::newDocument() {
+  askThen([this] { startNew(); });
+}
+
+void App::startNew() {
   if (session_.status() == CommandSession::Status::Collecting) session_.cancel();
   doc_ = Document();
   graph_.fromJson("");
   grasshopper_->documentReplaced();
   currentPath_.clear();
-  savedChange_ = doc_.changeCounter();
+  markSaved();
   zoomExtentsAll();
   print("New document");
 }
@@ -338,16 +407,26 @@ void App::openFile(const std::string& path) {
     draft_->open(path);
     return;
   }
+  const bool own = path.size() > 4 && path.substr(path.size() - 4) == ".akr";
+  if (own && !scripted_ && unsaved()) return askThen([this, path] { loadFile(path, true); });
+  loadFile(path, own);
+}
+
+void App::loadFile(const std::string& path, bool own) {
   try {
-    if (path.size() > 4 && path.substr(path.size() - 4) == ".akr") {
-      doc_ = Document();
-      io::loadAkr(doc_, path);
+    if (own) {
+      // A file that can't be read leaves the open model as it was.
+      Document fresh;
+      io::loadAkr(fresh, path);
+      if (session_.status() == CommandSession::Status::Collecting) session_.cancel();
+      doc_ = std::move(fresh);
       auto g = doc_.state().notes.find("akriti.graph");
       graph_.fromJson(g != doc_.state().notes.end() ? g->second : "");
       if (!graph_.nodes().empty()) showNodes_ = true;
       grasshopper_->documentReplaced();
       currentPath_ = path;
-      savedChange_ = doc_.changeCounter();
+      if (graph_.anyDirty()) graph_.evaluate(&doc_);  // running its nodes is no change to save
+      markSaved();
       print("Opened " + fileName(path) + ": " + doc_.summary());
     } else {
       auto r = io::importFile(doc_, path);
@@ -369,18 +448,23 @@ void App::openDialog() {
   openFile(p);
 }
 
-void App::saveDocument(bool saveAs) {
+bool App::saveDocument(bool saveAs) {
   std::string p = currentPath_;
   if (saveAs || p.empty()) p = saveFileDialog("Save Akriti document", {{"Akriti", {"akr"}}}, "untitled.akr");
-  if (p.empty()) return;
+  if (p.empty()) {
+    if (!nativeDialogsAvailable()) print("No file dialog on this system, so there is nowhere to save to");
+    return false;
+  }
   try {
     if (!graph_.nodes().empty()) doc_.setNote("akriti.graph", graph_.toJson());
     io::saveAkr(doc_, p);
     currentPath_ = p;
-    savedChange_ = doc_.changeCounter();
+    markSaved();
     print("Saved " + fileName(p));
+    return true;
   } catch (const std::exception& e) {
     print(std::string("Save failed: ") + e.what());
+    return false;
   }
 }
 
@@ -449,17 +533,12 @@ void App::zoomExtentsAll() {
 
 void App::frame() {
   fps_ = ImGui::GetIO().Framerate;
-  if (glfwWindowShouldClose(window_) && draft_->dirty()) {
-    // Unsaved drawings are asked about first.
-    glfwSetWindowShouldClose(window_, GLFW_FALSE);
-    persona_ = Persona::Draft;
-    draft_->run("QUIT");
-  }
   if (persona_ == Persona::Draft) {
     draft_->frame();
+    ai_->draw();
     return;
   }
-  handleKeys();
+  if (!asked_) handleKeys();
   applyCPlaneChange();
   watchAids();
   const ImGuiViewport* vp = ImGui::GetMainViewport();
@@ -498,9 +577,12 @@ void App::frame() {
   statusBar({origin.x, bottom + cmdH}, {full.x, statusH});
   grasshopper_->frame(s);
   radialMenu();
+  optionWindow();
   layersUi_->windows();
   layoutsUi_->windows();
+  savePrompt();
   if (showAbout_) aboutWindow();
+  ai_->draw();
   helpWindow();
   historyWindow();
   keysWindow();
@@ -519,7 +601,7 @@ void App::menuBar() {
     ImGui::Separator();
     if (ImGui::MenuItem("Print...", "Ctrl+P")) layoutsUi_->command("Print");
     ImGui::Separator();
-    if (ImGui::MenuItem("Quit", "Ctrl+Q")) quit_ = true;
+    if (ImGui::MenuItem("Quit", "Ctrl+Q")) requestQuit();
     ImGui::EndMenu();
   }
   if (ImGui::BeginMenu("Edit")) {
@@ -704,6 +786,10 @@ void App::sidePanel(const ImVec2& pos, const ImVec2& size) {
     }
     if (ImGui::BeginTabItem("Python")) {
       pythonPanel();
+      ImGui::EndTabItem();
+    }
+    if (ImGui::BeginTabItem("AI")) {
+      ai_->tab();
       ImGui::EndTabItem();
     }
     showSideTab_ = -1;
@@ -1026,7 +1112,7 @@ void App::commandArea(const ImVec2& pos, const ImVec2& size) {
   ImGui::EndChild();
 
   std::string prompt = asking_ ? asking_->ask + (asking_->def.empty() ? "" : " <" + asking_->def + ">")
-                       : session_.status() == CommandSession::Status::Collecting ? session_.prompt()
+                       : session_.status() == CommandSession::Status::Collecting ? promptText()
                                                                                  : "Command";
   if (std::string held = aidsText(); !held.empty() && !asking_) prompt += " [" + held + "]";
   ImGui::AlignTextToFramePadding();
@@ -1043,20 +1129,8 @@ void App::commandArea(const ImVec2& pos, const ImVec2& size) {
       answerAsking(pick);
       focusInput_ = true;
     }
-  } else
-  if (auto* in = session_.currentInput(); in && in->kind == InputKind::Choice && session_.status() == CommandSession::Status::Collecting) {
-    std::string pick;
-    for (auto& ch : in->choices) {
-      bool def = ch == in->defaultValue;
-      if (def) ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
-      if (ImGui::SmallButton(ch.c_str())) pick = ch;
-      if (def) ImGui::PopStyleColor();
-      ImGui::SameLine();
-    }
-    if (!pick.empty()) {
-      runCommandLine(pick);
-      focusInput_ = true;
-    }
+  } else if (optionRow()) {
+    focusInput_ = true;
   }
   ImGui::SetNextItemWidth(-1);
   if (focusInput_) {
@@ -1235,14 +1309,16 @@ void App::viewportArea(const ImVec2& pos, const ImVec2& whole) {
 
 std::vector<render::OverlayLine> App::previewLines(const ViewPanel& v) const {
   std::vector<render::OverlayLine> out;
-  if (session_.status() != CommandSession::Status::Collecting || !hoverValid_) return out;
+  if (session_.status() != CommandSession::Status::Collecting) return out;
+  if (session_.command()->preview) return commandPreview();  // stays while the mouse is on the options
+  if (!hoverValid_) return out;
   const Color live{220, 60, 40};
   const auto& pend = session_.pendingPoints();
   for (std::size_t i = 1; i < pend.size(); ++i) out.push_back({pend[i - 1], pend[i], live});
   auto last = session_.lastPoint();
   auto* in = session_.currentInput();
-  if (!in || !last) return out;
-  if (transformPreview(out)) return out;
+  if (!in) return out;
+  if (!last) return out;
   Vec3 cur = hoverSnap_.point;
   std::string cmd = session_.command() ? session_.command()->name : "";
   Plane cp = v.cam.cplane();
@@ -1396,6 +1472,7 @@ void App::viewport(ViewPanel& v, int index) {
               }
             } else {
               session_.cplane = v.cam.cplane();
+              tellView(v);
               session_.feedPoint(hoverSnap_.point);
             }
           } else {
@@ -1483,7 +1560,7 @@ void App::viewport(ViewPanel& v, int index) {
 
   // Render into the viewport texture, then show it.
   std::vector<render::OverlayLine> overlay;
-  if (hoverValid_) overlay = previewLines(v);  // in every view, as Rhino does
+  overlay = previewLines(v);  // in every view, as Rhino does
   if (objDrag_.active) addMoved(overlay, objDrag_.ids, [this](const Vec3& p) { return p + objDrag_.delta; }, Color{230, 120, 30});
   for (auto& l : gumballPreview(index)) overlay.push_back(l);
   for (auto& l : curvatureOverlay()) overlay.push_back(l);
@@ -1500,6 +1577,7 @@ void App::viewport(ViewPanel& v, int index) {
 
   drawAnnotations(v, dl, p0, scale, pw, ph);
   if (!passive) {
+    drawPreviewLabel(v, dl);
     gumballDraw(v, index, dl, p0, scale, pw, ph);
     if (gumball_.typedOpen && gumball_.view == index) gumballTypedInput();
     pointsDraw(v, index, dl, p0, scale, pw, ph);

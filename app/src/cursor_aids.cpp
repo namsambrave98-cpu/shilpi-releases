@@ -10,6 +10,7 @@
 #include <imgui.h>
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 
@@ -20,12 +21,6 @@ namespace {
 constexpr double kPiC = 3.14159265358979323846;
 
 bool altDown() { return ImGui::GetIO().KeyAlt; }
-
-Vec3 turned(const Vec3& v, const Vec3& axis, double deg) {
-  double r = deg * kPiC / 180.0, c = std::cos(r), s = std::sin(r);
-  Vec3 k = axis.normalized();
-  return v * c + k.cross(v) * s + k * (k.dot(v) * (1 - c));
-}
 
 }  // namespace
 
@@ -38,6 +33,7 @@ bool App::pointWanted() const {
 std::optional<Vec3> App::trackBase() const {
   if (objDrag_.armed) return objDrag_.base;
   if (cpDrag_.active) return cpDrag_.anchor;
+  if (auto* in = session_.currentInput(); in && in->kind == InputKind::Point && in->from) return in->from;
   return session_.lastPoint();
 }
 
@@ -50,6 +46,14 @@ void App::trackCursor(ViewPanel& v, double mx, double my, std::uint32_t pw, std:
   s.radiusPx = snaps_.radiusPx * uiPx();
   s.osnap = wanted && (snaps_.osnap != altDown());
   s.hideBehind = (v.opt.shaded || v.opt.rendered) && !v.opt.xray && !snapOccluded_;
+  s.from = trackBase();
+  if (snaps_.planar) s.level = s.from;
+  // A one-shot snap, typed or Shift-clicked, stands in for the others for one point.
+  if (oneShot_ && wanted) {
+    for (auto& n : snapNames()) s.*(n.flag) = false;
+    s.*(oneShot_) = true;
+    s.osnap = true;
+  }
   if (gumball_.active >= 0) s.skip = &doc_.selection();
   SnapResult os;
   if (s.osnap) os = snap(doc_, cache_, v.cam, mx, my, pw, ph, s);
@@ -73,9 +77,17 @@ void App::trackCursor(ViewPanel& v, double mx, double my, std::uint32_t pw, std:
   a.grid = wanted && snaps_.grid;
   a.gridStep = snaps_.gridStep;
   if (!wanted) a.clearOnce();
+  // A prompt may hold its point itself: on a line, on a curve or surface, or by a rule.
+  auto* in = session_.currentInput();
+  const bool ruled = in && in->kind == InputKind::Point && !objDrag_.armed && !cpDrag_.active;
+  if (ruled && in->alongLine) a.elevator = in->alongLine->first, a.elevatorAxis = in->alongLine->second;
+  if (ruled && !in->onShape.IsNull() && !held)
+    if (auto on = nearestOnShape(v, in->onShape, mx, my, pw, ph)) held = *on, os.kind = "On";
   hoverTrack_ = cursor::track(ray.origin, ray.dir, v.cam.cplane(), trackBase(), held, a);
+  if (ruled) hoverTrack_.point = session_.heldPoint(hoverTrack_.point);
   hoverSnap_.point = hoverTrack_.point;
   hoverSnap_.snapped = os.snapped;
+  hoverSnap_.from3d = os.from3d;
   hoverSnap_.kind = held ? os.kind : hoverTrack_.kind;
   hoverSnap_.at = held ? *held : hoverTrack_.point;
 }
@@ -84,9 +96,26 @@ void App::trackCursor(ViewPanel& v, double mx, double my, std::uint32_t pw, std:
 // prompt. True when the text was used.
 bool App::typedConstraint(const std::string& text) {
   auto* in = session_.currentInput();
-  if (!in || in->kind != InputKind::Point) return false;
+  if (!in || in->kind != InputKind::Point || session_.wantsOptionValue()) return false;
+  for (auto& o : session_.options()) {  // an option at the prompt comes before a snap of the same name
+    std::string a = text, b = o.name;
+    for (auto& c : a) c = char(std::tolower((unsigned char)c));
+    for (auto& c : b) c = char(std::tolower((unsigned char)c));
+    if (a == b) return false;
+  }
+  // The name of an object snap uses it for this one point.
+  for (auto& n : snapNames()) {
+    std::string a = text, b = n.name;
+    for (auto& c : a) c = char(std::tolower((unsigned char)c));
+    for (auto& c : b) c = char(std::tolower((unsigned char)c));
+    if (a == b) {
+      oneShot_ = n.flag;
+      return true;
+    }
+  }
+  if (in->orNumber && !text.empty() && text[0] != '<') return false;  // the number is the answer
   Vec3 p;
-  switch (cursor::typed(text, session_.lastPoint(), aids_, p)) {
+  switch (cursor::typed(text, trackBase(), aids_, p)) {
     case cursor::Typed::Constraint:
       print(session_.prompt() + ": " + text);
       return true;
@@ -115,17 +144,21 @@ void App::pressTab() {
 
 // The aids set for one point end when that point is given or the command changes.
 void App::watchAids() {
-  AidsKey k{session_.command(), session_.currentInput(), session_.lastPoint(), session_.pendingPoints().size(),
+  AidsKey k{session_.command(), session_.currentInput(), session_.lastPoint(), session_.pendingPoints().size() + 1000 * session_.answered(),
             objDrag_.armed};
   if (k == aidsKey_) return;
   aidsKey_ = k;
   aids_.clearOnce();
+  oneShot_ = nullptr;
 }
 
 std::string App::aidsText() const {
   std::string s;
   char b[64];
   auto part = [&](const char* t) { s += (s.empty() ? "" : ", ") + std::string(t); };
+  if (oneShot_)
+    for (auto& n : snapNames())
+      if (n.flag == oneShot_) part((std::string(n.name) + " snap").c_str());
   if (aids_.elevator) part("elevator");
   if (aids_.lock == cursor::Aids::Lock::Line) part("direction locked");
   if (aids_.lock == cursor::Aids::Lock::Circle) part("circle locked");
@@ -215,6 +248,10 @@ void App::drawCursor(const ViewPanel& v, int index, ImDrawList* dl, ImVec2 p0, I
       dl->AddCircle(q, 3.5f * u, IM_COL32(20, 20, 20, 200));
     }
   }
+  if (hovered && hoverSnap_.snapped && hoverSnap_.from3d) {
+    ImVec2 t;
+    if (proj(*hoverSnap_.from3d, t) && proj(hoverSnap_.at, q)) dl->AddLine(t, q, IM_COL32(255, 255, 255, 230), u);
+  }
   if (hovered && hoverSnap_.snapped && proj(hoverSnap_.at, q)) {
     dl->AddRect({q.x - 5 * u, q.y - 5 * u}, {q.x + 5 * u, q.y + 5 * u}, IM_COL32(255, 255, 255, 255), 0.0f, 0, 2.0f * u);
     dl->AddRect({q.x - 6 * u, q.y - 6 * u}, {q.x + 6 * u, q.y + 6 * u}, IM_COL32(0, 0, 0, 255), 0.0f, 0, u);
@@ -260,45 +297,6 @@ void App::addMoved(std::vector<render::OverlayLine>& out, const std::vector<Obje
   }
 }
 
-// What Move, Copy, Rotate, Scale and Mirror would do if the point were given now.
-bool App::transformPreview(std::vector<render::OverlayLine>& out) const {
-  auto* in = session_.currentInput();
-  auto* cmd = session_.command();
-  auto last = session_.lastPoint();
-  if (!in || !cmd || !last) return false;
-  auto ids = session_.objectsGiven(0);
-  if (ids.empty()) return false;
-  const Color c{220, 60, 40};
-  const Vec3 b = *last, cur = hoverSnap_.point;
-  Plane cp = views_[hoverView_ >= 0 ? hoverView_ : activeView_].cam.cplane();
-  if ((cmd->name == "Move" || cmd->name == "Copy") && in->kind == InputKind::Point) {
-    Vec3 d = cur - b;
-    addMoved(out, ids, [d](const Vec3& p) { return p + d; }, c);
-    out.push_back({b, cur, c});
-    return true;
-  }
-  if (cmd->name == "Mirror" && in->kind == InputKind::Point) {
-    Vec3 n = (cur - b).cross(cp.normal()).normalized();
-    if (n.length() > 0.5) addMoved(out, ids, [&](const Vec3& p) { return p - n * (2 * (p - b).dot(n)); }, c);
-    out.push_back({b, cur, c});
-    return true;
-  }
-  if (in->kind == InputKind::Number && in->measure != InputSpec::Measure::Distance) {
-    if (auto r = session_.referencePoint()) {
-      out.push_back({b, *r, Color{120, 120, 120}});
-      if (auto v = session_.measured(cur)) {
-        if (cmd->name == "Rotate")
-          addMoved(out, ids, [&](const Vec3& p) { return b + turned(p - b, session_.cplane.normal(), *v); }, c);
-        else if (cmd->name == "Scale")
-          addMoved(out, ids, [&](const Vec3& p) { return b + (p - b) * *v; }, c);
-      }
-    }
-    out.push_back({b, cur, c});
-    return true;
-  }
-  return false;
-}
-
 // ---- dragging objects -------------------------------------------------------------------------
 
 // A press on an object with no command running may become a drag.
@@ -318,7 +316,8 @@ void App::armObjectDrag(ViewPanel& v, int index, double mx, double my, std::uint
   if (s.osnap) r = snap(doc_, cache_, v.cam, mx, my, pw, ph, s);
   if (!r.snapped) {
     s.osnap = s.near = true;
-    s.end = s.mid = s.center = s.point = false;
+    for (auto& n : snapNames()) s.*(n.flag) = false;
+    s.near = true;
     s.hideBehind = false;
     if (auto on = hitObject(cache_, v.cam.rayAt(mx, my, pw, ph), hit.id)) r.point = *on, r.snapped = true;
     else r = snap(doc_, cache_, v.cam, mx, my, pw, ph, s);
@@ -370,6 +369,7 @@ bool App::moveObjects(const std::vector<ObjectId>& ids, const Vec3& delta, bool 
   }
   s.feedPoint({0, 0, 0});
   s.feedPoint(delta);
+  if (s.status() == CommandSession::Status::Collecting) s.enter();  // Copy would go on to the next copy
   if (s.status() != CommandSession::Status::Done) {
     if (s.status() == CommandSession::Status::Collecting) s.cancel();
     print("Those objects could not be moved");
@@ -426,9 +426,9 @@ void App::feedSubObjects() {
     if (isFaceRef(r) ? in->acceptFaces : in->acceptEdges) use.push_back(r);
   if (use.empty()) return;
   subSel_.clear();
-  auto* before = in;
+  auto before = session_.answered();
   session_.feedObjects(use);
-  if (session_.currentInput() == before) session_.enter();
+  if (session_.answered() == before) session_.enter();
 }
 
 void App::drawSubObjects(const ViewPanel& v, ImDrawList* dl, ImVec2 p0, float scale, std::uint32_t pw,

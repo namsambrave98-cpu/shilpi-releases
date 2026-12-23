@@ -335,90 +335,6 @@ void registerBuiltinCommands(CommandRegistry& r) {
           }});
 
   // ---------------------------------------------------------------- transforms
-  add(r, {"Move", {"M"}, "Move objects from one point to another", "Transform", Persona::All,
-          {objs("Objects to move"), pt("Point to move from"), pt("Point to move to")},
-          [](CommandContext& c) {
-            Vec3 d = c.point(2) - c.point(1);
-            for (auto id : c.objects(0))
-              c.created.push_back(applyTransform(c, id, geom::move(named(c.doc(), id), d), trsfMap(translation(d))));
-          }});
-  add(r, {"Copy", {"Co", "CP"}, "Copy objects from one point to another", "Transform", Persona::All,
-          {objs("Objects to copy"), pt("Point to copy from"), pt("Point to copy to")},
-          [](CommandContext& c) {
-            Vec3 d = c.point(2) - c.point(1);
-            for (auto id : c.objects(0))
-              c.created.push_back(
-                  applyTransform(c, id, geom::move(named(c.doc(), id), d), trsfMap(translation(d)), "copy"));
-          }});
-  add(r, {"Rotate", {"Ro"}, "Rotate objects about a centre on the construction plane", "Transform", Persona::All,
-          {objs("Objects to rotate"), pt("Centre of rotation"), measuring(num("Angle in degrees", "90"), InputSpec::Measure::Angle)},
-          [](CommandContext& c) {
-            Vec3 axis = c.cplane().normal();
-            for (auto id : c.objects(0))
-              c.created.push_back(applyTransform(c, id, geom::rotate(named(c.doc(), id), c.point(1), axis, c.number(2)),
-                                                 trsfMap(rotation(c.point(1), axis, c.number(2)))));
-          }});
-  add(r, {"Scale", {"Sc"}, "Scale objects equally in all directions", "Transform", Persona::All,
-          {objs("Objects to scale"), pt("Origin point"), measuring(num("Scale factor", "2"), InputSpec::Measure::Ratio)},
-          [](CommandContext& c) {
-            gp_Trsf t;
-            t.SetScale(occ::P(c.point(1)), c.number(2));
-            for (auto id : c.objects(0))
-              c.created.push_back(
-                  applyTransform(c, id, geom::scale(named(c.doc(), id), c.point(1), c.number(2)), trsfMap(t)));
-          }});
-  add(r, {"Scale1D", {}, "Scale objects along the construction plane x axis", "Transform", Persona::All,
-          {objs("Objects to scale"), pt("Origin point"), measuring(num("Scale factor", "2"), InputSpec::Measure::Ratio)},
-          [](CommandContext& c) {
-            const Plane& cp = c.cplane();
-            double f = c.number(2);
-            Vec3 fx{1 + (f - 1) * std::abs(cp.xAxis.x), 1 + (f - 1) * std::abs(cp.xAxis.y), 1 + (f - 1) * std::abs(cp.xAxis.z)};
-            Vec3 o = c.point(1);
-            drafting::PointMap map = [o, fx](const Vec3& p) {
-              Vec3 d = p - o;
-              return o + Vec3{d.x * fx.x, d.y * fx.y, d.z * fx.z};
-            };
-            for (auto id : c.objects(0))
-              c.created.push_back(applyTransform(c, id, geom::scaleNonUniform(named(c.doc(), id), o, fx), map));
-          }});
-  add(r, {"Mirror", {"Mi"}, "Mirror objects across a line on the construction plane", "Transform", Persona::All,
-          {objs("Objects to mirror"), pt("Start of mirror line"), pt("End of mirror line"),
-           choice("Keep the originals", {"Yes", "No"}, "Yes")},
-          [](CommandContext& c) {
-            Vec3 a = c.point(1), b = c.point(2);
-            Vec3 n = (b - a).cross(c.cplane().normal()).normalized();
-            if (n.length() < 0.5) throw GeometryError("the mirror line needs two different points");
-            bool keep = c.text(3) == "Yes";
-            gp_Trsf t;
-            t.SetMirror(gp_Ax2(occ::P(a), occ::D(n)));
-            for (auto id : c.objects(0))
-              c.created.push_back(applyTransform(c, id, geom::mirror(named(c.doc(), id), a, n), trsfMap(t),
-                                                 keep ? "mirror" : nullptr));
-          }});
-  add(r, {"ArrayLinear", {"Array"}, "Copies spaced along a direction", "Transform", Persona::All,
-          {objs("Objects to array"), num("Number of items", "3"), pt("First reference point"), pt("Second reference point")},
-          [](CommandContext& c) {
-            int n = c.integer(1);
-            Vec3 step = c.point(3) - c.point(2);
-            for (auto id : c.objects(0)) {
-              for (int i = 1; i < n; ++i)
-                c.created.push_back(applyTransform(c, id, geom::move(named(c.doc(), id), step * double(i)),
-                                                   trsfMap(translation(step * double(i))), "array"));
-            }
-          }});
-  add(r, {"ArrayPolar", {}, "Copies rotated around a centre", "Transform", Persona::All,
-          {objs("Objects to array"), pt("Centre of polar array"), num("Number of items", "6"), num("Angle to fill", "360")},
-          [](CommandContext& c) {
-            int n = c.integer(2);
-            double fill = c.number(3);
-            double step = std::abs(std::abs(fill) - 360.0) < 1e-9 ? fill / n : fill / std::max(1, n - 1);
-            for (auto id : c.objects(0)) {
-              Vec3 axis = c.cplane().normal();
-              for (int i = 1; i < n; ++i)
-                c.created.push_back(applyTransform(c, id, geom::rotate(named(c.doc(), id), c.point(1), axis, step * i),
-                                                   trsfMap(rotation(c.point(1), axis, step * i)), "array"));
-            }
-          }});
   add(r, {"Delete", {"Del", "Erase"}, "Delete objects", "General", Persona::All, {objs("Objects to delete")},
           [](CommandContext& c) {
             for (auto id : c.objects(0)) c.doc().remove(id);
@@ -1190,20 +1106,6 @@ void registerBuiltinCommands(CommandRegistry& r) {
                       fmt(kink, 2) + " degrees; " + std::to_string(smooth) + (smooth == 1 ? " is" : " are") +
                       " tangent (under 1 degree)");
             }});
-    add(r, {"OrientOnSrf", {}, "Copy objects onto a surface, standing on its normal at each picked point", "Surfaces",
-            Persona::All, {objs("Objects to orient"), pt("Base point"), srfIn("Surface", false), pts("Points on the surface", 1)},
-            [](CommandContext& c) {
-              Plane cp = c.cplane();
-              gp_Ax3 from(occ::P(c.point(1)), occ::D(cp.normal()), occ::D(cp.xAxis));
-              for (auto& p : c.points(3)) {
-                auto fr = srf::frameAt(c.shapes(2)[0], p);
-                gp_Ax3 to(occ::P(fr.origin), occ::D(fr.normal), occ::D(fr.xAxis));
-                gp_Trsf t;
-                t.SetDisplacement(from, to);
-                for (auto id : c.objects(0))
-                  c.created.push_back(applyTransform(c, id, geom::transform(named(c.doc(), id), t), trsfMap(t), "orient"));
-              }
-            }});
     add(r, {"ArraySrf", {}, "Copies of objects in rows and columns over a surface, following its normal", "Surfaces",
             Persona::All, {objs("Objects to array"), pt("Base point"), srfIn("Surface", false), num("Number in U", "4"),
              num("Number in V", "3")},
@@ -1569,11 +1471,6 @@ void registerBuiltinCommands(CommandRegistry& r) {
               x += b.size().x + 10;
             }
           }});
-  add(r, {"ProjectToCPlane", {"Project"}, "Flatten copies of curves onto the construction plane", "Drawing",
-          Persona::Draft, {objs("Curves to flatten", notEmpty)},
-          [](CommandContext& c) {
-            for (auto id : c.objects(0)) c.addResult(geom::flattenToPlane(c.doc().get(id)->shape, c.cplane()));
-          }});
 
   // ---------------------------------------------------------------- analysis
   auto analysis = [&](const char* name, std::vector<std::string> aliases, const char* help,
@@ -1743,6 +1640,8 @@ void registerBuiltinCommands(CommandRegistry& r) {
   registerNurbsCommands(r);
   registerLayerCommands(r);
   registerLayoutCommands(r);
+  registerTransformCommands(r);
+  registerArrayCommands(r);
 }
 
 }  // namespace ak

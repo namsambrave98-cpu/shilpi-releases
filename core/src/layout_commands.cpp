@@ -263,6 +263,7 @@ void registerLayoutCommands(CommandRegistry& r) {
             const bool toPage = v.detail != 0;
             if (!toPage) t.Invert();
             const double k = det->detail->scale;
+            std::vector<ObjectId> moved;
             for (auto ref : c.objects(0)) {
               ObjectId id = refObject(ref);
               const auto src = d.get(id);
@@ -275,7 +276,9 @@ void registerLayoutCommands(CommandRegistry& r) {
                 o.shape = drafting::build(*o.annotation);
               }
               d.replace(id, o);
+              moved.push_back(id);
             }
+            d.selectOnly(moved);
             d.setView(toPage ? ViewContext{v.layout, 0} : ViewContext{v.layout, det->id});
           }});
 

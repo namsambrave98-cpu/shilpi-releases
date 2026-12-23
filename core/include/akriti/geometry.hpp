@@ -87,6 +87,7 @@ double area(const TopoDS_Shape& s);
 double length(const TopoDS_Shape& s);
 Vec3 centroid(const TopoDS_Shape& s);
 double distance(const TopoDS_Shape& a, const TopoDS_Shape& b);
+Vec3 closestPoint(const TopoDS_Shape& s, const Vec3& p);  // the point of a curve or surface nearest p
 bool isValid(const TopoDS_Shape& s);
 std::string describe(const TopoDS_Shape& s);  // "closed solid, 6 faces, 12 edges"
 

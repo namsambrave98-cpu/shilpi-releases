@@ -120,3 +120,32 @@ TEST_CASE("angle and scale by clicking reference points") {
   REQUIRE(s.status() == CommandSession::Status::Done);
   CHECK(d.boundingBox().max.y == doctest::Approx(60).epsilon(1e-3));
 }
+
+#include <akriti/geometry.hpp>
+#include <akriti/snapgeom.hpp>
+
+TEST_CASE("object snap geometry on true curves") {
+  using namespace snapgeom;
+  auto e = [](const NamedShape& s) { return edgeOf(s.shape, 1); };
+  auto line = e(geom::line({0, 0, 0}, {10, 0, 0})), circle = e(geom::circle(Plane::worldXY(), 5));
+  CHECK(near(*nearest(line, {3, 4, 0}), {3, 0, 0}));
+  CHECK(near(*nearest(circle, {30, 40, 0}), {3, 4, 0}));
+  CHECK(near(perpendicular(line, {7, 9, 0}).at(0), {7, 0, 0}));
+  CHECK(perpendicular(circle, {13, 0, 0}).size() == 2);  // the near and the far side
+  auto t = tangent(circle, {13, 0, 0}, Plane::worldXY());
+  REQUIRE(t.size() == 2);
+  for (auto& p : t) CHECK(std::abs(p.x - 25.0 / 13) < 1e-6);
+  auto q = quadrants(circle, Plane::worldXY());
+  CHECK(q.size() == 4);
+  for (auto& p : q) CHECK((std::abs(std::abs(p.x) - 5) < 1e-6 || std::abs(std::abs(p.y) - 5) < 1e-6));
+  CHECK(quadrants(line, Plane::worldXY()).empty());
+  CHECK(near(*centre(circle), {0, 0, 0}));
+  CHECK(!centre(line));
+  CHECK(near(*middle(line), {5, 0, 0}));
+  auto diag = e(geom::line({-10, -10, 0}, {10, 10, 0}));
+  auto x = intersection(circle, diag, {3, 3, 0});
+  REQUIRE(x);
+  CHECK(near(*x, Vec3{1, 1, 0}.normalized() * 5));
+  auto above = e(geom::line({-10, -10, 1}, {10, 10, 1}));
+  CHECK(!intersection(circle, above, {3, 3, 0}));  // they only look as if they cross
+}

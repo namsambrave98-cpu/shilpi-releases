@@ -37,10 +37,10 @@ std::string lower(std::string s) {
 std::string fileName(const std::string& p) { return p.substr(p.find_last_of("/\\") + 1); }
 ImU32 im(const Color& c, int a = 255) { return IM_COL32(c.r, c.g, c.b, a); }
 bool same(const render::Camera& a, const render::Camera& b) {
-  auto near = [](double x, double y) { return std::abs(x - y) <= 1e-9 * std::max({1.0, std::abs(x), std::abs(y)}); };
+  auto close = [](double x, double y) { return std::abs(x - y) <= 1e-9 * std::max({1.0, std::abs(x), std::abs(y)}); };
   return a.kind == b.kind && a.parallel == b.parallel && (a.target - b.target).length() < 1e-9 * std::max(1.0, a.target.length()) &&
-         near(a.distance, b.distance) && near(a.orthoHeight, b.orthoHeight) && near(a.yawDeg, b.yawDeg) && near(a.pitchDeg, b.pitchDeg) &&
-         near(a.rollDeg, b.rollDeg) && near(a.fovYDeg, b.fovYDeg);
+         close(a.distance, b.distance) && close(a.orthoHeight, b.orthoHeight) && close(a.yawDeg, b.yawDeg) && close(a.pitchDeg, b.pitchDeg) &&
+         close(a.rollDeg, b.rollDeg) && close(a.fovYDeg, b.fovYDeg);
 }
 
 }  // namespace
