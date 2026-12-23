@@ -556,6 +556,22 @@ void registerSolidEditCommands(CommandRegistry& r) {
             if (!gone) throw GeometryError("those faces are not side by side in one plane");
             c.resultMessage = std::to_string(gone) + (gone == 1 ? " face fewer" : " faces fewer");
           }});
+  add(r, {"MergeFaces", {}, "Make picked faces that lie on one surface, flat or round, a single face", "Solid tools", Persona::Model, {faceInput("Faces to merge, two or more side by side", 1, true)}, [](CommandContext& c) {
+            std::map<ObjectId, TopTools_IndexedMapOfShape> by;
+            for (auto ref : c.objects(0)) {
+              needFaces(c.doc(), ref);
+              if (isFaceRef(ref)) by[refObject(ref)].Add(shapeOfRef(c.doc(), ref));
+              else TopExp::MapShapes(c.doc().get(ref)->shape, TopAbs_FACE, by[ref]);
+            }
+            int gone = 0;
+            for (auto& [id, only] : by) {
+              const TopoDS_Shape s = c.doc().get(id)->shape, m = unified(s, &only);
+              const int less = int(facesOf(s).size()) - int(facesOf(m).size());
+              if (less > 0) put(c, id, m, "merge"), gone += less;
+            }
+            if (!gone) throw GeometryError("those faces do not lie side by side on one surface");
+            c.resultMessage = std::to_string(gone) + (gone == 1 ? " face fewer" : " faces fewer");
+          }});
   add(r, {"MergeAllCoplanarFaces", {"MergeAllFaces"}, "Merge every pair of neighbouring faces that lie in one plane", "Solid tools", Persona::Model, {objs("Polysurfaces or solids", hasFaces)}, [](CommandContext& c) {
             int gone = 0;
             for (auto id : c.objects(0)) {

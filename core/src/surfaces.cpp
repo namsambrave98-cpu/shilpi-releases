@@ -4,6 +4,7 @@
 #include <akriti/surfaces.hpp>
 #include <akriti/mesh.hpp>
 
+#include "nurbs_through.hpp"
 #include "occt_util.hpp"
 
 // Image reading for Heightfield; static, so it never clashes with the renderer's copy.
@@ -1251,6 +1252,44 @@ std::pair<double, double> evaluateUV(const TopoDS_Shape& surface, const Vec3& p)
   return {uv.X(), uv.Y()};
 }
 
+namespace {
+// A cubic surface through rows of points: it passes point (i, j) at the parameters u[i], v[j].
+Handle(Geom_BSplineSurface) throughGrid(const TColgp_Array2OfPnt& g, const std::vector<double>& u, const std::vector<double>& v) {
+  const int nu = int(u.size()), nv = int(v.size()), qu = std::min(3, nu - 1), qv = std::min(3, nv - 1);
+  const auto ku = nurbs::throughKnots(qu, u), kv = nurbs::throughKnots(qv, v);
+  const auto mu = nurbs::toPoints(qu, ku, u), mv = nurbs::toPoints(qv, kv, v);
+  std::vector<std::vector<Vec3>> half(u.size(), std::vector<Vec3>(v.size()));
+  for (int i = 0; i < nu; ++i)
+    for (int j = 0; j < nv; ++j)
+      for (int k = 0; k < nu; ++k) half[std::size_t(i)][std::size_t(j)] += occ::toVec(g.Value(g.LowerRow() + k, g.LowerCol() + j)) * mu[std::size_t(i)][std::size_t(k)];
+  TColgp_Array2OfPnt poles(1, nu, 1, nv);
+  for (int i = 0; i < nu; ++i)
+    for (int j = 0; j < nv; ++j) {
+      Vec3 p;
+      for (int k = 0; k < nv; ++k) p += half[std::size_t(i)][std::size_t(k)] * mv[std::size_t(j)][std::size_t(k)];
+      poles.SetValue(i + 1, j + 1, P(p));
+    }
+  auto split = [](const std::vector<double>& t, std::vector<double>& k, std::vector<int>& m) {
+    for (double x : t)
+      if (k.empty() || x > k.back() + 1e-12) k.push_back(x), m.push_back(1);
+      else ++m.back();
+  };
+  std::vector<double> a, b;
+  std::vector<int> am, bm;
+  split(ku, a, am), split(kv, b, bm);
+  TColStd_Array1OfReal uk(1, int(a.size())), vk(1, int(b.size()));
+  TColStd_Array1OfInteger um(1, int(a.size())), vm(1, int(b.size()));
+  for (std::size_t i = 0; i < a.size(); ++i) uk.SetValue(int(i) + 1, a[i]), um.SetValue(int(i) + 1, am[i]);
+  for (std::size_t i = 0; i < b.size(); ++i) vk.SetValue(int(i) + 1, b[i]), vm.SetValue(int(i) + 1, bm[i]);
+  return new Geom_BSplineSurface(poles, uk, vk, um, vm, qu, qv);
+}
+std::vector<double> evenly(int n) {
+  std::vector<double> t;
+  for (int i = 0; i < n; ++i) t.push_back(double(i) / (n - 1));
+  return t;
+}
+}  // namespace
+
 TopoDS_Shape srfPtGrid(const std::vector<Vec3>& points, int rows) {
   require(rows >= 2, "the grid needs two or more rows");
   require(points.size() % std::size_t(rows) == 0, "the number of points must be a multiple of the rows");
@@ -1259,10 +1298,22 @@ TopoDS_Shape srfPtGrid(const std::vector<Vec3>& points, int rows) {
   TColgp_Array2OfPnt grid(1, rows, 1, cols);
   for (int r = 0; r < rows; ++r)
     for (int c = 0; c < cols; ++c) grid.SetValue(r + 1, c + 1, P(points[std::size_t(r * cols + c)]));
-  GeomAPI_PointsToBSplineSurface fit;
-  fit.Interpolate(grid);
-  require(fit.IsDone(), "could not fit a surface through the points");
-  return BRepBuilderAPI_MakeFace(fit.Surface(), Precision::Confusion()).Face();
+  // Parameters by the mean distance between neighbours.
+  auto by = [&](int n, int m, auto at) {
+    std::vector<double> t{0};
+    for (int i = 1; i < n; ++i) {
+      double d = 0;
+      for (int j = 0; j < m; ++j) d += (at(i, j) - at(i - 1, j)).length();
+      t.push_back(t.back() + d);
+    }
+    require(t.back() > 0, "the points lie on each other");
+    for (double& x : t) x /= t.back();
+    for (int i = 1; i < n; ++i) require(t[std::size_t(i)] > t[std::size_t(i - 1)] + 1e-9, "two rows of points lie on each other");
+    return t;
+  };
+  const auto u = by(rows, cols, [&](int i, int j) { return points[std::size_t(i * cols + j)]; });
+  const auto v = by(cols, rows, [&](int j, int i) { return points[std::size_t(i * cols + j)]; });
+  return BRepBuilderAPI_MakeFace(throughGrid(grid, u, v), Precision::Confusion()).Face();
 }
 
 namespace {
@@ -2321,13 +2372,11 @@ TopoDS_Shape refitTrim(const TopoDS_Shape& owner, const TopoDS_Shape& edge, doub
       grid.SetValue(i + 1, j + 1, spansU ? g->Value(w, o) : g->Value(o, w));
     }
   }
-  GeomAPI_PointsToBSplineSurface fit;
-  fit.Interpolate(grid);
-  require(fit.IsDone(), "could not refit the surface");
-  TopoDS_Face nf = BRepBuilderAPI_MakeFace(fit.Surface(), Precision::Confusion()).Face();
+  const Handle(Geom_BSplineSurface) fit = throughGrid(grid, evenly(NA), evenly(NB));
+  TopoDS_Face nf = BRepBuilderAPI_MakeFace(fit, Precision::Confusion()).Face();
   if (f.Orientation() == TopAbs_REVERSED) nf.Reverse();
   // Deviation between the old trim edge and the new natural edge.
-  Handle(Geom_Curve) iso = fit.Surface()->VIso(fit.Surface()->VKnot(1));
+  Handle(Geom_Curve) iso = fit->VIso(fit->VKnot(1));
   TopoDS_Edge ne = BRepBuilderAPI_MakeEdge(iso).Edge();
   deviation = 0;
   for (auto& q : sample(e, 40)) {

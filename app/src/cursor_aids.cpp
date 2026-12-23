@@ -48,6 +48,8 @@ void App::trackCursor(ViewPanel& v, double mx, double my, std::uint32_t pw, std:
   // Alt turns object snaps round while it is held: off if they are on, on if they are off.
   s.radiusPx = snaps_.radiusPx * uiPx();
   s.osnap = wanted && (snaps_.osnap != altDown());
+  // PerspectiveMatch: places in the picture are not on the model.
+  if (wanted && session_.command() && session_.command()->name == "PerspectiveMatch" && session_.currentInput() && session_.currentInput()->key.rfind("q", 0) == 0) s.osnap = false;
   s.hideBehind = (v.opt.shaded || v.opt.rendered) && !v.opt.xray && !snapOccluded_;
   s.from = trackBase();
   if (snaps_.planar) s.level = s.from;
@@ -355,6 +357,7 @@ void App::armObjectDrag(ViewPanel& v, int index, double mx, double my, std::uint
 
 void App::startObjectDrag() {
   objDrag_.active = true;
+  objDrag_.copy = dragCopies_;
   if (!doc_.selection().count(objDrag_.hit)) doc_.selectOnly(withGroups({objDrag_.hit}));
   objDrag_.ids.assign(doc_.selection().begin(), doc_.selection().end());
 }

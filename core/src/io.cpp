@@ -24,6 +24,8 @@
 #include <IFSelect_ReturnStatus.hxx>
 #include <IGESControl_Controller.hxx>
 #include <IGESControl_Reader.hxx>
+#include <IGESData_IGESEntity.hxx>
+#include <Interface_Static.hxx>
 #include <IGESControl_Writer.hxx>
 #include <Interface_Static.hxx>
 #include <STEPControl_Reader.hxx>
@@ -484,8 +486,30 @@ ImportReport importStep(Document& doc, const std::string& path) {
 ImportReport importIges(Document& doc, const std::string& path) {
   IGESControl_Reader r;
   if (r.ReadFile(path.c_str()) != IFSelect_RetDone) throw std::runtime_error("could not read IGES file " + path);
+  const auto& notes = doc.state().notes;
+  auto said = [&](const char* k, const char* v) { auto it = notes.find(k); return it != notes.end() && it->second == v; };
+  Interface_Static::SetIVal("read.iges.onlyvisible", said("iges.hidden", "No") ? 1 : 0);   // IgesImportOptions
+  const std::string base = path.substr(path.find_last_of("/\\") + 1);
+  if (said("iges.levels", "Yes")) {
+    // Each level on a layer of its own.
+    Transaction tx(doc, "Import");
+    ImportReport all;
+    std::map<int, LayerId> at;
+    for (int i = 1, n = r.NbRootsForTransfer(); i <= n; ++i) {
+      const auto e = Handle(IGESData_IGESEntity)::DownCast(r.RootForTransfer(i));
+      const int level = e.IsNull() ? 0 : e->Level();
+      r.ClearShapes();
+      if (!r.TransferOneRoot(i) || r.NbShapes() == 0) continue;
+      if (!at.count(level)) at[level] = doc.addLayer(base + " level " + std::to_string(level)), ++all.layers;
+      for (auto& s : children(r.OneShape())) {
+        Object o;
+        o.shape = s, o.names = nameFresh(s, nextTag("iges")), o.layer = at[level];
+        doc.add(std::move(o)), ++all.objects;
+      }
+    }
+    return all;
+  }
   r.TransferRoots();
-  std::string base = path.substr(path.find_last_of("/\\") + 1);
   return addShapes(doc, r.OneShape(), base, "iges");
 }
 

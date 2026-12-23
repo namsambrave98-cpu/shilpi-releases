@@ -548,6 +548,7 @@ void App::frame() {
   at("keys");
   materialsUi_->newFrame();
   noticeActivity();
+  if (session_.status() == CommandSession::Status::Done && !matchPairs().empty()) matchPerspective();
   // A new control shows its points straight away.
   if (session_.command() && session_.command()->name == "CageEdit" && session_.status() == CommandSession::Status::Done && !doc_.lastCreated().empty() && doc_.lastCreated()[0] != cageShown_) {
     cageShown_ = doc_.lastCreated()[0];
@@ -616,6 +617,8 @@ void App::frame() {
   blockWindows();
   moreWindows();
   extraWindows();
+  toolbarPopup();
+  linetypeWindow();
   renderWindows();
   autosave();
   layersUi_->windows();
@@ -1220,13 +1223,15 @@ void App::viewport(ViewPanel& v, int index) {
   v.opt.waitForTextures = false;
   v.opt.showHidden = showHiddenNow();
   applyPrintDisplay(v.opt);
-  if (modelView(index)) v.opt.transparent = gradient_;
+  const bool photo = photos_.count(v.title) > 0 && modelView(index);
+  if (modelView(index)) v.opt.transparent = gradient_ || photo;
   layoutsUi_->prepare(v, index);
   if (passive) overlay.clear();
   if (!redrawOff_) v.vr->render(doc_, v.cam, v.opt, overlay);
   ImDrawList* dl = ImGui::GetWindowDrawList();
   layoutsUi_->underlay(v, index, dl, p0, avail);
-  if (v.opt.transparent && modelView(index)) {
+  if (photo) photoBehind(v, dl, p0, avail);
+  else if (v.opt.transparent && modelView(index)) {
     auto shade = [&](float f) {
       const auto& b = v.opt.background;
       return IM_COL32(int(std::min(1.f, b[0] * f) * 255), int(std::min(1.f, b[1] * f) * 255), int(std::min(1.f, b[2] * f) * 255), 255);

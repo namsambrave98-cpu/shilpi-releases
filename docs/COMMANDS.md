@@ -26,6 +26,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `ApplyCustomMapping` |  | All | Lay a texture by the U and V of another surface held close |
 | `ApplyCylindricalMapping` |  | All | Wrap a texture round objects like a label round a tin |
 | `ApplyMesh` |  | All | Lay a mesh's faces out on a surface, following its texture coordinates |
+| `ApplyMeshUVN` |  | All | Lay meshes and points over a surface: their width and depth go along it, their height stands on it |
 | `ApplyOcsMapping` |  | All | Set the axes real-size textures follow on a part: X is the grain |
 | `ApplyPlanarMapping` |  | All | Lay a texture on objects from one side, like a slide on a wall |
 | `ApplySphericalMapping` |  | All | Wrap a texture round objects like a map round a globe |
@@ -44,11 +45,13 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `ArrayPolar` | PolarArray | All | Copies turned around a centre or an axis |
 | `ArraySrf` |  | All | Copies of objects in rows and columns over a surface, following its normal |
 | `Arrowhead` | Arrowheads | All | Arrowheads at the ends of curves |
+| `AssignBlankTexture` |  | All | Give objects a new empty picture as texture, to paint on in another program |
 | `AssignMaterialToFaces` |  | All | Give single faces of a part their own material |
 | `AssignTexture` |  | All | Lay a picture (PNG or JPG) on objects at real size, on every side |
 | `Audit` |  | All | Check every object of the document |
 | `Audit3dmFile` |  | All | Check a file without opening it in place of this one |
 | `AutomaticSubDFromMesh` | AutoSubDFromMesh | Model | A smooth SubD of few faces over a mesh |
+| `Bake` |  | All | Turn the colour patterns of objects into pictures, for programs that only know pictures |
 | `Bend` |  | All | Bend objects along a spine into an arc of the given angle |
 | `Bevel` |  | Model | Cut edges off by a strip of faces |
 | `BlendCrv` | Blend | All | Curve that joins the nearest ends of two curves smoothly |
@@ -121,12 +124,14 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `Contour` |  | All | Section curves through objects at even spacing |
 | `Convert` | ConvertCurves | All | Turn curves into lines, or into arcs and lines |
 | `ConvertDots` |  | All | Turn dots into text or points |
+| `ConvertExtrusion` |  | All | Turn extrusions into polysurfaces |
 | `ConvertToBeziers` |  | All | Split curves into their single-span Bezier pieces, joined |
 | `ConvertToSingleSpans` |  | Model | Split surfaces at their knots into pieces of one span each |
 | `Copy` | Co, CP | All | Copy objects from one point to others |
 | `CopyCPlaneToAll` |  | All | Use the active view's construction plane in every view |
 | `CopyHole` |  | Model | Copy a hole to other places |
 | `CopyLayout` |  | All | A copy of a page with everything on it |
+| `CopyLinkedBlockDefinition` |  | All | Make a block of the document's own from one linked to a file |
 | `CopyToLayer` |  | All | Copy objects onto another layer (made if needed) |
 | `CPlane` | CP0 | All | Set the active view's construction plane to a standard one |
 | `CPlane3Pt` | CP3 | All | Construction plane through an origin, an x-axis point and a y-direction point |
@@ -134,6 +139,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `CPlaneObject` | CPObj | All | Construction plane on a flat curve, face or surface |
 | `CPlaneOrigin` | CPO | All | Move the construction plane's origin |
 | `Crease` |  | Model | Make edges of a SubD sharp |
+| `CreaseSplitting` |  | All | Split surfaces where they fold as soon as they are made, or not |
 | `CreateRegions` |  | All | Closed outlines of every area that curves enclose |
 | `CreateSolid` |  | Model | Make closed solids from surfaces that meet or cross and enclose a space |
 | `CreateUniqueBlock` |  | All | Give a use of a block a definition of its own |
@@ -233,11 +239,14 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `Explode` | X | All | Break polysurfaces into faces and polycurves into segments |
 | `ExplodeBlock` |  | All | Take blocks apart down to plain objects |
 | `ExportBitmaps` |  | All | Save the pictures kept in the document as files |
+| `ExportClippingDrawings` |  | All | Export the drawings of clipping planes to a file |
+| `ExportClippingSectionInfo` |  | All | Save what clipping planes cut as a table: object, layer, area and outline length |
 | `ExportIFC` | IFC | All | Write the model as an IFC4 file for other BIM software |
+| `ExportLinkedBlocks` |  | All | Save every linked block as a file in a folder |
 | `ExportMaterial` |  | All | Save a material with its pictures as a file (.akm) |
 | `ExportPDF` | PDF | All | Write every drawing sheet to a PDF file |
 | `ExportWithOrigin` |  | All | Export objects with a point of your choice as the origin |
-| `Extend` | Ex | All | Make a curve longer: by a length, to a point, or to other objects |
+| `Extend` | Ex, ExtendDynamic | All | Make a curve longer: by a length, to a point, or to other objects |
 | `ExtendCrvOnSrf` |  | Model | Make a curve on a surface longer, to the surface's edges |
 | `ExtendSrf` |  | All | Lengthen a surface past the edge nearest a point (removes trims) |
 | `ExtractAnalysisMesh` |  | All | Copy a finer mesh, as the surface analysis displays use |
@@ -334,6 +343,9 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `Hyperbola` |  | All | One branch of a hyperbola by centre, vertex and an end point |
 | `Hyperlink` |  | All | Tie a web address or a file to objects (empty takes it away) |
 | `IfcClass` | BimType | BIM | Give objects an IFC building element class |
+| `IgesImportOptions` |  | All | How IGES files are opened |
+| `IGESStudy` |  | All | Tell what an IGES file holds: kinds, levels and hidden entries |
+| `ImportAnnotationStyles` |  | All | Bring annotation styles in from another file |
 | `ImportHatchPatterns` | HatchImport | All | Add hatch patterns from a pattern file (.pat) |
 | `ImportMaterial` |  | All | Bring in a material file (.akm) |
 | `InfinitePlane` | IP | All | Curves and points where an endless plane meets objects |
@@ -405,6 +417,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `MergeCoplanarFace` | MergeFace | Model | Make neighbouring faces that lie in one plane a single face |
 | `MergeCrv` | MergeCurves | All | Make touching curves one curve without joints |
 | `MergeEdge` |  | All | Merge edges that run smoothly along the same faces into single edges |
+| `MergeFaces` |  | Model | Make picked faces that lie on one surface, flat or round, a single face |
 | `MergeSrf` |  | All | Make two untrimmed surfaces that share an edge into one surface |
 | `Mesh` | M2 | All | Make a mesh from surfaces, polysurfaces and solids |
 | `MeshBooleanDifference` |  | All | Cut the volume of closed meshes away from others |
@@ -437,6 +450,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `Move` | M | All | Move objects from one point to another |
 | `MoveCrv` |  | All | Move one piece of a polyline or joined curve; its neighbours follow |
 | `MoveEdge` |  | Model | Move an edge of a solid or a joined surface; the faces around it follow |
+| `MoveExtractedIsocurve` |  | All | Slide a curve taken from a surface to another place on it |
 | `MoveFace` |  | Model | Move a face of a solid along its normal; the faces around it follow |
 | `MoveHole` |  | Model | Move a hole: it closes where it was and opens where you put it |
 | `MoveLayout` |  | All | Move a page up or down the list |
@@ -479,6 +493,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `PatchSingleFace` |  | Model | Close a hole of a mesh one face at a time: pick three or four corners of it |
 | `Perspective` |  | All | Draw the active view in perspective |
 | `PerspectiveAngle` |  | All | Set the active perspective view's angle in degrees |
+| `PerspectiveMatch` |  | All | Turn the camera so the model lies on the picture behind the view: six points of the model, each with its place in the picture |
 | `Picture` | PictureFrame | All | Lay a picture (PNG or JPG) in the model, to draw over or to show |
 | `Pipe` |  | Model | Round solid pipe along a curve |
 | `PlaceHole` |  | Model | Place a closed curve on a surface as a hole, by its base point |
@@ -511,12 +526,15 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `Pull` |  | All | Pull curves onto a surface along its normals |
 | `Purge` |  | All | Delete blocks, layers, materials, styles and linetypes nothing uses |
 | `PurgeLayers` |  | All | Delete layers that have no objects on them |
+| `PurgeRefObjects` |  | All | Take out blocks linked to files that nothing uses |
 | `PushPull` | ExtrudeFace | Model | Pull a flat face out to add to a solid, or push it in to cut |
 | `Pyramid` |  | Model | Pyramid on a regular polygon base |
 | `QuadrangulateMesh` |  | All | Merge pairs of mesh triangles into quads where they are flat enough |
 | `QuadRemesh` |  | All | Even four-sided faces over a mesh, a surface or a solid |
 | `Radius` |  | All | Report the radius of a circle or arc, or the radius of curvature at a point |
 | `RailRevolve` |  | All | Revolve a profile about an axis with a rail setting its size |
+| `ReadEveryIGESEntity` |  | All | Open hidden entries of IGES files too, or not |
+| `ReadViewportsFromFile` |  | All | Bring saved views in from another file |
 | `Rebuild` |  | All | Rebuild curves or surfaces with a set point count and degree |
 | `RebuildCrvNonUniform` |  | All | Rebuild curves with as few control points as a tolerance allows, placed where needed |
 | `RebuildEdges` |  | All | Rebuild edge curves from the trims, to repair badly made models |
@@ -563,6 +581,8 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `Repeat` |  | All | Run the last command again |
 | `ReplaceBlock` |  | All | Swap blocks for another block, in the same places |
 | `ReplaceEdge` |  | All | Remove an edge's trim and trim again from its 3D curve (repairs bad trims) |
+| `Rescue3dmFile` |  | All | Bring in what can still be read of a damaged Rhino file |
+| `RescueBlockOrphans` |  | All | Put blocks that nothing uses into the model, side by side |
 | `RevCloud` | RevisionCloud | All | A cloud of arcs round a change, along points you click or a curve |
 | `Revolve` | Rev | Model | Revolve curves around an axis |
 | `RevolvedHole` |  | Model | Revolve a profile round its axis and sink it into a surface as a hole |
@@ -628,6 +648,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `SelectionFilterToggle` |  | All | Turn the selection filter on or off |
 | `SelEdgeLoop` |  | Model | Pick the edges that go on from an edge, end to end |
 | `SelEdgeRing` |  | Model | Pick the edges that lie beside an edge, face after face |
+| `SelExtrusion` |  | All | Select objects that are extrusions: one outline pushed along a line |
 | `SelFaceLoop` |  | Model | Pick the row of faces that an edge crosses |
 | `SelFacesToBoundary` |  | Model | Pick the faces on one side of a row of edges |
 | `SelFontUse` |  | All | Select dimensions and text that use a font |
@@ -699,6 +720,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `SetDocumentUserText` |  | All | Keep a key and a value with the document |
 | `SetFlythroughAnimation` |  | Model | An animation that flies along a curve, looking ahead |
 | `SetGroupName` |  | All | Rename the outermost group of an object |
+| `SetIgesLayerLevelMap` |  | All | Give each level of an IGES file a layer of its own, or not |
 | `SetLayerLinetype` |  | All | Set the linetype of the layers objects are on |
 | `SetLayerSectionStyle` |  | Model | How the objects of a layer look where a clipping plane cuts them |
 | `SetLayerToObject` |  | All | Make the layer of an object the current layer |
@@ -708,6 +730,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `SetMaterial` |  | All | Change one setting of a material by typing it |
 | `SetMaterialTexture` |  | All | Put a picture or a pattern in one of a material's texture slots |
 | `SetMaximizedViewport` |  | All | Show one view alone, by its name |
+| `SetMeshSurfaceParameters` |  | All | Give a mesh the texture coordinates of the surface it lies on |
 | `SetName` | Name | All | Name an object |
 | `SetObjectDisplayMode` |  | All | Show some objects their own way in every view |
 | `SetObjectLinetypeScale` |  | All | Make the dashes of some objects longer or shorter |
@@ -723,7 +746,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `SetSectionStyle` |  | Model | How objects look where a clipping plane cuts them |
 | `SetSnap` |  | All | Set the grid snap spacing |
 | `SetSurfaceTangent` |  | All | Set the direction a surface leaves one of its untrimmed edges |
-| `SetText` | EditText, TextEdit | All | Change the words of text, a dimension or a leader (<> is the measurement) |
+| `SetText` | EditText, TextEdit, RTextEdit, RLeaderEdit | All | Change the words of text, a dimension or a leader (<> is the measurement) |
 | `SetTurntableAnimation` |  | Model | An animation that goes once round the model |
 | `SetUserText` | UserText | All | Attach a key and value to objects (for schedules and product links) |
 | `SetView` |  | All | Look from Top, Bottom, Left, Right, Front, Back or Perspective |
@@ -760,6 +783,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `SoftEditCrv` |  | All | Pull a place on a curve; the curve around it follows less and less |
 | `SoftEditSrf` |  | All | Pull a place on a surface; the surface around it follows less and less |
 | `SoftMove` |  | All | Move objects with a falloff: those near the point, curve or surface move most |
+| `SoftTransform` |  | All | Move, turn or scale objects with a falloff: those near the point change most |
 | `Sphere` | Sph | Model | Sphere by centre and radius |
 | `SphereTangentToThreeSurfaces` |  | Model | Sphere of a radius that touches three surfaces |
 | `Spiral` |  | All | Spiral from one radius to another along an axis; a zero-length axis makes a flat spiral |
@@ -770,6 +794,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `SplitFace` |  | All | Split one face of a polysurface with curves seen along the construction plane normal |
 | `SplitMeshEdge` |  | All | Put a vertex on a mesh edge and divide the faces beside it |
 | `SplitMeshWithCurve` |  | All | Cut meshes along curves seen square to the construction plane |
+| `SplitRefitSurface` | SplitRefitSrf | All | Split a surface with curves and rebuild the parts so the cuts are their own edges |
 | `Splop` |  | All | Wrap copies of objects onto a surface, sized by a sphere round them and a sphere on the surface |
 | `Spotlight` |  | Model | A light that shines in a cone |
 | `Squish` |  | All | Flatten a doubly curved surface, keeping its lengths as close as possible |
@@ -779,6 +804,8 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `SrfPt` |  | All | Surface from 3 or 4 corner points |
 | `SrfPtGrid` |  | All | A surface through a grid of points, given row by row |
 | `SrfSeam` |  | All | Move the seam of a closed surface (the shape stays) |
+| `STEPTree` |  | All | List the parts and assemblies in a STEP file |
+| `StepUnitsAndTolerance` |  | All | Tell the units and the tolerance a STEP file is written in |
 | `Stitch` |  | Model | Join two rows of open edges, meeting half way |
 | `Stretch` |  | All | Lengthen the part of objects between two points; the rest keeps its shape |
 | `SubCrv` |  | All | Shorten a curve to the piece between two points on it |
@@ -842,7 +869,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `Unlock` |  | All | Unlock every locked object |
 | `UnlockSelected` |  | All | Unlock some of the locked objects |
 | `UnpackTextures` |  | All | Every face shows the whole picture again |
-| `UnrollSrf` | Unroll | All | Lay flat, cylindrical or conical surfaces flat on the XY plane, beside them |
+| `UnrollSrf` | Unroll, UnrollSrfUV | All | Lay flat, cylindrical or conical surfaces flat on the XY plane, beside them |
 | `Untrim` |  | All | Remove every trim of a surface (back to its full underlying surface) |
 | `UntrimAll` |  | All | Remove every trim from every face of surfaces and polysurfaces |
 | `UntrimBorder` |  | Model | Take away one trimmed border of a surface: a hole, or the outside |
@@ -853,6 +880,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `Unwrap` |  | All | Cut parts along seams and lay their faces flat for a texture |
 | `UpdateClippingDrawings` |  | Model | Draw the clipping drawings again after the model changed |
 | `UpdateLinkedBlocks` |  | All | Read the files of linked blocks again |
+| `UseExtrusions` |  | All | Which kind of object extruding makes |
 | `UVEditor` |  | All | Open the editor for unwrapped textures |
 | `VariableBlendSrf` |  | Model | Smooth blend between two surfaces with a width that changes along it |
 | `VariableChamferSrf` |  | Model | Straight bevel between two surfaces with a width that changes along it |
@@ -869,6 +897,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `WeldVertices` |  | All | Join the vertices at picked places into one |
 | `What` | Info | All | Describe objects |
 | `WireCut` |  | Model | Cut solids with a curve, as with a hot wire |
+| `Worksession` |  | All | Show other files behind this one, locked: attach, detach, read again, list |
 | `Zebra` |  | All | Zebra stripe analysis in shaded views |
 | `ZebraOff` |  | All | Turn zebra stripes off |
 | `Zoom` |  | All | Zoom the active view: Extents, All, Selected, In, Out, Factor <n> or Target |

@@ -313,6 +313,19 @@ SubD softShape(const std::string& name, const Mesh& m, const Answers& a) {
   return subd::through(std::move(s), want);
 }
 
+int splitAtFolds(TopoDS_Shape& s) {
+  TopTools_IndexedMapOfShape before, after;
+  TopExp::MapShapes(s, TopAbs_FACE, before);
+  if (before.IsEmpty()) return 0;
+  ShapeUpgrade_ShapeDivideContinuity d(s);
+  d.SetTolerance(1e-4), d.SetBoundaryCriterion(GeomAbs_C1), d.SetSurfaceCriterion(GeomAbs_C1), d.SetPCurveCriterion(GeomAbs_C0);
+  if (!d.Perform() || d.Result().IsNull()) return 0;
+  TopExp::MapShapes(d.Result(), TopAbs_FACE, after);
+  if (after.Extent() <= before.Extent()) return 0;
+  s = d.Result();
+  return after.Extent() - before.Extent();
+}
+
 void registerSubDCommands(CommandRegistry& r) {
   using subd::key;
   auto n = [](const char* name, int v) { return Opt::number(name, std::to_string(v)); };
@@ -1006,38 +1019,32 @@ void registerSubDCommands(CommandRegistry& r) {
                    s = subd::through(s, s.v);
                    // Control points of the uniform cubic: the cage's own, with ends clamped.
                    const int spans = ring ? m : m - 1;
-                   Handle(Geom_BSplineCurve) q;
+                   // Even knots with the ends drawn in: an open uniform spline, clamped by knot insertion. (Written out,
+                   // because cutting a periodic curve open can fail inside OpenCASCADE 8.)
+                   std::vector<Vec3> cp;
                    if (ring) {
-                     TColgp_Array1OfPnt poles(1, m);
-                     TColStd_Array1OfReal kn(1, m + 1);
-                     TColStd_Array1OfInteger mu(1, m + 1);
-                     for (int i = 0; i < m; ++i) poles.SetValue(i + 1, occ::P(s.v[S((i + m - 1) % m)]));
-                     for (int i = 0; i <= m; ++i) kn.SetValue(i + 1, i), mu.SetValue(i + 1, 1);
-                     q = new Geom_BSplineCurve(poles, kn, mu, 3, true);
-                     q->SetNotPeriodic();
-                     q->Segment(0, m);          // clamped at its ends, as others expect
+                     for (int i = 0; i < m + 3; ++i) cp.push_back(s.v[S((i + m - 1) % m)]);
                    } else {
-                     // Even knots with the ends drawn in: an open uniform spline, clamped by knot insertion.
-                     std::vector<Vec3> cp{s.v[0] * 2 - s.v[1]};
+                     cp.push_back(s.v[0] * 2 - s.v[1]);
                      cp.insert(cp.end(), s.v.begin(), s.v.begin() + m);
                      cp.push_back(s.v[S(m - 1)] * 2 - s.v[S(m - 2)]);
-                     TColgp_Array1OfPnt poles(1, spans + 3);
-                     auto Q = [&](int i) { return cp[S(i)]; };
-                     // First and last pieces as Bezier ends; inner control points stay.
-                     std::vector<Vec3> b;
-                     const auto n1 = spans + 3;
-                     b.resize(S(n1));
-                     for (int i = 0; i < n1; ++i) b[S(i)] = Q(i);
-                     b[0] = (Q(0) + Q(1) * 4 + Q(2)) / 6;
-                     b[S(n1 - 1)] = (Q(n1 - 1) + Q(n1 - 2) * 4 + Q(n1 - 3)) / 6;
-                     b[1] = (Q(1) * 2 + Q(2)) / 3, b[S(n1 - 2)] = (Q(n1 - 2) * 2 + Q(n1 - 3)) / 3;
-                     if (spans == 1) b[1] = (Q(1) * 2 + Q(2)) / 3, b[2] = (Q(1) + Q(2) * 2) / 3;
-                     for (int i = 0; i < n1; ++i) poles.SetValue(i + 1, occ::P(b[S(i)]));
-                     TColStd_Array1OfReal kn(1, spans + 1);
-                     TColStd_Array1OfInteger mu(1, spans + 1);
-                     for (int i = 0; i <= spans; ++i) kn.SetValue(i + 1, i), mu.SetValue(i + 1, i == 0 || i == spans ? 4 : 1);
-                     q = new Geom_BSplineCurve(poles, kn, mu, 3);
                    }
+                   TColgp_Array1OfPnt poles(1, spans + 3);
+                   auto Q = [&](int i) { return cp[S(i)]; };
+                   // First and last pieces as Bezier ends; inner control points stay.
+                   std::vector<Vec3> b;
+                   const auto n1 = spans + 3;
+                   b.resize(S(n1));
+                   for (int i = 0; i < n1; ++i) b[S(i)] = Q(i);
+                   b[0] = (Q(0) + Q(1) * 4 + Q(2)) / 6;
+                   b[S(n1 - 1)] = (Q(n1 - 1) + Q(n1 - 2) * 4 + Q(n1 - 3)) / 6;
+                   b[1] = (Q(1) * 2 + Q(2)) / 3, b[S(n1 - 2)] = (Q(n1 - 2) * 2 + Q(n1 - 3)) / 3;
+                   if (spans == 1) b[1] = (Q(1) * 2 + Q(2)) / 3, b[2] = (Q(1) + Q(2) * 2) / 3;
+                   for (int i = 0; i < n1; ++i) poles.SetValue(i + 1, occ::P(b[S(i)]));
+                   TColStd_Array1OfReal kn(1, spans + 1);
+                   TColStd_Array1OfInteger mu(1, spans + 1);
+                   for (int i = 0; i <= spans; ++i) kn.SetValue(i + 1, i), mu.SetValue(i + 1, i == 0 || i == spans ? 4 : 1);
+                   Handle(Geom_BSplineCurve) q = new Geom_BSplineCurve(poles, kn, mu, 3);
                    NamedShape out;
                    out.shape = BRepBuilderAPI_MakeWire(BRepBuilderAPI_MakeEdge(q).Edge()).Wire();
                    o.shape = out.shape, o.names = nameFresh(o.shape, nextTag("curve")), o.history.reset();
@@ -1071,15 +1078,10 @@ void registerSubDCommands(CommandRegistry& r) {
             int n = 0;
             for (auto id : c.objects(0)) {
               Object o = *c.doc().get(refObject(id));
-              TopTools_IndexedMapOfShape before, after;
-              TopExp::MapShapes(o.shape, TopAbs_FACE, before);
-              ShapeUpgrade_ShapeDivideContinuity d(o.shape);
-              d.SetTolerance(1e-4), d.SetBoundaryCriterion(GeomAbs_C1), d.SetSurfaceCriterion(GeomAbs_C1), d.SetPCurveCriterion(GeomAbs_C0);
-              if (!d.Perform() || d.Result().IsNull()) continue;
-              TopExp::MapShapes(d.Result(), TopAbs_FACE, after);
-              if (after.Extent() <= before.Extent()) continue;
-              n += after.Extent() - before.Extent();
-              o.shape = d.Result(), o.names = nameFresh(o.shape, nextTag("divide")), o.subd.reset();
+              const int more = splitAtFolds(o.shape);
+              if (!more) continue;
+              n += more;
+              o.names = nameFresh(o.shape, nextTag("divide")), o.subd.reset();
               c.doc().replace(o.id, o), c.created.push_back(o.id);
             }
             c.resultMessage = n ? count(size_t(n), "face") + " more" : "No surface has a fold inside it";

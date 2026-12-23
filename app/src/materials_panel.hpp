@@ -43,6 +43,7 @@ class MaterialsPanel {
   void dropOnView(const std::function<render::PickHit()>& pick);
   bool command(const std::string& line);
   void edit(const std::string& id) { current_ = id; }
+  void showLibrary(const std::string& find) { libraryOpen_ = libraryFront_ = true, libraryFind_ = find; }
   MappingHandles& handles() { return handles_; }
 
  private:

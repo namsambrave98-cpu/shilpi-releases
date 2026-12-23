@@ -246,6 +246,11 @@ void App::loadPrefs() {
   b("check.new", checkNew_);
   b("view.cullpoints", cullPoints_);
   b("gumball.on", gumballOn_);
+  b("gumball.reset", gumballReset_);
+  b("gumball.dynamic", gumballDynamic_);
+  b("gumball.sizes", gumballSizes_);
+  b("drag.copies", dragCopies_);
+  b("ui.menus", menus_);
   b("ui.light", lightTheme_);
   b("ui.osnaps", snapBar_);
   b("ui.left", leftBar_);
@@ -320,6 +325,11 @@ void App::savePrefs() const {
   b("check.new", checkNew_);
   b("view.cullpoints", cullPoints_);
   b("gumball.on", gumballOn_);
+  b("gumball.reset", gumballReset_);
+  b("gumball.dynamic", gumballDynamic_);
+  b("gumball.sizes", gumballSizes_);
+  b("drag.copies", dragCopies_);
+  b("ui.menus", menus_);
   b("ui.light", lightTheme_);
   b("ui.osnaps", snapBar_);
   b("ui.left", leftBar_);

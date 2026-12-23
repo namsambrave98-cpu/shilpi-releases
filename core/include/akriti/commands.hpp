@@ -280,6 +280,9 @@ void registerCageCommands(CommandRegistry& reg);       // cage.cpp
 void registerShapingCommands(CommandRegistry& reg);    // shaping_commands.cpp
 void registerPositionCommands(CommandRegistry& reg);   // positions.cpp
 void registerLightCommands(CommandRegistry& reg);      // light_commands.cpp
+std::vector<Vec3>& matchPairs();                         // PerspectiveMatch: model point, place in the view, and so on
+int splitAtFolds(TopoDS_Shape& s);                   // subd_commands.cpp: faces with a fold inside come apart; how many more
+void registerMoreCommands(CommandRegistry& reg);  // more_commands.cpp
 void registerSubDCommands(CommandRegistry& reg);  // subd_commands.cpp
 void registerAnimationCommands(CommandRegistry& reg);  // animation.cpp
 void registerMeshWrapCommands(CommandRegistry& reg);   // mesh_wrap.cpp

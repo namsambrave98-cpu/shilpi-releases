@@ -86,6 +86,8 @@ struct Gumball {
   std::set<ObjectId> placedFor;   // the selection a moved gumball belongs to
   Vec3 placed;                // where Ctrl-drag put it
   bool relocating = false;
+  std::set<ObjectId> turnedFor;   // GumballAutoReset off: these keep the directions a turn left
+  Vec3 turned[3];
   bool parts = false;         // on picked faces, edges or points, not whole objects
   bool dragged = false;       // the mouse moved while pressed (else: typed value)
   ImVec2 pressAt{0, 0};
@@ -114,6 +116,7 @@ class AiScreen;
 class LayersPanel;
 class MaterialsPanel;
 struct RenderTools;  // render_tools.hpp
+class ScreenPicture;
 class LayoutsUi;
 // A key and the command it runs; "Ctrl+Shift+E", "Zoom Extents".
 struct Shortcut {
@@ -554,6 +557,18 @@ class App {
   void renderPanel();
   void renderOver(int index, ImDrawList* dl, ImVec2 p0, ImVec2 size);
   bool renderCommand(const std::string& line);
+  // last_commands.cpp
+  bool lastCommand(const std::string& line);
+  bool placePhoto(ViewPanel& v, const std::string& path, bool gray);   // a picture behind a view
+  void photoBehind(const ViewPanel& v, ImDrawList* dl, ImVec2 p0, ImVec2 size);
+  void matchPerspective();
+  void toolbarPopup();
+  void linetypeWindow();
+  std::vector<std::string> toolbarCommands(const std::string& name) const;  // shell.cpp
+  std::map<std::string, std::unique_ptr<ScreenPicture>> photos_;       // by the view's name
+  std::string popupBar_;
+  bool popupBarNew_ = false, showLinetypes_ = false, menus_ = true;
+  bool gumballReset_ = true, gumballDynamic_ = false, gumballSizes_ = false, dragCopies_ = false;
   void lightProperties(const std::vector<ObjectId>& ids);
   void aimLight(const Object& o, const Vec3& at, const Vec3& dir, double length);
   ObjectPtr lightMeant(bool spotOnly) const;

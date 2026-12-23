@@ -433,7 +433,7 @@ void registerCurveCommands(CommandRegistry& r) {
           }});
   {
     CommandDef d;
-    d.name = "Extend", d.aliases = {"Ex"}, d.group = "Curves", d.help = "Make a curve longer: by a length, to a point, or to other objects";
+    d.name = "Extend", d.aliases = {"Ex", "ExtendDynamic"}, d.group = "Curves", d.help = "Make a curve longer: by a length, to a point, or to other objects";
     d.inputs = {pt("Point near the end to extend"), num("Length to add")};
     d.next = [](const Answers& a) -> Next {
       const std::vector<Opt> o{Opt::list("Type", {"Natural", "Line", "Arc", "Smooth"}, "Natural"), Opt::toggle("ToObjects", false, false)};

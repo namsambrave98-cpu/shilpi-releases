@@ -1014,6 +1014,14 @@ CommandSession::Status CommandSession::execute() {
   try {
     if (modifies) doc_.begin(def_->name);
     def_->run(ctx);
+    // CreaseSplitting: surfaces with a fold inside come apart there.
+    if (modifies)
+      if (auto it = doc_.state().notes.find("crease.splitting"); it != doc_.state().notes.end() && it->second == "Yes")
+        for (auto id : ctx.created)
+          if (auto o = doc_.get(id); o && !o->subd && (o->kind() == GeomKind::Surface || o->kind() == GeomKind::PolySurface || o->kind() == GeomKind::Solid)) {
+            Object q = *o;
+            if (splitAtFolds(q.shape)) q.names = nameFresh(q.shape, nextTag("fold")), doc_.replace(id, q);
+          }
     if (modifies && !replaying_) {
       auto record = values_;
       if (def_->next) {

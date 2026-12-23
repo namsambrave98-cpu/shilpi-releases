@@ -47,6 +47,7 @@ void fromAkrString(Document& doc, const std::string& text);
 ImportReport importStep(Document& doc, const std::string& path);
 ImportReport importIges(Document& doc, const std::string& path);
 ImportReport import3dm(Document& doc, const std::string& path);
+ImportReport rescue3dm(Document& doc, const std::string& path);   // what can still be read of a damaged file
 void exportStep(const Document& doc, const std::string& path, const ExportOptions& opt);
 void exportIges(const Document& doc, const std::string& path, const ExportOptions& opt);
 void export3dm(const Document& doc, const std::string& path, const ExportOptions& opt);
