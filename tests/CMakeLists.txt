@@ -5,6 +5,7 @@ add_executable(akriti_tests
   test_naming.cpp
   test_commands.cpp
   test_cursor.cpp
+  test_fingers.cpp
   test_io.cpp
   test_graph.cpp
   test_drafting.cpp

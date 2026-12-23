@@ -324,7 +324,7 @@ void App::gumballApply(int handle, double value, const Vec3& delta, bool uniform
   }
   // Alt tapped: the change goes to a copy, and the originals stay.
   std::optional<Transaction> tx;
-  if (g.copy && !isExt(handle)) {
+  if ((g.copy || ImGui::GetIO().KeyAlt) && !isExt(handle)) {
     tx.emplace(doc_, "Gumball copy");
     std::vector<ObjectId> made;
     for (auto id : g.ids)

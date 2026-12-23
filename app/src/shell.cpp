@@ -1365,9 +1365,11 @@ void App::commandArea(const ImVec2& pos, const ImVec2& size) {
     }
     if (d->EventFlag == ImGuiInputTextFlags_CallbackHistory) {
       // With nothing typed the arrow keys belong to the view; Ctrl+Up and Ctrl+Down recall lines.
-      if (self->history_.empty() || ImGui::GetIO().KeyAlt ||
-          (d->BufTextLen == 0 && !ImGui::GetIO().KeyCtrl))
+      if (!self->suggestions_.empty() && self->historyPos_ < 0 && !ImGui::GetIO().KeyCtrl) {
+        self->suggestAt_ = std::clamp(self->suggestAt_ + (d->EventKey == ImGuiKey_DownArrow ? 1 : -1), 0, int(self->suggestions_.size()) - 1);
         return 0;
+      }
+      if (self->history_.empty() || ImGui::GetIO().KeyAlt || (d->BufTextLen == 0 && !ImGui::GetIO().KeyCtrl)) return 0;
       int n = int(self->history_.size());
       if (d->EventKey == ImGuiKey_UpArrow) self->historyPos_ = self->historyPos_ < 0 ? n - 1 : std::max(0, self->historyPos_ - 1);
       else if (self->historyPos_ >= 0) self->historyPos_ = self->historyPos_ + 1 >= n ? -1 : self->historyPos_ + 1;
@@ -1375,7 +1377,7 @@ void App::commandArea(const ImVec2& pos, const ImVec2& size) {
       if (self->historyPos_ >= 0) d->InsertChars(0, self->history_[self->historyPos_].c_str());
     } else if (d->EventFlag == ImGuiInputTextFlags_CallbackCompletion && d->BufTextLen > 0 && !self->suggestions_.empty()) {
       d->DeleteChars(0, d->BufTextLen);
-      d->InsertChars(0, self->suggestions_.front().c_str());
+      d->InsertChars(0, self->suggestions_[std::size_t(std::clamp(self->suggestAt_, 0, int(self->suggestions_.size()) - 1))].c_str());
     }
     return 0;
   };
@@ -1410,31 +1412,64 @@ void App::commandArea(const ImVec2& pos, const ImVec2& size) {
     if (auto* state = ImGui::GetInputTextState(boxId)) state->ReloadUserBufAndMoveToEnd();
     focusInput_ = true;
   }
-  // Autocomplete list under the command line while typing a command name.
+  // The commands that match, in a list under the line. Arrows choose, Enter or a click runs. The press of
+  // that click takes the keys from the box, so the list stays while the mouse is on it.
+  const ImVec2 mouse = io.MousePos;
+  const bool onList = !suggestions_.empty() && mouse.x >= suggestBox_.x && mouse.x < suggestBox_.z && mouse.y >= suggestBox_.y && mouse.y < suggestBox_.w;
   suggestions_.clear();
-  if (inputActive && !input_.empty() && session_.status() != CommandSession::Status::Collecting &&
-      input_.find(' ') == std::string::npos && !asking_)
+  if (historyPos_ >= 0 && (historyPos_ >= int(history_.size()) || history_[std::size_t(historyPos_)] != input_)) historyPos_ = -1;
+  if ((inputActive || onList) && !input_.empty() && session_.status() != CommandSession::Status::Collecting &&
+      input_.find(' ') == std::string::npos && !asking_ && historyPos_ < 0)
     suggestions_ = completeCommand(input_);
-  if (!suggestions_.empty()) {
-    int n = std::min<int>(int(suggestions_.size()), 8);
-    float h = n * ImGui::GetTextLineHeightWithSpacing() + 8;
-    ImGui::SetNextWindowPos({inputPos.x, under + 2});
-    ImGui::SetNextWindowSize({680 * uiPx(), h});
-    ImGui::Begin("##suggest", nullptr,
-                 ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoSavedSettings |
-                     ImGuiWindowFlags_Tooltip);
-    for (int i = 0; i < n; ++i) {
-      auto* c = CommandRegistry::instance().find(suggestions_[i]);
-      ImGui::Text("%s", suggestions_[i].c_str());
-      auto* w = c ? nullptr : findAppCommand(suggestions_[i]);
-      if (c || w) {
-        ImGui::SameLine(230 * uiPx());
-        ImGui::TextDisabled("%s", (c ? c->help : w->help).substr(0, 60).c_str());
-      }
+  if (suggestions_.size() > 100) suggestions_.resize(100);
+  if (input_ != suggestFor_) suggestFor_ = input_, suggestAt_ = -1;
+  if (!suggestions_.empty()) suggestList(inputPos, under);
+  ImGui::End();
+}
+
+void App::suggestList(ImVec2 box, float under) {
+  const float u = uiPx(), lh = ImGui::GetTextLineHeight() + 4 * u;
+  // The rest of the first name, dim, after what is typed.
+  const std::string& first = suggestions_[std::size_t(std::max(0, suggestAt_))];
+  if (first.size() > input_.size() && ImGui::GetInputTextState(ImGui::GetActiveID())) {
+    std::string a = first.substr(0, input_.size()), b = input_;
+    for (auto& c : a) c = char(std::tolower((unsigned char)c));
+    for (auto& c : b) c = char(std::tolower((unsigned char)c));
+    if (a == b) ImGui::GetWindowDrawList()->AddText({box.x + ImGui::GetStyle().FramePadding.x + ImGui::CalcTextSize(input_.c_str()).x + u, box.y + ImGui::GetStyle().FramePadding.y}, ImGui::GetColorU32(ImGuiCol_TextDisabled), first.c_str() + input_.size());
+  }
+  const int shown = std::min(int(suggestions_.size()), 12);
+  const ImVec2 size{620 * u, float(shown) * lh + 8 * u}, at{box.x, under + 2 * u};
+  suggestBox_ = {at.x, at.y - 3 * u, at.x + size.x, at.y + size.y};
+  ImGui::SetNextWindowPos(at);
+  ImGui::SetNextWindowSize(size);
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {4 * u, 4 * u});
+  ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {0, 0});
+  std::string pick;
+  if (ImGui::Begin("##suggest", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav)) {
+    ImGui::BringWindowToDisplayFront(ImGui::GetCurrentWindow());
+    auto* dl = ImGui::GetWindowDrawList();
+    for (int i = 0; i < int(suggestions_.size()); ++i) {
+      const std::string& name = suggestions_[std::size_t(i)];
+      const ImVec2 o = ImGui::GetCursorScreenPos();
+      ImGui::PushID(i);
+      if (ImGui::Selectable("##c", i == std::max(0, suggestAt_), ImGuiSelectableFlags(ImGuiSelectableFlags_SelectOnClick), {0, lh})) pick = name;
+      ImGui::PopID();
+      if (i == suggestAt_ && !ImGui::IsItemVisible()) ImGui::SetScrollHereY();
+      if (!ImGui::IsItemVisible()) continue;
+      dl->AddText({o.x + 4 * u, o.y + 2 * u}, ImGui::GetColorU32(ImGuiCol_Text), name.c_str());
+      auto* c = CommandRegistry::instance().find(name);
+      auto* w = c ? nullptr : findAppCommand(name);
+      if (c || w) dl->AddText({o.x + 230 * u, o.y + 2 * u}, ImGui::GetColorU32(ImGuiCol_TextDisabled), (c ? c->help : w->help).c_str());
     }
-    ImGui::End();
   }
   ImGui::End();
+  ImGui::PopStyleVar(2);
+  if (pick.empty()) return;
+  input_.clear();
+  suggestions_.clear();
+  suggestAt_ = -1;
+  focusInput_ = true;
+  startCommand(pick);
 }
 
 }  // namespace ak::app

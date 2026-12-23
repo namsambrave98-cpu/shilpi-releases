@@ -865,6 +865,8 @@ void DraftUi::optionsWindow() {
     ImGui::SetNextItemWidth(200 * ui_);
     ImGui::SliderFloat("Grip size", &prefs_.gripSize, 3, 12, "%.0f");
     ImGui::SeparatorText("Mouse");
+    ImGui::Checkbox("Picking adds to what is picked; off: starts again, and Shift adds, as in Rhino", &prefs_.pickAdd);
+    ImGui::Checkbox("Dragging moves only what is picked already", &prefs_.dragSelectedOnly);
     ImGui::Checkbox("Right-click is Enter during a command", &prefs_.rightClickEnter);
     ImGui::Checkbox("Wheel zooms the other way", &prefs_.wheelReverse);
     ImGui::SeparatorText("Safety copies");

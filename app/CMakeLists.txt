@@ -25,6 +25,7 @@ add_executable(akriti WIN32 MACOSX_BUNDLE
   src/last_commands.cpp
   src/cursor_aids.cpp
   src/keymap.cpp
+  src/pen_touch.cpp
   src/shell.cpp
   src/icons3d.cpp
   src/graph_demos.cpp

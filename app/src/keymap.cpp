@@ -472,11 +472,17 @@ std::vector<std::string> App::completeCommand(const std::string& typed) {
   for (auto* c : CommandRegistry::instance().all()) look(c->name);
   for (auto& c : appCommands())
     if (!CommandRegistry::instance().find(c.name)) look(c.name);
-  auto& r = a.empty() ? b : a;
-  std::stable_sort(r.begin(), r.end(), [](const std::string& x, const std::string& y) {
-    return x.size() != y.size() ? x.size() < y.size() : x < y;
-  });
-  return r;
+  // Those used lately first, then the shortest.
+  std::map<std::string, int> used;
+  for (int i = std::max(0, int(history_.size()) - 60); i < int(history_.size()); ++i) used[history_[std::size_t(i)].substr(0, history_[std::size_t(i)].find(' '))] = i + 1;
+  for (auto* r : {&a, &b})
+    std::stable_sort(r->begin(), r->end(), [&](const std::string& x, const std::string& y) {
+      const auto i = used.find(x), j = used.find(y);
+      const int p = i == used.end() ? 0 : i->second, q = j == used.end() ? 0 : j->second;
+      return p != q ? p > q : x.size() != y.size() ? x.size() < y.size() : x < y;
+    });
+  if (t.size() > 1 || a.empty()) a.insert(a.end(), b.begin(), b.end());
+  return a;
 }
 
 // Lines the window itself answers. `ask`: with no option given, offer them on the command line.

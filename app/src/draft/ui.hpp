@@ -66,7 +66,7 @@ struct DraftPrefs {
   float crosshair = 5;                      // percent of the drawing area
   float pickbox = 5, aperture = 9, gripSize = 5;   // half sizes in pixels
   int commandLines = 3;
-  bool properties = true, ribbon = true, wheelReverse = false, rightClickEnter = false;
+  bool properties = true, ribbon = true, wheelReverse = false, rightClickEnter = false, dragSelectedOnly = true, pickAdd = true;
   int autosaveMinutes = 10;
   std::string sheetSet;                     // the one that was open last
 };
@@ -148,6 +148,12 @@ class DraftUi {
   void leftClick(bool shift);
   void finishWindow(P2 to, bool shift);
   void findSnap(P2 raw);
+  void findSnapFree(P2 raw);
+  void pressTab();
+  void pressed();
+  bool startDrag();
+  void dragging();
+  void suggest(ImVec2 at);
   void overlay(ImDrawList* dl);
   void contextMenu();
   void highlight();
@@ -307,6 +313,13 @@ class DraftUi {
   P2 dwellAt_;
   double dwellSince_ = 0;
   bool windowing_ = false, windowDrag_ = false;
+  struct Press { Id id = 0; P2 at; ImVec2 on{0, 0}; bool shift = false, down = false; } press_;   // button down on an object, or on a grip (no id)
+  bool dragMove_ = false, dragCopy_ = false;  // what is picked follows the mouse
+  std::set<Id> dragIds_, dragKept_;
+  P2 dragFrom_;
+  double altSince_ = -1;
+  struct Lock { P2 o; double angle = 0; };
+  std::optional<Lock> lock_;                 // Tab: the direction held
   P2 windowFrom_;
   ImVec2 windowPress_{0, 0};
   bool panning_ = false;

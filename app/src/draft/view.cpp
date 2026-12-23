@@ -198,7 +198,42 @@ void DraftUi::ensureLayout() {
 
 // ---- snaps and tracking -------------------------------------------------------------------------------------------
 
+// Where the cursor lands, with Tab's locked direction over everything else.
 void DraftUi::findSnap(P2 raw) {
+  findSnapFree(raw);
+  if (!lock_) return;
+  const Ask* a = ses().ask();
+  if (!a || !a->base || dist(*a->base, lock_->o) > 1e-9 * (1 + lock_->o.len())) { lock_.reset(); return; }   // that point is given
+  const P2 u = polar({}, lock_->angle, 1), n{-u.y, u.x};
+  P2 want = snap_.kind ? snap_.p : raw;
+  const double r = double(prefs_.aperture) * ui_ * d().view().pixel;
+  std::optional<Guide> cross;
+  if (!snap_.kind)
+    for (auto& g : guides_)                                 // a tracking line that crosses the locked one
+      if (const P2 w = polar({}, g.angle, 1); !g.fromBase && std::fabs(w.cross(u)) > 1e-6) {
+        const P2 x = lock_->o + u * ((g.o - lock_->o).cross(w) / u.cross(w));
+        if (dist(x, raw) < 3 * r) want = x, cross = g;
+      }
+  double along = (want - lock_->o).dot(u);
+  if (!snap_.kind && !cross && prefs_.snap && prefs_.snapStep > 0) along = std::round(along / prefs_.snapStep) * prefs_.snapStep;
+  cursor_ = lock_->o + u * along;
+  guides_ = {{lock_->o, along < 0 ? lock_->angle + kPi : lock_->angle, true}};
+  if (cross) guides_.push_back(*cross);
+  else if (snap_.kind && dist(snap_.p, cursor_) > d().view().pixel) guides_.push_back({snap_.p, (cursor_ - snap_.p).angle(), false});
+}
+
+// Tab: hold the direction the cursor has now, or let it go.
+void DraftUi::pressTab() {
+  const Ask* a = ses().ask();
+  if (lock_) { lock_.reset(); print("<Direction free>"); return; }
+  if (!a || !a->base) { if (ses().busy()) print("Tab locks the direction once a first point is given"); return; }
+  const P2 v = cursor_ - *a->base;
+  if (v.len() < d().view().pixel) return;
+  lock_ = Lock{*a->base, v.angle()};
+  print("<Direction locked at " + ses().ang(norm2pi(v.angle() - ses().tables().ucs.angle)) + ", Tab again lets go>");
+}
+
+void DraftUi::findSnapFree(P2 raw) {
   auto& s = ses();
   auto& db = d().db;
   const double px = d().view().pixel, r = double(prefs_.aperture) * ui_ * px;
@@ -209,9 +244,11 @@ void DraftUi::findSnap(P2 raw) {
   const bool wantsPoint = a && ((a->want & WantPoint) || (a->base && (a->want & (WantNumber | WantAngle))));
   if (!wantsPoint) { track_.clear(); trackDirs_.clear(); return; }
   const std::optional<P2> base = a->base;
+  ImGuiIO& io = ImGui::GetIO();
+  const bool ortho = prefs_.ortho != (io.KeyShift && base.has_value());   // Shift: the other way while held
   const bool forced = s.oneSnap != 0;
   const bool plain = s.command() && s.command()->name == "ZOOM";
-  const unsigned mask = plain ? 0 : forced ? (s.oneSnap & ~(1u << 31)) : prefs_.osnap ? prefs_.snapMask : 0;
+  const unsigned mask = plain ? 0 : forced ? (s.oneSnap & ~(1u << 31)) : (prefs_.osnap != (io.KeyAlt && !dragMove_)) ? prefs_.snapMask : 0;
 
   if (mask) {
     // Curves near the cursor, blocks and dimensions opened up.
@@ -293,7 +330,7 @@ void DraftUi::findSnap(P2 raw) {
 
   const UcsDef& ucs = s.tables().ucs;
   if (prefs_.snap && prefs_.snapStep > 0) { const P2 l = ucs.local(raw); cursor_ = ucs.world({std::round(l.x / prefs_.snapStep) * prefs_.snapStep, std::round(l.y / prefs_.snapStep) * prefs_.snapStep}); }
-  if (prefs_.ortho && base && !s.oneSnap) {
+  if (ortho && base && !s.oneSnap) {
     const P2 b = ucs.local(*base), c = ucs.local(cursor_), v = c - b;
     const bool flat = std::fabs(v.x) >= std::fabs(v.y);
     cursor_ = ucs.world(flat ? P2{c.x, b.y} : P2{b.x, c.y});
@@ -309,7 +346,7 @@ void DraftUi::findSnap(P2 raw) {
     P2 u = polar({}, g, 1);
     if (std::fabs(v.cross(u)) < reach) lines.push_back({o, g, fromBase});
   };
-  if (prefs_.polar && base && !prefs_.ortho) around(*base, true, false);
+  if (prefs_.polar && base && !ortho) around(*base, true, false);
   if (prefs_.otrack) {
     for (P2 t : track_) around(t, false, !prefs_.polar);
     for (auto& [o, g] : trackDirs_) {
@@ -317,10 +354,10 @@ void DraftUi::findSnap(P2 raw) {
       if (v.len() > r && std::fabs(v.cross(u)) < reach && std::find(track_.begin(), track_.end(), o) != track_.end()) lines.insert(lines.begin(), Guide{o, v.dot(u) < 0 ? g + kPi : g, false});
     }
   }
-  if (prefs_.ortho && base && lines.empty()) return;
+  if (ortho && base && lines.empty()) return;
   if (lines.empty()) return;
   // Two of them crossing near the cursor beat one alone.
-  if (prefs_.ortho && base) lines.insert(lines.begin(), guides_[0]);
+  if (ortho && base) lines.insert(lines.begin(), guides_[0]);
   for (std::size_t i = 0; i < lines.size(); ++i)
     for (std::size_t j = i + 1; j < lines.size(); ++j) {
       P2 a1 = polar({}, lines[i].angle, 1), b1 = polar({}, lines[j].angle, 1);
@@ -329,7 +366,7 @@ void DraftUi::findSnap(P2 raw) {
       P2 x = lines[i].o + a1 * ((lines[j].o - lines[i].o).cross(b1) / c);
       if (dist(x, raw) < r * 1.5) { cursor_ = x; guides_ = {lines[i], lines[j]}; return; }
     }
-  if (prefs_.ortho && base) return;
+  if (ortho && base) return;
   auto& g = lines[0];
   P2 u = polar({}, g.angle, 1);
   double along = (raw - g.o).dot(u);
@@ -350,7 +387,8 @@ void DraftUi::finishWindow(P2 to, bool shift) {
   auto& s = ses();
   if (s.busy()) { s.window(poly, crossing, shift); requests(); return; }
   auto ids = d().db.withGroups(s.pickWindow(poly, crossing));
-  for (Id i : ids) { if (shift) s.selection.erase(i); else s.selection.insert(i); }
+  if (!prefs_.pickAdd && !shift) s.selection.clear();
+  for (Id i : ids) { if (shift && prefs_.pickAdd) s.selection.erase(i); else s.selection.insert(i); }
 }
 
 void DraftUi::leftClick(bool shift) {
@@ -365,7 +403,8 @@ void DraftUi::leftClick(bool shift) {
     if (!a) return;
     if (a->want & (WantPick | WantWindow)) {
       Id i = s.pickAt(raw_, s.pickRadius);
-      if (i || !(a->want & WantWindow)) { s.pick(i, raw_, shift); requests(); return; }
+      if (!(a->want & WantWindow)) { s.pick(i, raw_, shift); requests(); return; }
+      if (i) { press_ = {i, raw_, ImGui::GetMousePos(), shift, true}; return; }
       windowing_ = true;
       windowDrag_ = true;
       windowFrom_ = raw_;
@@ -398,20 +437,115 @@ void DraftUi::leftClick(bool shift) {
         s.hotAt = at;
         s.cursor = at;
         s.start("GRIPS");
+        press_ = {0, raw_, ImGui::GetMousePos(), false, true};
         return;
       }
     }
   }
   hot_.clear();
   Id i = s.pickAt(raw_, s.pickRadius);
-  if (i) {
-    for (Id k : d().db.withGroups({i})) { if (shift) s.selection.erase(k); else s.selection.insert(k); }
-    return;
-  }
+  // On an object: a click picks it, a drag moves what is picked already or starts a window.
+  if (i) { press_ = {i, raw_, ImGui::GetMousePos(), shift, true}; return; }
+  if (!prefs_.pickAdd && !shift) s.selection.clear();
   windowing_ = true;
   windowDrag_ = true;
   windowFrom_ = raw_;
   windowPress_ = ImGui::GetMousePos();
+}
+
+// The button went down on something; what it means shows when it moves or comes up.
+void DraftUi::pressed() {
+  auto& s = ses();
+  const ImVec2 m = ImGui::GetMousePos();
+  const bool far = std::fabs(m.x - press_.on.x) + std::fabs(m.y - press_.on.y) > 6 * ui_;
+  const bool up = ImGui::IsMouseReleased(0) || !ImGui::IsMouseDown(0);
+  if (!press_.id) {                                         // a grip: dragged there, or picked up to be put down with a second click
+    if (!up) return;
+    press_.down = false;
+    if (far && s.busy()) s.cursor = cursor_, s.point(cursor_), track_.clear(), requests();
+    return;
+  }
+  if (up) {
+    press_.down = false;
+    if (s.busy()) { s.pick(press_.id, press_.at, press_.shift); requests(); }
+    else {
+      const bool was = s.selection.count(press_.id) > 0;
+      if (!prefs_.pickAdd && !press_.shift) s.selection.clear();      // as in Rhino: Shift adds
+      for (Id k : d().db.withGroups({press_.id})) { if (press_.shift && (prefs_.pickAdd || was)) s.selection.erase(k); else s.selection.insert(k); }
+    }
+    return;
+  }
+  if (!far) return;
+  press_.down = false;
+  const bool picked = s.selection.count(press_.id) > 0;
+  if (!s.busy() && !press_.shift && (picked || (!prefs_.dragSelectedOnly && !ImGui::GetIO().KeyAlt))) {
+    if (!picked) for (Id k : d().db.withGroups({press_.id})) s.selection.insert(k);
+    if (startDrag()) return;
+  }
+  windowing_ = windowDrag_ = true;
+  windowFrom_ = press_.at;
+  windowPress_ = press_.on;
+}
+
+// Drag what is picked: MOVE from the point under the mouse to where the button comes up. Alt makes it a COPY.
+bool DraftUi::startDrag() {
+  auto& s = ses();
+  std::vector<Id> ids;
+  for (Id i : s.selection) if (d().db.editable(i)) ids.push_back(i);
+  if (ids.empty()) { print("That is on a locked layer."); return false; }
+  dragIds_ = {ids.begin(), ids.end()};
+  dragKept_ = s.selection;
+  const std::string last = s.last();
+  s.start("MOVE");
+  if (!s.busy()) return false;
+  dragMove_ = true;
+  dragCopy_ = false;
+  findSnap(press_.at);                                      // take hold of a snap point if one is there
+  dragFrom_ = cursor_;
+  s.cursor = dragFrom_;
+  s.point(dragFrom_);
+  track_.clear();
+  findSnap(raw_);
+  return true;
+}
+
+void DraftUi::dragging() {
+  auto& s = ses();
+  if (!s.busy()) {                                          // put down by a typed distance, or left with Esc
+    dragMove_ = false;
+    s.selection = dragKept_;
+    std::erase_if(s.selection, [&](Id i) { return !d().db.get(i); });
+    return;
+  }
+  const bool alt = ImGui::GetIO().KeyAlt;
+  if (ImGui::IsKeyPressed(ImGuiKey_LeftAlt, false) || ImGui::IsKeyPressed(ImGuiKey_RightAlt, false)) altSince_ = ImGui::GetTime();
+  if ((ImGui::IsKeyReleased(ImGuiKey_LeftAlt) || ImGui::IsKeyReleased(ImGuiKey_RightAlt)) && ImGui::GetTime() - altSince_ < 0.4) dragCopy_ = !dragCopy_;
+  if (ImGui::IsMouseDown(0) && !ImGui::IsMouseReleased(0)) return;
+  dragMove_ = false;
+  const P2 to = cursor_;
+  const bool copy = dragCopy_ || alt;
+  s.cursor = to;
+  if (dist(to, dragFrom_) < 1e-9 * (1 + to.len())) { s.escape(); s.selection = dragKept_; return; }
+  if (!copy) {
+    s.point(to);
+    s.selection = dragKept_;
+    print("Moved " + std::to_string(dragIds_.size()) + " by " + s.len(dist(to, dragFrom_)));
+  } else {
+    s.escape();
+    s.selection = dragIds_;
+    const auto old = d().db.order();
+    const std::set<Id> before(old.begin(), old.end());
+    s.start("COPY");
+    s.point(dragFrom_);
+    s.point(to);
+    if (s.busy()) s.text("");
+    std::set<Id> made;                                      // the copies are picked now
+    for (Id i : d().db.order()) if (!before.count(i)) made.insert(i);
+    s.selection = made.empty() ? dragKept_ : made;
+    print("Copied " + std::to_string(dragIds_.size()) + " by " + s.len(dist(to, dragFrom_)));
+  }
+  track_.clear();
+  requests();
 }
 
 void DraftUi::mouse(bool hovered) {
@@ -436,6 +570,10 @@ void DraftUi::mouse(bool hovered) {
   }
   findSnap(raw_);
   s.cursor = cursor_;
+
+  if (dragMove_) return dragging();
+  if (press_.down) pressed();
+  if (press_.down || dragMove_) return;
 
   // Which object would a click pick?
   hover_ = 0;
@@ -920,7 +1058,7 @@ void DraftUi::overlay(ImDrawList* dl) {
     ImVec2 m = ImGui::GetMousePos();
     // Tracking lines
     for (P2 t : track_) { ImVec2 q = toScreen(t); dl->AddLine({q.x - 5, q.y}, {q.x + 5, q.y}, kSnapInk); dl->AddLine({q.x, q.y - 5}, {q.x, q.y + 5}, kSnapInk); }
-    if (!prefs_.ortho || guides_.size() > 1)
+    if (!prefs_.ortho || lock_ || guides_.size() > 1)
       for (auto& g : guides_) {
         ImVec2 o = toScreen(g.o);
         const float dx = float(std::cos(g.angle - v.angle)), dy = -float(std::sin(g.angle - v.angle));
@@ -978,8 +1116,10 @@ void DraftUi::overlay(ImDrawList* dl) {
           tag(s.len(q.len()) + "  <  " + s.ang(g), dark, IM_COL32(150, 210, 255, 255));
         } else if (a->want & WantPoint) tag(s.len(ucs.local(cursor_).x) + ", " + s.len(ucs.local(cursor_).y), dark, IM_COL32(150, 210, 255, 255));
       } else if (prefs_.dyn && !typed_.empty()) tag(typed_ + "_", IM_COL32(245, 245, 240, 255), IM_COL32(20, 20, 20, 255));
+      if (dragMove_ && (dragCopy_ || ImGui::GetIO().KeyAlt)) tag("Copy", IM_COL32(40, 60, 90, 230), ink);
+      if (lock_) tag("Direction locked", IM_COL32(90, 60, 20, 230), IM_COL32(255, 200, 110, 255));
       if (snap_.kind) tag(snapName(Snap(snap_.kind)), IM_COL32(40, 70, 40, 230), kSnapInk);
-      else if (!guides_.empty() && !prefs_.ortho) {
+      else if (!guides_.empty() && !prefs_.ortho && !lock_) {
         std::string t = guides_[0].fromBase ? "Polar: " : "Tracking: ";
         t += s.len(dist(cursor_, guides_[0].o)) + " < " + s.ang(norm2pi(guides_[0].angle - ucs.angle));
         if (guides_.size() > 1) t += ", " + std::string("< ") + s.ang(norm2pi(guides_[1].angle - ucs.angle));

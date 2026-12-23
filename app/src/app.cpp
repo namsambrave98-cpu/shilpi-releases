@@ -302,8 +302,11 @@ void App::runCommandLine(const std::string& line) {
 
 void App::submitInput() {
   std::string line = input_;
+  const std::string chosen = suggestAt_ >= 0 && suggestAt_ < int(suggestions_.size()) && suggestFor_ == input_ ? suggestions_[std::size_t(suggestAt_)] : "";
+  suggestAt_ = -1;
   input_.clear();
   suggestions_.clear();
+  if (!chosen.empty()) return startCommand(chosen);
   if (asking_) return answerAsking(line);
   if (line.empty()) {
     if (render_->looking) return void(render_->lookDone = true);
@@ -1318,7 +1321,7 @@ void App::viewport(ViewPanel& v, int index) {
   if (!passive) drawCursor(v, index, dl, p0, avail, scale, pw, ph, hovered);
   if (objDrag_.active && objDrag_.view == index) {
     char lab[64];
-    std::snprintf(lab, sizeof lab, "%s%.6g mm", objDrag_.copy ? "copy, " : "", objDrag_.delta.length());
+    std::snprintf(lab, sizeof lab, "%s%.6g mm", objDrag_.copy || io.KeyAlt ? "copy, " : "", objDrag_.delta.length());
     dl->AddText({m.x + 14, m.y + 10}, IM_COL32(20, 20, 20, 255), lab);
   }
   if (modelView(index)) shapeDraw(index, dl);

@@ -240,7 +240,8 @@ void App::loadPrefs() {
   b("filter.faces", selFilter_.faces);
   b("filter.vertices", selFilter_.vertices);
   b("snap.meshes", snaps_.meshes);
-  b("snap.smarttrack", smartTrack_);
+  b("snap.smarttracking", smartTrack_);
+  b("mouse.dragselected", dragSelectedOnly_);
   b("view.gradient", gradient_);
   b("snap.orthoup", orthoUp_);
   b("check.new", checkNew_);
@@ -319,7 +320,8 @@ void App::savePrefs() const {
   b("filter.faces", selFilter_.faces);
   b("filter.vertices", selFilter_.vertices);
   b("snap.meshes", snaps_.meshes);
-  b("snap.smarttrack", smartTrack_);
+  b("snap.smarttracking", smartTrack_);
+  b("mouse.dragselected", dragSelectedOnly_);
   b("view.gradient", gradient_);
   b("snap.orthoup", orthoUp_);
   b("check.new", checkNew_);

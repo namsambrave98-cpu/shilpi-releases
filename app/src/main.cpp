@@ -27,6 +27,8 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include "pen_touch.hpp"
+
 #include <iostream>
 #include <string>
 #include <thread>
@@ -270,6 +272,9 @@ static int run(int argc, char** argv) {
   applyStyle(uiScale);
   loadFonts(uiScale);
   ImGui_ImplGlfw_InitForOther(window, true);
+#if defined(_WIN32)
+  ak::app::penAndTouch(glfwGetWin32Window(window));
+#endif
   ImGui_ImplWGPU_InitInfo ii;
   ii.Device = gpu->device();
   ii.NumFramesInFlight = 3;

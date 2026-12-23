@@ -833,7 +833,7 @@ void DraftUi::submit(bool) {
   auto& s = ses();
   std::string t = typed_;
   if (!s.busy() && suggestAt_ >= 0) {
-    auto k = Commands::instance().complete(t);
+    auto k = Commands::instance().complete(t, 60);
     if (suggestAt_ < int(k.size())) t = k[std::size_t(suggestAt_)]->name;
   }
   typed_.clear();
@@ -915,7 +915,7 @@ void DraftUi::keys() {
     return;
   }
   if (popup) return;
-  auto sug = !ses().busy() && !typed_.empty() ? Commands::instance().complete(typed_) : std::vector<const Command*>{};
+  auto sug = !ses().busy() && !typed_.empty() ? Commands::instance().complete(typed_, 60) : std::vector<const Command*>{};
   if (hit(ImGuiKey_Backspace, true) && !typed_.empty()) {
     while (!typed_.empty() && (typed_.back() & 0xC0) == 0x80) typed_.pop_back();
     if (!typed_.empty()) typed_.pop_back();
@@ -923,6 +923,7 @@ void DraftUi::keys() {
   if (hit(ImGuiKey_Delete) && !ses().busy() && !ses().selection.empty()) run("ERASE");
   if (hit(ImGuiKey_Tab) && !typed_.empty() && ses().busy() && ses().ask() && ses().ask()->base && typed_.find('<') == std::string::npos) typed_ += "<";   // length, then angle
   else if (hit(ImGuiKey_Tab) && !sug.empty()) typed_ = sug[std::size_t(std::max(0, suggestAt_))]->name, suggestAt_ = -1;
+  else if (hit(ImGuiKey_Tab) && typed_.empty()) pressTab();
   const bool up = hit(ImGuiKey_UpArrow, true), down = hit(ImGuiKey_DownArrow, true);
   if ((up || down) && !sug.empty() && historyAt_ < 0) suggestAt_ = std::clamp(suggestAt_ + (down ? 1 : -1), -1, int(sug.size()) - 1);
   else if ((up || down) && !history_.empty()) {
@@ -1034,27 +1035,37 @@ void DraftUi::commandLine(ImVec2 p, ImVec2 size) {
   if (wide > room) dl->PopClipRect();
   if (std::fmod(ImGui::GetTime(), 1.0) < 0.6) dl->AddLine({x + 1, y + 1}, {x + 1, y + lh - 3}, kInk, ui_);
   dl->PopClipRect();
-  // Commands that start with what is typed, in a list above.
-  if (!s.busy() && !typed_.empty() && historyAt_ < 0) {
-    auto k = Commands::instance().complete(typed_);
-    if (!k.empty()) {
-      auto* fg = ImGui::GetForegroundDrawList();
-      float bw = 430 * ui_, bh = float(k.size()) * lh + 8 * ui_;
-      ImVec2 o{p.x + 90 * ui_, p.y + size.y - lh - 10 * ui_ - bh};
-      fg->AddRectFilled(o, {o.x + bw, o.y + bh}, IM_COL32(44, 50, 59, 250), 4 * ui_);
-      fg->AddRect(o, {o.x + bw, o.y + bh}, kLine, 4 * ui_);
-      for (std::size_t i = 0; i < k.size(); ++i) {
-        float ly = o.y + 4 * ui_ + float(i) * lh;
-        ImVec2 m = ImGui::GetMousePos();
-        bool over = m.x > o.x && m.x < o.x + bw && m.y >= ly && m.y < ly + lh;
-        if (int(i) == suggestAt_ || over) fg->AddRectFilled({o.x + 2, ly}, {o.x + bw - 2, ly + lh}, over && int(i) != suggestAt_ ? kHover : kOn, 2 * ui_);
-        std::string n = k[i]->name + (k[i]->aliases.empty() ? "" : "  (" + k[i]->aliases[0] + ")");
-        fg->AddText({o.x + 8 * ui_, ly}, kInk, n.c_str());
-        fg->AddText({o.x + 190 * ui_, ly}, kDim, k[i]->help.c_str());
-        if (over && ImGui::IsMouseClicked(0)) { typed_.clear(); run(k[i]->name); return; }
-      }
+  if (!s.busy() && !typed_.empty() && historyAt_ < 0) suggest({p.x + 90 * ui_, p.y + size.y - lh - 10 * ui_});
+}
+
+// Commands that match what is typed, in a list that ends at `at`. A click runs one.
+void DraftUi::suggest(ImVec2 at) {
+  auto k = Commands::instance().complete(typed_, 60);
+  if (k.empty()) return;
+  const float lh = ImGui::GetTextLineHeight() + 4 * ui_, bw = 470 * ui_;
+  const int shown = std::min(int(k.size()), 12);
+  ImGui::SetNextWindowPos(at, ImGuiCond_Always, {0, 1});
+  ImGui::SetNextWindowSize({bw, float(shown) * lh + 8 * ui_});
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {4 * ui_, 4 * ui_});
+  ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {0, 0});
+  const draft::Command* pick = nullptr;
+  if (ImGui::Begin("##suggest2d", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav)) {
+    ImGui::BringWindowToDisplayFront(ImGui::GetCurrentWindow());
+    auto* dl = ImGui::GetWindowDrawList();
+    for (int i = 0; i < int(k.size()); ++i) {
+      const ImVec2 o = ImGui::GetCursorScreenPos();
+      ImGui::PushID(i);
+      if (ImGui::Selectable("##c", i == suggestAt_, ImGuiSelectableFlags(ImGuiSelectableFlags_SelectOnClick), {0, lh})) pick = k[std::size_t(i)];
+      ImGui::PopID();
+      if (i == suggestAt_ && !ImGui::IsItemVisible()) ImGui::SetScrollHereY();
+      const auto& c = *k[std::size_t(i)];
+      dl->AddText({o.x + 4 * ui_, o.y + 2 * ui_}, kInk, (c.name + (c.aliases.empty() ? "" : "  (" + c.aliases[0] + ")")).c_str());
+      dl->AddText({o.x + 190 * ui_, o.y + 2 * ui_}, kDim, c.help.c_str());
     }
   }
+  ImGui::End();
+  ImGui::PopStyleVar(2);
+  if (pick) typed_.clear(), suggestAt_ = -1, run(pick->name);
 }
 
 // ---- status bar --------------------------------------------------------------------------------------------------

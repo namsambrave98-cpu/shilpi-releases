@@ -326,7 +326,7 @@ class App {
   const std::vector<Shortcut>& shortcuts();
   static const std::vector<AppCommand>& appCommands();
   static const AppCommand* findAppCommand(const std::string& name);
-  static std::vector<std::string> completeCommand(const std::string& typed);
+  std::vector<std::string> completeCommand(const std::string& typed);
   bool windowCommand(const std::string& line, bool ask);
   void answerAsking(const std::string& text);
   void runShortcut(const std::string& command);
@@ -412,6 +412,10 @@ class App {
   bool focusInput_ = true;
   bool scrollLog_ = false;
   std::vector<std::string> suggestions_;
+  int suggestAt_ = -1;                       // the one chosen with the arrow keys
+  std::string suggestFor_;                   // what they were found for
+  ImVec4 suggestBox_{0, 0, 0, 0};            // where the list stood last
+  void suggestList(ImVec2 box, float under);
 
   // drag state
   bool dragging_ = false;
@@ -606,7 +610,8 @@ class App {
   bool walking_ = false;                             // WalkAbout: arrow keys walk
   bool showViewProps_ = false, checkNew_ = false, autoCPlane_ = false, cullPoints_ = false, showPrompt_ = true;
   bool gradient_ = false;                            // GradientView
-  bool smartTrack_ = false, orthoUp_ = false;
+  bool dragSelectedOnly_ = false;            // a drag that starts on something not picked draws a selection box
+  bool smartTrack_ = true, orthoUp_ = false;
   std::vector<Vec3> smart_;                          // points tracked from
   std::optional<Vec3> smartSeen_;
   double smartSince_ = 0;

@@ -333,6 +333,8 @@ void App::armObjectDrag(ViewPanel& v, int index, double mx, double my, std::uint
   if (!hit) return;
   auto o = doc_.get(hit.id);
   if (!o || !selectable(*o)) return;
+  // Alt before the press, or the option in the settings: a drag from something not picked is a selection box.
+  if ((dragSelectedOnly_ || altDown()) && !doc_.selection().count(hit.id)) return;
   objDrag_ = ObjDrag{};
   objDrag_.view = index;
   objDrag_.hit = hit.id;
@@ -381,7 +383,7 @@ void App::finishObjectDrag() {
   ObjDrag d = objDrag_;
   objDrag_ = ObjDrag{};
   if (d.delta.length() < 1e-9) return;
-  moveObjects(d.ids, d.delta, d.copy, true);
+  moveObjects(d.ids, d.delta, d.copy || altDown(), true);
 }
 
 // Move or copy objects by a vector as one undo step, and leave the result selected.
