@@ -5,6 +5,7 @@ add_library(akriti_render
   src/viewport.cpp
   src/material_cache.cpp
   src/material_preview.cpp
+  src/detail.cpp
   src/offscreen.cpp)
 add_library(akriti::render ALIAS akriti_render)
 target_include_directories(akriti_render PUBLIC

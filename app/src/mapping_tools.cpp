@@ -355,6 +355,8 @@ void UvEditor::outline(const std::string& path) const {
 void UvEditor::draw() {
   if (!open_) return;
   const float s = px();
+  // Below the command line and the toolbars.
+  ImGui::SetNextWindowPos({90 * s, 200 * s}, ImGuiCond_FirstUseEver);
   ImGui::SetNextWindowSize({620 * s, 640 * s}, ImGuiCond_FirstUseEver);
   if (front_) ImGui::SetNextWindowFocus(), front_ = false;
   if (!ImGui::Begin("UV editor", &open_, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse)) return ImGui::End();

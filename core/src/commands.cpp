@@ -411,7 +411,11 @@ CommandSession::Status CommandSession::start(const std::string& line) {
   lastPoint_.reset();
   refPoint_.reset();
   status_ = Status::Collecting;
-  if (def->next) refreshStep();
+  if (def->next) {
+    refreshStep();
+    // Options may stand anywhere on the line: read them before an answer can run the command.
+    std::erase_if(args, [&](const std::string& t) { return t.find('=') != std::string::npos && optionToken(t); });
+  }
   const InputSpec* first = currentInput();
   // Objects selected before the command count as the first object input, unless the
   // line itself names objects (scripts: "BooleanDifference #1 enter #2").

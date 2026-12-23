@@ -246,6 +246,7 @@ void registerHistoryCommands(CommandRegistry& reg);    // history.cpp
 void registerNurbsCommands(CommandRegistry& reg);      // nurbs_commands.cpp
 void registerMaterialCommands(CommandRegistry& reg);   // material_commands.cpp
 void registerMappingCommands(CommandRegistry& reg);    // mapping_commands.cpp
+void registerNurbsEditCommands(CommandRegistry& reg);  // nurbs_edit_commands.cpp
 void registerLayerCommands(CommandRegistry& reg);      // layer_commands.cpp
 void registerLayoutCommands(CommandRegistry& reg);     // layout_commands.cpp
 void registerTransformCommands(CommandRegistry& reg);  // transform_commands.cpp

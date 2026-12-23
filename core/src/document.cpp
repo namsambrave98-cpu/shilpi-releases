@@ -534,7 +534,8 @@ void Document::notify() {
 
 std::string Document::summary() const {
   std::map<GeomKind, int> counts;
-  for (auto& [id, o] : state_.objects) counts[o->kind()]++;
+  for (auto& [id, o] : state_.objects)
+    if (!o->detail) counts[o->kind()]++;
   std::ostringstream os;
   bool first = true;
   for (auto& [k, n] : counts) {

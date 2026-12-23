@@ -18,6 +18,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `ArrayPolar` |  | All | Copies rotated around a centre |
 | `AssignMaterialToFaces` |  | All | Give single faces of a part their own material |
 | `AssignTexture` |  | All | Lay a picture (PNG or JPG) on objects at real size, on every side |
+| `BlendSrf` |  | All | Smooth surface joining two surface edges |
 | `BooleanDifference` | Difference, BD, Subtract | Model | Cut solids away from others |
 | `BooleanIntersection` | Intersection, BI | Model | Keep only the shared volume of two solids |
 | `BooleanUnion` | Union, BU | Model | Join solids into one |
@@ -25,17 +26,21 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `Box` | B | Model | Box from two opposite corners, or corner plus height |
 | `Cap` |  | Model | Fill flat openings to make a closed solid |
 | `ChamferEdge` | Chamfer | Model | Bevel every edge of solids |
+| `ChangeDegree` |  | All | Change the degree of curves or surfaces |
 | `ChangeLayer` |  | All | Move objects to a layer |
 | `Circle` | C | All | Circle by centre and radius on the construction plane |
 | `Cone` |  | Model | Cone or truncated cone |
 | `Copy` | Co, CP | All | Copy objects from one point to another |
+| `CrvSeam` |  | All | Move the start of a closed curve (the shape stays) |
 | `Curve` | Crv | All | Control-point NURBS curve |
 | `Cylinder` | Cyl | Model | Cylinder standing on the construction plane |
 | `Delete` | Del, Erase | All | Delete objects |
 | `DeleteMaterial` |  | All | Delete a render material; what used it goes by layer |
 | `Distance` | Dist | All | Distance between two points |
+| `EdgeContinuity` |  | All | Report gap, tangency and curvature along joined edges, or between two picked edges |
 | `EditMapping` |  | All | Change a mapping channel by typing numbers |
 | `Ellipse` | El | All | Ellipse by centre and two radii |
+| `EndBulge` |  | All | Make a curve leave its end faster or slower, keeping its direction and curvature there |
 | `Explode` | X | All | Break polysurfaces into faces and polycurves into segments |
 | `ExportMaterial` |  | All | Save a material with its pictures as a file (.akm) |
 | `ExtractCustomMappingObject` |  | All | Get back the surface kept in a custom mapping |
@@ -45,26 +50,41 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `FilletCrv` | FilletCurve | All | Round every corner of a closed flat curve |
 | `FilletEdge` | Fillet, FE | Model | Round edges of solids (all edges, or named edges) |
 | `FlatProfile` | Flatten, LayFlat | Draft | Copy the largest flat face of each object onto the world XY plane |
+| `GCon` |  | All | Report how two curves meet at their nearest ends: position, tangency, curvature |
 | `GrainDirection` |  | All | Turn the grain of wood and brushed metal on parts |
 | `IfcClass` | BimType | BIM | Give objects an IFC building element class |
 | `ImportMaterial` |  | All | Bring in a material file (.akm) |
+| `InsertControlPoint` |  | All | Add a control point to a curve, or a row of them to a surface, where you pick |
+| `InsertEditPoint` |  | All | Add an edit point to a curve or surface where you pick (the shape stays) |
+| `InsertKink` |  | All | Put a kink-ready point in a curve: a full knot where you pick (the shape stays) |
+| `InsertKnot` |  | All | Add a knot to a curve or surface where you pick (the shape stays) |
 | `InterpCrv` | Interp | All | Smooth curve through points |
 | `Join` | J | All | Join curves or surfaces that touch |
+| `JoinEdge` |  | All | Join surfaces whose edges are further apart than the usual tolerance |
 | `Layer` | La | All | Make a layer current, creating it if needed |
 | `Length` | Len | All | Length of curves or edges |
 | `Level` | Storey | BIM | Put objects on a building level |
 | `Line` | L | All | Straight line between two points |
 | `Loft` |  | Model | Surface through curves in the order picked |
 | `Make2D` | M2D | Draft | Hidden-line 2D drawing of objects, laid on the construction plane |
+| `MakeNonPeriodic` |  | All | Give closed smooth curves and surfaces a fixed start that can be kinked (the shape stays) |
+| `MakePeriodic` |  | All | Make closed curves and surfaces smooth all the way round |
+| `MakeUniform` |  | All | Give curves and surfaces evenly spaced knots, keeping their control points |
 | `MappingWidget` |  | All | Show the handles of the selected objects' texture mapping |
 | `MappingWidgetOff` |  | All | Hide the texture mapping handles |
+| `Match` |  | All | Change the end of a curve so it carries on from another curve or edge |
 | `MatchMapping` |  | All | Give objects the texture mapping of another object |
+| `MatchSrf` |  | All | Change a surface near an untrimmed edge so it meets another surface's edge |
 | `Material` |  | All | Set the material of objects |
 | `MaterialByLayer` |  | All | Objects take the material of their layer |
 | `Materials` |  | All | The document's materials and the built-in ones (opens the panel in the app) |
+| `MergeSrf` |  | All | Make two untrimmed surfaces that share an edge into one surface |
 | `Mirror` | Mi | All | Mirror objects across a line on the construction plane |
 | `Move` | M | All | Move objects from one point to another |
+| `MoveUVN` |  | All | Move a surface's control point along the surface's own directions |
+| `NetworkSrf` |  | All | Surface through a network of curves in two directions |
 | `NewMaterial` |  | All | Make a new render material |
+| `NonmanifoldMerge` |  | All | Join surfaces so that more than two may share an edge |
 | `Offset` | O | All | Offset a flat curve; a negative distance goes the other way |
 | `OffsetSrf` |  | Model | Offset surfaces or solids by a distance |
 | `PackTextures` |  | All | Give every face its own part of the picture |
@@ -78,8 +98,11 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `Rectangle` | Rec, Rect | All | Rectangle by two corners on the construction plane |
 | `Redo` |  | All | Redo the last undone change |
 | `RefreshAllTextures` |  | All | Read the pictures from their files again |
+| `RemoveControlPoint` |  | All | Take out the control point (on a surface the row) nearest a point; the shape changes a little |
 | `RemoveFaceMaterials` |  | All | Take away the materials given to single faces |
+| `RemoveKnot` |  | All | Remove the knot of a curve or surface nearest a point |
 | `RemoveMappingChannel` |  | All | Take a mapping channel off objects (0 = all of them) |
+| `RemoveMultiKnot` |  | All | Bring repeated knots down to one; where they are not a kink the shape stays |
 | `RenderAssignMaterialToLayer` | AssignMaterialToLayer | All | Give a layer a render material: objects by layer show it |
 | `RenderAssignMaterialToLayersOfObjects` |  | All | Give the layers of the picked objects a render material |
 | `RenderAssignMaterialToObjects` | AssignMaterial, RenderMaterial | All | Give objects a render material (see Materials for the list) |
@@ -96,6 +119,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `SelAll` |  | All | Select every visible object |
 | `SelMaterialName` |  | All | Select objects by the name of their render material |
 | `SelNone` |  | All | Clear the selection |
+| `SelNonManifold` |  | All | Select objects with an edge shared by more than two surfaces |
 | `SelRenderColor` |  | All | Select objects whose material has a colour (#rrggbb or r,g,b) |
 | `SetMaterial` |  | All | Change one setting of a material by typing it |
 | `SetMaterialTexture` |  | All | Put a picture or a pattern in one of a material's texture slots |
@@ -104,12 +128,15 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `Shell` |  | Model | Hollow a solid with the given wall thickness; name faces to leave open |
 | `Sphere` | Sph | Model | Sphere by centre and radius |
 | `SplitByPlane` |  | Model | Cut objects into pieces with a vertical plane through a line |
+| `SrfSeam` |  | All | Move the seam of a closed surface (the shape stays) |
 | `Sweep1` |  | Model | Sweep a profile along one rail |
 | `SynchronizeRenderColors` |  | All | Give objects a plain material of the colour they are drawn in |
 | `Torus` |  | Model | Ring torus |
 | `Undo` | U | All | Undo the last change |
+| `UnjoinEdge` |  | All | Let the surfaces on both sides of joined edges go |
 | `UnpackTextures` |  | All | Every face shows the whole picture again |
 | `Unwrap` |  | All | Cut parts along seams and lay their faces flat for a texture |
 | `UVEditor` |  | All | Open the editor for unwrapped textures |
 | `Volume` | Vol | All | Volume of closed solids |
+| `Weight` |  | All | Set the weight of control points: more than 1 pulls the shape closer |
 | `What` | Info | All | Describe objects |

@@ -28,7 +28,13 @@ add_library(akriti_core
   src/visibility_commands.cpp
   src/holes.cpp
   src/hole_commands.cpp
+  src/nurbs_core.cpp
+  src/nurbs_edit.cpp
+  src/nurbs_match.cpp
+  src/nurbs_network.cpp
+  src/nurbs_join.cpp
   src/nurbs_commands.cpp
+  src/nurbs_edit_commands.cpp
   src/xform.cpp
   src/transform_commands.cpp
   src/array_commands.cpp
@@ -50,6 +56,8 @@ add_library(akriti_core
   src/builtin_commands.cpp
   src/io.cpp
   src/io_3dm.cpp
+  src/on_convert_in.cpp
+  src/on_convert_out.cpp
   src/io_3dm_plot.cpp
   src/io_3dm_render.cpp
   src/version.cpp
@@ -117,7 +125,7 @@ set_target_properties(akriti_core PROPERTIES WINDOWS_EXPORT_ALL_SYMBOLS ON)
 # 7.x still needs; Akriti keeps using them so it builds against both.
 if(NOT MSVC)
   target_compile_options(akriti_core PRIVATE -Wno-deprecated-declarations)
-  set_source_files_properties(src/io_3dm.cpp src/io_3dm_plot.cpp src/io_3dm_render.cpp PROPERTIES COMPILE_OPTIONS "-Wno-unknown-pragmas")
+  set_source_files_properties(src/io_3dm.cpp src/io_3dm_plot.cpp src/io_3dm_render.cpp src/on_convert_in.cpp src/on_convert_out.cpp PROPERTIES COMPILE_OPTIONS "-Wno-unknown-pragmas")
 else()
   target_compile_options(akriti_core PRIVATE /wd4996)
 endif()

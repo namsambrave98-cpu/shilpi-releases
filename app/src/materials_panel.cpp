@@ -606,6 +606,8 @@ void MaterialsPanel::editor() {
 
 void MaterialsPanel::library() {
   const float s = px();
+  // Below the command line and the toolbars.
+  ImGui::SetNextWindowPos({90 * s, 200 * s}, ImGuiCond_FirstUseEver);
   ImGui::SetNextWindowSize({640 * s, 480 * s}, ImGuiCond_FirstUseEver);
   if (libraryFront_) ImGui::SetNextWindowFocus(), libraryFront_ = false;
   if (!ImGui::Begin("Material library", &libraryOpen_)) return ImGui::End();
@@ -732,12 +734,12 @@ void MaterialsPanel::mappingSection(ObjectId id) {
   hint("Turns wood grain and brushed metal a quarter round on the selected parts");
   ImGui::SameLine();
   if (ImGui::Button("Along length")) host_.run("GrainDirection Length");
-  ImGui::SetNextItemWidth(70 * px());
+  ImGui::SetNextItemWidth(100 * px());
   if (ImGui::InputInt("Channel", &channel_)) channel_ = std::clamp(channel_, 1, 99999);
   std::string n = std::to_string(channel_);
   const TextureMapping* m = o->mapping->channel(channel_);
-  ImGui::SameLine();
-  if (ImGui::BeginCombo("##type", m ? mappingTypeName(m->type) : "(surface)")) {
+  ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - 70 * px());
+  if (ImGui::BeginCombo("Mapping", m ? mappingTypeName(m->type) : "(surface)")) {
     if (ImGui::Selectable("Planar")) host_.run("ApplyPlanarMapping Object UV " + n);
     if (ImGui::Selectable("Box")) host_.run("ApplyBoxMapping Object Yes " + n);
     if (ImGui::Selectable("Cylindrical")) host_.run("ApplyCylindricalMapping Object Yes " + n);

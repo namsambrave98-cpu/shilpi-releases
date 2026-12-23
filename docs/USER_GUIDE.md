@@ -179,6 +179,15 @@ points, `CPlaneObject` puts it on a flat face or curve, `CPlaneOrigin` and
 plane*) goes back to the view's own plane. Typed coordinates are on the
 active construction plane.
 
+## Editing curves and surfaces as NURBS
+
+Commands here change the control points and knots themselves; trims and holes stay, and nothing is refitted unless the text says so.
+
+- **Points:** `PointsOn` (F10) shows control points, `EditPtOn` shows points on the curve itself. Click to pick, Shift adds, drag or use the gumball. `SelU`, `SelV` and `SelUV` pick whole rows, `NextU` and its relatives step along them. With points picked, `Weight`, `MoveUVN` and Delete work on them; on a surface, whole rows can be deleted.
+- **Structure:** `InsertKnot`, `RemoveKnot`, `ChangeDegree` and `SrfSeam` or `CrvSeam` keep the shape (removing knots may change it a little). `InsertControlPoint` leaves the other points in place, so the shape changes a little. `MakePeriodic` makes closed shapes smooth all the way round.
+- **Meeting smoothly:** `Match` and `GCon` for curves, `MatchSrf`, `BlendSrf` and `EdgeContinuity` for surfaces. The report gives gap, angle and curvature difference; G0 is position, G1 tangency, G2 curvature.
+- **Joining:** `Join` joins edges within twice the tolerance and never moves the surfaces. `JoinEdge` closes wider gaps, `UnjoinEdge` opens a joined edge, `NonmanifoldMerge` lets more than two surfaces share one. `ShowEdges` marks naked edges in magenta and non-manifold ones in orange.
+
 ## Drafting
 
 `Trim` (cutting objects, then click the parts to remove), `Split` and `Extend`
@@ -333,3 +342,22 @@ The *Python* tab runs scripts against the open document as one undo step.
 See `examples/profiles.py` and the functions in `python/src/bindings.cpp`
 (`ak.box`, `ak.cylinder`, `ak.difference`, `ak.fillet`, `ak.flat_profile`,
 `ak.volume`, `ak.run("any command line")` …).
+
+## Layers
+
+`Layer` opens the Layers window (it also sits in the side panel). Click a cell to change it: on, lock, colour, material,
+linetype, print colour, print width, section style. F2 renames, Delete removes, dragging or the arrows re-order, and a
+layer can hold sublayers. With a layout open, more columns set what the layer looks like on that page, or in the detail
+being worked in. `PrintDisplay` shows print colours and widths on screen.
+
+## Layouts and printing
+
+- The tabs under the views are the model and the pages. **+** makes a page; right-click a tab for the rest.
+- A detail is a window on the page that shows the model: `Detail`, then two corners. Double-click it to work inside, and
+  double-click outside it to go back to the page.
+- Select a detail to set its scale, lock, view and display mode in Properties. Turn on **Locked** once the scale is right.
+- `HideInDetail`, `HideLayersInDetail` and the Layers window's detail columns hide things in one detail only.
+- `ChangeSpace` moves objects between the page and the model and keeps them where they appear.
+- Dimensions drawn on a page over a detail read the model's lengths.
+- **Ctrl+P** prints to PDF at true size: a 1000 mm part in a 1:10 detail measures 100 mm on paper, and a 0.5 mm line is 0.5 mm wide.
+  In the PDF viewer, print at "Actual size".

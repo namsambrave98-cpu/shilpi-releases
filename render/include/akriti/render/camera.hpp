@@ -55,7 +55,7 @@ struct Camera {
     double x0 = 0, y0 = 0, x1 = 1, y1 = 1;
   };
   std::optional<Crop> crop;
-  // Pixel (0..w, 0..h, y down) to a ray in model space.
+  // Pixel (0..w, 0..h, y down) to a ray in model space. With a crop, w x h is the part drawn.
   Ray rayAt(double px, double py, double w, double h) const;
   // Model mm per screen pixel at the target, for pick tolerances and snap radii.
   double mmPerPixel(double h) const;
@@ -70,6 +70,7 @@ struct Camera {
   void setView(ViewKind k);
 
  private:
+  void uncrop(double& w, double& h, double& x0, double& y0) const;
   Vec3 plainUp() const;
   Mat4 wholeProjection(double aspect) const;
 };

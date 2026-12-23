@@ -248,6 +248,15 @@ fn dashEntry(k : u32) -> f32 { return obj.dash[k / 4u][k % 4u]; }
   return obj.edgeColor;
 }
 
+// Edges behind faces: always short dashes, about 7 pixels on and 4 off, whatever the linetype.
+@fragment fn fs_wide_hidden(i : WideOut) -> @location(0) vec4<f32> {
+  if (isClipped(i.rel)) { discard; }
+  let step = max(length(vec2<f32>(dpdx(i.along), dpdy(i.along))), 1e-9);   // model mm per pixel
+  let whole = exp2(round(log2(step)));                                      // steady while the view moves
+  if (fract(i.along / (whole * 11.0)) > 0.62) { discard; }
+  return vec4<f32>(obj.edgeColor.rgb, obj.edgeColor.a * 0.75);
+}
+
 @fragment fn fs_mesh_pick(i : MeshOut) -> @location(0) vec2<u32> {
   if (isClipped(i.rel)) { discard; }
   return vec2<u32>(obj.ids.x, i.face);
