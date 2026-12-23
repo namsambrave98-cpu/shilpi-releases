@@ -8,9 +8,12 @@
 - **Tool palette** (left): the persona's commands. Hover for help.
 - **Viewports** (centre): Top, Front, Right and Perspective. Click a view's
   name for its menu (change view, zoom extents, maximise, shaded, x-ray).
-- **Side panel** (right): *Properties* of the selection (name, layer, colour,
-  size, volume, user text, BIM data, face names), *Layers*, *Schedule* (BIM)
-  and *Python*.
+- **Side panels** (right): two, one above the other, with their tabs as icons
+  down the right edge. *Layers*, *Materials*, *Display* and *Views* start in the
+  upper one, *Properties*, *Sheets*, *Python* and *AI* in the lower one. Drag an
+  icon to another place or to the other panel, drag the line between them, and
+  use + for more and the gear to move, close or put them back. The Window menu
+  shows and hides them.
 - **Command line** (bottom): type commands and values here.
 - **Status bar**: cursor coordinates, snap toggles, units, current layer.
   *Osnap* turns every object snap on or off; the single snaps (End, Mid,
@@ -310,7 +313,7 @@ SubD objects are smooth forms shaped by a cage of points, edges and faces, as in
 
 ## Drafting
 
-The **Drafting** toolbar holds these tools; the Dimension menu and the Text, Dimension and Hatch buttons on the left hold the same ones. Every tool previews what it will make at the mouse, and tools with many options show them in a small window as well as at the command line. The same tools work in the model and on layout pages.
+The **Drafting** toolbar holds these tools; the Drafting menu and the Text, Dimension and Hatch buttons on the left hold the same ones. Every tool previews what it will make at the mouse, and tools with many options show them in a small window as well as at the command line. The same tools work in the model and on layout pages.
 
 - **Trimming:** `Trim` (cutting objects, then click the parts to remove), `Split` and `Extend` edit curves.
 - **Dimensions:** `Dim` makes a level or upright dimension depending on where you put the line. `DimAligned`, `DimRotated`, `DimAngle`, `DimRadius`, `DimDiameter`, `DimOrdinate` and `Centermark` do the rest. `Continue` and `Baseline` make a run of dimensions, and `Object` measures a line, an edge or one side of a polyline. `DimArea`, `DimCurveLength`, `DimVolume` and `DimCreaseAngle` write the figure of an object and rewrite it when the object changes.

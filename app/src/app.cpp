@@ -561,6 +561,7 @@ void App::zoomExtentsAll() {
 // ---- frame ------------------------------------------------------------------------------------
 
 void App::frame() {
+  if (themeDue_) changeTheme(*themeDue_), themeDue_.reset();
   fps_ = ImGui::GetIO().Framerate;
   smooth_.picture(ImGui::GetIO().DeltaTime);
   if (persona_ == Persona::Draft) {

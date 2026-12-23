@@ -56,7 +56,11 @@ ImU32 themed(ImGuiCol c) { return ImGui::GetColorU32(c); }
 
 // ---- look ---------------------------------------------------------------------------------------
 
-void App::applyTheme(bool light) {
+// Changed where a picture begins: in the middle of one, colours put aside by the part
+// being drawn would come back over the new ones.
+void App::applyTheme(bool light) { themeDue_ = light; }
+
+void App::changeTheme(bool light) {
   static const ImGuiStyle dark = ImGui::GetStyle();  // as set up at the start
   ImGuiStyle& st = ImGui::GetStyle();
   std::copy(std::begin(dark.Colors), std::end(dark.Colors), std::begin(st.Colors));
@@ -415,9 +419,10 @@ void App::menuBar() {
   const Persona who[3] = {Persona::Draft, Persona::Model, Persona::Bim};
   float w = 0;
   for (auto* l : labels) w += ImGui::CalcTextSize(l).x + 26 * uiPx();
-  const float gear = ImGui::GetFrameHeight();
-  ImGui::SameLine(ImGui::GetWindowWidth() - w - gear - 14 * uiPx());
-  {
+  const float gear = ImGui::GetFrameHeight(), left = ImGui::GetWindowWidth() - w - gear - 14 * uiPx();
+  const bool room = ImGui::GetCursorPosX() < left;                 // a narrow window leaves the gear out
+  ImGui::SameLine(room ? left : left + gear + 6 * uiPx());
+  if (room) {
     const ImVec2 p = ImGui::GetCursorScreenPos();
     if (ImGui::InvisibleButton("##options", {gear, gear})) optionsAt("");
     if (ImGui::IsItemHovered()) ImGui::GetWindowDrawList()->AddRectFilled(p, {p.x + gear, p.y + gear}, themed(ImGuiCol_ButtonHovered), 4 * uiPx()), ImGui::SetTooltip("Options: settings, keys, short names, toolbars");

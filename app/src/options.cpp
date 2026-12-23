@@ -146,6 +146,9 @@ void App::optionsWindow() {
   if (ImGui::Begin("Options", &showOptions_, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoDocking)) {
     const ImVec2 wp = ImGui::GetWindowPos(), ws = ImGui::GetWindowSize();
     optionsBox_ = {wp.x, wp.y, wp.x + ws.x, wp.y + ws.y};
+    if (!takingKey_ && session_.status() != CommandSession::Status::Collecting && !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopup) &&
+        !(ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows) && ImGui::IsAnyItemActive()) && ImGui::IsKeyPressed(ImGuiKey_Escape, false))
+      showOptions_ = false;
     ImGui::BeginChild("pages", {185 * k, 0}, ImGuiChildFlags_Borders);
     ImGui::SetNextItemWidth(-1);
     ImGui::InputTextWithHint("##find", "Find a setting", &optionsFind_);

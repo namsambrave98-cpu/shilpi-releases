@@ -232,6 +232,8 @@ class App {
   void displayPanel();
   void viewsPanel();
   void applyTheme(bool light);
+  void changeTheme(bool light);
+  std::optional<bool> themeDue_;
   bool menuCommand(const char* label, const char* command, bool on = false, bool enabled = true);
   std::string shortcutFor(const std::string& command);
   void sidePanel(const ImVec2& pos, const ImVec2& size);
