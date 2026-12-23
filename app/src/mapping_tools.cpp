@@ -108,15 +108,15 @@ bool MappingHandles::update(const render::Camera& cam, int view, ImVec2 p0, floa
     view_ = view, hover_ = -1;
     const double g = handleSize(cam, c, ph);
     float best = reach;
-    auto near = [&](const Vec3& p, int h, float bonus = 0) {
+    auto offer = [&](const Vec3& p, int h, float bonus = 0) {
       ImVec2 q;
       if (sc.at(p, q))
         if (float d = dist(mouse, q) - bonus; d < best) best = d, hover_ = h;
     };
-    near(c, 12, 2);
+    offer(c, 12, 2);
     const int sides = m->type == MappingType::Planar ? 2 : 3;
     for (int k = 0; k < sides; ++k)
-      for (int e = 0; e < 2; ++e) near(c + axis(*m, k) * (sizeOf(*m, k) / 2 * (e ? 1 : -1)), 6 + k * 2 + e, 1);
+      for (int e = 0; e < 2; ++e) offer(c + axis(*m, k) * (sizeOf(*m, k) / 2 * (e ? 1 : -1)), 6 + k * 2 + e, 1);
     if (hover_ < 0)
       for (int k = 0; k < 3; ++k) {
         ImVec2 a, b;

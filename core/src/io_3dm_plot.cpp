@@ -551,8 +551,10 @@ struct Writer::Impl {
     return o;
   }
 
-  int material(const std::string& name) {
-    if (name.empty()) return -1;
+  int material(const std::string& id) {
+    if (id.empty()) return -1;
+    auto known = documentMaterial(doc, id);   // written already, by io_3dm_render.cpp
+    const std::string name = known ? known->name : id;
     ON_ModelComponentReference have = model.ComponentFromName(ON_ModelComponent::Type::RenderMaterial, ON_nil_uuid, wide(name).Array());
     if (auto* m = ON_Material::Cast(have.ModelComponent())) return m->Index();
     ON_Material m;

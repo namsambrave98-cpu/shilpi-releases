@@ -228,3 +228,80 @@ TEST_CASE("mappings and layouts survive the file") {
   run(e, "Move " + ref(id) + " enter 0,0,0 10,0,0");
   CHECK(same(ch(e, id, 3).frame.origin, x.frame.origin + Vec3{10, 0, 0}));
 }
+
+TEST_CASE("materials and mappings go through .3dm") {
+  if (!io::has3dmSupport()) return;
+  Document d;
+  auto box = run(d, "Box 0,0,0 200,100 50"), cyl = run(d, "Cylinder 500,0,0 50 300"), plank = run(d, "Box 0,300,0 900,400 20"), wall = run(d, "Box 0,600,0 900,700 400");
+  run(d, "AssignMaterial " + ref(box) + " enter Red brick");
+  run(d, "AssignMaterial " + ref(cyl) + " enter White marble");
+  run(d, "Rotate " + ref(plank) + " enter 0,0,0 30");
+  run(d, "RenderAssignMaterialToLayer " + d.layerPath(d.get(plank)->layer) + " Oak wood");
+  run(d, "ApplyBoxMapping " + ref(box) + " enter Object Yes 1");
+  run(d, "EditMapping " + ref(box) + " enter 1 Rotation 0 0 30");
+  run(d, "EditMapping " + ref(box) + " enter 1 Offset 0.25 0.5 0");
+  run(d, "ApplyCylindricalMapping " + ref(cyl) + " enter Object No 2");
+  run(d, "Unwrap " + ref(cyl) + " enter enter AsRigidAsPossible 1");
+  assignMaterial(d, {faceRef(wall, 3)}, ensureMaterial(d, "Brass"));
+  std::string path = std::string(AKRITI_TEST_TMP) + "/looks.3dm";
+  io::export3dm(d, path, {});
+  Document e;
+  io::import3dm(e, path);
+  auto same3 = [&](ObjectId a, ObjectId b) {
+    auto x = materialOf(d, *d.get(a)), y = materialOf(e, *e.get(b));
+    REQUIRE(x);
+    REQUIRE(y);
+    RenderMaterial k = *y;
+    k.id = x->id;
+    CHECK(k == *x);
+  };
+  auto ids = e.objectIds();
+  REQUIRE(ids.size() == 4);
+  // In the order they were written.
+  same3(box, ids[0]), same3(cyl, ids[1]), same3(plank, ids[2]);
+  CHECK(e.get(ids[2])->material.empty());  // still by its layer
+  CHECK(ch(e, ids[1]).type == MappingType::Unwrap);
+  CHECK(*ch(e, ids[1]).layout == *ch(d, cyl).layout);
+  CHECK_FALSE(ch(e, ids[1], 2).capped);
+  CHECK(same(e.get(ids[2])->mapping->frame.xAxis, d.get(plank)->mapping->frame.xAxis, 1e-9));
+  CHECK(materialOfFace(e, *e.get(ids[3]), 3)->name == "Brass");
+  CHECK(materialOfFace(e, *e.get(ids[3]), 1)->name == "Oak wood");
+#ifdef AKRITI_TEST_OPENNURBS
+  // As Rhino would read it, without Akriti's own notes: strip those and look again.
+  ONX_Model m;
+  REQUIRE(m.Read(path.c_str()));
+  int pictures = 0;
+  {
+    ONX_ModelComponentIterator it(m, ON_ModelComponent::Type::EmbeddedFile);
+    for (auto* c = it.FirstComponent(); c; c = it.NextComponent()) ++pictures;
+  }
+  CHECK(pictures >= 4);
+  std::vector<ON_ModelComponent*> parts;
+  for (auto type : {ON_ModelComponent::Type::RenderMaterial, ON_ModelComponent::Type::TextureMapping}) {
+    ONX_ModelComponentIterator it(m, type);
+    for (auto* c = it.FirstComponent(); c; c = it.NextComponent()) {
+      const_cast<ON_ModelComponent*>(c)->SetUserString(L"akriti.material", nullptr);
+      const_cast<ON_ModelComponent*>(c)->SetUserString(L"akriti.mapping", nullptr);
+    }
+  }
+  std::string bare = std::string(AKRITI_TEST_TMP) + "/looks_bare.3dm";
+  REQUIRE(m.Write(bare.c_str(), 0));
+  Document f;
+  io::import3dm(f, bare);
+  ids = f.objectIds();
+  REQUIRE(ids.size() == 4);
+  const auto &a = ch(d, box), &b = ch(f, ids[0]);
+  CHECK(b.type == MappingType::Box);
+  CHECK(same(a.size, b.size));
+  CHECK(same(a.frame.origin, b.frame.origin));
+  for (Vec3 p : {Vec3{20, 30, 50}, Vec3{170, 80, 50}}) CHECK(same(mapping::adjust(a, mapping::evaluate(a, p, {0, 0, 1})), mapping::adjust(b, mapping::evaluate(b, p, {0, 0, 1}))));
+  auto marble = materialOf(f, *f.get(ids[2]));
+  REQUIRE(marble);
+  CHECK(marble->name == "Oak wood");
+  CHECK(marble->slot(TexSlot::Color).pattern == TexturePattern::Image);
+  CHECK(marble->slot(TexSlot::Color).projection == TexProjection::Box);
+  CHECK(marble->slot(TexSlot::Color).width == doctest::Approx(1200));
+  CHECK(pictureBytes(f, marble->slot(TexSlot::Color).image));
+  CHECK(marble->roughness == doctest::Approx(findMaterial("Oak wood")->roughness));
+#endif
+}

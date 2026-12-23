@@ -1,5 +1,6 @@
 // Layers as a tree with everything they carry, linetypes, section styles and layer states,
 // and all of it through .akr and .3dm.
+#include <akriti/materials.hpp>
 #include <akriti/clipping.hpp>
 #include <akriti/commands.hpp>
 #include <akriti/geometry.hpp>
@@ -88,7 +89,8 @@ void checkSame(const Document& a, const Document& b, bool through3dm) {
     CHECK(m.linetype == l.linetype);
     CHECK(m.printColor == l.printColor);
     CHECK(m.printWidth == doctest::Approx(l.printWidth));
-    CHECK(m.material == l.material);
+    auto look = [](const Document& d, const std::string& m) { auto k = documentMaterial(d, m); return k ? k->name : m; };
+    CHECK(look(b, m.material) == look(a, l.material));
     CHECK(m.modelOn == l.modelOn);
     CHECK(m.newDetailOn == l.newDetailOn);
     REQUIRE(bool(m.section) == bool(l.section));
