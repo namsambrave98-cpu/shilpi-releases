@@ -185,6 +185,7 @@ void surfaceCases();
 void curveCases();
 void draftingCases();
 void selectCases();
+void analyzeCases();
 int main(int argc, char** argv) {
   if (argc > 1) gOnly = argv[1];
   transformCases();
@@ -193,6 +194,7 @@ int main(int argc, char** argv) {
   curveCases();
   draftingCases();
   selectCases();
+  analyzeCases();
   printf("%d cases, %d failed\n", gRun, gFail);
   return gFail ? 1 : 0;
 }

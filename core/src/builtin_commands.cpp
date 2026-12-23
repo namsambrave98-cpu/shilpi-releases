@@ -1240,6 +1240,7 @@ void registerBuiltinCommands(CommandRegistry& r) {
           }});
 
   // ---------------------------------------------------------------- analysis
+  // One line per object, and the sum when there are several. `measure` throws where it has no answer.
   auto analysis = [&](const char* name, std::vector<std::string> aliases, const char* help,
                       std::function<std::string(const TopoDS_Shape&)> f) {
     add(r, {name, aliases, help, "Analysis", Persona::All, {objs("Objects to measure")},
@@ -1251,16 +1252,53 @@ void registerBuiltinCommands(CommandRegistry& r) {
             },
             false});
   };
-  analysis("Volume", {"Vol"}, "Volume of closed solids",
-           [](const TopoDS_Shape& s) { return fmt(geom::volume(s)) + " mm³"; });
-  analysis("Area", {}, "Surface area", [](const TopoDS_Shape& s) { return fmt(geom::area(s)) + " mm²"; });
-  analysis("Length", {"Len"}, "Length of curves or edges",
-           [](const TopoDS_Shape& s) { return fmt(geom::length(s)) + " mm"; });
-  analysis("BoundingBox", {"BBox"}, "Size of the box around objects", [](const TopoDS_Shape& s) {
-    auto b = geom::boundingBox(s, true);
-    auto z = b.size();
-    return fmt(z.x) + " × " + fmt(z.y) + " × " + fmt(z.z) + " mm";
+  auto total = [&](const char* name, std::vector<std::string> aliases, const char* help, const char* unit,
+                   std::function<double(const TopoDS_Shape&)> f) {
+    add(r, {name, aliases, help, "Analysis", Persona::All, {objs("Objects to measure")},
+            [f, unit](CommandContext& c) {
+              std::ostringstream os;
+              double sum = 0;
+              const auto ids = c.objects(0);
+              for (auto id : ids) {
+                const double v = f(c.doc().get(id)->shape);
+                sum += v;
+                os << "#" << id << ": " << fmt(v) << " " << unit << "\n";
+              }
+              if (ids.size() > 1) os << "Total " << fmt(sum) << " " << unit << "\n";
+              c.resultMessage = os.str();
+              if (!c.resultMessage.empty()) c.resultMessage.pop_back();
+            },
+            false});
+  };
+  total("Volume", {"Vol"}, "Volume of closed solids", "mm³", [](const TopoDS_Shape& s) { return geom::volume(s); });
+  // A closed flat curve has the area it goes round.
+  total("Area", {}, "Area of surfaces, solids and closed flat curves", "mm²", [](const TopoDS_Shape& s) {
+    if (TopExp_Explorer(s, TopAbs_FACE).More() || mesh::of(s)) return geom::area(s);
+    try {
+      return geom::area(geom::planarSurface({s}).shape);
+    } catch (const std::exception&) {
+      throw GeometryError("Area needs surfaces, solids or closed flat curves");
+    }
   });
+  total("Length", {"Len"}, "Length of curves or edges", "mm", [](const TopoDS_Shape& s) { return geom::length(s); });
+  add(r, {"BoundingBox", {"BBox"}, "Make the box around objects and give its size", "Analysis", Persona::All, {objs("Objects to measure")},
+          [](CommandContext& c) {
+            BBox all;
+            for (auto id : c.objects(0)) all.add(geom::boundingBox(c.doc().get(id)->shape, true));
+            if (!all.valid()) throw GeometryError("there is nothing to measure");
+            const Plane& cp = Plane::worldXY();
+            const Vec3 z = all.size();
+            auto flat = [](double v) { return v < 1e-6; };
+            const int thin = int(flat(z.x)) + int(flat(z.y)) + int(flat(z.z));
+            if (thin == 0) c.addResult(geom::boxOnPlane(cp, all.min, z.x, z.y, z.z));
+            else if (thin == 1) {
+              const Vec3 a = all.min, b = all.max;
+              const Vec3 u = flat(z.x) ? Vec3{a.x, b.y, a.z} : Vec3{b.x, a.y, a.z};
+              const Vec3 v = flat(z.z) ? Vec3{a.x, b.y, a.z} : Vec3{a.x, a.y, b.z};
+              c.addResult({geom::joinCurves({geom::line(a, u).shape, geom::line(u, b).shape, geom::line(b, v).shape, geom::line(v, a).shape}, 1e-6).shape, {}});
+            }
+            c.resultMessage = "Box " + fmt(z.x) + " × " + fmt(z.y) + " × " + fmt(z.z) + " mm";
+          }});
   analysis("What", {"Info"}, "Describe objects", [](const TopoDS_Shape& s) { return geom::describe(s); });
   add(r, {"Distance", {"Dist"}, "Distance between two points", "Analysis", Persona::All,
           {pt("First point"), pt("Second point")},
