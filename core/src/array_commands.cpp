@@ -9,6 +9,7 @@
 #include <BRepAdaptor_CompCurve.hxx>
 #include <BRepBuilderAPI_MakeWire.hxx>
 #include <GCPnts_AbscissaPoint.hxx>
+#include <TopTools_ListOfShape.hxx>
 #include <TopoDS_Wire.hxx>
 
 #include <algorithm>
