@@ -455,3 +455,24 @@ TEST_CASE("Faces and edges of SubD objects are changed by command") {
   b.run("SubDivide " + id(m) + " enter");
   CHECK(mesh::volume(*mesh::of(b.doc.get(m)->shape)) == doctest::Approx(1e6));
 }
+
+TEST_CASE("SubD objects go through a Rhino file with their cages") {
+  if (!io::has3dmSupport()) return;
+  Checked b;
+  const auto x = b.make("SubDBox 0,0,0 100,100,0 100 Crease=Yes XFaces=2 YFaces=2 ZFaces=2", true, 1e6, 1e-5);
+  const auto y = b.make("SubDPlane 0,0,0 100,50,0 XFaces=3 YFaces=2", false);
+  const std::string f = tempFile("subd.3dm");
+  io::export3dm(b.doc, f, {});
+  Document d;
+  io::import3dm(d, f);
+  REQUIRE(d.objectCount() == 2);
+  for (auto id : d.objectIds()) {
+    const auto o = d.get(id);
+    REQUIRE(o->subd);
+    const auto& w = b.cage(o->subd->cage.f.size() == 6 ? y : x);
+    CHECK(o->subd->cage.f.size() == w.f.size());
+    CHECK(o->subd->cage.crease.size() == w.crease.size());
+    CHECK(o->subd->cage.corner.size() == (o->subd->cage.f.size() == 6 ? 4 : 8));
+  }
+  CHECK(geom::volume(d.get(d.objectIds()[0])->shape) + geom::volume(d.get(d.objectIds()[1])->shape) == doctest::Approx(1e6).epsilon(1e-5));
+}

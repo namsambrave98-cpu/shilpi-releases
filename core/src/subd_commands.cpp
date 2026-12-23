@@ -935,6 +935,7 @@ void registerSubDCommands(CommandRegistry& r) {
                      for (int i = 0; i <= m; ++i) kn.SetValue(i + 1, i), mu.SetValue(i + 1, 1);
                      q = new Geom_BSplineCurve(poles, kn, mu, 3, true);
                      q->SetNotPeriodic();
+                     q->Segment(0, m);          // clamped at its ends, as others expect
                    } else {
                      // Even knots with the ends drawn in: an open uniform spline, clamped by knot insertion.
                      std::vector<Vec3> cp{s.v[0] * 2 - s.v[1]};

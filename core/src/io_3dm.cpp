@@ -16,6 +16,7 @@
 #include "io_3dm_plot.hpp"
 #include "io_3dm_light.hpp"
 #include "io_3dm_render.hpp"
+#include "io_3dm_subd.hpp"
 #include "opennurbs_public.h"
 
 #include "on_convert.hpp"
@@ -161,12 +162,18 @@ static ImportReport importModel(Document& doc, const ONX_Model& model) {
     const TopoDS_Shape& shape = note ? o.shape : cv.shape;
     const int problems = note ? 0 : cv.notes;
     if (!note && !ref && !cv.error.empty()) rep.warnings.push_back("object skipped: " + cv.error);
-    if (shape.IsNull() && !note && !ref) {
+    bool soft = false;
+    if (const auto* sd = !ref && !note ? ON_SubD::Cast(g) : nullptr) try {
+        if (auto s = subd3dm::read(*sd, plot.scaleOf(a))) o = subd::object(std::move(*s), "3dm"), soft = true;
+      } catch (const std::exception& e) {
+        rep.warnings.push_back(std::string("a SubD was skipped: ") + e.what());
+      }
+    if (shape.IsNull() && !note && !ref && !soft) {
       rep.skipped++;
       continue;
     }
     if (problems && !ref) rep.warnings.push_back(std::to_string(problems) + " damaged part(s) in one object as saved in the file; Check shows it");
-    if (!note && !ref) {
+    if (!note && !ref && !soft) {
       o.shape = shape;
       o.names = nameFresh(shape, nextTag("3dm"));
     }
@@ -265,7 +272,7 @@ static ImportReport importModel(Document& doc, const ONX_Model& model) {
   }
   plot.finish();
   notes.finish();
-  if (rep.skipped) rep.warnings.push_back(std::to_string(rep.skipped) + " object(s) of types Akriti does not read yet (SubD, point clouds) were skipped");
+  if (rep.skipped) rep.warnings.push_back(std::to_string(rep.skipped) + " object(s) of types Akriti does not read yet (point clouds and the like) were skipped");
   looks.rest();
   return rep;
 }
@@ -336,6 +343,7 @@ static void fillModel(ONX_Model& model, const Document& doc, const ExportOptions
         geom = ref;
       }
     }
+    if (!geom && o->subd) geom = subd3dm::write(o->subd->cage);
     if (!geom && o->light) geom = light3dm::write(*o, *attr);
     if (!geom) geom = notes.geometry(*o, *attr, more);
     if (!geom) switch (o->kind()) {
