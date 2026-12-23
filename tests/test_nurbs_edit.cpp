@@ -1014,3 +1014,45 @@ TEST_CASE("MatchSrf: isocurve direction and closest points") {
   smoothJoint(c);
   CHECK(geom::length(mine.e) < 45);
 }
+
+TEST_CASE("Sweep2 keeps to rails and sections with few control points") {
+  struct Case {
+    std::string what;
+    std::vector<std::string> rails, sections;
+    int most;     // control points allowed
+    int faces;
+    double off;   // how far curves may be from the surface
+    const char* height;
+  };
+  const std::vector<Case> cases{
+      {"straight rails, an arc", {"Line 0,0 0,200", "Line 100,0 100,200"}, {"Arc 0,0 50,0,30 100,0"}, 12, 1, 1e-9, "No"},
+      {"curved rails, one section", {kA, kB}, {"Curve 0,0,0 -5,20,30 5,40,25 0,60,10 enter"}, 130, 1, 1e-3, "No"},
+      {"curved rails, the same height", {kA, kB}, {"Curve 0,0,0 -5,20,30 5,40,25 0,60,10 enter"}, 130, 1, 1e-3, "Yes"},
+      {"three sections of different build", {"Curve 0,0,0 50,10,0 100,0,0 enter", "Curve 0,60,0 50,40,0 100,60,0 enter"},
+       {"Line 0,0,0 0,60,0", "Arc 100,0,0 100,30,20 100,60,0", "Curve 50,5,0 50,15,20 50,35,25 50,50,0 enter"}, 400, 1, 1e-3, "No"},
+      {"rails that touch at the end", {"Curve 0,0,0 50,-20,0 100,30,0 enter", "Curve 0,60,0 50,70,0 100,30,0 enter"}, {"Arc 0,0,0 0,30,25 0,60,0"}, 200, 1, 1e-3, "No"},
+      {"a section with corners", {"Line 0,0,0 100,0,0", "Line 0,60,0 100,60,0"}, {"Polyline 0,0,0 0,10,20 0,50,20 0,60,0 enter"}, 60, 3, 1e-9, "No"},
+      {"round rails", {"Circle 0,0,0 50", "Circle 0,0,40 30"}, {"Curve 50,0,0 60,0,20 30,0,40 enter"}, 200, 1, 1e-3, "No"},
+      {"rails of different pace", {"Curve 0,0,0 10,5,0 20,5,0 100,0,0 enter", "Curve 0,60,0 80,60,10 95,60,10 100,60,0 enter"}, {"Line 0,0,0 0,60,0"}, 90, 1, 1e-3, "No"},
+  };
+  for (auto& c : cases) {
+    CAPTURE(c.what);
+    Document d;
+    std::vector<ObjectId> r, s;
+    for (auto& l : c.rails) r.push_back(one(d, l));
+    std::string line = "Sweep2 " + ref(r[0]) + " " + ref(r[1]);
+    for (auto& l : c.sections) s.push_back(one(d, l)), line += " " + ref(s.back());
+    const auto made = one(d, line + " enter " + c.height);
+    const TopoDS_Shape x = shape(d, made);
+    CHECK(valid(x));
+    CHECK(count(x, TopAbs_FACE) == c.faces);
+    int n = 0;
+    for (TopExp_Explorer f(x, TopAbs_FACE); f.More(); f.Next()) n += int(nurbs::controlPoints(f.Current()).at.size());
+    CHECK(n <= c.most);
+    for (auto& all : {r, s})
+      for (auto id : all) {
+        const TopoDS_Shape k = shape(d, id);
+        for (TopExp_Explorer e(k, TopAbs_EDGE); e.More(); e.Next()) CHECK(offCurve(e.Current(), x) < c.off);
+      }
+  }
+}

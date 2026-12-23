@@ -167,6 +167,11 @@ TopoDS_Shape mergeSurfaces(const TopoDS_Shape& a, const TopoDS_Shape& b, bool sm
 // must cross every curve of the other. The outermost curves are its sides.
 TopoDS_Shape networkSurface(const std::vector<TopoDS_Shape>& first, const std::vector<TopoDS_Shape>& second, double tol);
 
+// Sweep2: sections carried along two rails. The rails are the edges of the result and the sections
+// lie on it. The height follows the distance between the rails unless `maintainHeight` is set.
+TopoDS_Shape sweepTwoRails(const TopoDS_Shape& rail1, const TopoDS_Shape& rail2, const std::vector<TopoDS_Shape>& sections,
+                           bool maintainHeight, double tol);
+
 // ---- edges of joined surfaces
 struct EdgeCounts {
   int naked = 0, joined = 0, nonManifold = 0, seams = 0;

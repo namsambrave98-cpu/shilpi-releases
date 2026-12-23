@@ -281,69 +281,8 @@ double distTo(const TopoDS_Shape& s, const Vec3& p) {
 }  // namespace
 
 // ---------------------------------------------------------------- sweeps and fills
-TopoDS_Shape sweep2(const TopoDS_Shape& rail1, const TopoDS_Shape& rail2, const std::vector<TopoDS_Shape>& sectionsIn,
-                    bool maintainHeight) {
-  require(!sectionsIn.empty(), "pick at least one cross-section curve");
-  const int N = 40, M = 48;
-  struct Sec {
-    double t;                    // where it sits along the rails (0..1)
-    std::vector<Vec3> local;     // points in the section's own frame, x scaled to unit width
-    double width;
-  };
-  std::vector<Sec> secs;
-  for (const auto& s : sectionsIn) {
-    auto pts = sample(s, M);
-    double tA = fractionAt(rail1, pts.front()), tB = fractionAt(rail1, pts.back());
-    double dA = (sample(rail1, 201)[std::size_t(tA * 200)] - pts.front()).length();
-    double dB = (sample(rail1, 201)[std::size_t(tB * 200)] - pts.back()).length();
-    if (dB < dA) std::reverse(pts.begin(), pts.end());  // start of the section on rail 1
-    Vec3 A = pts.front(), B = pts.back();
-    double w = (B - A).length();
-    require(w > 1e-9, "a cross-section's ends must touch the two rails");
-    double t = fractionAt(rail1, A);
-    Vec3 x = (B - A) / w;
-    Vec3 z = tangentAt(rail1, t);
-    z = (z - x * z.dot(x)).normalized();
-    if (z.length() < 0.5) z = x.cross(Vec3{0, 0, 1}).normalized();
-    Vec3 y = z.cross(x);
-    Sec sc{t, {}, w};
-    for (auto& p : pts) sc.local.push_back({(p - A).dot(x) / w, (p - A).dot(y) / w, (p - A).dot(z) / w});
-    secs.push_back(sc);
-  }
-  std::sort(secs.begin(), secs.end(), [](const Sec& a, const Sec& b) { return a.t < b.t; });
-  auto r1 = sample(rail1, N), r2 = sample(rail2, N);
-  // Rails running opposite ways: follow rail 1's direction.
-  if ((r1.front() - r2.front()).length() + (r1.back() - r2.back()).length() >
-      (r1.front() - r2.back()).length() + (r1.back() - r2.front()).length())
-    std::reverse(r2.begin(), r2.end());
-  std::vector<TopoDS_Wire> wires;
-  for (int i = 0; i < N; ++i) {
-    double t = double(i) / (N - 1);
-    // Blend between the sections either side of t.
-    std::size_t k = 0;
-    while (k + 1 < secs.size() && secs[k + 1].t <= t) ++k;
-    const Sec& a = secs[k];
-    const Sec& b = secs[std::min(k + 1, secs.size() - 1)];
-    double f = (b.t > a.t) ? std::clamp((t - a.t) / (b.t - a.t), 0.0, 1.0) : 0.0;
-    Vec3 P1 = r1[i], P2 = r2[i];
-    double W = (P2 - P1).length();
-    require(W > 1e-9, "the rails touch; Sweep2 needs them apart");
-    Vec3 x = (P2 - P1) / W;
-    Vec3 z = tangentAt(rail1, t);
-    z = (z - x * z.dot(x)).normalized();
-    if (z.length() < 0.5) z = x.cross(Vec3{0, 0, 1}).normalized();
-    Vec3 y = z.cross(x);
-    double h = maintainHeight ? a.width * (1 - f) + b.width * f : W;
-    std::vector<Vec3> pts;
-    for (int j = 0; j < M; ++j) {
-      Vec3 q = a.local[j] * (1 - f) + b.local[j] * f;
-      pts.push_back(P1 + x * (q.x * W) + y * (q.y * h) + z * (q.z * h));
-    }
-    pts.front() = P1;
-    pts.back() = P2;
-    wires.push_back(wireOf(throughPoints(pts)));
-  }
-  return loftWires(wires);
+TopoDS_Shape sweep2(const TopoDS_Shape& rail1, const TopoDS_Shape& rail2, const std::vector<TopoDS_Shape>& sections, bool maintainHeight) {
+  return nurbs::sweepTwoRails(rail1, rail2, sections, maintainHeight, 1e-3);
 }
 
 TopoDS_Shape edgeSrf(const std::vector<TopoDS_Shape>& curves) {
