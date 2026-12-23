@@ -907,8 +907,8 @@ void MaterialsPanel::mappingPage(const std::vector<ObjectId>& picked) {
     ImGui::EndDisabled();
     ImGui::SameLine();
     int next = *numbers.rbegin() + 1;
-    const bool more = ImGui::Button("+ Channel");
-    hint("Another mapping beside these, for a texture that asks for it");
+    const bool more = ImGui::Button(" + ");
+    hint("A new channel: another mapping beside these, for a texture that asks for it");
     if (more) channel_ = std::min(next, 99999), ImGui::OpenPopup("mapping kinds");
     if (ImGui::BeginPopup("mapping kinds")) {
       auto run = [&](const std::string& c) { host_.run(c); };
