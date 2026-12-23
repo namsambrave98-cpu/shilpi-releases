@@ -113,7 +113,7 @@ class LayoutsUi {
   int which_ = 0;                                   // 0 the open page, 1 all, 2 chosen, 3 a model view
   layouts::ViewPrint sheet_;                        // for a model view: paper, margins, area, place
   int pane_ = 3, displayAs_ = 0;                    // which view; 0 = drawn as on screen, else kModes
-  bool fit_ = true;
+  bool fit_ = true, toPrinter_ = false;
   double onPaper_ = 1, inModel_ = 10;               // the scale, in the units below
   int paperUnit_ = 0, modelUnit_ = 0;
   bool picking_ = false, pickDown_ = false;         // drawing the window to print in the view

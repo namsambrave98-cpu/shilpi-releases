@@ -3,6 +3,7 @@
 
 #include "app.hpp"
 #include "file_dialog.hpp"
+#include "printer.hpp"
 
 #include <akriti/draft/text.hpp>
 #include <akriti/geometry.hpp>
@@ -285,6 +286,23 @@ void LayoutsUi::doPrint() {
   Document& doc = a_.doc_;
   std::string base = a_.currentPath_.empty() ? (which_ == 3 ? "Model" : "Layouts") : fileName(a_.currentPath_);
   base = base.substr(0, base.rfind('.'));
+  auto drawn = [&] {
+    const auto o = printOptions();
+    std::vector<layouts::Page> pages;
+    if (which_ == 3) pages.push_back(layouts::drawView(doc, viewToPrint(), o));
+    else
+      for (auto id : pagesToPrint()) pages.push_back(layouts::draw(doc, id, o));
+    return pages;
+  };
+  if (toPrinter_) {
+    run([&] {
+      const std::string said = printer::print(drawn(), base);
+      if (said.empty()) return;
+      a_.print(said);
+      print_ = false;
+    });
+    return;
+  }
   std::string path = saveFileDialog("Print to PDF", {{"PDF", {"pdf"}}}, base + ".pdf");
   if (path.empty()) {
     if (!nativeDialogsAvailable()) a_.print("No file window on this system; type -Print <file.pdf> instead");
@@ -292,12 +310,8 @@ void LayoutsUi::doPrint() {
   }
   if (path.size() < 4 || lower(path.substr(path.size() - 4)) != ".pdf") path += ".pdf";
   run([&] {
-    const auto o = printOptions();
-    std::vector<layouts::Page> pages;
-    if (which_ == 3) pages.push_back(layouts::drawView(doc, viewToPrint(), o));
-    else
-      for (auto id : pagesToPrint()) pages.push_back(layouts::draw(doc, id, o));
-    layouts::savePdf(doc, pages, path, o);
+    const auto pages = drawn();
+    layouts::savePdf(doc, pages, path, printOptions());
     a_.print("Printed " + std::to_string(pages.size()) + (pages.size() == 1 ? " page to " : " pages to ") + path);
     print_ = false;
   });
@@ -331,7 +345,15 @@ void LayoutsUi::printWindow() {
   previewAt_ = std::clamp(previewAt_, 0, std::max(0, int(pages.size()) - 1));
 
   ImGui::SeparatorText("Destination");
-  ImGui::TextUnformatted("PDF, at true size (1:1)");
+  if (printer::available()) {
+    int to = toPrinter_ ? 1 : 0;
+    if (ImGui::RadioButton("PDF", &to, 0)) toPrinter_ = false;
+    ImGui::SameLine();
+    if (ImGui::RadioButton("Printer", &to, 1)) toPrinter_ = true;
+    ImGui::TextDisabled("Always at true size (1:1)");
+  } else {
+    ImGui::TextUnformatted("PDF, at true size (1:1)");
+  }
   int vector = opt_.vector ? 0 : 1;
   if (ImGui::RadioButton("Vector", &vector, 0)) opt_.vector = true;
   ImGui::SameLine();
@@ -411,7 +433,7 @@ void LayoutsUi::printWindow() {
   ImGui::EndChild();
   if (!printNote_.empty()) ImGui::TextWrapped("%s", printNote_.c_str());
   ImGui::BeginDisabled(!preview_);
-  const bool go = ImGui::Button("Print", {110 * uiPx(), 0});
+  const bool go = ImGui::Button(toPrinter_ ? "Print..." : "Print", {110 * uiPx(), 0});
   ImGui::EndDisabled();
   ImGui::SameLine();
   if (ImGui::Button("Close", {110 * uiPx(), 0})) print_ = false;

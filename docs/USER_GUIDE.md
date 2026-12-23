@@ -320,5 +320,15 @@ being worked in. `PrintDisplay` shows print colours and widths on screen.
 - `HideInDetail`, `HideLayersInDetail` and the Layers window's detail columns hide things in one detail only.
 - `ChangeSpace` moves objects between the page and the model and keeps them where they appear.
 - Dimensions drawn on a page over a detail read the model's lengths.
-- **Ctrl+P** prints to PDF at true size: a 1000 mm part in a 1:10 detail measures 100 mm on paper, and a 0.5 mm line is 0.5 mm wide.
+- **Ctrl+P** prints layouts, or a model view: choose the paper, what prints (the view, its extents or a window you drag), the scale and
+  the place on the paper. On Windows it goes to a PDF or a printer. Everything prints at true size: a 1000 mm part in a 1:10 detail measures 100 mm on paper, and a 0.5 mm line is 0.5 mm wide.
   In the PDF viewer, print at "Actual size".
+
+## Clipping planes
+
+- `ClippingPlane` cuts the view it is drawn in, as in Rhino. Its options make it upright (`Shape=Vertical`: two ends and a height),
+  from its middle or by three points, give it a depth, or make it cut every view.
+- Select one and look in Properties: **Custom depth** leaves only a slice behind the plane (0 shows the cut alone), **Objects clipped**
+  limits it to chosen objects and layers or leaves them whole, and **Views clipped** has every view and every detail.
+- `EnableClippingPlane` and `DisableClippingPlane` work on the view being worked in; `AllViews=Yes` does them all.
+  `SelClippingPlaneInViewport` selects the planes that cut a view, and `ClearClippingSections` takes them off it.
