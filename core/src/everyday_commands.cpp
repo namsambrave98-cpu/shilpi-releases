@@ -482,30 +482,6 @@ void registerEverydayCommands(CommandRegistry& r) {
           }});
 
   // ---------------------------------------------------------------- transforms
-  add(r, {"Shear", {}, "Slant objects: points move along a direction in proportion to their distance from a line",
-          "Transform", Persona::All,
-          {objs("Objects to shear"), pt("Origin point"), pt("Reference point (direction that slides)"),
-           num("Shear angle in degrees", "15")},
-          [](CommandContext& c) {
-            Vec3 o = c.point(1);
-            Vec3 dirv = c.point(2) - o;
-            if (dirv.length() < 1e-12) throw GeometryError("the reference point must be away from the origin");
-            Vec3 u = dirv.normalized();
-            Vec3 n = c.cplane().normal();
-            Vec3 w = n.cross(u).normalized();  // distance is measured along w, in the construction plane
-            double k = std::tan(c.number(3) * kPi / 180.0);
-            // p' = p + u * k * ((p - o) . w)
-            double m[3][3];
-            double uu[3] = {u.x, u.y, u.z}, ww[3] = {w.x, w.y, w.z};
-            for (int i = 0; i < 3; ++i)
-              for (int j = 0; j < 3; ++j) m[i][j] = (i == j ? 1.0 : 0.0) + k * uu[i] * ww[j];
-            for (auto id : c.objects(0)) {
-              NamedShape ns = named(c.doc(), id);
-              NamedShape res{mdl::affine(ns.shape, o, m), ns.names};
-              drafting::PointMap map = [o, u, w, k](const Vec3& p) { return p + u * (k * (p - o).dot(w)); };
-              c.created.push_back(applyTransform(c, id, res, map));
-            }
-          }});
 }
 
 }  // namespace ak

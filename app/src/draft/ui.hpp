@@ -87,11 +87,13 @@ class DraftUi {
   struct Host {
     std::function<void()> toModel;           // switch to the 3D persona
     std::function<void()> toBim;
-    std::function<void()> quit;
+    std::function<void()> quit;              // asked to close Akriti: the 3D side is asked first, then askClose()
+    std::function<void()> leave;             // every drawing has been saved or let go
     std::function<void(const std::string&)> openOther;     // not a drawing: hand it to the 3D side
   };
   DraftUi(render::Gpu& gpu, Host host);
   ~DraftUi();
+  void askClose();  // ask about each unsaved drawing, then leave
 
   void frame();
   bool open(const std::string& path);        // DWG, DXF or AKD
@@ -324,6 +326,7 @@ class DraftUi {
   bool clean_ = false;
   int closing_ = -1;
   bool quitting_ = false;
+  std::vector<std::pair<std::size_t, std::uint64_t>> letGo_;  // drawings answered "Don't save" while quitting, for Cancel
   int ribbonTab_ = 0;
   std::string editText_;
   bool editing_ = false;

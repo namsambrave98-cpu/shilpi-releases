@@ -184,6 +184,13 @@ void App::loadPrefs() {
   b("snap.cen", snaps_.center);
   b("snap.near", snaps_.near);
   b("snap.point", snaps_.point);
+  b("snap.int", snaps_.intersection);
+  b("snap.perp", snaps_.perpendicular);
+  b("snap.tan", snaps_.tangent);
+  b("snap.quad", snaps_.quadrant);
+  b("snap.knot", snaps_.knot);
+  b("snap.vertex", snaps_.vertex);
+  b("snap.project", snaps_.project);
   b("snap.grid", snaps_.grid);
   b("snap.ortho", snaps_.ortho);
   b("snap.planar", snaps_.planar);
@@ -210,6 +217,9 @@ void App::loadPrefs() {
   b("filter.edges", selFilter_.edges);
   b("filter.faces", selFilter_.faces);
   b("gumball.on", gumballOn_);
+  b("view.printdisplay", printDisplay_);
+  b("view.linetypes", linetypeDisplay_);
+  if (auto it = s.find("view.printthickness"); it != s.end() && std::atof(it->second.c_str()) > 0) printThickness_ = float(std::atof(it->second.c_str()));
   if (auto it = s.find("gumball.align"); it != s.end())
     gumballAlign_ = it->second == "World" ? GumballAlign::World : GumballAlign::CPlane;
 }
@@ -223,6 +233,13 @@ void App::savePrefs() const {
   b("snap.cen", snaps_.center);
   b("snap.near", snaps_.near);
   b("snap.point", snaps_.point);
+  b("snap.int", snaps_.intersection);
+  b("snap.perp", snaps_.perpendicular);
+  b("snap.tan", snaps_.tangent);
+  b("snap.quad", snaps_.quadrant);
+  b("snap.knot", snaps_.knot);
+  b("snap.vertex", snaps_.vertex);
+  b("snap.project", snaps_.project);
   b("snap.grid", snaps_.grid);
   b("snap.ortho", snaps_.ortho);
   b("snap.planar", snaps_.planar);
@@ -249,6 +266,9 @@ void App::savePrefs() const {
   b("filter.edges", selFilter_.edges);
   b("filter.faces", selFilter_.faces);
   b("gumball.on", gumballOn_);
+  b("view.printdisplay", printDisplay_);
+  b("view.linetypes", linetypeDisplay_);
+  s["view.printthickness"] = std::to_string(printThickness_);
   s["gumball.align"] = gumballAlign_ == GumballAlign::World ? "World" : "CPlane";
   saveModelSettings(s);
 }

@@ -90,6 +90,7 @@ Vec3 centroid(const TopoDS_Shape& s);
 // kernel's quick version samples each surface at a fixed set of points and can be far off on spline surfaces.
 GProp_GProps massProperties(const TopoDS_Shape& s, bool volume);
 double distance(const TopoDS_Shape& a, const TopoDS_Shape& b);
+Vec3 closestPoint(const TopoDS_Shape& s, const Vec3& p);  // the point of a curve or surface nearest p
 bool isValid(const TopoDS_Shape& s);
 std::string describe(const TopoDS_Shape& s);  // "closed solid, 6 faces, 12 edges"
 

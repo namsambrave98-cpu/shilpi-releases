@@ -904,10 +904,11 @@ TopoDS_Shape surfaceToShape(const ON_Surface& s, double scale, double tol, int& 
   return brepToShape(*b, scale, tol, notes);
 }
 
-std::vector<Converted> convertAll(const std::vector<const ON_Geometry*>& objects, double scale, double tol) {
+std::vector<Converted> convertAll(const std::vector<Source>& objects, double tol) {
   std::vector<Converted> out(objects.size());
   OSD_Parallel::For(0, int(objects.size()), [&](int i) {
-    const ON_Geometry* g = objects[std::size_t(i)];
+    const ON_Geometry* g = objects[std::size_t(i)].geometry;
+    const double scale = objects[std::size_t(i)].scale;
     Converted& r = out[std::size_t(i)];
     try {
       if (auto* p = ON_Point::Cast(g)) r.shape = BRepBuilderAPI_MakeVertex(pnt(p->point, scale)).Vertex();

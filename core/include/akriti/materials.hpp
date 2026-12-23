@@ -36,6 +36,8 @@ const RenderMaterial* findMaterial(const std::string& name);
 inline const char* kMaterialKey = "akriti.render.material";
 // The material an object renders with: its own, else its BIM material if the library knows it, else none.
 const RenderMaterial* materialOf(const Object& o);
+// The same, then its layer's material.
+const RenderMaterial* materialOf(const Document& doc, const Object& o);
 
 // An image texture laid on an object from three sides (no UVs needed), as Rhino's box mapping does.
 // Stored in user text as "size|path"; size is the width of one repeat of the image in mm.

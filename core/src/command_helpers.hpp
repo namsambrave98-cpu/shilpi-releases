@@ -66,12 +66,6 @@ inline InputSpec choice(const std::string& prompt, std::vector<std::string> c, c
   s.defaultValue = def;
   return s;
 }
-// Settings beside the prompts, as Rhino's command-line options; see InputSpec::option.
-inline InputSpec option(const std::string& name, std::vector<std::string> c, const std::string& def) {
-  InputSpec s = choice(name, std::move(c), def);
-  s.option = true;
-  return s;
-}
 inline InputSpec text(const std::string& prompt, const std::string& def = "") {
   InputSpec s;
   s.kind = InputKind::Text;

@@ -83,6 +83,11 @@ static void writeMap() {
 
 bool DraftUi::resting() const { return !book_ && ImGui::GetTime() - active_ > 1.5; }
 std::string DraftUi::title() const { return d().name + (d().dirty() ? " *" : "") + " - Akriti"; }
+void DraftUi::askClose() {
+  letGo_.clear();
+  if (dirty()) quitting_ = true;
+  else host_.leave();
+}
 bool DraftUi::dirty() const { for (auto& k : docs_) if (k->dirty()) return true; return false; }
 
 void DraftUi::newDrawing() {
@@ -246,7 +251,7 @@ void DraftUi::request(const UiRequest& r) {
   }
   else if (w == "undo") doUndo(false);
   else if (w == "redo") doUndo(true);
-  else if (w == "quit") { if (dirty()) quitting_ = true; else host_.quit(); }
+  else if (w == "quit") { host_.quit(); }
   else if (w == "xattach") attachXref(r.arg == "overlay");
   else if (w == "field") field_.open = true;
   else if (w == "sheetset") { if (r.arg.empty()) flip(sheets_); else sheets_ = true; if (r.arg == "new") newSet(); if (r.arg == "open") openSet(""); }

@@ -6,7 +6,8 @@ Every command can be typed (with its arguments on the same line), picked from a 
 |---|---|---|---|
 | `Arc` | A | All | Arc through three points |
 | `Area` |  | All | Surface area |
-| `ArrayLinear` | Array | All | Copies spaced along a direction |
+| `Array` |  | All | Copies in rows, columns and levels |
+| `ArrayLinear` |  | All | Copies spaced along a direction |
 | `ArrayPolar` |  | All | Copies rotated around a centre |
 | `BooleanDifference` | Difference, BD, Subtract | Model | Cut solids away from others |
 | `BooleanIntersection` | Intersection, BI | Model | Keep only the shared volume of two solids |
@@ -57,7 +58,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `Revolve` | Rev | Model | Revolve curves around an axis |
 | `Rotate` | Ro | All | Rotate objects about a centre on the construction plane |
 | `Scale` | Sc | All | Scale objects equally in all directions |
-| `Scale1D` |  | All | Scale objects along the construction plane x axis |
+| `Scale1D` |  | All | Scale objects in one direction |
 | `Schedule` | BOQ | All | Quantity schedule by class, level and material |
 | `Section` | Contour1 | All | Section curves where a vertical plane through a line cuts objects |
 | `SectionZ` | Level cut | All | Plan cut: section curves at a height above the construction plane |

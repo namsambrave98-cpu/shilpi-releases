@@ -281,7 +281,7 @@ TEST_CASE("Check and List on solids, SetPt") {
   CHECK(all.find("0 naked edges") != std::string::npos);
   CHECK(all.find("plane") != std::string::npos);
   auto b0 = geom::boundingBox(d.get(box)->shape);
-  CommandSession::runLine(d, "SetPt #" + std::to_string(box) + " enter 100,0,0 Yes No No");
+  CommandSession::runLine(d, "SetPt #" + std::to_string(box) + " enter X=Yes Z=No 100,0,0");
   auto b = geom::boundingBox(d.get(box)->shape);
   CHECK(b.center().x == doctest::Approx(100));
   CHECK(b.center().y == doctest::Approx(b0.center().y));

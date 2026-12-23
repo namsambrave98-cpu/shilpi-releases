@@ -127,6 +127,35 @@ cuts the objects. Up to four clipping planes cut at once.
 - `#3` — object number 3; `all`, `last`, `sel` — object sets
 - `enter` — finish a list (in scripts: `BooleanDifference #1 enter #2`)
 
+## Options while a command runs
+
+Options show as buttons beside the prompt, such as `Copy=No`. Click one to flip
+it, pick from its list or run it, or type enough of its name to tell it apart:
+`c` flips Copy, `Copy=Yes` sets it, `Spacing` asks for the value. Options that
+do not fit are under *More*. Commands with many options (`BoxEdit`, `SetPt`)
+open a window as well. A command remembers its options until Akriti closes,
+apart from Copy, which only stays after `RememberCopyOptions`.
+
+## Move, scale, array and align
+
+What a command will do is drawn in red in every view while you move the mouse,
+with the factor, angle or count beside the cursor.
+
+- **Move and copy**: `Move` (Vertical, Normal), `Copy` (as many copies as you
+  like; InPlace, UseLastDistance, UseLastDirection), `Rotate`, `Rotate3D`, `Mirror`.
+- **Scale**: `Scale` (all three directions), `Scale2D`, `Scale1D` (any direction; 0
+  flattens), `ScaleNU` (three factors), `ScaleByPlane`, `ScalePositions` (moves
+  objects apart without changing their size). Type a factor, or click two
+  reference points. *Rigid=Yes* moves each object without changing its size.
+- **Array**: `Array` (rows, columns and levels), `ArrayLinear`, `ArrayPolar`, `ArrayCrv`,
+  `ArraySrf`, `ArrayCrvOnSrf`. Before Enter, change the numbers with the buttons.
+- **Line up**: `Align`, `Distribute`, `SetPt`, `ProjectToCPlane`, `BoxEdit`.
+- **Place on something**: `Orient`, `Orient3Pt`, `OrientOnSrf`, `OrientOnCrv`,
+  `OrientCrvToEdge`, `RemapCPlane`, `Splop`.
+- **Change shape**: `Shear`, `Stretch`, `SoftMove`, `Maelstrom`, and Bend, Twist, Taper and Flow.
+
+Groups stay together, and copies of a group are a new group.
+
 ## Gumball and construction planes
 
 Select objects and the gumball appears at their centre.
@@ -262,6 +291,11 @@ outputs.
 
 **View > Grasshopper** runs your own Grasshopper definitions in the Rhino on this
 computer and keeps their result in the model. See [GRASSHOPPER.md](GRASSHOPPER.md).
+
+## AI
+
+The *AI* tab lets an AI work in the open model, and connects Claude Desktop and Claude Code.
+See [AI.md](AI.md).
 
 ## Python
 

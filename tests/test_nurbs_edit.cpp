@@ -156,17 +156,22 @@ ObjectId holed(Document& d) {
 
 }  // namespace
 
-TEST_CASE("Command options: typed as Name=Value anywhere, by name alone, and kept out of the questions") {
+TEST_CASE("Options of the NURBS commands: typed beside any prompt or after the last answer") {
   Document d;
   const auto s = loft(d, kA, kB);
   CommandSession c(d);
   c.start("InsertKnot " + ref(s));
   REQUIRE(c.status() == CommandSession::Status::Collecting);
-  CHECK(c.prompt().find("Direction=U") != std::string::npos);
+  auto direction = [&] {
+    for (auto& o : c.options())
+      if (o.name == "Direction") return o.value;
+    return std::string();
+  };
+  CHECK(direction() == "U");
   c.feedText("direction=v");
-  CHECK(c.prompt().find("Direction=V") != std::string::npos);
-  c.feedText("Direction");
-  CHECK(c.prompt().find("Direction=Both") != std::string::npos);
+  CHECK(direction() == "V");
+  c.feedText("Direction Both");
+  CHECK(direction() == "Both");
   CHECK(c.options().size() == 3);
   const auto was = nurbs::controlPoints(shape(d, s));
   c.feedText("50,30,20");

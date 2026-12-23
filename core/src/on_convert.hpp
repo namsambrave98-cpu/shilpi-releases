@@ -30,8 +30,12 @@ struct Converted {
   int notes = 0;
   std::string error;
 };
+struct Source {
+  const ON_Geometry* geometry = nullptr;
+  double scale = 1;  // from its units to mm
+};
 // Every object at once, on all processor cores. Same order as given.
-std::vector<Converted> convertAll(const std::vector<const ON_Geometry*>& objects, double scale, double tol);
+std::vector<Converted> convertAll(const std::vector<Source>& objects, double tol);
 
 ON_Curve* shapeToCurve(const TopoDS_Shape& s);  // null when there is no curve in it
 ON_Brep* shapeToBrep(const TopoDS_Shape& s, std::string& problem);

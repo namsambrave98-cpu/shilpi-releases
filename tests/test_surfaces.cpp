@@ -550,7 +550,7 @@ TEST_CASE("Fifth set: Drape, OrientOnSrf, ArraySrf") {
   CHECK(bb.min.z == doctest::Approx(-30).epsilon(0.01));  // misses hang to the bottom of the objects
   auto base = run1(d, "Box -5,-5,0 5,5 20");
   auto cyl = run1(d, "Cylinder 300,0 50 100");
-  auto copies = CommandSession::runLine(d, "OrientOnSrf " + ref(base) + " enter 0,0,0 " + ref(cyl) + " 350,0,50 enter");
+  auto copies = CommandSession::runLine(d, "OrientOnSrf " + ref(base) + " enter 0,0,0 enter " + ref(cyl) + " 350,0,50 enter");
   REQUIRE(copies.size() == 1);
   // Standing out of the cylinder side along +x: the copy reaches 20 mm out from the surface.
   auto cb = geom::boundingBox(d.get(copies[0])->shape);

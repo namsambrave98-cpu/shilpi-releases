@@ -1,5 +1,7 @@
 #include "snaps.hpp"
 
+#include <akriti/snapgeom.hpp>
+
 #include <algorithm>
 #include <cmath>
 #include <vector>
@@ -59,21 +61,8 @@ bool blocked(const render::SceneCache& cache, const render::Ray& ray, double tMa
 
 std::optional<Vec3> hitObject(const render::SceneCache& cache, const render::Ray& ray, ObjectId id) {
   auto it = cache.entries().find(id);
-  if (it == cache.entries().end() || !it->second.mesh) return std::nullopt;
+  if (it == cache.entries().end() || !it->second.mesh || it->second.mesh->indices.empty()) return std::nullopt;
   const auto& m = *it->second.mesh;
-  if (m.indices.empty()) {  // a curve: its point nearest the line of sight
-    std::optional<Vec3> r;
-    double least = 1e300;
-    const Vec3 d = ray.dir.normalized();
-    auto flat = [&](const Vec3& p) { return p - ray.origin - d * (p - ray.origin).dot(d); };
-    for (auto& pl : m.edgePolylines)
-      for (std::size_t i = 1; i < pl.size(); ++i) {
-        const Vec3 a = flat(pl[i - 1]), ab = flat(pl[i]) - a;
-        const double L = ab.dot(ab), t = L > 0 ? std::clamp(-a.dot(ab) / L, 0.0, 1.0) : 0.0, g = (a + ab * t).length();
-        if (g < least) least = g, r = pl[i - 1] + (pl[i] - pl[i - 1]) * t;
-      }
-    return r;
-  }
   Vec3 org = ray.origin - m.origin;
   auto P = [&](std::uint32_t i) { return Vec3{m.positions[3 * i], m.positions[3 * i + 1], m.positions[3 * i + 2]}; };
   double best = 1e300;
@@ -96,6 +85,23 @@ std::optional<Vec3> hitObject(const render::SceneCache& cache, const render::Ray
   return ray.origin + ray.dir * best;
 }
 
+const std::vector<SnapName>& snapNames() {
+  using S = SnapSettings;
+  static const std::vector<SnapName> n = {
+      {"End", "End", &S::end, "Ends of curves and corners of surfaces"},
+      {"Near", "Near", &S::near, "The nearest point on a curve or edge"},
+      {"Point", "Point", &S::point, "Point objects"},
+      {"Mid", "Mid", &S::mid, "Middle of a curve or edge"},
+      {"Cen", "Cen", &S::center, "Centre of a circle, an arc or a closed polyline"},
+      {"Int", "Int", &S::intersection, "Where two curves or edges cross"},
+      {"Perp", "Perp", &S::perpendicular, "Square to a curve from the last point"},
+      {"Tan", "Tan", &S::tangent, "Touching a curve from the last point"},
+      {"Quad", "Quad", &S::quadrant, "Highest, lowest, leftmost and rightmost points of a curve"},
+      {"Knot", "Knot", &S::knot, "Knots of a curve"},
+      {"Vertex", "Vertex", &S::vertex, "Mesh vertices"}};
+  return n;
+}
+
 SnapResult snap(const Document& doc, const render::SceneCache& cache, const render::Camera& cam, double px, double py,
                 double w, double h, const SnapSettings& s) {
   SnapResult r;
@@ -104,6 +110,7 @@ SnapResult snap(const Document& doc, const render::SceneCache& cache, const rend
   Vec3 onPlane;
   if (!render::intersect(ray, cp, onPlane)) onPlane = cam.target;
   r.point = onPlane;
+  if (!s.osnap) return r;
 
   // Candidates within reach of the cursor; the nearest one that is not hidden wins.
   struct Cand {
@@ -111,53 +118,122 @@ SnapResult snap(const Document& doc, const render::SceneCache& cache, const rend
     Vec3 p;
     const char* kind;
     double sx, sy;
+    int rank;  // 0 exact points, 1 a centre found from its curve, 2 Near
   };
   std::vector<Cand> cands;
   const double reach = s.radiusPx * s.radiusPx;
-  auto consider = [&](const Vec3& p, const char* kind) {
+  auto consider = [&](const Vec3& p, const char* kind, int rank = 0) {
     double sx, sy;
     if (!cam.project(p, w, h, sx, sy)) return;
     double d = (sx - px) * (sx - px) + (sy - py) * (sy - py);
-    if (d < reach) cands.push_back({d, p, kind, sx, sy});
+    if (d < reach) cands.push_back({d, p, kind, sx, sy, rank});
+  };
+  // A point elsewhere that the curve under the cursor stands for (its centre, its middle).
+  auto stands = [&](const Vec3& p, const char* kind, double d2) {
+    double sx, sy;
+    if (cam.project(p, w, h, sx, sy)) cands.push_back({d2, p, kind, sx, sy, 1});
   };
 
-  if (s.osnap) {
-    for (auto& [id, e] : cache.entries()) {
-      auto o = doc.get(id);
-      if (!o || !doc.isVisible(*o) || !e.mesh || (s.skip && s.skip->count(id))) continue;
-      // Quick reject: skip objects whose box is far from the cursor on screen.
-      const auto& m = *e.mesh;
-      if (s.end || s.point)
-        for (auto& v : m.vertices) consider(v, e.pointCount ? "Point" : "End");
-      if (s.mid)
-        for (auto& v : m.edgeMidpoints) consider(v, "Mid");
-      if (s.center)
-        for (auto& v : m.arcCenters) consider(v, "Cen");
-      if (s.near) {
-        for (auto& pl : m.edgePolylines)
-          for (std::size_t i = 1; i < pl.size(); ++i) {
-            double ax, ay, bx, by;
-            if (!cam.project(pl[i - 1], w, h, ax, ay) || !cam.project(pl[i], w, h, bx, by)) continue;
-            double dx = bx - ax, dy = by - ay, L = dx * dx + dy * dy;
-            double t = L > 0 ? std::clamp(((px - ax) * dx + (py - ay) * dy) / L, 0.0, 1.0) : 0.0;
-            consider(pl[i - 1] + (pl[i] - pl[i - 1]) * t, "Near");
-          }
+  struct NearEdge {
+    ObjectId id;
+    int edge;
+    TopoDS_Shape shape;
+    Vec3 at;    // on the display polyline, under the cursor
+    double d2;
+  };
+  std::vector<NearEdge> edges;
+  const bool wantEdges = s.near || s.intersection || s.perpendicular || s.tangent || s.quadrant || s.knot || s.center || s.mid;
+  const bool onlyMid = s.mid && !(s.end || s.near || s.point || s.center || s.intersection || s.perpendicular || s.tangent ||
+                                  s.quadrant || s.knot || s.vertex);
+  for (auto& [id, e] : cache.entries()) {
+    auto o = doc.get(id);
+    if (!o || !doc.isVisible(*o) || !e.mesh || (s.skip && s.skip->count(id))) continue;
+    const auto& m = *e.mesh;
+    // Skip objects whose box is far from the cursor on screen.
+    if (m.box.valid()) {
+      double lo[2] = {1e300, 1e300}, hi[2] = {-1e300, -1e300};
+      bool all = true;
+      for (int k = 0; k < 8 && all; ++k) {
+        double sx, sy;
+        all = cam.project({k & 1 ? m.box.max.x : m.box.min.x, k & 2 ? m.box.max.y : m.box.min.y, k & 4 ? m.box.max.z : m.box.min.z},
+                          w, h, sx, sy);
+        lo[0] = std::min(lo[0], sx), lo[1] = std::min(lo[1], sy), hi[0] = std::max(hi[0], sx), hi[1] = std::max(hi[1], sy);
       }
+      // (A centre can lie outside an arc's box, so keep a wide margin when Cen is on.)
+      double pad = s.radiusPx + (s.center ? std::max(hi[0] - lo[0], hi[1] - lo[1]) : 0);
+      if (all && (px < lo[0] - pad || px > hi[0] + pad || py < lo[1] - pad || py > hi[1] + pad)) continue;
+    }
+    if (s.end || (s.point && e.pointCount))
+      for (auto& v : m.vertices) consider(v, e.pointCount ? "Point" : "End");
+    if (s.mid)
+      for (auto& v : m.edgeMidpoints) consider(v, "Mid");
+    if (s.center)
+      for (auto& v : m.arcCenters) consider(v, "Cen");
+    if (!wantEdges || e.pointCount) continue;
+    // Edges passing under the cursor, from their display polylines.
+    std::size_t seg = 0;
+    while (seg < m.segmentEdge.size()) {
+      const int ei = int(m.segmentEdge[seg]);
+      double best = reach;
+      Vec3 at;
+      for (; seg < m.segmentEdge.size() && int(m.segmentEdge[seg]) == ei; ++seg) {
+        const float* q = &m.edgePoints[6 * seg];
+        Vec3 a = m.origin + Vec3{q[0], q[1], q[2]}, b = m.origin + Vec3{q[3], q[4], q[5]};
+        double ax, ay, bx, by;
+        if (!cam.project(a, w, h, ax, ay) || !cam.project(b, w, h, bx, by)) continue;
+        double dx = bx - ax, dy = by - ay, L = dx * dx + dy * dy;
+        double t = L > 0 ? std::clamp(((px - ax) * dx + (py - ay) * dy) / L, 0.0, 1.0) : 0.0;
+        double d = (ax + dx * t - px) * (ax + dx * t - px) + (ay + dy * t - py) * (ay + dy * t - py);
+        if (d < best) best = d, at = a + (b - a) * t;
+      }
+      if (best < reach) edges.push_back({id, ei, {}, at, best});
     }
   }
 
-  // Exact points first; Near only when no exact point is in reach.
+  if (!edges.empty()) {
+    std::stable_sort(edges.begin(), edges.end(), [](auto& a, auto& b) { return a.d2 < b.d2; });
+    if (edges.size() > 10) edges.resize(10);
+    for (auto& e : edges)
+      if (auto o = doc.get(e.id)) e.shape = snapgeom::edgeOf(o->shape, e.edge);
+    std::erase_if(edges, [](auto& e) { return e.shape.IsNull(); });
+    for (std::size_t i = 0; i < edges.size(); ++i) {
+      const auto& e = edges[i];
+      if (s.near)
+        if (auto p = snapgeom::nearest(e.shape, e.at)) consider(*p, "Near", 2);
+      if (s.perpendicular && s.from)
+        for (auto& p : snapgeom::perpendicular(e.shape, *s.from)) consider(p, "Perp");
+      if (s.tangent && s.from)
+        for (auto& p : snapgeom::tangent(e.shape, *s.from, cp)) consider(p, "Tan");
+      if (s.quadrant)
+        for (auto& p : snapgeom::quadrants(e.shape, cp)) consider(p, "Quad");
+      if (s.knot)
+        for (auto& p : snapgeom::knots(e.shape)) consider(p, "Knot");
+      if (s.center) {
+        if (auto p = snapgeom::centre(e.shape)) stands(*p, "Cen", e.d2);
+        else if (auto o = doc.get(e.id); o && o->kind() == GeomKind::Curve)
+          if (auto q = snapgeom::polylineCentre(o->shape)) stands(*q, "Cen", e.d2);
+      }
+      if (onlyMid)
+        if (auto p = snapgeom::middle(e.shape)) stands(*p, "Mid", e.d2);
+      if (s.intersection)
+        for (std::size_t k = i + 1; k < edges.size(); ++k)
+          if (auto p = snapgeom::intersection(e.shape, edges[k].shape, (e.at + edges[k].at) * 0.5)) consider(*p, "Int");
+    }
+  }
+
+  // Exact points first; a point found from its curve next; Near only when nothing else is in reach.
+  // Where an end and a crossing are the same place, the end names it.
   std::stable_sort(cands.begin(), cands.end(), [](const Cand& a, const Cand& b) {
-    bool an = std::string(a.kind) == "Near", bn = std::string(b.kind) == "Near";
-    if (an != bn) return bn;
-    return a.d2 < b.d2;
+    if (a.rank != b.rank) return a.rank < b.rank;
+    if (std::abs(a.d2 - b.d2) > 1e-6) return a.d2 < b.d2;
+    return std::string(a.kind) == "End" && std::string(b.kind) != "End";
   });
   double sceneSize = 0;
   for (auto& [id, e] : cache.entries())
     if (e.mesh) sceneSize = std::max(sceneSize, e.mesh->box.diagonal());
   int tested = 0;
   for (auto& c : cands) {
-    if (s.hideBehind && tested < 12) {
+    if (s.hideBehind && c.rank != 1 && tested < 12) {
       ++tested;
       render::Ray rr = cam.rayAt(c.sx, c.sy, w, h);
       double tp = (c.p - rr.origin).dot(rr.dir);
@@ -167,9 +243,14 @@ SnapResult snap(const Document& doc, const render::SceneCache& cache, const rend
     r.point = c.p;
     r.kind = c.kind;
     r.snapped = true;
+    if (s.project) {
+      Vec3 n = cp.normal(), o = s.level ? *s.level : cp.origin;
+      r.from3d = c.p;
+      r.point = c.p - n * (c.p - o).dot(n);
+      r.kind = std::string("Projected ") + c.kind;
+    }
     break;
   }
-
   return r;
 }
 
