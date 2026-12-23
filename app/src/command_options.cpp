@@ -241,7 +241,7 @@ void App::optionWindow() {
     for (auto& o : session_.options())
       if (optionWidget(o, width)) break;  // the list may have changed
     in = session_.currentInput();
-    if (in && in->kind != InputKind::Point) {
+    if (in && (in->kind != InputKind::Point || in->minCount == 0)) {
       ImGui::Separator();
       if (ImGui::Button("OK", {width * 0.45f, 0})) session_.enter();
       ImGui::SameLine();

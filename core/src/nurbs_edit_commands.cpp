@@ -7,17 +7,20 @@
 #include "command_helpers.hpp"
 
 #include <BRepTools_History.hxx>
+#include <BRep_Builder.hxx>
 #include <BRep_Tool.hxx>
 #include <TopExp.hxx>
 #include <TopExp_Explorer.hxx>
 #include <TopTools_IndexedDataMapOfShapeListOfShape.hxx>
 #include <TopoDS.hxx>
+#include <TopoDS_Compound.hxx>
 #include <TopoDS_Edge.hxx>
 #include <TopoDS_Face.hxx>
 #include <TopoDS_Iterator.hxx>
 
 #include <algorithm>
 #include <map>
+#include <sstream>
 
 namespace ak {
 
@@ -119,6 +122,246 @@ EdgePick edgePick(CommandContext& c, std::size_t input) {
   TopExp::MapShapesAndAncestors(c.doc().get(refObject(id))->shape, TopAbs_EDGE, TopAbs_FACE, m);
   if (m.Contains(r.edge)) r.face = m.FindFromKey(r.edge).First();
   return r;
+}
+
+// All edges of the surfaces in the document that a chain may follow, except those of one object.
+std::vector<nurbs::EdgeOf> chainable(const Document& doc, ObjectId except) {
+  std::vector<nurbs::EdgeOf> r;
+  for (ObjectId id : doc.objectIds()) {
+    auto o = doc.get(id);
+    if (!o || id == except || o->hidden || o->annotation || !hasFaces(*o)) continue;
+    TopTools_IndexedDataMapOfShapeListOfShape m;
+    TopExp::MapShapesAndAncestors(o->shape, TopAbs_EDGE, TopAbs_FACE, m);
+    for (int i = 1; i <= m.Extent(); ++i)
+      if (m(i).Extent() == 1) r.push_back({m.FindKey(i), m(i).First()});
+  }
+  return r;
+}
+// The picked edge, or with `chain` all edges that carry on smoothly from it.
+std::vector<nurbs::EdgeOf> edgesFrom(const Document& doc, ObjectId id, bool chain, ObjectId except = kNoObject) {
+  nurbs::EdgeOf e{shapeOfRef(doc, id), {}};
+  if (!isEdgeRef(id)) return {e};
+  TopTools_IndexedDataMapOfShapeListOfShape m;
+  TopExp::MapShapesAndAncestors(doc.get(refObject(id))->shape, TopAbs_EDGE, TopAbs_FACE, m);
+  if (m.Contains(e.edge)) e.face = m.FindFromKey(e.edge).First();
+  if (!chain) return {e};
+  return nurbs::chainFrom(e, chainable(doc, except), std::max(1e-6, 2 * doc.state().absoluteTolerance));
+}
+
+// ---- BlendSrf
+// What has been done to the shape curves travels in the names of the prompts, so that history can
+// make the blend again from its edges: "<prompt>|<number>|<flags>|<state>".
+struct BlendState {
+  double bulge = 1;
+  Vec3 plane;  // normal of planar sections, zero until it is given
+  std::vector<nurbs::BlendShape> shapes;
+  std::string text() const {
+    std::ostringstream o;
+    o.precision(17);
+    o << bulge << ' ' << plane.x << ' ' << plane.y << ' ' << plane.z << ' ' << shapes.size();
+    for (auto& h : shapes) {
+      o << ' ' << h.t;
+      for (int s = 0; s < 2; ++s) o << ' ' << h.bulge[s] << ' ' << h.slide[s] << ' ' << h.turn[s];
+    }
+    return o.str();
+  }
+  static BlendState from(const std::string& t) {
+    std::istringstream i(t);
+    BlendState r;
+    std::size_t n = 0;
+    i >> r.bulge >> r.plane.x >> r.plane.y >> r.plane.z >> n;
+    for (std::size_t k = 0; k < n && i; ++k) {
+      nurbs::BlendShape h;
+      i >> h.t;
+      for (int s = 0; s < 2; ++s) i >> h.bulge[s] >> h.slide[s] >> h.turn[s];
+      r.shapes.push_back(h);
+    }
+    return r;
+  }
+};
+struct BlendStep {
+  std::string kind;  // edit, move, add, remove, p1, p2
+  int count = 0, handle = -1;
+  std::string flags;
+  BlendState state;
+  std::string key() const { return kind + "|" + std::to_string(count) + "|" + std::to_string(handle) + "|" + flags + "|" + state.text(); }
+  static std::optional<BlendStep> from(const std::string& k) {
+    std::vector<std::string> p{""};
+    for (char c : k)
+      if (c == '|') p.emplace_back();
+      else p.back() += c;
+    if (p.size() != 5) return std::nullopt;
+    return BlendStep{p[0], std::stoi(p[1]), std::stoi(p[2]), p[3], BlendState::from(p[4])};
+  }
+};
+nurbs::Blend blendOf(const Answers& a, const BlendState& s) {
+  const bool chain = a.on("ChainEdges");
+  nurbs::BlendOptions o;
+  o.continuity[0] = matchOf(a.opt("Continuity1")), o.continuity[1] = matchOf(a.opt("Continuity2"));
+  o.bulge[0] = a.num("Bulge1", 1) * s.bulge, o.bulge[1] = a.num("Bulge2", 1) * s.bulge;
+  o.sameHeight = a.on("SameHeight");
+  o.planar = a.on("PlanarSections") && s.plane.length() > 0.5;
+  o.planeNormal = s.plane;
+  o.shapes = s.shapes;
+  return nurbs::Blend(edgesFrom(a.doc, a.object("0"), chain), edgesFrom(a.doc, a.object("1"), chain), o);
+}
+int nearestHandle(const std::vector<nurbs::BlendHandle>& h, const Vec3& p) {
+  int best = -1;
+  for (int i = 0; i < int(h.size()); ++i)
+    if (best < 0 || (h[std::size_t(i)].at - p).length() < (h[std::size_t(best)].at - p).length()) best = i;
+  return best;
+}
+// The state after the last answer, and what to ask next. `done`: Enter was pressed at the handles.
+BlendStep blendNow(const Answers& a, bool& done) {
+  done = false;
+  BlendStep now{"edit", 0, -1, "", {}};
+  const BlendStep* was = nullptr;
+  std::optional<BlendStep> last;
+  if (!a.keys().empty()) last = BlendStep::from(a.keys().back());
+  if (last) was = &*last;
+  if (!was) {
+    if (a.has("2")) now.state.bulge = a.number("2");  // recorded before there were handles
+    done = a.has("2");
+    return now;
+  }
+  const std::string k = a.keys().back();
+  now = *was, now.kind = "edit", now.handle = -1, now.flags.clear(), ++now.count;
+  BlendState& s = now.state;
+  if (was->kind == "p1") return now.kind = "p2", now;
+  if (was->kind == "p2") {
+    for (std::size_t i = a.keys().size(); i-- > 0;)
+      if (a.keys()[i].rfind("p1|", 0) == 0) {
+        s.plane = (a.point(k) - a.point(a.keys()[i])).cross(a.cplane.xAxis.cross(a.cplane.yAxis));
+        if (s.plane.length() < 1e-9) throw GeometryError("the direction needs two different points");
+        s.plane = s.plane.normalized();
+        break;
+      }
+    return now;
+  }
+  if (a.isNumber(k)) {
+    if (!(a.number(k) > 0)) throw GeometryError("the bulge must be more than zero");
+    s.bulge = a.number(k);
+    return now;
+  }
+  if (!a.isPoint(k)) {
+    done = was->kind == "edit" || was->kind == "add" || was->kind == "remove";
+    now = *was;
+    return now;
+  }
+  const nurbs::Blend b = blendOf(a, was->state);
+  const Vec3 p = a.point(k);
+  if (was->kind == "edit") now.kind = "move", now.handle = nearestHandle(b.handles(), p);
+  else if (was->kind == "move") s.shapes = b.moved(was->handle, p, was->flags.find('s') != std::string::npos, was->flags.find('t') != std::string::npos);
+  else if (was->kind == "add") s.shapes = b.added(b.placeOf(p));
+  else if (was->kind == "remove") {
+    const double t = b.placeOf(p);
+    int best = 0;
+    for (int i = 1; i < int(b.shapes().size()); ++i)
+      if (std::abs(b.shapes()[std::size_t(i)].t - t) < std::abs(b.shapes()[std::size_t(best)].t - t)) best = i;
+    s.shapes = b.removed(best);
+  }
+  return now;
+}
+std::vector<OptionSpec> blendOptions() {
+  return {OptionSpec::list("Continuity1", {"Position", "Tangency", "Curvature"}, "Curvature"),
+          OptionSpec::list("Continuity2", {"Position", "Tangency", "Curvature"}, "Curvature"),
+          OptionSpec::toggle("ChainEdges", false)};
+}
+std::optional<InputSpec> blendNext(const Answers& a) {
+  for (int i = 0; i < 2; ++i) {
+    const std::string key = std::to_string(i);
+    if (a.has(key)) continue;
+    InputSpec s = edgeOrCurve(i ? "Second edge" : "First edge");
+    s.key = key, s.options = blendOptions();
+    return s;
+  }
+  bool done = false;
+  BlendStep n = blendNow(a, done);
+  if (done) return std::nullopt;
+  InputSpec s = pt("Handle to move, a number for the bulge, or Enter to make the surface");
+  s.options = blendOptions();
+  for (auto& o : {OptionSpec::number("Bulge1", "1", false), OptionSpec::number("Bulge2", "1", false), OptionSpec::toggle("SameHeight", false),
+                  OptionSpec::toggle("PlanarSections", false, false), OptionSpec::list("Handles", {"Move", "AddShape", "RemoveShape"}, "Move").as("Click to"),
+                  OptionSpec::toggle("Symmetric", false), OptionSpec::toggle("Turning", false)})
+    s.options.push_back(o);
+  for (auto& o : s.options)
+    if (o.name == "Handles") o.remember = false;
+  s.minCount = 0, s.rubberBand = false, s.window = true;
+  if (n.kind == "edit" && a.on("PlanarSections") && n.state.plane.length() < 0.5) n.kind = "p1";
+  if (n.kind == "p1" || n.kind == "p2") {
+    s.prompt = n.kind == "p1" ? "Start of the direction the sections lie in" : "End of the direction";
+    s.minCount = 1, s.rubberBand = n.kind == "p2";
+    s.key = n.key();
+    return s;
+  }
+  const std::string todo = a.opt("Handles");
+  if (n.kind == "edit" && todo == "AddShape") n.kind = "add", s.prompt = "Place on an edge for a new shape, or Enter to make the surface";
+  if (n.kind == "edit" && todo == "RemoveShape") n.kind = "remove", s.prompt = "Shape to take away, or Enter to make the surface";
+  if (a.opt("Bulge1").empty()) return s.key = n.key(), s;  // the options get their values first
+  const nurbs::Blend b = blendOf(a, n.state);
+  if (n.kind == "edit") {
+    s.orNumber = true;
+    const auto h = b.handles();
+    if (!h.empty()) {
+      TopoDS_Compound dots;  // too short to see, long enough to be found by the cursor
+      BRep_Builder make;
+      make.MakeCompound(dots);
+      for (auto& x : h) make.Add(dots, geom::line(x.at, x.at + x.axis * 1e-3).shape);
+      s.onShape = dots;
+      s.adjust = [h](const Vec3& p) { return h[std::size_t(nearestHandle(h, p))].at; };
+    } else {
+      s.prompt = "A number for the bulge, or Enter to make the surface";
+    }
+  } else if (n.kind == "move") {
+    if (a.on("Symmetric")) n.flags += "s";
+    const auto h = b.handles();
+    if (n.handle < 0 || n.handle >= int(h.size())) return n.kind = "edit", s.key = n.key(), s;
+    const nurbs::BlendHandle x = h[std::size_t(n.handle)];
+    s.prompt = "New place for the handle";
+    s.minCount = 1, s.from = x.at;
+    if (a.on("Turning") && x.order == 1 && !a.on("PlanarSections")) {
+      n.flags += "t";
+      s.adjust = [x](const Vec3& p) { return p - x.normal * (p - x.at).dot(x.normal); };
+    } else {
+      s.alongLine = std::make_pair(x.at, x.axis);
+    }
+  }
+  s.key = n.key();
+  return s;
+}
+void blendPreview(CommandContext& c, CommandPreview& out) {
+  const Answers a = c.a();
+  if (!a.has("0") || !a.has("1") || a.opt("Bulge1").empty()) return;
+  bool done = false;
+  BlendStep n{"edit", 0, -1, "", {}};
+  // A point under the cursor counts only where it changes the shape.
+  if (auto last = a.keys().empty() ? std::nullopt : BlendStep::from(a.keys().back()); last && (last->kind == "edit" || last->kind == "remove")) n = *last;
+  else {
+    try {
+      n = blendNow(a, done);
+    } catch (const GeometryError&) {
+      if (!last) throw;
+      n = *last;
+    }
+  }
+  const nurbs::Blend b = blendOf(a, n.state);
+  out.shapes.push_back(b.surface());
+  for (auto& h : b.shapes()) {
+    const auto p = b.section(h.t);
+    for (std::size_t i = 0; i + 1 < p.size(); ++i) out.lines.push_back({p[i], p[i + 1]});
+    std::vector<Vec3> q;
+    for (int i = 0; i <= 24; ++i) {  // the shape curve itself, by repeated halfway points
+      std::vector<Vec3> k = p;
+      for (std::size_t m = k.size(); m > 1; --m)
+        for (std::size_t j = 0; j + 1 < m; ++j) k[j] = k[j] + (k[j + 1] - k[j]) * (i / 24.0);
+      q.push_back(k[0]);
+    }
+    for (std::size_t i = 0; i + 1 < q.size(); ++i) out.lines.push_back({q[i], q[i + 1]});
+    const double r = (p.back() - p.front()).length() * 0.02;
+    for (auto& x : b.handles())
+      if (std::abs(b.shapes()[std::size_t(x.shape)].t - h.t) < 1e-12)
+        for (const Vec3& d : {Vec3{r, 0, 0}, Vec3{0, r, 0}, Vec3{0, 0, r}}) out.lines.push_back({x.at - d, x.at + d});
+  }
 }
 
 std::vector<TopoDS_Shape> piecesOf(const TopoDS_Shape& s) {
@@ -349,27 +592,45 @@ void registerNurbsEditCommands(CommandRegistry& r) {
   add(r, {"EndBulge", {}, "Make a curve leave its end faster or slower, keeping its direction and curvature there", "Curves", Persona::All,
           {objs("Open curve", isCurve, 1, false), ptOn("Point near the end to change"), num("Bulge (1 stays, 2 is twice as strong)", "1.5")},
           [](CommandContext& c) { put(c, c.object(0), nurbs::endBulge(shapeOf(c, 0), c.point(1), c.number(2)), "bulge"); }});
-  add(r, with({OptionSpec::list("PreserveOtherEnd", {"None", "Position", "Tangency", "Curvature"}, "Position")}, {"MatchSrf", {}, "Change a surface near an untrimmed edge so it meets another surface's edge", group, Persona::All,
+  add(r, with({OptionSpec::list("PreserveOtherEnd", {"None", "Position", "Tangency", "Curvature"}, "Position"), OptionSpec::toggle("Average", false),
+               OptionSpec::toggle("ChainEdges", false), OptionSpec::toggle("ClosestPoints", false),
+               OptionSpec::list("Isocurves", {"Automatic", "Preserve", "Perpendicular"}, "Automatic")},
+              {"MatchSrf", {}, "Change a surface near an untrimmed edge so it meets another surface's edge, or a chain of edges", group, Persona::All,
           {edgeOnly("Untrimmed edge of the surface to change"), edgeOrCurve("Edge to match"),
            choice("Continuity", {"Position", "Tangency", "Curvature"}, "Tangency")},
           [](CommandContext& c) {
-            const ObjectId id = refObject(c.object(0));
-            const EdgePick a = edgePick(c, 0), b = edgePick(c, 1);
+            const ObjectId id = refObject(c.object(0)), other = refObject(c.object(1));
+            const EdgePick a = edgePick(c, 0);
             const TopoDS_Shape s = c.doc().get(id)->shape;
             if (!oneSurface(*c.doc().get(id))) throw GeometryError("the surface to change must be a single one; Explode the polysurface first");
-            const std::string keep = opt(c, "PreserveOtherEnd");
-            nurbs::Continuity k;
+            const auto target = edgesFrom(c.doc(), c.object(1), c.a().on("ChainEdges"), id);
+            nurbs::MatchOptions o;
+            o.continuity = matchOf(c.text(2));
             // "None" still leaves the far edge alone; it only stops adding control points for its tangents.
-            put(c, id, nurbs::matchSurface(s, a.edge, b.edge, b.face, matchOf(c.text(2)), matchOf(keep), &k), "match");
-            c.resultMessage = b.face.IsNull() ? "Matched to the curve" : "Matched. " + describe(k);
+            o.preserveOtherEnd = matchOf(opt(c, "PreserveOtherEnd"));
+            const std::string iso = opt(c, "Isocurves");
+            o.isocurves = iso == "Preserve" ? nurbs::Isocurves::Preserve : iso == "Perpendicular" ? nurbs::Isocurves::Perpendicular : nurbs::Isocurves::Automatic;
+            o.closestPoints = c.a().on("ClosestPoints"), o.average = c.a().on("Average");
+            if (o.average && (other == id || !oneSurface(*c.doc().get(other)))) throw GeometryError("Average changes both surfaces, so each must be a single one of its own");
+            const nurbs::Matched m = nurbs::matchSurface(s, a.edge, target, o);
+            put(c, id, m.surface, "match");
+            if (o.average) put(c, other, m.other, "match");
+            c.resultMessage = target[0].face.IsNull() ? "Matched to the curve"
+                              : (target.size() > 1 ? "Matched to " + std::to_string(target.size()) + " edges. " : o.average ? "Matched halfway. " : "Matched. ") + describe(m.reached);
           }}));
-  add(r, with({OptionSpec::list("Continuity1", {"Position", "Tangency", "Curvature"}, "Curvature"), OptionSpec::list("Continuity2", {"Position", "Tangency", "Curvature"}, "Curvature")}, {"BlendSrf", {}, "Smooth surface joining two surface edges", group, Persona::All,
-          {edgeOrCurve("First edge"), edgeOrCurve("Second edge"), num("Bulge", "1")},
-          [](CommandContext& c) {
-            const EdgePick a = edgePick(c, 0), b = edgePick(c, 1);
-            const TopoDS_Shape s = nurbs::blendSurface(a.edge, a.face, b.edge, b.face, matchOf(opt(c, "Continuity1")), matchOf(opt(c, "Continuity2")), c.number(2), c.number(2));
-            c.addResult({s, nameFresh(s, nextTag("blend"))});
-          }}));
+  {
+    CommandDef d{"BlendSrf", {}, "Smooth surface joining two surface edges, with handles for its shape", group, Persona::All,
+                 {edgeOrCurve("First edge"), edgeOrCurve("Second edge"), num("Bulge", "1")},
+                 [](CommandContext& c) {
+                   bool done = false;
+                   const BlendStep n = blendNow(c.a(), done);
+                   const TopoDS_Shape s = blendOf(c.a(), n.state).surface();
+                   c.addResult({s, nameFresh(s, nextTag("blend"))});
+                 }};
+    d.next = blendNext;
+    d.preview = blendPreview;
+    add(r, d);
+  }
   add(r, with({OptionSpec::toggle("Smooth", true)}, {"MergeSrf", {}, "Make two untrimmed surfaces that share an edge into one surface", group, Persona::All,
           {objs("First surface", hasFaces, 1, false), objs("Second surface", hasFaces, 1, false)},
           [](CommandContext& c) {

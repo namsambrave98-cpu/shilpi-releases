@@ -9,7 +9,7 @@
 #include <akriti/geometry.hpp>
 #include <akriti/nurbs.hpp>
 
-#include "nurbs_core.hpp"
+#include "nurbs_target.hpp"
 #include "occt_util.hpp"
 
 #include <BRepAdaptor_Curve.hxx>
@@ -38,355 +38,6 @@ constexpr double kDeg = 57.29577951308232;
 
 void require(bool ok, const char* why) {
   if (!ok) throw GeometryError(why);
-}
-
-TopoDS_Edge oneEdge(const TopoDS_Shape& s) {
-  TopExp_Explorer e(s, TopAbs_EDGE);
-  require(e.More(), "pick an edge or a curve");
-  TopoDS_Edge r = TopoDS::Edge(e.Current());
-  e.Next();
-  require(!e.More(), "pick a single edge or curve");
-  return r;
-}
-
-gp_Vec euclid(const double* h, const double* d) {  // velocity from homogeneous value and derivative
-  const double w = h[3];
-  return gp_Vec((d[0] - d[3] * h[0] / w) / w, (d[1] - d[3] * h[1] / w) / w, (d[2] - d[3] * h[2] / w) / w);
-}
-
-// ---- the face next to an edge, seen from points of the edge
-
-struct Local {
-  gp_Pnt p;
-  gp_Vec t;    // along the edge, unit
-  gp_Vec n;    // surface normal, unit
-  gp_Vec out;  // in the tangent plane, across the edge, away from the face, unit
-  double k = 0;  // normal curvature in that direction, along n
-  bool ok = false;
-};
-
-class EdgeOnFace {
- public:
-  EdgeOnFace(const TopoDS_Edge& e, const TopoDS_Face& f) {
-    // The edge as this face holds it, with its own trim curve.
-    face_ = TopoDS::Face(f.Oriented(TopAbs_FORWARD));
-    TopoDS_Edge mine = e;
-    for (TopExp_Explorer x(face_, TopAbs_EDGE); x.More(); x.Next())
-      if (x.Current().IsSame(e)) {
-        mine = TopoDS::Edge(x.Current());
-        break;
-      }
-    rev_ = mine.Orientation() == TopAbs_REVERSED;
-    curve_ = BRep_Tool::Curve(mine, a_, b_);
-    s_ = BRep_Tool::Surface(face_);
-    double f2, l2;
-    pc_ = BRep_Tool::CurveOnSurface(mine, face_, f2, l2);
-    require(!curve_.IsNull(), "that edge has no curve");
-    require(!pc_.IsNull(), "that edge does not belong to the surface");
-  }
-  double a() const { return a_; }
-  double b() const { return b_; }
-  const Handle(Geom_Curve)& curve() const { return curve_; }
-  Local at(double x) const {
-    Local r;
-    gp_Vec d;
-    curve_->D1(x, r.p, d);
-    if (d.Magnitude() < 1e-14) return r;
-    r.t = d.Normalized();
-    gp_Pnt2d q;
-    gp_Vec2d dq;
-    pc_->D1(x, q, dq);
-    GeomLProp_SLProps sl(s_, q.X(), q.Y(), 2, 1e-12);
-    if (!sl.IsNormalDefined()) return r;
-    r.n = gp_Vec(sl.Normal());
-    // The face lies to the left of its boundary in (u, v).
-    if (rev_) dq.Reverse();
-    const gp_Vec in = sl.D1U() * -dq.Y() + sl.D1V() * dq.X();
-    r.out = r.n.Crossed(r.t);
-    if (r.out.Magnitude() < 1e-12) return r;
-    r.out.Normalize();
-    if (r.out.Dot(in) > 0) r.out.Reverse();
-    // Second fundamental form in that direction.
-    const gp_Vec &u = sl.D1U(), &v = sl.D1V();
-    const double E = u.Dot(u), F = u.Dot(v), G = v.Dot(v), D = E * G - F * F;
-    if (D < 1e-30) return r;
-    const double xu = u.Dot(r.out), xv = v.Dot(r.out), A = (G * xu - F * xv) / D, B = (E * xv - F * xu) / D;
-    r.k = sl.D2U().Dot(r.n) * A * A + 2 * sl.DUV().Dot(r.n) * A * B + sl.D2V().Dot(r.n) * B * B;
-    r.ok = true;
-    return r;
-  }
-
- private:
-  TopoDS_Face face_;
-  bool rev_ = false;
-  Handle(Geom_Curve) curve_;
-  Handle(Geom_Surface) s_;
-  Handle(Geom2d_Curve) pc_;
-  double a_ = 0, b_ = 1;
-};
-
-// ---- sides of a NURBS surface
-
-// The side of the surface an edge runs along from corner to corner: 0 u start, 1 u end,
-// 2 v start, 3 v end; -1 when it is not a whole side.
-int sideOf(const Handle(Geom_BSplineSurface)& s, const TopoDS_Edge& e, double tol) {
-  double u0, u1, v0, v1;
-  s->Bounds(u0, u1, v0, v1);
-  BRepAdaptor_Curve c(e);
-  const gp_Pnt p = c.Value(c.FirstParameter()), q = c.Value(c.LastParameter());
-  int best = -1;
-  double bestGap = tol;
-  for (int i = 0; i < 4; ++i) {
-    Handle(Geom_Curve) iso = i < 2 ? s->UIso(i == 0 ? u0 : u1) : s->VIso(i == 2 ? v0 : v1);
-    const double a = i < 2 ? v0 : u0, b = i < 2 ? v1 : u1;
-    const gp_Pnt x = iso->Value(a), y = iso->Value(b);
-    double g = std::min(std::max(p.Distance(x), q.Distance(y)), std::max(p.Distance(y), q.Distance(x)));
-    for (int k = 1; k < 8 && g < bestGap; ++k) {
-      const gp_Pnt m = c.Value(c.FirstParameter() + (c.LastParameter() - c.FirstParameter()) * k / 8);
-      g = std::max(g, m.Distance(iso->Value(nearestParameter(iso, a, b, m))));
-    }
-    if (g < bestGap) bestGap = g, best = i;
-  }
-  return best;
-}
-
-// The surface turned so the side is at the start of u.
-Net fromSide(const Handle(Geom_BSplineSurface)& s, int side) {
-  Net n = fromSurface(s);
-  if (side >= 2) n = n.transposed();
-  if (side == 1 || side == 3) n.u.reverse();
-  return n;
-}
-Handle(Geom_BSplineSurface) backToSurface(Net n, int side) {
-  if (side == 1 || side == 3) n.u.reverse();
-  if (side >= 2) n = n.transposed();
-  return toSurface(n);
-}
-
-// One row of a net as a spline along the side, over [0, 1].
-Spline along(const Net& n, const Num& row) {
-  Spline r;
-  r.deg = n.degV;
-  r.t = n.tv;
-  for (std::size_t j = 0; j + 3 < row.size(); j += 4) r.cp.push_back({row[j], row[j + 1], row[j + 2], row[j + 3]});
-  r.setDomain(0, 1);
-  return r;
-}
-Num flat(const Spline& s) {
-  Num r;
-  for (auto& p : s.cp) r.insert(r.end(), p.begin(), p.end());
-  return r;
-}
-
-// Value and first two derivatives across a side, as splines along it.
-struct Rows {
-  Spline h0, h1, h2;
-};
-Rows rowsAt(const Net& n) {
-  Rows r;
-  r.h0 = along(n, n.u.cp[0]);
-  const Spline d1 = n.u.derivative();
-  r.h1 = along(n, d1.cp[0]);
-  if (n.u.deg >= 2) r.h2 = along(n, d1.derivative().cp[0]);
-  else r.h2 = r.h1, std::for_each(r.h2.cp.begin(), r.h2.cp.end(), [](Num& p) { std::fill(p.begin(), p.end(), 0.0); });
-  return r;
-}
-
-// ---- what a surface leaving an edge has to start with
-
-// Homogeneous value and derivatives, at fraction t of the edge, of a surface that carries on from
-// the edge with speed `speed(t)`.
-struct Start {
-  std::array<Num, 3> h;
-};
-class Target {
- public:
-  virtual ~Target() = default;
-  virtual Start at(double t) const = 0;
-  virtual gp_Pnt point(double t) const = 0;
-  int degree = 3;               // along the edge, enough to hold it exactly when `exact`
-  std::vector<double> knots;    // interior, on [0, 1]
-  bool exact = false;
-  bool flip = false;            // run the other way
-  // Speed across, linear from one end to the other.
-  double speed0 = 1, speed1 = 1;
-  double weight = 1;            // scale of the homogeneous numbers
-  double speed(double t) const { return speed0 + (speed1 - speed0) * t; }
-};
-
-class SideTarget : public Target {  // a whole side of a NURBS surface
- public:
-  SideTarget(const Handle(Geom_BSplineSurface)& s, int side) : r_(rowsAt(fromSide(s, side))) {
-    degree = r_.h0.deg;
-    knots = r_.h0.interiorKnots();
-    exact = true;
-  }
-  gp_Pnt point(double t) const override {
-    const Num p = r_.h0.eval(flip ? 1 - t : t);
-    return gp_Pnt(p[0] / p[3], p[1] / p[3], p[2] / p[3]);
-  }
-  double unit(double t) const {  // speed of the surface itself across the side
-    const double x = flip ? 1 - t : t;
-    return euclid(r_.h0.eval(x).data(), r_.h1.eval(x).data()).Magnitude();
-  }
-  Start at(double t) const override {
-    const double x = flip ? 1 - t : t, k = -(k0 + (k1 - k0) * t);
-    Start s{{r_.h0.eval(x), r_.h1.eval(x), r_.h2.eval(x)}};
-    for (int i = 0; i < 4; ++i) {
-      const auto c = std::size_t(i);
-      s.h[0][c] *= weight, s.h[1][c] *= k * weight, s.h[2][c] *= k * k * weight;
-    }
-    return s;
-  }
-  void settle() {  // from speeds in mm to factors of the surface's own speed
-    k0 = speed0 / std::max(1e-12, unit(0)), k1 = speed1 / std::max(1e-12, unit(1));
-    // A pole or a pinched corner has no speed there; the other end's factor serves both.
-    if (unit(0) < 1e-6 * unit(0.5)) k0 = k1;
-    if (unit(1) < 1e-6 * unit(0.5)) k1 = k0;
-    if (std::abs(k0 - k1) < 0.05 * std::max(k0, k1)) k0 = k1 = 0.5 * (k0 + k1);
-  }
-  bool varying() const { return k0 != k1; }
-  double k0 = 1, k1 = 1;
-
- private:
-  Rows r_;
-};
-
-class TrimTarget : public Target {  // any edge of any face
- public:
-  TrimTarget(const TopoDS_Edge& e, const TopoDS_Face& f) : e_(e, f) {
-    Handle(Geom_BSplineCurve) b = Handle(Geom_BSplineCurve)::DownCast(e_.curve());
-    if (!b.IsNull()) {
-      degree = std::max(3, b->Degree());
-      for (int i = 1; i <= b->NbKnots(); ++i) {
-        const double x = (b->Knot(i) - e_.a()) / (e_.b() - e_.a());
-        if (x > 1e-9 && x < 1 - 1e-9) knots.insert(knots.end(), std::size_t(std::min(b->Multiplicity(i), b->Degree())), x);
-      }
-    }
-  }
-  gp_Pnt point(double t) const override { return e_.curve()->Value(par(t)); }
-  Start at(double t) const override {
-    Local l = e_.at(par(t));
-    // At a corner where the surface has no normal, the next place along stands in.
-    for (double d = 1e-6; !l.ok && d < 0.1; d *= 10) l = e_.at(par(t < 0.5 ? t + d : t - d));
-    require(l.ok, "the surface has no tangent plane along that edge");
-    const gp_Pnt p = point(t);
-    const double v = speed(t);
-    const gp_Vec d1 = l.out * v, d2 = l.n * (l.k * v * v);
-    const double w = weight;
-    return {{Num{p.X() * w, p.Y() * w, p.Z() * w, w}, Num{d1.X() * w, d1.Y() * w, d1.Z() * w, 0}, Num{d2.X() * w, d2.Y() * w, d2.Z() * w, 0}}};
-  }
-
- private:
-  double par(double t) const { return e_.a() + (e_.b() - e_.a()) * (flip ? 1 - t : t); }
-  EdgeOnFace e_;
-};
-
-class CurveTarget : public Target {  // a free curve: position only
- public:
-  explicit CurveTarget(const TopoDS_Edge& e) {
-    c_ = fromCurve(curveNurbs(e));
-    c_.setDomain(0, 1);
-    degree = c_.deg;
-    knots = c_.interiorKnots();
-    exact = true;
-  }
-  gp_Pnt point(double t) const override {
-    const Num p = c_.eval(flip ? 1 - t : t);
-    return gp_Pnt(p[0] / p[3], p[1] / p[3], p[2] / p[3]);
-  }
-  Start at(double t) const override {
-    Num p = c_.eval(flip ? 1 - t : t);
-    for (double& x : p) x *= weight;
-    return {{p, Num(4, 0.0), Num(4, 0.0)}};
-  }
-
- private:
-  Spline c_;
-};
-
-std::unique_ptr<Target> targetOf(const TopoDS_Edge& e, const TopoDS_Shape& face, double tol) {
-  if (face.IsNull()) return std::make_unique<CurveTarget>(e);
-  const TopoDS_Face f = TopoDS::Face(face);
-  Handle(Geom_BSplineSurface) s;
-  try {
-    faceNurbs(f, s);
-    if (const int side = sideOf(s, e, tol); side >= 0) return std::make_unique<SideTarget>(s, side);
-  } catch (const Standard_Failure&) {
-  }
-  return std::make_unique<TrimTarget>(e, f);
-}
-
-// The target's interior knots as a spline of a higher degree needs them: a break in some
-// derivative stays that break only when the knot repeats more often.
-std::vector<double> knotsFor(const Target& g, int deg) {
-  std::vector<double> r;
-  for (std::size_t i = 0; i < g.knots.size();) {
-    std::size_t n = 0;
-    while (i + n < g.knots.size() && std::abs(g.knots[i + n] - g.knots[i]) < 1e-12) ++n;
-    std::size_t mult = n;
-    if (g.exact || int(n) >= g.degree) mult = std::size_t(std::clamp(int(n) + deg - g.degree, 1, deg));
-    r.insert(r.end(), mult, g.flip ? 1 - g.knots[i] : g.knots[i]);
-    i += n;
-  }
-  std::sort(r.begin(), r.end());
-  return r;
-}
-
-// Turn the target to run the same way as p -> q.
-void face(Target& g, const gp_Pnt& p, const gp_Pnt& q) {
-  g.flip = false;
-  const gp_Pnt a = g.point(0), b = g.point(1);
-  if (a.Distance(b) < 1e-7) {
-    // Closed edges: compare a quarter of the way round.
-    return;
-  }
-  g.flip = p.Distance(a) + q.Distance(b) > p.Distance(b) + q.Distance(a);
-}
-
-// First three control points of a clamped spline from its value and derivatives at the start.
-void startRows(int d, const Num& t, const Start& s, Num& r0, Num& r1, Num& r2) {
-  const double a = t[std::size_t(d)], h0 = t[std::size_t(d + 1)] - a, h1 = t[std::size_t(std::min(d + 2, int(t.size()) - 1))] - a;
-  r0 = s.h[0];
-  r1 = r0, r2 = r0;
-  for (std::size_t c = 0; c < r0.size(); ++c) {
-    const double q0 = s.h[1][c], q1 = d >= 2 ? q0 + s.h[2][c] * h0 / (d - 1) : q0;
-    r1[c] = r0[c] + q0 * h0 / d;
-    r2[c] = r1[c] + q1 * h1 / d;
-  }
-}
-
-// How well the new rows hold the target between the places they were worked out at.
-double rowError(const Spline& got, const std::function<Num(double)>& want) {
-  double e = 0;
-  const auto in = got.interiorKnots();
-  std::vector<double> x{0};
-  for (double k : in)
-    if (k > x.back() + 1e-12) x.push_back(k);
-  x.push_back(1);
-  for (std::size_t i = 0; i + 1 < x.size(); ++i)
-    for (int q = 1; q < 6; ++q) {
-      const double t = x[i] + (x[i + 1] - x[i]) * q / 6;
-      const Num a = got.eval(t), b = want(t);
-      for (std::size_t c = 0; c < 4; ++c) e = std::max(e, std::abs(a[c] - b[c]));
-    }
-  return e;
-}
-
-std::vector<double> halved(const std::vector<double>& in, int deg) {
-  // Every span cut in two, repeats of the old knots kept.
-  std::vector<double> r, x{0};
-  for (double k : in)
-    if (k > x.back() + 1e-12) x.push_back(k);
-  x.push_back(1);
-  (void)deg;
-  for (std::size_t i = 0; i + 1 < x.size(); ++i) {
-    if (i > 0)
-      for (double k : in)
-        if (std::abs(k - x[i]) < 1e-12) r.push_back(k);
-    r.push_back(0.5 * (x[i] + x[i + 1]));
-  }
-  return r;
 }
 
 Continuity compare(const std::vector<std::pair<Local, Local>>& at) {
@@ -577,186 +228,237 @@ TopoDS_Shape endBulge(const TopoDS_Shape& curve, const Vec3& nearTo, double fact
   return curveShape(toCurve(s));
 }
 
-TopoDS_Shape matchSurface(const TopoDS_Shape& a, const TopoDS_Shape& edgeA, const TopoDS_Shape& edgeB, const TopoDS_Shape& faceB, Match m,
-                          Match preserve, Continuity* reached) {
-  require(!faceB.IsNull() || m == Match::Position, "a free curve can only be matched in position; pick a surface edge");
-  Handle(Geom_BSplineSurface) sa;
-  const TopoDS_Face fa = faceNurbs(a, sa);
-  const TopoDS_Edge ea = oneEdge(edgeA), eb = oneEdge(edgeB);
-  const double size = std::max(1.0, geom::boundingBox(a).diagonal());
-  const int side = sideOf(sa, ea, 1e-5 * size);
-  require(side >= 0, "pick an untrimmed edge of the surface to change (a whole side of it)");
-  Net n = fromSide(sa, side);
-  const double v0 = n.tv.front(), v1 = n.tv.back();
-  // Room for the rows that change and the rows that hold the other side.
-  const int rows = int(m) + 1 + int(preserve) + 1;
-  if (n.u.deg < int(m) + 1) n.u.raiseDegreeTo(m == Match::Position ? n.u.deg : 3);
-  addRoom(n.u, rows);
+namespace {
 
-  auto target = targetOf(eb, faceB, 1e-6 * size);
-  const Rows was = rowsAt(n);
-  auto point = [&](double t) {
-    const Num p = was.h0.eval(t);
-    return gp_Pnt(p[0] / p[3], p[1] / p[3], p[2] / p[3]);
-  };
-  const bool closedA = point(0).Distance(point(1)) < 1e-7, closedB = target->point(0).Distance(target->point(1)) < 1e-7;
-  require(closedA == closedB, "a closed edge cannot be matched to an open one");
-  face(*target, point(0), point(1));
-  if (closedA) {
-    double d[2] = {0, 0};
-    for (int f = 0; f < 2; ++f) {
-      target->flip = f == 1;
-      for (double t : {0.25, 0.5, 0.75}) d[f] += point(t).Distance(target->point(t));
-    }
-    target->flip = d[1] < d[0];
+// A surface seen from the side that changes, with room for the rows that move.
+struct SideNet {
+  TopoDS_Face face;
+  int side = -1;
+  Net n;
+  Rows was;
+  double v0 = 0, v1 = 1, weight = 0;
+  SideNet(const TopoDS_Shape& s, const TopoDS_Edge& e, Match m, Match preserve, double tol, const char* why) {
+    Handle(Geom_BSplineSurface) f;
+    face = faceNurbs(s, f);
+    side = sideOf(f, e, tol);
+    require(side >= 0, why);
+    n = fromSide(f, side);
+    v0 = n.tv.front(), v1 = n.tv.back();
+    if (n.u.deg < int(m) + 1) n.u.raiseDegreeTo(m == Match::Position ? n.u.deg : 3);
+    addRoom(n.u, int(m) + 1 + int(preserve) + 1);
+    was = rowsAt(n);
+    for (auto& p : was.h0.cp) weight += p[3] / double(was.h0.cp.size());
   }
-  // The surface keeps the speed it has across the edge, so its isocurves stay evenly spaced.
-  auto speed = [&](double t) { return euclid(was.h0.eval(t).data(), was.h1.eval(t).data()).Magnitude(); };
-  target->speed0 = speed(0), target->speed1 = speed(1);
-  const double mid = speed(0.5);
-  if (target->speed0 < 1e-3 * mid) target->speed0 = mid;
-  if (target->speed1 < 1e-3 * mid) target->speed1 = mid;
-  double wa = 0;
-  for (auto& p : was.h0.cp) wa += p[3] / double(was.h0.cp.size());
-  target->weight = wa;
-  auto* st = dynamic_cast<SideTarget*>(target.get());
-  if (st) {
-    target->weight = 1;
-    double wb = 0;
-    for (int i = 0; i <= 8; ++i) wb += target->at(i / 8.0).h[0][3] / 9;
-    target->weight = wa / wb;
-    st->settle();
+  gp_Pnt point(double t) const { return place(was.h0.eval(t)); }
+  gp_Vec into(double t) const { return euclid(was.h0.eval(t).data(), was.h1.eval(t).data()); }
+  double speed(double t) const { return into(t).Magnitude(); }
+  bool closed() const { return point(0).Distance(point(1)) < 1e-7; }
+  // The surface with other first rows; everything else stays as it is.
+  TopoDS_Face with(const std::function<Start(double)>& start, bool exact, int degree, std::vector<double> knots, Match m, double goal) const {
+    Spline v = n.v();
+    v.setDomain(0, 1);
+    v.raiseDegreeTo(std::min(std::max(v.deg, degree), 11));
+    knots = mergeKnots(v.interiorKnots(), knots, 1e-9);
+    std::vector<Fit> fit;
+    for (int r = 0; r <= int(m); ++r)
+      fit.push_back({[&, r](double x) {
+                       Num q[3];
+                       startRows(n.u.deg, n.u.t, start(x), q[0], q[1], q[2]);
+                       return q[r];
+                     },
+                     exact});
+    const std::vector<Spline> rows = fitRows(v.deg, knots, fit, goal);
+    Spline same;  // the rows that stay, in the same knots
+    same.deg = v.deg, same.t = clampedKnots(v.deg, 0, 1, knots), same.cp.assign(same.t.size() - std::size_t(v.deg) - 1, Num(1, 0.0));
+    makeCompatible(v, same);
+    v.setDomain(v0, v1);
+    Net back;
+    back.u = v, back.degV = n.u.deg, back.tv = n.u.t;
+    Net out = back.transposed();
+    for (int r = 0; r <= int(m); ++r) out.u.cp[std::size_t(r)] = flat(rows[std::size_t(r)]);
+    return withSurface(face, backToSurface(out, side), false);
   }
+};
 
-  // Everything along the edge in one set of degree and knots that also holds the target.
-  Spline v = n.v();
-  v.setDomain(0, 1);
-  int deg = std::max(v.deg, target->degree);
-  if (st && st->varying()) deg = std::max(deg, target->degree + int(m));
-  v.raiseDegreeTo(std::min(deg, 11));
-  std::vector<double> knots = mergeKnots(v.interiorKnots(), knotsFor(*target, v.deg), 1e-9);
-  const double goal = 1e-6;
-  std::vector<Spline> rowsNew;
-  for (int pass = 0; pass < 7; ++pass) {
-    const Num t = clampedKnots(v.deg, 0, 1, knots);
-    double e = 0;
-    rowsNew.clear();
-    for (int r = 0; r <= int(m); ++r) {
-      auto f = [&](double x) {
-        Num q[3];
-        startRows(n.u.deg, n.u.t, target->at(x), q[0], q[1], q[2]);
-        return q[r];
-      };
-      rowsNew.push_back(interpolate(v.deg, t, f));
-      if (!target->exact) e = std::max(e, rowError(rowsNew.back(), f));
-    }
-    if (e < goal || knots.size() > 400) break;
-    knots = halved(knots, v.deg);
+// How the finished surface meets the edge it was brought to.
+// `whole`: along all of that edge; else along the surface's own, which may be shorter.
+Continuity meeting(const TopoDS_Edge& e, const TopoDS_Shape& f, const TopoDS_Face& result, bool whole) {
+  BRepAdaptor_Curve c(e);
+  const gp_Pnt q = c.Value(0.5 * (c.FirstParameter() + c.LastParameter()));
+  TopoDS_Edge joint;
+  double best = 1e300;
+  for (TopExp_Explorer x(result, TopAbs_EDGE); x.More(); x.Next()) {
+    if (BRep_Tool::Degenerated(TopoDS::Edge(x.Current()))) continue;
+    double p0, p1;
+    Handle(Geom_Curve) k = BRep_Tool::Curve(TopoDS::Edge(x.Current()), p0, p1);
+    const double d = k->Value(nearestParameter(k, p0, p1, q)).Distance(q);
+    if (d < best) best = d, joint = TopoDS::Edge(x.Current());
   }
-  Spline all;  // bring the untouched rows into the same knots
-  all.deg = v.deg, all.t = clampedKnots(v.deg, 0, 1, knots), all.cp.assign(all.t.size() - std::size_t(v.deg) - 1, Num(1, 0.0));
-  Spline dummy = all;
-  makeCompatible(v, dummy);
-  v.setDomain(v0, v1);
-  Net vn;  // back to rows across the edge
-  vn.u = v;
-  vn.degV = n.u.deg;
-  vn.tv = n.u.t;
-  Net out = vn.transposed();
-  for (int r = 0; r <= int(m); ++r) out.u.cp[std::size_t(r)] = flat(rowsNew[std::size_t(r)]);
-  const Handle(Geom_BSplineSurface) done = backToSurface(out, side);
-  const TopoDS_Face result = withSurface(fa, done, false);
-  if (reached) {
-    // Measured on the finished surface, along the edge it was matched to.
-    *reached = Continuity{};
-    if (!faceB.IsNull()) {
-      TopoDS_Edge joint;
-      double best = 1e300;
-      const gp_Pnt q = target->point(0.5);
-      for (TopExp_Explorer x(result, TopAbs_EDGE); x.More(); x.Next()) {
-        if (BRep_Tool::Degenerated(TopoDS::Edge(x.Current()))) continue;
-        double p0, p1;
-        Handle(Geom_Curve) c = BRep_Tool::Curve(TopoDS::Edge(x.Current()), p0, p1);
-        const double d = c->Value(nearestParameter(c, p0, p1, q)).Distance(q);
-        if (d < best) best = d, joint = TopoDS::Edge(x.Current());
-      }
-      *reached = edgeContinuity(eb, faceB, joint, result);
-    }
-  }
-  return result;
+  return whole ? edgeContinuity(e, f, joint, result) : edgeContinuity(joint, result, e, f);
+}
+void take(Continuity& r, const Continuity& k) {
+  if (k.distance * 1000 + k.angle > r.distance * 1000 + r.angle) r.worst = k.worst;
+  r.distance = std::max(r.distance, k.distance), r.angle = std::max(r.angle, k.angle);
+  r.curvature = std::max(r.curvature, k.curvature), r.curvatureRatio = std::max(r.curvatureRatio, k.curvatureRatio);
 }
 
-TopoDS_Shape blendSurface(const TopoDS_Shape& edge1, const TopoDS_Shape& face1, const TopoDS_Shape& edge2, const TopoDS_Shape& face2,
-                          Match m1, Match m2, double bulge1, double bulge2) {
-  const TopoDS_Edge e1 = oneEdge(edge1), e2 = oneEdge(edge2);
-  const double size = std::max(1.0, geom::boundingBox(edge1).diagonal());
-  auto a = targetOf(e1, face1, 1e-6 * size), b = targetOf(e2, face2, 1e-6 * size);
-  if (face1.IsNull()) m1 = Match::Position;
-  if (face2.IsNull()) m2 = Match::Position;
-  const bool closed = a->point(0).Distance(a->point(1)) < 1e-7;
-  require(closed == (b->point(0).Distance(b->point(1)) < 1e-7), "a closed edge cannot be blended to an open one");
-  face(*b, a->point(0), a->point(1));
-  if (closed) {
-    double d[2] = {0, 0};
-    for (int f = 0; f < 2; ++f) {
-      b->flip = f == 1;
-      for (double t : {0.25, 0.5, 0.75}) d[f] += a->point(t).Distance(b->point(t));
-    }
-    b->flip = d[1] < d[0];
-  }
-  // Speeds follow the width of the gap, so the blend bulges evenly.
-  double w0 = a->point(0).Distance(b->point(0)), w1 = a->point(1).Distance(b->point(1));
-  const double wm = a->point(0.5).Distance(b->point(0.5));
-  require(wm > 1e-9 || w0 > 1e-9, "the two edges are in the same place");
-  w0 = std::max(w0, 0.05 * wm), w1 = std::max(w1, 0.05 * wm);
-  a->speed0 = bulge1 * w0, a->speed1 = bulge1 * w1;
-  b->speed0 = bulge2 * w0, b->speed1 = bulge2 * w1;
-  int deg = std::max({a->degree, b->degree, 1});
-  for (Target* g : {a.get(), b.get()})
-    if (auto* st = dynamic_cast<SideTarget*>(g)) {
-      double wb = 0;
-      for (int i = 0; i <= 8; ++i) wb += g->at(i / 8.0).h[0][3] / 9;
-      g->weight = 1 / wb;
-      // Speeds were given along the target as it now runs.
-      const double u0 = st->unit(0), u1 = st->unit(1), um = std::max(1e-12, st->unit(0.5));
-      st->k0 = g->speed0 / (u0 > 1e-6 * um ? u0 : um), st->k1 = g->speed1 / (u1 > 1e-6 * um ? u1 : um);
-      if (std::abs(st->k0 - st->k1) < 0.05 * std::max(st->k0, st->k1)) st->k0 = st->k1 = 0.5 * (st->k0 + st->k1);
-      if (st->varying()) deg = std::max(deg, g->degree + int(g == a.get() ? m1 : m2));
-    }
-  deg = std::min(deg, 11);
-  const int d = int(m1) + int(m2) + 1;  // across
-  const Num tu = clampedKnots(d, 0, 1, {});
-  std::vector<double> knots = mergeKnots(knotsFor(*a, deg), knotsFor(*b, deg), 1e-9);
-  std::vector<Spline> rows;
-  for (int pass = 0; pass < 7; ++pass) {
-    const Num t = clampedKnots(deg, 0, 1, knots);
-    double e = 0;
-    rows.assign(std::size_t(d + 1), {});
-    for (int s = 0; s < 2; ++s) {
-      const Target& g = s == 0 ? *a : *b;
-      for (int r = 0; r <= int(s == 0 ? m1 : m2); ++r) {
-        auto f = [&](double x) {
-          Num q[3];
-          startRows(d, tu, g.at(x), q[0], q[1], q[2]);
-          return q[r];
-        };
-        Spline sp = interpolate(deg, t, f);
-        if (!g.exact) e = std::max(e, rowError(sp, f));
-        rows[std::size_t(s == 0 ? r : d - r)] = std::move(sp);
+}  // namespace
+
+std::vector<EdgeOf> chainFrom(const EdgeOf& start, const std::vector<EdgeOf>& among, double tol, double degrees) {
+  struct Tip {
+    gp_Pnt p;
+    gp_Vec d;  // leaving the edge
+  };
+  auto tip = [](const TopoDS_Shape& s, bool last) {
+    BRepAdaptor_Curve c(oneEdge(s));
+    Tip r;
+    c.D1(last ? c.LastParameter() : c.FirstParameter(), r.p, r.d);
+    if (!last) r.d.Reverse();
+    return r;
+  };
+  std::vector<EdgeOf> r{start};
+  std::vector<bool> used(among.size(), false);
+  for (std::size_t i = 0; i < among.size(); ++i)
+    used[i] = BRep_Tool::Degenerated(TopoDS::Edge(among[i].edge)) || among[i].edge.IsSame(start.edge);
+  const Tip first = tip(start.edge, false);
+  for (int way = 1; way >= 0; --way) {
+    Tip at = tip(start.edge, way == 1);
+    if (way == 1 && at.p.Distance(first.p) < tol) return r;  // closed on its own
+    for (bool more = true; more;) {
+      more = false;
+      double best = degrees / kDeg;
+      std::size_t pick = 0;
+      bool far = false;
+      for (std::size_t i = 0; i < among.size(); ++i) {
+        if (used[i]) continue;
+        for (bool last : {false, true}) {
+          const Tip t = tip(among[i].edge, last);
+          if (t.p.Distance(at.p) > tol || t.d.Magnitude() < 1e-12 || at.d.Magnitude() < 1e-12) continue;
+          if (const double a = t.d.Reversed().Angle(at.d); a < best) best = a, pick = i, far = !last, more = true;
+        }
       }
+      if (!more) break;
+      used[pick] = true;
+      if (way == 1) r.push_back(among[pick]);
+      else r.insert(r.begin(), among[pick]);
+      at = tip(among[pick].edge, far);
+      if (way == 1 && at.p.Distance(first.p) < tol) return r;  // all the way round
     }
-    if (e < 1e-6 || knots.size() > 400) break;
-    knots = halved(knots, deg);
   }
-  Net n;
-  n.u.deg = d;
-  n.u.t = tu;
-  n.degV = deg;
-  n.tv = clampedKnots(deg, 0, 1, knots);
-  for (auto& r : rows) n.u.cp.push_back(flat(r));
-  BRepBuilderAPI_MakeFace mk(toSurface(n), Precision::Confusion());
-  require(mk.IsDone(), "the blend came out degenerate");
-  return mk.Face();
+  return r;
+}
+
+Matched matchSurface(const TopoDS_Shape& a, const TopoDS_Shape& edgeA, const std::vector<EdgeOf>& chain, const MatchOptions& o) {
+  const Match m = o.continuity;
+  require(!chain.empty(), "pick an edge to match");
+  const bool curve = chain[0].face.IsNull();
+  require(!curve || m == Match::Position, "a free curve can only be matched in position; pick a surface edge");
+  const double size = std::max(1.0, geom::boundingBox(a).diagonal()), goal = std::max(1e-6, 5e-8 * size);
+  const SideNet s(a, oneEdge(edgeA), m, o.preserveOtherEnd, 1e-5 * size, "pick an untrimmed edge of the surface to change (a whole side of it)");
+
+  auto target = targetOf(chain, 1e-6 * size);
+  const bool closed = s.closed();
+  require(closed == (target->point(0).Distance(target->point(1)) < 1e-7), "a closed edge cannot be matched to an open one");
+  auto edge = [&](double t) { return s.point(t); };
+  target->align(edge, closed);
+  auto* st = dynamic_cast<SideTarget*>(target.get());
+  if (o.closestPoints && !closed) {
+    require(!o.average, "averaging goes end to end; turn ClosestPoints or Average off");
+    Target* g = target.get();
+    std::vector<double> x;
+    for (int i = 0; i <= 32; ++i) x.push_back(g->nearest(edge(i / 32.0)));
+    for (std::size_t i = 0; i + 1 < x.size(); ++i)
+      require((x[i + 1] - x[i]) * (x.back() - x.front()) > 1e-9, "the edge reaches past the ends of the target, or turns back beside it; match it end to end");
+    target->pace = [g, edge](double t) { return g->nearest(edge(t)); };
+  }
+  // The surface keeps the speed it has across the edge, so its isocurves stay evenly spaced.
+  target->speed0 = s.speed(0), target->speed1 = s.speed(1);
+  const double mid = s.speed(0.5);
+  if (target->speed0 < 1e-3 * mid) target->speed0 = mid;
+  if (target->speed1 < 1e-3 * mid) target->speed1 = mid;
+  if (o.isocurves == Isocurves::Preserve || o.isocurves == Isocurves::Perpendicular) {
+    const Target* g = target.get();
+    const bool keep = o.isocurves == Isocurves::Preserve;
+    target->cross = [&s, g, keep](double t) {
+      Cross c;
+      c.speed = g->speed(t);
+      if (keep) return c.toward = s.into(t), c;
+      // Square to the edge: the part of the usual direction that does not run along it.
+      const double e = 1e-5, t0 = std::max(0.0, t - e), t1 = std::min(1.0, t + e);
+      gp_Vec along(g->point(t0), g->point(t1));
+      Cross plain;
+      const Start b = g->straight(t);
+      gp_Vec w = euclid(b.h[0].data(), b.h[1].data());
+      if (along.Magnitude() > 1e-12) along.Normalize(), w -= along * w.Dot(along);
+      return c.toward = w, c;
+    };
+  }
+  target->weight = s.weight;
+  if (st) {
+    target->weight = 1;
+    st->settle();
+    double wb = 0;
+    for (int i = 0; i <= 8; ++i) wb += target->at(i / 8.0).h[0][3] / 9;
+    target->weight = s.weight / wb;
+  }
+  int degree = target->degree;
+  if (st && st->varying()) degree += int(m);
+  Matched r;
+  if (!o.average) {
+    const int d = std::max(degree, s.n.degV);
+    const TopoDS_Face f = s.with([&](double t) { return target->at(t); }, target->isExact(), degree, target->knotsFor(d), m, goal);
+    r.surface = f;
+    if (!curve)
+      for (auto& e : chain) take(r.reached, meeting(oneEdge(e.edge), e.face, f, !target->pace));
+    return r;
+  }
+
+  // Averaging: halfway between the surface as it runs into its edge and the other one carried on
+  // across. Both then take their first rows from that one family of curves, each on its side.
+  require(!curve && chain.size() == 1 && st, "Average needs an untrimmed edge of a single surface to match");
+  const SideNet q(chain[0].face, oneEdge(chain[0].edge), m, o.preserveOtherEnd, 1e-5 * size, "Average needs an untrimmed edge to match");
+  st->cross = nullptr;
+  const double k = 0.5 * (st->k0 + st->k1);
+  st->k0 = st->k1 = k;
+  auto half = [&](double t) {
+    Start h = target->at(t);
+    const Num own[3] = {s.was.h0.eval(t), s.was.h1.eval(t), s.was.h2.eval(t)};
+    for (std::size_t i = 0; i < 3; ++i)
+      for (std::size_t c = 0; c < 4; ++c) h.h[i][c] = 0.5 * (h.h[i][c] + own[i][c]);
+    return h;
+  };
+  const bool exact = target->isExact();
+  const int d = std::max(target->degree, s.n.degV);
+  Spline mine = s.was.h0;
+  const std::vector<double> theirs = target->knotsFor(d);
+  const TopoDS_Face f = s.with(half, exact, d, theirs, m, goal);
+  std::vector<double> back;  // this surface's knots along the edge, as the other one counts them
+  mine.raiseDegreeTo(d);
+  for (double t : mine.interiorKnots())
+    if (const double x = target->xOf(t); x > 1e-9 && x < 1 - 1e-9) back.push_back(x);
+  if (target->shift != 0) back.insert(back.end(), std::size_t(d), target->xOf(target->flip ? 1 : 0));
+  std::sort(back.begin(), back.end());
+  const TopoDS_Face e = q.with(
+      [&](double x) {
+        Start h = half(target->tOf(x));
+        const double w = 1 / target->weight;
+        for (std::size_t c = 0; c < 4; ++c) h.h[0][c] *= w, h.h[1][c] *= -w / k, h.h[2][c] *= w / (k * k);
+        return h;
+      },
+      exact, d, back, m, goal);
+  r.surface = f, r.other = e;
+  // Measured between the two new surfaces, along the edge they share.
+  const gp_Pnt at = place(half(0.5).h[0]);
+  TopoDS_Edge joint;
+  double best = 1e300;
+  for (TopExp_Explorer x(e, TopAbs_EDGE); x.More(); x.Next()) {
+    if (BRep_Tool::Degenerated(TopoDS::Edge(x.Current()))) continue;
+    double p0, p1;
+    Handle(Geom_Curve) c = BRep_Tool::Curve(TopoDS::Edge(x.Current()), p0, p1);
+    if (const double g = c->Value(nearestParameter(c, p0, p1, at)).Distance(at); g < best) best = g, joint = TopoDS::Edge(x.Current());
+  }
+  r.reached = meeting(joint, e, f, true);
+  return r;
 }
 
 TopoDS_Shape mergeSurfaces(const TopoDS_Shape& a, const TopoDS_Shape& b, bool smooth, double tol) {
