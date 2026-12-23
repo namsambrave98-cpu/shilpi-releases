@@ -98,6 +98,26 @@ inside a model. Move or rotate it like any curve; `Flip` turns it round;
 `ClippingSections` draws the curves where it cuts the objects. Up to eight
 cut a view at once. See *Clipping planes* below for views, objects and depth.
 
+### More views
+
+Point at a view's title and open its menu, then **Viewport layout**: split the view, open a new one, close it, or take it into a window of its own. The same is in View > Viewport layout and as commands: SplitViewportVertical, SplitViewportHorizontal, NewViewport, NewFloatingViewport, ToggleFloatingViewport, CloseViewport, 3View and 4View (back to the usual four). Drag the border between views to size them. There can be ten.
+
+WindowLayout keeps the panels and views under a name and brings them back. ViewportProperties shows the lens, the camera and what it looks at. WalkAbout walks with the arrow keys, Turntable keeps turning, TiltView turns the picture.
+
+### Guides and SmartTrack
+
+- **AddGuide** draws an endless line by two points; the cursor snaps to guides and to where they cross. RemoveGuide takes one away, or all. They are kept in the file.
+- **SmartTrack** (status bar): while a command asks for a point, rest on a snap for half a second. Lines along the construction plane then run from that point and hold the cursor, also where two of them cross. Rest on it again to let go.
+- **NamedCPlane** keeps construction planes, **MPlane** ties one to an object so that it moves and turns with it, **AutoAlignCPlane** puts it on whatever you select.
+
+### Places kept by name
+
+NamedPosition keeps where objects are and puts them back there, however they were moved or turned. Snapshots keep positions, hidden and locked objects, layers, colours and materials together.
+
+### Macros that wait
+
+In Macros and command files, `Pause` waits for one answer and `MultiPause` until the command ends: `Circle Pause` on one line, `25` on the next.
+
 ## Mouse
 
 | Action | Effect |
@@ -213,6 +233,12 @@ Commands here change the control points and knots themselves; trims and holes st
 - **Mending:** `RemoveMicroEdges` takes out slivers and tiny edges that make `Check` say an object is not valid.
 - **Joining:** `Join` joins edges within twice the tolerance and never moves the surfaces. `JoinEdge` closes wider gaps, `UnjoinEdge` opens a joined edge, `NonmanifoldMerge` lets more than two surfaces share one. `ShowEdges` marks naked edges in magenta and non-manifold ones in orange.
 
+MoveEdge moves an edge of a solid and FoldFace turns faces about an axis; the faces around follow. SolidPtOn shows the corners of a solid as points to drag.
+
+### Cages
+
+CageEdit bends objects by a few points round them. Pick the objects, then a box, a line or a curve as control; drag its points (PointsOn shows them) and the objects follow. ReleaseFromCage lets go and keeps the shape; ExtractOriginalCaptives gives the shape from before.
+
 ## Blocks
 - `Block` (Ctrl+B) keeps picked objects once, under a name, and puts one use of them in their place. `Insert` (Ctrl+I)
   puts more uses in the model, at any scale and turn, or brings in a whole file as a block. A linked file can be read
@@ -234,6 +260,8 @@ Commands here change the control points and knots themselves; trims and holes st
 - Most other commands take meshes too: moving and bending, Trim and Split, Section, Contour, Volume, Make2D, prints.
 - `MeshToNURB` turns a mesh into surfaces, one for each flat patch. `MeshRepair` tells what is wrong with a mesh and
   mends what it can. Colours given to vertices or faces are kept in files but not drawn yet.
+
+ShrinkWrap makes one closed mesh round anything, open or overlapping, for printing. ThicknessAnalysis colours where solids and closed meshes are thin; ThicknessAnalysisOff ends it.
 
 ## Drafting
 

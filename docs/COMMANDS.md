@@ -11,11 +11,14 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `-PrintView` |  | All | Print a model view to a PDF file: everything in it, on one sheet at a scale |
 | `3DFace` |  | All | One mesh face by three or four corners |
 | `4View` |  | All | Four views: Top, Front, Right and Perspective |
+| `AddGuide` |  | All | Endless guide lines that the cursor snaps to |
 | `AddLevel` | NewLevel | All | Add or move a building level (storey) at an elevation |
 | `AddNgonsToMesh` |  | All | Show flat groups of mesh faces as one face each |
 | `AddObjectsToBlock` |  | All | Move objects into a block; every use of it gets them |
 | `AddToGroup` |  | All | Add objects to the group of another object |
 | `Align` |  | All | Line objects up by their edges or centres, or onto a curve, a line or a plane |
+| `AlignProfiles` |  | Model | Move and stretch a curve so that it is as long as another one in a direction |
+| `AlignVertices` |  | Model | Bring mesh vertices that nearly meet to one place, within one mesh or between several |
 | `Angle` |  | All | Measure the angle between two lines given by points |
 | `AnnotationOverride` | DimOverride | All | Change one setting of chosen text and dimensions, over their style |
 | `ApplyBoxMapping` |  | All | Lay a texture on objects from the six sides of a box |
@@ -65,6 +68,8 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `BoxEdit` |  | All | Set the size, scale, position and rotation of objects by numbers |
 | `BringForward` |  | All | Draw flat objects one step further to the front |
 | `BringToFront` |  | All | Draw flat objects over all others |
+| `Cage` |  | Model | Box of points to bend other objects with (CageEdit ties them to it) |
+| `CageEdit` |  | Model | Bend objects smoothly by moving the points of a cage, a curve or a surface |
 | `Calc` |  | All | A calculator: 2*(3+4)^2, sqrt(2), sin(30); ans is the last answer |
 | `CalcRPN` |  | All | A calculator that takes numbers first and signs after: 3 4 + 2 * |
 | `Cap` |  | Model | Fill flat openings to make a closed solid |
@@ -201,6 +206,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `DupLayer` |  | All | Make a copy of a layer, with or without its objects |
 | `DupMeshEdge` |  | All | Copy picked mesh edges as curves |
 | `DupMeshHoleBoundary` |  | All | Copy the border of mesh holes as curves: pick an edge of each |
+| `EarthAnchorPoint` |  | All | Where on Earth a point of the model is |
 | `EdgeContinuity` |  | All | Report gap, tangency and curvature along joined edges, or between two picked edges |
 | `EdgeSrf` |  | All | Surface from 2, 3 or 4 edge curves |
 | `EditClippingDrawings` |  | Model | Change what clipping drawings show |
@@ -244,6 +250,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `ExtractMeshFacesByEdgeLength` |  | All | Take out mesh faces with an edge length in a range |
 | `ExtractMeshPart` |  | All | Take out the part of a mesh around a picked face, up to its unwelded edges |
 | `ExtractNonManifoldMeshEdges` |  | All | Take out the mesh faces at edges shared by more than two faces |
+| `ExtractOriginalCaptives` |  | Model | Copies of bent objects as they were before a cage bent them |
 | `ExtractPipedCurve` |  | Model | The centre line of pipes |
 | `ExtractPt` |  | All | Place point objects at the corners (vertices) of curves, surfaces and solids |
 | `ExtractRenderMesh` |  | All | Copy the mesh that shaded views show |
@@ -277,11 +284,13 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `FitCrv` |  | All | Rebuild curves as one smooth curve of a set degree within a tolerance |
 | `FitCurveToSurface` |  | All | Fit curves onto a surface so they lie on it |
 | `FitSrf` |  | All | Refit surfaces with fewer control points within a tolerance |
+| `FixedLengthCrvEdit` |  | Model | Pull a point of a curve somewhere else; its length and its ends stay |
 | `FlatProfile` | Flatten, LayFlat | Draft | Copy the largest flat face of each object onto the world XY plane |
 | `FlattenSrf` |  | All | Flat outline curves of a developable surface, laid at the world origin |
 | `Flip` |  | All | Reverse the normal direction of surfaces (or the side a clipping plane cuts) |
 | `Flow` |  | All | Move objects from a base curve to a target curve, following its bends |
 | `FlowAlongSrf` |  | All | Move objects from one surface onto another, keeping their place and height on it |
+| `FoldFace` |  | Model | Turn faces of a solid or a joined surface about an axis; the faces around follow |
 | `Fullscreen` |  | All | Fill the screen with the window, or restore it |
 | `GCon` |  | All | Report how two curves meet at their nearest ends: position, tangency, curvature |
 | `GetDocumentUserText` |  | All | Say what the document keeps under a key |
@@ -298,6 +307,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `HatchEdit` | EditHatch | All | Change the pattern, scale, rotation or background of hatches |
 | `HatchRotation` |  | All | Set the rotation of hatches |
 | `HatchScale` |  | All | Set the scale of hatches |
+| `HBar` |  | Model | Change a curve's direction at a point with a handle; the point stays |
 | `Heightfield` |  | All | A surface from an image's brightness (white is high) |
 | `Helix` |  | All | Helix around an axis, by radius and number of turns |
 | `Help` |  | All | Explain a command: Help <name> |
@@ -310,6 +320,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `HistoryUpdate` |  | All | Remake every object that has history from its inputs now |
 | `Hydrostatics` |  | Model | How a closed body floats: volume, centre and areas below a water level |
 | `Hyperbola` |  | All | One branch of a hyperbola by centre, vertex and an end point |
+| `Hyperlink` |  | All | Tie a web address or a file to objects (empty takes it away) |
 | `IfcClass` | BimType | BIM | Give objects an IFC building element class |
 | `ImportHatchPatterns` | HatchImport | All | Add hatch patterns from a pattern file (.pat) |
 | `ImportMaterial` |  | All | Bring in a material file (.akm) |
@@ -407,11 +418,15 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `ModifyRadius` |  | All | Give circles and arcs another radius |
 | `Move` | M | All | Move objects from one point to another |
 | `MoveCrv` |  | All | Move one piece of a polyline or joined curve; its neighbours follow |
+| `MoveEdge` |  | Model | Move an edge of a solid or a joined surface; the faces around it follow |
 | `MoveFace` |  | Model | Move a face of a solid along its normal; the faces around it follow |
 | `MoveHole` |  | Model | Move a hole: it closes where it was and opens where you put it |
 | `MoveLayout` |  | All | Move a page up or down the list |
 | `MoveTargetToObjects` |  | All | Centre the active view on the selected objects |
+| `MoveUntrimmedEdge` |  | Model | Move an edge of untrimmed surfaces; the control points further in stay |
+| `MoveUntrimmedFace` |  | Model | Move a face of untrimmed surfaces; the control points of its neighbours follow at the joints |
 | `MoveUVN` |  | All | Move a surface's control point along the surface's own directions |
+| `NamedPosition` |  | All | Remember where objects are under a name, and put them back there |
 | `NamedView` |  | All | Save, Restore, Delete or List named views (kept in the file) |
 | `NetworkSrf` |  | All | Surface through a network of curves in two directions |
 | `NewAnnotationStyle` |  | All | Add a ready-made style: millimetres, metres or feet and inches at a drawing scale |
@@ -441,6 +456,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `Paraboloid` |  | Model | Paraboloid dish by vertex, focus distance and depth |
 | `Parallel` |  | All | Draw the active perspective view without perspective |
 | `Patch` |  | All | Surface fitted through curves and points |
+| `PatchSingleFace` |  | Model | Close a hole of a mesh one face at a time: pick three or four corners of it |
 | `Perspective` |  | All | Draw the active view in perspective |
 | `PerspectiveAngle` |  | All | Set the active perspective view's angle in degrees |
 | `Picture` | PictureFrame | All | Lay a picture (PNG or JPG) in the model, to draw over or to show |
@@ -494,12 +510,14 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `ReducePolyline` |  | All | Remove polyline corners that lie within a tolerance of a straight run |
 | `RefitTrim` |  | All | Rebuild a surface so a trim edge that crosses it becomes an untrimmed edge |
 | `RefreshAllTextures` |  | All | Read the pictures from their files again |
+| `ReleaseFromCage` |  | Model | Let objects go from the cage that bends them; they keep their shape |
 | `RemapCPlane` |  | All | Turn objects from one view's construction plane to another's |
 | `RememberCopyOptions` |  | All | Keep Copy=Yes or Copy=No from one use of a command to the next |
 | `RemoveAllNakedMicroEdges` |  | All | Take very small open edges out of surfaces and polysurfaces |
 | `RemoveControlPoint` |  | All | Take out the control point (on a surface the row) nearest a point; the shape changes a little |
 | `RemoveFaceMaterials` |  | All | Take away the materials given to single faces |
 | `RemoveFromGroup` |  | All | Take objects out of their outermost group, leaving the rest of it |
+| `RemoveGuide` |  | All | Take away guide lines |
 | `RemoveKnot` |  | All | Remove the knot of a curve or surface nearest a point |
 | `RemoveMappingChannel` |  | All | Take a mapping channel off objects (0 = all of them) |
 | `RemoveMicroEdges` |  | All | Take edges and slivers of faces out that are too small to matter, and close up behind them |
@@ -548,6 +566,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `SelBlockInstanceNamed` |  | All | Select every use of one block |
 | `SelBoundary` |  | All | Select objects inside a closed flat curve, seen along the curve's plane normal |
 | `SelBox` |  | All | Select objects lying wholly inside a box given by two opposite corners |
+| `SelCaptives` |  | Model | Select the objects that a control bends |
 | `SelChain` |  | All | Select curves that join end to end with a picked curve |
 | `SelChildren` |  | All | Select the objects made with history from the selected ones |
 | `SelClippingPlane` |  | All | Select every clipping plane |
@@ -558,6 +577,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `SelClosedSrf` |  | All | Select all single surfaces that close on themselves (sphere, torus ...) |
 | `SelColor` |  | All | Select objects shown in a colour (#rrggbb) |
 | `SelConnectedMeshFaces` |  | All | Pick the mesh faces around one, as far as the mesh bends less than an angle |
+| `SelControls` |  | Model | Select every cage and control that bends something |
 | `SelCrv` |  | All | Select all curves |
 | `SelDetail` |  | All | Select every detail on the page |
 | `SelDim` |  | All | Select all dimensions |
@@ -571,6 +591,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `SelDot` |  | All | Select all dots |
 | `SelDup` |  | All | Select copies that sit exactly on another object (the first of each stays unselected) |
 | `SelDupAll` |  | All | Select every object that has an exact copy, including the first |
+| `Select` |  | All | Pick objects and leave them selected, for scripts |
 | `SelectionFilter` |  | All | Turn the selection filter on or off |
 | `SelectionFilterEdges` |  | All | Allow or stop picking edges |
 | `SelectionFilterEnable` |  | All | Turn the selection filter on or off |
@@ -681,12 +702,14 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `ShowSelectedInDetail` |  | All | Show some of the objects hidden in the active detail |
 | `ShrinkTrimmedSrf` |  | All | Shrink a trimmed surface's underlying surface to its trims |
 | `ShrinkTrimmedSrfToEdge` |  | All | Cut a trimmed surface's underlying surface down to its trim edges |
+| `ShrinkWrap` |  | Model | One closed mesh round surfaces, solids and meshes, whatever holes or overlaps they have |
 | `Silhouette` |  | All | Outline curves of objects as seen along the construction plane normal |
 | `SimplifyCrv` |  | All | Replace curve pieces that are really straight or circular with true lines and arcs |
 | `Slab` | Floor | All | Slab from a closed curve, going down from the current level |
 | `Smash` |  | All | Flatten a surface quickly by laying out its (u, v) lengths |
 | `Smooth` |  | All | Even out the control points of curves and surfaces (each moves towards its neighbours) |
 | `Snap` |  | All | Turn grid snap on or off |
+| `Snapshots` |  | All | Remember places, hidden objects, layers, colours and materials together under a name, and bring them back |
 | `SnapSize` |  | All | How near, in pixels, the cursor must come to snap |
 | `SnapToOccluded` |  | All | Also snap to points hidden behind surfaces |
 | `SoftEditCrv` |  | All | Pull a place on a curve; the curve around it follows less and less |
@@ -704,6 +727,8 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `SplitMeshWithCurve` |  | All | Cut meshes along curves seen square to the construction plane |
 | `Splop` |  | All | Wrap copies of objects onto a surface, sized by a sphere round them and a sphere on the surface |
 | `Squish` |  | All | Flatten a doubly curved surface, keeping its lengths as close as possible |
+| `SquishBack` |  | Model | Carry curves and points from a flat pattern back onto the surface it was made from |
+| `SquishInfo` |  | Model | How much a flat pattern was stretched and squeezed |
 | `SrfControlPtGrid` |  | All | A surface whose control points are a grid of points, given row by row |
 | `SrfPt` |  | All | Surface from 3 or 4 corner points |
 | `SrfPtGrid` |  | All | A surface through a grid of points, given row by row |
@@ -714,6 +739,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `SwapMeshEdge` |  | All | Turn the edge between two mesh triangles the other way |
 | `Sweep1` |  | Model | Sweep a profile along one rail |
 | `Sweep2` |  | All | Surface from cross sections swept along two rails |
+| `Symmetry` |  | Model | Mirror a curve or a surface so that the two halves join smoothly |
 | `SynchronizeCPlanes` |  | All | Use the active view's construction plane in every view |
 | `SynchronizeRenderColors` |  | All | Give objects a plain material of the colour they are drawn in |
 | `SynchronizeViews` |  | All | Give the parallel views the active view's centre and scale |
@@ -721,6 +747,8 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `Taper` |  | All | Narrow or widen objects along an axis |
 | `Text` | T | All | Place text on the construction plane |
 | `TextObject` |  | All | Letters as curves, surfaces or solids |
+| `ThicknessAnalysis` |  | Model | Show how thick solids and closed meshes are: coloured copies, red where they are thin |
+| `ThicknessAnalysisOff` |  | Model | Take away the coloured copies of ThicknessAnalysis and show the objects again |
 | `TitleBlock` | Title | All | Fill in a title block field for every sheet |
 | `ToggleLeftSidebar` |  | All | Show or hide the tool palette |
 | `ToggleRightSidebar` |  | All | Show or hide the side panel |

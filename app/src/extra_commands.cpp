@@ -775,6 +775,24 @@ bool App::extraCommand(const std::string& line) {
     return say("DragMode CPlane, World or View");
   }
 
+  if (h == "selcontrolpoint") {
+    if (pointsOn_.empty()) return say("No control points are on (PointsOn shows them)");
+    for (auto id : pointsOn_)
+      if (auto* n = controlNet(id))
+        for (int k = 0; k < int(n->points.size()); ++k)
+          if (!hiddenPoints_.count({id, k})) cpSel_.insert({id, k});
+    return say(std::to_string(cpSel_.size()) + " control points picked");
+  }
+  if (h == "gradientview") return flip(gradient_, "Shaded backdrop");
+  if (h == "openurl") {
+    if (rest.rfind("https://", 0) != 0 && rest.rfind("http://", 0) != 0) return say("OpenURL https://...: opens the page in your browser");
+    return openWithSystem(rest), true;
+  }
+  if (h == "fileexplorer") {
+    if (currentPath_.empty()) return say("Save the file first; FileExplorer then opens its folder");
+    return openWithSystem(std::filesystem::path(currentPath_).parent_path().string()), true;
+  }
+
   // ---- windows and scripts
   if (h == "windowlayout" || h == "savewindowlayout") {
     const bool save = h == "savewindowlayout" || a == "save";

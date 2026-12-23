@@ -4,6 +4,7 @@
 #include <akriti/document.hpp>
 
 #include <TopoDS_Shape.hxx>
+#include <gp_Trsf.hxx>
 
 #include <vector>
 
@@ -16,5 +17,6 @@ int nearest(const TopoDS_Shape& s, const Vec3& p);
 // Straight edges stay straight and flat faces stay flat where they can; a face with four sides
 // may twist. Throws GeometryError when a face cannot follow.
 TopoDS_Shape move(const TopoDS_Shape& s, const std::vector<int>& which, const Vec3& delta);
+TopoDS_Shape move(const TopoDS_Shape& s, const std::vector<int>& which, const gp_Trsf& by);  // the corners turn or move by it
 
 }  // namespace ak::corners

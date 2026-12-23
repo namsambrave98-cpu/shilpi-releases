@@ -93,14 +93,15 @@ static TopoDS_Shape together(const std::vector<TopoDS_Shape>& faces, bool solid,
   return so;
 }
 
-TopoDS_Shape move(const TopoDS_Shape& s, const std::vector<int>& which, const Vec3& delta) {
+TopoDS_Shape move(const TopoDS_Shape& s, const std::vector<int>& which, const gp_Trsf& by) {
   const auto vm = vertices(s);
   std::set<int> moved;
   for (int i : which) {
     if (i < 0 || i >= vm.Extent()) throw GeometryError("no such corner");
     moved.insert(i + 1);
   }
-  if (moved.empty() || delta.length() < 1e-12) return s;
+  if (moved.empty()) return s;
+  auto goesTo = [&](const TopoDS_Vertex& v) { return occ::toVec(BRep_Tool::Pnt(v).Transformed(by)) - occ::toVec(BRep_Tool::Pnt(v)); };
   auto goes = [&](const TopoDS_Vertex& v) { return moved.count(vm.FindIndex(v)) > 0; };
   TopTools_IndexedMapOfShape em;
   TopExp::MapShapes(s, TopAbs_EDGE, em);
@@ -110,11 +111,9 @@ TopoDS_Shape move(const TopoDS_Shape& s, const std::vector<int>& which, const Ve
     const TopoDS_Vertex a = TopExp::FirstVertex(e), b = TopExp::LastVertex(e);
     if (a.IsNull() || b.IsNull() || (!goes(a) && !goes(b))) continue;
     if (BRep_Tool::Degenerated(e)) throw GeometryError("the tip of a cone or a ball cannot be moved");
-    const Vec3 da = goes(a) ? delta : Vec3{}, db = goes(b) ? delta : Vec3{};
+    const Vec3 da = goes(a) ? goesTo(a) : Vec3{}, db = goes(b) ? goesTo(b) : Vec3{};
     if (a.IsSame(b) || goes(a) == goes(b)) {
-      gp_Trsf t;
-      t.SetTranslation(occ::V(delta));
-      fresh[i] = TopoDS::Edge(e.Moved(TopLoc_Location(t)));
+      fresh[i] = TopoDS::Edge(e.Moved(TopLoc_Location(by)));
       continue;
     }
     BRepAdaptor_Curve c(e);
@@ -150,9 +149,7 @@ TopoDS_Shape move(const TopoDS_Shape& s, const std::vector<int>& which, const Ve
       continue;
     }
     if (all) {
-      gp_Trsf t;
-      t.SetTranslation(occ::V(delta));
-      faces.push_back(f.Moved(TopLoc_Location(t)));
+      faces.push_back(f.Moved(TopLoc_Location(by)));
       continue;
     }
     // The borders again, the outer one first.
@@ -205,6 +202,12 @@ TopoDS_Shape move(const TopoDS_Shape& s, const std::vector<int>& which, const Ve
   }
   const bool solid = TopExp_Explorer(s, TopAbs_SOLID).More();
   return together(faces, solid, 1e-4);
+}
+TopoDS_Shape move(const TopoDS_Shape& s, const std::vector<int>& which, const Vec3& delta) {
+  if (delta.length() < 1e-12) return s;
+  gp_Trsf t;
+  t.SetTranslation(occ::V(delta));
+  return move(s, which, t);
 }
 
 }  // namespace corners
@@ -381,6 +384,20 @@ void registerShapingCommands(CommandRegistry& r) {
     for (auto& p : corners::of(e)) v.push_back(corners::nearest(s, p));
     put(c, refObject(ref), corners::move(s, v, by), "moveedge");
   });
+  add(r, {"FoldFace", {}, "Turn faces of a solid or a joined surface about an axis; the faces around follow", "Solids", Persona::Model,
+          {partInput("Faces to fold", false), pt("Start of the axis"), pt("End of the axis"), num("Angle in degrees", "15")}, [](CommandContext& c) {
+            const Vec3 a = c.point(1), d = c.point(2) - a;
+            if (d.length() < 1e-9) throw GeometryError("pick two different points for the axis");
+            gp_Trsf t;
+            t.SetRotation(gp_Ax1(occ::P(a), occ::D(d)), c.number(3) * M_PI / 180);
+            std::map<ObjectId, std::set<int>> v;
+            for (auto ref : c.objects(0)) {
+              const auto o = c.doc().get(refObject(ref));
+              if (!o || !corners::holds(*o) || !isFaceRef(ref)) throw GeometryError("pick faces of a solid or a joined surface (click them, or type #object.fN)");
+              for (auto& p : corners::of(shapeOfRef(c.doc(), ref))) v[o->id].insert(corners::nearest(o->shape, p));
+            }
+            for (auto& [id, k] : v) put(c, id, corners::move(c.doc().get(id)->shape, {k.begin(), k.end()}, t), "foldface");
+          }});
   mover("MoveUntrimmedEdge", "Move an edge of untrimmed surfaces; the control points further in stay", true, [](CommandContext& c, ObjectId ref, const Vec3& by) {
     const TopoDS_Shape s = c.doc().get(refObject(ref))->shape;
     const auto e = shapeOfRef(c.doc(), ref);

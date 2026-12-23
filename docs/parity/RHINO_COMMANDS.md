@@ -4,18 +4,18 @@ Build order for matching Rhino. Names come from McNeel's public Rhino 8 command 
 
 Status: **has** means Akriti has a command of that name (or a Rhino alias). **partial** means a related Akriti command covers part of it. **lacks** means nothing yet. **not applicable** means the command only makes sense inside Rhino itself (its licence, plug-ins, account or website); the note says why, and these are not built. The last column says how the Akriti command was checked: by hand with the mouse in the running app, run in the app from its command line, by an automated test, or not yet tried. A "has" is not a claim that every Rhino option is there.
 
-Totals: 1075 Rhino commands listed. has 872, partial 0, lacks 180, not applicable 23.
+Totals: 1075 Rhino commands listed. has 877, partial 0, lacks 175, not applicable 23.
 
 | Group | has | partial | lacks | not applicable |
 |---|---|---|---|---|
 | P1 surfaces | 97 | 0 | 0 | 0 |
 | P2 modelling | 86 | 0 | 0 | 0 |
-| everyday work | 348 | 0 | 21 | 0 |
+| everyday work | 349 | 0 | 20 | 0 |
 | meshes | 102 | 0 | 7 | 0 |
-| SubD | 2 | 0 | 53 | 0 |
+| SubD | 3 | 0 | 52 | 0 |
 | rendering | 32 | 0 | 47 | 0 |
-| display and interface | 152 | 0 | 15 | 0 |
-| file and settings | 53 | 0 | 26 | 0 |
+| display and interface | 153 | 0 | 14 | 0 |
+| file and settings | 55 | 0 | 24 | 0 |
 | hardware (digitizer arms) | 0 | 0 | 11 | 0 |
 | not applicable | 0 | 0 | 0 | 23 |
 
@@ -444,7 +444,7 @@ Totals: 1075 Rhino commands listed. has 872, partial 0, lacks 180, not applicabl
 | ExtrudeMesh | P3 later | meshes | has | not yet tried |  |
 | ExtrudeSubD | P3 later | SubD | lacks |  |  |
 | Fair | P3 later | everyday work | has | run in the app | missing: relaxes control points; no curvature graph shown |
-| FileExplorer | P3 later | file and settings | lacks |  |  |
+| FileExplorer | P3 later | file and settings | has | run in the app |  |
 | Fill | P3 later | SubD | lacks |  |  |
 | FilletCorners | P3 later | everyday work | has | automated test |  |
 | FillMeshHole | P3 later | meshes | has | not yet tried |  |
@@ -452,13 +452,13 @@ Totals: 1075 Rhino commands listed. has 872, partial 0, lacks 180, not applicabl
 | FindText | P3 later | everyday work | has | automated test |  |
 | FixedLengthCrvEdit | P3 later | everyday work | has | automated test |  |
 | FlatShade | P3 later | display and interface | has | run in the app |  |
-| FoldFace | P3 later | SubD | lacks |  |  |
+| FoldFace | P3 later | SubD | has | automated test |  |
 | Fullscreen | P3 later | display and interface | has | run in the app |  |
 | GCon | P3 later | everyday work | has | automated test |  |
 | GetDocumentUserText | P3 later | file and settings | has | automated test |  |
 | GetIssueState | P3 later | not applicable | not applicable |  | looks up a bug in McNeel's own issue tracker |
 | GetUserText | P3 later | everyday work | has | automated test |  |
-| GradientView | P3 later | display and interface | lacks |  |  |
+| GradientView | P3 later | display and interface | has | run in the app |  |
 | Grasshopper | P3 later | file and settings | has | run in the app |  |
 | GrasshopperDeveloperSettings | P3 later | not applicable | not applicable |  | Grasshopper plug-in development settings for Rhino's Grasshopper |
 | GrasshopperFolders | P3 later | not applicable | not applicable |  | folders where Rhino's Grasshopper looks for its plug-ins |
@@ -629,7 +629,7 @@ Totals: 1075 Rhino commands listed. has 872, partial 0, lacks 180, not applicabl
 | OneLayerOn | P3 later | everyday work | has | run in the app |  |
 | OneView | P3 later | display and interface | has | run in the app |  |
 | Open | P3 later | file and settings | has | run in the app |  |
-| OpenURL | P3 later | file and settings | lacks |  |  |
+| OpenURL | P3 later | file and settings | has | run in the app |  |
 | Options | P3 later | file and settings | has | run in the app |  |
 | OptionsExport | P3 later | file and settings | has | run in the app |  |
 | OptionsImport | P3 later | file and settings | has | run in the app |  |
@@ -801,7 +801,7 @@ Totals: 1075 Rhino commands listed. has 872, partial 0, lacks 180, not applicabl
 | SelColor | P3 later | everyday work | has | run in the app |  |
 | SelConnected | P3 later | everyday work | has | run in the app |  |
 | SelConnectedMeshFaces | P3 later | meshes | has | not yet tried |  |
-| SelControlPoint | P3 later | everyday work | lacks |  |  |
+| SelControlPoint | P3 later | everyday work | has | run in the app |  |
 | SelControlPointRegion | P3 later | everyday work | has | run in the app |  |
 | SelControls | P3 later | everyday work | has | automated test |  |
 | SelCrossing | P3 later | everyday work | has | run in the app |  |

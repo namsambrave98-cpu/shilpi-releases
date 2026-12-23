@@ -1206,11 +1206,19 @@ void App::viewport(ViewPanel& v, int index) {
   v.opt.waitForTextures = false;
   v.opt.showHidden = showHiddenNow();
   applyPrintDisplay(v.opt);
+  if (modelView(index)) v.opt.transparent = gradient_;
   layoutsUi_->prepare(v, index);
   if (passive) overlay.clear();
   if (!redrawOff_) v.vr->render(doc_, v.cam, v.opt, overlay);
   ImDrawList* dl = ImGui::GetWindowDrawList();
   layoutsUi_->underlay(v, index, dl, p0, avail);
+  if (v.opt.transparent && modelView(index)) {
+    auto shade = [&](float f) {
+      const auto& b = v.opt.background;
+      return IM_COL32(int(std::min(1.f, b[0] * f) * 255), int(std::min(1.f, b[1] * f) * 255), int(std::min(1.f, b[2] * f) * 255), 255);
+    };
+    dl->AddRectFilledMultiColor(p0, {p0.x + avail.x, p0.y + avail.y}, shade(0.78f), shade(0.78f), shade(1.2f), shade(1.2f));
+  }
   dl->AddImage(ImTextureRef(ImTextureID(v.vr->colorView())), p0, {p0.x + avail.x, p0.y + avail.y}, {0, 0},
                {v.vr->uvRight(), v.vr->uvBottom()});
 

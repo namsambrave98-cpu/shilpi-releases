@@ -6,7 +6,10 @@
 #include <akriti/mesh.hpp>
 #include <akriti/positions.hpp>
 
+#include <TopExp_Explorer.hxx>
+
 #include <algorithm>
+#include <cmath>
 
 using namespace ak;
 
@@ -81,7 +84,7 @@ TEST_CASE("Named positions put moved and turned objects back") {
   Bench b;
   const auto a = b.run("Box 0,0,0 10,20 30"), s = b.run("Sphere 50,0,0 10"), l = b.run("Line 0,50,0 10,60,5");
   b.run("NamedPosition Save Home " + id(a) + " " + id(s) + " " + id(l) + " enter");
-  b.run("Move " + id(a) + " " + id(s) + " " + id(l) + " enter 0,0,0 100,50,20");
+  b.run("Move " + id(a) + " " + id(s) + " " + id(l) + " enter Vertical=No 0,0,0 100,50,20");
   b.run("Rotate " + id(a) + " " + id(l) + " enter 0,0,0 37");
   b.run("NamedPosition Restore Home");
   CHECK((b.box(a).max - Vec3{10, 20, 30}).length() < 1e-4);
@@ -98,7 +101,7 @@ TEST_CASE("Snapshots bring back places, visibility, layers and colours") {
   Bench b;
   const auto a = b.run("Box 0,0,0 10,20 30"), s = b.run("Sphere 50,0,0 10");
   b.run("Snapshots Save First");
-  b.run("Move " + id(a) + " enter 0,0,0 100,0,0");
+  b.run("Move " + id(a) + " enter Vertical=No 0,0,0 100,0,0");
   b.run("Hide " + id(s) + " enter");
   b.run("Snapshots Save Second");
   b.run("Snapshots Restore First");
@@ -138,4 +141,21 @@ TEST_CASE("Guides, Select, the earth anchor and AlignVertices") {
   b.run("AlignVertices " + id(m) + " " + id(n) + " enter 0.1");
   CHECK(b.box(m).max.x == doctest::Approx(10.025));
   CHECK(b.box(n).min.x == doctest::Approx(10.025));
+}
+
+TEST_CASE("FoldFace turns a face and its neighbours follow") {
+  Bench b;
+  const auto a = b.run("Box 0,0,0 40,40 20");
+  // The top turned about its left side: a wedge, 40 deep.
+  int top = 0, k = 0;
+  for (TopExp_Explorer x(b.doc.get(a)->shape, TopAbs_FACE); x.More(); x.Next()) {
+    ++k;
+    if (geom::centroid(x.Current()).z > 19.9) top = k;
+  }
+  b.run("FoldFace " + id(a) + ".f" + std::to_string(top) + " enter 0,0,20 0,40,20 -10");
+  const auto o = b.doc.get(a);
+  CHECK(o->kind() == GeomKind::Solid);
+  const double w = 40 * std::cos(10 * M_PI / 180), h = 40 * std::sin(10 * M_PI / 180);
+  CHECK(b.box(a).max.z == doctest::Approx(20 + h).epsilon(1e-4));
+  (void)w;
 }

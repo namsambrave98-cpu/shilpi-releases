@@ -514,6 +514,7 @@ class App {
   double turnSpeed_ = 20;                            // degrees a second
   bool walking_ = false;                             // WalkAbout: arrow keys walk
   bool showViewProps_ = false, checkNew_ = false, autoCPlane_ = false, cullPoints_ = false, showPrompt_ = true;
+  bool gradient_ = false;                            // GradientView
   bool smartTrack_ = false, orthoUp_ = false;
   std::vector<Vec3> smart_;                          // points tracked from
   std::optional<Vec3> smartSeen_;
