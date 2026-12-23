@@ -31,6 +31,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <sstream>
+#include <tuple>
 
 namespace ak::app {
 
@@ -162,7 +163,7 @@ void App::drawPanes(const ImVec2& pos, const ImVec2& size) {
     if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) barDrag_ = false;
   } else {
     barHot_ = -1;
-    const float near = 3 * uiPx();
+    const float near = 4 * uiPx();
     const ImGuiWindow* over = ImGui::GetCurrentContext()->HoveredWindow;
     const bool free = dragButton_ < 0 && !objDrag_.armed && gumball_.active < 0 && !cpDrag_.active && ImGui::GetCurrentContext()->OpenPopupStack.Size == 0 &&
                       (!over || std::string(over->Name).rfind("##view", 0) == 0) && !ImGui::IsAnyMouseDown();
@@ -247,6 +248,7 @@ void App::panesFrom(const std::string& text) {
     v.cam.setView(render::viewFromName(want[i].second)), v.title = want[i].second, v.fitPending = true;
     panes_.push_back(now[i]);
   }
+  std::stable_sort(panes_.begin(), panes_.end(), [](auto& a, auto& b) { return std::tie(a.floating, a.y0, a.x0) < std::tie(b.floating, b.y0, b.x0); });
   maximized_ = -1;
   if (!paneOf(activeView_) && modelView(activeView_)) activeView_ = panes_.back().view;
 }
@@ -393,11 +395,11 @@ void App::extraFrame() {
     if (ImGui::IsKeyPressed(ImGuiKey_Escape, false) || !paneOf(turning_)) turning_ = -1;
     else views_[std::size_t(turning_)].cam.yawDeg += turnSpeed_ * io.DeltaTime, lastActive_ = ImGui::GetTime();
   }
-  if (walking_ && !io.WantTextInput) {
+  if (walking_ && (!io.WantTextInput || (cmdActive_ && input_.empty()))) {
     ViewPanel& v = views_[std::size_t(activeView_)];
     if (v.cam.perspective() && !v.locked) {
       const double step = io.DeltaTime * (io.KeyShift ? 4 : 1);
-      const double pace = std::max(doc_.boundingBox().valid() ? doc_.boundingBox().diagonal() / 12 : 500.0, 1.0);
+      const double pace = std::max(doc_.boundingBox().valid() ? doc_.boundingBox().diagonal() / 3 : 1500.0, 1.0);
       auto held = [](ImGuiKey k) { return ImGui::IsKeyDown(k) ? 1.0 : 0.0; };
       const double go = held(ImGuiKey_UpArrow) - held(ImGuiKey_DownArrow), turn = held(ImGuiKey_LeftArrow) - held(ImGuiKey_RightArrow), rise = held(ImGuiKey_PageUp) - held(ImGuiKey_PageDown);
       if (go != 0 || rise != 0) {

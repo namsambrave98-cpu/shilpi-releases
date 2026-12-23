@@ -72,7 +72,7 @@ const std::vector<ToolTab>& modelTabs() {
         {"SelClosedCrv"}, {"SelSrf"}, {"SelPolysrf"}, {"SelText"}, {"SelDim"}, {"|"}, {"SelLayer"}, {"SelColor"}, {"SelName"},
         {"SelGroup"}, {"SelDup"}, {"SelBoundary"}, {"SelChain"}, {"|"}, {"Lasso"}, {"SelCircular"}, {"SelFence"}, {"SelBrush", "SelBrushPoints"}, {"NamedSelections"}, {"|"}, {"SelectionFilterToggle"}}},
       {"Viewport Layout",
-       {{"4View"}, {"MaxViewport"}, {"NextViewport", "PrevViewport"}, {"LockViewport"}, {"SynchronizeViews"},
+       {{"4View", "3View"}, {"MaxViewport"}, {"SplitViewportVertical", "SplitViewportHorizontal"}, {"NewViewport", "NewFloatingViewport"}, {"CloseViewport"}, {"NextViewport", "PrevViewport"}, {"LockViewport"}, {"SynchronizeViews"},
         {"CopyCPlaneToAll"}, {"NamedView"}, {"|"}, {"Layout", "Layouts"}, {"Detail"}, {"DetailScale"}, {"DetailLock", "DetailUnlock"},
         {"LayoutProperties"}, {"PreviousPage"}, {"NextPage"}, {"Print"}, {"|"}, {"Sheet"}, {"TitleBlock"}, {"ExportPDF"}}},
       {"Visibility",
@@ -358,11 +358,11 @@ void App::menuBar() {
           "Selected=Zoom Selected", "Target=Zoom Target", "In=Zoom In", "Out=Zoom Out", "Lens length=ZoomLens", "<", "-",
           "Set view>", "Top=SetView Top", "Bottom=SetView Bottom", "Left=SetView Left", "Right=SetView Right",
           "Front=SetView Front", "Back=SetView Back", "Perspective=SetView Perspective", "-", "Isometric", "Plan", "-",
-          "Named views=NamedView", "Undo view change=UndoView", "Redo view change=RedoView", "<", "Set CPlane>",
+          "Named views=NamedView", "Snapshots", "Named positions=NamedPosition", "Tilt=TiltView", "Walk with the arrow keys=WalkAbout", "Turntable", "Undo view change=UndoView", "Redo view change=RedoView", "<", "Set CPlane>",
           "Origin=CPlaneOrigin", "Elevation=CPlaneElevation", "To object=CPlaneObject", "3 points=CPlane3Pt",
-          "From view=CPlane View", "Same in all views=CopyCPlaneToAll", "<", "Viewport layout>", "4 viewports=4View",
+          "From view=CPlane View", "Same in all views=CopyCPlaneToAll", "-", "Named construction planes=NamedCPlane", "Moves with an object=MPlane", "Follows the selection=AutoAlignCPlane", "<", "Guides>", "Add guide=AddGuide", "Remove guide=RemoveGuide", "SmartTrack", "<", "Viewport layout>", "4 viewports=4View", "3 viewports=3View", "Split top and bottom=SplitViewportHorizontal", "Split side by side=SplitViewportVertical", "New viewport=NewViewport", "New viewport window=NewFloatingViewport", "Into its own window or back=ToggleFloatingViewport", "Close viewport=CloseViewport", "-",
           "Maximise or restore=MaxViewport", "Next=NextViewport", "Lock this view=LockViewport",
-          "Line up parallel views=SynchronizeViews", "<", "Clipping>", "ClippingPlane", "Look at a section=ViewClippingSections", "Extract sections=ExtractClippingSections", "Extract slices=ExtractClippingSlices", "Section drawings=ClippingDrawings", "Update section drawings=UpdateClippingDrawings", "<", "Object display mode=SetObjectDisplayMode", "Picture", "Capture to file=ViewCaptureToFile", "Capture to clipboard=ViewCaptureToClipboard", "-"});
+          "Line up parallel views=SynchronizeViews", "<", "Clipping>", "ClippingPlane", "Look at a section=ViewClippingSections", "Extract sections=ExtractClippingSections", "Extract slices=ExtractClippingSlices", "Section drawings=ClippingDrawings", "Update section drawings=UpdateClippingDrawings", "<", "Object display mode=SetObjectDisplayMode", "Picture", "Capture to file=ViewCaptureToFile", "Capture to clipboard=ViewCaptureToClipboard", "Picture of the window=ScreenCaptureToFile", "Viewport properties=ViewportProperties", "-"});
     auto& o = views_[activeView_].opt;
     auto mode = [&](const char* label, const char* cmd, bool on) { menuCommand(label, cmd, on); };
     mode("Wireframe", "SetDisplayMode Wireframe", !o.shaded && !o.rendered);
@@ -435,7 +435,7 @@ void App::menuBar() {
           "Quadrangulate=QuadrangulateMesh", "Add ngons=AddNgonsToMesh", "Delete ngons=DeleteMeshNgons", "-", "Collapse edge=CollapseMeshEdge", "Collapse face=CollapseMeshFace",
           "Collapse vertex=CollapseMeshVertex", "Split edge=SplitMeshEdge", "Swap edge=SwapMeshEdge", "Merge 2 faces=Merge2MeshFaces", "Delete faces=DeleteMeshFaces", "<",
           "Weld>", "Weld", "Weld edge=WeldEdge", "Weld vertices=WeldVertices", "-", "Unweld", "Unweld edge=UnweldEdge", "Unweld vertex=UnweldVertex", "<",
-          "Mesh repair tools>", "Mesh repair=MeshRepair", "Check", "Fill hole=FillMeshHole", "Fill holes=FillMeshHoles", "Match mesh edge=MatchMeshEdge",
+          "Mesh repair tools>", "Mesh repair=MeshRepair", "Check", "Fill hole=FillMeshHole", "Fill holes=FillMeshHoles", "Fill one face=PatchSingleFace", "Align vertices=AlignVertices", "Shrink wrap=ShrinkWrap", "Fill one face=PatchSingleFace", "Align vertices=AlignVertices", "Shrink wrap=ShrinkWrap", "Match mesh edge=MatchMeshEdge",
           "Unify normals=UnifyMeshNormals", "Flip normals=Flip", "Rebuild normals=RebuildMeshNormals", "Rebuild mesh=RebuildMesh", "Cull degenerate faces=CullDegenerateMeshFaces", "<",
           "Extract from mesh>", "Faces=ExtractMeshFaces", "Faces by area=ExtractMeshFacesByArea", "Faces by aspect ratio=ExtractMeshFacesByAspectRatio",
           "Faces by edge length=ExtractMeshFacesByEdgeLength", "Faces by draft angle=ExtractMeshFacesByDraftAngle", "Connected faces=ExtractConnectedMeshFaces",
@@ -505,7 +505,7 @@ void App::menuBar() {
           "Curvature colours off=CurvatureAnalysisOff", "Draft angle=DraftAngleAnalysis", "Draft angle off=DraftAngleAnalysisOff",
           "Zebra", "Zebra off=ZebraOff", "Environment map=EMap", "Environment map off=EMapOff", "<", "Mass properties>", "Area",
           "Area centroid=AreaCentroid", "Area moments=AreaMoments", "Volume", "Volume centroid=VolumeCentroid",
-          "Volume moments=VolumeMoments", "Hydrostatics", "Volume shared with a box=CutVolume", "<", "Clash", "Edge tools>", "Show naked edges=ShowEdges", "Hide naked edges=ShowEdgesOff",
+          "Volume moments=VolumeMoments", "Hydrostatics", "Volume shared with a box=CutVolume", "<", "Thickness=ThicknessAnalysis", "Thickness off=ThicknessAnalysisOff", "Clash", "Edge tools>", "Show naked edges=ShowEdges", "Hide naked edges=ShowEdgesOff",
           "Zoom to naked edges=ZoomNaked", "Edge continuity=EdgeContinuity", "<", "Direction=Dir", "Diagnostics>", "Check every object=Audit", "Check",
           "Select bad objects=SelBadObjects", "Extract bad surface=ExtractBadSrf", "List", "What", "<"});
     ImGui::EndMenu();
