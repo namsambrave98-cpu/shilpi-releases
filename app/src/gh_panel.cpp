@@ -113,11 +113,8 @@ bool GrasshopperPanel::command(const std::string& line) {
     std::string p = rest();
     if (p.empty()) p = openFileDialog("Run a Grasshopper definition", {{"Grasshopper", {"gh", "ghx"}}});
     if (p.empty()) return true;
-    if (link_.definition()) link_.detach(doc_, false);
-    playing_ = true;
-    link_.open(p);
-    if (!link_.error().empty()) print_(link_.error()), playing_ = false;
-    else print_("Running " + fileName(p) + (link_.state() == GrasshopperLink::State::Connected ? "" : ". It starts when Grasshopper is open in Rhino on this computer"));
+    toPlay_ = p;
+    print_("Running " + fileName(p) + (link_.state() == GrasshopperLink::State::Connected ? "" : ". It starts when Grasshopper is open in Rhino on this computer"));
     return true;
   }
   if (c == "grasshopperuse") {
@@ -212,6 +209,11 @@ void GrasshopperPanel::frame(float scale) {
   if (link_.error() != lastError_) {
     lastError_ = link_.error();
     if (!lastError_.empty()) print_("Grasshopper: " + lastError_);
+  }
+  if (!toPlay_.empty() && link_.state() == GrasshopperLink::State::Connected) {
+    if (link_.definition()) link_.detach(doc_, false);
+    link_.open(toPlay_);
+    toPlay_.clear(), playing_ = true;
   }
   if (playing_ && !link_.error().empty()) playing_ = false;
   if (playing_ && link_.definition() && !link_.solving() && link_.lastSolveMs() > 0) {
