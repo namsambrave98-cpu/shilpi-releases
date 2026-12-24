@@ -54,29 +54,84 @@ jobs:
         run: ctest --preset macos-arm64
       - name: Make Shilpi.app and the disk image
         run: packaging/macos/make_dmg.sh
-      - name: Check the packaged command-line tool
+      # The checks below run from the finished disk image, with the build folder out of the way, so
+      # only what is inside the app can be used. Each one is run even if an earlier one failed.
+      - name: Test the drawing on the Mac's graphics (Metal)
+        id: render
+        continue-on-error: true
+        run: build/macos-arm64/bin/akriti_render_tests
+      - name: Test every command (command audit)
+        id: audit
+        continue-on-error: true
         run: |
-          T=out/dmg/Shilpi.app/Contents/MacOS
-          mv build build.away   # only what is inside the app may be used
-          trap 'mv build.away build' EXIT
-          "$T/shilpi-cli" run examples/cabinet.txt -o cabinet.3dm
-          "$T/shilpi-cli" info cabinet.3dm
-          "$T/shilpi-cli" convert cabinet.3dm cabinet.dxf
-          "$T/shilpi-cli" snapshot cabinet.3dm cabinet.png Perspective 1280 800
-      - name: Check that the window opens
+          cmake --build --preset macos-arm64 --target command_audit
+          build/macos-arm64/bin/command_audit > audit.txt 2>&1 || code=$?
+          grep -iE 'fail' audit.txt | head -60 || true
+          tail -3 audit.txt
+          exit ${code:-0}
+      - name: Open the disk image and set the build folder aside
         run: |
-          mv build build.away
-          trap 'mv build.away build' EXIT
+          mkdir -p "$RUNNER_TEMP/try"
+          hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/image" out/*.dmg
+          cp -R "$RUNNER_TEMP/image/Shilpi.app" "$RUNNER_TEMP/try/"
+          hdiutil detach "$RUNNER_TEMP/image"
+          mv build "$RUNNER_TEMP/build.away"
+          echo "APP=$RUNNER_TEMP/try/Shilpi.app" >> "$GITHUB_ENV"
+      - name: Check that nothing outside the app is needed
+        id: links
+        continue-on-error: true
+        run: |
+          bad=0
+          for f in "$APP"/Contents/MacOS/shilpi "$APP"/Contents/MacOS/shilpi-cli "$APP"/Contents/MacOS/shilpi-mcp "$APP"/Contents/Frameworks/*.dylib; do
+            if otool -L "$f" | tail -n +2 | awk '{print $1}' | grep -vE '^(/usr/lib/|/System/|@rpath/)'; then echo "^ in $f"; bad=1; fi
+            lipo -archs "$f" | grep -q arm64 || { echo "not arm64: $f"; bad=1; }
+          done
+          codesign --verify --deep --strict "$APP" || bad=1
+          du -sh "$APP"; ls "$APP/Contents/MacOS" "$APP/Contents/Frameworks"
+          exit $bad
+      - name: Check files, scripts and DWG
+        id: files
+        continue-on-error: true
+        run: |
+          set -x
+          T="$APP/Contents/MacOS"
+          mkdir -p work && export AKRITI_HOME="$PWD/work/home"
+          "$T/shilpi-cli" run examples/cabinet.txt -o work/cabinet.3dm
+          "$T/shilpi-cli" info work/cabinet.3dm
+          for e in akr step igs stl obj dxf svg pdf; do
+            "$T/shilpi-cli" convert work/cabinet.3dm work/cabinet.$e
+            test -s work/cabinet.$e
+          done
+          "$T/shilpi-cli" script examples/house.js -o work/house.akr -o work/house.3dm -o work/house.ifc -o work/house.dwg -o work/house.pdf
+          for e in akr 3dm ifc dwg pdf; do test -s work/house.$e; done
+          "$T/shilpi-cli" model work/house.dwg | tee work/dwg-model.json
+          "$T/shilpi-cli" convert work/house.dwg work/back.dxf
+          test -s work/back.dxf
+          "$T/shilpi-cli" model work/cabinet.step
+          "$T/shilpi-mcp" --version
+      - name: Check pictures made without a window
+        id: pictures
+        continue-on-error: true
+        run: |
+          "$APP/Contents/MacOS/shilpi-cli" snapshot work/cabinet.3dm cabinet.png Perspective 1280 800
+          test -s cabinet.png
+      - name: Check that the window opens and draws
+        id: window
+        continue-on-error: true
+        run: |
           export AKRITI_HOME="$PWD/app-home"
-          AKRITI_SCREENSHOT_FRAMES=300 out/dmg/Shilpi.app/Contents/MacOS/shilpi > app.log 2>&1 &
+          AKRITI_SCREENSHOT_FRAMES=300 AKRITI_ECHO_LOG=1 \
+            AKRITI_STARTUP_COMMANDS="Box 0,0,0 100,60,0 40;Sphere 150,30,20 25;ScreenCaptureToFile $PWD/inside.png" \
+            "$APP/Contents/MacOS/shilpi" > app.log 2>&1 &
           pid=$!
           sleep 12
           screencapture -x window.png || true
-          for i in $(seq 1 60); do kill -0 $pid 2>/dev/null || break; sleep 2; done
-          if kill -0 $pid 2>/dev/null; then echo "still running after 2 minutes"; kill $pid; fi
+          for i in $(seq 1 90); do kill -0 $pid 2>/dev/null || break; sleep 2; done
+          if kill -0 $pid 2>/dev/null; then echo "still running after 3 minutes"; kill $pid; fi
           code=0; wait $pid || code=$?
           echo "exit code $code"
           cat app.log app-home/startup-log.txt || true
+          test $code = 0
           grep -q "is on the screen" app-home/startup-log.txt
       - uses: actions/upload-artifact@v4
         with:
@@ -91,9 +146,12 @@ jobs:
           path: |
             cabinet.png
             window.png
+            inside.png
+            audit.txt
           if-no-files-found: ignore
-      - name: Say how the tests went
-        if: steps.test.outcome == 'failure'
+      - name: Say how the checks went
+        if: always()
         run: |
-          echo "::error::The app was built, but some tests failed (see the Test step)."
-          exit 1
+          r="tests=${{ steps.test.outcome }} graphics=${{ steps.render.outcome }} commands=${{ steps.audit.outcome }} links=${{ steps.links.outcome }} files=${{ steps.files.outcome }} pictures=${{ steps.pictures.outcome }} window=${{ steps.window.outcome }}"
+          echo "::notice title=Checks::$r"
+          case "$r" in *failure*) echo "::error::Some checks failed: $r"; exit 1;; esac
