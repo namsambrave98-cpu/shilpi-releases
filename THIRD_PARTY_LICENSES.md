@@ -14,6 +14,7 @@ number of computers at no cost. None of them limits commercial or in-house use.
 | [CPython](https://www.python.org) | 3.9+ | PSF licence | Embedded scripting | Keep the licence text when shipping the Python runtime. |
 | [nlohmann/json](https://github.com/nlohmann/json) | 3.11.3 | MIT | `.akr` documents and graphs | Keep the copyright notice. |
 | [stb_image, stb_image_write, stb_truetype](https://github.com/nothings/stb) | commit 2186693 | MIT or public domain | Pictures, PNG snapshots, letter shapes in drawings | None. |
+| [QuickJS-ng](https://github.com/quickjs-ng/quickjs) | 0.18.0 | MIT | Runs the scripts of AI apps and akriti-cli | Keep the copyright notice. |
 | [ACadSharp](https://github.com/DomCR/ACadSharp) | 3.8.67 | MIT | Reading and writing DWG and DXF, in the separate helper program `akriti-dwg` (tools/dwg) | Keep the copyright notice. Includes CSMath and CSUtilities by the same author, MIT. |
 | [PdfPig](https://github.com/UglyToad/PdfPig) | 0.1.16 | Apache 2.0 | Reading PDF pages, in `akriti-dwg` | Keep the licence and notice. |
 | [SCOWL word lists](http://wordlist.aspell.net) (Debian `wamerican` and `wbritish`) | 2020.12.07 | permissive, several notices | `share/words/english.txt`, the words the spelling check knows | Keep the notices, in `share/words/LICENSE.txt`. |

@@ -1,7 +1,7 @@
 # Akriti and AI
 
 There are two ways to work with an AI in Akriti. Both use the same tools and the same
-rules, and both work in the model that is open on the screen.
+rules, and both work in the drawing and model that are open on the screen. For work without a window see [CLI.md](CLI.md).
 
 - **From Claude Desktop, Claude Code or another AI app**, through `akriti-mcp`, a small
   program beside Akriti. It speaks MCP, the common way AI apps use other programs.
@@ -35,15 +35,16 @@ A Claude key is billed by use to its owner's Console account; it is separate fro
 
 ## What an AI can do
 
+Akriti gives an AI three tools, so that they take little of what it can keep in mind:
+
 | Tool | What it does |
 |---|---|
-| `get_model`, `list_objects`, `get_objects` | Read the model: layers, objects, sizes, volumes, what is selected |
-| `see_view` | A picture of any view, shaded, rendered, wireframe or X-ray |
-| `find_commands`, `run_commands` | Akriti's own 3D commands, up to 200 in one step |
-| `find_nodes`, `get_graph`, `edit_graph` | Read, build and change the node graph |
-| `select_objects` | Select and zoom to objects |
-| `undo_change` | Take back its own last change, never yours |
-| `save_model`, `export_model`, `open_model` | Files, after you allow each one |
+| `get_model` | What is open: objects, layers, selection, levels, pages, the 2D drawing |
+| `run_script` | Runs a short script: any 3D, 2D, BIM, layout, material or node-graph work, many steps in one go |
+| `see_view` | A picture of any 3D view, of a page or of the 2D drawing |
+
+It looks commands up from inside a script with `find('words')` when it needs them. docs/CLI.md
+describes the scripts; the same ones run without a window with `akriti-cli`.
 
 ## What keeps it safe
 
@@ -51,10 +52,15 @@ A Claude key is billed by use to its owner's Console account; it is separate fro
   network port, so no web page or other computer can reach it.
 - Each program asks once before it connects. *AI tab > Other apps* lists the ones you allowed
   and takes a permission back.
-- Every change is one **Undo**. If one command in a step fails, the whole step is dropped.
-- Opening, saving, exporting and saving over a file asks in Akriti every time. There is no
-  tool that deletes a file, and network folders are refused.
-- Python scripts and Python nodes cannot be run or changed from here.
+- A script can do only what Akriti's commands do. It cannot reach the network, other programs or your
+  files, and it is stopped after 20 seconds.
+- **Only look** means that: a script that would change something is taken back and refused.
+- Every script is one **Undo**. If one line fails, the whole script is dropped. A script that worked on
+  both sides is one Undo on the 3D screen and one on the 2D screen; the AI's own undo takes back both.
+- Opening, saving, exporting and saving over a file asks in Akriti every time; the new files of one
+  script are one question. Nothing deletes a file, and network folders are refused. A file an AI opens
+  gets a tab of its own.
+- LISP, Python scripts and Python nodes cannot be run or changed from here.
 - Names and texts in a model are passed on marked as data, so that a note in a file
   somebody sent you is not taken for an order. An AI can still be fooled; the questions above
   do not depend on it.
@@ -65,20 +71,23 @@ A Claude key is billed by use to its owner's Console account; it is separate fro
 
 ## Not yet
 
-- The AI works on the 3D model and node graph, not on a Draft 2D drawing.
-- Pictures leave out dimension and note text, which the window draws on top.
+- 3D pictures leave out dimension and note text, which the window draws on top.
 - Models have to accept tools to be of use in the AI tab; small ones on this computer often do not.
 
 ## For developers
 
 ```
-AI app -> akriti-mcp -> named pipe or Unix socket -> Desk -> Gate -> ToolBox -> document
-AI tab (Chat) ------------------------------------> Desk
+AI app -> akriti-mcp ----> named pipe or Unix socket -> Desk -> Gate -> ToolBox -> document
+akriti-cli --live ------> the same
+AI tab (Chat) ------------------------------------------> Desk
+akriti-cli ----------------------------------------------------> ToolBox -> a file, no window
 ```
 
 - `ai/` holds it all: `pipe` (the local connection, reusable by any helper), `mcp` (the protocol),
-  `tool_list`, `toolbox`, `gate` (who may do what), `desk` (one call at a time, on the window's own
+  `tool_list`, `toolbox*` (what the tools do), `js` (the script engine, QuickJS), `flat` (pictures of
+  drawings and pages without a graphics card), `headless` (a file without a window), `gate` (who may do what), `desk` (one call at a time, on the window's own
   thread, waiting while a command is being typed), `chat`, `http`, `secrets`.
+- Every word in `tool_list.cpp` is sent with every conversation. Put help where `find()` shows it instead.
 - `app/src/ai_screen.*` is the tab and the questions.
 - `tools/try_mcp.py` drives `akriti-mcp` as an AI app would, with no AI service.
 - `akriti-mcp` answers both the 2026-07-28 protocol and the older ones that start with `initialize`.

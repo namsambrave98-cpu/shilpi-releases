@@ -315,6 +315,7 @@ bool Session::start(const std::string& name) {
   cmd_ = &current_;
   if (current_.name != "GRIPS") last_ = current_.name;
   created.clear();
+  trouble.clear();
   oneSnap = 0;
   prune();
   if (!current_.pickFirst) {}
@@ -353,8 +354,10 @@ void Session::finish() {
     print("*Cancel*");
   } catch (const Fail& f) {
     print(f.m);
+    trouble = f.m;
   } catch (const std::exception& e) {
     print(std::string("The command stopped: ") + e.what());
+    trouble = e.what();
     failed = true;
   }
   cancel_ = false;

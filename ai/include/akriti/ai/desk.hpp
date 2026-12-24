@@ -64,6 +64,7 @@ class Desk {
     json args;
     Done done;
     double since = -1;
+    std::vector<FileUse> wants;          // files its script asked for; the person is asked, then it runs again
   };
   void onLine(const pipe::Peer& p, const std::string& line);
   void finish(Call& c, const json& result);

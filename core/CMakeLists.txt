@@ -114,6 +114,7 @@ add_library(akriti_core
   src/draft/hatch.cpp
   src/draft/display.cpp
   src/draft/file.cpp
+  src/draft/files.cpp
   src/draft/engine.cpp
   src/draft/commands_draw.cpp
   src/draft/commands_modify.cpp

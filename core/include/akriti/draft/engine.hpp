@@ -187,6 +187,7 @@ class Session {
   std::string prompt() const;               // full text, "Specify next point or [Close/Undo]:"
   const Command* command() const { return cmd_; }
   const std::string& last() const { return last_; }
+  std::string trouble;                      // why the last command ended early; empty when it did not
   bool wantsText() const { return waiting_ && (ask_.want & WantText); }
   std::vector<Entity> preview() const;      // rubber band shapes for the current cursor
 
@@ -214,6 +215,8 @@ class Session {
   Db& db;
   const Tables& tables() const { return db.tables(); }
   void print(const std::string& s) { if (print_) print_(s); }
+  // Someone else hears what is printed from now on; returns who did before.
+  std::function<void(const std::string&)> setPrinter(std::function<void(const std::string&)> p) { return std::exchange(print_, std::move(p)); }
   Id add(Entity e, bool currentProps = true);
   void ui(UiRequest r) { requests.push_back(std::move(r)); }
   std::vector<UiRequest> requests;          // the app empties this

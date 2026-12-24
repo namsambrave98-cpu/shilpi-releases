@@ -525,8 +525,8 @@ computer and keeps their result in the model. See [GRASSHOPPER.md](GRASSHOPPER.m
 
 ## AI
 
-The *AI* tab lets an AI work in the open model, and connects Claude Desktop and Claude Code.
-See [AI.md](AI.md).
+The *AI* tab lets an AI work in the open drawing and model, and connects Claude Desktop and Claude Code.
+See [AI.md](AI.md). The same scripts run without a window with `akriti-cli`: see [CLI.md](CLI.md).
 
 ## Python
 

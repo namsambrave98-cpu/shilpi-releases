@@ -5,6 +5,7 @@ add_library(akriti_pipe STATIC
   src/pipe_posix.cpp
   src/pipe_win.cpp
   src/tool_list.cpp
+  src/window.cpp
   src/mcp.cpp)
 add_library(akriti::pipe ALIAS akriti_pipe)
 target_include_directories(akriti_pipe PUBLIC include)
@@ -19,6 +20,11 @@ endif()
 add_library(akriti_ai STATIC
   src/toolbox.cpp
   src/toolbox_graph.cpp
+  src/toolbox_draft.cpp
+  src/toolbox_script.cpp
+  src/js.cpp
+  src/flat.cpp
+  src/headless.cpp
   src/gate.cpp
   src/desk.cpp
   src/http.cpp
@@ -26,6 +32,7 @@ add_library(akriti_ai STATIC
   src/chat.cpp)
 add_library(akriti::ai ALIAS akriti_ai)
 target_link_libraries(akriti_ai PUBLIC akriti::pipe akriti::core)
+target_link_libraries(akriti_ai PRIVATE akriti_js)
 if(NOT MSVC)
   target_compile_options(akriti_ai PRIVATE -Wno-deprecated-declarations)
 endif()

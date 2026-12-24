@@ -5,6 +5,7 @@
 // no files.
 #include <akriti/ai/pipe.hpp>
 #include <akriti/ai/mcp.hpp>
+#include <akriti/ai/window.hpp>
 
 #include <atomic>
 #include <cstdio>
@@ -56,8 +57,7 @@ class App {
       std::lock_guard g(m_);
       if (!pending_.erase(n)) return;
     }
-    done_(id, ai::errorResult("Akriti is not open on this computer, or its AI connection is switched off. Ask the person to open Akriti (and "
-                              "check the AI tab if it is open), then try again."));
+    done_(id, ai::errorResult(ai::kNoWindow));
   }
 
   void cancel(const json& id) {
@@ -78,18 +78,7 @@ class App {
   bool ensure() {
     if (link_ && open_) return true;
     drop();
-    // With several Akriti windows open, use the one the person used last.
-    double best = 1e300;
-    for (int i = 0; i < pipe::kSlots; ++i) {
-      auto c = pipe::Client::connect(ai::kChannel, i);
-      if (!c || !c->send(R"({"type":"hello"})")) continue;
-      std::string l;
-      if (c->receive(l, 2000) != pipe::Client::Got::Line) continue;
-      json h = json::parse(l, nullptr, false);
-      if (!h.is_object() || !h.contains("app") || h["app"] != "akriti") continue;
-      double since = h.contains("since_used") && h["since_used"].is_number() ? h["since_used"].get<double>() : 1e299;
-      if (since < best) best = since, link_ = std::move(c);
-    }
+    link_ = ai::findWindow();
     if (!link_) return false;
     open_ = true;
     reader_ = std::thread([this] { read(); });

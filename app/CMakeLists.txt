@@ -72,7 +72,7 @@ endif()
 if(WIN32)
   target_sources(akriti PRIVATE win/akriti.rc)  # file names in any script
   # The command-line tool is in here as well, instead of a second program of the same size.
-  target_sources(akriti PRIVATE ${CMAKE_SOURCE_DIR}/cli/main.cpp)
+  target_sources(akriti PRIVATE ${CMAKE_SOURCE_DIR}/cli/main.cpp ${CMAKE_SOURCE_DIR}/cli/script.cpp)
   target_compile_definitions(akriti PRIVATE AKRITI_CLI_IN_APP=1 AKRITI_HAVE_RENDER=1)
   target_link_libraries(akriti PRIVATE comdlg32)
   # Keep a console-free GUI app but still use main().
