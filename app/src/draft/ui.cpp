@@ -565,8 +565,9 @@ void DraftUi::quickBar(ImVec2 p, ImVec2 size) {
     if (ImGui::Button(names[i], {82 * ui_, 24 * ui_})) { if (i == 1) host_.toModel(); if (i == 2) host_.toBim(); if (i == 3) host_.toSketch(); }
     ImGui::PopStyleColor(2);
   }
-  ImGui::SetCursorScreenPos({x - 150 * ui_, p.y + 3 * ui_});
-  if (ImGui::Button("Sketch on view", {110 * ui_, 24 * ui_})) host_.sketchView();
+  const float freeze = ImGui::CalcTextSize("Sketch on view").x + 18 * ui_;  // as wide as its words
+  ImGui::SetCursorScreenPos({x - 40 * ui_ - freeze, p.y + 3 * ui_});
+  if (ImGui::Button("Sketch on view", {freeze, 24 * ui_})) host_.sketchView();
   if (ImGui::IsItemHovered()) ImGui::SetTooltip("Freeze this view and draw over it in Sketch");
   ImGui::SetCursorScreenPos({x - 32 * ui_, p.y + 3 * ui_});
   if (iconButton("gear", "OPTIONS", "", {24 * ui_, 24 * ui_}, false, "Options: settings, keys, short names", 0)) host_.options();
