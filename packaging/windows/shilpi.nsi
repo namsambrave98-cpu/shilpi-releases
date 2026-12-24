@@ -1,0 +1,245 @@
+; Shilpi setup for 64-bit Windows 10 and 11 (Intel and AMD). Built by make_setup.sh,
+; which passes VERSION, EXE, OUT and the generated file lists (files.nsh, unfiles.nsh).
+; Installs for the current user only, so no administrator password is asked for.
+;   setup.exe /S          install without windows      (exit 0 ok, 2 app still open, 3 wrong Windows)
+;   setup.exe /S /D=C:\x  ... into another folder
+;   setup.exe /UPDATE     used by Shilpi itself: no questions, then opens Shilpi again
+Unicode true
+Target amd64-unicode
+SetCompressor /SOLID lzma
+ManifestDPIAware true
+
+!include "MUI2.nsh"
+!include "LogicLib.nsh"
+!include "x64.nsh"
+!include "WinVer.nsh"
+!include "FileFunc.nsh"
+
+!define APP "Shilpi"
+!define UNKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APP}"
+
+Name "${APP}"
+OutFile "${OUT}"
+RequestExecutionLevel user
+InstallDir "$LOCALAPPDATA\Programs\${APP}"
+InstallDirRegKey HKCU "Software\${APP}" "InstallDir"
+BrandingText "${APP} ${VERSION}"
+
+VIProductVersion "${VERSION4}"
+VIAddVersionKey "ProductName" "${APP}"
+VIAddVersionKey "FileDescription" "${APP} setup"
+VIAddVersionKey "FileVersion" "${VERSION}"
+VIAddVersionKey "ProductVersion" "${VERSION}"
+VIAddVersionKey "LegalCopyright" "Apache License 2.0"
+
+Var Updating
+
+; Every page is skipped when the app updates itself; only the progress bar shows.
+!macro SkipWhenUpdating
+  !define MUI_PAGE_CUSTOMFUNCTION_PRE SkipIfUpdating
+!macroend
+Function SkipIfUpdating
+  ${If} $Updating == 1
+    Abort
+  ${EndIf}
+FunctionEnd
+
+!insertmacro SkipWhenUpdating
+!insertmacro MUI_PAGE_WELCOME
+!insertmacro SkipWhenUpdating
+!insertmacro MUI_PAGE_COMPONENTS
+!insertmacro SkipWhenUpdating
+!insertmacro MUI_PAGE_DIRECTORY
+!insertmacro MUI_PAGE_INSTFILES
+!insertmacro SkipWhenUpdating
+!define MUI_FINISHPAGE_RUN "$INSTDIR\bin\${EXE}"
+!define MUI_FINISHPAGE_RUN_TEXT "Open ${APP}"
+!insertmacro MUI_PAGE_FINISH
+!insertmacro MUI_UNPAGE_CONFIRM
+!insertmacro MUI_UNPAGE_INSTFILES
+!insertmacro MUI_LANGUAGE "English"
+
+; A running program holds its file open for writing. Waits up to 30 s, then asks.
+!macro WaitForClose un
+Function ${un}IsOpen
+  ; $0 in: a file name in bin. $1 out: 1 when it is in use.
+  StrCpy $1 0
+  ${If} ${FileExists} "$INSTDIR\bin\$0"
+    ClearErrors
+    FileOpen $2 "$INSTDIR\bin\$0" a
+    ${If} ${Errors}
+      StrCpy $1 1
+    ${Else}
+      FileClose $2
+    ${EndIf}
+  ${EndIf}
+FunctionEnd
+Function ${un}WaitForClose
+  StrCpy $3 0
+  again:
+    StrCpy $4 0
+!ifdef OLDEXE
+    StrCpy $0 "${OLDEXE}"
+    Call ${un}IsOpen
+    IntOp $4 $4 + $1
+!endif
+    StrCpy $0 "${EXE}"
+    Call ${un}IsOpen
+    IntOp $4 $4 + $1
+    StrCpy $0 "akriti-mcp.exe"
+    Call ${un}IsOpen
+    IntOp $4 $4 + $1
+    StrCpy $0 "akriti-cli.exe"
+    Call ${un}IsOpen
+    IntOp $4 $4 + $1
+    StrCpy $0 "akriti-dwg.exe"
+    Call ${un}IsOpen
+    IntOp $4 $4 + $1
+    ${If} $4 == 0
+      Return
+    ${EndIf}
+    IntOp $3 $3 + 1
+    ${If} $3 < 60
+      Sleep 500
+      Goto again
+    ${EndIf}
+    MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "${APP} is still open. Save your work, close it, then press Retry.$\n$\n(If Claude is connected to ${APP}, close Claude too.)" /SD IDCANCEL IDRETRY retry
+    SetErrorLevel 2
+    Quit
+  retry:
+    StrCpy $3 0
+    Goto again
+FunctionEnd
+!macroend
+!insertmacro WaitForClose ""
+!insertmacro WaitForClose "un."
+
+Function .onInit
+  StrCpy $Updating 0
+  ${GetParameters} $R0
+  ClearErrors
+  ${GetOptions} $R0 "/UPDATE" $R1
+  ${IfNot} ${Errors}
+    StrCpy $Updating 1
+    SetAutoClose true
+  ${EndIf}
+  ${IfNot} ${RunningX64}
+  ${OrIfNot} ${AtLeastWin10}
+    MessageBox MB_OK|MB_ICONSTOP "${APP} needs 64-bit Windows 10 or Windows 11." /SD IDOK
+    SetErrorLevel 3
+    Quit
+  ${EndIf}
+FunctionEnd
+
+Section "${APP}" SecApp
+  SectionIn RO
+  Call WaitForClose
+  ; An earlier version is taken out first, so no old file is left behind. Only files
+  ; that setup itself put there are removed; anything else in the folder stays.
+  ${If} ${FileExists} "$INSTDIR\Uninstall.exe"
+    ReadRegStr $R0 HKCU "Software\${APP}" "InstallDir"
+    ${If} $R0 == $INSTDIR
+      ExecWait '"$INSTDIR\Uninstall.exe" /S /KEEP _?=$INSTDIR' $R1
+      ${If} $R1 <> 0
+        SetErrorLevel 2
+        Abort "The earlier version could not be removed."
+      ${EndIf}
+    ${EndIf}
+  ${EndIf}
+  !include "files.nsh"
+  SetOutPath "$INSTDIR"
+  WriteUninstaller "$INSTDIR\Uninstall.exe"
+  WriteRegStr HKCU "Software\${APP}" "InstallDir" "$INSTDIR"
+  WriteRegStr HKCU "Software\${APP}" "Version" "${VERSION}"
+  WriteRegStr HKCU "${UNKEY}" "DisplayName" "${APP}"
+  WriteRegStr HKCU "${UNKEY}" "DisplayVersion" "${VERSION}"
+  WriteRegStr HKCU "${UNKEY}" "Publisher" "${APP}"
+  WriteRegStr HKCU "${UNKEY}" "DisplayIcon" "$INSTDIR\bin\${EXE}"
+  WriteRegStr HKCU "${UNKEY}" "InstallLocation" "$INSTDIR"
+  WriteRegStr HKCU "${UNKEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
+  WriteRegStr HKCU "${UNKEY}" "QuietUninstallString" '"$INSTDIR\Uninstall.exe" /S'
+  WriteRegDWORD HKCU "${UNKEY}" "NoModify" 1
+  WriteRegDWORD HKCU "${UNKEY}" "NoRepair" 1
+  ${GetSize} "$INSTDIR" "/S=0K" $R0 $R1 $R2
+  IntFmt $R0 "0x%08X" $R0
+  WriteRegDWORD HKCU "${UNKEY}" "EstimatedSize" "$R0"
+  SetOutPath "$INSTDIR\bin"
+  CreateShortcut "$SMPROGRAMS\${APP}.lnk" "$INSTDIR\bin\${EXE}"
+  SetOutPath "$INSTDIR"
+SectionEnd
+
+Section "Desktop shortcut" SecDesktop
+  ; An update leaves the desktop as the person has it.
+  ${If} $Updating == 0
+    SetOutPath "$INSTDIR\bin"
+    CreateShortcut "$DESKTOP\${APP}.lnk" "$INSTDIR\bin\${EXE}"
+    SetOutPath "$INSTDIR"
+  ${EndIf}
+SectionEnd
+
+Section "Open .akr files with ${APP}" SecFiles
+  WriteRegStr HKCU "Software\Classes\.akr" "" "${APP}.Model"
+  WriteRegStr HKCU "Software\Classes\${APP}.Model" "" "${APP} model"
+  WriteRegStr HKCU "Software\Classes\${APP}.Model\DefaultIcon" "" "$INSTDIR\bin\${EXE},0"
+  WriteRegStr HKCU "Software\Classes\${APP}.Model\shell\open\command" "" '"$INSTDIR\bin\${EXE}" "%1"'
+  System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
+SectionEnd
+
+; The Sketch screen draws with Microsoft's WebView2, part of Windows 11 and most
+; Windows 10 PCs. Where it is missing the rest of the app still works.
+!define WV2 "Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
+Function CheckWebView2
+  ${IfNot} ${FileExists} "$INSTDIR\bin\WebView2Loader.dll"
+    Return
+  ${EndIf}
+  SetRegView 64
+  ReadRegStr $R0 HKLM "SOFTWARE\WOW6432Node\${WV2}" "pv"
+  SetRegView 32
+  ${If} $R0 == ""
+    ReadRegStr $R0 HKCU "Software\${WV2}" "pv"
+  ${EndIf}
+  ${If} $R0 == ""
+  ${OrIf} $R0 == "0.0.0.0"
+    WriteRegDWORD HKCU "Software\${APP}" "WebView2Missing" 1
+    MessageBox MB_YESNO|MB_ICONINFORMATION "${APP} is installed. Its Sketch screen also needs Microsoft's free WebView2 Runtime, which this PC does not have.$\n$\nOpen Microsoft's download page now?" /SD IDNO IDNO done
+    ExecShell "open" "https://developer.microsoft.com/microsoft-edge/webview2/"
+  done:
+  ${Else}
+    DeleteRegValue HKCU "Software\${APP}" "WebView2Missing"
+  ${EndIf}
+FunctionEnd
+
+Function .onInstSuccess
+  ${If} $Updating == 0
+    Call CheckWebView2
+  ${EndIf}
+  ${If} $Updating == 1
+    Exec '"$INSTDIR\bin\${EXE}"'
+  ${EndIf}
+FunctionEnd
+
+Section "Uninstall"
+  Call un.WaitForClose
+  ${GetParameters} $R0
+  ClearErrors
+  ${GetOptions} $R0 "/KEEP" $R1
+  ; /KEEP: a newer setup is replacing this version, so shortcuts and links stay.
+  ${If} ${Errors}
+    Delete "$SMPROGRAMS\${APP}.lnk"
+    Delete "$DESKTOP\${APP}.lnk"
+    ReadRegStr $R2 HKCU "Software\Classes\.akr" ""
+    ${If} $R2 == "${APP}.Model"
+      DeleteRegKey HKCU "Software\Classes\.akr"
+    ${EndIf}
+    DeleteRegKey HKCU "Software\Classes\${APP}.Model"
+    DeleteRegKey HKCU "${UNKEY}"
+    DeleteRegKey HKCU "Software\${APP}"
+    ; Downloaded updates go; settings and drawings stay.
+    Delete "$LOCALAPPDATA\Akriti\updates\Shilpi-Setup-*.exe"
+    RMDir "$LOCALAPPDATA\Akriti\updates"
+    System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
+  ${EndIf}
+  !include "unfiles.nsh"
+  Delete "$INSTDIR\Uninstall.exe"
+  RMDir "$INSTDIR"
+SectionEnd

@@ -152,6 +152,16 @@ HttpReply httpSend(const HttpRequest& q, const std::atomic<bool>& stop) {
     DWORD status = 0, n = sizeof status;
     if (ok && !WinHttpQueryHeaders(h, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, nullptr, &status, &n, nullptr))
       r.error = reason(GetLastError()), ok = false;
+    if (ok && status >= 300 && status < 400) {
+      wchar_t to[4096];
+      DWORD bytes = sizeof to;
+      if (WinHttpQueryHeaders(h, WINHTTP_QUERY_LOCATION, nullptr, to, &bytes, nullptr)) {
+        const int len = int(bytes / sizeof(wchar_t));
+        const int m = WideCharToMultiByte(CP_UTF8, 0, to, len, nullptr, 0, nullptr, nullptr);
+        r.location.assign(std::size_t(m), 0);
+        WideCharToMultiByte(CP_UTF8, 0, to, len, r.location.data(), m, nullptr, nullptr);
+      }
+    }
     while (ok) {
       ok = step(WinHttpReadData(h, call.buf.data(), DWORD(call.buf.size()), nullptr));
       if (!ok || call.read == 0) break;
@@ -208,6 +218,8 @@ HttpReply httpSend(const HttpRequest& q, const std::atomic<bool>& stop) {
   if (e == CURLE_OK) {
     long status = 0;
     curl_easy_getinfo(c, CURLINFO_RESPONSE_CODE, &status);
+    char* to = nullptr;
+    if (curl_easy_getinfo(c, CURLINFO_REDIRECT_URL, &to) == CURLE_OK && to) r.location = to;
     r.status = int(status);
   } else {
     r.body.clear();

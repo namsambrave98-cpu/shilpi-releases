@@ -27,6 +27,8 @@ set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
 include(AkritiCompilerFlags)
 include(AkritiDependencies)
 
+# The version the app reports and compares when looking for updates.
+set(AKRITI_APP_VERSION "${PROJECT_VERSION}" CACHE STRING "version of this build")
 add_subdirectory(core)
 add_subdirectory(ai)
 add_subdirectory(mcp)

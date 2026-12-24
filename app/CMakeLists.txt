@@ -53,6 +53,7 @@ add_executable(akriti WIN32 MACOSX_BUNDLE
   src/gh_panel.cpp
   src/gh_setup.cpp
   src/file_dialog.cpp
+  src/update_ui.cpp
   src/ai_screen.cpp
   src/draft/canvas.cpp
   src/draft/icons.cpp
@@ -63,6 +64,10 @@ add_executable(akriti WIN32 MACOSX_BUNDLE
   src/draft/rules.cpp
   src/draft/sheets.cpp
   src/draft/files.cpp)
+# The version the app reports, and where it looks for a newer one (empty: it does not look).
+set(AKRITI_UPDATE_URL "" CACHE STRING "https address of the update list, latest.json")
+set_source_files_properties(src/update_ui.cpp PROPERTIES COMPILE_DEFINITIONS
+  "AKRITI_APP_VERSION=\"${AKRITI_APP_VERSION}\";AKRITI_UPDATE_URL=\"${AKRITI_UPDATE_URL}\"")
 target_link_libraries(akriti PRIVATE akriti::core akriti::ai akriti::link akriti::render akriti_imgui akriti::flags)
 target_include_directories(akriti PRIVATE ${stb_SOURCE_DIR})
 if(TARGET akriti_python_embed)
