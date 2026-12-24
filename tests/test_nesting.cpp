@@ -5,6 +5,7 @@
 #include <akriti/draft/geom2d.hpp>
 #include <akriti/nesting.hpp>
 
+#include <atomic>
 #include <cmath>
 #include <set>
 
@@ -81,6 +82,39 @@ TEST_CASE("nesting: hair locks keep the gap, stay on the sheet and fill further 
   for (const auto& pl : r.placements) once.insert({pl.part, pl.copy});
   CHECK(once.size() == 24);
   CHECK(r.usage > 0.3);
+}
+
+TEST_CASE("nesting: a job of many parts is complete and clear, turned freely, by steps and face down") {
+  std::vector<nest::Part> parts;
+  for (int i = 0; i < 12; ++i) parts.push_back({lock(260 + 15 * i, 30 + 2 * (i % 5), 60 - 11 * i), {}, 5});
+  parts.push_back({box(150, 120), {box(110, 80, 20, 20)}, 4});
+  parts.push_back({box(3000, 20), {}, 1});      // longer than the sheet
+  nest::Options o = quick(1000, 600);
+  o.seconds = 3;
+  for (int kind = 0; kind < 3; ++kind) {
+    CAPTURE(kind);
+    for (auto& p : parts) {
+      p.mayMirror = kind == 2;
+      p.angles = kind == 1 ? std::vector<double>{0, 1.5707963267948966, 3.1415926535897931} : std::vector<double>{};
+    }
+    const auto r = nest::nest(parts, o);
+    CHECK(r.placed() == 64);
+    CHECK(r.missing() == 1);
+    CHECK(nest::check(parts, r.placements, o).empty());
+    std::set<std::pair<int, int>> once;
+    for (const auto& pl : r.placements) {
+      once.insert({pl.part, pl.copy});
+      if (kind == 1) CHECK(std::min({std::abs(std::remainder(pl.angle, 6.283185307179586)), std::abs(std::remainder(pl.angle - 1.5707963267948966, 6.283185307179586)), std::abs(std::remainder(pl.angle - 3.1415926535897931, 6.283185307179586))}) < 1e-6);
+      if (kind != 2) CHECK(!pl.mirrored);
+    }
+    CHECK(once.size() == 64);
+    CHECK(r.usage > 0.3);
+  }
+  // Told to stop, it ends at once and accounts for every part.
+  std::atomic<bool> stop{true};
+  o.stop = &stop;
+  const auto r = nest::nest(parts, o);
+  CHECK(r.placed() + r.missing() == 65);
 }
 
 TEST_CASE("nesting: small parts go into the hole of a large one") {

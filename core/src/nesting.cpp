@@ -7,8 +7,6 @@
 #include <bit>
 #include <chrono>
 #include <cmath>
-#include <cstdio>
-#include <cstdlib>
 #include <condition_variable>
 #include <memory>
 #include <mutex>
@@ -543,15 +541,577 @@ struct Found {
   double value = 1e300;
 };
 
+// ---- best fit by matching edges ---------------------------------------------------------------
+// Strips, plates and other parts that share a curve nest best edge to edge. Every free part's outline
+// is laid against the open edges on the sheet, chord to chord, which gives exact angles straight away.
+// Each such place is judged on a picture of distances: a part scores for the share of its outline that
+// has a neighbour close by, and loses for slots too narrow to use. The best of all parts goes in.
+// Afterwards a neighbourhood at a time is taken out and laid again with parts still waiting.
+struct Fitted {                                 // a place: turned by (c, s), then moved
+  double x = 0, y = 0, c = 1, s = 0;
+  float score = -1e9f;
+};
+struct Chord {                                  // between two points of an outline, a set way apart along it
+  float mx, my, dx, dy, bulge;                  // middle, direction, how far the outline stands out from it
+  float px, py;                                 // the outline's own point halfway
+};
+constexpr int kChords = 3;
+struct Outline {                                // a part (one side up) ready for matching
+  std::vector<Chord> chord[kChords];            // of the outline
+  std::vector<Chord> inner[kChords];            // of the holes: only others go against these
+  std::vector<float> sx, sy;                    // points along the outline, in an order that spreads out early
+  std::vector<Circle> poles;
+  Box box;
+  double size = 0;
+};
+struct Patch {                                  // distances around one placed part
+  int x0 = 0, y0 = 0, w = 0, h = 0;
+  std::vector<std::uint8_t> d;
+};
+struct Laid {
+  int part = 0, copy = 0;
+  bool m = false;
+  Fitted at;
+  std::shared_ptr<const Geo> g;
+  std::shared_ptr<const Patch> patch;
+};
+struct Table {                                  // a sheet with its picture of distances
+  std::vector<Laid> it;
+  std::vector<std::uint8_t> d;
+  double value = 0;
+};
+struct Spot {                                   // what was opened up on a sheet
+  Box box;
+  std::vector<std::uint8_t> was;                // the distances before; empty = every edge in the box counts
+};
+struct Habits {
+  double size = 0.25, curl = 0.25, noise = 0;
+};
+
+class Stacker {
+ public:
+  Stacker(const std::vector<Part>& parts, const std::vector<Shape>& shapes, const Options& o, double gap, double margin)
+      : parts_(parts), shapes_(shapes), gap_(gap), in_{margin, margin, o.width - margin, o.height - margin}, stop_(o.stop) {
+    cell_ = std::max({in_.w() / 1500, in_.h() / 1500, gap_ / 10});
+    w_ = static_cast<int>(std::ceil(in_.w() / cell_)) + 1, h_ = static_cast<int>(std::ceil(in_.h() / cell_)) + 1;
+    std::vector<double> round, thick;
+    for (const Shape& s : shapes_) {
+      if (s.v.empty()) continue;
+      double l = 0;
+      for (std::size_t i = 0; i < s.v.size(); ++i) {
+        l += std::hypot(s.v[s.next[i]].x - s.v[i].x, s.v[s.next[i]].y - s.v[i].y);
+        if (s.next[i] < static_cast<int>(i)) break;          // the outline only
+      }
+      round.push_back(l);
+      thick.push_back(2 * s.poles[0].r);
+      sizeMax_ = std::max(sizeMax_, std::sqrt(s.netArea));
+    }
+    if (round.empty()) return;
+    std::nth_element(round.begin(), round.begin() + static_cast<std::ptrdiff_t>(round.size() / 2), round.end());
+    std::nth_element(thick.begin(), thick.begin() + static_cast<std::ptrdiff_t>(thick.size() / 2), thick.end());
+    step_ = std::clamp(round[round.size() / 2] / 90, 3 * cell_, 12 * cell_);
+    slot_ = std::clamp(thick[thick.size() / 2], 6 * cell_, 20 * cell_);
+    outlines_.resize(shapes_.size() * 2);
+    for (std::size_t p = 0; p < shapes_.size(); ++p)
+      if (!shapes_[p].v.empty())
+        for (int m = 0; m <= (parts_[p].mayMirror ? 1 : 0); ++m) outlines_[p * 2 + static_cast<std::size_t>(m)] = outline(shapes_[p], m != 0);
+    for (int v = 0; v < 256; ++v) worth_[v] = static_cast<float>(worth((v - kZero) * cell_ / 8 - gap_, 1.25 * cell_));
+    border_.assign(static_cast<std::size_t>(w_) * static_cast<std::size_t>(h_), 0);
+    for (int y = 0; y < h_; ++y)
+      for (int x = 0; x < w_; ++x) {
+        const double d = std::min({x * cell_, y * cell_, in_.w() - x * cell_, in_.h() - y * cell_});
+        border_[static_cast<std::size_t>(y) * static_cast<std::size_t>(w_) + static_cast<std::size_t>(x)] = code(d + gap_);
+      }
+  }
+
+  Table empty() const { return {{}, border_, 0}; }
+  double value(int part) const {                // what it is worth to have it on a sheet: awkward parts more
+    const Shape& s = shapes_[static_cast<std::size_t>(part)];
+    return s.netArea + 0.25 * std::max(0.0, s.hull - s.netArea);
+  }
+
+  // Lays parts from `pool` on the sheet until nothing more goes, always the best fit. With `near`,
+  // only edges there are looked at. What was laid is taken from the pool.
+  void lay(Table& t, std::vector<std::pair<int, int>>& pool, const Habits& how, Rng& r, const Spot* near, Clock::time_point until, Pool* all = nullptr) const {
+    if (pool.empty()) return;
+    // Copies of a part are alike: look at each part once.
+    std::vector<Waiting> wait;
+    {
+      std::vector<int> at(shapes_.size(), -1);
+      for (const auto& [part, copy] : pool) {
+        int& k = at[static_cast<std::size_t>(part)];
+        if (k < 0) {
+          k = static_cast<int>(wait.size());
+          Waiting w;
+          w.part = part;
+          const Shape& s = shapes_[static_cast<std::size_t>(part)];
+          w.bias = static_cast<float>(how.size * std::sqrt(s.netArea) / sizeMax_ + how.curl * (1 - std::min(1.0, s.netArea / s.hull)) + how.noise * uniform(r, -1, 1));
+          wait.push_back(std::move(w));
+        }
+        wait[static_cast<std::size_t>(k)].copies.push_back(copy);
+      }
+    }
+    std::vector<Chord> open[kChords];
+    std::vector<std::uint8_t> scratch;
+    double thin = 1e300;
+    for (const Waiting& w : wait) thin = std::min(thin, shapes_[static_cast<std::size_t>(w.part)].poles[0].r);
+    auto over = [&] { return (stop_ && stop_->load()) || Clock::now() >= until; };
+    auto scan = [&] {
+      std::atomic<std::size_t> next{0};
+      auto job = [&](int) {
+        for (std::size_t i; (i = next++) < wait.size() && !over();)
+          if (!wait[i].copies.empty()) look(t, wait[i], open);
+      };
+      if (all) all->run(job);
+      else job(0);
+    };
+    edges(t, nullptr, thin, near, open);
+    for (const Laid& l : t.it) edges(t, &l, thin, near, open);
+    scan();
+    bool again = false;
+    while (!over()) {
+      struct Pick {
+        float key;
+        std::size_t w, k;
+      };
+      std::vector<Pick> picks;
+      for (std::size_t w = 0; w < wait.size(); ++w)
+        for (std::size_t k = 0; k < wait[w].best.size(); ++k) picks.push_back({wait[w].best[k].f.score + wait[w].bias, w, k});
+      if (picks.empty()) {
+        if (again || near) break;
+        again = true;                           // once more from the start before giving the sheet up
+        for (auto& o : open) o.clear();
+        edges(t, nullptr, thin, near, open);
+        for (const Laid& l : t.it) edges(t, &l, thin, near, open);
+        scan();
+        continue;
+      }
+      const std::size_t top = std::min<std::size_t>(picks.size(), near ? 10 : 24);
+      std::partial_sort(picks.begin(), picks.begin() + static_cast<std::ptrdiff_t>(top), picks.end(), [](const Pick& a, const Pick& b) { return a.key > b.key; });
+      float best = -1e9f;
+      std::size_t chosen = 0;
+      bool chosenM = false;
+      Fitted place;
+      for (std::size_t i = 0; i < top; ++i) {
+        Waiting& w = wait[picks[i].w];
+        Seen& s = w.best[picks[i].k];
+        if (picks[i].key + 0.1f < best) break;  // settling gains a little, not that much
+        if (!s.exact) {
+          if (!settle(t, w.part, s.m, s.f)) {
+            s.f.score = -1e9f;
+            continue;
+          }
+          s.exact = true;
+        }
+        if (s.f.score + w.bias > best) best = s.f.score + w.bias, chosen = picks[i].w, chosenM = s.m, place = s.f;
+      }
+      for (std::size_t i = 0; i < top; ++i) {
+        auto& b = wait[picks[i].w].best;
+        std::erase_if(b, [](const Seen& s) { return s.f.score < -1e8f; });
+      }
+      if (best < -1e8f) continue;
+      again = false;
+      Waiting& w = wait[chosen];
+      Laid l{w.part, w.copies.back(), chosenM, place, geo(w.part, chosenM, place), nullptr};
+      w.copies.pop_back();
+      if (w.copies.empty()) w.best.clear();
+      std::erase(pool, std::pair<int, int>{l.part, l.copy});
+      put(t, std::move(l));
+      // Places seen before may be taken now, or closer to a neighbour than they were.
+      for (Waiting& o : wait) {
+        for (Seen& s : o.best) {
+          const float now = judge(t, outline(o.part, s.m), s.f);
+          if (now != s.f.score) s.f.score = now, s.exact = false;
+        }
+        std::erase_if(o.best, [](const Seen& s) { return s.f.score < -1e8f; });
+      }
+      for (auto& o : open) o.clear();
+      edges(t, &t.it.back(), thin, near, open);
+      scan();
+    }
+  }
+
+  void put(Table& t, Laid l) const {
+    if (!l.patch) l.patch = patch(l);
+    merge(t.d, *l.patch);
+    t.value += value(l.part);
+    t.it.push_back(std::move(l));
+  }
+  void redraw(Table& t) const {
+    t.d = border_;
+    t.value = 0;
+    for (Laid& l : t.it) {
+      if (!l.patch) l.patch = patch(l);
+      merge(t.d, *l.patch);
+      t.value += value(l.part);
+    }
+  }
+  std::shared_ptr<const Geo> geo(int part, bool m, const Fitted& f) const {
+    auto g = std::make_shared<Geo>();
+    ak::nest::put(shapes_[static_cast<std::size_t>(part)], {f.x, f.y, std::atan2(f.s, f.c), m}, *g);
+    return g;
+  }
+  const Box& room() const { return in_; }
+  int freeAt(const Table& t, V p) const {       // how far a point of the room is from what is there, roughly
+    const int x = std::clamp(static_cast<int>((p.x - in_.x0) / cell_), 0, w_ - 1), y = std::clamp(static_cast<int>((p.y - in_.y0) / cell_), 0, h_ - 1);
+    return t.d[static_cast<std::size_t>(y) * static_cast<std::size_t>(w_) + static_cast<std::size_t>(x)];
+  }
+
+ private:
+  static constexpr int kZero = 64;              // the code of distance nought; eight to a cell
+  struct Seen {
+    Fitted f;
+    bool m = false, exact = false;
+  };
+  struct Waiting {
+    int part = 0;
+    std::vector<int> copies;
+    std::vector<Seen> best;
+    float bias = 0;
+  };
+  const std::vector<Part>& parts_;
+  const std::vector<Shape>& shapes_;
+  double gap_;
+  Box in_;
+  const std::atomic<bool>* stop_;
+  double cell_ = 1, step_ = 1, slot_ = 1, sizeMax_ = 1e-9;
+  int w_ = 0, h_ = 0;
+  std::vector<Outline> outlines_;
+  std::vector<std::uint8_t> border_;
+  float worth_[256];
+
+  std::uint8_t code(double d) const { return static_cast<std::uint8_t>(std::clamp(static_cast<int>(std::lround(d / cell_ * 8)) + kZero, 0, 255)); }
+  const Outline& outline(int part, bool m) const { return outlines_[static_cast<std::size_t>(part) * 2 + (m ? 1 : 0)]; }
+  // e: how much further than the gap a point is from what is there.
+  double worth(double e, double slack) const {
+    if (e < -slack) return -40;
+    if (e < 0) return 1 + 1.5 * e / slack;
+    const double u = e / slot_;
+    if (u < 0.35) return 1 - u / 0.35;
+    if (u < 0.7) return -0.25 * (u - 0.35) / 0.35;
+    return u < 1.05 ? -0.25 * (1.05 - u) / 0.35 : 0;
+  }
+
+  Outline outline(const Shape& s, bool mirrored) const {
+    Outline o;
+    const double fx = mirrored ? -1 : 1;
+    // Circles in the material, the next one always the furthest from those before: they tell soonest.
+    std::vector<Circle> poles(s.poles.begin(), s.poles.begin() + static_cast<std::ptrdiff_t>(std::min<std::size_t>(s.poles.size(), 16)));
+    for (Circle& c : poles) c.x *= fx;
+    std::vector<double> apart(poles.size(), 1e300);
+    while (o.poles.size() < std::min<std::size_t>(poles.size(), 10)) {
+      std::size_t k = 0;
+      for (std::size_t i = 0; i < poles.size(); ++i)
+        if (apart[i] > apart[k]) k = i;
+      o.poles.push_back(poles[k]);
+      for (std::size_t i = 0; i < poles.size(); ++i) apart[i] = std::min(apart[i], std::hypot(poles[i].x - poles[k].x, poles[i].y - poles[k].y));
+    }
+    std::size_t first = 0;
+    for (std::size_t loop = 0; first < s.v.size(); ++loop) {
+      std::size_t last = first;
+      while (s.next[last] != static_cast<int>(first)) ++last;
+      Poly p;
+      for (std::size_t i = first; i <= last; ++i) p.push_back({s.v[i].x * fx, s.v[i].y});
+      first = last + 1;
+      double turn = 0;
+      for (std::size_t i = 0; i < p.size(); ++i) turn += p[i].x * p[(i + 1) % p.size()].y - p[(i + 1) % p.size()].x * p[i].y;
+      if ((turn > 0) != (loop == 0)) std::reverse(p.begin(), p.end());      // the material on the left
+      std::vector<double> along{0};
+      for (std::size_t i = 0; i < p.size(); ++i) along.push_back(along.back() + std::hypot(p[(i + 1) % p.size()].x - p[i].x, p[(i + 1) % p.size()].y - p[i].y));
+      const double whole = along.back();
+      auto points = [&](int n) {
+        std::vector<V> q;
+        std::size_t e = 0;
+        for (int i = 0; i < n; ++i) {
+          const double a = whole * i / n;
+          while (e + 1 < p.size() && along[e + 1] <= a) ++e;
+          const double u = along[e + 1] > along[e] ? (a - along[e]) / (along[e + 1] - along[e]) : 0;
+          const V b = p[(e + 1) % p.size()];
+          q.push_back({p[e].x + (b.x - p[e].x) * u, p[e].y + (b.y - p[e].y) * u});
+        }
+        return q;
+      };
+      const int n = std::max(8, static_cast<int>(std::lround(whole / step_)));
+      const std::vector<V> q = points(n);
+      static constexpr int reachOf[kChords] = {2, 8, 20};
+      for (int k = 0; k < kChords; ++k) {
+        const int m = reachOf[k];
+        if (m > n / 2) break;
+        for (int i = 0; i < n; ++i) {
+          const V a = q[static_cast<std::size_t>(i)], b = q[static_cast<std::size_t>((i + m) % n)], c = q[static_cast<std::size_t>((i + m / 2) % n)];
+          const double l = std::hypot(b.x - a.x, b.y - a.y);
+          if (l < step_ * m * 0.4) continue;
+          const double dx = (b.x - a.x) / l, dy = (b.y - a.y) / l;
+          const double bulge = (c.x - a.x) * dy - (c.y - a.y) * dx;         // outwards is to the right
+          (loop == 0 ? o.chord : o.inner)[k].push_back({static_cast<float>((a.x + b.x) / 2), static_cast<float>((a.y + b.y) / 2), static_cast<float>(dx), static_cast<float>(dy),
+                                                        static_cast<float>(bulge), static_cast<float>(c.x), static_cast<float>(c.y)});
+        }
+      }
+      if (loop == 0) {
+        o.size = whole;
+        for (V v : p) o.box.add(v);
+        std::vector<V> pts = points(std::max(16, static_cast<int>(whole / (4 * cell_))));
+        // Corners are what run into things first.
+        for (std::size_t i = 0; i < p.size(); ++i) {
+          const V a = p[(i + p.size() - 1) % p.size()], b = p[i], c = p[(i + 1) % p.size()];
+          const double u = std::hypot(b.x - a.x, b.y - a.y) * std::hypot(c.x - b.x, c.y - b.y);
+          if (u > 0 && ((b.x - a.x) * (c.x - b.x) + (b.y - a.y) * (c.y - b.y)) / u < 0.7) pts.push_back(b);
+        }
+        std::size_t stride = std::max<std::size_t>(1, static_cast<std::size_t>(static_cast<double>(pts.size()) * 0.381966));
+        while (std::gcd(stride, pts.size()) != 1) ++stride;
+        for (std::size_t i = 0, k = 0; i < pts.size(); ++i, k = (k + stride) % pts.size()) o.sx.push_back(static_cast<float>(pts[k].x)), o.sy.push_back(static_cast<float>(pts[k].y));
+      }
+    }
+    return o;
+  }
+
+  // The share of the outline that is close to something; far below nought when it runs into something.
+  float judge(const Table& t, const Outline& o, const Fitted& f, float atLeast = -1e8f) const {
+    const float k = static_cast<float>(1 / cell_), c = static_cast<float>(f.c) * k, s = static_cast<float>(f.s) * k;
+    const float x = static_cast<float>(f.x - in_.x0) * k + 0.5f, y = static_cast<float>(f.y - in_.y0) * k + 0.5f;
+    const std::uint8_t* d = t.d.data();
+    for (const Circle& p : o.poles) {
+      const float px = x + c * static_cast<float>(p.x) - s * static_cast<float>(p.y), py = y + s * static_cast<float>(p.x) + c * static_cast<float>(p.y);
+      if (!(px >= 0 && py >= 0 && px < static_cast<float>(w_) && py < static_cast<float>(h_))) return -1e9f;
+      if (static_cast<float>(d[static_cast<std::size_t>(py) * static_cast<std::size_t>(w_) + static_cast<std::size_t>(px)] - kZero) < std::min(static_cast<float>((p.r + gap_) * 8 / cell_) - 10.f, 180.f)) return -1e9f;
+    }
+    float sum = 0;
+    const std::size_t n = o.sx.size();
+    for (std::size_t i = 0; i < n;) {
+      const std::size_t e = std::min(n, i + 12);
+      for (; i < e; ++i) {
+        const float px = x + c * o.sx[i] - s * o.sy[i], py = y + s * o.sx[i] + c * o.sy[i];
+        if (!(px >= 0 && py >= 0 && px < static_cast<float>(w_) && py < static_cast<float>(h_))) return -1e9f;
+        sum += worth_[d[static_cast<std::size_t>(py) * static_cast<std::size_t>(w_) + static_cast<std::size_t>(px)]];
+      }
+      if (sum < -20 || sum + static_cast<float>(n - i) < atLeast * static_cast<float>(n)) return -1e9f;
+    }
+    return sum / static_cast<float>(n);
+  }
+
+  // The same between the points of the picture, for the last steps.
+  double judgeFinely(const Table& t, const Outline& o, const Fitted& f, double extra, bool& clear) const {
+    const double k = 1 / cell_, c = f.c * k, s = f.s * k, x = (f.x - in_.x0) * k, y = (f.y - in_.y0) * k;
+    double sum = 0;
+    clear = true;
+    for (std::size_t i = 0; i < o.sx.size(); ++i) {
+      const double px = x + c * o.sx[i] - s * o.sy[i], py = y + s * o.sx[i] + c * o.sy[i];
+      if (!(px >= 0 && py >= 0 && px < w_ - 1 && py < h_ - 1)) return clear = false, -1e9;
+      const int ix = static_cast<int>(px), iy = static_cast<int>(py);
+      const double u = px - ix, v = py - iy;
+      const std::uint8_t* d = t.d.data() + static_cast<std::size_t>(iy) * static_cast<std::size_t>(w_) + static_cast<std::size_t>(ix);
+      const double e = (((d[0] * (1 - u) + d[1] * u) * (1 - v) + (d[w_] * (1 - u) + d[w_ + 1] * u) * v) - kZero) * cell_ / 8 - gap_ - extra;
+      if (e < -0.05 * cell_) clear = false, sum += 1 + 6 * e / cell_ - 0.5;
+      else sum += worth(std::max(e, 0.0), cell_);
+    }
+    return sum / static_cast<double>(o.sx.size());
+  }
+
+  // Slides and turns the part to its best, clear of everything exactly. False when it cannot be.
+  bool settle(const Table& t, int part, bool m, Fitted& f) const {
+    const Outline& o = outline(part, m);
+    const Shape& sh = shapes_[static_cast<std::size_t>(part)];
+    const bool turn = parts_[static_cast<std::size_t>(part)].angles.empty();
+    const double lever = sh.diam / 2;
+    Geo g;
+    for (double extra : {0.02, 0.25, 0.7}) {
+      Fitted b = f;
+      bool clear = false;
+      double v = judgeFinely(t, o, b, extra * cell_, clear);
+      for (double step = 2 * cell_; step > 0.1 * cell_; step *= 0.5)
+        for (int guard = 0; guard < 12; ++guard) {
+          bool better = false;
+          for (int a = 0; a < (turn ? 6 : 4); ++a) {
+            Fitted n = b;
+            const double by = a & 1 ? -step : step;
+            if (a < 2) n.x += b.c * by, n.y += b.s * by;
+            else if (a < 4) n.x -= b.s * by, n.y += b.c * by;
+            else {
+              const double q = by / lever, l = std::sqrt(1 + q * q);
+              n.c = (b.c - q * b.s) / l, n.s = (b.s + q * b.c) / l;
+            }
+            bool ok = false;
+            const double w = judgeFinely(t, o, n, extra * cell_, ok);
+            if (w > v + 1e-6) v = w, b = n, clear = ok, better = true;
+          }
+          if (!better) break;
+        }
+      ak::nest::put(sh, {b.x, b.y, std::atan2(b.s, b.c), m}, g);
+      if (!g.box.within(in_)) continue;
+      bool hit = false;
+      for (const Laid& l : t.it)
+        if (collide(sh, g, shapes_[static_cast<std::size_t>(l.part)], *l.g, gap_)) {
+          hit = true;
+          break;
+        }
+      if (hit) continue;
+      b.score = judge(t, o, b);
+      if (b.score < -1e8f) return false;
+      f = b;
+      return true;
+    }
+    return false;
+  }
+
+  // The chords of a placed part (or of the sheet's border) that still have room beside them.
+  void edges(const Table& t, const Laid* l, double thin, const Spot* near, std::vector<Chord>* open) const {
+    const double probe = gap_ + thin, need = std::min((gap_ + 0.85 * thin) / cell_ * 8, 185.0);
+    auto add = [&](int k, const Chord& c) {
+      const double x = c.px + c.dy * probe, y = c.py - c.dx * probe;
+      if (near && !(x >= near->box.x0 && x <= near->box.x1 && y >= near->box.y0 && y <= near->box.y1)) return;
+      const int ix = static_cast<int>((x - in_.x0) / cell_ + 0.5), iy = static_cast<int>((y - in_.y0) / cell_ + 0.5);
+      if (ix < 0 || iy < 0 || ix >= w_ || iy >= h_) return;
+      if (t.d[static_cast<std::size_t>(iy) * static_cast<std::size_t>(w_) + static_cast<std::size_t>(ix)] - kZero < need) return;
+      if (near && !near->was.empty() && near->was[static_cast<std::size_t>(iy) * static_cast<std::size_t>(w_) + static_cast<std::size_t>(ix)] - kZero >= need) return;
+      open[k].push_back(c);
+    };
+    if (l) {
+      const Outline& o = outline(l->part, l->m);
+      const float c = static_cast<float>(l->at.c), s = static_cast<float>(l->at.s), x = static_cast<float>(l->at.x), y = static_cast<float>(l->at.y);
+      for (int k = 0; k < kChords; ++k)
+        for (const auto* set : {&o.chord[k], &o.inner[k]})
+          for (const Chord& a : *set)
+            add(k, {x + c * a.mx - s * a.my, y + s * a.mx + c * a.my, c * a.dx - s * a.dy, s * a.dx + c * a.dy, a.bulge, x + c * a.px - s * a.py, y + s * a.px + c * a.py});
+      return;
+    }
+    // The border: what is outside it is material, `gap` further out.
+    const V corner[4] = {{in_.x0, in_.y0}, {in_.x1, in_.y0}, {in_.x1, in_.y1}, {in_.x0, in_.y1}};
+    for (int e = 0; e < 4; ++e) {
+      const V a = corner[(e + 1) % 4], b = corner[e];                      // room on the right
+      const double len = std::hypot(b.x - a.x, b.y - a.y), dx = (b.x - a.x) / len, dy = (b.y - a.y) / len;
+      for (double u = step_; u < len; u += step_) {
+        const float x = static_cast<float>(a.x + dx * u - dy * gap_), y = static_cast<float>(a.y + dy * u + dx * gap_);
+        add(0, {x, y, static_cast<float>(dx), static_cast<float>(dy), 0, x, y});
+        add(1, {x, y, static_cast<float>(dx), static_cast<float>(dy), 0, x, y});
+        add(2, {x, y, static_cast<float>(dx), static_cast<float>(dy), 0, x, y});
+      }
+    }
+  }
+
+  // Lays the part against every open chord and keeps the best few places.
+  void look(const Table& t, Waiting& w, const std::vector<Chord>* open) const {
+    constexpr std::size_t kKeep = 6;
+    const Part& part = parts_[static_cast<std::size_t>(w.part)];
+    const float most = static_cast<float>(2.5 * cell_), gap = static_cast<float>(gap_);
+    const float loose[kChords] = {static_cast<float>(-0.1 * slot_), static_cast<float>(-0.15 * slot_), static_cast<float>(-0.3 * slot_)};
+    auto offer = [&](const Fitted& f, bool m) {
+      if (w.best.size() == kKeep && f.score <= w.best.back().f.score) return;
+      for (std::size_t i = 0; i < w.best.size(); ++i) {                    // the same place again
+        const Fitted& o = w.best[i].f;
+        if (w.best[i].m == m && std::abs(o.x - f.x) + std::abs(o.y - f.y) < step_ && std::abs(o.c - f.c) + std::abs(o.s - f.s) < 0.05) {
+          if (o.score >= f.score) return;
+          w.best.erase(w.best.begin() + static_cast<std::ptrdiff_t>(i));
+          break;
+        }
+      }
+      if (w.best.size() == kKeep) w.best.pop_back();
+      const auto at = std::find_if(w.best.begin(), w.best.end(), [&](const Seen& s) { return s.f.score < f.score; });
+      w.best.insert(at, {f, m, false});
+    };
+    for (int m = 0; m <= (part.mayMirror ? 1 : 0); ++m) {
+      const Outline& o = outline(w.part, m != 0);
+      for (int k = 0; k < kChords; ++k)
+        for (std::size_t ia = 0; ia < open[k].size(); ia += k ? 1 : 2)
+          for (std::size_t ib = 0; ib < o.chord[k].size(); ib += k ? 1 : 2) {
+            const Chord &a = open[k][ia], &b = o.chord[k][ib];
+            const float over = a.bulge + b.bulge;
+            if (over > most || over < loose[k]) continue;
+            const float out = gap + std::max(0.f, over);
+            Fitted f;
+            // b's direction turned onto the opposite of a's
+            f.c = -(b.dx * a.dx + b.dy * a.dy), f.s = -(b.dx * a.dy - b.dy * a.dx);
+            const double x = a.mx + a.dy * out, y = a.my - a.dx * out;
+            if (!part.angles.empty()) {
+              const double want = std::atan2(f.s, f.c);
+              double off = 1e9, to = 0;
+              for (double q : part.angles) {
+                const double d = std::abs(std::remainder(q - want, 2 * kPi));
+                if (d < off) off = d, to = q;
+              }
+              if (off > 0.2) continue;
+              f.c = std::cos(to), f.s = std::sin(to);
+            }
+            f.x = x - (f.c * b.mx - f.s * b.my), f.y = y - (f.s * b.mx + f.c * b.my);
+            f.score = judge(t, o, f, w.best.size() == kKeep ? w.best.back().f.score : -1e8f);
+            if (f.score > -1e8f) offer(f, m != 0);
+          }
+    }
+  }
+
+  std::shared_ptr<const Patch> patch(const Laid& l) const {
+    const Shape& sh = shapes_[static_cast<std::size_t>(l.part)];
+    const auto& v = l.g->v;
+    const double far = (255 - kZero) / 8.0;     // in cells
+    auto out = std::make_shared<Patch>();
+    const Box& b = l.g->box;
+    out->x0 = std::max(0, static_cast<int>(std::floor((b.x0 - in_.x0) / cell_ - far))), out->y0 = std::max(0, static_cast<int>(std::floor((b.y0 - in_.y0) / cell_ - far)));
+    out->w = std::min(w_, static_cast<int>(std::ceil((b.x1 - in_.x0) / cell_ + far)) + 1) - out->x0, out->h = std::min(h_, static_cast<int>(std::ceil((b.y1 - in_.y0) / cell_ + far)) + 1) - out->y0;
+    const std::size_t w = static_cast<std::size_t>(out->w);
+    std::vector<float> d2(w * static_cast<std::size_t>(out->h), static_cast<float>(far * far));
+    std::vector<V> q;
+    for (V p : v) q.push_back({(p.x - in_.x0) / cell_ - out->x0, (p.y - in_.y0) / cell_ - out->y0});
+    for (std::size_t i = 0; i < q.size(); ++i) {
+      const V a = q[i], c = q[static_cast<std::size_t>(sh.next[i])];
+      const int x0 = std::max(0, static_cast<int>(std::min(a.x, c.x) - far)), x1 = std::min(out->w - 1, static_cast<int>(std::max(a.x, c.x) + far) + 1);
+      const int y0 = std::max(0, static_cast<int>(std::min(a.y, c.y) - far)), y1 = std::min(out->h - 1, static_cast<int>(std::max(a.y, c.y) + far) + 1);
+      const float dx = static_cast<float>(c.x - a.x), dy = static_cast<float>(c.y - a.y), il = 1 / std::max(dx * dx + dy * dy, 1e-12f), ax = static_cast<float>(a.x);
+      for (int y = y0; y <= y1; ++y) {
+        float* row = d2.data() + static_cast<std::size_t>(y) * w;
+        const float ry = static_cast<float>(y - a.y);
+        for (int x = x0; x <= x1; ++x) {
+          const float rx = static_cast<float>(x) - ax;
+          float u = (rx * dx + ry * dy) * il;
+          u = u < 0 ? 0 : u > 1 ? 1 : u;
+          const float ex = rx - u * dx, ey = ry - u * dy, e = ex * ex + ey * ey;
+          row[x] = e < row[x] ? e : row[x];
+        }
+      }
+    }
+    out->d.resize(d2.size());
+    for (std::size_t i = 0; i < d2.size(); ++i) out->d[i] = static_cast<std::uint8_t>(std::min(255.f, std::sqrt(d2[i]) * 8 + kZero + 0.5f));
+    std::vector<double> xs;
+    for (int y = 0; y < out->h; ++y) {          // inside, the distance counts the other way
+      xs.clear();
+      for (std::size_t i = 0; i < q.size(); ++i) {
+        const V a = q[i], c = q[static_cast<std::size_t>(sh.next[i])];
+        if ((a.y > y) != (c.y > y)) xs.push_back(a.x + (y - a.y) * (c.x - a.x) / (c.y - a.y));
+      }
+      std::sort(xs.begin(), xs.end());
+      for (std::size_t k = 0; k + 1 < xs.size(); k += 2)
+        for (int x = std::max(0, static_cast<int>(std::ceil(xs[k]))); x < out->w && x <= xs[k + 1]; ++x) {
+          std::uint8_t& c = out->d[static_cast<std::size_t>(y) * w + static_cast<std::size_t>(x)];
+          c = static_cast<std::uint8_t>(std::max(0, 2 * kZero - c));
+        }
+    }
+    return out;
+  }
+  void merge(std::vector<std::uint8_t>& d, const Patch& p) const {
+    for (int y = 0; y < p.h; ++y) {
+      std::uint8_t* to = d.data() + static_cast<std::size_t>(p.y0 + y) * static_cast<std::size_t>(w_) + p.x0;
+      const std::uint8_t* from = p.d.data() + static_cast<std::size_t>(y) * static_cast<std::size_t>(p.w);
+      for (int x = 0; x < p.w; ++x) to[x] = std::min(to[x], from[x]);
+    }
+  }
+};
+
 class Solver {
  public:
   Solver(const std::vector<Part>& parts, const Options& o) : parts_(parts), opt_(o) {
     double tol = o.tolerance >= 0 ? o.tolerance : std::min(0.15, o.gap * 0.1);
     gap_ = std::max(o.gap + 2 * tol, 1e-7);
     margin_ = std::max(o.margin, 0.0) + tol;
-    for (const Part& p : parts_) shapes_.push_back(p.outline.size() >= 3 ? makeShape(p, o.partInPart, tol) : Shape{});
     strip_ = o.width <= 0;
     start_ = Clock::now();
+    pool_ = std::make_unique<Pool>(std::clamp(o.threads > 0 ? o.threads : static_cast<int>(std::thread::hardware_concurrency()), 1, 16));
+    shapes_.resize(parts_.size());
+    std::atomic<std::size_t> next{0};
+    pool_->run([&](int) {
+      for (std::size_t i; (i = next++) < parts_.size();)
+        if (parts_[i].outline.size() >= 3) {
+          shapes_[i] = makeShape(parts_[i], o.partInPart, tol);
+          if (parts_[i].angles.empty()) findAngles(static_cast<int>(i));
+        }
+    });
     stopAt_ = start_ + std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(std::max(o.seconds, 0.0)));
     rng_.seed(o.seed);
   }
@@ -855,6 +1415,12 @@ class Solver {
   std::vector<State> arrange(const std::vector<std::pair<int, int>>& todo, int how, double cell, std::vector<std::pair<int, int>>& left) const;
   std::vector<State> bestArrangement(const std::vector<std::pair<int, int>>& todo, std::vector<std::pair<int, int>>& left, Clock::time_point until);
   void fillHoles(std::vector<State>& sheets);
+  std::vector<State> stacked(const std::vector<std::pair<int, int>>& todo, std::vector<std::pair<int, int>>& left, Clock::time_point until);
+  double reachOf(const Table& t) const {
+    double x = 0;
+    for (const Laid& l : t.it) x = std::max(x, l.g->box.x1);
+    return x + margin_;
+  }
 
   // Puts one more item where it touches nothing, as far to the left and then down as it can;
   // only inside `within` when that is given.
@@ -1281,8 +1847,6 @@ std::vector<State> Solver::bestArrangement(const std::vector<std::pair<int, int>
       // Fewest parts left out, then fewest sheets, then the shortest last one.
       const double score = out.size() * 1e12 + sheets.size() * 1e7 + (sheets.empty() ? 0 : reach(sheets.back()));
       std::lock_guard<std::mutex> l(m);
-      if (std::getenv("NDEBUGNEST")) std::fprintf(stderr, "try %d how %d by %d: %zu sheets, last %.0f, at %.1fs\n", k, how, by, sheets.size(), sheets.empty() ? 0 : reach(sheets.back()),
-                                                   std::chrono::duration<double>(Clock::now() - start_).count());
       if (score < bestScore) bestScore = score, best = std::move(sheets), left = out;
       if (w == 0) tellProgress();
     }
@@ -1290,17 +1854,237 @@ std::vector<State> Solver::bestArrangement(const std::vector<std::pair<int, int>
   return best;
 }
 
+// Sheets filled one after another with the best fitting part each time, then improved: a few parts
+// that lie together are taken off a sheet and the spot is laid again from them and the parts that
+// wait. What is worth more stays. Whenever all that waits fits one sheet that is a whole layout, and
+// the sheet with the least on it is broken up to go for one sheet fewer.
+std::vector<State> Solver::stacked(const std::vector<std::pair<int, int>>& todo, std::vector<std::pair<int, int>>& left, Clock::time_point until) {
+  const Stacker st(parts_, shapes_, opt_, gap_, margin_);
+  using Pairs = std::vector<std::pair<int, int>>;
+  std::vector<Table> tables;
+  Pairs pool = todo;
+  const bool slim = todo.size() > 2000;         // pictures of single parts take room: draw them when needed
+  const Habits first{0.1, 0.5, 0};
+  while (!pool.empty()) {
+    Table t = st.empty();
+    st.lay(t, pool, first, rng_, nullptr, Clock::time_point::max(), pool_.get());
+    if (t.it.empty()) break;
+    if (slim)
+      for (Laid& l : t.it) l.patch.reset();
+    tables.push_back(std::move(t));
+    tellProgress();
+  }
+  left = pool;                                  // only when stopped, or it cannot be placed at all
+  pool.clear();
+  std::vector<Table> best = tables;
+  auto rate = [&](const std::vector<Table>& ts) {
+    std::size_t n = 0;
+    for (const Table& t : ts) n += t.it.size();
+    if (n != todo.size() - left.size()) return 1e300;                       // never one with parts lost
+    return static_cast<double>(ts.size()) * 1e7 + (ts.empty() ? 0 : reachOf(ts.back()));
+  };
+  double bestRate = rate(best);
+
+  std::mutex m;
+  std::vector<char> busy(tables.size(), 0);
+  auto breakUp = [&] {                          // with the lock held: the free sheet with the least on it
+    std::size_t k = tables.size();
+    for (std::size_t i = 0; i < tables.size(); ++i)
+      if (!busy[i] && (k == tables.size() || tables[i].value < tables[k].value)) k = i;
+    if (k == tables.size()) return;
+    for (const Laid& l : tables[k].it) pool.push_back({l.part, l.copy});
+    tables[k] = {};
+    busy[k] = 2;
+  };
+  auto live = [&] { return static_cast<std::size_t>(std::count_if(busy.begin(), busy.end(), [](char c) { return c != 2; })); };
+  auto waiting = [&] { double a = 0; for (const auto& [p, c] : pool) a += shapes_[static_cast<std::size_t>(p)].netArea; return a; };
+  double all = 0;
+  for (const auto& [p, c] : todo) all += shapes_[static_cast<std::size_t>(p)].netArea;
+  bool opening = false;                         // one thread is starting another sheet
+  bool closing = false;                         // one thread is putting a whole layout together
+  double tried = 1e300;
+  const double span = std::max(1e-9, std::chrono::duration<double>(until - Clock::now()).count());
+  const auto t0 = Clock::now();
+  const std::uint64_t seed = rng_();
+  // Much waiting at first, so that every spot has a wide choice; less and less as time goes.
+  auto onOne = [&] { return std::max((all - waiting()) / static_cast<double>(std::max<std::size_t>(live(), 1)), 1e-9); };
+  const double most = std::min(4.5, 0.25 * static_cast<double>(tables.size()));
+  while (live() > 1 && waiting() < most * onOne()) breakUp();
+  if (tables.size() > 1 && !over(until)) pool_->run([&](int w) {
+    Rng r(seed + static_cast<std::uint64_t>(w) * 7919);
+    double told = 0;
+    while (!over(until)) {
+      const double done = std::chrono::duration<double>(Clock::now() - t0).count() / span;
+      if (w == 0 && done - told > 0.01) {
+        tellProgress();
+        told = done;
+      }
+      std::size_t k = 0;
+      Table t;
+      Pairs some;
+      bool close = false, fresh = false, idle = false;
+      std::vector<Table> kept;
+      {
+        std::lock_guard<std::mutex> l(m);
+        const double now = waiting();
+        if (!opening && !closing && now > (1 + most * std::max(0.0, 1 - done / 0.7)) * onOne()) {
+          fresh = opening = true;
+          some.swap(pool);                      // nobody else can use them meanwhile
+        } else if (!opening && !closing && (now < 0.8 * onOne() && (now < tried * 0.93 || pool.empty()))) {
+          close = closing = true;
+          tried = now;
+          some = pool;
+          for (std::size_t i = 0; i < tables.size(); ++i)
+            if (busy[i] != 2) kept.push_back(tables[i]);
+        } else {
+          std::vector<std::size_t> free;
+          for (std::size_t i = 0; i < tables.size(); ++i)
+            if (!busy[i]) free.push_back(i);
+          if (free.empty()) idle = true;        // more threads than sheets
+          else {
+            k = free[r() % free.size()];
+            busy[k] = 1;
+            t = tables[k];
+            some = pool;
+            std::shuffle(some.begin(), some.end(), r);
+            const std::size_t cap = 60;
+            if (some.size() > cap) some.resize(cap);
+          }
+        }
+      }
+      if (idle) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        continue;
+      }
+      if (fresh) {
+        t = st.empty();
+        st.lay(t, some, {uniform(r, 0, 0.3), uniform(r, 0, 0.6), 0.05}, r, nullptr, until);
+        std::lock_guard<std::mutex> l(m);
+        pool.insert(pool.end(), some.begin(), some.end());
+        if (!t.it.empty()) tables.push_back(std::move(t)), busy.push_back(0);
+        opening = false;
+        continue;
+      }
+      if (close) {
+        bool whole = some.empty();
+        if (!whole) {
+          Table last = st.empty();
+          st.lay(last, some, {uniform(r, 0, 0.5), uniform(r, 0, 0.5), 0.05}, r, nullptr, until);
+          whole = some.empty();
+          if (whole) kept.push_back(std::move(last));
+        }
+        std::lock_guard<std::mutex> l(m);
+        closing = false;
+        if (whole) {
+          const double v = rate(kept);
+          if (v < bestRate) bestRate = v, best = kept;
+          if (live() >= best.size() - 1 && live() > 2 && done < 0.85) breakUp(), tried = 1e300;
+        }
+        continue;
+      }
+      // A spot, and what lies nearest to it.
+      const Box& in = st.room();
+      V spot{uniform(r, in.x0, in.x1), uniform(r, in.y0, in.y1)};
+      for (int i = 1; i < 6; ++i) {                           // rather where there is room
+        const V other{uniform(r, in.x0, in.x1), uniform(r, in.y0, in.y1)};
+        if (st.freeAt(t, other) > st.freeAt(t, spot)) spot = other;
+      }
+      std::vector<std::pair<double, std::size_t>> by;
+      for (std::size_t i = 0; i < t.it.size(); ++i) {
+        double d = 1e300;
+        for (const Circle& c : t.it[i].g->poles) d = std::min(d, std::hypot(c.x - spot.x, c.y - spot.y) - c.r);
+        by.push_back({d, i});
+      }
+      std::sort(by.begin(), by.end());
+      const std::size_t take = std::min(by.size(), static_cast<std::size_t>(2 + r() % 9));
+      std::vector<char> off(t.it.size(), 0);
+      Spot opened;
+      if (uniform(r, 0, 1) < 0.85) opened.was = t.d;
+      Pairs mine;
+      const double before = t.value;
+      for (std::size_t i = 0; i < take; ++i) {
+        const Laid& l = t.it[by[i].second];
+        off[by[i].second] = 1;
+        mine.push_back({l.part, l.copy});
+        opened.box.add({l.g->box.x0, l.g->box.y0}), opened.box.add({l.g->box.x1, l.g->box.y1});
+      }
+      std::vector<Laid> stay;
+      for (std::size_t i = 0; i < t.it.size(); ++i)
+        if (!off[i]) stay.push_back(t.it[i]);
+      t.it = std::move(stay);
+      st.redraw(t);
+      const std::size_t base = t.it.size();
+      Pairs from = mine;
+      from.insert(from.end(), some.begin(), some.end());
+      st.lay(t, from, {uniform(r, 0, 0.4), uniform(r, 0, 0.8), 0.15}, r, &opened, until);
+      const double heat = 0.001 * (1 - done) * before;
+      const bool good = t.value > before - heat * -std::log(uniform(r, 1e-6, 1)) || t.value >= before;
+      std::lock_guard<std::mutex> l(m);
+      busy[k] = 0;
+      if (!good) continue;
+      // Another thread may have used a part that waited.
+      std::sort(mine.begin(), mine.end());
+      Pairs used, back = mine;
+      for (std::size_t i = base; i < t.it.size(); ++i) {
+        const std::pair<int, int> p{t.it[i].part, t.it[i].copy};
+        const auto at = std::find(back.begin(), back.end(), p);
+        if (at != back.end()) back.erase(at);
+        else used.push_back(p);
+      }
+      const bool mineStill = std::all_of(used.begin(), used.end(), [&](const auto& p) { return std::find(pool.begin(), pool.end(), p) != pool.end(); });
+      if (!mineStill) continue;
+      for (const auto& p : used) std::erase(pool, p);
+      pool.insert(pool.end(), back.begin(), back.end());
+      if (slim)
+        for (Laid& l : t.it) l.patch.reset();
+      tables[k] = std::move(t);
+    }
+  });
+  // What still waits, on sheets of its own; the whole layout found before may be better.
+  if (!pool.empty()) {
+    std::vector<Table> kept;
+    for (std::size_t i = 0; i < tables.size(); ++i)
+      if (busy[i] != 2) kept.push_back(std::move(tables[i]));
+    std::vector<std::vector<Table>> ends(static_cast<std::size_t>(pool_->size()));
+    std::vector<Pairs> rest(ends.size(), pool);
+    pool_->run([&](int w) {
+      Rng r(seed ^ static_cast<std::uint64_t>(w + 1));
+      while (!rest[static_cast<std::size_t>(w)].empty() && kept.size() + ends[static_cast<std::size_t>(w)].size() < best.size()) {
+        Table t = st.empty();
+        st.lay(t, rest[static_cast<std::size_t>(w)], {0.1, w * 0.25, w ? 0.05 : 0}, r, nullptr, Clock::time_point::max());
+        if (t.it.empty()) break;
+        ends[static_cast<std::size_t>(w)].push_back(std::move(t));
+      }
+    });
+    for (std::size_t w = 0; w < ends.size(); ++w) {
+      if (!rest[w].empty()) continue;
+      std::vector<Table> whole = kept;
+      for (Table& t : ends[w]) whole.push_back(std::move(t));
+      const double v = rate(whole);
+      if (v < bestRate) bestRate = v, best = std::move(whole);
+    }
+  }
+  // The emptiest last: that one is shortened, and the offcut is worth most there.
+  std::stable_sort(best.begin(), best.end(), [](const Table& a, const Table& b) { return a.value > b.value; });
+  std::vector<State> out;
+  for (const Table& t : best) {
+    State s;
+    s.width = opt_.width;
+    for (const Laid& l : t.it) s.it.push_back({l.part, l.copy, {l.at.x, l.at.y, std::atan2(l.at.s, l.at.c), l.m}, l.g});
+    judgeAll(s);
+    out.push_back(std::move(s));
+  }
+  return out;
+}
+
 Result Solver::run() {
   Result out;
   out.unplaced.assign(parts_.size(), 0);
-  int threads = opt_.threads > 0 ? opt_.threads : static_cast<int>(std::thread::hardware_concurrency());
-  pool_ = std::make_unique<Pool>(std::clamp(threads, 1, 16));
 
   // Largest first.
   std::vector<std::pair<int, int>> todo;        // part, copy
   double sumLong = 0;
   for (std::size_t p = 0; p < parts_.size(); ++p) {
-    if (parts_[p].outline.size() >= 3 && parts_[p].angles.empty()) findAngles(static_cast<int>(p));
     if (parts_[p].outline.size() < 3 || !fitsAtAll(static_cast<int>(p))) {
       out.unplaced[p] = std::max(parts_[p].quantity, 0);
       continue;
@@ -1313,7 +2097,16 @@ Result Solver::run() {
   const double width = strip_ ? sumLong + 2 * margin_ : opt_.width;
   if (!strip_) {
     std::vector<std::pair<int, int>> left;
-    sheets = bestArrangement(todo, left, start_ + (stopAt_ - start_) * 4 / 10);
+    // Large jobs gain most from choosing among many parts; for a few parts both ways are tried.
+    if (todo.size() > 40) {
+      sheets = stacked(todo, left, start_ + (stopAt_ - start_) * 95 / 100);
+    } else {
+      sheets = bestArrangement(todo, left, start_ + (stopAt_ - start_) * 25 / 100);
+      std::vector<std::pair<int, int>> out2;
+      auto other = stacked(todo, out2, start_ + (stopAt_ - start_) * 45 / 100);
+      auto rate = [&](const std::vector<State>& s, std::size_t missing) { return static_cast<double>(missing) * 1e12 + static_cast<double>(s.size()) * 1e7 + (s.empty() ? 0 : reach(s.back())); };
+      if (rate(other, out2.size()) < rate(sheets, left.size())) sheets = std::move(other), left = std::move(out2);
+    }
     for (const auto& [part, copy] : left) ++out.unplaced[static_cast<std::size_t>(part)];
   } else {
     sheets.push_back({});
