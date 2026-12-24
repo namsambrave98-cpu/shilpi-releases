@@ -91,7 +91,7 @@ std::set<ObjectId> remake(Document& doc, const std::vector<ObjectId>& outputs,
     if (!doc.get(id)) throw GeometryError("an input was deleted");
   std::vector<InputValue> values;
   for (auto& v : rec.values) values.push_back(fromHistory(v));
-  auto sel = doc.selection();
+  auto sel = doc.selectionInOrder();
   auto last = doc.lastCreated();
   auto made = CommandSession::replay(doc, *def, values, rec.cplane, {});
   std::set<ObjectId> changed;

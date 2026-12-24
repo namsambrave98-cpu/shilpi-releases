@@ -215,12 +215,11 @@ bool App::shapeUpdate(ViewPanel& v, int index, ImVec2 p0, float scale, std::uint
   const auto ids = shapeSelect(v, q, s.kind, s.mode, s.kind == K::Fence ? 0 : s.width / 2 * scale, pw, ph);
   const ImGuiIO& io = ImGui::GetIO();
   if (commandWantsObjects()) {
-    session_.feedObjects(ids);
-    for (auto id : ids) doc_.select(id);
+    giveObjects(ids, io.KeyCtrl);
   } else {
     for (auto id : withGroups(ids)) doc_.select(id, !io.KeyCtrl);
   }
-  print(std::to_string(ids.size()) + (ids.size() == 1 ? " object" : " objects") + (io.KeyCtrl && !commandWantsObjects() ? " taken off" : " picked"));
+  print(std::to_string(ids.size()) + (ids.size() == 1 ? " object" : " objects") + (io.KeyCtrl ? " taken off" : " picked"));
   return true;
 }
 

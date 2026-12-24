@@ -413,6 +413,11 @@ class App {
   std::vector<ClipItem> clipboard_;
   Document::State clipFrom_;               // the document it was copied from: blocks and layers
   std::optional<Vec3> pickPoint(const ViewPanel& v, const render::PickHit& hit, double mx, double my, double pw, double ph) const;
+  // The object under the cursor that passes a filter, and the place on it (prompts with InputSpec::onPick).
+  std::optional<std::pair<ObjectId, Vec3>> pickFor(const ViewPanel& v, const std::function<bool(const Object&)>& wanted, double mx, double my, std::uint32_t pw, std::uint32_t ph);
+  // What was clicked or boxed goes to the command that asks for objects, or with `off` comes off its list.
+  // The selection shows it.
+  bool giveObjects(const std::vector<ObjectId>& ids, bool off);
   void sayPick(const ViewPanel& v, ObjectId ref, const render::PickHit& hit, double mx, double my, double pw, double ph);
   bool anyMesh_ = false;                    // is there a mesh in the model?
   std::vector<ObjectId> subSel_;           // picked faces and edges (Ctrl+Shift+click)
@@ -762,7 +767,7 @@ class App {
   bool showViewProps_ = false, checkNew_ = false, autoCPlane_ = false, autoLocked_ = false, cullPoints_ = false, showPrompt_ = true;
   bool gradient_ = false;                            // GradientView
   // Which of the objects under a click? (select_tools.cpp)
-  struct Choice { std::vector<ObjectId> ids; ImVec2 at{0, 0}; ObjectId hover = kNoObject; bool add = false, away = false, fresh = false; } choice_;
+  struct Choice { std::vector<ObjectId> ids; std::vector<std::optional<Vec3>> where; ImVec2 at{0, 0}; ObjectId hover = kNoObject; bool add = false, away = false, fresh = false; } choice_;
   bool choiceList_ = true;                            // ask at all
   bool offerChoice(const ViewPanel& v, double mx, double my, std::uint32_t pw, std::uint32_t ph, ImVec2 at);
   void choiceMenu();

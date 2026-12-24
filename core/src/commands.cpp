@@ -2,7 +2,10 @@
 #include <akriti/history.hpp>
 #include <akriti/mesh.hpp>
 
+#include "curve_chain.hpp"
+
 #include <TopExp.hxx>
+#include <TopExp_Explorer.hxx>
 #include <TopTools_IndexedMapOfShape.hxx>
 #include <akriti/geometry.hpp>
 
@@ -326,7 +329,32 @@ ObjectId Answers::object(const std::string& key) const {
 }
 namespace {
 std::string pickKey(ObjectId id) { return "\x01pick" + std::to_string(id); }  // kept among the options, so history has it too
+std::string endKey(std::size_t input, ObjectId id) { return "\x01end" + std::to_string(input) + ":" + std::to_string(id); }
+std::string pointKey(std::size_t input, std::size_t k) { return "\x01on" + std::to_string(input) + "." + std::to_string(k); }
+
+std::optional<Vec3> endPicked(const Document& doc, const OptionValues& options, std::size_t input, ObjectId id) {
+  auto it = options.find(endKey(input, id));
+  if (it == options.end()) return std::nullopt;
+  const Chain k(shapeOfRef(doc, id));
+  return k.point(it->second == "1" ? k.end() : 0);
 }
+ObjectId objectAtPoint(const OptionValues& options, std::size_t input, std::size_t k) {
+  auto it = options.find(pointKey(input, k));
+  return it == options.end() ? kNoObject : ObjectId(std::strtoull(it->second.c_str(), nullptr, 10));
+}
+}
+std::optional<Vec3> Answers::pickedEnd(const std::string& key) const {
+  for (std::size_t i = keys_.size(); i-- > 0;)
+    if (keys_[i] == key) return endPicked(doc, options_, i, object(key));
+  return std::nullopt;
+}
+ObjectId Answers::pointObject(const std::string& key, std::size_t k) const {
+  for (std::size_t i = keys_.size(); i-- > 0;)
+    if (keys_[i] == key) return objectAtPoint(options_, i, k);
+  return kNoObject;
+}
+std::optional<Vec3> CommandContext::pickedEnd(std::size_t i) const { return endPicked(doc_, options_, i, object(i)); }
+ObjectId CommandContext::pointObject(std::size_t i, std::size_t k) const { return objectAtPoint(options_, i, k); }
 std::optional<Vec3> Answers::picked(ObjectId id) const {
   auto it = options_.find(pickKey(id));
   if (it == options_.end()) return std::nullopt;
@@ -336,7 +364,17 @@ std::optional<Vec3> Answers::picked(ObjectId id) const {
 void CommandSession::pickedAt(ObjectId id, const Vec3& p) {
   char b[128];
   std::snprintf(b, sizeof b, "%.17g %.17g %.17g", p.x, p.y, p.z);
-  if (def_ && def_->next) options_[pickKey(id)] = b;
+  if (!def_) return;
+  options_[pickKey(id)] = b;
+  // Which end of a curve that is stays true when the curve is moved or changed later (history).
+  try {
+    const TopoDS_Shape s = shapeOfRef(doc_, id);
+    options_.erase(endKey(answered(), id));
+    if (TopExp_Explorer(s, TopAbs_FACE).More() || !TopExp_Explorer(s, TopAbs_EDGE).More()) return;
+    const Chain k(s);
+    if (!k.closed()) options_[endKey(answered(), id)] = k.length(0, k.nearest(p)) > 0.5 * k.length() ? "1" : "0";
+  } catch (const std::exception&) {  // no curve
+  }
 }
 std::string Answers::opt(const std::string& name) const {
   auto it = options_.find(name);
@@ -527,14 +565,30 @@ CommandSession::Status CommandSession::start(const std::string& line) {
   };
   bool namesObjects = args.size() > 1 && looksLikeObjects(args[1]);
   if (!namesObjects && first && first->kind == InputKind::Objects && !first->fresh && !doc_.selection().empty()) {
-    std::vector<ObjectId> sel(doc_.selection().begin(), doc_.selection().end());
-    if (first->filter) {
-      std::vector<ObjectId> keep;
+    // In the order they were picked. A prompt for one object takes the first that fits and leaves the
+    // rest to the object prompts after it: the rail, then the profile.
+    std::vector<ObjectId> sel = doc_.selectionInOrder();
+    for (bool again = false; first && first->kind == InputKind::Objects && !first->fresh; again = true) {
+      std::vector<ObjectId> take;
       for (auto id : sel)
-        if (auto o = doc_.get(id); o && first->filter(*o)) keep.push_back(id);
-      sel = keep;
+        if (auto o = doc_.get(id); o && (!first->filter || first->filter(*o))) take.push_back(id);
+      const std::size_t one = std::size_t(std::max(1, first->minCount));
+      const bool some = !first->repeat && take.size() > one;
+      if (some) take.resize(one);
+      if ((int)take.size() < first->minCount || (again && take.empty())) break;
+      if (again && def->next && !first->options.empty()) {
+        // Not the last answer: its options (a radius) could not be set any more.
+        repeatObjects_ = take;
+        const bool more = promptAfterList().has_value();
+        repeatObjects_.clear();
+        if (!more) break;
+      }
+      store(take);
+      if (!some) break;
+      std::erase_if(sel, [&](ObjectId id) { return std::find(take.begin(), take.end(), id) != take.end(); });
+      skipUnasked();
+      first = currentInput();
     }
-    if ((int)sel.size() >= first->minCount) store(sel);
   }
   wordsFollow_ = true;
   feedTokens(args, 1);
@@ -859,6 +913,16 @@ CommandSession::Status CommandSession::feedToken(const std::string& tok) {
           enter();
           return feedToken("Yes");
         }
+      // #5@x,y,z: the point as a click on that object gives it.
+      if (in->onPick && tok[0] == '#') {
+        const auto at = tok.find('@');
+        const ObjectId id = std::strtoull(tok.c_str() + 1, nullptr, 10);
+        const auto p = at == std::string::npos ? std::nullopt : parsePoint(tok.substr(at + 1), cplane, lastPoint_, doc_.state().units);
+        const auto o = doc_.get(id);
+        if (p && o && in->onPick(*o)) return feedPick(id, *p);
+        say("Type an object and a place on it as #5@x,y,z, or a point as x,y,z");
+        return status_;
+      }
       // One number is an answer where the prompt takes one. (Elsewhere the app holds the cursor at that distance.)
       if (double d; parseLengthText(tok, doc_.state().units, d)) {
         if (!in->numberOption.empty() && !scripted_) {
@@ -956,7 +1020,7 @@ CommandSession::Status CommandSession::feedToken(const std::string& tok) {
           if (!all.empty()) ids.push_back(all.back());
         }
       } else if (lt == "selected" || lt == "sel") {
-        ids.assign(doc_.selection().begin(), doc_.selection().end());
+        ids = doc_.selectionInOrder();
       } else {
         std::string t = tok[0] == '#' ? tok.substr(1) : tok;
         double d;
@@ -1091,6 +1155,10 @@ CommandSession::Status CommandSession::feedPoint(const Vec3& pIn) {
     return status_;
   }
   lastPoint_ = p;
+  // The object it was clicked on, or none for a point typed in the place of one taken back.
+  const std::string on = pointKey(answered(), in->repeat ? repeatPoints_.size() : 0);
+  if (pointOn_ != kNoObject) options_[on] = std::to_string(pointOn_);
+  else options_.erase(on);
   if (in->repeat) {
     repeatPoints_.push_back(p);
     refreshStep();
@@ -1098,6 +1166,40 @@ CommandSession::Status CommandSession::feedPoint(const Vec3& pIn) {
   }
   store(p);
   return advance();
+}
+
+CommandSession::Status CommandSession::feedPick(ObjectId id, const Vec3& p) {
+  pointOn_ = refObject(id);
+  const Status s = feedPoint(p);
+  pointOn_ = kNoObject;
+  return s;
+}
+
+std::vector<ObjectId> CommandSession::pickObjects(const std::vector<ObjectId>& given, bool off) {
+  auto* in = currentInput();
+  if (!in || in->kind != InputKind::Objects) return {};
+  const bool parts = std::any_of(given.begin(), given.end(), isSubRef);
+  const std::vector<ObjectId> ids = in->repeat && !parts ? doc_.withGroups(given) : given;
+  std::vector<ObjectId> done;
+  auto listed = [](const std::vector<ObjectId>& l, ObjectId id) { return std::find(l.begin(), l.end(), id) != l.end(); };
+  if (off) {
+    std::erase_if(repeatObjects_, [&](ObjectId id) {
+      if (!listed(ids, id)) return false;
+      done.push_back(id);
+      return true;
+    });
+    return done;
+  }
+  const std::vector<ObjectId> before = repeatObjects_;
+  const std::size_t slot = answered();
+  feedObjects(ids);
+  std::vector<ObjectId> now = repeatObjects_;  // or it was the answer already
+  if (answered() != slot || status_ != Status::Collecting)
+    if (slot < values_.size())
+      if (auto* v = std::get_if<std::vector<ObjectId>>(&values_[slot])) now = *v;
+  for (auto id : ids)
+    if (listed(now, id) && !listed(before, id)) done.push_back(id);
+  return done;
 }
 
 std::optional<double> CommandSession::measured(const Vec3& p) const {
@@ -1230,6 +1332,7 @@ CommandSession::Status CommandSession::cancel() {
 CommandSession::Status CommandSession::execute() {
   CommandContext ctx(doc_, workPlane(), values_, print_);
   if (def_->next) ctx.setFlow(keys_, options_, startCPlane_, view);
+  else ctx.setPicks(options_);
   const bool modifies = def_->modifiesDocument;
   try {
     if (modifies) doc_.begin(def_->name);
@@ -1248,6 +1351,8 @@ CommandSession::Status CommandSession::execute() {
         auto o = options_;
         o["\x01start"] = planeText(startCPlane_);
         record.push_back(packFlow(keys_, o));
+      } else if (!options_.empty()) {
+        record.push_back(packFlow({}, options_));  // where things were clicked
       }
       history::afterCommand(doc_, *def_, record, workPlane(), ctx.created, print_);
     }
@@ -1296,6 +1401,7 @@ std::vector<ObjectId> CommandSession::replay(Document& doc, const CommandDef& de
       s.options_.erase(it);
     }
   } else {
+    if (s.values_.size() > def.inputs.size()) unpackFlow(s.values_, s.keys_, s.options_);
     s.values_.resize(def.inputs.size());
   }
   s.index_ = def.inputs.size();

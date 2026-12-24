@@ -67,6 +67,9 @@ struct InputSpec {
   // between two directions from the last point (Rotate) or the ratio of two distances (Scale).
   enum class Measure { Distance, Angle, Ratio } measure = Measure::Distance;
   int onObject = -1;                     // Point: a point on the object picked at this input; a click lands on its surface
+  // Point: a click means an object that passes this. It takes the one under the cursor and lands on it
+  // (Trim, FilletSrf); the command reads which with pointObject. A typed point names no object.
+  std::function<bool(const Object&)> onPick;
   std::function<bool(const std::vector<std::variant<std::monostate, Vec3, double, std::string, std::vector<ObjectId>, std::vector<Vec3>>>&)> when;
                                          // asked only when this says so, from the answers so far; empty = always
   // ---- used by commands that choose their prompts as they go (CommandDef::next)
@@ -166,6 +169,11 @@ class Answers {
   double num(const std::string& name, double otherwise = 0) const;
   // Where an object was clicked (or typed as #5@x,y,z), for commands that care which end or side.
   std::optional<Vec3> picked(ObjectId id) const;
+  // Which end of the curve given as this answer was clicked: the point there. nullopt when it was not
+  // clicked (typed, selected before) or has no ends.
+  std::optional<Vec3> pickedEnd(const std::string& key) const;
+  // The object under the cursor at the k-th point of this answer (InputSpec::onPick); kNoObject for a typed point.
+  ObjectId pointObject(const std::string& key, std::size_t k = 0) const;
   const OptionValues& options() const { return options_; }
   const std::vector<std::string>& keys() const { return keys_; }  // of the answers so far, in order
 
@@ -222,6 +230,10 @@ class CommandContext {
   std::vector<TopoDS_Shape> shapes(std::size_t i) const;
   ObjectId object(std::size_t i) const;
   bool has(std::size_t i) const;
+  // The same as in Answers, by the number of the input.
+  std::optional<Vec3> pickedEnd(std::size_t i) const;
+  ObjectId pointObject(std::size_t i, std::size_t k = 0) const;
+  void setPicks(OptionValues picks) { options_ = std::move(picks); }  // for commands with fixed prompts
 
   // Answers by name, for commands with CommandDef::next.
   Answers a() const { return Answers(doc_, cplane_, keys_, values_, options_, startCPlane_, view_); }
@@ -331,6 +343,11 @@ class CommandSession {
   Status feedText(const std::string& text);
   Status feedPoint(const Vec3& p);
   Status feedObjects(const std::vector<ObjectId>& ids);
+  // A click at a prompt with onPick: the object under the cursor and the place on it.
+  Status feedPick(ObjectId id, const Vec3& p);
+  // What a click or a box gives an object prompt: groups come whole where several objects may be picked.
+  // With `off` (Ctrl) they are taken off the list again. Returns the objects that went on or came off.
+  std::vector<ObjectId> pickObjects(const std::vector<ObjectId>& ids, bool off = false);
   void pickedAt(ObjectId id, const Vec3& p);  // said before feedObjects: where the click met the object
   // Options at the current prompt. setOption takes a value; pressOption does what a click does
   // (flips Yes/No, moves a list on, runs an action). False when there is no such option here.
@@ -432,6 +449,7 @@ class CommandSession {
   std::optional<Plane> heldCPlane_;      // where the first point of a drawn shape was picked
   bool wordsFollow_ = true;              // free words may follow a list on the same line (scripts), not typed alone
   bool refused_ = false;                 // the last word typed at a list was not understood
+  ObjectId pointOn_ = kNoObject;         // the object under the click that feedPoint is about to take
   std::string wantOption_;               // the option whose value is typed next ("Number" then 5)
 };
 

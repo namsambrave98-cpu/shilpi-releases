@@ -1021,7 +1021,16 @@ void App::viewport(ViewPanel& v, int index) {
         if (dragButton_ == ImGuiMouseButton_Left) {
           if (commandWantsPoint()) {
             auto* in = session_.currentInput();
-            if (io.KeyCtrl && in->kind == InputKind::Point) {
+            if (in->kind == InputKind::Point && in->onPick && !session_.wantsOptionValue()) {
+              // The prompt means an object: the one under the cursor, not the nearest to a point in space.
+              if (const auto at = pickFor(v, in->onPick, mx, my, pw, ph)) {
+                session_.cplane = v.cam.cplane();
+                tellView(v);
+                session_.feedPick(at->first, at->second);
+              } else {
+                print("Nothing to pick there. " + session_.prompt());
+              }
+            } else if (io.KeyCtrl && in->kind == InputKind::Point) {
               // Elevator: the next point goes straight up or down from here. Again: off.
               if (aids_.elevator) {
                 aids_.elevator.reset();
@@ -1063,26 +1072,26 @@ void App::viewport(ViewPanel& v, int index) {
                 auto o = doc_.get(hit.id);
                 bool hasFaces = o && (o->kind() == GeomKind::Surface || o->kind() == GeomKind::PolySurface ||
                                       o->kind() == GeomKind::Solid);
+                const bool off = io.KeyCtrl;   // Ctrl takes it off the list again
                 const bool piece = in && in->acceptSegments && o && o->kind() == GeomKind::Curve && drafting::pieces(o->shape) > 1;
                 if (part != Part::None && o && o->kind() == GeomKind::Mesh) {
                   ObjectId ref = part == Part::Face && hit.face > 0 ? faceRef(hit.id, hit.face) : part == Part::Edge && hit.edge > 0 ? edgeRef(hit.id, hit.edge) : kNoObject;
                   if (part == Part::Vertex) ref = meshVertexAt(v, hit.id, mx, my, pw, ph, 12 * uiPx());
-                  if (ref != kNoObject) session_.feedObjects({ref});
+                  if (ref != kNoObject) session_.pickObjects({ref}, off);
                   else print(part == Part::Vertex ? "Click closer to a vertex of the mesh" : "Click closer to an edge of the mesh");
                   hit = render::PickHit{};
                 } else if (in && in->acceptEdges && hit.edge > 0 && (hasFaces || piece) && (!selFilter_.on || selFilter_.edges)) {
                   sayPick(v, edgeRef(hit.id, hit.edge), hit, mx, my, pw, ph);
-                  session_.feedObjects({edgeRef(hit.id, hit.edge)});
-                  print("Picked edge " + std::to_string(hit.edge) + " of object " + std::to_string(hit.id));
+                  if (giveObjects({edgeRef(hit.id, hit.edge)}, off))
+                    print((off ? "Taken off: edge " : "Picked edge ") + std::to_string(hit.edge) + " of object " + std::to_string(hit.id));
                 } else if (in && in->acceptFaces && hit.face > 0 && hasFaces && (!selFilter_.on || selFilter_.faces)) {
                   sayPick(v, faceRef(hit.id, hit.face), hit, mx, my, pw, ph);
-                  session_.feedObjects({faceRef(hit.id, hit.face)});
-                  print("Picked face " + std::to_string(hit.face) + " of object " + std::to_string(hit.id));
+                  if (giveObjects({faceRef(hit.id, hit.face)}, off))
+                    print((off ? "Taken off: face " : "Picked face ") + std::to_string(hit.face) + " of object " + std::to_string(hit.id));
                 } else {
                   sayPick(v, hit.id, hit, mx, my, pw, ph);
-                  session_.feedObjects({hit.id});
+                  giveObjects({hit.id}, off);
                 }
-                if (hit) doc_.select(hit.id);
               }
             } else if (hit && io.KeyCtrl && io.KeyShift) {
               if (auto o = doc_.get(hit.id); o && (o->kind() == GeomKind::Mesh || o->subd))
@@ -1125,8 +1134,7 @@ void App::viewport(ViewPanel& v, int index) {
         // Left to right: window (whole object inside). Right to left: crossing (touching).
         auto ids = rectSelect(v, sx, sy, mx, my, pw, ph, mx < sx);
         if (commandWantsObjects()) {
-          session_.feedObjects(ids);
-          for (auto id : ids) doc_.select(id);
+          giveObjects(ids, io.KeyCtrl);
         } else if (io.KeyCtrl) {
           for (auto id : withGroups(ids)) doc_.select(id, false);
         } else if (ImGui::IsKeyDown(ImGuiMod_Shift)) {
