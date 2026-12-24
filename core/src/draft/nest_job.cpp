@@ -501,7 +501,7 @@ void addCsv(Job& job, const std::string& text, const OpenDrawing& file, std::str
       return f[i].find_first_not_of(" \t") == std::string::npos ? otherwise : std::atof(f[i].c_str());
     };
     const int quantity = std::max(1, static_cast<int>(value(2, 1)));
-    const int rotation = static_cast<int>(value(3, 90));
+    const int rotation = static_cast<int>(value(3, -1));
     const bool sheet = value(7, 0) != 0;
     const std::string name = !f[1].empty() ? f[1] : "Row " + std::to_string(row);
     const std::size_t before = job.parts.size();
@@ -1021,7 +1021,7 @@ bool readJob(const std::string& text, Job& job, std::string& why) {
       Part p;
       p.name = jp.value("name", std::string("Part"));
       p.quantity = jp.value("quantity", 1);
-      p.rotation = jp.value("rotation", 90);
+      p.rotation = jp.value("rotation", -1);
       p.tilt = jp.value("tilt", 0.0);
       p.mirror = jp.value("mirror", false);
       p.priority = std::clamp(jp.value("priority", 2), 0, 4);

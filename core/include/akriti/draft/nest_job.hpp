@@ -65,7 +65,7 @@ struct Part {
   nest::Poly outline;                       // the same frame
   std::vector<nest::Poly> holes;
   int quantity = 1;
-  int rotation = 90;                        // allowed turns: 0 as drawn only, 90, 180, or -1 any angle
+  int rotation = -1;                        // allowed turns: 0 as drawn only, 90, 180, or -1 any angle
   double tilt = 0;                          // degrees either side of each allowed turn
   bool mirror = false;
   int priority = 2;                         // index into kPriorityNames

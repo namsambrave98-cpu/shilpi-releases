@@ -3,6 +3,22 @@
 `NEST` lays selected parts out on sheets with as little waste as it can. It is a command on the
 drafting side.
 
+`NEST` opens the **Nesting screen** (also the Nest button on the Home ribbon). Its tabs run in the
+order of the work: **Parts**, **Sheets**, **Nesting**, **Export**, with **File** to keep a job (`.snest`).
+
+- **Parts**: bring them in from the drawing, DXF or DWG, a CSV table, or plain shapes. In the
+  importer each layer is marked **Cut** (outlines and holes), **Attach** (etching and names, which
+  travel with their part) or **Ignore**. The detailed grid sets each part's allowed rotation (0, 180,
+  90 or Any), tilt, mirror and priority.
+- **Sheets**: any number of sizes, each with a quantity.
+- **Nesting**: part spacing, edge spacing, direction, run time; Start and Stop. Each better layout is
+  listed as it is found.
+- **Export**: put the nest into the drawing, export DXF or DWG (cut and attach layers kept), summary
+  and detailed reports, CSV.
+
+The typed command is `-NEST`; in a session without the screen (scripts, the AI link from outside
+the app) it is still `NEST`. It works like this:
+
 1. Draw or open the parts (DXF or DWG). A part is a closed outline: a polyline, spline, circle,
    or lines and arcs that meet end to end. Closed outlines inside it are holes. Text, score lines
    and marks inside it travel with it.
@@ -22,7 +38,8 @@ one group, so its holes and marks move with it. After moving pieces by hand, `NE
 those that overlap, sit closer than the gap or leave the sheet. To send sheets to the cutter,
 `WBLOCK` them to a DXF and switch off layer `NEST-SHEET`.
 
-The screen does not respond while `NEST` runs, and Esc does not stop it.
+The app does not respond while the typed command runs, and Esc does not stop it. The Nesting screen
+runs in the background and has a Stop button.
 
 ## How it works, and how well
 

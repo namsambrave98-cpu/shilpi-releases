@@ -81,6 +81,13 @@ std::vector<ImVec2> screenLoop(const nest::Poly& p, const draft::Xform& m, ImVec
     const ImVec2 s{origin.x + static_cast<float>(w.x * k), origin.y - static_cast<float>(w.y * k)};
     if (out.empty() || std::fabs(out.back().x - s.x) + std::fabs(out.back().y - s.y) > 0.6f) out.push_back(s);
   }
+  // ImGui fills a hollow shape rightly only when it goes clockwise on screen.
+  double turn = 0;
+  for (std::size_t i = 0; i < out.size(); ++i) {
+    const ImVec2 a = out[i], b = out[(i + 1) % out.size()];
+    turn += static_cast<double>(a.x) * b.y - static_cast<double>(b.x) * a.y;
+  }
+  if (turn < 0) std::reverse(out.begin(), out.end());
   return out;
 }
 void drawPart(ImDrawList* dl, const nj::Part& p, const draft::Xform& m, ImVec2 origin, double k, bool marks) {
@@ -303,8 +310,9 @@ void NestingScreen::ribbon(float height) {
   const bool idle = !run_, some = !parts_.empty();
   if (tab_ == 0) {
     group("Job");
-    if (button("New", idle)) newJob();
-    if (button("Open...", idle)) openJob();
+    const bool losing = unsaved_ && !job_.parts.empty();
+    if (button("New", idle)) losing ? void(ask_ = "New Job") : newJob();
+    if (button("Open...", idle)) losing ? void(ask_ = "Open Job") : openJob();
     if (button("Save")) saveJob(false);
     if (button("Save As...")) saveJob(true);
     endGroup();
@@ -512,7 +520,8 @@ void NestingScreen::partsPage(ImVec2 size) {
   ImGui::GetWindowDrawList()->AddRectFilled(at, {at.x + box.x, at.y + box.y}, kSheetFill, 4 * k_);
   if (!parts_.empty() && *parts_.begin() < static_cast<int>(job_.parts.size())) preview(job_.parts[*parts_.begin()], at, box, ImGui::GetWindowDrawList());
   if (ImGui::BeginTable("stats", 4, ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg, {side, 0})) {
-    for (const char* n : {"Statistic", "Selected", "Unique", "Total"}) ImGui::TableSetupColumn(n);
+    ImGui::TableSetupColumn("Statistic", ImGuiTableColumnFlags_WidthFixed, 118 * k_);
+    for (const char* n : {"Selected", "Unique", "Total"}) ImGui::TableSetupColumn(n);
     ImGui::TableHeadersRow();
     double area[3]{}, cut[3]{}, pierce[3]{}, count[3]{};
     for (int i = 0; i < static_cast<int>(job_.parts.size()); ++i) {
@@ -591,7 +600,7 @@ void NestingScreen::settingsColumn(ImVec2 size) {
   };
   if (!detailed_) {
     ImGui::SeparatorText("Part Rotation (all parts)");
-    int r = job_.parts.empty() ? 2 : rotationIndex(job_.parts.front().rotation);
+    int r = job_.parts.empty() ? 3 : rotationIndex(job_.parts.front().rotation);
     double tilt = job_.parts.empty() ? 0 : job_.parts.front().tilt;
     bool mirror = !job_.parts.empty() && job_.parts.front().mirror;
     ImGui::SetNextItemWidth(90 * k_);
@@ -650,7 +659,7 @@ void NestingScreen::nestingPage(ImVec2 size) {
   ImGui::BeginChild("##results", {info, size.y});
   const float third = size.y / 3;
   if (tickTable("results", 7, {info, third})) {
-    header({{"Rank", 34}, {"Length", 56}, {"Util (%)", 52}, {"Parts Nested", 0}, {"Sheets", 46}, {"Nests", 40}, {"Time", 44}});
+    header({{"Rank", 30}, {"Length", 46}, {"Util (%)", 48}, {"Parts Nested", 0}, {"Sheets", 42}, {"Nests", 36}, {"Time", 40}});
     for (int i = 0; i < static_cast<int>(results_.size()); ++i) {
       const nj::Layout& l = results_[i];
       ImGui::TableNextRow();
@@ -843,6 +852,16 @@ void NestingScreen::dialogs() {
       for (int i : parts_) job_.parts[i].tilt = value_;
       changed();
     }
+    ImGui::EndPopup();
+  }
+  if (modal("New Job")) {
+    ImGui::TextUnformatted("This job has not been saved. Start a new one without saving it?");
+    if (okCancel("New Job")) newJob();
+    ImGui::EndPopup();
+  }
+  if (modal("Open Job")) {
+    ImGui::TextUnformatted("This job has not been saved. Open another without saving it?");
+    if (okCancel("Open")) openJob();
     ImGui::EndPopup();
   }
   if (modal("Delete Parts")) {
