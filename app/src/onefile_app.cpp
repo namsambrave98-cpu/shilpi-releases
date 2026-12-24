@@ -672,6 +672,7 @@ render::Camera App::fromAbove(const render::Camera& like, double height) const {
 }
 
 void App::changeScreen(Persona p) {
+  leaveSketch();
   if (p == persona_) return;
   const bool to2d = p == Persona::Draft, from2d = persona_ == Persona::Draft;
   if (scripted_ || (!to2d && !from2d)) return setPersona(p);

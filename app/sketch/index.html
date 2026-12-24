@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Sketch workspace test</title>
+<meta name="claude:search" content="A pen sketching workspace on an endless canvas with a round tool wheel, dozens of brushes, layers, grids, snapping, shape guides and symmetry. It opens pictures, PDFs and Procreate files and saves drawings as pictures or CAD lines.">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<canvas id="screen"></canvas><canvas id="over" aria-label="Drawing canvas"></canvas>
+<div id="tl" class="float"></div>
+<div id="tr" class="float"></div>
+<div id="strip" class="float" aria-label="Tools"></div>
+<div id="wheelbox"><div id="wheel"></div><button id="wname" type="button" aria-label="Choose a brush"></button><div id="puck" aria-hidden="true"></div><button id="grip" type="button" aria-label="Move or fold the wheel"></button></div>
+<div id="history" class="float"></div>
+<div id="status" class="float" role="status"></div>
+<div id="selbar" class="float" hidden></div>
+<div id="drawer" hidden></div>
+<div id="cwheel" hidden></div>
+<div id="ccap" class="float" hidden><i id="cdot"></i><input id="chex" type="text" maxlength="7" spellcheck="false" aria-label="Hex colour"><button id="csave" type="button" class="ib" aria-label="Save recent colours as a palette" hidden></button><button id="cedit" type="button" hidden>Edit sets</button><button id="cclose" type="button" class="ib" aria-label="Close the colour wheel"></button></div>
+<div id="pop" hidden></div>
+<div id="hint" hidden>
+  <h2>Your sketch workspace</h2>
+  <div class="tip"><i data-icon="brush"></i><span>Tap a tool on the wheel. Tap it again, or its name, to swap it.</span></div>
+  <div class="tip"><i data-icon="pan"></i><span>Two fingers move and zoom. Tap with two to undo, three to redo.</span></div>
+  <div class="tip"><i data-icon="line"></i><span>Hold still at the end of a stroke to tidy it into a shape.</span></div>
+  <button id="bHintClose" type="button">Start drawing</button>
+</div>
+<textarea id="textin" hidden aria-label="Text to place"></textarea>
+<input id="file" type="file" hidden>
+<button id="unpresent" type="button" hidden>Show toolbars</button>
+<div id="gallery" hidden></div>
+<div id="busy" hidden></div>
+<script src="js/art.js"></script>
+<script src="js/core.js"></script>
+<script src="js/brushes.js"></script>
+<script src="js/render.js"></script>
+<script src="js/tools.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/colour.js"></script>
+<script src="js/procreate.js"></script>
+<script src="js/io.js"></script>
+<script src="js/main.js"></script>
+<script src="js/host.js"></script>
+</body>
+</html>

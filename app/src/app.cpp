@@ -1,4 +1,5 @@
 #include "app.hpp"
+#include "sketch_screen.hpp"
 #include "pick_box.hpp"
 #include "ai_screen.hpp"
 
@@ -118,6 +119,8 @@ App::App(render::Gpu& gpu, GLFWwindow* window)
   DraftUi::Host host;
   host.toModel = [this] { changeScreen(Persona::Model); };
   host.toBim = [this] { changeScreen(Persona::Bim); };
+  host.toSketch = [this] { openSketch(); };
+  host.sketchView = [this] { sketchOnView(); };
   host.quit = [this] { requestQuit(); };
   host.openOther = [this](const std::string& p) { openFile(p); };
   host.options = [this] { optionsAt("Drafting Screen"); };
@@ -158,6 +161,7 @@ App::App(render::Gpu& gpu, GLFWwindow* window)
 App::~App() = default;
 // Closed in the ordinary way: what was not saved was let go on purpose.
 void App::goodbye() {
+  if (sketch_) sketch_->finish();
   std::error_code ec;
   if (autosaved_) std::filesystem::remove(autosaved_->first, ec);
   savePrefs();
@@ -224,6 +228,7 @@ void App::print(const std::string& line) {
 // ---- personas --------------------------------------------------------------------------------
 
 void App::setPersona(Persona p) {
+  leaveSketch();
   const bool to2d = p == Persona::Draft, from2d = persona_ == Persona::Draft;
   // Both screens are looks at one file: what changed on the one being left goes to the other.
   if (to2d && !from2d && project_) joinSides(onefile::Side::Model), showFromAbove();
@@ -535,6 +540,11 @@ void App::frame() {
   fps_ = ImGui::GetIO().Framerate;
   smooth_.picture(ImGui::GetIO().DeltaTime);
   finishTurn();
+  if (sketchOn_) {
+    sketchFrame();
+    savePrompt();
+    return;
+  }
   if (persona_ == Persona::Draft) {
     draft_->frame();
     savePrompt();

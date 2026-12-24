@@ -44,6 +44,8 @@ class ScriptHost;
 
 namespace ak::app {
 
+class SketchScreen;
+
 // Screen sizes below are for a 100% display; on a 200% one (a Surface) they double.
 inline float uiPx() { return ImGui::GetFontSize() / 15.0f; }
 void selectWholeOnDoubleClick();  // after a text box: a double click takes 3.5, not only the 5
@@ -438,6 +440,17 @@ class App {
 
   // behaviour
   void setPersona(Persona p);
+  // ---- the Sketch screen (sketch_workspace.cpp)
+  void openSketch();
+  void leaveSketch();
+  void sketchOnView();                                // the view in front, frozen, to draw over
+  void sketchFrame();
+  void screenTabs(bool gear);                         // Draft 2D, Model 3D, BIM and Sketch in the menu bar
+  void sketchPicture(const std::string& what, std::vector<std::uint8_t> rgba, int w, int h);
+  void sketchFromScreen(const std::vector<std::uint8_t>& rgba, int w, int h);
+  SketchScreen& sketchPage();
+  std::unique_ptr<SketchScreen> sketch_;
+  bool sketchOn_ = false;
   void runCommandLine(const std::string& line);
   void startCommand(const std::string& name);
   void submitInput();
@@ -714,7 +727,7 @@ class App {
   void useWindowLayout(const std::string& s);
   double dragStrength_ = 100;
   int dragMode_ = 0;                                 // 0 construction plane, 1 world, 2 view
-  int shotWanted_ = 0;                               // 1 to a file, 2 to the clipboard
+  int shotWanted_ = 0;                               // 1 to a file, 2 to the clipboard, 3 into Sketch
   std::string shotPath_;
  public:
   bool wantsScreen() const { return shotWanted_ != 0; }

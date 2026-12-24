@@ -193,7 +193,7 @@ void App::menuBar() {
           "Origin=CPlaneOrigin", "Elevation=CPlaneElevation", "To object=CPlaneObject", "3 points=CPlane3Pt",
           "From view=CPlane View", "Same in all views=CopyCPlaneToAll", "-", "Named construction planes=NamedCPlane", "Moves with an object=MPlane", "Follows the selection=AutoAlignCPlane", "<", "Guides>", "Add guide=AddGuide", "Remove guide=RemoveGuide", "SmartTrack", "<", "Viewport layout>", "4 viewports=4View", "3 viewports=3View", "Split top and bottom=SplitViewportHorizontal", "Split side by side=SplitViewportVertical", "New viewport=NewViewport", "New viewport window=NewFloatingViewport", "Into its own window or back=ToggleFloatingViewport", "Close viewport=CloseViewport", "-",
           "Maximise or restore=MaxViewport", "Next=NextViewport", "Lock this view=LockViewport",
-          "Line up parallel views=SynchronizeViews", "Swap two views=SwapView", "<", "Picture behind the view>", "Place=BackgroundBitmap", "Turn the camera to it=PerspectiveMatch", "Take it away=BackgroundBitmap Remove", "<", "Clipping>", "ClippingPlane", "Look at a section=ViewClippingSections", "Extract sections=ExtractClippingSections", "Extract slices=ExtractClippingSlices", "Section drawings=ClippingDrawings", "Update section drawings=UpdateClippingDrawings", "<", "Object display mode=SetObjectDisplayMode", "Picture", "Capture to file=ViewCaptureToFile", "Capture to clipboard=ViewCaptureToClipboard", "Picture of the window=ScreenCaptureToFile", "Viewport properties=ViewportProperties", "-"});
+          "Line up parallel views=SynchronizeViews", "Swap two views=SwapView", "<", "Picture behind the view>", "Place=BackgroundBitmap", "Turn the camera to it=PerspectiveMatch", "Take it away=BackgroundBitmap Remove", "<", "Clipping>", "ClippingPlane", "Look at a section=ViewClippingSections", "Extract sections=ExtractClippingSections", "Extract slices=ExtractClippingSlices", "Section drawings=ClippingDrawings", "Update section drawings=UpdateClippingDrawings", "<", "Object display mode=SetObjectDisplayMode", "Picture", "Capture to file=ViewCaptureToFile", "Capture to clipboard=ViewCaptureToClipboard", "Sketch on this view=SketchOnView", "Picture of the window=ScreenCaptureToFile", "Viewport properties=ViewportProperties", "-"});
     auto& o = views_[activeView_].opt;
     auto mode = [&](const char* label, const char* cmd, bool on) { menuCommand(label, cmd, on); };
     mode("Wireframe", "SetDisplayMode Wireframe", !o.shaded && !o.rendered);
@@ -413,32 +413,47 @@ void App::menuBar() {
     if (ImGui::MenuItem("About " AK_APP_NAME)) showAbout_ = true;
     ImGui::EndMenu();
   }
-  // The three screens, at the right end as on the Draft screen.
-  const char* labels[3] = {"Draft 2D", "Model 3D", "BIM"};
+  screenTabs(true);
+  ImGui::EndMainMenuBar();
+}
+
+// The screens, at the right end as on the Draft screen, with the way to sketch over the view.
+void App::screenTabs(bool withGear) {
+  const char* labels[4] = {"Draft 2D", "Model 3D", "BIM", "Sketch"};
   const Persona who[3] = {Persona::Draft, Persona::Model, Persona::Bim};
+  const char* freeze = "Sketch on view";
   float w = 0;
   for (auto* l : labels) w += ImGui::CalcTextSize(l).x + 26 * uiPx();
+  if (!sketchOn_) w += ImGui::CalcTextSize(freeze).x + 30 * uiPx();
   const float gear = ImGui::GetFrameHeight(), left = ImGui::GetWindowWidth() - w - gear - 14 * uiPx();
   const bool room = ImGui::GetCursorPosX() < left;                 // a narrow window leaves the gear out
   ImGui::SameLine(room ? left : left + gear + 6 * uiPx());
   if (room) {
     const ImVec2 p = ImGui::GetCursorScreenPos();
-    if (ImGui::InvisibleButton("##options", {gear, gear})) optionsAt("");
-    if (ImGui::IsItemHovered()) ImGui::GetWindowDrawList()->AddRectFilled(p, {p.x + gear, p.y + gear}, themed(ImGuiCol_ButtonHovered), 4 * uiPx()), ImGui::SetTooltip("Options: settings, keys, short names, toolbars");
-    drawIcon3d(ImGui::GetWindowDrawList(), "Options", {p.x + gear * 0.14f, p.y + gear * 0.14f}, gear * 0.72f, themed(ImGuiCol_Text), iconAccent());
+    if (!withGear) ImGui::Dummy({gear, gear});
+    else if (ImGui::InvisibleButton("##options", {gear, gear})) optionsAt("");
+    if (withGear) {
+      if (ImGui::IsItemHovered()) ImGui::GetWindowDrawList()->AddRectFilled(p, {p.x + gear, p.y + gear}, themed(ImGuiCol_ButtonHovered), 4 * uiPx()), ImGui::SetTooltip("Options: settings, keys, short names, toolbars");
+      drawIcon3d(ImGui::GetWindowDrawList(), "Options", {p.x + gear * 0.14f, p.y + gear * 0.14f}, gear * 0.72f, themed(ImGuiCol_Text), iconAccent());
+    }
     ImGui::SameLine(0, 8 * uiPx());
   }
-  for (int i = 0; i < 3; ++i) {
-    bool on = persona_ == who[i];
+  if (!sketchOn_) {
+    if (ImGui::SmallButton(freeze)) sketchOnView();
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Freeze this view and draw over it in Sketch");
+    ImGui::SameLine(0, 16 * uiPx());
+  }
+  for (int i = 0; i < 4; ++i) {
+    const bool on = i == 3 ? sketchOn_ : !sketchOn_ && persona_ == who[i];
     if (on) {
       ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.85f, 0.45f, 0.10f, 1));
       ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1, 1, 1, 1));
     }
-    if (ImGui::SmallButton(labels[i])) changeScreen(who[i]);
+    const bool hit = ImGui::SmallButton(labels[i]);
     if (on) ImGui::PopStyleColor(2);
+    if (hit) i == 3 ? openSketch() : changeScreen(who[i]);
     ImGui::SameLine(0, 8 * uiPx());
   }
-  ImGui::EndMainMenuBar();
 }
 
 // ---- viewports: titles, tabs, axes ----------------------------------------------------------------

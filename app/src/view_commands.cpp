@@ -634,6 +634,8 @@ bool App::viewCommand(const std::string& line) {
   if (h == "selectionfilterfaces") return onOff(selFilter_.faces, "Face picking"), true;
 
   // ---- pictures of a view
+  if (h == "sketchonview") return sketchOnView(), true;
+  if (h == "sketchboard") return openSketch(), true;
   if (h == "viewcapturetofile") {
     double scaleBy = 1;
     std::string path;

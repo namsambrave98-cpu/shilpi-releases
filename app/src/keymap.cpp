@@ -264,6 +264,8 @@ const std::vector<AppCommand>& App::appCommands() {
       {"SelectionFilterEdges", "Edge picking on or off", "", {}, ""},
       {"SelectionFilterFaces", "Face picking on or off", "", {}, ""},
       {"ViewCaptureToFile", "Save a picture of the view", "", {}, ""},
+      {"SketchOnView", "Freeze the view and sketch over it", "", {}, ""},
+      {"SketchBoard", "Go to the Sketch screen", "", {}, ""},
       {"CommandHistory", "Command history window", "", {}, ""},
       {"CommandList", "How many commands there are", "", {}, ""},
       {"Help", "Commands and keys", "", {}, ""},
