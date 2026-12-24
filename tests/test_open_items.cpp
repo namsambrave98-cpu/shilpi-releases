@@ -118,3 +118,17 @@ TEST_CASE("A drawing comes into the model at its real size, in the model's unit"
   for (auto id : doc.objectIds()) longest = std::max(longest, geom::boundingBox(doc.get(id)->shape).max.x);
   CHECK(longest == doctest::Approx(2.5).epsilon(1e-4));
 }
+
+TEST_CASE("A model in metres is saved as a .3dm at its real size") {
+  if (!io::has3dmSupport()) return;
+  Document doc;
+  doc.editState("Units", [](Document::State& s) { s.units = LengthUnit::Metre; });
+  run(doc, "Line 0,0 2.5,0");
+  const auto path = std::filesystem::temp_directory_path() / "akriti_open_items_metres.3dm";
+  io::save3dm(doc, path.string(), {});
+  Document back;
+  io::import3dm(back, path.string());
+  std::filesystem::remove(path);
+  REQUIRE(back.objectCount() == 1);
+  CHECK(geom::length(back.get(back.objectIds()[0])->shape) == doctest::Approx(2500));
+}

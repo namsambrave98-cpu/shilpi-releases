@@ -7,6 +7,7 @@
 // Export:  shapes are converted to NURBS (BRepBuilderAPI_NurbsConvert), and each
 //          face, loop, trim, edge and vertex is written to an ON_Brep with its
 //          tolerance, so Rhino reads them as proper trimmed polysurfaces.
+#include <akriti/units.hpp>
 #include <akriti/geometry.hpp>
 #include <akriti/io.hpp>
 
@@ -389,7 +390,12 @@ void save3dm(const Document& doc, const std::string& path, const std::map<std::s
   ONX_Model model;
   ExportOptions all;
   all.visibleOnly = false;
-  fillModel(model, doc, all);
+  if (doc.state().units == LengthUnit::Millimetre) fillModel(model, doc, all);
+  else {  // written in mm, like the other formats, so it opens at its real size
+    Document mm;
+    units::copyInMm(doc, mm);
+    fillModel(model, mm, all);
+  }
   for (auto& [k, v] : extras) model.SetDocumentUserString(wide("Akriti." + k).Array(), wide(pack(v)).Array());
   // The fingerprint is taken from the file as Rhino and Akriti read it, not as it was built.
   auto write = [&] {
