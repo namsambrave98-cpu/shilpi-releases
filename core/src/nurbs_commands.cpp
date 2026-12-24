@@ -149,7 +149,7 @@ void registerNurbsCommands(CommandRegistry& r) {
               }
               bool ok = BRepCheck_Analyzer(o->shape).IsValid();
               std::string line = "#" + std::to_string(o->id) + " " + std::string(geomKindName(o->kind())) + ": " + (ok ? "valid" : "NOT valid") +
-                                 ", largest tolerance " + g6(maxTolerance(o->shape)) + " mm";
+                                 ", largest tolerance " + g6(maxTolerance(o->shape)) + " " + unitName(c.doc().state().units);
               if (o->kind() == GeomKind::Surface || o->kind() == GeomKind::PolySurface || o->kind() == GeomKind::Solid)
                 line += ", " + edgeCounts(o->shape);
               if (!ok) line += ". RemoveMicroEdges mends slivers and tiny edges; ExtractBadSrf pulls out the bad faces.";
@@ -180,7 +180,7 @@ void registerNurbsCommands(CommandRegistry& r) {
           },
           false});
   add(r, {"RemoveMicroEdges", {}, "Take edges and slivers of faces out that are too small to matter, and close up behind them", "Surfaces", Persona::All,
-          {objs("Surfaces or polysurfaces", hasFaces), num("Smaller than, in mm", "0.005")},
+          {objs("Surfaces or polysurfaces", hasFaces), sized(num("Smaller than", "0.005"))},
           [](CommandContext& c) {
             if (!(c.number(1) > 0)) throw GeometryError("the size must be more than zero");
             int faces = 0, edges = 0, changed = 0;
@@ -273,7 +273,7 @@ void registerNurbsCommands(CommandRegistry& r) {
                 }
               }
               if (fi) c.print("  " + edgeCounts(o->shape) + ", largest tolerance " +
-                              g6(maxTolerance(o->shape)) + " mm");
+                              g6(maxTolerance(o->shape)) + " " + unitName(c.doc().state().units));
             }
           },
           false});

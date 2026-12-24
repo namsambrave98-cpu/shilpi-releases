@@ -118,7 +118,7 @@ std::string describe(const Document& doc, const Object& o) {
   auto p = clip::planeOf(o);
   std::string s = "#" + std::to_string(o.id) + " " + (clip::isEnabled(o) ? "on" : "off") + ", centre " + fmt3(p.origin) +
                   ", cuts away the side towards " + fmt3(p.normal);
-  if (p.options.deep) s += ", depth " + num2(p.options.depth) + " mm";
+  if (p.options.deep) s += ", depth " + num2(p.options.depth) + " " + unitName(doc.state().units);
   if (p.options.cuts != ClipOptions::Cuts::All)
     s += std::string(p.options.cuts == ClipOptions::Cuts::Include ? ", only " : ", all but ") + std::to_string(p.options.objects.size()) +
          " objects and " + std::to_string(p.options.layers.size()) + " layers";

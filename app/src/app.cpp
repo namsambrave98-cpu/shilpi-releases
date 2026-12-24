@@ -73,7 +73,8 @@ std::vector<FileFilter> openFilters() {
   std::vector<FileFilter> f{{"All supported", io::importExtensions()},
                             {"Akriti", {"akr"}},
                             {"STEP", {"step", "stp"}},
-                            {"IGES", {"iges", "igs"}}};
+                            {"IGES", {"iges", "igs"}},
+                            {"AutoCAD DXF or DWG", {"dxf", "dwg"}}};
   if (io::has3dmSupport()) f.insert(f.begin() + 2, {"Rhino 3D", {"3dm"}});
   return f;
 }
@@ -120,6 +121,7 @@ App::App(render::Gpu& gpu, GLFWwindow* window)
   host.save = [this](bool as) { return saveDocument(as); };
   host.close = [this](std::uint64_t k) { closeTab(k); };
   draft_ = std::make_unique<DraftUi>(gpu_, host);
+  io::setDrawingReader([this](const std::string& path, draft::MemDb& db, std::string& why) { return draft_->readFile(path, db, why); });
   project_ = draft_->current().key;
   at("settings");
   loadPrefs();
@@ -500,6 +502,7 @@ void App::frame() {
     draft_->frame();
     savePrompt();
     optionsWindow();
+    unitsWindow();
     ai_->draw();
     return;
   }
@@ -599,6 +602,7 @@ void App::frame() {
   helpWindow();
   historyWindow();
   optionsWindow();
+  unitsWindow();
   dragBars();
 }
 

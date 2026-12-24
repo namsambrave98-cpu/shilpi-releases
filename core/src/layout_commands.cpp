@@ -140,7 +140,7 @@ void registerLayoutCommands(CommandRegistry& r) {
             c.created.push_back(layouts::addDetail(c.doc(), c.doc().view().layout, {a.x, a.y, b.x, b.y}, c.text(2)));
           }});
   add(r, {"DetailScale", {}, "The scale of details: a length on the page and what it is in the model", "Layout", Persona::All,
-          {objs("Details", isDetail), num("mm on the page", "1"), num("mm in the model")},
+          {objs("Details", isDetail), paper(num("mm on the page", "1")), num("Length in the model")},
           [](CommandContext& c) {
             double p = c.number(1), m = c.number(2);
             if (!(p > 0 && m > 0)) throw GeometryError("both lengths must be more than 0");
@@ -148,7 +148,7 @@ void registerLayoutCommands(CommandRegistry& r) {
               if (!c.doc().get(id)->detail->isParallel()) throw GeometryError("a perspective detail has no scale; give it a parallel view");
               layouts::editDetail(c.doc(), id, "Detail scale", [&](DetailView& v) { v.scale = m / p; });
             }
-            c.resultMessage = "Scale " + layouts::scaleText(*c.doc().get(c.objects(0)[0])->detail);
+            c.resultMessage = "Scale " + layouts::scaleText(*c.doc().get(c.objects(0)[0])->detail, unitToMm(c.doc().state().units));
           }});
   add(r, {"DetailLock", {}, "Lock details, so their view and scale stay as they are", "Layout", Persona::All, {objs("Details", isDetail)},
           [](CommandContext& c) {
@@ -306,14 +306,14 @@ void registerLayoutCommands(CommandRegistry& r) {
           false});
   add(r, {"-PrintView", {}, "Print a model view to a PDF file: everything in it, on one sheet at a scale", "File", Persona::All,
           {text("PDF file"), views("View"), text("Paper: A4, A3 ... or width x height in mm", "A4"), choice("Orientation", {"Landscape", "Portrait"}, "Landscape"),
-           num("mm in the model for one mm on paper (0 = as large as fits)", "0"),
+           paper(num("Scale 1 to (0 = as large as fits)", "0")),
            choice("Display mode", {"Wireframe", "Hidden", "Technical", "Shaded", "Ghosted", "Rendered"}, "Hidden")},
           [](CommandContext& c) {
             layouts::ViewPrint v;
             layouts::setView(v.view, c.text(1));
             v.view.title = c.text(1), v.view.display = c.text(5);
             parseSize(c.text(2), c.text(3) == "Landscape", v.width, v.height);
-            v.area = layouts::ViewPrint::Area::Extents, v.scale = std::max(0.0, c.number(4));
+            v.area = layouts::ViewPrint::Area::Extents, v.scale = std::max(0.0, c.number(4)) / unitToMm(c.doc().state().units);
             BBox all;
             for (auto& [id, o] : c.doc().state().objects)
               if (o->space == 0 && c.doc().isVisible(*o, {})) all.add(geom::boundingBox(o->shape));
@@ -323,7 +323,7 @@ void registerLayoutCommands(CommandRegistry& r) {
             if (path.size() < 4 || lower(path.substr(path.size() - 4)) != ".pdf") path += ".pdf";
             layouts::savePdf(c.doc(), {layouts::drawView(c.doc(), v)}, path);
             char k[40];
-            std::snprintf(k, sizeof k, "1:%.4g", layouts::printedScale(c.doc(), v));
+            std::snprintf(k, sizeof k, "1:%.4g", layouts::printedScale(c.doc(), v) * unitToMm(c.doc().state().units));
             c.resultMessage = "Printed the " + c.text(1) + " view to " + path + (v.view.isParallel() ? std::string(" at ") + k : "");
           },
           false});

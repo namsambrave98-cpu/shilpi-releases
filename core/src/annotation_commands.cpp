@@ -157,6 +157,7 @@ Annotation sketch(const Answers& a, const std::string& kind, std::vector<Vec3> p
 void finish(const Document& doc, Annotation& n) {
   // On a page over a detail, a dimension measures the model behind it.
   n.measureScale = measureScaleAt(doc, n);
+  if (doc.view().space() != 0) n.styled["OnPage"] = "Yes";
   annotation::resolve(doc, n);
   // Sizes on a page are sizes on paper: the scale for the model is not for them.
   if (doc.view().space() != 0 && annotation::number(n, "ModelScale") != 1) annotation::override_(n, "ModelScale", "1");
@@ -216,7 +217,7 @@ std::vector<Annotation> linearNotes(const Answers& a, const std::string& kind) {
   if (a.on("Baseline")) {
     auto look = out[0];
     annotation::resolve(a.doc, look);
-    double step = annotation::number(look, "BaselineSpacing") * annotation::number(look, "ModelScale");
+    double step = annotation::number(look, "BaselineSpacing") * annotation::number(look, "ModelScale") / annotation::sizeMm(look);
     Vec3 up = pl.normal().cross(along).normalized();
     if ((loc - p1).dot(up) < 0) up = -up;
     for (std::size_t i = 0; i < more.size(); ++i) one(p1, more[i], loc + up * (step * double(i + 1)));
@@ -439,8 +440,9 @@ std::vector<Object> pieces(const Document& doc, const Object& src) {
       t.kind = "Text", t.text = run.text, t.style = src.annotation->style;
       t.points = {run.at};
       t.plane = {run.at, run.dir, src.annotation->plane.normal().cross(run.dir).normalized()};
+      if (src.annotation->styled.count("OnPage")) t.styled["OnPage"] = "Yes";
       annotation::resolve(doc, t);
-      annotation::override_(t, "TextHeight", num9(run.height / annotation::number(t, "ModelScale")));
+      annotation::override_(t, "TextHeight", num9(run.height * annotation::sizeMm(t) / annotation::number(t, "ModelScale")));
       annotation::override_(t, "HorizontalAlign", run.align < 0 ? "Left" : run.align > 0 ? "Right" : "Center");
       annotation::override_(t, "VerticalAlign", "Bottom");
       Object o = base;

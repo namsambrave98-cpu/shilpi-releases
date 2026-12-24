@@ -494,7 +494,7 @@ void registerShapingCommands(CommandRegistry& r) {
       const Vec3 to = a.point("to"), p0 = occ::toVec(k->Value(u0)), p1 = occ::toVec(k->Value(u1));
       const bool first = (occ::toVec(k->Value(u)) - p0).length() < 1e-6, last = (occ::toVec(k->Value(u)) - p1).length() < 1e-6;
       const double least = first ? (to - p1).length() : last ? (to - p0).length() : (to - p0).length() + (to - p1).length();
-      if (least > was) throw GeometryError("the curve is too short to reach there: it is " + fmt(was) + " mm long");
+      if (least > was) throw GeometryError("the curve is too short to reach there: it is " + fmt(was) + " " + unitName(c.doc().state().units) + " long");
       std::vector<double> w, dw, a0, a1, tmp;
       pullOf(k, u, w, dw), pullOf(k, u0, a0, tmp), pullOf(k, u1, a1, tmp);
       // Places to add up the length: how it grows with each control point.
@@ -551,7 +551,7 @@ void registerShapingCommands(CommandRegistry& r) {
       }
       if (off > 1e-4 * was) throw GeometryError("no smooth curve of that length was found; try a smaller move");
       put(c, id, nurbs::curveShape(k), "length");
-      c.resultMessage = "Length " + fmt(lengthOf(k)) + " mm, as before";
+      c.resultMessage = "Length " + fmt(lengthOf(k)) + " " + unitName(c.doc().state().units) + ", as before";
     };
     add(r, d);
   }
@@ -746,7 +746,7 @@ void registerShapingCommands(CommandRegistry& r) {
                        const double x = (l.flat.laid[i] - l.flat.laid[j]).length() / was - 1;
                        most = std::max(most, x), least = std::min(least, x);
                      }
-                   c.print("Area: " + fmt(a) + " mm2 on the surface, " + fmt(b) + " mm2 flat (" + (b >= a ? "+" : "") + fmt((b / a - 1) * 100, 2) + "%)");
+                   c.print("Area: " + fmt(a) + " " + unitName(c.doc().state().units) + "2 on the surface, " + fmt(b) + " " + unitName(c.doc().state().units) + "2 flat (" + (b >= a ? "+" : "") + fmt((b / a - 1) * 100, 2) + "%)");
                    c.print("Stretched by up to " + fmt(most * 100, 2) + "%, squeezed by up to " + fmt(-least * 100, 2) + "%");
                    c.resultMessage = "Made from object " + std::to_string(l.source->id);
                  }};

@@ -52,6 +52,18 @@ inline InputSpec pts(const std::string& prompt, int minCount) {
   s.minCount = minCount;
   return s;
 }
+// A number that is no length of the model (a size on paper, a ratio): taken as typed.
+inline InputSpec paper(InputSpec s) {
+  s.asTyped = true;
+  return s;
+}
+
+// The default is a real size written in mm: a file in another unit is offered the same size.
+inline InputSpec sized(InputSpec s) {
+  s.lengthDefault = true;
+  return s;
+}
+
 inline InputSpec num(const std::string& prompt, const std::string& def = "") {
   InputSpec s;
   s.kind = InputKind::Number;

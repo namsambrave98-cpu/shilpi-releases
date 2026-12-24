@@ -133,6 +133,9 @@ class DraftUi {
   bool resting() const;                      // nothing moves: frames can wait for the mouse
   bool dirty() const;
 
+  // Any drawing file (.dwg, .dxf, .akd, a PDF page) into `db`. The model side imports drawings with it too.
+  bool readFile(const std::string& path, draft::MemDb& db, std::string& notes, std::string* copy = nullptr);
+
  private:
   using P2 = draft::P2;
   using Id = draft::Id;
@@ -242,7 +245,6 @@ class DraftUi {
   // files.cpp
   bool save(bool as) { return host_.save(as); }
   void openDialog();
-  bool readFile(const std::string& path, draft::MemDb& db, std::string& notes, std::string* copy = nullptr);
   bool loadXref(Drawing& k, const std::string& block);                  // read an attached drawing again
   void loadXrefs(Drawing& k);
   bool fillXrefs(draft::MemDb& db, const std::string& folder, std::vector<std::string> above, std::vector<std::string>& missing, const std::string& only = "");

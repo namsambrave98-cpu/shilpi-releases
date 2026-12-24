@@ -3,6 +3,7 @@
 #include "icons.hpp"
 #include "../chord.hpp"
 
+#include <akriti/units.hpp>
 #include <akriti/version.hpp>
 
 #include <imgui_internal.h>
@@ -362,6 +363,11 @@ void DraftUi::request(const UiRequest& r) {
 // ---- frame ----------------------------------------------------------------------------------------------------
 
 void DraftUi::frame() {
+  // Boxes that take lengths (properties, styles) accept a unit, as the command line does.
+  struct Unit {
+    double was;
+    ~Unit() { draft::setLengthUnit(was); }
+  } unit{draft::setLengthUnit(docs_.empty() ? 0 : unitToMm(units::drawingUnit(d().db.tables().insunits)))};
   const ImGuiViewport* vp = ImGui::GetMainViewport();
   ImGuiIO& io = ImGui::GetIO();
   io.ConfigFlags &= ~ImGuiConfigFlags_NavEnableKeyboard;     // Space and arrows belong to the command line

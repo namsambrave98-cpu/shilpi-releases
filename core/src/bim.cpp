@@ -1,6 +1,7 @@
 // Akriti core: levels and IFC4 export (written directly as STEP physical file text).
 #include <TopExp_Explorer.hxx>
 #include <akriti/bim.hpp>
+#include <akriti/units.hpp>
 #include <akriti/geometry.hpp>
 #include <akriti/tessellate.hpp>
 #include <akriti/version.hpp>
@@ -184,6 +185,11 @@ int attributeCount(const std::string& cls) {
 }  // namespace
 
 IfcReport exportIfc(const Document& doc, const std::string& path, const std::vector<ObjectId>& ids) {
+  if (doc.state().units != LengthUnit::Millimetre) {  // the file is written in mm
+    Document mm;
+    units::copyInMm(doc, mm);
+    return exportIfc(mm, path, ids);
+  }
   std::vector<ObjectPtr> objs;
   if (ids.empty()) {
     for (auto& [id, o] : doc.state().objects)

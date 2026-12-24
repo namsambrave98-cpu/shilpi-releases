@@ -69,7 +69,7 @@ void setDirection(DetailView& d, const Vec3& dir, const Vec3& up, bool parallel)
 // Centre on what is visible in the detail at the largest usual scale that fits.
 void fit(const Document& doc, DetailView& d, double w, double h);
 double niceScale(double atLeast);            // 1, 2, 2.5, 5, 10 ... and 1/2, 1/5 for enlargements
-std::string scaleText(const DetailView& d);  // "1:10", "2:1", "NTS" for perspectives
+std::string scaleText(const DetailView& d, double unitMm = 1);  // "1:10", "2:1", "NTS" for perspectives; unitMm: mm in one unit of the file
 
 // Page point to model point on the plane through the target, and back. Parallel details
 // are exact; perspective ones follow the line of sight. False when behind the eye.

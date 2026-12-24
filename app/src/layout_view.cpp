@@ -258,7 +258,7 @@ std::string LayoutsUi::title(int index) const {
   DetailView d = *o->detail;
   render::storeCamera(c, activeFrame_, d);
   std::string t = d.title.empty() ? d.kind : d.title;
-  return t + "  " + layouts::scaleText(d) + (d.locked ? "  locked" : "");
+  return t + "  " + layouts::scaleText(d, unitToMm(a_.doc_.state().units)) + (d.locked ? "  locked" : "");
 }
 
 // Paper, margins and what every detail shows, under the page's own lines.
@@ -830,25 +830,27 @@ void LayoutsUi::detailProperties(ObjectId id) {
     static double shown = 0;
     if (scaleOf != id || shown != d.scale) {
       scaleOf = id, shown = d.scale;
-      page = d.scale >= 1 ? 1 : 1 / d.scale, model = d.scale >= 1 ? d.scale : 1;
+      const double ratio = d.scale * unitToMm(a_.doc_.state().units);
+      page = ratio >= 1 ? 1 : 1 / ratio, model = d.scale * page;
     }
     bool set = false;
     ImGui::SetNextItemWidth(70 * uiPx());
     ImGui::InputDouble("mm on layout  =", &page, 0, 0, "%.6g");
     set |= ImGui::IsItemDeactivatedAfterEdit();
     ImGui::SetNextItemWidth(70 * uiPx());
-    ImGui::InputDouble("mm in model", &model, 0, 0, "%.6g");
+    ImGui::InputDouble((std::string(unitName(a_.doc_.state().units)) + " in model").c_str(), &model, 0, 0, "%.6g");
     set |= ImGui::IsItemDeactivatedAfterEdit();
     if (set && page > 0 && model > 0) {
       const double k = model / page;
       edit("Detail scale", [&](DetailView& v) { v.scale = k; });
       shown = k;
     }
-    if (ImGui::BeginCombo("Scale", layouts::scaleText(d).c_str(), ImGuiComboFlags_HeightLarge)) {
+    const double unitMm = unitToMm(a_.doc_.state().units);
+    if (ImGui::BeginCombo("Scale", layouts::scaleText(d, unitMm).c_str(), ImGuiComboFlags_HeightLarge)) {
       for (double k : {0.1, 0.2, 0.5, 1.0, 2.0, 2.5, 5.0, 10.0, 20.0, 25.0, 50.0, 75.0, 100.0, 200.0, 250.0, 500.0, 1000.0}) {
         DetailView t = d;
-        t.scale = k;
-        if (ImGui::Selectable(layouts::scaleText(t).c_str(), std::abs(k - d.scale) < 1e-9 * k)) edit("Detail scale", [&](DetailView& v) { v.scale = k; });
+        t.scale = k / unitMm;
+        if (ImGui::Selectable(layouts::scaleText(t, unitMm).c_str(), std::abs(t.scale - d.scale) < 1e-9 * t.scale)) edit("Detail scale", [&](DetailView& v) { v.scale = t.scale; });
       }
       ImGui::EndCombo();
     }

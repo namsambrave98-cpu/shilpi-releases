@@ -582,6 +582,18 @@ bool App::moreCommand(const std::string& line) {
   // ---- windows
   if (h == "options" || h == "optionspage" || h == "gumballsettings") return optionsAt(h == "gumballsettings" ? "Gumball" : ""), true;
   if (h == "documentproperties" || h == "documentpropertiespage") return optionsAt("Units"), true;
+  if (h == "units" || h == "changeunits") {
+    // "Units m", "Units mm No": the second word says whether sizes stay the same.
+    std::istringstream words(rest);
+    std::string unit, scale;
+    words >> unit >> scale;
+    if (unit.empty()) return askUnits(), true;
+    const auto to = unitFromName(unit);
+    if (!to) return say("There is no unit called " + unit + "; use mm, cm, m, in or ft");
+    std::transform(scale.begin(), scale.end(), scale.begin(), [](unsigned char c) { return char(std::tolower(c)); });
+    changeUnits(*to, !(scale == "no" || scale == "n" || scale == "scale=no" || scale == "scalemodel=no"));
+    return true;
+  }
   if (h == "propertiespage") return windowCommand("Properties", false), true;
   if (h == "displayproperties") return rightBar_ = true, showSideTab_ = 2, true;
   if (h == "documenttext" || h == "notes") return (h == "notes" ? showNotes_ : showDocText_) = true, true;

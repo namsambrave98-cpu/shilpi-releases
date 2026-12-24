@@ -59,6 +59,7 @@ Track track(const Vec3& rayOrigin, const Vec3& rayDir, const Plane& cplane, cons
 // elevator set, a number gives the point itself. Returns false when the text is not a
 // constraint (coordinates, options).
 enum class Typed { No, Constraint, Point };
-Typed typed(const std::string& text, const std::optional<Vec3>& base, Aids& aids, Vec3& point);
+Typed typed(const std::string& text, const std::optional<Vec3>& base, Aids& aids, Vec3& point,
+            LengthUnit units = LengthUnit::Millimetre);  // the file's, for a distance typed with a unit
 
 }  // namespace ak::cursor

@@ -157,7 +157,7 @@ void registerMaterialCommands(CommandRegistry& r) {
           }});
   add(r, {"SetMaterialTexture", {}, "Put a picture or a pattern in one of a material's texture slots", group, Persona::All,
           {text("Material"), choice("Slot", {"Color", "Bump", "Roughness", "Metallic", "Opacity", "Emission"}, "Color"),
-           text("Picture file or pattern (Wood, Brick, Tiles ...; none = take it off)", "Wood"), num("Width of one repeat (mm)", "1000"),
+           text("Picture file or pattern (Wood, Brick, Tiles ...; none = take it off)", "Wood"), sized(num("Width of one repeat", "1000")),
            num("Height (mm, 0 = in proportion)", "0")},
           [](CommandContext& c) {
             std::string what = unquoted(c.text(2));
@@ -184,7 +184,7 @@ void registerMaterialCommands(CommandRegistry& r) {
             });
           }});
   add(r, {"AssignTexture", {}, "Lay a picture (PNG or JPG) on objects at real size, on every side", group, Persona::All,
-          {objs("Objects"), text("Image file", ""), num("Width of one repeat (mm)", "1000")},
+          {objs("Objects"), text("Image file", ""), sized(num("Width of one repeat", "1000"))},
           [](CommandContext& c) {
             std::string path = unquoted(c.text(1));
             if (path.empty()) throw GeometryError("give the image file, or none to take the texture off");

@@ -47,6 +47,8 @@ struct InputSpec {
   InputKind kind = InputKind::Point;
   std::string prompt;
   std::string defaultValue;              // used when the user presses Enter; empty = required
+  bool lengthDefault = false;            // the default is a real size in mm, to be given in the file's unit
+  bool asTyped = false;                  // Number: no length of the model (a size on paper, a ratio)
   bool repeat = false;                   // keep asking until Enter (polyline points, loft curves)
   int minCount = 1;                      // for repeat and object inputs
   std::vector<std::string> choices;      // for Choice
@@ -290,7 +292,8 @@ void registerMeshWrapCommands(CommandRegistry& reg);   // mesh_wrap.cpp
 void registerMake2DCommands(CommandRegistry& reg);     // make2d_commands.cpp
 
 // Parse "x,y,z", "x,y", "@dx,dy,dz" (relative) or "@dist<angle" (polar, on the cplane).
-std::optional<Vec3> parsePoint(const std::string& text, const Plane& cplane, const std::optional<Vec3>& last);
+std::optional<Vec3> parsePoint(const std::string& text, const Plane& cplane, const std::optional<Vec3>& last,
+                               LengthUnit units = LengthUnit::Millimetre);  // the file's, for lengths typed with a unit
 
 // Drives one command from start to finish.
 class CommandSession {

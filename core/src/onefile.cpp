@@ -468,6 +468,8 @@ double mmPerUnit(const draft::MemDb& db) {
   return u == "Inches" ? 25.4 : u == "Feet" ? 304.8 : u == "Centimeters" ? 10 : u == "Meters" ? 1000 : 1;
 }
 
+double modelPerUnit(const draft::MemDb& db, const Document& doc) { return mmPerUnit(db) / unitToMm(doc.state().units); }
+
 TopoDS_Shape shapeOf(const Entity& e, const draft::Tables& t, double mm, bool* owned) {
   if (owned) *owned = false;
   if (!e.space.empty()) return {};
@@ -569,7 +571,7 @@ std::vector<ObjectId> modelOnly(const Document& doc, const Links& links) {
 
 Report sync(draft::MemDb& db, Document& doc, Links& links, Side from) {
   Report r;
-  const double mm = mmPerUnit(db);
+  const double mm = modelPerUnit(db, doc);
   const ViewContext view = doc.view();
   const std::string space = db.space;
   doc.peekView({});

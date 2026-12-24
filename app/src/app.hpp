@@ -214,6 +214,12 @@ class App {
   // options (options.cpp)
   void optionsAt(const std::string& page);
   void optionsWindow();
+  // The unit of the file, model and drawing together. askUnits opens the small window for it.
+  void changeUnits(LengthUnit to, bool keepSize);
+  void askUnits(std::optional<LengthUnit> to = {});
+  void unitsWindow();
+  bool showUnits_ = false, unitsScale_ = true;
+  LengthUnit unitsTo_ = LengthUnit::Millimetre;
   void toolbarsPage(float k);
   void keysPage(float k);
   void aliasesPage(float k);
@@ -776,6 +782,7 @@ class App {
   std::map<std::uint64_t, std::unique_ptr<Project>> shelved_;  // models of the drawings not being worked on
   std::uint64_t project_ = 0;                                  // the drawing whose model is doc_
   onefile::Links links_;
+  std::map<std::uint64_t, std::string> drawingUnits_;  // each drawing's unit when the two sides last matched
   bool joined_ = false;
   std::map<ObjectId, std::pair<std::uint64_t, std::vector<std::pair<draft::P2, draft::P2>>>> seenFromAbove_;
   void switchProject(std::uint64_t drawing);

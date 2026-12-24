@@ -192,14 +192,14 @@ void App::optionsWindow() {
       };
       if (page == "Units") {
         const LengthUnit all[] = {LengthUnit::Millimetre, LengthUnit::Centimetre, LengthUnit::Metre, LengthUnit::Inch, LengthUnit::Foot};
-        if (ImGui::BeginCombo("Units of the 3D model", unitName(doc_.state().units))) {
+        if (ImGui::BeginCombo("Units of the file", unitName(doc_.state().units))) {
           for (auto u : all)
-            if (ImGui::Selectable(unitName(u), u == doc_.state().units)) doc_.setUnits(u);
+            if (ImGui::Selectable(unitName(u), u == doc_.state().units) && u != doc_.state().units) askUnits(u);
           ImGui::EndCombo();
         }
-        state("Absolute tolerance (mm)", "Tolerance", &Document::State::absoluteTolerance, 1e-6, 10);
+        state("Absolute tolerance", "Tolerance", &Document::State::absoluteTolerance, 1e-6, 10);
         ImGui::Spacing();
-        if (ImGui::Button("Units of the 2D drawing...")) setPersona(Persona::Draft), draft_->run("UNITS");
+        if (ImGui::Button("How the 2D drawing shows lengths...")) setPersona(Persona::Draft), draft_->run("UNITS");
       } else {
         state("Linetype scale", "Linetype scale", &Document::State::linetypeScale, 1e-6, 1e6);
         state("Hatch scale", "Hatch scale", &Document::State::hatchScale, 1e-6, 1e6);
@@ -645,6 +645,43 @@ void App::toolbarsPage(float k) {
     }
   ImGui::EndChild();
   ImGui::EndChild();
+}
+
+}  // namespace ak::app
+
+namespace ak::app {
+
+void App::askUnits(std::optional<LengthUnit> to) {
+  unitsTo_ = to.value_or(doc_.state().units);
+  unitsScale_ = true;
+  showUnits_ = true;
+}
+
+void App::unitsWindow() {
+  if (!showUnits_) return;
+  const ImVec2 mid = ImGui::GetMainViewport()->GetCenter();
+  ImGui::SetNextWindowPos(mid, ImGuiCond_Appearing, {0.5f, 0.5f});
+  if (ImGui::Begin("Change units", &showUnits_, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoDocking)) {
+    ImGui::Text("The file is in %s now.", unitName(doc_.state().units));
+    ImGui::SetNextItemWidth(ImGui::GetFontSize() * 8);
+    if (ImGui::BeginCombo("Change to", unitName(unitsTo_))) {
+      for (auto u : {LengthUnit::Millimetre, LengthUnit::Centimetre, LengthUnit::Metre, LengthUnit::Inch, LengthUnit::Foot})
+        if (ImGui::Selectable(unitName(u), u == unitsTo_)) unitsTo_ = u;
+      ImGui::EndCombo();
+    }
+    ImGui::Checkbox("Scale the model, so every size stays the same", &unitsScale_);
+    const double f = unitToMm(doc_.state().units) / unitToMm(unitsTo_);
+    if (unitsTo_ != doc_.state().units) {
+      if (unitsScale_) ImGui::TextDisabled("What reads 1000 %s will read %g %s.", unitName(doc_.state().units), 1000 * f, unitName(unitsTo_));
+      else ImGui::TextDisabled("The numbers stay: 1000 %s becomes 1000 %s.", unitName(doc_.state().units), unitName(unitsTo_));
+    }
+    ImGui::BeginDisabled(unitsTo_ == doc_.state().units);
+    if (ImGui::Button("OK")) showUnits_ = false, changeUnits(unitsTo_, unitsScale_);
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    if (ImGui::Button("Cancel")) showUnits_ = false;
+  }
+  ImGui::End();
 }
 
 }  // namespace ak::app

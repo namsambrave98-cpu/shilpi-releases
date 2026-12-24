@@ -8,7 +8,9 @@
 //   .svg   2D curves seen from the top
 #pragma once
 
+#include <functional>
 #include <akriti/document.hpp>
+#include <akriti/draft/db.hpp>
 
 #include <cstdint>
 #include <map>
@@ -46,6 +48,11 @@ std::string toAkrString(const Document& doc, const std::map<std::string, std::st
 void fromAkrString(Document& doc, const std::string& text, std::map<std::string, std::string>* extras = nullptr);
 
 // Individual formats.
+// DWG and DXF are read by the program's converter, which the app hands to the core here.
+using DrawingReader = std::function<bool(const std::string& path, draft::MemDb& db, std::string& why)>;
+void setDrawingReader(DrawingReader reader);
+// The model space of a drawing as curves of the model, in mm, on layers of the same names.
+ImportReport importDrawing(Document& doc, const draft::MemDb& db);
 ImportReport importStep(Document& doc, const std::string& path);
 ImportReport importIges(Document& doc, const std::string& path);
 ImportReport import3dm(Document& doc, const std::string& path);

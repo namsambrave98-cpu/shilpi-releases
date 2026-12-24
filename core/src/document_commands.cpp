@@ -2,6 +2,7 @@
 // object's own display mode, the base point, user text of the document, a check of every object.
 #include "xform.hpp"
 
+#include <akriti/units.hpp>
 #include <akriti/blocks.hpp>
 #include <akriti/io.hpp>
 #include <akriti/materials.hpp>
@@ -119,6 +120,14 @@ void registerDocumentCommands(CommandRegistry& r) {
               c.doc().replace(id, x), ++n;
             }
             c.resultMessage = many(n, "object") + " changed";
+          }});
+  add(r, {"Units", {"ChangeUnits"}, "Change the file's unit (mm, cm, m, in, ft), keeping sizes or keeping numbers", "Files", Persona::All,
+          {text("Units: mm, cm, m, in or ft"), choice("ScaleModel", {"Yes", "No"}, "Yes")},
+          [](CommandContext& c) {
+            const auto to = unitFromName(c.text(0));
+            if (!to) throw GeometryError("there is no unit called " + c.text(0) + "; use mm, cm, m, in or ft");
+            units::change(c.doc(), *to, c.text(1) == "Yes");
+            c.resultMessage = std::string("The file is in ") + unitName(*to);
           }});
   add(r, {"ModelBasepoint", {}, "The point other files place this one by when it is inserted as a block", "Files", Persona::All, {pt("Base point", "0,0")}, [](CommandContext& c) {
             const Vec3 p = c.point(0);

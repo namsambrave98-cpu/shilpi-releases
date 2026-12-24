@@ -1,11 +1,13 @@
 #include <akriti/draft/engine.hpp>
 #include <akriti/draft/geom2d.hpp>
+#include <akriti/units.hpp>
 
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
 #include <cstdlib>
 #include <sstream>
+#include <utility>
 
 namespace ak::draft {
 
@@ -43,7 +45,15 @@ std::optional<double> plain(std::string s) {
 }
 }  // namespace
 
+namespace {
+double drawingMm = 0;  // millimetres in one unit of the drawing being worked on; 0 = not said
+}
+double setLengthUnit(double mmPerUnit) { return std::exchange(drawingMm, mmPerUnit); }
+
 std::optional<double> parseLength(const std::string& in) {
+  // A length with its unit written (5mm, 2.5m, 4'6") is brought to the drawing's unit. In a drawing
+  // that has not said its unit, feet and inches come out in inches, as they always have.
+  if (auto mm = ak::lengthInMm(in)) return *mm / (drawingMm > 0 ? drawingMm : (in.find_first_of("'\"") != std::string::npos ? 25.4 : 1));
   std::string s = in;
   if (s.empty()) return std::nullopt;
   auto q = s.find('\'');
@@ -485,6 +495,11 @@ std::optional<P2> Session::typedPoint(const std::string& s, const std::optional<
 }
 
 void Session::text(const std::string& in) {
+  // What is typed with a unit is turned into this drawing's.
+  struct Unit {
+    double was;
+    ~Unit() { setLengthUnit(was); }
+  } unit{setLengthUnit(unitToMm(units::drawingUnit(tables().insunits)))};
   Noted n(*this, !waiting_ && lower(in).rfind("act", 0) == 0 ? std::nullopt : std::optional<std::string>(in));
   std::string s = in;
   if (!waiting_) {

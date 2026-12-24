@@ -460,8 +460,10 @@ void resolve(const Document& doc, Annotation& a) {
     for (auto& [k, v] : a.styled) a.overrides.emplace(k, v);
     a.style = "Default";
   }
+  const bool onPage = a.styled.count("OnPage") > 0;
   a.styled = settings(doc, a.style);
   a.styled["DocumentUnits"] = unitWord(doc.state().units);
+  if (onPage) a.styled["OnPage"] = "Yes";
   if (a.kind == "Area" || a.kind == "Volume" || a.kind == "CurveLength") {
     double sum = 0;
     bool any = false;
@@ -493,6 +495,7 @@ int refresh(Document& doc, const std::set<ObjectId>& changed) {
         std::none_of(a.refs.begin(), a.refs.end(), [&](ObjectId r) { return changed.count(refObject(r)) > 0; }))
       continue;
     Object c = *o;
+    if (c.space != 0) c.annotation->styled["OnPage"] = "Yes";
     resolve(doc, *c.annotation);
     if (c.annotation->value == a.value && c.annotation->fields == a.fields && c.annotation->styled == a.styled) continue;
     c.shape = drafting::build(*c.annotation);
@@ -551,7 +554,12 @@ std::string fraction(double v, int den, bool zero) {
   return s;
 }
 
-std::string formatLength(const Annotation& a, double mm, bool alt) {
+double modelMm(const Annotation& a) { return mmOf(a, "ModelUnits"); }
+double sizeMm(const Annotation& a) { return a.styled.count("OnPage") ? 1 : modelMm(a); }
+
+std::string formatLength(const Annotation& a, double length, bool alt) {
+  // A dimension of paper itself (on a page, not through a detail) measures mm.
+  const double mm = length * (a.styled.count("OnPage") && a.measureScale == 1 ? 1 : modelMm(a));
   const double per = mmOf(a, value(a, alt ? "AltUnits" : "LengthUnits"));
   const std::string how = value(a, alt ? "AltFormat" : "LengthFormat");
   const int places = int(number(a, alt ? "AltPrecision" : "Precision"));
@@ -588,12 +596,14 @@ std::string formatAngle(const Annotation& a, double deg) {
   return decimal(a, deg, places) + "\xC2\xB0";
 }
 
-std::string formatArea(const Annotation& a, double mm2) {
+std::string formatArea(const Annotation& a, double area) {
+  const double mm2 = area * modelMm(a) * modelMm(a);
   double u = mmOf(a, value(a, "AreaUnits")), f = number(a, "LengthFactor");
   const char* n = u == 304.8 ? " sq ft" : u == 25.4 ? " sq in" : u == 1000 ? " m\xC2\xB2" : u == 10 ? " cm\xC2\xB2" : " mm\xC2\xB2";
   return decimal(a, mm2 * f * f / (u * u), int(number(a, "AreaPrecision"))) + n;
 }
-std::string formatVolume(const Annotation& a, double mm3) {
+std::string formatVolume(const Annotation& a, double volume) {
+  const double mm3 = volume * modelMm(a) * modelMm(a) * modelMm(a);
   double u = mmOf(a, value(a, "AreaUnits")), f = number(a, "LengthFactor");
   const char* n = u == 304.8 ? " cu ft" : u == 25.4 ? " cu in" : u == 1000 ? " m\xC2\xB3" : u == 10 ? " cm\xC2\xB3" : " mm\xC2\xB3";
   return decimal(a, mm3 * f * f * f / (u * u * u), int(number(a, "AreaPrecision"))) + n;

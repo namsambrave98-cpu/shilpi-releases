@@ -973,7 +973,7 @@ void App::statusBar(const ImVec2& pos, const ImVec2& size) {
   flat("xyz", b, 250 * u);
   ImGui::SameLine();
   auto base = trackBase();
-  if (hoverValid_ && base && pointWanted()) std::snprintf(b, sizeof b, "%.3f mm", (hoverSnap_.point - *base).length());
+  if (hoverValid_ && base && pointWanted()) std::snprintf(b, sizeof b, "%.3f %s", (hoverSnap_.point - *base).length(), unitName(doc_.state().units));
   else std::snprintf(b, sizeof b, "%s", unitName(doc_.state().units));
   flat("delta", b, 90 * u);
   if (ImGui::IsItemHovered()) ImGui::SetTooltip("Units, or the distance from the last point while drawing");
@@ -1049,7 +1049,7 @@ void App::statusBar(const ImVec2& pos, const ImVec2& size) {
       break;
     case 1: {
       char t[64];
-      std::snprintf(t, sizeof t, "Tolerance %g mm", doc_.state().absoluteTolerance);
+      std::snprintf(t, sizeof t, "Tolerance %g %s", doc_.state().absoluteTolerance, unitName(doc_.state().units));
       info = t;
       break;
     }
