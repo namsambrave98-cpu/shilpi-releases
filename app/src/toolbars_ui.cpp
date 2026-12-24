@@ -3,6 +3,8 @@
 //   Shift+drag a button to another place (Ctrl+Shift: a copy of it); right-click a tab for the rest.
 // With the Toolbars page of the options open, buttons are changed instead of run.
 #include "app.hpp"
+
+#include "sculpt_state.hpp"
 #include "icons3d.hpp"
 
 #include <imgui.h>
@@ -100,6 +102,8 @@ bool App::toolButton(const Tool& t, float size) {
        (name == "Camera" && showCamera_) || (name == "SetDisplayMode Wireframe" && !o.shaded && !o.rendered) ||
        (name == "SetDisplayMode Shaded" && o.shaded && !o.rendered && !o.xray) ||
        (name == "SetDisplayMode Rendered" && o.rendered) || (name == "SetDisplayMode Ghosted" && o.shaded && !o.rendered && o.xray);
+  if (sculpting())
+    on = on || name == "Sculpt" || name == std::string("SculptBrush ") + sculpt::brushName(sculpt_->set.brush) || (name == "Sculptris" && sculpt_->set.dyntopo);
   ImDrawList* dl = ImGui::GetWindowDrawList();
   if (hot || on) dl->AddRectFilled(p, {p.x + size, p.y + size}, col(held ? ImGuiCol_ButtonActive : on ? ImGuiCol_Header : ImGuiCol_ButtonHovered), 4 * uiPx());
   const float in = size * 0.12f;

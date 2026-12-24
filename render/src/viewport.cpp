@@ -740,6 +740,7 @@ void ViewportRenderer::writeObjectUniforms(const Document& doc, const Camera& ca
     return it == looks.end() ? nullptr : &it->second;
   };
   auto shown = [&](const Object& o) {
+    if (opt.live && opt.live->replaces(o.id)) return false;
     if (o.space != opt.view.space() || o.hidden || hiddenHere.count(o.id)) return false;
     if (opt.printDisplay && clip::isClippingPlane(o)) return false;          // they cut, but do not print
     auto* k = look(o);
@@ -1471,6 +1472,7 @@ bool ViewportRenderer::render(const Document& doc, const Camera& cam, const Disp
     wgpuRenderPassEncoderDrawIndexed(pass, 6, 1, 0, 0, 0);
   }
   drawScene(pass, false, opt);
+  if (opt.live) opt.live->draw(gpu_, pass, pipes_->frameLayout(), frameGroup_, cam, anchor_, msaa_);
   if (!top.empty()) {
     wgpuRenderPassEncoderSetPipeline(pass, pipes_->get(Pipe::OverlayTop, msaa_));
     wgpuRenderPassEncoderSetBindGroup(pass, 0, frameGroup_, 0, nullptr);

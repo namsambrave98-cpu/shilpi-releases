@@ -121,6 +121,7 @@ class AiScreen;
 class LayersPanel;
 class MaterialsPanel;
 struct RenderTools;  // render_tools.hpp
+struct SculptState;  // sculpt_state.hpp
 class ScreenPicture;
 class LayoutsUi;
 class PropertiesUi;
@@ -421,6 +422,23 @@ class App {
   void loadPrefs();
   void savePrefs() const;
   void layersPanel();
+
+  // ---- sculpt_app.cpp: ZBrush-style sculpting of a mesh in the 3D screen
+  std::shared_ptr<SculptState> sculpt_;      // made when first used; the settings stay
+  SculptState& sculptState();
+  bool sculpting() const;
+  bool sculptIntercept(const std::string& line);   // true: the sculpt tools took the command
+  bool sculptStart();
+  void sculptFinish(bool keep);
+  bool sculptInput(ViewPanel& v, int index, bool hovered, double mx, double my, std::uint32_t pw, std::uint32_t ph, float scale);
+  void sculptStamp(ViewPanel& v, ImVec2 at, std::uint32_t pw, std::uint32_t ph);
+  void sculptShow(ViewPanel& v, int index);        // before a view is drawn
+  void sculptOverlay(ViewPanel& v, int index, ImDrawList* dl, ImVec2 p0, ImVec2 size, float scale);
+  void sculptMenu();
+  void sculptPanel();
+  void sculptBrushGrid(float width);
+  void sculptAlphaGrid(float width);
+  void sculptFrame();                              // once a frame
   void propertiesPanel();
   void schedulePanel();
   void pythonPanel();

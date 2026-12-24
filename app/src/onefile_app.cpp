@@ -363,6 +363,7 @@ bool App::writeProject(const std::string& path) {
 }
 
 bool App::saveDocument(bool saveAs) {
+  sculptFinish(true);
   joinSides(persona_ == Persona::Draft ? Side::Drawing : Side::Model);
   Drawing* k = draft_->find(project_);
   if (!k) return false;
@@ -387,6 +388,7 @@ bool App::saveDocument(bool saveAs) {
 }
 
 void App::openFile(const std::string& path, bool importing) {
+  sculptFinish(true);
   const std::string ending = endingOf(path);
   if (ending == ".akr" || (ending == ".3dm" && !importing) || DraftUi::handles(path)) {
     for (auto key : draft_->drawings()) {
@@ -554,6 +556,7 @@ void App::closeTab(std::uint64_t key) {
 // ---- unsaved work -------------------------------------------------------------------------
 
 void App::askFor(std::vector<std::uint64_t> drawings, std::function<void()> then) {
+  sculptFinish(true);
   unsavedAsk_.clear();
   if (!scripted_)
     for (auto key : drawings)

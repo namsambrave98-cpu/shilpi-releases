@@ -1,4 +1,6 @@
 #include "app.hpp"
+
+#include "sculpt_state.hpp"
 #include "pick_box.hpp"
 #include "ai_screen.hpp"
 
@@ -164,6 +166,7 @@ bool App::quitAsked() const { return quit_ || asked_; }
 bool App::rescue() {
   bool kept = false;
   try {
+    sculptFinish(true);
     if (unsaved()) kept = saveCopy(autosavePath(), true);
     for (auto& [key, p] : shelved_)
       if (modelChanged(key)) kept = saveCopy(autosavePath().parent_path() / ("Drawing-model-" + std::to_string(key) + ".akr")) || kept;
@@ -221,6 +224,7 @@ void App::print(const std::string& line) {
 // ---- personas --------------------------------------------------------------------------------
 
 void App::setPersona(Persona p) {
+  if (p != Persona::Model) sculptFinish(true);
   const bool to2d = p == Persona::Draft, from2d = persona_ == Persona::Draft;
   // Both screens are looks at one file: what changed on the one being left goes to the other.
   if (to2d && !from2d && project_) joinSides(onefile::Side::Model), showFromAbove();
@@ -286,6 +290,7 @@ void App::startCommand(const std::string& given) {
     if (faces) subSel_ = refs;
   }
   const std::string name = faces ? "DeleteMeshFaces" : given;
+  if (sculptIntercept(name)) return void(history_.push_back(name));
   if (commandWantsObjects() && shapeCommand(name)) return;   // SelWindow and its like answer the running command
   shape_ = ShapePick{};
   if (session_.status() == CommandSession::Status::Collecting) session_.cancel();
@@ -315,6 +320,7 @@ void App::runCommandLine(const std::string& line) {
     print("Command: " + line);
     asking_.reset();
     zoomWindow_ = false;
+    if (sculptIntercept(line)) return;
     if (windowCommand(line, !scripted_)) return;
     applyCPlaneChange();
     if (grasshopper_->command(line)) return;
@@ -425,6 +431,7 @@ void App::openDialog(bool importing) {
 }
 
 void App::exportDialog(bool selectedOnly) {
+  sculptFinish(true);
   std::vector<FileFilter> f{{"STEP", {"step"}}, {"IGES", {"igs"}}, {"STL", {"stl"}}, {"DXF (2D, for cutting)", {"dxf"}},
                             {"SVG (2D)", {"svg"}}};
   if (io::has3dmSupport()) f.insert(f.begin(), {"Rhino 3D", {"3dm"}});
@@ -515,6 +522,7 @@ void App::frame() {
     if (first) part = nullptr, part = std::make_unique<trace::Step>(what);
   };
   at("keys");
+  sculptFrame();
   materialsUi_->newFrame();
   noticeActivity();
   if (session_.status() == CommandSession::Status::Done && !matchPairs().empty()) matchPerspective();
@@ -590,6 +598,7 @@ void App::frame() {
   toolbarPopup();
   floatingBars();
   choiceMenu();
+  sculptMenu();
   linetypeWindow();
   renderWindows();
   autosave();
@@ -857,15 +866,16 @@ void App::viewport(ViewPanel& v, int index) {
     }
   if ((hovered && !passive) || (objDrag_.armed && objDrag_.view == index) || (cpDrag_.active && cpDrag_.view == index) ||
       (gumball_.active >= 0 && gumball_.view == index)) {
-    { trace::Timer t("view: cursor and snaps"); trackCursor(v, mx, my, pw, ph); }
+    if (!sculpting()) { trace::Timer t("view: cursor and snaps"); trackCursor(v, mx, my, pw, ph); }
     hoverView_ = index;
     hoverValid_ = hoverSeen_ = true;
   }
+  const bool sculptTook = !passive && modelView(index) && sculptInput(v, index, hovered, mx, my, pw, ph, scale);
   if (!passive && shape_.kind == ShapePick::None) gumballUpdate(v, index, p0, scale, pw, ph, hovered);
   if (!passive && shape_.kind == ShapePick::None) pointsUpdate(v, index, p0, scale, pw, ph, hovered);
   const bool mappingBusy = !passive && dragButton_ < 0 && materialsUi_->handles().update(v.cam, index, p0, scale, pw, ph, hovered);
   const bool shaping = !passive && modelView(index) && shapeUpdate(v, index, p0, scale, pw, ph, hovered);
-  const bool gumballBusy = shaping || mappingBusy || gumball_.active >= 0 || (hovered && gumball_.hover >= 0) || cpDrag_.active || (hovered && cpHover_) || (hovered && viewWidgetIn_ == index && !viewWidgetHot_.empty());
+  const bool gumballBusy = sculptTook || shaping || mappingBusy || gumball_.active >= 0 || (hovered && gumball_.hover >= 0) || cpDrag_.active || (hovered && cpHover_) || (hovered && viewWidgetIn_ == index && !viewWidgetHot_.empty());
   if (hovered) {
     // Wheel zoom at the cursor.
     if (io.MouseWheel != 0 && !v.locked) {
@@ -1017,6 +1027,7 @@ void App::viewport(ViewPanel& v, int index) {
         } else if (dragButton_ == ImGuiMouseButton_Right) {
           // Right click = Enter: finish the input, or repeat the last command.
           if (asking_) answerAsking("");
+          else if (sculpting()) sculpt_->menu = true, sculpt_->menuAt = m;
           else if (acceptHeldPoint()) {
           } else if (session_.status() == CommandSession::Status::Collecting) session_.enter();
           else if (!session_.lastCommandName().empty()) startCommand(session_.lastCommandName());
@@ -1081,6 +1092,7 @@ void App::viewport(ViewPanel& v, int index) {
   constexpr std::size_t kMostLaidOver = 12000;
   const bool laid = overlay.size() <= kMostLaidOver;
   v.opt.sharpness = smooth_.sharpness(v, ImGui::GetTime());
+  sculptShow(v, index);
   if (!redrawOff_ && v.vr->render(doc_, v.cam, v.opt, laid ? std::vector<render::OverlayLine>{} : overlay)) smooth_.drew = true;
   v.opt.sharpness = 1;
   t1.emplace("view: drawing over it");
@@ -1098,6 +1110,7 @@ void App::viewport(ViewPanel& v, int index) {
                {v.vr->uvRight(), v.vr->uvBottom()});
   if (laid) layOver(v, dl, overlay, p0, avail);
   renderOver(index, dl, p0, avail);
+  sculptOverlay(v, index, dl, p0, avail, scale);
 
   drawAnnotations(v, dl, p0, scale, pw, ph);
   drawClipping(v, dl, p0, scale, pw, ph);
@@ -1114,7 +1127,7 @@ void App::viewport(ViewPanel& v, int index) {
   if (modelView(index)) drawAxisIcon(v, dl, {p0.x, p0.y + avail.y});
   if (activeView_ == index && maximized_ < 0 && modelView(index))
     dl->AddRect(p0, {p0.x + avail.x, p0.y + avail.y}, IM_COL32(230, 120, 30, 200), 0.0f, 0, 2.0f);
-  if (!passive) drawCursor(v, index, dl, p0, avail, scale, pw, ph, hovered);
+  if (!passive && !sculpting()) drawCursor(v, index, dl, p0, avail, scale, pw, ph, hovered);
   if (objDrag_.active && objDrag_.view == index) {
     char lab[64];
     std::snprintf(lab, sizeof lab, "%s%.6g mm", objDrag_.copy || io.KeyAlt ? "copy, " : "", objDrag_.delta.length());

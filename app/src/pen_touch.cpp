@@ -16,6 +16,7 @@ namespace ak::app {
 namespace {
 
 WNDPROC before = nullptr;
+PenState state;
 Fingers fingers;
 WPARAM held = 0;                             // MK_ flags of the buttons down now
 bool touching = false, near_ = false;        // fingers down; the pen close to the screen
@@ -40,6 +41,7 @@ void press(HWND w, Fingers::Button b, bool down, int x, int y) {
 }
 
 LRESULT CALLBACK proc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
+  if (m == WM_LBUTTONDOWN) state = {};   // the mouse's own (the pen's and fingers' presses go past here)
   if (m == WM_POINTERLEAVE) near_ = false;
   if (m == WM_MOUSELEAVE && (touching || near_)) return 0;
   if (m != WM_POINTERDOWN && m != WM_POINTERUPDATE && m != WM_POINTERUP && m != WM_POINTERCAPTURECHANGED) return CallWindowProcW(before, w, m, wp, lp);
@@ -60,6 +62,7 @@ LRESULT CALLBACK proc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
     fingers.wheel = [w](int steps) { CallWindowProcW(before, w, WM_MOUSEWHEEL, MAKEWPARAM(0, steps), 0); };
     fingers.slack = int(8 * GetDpiForWindow(w) / 96);
     touching = m != WM_POINTERUP;
+    if (m == WM_POINTERDOWN) state = {false, true, false, 1};
     if (m == WM_POINTERDOWN) fingers.down(id, p.x, p.y, now());
     else if (m == WM_POINTERUP) fingers.up(id, p.x, p.y, now());
     else if (IS_POINTER_INCONTACT_WPARAM(wp)) fingers.drag(id, p.x, p.y);
@@ -67,6 +70,14 @@ LRESULT CALLBACK proc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
   }
   // The pen hovers and presses like a mouse; with its side button held it is the right button.
   near_ = true;
+  if (m == WM_POINTERDOWN || (m == WM_POINTERUPDATE && IS_POINTER_INCONTACT_WPARAM(wp))) {
+    POINTER_PEN_INFO info{};
+    state = {true, false, false, 1};
+    if (GetPointerPenInfo(id, &info)) {
+      if (info.penMask & PEN_MASK_PRESSURE) state.pressure = float(info.pressure) / 1024.0f;
+      state.eraser = (info.penFlags & (PEN_FLAG_ERASER | PEN_FLAG_INVERTED)) != 0;
+    }
+  }
   go(w, p.x, p.y);
   if (m == WM_POINTERDOWN && !penButton) {
     const bool side = IS_POINTER_SECONDBUTTON_WPARAM(wp);
@@ -81,6 +92,8 @@ LRESULT CALLBACK proc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
 
 }  // namespace
 
+const PenState& penState() { return state; }
+
 void penAndTouch(void* window) {
   const HWND w = static_cast<HWND>(window);
   // No rings and waits for press and hold, and no flicks.
@@ -94,6 +107,10 @@ void tellInWindow(void* window, const wchar_t* text) { MessageBoxW(static_cast<H
 #else
 namespace ak::app {
 void penAndTouch(void*) {}
+const PenState& penState() {
+  static const PenState none;
+  return none;
+}
 void tellInWindow(void*, const wchar_t*) {}
 }  // namespace ak::app
 #endif

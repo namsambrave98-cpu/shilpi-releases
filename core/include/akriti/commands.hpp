@@ -271,6 +271,7 @@ void registerAnnotationCommands(CommandRegistry& reg); // annotation_commands.cp
 std::vector<Object> explodedAnnotation(const Document& doc, const Object& o);  // its lines, arrowheads and text apart
 void registerHatchCommands(CommandRegistry& reg);      // hatch_commands.cpp
 void registerMeshCommands(CommandRegistry& reg);       // mesh_commands.cpp
+void registerSculptCommands(CommandRegistry& reg);     // sculpt_commands.cpp
 void registerMeshEditCommands(CommandRegistry& reg);   // mesh_edit_commands.cpp
 void registerCurveCommands(CommandRegistry& reg);      // curve_commands.cpp
 void registerSolidEditCommands(CommandRegistry& reg);  // solid_edit_commands.cpp

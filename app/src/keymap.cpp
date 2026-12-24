@@ -163,6 +163,12 @@ const std::vector<AppCommand>& App::appCommands() {
   const V views{"Top", "Front", "Right", "Perspective", "Bottom", "Back", "Left"};
   const V sides{"Left", "Right", "Up", "Down"};
   static const std::vector<AppCommand> list = {
+      {"Sculpt", "Sculpt the selected mesh with brushes, or finish sculpting (ZBrush-style)", "", {}, ""},
+      {"SculptBrush", "Sculpt with a brush: Standard, Clay, Move, DamStandard and the rest", "", {}, ""},
+      {"SculptDone", "Keep the sculpted mesh", "", {}, ""},
+      {"SculptCancel", "Throw the sculpting away", "", {}, ""},
+      {"SculptSize", "Draw Size of the sculpt brush, in pixels", "", {}, ""},
+      {"Sculptris", "Sculptris Pro: add and remove triangles under the brush", "", {}, ""},
       {"Materials", "Materials panel: make, edit and assign materials", "", {}, ""},
       {"MaterialLibrary", "Akriti's own materials", "", {}, ""},
       {"SnapToSubDObject", "Object snaps on SubD objects on or off", "", {}, ""},
