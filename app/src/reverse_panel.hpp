@@ -1,0 +1,76 @@
+// The Reverse engineering window: from a mesh to a polysurface, stage by stage. Every value starts
+// on "Auto", worked out from the tolerance and the form of the mesh, and can be typed over. The
+// long stages run beside the app, which stays usable.
+#pragma once
+
+#include <akriti/document.hpp>
+#include <akriti/reverse.hpp>
+
+#include <atomic>
+#include <functional>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <thread>
+
+namespace ak::app {
+
+class ReversePanel {
+ public:
+  using Print = std::function<void(const std::string&)>;
+  using Run = std::function<void(const std::string&)>;  // a command line, as if typed
+  ReversePanel(Document& doc, Print print, Run run);
+  ~ReversePanel();
+
+  // Every frame: takes in results, and draws the window when it is open.
+  void frame(float scale);
+  // "ReverseEngineer" shows or hides the window. True when the line was that.
+  bool command(const std::string& line);
+  void documentReplaced();
+
+ private:
+  // What a stage does beside the app; what it returns is then done in the app.
+  using Apply = std::function<void()>;
+  using Work = std::function<Apply(const reverse::Progress&)>;
+  struct Job {
+    std::thread thread;
+    std::atomic<bool> done{false}, cancel{false};
+    std::mutex lock;
+    std::string progress, error;
+    Apply apply;
+  };
+
+  void window(float scale);
+  void start(const std::string& stage, Work work);
+  void take();
+  void stop();
+  void useSelection();
+  void refresh();                         // the mesh's figures and the estimate for the tolerance
+  MeshPtr mesh() const;
+  MeshPtr network() const;
+  ObjectId addMesh(Mesh m, const std::string& name, const std::string& layer, Color color);
+  void addSurfaces(ObjectId from, const reverse::Result& r, const std::string& tag, const FaceNames& names, double tolerance);
+  void hide(ObjectId id);
+  void show(ObjectId id);
+
+  Document& doc_;
+  Print print_;
+  Run run_;
+  bool open_ = false;
+  std::unique_ptr<Job> job_;
+  std::string stage_, say_;
+
+  ObjectId mesh_ = 0, net_ = 0, gridId_ = 0, surfaces_ = 0;
+  reverse::Estimate estimate_;
+  bool estimated_ = false;
+
+  // 0 or "auto" everywhere means: take it from the estimate.
+  double tolerance_ = 0;
+  double foldAngle_ = 35, sensitivity_ = 0.5, tension_ = 1;
+  bool autoTolerance_ = true, autoPatches_ = true, autoGrid_ = true, autoControl_ = true;
+  int patches_ = 0, mostPatches_ = 0, grid_ = 0, control_ = 6, mostControl_ = 10;
+  int method_ = 0, continuity_ = 0;
+  bool useGrid_ = false;
+};
+
+}  // namespace ak::app
