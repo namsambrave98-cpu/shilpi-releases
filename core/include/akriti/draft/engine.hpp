@@ -307,6 +307,7 @@ void registerMore(Commands& c);
 void registerReferences(Commands& c);
 void registerShapes(Commands& c);
 void registerExtras(Commands& c);
+void registerNest(Commands& c);
 void registerPdf(Commands& c);
 void registerFields(Commands& c);
 void registerSpell(Commands& c);

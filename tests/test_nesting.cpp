@@ -1,0 +1,176 @@
+// Nesting parts on sheets: the optimiser itself, then NEST and NESTCHECK as they are typed.
+#include <doctest.h>
+
+#include <akriti/draft/engine.hpp>
+#include <akriti/draft/geom2d.hpp>
+#include <akriti/nesting.hpp>
+
+#include <cmath>
+#include <set>
+
+using namespace ak;
+
+namespace {
+
+nest::Poly box(double w, double h, double x = 0, double y = 0) { return {{x, y}, {x + w, y}, {x + w, y + h}, {x, y + h}}; }
+
+// A lock of hair: a curved strip that narrows to a point.
+nest::Poly lock(double length, double width, double bend) {
+  nest::Poly left, right;
+  const int n = 24;
+  for (int i = 0; i <= n; ++i) {
+    const double t = double(i) / n, x = length * t, y = bend * std::sin(3.14159265 * t * 1.6), w = width * (1 - t) * 0.5 + 0.8;
+    left.push_back({x, y + w});
+    right.push_back({x, y - w});
+  }
+  left.insert(left.end(), right.rbegin(), right.rend());
+  return left;
+}
+
+nest::Options quick(double w, double h) {
+  nest::Options o;
+  o.width = w;
+  o.height = h;
+  o.margin = 5;
+  o.gap = 2;
+  o.seconds = 1.5;
+  o.threads = 2;
+  return o;
+}
+
+struct Rig {
+  draft::MemDb db;
+  std::string log;
+  draft::Session s{db, [this](const std::string& m) { log += m + "\n"; }};
+  Rig() { s.pickRadius = 0.2; }
+  Rig& operator()(const std::string& line) {
+    s.script(line);
+    INFO("left waiting at: " << s.prompt() << "\nlog: " << log);
+    CHECK(!s.busy());
+    if (s.busy()) s.escape();
+    return *this;
+  }
+  bool said(const std::string& w) const { return log.find(w) != std::string::npos; }
+};
+
+}  // namespace
+
+TEST_CASE("nesting: squares that exactly fill a sheet all go on it") {
+  nest::Part p{box(98, 98), {}, 8};
+  nest::Options o = quick(410, 208);
+  o.margin = 4;
+  o.gap = 2;
+  o.tolerance = 0;
+  o.seconds = 3;
+  const auto r = nest::nest({p}, o);
+  CHECK(r.missing() == 0);
+  CHECK(r.placed() == 8);
+  CHECK(nest::check({p}, r.placements, o).empty());
+  CHECK(r.sheets.size() <= 2);
+}
+
+TEST_CASE("nesting: hair locks keep the gap, stay on the sheet and fill further sheets") {
+  std::vector<nest::Part> parts{{lock(420, 60, 40), {}, 6}, {lock(300, 45, -35), {}, 8}, {lock(180, 35, 20), {}, 10}};
+  nest::Options o = quick(900, 500);
+  const auto r = nest::nest(parts, o);
+  CHECK(r.missing() == 0);
+  CHECK(r.placed() == 24);
+  const auto clashes = nest::check(parts, r.placements, o);
+  CHECK(clashes.empty());
+  std::set<std::pair<int, int>> once;
+  for (const auto& pl : r.placements) once.insert({pl.part, pl.copy});
+  CHECK(once.size() == 24);
+  CHECK(r.usage > 0.3);
+}
+
+TEST_CASE("nesting: small parts go into the hole of a large one") {
+  nest::Part ring{box(300, 300), {box(220, 220, 40, 40)}, 1};
+  nest::Part small{box(60, 60), {}, 6};
+  nest::Options o = quick(320, 320);
+  o.seconds = 3;
+  auto r = nest::nest({ring, small}, o);
+  CHECK(r.placed() == 7);
+  CHECK(r.sheets.size() == 1);
+  CHECK(nest::check({ring, small}, r.placements, o).empty());
+  // Without that, they need another sheet.
+  o.partInPart = false;
+  r = nest::nest({ring, small}, o);
+  CHECK(r.sheets.size() > 1);
+}
+
+TEST_CASE("nesting: turning is limited to what is allowed, and what cannot fit is reported") {
+  nest::Part strip{box(500, 40), {}, 3};
+  strip.angles = {0, 3.14159265358979323846};
+  nest::Part huge{box(2000, 2000), {}, 2};
+  nest::Options o = quick(600, 300);
+  const auto r = nest::nest({strip, huge}, o);
+  CHECK(r.placed() == 3);
+  CHECK(r.unplaced[1] == 2);
+  for (const auto& p : r.placements) CHECK(std::abs(std::sin(p.angle)) < 1e-9);
+}
+
+TEST_CASE("nesting: a roll comes out no longer than it needs to be") {
+  nest::Part p{box(100, 50), {}, 8};
+  nest::Options o = quick(0, 210);
+  o.seconds = 2;
+  const auto r = nest::nest({p}, o);
+  REQUIRE(r.sheets.size() == 1);
+  CHECK(r.placed() == 8);
+  CHECK(r.sheets[0].length < 450);
+  CHECK(nest::check({p}, r.placements, o).empty());
+}
+
+TEST_CASE("draft NEST: holes, marks and names travel with their part") {
+  Rig r;
+  r("RECTANG 0,0 200,100")("CIRCLE 50,50 20")("LINE 100,20 150,20 ;")("TEXT 120,60 10 0 Bracket x3;;")("CIRCLE 400,50 30");
+  const std::size_t before = r.db.order().size();
+  CHECK(before == 5);
+  r("NEST ALL ; Sheet 1000,500;Time 1 Go");
+  INFO(r.log);
+  CHECK(r.said("4 pieces on 1 sheet."));
+  // Three brackets, each with outline, hole, score line and name (without the "x3"), one disc, the sheet and its label.
+  int names = 0, groups = 0;
+  std::set<std::string> g;
+  for (draft::Id i : r.db.order()) {
+    const draft::Entity& e = *r.db.get(i);
+    if (!e.group.empty()) g.insert(e.group), ++groups;
+    if (e.type == draft::EType::Text && e.text == "Bracket" && !e.group.empty()) ++names;
+  }
+  CHECK(names == 3);
+  CHECK(g.size() == 4);
+  CHECK(groups == 3 * 4 + 1 + 1);               // the disc gets a written name of its own
+  r.log.clear();
+  r("NESTCHECK ;");
+  INFO(r.log);
+  CHECK(r.said("4 pieces checked: all clear."));
+  // Push one piece on top of another: the check says so.
+  draft::Id first = 0, second = 0;
+  for (draft::Id i : r.db.order()) {
+    const draft::Entity& e = *r.db.get(i);
+    if (e.group.empty() || e.type != draft::EType::Polyline) continue;
+    if (!first) first = i;
+    else if (e.group != r.db.get(first)->group) { second = i; break; }
+  }
+  REQUIRE(second);
+  const draft::P2 d = draft::bounds(*r.db.get(second)).center() - draft::bounds(*r.db.get(first)).center();
+  r.db.begin("move");
+  for (draft::Id i : r.db.order())
+    if (r.db.get(i)->group == r.db.get(first)->group) {
+      draft::Entity e = *r.db.get(i);
+      draft::transform(e, draft::Xform::move(d + draft::P2{3, 3}));
+      r.db.set(i, e);
+    }
+  r.db.commit();
+  r.log.clear();
+  r("NESTCHECK ;");
+  INFO(r.log);
+  CHECK(r.said("closer than the gap or overlap"));
+}
+
+TEST_CASE("draft NEST: outlines made of lines and arcs, and objects on no part") {
+  Rig r;
+  r("LINE 0,0 100,0 100,80 0,80 C")("LINE 500,0 600,0 ;")("NEST ALL ; Sheet 600,400;Copies 2 Time 1 Go");
+  INFO(r.log);
+  CHECK(r.said("2 pieces on 1 sheet."));
+  CHECK(r.said("1 objects lie on no part"));
+}
