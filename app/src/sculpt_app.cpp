@@ -584,15 +584,17 @@ void App::sculptMenu() {
   SculptState& s = *sculpt_;
   if (s.menu) ImGui::SetNextWindowPos(s.menuAt), ImGui::OpenPopup("sculptmenu"), s.menu = false;
   if (!ImGui::BeginPopup("sculptmenu")) return;
-  FaintGrab faint;
   const float u = uiPx();
   const int b = int(s.set.brush);
-  ImGui::SetNextItemWidth(320 * u);
-  ImGui::SliderFloat("##size", &s.set.size, 1, 500, "Draw Size %.0f", ImGuiSliderFlags_Logarithmic);
-  ImGui::SetNextItemWidth(320 * u);
-  float z = s.set.intensity[b] * 100;
-  if (ImGui::SliderFloat("##z", &z, 0, 100, "Z Intensity %.0f")) s.set.intensity[b] = z / 100;
-  sculptBrushGrid(320 * u);
+  {
+    FaintGrab faint;  // has to be undone before the popup ends
+    ImGui::SetNextItemWidth(320 * u);
+    ImGui::SliderFloat("##size", &s.set.size, 1, 500, "Draw Size %.0f", ImGuiSliderFlags_Logarithmic);
+    ImGui::SetNextItemWidth(320 * u);
+    float z = s.set.intensity[b] * 100;
+    if (ImGui::SliderFloat("##z", &z, 0, 100, "Z Intensity %.0f")) s.set.intensity[b] = z / 100;
+    sculptBrushGrid(320 * u);
+  }
   ImGui::EndPopup();
 }
 
