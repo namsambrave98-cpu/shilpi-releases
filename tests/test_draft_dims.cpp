@@ -241,3 +241,67 @@ TEST_CASE("draft dims: an annotation and a dimension are one thing") {
   }
   CHECK(n >= 10);
 }
+
+TEST_CASE("draft dims: one list of styles, and dimensions that change on either side") {
+  using onefile::Side;
+  Rig r;
+  Document doc;
+  onefile::Links links;
+  auto sync = [&](Side s) { return onefile::sync(r.db, doc, links, s); };
+  auto objects = [&] { int n = 0; for (auto& [id, o] : doc.state().objects) n += o->annotation.has_value(); return n; };
+  r("REC 0,0 600,300")("DIM 0,0 600,0 300,-80");
+  sync(Side::Drawing);
+  REQUIRE(objects() == 1);
+  CHECK(only(doc).display == "600");
+  CHECK(only(doc).kind == "Rotated");
+  auto quiet = sync(Side::Model);
+  CHECK_FALSE(quiet.model());
+  CHECK_FALSE(quiet.drawing());
+
+  // A style changed in the model changes the dimension in the drawing, and the other way round.
+  annotation::put(doc, {"Default", {{"Precision", "2"}, {"Suffix", " mm"}, {"TextHeight", "5"}}});
+  sync(Side::Model);
+  CHECK(r.says() == "600 mm");
+  CHECK(r.db.tables().dimStyleDef("Default").text == doctest::Approx(5));
+  Tables t = r.db.tables();
+  setDimSetting(t, t.dimStyles[0], "Prefix", "W ");
+  r.db.setTables(t);
+  sync(Side::Drawing);
+  CHECK(only(doc).display == "W 600 mm");
+  annotation::put(doc, annotation::starters()[3]);
+  annotation::setCurrent(doc, "Millimetres 1:50");
+  sync(Side::Model);
+  CHECK(r.db.tables().dimStyle == "Millimetres 1:50");
+  CHECK(r.db.tables().dimStyles.size() == 2);
+
+  // Drawn in 3D: a dimension in the drawing.
+  run(doc, "DimAligned 0,0 300,400 -100,300");
+  auto made = sync(Side::Model);
+  CHECK(made.madeInDrawing == 1);
+  CHECK(r.last().dim == "Aligned");
+  CHECK(r.says() == "500");
+  // Moved in the drawing, it moves in the model, which keeps its settings.
+  Entity e = r.last();
+  setOwn(e, r.db.tables(), "Arrow1", "Dot");
+  e.v[1].p = {600, 800};
+  r.db.begin("move");
+  r.db.set(r.db.order().back(), e);
+  r.db.commit();
+  sync(Side::Drawing);
+  bool found = false;
+  for (auto& [id, o] : doc.state().objects) if (o->annotation && o->annotation->kind == "Aligned") {
+    found = true;
+    CHECK(o->annotation->display == "1000");
+    CHECK(o->annotation->overrides.at("Arrow1") == "Dot");
+    CHECK(o->locked == 0);
+  }
+  CHECK(found);
+  // Its style deleted in the model: gone in the drawing too, and its dimensions take the Default one.
+  annotation::remove(doc, "Millimetres 1:50");
+  sync(Side::Model);
+  CHECK(r.db.tables().dimStyles.size() == 1);
+  CHECK(r.last().style == "Default");
+  quiet = sync(Side::Drawing);
+  CHECK_FALSE(quiet.model());
+  CHECK_FALSE(quiet.drawing());
+}

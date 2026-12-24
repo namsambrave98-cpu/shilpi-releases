@@ -258,7 +258,7 @@ std::string writeDrawing(const MemDb& db, bool pictures, const std::string& fold
   for (auto& l : t.layers) Row(o, "L") << l.name << l.color << color(l.trueColor) << l.linetype << l.lineweight << l.on << l.frozen << l.locked << l.plot << l.transparency << l.description;
   for (auto& s : t.textStyles) Row(o, "S") << s.name << s.font << s.height << s.widthFactor << s.oblique;
   for (auto& s : t.dimStyles) Row(o, "D") << s.name << s.textStyle << s.scale << s.arrow << s.text << s.gap << s.extOffset << s.extBeyond << s.lfac << s.baseline << s.units << s.precision << s.prefix << s.suffix << s.arrowType << s.textAbove << s.textAligned << s.zeroTrail
-      << (pictures ? writeCodes(dimCodes(s, t)) : "") << writeSettings(pictures ? dwgCannot(s.more) : s.more);
+      << (pictures ? writeCodes(dimCodes(s, t)) : "") << writeSettings(pictures ? dwgCannot(s.more) : s.more) << (pictures ? "" : s.came);
   for (auto& l : t.layouts) Row(o, "P") << l.name << l.width << l.height << l.margin << l.paper << l.plotStyle << l.unit << l.ox << l.oy;
   Row(o, "G") << t.limLo.x << t.limLo.y << t.limHi.x << t.limHi.y << t.mlineStyle << t.leaderStyle;
   if (!t.ucs.plain()) Row(o, "C") << t.ucs.name << t.ucs.origin.x << t.ucs.origin.y << t.ucs.angle;
@@ -405,6 +405,7 @@ bool readDrawing(const std::string& text, MemDb& db, std::string& why) {
       k.name = S(1); k.textStyle = S(2); k.scale = N(3) > 0 ? N(3) : 1; k.arrow = N(4); k.text = N(5) > 0 ? N(5) : 2.5; k.gap = N(6); k.extOffset = N(7); k.extBeyond = N(8); k.lfac = N(9) != 0 ? N(9) : 1; k.baseline = N(10);
       k.units = std::clamp(I(11), 1, 6); k.precision = std::clamp(I(12), 0, 8); k.prefix = S(13); k.suffix = S(14); k.arrowType = arrowName(S(15)); k.textAbove = I(16); k.textAligned = I(17); k.zeroTrail = I(18);
       if (k.name.empty()) continue;
+      k.came = S(21).empty() ? S(19) : S(21);
       t.dimStyles.push_back(k);
       looks.push_back({S(19), S(20)});
     } else if (f[0] == "P") {

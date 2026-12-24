@@ -346,7 +346,7 @@ std::string arrowOf(std::string b) {
 }
 }  // namespace
 
-Codes dimCodes(const DimStyleDef& d, const Tables& t) {
+static Codes codesNow(const DimStyleDef& d, const Tables& t) {
   const double mm = drawingMm(t);
   const Settings s = everything(d, t, false);
   auto yes = [&](const char* k) { return at(s, k) == "Yes"; };
@@ -398,6 +398,25 @@ Codes dimCodes(const DimStyleDef& d, const Tables& t) {
   c[340] = d.textStyle;
   c[341] = blockOf(at(s, "LeaderArrow"));
   c[343] = ticks ? "" : blockOf(d.arrowType), c[344] = ticks ? "" : blockOf(at(s, "Arrow2"));
+  return c;
+}
+
+Codes dimCodes(const DimStyleDef& d, const Tables& t) {
+  Codes c = codesNow(d, t);
+  if (d.came.empty()) return c;
+  // What says the same as it did when the file was opened stays as the file had it.
+  const Codes file = readCodes(d.came);
+  Tables q = t;
+  DimStyleDef was;
+  was.textStyle = d.textStyle;
+  applyCodes(q, was, file);
+  if (auto u = d.more.find("LengthUnits"); u != d.more.end()) was.more["LengthUnits"] = u->second;
+  const Codes then = codesNow(was, q);
+  for (auto& [k, v] : file) {
+    const auto i = c.find(k);
+    const auto j = then.find(k);
+    if (i == c.end() || (j != then.end() && j->second == i->second)) c[k] = v;
+  }
   return c;
 }
 
@@ -524,6 +543,12 @@ Settings dwgCannot(const Settings& s) {
   for (auto& [k, v] : s) {
     if (can.count(k)) continue;
     if ((k == "Precision" && !fr) || (k == "Fraction" && fr)) continue;
+    if (k == "CentreMarkSize" && at(s, "CentreMark") != "None") continue;
+    if (k == "TextFit" && v == "Inside") continue;
+    if (at(s, "Alternate") == "Yes") {
+      const int u = unitsOf(at(s, "AltFormat"));
+      if (k == "AltFormat" || k == (fractions(u) ? "AltFraction" : "AltPrecision") || (k == "AltUnits" && !feet(u))) continue;
+    }
     if ((k == "Arrow1" || k == "Arrow2" || k == "LeaderArrow") && v != "ShortTriangle" && v != "LongTriangle") continue;
     o[k] = v;
   }
@@ -570,6 +595,7 @@ void ownFromCodes(Entity& e, const Tables& tables, const Codes& c) {
   const Settings a = everything(was, tables, paper), b = everything(d, t, paper);
   for (auto& [k, v] : b) if (at(a, k) != v) e.own[k] = v;
   for (auto& [k, v] : a) if (!b.count(k) && v != standard(k)) e.own[k] = standard(k);
+  if (e.type == EType::Dimension && !c.count(341)) e.own.erase("LeaderArrow"), e.own.erase("LeaderArrowSize");
 }
 
 }  // namespace ak::draft

@@ -59,6 +59,7 @@ struct DimStyleDef {
   bool textAbove = true, textAligned = true;
   bool zeroTrail = false;               // show trailing zeros
   std::map<std::string, std::string> more;   // the other settings, only where they differ
+  std::string came;                     // the numbers as a DWG had them, so that those nobody changed go back exactly
   bool operator==(const DimStyleDef&) const = default;
 };
 
