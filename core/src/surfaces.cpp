@@ -1193,7 +1193,7 @@ std::vector<std::pair<Vec3, Vec3>> curvatureComb(const TopoDS_Shape& curve, int 
     // Direction from the curve towards its centre of curvature, drawn outwards (away from the centre), as Rhino does.
     gp_Vec nrm = d1.Crossed(k);
     nrm.Normalize();
-    out.push_back({toVec(p), toVec(p) - toVec(nrm) * (kappa * 1000.0 * scale)});
+    out.push_back({toVec(p), toVec(p) + toVec(nrm) * (kappa * 1000.0 * scale)});
   }
   return out;
 }
