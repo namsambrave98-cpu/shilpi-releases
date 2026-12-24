@@ -115,7 +115,7 @@ Kind kindOf(const CommandDef& d, std::string& why) {
     why = "Use undo() alone in a script instead of " + d.name;
     return Kind::Refused;
   }
-  if (n == "repeat" || n == "exit" || n == "quit" || n == "new" || n.find("script") != std::string::npos ||
+  if (n == "remembercopyoptions" || n == "repeat" || n == "exit" || n == "quit" || n == "new" || n.find("script") != std::string::npos ||
       n.find("python") != std::string::npos || n.find("plugin") != std::string::npos || starts({"mcp", "ai"})) {
     why = d.name + " is for the person only";
     return Kind::Refused;
