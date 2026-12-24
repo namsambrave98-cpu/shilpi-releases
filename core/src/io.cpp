@@ -257,7 +257,7 @@ ImportReport importFile(Document& doc, const std::string& path) {
       text << in.rdbuf();
       if (!in || !draft::readDrawing(text.str(), db, why)) throw std::runtime_error(why.empty() ? "could not read " + path : why);
     } else if (!drawingReader) {
-      throw std::runtime_error("this copy of Akriti cannot read ." + e + " files: the converter is missing");
+      throw std::runtime_error("this copy of " AK_APP_NAME " cannot read ." + e + " files: the converter is missing");
     } else if (!drawingReader(path, db, why)) {
       throw std::runtime_error(why.empty() ? "could not read " + path : why);
     }
