@@ -133,6 +133,7 @@ add_library(akriti_core
   src/draft/commands_view.cpp
   src/draft/commands_layout.cpp
   src/draft/commands_more.cpp
+  src/draft/commands_hatch.cpp
   src/draft/commands_ref.cpp
   src/draft/commands_shape.cpp
   src/draft/commands_extra.cpp

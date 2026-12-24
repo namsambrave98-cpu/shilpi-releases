@@ -8,6 +8,8 @@
 #include <akriti/draft/pdf.hpp>
 #include <akriti/draft/dims.hpp>
 #include <akriti/draft/hatch.hpp>
+#include <akriti/draft/note.hpp>
+#include <utility>
 #include <akriti/draft/text.hpp>
 #include <akriti/version.hpp>
 
@@ -385,6 +387,11 @@ void DraftUi::properties(ImVec2 p, ImVec2 size) {
     int lw = q.lineweight;
     if (lineweightCombo("##w", lw, w, true)) each("Lineweight", [&](Entity& e) { e.props.lineweight = lw; });
     done();
+    name("Transparent");
+    int through = same([](const Entity& e) { return e.props.transparency; }) ? q.transparency : -1;
+    ImGui::SetNextItemWidth(w);
+    if (ImGui::SliderInt("##tp", &through, -1, 90, through < 0 ? "By layer" : "%d %%", ImGuiSliderFlags_AlwaysClamp)) each("Transparency", [&](Entity& e) { e.props.transparency = through; });
+    done();
   }
   std::set<EType> kinds;
   for (Id i : ids) if (auto* e = db.get(i)) kinds.insert(e->type);
@@ -500,18 +507,41 @@ void DraftUi::properties(ImVec2 p, ImVec2 size) {
               done();
             }
           } else {
+          const bool metric = db.tables().metric;
+          const double mmPerUnit = drawingMm(db.tables());
+          auto look = [&](const std::string& what, const std::function<void(HatchLook&)>& f) { each(what, [&](Entity& e) { if (e.type != EType::Hatch) return; HatchLook k = lookOf(e, metric); f(k); dress(e, k, metric); }); };
+          const HatchLook now = lookOf(first, metric);
           name("Pattern");
           ImGui::SetNextItemWidth(w);
-          if (ImGui::BeginCombo("##hp", first.pattern.c_str())) { for (auto& k : hatchPatterns()) if (ImGui::Selectable(k.name.c_str(), k.name == first.pattern)) each("Pattern", [&](Entity& e) { setPattern(e, k.name, e.patternScale, e.patternAngle, db.tables().metric); }); ImGui::EndCombo(); }
-          done();
-          number("Scale", [](const Entity& e) { return e.patternScale; }, [](Entity& e, double v) {
-            if (v <= 0) return;
-            double k = v / e.patternScale;
-            for (auto& l : e.patternLines) { l.step = l.step * k; for (auto& q : l.dashes) q *= k; }
-            e.patternScale = v;
-          });
+          if (ImGui::BeginCombo("##hp", now.kind == "lines" ? "Even lines" : first.pattern.c_str())) {
+            for (auto& k : hatchPatterns()) if (ImGui::Selectable(k.name.c_str(), k.name == first.pattern)) look("Pattern", [&](HatchLook& q) { q.kind = k.name == "SOLID" ? "solid" : "pattern"; q.pattern = k.name; });
+            if (ImGui::Selectable("Even lines", now.kind == "lines")) look("Pattern", [&](HatchLook& q) { q.kind = "lines"; q.spacing = 600 / mmPerUnit; q.crossed = true; });
+            ImGui::EndCombo();
           }
-          degrees("Angle", [](const Entity& e) { return e.patternAngle; }, [](Entity& e, double v) { for (auto& l : e.patternLines) l.angle += (v - e.patternAngle) * 180 / kPi; e.patternAngle = v; });
+          done();
+          if (now.kind == "lines") {
+            name("Apart");
+            double k = now.spacing;
+            if (lengthField("##ap", k, w) && k > 0) look("Spacing", [&](HatchLook& q) { q.spacing = k; });
+            done();
+          } else if (now.kind == "pattern") number("Scale", [](const Entity& e) { return e.patternScale; }, [&](Entity& e, double v) { if (v > 0) { HatchLook k = lookOf(e, metric); k.scale = v; dress(e, k, metric); } });
+          if (now.kind != "solid") {
+            name("Background");
+            Props under;
+            under.trueColor = now.background;
+            ImGui::SetNextItemWidth(w);
+            if (ImGui::BeginCombo("##bk", now.background ? colorName(under).c_str() : "None", ImGuiComboFlags_HeightLargest)) {
+              if (ImGui::Selectable("None", !now.background)) look("Background", [](HatchLook& q) { q.background.reset(); });
+              int ix = 7;
+              std::optional<std::uint32_t> rgb = now.background;
+              if (colorPopup(ix, rgb, false)) look("Background", [&](HatchLook& q) { q.background = rgb ? *rgb : indexColor(ix); }), ImGui::CloseCurrentPopup();
+              ImGui::EndCombo();
+            }
+            done();
+          }
+          }
+          degrees("Angle", [](const Entity& e) { return e.patternAngle; }, [&](Entity& e, double v) { const bool m = db.tables().metric; HatchLook k = lookOf(e, m); k.angle = v; dress(e, k, m); });
+          if (ids.size() == 1) { name("Look"); if (ImGui::Button("Edit hatch...", {w, 0})) editHatch_ = true; done(); }
           name("Follows edge");
           { bool c = !first.sources.empty(); if (ImGui::Checkbox("##as", &c)) each("Follow the edge", [&](Entity& e) { e.sources = c ? boundarySources(db, e.loops) : std::vector<Id>{}; }); }
           ImGui::SetItemTooltip("Filled again when the objects around it change");
@@ -1037,122 +1067,6 @@ void DraftUi::pointStyleWindow() {
 }
 
 // ---- windows that go with a command -------------------------------------------------------------------------------------------------
-
-// A sample of a hatch pattern, at a scale that gives a handful of lines.
-void hatchTile(ImDrawList* dl, ImVec2 p, float z, const HatchPattern& k) {
-  if (k.name == "SOLID") { dl->AddRectFilled({p.x + z * 0.06f, p.y + z * 0.06f}, {p.x + z * 0.94f, p.y + z * 0.94f}, kInk); return; }
-  static std::map<std::string, std::vector<P2>> cache;
-  auto [it, fresh] = cache.try_emplace(k.name);
-  if (fresh) {
-    Entity h;
-    h.type = EType::Hatch;
-    h.pattern = k.name;
-    double step = 0;
-    for (auto& l : k.lines) step = std::max(step, std::fabs(l.step.y));
-    h.patternScale = step > 0 ? 9 / step : 1;
-    h.loops = {{{{0, 0}}, {{52, 0}}, {{52, 52}}, {{0, 52}}}};
-    it->second = hatchStrokes(h, 4000);
-  }
-  const double f = z / 52;
-  for (std::size_t i = 0; i + 1 < it->second.size(); i += 2) { P2 a = it->second[i] * f, b = it->second[i + 1] * f; if (dist(a, b) < 1) b.x += 1.5; dl->AddLine({p.x + float(a.x), p.y + float(a.y)}, {p.x + float(b.x), p.y + float(b.y)}, kInk); }
-}
-
-void DraftUi::hatchWindow() {
-  auto& s = ses();
-  if (!s.busy() || (s.command()->name != "HATCH" && s.command()->name != "GRADIENT")) return;
-  ImGui::SetNextWindowPos({areaPos_.x + areaSize_.x - 12 * ui_, areaPos_.y + 12 * ui_}, ImGuiCond_Appearing, {1, 0});
-  ImGui::SetNextWindowSize({250 * ui_, 400 * ui_}, ImGuiCond_Appearing);
-  if (ImGui::Begin("Hatch", nullptr, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing)) {
-    std::string now = s.str.count("hpname") ? s.str["hpname"] : "ANSI31";
-    const bool fade = s.str["hpkind"] == "gradient";
-    if (ImGui::RadioButton("Pattern", !fade)) s.str["hpkind"] = "pattern";
-    ImGui::SameLine();
-    if (ImGui::RadioButton("Gradient", fade)) s.str["hpkind"] = "gradient";
-    if (fade) {
-      Entity h;
-      h.type = EType::Hatch;
-      h.block = s.str["hpgrad"];
-      Gradient g = gradient(h).value_or(Gradient{});
-      static const struct { const char* key; const char* label; } kinds[] = {{"LINEAR", "Straight across"}, {"CYLINDER", "Light in the middle"}, {"INVCYLINDER", "Dark in the middle"}, {"SPHERICAL", "Round"}, {"INVSPHERICAL", "Round, turned out"},
-          {"HEMISPHERICAL", "Half round"}, {"INVHEMISPHERICAL", "Half round, turned out"}, {"CURVED", "Curved"}, {"INVCURVED", "Curved, turned out"}};
-      const float z = 52 * ui_;
-      ImGui::BeginChild("g", {0, -92 * ui_}, ImGuiChildFlags_Borders);
-      int col = 0;
-      const int cols = std::max(1, int((ImGui::GetContentRegionAvail().x + 4 * ui_) / (z + 4 * ui_)));
-      const double turn = s.remembered("hpang", 0);
-      for (auto& k : kinds) {
-        if (col++ % cols) ImGui::SameLine(0, 4 * ui_);
-        ImGui::PushID(k.key);
-        const ImVec2 p = ImGui::GetCursorScreenPos();
-        if (ImGui::InvisibleButton("k", {z, z})) g.name = k.key;
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", k.label);
-        auto* dl = ImGui::GetWindowDrawList();
-        Entity q;
-        q.type = EType::Hatch;
-        Gradient one = g;
-        one.name = k.key;
-        q.block = one.text();
-        q.patternAngle = turn;
-        q.loops = {{{{0, 0}}, {{52, 0}}, {{52, 52}}, {{0, 52}}}};
-        std::vector<Piece> ps;
-        DisplayOptions fine;
-        fine.pixel = 0.2;
-        display(q, d().db.tables(), fine, ps);
-        auto at = [&](float x, float y) { return ImVec2{p.x + x * ui_, p.y + z - y * ui_}; };
-        const auto smooth = std::exchange(dl->Flags, dl->Flags & ~ImDrawListFlags_AntiAliasedFill);   // thin slices need sharp edges
-        dl->PushClipRect(p, {p.x + z, p.y + z}, true);
-        for (auto& w : ps) if (w.width <= 0) dl->AddQuadFilled(at(w.x0, w.y0), at(w.x1, w.y1), at(w.x2, w.y2), at(w.x3, w.y3), w.rgba);
-        dl->PopClipRect();
-        dl->Flags = smooth;
-        dl->AddRect(p, {p.x + z, p.y + z}, g.name == k.key ? kAccent : IM_COL32(70, 78, 90, 255), 0.f, g.name == k.key ? 2.f : 1.f);
-        ImGui::PopID();
-      }
-      ImGui::EndChild();
-      auto pick = [&](const char* id, std::uint32_t& c) {
-        float f[3] = {float(c >> 16 & 255) / 255, float(c >> 8 & 255) / 255, float(c & 255) / 255};
-        if (ImGui::ColorEdit3(id, f, ImGuiColorEditFlags_NoInputs)) c = std::uint32_t(f[0] * 255 + 0.5f) << 16 | std::uint32_t(f[1] * 255 + 0.5f) << 8 | std::uint32_t(f[2] * 255 + 0.5f);
-      };
-      pick("From", g.from);
-      ImGui::SameLine();
-      pick("to", g.to);
-      ImGui::SameLine();
-      if (ImGui::SmallButton("Swap")) std::swap(g.from, g.to);
-      s.str["hpgrad"] = g.text();
-      double an = std::round(turn * 180 / kPi * 1e6) / 1e6;
-      if (numberField("Angle", an, 90 * ui_)) s.num["hpang"] = an * kPi / 180;
-      ImGui::SameLine();
-      if (ImGui::Button("Done")) { s.enter(); requests(); }
-      ImGui::End();
-      return;
-    }
-    ImGui::BeginChild("p", {0, -92 * ui_}, ImGuiChildFlags_Borders);
-    const float z = 52 * ui_;
-    int col = 0;
-    const int cols = std::max(1, int((ImGui::GetContentRegionAvail().x + 4 * ui_) / (z + 4 * ui_)));
-    for (auto& k : hatchPatterns()) {
-      if (col++ % cols) ImGui::SameLine(0, 4 * ui_);
-      ImGui::PushID(k.name.c_str());
-      ImVec2 p = ImGui::GetCursorScreenPos();
-      if (ImGui::InvisibleButton("h", {z, z})) s.str["hpname"] = k.name;
-      if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s\n%s", k.name.c_str(), k.description.c_str());
-      auto* dl = ImGui::GetWindowDrawList();
-      dl->AddRectFilled(p, {p.x + z, p.y + z}, IM_COL32(33, 40, 48, 255));
-      if (ImGui::IsItemVisible()) {
-        hatchTile(dl, p, z, k);
-      }
-      dl->AddRect(p, {p.x + z, p.y + z}, k.name == now ? kAccent : IM_COL32(70, 78, 90, 255), 0.f, k.name == now ? 2.f : 1.f);
-      ImGui::PopID();
-    }
-    ImGui::EndChild();
-    ImGui::Text("%s", now.c_str());
-    double sc = s.remembered("hpscale", 1), an = std::round(s.remembered("hpang", 0) * 180 / kPi * 1e6) / 1e6;
-    if (numberField("Scale", sc, 90 * ui_) && sc > 0) s.num["hpscale"] = sc;
-    if (numberField("Angle", an, 90 * ui_)) s.num["hpang"] = an * kPi / 180;
-    ImGui::SameLine();
-    if (ImGui::Button("Done")) { s.enter(); requests(); }
-  }
-  ImGui::End();
-}
 
 // A block as a small picture with its name; true when clicked.
 bool DraftUi::blockTile(const Tables& t, const std::shared_ptr<const BlockDef>& b, float z) {
@@ -1684,6 +1598,7 @@ void DraftUi::windows() {
   pointStyleWindow();
   helpWindow();
   historyWindow();
+  if (std::exchange(editHatch_, false)) run("HATCHEDIT");
   hatchWindow();
   insertWindow();
   textEditor();

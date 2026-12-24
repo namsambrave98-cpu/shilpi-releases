@@ -1,5 +1,6 @@
 #include <akriti/draft/engine.hpp>
 #include <akriti/draft/geom2d.hpp>
+#include <akriti/draft/hatch.hpp>
 
 #include <algorithm>
 
@@ -1223,7 +1224,11 @@ Task<> cmdMatchprop(Session& s) {
       bool txt = e.type == EType::Text || e.type == EType::MText;
       if (txt && (src.type == EType::Text || src.type == EType::MText)) e.height = src.height, e.style = src.style, e.widthFactor = src.widthFactor;
       if ((e.type == EType::Dimension && src.type == EType::Dimension) || (e.type == EType::Leader && src.type == EType::Leader)) e.style = src.style, e.own = src.own, e.block.clear();
-      if (e.type == EType::Hatch && src.type == EType::Hatch) e.pattern = src.pattern, e.patternScale = src.patternScale, e.patternAngle = src.patternAngle, e.patternLines = src.patternLines;
+      if (e.type == EType::Hatch && src.type == EType::Hatch) {
+        const HatchLook look = lookOf(src, s.tables().metric);
+        e.pattern = src.pattern, e.patternScale = src.patternScale, e.patternAngle = src.patternAngle, e.patternLines = src.patternLines, e.block = src.block;
+        dress(e, look, s.tables().metric);
+      }
       s.db.set(i, e);
     };
     Reply t = co_await s.askEntity("Select destination object(s)", {}, true);

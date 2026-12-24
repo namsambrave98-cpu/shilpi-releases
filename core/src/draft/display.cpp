@@ -5,6 +5,7 @@
 #include <akriti/draft/hatch.hpp>
 
 #include <algorithm>
+#include <utility>
 #include <filesystem>
 
 namespace ak::draft {
@@ -23,7 +24,9 @@ std::uint32_t displayColor(const Props& p, const Tables& t, const DisplayOptions
   if (o.mono) v = 0x000000;
   else if (o.grey) { auto g = std::uint32_t(lum(v)); v = g << 16 | g << 8 | g; }
   std::uint32_t a = 255;
-  if (auto* l = t.layer(p.layer); l && l->transparency > 0) a = std::uint32_t(255 * (100 - std::min(l->transparency, 90)) / 100);
+  int through = p.transparency;
+  if (auto* l = through < 0 ? t.layer(p.layer) : nullptr) through = l->transparency;
+  if (through > 0) a = std::uint32_t(255 * (100 - std::min(through, 90)) / 100);
   return a << 24 | (v & 255) << 16 | (v & 0xFF00) | (v >> 16 & 255);
 }
 
@@ -350,6 +353,15 @@ struct Draw {
 
   void hatch(const Entity& e) {
     if (auto g = gradient(e)) return shade(e, *g);
+    if (auto b = background(e)) {
+      std::vector<std::vector<P2>> loops;
+      for (auto& l : e.loops) loops.push_back(flattenLoop(l, true, o.pixel * 0.25));
+      Props p = e.props;
+      p.trueColor = b;
+      const std::uint32_t keep = std::exchange(rgba, displayColor(p, t, o));
+      if (!o.mono) area(loops);
+      rgba = keep;
+    }
     if (sameName(e.pattern, "SOLID") && e.patternLines.empty()) {
       std::vector<std::vector<P2>> loops;
       for (auto& l : e.loops) loops.push_back(flattenLoop(l, true, o.pixel * 0.25));
@@ -363,7 +375,7 @@ struct Draw {
       std::vector<std::vector<P2>> loops;
       for (auto& l : e.loops) loops.push_back(flattenLoop(l, true, o.pixel * 0.5));
       std::uint32_t keep = rgba;
-      rgba = (rgba & 0xFFFFFF) | 0x70000000;
+      rgba = (rgba & 0xFFFFFF) | ((rgba >> 24) * 0x70 / 255) << 24;
       area(loops);
       rgba = keep;
       return;

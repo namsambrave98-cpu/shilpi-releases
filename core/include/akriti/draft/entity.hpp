@@ -90,6 +90,7 @@ struct Props {
   std::string linetype = "ByLayer";
   double ltscale = 1;
   int lineweight = kLwByLayer;                       // hundredths of a millimetre
+  int transparency = -1;                             // percent, -1 = the layer's
   bool operator==(const Props&) const = default;
 };
 

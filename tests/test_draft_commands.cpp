@@ -339,7 +339,7 @@ TEST_CASE("draft HATCH and BOUNDARY find the area around a click") {
   r("H 500,500 ;");
   CHECK(r.said("Valid hatch boundary not found"));
   Rig p;
-  p("REC 0,0 10,10")("H P SOLID S L ; ;");
+  p("REC 0,0 10,10")("H P SOLID;S L ; ;");
   CHECK(p.last().pattern == "SOLID");
   Entity h;
   h.type = EType::Hatch;
@@ -574,7 +574,7 @@ TEST_CASE("draft extras: walls, sums, numbering, hatch editing, break lines") {
   Id h = d.order().front();                 // hatches go behind everything
   REQUIRE(d.get(h)->type == EType::Hatch);
   s.selection = {h};
-  s.script("HE");
+  s.script("-HATCHEDIT");
   s.text("SOLID");
   CHECK(d.get(h)->pattern == "SOLID");
   s.script("BREAKLINE 0,200 100,200");

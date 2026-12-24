@@ -4,6 +4,7 @@
 #include <akriti/draft/dims.hpp>
 #include <akriti/draft/display.hpp>
 #include <akriti/draft/engine.hpp>
+#include <akriti/draft/hatch.hpp>
 #include <akriti/draft/file.hpp>
 #include <akriti/draft/geom2d.hpp>
 
@@ -448,6 +449,89 @@ TEST_CASE("draft hatches follow the objects around them") {
   CHECK(kept == 2);
   r("ERASE ALL ;")("RECTANG 0,0 10,10")("H A N 5,5 ;");
   CHECK(tied(r) == 0);
-  r("HATCHEDIT 5,5 A;;;;");
+  r("-HATCHEDIT 5,5 A;;;;");
   CHECK(tied(r) == 1);
+}
+
+TEST_CASE("draft HATCH shows the area under the cursor and changes what it has filled") {
+  Rig r;
+  auto areas = [&](const Entity& h) { double a = area(h); return a; };
+  r("RECTANG 0,0 10,10")("RECTANG 10,0 16,10")("CIRCLE 5,5 3")("CIRCLE 5,5 1");
+  auto& s = r.s;
+  s.script("HATCH");
+  s.cursor = {1, 1};
+  auto see = s.preview();
+  REQUIRE(!see.empty());
+  CHECK(see[0].type == EType::Hatch);
+  NEAR(area(see[0]), 100 - 9 * kPi);
+  CHECK(see[0].pattern == "ANSI31");
+  s.cursor = {40, 40};
+  CHECK(s.preview().empty());
+  // Nested islands: the smaller circle is filled again.
+  s.script("I N");
+  s.cursor = {1, 1};
+  NEAR(area(s.preview().at(0)), 100 - 9 * kPi + kPi);
+  s.script("I I");
+  NEAR(area(s.preview().at(0)), 100);
+  s.script("I O 1,1 12,1");
+  CHECK(r.of(EType::Hatch) == 1);
+  Id h = 0;
+  for (Id i : r.db.order()) if (r.db.get(i)->type == EType::Hatch) h = i;
+  NEAR(areas(*r.db.get(h)), 100 - 9 * kPi + 60);
+  // Both areas change with the settings while the command runs.
+  s.script("P User;0 2 Y");
+  CHECK(r.db.get(h)->patternLines.size() == 2);
+  NEAR(r.db.get(h)->patternLines[0].step.y, 2);
+  s.script("O 1,1 BA 10,20,30;T 50 CO red;");
+  NEAR(r.db.get(h)->patternLines[0].origin.x, 1);
+  CHECK(background(*r.db.get(h)) == std::optional<std::uint32_t>(0x0A141E));
+  CHECK(r.db.get(h)->props.transparency == 50);
+  CHECK(r.db.get(h)->props.color == 1);
+  s.script("U");
+  NEAR(areas(*r.db.get(h)), 100 - 9 * kPi);
+  s.script("12,1 ;");
+  CHECK(!s.busy());
+  // It follows both outlines.
+  CHECK(r.db.get(h)->sources.size() == 3);
+  r("STRETCH C 17,11 15,-1 ; 0,0 4,0");
+  NEAR(areas(*r.db.get(h)), 100 - 9 * kPi + 100);
+  // Kept in a file.
+  std::string why;
+  MemDb back;
+  CHECK(readDrawing(writeDrawing(r.db), back, why));
+  for (Id i : back.order()) if (auto* e = back.get(i); e->type == EType::Hatch) { CHECK(e->own == r.db.get(h)->own); CHECK(e->props == r.db.get(h)->props); CHECK(e->patternLines == r.db.get(h)->patternLines); }
+  // Edited afterwards; what new hatches look like stays as it was.
+  s.selection = {h};
+  s.script("HATCHEDIT P BRICK;1 45");
+  CHECK(r.db.get(h)->pattern == "BRICK");
+  s.script("BA None;R 12,1 ;");
+  CHECK(!background(*r.db.get(h)));
+  NEAR(areas(*r.db.get(h)), 100 - 9 * kPi);
+  CHECK(s.str["hpkind"] == "lines");
+  CHECK(!s.str.count("hpmade"));
+}
+
+TEST_CASE("draft HATCH closes gaps, and shows open ends") {
+  Rig r;
+  r("LINE 0,0 10,0 10,10 0,10 0,0.5 ;");
+  r("HATCH 5,5 ;");
+  CHECK(r.said("Valid hatch boundary not found. The red circles"));
+  CHECK(r.of(EType::Hatch) == 0);
+  r("HATCH GA 1 5,5 ;");
+  REQUIRE(r.of(EType::Hatch) == 1);
+  for (Id i : r.db.order()) if (auto* e = r.db.get(i); e->type == EType::Hatch) NEAR(area(*e), 100);
+  // A line that stops short of another one.
+  Rig q;
+  q("LINE 0,0 10,0 10,10 0,10 0,0 ;")("LINE 5,0.4 5,10 ;")("HATCH GA 0.5 2,5 ;");
+  for (Id i : q.db.order()) if (auto* e = q.db.get(i); e->type == EType::Hatch) NEAR(area(*e), 50);
+  CHECK(q.of(EType::Hatch) == 1);
+  // The scale suits a room, until one is typed.
+  Rig w;
+  Tables t = w.db.tables();
+  t.metric = true;
+  w.db.setTables(t);
+  w("RECTANG 0,0 5000,4000")("HATCH 5,5 ;");
+  for (Id i : w.db.order()) if (auto* e = w.db.get(i); e->type == EType::Hatch) CHECK(e->patternScale == 50);
+  w("ERASE L ;")("HATCH P ANSI31;20 0 5,5 ;");
+  for (Id i : w.db.order()) if (auto* e = w.db.get(i); e->type == EType::Hatch) CHECK(e->patternScale == 20);
 }

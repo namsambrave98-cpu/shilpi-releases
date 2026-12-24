@@ -219,6 +219,9 @@ class DraftUi {
   void helpWindow();
   void historyWindow();
   void hatchWindow();
+  bool hatching();                                    // a command with the hatch window is running
+  bool editHatch_ = false;                            // asked for in Properties
+  bool overHatch_ = false;                            // the mouse is at that window
   void insertWindow();
   void textEditor();
   void selectWindow();

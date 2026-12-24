@@ -77,7 +77,7 @@ static class T {
     }
     return true;
   }
-  static string Default(string k) => k switch { "la" => "0", "co" => "256", "lt" => "ByLayer", "ls" => "1", "lw" => "-1", "a1" => "6.283185307179586", "mj" => "1,0", "ra" => "1", "dg" => "3", "st" => "Standard", "ht" => "2.5", "wf" => "1", "at" => "1", "pt" => "SOLID", "ps" => "1", "sx" => "1", "sy" => "1", "tx" or "rw" or "bl" or "dm" or "oc" or "ov" => "", _ => "0" };
+  static string Default(string k) => k switch { "la" => "0", "co" => "256", "lt" => "ByLayer", "ls" => "1", "lw" or "tp" => "-1", "a1" => "6.283185307179586", "mj" => "1,0", "ra" => "1", "dg" => "3", "st" => "Standard", "ht" => "2.5", "wf" => "1", "at" => "1", "pt" => "SOLID", "ps" => "1", "sx" => "1", "sy" => "1", "tx" or "rw" or "bl" or "dm" or "oc" or "ov" => "", _ => "0" };
 }
 
 sealed class Sheet { public string[] U = Array.Empty<string>(); public List<string[]> L = new(), T = new(), S = new(), D = new(), P = new(), G = new(), C = new(), N = new(), V = new(), M = new(), Y = new(), Q = new(), K = new(), I = new(); public List<(string[] head, List<Rec> es)> B = new(); public List<Rec> E = new(); }

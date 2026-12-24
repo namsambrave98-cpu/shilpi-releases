@@ -258,6 +258,7 @@ sealed class Reader {
     r.Set("lt", Lt(e.LineType), "ByLayer");
     r.Set("ls", e.LineTypeScale, 1);
     r.Set("lw", (int)e.LineWeight, -1);
+    r.Set("tp", Through(e), -1);
     if (groups.TryGetValue(e.Handle, out var g)) r.Set("gr", g);
     return r;
   }
@@ -468,6 +469,9 @@ sealed class Reader {
       r.Set("so", string.Join(",", around.Select(q => "#" + q.ToString("X"))));
       if (seed is { } at) r.Set("ft", T.Join(new[] { new[] { at.X, at.Y } }));
     }
+    var look = Words(h);
+    if (Background(h) is { } bg) look = "Background=" + (bg >> 16 & 255) + "," + (bg >> 8 & 255) + "," + (bg & 255) + (look == "" ? "" : ";" + look);
+    r.Set("ov", look);
     if (h.GradientColor is { Enabled: true } g && g.Colors.Count > 0) {
       int rgb(Color c) => c.IsTrueColor ? (c.R << 16) | (c.G << 8) | c.B : Rgb(c);
       int a = rgb(g.Colors[0].Color), b = g.Colors.Count > 1 ? rgb(g.Colors[^1].Color) : 0xFFFFFF;
@@ -475,6 +479,18 @@ sealed class Reader {
       if (g.Angle == 0) r.F.Remove("pa");
     }
     return r;
+  }
+  // Percent, or -1 for what the layer has. Objects coloured by their block come back from a save as 0 without having been told so.
+  public static int Through(Entity e) => e.Transparency.IsByLayer || e.Transparency.IsByBlock || (e.Transparency.Value == 0 && e.Color.IsByBlock) ? -1 : Math.Clamp((int)e.Transparency.Value, 0, 90);
+  // The colour under the lines, where other programs keep it.
+  public const string Under = "HATCHBACKGROUNDCOLOR";
+  static int? Background(Hatch h) {
+    if (!h.ExtendedData.TryGet(Under, out var x)) return null;
+    foreach (var q in x.Records) if (q is ACadSharp.XData.ExtendedDataInteger32 c) {
+      uint v = (uint)c.Value;
+      return (v >> 24) switch { 0xC2 => (int)(v & 0xFFFFFF), 0xC3 => (v & 0xFF) is var i and > 0 ? Rgb(new Color((short)i)) : null, _ => null };
+    }
+    return null;
   }
   static int Rgb(Color c) { try { var q = c.GetRgb(); return (q[0] << 16) | (q[1] << 8) | q[2]; } catch (Exception) { return 0xFFFFFF; } }
   // A hatch edge loop as vertices with bulges, whatever way round its arcs are stored.

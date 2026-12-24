@@ -306,6 +306,7 @@ void registerInquiry(Commands& c);
 void registerView(Commands& c);
 void registerLayout(Commands& c);
 void registerMore(Commands& c);
+void registerHatch(Commands& c);
 void registerReferences(Commands& c);
 void registerShapes(Commands& c);
 void registerExtras(Commands& c);

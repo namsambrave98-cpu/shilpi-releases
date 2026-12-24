@@ -62,42 +62,6 @@ Task<> cmdTcount(Session& s) {
   s.print(std::to_string(ids.size()) + " numbered.");
 }
 
-// ---- HATCHEDIT ----
-Task<> cmdHatchedit(Session& s) {
-  Id id = 0;
-  if (s.selection.size() == 1 && s.db.get(*s.selection.begin())->type == EType::Hatch) id = *s.selection.begin();
-  while (!id) {
-    Reply r = co_await s.askEntity("Select hatch object");
-    if (r.kind == Reply::Enter) co_return;
-    if (r.id && s.db.get(r.id)->type == EType::Hatch) id = r.id;
-    else s.print("That is not a hatch.");
-  }
-  Entity e = *s.db.get(id);
-  Reply p;
-  for (;;) {
-    std::vector<std::string> keys{"Associate"};
-    if (!e.sources.empty()) keys[0] = "Disassociate";
-    p = co_await s.askText("Enter a pattern name", e.pattern, keys);
-    if (p.key("Disassociate")) e.sources.clear(), e.fit.clear();
-    else if (p.key("Associate")) {
-      e.sources = boundarySources(s.db, e.loops);
-      s.print(e.sources.empty() ? "No objects run along all of its edge." : "The hatch now follows " + std::to_string(e.sources.size()) + (e.sources.size() == 1 ? " object." : " objects."));
-    } else break;
-    s.db.set(id, e);
-  }
-  std::string name = p.kind == Reply::Text ? p.s : e.pattern;
-  double scale = e.patternScale, angle = e.patternAngle;
-  if (!sameName(name, "SOLID")) {
-    Reply k = co_await s.askNumber("Specify a scale for the pattern", {}, formatLength(scale, 2, 4));
-    if (k.kind == Reply::Number && k.n > 0) scale = k.n;
-    k = co_await s.askAngle("Specify an angle for the pattern", {}, {}, s.ang(angle));
-    if (k.kind == Reply::Number) angle = k.n;
-  }
-  if (!sameName(name, "SOLID") && !hatchPattern(name)) throw Fail("There is no pattern called \"" + name + "\". There are " + hatchPatternList() + ".");
-  setPattern(e, name, scale, angle, s.tables().metric);
-  s.db.set(id, e);
-}
-
 // ---- ADDSELECTED: another one like this ----
 Task<> cmdAddselected(Session& s) {
   Id id = s.selection.size() == 1 ? *s.selection.begin() : 0;
@@ -119,7 +83,7 @@ Task<> cmdAddselected(Session& s) {
     case EType::Point: cmd = "POINT"; break;
     case EType::Text: cmd = "TEXT"; t.textStyle = e.style; t.textHeight = e.height; break;
     case EType::MText: cmd = "MTEXT"; t.textStyle = e.style; t.textHeight = e.height; break;
-    case EType::Hatch: cmd = "HATCH"; s.str["hpname"] = e.pattern; s.num["hpscale"] = e.patternScale; s.num["hpang"] = e.patternAngle; break;
+    case EType::Hatch: cmd = "HATCH"; rememberLook(s, lookOf(e, s.tables().metric)); break;
     case EType::Insert: cmd = "INSERT"; s.str["insname"] = e.block; break;
     case EType::Dimension: cmd = e.dim == "Aligned" ? "DIMALIGNED" : e.dim == "Radius" ? "DIMRADIUS" : e.dim == "Jogged" ? "DIMJOGGED" : e.dim == "Diameter" ? "DIMDIAMETER" : e.dim == "Angular" ? "DIMANGULAR" : e.dim == "Ordinate" ? "DIMORDINATE" : "DIMLINEAR"; t.dimStyle = e.style; break;
     case EType::Leader: cmd = "MLEADER"; break;
@@ -235,7 +199,6 @@ Task<> cmdWblock(Session& s) {
 void registerMore(Commands& c) {
   c.add({"BREAKLINE", {}, "Draw", "A line with a break symbol", cmdBreakline, true, false});
   c.add({"TCOUNT", {}, "Annotate", "Number texts in order", cmdTcount, true, true});
-  c.add({"HATCHEDIT", {"HE", "-HATCHEDIT"}, "Modify", "Change a hatch's pattern, scale and angle", cmdHatchedit, true, true});
   c.add({"ADDSELECTED", {}, "Draw", "Draw another object like the picked one", cmdAddselected, true, true});
   c.add({"CAL", {"QC", "QUICKCALC"}, "Inquiry", "Work out a sum", cmdCal, false, false});
   c.add({"WBLOCK", {"W", "-WBLOCK"}, "Block", "Save objects or a block as a drawing of their own", cmdWblock, false, true});

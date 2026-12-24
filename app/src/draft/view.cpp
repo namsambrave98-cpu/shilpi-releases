@@ -627,6 +627,7 @@ void DraftUi::mouse(bool hovered) {
       if (e.type == EType::Text || e.type == EType::MText || e.type == EType::Dimension || e.type == EType::Leader || e.type == EType::AttDef) run("TEXTEDIT");
       else if (e.type == EType::Insert) { if (e.attribs.empty()) run("REFEDIT"); else run("TEXTEDIT"); }
       else if (e.type == EType::Polyline) run("PEDIT");
+      else if (e.type == EType::Hatch) run("HATCHEDIT");
       else if (e.type == EType::Viewport) enterPort(i), print("Command: MSPACE");
       else prefs_.properties = true;
       return;
@@ -789,7 +790,7 @@ void DraftUi::highlight() {
 
   std::vector<Piece> q;
   ghost_.on = false;
-  if (s.busy() && s.ask() && over_) {
+  if (s.busy() && s.ask() && (over_ || overHatch_)) {
     DisplayOptions k = o;
     k.pixel = placement().pixel;
     k.origin = d().view().center;

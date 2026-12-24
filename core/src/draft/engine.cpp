@@ -220,6 +220,7 @@ Commands& Commands::instance() {
     registerView(k);
     registerLayout(k);
     registerMore(k);
+    registerHatch(k);
     registerReferences(k);
     registerShapes(k);
     registerExtras(k);

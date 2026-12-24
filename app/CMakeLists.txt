@@ -63,6 +63,7 @@ add_executable(akriti WIN32 MACOSX_BUNDLE
   src/draft/view.cpp
   src/draft/panels.cpp
   src/draft/dim_panel.cpp
+  src/draft/hatch_panel.cpp
   src/draft/extras.cpp
   src/draft/rules.cpp
   src/draft/sheets.cpp

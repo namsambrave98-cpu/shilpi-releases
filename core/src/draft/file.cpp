@@ -138,7 +138,7 @@ void write(std::string& o, const Entity& e, const std::string& picture = "", con
   S("h", e.handle, ""); S("sp", e.space, ""); S("la", e.props.layer, "0"); I("co", e.props.color, kByLayer);
   if (e.props.trueColor) { o += "\ttc="; o += std::to_string(*e.props.trueColor); }
   N("hz", e.lift, 0);
-  S("lt", e.props.linetype, "ByLayer"); N("ls", e.props.ltscale, 1); I("lw", e.props.lineweight, kLwByLayer);
+  S("lt", e.props.linetype, "ByLayer"); N("ls", e.props.ltscale, 1); I("lw", e.props.lineweight, kLwByLayer); I("tp", e.props.transparency, -1);
   o += "\tv=";
   vertices(o, e.v);
   I("cl", e.closed, 0); N("r", e.radius, 0); N("a0", e.a0, d.a0); N("a1", e.a1, d.a1);
@@ -190,6 +190,7 @@ std::optional<Entity> read(const std::vector<std::string_view>& f) {
     else if (is("lt")) e.props.linetype = unesc(v);
     else if (is("ls")) e.props.ltscale = num(v) > 0 ? num(v) : 1;
     else if (is("lw")) e.props.lineweight = whole(v);
+    else if (is("tp")) e.props.transparency = std::clamp(whole(v), -1, 90);
     else if (is("h")) e.handle = unesc(v);
     else if (is("hz")) e.lift = num(v);
     else if (is("sp")) e.space = unesc(v);
@@ -227,6 +228,14 @@ std::optional<Entity> read(const std::vector<std::string_view>& f) {
     else if (is("sy")) e.sy = num(v);
     else if (is("dm")) e.dim = unesc(v);
     else if (is("gr")) e.group = unesc(v);
+    else if (is("ov") && e.type == EType::Hatch) {
+      for (auto q : split(v, ';')) {
+        const std::string one(q);
+        int r, g, b;
+        if (std::sscanf(one.c_str(), "Background=%d,%d,%d", &r, &g, &b) == 3 && (r | g | b) >= 0 && (r | g | b) < 256) e.own["Background"] = one.substr(11);
+        else if (one == "Islands=Ignore" || one == "Islands=Nested") e.own["Islands"] = one.substr(8);
+      }
+    }
     else if (is("ov")) { for (auto& [n, w] : readSettings(unesc(v))) e.own[n] = w; }
     else if (is("oc")) e.own["codes"] = unesc(v);            // worked out once the styles are known
   }
@@ -292,7 +301,7 @@ std::string writeDrawing(const MemDb& db, bool pictures, const std::string& fold
   };
   auto each = [&](std::string& to, const Entity& e) {
     // Its own settings: a DWG takes those it has numbers for.
-    const std::string codes = pictures ? writeCodes(ownCodes(e, t)) : "", own = writeSettings(pictures ? dwgCannot(e.own) : e.own);
+    const std::string codes = pictures && e.type != EType::Hatch ? writeCodes(ownCodes(e, t)) : "", own = writeSettings(pictures ? dwgCannot(e.own) : e.own);
     if (pictures && e.type == EType::Leader && e.height <= 0) {
       Entity q = e;
       q.height = dimNumber(e, t, "TextHeight") * dimNumber(e, t, "ModelScale") / (e.space.empty() ? drawingMm(t) : 1);

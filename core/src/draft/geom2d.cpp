@@ -380,7 +380,10 @@ double area(const Entity& e) {
       double a = area(p);
       // Loops inside another loop are holes.
       int depth = 0;
-      for (auto& o : e.loops) if (&o != &l && !l.empty() && insideLoop(o, l[0].p)) ++depth;
+      if (e.loops.size() > 1 && !l.empty()) {
+        const P2 in = pointInside(l);
+        for (auto& o : e.loops) if (&o != &l && insideLoop(o, in)) ++depth;
+      }
       A += depth % 2 ? -a : a;
     }
     return std::fabs(A);
@@ -415,6 +418,22 @@ bool insidePolygon(const std::vector<P2>& q, P2 p) {
   return in;
 }
 
+P2 pointInside(const std::vector<Vertex>& l) {
+  if (l.empty()) return {};
+  for (double off : {1e-4, 1e-2, 0.2})
+    for (std::size_t i = 0; i < l.size(); ++i) {
+      const P2 a = l[i].p, b = l[(i + 1) % l.size()].p;
+      if (dist(a, b) < 1e-12) continue;
+      Entity c;
+      c.type = EType::Polyline;
+      c.v = {{a, l[i].bulge}, {b}};
+      const double at = paramAtLength(c, length(c) * 0.37);
+      const P2 m = pointAt(c, at), n = tangentAt(c, at).unit().perp() * (dist(a, b) * off);
+      if (insideLoop(l, m + n)) return m + n;
+      if (insideLoop(l, m - n)) return m - n;
+    }
+  return l[0].p;
+}
 bool insideLoop(const std::vector<Vertex>& l, P2 p) {
   // The polygon of the corners, then each arc adds or takes away the piece between it and its chord.
   Entity e;
