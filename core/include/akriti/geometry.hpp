@@ -39,10 +39,23 @@ NamedShape rectangle(const Plane& plane, const Vec3& c1, const Vec3& c2);
 NamedShape ellipse(const Plane& plane, double r1, double r2);
 NamedShape polygon(const Plane& plane, double radius, int sides);
 // Interpolated curve through points (Rhino: InterpCrv).
-NamedShape interpCurve(const std::vector<Vec3>& pts, bool closed = false);
-// Control-point NURBS curve (Rhino: Curve), degree 3 by default.
-NamedShape controlPointCurve(const std::vector<Vec3>& pts, int degree = 3);
+// `knots` spaces the parameters by the distance between points (Chord), evenly, or by its square root.
+enum class Knots { Chord, Uniform, SqrtChord };
+NamedShape interpCurve(const std::vector<Vec3>& pts, bool closed = false, Knots knots = Knots::Chord);
+// Control-point NURBS curve (Rhino: Curve), degree 3 by default. `periodic` closes it smoothly, the
+// points being its control points all the way round.
+NamedShape controlPointCurve(const std::vector<Vec3>& pts, int degree = 3, bool periodic = false);
 NamedShape offsetCurve(const TopoDS_Shape& planarCurve, double distance, const Plane& plane, bool sharp = true);
+// The Offset command's choices, as Rhino names them.
+struct OffsetStyle {
+  enum class Corner { Sharp, Round, Smooth, Chamfer, None };
+  Corner corner = Corner::Sharp;  // what fills an outside corner
+  bool loose = false;             // move control points instead of fitting the true offset; corners come apart
+  bool trim = true;               // cut back the pieces that cross at inside corners
+  double tolerance = 0;           // mm, for refitting free-form pieces; 0 = as the kernel makes them
+};
+// One or more curves, offset in the curve's own plane; a straight line uses `cplane`.
+std::vector<NamedShape> offsetCurves(const TopoDS_Shape& curve, double distance, const Plane& cplane, const OffsetStyle& style);
 NamedShape joinCurves(const std::vector<TopoDS_Shape>& curves, double tol);
 NamedShape filletCurves(const TopoDS_Shape& planarWire, double radius);
 

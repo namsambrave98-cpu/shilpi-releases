@@ -1032,7 +1032,9 @@ void App::viewport(ViewPanel& v, int index) {
             } else {
               session_.cplane = v.cam.cplane();
               tellView(v);
-              session_.feedPoint(hoverSnap_.point);
+              // AutoClose: a click back on the start closes the curve.
+              if (hoverSnap_.kind == "AutoClose") session_.pressOption("Close");
+              else session_.feedPoint(hoverSnap_.point);
             }
           } else {
             using Part = InputSpec::MeshPart;
@@ -1344,6 +1346,11 @@ void App::drawAnnotations(ViewPanel& v, ImDrawList* dl, ImVec2 p0, float scale, 
         else drawCurveArrows(*m, dl, mc, proj);
       }
   }
+  // The points picked so far for a curve, whose preview doesn't show where they are.
+  if (session_.status() == CommandSession::Status::Collecting)
+    if (auto* in = session_.currentInput(); in && in->repeat && in->kind == InputKind::Point && !in->rubberBand && session_.command()->preview)
+      for (const Vec3& p : session_.pendingPoints())
+        if (ImVec2 at; proj(p, at)) dl->AddRectFilled({at.x - 3 * uiPx(), at.y - 3 * uiPx()}, {at.x + 3 * uiPx(), at.y + 3 * uiPx()}, IM_COL32(220, 60, 40, 255));
   // Dimensions and text as the running command would make them.
   if (session_.status() == CommandSession::Status::Collecting && previewFrame_ == ImGui::GetFrameCount())
     for (auto& a : previewNow_.notes) drawAnnotation(v, dl, kNoObject, a, Color{220, 60, 40}, proj);

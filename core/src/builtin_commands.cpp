@@ -174,12 +174,6 @@ void registerBuiltinCommands(CommandRegistry& r) {
     d.preview = [make](CommandContext& c, CommandPreview& out) { out.shapes.push_back(make(c).shape); };
     add(r, std::move(d));
   }
-  add(r, {"InterpCrv", {"Interp"}, "Smooth curve through points", "Curves", Persona::All,
-          {pts("Next point", 2), choice("Closed", {"Yes", "No"}, "No")},
-          [](CommandContext& c) { c.addResult(geom::interpCurve(c.points(0), c.text(1) == "Yes")); }});
-  add(r, {"Curve", {"Crv"}, "Control-point NURBS curve", "Curves", Persona::All,
-          {pts("Next control point", 2), num("Degree", "3")},
-          [](CommandContext& c) { c.addResult(geom::controlPointCurve(c.points(0), c.integer(1))); }});
   add(r, {"FilletCrv", {"FilletCurve"}, "Round every corner of a closed flat curve", "Curves", Persona::All,
           {obj1("Closed curve", isCurve), num("Radius", "1")},
           [](CommandContext& c) {

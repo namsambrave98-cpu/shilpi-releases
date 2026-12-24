@@ -508,49 +508,143 @@ double away(const TopoDS_Shape& curve, const Vec3& p) { return geom::distance(cu
 std::vector<NamedShape> offsetsOf(CommandContext& c) {
   const Answers a = c.a();
   const TopoDS_Shape curve = c.doc().get(a.object("obj"))->shape;
-  const bool sharp = a.opt("Corner") != "Round", both = a.on("BothSides");
-  auto at = [&](double d) { return geom::offsetCurve(curve, d, c.cplane(), sharp); };
+  const bool both = a.on("BothSides");
+  geom::OffsetStyle style;
+  using Corner = geom::OffsetStyle::Corner;
+  const std::string corner = a.opt("Corner");
+  style.corner = corner == "Round" ? Corner::Round : corner == "Smooth" ? Corner::Smooth
+                 : corner == "Chamfer" ? Corner::Chamfer : corner == "None" ? Corner::None : Corner::Sharp;
+  style.loose = a.on("Loose");
+  style.trim = a.opt("Trim") != "No";
+  style.tolerance = std::max(0.0, a.num("Tolerance", 0));
+  auto at = [&](double d) { return geom::offsetCurves(curve, d, c.cplane(), style); };
+  auto from = [](const std::vector<NamedShape>& s, const Vec3& p) {
+    double best = 1e300;
+    for (auto& x : s) best = std::min(best, away(x.shape, p));
+    return best;
+  };
   double distance = a.num("Distance", 1);
-  std::vector<NamedShape> out;
+  std::vector<NamedShape> one, other;
   if (a.isNumber("side")) {  // a typed distance, as scripts give it: its sign says which side
     distance = a.number("side");
-    out.push_back(at(distance));
-    if (both) out.push_back(at(-distance));
+    one = at(distance);
+    if (both) other = at(-distance);
   } else {
     const Vec3 p = a.point("side");
     if (a.on("ThroughPoint")) distance = away(curve, p);
     distance = std::abs(distance);
     if (distance < 1e-9) throw GeometryError("the distance must be more than zero");
-    if (both) out = {at(distance), at(-distance)};
+    if (both) one = at(distance), other = at(-distance);
     else {  // the side the point is on
-      std::optional<NamedShape> best;
       std::string why;
       for (double d : {distance, -distance}) try {
-          NamedShape s = at(d);
-          if (!best || away(s.shape, p) < away(best->shape, p)) best = s;
+          auto s = at(d);
+          if (one.empty() || from(s, p) < from(one, p)) one = std::move(s);
         } catch (const std::exception& e) {
           why = e.what();
         }
-      if (!best) throw GeometryError(why);
-      out.push_back(*best);
+      if (one.empty()) throw GeometryError(why);
     }
   }
-  if (const std::string cap = a.opt("Cap"); cap != "None" && !cap.empty())
-    if (auto joined = capped(both ? out[0].shape : curve, both ? out[1].shape : out[0].shape, cap == "Round")) return {*joined};
-  return out;
+  if (const std::string cap = a.opt("Cap"); cap != "None" && !cap.empty() && one.size() == 1 && other.size() <= 1)
+    if (auto joined = capped(both ? one[0].shape : curve, both ? other[0].shape : one[0].shape, cap == "Round")) return {*joined};
+  for (auto& s : other) one.push_back(std::move(s));
+  return one;
+}
+
+// ---- free-form curves: InterpCrv and Curve -----------------------------------------------------
+
+// The prompt for the next point, with what the points so far allow. Null once the curve is finished.
+// (AutoClose is the app's: a click back on the start point presses Close.)
+Next askCurve(const Answers& a, bool through) {
+  if (a.has("pts")) return std::nullopt;
+  const std::vector<Vec3> p = a.has("pending") ? a.points("pending") : std::vector<Vec3>{};
+  // Close and Sharp end the curve.
+  if (p.size() >= 3 && (a.on("Close") || a.on("Sharp"))) return std::nullopt;
+  std::vector<Opt> o;
+  if (through) o.push_back(Opt::list("Knots", {"Chord", "Uniform", "SqrtChord"}, "Chord"));
+  else o.push_back(Opt::number("Degree", "3"));
+  o.push_back(Opt::toggle("AutoClose", true));
+  o.push_back(Opt::toggle("PersistentClose", false));
+  if (p.size() >= 3) o.push_back(Opt::action("Close")), o.push_back(Opt::action("Sharp"));
+  if (!p.empty()) o.push_back(Opt::action("Undo"));
+  InputSpec s = pts(through ? "Next point" : "Next control point", 2);
+  s.key = "pts", s.options = std::move(o), s.rubberBand = false;
+  return s;
+}
+
+// The points as the curve takes them, and how it closes.
+struct Drawn {
+  std::vector<Vec3> p;
+  bool closed = false, sharp = false;
+};
+// `hovering`: the preview, where the cursor resting on the start shows the curve closed (AutoClose).
+Drawn drawn(const Answers& a, bool hovering) {
+  Drawn d;
+  for (const Vec3& q : a.points("pts"))  // a second click in the same place adds nothing
+    if (d.p.empty() || (q - d.p.back()).length() > 1e-9) d.p.push_back(q);
+  d.sharp = a.on("Sharp");
+  d.closed = d.sharp || a.on("Close") || a.on("Closed") || a.on("PersistentClose");
+  if (hovering && a.on("AutoClose") && d.p.size() >= 4 && (d.p.front() - d.p.back()).length() < 1e-9) d.p.pop_back(), d.closed = true;
+  if (d.p.size() < 3) d.closed = d.sharp = false;
+  return d;
+}
+
+NamedShape interpOf(const Answers& a, bool hovering = false) {
+  Drawn d = drawn(a, hovering);
+  const std::string k = a.opt("Knots");
+  const auto knots = k == "Uniform" ? geom::Knots::Uniform : k == "SqrtChord" ? geom::Knots::SqrtChord : geom::Knots::Chord;
+  if (d.sharp) d.p.push_back(d.p.front());  // back to the start with a kink there
+  return geom::interpCurve(d.p, d.closed && !d.sharp, knots);
+}
+
+NamedShape controlOf(const Answers& a, bool hovering = false) {
+  Drawn d = drawn(a, hovering);
+  const int degree = std::clamp(int(std::lround(a.num("Degree", 3))), 1, 11);
+  if (d.sharp) d.p.push_back(d.p.front());
+  return geom::controlPointCurve(d.p, degree, d.closed && !d.sharp);
+}
+
+void registerFreeForm(CommandRegistry& r) {
+  for (const bool through : {true, false}) {
+    CommandDef d;
+    d.name = through ? "InterpCrv" : "Curve", d.aliases = {through ? "Interp" : "Crv"}, d.group = "Curves", d.persona = Persona::All;
+    d.help = through ? "Smooth curve through points: Knots, AutoClose, PersistentClose, Close, Sharp, Undo"
+                     : "Control-point NURBS curve: Degree, AutoClose, PersistentClose, Close, Sharp, Undo";
+    d.inputs = {pts(through ? "Next point" : "Next control point", 2)};
+    d.next = [through](const Answers& a) { return askCurve(a, through); };
+    // Typed after the Enter that ends the points, as scripts do: InterpCrv ... Enter Yes, Curve ... Enter 5.
+    d.trailingToggle = through ? "Closed" : "Degree";
+    d.run = [through](CommandContext& c) { c.addResult(through ? interpOf(c.a()) : controlOf(c.a())); };
+    d.preview = [through](CommandContext& c, CommandPreview& out) {
+      const std::vector<Vec3> p = c.a().points("pts");
+      if (!through)  // the control polygon
+        for (std::size_t i = 1; i < p.size(); ++i) out.lines.push_back({p[i - 1], p[i]});
+      if (p.size() >= 2) out.shapes.push_back((through ? interpOf(c.a(), true) : controlOf(c.a(), true)).shape);
+    };
+    add(r, std::move(d));
+  }
 }
 
 }  // namespace
 
 void registerPrimitiveCommands(CommandRegistry& r) {
+  registerFreeForm(r);
   {
     CommandDef d;
     d.name = "Offset", d.aliases = {"O"}, d.group = "Curves", d.persona = Persona::All;
-    d.help = "Offset a flat curve: click the side, with Distance, ThroughPoint, BothSides, Corner and Cap (a typed negative distance goes the other way)";
+    d.help = "Offset a flat curve: click the side, with Distance, Loose, Corner, Trim, ThroughPoint, Tolerance, BothSides, Cap and OutputLayer (a typed negative distance goes the other way)";
     d.inputs = {obj1("Curve to offset", isCurve), num("Offset distance", "1")};
     d.next = [](const Answers& a) -> Next {
       std::vector<Opt> options{Opt::number("Distance", "1"), Opt::action("ThroughPoint"), Opt::toggle("BothSides", false),
-                               Opt::list("Corner", {"Sharp", "Round"}, "Sharp"), Opt::list("Cap", {"None", "Flat", "Round"}, "None")};
+                               Opt::toggle("Loose", false)};
+      if (!a.on("Loose")) {  // a loose offset has no corners to fill and no tolerance to keep
+        options.push_back(Opt::list("Corner", {"Sharp", "Round", "Smooth", "Chamfer", "None"}, "Sharp"));
+        options.push_back(Opt::toggle("Trim", true));
+        options.push_back(Opt::number("Tolerance", "0"));
+      }
+      options.push_back(Opt::list("Cap", {"None", "Flat", "Round"}, "None"));
+      options.push_back(Opt::list("OutputLayer", {"Current", "Input"}, "Current"));
       if (!a.has("obj")) {
         InputSpec s = obj1("Curve to offset", isCurve);
         s.key = "obj", s.numberOption = "Distance", s.options = options;
@@ -565,7 +659,16 @@ void registerPrimitiveCommands(CommandRegistry& r) {
       return s;
     };
     d.run = [](CommandContext& c) {
-      for (auto& s : offsetsOf(c)) c.addResult(s);
+      const Answers a = c.a();
+      const LayerId layer = c.doc().get(a.object("obj"))->layer;
+      for (auto& s : offsetsOf(c)) {
+        const ObjectId id = c.addResult(s);
+        if (a.opt("OutputLayer") == "Input") {
+          Object o = *c.doc().get(id);
+          o.layer = layer;
+          c.doc().replace(id, o);
+        }
+      }
     };
     d.preview = [](CommandContext& c, CommandPreview& out) {
       for (auto& s : offsetsOf(c)) out.shapes.push_back(s.shape);

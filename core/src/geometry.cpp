@@ -67,6 +67,16 @@
 #include <TColStd_Array1OfInteger.hxx>
 #include <TColStd_Array1OfReal.hxx>
 #include <TColgp_Array1OfPnt.hxx>
+#include <TColStd_HArray1OfReal.hxx>
+#include <BRepLib_FindSurface.hxx>
+#include <BRepTools_WireExplorer.hxx>
+#include <GeomConvert.hxx>
+#include <GeomConvert_ApproxCurve.hxx>
+#include <Geom_BezierCurve.hxx>
+#include <Geom_Line.hxx>
+#include <Geom_OffsetCurve.hxx>
+#include <Geom_Plane.hxx>
+#include <Geom_TrimmedCurve.hxx>
 #include <TColgp_HArray1OfPnt.hxx>
 #include <TopExp.hxx>
 #include <TopExp_Explorer.hxx>
@@ -255,20 +265,40 @@ NamedShape polygon(const Plane& plane, double radius, int sides) {
   return polyline(pts, true);
 }
 
-NamedShape interpCurve(const std::vector<Vec3>& pts, bool closed) {
+NamedShape interpCurve(const std::vector<Vec3>& pts, bool closed, Knots knots) {
   require(pts.size() >= 2, "an interpolated curve needs at least two points");
   Handle(TColgp_HArray1OfPnt) arr = new TColgp_HArray1OfPnt(1, (int)pts.size());
   for (std::size_t i = 0; i < pts.size(); ++i) arr->SetValue((int)i + 1, P(pts[i]));
-  GeomAPI_Interpolate interp(arr, closed, 1e-7);
+  Handle(TColStd_HArray1OfReal) at;
+  if (knots != Knots::Chord) {
+    const std::size_t n = pts.size() + (closed ? 1 : 0);  // a closed curve comes back to its start
+    at = new TColStd_HArray1OfReal(1, (int)n);
+    double t = 0;
+    for (std::size_t i = 0; i < n; ++i) {
+      if (i) t += knots == Knots::Uniform ? 1.0 : std::sqrt(std::max((pts[i % pts.size()] - pts[i - 1]).length(), 1e-9));
+      at->SetValue((int)i + 1, t);
+    }
+  }
+  GeomAPI_Interpolate interp = at.IsNull() ? GeomAPI_Interpolate(arr, closed, 1e-7) : GeomAPI_Interpolate(arr, at, closed, 1e-7);
   interp.Perform();
   require(interp.IsDone(), "could not fit a curve through these points");
   return {BRepBuilderAPI_MakeEdge(interp.Curve()).Edge(), {}};
 }
 
-NamedShape controlPointCurve(const std::vector<Vec3>& pts, int degree) {
+NamedShape controlPointCurve(const std::vector<Vec3>& pts, int degree, bool periodic) {
   require(pts.size() >= 2, "a curve needs at least two control points");
   int n = (int)pts.size();
-  int d = std::max(1, std::min(degree, n - 1));
+  int d = std::max(1, std::min({degree, n - 1, 25}));
+  if (periodic) {
+    require(n >= 3, "a closed curve needs at least three control points");
+    TColgp_Array1OfPnt round(1, n);
+    for (int i = 0; i < n; ++i) round.SetValue(i + 1, P(pts[i]));
+    TColStd_Array1OfReal k(1, n + 1);
+    TColStd_Array1OfInteger m(1, n + 1);
+    for (int i = 1; i <= n + 1; ++i) k.SetValue(i, double(i - 1) / n), m.SetValue(i, 1);
+    Handle(Geom_BSplineCurve) c = new Geom_BSplineCurve(round, k, m, d, Standard_True);
+    return {BRepBuilderAPI_MakeEdge(c).Edge(), {}};
+  }
   TColgp_Array1OfPnt poles(1, n);
   for (int i = 0; i < n; ++i) poles.SetValue(i + 1, P(pts[i]));
   int nk = n - d + 1;
@@ -312,6 +342,212 @@ NamedShape offsetCurve(const TopoDS_Shape& planarCurve, double distance, const P
   if (out.IsNull()) out = tried(GeomAbs_Arc);
   require(!out.IsNull(), "the offset failed; try a smaller distance");
   return {unwrap(out), {}};
+}
+
+namespace {
+
+// The plane a flat curve lies in, facing the same way as `cplane`; a straight line has no plane of
+// its own and takes the construction plane's directions.
+Plane curvePlane(const TopoDS_Wire& w, const Plane& cplane) {
+  Plane out = cplane;
+  TopExp_Explorer first(w, TopAbs_VERTEX);
+  if (first.More()) out.origin = occ::toVec(BRep_Tool::Pnt(TopoDS::Vertex(first.Current())));
+  BRepLib_FindSurface find(w, 1e-6, Standard_True);
+  if (!find.Found()) return out;
+  Handle(Geom_Plane) g = Handle(Geom_Plane)::DownCast(find.Surface());
+  if (g.IsNull()) return out;
+  Vec3 n = occ::toVec(g->Pln().Axis().Direction().Transformed(find.Location().Transformation()));
+  if (n.dot(cplane.normal()) < 0) n = -n;
+  Vec3 x = cplane.xAxis - n * n.dot(cplane.xAxis);
+  if (x.length() < 1e-6) x = cplane.yAxis - n * n.dot(cplane.yAxis);
+  out.xAxis = x.normalized();
+  out.yAxis = n.cross(out.xAxis).normalized();
+  return out;
+}
+
+struct Piece {
+  Handle(Geom_Curve) curve;
+  double from = 0, to = 0;
+  bool reversed = false;  // the wire runs against the curve's parameter
+  Vec3 point(double t) const { return occ::toVec(curve->Value(t)); }
+  Vec3 direction(double t) const {  // along the wire
+    gp_Pnt p;
+    gp_Vec d;
+    curve->D1(t, p, d);
+    const Vec3 v = occ::toVec(d).normalized();
+    return reversed ? -v : v;
+  }
+  Vec3 start() const { return point(reversed ? to : from); }
+  Vec3 end() const { return point(reversed ? from : to); }
+};
+
+std::vector<Piece> piecesOf(const TopoDS_Wire& w) {
+  std::vector<Piece> out;
+  for (BRepTools_WireExplorer e(w); e.More(); e.Next()) {
+    if (BRep_Tool::Degenerated(e.Current())) continue;
+    Piece p;
+    p.curve = BRep_Tool::Curve(e.Current(), p.from, p.to);
+    if (p.curve.IsNull()) continue;
+    p.reversed = e.Current().Orientation() == TopAbs_REVERSED;
+    out.push_back(p);
+  }
+  return out;
+}
+
+// Free-form pieces refitted to NURBS within the tolerance.
+Handle(Geom_Curve) refit(const Handle(Geom_Curve)& c, double from, double to, double tolerance) {
+  Handle(Geom_TrimmedCurve) t = new Geom_TrimmedCurve(c, from, to);
+  GeomConvert_ApproxCurve fit(t, tolerance, GeomAbs_C2, 1000, 3);
+  if (fit.HasResult()) return fit.Curve();
+  return t;
+}
+
+std::vector<TopoDS_Shape> joined(const std::vector<TopoDS_Edge>& edges) {
+  require(!edges.empty(), "nothing is left of the offset at this distance");
+  Handle(TopTools_HSequenceOfShape) in = new TopTools_HSequenceOfShape;
+  for (auto& e : edges) in->Append(e);
+  Handle(TopTools_HSequenceOfShape) wires;
+  ShapeAnalysis_FreeBounds::ConnectEdgesToWires(in, 1e-5, false, wires);
+  std::vector<TopoDS_Shape> out;
+  for (int i = 1; i <= wires->Length(); ++i) out.push_back(wires->Value(i));
+  return out;
+}
+
+// Rounded outside corners (arcs about a corner of the input) swapped for another filling.
+std::vector<TopoDS_Edge> refill(const TopoDS_Shape& rounded, const std::vector<Vec3>& corners, double radius, OffsetStyle::Corner as) {
+  std::vector<TopoDS_Edge> out;
+  for (TopExp_Explorer x(rounded, TopAbs_EDGE); x.More(); x.Next()) {
+    const TopoDS_Edge e = TopoDS::Edge(x.Current());
+    BRepAdaptor_Curve c(e);
+    bool arc = false;
+    if (c.GetType() == GeomAbs_Circle && std::abs(c.Circle().Radius() - radius) <= 1e-6 * std::max(1.0, radius))
+      for (const Vec3& k : corners) arc = arc || (occ::toVec(c.Circle().Location()) - k).length() <= 1e-5;
+    if (!arc) {
+      out.push_back(e);
+      continue;
+    }
+    if (as == OffsetStyle::Corner::None) continue;
+    gp_Pnt a, b;
+    gp_Vec ta, tb;
+    c.D1(c.FirstParameter(), a, ta);
+    c.D1(c.LastParameter(), b, tb);
+    if (as == OffsetStyle::Corner::Chamfer) {
+      out.push_back(BRepBuilderAPI_MakeEdge(a, b).Edge());
+      continue;
+    }
+    // Smooth: one cubic span, tangent to the sides it joins.
+    const double reach = a.Distance(b) / 3;
+    TColgp_Array1OfPnt poles(1, 4);
+    poles.SetValue(1, a);
+    poles.SetValue(2, a.Translated(ta.Normalized() * reach));
+    poles.SetValue(3, b.Translated(tb.Normalized() * -reach));
+    poles.SetValue(4, b);
+    Handle(Geom_BezierCurve) bez = new Geom_BezierCurve(poles);
+    out.push_back(BRepBuilderAPI_MakeEdge(bez).Edge());
+  }
+  return out;
+}
+
+}  // namespace
+
+std::vector<NamedShape> offsetCurves(const TopoDS_Shape& curve, double distance, const Plane& cplane, const OffsetStyle& style) {
+  const TopoDS_Wire w = toWire(curve);
+  const Plane plane = curvePlane(w, cplane);
+  const std::vector<Piece> in = piecesOf(w);
+  require(!in.empty(), "expected a curve");
+  const bool closed = isClosedWire(w);
+  std::vector<TopoDS_Edge> edges;
+  if (!style.loose && style.trim) {
+    using Corner = OffsetStyle::Corner;
+    const NamedShape made = offsetCurve(w, distance, plane, style.corner == Corner::Sharp);
+    if (style.corner == Corner::Sharp || style.corner == Corner::Round) {
+      for (TopExp_Explorer x(made.shape, TopAbs_EDGE); x.More(); x.Next()) edges.push_back(TopoDS::Edge(x.Current()));
+    } else {
+      std::vector<Vec3> corners;
+      for (std::size_t i = 0; i < in.size(); ++i) {
+        if (i + 1 == in.size() && !closed) break;
+        const Piece &a = in[i], &b = in[(i + 1) % in.size()];
+        const Vec3 da = a.direction(a.reversed ? a.from : a.to), db = b.direction(b.reversed ? b.to : b.from);
+        if (da.dot(db) < 0.99996) corners.push_back(a.end());  // more than half a degree
+      }
+      edges = refill(made.shape, corners, std::abs(distance), style.corner);
+    }
+  } else {
+    // Each piece on its own. A step of `by` along (direction x normal) is to the same side for all.
+    const Vec3 n = plane.normal();
+    double by = distance;
+    if (closed) {  // positive is outwards
+      std::vector<Vec3> ring;
+      for (const Piece& p : in)
+        for (int i = 0; i < 16; ++i) ring.push_back(p.point(p.reversed ? p.to - (p.to - p.from) * i / 16 : p.from + (p.to - p.from) * i / 16));
+      double area = 0;
+      for (std::size_t i = 0; i < ring.size(); ++i) area += (ring[i] - plane.origin).cross(ring[(i + 1) % ring.size()] - plane.origin).dot(n);
+      if (area < 0) by = -by;
+    } else {  // the same side as the trimmed offset of the whole curve
+      try {
+        const NamedShape whole = offsetCurve(w, distance, plane, true);
+        const Piece& p = in.front();
+        const double mid = (p.from + p.to) / 2;
+        const Vec3 at = p.point(mid), side = p.direction(mid).cross(n).normalized() * std::abs(distance);
+        if (geom::distance(whole.shape, geom::point(at - side).shape) < geom::distance(whole.shape, geom::point(at + side).shape)) by = -std::abs(distance);
+        else by = std::abs(distance);
+      } catch (const std::exception&) {
+      }
+    }
+    for (const Piece& p : in) {
+      const double step = p.reversed ? -by : by;  // along the curve's own direction
+      Handle(Geom_Curve) made;
+      double from = p.from, to = p.to;
+      if (Handle(Geom_Line) line = Handle(Geom_Line)::DownCast(p.curve); !line.IsNull()) {
+        const Vec3 t = occ::toVec(line->Position().Direction());
+        made = Handle(Geom_Curve)::DownCast(line->Translated(occ::V(t.cross(n).normalized() * step)));
+      } else if (Handle(Geom_Circle) circle = Handle(Geom_Circle)::DownCast(p.curve); !circle.IsNull()) {
+        const double mid = (from + to) / 2;
+        gp_Pnt q;
+        gp_Vec d;
+        circle->D1(mid, q, d);
+        const bool away = occ::toVec(d).cross(n).dot(occ::toVec(q) - occ::toVec(circle->Location())) > 0;
+        const double radius = circle->Radius() + (away ? step : -step);
+        if (radius <= 1e-7) continue;  // shrunk away
+        made = new Geom_Circle(circle->Position(), radius);
+      } else if (style.loose) {
+        Handle(Geom_BSplineCurve) b = GeomConvert::CurveToBSplineCurve(new Geom_TrimmedCurve(p.curve, from, to));
+        if (b->IsPeriodic()) b->SetNotPeriodic();
+        std::vector<double> flat;
+        for (int i = 1; i <= b->NbKnots(); ++i)
+          for (int k = 0; k < b->Multiplicity(i); ++k) flat.push_back(b->Knot(i));
+        for (int i = 1; i <= b->NbPoles(); ++i) {
+          double g = 0;  // where on the curve this control point pulls (its Greville place)
+          for (int k = 0; k < b->Degree(); ++k) g += flat[std::size_t(i + k)];
+          gp_Pnt q;
+          gp_Vec d;
+          b->D1(std::clamp(g / b->Degree(), b->FirstParameter(), b->LastParameter()), q, d);
+          const Vec3 move = occ::toVec(d).cross(n).normalized() * step;
+          b->SetPole(i, b->Pole(i).Translated(occ::V(move)));
+        }
+        made = b;
+        from = b->FirstParameter(), to = b->LastParameter();
+      } else {
+        Handle(Geom_OffsetCurve) o = new Geom_OffsetCurve(new Geom_TrimmedCurve(p.curve, from, to), step, occ::D(n));
+        made = refit(o, o->FirstParameter(), o->LastParameter(), 1e-4);
+        from = made->FirstParameter(), to = made->LastParameter();
+      }
+      edges.push_back(BRepBuilderAPI_MakeEdge(made, from, to).Edge());
+    }
+  }
+  if (style.tolerance > 0 && !style.loose)
+    for (auto& e : edges) {
+      double from, to;
+      Handle(Geom_Curve) c = BRep_Tool::Curve(e, from, to);
+      if (c.IsNull() || !Handle(Geom_Line)::DownCast(c).IsNull() || !Handle(Geom_Circle)::DownCast(c).IsNull()) continue;
+      Handle(Geom_Curve) f = refit(c, from, to, style.tolerance);
+      const TopAbs_Orientation side = e.Orientation();
+      e = BRepBuilderAPI_MakeEdge(f, f->FirstParameter(), f->LastParameter()).Edge();
+      e.Orientation(side);
+    }
+  std::vector<NamedShape> out;
+  for (auto& s : joined(edges)) out.push_back({s, {}});
+  return out;
 }
 
 NamedShape joinCurves(const std::vector<TopoDS_Shape>& curves, double tol) {

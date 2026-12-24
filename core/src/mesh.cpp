@@ -175,6 +175,7 @@ Topology::Topology(const Mesh& m) {
   }
   std::unordered_map<std::uint64_t, int> edge;
   edge.reserve(m.f.size() * 2);
+  edges.reserve(m.f.size() * 3 / 2 + 8);
   sides.assign(m.f.size(), {-1, -1, -1, -1});
   for (std::size_t fi = 0; fi < m.f.size(); ++fi) {
     const auto& f = m.f[fi];
@@ -184,7 +185,8 @@ Topology::Topology(const Mesh& m) {
       if (a == c) continue;
       if (a > c) std::swap(a, c);
       auto [it, fresh] = edge.emplace((std::uint64_t(a) << 32) | std::uint32_t(c), int(edges.size()));
-      if (fresh) edges.push_back({a, c, {}});
+      // room for the two faces an edge usually has, in one allocation
+      if (fresh) edges.push_back({a, c, {}}), edges.back().uses.reserve(2);
       edges[it->second].uses.push_back({int(fi), s});
       sides[fi][s] = it->second;
     }

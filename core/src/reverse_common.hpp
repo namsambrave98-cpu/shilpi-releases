@@ -11,7 +11,7 @@
 #include <cstdint>
 #include <map>
 #include <numeric>
-#include <unordered_map>
+#include <thread>
 #include <vector>
 
 namespace ak::reverse {
@@ -25,12 +25,44 @@ inline std::uint64_t edgeKey(int a, int b) {
   return (std::uint64_t(std::uint32_t(a)) << 32) | std::uint32_t(b);
 }
 
+// A flat hash from a 64-bit key to an int: much faster to build than a std::unordered_map, which
+// allocates for every entry. -1 = not there.
+struct FlatMap {
+  std::vector<std::uint64_t> key;
+  std::vector<int> val;
+  unsigned shift = 64;
+  explicit FlatMap(std::size_t most) {
+    std::size_t cap = 16;
+    unsigned bits = 4;
+    while (cap < most * 2) cap *= 2, ++bits;
+    key.assign(cap, 0), val.assign(cap, -1);
+    shift = 64 - bits;
+  }
+  // The value of `k`; the reference stays good while the map lives.
+  int& operator[](std::uint64_t k) {
+    std::size_t i = std::size_t((k * 0x9E3779B97F4A7C15ull) >> shift);
+    while (val[i] >= 0 && key[i] != k) i = (i + 1) & (val.size() - 1);
+    key[i] = k;
+    return val[i];
+  }
+  int get(std::uint64_t k) const {
+    std::size_t i = std::size_t((k * 0x9E3779B97F4A7C15ull) >> shift);
+    while (val[i] >= 0) {
+      if (key[i] == k) return val[i];
+      i = (i + 1) & (val.size() - 1);
+    }
+    return -1;
+  }
+};
+
 // Triangles with one index for each place. Points closer than `tol` become one.
 inline Soup welded(const Mesh& m, double tol = 0) {
   BBox box = mesh::box(m);
-  const double cell = std::max({tol, box.diagonal() * 1e-7, 1e-9});
+  const double reach = std::max({tol, box.diagonal() * 1e-7, 1e-9});
+  const double cell = reach * 8;  // a point only looks next door when it lies close to that side
   Soup s;
-  std::unordered_map<std::uint64_t, std::vector<int>> grid;
+  FlatMap grid(m.v.size() + 1);  // cell -> its newest point
+  std::vector<int> older;        // the point before this one in the same cell
   auto key = [](long long x, long long y, long long z) {
     return std::uint64_t(x * 73856093LL) ^ std::uint64_t(y * 19349663LL) ^ std::uint64_t(z * 83492791LL);
   };
@@ -38,15 +70,21 @@ inline Soup welded(const Mesh& m, double tol = 0) {
   auto place = [&](int i) {
     if (at[size_t(i)] >= 0) return at[size_t(i)];
     const Vec3 p = m.v[size_t(i)];
-    const long long x = (long long)std::floor(p.x / cell), y = (long long)std::floor(p.y / cell), z = (long long)std::floor(p.z / cell);
-    for (long long a = x - 1; a <= x + 1; ++a)
-      for (long long b = y - 1; b <= y + 1; ++b)
-        for (long long c = z - 1; c <= z + 1; ++c)
-          if (auto it = grid.find(key(a, b, c)); it != grid.end())
-            for (int k : it->second)
-              if ((s.v[size_t(k)] - p).length() <= cell) return at[size_t(i)] = k;
-    grid[key(x, y, z)].push_back(int(s.v.size()));
-    at[size_t(i)] = int(s.v.size());
+    long long lo[3], hi[3], own[3];
+    const double c[3] = {p.x, p.y, p.z};
+    for (int k = 0; k < 3; ++k) {
+      own[k] = (long long)std::floor(c[k] / cell);
+      lo[k] = (long long)std::floor((c[k] - reach) / cell);
+      hi[k] = (long long)std::floor((c[k] + reach) / cell);
+    }
+    for (long long a = lo[0]; a <= hi[0]; ++a)
+      for (long long b = lo[1]; b <= hi[1]; ++b)
+        for (long long d = lo[2]; d <= hi[2]; ++d)
+          for (int q = grid.get(key(a, b, d)); q >= 0; q = older[size_t(q)])
+            if ((s.v[size_t(q)] - p).length() <= reach) return at[size_t(i)] = q;
+    int& newest = grid[key(own[0], own[1], own[2])];
+    older.push_back(newest);
+    newest = at[size_t(i)] = int(s.v.size());
     s.v.push_back(p);
     return at[size_t(i)];
   };
@@ -87,23 +125,62 @@ inline double angleBetween(const Vec3& a, const Vec3& b) {
   return l > 0 ? std::acos(std::clamp(a.dot(b) / l, -1.0, 1.0)) * 180 / kPi : 0;
 }
 
-// The faces on each edge.
+// The faces on each edge. All lists sit in one array, so building this is a few passes and no
+// allocation per edge: the mesh doctor builds it dozens of times.
 struct Edges {
-  std::unordered_map<std::uint64_t, std::vector<int>> at;
-  explicit Edges(const Soup& s) {
-    at.reserve(s.t.size() * 2);
-    for (int f = 0; f < int(s.t.size()); ++f)
-      for (int k = 0; k < 3; ++k) at[edgeKey(s.t[size_t(f)][size_t(k)], s.t[size_t(f)][size_t((k + 1) % 3)])].push_back(f);
+  struct Faces {
+    const int* p = nullptr;
+    std::uint32_t n = 0;
+    std::size_t size() const { return n; }
+    bool empty() const { return n == 0; }
+    int operator[](std::size_t i) const { return p[i]; }
+    const int* begin() const { return p; }
+    const int* end() const { return p + n; }
+  };
+  std::vector<std::pair<std::uint64_t, Faces>> at;  // each edge once, in the order first met
+
+  explicit Edges(const Soup& s) : map_(s.t.size() * 3 + 1) {
+    build(s, s.t.size(), [](std::size_t i) { return int(i); });
   }
-  const std::vector<int>& of(int a, int b) const {
-    static const std::vector<int> none;
-    auto it = at.find(edgeKey(a, b));
-    return it == at.end() ? none : it->second;
+  // Only the edges of the faces listed.
+  Edges(const Soup& s, const std::vector<int>& faces) : map_(faces.size() * 3 + 1) {
+    build(s, faces.size(), [&](std::size_t i) { return faces[i]; });
+  }
+  Edges(const Edges&) = delete;
+  Edges& operator=(const Edges&) = delete;
+
+  Faces of(int a, int b) const {
+    const int i = map_.get(edgeKey(a, b));
+    return i < 0 ? Faces{} : at[size_t(i)].second;
   }
   int other(int a, int b, int f) const {  // the face across the edge, or -1
-    const auto& u = of(a, b);
+    const Faces u = of(a, b);
     if (u.size() != 2) return -1;
     return u[0] == f ? u[1] : u[0];
+  }
+
+ private:
+  FlatMap map_;
+  std::vector<int> all_;
+  template <class F>
+  void build(const Soup& s, std::size_t n, F face) {
+    std::vector<int> side(n * 3);
+    at.reserve(n * 3 / 2 + 8);
+    for (std::size_t i = 0; i < n; ++i) {
+      const Tri& t = s.t[size_t(face(i))];
+      for (int k = 0; k < 3; ++k) {
+        const std::uint64_t key = edgeKey(t[size_t(k)], t[size_t((k + 1) % 3)]);
+        int& e = map_[key];
+        if (e < 0) e = int(at.size()), at.push_back({key, Faces{}});
+        ++at[size_t(e)].second.n;
+        side[i * 3 + size_t(k)] = e;
+      }
+    }
+    all_.resize(n * 3);
+    std::vector<std::uint32_t> next(at.size());
+    std::uint32_t from = 0;
+    for (std::size_t e = 0; e < at.size(); ++e) next[e] = from, at[e].second.p = all_.data() + from, from += at[e].second.n;
+    for (std::size_t i = 0; i < n * 3; ++i) all_[next[size_t(side[i])]++] = face(i / 3);
   }
 };
 
@@ -122,6 +199,19 @@ inline std::vector<Vec3> vertexNormals(const Soup& s) {
   }
   for (auto& x : n) x = x.normalized();
   return n;
+}
+
+// Runs f(from, to) over 0..n on the processor's cores.
+template <class F>
+void inParallel(std::size_t n, F f) {
+  const std::size_t k = n < 500 ? 1 : std::clamp<std::size_t>(std::thread::hardware_concurrency(), 1, 16);
+  if (k == 1) {
+    f(std::size_t(0), n);
+    return;
+  }
+  std::vector<std::thread> t;
+  for (std::size_t i = 0; i < k; ++i) t.emplace_back([=, &f] { f(n * i / k, n * (i + 1) / k); });
+  for (auto& x : t) x.join();
 }
 
 struct Sets {

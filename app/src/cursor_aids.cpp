@@ -115,6 +115,18 @@ void App::trackCursor(ViewPanel& v, double mx, double my, std::uint32_t pw, std:
   hoverSnap_.from3d = os.from3d;
   hoverSnap_.kind = held ? os.kind : hoverTrack_.kind;
   hoverSnap_.at = held ? *held : hoverTrack_.point;
+  // AutoClose (InterpCrv, Curve): near the start point on screen, the cursor takes it. Alt holds it off.
+  if (auto* in = session_.currentInput(); wanted && in && in->repeat && !altDown() && session_.pendingPoints().size() >= 3) {
+    bool on = false;
+    for (auto& o : session_.options()) on = on || (o.name == "AutoClose" && o.value == "Yes");
+    const Vec3 start = session_.pendingPoints().front();
+    double sx, sy;
+    if (on && v.cam.project(start, pw, ph, sx, sy) && std::hypot(sx - mx, sy - my) <= 12 * uiPx()) {
+      hoverSnap_.point = hoverSnap_.at = start;
+      hoverSnap_.snapped = true;
+      hoverSnap_.kind = "AutoClose";
+    }
+  }
 }
 
 // Typed text while a point is wanted: "40" and "<30" hold the cursor instead of ending the

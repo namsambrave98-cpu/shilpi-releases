@@ -656,6 +656,7 @@ bool CommandSession::pressOption(const std::string& name) {
         return true;
       }
       setOption(o.name, "On");
+      advance();  // an action can finish the command (Close)
     } else if (o.kind == OptionSpec::Toggle) {
       setOption(o.name, options_[o.name] == o.values.front() ? o.values.back() : o.values.front());
     } else {
@@ -763,6 +764,18 @@ void CommandSession::feedTokens(const std::vector<std::string>& toks, std::size_
       if (def_->trailingToggle.empty() || (w != "yes" && w != "no")) break;
       options_[def_->trailingToggle] = w == "yes" ? "Yes" : "No";  // "ExtrudeCrv 5 No"
       continue;
+    }
+    // A word after the Enter that ends a list of points: InterpCrv 0,0 9,0 9,9 Enter Yes.
+    if (def_->next && !def_->trailingToggle.empty() && currentInput()->repeat && currentInput()->kind == InputKind::Point &&
+        lower(toks[i]) == "enter" && i + 1 < toks.size()) {
+      const std::string w = lower(toks[i + 1]);
+      double d;
+      if (w == "yes" || w == "no" || parseDouble(w, d)) {
+        options_[def_->trailingToggle] = w == "yes" ? "Yes" : w == "no" ? "No" : toks[i + 1];
+        ++i;
+        feedToken("enter");
+        continue;
+      }
     }
     // The last answer may be several words: AssignMaterial #1 enter White marble.
     if (index_ + 1 == def_->inputs.size() && def_->inputs[index_].kind == InputKind::Text && lower(toks[i]) != "enter") {
@@ -979,8 +992,8 @@ CommandSession::Status CommandSession::feedPoint(const Vec3& pIn) {
   lastPoint_ = p;
   if (in->repeat) {
     repeatPoints_.push_back(p);
-      refreshStep();
-    return status_;
+    refreshStep();
+    return advance();  // a point can finish the list (a curve closing on its start)
   }
   store(p);
   return advance();

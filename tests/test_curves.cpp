@@ -4,6 +4,13 @@
 #include <akriti/surfaces.hpp>
 #include <doctest.h>
 
+#include <BRepAdaptor_Curve.hxx>
+#include <Geom_BSplineCurve.hxx>
+#include <TopExp_Explorer.hxx>
+#include <TopoDS.hxx>
+
+#include <cmath>
+
 using namespace ak;
 
 namespace {
@@ -187,4 +194,88 @@ TEST_CASE("The calculators") {
   CHECK(said == "= 14");
   CHECK_THROWS(run(d, "Calc 1/0"));
   CHECK_THROWS(run(d, "Calc 2*(3"));
+}
+
+TEST_CASE("InterpCrv and Curve preview at the cursor, and take Rhino's options") {
+  Document d;
+  for (const char* name : {"InterpCrv", "Curve"}) {
+    CommandSession s(d);
+    s.start(name);
+    REQUIRE(s.status() == CommandSession::Status::Collecting);
+    CHECK_FALSE(s.preview(Vec3{0, 0, 0})->shapes.size());  // one point is no curve yet
+    s.feedPoint({0, 0, 0});
+    auto pv = s.preview(Vec3{10, 0, 0});
+    REQUIRE(pv);
+    CHECK(pv->shapes.size() == 1);
+    s.feedPoint({10, 0, 0});
+    CHECK(s.preview(std::nullopt)->shapes.size() == 1);   // the mouse off the view
+    CHECK(s.preview(Vec3{10, 0, 0})->shapes.size() == 1);  // resting on the last point
+    s.feedPoint({10, 10, 0});
+    s.feedPoint({0, 10, 0});
+    s.feedText("Undo");
+    CHECK(s.pendingPoints().size() == 3);
+    s.feedPoint({0, 10, 0});
+    CHECK(s.pressOption("Close"));
+    REQUIRE(s.status() == CommandSession::Status::Done);
+    const TopoDS_Shape made = d.get(s.lastCreated().at(0))->shape;
+    CHECK(geom::length(made) > 25);
+    BRepAdaptor_Curve c(TopoDS::Edge(TopExp_Explorer(made, TopAbs_EDGE).Current()));
+    CHECK(c.IsPeriodic());
+  }
+  // As scripts and saved macros write them.
+  auto open = [&](const std::string& line) {
+    const auto id = CommandSession::runLine(d, line).at(0);
+    BRepAdaptor_Curve c(TopoDS::Edge(TopExp_Explorer(d.get(id)->shape, TopAbs_EDGE).Current()));
+    return std::pair{c.IsClosed(), int(c.GetType() == GeomAbs_BSplineCurve ? c.BSpline()->Degree() : 0)};
+  };
+  CHECK_FALSE(open("InterpCrv 0,0 10,0 10,10 enter No").first);
+  CHECK(open("InterpCrv 0,0 10,0 10,10 enter Yes").first);
+  CHECK(open("InterpCrv 0,0 10,0 10,10 Knots=Uniform Sharp").first);
+  CHECK(open("Curve 0,0 10,0 10,10 0,10 enter 2") == std::pair{false, 2});
+  CHECK(open("Curve 0,0 10,0 10,10 0,10 Degree=1") == std::pair{false, 1});
+}
+
+TEST_CASE("Offset takes Rhino's corners, Loose, Trim, Tolerance and OutputLayer") {
+  Document d;
+  const auto sq = CommandSession::runLine(d, "Polyline 0,0 100,0 100,100 0,100 enter Yes").at(0);
+  const std::string n = "Offset #" + std::to_string(sq) + " ";
+  auto measure = [&](const std::string& opts) {
+    double total = 0;
+    const auto made = CommandSession::runLine(d, n + opts + " 10");
+    for (auto id : made) total += geom::length(d.get(id)->shape);
+    return std::pair{int(made.size()), total};
+  };
+  const double pi = 3.14159265358979323846;
+  CHECK(measure("Corner=Sharp").second == doctest::Approx(480));
+  CHECK(measure("Corner=Round").second == doctest::Approx(400 + 20 * pi));
+  CHECK(measure("Corner=Chamfer").second == doctest::Approx(400 + 40 * std::sqrt(2.0)));
+  const auto smooth = measure("Corner=Smooth");
+  CHECK(smooth.first == 1);
+  CHECK(smooth.second > 400 + 40 * std::sqrt(2.0));
+  CHECK(smooth.second < 480);
+  const auto none = measure("Corner=None");
+  CHECK(none.first == 4);
+  CHECK(none.second == doctest::Approx(400));
+  CHECK(measure("Loose=Yes").second == doctest::Approx(400));
+  CHECK(measure("Trim=No").second == doctest::Approx(400));
+  // inwards, typed as a negative distance
+  double in = 0;
+  for (auto id : CommandSession::runLine(d, n + "Loose=Yes -10")) in += geom::length(d.get(id)->shape);
+  CHECK(in == doctest::Approx(400));
+  const auto box = geom::boundingBox(d.get(CommandSession::runLine(d, n + "Corner=Chamfer -10").at(0))->shape);
+  CHECK(box.size().x == doctest::Approx(80).epsilon(0.001));
+  // a free-form curve, refitted and loose
+  const auto f = CommandSession::runLine(d, "InterpCrv 0,0 30,20 60,0 90,25 120,0 enter").at(0);
+  for (const char* o : {"Tolerance=0.01", "Loose=Yes", "Trim=No", "Corner=Smooth"}) {
+    const auto up = CommandSession::runLine(d, "Offset #" + std::to_string(f) + " " + o + " 3");
+    const auto down = CommandSession::runLine(d, "Offset #" + std::to_string(f) + " " + o + " -3");
+    REQUIRE(up.size() == 1);
+    REQUIRE(down.size() == 1);
+    const Vec3 a = geom::boundingBox(d.get(up[0])->shape).center(), b = geom::boundingBox(d.get(down[0])->shape).center();
+    CHECK((a - b).length() > 3);  // the two signs go to the two sides
+  }
+  // a flat curve standing up is offset in its own plane
+  const auto up = CommandSession::runLine(d, "Polyline 0,0,0 50,0,0 50,0,50 enter No").at(0);
+  const auto off = CommandSession::runLine(d, "Offset #" + std::to_string(up) + " 5").at(0);
+  CHECK(geom::boundingBox(d.get(off)->shape).size().y < 1e-6);
 }

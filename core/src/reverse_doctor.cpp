@@ -1,6 +1,7 @@
 // The mesh doctor: what stops a mesh from becoming surfaces, and mending it.
 #include "reverse_common.hpp"
 
+#include <mutex>
 #include <set>
 #include <sstream>
 
@@ -22,35 +23,72 @@ std::vector<char> degenerateFaces(const Soup& s) {
 }
 
 std::vector<char> doubledFaces(const Soup& s) {
-  std::vector<char> bad(s.t.size(), 0);
-  std::set<Tri> seen;
+  std::vector<std::pair<Tri, int>> all(s.t.size());
   for (int f = 0; f < int(s.t.size()); ++f) {
     Tri t = s.t[size_t(f)];
     std::sort(t.begin(), t.end());
-    if (!seen.insert(t).second) bad[size_t(f)] = 1;
+    all[size_t(f)] = {t, f};
   }
+  std::sort(all.begin(), all.end());
+  std::vector<char> bad(s.t.size(), 0);
+  for (std::size_t i = 1; i < all.size(); ++i)
+    if (all[i].first == all[i - 1].first) bad[size_t(all[i].second)] = 1;  // the first one stays
   return bad;
 }
 
-// Separate fans of faces round each point (1 = as it should be).
-std::vector<std::vector<std::vector<int>>> fans(const Soup& s, const Edges& e) {
-  const auto at = facesAt(s);
-  std::vector<std::vector<std::vector<int>>> out(s.v.size());
+// The faces round each point, all lists in one array.
+struct Around {
+  std::vector<int> from, face;
+  explicit Around(const Soup& s) : from(s.v.size() + 1, 0), face(s.t.size() * 3) {
+    for (auto& t : s.t)
+      for (int k : t) ++from[size_t(k) + 1];
+    for (std::size_t v = 1; v < from.size(); ++v) from[v] += from[v - 1];
+    std::vector<int> next(from.begin(), from.end() - 1);
+    for (int f = 0; f < int(s.t.size()); ++f)
+      for (int k : s.t[size_t(f)]) face[size_t(next[size_t(k)]++)] = f;
+  }
+  // The points next to `v`, sorted, each once.
+  void ring(const Soup& s, int v, std::vector<int>& out) const {
+    out.clear();
+    for (int i = from[size_t(v)]; i < from[size_t(v) + 1]; ++i)
+      for (int w : s.t[size_t(face[size_t(i)])])
+        if (w != v) out.push_back(w);
+    std::sort(out.begin(), out.end());
+    out.erase(std::unique(out.begin(), out.end()), out.end());
+  }
+};
+
+// Points with more than one separate fan of faces round them (each should have one), with the fans.
+std::vector<std::pair<int, std::vector<std::vector<int>>>> pinchedFans(const Soup& s, const Edges& e) {
+  const Around at(s);
+  std::vector<std::pair<int, std::vector<std::vector<int>>>> out;
+  std::vector<int> up;
   for (int v = 0; v < int(s.v.size()); ++v) {
-    const auto& fs = at[size_t(v)];
-    if (fs.empty()) continue;
-    std::map<int, int> local;
-    for (int i = 0; i < int(fs.size()); ++i) local[fs[size_t(i)]] = i;
-    Sets sets(int(fs.size()));
-    for (int f : fs)
-      for (int w : s.t[size_t(f)]) {
+    const int* fs = at.face.data() + at.from[size_t(v)];
+    const int n = at.from[size_t(v) + 1] - at.from[size_t(v)];
+    if (n < 2) continue;
+    up.resize(size_t(n));
+    std::iota(up.begin(), up.end(), 0);
+    auto find = [&](int a) {
+      while (up[size_t(a)] != a) a = up[size_t(a)] = up[size_t(up[size_t(a)])];
+      return a;
+    };
+    // the faces are listed in rising order
+    auto local = [&](int f) { return int(std::lower_bound(fs, fs + n, f) - fs); };
+    int pieces = n;
+    for (int i = 0; i < n; ++i)
+      for (int w : s.t[size_t(fs[i])]) {
         if (w == v) continue;
-        const auto& u = e.of(v, w);
-        if (u.size() == 2) sets.join(local[u[0]], local[u[1]]);
+        const auto u = e.of(v, w);
+        if (u.size() != 2) continue;
+        const int a = find(local(u[0])), b = find(local(u[1]));
+        if (a != b) up[size_t(a)] = b, --pieces;
       }
+    if (pieces < 2) continue;
     std::map<int, std::vector<int>> g;
-    for (int i = 0; i < int(fs.size()); ++i) g[sets.find(i)].push_back(fs[size_t(i)]);
-    for (auto& [k, list] : g) out[size_t(v)].push_back(list);
+    for (int i = 0; i < n; ++i) g[find(i)].push_back(fs[i]);
+    out.push_back({v, {}});
+    for (auto& [k, list] : g) out.back().second.push_back(list);
   }
   return out;
 }
@@ -73,22 +111,25 @@ std::vector<int> pieceOfFace(const Soup& s, const Edges& e, int& count) {
 std::vector<int> spikePoints(const Soup& s, const Edges& e) {
   std::vector<double> sum(s.v.size(), 0);
   std::vector<char> border(s.v.size(), 0);
-  std::vector<std::set<int>> ring(s.v.size());
   for (auto& t : s.t)
     for (int k = 0; k < 3; ++k) {
       const int a = t[size_t(k)], b = t[size_t((k + 1) % 3)], c = t[size_t((k + 2) % 3)];
       sum[size_t(a)] += angleBetween(s.v[size_t(b)] - s.v[size_t(a)], s.v[size_t(c)] - s.v[size_t(a)]);
-      ring[size_t(a)].insert(b), ring[size_t(a)].insert(c);
-      if (e.of(a, b).size() != 2) border[size_t(a)] = border[size_t(b)] = 1;
     }
+  for (auto& [key, use] : e.at)
+    if (use.size() != 2) border[size_t(key >> 32)] = border[size_t(key & 0xffffffffu)] = 1;
+  const Around at(s);
+  std::vector<int> ring;
   std::vector<int> out;
   for (int v = 0; v < int(s.v.size()); ++v) {
-    if (border[size_t(v)] || ring[size_t(v)].size() < 3 || sum[size_t(v)] > 150) continue;
+    if (border[size_t(v)] || sum[size_t(v)] > 150) continue;
+    at.ring(s, v, ring);
+    if (ring.size() < 3) continue;
     // and it must stick out: farther from the middle of its ring than the ring is wide
     Vec3 mid;
-    for (int w : ring[size_t(v)]) mid += s.v[size_t(w)] / double(ring[size_t(v)].size());
+    for (int w : ring) mid += s.v[size_t(w)] / double(ring.size());
     double wide = 0;
-    for (int w : ring[size_t(v)]) wide += (s.v[size_t(w)] - mid).length() / double(ring[size_t(v)].size());
+    for (int w : ring) wide += (s.v[size_t(w)] - mid).length() / double(ring.size());
     if ((s.v[size_t(v)] - mid).length() > 2 * wide) out.push_back(v);
   }
   return out;
@@ -114,36 +155,41 @@ std::vector<char> crossingFaces(const Soup& s) {
   auto apart = [](const BBox& a, const BBox& b) {
     return a.min.x > b.max.x || b.min.x > a.max.x || a.min.y > b.max.y || b.min.y > a.max.y || a.min.z > b.max.z || b.min.z > a.max.z;
   };
-  std::vector<int> todo;
-  for (int f = 0; f < int(s.t.size()); ++f) {
-    const Tri& a = s.t[size_t(f)];
-    todo.assign(1, 0);
-    while (!todo.empty()) {
-      const auto& node = tree.n[size_t(todo.back())];
-      todo.pop_back();
-      if (apart(node.b, box[size_t(f)])) continue;
-      if (node.left >= 0) {
-        todo.push_back(node.left), todo.push_back(node.right);
-        continue;
-      }
-      for (int i = node.from; i < node.to; ++i) {
-        const int g = tree.item[size_t(i)];
-        if (g <= f || apart(box[size_t(g)], box[size_t(f)])) continue;
-        const Tri& b = s.t[size_t(g)];
-        bool shared = false;
-        for (int x : a)
-          for (int y : b) shared |= x == y;
-        if (shared) continue;
-        auto p = [&](int i2) { return s.v[size_t(i2)]; };
-        bool hit = false;
-        for (int k = 0; k < 3 && !hit; ++k) {
-          hit = segmentHits(p(a[size_t(k)]), p(a[size_t((k + 1) % 3)]), p(b[0]), p(b[1]), p(b[2])) ||
-                segmentHits(p(b[size_t(k)]), p(b[size_t((k + 1) % 3)]), p(a[0]), p(a[1]), p(a[2]));
+  std::mutex lock;
+  inParallel(s.t.size(), [&](std::size_t from, std::size_t to) {
+    std::vector<int> todo, hits;
+    for (int f = int(from); f < int(to); ++f) {
+      const Tri& a = s.t[size_t(f)];
+      todo.assign(1, 0);
+      while (!todo.empty()) {
+        const auto& node = tree.n[size_t(todo.back())];
+        todo.pop_back();
+        if (apart(node.b, box[size_t(f)])) continue;
+        if (node.left >= 0) {
+          todo.push_back(node.left), todo.push_back(node.right);
+          continue;
         }
-        if (hit) bad[size_t(f)] = bad[size_t(g)] = 1;
+        for (int i = node.from; i < node.to; ++i) {
+          const int g = tree.item[size_t(i)];
+          if (g <= f || apart(box[size_t(g)], box[size_t(f)])) continue;
+          const Tri& b = s.t[size_t(g)];
+          bool shared = false;
+          for (int x : a)
+            for (int y : b) shared |= x == y;
+          if (shared) continue;
+          auto p = [&](int i2) { return s.v[size_t(i2)]; };
+          bool hit = false;
+          for (int k = 0; k < 3 && !hit; ++k) {
+            hit = segmentHits(p(a[size_t(k)]), p(a[size_t((k + 1) % 3)]), p(b[0]), p(b[1]), p(b[2])) ||
+                  segmentHits(p(b[size_t(k)]), p(b[size_t((k + 1) % 3)]), p(a[0]), p(a[1]), p(a[2]));
+          }
+          if (hit) hits.push_back(f), hits.push_back(g);
+        }
       }
     }
-  }
+    const std::lock_guard<std::mutex> g(lock);
+    for (int f : hits) bad[size_t(f)] = 1;
+  });
   return bad;
 }
 
@@ -215,17 +261,15 @@ int removeDegenerate(Soup& s) {
 // Points where two fans of faces only touch are pulled apart by a hair.
 int splitPoints(Soup& s) {
   int done = 0;
-  Edges now(s);
-  const auto f = fans(s, now);
+  const auto f = pinchedFans(s, Edges(s));
   const double hair = std::max(mesh::box(asMesh(s)).diagonal() * 2e-6, 1e-6);
-  const int n = int(s.v.size());
-  for (int v = 0; v < n; ++v) {
-    for (std::size_t k = 1; k < f[size_t(v)].size(); ++k) {
+  for (auto& [v, lists] : f) {
+    for (std::size_t k = 1; k < lists.size(); ++k) {
       Vec3 mid;
-      for (int g : f[size_t(v)][k]) mid += triCentre(s, g) / double(f[size_t(v)][k].size());
+      for (int g : lists[k]) mid += triCentre(s, g) / double(lists[k].size());
       const int copy = int(s.v.size());
       s.v.push_back(s.v[size_t(v)] + (mid - s.v[size_t(v)]).normalized() * hair);
-      for (int g : f[size_t(v)][k])
+      for (int g : lists[k])
         for (int& w : s.t[size_t(g)])
           if (w == v) w = copy;
       ++done;
@@ -298,8 +342,23 @@ int fillHoles(Soup& s, int largest) {
   std::vector<char> added(out.t.size(), 0);
   for (std::size_t f = before; f < out.t.size(); ++f) added[f] = 1;
   const std::size_t oldPoints = out.v.size();
+  // The faces that hold two or more of the filling's points: every edge between two such points is
+  // among their edges, which is all that the refining below asks about.
+  std::vector<char> near_;
+  auto byFilling = [&]() {
+    near_.assign(out.v.size(), 0);
+    for (std::size_t f = 0; f < out.t.size(); ++f)
+      if (added[f])
+        for (int k : out.t[f]) near_[size_t(k)] = 1;
+    std::vector<int> list;
+    for (std::size_t f = 0; f < out.t.size(); ++f) {
+      const Tri& t = out.t[f];
+      if (near_[size_t(t[0])] + near_[size_t(t[1])] + near_[size_t(t[2])] >= 2) list.push_back(int(f));
+    }
+    return list;
+  };
   for (int pass = 0; pass < 10; ++pass) {
-    Edges e(out);
+    Edges e(out, byFilling());
     std::vector<std::pair<double, std::pair<int, int>>> long_;
     for (auto& [key, use] : e.at) {
       if (use.size() != 2 || !added[size_t(use[0])] || !added[size_t(use[1])]) continue;
@@ -312,7 +371,7 @@ int fillHoles(Soup& s, int largest) {
     std::vector<char> busy(out.t.size(), 0);
     for (auto& [len, ab] : long_) {
       const auto [a, b] = ab;
-      const auto& use = e.of(a, b);
+      const auto use = e.of(a, b);
       if (use.size() != 2 || busy[size_t(use[0])] || busy[size_t(use[1])]) continue;
       const int mid = int(out.v.size());
       out.v.push_back((out.v[size_t(a)] + out.v[size_t(b)]) * 0.5);
@@ -330,7 +389,7 @@ int fillHoles(Soup& s, int largest) {
     }
     // turn edges inside the filling towards equal corners (Delaunay)
     for (int again = 0; again < 3; ++again) {
-      Edges now(out);
+      Edges now(out, byFilling());
       std::vector<char> used(out.t.size(), 0);
       for (auto& [key, use] : now.at) {
         if (use.size() != 2 || !added[size_t(use[0])] || !added[size_t(use[1])] || used[size_t(use[0])] || used[size_t(use[1])]) continue;
@@ -356,12 +415,15 @@ int fillHoles(Soup& s, int largest) {
     }
   }
   // Fairing: the new points (and those the filling added) move until the surface bends evenly.
-  std::vector<std::set<int>> next(out.v.size());
-  for (auto& t : out.t)
-    for (int k = 0; k < 3; ++k) next[size_t(t[size_t(k)])].insert(t[size_t((k + 1) % 3)]), next[size_t(t[size_t(k)])].insert(t[size_t((k + 2) % 3)]);
   std::vector<int> free_;
   for (std::size_t v = oldPoints; v < out.v.size(); ++v) free_.push_back(int(v));
   if (!free_.empty()) {
+    const Around around(out);
+    std::vector<std::vector<int>> next(out.v.size());
+    for (int v : free_) around.ring(out, v, next[size_t(v)]);
+    for (int v : free_)
+      for (int w : next[size_t(v)])
+        if (next[size_t(w)].empty()) around.ring(out, w, next[size_t(w)]);
     auto lap = [&](int v) {
       Vec3 c;
       for (int w : next[size_t(v)]) c += out.v[size_t(w)];
@@ -472,7 +534,7 @@ Health examine(const Mesh& m) {
   if (s.t.empty()) return h;
   const Edges e(s);
   for (auto& [k, u] : e.at) h.openEdges += u.size() == 1, h.pinchedEdges += u.size() > 2;
-  for (auto& f : fans(s, e)) h.pinchedPoints += f.size() > 1;
+  h.pinchedPoints = int(pinchedFans(s, e).size());
   for (char c : degenerateFaces(s)) h.degenerate += c;
   for (char c : doubledFaces(s)) h.doubled += c;
   h.holes = int(holeLoops(asMesh(s)).size());
@@ -527,12 +589,12 @@ Mesh repair(const Mesh& m, const Repairs& how, std::string* report) {
       const Edges e(s);
       const auto sp = spikePoints(s, e);
       if (sp.empty()) break;
-      std::vector<std::set<int>> ring(s.v.size());
-      for (auto& t : s.t)
-        for (int k = 0; k < 3; ++k) ring[size_t(t[size_t(k)])].insert(t[size_t((k + 1) % 3)]), ring[size_t(t[size_t(k)])].insert(t[size_t((k + 2) % 3)]);
+      const Around at(s);
+      std::vector<int> ring;
       for (int v : sp) {
+        at.ring(s, v, ring);
         Vec3 c;
-        for (int w : ring[size_t(v)]) c += s.v[size_t(w)] / double(ring[size_t(v)].size());
+        for (int w : ring) c += s.v[size_t(w)] / double(ring.size());
         s.v[size_t(v)] = c;
       }
       count += int(sp.size());
