@@ -36,6 +36,7 @@
 #include <BRepOffsetAPI_MakeOffsetShape.hxx>
 #include <BRepOffsetAPI_MakePipe.hxx>
 #include <BRepOffsetAPI_MakeThickSolid.hxx>
+#include <BRepOffset_MakeOffset.hxx>
 #include <BRepOffsetAPI_ThruSections.hxx>
 #include <BRepPrimAPI_MakeBox.hxx>
 #include <BRepPrimAPI_MakeCone.hxx>
@@ -907,17 +908,36 @@ NamedShape shell(const NamedShape& s, double thickness, const std::vector<std::s
   return {mk.Shape(), propagateNames({s}, mk.Shape(), &mk, nextTag("shell"))};
 }
 
-NamedShape offsetSurface(const NamedShape& s, double distance) {
+NamedShape offsetSurface(const NamedShape& s, double distance, bool sharp) {
+  require(std::abs(distance) > 1e-9, "the distance must not be zero");
   BRepOffsetAPI_MakeOffsetShape mk;
-  mk.PerformByJoin(s.shape, distance, 1e-5);
+  mk.PerformByJoin(s.shape, distance, 1e-5, BRepOffset_Skin, false, false, sharp ? GeomAbs_Intersection : GeomAbs_Arc);
   require(mk.IsDone(), "the offset failed");
-  return {mk.Shape(), propagateNames({s}, mk.Shape(), &mk, nextTag("offset"))};
+  TopoDS_Shape out = mk.Shape();
+  // A solid with rounded edges comes back as its bare shell.
+  if (TopExp_Explorer(s.shape, TopAbs_SOLID).More() && !TopExp_Explorer(out, TopAbs_SOLID).More())
+    if (TopExp_Explorer e(out, TopAbs_SHELL); e.More() && BRep_Tool::IsClosed(e.Current())) {
+      BRepBuilderAPI_MakeSolid ms(TopoDS::Shell(e.Current()));
+      if (ms.IsDone()) {
+        TopoDS_Solid solid = ms.Solid();
+        if (BRepLib::OrientClosedSolid(solid)) out = solid;
+      }
+    }
+  return {out, propagateNames({s}, out, &mk, nextTag("offset"))};
 }
 
 // A surface given thickness: the face, its copy a distance away and the walls between them.
-NamedShape thickenSurface(const NamedShape& s, double distance) {
+NamedShape thickenSurface(const NamedShape& s, double distance, bool sharp) {
   require(std::abs(distance) > 1e-9, "the distance must not be zero");
   require(!TopExp_Explorer(s.shape, TopAbs_SOLID).More(), "that is a solid already; use Shell, or Solid=No");
+  // Several faces: the copies have to be trimmed or run on where they meet, and walls go round the outside only.
+  if (TopExp_Explorer f(s.shape, TopAbs_FACE); f.More() && (f.Next(), f.More())) {
+    BRepOffset_MakeOffset off(s.shape, distance, 1e-5, BRepOffset_Skin, false, false, sharp ? GeomAbs_Intersection : GeomAbs_Arc, true);
+    require(off.IsDone(), "the surfaces could not be given thickness; try a smaller distance");
+    TopoDS_Shape out = off.Shape();
+    if (volume(out) < 0) out.Reverse();
+    return {out, nameFresh(out, nextTag("thick"))};
+  }
   BRepOffsetAPI_MakeThickSolid mk;
   mk.MakeThickSolidBySimple(s.shape, distance);
   require(mk.IsDone(), "the surface could not be given thickness");

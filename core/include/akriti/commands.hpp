@@ -36,6 +36,7 @@ struct OptionSpec {
   std::vector<std::string> values{"No", "Yes"};  // for Toggle and List
   bool remember = true;                  // the next run starts with the value last used
   std::string label;                     // what the option window shows; empty = the name
+  std::vector<std::pair<std::string, std::string>> sameAs{};  // older names of values, still understood
   static OptionSpec toggle(std::string n, bool on, bool keep = true) { return {std::move(n), Toggle, on ? "Yes" : "No", {"No", "Yes"}, keep, {}}; }
   static OptionSpec list(std::string n, std::vector<std::string> v, std::string def) { return {std::move(n), List, std::move(def), std::move(v), true, {}}; }
   static OptionSpec number(std::string n, std::string def, bool keep = true) { return {std::move(n), Number, std::move(def), {}, keep, {}}; }
@@ -82,6 +83,9 @@ struct InputSpec {
   std::optional<Vec3> from;              // Point: the rubber band starts here, not at the last point. Number: a click measures from here
   bool rubberBand = true;                // Point: draw the line from the last point
   bool window = false;                   // show the options in a window as well (Make2D, Hatch, TextObject)
+  // The last look at a result before Enter accepts it. A command line that already gave every answer goes on past it.
+  bool review = false;
+  std::vector<std::string> words;        // review: options that plain values set, in this order ("Loft #1 #2 enter No Straight")
 };
 
 // An edge of an object, used where a command takes curves: "#5.e3" is edge 3
@@ -313,6 +317,7 @@ void registerBlockCommands(CommandRegistry& reg);      // block_commands.cpp
 void registerCageCommands(CommandRegistry& reg);       // cage.cpp
 void registerShapingCommands(CommandRegistry& reg);    // shaping_commands.cpp
 void registerPrimitiveCommands(CommandRegistry& reg);  // primitive_commands.cpp
+void registerReviewCommands(CommandRegistry& reg);     // review_commands.cpp
 void registerPositionCommands(CommandRegistry& reg);   // positions.cpp
 void registerLightCommands(CommandRegistry& reg);      // light_commands.cpp
 std::vector<Vec3>& matchPairs();                         // PerspectiveMatch: model point, place in the view, and so on
@@ -361,6 +366,8 @@ class CommandSession {
   std::size_t answered() const { return def_ && def_->next ? values_.size() : index_; }
   // What the command would make with `cursor` as the next answer. nullopt: nothing to show.
   std::optional<CommandPreview> preview(const std::optional<Vec3>& cursor);
+  // Changes whenever preview() had to work something out again, so that drawings of it can be kept.
+  std::uint64_t previewStamp() const { return previewStamp_; }
   // Enter: accept the default, or finish a repeating input.
   Status enter();
   // Press Enter on every remaining input that has a default (used when a whole line is scripted).
@@ -417,6 +424,9 @@ class CommandSession {
   void say(const std::string& s) { if (print_) print_(s); }
   bool refreshStep();                    // ask the command what comes next; true when there is nothing more
   bool optionToken(const std::string& tok);
+  bool lineAnswersAll() const;             // the prompt is a review with nothing left that a line would answer
+  bool wordToken(const std::string& tok);  // review: a plain value for the next option in InputSpec::words
+  std::optional<CommandPreview> freshPreview(const std::optional<InputValue>& next) const;
   void store(InputValue v);
   // The plane the command works on: the first pick's for shapes drawn from a point, else the last view's.
   const Plane& workPlane() const { return heldCPlane_ ? *heldCPlane_ : cplane; }
@@ -443,6 +453,10 @@ class CommandSession {
   bool scripted_ = false;                // runLine: options start from their defaults, not from the last use
   // Commands with their own flow.
   std::optional<InputSpec> step_;
+  std::size_t wordsUsed_ = 0;            // of the review's words
+  std::string previewFor_;               // the answers and options previewKept_ was made from
+  std::optional<CommandPreview> previewKept_;
+  std::uint64_t previewStamp_ = 0;
   std::vector<std::string> keys_;
   OptionValues options_;
   Plane startCPlane_;

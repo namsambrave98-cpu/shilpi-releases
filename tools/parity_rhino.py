@@ -47,7 +47,7 @@ for fn in [root+'/tools/rhino_names_a_sh.txt',root+'/tools/rhino_names_sh_z.txt'
 drop = {'Slash','ShowSwap','TestMakeObjectsUnique','SubDVertexTypeCorner','TrimByLayer','Truncate'}
 names = [n for n in names if n not in drop]
 partial = {'EMap':'EMap (all views)','Fillet':'FilletCrv (curves only)','Chamfer':'ChamferEdge (solid edges only)','Array':'ArrayLinear',
- 'ExtrudeCrvAlongCrv':'ExtrudeAlong','Sweep1':'Sweep1 (no options yet)','Text':'Text (no fonts or frames)',
+ 'ExtrudeCrvAlongCrv':'ExtrudeAlong','Sweep1':'Sweep1','Text':'Text (no fonts or frames)',
  'Make2D':'Make2D (no hidden lines)','Layer':'Layer (no layer panel options)','Section':'Section','Properties':'Properties panel',
  'OffsetSrf':'OffsetSrf (no per-face direction)','Mirror':'Mirror','Scale2D':'Scale (uniform only)',
  'Gumball':'gumball move/rotate only','Intersect':'Section','Grasshopper':'own node editor (Nodes button)',
@@ -80,18 +80,18 @@ def prio(n):
     return 'P3 later'
 exec(open(root+'/tools/categories.py').read())
 # Main Rhino options each Akriti command still lacks (from trying them in the app on Dec 22).
-missing = {'OffsetSrf':'no Solid, Loose, per-face flip; keeps the input','Pipe':'one radius only; no start/end radii, Thick, round caps',
+missing = {'OffsetSrf':'no ThroughPoint, Loose, Tolerance or per-face flip; no direction arrows','Pipe':'one radius only; no start/end radii, Thick, round caps',
  'Revolve':'full turn only by axis points; no start/end angle, Deformable','Section':'vertical planes only',
- 'Sweep1':'one profile; no Freeform/Roadlike frames, closed sweep, rebuild','ArrayLinear':'no ArrayRect 3D grid',
+ 'Sweep1':'no seam step, points at the ends, align with a surface, rebuild; Roadlike uses the construction plane only','Loft':'no seam step, tangent match at the ends, split at tangents','ArrayLinear':'no ArrayRect 3D grid',
  'ChamferEdge':'all edges or named edges; no variable distance','FilletEdge':'all edges or named edges; no variable radius, rail type',
  'Make2D':'no hidden lines, silhouettes or layout placement','Mirror':'mirror line on the construction plane only',
  'Offset':'no Through point, corner styles, BothSides, Cap','Polygon':'no Star, edge length or circumscribed options',
  'Scale1D':'construction plane x only, not any direction','Shell':'open faces typed by name, not clicked',
  'Ellipse':'no Diameter, foci, Vertical or around-curve options','Copy':'one copy per run; no InPlace',
  'BoundingBox':'reports the size only; does not make the box','Cone':'no direction constraint','Arc':'three points only; no centre-start-end or tangent options',
- 'CurvatureAnalysis':'one colour scale (radius); no Gaussian or mean styles','Bend':'angle typed, not a point to bend through; no Symmetric',
- 'Twist':'no Infinite or Smooth options','Taper':'no Flat or Infinite options','Flow':'no Rigid, Stretch or Local options',
- 'FlowAlongSrf':'no Rigid or Constrain normal options','Silhouette':'seen along the construction plane, not the active view',
+ 'CurvatureAnalysis':'one colour scale (radius); no Gaussian or mean styles','Bend':'no PreserveStructure',
+ 'Twist':'no PreserveStructure; turns evenly, without easing in and out','Taper':'no Flat or Infinite options','Flow':'no RigidGroups, Line, Local, TargetSurface or PreserveStructure',
+ 'FlowAlongSrf':'corners are matched by options, not by where the surfaces are clicked; no Plane or ConstrainNormal','Silhouette':'seen along the construction plane, not the active view',
  'DevLoft':'no ruling editing; may use only part of a rail','FilletSrfCrv':'fixed radius only; no trimming of the surface',
  'FilletSrfToRail':'no trimming or extending of the inputs','RefitTrim':'no Degree, EditKnots or Bezier options','MergeEdge':'merges every edge it can, not one picked edge',
  'ExtrudeAlong':'two points, not along a picked curve',

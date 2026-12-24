@@ -217,6 +217,8 @@ srf::Warp wrapOnSurface(const TopoDS_Shape& surface, const Vec3& target, const V
   };
 }
 
+}  // namespace
+
 void warpObjects(CommandContext& c, const std::vector<ObjectId>& ids, const srf::Warp& w, bool copy, const char* tag) {
   xf::Regroup regroup(c.doc());
   for (auto id : ids) {
@@ -249,6 +251,8 @@ void warpObjects(CommandContext& c, const std::vector<ObjectId>& ids, const srf:
     }
   }
 }
+
+namespace {
 
 double falloff(double distance, double radius) {  // 1 at the middle, 0 at the radius, smooth at both
   if (radius <= 0 || distance >= radius) return 0;

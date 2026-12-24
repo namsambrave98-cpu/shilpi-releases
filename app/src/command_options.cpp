@@ -283,6 +283,8 @@ void App::optionWindow() {
     for (auto& o : session_.options())
       if (optionWidget(o, width)) break;  // the list may have changed
     in = session_.currentInput();
+    // Why nothing shows: a loft that cannot close, corners too tight for a section.
+    if (in && in->review && !previewNow_.label.empty() && previewNow_.shapes.empty() && previewNow_.moved.empty()) ImGui::TextWrapped("%s", previewNow_.label.c_str());
     if (in && (in->kind != InputKind::Point || in->minCount == 0)) {
       ImGui::Separator();
       if (ImGui::Button("OK", {width * 0.45f, 0})) session_.enter();
@@ -296,21 +298,31 @@ void App::optionWindow() {
 
 // ---- live previews ----------------------------------------------------------------------------
 
+namespace {
+// Does the map keep straight lines straight, as far as a box tells?
+bool straightMap(const std::function<Vec3(const Vec3&)>& map, const BBox& b) {
+  if (!b.valid()) return true;
+  const Vec3 d = b.max - b.min, o = map(b.min), x = map(b.min + Vec3{d.x, 0, 0}) - o, y = map(b.min + Vec3{0, d.y, 0}) - o, z = map(b.min + Vec3{0, 0, d.z}) - o;
+  for (const Vec3 t : {Vec3{1, 1, 1}, Vec3{0.5, 0.5, 0.5}, Vec3{0.3, 0, 0}, Vec3{0, 0.3, 0}, Vec3{0, 0, 0.3}, Vec3{0.8, 0.2, 0.6}})
+    if ((map(b.min + Vec3{d.x * t.x, d.y * t.y, d.z * t.z}) - (o + x * t.x + y * t.y + z * t.z)).length() > 1e-6 * (1 + b.diagonal())) return false;
+  return true;
+}
+}  // namespace
+
 // What the running command would make with the cursor's point as the answer. Worked out once a
 // frame and shown in every view.
 std::vector<render::OverlayLine> App::commandPreview() const {
   if (previewFrame_ == ImGui::GetFrameCount()) return previewKept_;
   previewFrame_ = ImGui::GetFrameCount();
   previewKept_.clear();
-  previewNow_ = {};
   auto& s = const_cast<CommandSession&>(session_);
   auto* in = s.currentInput();
-  if (!in) return {};
+  if (!in) return previewNow_ = {}, previewStamp_ = 0, previewKept_;
   const Color c{220, 60, 40}, soft{120, 120, 120};
-  const bool point = in->kind == InputKind::Point;
+  const bool point = in->kind == InputKind::Point, number = in->kind == InputKind::Number;
   const Plane kept = s.cplane;
   if (point && hoverView_ >= 0) s.cplane = views_[hoverView_].cam.cplane();
-  auto pv = s.preview(point && hoverValid_ ? std::optional<Vec3>(hoverSnap_.point) : std::nullopt);
+  auto pv = s.preview((point || number) && hoverValid_ ? std::optional<Vec3>(hoverSnap_.point) : std::nullopt);
   s.cplane = kept;
   auto& out = previewKept_;
   // The rubber band, and the points of a list so far.
@@ -319,14 +331,26 @@ std::vector<render::OverlayLine> App::commandPreview() const {
     if (auto from = in->from ? in->from : s.lastPoint()) out.push_back({*from, hoverSnap_.point, soft});
     (void)pend;
   }
-  if (!pv) return out;
-  previewNow_ = *pv;
+  // A figure shown with the mouse: the line it is measured on.
+  if (number && hoverValid_ && s.measured(hoverSnap_.point))
+    if (auto from = in->from ? in->from : s.lastPoint()) out.push_back({*from, hoverSnap_.point, soft});
+  if (!pv) return previewNow_ = {}, previewStamp_ = 0, out;
+  // Nothing has changed since it was last drawn: the same lines again.
+  if (previewStamp_ == s.previewStamp() && previewWhole_) {
+    out.insert(out.end(), previewLines_.begin(), previewLines_.end());
+    return out;
+  }
+  previewNow_ = *pv, previewStamp_ = s.previewStamp(), previewWhole_ = true;
+  const std::size_t before = out.size();
   // Objects drawn where they would land: their own edges while that is quick, then boxes.
   std::size_t budget = 80000;
   for (auto& [id, map] : pv->moved) {
     if (out.size() > 200000) break;
     auto it = cache_.entries().find(refObject(id));
-    if (it == cache_.entries().end() || !it->second.mesh) continue;
+    if (it == cache_.entries().end() || !it->second.mesh) {
+      previewWhole_ = false;  // not drawn yet: look again next time
+      continue;
+    }
     const DisplayMesh& m = *it->second.mesh;
     std::size_t n = 0;
     for (auto& pl : m.edgePolylines) n += pl.size();
@@ -346,13 +370,26 @@ std::vector<render::OverlayLine> App::commandPreview() const {
       continue;
     }
     budget -= n;
-    for (auto& pl : m.edgePolylines)
+    const bool bends = !straightMap(map, m.box);
+    // A straight edge under a bending map is drawn in as many pieces as its curve asks for.
+    std::function<void(const Vec3&, const Vec3&, const Vec3&, const Vec3&, int)> piece = [&](const Vec3& a, const Vec3& b, const Vec3& A, const Vec3& B, int more) {
+      const Vec3 h = (a + b) * 0.5, H = map(h);
+      if (more > 3 || (more > 0 && (H - (A + B) * 0.5).length() > 2e-3 * (B - A).length())) {
+        piece(a, h, A, H, more - 1), piece(h, b, H, B, more - 1);
+        return;
+      }
+      out.push_back({A, B, c});
+    };
+    const double fine = m.box.diagonal() / 60;
+    for (auto& pl : m.edgePolylines) {
+      Vec3 prev;
       for (std::size_t i = 0; i < pl.size(); ++i) {
-        static thread_local Vec3 prev;
-        Vec3 q = map(pl[i]);
-        if (i) out.push_back({prev, q, c});
+        const Vec3 q = map(pl[i]);
+        if (i && bends && (pl[i] - pl[i - 1]).length() > fine) piece(pl[i - 1], pl[i], prev, q, 5);
+        else if (i) out.push_back({prev, q, c});
         prev = q;
       }
+    }
   }
   auto drawShape = [&](const TopoDS_Shape& sh) {
     if (sh.IsNull()) return;
@@ -367,6 +404,7 @@ std::vector<render::OverlayLine> App::commandPreview() const {
     } catch (...) {
     }
   }
+  previewLines_.assign(out.begin() + std::ptrdiff_t(before), out.end());
   return out;
 }
 

@@ -133,7 +133,7 @@ void registerBuiltinCommands(CommandRegistry& r) {
     };
     d.run = [make](CommandContext& c) { c.addResult(make(c)); };
     d.preview = [make](CommandContext& c, CommandPreview& out) {
-      if (c.a().on("2Point") || c.a().on("3Point")) out.shapes.push_back(make(c).shape);
+      if (c.a().on("2Point") || c.a().on("3Point") || c.a().has("r")) out.shapes.push_back(make(c).shape);
     };
     add(r, std::move(d));
   }
@@ -321,19 +321,6 @@ void registerBuiltinCommands(CommandRegistry& r) {
     };
     add(r, std::move(d));
   }
-  add(r, {"Loft", {}, "Surface through curves in the order picked", "Surfaces", Persona::Model,
-          {orEdges(objs("Curves to loft, in order", isCurve, 2)), choice("Closed solid", {"Yes", "No"}, "No"),
-           choice("Style", {"Smooth", "Straight"}, "Smooth")},
-          [](CommandContext& c) {
-            std::vector<NamedShape> s;
-            for (auto id : c.objects(0)) s.push_back(named(c.doc(), id));
-            c.addResult(geom::loft(s, c.text(1) == "Yes", c.text(2) == "Straight"));
-          }});
-  add(r, {"Sweep1", {}, "Sweep a profile along one rail", "Surfaces", Persona::Model,
-          {orEdges(obj1("Rail", isCurve)), orEdges(obj1("Profile curve", [](const Object& o) { return isCurve(o) || o.kind() == GeomKind::Surface; })), choice("Solid", {"Yes", "No"}, "Yes")},
-          [](CommandContext& c) {
-            c.addResult(geom::sweep1(named(c.doc(), c.object(0)), named(c.doc(), c.object(1)), c.text(2) == "Yes"));
-          }});
   {
     CommandDef d;
     d.name = "Pipe", d.group = "Solids", d.persona = Persona::Model;
@@ -447,31 +434,6 @@ void registerBuiltinCommands(CommandRegistry& r) {
             replaceGeometry(c, c.object(0), res);
             c.created.push_back(c.object(0));
           }});
-  {
-    CommandDef d;
-    d.name = "OffsetSrf";
-    d.help = "Offset surfaces or solids by a distance; Solid=Yes gives a surface thickness";
-    d.group = "Solid tools";
-    d.persona = Persona::Model;
-    d.inputs = {objs("Surfaces to offset", hasFaces), num("Distance", "1")};
-    d.next = [](const Answers& a) -> std::optional<InputSpec> {
-      auto obj = objs("Surfaces to offset", hasFaces);
-      obj.key = "obj";
-      if (!a.has("obj")) return obj;
-      if (a.has("distance")) return std::nullopt;
-      auto s = num("Distance", "1");
-      s.key = "distance";
-      s.options = {OptionSpec::toggle("Solid", false)};
-      return s;
-    };
-    d.run = [](CommandContext& c) {
-      auto a = c.a();
-      for (auto id : a.objects("obj"))
-        c.addResult(a.on("Solid") ? geom::thickenSurface(named(c.doc(), id), a.number("distance"))
-                                  : geom::offsetSurface(named(c.doc(), id), a.number("distance")));
-    };
-    add(r, std::move(d));
-  }
   add(r, {"Cap", {}, "Fill flat openings to make a closed solid", "Solid tools", Persona::Model,
           {objs("Open surfaces to cap", hasFaces)},
           [](CommandContext& c) {
@@ -709,12 +671,6 @@ void registerBuiltinCommands(CommandRegistry& r) {
     auto ownerOf = [](CommandContext& c, ObjectId id) {
       return isEdgeRef(id) ? c.doc().get(refObject(id))->shape : TopoDS_Shape();
     };
-    add(r, {"Sweep2", {}, "Surface from cross sections swept along two rails", "Surfaces", Persona::All,
-            {crv("First rail", 1, false), crv("Second rail", 1, false), crv("Cross-section curves"),
-             choice("Maintain height", {"No", "Yes"}, "No")},
-            [fresh](CommandContext& c) {
-              c.addResult(fresh(srf::sweep2(c.shapes(0)[0], c.shapes(1)[0], c.shapes(2), c.text(3) == "Yes"), "sweep2"));
-            }});
     add(r, {"EdgeSrf", {}, "Surface from 2, 3 or 4 edge curves", "Surfaces", Persona::All,
             {crv("Two, three or four edge curves", 2)},
             [fresh](CommandContext& c) { c.addResult(fresh(srf::edgeSrf(c.shapes(0)), "edgesrf")); }});
@@ -746,15 +702,25 @@ void registerBuiltinCommands(CommandRegistry& r) {
           return s;
         }
         if (a.has("distance")) return std::nullopt;
-        InputSpec s = num("Extrusion distance", "100");
-        s.key = "distance";
+        // Shown by a drag along the normal from the middle of the surfaces, or typed.
+        BBox b;
+        for (auto id : a.objects("obj")) b.add(geom::boundingBox(shapeOfRef(a.doc, id)));
+        InputSpec s = pt("Extrusion distance", "100");
+        s.key = "distance", s.orNumber = true, s.from = b.center();
+        s.alongLine = std::pair<Vec3, Vec3>{b.center(), a.cplane.normal()};
         s.options = {OptionSpec::toggle("BothSides", false, false), OptionSpec::toggle("DeleteInput", false)};
         return s;
       };
       auto make = [fresh](CommandContext& c) {
         const Answers a = c.a();
         const Vec3 n = c.cplane().normal();
-        const double h = a.number("distance");
+        double h = 0;
+        if (a.isNumber("distance")) h = a.number("distance");
+        else {
+          BBox b;
+          for (auto id : a.objects("obj")) b.add(geom::boundingBox(shapeOfRef(c.doc(), id)));
+          h = (a.point("distance") - b.center()).dot(n);
+        }
         std::vector<NamedShape> out;
         for (auto id : a.objects("obj")) {
           TopoDS_Shape s = shapeOfRef(c.doc(), id);
@@ -1326,19 +1292,6 @@ void registerBuiltinCommands(CommandRegistry& r) {
         }
       }
     };
-    add(r, {"FlowAlongSrf", {}, "Move objects from one surface onto another, keeping their place and height on it",
-            "Surfaces", Persona::All,
-            {objs("Objects to flow"), srfIn("Base surface", false), srfIn("Target surface", false),
-             choice("Copy", {"No", "Yes"}, "No")},
-            [warpEach](CommandContext& c) {
-              warpEach(c, 0, srf::flowAlongSrfWarp(c.shapes(1)[0], c.shapes(2)[0]), c.text(3) == "Yes", "flowsrf");
-            }});
-    add(r, {"Twist", {}, "Twist objects about an axis, more towards the axis end", "Transform", Persona::All,
-            {objs("Objects to twist"), pt("Start of twist axis"), pt("End of twist axis"), num("Twist angle", "90"),
-             choice("Copy", {"No", "Yes"}, "No")},
-            [warpEach](CommandContext& c) {
-              warpEach(c, 0, srf::twistWarp(c.point(1), c.point(2), c.number(3)), c.text(4) == "Yes", "twist");
-            }});
     add(r, {"Taper", {}, "Narrow or widen objects along an axis", "Transform", Persona::All,
             {objs("Objects to taper"), pt("Start of taper axis"), pt("End of taper axis"), num("Start distance", "1"),
              num("End distance", "0.5"), choice("Copy", {"No", "Yes"}, "No")},
@@ -1346,21 +1299,6 @@ void registerBuiltinCommands(CommandRegistry& r) {
               if (c.number(3) <= 0) throw GeometryError("the start distance must be more than zero");
               warpEach(c, 0, srf::taperWarp(c.point(1), c.point(2), c.number(4) / c.number(3)), c.text(5) == "Yes",
                        "taper");
-            }});
-    add(r, {"Bend", {}, "Bend objects along a spine into an arc of the given angle", "Transform", Persona::All,
-            {objs("Objects to bend"), pt("Start of spine"), pt("End of spine"), num("Bend angle", "90"),
-             choice("Copy", {"No", "Yes"}, "No")},
-            [warpEach](CommandContext& c) {
-              warpEach(c, 0, srf::bendWarp(c.point(1), c.point(2), c.cplane().normal(), c.number(3)),
-                       c.text(4) == "Yes", "bend");
-            }});
-    add(r, {"Flow", {}, "Move objects from a base curve to a target curve, following its bends", "Transform",
-            Persona::All,
-            {objs("Objects to flow"), crv("Base curve", 1, false), crv("Target curve", 1, false),
-             choice("Copy", {"No", "Yes"}, "Yes")},
-            [warpEach](CommandContext& c) {
-              warpEach(c, 0, srf::flowWarp(c.shapes(1)[0], c.shapes(2)[0], c.cplane().normal()), c.text(3) == "Yes",
-                       "flow");
             }});
     add(r, {"Contour", {}, "Section curves through objects at even spacing", "Surfaces", Persona::All,
             {objs("Objects to contour"), pt("Contour plane base point"), pt("Direction perpendicular to the planes"),
@@ -1761,6 +1699,7 @@ void registerBuiltinCommands(CommandRegistry& r) {
   registerMoreCommands(r);
   registerShapingCommands(r);
   registerPrimitiveCommands(r);
+  registerReviewCommands(r);
 }
 
 }  // namespace ak

@@ -168,6 +168,29 @@ TopoDS_Shape mergeSurfaces(const TopoDS_Shape& a, const TopoDS_Shape& b, bool sm
 // must cross every curve of the other. The outermost curves are its sides.
 TopoDS_Shape networkSurface(const std::vector<TopoDS_Shape>& first, const std::vector<TopoDS_Shape>& second, double tol);
 
+// Loft: a surface over curves in order; a point may stand first or last. The curves are lined up
+// first: they run the same way, and closed ones start at places that face each other.
+enum class LoftStyle {
+  Normal,    // through the curves, spaced by the distances between them
+  Loose,     // the curves' control points become the surface's
+  Tight,     // through the curves, spaced by the roots of the distances
+  Straight,  // straight from curve to curve
+  Uniform    // through the curves, evenly spaced
+};
+struct LoftOptions {
+  LoftStyle style = LoftStyle::Normal;
+  bool closed = false;  // from the last curve back to the first; needs three curves
+};
+TopoDS_Shape loftSurface(const std::vector<TopoDS_Shape>& sections, const LoftOptions& o, double tol);
+
+// Sweep1: sections carried along one rail, each from where it stands. Corners of the rail are mitred.
+struct SweepOptions {
+  bool roadlike = false;  // sections stay upright along `up`; otherwise they turn with the rail and no more
+  Vec3 up{0, 0, 1};
+  bool closed = false;    // several sections on a closed rail: on from the last one back to the first
+};
+TopoDS_Shape sweepOneRail(const TopoDS_Shape& rail, const std::vector<TopoDS_Shape>& sections, const SweepOptions& o, double tol);
+
 // Sweep2: sections carried along two rails. The rails are the edges of the result and the sections
 // lie on it. The height follows the distance between the rails unless `maintainHeight` is set.
 TopoDS_Shape sweepTwoRails(const TopoDS_Shape& rail1, const TopoDS_Shape& rail2, const std::vector<TopoDS_Shape>& sections,

@@ -175,11 +175,21 @@ TopoDS_Shape replaceEdge(const TopoDS_Shape& owner, const TopoDS_Shape& edge);
 // control points are moved through the warp, as other NURBS modellers do. Faces keep their trims.
 using Warp = std::function<Vec3(const Vec3&)>;
 TopoDS_Shape deform(const TopoDS_Shape& s, const Warp& warp, int minSpans = 16);
-Warp flowAlongSrfWarp(const TopoDS_Shape& base, const TopoDS_Shape& target);
-Warp twistWarp(const Vec3& a, const Vec3& b, double degrees);
+struct SrfFlowOptions {
+  bool reverseU = false, reverseV = false, swap = false, otherSide = false;
+};
+// Past the border of the base, places go on past the border of the target.
+Warp flowAlongSrfWarp(const TopoDS_Shape& base, const TopoDS_Shape& target, const SrfFlowOptions& o = {});
+Warp twistWarp(const Vec3& a, const Vec3& b, double degrees, bool infinite = false);  // infinite: on past both ends of the axis
 Warp taperWarp(const Vec3& a, const Vec3& b, double endScale);
-Warp bendWarp(const Vec3& a, const Vec3& b, const Vec3& planeNormal, double degrees);
-Warp flowWarp(const TopoDS_Shape& baseCurve, const TopoDS_Shape& targetCurve, const Vec3& up);
+// symmetric: what lies behind the start bends the same way; limit: straight on past the end of the spine.
+Warp bendWarp(const Vec3& a, const Vec3& b, const Vec3& planeNormal, double degrees, bool symmetric = false, bool limit = true);
+struct FlowOptions {
+  bool stretch = true;  // the whole base goes on the whole target; otherwise lengths stay true
+  bool baseFromEnd = false, targetFromEnd = false;  // measured from the curve's end
+};
+Warp flowWarp(const TopoDS_Shape& baseCurve, const TopoDS_Shape& targetCurve, const Vec3& up, const FlowOptions& o = {});
+bool nearEnd(const TopoDS_Shape& curve, const Vec3& p);  // p is nearer the end of the curve than its start, by length
 
 // ---- control points (Rhino's PointsOn editing)
 // The control points of a one-edge curve or a one-face surface, as NURBS. For a surface they run U-major:
