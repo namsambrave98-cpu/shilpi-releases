@@ -252,6 +252,12 @@ InputSpec accept(std::vector<OptionSpec> options, const std::string& prompt) {
   s.defaultValue = "Accept";
   return keyed(s, "accept", std::move(options));
 }
+InputSpec review(std::vector<OptionSpec> options, std::vector<std::string> words, const std::string& prompt) {
+  InputSpec s = accept(std::move(options), prompt);
+  s.review = s.window = true;
+  s.words = std::move(words);
+  return s;
+}
 OptionSpec copyOption(bool def) { return OptionSpec::toggle("Copy", def, gRememberCopy); }
 
 OptionSpec planeOption(const std::string& def) {

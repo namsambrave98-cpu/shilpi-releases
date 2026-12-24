@@ -79,6 +79,8 @@ class Regroup {
 InputSpec keyed(InputSpec s, std::string key, std::vector<OptionSpec> options = {});
 InputSpec objects(const std::string& prompt, int minCount = 1);
 InputSpec accept(std::vector<OptionSpec> options, const std::string& prompt = "Press Enter to accept");  // key "accept"
+// The last look before a result is made, with its options in a window too; `words` as in InputSpec.
+InputSpec review(std::vector<OptionSpec> options, std::vector<std::string> words, const std::string& prompt);
 OptionSpec copyOption(bool def = false);
 bool rememberCopy();
 void setRememberCopy(bool on);
@@ -93,3 +95,8 @@ Vec3 alongPlane(const Plane& p, const Vec3& v);                    // v without 
 std::string degrees(double a);
 
 }  // namespace ak::xf
+
+namespace ak {
+// Objects, annotations and hatches under a warp, in place or as copies (transform_commands.cpp).
+void warpObjects(CommandContext& c, const std::vector<ObjectId>& ids, const srf::Warp& w, bool copy, const char* tag);
+}

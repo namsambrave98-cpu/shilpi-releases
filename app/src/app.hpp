@@ -389,6 +389,9 @@ class App {
   mutable int previewFrame_ = -1;
   mutable std::vector<render::OverlayLine> previewKept_;
   mutable CommandPreview previewNow_;
+  mutable std::vector<render::OverlayLine> previewLines_;  // what previewNow_ draws, kept while it stays the same
+  mutable std::uint64_t previewStamp_ = 0;
+  mutable bool previewWhole_ = false;
   std::map<std::string, std::string> optionEdit_;  // text being typed in the option window
   void armObjectDrag(ViewPanel& v, int index, double mx, double my, std::uint32_t pw, std::uint32_t ph);
   void startObjectDrag();

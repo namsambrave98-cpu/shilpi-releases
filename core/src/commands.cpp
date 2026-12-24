@@ -117,6 +117,22 @@ bool keepsFirstPlane(const CommandDef& d) {
   return false;
 }
 
+// The value of an option that a plain word stands for, or nothing.
+std::string valueNamed(const OptionSpec& o, const std::string& tok, bool byStart) {
+  const std::string t = lower(bare(tok));
+  double d;
+  if (o.kind == OptionSpec::Number) return parseDouble(tok, d) ? tok : "";
+  if (o.kind != OptionSpec::Toggle && o.kind != OptionSpec::List) return "";
+  for (auto& v : o.values)
+    if (lower(v) == t) return v;
+  for (auto& [old, now] : o.sameAs)
+    if (lower(old) == t) return now;
+  if (byStart && !t.empty())
+    for (auto& v : o.values)
+      if (lower(v).rfind(t, 0) == 0) return v;
+  return "";
+}
+
 // Does a word name an option of a prompt, whole or by its start or its letter?
 bool namesOption(const std::vector<OptionSpec>& options, const std::string& tok) {
   const std::string t = bare(tok), name = lower(t.substr(0, t.find('=')));
@@ -501,6 +517,8 @@ CommandSession::Status CommandSession::start(const std::string& line) {
   options_.clear();
   step_.reset();
   wantOption_.clear();
+  wordsUsed_ = 0;
+  previewFor_.clear();
   startCPlane_ = cplane;
   heldCPlane_.reset();
   index_ = 0;
@@ -538,6 +556,7 @@ CommandSession::Status CommandSession::start(const std::string& line) {
   }
   wordsFollow_ = true;
   feedTokens(args, 1);
+  if (args.size() > 1 && lineAnswersAll()) return enter();
   if (status_ == Status::Collecting) return advance();
   return status_;
 }
@@ -633,6 +652,8 @@ bool CommandSession::setOption(const std::string& name, const std::string& value
       std::string found;
       for (auto& v : o.values)
         if (lower(v) == lower(value)) found = v;
+      for (auto& [old, now] : o.sameAs)
+        if (found.empty() && lower(old) == lower(value)) found = now;
       for (auto& v : o.values)
         if (found.empty() && !value.empty() && lower(v).rfind(lower(value), 0) == 0) found = v;
       if (found.empty() && o.kind == OptionSpec::Toggle)
@@ -743,26 +764,80 @@ Vec3 CommandSession::heldPoint(const Vec3& pIn) const {
 std::optional<CommandPreview> CommandSession::preview(const std::optional<Vec3>& cursor) {
   auto* in = currentInput();
   if (!in || !def_ || !def_->preview) return std::nullopt;
-  std::vector<std::string> keys = keys_;
-  std::vector<InputValue> values = values_;
+  std::optional<InputValue> next;
   if (in->kind == InputKind::Point) {
     if (in->repeat) {
       auto ps = repeatPoints_;
       if (cursor) ps.push_back(*cursor);
-      if (!ps.empty()) keys.push_back(in->key), values.push_back(ps);
+      if (!ps.empty()) next = ps;
     } else if (cursor) {
-      keys.push_back(in->key), values.push_back(*cursor);
+      next = *cursor;
     }
+  } else if (in->kind == InputKind::Number || in->kind == InputKind::Integer) {
+    // What a click there would give, else what Enter gives.
+    double d;
+    if (const auto v = cursor ? measured(*cursor) : std::nullopt) next = *v;
+    else if (parseDouble(defaultOf(*in, doc_.state().units), d)) next = d;
   }
+  // The same question again (the mouse rests, or is elsewhere) has the same answer.
+  std::string asked = def_->name + '\n' + std::to_string(values_.size()) + ' ' + std::to_string(doc_.changeCounter()) + ' ' + in->key;
+  auto put = [&](const Vec3& p) {
+    char b[100];
+    std::snprintf(b, sizeof b, " %.17g %.17g %.17g", p.x, p.y, p.z);
+    asked += b;
+  };
+  const Plane& w = workPlane();
+  for (const Vec3& p : {w.origin, w.xAxis, w.yAxis, view.eye, view.screen.origin, view.screen.xAxis, view.screen.yAxis}) put(p);
+  if (next) {
+    if (auto* p = std::get_if<Vec3>(&*next)) put(*p);
+    if (auto* d = std::get_if<double>(&*next)) put({*d, 0, 0});
+    if (auto* ps = std::get_if<std::vector<Vec3>>(&*next))
+      for (auto& p : *ps) put(p);
+  }
+  for (auto& [k, v] : options_) asked += '\n' + k + '=' + v;
+  if (asked != previewFor_) {
+    previewKept_ = freshPreview(next);
+    previewFor_ = asked, ++previewStamp_;
+  }
+  return previewKept_;
+}
+
+std::optional<CommandPreview> CommandSession::freshPreview(const std::optional<InputValue>& next) const {
+  std::vector<std::string> keys = keys_;
+  std::vector<InputValue> values = values_;
+  if (next) keys.push_back(step_ ? step_->key : ""), values.push_back(*next);
   CommandContext ctx(doc_, workPlane(), std::move(values), {});
   ctx.setFlow(std::move(keys), options_, startCPlane_, view);
   CommandPreview out;
   try {
     def_->preview(ctx, out);
+  } catch (const std::exception& e) {
+    if (!step_ || !step_->review) return std::nullopt;  // not enough answers yet, or no solution at this place
+    // Every answer is in, so this is what stands in the way.
+    out = {};
+    out.label = e.what();
   } catch (...) {
-    return std::nullopt;  // not enough answers yet, or no solution at this place
+    return std::nullopt;
   }
   return out;
+}
+
+bool CommandSession::lineAnswersAll() const {
+  auto* in = currentInput();
+  return in && in->review && wantOption_.empty() && wordsUsed_ >= in->words.size();
+}
+
+bool CommandSession::wordToken(const std::string& tok) {
+  auto* in = currentInput();
+  if (!in || !in->review) return false;
+  for (std::size_t i = wordsUsed_; i < in->words.size(); ++i)
+    for (auto& o : in->options)
+      if (o.name == in->words[i])
+        if (const std::string v = valueNamed(o, tok, wordsFollow_ || scripted_); !v.empty()) {
+          wordsUsed_ = i + 1;
+          return setOption(std::string(o.name), v);
+        }
+  return false;
 }
 
 CommandSession::Status CommandSession::feedText(const std::string& text) {
@@ -777,6 +852,7 @@ CommandSession::Status CommandSession::feedText(const std::string& text) {
   if (toks.empty()) return enter();
   wordsFollow_ = scripted_;
   feedTokens(toks, 0);
+  if (toks.size() > 1 && lineAnswersAll()) return enter();
   return advance();
 }
 
@@ -847,7 +923,7 @@ CommandSession::Status CommandSession::feedToken(const std::string& tok) {
     refreshStep();
     return status_;
   }
-  if (optionToken(tok)) return status_;
+  if (wordToken(tok) || optionToken(tok)) return status_;
   in = currentInput();
   if (!in) return status_;
   switch (in->kind) {
@@ -1054,6 +1130,9 @@ bool CommandSession::fitsNextPrompt(const std::string& tok) const {
     case InputKind::Choice:
       for (auto& c : n->choices)
         if (lower(c).rfind(lt, 0) == 0) return true;
+      for (auto& w : n->words)
+        for (auto& o : n->options)
+          if (o.name == w && !valueNamed(o, tok, true).empty()) return true;
       return false;
     case InputKind::Objects:
       if (!n->numberOption.empty() && parseLengthText(tok, units, d)) return true;
