@@ -93,7 +93,7 @@ const std::vector<ToolInfo>& slotTools() {
         tool("list_slots", "List headless slots", Effect::Look, "The open slots and their files.",
              R"({"type":"object","properties":{},"additionalProperties":false})"),
         tool("close_slot", "Close a headless slot", Effect::Change, "Closes a slot. What was not saved is gone.",
-             R"({"type":"object","properties":{"slot":{"type":"integer"},"save":{"type":"string","description":"Save or export here first (full path)"}},"required":["slot"],"additionalProperties":false})")};
+             R"({"type":"object","properties":{"slot":{"type":"integer"},"save":{"type":"string","description":"Full path to save or export to first"}},"required":["slot"],"additionalProperties":false})")};
   }();
   return t;
 }
