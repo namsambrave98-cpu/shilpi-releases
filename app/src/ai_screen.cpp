@@ -268,7 +268,7 @@ void AiScreen::drawingChanged() {
   if (empty_ && app_.doc_.objectCount()) {   // show the first things made
     empty_ = false;
     app_.zoomExtentsAll();
-    if (app_.persona_ == Persona::Draft) app_.draft_->current().view().fit = true;
+    if (Drawing* k = app_.draft_->find(app_.project_)) k->view().fit = true;   // also when the 2D screen comes up later
   }
 }
 
