@@ -319,12 +319,35 @@ int orient(Soup& s) {
   return turned;
 }
 
+// Where the open borders are now, sorted, so that they can be told apart from openings cut later.
+std::vector<std::array<double, 3>> borderPlaces(const Soup& s) {
+  std::vector<std::array<double, 3>> out;
+  const Edges e(s);
+  for (auto& [key, use] : e.at)
+    if (use.size() == 1)
+      for (const int v : {int(key >> 32), int(key & 0xffffffffu)}) out.push_back({s.v[size_t(v)].x, s.v[size_t(v)].y, s.v[size_t(v)].z});
+  std::sort(out.begin(), out.end());
+  out.erase(std::unique(out.begin(), out.end()), out.end());
+  return out;
+}
+
 // Fills holes, then cuts the new faces down to the size of those around and smooths them into the
 // surface, so that a filled hole does not stand out as a flat plate.
-int fillHoles(Soup& s, int largest) {
+// `leave`: borders through these places are not holes to fill here.
+int fillHoles(Soup& s, int largest, const std::vector<std::array<double, 3>>* leave = nullptr) {
   Mesh m = asMesh(s);
   auto loops = holeLoops(m);
   if (largest > 0) std::erase_if(loops, [&](const auto& l) { return int(l.size()) > largest; });
+  if (leave && !loops.empty()) {
+    const mesh::Topology t(m);
+    std::erase_if(loops, [&](const auto& l) {
+      for (int k : l) {
+        const Vec3& p = m.v[size_t(t.first[size_t(k)])];
+        if (std::binary_search(leave->begin(), leave->end(), std::array<double, 3>{p.x, p.y, p.z})) return true;
+      }
+      return false;
+    });
+  }
   if (loops.empty()) return 0;
   // the usual edge length round each hole decides how fine its filling is
   const mesh::Topology topo(m);
@@ -458,7 +481,7 @@ int fillHoles(Soup& s, int largest) {
 // Where two surfaces touch along an edge or at a point, which face belongs to which cannot be
 // told from the edge itself. The faces round it are cut out and the openings filled afresh, a
 // ring wider each time the same place comes up again.
-int cutPinches(Soup& s, int largestHole, bool fill) {
+int cutPinches(Soup& s, int largestHole, bool fill, const std::vector<std::array<double, 3>>* leave = nullptr) {
   int cleared = 0;
   for (int pass = 0; pass < 6; ++pass) {
     keepFaces(s, doubledFaces(s));
@@ -496,7 +519,7 @@ int cutPinches(Soup& s, int largestHole, bool fill) {
     for (std::size_t k = 0; k < s.t.size(); ++k) drop[k] = point[size_t(s.t[k][0])] || point[size_t(s.t[k][1])] || point[size_t(s.t[k][2])];
     keepFaces(s, drop);
     splitPoints(s);
-    if (fill) fillHoles(s, largestHole);
+    if (fill) fillHoles(s, largestHole, leave);
   }
   cleared += splitPoints(s);
   return cleared;
@@ -614,10 +637,12 @@ Mesh repair(const Mesh& m, const Repairs& how, std::string* report) {
           for (int k : s.t[f]) point[size_t(k)] = 1;
       for (std::size_t f = 0; f < s.t.size(); ++f)
         for (int k : s.t[f]) bad[f] = bad[f] || point[size_t(k)];
+      // only the openings cut here are filled: the mesh's own borders are not crossing faces
+      const auto own = borderPlaces(s);
       keepFaces(s, bad);
       splitPoints(s);
-      fillHoles(s, 2000);
-      cutPinches(s, 2000, true);
+      fillHoles(s, 2000, &own);
+      cutPinches(s, 2000, true, &own);
       orient(s);
       count += n;
     }
