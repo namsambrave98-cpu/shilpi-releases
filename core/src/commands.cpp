@@ -109,6 +109,28 @@ bool unpackFlow(std::vector<InputValue>& values, std::vector<std::string>& keys,
   return true;
 }
 
+// Shapes drawn from a point stand on the plane that point was picked on, whichever view is clicked next.
+bool keepsFirstPlane(const CommandDef& d) {
+  if (d.inputs.empty() || d.inputs[0].kind != InputKind::Point) return false;
+  for (const char* g : {"Curves", "Surfaces", "Solids", "Mesh", "SubD"})
+    if (d.group == g) return true;
+  return false;
+}
+
+// Does a word name an option of a prompt, whole or by its start or its letter?
+bool namesOption(const std::vector<OptionSpec>& options, const std::string& tok) {
+  const std::string t = bare(tok), name = lower(t.substr(0, t.find('=')));
+  if (name.empty()) return false;
+  if (name.size() == 1) {
+    const std::vector<int> letters = optionLetters(options);
+    for (std::size_t i = 0; i < letters.size(); ++i)
+      if (letters[i] >= 0 && char(std::tolower((unsigned char)options[i].name[std::size_t(letters[i])])) == name[0]) return true;
+  }
+  for (auto& o : options)
+    if (lower(o.name).rfind(name, 0) == 0) return true;
+  return false;
+}
+
 }  // namespace
 
 void forgetRememberedOptions() { rememberedOptions().clear(); }
@@ -480,6 +502,7 @@ CommandSession::Status CommandSession::start(const std::string& line) {
   step_.reset();
   wantOption_.clear();
   startCPlane_ = cplane;
+  heldCPlane_.reset();
   index_ = 0;
   repeatPoints_.clear();
   repeatObjects_.clear();
@@ -513,6 +536,7 @@ CommandSession::Status CommandSession::start(const std::string& line) {
     }
     if ((int)sel.size() >= first->minCount) store(sel);
   }
+  wordsFollow_ = true;
   feedTokens(args, 1);
   if (status_ == Status::Collecting) return advance();
   return status_;
@@ -553,7 +577,7 @@ bool CommandSession::refreshStep() {
     if (!repeatPoints_.empty()) keys.push_back("pending"), values.push_back(repeatPoints_);
     std::optional<InputSpec> n;
     try {
-      n = def_->next(Answers(doc_, cplane, keys, values, options_, startCPlane_, view));
+      n = def_->next(Answers(doc_, workPlane(), keys, values, options_, startCPlane_, view));
     } catch (const std::exception& e) {
       say(def_->name + ": " + e.what());
       status_ = Status::Failed;
@@ -730,7 +754,7 @@ std::optional<CommandPreview> CommandSession::preview(const std::optional<Vec3>&
       keys.push_back(in->key), values.push_back(*cursor);
     }
   }
-  CommandContext ctx(doc_, cplane, std::move(values), {});
+  CommandContext ctx(doc_, workPlane(), std::move(values), {});
   ctx.setFlow(std::move(keys), options_, startCPlane_, view);
   CommandPreview out;
   try {
@@ -751,6 +775,7 @@ CommandSession::Status CommandSession::feedText(const std::string& text) {
     return advance();
   }
   if (toks.empty()) return enter();
+  wordsFollow_ = scripted_;
   feedTokens(toks, 0);
   return advance();
 }
@@ -784,7 +809,13 @@ void CommandSession::feedTokens(const std::vector<std::string>& toks, std::size_
       feedToken(rest);
       return;
     }
+    refused_ = false;
     feedToken(toks[i]);
+    if (refused_ && !scripted_ && !wordsFollow_) {  // typed at a prompt: the rest of the line meant something else too
+      ++i;
+      break;
+    }
+    wordsFollow_ = true;
   }
   // Words with nothing left to answer are said so, not dropped in silence.
   if (status_ == Status::Done || status_ == Status::Collecting) {
@@ -841,8 +872,14 @@ CommandSession::Status CommandSession::feedToken(const std::string& tok) {
       }
       auto p = parsePoint(tok, cplane, lastPoint_ ? lastPoint_ : anchor_, doc_.state().units);
       if (!p && in->repeat && (int)repeatPoints_.size() >= in->minCount) {
-        enter();
-        return feedToken(tok);
+        // The points are finished only when the word answers the next prompt; a slip is not an Enter.
+        if (fitsNextPrompt(tok)) {
+          enter();
+          return feedToken(tok);
+        }
+        refused_ = true;
+        say("Not understood: " + tok + ". Type a point as x,y or x,y,z, or press Enter when done");
+        return status_;
       }
       if (!p) {
         say("Type a point as x,y or x,y,z, or click in a viewport");
@@ -896,9 +933,14 @@ CommandSession::Status CommandSession::feedToken(const std::string& tok) {
         return status_;
       }
       if (!objectToken && (int)repeatObjects_.size() >= std::max(1, in->minCount)) {
-        // The object list is finished; this token belongs to the next input.
-        enter();
-        return feedToken(tok);
+        // The object list is finished when this token answers the next input; a slip is not an Enter.
+        if (fitsNextPrompt(tok)) {
+          enter();
+          return feedToken(tok);
+        }
+        refused_ = true;
+        say("Not understood: " + tok + ". Select more objects, or press Enter when done");
+        return status_;
       }
       std::vector<ObjectId> ids;
       if (lt == "all") {
@@ -963,6 +1005,63 @@ CommandSession::Status CommandSession::feedToken(const std::string& tok) {
   return status_;
 }
 
+std::optional<InputSpec> CommandSession::promptAfterList() const {
+  auto* in = currentInput();
+  if (!in) return std::nullopt;
+  const InputValue list = in->kind == InputKind::Point ? InputValue(repeatPoints_) : InputValue(repeatObjects_);
+  std::vector<InputValue> values = values_;
+  if (!def_->next) {
+    values[index_] = list;
+    for (std::size_t i = index_ + 1; i < def_->inputs.size(); ++i)
+      if (const InputSpec& n = def_->inputs[i]; !n.when || n.when(values)) return n;
+    return std::nullopt;
+  }
+  std::vector<std::string> keys = keys_;
+  keys.push_back(in->key);
+  values.push_back(list);
+  OptionValues options = options_;
+  for (int guard = 0; guard < 8; ++guard) {
+    std::optional<InputSpec> n;
+    try {
+      n = def_->next(Answers(doc_, workPlane(), keys, values, options, startCPlane_, view));
+    } catch (const std::exception&) {
+      return std::nullopt;
+    }
+    if (!n) return n;
+    bool fresh = false;
+    for (auto& o : n->options) fresh |= options.emplace(o.name, o.value).second;
+    if (!fresh) return n;  // else the prompt may depend on them
+  }
+  return std::nullopt;
+}
+
+bool CommandSession::fitsNextPrompt(const std::string& tok) const {
+  const auto n = promptAfterList();
+  if (!n) return false;
+  const std::string lt = lower(tok);
+  const LengthUnit units = doc_.state().units;
+  double d;
+  if (n->kind != InputKind::Text && namesOption(n->options, tok)) return true;
+  switch (n->kind) {
+    case InputKind::Point:
+      if ((n->orNumber || !n->numberOption.empty()) && parseLengthText(tok, units, d)) return true;
+      return parsePoint(tok, cplane, lastPoint_ ? lastPoint_ : anchor_, units).has_value();
+    case InputKind::Number:
+    case InputKind::Integer:
+      return n->kind == InputKind::Number && n->measure == InputSpec::Measure::Distance && !n->asTyped ? parseLengthText(tok, units, d) : parseDouble(tok, d);
+    case InputKind::Text:
+      return wordsFollow_ || scripted_;  // any word would do, so one typed alone waits for Enter
+    case InputKind::Choice:
+      for (auto& c : n->choices)
+        if (lower(c).rfind(lt, 0) == 0) return true;
+      return false;
+    case InputKind::Objects:
+      if (!n->numberOption.empty() && parseLengthText(tok, units, d)) return true;
+      return parseDouble(tok, d) && d >= 1 && doc_.get(ObjectId(d));
+  }
+  return false;
+}
+
 CommandSession::Status CommandSession::feedPoint(const Vec3& pIn) {
   auto* in = currentInput();
   if (!in) return status_;
@@ -971,9 +1070,10 @@ CommandSession::Status CommandSession::feedPoint(const Vec3& pIn) {
     if (lastPoint_) setOption(std::string(wantOption_), std::to_string((pIn - *lastPoint_).length()));
     return status_;
   }
+  if (in->kind == InputKind::Point && !heldCPlane_ && keepsFirstPlane(*def_)) heldCPlane_ = cplane;
   const Vec3 p = in->kind == InputKind::Point ? heldPoint(pIn) : pIn;
   if (in->kind != InputKind::Point) {
-    // A click while a number is wanted: the distance from the last point, or for an angle
+    // A click while a number is wanted: the distance from the prompt's own place or the last point, or for an angle
     // or a ratio, two clicks measured about it.
     if (in->kind == InputKind::Number && lastPoint_) {
       if (in->measure != InputSpec::Measure::Distance && !refPoint_) {
@@ -983,7 +1083,8 @@ CommandSession::Status CommandSession::feedPoint(const Vec3& pIn) {
       auto v = measured(p);
       if (!v) return status_;
       refPoint_.reset();
-      if (in->measure == InputSpec::Measure::Distance) lastPoint_ = p;
+      // A fixed list of prompts goes on measuring from its last point (the centre), not from this click.
+      if (in->measure == InputSpec::Measure::Distance && def_->next) lastPoint_ = p;
       store(*v);
       return advance();
     }
@@ -1002,8 +1103,8 @@ CommandSession::Status CommandSession::feedPoint(const Vec3& pIn) {
 std::optional<double> CommandSession::measured(const Vec3& p) const {
   auto* in = currentInput();
   if (!in || in->kind != InputKind::Number || !lastPoint_) return std::nullopt;
+  if (in->measure == InputSpec::Measure::Distance) return (p - in->from.value_or(*lastPoint_)).length() * in->clickScale;
   Vec3 d = p - *lastPoint_;
-  if (in->measure == InputSpec::Measure::Distance) return d.length() * in->clickScale;
   if (!refPoint_) return std::nullopt;
   Vec3 r = *refPoint_ - *lastPoint_;
   if (in->measure == InputSpec::Measure::Ratio) {
@@ -1127,7 +1228,7 @@ CommandSession::Status CommandSession::cancel() {
 }
 
 CommandSession::Status CommandSession::execute() {
-  CommandContext ctx(doc_, cplane, values_, print_);
+  CommandContext ctx(doc_, workPlane(), values_, print_);
   if (def_->next) ctx.setFlow(keys_, options_, startCPlane_, view);
   const bool modifies = def_->modifiesDocument;
   try {
@@ -1148,7 +1249,7 @@ CommandSession::Status CommandSession::execute() {
         o["\x01start"] = planeText(startCPlane_);
         record.push_back(packFlow(keys_, o));
       }
-      history::afterCommand(doc_, *def_, record, cplane, ctx.created, print_);
+      history::afterCommand(doc_, *def_, record, workPlane(), ctx.created, print_);
     }
     if (modifies) doc_.commit();
     created_ = ctx.created, parts_ = ctx.parts;

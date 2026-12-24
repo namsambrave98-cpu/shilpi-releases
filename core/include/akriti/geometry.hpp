@@ -77,9 +77,12 @@ NamedShape loft(const std::vector<NamedShape>& sections, bool solid = false, boo
 NamedShape sweep1(const NamedShape& rail, const NamedShape& profile, bool solid = false);
 NamedShape pipe(const NamedShape& rail, double radius);
 
+// These throw rather than return a shape with nothing in it.
 NamedShape booleanUnion(const std::vector<NamedShape>& shapes);
 NamedShape booleanDifference(const NamedShape& a, const std::vector<NamedShape>& tools);
 NamedShape booleanIntersection(const NamedShape& a, const NamedShape& b);
+// True when a difference took nothing away: no new faces, and the same area and volume.
+bool sameExtent(const TopoDS_Shape& before, const TopoDS_Shape& after);
 NamedShape fillet(const NamedShape& solid, double radius, const std::vector<std::string>& edgeNames = {});
 NamedShape chamfer(const NamedShape& solid, double distance, const std::vector<std::string>& edgeNames = {});
 NamedShape shell(const NamedShape& solid, double thickness, const std::vector<std::string>& openFaceNames);

@@ -157,6 +157,12 @@ std::vector<ObjectPtr> exportObjects(const Document& doc, const ExportOptions& o
         if (!opt.visibleOnly || doc.isVisible(*m, {})) out.push_back(m);
       continue;
     }
+    if (o->subd && o->subd->cage.flat) {  // the flat look is a display only: files get the smooth form
+      auto smooth = std::make_shared<Object>(*o);
+      smooth->shape = subd::smoothShape(*o);
+      out.push_back(smooth);
+      continue;
+    }
     out.push_back(o);
   }
   return out;

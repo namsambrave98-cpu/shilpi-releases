@@ -782,11 +782,12 @@ NamedShape pipe(const NamedShape& rail, double radius) {
 }
 
 template <class Algo>
-static NamedShape runBoolean(Algo& alg, const std::vector<NamedShape>& inputs, const char* op) {
+static NamedShape runBoolean(Algo& alg, const std::vector<NamedShape>& inputs, const char* op, const char* whenEmpty) {
   alg.SetRunParallel(true);
   alg.SetFuzzyValue(1e-7);
   alg.Build();
   require(alg.IsDone() && !alg.HasErrors(), std::string("the ") + op + " failed");
+  require(TopExp_Explorer(alg.Shape(), TopAbs_FACE).More(), whenEmpty);
   // Merge coplanar faces so the result is clean, then follow both histories.
   alg.SimplifyResult(true, true);
   TopoDS_Shape r = unwrap(alg.Shape());
@@ -801,7 +802,7 @@ NamedShape booleanUnion(const std::vector<NamedShape>& shapes) {
   for (std::size_t i = 1; i < shapes.size(); ++i) tools.Append(shapes[i].shape);
   alg.SetArguments(args);
   alg.SetTools(tools);
-  return runBoolean(alg, shapes, "union");
+  return runBoolean(alg, shapes, "union", "the union came out empty");
 }
 
 NamedShape booleanDifference(const NamedShape& a, const std::vector<NamedShape>& toolsIn) {
@@ -813,7 +814,7 @@ NamedShape booleanDifference(const NamedShape& a, const std::vector<NamedShape>&
   alg.SetTools(toList(toolsIn));
   std::vector<NamedShape> all{a};
   all.insert(all.end(), toolsIn.begin(), toolsIn.end());
-  return runBoolean(alg, all, "difference");
+  return runBoolean(alg, all, "difference", "nothing would be left of the object: the cutters cover all of it");
 }
 
 NamedShape booleanIntersection(const NamedShape& a, const NamedShape& b) {
@@ -823,7 +824,20 @@ NamedShape booleanIntersection(const NamedShape& a, const NamedShape& b) {
   tools.Append(b.shape);
   alg.SetArguments(args);
   alg.SetTools(tools);
-  return runBoolean(alg, {a, b}, "intersection");
+  return runBoolean(alg, {a, b}, "intersection", "the objects do not overlap");
+}
+
+bool sameExtent(const TopoDS_Shape& before, const TopoDS_Shape& after) {
+  auto faces = [](const TopoDS_Shape& s) {
+    int n = 0;
+    for (TopExp_Explorer e(s, TopAbs_FACE); e.More(); e.Next()) ++n;
+    return n;
+  };
+  // Every ordinary cut leaves new faces. (Fewer can be neighbours in one plane that were merged.)
+  if (faces(after) > faces(before)) return false;
+  auto near = [](double a, double b) { return std::abs(a - b) <= 1e-8 * std::max(std::abs(a), std::abs(b)); };
+  if (!near(area(before), area(after))) return false;
+  return !TopExp_Explorer(before, TopAbs_SOLID).More() || near(volume(before), volume(after));
 }
 
 NamedShape fillet(const NamedShape& s, double radius, const std::vector<std::string>& names) {

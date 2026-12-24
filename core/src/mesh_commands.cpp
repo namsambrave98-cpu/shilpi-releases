@@ -452,7 +452,7 @@ void registerConversions(CommandRegistry& r) {
                  auto a = c.a();
                  std::size_t faces = 0;
                  for (auto id : a.objects("a0")) {
-                   const auto s = c.doc().get(id)->shape;
+                   const auto s = subd::smoothShape(*c.doc().get(id));
                    const double size = geom::boundingBox(s).diagonal();
                    double dist = a.num("MaxDistance", 0);
                    if (dist <= 0) dist = std::clamp(size * 0.002, 1e-4, 50.0);
@@ -518,7 +518,7 @@ void registerConversions(CommandRegistry& r) {
 // ---- combining and cutting ------------------------------------------------------------------------
 
 Mesh asMesh(const Document& d, ObjectId id) {
-  const auto s = d.get(id)->shape;
+  const auto s = subd::smoothShape(*d.get(id));
   if (auto m = mesh::of(s)) return *m;
   return mesh::fromShape(s, std::clamp(geom::boundingBox(s).diagonal() * 0.001, 1e-4, 20.0), 12, 0, false);
 }

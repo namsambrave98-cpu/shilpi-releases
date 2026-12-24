@@ -719,9 +719,27 @@ std::vector<TopoDS_Shape> createSolid(const std::vector<TopoDS_Shape>& shapes) {
 
 std::vector<TopoDS_Shape> booleanSplit(const TopoDS_Shape& solid, const std::vector<TopoDS_Shape>& tools) {
   require(!tools.empty(), "pick the cutting objects");
+  auto solidsIn = [](const TopoDS_Shape& s) {
+    std::vector<TopoDS_Shape> v;
+    for (TopExp_Explorer e(s, TopAbs_SOLID); e.More(); e.Next()) v.push_back(e.Current());
+    return v;
+  };
+  const std::size_t before = solidsIn(solid).size();
+  if (!before) return srf::splitSurface(solid, tools, {0, 0, 1});  // an open surface comes apart in surfaces
   TopTools_ListOfShape a, t;
   a.Append(solid);
   for (auto& s : tools) t.Append(s);
+  if (std::any_of(tools.begin(), tools.end(), [&](const TopoDS_Shape& s) { return solidsIn(s).empty(); })) {
+    // An open surface has no inside, so Cut and Common cannot use it: it divides the solid instead.
+    BRepAlgoAPI_Splitter sp;
+    sp.SetArguments(a);
+    sp.SetTools(t);
+    sp.Build();
+    require(sp.IsDone() && !sp.HasErrors(), "the split failed");
+    std::vector<TopoDS_Shape> parts = solidsIn(sp.Shape());
+    require(parts.size() > before, "the cutting objects do not cut right through that solid");
+    return parts;
+  }
   BRepAlgoAPI_Cut cut;
   cut.SetArguments(a);
   cut.SetTools(t);
@@ -730,7 +748,8 @@ std::vector<TopoDS_Shape> booleanSplit(const TopoDS_Shape& solid, const std::vec
   com.SetArguments(a);
   com.SetTools(t);
   com.Build();
-  require(cut.IsDone() && com.IsDone(), "the split failed");
+  require(cut.IsDone() && com.IsDone() && !cut.HasErrors() && !com.HasErrors(), "the split failed");
+  require(!solidsIn(cut.Shape()).empty() && !solidsIn(com.Shape()).empty(), "the cutting objects do not cross that solid");
   std::vector<TopoDS_Shape> out;
   for (auto* r : {&cut.Shape(), &com.Shape()})
     for (TopExp_Explorer e(*r, TopAbs_SOLID); e.More(); e.Next()) out.push_back(e.Current());

@@ -18,6 +18,7 @@
 #include <akriti/layers.hpp>
 #include <akriti/layouts.hpp>
 #include <akriti/mesh.hpp>
+#include <akriti/subd.hpp>
 
 #include <BRepAdaptor_Curve.hxx>
 #include <BRep_Tool.hxx>
@@ -47,13 +48,34 @@ std::string num(double v) {
   if (std::abs(v) < 5e-7) v = 0;
   char b[48];
   std::snprintf(b, sizeof b, "%.6g", v);
-  if (std::string(b).find('e') != std::string::npos) std::snprintf(b, sizeof b, "%.3f", v);
+  if (std::string(b).find('e') != std::string::npos) std::snprintf(b, sizeof b, std::abs(v) < 1 ? "%.6f" : "%.3f", v);
   return b;
 }
-std::string fixed(double v, const char* unit) {
+// Three decimals; more for what is small in the file's unit (a few mm2 in a file in metres).
+std::string fixed(double v, const std::string& unit) {
   char b[64];
-  std::snprintf(b, sizeof b, "%.3f %s", std::abs(v) < 5e-4 ? 0.0 : v, unit);
-  return b;
+  if (v != 0 && std::abs(v) < 0.1) std::snprintf(b, sizeof b, "%.4g", std::abs(v) < 1e-12 ? 0.0 : v);
+  else std::snprintf(b, sizeof b, "%.3f", v);
+  return b + (" " + unit);
+}
+// Geometry is kept in the file's unit, so it is shown in that unit, as Length, Area and Volume do.
+std::string unitOf(const Document& doc, const char* power = "") { return std::string(unitName(doc.state().units)) + power; }
+
+// What to measure: a SubD shown flat still has the size of its smooth form. Kept while the SubD is there.
+const Object& measuredAs(const Object& o) {
+  if (!o.subd || !o.subd->cage.flat) return o;
+  static std::map<const SubDForm*, std::pair<std::weak_ptr<const SubDForm>, Object>> kept;
+  if (auto it = kept.find(o.subd.get()); it != kept.end() && !it->second.first.expired()) return it->second.second;
+  std::erase_if(kept, [](auto& k) { return k.second.first.expired(); });
+  Object q;
+  try {
+    q.shape = subd::smoothShape(o);
+  } catch (const std::exception&) {
+    q.shape = o.shape;
+  }
+  auto& at = kept[o.subd.get()];
+  at.first = o.subd, at.second = std::move(q);
+  return at.second;
 }
 std::string point(const Vec3& p) { return num(p.x) + ", " + num(p.y) + ", " + num(p.z); }
 
@@ -83,6 +105,15 @@ bool hasFaces(const Object& o) {
   return k == GeomKind::Surface || k == GeomKind::PolySurface || k == GeomKind::Solid || k == GeomKind::Mesh;
 }
 bool isPlainCurve(const Object& o) { return plainGeometry(o) && o.kind() == GeomKind::Curve; }
+
+// Works out what App::measureAll does not: the smooth form of SubD objects shown flat.
+void measureFlat(const std::vector<ObjectPtr>& objs) {
+  for (auto& o : objs)
+    if (const Object& q = measuredAs(*o); &q != o.get()) {
+      if (q.kind() == GeomKind::Solid) measure::volume(q);
+      measure::area(q);
+    }
+}
 
 // The value they all have, or nothing when they differ.
 template <class F>
@@ -300,21 +331,24 @@ void PropertiesUi::objectPage(const Picked& p) {
     // A volume of many faces takes time, so a big selection is measured only when asked.
     int work = 0;
     for (auto& o : p.objs)
-      if (o->kind() == GeomKind::Solid) work += measure::known(*o) ? 1 : 1 + measure::faces(*o);
+      if (o->kind() == GeomKind::Solid) work += measure::known(measuredAs(*o)) ? 1 : 1 + measure::faces(measuredAs(*o));
     BBox all;
-    for (auto& o : p.objs) all.add(measure::box(*o));
+    for (auto& o : p.objs) all.add(measure::box(measuredAs(*o)));
     if (props::begin("size")) {
       const Vec3 s = all.size();
-      props::say("Together (mm)", (num(s.x) + " × " + num(s.y) + " × " + num(s.z)).c_str());
+      props::say(("Together (" + unitOf(a_.doc_) + ")").c_str(), (num(s.x) + " × " + num(s.y) + " × " + num(s.z)).c_str());
       if (work > 0 && work <= 300) {
         double vol = 0;
         for (auto& o : p.objs)
-          if (o->kind() == GeomKind::Solid) vol += measure::volume(*o);
-        props::say("Total volume", fixed(vol / 1000, "cm³").c_str());
+          if (o->kind() == GeomKind::Solid) vol += measure::volume(measuredAs(*o));
+        props::say("Total volume", fixed(vol, unitOf(a_.doc_, "³")).c_str());
       }
       props::end();
     }
-    if (work > 300 && ImGui::Button("Work out the total volume")) a_.measureAll();
+    if (work > 300 && ImGui::Button("Work out the total volume")) {
+      a_.measureAll();
+      measureFlat(p.objs);
+    }
   }
   ImGui::Spacing();
   if (ImGui::Button("Match...")) a_.runShortcut("MatchProperties");
@@ -438,7 +472,7 @@ void PropertiesUi::arrows(const Picked& p) {
       ImGui::EndCombo();
     }
   }
-  props::row("Size (mm)");
+  props::row(("Size (" + unitOf(a_.doc_) + ")").c_str());
   const auto size = shared(p.objs, [&](const Object& o) { return get(o).size; });
   number("##arrowsize", size.value_or(3), size.has_value(), p.ids, [set](double v, const Ids& ids) {
     if (v > 0) set(ids, [&](CurveArrows& a) { a.size = v; });
@@ -507,12 +541,12 @@ void PropertiesUi::geometry(const Object& o) {
         if (t == GeomAbs_Line) props::say("Kind", "Line");
         else if (t == GeomAbs_Circle) {
           props::say("Kind", std::abs(c.LastParameter() - c.FirstParameter() - 2 * kPiP) < 1e-6 ? "Circle" : "Arc");
-          props::say("Radius", fixed(c.Circle().Radius(), "mm").c_str());
+          props::say("Radius", fixed(c.Circle().Radius(), unitOf(a_.doc_)).c_str());
           const gp_Pnt q = c.Circle().Location();
           props::say("Centre", point({q.X(), q.Y(), q.Z()}).c_str());
         } else if (t == GeomAbs_Ellipse) {
           props::say("Kind", "Ellipse");
-          props::say("Radii", (num(c.Ellipse().MajorRadius()) + " and " + num(c.Ellipse().MinorRadius()) + " mm").c_str());
+          props::say("Radii", (num(c.Ellipse().MajorRadius()) + " and " + num(c.Ellipse().MinorRadius()) + " " + unitOf(a_.doc_)).c_str());
         } else {
           props::say("Kind", t == GeomAbs_BezierCurve ? "Bezier" : "NURBS curve");
           if (t == GeomAbs_BSplineCurve) {
@@ -524,7 +558,7 @@ void PropertiesUi::geometry(const Object& o) {
         }
       } else props::say("Segments", std::to_string(e.Extent()).c_str());
       props::say("Closed", BRep_Tool::IsClosed(o.shape) ? "Yes" : "No");
-      props::say("Length", fixed(measure::length(o), "mm").c_str());
+      props::say("Length", fixed(measure::length(o), unitOf(a_.doc_)).c_str());
     } else if (k == GeomKind::Mesh) {
       if (auto m = mesh::of(o.shape)) {
         props::say("Vertices", std::to_string(m->v.size()).c_str());
@@ -541,19 +575,23 @@ void PropertiesUi::geometry(const Object& o) {
   }
   // Worked out once for a shape. One with many faces waits until it is asked for.
   if (o.subd) props::say("Cage", std::to_string(o.subd->cage.f.size()).append(" faces").c_str());
-  const bool waits = !measure::known(o) && measure::faces(o) > 60;
-  const BBox b = waits ? measure::box(o) : measure::exactBox(o);
+  const Object& real = measuredAs(o);
+  const bool waits = !measure::known(real) && measure::faces(real) > 60;
+  const BBox b = waits ? measure::box(real) : measure::exactBox(real);
   if (k != GeomKind::Point) {
     const Vec3 s = b.size();
-    props::say(waits ? "About (mm)" : "Size (mm)", (num(s.x) + " × " + num(s.y) + " × " + num(s.z)).c_str());
+    props::say(((waits ? "About (" : "Size (") + unitOf(a_.doc_) + ")").c_str(), (num(s.x) + " × " + num(s.y) + " × " + num(s.z)).c_str());
     props::say("Middle", point(b.center()).c_str());
   }
   if (!waits && plainGeometry(o)) {
-    if (k == GeomKind::Solid) props::say("Volume", fixed(measure::volume(o) / 1000, "cm³").c_str());
-    if (k == GeomKind::Solid || k == GeomKind::Surface || k == GeomKind::PolySurface) props::say("Area", fixed(measure::area(o) / 100, "cm²").c_str());
+    if (k == GeomKind::Solid) props::say("Volume", fixed(measure::volume(real), unitOf(a_.doc_, "³")).c_str());
+    if (k == GeomKind::Solid || k == GeomKind::Surface || k == GeomKind::PolySurface) props::say("Area", fixed(measure::area(real), unitOf(a_.doc_, "²")).c_str());
   }
   props::end();
-  if (waits && ImGui::Button("Measure it exactly")) a_.measureAll();
+  if (waits && ImGui::Button("Measure it exactly")) {
+    a_.measureAll();
+    if (auto kept = a_.doc_.get(o.id)) measureFlat({kept});
+  }
 }
 
 // ---- faces and edges picked on their own ----------------------------------------------------------------
@@ -579,7 +617,7 @@ void PropertiesUi::partsPage() {
       if (refEdge(r) >= 1 && refEdge(r) <= m.Extent()) attempt([&] {
           Object one;
           one.shape = m(refEdge(r));
-          of = (isFaceRef(r) ? fixed(measure::area(one) / 100, "cm²") : fixed(measure::length(one), "mm")) + " " + of;
+          of = (isFaceRef(r) ? fixed(measure::area(one), unitOf(a_.doc_, "²")) : fixed(measure::length(one), unitOf(a_.doc_))) + " " + of;
         });
     }
     props::say(what.c_str(), of.c_str());
@@ -872,8 +910,10 @@ void PropertiesUi::viewRows(ViewPanel& v) {
     if (v.cam.kind == render::ViewKind::Perspective && !v.cam.parallel) {
       props::row("Lens length (mm)");
       const double lens = 12.0 / std::tan(v.cam.fovYDeg * kPiP / 360);
-      number("##lens", std::round(lens * 100) / 100, true, {}, [&v](double mm, const Ids&) {
-        if (mm > 1 && mm < 1000) v.cam.fovYDeg = 2 * std::atan(12.0 / mm) * 180 / kPiP;
+      // A lens is in mm in every file.
+      text("##lens", num(std::round(lens * 100) / 100), "", {}, [&v](const std::string& s, const Ids&) {
+        double mm = 0;
+        if (parseLengthText(s, LengthUnit::Millimetre, mm) && mm > 1 && mm < 1000) v.cam.fovYDeg = 2 * std::atan(12.0 / mm) * 180 / kPiP;
       });
     }
     props::row("Tilt (°)");
@@ -908,7 +948,10 @@ void PropertiesUi::layoutPage() {
   });
   auto size = [&](const char* label, const char* id, double Layout::* m, double least) {
     props::row(label);
-    number(id, n.*m, true, page, [this, m, least](double v, const Ids& of) {
+    // So is paper.
+    text(id, num(n.*m), "", page, [this, m, least](const std::string& s, const Ids& of) {
+      double v = 0;
+      if (!parseLengthText(s, LengthUnit::Millimetre, v) || !std::isfinite(v)) return;
       attempt([&] {
         a_.doc_.editState("Layout properties", [&](Document::State& s) {
           for (auto& x : s.layouts)
@@ -937,7 +980,7 @@ void PropertiesUi::filePage() {
     props::say("Current layer", cur ? doc.layerPath(cur->id).c_str() : "");
     props::say("Units", unitName(doc.state().units));
     char tol[32];
-    std::snprintf(tol, sizeof tol, "%g mm", doc.state().absoluteTolerance);
+    std::snprintf(tol, sizeof tol, "%g %s", doc.state().absoluteTolerance, unitName(doc.state().units));
     props::say("Tolerance", tol);
     props::end();
   }
@@ -969,8 +1012,8 @@ void PropertiesUi::detailsWindow() {
     s += "Layer: " + (l ? a_.doc_.layerPath(l->id) : std::string("?")) + "\n";
     if (o->subd) s += subd::describe(o->subd->cage) + "\n";
     else if (plainGeometry(*o)) s += measure::describe(*o) + "\n";
-    const BBox b = measure::box(*o);
-    s += "Box from " + point(b.min) + " to " + point(b.max) + " mm\n";
+    const BBox b = measure::box(measuredAs(*o));
+    s += "Box from " + point(b.min) + " to " + point(b.max) + " " + unitOf(a_.doc_) + "\n";
     if (!o->groups.empty()) {
       s += "Groups:";
       for (auto& g : o->groups) s += " " + g;

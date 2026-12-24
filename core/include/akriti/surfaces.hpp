@@ -32,14 +32,21 @@ TopoDS_Shape patch(const std::vector<TopoDS_Shape>& curvesAndPoints, int spans =
 TopoDS_Shape srfPt(const std::vector<Vec3>& corners);
 // Extrude surfaces into solids (or open polysurfaces when the surface is open on its own).
 TopoDS_Shape extrudeSrf(const TopoDS_Shape& surface, const Vec3& direction);
+// With cap a closed curve gives a solid; the apex must then lie outside the curve's plane.
 TopoDS_Shape extrudeCrvToPoint(const TopoDS_Shape& curve, const Vec3& apex, bool cap = true);
-// Extrude a flat curve by `distance` along `normal` with a draft angle (degrees, positive narrows).
+// The way a curve is extruded, as a unit vector: square to its own plane when it is flat, on the side the
+// construction plane's normal points to. Straight and crooked curves, and faces, go along that normal.
+Vec3 extrudeDirection(const TopoDS_Shape& curve, const Vec3& cplaneNormal);
+// Extrude a closed flat curve by `distance` along its extrudeDirection, with a draft angle in degrees:
+// positive narrows, whichever way the distance goes.
 TopoDS_Shape extrudeCrvTapered(const TopoDS_Shape& curve, const Vec3& normal, double distance, double angleDeg);
-// Revolve a profile about an axis, with a rail curve setting its distance from the axis.
+// Revolve a profile about an axis while it follows a rail curve, which sets its distance from the axis and
+// lifts it along the axis. Exact: corners of either curve stay corners.
 TopoDS_Shape railRevolve(const TopoDS_Shape& profile, const TopoDS_Shape& rail, const Vec3& axisStart,
                          const Vec3& axisEnd);
 
-// Rebuild with a given number of control points and degree (curves and single surfaces).
+// Rebuild with exactly this number of control points and this degree (curves and single surfaces), as near the
+// old shape as they allow. Curve ends, trims and the side a surface faces stay; smooth closed shapes stay so.
 TopoDS_Shape rebuild(const TopoDS_Shape& s, int pointCount, int degree);
 // Isocurves of the surface under `at`: direction "U", "V" or "Both"; trimmed to the face.
 std::vector<TopoDS_Shape> extractIsocurve(const TopoDS_Shape& surface, const Vec3& at, const std::string& direction);
@@ -67,9 +74,10 @@ std::vector<TopoDS_Shape> contour(const TopoDS_Shape& s, const Vec3& base, const
 std::pair<TopoDS_Shape, std::vector<TopoDS_Shape>> extractFaces(const TopoDS_Shape& s, const std::vector<TopoDS_Shape>& faces);
 // DupFaceBorder: the outer and inner loops of one face.
 std::vector<TopoDS_Shape> dupFaceBorder(const TopoDS_Shape& face);
-// ExtrudeSrfToPoint: every face of a surface lofted to an apex (closed when the surface is closed by it).
+// ExtrudeSrfToPoint: a surface or open polysurface with walls from all its borders, holes too, to an apex.
 TopoDS_Shape extrudeSrfToPoint(const TopoDS_Shape& surface, const Vec3& apex);
-// ExtrudeSrfTapered: a flat surface pushed along its normal with a draft angle.
+// ExtrudeSrfTapered: a single flat surface pushed along its own normal, on the side `normal` points to, with
+// a draft angle. Holes stay, and widen as the solid narrows.
 TopoDS_Shape extrudeSrfTapered(const TopoDS_Shape& surface, const Vec3& normal, double distance, double angleDeg);
 // ExtrudeSrfAlongCrv / ExtrudeCrvAlongCrv along a path curve (the profile is moved, not rotated).
 TopoDS_Shape extrudeAlongCurve(const TopoDS_Shape& profile, const TopoDS_Shape& path);
@@ -130,9 +138,11 @@ TopoDS_Shape splitEdge(const TopoDS_Shape& owner, const TopoDS_Shape& edge, cons
 TopoDS_Shape mergeEdge(const TopoDS_Shape& owner);  // edges that meet smoothly along one face become one
 TopoDS_Shape drape(const std::vector<TopoDS_Shape>& targets, const Vec3& corner0, const Vec3& corner1,
                    const Vec3& down, int samplesU, int samplesV);
+// A single surface at this degree with few control points, within the tolerance or not at all. Trims stay.
 TopoDS_Shape fitSrf(const TopoDS_Shape& s, int degree, double tolerance);
 struct SurfaceFrame { Vec3 origin, xAxis, yAxis, normal; };
 SurfaceFrame frameAt(const TopoDS_Shape& surface, const Vec3& near);
+// Even places over a surface. The seam of a closed one is not used twice, and a pole counts once.
 std::vector<SurfaceFrame> frameGrid(const TopoDS_Shape& surface, int uCount, int vCount);
 
 // ---- sixth set

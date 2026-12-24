@@ -7,6 +7,7 @@
 
 #include <akriti/blocks.hpp>
 #include <akriti/geometry.hpp>
+#include <akriti/units.hpp>
 
 #include <imgui.h>
 
@@ -405,6 +406,7 @@ bool App::moveObjects(const std::vector<ObjectId>& ids, const Vec3& delta, bool 
     if (say) print(m);
   });
   s.cplane = Plane::worldXY();
+  s.setScripted(true);  // not the user's last options (Vertical, Copy), and nothing remembered from here
   doc_.selectOnly(ids);
   s.start(copy ? "Copy" : "Move");
   if (s.currentInput() && s.currentInput()->kind == InputKind::Objects) {
@@ -580,6 +582,28 @@ void App::copyToClipboard() {
 
 void App::pasteFromClipboard() {
   if (clipboard_.empty()) return print("Nothing copied yet (Ctrl+C copies the selected objects)");
+  // Copied in a file of another unit: everything copied is brought to this one's first, the size it was,
+  // and stays in it for the next paste.
+  const LengthUnit unit = doc_.state().units;
+  if (clipFrom_.units != unit) {
+    try {
+      Document other;
+      other.editState("Paste", [&](Document::State& s) {
+        s = clipFrom_;
+        s.objects.clear();
+        s.blockEdit.reset();
+      });
+      std::vector<ObjectId> as;
+      for (auto& c : clipboard_) as.push_back(other.add(c.object));
+      units::change(other, unit, true);
+      std::vector<Object> now;
+      for (auto id : as) now.push_back(*other.get(id));
+      for (std::size_t i = 0; i < now.size(); ++i) clipboard_[i].object = std::move(now[i]);
+      clipFrom_ = other.state();
+    } catch (const std::exception& e) {
+      return print(std::string("Could not bring what was copied to this file's unit: ") + e.what());
+    }
+  }
   Transaction tx(doc_, "Paste");
   std::vector<ObjectId> made;
   std::map<int, int> blockIds;

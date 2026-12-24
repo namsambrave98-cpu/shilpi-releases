@@ -809,6 +809,13 @@ void reshape(Object& o, SubD s) {
   o.names = nameFresh(o.shape, nextTag("subd"));
 }
 
+TopoDS_Shape smoothShape(const Object& o) {
+  if (!o.subd || !o.subd->cage.flat) return o.shape;
+  SubD s = o.subd->cage;
+  s.flat = false;
+  return form(std::move(s))->shape;
+}
+
 // ---- after a change of the shape ---------------------------------------------------------------------------
 
 namespace {

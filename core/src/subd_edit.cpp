@@ -732,16 +732,18 @@ std::vector<std::vector<int>> openLoops(const SubD& s) {
   return r;
 }
 
-SubD bridged(const SubD& s, const std::vector<int>& A, const std::vector<int>& B, int segments) {
-  if (A.size() != B.size()) throw GeometryError("both sides need the same number of edges; they have " + std::to_string(A.size()) + " and " + std::to_string(B.size()) + ". InsertEdge adds some.");
+SubD bridged(const SubD& s, const std::vector<int>& A, const std::vector<int>& B, int segments, bool ring) {
+  const size_t ends = ring ? 0 : 1;                // a row has one edge less than points
+  if (A.size() != B.size()) throw GeometryError("both sides need the same number of edges; they have " + std::to_string(A.size() - ends) + " and " + std::to_string(B.size() - ends) + ". InsertEdge adds some.");
   const int n = int(A.size());
-  if (n < 3) throw GeometryError("pick a ring of edges on each side");
+  if (n < (ring ? 3 : 2)) throw GeometryError(ring ? "pick a ring of edges on each side" : "pick edges on each side");
   segments = std::clamp(segments, 1, 64);
   int best = 0;
   double least = 1e300;
   Vec3 ca, cb;
   for (int i = 0; i < n; ++i) ca += s.v[S(A[S(i)])] / double(n), cb += s.v[S(B[S(i)])] / double(n);
-  for (int k = 0; k < n; ++k) {
+  if (!ring) best = n - 1;                         // against each other, as the borders are gone round
+  for (int k = 0; ring && k < n; ++k) {
     double d = 0;
     // As if both lay over one another, so that a ring opposite is not judged by its distance.
     for (int i = 0; i < n; ++i) d += ((s.v[S(A[S(i)])] - ca) - (s.v[S(B[S(((k - i) % n + n) % n)])] - cb)).length();
@@ -755,9 +757,12 @@ SubD bridged(const SubD& s, const std::vector<int>& A, const std::vector<int>& B
     std::vector<Vec3> out;
     for (int v : l) {
       Vec3 d;
-      for (int e : net.vertexEdges[S(v)]) {
+      // The ends of a row lie on a border that goes on: only edges from inside say how the surface arrives there.
+      const auto& es = net.vertexEdges[S(v)];
+      const bool inner = !ring && std::any_of(es.begin(), es.end(), [&](int e) { return !net.open(e); });
+      for (int e : es) {
         const int o = net.edges[S(e)][0] == v ? net.edges[S(e)][1] : net.edges[S(e)][0];
-        if (!in.count(o)) d += unit(s.v[S(v)] - s.v[S(o)]);
+        if (!in.count(o) && !(inner && net.open(e))) d += unit(s.v[S(v)] - s.v[S(o)]);
       }
       out.push_back(unit(d));
     }
@@ -780,7 +785,7 @@ SubD bridged(const SubD& s, const std::vector<int>& A, const std::vector<int>& B
       next.push_back(int(r.v.size()));
       r.v.push_back(p * h1 + ta[S(i)] * (l * h2) + q * h3 + tb[S(j)] * (l * h4));
     }
-    for (int i = 0; i < n; ++i) r.f.push_back({row[S((i + 1) % n)], row[S(i)], next[S(i)], next[S((i + 1) % n)]});
+    for (int i = 0; i < (ring ? n : n - 1); ++i) r.f.push_back({row[S((i + 1) % n)], row[S(i)], next[S(i)], next[S((i + 1) % n)]});
     row = next;
   }
   return r;

@@ -4,6 +4,7 @@
 #include <akriti/mesh.hpp>
 #include <akriti/geometry.hpp>
 #include <akriti/nurbs.hpp>
+#include <akriti/subd.hpp>
 
 #include "command_helpers.hpp"
 
@@ -386,6 +387,69 @@ std::vector<TopoDS_Shape> piecesOf(const TopoDS_Shape& s) {
   return r;
 }
 
+// Do two cages have an open side in common?
+bool sidesMeet(const SubD& a, const SubD& b, double tol) {
+  auto open = [](const SubD& s) {
+    const subd::Net n(s);
+    std::vector<std::pair<Vec3, Vec3>> r;
+    for (std::size_t e = 0; e < n.edges.size(); ++e)
+      if (n.open(int(e))) r.push_back({s.v[std::size_t(n.edges[e][0])], s.v[std::size_t(n.edges[e][1])]});
+    return r;
+  };
+  const auto x = open(a), y = open(b);
+  auto at = [tol](const Vec3& p, const Vec3& q) { return (p - q).length() <= tol; };
+  for (auto& [p, q] : x)
+    for (auto& [s, t] : y)
+      if ((at(p, s) && at(q, t)) || (at(p, t) && at(q, s))) return true;
+  return false;
+}
+
+// SubD objects whose open sides lie on one another become one SubD. The seams stay sharp, so nothing
+// changes its form; RemoveCrease makes them smooth. The first object of each lends its layer and name.
+std::string joinSubDs(CommandContext& c, const std::vector<ObjectId>& ids, double tol) {
+  struct Group {
+    SubD cage;
+    std::vector<ObjectId> of;
+  };
+  std::vector<Group> all;
+  for (auto id : ids) all.push_back({c.doc().get(id)->subd->cage, {id}});
+  for (std::size_t i = 0; i < all.size(); ++i)
+    for (std::size_t k = i + 1; k < all.size();) {
+      if (!sidesMeet(all[i].cage, all[k].cage, tol)) {
+        ++k;
+        continue;
+      }
+      SubD s;
+      try {
+        s = subd::joined({&all[i].cage, &all[k].cage}, tol, true);
+      } catch (const GeometryError&) {
+        s = {};
+      }
+      if (s.f.size() != all[i].cage.f.size() + all[k].cage.f.size() || !subd::trouble(s).empty()) {
+        ++k;   // a third face at an edge, say: that one stays by itself
+        continue;
+      }
+      all[i].cage = std::move(s);
+      all[i].of.insert(all[i].of.end(), all[k].of.begin(), all[k].of.end());
+      all.erase(all.begin() + std::ptrdiff_t(k));
+      k = i + 1;   // what did not touch before may do so now
+    }
+  if (all.size() == ids.size())
+    throw GeometryError("no edges of these SubD objects match, so nothing was joined; both sides need the same edges, and InsertEdge or Stitch can bring them together");
+  int closed = 0;
+  for (auto& g : all) {
+    if (g.of.size() < 2) continue;
+    closed += subd::closed(g.cage) ? 1 : 0;
+    Object o = *c.doc().get(g.of[0]);
+    o.history.reset();
+    subd::reshape(o, std::move(g.cage));
+    c.doc().replace(g.of[0], o);
+    c.created.push_back(g.of[0]);
+    for (std::size_t i = 1; i < g.of.size(); ++i) c.doc().remove(g.of[i]);
+  }
+  return std::to_string(ids.size()) + " SubD objects joined into " + std::to_string(all.size()) + (closed ? ", " + std::to_string(closed) + " closed" : "") + "; RemoveCrease makes the seams smooth";
+}
+
 // Joins surfaces and leaves apart what does not touch. The first object lends its layer and name.
 void joinInto(CommandContext& c, const std::vector<ObjectId>& ids, double tol, bool nonManifold, const char* tag) {
   std::vector<NamedShape> in;
@@ -711,6 +775,27 @@ void registerNurbsEditCommands(CommandRegistry& r) {
               if (hasFaces(o)) surfaces.push_back(id);
               else if (isCurve(o)) curves.push_back(id);
               else if (o.kind() == GeomKind::Mesh) meshes.push_back(id);
+            }
+            // Two SubD objects or more join as SubD, by themselves; a single one joins surfaces as a surface.
+            auto soft = [&](ObjectId id) { return c.doc().get(id)->subd != nullptr; };
+            if (std::count_if(surfaces.begin(), surfaces.end(), soft) >= 2) {
+              std::vector<ObjectId> subds;
+              for (auto id : surfaces)
+                if (soft(id)) subds.push_back(id);
+              std::erase_if(surfaces, soft);
+              const bool more = curves.size() >= 2 || surfaces.size() >= 2 || meshes.size() >= 2;
+              std::string said;
+              try {
+                said = joinSubDs(c, subds, 2 * c.doc().state().absoluteTolerance);
+              } catch (const GeometryError& e) {
+                if (!more) throw;
+                said = e.what();
+              }
+              if (!more) {
+                c.resultMessage = said;
+                return;
+              }
+              c.print(said);
             }
             if (meshes.size() >= 2) {
               // Meshes become one object; their vertices stay as they are (Weld joins those).

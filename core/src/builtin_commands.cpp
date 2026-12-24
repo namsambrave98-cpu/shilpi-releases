@@ -11,6 +11,7 @@
 #include <TopoDS_Iterator.hxx>
 #include <akriti/commands.hpp>
 #include <akriti/mesh.hpp>
+#include <akriti/subd.hpp>
 #include <akriti/clipping.hpp>
 #include <akriti/bim.hpp>
 #include <akriti/drafting.hpp>
@@ -192,18 +193,22 @@ void registerBuiltinCommands(CommandRegistry& r) {
   {
     CommandDef d;
     d.name = "ExtrudeCrv", d.aliases = {"Extrude", "Ext"}, d.group = "Solids", d.persona = Persona::Model;
-    d.help = "Extrude curves straight along the construction plane normal; Solid=No leaves the ends open";
+    d.help = "Extrude curves straight, square to their own plane (lines and crooked curves along the construction plane normal); Solid=No leaves the ends open";
     auto what = [] { return objs("Curves or surfaces to extrude", [](const Object& o) { return notMesh(o) && o.kind() != GeomKind::Solid; }); };
     d.inputs = {what(), num("Extrusion distance", "10")};
     d.trailingToggle = "Solid";
-    // The distance is measured along the normal from the middle of what is extruded.
+    // Each flat curve goes square to its own plane. The distance is measured from the middle of what is
+    // extruded, along the direction of the first.
+    auto way = [](const Document& doc, const std::vector<ObjectId>& ids, const Vec3& normal) {
+      return ids.empty() ? normal : srf::extrudeDirection(shapeOfRef(doc, ids.front()), normal);
+    };
     auto base = [](const Document& doc, const std::vector<ObjectId>& ids) {
       BBox b;
       for (auto id : ids)
         if (auto o = doc.get(refObject(id))) b.add(geom::boundingBox(o->shape));
       return b.valid() ? b.center() : Vec3{};
     };
-    d.next = [what, base](const Answers& a) -> std::optional<InputSpec> {
+    d.next = [what, base, way](const Answers& a) -> std::optional<InputSpec> {
       if (!a.has("obj")) {
         auto s = what();
         s.key = "obj";
@@ -213,19 +218,20 @@ void registerBuiltinCommands(CommandRegistry& r) {
       auto s = pt("Extrusion distance");
       s.key = "distance", s.orNumber = true, s.defaultValue = "10";
       const Vec3 from = base(a.doc, a.objects("obj"));
-      s.from = from, s.alongLine = std::pair<Vec3, Vec3>{from, a.cplane.normal()};
+      s.from = from, s.alongLine = std::pair<Vec3, Vec3>{from, way(a.doc, a.objects("obj"), a.cplane.normal())};
       s.options = {OptionSpec::toggle("Solid", true), OptionSpec::toggle("BothSides", false, false), OptionSpec::toggle("DeleteInput", false)};
       return s;
     };
-    auto make = [base](CommandContext& c) {
+    auto make = [base, way](CommandContext& c) {
       auto a = c.a();
       const auto ids = a.objects("obj");
-      const Vec3 n = c.cplane().normal();
-      const double distance = a.isNumber("distance") ? a.number("distance") : (a.point("distance") - base(c.doc(), ids)).dot(n);
+      const Vec3 up = c.cplane().normal(), first = way(c.doc(), ids, up);
+      const double distance = a.isNumber("distance") ? a.number("distance") : (a.point("distance") - base(c.doc(), ids)).dot(first);
       const bool solid = a.opt("Solid") != "No", both = a.on("BothSides");
-      const Vec3 dir = n * (both ? 2 * distance : distance);
       // Both sides: the profile starts a distance behind where it was drawn.
-      auto profile = [&](const NamedShape& p) { return both ? geom::move(p, n * -distance) : p; };
+      auto extruded = [&](const NamedShape& p, const Vec3& n, bool cap) {
+        return geom::extrude(both ? geom::move(p, n * -distance) : p, n * (both ? 2 * distance : distance), cap);
+      };
       std::vector<NamedShape> made;
       // Closed curves one inside another extrude as one solid with holes (walls from two
       // outlines), when they lie in one plane.
@@ -236,13 +242,13 @@ void registerBuiltinCommands(CommandRegistry& r) {
         if (curves.size() == ids.size()) try {
             const std::vector<TopoDS_Shape> faces = geom::planarRegions(curves);
             if (faces.size() < curves.size()) {
-              for (auto& f : faces) made.push_back(geom::extrude(profile(NamedShape{f, {}}), dir, true));
+              for (auto& f : faces) made.push_back(extruded(NamedShape{f, {}}, srf::extrudeDirection(srf::dupFaceBorder(f).front(), up), true));
               return made;
             }
           } catch (const std::exception&) {  // an open or crooked curve: one by one below
           }
       }
-      for (auto id : ids) made.push_back(geom::extrude(profile(named(c.doc(), id)), dir, solid));
+      for (auto id : ids) made.push_back(extruded(named(c.doc(), id), srf::extrudeDirection(shapeOfRef(c.doc(), id), up), solid));
       return made;
     };
     d.run = [make](CommandContext& c) {
@@ -369,6 +375,19 @@ void registerBuiltinCommands(CommandRegistry& r) {
             auto ids = c.objects(0);
             for (auto id : ids) s.push_back(named(c.doc(), id));
             auto res = geom::booleanUnion(s);
+            // Solids that nowhere meet come back as they were: say so and leave them apart.
+            auto solids = [](const TopoDS_Shape& x) {
+              int n = 0;
+              for (TopExp_Explorer e(x, TopAbs_SOLID); e.More(); e.Next()) ++n;
+              return n;
+            };
+            int before = 0;
+            bool closed = true;
+            for (auto& x : s) {
+              const int n = solids(x.shape);
+              before += n, closed = closed && n > 0;
+            }
+            if (closed && solids(res.shape) >= before) throw GeometryError("the objects do not meet, so there is nothing to join and nothing was changed");
             auto first = c.doc().get(ids[0]);
             Object o = *first;
             o.shape = res.shape;
@@ -386,11 +405,19 @@ void registerBuiltinCommands(CommandRegistry& r) {
             auto cutters = c.objects(1);
             std::vector<NamedShape> tools;
             for (auto id : cutters) tools.push_back(named(c.doc(), id));
+            int missed = 0;
             for (auto id : targets) {
-              auto res = geom::booleanDifference(named(c.doc(), id), tools);
+              const NamedShape was = named(c.doc(), id);
+              auto res = geom::booleanDifference(was, tools);  // throws when nothing would be left
+              if (geom::sameExtent(was.shape, res.shape)) {
+                ++missed;
+                continue;
+              }
               replaceGeometry(c, id, res);
               c.created.push_back(id);
             }
+            if (c.created.empty()) throw GeometryError("the cutters do not reach the objects, so nothing was changed");
+            if (missed) c.print(std::to_string(missed) + (missed == 1 ? " object is" : " objects are") + " not reached by the cutters and stayed as before");
             if (c.text(2) == "Yes")
               for (auto id : cutters) c.doc().remove(id);
           }});
@@ -1117,7 +1144,8 @@ void registerBuiltinCommands(CommandRegistry& r) {
               c.addResult(fresh(srf::drape(targets, c.point(0), c.point(1), c.cplane().normal() * -1.0, n, n), "drape"));
             }});
     add(r, {"FitSrf", {}, "Refit surfaces with fewer control points within a tolerance", "Surfaces", Persona::All,
-            {srfIn("Surfaces"), num("Degree", "3"), sized(num("Fitting tolerance", "0.01"))},
+            {objs("Single surfaces", [](const Object& o) { return o.kind() == GeomKind::Surface; }), num("Degree", "3"),
+             sized(num("Fitting tolerance", "0.01"))},
             [replaceEach](CommandContext& c) {
               int d = c.integer(1);
               double t = c.number(2);
@@ -1490,7 +1518,7 @@ void registerBuiltinCommands(CommandRegistry& r) {
               double sum = 0;
               const auto ids = c.objects(0);
               for (auto id : ids) {
-                const double v = f(c.doc().get(id)->shape);
+                const double v = f(subd::smoothShape(*c.doc().get(id)));  // a flat-shown SubD measures smooth
                 sum += v;
                 os << "#" << id << ": " << fmt(v) << " " << unit << "\n";
               }

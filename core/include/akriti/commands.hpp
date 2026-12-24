@@ -76,7 +76,7 @@ struct InputSpec {
   std::function<Vec3(const Vec3&)> adjust;  // Point: where the picked point really goes (on an axis, in a plane)
   std::optional<std::pair<Vec3, Vec3>> alongLine;  // Point: held on this line (a point on it, its direction)
   TopoDS_Shape onShape;                  // Point: held on this curve or surface
-  std::optional<Vec3> from;              // Point: the rubber band starts here, not at the last point
+  std::optional<Vec3> from;              // Point: the rubber band starts here, not at the last point. Number: a click measures from here
   bool rubberBand = true;                // Point: draw the line from the last point
   bool window = false;                   // show the options in a window as well (Make2D, Hatch, TextObject)
 };
@@ -145,7 +145,7 @@ class Answers {
           const ViewInfo& view)
       : doc(doc), cplane(cplane), startCPlane(startCPlane), view(view), keys_(keys), values_(values), options_(options) {}
   const Document& doc;
-  const Plane& cplane;                   // of the view last clicked in
+  const Plane& cplane;                   // of the view last clicked in; for shapes drawn from a point, of the first pick
   const Plane& startCPlane;              // where the command was started
   const ViewInfo& view;
 
@@ -401,6 +401,10 @@ class CommandSession {
   bool refreshStep();                    // ask the command what comes next; true when there is nothing more
   bool optionToken(const std::string& tok);
   void store(InputValue v);
+  // The plane the command works on: the first pick's for shapes drawn from a point, else the last view's.
+  const Plane& workPlane() const { return heldCPlane_ ? *heldCPlane_ : cplane; }
+  std::optional<InputSpec> promptAfterList() const;      // what Enter would ask next, for a list being picked
+  bool fitsNextPrompt(const std::string& tok) const;     // may a word end the list and answer that prompt?
 
   Document& doc_;
   std::function<void(const std::string&)> print_;
@@ -425,6 +429,9 @@ class CommandSession {
   std::vector<std::string> keys_;
   OptionValues options_;
   Plane startCPlane_;
+  std::optional<Plane> heldCPlane_;      // where the first point of a drawn shape was picked
+  bool wordsFollow_ = true;              // free words may follow a list on the same line (scripts), not typed alone
+  bool refused_ = false;                 // the last word typed at a list was not understood
   std::string wantOption_;               // the option whose value is typed next ("Number" then 5)
 };
 
