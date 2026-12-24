@@ -14,7 +14,7 @@ Contributors: start with `CONTRIBUTING.md`.
 
 ## Where things stand
 
-- Version **0.3.0**, the source of the 0.3.0 builds (tag `source-v0.3.0`) plus this handover and the release scripts.
+- Version **0.3.0**, the source of the 0.3.0 builds (commit `1cda258`) plus this handover and the release scripts.
 - Developed 22 to 24 December 2026. History: `CHANGELOG.md`, branches: `docs/handover/BRANCHES.md`.
 - Linux: builds, unit tests pass. Windows x64 0.3.0 was cross-built; its tests passed under Wine.
 - **0.3.0 has not been run on a real Windows PC by its builders.** An installed 0.2.0 did start on a

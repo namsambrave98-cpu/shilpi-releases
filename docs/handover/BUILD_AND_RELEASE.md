@@ -49,7 +49,7 @@ helper for x64; building the Grasshopper plug-in; `make_setup.sh` on the release
 
 1. Raise the version in `CMakeLists.txt` and `vcpkg.json`; update `CHANGELOG.md` and the zip notes in
    `packaging/windows/zip/`.
-2. Build both kinds and test. Tag the source `source-vX.Y.Z`.
+2. Build both kinds and test. Note the source commit in `docs/handover/BRANCHES.md`.
 3. On this repository (`shilpi-releases`) create release `vX.Y.Z` with both setups, both update lists
    and the OpenCASCADE patch (LGPL). Leave "pre-release" off.
    **Installed copies trust these files:** anyone with write access here can publish an update.
