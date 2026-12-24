@@ -369,6 +369,8 @@ std::vector<const CommandDef*> CommandRegistry::all() const {
 
 // ---- session -----------------------------------------------------------------------
 
+void forgetCommandOptions() { rememberedOptions().clear(); }
+
 CommandSession::CommandSession(Document& doc, std::function<void(const std::string&)> print)
     : doc_(doc), print_(std::move(print)) {}
 
