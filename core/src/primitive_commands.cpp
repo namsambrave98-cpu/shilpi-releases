@@ -1,0 +1,578 @@
+// The everyday shapes, each with the other ways of drawing it that NURBS modellers expect: from a
+// centre, from three points, standing up, by a diameter and so on. An option is picked at the
+// prompt that offers it, by its name or its underlined letter. The plain path asks what it always
+// did, in the same order, so scripts go on working.
+#include <akriti/commands.hpp>
+#include <akriti/geometry.hpp>
+#include <akriti/surfaces.hpp>
+
+#include "command_helpers.hpp"
+
+#include <BRepAdaptor_Surface.hxx>
+#include <BRep_Builder.hxx>
+#include <TopExp_Explorer.hxx>
+#include <TopoDS.hxx>
+#include <TopoDS_Compound.hxx>
+
+#include <algorithm>
+#include <cmath>
+
+namespace ak {
+
+using namespace cmdutil;
+using Opt = OptionSpec;
+using Next = std::optional<InputSpec>;
+
+namespace {
+
+constexpr double kPi = 3.14159265358979323846;
+
+InputSpec point(const std::string& prompt, const std::string& key, std::vector<Opt> options = {}) {
+  InputSpec s = pt(prompt);
+  s.key = key, s.options = std::move(options);
+  return s;
+}
+// A point, or a number typed in its place.
+InputSpec either(const std::string& prompt, const std::string& key, std::vector<Opt> options = {}, const std::string& def = "") {
+  InputSpec s = point(prompt, key, std::move(options));
+  s.orNumber = true, s.defaultValue = def;
+  return s;
+}
+InputSpec number(const std::string& prompt, const std::string& key, const std::string& def = "", std::vector<Opt> options = {}) {
+  InputSpec s = num(prompt, def);
+  s.key = key, s.options = std::move(options);
+  return s;
+}
+
+// The part of a vector lying in the construction plane.
+Vec3 flat(const Plane& cp, const Vec3& v) { return v - cp.normal() * v.dot(cp.normal()); }
+Vec3 along(const Plane& cp, const Vec3& v) {
+  const Vec3 f = flat(cp, v);
+  return f.length() > 1e-9 ? f.normalized() : cp.xAxis;
+}
+Plane planeThrough(const Plane& cp, const Vec3& origin, const Vec3& xAxis) {
+  Plane p;
+  p.origin = origin, p.xAxis = xAxis, p.yAxis = cp.normal().cross(xAxis).normalized();
+  return p;
+}
+
+// A height or length above a point: a typed number, or the clicked point's distance from it.
+double rise(const Answers& a, const std::string& key, const Vec3& from) {
+  return a.isNumber(key) ? a.number(key) : (a.point(key) - from).dot(a.cplane.normal());
+}
+InputSpec askRise(const Answers& a, const std::string& prompt, const std::string& key, const Vec3& from, std::vector<Opt> options = {},
+                  const std::string& def = "") {
+  InputSpec s = either(prompt, key, std::move(options), def);
+  s.from = from, s.alongLine = std::pair<Vec3, Vec3>{from, a.cplane.normal()};
+  return s;
+}
+
+void command(CommandRegistry& r, const std::string& name, std::vector<std::string> aliases, const std::string& help,
+             const std::string& group, Persona persona, std::vector<InputSpec> usual, std::function<Next(const Answers&)> next,
+             std::function<std::vector<NamedShape>(CommandContext&)> make,
+             std::function<void(CommandContext&)> after = {}) {
+  CommandDef d;
+  d.name = name, d.aliases = std::move(aliases), d.help = help, d.group = group, d.persona = persona;
+  d.inputs = std::move(usual);
+  d.next = std::move(next);
+  d.run = [make, after](CommandContext& c) {
+    for (auto& s : make(c)) c.addResult(s);
+    if (after) after(c);
+  };
+  d.preview = [make](CommandContext& c, CommandPreview& out) {
+    for (auto& s : make(c)) out.shapes.push_back(s.shape);
+  };
+  add(r, std::move(d));
+}
+
+// ---- the round base of circles and round solids -----------------------------------------------
+
+struct Base {
+  Plane plane;
+  double radius = 0;
+};
+
+// Centre and radius (or diameter), the ends of a diameter, or three points around it.
+Next askBase(const Answers& a, const std::string& centre, const std::string& radius, const std::vector<Opt>& more = {}) {
+  auto with = [&](std::vector<Opt> first) {
+    first.insert(first.end(), more.begin(), more.end());
+    return first;
+  };
+  if (a.on("2Point")) {
+    if (!a.has("p1")) return point("Start of diameter", "p1", more);
+    if (!a.has("p2")) return point("End of diameter", "p2", more);
+    return std::nullopt;
+  }
+  if (a.on("3Point")) {
+    for (auto [key, prompt] : {std::pair{"p1", "First point on the circle"}, {"p2", "Second point on the circle"}, {"p3", "Third point on the circle"}})
+      if (!a.has(key)) return point(prompt, key, more);
+    return std::nullopt;
+  }
+  if (!a.has("centre")) return point(centre, "centre", with({Opt::action("2Point"), Opt::action("3Point")}));
+  if (a.has("r")) return std::nullopt;
+  const bool across = a.on("Diameter");
+  InputSpec s = number(across ? "Diameter" : radius, "r", "", across ? more : with({Opt::action("Diameter")}));
+  s.clickScale = across ? 2 : 1;
+  return s;
+}
+
+Base baseOf(const Answers& a) {
+  const Plane& cp = a.cplane;
+  if (a.on("2Point")) {
+    const Vec3 p = a.point("p1"), q = a.point("p2");
+    return {planeAt(cp, (p + q) * 0.5), flat(cp, q - p).length() / 2};
+  }
+  if (a.on("3Point")) {
+    const Vec3 p = a.point("p1"), q = a.point("p2"), s = a.point("p3");
+    const Vec3 u = q - p, v = s - p, n = u.cross(v);
+    if (n.length() < 1e-9) throw GeometryError("the three points are on one line");
+    const Vec3 c = p + (n.cross(u) * v.dot(v) + v.cross(n) * u.dot(u)) * (0.5 / n.dot(n));
+    Vec3 up = n.normalized();
+    if (up.dot(cp.normal()) < 0) up = -up;
+    Plane pl;
+    pl.origin = c, pl.xAxis = (p - c).normalized(), pl.yAxis = up.cross(pl.xAxis).normalized();
+    return {pl, (p - c).length()};
+  }
+  const double r = a.number("r");
+  return {planeAt(cp, a.point("centre")), a.on("Diameter") ? r / 2 : r};
+}
+
+// The sides of a solid without its flat ends.
+NamedShape open(const NamedShape& solid) {
+  std::vector<TopoDS_Shape> faces;
+  for (TopExp_Explorer e(solid.shape, TopAbs_FACE); e.More(); e.Next())
+    if (BRepAdaptor_Surface(TopoDS::Face(e.Current())).GetType() != GeomAbs_Plane) faces.push_back(e.Current());
+  TopoDS_Shape out;
+  if (faces.size() == 1) out = faces.front();
+  else {
+    BRep_Builder b;
+    TopoDS_Compound all;
+    b.MakeCompound(all);
+    for (auto& f : faces) b.Add(all, f);
+    out = all;
+  }
+  return {out, nameFresh(out, nextTag("open"))};
+}
+
+// ---- rectangles -------------------------------------------------------------------------------
+
+std::vector<Opt> rectangleOptions(bool rounds) {
+  std::vector<Opt> o{Opt::action("3Point"), Opt::action("Vertical"), Opt::action("Center")};
+  if (rounds) o.push_back(Opt::action("Rounded"));
+  return o;
+}
+
+Next askRectangle(const Answers& a, bool rounds) {
+  const std::vector<Opt> later = rounds ? std::vector<Opt>{Opt::action("Rounded")} : std::vector<Opt>{};
+  auto corner = [&]() -> Next {
+    if (a.on("3Point") || a.on("Vertical")) {
+      if (!a.has("a")) return point("Start of edge", "a", later);
+      if (!a.has("b")) return point("End of edge", "b", later);
+      if (a.has("size")) return std::nullopt;
+      if (a.on("Vertical")) return askRise(a, "Height", "size", a.point("b"), later);
+      InputSpec s = either("Width, or a point on the other side", "size", later);
+      s.from = a.point("b");
+      return s;
+    }
+    const bool mid = a.on("Center");
+    if (!a.has("a")) return point(mid ? "Centre of rectangle" : "First corner", "a", rectangleOptions(rounds));
+    if (!a.has("b")) return either(mid ? "Corner, or length" : "Other corner, or length", "b", later);
+    if (a.isNumber("b") && !a.has("size")) return number("Width", "size");
+    return std::nullopt;
+  };
+  if (Next s = corner()) return s;
+  if (a.on("Rounded") && !a.has("round")) return number("Corner radius", "round", "1");
+  return std::nullopt;
+}
+
+// The four corners.
+std::vector<Vec3> rectangleOf(const Answers& a) {
+  const Plane& cp = a.cplane;
+  const Vec3 p = a.point("a");
+  if (a.on("3Point") || a.on("Vertical")) {
+    const Vec3 q = a.point("b");
+    Vec3 side;
+    if (a.on("Vertical")) side = cp.normal() * rise(a, "size", q);
+    else {
+      const Vec3 across = cp.normal().cross(along(cp, q - p)).normalized();
+      side = across * (a.isNumber("size") ? a.number("size") : (a.point("size") - p).dot(across));
+    }
+    return {p, q, q + side, p + side};
+  }
+  double w, h;
+  if (a.isNumber("b")) w = a.number("b"), h = a.number("size");
+  else {
+    const Vec3 d = a.point("b") - p;
+    w = d.dot(cp.xAxis), h = d.dot(cp.yAxis);
+    if (a.on("Center")) w *= 2, h *= 2;
+  }
+  const Vec3 o = a.on("Center") ? p - cp.xAxis * (w / 2) - cp.yAxis * (h / 2) : p;
+  return {o, o + cp.xAxis * w, o + cp.xAxis * w + cp.yAxis * h, o + cp.yAxis * h};
+}
+
+NamedShape outline(const Answers& a) {
+  const std::vector<Vec3> c = rectangleOf(a);
+  if ((c[1] - c[0]).length() < 1e-9 || (c[3] - c[0]).length() < 1e-9) throw GeometryError("the rectangle needs a length and a width");
+  NamedShape s = geom::polyline(c, true);
+  if (a.on("Rounded") && a.number("round", 0) > 0) s = geom::filletCurves(s.shape, a.number("round"));
+  return s;
+}
+
+// ---- lines ------------------------------------------------------------------------------------
+
+Next askLine(const Answers& a) {
+  if (a.on("Bisector")) {
+    if (!a.has("v")) return point("Corner of the angle", "v");
+    if (!a.has("p")) return point("Point on one side", "p");
+    if (!a.has("q")) return point("Point on the other side", "q");
+    if (a.has("end")) return std::nullopt;
+    Vec3 u = along(a.cplane, a.point("p") - a.point("v")) + along(a.cplane, a.point("q") - a.point("v"));
+    if (u.length() < 1e-9) u = a.cplane.normal().cross(along(a.cplane, a.point("p") - a.point("v")));
+    InputSpec s = either("Length, or end of line", "end");
+    s.from = a.point("v"), s.alongLine = std::pair<Vec3, Vec3>{a.point("v"), u.normalized()};
+    return s;
+  }
+  if (a.on("Angled")) {
+    if (!a.has("s")) return point("Start of reference line", "s");
+    if (!a.has("e")) return point("End of reference line", "e");
+    if (!a.has("turn")) return either("Angle from it", "turn");
+    if (a.has("end")) return std::nullopt;
+    const Vec3 n = a.cplane.normal(), ref = along(a.cplane, a.point("e") - a.point("s"));
+    double deg = 0;
+    if (a.isNumber("turn")) deg = a.number("turn");
+    else {
+      const Vec3 v = flat(a.cplane, a.point("turn") - a.point("s"));
+      deg = std::atan2(ref.cross(v).dot(n), ref.dot(v)) * 180 / kPi;
+    }
+    const Vec3 u = ref * std::cos(deg * kPi / 180) + n.cross(ref) * std::sin(deg * kPi / 180);
+    InputSpec s = either("Length, or end of line", "end");
+    s.from = a.point("s"), s.alongLine = std::pair<Vec3, Vec3>{a.point("s"), u};
+    return s;
+  }
+  const bool both = a.on("BothSides");
+  if (!a.has("a")) {
+    std::vector<Opt> o{Opt::toggle("BothSides", false, false)};
+    if (!both) o.insert(o.end(), {Opt::action("Vertical"), Opt::action("Angled"), Opt::action("Bisector")});
+    return point(both ? "Middle of line" : "Start of line", "a", std::move(o));
+  }
+  if (a.has("end")) return std::nullopt;
+  if (a.on("Vertical")) return askRise(a, "Height, or end of line", "end", a.point("a"));
+  return point("End of line", "end");
+}
+
+NamedShape lineOf(const Answers& a) {
+  if (a.on("Bisector")) {
+    const Vec3 v = a.point("v");
+    Vec3 u = along(a.cplane, a.point("p") - v) + along(a.cplane, a.point("q") - v);
+    if (u.length() < 1e-9) u = a.cplane.normal().cross(along(a.cplane, a.point("p") - v));
+    u = u.normalized();
+    const double len = a.isNumber("end") ? a.number("end") : (a.point("end") - v).dot(u);
+    return geom::line(v, v + u * len);
+  }
+  if (a.on("Angled")) {
+    const Vec3 s = a.point("s"), n = a.cplane.normal(), ref = along(a.cplane, a.point("e") - s);
+    double deg = 0;
+    if (a.isNumber("turn")) deg = a.number("turn");
+    else {
+      const Vec3 v = flat(a.cplane, a.point("turn") - s);
+      deg = std::atan2(ref.cross(v).dot(n), ref.dot(v)) * 180 / kPi;
+    }
+    const Vec3 u = ref * std::cos(deg * kPi / 180) + n.cross(ref) * std::sin(deg * kPi / 180);
+    const double len = a.isNumber("end") ? a.number("end") : (a.point("end") - s).dot(u);
+    return geom::line(s, s + u * len);
+  }
+  const Vec3 p = a.point("a");
+  const Vec3 q = a.on("Vertical") ? p + a.cplane.normal() * rise(a, "end", p) : a.point("end");
+  return geom::line(a.on("BothSides") ? p * 2 - q : p, q);
+}
+
+// ---- polygons and ellipses --------------------------------------------------------------------
+
+Next askPolygon(const Answers& a) {
+  if (a.on("Edge")) {
+    if (!a.has("a")) return point("Start of a side", "a");
+    if (!a.has("b")) return point("End of the side", "b");
+  } else {
+    if (!a.has("centre"))
+      return point("Centre of polygon", "centre", {Opt::toggle("Circumscribed", false), Opt::action("Edge"), Opt::action("Star")});
+    if (!a.has("r")) {
+      InputSpec s = either("Radius, or a corner", "r", a.on("Star") ? std::vector<Opt>{} : std::vector<Opt>{Opt::toggle("Circumscribed", false)});
+      s.from = a.point("centre");
+      return s;
+    }
+    if (a.on("Star") && !a.has("r2")) {
+      InputSpec s = either("Inner radius", "r2");
+      s.from = a.point("centre");
+      return s;
+    }
+  }
+  if (!a.has("sides")) return number("Number of sides", "sides", "6");
+  return std::nullopt;
+}
+
+NamedShape polygonOf(const Answers& a) {
+  const Plane& cp = a.cplane;
+  const int sides = int(std::lround(a.number("sides", 6)));
+  if (sides < 3 || sides > 1000) throw GeometryError("a polygon needs 3 to 1000 sides");
+  if (a.on("Edge")) {
+    const Vec3 p = a.point("a"), q = a.point("b"), u = q - p;
+    const double len = flat(cp, u).length();
+    if (len < 1e-9) throw GeometryError("the side needs a length");
+    std::vector<Vec3> c{p};
+    Vec3 step = flat(cp, u);
+    const double turn = 2 * kPi / sides;
+    for (int i = 1; i < sides; ++i) {
+      c.push_back(c.back() + step);
+      step = step * std::cos(turn) + cp.normal().cross(step) * std::sin(turn);
+    }
+    return geom::polyline(c, true);
+  }
+  const Vec3 o = a.point("centre");
+  double r = a.isNumber("r") ? a.number("r") : flat(cp, a.point("r") - o).length();
+  if (r < 1e-9) throw GeometryError("the radius must be more than zero");
+  const Vec3 x = a.isNumber("r") ? cp.xAxis : along(cp, a.point("r") - o);
+  const Plane pl = planeThrough(cp, o, x);
+  double first = 0;
+  if (!a.on("Star") && a.on("Circumscribed")) {  // the radius reaches the middle of a side
+    r /= std::cos(kPi / sides);
+    first = kPi / sides;
+  }
+  const double inner = !a.on("Star") ? 0 : a.isNumber("r2") ? a.number("r2") : flat(cp, a.point("r2") - o).length();
+  if (a.on("Star") && inner < 1e-9) throw GeometryError("the inner radius must be more than zero");
+  std::vector<Vec3> c;
+  const int n = a.on("Star") ? sides * 2 : sides;
+  for (int i = 0; i < n; ++i) {
+    const double t = first + 2 * kPi * i / n, rr = a.on("Star") && i % 2 ? inner : r;
+    c.push_back(pl.toWorld(rr * std::cos(t), rr * std::sin(t)));
+  }
+  return geom::polyline(c, true);
+}
+
+Next askEllipse(const Answers& a) {
+  auto second = [&](const Vec3& centre) -> Next {
+    if (a.has("r2")) return std::nullopt;
+    InputSpec s = either("Second radius", "r2");
+    s.from = centre;
+    return s;
+  };
+  if (a.on("FromFoci")) {
+    if (!a.has("a")) return point("First focus", "a");
+    if (!a.has("b")) return point("Second focus", "b");
+    if (!a.has("on")) return point("Point on the ellipse", "on");
+    return std::nullopt;
+  }
+  if (a.on("Corner")) {
+    if (!a.has("a")) return point("First corner", "a");
+    if (!a.has("b")) return point("Other corner", "b");
+    return std::nullopt;
+  }
+  if (a.on("Diameter")) {
+    if (!a.has("a")) return point("Start of first axis", "a");
+    if (!a.has("b")) return point("End of first axis", "b");
+    return second((a.point("a") + a.point("b")) * 0.5);
+  }
+  if (!a.has("centre"))
+    return point("Centre of ellipse", "centre", {Opt::action("Diameter"), Opt::action("Corner"), Opt::action("FromFoci")});
+  if (!a.has("r1")) {
+    InputSpec s = either("First radius, or end of first axis", "r1");
+    s.from = a.point("centre");
+    return s;
+  }
+  return second(a.point("centre"));
+}
+
+NamedShape ellipseOf(const Answers& a) {
+  const Plane& cp = a.cplane;
+  auto build = [&](const Vec3& c, const Vec3& x, double r1, double r2) { return geom::ellipse(planeThrough(cp, c, x), r1, r2); };
+  // The second radius: typed, or how far the point is from the first axis.
+  auto other = [&](const Vec3& c, const Vec3& x) {
+    return a.isNumber("r2") ? a.number("r2") : std::abs((a.point("r2") - c).dot(cp.normal().cross(x).normalized()));
+  };
+  if (a.on("FromFoci")) {
+    const Vec3 f = a.point("a"), g = a.point("b"), p = a.point("on"), c = (f + g) * 0.5;
+    const double major = ((p - f).length() + (p - g).length()) / 2, half = (g - f).length() / 2;
+    if (major <= half + 1e-9) throw GeometryError("the point must be off the line between the foci");
+    return build(c, along(cp, g - f), major, std::sqrt(major * major - half * half));
+  }
+  if (a.on("Corner")) {
+    const Vec3 p = a.point("a"), q = a.point("b");
+    return build((p + q) * 0.5, cp.xAxis, std::abs((q - p).dot(cp.xAxis)) / 2, std::abs((q - p).dot(cp.yAxis)) / 2);
+  }
+  if (a.on("Diameter")) {
+    const Vec3 p = a.point("a"), q = a.point("b"), c = (p + q) * 0.5, x = along(cp, q - p);
+    return build(c, x, flat(cp, q - p).length() / 2, other(c, x));
+  }
+  const Vec3 c = a.point("centre");
+  const Vec3 x = a.isNumber("r1") ? cp.xAxis : along(cp, a.point("r1") - c);
+  const double r1 = a.isNumber("r1") ? a.number("r1") : flat(cp, a.point("r1") - c).length();
+  return build(c, x, r1, other(c, x));
+}
+
+// ---- boxes --------------------------------------------------------------------------------------
+
+Next askBox(const Answers& a) {
+  if (a.on("Diagonal")) {
+    if (!a.has("a")) return point("First corner", "a");
+    if (!a.has("b")) return point("Opposite corner", "b");
+    return std::nullopt;
+  }
+  if (a.on("3Point")) {
+    if (!a.has("a")) return point("Start of edge", "a");
+    if (!a.has("b")) return point("End of edge", "b");
+    if (!a.has("size")) {
+      InputSpec s = either("Width, or a point on the other side", "size");
+      s.from = a.point("b");
+      return s;
+    }
+  } else {
+    const bool mid = a.on("Center");
+    if (!a.has("a"))
+      return point(mid ? "Centre of base" : "First corner of base", "a", {Opt::action("3Point"), Opt::action("Diagonal"), Opt::action("Center")});
+    if (!a.has("b")) return either(mid ? "Corner of base, or length" : "Other corner of base, or length", "b");
+    if (a.isNumber("b") && !a.has("size")) return number("Width", "size");
+  }
+  if (a.has("height")) return std::nullopt;
+  return askRise(a, "Height", "height", a.has("b") && a.isPoint("b") ? a.point("b") : a.point("a"));
+}
+
+NamedShape boxOf(const Answers& a) {
+  const Plane& cp = a.cplane;
+  const Vec3 p = a.point("a");
+  if (a.on("Diagonal")) {
+    const Vec3 d = a.point("b") - p;
+    return geom::boxOnPlane(cp, p, d.dot(cp.xAxis), d.dot(cp.yAxis), d.dot(cp.normal()));
+  }
+  const double h = rise(a, "height", a.isPoint("b") ? a.point("b") : p);
+  if (a.on("3Point")) {
+    const Vec3 x = along(cp, a.point("b") - p);
+    const Plane pl = planeThrough(cp, p, x);
+    const double w = a.isNumber("size") ? a.number("size") : (a.point("size") - p).dot(pl.yAxis);
+    return geom::boxOnPlane(pl, p, flat(cp, a.point("b") - p).length(), w, h);
+  }
+  double dx, dy;
+  if (a.isNumber("b")) dx = a.number("b"), dy = a.number("size");
+  else {
+    const Vec3 d = a.point("b") - p;
+    dx = d.dot(cp.xAxis), dy = d.dot(cp.yAxis);
+    if (a.on("Center")) dx = 2 * std::abs(dx), dy = 2 * std::abs(dy);
+  }
+  return geom::boxOnPlane(cp, a.on("Center") ? p - cp.xAxis * (dx / 2) - cp.yAxis * (dy / 2) : p, dx, dy, h);
+}
+
+}  // namespace
+
+void registerPrimitiveCommands(CommandRegistry& r) {
+  command(r, "Line", {"L"}, "Straight line: two points, or BothSides, Vertical, Angled or Bisector", "Curves", Persona::All,
+          {pt("Start of line"), pt("End of line")}, askLine, [](CommandContext& c) { return std::vector<NamedShape>{lineOf(c.a())}; });
+  command(r, "Rectangle", {"Rec", "Rect"}, "Rectangle: two corners, or 3Point, Vertical, Center or Rounded", "Curves", Persona::All,
+          {pt("First corner"), pt("Other corner")}, [](const Answers& a) { return askRectangle(a, true); },
+          [](CommandContext& c) { return std::vector<NamedShape>{outline(c.a())}; });
+  command(r, "Plane", {}, "Rectangular flat surface: two corners, or 3Point, Vertical or Center", "Surfaces", Persona::Model,
+          {pt("First corner"), pt("Other corner")}, [](const Answers& a) { return askRectangle(a, false); }, [](CommandContext& c) {
+            const Answers a = c.a();
+            const std::vector<Vec3> k = rectangleOf(a);
+            if (a.on("3Point") || a.on("Vertical")) return std::vector<NamedShape>{geom::planarSurface({geom::polyline(k, true).shape})};
+            const Plane& cp = c.cplane();
+            const double w = (k[1] - k[0]).dot(cp.xAxis), h = (k[3] - k[0]).dot(cp.yAxis);
+            Plane p = planeAt(cp, k[0] + cp.xAxis * std::min(0.0, w) + cp.yAxis * std::min(0.0, h));
+            return std::vector<NamedShape>{geom::planeSurface(p, std::abs(w), std::abs(h))};
+          });
+  command(r, "Polygon", {"Pol"}, "Regular polygon: by centre (Circumscribed or not), by one Edge, or a Star", "Curves", Persona::All,
+          {pt("Centre of polygon"), num("Radius"), num("Number of sides", "6")}, askPolygon,
+          [](CommandContext& c) { return std::vector<NamedShape>{polygonOf(c.a())}; });
+  command(r, "Ellipse", {"El"}, "Ellipse by centre and radii, or by Diameter, Corner or FromFoci", "Curves", Persona::All,
+          {pt("Centre of ellipse"), num("First radius"), num("Second radius")}, askEllipse,
+          [](CommandContext& c) { return std::vector<NamedShape>{ellipseOf(c.a())}; });
+
+  command(r, "Box", {"B"}, "Box: two corners of its base and a height, or 3Point, Diagonal or Center", "Solids", Persona::Model,
+          {pt("First corner of base"), pt("Other corner of base"), num("Height", "")}, askBox,
+          [](CommandContext& c) { return std::vector<NamedShape>{boxOf(c.a())}; });
+  command(r, "Sphere", {"Sph"}, "Sphere by centre and radius (or Diameter), or through 2Point or 3Point", "Solids", Persona::Model,
+          {pt("Centre of sphere"), num("Radius")}, [](const Answers& a) { return askBase(a, "Centre of sphere", "Radius"); },
+          [](CommandContext& c) {
+            const Base b = baseOf(c.a());
+            return std::vector<NamedShape>{geom::sphere(b.plane.origin, b.radius)};
+          });
+
+  command(r, "Cylinder", {"Cyl"}, "Cylinder on a round base (2Point, 3Point, Diameter); BothSides, Solid", "Solids", Persona::Model,
+          {pt("Centre of base"), num("Radius"), num("Height")},
+          [](const Answers& a) -> Next {
+            const std::vector<Opt> o{Opt::toggle("BothSides", false, false), Opt::toggle("Solid", true)};
+            if (Next s = askBase(a, "Centre of base", "Radius", o)) return s;
+            if (a.has("height")) return std::nullopt;
+            return askRise(a, "Height", "height", baseOf(a).plane.origin, o);
+          },
+          [](CommandContext& c) {
+            const Answers a = c.a();
+            Base b = baseOf(a);
+            double h = rise(a, "height", b.plane.origin);
+            if (a.on("BothSides")) b.plane.origin = b.plane.origin - b.plane.normal() * h, h *= 2;
+            NamedShape s = geom::cylinder(b.plane, b.radius, h);
+            return std::vector<NamedShape>{a.opt("Solid") == "No" ? open(s) : s};
+          });
+  command(r, "Cone", {}, "Cone with a point on a round base (2Point, 3Point, Diameter); Solid", "Solids", Persona::Model,
+          {pt("Centre of base"), num("Radius"), num("Height")},
+          [](const Answers& a) -> Next {
+            const std::vector<Opt> o{Opt::toggle("Solid", true)};
+            if (Next s = askBase(a, "Centre of base", "Radius", o)) return s;
+            if (a.has("height")) return std::nullopt;
+            return askRise(a, "Height", "height", baseOf(a).plane.origin, o);
+          },
+          [](CommandContext& c) {
+            const Answers a = c.a();
+            Base b = baseOf(a);
+            double h = rise(a, "height", b.plane.origin);
+            if (h < 0) b.plane.yAxis = -b.plane.yAxis, h = -h;  // the point goes down
+            NamedShape s = geom::cone(b.plane, b.radius, 0, h);
+            return std::vector<NamedShape>{a.opt("Solid") == "No" ? open(s) : s};
+          });
+  command(r, "TruncatedCone", {}, "Cone with a flat top on a round base (2Point, 3Point, Diameter); Solid", "Solids", Persona::Model,
+          {pt("Centre of base"), num("Base radius", "10"), num("Top radius", "5"), num("Height", "10")},
+          [](const Answers& a) -> Next {
+            const std::vector<Opt> o{Opt::toggle("Solid", true)};
+            if (Next s = askBase(a, "Centre of base", "Base radius", o)) return s;
+            if (!a.has("top")) return number("Top radius", "top", "5", o);
+            if (a.has("height")) return std::nullopt;
+            return askRise(a, "Height", "height", baseOf(a).plane.origin, o, "10");
+          },
+          [](CommandContext& c) {
+            const Answers a = c.a();
+            Base b = baseOf(a);
+            double h = rise(a, "height", b.plane.origin);
+            if (a.number("top") <= 0) throw GeometryError("the top radius must be more than zero (use Cone for a point)");
+            if (h < 0) b.plane.yAxis = -b.plane.yAxis, h = -h;
+            NamedShape s = geom::cone(b.plane, b.radius, a.number("top"), h);
+            return std::vector<NamedShape>{a.opt("Solid") == "No" ? open(s) : s};
+          });
+  command(r, "Tube", {}, "Hollow cylinder by outer and inner radius (2Point, 3Point, Diameter); BothSides", "Solids", Persona::Model,
+          {pt("Centre of base"), num("Outer radius", "10"), num("Inner radius", "8"), num("Height", "20")},
+          [](const Answers& a) -> Next {
+            const std::vector<Opt> o{Opt::toggle("BothSides", false, false)};
+            if (Next s = askBase(a, "Centre of base", "Outer radius", o)) return s;
+            if (!a.has("inner")) return number("Inner radius", "inner", "8", o);
+            if (a.has("height")) return std::nullopt;
+            return askRise(a, "Height", "height", baseOf(a).plane.origin, o, "20");
+          },
+          [](CommandContext& c) {
+            const Answers a = c.a();
+            Base b = baseOf(a);
+            double h = rise(a, "height", b.plane.origin);
+            const double inner = a.number("inner");
+            if (inner <= 0 || inner >= b.radius) throw GeometryError("the inner radius must be between zero and the outer radius");
+            if (a.on("BothSides")) b.plane.origin = b.plane.origin - b.plane.normal() * h, h *= 2;
+            return std::vector<NamedShape>{geom::booleanDifference(geom::cylinder(b.plane, b.radius, h), {geom::cylinder(b.plane, inner, h)})};
+          });
+  command(r, "Torus", {}, "Ring torus: a ring (2Point, 3Point, Diameter) and a tube radius", "Solids", Persona::Model,
+          {pt("Centre of torus"), num("Ring radius"), num("Tube radius")},
+          [](const Answers& a) -> Next {
+            if (Next s = askBase(a, "Centre of torus", "Ring radius")) return s;
+            if (!a.has("tube")) return number("Tube radius", "tube");
+            return std::nullopt;
+          },
+          [](CommandContext& c) {
+            const Base b = baseOf(c.a());
+            return std::vector<NamedShape>{geom::torus(b.plane, b.radius, c.a().number("tube"))};
+          });
+}
+
+}  // namespace ak

@@ -121,6 +121,7 @@ bool App::optionRow() {
   if (in->kind == InputKind::Choice && !in->window)
     for (auto& ch : in->choices) items.push_back({ch, ch == in->defaultValue, nullptr});
   if (items.empty()) return false;
+  const std::vector<int> letters = !in->window ? optionLetters(options) : std::vector<int>{};
 
   std::string press, choose;
   std::pair<std::string, std::string> set;
@@ -140,6 +141,15 @@ bool App::optionRow() {
     ImGui::PushID(int(n));
     if (it.lit) ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
     const bool clicked = ImGui::SmallButton(it.label.c_str());
+    if (it.option && letters[n] >= 0) {  // the letter that picks it, typed alone
+      const std::size_t k = std::size_t(letters[n]);
+      if (k < it.label.size()) {
+        const ImVec2 lo = ImGui::GetItemRectMin(), hi = ImGui::GetItemRectMax();
+        const char* text = it.label.c_str();
+        const float x = lo.x + ImGui::GetStyle().FramePadding.x + ImGui::CalcTextSize(text, text + k).x;
+        ImGui::GetWindowDrawList()->AddLine({x, hi.y - 2}, {x + ImGui::CalcTextSize(text + k, text + k + 1).x, hi.y - 2}, ImGui::GetColorU32(ImGuiCol_Text));
+      }
+    }
     if (it.lit) ImGui::PopStyleColor();
     if (clicked) {
       if (!it.option) choose = it.label;

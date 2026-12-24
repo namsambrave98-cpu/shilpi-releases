@@ -50,9 +50,6 @@ void registerBuiltinCommands(CommandRegistry& r) {
   // ---------------------------------------------------------------- curves
   add(r, {"Point", {"Pt"}, "Place a point object", "Curves", Persona::All, {pt("Location of point")},
           [](CommandContext& c) { c.addResult(geom::point(c.point(0))); }});
-  add(r, {"Line", {"L"}, "Straight line between two points", "Curves", Persona::All,
-          {pt("Start of line"), pt("End of line")},
-          [](CommandContext& c) { c.addResult(geom::line(c.point(0), c.point(1))); }});
   add(r, {"Polyline", {"PL", "Pline"}, "Connected straight segments", "Curves", Persona::All,
           {pts("Next point of polyline", 2), choice("Close it", {"Yes", "No"}, "No")},
           [](CommandContext& c) {
@@ -174,19 +171,6 @@ void registerBuiltinCommands(CommandRegistry& r) {
     d.preview = [make](CommandContext& c, CommandPreview& out) { out.shapes.push_back(make(c).shape); };
     add(r, std::move(d));
   }
-  add(r, {"Rectangle", {"Rec", "Rect"}, "Rectangle by two corners on the construction plane", "Curves", Persona::All,
-          {pt("First corner"), pt("Other corner")},
-          [](CommandContext& c) { c.addResult(geom::rectangle(c.cplane(), c.point(0), c.point(1))); }});
-  add(r, {"Polygon", {"Pol"}, "Regular polygon", "Curves", Persona::All,
-          {pt("Centre of polygon"), num("Radius"), num("Number of sides", "6")},
-          [](CommandContext& c) {
-            c.addResult(geom::polygon(planeAt(c.cplane(), c.point(0)), c.number(1), c.integer(2)));
-          }});
-  add(r, {"Ellipse", {"El"}, "Ellipse by centre and two radii", "Curves", Persona::All,
-          {pt("Centre of ellipse"), num("First radius"), num("Second radius")},
-          [](CommandContext& c) {
-            c.addResult(geom::ellipse(planeAt(c.cplane(), c.point(0)), c.number(1), c.number(2)));
-          }});
   add(r, {"InterpCrv", {"Interp"}, "Smooth curve through points", "Curves", Persona::All,
           {pts("Next point", 2), choice("Closed", {"Yes", "No"}, "No")},
           [](CommandContext& c) { c.addResult(geom::interpCurve(c.points(0), c.text(1) == "Yes")); }});
@@ -226,46 +210,6 @@ void registerBuiltinCommands(CommandRegistry& r) {
           }});
 
   // ---------------------------------------------------------------- solids and surfaces
-  add(r, {"Box", {"B"}, "Box from two opposite corners, or corner plus height", "Solids", Persona::Model,
-          {pt("First corner of base"), pt("Other corner of base"), num("Height", "")},
-          [](CommandContext& c) {
-            Vec3 a = c.point(0), b = c.point(1);
-            const Plane& cp = c.cplane();
-            Vec3 d = b - a;
-            double dx = d.dot(cp.xAxis), dy = d.dot(cp.yAxis);
-            double h = c.number(2);
-            c.addResult(geom::boxOnPlane(cp, a, dx, dy, h));
-          }});
-  add(r, {"Sphere", {"Sph"}, "Sphere by centre and radius", "Solids", Persona::Model,
-          {pt("Centre of sphere"), num("Radius")},
-          [](CommandContext& c) { c.addResult(geom::sphere(c.point(0), c.number(1))); }});
-  add(r, {"Cylinder", {"Cyl"}, "Cylinder standing on the construction plane", "Solids", Persona::Model,
-          {pt("Centre of base"), num("Radius"), num("Height")},
-          [](CommandContext& c) {
-            c.addResult(geom::cylinder(planeAt(c.cplane(), c.point(0)), c.number(1), c.number(2)));
-          }});
-  add(r, {"Cone", {}, "Cone with a point (TruncatedCone for a flat top)", "Solids", Persona::Model,
-          {pt("Centre of base"), num("Radius"), num("Height")},
-          [](CommandContext& c) {
-            c.addResult(geom::cone(planeAt(c.cplane(), c.point(0)), c.number(1), 0, c.number(2)));
-          }});
-  add(r, {"Torus", {}, "Ring torus", "Solids", Persona::Model,
-          {pt("Centre of torus"), num("Ring radius"), num("Tube radius")},
-          [](CommandContext& c) {
-            c.addResult(geom::torus(planeAt(c.cplane(), c.point(0)), c.number(1), c.number(2)));
-          }});
-  add(r, {"Plane", {}, "Rectangular flat surface", "Surfaces", Persona::Model,
-          {pt("First corner"), pt("Other corner")},
-          [](CommandContext& c) {
-            const Plane& cp = c.cplane();
-            Vec3 a = c.point(0), b = c.point(1);
-            Vec3 d = b - a;
-            double w = d.dot(cp.xAxis), h = d.dot(cp.yAxis);
-            Plane p = planeAt(cp, a);
-            if (w < 0) { p.origin += cp.xAxis * w; w = -w; }
-            if (h < 0) { p.origin += cp.yAxis * h; h = -h; }
-            c.addResult(geom::planeSurface(p, w, h));
-          }});
   add(r, {"PlanarSrf", {"PSrf"}, "Flat surface from closed flat curves; inner curves become holes", "Surfaces",
           Persona::Model, {objs("Closed flat curves", isCurve)},
           [](CommandContext& c) {
@@ -1674,6 +1618,7 @@ void registerBuiltinCommands(CommandRegistry& r) {
   registerSubDCommands(r);
   registerMoreCommands(r);
   registerShapingCommands(r);
+  registerPrimitiveCommands(r);
 }
 
 }  // namespace ak

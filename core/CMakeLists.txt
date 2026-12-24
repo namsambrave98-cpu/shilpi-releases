@@ -56,6 +56,7 @@ add_library(akriti_core
   src/light_commands.cpp
   src/mesh_wrap.cpp
   src/shaping_commands.cpp
+  src/primitive_commands.cpp
   src/curve_commands.cpp
   src/document_commands.cpp
   src/object_commands.cpp

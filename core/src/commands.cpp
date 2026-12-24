@@ -113,6 +113,31 @@ bool unpackFlow(std::vector<InputValue>& values, std::vector<std::string>& keys,
 
 void forgetRememberedOptions() { rememberedOptions().clear(); }
 
+std::vector<int> optionLetters(const std::vector<OptionSpec>& options) {
+  std::vector<int> at(options.size(), -1);
+  std::string taken;
+  // First letters first, so that an option keeps the obvious one, then capitals, then any letter.
+  for (int round = 0; round < 3; ++round)
+    for (std::size_t i = 0; i < options.size(); ++i) {
+      if (at[i] >= 0) continue;
+      const std::string& n = options[i].name;
+      bool first = true;
+      for (std::size_t k = 0; k < n.size(); ++k) {
+        const unsigned char c = n[k];
+        if (!std::isalpha(c)) continue;
+        const bool fits = round == 0 ? first : round == 1 ? std::isupper(c) != 0 : true;
+        first = false;
+        const char l = char(std::tolower(c));
+        if (fits && taken.find(l) == std::string::npos) {
+          at[i] = int(k), taken += l;
+          break;
+        }
+        if (round == 0) break;
+      }
+    }
+  return at;
+}
+
 const char* personaName(Persona p) {
   switch (p) {
     case Persona::Draft: return "Draft";
@@ -653,13 +678,19 @@ bool CommandSession::optionToken(const std::string& tokIn) {
   if (eq == std::string::npos && wordsAreAnswers && tok == tokIn) return false;
   std::string found;
   int n = 0;
-  for (auto& o : in->options) {
-    if (lower(o.name) == name) {
-      found = o.name, n = 1;
-      break;
-    }
-    if (lower(o.name).rfind(name, 0) == 0) found = o.name, ++n;
+  if (name.size() == 1) {  // the underlined letter picks its option
+    const std::vector<int> letters = optionLetters(in->options);
+    for (std::size_t i = 0; i < letters.size(); ++i)
+      if (letters[i] >= 0 && char(std::tolower((unsigned char)in->options[i].name[std::size_t(letters[i])])) == name[0]) found = in->options[i].name, n = 1;
   }
+  if (!n)
+    for (auto& o : in->options) {
+      if (lower(o.name) == name) {
+        found = o.name, n = 1;
+        break;
+      }
+      if (lower(o.name).rfind(name, 0) == 0) found = o.name, ++n;
+    }
   if (n == 0) return false;
   if (in->kind == InputKind::Choice && eq == std::string::npos)  // the choices themselves come first
     for (auto& c : in->choices)
@@ -786,6 +817,10 @@ CommandSession::Status CommandSession::feedToken(const std::string& tok) {
         }
       // One number is an answer where the prompt takes one. (Elsewhere the app holds the cursor at that distance.)
       if (double d; parseLengthText(tok, doc_.state().units, d)) {
+        if (!in->numberOption.empty() && !scripted_) {
+          setOption(in->numberOption, tok);
+          return status_;
+        }
         if (in->orNumber) {
           store(d);
           return status_;
