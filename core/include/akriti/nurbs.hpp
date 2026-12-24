@@ -1,7 +1,8 @@
 // Akriti core: editing curves and surfaces as NURBS (degree, control points, weights, knots,
 // seams) and joining them to a set continuity.
 //
-// Every function takes a single curve or a single surface and gives back the same kind. Trims
+// Every function takes a curve or a single surface and gives back the same kind. The pieces of a
+// polyline or joined curve stay pieces, and its control points are counted through, joints once. Trims
 // stay. Where the text says "the shape stays", it stays exactly. Points are used to say where:
 // the nearest place on the curve or surface is meant. Errors throw ak::GeometryError.
 #pragma once

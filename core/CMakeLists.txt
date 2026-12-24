@@ -70,6 +70,7 @@ add_library(akriti_core
   src/nurbs_core.cpp
   src/nurbs_edit.cpp
   src/nurbs_match.cpp
+  src/nurbs_joined.cpp
   src/nurbs_target.cpp
   src/nurbs_blend.cpp
   src/nurbs_sweep.cpp

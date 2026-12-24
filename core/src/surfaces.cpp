@@ -1417,7 +1417,14 @@ Handle(Geom_BSplineSurface) faceNurbs(const TopoDS_Face& f) {
 bool hasControlPoints(const TopoDS_Shape& s) {
   TopoDS_Edge e;
   TopoDS_Face f;
-  return singleEdge(s, e) || singleFace(s, f);
+  if (singleEdge(s, e) || singleFace(s, f)) return true;
+  // A polyline or another joined curve, when its pieces run end to end.
+  if (s.IsNull() || !nurbs::isCurveShape(s)) return false;
+  try {
+    return !nurbs::controlPoints(s).at.empty();
+  } catch (const std::exception&) {
+    return false;
+  }
 }
 
 ControlNet controlPoints(const TopoDS_Shape& s) {
@@ -1481,6 +1488,14 @@ TopoDS_Shape interpCrvOnSrf(const TopoDS_Shape& surface, const std::vector<Vec3>
   ShapeAnalysis_Surface sas(g);
   Handle(TColgp_HArray1OfPnt2d) uv = new TColgp_HArray1OfPnt2d(1, int(points.size()));
   for (std::size_t i = 0; i < points.size(); ++i) uv->SetValue(int(i) + 1, sas.ValueOfUV(P(points[i]), 1e-6));
+  // Round a surface that closes on itself the curve goes on the short way, over the seam if need be.
+  for (int i = 2; i <= uv->Length(); ++i) {
+    gp_Pnt2d q = uv->Value(i);
+    const gp_Pnt2d last = uv->Value(i - 1);
+    if (g->IsUPeriodic()) q.SetX(q.X() - g->UPeriod() * std::round((q.X() - last.X()) / g->UPeriod()));
+    if (g->IsVPeriodic()) q.SetY(q.Y() - g->VPeriod() * std::round((q.Y() - last.Y()) / g->VPeriod()));
+    uv->SetValue(i, q);
+  }
   Geom2dAPI_Interpolate it(uv, Standard_False, 1e-9);
   it.Perform();
   require(it.IsDone(), "could not fit a curve through those points");

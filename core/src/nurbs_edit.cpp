@@ -14,6 +14,7 @@
 #include <akriti/nurbs.hpp>
 
 #include "nurbs_core.hpp"
+#include "nurbs_joined.hpp"
 #include "occt_util.hpp"
 
 #include <BRepBuilderAPI_MakeFace.hxx>
@@ -50,6 +51,12 @@ bool wantsV(Dir d) { return d != Dir::U; }
 // in that direction and the parameter of the picked point there.
 using Op = std::function<void(Spline&, double)>;
 TopoDS_Shape apply(const TopoDS_Shape& s, const Vec3* at, Dir dir, bool sameShape, const Op& f) {
+  if (isJoined(s)) {
+    Joined j(s);  // the piece that was picked, or each
+    const std::size_t one = at ? j.nearestPiece(*at) : 0;
+    for (std::size_t i = at ? one : 0; i < (at ? one + 1 : j.pieces.size()); ++i) j.set(i, apply(curveShape(j.pieces[i].c), at, dir, sameShape, f));
+    return j.shape();
+  }
   if (isCurveShape(s)) {
     auto c = curveNurbs(s);
     const double t = at ? nearestParameter(c, c->FirstParameter(), c->LastParameter(), P(*at)) : 0;
@@ -184,6 +191,14 @@ TopoDS_Shape insertMidKnots(const TopoDS_Shape& s, Dir dir) {
 }
 
 TopoDS_Shape removeKnot(const TopoDS_Shape& s, const Vec3& nearTo, Dir dir) {
+  if (isJoined(s)) {
+    // The knots of a polyline are its corners.
+    Joined j(s);
+    if (std::all_of(j.pieces.begin(), j.pieces.end(), [](auto& p) { return p.line(); })) {
+      j.remove(nearestControlPoint(s, nearTo));
+      return j.shape();
+    }
+  }
   return apply(s, &nearTo, dir, false, takeOutKnot);
 }
 
@@ -205,7 +220,7 @@ TopoDS_Shape removeMultiKnots(const TopoDS_Shape& s, bool kinks, double maxKink,
 }
 
 TopoDS_Shape makeUniform(const TopoDS_Shape& s, Dir dir) {
-  if (isCurveShape(s)) {
+  if (isCurveShape(s) && !isJoined(s)) {
     // Closed smooth curves keep going round.
     auto c = curveNurbs(s);
     if (c->IsPeriodic()) {
@@ -271,6 +286,11 @@ void dropControlPoint(Spline& x, int i) {
 
 TopoDS_Shape removeControlPoint(const TopoDS_Shape& s, const Vec3& nearTo, Dir dir) {
   const int k = nearestControlPoint(s, nearTo);
+  if (isJoined(s)) {
+    Joined j(s);
+    j.remove(k);
+    return j.shape();
+  }
   if (isCurveShape(s)) {
     auto c = curveNurbs(s);
     if (c->IsPeriodic()) {
@@ -307,6 +327,14 @@ TopoDS_Shape removeControlPoint(const TopoDS_Shape& s, const Vec3& nearTo, Dir d
 
 Points controlPoints(const TopoDS_Shape& s) {
   Points r;
+  if (isJoined(s)) {
+    const Joined j(s);
+    for (auto& p : j.pieces)
+      for (int i = p.c.get() == j.pieces.front().c.get() ? 1 : 2; i <= p.c->NbPoles(); ++i) r.at.push_back(toVec(p.c->Pole(i))), r.weight.push_back(p.c->Weight(i));
+    if (j.closed) r.at.pop_back(), r.weight.pop_back();
+    r.closedU = j.closed;
+    return r;
+  }
   if (isCurveShape(s)) {
     auto c = curveNurbs(s);
     for (int i = 1; i <= c->NbPoles(); ++i) r.at.push_back(toVec(c->Pole(i))), r.weight.push_back(c->Weight(i));
@@ -332,6 +360,14 @@ int nearestControlPoint(const TopoDS_Shape& s, const Vec3& p) {
 
 TopoDS_Shape setControlPoints(const TopoDS_Shape& s, const std::vector<int>& which, const std::vector<Vec3>& to) {
   require(which.size() == to.size(), "one place for each control point");
+  if (isJoined(s)) {
+    Joined j(s);
+    for (std::size_t k = 0; k < which.size(); ++k) {
+      require(which[k] >= 0 && which[k] < j.count(), "no such control point");
+      j.at(which[k], [&](std::size_t i, int pole) { j.pieces[i].c->SetPole(pole + 1, P(to[k])), j.pieces[i].changed = true; });
+    }
+    return j.shape();
+  }
   if (isCurveShape(s)) {
     auto c = curveNurbs(s);
     for (std::size_t k = 0; k < which.size(); ++k) {
@@ -371,6 +407,18 @@ TopoDS_Shape setControlPoints(const TopoDS_Shape& s, const std::vector<int>& whi
 
 TopoDS_Shape setWeights(const TopoDS_Shape& s, const std::vector<int>& which, double w) {
   require(w > 0 && std::isfinite(w), "a weight must be more than zero");
+  if (isJoined(s)) {
+    Joined j(s);
+    bool any = false;
+    for (int k : which) {
+      require(k >= 0 && k < j.count(), "no such control point");
+      j.at(k, [&](std::size_t i, int pole) {
+        if (!j.pieces[i].line()) j.pieces[i].c->SetWeight(pole + 1, w), j.pieces[i].changed = any = true;
+      });
+    }
+    require(any, "the corners of straight lines have no weight");
+    return j.shape();
+  }
   if (isCurveShape(s)) {
     auto c = curveNurbs(s);
     for (int k : which) {
@@ -520,6 +568,16 @@ Num editParameters(const Handle(Geom_BSplineCurve)& c) {
 }  // namespace
 
 std::vector<Vec3> editPoints(const TopoDS_Shape& s) {
+  if (isJoined(s)) {
+    const Joined j(s);
+    std::vector<Vec3> r;
+    for (auto& p : j.pieces) {
+      const auto e = editPoints(curveShape(p.c));
+      r.insert(r.end(), e.begin() + (r.empty() ? 0 : 1), e.end());
+    }
+    if (j.closed) r.pop_back();
+    return r;
+  }
   auto c = curveNurbs(s);
   std::vector<Vec3> r;
   for (double t : editParameters(c)) r.push_back(toVec(c->Value(t)));
@@ -527,6 +585,12 @@ std::vector<Vec3> editPoints(const TopoDS_Shape& s) {
 }
 
 TopoDS_Shape moveEditPoint(const TopoDS_Shape& s, int which, const Vec3& to) {
+  if (isJoined(s)) {
+    Joined j(s);
+    require(which >= 0 && which < j.count(), "no such edit point");
+    j.at(which, [&](std::size_t i, int k) { j.set(i, moveEditPoint(curveShape(j.pieces[i].c), k, to)); });
+    return j.shape();
+  }
   auto c = curveNurbs(s);
   const Num ts = editParameters(c);
   const int n = int(ts.size());
@@ -564,6 +628,12 @@ TopoDS_Shape moveEditPoint(const TopoDS_Shape& s, int which, const Vec3& to) {
 
 TopoDS_Shape changeDegree(const TopoDS_Shape& s, int du, int dv, bool deformable) {
   require(du >= 1 && du <= 11 && dv >= 1 && dv <= 11, "use a degree from 1 to 11");
+  if (isJoined(s)) {
+    Joined j(s);
+    for (std::size_t i = 0; i < j.pieces.size(); ++i)
+      if (j.pieces[i].c->Degree() != du || deformable) j.set(i, changeDegree(curveShape(j.pieces[i].c), du, dv, deformable));
+    return j.shape();
+  }
   auto to = [&](Spline& x, int d) {
     if (d == x.deg && !deformable) return;
     if (d >= x.deg && !deformable) {
@@ -782,6 +852,15 @@ void turnStart(Spline& x, double t) {
 }  // namespace
 
 TopoDS_Shape moveSeam(const TopoDS_Shape& s, const Vec3& to, Dir dir) {
+  if (isJoined(s)) {
+    const Chain k(s);
+    require(k.closed(1e-5), "the curve must be closed");
+    const double at = k.nearest(to);
+    if (at < 1e-9 || at > k.end() - 1e-9) return s;
+    Chain r = k.part(at, k.end());
+    r.append(k.part(0, at));
+    return r.shape();
+  }
   if (isCurveShape(s)) {
     auto c = curveNurbs(s);
     require(c->StartPoint().Distance(c->EndPoint()) < 1e-6 * std::max(1.0, c->StartPoint().XYZ().Modulus()), "the curve must be closed");

@@ -10,6 +10,7 @@
 #include <akriti/nurbs.hpp>
 
 #include "nurbs_target.hpp"
+#include "nurbs_joined.hpp"
 #include "occt_util.hpp"
 
 #include <BRepAdaptor_Curve.hxx>
@@ -188,6 +189,26 @@ void setEnd(Spline& s, const gp_Pnt& p, const gp_Vec& dir, const gp_Vec& k, Matc
 
 TopoDS_Shape matchCurve(const TopoDS_Shape& a, const Vec3& nearA, const TopoDS_Shape& b, const Vec3& nearB, Match m, bool preserve,
                         bool average, TopoDS_Shape* bOut) {
+  if (isJoined(a) || isJoined(b)) {
+    // Joined curves: the piece at the end that is asked about changes, up to where the next one starts.
+    auto last = [](const TopoDS_Shape& s, const Vec3& at, std::size_t& piece) {
+      if (!isJoined(s)) return s;
+      const Joined j(s);
+      return curveShape(j.pieces[piece = j.endPiece(at)].c);
+    };
+    auto back = [](const TopoDS_Shape& s, std::size_t piece, const TopoDS_Shape& now) {
+      if (!isJoined(s)) return now;
+      Joined j(s);
+      j.set(piece, now);
+      return j.shape();
+    };
+    std::size_t ia = 0, ib = 0;
+    TopoDS_Shape other;
+    const TopoDS_Shape pa = last(a, nearA, ia), pb = last(b, nearB, ib);
+    const TopoDS_Shape r = matchCurve(pa, nearA, pb, nearB, m, preserve, average, &other);
+    if (average && bOut) *bOut = back(b, ib, other);
+    return back(a, ia, r);
+  }
   Spline x = fromCurve(curveNurbs(a)), y = fromCurve(curveNurbs(b));
   auto prepare = [&](Spline& s) {
     s.raiseDegreeTo(std::max(s.deg, int(m)));
@@ -218,6 +239,12 @@ TopoDS_Shape matchCurve(const TopoDS_Shape& a, const Vec3& nearA, const TopoDS_S
 
 TopoDS_Shape endBulge(const TopoDS_Shape& curve, const Vec3& nearTo, double factor) {
   require(factor > 0, "the bulge must be more than zero");
+  if (isJoined(curve)) {
+    Joined j(curve);
+    const std::size_t i = j.endPiece(nearTo);
+    j.set(i, endBulge(curveShape(j.pieces[i].c), nearTo, factor));
+    return j.shape();
+  }
   Spline s = fromCurve(curveNurbs(curve));
   const bool turned = turnToEnd(s, nearTo);
   s.raiseDegreeTo(std::max(s.deg, 2));

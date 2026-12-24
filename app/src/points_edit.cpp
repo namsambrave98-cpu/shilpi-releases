@@ -109,7 +109,7 @@ bool App::pointsCommand(const std::string& line) {
       if (auto o = doc_.get(id); o && o->kind() == GeomKind::Curve && srf::hasControlPoints(o->shape))
         pointsOn_.insert(id), editPoints_.insert(id), ++n;
     print(n ? "Edit points on for " + std::to_string(n) + " curve" + (n == 1 ? "" : "s") + ". They lie on the curve; drag one and the curve goes through its new place."
-            : "Select curves first, then EditPtOn. Polycurves need Explode first.");
+            : "Select curves first, then EditPtOn");
     cpSel_.clear();
     doc_.clearSelection();
     return true;
