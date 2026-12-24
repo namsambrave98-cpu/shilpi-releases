@@ -154,6 +154,23 @@ Annotation sketch(const Answers& a, const std::string& kind, std::vector<Vec3> p
   n.style = s.empty() ? a.doc.state().annotationStyle : s;
   return n;
 }
+// The letters of a dimension are 3.5 mm: right for a part in the hand, too small to see on a
+// room. Where neither the style nor the dimension says a scale, one is taken from the size of
+// what is there, in the usual steps (1:1, 1:2, 1:5 ...).
+double scaleToRead(const Document& doc, const Annotation& n) {
+  BBox all;
+  for (const Vec3& p : n.points) all.add(p);
+  for (auto& [id, o] : doc.state().objects)
+    if (o->space == 0 && !o->annotation && !o->light && !o->clip && !o->shape.IsNull()) all.add(geom::boundingBox(o->shape));
+  if (!all.valid()) return 1;
+  // Text a hundredth of the model across can be read with the whole of it on the screen.
+  const double want = all.diagonal() * annotation::modelMm(n) / 100 / annotation::number(n, "TextHeight");
+  double best = 1;
+  for (double step : {5.0, 10.0, 20.0, 50.0, 100.0, 200.0, 500.0, 1000.0})  // small things keep 1:1
+    if (want >= step * 0.75) best = step;
+  return best;
+}
+
 void finish(const Document& doc, Annotation& n) {
   // On a page over a detail, a dimension measures the model behind it.
   n.measureScale = measureScaleAt(doc, n);
@@ -161,6 +178,11 @@ void finish(const Document& doc, Annotation& n) {
   annotation::resolve(doc, n);
   // Sizes on a page are sizes on paper: the scale for the model is not for them.
   if (doc.view().space() != 0 && annotation::number(n, "ModelScale") != 1) annotation::override_(n, "ModelScale", "1");
+  const AnnotationStyle* style = annotation::find(doc, n.style);
+  if (doc.view().space() == 0 && (drafting::isDimension(n) || n.kind == "Leader") && !n.overrides.count("ModelScale") &&
+      !(style && style->set.count("ModelScale"))) {
+    if (const double k = scaleToRead(doc, n); k > 1) annotation::override_(n, "ModelScale", num9(k));
+  }
 }
 ObjectId keep(CommandContext& c, Annotation n) {
   finish(c.doc(), n);

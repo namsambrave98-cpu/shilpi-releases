@@ -90,7 +90,7 @@ TEST_CASE("ExtrudeCrv takes Solid as an option, and a distance typed or pointed"
   CHECK(geom::volume(doc.get(run(doc, "ExtrudeCrv " + say(r) + " enter 5,2,3 Yes"))->shape) == doctest::Approx(150));
   // The preview follows the pointer.
   CommandSession s(doc, [](const std::string&) {});
-  s.start("ExtrudeCrv " + say(r) + " enter");
+  s.start("ExtrudeCrv " + say(r) + " enter Solid=Yes");
   const auto pv = s.preview(Vec3{5, 2.5, 6});
   REQUIRE(pv);
   REQUIRE(pv->shapes.size() == 1);
