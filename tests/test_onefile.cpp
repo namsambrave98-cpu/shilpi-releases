@@ -5,6 +5,11 @@
 #include <akriti/geometry.hpp>
 #include <doctest.h>
 
+#include <BRepPrimAPI_MakeBox.hxx>
+
+#include <filesystem>
+#include <fstream>
+
 using namespace ak;
 using draft::Entity;
 using draft::EType;
@@ -209,4 +214,41 @@ TEST_CASE("one file: kept in one .akr with its links") {
   CHECK_FALSE(r.drawing());
   CHECK(doc2.objectCount() == 3);
   CHECK(db2.size() == 2);
+}
+
+TEST_CASE("one file: the .3dm the 3D side saves keeps everything, for Rhino 7 and for coming back") {
+  if (!io::has3dmSupport()) return;
+  const auto path = (std::filesystem::temp_directory_path() / "akriti-test-onefile.3dm").string();
+  Document doc;
+  MemDb db;
+  onefile::Links links;
+  put(db, draft::makeLine({0, 0}, {10, 0}));
+  put(db, draft::makeCircle({5, 5}, 2));
+  onefile::sync(db, doc, links, Side::Drawing);
+  Object box;
+  box.shape = BRepPrimAPI_MakeBox(4.0, 5.0, 6.0).Shape();
+  box.hidden = true;
+  doc.add(std::move(box));
+  const std::size_t count = doc.objectCount();
+  const std::string kept = io::toAkrString(doc, {{"drawing", draft::writeDrawing(db)}});
+  io::save3dm(doc, path, {{"doc", kept}, {"drawingName", "plan.dwg"}});
+
+  // Rhino 7 reads file version 70 and older: it stands in the first 32 bytes.
+  std::ifstream f(path, std::ios::binary);
+  char head[32] = {};
+  f.read(head, sizeof head);
+  CHECK(std::string(head, sizeof head) == "3D Geometry File Format       70");
+  f.close();
+
+  auto extras = io::read3dmExtras(path);
+  CHECK(extras["drawingName"] == "plan.dwg");
+  CHECK(extras["doc"] == kept);
+  Document plain;   // what another program sees: every object, the hidden one too
+  io::import3dm(plain, path);
+  CHECK(plain.objectCount() == count);
+
+  // Saved again by something else, the geometry is what counts.
+  io::export3dm(plain, path, {});
+  CHECK(io::read3dmExtras(path).empty());
+  std::filesystem::remove(path);
 }
