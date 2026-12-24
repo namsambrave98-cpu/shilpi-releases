@@ -472,9 +472,15 @@ class App {
   void sculptStamp(ViewPanel& v, ImVec2 at, std::uint32_t pw, std::uint32_t ph);
   void sculptShow(ViewPanel& v, int index);        // before a view is drawn
   void sculptOverlay(ViewPanel& v, int index, ImDrawList* dl, ImVec2 p0, ImVec2 size, float scale);
-  void sculptMenu();
+  void sculptMenu();                               // the popups: quick menu, brush palette, S U O
   void sculptPanel();
-  void sculptBrushGrid(float width);
+  void brushesPanel();                             // the brush wall
+  void sculptTray(ViewPanel& v, ImVec2 p0, ImVec2 size);   // brush, stroke, alpha and material, and the top shelf
+  void sculptKeys(bool cmdFree);                           // takes the sculpt keys out of what is being typed
+  void sculptFrameView(ViewPanel& v);
+  void sculptPalette(float width, const std::string& letters = {});
+  void sculptMaterialGrid(float width);
+  void sculptStrokeOptions();
   void sculptAlphaGrid(float width);
   void sculptFrame();                              // once a frame
   void propertiesPanel();

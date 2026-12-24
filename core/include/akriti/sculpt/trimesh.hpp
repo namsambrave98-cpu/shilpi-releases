@@ -123,6 +123,19 @@ struct DynaMeshOptions {
 };
 TriMesh dynamesh(const TriMesh& m, const DynaMeshOptions& opt, const Progress& progress = {});
 
+// ---- thickness, cuts and caps (as Meshmixer has them)
+// The surface moved `distance` outwards (inwards when negative), read off a grid of `resolution`
+// cells, so that it never folds through itself. Empty when nothing is left.
+TriMesh offsetSurface(const TriMesh& m, float distance, int resolution, const Progress& progress = {});
+// A wall `thickness` thick. An open surface gets a second side inwards and its rim is closed; a
+// closed one is hollowed. Throws when the shape is too small for the wall.
+TriMesh thicken(const TriMesh& m, float thickness, int resolution);
+// Cut at a plane square to an axis, keeping one side; the cut face is closed flat when `cap`.
+TriMesh planeCut(const TriMesh& m, int axis, float position, bool keepAbove, bool cap);
+std::size_t capFlat(TriMesh& m);                       // every open rim closed with a flat face
+// About `target` triangles: divided smoothly to go up, decimated to come down.
+TriMesh setTriangles(const TriMesh& m, std::size_t target);
+
 // Decimation: fewer triangles with the least change of form (quadric error metric).
 struct DecimateOptions {
   std::size_t target = 0;    // triangles to end with

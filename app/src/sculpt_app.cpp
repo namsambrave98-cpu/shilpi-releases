@@ -104,6 +104,20 @@ bool App::sculptStart() {
   pointsOn_.clear();
   if (session_.status() == CommandSession::Status::Collecting) session_.cancel();
   showPanel("Sculpt");
+  // The brush wall goes in the other side panel, and that one shows it while sculpting.
+  s.wallStack = -1;
+  if (stacks_.size() > 1) {
+    const auto has = [&](std::size_t k, const char* n) { return std::count(stacks_[k].panels.begin(), stacks_[k].panels.end(), n) > 0; };
+    const std::size_t settings = has(0, "Sculpt") ? 0 : 1;
+    std::size_t wall = 1 - settings;
+    if (has(settings, "Brushes")) wall = settings;
+    else if (!has(wall, "Brushes")) stacks_[wall].panels.push_back("Brushes");
+    if (wall != settings) {
+      auto& list = stacks_[wall].panels;
+      s.wallStack = int(wall), s.wallWas = stacks_[wall].open;
+      stacks_[wall].open = int(std::find(list.begin(), list.end(), "Brushes") - list.begin());
+    }
+  }
   print("Sculpting " + thousands(s.session->triangles()) + " triangles. Drag on the mesh to sculpt, off it to turn the view. Done keeps the work.");
   return true;
 }
@@ -136,6 +150,10 @@ void App::sculptFinish(bool keep) {
     }
     print("Sculpt kept. Undo takes it back.");
   }
+  if (s.wallStack >= 0 && s.wallStack < int(stacks_.size())) stacks_[std::size_t(s.wallStack)].open = s.wallWas;
+  s.wallStack = -1;
+  s.quick = 0, s.palette = false, s.showHoles = false, s.planeShown = 0;
+  s.rims.clear(), s.rimsOf = 0, s.offset = s.wall = 0, s.polycount = 0;
   s.layer.reset();
   s.session.reset();
   s.before = {}, s.pointOf = {}, s.original.reset();
@@ -151,6 +169,7 @@ void App::sculptFrame() {
     sculptFinish(false);
     return;
   }
+  if (s.planeShown > 0) --s.planeShown;
   if (persona_ != Persona::Model) sculptFinish(true);
 }
 
@@ -180,6 +199,7 @@ bool App::sculptIntercept(const std::string& line) {
     return true;
   }
   if (same(head, "SculptSize")) return sculptState().set.size = std::clamp(number(60), 1.0f, 1000.0f), true;
+  if (same(head, "PolyFrame")) return sculptState().set.polyframe = !sculptState().set.polyframe, true;
   if (same(head, "Sculptris")) return sculptState().set.dyntopo = !sculptState().set.dyntopo, print(sculptState().set.dyntopo ? "Sculptris Pro on" : "Sculptris Pro off"), true;
   if (!sculpting()) return false;
   SculptState& s = *sculpt_;
@@ -228,9 +248,33 @@ bool App::sculptIntercept(const std::string& line) {
     });
   if (same(head, "DivideMesh"))
     return tool("Divide", [&](const sculpt::TriMesh& m) {
-      if (m.t.size() > 4000000) throw std::runtime_error("too many triangles to divide again");
+      if (m.t.size() > 5000000) throw std::runtime_error("that would pass 20 million triangles");
       sculpt::TriMesh out = m;
       sculpt::divide(out, true);
+      return out;
+    });
+  if (same(head, "Polycount"))
+    return tool("Triangle count", [&](const sculpt::TriMesh& m) {
+      return sculpt::setTriangles(m, std::size_t(std::max(4.0f, rest.empty() ? float(s.set.remeshFaces * 2) : number(10000))));
+    });
+  if (same(head, "SculptOffset"))
+    return tool("Offset", [&](const sculpt::TriMesh& m) {
+      const float d = rest.empty() ? s.offset : number(0);
+      if (d == 0) throw std::runtime_error("give a distance, negative to go inwards");
+      return sculpt::offsetSurface(m, d, s.solidResolution);
+    });
+  if (same(head, "SculptThickness"))
+    return tool("Thickness", [&](const sculpt::TriMesh& m) { return sculpt::thicken(m, rest.empty() ? s.wall : number(0), s.solidResolution); });
+  if (same(head, "SculptCut"))
+    return tool("Cut and cap", [&](const sculpt::TriMesh& m) {
+      const sculpt::Box3 box = sculpt::bounds(m);
+      const int a = s.cutAxis;
+      return sculpt::planeCut(m, a, box.lo[a] + (box.hi[a] - box.lo[a]) * s.cutAt, s.cutKeepAbove, true);
+    });
+  if (same(head, "SculptCapFlat"))
+    return tool("Flat caps", [](const sculpt::TriMesh& m) {
+      sculpt::TriMesh out = m;
+      sculpt::capFlat(out);
       return out;
     });
   if (same(head, "FillMeshHoles"))
@@ -526,46 +570,48 @@ void App::sculptOverlay(ViewPanel& v, int index, ImDrawList* dl, ImVec2 p0, ImVe
       dl->AddLine(l, c, col, u);
     }
   }
-  if (index != activeView_) return;
-  // The top shelf, as in ZBrush: brush, size, intensity, focal shift, add or subtract, mirrors.
-  const int b = int(set.brush);
-  ImGui::SetCursorScreenPos({p0.x + 64 * u, p0.y + size.y - ImGui::GetFrameHeight() - 6 * u});
-  ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {6 * u, 4 * u});
-  ImGui::PushID("shelf");
-  if (ImGui::Button((std::string(sculpt::brushName(set.brush)) + "  \xE2\x96\xB4").c_str())) ImGui::OpenPopup("brushes");
-  if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("Pick a brush. Shift: smooth, Ctrl: mask, Alt: subtract.");
-  if (ImGui::BeginPopup("brushes")) {
-    sculptBrushGrid(330 * u);
-    ImGui::EndPopup();
+  // The plane a cut would be made with, and the rims of holes, when asked for.
+  auto seen = [&](const V3& q, ImVec2& at) {
+    double sx = 0, sy = 0;
+    if (!v.cam.project(s.origin + Vec3{q.x, q.y, q.z}, std::uint32_t(size.x * scale), std::uint32_t(size.y * scale), sx, sy)) return false;
+    at = {p0.x + float(sx) / scale, p0.y + float(sy) / scale};
+    return true;
+  };
+  if (s.planeShown > 0) {
+    const sculpt::Box3 box = s.session->box();
+    const int a = s.cutAxis, a1 = (a + 1) % 3, a2 = (a + 2) % 3;
+    ImVec2 c[4];
+    bool all = true;
+    for (int k = 0; k < 4; ++k) {
+      V3 q;
+      q[a] = box.lo[a] + (box.hi[a] - box.lo[a]) * s.cutAt;
+      q[a1] = (k == 1 || k == 2) ? box.hi[a1] : box.lo[a1];
+      q[a2] = k >= 2 ? box.hi[a2] : box.lo[a2];
+      all = seen(q, c[k]) && all;
+    }
+    if (all) {
+      dl->AddQuadFilled(c[0], c[1], c[2], c[3], IM_COL32(60, 140, 240, 40));
+      dl->AddQuad(c[0], c[1], c[2], c[3], IM_COL32(40, 110, 220, 220), 1.5f * u);
+    }
   }
-  // Drag along the number to change it; double click to type it.
-  auto number = [&](const char* id, float* value, float speed, float lo, float hi, const char* format) {
-    ImGui::SameLine();
-    ImGui::SetNextItemWidth(ImGui::CalcTextSize("Intensity 100").x + 12 * u);
-    return ImGui::DragFloat(id, value, speed, lo, hi, format, ImGuiSliderFlags_AlwaysClamp);
-  };
-  number("##size", &set.size, 1.0f, 1, 1000, "Size %.0f");
-  float z = set.intensity[b] * 100;
-  if (number("##z", &z, 0.4f, 0, 100, "Intensity %.0f")) set.intensity[b] = z / 100;
-  number("##focal", &set.focal[b], 0.6f, -100, 100, "Focal %.0f");
-  auto toggle = [&](const char* label, bool& on, const char* tip) {
-    ImGui::SameLine();
-    const bool was = on;
-    if (was) ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.85f, 0.45f, 0.10f, 1)), ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1, 1, 1, 1));
-    if (ImGui::Button(label)) on = !on;
-    if (was) ImGui::PopStyleColor(2);
-    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("%s", tip);
-  };
-  toggle(set.subtract ? "ZSub" : "ZAdd", set.subtract, "Add or subtract (Alt while drawing does the other)");
-  toggle("X", set.symX, "Mirror across X");
-  toggle("Y", set.symY, "Mirror across Y");
-  toggle("Z", set.symZ, "Mirror across Z");
-  toggle("Sculptris", set.dyntopo, "Sculptris Pro: triangles are added and removed under the brush");
-  ImGui::SameLine();
-  if (ImGui::Button("Done")) sculptFinish(true);
-  ImGui::PopID();
-  ImGui::PopStyleVar();
+  if (s.showHoles) {
+    const std::uint64_t version = s.layer->version();
+    if (s.rimsOf != version && !s.stroke.on) {
+      s.rimsOf = version;
+      s.rims.clear();
+      const sculpt::TriMesh m = s.session->mesh();
+      for (auto& loop : sculpt::boundaryLoops(m))
+        for (std::size_t i = 0; i < loop.size(); ++i) s.rims.push_back({m.v[std::size_t(loop[i])], m.v[std::size_t(loop[(i + 1) % loop.size()])]});
+    }
+    for (std::size_t i = 0; i < s.rims.size() && i < 20000; ++i) {
+      ImVec2 a, b;
+      if (seen(s.rims[i].first, a) && seen(s.rims[i].second, b)) dl->AddLine(a, b, IM_COL32(40, 230, 90, 255), 2.5f * u);
+    }
+  }
+  if (index == activeView_) sculptTray(v, p0, size);
 }
+
+// ---- the panel -----------------------------------------------------------------------------------
 
 namespace {
 // The slider handles are drawn faint so that the value written over them stays readable.
@@ -578,87 +624,6 @@ struct FaintGrab {
   ~FaintGrab() { ImGui::PopStyleColor(); }
 };
 }  // namespace
-
-void App::sculptMenu() {
-  if (!sculpting()) return;
-  SculptState& s = *sculpt_;
-  if (s.menu) ImGui::SetNextWindowPos(s.menuAt), ImGui::OpenPopup("sculptmenu"), s.menu = false;
-  if (!ImGui::BeginPopup("sculptmenu")) return;
-  const float u = uiPx();
-  const int b = int(s.set.brush);
-  {
-    FaintGrab faint;  // has to be undone before the popup ends
-    ImGui::SetNextItemWidth(320 * u);
-    ImGui::SliderFloat("##size", &s.set.size, 1, 500, "Draw Size %.0f", ImGuiSliderFlags_Logarithmic);
-    ImGui::SetNextItemWidth(320 * u);
-    float z = s.set.intensity[b] * 100;
-    if (ImGui::SliderFloat("##z", &z, 0, 100, "Z Intensity %.0f")) s.set.intensity[b] = z / 100;
-    sculptBrushGrid(320 * u);
-  }
-  ImGui::EndPopup();
-}
-
-void App::sculptBrushGrid(float width) {
-  SculptState& s = sculptState();
-  const float u = uiPx();
-  const int across = width >= ImGui::CalcTextSize("TrimDynamic").x * 3 + 36 * u ? 3 : 2;
-  const float cell = (width - float(across - 1) * 4 * u) / float(across);
-  for (int b = 0; b < SculptSettings::kBrushes; ++b) {
-    if (b % across) ImGui::SameLine(0, 4 * u);
-    const bool on = s.set.brush == Brush(b);
-    if (on) ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.85f, 0.45f, 0.10f, 1)), ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1, 1, 1, 1));
-    if (ImGui::Button(sculpt::brushName(Brush(b)), {cell, 0})) s.set.brush = Brush(b);
-    if (on) ImGui::PopStyleColor(2);
-    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("%s", sculpt::brushHelp(Brush(b)));
-  }
-}
-
-void App::sculptAlphaGrid(float width) {
-  SculptState& s = sculptState();
-  const float u = uiPx(), cell = 46 * u;
-  const int b = int(s.set.brush);
-  const int across = std::max(1, int((width + 4 * u) / (cell + 4 * u)));
-  ImDrawList* dl = ImGui::GetWindowDrawList();
-  for (int i = -1; i < s.alphaCount(); ++i) {
-    if ((i + 1) % across) ImGui::SameLine(0, 4 * u);
-    ImGui::PushID(i);
-    const ImVec2 p = ImGui::GetCursorScreenPos();
-    if (ImGui::InvisibleButton("alpha", {cell, cell})) s.set.alpha[b] = i;
-    const sculpt::Alpha* a = s.alphaAt(i);
-    dl->AddRectFilled(p, {p.x + cell, p.y + cell}, IM_COL32(28, 28, 30, 255), 4 * u);
-    if (a) {
-      // A small picture of it, in squares.
-      constexpr int n = 18;
-      const float q = (cell - 4 * u) / n;
-      for (int y = 0; y < n; ++y)
-        for (int x = 0; x < n; ++x) {
-          const int g = int(a->sample((float(x) + 0.5f) / n * 2 - 1, 1 - (float(y) + 0.5f) / n * 2) * 235);
-          if (g > 8) dl->AddRectFilled({p.x + 2 * u + float(x) * q, p.y + 2 * u + float(y) * q}, {p.x + 2 * u + float(x + 1) * q + 0.5f, p.y + 2 * u + float(y + 1) * q + 0.5f}, IM_COL32(g, g, g, 255));
-        }
-    } else {
-      dl->AddText({p.x + 8 * u, p.y + cell / 2 - ImGui::GetFontSize() / 2}, IM_COL32(200, 200, 200, 255), "Off");
-    }
-    if (s.set.alpha[b] == i) dl->AddRect(p, {p.x + cell, p.y + cell}, IM_COL32(235, 130, 30, 255), 4 * u, 0, 2.5f * u);
-    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("%s", a ? a->name.c_str() : "No alpha");
-    ImGui::PopID();
-  }
-  if (ImGui::Button("Import a picture as alpha...")) {
-    const std::string path = openFileDialog("Alpha picture", {{"Pictures", {"png", "jpg", "jpeg", "bmp", "tga", "psd"}}});
-    if (!path.empty()) {
-      int w = 0, h = 0, n = 0;
-      if (unsigned char* grey = stbi_load(path.c_str(), &w, &h, &n, 1)) {
-        const auto slash = path.find_last_of("/\\");
-        s.loaded.push_back(sculpt::alphaFromGrey(path.substr(slash == std::string::npos ? 0 : slash + 1), w, h, grey));
-        stbi_image_free(grey);
-        s.set.alpha[b] = s.alphaCount() - 1;
-      } else {
-        print("That picture could not be read");
-      }
-    }
-  }
-}
-
-// ---- the panel -----------------------------------------------------------------------------------
 
 void App::sculptPanel() {
   SculptState& s = sculptState();
@@ -692,7 +657,14 @@ void App::sculptPanel() {
   auto run = [&](const char* line) { sculptIntercept(line); };
   const int b = int(set.brush);
   if (ImGui::CollapsingHeader("Brush", ImGuiTreeNodeFlags_DefaultOpen)) {
-    sculptBrushGrid(width);
+    {
+      const float side = 72 * u;
+      ImGui::Text("%s", sculpt::brushName(set.brush));
+      ImGui::PushTextWrapPos(0);
+      ImGui::TextDisabled("%s", sculpt::brushHelp(set.brush));
+      ImGui::PopTextWrapPos();
+      if (ImGui::Button("All brushes (B)", {width, 0})) s.palette = true, s.quickAt = {ImGui::GetItemRectMin().x - 640 * u, ImGui::GetItemRectMin().y - side};
+    }
     ImGui::SetNextItemWidth(width);
     ImGui::SliderFloat("##size", &set.size, 1, 500, "Draw Size %.0f", ImGuiSliderFlags_Logarithmic);
     ImGui::SetNextItemWidth(width);
@@ -708,24 +680,7 @@ void App::sculptPanel() {
     ImGui::Checkbox("Pen pressure sets size", &set.pressureSize);
   }
   if (ImGui::CollapsingHeader("Alpha")) sculptAlphaGrid(width);
-  if (ImGui::CollapsingHeader("Stroke")) {
-    int k = int(set.stroke);
-    if (ImGui::RadioButton("Dots", k == 0)) set.stroke = StrokeKind::Dots;
-    ImGui::SameLine();
-    if (ImGui::RadioButton("DragRect", k == 1)) set.stroke = StrokeKind::DragRect;
-    ImGui::SameLine();
-    if (ImGui::RadioButton("Spray", k == 2)) set.stroke = StrokeKind::Spray;
-    ImGui::SetNextItemWidth(width);
-    float spacing = set.spacing * 100;
-    if (ImGui::SliderFloat("##spacing", &spacing, 2, 100, "Spacing %.0f %%")) set.spacing = spacing / 100;
-    ImGui::Checkbox("LazyMouse (steady strokes)", &set.lazy);
-    if (set.lazy) {
-      ImGui::SetNextItemWidth(width);
-      ImGui::SliderFloat("##lazy", &set.lazyRadius, 2, 100, "Lazy radius %.0f");
-    }
-    ImGui::Checkbox("Alpha follows the stroke", &set.turnAlpha);
-    ImGui::Checkbox("Turn each stamp by chance", &set.spin);
-  }
+  if (ImGui::CollapsingHeader("Stroke")) sculptStrokeOptions();
   if (ImGui::CollapsingHeader("Symmetry", ImGuiTreeNodeFlags_DefaultOpen)) {
     ImGui::Checkbox("X", &set.symX);
     ImGui::SameLine();
@@ -748,26 +703,69 @@ void App::sculptPanel() {
     ImGui::SetNextItemWidth(width);
     ImGui::SliderInt("##detail", &set.detail, 1, 10, "Detail %d");
   }
+  const sculpt::Box3 box = s.session->box();
+  const float diagonal = std::max(box.diagonal(), 1e-6f);
   if (ImGui::CollapsingHeader("Geometry", ImGuiTreeNodeFlags_DefaultOpen)) {
+    // Up: divide, or ask for a number of triangles. Down: the same number, or Decimate.
+    if (ImGui::Button("Divide, four times the triangles (Ctrl+D)", {width, 0})) run("DivideMesh");
+    if (s.polycount <= 0) s.polycount = int(std::min<std::size_t>(s.session->triangles() * 2, 20000000));
+    ImGui::SetNextItemWidth(width);
+    ImGui::SliderInt("##count", &s.polycount, 1000, 8000000, "%d triangles", ImGuiSliderFlags_Logarithmic);
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("Ctrl+click to type a number");
+    if (ImGui::Button("Set triangle count", {width, 0})) run(("Polycount " + std::to_string(s.polycount)).c_str());
+    ImGui::Separator();
     ImGui::SetNextItemWidth(width);
     ImGui::SliderInt("##res", &set.dynaResolution, 16, 1024, "Resolution %d", ImGuiSliderFlags_Logarithmic);
     ImGui::Checkbox("Project detail back", &set.dynaProject);
     if (ImGui::Button("DynaMesh", {width, 0})) run("DynaMesh");
     ImGui::Separator();
     ImGui::SetNextItemWidth(width);
-    ImGui::SliderInt("##faces", &set.remeshFaces, 500, 200000, "Target faces %d", ImGuiSliderFlags_Logarithmic);
+    ImGui::SliderInt("##faces", &set.remeshFaces, 500, 1000000, "Target faces %d", ImGuiSliderFlags_Logarithmic);
     ImGui::Checkbox("Quads", &set.remeshQuads);
     if (ImGui::Button("ZRemesher", {width, 0})) run("ZRemesher");
     ImGui::Separator();
     ImGui::SetNextItemWidth(width);
     ImGui::SliderFloat("##pct", &set.decimatePercent, 1, 90, "Keep %.0f %%");
     if (ImGui::Button("Decimate", {width, 0})) run("DecimationMaster");
+  }
+  if (ImGui::CollapsingHeader("Offset and thickness")) {
+    if (s.offset == 0) s.offset = diagonal * 0.01f;
+    if (s.wall == 0) s.wall = diagonal * 0.02f;
+    ImGui::SetNextItemWidth(width);
+    ImGui::DragFloat("##offset", &s.offset, diagonal * 0.001f, -diagonal, diagonal, "Distance %.3f");
+    if (ImGui::Button("Offset the surface", {width, 0})) run("SculptOffset");
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("Move the whole surface out, or in with a distance below zero");
     ImGui::Separator();
-    if (ImGui::Button("Divide (each face into four)", {width, 0})) run("DivideMesh");
+    ImGui::SetNextItemWidth(width);
+    ImGui::DragFloat("##wall", &s.wall, diagonal * 0.001f, diagonal * 0.001f, diagonal, "Wall %.3f");
+    if (ImGui::Button("Give thickness / hollow", {width, 0})) run("SculptThickness");
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("An open surface gets a wall; a closed shape is hollowed");
+    ImGui::SetNextItemWidth(width);
+    ImGui::SliderInt("##solidres", &s.solidResolution, 64, 512, "Accuracy %d");
+  }
+  if (ImGui::CollapsingHeader("Cut and cap")) {
+    s.planeShown = 2;
+    ImGui::RadioButton("Across X", &s.cutAxis, 0);
+    ImGui::SameLine();
+    ImGui::RadioButton("Y", &s.cutAxis, 1);
+    ImGui::SameLine();
+    ImGui::RadioButton("Z", &s.cutAxis, 2);
+    float at = s.cutAt * 100;
+    ImGui::SetNextItemWidth(width);
+    if (ImGui::SliderFloat("##cutat", &at, 0, 100, "Position %.1f %%")) s.cutAt = at / 100;
+    static const char* sides[3][2] = {{"Keep right", "Keep left"}, {"Keep back", "Keep front"}, {"Keep above", "Keep below"}};
+    if (ImGui::RadioButton(sides[s.cutAxis][0], s.cutKeepAbove)) s.cutKeepAbove = true;
+    ImGui::SameLine();
+    if (ImGui::RadioButton(sides[s.cutAxis][1], !s.cutKeepAbove)) s.cutKeepAbove = false;
+    if (ImGui::Button("Cut and close flat", {width, 0})) run("SculptCut");
   }
   if (ImGui::CollapsingHeader("Mesh repair")) {
+    ImGui::Checkbox("Show holes", &s.showHoles);
+    if (s.showHoles && s.rimsOf) ImGui::TextDisabled("%s", s.rims.empty() ? "No holes" : "Their rims are drawn in green");
     if (ImGui::Button("Close holes", {half, 0})) run("FillMeshHoles");
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("Smooth patches that follow the surface");
     ImGui::SameLine();
+    if (ImGui::Button("Cap flat", {half, 0})) run("SculptCapFlat");
     if (ImGui::Button("Fix normals", {half, 0})) run("UnifyMeshNormals");
     ImGui::SetNextItemWidth(width);
     ImGui::InputFloat("##weld", &set.weldDistance, 0, 0, "Weld distance %.4f");
@@ -787,14 +785,10 @@ void App::sculptPanel() {
     if (ImGui::Button("Blur", {half, 0})) s.session->blurTheMask(false);
     if (ImGui::Button("Sharpen", {half, 0})) s.session->blurTheMask(true);
   }
-  if (ImGui::CollapsingHeader("Look")) {
-    ImGui::SetNextItemWidth(width);
-    if (ImGui::BeginCombo("##clay", render::clayName(set.clay))) {
-      for (int c = 0; c < int(render::Clay::Count); ++c)
-        if (ImGui::Selectable(render::clayName(render::Clay(c)), int(set.clay) == c)) set.clay = render::Clay(c);
-      ImGui::EndCombo();
-    }
-    ImGui::Checkbox("Polyframe (show faces)", &set.polyframe);
+  if (ImGui::CollapsingHeader("Material and look", ImGuiTreeNodeFlags_DefaultOpen)) {
+    ImGui::Text("%s", render::clayName(set.clay));
+    sculptMaterialGrid(width);
+    ImGui::Checkbox("Polyframe, show the faces (Shift+F)", &set.polyframe);
     ImGui::Checkbox("Faceted", &set.faceted);
   }
   ImGui::Dummy({1, 8 * u});

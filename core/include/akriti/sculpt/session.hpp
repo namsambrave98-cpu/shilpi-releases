@@ -20,6 +20,10 @@ enum class Brush {
 const char* brushName(Brush b);
 const char* brushHelp(Brush b);
 
+// A small picture of what a brush does: one stroke of it on a test patch, seen from a little above.
+// RGBA, size * size, clear round the patch. Made on the spot, so no pictures are shipped.
+std::vector<std::uint8_t> brushPicture(Brush b, int size);
+
 // A grey picture that shapes a brush stamp.
 struct Alpha {
   std::string name;

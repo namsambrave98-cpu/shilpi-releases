@@ -221,3 +221,66 @@ TEST_CASE("sculpt: the whole-mesh tools are commands too") {
   CommandSession::runLine(doc, "DecimationMaster Percent=10");
   CHECK(only()->f.size() < before);
 }
+
+TEST_CASE("sculpt: thickness, offset, cut, cap and triangle count") {
+  using namespace ak::sculpt;
+  TriMesh s;
+  {
+    const int N = 48;
+    for (int j = 0; j <= N; ++j)
+      for (int i = 0; i < N; ++i) {
+        const float a = 6.2831853f * float(i) / N, b = 3.14159265f * (0.02f + 0.96f * float(j) / N);
+        s.v.push_back({50 * std::sin(b) * std::cos(a), 50 * std::sin(b) * std::sin(a), -50 * std::cos(b)});
+      }
+    for (int j = 0; j < N; ++j)
+      for (int i = 0; i < N; ++i) {
+        const int p = j * N + i, q = j * N + (i + 1) % N, r = q + N, u = p + N;
+        s.t.push_back({p, q, r}), s.t.push_back({p, r, u});
+      }
+  }
+  cleanUp(s);
+  TriMesh ball = s;
+  closeHoles(ball);
+  REQUIRE(report(ball).closed());
+  const double v0 = volume(ball);
+
+  const TriMesh out = offsetSurface(ball, 5, 96), in = offsetSurface(ball, -5, 96);
+  CHECK(report(out).closed());
+  CHECK(report(in).closed());
+  CHECK(volume(out) > v0 * 1.2);
+  CHECK(volume(in) < v0 * 0.85);
+  CHECK(offsetSurface(ball, -60, 96).t.empty());
+
+  // An open ball gets a wall, a closed one is hollowed: both stay watertight, and the cavity
+  // stays facing inwards when the faces are checked again.
+  const TriMesh shell = thicken(s, 3, 96);
+  CHECK(report(shell).closed());
+  CHECK(volume(shell) > 0);
+  TriMesh hollow = thicken(ball, 3, 96);
+  CHECK(report(hollow).parts == 2);
+  const double wall = volume(hollow);
+  CHECK(wall < v0 * 0.3);
+  orient(hollow);
+  CHECK(volume(hollow) == doctest::Approx(wall));
+
+  const TriMesh half = planeCut(ball, 2, 0, true, true);
+  CHECK(report(half).closed());
+  CHECK(volume(half) == doctest::Approx(v0 / 2).epsilon(0.05));
+  CHECK(bounds(half).lo.z == doctest::Approx(0));
+  const TriMesh cup = planeCut(hollow, 2, 0, true, true);
+  CHECK(report(cup).closed());
+  CHECK(report(cup).parts == 1);
+
+  TriMesh capped = s;
+  CHECK(capFlat(capped) == 2);
+  CHECK(report(capped).closed());
+
+  CHECK(double(setTriangles(ball, 40000).t.size()) == doctest::Approx(40000).epsilon(0.1));
+  CHECK(double(setTriangles(ball, 1000).t.size()) == doctest::Approx(1000).epsilon(0.1));
+
+  // every brush has a picture
+  for (int b = 0; b < int(Brush::Count); ++b) {
+    const auto px = brushPicture(Brush(b), 32);
+    CHECK(px.size() == 32 * 32 * 4);
+  }
+}
