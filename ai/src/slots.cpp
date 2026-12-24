@@ -168,7 +168,8 @@ bool Slots::call(const json& tag, const std::string& tool, const json& args, con
         line->stop();
       } else {
         // The number first, then what the model or the open had to say.
-        r["content"].insert(r["content"].begin(), {{"type", "text"}, {"text", dumpLine({{"slot", n}})}});
+        const json number{{"type", "text"}, {"text", dumpLine({{"slot", n}})}};
+        r["content"].insert(r["content"].begin(), number);   // braces here would insert two lists
       }
       done(std::move(r));
     };
