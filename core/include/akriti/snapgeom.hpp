@@ -23,6 +23,8 @@ std::vector<Vec3> tangent(const TopoDS_Shape& edge, const Vec3& from, const Plan
 // Highest, lowest, leftmost and rightmost points of a curve in a plane (not of straight lines).
 std::vector<Vec3> quadrants(const TopoDS_Shape& edge, const Plane& plane);
 std::vector<Vec3> knots(const TopoDS_Shape& edge);
+// Unit directions of the curves of a shape that pass through `p` (within `tol`).
+std::vector<Vec3> tangentsAt(const TopoDS_Shape& shape, const Vec3& p, double tol = 1e-3);
 // Centre of a circle, arc or ellipse.
 std::optional<Vec3> centre(const TopoDS_Shape& edge);
 std::optional<Vec3> middle(const TopoDS_Shape& edge);

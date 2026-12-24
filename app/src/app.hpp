@@ -16,6 +16,7 @@
 #include <akriti/animation.hpp>
 #include <akriti/commands.hpp>
 #include <akriti/cursor.hpp>
+#include <akriti/tracking.hpp>
 #include <akriti/document.hpp>
 #include <akriti/onefile.hpp>
 #include <akriti/sheets.hpp>
@@ -80,7 +81,7 @@ struct ViewPanel {
 // the centre square moves freely on the construction plane.
 struct Gumball {
   enum Handle { None = -1, MoveX, MoveY, MoveZ, RotX, RotY, RotZ, Free, ScaleX, ScaleY, ScaleZ, PlaneX, PlaneY, PlaneZ,
-                ExtX, ExtY, ExtZ };
+                ExtX, ExtY, ExtZ, Menu, Cut };
   int hover = None;
   int active = None;
   int view = -1;
@@ -96,7 +97,23 @@ struct Gumball {
   bool copy = false;          // Alt tapped while dragging: change a copy
   std::set<ObjectId> placedFor;   // the selection a moved gumball belongs to
   Vec3 placed;                // where Ctrl-drag put it
-  bool relocating = false;
+  int relocating = 0;         // this drag moves (1) or turns (2) the gumball alone
+  bool ctrlAtPress = false, shiftAtPress = false, altAtPress = false;
+  std::string typing;         // typed while dragging
+  std::optional<double> fixed;  // ...and entered: the distance, angle step or factor held to
+  int pending = None;         // a click that asks for a value, once it cannot be a double click
+  double pendingAt = 0;
+  bool typedCopy = false;     // Alt+click: the typed change goes to a copy
+  bool menu = false;          // open the gumball menu at the next chance
+  double half[3] = {0, 0, 0}; // half sizes of what it is on, along its axes
+  std::set<ObjectId> framedFor;  // the frame below was worked out for these...
+  std::uint64_t framedAt = ~std::uint64_t(0);  // ...at this state of the model
+  int framedAlign = -1;
+  Vec3 frameAxes[3], frameCentre, frameHalf;
+  bool frameOwn = false;      // the frame is the object's own, not the view's
+  bool canCut = false;        // a flat curve beside solids: the cut handle
+  Vec3 cutDir;
+  double hoverSince = 0;
   std::set<ObjectId> turnedFor;   // GumballAutoReset off: these keep the directions a turn left
   Vec3 turned[3];
   bool parts = false;         // on picked faces, edges or points, not whole objects
@@ -114,7 +131,12 @@ struct Gumball {
   ImVec2 typedAt{0, 0};
 };
 
-enum class GumballAlign { CPlane, World };
+enum class GumballAlign { CPlane, World, Object, View };
+
+// Which of the gumball's handles show (GumballSettings).
+struct GumballHandles {
+  bool move = true, rotate = true, scale = true, plane = true, extrude = true, cut = true, menu = true;
+};
 
 // Which kinds of object a click or a window can pick, like Rhino's selection filter.
 struct SelectionFilter {
@@ -329,6 +351,16 @@ class App {
   void gumballPlace(const ViewPanel& v);
   void gumballApply(int handle, double value, const Vec3& delta, bool uniform);
   void gumballTypedInput();
+  void gumballMenu();
+  // SmartTrack's and the gumball's settings, by the names they are kept under.
+  void modelAidSettings(const std::function<void(const char*, bool&)>& flag, const std::function<void(const char*, double&)>& number);
+  void gumballFrame(const ViewPanel& v, Vec3& centre, Vec3 (&axes)[3]);  // where the alignment puts it
+  void gumballBegin(int handle, ImVec2 mouse, int view);
+  bool gumballDragKeys();              // true while a drag takes the typing
+  void gumballExtrude(const Vec3& delta, bool both, bool open, bool copy);
+  void gumballCut(double distance, bool both, bool boss);
+  bool extrudeSolidFaces(const Vec3& delta);
+  void gumballLoftTurn(double degrees, const Vec3& axis);
   // selection tools (select_tools.cpp)
   bool selectable(const Object& o) const;
   bool showHiddenNow() const;
@@ -430,6 +462,8 @@ class App {
   bool showCamera_ = false;                // F6
   bool altTapped_ = false;
   double altDownAt_ = -10;
+  bool ctrlTapped_ = false, ctrlClean_ = false;     // Ctrl pressed and let go on its own
+  double ctrlDownAt_ = -10;
   bool zoomWindow_ = false;                // the next left drag is a zoom rectangle
   bool zoomDragging_ = false;
 
@@ -592,7 +626,16 @@ class App {
   int sheetCacheIndex_ = -1;
   sheets::Drawing sheetCache_;
   bool gumballOn_ = true;
-  GumballAlign gumballAlign_ = GumballAlign::CPlane;
+  GumballAlign gumballAlign_ = GumballAlign::Object;
+  GumballHandles gumballHandles_;
+  bool gumballSnappy_ = true;          // object snaps while dragging (off: smooth)
+  bool gumballMerge_ = false;          // merge faces after an extrude of faces
+  bool gumballOrbit_ = false;          // views turn about the gumball
+  bool gumballTips_ = true;
+  bool gumballRelocateNext_ = false;   // GumballDynamicRelocate: the next drag moves it alone
+  double gumballRadius_ = 90;          // pixels
+  double gumballStrength_ = 100;       // percent of the mouse
+  double gumballPlaneAngle_ = 50;      // a plane handle shows within this angle of face on
   SelectionFilter selFilter_;
 
   // ---- control points (PointsOn / PointsOff), in points_edit.cpp
@@ -777,19 +820,37 @@ class App {
   void pickObject(ObjectId id, bool add, bool away);
   bool dragSelectedOnly_ = false;            // a drag that starts on something not picked draws a selection box
   bool smartTrack_ = true, orthoUp_ = false;
-  std::vector<Vec3> smart_;                          // points tracked from
+  tracking::Settings track_;                         // its options (track_.on is not used: smartTrack_ is the switch)
+  tracking::Points tracked_;                         // points tracked from
+  std::vector<Vec3> lastTangents_;                   // of the curve the last point was picked on
+  double ctrlTapAt_ = -1;
   std::optional<Vec3> smartSeen_;
   double smartSince_ = 0;
   struct Held {
     std::vector<std::pair<Vec3, Vec3>> lines;
     std::string kind;
     Vec3 point;
+    std::vector<tracking::Line::Kind> kinds;          // of the lines
+    std::vector<Vec3> active;                         // tracked points that send one out
+    std::optional<tracking::Line> single;             // on one line from one point: distances count from it
   };
   Held heldBy_;                                      // the guides that hold the cursor
   std::vector<std::pair<Vec3, Vec3>> guides() const;
+  // tracking_ui.cpp
+  std::vector<Vec3> tangentsNear(const Vec3& p) const;
+  void trackFrame();
+  bool typedTracking(const std::string& text);
+  void drawTracking(const ViewPanel& v, ImDrawList* dl, ImVec2 p0, ImVec2 size, float scale, std::uint32_t pw, std::uint32_t ph);
+  bool trackingOptions();
+  bool gumballOptions();
+  bool modifierClick(ViewPanel& v, double mx, double my, std::uint32_t pw, std::uint32_t ph);
   bool holdOnLines(const ViewPanel& v, double mx, double my, std::uint32_t pw, std::uint32_t ph);
   void drawGuides(const ViewPanel& v, const std::function<void(const Vec3&, const Vec3&, unsigned, float)>& line) const;
   std::set<ObjectId> autoSeen_;
+  bool autoSticky_ = false;
+  int autoHeld_ = -1;                                // the view whose plane Auto CPlane moved, and what it had
+  std::optional<Plane> autoBefore_;
+  void autoAlign();
   int autoMode_ = 1;                                 // AutoAlignCPlane Mode: 0 the object's own directions, 1 the world's, 2 the view's
   std::uint64_t mplaneSeen_ = 0, checkSeen_ = 0;
   void moveMPlanes();

@@ -1,6 +1,8 @@
 #include <akriti/commands.hpp>
+#include <akriti/calc.hpp>
 #include <akriti/tessellate.hpp>
 #include <akriti/work.hpp>
+#include <cstring>
 #include <akriti/history.hpp>
 #include <akriti/mesh.hpp>
 
@@ -182,28 +184,61 @@ std::optional<Vec3> parsePoint(const std::string& textIn, const Plane& cplaneIn,
   const Plane cp = world ? Plane::worldXY() : cplaneIn;
   Vec3 base = rel && last ? *last : cp.origin;
   if (t == "0") return base;
-  // Polar: dist<angle or dist<angle,z (angle in degrees on the cplane, from its x axis)
-  auto lt = t.find('<');
-  if (lt != std::string::npos) {
-    double d, a, z = 0;
-    std::string ang = t.substr(lt + 1);
-    if (auto cm = ang.find(','); cm != std::string::npos) {
-      if (!parseLengthText(ang.substr(cm + 1), units, z)) return std::nullopt;
-      ang = ang.substr(0, cm);
+  constexpr double kDeg = 3.14159265358979323846 / 180.0;
+  // Parts apart at the commas and at the < that are not inside brackets (atan2(1,2) is one part).
+  std::vector<std::string> parts{""};
+  std::string marks;
+  int depth = 0;
+  for (char c : t) {
+    if (c == '(') ++depth;
+    if (c == ')') --depth;
+    if (depth == 0 && (c == ',' || c == '<')) {
+      marks += c;
+      parts.emplace_back();
+    } else {
+      parts.back() += c;
     }
-    if (!parseLengthText(t.substr(0, lt), units, d) || !parseDouble(ang, a)) return std::nullopt;
-    double r = a * 3.14159265358979323846 / 180.0;
-    return base + cp.xAxis * (d * std::cos(r)) + cp.yAxis * (d * std::sin(r)) + cp.normal() * z;
   }
+  auto len = [&](const std::string& s, double& out) { return parseLengthText(s, units, out); };
+  auto ang = [&](const std::string& s, double& out) {
+    if (parseDouble(s, out)) return true;
+    const auto a = calc::angle(s);
+    if (a) out = *a;
+    return bool(a);
+  };
+  auto planar = [&](double d, double a, double z) {
+    return base + cp.xAxis * (d * std::cos(a * kDeg)) + cp.yAxis * (d * std::sin(a * kDeg)) + cp.normal() * z;
+  };
+  double d, a, b, z = 0;
+  if (marks == "<" || marks == "<,") {
+    // Surveyor: distance<N30d22'54"W
+    const std::string& s = parts[1];
+    if (s.size() > 2 && std::strchr("NnSs", s.front()) && std::strchr("EeWw", s.back())) {
+      if (!len(parts[0], d) || !ang(s.substr(1, s.size() - 2), a) || (parts.size() > 2 && !len(parts[2], z))) return std::nullopt;
+      const bool north = s.front() == 'N' || s.front() == 'n', east = s.back() == 'E' || s.back() == 'e';
+      return planar(d, north ? (east ? 90 - a : 90 + a) : (east ? 270 + a : 270 - a), z);
+    }
+    // Polar: distance<angle, with a height after a comma.
+    if (!len(parts[0], d) || !ang(s, a) || (parts.size() > 2 && !len(parts[2], z))) return std::nullopt;
+    return planar(d, a, z);
+  }
+  if (marks == "<<") {  // spherical: distance<angle in the plane<angle up from it
+    if (!len(parts[0], d) || !ang(parts[1], a) || !ang(parts[2], b)) return std::nullopt;
+    return planar(d * std::cos(b * kDeg), a, d * std::sin(b * kDeg));
+  }
+  if (marks == ",<") {  // x,y<angle up from the plane
+    double x, y;
+    if (!len(parts[0], x) || !len(parts[1], y) || !ang(parts[2], b) || std::abs(b) >= 90) return std::nullopt;
+    z = std::hypot(x, y) * std::tan(b * kDeg);
+    return rel ? base + cp.xAxis * x + cp.yAxis * y + cp.normal() * z : cp.toWorld(x, y, z);
+  }
+  if (marks != "," && marks != ",,") return std::nullopt;
   std::vector<double> v;
-  std::stringstream ss(t);
-  std::string part;
-  while (std::getline(ss, part, ',')) {
-    double d;
-    if (!parseLengthText(part, units, d)) return std::nullopt;
-    v.push_back(d);
+  for (const std::string& part : parts) {
+    double n;
+    if (!len(part, n)) return std::nullopt;
+    v.push_back(n);
   }
-  if (v.size() < 2 || v.size() > 3) return std::nullopt;
   double w = v.size() == 3 ? v[2] : 0.0;
   if (rel) return base + cp.xAxis * v[0] + cp.yAxis * v[1] + cp.normal() * w;
   // Absolute coordinates are on the construction plane (world when the cplane is world XY).
@@ -440,6 +475,19 @@ std::string CommandSession::prompt() const {
   auto* in = currentInput();
   if (!in) return "Command";
   std::string p = in->prompt;
+  if (in->kind == InputKind::Point && wantOption_.empty()) {
+    using K = PointMod::Kind;
+    const auto n = mod_.points.size();
+    if (pointModWantsObject())
+      return mod_.kind == K::OnSurface ? "Surface to stay on" : mod_.kind == K::OnMesh ? "Mesh to stay on" : "Curve for it";
+    if (mod_.kind == K::Percent && !mod_.percent) return "Percent of the curve's length";
+    if (mod_.kind == K::Between && !mod_.ready) return n ? "Second point to go between" : "First point to go between";
+    if (mod_.kind == K::From && !mod_.ready) return "Point to measure from";
+    if (mod_.kind == K::Along && !mod_.ready) return n ? "Second point of the line" : "Start of the line to go along";
+    if (mod_.kind == K::AlongParallel && !mod_.ready) return n == 0 ? "Start of the line to go beside" : n == 1 ? "End of that line" : "Start point";
+    if ((mod_.kind == K::PerpFrom || mod_.kind == K::TanFrom) && !mod_.ready) return "Point on the curve";
+    if (const std::string need = filterNeeds(); !need.empty()) p += " (point for " + need + ")";
+  }
   if (!wantOption_.empty()) {
     for (auto& o : in->options)
       if (o.name == wantOption_) {
@@ -482,6 +530,7 @@ CommandSession::Status CommandSession::start(const std::string& line) {
   options_.clear();
   step_.reset();
   wantOption_.clear();
+  mod_ = {}, filterNext_ = filterHave_ = 0;
   startCPlane_ = cplane;
   index_ = 0;
   repeatPoints_.clear();
@@ -596,6 +645,7 @@ std::vector<OptionSpec> CommandSession::options() const {
   auto* in = currentInput();
   if (!in) return out;
   for (auto o : in->options) {
+    if (o.quiet) continue;
     if (auto it = options_.find(o.name); it != options_.end()) o.value = it->second;
     out.push_back(o);
   }
@@ -814,6 +864,7 @@ CommandSession::Status CommandSession::feedToken(const std::string& tok) {
     return status_;
   }
   if (lt == "enter" || lt == "_enter") return enter();
+  if (in->kind == InputKind::Point && pointModToken(tok)) return status_;
   if (lt == "undo" && in->kind == InputKind::Point && in->repeat && !repeatPoints_.empty()) {
     repeatPoints_.pop_back();
     lastPoint_ = repeatPoints_.empty() ? std::optional<Vec3>{} : std::optional<Vec3>{repeatPoints_.back()};
@@ -858,7 +909,13 @@ CommandSession::Status CommandSession::feedToken(const std::string& tok) {
     case InputKind::Integer: {
       double d;
       const bool length = in->kind == InputKind::Number && in->measure == InputSpec::Measure::Distance && !in->asTyped;
-      if (length ? !parseLengthText(tok, doc_.state().units, d) : !parseDouble(tok, d)) {
+      auto plain = [&] {  // a ratio or an angle: a number, or a formula
+        if (parseDouble(tok, d)) return true;
+        const auto v = calc::angle(tok);
+        if (v) d = *v;
+        return bool(v);
+      };
+      if (length ? !parseLengthText(tok, doc_.state().units, d) : !plain()) {
         // Allow a distance to be given as two points "p1 p2"? Keep simple: numbers only.
         say("Type a number");
         return status_;
@@ -975,7 +1032,12 @@ CommandSession::Status CommandSession::feedPoint(const Vec3& pIn) {
     if (lastPoint_) setOption(std::string(wantOption_), std::to_string((pIn - *lastPoint_).length()));
     return status_;
   }
-  const Vec3 p = in->kind == InputKind::Point ? heldPoint(pIn) : pIn;
+  Vec3 given = pIn;
+  if (in->kind == InputKind::Point) {
+    given = pointModHeld(pIn);
+    if (takePointModPoint(given) || !takeFilterPoint(given)) return status_;
+  }
+  const Vec3 p = in->kind == InputKind::Point ? heldPoint(given) : given;
   if (in->kind != InputKind::Point) {
     // A click while a number is wanted: the distance from the last point, or for an angle
     // or a ratio, two clicks measured about it.
@@ -994,6 +1056,7 @@ CommandSession::Status CommandSession::feedPoint(const Vec3& pIn) {
     return status_;
   }
   lastPoint_ = p;
+  endPointHelps();
   if (in->repeat) {
     repeatPoints_.push_back(p);
     refreshStep();
@@ -1127,6 +1190,7 @@ CommandSession::Status CommandSession::cancel() {
   repeatObjects_.clear();
   step_.reset();
   wantOption_.clear();
+  mod_ = {}, filterNext_ = filterHave_ = 0;
   return status_;
 }
 
@@ -1185,6 +1249,8 @@ CommandSession::Status CommandSession::execute() {
       newCPlane_ = ctx.newCPlane;
       if (ctx.newCPlane) cplane = *ctx.newCPlane;
     }
+    cplaneEverywhere_ = ctx.cplaneEverywhere, cplaneStep_ = ctx.cplaneStep;
+    gumball_ = ctx.gumball;
     if (!created_.empty()) doc_.selectOnly(created_);
     if (!ctx.resultMessage.empty()) say(ctx.resultMessage);
     status_ = Status::Done;

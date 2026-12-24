@@ -1,4 +1,5 @@
 #include <akriti/cursor.hpp>
+#include <akriti/calc.hpp>
 
 #include <cmath>
 #include <cstdlib>
@@ -31,13 +32,6 @@ double heldDistance(double have, double typedDistance) {
   double step = std::abs(typedDistance);
   if (typedDistance > 0 || step < 1e-12) return step;
   return std::max(1.0, std::round(have / step)) * step;
-}
-
-bool number(const std::string& s, double& v) {
-  if (s.empty()) return false;
-  char* end = nullptr;
-  v = std::strtod(s.c_str(), &end);
-  return end && *end == 0 && std::isfinite(v);
 }
 
 }  // namespace
@@ -168,7 +162,9 @@ Track track(const Vec3& ro, const Vec3& rdIn, const Plane& cp, const std::option
 Typed typed(const std::string& text, const std::optional<Vec3>& base, Aids& a, Vec3& point, LengthUnit units) {
   double v = 0;
   if (!text.empty() && text[0] == '<') {
-    if (!number(text.substr(1), v) || (!base && !a.elevator)) return Typed::No;
+    const auto angle = calc::angle(text.substr(1));  // <30, <2radians, <0d20'50"
+    if (!angle || (!base && !a.elevator)) return Typed::No;
+    v = *angle;
     if (std::abs(v) < 1e-9) a.angle.reset();
     else a.angle = v;
     return Typed::Constraint;

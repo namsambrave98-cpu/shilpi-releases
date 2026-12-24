@@ -308,13 +308,35 @@ bool App::commandWantsPoint() const {
   return in && (in->kind == InputKind::Point || (in->kind == InputKind::Number && session_.lastPoint()));
 }
 
-// A command changed the construction plane: give it to the active view.
+// A command changed the construction plane (or placed the gumball): give it to the views.
 void App::applyCPlaneChange() {
+  auto& av = views_[activeView_];
   if (std::optional<Plane> cp; session_.takeCPlaneChange(cp)) {
-    auto& av = views_[activeView_];
-    av.cam.customCPlane = cp;
-    print(std::string("Construction plane of the ") + render::viewName(av.cam.kind) +
-          (cp ? " view set" : " view follows the view again"));
+    const bool all = session_.takeCPlaneEverywhere();
+    if (all)
+      for (auto& x : views_) x.cam.customCPlane = cp;
+    else av.cam.customCPlane = cp;
+    print(std::string("Construction plane of ") + (all ? "every view" : std::string("the ") + render::viewName(av.cam.kind) + " view") +
+          (cp ? " set" : " follows the view again"));
+  }
+  if (const int step = session_.takeCPlaneStep()) {
+    auto& from = step < 0 ? av.planeUndo : av.planeRedo;
+    if (from.empty()) print(step < 0 ? "No earlier construction plane in this view" : "No later construction plane in this view");
+    else {
+      (step < 0 ? av.planeRedo : av.planeUndo).push_back(av.cam.customCPlane);
+      av.cam.customCPlane = av.planeSeen = from.back();
+      from.pop_back();
+    }
+  }
+  if (const auto g = session_.takeGumball()) {
+    if (doc_.selection().empty() && !gumballOnParts()) print("Select an object first, so that the gumball shows");
+    else {
+      gumball_.placed = g->origin, gumball_.placedFor = gumballKey();
+      if (g->xAxis.length() > 0.5) {
+        gumball_.turned[0] = g->xAxis, gumball_.turned[1] = g->yAxis, gumball_.turned[2] = g->normal();
+        gumball_.turnedFor = gumball_.placedFor;
+      }
+    }
   }
 }
 
@@ -1016,7 +1038,7 @@ void App::viewport(ViewPanel& v, int index) {
     }
     // Begin a drag or a click.
     for (int b = 0; b < 3; ++b)
-      if (ImGui::IsMouseClicked(b) && !(b == ImGuiMouseButton_Left && (gumballBusy || passive))) {
+      if (ImGui::IsMouseClicked(b) && !(b == ImGuiMouseButton_Left && (gumballBusy || passive)) && !(b == ImGuiMouseButton_Right && gumball_.hover >= 0 && !passive)) {
         dragButton_ = b;
         dragStart_ = m;
         dragging_ = false;
@@ -1059,6 +1081,11 @@ void App::viewport(ViewPanel& v, int index) {
           v.cam.orbit(d.x, d.y);
         } else if (io.KeyShift || v.cam.kind != render::ViewKind::Perspective) {
           v.cam.pan(d.x * scale, d.y * scale, ph);
+        } else if (gumballOrbit_ && gumballOn_ && !doc_.selection().empty() && gumball_.box.valid()) {
+          // RotateViewAroundGumball: what was about the target turns about the gumball.
+          const Vec3 c = gumball_.centre, r = v.cam.right(), u = v.cam.up(), f = v.cam.forward(), was = v.cam.target - c;
+          v.cam.orbit(d.x, d.y);
+          v.cam.target = c + v.cam.right() * was.dot(r) + v.cam.up() * was.dot(u) + v.cam.forward() * was.dot(f);
         } else {
           v.cam.orbit(d.x, d.y);
         }
@@ -1076,7 +1103,9 @@ void App::viewport(ViewPanel& v, int index) {
     if (ImGui::IsMouseReleased(dragButton_)) {
       if (!dragging_ && hovered) {
         if (dragButton_ == ImGuiMouseButton_Left) {
-          if (commandWantsPoint()) {
+          if (commandWantsPoint() && modifierClick(v, mx, my, pw, ph)) {
+            // The object a one-time snap (OnCrv, PerpFrom ...) goes by.
+          } else if (commandWantsPoint()) {
             auto* in = session_.currentInput();
             if (io.KeyCtrl && in->kind == InputKind::Point) {
               // Elevator: the next point goes straight up or down from here. Again: off.
@@ -1252,6 +1281,7 @@ void App::viewport(ViewPanel& v, int index) {
     drawPreviewLabel(v, dl);
     gumballDraw(v, index, dl, p0, scale, pw, ph);
     if (gumball_.typedOpen && gumball_.view == index) gumballTypedInput();
+    if (gumball_.view == index) gumballMenu();
     materialsUi_->handles().draw(v.cam, index, dl, p0, scale, pw, ph);
     pointsDraw(v, index, dl, p0, scale, pw, ph);
     drawSubObjects(v, dl, p0, scale, pw, ph);

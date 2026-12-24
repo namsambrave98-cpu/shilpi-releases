@@ -63,7 +63,7 @@ const std::vector<Shortcut>& defaultShortcuts() {
       {"F1", "Help", "Help on the running command, or the command list"},
       {"F2", "CommandHistory", "Command history window"},
       {"F3", "Properties", "Properties panel"},
-      {"F4", "GumballAlignment Cycle", "Gumball follows the construction plane or the world"},
+      {"F4", "GumballAlignment Cycle", "Gumball alignment: CPlane, object, world, view"},
       {"F5", "SelectionFilterToggle", "Selection filter on or off"},
       {"F6", "Camera", "Show the perspective camera in the other views"},
       {"F7", "Grid", "Grid lines in the active view"},
@@ -195,7 +195,7 @@ const std::vector<AppCommand>& App::appCommands() {
       {"SnapToSubDObject", "Object snaps on SubD objects on or off", "", {}, ""},
       {"SubDFaceEdgeVertexToggle", "Ctrl+Shift+click picks faces, edges, points or all of them", "", {}, ""},
       {"GumballAutoReset", "Whether the gumball goes back to its own directions after a turn", "", {}, ""},
-      {"GumballDynamicRelocate", "Whether dragging the middle of the gumball moves the gumball alone", "", {}, ""},
+      {"GumballDynamicRelocate", "The next gumball drag moves the gumball alone", "", {}, ""},
       {"GumballScaleMode", "Typed sizes at the gumball's scale squares: a factor or a size", "Scale by", {"Relative", "Absolute"}, "Relative"},
       {"DragCopy", "Whether dragging objects leaves the originals", "", {}, ""},
       {"SwapView", "Two views change places", "", {}, ""},
@@ -244,7 +244,7 @@ const std::vector<AppCommand>& App::appCommands() {
       {"SetDisplayMode", "How the active view is drawn", "Display mode", {"Wireframe", "Shaded", "Rendered", "Ghosted", "XRay"}, "Shaded"},
       {"SetActiveViewport", "Make a view active", "View", {"Top", "Front", "Right", "Perspective"}, ""},
       {"SetMaximizedViewport", "Maximise a view", "View", {"Top", "Front", "Right", "Perspective"}, ""},
-      {"GumballAlignment", "What the gumball lines up with", "Align the gumball to", {"CPlane", "World", "Cycle"}, "CPlane"},
+      {"GumballAlignment", "What the gumball lines up with", "Align the gumball to", {"CPlane", "Object", "World", "View", "Cycle"}, "Object"},
       {"SetSnap", "Grid snap spacing", "Grid snap spacing in mm", {}, "1"},
       {"SnapSize", "Object snap reach in pixels", "Object snap reach in pixels", {}, "12"},
       {"OrthoAngle", "Angle that Ortho holds to", "Ortho angle in degrees", {}, "90"},
@@ -415,7 +415,6 @@ const std::vector<AppCommand>& App::appCommands() {
       {"SetPlanar", "Stay level with the last point", "Planar", {"On", "Off", "Toggle"}, "Toggle"},
       {"SelectionFilterNone", "Let nothing through the selection filter", "", {}, ""},
       {"GumballReset", "Put a moved gumball back on its objects", "", {}, ""},
-      {"GumballRelocate", "Move the gumball without its objects", "", {}, ""},
       {"GumballSettings", "Gumball options", "", {}, ""},
       {"Options", "Options for this file and for " AK_APP_NAME, "", {}, ""},
       {"OptionsPage", "Options for this file and for " AK_APP_NAME, "", {}, ""},
@@ -655,6 +654,19 @@ void App::handleKeys() {
   const bool altReleased = ImGui::IsKeyReleased(ImGuiKey_LeftAlt) || ImGui::IsKeyReleased(ImGuiKey_RightAlt);
   if (altPressed) altDownAt_ = ImGui::GetTime();
   altTapped_ = altReleased && ImGui::GetTime() - altDownAt_ < 0.4;
+  // A tap of Ctrl with nothing else pressed remembers a point for SmartTrack.
+  const bool ctrlPressed = ImGui::IsKeyPressed(ImGuiKey_LeftCtrl, false) || ImGui::IsKeyPressed(ImGuiKey_RightCtrl, false);
+  const bool ctrlReleased = ImGui::IsKeyReleased(ImGuiKey_LeftCtrl) || ImGui::IsKeyReleased(ImGuiKey_RightCtrl);
+  if (ctrlPressed) ctrlDownAt_ = ImGui::GetTime(), ctrlClean_ = true;
+  if (ctrlClean_ && io.KeyCtrl) {
+    bool other = ImGui::IsMouseDown(0) || ImGui::IsMouseDown(1) || ImGui::IsMouseDown(2) || io.KeyShift || io.KeyAlt;
+    for (int key = ImGuiKey_NamedKey_BEGIN; key <= ImGuiKey_KeypadEqual && !other; ++key)
+      other = key != ImGuiKey_LeftCtrl && key != ImGuiKey_RightCtrl && ImGui::IsKeyDown(ImGuiKey(key));
+    if (other) ctrlClean_ = false;
+  }
+  ctrlTapped_ = ctrlReleased && ctrlClean_ && ImGui::GetTime() - ctrlDownAt_ < 0.35;
+  // A gumball being dragged takes what is typed.
+  if (gumballDragKeys()) return;
 
   // Typing goes to the command line unless another box has the keys.
   const bool otherBox = io.WantTextInput && !cmdActive_;

@@ -395,7 +395,10 @@ void App::loadPrefs() {
   if (auto it = s.find("view.printthickness"); it != s.end() && std::atof(it->second.c_str()) > 0) printThickness_ = float(std::atof(it->second.c_str()));
   if (auto it = s.find("cplane.automode"); it != s.end()) autoMode_ = std::clamp(std::atoi(it->second.c_str()), 0, 2);
   if (auto it = s.find("gumball.align"); it != s.end())
-    gumballAlign_ = it->second == "World" ? GumballAlign::World : GumballAlign::CPlane;
+    gumballAlign_ = it->second == "World" ? GumballAlign::World : it->second == "View" ? GumballAlign::View
+                    : it->second == "CPlane" ? GumballAlign::CPlane : GumballAlign::Object;
+  modelAidSettings([&](const char* k, bool& v) { b(k, v); }, [&](const char* k, double& v) { n(k, v); });
+  track_.maxPoints = std::clamp(track_.maxPoints, 1, 40);
 }
 
 void App::savePrefs() const {
@@ -489,9 +492,13 @@ void App::savePrefs() const {
   b("view.linetypes", linetypeDisplay_);
   s["view.printthickness"] = std::to_string(printThickness_);
   s["cplane.automode"] = std::to_string(autoMode_);
-  s["gumball.align"] = gumballAlign_ == GumballAlign::World ? "World" : "CPlane";
+  s["gumball.align"] = gumballAlign_ == GumballAlign::World ? "World" : gumballAlign_ == GumballAlign::View ? "View"
+                       : gumballAlign_ == GumballAlign::CPlane ? "CPlane" : "Object";
   s["drag.mode"] = std::to_string(dragMode_);
   for (auto& [k, v] : windowLayouts_) s["layout." + k] = v;
+  const_cast<App*>(this)->modelAidSettings(
+      [&](const char* k, bool& v) { s[k] = v ? "1" : "0"; },
+      [&](const char* k, double& v) { s[k] = std::to_string(v); });
   saveModelSettings(s);
 }
 

@@ -880,6 +880,14 @@ void App::snapBar(const ImVec2& pos, const ImVec2& size) {
     if (changed) applyFilterChange();
   };
   auto snapRow = [&] {
+    // Ctrl held while a point is wanted: the one-time snaps take the strip, as in Rhino.
+    if (ImGui::GetIO().KeyCtrl && commandWantsPoint()) {
+      for (const char* n : {"NoSnap", "From", "Between", "Along", "AlongParallel", "PerpFrom", "TanFrom", "OnCrv", "OnSrf", "OnPolysrf", "OnMesh", "Percent"}) {
+        if (ImGui::SmallButton(n) && session_.startPointMod(n)) print(session_.prompt());
+        ImGui::SameLine(0, 4 * u);
+      }
+      return;
+    }
     ImGui::BeginDisabled(!snaps_.osnap);
     for (auto& n : snapNames()) {
       bool on = snaps_.*(n.flag), once = oneShot_ == n.flag;
@@ -1044,10 +1052,13 @@ void App::statusBar(const ImVec2& pos, const ImVec2& size) {
   if (pane("Gumball", gumballOn_, "Handles for moving, turning and scaling the selection. Right click: alignment")) gumballOn_ = !gumballOn_;
   if (ImGui::BeginPopupContextItem("gb")) {
     if (ImGui::MenuItem("Align to CPlane", nullptr, gumballAlign_ == GumballAlign::CPlane)) gumballAlign_ = GumballAlign::CPlane, savePrefs();
+    if (ImGui::MenuItem("Align to object", nullptr, gumballAlign_ == GumballAlign::Object)) gumballAlign_ = GumballAlign::Object, savePrefs();
     if (ImGui::MenuItem("Align to World", nullptr, gumballAlign_ == GumballAlign::World)) gumballAlign_ = GumballAlign::World, savePrefs();
+    if (ImGui::MenuItem("Align to view", nullptr, gumballAlign_ == GumballAlign::View)) gumballAlign_ = GumballAlign::View, savePrefs();
     ImGui::Separator();
     if (ImGui::MenuItem("Reset gumball", nullptr, false, !gumball_.placedFor.empty())) gumball_.placedFor.clear();
-    ImGui::TextDisabled("Ctrl-drag the centre square to move the gumball itself.");
+    if (ImGui::MenuItem("Gumball settings...")) optionsAt("Gumball");
+    ImGui::TextDisabled("Double-click and drag a handle to move the gumball itself.");
     ImGui::EndPopup();
   }
   ImGui::SameLine();

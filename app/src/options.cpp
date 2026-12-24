@@ -299,20 +299,19 @@ void App::optionsWindow() {
       changed |= ImGui::Checkbox("Snap to points behind surfaces", &snapOccluded_);
       number("Reach of snaps (pixels)", snaps_.radiusPx, 2, 100);
       ImGui::SeparatorText("Tracking");
-      changed |= ImGui::Checkbox("SmartTrack: rest on a point and lines through it hold the cursor", &smartTrack_);
+      changed |= trackingOptions();
       changed |= ImGui::Checkbox("Ortho", &snaps_.ortho);
       number("Ortho angle (degrees)", snaps_.orthoAngle, 1, 180);
       changed |= ImGui::Checkbox("Ortho holds upwards too", &orthoUp_);
       changed |= ImGui::Checkbox("Planar", &snaps_.planar);
       changed |= ImGui::Checkbox("Grid snap", &snaps_.grid);
       number("Grid snap spacing (mm)", snaps_.gridStep, 1e-6, 1e6);
-      note("While a point is asked for: Shift turns Ortho the other way, Tab locks the direction, Ctrl+click starts the elevator, Alt turns object snaps the other way.");
+      note("While a point is asked for: Shift turns Ortho the other way, Tab locks the direction, Ctrl+click starts the elevator, a tap of Ctrl remembers a point for SmartTrack (two taps forget all), Alt turns object snaps the other way.");
     } else if (page == "Gumball") {
       changed |= ImGui::Checkbox("Gumball", &gumballOn_);
-      bool world = gumballAlign_ == GumballAlign::World;
-      if (ImGui::Checkbox("It follows the world axes", &world)) gumballAlign_ = world ? GumballAlign::World : GumballAlign::CPlane, changed = true;
+      changed |= gumballOptions();
       changed |= ImGui::Checkbox("It goes back to the middle for a new selection", &gumballReset_);
-      changed |= ImGui::Checkbox("Show sizes while scaling", &gumballSizes_);
+      changed |= ImGui::Checkbox("Scale handles reach the edge of the object (GumballScaleMode Absolute)", &gumballSizes_);
       ImGui::TextUnformatted("Dragged objects stay level with");
       static const char* level[] = {"the construction plane", "the world XY plane", "the screen"};
       ImGui::SetNextItemWidth(200 * k);

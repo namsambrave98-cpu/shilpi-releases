@@ -249,7 +249,7 @@ bool App::lastCommand(const std::string& line) {
     gumball_.turnedFor.clear();
     return true;
   }
-  if (h == "gumballdynamicrelocate") return flip(gumballDynamic_, "Dragging the middle of the gumball moves the gumball alone");
+  if (h == "gumballdynamicrelocate") return gumballRelocateNext_ = true, say("Drag the gumball where you want it; its objects stay");
   if (h == "gumballscalemode") {
     gumballSizes_ = r.empty() ? !gumballSizes_ : r[0] == 'a';
     savePrefs();
@@ -375,7 +375,9 @@ bool App::lastCommand(const std::string& line) {
     snaps_ = SnapSettings{}, selFilter_ = SelectionFilter{};
     menus_ = leftBar_ = rightBar_ = snapBar_ = crosshair_ = gumballOn_ = gumballReset_ = lightTheme_ = true;
     gumballDynamic_ = gumballSizes_ = dragCopies_ = gradient_ = worldCoords_ = false;
-    gumballAlign_ = GumballAlign::CPlane, smartTrack_ = true, dragSelectedOnly_ = false;
+    gumballAlign_ = GumballAlign::Object, smartTrack_ = true, dragSelectedOnly_ = false;
+    track_ = {}, gumballHandles_ = {}, gumballSnappy_ = gumballTips_ = true, gumballMerge_ = gumballOrbit_ = false;
+    gumballRadius_ = 90, gumballStrength_ = 100, gumballPlaneAngle_ = 50;
     applyFilterChange();
     savePrefs();
     return say("Snaps, filters, gumball, toolbars and panels are as they were at first. Your keys and macros are kept.");

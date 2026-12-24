@@ -36,6 +36,7 @@ bool App::pointWanted() const {
 std::optional<Vec3> App::trackBase() const {
   if (objDrag_.armed) return objDrag_.base;
   if (cpDrag_.active) return cpDrag_.anchor;
+  if (session_.pointMod().kind == PointMod::Kind::From && session_.pointMod().ready) return session_.lastPoint();
   if (auto* in = session_.currentInput(); in && in->kind == InputKind::Point && in->from) return in->from;
   return session_.lastPoint();
 }
@@ -47,7 +48,7 @@ void App::trackCursor(ViewPanel& v, double mx, double my, std::uint32_t pw, std:
   SnapSettings s = snaps_;
   // Alt turns object snaps round while it is held: off if they are on, on if they are off.
   s.radiusPx = snaps_.radiusPx * uiPx();
-  s.osnap = wanted && (snaps_.osnap != altDown());
+  s.osnap = wanted && (snaps_.osnap != altDown()) && session_.pointMod().kind != PointMod::Kind::NoSnap;
   // PerspectiveMatch: places in the picture are not on the model.
   if (wanted && session_.command() && session_.command()->name == "PerspectiveMatch" && session_.currentInput() && session_.currentInput()->key.rfind("q", 0) == 0) s.osnap = false;
   s.hideBehind = (v.opt.shaded || v.opt.rendered) && !v.opt.xray && !snapOccluded_;
@@ -77,6 +78,21 @@ void App::trackCursor(ViewPanel& v, double mx, double my, std::uint32_t pw, std:
       }
   }
   if (!held && wanted && s.osnap && !(session_.currentInput() && !session_.currentInput()->onShape.IsNull()) && holdOnLines(v, mx, my, pw, ph)) held = heldBy_.point, os.kind = heldBy_.kind;
+  // A one-time help in force: on its curve or surface, or at its nearest mark along a curve.
+  const PointMod& mod = session_.pointMod();
+  if (wanted && mod.ready) {
+    using K = PointMod::Kind;
+    if (mod.kind == K::OnCurve || mod.kind == K::OnSurface || mod.kind == K::OnMesh) {
+      if (auto on = nearestOnShape(v, mod.shape, mx, my, pw, ph)) held = *on, os.kind = "On", os.snapped = false;
+    } else if (mod.kind == K::Percent) {
+      double best = 1e300;
+      for (const Vec3& p : mod.marks) {
+        double sx, sy;
+        if (v.cam.project(p, pw, ph, sx, sy) && std::hypot(sx - mx, sy - my) < best)
+          best = std::hypot(sx - mx, sy - my), held = p, os.kind = "Percent", os.snapped = true;
+      }
+    }
+  }
   cursor::Aids a = aids_;
   a.ortho = wanted && (snaps_.ortho != ImGui::GetIO().KeyShift);  // Shift: the other way while held
   a.orthoAngle = snaps_.orthoAngle;
@@ -90,6 +106,9 @@ void App::trackCursor(ViewPanel& v, double mx, double my, std::uint32_t pw, std:
   if (ruled && in->alongLine) a.elevator = in->alongLine->first, a.elevatorAxis = in->alongLine->second;
   if (ruled && !in->onShape.IsNull() && !held)
     if (auto on = nearestOnShape(v, in->onShape, mx, my, pw, ph)) held = *on, os.kind = "On";
+  if (mod.ready && (mod.kind == PointMod::Kind::Along || mod.kind == PointMod::Kind::AlongParallel ||
+                    mod.kind == PointMod::Kind::PerpFrom || mod.kind == PointMod::Kind::TanFrom))
+    a.elevator = mod.lineAt, a.elevatorAxis = mod.lineDir;
   Plane cp = v.cam.cplane();
   if (objDrag_.armed && dragMode_) {
     const Vec3 at = cp.origin;
@@ -129,11 +148,32 @@ void App::trackCursor(ViewPanel& v, double mx, double my, std::uint32_t pw, std:
   }
 }
 
+// A click that picks the curve, surface or mesh a one-time snap goes by.
+bool App::modifierClick(ViewPanel& v, double mx, double my, std::uint32_t pw, std::uint32_t ph) {
+  if (!session_.pointModWantsObject()) return false;
+  using K = PointMod::Kind;
+  const K kind = session_.pointMod().kind;
+  const bool curve = kind == K::PerpFrom || kind == K::TanFrom || kind == K::OnCurve || kind == K::Percent;
+  auto hit = v.vr->pick(shownDoc(), v.cam, int(mx), int(my), int(5 * uiPx()), curve ? render::PickFirst::Edges : render::PickFirst::Faces);
+  if (analysisDoc_ && hit.id && realId(hit.id) != hit.id) hit.id = realId(hit.id), hit.face = hit.edge = 0;
+  if (!hit) return true;
+  const auto o = doc_.get(hit.id);
+  if (!o) return true;
+  ObjectId ref = hit.id;
+  if (curve && o->kind() != GeomKind::Curve && hit.edge > 0) ref = edgeRef(hit.id, hit.edge);
+  if (kind == K::OnSurface && o->kind() != GeomKind::Surface && hit.face > 0) ref = faceRef(hit.id, hit.face);
+  session_.pointModObject(ref, pickPoint(v, hit, mx, my, pw, ph));
+  return true;
+}
+
 // Typed text while a point is wanted: "40" and "<30" hold the cursor instead of ending the
 // prompt. True when the text was used.
 bool App::typedConstraint(const std::string& text) {
   auto* in = session_.currentInput();
   if (!in || in->kind != InputKind::Point || session_.wantsOptionValue()) return false;
+  // A one-time help that is still collecting takes what is typed itself.
+  if (session_.pointMod().kind != PointMod::Kind::None && !session_.pointMod().ready) return false;
+  if (typedTracking(text)) return true;
   for (auto& o : session_.options()) {  // an option at the prompt comes before a snap of the same name
     std::string a = text, b = o.name;
     for (auto& c : a) c = char(std::tolower((unsigned char)c));
@@ -185,6 +225,12 @@ void App::watchAids() {
             objDrag_.armed};
   if (k == aidsKey_) return;
   aidsKey_ = k;
+  // SmartTrack's points last until the next pick (Semi-permanent: until the command ends),
+  // and the last point keeps the directions of the curve it was picked on.
+  if (!track_.semiPermanent) tracked_.clear();
+  lastTangents_.clear();
+  if (smartTrack_ && track_.smartTangents && session_.status() == CommandSession::Status::Collecting && session_.lastPoint())
+    lastTangents_ = tangentsNear(*session_.lastPoint());
   aids_.clearOnce();
   oneShot_ = nullptr;
 }
@@ -238,8 +284,10 @@ void App::drawCursor(const ViewPanel& v, int index, ImDrawList* dl, ImVec2 p0, I
   dl->PushClipRect(p0, {p0.x + size.x, p0.y + size.y}, true);
   drawGuides(v, [&](const Vec3& a, const Vec3& d, unsigned c, float w) { endless(a, d, c, w * u); });
   if (!hoverValid_) return dl->PopClipRect();
-  for (auto& p : smart_)
-    if (ImVec2 t; wanted && proj(p, t)) dl->AddLine({t.x - 4 * u, t.y}, {t.x + 5 * u, t.y}, IM_COL32(230, 120, 30, 255), 1.5f * u), dl->AddLine({t.x, t.y - 4 * u}, {t.x, t.y + 5 * u}, IM_COL32(230, 120, 30, 255), 1.5f * u);
+  drawTracking(v, dl, p0, size, scale, pw, ph);
+  if (wanted && session_.pointMod().kind == PointMod::Kind::Percent)
+    for (const Vec3& p : session_.pointMod().marks)
+      if (ImVec2 t; proj(p, t)) dl->AddCircleFilled(t, 3.0f * u, IM_COL32(230, 120, 30, 255));
   const Vec3 at = hoverSnap_.point;
   if (wanted) {
     // What holds the point: the ortho or locked line, the elevator, or a circle.

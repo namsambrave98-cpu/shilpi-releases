@@ -36,6 +36,7 @@ struct OptionSpec {
   std::vector<std::string> values{"No", "Yes"};  // for Toggle and List
   bool remember = true;                  // the next run starts with the value last used
   std::string label;                     // what the option window shows; empty = the name
+  bool quiet = false;                    // accepted when typed, not listed beside the prompt (put these last)
   static OptionSpec toggle(std::string n, bool on, bool keep = true) { return {std::move(n), Toggle, on ? "Yes" : "No", {"No", "Yes"}, keep, {}}; }
   static OptionSpec list(std::string n, std::vector<std::string> v, std::string def) { return {std::move(n), List, std::move(def), std::move(v), true, {}}; }
   static OptionSpec number(std::string n, std::string def, bool keep = true) { return {std::move(n), Number, std::move(def), {}, keep, {}}; }
@@ -131,6 +132,7 @@ struct ViewInfo {
   std::string name = "Top";
   int pane = -1;                         // which of the four model views; -1 = not known, or a page or detail
   Plane screen;                          // x to the right and y up on the screen, through the view's target
+  std::optional<Plane> gumball;          // the gumball's own directions, when one is showing
   bool perspective = false;
   Vec3 eye{0, 0, 1000};                  // the camera, for perspective views
   double width = 0, height = 0;          // what the view shows, at the target; 0 = not known
@@ -243,6 +245,11 @@ class CommandContext {
   }
   bool cplaneChanged = false;
   std::optional<Plane> newCPlane;
+  // What only the window can do with construction planes: give it to every view, or step
+  // back (-1) or forward (+1) through the planes a view has had.
+  bool cplaneEverywhere = false;
+  int cplaneStep = 0;
+  std::optional<Plane> gumball;          // GumballRelocate: where the gumball goes, and its axes
 
  private:
   Document& doc_;
@@ -301,6 +308,7 @@ void registerBlockCommands(CommandRegistry& reg);      // block_commands.cpp
 void registerCageCommands(CommandRegistry& reg);       // cage.cpp
 void registerShapingCommands(CommandRegistry& reg);    // shaping_commands.cpp
 void registerPrimitiveCommands(CommandRegistry& reg);  // primitive_commands.cpp
+void registerCPlaneCommands(CommandRegistry& reg);     // cplane_commands.cpp
 void registerPositionCommands(CommandRegistry& reg);   // positions.cpp
 void registerLightCommands(CommandRegistry& reg);      // light_commands.cpp
 std::vector<Vec3>& matchPairs();                         // PerspectiveMatch: model point, place in the view, and so on
@@ -314,6 +322,21 @@ void registerMake2DCommands(CommandRegistry& reg);     // make2d_commands.cpp
 // Parse "x,y,z", "x,y", "@dx,dy,dz" (relative) or "@dist<angle" (polar, on the cplane).
 std::optional<Vec3> parsePoint(const std::string& text, const Plane& cplane, const std::optional<Vec3>& last,
                                LengthUnit units = LengthUnit::Millimetre);  // the file's, for lengths typed with a unit
+
+// A one-time help for one point, typed at a point prompt as in Rhino: Between, From, Along,
+// AlongParallel, PerpFrom, TanFrom, OnCrv, OnSrf, OnPolysrf, OnMesh (POn...: until the
+// command ends), Percent and NoSnap.
+struct PointMod {
+  enum class Kind { None, Between, From, Along, AlongParallel, PerpFrom, TanFrom, OnCurve, OnSurface, OnMesh, Percent, NoSnap };
+  Kind kind = Kind::None;
+  std::vector<Vec3> points;              // picked for it so far
+  TopoDS_Shape shape;                    // the curve or surface it goes by
+  std::vector<Vec3> marks;               // Percent: the places along the curve
+  std::optional<double> percent;
+  bool ready = false;                    // the next point is the command's, held or counted from
+  bool persistent = false;               // POn...: stays until the command ends
+  Vec3 lineAt, lineDir;                  // Along and the like: the line the next point rides
+};
 
 // Drives one command from start to finish.
 // Options are remembered from one run of a command to the next; this forgets them all.
@@ -379,6 +402,22 @@ class CommandSession {
     return true;
   }
 
+  // CPlane All, Undo and Redo, once: see CommandContext.
+  bool takeCPlaneEverywhere() { return std::exchange(cplaneEverywhere_, false); }
+  int takeCPlaneStep() { return std::exchange(cplaneStep_, 0); }
+  std::optional<Plane> takeGumball() { return std::exchange(gumball_, std::nullopt); }
+
+  // The one-time point helps above. False from startPointMod: the word is none of them.
+  bool startPointMod(const std::string& word);
+  const PointMod& pointMod() const { return mod_; }
+  bool pointModWantsObject() const;      // a curve, surface or mesh is to be picked for it
+  // The object for it; `at`: where the click met it.
+  void pointModObject(ObjectId id, const std::optional<Vec3>& at);
+  // Where the help in force puts a point: on its line, curve, surface or nearest mark.
+  Vec3 pointModHeld(const Vec3& p) const;
+  // Point filters (.x, .y, .z, .xy, .xz, .yz, and .w... for the world): the coordinates still to come, "" when none.
+  std::string filterNeeds() const;
+
   void setScripted(bool on) { scripted_ = on; }   // options start from their defaults, not from the last use
 
   Plane cplane = Plane::worldXY();
@@ -420,6 +459,9 @@ class CommandSession {
   std::string lastName_;
   bool cplaneChanged_ = false;
   std::optional<Plane> newCPlane_;
+  bool cplaneEverywhere_ = false;
+  int cplaneStep_ = 0;
+  std::optional<Plane> gumball_;
   Status status_ = Status::Idle;
   std::uint64_t stamp_ = 0;
   bool replaying_ = false;
@@ -430,6 +472,14 @@ class CommandSession {
   OptionValues options_;
   Plane startCPlane_;
   std::string wantOption_;               // the option whose value is typed next ("Number" then 5)
+  bool pointModToken(const std::string& tok);
+  bool takePointModPoint(const Vec3& p);
+  bool takeFilterPoint(Vec3& p);
+  void endPointHelps();
+  PointMod mod_;
+  int filterNext_ = 0, filterHave_ = 0;  // x 1, y 2, z 4
+  bool filterWorld_ = false;
+  Vec3 filtered_;
 };
 
 std::vector<std::string> splitArgs(const std::string& line);
