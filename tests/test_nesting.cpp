@@ -174,3 +174,17 @@ TEST_CASE("draft NEST: outlines made of lines and arcs, and objects on no part")
   CHECK(r.said("2 pieces on 1 sheet."));
   CHECK(r.said("1 objects lie on no part"));
 }
+
+TEST_CASE("draft NEST: smooth spline outlines, as hair locks are drawn, keep their gap") {
+  Rig r;
+  r("SPLINE 0,0 120,45 260,10 400,60 260,45 120,75 C ;");
+  INFO(r.log);
+  REQUIRE(r.db.order().size() == 1);
+  r("NEST ALL ; Sheet 1000,600;Copies 8 Time 2 Go");
+  INFO(r.log);
+  CHECK(r.said("8 pieces on 1 sheet."));
+  r.log.clear();
+  r("NESTCHECK ;");
+  INFO(r.log);
+  CHECK(r.said("8 pieces checked: all clear."));
+}

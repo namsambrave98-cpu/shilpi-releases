@@ -25,6 +25,28 @@ number of computers at no cost. None of them limits commercial or in-house use.
 | [rhino3dm](https://github.com/mcneel/rhino3dm) | 8.17 | MIT | The stand-in for testing the Grasshopper link (not shipped) | None. |
 | [Mono.Cecil](https://github.com/jbevain/cecil) | 0.11.6 | MIT | `tools/grasshopper/CheckSdk` (not shipped) | None. |
 
+## Methods carried over
+
+`core/src/nesting.cpp` follows the method and parts of the code of
+[sparrow](https://github.com/JeroenGar/sparrow), MIT:
+
+> MIT License. Copyright (c) 2025 Jeroen Gardeyn, KU Leuven
+>
+> Permission is hereby granted, free of charge, to any person obtaining a copy of this software
+> and associated documentation files (the "Software"), to deal in the Software without
+> restriction, including without limitation the rights to use, copy, modify, merge, publish,
+> distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the
+> Software is furnished to do so, subject to the following conditions:
+>
+> The above copyright notice and this permission notice shall be included in all copies or
+> substantial portions of the Software.
+>
+> THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING
+> BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+> NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM,
+> DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+> OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
 Build-time only: CMake (BSD 3-clause), Ninja (Apache 2.0), vcpkg (MIT).
 
 Not used, on purpose:

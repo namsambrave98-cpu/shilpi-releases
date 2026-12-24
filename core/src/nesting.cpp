@@ -691,12 +691,16 @@ class Solver {
     return s.it.empty() ? 0 : x + margin_;
   }
 
-  // Puts one more item where it touches nothing, as far to the left and then down as it can.
-  bool insert(State& s, int part, int copy, int samples) {
+  void fill(std::vector<State>& sheets, std::size_t k, double width, Clock::duration total, Clock::time_point until);
+  void fillHoles(std::vector<State>& sheets);
+
+  // Puts one more item where it touches nothing, as far to the left and then down as it can;
+  // only inside `within` when that is given.
+  bool insert(State& s, int part, int copy, int samples, const Box* within = nullptr) {
     const std::size_t n = s.n();
     s.it.push_back({part, copy, {}, {}});
     Xf any;
-    if (!placeIn(part, room(s.width), rng_, any)) {
+    if (!placeIn(part, within ? *within : room(s.width), rng_, any)) {
       s.it.pop_back();
       return false;
     }
@@ -723,7 +727,18 @@ class Solver {
           if (collide(sa, g, shapes_[s.it[j].part], *s.it[j].g, gap_)) return 1e300;
         return v;
       };
-      found[w] = search(s, n, false, eval, Effort{samples / pool_->size() + 1, 0, 3}, rngs[w]);
+      if (!within) {
+        found[w] = search(s, n, false, eval, Effort{samples / pool_->size() + 1, 0, 3}, rngs[w]);
+        return;
+      }
+      Xf t;
+      for (int i = 0; i < samples / pool_->size() + 1; ++i)
+        if (placeIn(part, *within, rngs[w], t)) {
+          const double v = eval(t, found[w].value);
+          if (v < found[w].value) found[w] = {t, v};
+        }
+      if (found[w].value < 1e300)
+        found[w] = descend(found[w], eval, sa.minDim * 0.25, sa.minDim * 0.001, 5 * kPi / 180, 0.05 * kPi / 180, parts_[part].angles.empty(), rngs[w]);
     });
     Found best = found[0];
     for (const Found& f : found)
@@ -849,6 +864,120 @@ class Solver {
   }
 };
 
+// Brings parts from the sheets further on to sheet k. When none will go, the parts there are
+// pushed together so that the free room is in one piece, and it tries again.
+void Solver::fill(std::vector<State>& sheets, std::size_t k, double width, Clock::duration total, Clock::time_point until) {
+  std::vector<char> failed(parts_.size(), 0);
+  bool moved = true;                            // since the last time the sheet was pushed together
+  while (!over(until) && k + 1 < sheets.size()) {
+    double have = 0;
+    for (const Item& i : sheets[k].it) have += shapes_[i.part].netArea;
+    const double free = (width - 2 * margin_) * (opt_.height - 2 * margin_) - have;
+    // The largest part further on that could still go by area.
+    std::size_t from = 0, at = 0;
+    double best = -1;
+    for (std::size_t t = k + 1; t < sheets.size(); ++t)
+      for (std::size_t i = 0; i < sheets[t].n(); ++i) {
+        const Shape& sh = shapes_[sheets[t].it[i].part];
+        if (!failed[sheets[t].it[i].part] && sh.netArea < free * 0.9 && sh.netArea > best) best = sh.netArea, from = t, at = i;
+      }
+    if (best < 0) {
+      const double before = reach(sheets[k]);
+      State packed = sheets[k];
+      shorten(packed, std::min(until, Clock::now() + (until - Clock::now()) / 3));
+      const double after = reach(packed);
+      packed.width = width;
+      judgeAll(packed);
+      sheets[k] = std::move(packed);
+      if (!moved && after > before * 0.995) break;
+      moved = false;
+      std::fill(failed.begin(), failed.end(), 0);
+      continue;
+    }
+    const Item move = sheets[from].it[at];
+    State trial = sheets[k];
+    bool ok = insert(trial, move.part, move.copy, 1000);
+    if (!ok) {
+      // Put it at the far end, over whatever is there, and work the overlap out.
+      const std::size_t n = trial.n();
+      Xf t;
+      Box end = room(width);
+      end.x0 = std::max(end.x0, end.x1 - 2 * shapes_[move.part].diam);
+      if (placeIn(move.part, end, rng_, t) || placeIn(move.part, room(width), rng_, t)) {
+        trial.it.push_back({move.part, move.copy, {}, {}});
+        setItem(trial, n, t);
+        trial.weight.clear();
+        judgeAll(trial);
+        const auto tryUntil = std::min(until, Clock::now() + std::max<Clock::duration>(total / 20, std::chrono::milliseconds(300)));
+        ok = separate(trial, tryUntil, 3, 100);
+      }
+    }
+    if (ok) {
+      moved = true;
+      sheets[k] = std::move(trial);
+      remove(sheets[from], at);
+      if (sheets[from].n() == 0) sheets.erase(sheets.begin() + static_cast<std::ptrdiff_t>(from));
+    } else {
+      failed[move.part] = 1;
+    }
+    tellProgress();
+  }
+}
+
+// Holes in large parts are material that is paid for already: parts that fit them move in,
+// those from the last sheet first.
+void Solver::fillHoles(std::vector<State>& sheets) {
+  if (!opt_.partInPart || sheets.empty()) return;
+  for (std::size_t k = 0; k < sheets.size() && !over(stopAt_); ++k) {
+    for (std::size_t h = 0; h < sheets[k].n(); ++h) {
+      const Item host = sheets[k].it[h];
+      const Placement pl = placement(host);
+      for (const Poly& hole : parts_[host.part].holes) {
+        Box hb;
+        Poly world;
+        for (V q : hole) world.push_back(pl.apply(q)), hb.add(world.back());
+        const double holeArea = area(hole);
+        std::vector<char> failed(parts_.size(), 0);
+        while (!over(stopAt_)) {
+          // What is in the hole already takes its share.
+          double inside = 0;
+          for (const Item& i : sheets[k].it)
+            if (i.g->box.within(hb) && contains(world, i.g->v[0])) inside += shapes_[i.part].netArea;
+          std::size_t from = 0, at = 0;
+          double best = -1;
+          for (std::size_t t = sheets.size(); t-- > k && best < 0;)
+            for (std::size_t i = 0; i < sheets[t].n(); ++i) {
+              const Item& it = sheets[t].it[i];
+              const Shape& sh = shapes_[it.part];
+              if (failed[it.part] || sh.netArea > (holeArea - inside) * 0.9 || sh.netArea <= best) continue;
+              if (t == k && (i == h || (it.g->box.within(hb) && contains(world, it.g->v[0])))) continue;
+              best = sh.netArea, from = t, at = i;
+            }
+          if (best < 0) break;
+          const Item move = sheets[from].it[at];
+          State trial = sheets[k];
+          if (!insert(trial, move.part, move.copy, 600, &hb)) {
+            failed[move.part] = 1;
+            continue;
+          }
+          // Only counts when it really is in the hole and not beside it.
+          if (!contains(world, trial.it.back().g->v[0])) {
+            failed[move.part] = 1;
+            continue;
+          }
+          sheets[k] = std::move(trial);
+          if (from == k) remove(sheets[k], at);
+          else {
+            remove(sheets[from], at);
+            if (sheets[from].n() == 0) sheets.erase(sheets.begin() + static_cast<std::ptrdiff_t>(from));
+          }
+          if (from == k && at < h) --h;          // the host moved up one place
+        }
+      }
+    }
+  }
+}
+
 Result Solver::run() {
   Result out;
   out.unplaced.assign(parts_.size(), 0);
@@ -875,14 +1004,14 @@ Result Solver::run() {
     bool done = false;
     for (std::size_t s = 0; s < sheets.size() && !done; ++s) {
       if (refused[s][part]) continue;
-      done = insert(sheets[s], part, copy, stopped() ? 100 : 400);
+      done = insert(sheets[s], part, copy, stopped() ? 100 : 1600);
       if (!done) refused[s][part] = 1;
     }
     if (!done) {
       sheets.push_back({});
       sheets.back().width = width;
       refused.emplace_back(parts_.size(), 0);
-      if (!insert(sheets.back(), part, copy, 1000)) {
+      if (!insert(sheets.back(), part, copy, 2000)) {
         ++out.unplaced[part];
         sheets.pop_back();
         refused.pop_back();
@@ -896,51 +1025,12 @@ Result Solver::run() {
   const auto total = stopAt_ > begin ? stopAt_ - begin : Clock::duration::zero();
   if (sheets.size() > 1) {
     const auto fillUntil = begin + total * 7 / 10;
-    for (std::size_t s = 0; s + 1 < sheets.size() && !over(fillUntil); ++s) {
-      const auto until = Clock::now() + (fillUntil - Clock::now()) / static_cast<long>(sheets.size() - 1 - s);
-      std::vector<char> failed(parts_.size(), 0);
-      while (!over(until)) {
-        double have = 0;
-        for (const Item& i : sheets[s].it) have += shapes_[i.part].netArea;
-        const double free = (width - 2 * margin_) * (opt_.height - 2 * margin_) - have;
-        // The largest part further on that could still go by area.
-        std::size_t from = 0, at = 0;
-        double best = -1;
-        for (std::size_t t = s + 1; t < sheets.size(); ++t)
-          for (std::size_t i = 0; i < sheets[t].n(); ++i) {
-            const Shape& sh = shapes_[sheets[t].it[i].part];
-            if (!failed[sheets[t].it[i].part] && sh.netArea < free * 0.9 && sh.netArea > best) best = sh.netArea, from = t, at = i;
-          }
-        if (best < 0) break;
-        const Item move = sheets[from].it[at];
-        State trial = sheets[s];
-        bool ok = insert(trial, move.part, move.copy, 1000);
-        if (!ok) {
-          // Put it at the far end, over whatever is there, and work the overlap out.
-          const std::size_t n = trial.n();
-          Xf t;
-          Box end = room(width);
-          end.x0 = std::max(end.x0, end.x1 - 2 * shapes_[move.part].diam);
-          if (placeIn(move.part, end, rng_, t) || placeIn(move.part, room(width), rng_, t)) {
-            trial.it.push_back({move.part, move.copy, {}, {}});
-            setItem(trial, n, t);
-            trial.weight.clear();
-            judgeAll(trial);
-            const auto tryUntil = std::min(until, Clock::now() + std::max<Clock::duration>(total / 20, std::chrono::milliseconds(300)));
-            ok = separate(trial, tryUntil, 3, 100);
-          }
-        }
-        if (ok) {
-          sheets[s] = std::move(trial);
-          remove(sheets[from], at);
-          if (sheets[from].n() == 0) sheets.erase(sheets.begin() + static_cast<std::ptrdiff_t>(from));
-        } else {
-          failed[move.part] = 1;
-        }
-        tellProgress();
-      }
+    for (std::size_t k = 0; k + 1 < sheets.size() && !over(fillUntil); ++k) {
+      const auto until = Clock::now() + (fillUntil - Clock::now()) / static_cast<long>(sheets.size() - 1 - k);
+      fill(sheets, k, width, total, until);
     }
   }
+  fillHoles(sheets);
   // The last sheet (or the only one, or the strip) as short as it will go, which leaves the largest offcut.
   if (!sheets.empty()) shorten(sheets.back(), stopAt_);
 
