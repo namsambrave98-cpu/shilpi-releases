@@ -88,6 +88,7 @@ bool beginWindow(const char* title, bool* open, ImVec2 size, float k, bool stays
 
 class DraftUi {
  public:
+  void print(const std::string& s);       // a line on the drafting screen's command line
   struct Host {
     std::function<void()> toModel;           // switch to the 3D persona
     std::function<void()> toBim;
@@ -143,8 +144,6 @@ class DraftUi {
   Drawing& d() { return *docs_[std::size_t(cur_)]; }
   const Drawing& d() const { return *docs_[std::size_t(cur_)]; }
   draft::Session& ses() { return d().session; }
-  void print(const std::string& s);
-
   // ui.cpp: bars, ribbon, command line, keys
   void quickBar(ImVec2 p, ImVec2 size);
   void ribbon(ImVec2 p, ImVec2 size);

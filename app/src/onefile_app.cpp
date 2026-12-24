@@ -314,6 +314,11 @@ bool App::writeProject(const std::string& path) {
   if (!before.empty() && !sameStem(before, path)) other.clear();
   const bool threeD = !onefile::modelOnly(doc_, links_).empty() || !graph_.nodes().empty();
   bool whole = true;   // everything there is, is on disk
+  // Said on the screen that saved.
+  auto tell = [&](const std::string& m) {
+    print(m);
+    if (persona_ == Persona::Draft) draft_->print(m);
+  };
   if (toDrawing) {
     if (!writeDrawingFile(path)) return false;
     // The 3D file goes along, and is made when there is something a drawing cannot hold.
@@ -321,11 +326,11 @@ bool App::writeProject(const std::string& path) {
     if (!files_.model.empty()) {
       std::string to = files_.model;
       if (files_.modelHash && hashOf(to) && hashOf(to) != files_.modelHash) {
-        print(u8text(u8path(to).filename()) + " was changed by another program, so it is left as it is.");
+        tell(u8text(u8path(to).filename()) + " was changed by another program, so it is left as it is.");
         to = freeName(to);
       }
       if (writeModelFile(to)) {
-        if (threeD) print("The 3D objects are saved in " + u8text(u8path(to).filename()) + ".");
+        if (threeD) tell("The 3D objects are saved in " + u8text(u8path(to).filename()) + ".");
       } else {
         whole = !threeD;
       }
@@ -335,9 +340,9 @@ bool App::writeProject(const std::string& path) {
     if (!files_.drawing.empty() && k->db.change() != files_.drawingAt) {
       const std::string name = u8text(u8path(files_.drawing).filename());
       if (const auto now = hashOf(files_.drawing); now && files_.drawingHash && now != files_.drawingHash)
-        print(name + " was changed by another program, so it is left as it is."), files_.drawing.clear();
+        tell(name + " was changed by another program, so it is left as it is."), files_.drawing.clear();
       else if (!writeDrawingFile(files_.drawing))
-        print(name + " could not be updated; the drawing is still kept inside the 3D file.");
+        tell(name + " could not be updated; the drawing is still kept inside the 3D file.");
     }
     if (!writeModelFile(path)) return false;
   }
