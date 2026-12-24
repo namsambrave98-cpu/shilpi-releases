@@ -410,6 +410,7 @@ void App::menuBar() {
     if (ImGui::MenuItem("Example nodes: drilled panel")) loadDemoGraph();
     if (ImGui::MenuItem("Example nodes: data trees")) loadTreeDemoGraph();
     ImGui::Separator();
+    if (ImGui::MenuItem("Check for updates...")) updates_.open();
     if (ImGui::MenuItem("About " AK_APP_NAME)) showAbout_ = true;
     ImGui::EndMenu();
   }

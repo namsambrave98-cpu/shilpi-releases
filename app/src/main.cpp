@@ -288,6 +288,7 @@ static int run(int argc, char** argv) {
   app::App application(*gpu, window);
   step.reset();
   for (int i = 1; i < argc; ++i) application.openFile(argv[i]);
+  if (!std::getenv("AKRITI_SCREENSHOT_FRAMES")) application.updates().checkAtStart();
 
   // Files dropped on the window are opened (or imported).
   glfwSetWindowUserPointer(window, &application);
@@ -405,6 +406,7 @@ static int run(int argc, char** argv) {
   // waiting for shaders under way, sockets and drivers, and the window would stand there not answering.
   glfwHideWindow(window);
   application.goodbye();
+  application.updates().launchIfArmed();
   trace::note("closed");
   ak::leave(0);
 }

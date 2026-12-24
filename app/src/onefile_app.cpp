@@ -611,6 +611,10 @@ void App::requestQuit() {
   askFor(draft_->drawings(), [this] { quit_ = true; });
 }
 
+void App::restartToUpdate() {
+  askFor(draft_->drawings(), [this] { updates_.arm(), quit_ = true; });
+}
+
 void App::savePrompt() {
   if (!asked_) return;
   while (!unsavedAsk_.empty() && !projectDirty(unsavedAsk_.front())) unsavedAsk_.pop_front();
