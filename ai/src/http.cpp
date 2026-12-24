@@ -111,7 +111,7 @@ HttpReply httpSend(const HttpRequest& q, const std::atomic<bool>& stop) {
   std::wstring url = wide(q.url);
   if (!WinHttpCrackUrl(url.c_str(), 0, 0, &u)) return r.error = "the address could not be read", r;
   const bool secure = u.nScheme == INTERNET_SCHEME_HTTPS;
-  HINTERNET s = WinHttpOpen(L"Akriti", isThisComputer(q.url) ? WINHTTP_ACCESS_TYPE_NO_PROXY : WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
+  HINTERNET s = WinHttpOpen(L"" AK_APP_NAME, isThisComputer(q.url) ? WINHTTP_ACCESS_TYPE_NO_PROXY : WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
                             WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, WINHTTP_FLAG_ASYNC);
   if (!s) return r.error = reason(GetLastError()), r;
   WinHttpSetTimeouts(s, 15000, 15000, 60000, 600000);
@@ -224,7 +224,7 @@ HttpReply httpSend(const HttpRequest& q, const std::atomic<bool>& stop) {
 #else
 
 bool httpAvailable() { return false; }
-HttpReply httpSend(const HttpRequest&, const std::atomic<bool>&) { return {0, "", "this build of Akriti has no network support"}; }
+HttpReply httpSend(const HttpRequest&, const std::atomic<bool>&) { return {0, "", "this build of " AK_APP_NAME " has no network support"}; }
 
 #endif
 

@@ -366,7 +366,7 @@ void App::startUpNotes() {
   std::error_code ec;
   int n = 0;
   for (auto& f : fs::directory_iterator(autosaveFolder(), ec)) n += f.path().extension() == ".akr";
-  if (n) print("Akriti kept " + std::to_string(n) + (n == 1 ? " file" : " files") + " that had not been saved when it closed. Type Autosave Recover to open the newest.");
+  if (n) print(AK_APP_NAME " kept " + std::to_string(n) + (n == 1 ? " file" : " files") + " that had not been saved when it closed. Type Autosave Recover to open the newest.");
 }
 
 // ---------------------------------------------------------------- the commands
@@ -627,7 +627,7 @@ bool App::moreCommand(const std::string& line) {
   // ---- files
   try {
     if (h == "saveacopy") {
-      std::string p = rest.empty() ? saveFileDialog("Save a copy", {{"Rhino 7 and newer", {"3dm"}}, {"Akriti", {"akr"}}}, "copy.3dm") : rest;
+      std::string p = rest.empty() ? saveFileDialog("Save a copy", {{"Rhino 7 and newer", {"3dm"}}, {AK_APP_NAME, {"akr"}}}, "copy.3dm") : rest;
       if (p.empty()) return rest.empty() && !nativeDialogsAvailable() ? say("SaveACopy <file>") : true;
       if (const std::string e = low(fs::path(p).extension().string()); e != ".3dm" && e != ".akr") p += ".3dm";
       return say(saveCopy(p) ? "Saved a copy as " + fs::path(p).filename().string() + "; you go on in the file you had" : "Could not write " + p);
@@ -682,7 +682,7 @@ bool App::moreCommand(const std::string& line) {
           currentPath_.clear();   // it has no place of its own yet
           files_ = {};
           savedChange_ = ~std::uint64_t(0);
-          print("This is the copy Akriti kept. Save it under a name.");
+          print("This is the copy " AK_APP_NAME " kept. Save it under a name.");
         });
         return true;
       }
@@ -699,7 +699,7 @@ bool App::moreCommand(const std::string& line) {
     }
     if (h == "optionsexport" || h == "optionsimport") {
       const bool out = h == "optionsexport";
-      std::string p = !rest.empty() ? rest : out ? saveFileDialog("Export options", {{"Akriti options", {"txt"}}}, "akriti-options.txt") : openFileDialog("Import options", {{"Akriti options", {"txt"}}});
+      std::string p = !rest.empty() ? rest : out ? saveFileDialog("Export options", {{AK_APP_NAME " options", {"txt"}}}, AK_APP_SLUG "-options.txt") : openFileDialog("Import options", {{AK_APP_NAME " options", {"txt"}}});
       if (p.empty()) return true;
       if (out) {
         std::ofstream f(p, std::ios::binary);

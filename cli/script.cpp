@@ -112,12 +112,12 @@ json inWindow(const std::string& tool, const json& args) {
   if (!link) throw std::runtime_error(ai::kNoWindow);
   static int n = 0;
   const int id = ++n;
-  if (!link->send(dump({{"type", "call"}, {"id", id}, {"client", {{"name", "akriti-cli"}}}, {"tool", tool}, {"args", args}}))) throw std::runtime_error("Akriti was closed");
+  if (!link->send(dump({{"type", "call"}, {"id", id}, {"client", {{"name", AK_APP_SLUG "-cli"}}}, {"tool", tool}, {"args", args}}))) throw std::runtime_error(AK_APP_NAME " was closed");
   for (std::string l; link->receive(l, -1) == pipe::Client::Got::Line;) {
     const json m = json::parse(l, nullptr, false);
     if (m.is_object() && m.value("id", 0) == id && m.contains("result")) return m["result"];
   }
-  throw std::runtime_error("Akriti was closed before it finished this");
+  throw std::runtime_error(AK_APP_NAME " was closed before it finished this");
 }
 struct Seen {
   json data;
@@ -218,7 +218,7 @@ int script(const ScriptJob& job) {
   h.args = job.args;
   for (auto& i : job.in) h.load(i);
   ai::ToolBox box(h);
-  const auto r = box.call("run_script", args, {"akriti-cli", "", false});
+  const auto r = box.call("run_script", args, {AK_APP_SLUG "-cli", "", false});
   tell(r.data, job.json, true);
   if (job.json) h.print = {};
   for (auto& o : job.out) write(h, o, job.view);

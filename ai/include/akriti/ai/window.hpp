@@ -11,7 +11,7 @@ namespace ak::ai {
 std::unique_ptr<pipe::Client> findWindow();
 
 inline constexpr const char* kNoWindow =
-    "Akriti is not open on this computer, or its AI connection is switched off. Ask the person to open Akriti (and "
+    AK_APP_NAME " is not open on this computer, or its AI connection is switched off. Ask the person to open " AK_APP_NAME " (and "
     "check the AI tab if it is open), then try again.";
 
 }  // namespace ak::ai

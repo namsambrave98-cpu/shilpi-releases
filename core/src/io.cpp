@@ -428,7 +428,7 @@ std::string toAkrString(const Document& doc, const std::map<std::string, std::st
 
 void fromAkrString(Document& doc, const std::string& text, std::map<std::string, std::string>* extras) {
   json j = json::parse(text);
-  if (j.value("format", "") != "akriti") throw std::runtime_error("not an Akriti document");
+  if (j.value("format", "") != "akriti") throw std::runtime_error("not an " AK_APP_NAME " document");
   if (extras) *extras = j.value("extras", std::map<std::string, std::string>{});
   Transaction tx(doc, "Open");
   doc.setView({});

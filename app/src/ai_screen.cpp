@@ -317,10 +317,10 @@ void AiScreen::questions() {
   const std::string who = q.caller.panel ? "The AI panel" : Gate::title(q.caller);
   bool over = false;
   if (q.kind == Question::Connect) {
-    ImGui::TextWrapped("%s wants to use Akriti.", who.c_str());
+    ImGui::TextWrapped("%s wants to use " AK_APP_NAME ".", who.c_str());
     ImGui::Spacing();
-    ImGui::TextWrapped("It could look at the drawing and model that are open, and change them if you allow that, by running small scripts inside Akriti. "
-                       "You can undo each script as one step. A script cannot reach the internet or your files: Akriti still asks you before "
+    ImGui::TextWrapped("It could look at the drawing and model that are open, and change them if you allow that, by running small scripts inside " AK_APP_NAME ". "
+                       "You can undo each script as one step. A script cannot reach the internet or your files: " AK_APP_NAME " still asks you before "
                        "any file is saved, exported or opened.");
     ImGui::Spacing();
     if (!q.caller.program.empty()) grey("Program: " + ai::plainText(q.caller.program, 300));
@@ -389,7 +389,7 @@ void AiScreen::conversation() {
   const float k = ImGui::GetFontSize() / 13.0f;
   const bool ready = which_ == 0 ? hasKey_ : !chat_.service.model.empty();
   if (!ready && chat_.lines().empty()) {
-    ImGui::TextWrapped("Ask for things in your own words, like \"drill four 8 mm holes in this shelf\". The AI works with Akriti's own commands, "
+    ImGui::TextWrapped("Ask for things in your own words, like \"drill four 8 mm holes in this shelf\". The AI works with " AK_APP_NAME "'s own commands, "
                        "and each change is one undo.");
     ImGui::Spacing();
     ImGui::TextWrapped("%s", which_ == 0 ? "It needs a key for Claude, or a model that runs on this computer." : "Choose a model first.");
@@ -454,7 +454,7 @@ void AiScreen::conversation() {
 
 void AiScreen::serviceSettings() {
   const float k = ImGui::GetFontSize() / 13.0f;
-  if (!ai::httpAvailable()) return grey("This build of Akriti has no network support, so only other AI apps can work with it.");
+  if (!ai::httpAvailable()) return grey("This build of " AK_APP_NAME " has no network support, so only other AI apps can work with it.");
   ImGui::BeginDisabled(chat_.working());
   const char* names[] = {"Claude, with my own key", "A model on this computer", "Another service"};
   ImGui::SetNextItemWidth(-1);
@@ -479,7 +479,7 @@ void AiScreen::serviceSettings() {
   if (which_ != 1) {
     ImGui::TextUnformatted("Key");
     if (hasKey_) {
-      grey(ai::secretStoreLasts() ? "Kept in Windows Credential Manager on this computer." : "Kept until Akriti closes.");
+      grey(ai::secretStoreLasts() ? "Kept in Windows Credential Manager on this computer." : "Kept until " AK_APP_NAME " closes.");
       if (ImGui::Button("Remove the key")) ai::forgetSecret(chat_.service.keyName()), hasKey_ = false;
     } else {
       ImGui::SetNextItemWidth(-60 * k);
@@ -557,7 +557,7 @@ void AiScreen::outsideApps() {
     auto c = desk_.connected();
     std::string names;
     for (auto& x : c) names += (names.empty() ? "" : ", ") + x;
-    grey(c.empty() ? "Ready. Akriti asks you the first time an app connects." : "Connected: " + names);
+    grey(c.empty() ? "Ready. " AK_APP_NAME " asks you the first time an app connects." : "Connected: " + names);
   }
   if (ImGui::Button("How to connect Claude...")) setup_ = true;
   if (!g.remembered().empty()) {
@@ -595,14 +595,14 @@ void AiScreen::setupWindow() {
   const float k = ImGui::GetFontSize() / 13.0f;
   ImGui::SetNextWindowSize({620 * k, 0}, ImGuiCond_Appearing);
   ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, {0.5f, 0.5f});
-  if (ImGui::Begin("Connect Claude to Akriti", &setup_, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings)) {
+  if (ImGui::Begin("Connect Claude to " AK_APP_NAME, &setup_, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings)) {
 #if defined(_WIN32)
-    fs::path helper = programFolder() / "akriti-mcp.exe";
+    fs::path helper = programFolder() / AK_APP_SLUG "-mcp.exe";
 #else
-    fs::path helper = programFolder() / "akriti-mcp";
+    fs::path helper = programFolder() / AK_APP_SLUG "-mcp";
 #endif
     std::error_code ec;
-    if (!fs::exists(helper, ec)) ImGui::TextWrapped("akriti-mcp is missing from Akriti's folder. Unpack the whole Akriti zip again.");
+    if (!fs::exists(helper, ec)) ImGui::TextWrapped(AK_APP_SLUG "-mcp is missing from " AK_APP_NAME "'s folder. Unpack the whole " AK_APP_NAME " zip again.");
     std::string path = text(helper.lexically_normal());
     auto copyRow = [&](const char* id, const std::string& s, bool lines = false) {
       ImGui::PushID(id);
@@ -615,18 +615,18 @@ void AiScreen::setupWindow() {
       ImGui::PopID();
     };
     ImGui::SeparatorText("Claude Desktop");
-    fs::path pack = programFolder() / "Akriti for Claude.mcpb";
+    fs::path pack = programFolder() / AK_APP_NAME " for Claude.mcpb";
     if (fs::exists(pack, ec)) {
-      ImGui::TextWrapped("1. Double-click \"Akriti for Claude.mcpb\" in Akriti's folder.\n2. Press Install in Claude.\n3. Ask Claude about your model. "
-                         "Akriti asks you to allow it.");
+      ImGui::TextWrapped("1. Double-click \"" AK_APP_NAME " for Claude.mcpb\" in " AK_APP_NAME "'s folder.\n2. Press Install in Claude.\n3. Ask Claude about your model. "
+                         AK_APP_NAME " asks you to allow it.");
       copyRow("pack", text(pack));
     } else {
       ImGui::TextWrapped("In Claude, open Settings, Developer, Edit Config, and add this. Then restart Claude.");
-      copyRow("desk", ai::json{{"mcpServers", {{"akriti", {{"command", path}}}}}}.dump(2), true);
+      copyRow("desk", ai::json{{"mcpServers", {{AK_APP_SLUG, {{"command", path}}}}}}.dump(2), true);
     }
     ImGui::SeparatorText("Claude Code");
     ImGui::TextWrapped("Run this once in a terminal:");
-    copyRow("code", "claude mcp add --scope user akriti -- \"" + path + "\"");
+    copyRow("code", "claude mcp add --scope user " AK_APP_SLUG " -- \"" + path + "\"");
     ImGui::SeparatorText("Another AI app");
     ImGui::TextWrapped("Add a local (stdio) MCP server with this program and no arguments:");
     copyRow("other", path);

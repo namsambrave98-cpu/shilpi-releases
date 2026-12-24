@@ -124,7 +124,7 @@ TEST_CASE("NURBS curves keep degree, weights and knots through .3dm") {
   CHECK(maxGap(d.get(c2)->shape, e.get(ids[1])->shape) < 1e-9);
 }
 
-TEST_CASE("Periodic curves stay periodic through .3dm and Akriti files") {
+TEST_CASE("Periodic curves stay periodic through .3dm and " AK_APP_NAME " files") {
   Handle(TColgp_HArray1OfPnt) pts = new TColgp_HArray1OfPnt(1, 6);
   for (int i = 1; i <= 6; ++i) pts->SetValue(i, gp_Pnt(30 * std::cos(i), 20 * std::sin(i), i % 2 ? 3 : -3));
   GeomAPI_Interpolate in(pts, true, 1e-9);

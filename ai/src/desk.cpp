@@ -59,7 +59,7 @@ void Desk::onLine(const pipe::Peer& p, const std::string& line) {
       c.caller.name = text(m.value("client", json::object()), "name");
       // akriti-mcp is only the go-between: what matters is the program that started it.
       const std::string self = pipe::programName(p.program);
-      c.caller.program = self == "akriti-mcp" && !p.launcher.empty() ? p.launcher : p.program;
+      c.caller.program = self == AK_APP_SLUG "-mcp" && !p.launcher.empty() ? p.launcher : p.program;
       c.tool = text(m, "tool");
       c.args = m.value("args", json::object());
       if (!c.args.is_object()) c.args = json::object();
@@ -117,15 +117,15 @@ bool Desk::step(Call& c, double now) {
   const ToolInfo* t = findTool(c.tool);
   bool mayChange = true;
   try {
-    if (!t) throw ToolError("This version of Akriti has no tool called " + plainText(c.tool, 60));
+    if (!t) throw ToolError("This version of " AK_APP_NAME " has no tool called " + plainText(c.tool, 60));
     // Being allowed to look is enough to start: a script that only reads is a look too.
     switch (gate_.connect(c.caller, false, now)) {
       case Gate::Answer::Yes: mayChange = t->effect != Effect::Look && gate_.connect(c.caller, true, now) == Gate::Answer::Yes; break;
-      case Gate::Answer::No: throw ToolError("The person has not allowed this app to use Akriti. They can change that in Akriti's AI tab");
+      case Gate::Answer::No: throw ToolError("The person has not allowed this app to use " AK_APP_NAME ". They can change that in " AK_APP_NAME "'s AI tab");
       case Gate::Answer::Waiting:
         if (!late) return false;
-        throw ToolError("Akriti is asking the person whether this app may connect, and they have not answered yet. Ask them to look at "
-                        "Akriti, then call this again");
+        throw ToolError(AK_APP_NAME " is asking the person whether this app may connect, and they have not answered yet. Ask them to look at "
+                        AK_APP_NAME ", then call this again");
     }
     if (c.peer) live_[c.peer] = Gate::title(c.caller);
     std::vector<std::string> approved;
@@ -141,8 +141,8 @@ bool Desk::step(Call& c, double now) {
         case Gate::Answer::No: throw ToolError("The person said no to using the file " + plainText(u.path, 260));
         case Gate::Answer::Waiting:
           if (!late) return false;
-          throw ToolError("Akriti is asking the person about the file " + plainText(u.path, 260) +
-                          ", and they have not answered yet. Ask them to look at Akriti, then call this again with the same arguments");
+          throw ToolError(AK_APP_NAME " is asking the person about the file " + plainText(u.path, 260) +
+                          ", and they have not answered yet. Ask them to look at " AK_APP_NAME ", then call this again with the same arguments");
       }
     }
     // Looking is always possible; changes wait until the person is not half way through something.

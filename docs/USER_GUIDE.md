@@ -1,4 +1,7 @@
-# Using Akriti
+# Using Shilpi
+
+Shilpi was called Akriti before. Files, settings, shortcuts and saved keys carry over, so the settings
+folder and a few names inside files still say Akriti.
 
 ## The screen
 
@@ -56,7 +59,7 @@ cannot be picked by clicking or by a box, and the button turns orange.
 
 **Groups**: `Group` ties objects together so a click on one picks them all;
 `Ungroup`, `AddToGroup`, `RemoveFromGroup`, `SetGroupName` and `SelGroup` look
-after them. Groups are kept in Akriti files and in .3dm files. The Properties
+after them. Groups are kept in Shilpi files and in .3dm files. The Properties
 panel shows the group of what is selected.
 
 **Hiding and locking** (the *Visibility* tools): `Hide` (Ctrl+H) takes objects
@@ -67,7 +70,7 @@ or change them; `Unlock` (Ctrl+Alt+L) and `UnlockSelected` free them. A
 locked layer locks its objects the same way. `Isolate` hides everything but
 the chosen objects and `Unisolate` brings back what it hid; `IsolateLock` and
 `UnisolateLock` do the same with locking. `HideSwap` and `LockSwap` swap the
-two sides. Hidden and locked objects keep that state in Akriti and .3dm files.
+two sides. Hidden and locked objects keep that state in Shilpi and .3dm files.
 
 **Holes** (the *Holes* tools): `RoundHole` drills a round hole where you click
 on a surface, through or to a depth. `MakeHole` cuts flat closed curves in,
@@ -87,7 +90,7 @@ is made again to follow. A chain follows along. Changing an output by itself
 (moving it, say) or deleting one of its inputs makes it stop following.
 `HistoryUpdate` remakes everything now, `HistoryPurge` makes objects forget,
 and `SelChildren` and `SelParents` select what was made from the selection, or
-what it was made from. History is kept in Akriti files.
+what it was made from. History is kept in Shilpi files.
 
 ### Picking with a shape
 
@@ -217,7 +220,7 @@ Options show as buttons beside the prompt, such as `Copy=No`. Click one to flip
 it, pick from its list or run it, or type enough of its name to tell it apart:
 `c` flips Copy, `Copy=Yes` sets it, `Spacing` asks for the value. Options that
 do not fit are under *More*. Commands with many options (`BoxEdit`, `SetPt`)
-open a window as well. A command remembers its options until Akriti closes,
+open a window as well. A command remembers its options until Shilpi closes,
 apart from Copy, which only stays after `RememberCopyOptions`.
 
 ## Move, scale, array and align
@@ -412,7 +415,7 @@ command line below, the same command names and short forms (`L`, `PL`, `C`,
   beside the drawings.
 - **Spelling.** `SPELL` goes through the texts and learns your own words.
 - **Routines and scripts.** `APPLOAD` loads AutoLISP routines (`.lsp`) and
-  scripts (`.scr`) as commands, each time Akriti starts if you tick it. Two to
+  scripts (`.scr`) as commands, each time Shilpi starts if you tick it. Two to
   try are in `examples/lisp`: `SHELVES` and `LENGTHS`. An expression such as
   `(* 2 1220)` can be typed in the command line. A whole routine is one step to
   undo. Compiled files (`.fas`, `.vlx`, `.arx`, `.grx`), dialog boxes in DCL and most
@@ -436,7 +439,7 @@ The 2D drafting screen and the 3D screen are two looks at the same file.
   .3dm with the same name is saved beside it. Opening either one brings up both.
 - Once a piece of work has both files, each save brings the other up to date. A file another program has
   changed since is left as it is.
-- A .3dm that Rhino saved is opened as Rhino left it. Before Akriti first saves over it, a copy is kept as
+- A .3dm that Rhino saved is opened as Rhino left it. Before Shilpi first saves over it, a copy is kept as
   "name original.3dm". Each save keeps the version before as .3dmbak.
 - Older .akr files open as before and stay .akr unless you use **Save as**.
 - Each drawing tab has its own 3D model. Closing asks once for each file with unsaved work.
@@ -503,8 +506,8 @@ programs show them too.
 
 ### Options, notes and copies
 
-- `Options` holds the settings of the file (units, tolerance, scales) and of Akriti: appearance, view, mouse, snaps, gumball, keys, aliases, toolbars, the drafting screen and files. The box at its top finds a setting by name.
-- Unsaved work is kept every 10 minutes. If Akriti closes by accident, `Autosave Recover` opens the newest copy.
+- `Options` holds the settings of the file (units, tolerance, scales) and of Shilpi: appearance, view, mouse, snaps, gumball, keys, aliases, toolbars, the drafting screen and files. The box at its top finds a setting by name.
+- Unsaved work is kept every 10 minutes. If Shilpi closes by accident, `Autosave Recover` opens the newest copy.
 - `IncrementalSave` saves as the next number, `SaveACopy` leaves you in the file you had, `SaveAsTemplate` makes new files start as this one, `Revert` goes back to the saved file.
 - `Notes` and `DocumentText` are kept with the file. `Macros` keeps lists of commands to run again.
 - `UndoMultiple` takes several steps back; `UndoSelected` takes back only the last change of the objects you pick.
@@ -526,7 +529,7 @@ computer and keeps their result in the model. See [GRASSHOPPER.md](GRASSHOPPER.m
 ## AI
 
 The *AI* tab lets an AI work in the open drawing and model, and connects Claude Desktop and Claude Code.
-See [AI.md](AI.md). The same scripts run without a window with `akriti-cli`: see [CLI.md](CLI.md).
+See [AI.md](AI.md). The same scripts run without a window with `shilpi-cli`: see [CLI.md](CLI.md).
 
 ## Python
 

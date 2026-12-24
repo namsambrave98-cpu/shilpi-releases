@@ -1,5 +1,5 @@
 // A 600 x 560 x 720 mm base cabinet carcass in 18 mm board, typed as commands.
-// Run:  akriti-cli run examples/cabinet.txt -o cabinet.3dm
+// Run:  shilpi-cli run examples/cabinet.txt -o cabinet.3dm
 Layer Carcass #b07a3c
 Box 0,0,0 18,560 720
 Box 582,0,0 600,560 720

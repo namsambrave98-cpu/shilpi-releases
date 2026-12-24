@@ -19,7 +19,7 @@ namespace {
 namespace fs = std::filesystem;
 fs::path u8(const std::string& s) { return fs::path(std::u8string(s.begin(), s.end())); }
 std::string str(const fs::path& p) { auto s = p.u8string(); return std::string(s.begin(), s.end()); }
-const std::vector<FileFilter> kSet{{"Sheet set of Akriti", {"aksheets"}}}, kDrawings{{"Drawings", {"dwg", "dxf", "akd"}}};
+const std::vector<FileFilter> kSet{{"Sheet set of " AK_APP_NAME, {"aksheets"}}}, kDrawings{{"Drawings", {"dwg", "dxf", "akd"}}};
 bool there(const std::string& p) { std::error_code ec; return fs::exists(u8(p), ec); }
 }  // namespace
 
@@ -415,7 +415,7 @@ void DraftUi::routinesWindow() {
         if (f.commands.empty() && f.trouble.empty()) ImGui::TextDisabled("Loaded, no command of its own");
         ImGui::TableNextColumn();
         changed |= ImGui::Checkbox("##s", &f.atStart);
-        ImGui::SetItemTooltip("Load it each time Akriti starts");
+        ImGui::SetItemTooltip("Load it each time " AK_APP_NAME " starts");
         ImGui::TableNextColumn();
         if (ImGui::SmallButton("Again")) again = f.path;
         ImGui::SetItemTooltip("Read the file again after changing it");

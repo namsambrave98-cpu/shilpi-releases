@@ -107,7 +107,7 @@ class App {
       lost.swap(pending_);
     }
     if (!quitting_)
-      for (auto& [n, id] : lost) done_(id, ai::errorResult("Akriti was closed before it finished this. Check the model before trying again."));
+      for (auto& [n, id] : lost) done_(id, ai::errorResult(AK_APP_NAME " was closed before it finished this. Check the model before trying again."));
   }
 
   void drop() {
@@ -132,8 +132,8 @@ class App {
 
 int main(int argc, char** argv) {
   if (argc > 1 && (!std::strcmp(argv[1], "--version") || !std::strcmp(argv[1], "--help"))) {
-    std::printf("akriti-mcp %s\nConnects AI apps to the open Akriti window. An AI app starts it; there is nothing to run by hand.\n"
-                "Claude Code:  claude mcp add --scope user akriti -- <this program's full path>\n", AKRITI_VERSION);
+    std::printf(AK_APP_SLUG "-mcp %s\nConnects AI apps to the open " AK_APP_NAME " window. An AI app starts it; there is nothing to run by hand.\n"
+                "Claude Code:  claude mcp add --scope user " AK_APP_SLUG " -- <this program's full path>\n", AKRITI_VERSION);
     return 0;
   }
 #if defined(_WIN32)

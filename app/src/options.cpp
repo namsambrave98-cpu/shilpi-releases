@@ -37,16 +37,16 @@ constexpr Page kPages[] = {
     {"Document Properties", "Linetypes and Hatch", "linetype scale print width annotation styles dimensions lines"},
     {"Document Properties", "Notes and User Text", "summary about file"},
     {"Document Properties", "Units", "tolerance millimetre feet inch metre"},
-    {"Akriti Options", "Aliases", "short names commands abbreviations"},
-    {"Akriti Options", "Appearance", "theme dark light colour icons size interface tabs panels menus"},
-    {"Akriti Options", "Drafting Screen", "2d crosshair pickbox grips snap reach right click wheel"},
-    {"Akriti Options", "Files", "autosave template export import backup defaults"},
-    {"Akriti Options", "Gumball", "nudge arrows move align world dragging"},
-    {"Akriti Options", "Keyboard", "shortcuts keys ctrl function"},
-    {"Akriti Options", "Modeling Aids", "osnap object snaps ortho planar smarttrack grid snap tracking elevator tab"},
-    {"Akriti Options", "Mouse and Selection", "drag window crossing copy alt pick click filter pen touch selection menu"},
-    {"Akriti Options", "Toolbars", "buttons icons tabs customise customize move"},
-    {"Akriti Options", "View", "display zoom linetypes background gradient camera border crosshair"},
+    {AK_APP_NAME " Options", "Aliases", "short names commands abbreviations"},
+    {AK_APP_NAME " Options", "Appearance", "theme dark light colour icons size interface tabs panels menus"},
+    {AK_APP_NAME " Options", "Drafting Screen", "2d crosshair pickbox grips snap reach right click wheel"},
+    {AK_APP_NAME " Options", "Files", "autosave template export import backup defaults"},
+    {AK_APP_NAME " Options", "Gumball", "nudge arrows move align world dragging"},
+    {AK_APP_NAME " Options", "Keyboard", "shortcuts keys ctrl function"},
+    {AK_APP_NAME " Options", "Modeling Aids", "osnap object snaps ortho planar smarttrack grid snap tracking elevator tab"},
+    {AK_APP_NAME " Options", "Mouse and Selection", "drag window crossing copy alt pick click filter pen touch selection menu"},
+    {AK_APP_NAME " Options", "Toolbars", "buttons icons tabs customise customize move"},
+    {AK_APP_NAME " Options", "View", "display zoom linetypes background gradient camera border crosshair"},
 };
 
 // Short names that people coming from Rhino have in their fingers.
@@ -229,7 +229,7 @@ void App::optionsWindow() {
       ImGui::Spacing();
       if (int size = int(uiSize_); ImGui::SliderInt("Size of everything (%)", &size, 70, 200)) uiSize_ = size;
       changed |= ImGui::IsItemDeactivatedAfterEdit();
-      note("The size changes the next time Akriti opens. The toolbars have a size of their own under Toolbars.");
+      note("The size changes the next time " AK_APP_NAME " opens. The toolbars have a size of their own under Toolbars.");
       ImGui::SeparatorText("Show");
       changed |= ImGui::Checkbox("Menus", &menus_);
       changed |= ImGui::Checkbox("Tools on the left", &leftBar_);
@@ -309,7 +309,7 @@ void App::optionsWindow() {
       draft_->settings();
     } else {
       number("Keep unsaved work every (minutes)", autosaveMinutes_, 0, 1000);
-      note("0 turns it off. If Akriti closes by accident, Autosave Recover opens the copy.");
+      note("0 turns it off. If " AK_APP_NAME " closes by accident, Autosave Recover opens the copy.");
       if (ImGui::Button("New files start as this one")) moreCommand("SaveAsTemplate");
       std::error_code ec;
       if (const fs::path t = settingsFolder() / "templates" / "Default.akr"; fs::exists(t, ec)) {

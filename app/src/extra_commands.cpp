@@ -666,12 +666,12 @@ bool App::extraCommand(const std::string& line) {
   if (h == "zoom1to1calibrate" || h == "zoom1to1") {
     if (h == "zoom1to1calibrate") {
       const double d = value(1, 0);
-      if (d <= 0) return say("Hold a ruler to the screen: Zoom1To1Calibrate <width of the whole Akriti window in mm>");
+      if (d <= 0) return say("Hold a ruler to the screen: Zoom1To1Calibrate <width of the whole " AK_APP_NAME " window in mm>");
       screenMm_ = d / std::max(1.f, ImGui::GetMainViewport()->Size.x);
       savePrefs();
       return say("Zoom1To1 now shows things at their real size on this screen");
     }
-    if (screenMm_ <= 0) return say("Tell Akriti the size of the screen first: Zoom1To1Calibrate <width of the window in mm>");
+    if (screenMm_ <= 0) return say("Tell " AK_APP_NAME " the size of the screen first: Zoom1To1Calibrate <width of the window in mm>");
     if (v.cam.perspective()) return say("Zoom1To1 works in parallel views");
     saveView(v);
     v.cam.orthoHeight = v.size.y * screenMm_;
@@ -845,7 +845,7 @@ void App::takeScreen(const std::vector<std::uint8_t>& rgba, int w, int h) {
     const std::string trouble = copyPicture(rgba, w, h);
     return print(trouble.empty() ? "Copied a picture of the screen" : trouble);
   }
-  const std::string path = shotPath_.empty() ? freePicturePath("Akriti screen") : shotPath_;
+  const std::string path = shotPath_.empty() ? freePicturePath(AK_APP_NAME " screen") : shotPath_;
   print(render::writePng(path, rgba, w, h) ? "Saved a picture of the screen to " + path : "Could not write " + path);
 }
 

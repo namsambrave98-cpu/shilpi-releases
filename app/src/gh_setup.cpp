@@ -28,7 +28,7 @@ fs::path besideApp() {
   p.resize(::GetModuleFileNameW(nullptr, p.data(), DWORD(p.size())));
   fs::path bin = fs::path(p).parent_path();
   std::error_code ec;
-  for (auto& f : {bin / ".." / "share" / "akriti" / "grasshopper" / "AkritiLink.gha", bin / "AkritiLink.gha"})
+  for (auto& f : {bin / ".." / "share" / AK_APP_SLUG / "grasshopper" / "AkritiLink.gha", bin / "AkritiLink.gha"})
     if (fs::exists(f, ec)) return f;
   return {};
 }
@@ -80,7 +80,7 @@ PlugIn plugIn() {
 
 std::string install() {
   fs::path from = besideApp(), to = libraries();
-  if (from.empty()) return "The plug-in is missing from this copy of Akriti.";
+  if (from.empty()) return "The plug-in is missing from this copy of " AK_APP_NAME ".";
   std::error_code ec;
   fs::create_directories(to, ec);
   // Written as a new file, so it carries no mark of having been downloaded.
@@ -103,7 +103,7 @@ std::string startRhino() {
     return "Rhino could not be started. Open it yourself and type Grasshopper.";
   ::CloseHandle(pi.hThread);
   ::CloseHandle(pi.hProcess);
-  return "Rhino is starting. Akriti connects once Grasshopper has opened.";
+  return "Rhino is starting. " AK_APP_NAME " connects once Grasshopper has opened.";
 }
 
 }  // namespace ak::app::ghsetup

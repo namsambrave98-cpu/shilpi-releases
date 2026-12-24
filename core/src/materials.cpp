@@ -449,9 +449,9 @@ RenderMaterial loadMaterialFile(Document& doc, const std::string& path) {
   try {
     j = nlohmann::json::parse(*text);
   } catch (const std::exception&) {
-    throw GeometryError(baseName(path) + " is not an Akriti material");
+    throw GeometryError(baseName(path) + " is not an " AK_APP_NAME " material");
   }
-  if (j.value("format", "") != "akriti-material" || !j.contains("material")) throw GeometryError(baseName(path) + " is not an Akriti material");
+  if (j.value("format", "") != "akriti-material" || !j.contains("material")) throw GeometryError(baseName(path) + " is not an " AK_APP_NAME " material");
   RenderMaterial m = texjson::material(j["material"]);
   m.id.clear();
   if (m.name.empty()) m.name = baseName(path);

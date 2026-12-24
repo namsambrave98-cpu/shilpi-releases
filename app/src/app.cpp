@@ -74,7 +74,7 @@ std::vector<FileFilter> openFilters() {
   for (const char* e : {"dwg", "dxf", "akd"})
     if (std::find(all.begin(), all.end(), e) == all.end()) all.push_back(e);
   std::vector<FileFilter> f{{"All supported", all},
-                            {"Akriti", {"akr"}},
+                            {AK_APP_NAME, {"akr"}},
                             {"Drawings", {"dwg", "dxf", "akd"}},
                             {"STEP", {"step", "stp"}},
                             {"IGES", {"iges", "igs"}}};
@@ -192,8 +192,8 @@ void App::noticeActivity() {
 std::string App::title() const {
   // One file, one name, whichever screen is up.
   const std::uint64_t key = persona_ == Persona::Draft ? draft_->current().key : project_;
-  if (const Drawing* k = draft_->find(key)) return k->name + (projectDirty(key) ? " *" : "") + " - Akriti";
-  return "Akriti";
+  if (const Drawing* k = draft_->find(key)) return k->name + (projectDirty(key) ? " *" : "") + " - " AK_APP_NAME;
+  return AK_APP_NAME;
 }
 
 void App::warmUp() {
@@ -418,7 +418,7 @@ void App::loadFile(const std::string& path, bool own) {
 void App::openDialog(bool importing) {
   std::string p = openFileDialog(importing ? "Import" : "Open", openFilters());
   if (p.empty()) {
-    if (!nativeDialogsAvailable()) print("No file dialog on this system; type: Open <path> is not a command yet, use akriti-cli or drag a file");
+    if (!nativeDialogsAvailable()) print("No file dialog on this system; type: Open <path> is not a command yet, use " AK_APP_SLUG "-cli or drag a file");
     return;
   }
   openFile(p, importing);
@@ -719,7 +719,7 @@ void App::loadDemoGraph() {
 
 void App::aboutWindow() {
   ImGui::SetNextWindowSize({460, 0}, ImGuiCond_Appearing);
-  if (ImGui::Begin("About Akriti", &showAbout_, ImGuiWindowFlags_NoCollapse)) {
+  if (ImGui::Begin("About " AK_APP_NAME, &showAbout_, ImGuiWindowFlags_NoCollapse)) {
     ImGui::TextUnformatted(buildInfo().c_str());
     ImGui::Text("Graphics: %s via %s (%s)", gpu_.info().adapter.c_str(), gpu_.info().backend.c_str(),
                 gpu_.info().type.c_str());

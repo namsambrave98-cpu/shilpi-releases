@@ -314,7 +314,7 @@ std::string writeDrawing(const MemDb& db, bool pictures, const std::string& fold
 }
 
 bool readDrawing(const std::string& text, MemDb& db, std::string& why) {
-  if (text.rfind("AKRITI-DRAWING\t1", 0) != 0) { why = "This is not an Akriti drawing."; return false; }
+  if (text.rfind("AKRITI-DRAWING\t1", 0) != 0) { why = "This is not an " AK_APP_NAME " drawing."; return false; }
   MemDb out;
   Tables t;
   t.layers.clear();

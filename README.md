@@ -1,8 +1,8 @@
-# Akriti
+# Shilpi
 
 Open-source CAD for drafting, 3D modelling and BIM over one document.
 
-Akriti (आकृति, "form") is a desktop modeller for high-precision work at every
+Shilpi (आकृति, "form") is a desktop modeller for high-precision work at every
 scale: jewellery (0.001 mm), furniture and fabrication (0.01 to 0.1 mm) and
 architecture (1 mm to 100 m and more). It runs natively on Windows x64 (the
 main target), Windows on ARM, macOS on Apple Silicon and Linux (x64 and ARM64),
@@ -47,12 +47,12 @@ See [docs/ROADMAP.md](docs/ROADMAP.md) for what is still to come.
 ## Try it
 
 ```sh
-akriti                                   # the desktop app
-akriti-cli run examples/cabinet.txt -o cabinet.3dm
-akriti-cli script examples/house.js -o house.akr -o house.ifc -o house.png   # 3D, 2D and BIM in one script
-akriti-cli script examples/profiles.py -o profiles.dxf
-akriti-cli convert model.3dm model.step
-akriti-cli snapshot model.3dm view.png Perspective
+shilpi                                   # the desktop app
+shilpi-cli run examples/cabinet.txt -o cabinet.3dm
+shilpi-cli script examples/house.js -o house.akr -o house.ifc -o house.png   # 3D, 2D and BIM in one script
+shilpi-cli script examples/profiles.py -o profiles.dxf
+shilpi-cli convert model.3dm model.step
+shilpi-cli snapshot model.3dm view.png Perspective
 ```
 
 ```python
@@ -88,21 +88,21 @@ core/     headless geometry, document, commands, graph and file formats (no OS o
 render/   WebGPU renderer (wgpu-native), cameras, picking, snapshots
 python/   embedded Python and the akriti module
 app/      desktop shell: window, personas, panels, node canvas
-cli/      akriti-cli: scripts, conversion and pictures without a window (docs/CLI.md)
+cli/      shilpi-cli: scripts, conversion and pictures without a window (docs/CLI.md)
 tests/    unit tests (doctest)
 docs/     architecture, roadmap, user guide
 ```
 
 ## Licence
 
-Akriti is released under the Apache License 2.0 (see `LICENSE`). It uses
+Shilpi is released under the Apache License 2.0 (see `LICENSE`). It uses
 OpenCASCADE (LGPL 2.1 with an exception, always linked as a shared library),
 openNURBS (MIT) and other open-source components listed in
-[THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md). Using Akriti on any number
+[THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md). Using Shilpi on any number
 of computers costs nothing. If you give a changed copy of OpenCASCADE itself to
 people outside your organisation, share the source of those changes.
 
-Akriti's workflow follows ideas common to NURBS modellers (typed commands,
+Shilpi's workflow follows ideas common to NURBS modellers (typed commands,
 construction planes, object snaps). It is an independent project and is not
 affiliated with any CAD vendor; it reads and writes `.3dm` through McNeel's
 open-source openNURBS library.

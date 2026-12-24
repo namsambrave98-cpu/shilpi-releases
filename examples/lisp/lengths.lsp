@@ -1,5 +1,5 @@
 ; LENGTHS adds up lines, polylines, arcs and circles, layer by layer. For profiles, edge banding, skirting.
-; Load it with APPLOAD, then type LENGTHS. Part of Akriti, Apache-2.0.
+; Load it with APPLOAD, then type LENGTHS. Part of Shilpi, Apache-2.0.
 (defun c:lengths (/ ss i e layer len found all)
   (if (setq ss (ssget '((0 . "LINE,LWPOLYLINE,ARC,CIRCLE,ELLIPSE,SPLINE"))))
     (progn

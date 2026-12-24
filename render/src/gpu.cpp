@@ -105,7 +105,7 @@ Gpu::Gpu(WGPUInstance instance, WGPUSurface surface) {
   wgpuAdapterInfoFreeMembers(ai);
 
   WGPUDeviceDescriptor dd = WGPU_DEVICE_DESCRIPTOR_INIT;
-  dd.label = sv("Akriti device");
+  dd.label = sv(AK_APP_NAME " device");
   dd.uncapturedErrorCallbackInfo.callback = [](WGPUDevice const*, WGPUErrorType type, WGPUStringView msg, void* u1, void*) {
     auto* self = static_cast<Gpu*>(u1);
     self->lastError_ = str(msg);

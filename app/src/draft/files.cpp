@@ -52,7 +52,7 @@ fs::path ownFolder() {
 #if defined(_WIN32)
   else if (const wchar_t* a = _wgetenv(L"LOCALAPPDATA")) p = fs::path(a) / "Akriti";
 #else
-  else if (const char* h = std::getenv("HOME")) p = u8(h) / ".local" / "share" / "akriti";
+  else if (const char* h = std::getenv("HOME")) p = u8(h) / ".local" / "share" / AK_APP_SLUG;
 #endif
   else p = fs::temp_directory_path() / "akriti";
   std::error_code ec;
@@ -99,7 +99,7 @@ bool spill(const fs::path& p, const std::string& s) {
 // Runs the DWG converter that sits next to the program, without a console window.
 int convert(const std::vector<fs::path>& args) {
 #if defined(_WIN32)
-  fs::path exe = programFolder() / "akriti-dwg.exe";
+  fs::path exe = programFolder() / AK_APP_SLUG "-dwg.exe";
   std::error_code ec;
   if (!fs::exists(exe, ec)) return -1;
   std::wstring line = L"\"" + exe.wstring() + L"\"";
@@ -115,7 +115,7 @@ int convert(const std::vector<fs::path>& args) {
   CloseHandle(pi.hProcess);
   return int(code);
 #else
-  fs::path exe = programFolder() / "akriti-dwg";
+  fs::path exe = programFolder() / AK_APP_SLUG "-dwg";
   if (const char* e = std::getenv("AKRITI_DWG")) exe = e;
   std::error_code ec;
   if (!fs::exists(exe, ec)) return -1;
@@ -170,7 +170,7 @@ bool DraftUi::readFile(const std::string& path, MemDb& db, std::string& notes, s
     const int r = convert({"read", mine, out});
     if (r == 0) text = slurp(out);
     if (auto n = slurp(remarksOf(out))) notes = *n;
-    if (r < 0) notes = "The DWG part of Akriti (akriti-dwg) is missing next to the program.";
+    if (r < 0) notes = "The DWG part of " AK_APP_NAME " (" AK_APP_SLUG "-dwg) is missing next to the program.";
     fs::remove(out, ec);
     fs::remove(remarksOf(out), ec);
     if (copy && text) *copy = str(mine);
@@ -199,7 +199,7 @@ bool DraftUi::readPdf(const std::string& file, int page, bool objects, MemDb& db
   std::optional<std::string> text;
   if (r == 0) text = slurp(out);
   if (auto n = slurp(remarksOf(out))) notes = *n;
-  if (r < 0) notes = "The part of Akriti that reads files (akriti-dwg) is missing next to the program.";
+  if (r < 0) notes = "The part of " AK_APP_NAME " that reads files (" AK_APP_SLUG "-dwg) is missing next to the program.";
   for (auto& f : {out, remarksOf(out), mine}) fs::remove(f, ec);
   while (!notes.empty() && (notes.back() == '\n' || notes.back() == '\r')) notes.pop_back();
   std::string why;
@@ -218,7 +218,7 @@ std::vector<std::pair<double, double>> DraftUi::pdfPages(const std::string& file
   if (r == 0) if (auto t = slurp(out)) { std::istringstream s(*t); for (double w, h; s >> w >> h;) all.push_back({w, h}); }
   if (all.empty()) {
     auto n = slurp(remarksOf(out));
-    print("Could not read " + str(u8(file).filename()) + ". " + (r < 0 ? "The part of Akriti that reads files (akriti-dwg) is missing next to the program." : n ? *n : ""));
+    print("Could not read " + str(u8(file).filename()) + ". " + (r < 0 ? "The part of " AK_APP_NAME " that reads files (" AK_APP_SLUG "-dwg) is missing next to the program." : n ? *n : ""));
   }
   for (auto& f : {out, remarksOf(out), mine}) fs::remove(f, ec);
   return all;
@@ -413,7 +413,7 @@ bool DraftUi::saveTo(const std::string& path) {
     if (auto n = slurp(remarksOf(out))) notes = *n;
     fs::remove(in, ec);
     fs::remove(remarksOf(out), ec);
-    if (r != 0) { print(r < 0 ? "The DWG part of Akriti (akriti-dwg) is missing next to the program." : "Could not save. " + notes); return false; }
+    if (r != 0) { print(r < 0 ? "The DWG part of " AK_APP_NAME " (" AK_APP_SLUG "-dwg) is missing next to the program." : "Could not save. " + notes); return false; }
     // The version before stays beside it, as other drafting programs do.
     if (fs::exists(u8(path), ec)) { fs::path bak = u8(path); bak.replace_extension(".bak"); copyOver(u8(path), bak); }
     if (!copyOver(out, u8(path))) { print("Could not write " + path + ". Is it open in another program?"); std::error_code e2; fs::remove(out, e2); return false; }
@@ -457,7 +457,7 @@ bool DraftUi::saveTo(const std::string& path) {
 // WBLOCK: the gathered objects become a drawing file, their base point at 0,0.
 void DraftUi::writeBlock() {
   auto& b = ses().outbox;
-  std::string p = saveFileDialog("Write to a new drawing", {{"AutoCAD and GstarCAD 2018 drawing", {"dwg"}}, {"DXF", {"dxf"}}, {"Akriti drawing text", {"akd"}}}, "new block.dwg");
+  std::string p = saveFileDialog("Write to a new drawing", {{"AutoCAD and GstarCAD 2018 drawing", {"dwg"}}, {"DXF", {"dxf"}}, {AK_APP_NAME " drawing text", {"akd"}}}, "new block.dwg");
   if (p.empty()) return;
   if (!handles(p)) p += ".dwg";
   MemDb q;
@@ -663,7 +663,7 @@ static std::string wordList() {
     if (e > i) Speller::instance().learn(own->substr(i, e - i));
     i = e + 1;
   }
-  for (auto p : {programFolder() / ".." / "share" / "akriti" / "words" / "english.txt", programFolder() / "words" / "english.txt"}) if (auto t = slurp(p)) return *t;
+  for (auto p : {programFolder() / ".." / "share" / AK_APP_SLUG / "words" / "english.txt", programFolder() / "words" / "english.txt"}) if (auto t = slurp(p)) return *t;
   return "";
 }
 

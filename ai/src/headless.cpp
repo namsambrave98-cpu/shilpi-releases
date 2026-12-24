@@ -235,7 +235,7 @@ void Headless::exportDrawing(const std::string& path) {
 }
 
 std::vector<std::uint8_t> Headless::picture(const PictureRequest& q) {
-  if (!eye) throw ToolError("This build of Akriti draws no 3D pictures without its window");
+  if (!eye) throw ToolError("This build of " AK_APP_NAME " draws no 3D pictures without its window");
   return eye(doc_, q);
 }
 

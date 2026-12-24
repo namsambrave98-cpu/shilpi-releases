@@ -190,12 +190,12 @@ void MaterialsPanel::toolbar() {
   }
   ImGui::SameLine();
   if (ImGui::Button("Library")) libraryOpen_ = libraryFront_ = true;
-  hint("Akriti's own materials: wood, stone, brick, tiles, metal, glass, paint, fabric ...");
+  hint(AK_APP_NAME "'s own materials: wood, stone, brick, tiles, metal, glass, paint, fabric ...");
   ImGui::SameLine();
   if (ImGui::Button("...")) ImGui::OpenPopup("more");
   if (ImGui::BeginPopup("more")) {
     if (ImGui::MenuItem("Import from file..."))
-      if (std::string p = openFileDialog("Import material", {{"Akriti material", {"akm"}}}); !p.empty())
+      if (std::string p = openFileDialog("Import material", {{AK_APP_NAME " material", {"akm"}}}); !p.empty())
         guard([&] { current_ = addMaterial(doc_, loadMaterialFile(doc_, p)); });
     if (ImGui::MenuItem("Delete unused materials"))
       guard([&] {
@@ -270,7 +270,7 @@ void MaterialsPanel::grid() {
       ImGui::Separator();
       if (ImGui::MenuItem("Duplicate")) dup = m->id;
       if (ImGui::MenuItem("Save to file..."))
-        if (std::string p = saveFileDialog("Save material", {{"Akriti material", {"akm"}}}, m->name + ".akm"); !p.empty()) guard([&] { saveMaterialFile(doc_, *m, p); });
+        if (std::string p = saveFileDialog("Save material", {{AK_APP_NAME " material", {"akm"}}}, m->name + ".akm"); !p.empty()) guard([&] { saveMaterialFile(doc_, *m, p); });
       if (ImGui::MenuItem("Delete")) del = m->id;
       ImGui::EndPopup();
     }

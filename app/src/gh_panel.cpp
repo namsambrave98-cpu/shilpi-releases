@@ -294,11 +294,11 @@ void GrasshopperPanel::waiting(float s) {
   }
   ImGui::Dummy({0, 4 * s});
   ImGui::PushTextWrapPos();
-  ImGui::TextUnformatted("Definitions run in the Rhino on this computer. Akriti shows their sliders here and their result in the model.");
+  ImGui::TextUnformatted("Definitions run in the Rhino on this computer. " AK_APP_NAME " shows their sliders here and their result in the model.");
   ImGui::Dummy({0, 4 * s});
   if (plugIn == ghsetup::PlugIn::Missing || plugIn == ghsetup::PlugIn::Older) {
-    ImGui::TextUnformatted(plugIn == ghsetup::PlugIn::Missing ? "First, Grasshopper needs the small Akriti plug-in."
-                                                              : "The Akriti plug-in in Grasshopper is from another version.");
+    ImGui::TextUnformatted(plugIn == ghsetup::PlugIn::Missing ? "First, Grasshopper needs the small " AK_APP_NAME " plug-in."
+                                                              : "The " AK_APP_NAME " plug-in in Grasshopper is from another version.");
     if (ImGui::Button(plugIn == ghsetup::PlugIn::Missing ? "Add the plug-in to Grasshopper" : "Update the plug-in")) {
       say_ = ghsetup::install();
       plugIn = ghsetup::plugIn();
@@ -346,7 +346,7 @@ void GrasshopperPanel::inputs(float s) {
   auto& d = *link_.definition();
   if (d.inputs.empty()) {
     ImGui::PushTextWrapPos();
-    ImGui::TextDisabled("This definition has no sliders or other inputs that Akriti can change.");
+    ImGui::TextDisabled("This definition has no sliders or other inputs that " AK_APP_NAME " can change.");
     ImGui::PopTextWrapPos();
     return;
   }
@@ -488,7 +488,7 @@ void GrasshopperPanel::results(float s) {
   }
   ImGui::PushTextWrapPos();
   if (link_.notShown())
-    ImGui::TextDisabled("%s cannot be shown in Akriti yet (meshes).", counted(link_.notShown(), "item").c_str());
+    ImGui::TextDisabled("%s cannot be shown in " AK_APP_NAME " yet (meshes).", counted(link_.notShown(), "item").c_str());
   for (auto& n : link_.notes()) {
     ImGui::PushStyleColor(ImGuiCol_Text, n.level == link::GhNote::Level::Error ? kBad : kWait);
     ImGui::Text("%s: %s", n.where.c_str(), n.text.c_str());

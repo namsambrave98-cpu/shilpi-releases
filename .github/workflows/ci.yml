@@ -45,9 +45,9 @@ jobs:
         run: ctest --preset linux-x64
       - name: Command-line smoke test
         run: |
-          build/linux-x64/bin/akriti-cli run examples/cabinet.txt -o cabinet.3dm
-          build/linux-x64/bin/akriti-cli info cabinet.3dm
-          build/linux-x64/bin/akriti-cli snapshot cabinet.3dm cabinet.png Perspective 1280 800
+          build/linux-x64/bin/shilpi-cli run examples/cabinet.txt -o cabinet.3dm
+          build/linux-x64/bin/shilpi-cli info cabinet.3dm
+          build/linux-x64/bin/shilpi-cli snapshot cabinet.3dm cabinet.png Perspective 1280 800
       - uses: actions/upload-artifact@v4
         with:
           name: akriti-linux-x64-snapshot
@@ -75,9 +75,9 @@ jobs:
         run: ctest --preset linux-arm64
       - name: Command-line smoke test
         run: |
-          build/linux-arm64/bin/akriti-cli run examples/cabinet.txt -o cabinet.3dm
-          build/linux-arm64/bin/akriti-cli info cabinet.3dm
-          build/linux-arm64/bin/akriti-cli snapshot cabinet.3dm cabinet.png Perspective 1280 800
+          build/linux-arm64/bin/shilpi-cli run examples/cabinet.txt -o cabinet.3dm
+          build/linux-arm64/bin/shilpi-cli info cabinet.3dm
+          build/linux-arm64/bin/shilpi-cli snapshot cabinet.3dm cabinet.png Perspective 1280 800
       - uses: actions/upload-artifact@v4
         with:
           name: akriti-linux-arm64-snapshot

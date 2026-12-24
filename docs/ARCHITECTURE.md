@@ -1,12 +1,12 @@
 # Architecture
 
-Akriti is three strictly separated layers plus thin front ends. The core never
+Shilpi is three strictly separated layers plus thin front ends. The core never
 includes an operating-system, window-system, GPU or CPU-specific header, so it
 compiles unchanged for x64 and ARM64 on every platform
 (`tools/check_core_portability.py` enforces this in CI).
 
 ```
-            app/ (GLFW + Dear ImGui)        cli/ (akriti-cli)        python/ (akriti module)
+            app/ (GLFW + Dear ImGui)        cli/ (shilpi-cli)        python/ (akriti module)
                      │                             │                          │
                      └──────────────┬──────────────┴───────────┬──────────────┘
                                     │                          │
@@ -57,7 +57,7 @@ number, text, choice, objects, repeating points) and a function. A
 `CommandSession` collects inputs from any source — typed text, viewport
 clicks, the selection, a script — and runs the command in one transaction.
 The same registry feeds the command line, the tool palettes, the radial menu,
-Python (`ak.run`) and `akriti-cli`.
+Python (`ak.run`) and `shilpi-cli`.
 
 **Parametric graph** (`graph.hpp`). A DAG of typed nodes. Changing a
 parameter marks that node and everything downstream dirty; `evaluate`
@@ -117,7 +117,7 @@ WGSL. There is no OpenGL anywhere.
 - `app/`: GLFW window, WebGPU surface, Dear ImGui. Viewports are textures
   drawn in ImGui windows. The layer is deliberately thin so it can later move
   to Qt 6 or a touch UI without touching geometry.
-- `cli/`: the whole of Akriti without a window (docs/CLI.md), on the same core as the AI tools (`ai/`).
+- `cli/`: the whole of Shilpi without a window (docs/CLI.md), on the same core as the AI tools (`ai/`).
 - `python/`: the `akriti` module, embedded (app, CLI, Python node) and as an
   extension module.
 

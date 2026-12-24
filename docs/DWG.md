@@ -1,7 +1,7 @@
 # Opening and saving DWG
 
 DWG is a closed format. No free library is guaranteed to read or write every
-drawing, so Akriti says what it dropped and never overwrites the original
+drawing, so Shilpi says what it dropped and never overwrites the original
 without keeping a copy beside it.
 
 ## Choices looked at (December 2026)
@@ -15,8 +15,8 @@ without keeping a copy beside it.
 
 ## How it plugs in
 
-`akriti-dwg` is a small separate program built on ACadSharp (about 12 MB, no
-.NET install needed). Akriti runs it to turn a DWG into its own exchange file
+`shilpi-dwg` is a small separate program built on ACadSharp (about 12 MB, no
+.NET install needed). Shilpi runs it to turn a DWG into its own exchange file
 and back. The core stays C++ and works without it, and a drawing that crashes
 the converter cannot take the app down.
 
@@ -47,10 +47,10 @@ spline in one drawing had to be dropped by it.
   associativity links between dimensions and their geometry.
 - Hatches follow the objects around them here, also those that already did so in
   the drawing. A hatch that was refilled is an ordinary one to other programs;
-  what it follows is kept as Akriti's own extra data.
+  what it follows is kept as Shilpi's own extra data.
 - Tables: ACadSharp's issue 1321 reports that a DWG with a table object that
-  it reads and writes back would not open in AutoCAD 2020. Akriti will save tables as lines and text until that is fixed.
-- Dimension breaks and the bend of a jogged radius are kept as Akriti's own
+  it reads and writes back would not open in AutoCAD 2020. Shilpi will save tables as lines and text until that is fixed.
+- Dimension breaks and the bend of a jogged radius are kept as Shilpi's own
   extra data on the dimension. Other programs show them through the dimension's
   picture, and lose them if they redraw it.
 - A double line (MLINE) is saved as polylines.
@@ -63,10 +63,10 @@ spline in one drawing had to be dropped by it.
 - A view on a sheet that is no rectangle is saved with its outline as a clipped
   viewport. In DXF it becomes a rectangle again.
 - Fields are saved as ordinary text that shows the last result, with the wording
-  kept as Akriti's own extra data. Other programs see the text and do not update it.
-- Constraints and named sizes are kept as Akriti's own record in the DWG. Other
+  kept as Shilpi's own extra data. Other programs see the text and do not update it.
+- Constraints and named sizes are kept as Shilpi's own record in the DWG. Other
   programs see only the geometry. DXF loses them.
 - DXF files of the AutoCAD 12 kind leave out which class each value belongs to.
-  The library then loses the middle of arcs and points of dimensions, so Akriti
+  The library then loses the middle of arcs and points of dimensions, so Shilpi
   puts them back (`tools/dwg/Program.cs`, checked by `check_dxf.py`).
-- VBA and custom objects from add-ons are not run. AutoLISP is, by Akriti itself.
+- VBA and custom objects from add-ons are not run. AutoLISP is, by Shilpi itself.

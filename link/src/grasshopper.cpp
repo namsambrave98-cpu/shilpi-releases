@@ -216,7 +216,7 @@ struct GrasshopperLink::Net {
     json j = json::parse(f.json, nullptr, false);
     if (!j.is_object() || str(j, "type") != "hello" || !sameKey(str(j, "key"), myKey)) return false;
     int theirs = int(num(j, "protocol"));
-    json r = {{"type", "welcome"}, {"key", replyKey}, {"protocol", kGrasshopperProtocol}, {"app", "Akriti " + version()}};
+    json r = {{"type", "welcome"}, {"key", replyKey}, {"protocol", kGrasshopperProtocol}, {"app", AK_APP_NAME " " + version()}};
     if (!c.write({r.dump(), {}})) return false;
     {
       std::lock_guard lock(m);
@@ -225,7 +225,7 @@ struct GrasshopperLink::Net {
     if (theirs != kGrasshopperProtocol) {
       Incoming i;
       i.body = {{"type", "error"},
-                {"text", "The Akriti plug-in in Grasshopper is another version than this Akriti. Install the one that came with it."}};
+                {"text", "The " AK_APP_NAME " plug-in in Grasshopper is another version than this " AK_APP_NAME ". Install the one that came with it."}};
       push(std::move(i));
       return false;
     }

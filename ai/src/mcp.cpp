@@ -40,7 +40,7 @@ json McpServer::toolsJson() const {
 
 void McpServer::answer(const json& id, json result, bool cacheable) {
   result["resultType"] = "complete";
-  result["_meta"][kServerKey] = {{"name", "akriti"}, {"title", "Akriti"}, {"version", version_}};
+  result["_meta"][kServerKey] = {{"name", AK_APP_SLUG}, {"title", AK_APP_NAME}, {"version", version_}};
   if (cacheable) result["ttlMs"] = 300000, result["cacheScope"] = "public";
   hooks_.reply({{"jsonrpc", "2.0"}, {"id", id}, {"result", std::move(result)}});
 }
@@ -93,7 +93,7 @@ void McpServer::line(const std::string& text) {
     if (std::find(kLegacy.begin(), kLegacy.end(), want) == kLegacy.end()) want = kLegacy.front();
     return answer(id, {{"protocolVersion", want},
                        {"capabilities", {{"tools", json::object()}}},
-                       {"serverInfo", {{"name", "akriti"}, {"title", "Akriti"}, {"version", version_}}},
+                       {"serverInfo", {{"name", AK_APP_SLUG}, {"title", AK_APP_NAME}, {"version", version_}}},
                        {"instructions", instructions()}});
   }
   if (method == "ping" && !modern) return answer(id, json::object());

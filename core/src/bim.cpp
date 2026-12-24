@@ -204,7 +204,7 @@ IfcReport exportIfc(const Document& doc, const std::string& path, const std::vec
 
   Writer w;
   std::string projectName = doc.state().notes.count("akriti.title.Project") ? doc.state().notes.at("akriti.title.Project") : "";
-  if (projectName.empty()) projectName = "Akriti project";
+  if (projectName.empty()) projectName = AK_APP_NAME " project";
 
   int units[4];
   units[0] = w.add("IFCSIUNIT(*,.LENGTHUNIT.,.MILLI.,.METRE.)");
@@ -303,8 +303,8 @@ IfcReport exportIfc(const Document& doc, const std::string& path, const std::vec
       int ps = w.add("IFCPROPERTYSET(" + relGuid() + ",$," + ifcStr(setName) + ",$," + Writer::list(props) + ")");
       w.add("IFCRELDEFINESBYPROPERTIES(" + relGuid() + ",$,$,$,(" + Writer::ref(el) + ")," + Writer::ref(ps) + ")");
     };
-    if (o->bim) pset("Akriti_Properties", o->bim->properties);
-    pset("Akriti_UserText", o->userText);
+    if (o->bim) pset(AK_APP_NAME "_Properties", o->bim->properties);
+    pset(AK_APP_NAME "_UserText", o->userText);
   }
   for (auto& [level, els] : byStorey)
     w.add("IFCRELCONTAINEDINSPATIALSTRUCTURE(" + relGuid() + ",$,$,$," + Writer::list(els) + "," +
@@ -327,7 +327,7 @@ IfcReport exportIfc(const Document& doc, const std::string& path, const std::vec
   std::string file = path.substr(path.find_last_of("/\\") == std::string::npos ? 0 : path.find_last_of("/\\") + 1);
   std::ostringstream out;
   out << "ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION(('ViewDefinition [ReferenceView]'),'2;1');\n"
-      << "FILE_NAME(" << ifcStr(file) << ",'" << stamp << "',(''),(''),'Akriti " << version() << "','Akriti','');\n"
+      << "FILE_NAME(" << ifcStr(file) << ",'" << stamp << "',(''),(''),'" AK_APP_NAME " " << version() << "','" AK_APP_NAME "','');\n"
       << "FILE_SCHEMA(('IFC4'));\nENDSEC;\nDATA;\n"
       << w.data.str() << "ENDSEC;\nEND-ISO-10303-21;\n";
   std::ofstream f(path, std::ios::binary);

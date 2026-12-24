@@ -8,7 +8,7 @@
 int main() {
   std::wstring self(32768, L'\0');
   self.resize(GetModuleFileNameW(nullptr, self.data(), DWORD(self.size())));
-  const std::wstring app = self.substr(0, self.find_last_of(L"\\/") + 1) + L"akriti.exe";
+  const std::wstring app = self.substr(0, self.find_last_of(L"\\/") + 1) + L"" AK_APP_SLUG ".exe";
   // What was typed after the program's own name, exactly as it was typed.
   const wchar_t* p = GetCommandLineW();
   if (*p == L'"') {
@@ -35,7 +35,7 @@ int main() {
     if (h && h != INVALID_HANDLE_VALUE) SetHandleInformation(h, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT);
   PROCESS_INFORMATION pi{};
   if (!CreateProcessW(app.c_str(), line.data(), nullptr, nullptr, TRUE, CREATE_SUSPENDED, nullptr, nullptr, &si, &pi)) {
-    const char text[] = "akriti-cli needs akriti.exe in the same folder\r\n";
+    const char text[] = AK_APP_SLUG "-cli needs " AK_APP_SLUG ".exe in the same folder\r\n";
     DWORD n = 0;
     WriteFile(si.hStdError, text, sizeof text - 1, &n, nullptr);
     return 1;

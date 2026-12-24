@@ -240,7 +240,7 @@ TEST_CASE("AI: paths") {
   CHECK(failure([&] { run(t, "save()"); }).find("never been saved") != std::string::npos);
 }
 
-TEST_CASE("AI: a script reaches nothing outside Akriti and always ends") {
+TEST_CASE("AI: a script reaches nothing outside " AK_APP_NAME " and always ends") {
   TestHost h;
   ToolBox t(h);
   for (auto* name : {"require", "process", "fetch", "XMLHttpRequest", "std", "os", "bjson", "__n", "WebAssembly", "Deno"}) {

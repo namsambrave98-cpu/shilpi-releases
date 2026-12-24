@@ -355,7 +355,7 @@ void exportFile(const Document& doc, const std::string& path, const std::string&
   if (!out) throw std::runtime_error("could not write " + path);
   out.precision(12);
   if (ext == "stl") {
-    char head[80] = "Akriti STL, millimetres";
+    char head[80] = AK_APP_NAME " STL, millimetres";
     out.write(head, 80);
     std::uint32_t n = 0;
     for (auto& a : all) n += std::uint32_t(mesh::triangles(a.m).size());
@@ -370,7 +370,7 @@ void exportFile(const Document& doc, const std::string& path, const std::string&
         out.write(reinterpret_cast<const char*>(&zero), 2);
       }
   } else if (ext == "obj") {
-    out << "# Akriti, millimetres\n";
+    out << "# " AK_APP_NAME ", millimetres\n";
     int base = 1;
     for (auto& a : all) {
       const auto n = mesh::normals(a.m);
@@ -394,7 +394,7 @@ void exportFile(const Document& doc, const std::string& path, const std::string&
     for (auto& a : all) parts.push_back(std::make_shared<Mesh>(std::move(a.m)));
     const Mesh m = parts.size() == 1 ? *parts[0] : mesh::joined(parts);
     const auto n = mesh::normals(m);
-    out << "ply\nformat ascii 1.0\ncomment Akriti, millimetres\nelement vertex " << m.v.size()
+    out << "ply\nformat ascii 1.0\ncomment " AK_APP_NAME ", millimetres\nelement vertex " << m.v.size()
         << "\nproperty double x\nproperty double y\nproperty double z\nproperty float nx\nproperty float ny\nproperty float nz\n";
     const bool c = !m.color.empty();
     if (c) out << "property uchar red\nproperty uchar green\nproperty uchar blue\n";

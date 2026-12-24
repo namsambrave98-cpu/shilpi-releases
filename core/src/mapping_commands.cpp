@@ -342,7 +342,7 @@ void registerMappingCommands(CommandRegistry& r) {
             }
           }});
   {
-    InputSpec seams = objs("Edges to cut along (none = Akriti chooses)", nullptr, 0);
+    InputSpec seams = objs("Edges to cut along (none = " AK_APP_NAME " chooses)", nullptr, 0);
     seams.filter = isCurve;
     seams.acceptEdges = true;
     add(r, {"Unwrap", {}, "Cut parts along seams and lay their faces flat for a texture", group, Persona::All,

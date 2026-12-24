@@ -403,7 +403,7 @@ bool App::renderCommand(const std::string& line) {
       if (const auto k = word ? rest.find(' ') : 0; word && k != std::string::npos) folder = rest.substr(k + 1);
       else if (!word) folder = rest;
       const bool batch = h[0] == 'b';
-      if (folder.empty()) folder = fs::path(freePicturePath(batch ? "Akriti views" : "Akriti animation")).replace_extension().string();
+      if (folder.empty()) folder = fs::path(freePicturePath(batch ? AK_APP_NAME " views" : AK_APP_NAME " animation")).replace_extension().string();
       r.byRays = batch || a == "render", r.player = !batch;
       std::vector<RenderTools::Shot> shots;
       char name[80];

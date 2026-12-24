@@ -176,8 +176,8 @@ static void giveUp(render::Gpu& gpu, app::App& a, GLFWwindow* window, double sin
   const bool kept = a.rescue();
   trace::note(kept ? "unsaved work was kept; closing" : "nothing was unsaved; closing");
 #if defined(_WIN32)
-  ak::app::tellInWindow(glfwGetWin32Window(window), kept ? L"The graphics of this computer stopped, so Akriti has to close.\n\nYour unsaved work was kept. Start Akriti again and type Autosave Recover (RECOVER in a 2D drawing)."
-                                               : L"The graphics of this computer stopped, so Akriti has to close. Everything was saved.\n\nPlease start it again.");
+  ak::app::tellInWindow(glfwGetWin32Window(window), kept ? L"The graphics of this computer stopped, so " AK_APP_NAME " has to close.\n\nYour unsaved work was kept. Start " AK_APP_NAME " again and type Autosave Recover (RECOVER in a 2D drawing)."
+                                               : L"The graphics of this computer stopped, so " AK_APP_NAME " has to close. Everything was saved.\n\nPlease start it again.");
 #endif
   (void)window;
   ak::leave(gpu.lost() ? 1 : 0);
@@ -206,7 +206,7 @@ static int run(int argc, char** argv) {
     if (mw > 0 && mh > 0) winW = std::min(int(1600 * ms), mw * 9 / 10), winH = std::min(int(960 * ms), mh * 9 / 10);
     if (mw <= 1600 || mh <= 960) winW = std::min(mw, 1600), winH = std::min(mh, 960);
   }
-  GLFWwindow* window = glfwCreateWindow(winW, winH, "Akriti", nullptr, nullptr);
+  GLFWwindow* window = glfwCreateWindow(winW, winH, AK_APP_NAME, nullptr, nullptr);
   if (!window) {
     std::fprintf(stderr, "Could not open a window.\n");
     return 1;

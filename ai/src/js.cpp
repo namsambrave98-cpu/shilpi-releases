@@ -94,8 +94,8 @@ JsResult runJs(const std::string& code, const std::string& prelude, const JsNati
     JS_SetPropertyStr(c, g, "__n", JS_NewCFunction(c, nativeCall, "native", 2));
     JS_FreeValue(c, g);
   }
-  JSValue p = JS_Eval(c, prelude.data(), prelude.size(), "akriti", JS_EVAL_TYPE_GLOBAL);
-  if (JS_IsException(p)) out.error = "inside Akriti: " + problem(c, r, limits.seconds);
+  JSValue p = JS_Eval(c, prelude.data(), prelude.size(), AK_APP_SLUG, JS_EVAL_TYPE_GLOBAL);
+  if (JS_IsException(p)) out.error = "inside " AK_APP_NAME ": " + problem(c, r, limits.seconds);
   JS_FreeValue(c, p);
   if (out.error.empty()) {
     // As plain statements first, whose last value is the result; when that does not even compile, as the

@@ -631,7 +631,7 @@ Value setting(Lisp& l, const std::string& name) {
   if (n == "TILEMODE") return Value::num(!h.mem || h.mem->space.empty());
   if (n == "CVPORT") return Value::num(!h.mem || h.mem->space.empty() ? 2 : 1);
   if (n == "ACADVER") return S("24.0");
-  if (n == "PRODUCT" || n == "PROGRAM") return S("Akriti");
+  if (n == "PRODUCT" || n == "PROGRAM") return S(AK_APP_NAME);
   if (n == "LASTPOINT") return Value::point(t.ucs.local(h.inner.lastPoint.value_or(P2{})));
   if (n == "CDATE" || n == "DATE") {
     const std::time_t now = std::time(nullptr);
@@ -725,7 +725,7 @@ Value get(Lisp& l, const Value& v, const std::string& what) {
   if (v.kind != Value::Ent) {
     if (n == "ACTIVEDOCUMENT" || n == "MODELSPACE" || n == "ACTIVELAYOUT") return l.True();
     if (n == "NAME" || n == "FULLNAME") return n == "NAME" ? setting(l, "DWGNAME") : Value::str(host(l).mem ? host(l).mem->file : "");
-    throw Error{"Akriti does not have the property " + n};
+    throw Error{AK_APP_NAME " does not have the property " + n};
   }
   const Entity& e = *host(l).s.db.get(object(l, v));
   if (v.part) {
@@ -765,7 +765,7 @@ Value get(Lisp& l, const Value& v, const std::string& what) {
   if (n == "CENTER" || n == "INSERTIONPOINT") return Value::point(e.p());
   if (n == "STARTANGLE") return Value::real(e.a0);
   if (n == "ENDANGLE") return Value::real(e.a1);
-  throw Error{"Akriti does not have the property " + n};
+  throw Error{AK_APP_NAME " does not have the property " + n};
 }
 Value putProperty(Lisp& l, const Value& v, const std::string& what, const Value& to) {
   const std::string n = upper(what);
@@ -792,7 +792,7 @@ Value putProperty(Lisp& l, const Value& v, const std::string& what, const Value&
   else if (n == "CONSTANTWIDTH") { for (auto& q : e.v) q.w0 = q.w1 = wantNumber(to); }
   else if ((n == "STARTPOINT" || n == "ENDPOINT") && e.type == EType::Line) e.v[n[0] == 'S' ? 0 : 1].p = pointOf(to);
   else if ((n == "CENTER" || n == "INSERTIONPOINT") && !e.v.empty()) e.v[0].p = pointOf(to);
-  else throw Error{"Akriti cannot change the property " + n};
+  else throw Error{AK_APP_NAME " cannot change the property " + n};
   if (sound(e, host(l).s.tables())) host(l).s.db.set(id, e);
   return {};
 }
@@ -946,7 +946,7 @@ void registerDrawing(Lisp& L) {
   def("SETFUNHELP", nothing, 0);
   def("REGAPP", nothing, 0);
   def("GC", nothing, 0);
-  def("VER", [](Lisp&, V&) { return Value::str("AutoLISP in Akriti (en)"); }, 0, 0);
+  def("VER", [](Lisp&, V&) { return Value::str("AutoLISP in " AK_APP_NAME " (en)"); }, 0, 0);
   def("GETENV", [](Lisp&, V&) { return Value(); }, 1, 1);
 
   // showing and formatting
@@ -1216,7 +1216,7 @@ LoadedScript& Scripts::load(Session& s, const std::string& path, const std::stri
     return files[at];
   }
   if (kind != ".lsp" && kind != ".mnl") {
-    files[at].trouble = kind == ".fas" || kind == ".vlx" ? "It is compiled for AutoCAD. Akriti can only read routines as text (.lsp)." : kind == ".arx" || kind == ".grx" || kind == ".dll" || kind == ".dbx" || kind == ".zrx" ? "It is a program built for another CAD, which Akriti cannot run." : "Akriti loads .lsp and .scr files.";
+    files[at].trouble = kind == ".fas" || kind == ".vlx" ? "It is compiled for AutoCAD. " AK_APP_NAME " can only read routines as text (.lsp)." : kind == ".arx" || kind == ".grx" || kind == ".dll" || kind == ".dbx" || kind == ".zrx" ? "It is a program built for another CAD, which " AK_APP_NAME " cannot run." : AK_APP_NAME " loads .lsp and .scr files.";
     return files[at];
   }
   if (s.busy()) s.escape();

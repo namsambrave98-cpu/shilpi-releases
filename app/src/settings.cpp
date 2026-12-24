@@ -63,7 +63,7 @@ std::map<std::string, std::string> loadModelSettings() {
 
 void saveModelSettings(const std::map<std::string, std::string>& values) {
   std::ofstream f(settingsFile(), std::ios::trunc);
-  f << "# Akriti Model screen settings\n";
+  f << "# " AK_APP_NAME " Model screen settings\n";
   for (auto& [k, v] : values) f << k << '=' << v << '\n';
 }
 

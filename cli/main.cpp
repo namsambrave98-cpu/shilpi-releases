@@ -43,24 +43,24 @@ using namespace ak;
 static int usage() {
   std::cout << buildInfo() << "\n\n"
             << "usage:\n"
-               "  akriti-cli script <job.js | -> [-i <in>] [-o <out> ...] [--view <view>] [--json] [-- words]\n"
-               "  akriti-cli eval \"<JavaScript>\" [the same]\n"
-               "  akriti-cli help [words]           what a script can use, or commands by words\n"
-               "  akriti-cli model <file>           what is in a file, as JSON\n"
-               "  akriti-cli see <file> <out.png> [view]\n"
+               "  " AK_APP_SLUG "-cli script <job.js | -> [-i <in>] [-o <out> ...] [--view <view>] [--json] [-- words]\n"
+               "  " AK_APP_SLUG "-cli eval \"<JavaScript>\" [the same]\n"
+               "  " AK_APP_SLUG "-cli help [words]           what a script can use, or commands by words\n"
+               "  " AK_APP_SLUG "-cli model <file>           what is in a file, as JSON\n"
+               "  " AK_APP_SLUG "-cli see <file> <out.png> [view]\n"
                "      view: perspective, top, front, right, back, left, bottom, draft (the 2D drawing) or page:NAME\n"
-               "      --live instead of a file: work in the Akriti window that is open\n\n"
-               "  akriti-cli run <commands.txt> [-o <out>]\n"
-               "  akriti-cli exec \"<command line>\" [\"<command line>\" ...] [-o <out>]\n"
-               "  akriti-cli convert <in> <out>\n"
-               "  akriti-cli info <file>\n"
-               "  akriti-cli commands\n"
+               "      --live instead of a file: work in the " AK_APP_NAME " window that is open\n\n"
+               "  " AK_APP_SLUG "-cli run <commands.txt> [-o <out>]\n"
+               "  " AK_APP_SLUG "-cli exec \"<command line>\" [\"<command line>\" ...] [-o <out>]\n"
+               "  " AK_APP_SLUG "-cli convert <in> <out>\n"
+               "  " AK_APP_SLUG "-cli info <file>\n"
+               "  " AK_APP_SLUG "-cli commands\n"
 #if AKRITI_HAVE_PYTHON
-               "  akriti-cli script <file.py> [-i <in>] [-o <out>]\n"
+               "  " AK_APP_SLUG "-cli script <file.py> [-i <in>] [-o <out>]\n"
 #endif
 #if AKRITI_HAVE_RENDER
-               "  akriti-cli snapshot <in> <out.png> [Top|Front|Right|Perspective] [width height] [Rendered]\n"
-               "  akriti-cli render <in> <out.png> [Top|Front|Right|Perspective] [width height] [passes]\n"
+               "  " AK_APP_SLUG "-cli snapshot <in> <out.png> [Top|Front|Right|Perspective] [width height] [Rendered]\n"
+               "  " AK_APP_SLUG "-cli render <in> <out.png> [Top|Front|Right|Perspective] [width height] [passes]\n"
 #endif
                "\nformats in: ";
   for (auto& e : io::importExtensions()) std::cout << e << ' ';

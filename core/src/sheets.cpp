@@ -483,7 +483,7 @@ Drawing draw(const Document& doc, const Sheet& sheet, int number, int count) {
   cell(x0 + 3 * c4, y, c4, rows[4], "MATERIAL", field("Material"), 2.5);
   text(d, x0, yTop + 2, 2.2,
        std::string(sheet.projection == "Third" ? "THIRD" : "FIRST") + " ANGLE PROJECTION   ALL DIMENSIONS IN MM", 0);
-  text(d, f.x0 + 1, f.y0 - 5, 2.0, "Drawn with Akriti " + version(), 0);
+  text(d, f.x0 + 1, f.y0 - 5, 2.0, "Drawn with " AK_APP_NAME " " + version(), 0);
   return d;
 }
 

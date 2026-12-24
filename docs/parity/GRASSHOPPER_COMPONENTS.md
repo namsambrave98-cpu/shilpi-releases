@@ -1,8 +1,8 @@
 # Grasshopper component parity
 
-Build order for Akriti's node editor. This lists the most used Grasshopper components by tab, by their public names, written from memory and still to be checked against McNeel's component reference. It is not the full set: Grasshopper ships well over a thousand components. Nothing here comes from Grasshopper's code, icons or help.
+Build order for Shilpi's node editor. This lists the most used Grasshopper components by tab, by their public names, written from memory and still to be checked against McNeel's component reference. It is not the full set: Grasshopper ships well over a thousand components. Nothing here comes from Grasshopper's code, icons or help.
 
-Grasshopper itself and its SDK only run inside an installed, licensed Rhino, so Akriti has its own node engine with nodes that do the same jobs. Data trees work as in Grasshopper: branches with paths such as {0;2}, matched branch by branch, with the last branch repeating for shorter inputs. Load the example with the startup line "graph trees".
+Grasshopper itself and its SDK only run inside an installed, licensed Rhino, so Shilpi has its own node engine with nodes that do the same jobs. Data trees work as in Grasshopper: branches with paths such as {0;2}, matched branch by branch, with the last branch repeating for shorter inputs. Load the example with the startup line "graph trees".
 
 Totals: 241 components listed. has 53, partial 4, lacks 184.
 
@@ -20,7 +20,7 @@ Totals: 241 components listed. has 53, partial 4, lacks 184.
 | Display | P3 | 0 | 0 | 7 |
 | Script | P3 | 1 | 0 | 1 |
 
-| Tab | Component | Priority | Status | Akriti |
+| Tab | Component | Priority | Status | Shilpi |
 |---|---|---|---|---|
 | Params | Point | P2 | has | node Point |
 | Params | Vector | P2 | lacks |  |

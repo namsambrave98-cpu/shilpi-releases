@@ -1,5 +1,5 @@
 // Many versions of one part, each with a picture, and a table to compare them.
-//   akriti-cli script examples/variants.js -- out-folder
+//   shilpi-cli script examples/variants.js -- out-folder
 const folder = args[0] || '.'
 const rows = ['name,thickness,holes,volume_cm3']
 for (const t of [12, 18, 25])

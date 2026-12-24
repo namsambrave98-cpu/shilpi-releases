@@ -340,7 +340,7 @@ void App::menuBar() {
       ImGui::EndMenu();
     }
     menuCommand("Grasshopper", "Grasshopper");
-    if (ImGui::MenuItem("Akriti nodes", nullptr, showNodes_)) showNodes_ = !showNodes_;
+    if (ImGui::MenuItem(AK_APP_NAME " nodes", nullptr, showNodes_)) showNodes_ = !showNodes_;
     ImGui::EndMenu();
   }
   if (ImGui::BeginMenu("Analyze")) {
@@ -410,7 +410,7 @@ void App::menuBar() {
     if (ImGui::MenuItem("Example nodes: drilled panel")) loadDemoGraph();
     if (ImGui::MenuItem("Example nodes: data trees")) loadTreeDemoGraph();
     ImGui::Separator();
-    if (ImGui::MenuItem("About Akriti")) showAbout_ = true;
+    if (ImGui::MenuItem("About " AK_APP_NAME)) showAbout_ = true;
     ImGui::EndMenu();
   }
   // The three screens, at the right end as on the Draft screen.

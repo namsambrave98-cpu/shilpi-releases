@@ -13,6 +13,13 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 
+# The name people see, in this one place: windows, menus, messages, program and download names take it
+# from here. (The project, its targets, the file formats and the settings folder keep their first name,
+# Akriti, so that files and settings carry over.)
+set(AK_APP_NAME "Shilpi")
+string(TOLOWER "${AK_APP_NAME}" AK_APP_SLUG)
+add_compile_definitions(AK_APP_NAME="${AK_APP_NAME}" AK_APP_SLUG="${AK_APP_SLUG}")
+
 option(AKRITI_BUILD_APP     "Build the desktop application (GLFW + Dear ImGui + WebGPU)" ON)
 option(AKRITI_BUILD_RENDER  "Build the WebGPU render engine" ON)
 option(AKRITI_BUILD_PYTHON  "Embed Python scripting and build the akriti Python module" ON)
@@ -47,6 +54,12 @@ if(AKRITI_BUILD_TESTS)
 endif()
 
 # The word list for the spelling check, where the app looks for it from the build folder too.
-file(COPY share/words DESTINATION "${CMAKE_BINARY_DIR}/share/akriti")
+file(COPY share/words DESTINATION "${CMAKE_BINARY_DIR}/share/${AK_APP_SLUG}")
+
+foreach(_part "" "-cli" "-mcp")
+  if(TARGET akriti${_part})
+    set_target_properties(akriti${_part} PROPERTIES OUTPUT_NAME "${AK_APP_SLUG}${_part}")
+  endif()
+endforeach()
 
 include(AkritiInstall)

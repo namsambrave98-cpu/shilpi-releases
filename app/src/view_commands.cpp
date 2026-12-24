@@ -632,7 +632,7 @@ bool App::viewCommand(const std::string& line) {
       else path += (path.empty() ? "" : " ") + w[i];
     }
     if (path.empty()) {
-      path = freePicturePath("Akriti capture");
+      path = freePicturePath(AK_APP_NAME " capture");
     }
     if (lower(std::filesystem::path(path).extension().string()) != ".png") path += ".png";
     try {

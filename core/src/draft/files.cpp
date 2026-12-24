@@ -74,12 +74,12 @@ fs::path converter() {
 #if defined(_WIN32)
   wchar_t b[4096];
   const DWORD n = GetModuleFileNameW(nullptr, b, 4096);
-  return fs::path(std::wstring(b, n)).parent_path() / "akriti-dwg.exe";
+  return fs::path(std::wstring(b, n)).parent_path() / AK_APP_SLUG "-dwg.exe";
 #else
   if (const char* e = std::getenv("AKRITI_DWG")) return e;
   std::error_code ec;
   auto p = fs::read_symlink("/proc/self/exe", ec);
-  return (ec ? fs::current_path() : p.parent_path()) / "akriti-dwg";
+  return (ec ? fs::current_path() : p.parent_path()) / AK_APP_SLUG "-dwg";
 #endif
 }
 
@@ -141,7 +141,7 @@ int convert(const std::vector<fs::path>& args) {
   return WIFEXITED(st) ? WEXITSTATUS(st) : 1;
 #endif
 }
-const char* kNoConverter = "The DWG part of Akriti (akriti-dwg) is missing next to the program.";
+const char* kNoConverter = "The DWG part of " AK_APP_NAME " (" AK_APP_SLUG "-dwg) is missing next to the program.";
 void trim(std::string& s) {
   while (!s.empty() && (s.back() == '\n' || s.back() == '\r')) s.pop_back();
 }

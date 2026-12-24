@@ -14,11 +14,11 @@ number of computers at no cost. None of them limits commercial or in-house use.
 | [CPython](https://www.python.org) | 3.9+ | PSF licence | Embedded scripting | Keep the licence text when shipping the Python runtime. |
 | [nlohmann/json](https://github.com/nlohmann/json) | 3.11.3 | MIT | `.akr` documents and graphs | Keep the copyright notice. |
 | [stb_image, stb_image_write, stb_truetype](https://github.com/nothings/stb) | commit 2186693 | MIT or public domain | Pictures, PNG snapshots, letter shapes in drawings | None. |
-| [QuickJS-ng](https://github.com/quickjs-ng/quickjs) | 0.18.0 | MIT | Runs the scripts of AI apps and akriti-cli | Keep the copyright notice. |
-| [ACadSharp](https://github.com/DomCR/ACadSharp) | 3.8.67 | MIT | Reading and writing DWG and DXF, in the separate helper program `akriti-dwg` (tools/dwg) | Keep the copyright notice. Includes CSMath and CSUtilities by the same author, MIT. |
-| [PdfPig](https://github.com/UglyToad/PdfPig) | 0.1.16 | Apache 2.0 | Reading PDF pages, in `akriti-dwg` | Keep the licence and notice. |
+| [QuickJS-ng](https://github.com/quickjs-ng/quickjs) | 0.18.0 | MIT | Runs the scripts of AI apps and shilpi-cli | Keep the copyright notice. |
+| [ACadSharp](https://github.com/DomCR/ACadSharp) | 3.8.67 | MIT | Reading and writing DWG and DXF, in the separate helper program `shilpi-dwg` (tools/dwg) | Keep the copyright notice. Includes CSMath and CSUtilities by the same author, MIT. |
+| [PdfPig](https://github.com/UglyToad/PdfPig) | 0.1.16 | Apache 2.0 | Reading PDF pages, in `shilpi-dwg` | Keep the licence and notice. |
 | [SCOWL word lists](http://wordlist.aspell.net) (Debian `wamerican` and `wbritish`) | 2020.12.07 | permissive, several notices | `share/words/english.txt`, the words the spelling check knows | Keep the notices, in `share/words/LICENSE.txt`. |
-| [.NET runtime](https://github.com/dotnet/runtime) | 8.0 | MIT | Packed inside `akriti-dwg` so nothing has to be installed | Keep the copyright notice. |
+| [.NET runtime](https://github.com/dotnet/runtime) | 8.0 | MIT | Packed inside `shilpi-dwg` so nothing has to be installed | Keep the copyright notice. |
 | [libcurl](https://curl.se/libcurl/) | the system's own | curl licence (MIT style) | The AI tab's web requests on Linux and macOS; Windows uses its own WinHTTP | Keep the copyright notice if it is shipped with a build. |
 | [doctest](https://github.com/doctest/doctest) | 2.4.12 | MIT | Unit tests (not shipped) | None. |
 | [rhino3dm](https://github.com/mcneel/rhino3dm) | 8.17 | MIT | The stand-in for testing the Grasshopper link (not shipped) | None. |
@@ -31,6 +31,6 @@ Not used, on purpose:
 - **Diligent Engine** — its Metal backend is under a commercial licence.
 - **Parasolid, ACIS, Rhino SDK/RhinoCommon** — closed, per-seat licences.
   The optional Grasshopper plug-in (tools/grasshopper) is built with McNeel's published SDK
-  packages and runs inside the user's own Rhino; none of McNeel's files are part of Akriti.
+  packages and runs inside the user's own Rhino; none of McNeel's files are part of Shilpi.
 - **Qt** — a candidate for a later, more polished UI shell under LGPL 3; not
   used yet.

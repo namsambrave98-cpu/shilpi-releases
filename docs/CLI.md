@@ -1,21 +1,21 @@
-# Akriti without a window
+# Shilpi without a window
 
-`akriti-cli` does what Akriti does, from a terminal or from another program: it makes and
+`shilpi-cli` does what Shilpi does, from a terminal or from another program: it makes and
 changes models and drawings, converts files, prints pages and takes pictures. No window opens
 and nobody has to answer a question. It suits work in batches, checks that run by themselves and
 AI coding agents, which write a script, run it, read the error and run it again.
 
-On Windows it is in Akriti's `bin` folder: `akriti-cli.exe`.
+On Windows it is in Shilpi's `bin` folder: `shilpi-cli.exe`.
 
 ```sh
-akriti-cli script house.js -o house.akr -o house.ifc -o house.png   # run a script, write what it made
-akriti-cli script fix.js -i old.dwg -o new.dwg                      # change a file
-akriti-cli eval "cad.Box([0,0,0],[600,300],18).volume"              # one line
-akriti-cli convert plan.dwg plan.akr                                # any format to any other
-akriti-cli see house.akr plan.png draft                             # a picture: perspective, top ..., draft, page:NAME
-akriti-cli model house.akr                                          # what is in a file, as JSON
-akriti-cli help fillet edge                                         # commands by words, with their arguments
-akriti-cli help                                                     # what a script can use
+shilpi-cli script house.js -o house.akr -o house.ifc -o house.png   # run a script, write what it made
+shilpi-cli script fix.js -i old.dwg -o new.dwg                      # change a file
+shilpi-cli eval "cad.Box([0,0,0],[600,300],18).volume"              # one line
+shilpi-cli convert plan.dwg plan.akr                                # any format to any other
+shilpi-cli see house.akr plan.png draft                             # a picture: perspective, top ..., draft, page:NAME
+shilpi-cli model house.akr                                          # what is in a file, as JSON
+shilpi-cli help fillet edge                                         # commands by words, with their arguments
+shilpi-cli help                                                     # what a script can use
 ```
 
 - `-i` and `-o` can be given more than once. The ending says the format. Reads akr, dwg, dxf, akd,
@@ -25,8 +25,8 @@ akriti-cli help                                                     # what a scr
 - An error names the line of the script, what was wrong and the arguments the command takes. The
   exit code is then 1 and nothing is written with `-o`.
 - Words after `--` are in the list `args`.
-- `--live` with `script`, `eval`, `model` and `see` works in the Akriti window that is open instead.
-  Akriti then asks the person first, as it does for any AI app (docs/AI.md).
+- `--live` with `script`, `eval`, `model` and `see` works in the Shilpi window that is open instead.
+  Shilpi then asks the person first, as it does for any AI app (docs/AI.md).
 
 ## Scripts
 
@@ -61,12 +61,12 @@ in 3D and `d5` in 2D; a line drawn on one side is there on the other.
 ## The other commands
 
 `run file.txt` and `exec "Box 0,0 10,10 10"` run typed 3D commands. `script file.py` runs a Python script
-where Akriti was built with Python, which the Windows downloads are not. `snapshot` and `render` make
+where Shilpi was built with Python, which the Windows downloads are not. `snapshot` and `render` make
 pictures of the model.
 
 ## Limits
 
-- DWG needs `akriti-dwg` beside the program, as in the window. Without it a DXF is written from the
+- DWG needs `shilpi-dwg` beside the program, as in the window. Without it a DXF is written from the
   model's curves only.
 - Commands that open a window, wait for a mouse drag or run LISP and Python are refused in a script.
 - Without a graphics card, 3D pictures are made by following light, which takes longer.

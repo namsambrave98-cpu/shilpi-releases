@@ -80,7 +80,7 @@ static void plain(const char* on) {
 #endif
 }
 
-TEST_CASE(".3dm: without Akriti's own hints the notes still say the same") {
+TEST_CASE(".3dm: without " AK_APP_NAME "'s own hints the notes still say the same") {
   if (!io::has3dmSupport()) return;
   Document d;
   sketch(d);

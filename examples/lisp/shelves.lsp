@@ -1,5 +1,5 @@
 ; SHELVES draws an open shelf unit in elevation: sides, top, bottom and evenly spaced shelves.
-; Load it with APPLOAD, then type SHELVES. Part of Akriti, Apache-2.0.
+; Load it with APPLOAD, then type SHELVES. Part of Shilpi, Apache-2.0.
 (setq *shelf-board* 18.0)                                  ; thickness of the board, kept for the next time
 
 (defun shelf:box (x y w h)

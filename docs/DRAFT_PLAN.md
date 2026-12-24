@@ -2,7 +2,7 @@
 
 Aim: someone who drafts in GstarCAD sits down and works without relearning.
 AutoCAD's documented behaviour fills the gaps. Icons, wording of help and code
-are Akriti's own.
+are Shilpi's own.
 
 ## Screen
 
@@ -61,7 +61,7 @@ Both share one table of tools, so nothing is defined twice.
 - **Styles:** text, dimension, multileader and table styles, by name.
 - **Layouts:** paper with live viewports, each with its scale, frozen layers
   and lock. Plot by window, extents, limits or layout, with a pen table (.ctb
-  style mapping kept in Akriti's own format).
+  style mapping kept in Shilpi's own format).
 - **Units:** the drawing's own units are kept, and opening never rescales. All
   four sample drawings are labelled inches, but one is plainly drawn in
   millimetres (dimensions of 2150 and 7550), so the label cannot be trusted; an

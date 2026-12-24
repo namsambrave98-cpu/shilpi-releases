@@ -304,16 +304,16 @@ bool App::lastCommand(const std::string& line) {
     return say(viewWidgets_ ? "Each named view shows where it looks from. Click a name to go there; the same command hides them." : "The named views are hidden again");
   }
   if (h == "exportruifile") {
-    const std::string p = !rest.empty() ? rest : saveFileDialog("Save the toolbars", {{"Akriti toolbars", {"json"}}}, "akriti-toolbars.json");
+    const std::string p = !rest.empty() ? rest : saveFileDialog("Save the toolbars", {{AK_APP_NAME " toolbars", {"json"}}}, AK_APP_SLUG "-toolbars.json");
     if (p.empty()) return true;
     writeText(p, bars().text());
     return say(std::filesystem::exists(p) ? "The toolbars are saved in " + std::filesystem::path(p).filename().string() + "; ImportToolbars reads them" : "That file could not be written");
   }
   if (h == "importtoolbars") {
-    const std::string p = !rest.empty() ? rest : openFileDialog("Toolbars to take", {{"Akriti toolbars", {"json"}}});
+    const std::string p = !rest.empty() ? rest : openFileDialog("Toolbars to take", {{AK_APP_NAME " toolbars", {"json"}}});
     if (p.empty()) return true;
     const auto text = readText(p);
-    if (!text || !bars().read(*text, standardBars(persona_ == Persona::Bim))) return say("That file holds no Akriti toolbars; nothing changed");
+    if (!text || !bars().read(*text, standardBars(persona_ == Persona::Bim))) return say("That file holds no " AK_APP_NAME " toolbars; nothing changed");
     barsMoved_ = true;
     saveBars();
     return say("The toolbars are as in that file. ToolbarReset brings the first ones back.");
@@ -342,7 +342,7 @@ bool App::lastCommand(const std::string& line) {
   }
   if (h == "linetypes") return showLinetypes_ = true, true;
   if (h == "contentfilter") return materialsUi_->showLibrary(rest), true;
-  if (h == "downloadlibrarytextures") return materialsUi_->showLibrary(""), say("The library's textures come with Akriti; there is nothing to download");
+  if (h == "downloadlibrarytextures") return materialsUi_->showLibrary(""), say("The library's textures come with " AK_APP_NAME "; there is nothing to download");
   if (h == "selmappingwidget") return runCommandLine("MappingWidget"), true;
   if (h == "decimalpoint") {
     std::string name = doc_.state().annotationStyle.empty() ? "Default" : doc_.state().annotationStyle;

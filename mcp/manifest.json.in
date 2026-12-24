@@ -1,15 +1,15 @@
 {
   "manifest_version": "0.3",
-  "name": "akriti",
-  "display_name": "Akriti",
+  "name": "@AK_APP_SLUG@",
+  "display_name": "@AK_APP_NAME@",
   "version": "@PROJECT_VERSION@",
-  "description": "Lets Claude look at and work in the drawing and model open in Akriti on this computer.",
-  "long_description": "Ask Claude about the drawing or model that is open in Akriti, or ask it to draft in 2D, model in 3D, make building parts and pages, measure and build node graphs.\n\nAkriti has to be open. It asks you before Claude connects and before any file is opened, saved or exported. Every script Claude runs is one Undo in Akriti. The connection stays on this computer.",
-  "author": { "name": "Akriti" },
+  "description": "Lets Claude look at and work in the drawing and model open in @AK_APP_NAME@ on this computer.",
+  "long_description": "Ask Claude about the drawing or model that is open in @AK_APP_NAME@, or ask it to draft in 2D, model in 3D, make building parts and pages, measure and build node graphs.\n\n@AK_APP_NAME@ has to be open. It asks you before Claude connects and before any file is opened, saved or exported. Every script Claude runs is one Undo in @AK_APP_NAME@. The connection stays on this computer.",
+  "author": { "name": "@AK_APP_NAME@" },
   "server": {
     "type": "binary",
-    "entry_point": "server/akriti-mcp.exe",
-    "mcp_config": { "command": "${__dirname}/server/akriti-mcp.exe", "args": [] }
+    "entry_point": "server/@AK_APP_SLUG@-mcp.exe",
+    "mcp_config": { "command": "${__dirname}/server/@AK_APP_SLUG@-mcp.exe", "args": [] }
   },
   "tools": [
 @AKRITI_MCPB_TOOLS@

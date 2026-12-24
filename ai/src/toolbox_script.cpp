@@ -312,7 +312,7 @@ class Script {
   // True: go on with the file. False: a file to write that needs a yes first; the script goes on without it,
   // so that one question can cover all of them, and is taken back at the end.
   bool mayUse(const FileUse& u) {
-    if (!mayChange && (u.write || u.replacesModel)) throw ToolError("The person allowed this app only to look. They can allow more in Akriti's AI tab");
+    if (!mayChange && (u.write || u.replacesModel)) throw ToolError("The person allowed this app only to look. They can allow more in " AK_APP_NAME "'s AI tab");
     if (h_.trusted() || std::find(approved_.begin(), approved_.end(), u.key()) != approved_.end()) {
       if (u.write) written_.insert(u.path);
       return true;
@@ -720,7 +720,7 @@ class Script {
     if (f == "export") {
       std::string p = textOf(a, 0, "a path");
       const std::string e = extensionOf(p);
-      if (e != "ifc" && e != "akd" && e != "dwg" && e != "png" && e != "pdf" && !has(io::exportExtensions(), e)) throw ToolError("Akriti does not write ." + plainText(e, 12) + " files");
+      if (e != "ifc" && e != "akd" && e != "dwg" && e != "png" && e != "pdf" && !has(io::exportExtensions(), e)) throw ToolError(AK_APP_NAME " does not write ." + plainText(e, 12) + " files");
       if (h_.trusted()) p = trustedPath(p);
       else {
         FileUse u = fileUse(true, p);
@@ -797,7 +797,7 @@ class Script {
 
   json openFile(std::string p) {
     const std::string e = extensionOf(p);
-    if (e != "akr" && !isDrawingFile(p) && !has(io::importExtensions(), e)) throw ToolError("Akriti does not read ." + plainText(e, 12) + " files");
+    if (e != "akr" && !isDrawingFile(p) && !has(io::importExtensions(), e)) throw ToolError(AK_APP_NAME " does not read ." + plainText(e, 12) + " files");
     if (changed()) throw ToolError("open() has to come before any change");
     if (h_.trusted()) p = trustedPath(p);
     else {
@@ -882,7 +882,7 @@ json ToolBox::runScript(const json& a, const Caller& c, const std::vector<std::s
   }
   if (!mayChange && s.changed()) {
     s.drop();
-    throw ToolError("The person allowed this app only to look, so nothing was changed. They can allow more in Akriti's AI tab");
+    throw ToolError("The person allowed this app only to look, so nothing was changed. They can allow more in " AK_APP_NAME "'s AI tab");
   }
   json out = json::object();
   s.keep(out);

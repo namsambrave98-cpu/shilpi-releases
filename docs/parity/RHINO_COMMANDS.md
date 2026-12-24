@@ -2,7 +2,7 @@
 
 Build order for matching Rhino. Names come from McNeel's public Rhino 8 command reference (A to ShowRenderMesh read from the Rhino 8 list; ShowRenderMesh to Z read from McNeel's Rhino 7 and Rhino 6 lists, which the reader tool could fetch whole, plus the commands McNeel's "New in Rhino 7" and "New in Rhino 8" pages add in that range. A few late-alphabet commands that Rhino 8 dropped may still be listed). Nothing here comes from Rhino's code, help text or icons.
 
-Status: **has** means Akriti has a command of that name (or a Rhino alias). **partial** means a related Akriti command covers part of it. **lacks** means nothing yet. **not applicable** means the command only makes sense inside Rhino itself (its licence, plug-ins, account or website); the note says why, and these are not built. The last column says how the Akriti command was checked: by hand with the mouse in the running app, run in the app from its command line, by an automated test, or not yet tried. A "has" is not a claim that every Rhino option is there.
+Status: **has** means Shilpi has a command of that name (or a Rhino alias). **partial** means a related Shilpi command covers part of it. **lacks** means nothing yet. **not applicable** means the command only makes sense inside Rhino itself (its licence, plug-ins, account or website); the note says why, and these are not built. The last column says how the Shilpi command was checked: by hand with the mouse in the running app, run in the app from its command line, by an automated test, or not yet tried. A "has" is not a claim that every Rhino option is there.
 
 Totals: 1075 Rhino commands listed. has 1039, partial 0, lacks 13, not applicable 23.
 
@@ -207,7 +207,7 @@ Totals: 1075 Rhino commands listed. has 1039, partial 0, lacks 13, not applicabl
 | 3DFace | P3 later | everyday work | has | not yet tried |  |
 | 3View | P3 later | display and interface | has | run in the app |  |
 | 4View | P3 later | display and interface | has | run in the app |  |
-| About | P3 later | not applicable | not applicable |  | Rhino's own about box; Akriti has Help > About |
+| About | P3 later | not applicable | not applicable |  | Rhino's own about box; Shilpi has Help > About |
 | AcadSchemes | P3 later | file and settings | has | run in the app |  |
 | AddGuide | P3 later | everyday work | has | automated test |  |
 | AddMissingBlockAttributeKeys | P3 later | file and settings | has | automated test |  |
@@ -900,7 +900,7 @@ Totals: 1075 Rhino commands listed. has 1039, partial 0, lacks 13, not applicabl
 | SendToBack | P3 later | everyday work | has | automated test |  |
 | SetActiveViewport | P3 later | display and interface | has | run in the app |  |
 | SetCurrentAnnotationStyle | P3 later | everyday work | has | automated test |  |
-| SetCurrentRenderPlugIn | P3 later | not applicable | not applicable |  | chooses which Rhino render plug-in renders; Akriti has one renderer |
+| SetCurrentRenderPlugIn | P3 later | not applicable | not applicable |  | chooses which Rhino render plug-in renders; Shilpi has one renderer |
 | SetCustomLinetype | P3 later | everyday work | has | not yet tried |  |
 | SetDimensionLayer | P3 later | everyday work | has | automated test |  |
 | SetDisplayMode | P3 later | display and interface | has | tested in app by hand |  |
@@ -1015,7 +1015,7 @@ Totals: 1075 Rhino commands listed. has 1039, partial 0, lacks 13, not applicabl
 | SynchronizeCPlanes | P3 later | display and interface | has | run in the app |  |
 | SynchronizeRenderColors | P3 later | rendering | has | automated test |  |
 | SynchronizeViews | P3 later | display and interface | has | run in the app |  |
-| SystemInfo | P3 later | not applicable | not applicable |  | Rhino's support report for McNeel; Akriti shows its version and graphics on start |
+| SystemInfo | P3 later | not applicable | not applicable |  | Rhino's support report for McNeel; Shilpi shows its version and graphics on start |
 | TextObject | P3 later | everyday work | has | automated test |  |
 | ThicknessAnalysis | P3 later | everyday work | has | automated test |  |
 | ThicknessAnalysisOff | P3 later | display and interface | has | automated test |  |

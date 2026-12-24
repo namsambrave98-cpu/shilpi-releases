@@ -305,7 +305,7 @@ static ImportReport importModel(Document& doc, const ONX_Model& model) {
   }
   plot.finish();
   notes.finish();
-  if (rep.skipped) rep.warnings.push_back(std::to_string(rep.skipped) + " object(s) of types Akriti does not read yet (point clouds and the like) were skipped");
+  if (rep.skipped) rep.warnings.push_back(std::to_string(rep.skipped) + " object(s) of types " AK_APP_NAME " does not read yet (point clouds and the like) were skipped");
   looks.rest();
   return rep;
 }
@@ -382,7 +382,7 @@ std::string fingerprint(const ONX_Model& model) {
   }
   return std::to_string(count) + ":" + std::to_string(sum);
 }
-constexpr const wchar_t* kWriter = L"Akriti";
+constexpr const wchar_t* kWriters[] = {L"" AK_APP_NAME, L"Akriti"};  // and the name before the rename
 }  // namespace
 
 void save3dm(const Document& doc, const std::string& path, const std::map<std::string, std::string>& extras) {
@@ -407,7 +407,8 @@ void save3dm(const Document& doc, const std::string& path, const std::map<std::s
 std::map<std::string, std::string> read3dmExtras(const std::string& path) {
   ONX_Model model;
   if (!model.Read(path.c_str())) return {};
-  if (model.m_properties.m_Application.m_application_name != kWriter) return {};
+  const ON_wString& writer = model.m_properties.m_Application.m_application_name;
+  if (writer != kWriters[0] && writer != kWriters[1]) return {};
   ON_wString print;
   if (!model.GetDocumentUserString(L"Akriti.geometry", print) || utf8(print) != fingerprint(model)) return {};
   std::map<std::string, std::string> out;
@@ -435,7 +436,7 @@ std::vector<std::uint8_t> export3dmBytes(const Document& doc, const ExportOption
 static void fillModel(ONX_Model& model, const Document& doc, const ExportOptions& opt) {
   model.m_settings.m_ModelUnitsAndTolerances.m_unit_system = ON_UnitSystem(ON::LengthUnitSystem::Millimeters);
   model.m_settings.m_ModelUnitsAndTolerances.m_absolute_tolerance = doc.state().absoluteTolerance;
-  model.m_properties.m_Application.m_application_name = L"Akriti";
+  model.m_properties.m_Application.m_application_name = L"" AK_APP_NAME;
   model.m_properties.m_Application.m_application_details = L"Open-source CAD (OpenCASCADE + openNURBS)";
 
   render3dm::Writer looks(model, doc, !opt.selectedOnly);  // materials, pictures and texture mapping

@@ -145,7 +145,7 @@ void change(Entity& e, std::string& text, std::size_t at, const std::string& was
 Task<> cmdSpell(Session& s) {
   Speller& book = Speller::instance();
   if (book.empty() && book.source) book.load(book.source());
-  if (book.empty()) throw Fail("The list of words was not found (share/akriti/words/english.txt).");
+  if (book.empty()) throw Fail("The list of words was not found (share/" AK_APP_SLUG "/words/english.txt).");
   auto ids = co_await s.select("Select objects, or Enter for all");
   if (ids.empty()) ids = s.db.order();
   std::unordered_set<std::string> skip;

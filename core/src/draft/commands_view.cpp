@@ -229,7 +229,7 @@ void registerView(Commands& c) {
   add("CLOSE", {}, "File", "Close the drawing", ask("close"));
   add("PLOT", {"PRINT"}, "File", "Print or make a PDF", ask("plot"));
   add("EXPORTPDF", {"EPDF"}, "File", "Make a PDF", ask("plot"));
-  add("QUIT", {"EXIT"}, "File", "Leave Akriti", ask("quit"));
+  add("QUIT", {"EXIT"}, "File", "Leave " AK_APP_NAME, ask("quit"));
   add("UNDO", {"U"}, "Edit", "Undo the last command", cmdUndo);
   add("REDO", {"MREDO"}, "Edit", "Redo what was undone", ask("redo"));
   add("SELECT", {}, "Edit", "Make a selection for the next command", cmdSelect);

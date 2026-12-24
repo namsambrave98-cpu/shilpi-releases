@@ -370,7 +370,7 @@ bool App::saveDocument(bool saveAs) {
   const bool drafting = persona_ == Persona::Draft;
   const std::string mine = drafting ? files_.drawing : files_.model;
   if (!saveAs && !mine.empty()) return writeProject(mine);
-  const FileFilter rhino{"Rhino 7 and newer", {"3dm"}}, akr{"Akriti", {"akr"}}, dwg{"AutoCAD and GstarCAD 2018 drawing", {"dwg"}},
+  const FileFilter rhino{"Rhino 7 and newer", {"3dm"}}, akr{AK_APP_NAME, {"akr"}}, dwg{"AutoCAD and GstarCAD 2018 drawing", {"dwg"}},
       dxf{"DXF", {"dxf"}};
   const std::vector<FileFilter> filters = drafting ? std::vector<FileFilter>{dwg, dxf, rhino, akr} : std::vector<FileFilter>{rhino, akr, dwg, dxf};
   const char* ending = drafting ? ".dwg" : ".3dm";

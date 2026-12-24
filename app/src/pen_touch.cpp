@@ -88,7 +88,7 @@ void penAndTouch(void* window) {
   before = reinterpret_cast<WNDPROC>(SetWindowLongPtrW(w, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(proc)));
 }
 
-void tellInWindow(void* window, const wchar_t* text) { MessageBoxW(static_cast<HWND>(window), text, L"Akriti", MB_OK | MB_ICONWARNING); }
+void tellInWindow(void* window, const wchar_t* text) { MessageBoxW(static_cast<HWND>(window), text, L"" AK_APP_NAME, MB_OK | MB_ICONWARNING); }
 
 }  // namespace ak::app
 #else

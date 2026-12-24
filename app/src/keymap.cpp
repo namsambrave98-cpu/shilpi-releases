@@ -92,7 +92,7 @@ const std::vector<Shortcut>& defaultShortcuts() {
       {"Ctrl+N", "New", "New file"},
       {"Ctrl+O", "Open", "Open a file"},
       {"Ctrl+P", "Print", "Print"},
-      {"Ctrl+Q", "Exit", "Close Akriti"},
+      {"Ctrl+Q", "Exit", "Close " AK_APP_NAME},
       {"Ctrl+S", "Save", "Save"},
       {"Ctrl+T", "Trim", "Trim"},
       {"Ctrl+Shift+S", "Split", "Split"},
@@ -164,7 +164,7 @@ const std::vector<AppCommand>& App::appCommands() {
   const V sides{"Left", "Right", "Up", "Down"};
   static const std::vector<AppCommand> list = {
       {"Materials", "Materials panel: make, edit and assign materials", "", {}, ""},
-      {"MaterialLibrary", "Akriti's own materials", "", {}, ""},
+      {"MaterialLibrary", AK_APP_NAME "'s own materials", "", {}, ""},
       {"SnapToSubDObject", "Object snaps on SubD objects on or off", "", {}, ""},
       {"SubDFaceEdgeVertexToggle", "Ctrl+Shift+click picks faces, edges, points or all of them", "", {}, ""},
       {"GumballAutoReset", "Whether the gumball goes back to its own directions after a turn", "", {}, ""},
@@ -185,7 +185,7 @@ const std::vector<AppCommand>& App::appCommands() {
       {"Containers", "Show or hide the tools on the left and the panels on the right", "Show or hide", {"Left", "Right", "Show", "Hide"}, "Right"},
       {"Linetypes", "The linetypes: see them and give one to objects", "", {}, ""},
       {"ContentFilter", "Find materials in the library", "", {}, ""},
-      {"DownloadLibraryTextures", "The library's textures come with Akriti", "", {}, ""},
+      {"DownloadLibraryTextures", "The library's textures come with " AK_APP_NAME, "", {}, ""},
       {"SelMappingWidget", "Handles of the texture mapping of the selection", "", {}, ""},
       {"DecimalPoint", "Decimal point or comma in dimensions", "Decimal mark", {"Point", "Comma"}, "Point"},
       {"LoadScript", "Run a Python file", "", {}, ""},
@@ -313,7 +313,7 @@ const std::vector<AppCommand>& App::appCommands() {
       {"WalkAbout", "Walk through the model with the arrow keys", "", {}, ""},
       {"ZoomNonManifold", "Zoom to edges with more than two faces", "", {}, ""},
       {"Zoom1To1", "Show things at their real size", "", {}, ""},
-      {"Zoom1To1Calibrate", "Tell Akriti how large the screen is", "Width of the Akriti window in mm", {}, ""},
+      {"Zoom1To1Calibrate", "Tell " AK_APP_NAME " how large the screen is", "Width of the " AK_APP_NAME " window in mm", {}, ""},
       {"Render", "Make a picture with real light and shadow", "", {}, ""},
       {"RenderPreview", "Make a quick picture", "", {}, ""},
       {"RenderArctic", "Make a picture with everything white", "", {}, ""},
@@ -388,8 +388,8 @@ const std::vector<AppCommand>& App::appCommands() {
       {"GumballReset", "Put a moved gumball back on its objects", "", {}, ""},
       {"GumballRelocate", "Move the gumball without its objects", "", {}, ""},
       {"GumballSettings", "Gumball options", "", {}, ""},
-      {"Options", "Options for this file and for Akriti", "", {}, ""},
-      {"OptionsPage", "Options for this file and for Akriti", "", {}, ""},
+      {"Options", "Options for this file and for " AK_APP_NAME, "", {}, ""},
+      {"OptionsPage", "Options for this file and for " AK_APP_NAME, "", {}, ""},
       {"DocumentProperties", "Units, tolerance and other settings of this file", "", {}, ""},
       {"DocumentPropertiesPage", "Units, tolerance and other settings of this file", "", {}, ""},
       {"PropertiesPage", "Properties panel", "", {}, ""},
@@ -415,7 +415,7 @@ const std::vector<AppCommand>& App::appCommands() {
       {"Revert", "Go back to the file as it was saved", "", {}, ""},
       {"Autosave", "Keep a copy of unsaved work", "Autosave", {"Now", "Recover", "Off", "5", "10", "20"}, "Now"},
       {"SetWorkingFolder", "The folder file names without one are in", "", {}, ""},
-      {"OptionsExport", "Save Akriti's options as a file", "", {}, ""},
+      {"OptionsExport", "Save " AK_APP_NAME "'s options as a file", "", {}, ""},
       {"OptionsImport", "Take options from a file", "", {}, ""},
       {"ReadCommandFile", "Run the commands in a text file", "", {}, ""},
       {"ViewCaptureToClipboard", "Copy a picture of the view", "", {}, ""},
@@ -425,7 +425,7 @@ const std::vector<AppCommand>& App::appCommands() {
       {"Save", "Save", "", {}, ""},
       {"SaveAs", "Save under another name", "", {}, ""},
       {"Export", "Export the selection, or everything", "", {}, ""},
-      {"Exit", "Close Akriti", "", {}, ""},
+      {"Exit", "Close " AK_APP_NAME, "", {}, ""},
       {"CopyToClipboard", "Copy the selection", "", {}, ""},
       {"Cut", "Cut the selection", "", {}, ""},
       {"Paste", "Paste what was copied", "", {}, ""},
@@ -572,7 +572,7 @@ void App::runShortcut(const std::string& command) {
     return;
   }
   if (!CommandRegistry::instance().find(command.substr(0, command.find(' ')))) {
-    print(command + " is not in Akriti's 3D side yet");
+    print(command + " is not in " AK_APP_NAME "'s 3D side yet");
     return;
   }
   if (command.find(' ') == std::string::npos) startCommand(command);

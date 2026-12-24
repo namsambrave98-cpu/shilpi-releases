@@ -1,6 +1,6 @@
 // A small house in one file: the building, a 2D plan drawn over it, a node and a page to print.
-//   akriti-cli script examples/house.js -o house.akr -o house.ifc -o house.png -o plan.pdf
-// Words after -- change it:  akriti-cli script examples/house.js -o big.akr -- 10000 7000
+//   shilpi-cli script examples/house.js -o house.akr -o house.ifc -o house.png -o plan.pdf
+// Words after -- change it:  shilpi-cli script examples/house.js -o big.akr -- 10000 7000
 const [L, W] = [+(args[0] || 8000), +(args[1] || 6000)]
 const outline = [[0, 0], [L, 0], [L, W], [0, W], [0, 0]]
 

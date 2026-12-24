@@ -42,14 +42,15 @@ SheetSet& SheetSet::current() { static SheetSet s; return s; }
 
 std::string SheetSet::write() const {
   std::ostringstream o;
-  o << "Akriti sheet set 1\nname\t" << oneLine(name) << "\nabout\t" << oneLine(about) << "\nbase\t" << oneLine(beside(path, base)) << "\n# sheet, number, title, drawing, layout, group, in the PDF\n";
+  o << "Akriti sheet set 1\nname\t"   // the file's own mark, kept from before the rename
+    << oneLine(name) << "\nabout\t" << oneLine(about) << "\nbase\t" << oneLine(beside(path, base)) << "\n# sheet, number, title, drawing, layout, group, in the PDF\n";
   for (auto& s : sheets) o << "sheet\t" << oneLine(s.number) << "\t" << oneLine(s.title) << "\t" << oneLine(beside(path, s.file)) << "\t" << oneLine(s.layout) << "\t" << oneLine(s.group) << "\t" << (s.plot ? 1 : 0) << "\n";
   return o.str();
 }
 bool SheetSet::read(const std::string& text, const std::string& at, std::string& why) {
   std::istringstream f(text);
   std::string l;
-  if (!std::getline(f, l) || l.rfind("Akriti sheet set", 0) != 0) { why = "It is not a sheet set of Akriti."; return false; }
+  if (!std::getline(f, l) || l.rfind("Akriti sheet set", 0) != 0) { why = "It is not a sheet set of " AK_APP_NAME "."; return false; }
   SheetSet s;
   s.path = at;
   while (std::getline(f, l)) {

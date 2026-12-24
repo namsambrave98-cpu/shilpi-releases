@@ -633,10 +633,10 @@ void registerMoreCommands(CommandRegistry& r) {
             c.resultMessage = counted(n, "object") + " added to the selection";
           }, false});
   add(r, {"ConvertExtrusion", {}, "Turn extrusions into polysurfaces", "Surfaces", Persona::All, {objs("Extrusions")}, [](CommandContext& c) {
-            c.resultMessage = "Extrusions are ordinary surfaces and solids in Akriti, so there is nothing to convert";
+            c.resultMessage = "Extrusions are ordinary surfaces and solids in " AK_APP_NAME ", so there is nothing to convert";
           }, false});
   add(r, {"UseExtrusions", {}, "Which kind of object extruding makes", "Files", Persona::All, {}, [](CommandContext& c) {
-            c.resultMessage = "Extruding always makes ordinary surfaces and solids in Akriti; every command works on them";
+            c.resultMessage = "Extruding always makes ordinary surfaces and solids in " AK_APP_NAME "; every command works on them";
           }, false});
   add(r, {"CreaseSplitting", {}, "Split surfaces where they fold as soon as they are made, or not", "Surfaces", Persona::All, {choice("Split at folds", {"Yes", "No"}, "Yes")}, [](CommandContext& c) {
             c.doc().setNote("crease.splitting", c.text(0));

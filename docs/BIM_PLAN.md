@@ -13,7 +13,7 @@ IFC hand-over.
 - Levels with elevations: `AddLevel`, `CurrentLevel`.
 - First building elements: `Wall` (along points, thickness centred, corners
   closed), `Slab` (closed outline, down from the level), `Column`.
-- IFC4 export written by Akriti itself (no extra library): project, site,
+- IFC4 export written by Shilpi itself (no extra library): project, site,
   building, storeys, elements with triangulated bodies, materials and property
   sets, stable GlobalIds. Checked with IfcOpenShell's validator
   (`tools/validate_ifc.py`): no schema issues, elements on the right storeys.
@@ -37,4 +37,4 @@ IFC hand-over.
 ## Out of scope for now
 
 Energy analysis, MEP routing and clash detection belong to specialist tools;
-Akriti will hand them IFC.
+Shilpi will hand them IFC.

@@ -4,7 +4,7 @@ Commands, aliases and prompts for the Draft persona. Names and aliases come from
 
 Status: **has** = run to its result, in a test that checks the geometry or by hand in the app. **partial** = there, but its result has not been checked, or it differs. **lacks** = nothing yet.
 
-Totals: 211 commands. has 211, partial 0, lacks 0. Akriti has 273 drafting commands in all, some with no counterpart in this list.
+Totals: 211 commands. has 211, partial 0, lacks 0. Shilpi has 273 drafting commands in all, some with no counterpart in this list.
 
 | Priority | has | partial | lacks |
 |---|---|---|---|
@@ -12,7 +12,7 @@ Totals: 211 commands. has 211, partial 0, lacks 0. Akriti has 273 drafting comma
 | P2 weekly drafting | 92 | 0 | 0 |
 | P3 later | 46 | 0 | 0 |
 
-| Command | Aliases | Priority | Status | Akriti today | What differs |
+| Command | Aliases | Priority | Status | Shilpi today | What differs |
 |---|---|---|---|---|---|
 | LINE | L | P1 daily drafting | has | LINE |  |
 | PLINE | PL | P1 daily drafting | has | PLINE |  |

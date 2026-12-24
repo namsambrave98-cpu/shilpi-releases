@@ -242,7 +242,7 @@ TEST_CASE("Leaders, tables, dots, centre marks, clouds and arrowheads") {
   CHECK(d.selection() == std::set<ObjectId>{l});
 }
 
-TEST_CASE("Akriti files keep styles, overrides, moved text, hatches and arrowheads; old files open as they looked") {
+TEST_CASE(AK_APP_NAME " files keep styles, overrides, moved text, hatches and arrowheads; old files open as they looked") {
   Document d;
   run(d, "NewAnnotationStyle \"Millimetres 1:10\" Plans");
   auto a = one(d, "Dim 0,0 1000,0 500,-100");

@@ -83,7 +83,7 @@ static void writeMap() {
 }
 
 bool DraftUi::resting() const { return !book_ && ImGui::GetTime() - active_ > 1.5; }
-std::string DraftUi::title() const { return d().name + (dirty(d()) ? " *" : "") + " - Akriti"; }
+std::string DraftUi::title() const { return d().name + (dirty(d()) ? " *" : "") + " - " AK_APP_NAME; }
 bool DraftUi::dirty() const { for (auto& k : docs_) if (dirty(*k)) return true; return false; }
 
 Drawing* DraftUi::find(std::uint64_t key) {
@@ -522,7 +522,7 @@ void DraftUi::quickBar(ImVec2 p, ImVec2 size) {
   const ImVec2 b{24 * ui_, 24 * ui_};
   auto* dl = ImGui::GetWindowDrawList();
   ImGui::SetCursorScreenPos({p.x + 6 * ui_, p.y + 3 * ui_});
-  if (ImGui::Button("Akriti")) ImGui::OpenPopup("appmenu");
+  if (ImGui::Button(AK_APP_NAME)) ImGui::OpenPopup("appmenu");
   if (ImGui::BeginPopup("appmenu")) {
     if (ImGui::MenuItem("New", "Ctrl+N")) run("NEW");
     if (ImGui::MenuItem("Open...", "Ctrl+O")) run("OPEN");
@@ -909,7 +909,7 @@ const std::vector<Shortcut>& DraftUi::usualKeys() {
       {"F1", "HELP", "Commands and keys"}, {"F2", "TEXTSCR", "Command history"}, {"F3", "OSNAP on or off", ""}, {"F7", "Grid on or off", ""}, {"F8", "Ortho on or off", ""},
       {"F9", "Snap to spacing on or off", ""}, {"F10", "Polar tracking on or off", ""}, {"F11", "Object snap tracking on or off", ""}, {"F12", "Dynamic input on or off", ""},
       {"Ctrl+N", "NEW", "New drawing"}, {"Ctrl+O", "OPEN", "Open"}, {"Ctrl+S", "QSAVE", "Save"}, {"Ctrl+Shift+S", "SAVEAS", "Save under another name"}, {"Ctrl+P", "PLOT", "Print"},
-      {"Ctrl+Q", "QUIT", "Close Akriti"}, {"Ctrl+Z", "U", "Undo"}, {"Ctrl+Y", "REDO", "Redo"}, {"Ctrl+A", "SELECTALL", "Pick everything"}, {"Ctrl+C", "COPYCLIP", "Copy"},
+      {"Ctrl+Q", "QUIT", "Close " AK_APP_NAME}, {"Ctrl+Z", "U", "Undo"}, {"Ctrl+Y", "REDO", "Redo"}, {"Ctrl+A", "SELECTALL", "Pick everything"}, {"Ctrl+C", "COPYCLIP", "Copy"},
       {"Ctrl+Shift+C", "COPYBASE", "Copy with a base point"}, {"Ctrl+X", "CUTCLIP", "Cut"}, {"Ctrl+V", "PASTECLIP", "Paste"}, {"Ctrl+Shift+V", "PASTEBLOCK", "Paste as a block"},
       {"Ctrl+0", "CLEANSCREENON", "Clean screen"}, {"Ctrl+1", "PROPERTIES", "Properties"}, {"Ctrl+Tab", "Next drawing", ""}, {"Delete", "ERASE", "Erase what is picked"},
   };

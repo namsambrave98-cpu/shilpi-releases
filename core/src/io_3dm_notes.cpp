@@ -35,7 +35,7 @@ using Settings = std::map<std::string, std::string>;
 using nlohmann::json;
 constexpr double kPi = 3.14159265358979323846;
 constexpr const wchar_t* kKey = L"Akriti";
-const std::string kDefaultName = "Akriti Default";  // "Default" is openNURBS's own
+const std::string kDefaultName = AK_APP_NAME " Default";  // "Default" is openNURBS's own
 
 std::string utf8(const ON_wString& w) {
   ON_String s(w);
@@ -747,7 +747,7 @@ struct Reader::Impl {
     e.set = tidy(j.get<Settings>());
     std::string name = utf8(s.Name());
     if (name.empty()) name = "Imported";
-    if (name == kDefaultName) name = "Default";
+    if (name == kDefaultName || name == "Akriti Default") name = "Default";   // the second: files from before the rename
     // The same style is there already, or the name is taken by another.
     bool taken = false;
     for (auto& have : annotation::styles(doc))

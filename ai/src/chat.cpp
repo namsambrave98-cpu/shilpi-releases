@@ -16,7 +16,7 @@ const Caller kPanel{"AI panel", "", true};
 const std::string& system() {
   static const std::string s =
       instructions() +
-      "\n\nYou are working in the AI panel inside Akriti, beside the person's model. Answer in the language they write in, in a few plain "
+      "\n\nYou are working in the AI panel inside " AK_APP_NAME ", beside the person's model. Answer in the language they write in, in a few plain "
       "sentences without headings or tables; the panel is narrow and shows plain text. When they ask for something to be drawn or changed, do it "
       "with the tools rather than explaining how, then say in a sentence or two what you made and its main sizes. When they say \"this\" or "
       "\"these\", they mean what is selected: get_model shows it. If a size you need is missing and a wrong guess would matter, ask; otherwise "
@@ -204,7 +204,7 @@ std::string Chat::errorText(const HttpReply& r) const {
     case 413: s = "This conversation has become too long. Start a new one."; break;
     case 429: s = who + " says the limit of the key has been reached. Wait a little and try again."; break;
     case 500: case 502: case 503: case 504: case 529: s = who + " is busy or has a fault just now. Try again in a minute."; break;
-    default: s = r.status >= 300 && r.status < 400 ? who + " sent the request to another address, which Akriti does not follow." : who + " refused the request (" + std::to_string(r.status) + ")."; break;
+    default: s = r.status >= 300 && r.status < 400 ? who + " sent the request to another address, which " AK_APP_NAME " does not follow." : who + " refused the request (" + std::to_string(r.status) + ")."; break;
   }
   return said.empty() ? s : s + " It says: " + said;
 }
