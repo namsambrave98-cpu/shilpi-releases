@@ -68,7 +68,8 @@ class ReversePanel {
   double tolerance_ = 0;
   double foldAngle_ = 35, sensitivity_ = 0.5, tension_ = 1;
   bool autoTolerance_ = true, autoPatches_ = true, autoGrid_ = true, autoControl_ = true;
-  int patches_ = 0, mostPatches_ = 0, grid_ = 0, control_ = 6, mostControl_ = 10;
+  int patches_ = 0, mostPatches_ = 0, grid_ = 0, control_ = 6, mostControl_ = 18;
+  double outliers_ = 0.5;
   int method_ = 0, continuity_ = 0;
   bool useGrid_ = false;
 };

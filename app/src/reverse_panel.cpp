@@ -257,6 +257,7 @@ void ReversePanel::window(float s) {
       o.fit.adaptive = method_ == 0;
       o.fit.control = autoControl_ ? 0 : control_;
       o.fit.maxControl = mostControl_;
+      o.fit.outliers = outliers_;
       o.fit.tangent = continuity_ == 0;
       o.fit.resolution = useGrid_ && !autoGrid_ ? grid_ : 0;
       o.layout.patches = autoPatches_ ? 0 : patches_;
@@ -356,11 +357,15 @@ void ReversePanel::window(float s) {
       ImGui::RadioButton("Adaptive", &method_, 0);
       ImGui::SameLine();
       ImGui::RadioButton("Constant", &method_, 1);
-      autoInt("Control points", "Control points along each patch side (adaptive starts here).", autoControl_, control_, estimate_.control, 4, 16);
+      autoInt("Control points", "Control points along each patch side (adaptive starts here).", autoControl_, control_, estimate_.control, 4, 18);
       ImGui::BeginDisabled(method_ != 0);
       ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x * 0.38f);
-      ImGui::SliderInt("Most control points", &mostControl_, 4, 16);
+      ImGui::SliderInt("Most control points", &mostControl_, 4, 18);
       ImGui::EndDisabled();
+      float stray = float(outliers_);
+      ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x * 0.38f);
+      if (ImGui::SliderFloat("Stray points (%)", &stray, 0, 5, "%.1f")) outliers_ = stray;
+      if (ImGui::IsItemHovered()) ImGui::SetTooltip("This share of the mesh's points may lie beyond the tolerance and is not chased.\n0 = chase every point. Also used by Auto surface.");
       float t = float(tension_);
       ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x * 0.38f);
       if (ImGui::SliderFloat("Surface tension", &t, 0.05f, 4, "%.2f", ImGuiSliderFlags_Logarithmic)) tension_ = t;
@@ -376,6 +381,7 @@ void ReversePanel::window(float s) {
         o.adaptive = method_ == 0;
         o.control = control_;
         o.maxControl = mostControl_;
+        o.outliers = outliers_;
         o.tangent = continuity_ == 0;
         o.resolution = useGrid_ ? grid_ : 0;
         const MeshPtr n = network();

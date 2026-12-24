@@ -95,10 +95,11 @@ struct Deviation {
 
 struct FitOptions {
   double tolerance = 0;                // mm: how far the surface may lie from the mesh; 0 = by size
-  int control = 0;                     // control points along a patch side to start with (4..16); 0 = auto
-  int maxControl = 10;
+  int control = 0;                     // control points along a patch side to start with (4..18); 0 = auto
+  int maxControl = 18;
   bool adaptive = true;                // add control points (up to maxControl) until within tolerance
   int resolution = 0;                  // grid points along a patch side the surface follows; 0 = all of the mesh
+  double outliers = 0.5;               // % of the mesh's points that may lie farther than the tolerance (stray points)
   bool tangent = true;                 // neighbouring patches meet without a kink (G1)
   double foldAngle = 35;               // patch borders over folds sharper than this may kink
   double fairness = 1.0;               // more = smoother, less = closer

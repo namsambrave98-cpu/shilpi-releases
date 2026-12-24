@@ -616,7 +616,8 @@ struct Fitter {
 
   // With every point of the mesh already placed on a patch: fit, move each point's place to the
   // one nearest it on its own patch, and fit again. Places the surface still misses pull harder.
-  void runPlaced(double fairness, double tolerance, const Layout& placed, const Progress& progress, int resolution) {
+  // Stray points, the few (a share `stray` of all) that lie far off the rest, are not pulled after.
+  void runPlaced(double fairness, double tolerance, const Layout& placed, const Progress& progress, int resolution, double stray) {
     start();
     std::vector<Sample> s;
     std::vector<int> count(net.f.size(), 0);
@@ -636,6 +637,7 @@ struct Fitter {
     }
     std::vector<double> weight(s.size(), 1);
     for (std::size_t i = 0; i < s.size(); ++i) weight[i] = std::sqrt(std::min(3.0, 36.0 / std::max(count[size_t(s[i].f)], 1)));
+    const std::vector<double> plain = weight;
     // the network's own points are followed too, so that a corner moved by hand is honoured
     std::vector<Sample> corners;
     std::vector<char> done(net.v.size(), 0);
@@ -655,9 +657,24 @@ struct Fitter {
         inParallel(s.size(), [&](std::size_t from, std::size_t to) {
           for (std::size_t i = from; i < to; ++i) closer(s[i]);
         });
-        if (it >= 4)
+        if (it >= 4) {
+          std::vector<double> off(s.size());
+          inParallel(s.size(), [&](std::size_t from, std::size_t to) {
+            for (std::size_t i = from; i < to; ++i) off[i] = (eval(s[i].f, s[i].u, s[i].v) - s[i].to).length();
+          });
+          double beyond = 1e300;  // farther than this a point is a stray one
+          if (stray > 0 && !off.empty()) {
+            std::vector<double> sorted = off;
+            const std::size_t at = std::min(sorted.size() - 1, std::size_t(double(sorted.size()) * (1 - stray)));
+            std::nth_element(sorted.begin(), sorted.begin() + std::ptrdiff_t(at), sorted.end());
+            beyond = std::max(sorted[at], 3 * tolerance);
+          }
           for (std::size_t i = 0; i < s.size(); ++i)
-            if ((eval(s[i].f, s[i].u, s[i].v) - s[i].to).length() > 0.7 * tolerance) weight[i] = std::min(weight[i] * 2, 12.0);
+            if (off[i] > beyond)
+              weight[i] = plain[i] * 0.25;
+            else if (off[i] > 0.7 * tolerance)
+              weight[i] = std::min(weight[i] * 2, 12.0);
+        }
       }
       Rows a;
       for (std::size_t i = 0; i < s.size(); ++i) row(a, s[i], weight[i]);
@@ -1013,15 +1030,18 @@ Result fitOn(const Mesh& m, const Mesh& network_, const Layout* placed, const Fi
   if (on.s.t.size() < 4) throw GeometryError("the mesh has too few faces");
   const Mesh measured = asMesh(on.s);
   const double tolerance = how.tolerance > 0 ? how.tolerance : niceTolerance(on.size);
-  const int first = how.control > 0 ? std::clamp(how.control, 4, 16) : 6;
-  const int most = how.adaptive ? std::max(first, std::clamp(how.maxControl, 4, 16)) : first;
+  const int first = how.control > 0 ? std::clamp(how.control, 4, 18) : 6;
+  int most = how.adaptive ? std::max(first, std::clamp(how.maxControl, 4, 18)) : first;
+  // a very large network with very many control points would not fit in memory
+  if (most > 10) most = std::max({first, 10, std::min(most, int(std::sqrt(6e6 / double(std::max<std::size_t>(network_.f.size(), 1)))) + 1)});
+  const double stray = std::clamp(how.outliers, 0.0, 10.0) / 100;
   Result best;
   bool have = false;
   double last = 1e300;
-  for (int n = first;; n = std::min(n + 2, most)) {
+  for (int n = first;; n = std::min(n + (n < 10 ? 2 : 4), most)) {
     Fitter f(on, network(network_), n);
     f.findFolds(how.foldAngle, how.tangent);
-    if (placed) f.runPlaced(how.fairness, tolerance, *placed, progress, how.resolution);
+    if (placed) f.runPlaced(how.fairness, tolerance, *placed, progress, how.resolution, stray);
     else f.run(how.fairness, progress);
     Result r;
     r.shape = f.build();
@@ -1032,7 +1052,7 @@ Result fitOn(const Mesh& m, const Mesh& network_, const Layout* placed, const Fi
     if (progress) progress("checking the fit");
     r.deviation = f.measure(measured, tolerance, &r.overshoot);
     r.control = n;
-    const bool met = r.deviation.max <= tolerance;
+    const bool met = r.deviation.max <= tolerance || r.deviation.within >= 1 - stray;
     const bool better = !have || r.deviation.max < best.deviation.max || r.deviation.within > best.deviation.within + 0.002;
     const bool enough = met || n >= most || (r.faces > 10000 && r.deviation.within >= 0.999) || (have && r.deviation.within > 0.995 && r.deviation.max > last * 0.9);
     last = r.deviation.max;
@@ -1045,8 +1065,12 @@ Result fitOn(const Mesh& m, const Mesh& network_, const Layout* placed, const Fi
     best.valid = true;
     best.notes.push_back("too many faces for the full solid check: it was not run");
   }
-  if (best.deviation.max > tolerance)
-    best.notes.push_back("some places are farther than the tolerance from the surface; more patches would bring them closer");
+  if (best.deviation.max > tolerance) {
+    if (best.deviation.within >= 1 - stray)
+      best.notes.push_back(shortNumber((1 - best.deviation.within) * 100) + "% of the points are farther than the tolerance and were taken as stray points (set stray points to 0 to chase them)");
+    else
+      best.notes.push_back("some places are farther than the tolerance from the surface; more patches would bring them closer");
+  }
   return best;
 }
 
@@ -1094,14 +1118,16 @@ Result autoSurface(const Mesh& m, const AutoOptions& how, const Progress& progre
     if (!last) now.adaptive = false;
     Result r = fitOn(m, placed.network, &placed, now, progress);
     const double within = r.deviation.within, far = r.deviation.max;
-    const bool met = far <= fo.tolerance || within >= 0.999;
+    const bool met = far <= fo.tolerance || within >= 1 - std::clamp(fo.outliers, 0.0, 10.0) / 100;
     const bool better = !have || within > best.deviation.within || (within == best.deviation.within && far < best.deviation.max);
     if (better) best = std::move(r), have = true;
     // more patches that bring nothing closer: a spike or a defect no surface will follow
     const bool stuck = within > 0.99 && within < lastWithin + 0.001 && far > lastMax * 0.95;
     lastWithin = within, lastMax = far;
     if (met || last || stuck) {
-      if (!met && last) best.notes.push_back("this is as fine as the mesh's own triangles allow; a denser mesh would let it go closer");
+      if (!met && last)
+        best.notes.push_back(how.maxPatches > 0 && most == how.maxPatches ? "stopped at the most patches allowed; raise it (0 = no limit) to go closer"
+                                                                          : "this is as fine as the mesh's own triangles allow; a denser mesh would let it go closer");
       break;
     }
     // the farther from the target, the bigger the step
