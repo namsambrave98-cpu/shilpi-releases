@@ -188,3 +188,18 @@ TEST_CASE("A drawing's shapes stay in the drawing when they are scaled one way")
   // The rounded one has elliptic corners now: one spline, not gone and not in pieces.
   CHECK(kinds == std::vector<draft::EType>{draft::EType::Spline, draft::EType::Ellipse, draft::EType::Polyline});
 }
+
+TEST_CASE("Curve Boolean in the drawing outlines the clicked areas and keeps the curves") {
+  draft::MemDb db;
+  draft::Session drawing(db, [](const std::string&) {});
+  drawing.script("RECTANG 0,0 10,10 \n");
+  drawing.script("RECTANG 5,5 15,15 \n");
+  // Two clicks in areas that touch: one outline, and both rectangles still there.
+  drawing.script("CURVEBOOLEAN ALL\n\n2,2 7,7\n\n");
+  REQUIRE(db.orderOf("").size() == 3);
+  CHECK(db.get(db.orderOf("")[2])->type == draft::EType::Polyline);
+  drawing.script("ERASE L\n\n");
+  // Every area, as one outline, taking the curves away: D is DeleteInput, A is AllRegions.
+  drawing.script("CURVEBOOLEAN ALL\n\nD All A\n");
+  CHECK(db.orderOf("").size() == 1);
+}
