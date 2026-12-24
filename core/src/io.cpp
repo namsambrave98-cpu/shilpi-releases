@@ -246,6 +246,9 @@ json objectJson(const ObjectPtr& o) {
                      {"values", vals}};
   }
   plotjson::writeObject(jo, *o);
+  if (o->isocurves > 0) jo["isocurves"] = o->isocurves;
+  if (!o->castsShadows) jo["castsShadows"] = false;
+  if (!o->receivesShadows) jo["receivesShadows"] = false;
   jo["faceNames"] = o->names.faces;
   texjson::writeObject(jo, *o);
   if (o->drafting)
@@ -320,6 +323,9 @@ Object objectFrom(const Document& doc, const json& jo) {
     if (!h.command.empty() && h.group) o.history = h;
   }
   plotjson::readObject(jo, o);
+  o.isocurves = std::clamp(jo.value("isocurves", 0), 0, 50);
+  o.castsShadows = jo.value("castsShadows", true);
+  o.receivesShadows = jo.value("receivesShadows", true);
   o.names.faces = jo.value("faceNames", std::vector<std::string>{});
   texjson::readObject(jo, o);
   if (jo.contains("drafting")) {
@@ -392,7 +398,7 @@ Object objectFrom(const Document& doc, const json& jo) {
 
 // ---- native ----------------------------------------------------------------------------
 
-std::string toAkrString(const Document& doc) {
+std::string toAkrString(const Document& doc, const std::map<std::string, std::string>& extras) {
   const auto& st = doc.state();
   json j;
   j["format"] = "akriti";
@@ -416,12 +422,14 @@ std::string toAkrString(const Document& doc) {
     j["objects"].push_back(objectJson(o));
   }
   notejson::writeState(j, doc.state());
-  return j.dump(1);
+  if (!extras.empty()) j["extras"] = extras;
+  return j.dump(1, ' ', false, json::error_handler_t::replace);
 }
 
-void fromAkrString(Document& doc, const std::string& text) {
+void fromAkrString(Document& doc, const std::string& text, std::map<std::string, std::string>* extras) {
   json j = json::parse(text);
   if (j.value("format", "") != "akriti") throw std::runtime_error("not an Akriti document");
+  if (extras) *extras = j.value("extras", std::map<std::string, std::string>{});
   Transaction tx(doc, "Open");
   doc.setView({});
   doc.clear();

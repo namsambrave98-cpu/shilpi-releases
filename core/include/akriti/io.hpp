@@ -11,6 +11,7 @@
 #include <akriti/document.hpp>
 
 #include <cstdint>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -40,8 +41,9 @@ void exportFile(const Document& doc, const std::string& path, const ExportOption
 // Native format.
 void saveAkr(const Document& doc, const std::string& path);
 void loadAkr(Document& doc, const std::string& path);  // replaces the document contents
-std::string toAkrString(const Document& doc);
-void fromAkrString(Document& doc, const std::string& text);
+// `extras` are kept in the file beside the model, outside the model and its undo history.
+std::string toAkrString(const Document& doc, const std::map<std::string, std::string>& extras = {});
+void fromAkrString(Document& doc, const std::string& text, std::map<std::string, std::string>* extras = nullptr);
 
 // Individual formats.
 ImportReport importStep(Document& doc, const std::string& path);

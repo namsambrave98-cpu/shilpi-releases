@@ -256,14 +256,16 @@ void App::barStrip(int g, ImVec2 pos, float width, bool gear) {
   for (int i = 0; i < int(group.bars.size()); ++i) {
     const std::string name = group.bars[std::size_t(i)];
     const bool on = i == group.open;
-    const ImVec2 ts = ImGui::CalcTextSize(name.c_str()), p{x, pos.y}, box{ts.x + 14 * u, h};
+    // "Main" says which set it is showing.
+    const std::string label = on && name == "Main" ? l.shownIn(group) : name;
+    const ImVec2 ts = ImGui::CalcTextSize(label.c_str()), p{x, pos.y}, box{ts.x + 14 * u, h};
     // On a narrow window the last tabs go into a list; the open one always shows.
     if (p.x + box.x + (i + 1 < int(group.bars.size()) ? 34 * u : 0) > end) {
       ImGui::SetCursorScreenPos({x, pos.y + u});
       if (ImGui::SmallButton((group.open >= i ? ">> " + group.current() : ">>").c_str())) ImGui::OpenPopup("more tabs");
       if (ImGui::BeginPopup("more tabs")) {
         for (int k = i; k < int(group.bars.size()); ++k)
-          if (ImGui::MenuItem(group.bars[std::size_t(k)].c_str(), nullptr, k == group.open)) group.open = k;
+          if (ImGui::MenuItem(group.bars[std::size_t(k)].c_str(), nullptr, k == group.open)) l.pick(g, k);
         ImGui::EndPopup();
       }
       break;
@@ -275,13 +277,13 @@ void App::barStrip(int g, ImVec2 pos, float width, bool gear) {
     tabs_.push_back({{p.x, p.y, p.x + box.x, p.y + box.y}, g, i});
     const bool hot = ImGui::IsItemHovered();
     if (hot && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
-      group.open = i;
+      l.pick(g, i);
       if (!l.locked) movingBar_ = {g, name, ImGui::GetIO().MousePos, false, false};
     }
     if (hot && ImGui::IsMouseReleased(ImGuiMouseButton_Right)) barMenu_ = name, ImGui::OpenPopup("barmenu");
     if (on || hot) dl->AddRectFilled(p, {p.x + box.x, p.y + box.y}, col(on ? ImGuiCol_TabSelected : ImGuiCol_TabHovered), 4 * u, ImDrawFlags_RoundCornersTop);
     if (on) dl->AddLine({p.x, p.y + box.y - 1}, {p.x + box.x, p.y + box.y - 1}, kOrange, 2 * u);
-    dl->AddText({p.x + 7 * u, p.y + (box.y - ts.y) / 2}, col(on ? ImGuiCol_Text : ImGuiCol_TextDisabled), name.c_str());
+    dl->AddText({p.x + 7 * u, p.y + (box.y - ts.y) / 2}, col(on ? ImGuiCol_Text : ImGuiCol_TextDisabled), label.c_str());
     x += box.x + 2 * u;
   }
   if (gear) {
@@ -297,10 +299,15 @@ void App::barStrip(int g, ImVec2 pos, float width, bool gear) {
       const std::vector<Toolbar> all = l.bars;
       bool any = false;
       for (auto& b : all)
-        if (!l.shown(b.name)) {
+        if (!l.shown(b.name) && !isSideSet(b.name)) {
           any = true;
           if (ImGui::MenuItem(b.name.c_str())) l.open(b.name);
         }
+      if (ImGui::BeginMenu("Sets of the left side")) {
+        for (auto& b : all)
+          if (!l.shown(b.name) && isSideSet(b.name) && ImGui::MenuItem(b.name.c_str())) l.open(b.name);
+        ImGui::EndMenu();
+      }
       if (any) ImGui::Separator();
       if (ImGui::MenuItem("New toolbar")) newBar();
       ImGui::EndPopup();
@@ -324,6 +331,24 @@ void App::newBar() {
   optionsAt("Toolbars"), editBar_ = made, editTool_ = -1;
 }
 
+// Every toolbar, ticked when it shows; the sets of the left side are in a list of their own.
+void App::toolbarTicks() {
+  auto& l = bars();
+  const std::vector<Toolbar> all = l.bars;
+  ImGui::PushItemFlag(ImGuiItemFlags_AutoClosePopups, false);
+  auto ticks = [&](bool sets) {
+    for (auto& b : all)
+      if (isSideSet(b.name) == sets)
+        if (bool on = l.shown(b.name); ImGui::MenuItem(b.name.c_str(), nullptr, on)) on ? l.hide(b.name) : l.open(b.name);
+  };
+  ticks(false);
+  if (ImGui::BeginMenu("Sets of the left side")) {
+    ticks(true);
+    ImGui::EndMenu();
+  }
+  ImGui::PopItemFlag();
+}
+
 // What a right click on a tab, or the gear at the end of the strip, offers.
 void App::barContextMenu() {
   ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {8 * uiPx(), 6 * uiPx()});
@@ -331,9 +356,10 @@ void App::barContextMenu() {
   auto& l = bars();
   const std::string name = barMenu_;
   if (!name.empty()) {
-    ImGui::TextDisabled("%s", name.c_str());
-    if (ImGui::MenuItem("Change its buttons...")) optionsAt("Toolbars"), editBar_ = name, editTool_ = -1;
     auto [g, i] = l.where(name);
+    const std::string seen = g >= 0 && l.groups[std::size_t(g)].current() == name ? l.shownIn(l.groups[std::size_t(g)]) : name;
+    ImGui::TextDisabled("%s", seen.c_str());
+    if (ImGui::MenuItem("Change its buttons...")) optionsAt("Toolbars"), editBar_ = seen, editTool_ = -1;
     const Edge edge = g >= 0 ? l.groups[std::size_t(g)].edge : Edge::Top;
     const ImVec2 m = ImGui::GetIO().MousePos;
     if (ImGui::MenuItem("Float")) l.place({name}, Edge::Float, {m.x / uiPx(), (m.y + 40) / uiPx()}, {});
@@ -347,13 +373,10 @@ void App::barContextMenu() {
     ImGui::Separator();
   }
   if (ImGui::BeginMenu("Toolbars")) {
-    const std::vector<Toolbar> all = l.bars;
-    ImGui::PushItemFlag(ImGuiItemFlags_AutoClosePopups, false);
-    for (auto& b : all)
-      if (bool on = l.shown(b.name); ImGui::MenuItem(b.name.c_str(), nullptr, on)) on ? l.hide(b.name) : l.open(b.name);
-    ImGui::PopItemFlag();
+    toolbarTicks();
     ImGui::EndMenu();
   }
+  ImGui::MenuItem("Left side follows the tab", nullptr, &l.follow);
   if (ImGui::MenuItem("New toolbar")) newBar();
   if (ImGui::BeginMenu("Size of the buttons")) {
     for (auto [label, s] : {std::pair{"Small", 26.f}, {"Medium", 32.f}, {"Large", 40.f}, {"Very large", 50.f}})
@@ -397,14 +420,18 @@ ImVec4 App::dockedBars(ImVec4 at, float rightW) {
       if (!upright) {
         barStrip(g, {pos.x + 4 * u, pos.y + 2 * u}, size.x - 8 * u, edge == Edge::Top && std::exchange(gear, false));
         ImGui::SetCursorScreenPos({pos.x + 6 * u, pos.y + strip + 3 * u});
-        if (g < int(l.groups.size())) barButtons(std::string(l.groups[std::size_t(g)].current()), {size.x - 12 * u, b}, b, false);
+        if (g < int(l.groups.size())) barButtons(l.shownIn(l.groups[std::size_t(g)]), {size.x - 12 * u, b}, b, false);
       } else {
         // A narrow one: the dots to take hold of it, a list when there are several, then two to a row.
         ImGui::SetCursorScreenPos(pos);
         float y = pos.y;
         if (!l.locked) {
           ImGui::InvisibleButton("##grip", {size.x, 9 * u});
-          if (ImGui::IsItemHovered()) ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeAll), ImGui::SetTooltip("Drag this toolbar. Right-click for more.");
+          if (ImGui::IsItemHovered()) {
+            const std::string seen = l.shownIn(group), tab = tabOf(seen);
+            ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeAll);
+            ImGui::SetTooltip("%s%s%s\nDrag this toolbar. Right-click for more.", seen.c_str(), tab.empty() ? "" : ", for the tab ", tab.c_str());
+          }
           if (ImGui::IsItemActivated()) movingBar_ = {g, "", ImGui::GetIO().MousePos, false, false};
           if (ImGui::IsItemHovered() && ImGui::IsMouseReleased(ImGuiMouseButton_Right)) barMenu_ = group.current(), ImGui::OpenPopup("barmenu");
           grip(ImGui::GetWindowDrawList(), pos, {size.x, 9 * u}, u, ImGui::IsItemHovered());
@@ -420,19 +447,20 @@ ImVec4 App::dockedBars(ImVec4 at, float rightW) {
           ImGui::SetNextItemWidth(size.x - 6 * u);
           if (ImGui::BeginCombo("##which", group.current().c_str(), ImGuiComboFlags_NoArrowButton)) {
             for (int i = 0; i < int(group.bars.size()); ++i)
-              if (ImGui::Selectable(group.bars[std::size_t(i)].c_str(), i == group.open)) l.groups[std::size_t(g)].open = i;
+              if (ImGui::Selectable(group.bars[std::size_t(i)].c_str(), i == group.open)) l.pick(g, i);
             ImGui::EndCombo();
           }
           y += strip;
         }
         // Rows shrink a little before the last ones go into a list.
-        const Toolbar* t = l.find(group.current());
+        const std::string seen = l.shownIn(l.groups[std::size_t(g)]);
+        const Toolbar* t = l.find(seen);
         int rows = 0, inRow = 0, gaps = 0;
         if (t) for (auto& k : t->tools) if (k.gap()) ++gaps, inRow = 0; else if (inRow++ % 2 == 0) ++rows;
         const float room = pos.y + size.y - y - 4 * u, most = std::min(b, 32 * u);
         const float fit = rows ? std::clamp((room - gaps * 7 * u) / rows, 25 * u, most) : most;
         ImGui::SetCursorScreenPos({pos.x + 5 * u, y});
-        barButtons(group.current(), {size.x - 10 * u, room}, fit, true);
+        barButtons(seen, {size.x - 10 * u, room}, fit, true);
       }
       ImGui::End();
       ImGui::PopStyleVar(2);
@@ -448,7 +476,7 @@ void App::floatingBars() {
   for (int g = 0; g < int(l.groups.size()); ++g) {
     BarGroup group = l.groups[std::size_t(g)];
     if (group.edge != Edge::Float) continue;
-    const Toolbar* t = l.find(group.current());
+    const Toolbar* t = l.find(l.shownIn(group));
     if (!t) continue;
     // Wide enough for eight at first; the height follows from the width.
     float all = 0;
@@ -463,7 +491,7 @@ void App::floatingBars() {
       x += w;
     }
     const ImVec2 size{wide, head + float(rows) * b + 2 * u};
-    const std::string id = group.bars.size() == 1 ? group.bars[0] + "###float " + group.bars[0] : "Toolbars###float " + group.bars[0];
+    const std::string id = (group.bars.size() == 1 ? l.shownIn(group) : "Toolbars") + "###float " + group.bars[0];
     const ImVec2 screen = ImGui::GetMainViewport()->Size;    // never out of reach, also on a smaller screen than last time
     const ImVec2 put{std::clamp(group.pos.x * u, 0.f, std::max(0.f, screen.x - size.x)), std::clamp(group.pos.y * u, 0.f, std::max(0.f, screen.y - size.y))};
     ImGui::SetNextWindowPos(put, barsMoved_ ? ImGuiCond_Always : ImGuiCond_Appearing);
@@ -489,7 +517,7 @@ void App::floatingBars() {
       strips_.push_back({{p.x, p.y, p.x + s.x, p.y + ImGui::GetFrameHeight()}, g, int(group.bars.size())});
       if (g < int(l.groups.size())) {
         ImGui::SetCursorScreenPos({c.x, y});
-        barButtons(std::string(l.groups[std::size_t(g)].current()), {s.x - 8 * u, p.y + s.y - y - 3 * u}, b, false);
+        barButtons(l.shownIn(l.groups[std::size_t(g)]), {s.x - 8 * u, p.y + s.y - y - 3 * u}, b, false);
       }
     }
     ImGui::End();

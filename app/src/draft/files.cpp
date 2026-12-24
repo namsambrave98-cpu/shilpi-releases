@@ -274,7 +274,7 @@ bool DraftUi::open(const std::string& path) {
   loadXrefs(*k);
   k->saved = k->db.change();
   // An untouched first drawing gives way to the one opened.
-  if (docs_.size() == 1 && docs_[0]->path.empty() && !docs_[0]->dirty()) docs_.clear();
+  if (docs_.size() == 1 && docs_[0]->path.empty() && !dirty(*docs_[0])) docs_.clear();
   docs_.push_back(std::move(k));
   cur_ = int(docs_.size()) - 1;
   hot_.clear();
@@ -504,15 +504,6 @@ void DraftUi::playScript(const std::string& p) {
     requests();
   }
   print("Script finished.");
-}
-
-bool DraftUi::save(bool as) {
-  if (!as && !d().path.empty()) return saveTo(d().path);
-  std::string def = d().path.empty() ? d().name + ".dwg" : d().name;
-  std::string p = saveFileDialog("Save drawing", {{"AutoCAD and GstarCAD 2018 drawing", {"dwg"}}, {"DXF", {"dxf"}}, {"Akriti drawing text", {"akd"}}}, def);
-  if (p.empty()) return false;
-  if (!handles(p)) p += ".dwg";
-  return saveTo(p);
 }
 
 // ---- plot -------------------------------------------------------------------------------------------------------------

@@ -5,6 +5,7 @@ add_executable(akriti_tests
   test_naming.cpp
   test_commands.cpp
   test_cursor.cpp
+  test_onefile.cpp
   test_fingers.cpp
   test_toolbars.cpp
   ../app/src/toolbars.cpp
@@ -36,7 +37,8 @@ add_executable(akriti_tests
   test_draft_display.cpp
   test_draft_file.cpp
   test_ai.cpp
-  test_ai_chat.cpp)
+  test_ai_chat.cpp
+  test_properties.cpp)
 target_include_directories(akriti_tests PRIVATE ${doctest_SOURCE_DIR}/doctest)
 target_link_libraries(akriti_tests PRIVATE akriti::core akriti::ai)
 if(TARGET OpenNURBS)

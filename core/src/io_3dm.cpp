@@ -196,7 +196,10 @@ static ImportReport importModel(Document& doc, const ONX_Model& model) {
       ON_ClassArray<ON_UserString> us;
       a->GetUserStrings(us);
       for (int i = 0; i < us.Count(); ++i)
-        if (utf8(us[i].m_key) != "Akriti") o.userText[utf8(us[i].m_key)] = utf8(us[i].m_string_value);
+        if (utf8(us[i].m_key) == "AkritiIsocurves") o.isocurves = std::clamp(std::atoi(utf8(us[i].m_string_value).c_str()), 0, 50);
+        else if (utf8(us[i].m_key) != "Akriti") o.userText[utf8(us[i].m_key)] = utf8(us[i].m_string_value);
+      o.castsShadows = a->m_rendering_attributes.m_bCastsShadows;
+      o.receivesShadows = a->m_rendering_attributes.m_bReceivesShadows;
       ON_SimpleArray<int> gl;
       a->GetGroupList(gl);
       for (int i = 0; i < gl.Count(); ++i)
@@ -414,6 +417,13 @@ static void fillModel(ONX_Model& model, const Document& doc, const ExportOptions
       if (!o->bim->material.empty()) attr->SetUserString(L"Material", wide(o->bim->material).Array());
     }
     plot.attributes(*o, *attr);
+    attr->m_rendering_attributes.m_bCastsShadows = o->castsShadows;
+    attr->m_rendering_attributes.m_bReceivesShadows = o->receivesShadows;
+    // Rhino's wires are only shown by Akriti where Akriti was asked to, so a file from Rhino looks as before.
+    if (o->isocurves > 0) {
+      attr->m_wire_density = o->isocurves;
+      attr->SetUserString(L"AkritiIsocurves", wide(std::to_string(o->isocurves)).Array());
+    }
     if (!o->block) looks.object(*o, *attr, geom);
     for (auto* g : more) {
       auto* part = new ON_3dmObjectAttributes(*attr);

@@ -19,7 +19,9 @@ class LayersPanel {
   void draw();              // inside the side panel, or in its own window
   void windows();           // the floating Layers window and the Layer State Manager, when open
   void statusPane();        // the current layer in the status bar, with a list to pick from
-  void objectProperties();  // linetype, print colour, print width and section style of the selection
+  // Rows of a table of the Properties panel, for the selection.
+  void objectProperties();   // linetype, print colour and width
+  void sectionProperties();  // section style
   void openStates() { statesOpen_ = statesFront_ = true; }
   void openWindow() { floating_ = windowFront_ = true; }
   bool floating() const { return floating_; }

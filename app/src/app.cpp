@@ -1,4 +1,5 @@
 #include "app.hpp"
+#include "pick_box.hpp"
 #include "ai_screen.hpp"
 
 #include <akriti/trace.hpp>
@@ -14,6 +15,7 @@
 #include "file_dialog.hpp"
 #include "layers_panel.hpp"
 #include "materials_panel.hpp"
+#include "properties_panel.hpp"
 #include "render_tools.hpp"
 #include "layout_view.hpp"
 
@@ -106,9 +108,19 @@ App::App(render::Gpu& gpu, GLFWwindow* window)
                                                                                             [this] { views_[activeView_].opt.rendered = true, views_[activeView_].opt.shaded = true; },
                                                                                             [this] { showSideTab_ = kMaterialsTab, rightBar_ = true; }});
   layoutsUi_ = std::make_unique<LayoutsUi>(*this);
+  propsUi_ = std::make_unique<PropertiesUi>(*this);
   at("drafting screen");
-  draft_ = std::make_unique<DraftUi>(gpu_, DraftUi::Host{[this] { setPersona(Persona::Model); }, [this] { setPersona(Persona::Bim); }, [this] { requestQuit(); }, [this] { quit_ = true; },
-                                                         [this](const std::string& p) { setPersona(Persona::Model); openFile(p); }, [this] { optionsAt("Drafting Screen"); }});
+  DraftUi::Host host;
+  host.toModel = [this] { changeScreen(Persona::Model); };
+  host.toBim = [this] { changeScreen(Persona::Bim); };
+  host.quit = [this] { requestQuit(); };
+  host.openOther = [this](const std::string& p) { openFile(p); };
+  host.options = [this] { optionsAt("Drafting Screen"); };
+  host.modelChanged = [this](std::uint64_t k) { return modelChanged(k); };
+  host.save = [this](bool as) { return saveDocument(as); };
+  host.close = [this](std::uint64_t k) { closeTab(k); };
+  draft_ = std::make_unique<DraftUi>(gpu_, host);
+  project_ = draft_->current().key;
   at("settings");
   loadPrefs();
   loadBars();
@@ -144,11 +156,13 @@ void App::goodbye() {
   savePrefs();
   draft_->goodbye();
 }
-bool App::quitAsked() const { return quit_ || asked_ || draft_->quitting(); }
+bool App::quitAsked() const { return quit_ || asked_; }
 bool App::rescue() {
   bool kept = false;
   try {
-    if (unsaved()) kept = saveCopy(autosavePath());
+    if (unsaved()) kept = saveCopy(autosavePath(), true);
+    for (auto& [key, p] : shelved_)
+      if (modelChanged(key)) kept = saveCopy(autosavePath().parent_path() / ("Drawing-model-" + std::to_string(key) + ".akr")) || kept;
   } catch (const std::exception& e) {
     trace::note(std::string("the model could not be kept: ") + e.what());
   }
@@ -156,6 +170,7 @@ bool App::rescue() {
 }
 
 bool App::resting() const {
+  if (turn_) return false;
   if (persona_ == Persona::Draft) return draft_->resting();
   return ImGui::GetTime() - lastActive_ > 0.8;
 }
@@ -171,10 +186,10 @@ void App::noticeActivity() {
   if (on) lastActive_ = ImGui::GetTime(), lastSeen_ = seen;
 }
 std::string App::title() const {
-  if (persona_ == Persona::Draft) return draft_->title();
-  std::string t = currentPath_.empty() ? "Untitled" : fileName(currentPath_);
-  if (unsaved()) t += " *";
-  return t + " - Akriti";
+  // One file, one name, whichever screen is up.
+  const std::uint64_t key = persona_ == Persona::Draft ? draft_->current().key : project_;
+  if (const Drawing* k = draft_->find(key)) return k->name + (projectDirty(key) ? " *" : "") + " - Akriti";
+  return "Akriti";
 }
 
 void App::warmUp() {
@@ -202,10 +217,15 @@ void App::print(const std::string& line) {
 // ---- personas --------------------------------------------------------------------------------
 
 void App::setPersona(Persona p) {
+  const bool to2d = p == Persona::Draft, from2d = persona_ == Persona::Draft;
+  // Both screens are looks at one file: what changed on the one being left goes to the other.
+  if (to2d && !from2d && project_) joinSides(onefile::Side::Model), showFromAbove();
+  if (from2d && !to2d && project_) joinSides(onefile::Side::Drawing);
   persona_ = p;
   applyTheme(p != Persona::Draft && lightTheme_);  // the Draft screen is always dark
   if (p == Persona::Draft) return;  // has a screen of its own
   ImGui::GetIO().ConfigFlags &= ~ImGuiConfigFlags_NavEnableKeyboard;  // arrows, Tab and Alt have Rhino's meanings here
+  if (from2d && p == Persona::Model) return;  // the views are as they were left
   for (auto& v : views_) v.opt = render::DisplayOptions{};
   if (p == Persona::Bim) {
     maximized_ = 3;
@@ -354,58 +374,14 @@ void App::submitInput() {
 // ---- files ----------------------------------------------------------------------------------
 
 bool App::unsaved() const {
-  if (doc_.changeCounter() != savedChange_) return true;
+  if (doc_.contentCounter() != savedChange_) return true;
   if (graph_.nodes().empty() && savedGraph_.empty()) return false;
   return (graph_.nodes().empty() ? "" : graph_.toJson()) != savedGraph_;
 }
 
 void App::markSaved() {
-  savedChange_ = doc_.changeCounter();
+  savedChange_ = doc_.contentCounter();
   savedGraph_ = graph_.nodes().empty() ? "" : graph_.toJson();
-}
-
-// Do something that would lose unsaved work: ask first, unless a script is running.
-void App::askThen(std::function<void()> then) {
-  if (scripted_ || !unsaved()) return then();
-  if (persona_ == Persona::Draft) {
-    setPersona(Persona::Model);
-    askedFromDraft_ = true;
-  }
-  asked_ = std::move(then);
-}
-
-// Close Akriti: the model is asked about first, then each open drawing.
-void App::requestQuit() {
-  askThen([this] {
-    if (draft_->dirty()) setPersona(Persona::Draft);
-    draft_->askClose();
-  });
-}
-
-void App::savePrompt() {
-  if (!asked_) return;
-  const char* id = "Save changes?##model";
-  if (!ImGui::IsPopupOpen(id)) ImGui::OpenPopup(id);
-  ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Always, {0.5f, 0.5f});
-  if (!ImGui::BeginPopupModal(id, nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings)) return;
-  ImGui::Text("Save changes to %s?", currentPath_.empty() ? "the model, which has no file yet" : fileName(currentPath_).c_str());
-  ImGui::Spacing();
-  const ImVec2 size{95 * uiPx(), 0};
-  int answer = 0;
-  if (ImGui::Button("Save", size)) answer = 1;
-  ImGui::SameLine();
-  if (ImGui::Button("Don't save", size)) answer = 2;
-  ImGui::SameLine();
-  if (ImGui::Button("Cancel", size) || ImGui::IsKeyPressed(ImGuiKey_Escape, false)) answer = 3;
-  // A save that was called off or failed leaves the question up.
-  if (answer == 1 && !saveDocument(false)) answer = 0;
-  if (answer) ImGui::CloseCurrentPopup();
-  ImGui::EndPopup();
-  if (!answer) return;
-  auto then = std::exchange(asked_, nullptr);
-  const bool back = std::exchange(askedFromDraft_, false);
-  if (answer != 3) then();
-  else if (back) setPersona(Persona::Draft);
 }
 
 void App::newDocument() {
@@ -414,50 +390,21 @@ void App::newDocument() {
 
 void App::startNew() {
   if (session_.status() == CommandSession::Status::Collecting) session_.cancel();
-  doc_ = Document();
-  graph_.fromJson("");
-  grasshopper_->documentReplaced();
-  currentPath_.clear();
-  markSaved();
+  freshProject();
   zoomExtentsAll();
   startTemplate();
   print("New document");
 }
 
-void App::openFile(const std::string& path) {
-  if (DraftUi::handles(path)) {
-    setPersona(Persona::Draft);
-    draft_->open(path);
+void App::loadFile(const std::string& path, bool own) {
+  if (own) {   // a whole file of ours, which takes the place of the one worked on
+    openProject(path, true);
     return;
   }
-  const bool own = path.size() > 4 && path.substr(path.size() - 4) == ".akr";
-  if (own && !scripted_ && unsaved()) return askThen([this, path] { loadFile(path, true); });
-  loadFile(path, own);
-}
-
-void App::loadFile(const std::string& path, bool own) {
   try {
-    if (own) {
-      // A file that can't be read leaves the open model as it was.
-      Document fresh;
-      io::loadAkr(fresh, path);
-      if (session_.status() == CommandSession::Status::Collecting) session_.cancel();
-      doc_ = std::move(fresh);
-      auto g = doc_.state().notes.find("akriti.graph");
-      graph_.fromJson(g != doc_.state().notes.end() ? g->second : "");
-      if (!graph_.nodes().empty()) showNodes_ = true;
-      grasshopper_->documentReplaced();
-      currentPath_ = path;
-      annotation::setFileName(path);
-      annotation::refresh(doc_);
-      if (graph_.anyDirty()) graph_.evaluate(&doc_);  // running its nodes is no change to save
-      markSaved();
-      print("Opened " + fileName(path) + ": " + doc_.summary());
-    } else {
-      auto r = io::importFile(doc_, path);
-      print("Imported " + fileName(path) + ": " + r.summary());
-      for (auto& w : r.warnings) print("  " + w);
-    }
+    auto r = io::importFile(doc_, path);
+    print("Imported " + fileName(path) + ": " + r.summary());
+    for (auto& w : r.warnings) print("  " + w);
     zoomExtentsAll();
   } catch (const std::exception& e) {
     print(std::string("Could not open ") + fileName(path) + ": " + e.what());
@@ -471,28 +418,6 @@ void App::openDialog() {
     return;
   }
   openFile(p);
-}
-
-bool App::saveDocument(bool saveAs) {
-  std::string p = currentPath_;
-  if (saveAs || p.empty()) p = saveFileDialog("Save Akriti document", {{"Akriti", {"akr"}}}, "untitled.akr");
-  if (p.empty()) {
-    if (!nativeDialogsAvailable()) print("No file dialog on this system, so there is nowhere to save to");
-    return false;
-  }
-  try {
-    if (!graph_.nodes().empty()) doc_.setNote("akriti.graph", graph_.toJson());
-    io::saveAkr(doc_, p);
-    currentPath_ = p;
-    annotation::setFileName(p);
-    annotation::refresh(doc_);
-    markSaved();
-    print("Saved " + fileName(p));
-    return true;
-  } catch (const std::exception& e) {
-    print(std::string("Save failed: ") + e.what());
-    return false;
-  }
 }
 
 void App::exportDialog(bool selectedOnly) {
@@ -570,8 +495,10 @@ void App::frame() {
   if (themeDue_) changeTheme(*themeDue_), themeDue_.reset();
   fps_ = ImGui::GetIO().Framerate;
   smooth_.picture(ImGui::GetIO().DeltaTime);
+  finishTurn();
   if (persona_ == Persona::Draft) {
     draft_->frame();
+    savePrompt();
     optionsWindow();
     ai_->draw();
     return;
@@ -593,7 +520,7 @@ void App::frame() {
     if (doc_.get(cageShown_)) pointsOn_.insert(cageShown_), editPoints_.erase(cageShown_), doc_.clearSelection();
   }
   shortcutTaken_ = false;
-  if (!asked_) handleKeys();
+  if (!asked_ && !turn_) handleKeys();
   extraFrame();
   renderFrame();
   applyCPlaneChange();
@@ -665,6 +592,7 @@ void App::frame() {
   layersUi_->windows();
   materialsUi_->windows();
   layoutsUi_->windows();
+  propsUi_->windows();
   savePrompt();
   if (showAbout_) aboutWindow();
   ai_->draw();
@@ -679,166 +607,7 @@ void App::layersPanel() {
   else layersUi_->draw();
 }
 
-void App::propertiesPanel() {
-  const auto& sel = doc_.selection();
-  if (sel.empty()) {
-    ImGui::TextWrapped("%s", doc_.summary().c_str());
-    ImGui::Spacing();
-    ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
-    ImGui::TextWrapped("Select an object to see and edit its properties.");
-    ImGui::PopStyleColor();
-    ImGui::Spacing();
-    ImGui::Text("Units: %s", unitName(doc_.state().units));
-    ImGui::Text("Tolerance: %.4f mm", doc_.state().absoluteTolerance);
-    return;
-  }
-  if (sel.size() > 1) {
-    ImGui::Text("%zu objects selected", sel.size());
-    // A volume of many faces takes time, so a big selection is measured only when asked.
-    static std::pair<std::uint64_t, int> looked{0, 0};
-    if (looked.first != doc_.changeCounter()) {
-      looked = {doc_.changeCounter(), 0};
-      for (auto id : sel)
-        if (auto o = doc_.get(id); o && o->kind() == GeomKind::Solid) looked.second += measure::known(*o) ? 1 : 1 + measure::faces(*o);
-    }
-    if (looked.second > 300) {
-      if (ImGui::Button("Work out the total volume")) measureAll(), looked.first = 0;
-    } else if (looked.second) {
-      double vol = 0;
-      for (auto id : sel)
-        if (auto o = doc_.get(id); o && o->kind() == GeomKind::Solid) vol += measure::volume(*o);
-      if (vol > 0) ImGui::Text("Total volume: %.1f cm³", vol / 1000);
-    }
-    // The outermost group shared by every selected object, if there is one.
-    std::string shared;
-    bool same = true;
-    for (auto id : sel) {
-      auto o = doc_.get(id);
-      std::string g = o && !o->groups.empty() ? o->groups.back() : "";
-      if (id == *sel.begin()) shared = g;
-      else if (g != shared) same = false;
-    }
-    if (same && !shared.empty()) ImGui::Text("Group: %s", shared.c_str());
-    annotationProperties();
-    if (std::all_of(sel.begin(), sel.end(), [&](ObjectId id) { auto o = doc_.get(id); return o && o->light; })) lightProperties({sel.begin(), sel.end()});
-    else materialsUi_->objectProperties();
-    layersUi_->objectProperties();
-    return;
-  }
-  ObjectId id = *sel.begin();
-  auto o = doc_.get(id);
-  if (!o) return;
-  const bool special = o->detail || o->block || o->annotation || hatching::isHatch(*o) || clip::isClippingPlane(*o);
-  ImGui::Text("#%llu  %s", (unsigned long long)id, o->detail ? "detail" : clip::isClippingPlane(*o) ? "clipping plane" : o->annotation ? annotation::kindName(o->annotation->kind).c_str() : hatching::isHatch(*o) ? "hatch" : o->subd ? "SubD" : geomKindName(o->kind()));
-  if (!special) ImGui::TextWrapped("%s", o->subd ? subd::describe(o->subd->cage).c_str() : measure::describe(*o).c_str());
-  if (!o->groups.empty()) {
-    std::string g;
-    for (auto it = o->groups.rbegin(); it != o->groups.rend(); ++it) g += (g.empty() ? "" : " > ") + *it;
-    ImGui::TextWrapped("Group: %s", g.c_str());
-  }
-  annotationProperties();
-  if (o->block) blockProperties(*o);
-  o = doc_.get(id);
-  if (!o) return;
-  std::string name = o->name;
-  if (ImGui::InputText("Name", &name, ImGuiInputTextFlags_EnterReturnsTrue)) {
-    Object m = *o;
-    m.name = name;
-    doc_.replace(id, m);
-  }
-  // Layer
-  const Layer* l = doc_.layer(o->layer);
-  if (ImGui::BeginCombo("Layer", l ? doc_.layerPath(l->id).c_str() : "?")) {
-    for (auto& ly : doc_.state().layers)
-      if (ImGui::Selectable((doc_.layerPath(ly.id) + "##" + std::to_string(ly.id)).c_str(), ly.id == o->layer)) {
-        Object m = *o;
-        m.layer = ly.id;
-        doc_.replace(id, m);
-      }
-    ImGui::EndCombo();
-  }
-  bool byLayer = !o->color.has_value();
-  if (ImGui::Checkbox("Colour by layer", &byLayer)) {
-    Object m = *o;
-    if (byLayer) m.color.reset();
-    else m.color = doc_.displayColor(*o);
-    doc_.replace(id, m);
-  }
-  if (o->color) {
-    float c[3] = {o->color->r / 255.f, o->color->g / 255.f, o->color->b / 255.f};
-    if (ImGui::ColorEdit3("Colour", c)) {
-      Object m = *o;
-      m.color = Color{std::uint8_t(c[0] * 255), std::uint8_t(c[1] * 255), std::uint8_t(c[2] * 255), 255};
-      doc_.replace(id, m);
-    }
-  }
-  if (o->light) {
-    ImGui::SeparatorText("Light");
-    lightProperties({id});
-  } else {
-    materialsUi_->objectProperties();
-  }
-  layoutsUi_->detailProperties(id);
-  clippingProperties(id);
-  layersUi_->objectProperties();
-  ImGui::SeparatorText("Size");
-  // Worked out once for a shape. One with many faces waits until it is asked for.
-  if (!measure::known(*o) && measure::faces(*o) > 60) {
-    auto b = measure::box(*o);
-    ImGui::Text("Box: about %.0f × %.0f × %.0f mm", b.size().x, b.size().y, b.size().z);
-    if (ImGui::Button("Measure it exactly")) measureAll();
-  } else {
-    auto b = measure::exactBox(*o);
-    ImGui::Text("Box: %.3f × %.3f × %.3f mm", b.size().x, b.size().y, b.size().z);
-    if (o->kind() == GeomKind::Solid) ImGui::Text("Volume: %.3f cm³", measure::volume(*o) / 1000);
-    if (o->kind() == GeomKind::Solid || o->kind() == GeomKind::Surface || o->kind() == GeomKind::PolySurface)
-      ImGui::Text("Area: %.3f cm²", measure::area(*o) / 100);
-    if (o->kind() == GeomKind::Curve) ImGui::Text("Length: %.3f mm", measure::length(*o));
-  }
-
-  ImGui::SeparatorText("User text");
-  for (auto& [k, v] : o->userText) {
-    ImGui::PushID(k.c_str());
-    std::string val = v;
-    if (ImGui::InputText(k.c_str(), &val, ImGuiInputTextFlags_EnterReturnsTrue)) {
-      Object m = *o;
-      m.userText[k] = val;
-      doc_.replace(id, m);
-    }
-    ImGui::PopID();
-  }
-  static std::string key, value;
-  ImGui::SetNextItemWidth(90);
-  ImGui::InputTextWithHint("##k", "key", &key);
-  ImGui::SameLine();
-  ImGui::SetNextItemWidth(-40);
-  ImGui::InputTextWithHint("##v", "value", &value);
-  ImGui::SameLine();
-  if (ImGui::Button("+") && !key.empty()) {
-    Object m = *o;
-    m.userText[key] = value;
-    doc_.replace(id, m);
-    key.clear();
-    value.clear();
-  }
-  if (persona_ == Persona::Bim || o->bim) {
-    ImGui::SeparatorText("BIM");
-    BimComponent bc = o->bim.value_or(BimComponent{});
-    bool changed = false;
-    changed |= ImGui::InputText("IFC class", &bc.ifcClass, ImGuiInputTextFlags_EnterReturnsTrue);
-    changed |= ImGui::InputText("Level", &bc.level, ImGuiInputTextFlags_EnterReturnsTrue);
-    changed |= ImGui::InputText("Material", &bc.material, ImGuiInputTextFlags_EnterReturnsTrue);
-    if (changed) {
-      Object m = *o;
-      m.bim = bc;
-      doc_.replace(id, m);
-    }
-  }
-  if (ImGui::CollapsingHeader("Face names")) {
-    for (std::size_t i = 0; i < o->names.faces.size(); ++i)
-      ImGui::BulletText("F%zu  %s", i + 1, o->names.faces[i].c_str());
-  }
-}
+void App::propertiesPanel() { propsUi_->draw(); }
 
 void App::measureAll() {
   for (auto id : doc_.selection())
@@ -1047,6 +816,7 @@ void App::viewport(ViewPanel& v, int index) {
     else layoutsUi_->fit(v, double(pw) / ph);
     v.fitPending = false;
   }
+  turnCamera(v, index);
   ImVec2 p0 = ImGui::GetCursorScreenPos();
   ImGui::SetNextItemAllowOverlap();  // the title sits on top
   ImGui::InvisibleButton("canvas", avail,
@@ -1347,11 +1117,8 @@ void App::viewport(ViewPanel& v, int index) {
     dl->AddText({m.x + 14, m.y + 10}, IM_COL32(20, 20, 20, 255), lab);
   }
   if (modelView(index)) shapeDraw(index, dl);
-  if (windowSelecting_ && activeView_ == index) {
-    bool crossing = m.x < dragStart_.x;
-    dl->AddRectFilled(dragStart_, m, crossing ? IM_COL32(60, 160, 60, 40) : IM_COL32(60, 100, 200, 40));
-    dl->AddRect(dragStart_, m, crossing ? IM_COL32(60, 160, 60, 220) : IM_COL32(60, 100, 200, 220));
-  }
+  // A zoom window is the same box whichever way it is drawn.
+  if (windowSelecting_ && activeView_ == index) drawPickBox(dl, dragStart_, m, !zoomDragging_ && m.x < dragStart_.x, uiPx());
   viewportTitle(v, index, p0);
   inFloat_ ? ImGui::EndChild() : ImGui::End();
   ImGui::PopStyleVar(2);

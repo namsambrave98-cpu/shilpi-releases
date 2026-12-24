@@ -2,6 +2,7 @@
 // batches of named views; the Rendering panel (lights, sun, surroundings, ground, settings); the
 // lights' own view commands; and the display meshes shown over objects.
 #include "app.hpp"
+#include "prop_rows.hpp"
 #include "file_dialog.hpp"
 #include "render_tools.hpp"
 
@@ -594,15 +595,28 @@ void App::lightProperties(const std::vector<ObjectId>& ids) {
   const auto first = doc_.get(ids.front());
   if (!first || !first->light) return;
   LightSource l = *first->light;
-  bool ch = ImGui::Checkbox("On", &l.on);
-  ch |= colour("Colour", l.color);
-  ch |= slide("Strength", l.power, 0, 400, "%.0f %%");
+  bool ch = false;
+  if (!props::begin("light")) return;
+  static const char* kinds[] = {"Point light", "Spotlight", "Light from one direction", "Line that shines", "Panel that shines"};
+  props::say("Type", ids.size() > 1 ? (std::to_string(ids.size()) + " lights").c_str() : kinds[int(l.kind)]);
+  props::row("On");
+  ch |= ImGui::Checkbox("##on", &l.on);
+  props::row("Colour");
+  ch |= colour("##colour", l.color);
+  props::row("Strength");
+  ch |= slide("##power", l.power, 0, 400, "%.0f %%");
   if (l.kind != LightSource::Directional) {
-    ch |= number("Full at (mm)", l.reach);
+    props::row("Full at (mm)");
+    ch |= number("##reach", l.reach);
     ImGui::SetItemTooltip("This far away it lights as strongly as the sun");
   }
-  if (l.kind == LightSource::Spot) ch |= slide("Hard rim", l.hardness, 0, 100, "%.0f %%");
-  ch |= slide("Shadows", l.shadow, 0, 100, "%.0f %%");
+  if (l.kind == LightSource::Spot) {
+    props::row("Hard rim");
+    ch |= slide("##hard", l.hardness, 0, 100, "%.0f %%");
+  }
+  props::row("Shadows");
+  ch |= slide("##shadow", l.shadow, 0, 100, "%.0f %%");
+  props::end();
   if (!ch) return;
   RenderTools& r = *render_;
   l.reach = std::max(1.0, l.reach);

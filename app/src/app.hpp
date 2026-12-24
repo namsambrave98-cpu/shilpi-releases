@@ -16,6 +16,7 @@
 #include <akriti/commands.hpp>
 #include <akriti/cursor.hpp>
 #include <akriti/document.hpp>
+#include <akriti/onefile.hpp>
 #include <akriti/sheets.hpp>
 #include <akriti/subd.hpp>
 #include <akriti/render/viewport.hpp>
@@ -122,6 +123,7 @@ class MaterialsPanel;
 struct RenderTools;  // render_tools.hpp
 class ScreenPicture;
 class LayoutsUi;
+class PropertiesUi;
 // A key and the command it runs; "Ctrl+Shift+E", "Zoom Extents".
 
 // A command answered by the window (New, Zoom, Paste ...) and what it offers on the command line.
@@ -137,6 +139,7 @@ const std::vector<std::string>& fontFamilies();  // for lists of fonts (annotati
 class App {
   friend class AiScreen;  // ai_screen.hpp: AI apps and the AI tab
   friend class LayoutsUi;  // layout_view.cpp draws the page through the same views
+  friend class PropertiesUi;  // properties_panel.cpp: the Properties pages
 
  public:
   App(render::Gpu& gpu, GLFWwindow* window);
@@ -188,6 +191,7 @@ class App {
   void barButtons(const std::string& bar, ImVec2 room, float size, bool upright);
   void barStrip(int group, ImVec2 pos, float width, bool gear);
   void barContextMenu();
+  void toolbarTicks();
   void newBar();
   ImVec4 dockedBars(ImVec4 at, float rightW);         // gives what is left
   void floatingBars();
@@ -458,6 +462,7 @@ class App {
   std::unique_ptr<LayersPanel> layersUi_;    // layers_panel.hpp
   std::unique_ptr<MaterialsPanel> materialsUi_;  // materials_panel.hpp
   std::unique_ptr<LayoutsUi> layoutsUi_;     // layout_view.hpp
+  std::unique_ptr<PropertiesUi> propsUi_;    // properties_panel.hpp
   std::unique_ptr<DraftUi> draft_;           // the 2D drafting screen, draft/ui.hpp
   SnapSettings snaps_;
   SnapResult hoverSnap_;
@@ -709,7 +714,7 @@ class App {
   void moreWindows();
   void runLines(const std::string& text);             // a macro or a file of commands
   std::vector<std::uint8_t> pictureOf(ViewPanel& v, double scaleBy, int& pw, int& ph);
-  bool saveCopy(const std::filesystem::path& path);
+  bool saveCopy(const std::filesystem::path& path, bool withDrawing = false);
   std::filesystem::path autosavePath() const;
   void autosave();
   void startUpNotes();
@@ -757,8 +762,50 @@ class App {
   std::uint64_t savedChange_ = 0;
   std::string savedGraph_;       // the nodes when last saved
   std::function<void()> asked_;  // waits for the answer to "Save changes?"
-  bool askedFromDraft_ = false;
+  std::deque<std::uint64_t> unsavedAsk_;  // the drawings still to be asked about
   bool quit_ = false;
+
+  // ---- one file (onefile_app.cpp): each drawing tab has its model, and they are one file
+  struct Project {
+    Document doc;
+    std::string graph, savedGraph, path;
+    std::uint64_t saved = 0;
+    onefile::Links links;
+    bool joined = false;       // the two sides have been matched once
+  };
+  std::map<std::uint64_t, std::unique_ptr<Project>> shelved_;  // models of the drawings not being worked on
+  std::uint64_t project_ = 0;                                  // the drawing whose model is doc_
+  onefile::Links links_;
+  bool joined_ = false;
+  std::map<ObjectId, std::pair<std::uint64_t, std::vector<std::pair<draft::P2, draft::P2>>>> seenFromAbove_;
+  void switchProject(std::uint64_t drawing);
+  void joinSides(onefile::Side from);
+  void showFromAbove();                       // what only the model holds, onto the drafting screen
+  bool modelChanged(std::uint64_t drawing) const;
+  bool projectDirty(std::uint64_t drawing) const;
+  std::string akrText(Document& doc);         // a model with its drawing, as kept in a .akr
+  bool writeProject(const std::string& path);
+  bool openProject(const std::string& path, bool replace);
+  void freshProject();                        // New on the 3D side: an empty file in place of this one
+  void dropProject(std::uint64_t drawing);
+  void closeTab(std::uint64_t drawing);
+  void askFor(std::vector<std::uint64_t> drawings, std::function<void()> then);
+
+  // ---- the turn between the 2D and the 3D screen
+  struct Turn {
+    int view = -1;                  // the model view that turns
+    int was = -1;                   // what was maximized before
+    double start = -1;
+    render::Camera from, to;
+    std::optional<Persona> then;    // the screen to change to at the end
+    bool ready = false;             // `to` is taken once the view has settled
+  };
+  std::optional<Turn> turn_;
+  void changeScreen(Persona p);     // setPersona, with the turn when a person asked
+  void turnCamera(ViewPanel& v, int index);
+  void finishTurn();
+  int viewOfKind(render::ViewKind k) const;
+  render::Camera fromAbove(const render::Camera& like, double heightPx) const;
   double fps_ = 0;
 };
 

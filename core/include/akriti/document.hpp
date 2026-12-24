@@ -294,6 +294,9 @@ struct Object {
   std::optional<BimComponent> bim;
   std::optional<ParametricComponent> parametric;
   PlotAttributes plot;                // linetype, print colour and width, section style
+  int isocurves = 0;                  // lines along a surface in the views: 0 none, else Rhino's density
+  bool castsShadows = true;           // in Rendered views and Render
+  bool receivesShadows = true;
   LayoutId space = 0;                 // 0 = in the model, else on this layout's page
   std::optional<DetailView> detail;   // a detail on a layout
   std::optional<ClipOptions> clip;    // a clipping plane's settings; empty = cuts everything everywhere
@@ -452,6 +455,8 @@ class Document {
   // Increases on every change to objects, layers or selection. Views poll it.
   // Two documents never give the same number, so it also tells one document from the next.
   std::uint64_t changeCounter() const { return changeCounter_; }
+  // Increases only when what is kept in the file changes: not on selecting or looking.
+  std::uint64_t contentCounter() const { return contentCounter_; }
   // Increases on every undo and redo.
   std::uint64_t restoreCounter() const { return restoreCounter_; }
   // Called after every committed change, undo or redo.
@@ -486,8 +491,9 @@ class Document {
   std::vector<ObjectId> lastCreated_;
   ObjectId nextId_ = 1;
   LayerId nextLayerId_ = 1;
-  std::uint64_t revision_ = 0;
+  std::uint64_t revision_ = freshCounter();   // no two documents give an object the same revision
   std::uint64_t changeCounter_ = freshCounter();
+  std::uint64_t contentCounter_ = freshCounter();
   std::uint64_t restoreCounter_ = 0;
   mutable std::pair<std::uint64_t, std::string> summary_{0, {}};
   mutable ObjectMap specialOf_;                          // the objects special_ was gathered from

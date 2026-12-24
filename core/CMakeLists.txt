@@ -25,6 +25,7 @@ add_library(akriti_core
   src/naming.cpp
   src/geometry.cpp
   src/drafting.cpp
+  src/onefile.cpp
   src/annotation_style.cpp
   src/annotation_build.cpp
   src/annotation_commands.cpp

@@ -387,10 +387,9 @@ void App::menuBar() {
       ImGui::EndMenu();
     }
     if (ImGui::BeginMenu("Toolbars")) {
-      const std::vector<Toolbar> all = bars().bars;
-      for (auto& b : all)
-        if (bool on = bars().shown(b.name); ImGui::MenuItem(b.name.c_str(), nullptr, on)) on ? bars().hide(b.name) : bars().open(b.name);
+      toolbarTicks();
       ImGui::Separator();
+      ImGui::MenuItem("Left side follows the tab", nullptr, &bars().follow);
       if (ImGui::MenuItem("Change them...")) optionsAt("Toolbars");
       menuCommand("Back as they were", "ToolbarReset");
       ImGui::EndMenu();
@@ -435,7 +434,7 @@ void App::menuBar() {
       ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.85f, 0.45f, 0.10f, 1));
       ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1, 1, 1, 1));
     }
-    if (ImGui::SmallButton(labels[i])) setPersona(who[i]);
+    if (ImGui::SmallButton(labels[i])) changeScreen(who[i]);
     if (on) ImGui::PopStyleColor(2);
     ImGui::SameLine(0, 8 * uiPx());
   }

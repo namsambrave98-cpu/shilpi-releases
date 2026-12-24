@@ -225,8 +225,7 @@ void AiScreen::import(const std::string& path) {
 
 void AiScreen::save(const std::string& path) {
   Host::save(path);
-  app_.currentPath_ = path;
-  app_.savedChange_ = app_.doc_.changeCounter();
+  app_.writeProject(path);
 }
 
 // ---- questions ------------------------------------------------------------------------------------
