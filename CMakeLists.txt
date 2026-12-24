@@ -40,6 +40,12 @@ if(MINGW OR (WIN32 AND CMAKE_CXX_COMPILER_ID MATCHES "Clang" AND NOT MSVC))
 elseif(MSVC)
   add_link_options(/STACK:16777216)
 endif()
+# MinGW's GCC assumes that a template function it compiled is the copy the linker keeps, and leaves
+# values in registers that another file's copy overwrites. The nester, built at -O3, crashed this way
+# in the shared random number generator.
+if(MINGW AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+  add_compile_options(-fno-ipa-ra)
+endif()
 include(AkritiDependencies)
 
 # The version the app reports and compares when looking for updates.
