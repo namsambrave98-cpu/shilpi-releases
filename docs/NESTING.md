@@ -34,10 +34,16 @@ That is what a roll and jobs of up to 40 pieces use (small sheet jobs also try t
 Larger jobs on sheets are laid by matching edges. Each free part's outline is held against the open
 edges on the sheet, chord to chord, and every place is judged on a picture of distances: a part
 scores for the share of its outline that has a neighbour close by. The best of all parts goes on, so
-strips of like shape stack side by side at exact angles. For the rest of the time every core takes
-2 to 10 neighbours off a sheet and lays the spot again with them and the parts still waiting, keeping
-what holds more. Many parts wait at first; fewer and fewer towards the end. Every place is confirmed
-with exact geometry.
+strips of like shape stack side by side at exact angles.
+
+For the rest of the time every core improves one sheet at a time. It takes a few neighbours off, or
+nothing, and either lays the spot again or presses in a part that still waits: the part goes where it
+nearly fits, and everything on the sheet moves and turns a little until all are clear again. That
+gathers the loose room between many parts, which no single part could use. Parts that keep going
+without slowly count for more, so the awkward ones do not all end up on the last sheet. When all that
+waits fits one sheet, the emptiest sheet is broken up to try for one fewer. Every place is confirmed
+with exact geometry. Parts with set angles are only moved, not turned, and only parts that may be
+flipped are.
 
 Other ways looked at: no-fit polygon packers such as SVGnest and Deepnest (weaker, discrete
 angles), and the commercial Solid Edge 2D Nesting and NestFab.
@@ -56,5 +62,6 @@ sparrow's published average over 20-minute runs:
 `tools/nest_bench` repeats these.
 
 A real job of 792 hair strips on 3000 x 1500 sheets (gap 5, edge 10, any angle, no flip) takes 16
-sheets and 102 mm of a 17th in 8 minutes on 4 cores. The way small jobs are laid took 22, and
-NestFab took 15 in about 35 minutes. Results vary from run to run by a fraction of a sheet.
+sheets, the last filled to 2304 mm, in 8 minutes on 4 cores (17 sheets in 40 s). NestFab took 15,
+the last filled to 1670 mm, in about 35 minutes. Results vary from run to run by a fraction of a
+sheet, and longer runs still gain.

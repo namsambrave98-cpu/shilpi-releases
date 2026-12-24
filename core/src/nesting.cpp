@@ -7,6 +7,9 @@
 #include <bit>
 #include <chrono>
 #include <cmath>
+#include <deque>
+#include <mutex>
+#include <memory>
 #include <condition_variable>
 #include <memory>
 #include <mutex>
@@ -554,12 +557,14 @@ struct Fitted {                                 // a place: turned by (c, s), th
 struct Chord {                                  // between two points of an outline, a set way apart along it
   float mx, my, dx, dy, bulge;                  // middle, direction, how far the outline stands out from it
   float px, py;                                 // the outline's own point halfway
+  float q1 = 0, q3 = 0;                         // like bulge, a quarter and three quarters of the way
 };
 constexpr int kChords = 3;
 struct Outline {                                // a part (one side up) ready for matching
   std::vector<Chord> chord[kChords];            // of the outline
   std::vector<Chord> inner[kChords];            // of the holes: only others go against these
   std::vector<float> sx, sy;                    // points along the outline, in an order that spreads out early
+  std::vector<V> feel;                          // points along the outline, corners too, for pushing apart
   std::vector<Circle> poles;
   Box box;
   double size = 0;
@@ -567,6 +572,29 @@ struct Outline {                                // a part (one side up) ready fo
 struct Patch {                                  // distances around one placed part
   int x0 = 0, y0 = 0, w = 0, h = 0;
   std::vector<std::uint8_t> d;
+};
+struct Field {                                  // distances around a part in its own frame, less than nought inside
+  double x0 = 0, y0 = 0, cell = 1;
+  int w = 0, h = 0;
+  std::vector<std::int16_t> d;                  // 256 to a cell
+  bool near(double x, double y, double far) const {
+    const int ix = static_cast<int>((x - x0) / cell), iy = static_cast<int>((y - y0) / cell);
+    if (x < x0 || y < y0 || ix >= w - 1 || iy >= h - 1) return false;
+    return d[static_cast<std::size_t>(iy) * static_cast<std::size_t>(w) + static_cast<std::size_t>(ix)] * cell / 256 < far + cell;
+  }
+  double at(double x, double y, double& gx, double& gy) const {
+    const double px = (x - x0) / cell, py = (y - y0) / cell;
+    if (!(px >= 0 && py >= 0 && px < w - 1 && py < h - 1)) return 1e9;
+    const int ix = static_cast<int>(px), iy = static_cast<int>(py);
+    const double u = px - ix, v = py - iy;
+    const std::int16_t* q = d.data() + static_cast<std::size_t>(iy) * static_cast<std::size_t>(w) + static_cast<std::size_t>(ix);
+    const double a = q[0], b = q[1], c = q[w], e = q[w + 1];
+    gx = (b - a) * (1 - v) + (e - c) * v, gy = (c - a) * (1 - u) + (e - b) * u;
+    const double l = std::hypot(gx, gy);
+    if (l < 1) gx = 1, gy = 0;
+    else gx /= l, gy /= l;
+    return ((a * (1 - u) + b * u) * (1 - v) + (c * (1 - u) + e * u) * v) * cell / 256;
+  }
 };
 struct Laid {
   int part = 0, copy = 0;
@@ -612,6 +640,8 @@ class Stacker {
     step_ = std::clamp(round[round.size() / 2] / 90, 3 * cell_, 12 * cell_);
     slot_ = std::clamp(thick[thick.size() / 2], 6 * cell_, 20 * cell_);
     outlines_.resize(shapes_.size() * 2);
+    fields_.resize(outlines_.size());
+    for (std::size_t i = 0; i < outlines_.size(); ++i) once_.emplace_back();
     for (std::size_t p = 0; p < shapes_.size(); ++p)
       if (!shapes_[p].v.empty())
         for (int m = 0; m <= (parts_[p].mayMirror ? 1 : 0); ++m) outlines_[p * 2 + static_cast<std::size_t>(m)] = outline(shapes_[p], m != 0);
@@ -656,11 +686,31 @@ class Stacker {
     double thin = 1e300;
     for (const Waiting& w : wait) thin = std::min(thin, shapes_[static_cast<std::size_t>(w.part)].poles[0].r);
     auto over = [&] { return (stop_ && stop_->load()) || Clock::now() >= until; };
+    // Only the best few of all are ever tried, so what is well below them need not be looked at closely.
+    float bar = -1e8f;
+    std::vector<float> tops;
+    constexpr float margin = 0.15f;
+    auto raise = [&](const Waiting& w) {
+      for (const Seen& s : w.best) {
+        tops.push_back(s.f.score + w.bias);
+        std::push_heap(tops.begin(), tops.end(), std::greater<>());
+        if (tops.size() > 10) std::pop_heap(tops.begin(), tops.end(), std::greater<>()), tops.pop_back();
+      }
+      if (tops.size() == 10) bar = std::max(bar, tops.front() - margin);
+    };
+    auto restart = [&] {
+      bar = -1e8f, tops.clear();
+      if (near) for (const Waiting& w : wait) raise(w);
+    };
     auto scan = [&] {
+      restart();
       std::atomic<std::size_t> next{0};
       auto job = [&](int) {
         for (std::size_t i; (i = next++) < wait.size() && !over();)
-          if (!wait[i].copies.empty()) look(t, wait[i], open);
+          if (!wait[i].copies.empty()) {
+            look(t, wait[i], open, bar);
+            if (near) raise(wait[i]);
+          }
       };
       if (all) all->run(job);
       else job(0);
@@ -731,6 +781,272 @@ class Stacker {
     }
   }
 
+  // Finds a place for one more part where it nearly goes, then pushes everything on the sheet apart until
+  // it does: the little room between many parts adds up. The table is only changed when that works.
+  bool press(Table& t, int part, int copy, const std::vector<Chord>* open, Rng& r, double most, int tries) const {
+    struct Near {
+      Fitted f;
+      bool m;
+      float cost;
+    };
+    std::vector<Near> best;
+    const float need = static_cast<float>(gap_ / cell_ * 8 + kZero), unit = static_cast<float>(cell_ / 8), k = static_cast<float>(1 / cell_);
+    const Part& pt = parts_[static_cast<std::size_t>(part)];
+    for (int m = 0; m <= (pt.mayMirror ? 1 : 0); ++m) {
+      const Outline& o = outline(part, m != 0);
+      const std::size_t n = o.sx.size();
+      auto cost = [&](const Fitted& f, float limit) {
+        const float c = static_cast<float>(f.c) * k, s = static_cast<float>(f.s) * k, x = static_cast<float>(f.x - in_.x0) * k + 0.5f, y = static_cast<float>(f.y - in_.y0) * k + 0.5f;
+        for (const Circle& p : o.poles) {       // lying across something cannot be put right
+          const float px = x + c * static_cast<float>(p.x) - s * static_cast<float>(p.y), py = y + s * static_cast<float>(p.x) + c * static_cast<float>(p.y);
+          if (!(px >= 0 && py >= 0 && px < static_cast<float>(w_) && py < static_cast<float>(h_))) return 1e9f;
+          if (static_cast<float>(t.d[static_cast<std::size_t>(py) * static_cast<std::size_t>(w_) + static_cast<std::size_t>(px)]) < need + std::min(static_cast<float>(0.4 * p.r) / unit, 150.f)) return 1e9f;
+        }
+        float sum = 0;
+        for (std::size_t i = 0; i < n;) {
+          const std::size_t e = std::min(n, i + 8);
+          for (; i < e; ++i) {
+            const float px = x + c * o.sx[i] - s * o.sy[i], py = y + s * o.sx[i] + c * o.sy[i];
+            const float qx = std::clamp(px, 0.f, static_cast<float>(w_ - 1)), qy = std::clamp(py, 0.f, static_cast<float>(h_ - 1));
+            sum += std::max(0.f, need - static_cast<float>(t.d[static_cast<std::size_t>(qy) * static_cast<std::size_t>(w_) + static_cast<std::size_t>(qx)])) * unit + 2 * (std::abs(px - qx) + std::abs(py - qy)) * static_cast<float>(cell_);
+          }
+          if (sum > limit * static_cast<float>(n) || sum > limit * (static_cast<float>(i) * 1.5f + 24)) return 1e9f;
+        }
+        return sum / static_cast<float>(n);
+      };
+      const float high = static_cast<float>(0.5 * slot_), low = static_cast<float>(-0.4 * slot_);
+      for (int q = 1; q < kChords; ++q)
+        for (std::size_t ia = r() % 4; ia < open[q].size(); ia += 4) {
+          const Chord& a = open[q][ia];
+          for (std::size_t ib = static_cast<std::size_t>(std::lower_bound(o.chord[q].begin(), o.chord[q].end(), low - a.bulge, [](const Chord& c, float v) { return c.bulge < v; }) - o.chord[q].begin()); ib < o.chord[q].size(); ++ib) {
+            const Chord& b = o.chord[q][ib];
+            const float over = a.bulge + b.bulge;
+            if (over > high) break;
+            Fitted f;
+            f.c = -(b.dx * a.dx + b.dy * a.dy), f.s = -(b.dx * a.dy - b.dy * a.dx);
+            if (!allowed(pt, f)) continue;
+            const float out = static_cast<float>(gap_) + std::max(0.f, 0.5f * over);
+            f.x = a.mx + a.dy * out - (f.c * b.mx - f.s * b.my), f.y = a.my - a.dx * out - (f.s * b.mx + f.c * b.my);
+            const float v = cost(f, best.size() == 4 ? best.back().cost : static_cast<float>(most));
+            if (v > 1e8f) continue;
+            bool same = false;
+            for (std::size_t i = 0; i < best.size() && !same; ++i)
+              if (best[i].m == (m != 0) && std::abs(best[i].f.x - f.x) + std::abs(best[i].f.y - f.y) < 3 * step_ && std::abs(best[i].f.c - f.c) + std::abs(best[i].f.s - f.s) < 0.15) {
+                same = true;
+                if (v < best[i].cost) best[i] = {f, m != 0, v};
+              }
+            if (!same) {
+              if (best.size() == 4) best.pop_back();
+              best.push_back({f, m != 0, v});
+            }
+            std::sort(best.begin(), best.end(), [](const Near& x, const Near& y) { return x.cost < y.cost; });
+          }
+        }
+    }
+    for (std::size_t i = 0; i < best.size() && static_cast<int>(i) < tries; ++i) {
+      std::vector<Laid> it = t.it;
+      it.push_back({part, copy, best[i].m, best[i].f, nullptr, nullptr});
+      if (!relax(it)) continue;
+      t.it = std::move(it);
+      redraw(t);
+      return true;
+    }
+    return false;
+  }
+  bool allowed(const Part& pt, Fitted& f) const {
+    if (pt.angles.empty()) return true;
+    const double want = std::atan2(f.s, f.c);
+    double off = 1e9, to = 0;
+    for (double q : pt.angles) {
+      const double d = std::abs(std::remainder(q - want, 2 * kPi));
+      if (d < off) off = d, to = q;
+    }
+    f.c = std::cos(to), f.s = std::sin(to);
+    return off <= 0.2;
+  }
+
+  // Pushes parts apart until all are clear. Every point of an outline that is too close to another part
+  // asks both to give way; each part then makes the move that answers best to all that is asked of it.
+  bool relax(std::vector<Laid>& it) const {
+    struct Body {
+      const Outline* o;
+      const Field* f;
+      double cx, cy;                            // the middle, in the part's own frame
+      double lever;
+      double x, y, c, s;                        // x, y: of the middle
+      double vx = 0, vy = 0, vt = 0;
+      double a[6], b[3];
+      bool turns, moved = false, awake = true;
+      double slid = 1e300;                      // since its touches were looked up
+      Box box;
+    };
+    struct Touch {                              // points of one part that are close to another, or to the border (j < 0)
+      int j;
+      std::vector<int> k;
+    };
+    const std::size_t n = it.size();
+    std::vector<Body> body(n);
+    for (std::size_t i = 0; i < n; ++i) {
+      Body& b = body[i];
+      const Laid& l = it[i];
+      b.o = &outline(l.part, l.m), b.f = &field(l.part, l.m);
+      b.cx = (b.o->box.x0 + b.o->box.x1) / 2, b.cy = (b.o->box.y0 + b.o->box.y1) / 2;
+      b.lever = std::max(1e-9, std::hypot(b.o->box.w(), b.o->box.h()) / 3);
+      b.c = l.at.c, b.s = l.at.s;
+      b.x = l.at.x + b.c * b.cx - b.s * b.cy, b.y = l.at.y + b.s * b.cx + b.c * b.cy;
+      b.turns = parts_[static_cast<std::size_t>(l.part)].angles.empty();
+    }
+    std::vector<std::vector<Touch>> touch(n);
+    const double fc = body[0].f->cell, reach = 3 * fc, far = gap_ + reach;
+    double extra = 0.08 * fc;
+    std::vector<char> anew(n);
+    std::vector<V> at;
+    auto gather = [&] {                         // for the parts that have moved far enough to matter
+      bool any = false;
+      for (std::size_t i = 0; i < n; ++i) {
+        Body& b = body[i];
+        anew[i] = b.slid > 0.45 * reach;
+        if (!anew[i]) continue;
+        any = true;
+        b.slid = 0;
+        b.box = {};
+        const double hx = b.o->box.w() / 2 + reach, hy = b.o->box.h() / 2 + reach, ax = std::abs(b.c) * hx + std::abs(b.s) * hy, ay = std::abs(b.s) * hx + std::abs(b.c) * hy;
+        b.box.add({b.x - ax, b.y - ay}), b.box.add({b.x + ax, b.y + ay});
+      }
+      if (!any) return;
+      for (std::size_t i = 0; i < n; ++i) {
+        const Body& a = body[i];
+        if (anew[i]) touch[i].clear();
+        else std::erase_if(touch[i], [&](const Touch& w) { return w.j >= 0 && anew[static_cast<std::size_t>(w.j)]; });
+        at.clear();
+        auto points = [&] {
+          if (at.empty())
+            for (V q : a.o->feel) at.push_back({a.x + a.c * (q.x - a.cx) - a.s * (q.y - a.cy), a.y + a.s * (q.x - a.cx) + a.c * (q.y - a.cy)});
+        };
+        if (anew[i] && !(a.box.x0 > in_.x0 && a.box.x1 < in_.x1 && a.box.y0 > in_.y0 && a.box.y1 < in_.y1)) {
+          points();
+          Touch w{-1, {}};
+          for (std::size_t k = 0; k < at.size(); ++k)
+            if (at[k].x - in_.x0 < reach || in_.x1 - at[k].x < reach || at[k].y - in_.y0 < reach || in_.y1 - at[k].y < reach) w.k.push_back(static_cast<int>(k));
+          if (!w.k.empty()) touch[i].push_back(std::move(w));
+        }
+        for (std::size_t j = 0; j < n; ++j) {
+          const Body& b = body[j];
+          if (j == i || !(anew[i] || anew[j]) || a.box.x0 - gap_ > b.box.x1 || b.box.x0 > a.box.x1 + gap_ || a.box.y0 - gap_ > b.box.y1 || b.box.y0 > a.box.y1 + gap_) continue;
+          points();
+          Touch w{static_cast<int>(j), {}};
+          const Box& f = b.o->box;
+          const double fx0 = f.x0 - far - b.cx, fx1 = f.x1 + far - b.cx, fy0 = f.y0 - far - b.cy, fy1 = f.y1 + far - b.cy;
+          for (std::size_t k = 0; k < at.size(); ++k) {
+            const double ux = at[k].x - b.x, uy = at[k].y - b.y, lx = b.c * ux + b.s * uy, ly = b.c * uy - b.s * ux;
+            if (lx > fx0 && lx < fx1 && ly > fy0 && ly < fy1 && b.f->near(b.cx + lx, b.cy + ly, far)) w.k.push_back(static_cast<int>(k));
+          }
+          if (!w.k.empty()) touch[i].push_back(std::move(w));
+        }
+      }
+    };
+    double last = 1e300;
+    bool everything = true;
+    int finals = 0;
+    for (int round = 0; round < 300; ++round) {
+      gather();
+      for (Body& b : body) std::fill(b.a, b.a + 6, 0.0), std::fill(b.b, b.b + 3, 0.0);
+      double worst = 0, sum = 0;
+      const double target = gap_ + extra;
+      auto ask = [&](Body& b, double nx, double ny, double rx, double ry, double depth) {
+        const double jt = b.turns ? (rx * ny - ry * nx) / b.lever : 0;
+        b.a[0] += nx * nx, b.a[1] += nx * ny, b.a[2] += nx * jt, b.a[3] += ny * ny, b.a[4] += ny * jt, b.a[5] += jt * jt;
+        b.b[0] += nx * depth, b.b[1] += ny * depth, b.b[2] += jt * depth;
+      };
+      for (std::size_t i = 0; i < n; ++i) {
+        Body& a = body[i];
+        for (const Touch& w : touch[i]) {
+          if (!everything && !a.awake && (w.j < 0 || !body[static_cast<std::size_t>(w.j)].awake)) continue;
+          for (int k : w.k) {
+            const V q = a.o->feel[static_cast<std::size_t>(k)];
+            const double rx = a.c * (q.x - a.cx) - a.s * (q.y - a.cy), ry = a.s * (q.x - a.cx) + a.c * (q.y - a.cy), px = a.x + rx, py = a.y + ry;
+            if (w.j < 0) {
+              const double e = extra * 0.5;
+              const double d[4] = {in_.x0 + e - px, px - in_.x1 + e, in_.y0 + e - py, py - in_.y1 + e};
+              for (int g = 0; g < 4; ++g)
+                if (d[g] > 0) ask(a, g == 0 ? 1 : g == 1 ? -1 : 0, g == 2 ? 1 : g == 3 ? -1 : 0, rx, ry, 2 * d[g]), worst = std::max(worst, d[g]), sum += d[g] * d[g];
+              continue;
+            }
+            Body& b = body[static_cast<std::size_t>(w.j)];
+            const double ux = px - b.x, uy = py - b.y;
+            double gx = 0, gy = 0;
+            const double d = b.f->at(b.cx + b.c * ux + b.s * uy, b.cy - b.s * ux + b.c * uy, gx, gy), depth = target - d;
+            if (depth <= 0) continue;
+            const double nx = b.c * gx - b.s * gy, ny = b.s * gx + b.c * gy;
+            worst = std::max(worst, depth), sum += depth * depth;
+            ask(a, nx, ny, rx, ry, depth);
+            ask(b, -nx, -ny, ux, uy, depth);
+          }
+        }
+      }
+      everything = false;
+      if (worst < 0.06 * fc + (extra - 0.08 * fc) * 0.3) {               // looks clear: now exactly
+        ++finals;
+        std::vector<Laid> now = it;
+        std::vector<Geo> g(1);
+        bool ok = true;
+        for (std::size_t i = 0; i < n && ok; ++i) {
+          const Body& b = body[i];
+          if (!b.moved && now[i].g) continue;
+          Laid& l = now[i];
+          l.at.c = b.c, l.at.s = b.s, l.at.x = b.x - (b.c * b.cx - b.s * b.cy), l.at.y = b.y - (b.s * b.cx + b.c * b.cy);
+          l.g = geo(l.part, l.m, l.at), l.patch = nullptr;
+          ok = l.g->box.within(in_);
+        }
+        for (std::size_t i = 0; i < n && ok; ++i)
+          for (std::size_t j = i + 1; j < n && ok; ++j)
+            if (body[i].moved || body[j].moved || j + 1 == n) ok = !collide(shapes_[static_cast<std::size_t>(now[i].part)], *now[i].g, shapes_[static_cast<std::size_t>(now[j].part)], *now[j].g, gap_);
+        if (ok) {
+          it = std::move(now);
+          return true;
+        }
+        if (finals == 5) return false;
+        extra += 0.08 * fc;
+        everything = true;
+        last = 1e300;
+        continue;
+      }
+      if (round % 12 == 11) {
+        if (sum > 0.75 * last) return false;
+        last = sum;
+      }
+      for (Body& b : body) {
+        b.awake = false;
+        const double tr = b.a[0] + b.a[3] + b.a[5];
+        double mx = 0, my = 0, mt = 0;
+        if (tr > 0) {
+          const double l = 0.02 * tr + 0.5, A = b.a[0] + l, B = b.a[1], C = b.a[2], D = b.a[3] + l, E = b.a[4], F = b.a[5] + l;
+          const double c0 = D * F - E * E, c1 = C * E - B * F, c2 = B * E - C * D, det = A * c0 + B * c1 + C * c2;
+          mx = (c0 * b.b[0] + c1 * b.b[1] + c2 * b.b[2]) / det;
+          my = (c1 * b.b[0] + (A * F - C * C) * b.b[1] + (B * C - A * E) * b.b[2]) / det;
+          mt = (c2 * b.b[0] + (B * C - A * E) * b.b[1] + (A * D - B * B) * b.b[2]) / det;
+        }
+        b.vx = 0.7 * b.vx + 0.4 * mx, b.vy = 0.7 * b.vy + 0.4 * my, b.vt = 0.7 * b.vt + 0.4 * mt;
+        double go = std::hypot(b.vx, b.vy) + 1.5 * std::abs(b.vt);
+        if (go < 1e-4 * fc) continue;
+        if (go > 1.5 * fc) b.vx *= 1.5 * fc / go, b.vy *= 1.5 * fc / go, b.vt *= 1.5 * fc / go, go = 1.5 * fc;
+        b.moved = b.awake = true;
+        b.slid += go;
+        b.x += b.vx, b.y += b.vy;
+        if (b.turns) {
+          const double q = b.vt / b.lever, l = std::sqrt(1 + q * q), c = (b.c - q * b.s) / l, s = (b.s + q * b.c) / l;
+          b.c = c, b.s = s;
+        }
+      }
+    }
+    return false;
+  }
+  const Field& field(int part, bool m) const {
+    const std::size_t k = static_cast<std::size_t>(part) * 2 + (m ? 1 : 0);
+    std::call_once(once_[k], [&] { fields_[k] = makeField(shapes_[static_cast<std::size_t>(part)], m); });
+    return *fields_[k];
+  }
+
   void put(Table& t, Laid l) const {
     if (!l.patch) l.patch = patch(l);
     merge(t.d, *l.patch);
@@ -752,6 +1068,7 @@ class Stacker {
     return g;
   }
   const Box& room() const { return in_; }
+  double thickness() const { return slot_; }
   int freeAt(const Table& t, V p) const {       // how far a point of the room is from what is there, roughly
     const int x = std::clamp(static_cast<int>((p.x - in_.x0) / cell_), 0, w_ - 1), y = std::clamp(static_cast<int>((p.y - in_.y0) / cell_), 0, h_ - 1);
     return t.d[static_cast<std::size_t>(y) * static_cast<std::size_t>(w_) + static_cast<std::size_t>(x)];
@@ -779,6 +1096,66 @@ class Stacker {
   std::vector<Outline> outlines_;
   std::vector<std::uint8_t> border_;
   float worth_[256];
+
+  mutable std::deque<std::once_flag> once_;
+  mutable std::vector<std::unique_ptr<const Field>> fields_;
+
+  std::unique_ptr<const Field> makeField(const Shape& s, bool mirrored) const {
+    auto f = std::make_unique<Field>();
+    f->cell = 1.5 * cell_;
+    const double far = std::max(gap_ / f->cell + 5, 0.6 * slot_ / f->cell + 1);
+    std::vector<V> q;
+    Box b;
+    for (V v : s.v) q.push_back({mirrored ? -v.x : v.x, v.y}), b.add(q.back());
+    f->x0 = b.x0 - far * f->cell, f->y0 = b.y0 - far * f->cell;
+    f->w = static_cast<int>(b.w() / f->cell + 2 * far) + 2, f->h = static_cast<int>(b.h() / f->cell + 2 * far) + 2;
+    for (V& v : q) v = {(v.x - f->x0) / f->cell, (v.y - f->y0) / f->cell};
+    const std::size_t w = static_cast<std::size_t>(f->w);
+    const std::vector<float> d2 = distances(q, s.next, f->w, f->h, far);
+    f->d.resize(d2.size());
+    for (std::size_t i = 0; i < d2.size(); ++i) f->d[i] = static_cast<std::int16_t>(std::min(32000.f, std::sqrt(d2[i]) * 256));
+    inside(q, s.next, f->w, f->h, [&](int x, int y) {
+      std::int16_t& c = f->d[static_cast<std::size_t>(y) * w + static_cast<std::size_t>(x)];
+      c = static_cast<std::int16_t>(-c);
+    });
+    return f;
+  }
+  // Squared distances to the outlines, up to `far`, all in cells.
+  static std::vector<float> distances(const std::vector<V>& q, const std::vector<int>& next, int w, int h, double far) {
+    std::vector<float> d2(static_cast<std::size_t>(w) * static_cast<std::size_t>(h), static_cast<float>(far * far));
+    for (std::size_t i = 0; i < q.size(); ++i) {
+      const V a = q[i], c = q[static_cast<std::size_t>(next[i])];
+      const int x0 = std::max(0, static_cast<int>(std::min(a.x, c.x) - far)), x1 = std::min(w - 1, static_cast<int>(std::max(a.x, c.x) + far) + 1);
+      const int y0 = std::max(0, static_cast<int>(std::min(a.y, c.y) - far)), y1 = std::min(h - 1, static_cast<int>(std::max(a.y, c.y) + far) + 1);
+      const float dx = static_cast<float>(c.x - a.x), dy = static_cast<float>(c.y - a.y), il = 1 / std::max(dx * dx + dy * dy, 1e-12f), ax = static_cast<float>(a.x);
+      for (int y = y0; y <= y1; ++y) {
+        float* row = d2.data() + static_cast<std::size_t>(y) * static_cast<std::size_t>(w);
+        const float ry = static_cast<float>(y - a.y);
+        for (int x = x0; x <= x1; ++x) {
+          const float rx = static_cast<float>(x) - ax;
+          float u = (rx * dx + ry * dy) * il;
+          u = u < 0 ? 0 : u > 1 ? 1 : u;
+          const float ex = rx - u * dx, ey = ry - u * dy, e = ex * ex + ey * ey;
+          row[x] = e < row[x] ? e : row[x];
+        }
+      }
+    }
+    return d2;
+  }
+  template <class F>
+  static void inside(const std::vector<V>& q, const std::vector<int>& next, int w, int h, F&& each) {
+    std::vector<double> xs;
+    for (int y = 0; y < h; ++y) {
+      xs.clear();
+      for (std::size_t i = 0; i < q.size(); ++i) {
+        const V a = q[i], c = q[static_cast<std::size_t>(next[i])];
+        if ((a.y > y) != (c.y > y)) xs.push_back(a.x + (y - a.y) * (c.x - a.x) / (c.y - a.y));
+      }
+      std::sort(xs.begin(), xs.end());
+      for (std::size_t k = 0; k + 1 < xs.size(); k += 2)
+        for (int x = std::max(0, static_cast<int>(std::ceil(xs[k]))); x < w && x <= xs[k + 1]; ++x) each(x, y);
+    }
+  }
 
   std::uint8_t code(double d) const { return static_cast<std::uint8_t>(std::clamp(static_cast<int>(std::lround(d / cell_ * 8)) + kZero, 0, 255)); }
   const Outline& outline(int part, bool m) const { return outlines_[static_cast<std::size_t>(part) * 2 + (m ? 1 : 0)]; }
@@ -843,22 +1220,28 @@ class Stacker {
           if (l < step_ * m * 0.4) continue;
           const double dx = (b.x - a.x) / l, dy = (b.y - a.y) / l;
           const double bulge = (c.x - a.x) * dy - (c.y - a.y) * dx;         // outwards is to the right
+          auto out = [&](int e) {
+            const V u = q[static_cast<std::size_t>((i + e) % n)];
+            return static_cast<float>((u.x - a.x) * dy - (u.y - a.y) * dx);
+          };
           (loop == 0 ? o.chord : o.inner)[k].push_back({static_cast<float>((a.x + b.x) / 2), static_cast<float>((a.y + b.y) / 2), static_cast<float>(dx), static_cast<float>(dy),
-                                                        static_cast<float>(bulge), static_cast<float>(c.x), static_cast<float>(c.y)});
+                                                        static_cast<float>(bulge), static_cast<float>(c.x), static_cast<float>(c.y), out(m / 4), out(m - m / 4)});
         }
       }
       if (loop == 0) {
         o.size = whole;
         for (V v : p) o.box.add(v);
         std::vector<V> pts = points(std::max(16, static_cast<int>(whole / (4 * cell_))));
+        o.feel = points(std::max(12, static_cast<int>(whole / (7 * cell_))));
         // Corners are what run into things first.
         for (std::size_t i = 0; i < p.size(); ++i) {
           const V a = p[(i + p.size() - 1) % p.size()], b = p[i], c = p[(i + 1) % p.size()];
           const double u = std::hypot(b.x - a.x, b.y - a.y) * std::hypot(c.x - b.x, c.y - b.y);
-          if (u > 0 && ((b.x - a.x) * (c.x - b.x) + (b.y - a.y) * (c.y - b.y)) / u < 0.7) pts.push_back(b);
+          if (u > 0 && ((b.x - a.x) * (c.x - b.x) + (b.y - a.y) * (c.y - b.y)) / u < 0.7) pts.push_back(b), o.feel.push_back(b);
         }
         std::size_t stride = std::max<std::size_t>(1, static_cast<std::size_t>(static_cast<double>(pts.size()) * 0.381966));
         while (std::gcd(stride, pts.size()) != 1) ++stride;
+        for (auto& set : o.chord) std::sort(set.begin(), set.end(), [](const Chord& a, const Chord& b) { return a.bulge < b.bulge; });
         for (std::size_t i = 0, k = 0; i < pts.size(); ++i, k = (k + stride) % pts.size()) o.sx.push_back(static_cast<float>(pts[k].x)), o.sy.push_back(static_cast<float>(pts[k].y));
       }
     }
@@ -866,7 +1249,7 @@ class Stacker {
   }
 
   // The share of the outline that is close to something; far below nought when it runs into something.
-  float judge(const Table& t, const Outline& o, const Fitted& f, float atLeast = -1e8f) const {
+  float judge(const Table& t, const Outline& o, const Fitted& f, float atLeast = -1e8f, bool hurry = false) const {
     const float k = static_cast<float>(1 / cell_), c = static_cast<float>(f.c) * k, s = static_cast<float>(f.s) * k;
     const float x = static_cast<float>(f.x - in_.x0) * k + 0.5f, y = static_cast<float>(f.y - in_.y0) * k + 0.5f;
     const std::uint8_t* d = t.d.data();
@@ -884,6 +1267,8 @@ class Stacker {
         if (!(px >= 0 && py >= 0 && px < static_cast<float>(w_) && py < static_cast<float>(h_))) return -1e9f;
         sum += worth_[d[static_cast<std::size_t>(py) * static_cast<std::size_t>(w_) + static_cast<std::size_t>(px)]];
       }
+      // The points are spread out: a poor share so far is a poor share.
+      if (hurry && i >= 24 && sum / static_cast<float>(i) + 1.f / std::sqrt(static_cast<float>(i)) < atLeast) return -1e9f;
       if (sum < -20 || sum + static_cast<float>(n - i) < atLeast * static_cast<float>(n)) return -1e9f;
     }
     return sum / static_cast<float>(n);
@@ -953,6 +1338,14 @@ class Stacker {
     return false;
   }
 
+  public:
+  // Every edge on the sheet with some room beside it.
+  void allEdges(const Table& t, double thin, std::vector<Chord>* open) const {
+    edges(t, nullptr, thin, nullptr, open);
+    for (const Laid& l : t.it) edges(t, &l, thin, nullptr, open);
+  }
+  double radius(int p) const { return shapes_[static_cast<std::size_t>(p)].poles[0].r; }
+ private:
   // The chords of a placed part (or of the sheet's border) that still have room beside them.
   void edges(const Table& t, const Laid* l, double thin, const Spot* near, std::vector<Chord>* open) const {
     const double probe = gap_ + thin, need = std::min((gap_ + 0.85 * thin) / cell_ * 8, 185.0);
@@ -971,7 +1364,7 @@ class Stacker {
       for (int k = 0; k < kChords; ++k)
         for (const auto* set : {&o.chord[k], &o.inner[k]})
           for (const Chord& a : *set)
-            add(k, {x + c * a.mx - s * a.my, y + s * a.mx + c * a.my, c * a.dx - s * a.dy, s * a.dx + c * a.dy, a.bulge, x + c * a.px - s * a.py, y + s * a.px + c * a.py});
+            add(k, {x + c * a.mx - s * a.my, y + s * a.mx + c * a.my, c * a.dx - s * a.dy, s * a.dx + c * a.dy, a.bulge, x + c * a.px - s * a.py, y + s * a.px + c * a.py, a.q1, a.q3});
       return;
     }
     // The border: what is outside it is material, `gap` further out.
@@ -989,7 +1382,7 @@ class Stacker {
   }
 
   // Lays the part against every open chord and keeps the best few places.
-  void look(const Table& t, Waiting& w, const std::vector<Chord>* open) const {
+  void look(const Table& t, Waiting& w, const std::vector<Chord>* open, float bar) const {
     constexpr std::size_t kKeep = 6;
     const Part& part = parts_[static_cast<std::size_t>(w.part)];
     const float most = static_cast<float>(2.5 * cell_), gap = static_cast<float>(gap_);
@@ -1008,14 +1401,20 @@ class Stacker {
       const auto at = std::find_if(w.best.begin(), w.best.end(), [&](const Seen& s) { return s.f.score < f.score; });
       w.best.insert(at, {f, m, false});
     };
+    // A slide along the edge is covered by stepping on one side alone.
+    static constexpr std::size_t stride[kChords] = {6, 2, 3};
     for (int m = 0; m <= (part.mayMirror ? 1 : 0); ++m) {
       const Outline& o = outline(w.part, m != 0);
       for (int k = 0; k < kChords; ++k)
-        for (std::size_t ia = 0; ia < open[k].size(); ia += k ? 1 : 2)
-          for (std::size_t ib = 0; ib < o.chord[k].size(); ib += k ? 1 : 2) {
+        for (std::size_t ia = 0; ia < open[k].size(); ia += stride[k])
+          for (std::size_t ib = static_cast<std::size_t>(std::lower_bound(o.chord[k].begin(), o.chord[k].end(), loose[k] - open[k][ia].bulge, [](const Chord& c, float v) { return c.bulge < v; }) - o.chord[k].begin()); ib < o.chord[k].size(); ++ib) {
             const Chord &a = open[k][ia], &b = o.chord[k][ib];
             const float over = a.bulge + b.bulge;
-            if (over > most || over < loose[k]) continue;
+            if (over > most) break;
+            if (k) {                            // the quarters have to agree too
+              const float u = a.q1 + b.q3, v = a.q3 + b.q1, high = std::max(0.f, over) + most, low = 1.5f * loose[k];
+              if (u > high || v > high || u < low || v < low) continue;
+            }
             const float out = gap + std::max(0.f, over);
             Fitted f;
             // b's direction turned onto the opposite of a's
@@ -1032,7 +1431,7 @@ class Stacker {
               f.c = std::cos(to), f.s = std::sin(to);
             }
             f.x = x - (f.c * b.mx - f.s * b.my), f.y = y - (f.s * b.mx + f.c * b.my);
-            f.score = judge(t, o, f, w.best.size() == kKeep ? w.best.back().f.score : -1e8f);
+            f.score = judge(t, o, f, std::max(bar - w.bias, w.best.size() == kKeep ? w.best.back().f.score : -1e8f), true);
             if (f.score > -1e8f) offer(f, m != 0);
           }
     }
@@ -1047,42 +1446,15 @@ class Stacker {
     out->x0 = std::max(0, static_cast<int>(std::floor((b.x0 - in_.x0) / cell_ - far))), out->y0 = std::max(0, static_cast<int>(std::floor((b.y0 - in_.y0) / cell_ - far)));
     out->w = std::min(w_, static_cast<int>(std::ceil((b.x1 - in_.x0) / cell_ + far)) + 1) - out->x0, out->h = std::min(h_, static_cast<int>(std::ceil((b.y1 - in_.y0) / cell_ + far)) + 1) - out->y0;
     const std::size_t w = static_cast<std::size_t>(out->w);
-    std::vector<float> d2(w * static_cast<std::size_t>(out->h), static_cast<float>(far * far));
     std::vector<V> q;
     for (V p : v) q.push_back({(p.x - in_.x0) / cell_ - out->x0, (p.y - in_.y0) / cell_ - out->y0});
-    for (std::size_t i = 0; i < q.size(); ++i) {
-      const V a = q[i], c = q[static_cast<std::size_t>(sh.next[i])];
-      const int x0 = std::max(0, static_cast<int>(std::min(a.x, c.x) - far)), x1 = std::min(out->w - 1, static_cast<int>(std::max(a.x, c.x) + far) + 1);
-      const int y0 = std::max(0, static_cast<int>(std::min(a.y, c.y) - far)), y1 = std::min(out->h - 1, static_cast<int>(std::max(a.y, c.y) + far) + 1);
-      const float dx = static_cast<float>(c.x - a.x), dy = static_cast<float>(c.y - a.y), il = 1 / std::max(dx * dx + dy * dy, 1e-12f), ax = static_cast<float>(a.x);
-      for (int y = y0; y <= y1; ++y) {
-        float* row = d2.data() + static_cast<std::size_t>(y) * w;
-        const float ry = static_cast<float>(y - a.y);
-        for (int x = x0; x <= x1; ++x) {
-          const float rx = static_cast<float>(x) - ax;
-          float u = (rx * dx + ry * dy) * il;
-          u = u < 0 ? 0 : u > 1 ? 1 : u;
-          const float ex = rx - u * dx, ey = ry - u * dy, e = ex * ex + ey * ey;
-          row[x] = e < row[x] ? e : row[x];
-        }
-      }
-    }
+    const std::vector<float> d2 = distances(q, sh.next, out->w, out->h, far);
     out->d.resize(d2.size());
     for (std::size_t i = 0; i < d2.size(); ++i) out->d[i] = static_cast<std::uint8_t>(std::min(255.f, std::sqrt(d2[i]) * 8 + kZero + 0.5f));
-    std::vector<double> xs;
-    for (int y = 0; y < out->h; ++y) {          // inside, the distance counts the other way
-      xs.clear();
-      for (std::size_t i = 0; i < q.size(); ++i) {
-        const V a = q[i], c = q[static_cast<std::size_t>(sh.next[i])];
-        if ((a.y > y) != (c.y > y)) xs.push_back(a.x + (y - a.y) * (c.x - a.x) / (c.y - a.y));
-      }
-      std::sort(xs.begin(), xs.end());
-      for (std::size_t k = 0; k + 1 < xs.size(); k += 2)
-        for (int x = std::max(0, static_cast<int>(std::ceil(xs[k]))); x < out->w && x <= xs[k + 1]; ++x) {
-          std::uint8_t& c = out->d[static_cast<std::size_t>(y) * w + static_cast<std::size_t>(x)];
-          c = static_cast<std::uint8_t>(std::max(0, 2 * kZero - c));
-        }
-    }
+    inside(q, sh.next, out->w, out->h, [&](int x, int y) {                 // there the distance counts the other way
+      std::uint8_t& c = out->d[static_cast<std::size_t>(y) * w + static_cast<std::size_t>(x)];
+      c = static_cast<std::uint8_t>(std::max(0, 2 * kZero - c));
+    });
     return out;
   }
   void merge(std::vector<std::uint8_t>& d, const Patch& p) const {
@@ -1877,11 +2249,13 @@ std::vector<State> Solver::stacked(const std::vector<std::pair<int, int>>& todo,
   left = pool;                                  // only when stopped, or it cannot be placed at all
   pool.clear();
   std::vector<Table> best = tables;
+  double sheetValue = 1e-9;                     // for a whole layout, less on the last sheet is better
+  for (const auto& [p, c] : todo) sheetValue += st.value(p);
   auto rate = [&](const std::vector<Table>& ts) {
     std::size_t n = 0;
     for (const Table& t : ts) n += t.it.size();
     if (n != todo.size() - left.size()) return 1e300;                       // never one with parts lost
-    return static_cast<double>(ts.size()) * 1e7 + (ts.empty() ? 0 : reachOf(ts.back()));
+    return static_cast<double>(ts.size()) * 1e7 + (ts.empty() ? 0 : ts.back().value / sheetValue);
   };
   double bestRate = rate(best);
 
@@ -1906,10 +2280,24 @@ std::vector<State> Solver::stacked(const std::vector<std::pair<int, int>>& todo,
   const double span = std::max(1e-9, std::chrono::duration<double>(until - Clock::now()).count());
   const auto t0 = Clock::now();
   const std::uint64_t seed = rng_();
+  // What goes without again and again gets dearer, until it is worth making room for.
+  std::vector<double> price(parts_.size()), plain(parts_.size());
+  std::size_t turns = 0;
+  for (const auto& [p, c] : todo) price[static_cast<std::size_t>(p)] = plain[static_cast<std::size_t>(p)] = st.value(p);
   // Much waiting at first, so that every spot has a wide choice; less and less as time goes.
   auto onOne = [&] { return std::max((all - waiting()) / static_cast<double>(std::max<std::size_t>(live(), 1)), 1e-9); };
-  const double most = std::min(4.5, 0.25 * static_cast<double>(tables.size()));
+  const double most = std::min(1.0, 0.25 * static_cast<double>(tables.size()));
   while (live() > 1 && waiting() < most * onOne()) breakUp();
+  // The largest first, as long as each goes.
+  auto pressAll = [&](Table& t, Pairs& from, Rng& r) {
+    std::stable_sort(from.begin(), from.end(), [&](const auto& a, const auto& b) { return st.value(a.first) > st.value(b.first); });
+    while (!from.empty() && !over(until)) {
+      std::vector<Chord> open[kChords];
+      st.allEdges(t, 0.5 * st.radius(from.back().first), open);
+      if (!st.press(t, from[0].first, from[0].second, open, r, 0.3 * st.thickness(), 4)) return;
+      from.erase(from.begin());
+    }
+  };
   if (tables.size() > 1 && !over(until)) pool_->run([&](int w) {
     Rng r(seed + static_cast<std::uint64_t>(w) * 7919);
     double told = 0;
@@ -1924,13 +2312,16 @@ std::vector<State> Solver::stacked(const std::vector<std::pair<int, int>>& todo,
       Pairs some;
       bool close = false, fresh = false, idle = false;
       std::vector<Table> kept;
+      std::vector<double> prices;
       {
         std::lock_guard<std::mutex> l(m);
         const double now = waiting();
-        if (!opening && !closing && now > (1 + most * std::max(0.0, 1 - done / 0.7)) * onOne()) {
+        // Towards the end what still waits gets its sheet, if that saves one.
+        const bool late = done > 0.88 && !pool.empty() && live() + 1 < best.size();
+        if (!opening && !closing && now > (late ? 0 : 1.6 + most * std::max(0.0, 1 - done / 0.3)) * onOne()) {
           fresh = opening = true;
           some.swap(pool);                      // nobody else can use them meanwhile
-        } else if (!opening && !closing && (now < 0.8 * onOne() && (now < tried * 0.93 || pool.empty()))) {
+        } else if (!opening && !closing && (now < 0.9 * onOne() && (now < tried * 0.93 || pool.empty()))) {
           close = closing = true;
           tried = now;
           some = pool;
@@ -1945,6 +2336,7 @@ std::vector<State> Solver::stacked(const std::vector<std::pair<int, int>>& todo,
             k = free[r() % free.size()];
             busy[k] = 1;
             t = tables[k];
+            prices = price;
             some = pool;
             std::shuffle(some.begin(), some.end(), r);
             const std::size_t cap = 60;
@@ -1970,6 +2362,7 @@ std::vector<State> Solver::stacked(const std::vector<std::pair<int, int>>& todo,
         if (!whole) {
           Table last = st.empty();
           st.lay(last, some, {uniform(r, 0, 0.5), uniform(r, 0, 0.5), 0.05}, r, nullptr, until);
+          pressAll(last, some, r);
           whole = some.empty();
           if (whole) kept.push_back(std::move(last));
         }
@@ -1996,7 +2389,9 @@ std::vector<State> Solver::stacked(const std::vector<std::pair<int, int>>& todo,
         by.push_back({d, i});
       }
       std::sort(by.begin(), by.end());
-      const std::size_t take = std::min(by.size(), static_cast<std::size_t>(2 + r() % 9));
+      // Often only a little is taken off, or nothing, and what waits is pressed in among the rest.
+      const bool pure = uniform(r, 0, 1) < 0.7;
+      const std::size_t take = std::min(by.size(), static_cast<std::size_t>(pure ? r() % 3 : 2 + r() % 9));
       std::vector<char> off(t.it.size(), 0);
       Spot opened;
       if (uniform(r, 0, 1) < 0.85) opened.was = t.d;
@@ -2016,12 +2411,36 @@ std::vector<State> Solver::stacked(const std::vector<std::pair<int, int>>& todo,
       const std::size_t base = t.it.size();
       Pairs from = mine;
       from.insert(from.end(), some.begin(), some.end());
-      st.lay(t, from, {uniform(r, 0, 0.4), uniform(r, 0, 0.8), 0.15}, r, &opened, until);
-      const double heat = 0.001 * (1 - done) * before;
-      const bool good = t.value > before - heat * -std::log(uniform(r, 1e-6, 1)) || t.value >= before;
+      if (!pure) st.lay(t, from, {uniform(r, 0, 0.4), uniform(r, 0, 0.8), 0.15}, r, &opened, until);
+      if (!from.empty()) {
+        // The dearest that went without, and some others.
+        std::vector<std::pair<double, std::pair<int, int>>> list;
+        for (const auto& p : from) list.push_back({prices[static_cast<std::size_t>(p.first)] * uniform(r, 0.5, 1) * (std::find(mine.begin(), mine.end(), p) != mine.end() ? 2 : 1), p});
+        std::sort(list.rbegin(), list.rend());
+        if (list.size() > 6) list.resize(6);
+        std::vector<Chord> open[kChords];
+        double thin = 1e300;
+        for (const auto& [v, p] : list) thin = std::min(thin, st.radius(p.first));
+        st.allEdges(t, 0.5 * thin, open);
+        for (const auto& [v, p] : list) {
+          if (over(until)) break;
+          if (!st.press(t, p.first, p.second, open, r, 0.15 * st.thickness(), 2)) continue;
+          for (auto& o : open) o.clear();
+          st.allEdges(t, 0.5 * thin, open);
+        }
+      }
       std::lock_guard<std::mutex> l(m);
       busy[k] = 0;
-      if (!good) continue;
+      double gain = 0;
+      for (const auto& p : mine) gain -= price[static_cast<std::size_t>(p.first)];
+      for (std::size_t i = base; i < t.it.size(); ++i) gain += price[static_cast<std::size_t>(t.it[i].part)];
+      if (!closing && !opening && ++turns % live() == 0)
+        for (const auto& [p, c] : pool) {
+          double& v = price[static_cast<std::size_t>(p)];
+          v = std::min(v * 1.002, 4 * plain[static_cast<std::size_t>(p)]);
+        }
+      const double heat = 0.001 * (1 - done) * before;
+      if (!(gain >= 0 || gain > heat * std::log(uniform(r, 1e-6, 1)))) continue;
       // Another thread may have used a part that waited.
       std::sort(mine.begin(), mine.end());
       Pairs used, back = mine;
