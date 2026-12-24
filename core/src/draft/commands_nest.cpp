@@ -3,6 +3,7 @@
 // whatever lies inside it: holes, score lines, marks and its name. All of it travels together.
 #include <akriti/draft/engine.hpp>
 #include <akriti/draft/geom2d.hpp>
+#include <akriti/draft/nest_job.hpp>
 #include <akriti/nesting.hpp>
 
 #include <algorithm>
@@ -15,18 +16,15 @@ namespace ak::draft {
 
 namespace {
 
+using nesting::Found;
+using nesting::FoundPart;
+using nesting::Loop;
+using nesting::quantityIn;
+
 constexpr const char* kSheetLayer = "NEST-SHEET";
 constexpr const char* kNameLayer = "NEST-NAMES";
 
-// Drawing units in one millimetre.
-double perMm(const Tables& t) {
-  const std::string u = lower(t.insunits);
-  if (u == "inches") return 1 / 25.4;
-  if (u == "feet") return 1 / 304.8;
-  if (u == "centimeters") return 0.1;
-  if (u == "meters") return 0.001;
-  return 1;
-}
+double perMm(const Tables& t) { return nesting::unitsPerMm(t); }
 // A typed length. 8' or 6" mean feet and inches whatever the drawing is in.
 std::optional<double> typedLength(const Tables& t, const std::string& s) {
   auto v = parseLength(s);
@@ -42,222 +40,6 @@ std::string num(double v, int places = 2) {
     if (s.back() == '.') s.pop_back();
   }
   return s;
-}
-
-// ---- reading parts out of what was selected ---------------------------------------------------
-struct Loop {
-  std::vector<P2> pts;
-  std::vector<Id> ids;          // the objects that make it
-  Box2 box;
-  double area = 0;
-  int parent = -1, depth = 0;
-};
-struct FoundPart {
-  int loop = 0;                 // its outline
-  std::vector<int> holes;
-  std::vector<Id> ids;          // everything that travels with it
-  std::string name;
-  int quantity = 1;
-  Id nameId = 0;                // the text that gave the name
-};
-struct Found {
-  std::vector<Loop> loops;
-  std::vector<FoundPart> parts;
-  int loose = 0, doubled = 0;
-};
-
-double loopArea(const std::vector<P2>& p) {
-  double a = 0;
-  for (std::size_t i = 0; i < p.size(); ++i) a += p[i].cross(p[(i + 1) % p.size()]);
-  return std::fabs(a) / 2;
-}
-bool inLoop(const std::vector<P2>& p, P2 q) {
-  bool in = false;
-  for (std::size_t i = 0; i < p.size(); ++i) {
-    const P2 a = p[i], b = p[(i + 1) % p.size()];
-    if ((a.y > q.y) != (b.y > q.y) && q.x < a.x + (q.y - a.y) * (b.x - a.x) / (b.y - a.y)) in = !in;
-  }
-  return in;
-}
-std::vector<P2> clean(std::vector<P2> p, double near) {
-  std::vector<P2> out;
-  for (P2 q : p)
-    if (out.empty() || dist(out.back(), q) > near) out.push_back(q);
-  while (out.size() > 1 && dist(out.front(), out.back()) <= near) out.pop_back();
-  return out;
-}
-
-// "x4", "QTY 4", "4 NOS" on their own, or after a name: "Lock A x4". Returns what is left of the text.
-bool quantityIn(const std::string& text, int& qty, std::string& rest) {
-  static const std::regex alone(R"(^\s*(?:(?:qty|quantity)\s*[:=.\-]?\s*(\d{1,4})|x\s*(\d{1,4})|(\d{1,4})\s*(?:nos?|pcs?|x)\.?)\s*$)", std::regex::icase);
-  static const std::regex after(R"(^(.*?)[\s,;\-]+(?:(?:qty|quantity)\s*[:=.\-]?\s*(\d{1,4})|x\s*(\d{1,4})|(\d{1,4})\s*(?:nos?|pcs?)\.?)\s*$)", std::regex::icase);
-  std::smatch m;
-  if (std::regex_match(text, m, alone)) {
-    for (int i = 1; i <= 3; ++i)
-      if (m[i].matched) qty = std::stoi(m[i]);
-    rest.clear();
-    return true;
-  }
-  if (std::regex_match(text, m, after)) {
-    for (int i = 2; i <= 4; ++i)
-      if (m[i].matched) qty = std::stoi(m[i]);
-    rest = m[1];
-    return true;
-  }
-  return false;
-}
-
-Found readParts(Session& s, const std::vector<Id>& ids) {
-  const Tables& t = s.tables();
-  const double mm = perMm(t), tol = 0.02 * mm, joinTol = 0.05 * mm;
-  Found f;
-  std::vector<Id> marks;
-  struct Open {
-    std::vector<P2> pts;
-    Id id;
-    bool used = false;
-  };
-  std::vector<Open> open;
-  auto addLoop = [&](std::vector<P2> pts, std::vector<Id> from) {
-    pts = clean(std::move(pts), tol / 4);
-    if (pts.size() < 3 || loopArea(pts) <= tol * tol) return false;
-    Loop l;
-    l.area = loopArea(pts);
-    for (P2 p : pts) l.box.add(p);
-    l.pts = std::move(pts);
-    l.ids = std::move(from);
-    f.loops.push_back(std::move(l));
-    return true;
-  };
-  auto wholeTurn = [](const Entity& e) { return e.type == EType::Circle || (e.type == EType::Ellipse && std::fabs(e.a1 - e.a0) >= 2 * kPi - 1e-9); };
-  for (Id i : ids) {
-    const Entity* e = s.db.get(i);
-    if (!e || e->props.layer == kSheetLayer) continue;
-    if (e->type == EType::Insert) {
-      // A block is one object: its closed outlines count, and the whole of it moves.
-      bool any = false;
-      for (const Entity& in : expand(*e, t))
-        if (in.isCurve() && (wholeTurn(in) || isClosed(in))) any = addLoop(flatten(in, tol), {i}) || any;
-      if (!any) marks.push_back(i);
-    } else if (e->isCurve() && e->type != EType::XLine && e->type != EType::Ray) {
-      auto pts = flatten(*e, tol);
-      if (wholeTurn(*e) || isClosed(*e) || (pts.size() > 3 && dist(pts.front(), pts.back()) <= joinTol)) {
-        if (!addLoop(pts, {i})) marks.push_back(i);
-      } else if (pts.size() >= 2) {
-        open.push_back({std::move(pts), i});
-      }
-    } else {
-      marks.push_back(i);
-    }
-  }
-  // Lines and arcs that meet end to end make outlines too.
-  for (std::size_t a = 0; a < open.size(); ++a) {
-    if (open[a].used) continue;
-    std::vector<P2> run = open[a].pts;
-    std::vector<std::size_t> in{a};
-    open[a].used = true;
-    for (bool grew = true; grew && dist(run.front(), run.back()) > joinTol;) {
-      grew = false;
-      for (std::size_t b = 0; b < open.size() && !grew; ++b) {
-        if (open[b].used) continue;
-        const auto& p = open[b].pts;
-        if (dist(run.back(), p.front()) <= joinTol) run.insert(run.end(), p.begin() + 1, p.end()), grew = true;
-        else if (dist(run.back(), p.back()) <= joinTol) run.insert(run.end(), p.rbegin() + 1, p.rend()), grew = true;
-        if (grew) open[b].used = true, in.push_back(b);
-      }
-    }
-    std::vector<Id> from;
-    for (std::size_t k : in) from.push_back(open[k].id);
-    if (!(run.size() > 3 && dist(run.front(), run.back()) <= joinTol && addLoop(run, from))) {
-      // Not closed: each is a line on some part. Let the others try again.
-      marks.push_back(open[a].id);
-      for (std::size_t k = 1; k < in.size(); ++k) open[in[k]].used = false;
-    }
-  }
-  // Which outline is inside which.
-  std::vector<int> bySize(f.loops.size());
-  for (std::size_t i = 0; i < bySize.size(); ++i) bySize[i] = static_cast<int>(i);
-  std::stable_sort(bySize.begin(), bySize.end(), [&](int a, int b) { return f.loops[a].area > f.loops[b].area; });
-  std::vector<char> copyOf(f.loops.size(), 0);
-  for (std::size_t k = 0; k < bySize.size(); ++k) {
-    Loop& l = f.loops[bySize[k]];
-    for (std::size_t j = k; j-- > 0;) {                 // smallest first among the larger ones
-      const Loop& big = f.loops[bySize[j]];
-      if (copyOf[bySize[j]] || !big.box.grown(joinTol).contains(l.box)) continue;
-      if (std::fabs(big.area - l.area) <= 1e-6 * big.area && dist(big.box.lo, l.box.lo) <= joinTol && dist(big.box.hi, l.box.hi) <= joinTol) {
-        copyOf[bySize[k]] = 1;                          // drawn twice
-        ++f.doubled;
-        break;
-      }
-      int in = 0, of = 0;
-      for (std::size_t v = 0; v < l.pts.size(); v += std::max<std::size_t>(1, l.pts.size() / 7)) ++of, in += inLoop(big.pts, l.pts[v]);
-      if (in * 2 > of) {
-        l.parent = bySize[j];
-        l.depth = big.depth + 1;
-        break;
-      }
-    }
-  }
-  std::vector<int> partOf(f.loops.size(), -1);
-  for (int i : bySize) {
-    const Loop& l = f.loops[i];
-    if (copyOf[i]) continue;
-    if (l.depth % 2 == 0) {
-      partOf[i] = static_cast<int>(f.parts.size());
-      FoundPart p;
-      p.loop = i;
-      p.ids = l.ids;
-      f.parts.push_back(std::move(p));
-    } else {
-      FoundPart& p = f.parts[partOf[l.parent]];
-      p.holes.push_back(i);
-      partOf[i] = partOf[l.parent];
-      p.ids.insert(p.ids.end(), l.ids.begin(), l.ids.end());
-    }
-  }
-  for (std::size_t i = 0; i < f.loops.size(); ++i)
-    if (copyOf[i]) marks.insert(marks.end(), f.loops[i].ids.begin(), f.loops[i].ids.end());
-  // Everything else belongs to the part it lies on.
-  for (Id i : marks) {
-    const Entity& e = *s.db.get(i);
-    P2 at;
-    if (e.type == EType::Text || e.type == EType::MText) {
-      const Box2 b = boundsIn(e, t);
-      at = b.valid() ? b.center() : e.p();
-    } else if (e.isCurve() && !wholeTurn(e)) {
-      const Range r = range(e);
-      at = pointAt(e, (r.lo + r.hi) / 2);
-    } else {
-      const Box2 b = boundsIn(e, t);
-      at = b.valid() ? b.center() : e.p();
-    }
-    int host = -1;
-    for (std::size_t p = 0; p < f.parts.size(); ++p) {
-      const FoundPart& part = f.parts[p];
-      const Loop& l = f.loops[part.loop];
-      if (!l.box.grown(joinTol).contains(at) || !inLoop(l.pts, at)) continue;
-      bool inHole = false;
-      for (int h : part.holes) inHole = inHole || inLoop(f.loops[h].pts, at);
-      if (!inHole && (host < 0 || l.area < f.loops[f.parts[host].loop].area)) host = static_cast<int>(p);
-    }
-    if (host < 0) {
-      ++f.loose;
-      continue;
-    }
-    f.parts[host].ids.push_back(i);
-  }
-  // Names and quantities written on the parts.
-  for (FoundPart& p : f.parts) {
-    for (Id i : p.ids) {
-      const Entity& e = *s.db.get(i);
-      if (e.type != EType::Text && e.type != EType::MText) continue;
-      int q = 0;
-      std::string rest = e.text;
-      if (quantityIn(e.text, q, rest) && q > 0) p.quantity = q;
-      if (p.name.empty() && !rest.empty() && rest.size() <= 40 && rest.find('\n') == std::string::npos) p.name = rest, p.nameId = i;
-    }
-  }
-  return f;
 }
 
 // The part as the nester wants it, about the lower left corner of its outline.
@@ -377,7 +159,7 @@ Task<> cmdNest(Session& s) {
   }
   keep(s, o);
 
-  const Found f = readParts(s, ids);
+  const Found f = nesting::findParts(s.db, ids);
   if (f.parts.empty()) {
     s.print("No closed outline was selected.");
     co_return;
@@ -532,7 +314,7 @@ Task<> cmdNestcheck(Session& s) {
   if (ids.empty())                                       // every nested piece
     for (Id i : s.db.order())
       if (s.db.get(i)->group.rfind("NEST", 0) == 0) ids.push_back(i);
-  const Found f = readParts(s, ids);
+  const Found f = nesting::findParts(s.db, ids);
   if (f.parts.empty()) {
     s.print("There are no nested pieces to check.");
     co_return;

@@ -49,6 +49,37 @@ struct FixedWindow {
 DraftUi::DraftUi(render::Gpu& gpu, Host host) : gpu_(gpu), host_(std::move(host)), canvas_(gpu) {
   loadPrefs();
   newDrawing();
+  setUpNesting();
+}
+
+// NEST opens the Nesting screen here; -NEST stays the command-line one.
+void DraftUi::setUpNesting() {
+  auto& c = draft::Commands::instance();
+  if (const draft::Command* old = c.find("NEST"); old && !c.find("-NEST")) {
+    draft::Command typed = *old;
+    typed.name = "-NEST";
+    typed.aliases = {};
+    c.add(std::move(typed));
+    c.put({"NEST", {"NESTING"}, "Modify", "Open the Nesting screen: parts, sheets, nest, export",
+           [](draft::Session& s) -> draft::Task<> {
+             s.ui({"nest", "", {}});
+             co_return;
+           },
+           false, true});
+  }
+  NestingScreen::Host h;
+  h.drawing = [this]() -> draft::MemDb& { return d().db; };
+  h.selected = [this] { return std::vector<draft::Id>(ses().selection.begin(), ses().selection.end()); };
+  h.read = [this](const std::string& path, draft::MemDb& db, std::string& notes) { return readFile(path, db, notes); };
+  h.change = [this](const std::string& label, const std::function<void(draft::MemDb&)>& f) {
+    settle();
+    edit(label, [&] { f(d().db); });
+    zoomExtents();
+  };
+  h.print = [this](const std::string& s) { print(s); };
+  h.show = [](const std::string& path) { openWithSystem(path); };
+  h.drawingName = [this] { return d().name; };
+  nest_.setHost(std::move(h));
 }
 DraftUi::~DraftUi() = default;
 
@@ -83,7 +114,7 @@ static void writeMap() {
   uiMap().clear();
 }
 
-bool DraftUi::resting() const { return !book_ && ImGui::GetTime() - active_ > 1.5; }
+bool DraftUi::resting() const { return !book_ && !nest_.running() && ImGui::GetTime() - active_ > 1.5; }
 std::string DraftUi::title() const { return d().name + (dirty(d()) ? " *" : "") + " - " AK_APP_NAME; }
 bool DraftUi::dirty() const { for (auto& k : docs_) if (dirty(*k)) return true; return false; }
 
@@ -222,6 +253,7 @@ void DraftUi::request(const UiRequest& r) {
   const std::string& w = r.what;
   auto flip = [](bool& b) { b = !b; };
   if (w == "zoomextents") zoomExtents();
+  else if (w == "nest") nest_.show();
   else if (w == "zoomall") {
     zoomExtents();
     if (d().db.space.empty()) {                            // the limits as well
@@ -410,6 +442,14 @@ void DraftUi::frame() {
     bool there = false;
     for (auto& l : d().db.tables().layouts) there |= l.name == sp;
     if (!there) sp.clear(), ses().selection.clear(), hot_.clear();
+  }
+  if (nest_.open()) {                                      // the Nesting screen has the whole window and the keys
+    active_ = ImGui::GetTime();
+    nest_.frame(vp->WorkPos, vp->WorkSize, ui_);
+    autosave();
+    ImGui::PopStyleColor(13);
+    ImGui::PopStyleVar(3);
+    return;
   }
   keys();
   answerAhead();
@@ -710,6 +750,7 @@ void DraftUi::ribbon(ImVec2 pos, ImVec2 size) {
       {"Layers", {{"LAYER", "Layers", "LAYER", {}}}, {}, false, 1},
       {"Block", {{"INSERT", "Insert", "INSERT", {}}}, {{"BLOCK", "Create", "BLOCK", {}}, {"REFEDIT", "Edit", "REFEDIT", {}}, {"ATTDEF", "Attribute", "ATTDEF", {}}}, true},
       {"Properties", {{"MATCHPROP", "Match", "MATCHPROP", {}}}, {}, false, 2},
+      {"Nesting", {{"NEST", "Nest", "NEST", {}}}, {}},
       {"Utilities", {{"DIST", "Measure", "DIST", measures}}, {{"SELECTALL", "Select all", "SELECTALL", {}}, {"QSELECT", "Quick select", "QSELECT", {}}, {"FIND", "Find text", "FIND", {}}}},
       {"Clipboard", {{"PASTECLIP", "Paste", "PASTECLIP", {{"PASTECLIP", "Paste", "PASTECLIP", {}}, {"PASTECLIP", "Paste as block", "PASTEBLOCK", {}}, {"PASTECLIP", "Paste to same place", "PASTEORIG", {}}}}},
        {{"COPYCLIP", "Copy", "COPYCLIP", {}}, {"CUTCLIP", "Cut", "CUTCLIP", {}}, {"COPY", "Copy with base point", "COPYBASE", {}}}},

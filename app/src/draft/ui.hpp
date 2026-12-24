@@ -5,6 +5,7 @@
 
 #include "../chord.hpp"
 #include "canvas.hpp"
+#include "nesting_screen.hpp"
 
 #include <akriti/draft/engine.hpp>
 #include <akriti/draft/hatch.hpp>
@@ -169,6 +170,7 @@ class DraftUi {
   void answerAhead();
   void request(const draft::UiRequest& r);
   void newDrawing();
+  void setUpNesting();
   void closeDrawing(int i);
   void doUndo(bool redo);
 
@@ -318,6 +320,7 @@ class DraftUi {
   render::Gpu& gpu_;
   Host host_;
   Canvas canvas_;
+  NestingScreen nest_;                                     // NEST: over the whole screen while open
   std::vector<std::unique_ptr<Drawing>> docs_;
   int cur_ = 0, untitled_ = 0;
   DraftPrefs prefs_;

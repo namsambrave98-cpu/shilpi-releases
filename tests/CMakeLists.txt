@@ -39,6 +39,7 @@ add_executable(akriti_tests
   test_draft_display.cpp
   test_draft_file.cpp
   test_nesting.cpp
+  test_nest_job.cpp
   test_ai.cpp
   test_ai_chat.cpp
   test_properties.cpp)

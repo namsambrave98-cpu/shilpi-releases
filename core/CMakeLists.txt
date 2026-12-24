@@ -135,7 +135,7 @@ add_library(akriti_core
   src/draft/commands_ref.cpp
   src/draft/commands_shape.cpp
   src/draft/commands_extra.cpp
-  src/draft/commands_nest.cpp
+  src/draft/commands_nest.cpp src/draft/nest_job.cpp
   src/nesting.cpp
   src/draft/commands_pdf.cpp
   src/draft/sheetset.cpp
