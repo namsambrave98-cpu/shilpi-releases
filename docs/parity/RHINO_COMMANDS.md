@@ -2,7 +2,7 @@
 
 Build order for matching Rhino. Names come from McNeel's public Rhino 8 command reference (A to ShowRenderMesh read from the Rhino 8 list; ShowRenderMesh to Z read from McNeel's Rhino 7 and Rhino 6 lists, which the reader tool could fetch whole, plus the commands McNeel's "New in Rhino 7" and "New in Rhino 8" pages add in that range. A few late-alphabet commands that Rhino 8 dropped may still be listed). Nothing here comes from Rhino's code, help text or icons.
 
-Status: **has** means Shilpi has a command of that name (or a Rhino alias). **partial** means a related Shilpi command covers part of it. **lacks** means nothing yet. **not applicable** means the command only makes sense inside Rhino itself (its licence, plug-ins, account or website); the note says why, and these are not built. The last column says how the Shilpi command was checked: by hand with the mouse in the running app, run in the app from its command line, by an automated test, or not yet tried. A "has" is not a claim that every Rhino option is there.
+Status: **has** means Akriti has a command of that name (or a Rhino alias). **partial** means a related Akriti command covers part of it. **lacks** means nothing yet. **not applicable** means the command only makes sense inside Rhino itself (its licence, plug-ins, account or website); the note says why, and these are not built. The last column says how the Akriti command was checked: by hand with the mouse in the running app, run in the app from its command line, by an automated test, or not yet tried. A "has" is not a claim that every Rhino option is there.
 
 Totals: 1075 Rhino commands listed. has 1039, partial 0, lacks 13, not applicable 23.
 
@@ -62,7 +62,7 @@ Totals: 1075 Rhino commands listed. has 1039, partial 0, lacks 13, not applicabl
 | FitSrf | P1 surfaces |  | has | run in the app |  |
 | FlattenSrf | P1 surfaces |  | has | run in the app |  |
 | Flip | P1 surfaces |  | has | run in the app |  |
-| FlowAlongSrf | P1 surfaces |  | has | run in the app | missing: no Rigid or Constrain normal options |
+| FlowAlongSrf | P1 surfaces |  | has | run in the app | missing: corners are matched by options, not by where the surfaces are clicked; no Plane or ConstrainNormal |
 | Heightfield | P1 surfaces |  | has | tested in app by hand |  |
 | InsertKnot | P1 surfaces |  | has | run in the app |  |
 | InterpCrvOnSrf | P1 surfaces |  | has | run in the app |  |
@@ -70,7 +70,7 @@ Totals: 1075 Rhino commands listed. has 1039, partial 0, lacks 13, not applicabl
 | IntersectTwoSets | P1 surfaces |  | has | run in the app |  |
 | Join | P1 surfaces |  | has | run in the app | missing: no tolerance option |
 | JoinEdge | P1 surfaces |  | has | run in the app |  |
-| Loft | P1 surfaces |  | has | run in the app |  |
+| Loft | P1 surfaces |  | has | run in the app | missing: no seam step, tangent match at the ends, split at tangents |
 | MakeNonPeriodic | P1 surfaces |  | has | run in the app |  |
 | MakePeriodic | P1 surfaces |  | has | run in the app |  |
 | MatchSrf | P1 surfaces |  | has | tested in app by hand |  |
@@ -78,7 +78,7 @@ Totals: 1075 Rhino commands listed. has 1039, partial 0, lacks 13, not applicabl
 | MergeEdge | P1 surfaces |  | has | run in the app | missing: merges every edge it can, not one picked edge |
 | MergeSrf | P1 surfaces |  | has | run in the app |  |
 | NetworkSrf | P1 surfaces |  | has | run in the app |  |
-| OffsetSrf | P1 surfaces |  | has | run in the app | missing: no Solid, Loose, per-face flip; keeps the input |
+| OffsetSrf | P1 surfaces |  | has | run in the app | missing: no ThroughPoint, Loose, Tolerance or per-face flip; no direction arrows |
 | OrientOnSrf | P1 surfaces |  | has | run in the app |  |
 | Patch | P1 surfaces |  | has | run in the app |  |
 | Pipe | P1 surfaces |  | has | run in the app | missing: one radius only; no start/end radii, Thick, round caps |
@@ -111,7 +111,7 @@ Totals: 1075 Rhino commands listed. has 1039, partial 0, lacks 13, not applicabl
 | SrfControlPtGrid | P1 surfaces |  | has | run in the app |  |
 | SrfPt | P1 surfaces |  | has | run in the app |  |
 | SrfPtGrid | P1 surfaces |  | has | run in the app |  |
-| Sweep1 | P1 surfaces |  | has | run in the app | missing: one profile; no Freeform/Roadlike frames, closed sweep, rebuild |
+| Sweep1 | P1 surfaces |  | has | run in the app | missing: no seam step, points at the ends, align with a surface, rebuild; Roadlike uses the construction plane only |
 | Sweep2 | P1 surfaces |  | has | tested in app by hand |  |
 | Trim | P1 surfaces |  | has | tested in app by hand |  |
 | UnrollSrf | P1 surfaces |  | has | tested in app by hand |  |
@@ -127,7 +127,7 @@ Totals: 1075 Rhino commands listed. has 1039, partial 0, lacks 13, not applicabl
 | ArrayCrv | P2 modelling |  | has | run in the app | missing: number of items only; no spacing by distance |
 | ArrayLinear | P2 modelling |  | has | run in the app | missing: no ArrayRect 3D grid |
 | ArrayPolar | P2 modelling |  | has | run in the app |  |
-| Bend | P2 modelling |  | has | run in the app | missing: angle typed, not a point to bend through; no Symmetric |
+| Bend | P2 modelling |  | has | run in the app | missing: no PreserveStructure |
 | BlendCrv | P2 modelling |  | has | run in the app |  |
 | BlendEdge | P2 modelling |  | has | run in the app | missing: curvature-continuous only where each blend ends on flat faces, else stays round; no variable radius |
 | Boolean2Objects | P2 modelling |  | has | run in the app | missing: result chosen from a list, not cycled by clicking |
@@ -165,7 +165,7 @@ Totals: 1075 Rhino commands listed. has 1039, partial 0, lacks 13, not applicabl
 | Fillet | P2 modelling |  | has | automated test |  |
 | FilletEdge | P2 modelling |  | has | run in the app | missing: all edges or named edges; no variable radius, rail type |
 | FitCrv | P2 modelling |  | has | run in the app |  |
-| Flow | P2 modelling |  | has | run in the app | missing: no Rigid, Stretch or Local options |
+| Flow | P2 modelling |  | has | run in the app | missing: no RigidGroups, Line, Local, TargetSurface or PreserveStructure |
 | Hatch | P2 modelling |  | has | run in the app |  |
 | Helix | P2 modelling |  | has | run in the app | missing: no Vertical or AroundCurve options |
 | Hyperbola | P2 modelling |  | has | run in the app |  |
@@ -202,12 +202,12 @@ Totals: 1075 Rhino commands listed. has 1039, partial 0, lacks 13, not applicabl
 | Taper | P2 modelling |  | has | run in the app | missing: no Flat or Infinite options |
 | Text | P2 modelling |  | has | run in the app |  |
 | Torus | P2 modelling |  | has | run in the app |  |
-| Twist | P2 modelling |  | has | run in the app | missing: no Infinite or Smooth options |
+| Twist | P2 modelling |  | has | run in the app | missing: no PreserveStructure; turns evenly, without easing in and out |
 | Volume | P2 modelling |  | has | run in the app |  |
 | 3DFace | P3 later | everyday work | has | not yet tried |  |
 | 3View | P3 later | display and interface | has | run in the app |  |
 | 4View | P3 later | display and interface | has | run in the app |  |
-| About | P3 later | not applicable | not applicable |  | Rhino's own about box; Shilpi has Help > About |
+| About | P3 later | not applicable | not applicable |  | Rhino's own about box; Akriti has Help > About |
 | AcadSchemes | P3 later | file and settings | has | run in the app |  |
 | AddGuide | P3 later | everyday work | has | automated test |  |
 | AddMissingBlockAttributeKeys | P3 later | file and settings | has | automated test |  |
@@ -621,7 +621,7 @@ Totals: 1075 Rhino commands listed. has 1039, partial 0, lacks 13, not applicabl
 | NonmanifoldMerge | P3 later | meshes | has | automated test |  |
 | Notes | P3 later | file and settings | has | run in the app |  |
 | Notifications | P3 later | not applicable | not applicable |  | shows messages from McNeel's account service |
-| OffsetMesh | P3 later | meshes | has | not yet tried |  |
+| OffsetMesh | P3 later | meshes | has | automated test |  |
 | OffsetMultiple | P3 later | everyday work | has | run in the app |  |
 | OffsetNormal | P3 later | everyday work | has | not yet tried |  |
 | OffsetSubD | P3 later | SubD | has | automated test |  |
@@ -900,7 +900,7 @@ Totals: 1075 Rhino commands listed. has 1039, partial 0, lacks 13, not applicabl
 | SendToBack | P3 later | everyday work | has | automated test |  |
 | SetActiveViewport | P3 later | display and interface | has | run in the app |  |
 | SetCurrentAnnotationStyle | P3 later | everyday work | has | automated test |  |
-| SetCurrentRenderPlugIn | P3 later | not applicable | not applicable |  | chooses which Rhino render plug-in renders; Shilpi has one renderer |
+| SetCurrentRenderPlugIn | P3 later | not applicable | not applicable |  | chooses which Rhino render plug-in renders; Akriti has one renderer |
 | SetCustomLinetype | P3 later | everyday work | has | not yet tried |  |
 | SetDimensionLayer | P3 later | everyday work | has | automated test |  |
 | SetDisplayMode | P3 later | display and interface | has | tested in app by hand |  |
@@ -915,7 +915,7 @@ Totals: 1075 Rhino commands listed. has 1039, partial 0, lacks 13, not applicabl
 | SetMaximizedViewport | P3 later | display and interface | has | run in the app |  |
 | SetMeshSurfaceParameters | P3 later | meshes | has | automated test |  |
 | SetObjectDisplayMode | P3 later | display and interface | has | automated test |  |
-| SetObjectName | P3 later | everyday work | has | not yet tried |  |
+| SetObjectName | P3 later | everyday work | has | automated test |  |
 | SetOneDaySunAnimation | P3 later | rendering | has | automated test |  |
 | SetOrtho | P3 later | display and interface | has | run in the app |  |
 | SetPathAnimation | P3 later | rendering | has | automated test |  |
@@ -1015,7 +1015,7 @@ Totals: 1075 Rhino commands listed. has 1039, partial 0, lacks 13, not applicabl
 | SynchronizeCPlanes | P3 later | display and interface | has | run in the app |  |
 | SynchronizeRenderColors | P3 later | rendering | has | automated test |  |
 | SynchronizeViews | P3 later | display and interface | has | run in the app |  |
-| SystemInfo | P3 later | not applicable | not applicable |  | Rhino's support report for McNeel; Shilpi shows its version and graphics on start |
+| SystemInfo | P3 later | not applicable | not applicable |  | Rhino's support report for McNeel; Akriti shows its version and graphics on start |
 | TextObject | P3 later | everyday work | has | automated test |  |
 | ThicknessAnalysis | P3 later | everyday work | has | automated test |  |
 | ThicknessAnalysisOff | P3 later | display and interface | has | automated test |  |

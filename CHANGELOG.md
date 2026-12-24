@@ -7,6 +7,20 @@
 - `Offset`: Loose, Corner Smooth, Chamfer and None, Trim, Tolerance, OutputLayer; a flat curve is
   offset in its own plane.
 
+- See the result before it is made: `Loft`, `Sweep1`, `Sweep2`, `Flow`, `FlowAlongSrf`, `Twist`, `Bend`
+  and `OffsetSrf` show it, let every option be changed, and wait for Enter. A line that gives every
+  answer still runs at once. Commands that ask for a number (`Revolve`, `FilletEdge`, `ChamferEdge`,
+  `ExtrudeSrf`, `Circle`) show a preview too.
+- `Loft`: Normal, Loose, Tight, Straight, Uniform; Closed; CapEnds (was "Closed solid"); Rebuild and
+  Refit; surface edges; a point at an end.
+- `Sweep1`: several sections, Freeform and Roadlike, closed sweeps, mitred corners.
+- `Flow`: keeps true lengths unless Stretch=Yes (it always stretched before); starts from the ends that
+  were clicked; Rigid, Reverse; right past the far end of a curved base. `FlowAlongSrf`: parts that hang
+  over the base hang over the target; Rigid, turning and swapping.
+- `Twist` and `Bend`: the angle can be shown with clicks; Infinite, Symmetric, LimitToSpine, Rigid.
+- `OffsetSrf`: sharp corners by default, Round as an option; BothSides, Flip, DeleteInput; polysurfaces
+  get even thickness.
+
 ## 0.3.0 (24 Dec 2026)
 - One-direction scaling keeps flat faces flat; drawn shapes stay what they were.
 - Command options picked by underlined letter; Offset, Curve Boolean and the drawing shapes gained
