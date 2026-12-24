@@ -193,10 +193,17 @@ function placeWheel(){const w=$('wheelbox'),p=prefs.wheel,phone=W<=620;if(p.min=
 function buildAll(){buildStrip();buildWheel();placeWheel()}
 function updateZoom(){$('bZoom').textContent=Math.round(view.z*100)+'%';const deg=Math.round(view.r*180/Math.PI);$('bRot').hidden=!deg;$('bRot').textContent=deg+'°'}
 const PANELS=[['brush','brushes','Brushes'],['layers','layers','Layers'],['ruler','precision','Precision'],['library','library','Objects'],['canvas','canvas','Canvas and pen']];
+/* 1× or 2× for the copy button */
+const markCopyScale=()=>{const b=$('bCopyScale');if(b)b.textContent=(prefs.copyScale===2?2:1)+'×'};
+function copyMenu(p){p.append(h('h3',{class:'first'},'Copy to clipboard at'));
+  for(const n of[1,2]){const plan=copyPlan(n);p.append(h('button',{type:'button',class:'row-btn'+((prefs.copyScale===2?2:1)===n?' on':''),'data-copy':n,on:{click:()=>{prefs.copyScale=n;save();markCopyScale();closePopover();copyDrawing()}}},
+    h('b',{},n+'× '+(n===1?'screen resolution':'twice the screen')),h('small',{},plan?plan.w+' × '+plan.h+' pixels':'Draw something first')))}}
 function initUI(){
   initColour();
   const opener=([ic,name,label])=>h('button',{type:'button',class:'ib','data-open':name,'data-tip':label,'aria-label':label,html:icon(ic),on:{click:()=>openDrawer(name)}});
-  $('tl').append(iconButton('gallery','My sketches',openGallery),h('input',{id:'title',type:'text','aria-label':'Name of this sketch',on:{change:e=>{doc.name=e.target.value.trim()||'Untitled sketch';save()}}}),sep(),opener(['import','imports','Import']),opener(['export','exports','Export']));
+  $('tl').append(iconButton('gallery','My sketches',openGallery),h('input',{id:'title',type:'text','aria-label':'Name of this sketch',on:{change:e=>{doc.name=e.target.value.trim()||'Untitled sketch';save()}}}),sep(),opener(['import','imports','Import']),opener(['export','exports','Export']),sep(),
+    iconButton('clipboard','Copy to clipboard',copyDrawing,'copyout'),h('button',{type:'button',id:'bCopyScale','aria-label':'Size of the copy',on:{click:e=>{const r=e.currentTarget.getBoundingClientRect();if(!$('pop').hidden){closePopover();return}openPopover(copyMenu,r.left-60,r.bottom+12)}}}));
+  markCopyScale();
   $('tr').append(...PANELS.map(opener));
   $('history').append(iconButton('undo','Undo',doUndo),iconButton('redo','Redo',doRedo),sep(),iconButton('fit','Show everything',fitAll),h('button',{type:'button',id:'bZoom','aria-label':'Back to 100%',on:{click:()=>zoomTo(1,view.r)}}),h('button',{type:'button',id:'bRot','aria-label':'Straighten the page',on:{click:()=>zoomTo(view.z,0)}}),iconButton('full','Hide the toolbars',present));
   for(const[a,ic,l]of[['del','trash','Delete'],['copy','copy','Duplicate'],['fliph','flipx','Flip sideways'],['flipv','flipy','Flip upside down'],['colour','recolour','Recolour'],['layer','newlayer','Move to a new layer'],['object','keep','Keep as object']])

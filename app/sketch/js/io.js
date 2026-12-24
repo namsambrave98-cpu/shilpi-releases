@@ -5,8 +5,19 @@ let downloads=null;
 async function give(name,data){
   if(!downloads){const u=URL.createObjectURL(data instanceof Blob?data:new Blob([data])),a=document.createElement('a');a.href=u;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),60000);say('Saved '+name+' to your downloads');return}
   try{await downloads.save({filename:name,data});say('Saved '+name)}catch(e){say(e&&e.code==='declined'?'Not saved':'Could not save the file here'+(e&&e.code?' ('+e.code+')':''))}}
-/* the picture on the clipboard, to paste into a chat */
-async function copyPictureOut(){try{const png=(async()=>{const r=await picture(withPaper);if(!r)throw 0;return blobOf(r.canvas,'image/png')})();await navigator.clipboard.write([new ClipboardItem({'image/png':png})]);say('Copied. Paste it into WhatsApp or Claude.')}catch(e){if(e!==0)say('Could not copy the picture here')}}
+/* the drawing on the clipboard, to paste into a chat: the selection, else the artboard, else everything.
+   1× gives its longer side as many pixels as the screen has (never fewer than Full HD), 2× twice that. */
+const screenLong=()=>Math.max(1920,Math.round(Math.max(screen.width,screen.height)*(window.devicePixelRatio||1)));
+function copyPlan(n){let box=null;const art=doc.artboard,b=sel.size?unionBounds([...sel]):null;
+  if(b)box={x0:b.x0-30,y0:b.y0-30,x1:b.x1+30,y1:b.y1+30};else if(art)box={x0:art.x,y0:art.y,x1:art.x+art.w,y1:art.y+art.h};
+  else{const a=unionBounds(allItems());if(a)box={x0:a.x0-30,y0:a.y0-30,x1:a.x1+30,y1:a.y1+30}}
+  if(!box)return null;const bw=box.x1-box.x0,bh=box.y1-box.y0,k=Math.min(screenLong()*n/Math.max(bw,bh),8*n,8192/Math.max(bw,bh));
+  return{box,k,w:Math.floor(bw*k),h:Math.floor(bh*k)}}
+async function copyDrawing(){const plan=copyPlan(prefs.copyScale===2?2:1);if(!plan){say('Draw something first');return}
+  if(!navigator.clipboard||!window.ClipboardItem){say('Copying is not available here. Use Export instead.');return}
+  try{const png=(async()=>{await assetsReady();return blobOf(renderArea(plan.box,plan.k,{bg:withPaper,grid:withGrid}),'image/png')})();
+    await navigator.clipboard.write([new ClipboardItem({'image/png':png})]);say('Copied '+plan.w+' × '+plan.h+'. Paste it into WhatsApp or Claude.')}
+  catch(e){say('Could not copy the picture here. Use Export instead.')}}
 const busy=t=>{const b=$('busy');b.hidden=!t;b.textContent=t||''};
 function pickFile(accept,fn){const f=$('file');f.accept=accept;f.onchange=()=>{const x=f.files[0];f.value='';if(x)fn(x)};f.click()}
 const readURL=b=>new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(r.result);r.onerror=()=>rej(r.error);r.readAsDataURL(b)});
@@ -98,7 +109,7 @@ async function exportAs(kind){try{busy('Preparing…');const name=safeName();
   catch(e){say('Export did not finish')}busy()}
 function exportPanel(d){d.append(h('h3',{},'What to send'),chips([['all','All'],['screen','Screen'],['sel','Selection'],['art','Artboard']],region,v=>{region=v;fillDrawer()}),
     toggle('Paper colour',withPaper,()=>{withPaper=!withPaper;fillDrawer()}),toggle('Grid',withGrid,()=>{withGrid=!withGrid;fillDrawer()}),h('h3',{},'As'));
-  if(navigator.clipboard&&window.ClipboardItem&&!window.claude)d.append(h('button',{type:'button',class:'row-btn','data-export':'copy',on:{click:copyPictureOut}},h('b',{},'Copy picture'),h('small',{},'Paste straight into WhatsApp or Claude')));
+  if(navigator.clipboard&&window.ClipboardItem&&!window.claude)d.append(h('button',{type:'button',class:'row-btn','data-export':'copy',on:{click:copyDrawing}},h('b',{},'Copy picture'),h('small',{},'Paste straight into WhatsApp or Claude')));
   for(const[k,t,sub]of[['png','PNG picture','For WhatsApp and chat'],['jpg','JPEG picture','Smaller file'],['pdf','PDF','One page'],['psd','PSD with layers','For Photoshop or Procreate'],['svg','SVG lines','Vector; painted brushes become plain lines'],['dxf','DXF lines','For CAD. Saves as .dxf.txt: rename to .dxf'],['json','Workspace file','Everything, to reopen here']])
     d.append(h('button',{type:'button',class:'row-btn','data-export':k,on:{click:()=>exportAs(k)}},h('b',{},t),h('small',{},sub)))}
 

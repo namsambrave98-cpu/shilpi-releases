@@ -64,6 +64,7 @@ class Canvas {
   void live() { stills_ = calls_.size(); inside_ = 0; }
   void end();
   WGPUTextureView view() const { return shows_; }
+  WGPUTexture picture() const { return shows_ == resolveView_ ? resolve_ : still_; }  // what view() looks at
 
  private:
   struct Tex { WGPUTexture texture = nullptr; WGPUBindGroup group = nullptr; };

@@ -15,6 +15,7 @@ function fromFirstTest(){let old=null;try{old=JSON.parse(localStorage.getItem('s
 function keys(e){const tag=e.target.tagName;if(tag==='INPUT'||tag==='TEXTAREA'||tag==='SELECT')return;const k=e.key.toLowerCase(),mod=e.ctrlKey||e.metaKey;
   if(mod&&k==='z'){e.preventDefault();e.shiftKey?doRedo():doUndo()}else if(mod&&k==='y'){e.preventDefault();doRedo()}
   else if(mod&&k==='d'){e.preventDefault();selAction('copy')}
+  else if(mod&&k==='c'){e.preventDefault();copyDrawing()}
   else if((e.key==='Delete'||e.key==='Backspace')&&sel.size)selAction('del')
   else if(e.key==='Escape'){sel.clear();prefs.tool=null;closePopover();closeColour();closeDrawer();$('gallery').hidden=true;document.body.classList.remove('present');$('unpresent').hidden=true;buildAll();drawOverlay()}
   else if(e.key===' '){e.preventDefault();spaceDown=true}

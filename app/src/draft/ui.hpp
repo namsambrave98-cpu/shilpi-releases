@@ -90,11 +90,15 @@ class DraftUi {
  public:
   void print(const std::string& s);       // a line on the drafting screen's command line
   ImVec4 canvasRect() const { return {areaPos_.x, areaPos_.y, areaSize_.x, areaSize_.y}; }  // x, y, width, height
+  // A part of the drawing area (x, y, width, height) once more, `k` times the screen's pixels: the
+  // drawing alone, no cursor or grips.
+  std::vector<std::uint8_t> shot(float k, ImVec4 part, int& w, int& h);
   struct Host {
     std::function<void()> toModel;           // switch to the 3D persona
     std::function<void()> toBim;
     std::function<void()> toSketch;
     std::function<void()> sketchView;        // freeze the drawing area and sketch over it
+    std::function<void(ImVec2)> sketchChoices;  // size and frame for that, shown at this corner
     std::function<void()> quit;              // asked to close Akriti
     std::function<void()> updates;           // "Check for updates"
     std::function<void(const std::string&)> openOther;     // not a drawing: hand it to the 3D side

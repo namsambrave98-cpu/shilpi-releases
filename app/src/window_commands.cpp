@@ -292,11 +292,12 @@ void App::sketchCurve(ViewPanel& v, const std::vector<std::array<double, 2>>& q,
 
 // ---------------------------------------------------------------- pictures of a view
 std::vector<std::uint8_t> App::pictureOf(ViewPanel& v, double scaleBy, int& pw, int& ph) {
-  scaleBy = std::clamp(scaleBy, 0.25, 4.0);
+  scaleBy = std::clamp(scaleBy, 0.25, 8.0);
   const float dpi = ImGui::GetIO().DisplayFramebufferScale.x;
   pw = std::max(16, int(v.size.x * dpi * scaleBy)), ph = std::max(16, int(v.size.y * dpi * scaleBy));
   render::ViewportRenderer vr(gpu_, cache_);
   vr.resize(std::uint32_t(pw), std::uint32_t(ph));
+  vr.pictureScale(std::max(1.0, scaleBy));
   render::DisplayOptions o = v.opt;
   o.showHidden = false;
   std::vector<render::OverlayLine> overlay = curvatureOverlay();

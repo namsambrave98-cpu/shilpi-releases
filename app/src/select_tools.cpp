@@ -313,6 +313,7 @@ void App::loadPrefs() {
   b("snap.planar", snaps_.planar);
   b("snap.locked", snapLocked_);
   b("ui.viewtabs", viewTabs_);
+  if (auto it = s.find("sketch.size"); it != s.end()) grabSize_ = std::clamp(std::atoi(it->second.c_str()), 0, 4096);
   b("view.crosshair", crosshair_);
   auto n = [&](const char* k, double& v) {
     if (auto it = s.find(k); it != s.end())
@@ -418,6 +419,7 @@ void App::savePrefs() const {
   b("snap.planar", snaps_.planar);
   b("snap.locked", snapLocked_);
   b("ui.viewtabs", viewTabs_);
+  if (grabSize_) s["sketch.size"] = std::to_string(grabSize_);
   b("view.crosshair", crosshair_);
   auto n = [&](const char* k, double v) {
     char buf[40];

@@ -891,7 +891,6 @@ void App::takeScreen(const std::vector<std::uint8_t>& rgba, int w, int h) {
   const int want = shotWanted_;
   shotWanted_ = 0;
   if (rgba.empty()) return print("The picture of the screen could not be made");
-  if (want == 3) return sketchFromScreen(rgba, w, h);
   if (want == 2) {
     const std::string trouble = copyPicture(rgba, w, h);
     return print(trouble.empty() ? "Copied a picture of the screen" : trouble);
