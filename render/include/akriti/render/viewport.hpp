@@ -204,6 +204,8 @@ class ViewportRenderer {
   ViewportRenderer& operator=(const ViewportRenderer&) = delete;
 
   void resize(std::uint32_t w, std::uint32_t h);
+  // For a picture `k` times the size on screen: the grid keeps the spacing seen there.
+  void pictureScale(double k) { pictureScale_ = k; }
   std::uint32_t width() const { return w_; }
   std::uint32_t height() const { return h_; }
 
@@ -243,6 +245,7 @@ class ViewportRenderer {
   // Offsets are measured from a point that follows the camera's target only when it has gone far, so that
   // moving the view leaves what is written for each object as it is.
   Vec3 anchor_;
+  double pictureScale_ = 1;
   void placeAnchor(const Camera& cam);
   struct Written {
     const Document* doc = nullptr;

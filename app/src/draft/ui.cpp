@@ -566,9 +566,12 @@ void DraftUi::quickBar(ImVec2 p, ImVec2 size) {
     ImGui::PopStyleColor(2);
   }
   const float freeze = ImGui::CalcTextSize("Sketch on view").x + 18 * ui_;  // as wide as its words
-  ImGui::SetCursorScreenPos({x - 40 * ui_ - freeze, p.y + 3 * ui_});
+  ImGui::SetCursorScreenPos({x - 64 * ui_ - freeze, p.y + 3 * ui_});
   if (ImGui::Button("Sketch on view", {freeze, 24 * ui_})) host_.sketchView();
   if (ImGui::IsItemHovered()) ImGui::SetTooltip("Freeze this view and draw over it in Sketch");
+  ImGui::SetCursorScreenPos({x - 63 * ui_, p.y + 3 * ui_});
+  if (ImGui::ArrowButton("##grab", ImGuiDir_Down)) host_.sketchChoices({x - 39 * ui_, p.y + 27 * ui_});
+  if (ImGui::IsItemHovered()) ImGui::SetTooltip("Choose the size or a frame to freeze");
   ImGui::SetCursorScreenPos({x - 32 * ui_, p.y + 3 * ui_});
   if (iconButton("gear", "OPTIONS", "", {24 * ui_, 24 * ui_}, false, "Options: settings, keys, short names", 0)) host_.options();
   std::string t = (dirty(d()) ? d().name + " *" : d().name);

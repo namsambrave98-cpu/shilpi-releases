@@ -425,7 +425,7 @@ void App::screenTabs(bool withGear) {
   const char* freeze = "Sketch on view";
   float w = 0;
   for (auto* l : labels) w += ImGui::CalcTextSize(l).x + 26 * uiPx();
-  if (!sketchOn_) w += ImGui::CalcTextSize(freeze).x + 30 * uiPx();
+  if (!sketchOn_) w += ImGui::CalcTextSize(freeze).x + 30 * uiPx() + ImGui::GetFrameHeight();
   const float gear = ImGui::GetFrameHeight(), left = ImGui::GetWindowWidth() - w - gear - 14 * uiPx();
   const bool room = ImGui::GetCursorPosX() < left;                 // a narrow window leaves the gear out
   ImGui::SameLine(room ? left : left + gear + 6 * uiPx());
@@ -442,6 +442,9 @@ void App::screenTabs(bool withGear) {
   if (!sketchOn_) {
     if (ImGui::SmallButton(freeze)) sketchOnView();
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Freeze this view and draw over it in Sketch");
+    ImGui::SameLine(0, 1 * uiPx());
+    if (ImGui::ArrowButton("##grab", ImGuiDir_Down)) grabMenu_ = true, grabAt_ = {ImGui::GetItemRectMax().x, ImGui::GetItemRectMax().y};
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Choose the size, the view or a frame to freeze");
     ImGui::SameLine(0, 16 * uiPx());
   }
   for (int i = 0; i < 4; ++i) {

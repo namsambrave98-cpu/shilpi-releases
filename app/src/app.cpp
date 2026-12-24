@@ -122,6 +122,7 @@ App::App(render::Gpu& gpu, GLFWwindow* window)
   host.toBim = [this] { changeScreen(Persona::Bim); };
   host.toSketch = [this] { openSketch(); };
   host.sketchView = [this] { sketchOnView(); };
+  host.sketchChoices = [this](ImVec2 at) { grabMenu_ = true, grabAt_ = at; };
   host.quit = [this] { requestQuit(); };
   host.updates = [this] { updates_.open(); };
   host.openOther = [this](const std::string& p) { openFile(p); };
@@ -547,6 +548,11 @@ void App::frame() {
   fps_ = ImGui::GetIO().Framerate;
   smooth_.picture(ImGui::GetIO().DeltaTime);
   finishTurn();
+  if (grabWanted_) {  // before anything draws, as the 2D drawing is rendered once more for it
+    const auto [what, frame] = *grabWanted_;
+    grabWanted_.reset();
+    doSketchGrab(what, frame);
+  }
   if (sketchOn_) {
     sketchFrame();
     savePrompt();
@@ -559,6 +565,8 @@ void App::frame() {
     optionsWindow();
     unitsWindow();
     ai_->draw();
+    grabChoices();
+    pickFrame();
     return;
   }
   // The first frames say in the start-up log which part they are at.
@@ -662,6 +670,8 @@ void App::frame() {
   optionsWindow();
   unitsWindow();
   dragBars();
+  grabChoices();
+  pickFrame();
 }
 
 void App::layersPanel() {
@@ -857,6 +867,7 @@ std::vector<render::OverlayLine> App::previewLines(const ViewPanel& v) const {
 }
 
 void App::viewport(ViewPanel& v, int index) {
+  v.seenFrame = ImGui::GetFrameCount();
   ImGuiIO& io = ImGui::GetIO();
   if (!inFloat_) ImGui::SetNextWindowPos(v.pos), ImGui::SetNextWindowSize(v.size);
   ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {1, 1});

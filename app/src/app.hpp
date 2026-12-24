@@ -57,6 +57,7 @@ struct ViewPanel {
   render::DisplayOptions opt;
   std::unique_ptr<render::ViewportRenderer> vr;
   ImVec2 pos{0, 0}, size{0, 0};
+  int seenFrame = -1;                        // the last frame it was on screen
   ImVec2 titleSize{0, 0};                    // the corner its title takes
   bool fitPending = true;
   bool locked = false;                       // LockViewport: no orbit, pan or zoom
@@ -468,7 +469,18 @@ class App {
   void sketchFrame();
   void screenTabs(bool gear);                         // Draft 2D, Model 3D, BIM and Sketch in the menu bar
   void sketchPicture(const std::string& what, std::vector<std::uint8_t> rgba, int w, int h);
-  void sketchFromScreen(const std::vector<std::uint8_t>& rgba, int w, int h);
+  // ---- freezing a view for Sketch: what, how large, or a frame drawn on screen
+  enum Grab { GrabActive = -1, GrabAll = -2, GrabDrawing = -3, GrabFrame = -4 };  // 0..3: that view
+  void sketchGrab(int what, ImVec4 frame = {});       // done at the start of the next frame
+  void doSketchGrab(int what, ImVec4 frame);
+  void grabChoices();                                 // the arrow beside "Sketch on view"
+  void pickFrame();                                   // while a frame is being drawn on screen
+  int grabLongSide() const;                           // pixels of the longer side of a frozen view
+  std::vector<int> viewsOnScreen() const;
+  std::optional<std::pair<int, ImVec4>> grabWanted_;
+  int grabSize_ = 0;                                  // 0: the screen's size, at least Full HD
+  bool grabMenu_ = false, framing_ = false, frameDown_ = false;
+  ImVec2 grabAt_{0, 0}, frameFrom_{0, 0};
   SketchScreen& sketchPage();
   std::unique_ptr<SketchScreen> sketch_;
   bool sketchOn_ = false;
@@ -748,7 +760,7 @@ class App {
   void useWindowLayout(const std::string& s);
   double dragStrength_ = 100;
   int dragMode_ = 0;                                 // 0 construction plane, 1 world, 2 view
-  int shotWanted_ = 0;                               // 1 to a file, 2 to the clipboard, 3 into Sketch
+  int shotWanted_ = 0;                               // 1 to a file, 2 to the clipboard
   std::string shotPath_;
  public:
   bool wantsScreen() const { return shotWanted_ != 0; }

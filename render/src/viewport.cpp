@@ -1223,7 +1223,7 @@ void ViewportRenderer::gridLines(const Camera& cam, const DisplayOptions& opt, s
   Plane cp = cam.cplane();
   double mmpp = cam.mmPerPixel(std::max<double>(h_, 1));
   // Minor spacing: the power of ten that keeps lines at least ~12 px apart.
-  double minor = std::pow(10.0, std::ceil(std::log10(std::max(mmpp * 12, 1e-6))));
+  double minor = std::pow(10.0, std::ceil(std::log10(std::max(mmpp * 12 * pictureScale_, 1e-6))));
   double major = minor * 10;
   // Cover the scene and the area around the camera, but keep lines short enough
   // that perspective clipping stays exact.

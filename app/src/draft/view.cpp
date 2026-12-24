@@ -6,6 +6,7 @@
 
 #include <akriti/draft/pdf.hpp>
 #include <akriti/draft/hatch.hpp>
+#include <akriti/render/viewport.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -797,7 +798,7 @@ void DraftUi::highlight() {
     for (auto& e : s.preview()) {
       Entity c = e;
       if (c.props == Props{}) c.props = pen;
-      if (const BlockDef* b = c.type == EType::Insert && !ghost_.on && c.loops.empty() ? d().db.tables().block(c.block) : nullptr; b && b->entities.size() > 50) {
+      if (const draft::BlockDef* b = c.type == EType::Insert && !ghost_.on && c.loops.empty() ? d().db.tables().block(c.block) : nullptr; b && b->entities.size() > 50) {
         ghost_.on = true;
         ghost_.at = c.p();
         if (ghost_.block != b || ghost_.sx != c.sx || ghost_.sy != c.sy || ghost_.rotation != c.rotation || ghost_.pixel / k.pixel > 3 || k.pixel / ghost_.pixel > 3) {
@@ -938,6 +939,40 @@ void DraftUi::plotPreview(ImVec2 at, ImVec2 size, const draft::PlotJob& j) {
   }
   c.end();
   ImGui::GetWindowDrawList()->AddImage(ImTextureRef(ImTextureID(c.view())), at, {at.x + size.x, at.y + size.y});
+}
+
+std::vector<std::uint8_t> DraftUi::shot(float k, ImVec4 part, int& w, int& h) {
+  ImGuiIO& io = ImGui::GetIO();
+  if (docs_.empty() || areaSize_.x < 16 || areaSize_.y < 16 || part.z < 1 || part.w < 1) return {};
+  // Only the part is drawn: for this one picture the drawing area is that part, looking at its middle.
+  const ImVec2 pos = areaPos_, size = areaSize_;
+  const auto centre = d().view().center;
+  d().view().center = toWorld({part.x + part.z / 2, part.y + part.w / 2});
+  areaPos_ = {part.x, part.y}, areaSize_ = {part.z, part.w};
+  // Everything here reckons in pixels through the screen's scale, so for one picture it is larger.
+  const ImVec2 was = io.DisplayFramebufferScale;
+  io.DisplayFramebufferScale = {was.x * k, was.y * k};
+  const float fs = io.DisplayFramebufferScale.x;
+  const Placement v = placement();
+  w = int(areaSize_.x * fs), h = int(areaSize_.y * fs);
+  Scene::Settings st;
+  st.background = std::uint32_t(prefs_.background);
+  st.folder = d().folder;
+  st.lineweights = prefs_.lwt;
+  st.pixelsPerMm = 3.8 * ui_ * k;
+  const Ink bolder{false, 0xFFFFFFFF, st.lineweights ? 0.f : std::max(0.f, k - 1)};  // hair lines keep their weight
+  if (d().shown().empty()) {
+    d().model.update(canvas_, d().db, "", v, w, h, st, false);
+    canvas_.begin(w, h, st.background);
+    canvas_.draw(aboveBatch_, v, bolder);
+    canvas_.draw(d().model.batch(), v, bolder);
+  } else layoutArea(areaPos_, areaSize_, st);
+  canvas_.end();
+  auto px = render::readPicture(gpu_, canvas_.picture(), w, h, false);
+  io.DisplayFramebufferScale = was;
+  areaPos_ = pos, areaSize_ = size;
+  d().view().center = centre;
+  return px;
 }
 
 void DraftUi::drawingArea(ImVec2 p, ImVec2 size) {
