@@ -384,8 +384,16 @@ command line below, the same command names and short forms (`L`, `PL`, `C`,
   only a part. Files are found beside the drawing first.
 - **Snaps.** The first point of a command is free unless a snap point is really
   close. Perpendicular is off until you tick it in `DSETTINGS`.
-- **Hatches** follow the objects around them when those change. *Follows edge* in
-  Properties, or *Associative* while hatching, turns it off.
+- **Dimensions** are the ones of the 3D screen: `DIM` asks the same questions, uses the same
+  styles and draws the same lines and letters. GstarCAD's names start them too (`DLI`, `DAL`,
+  `DAN`, `DRA`, `DOR`). `DIMSTYLE` opens the one list of annotation styles both screens share.
+  Properties shows every setting of a dimension; what it has of its own can be taken back with x.
+- **Hatches.** With `HATCH` running, move over an area to see it filled; click to keep it. The
+  window beside it changes the pattern, evenly spaced lines or tiles, colours, a colour behind,
+  transparency, where the pattern starts, what happens to islands, and gaps to close, at once and
+  on everything picked so far. *Fit* takes the scale from the size of the area. When no area is
+  found, red circles show the open ends. Double-click a hatch to change it, add areas or take some out.
+  Hatches follow the objects around them; *Follows its edge* turns it off.
 - **Express tab.** Text along an arc, a clear patch behind text, trimming all on one
   side of a curve, several stretches at once, filling an area with a block,
   distances that follow the cursor (`RAPIDDIST`), and tables of areas
@@ -431,7 +439,8 @@ The 2D drafting screen and the 3D screen are two looks at the same file.
 
 - Lines, arcs, circles, ellipses, polylines, splines and points are the same objects on both. Draw or change
   them on either screen.
-- Text, dimensions, hatches and block inserts are seen in 3D and changed in 2D.
+- Dimensions and leaders are the same objects on both, with one list of styles. Draw or change them on either screen.
+- Text, hatches and block inserts are seen in 3D and changed in 2D.
 - Solids, surfaces and meshes are seen from above in 2D, in grey.
 - **Save** on the 3D screen writes a Rhino file (.3dm) that Rhino 7 and newer open. It keeps everything,
   the drawing too.
