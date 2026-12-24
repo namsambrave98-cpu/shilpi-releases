@@ -1,5 +1,6 @@
 // What the reverse engineering files share. Internal to akriti_core.
 #pragma once
+#include <akriti/work.hpp>
 #include <akriti/geometry.hpp>
 #include <akriti/reverse.hpp>
 
@@ -212,6 +213,7 @@ void inParallel(std::size_t n, F f) {
   std::vector<std::thread> t;
   for (std::size_t i = 0; i < k; ++i) t.emplace_back([=, &f] { f(n * i / k, n * (i + 1) / k); });
   for (auto& x : t) x.join();
+  work::check();  // only after the join: an exception inside one of the threads would end the program
 }
 
 struct Sets {

@@ -1,4 +1,5 @@
 // Meshes: the data, how it rides in a shape, looking at it and making simple ones.
+#include <akriti/work.hpp>
 #include <akriti/mesh.hpp>
 
 #include <akriti/geometry.hpp>
@@ -67,6 +68,7 @@ const TopoDS_Face* bareFace(const TopoDS_Shape& s, TopoDS_Face& keep) {
 }  // namespace
 
 TopoDS_Shape toShape(Mesh m) {
+  work::check();
   if (m.f.empty() || m.v.empty()) throw GeometryError("the mesh would be empty");
   const int nv = int(m.v.size());
   for (auto& f : m.f)
@@ -160,6 +162,7 @@ TopoDS_Shape edgeShape(const Mesh& m, const Topology& t, int edge) {
 // ---- topology -------------------------------------------------------------------------------
 
 Topology::Topology(const Mesh& m) {
+  work::check();
   // The same place means the same coordinates, to a millionth of a millimetre or of the size.
   const BBox b = mesh::box(m);
   const double step = std::max(1e-6, b.diagonal() * 1e-12);
@@ -395,6 +398,7 @@ std::vector<std::vector<int>> nakedLoops(const Mesh& m, const Topology& t) {
 // ---- making -------------------------------------------------------------------------------------
 
 Mesh fromShape(const TopoDS_Shape& s, double deflection, double angleDeg, double maxEdge, bool quads) {
+  work::check();
   if (auto m = of(s)) return *m;
   Mesh out;
   TopTools_IndexedMapOfShape faces;

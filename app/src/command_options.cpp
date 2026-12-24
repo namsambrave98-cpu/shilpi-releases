@@ -2,6 +2,7 @@
 // many, in a window; and the live preview of what the command will do at the cursor.
 #include "app.hpp"
 
+#include <akriti/trace.hpp>
 #include <akriti/drafting.hpp>
 #include <akriti/geometry.hpp>
 #include <akriti/tessellate.hpp>
@@ -299,27 +300,58 @@ void App::optionWindow() {
 // What the running command would make with the cursor's point as the answer. Worked out once a
 // frame and shown in every view.
 std::vector<render::OverlayLine> App::commandPreview() const {
-  if (previewFrame_ == ImGui::GetFrameCount()) return previewKept_;
-  previewFrame_ = ImGui::GetFrameCount();
-  previewKept_.clear();
-  previewNow_ = {};
   auto& s = const_cast<CommandSession&>(session_);
   auto* in = s.currentInput();
-  if (!in) return {};
+  previewFrame_ = ImGui::GetFrameCount();
+  if (!in) {
+    previewKept_.clear(), previewNow_ = {}, previewKey_.clear();
+    return {};
+  }
   const Color c{220, 60, 40}, soft{120, 120, 120};
   const bool point = in->kind == InputKind::Point;
   const Plane kept = s.cplane;
   if (point && hoverView_ >= 0) s.cplane = views_[hoverView_].cam.cplane();
+  // The rubber band costs nothing and always follows the mouse.
+  std::vector<render::OverlayLine> band;
+  if (point && in->rubberBand && hoverValid_)
+    if (auto from = in->from ? in->from : s.lastPoint()) band.push_back({*from, hoverSnap_.point, soft});
+  auto with = [&] {
+    auto all = band;
+    all.insert(all.end(), previewKept_.begin(), previewKept_.end());
+    return all;
+  };
+  // What the preview depends on. The same again is not worked out again.
+  std::string key;
+  auto add = [&](const void* p, std::size_t n) { key.append(static_cast<const char*>(p), n); };
+  auto num = [&](auto v) { add(&v, sizeof v); };
+  num(s.stamp()), num(doc_.changeCounter()), num(s.answered()), num(s.pendingPoints().size()), num(s.pendingObjects().size());
+  for (auto id : s.pendingObjects()) num(id);
+  for (auto& o : s.options()) key += o.name + '=' + o.value + ';';
+  const std::string question = key;  // all but where the mouse and the view are
+  num(s.cplane.origin), num(s.cplane.xAxis), num(s.cplane.yAxis), num(hoverView_), num(activeView_);
+  if (point && hoverValid_) num(hoverSnap_.point);
+  const ImVec2 moved = ImGui::GetIO().MouseDelta;
+  if (moved.x != 0 || moved.y != 0) previewMoved_ = ImGui::GetTime();
+  if (question != previewQuestion_) previewQuestion_ = question, previewKept_.clear(), previewNow_ = {}, previewKey_.clear();
+  // A preview that is slow to make waits until the mouse rests; a very slow one is made once per question.
+  const bool wait = (previewCost_ > 0.1 && ImGui::GetTime() - previewMoved_ < 0.25) || (previewCost_ > 1.5 && !previewKey_.empty());
+  if (key == previewKey_ || wait) {
+    s.cplane = kept;
+    return with();
+  }
+  previewKey_ = key;
+  previewKept_.clear();
+  previewNow_ = {};
+  const double began = trace::Timer::now();
+  struct Took {
+    double began;
+    double& cost;
+    ~Took() { cost = (trace::Timer::now() - began) / 1000; }
+  } took{began, previewCost_};
   auto pv = s.preview(point && hoverValid_ ? std::optional<Vec3>(hoverSnap_.point) : std::nullopt);
   s.cplane = kept;
   auto& out = previewKept_;
-  // The rubber band, and the points of a list so far.
-  if (point && in->rubberBand && hoverValid_) {
-    const auto& pend = s.pendingPoints();
-    if (auto from = in->from ? in->from : s.lastPoint()) out.push_back({*from, hoverSnap_.point, soft});
-    (void)pend;
-  }
-  if (!pv) return out;
+  if (!pv) return with();
   previewNow_ = *pv;
   // Objects drawn where they would land: their own edges while that is quick, then boxes.
   std::size_t budget = 80000;
@@ -367,7 +399,7 @@ std::vector<render::OverlayLine> App::commandPreview() const {
     } catch (...) {
     }
   }
-  return out;
+  return with();
 }
 
 // The figure beside the cursor: a factor, an angle, a count.

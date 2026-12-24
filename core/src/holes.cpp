@@ -7,6 +7,7 @@
 
 #include <BRepAdaptor_Surface.hxx>
 #include <BRepAlgoAPI_Cut.hxx>
+#include <akriti/work.hpp>
 #include <BRepBndLib.hxx>
 #include <BRepBuilderAPI_MakeEdge.hxx>
 #include <BRepBuilderAPI_MakeFace.hxx>
@@ -104,9 +105,16 @@ TopoDS_Face faceAt(const TopoDS_Shape& s, const Vec3& p, Vec3& onFace, Vec3& out
 }
 
 TopoDS_Shape cut(const TopoDS_Shape& a, const TopoDS_Shape& tool) {
-  BRepAlgoAPI_Cut c(a, tool);
+  // Set up first and built once: the two-shape constructor would already have run the cut.
+  BRepAlgoAPI_Cut c;
+  TopTools_ListOfShape args, tools;
+  args.Append(a), tools.Append(tool);
+  c.SetArguments(args), c.SetTools(tools);
   c.SetFuzzyValue(1e-6);
-  c.Build();
+  c.SetRunParallel(true);
+  c.SetNonDestructive(true);
+  c.Build(work::Progress().range());
+  work::check();
   require(c.IsDone() && !c.Shape().IsNull(), "the hole could not be cut");
   ShapeFix_Shape fix(c.Shape());
   fix.Perform();
@@ -123,7 +131,8 @@ double volumeOf(const TopoDS_Shape& s) {
 TopoDS_Shape sewFaces(const std::vector<TopoDS_Shape>& faces, bool wantSolid) {
   BRepBuilderAPI_Sewing sew(1e-4);
   for (auto& f : faces) sew.Add(f);
-  sew.Perform();
+  sew.Perform(work::Progress().range());
+  work::check();
   TopoDS_Shape r = sew.SewedShape();
   if (!wantSolid) return r;
   for (TopExp_Explorer e(r, TopAbs_SHELL); e.More(); e.Next()) {

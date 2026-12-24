@@ -160,7 +160,12 @@ class App {
   bool quitRequested() const { return quit_; }
   bool quitAsked() const;  // the question about unsaved work is up, or the program is about to end
   void goodbye();          // the last thing before the program ends
-  bool rescue();           // keep copies of what is not saved; false when there was nothing
+  // Keep copies of what is not saved; false when there was nothing. `mark` goes into their names,
+  // `models` says whether every changed model has its copy.
+  bool rescue(const std::string& mark = {}, bool* model = nullptr);
+  void forceStop(const std::string& what);  // keep the model as it was before the step under way, and start again
+  void recover();                           // Autosave Recover
+  bool sketching() const { return sketchOn_; }
   void requestQuit();  // asks about unsaved work first
   void restartToUpdate();          // the same, then the downloaded setup runs
   Updates& updates() { return updates_; }
@@ -387,6 +392,9 @@ class App {
   std::optional<Vec3> nearestOnShape(const ViewPanel& v, const TopoDS_Shape& s, double mx, double my, std::uint32_t pw,
                                      std::uint32_t ph) const;
   mutable int previewFrame_ = -1;
+  mutable std::string previewKey_;                    // what the kept preview answers
+  mutable std::string previewQuestion_;               // the answers and options it belongs to
+  mutable double previewCost_ = 0, previewMoved_ = 0;  // seconds it took; when the mouse last moved
   mutable std::vector<render::OverlayLine> previewKept_;
   mutable CommandPreview previewNow_;
   std::map<std::string, std::string> optionEdit_;  // text being typed in the option window
@@ -801,7 +809,7 @@ class App {
   void runLines(const std::string& text);             // a macro or a file of commands
   std::vector<std::uint8_t> pictureOf(ViewPanel& v, double scaleBy, int& pw, int& ph);
   bool saveCopy(const std::filesystem::path& path, bool withDrawing = false);
-  std::filesystem::path autosavePath() const;
+  std::filesystem::path autosavePath(const std::string& mark = {}) const;
   void autosave();
   void startUpNotes();
   void startFrom(const std::filesystem::path& file);
@@ -811,6 +819,8 @@ class App {
   double autosaveMinutes_ = 10;                       // 0 = off
   double autosaveAt_ = 0;
   std::optional<std::pair<std::filesystem::path, std::uint64_t>> autosaved_;
+  std::uint64_t copiedContent_ = 0;                  // the model as the kept copy has it
+  double copyTook_ = 0;                               // seconds the last copy took
   std::map<std::string, std::string> macros_;
   std::string macroText_;
   std::set<std::pair<ObjectId, int>> hiddenPoints_;   // HidePt

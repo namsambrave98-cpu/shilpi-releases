@@ -12,6 +12,9 @@
 
 #include <BRepAdaptor_Curve.hxx>
 #include <BRepMesh_IncrementalMesh.hxx>
+#include <IMeshTools_Parameters.hxx>
+#include <TopExp_Explorer.hxx>
+#include <akriti/work.hpp>
 #include <BRep_Tool.hxx>
 #include <GCPnts_TangentialDeflection.hxx>
 #include <Poly_Triangulation.hxx>
@@ -193,6 +196,28 @@ DisplayMesh together(const std::vector<DisplayMesh>& parts) {
   return m;
 }
 
+namespace {
+void meshFaces(const TopoDS_Shape& shape, double linear, double angular) {
+  IMeshTools_Parameters p;
+  p.Deflection = linear, p.Angle = angular, p.Relative = false, p.InParallel = true;
+  BRepMesh_IncrementalMesh mesher(shape, p, work::Progress().range());
+  work::check();  // a stopped mesher leaves faces out
+}
+double deflectionFor(const BBox& box, const TessellationOptions& opt) {
+  return opt.linearDeflection > 0 ? opt.linearDeflection : std::clamp(std::max(box.diagonal(), 1e-6) * opt.relativeQuality, 1e-5, 50.0);
+}
+}  // namespace
+
+void meshForDisplay(const TopoDS_Shape& shape, const TessellationOptions& opt) {
+  if (shape.IsNull() || mesh::of(shape)) return;
+  if (auto parts = mesh::mixed(shape); !parts.empty()) {
+    for (auto& p : parts) meshForDisplay(p, opt);
+    return;
+  }
+  if (!TopExp_Explorer(shape, TopAbs_FACE).More()) return;
+  meshFaces(shape, deflectionFor(geom::boundingBox(shape), opt), opt.angularDeflectionDeg * 3.14159265358979323846 / 180.0);
+}
+
 DisplayMesh tessellate(const TopoDS_Shape& shape, const TessellationOptions& opt) {
   DisplayMesh m;
   if (shape.IsNull()) return m;
@@ -204,8 +229,7 @@ DisplayMesh tessellate(const TopoDS_Shape& shape, const TessellationOptions& opt
   }
   m.box = geom::boundingBox(shape);
   m.origin = m.box.valid() ? m.box.center() : Vec3{};
-  double diag = std::max(m.box.diagonal(), 1e-6);
-  double lin = opt.linearDeflection > 0 ? opt.linearDeflection : std::clamp(diag * opt.relativeQuality, 1e-5, 50.0);
+  double lin = deflectionFor(m.box, opt);
   double ang = opt.angularDeflectionDeg * 3.14159265358979323846 / 180.0;
 
   TopTools_IndexedMapOfShape faces, edges, verts;
@@ -213,10 +237,7 @@ DisplayMesh tessellate(const TopoDS_Shape& shape, const TessellationOptions& opt
   TopExp::MapShapes(shape, TopAbs_EDGE, edges);
   TopExp::MapShapes(shape, TopAbs_VERTEX, verts);
 
-  if (faces.Extent() > 0) {
-    BRepMesh_IncrementalMesh mesher(shape, lin, false, ang, true);
-    (void)mesher;
-  }
+  if (faces.Extent() > 0) meshFaces(shape, lin, ang);
 
   // ---- faces
   for (int fi = 1; fi <= faces.Extent(); ++fi) {

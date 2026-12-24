@@ -1,10 +1,13 @@
 #include "app.hpp"
+#include "crash.hpp"
 #include "sketch_screen.hpp"
 #include "sculpt_state.hpp"
 #include "pick_box.hpp"
 #include "ai_screen.hpp"
 
 #include <akriti/trace.hpp>
+#include <akriti/leave.hpp>
+#include <akriti/work.hpp>
 #include <akriti/mesh.hpp>
 #include <imgui_internal.h>
 #include <akriti/annotation.hpp>
@@ -173,18 +176,61 @@ void App::goodbye() {
   draft_->goodbye();
 }
 bool App::quitAsked() const { return quit_ || asked_; }
-bool App::rescue() {
+bool App::rescue(const std::string& mark, bool* model) {
   bool kept = false;
+  if (model) *model = false;
   try {
-    sculptFinish(true);
-    if (unsaved()) kept = saveCopy(autosavePath(), true);
-    for (auto& [key, p] : shelved_)
-      if (modelChanged(key)) kept = saveCopy(autosavePath().parent_path() / ("Drawing-model-" + std::to_string(key) + ".akr")) || kept;
+    if (!doc_.inTransaction()) sculptFinish(true);
+    bool all = true;
+    for (auto& [key, p] : shelved_) {
+      if (!modelChanged(key)) continue;
+      try {
+        Document d;
+        d.editState("Copy", [&](Document::State& s) { s = p->doc.state(); });
+        if (!p->graph.empty()) d.setNote("akriti.graph", p->graph);
+        std::filesystem::create_directories(autosavePath().parent_path());
+        io::saveAkr(d, (autosavePath().parent_path() / ("Drawing-model-" + std::to_string(key) + mark + ".akr")).string());
+        kept = true;
+      } catch (const std::exception& e) {
+        trace::note(std::string("another open model could not be kept: ") + e.what());
+        all = false;
+      }
+    }
+    // The open model last, so that Autosave Recover opens it first.
+    const bool open = unsaved() && saveCopy(autosavePath(mark), true);
+    kept = kept || open;
+    if (model) *model = all && (open || !unsaved());
   } catch (const std::exception& e) {
     trace::note(std::string("the model could not be kept: ") + e.what());
   }
   return draft_->rescue() || kept;
 }
+
+void App::forceStop(const std::string& what) {
+  const bool changed = unsaved();
+  bool models = false;  // every changed model has its copy
+  rescue(" (before force stop)", &models);
+  if (!models) return trace::note("the model could not be kept, so " + what + " goes on");
+  std::vector<std::string> arguments;
+  if (changed) arguments = {"--recover"};
+  else if (!currentPath_.empty()) arguments = {currentPath_};
+  savePrefs();
+  if (!startAgain(arguments)) return trace::note("could not start again, so " + what + " goes on");
+  // The older copy goes only once the new one is seen to read back.
+  if (changed && autosaved_) {
+    try {
+      Document check;
+      io::loadAkr(check, autosavePath(" (before force stop)").string());
+      std::error_code ec;
+      std::filesystem::remove(autosaved_->first, ec);
+    } catch (const std::exception&) {
+    }
+  }
+  trace::note("closed by force stop");
+  ak::leave(0);
+}
+
+void App::recover() { runCommandLine("Autosave Recover"); }
 
 bool App::resting() const {
   if (turn_) return false;
@@ -459,10 +505,20 @@ void App::loadFile(const std::string& path, bool own) {
     return;
   }
   try {
-    auto r = io::importFile(doc_, path);
+    io::ImportReport r;
+    doc_.begin("Import");  // one step, so that Esc takes all of it back
+    try {
+      work::run("Importing " + fileName(path), [&] { r = io::importFile(doc_, path); });
+    } catch (...) {
+      doc_.rollback();
+      throw;
+    }
+    doc_.commit();
     print("Imported " + fileName(path) + ": " + r.summary());
     for (auto& w : r.warnings) print("  " + w);
     zoomExtentsAll();
+  } catch (const work::Cancelled&) {
+    print("Import cancelled: the model is as it was before");
   } catch (const std::exception& e) {
     print(std::string("Could not open ") + fileName(path) + ": " + e.what());
   }
@@ -488,7 +544,7 @@ void App::exportDialog(bool selectedOnly) {
   o.curveTolerance = dxfScheme_ == 1 ? 0.001 : dxfScheme_ == 2 ? 0.1 : 0.01;
   o.selectedOnly = selectedOnly;
   try {
-    io::exportFile(doc_, p, o);
+    work::run("Exporting " + fileName(p), [&] { io::exportFile(doc_, p, o); }, work::Stop::No);
     print("Exported " + fileName(p));
   } catch (const std::exception& e) {
     print(std::string("Export failed: ") + e.what());
@@ -498,8 +554,9 @@ void App::exportDialog(bool selectedOnly) {
 void App::runCommands(const std::string& list, bool more) {
   scripted_ = true;
   if (!more) waiting_.reset();
+  const unsigned stops = work::stops();  // a list of commands ends where Esc stopped one
   std::size_t a = 0;
-  while (a <= list.size()) {
+  while (a <= list.size() && work::stops() == stops) {
     std::size_t b = list.find(';', a);
     if (b == std::string::npos) b = list.size();
     std::string line = list.substr(a, b - a);

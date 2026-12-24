@@ -5,6 +5,7 @@
 // (or, lying in one plane, the outline of the overlap) whose ends go into the pool; each triangle
 // is then triangulated anew with those segments as edges. What falls inside, outside or onto the
 // other mesh is asked once for every patch the segments leave.
+#include <akriti/work.hpp>
 #include <akriti/geometry.hpp>
 #include <akriti/mesh.hpp>
 
@@ -679,6 +680,7 @@ struct Cut {
     auto key = [](int a, int b) { return std::array<int, 2>{std::min(a, b), std::max(a, b)}; };
     for (std::size_t i = 0; i < tri.size(); ++i) {
       if (degenerate(tri[i])) continue;
+      if (!points[i].empty()) work::check();
       for (int p : points[i])
         for (int e = 0; e < 3; ++e) {
           const int a = tri[i][e], b = tri[i][(e + 1) % 3];
@@ -689,6 +691,7 @@ struct Cut {
     }
     std::set<std::array<int, 2>> wall;
     for (std::size_t i = 0; i < tri.size(); ++i) {
+      if (i % 256 == 0) work::check();
       if (degenerate(tri[i])) continue;
       std::vector<int> ring;
       std::set<int> border[3];
@@ -818,7 +821,7 @@ void cutBoth(Cut& a, Cut& b, Pool& pool, bool coplanar) {
   const auto boxes = triangleBoxes(pool.p, a.tri);
   const double tol = pool.tol;
   std::vector<std::array<int, 2>> pairs;
-  for (std::size_t i = 0; i < a.tri.size(); ++i)
+  for (std::size_t i = 0; i < a.tri.size(); ++i, work::check())
     if (!Cut::degenerate(a.tri[i])) tree.each(boxes[i], tol, [&](int j) {
       if (!Cut::degenerate(b.tri[j])) pairs.push_back({int(i), j});
     });
@@ -831,6 +834,7 @@ void cutBoth(Cut& a, Cut& b, Pool& pool, bool coplanar) {
     if (p != q) c.lines[t].push_back({p, q});
   };
   for (auto [i, j] : pairs) {
+    work::check();
     const Tri3 A = make(a.tri[i]), B = make(b.tri[j]);
     auto r = meeting(A, B, tol);
     if (r.coplanar) {
@@ -868,6 +872,7 @@ std::vector<Where> places(const Cut& a, const Cut& other, const Pool& pool) {
   const Tree tree(triangleBoxes(pool.p, other.tri));
   std::vector<Where> out(std::size_t(a.patches), Where::Outside);
   for (int k = 0; k < a.patches; ++k) {
+    work::check();
     const auto& t = a.out[best[k]];
     const Vec3 c = (pool.p[t[0]] + pool.p[t[1]] + pool.p[t[2]]) / 3;
     const Vec3 n = (pool.p[t[1]] - pool.p[t[0]]).cross(pool.p[t[2]] - pool.p[t[0]]).normalized();
@@ -998,7 +1003,7 @@ std::vector<std::vector<Vec3>> meetLines(const Mesh& a, const Mesh* b) {
   std::vector<std::array<Vec3, 2>> seg;
   std::optional<Topology> topo;
   if (!b) topo.emplace(a);
-  for (std::size_t i = 0; i < ta.size(); ++i)
+  for (std::size_t i = 0; i < ta.size(); ++i, work::check())
     tree.each(boxes[i], tol, [&](int j) {
       if (!b) {
         if (j <= int(i)) return;

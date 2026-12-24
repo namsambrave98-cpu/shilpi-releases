@@ -3,6 +3,7 @@
 #include <akriti/geometry.hpp>
 #include <akriti/mesh.hpp>
 #include <akriti/tessellate.hpp>
+#include <akriti/work.hpp>
 
 #include "occt_util.hpp"
 
@@ -785,10 +786,13 @@ template <class Algo>
 static NamedShape runBoolean(Algo& alg, const std::vector<NamedShape>& inputs, const char* op) {
   alg.SetRunParallel(true);
   alg.SetFuzzyValue(1e-7);
-  alg.Build();
+  alg.SetNonDestructive(true);  // the inputs stay untouched, so a stop really leaves them as they were
+  alg.Build(work::Progress().range());
+  work::check();
   require(alg.IsDone() && !alg.HasErrors(), std::string("the ") + op + " failed");
   // Merge coplanar faces so the result is clean, then follow both histories.
   alg.SimplifyResult(true, true);
+  work::check();
   TopoDS_Shape r = unwrap(alg.Shape());
   return {r, propagateNames(inputs, r, &alg, nextTag(op))};
 }
@@ -877,7 +881,8 @@ NamedShape shell(const NamedShape& s, double thickness, const std::vector<std::s
     // No open faces: a closed hollow solid. OCCT's thick solid would return only the inner offset here,
     // so build the void ourselves: the outer shell plus the inward offset shell, reversed.
     BRepOffsetAPI_MakeOffsetShape off;
-    off.PerformByJoin(s.shape, -std::abs(thickness), 1e-5);
+    off.PerformByJoin(s.shape, -std::abs(thickness), 1e-5, BRepOffset_Skin, false, false, GeomAbs_Arc, false, work::Progress().range());
+    work::check();
     require(off.IsDone(), "the shell failed; try a thinner wall");
     BRep_Builder bb;
     TopoDS_Solid solid;
@@ -887,7 +892,8 @@ NamedShape shell(const NamedShape& s, double thickness, const std::vector<std::s
     return {solid, propagateNames({s}, solid, static_cast<BRepBuilderAPI_MakeShape*>(nullptr), nextTag("shell"))};
   }
   BRepOffsetAPI_MakeThickSolid mk;
-  mk.MakeThickSolidByJoin(s.shape, faces, -std::abs(thickness), 1e-5);
+  mk.MakeThickSolidByJoin(s.shape, faces, -std::abs(thickness), 1e-5, BRepOffset_Skin, false, false, GeomAbs_Arc, false, work::Progress().range());
+  work::check();
   mk.Build();
   require(mk.IsDone(), "the shell failed; try a thinner wall");
   return {mk.Shape(), propagateNames({s}, mk.Shape(), &mk, nextTag("shell"))};
@@ -895,7 +901,8 @@ NamedShape shell(const NamedShape& s, double thickness, const std::vector<std::s
 
 NamedShape offsetSurface(const NamedShape& s, double distance) {
   BRepOffsetAPI_MakeOffsetShape mk;
-  mk.PerformByJoin(s.shape, distance, 1e-5);
+  mk.PerformByJoin(s.shape, distance, 1e-5, BRepOffset_Skin, false, false, GeomAbs_Arc, false, work::Progress().range());
+  work::check();
   require(mk.IsDone(), "the offset failed");
   return {mk.Shape(), propagateNames({s}, mk.Shape(), &mk, nextTag("offset"))};
 }
@@ -926,7 +933,8 @@ NamedShape cap(const NamedShape& s) {
     }
   }
   require(added > 0, "no flat openings to cap");
-  sew.Perform();
+  sew.Perform(work::Progress().range());
+  work::check();
   TopoDS_Shape r = sew.SewedShape();
   for (TopExp_Explorer e(r, TopAbs_SHELL); e.More(); e.Next()) {
     BRepBuilderAPI_MakeSolid ms(TopoDS::Shell(e.Current()));

@@ -1,6 +1,13 @@
 # Changes
 
 ## Unreleased
+- Esc cancels a long command, import or file open and puts the model back as it was before it. The
+  window keeps answering meanwhile and says what it is doing. Where the geometry kernel cannot be
+  stopped, Shift+Esc starts Shilpi again with the model as it was.
+- A fault keeps a copy of unsaved work before the program closes; unsaved work is also copied soon
+  after each change, not only every 10 minutes.
+- Previews that are slow to work out no longer run again while nothing changes.
+- Fixed: the safety copies of other open models held the model on screen instead of their own.
 - Mesh doctor repair is several times faster on large meshes; MeshRepair a little faster.
 - `InterpCrv` and `Curve`: live preview, AutoClose, PersistentClose, Close, Sharp, Undo, and Knots
   or Degree.
