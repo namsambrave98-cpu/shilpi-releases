@@ -30,6 +30,11 @@ NamedShape line(const Vec3& a, const Vec3& b);
 NamedShape polyline(const std::vector<Vec3>& pts, bool closed = false);
 NamedShape circle(const Plane& plane, double radius);
 NamedShape arc3pt(const Vec3& a, const Vec3& mid, const Vec3& b);
+NamedShape circle3pt(const Vec3& a, const Vec3& b, const Vec3& c);
+// From `start` round `centre` by `degrees`, counterclockwise about `normal` (negative: the other way).
+NamedShape arcFrom(const Vec3& centre, const Vec3& start, double degrees, const Vec3& normal);
+// From `a` to `b`, leaving `a` towards `direction`.
+NamedShape arcToward(const Vec3& a, const Vec3& b, const Vec3& direction);
 NamedShape rectangle(const Plane& plane, const Vec3& c1, const Vec3& c2);
 NamedShape ellipse(const Plane& plane, double r1, double r2);
 NamedShape polygon(const Plane& plane, double radius, int sides);

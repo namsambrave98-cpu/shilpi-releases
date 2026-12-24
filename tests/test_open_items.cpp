@@ -40,3 +40,25 @@ TEST_CASE("RefitTrim works on a corner cut, a disk and a triangle") {
     CHECK(geom::area(doc.get(face)->shape) == doctest::Approx(area).epsilon(0.02));
   }
 }
+
+TEST_CASE("Circle and Arc take Rhino's ways of being drawn") {
+  const double pi = 3.14159265358979;
+  auto len = [](const std::string& line) {
+    Document doc;
+    const ObjectId id = run(doc, line);
+    return geom::length(doc.get(id)->shape);
+  };
+  CHECK(len("Circle 0,0 5") == doctest::Approx(10 * pi));
+  CHECK(len("Circle 0,0 Diameter 10") == doctest::Approx(10 * pi));
+  CHECK(len("Circle 0,0 Circumference 100") == doctest::Approx(100));
+  CHECK(len("Circle 2Point 0,0 10,0") == doctest::Approx(10 * pi));
+  CHECK(len("Circle 3Point 0,0 10,0 5,5") == doctest::Approx(10 * pi));
+  CHECK(len("Arc 10,0 0,10 -10,0") == doctest::Approx(10 * pi));
+  CHECK(len("Arc Center 0,0 10,0 0,10") == doctest::Approx(5 * pi));
+  CHECK(len("Arc Center 0,0 10,0 270") == doctest::Approx(15 * pi));
+  CHECK(len("Arc Center 0,0 10,0 -90") == doctest::Approx(5 * pi));
+  CHECK(len("Arc Direction 10,0 -10,0 10,10") == doctest::Approx(10 * pi));
+  Document doc;
+  const ObjectId c = run(doc, "Circle 3Point 0,0,0 10,0,0 5,0,5");
+  CHECK(geom::boundingBox(doc.get(c)->shape).size().z == doctest::Approx(10));
+}

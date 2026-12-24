@@ -934,7 +934,7 @@ std::optional<double> CommandSession::measured(const Vec3& p) const {
   auto* in = currentInput();
   if (!in || in->kind != InputKind::Number || !lastPoint_) return std::nullopt;
   Vec3 d = p - *lastPoint_;
-  if (in->measure == InputSpec::Measure::Distance) return d.length();
+  if (in->measure == InputSpec::Measure::Distance) return d.length() * in->clickScale;
   if (!refPoint_) return std::nullopt;
   Vec3 r = *refPoint_ - *lastPoint_;
   if (in->measure == InputSpec::Measure::Ratio) {

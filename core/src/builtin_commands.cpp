@@ -64,12 +64,116 @@ void registerBuiltinCommands(CommandRegistry& r) {
             }
             c.addResult(geom::polyline(p, closed));
           }});
-  add(r, {"Circle", {"C"}, "Circle by centre and radius on the construction plane", "Curves", Persona::All,
-          {pt("Centre of circle"), num("Radius")},
-          [](CommandContext& c) { c.addResult(geom::circle(planeAt(c.cplane(), c.point(0)), c.number(1))); }});
-  add(r, {"Arc", {"A"}, "Arc through three points", "Curves", Persona::All,
-          {pt("Start of arc"), pt("Point on arc"), pt("End of arc")},
-          [](CommandContext& c) { c.addResult(geom::arc3pt(c.point(0), c.point(1), c.point(2))); }});
+  {
+    CommandDef d;
+    d.name = "Circle", d.aliases = {"C"}, d.group = "Curves", d.persona = Persona::All;
+    d.help = "Circle by centre and radius (or diameter or circumference), by 2Point (the ends of a diameter) or by 3Point";
+    d.inputs = {pt("Centre of circle"), num("Radius")};
+    d.next = [](const Answers& a) -> std::optional<InputSpec> {
+      auto point = [](const char* prompt, const char* key) { auto s = pt(prompt); s.key = key; return s; };
+      if (a.on("2Point")) {
+        if (!a.has("p1")) return point("Start of diameter", "p1");
+        if (!a.has("p2")) return point("End of diameter", "p2");
+        return std::nullopt;
+      }
+      if (a.on("3Point")) {
+        if (!a.has("p1")) return point("First point on the circle", "p1");
+        if (!a.has("p2")) return point("Second point on the circle", "p2");
+        if (!a.has("p3")) return point("Third point on the circle", "p3");
+        return std::nullopt;
+      }
+      if (!a.has("centre")) {
+        auto s = point("Centre of circle", "centre");
+        s.options = {OptionSpec::action("2Point"), OptionSpec::action("3Point")};
+        return s;
+      }
+      if (a.has("r")) return std::nullopt;
+      const bool across = a.on("Diameter"), round = a.on("Circumference");
+      auto s = num(across ? "Diameter" : round ? "Circumference" : "Radius");
+      s.key = "r";
+      s.clickScale = across ? 2 : round ? 2 * 3.14159265358979323846 : 1;
+      if (!across && !round) s.options = {OptionSpec::action("Diameter"), OptionSpec::action("Circumference")};
+      return s;
+    };
+    auto make = [](CommandContext& c) -> NamedShape {
+      auto a = c.a();
+      if (a.on("2Point")) {
+        const Vec3 p = a.point("p1"), q = a.point("p2"), along = q - p;
+        Vec3 up = c.cplane().normal();
+        if (along.length() > 1e-9) up -= along.normalized() * up.dot(along.normalized());
+        if (up.length() < 1e-6) up = c.cplane().xAxis;
+        const Vec3 x = along.length() > 1e-9 ? along.normalized() : c.cplane().xAxis;
+        Plane pl;
+        pl.origin = (p + q) * 0.5, pl.xAxis = x, pl.yAxis = up.normalized().cross(x);
+        return geom::circle(pl, along.length() / 2);
+      }
+      if (a.on("3Point")) return geom::circle3pt(a.point("p1"), a.point("p2"), a.point("p3"));
+      const double v = a.number("r");
+      const double radius = a.on("Diameter") ? v / 2 : a.on("Circumference") ? v / (2 * 3.14159265358979323846) : v;
+      return geom::circle(planeAt(c.cplane(), a.point("centre")), radius);
+    };
+    d.run = [make](CommandContext& c) { c.addResult(make(c)); };
+    d.preview = [make](CommandContext& c, CommandPreview& out) {
+      if (c.a().on("2Point") || c.a().on("3Point")) out.shapes.push_back(make(c).shape);
+    };
+    add(r, std::move(d));
+  }
+  {
+    CommandDef d;
+    d.name = "Arc", d.aliases = {"A"}, d.group = "Curves", d.persona = Persona::All;
+    d.help = "Arc through three points; Center (centre, start, end or angle); Direction (ends and the direction at the start)";
+    d.inputs = {pt("Start of arc"), pt("Point on arc"), pt("End of arc")};
+    d.next = [](const Answers& a) -> std::optional<InputSpec> {
+      auto point = [](const char* prompt, const char* key) { auto s = pt(prompt); s.key = key; return s; };
+      if (a.on("Center")) {
+        if (!a.has("centre")) return point("Centre of arc", "centre");
+        if (!a.has("start")) return point("Start of arc", "start");
+        if (!a.has("end")) {
+          auto s = point("End of arc, or type the angle", "end");
+          s.orNumber = true;
+          return s;
+        }
+        return std::nullopt;
+      }
+      if (!a.has("start")) {
+        auto s = point("Start of arc", "start");
+        s.options = {OptionSpec::action("Center"), OptionSpec::action("Direction")};
+        return s;
+      }
+      if (a.on("Direction")) {
+        if (!a.has("end")) return point("End of arc", "end");
+        if (!a.has("way")) return point("Direction at the start", "way");
+        return std::nullopt;
+      }
+      if (!a.has("mid")) {
+        auto s = point("Point on arc", "mid");
+        s.options = {OptionSpec::action("Direction")};
+        return s;
+      }
+      if (!a.has("end")) return point("End of arc", "end");
+      return std::nullopt;
+    };
+    auto make = [](CommandContext& c) -> NamedShape {
+      auto a = c.a();
+      if (a.on("Center")) {
+        const Vec3 centre = a.point("centre"), start = a.point("start"), n = c.cplane().normal();
+        double sweep = 0;
+        if (a.isNumber("end")) sweep = a.number("end");
+        else {
+          Vec3 u = start - centre, v = a.point("end") - centre;
+          u -= n * u.dot(n), v -= n * v.dot(n);
+          sweep = std::atan2(u.cross(v).dot(n), u.dot(v)) * 180 / 3.14159265358979323846;
+          if (sweep <= 0) sweep += 360;
+        }
+        return geom::arcFrom(centre, start, sweep, n);
+      }
+      if (a.on("Direction")) return geom::arcToward(a.point("start"), a.point("end"), a.point("way") - a.point("start"));
+      return geom::arc3pt(a.point("start"), a.point("mid"), a.point("end"));
+    };
+    d.run = [make](CommandContext& c) { c.addResult(make(c)); };
+    d.preview = [make](CommandContext& c, CommandPreview& out) { out.shapes.push_back(make(c).shape); };
+    add(r, std::move(d));
+  }
   add(r, {"Rectangle", {"Rec", "Rect"}, "Rectangle by two corners on the construction plane", "Curves", Persona::All,
           {pt("First corner"), pt("Other corner")},
           [](CommandContext& c) { c.addResult(geom::rectangle(c.cplane(), c.point(0), c.point(1))); }});
