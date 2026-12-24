@@ -435,12 +435,18 @@ std::vector<HatchLine> familiesOf(const Entity& h) {
 double hatchLineCount(const Entity& h) {
   Box2 b = bounds(h);
   if (!b.valid()) return 0;
-  double n = 0, D = dist(b.lo, b.hi);
+  const double D = dist(b.lo, b.hi);
+  double filled = 0;                                       // at most: islands count as filled
+  for (auto& l : h.loops) filled += std::fabs(signedArea(l));
+  filled = std::min(filled, (b.hi.x - b.lo.x) * (b.hi.y - b.lo.y));
+  double n = 0;
   for (auto& l : familiesOf(h)) {
-    double k = std::fabs(l.step.y) > 0 ? D / std::fabs(l.step.y) : 1;
+    const double step = std::fabs(l.step.y);
+    if (step <= 0) { n += 1; continue; }
     double per = 0;
     for (double d : l.dashes) per += std::fabs(d);
-    n += per > 0 ? k * std::max(1.0, D / per * double(l.dashes.size()) / 2) : k;
+    n += D / step;
+    if (per > 0) n += filled / step / per * std::max(1.0, double(l.dashes.size()) / 2);
   }
   return n;
 }

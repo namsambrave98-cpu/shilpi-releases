@@ -243,7 +243,7 @@ void DraftUi::findSnapFree(P2 raw) {
   guides_.clear();
   cursor_ = raw;
   const Ask* a = s.ask();
-  const bool wantsPoint = a && ((a->want & WantPoint) || (a->base && (a->want & (WantNumber | WantAngle))));
+  const bool wantsPoint = a && (a->snaps || s.oneSnap) && ((a->want & WantPoint) || (a->base && (a->want & (WantNumber | WantAngle))));
   if (!wantsPoint) { track_.clear(); trackDirs_.clear(); return; }
   const std::optional<P2> base = a->base;
   ImGuiIO& io = ImGui::GetIO();

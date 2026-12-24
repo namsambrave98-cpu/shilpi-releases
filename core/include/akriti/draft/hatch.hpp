@@ -33,11 +33,10 @@ struct HatchLook {
 // The look of a hatch, and a hatch given a look. A pattern Akriti does not know keeps its own lines.
 HatchLook lookOf(const Entity& hatch, bool metric);
 void dress(Entity& hatch, const HatchLook& look, bool metric);
-// What the next hatch looks like, and the pattern scale that suits the drawing, which it has until one is typed.
+// What the next hatch looks like.
 class Session;
 HatchLook hatchLook(const Session& s);
 void rememberLook(Session& s, const HatchLook& look);
-double hatchFit(const Session& s);
 std::optional<std::uint32_t> background(const Entity& hatch);   // kept in Entity::own
 
 using Loops = std::vector<std::vector<Vertex>>;

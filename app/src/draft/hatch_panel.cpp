@@ -67,6 +67,7 @@ void DraftUi::hatchWindow() {
   auto ready = [&] { return s.ask() && std::find(s.ask()->quiet.begin(), s.ask()->quiet.end(), "Apply now") != s.ask()->quiet.end(); };
   if (!ImGui::Begin(editing ? "Edit hatch###Hatch" : "Hatch###Hatch", &open, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing)) { ImGui::End(); return; }
   overHatch_ = ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows | ImGuiHoveredFlags_AllowWhenBlockedByActiveItem | ImGuiHoveredFlags_AllowWhenBlockedByPopup) || ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows);
+  s.num["hpaside"] = overHatch_;
   HatchLook look = hatchLook(s);
 
   // ---- what it is made of
@@ -129,9 +130,9 @@ void DraftUi::hatchWindow() {
     ImGui::SameLine();
     const bool fit = !s.num.count("hpscale");
     if (fit) ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_HeaderActive));
-    if (ImGui::Button("Fit")) { if (fit) s.num["hpscale"] = look.scale; else s.num.erase("hpscale"); changed = true; }
+    if (ImGui::Button("Fit")) { if (fit) s.num["hpscale"] = look.scale; else s.num.erase("hpscale"), s.num.erase("hpfit"); changed = true; }
     if (fit) ImGui::PopStyleColor();
-    ImGui::SetItemTooltip("Take the scale from the size of the drawing");
+    ImGui::SetItemTooltip("Take the scale from the size of the area");
     ImGui::SameLine(0, 4 * ui_);
     if (ImGui::Button("/2")) s.num["hpscale"] = look.scale / 2, changed = true;
     ImGui::SameLine(0, 4 * ui_);
@@ -309,7 +310,9 @@ void DraftUi::hatchWindow() {
     }
   }
   ImGui::Separator();
-  if (areas) ImGui::Text("%d %s, %s", areas, areas == 1 ? "area" : "areas", areaText(total, t).c_str());
+  // A drawing that says inches but counts in decimals is often drawn in millimetres: no size is better than a wrong one.
+  const bool unsure = t.lunits < 3 && sameName(t.insunits, "Inches");
+  if (areas) ImGui::Text("%d %s%s", areas, areas == 1 ? "area" : "areas", unsure ? "" : (", " + areaText(total, t)).c_str());
   else ImGui::TextDisabled("Move over an area to see it filled");
   const float half = (ImGui::GetContentRegionAvail().x - 4 * ui_) / 2, third = (ImGui::GetContentRegionAvail().x - 8 * ui_) / 3;
   ImGui::BeginDisabled(!ready());

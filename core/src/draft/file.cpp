@@ -589,10 +589,13 @@ Page drawPage(const MemDb& db, const PlotJob& j, Files& files) {
     for (P2 q : {clip.lo, P2{clip.hi.x, clip.lo.y}, clip.hi, P2{clip.lo.x, clip.hi.y}}) seen.add(from + back((q - to) / mm));
     d.clip = seen;
     std::uint32_t col = 1;
+    int through = 255;
     double width = -1;
     std::vector<Piece> ps;
     P2 pen{1e300, 0};
     bool open = false;
+    int fills = 0;                                          // pieces of areas gathered into one path, so no seams show between them
+    auto close = [&] { if (open) o += "S\n", open = false; if (fills) o += "f\n", fills = 0; };
     const double k = mm * kPt;
     const P2 at = to * kPt;
     auto on = [&](double x, double y) { return at + R(P2{x, y}) * k; };
@@ -600,7 +603,7 @@ Page drawPage(const MemDb& db, const PlotJob& j, Files& files) {
       const std::string file = findFile(p.file, j.folder);
       if (file.empty()) return;
       const int number = files.try_emplace(file, int(files.size()) + 1).first->second;
-      if (open) o += "S\n", open = false;
+      close();
       o += "q\n";
       for (auto& q : p.at) { for (int c = 0; c < 4; ++c) { P2 v = on(q[std::size_t(c)].x, q[std::size_t(c)].y); n(v.x); n(v.y); o += c ? "l " : "m "; } o += "h\n"; }
       o += "W n\n";
@@ -620,14 +623,21 @@ Page drawPage(const MemDb& db, const PlotJob& j, Files& files) {
       for (auto& p : ps) {
         while (seenPics < pics.size() && pics[seenPics].after <= nth) picture(pics[seenPics++]);
         ++nth;
+        if (const int a = int(p.rgba >> 24); a != through && a > 0) {
+          close();
+          through = a;
+          if (a < 255) pg.through.insert(a);
+          o += "/A" + std::to_string(a) + " gs\n";
+        }
         if ((p.rgba & 0xFFFFFF) != col) {
-          if (open) o += "S\n", open = false;
+          close();
           col = p.rgba & 0xFFFFFF;
           for (const char* op : {"RG ", "rg\n"}) { n((col & 255) / 255.0); n((col >> 8 & 255) / 255.0); n((col >> 16 & 255) / 255.0); o += op; }
         }
         if (p.width > 0) {
           double w = j.lineweights ? std::max(0.05, double(p.width) / 20) : 0.13;
-          if (w != width) { if (open) o += "S\n", open = false; width = w; n(w * kPt); o += "w\n"; }
+          if (fills) close();
+          if (w != width) { close(); width = w; n(w * kPt); o += "w\n"; }
           P2 a = on(p.x0, p.y0), b = on(p.x1, p.y1);
           if (!open || dist(a, pen) > 1e-3) { n(a.x); n(a.y); o += "m "; }
           n(b.x); n(b.y);
@@ -635,15 +645,17 @@ Page drawPage(const MemDb& db, const PlotJob& j, Files& files) {
           pen = b;
           open = true;
         } else {
-          if (open) o += "S\n", open = false;
-          const P2 q[] = {on(p.x0, p.y0), on(p.x1, p.y1), on(p.x2, p.y2), on(p.x3, p.y3)};
+          if (open || fills > 2000) close();
+          P2 q[] = {on(p.x0, p.y0), on(p.x1, p.y1), on(p.x2, p.y2), on(p.x3, p.y3)};
+          if ((q[2] - q[0]).cross(q[3] - q[1]) < 0) std::swap(q[1], q[3]);   // all one way round, or pieces that overlap would cancel out
           for (int c = 0; c < 4; ++c) { n(q[c].x); n(q[c].y); o += c ? "l " : "m "; }
-          o += "f\n";
+          o += "h\n";
+          ++fills;
         }
       }
       while (seenPics < pics.size()) picture(pics[seenPics++]);
     }
-    if (open) o += "S\n";
+    close();
     o += "Q\n";
   };
   if (!j.space.empty()) {
@@ -726,9 +738,15 @@ std::string PdfBook::finish() {
   obj("<< /Type /Pages /Count " + std::to_string(pages.size()) + " /Kids [ " + kids + "] >>");
   for (std::size_t i = 0; i < pages.size(); ++i) {
     Page& p = pages[i];
+    std::string states;
+    if (!p.through.empty()) {
+      states = " /ExtGState << /A255 << /ca 1 /CA 1 >> ";
+      for (int a : p.through) { char b[80]; std::snprintf(b, sizeof b, "/A%d << /ca %.3f /CA %.3f >> ", a, a / 255.0, a / 255.0); states += b; }
+      states += ">>";
+    }
     char box[80];
     std::snprintf(box, sizeof box, "%.2f %.2f", p.w, p.h);
-    obj("<< /Type /Page /Parent 2 0 R /Resources << /XObject << " + uses + ">> >> /MediaBox [0 0 " + std::string(box) + "] /Contents " + std::to_string(4 + i * 2) + " 0 R >>");
+    obj("<< /Type /Page /Parent 2 0 R /Resources << /XObject << " + uses + ">>" + states + " >> /MediaBox [0 0 " + std::string(box) + "] /Contents " + std::to_string(4 + i * 2) + " 0 R >>");
     obj(p.ops);
   }
   std::vector<std::string> byNumber(files.size());

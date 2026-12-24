@@ -12,18 +12,24 @@ namespace ak::draft {
 // ---- what the next hatch looks like -------------------------------------------------------------------------------
 // Kept with the session, so the window beside the drawing and the command line change the same thing.
 
-// Patterns are drawn for paper: a drawing of a room takes them as much larger as its letters.
-double hatchFit(const Session& s) {
-  const Box2 all = [&] {
-    Box2 b;
-    for (Id i : s.db.order()) if (auto t = s.db.get(i)->type; t != EType::XLine && t != EType::Ray) b.add(s.db.box(i));
-    return b;
-  }();
-  if (!all.valid()) return 1;
-  const double mm = drawingMm(s.tables()), across = (all.hi - all.lo).len() * mm;
-  double best = 1;
-  if (across >= 2000) for (double step : {10.0, 20.0, 50.0, 100.0, 200.0, 500.0, 1000.0}) if (across / 40 / 3.5 >= step * 0.75) best = step;
-  return best / (s.tables().metric ? mm : mm / 25.4);
+// Until a scale is typed, the pattern takes the one that gives the first area filled a couple of dozen lines, whatever
+// the units of the drawing. Kept as the space between the lines, so another pattern looks as dense.
+static double airy(const Loops& loops) {
+  Entity h;
+  h.type = EType::Hatch;
+  h.loops = loops;
+  return std::sqrt(area(h)) / 25;
+}
+static double fitting(const std::string& pattern, double space, bool metric) {
+  auto* p = hatchPattern(pattern);
+  double step = 0;
+  if (p) for (auto& l : p->lines) step = std::max(step, std::fabs(l.step.y));
+  if (step <= 0 || !(space > 0)) return 1;
+  const double want = space / (step * (metric ? 25.4 : 1));
+  const double ten = std::pow(10, std::floor(std::log10(want)));
+  double best = ten;
+  for (double k : {1.0, 2.0, 5.0, 10.0}) if (want >= ten * k * 0.75) best = ten * k;
+  return best;
 }
 
 HatchLook hatchLook(const Session& s) {
@@ -32,7 +38,7 @@ HatchLook hatchLook(const Session& s) {
   k.kind = get("hpkind", "pattern");
   k.pattern = get("hpname", "ANSI31");
   if (k.kind == "pattern" && sameName(k.pattern, "SOLID")) k.kind = "solid";
-  k.scale = s.num.count("hpscale") ? s.remembered("hpscale", 1) : k.kind == "pattern" ? hatchFit(s) : 1;
+  k.scale = s.num.count("hpscale") ? s.remembered("hpscale", 1) : fitting(k.pattern, s.remembered("hpfit", s.remembered("hpsee", 0)), s.tables().metric);
   k.angle = s.remembered("hpang", 0);
   k.spacing = s.remembered("hpspace", 600 / drawingMm(s.tables()));
   k.crossed = s.remembered("hpdouble", 1) != 0;
@@ -108,6 +114,7 @@ struct Filling {
   std::map<Id, AreaOptions> how;
   std::vector<P2> loose;                             // open ends near the last click that found nothing
   Hover hover;
+  std::optional<Loops> shown;                        // the last area seen under the cursor
 
   bool metric() const { return s.tables().metric; }
   bool follow() const { return s.remembered("hpassoc", 1) != 0; }
@@ -126,6 +133,7 @@ struct Filling {
     h.loops = loops;
     h.props = s.tables().current;
     colour(h);
+    if (!s.num.count("hpfit")) s.num["hpsee"] = airy(loops);
     dress(h, hatchLook(s), metric());
     return h;
   }
@@ -156,6 +164,7 @@ struct Filling {
     return false;
   }
   void lay(const Loops& loops, std::optional<P2> inside) {
+    if (!s.num.count("hpscale") && !s.num.count("hpfit")) s.num["hpfit"] = airy(loops);
     std::vector<P2> at;
     if (inside) at.push_back(*inside);
     if (!made.empty() && (editing || s.remembered("hpsep", 0) == 0) && s.db.get(made.back())) {
@@ -209,6 +218,7 @@ struct Filling {
   }
   // What has been filled so far takes the look as it is now.
   void again() {
+    if (!s.num.count("hpscale") && !s.num.count("hpfit") && !made.empty() && s.db.get(made[0])) s.num["hpfit"] = airy(s.db.get(made[0])->loops);
     for (Id i : made) {
       if (!s.db.get(i)) continue;
       Entity h = *s.db.get(i);
@@ -241,9 +251,12 @@ struct Filling {
       const double r = std::max(s.pickRadius * 2.5, 1e-9);
       for (P2 p : loose) { Entity k = makeCircle(p, r); k.props.color = 1; out.push_back(k); }
     }
-    if (taken(c)) return;
-    auto& area = hover.look(s, c);
-    if (!area) return;
+    // With the mouse at the hatch window, the area seen last goes on showing what the settings do.
+    const bool aside = s.remembered("hpaside", 0) != 0;
+    if (!aside && taken(c)) return;
+    if (!aside) { if (auto& now = hover.look(s, c)) shown = now; else return; }
+    if (!shown || (aside && !made.empty())) return;
+    auto& area = shown;
     Entity h = with(*area);
     if (!h.patternLines.empty() && hatchLineCount(h) > 60000) { outline(*area, out); return; }
     // Over everything while it is shown, so it lets what lies under it through.
@@ -355,7 +368,7 @@ Task<> fill(Session& s, bool fade, Id edit) {
     bool on;
     std::map<std::string, double> num;
     std::map<std::string, std::string> str;
-    ~Keep() { if (on) s.num = num, s.str = str; s.str.erase("hpmade"); }
+    ~Keep() { if (on) s.num = num, s.str = str; s.str.erase("hpmade"), s.num.erase("hpaside"); }
   } keep{s, f.editing, s.num, s.str};
   if (edit) {
     const Entity e = *s.db.get(edit);
@@ -379,6 +392,7 @@ Task<> fill(Session& s, bool fade, Id edit) {
     q.quiet = {"Associative", "Islands", "Gap", "SEparate", "COlor", "BAckground", "Transparency", "LAyer", "DRaw order", "Apply now"};
     if (!f.editing) q.quiet.push_back("BOundary");
     q.want = WantPoint;
+    q.snaps = false;
     q.preview = [run](P2 c, Ents& out) { run->preview(c, out); };
     f.hover.area.reset(), f.hover.at = {1e300, 0};
     Reply r = co_await s.ask(std::move(q));
@@ -491,6 +505,7 @@ Task<> cmdHatchedit(Session& s) {
   co_await pickHatch(s, id);
   if (!id) co_return;
   if (!s.db.editable(id)) throw Fail("That hatch is on a locked layer.");
+  s.selection.clear();                                    // so it shows as it is while it changes
   co_await fill(s, false, id);
 }
 Task<> cmdHatchEdge(Session& s) {

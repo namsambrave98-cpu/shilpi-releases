@@ -103,6 +103,7 @@ struct Ask {
   std::optional<P2> base;                   // rubber band from here; distances and angles measure from here
   bool band = true;                         // draw the rubber band
   Preview preview;
+  bool snaps = true;                        // false: a place inside something, not a point on it
   bool selecting = false;                   // "Select objects": pick box instead of crosshair
 };
 

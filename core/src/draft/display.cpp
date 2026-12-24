@@ -371,7 +371,14 @@ struct Draw {
     Box2 b = bounds(e);
     double n = hatchLineCount(e), size = std::max(b.hi.x - b.lo.x, b.hi.y - b.lo.y) / o.pixel;
     if (size < 3) return;
-    if (n > size * 1.5 || n > 200000) {                   // lines closer than the pixels: a tint
+    // Lines a pixel or two apart: a tint. Where a file does not say how far apart they are, by how many there are.
+    double cover = 0;
+    for (auto& l : e.patternLines) {
+      double on = 0, per = 0;
+      for (double d : l.dashes) per += std::fabs(d), on += std::max(d, 0.0);
+      if (std::fabs(l.step.y) > 0) cover += o.pixel / std::fabs(l.step.y) * (per > 0 ? std::max(on / per, std::min(1.0, o.pixel * double(l.dashes.size()) / 2 / per)) : 1);
+    }
+    if ((e.patternLines.empty() ? n > size * 1.5 : cover > 0.45) || n > 100000) {
       std::vector<std::vector<P2>> loops;
       for (auto& l : e.loops) loops.push_back(flattenLoop(l, true, o.pixel * 0.5));
       std::uint32_t keep = rgba;
