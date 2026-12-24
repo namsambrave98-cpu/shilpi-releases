@@ -7,6 +7,7 @@
 #include <akriti/draft/db.hpp>
 
 #include <map>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -42,7 +43,7 @@ class PdfBook {
   void add(const MemDb& db, const PlotJob& job, const std::string& title = "");   // titles become the PDF's own list of pages
   std::size_t pages() const { return pages_.size(); }
   std::string finish();
-  struct Page { std::string ops; double w, h; std::string title; };
+  struct Page { std::string ops; double w, h; std::string title;  std::set<int> through; };
 
  private:
   std::vector<Page> pages_;

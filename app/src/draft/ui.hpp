@@ -211,12 +211,17 @@ class DraftUi {
   void layerWindow();
   void draftingSettings();
   void dimStyleWindow();
+  void dimensionRows(const draft::Entity& first, const std::function<void(const std::string&, const std::function<void(draft::Entity&)>&)>& each);
+  void restyle(const std::string& from, const std::string& to, draft::Tables t);
   void textStyleWindow();
   void linetypeWindow();
   void unitsWindow();
   void helpWindow();
   void historyWindow();
   void hatchWindow();
+  bool hatching();                                    // a command with the hatch window is running
+  bool editHatch_ = false;                            // asked for in Properties
+  bool overHatch_ = false;                            // the mouse is at that window
   void insertWindow();
   void textEditor();
   void selectWindow();
@@ -378,7 +383,7 @@ class DraftUi {
   bool editing_ = false;
   std::string layerFilter_, renaming_, renameText_;
   std::set<std::string> layerSel_;
-  int styleSel_ = 0, dimSel_ = 0;
+  int styleSel_ = 0;
   std::string helpFilter_;
   std::map<std::string, std::string> fieldText_;
   std::vector<std::vector<std::string>> tableCells_;

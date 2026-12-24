@@ -1,8 +1,11 @@
 // The Annotation Styles window, and the settings of selected dimensions, text and hatches in Properties.
+#include "annotation_rows.hpp"
 #include "app.hpp"
 #include "prop_rows.hpp"
 
 #include <akriti/annotation.hpp>
+#include <akriti/draft/display.hpp>
+#include <akriti/draft/note.hpp>
 #include <akriti/draft/text.hpp>
 #include <akriti/drafting.hpp>
 #include <akriti/hatching.hpp>
@@ -80,7 +83,7 @@ bool control(const StyleField& f, std::string& value, std::map<std::string, std:
 
 // Which groups of settings mean something for a kind of annotation.
 bool groupFits(const std::string& group, const std::string& kind) {
-  const bool line = kind == "Linear" || kind == "Aligned" || kind == "Rotated", round = kind == "Radius" || kind == "Diameter";
+  const bool line = kind == "Linear" || kind == "Aligned" || kind == "Rotated" || kind == "ArcLength", round = kind == "Radius" || kind == "Diameter" || kind == "Jogged";
   if (group == "Text") return kind != "CentreMark";
   if (group == "Dimension lines") return line || round || kind == "Angle" || kind == "CentreMark";
   if (group == "Dimension text") return line || round || kind == "Angle";
@@ -94,7 +97,7 @@ bool groupFits(const std::string& group, const std::string& kind) {
 }
 
 bool fieldFits(const std::string& key, const std::string& kind) {
-  const bool round = kind == "Radius" || kind == "Diameter", dim = kind != "Text" && kind != "Table" && kind != "Leader" && kind != "Dot";
+  const bool round = kind == "Radius" || kind == "Diameter" || kind == "Jogged", dim = kind != "Text" && kind != "Table" && kind != "Leader" && kind != "Dot";
   if (key == "HorizontalAlign" || key == "VerticalAlign" || key == "WrapWidth") return !dim && kind != "Dot";
   if (key == "BaselineSpacing") return false;  // for dimensions yet to be drawn
   if (key == "CentreMark" || key == "CentreMarkSize") return round || kind == "CentreMark";
@@ -177,27 +180,36 @@ void App::annotationProperties() {
     if (ImGui::Button("Recentre text")) change("Recentre text", [](Annotation& n) { n.textAt.reset(); });
   }
   static std::map<std::string, std::string> typing;
+  notes::settingRows(a.kind, typing, [&](const std::string& k) { return annotation::value(a, k); }, [&](const std::string& k) { return a.overrides.count(k) > 0; },
+                     [&](const StyleField& f, const std::string& v) { change(f.label, [&](Annotation& n) { annotation::override_(n, f.key, v); }); },
+                     [&](const StyleField& f) { change(f.label, [&](Annotation& n) { n.overrides.erase(f.key); }); });
+}
+
+namespace notes {
+void settingRows(const std::string& kind, std::map<std::string, std::string>& typing, const std::function<std::string(const std::string&)>& value,
+                 const std::function<bool(const std::string&)>& own, const std::function<void(const StyleField&, const std::string&)>& change,
+                 const std::function<void(const StyleField&)>& back) {
   std::string group;
   for (auto& f : annotation::styleFields()) {
     if (f.group == group) continue;
     group = f.group;
-    if (!groupFits(group, a.kind)) continue;
+    if (!groupFits(group, kind)) continue;
     if (!ImGui::TreeNodeEx(group.c_str(), group == "Text" ? ImGuiTreeNodeFlags_DefaultOpen : 0)) continue;
     table("settings", [&] {
       for (auto& s : annotation::styleFields()) {
-        if (s.group != group || !fieldFits(s.key, a.kind)) continue;
-        const bool own = a.overrides.count(s.key) > 0;
-        std::string v = annotation::value(a, s.key);
+        if (s.group != group || !fieldFits(s.key, kind)) continue;
+        const bool mine = own(s.key);
+        std::string v = value(s.key);
         ImGui::TableNextRow();
         ImGui::TableNextColumn();
         ImGui::AlignTextToFramePadding();
-        label(s.label, own);
+        label(s.label, mine);
         ImGui::TableNextColumn();
-        if (control(s, v, typing)) change(s.label, [&](Annotation& n) { annotation::override_(n, s.key, v); });
+        if (control(s, v, typing)) change(s, v);
         ImGui::TableNextColumn();
-        if (own) {
+        if (mine) {
           ImGui::PushID(s.key.c_str());
-          if (ImGui::SmallButton("x")) change(s.label, [&](Annotation& n) { n.overrides.erase(s.key); });
+          if (ImGui::SmallButton("x")) back(s);
           if (ImGui::IsItemHovered()) ImGui::SetTooltip("Back to the style's setting");
           ImGui::PopID();
         }
@@ -207,85 +219,131 @@ void App::annotationProperties() {
   }
 }
 
-// ---- the styles window ---------------------------------------------------------------------------
-
-void App::stylesWindow() {
-  if (!showStyles_) return;
-  const float u = uiPx();
-  if (!views_.empty()) ImGui::SetNextWindowPos({views_[0].pos.x + 30 * u, views_[0].pos.y + 30 * u}, ImGuiCond_FirstUseEver);
-  ImGui::SetNextWindowSize({640 * u, 560 * u}, ImGuiCond_FirstUseEver);
-  if (!ImGui::Begin("Annotation styles", &showStyles_)) {
-    ImGui::End();
-    return;
+void sample(const AnnotationStyle& style, ImVec2 size) {
+  using namespace draft;
+  // Drawn at a size that fits whatever the sizes of the style are.
+  static AnnotationStyle was;
+  static std::vector<Piece> pieces;
+  static Box2 box;
+  static double pixel = 0;
+  static ImVec2 last{0, 0};
+  if (pieces.empty() || !(was == style) || last.x != size.x || last.y != size.y) {
+    was = style, last = size;
+    Tables t;
+    std::vector<Entity> es;
+    try {
+      t.dimStyles = {dimStyleFrom(t, "s", style.set)};
+    } catch (const std::exception&) {
+    }
+    t.dimStyles[0].name = "s";
+    const double u = std::max(1e-6, t.dimStyles[0].text * t.dimStyles[0].scale);
+    es = {makePolyline({{0, 0}, {u * 22, 0}, {u * 22, u * 7}, {u * 13, u * 13}, {0, u * 13}}, true), makeCircle({u * 7, u * 6}, u * 3)};
+    auto dim = [&](const char* kind, std::vector<P2> v, double turn = 0) {
+      Entity e;
+      e.type = std::string(kind) == "Leader" ? EType::Leader : EType::Dimension;
+      e.dim = kind, e.style = "s", e.rotation = turn, e.height = 0;
+      if (e.type == EType::Leader) e.text = "Note", e.dim.clear();
+      for (P2 q : v) e.v.push_back({q});
+      es.push_back(e);
+    };
+    dim("Linear", {{0, 0}, {u * 22, 0}, {u * 8, -u * 5}});
+    dim("Linear", {{0, 0}, {0, u * 13}, {-u * 5, u * 5}}, kPi / 2);
+    dim("Aligned", {{u * 22, u * 7}, {u * 13, u * 13}, {u * 20.5, u * 14.5}});
+    dim("Radius", {{u * 7, u * 6}, {u * 10, u * 6}, {u * 12, u * 9}});
+    dim("Leader", {{u * 22, u * 3}, {u * 26, u * 7}});
+    box = {};
+    for (auto& e : es) box.add(boundsIn(e, t));
+    const double pad = 12 * props::px();
+    pixel = std::max((box.hi.x - box.lo.x) / std::max(10.0, size.x - 2 * pad), (box.hi.y - box.lo.y) / std::max(10.0, size.y - 2 * pad));
+    DisplayOptions o;
+    o.pixel = pixel;
+    o.background = 0xFF302821;
+    pieces.clear();
+    for (std::size_t i = 0; i < es.size(); ++i) es[i].props.color = i < 2 ? 4 : 7, display(es[i], t, o, pieces);
   }
-  auto all = annotation::styles(doc_);
-  static std::string sel, rename;
-  static bool renaming = false;
-  if (std::none_of(all.begin(), all.end(), [&](auto& s) { return s.name == sel; })) sel = doc_.state().annotationStyle, renaming = false;
+  const ImVec2 p = ImGui::GetCursorScreenPos();
+  auto* dl = ImGui::GetWindowDrawList();
+  dl->AddRectFilled(p, {p.x + size.x, p.y + size.y}, IM_COL32(33, 40, 48, 255), 4 * props::px());
+  auto at = [&](float x, float y) { return ImVec2(p.x + size.x / 2 + float((double(x) - box.center().x) / pixel), p.y + size.y / 2 - float((double(y) - box.center().y) / pixel)); };
+  dl->PushClipRect(p, {p.x + size.x, p.y + size.y}, true);
+  for (auto& g : pieces) {
+    if (g.width > 0) dl->AddLine(at(g.x0, g.y0), at(g.x1, g.y1), g.rgba, 1.2f);
+    else dl->AddQuadFilled(at(g.x0, g.y0), at(g.x1, g.y1), at(g.x2, g.y2), at(g.x3, g.y3), g.rgba);
+  }
+  dl->PopClipRect();
+  ImGui::Dummy(size);
+}
+
+void styleBody(const StyleBook& book, StyleState& st, float u) {
+  auto all = book.list();
+  std::string& sel = st.selected;
+  if (std::none_of(all.begin(), all.end(), [&](auto& s) { return s.name == sel; })) sel = book.current(), st.renaming = false;
   auto attempt = [&](const std::function<void()>& f) {
     try {
       f();
     } catch (const std::exception& e) {
-      print(e.what());
+      book.say(e.what());
     }
   };
+  auto taken = [&](const std::string& n) { return std::any_of(all.begin(), all.end(), [&](auto& s) { return draft::sameName(s.name, n); }); };
+  auto freeName = [&](const std::string& base) {
+    if (!taken(base)) return base;
+    for (int i = 2;; ++i)
+      if (auto n = base + " " + std::to_string(i); !taken(n)) return n;
+  };
   ImGui::BeginChild("list", {190 * u, 0}, ImGuiChildFlags_Borders);
+  const float room = ImGui::GetContentRegionAvail().y - 5 * ImGui::GetFrameHeightWithSpacing() - 8 * u;
+  ImGui::BeginChild("names", {0, std::max(room, 60 * u)});
   for (auto& s : all) {
-    const bool current = s.name == doc_.state().annotationStyle;
-    if (renaming && s.name == sel) {
+    if (st.renaming && s.name == sel) {
       ImGui::SetNextItemWidth(-1);
-      if (ImGui::IsWindowAppearing() || rename == sel) ImGui::SetKeyboardFocusHere();
-      if (ImGui::InputText("##rename", &rename, ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll)) {
-        attempt([&] { annotation::rename(doc_, sel, rename), sel = rename; });
-        renaming = false;
+      if (st.typed == sel) ImGui::SetKeyboardFocusHere();
+      if (ImGui::InputText("##rename", &st.typed, ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll)) {
+        attempt([&] { book.rename(sel, st.typed), sel = st.typed; });
+        st.renaming = false;
       }
       continue;
     }
-    if (ImGui::Selectable((s.name + (current ? "  (current)" : "")).c_str(), s.name == sel, ImGuiSelectableFlags_AllowDoubleClick)) {
-      sel = s.name, renaming = false;
-      if (ImGui::IsMouseDoubleClicked(0)) attempt([&] { annotation::setCurrent(doc_, sel); });
+    if (ImGui::Selectable((s.name + (s.name == book.current() ? "  (current)" : "")).c_str(), s.name == sel, ImGuiSelectableFlags_AllowDoubleClick)) {
+      sel = s.name, st.renaming = false;
+      if (ImGui::IsMouseDoubleClicked(0)) attempt([&] { book.use(sel); });
     }
   }
+  ImGui::EndChild();
   ImGui::Separator();
-  if (ImGui::Button("Use for new ones", {-1, 0})) attempt([&] { annotation::setCurrent(doc_, sel); });
+  if (ImGui::Button("Use for new ones", {-1, 0})) attempt([&] { book.use(sel); });
   if (ImGui::Button("New", {-1, 0})) ImGui::OpenPopup("new style");
   if (ImGui::BeginPopup("new style")) {
     ImGui::TextDisabled("Start from");
     for (auto& s : annotation::starters())
       if (ImGui::MenuItem(s.name.c_str())) attempt([&] {
           AnnotationStyle k = s;
-          k.name = annotation::freeName(doc_, s.name);
-          annotation::put(doc_, k);
+          k.name = freeName(s.name);
+          book.put(k);
           sel = k.name;
         });
     ImGui::EndPopup();
   }
   if (ImGui::Button("Copy", {-1, 0})) attempt([&] {
-      AnnotationStyle k{annotation::freeName(doc_, sel + " copy"), annotation::settings(doc_, sel)};
-      annotation::put(doc_, k);
-      sel = k.name;
+      for (AnnotationStyle k : all)
+        if (k.name == sel) {
+          k.name = freeName(sel + " copy");
+          book.put(k);
+          sel = k.name;
+          break;
+        }
     });
   ImGui::BeginDisabled(sel == "Default");
-  if (ImGui::Button("Rename", {-1, 0})) renaming = true, rename = sel;
-  if (ImGui::Button("Delete", {-1, 0})) attempt([&] { annotation::remove(doc_, sel), sel = "Default"; });
+  if (ImGui::Button("Rename", {-1, 0})) st.renaming = true, st.typed = sel;
+  if (ImGui::Button("Delete", {-1, 0})) attempt([&] { book.remove(sel), sel = "Default"; });
   ImGui::EndDisabled();
   ImGui::EndChild();
   ImGui::SameLine();
+  ImGui::BeginGroup();
+  AnnotationStyle now;
+  for (auto& k : book.list()) if (k.name == sel) now = k;
+  sample(now, {ImGui::GetContentRegionAvail().x, 190 * u});
   ImGui::BeginChild("settings", {0, 0}, ImGuiChildFlags_Borders);
-  // How it writes a length, before anything is drawn with it.
-  Annotation sample;
-  sample.kind = "Linear", sample.points = {{0, 0, 0}, {1257.3, 0, 0}, {0, 100, 0}}, sample.style = sel;
-  annotation::resolve(doc_, sample);
-  sample.text = "<>";
-  try {
-    drafting::build(sample);
-    std::string shown = sample.display;
-    std::replace(shown.begin(), shown.end(), '\n', ' ');
-    ImGui::Text("1257.3 mm is written %s", shown.c_str());
-  } catch (const std::exception&) {
-  }
-  static std::map<std::string, std::string> typing;
-  auto set = annotation::settings(doc_, sel);
   std::string group;
   for (auto& f : annotation::styleFields()) {
     if (f.group == group) continue;
@@ -294,22 +352,45 @@ void App::stylesWindow() {
     table("fields", [&] {
       for (auto& s : annotation::styleFields()) {
         if (s.group != group) continue;
-        auto it = set.find(s.key);
-        std::string v = it == set.end() ? s.standard : it->second;
+        auto it = now.set.find(s.key);
+        std::string v = it == now.set.end() ? s.standard : it->second;
         ImGui::TableNextRow();
         ImGui::TableNextColumn();
         ImGui::AlignTextToFramePadding();
         label(s.label, true);
         ImGui::TableNextColumn();
-        if (control(s, v, typing)) attempt([&] {
-            AnnotationStyle k{sel, set};
+        if (control(s, v, st.typing)) attempt([&] {
+            AnnotationStyle k = now;
             k.set[s.key] = annotation::checked(s, v);
-            annotation::put(doc_, k);
+            book.put(k);
           });
       }
     });
   }
   ImGui::EndChild();
+  ImGui::EndGroup();
+}
+}  // namespace notes
+
+// ---- the styles window ---------------------------------------------------------------------------
+
+void App::stylesWindow() {
+  if (!showStyles_) return;
+  const float u = uiPx();
+  if (!views_.empty()) ImGui::SetNextWindowPos({views_[0].pos.x + 30 * u, views_[0].pos.y + 30 * u}, ImGuiCond_FirstUseEver);
+  ImGui::SetNextWindowSize({680 * u, 620 * u}, ImGuiCond_FirstUseEver);
+  if (ImGui::Begin("Annotation styles", &showStyles_)) {
+    static notes::StyleState state;
+    notes::StyleBook book;
+    book.list = [&] { return annotation::styles(doc_); };
+    book.current = [&] { return doc_.state().annotationStyle; };
+    book.use = [&](const std::string& n) { annotation::setCurrent(doc_, n); };
+    book.put = [&](const AnnotationStyle& s) { annotation::put(doc_, s); };
+    book.rename = [&](const std::string& a, const std::string& b) { annotation::rename(doc_, a, b); };
+    book.remove = [&](const std::string& n) { annotation::remove(doc_, n); };
+    book.say = [&](const std::string& s) { print(s); };
+    notes::styleBody(book, state, u);
+  }
   ImGui::End();
 }
 

@@ -117,7 +117,20 @@ sealed class Writer {
       if (y.TextInsideHorizontal == B(d[16])) y.TextInsideHorizontal = y.TextOutsideHorizontal = !B(d[16]);
       bool zeros = ((int)y.ZeroHandling & 8) == 0;
       if (zeros != B(d[17])) y.ZeroHandling = (ZeroHandling)(B(d[17]) ? (int)y.ZeroHandling & ~8 : (int)y.ZeroHandling | 8);
+      if (d.Length > 18 && d[18] != "") Codes.Apply(doc, y, Codes.Read(d[18]));
+      Look(y, d.Length > 19 ? d[19] : "");
       return y;
+  }
+  // Settings DWG has no number for travel along as text; other programs pass them by.
+  static void Look(CadObject o, string words) {
+    if (Reader.Words(o) == words) return;
+    var l = new List<ACadSharp.XData.ExtendedDataRecord>();
+    if (words != "") {
+      l.Add(new ACadSharp.XData.ExtendedDataString("LOOK"));
+      for (int i = 0; i < words.Length; i += 200) l.Add(new ACadSharp.XData.ExtendedDataString(words.Substring(i, Math.Min(200, words.Length - i))));
+    }
+    if (o.ExtendedData.TryGet(Reader.App, out var had)) { had.Records.Clear(); had.Records.AddRange(l); }
+    else if (l.Count > 0) o.ExtendedData.Add(Reader.App, new ACadSharp.XData.ExtendedData(l));
   }
   void Settings() {
     var u = s.U;
@@ -345,8 +358,9 @@ sealed class Writer {
     Rules();
     foreach (var (h, w, so, ft) in hatches) {
       string want = w.S("so");
-      if (want == "" || want == "-" && so == "") continue;       // nothing said about it
-      if (want == so && (so == "" || w.S("ft") == ft && (h.IsAssociative || h.ExtendedData.TryGet(Reader.App, out _)))) continue;
+      bool same = Islands(w.S("ov")) == Reader.Words(h);
+      if (same && (want == "" || want == "-" && so == "")) continue;       // nothing said about it
+      if (same && want == so && (so == "" || w.S("ft") == ft && (h.IsAssociative || h.ExtendedData.TryGet(Reader.App, out _)))) continue;
       var own = new List<ACadSharp.XData.ExtendedDataRecord>();
       bool all = true;
       foreach (var q in want == "-" ? Array.Empty<string>() : want.Split(',', StringSplitOptions.RemoveEmptyEntries)) {
@@ -361,6 +375,7 @@ sealed class Writer {
         own.Insert(0, new ACadSharp.XData.ExtendedDataString("AROUND"));
         if (w.S("ft") != "") own.Add(new ACadSharp.XData.ExtendedDataWorldCoordinate(P(T.Verts(w.S("ft"))[0])));
       }
+      if (Islands(w.S("ov")) is { Length: > 0 } look) { own.Add(new ACadSharp.XData.ExtendedDataString("LOOK")); own.Add(new ACadSharp.XData.ExtendedDataString(look)); }
       if (h.ExtendedData.TryGet(Reader.App, out var had)) { had.Records.Clear(); had.Records.AddRange(own); }
       else if (own.Count > 0 || h.IsAssociative) h.ExtendedData.Add(Reader.App, new ACadSharp.XData.ExtendedData(own));
     }
@@ -385,6 +400,7 @@ sealed class Writer {
     e.LineType = Lt(r.S("lt", "ByLayer"));
     e.LineTypeScale = r.N("ls", 1);
     e.LineWeight = Lw(r.N("lw", -1));
+    if (r.I("tp", -1) is var tp && tp != Reader.Through(e)) e.Transparency = tp < 0 ? Transparency.ByLayer : new Transparency((short)tp);
   }
 
   Entity Make(Rec r, Entity old) {
@@ -393,7 +409,7 @@ sealed class Writer {
       var now = new Reader(doc).Record(old, r.Space);
       if (now != null) {
         var a = new Rec { Type = r.Type, F = new(r.F), Loops = r.Loops, Lines = r.Lines, Attribs = r.Attribs };
-        foreach (var k in new[] { "la", "co", "tc", "lt", "ls", "lw" }) { a.F.Remove(k); if (now.F.TryGetValue(k, out var v)) a.F[k] = v; }
+        foreach (var k in new[] { "la", "co", "tc", "lt", "ls", "lw", "tp" }) { a.F.Remove(k); if (now.F.TryGetValue(k, out var v)) a.F[k] = v; }
         if (now.Same(a)) { Props(old, r); return old; }
         old.GetType().GetProperty("Normal")?.SetValue(old, XYZ.AxisZ);
         if (old is LwPolyline or Polyline2D or Hatch) old.GetType().GetProperty("Elevation")?.SetValue(old, 0.0);
@@ -597,6 +613,13 @@ sealed class Writer {
   }
   static XYZ Unit(double[] a, double[] b) { double x = b[0] - a[0], y = b[1] - a[1], l = Math.Sqrt(x * x + y * y); return l > 0 ? new XYZ(x / l, y / l, 0) : new XYZ(1, 0, 0); }
 
+  // "Background=1,2,3;Islands=Nested"
+  static Dictionary<string, string> Look(string s) {
+    var o = new Dictionary<string, string>();
+    foreach (var q in s.Split(';', StringSplitOptions.RemoveEmptyEntries)) if (q.IndexOf('=') is var i and > 0) o[q[..i]] = q[(i + 1)..];
+    return o;
+  }
+  static string Islands(string s) => Look(s).TryGetValue("Islands", out var v) ? "Islands=" + v : "";
   static Hatch Hat(Rec r, Hatch old) {
     bool solid = Is(r.S("pt", "SOLID"), "SOLID") && r.Lines.Count == 0;
     var h = new Hatch { IsSolid = solid, PatternType = HatchPatternType.PatternFill, Style = HatchStyleType.Normal, PatternScale = r.N("ps", 1), PatternAngle = r.N("pa") };
@@ -628,6 +651,10 @@ sealed class Writer {
       old.Paths.Clear();
       h = old;
     }
+    int? under = Look(r.S("ov")).TryGetValue("Background", out var bg) && bg.Split(',') is { Length: 3 } c3 ? (int)T.Num(c3[0]) << 16 | (int)T.Num(c3[1]) << 8 | (int)T.Num(c3[2]) : null;
+    int code = unchecked((int)(under is { } u ? 0xC2000000u | (uint)u : 0xC8000000u));
+    if (h.ExtendedData.TryGet(Reader.Under, out var xd)) { xd.Records.Clear(); xd.Records.Add(new ACadSharp.XData.ExtendedDataInteger32(code)); }
+    else if (under != null) h.ExtendedData.Add(Reader.Under, new ACadSharp.XData.ExtendedData(new ACadSharp.XData.ExtendedDataRecord[] { new ACadSharp.XData.ExtendedDataInteger32(code) }));
     foreach (var l in r.Loops) {
       var path = new Hatch.BoundaryPath();
       var v = T.Verts(l);
@@ -677,6 +704,8 @@ sealed class Writer {
     var own = new List<ACadSharp.XData.ExtendedDataRecord>();
     if (r.S("ft") != "") { own.Add(new ACadSharp.XData.ExtendedDataString("BREAKS")); foreach (var q in T.Verts(r.S("ft")).Take(200)) own.Add(new ACadSharp.XData.ExtendedDataWorldCoordinate(P(q))); }
     if (r.S("dm") == "Jogged" && v.Length > 4) { own.Add(new ACadSharp.XData.ExtendedDataString("JOG")); own.Add(new ACadSharp.XData.ExtendedDataWorldCoordinate(P(v[3]))); own.Add(new ACadSharp.XData.ExtendedDataWorldCoordinate(P(v[4]))); }
+    if (r.S("ov") is var words && words != "") { own.Add(new ACadSharp.XData.ExtendedDataString("LOOK")); for (int i = 0; i < words.Length; i += 200) own.Add(new ACadSharp.XData.ExtendedDataString(words.Substring(i, Math.Min(200, words.Length - i)))); }
+    Codes.SetOwn(doc, d, Codes.Read(r.S("oc")));
     if (d.ExtendedData.TryGet(Reader.App, out var had)) { had.Records.Clear(); had.Records.AddRange(own); }
     else if (own.Count > 0) d.ExtendedData.Add(Reader.App, new ACadSharp.XData.ExtendedData(own));
     if (text is { } m) { d.TextMiddlePoint = m; d.IsTextUserDefinedLocation = true; }

@@ -134,6 +134,11 @@ std::unique_ptr<Drawing> DraftUi::blank(const std::string& name) {
   Tables t;
   t.linetypes = standardLinetypes(true);
   t.textStyles[0].font = "simplex.shx";
+  TextStyleDef letters;                                      // of dimensions, as in the model
+  letters.name = "Dimensions";
+  letters.font = "arial.ttf";
+  t.textStyles.push_back(letters);
+  t.dimStyles[0].textStyle = letters.name;
   t.luprec = 2;
   t.metric = true;
   LayoutDef a, b;
@@ -691,14 +696,14 @@ void DraftUi::ribbon(ImVec2 pos, ImVec2 size) {
   static const std::vector<Button> arcs{{"ARC", "3 points", "ARC", {}}, {"ARC", "Start, centre, end", "ARC * C", {}}, {"ARC", "Start, centre, angle", "ARC * C * A", {}}, {"ARC", "Start, centre, length", "ARC * C * L", {}},
       {"ARC", "Start, end, angle", "ARC * E * A", {}}, {"ARC", "Start, end, direction", "ARC * E * D", {}}, {"ARC", "Start, end, radius", "ARC * E * R", {}},
       {"ARC", "Centre, start, end", "ARC C", {}}, {"ARC", "Centre, start, angle", "ARC C * * A", {}}, {"ARC", "Centre, start, length", "ARC C * * L", {}}, {"ARC", "Go on from the last", "ARC ;", {}}};
-  static const std::vector<Button> dims{{"DIMLINEAR", "Linear", "DIMLINEAR", {}}, {"DIMALIGNED", "Aligned", "DIMALIGNED", {}}, {"DIMANGULAR", "Angular", "DIMANGULAR", {}}, {"DIMARC", "Arc length", "DIMARC", {}},
+  static const std::vector<Button> dims{{"DIMLINEAR", "Linear", "DIMLINEAR", {}}, {"DIMALIGNED", "Aligned", "DIMALIGNED", {}}, {"DIMROTATED", "Rotated", "DIMROTATED", {}}, {"DIMANGULAR", "Angular", "DIMANGULAR", {}}, {"DIMARC", "Arc length", "DIMARC", {}},
       {"DIMRADIUS", "Radius", "DIMRADIUS", {}}, {"DIMDIAMETER", "Diameter", "DIMDIAMETER", {}}, {"DIMORDINATE", "Ordinate", "DIMORDINATE", {}}, {"DIMBASELINE", "Baseline", "DIMBASELINE", {}}, {"DIMCONTINUE", "Continue", "DIMCONTINUE", {}}};
   static const std::vector<Button> arrays{{"ARRAY", "Rectangular array", "ARRAYRECT", {}}, {"ARRAYPOLAR", "Polar array", "ARRAYPOLAR", {}}, {"MEASURE", "Path array", "ARRAYPATH", {}}};
   static const std::vector<Button> measures{{"DIST", "Distance", "DIST", {}}, {"AREA", "Area", "AREA", {}}, {"ID", "Point coordinates", "ID", {}}, {"LIST", "List", "LIST", {}}, {"DIMRADIUS", "Radius", "MEASUREGEOM R", {}}, {"DIMANGULAR", "Angle", "MEASUREGEOM A", {}}};
   static const std::vector<Panel> home{
       {"Draw", {{"LINE", "Line", "LINE", {}}, {"PLINE", "Polyline", "PLINE", {}}, {"CIRCLE", "Circle", "CIRCLE", circles}, {"ARC", "Arc", "ARC", arcs}},
        {{"RECTANG", "Rectangle", "RECTANG", {{"RECTANG", "Rectangle", "RECTANG", {}}, {"POLYGON", "Polygon", "POLYGON", {}}}}, {"ELLIPSE", "Ellipse", "ELLIPSE", {{"ELLIPSE", "Centre", "ELLIPSE C", {}}, {"ELLIPSE", "Axis, end", "ELLIPSE", {}}, {"ELLIPSE", "Elliptical arc", "ELLIPSE A", {}}}},
-        {"HATCH", "Hatch", "HATCH", {{"HATCH", "Hatch", "HATCH", {}}, {"GRADIENT", "Gradient", "GRADIENT", {}}, {"BOUNDARY", "Boundary", "BOUNDARY", {}}, {"REGION", "Region", "REGION", {}}}}, {"SPLINE", "Spline", "SPLINE", {}}, {"XLINE", "Construction line", "XLINE", {}}, {"MLINE", "Double line", "MLINE", {{"MLINE", "Double line", "MLINE", {}}, {"OPTIONS", "Double line styles", "MLSTYLE", {}}}}, {"RAY", "Ray", "RAY", {}},
+        {"HATCH", "Hatch", "HATCH", {{"HATCH", "Hatch", "HATCH", {}}, {"GRADIENT", "Gradient", "GRADIENT", {}}, {"HATCHEDIT", "Edit a hatch", "HATCHEDIT", {}}, {"BOUNDARY", "Boundary", "BOUNDARY", {}}, {"REGION", "Region", "REGION", {}}}}, {"SPLINE", "Spline", "SPLINE", {}}, {"XLINE", "Construction line", "XLINE", {}}, {"MLINE", "Double line", "MLINE", {{"MLINE", "Double line", "MLINE", {}}, {"OPTIONS", "Double line styles", "MLSTYLE", {}}}}, {"RAY", "Ray", "RAY", {}},
         {"POINT", "Point", "POINT", {}}, {"DIVIDE", "Divide", "DIVIDE", {}}, {"MEASURE", "Measure along", "MEASURE", {}}, {"REVCLOUD", "Revision cloud", "REVCLOUD", {}}, {"DONUT", "Donut", "DONUT", {}}, {"WIPEOUT", "Wipeout", "WIPEOUT", {}}}},
       {"Modify", {}, {{"MOVE", "Move", "MOVE", {}}, {"COPY", "Copy", "COPY", {}}, {"STRETCH", "Stretch", "STRETCH", {}}, {"ROTATE", "Rotate", "ROTATE", {}}, {"MIRROR", "Mirror", "MIRROR", {}}, {"SCALE", "Scale", "SCALE", {}},
         {"TRIM", "Trim", "TRIM", {{"TRIM", "Trim", "TRIM", {}}, {"EXTEND", "Extend", "EXTEND", {}}}}, {"FILLET", "Fillet", "FILLET", {{"FILLET", "Fillet", "FILLET", {}}, {"CHAMFER", "Chamfer", "CHAMFER", {}}}}, {"ARRAY", "Array", "ARRAY", arrays},
@@ -725,7 +730,7 @@ void DraftUi::ribbon(ImVec2 pos, ImVec2 size) {
   static const std::vector<Panel> annotate{
       {"Text", {{"MTEXT", "Multiline", "MTEXT", {}}, {"TEXT", "Single line", "TEXT", {}}}, {{"TEXTEDIT", "Edit text", "TEXTEDIT", {}}, {"STYLE", "Text styles", "STYLE", {}}, {"FIND", "Find, replace", "FIND", {}}, {"FIELD", "Field", "FIELD", {}}, {"SPELL", "Spelling", "SPELL", {}}, {"REGEN", "Update fields", "UPDATEFIELD", {}}}, true},
       {"Dimensions", {{"DIM", "Dimension", "DIM", {}}}, dims, true},
-      {"Dimension tools", {{"QDIM", "Quick", "QDIM", {}}}, {{"DIMCENTER", "Centre mark", "DIMCENTER", {}}, {"DIMLINEAR", "Even spacing", "DIMSPACE", {}}, {"TEXTEDIT", "Move text", "DIMTEDIT", {}}, {"DIMSTYLE", "Dimension styles", "DIMSTYLE", {}}, {"CENTERLINE", "Centre line", "CENTERLINE", {}}, {"DIMALIGNED", "Edit dimensions", "DIMEDIT", {}}, {"DIMBREAK", "Break", "DIMBREAK", {}}, {"DIMJOGGED", "Jogged radius", "DIMJOGGED", {}}, {"OPTIONS", "Override", "DIMOVERRIDE", {}}, {"TOLERANCE", "Tolerance", "TOLERANCE", {}}}, true},
+      {"Dimension tools", {{"QDIM", "Quick", "QDIM", {}}}, {{"DIMCENTER", "Centre mark", "DIMCENTER", {}}, {"DIMLINEAR", "Even spacing", "DIMSPACE", {}}, {"TEXTEDIT", "Move text", "DIMTEDIT", {}}, {"DIMSTYLE", "Annotation styles", "DIMSTYLE", {}}, {"DIM", "Smart", "SMARTDIM", {}}, {"CENTERLINE", "Centre line", "CENTERLINE", {}}, {"DIMALIGNED", "Edit dimensions", "DIMEDIT", {}}, {"DIMBREAK", "Break", "DIMBREAK", {}}, {"DIMJOGGED", "Jogged radius", "DIMJOGGED", {}}, {"OPTIONS", "Override", "DIMOVERRIDE", {}}, {"TOLERANCE", "Tolerance", "TOLERANCE", {}}}, true},
       {"Leaders", {{"MLEADER", "Leader", "MLEADER", {}}}, {{"DIMSTYLE", "Leader style", "MLEADERSTYLE", {}}}, true},
       {"Tables", {{"TABLE", "Table", "TABLE", {}}}, {}},
       {"Markup", {{"REVCLOUD", "Rev cloud", "REVCLOUD", {}}, {"WIPEOUT", "Wipeout", "WIPEOUT", {}}}, {}},

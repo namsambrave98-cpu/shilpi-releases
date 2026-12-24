@@ -220,6 +220,7 @@ Commands& Commands::instance() {
     registerView(k);
     registerLayout(k);
     registerMore(k);
+    registerHatch(k);
     registerReferences(k);
     registerShapes(k);
     registerExtras(k);
@@ -405,16 +406,18 @@ bool Session::matchKey(const std::string& t, std::string& key) const {
   std::string l = lower(t);
   if (l.size() > 1 && l[0] == '_') l.erase(0, 1);          // "_W": the same in every language
   if (l.empty()) return false;
-  for (auto& k : ask_.keys) {
+  auto all = ask_.keys;
+  all.insert(all.end(), ask_.quiet.begin(), ask_.quiet.end());
+  for (auto& k : all) {
     std::string caps;
     for (char c : k) {
-      if (c == '(' ) break;
+      if (c == '(' || c == '=') break;
       if (std::isupper((unsigned char)c) || std::isdigit((unsigned char)c)) caps += char(std::tolower(c));
     }
     if (l == caps || l == lower(k)) { key = k; return true; }
   }
   const std::string* hit = nullptr;
-  for (auto& k : ask_.keys)
+  for (auto& k : all)
     if (lower(k).rfind(l, 0) == 0 && !std::isdigit((unsigned char)l[0])) {
       if (hit) return false;
       hit = &k;

@@ -26,6 +26,7 @@ std::vector<P2> viewportOutline(const Entity& viewport);
 void setViewportOutline(Entity& viewport, const std::vector<P2>& outline);   // on the sheet; the model keeps its place
 std::vector<P2> imageOutline(const Entity& image);  // the part of a picture that shows
 bool insideLoop(const std::vector<Vertex>& loop, P2 p);
+P2 pointInside(const std::vector<Vertex>& loop);    // just off its edge, so loops that touch are told apart
 Box2 bounds(const Entity& e);
 
 // The curve as points: chord error stays under tol.

@@ -35,6 +35,7 @@ sealed class Rec {
     bool fit = Type == "SPLINE" && (S("v") == "" || r.S("v") == "") && S("ft") != "" && T.Alike(S("ft"), r.S("ft"), "v");
     foreach (var k in F.Keys.Union(r.F.Keys)) {
       if (k is "h" or "gr" or "sp" or "so" or "fd" || (k == "ft" && Type == "HATCH")) continue;
+      if (Type == "DIMENSION" && k is "oc" or "ov" && S("bl") == r.S("bl")) continue;   // still shown by the picture it came with, so nothing of it changed
       if (fit && (k is "v" or "kn" or "dg" or "wo" or "cl")) continue;
       if (!T.Alike(F.GetValueOrDefault(k), r.F.GetValueOrDefault(k), k)) return false;
     }
@@ -57,7 +58,7 @@ static class T {
   public static string Str(double v) => (v == 0 ? 0 : v).ToString("R", CultureInfo.InvariantCulture);
   public static string Join(IEnumerable<double[]> v) => string.Join(";", v.Select(q => string.Join(",", q.Select(Str))));
   public static double[][] Verts(string s) => s == "" ? Array.Empty<double[]>() : s.Split(';').Select(q => q.Split(',').Select(Num).ToArray()).ToArray();
-  static readonly HashSet<string> words = new() { "la", "lt", "tx", "rw", "st", "pt", "bl", "dm" };
+  static readonly HashSet<string> words = new() { "la", "lt", "tx", "rw", "st", "pt", "bl", "dm", "oc", "ov" };
   public static bool Alike(string a, string b, string key) {
     if (a == b) return true;
     if (words.Contains(key)) return (a ?? Default(key)).Equals(b ?? Default(key), key is "tx" or "rw" ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase);
@@ -76,7 +77,7 @@ static class T {
     }
     return true;
   }
-  static string Default(string k) => k switch { "la" => "0", "co" => "256", "lt" => "ByLayer", "ls" => "1", "lw" => "-1", "a1" => "6.283185307179586", "mj" => "1,0", "ra" => "1", "dg" => "3", "st" => "Standard", "ht" => "2.5", "wf" => "1", "at" => "1", "pt" => "SOLID", "ps" => "1", "sx" => "1", "sy" => "1", "tx" or "rw" or "bl" or "dm" => "", _ => "0" };
+  static string Default(string k) => k switch { "la" => "0", "co" => "256", "lt" => "ByLayer", "ls" => "1", "lw" or "tp" => "-1", "a1" => "6.283185307179586", "mj" => "1,0", "ra" => "1", "dg" => "3", "st" => "Standard", "ht" => "2.5", "wf" => "1", "at" => "1", "pt" => "SOLID", "ps" => "1", "sx" => "1", "sy" => "1", "tx" or "rw" or "bl" or "dm" or "oc" or "ov" => "", _ => "0" };
 }
 
 sealed class Sheet { public string[] U = Array.Empty<string>(); public List<string[]> L = new(), T = new(), S = new(), D = new(), P = new(), G = new(), C = new(), N = new(), V = new(), M = new(), Y = new(), Q = new(), K = new(), I = new(); public List<(string[] head, List<Rec> es)> B = new(); public List<Rec> E = new(); }

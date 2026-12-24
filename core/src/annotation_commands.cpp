@@ -171,6 +171,12 @@ double scaleToRead(const Document& doc, const Annotation& n) {
   double best = 1;
   for (double step : {10.0, 20.0, 50.0, 100.0, 200.0, 500.0, 1000.0})
     if (want >= step * 0.75) best = step;
+  // One size of letters in a model: the last one's, unless the model has far outgrown it.
+  double last = 0;
+  for (auto& [id, o] : doc.state().objects)
+    if (o->space == 0 && o->annotation && o->annotation->style == n.style)
+      if (auto k = o->annotation->overrides.find("ModelScale"); k != o->annotation->overrides.end()) last = std::atof(k->second.c_str());
+  if (last > 0 && best <= last * 5 && last <= best * 5) return last;
   return best;
 }
 

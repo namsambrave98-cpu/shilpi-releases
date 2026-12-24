@@ -53,6 +53,10 @@ spline in one drawing had to be dropped by it.
 - Dimension breaks and the bend of a jogged radius are kept as Shilpi's own
   extra data on the dimension. Other programs show them through the dimension's
   picture, and lose them if they redraw it.
+- Dimension settings a DWG has numbers for are written as such, in styles and on single dimensions; the rest
+  (a mask behind the text, short triangles and the like) as Shilpi's own extra data. Untouched ones keep their numbers.
+- An arc length dimension is saved as its picture, a block, since the library cannot write that kind.
+- Transparency of objects and the colour behind a hatch are read and saved the way AutoCAD keeps them.
 - A double line (MLINE) is saved as polylines.
 - In DXF, an ordinate dimension drawn in a turned UCS loses that turn.
 - Dynamic blocks keep their current shape but may lose their grips.

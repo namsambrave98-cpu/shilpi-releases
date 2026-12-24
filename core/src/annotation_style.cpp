@@ -30,7 +30,7 @@ std::string kindName(const std::string& kind) {
   static const std::map<std::string, std::string> n = {
       {"Text", "text"}, {"Leader", "leader"}, {"Table", "table"}, {"Dot", "text dot"}, {"CentreMark", "centre mark"},
       {"Linear", "linear dimension"}, {"Aligned", "aligned dimension"}, {"Rotated", "rotated dimension"}, {"Radius", "radius dimension"},
-      {"Diameter", "diameter dimension"}, {"Angle", "angle dimension"}, {"Ordinate", "ordinate dimension"}, {"Area", "area"},
+      {"Diameter", "diameter dimension"}, {"Angle", "angle dimension"}, {"ArcLength", "arc length dimension"}, {"Jogged", "jogged radius dimension"}, {"Ordinate", "ordinate dimension"}, {"Area", "area"},
       {"Volume", "volume"}, {"CurveLength", "curve length"}};
   auto it = n.find(kind);
   return it == n.end() ? "annotation" : it->second;

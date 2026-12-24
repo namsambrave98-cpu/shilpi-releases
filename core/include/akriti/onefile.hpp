@@ -2,8 +2,9 @@
 //
 // Lines, arcs, circles, ellipses, polylines, splines and points of the drawing's
 // model space are the flat curves of the model, at the height the drawing keeps
-// for them. Text, dimensions, leaders, hatches and block inserts are shown in
-// the model as they look in the drawing and are changed there. Whatever a
+// for them. Dimensions and leaders are dimensions and leaders on both sides, with one
+// list of styles. Text, hatches and block inserts are shown in the model as they look
+// in the drawing and are changed there. Whatever a
 // drawing cannot hold (solids, surfaces, meshes, tilted curves) stays in the
 // model; the drafting screen shows it from above.
 //
@@ -15,6 +16,7 @@
 #include <akriti/draft/db.hpp>
 
 #include <cstdint>
+#include <map>
 #include <optional>
 #include <set>
 #include <string>
@@ -36,6 +38,13 @@ struct Links {
     Color color{};
     bool visible = true, locked = false;
   };
+  // Dimension styles are the annotation styles of the model, by name.
+  struct StylePair {
+    std::string name;
+    std::map<std::string, std::string> set;   // as both sides had it last
+  };
+  std::vector<StylePair> styles;
+  std::string style;          // the current one, as last seen
   std::vector<Item> items;
   std::vector<LayerPair> layers;
 };

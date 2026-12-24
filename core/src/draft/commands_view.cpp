@@ -216,7 +216,7 @@ void registerView(Commands& c) {
   add("PROPERTIES", {"PR", "CH", "MO", "PROPS"}, "Windows", "Show or hide the Properties window", ask("properties"));
   add("LAYER", {"LA", "DDLMODES"}, "Windows", "Layer Properties window", ask("layers"));
   add("DSETTINGS", {"DS", "SE", "OSNAP", "OS", "DDOSNAP"}, "Windows", "Snap, tracking and input settings", ask("dsettings"));
-  add("DIMSTYLE", {"D", "DST", "DDIM"}, "Windows", "Dimension styles", ask("dimstyle"));
+  add("DIMSTYLE", {"D", "DST", "DDIM", "ANNOTATIONSTYLES", "DIMSTYLES"}, "Windows", "Dimension styles", ask("dimstyle"));
   add("STYLE", {"ST"}, "Windows", "Text styles", ask("style"));
   add("LINETYPE", {"LT", "LTYPE", "DDLTYPE"}, "Windows", "Line types", ask("linetype"));
   add("OPTIONS", {"OP"}, "Windows", "Settings", ask("options"));

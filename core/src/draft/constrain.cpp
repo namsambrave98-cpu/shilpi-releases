@@ -608,6 +608,7 @@ std::vector<Entity> sizeShape(const Constraint& c, const MemDb& db, double h) {
     const P2 p = c.extra.size() > 2 && c.extra[2] < 0 ? u->first : u->second, q = c.extra.size() > 3 && c.extra[3] < 0 ? v->first : v->second;
     e.dim = "Angular";
     e.v = {{o}, {dist(p, o) > 1e-9 ? p : u->second}, {dist(q, o) > 1e-9 ? q : v->second}, {c.where}};
+    faceLegs(e);
   } else {
     auto p = placeOf(*a, c.at[0].part), q = placeOf(*b, c.at[1].part);
     if (!p || !q) {

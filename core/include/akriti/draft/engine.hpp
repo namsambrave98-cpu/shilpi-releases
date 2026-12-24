@@ -96,12 +96,14 @@ using Preview = std::function<void(P2 cursor, std::vector<Entity>& out)>;
 
 struct Ask {
   std::string prompt;                       // "Specify next point"
-  std::vector<std::string> keys;            // "Close", "Undo": typed by their capitals or clicked
+  std::vector<std::string> keys;            // "Close", "Undo", "Continue=No": typed by their capitals or clicked
+  std::vector<std::string> quiet;           // taken when typed, but not offered
   std::string def;                          // shown in <>; Enter gives Reply::Enter
   unsigned want = WantPoint;
   std::optional<P2> base;                   // rubber band from here; distances and angles measure from here
   bool band = true;                         // draw the rubber band
   Preview preview;
+  bool snaps = true;                        // false: a place inside something, not a point on it
   bool selecting = false;                   // "Select objects": pick box instead of crosshair
 };
 
@@ -115,7 +117,8 @@ struct Reply {
   bool crossing = false, shift = false;
   std::vector<Id> ids;                      // Pick while selecting: many at once
   bool clicked = false;                     // Number: came from a point, kept in p
-  bool key(const char* k) const { return kind == Key && s == k; }
+  // The option by its name; "Continue=No" is Continue.
+  bool key(const char* k) const { return kind == Key && (s == k || (s.find('=') != std::string::npos && s.substr(0, s.find('=')) == k)); }
   explicit operator bool() const { return kind != None; }
 };
 
@@ -304,6 +307,7 @@ void registerInquiry(Commands& c);
 void registerView(Commands& c);
 void registerLayout(Commands& c);
 void registerMore(Commands& c);
+void registerHatch(Commands& c);
 void registerReferences(Commands& c);
 void registerShapes(Commands& c);
 void registerExtras(Commands& c);

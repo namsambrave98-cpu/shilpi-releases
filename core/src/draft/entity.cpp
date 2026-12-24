@@ -248,6 +248,7 @@ void transform(Entity& e, const Xform& m) {
         double r = std::remainder(turn(e.rotation), kPi);
         e.rotation = std::fabs(r) < 1e-12 ? 0 : r;
       }
+      if (e.dim == "ArcLength" && mir && e.v.size() > 2) std::swap(e.v[1].p, e.v[2].p);
       if (e.dim == "Ordinate") e.rotation = std::remainder(turn(e.rotation), 2 * kPi);
       for (auto& f : e.fit) f = m(f);
       break;

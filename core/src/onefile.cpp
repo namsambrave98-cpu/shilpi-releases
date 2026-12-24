@@ -1,3 +1,6 @@
+#include <akriti/annotation.hpp>
+#include <akriti/draft/note.hpp>
+#include <akriti/drafting.hpp>
 #include <akriti/onefile.hpp>
 
 #include <akriti/draft/entity.hpp>
@@ -466,8 +469,128 @@ void layers(draft::MemDb& db, Document& doc, Links& links, Side from) {
   if (tables) db.setTables(t);
 }
 
+using Settings = std::map<std::string, std::string>;
+// Settings that say the same, however the figures are written.
+Settings plain(const Settings& s) {
+  Settings o;
+  for (auto& [k, v] : s) {
+    const auto* f = annotation::styleField(k);
+    if (!f) continue;
+    std::string w = v;
+    if (f->kind == annotation::StyleField::Number) {
+      char b[40];
+      std::snprintf(b, sizeof b, "%.6g", std::strtod(v.c_str(), nullptr));
+      w = b;
+    }
+    if (w != f->standard) o[k] = w;
+  }
+  return o;
+}
+
+// Dimension styles go by name, like layers.
+void styles(draft::MemDb& db, Document& doc, Links& links, Side from) {
+  draft::Tables t = db.tables();
+  bool tables = false;
+  auto drawingStyle = [&](const std::string& n) { return std::find_if(t.dimStyles.begin(), t.dimStyles.end(), [&](auto& d) { return draft::sameName(d.name, n); }); };
+  auto attached = [](const std::string& n) { return n.find('|') != std::string::npos; };   // of another drawing
+  auto linked = [&](const std::string& n) { return std::find_if(links.styles.begin(), links.styles.end(), [&](auto& p) { return draft::sameName(p.name, n); }); };
+  std::vector<Links::StylePair> kept;
+  std::set<std::string> done;
+  auto toDrawing = [&](const std::string& name, const Settings& set) {
+    auto d = drawingStyle(name);
+    if (d == t.dimStyles.end()) t.dimStyles.push_back(draft::dimStyleFrom(t, name, set));
+    else {
+      draft::DimStyleDef k = *d;
+      const Settings now = plain(draft::dimSettings(k, t));
+      auto value = [](const Settings& s, const annotation::StyleField& f) { auto i = s.find(f.key); return i == s.end() ? f.standard : i->second; };
+      for (auto& f : annotation::styleFields())
+        if (value(now, f) != value(set, f)) draft::setDimSetting(t, k, f.key, value(set, f));
+      *drawingStyle(name) = k;
+    }
+    tables = true;
+  };
+  for (const AnnotationStyle& m : annotation::styles(doc)) {
+    const Settings model = plain(m.set);
+    done.insert(draft::lower(m.name));
+    auto d = drawingStyle(m.name);
+    auto was = linked(m.name);
+    if (d == t.dimStyles.end()) {
+      if (was != links.styles.end() && from == Side::Drawing && m.name != "Default") {   // purged there
+        annotation::remove(doc, m.name);
+        continue;
+      }
+      toDrawing(m.name, model);
+      kept.push_back({m.name, model});
+      continue;
+    }
+    const Settings drawing = plain(draft::dimSettings(*d, t));
+    Settings end = drawing;
+    if (drawing != model) {
+      const bool modelMoved = was != links.styles.end() && was->set != model, drawingMoved = was != links.styles.end() && was->set != drawing;
+      const bool model_ = modelMoved != drawingMoved ? modelMoved : from == Side::Model;
+      if (model_) toDrawing(m.name, model), end = model;
+      else annotation::put(doc, {m.name, drawing});
+    }
+    kept.push_back({m.name, end});
+  }
+  for (std::size_t i = 0; i < t.dimStyles.size(); ++i) {
+    const draft::DimStyleDef d = t.dimStyles[i];
+    if (attached(d.name) || !done.insert(draft::lower(d.name)).second) continue;
+    if (linked(d.name) != links.styles.end() && from == Side::Model && t.dimStyles.size() > 1) {   // deleted there
+      t.dimStyles.erase(t.dimStyles.begin() + std::ptrdiff_t(i--));
+      tables = true;
+      continue;
+    }
+    const Settings set = plain(draft::dimSettings(d, t));
+    annotation::put(doc, {d.name, set});
+    kept.push_back({d.name, set});
+  }
+  // The style new dimensions get.
+  const std::string inModel = doc.state().annotationStyle;
+  if (!draft::sameName(inModel, t.dimStyle) || drawingStyle(t.dimStyle) == t.dimStyles.end()) {
+    const bool modelMoved = !links.style.empty() && !draft::sameName(inModel, links.style), drawingMoved = !links.style.empty() && !draft::sameName(t.dimStyle, links.style);
+    const bool model_ = drawingStyle(t.dimStyle) == t.dimStyles.end() || (modelMoved != drawingMoved ? modelMoved : from == Side::Model);
+    if (model_ && drawingStyle(inModel) != t.dimStyles.end()) t.dimStyle = drawingStyle(inModel)->name, tables = true;
+    else if (annotation::find(doc, t.dimStyle) || t.dimStyle == "Default") annotation::setCurrent(doc, t.dimStyle);
+  }
+  links.style = t.dimStyle;
+  links.styles = std::move(kept);
+  if (tables) db.setTables(t);
+}
+
+// A dimension or leader of the drawing as an object of the model; false for what is no such thing.
+bool note(const Entity& e, const draft::Tables& t, const Document& doc, double mm, Object& o) {
+  if ((e.type != EType::Dimension && e.type != EType::Leader) || !e.space.empty() || e.v.size() < 2) return false;
+  try {
+    Annotation a = draft::noteOf(e, t);
+    auto put = [&](Vec3& p) { p = {p.x * mm, p.y * mm, e.lift * mm}; };
+    for (auto& p : a.points) put(p);
+    if (a.textAt) put(*a.textAt);
+    put(a.plane.origin);
+    a.styled.clear();
+    annotation::resolve(doc, a);
+    o.shape = drafting::build(a);
+    o.annotation = std::move(a);
+    return true;
+  } catch (const std::exception&) {
+    return false;
+  }
+}
+
 // Only the shape of the entity, as against its layer, colour and the like.
 void reshape(Entity& e, const Entity& g) {
+  if (g.type == EType::Dimension || g.type == EType::Leader) {
+    Entity n = e;
+    n.type = g.type, n.dim = g.dim, n.v = g.v, n.rotation = g.rotation, n.text = g.text, n.style = g.style, n.own = g.own, n.lift = g.lift;
+    if (g.type == EType::Leader) n.height = g.height;
+    // Broken lines stay where the dimension stayed.
+    if (!(n == e)) {
+      if (n.v != e.v) n.fit.clear();
+      n.block.clear();
+      e = std::move(n);
+    }
+    return;
+  }
   if (e.type == g.type && e.type == EType::Polyline && e.v.size() == g.v.size()) {
     for (std::size_t i = 0; i < e.v.size(); ++i) e.v[i].p = g.v[i].p, e.v[i].bulge = g.v[i].bulge;
   } else {
@@ -543,6 +666,11 @@ TopoDS_Shape shapeOf(const Entity& e, const draft::Tables& t, double mm, bool* o
 }
 
 std::optional<Entity> entityOf(const Object& o, double mm) {
+  if (o.annotation && !o.shape.IsNull() && !o.block && !o.detail && o.space == 0) {
+    auto e = draft::entityOfNote(*o.annotation, mm);
+    if (e) for (auto& v : e->v) if (!std::isfinite(v.p.x) || !std::isfinite(v.p.y)) return std::nullopt;
+    return e;
+  }
   if (o.shape.IsNull() || o.annotation || o.drafting || o.block || o.detail || o.light || o.cage || o.subd || o.clip || o.bim || o.parametric || o.space != 0)
     return std::nullopt;
   const GeomKind kind = o.kind();
@@ -601,6 +729,7 @@ Report sync(draft::MemDb& db, Document& doc, Links& links, Side from) {
   doc.begin(from == Side::Drawing ? "From drafting" : "Match drafting");
   db.begin(from == Side::Model ? "From the model" : "Match the model");
   layers(db, doc, links, from);
+  styles(db, doc, links, from);
 
   std::map<std::string, LayerId> toModelLayer;
   std::map<LayerId, std::string> toDrawingLayer;
@@ -637,19 +766,23 @@ Report sync(draft::MemDb& db, Document& doc, Links& links, Side from) {
     }
     bool drawingWins = entChanged && (!objChanged || from == Side::Drawing || item.owned);
     if (item.owned && objChanged) drawingWins = true;   // shown only: the drawing says how it looks
+    Object made;
+    const bool isNote = (drawingWins || (item.owned && !o->annotation)) && note(*e, db.tables(), doc, mm, made);
+    if (isNote) drawingWins = true;                     // files of earlier versions had only its picture
     if (drawingWins) {
       bool owned = false;
-      const TopoDS_Shape s = shapeOf(*e, db.tables(), mm, &owned);
+      const TopoDS_Shape s = isNote ? made.shape : shapeOf(*e, db.tables(), mm, &owned);
       if (s.IsNull()) {
         dropObj.push_back(item.obj);
         continue;
       }
       Object next = *o;
       next.shape = s;
+      next.annotation = made.annotation;
       next.names = {};
       next.history.reset();
       dress(next, *e);
-      next.locked = owned ? std::uint8_t(1) : o->locked;
+      next.locked = owned ? std::uint8_t(1) : item.owned ? std::uint8_t(0) : o->locked;
       doc.replace(item.obj, std::move(next));
       item.owned = owned;
       ++r.changedInModel;
@@ -686,7 +819,7 @@ Report sync(draft::MemDb& db, Document& doc, Links& links, Side from) {
     if (!e) continue;
     bool owned = false;
     Object o;
-    o.shape = shapeOf(*e, db.tables(), mm, &owned);
+    if (!note(*e, db.tables(), doc, mm, o)) o.shape = shapeOf(*e, db.tables(), mm, &owned);
     if (o.shape.IsNull()) continue;
     dress(o, *e);
     o.locked = owned ? 1 : 0;

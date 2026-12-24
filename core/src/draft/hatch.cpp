@@ -54,6 +54,7 @@ struct Map {
   std::vector<P2> node;
   std::vector<Edge> edge;                        // edge i walks a->b, its twin i^1 back
   std::vector<std::vector<int>> out;             // edges leaving a node, anticlockwise
+  std::vector<P2> loose;                         // ends that touch nothing
 };
 
 Entity edgeCurve(P2 a, P2 b, double bulge) {
@@ -129,7 +130,7 @@ Map buildMap(const std::vector<Entity>& pieces, double tol) {
   std::vector<int> deg(m.node.size());
   std::vector<bool> gone(m.edge.size(), false);
   std::vector<int> stack;
-  for (std::size_t k = 0; k < m.node.size(); ++k) if ((deg[k] = int(m.out[k].size())) == 1) stack.push_back(int(k));
+  for (std::size_t k = 0; k < m.node.size(); ++k) if ((deg[k] = int(m.out[k].size())) == 1) stack.push_back(int(k)), m.loose.push_back(m.node[k]);
   while (!stack.empty()) {
     int k = stack.back();
     stack.pop_back();
@@ -231,7 +232,13 @@ void addPieces(const Entity& e, const Box2& win, std::vector<Entity>& out) {
 
 }  // namespace
 
-std::optional<Loops> boundaryAround(const Db& db, P2 p, std::size_t maxObjects) {
+bool insideLoops(const Loops& loops, P2 p) {
+  int n = 0;
+  for (auto& l : loops) n += insideLoop(l, p);
+  return n % 2 == 1;
+}
+
+std::optional<Loops> boundaryAround(const Db& db, P2 p, const AreaOptions& o) {
   std::vector<Id> ids;
   std::vector<double> d;
   double nearest = 1e300;
@@ -256,7 +263,7 @@ std::optional<Loops> boundaryAround(const Db& db, P2 p, std::size_t maxObjects) 
     std::size_t used = 0;
     for (Id id : ids) {
       if (!db.box(id).overlaps(win)) continue;
-      if (++used > maxObjects) return std::nullopt;
+      if (++used > o.maxObjects) return std::nullopt;
       const Entity* e = db.get(id);
       std::vector<Entity> parts{*e};
       if (e->type == EType::Insert) parts = expand(*e, db.tables());
@@ -276,6 +283,36 @@ std::optional<Loops> boundaryAround(const Db& db, P2 p, std::size_t maxObjects) 
     const bool everything = half >= whole;
     double tol = std::max(half, 1.0) * 1e-7;
     Map m = buildMap(pieces, tol);
+    if (o.gap > tol && !m.loose.empty()) {
+      // Straight across each opening: from a loose end to the nearest other one, or to the nearest line.
+      std::vector<Entity> across;
+      std::vector<bool> done(m.loose.size(), false);
+      for (std::size_t i = 0; i < m.loose.size(); ++i) {
+        if (done[i]) continue;
+        const P2 a = m.loose[i];
+        double best = o.gap * (1 + 1e-9);
+        std::size_t mate = i;
+        for (std::size_t k = 0; k < m.loose.size(); ++k)
+          if (k != i && !done[k] && dist(a, m.loose[k]) <= best) best = dist(a, m.loose[k]), mate = k;
+        if (mate != i) {
+          done[i] = done[mate] = true;
+          across.push_back(makeLine(a, m.loose[mate]));
+          continue;
+        }
+        std::optional<P2> to;
+        for (auto& q : pieces) {
+          const P2 c = pointAt(q, closest(q, a));
+          const double d = dist(c, a);
+          const Range r = range(q);
+          if (d <= best && d > tol && dist(pointAt(q, r.lo), a) > tol && dist(pointAt(q, r.hi), a) > tol) best = d, to = c;
+        }
+        if (to) across.push_back(makeLine(a, *to));
+      }
+      if (!across.empty()) {
+        pieces.insert(pieces.end(), across.begin(), across.end());
+        m = buildMap(pieces, tol);
+      }
+    }
     // Shoot a ray to the right; the first edge met whose left face holds p is the boundary.
     struct Cross { double x; int e; };
     std::vector<Cross> xs;
@@ -306,6 +343,7 @@ std::optional<Loops> boundaryAround(const Db& db, P2 p, std::size_t maxObjects) 
       ob = bounds(pe);
       if (!everything && !win.contains(ob)) break;  // look wider
       Loops out{outer};
+      if (o.islands == Islands::Ignore) return out;
       // Islands: other connected groups lying inside, taken by their outside edge.
       std::vector<int> comp(m.node.size(), -1);
       int nc = 0;
@@ -345,11 +383,18 @@ std::optional<Loops> boundaryAround(const Db& db, P2 p, std::size_t maxObjects) 
       for (std::size_t i = 0; i < isl.size(); ++i) {
         bool nested = false;
         for (std::size_t j = 0; j < isl.size(); ++j) if (i != j && insideLoop(isl[j], isl[i][0].p)) nested = true;
-        if (!nested) out.push_back(isl[i]);
+        if (!nested || o.islands == Islands::Nested) out.push_back(isl[i]);
       }
       return out;
     }
-    if (everything) return std::nullopt;
+    if (everything) {
+      if (o.loose) {
+        *o.loose = m.loose;
+        std::sort(o.loose->begin(), o.loose->end(), [&](P2 a, P2 b) { return dist(a, p) < dist(b, p); });
+        if (o.loose->size() > 24) o.loose->resize(24);
+      }
+      return std::nullopt;
+    }
   }
 }
 
@@ -390,23 +435,109 @@ std::vector<HatchLine> familiesOf(const Entity& h) {
 double hatchLineCount(const Entity& h) {
   Box2 b = bounds(h);
   if (!b.valid()) return 0;
-  double n = 0, D = dist(b.lo, b.hi);
+  const double D = dist(b.lo, b.hi);
+  double filled = 0;                                       // at most: islands count as filled
+  for (auto& l : h.loops) filled += std::fabs(signedArea(l));
+  filled = std::min(filled, (b.hi.x - b.lo.x) * (b.hi.y - b.lo.y));
+  double n = 0;
   for (auto& l : familiesOf(h)) {
-    double k = std::fabs(l.step.y) > 0 ? D / std::fabs(l.step.y) : 1;
+    const double step = std::fabs(l.step.y);
+    if (step <= 0) { n += 1; continue; }
     double per = 0;
     for (double d : l.dashes) per += std::fabs(d);
-    n += per > 0 ? k * std::max(1.0, D / per * double(l.dashes.size()) / 2) : k;
+    n += D / step;
+    if (per > 0) n += filled / step / per * std::max(1.0, double(l.dashes.size()) / 2);
   }
   return n;
 }
 
-void setPattern(Entity& h, const std::string& name, double scale, double angle, bool metric) {
+void setPattern(Entity& h, const std::string& name, double scale, double angle, bool metric, P2 origin) {
   h.pattern = name;
   h.patternLines.clear();
   h.patternScale = scale * (metric ? 25.4 : 1);
   h.patternAngle = angle;
   if (!sameName(name, "SOLID")) h.patternLines = familiesOf(h);
+  for (auto& l : h.patternLines) l.origin = l.origin + origin;
   h.patternScale = scale;
+}
+
+namespace {
+constexpr const char* kEven = "_USER";                    // evenly spaced lines, by the name other programs give them
+std::string xy(P2 p) { char b[80]; std::snprintf(b, sizeof b, "%.10g,%.10g", p.x, p.y); return b; }
+// Where the pattern of a hatch starts from.
+P2 originOf(const Entity& h, bool metric) {
+  if (h.patternLines.empty()) return {};
+  auto* k = sameName(h.pattern, kEven) ? nullptr : hatchPattern(h.pattern);
+  if (!k || k->lines.empty()) return h.patternLines[0].origin;
+  return h.patternLines[0].origin - Xform::rotate({}, h.patternAngle)(k->lines[0].origin * (h.patternScale * (metric ? 25.4 : 1)));
+}
+}  // namespace
+
+std::optional<std::uint32_t> background(const Entity& h) {
+  auto i = h.own.find("Background");
+  int r, g, b;
+  if (i == h.own.end() || std::sscanf(i->second.c_str(), "%d,%d,%d", &r, &g, &b) != 3) return std::nullopt;
+  return std::uint32_t(r & 255) << 16 | std::uint32_t(g & 255) << 8 | std::uint32_t(b & 255);
+}
+
+HatchLook lookOf(const Entity& h, bool metric) {
+  HatchLook k;
+  k.angle = h.patternAngle;
+  k.background = background(h);
+  if (gradient(h)) k.kind = "gradient", k.gradient = h.block;
+  else if (sameName(h.pattern, "SOLID") && h.patternLines.empty()) k.kind = "solid";
+  else if (sameName(h.pattern, kEven) && !h.patternLines.empty()) {
+    k.kind = "lines";
+    k.spacing = std::fabs(h.patternLines[0].step.y);
+    k.crossed = h.patternLines.size() > 1;
+    k.angle = h.patternLines[0].angle * kPi / 180;
+  } else k.pattern = h.pattern, k.scale = h.patternScale;
+  if (const P2 at = originOf(h, metric); at.len() > 1e-9) k.origin = xy(at);
+  return k;
+}
+
+void dress(Entity& h, const HatchLook& k, bool metric) {
+  const Entity was = h;
+  if (k.background && k.kind != "solid" && k.kind != "gradient") h.own["Background"] = std::to_string(*k.background >> 16 & 255) + "," + std::to_string(*k.background >> 8 & 255) + "," + std::to_string(*k.background & 255);
+  else h.own.erase("Background");
+  h.block.clear();
+  if (k.kind == "gradient") {
+    setPattern(h, "SOLID", 1, 0, metric);
+    h.block = k.gradient.empty() ? Gradient{}.text() : k.gradient;
+    h.patternAngle = k.angle;
+    return;
+  }
+  if (k.kind == "solid") return setPattern(h, "SOLID", 1, 0, metric);
+  P2 at;
+  const Box2 b = bounds(h);
+  if (k.origin == "corner") at = b.lo;
+  else if (k.origin == "middle") at = b.center();
+  else if (!k.origin.empty()) std::sscanf(k.origin.c_str(), "%lf,%lf", &at.x, &at.y);
+  if (k.kind == "lines") {
+    h.pattern = kEven;
+    h.patternScale = 1;
+    h.patternAngle = k.angle;
+    const double deg = k.angle * 180 / kPi, step = k.spacing > 0 ? k.spacing : 1;
+    h.patternLines = {{deg, at, {0, step}, {}}};
+    if (k.crossed) h.patternLines.push_back({deg + 90, at, {0, step}, {}});
+    return;
+  }
+  // The pattern it has already: its own lines are turned and scaled, as a file may define them its own way.
+  if (sameName(was.pattern, k.pattern) && !was.patternLines.empty() && was.patternScale > 0) {
+    const double f = k.scale / was.patternScale, turn = k.angle - was.patternAngle;
+    const P2 from = originOf(was, metric);
+    const Xform r = Xform::rotate({}, turn);
+    for (auto& l : h.patternLines) {
+      l.origin = at + r((l.origin - from) * f);
+      l.angle += turn * 180 / kPi;
+      l.step = l.step * f;
+      for (auto& d : l.dashes) d *= f;
+    }
+    h.patternScale = k.scale;
+    h.patternAngle = k.angle;
+    return;
+  }
+  setPattern(h, hatchPattern(k.pattern) ? k.pattern : "ANSI31", k.scale, k.angle, metric, at);
 }
 
 std::vector<P2> hatchStrokes(const Entity& h, std::size_t limit) {
@@ -531,7 +662,15 @@ std::optional<Loops> refill(const Db& db, const Entity& h, const std::function<c
   MemDb only;
   only.setTables(db.tables());
   for (auto& e : now) { e.space.clear(); only.add(e); }
-  return boundaryAround(only, h.fit[0]);
+  AreaOptions o;
+  if (auto i = h.own.find("Islands"); i != h.own.end()) o.islands = i->second == "Ignore" ? Islands::Ignore : i->second == "Nested" ? Islands::Nested : Islands::Outer;
+  Loops all;                                               // of every area it fills
+  for (P2 p : h.fit) {
+    auto l = boundaryAround(only, p, o);
+    if (!l) return std::nullopt;
+    all.insert(all.end(), l->begin(), l->end());
+  }
+  return all;
 }
 
 }  // namespace ak::draft

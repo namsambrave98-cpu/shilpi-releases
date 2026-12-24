@@ -1,5 +1,6 @@
 #include <akriti/draft/engine.hpp>
 #include <akriti/draft/geom2d.hpp>
+#include <akriti/draft/hatch.hpp>
 
 #include <algorithm>
 
@@ -789,7 +790,16 @@ Task<> cmdExplode(Session& s) {
     const Ents parts = brokenUp(s, *s.db.get(i));
     if (parts.empty()) { ++no; continue; }
     s.db.erase(i);
-    for (auto& p : parts) s.add(p, false);
+    for (auto p : parts) {
+      if (TextStyleDef f; ownFont(p.style, f)) {
+        Tables t = s.tables();
+        f.name = f.font.substr(0, f.font.rfind('.'));
+        if (auto* have = t.textStyleDef(f.name); have && (have->font != f.font || have->oblique != f.oblique)) f.name += " letters";
+        if (!t.textStyleDef(f.name)) t.textStyles.push_back(f), s.db.setTables(t);
+        p.style = f.name;
+      }
+      s.add(p, false);
+    }
   }
   if (no) s.print(std::to_string(no) + (no == 1 ? " object" : " objects") + " could not be exploded.");
 }
@@ -1213,8 +1223,12 @@ Task<> cmdMatchprop(Session& s) {
       e.props = src.props;
       bool txt = e.type == EType::Text || e.type == EType::MText;
       if (txt && (src.type == EType::Text || src.type == EType::MText)) e.height = src.height, e.style = src.style, e.widthFactor = src.widthFactor;
-      if (e.type == EType::Dimension && src.type == EType::Dimension) e.style = src.style;
-      if (e.type == EType::Hatch && src.type == EType::Hatch) e.pattern = src.pattern, e.patternScale = src.patternScale, e.patternAngle = src.patternAngle, e.patternLines = src.patternLines;
+      if ((e.type == EType::Dimension && src.type == EType::Dimension) || (e.type == EType::Leader && src.type == EType::Leader)) e.style = src.style, e.own = src.own, e.block.clear();
+      if (e.type == EType::Hatch && src.type == EType::Hatch) {
+        const HatchLook look = lookOf(src, s.tables().metric);
+        e.pattern = src.pattern, e.patternScale = src.patternScale, e.patternAngle = src.patternAngle, e.patternLines = src.patternLines, e.block = src.block;
+        dress(e, look, s.tables().metric);
+      }
       s.db.set(i, e);
     };
     Reply t = co_await s.askEntity("Select destination object(s)", {}, true);
