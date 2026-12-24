@@ -134,6 +134,11 @@ std::unique_ptr<Drawing> DraftUi::blank(const std::string& name) {
   Tables t;
   t.linetypes = standardLinetypes(true);
   t.textStyles[0].font = "simplex.shx";
+  TextStyleDef letters;                                      // of dimensions, as in the model
+  letters.name = "Dimensions";
+  letters.font = "arial.ttf";
+  t.textStyles.push_back(letters);
+  t.dimStyles[0].textStyle = letters.name;
   t.luprec = 2;
   t.metric = true;
   LayoutDef a, b;

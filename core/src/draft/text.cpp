@@ -331,10 +331,20 @@ double textWidth(const std::string& s, const TextStyleDef& st, double h) {
   return w * h * st.widthFactor;
 }
 
+bool ownFont(const std::string& style, TextStyleDef& out) {
+  const auto bar = style.find('|');
+  if (style.empty() || style[0] != '\x02' || bar == std::string::npos) return false;
+  out.font = style.substr(1, bar - 1);
+  out.oblique = std::atof(style.c_str() + bar + 1);
+  return true;
+}
+
 TextLayout layoutText(const Entity& e, const Tables& t) {
   TextLayout L;
   static const TextStyleDef plain{"", "txt.shx"};
   auto* st = t.textStyleDef(e.style);
+  TextStyleDef own;
+  if (!st && ownFont(e.style, own)) st = &own;
   if (!st) st = t.textStyles.empty() ? &plain : &t.textStyles[0];
   L.font = &fontNamed(st->font);
   L.height = e.height;

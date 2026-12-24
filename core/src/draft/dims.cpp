@@ -97,7 +97,9 @@ std::vector<Entity> drawn(const Entity& e, const Tables& t) {
     Tables k = t;
     DimStyleDef d = t.dimStyleDef(e.style);
     for (const char* w : {"Font", "Bold", "Italic"}) if (auto i = e.own.find(w); i != e.own.end()) setDimSetting(k, d, w, i->second);
+    // A font of its own that no text style has yet: the letters carry it themselves.
     if (t.textStyleDef(d.textStyle)) style = d.textStyle;
+    else if (auto* f = k.textStyleDef(d.textStyle)) style = "\x02" + f->font + "|" + std::to_string(f->oblique);
   }
   for (auto& r : a.runs) {
     Entity m;

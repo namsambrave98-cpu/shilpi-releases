@@ -192,6 +192,13 @@ double scaleToRead(Session& s, const Entity& e) {
   const double want = across / 40 / dimNumber(e, s.tables(), "TextHeight");
   double best = 1;
   for (double step : {10.0, 20.0, 50.0, 100.0, 200.0, 500.0, 1000.0}) if (want >= step * 0.75) best = step;
+  // One size of letters in a drawing: the last one's, unless the drawing has far outgrown it.
+  for (auto i = order.rbegin(); i != order.rend(); ++i) {
+    const Entity& q = *s.db.get(*i);
+    if ((q.type != EType::Dimension && q.type != EType::Leader) || !q.own.count("ModelScale") || !sameName(q.style, e.style)) continue;
+    const double k = std::atof(q.own.at("ModelScale").c_str());
+    return k > 0 && best <= k * 5 && k <= best * 5 ? k : best;
+  }
   return best;
 }
 // The scale of the view on a sheet that both points lie in: a dimension there says the size of the model behind it.

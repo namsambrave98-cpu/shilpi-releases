@@ -430,6 +430,7 @@ void DraftUi::properties(ImVec2 p, ImVec2 size) {
         if (ty == EType::Dimension) shown("Measured", first.dim == "Angular" ? s.ang(measured(first)) : s.len(measured(first)));
       }
     }
+    if ((ty == EType::Dimension || ty == EType::Leader) && section("Dimension settings")) dimensionRows(first, each);
     if (section("Geometry")) {
       switch (ty) {
         case EType::Line:
@@ -972,100 +973,6 @@ void DraftUi::textStyleWindow() {
       changeTables("Text style", [&](Tables& q) { auto s2 = q.textStyles[std::size_t(styleSel_)]; s2.name = name; q.textStyles.push_back(s2); q.textStyle = name; });
       styleSel_ = int(d().db.tables().textStyles.size()) - 1;
       name.clear();
-    }
-  }
-  ImGui::End();
-}
-
-void DraftUi::dimStyleWindow() {
-  if (!dimstyle_) return;
-  if (begin("Dimension Styles", &dimstyle_, {760, 440}, ui_)) {
-    Tables t = d().db.tables();
-    dimSel_ = std::clamp(dimSel_, 0, int(t.dimStyles.size()) - 1);
-    ImGui::BeginChild("l", {150 * ui_, -34 * ui_}, ImGuiChildFlags_Borders);
-    for (int i = 0; i < int(t.dimStyles.size()); ++i) {
-      std::string n = t.dimStyles[std::size_t(i)].name + (sameName(t.dimStyles[std::size_t(i)].name, t.dimStyle) ? "  (current)" : "") + "##" + std::to_string(i);
-      if (ImGui::Selectable(n.c_str(), dimSel_ == i)) dimSel_ = i;
-    }
-    ImGui::EndChild();
-    ImGui::SameLine();
-    ImGui::BeginChild("m", {300 * ui_, -34 * ui_});
-    DimStyleDef k = t.dimStyles[std::size_t(dimSel_)];
-    bool c = false;
-    const float w = 110 * ui_;
-    c |= numberField("Overall scale", k.scale, w);
-    ImGui::SeparatorText("Lines and arrows");
-    ImGui::SetNextItemWidth(w);
-    if (ImGui::BeginCombo("Arrow", k.arrowType.c_str())) { for (auto* a : {"Closed", "Open", "Tick", "Dot", "None"}) if (ImGui::Selectable(a, k.arrowType == a)) k.arrowType = a, c = true; ImGui::EndCombo(); }
-    c |= numberField("Arrow size", k.arrow, w);
-    c |= numberField("Gap from the object", k.extOffset, w);
-    c |= numberField("Past the dimension line", k.extBeyond, w);
-    c |= numberField("Baseline spacing", k.baseline, w);
-    ImGui::SeparatorText("Text");
-    ImGui::SetNextItemWidth(w);
-    if (ImGui::BeginCombo("Text style", k.textStyle.c_str())) { for (auto& a : t.textStyles) if (ImGui::Selectable(a.name.c_str(), a.name == k.textStyle)) k.textStyle = a.name, c = true; ImGui::EndCombo(); }
-    c |= numberField("Text height", k.text, w);
-    c |= numberField("Gap around text", k.gap, w);
-    c |= ImGui::Checkbox("Above the line", &k.textAbove);
-    c |= ImGui::Checkbox("In line with the dimension", &k.textAligned);
-    ImGui::SeparatorText("Units");
-    static const char* lu[] = {"Scientific", "Decimal", "Engineering", "Architectural", "Fractional"};
-    int a = std::clamp(k.units, 1, 5) - 1;
-    ImGui::SetNextItemWidth(w);
-    if (ImGui::Combo("Format", &a, lu, 5)) k.units = a + 1, c = true;
-    ImGui::SetNextItemWidth(w);
-    c |= ImGui::SliderInt("Precision", &k.precision, 0, 8);
-    c |= numberField("Measure x", k.lfac, w);
-    c |= ImGui::Checkbox("Show trailing zeros", &k.zeroTrail);
-    ImGui::SetNextItemWidth(w);
-    c |= ImGui::InputText("Prefix", &k.prefix);
-    ImGui::SetNextItemWidth(w);
-    c |= ImGui::InputText("Suffix", &k.suffix);
-    if (c) changeTables("Dimension style", [&](Tables& q) { k.scale = std::max(1e-6, k.scale); k.text = std::max(1e-6, k.text); k.arrow = std::max(0.0, k.arrow); q.dimStyles[std::size_t(dimSel_)] = k; });
-    ImGui::EndChild();
-    ImGui::SameLine();
-    // Preview at a size that fits whatever the style's own sizes are.
-    ImVec2 p = ImGui::GetCursorScreenPos();
-    const float pw = ImGui::GetContentRegionAvail().x, ph = 250 * ui_;
-    auto* dl = ImGui::GetWindowDrawList();
-    dl->AddRectFilled(p, {p.x + pw, p.y + ph}, IM_COL32(33, 40, 48, 255));
-    Tables one = t;
-    one.dimStyles = {k};
-    one.dimStyles[0].name = "s";
-    const double u = k.text * k.scale;
-    std::vector<Entity> es{makePolyline({{0, 0}, {u * 16, 0}, {u * 16, u * 6}, {u * 9, u * 11}, {0, u * 11}}, true), makeCircle({u * 5, u * 5}, u * 2.4)};
-    auto dim = [&](const char* kd, std::vector<P2> v, double rot = 0) { Entity e; e.type = EType::Dimension; e.dim = kd; e.style = "s"; e.rotation = rot; for (P2 q : v) e.v.push_back({q}); es.push_back(e); };
-    dim("Linear", {{0, 0}, {u * 16, 0}, {u * 8, -u * 4}});
-    dim("Linear", {{0, 0}, {0, u * 11}, {-u * 3.5, u * 5}}, kPi / 2);
-    dim("Aligned", {{u * 16, u * 6}, {u * 9, u * 11}, {u * 14.5, u * 11}});
-    dim("Radius", {{u * 5, u * 5}, {u * 5 + u * 1.7, u * 5 + u * 1.7}, {u * 9, u * 8}});
-    Box2 b;
-    for (auto& e : es) b.add(boundsIn(e, one));
-    const double px = std::max((b.hi.x - b.lo.x) / (pw - 24 * ui_), (b.hi.y - b.lo.y) / (ph - 24 * ui_));
-    DisplayOptions o;
-    o.pixel = px;
-    std::vector<Piece> q;
-    for (std::size_t i = 0; i < es.size(); ++i) { es[i].props.color = i < 2 ? 4 : 7; display(es[i], one, o, q); }
-    auto at = [&](float x, float y) { return ImVec2(p.x + pw / 2 + float((double(x) - b.center().x) / px), p.y + ph / 2 - float((double(y) - b.center().y) / px)); };
-    dl->PushClipRect(p, {p.x + pw, p.y + ph}, true);
-    for (auto& g : q) { if (g.width > 0) dl->AddLine(at(g.x0, g.y0), at(g.x1, g.y1), g.rgba, 1.2f); else dl->AddQuadFilled(at(g.x0, g.y0), at(g.x1, g.y1), at(g.x2, g.y2), at(g.x3, g.y3), g.rgba); }
-    dl->PopClipRect();
-    ImGui::Dummy({pw, ph});
-    ImGui::SetCursorPosY(ImGui::GetWindowHeight() - 34 * ui_);
-    if (ImGui::Button("Set current")) changeTables("Dimension style", [&](Tables& z) { z.dimStyle = z.dimStyles[std::size_t(dimSel_)].name; });
-    ImGui::SameLine();
-    static std::string name;
-    ImGui::SetNextItemWidth(160 * ui_);
-    ImGui::InputTextWithHint("##n", "Name for a new style", &name);
-    ImGui::SameLine();
-    if (ImGui::Button("New") && !name.empty()) {
-      bool taken = false;
-      for (auto& z : t.dimStyles) taken |= sameName(z.name, name);
-      if (!taken) {
-        changeTables("Dimension style", [&](Tables& z) { auto s2 = z.dimStyles[std::size_t(dimSel_)]; s2.name = name; z.dimStyles.push_back(s2); z.dimStyle = name; });
-        dimSel_ = int(d().db.tables().dimStyles.size()) - 1;
-        name.clear();
-      }
     }
   }
   ImGui::End();

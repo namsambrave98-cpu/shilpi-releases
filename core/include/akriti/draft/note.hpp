@@ -6,12 +6,13 @@
 // the names both sides use. drafting::draw makes the lines and letters for both.
 #pragma once
 
-#include <akriti/document.hpp>
 #include <akriti/draft/db.hpp>
 
 #include <map>
 #include <optional>
 #include <string>
+
+namespace ak { struct Annotation; }
 
 namespace ak::draft {
 

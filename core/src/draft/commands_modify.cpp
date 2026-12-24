@@ -789,7 +789,16 @@ Task<> cmdExplode(Session& s) {
     const Ents parts = brokenUp(s, *s.db.get(i));
     if (parts.empty()) { ++no; continue; }
     s.db.erase(i);
-    for (auto& p : parts) s.add(p, false);
+    for (auto p : parts) {
+      if (TextStyleDef f; ownFont(p.style, f)) {
+        Tables t = s.tables();
+        f.name = f.font.substr(0, f.font.rfind('.'));
+        if (auto* have = t.textStyleDef(f.name); have && (have->font != f.font || have->oblique != f.oblique)) f.name += " letters";
+        if (!t.textStyleDef(f.name)) t.textStyles.push_back(f), s.db.setTables(t);
+        p.style = f.name;
+      }
+      s.add(p, false);
+    }
   }
   if (no) s.print(std::to_string(no) + (no == 1 ? " object" : " objects") + " could not be exploded.");
 }

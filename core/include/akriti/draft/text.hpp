@@ -37,6 +37,8 @@ struct TextLayout {
   Box2 box;                                                       // in the text's own axes
   Xform place;                                                    // own axes to the drawing
 };
+// The letters of a dimension with a font of its own name the font in place of a style.
+bool ownFont(const std::string& style, TextStyleDef& out);
 TextLayout layoutText(const Entity& e, const Tables& t);
 double textWidth(const std::string& s, const TextStyleDef& style, double height);
 

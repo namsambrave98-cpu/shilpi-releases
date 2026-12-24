@@ -301,7 +301,14 @@ std::string writeDrawing(const MemDb& db, bool pictures, const std::string& fold
     if (!pictures || e.type != EType::Dimension || (!e.block.empty() && t.block(e.block))) return write(to, e, "", &to == &after ? around(e) : "", own, codes);
     const std::string name = "*Dnew" + std::to_string(++drawn);
     Row(o, "B") << name << 0.0 << 0.0 << "";
-    for (auto& q : drawDimension(e, t)) write(o, q);
+    for (auto& q : drawDimension(e, t)) {
+      if (TextStyleDef f; ownFont(q.style, f)) {
+        q.style = t.dimStyleDef(e.style).textStyle;
+        const bool bold = dimValue(e, t, "Bold") == "Yes", italic = dimValue(e, t, "Italic") == "Yes";
+        q.text = "{\\f" + dimValue(e, t, "Font") + "|b" + (bold ? "1" : "0") + "|i" + (italic ? "1" : "0") + "|c0|p34;" + q.text + "}";
+      }
+      write(o, q);
+    }
     o += "/B\n";
     write(to, e, name, "", own, codes);
   };
