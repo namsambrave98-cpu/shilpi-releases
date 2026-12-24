@@ -197,7 +197,7 @@ void C(const char* command, const std::string& setup, const std::string& line, c
       printf("   gone=%d sel=%s\n", gone, sel.substr(0, 60).c_str());
     }
     // Undo must bring back what was there.
-    if (bad.empty() && !changed.empty() && d.canUndo() && std::string(command).find("Undo") == std::string::npos && std::string(command) != "Redo") {
+    if (bad.empty() && !changed.empty() && d.canUndo() && std::string(command).find("Undo") == std::string::npos && std::string(command).rfind("Redo", 0) != 0) {
       d.undo();
       std::set<ObjectId> back;
       for (auto id : d.objectIds()) back.insert(id);
@@ -220,6 +220,7 @@ void curveCases();
 void draftingCases();
 void selectCases();
 void restCases();
+void rest2Cases();
 void analyzeCases();
 void meshCases();
 void fileCases();
@@ -232,6 +233,7 @@ int main(int argc, char** argv) {
   draftingCases();
   selectCases();
   restCases();
+  rest2Cases();
   analyzeCases();
   meshCases();
   fileCases();

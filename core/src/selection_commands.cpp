@@ -11,7 +11,9 @@
 #include <BRepClass_FaceClassifier.hxx>
 #include <BRepGProp.hxx>
 #include <BRepLib_FindSurface.hxx>
+#include <BRepTools_WireExplorer.hxx>
 #include <BRepTools.hxx>
+#include <TopoDS_Wire.hxx>
 #include <BRep_Tool.hxx>
 #include <GProp_GProps.hxx>
 #include <Geom_Plane.hxx>
@@ -80,7 +82,19 @@ bool isTrimmedFace(const TopoDS_Face& f) {
   double u0, u1, v0, v1;
   BRepTools::UVBounds(f, u0, u1, v0, v1);
   Handle(Geom_Surface) s = BRep_Tool::Surface(f);
-  if (!Handle(Geom_Plane)::DownCast(s).IsNull()) return false;  // a plane has no natural edge to compare with
+  if (!Handle(Geom_Plane)::DownCast(s).IsNull()) {
+    // A plane has no edges of its own: it is untrimmed when what bounds it is a rectangle.
+    std::vector<double> sides;
+    for (BRepTools_WireExplorer e(BRepTools::OuterWire(f), f); e.More(); e.Next()) {
+      BRepAdaptor_Curve c(e.Current());
+      if (c.GetType() != GeomAbs_Line) return true;
+      sides.push_back(std::abs(c.LastParameter() - c.FirstParameter()));
+    }
+    if (sides.size() != 4) return true;
+    GProp_GProps area;
+    BRepGProp::SurfaceProperties(f, area);
+    return std::abs(area.Mass() - sides[0] * sides[1]) > 1e-6 * std::max(1.0, area.Mass());
+  }
   double su0, su1, sv0, sv1;
   s->Bounds(su0, su1, sv0, sv1);
   auto close = [](double a, double b) { return std::isinf(b) || std::abs(a - b) < 1e-7 * std::max(1.0, std::abs(b)); };

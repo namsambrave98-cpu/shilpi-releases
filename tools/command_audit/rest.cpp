@@ -68,7 +68,7 @@ void restCases() {
   C("DimRecenterText", dim, "DimRecenterText $1 enter", "");
   C("AnnotationOverride", dim, "AnnotationOverride $1 enter TextHeight 8", "");
   C("SetAnnotationStyle", dim, "SetAnnotationStyle Default TextHeight 8", "");
-  C("DeleteAnnotationStyle", "NewAnnotationStyle 'Millimetres 1:10'", "DeleteAnnotationStyle Millimetres", "");
+  C("DeleteAnnotationStyle", "NewAnnotationStyle \"Millimetres 1:10\"", "DeleteAnnotationStyle Millimetres", "");
   C("ConvertDots", "Dot hi 0,0,0", "ConvertDots $1 enter", "kind=point");
   C("Linetype", "", "Linetype dashes 5,2", "");
   C("SetCustomLinetype", "Line 0,0 10,0", "SetCustomLinetype $1 enter 5,2,0,2", "");
