@@ -329,7 +329,8 @@ void App::addMoved(std::vector<render::OverlayLine>& out, const std::vector<Obje
 
 // A press on an object with no command running may become a drag.
 void App::armObjectDrag(ViewPanel& v, int index, double mx, double my, std::uint32_t pw, std::uint32_t ph) {
-  auto hit = v.vr->pick(doc_, v.cam, int(mx), int(my), int(5 * uiPx()));
+  auto hit = v.vr->pick(shownDoc(), v.cam, int(mx), int(my), int(5 * uiPx()));
+  if (analysisDoc_ && hit.id && realId(hit.id) != hit.id) hit.id = realId(hit.id), hit.face = hit.edge = 0;
   if (!hit) return;
   auto o = doc_.get(hit.id);
   if (!o || !selectable(*o)) return;

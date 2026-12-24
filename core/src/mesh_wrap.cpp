@@ -182,16 +182,23 @@ void registerMeshWrapCommands(CommandRegistry& r) {
                  }};
     add(r, d);
   }
-  add(r, {"ThicknessAnalysis", {}, "Show how thick solids and closed meshes are: coloured copies, red where they are thin", "Analyze", Persona::Model,
-          {objs("Solids or closed meshes", [](const Object& o) { return isSolid(o) || isMesh(o); }), num("Thin: this and below is red", "2"), num("Thick: this and above is blue", "20"), num("Longest edge of the check", "0")}, [](CommandContext& c) {
+  add(r, {"ThicknessAnalysis", {}, "Show how thick solids and closed meshes are: red where they are thin. The model is not changed", "Analyze", Persona::Model,
+          {objs("Solids or closed meshes", [](const Object& o) { return isSolid(o) || isMesh(o); }), sized(num("Thin: this and below is red", "2")), sized(num("Thick: this and above is blue", "20")), num("Longest edge of the check", "0")}, [](CommandContext& c) {
             const double lo = c.number(1), hi = c.number(2);
             if (!(hi > lo)) throw GeometryError("the thick value has to be more than the thin one");
             const Color band[6] = {{215, 40, 40}, {235, 130, 40}, {235, 205, 60}, {90, 185, 90}, {60, 170, 200}, {60, 90, 200}};
-            const LayerId layer = c.doc().addLayer("Thickness");
+            // With windows, the colours are drawn over a copy and the model stays as it is.
+            std::shared_ptr<Document> shown;
+            if (analysisDisplay()) {
+              shown = std::make_shared<Document>();
+              shown->editState("Thickness", [&](Document::State& s) { s = c.doc().state(); });
+            }
+            Document& doc = shown ? *shown : c.doc();
+            const LayerId layer = doc.addLayer("Thickness");
             double least = 1e300;
             Vec3 where;
             for (auto id : c.objects(0)) {
-              const auto o = c.doc().get(refObject(id));
+              const auto o = doc.get(refObject(id));
               const auto own = mesh::of(o->shape);
               if (own && !mesh::closed(*own)) throw GeometryError("one of the meshes is open; thickness needs closed ones");
               const double size = geom::boundingBox(o->shape).diagonal();
@@ -238,22 +245,29 @@ void registerMeshWrapCommands(CommandRegistry& r) {
                 n.names = nameFresh(n.shape, nextTag("thickness"));
                 n.color = band[k], n.layer = layer, n.userText["Thickness"] = k == 0 ? "up to " + fmt(lo) : k == 5 ? "about " + fmt(hi) + " or more" : fmt(lo + (hi - lo) * (k - 1) / 5) + " to " + fmt(lo + (hi - lo) * k / 5);
                 n.name = "Thickness " + n.userText["Thickness"];
-                c.created.push_back(c.doc().add(std::move(n)));
+                n.userText["ThicknessOf"] = std::to_string(o->id);
+                {
+                  const ObjectId made = doc.add(std::move(n));
+                  if (!shown) c.created.push_back(made);
+                }
               }
-              Object h = *c.doc().get(o->id);
-              if (!h.hidden) h.hidden = 1, h.userText["Hidden by thickness"] = "yes", c.doc().replace(h.id, h);
+              Object h = *doc.get(o->id);
+              if (!h.hidden) h.hidden = 1, h.userText["Hidden by thickness"] = "yes", doc.replace(h.id, h);
             }
-            c.print("Thinnest: " + fmt(least) + " mm, near " + fmt(where.x, 1) + ", " + fmt(where.y, 1) + ", " + fmt(where.z, 1));
-            c.resultMessage = "Red is " + fmt(lo) + " mm or less, blue about " + fmt(hi) + " or more. ThicknessAnalysisOff puts everything back.";
+            const std::string unit = unitName(c.doc().state().units);
+            if (shown) analysisDisplay()(shown);
+            c.print("Thinnest: " + fmt(least) + " " + unit + ", near " + fmt(where.x, 1) + ", " + fmt(where.y, 1) + ", " + fmt(where.z, 1));
+            c.resultMessage = "Red is " + fmt(lo) + " " + unit + " or less, blue about " + fmt(hi) + " or more. ThicknessAnalysisOff " + (shown ? "takes the colours away; so does any change to the model." : "puts everything back.");
           }});
-  add(r, {"ThicknessAnalysisOff", {}, "Take away the coloured copies of ThicknessAnalysis and show the objects again", "Analyze", Persona::Model, {}, [](CommandContext& c) {
+  add(r, {"ThicknessAnalysisOff", {}, "Take away the colours of ThicknessAnalysis", "Analyze", Persona::Model, {}, [](CommandContext& c) {
             int n = 0;
             for (auto id : c.doc().objectIds()) {
               Object o = *c.doc().get(id);
               if (o.userText.count("Thickness")) c.doc().remove(id), ++n;
               else if (o.userText.erase("Hidden by thickness")) o.hidden = 0, c.doc().replace(id, o);
             }
-            c.resultMessage = n ? "Thickness off" : "There is no thickness display";
+            if (analysisDisplay()) analysisDisplay()(nullptr), c.resultMessage = "Thickness off";
+            else c.resultMessage = n ? "Thickness off" : "There is no thickness display";
           }});
   add(r, {"AlignVertices", {}, "Bring mesh vertices that nearly meet to one place, within one mesh or between several", "Mesh", Persona::Model,
           {objs("Meshes", isMesh), num("Vertices closer than this come together", "0.1")}, [](CommandContext& c) {

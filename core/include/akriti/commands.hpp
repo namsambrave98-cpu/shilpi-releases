@@ -11,6 +11,7 @@
 
 #include <functional>
 #include <map>
+#include <memory>
 #include <optional>
 #include <string>
 #include <utility>
@@ -107,6 +108,13 @@ inline bool operator==(const InputSpec& a, const InputSpec& b) {
 using InputValue = std::variant<std::monostate, Vec3, double, std::string, std::vector<ObjectId>, std::vector<Vec3>>;
 
 class CommandContext;
+
+// Analyses that only show something (ThicknessAnalysis) hand over a copy of the model to be
+// drawn in its place, and nothing to put it away (null). With nobody taking it, as on the
+// command line without windows, the coloured result goes into the model instead.
+using AnalysisDisplay = std::function<void(std::shared_ptr<Document> shown)>;
+void setAnalysisDisplay(AnalysisDisplay display);
+const AnalysisDisplay& analysisDisplay();
 using CommandFn = std::function<void(CommandContext&)>;
 using OptionValues = std::map<std::string, std::string>;
 

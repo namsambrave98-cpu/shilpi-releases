@@ -121,6 +121,7 @@ App::App(render::Gpu& gpu, GLFWwindow* window)
   host.save = [this](bool as) { return saveDocument(as); };
   host.close = [this](std::uint64_t k) { closeTab(k); };
   draft_ = std::make_unique<DraftUi>(gpu_, host);
+  setAnalysisDisplay([this](std::shared_ptr<Document> shown) { analysisDoc_ = std::move(shown), analysisAt_.reset(); });
   io::setDrawingReader([this](const std::string& path, draft::MemDb& db, std::string& why) { return draft_->readFile(path, db, why); });
   project_ = draft_->current().key;
   at("settings");
@@ -412,6 +413,22 @@ void App::startNew() {
   zoomExtentsAll();
   startTemplate();
   print("New document");
+}
+
+ObjectId App::realId(ObjectId shown) const {
+  if (analysisDoc_)
+    if (const ObjectPtr o = analysisDoc_->get(refObject(shown)))
+      if (const auto it = o->userText.find("ThicknessOf"); it != o->userText.end()) return ObjectId(std::stoull(it->second));
+  return shown;
+}
+
+const Document& App::shownDoc() const {
+  if (!analysisDoc_) return doc_;
+  if (!analysisAt_) analysisAt_ = doc_.contentCounter();
+  // Selection is not shown on the colours: the highlight would change them.
+  if (*analysisAt_ == doc_.contentCounter()) return *analysisDoc_;
+  analysisDoc_.reset();
+  return doc_;
 }
 
 void App::loadFile(const std::string& path, bool own) {
@@ -854,7 +871,11 @@ void App::viewport(ViewPanel& v, int index) {
       hovered = ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem | ImGuiHoveredFlags_AllowWhenOverlappedByItem);
   }
   double mx = (m.x - p0.x) * scale, my = (m.y - p0.y) * scale;
-  materialsUi_->dropOnView([&] { return v.vr->pick(doc_, v.cam, int(mx), int(my), 2); });
+  materialsUi_->dropOnView([&] {
+    auto h = v.vr->pick(shownDoc(), v.cam, int(mx), int(my), 2);
+    if (analysisDoc_ && h.id) h.id = realId(h.id), h.face = h.edge = 0;
+    return h;
+  });
 
   if (barHot_ >= 0) hovered = false;  // a border between views is being moved
   const bool passive = layoutsUi_->passive(index);  // the page around the detail being worked in
@@ -972,7 +993,8 @@ void App::viewport(ViewPanel& v, int index) {
             const InputSpec* wanted = commandWantsObjects() ? session_.currentInput() : nullptr;
             const Part part = wanted ? wanted->meshPart : Part::None;
             const auto first = part == Part::Face ? render::PickFirst::Faces : part == Part::Edge || (wanted && wanted->acceptEdges) ? render::PickFirst::Edges : render::PickFirst::Nearest;
-            auto hit = v.vr->pick(doc_, v.cam, int(mx), int(my), int(5 * uiPx()), first);
+            auto hit = v.vr->pick(shownDoc(), v.cam, int(mx), int(my), int(5 * uiPx()), first);
+            if (analysisDoc_ && hit.id && realId(hit.id) != hit.id) hit.id = realId(hit.id), hit.face = hit.edge = 0;
             if (!hit) hit.id = textHit(v, m);
             if (hit) {
               // The selection filter: a kind that is filtered out cannot be picked; look for
@@ -1097,7 +1119,7 @@ void App::viewport(ViewPanel& v, int index) {
   constexpr std::size_t kMostLaidOver = 12000;
   const bool laid = overlay.size() <= kMostLaidOver;
   v.opt.sharpness = smooth_.sharpness(v, ImGui::GetTime());
-  if (!redrawOff_ && v.vr->render(doc_, v.cam, v.opt, laid ? std::vector<render::OverlayLine>{} : overlay)) smooth_.drew = true;
+  if (!redrawOff_ && v.vr->render(shownDoc(), v.cam, v.opt, laid ? std::vector<render::OverlayLine>{} : overlay)) smooth_.drew = true;
   v.opt.sharpness = 1;
   t1.emplace("view: drawing over it");
   ImDrawList* dl = ImGui::GetWindowDrawList();

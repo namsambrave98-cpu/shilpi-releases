@@ -17,6 +17,12 @@
 namespace ak {
 
 namespace {
+AnalysisDisplay shownAnalysis;
+}
+void setAnalysisDisplay(AnalysisDisplay display) { shownAnalysis = std::move(display); }
+const AnalysisDisplay& analysisDisplay() { return shownAnalysis; }
+
+namespace {
 
 std::string lower(std::string s) {
   std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return char(std::tolower(c)); });

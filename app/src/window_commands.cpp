@@ -87,7 +87,7 @@ std::vector<ObjectId> App::shapeSelect(const ViewPanel& v, const std::vector<std
       run = 0;
       const int x = int(along[i][0]), y = int(along[i][1]);
       const int r = std::max(1, int(reach));
-      for (auto id : v.vr->pickRect(doc_, v.cam, x - r, y - r, x + r, y + r)) seen.insert(id);
+      for (auto id : v.vr->pickRect(shownDoc(), v.cam, x - r, y - r, x + r, y + r)) seen.insert(realId(id));
     }
   }
   std::vector<ObjectId> out;
@@ -243,7 +243,8 @@ void App::shapeDraw(int index, ImDrawList* dl) const {
 
 // A smooth curve along a drag: on the surface it started on, else on the construction plane.
 void App::sketchCurve(ViewPanel& v, const std::vector<std::array<double, 2>>& q, bool closed, std::uint32_t pw, std::uint32_t ph) {
-  const auto hit = v.vr->pick(doc_, v.cam, int(q[0][0]), int(q[0][1]), 0, render::PickFirst::Faces);
+  auto hit = v.vr->pick(shownDoc(), v.cam, int(q[0][0]), int(q[0][1]), 0, render::PickFirst::Faces);
+  if (analysisDoc_ && hit.id && realId(hit.id) != hit.id) hit.id = realId(hit.id), hit.face = hit.edge = 0;
   const bool on = hit.face > 0;
   const Plane cp = v.cam.cplane();
   std::vector<Vec3> p;

@@ -151,3 +151,35 @@ TEST_CASE("feet and inches in a drawing that is in millimetres") {
   const auto* e = db.get(db.orderOf("")[0]);
   CHECK(draft::dist(e->p(0), e->p(1)) == doctest::Approx(1371.6));
 }
+
+TEST_CASE("a copied state goes on numbering after its objects") {
+  Document doc;
+  const ObjectId a = run(doc, "Line 0,0 10,0"), b = run(doc, "Line 0,0 0,10");
+  Document copy;
+  copy.editState("Copy", [&](Document::State& s) { s = doc.state(); });
+  const ObjectId c = run(copy, "Line 0,0 5,5");
+  CHECK(c != a);
+  CHECK(c != b);
+  CHECK(copy.objectCount() == 3);
+}
+
+TEST_CASE("ThicknessAnalysis with windows leaves the model alone") {
+  Document doc;
+  run(doc, "Box 0,0,0 100,80 40");
+  run(doc, "Box 120,0,0 220,80 4");
+  std::shared_ptr<Document> shown;
+  setAnalysisDisplay([&](std::shared_ptr<Document> d) { shown = d; });
+  const auto before = doc.contentCounter();
+  run(doc, "ThicknessAnalysis all enter enter enter enter");
+  setAnalysisDisplay({});
+  CHECK(doc.objectCount() == 2);
+  CHECK(doc.contentCounter() == before);
+  CHECK(doc.state().layers.size() == 1);
+  REQUIRE(shown);
+  std::size_t copies = 0;
+  for (ObjectId id : shown->objectIds())
+    if (shown->get(id)->userText.count("Thickness")) ++copies;
+    else CHECK(shown->get(id)->hidden);
+  CHECK(copies >= 3);
+  CHECK(shown->objectCount() == copies + 2);
+}

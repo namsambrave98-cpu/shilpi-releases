@@ -785,6 +785,11 @@ class App {
   std::map<std::uint64_t, std::unique_ptr<Project>> shelved_;  // models of the drawings not being worked on
   std::uint64_t project_ = 0;                                  // the drawing whose model is doc_
   onefile::Links links_;
+  // ThicknessAnalysis: a coloured copy drawn instead of the model until it changes or is put away.
+  mutable std::shared_ptr<Document> analysisDoc_;
+  mutable std::optional<std::uint64_t> analysisAt_;
+  const Document& shownDoc() const;
+  ObjectId realId(ObjectId shown) const;   // what a pick on the coloured copy means
   std::map<std::uint64_t, std::string> drawingUnits_;  // each drawing's unit when the two sides last matched
   bool joined_ = false;
   std::map<ObjectId, std::pair<std::uint64_t, std::vector<std::pair<draft::P2, draft::P2>>>> seenFromAbove_;

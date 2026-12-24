@@ -96,6 +96,7 @@ std::optional<std::string> readWhole(const fs::path& path) {
 void App::switchProject(std::uint64_t key) {
   if (key == project_) return;
   if (session_.status() == CommandSession::Status::Collecting) session_.cancel();
+  analysisDoc_.reset();
   if (project_ && draft_->find(project_)) {
     auto p = std::make_unique<Project>();
     p->graph = graph_.nodes().empty() ? "" : graph_.toJson();
