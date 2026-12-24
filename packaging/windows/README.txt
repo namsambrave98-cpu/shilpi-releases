@@ -1,4 +1,4 @@
-Shilpi for Windows (Intel and AMD, Windows 10 or 11, 64-bit)
+Shilpi for Windows 10 or 11, 64-bit
 Test version
 
 Start it from the Start menu or the desktop shortcut.

@@ -22,8 +22,10 @@ wait_gone() { for _ in $(seq 60); do [ -e "$1" ] || return 0; sleep 0.5; done; r
 # Two versions: the old one carries an extra file that the new one must remove.
 mkdir -p "$T/old"
 case $SRC in *.zip) unzip -q "$SRC" -d "$T/zip"; cp -r "$T"/zip/*/. "$T/old/" ;; *) cp -r "$SRC"/. "$T/old/" ;; esac
+S=share/akriti; [ -d "$T/old/share/shilpi" ] && S=share/shilpi
+EXE=akriti.exe CLI=akriti-cli.exe; [ -f "$T/old/bin/shilpi.exe" ] && EXE=shilpi.exe CLI=shilpi-cli.exe
 mkdir -p "$T/new"; cp -r "$T/old/." "$T/new/"
-echo gone-in-next-version > "$T/old/share/shilpi/only in 0.1.txt"
+echo gone-in-next-version > "$T/old/$S/only in 0.1.txt"
 sh "$HERE/make_setup.sh" "$T/old" 0.1.0 "$T/old.exe" >/dev/null || exit 1
 sh "$HERE/make_setup.sh" "$T/new" 0.2.0 "$T/new.exe" >/dev/null || exit 1
 
@@ -45,10 +47,9 @@ check "Start menu shortcut" [ -f "$MENU" ]
 check "desktop shortcut" [ -f "$DESK" ]
 check "listed in Settings > Apps as 0.1.0" [ "$(reg "$UNK" DisplayVersion)" = 0.1.0 ]
 check ".akr files open with Shilpi" bash -c "wine reg query 'HKCU\\Software\\Classes\\.akr' /ve 2>/dev/null | grep -q Shilpi.Model"
-EXE=akriti.exe; [ -f "$INST/bin/shilpi.exe" ] && EXE=shilpi.exe
 
 echo "Installed program runs"
-( cd "$INST/bin" && timeout 300 wine shilpi-cli.exe run ../share/shilpi/examples/cabinet.txt -o "$T/cabinet.3dm" >"$T/cli.log" 2>&1 ); wineserver -w
+( cd "$INST/bin" && timeout 300 wine $CLI run ../$S/examples/cabinet.txt -o "$T/cabinet.3dm" >"$T/cli.log" 2>&1 ); wineserver -w
 check "command line builds the example cabinet as .3dm" [ -s "$T/cabinet.3dm" ]
 ( cd "$INST/bin" && AKRITI_SCREENSHOT_FRAMES=20 WINEDLLOVERRIDES="mscoree,mshtml=" timeout 600 wine $EXE >"$T/gui.log" 2>&1 ); rc=$?; wineserver -w
 check "window opens, draws 20 frames and closes (code $rc)" [ $rc -eq 0 ]
@@ -75,7 +76,7 @@ rm -f "$DESK"
 wine "$T/new.exe" /S; rc=$?; wineserver -w
 check "setup ends with code 0 (was $rc)" [ $rc -eq 0 ]
 check "version is now 0.2.0" [ "$(reg "$UNK" DisplayVersion)" = 0.2.0 ]
-check "file dropped by the new version is gone" [ ! -e "$INST/share/shilpi/only in 0.1.txt" ]
+check "file dropped by the new version is gone" [ ! -e "$INST/$S/only in 0.1.txt" ]
 check "a file the person put in the folder stays" [ -f "$INST/my drawing.akr" ]
 check "settings stay" [ -f "$U/AppData/Local/Akriti/keep-me.txt" ]
 check "program still there" [ -f "$INST/bin/$EXE" ]

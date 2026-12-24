@@ -1,7 +1,8 @@
-Shilpi 0.2.0 - tester feedback sheet
+Shilpi - tester feedback sheet
 Fill this in and send it back to the person who gave you the setup file.
 Please test on copies of your drawings, never the only copy.
 
+Version (Help > Check for updates shows it):
 Your name:
 Date:
 PC (laptop or desktop, processor, RAM):
