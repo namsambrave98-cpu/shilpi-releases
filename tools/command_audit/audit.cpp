@@ -175,8 +175,29 @@ void C(const char* command, const std::string& setup, const std::string& line, c
         if (printed.find(t) == std::string::npos) miss("'" + printed.substr(0, 160) + "'");
       }
     }
+    // AUDIT_REVIEW=1: what each case without a measured expectation made, for reading through.
+    if (expect.empty() && getenv("AUDIT_REVIEW")) {
+      printf("REVIEW %s | %s\n", command, line.c_str());
+      std::string p = printed;
+      for (auto& ch : p) if (ch == '\n') ch = '/';
+      if (!p.empty()) printf("   said: %.150s\n", p.c_str());
+      int shown = 0;
+      for (auto id : changed) {
+        auto o = d.get(id);
+        if (shown++ == 3) { printf("   ... %zu changed\n", changed.size()); break; }
+        if (o->shape.IsNull()) { printf("   #%llu %s (no shape)\n", (unsigned long long)id, geomKindName(o->kind())); continue; }
+        const BBox b = geom::boundingBox(o->shape, true);
+        printf("   %s#%llu %s a=%.4g v=%.4g box %.4g,%.4g,%.4g..%.4g,%.4g,%.4g\n", rev.count(id) ? "" : "new ", (unsigned long long)id,
+               geomKindName(o->kind()), geom::area(o->shape), geom::volume(o->shape), b.min.x, b.min.y, b.min.z, b.max.x, b.max.y, b.max.z);
+      }
+      int gone = 0;
+      for (auto id : before) if (!d.get(id)) ++gone;
+      std::string sel;
+      for (auto id : d.selection()) sel += ref(id);
+      printf("   gone=%d sel=%s\n", gone, sel.substr(0, 60).c_str());
+    }
     // Undo must bring back what was there.
-    if (bad.empty() && !changed.empty() && d.canUndo() && std::string(command).find("Undo") == std::string::npos && std::string(command) != "Redo") {
+    if (bad.empty() && !changed.empty() && d.canUndo() && std::string(command).find("Undo") == std::string::npos && std::string(command).rfind("Redo", 0) != 0) {
       d.undo();
       std::set<ObjectId> back;
       for (auto id : d.objectIds()) back.insert(id);
@@ -198,6 +219,8 @@ void surfaceCases();
 void curveCases();
 void draftingCases();
 void selectCases();
+void restCases();
+void rest2Cases();
 void analyzeCases();
 void meshCases();
 void fileCases();
@@ -209,6 +232,8 @@ int main(int argc, char** argv) {
   curveCases();
   draftingCases();
   selectCases();
+  restCases();
+  rest2Cases();
   analyzeCases();
   meshCases();
   fileCases();

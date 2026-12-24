@@ -821,7 +821,13 @@ void registerCurveCommands(CommandRegistry& r) {
   add(r, {"ExtractCurvatureGraph", {}, "The curvature graph of curves as lines and a curve", "Curves", Persona::All, {objs("Curves", isCrv), num("Scale", "100"), num("Hairs", "60")}, [](CommandContext& c) {
             for (auto& s : c.shapes(0)) {
               std::vector<Vec3> tips;
-              for (auto& [p, q] : srf::curvatureComb(s, std::clamp(c.integer(2), 4, 5000), c.number(1))) {
+              // At Scale 100 the longest hair is a fifth of the curve's size, as the graph on screen is.
+              auto comb = srf::curvatureComb(s, std::clamp(c.integer(2), 4, 5000), 1.0);
+              double longest = 0;
+              for (auto& [p, q] : comb) longest = std::max(longest, (q - p).length());
+              const double k = longest > 1e-12 ? geom::boundingBox(s, true).diagonal() * 0.2 / longest * c.number(1) / 100 : 0;
+              for (auto& [p, tip] : comb) {
+                const Vec3 q = p + (tip - p) * k;
                 if ((q - p).length() > 1e-9) c.addResult(geom::line(p, q));
                 if (tips.empty() || (q - tips.back()).length() > 1e-9) tips.push_back(q);
               }
