@@ -29,6 +29,8 @@ add_executable(akriti WIN32 MACOSX_BUNDLE
   src/cursor_aids.cpp
   src/keymap.cpp
   src/toolbars.cpp
+  src/rhino_keys.cpp
+  src/rhino_import.cpp
   src/options.cpp
   src/toolbars_ui.cpp
   src/pen_touch.cpp

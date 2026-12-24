@@ -391,11 +391,13 @@ void App::submitInput() {
     // View and snap commands can be typed in the middle of another command, as in Rhino.
     auto* in = session_.currentInput();
     std::string head = line.substr(0, line.find(' '));
+    static const std::set<std::string> nest = {"Zoom", "Pan", "RotateView", "SetView", "SetDisplayMode", "Ortho", "Planar",
+                                               "Osnap", "DisableOsnap", "Snap", "SetSnap", "Grid", "Crosshair", "UndoView",
+                                               "RedoView", "MaxViewport", "4View", "NextViewport", "Help", "OrthoAngle"};
+    if (in && in->kind != InputKind::Text && line.size() > 1)   // short names of such commands too: "ze"
+      if (auto k = aliasFor(line); k && nest.count(k->second.substr(0, k->second.find(' ')))) line = k->second, head = line.substr(0, line.find(' '));
     if (in && in->kind != InputKind::Text)
       if (auto* c = findAppCommand(head[0] == '\'' ? head.substr(1) : head)) {
-        static const std::set<std::string> nest = {"Zoom", "Pan", "RotateView", "SetView", "SetDisplayMode", "Ortho", "Planar",
-                                                   "Osnap", "DisableOsnap", "Snap", "SetSnap", "Grid", "Crosshair", "UndoView",
-                                                   "RedoView", "MaxViewport", "4View", "NextViewport", "Help", "OrthoAngle"};
         if (nest.count(c->name)) {
           windowCommand(c->name + line.substr(head.size()), true);
           return;
@@ -557,6 +559,7 @@ void App::frame() {
     updates_.draw([this] { restartToUpdate(); });
     savePrompt();
     optionsWindow();
+  rhinoWindow();
     unitsWindow();
     ai_->draw();
     return;
@@ -660,6 +663,7 @@ void App::frame() {
   helpWindow();
   historyWindow();
   optionsWindow();
+  rhinoWindow();
   unitsWindow();
   dragBars();
 }

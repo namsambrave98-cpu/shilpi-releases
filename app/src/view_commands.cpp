@@ -325,9 +325,10 @@ bool App::viewCommand(const std::string& line) {
       print(h == "zoomlens" ? "ZoomLens <lens length in mm>, for example 50" : "PerspectiveAngle <degrees>");
       return true;
     }
-    double n = num(1, 0);
-    if (n <= 0) return print("Give a number above zero"), true;
     // A 35 mm camera's frame is 24 mm high.
+    const double lens = 12.0 / std::tan(v.cam.fovYDeg * kPi / 360);
+    double n = h == "zoomlens" && arg(1) == "in" ? lens * 1.2 : h == "zoomlens" && arg(1) == "out" ? lens / 1.2 : num(1, 0);
+    if (n <= 0) return print("Give a number above zero"), true;
     double fov = h == "zoomlens" ? 2 * std::atan(12.0 / n) * 180 / kPi : n;
     fov = std::clamp(fov, 1.0, 150.0);
     saveView(v);
@@ -341,8 +342,13 @@ bool App::viewCommand(const std::string& line) {
     std::string a = arg(1);
     double step = 0.1 * std::max(1.f, v.size.y);
     double dx = a == "left" ? step : a == "right" ? -step : 0, dy = a == "up" ? step : a == "down" ? -step : 0;
-    if (dx == 0 && dy == 0) return print("Pan Left, Right, Up or Down (or drag with the middle button)"), true;
+    if (dx == 0 && dy == 0 && a != "in" && a != "out") return print("Pan Left, Right, Up, Down, In or Out (or drag with the middle button)"), true;
     if (v.locked) return print("This view is locked (LockViewport)"), true;
+    if (a == "in" || a == "out") {   // the camera goes ahead or back; nothing to see in a parallel view
+      saveView(v);
+      v.cam.target = v.cam.target + v.cam.forward() * ((a == "in" ? 0.1 : -0.1) * v.cam.distance);
+      return true;
+    }
     saveView(v);
     v.cam.pan(dx, dy, std::max(1.f, v.size.y));
     return true;

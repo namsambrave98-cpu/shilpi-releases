@@ -61,6 +61,8 @@ struct ViewPanel {
   bool fitPending = true;
   bool locked = false;                       // LockViewport: no orbit, pan or zoom
   std::vector<render::Camera> camUndo, camRedo;  // UndoView / RedoView
+  std::optional<Plane> planeSeen;            // CPlane Undo / Redo: the plane at the last picture, and those before and after
+  std::vector<std::optional<Plane>> planeUndo, planeRedo;
   render::Camera camBefore;                  // where it looked from at the last picture, and when that last changed
   double movedAt = -10;
   double lastWheelSave = -10;                // when a wheel zoom last saved the view
@@ -219,6 +221,7 @@ class App {
   int editTool_ = -1;
   bool barsPage_ = false;                             // the Toolbars page of the options is open
   // options (options.cpp)
+  static std::string optionsPageFor(const std::string& word);
   void optionsAt(const std::string& page);
   void optionsWindow();
   // The unit of the file, model and drawing together. askUnits opens the small window for it.
@@ -239,6 +242,25 @@ class App {
   std::map<std::string, std::string> aliases_;        // the user's own: short name to command, empty turns one off
   std::optional<std::pair<std::string, std::string>> aliasFor(const std::string& typed) const;
   void runMacro(const std::string& text);
+  // Shortcuts and short names from Rhino (rhino_import.cpp)
+  struct RhinoRow {
+    bool key = true, take = true;
+    std::string name, line, now, missing;
+  };
+  struct {
+    bool show = false, fresh = true;
+    std::string from;
+    std::vector<RhinoRow> rows;
+    std::vector<std::string> unread;
+    int same = 0;
+  } rhino_;
+  std::vector<std::pair<std::string, std::string>> rhinos_;   // those on this computer: name and settings file
+  int knownCommand(const std::string& name) const;            // 0 no, 1 yes, 2 yes and it asks for nothing
+  bool readRhino(const std::string& path, const std::string& from = "");
+  void importRhino(const std::string& path);
+  void importRhinoFile();
+  void takeRhino();
+  void rhinoWindow();
   int iconInk_ = 0;                                   // blue, orange or grey
   ImU32 iconAccent() const;
   double uiSize_ = 100;                               // percent; from the next start
@@ -718,7 +740,7 @@ class App {
   int turning_ = -1;                                 // Turntable: the view that turns
   double turnSpeed_ = 20;                            // degrees a second
   bool walking_ = false;                             // WalkAbout: arrow keys walk
-  bool showViewProps_ = false, checkNew_ = false, autoCPlane_ = false, cullPoints_ = false, showPrompt_ = true;
+  bool showViewProps_ = false, checkNew_ = false, autoCPlane_ = false, autoLocked_ = false, cullPoints_ = false, showPrompt_ = true;
   bool gradient_ = false;                            // GradientView
   // Which of the objects under a click? (select_tools.cpp)
   struct Choice { std::vector<ObjectId> ids; ImVec2 at{0, 0}; ObjectId hover = kNoObject; bool add = false, away = false, fresh = false; } choice_;
@@ -741,6 +763,7 @@ class App {
   bool holdOnLines(const ViewPanel& v, double mx, double my, std::uint32_t pw, std::uint32_t ph);
   void drawGuides(const ViewPanel& v, const std::function<void(const Vec3&, const Vec3&, unsigned, float)>& line) const;
   std::set<ObjectId> autoSeen_;
+  int autoMode_ = 1;                                 // AutoAlignCPlane Mode: 0 the object's own directions, 1 the world's, 2 the view's
   std::uint64_t mplaneSeen_ = 0, checkSeen_ = 0;
   void moveMPlanes();
   double screenMm_ = 0;                              // Zoom1To1Calibrate: mm of one pixel

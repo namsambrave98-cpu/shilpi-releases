@@ -11,6 +11,8 @@ add_executable(akriti_tests
   test_fingers.cpp
   test_toolbars.cpp
   ../app/src/toolbars.cpp
+  test_rhino_keys.cpp
+  ../app/src/rhino_keys.cpp
   test_io.cpp
   test_graph.cpp
   test_drafting.cpp

@@ -367,6 +367,7 @@ void App::moveMPlanes() {
 void App::extraFrame() {
   const ImGuiIO& io = ImGui::GetIO();
   // The rest of a script goes on once what it waits for was answered.
+  if (waiting_ && session_.status() == CommandSession::Status::Cancelled) waiting_.reset(), redrawOff_ = noEcho_ = false;   // Esc ends the whole macro
   if (waiting_) {
     const bool busy = session_.status() == CommandSession::Status::Collecting;
     if (!busy || (!waiting_->whole && int(session_.answered()) != waiting_->answered)) {
@@ -435,7 +436,15 @@ void App::extraFrame() {
     smart_.clear(), smartSeen_.reset();
   }
   // The construction plane follows what is selected.
-  if (autoCPlane_ && session_.status() != CommandSession::Status::Collecting) {
+  for (auto& x : views_) {
+    auto same = [](const std::optional<Plane>& p, const std::optional<Plane>& q) {
+      return p.has_value() == q.has_value() && (!p || ((p->origin - q->origin).length() + (p->xAxis - q->xAxis).length() + (p->yAxis - q->yAxis).length()) < 1e-9);
+    };
+    if (same(x.planeSeen, x.cam.customCPlane)) continue;
+    x.planeUndo.push_back(x.planeSeen), x.planeRedo.clear(), x.planeSeen = x.cam.customCPlane;
+    if (x.planeUndo.size() > 50) x.planeUndo.erase(x.planeUndo.begin());
+  }
+  if (autoCPlane_ && !autoLocked_ && session_.status() != CommandSession::Status::Collecting) {
     std::set<ObjectId> now(subSel_.begin(), subSel_.end());
     if (now.empty()) now.insert(doc_.selection().begin(), doc_.selection().end());
     if (now != autoSeen_) {
@@ -456,7 +465,8 @@ void App::extraFrame() {
               const auto f = srf::frameAt(part, mid);
               Plane q;
               q.origin = f.origin;
-              q.xAxis = std::abs(f.normal.z) < 0.99 ? Vec3{0, 0, 1}.cross(f.normal).normalized() : Vec3{1, 0, 0};
+              q.xAxis = autoMode_ == 0 ? f.xAxis : autoMode_ == 2 ? v.cam.up().cross(f.normal) : std::abs(f.normal.z) < 0.99 ? Vec3{0, 0, 1}.cross(f.normal).normalized() : Vec3{1, 0, 0};
+              if ((q.xAxis - f.normal * q.xAxis.dot(f.normal)).length() < 1e-6) q.xAxis = f.xAxis;
               q.xAxis = (q.xAxis - f.normal * q.xAxis.dot(f.normal)).normalized();
               q.yAxis = f.normal.cross(q.xAxis);
               v.cam.customCPlane = q;
@@ -601,6 +611,7 @@ bool App::extraCommand(const std::string& line) {
     activeView_ = to;
     return true;
   }
+  if (h == "viewportproperties" && a == "projection" && w.size() > 2) return viewCommand(low(w[2]).rfind("par", 0) == 0 ? "Parallel" : "Perspective");
   if (h == "viewportproperties") return showViewProps_ = true, true;
   if (h == "copyviewporttodetail") {
     // The camera of a model view goes to the details picked on the page, or to every detail there.
@@ -755,7 +766,46 @@ bool App::extraCommand(const std::string& line) {
     doc_.setNote("mplane:" + std::to_string(activeView_), s.str());
     return say("The construction plane of this view now moves with the object. MPlane Detach ends it.");
   }
-  if (h == "autoaligncplane") return autoSeen_.clear(), flip(autoCPlane_, "The construction plane follows the selected object or face:");
+  if (h == "autoaligncplane") {
+    auto is = [&](const char* word) { return !a.empty() && std::string(word).rfind(a.substr(0, a.find('=')), 0) == 0; };
+    if (is("locked")) {
+      if (!autoCPlane_) return say("AutoAlignCPlane is off, so there is nothing to lock");
+      if (autoLocked_ = !autoLocked_; !autoLocked_) autoSeen_.clear();
+      return say(autoLocked_ ? "The construction plane stays where it is until you unlock it" : "The construction plane follows what is picked again");
+    }
+    if (is("mode")) {
+      const std::string to = a.find('=') != std::string::npos ? a.substr(a.find('=') + 1) : low(name);
+      const int now = to.empty() || to[0] == 'c' ? (autoMode_ + 1) % 3 : to[0] == 'o' ? 0 : to[0] == 'w' ? 1 : to[0] == 'v' ? 2 : -1;
+      if (now < 0) return say("AutoAlignCPlane Mode Object, World, View or Cycle");
+      autoMode_ = now, autoSeen_.clear();
+      savePrefs();
+      static const char* what[] = {"with the object's own directions", "with x and y nearest the world's", "with y up on the screen"};
+      return say(std::string("The construction plane follows what is picked ") + what[now]);
+    }
+    autoSeen_.clear(), autoLocked_ = false;
+    return flip(autoCPlane_, "The construction plane follows the selected object or face:");
+  }
+  if (h == "cplane" && !a.empty()) {
+    if (a == "undo" || a == "redo") {
+      auto& from = a == "undo" ? v.planeUndo : v.planeRedo;
+      if (from.empty()) return say(a == "undo" ? "No earlier construction plane in this view" : "No later construction plane in this view");
+      (a == "undo" ? v.planeRedo : v.planeUndo).push_back(v.cam.customCPlane);
+      v.cam.customCPlane = v.planeSeen = from.back();
+      from.pop_back();
+      return true;
+    }
+    const std::string side = a == "world" ? low(name.empty() ? "top" : name) : "";
+    if (side == "top") return v.cam.customCPlane = Plane::worldXY(), true;
+    if (side == "front") return v.cam.customCPlane = Plane::worldXZ(), true;
+    if (side == "right") return v.cam.customCPlane = Plane::worldYZ(), true;
+    if (side == "bottom" || side == "back" || side == "left") {   // looked at from behind: x the other way
+      Plane p = side == "bottom" ? Plane::worldXY() : side == "back" ? Plane::worldXZ() : Plane::worldYZ();
+      side == "bottom" ? p.yAxis = p.yAxis * -1 : p.xAxis = p.xAxis * -1;
+      return v.cam.customCPlane = p, true;
+    }
+    for (auto& [word, command] : {std::pair{"object", "CPlaneObject"}, {"surface", "CPlaneObject"}, {"curve", "CPlaneObject"}, {"3point", "CPlane3Pt"}, {"elevation", "CPlaneElevation"}, {"origin", "CPlaneOrigin"}})
+      if (a == word) return startCommand(command), true;
+  }
 
   // ---- switches
   if (h == "smarttrack") return flip(smartTrack_, "SmartTrack");
