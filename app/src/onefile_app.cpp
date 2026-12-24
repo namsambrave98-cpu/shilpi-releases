@@ -422,7 +422,9 @@ bool App::saveDocument(bool saveAs) {
 
 void App::openFile(const std::string& path, bool importing) {
   const std::string ending = endingOf(path);
-  if (ending == ".akr" || (ending == ".3dm" && !importing) || DraftUi::handles(path)) {
+  // Import on the 3D side brings a .3dm or a drawing into the open file; everything else here opens as its own.
+  const bool into = importing && persona_ != Persona::Draft && (ending == ".3dm" || DraftUi::handles(path));
+  if (!into && (ending == ".akr" || (ending == ".3dm" && !importing) || DraftUi::handles(path))) {
     for (auto key : draft_->drawings()) {
       Drawing* k = draft_->find(key);
       const WorkFiles* f = key == project_ ? &files_ : shelved_.count(key) ? &shelved_[key]->files : nullptr;
