@@ -37,6 +37,7 @@
 #include <cstdio>
 #include <functional>
 #include <map>
+#include <set>
 #include <sstream>
 
 namespace ak {
@@ -48,6 +49,23 @@ using namespace cmdutil;
 static TopoDS_Shape cutterShape(const Object& o) {
   auto m = mesh::of(o.shape);
   return m ? mesh::toBrep(*m, true) : o.shape;
+}
+
+// Closed curves as they are; open ones joined end to end into outlines.
+static std::vector<TopoDS_Shape> closedOutlines(const std::vector<TopoDS_Shape>& curves, double tol) {
+  std::vector<TopoDS_Shape> out, open;
+  for (auto& s : curves) (Chain(s).closed(1e-6) ? out : open).push_back(s);
+  if (open.empty()) return out;
+  const TopoDS_Shape joined = geom::joinCurves(open, tol).shape;
+  std::vector<TopoDS_Shape> loops;
+  if (joined.ShapeType() == TopAbs_COMPOUND)
+    for (TopoDS_Iterator it(joined); it.More(); it.Next()) loops.push_back(it.Value());
+  else loops.push_back(joined);
+  for (auto& w : loops) {
+    if (!Chain(w).closed(tol)) throw GeometryError("the curves leave a gap: each must be closed, or meet the next one end to end");
+    out.push_back(w);
+  }
+  return out;
 }
 
 void registerBuiltinCommands(CommandRegistry& r) {
@@ -183,18 +201,18 @@ void registerBuiltinCommands(CommandRegistry& r) {
           }});
 
   // ---------------------------------------------------------------- solids and surfaces
-  add(r, {"PlanarSrf", {"PSrf"}, "Flat surface from closed flat curves; inner curves become holes", "Surfaces",
-          Persona::Model, {objs("Closed flat curves", isCurve)},
+  add(r, {"PlanarSrf", {"PSrf"}, "Flat surface from flat curves that close, each by itself or several end to end; inner curves become holes", "Surfaces",
+          Persona::Model, {orEdges(objs("Flat curves that close", isCurve))},
           [](CommandContext& c) {
             std::vector<TopoDS_Shape> s;
-            for (auto id : c.objects(0)) s.push_back(c.doc().get(id)->shape);
-            c.addResult(geom::planarSurface(s));
+            for (auto id : c.objects(0)) s.push_back(named(c.doc(), id).shape);
+            c.addResult(geom::planarSurface(closedOutlines(s, c.doc().state().absoluteTolerance)));
           }});
   {
     CommandDef d;
     d.name = "ExtrudeCrv", d.aliases = {"Extrude", "Ext"}, d.group = "Solids", d.persona = Persona::Model;
     d.help = "Extrude curves straight, square to their own plane (lines and crooked curves along the construction plane normal); Solid=No leaves the ends open";
-    auto what = [] { return objs("Curves or surfaces to extrude", [](const Object& o) { return notMesh(o) && o.kind() != GeomKind::Solid; }); };
+    auto what = [] { return orEdges(objs("Curves or surfaces to extrude", [](const Object& o) { return notMesh(o) && o.kind() != GeomKind::Solid; })); };
     d.inputs = {what(), num("Extrusion distance", "10")};
     d.trailingToggle = "Solid";
     // Each flat curve goes square to its own plane. The distance is measured from the middle of what is
@@ -238,7 +256,7 @@ void registerBuiltinCommands(CommandRegistry& r) {
       if (solid && ids.size() > 1) {
         std::vector<TopoDS_Shape> curves;
         for (auto id : ids)
-          if (auto o = c.doc().get(id); o && isCurve(*o)) curves.push_back(o->shape);
+          if (auto o = c.doc().get(id); isEdgeRef(id) || (o && isCurve(*o))) curves.push_back(named(c.doc(), id).shape);
         if (curves.size() == ids.size()) try {
             const std::vector<TopoDS_Shape> faces = geom::planarRegions(curves);
             if (faces.size() < curves.size()) {
@@ -264,7 +282,7 @@ void registerBuiltinCommands(CommandRegistry& r) {
     add(r, std::move(d));
   }
   add(r, {"ExtrudeAlong", {}, "Extrude objects along a direction given by two points", "Solids", Persona::Model,
-          {objs("Curves or surfaces to extrude", notMesh), pt("Start of direction"), pt("End of direction"),
+          {orEdges(objs("Curves or surfaces to extrude", notMesh)), pt("Start of direction"), pt("End of direction"),
            choice("Solid", {"Yes", "No"}, "Yes")},
           [](CommandContext& c) {
             Vec3 dir = c.point(2) - c.point(1);
@@ -274,10 +292,10 @@ void registerBuiltinCommands(CommandRegistry& r) {
     CommandDef d;
     d.name = "Revolve", d.aliases = {"Rev"}, d.group = "Solids", d.persona = Persona::Model;
     d.help = "Revolve curves around an axis, by an angle or FullCircle";
-    d.inputs = {objs("Curves to revolve", notMesh), pt("Start of axis"), pt("End of axis"), num("Angle", "360")};
+    d.inputs = {orEdges(objs("Curves to revolve", notMesh)), pt("Start of axis"), pt("End of axis"), num("Angle", "360")};
     d.next = [](const Answers& a) -> std::optional<InputSpec> {
       auto keyed = [](InputSpec s, const char* key) { s.key = key; return s; };
-      if (!a.has("obj")) return keyed(objs("Curves to revolve", notMesh), "obj");
+      if (!a.has("obj")) return keyed(orEdges(objs("Curves to revolve", notMesh)), "obj");
       if (!a.has("a")) return keyed(pt("Start of axis"), "a");
       if (!a.has("b")) return keyed(pt("End of axis"), "b");
       if (a.has("angle") || a.on("FullCircle")) return std::nullopt;
@@ -304,7 +322,7 @@ void registerBuiltinCommands(CommandRegistry& r) {
     add(r, std::move(d));
   }
   add(r, {"Loft", {}, "Surface through curves in the order picked", "Surfaces", Persona::Model,
-          {objs("Curves to loft, in order", isCurve, 2), choice("Closed solid", {"Yes", "No"}, "No"),
+          {orEdges(objs("Curves to loft, in order", isCurve, 2)), choice("Closed solid", {"Yes", "No"}, "No"),
            choice("Style", {"Smooth", "Straight"}, "Smooth")},
           [](CommandContext& c) {
             std::vector<NamedShape> s;
@@ -312,7 +330,7 @@ void registerBuiltinCommands(CommandRegistry& r) {
             c.addResult(geom::loft(s, c.text(1) == "Yes", c.text(2) == "Straight"));
           }});
   add(r, {"Sweep1", {}, "Sweep a profile along one rail", "Surfaces", Persona::Model,
-          {obj1("Rail", isCurve), obj1("Profile curve", [](const Object& o) { return isCurve(o) || o.kind() == GeomKind::Surface; }), choice("Solid", {"Yes", "No"}, "Yes")},
+          {orEdges(obj1("Rail", isCurve)), orEdges(obj1("Profile curve", [](const Object& o) { return isCurve(o) || o.kind() == GeomKind::Surface; })), choice("Solid", {"Yes", "No"}, "Yes")},
           [](CommandContext& c) {
             c.addResult(geom::sweep1(named(c.doc(), c.object(0)), named(c.doc(), c.object(1)), c.text(2) == "Yes"));
           }});
@@ -320,10 +338,10 @@ void registerBuiltinCommands(CommandRegistry& r) {
     CommandDef d;
     d.name = "Pipe", d.group = "Solids", d.persona = Persona::Model;
     d.help = "Round pipe along a curve, by radius or Diameter; Cap=None, Flat or Round";
-    d.inputs = {objs("Curves for pipe", isCurve), num("Radius", "1")};
+    d.inputs = {orEdges(objs("Curves for pipe", isCurve)), num("Radius", "1")};
     d.next = [](const Answers& a) -> std::optional<InputSpec> {
       if (!a.has("obj")) {
-        InputSpec s = objs("Curves for pipe", isCurve);
+        InputSpec s = orEdges(objs("Curves for pipe", isCurve));
         s.key = "obj";
         return s;
       }
@@ -561,23 +579,54 @@ void registerBuiltinCommands(CommandRegistry& r) {
   // ---------------------------------------------------------------- drafting
   const Persona draftAll = Persona::All;
   add(r, {"Trim", {"Tr"}, "Cut curves or surfaces at cutting objects and remove the picked parts", "Drafting", draftAll,
-          {objs("Cutting objects"), pts("Point on a part to remove", 1)},
+          {objs("Cutting objects"), ptOf("Click a part to remove", trimmable, 1)},
           [](CommandContext& c) {
+            std::map<ObjectId, std::vector<ObjectId>> pieceOf;  // what the objects clicked have been cut into so far
+            std::set<ObjectId> cutHere;                         // every piece made in this run
             std::vector<TopoDS_Shape> cutters;
             for (auto id : c.objects(0)) cutters.push_back(cutterShape(*c.doc().get(id)));
-            for (const auto& p : c.points(1)) {
-              ObjectId id = nearestCurveOrSurface(c.doc(), p);
+            const std::vector<Vec3> picks = c.points(1);
+            for (std::size_t k = 0; k < picks.size(); ++k) {
+              const Vec3& p = picks[k];
+              ObjectId id = c.pointObject(1, k);
+              const ObjectId whole = id;
+              if (id == kNoObject) {  // a typed point
+                id = nearestCurveOrSurface(c.doc(), p);
+              } else if (auto it = pieceOf.find(id); it != pieceOf.end()) {
+                // Cut already in this run: the piece of it that was clicked.
+                const auto at = geom::point(p).shape;
+                double best = 1e300;
+                for (auto x : it->second)
+                  if (auto o = c.doc().get(x))
+                    if (const double d = geom::distance(o->shape, at); d < best) best = d, id = x;
+              }
+              if (!c.doc().get(id)) throw GeometryError("nothing is left of that object to trim");
               auto cur = c.doc().get(id);
               std::vector<TopoDS_Shape> tools;
               for (std::size_t i = 0; i < cutters.size(); ++i)
                 if (!cutters[i].IsSame(cur->shape)) tools.push_back(cutters[i]);
-              auto pieces = cur->kind() == GeomKind::Curve
-                                ? drafting::trimCurve(cur->shape, tools, p)
-                                : srf::trimSurface(cur->shape, tools, c.cplane().normal(), p);
+              std::vector<TopoDS_Shape> pieces;
+              try {
+                pieces = cur->kind() == GeomKind::Curve ? drafting::trimCurve(cur->shape, tools, p)
+                                                        : srf::trimSurface(cur->shape, tools, c.cplane().normal(), p);
+              } catch (const GeometryError&) {
+                if (!cutHere.count(id)) throw;
+                // What an earlier click left between two cuts goes whole: both ends of a line, one after the other.
+                c.doc().remove(id);
+                std::erase(c.created, id);
+                continue;
+              }
               // A trimmed cutter keeps cutting with its new shape.
               for (auto& t : cutters)
                 if (t.IsSame(cur->shape) && !pieces.empty()) t = pieces.front();
+              const std::size_t made = c.created.size();
               replaceByPieces(c, id, pieces);
+              cutHere.insert(c.created.begin() + std::ptrdiff_t(made), c.created.end());
+              if (whole != kNoObject) {
+                auto& list = pieceOf[whole];
+                if (list.empty()) list.push_back(whole);
+                list.insert(list.end(), c.created.begin() + std::ptrdiff_t(made), c.created.end());
+              }
             }
           }});
   add(r, {"Split", {}, "Cut curves, surfaces or solids into pieces where cutting objects cross them", "Drafting",
@@ -758,7 +807,7 @@ void registerBuiltinCommands(CommandRegistry& r) {
               }
             }});
     add(r, {"ExtractIsocurve", {"Isocurve"}, "Copy the U or V isocurve of a surface through a point", "Surface",
-            Persona::All, {srfIn("Surface", false), pt("Isocurve location"), choice("Direction", {"U", "V", "Both"}, "U")},
+            Persona::All, {srfIn("Surface", false), onPicked(pt("Isocurve location")), choice("Direction", {"U", "V", "Both"}, "U")},
             [](CommandContext& c) {
               for (auto& s : srf::extractIsocurve(c.shapes(0)[0], c.point(1), c.text(2))) c.addResult({s, {}});
             }});
@@ -820,18 +869,10 @@ void registerBuiltinCommands(CommandRegistry& r) {
       add(r, f);
     }
     add(r, {"ExtendSrf", {}, "Lengthen a surface past the edge nearest a point (removes trims)", "Surface",
-            Persona::All, {pt("Point near the edge to extend"), num("Extension length", "50")},
+            Persona::All, {ptOf("Click a surface near the edge to extend", surfaceToPick), num("Extension length", "50")},
             [](CommandContext& c) {
-              auto pv = geom::point(c.point(0)).shape;
-              ObjectId best = kNoObject;
-              double bd = 1e300;
-              for (auto id : c.doc().objectIds()) {
-                auto o = c.doc().get(id);
-                if (!o || o->kind() != GeomKind::Surface || !c.doc().isVisible(*o)) continue;
-                double dd = geom::distance(o->shape, pv);
-                if (dd < bd) bd = dd, best = id;
-              }
-              if (best == kNoObject) throw GeometryError("no surface near that point");
+              ObjectId best = c.pointObject(0);
+              if (best == kNoObject) best = nearestSurface(c.doc(), c.point(0));
               Object o = *c.doc().get(best);
               o.shape = srf::extendSrf(o.shape, c.point(0), c.number(1));
               o.names = nameFresh(o.shape, nextTag("extend"));
@@ -929,24 +970,14 @@ void registerBuiltinCommands(CommandRegistry& r) {
       add(r, {chamfer ? "ChamferSrf" : "FilletSrf", {},
               chamfer ? "Bevel between two crossing surfaces, trimming them back" : "Round between two crossing surfaces, trimming them back",
               "Surfaces", Persona::All,
-              {pt(chamfer ? "Point on the first surface to keep" : "Point on the first surface to keep"),
-               pt("Point on the second surface to keep"), num(chamfer ? "Chamfer distance" : "Radius", "5")},
+              {ptOf("First surface, on the side to keep", surfaceToPick), ptOf("Second surface, on the side to keep", surfaceToPick),
+               num(chamfer ? "Chamfer distance" : "Radius", "5")},
               [chamfer](CommandContext& c) {
-                // Find the surfaces under the two picks.
-                auto under = [&](const Vec3& p) {
-                  auto pv = geom::point(p).shape;
-                  ObjectId best = kNoObject;
-                  double bd = 1e300;
-                  for (auto id : c.doc().objectIds()) {
-                    auto o = c.doc().get(id);
-                    if (!o || o->kind() != GeomKind::Surface || !c.doc().isVisible(*o)) continue;
-                    double dd = geom::distance(o->shape, pv);
-                    if (dd < bd) bd = dd, best = id;
-                  }
-                  if (best == kNoObject) throw GeometryError("no surface at that point");
-                  return best;
+                auto under = [&](std::size_t i) {
+                  const ObjectId id = c.pointObject(i);
+                  return id != kNoObject ? id : nearestSurface(c.doc(), c.point(i));
                 };
-                ObjectId ia = under(c.point(0)), ib = under(c.point(1));
+                const ObjectId ia = under(0), ib = under(1);
                 if (ia == ib) throw GeometryError("pick two different surfaces");
                 auto res = srf::filletSrf(c.doc().get(ia)->shape, c.point(0), c.doc().get(ib)->shape, c.point(1),
                                           c.number(2), chamfer);
@@ -987,7 +1018,7 @@ void registerBuiltinCommands(CommandRegistry& r) {
               c.addResult(fresh(srf::ribbon(c.shapes(0)[0], c.cplane().normal(), c.number(1)), "ribbon"));
             }});
     add(r, {"InterpCrvOnSrf", {}, "A smooth curve through points, lying on a surface", "Surfaces", Persona::All,
-            {srfIn("Surface", false), pts("Points on the surface", 2)},
+            {srfIn("Surface", false), onPicked(pts("Points on the surface", 2))},
             [](CommandContext& c) { c.addResult({srf::interpCrvOnSrf(c.shapes(0)[0], c.points(1)), {}}); }});
     add(r, {"UnrollSrf", {"Unroll", "UnrollSrfUV"}, "Lay flat, cylindrical or conical surfaces flat on the XY plane, beside them",
             "Surfaces", Persona::All, {srfIn("Surfaces to unroll")},
@@ -1045,7 +1076,7 @@ void registerBuiltinCommands(CommandRegistry& r) {
               for (auto& w : srf::createUVCrv(c.shapes(0)[0])) c.addResult({w, {}});
             }});
     add(r, {"EvaluateUVPt", {}, "Report the (u, v) parameters of a point on a surface", "Surfaces", Persona::All,
-            {srfIn("Surface", false), pt("Point on the surface")},
+            {srfIn("Surface", false), onPicked(pt("Point on the surface"))},
             [](CommandContext& c) {
               auto [u, v] = srf::evaluateUV(c.shapes(0)[0], c.point(1));
               char buf[96];
@@ -1118,7 +1149,7 @@ void registerBuiltinCommands(CommandRegistry& r) {
       InputSpec edge1 = objs("Edge to split", notEmpty, 1, false);
       edge1.acceptEdges = true;
       add(r, {"SplitEdge", {}, "Split an edge in two at a point", "Surfaces", Persona::All,
-              {edge1, pt("Point on the edge")},
+              {edge1, onPicked(pt("Point on the edge"))},
               [](CommandContext& c) {
                 ObjectId ref = c.object(0);
                 if (!isEdgeRef(ref)) throw GeometryError("pick an edge (click it, or type #object.eN)");
@@ -1175,8 +1206,8 @@ void registerBuiltinCommands(CommandRegistry& r) {
               c.print(std::to_string(n) + " outline curve" + (n == 1 ? "" : "s"));
             }});
     add(r, {"ConnectSrf", {}, "Extend or trim two surfaces so they meet", "Surfaces", Persona::All,
-            {srfIn("First surface", false), pt("Point near its edge to extend"), srfIn("Second surface", false),
-             pt("Point near its edge to extend")},
+            {srfIn("First surface", false), onPicked(pt("Point near its edge to extend")), srfIn("Second surface", false),
+             onPicked(pt("Point near its edge to extend"), 2)},
             [](CommandContext& c) {
               TopoDS_Shape bOut;
               auto aOut = srf::connectSrf(c.shapes(0)[0], c.point(1), c.shapes(2)[0], c.point(3), bOut);

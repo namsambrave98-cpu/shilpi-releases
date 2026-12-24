@@ -154,9 +154,9 @@ EndInfo evalAt(const BRepAdaptor_CompCurve& cc, double u) {
   return {toVec(p), t, k};
 }
 
-// The ends of two curves that face each other: c1's end with an outward tangent,
-// c2's end with the tangent pointing into c2.
-void facingEnds(const TopoDS_Shape& c1, const TopoDS_Shape& c2, EndInfo& e1, EndInfo& e2) {
+// The ends of two curves to be joined: c1's end with an outward tangent, c2's end with the tangent
+// pointing into c2. The end nearest a given place; where none is given, the one nearest the other curve's.
+void facingEnds(const TopoDS_Shape& c1, const TopoDS_Shape& c2, const Vec3* near1, const Vec3* near2, EndInfo& e1, EndInfo& e2) {
   BRepAdaptor_CompCurve a(wireOf(c1)), b(wireOf(c2));
   EndInfo as = evalAt(a, a.FirstParameter()), ae = evalAt(a, a.LastParameter());
   EndInfo bs = evalAt(b, b.FirstParameter()), be = evalAt(b, b.LastParameter());
@@ -164,8 +164,13 @@ void facingEnds(const TopoDS_Shape& c1, const TopoDS_Shape& c2, EndInfo& e1, End
   int pick = 0;
   const EndInfo* A[2] = {&as, &ae};
   const EndInfo* B[2] = {&bs, &be};
+  auto wanted = [](const EndInfo* const* e, const Vec3* at) { return !at ? -1 : (e[1]->p - *at).length() < (e[0]->p - *at).length() ? 1 : 0; };
+  const int wantA = wanted(A, near1), wantB = wanted(B, near2);
+  const bool same = c1.IsSame(c2);
+  require(!same || wantA < 0 || wantA != wantB, "pick two different ends");
   for (int i = 0; i < 2; ++i)
     for (int j = 0; j < 2; ++j) {
+      if ((wantA >= 0 && i != wantA) || (wantB >= 0 && j != wantB) || (same && i == j)) continue;
       double d = (A[i]->p - B[j]->p).length();
       if (d < best) best = d, pick = i * 2 + j;
     }
@@ -351,18 +356,21 @@ TopoDS_Shape conic(const Vec3& s, const Vec3& apex, const Vec3& e, double rho) {
   return asBSplineEdge(bz);
 }
 
-TopoDS_Shape arcBlend(const TopoDS_Shape& c1, const TopoDS_Shape& c2) {
+TopoDS_Shape arcBlend(const TopoDS_Shape& c1, const TopoDS_Shape& c2, const Vec3* near1, const Vec3* near2) {
   EndInfo e1, e2;
-  facingEnds(c1, c2, e1, e2);
+  facingEnds(c1, c2, near1, near2, e1, e2);
   Vec3 p0 = e1.p, t0 = e1.t, p1 = e2.p, t1 = e2.t;
   Vec3 v = p1 - p0;
   Vec3 t = t0 + t1;
   double vt = v.dot(t), vv = v.dot(v), tt = 1 - t0.dot(t1);
-  double d;
-  if (tt < 1e-9) d = vv / (4 * v.dot(t1));
-  else d = (-vt + std::sqrt(vt * vt + 2 * tt * vv)) / (2 * tt);
-  require(std::isfinite(d) && d > 0, "these ends cannot be joined by two arcs");
-  Vec3 pm = (p0 + t0 * d + p1 - t1 * d) * 0.5;
+  Vec3 pm = (p0 + p1) * 0.5;  // ends that run the same way: the arcs meet in the middle, whichever side they set off to
+  if (tt >= 1e-9) {
+    const double d = (-vt + std::sqrt(vt * vt + 2 * tt * vv)) / (2 * tt);
+    require(std::isfinite(d) && d > 0, "these ends cannot be joined by two arcs");
+    pm = (p0 + t0 * d + p1 - t1 * d) * 0.5;
+  } else {
+    require(v.dot(t0) > 0 || v.cross(t0).length() > 1e-9 * std::sqrt(vv), "these ends cannot be joined by two arcs");
+  }
   BRepBuilderAPI_MakeWire mk;
   auto piece = [&](const Vec3& from, const Vec3& dir, const Vec3& to, bool rev) {
     if ((to - from).cross(dir).length() < 1e-10 * std::max(1.0, (to - from).length())) {
@@ -381,9 +389,9 @@ TopoDS_Shape arcBlend(const TopoDS_Shape& c1, const TopoDS_Shape& c2) {
   return mk.Wire();
 }
 
-TopoDS_Shape blendCrv(const TopoDS_Shape& c1, const TopoDS_Shape& c2, bool curvature, double bulge) {
+TopoDS_Shape blendCrv(const TopoDS_Shape& c1, const TopoDS_Shape& c2, bool curvature, double bulge, const Vec3* near1, const Vec3* near2) {
   EndInfo e1, e2;
-  facingEnds(c1, c2, e1, e2);
+  facingEnds(c1, c2, near1, near2, e1, e2);
   double dist = (e2.p - e1.p).length();
   int n = curvature ? 5 : 3;
   double a = bulge * dist / (curvature ? 3.0 : 3.0);

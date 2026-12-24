@@ -436,11 +436,11 @@ void registerCurveCommands(CommandRegistry& r) {
   {
     CommandDef d;
     d.name = "Extend", d.aliases = {"Ex", "ExtendDynamic"}, d.group = "Curves", d.help = "Make a curve longer: by a length, to a point, or to other objects";
-    d.inputs = {pt("Point near the end to extend"), num("Length to add")};
+    d.inputs = {ptOf("Click a curve near the end to extend", curveToPick), num("Length to add")};
     d.next = [](const Answers& a) -> Next {
       const std::vector<Opt> o{Opt::list("Type", {"Natural", "Line", "Arc", "Smooth"}, "Natural"), Opt::toggle("ToObjects", false, false)};
       if (a.on("ToObjects") && !a.has("to")) return keyed(objs("Objects to extend to"), "to");
-      if (!a.has("at")) return keyed(pt("Point near the end to extend"), "at", o);
+      if (!a.has("at")) return keyed(ptOf("Click a curve near the end to extend", curveToPick), "at", o);
       if (!a.on("ToObjects") && !a.has("len")) {
         auto s = keyed(pt("Length to add, or a point to extend to"), "len", {o[0]});
         s.orNumber = true;
@@ -496,14 +496,19 @@ void registerCurveCommands(CommandRegistry& r) {
       k.extend(atEnd, len, how);
       return k.shape();
     };
-    d.preview = [longer](CommandContext& c, CommandPreview& out) {
+    auto clicked = [](CommandContext& c) {
+      const Answers a = c.a();
+      const ObjectId id = a.pointObject("at");
+      return id != kNoObject ? id : nearestCurve(c.doc(), a.point("at"));
+    };
+    d.preview = [longer, clicked](CommandContext& c, CommandPreview& out) {
       const Answers a = c.a();
       if (!a.isPoint("len")) return;
-      out.shapes.push_back(longer(a, c.doc(), nearestCurve(c.doc(), a.point("at")), nullptr));
+      out.shapes.push_back(longer(a, c.doc(), clicked(c), nullptr));
     };
-    d.run = [longer](CommandContext& c) {
+    d.run = [longer, clicked](CommandContext& c) {
       const Answers a = c.a();
-      const ObjectId id = nearestCurve(c.doc(), a.point("at"));
+      const ObjectId id = clicked(c);
       change(c, id, longer(a, c.doc(), id, nullptr));
     };
     add(r, d);
@@ -651,8 +656,8 @@ void registerCurveCommands(CommandRegistry& r) {
     };
     add(r, d);
   }
-  add(r, {"ContinueCurve", {}, "Go on drawing a curve with more control points", "Curves", Persona::All, {pt("Point near the end to go on from"), pts("Next control points", 1)}, [](CommandContext& c) {
-            const ObjectId id = nearestCurve(c.doc(), c.point(0));
+  add(r, {"ContinueCurve", {}, "Go on drawing a curve with more control points", "Curves", Persona::All, {ptOf("Click a curve near the end to go on from", curveToPick), pts("Next control points", 1)}, [](CommandContext& c) {
+            const ObjectId id = c.pointObject(0) != kNoObject ? c.pointObject(0) : nearestCurve(c.doc(), c.point(0));
             Handle(Geom_BSplineCurve) b = nurbs::wholeCurve(c.doc().get(id)->shape);
             std::vector<Vec3> p;
             for (int i = 1; i <= b->NbPoles(); ++i) p.push_back(occ::toVec(b->Pole(i)));
@@ -662,8 +667,8 @@ void registerCurveCommands(CommandRegistry& r) {
             for (auto& q : c.points(1)) p.push_back(q);
             change(c, id, geom::controlPointCurve(p, std::min(deg, int(p.size()) - 1)).shape);
           }});
-  add(r, {"ContinueInterpCrv", {}, "Go on drawing a curve through more points", "Curves", Persona::All, {pt("Point near the end to go on from"), pts("Next points", 1)}, [](CommandContext& c) {
-            const ObjectId id = nearestCurve(c.doc(), c.point(0));
+  add(r, {"ContinueInterpCrv", {}, "Go on drawing a curve through more points", "Curves", Persona::All, {ptOf("Click a curve near the end to go on from", curveToPick), pts("Next points", 1)}, [](CommandContext& c) {
+            const ObjectId id = c.pointObject(0) != kNoObject ? c.pointObject(0) : nearestCurve(c.doc(), c.point(0));
             Chain k(c.doc().get(id)->shape);
             if (k.closed()) throw GeometryError("a closed curve has no end to go on from");
             const bool atEnd = (c.point(0) - k.point(k.end())).length() <= (c.point(0) - k.point(0)).length();

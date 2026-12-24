@@ -111,15 +111,19 @@ void registerModellingCommands(CommandRegistry& r) {
           [](CommandContext& c) {
             c.addResult(freshShape(mdl::conic(c.point(0), c.point(1), c.point(2), c.number(3)), "conic"));
           }});
-  add(r, {"ArcBlend", {}, "Two arcs that join the nearest ends of two curves, tangent to both", "Curves", Persona::All,
-          {curveIn("First curve (near the end to join)"), curveIn("Second curve")},
-          [](CommandContext& c) { c.addResult(freshShape(mdl::arcBlend(c.shapes(0)[0], c.shapes(1)[0]), "arcblend")); }});
-  add(r, {"BlendCrv", {"Blend"}, "Curve that joins the nearest ends of two curves smoothly", "Curves", Persona::All,
-          {curveIn("First curve (near the end to join)"), curveIn("Second curve"),
+  add(r, {"ArcBlend", {}, "Two arcs that join two curves at the ends you click, tangent to both", "Curves", Persona::All,
+          {curveIn("First curve (near the end to join)"), curveIn("Second curve (near the end to join)")},
+          [](CommandContext& c) {
+            const auto a = c.pickedEnd(0), b = c.pickedEnd(1);
+            c.addResult(freshShape(mdl::arcBlend(c.shapes(0)[0], c.shapes(1)[0], a ? &*a : nullptr, b ? &*b : nullptr), "arcblend"));
+          }});
+  add(r, {"BlendCrv", {"Blend"}, "Curve that joins two curves smoothly, at the ends you click", "Curves", Persona::All,
+          {curveIn("First curve (near the end to join)"), curveIn("Second curve (near the end to join)"),
            choice("Continuity", {"Curvature", "Tangency"}, "Curvature"), num("Bulge", "1")},
           [](CommandContext& c) {
+            const auto a = c.pickedEnd(0), b = c.pickedEnd(1);
             c.addResult(freshShape(
-                mdl::blendCrv(c.shapes(0)[0], c.shapes(1)[0], c.text(2) == "Curvature", c.number(3)), "blendcrv"));
+                mdl::blendCrv(c.shapes(0)[0], c.shapes(1)[0], c.text(2) == "Curvature", c.number(3), a ? &*a : nullptr, b ? &*b : nullptr), "blendcrv"));
           }});
   add(r, {"CloseCrv", {}, "Close open curves with a straight segment, or by moving the end to the start", "Curves",
           Persona::All, {objs("Open curves to close", isCurve), choice("Method", {"Line", "MoveEnd"}, "Line")},

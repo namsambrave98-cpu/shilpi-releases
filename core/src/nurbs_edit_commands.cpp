@@ -504,6 +504,20 @@ void nearestEnds(const TopoDS_Shape& a, const TopoDS_Shape& b, Vec3& ea, Vec3& e
       if (const double d = (p - q).length(); d < best - 1e-9) best = d, ea = p, eb = q;
 }
 
+// The ends that were clicked at the first two prompts; where none was, the one nearest the other's.
+void clickedEnds(const CommandContext& c, const TopoDS_Shape& a, const TopoDS_Shape& b, Vec3& ea, Vec3& eb) {
+  nearestEnds(a, b, ea, eb);
+  const auto x = c.pickedEnd(0), y = c.pickedEnd(1);
+  auto nearer = [](const TopoDS_Shape& s, const Vec3& p) {
+    const auto at = nurbs::controlPoints(s).at;
+    return (at.front() - p).length() < (at.back() - p).length() ? at.front() : at.back();
+  };
+  if (x) ea = nearer(a, *x);
+  if (y) eb = nearer(b, *y);
+  if (x && !y) eb = nearer(b, ea);
+  if (y && !x) ea = nearer(a, eb);
+}
+
 }  // namespace
 
 void registerNurbsEditCommands(CommandRegistry& r) {
@@ -640,17 +654,17 @@ void registerNurbsEditCommands(CommandRegistry& r) {
           }}));
 
   // ---- meeting smoothly
-  add(r, {"GCon", {}, "Report how two curves meet at their nearest ends: position, tangency, curvature", "Analyze", Persona::All,
-          {edgeOrCurve("First curve"), edgeOrCurve("Second curve")},
+  add(r, {"GCon", {}, "Report how two curves meet at the ends you click: position, tangency, curvature", "Analyze", Persona::All,
+          {edgeOrCurve("First curve (near the end)"), edgeOrCurve("Second curve (near the end)")},
           [](CommandContext& c) {
             const TopoDS_Shape a = c.shapes(0)[0], b = c.shapes(1)[0];
             Vec3 p, q;
-            nearestEnds(a, b, p, q);
+            clickedEnds(c, a, b, p, q);
             c.print("The curves meet with " + describe(c.doc(), nurbs::curveContinuity(a, p, b, q)));
           },
           false});
   add(r, with({OptionSpec::toggle("PreserveOtherEnd", true), OptionSpec::toggle("Average", false), OptionSpec::toggle("Join", false)}, {"Match", {}, "Change the end of a curve so it carries on from another curve or edge", "Curves", Persona::All,
-          {objs("Curve to change, open", isCurve, 1, false), edgeOrCurve("Curve or edge to match"),
+          {objs("Curve to change, open (near the end)", isCurve, 1, false), edgeOrCurve("Curve or edge to match (near the end)"),
            choice("Continuity", {"Position", "Tangency", "Curvature"}, "Curvature")},
           [](CommandContext& c) {
             const ObjectId ia = c.object(0), ib = c.object(1);
@@ -659,10 +673,11 @@ void registerNurbsEditCommands(CommandRegistry& r) {
             const bool average = c.a().on("Average"), join = c.a().on("Join");
             if (isEdgeRef(ib) && (average || join)) throw GeometryError("Average and Join need two curves, not a surface edge");
             Vec3 p, q;
-            nearestEnds(a, b, p, q);
+            clickedEnds(c, a, b, p, q);
             TopoDS_Shape b2 = b;
             const TopoDS_Shape a2 = nurbs::matchCurve(a, p, b, q, matchOf(c.text(2)), c.a().on("PreserveOtherEnd"), average, average ? &b2 : nullptr);
-            nearestEnds(a2, b2, p, q);
+            if (average) nearestEnds(a2, b2, p, q);
+            else p = q;
             c.resultMessage = "Matched. " + describe(c.doc(), nurbs::curveContinuity(a2, p, b2, q));
             put(c, ia, join ? geom::joinCurves({a2, b2}, 1e-4).shape : a2, "match");
             if (join) c.doc().remove(ib);

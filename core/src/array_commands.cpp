@@ -334,7 +334,14 @@ void registerArrayCommands(CommandRegistry& r) {
     }
     std::string mode = a.opt("Orientation");
     Vec3 up = a.cplane.normal();
-    auto st = stations(crv, at, up, a.on("FromOtherEnd"));
+    // The run starts at the end that was clicked.
+    bool other = a.on("FromOtherEnd");
+    if (const auto end = a.pickedEnd("path")) {
+      Vec3 s0, s1, t0, t1;
+      mdl::curveEnds(crv, s0, s1, t0, t1);
+      if ((*end - s1).length() < (*end - s0).length()) other = !other;
+    }
+    auto st = stations(crv, at, up, other);
     auto frame = [&](const Station& s, Vec3& x, Vec3& y, Vec3& z) {
       if (mode == "NoRotation") {
         x = {1, 0, 0}, y = {0, 1, 0}, z = {0, 0, 1};

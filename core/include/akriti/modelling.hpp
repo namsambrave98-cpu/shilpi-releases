@@ -32,11 +32,13 @@ TopoDS_Shape hyperbola(const Vec3& centre, const Vec3& vertex, const Vec3& end, 
 // Conic section from start to end with tangents meeting at apex; rho 0.5 is a parabola,
 // below is an ellipse, above a hyperbola.
 TopoDS_Shape conic(const Vec3& start, const Vec3& apex, const Vec3& end, double rho);
-// Two arcs that join the nearest ends of two curves, tangent to both.
-TopoDS_Shape arcBlend(const TopoDS_Shape& c1, const TopoDS_Shape& c2);
-// Curve that joins the nearest ends of two curves, matching tangency or tangency and
+// Two arcs that join two curves, tangent to both. The ends are the ones nearest the given places;
+// with none given, the ends that are nearest each other.
+TopoDS_Shape arcBlend(const TopoDS_Shape& c1, const TopoDS_Shape& c2, const Vec3* near1 = nullptr, const Vec3* near2 = nullptr);
+// Curve that joins two curves at ends chosen in the same way, matching tangency or tangency and
 // curvature. bulge scales the tangent lengths.
-TopoDS_Shape blendCrv(const TopoDS_Shape& c1, const TopoDS_Shape& c2, bool curvature, double bulge = 1.0);
+TopoDS_Shape blendCrv(const TopoDS_Shape& c1, const TopoDS_Shape& c2, bool curvature, double bulge = 1.0,
+                      const Vec3* near1 = nullptr, const Vec3* near2 = nullptr);
 // Close an open curve, by a straight segment or by moving its end to its start.
 TopoDS_Shape closeCrv(const TopoDS_Shape& c, bool moveEnd);
 // Points that split a curve into `segments` equal lengths (ends included on open curves).
