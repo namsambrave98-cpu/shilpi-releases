@@ -238,6 +238,25 @@ class App {
   std::map<std::string, std::string> aliases_;        // the user's own: short name to command, empty turns one off
   std::optional<std::pair<std::string, std::string>> aliasFor(const std::string& typed) const;
   void runMacro(const std::string& text);
+  // Shortcuts and short names from Rhino (rhino_import.cpp)
+  struct RhinoRow {
+    bool key = true, take = true;
+    std::string name, line, now, missing;
+  };
+  struct {
+    bool show = false, fresh = true;
+    std::string from;
+    std::vector<RhinoRow> rows;
+    std::vector<std::string> unread;
+    int same = 0;
+  } rhino_;
+  std::vector<std::pair<std::string, std::string>> rhinos_;   // those on this computer: name and settings file
+  int knownCommand(const std::string& name) const;            // 0 no, 1 yes, 2 yes and it asks for nothing
+  bool readRhino(const std::string& path, const std::string& from = "");
+  void importRhino(const std::string& path);
+  void importRhinoFile();
+  void takeRhino();
+  void rhinoWindow();
   int iconInk_ = 0;                                   // blue, orange or grey
   ImU32 iconAccent() const;
   double uiSize_ = 100;                               // percent; from the next start

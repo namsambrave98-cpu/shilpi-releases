@@ -85,6 +85,16 @@ void App::runMacro(const std::string& text) {
   for (auto& [name, lines] : macros_)
     if (lower(name) == lower(text)) return runLines(lines);
   if (text.find('\n') != std::string::npos) return runLines(text);
+  if (text.find("; ") != std::string::npos) {
+    // Several steps. The last one asks for what it needs, as if typed.
+    std::string all = text;
+    for (std::size_t i; (i = all.find("; ")) != std::string::npos;) all.erase(i + 1, 1);
+    const std::string last = lower(all.substr(all.rfind(';') + 1));
+    if (last != "enter" && last != "pause" && last != "multipause" && knownCommand(last.substr(0, last.find(' ')))) all += " Pause";
+    if (session_.status() == CommandSession::Status::Collecting) session_.cancel();
+    asking_.reset(), waiting_.reset();
+    return runCommands(all, true);
+  }
   std::istringstream in(text);
   std::string line, w;
   while (in >> w) {
@@ -368,7 +378,7 @@ void App::keysPage(float k) {
   ImGui::SameLine();
   const Chord c = parseChord(keyNew_);
   // A letter or digit alone is typing.
-  const bool alone = !c.ctrl && !c.alt && ((c.key >= ImGuiKey_A && c.key <= ImGuiKey_Z) || (c.key >= ImGuiKey_0 && c.key <= ImGuiKey_9));
+  const bool alone = !c.ctrl && !c.alt && ((c.key >= ImGuiKey_A && c.key <= ImGuiKey_Z) || (c.key >= ImGuiKey_0 && c.key <= ImGuiKey_9) || (c.key >= ImGuiKey_Apostrophe && c.key <= ImGuiKey_GraveAccent));
   ImGui::BeginDisabled(c.key == ImGuiKey_None || alone);
   if (ImGui::Button("Keep")) {
     std::erase_if(own, [&](auto& e) { return lower(e.first) == lower(keyNew_); });
@@ -388,6 +398,8 @@ void App::keysPage(float k) {
     ImGui::EndPopup();
   }
   const std::string f = lower(keyFind_);
+  if (!screen && ImGui::Button("From Rhino...")) importRhino("");
+  if (!screen && ImGui::IsItemHovered()) ImGui::SetTooltip("Bring in your keyboard shortcuts and aliases from Rhino");
   if (ImGui::BeginTable("keys", 4, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_ScrollY)) {
     ImGui::TableSetupScrollFreeze(0, 1);
     ImGui::TableSetupColumn("Keys", ImGuiTableColumnFlags_WidthStretch, 0.22f);
@@ -449,6 +461,8 @@ void App::aliasesPage(float k) {
   ImGui::EndDisabled();
   if (!wrong.empty()) ImGui::TextUnformatted(wrong.c_str());
   else ImGui::TextDisabled(screen ? "Type the short name in the drawing and Enter runs the command." : "The command may have its options with it: Zoom Extents. The name of a macro works too.");
+  if (!screen && ImGui::Button("From Rhino...")) importRhino("");
+  if (!screen && ImGui::IsItemHovered()) ImGui::SetTooltip("Bring in your keyboard shortcuts and aliases from Rhino");
   if (!ImGui::BeginTable("aliases", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_ScrollY)) return;
   ImGui::TableSetupScrollFreeze(0, 1);
   ImGui::TableSetupColumn("Short name", ImGuiTableColumnFlags_WidthStretch, 0.25f);

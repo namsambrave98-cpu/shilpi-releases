@@ -717,10 +717,12 @@ bool App::moreCommand(const std::string& line) {
       fs::current_path(rest);
       return say("Working folder: " + fs::current_path().string());
     }
+    if (h == "importrhinoshortcuts") return importRhino(rest), true;
     if (h == "optionsexport" || h == "optionsimport") {
       const bool out = h == "optionsexport";
-      std::string p = !rest.empty() ? rest : out ? saveFileDialog("Export options", {{AK_APP_NAME " options", {"txt"}}}, AK_APP_SLUG "-options.txt") : openFileDialog("Import options", {{AK_APP_NAME " options", {"txt"}}});
+      std::string p = !rest.empty() ? rest : out ? saveFileDialog("Export options", {{AK_APP_NAME " options", {"txt"}}}, AK_APP_SLUG "-options.txt") : openFileDialog("Import options", {{AK_APP_NAME " options", {"txt"}}, {"Rhino options or aliases", {"ini", "xml", "txt"}}});
       if (p.empty()) return true;
+      if (!out && (low(p).ends_with(".xml") || low(p).ends_with(".ini"))) return readRhino(p), true;   // Rhino's
       if (out) {
         std::ofstream f(p, std::ios::binary);
         for (auto& [k, val] : loadModelSettings()) f << k << "=" << val << "\n";

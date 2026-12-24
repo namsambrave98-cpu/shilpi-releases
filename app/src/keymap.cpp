@@ -50,6 +50,9 @@ const std::vector<NamedKey>& namedKeys() {
     v.push_back({"Insert", ImGuiKey_Insert});
     v.push_back({"Delete", ImGuiKey_Delete});
     v.push_back({"Tab", ImGuiKey_Tab});
+    static const std::pair<const char*, ImGuiKey> marks[] = {{"Period", ImGuiKey_Period}, {"Comma", ImGuiKey_Comma}, {"Slash", ImGuiKey_Slash}, {"Backslash", ImGuiKey_Backslash}, {"Semicolon", ImGuiKey_Semicolon}, {"Quote", ImGuiKey_Apostrophe},
+                                                             {"LeftBracket", ImGuiKey_LeftBracket}, {"RightBracket", ImGuiKey_RightBracket}, {"Minus", ImGuiKey_Minus}, {"Equals", ImGuiKey_Equal}, {"Backquote", ImGuiKey_GraveAccent}};
+    for (auto& [n, key] : marks) v.push_back({n, key});
     return v;
   }();
   return k;
@@ -425,6 +428,7 @@ const std::vector<AppCommand>& App::appCommands() {
       {"SetWorkingFolder", "The folder file names without one are in", "", {}, ""},
       {"OptionsExport", "Save " AK_APP_NAME "'s options as a file", "", {}, ""},
       {"OptionsImport", "Take options from a file", "", {}, ""},
+      {"ImportRhinoShortcuts", "Bring in your keyboard shortcuts and aliases from Rhino", "", {}, ""},
       {"ReadCommandFile", "Run the commands in a text file", "", {}, ""},
       {"ViewCaptureToClipboard", "Copy a picture of the view", "", {}, ""},
       {"New", "New file", "", {}, ""},
@@ -656,7 +660,7 @@ void App::handleKeys() {
   for (auto& s : shortcuts())
     if (!s.command.empty() && pressed(s)) {
       shortcutTaken_ = io.KeyCtrl;  // else Ctrl+V pastes text into the command line as well as objects
-      runShortcut(s.command);
+      runMacro(s.command);
       break;
     }
 
