@@ -279,18 +279,56 @@ void registerModellingCommands(CommandRegistry& r) {
             if (c.text(2) == "Yes")
               for (auto id : c.objects(1)) c.doc().remove(id);
           }});
-  add(r, {"CurveBoolean", {}, "Outline the regions of crossing flat curves that contain the picked points", "Curves",
-          Persona::All,
-          {objs("Curves", isCurve), pts("Point inside each region to keep", 1),
-           choice("Combine regions", {"No", "Yes"}, "No"), choice("Delete input", {"No", "Yes"}, "No")},
-          [](CommandContext& c) {
-            std::vector<TopoDS_Shape> curves;
-            for (auto id : c.objects(0)) curves.push_back(c.doc().get(id)->shape);
-            auto out = mdl::curveBoolean(curves, c.points(1), c.text(2) == "Yes", c.cplane());
-            for (auto& w : out) c.addResult(freshShape(w, "crvbool"));
-            if (c.text(3) == "Yes")
-              for (auto id : c.objects(0)) c.doc().remove(id);
-          }});
+  {
+    CommandDef d;
+    d.name = "CurveBoolean", d.group = "Curves", d.persona = Persona::All;
+    d.help = "Click the areas between crossing flat curves and their outlines are drawn; the curves stay unless DeleteInput says otherwise";
+    d.inputs = {objs("Curves", isCurve), pts("Click inside a region to take or leave it", 1)};
+    auto options = [] {
+      return std::vector<OptionSpec>{OptionSpec::action("AllRegions"), OptionSpec::toggle("CombineRegions", true),
+                                     OptionSpec::list("DeleteInput", {"None", "All", "Used"}, "None")};
+    };
+    d.next = [options](const Answers& a) -> std::optional<InputSpec> {
+      if (!a.has("obj")) {
+        auto s = objs("Curves", isCurve);
+        s.key = "obj";
+        return s;
+      }
+      if (a.has("picks") || a.on("AllRegions")) return std::nullopt;
+      auto s = pts("Click inside a region to take or leave it", 1);
+      s.key = "picks", s.rubberBand = false;
+      s.options = options();
+      return s;
+    };
+    auto make = [](CommandContext& c, const std::vector<Vec3>& picks, std::vector<bool>* used) {
+      auto a = c.a();
+      std::vector<TopoDS_Shape> curves;
+      for (auto id : a.objects("obj")) curves.push_back(c.doc().get(id)->shape);
+      return mdl::curveBoolean(curves, picks, a.opt("CombineRegions") != "No", c.cplane(), a.on("AllRegions"), used);
+    };
+    d.run = [make](CommandContext& c) {
+      auto a = c.a();
+      std::vector<bool> used;
+      auto out = make(c, a.has("picks") ? a.points("picks") : std::vector<Vec3>{}, &used);
+      for (auto& w : out) c.addResult(freshShape(w, "crvbool"));
+      const std::string take = a.opt("DeleteInput");
+      const auto ids = a.objects("obj");
+      for (std::size_t i = 0; i < ids.size(); ++i)
+        if (take == "All" || (take == "Used" && i < used.size() && used[i])) c.doc().remove(ids[i]);
+    };
+    d.preview = [make](CommandContext& c, CommandPreview& out) {
+      auto a = c.a();
+      if (!a.has("obj")) return;
+      // The regions taken so far; the cursor's point counts as the next click.
+      const auto picks = a.has("picks") ? a.points("picks") : a.points("pending");
+      if (picks.empty()) return;
+      try {
+        for (auto& w : make(c, picks, nullptr)) out.shapes.push_back(w);
+      } catch (const std::exception&) {  // the cursor is outside every region
+      }
+    };
+    add(r, std::move(d));
+  }
   {
     InputSpec face = objs("Face to move", notEmpty, 1, false);
     face.acceptFaces = true;

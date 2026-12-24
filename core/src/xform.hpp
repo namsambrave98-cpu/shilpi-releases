@@ -40,7 +40,9 @@ struct Map {
 };
 
 // The shape under the map. A map that flattens (a scale of 0) works on points, curves and single surfaces.
-TopoDS_Shape apply(const TopoDS_Shape& s, const Map& f);
+// `asSplines` leaves a stretched shape as the kernel wrote it, without giving it its planes and lines
+// back: a SubD finds its cage again by where the middle of each spline face went.
+TopoDS_Shape apply(const TopoDS_Shape& s, const Map& f, bool asSplines = false);
 
 // The object's box, kept until the object changes (previews ask for it at every mouse move).
 BBox boxOf(const Document& doc, ObjectId id);

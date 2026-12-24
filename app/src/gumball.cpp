@@ -69,8 +69,13 @@ void App::gumballPlace(const ViewPanel& v) {
   BBox box;
   g.parts = gumballOnParts();
   if (g.parts) box = partsCache_.box;
+  g.extrudes = g.parts;
   for (auto id : doc_.selection())
-    if (auto o = doc_.get(id)) box.add(measure::box(*o));
+    if (auto o = doc_.get(id)) {
+      box.add(measure::box(*o));
+      const GeomKind k = o->kind();
+      g.extrudes = g.extrudes || (!o->annotation && (k == GeomKind::Curve || k == GeomKind::Surface || k == GeomKind::PolySurface));
+    }
   if (!box.valid()) return;
   Plane cp = gumballAlign_ == GumballAlign::World ? Plane::worldXY() : v.cam.cplane();
   g.centre = box.center();
@@ -134,7 +139,7 @@ void App::gumballUpdate(ViewPanel& v, int index, ImVec2 p0, float scale, std::ui
       if (!proj(g.centre + g.axes[i] * (g.size * 0.25), a) || !proj(g.centre + g.axes[i] * g.size, b)) continue;
       if (std::hypot(b.x - a.x, b.y - a.y) < 8) continue;  // pointing at the viewer
       if (near(g.centre + g.axes[i] * (g.size * kScaleAt), 7 * px)) g.hover = Gumball::ScaleX + i;
-      else if (near(g.centre + g.axes[i] * (g.size * kExtrudeAt), 7 * px)) g.hover = Gumball::ExtX + i;
+      else if (g.extrudes && near(g.centre + g.axes[i] * (g.size * kExtrudeAt), 7 * px)) g.hover = Gumball::ExtX + i;
     }
     for (int i = 0; i < 3 && g.hover < 0; ++i) {
       const Vec3& ej = g.axes[(i + 1) % 3];
@@ -539,7 +544,7 @@ void App::gumballDraw(const ViewPanel& v, int index, ImDrawList* dl, ImVec2 p0, 
     }
     // Extrude dot past the tip.
     ImVec2 ed;
-    if (proj(centre + g.axes[i] * (g.size * kExtrudeAt), ed)) {
+    if (g.extrudes && proj(centre + g.axes[i] * (g.size * kExtrudeAt), ed)) {
       ImU32 ec = lit(Gumball::ExtX + i) ? hot : kAxisCol[i];
       dl->AddCircleFilled(ed, 4.5f * px, ec);
       dl->AddCircle(ed, 5.5f * px, IM_COL32(20, 20, 20, 200));

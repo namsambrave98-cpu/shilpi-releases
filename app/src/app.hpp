@@ -97,6 +97,7 @@ struct Gumball {
   std::set<ObjectId> turnedFor;   // GumballAutoReset off: these keep the directions a turn left
   Vec3 turned[3];
   bool parts = false;         // on picked faces, edges or points, not whole objects
+  bool extrudes = true;       // something here can be pulled out by the dot (not only solids)
   bool dragged = false;       // the mouse moved while pressed (else: typed value)
   ImVec2 pressAt{0, 0};
   std::vector<ObjectId> ids;

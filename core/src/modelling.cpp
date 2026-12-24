@@ -1,4 +1,6 @@
 // Curve, transform and solid tools. See modelling.hpp.
+#include <BRepExtrema_DistShapeShape.hxx>
+#include <BRepBuilderAPI_MakeVertex.hxx>
 #include <akriti/modelling.hpp>
 #include <akriti/geometry.hpp>
 #include <akriti/surfaces.hpp>
@@ -737,8 +739,8 @@ std::vector<TopoDS_Shape> booleanSplit(const TopoDS_Shape& solid, const std::vec
 }
 
 std::vector<TopoDS_Shape> curveBoolean(const std::vector<TopoDS_Shape>& curves, const std::vector<Vec3>& picks,
-                                       bool combine, const Plane& fallback) {
-  require(!curves.empty() && !picks.empty(), "pick curves and points inside the regions you want");
+                                       bool combine, const Plane& fallback, bool everyRegion, std::vector<bool>* used) {
+  require(!curves.empty() && (everyRegion || !picks.empty()), "pick curves and points inside the regions you want");
   TopoDS_Shape all = compoundOf(curves);
   gp_Pln pln;
   BRepLib_FindSurface fs(all, 1e-4, true);
@@ -769,22 +771,36 @@ std::vector<TopoDS_Shape> curveBoolean(const std::vector<TopoDS_Shape>& curves, 
   require(sp.IsDone(), "could not split the curves into regions");
   std::vector<TopoDS_Face> pieces = facesOf(sp.Shape());
   // The outer piece touches the big face's border; it is not a region.
+  auto outer = [&](std::size_t i) { return geom::boundingBox(pieces[i]).diagonal() >= 2 * half * 1.414 - 1e-6 * half; };
   std::set<int> chosen;
+  if (everyRegion)
+    for (std::size_t i = 0; i < pieces.size(); ++i)
+      if (!outer(i)) chosen.insert(int(i));
+  // A click picks a region, a second click in it lets it go again. Clicks outside every region pick nothing.
   for (auto& q : picks) {
     gp_Pnt qp = P(q);
     double du = gp_Vec(pln.Location(), qp).Dot(gp_Vec(pln.Axis().Direction()));
     qp.Translate(gp_Vec(pln.Axis().Direction()) * -du);
-    bool found = false;
     for (std::size_t i = 0; i < pieces.size(); ++i) {
       BRepClass_FaceClassifier fc(pieces[i], qp, 1e-6);
-      if (fc.State() != TopAbs_IN) continue;
-      BBox pb = geom::boundingBox(pieces[i]);
-      require(pb.diagonal() < 2 * half * 1.414 - 1e-6 * half, "that point is outside every closed region");
-      chosen.insert(int(i));
-      found = true;
+      if (fc.State() != TopAbs_IN || outer(i)) continue;
+      if (!chosen.erase(int(i))) chosen.insert(int(i));
       break;
     }
-    require(found, "a picked point is not inside any region (pick inside, not on a curve)");
+  }
+  require(!chosen.empty(), "no region is picked: click inside a closed area (not on a curve)");
+  if (used) {
+    used->assign(curves.size(), false);
+    for (int i : chosen)
+      for (TopExp_Explorer e(pieces[i], TopAbs_EDGE); e.More(); e.Next()) {
+        BRepAdaptor_Curve c(TopoDS::Edge(e.Current()));
+        const gp_Pnt mid = c.Value((c.FirstParameter() + c.LastParameter()) / 2);
+        const TopoDS_Vertex v = BRepBuilderAPI_MakeVertex(mid);
+        for (std::size_t k = 0; k < curves.size(); ++k) {
+          BRepExtrema_DistShapeShape d(v, curves[k]);
+          if (d.IsDone() && d.Value() < 1e-5) (*used)[k] = true;
+        }
+      }
   }
   std::vector<TopoDS_Shape> regions;
   if (combine && chosen.size() > 1) {

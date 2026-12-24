@@ -83,7 +83,7 @@ void curveCases() {
   C("PlanarUnion", "Rectangle 0,0 10,10; Rectangle 5,5 15,15", "PlanarUnion $1 $2 enter Yes", "N=1 l=60");
   C("PlanarDifference", "Rectangle 0,0 10,10; Rectangle 5,5 15,15", "PlanarDifference $1 $2 enter Yes", "l=40");
   C("PlanarIntersection", "Rectangle 0,0 10,10; Rectangle 5,5 15,15", "PlanarIntersection $1 $2 enter Yes", "l=20");
-  C("CurveBoolean", "Rectangle 0,0 10,10; Rectangle 5,5 15,15", "CurveBoolean $1 $2 enter 7,7 enter No No", "n=1 l=20");
+  C("CurveBoolean", "Rectangle 0,0 10,10; Rectangle 5,5 15,15", "CurveBoolean $1 $2 enter 7,7 enter", "n=1 l=20");
   C("CreateRegions", "Rectangle 0,0 10,10; Rectangle 5,5 15,15", "CreateRegions $1 $2 enter Curves", "n=3");
   C("TweenCurves", "Line 0,0 10,0; Line 0,10 10,10", "TweenCurves $1 $2 1", "n=1 box=0,5,0,10,5,0");
   C("CSec", "Circle 0,0,0 5; Circle 0,0,10 3; Circle 0,0,20 6", "CSec $1 $2 $3 enter -10,0,0 10,0,0 Yes", "");
