@@ -257,3 +257,23 @@ TEST_CASE("Offset has a side, a distance, a point to pass through, both sides an
   CHECK(geom::length(doc.get(doc.lastCreated()[0])->shape) == doctest::Approx(20 + 2 * 3.14159265));
   forgetRememberedOptions();
 }
+
+TEST_CASE("Extrude both ways, revolve all the way round, and pipe ends") {
+  Document doc;
+  forgetRememberedOptions();
+  const ObjectId circle = run(doc, "Circle 0,0 10");
+  const BBox both = made(doc, "ExtrudeCrv " + say(circle) + " enter BothSides 5");
+  CHECK(both.min.z == doctest::Approx(-5));
+  CHECK(both.max.z == doctest::Approx(5));
+  made(doc, "ExtrudeCrv " + say(circle) + " enter DeleteInput 5");
+  CHECK_FALSE(doc.get(circle));
+  const ObjectId face = run(doc, "Plane 0,0 10,10");
+  CHECK(made(doc, "ExtrudeSrf " + say(face) + " enter BothSides 3").min.z == doctest::Approx(-3));
+  const ObjectId profile = run(doc, "Line 20,0,0 20,0,10");
+  CHECK(made(doc, "Revolve " + say(profile) + " enter 0,0,0 0,0,1 FullCircle").min.x == doctest::Approx(-20));
+  const ObjectId rail = run(doc, "Line 100,0 130,0");
+  CHECK(made(doc, "Pipe " + say(rail) + " enter Cap=Round 2").max.x == doctest::Approx(132));
+  made(doc, "Pipe " + say(rail) + " enter Cap=None D 4");
+  CHECK(doc.get(doc.lastCreated()[0])->kind() == GeomKind::Surface);
+  forgetRememberedOptions();
+}

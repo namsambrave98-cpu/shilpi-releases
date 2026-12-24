@@ -4,6 +4,9 @@
 #include <TopTools_ListOfShape.hxx>
 #include <TopTools_IndexedDataMapOfShapeListOfShape.hxx>
 #include <TopExp.hxx>
+#include <TopoDS_Compound.hxx>
+#include <BRep_Builder.hxx>
+#include <BRepAdaptor_Surface.hxx>
 #include <BRep_Tool.hxx>
 #include <TopoDS_Iterator.hxx>
 #include <akriti/commands.hpp>
@@ -217,7 +220,7 @@ void registerBuiltinCommands(CommandRegistry& r) {
       s.key = "distance", s.orNumber = true, s.defaultValue = "10";
       const Vec3 from = base(a.doc, a.objects("obj"));
       s.from = from, s.alongLine = std::pair<Vec3, Vec3>{from, a.cplane.normal()};
-      s.options = {OptionSpec::toggle("Solid", true)};
+      s.options = {OptionSpec::toggle("Solid", true), OptionSpec::toggle("BothSides", false, false), OptionSpec::toggle("DeleteInput", false)};
       return s;
     };
     auto make = [base](CommandContext& c) {
@@ -225,8 +228,10 @@ void registerBuiltinCommands(CommandRegistry& r) {
       const auto ids = a.objects("obj");
       const Vec3 n = c.cplane().normal();
       const double distance = a.isNumber("distance") ? a.number("distance") : (a.point("distance") - base(c.doc(), ids)).dot(n);
-      const Vec3 dir = n * distance;
-      const bool solid = a.opt("Solid") != "No";
+      const bool solid = a.opt("Solid") != "No", both = a.on("BothSides");
+      const Vec3 dir = n * (both ? 2 * distance : distance);
+      // Both sides: the profile starts a distance behind where it was drawn.
+      auto profile = [&](const NamedShape& p) { return both ? geom::move(p, n * -distance) : p; };
       std::vector<NamedShape> made;
       // Closed curves one inside another extrude as one solid with holes (walls from two
       // outlines), when they lie in one plane.
@@ -237,17 +242,20 @@ void registerBuiltinCommands(CommandRegistry& r) {
         if (curves.size() == ids.size()) try {
             const std::vector<TopoDS_Shape> faces = geom::planarRegions(curves);
             if (faces.size() < curves.size()) {
-              for (auto& f : faces) made.push_back(geom::extrude(NamedShape{f, {}}, dir, true));
+              for (auto& f : faces) made.push_back(geom::extrude(profile(NamedShape{f, {}}), dir, true));
               return made;
             }
           } catch (const std::exception&) {  // an open or crooked curve: one by one below
           }
       }
-      for (auto id : ids) made.push_back(geom::extrude(named(c.doc(), id), dir, solid));
+      for (auto id : ids) made.push_back(geom::extrude(profile(named(c.doc(), id)), dir, solid));
       return made;
     };
     d.run = [make](CommandContext& c) {
       for (auto& shape : make(c)) c.addResult(shape);
+      if (c.a().on("DeleteInput"))
+        for (auto id : c.a().objects("obj"))
+          if (c.doc().get(id)) c.doc().remove(id);  // a picked edge or face is left alone
     };
     d.preview = [make](CommandContext& c, CommandPreview& out) {
       if (c.a().has("distance"))
@@ -262,12 +270,39 @@ void registerBuiltinCommands(CommandRegistry& r) {
             Vec3 dir = c.point(2) - c.point(1);
             for (auto id : c.objects(0)) c.addResult(geom::extrude(named(c.doc(), id), dir, c.text(3) == "Yes"));
           }});
-  add(r, {"Revolve", {"Rev"}, "Revolve curves around an axis", "Solids", Persona::Model,
-          {objs("Curves to revolve", notMesh), pt("Start of axis"), pt("End of axis"), num("Angle", "360")},
-          [](CommandContext& c) {
-            for (auto id : c.objects(0))
-              c.addResult(geom::revolve(named(c.doc(), id), c.point(1), c.point(2) - c.point(1), c.number(3)));
-          }});
+  {
+    CommandDef d;
+    d.name = "Revolve", d.aliases = {"Rev"}, d.group = "Solids", d.persona = Persona::Model;
+    d.help = "Revolve curves around an axis, by an angle or FullCircle";
+    d.inputs = {objs("Curves to revolve", notMesh), pt("Start of axis"), pt("End of axis"), num("Angle", "360")};
+    d.next = [](const Answers& a) -> std::optional<InputSpec> {
+      auto keyed = [](InputSpec s, const char* key) { s.key = key; return s; };
+      if (!a.has("obj")) return keyed(objs("Curves to revolve", notMesh), "obj");
+      if (!a.has("a")) return keyed(pt("Start of axis"), "a");
+      if (!a.has("b")) return keyed(pt("End of axis"), "b");
+      if (a.has("angle") || a.on("FullCircle")) return std::nullopt;
+      InputSpec s = keyed(num("Angle", "360"), "angle");
+      s.options = {OptionSpec::action("FullCircle"), OptionSpec::toggle("DeleteInput", false)};
+      return s;
+    };
+    auto make = [](CommandContext& c) {
+      const Answers a = c.a();
+      std::vector<NamedShape> out;
+      for (auto id : a.objects("obj"))
+        out.push_back(geom::revolve(named(c.doc(), id), a.point("a"), a.point("b") - a.point("a"), a.on("FullCircle") ? 360 : a.number("angle")));
+      return out;
+    };
+    d.run = [make](CommandContext& c) {
+      for (auto& s : make(c)) c.addResult(s);
+      if (c.a().on("DeleteInput"))
+        for (auto id : c.a().objects("obj"))
+          if (c.doc().get(id)) c.doc().remove(id);
+    };
+    d.preview = [make](CommandContext& c, CommandPreview& out) {
+      for (auto& s : make(c)) out.shapes.push_back(s.shape);
+    };
+    add(r, std::move(d));
+  }
   add(r, {"Loft", {}, "Surface through curves in the order picked", "Surfaces", Persona::Model,
           {objs("Curves to loft, in order", isCurve, 2), choice("Closed solid", {"Yes", "No"}, "No"),
            choice("Style", {"Smooth", "Straight"}, "Smooth")},
@@ -281,11 +316,56 @@ void registerBuiltinCommands(CommandRegistry& r) {
           [](CommandContext& c) {
             c.addResult(geom::sweep1(named(c.doc(), c.object(0)), named(c.doc(), c.object(1)), c.text(2) == "Yes"));
           }});
-  add(r, {"Pipe", {}, "Round solid pipe along a curve", "Solids", Persona::Model,
-          {objs("Curves for pipe", isCurve), num("Radius", "1")},
-          [](CommandContext& c) {
-            for (auto id : c.objects(0)) c.addResult(geom::pipe(named(c.doc(), id), c.number(1)));
-          }});
+  {
+    CommandDef d;
+    d.name = "Pipe", d.group = "Solids", d.persona = Persona::Model;
+    d.help = "Round pipe along a curve, by radius or Diameter; Cap=None, Flat or Round";
+    d.inputs = {objs("Curves for pipe", isCurve), num("Radius", "1")};
+    d.next = [](const Answers& a) -> std::optional<InputSpec> {
+      if (!a.has("obj")) {
+        InputSpec s = objs("Curves for pipe", isCurve);
+        s.key = "obj";
+        return s;
+      }
+      if (a.has("r")) return std::nullopt;
+      const bool across = a.on("Diameter");
+      InputSpec s = num(across ? "Diameter" : "Radius", "1");
+      s.key = "r", s.clickScale = across ? 2 : 1;
+      s.options = {OptionSpec::list("Cap", {"None", "Flat", "Round"}, "Flat")};
+      if (!across) s.options.push_back(OptionSpec::action("Diameter"));
+      return s;
+    };
+    d.run = [](CommandContext& c) {
+      const Answers a = c.a();
+      const double radius = a.number("r") / (a.on("Diameter") ? 2 : 1);
+      for (auto id : a.objects("obj")) {
+        const NamedShape rail = named(c.doc(), id);
+        NamedShape pipe = geom::pipe(rail, radius);
+        TopExp_Explorer solid(pipe.shape, TopAbs_SOLID);
+        if (a.opt("Cap") == "None" && solid.More()) {
+          // The wall without its two flat ends.
+          BRep_Builder b;
+          TopoDS_Compound wall;
+          b.MakeCompound(wall);
+          int n = 0;
+          for (TopExp_Explorer f(pipe.shape, TopAbs_FACE); f.More(); f.Next())
+            if (BRepAdaptor_Surface(TopoDS::Face(f.Current())).GetType() != GeomAbs_Plane) b.Add(wall, f.Current()), ++n;
+          TopoDS_Shape out = wall;
+          if (n == 1) out = TopoDS_Iterator(wall).Value();
+          pipe = {out, nameFresh(out, nextTag("pipe"))};
+        } else if (a.opt("Cap") == "Round" && solid.More()) {
+          // A ball at each open end.
+          TopoDS_Vertex first, last;
+          if (rail.shape.ShapeType() == TopAbs_EDGE) TopExp::Vertices(TopoDS::Edge(rail.shape), first, last);
+          else if (rail.shape.ShapeType() == TopAbs_WIRE) TopExp::Vertices(TopoDS::Wire(rail.shape), first, last);
+          if (!first.IsNull() && !last.IsNull() && !first.IsSame(last))
+            for (const TopoDS_Vertex& v : {first, last}) pipe = geom::booleanUnion({pipe, geom::sphere(occ::toVec(BRep_Tool::Pnt(v)), radius)});
+        }
+        c.addResult(pipe);
+      }
+    };
+    add(r, std::move(d));
+  }
 
   // ---------------------------------------------------------------- solid editing
   add(r, {"BooleanUnion", {"Union", "BU"}, "Join solids into one", "Solid tools", Persona::Model,
@@ -584,12 +664,46 @@ void registerBuiltinCommands(CommandRegistry& r) {
     }
     add(r, {"SrfPt", {}, "Surface from 3 or 4 corner points", "Surfaces", Persona::All, {pts("Corner of surface", 3)},
             [fresh](CommandContext& c) { c.addResult(fresh(srf::srfPt(c.points(0)), "srfpt")); }});
-    add(r, {"ExtrudeSrf", {}, "Extrude surfaces into solids along the construction plane normal", "Surface",
-            Persona::All, {srfIn("Surfaces to extrude"), num("Extrusion distance", "100")},
-            [fresh](CommandContext& c) {
-              for (auto& s : c.shapes(0))
-                c.addResult(fresh(srf::extrudeSrf(s, c.cplane().normal() * c.number(1)), "extrudesrf"));
-            }});
+    {
+      CommandDef d;
+      d.name = "ExtrudeSrf", d.group = "Surface", d.persona = Persona::All;
+      d.help = "Extrude surfaces into solids along the construction plane normal; BothSides, DeleteInput";
+      d.inputs = {srfIn("Surfaces to extrude"), num("Extrusion distance", "100")};
+      d.next = [srfIn](const Answers& a) -> std::optional<InputSpec> {
+        if (!a.has("obj")) {
+          InputSpec s = srfIn("Surfaces to extrude");
+          s.key = "obj";
+          return s;
+        }
+        if (a.has("distance")) return std::nullopt;
+        InputSpec s = num("Extrusion distance", "100");
+        s.key = "distance";
+        s.options = {OptionSpec::toggle("BothSides", false, false), OptionSpec::toggle("DeleteInput", false)};
+        return s;
+      };
+      auto make = [fresh](CommandContext& c) {
+        const Answers a = c.a();
+        const Vec3 n = c.cplane().normal();
+        const double h = a.number("distance");
+        std::vector<NamedShape> out;
+        for (auto id : a.objects("obj")) {
+          TopoDS_Shape s = shapeOfRef(c.doc(), id);
+          if (a.on("BothSides")) s = geom::move({s, {}}, n * -h).shape;
+          out.push_back(fresh(srf::extrudeSrf(s, n * (a.on("BothSides") ? 2 * h : h)), "extrudesrf"));
+        }
+        return out;
+      };
+      d.run = [make](CommandContext& c) {
+        for (auto& s : make(c)) c.addResult(s);
+        if (c.a().on("DeleteInput"))
+          for (auto id : c.a().objects("obj"))
+            if (c.doc().get(id)) c.doc().remove(id);
+      };
+      d.preview = [make](CommandContext& c, CommandPreview& out) {
+        for (auto& s : make(c)) out.shapes.push_back(s.shape);
+      };
+      add(r, std::move(d));
+    }
     add(r, {"ExtrudeCrvToPoint", {}, "Extrude curves to a single point (cones and pyramids)", "Surfaces", Persona::All,
             {crv("Curves to extrude"), pt("Point to extrude to"), choice("Cap", {"Yes", "No"}, "Yes")},
             [fresh](CommandContext& c) {
