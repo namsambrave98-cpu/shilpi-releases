@@ -15,6 +15,7 @@ esac
 # The zip's own note tells people to unzip; it does not apply to an installed copy.
 rm -f "$W"/app/README-Windows*.txt
 cp "$HERE/README.txt" "$W/app/README.txt"
+cp "$HERE/FEEDBACK.txt" "$W/app/FEEDBACK.txt"
 if [ -n "$EXTRA" ]; then mkdir -p "$W/app/share/akriti/licenses"; cp "$EXTRA"/* "$W/app/share/akriti/licenses/"; fi
 EXE=akriti.exe; OLD=
 if [ -f "$W/app/bin/shilpi.exe" ]; then EXE=shilpi.exe; OLD=akriti.exe; fi

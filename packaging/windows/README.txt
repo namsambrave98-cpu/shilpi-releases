@@ -3,13 +3,14 @@ Test version
 
 Start it from the Start menu or the desktop shortcut.
 This is a test build. Work on copies of your drawings, never the only copy.
+Tell us what you find: fill in FEEDBACK.txt in this folder.
 
 The app has three screens, chosen at the top right: Draft 2D, Model 3D and BIM.
   Draft 2D  type L, PL, C, TR, O, F, H, DLI, LA ... or use the ribbon. Ctrl+O opens DWG or DXF.
   Model 3D  type a command (Box, Cylinder, Loft ...) or pick a tool on the left.
             Middle-click opens the radial menu. The Sheets tab makes sheets and exports PDF.
 
-Updates: Help > Check for updates (Draft 2D: the app menu). Nothing installs without your click.
+Updates: this test version does not look for updates yet. Run a newer setup over it.
 To remove: Windows Settings > Apps > Shilpi > Uninstall. Your drawings and settings stay.
 
 Graphics: Direct3D 12, falling back to Vulkan. To force one, set the environment

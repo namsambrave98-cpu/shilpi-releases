@@ -38,7 +38,7 @@ echo "Clean install (silent)"
 wine "$T/old.exe" /S; rc=$?; wineserver -w
 check "setup ends with code 0 (was $rc)" [ $rc -eq 0 ]
 n=0; missing=0
-while IFS= read -r f; do n=$((n+1)); cmp -s "$T/old/$f" "$INST/$f" || { [[ $f == README* ]] || { missing=$((missing+1)); echo "        differs: $f"; }; }; done < <(cd "$T/old" && find . -type f | sed 's|^\./||')
+while IFS= read -r f; do n=$((n+1)); cmp -s "$T/old/$f" "$INST/$f" || { [[ $f == README* || $f == FEEDBACK* ]] || { missing=$((missing+1)); echo "        differs: $f"; }; }; done < <(cd "$T/old" && find . -type f | sed 's|^\./||')
 check "all $n files installed unchanged" [ $missing -eq 0 ]
 check "uninstaller written" [ -f "$INST/Uninstall.exe" ]
 check "Start menu shortcut" [ -f "$MENU" ]
