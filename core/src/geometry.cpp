@@ -1,3 +1,4 @@
+#include "analytic.hpp"
 #include <akriti/document.hpp>
 #include <akriti/geometry.hpp>
 #include <akriti/mesh.hpp>
@@ -835,7 +836,7 @@ NamedShape scaleNonUniform(const NamedShape& s, const Vec3& c, const Vec3& f) {
   g.SetTranslationPart(gp_XYZ(c.x * (1 - f.x), c.y * (1 - f.y), c.z * (1 - f.z)));
   BRepBuilderAPI_GTransform mk(s.shape, g, true);
   require(mk.IsDone(), "the scale failed");
-  return {mk.Shape(), s.names};
+  return {analytic::restore(mk.Shape(), s.shape, [c, f](const gp_Pnt& p) { return gp_Pnt(c.x + (p.X() - c.x) * f.x, c.y + (p.Y() - c.y) * f.y, c.z + (p.Z() - c.z) * f.z); }), s.names};
 }
 
 NamedShape mirror(const NamedShape& s, const Vec3& p, const Vec3& normal) {
@@ -988,7 +989,7 @@ NamedShape flattenToPlane(const TopoDS_Shape& s, const Plane& plane) {
   std::vector<TopoDS_Shape> edges;
   for (TopExp_Explorer e(s, TopAbs_EDGE); e.More(); e.Next()) {
     BRepBuilderAPI_GTransform mk(e.Current(), g, true);
-    if (mk.IsDone()) edges.push_back(mk.Shape());
+    if (mk.IsDone()) edges.push_back(analytic::restore(mk.Shape(), e.Current()));
   }
   require(!edges.empty(), "nothing to flatten");
   return {makeCompound(edges), {}};

@@ -4,8 +4,16 @@
 #include <akriti/draft/engine.hpp>
 #include <akriti/geometry.hpp>
 #include <akriti/io.hpp>
+#include <akriti/onefile.hpp>
 
 #include <doctest.h>
+
+#include <BRepAdaptor_Curve.hxx>
+#include <BRepAdaptor_Surface.hxx>
+#include <TopExp.hxx>
+#include <TopExp_Explorer.hxx>
+#include <TopTools_IndexedMapOfShape.hxx>
+#include <TopoDS.hxx>
 
 #include <algorithm>
 #include <filesystem>
@@ -131,4 +139,52 @@ TEST_CASE("A model in metres is saved as a .3dm at its real size") {
   std::filesystem::remove(path);
   REQUIRE(back.objectCount() == 1);
   CHECK(geom::length(back.get(back.objectIds()[0])->shape) == doctest::Approx(2500));
+}
+
+// How many edges of a shape are straight lines, and how many faces are planes.
+static std::pair<int, int> plain(const TopoDS_Shape& s) {
+  int lines = 0, planes = 0;
+  TopTools_IndexedMapOfShape edges, faces;
+  TopExp::MapShapes(s, TopAbs_EDGE, edges);
+  TopExp::MapShapes(s, TopAbs_FACE, faces);
+  for (int i = 1; i <= edges.Extent(); ++i) lines += BRepAdaptor_Curve(TopoDS::Edge(edges(i))).GetType() == GeomAbs_Line;
+  for (int i = 1; i <= faces.Extent(); ++i) planes += BRepAdaptor_Surface(TopoDS::Face(faces(i))).GetType() == GeomAbs_Plane;
+  return {lines, planes};
+}
+
+TEST_CASE("Scaling one way keeps flat faces flat, straight edges straight and circles ellipses") {
+  Document doc;
+  const ObjectId box = run(doc, "Box 10,10 60,40 30");
+  const double volume = geom::volume(doc.get(box)->shape);
+  run(doc, "Scale1D " + say(box) + " enter 0,0 2 100,70");
+  CHECK(plain(doc.get(box)->shape) == std::pair<int, int>{12, 6});
+  CHECK(geom::volume(doc.get(box)->shape) == doctest::Approx(volume * 2));
+  CHECK(geom::isValid(doc.get(box)->shape));
+  const ObjectId circle = run(doc, "Circle 0,100 10");
+  run(doc, "Scale1D " + say(circle) + " enter 0,100 3 10,100");
+  CHECK(BRepAdaptor_Curve(TopoDS::Edge(TopExp_Explorer(doc.get(circle)->shape, TopAbs_EDGE).Current())).GetType() == GeomAbs_Ellipse);
+  CHECK(geom::boundingBox(doc.get(circle)->shape, true).max.x == doctest::Approx(30));
+  const ObjectId can = run(doc, "Cylinder 200,0 10 30");
+  run(doc, "ScaleNU " + say(can) + " enter 200,0 2 1 1");
+  CHECK(plain(doc.get(can)->shape).second == 2);
+  CHECK(geom::volume(doc.get(can)->shape) == doctest::Approx(3.14159265 * 100 * 30 * 2).epsilon(1e-4));
+  CHECK(geom::isValid(doc.get(can)->shape));
+}
+
+TEST_CASE("A drawing's shapes stay in the drawing when they are scaled one way") {
+  draft::MemDb db;
+  draft::Session drawing(db, [](const std::string&) {});
+  drawing.script("RECTANG F 10 0,0 100,50 \n");
+  drawing.script("CIRCLE 200,0 20 \n");
+  drawing.script("RECTANG F 0 0,100 100,150 \n");
+  Document doc;
+  onefile::Links links;
+  onefile::sync(db, doc, links, onefile::Side::Drawing);
+  for (auto id : doc.objectIds()) doc.select(id);
+  CommandSession::runLine(doc, "Scale1D 0,0 2 100,0", Plane::worldXY(), [](const std::string&) {});
+  onefile::sync(db, doc, links, onefile::Side::Model);
+  std::vector<draft::EType> kinds;
+  for (auto id : db.orderOf("")) kinds.push_back(db.get(id)->type);
+  // The rounded one has elliptic corners now: one spline, not gone and not in pieces.
+  CHECK(kinds == std::vector<draft::EType>{draft::EType::Spline, draft::EType::Ellipse, draft::EType::Polyline});
 }

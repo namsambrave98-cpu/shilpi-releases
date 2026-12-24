@@ -77,6 +77,7 @@ add_library(akriti_core
   src/nurbs_commands.cpp
   src/nurbs_edit_commands.cpp
   src/xform.cpp
+  src/analytic.cpp
   src/transform_commands.cpp
   src/array_commands.cpp
   src/clipping.cpp

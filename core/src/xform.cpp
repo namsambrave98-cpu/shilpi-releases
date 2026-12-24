@@ -1,6 +1,7 @@
 // Affine maps and the shared way transform commands move, copy and preview objects.
 #include "xform.hpp"
 
+#include "analytic.hpp"
 #include <akriti/mesh.hpp>
 #include <akriti/surfaces.hpp>
 
@@ -135,12 +136,12 @@ TopoDS_Shape apply(const TopoDS_Shape& s, const Map& f) {
     g.SetTranslationPart(gp_XYZ(f.t.x, f.t.y, f.t.z));
     BRepBuilderAPI_GTransform mk(s, g, true);
     if (!mk.IsDone()) throw GeometryError("the transform failed");
-    return sound(s, mk.Shape());
+    return sound(s, analytic::restore(mk.Shape(), s, [f](const gp_Pnt& p) { return occ::P(f(occ::toVec(p))); }));
   }
   auto kind = classify(s);
   if (kind == GeomKind::Solid || kind == GeomKind::PolySurface)
     throw GeometryError("a solid or polysurface cannot be flattened; explode it, or use its curves");
-  return srf::deform(s, [f](const Vec3& p) { return f(p); }, 1);
+  return analytic::restore(srf::deform(s, [f](const Vec3& p) { return f(p); }, 1), s);
 }
 
 BBox boxOf(const Document& doc, ObjectId id) {
