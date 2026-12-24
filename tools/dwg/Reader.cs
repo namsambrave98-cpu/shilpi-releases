@@ -43,50 +43,12 @@ sealed class Reader {
   static bool Flip(XYZ n) => n.Z < 0;
   static double[] P(XYZ p, bool f) => new[] { f ? -p.X : p.X, p.Y };
 
-  // Dimensions may carry their own settings on top of their style. Those that change how they
-  // look are given out as styles named "<style> (own n)", n always the same for the same settings.
-  public const string Own = " (own ";
-  readonly Dictionary<string, (string name, DimensionStyle style)> own = new();
-  static readonly HashSet<int> looks = new() { 3, 40, 41, 42, 44, 73, 77, 140, 142, 144, 147, 271, 277, 340 };
-  string StyleOf(Dimension d) {
-    string n = d.Style?.Name ?? "Standard";
-    if (d.Style == null || !d.ExtendedData.TryGet("ACAD", out var x)) return n;
-    int at = x.Records.FindIndex(q => q is ACadSharp.XData.ExtendedDataString { Value: "DSTYLE" });
-    if (at < 0) return n;
-    var set = new SortedDictionary<int, object>();
-    for (int i = at + 1; i + 1 < x.Records.Count; ++i) {
-      if (x.Records[i] is ACadSharp.XData.ExtendedDataControlString c) { if (c.IsClosing) break; continue; }
-      if (x.Records[i] is ACadSharp.XData.ExtendedDataInteger16 code) set[code.Value] = x.Records[++i].RawValue;
-    }
-    var y = (DimensionStyle)d.Style.Clone();
-    var key = new StringBuilder(n);
-    foreach (var (code, p) in set) {
-      if (!looks.Contains(code) || p == null) continue;
-      try {
-        double v = p is string ? 0 : System.Convert.ToDouble(p, System.Globalization.CultureInfo.InvariantCulture);
-        switch (code) {
-          case 3: { var s = p as string ?? ""; int i = s.IndexOf("<>"); y.Prefix = i < 0 ? "" : s[..i]; y.Suffix = i < 0 ? s : s[(i + 2)..]; break; }
-          case 40: if (v > 0) y.ScaleFactor = v; break;
-          case 41: y.ArrowSize = v; break;
-          case 42: y.ExtensionLineOffset = v; break;
-          case 44: y.ExtensionLineExtension = v; break;
-          case 73: y.TextInsideHorizontal = v != 0; break;
-          case 77: y.TextVerticalAlignment = (DimensionTextVerticalAlignment)(short)v; break;
-          case 140: if (v > 0) y.TextHeight = v; break;
-          case 142: y.TickSize = v; break;
-          case 144: if (v != 0) y.LinearScaleFactor = v; break;
-          case 147: y.DimensionLineGap = v; break;
-          case 271: y.DecimalPlaces = (short)v; break;
-          case 277: y.LinearUnitFormat = (LinearUnitFormat)(short)v; break;
-          case 340: { if (doc.GetCadObject((ulong)v) is not TextStyle s || s == d.Style.Style) continue; y.Style = s; break; }
-        }
-      } catch (Exception) { continue; }
-      key.Append('|').Append(code).Append('=').Append(p);
-    }
-    var k = key.ToString();
-    if (k == n) return n;
-    if (!own.TryGetValue(k, out var had)) { uint h = 2166136261; foreach (char c in k) h = (h ^ c) * 16777619; y.Name = n + Own + (h % 9000 + 1000) + ")"; own[k] = had = (y.Name, y); }
-    return had.name;
+  // Dimensions may carry their own settings on top of their style, by the numbers DWG has for them.
+  // They go out as "40=50;140=2.5"; core/src/draft/note.cpp knows what each means.
+  public const string Own = " (own ";                    // styles earlier versions made for them
+  string OwnCodes(Entity d) {
+    if (!d.ExtendedData.TryGet("ACAD", out var x)) return "";
+    return Codes.Write(Codes.Own(doc, x).Where(k => Codes.Known.Contains(k.Key)));
   }
 
   // Pages of PDFs come out as attached drawings, "file.pdf" or "file.pdf|page".
@@ -131,8 +93,9 @@ sealed class Reader {
     foreach (var l in doc.LineTypes) if (l.Name is not ("ByLayer" or "ByBlock")) row("T", l.Name, string.Join(",", l.Segments.Select(s => T.Str(s.Length))), l.Description);
     foreach (var l in doc.Layers) row("L", l.Name, Math.Max(1, Math.Abs(Ix(l.Color)) is 256 or 0 ? 7 : Math.Abs(Ix(l.Color))), Tc(l.Color), Lt(l.LineType), (int)l.LineWeight, l.IsOn, l.Flags.HasFlag(LayerFlags.Frozen), l.Flags.HasFlag(LayerFlags.Locked), l.PlotFlag, 0, "");
     foreach (var s in doc.TextStyles) if (!s.IsShapeFile && s.Name != "") row("S", s.Name, string.IsNullOrEmpty(s.Filename) ? "txt.shx" : s.Filename, s.Height, s.Width, s.ObliqueAngle);
-    foreach (var d in doc.DimensionStyles.Concat(own.Values.Select(x => x.style))) row("D", d.Name, d.Style?.Name ?? "Standard", d.ScaleFactor, d.ArrowSize, d.TextHeight, d.DimensionLineGap, d.ExtensionLineOffset, d.ExtensionLineExtension, d.LinearScaleFactor, d.DimensionLineIncrement,
-        Math.Clamp((int)d.LinearUnitFormat, 1, 6), (int)d.DecimalPlaces, d.Prefix ?? "", d.Suffix ?? "", Arrow(d), (int)d.TextVerticalAlignment != 0, !d.TextInsideHorizontal, ((int)d.ZeroHandling & 8) == 0);
+    foreach (var d in doc.DimensionStyles) row("D", d.Name, d.Style?.Name ?? "Standard", d.ScaleFactor, d.ArrowSize, d.TextHeight, d.DimensionLineGap, d.ExtensionLineOffset, d.ExtensionLineExtension, d.LinearScaleFactor, d.DimensionLineIncrement,
+        Math.Clamp((int)d.LinearUnitFormat, 1, 6), (int)d.DecimalPlaces, d.Prefix ?? "", d.Suffix ?? "", Arrow(d), (int)d.TextVerticalAlignment != 0, !d.TextInsideHorizontal, ((int)d.ZeroHandling & 8) == 0,
+        Codes.Write(Codes.Of(d)), Words(d));
     foreach (var l in Layouts()) {
       double w = l.PaperWidth, q = l.PaperHeight;
       // Margins and offsets are given for the sheet as it lies in the printer.
@@ -590,6 +553,14 @@ sealed class Reader {
 
   // What Akriti knows about a dimension and other programs only see in its picture: where its lines are broken, and a jogged radius.
   public const string App = "AKRITI";
+  // Settings DWG has no number for, as one or more strings after "LOOK".
+  public static string Words(CadObject d) {
+    if (!d.ExtendedData.TryGet(App, out var x)) return "";
+    var o = new StringBuilder();
+    bool on = false;
+    foreach (var r in x.Records) if (r is ACadSharp.XData.ExtendedDataString s) { if (on && s.Value is not ("BREAKS" or "JOG")) o.Append(s.Value); else on = s.Value == "LOOK"; }
+    return o.ToString();
+  }
   static List<double[]> Extra(Dimension d, string what) {
     var o = new List<double[]>();
     if (!d.ExtendedData.TryGet(App, out var x)) return o;
@@ -609,7 +580,7 @@ sealed class Reader {
     return r;
   }
   Rec Dim0(Dimension d) {
-    var r = new Rec { Type = "DIMENSION" }.Set("st", StyleOf(d), "Standard").Set("rw", d.Text ?? "").Set("bl", d.Block?.Name ?? "");
+    var r = new Rec { Type = "DIMENSION" }.Set("st", d.Style?.Name ?? "Standard", "Standard").Set("oc", OwnCodes(d)).Set("ov", Words(d)).Set("rw", d.Text ?? "").Set("bl", d.Block?.Name ?? "");
     var tx = d.IsTextUserDefinedLocation ? new[] { P(d.TextMiddlePoint) } : Array.Empty<double[]>();
     switch (d) {
       case DimensionLinear a: return r.Pts(new[] { P(a.FirstPoint), P(a.SecondPoint), P(a.DefinitionPoint) }.Concat(tx)).Set("ro", a.Rotation).Set("dm", "Linear");
@@ -624,9 +595,15 @@ sealed class Reader {
         if (Math.Abs(q) < 1e-12) return null;
         double m = x1 * y2 - y1 * x2, n = x3 * y4 - y3 * x4;
         var c = new[] { (m * (x3 - x4) - (x1 - x2) * n) / q, (m * (y3 - y4) - (y1 - y2) * n) / q };
-        double far(double x, double y) => Math.Abs(x - c[0]) + Math.Abs(y - c[1]);
-        var p1 = far(x1, y1) > far(x2, y2) ? new[] { x1, y1 } : new[] { x2, y2 };
-        var p2 = far(x3, y3) > far(x4, y4) ? new[] { x3, y3 } : new[] { x4, y4 };
+        // Of the four corners, the one its arc is in: legs that point the other way are turned round.
+        double ux = x2 - x1, uy = y2 - y1, wx = x4 - x3, wy = y4 - y3, k = ux * wy - uy * wx, ax = a.DimensionArc.X - c[0], ay = a.DimensionArc.Y - c[1];
+        double[] leg(double qx, double qy, double rx, double ry, double dx, double dy, double side) {
+          if (side < 0) { dx = -dx; dy = -dy; }
+          double d1 = (qx - c[0]) * dx + (qy - c[1]) * dy, d2 = (rx - c[0]) * dx + (ry - c[1]) * dy, l = Math.Sqrt(dx * dx + dy * dy);
+          return Math.Max(d1, d2) <= 1e-9 * l * l ? new[] { c[0] + dx / l * 1e-3, c[1] + dy / l * 1e-3 } : d1 > d2 ? new[] { qx, qy } : new[] { rx, ry };
+        }
+        var p1 = leg(x1, y1, x2, y2, ux, uy, (ax * wy - ay * wx) / k);
+        var p2 = leg(x3, y3, x4, y4, wx, wy, (ux * ay - uy * ax) / k);
         return r.Pts(new[] { c, p1, p2, P(a.DimensionArc) }).Set("dm", "Angular");
       }
       case DimensionOrdinate a: return r.Pts(new[] { P(a.FeatureLocation), P(a.LeaderEndpoint), P(a.DefinitionPoint) }).Set("dm", "Ordinate");

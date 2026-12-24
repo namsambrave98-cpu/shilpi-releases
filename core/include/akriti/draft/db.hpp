@@ -45,17 +45,20 @@ struct TextStyleDef {
 };
 
 struct DimStyleDef {
-  std::string name = "Standard", textStyle = "Standard";
+  // What a DWG has numbers for, as it writes them. Every setting goes by the names of the 3D side
+  // through dimSettings and setDimSetting (note.hpp); a new style looks like the standard one there.
+  std::string name = "Default", textStyle = "Standard";
   double scale = 1;                     // overall scale, multiplies every size below
-  double arrow = 2.5, text = 2.5, gap = 0.625, extOffset = 0.625, extBeyond = 1.25;
+  double arrow = 3, text = 3.5, gap = 1.2, extOffset = 1.4, extBeyond = 1.75;
   double lfac = 1;                      // measurement scale
-  double baseline = 3.75;               // spacing of baseline dimensions
+  double baseline = 8;                  // spacing of baseline dimensions
   int units = 2;                        // 1 scientific, 2 decimal, 3 engineering, 4 architectural, 5 fractional
-  int precision = 0;
+  int precision = 1;
   std::string prefix, suffix;
-  std::string arrowType = "Closed";     // Closed, Tick, Dot, Open, None
+  std::string arrowType = "Triangle";   // the first arrow, by its name in annotation::arrowNames
   bool textAbove = true, textAligned = true;
   bool zeroTrail = false;               // show trailing zeros
+  std::map<std::string, std::string> more;   // the other settings, only where they differ
   bool operator==(const DimStyleDef&) const = default;
 };
 
@@ -135,7 +138,7 @@ struct Tables {
   std::map<std::string, std::shared_ptr<const BlockDef>> blocks;
   // Settings for new objects.
   Props current;
-  std::string textStyle = "Standard", dimStyle = "Standard";
+  std::string textStyle = "Standard", dimStyle = "Default";
   double textHeight = 2.5;
   double ltscale = 1;
   // Units: how lengths and angles are shown.

@@ -546,6 +546,13 @@ ON_Object* Writer::Impl::note(const Annotation& src, ON_3dmObjectAttributes& att
     a.kind = a.points.size() > 1 ? "Leader" : "Text";
     if (a.kind == "Text") a.overrides["HorizontalAlign"] = "Center";
   }
+  // Kinds Rhino has no dimension for: a jogged radius is a radius there, the length of an arc a text.
+  if (a.kind == "Jogged") a.kind = "Radius", a.points.resize(3);
+  if (a.kind == "ArcLength") {
+    const auto box = annotation::textBox(a);
+    a.kind = "Text", a.text = a.display, a.points = {(box[0] + box[2]) * 0.5}, a.textAt.reset();
+    a.overrides["HorizontalAlign"] = "Center", a.overrides["VerticalAlign"] = "Middle";
+  }
   const ON_DimStyle& parent = *style(a.style);
   // Its own settings, as a style that is a child of the one it uses.
   Settings all = annotation::settings(doc, a.style);

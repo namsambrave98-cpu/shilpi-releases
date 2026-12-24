@@ -40,7 +40,7 @@ std::string low(std::string s) {
 }
 
 // The font file of a family in bold or italic. `lean` is set when there is no italic one.
-const draft::Font& fontOf(const Annotation& a, bool& lean) {
+std::string fileOf(const Annotation& a, bool& lean) {
   static const std::map<std::string, std::string> files = [] {
     std::map<std::string, std::string> m;
     for (auto& f : draft::fontNames()) m[low(f.substr(0, f.rfind('.')))] = f;
@@ -49,17 +49,17 @@ const draft::Font& fontOf(const Annotation& a, bool& lean) {
   std::string family = annotation::value(a, "Font");
   const bool bold = annotation::on(a, "Bold"), italic = annotation::on(a, "Italic");
   lean = italic;
-  if (!bold && !italic) return draft::fontNamed(family);
+  if (!bold && !italic) return family;
   std::string base = low(family);
   static const std::pair<const char*, const char*> shortNames[] = {{"arial", "arial"}, {"timesnewroman", "times"}, {"couriernew", "cour"}, {"liberationsansregular", "liberationsans"}};
   std::vector<std::string> bases{base};
   for (auto& [f, s] : shortNames)
     if (base == f) bases.push_back(s);
   if (base == "arial") bases.push_back("liberationsans");
-  auto pick = [&](std::initializer_list<const char*> ends) -> const draft::Font* {
+  auto pick = [&](std::initializer_list<const char*> ends) -> const std::string* {
     for (auto& b : bases)
       for (auto* e : ends)
-        if (auto it = files.find(b + e); it != files.end()) return &draft::fontNamed(it->second);
+        if (auto it = files.find(b + e); it != files.end()) return &it->second;
     return nullptr;
   };
   if (bold && italic)
@@ -68,8 +68,9 @@ const draft::Font& fontOf(const Annotation& a, bool& lean) {
     if (auto* f = pick({"italic", "i", "oblique"})) return lean = false, *f;
   if (bold)
     if (auto* f = pick({"bold", "bd", "b"})) return *f;
-  return draft::fontNamed(family);
+  return family;
 }
+const draft::Font& fontOf(const Annotation& a, bool& lean) { return draft::fontNamed(fileOf(a, lean)); }
 double widthIn(const draft::Font& f, const std::string& s) {
   double w = 0;
   for (char32_t c : draft::decode(s)) w += f.advance(c);
@@ -81,9 +82,17 @@ namespace annotation {
 
 // ---- letters --------------------------------------------------------------------------------------
 
+std::string fontFile(const Annotation& a, bool& lean) { return fileOf(a, lean); }
+
+// A drafting text style can make its letters narrower or wider.
+static double stretch(const Annotation& a) {
+  auto it = a.styled.find("WidthFactor");
+  return it == a.styled.end() ? 1 : std::strtod(it->second.c_str(), nullptr);
+}
+
 double textWidth(const Annotation& a, const std::string& s) {
   bool lean = false;
-  return widthIn(fontOf(a, lean), s);
+  return widthIn(fontOf(a, lean), s) * stretch(a);
 }
 
 bool plainFont(const Annotation& a) {
@@ -127,7 +136,7 @@ std::array<Vec3, 4> textBox(const Annotation& a) {
   const Vec3 x = a.runs[0].dir.normalized(), y = a.plane.normal().cross(x).normalized(), o = a.runs[0].at;
   double x0 = 1e300, x1 = -1e300, y0 = 1e300, y1 = -1e300;
   for (auto& r : a.runs) {
-    double w = widthIn(font, r.text) * r.height, u = (r.at - o).dot(x) - (r.align < 0 ? 0 : r.align == 0 ? w / 2 : w), v = (r.at - o).dot(y);
+    double w = widthIn(font, r.text) * r.height * stretch(a), u = (r.at - o).dot(x) - (r.align < 0 ? 0 : r.align == 0 ? w / 2 : w), v = (r.at - o).dot(y);
     x0 = std::min(x0, u), x1 = std::max(x1, u + w), y0 = std::min(y0, v), y1 = std::max(y1, v + r.height);
   }
   auto at = [&](double u, double v) { return o + x * u + y * v; };
@@ -256,8 +265,7 @@ struct Sketch {
   Plane& pl;
   Vec3 n;
   double k, h, spacing, gap;
-  BRep_Builder b;
-  TopoDS_Compound c;
+  std::vector<Stroke> out;
 
   explicit Sketch(Annotation& an) : a(an), pl(an.plane) {
     pl.xAxis = pl.xAxis.normalized();
@@ -267,23 +275,20 @@ struct Sketch {
     a.height = h;
     a.runs.clear();
     a.fills.clear();
-    b.MakeCompound(c);
   }
   double size(const char* key) const { return number(a, key) * k; }
 
-  void edge(const TopoDS_Shape& e) { b.Add(c, e); }
   void line(const Vec3& p, const Vec3& q) {
-    if ((q - p).length() > kTol) edge(BRepBuilderAPI_MakeEdge(occ::P(p), occ::P(q)).Edge());
+    if ((q - p).length() > kTol) out.push_back({Stroke::Line, p, q, {}, 0, {}});
   }
   void path(const std::vector<Vec3>& p) {
     for (std::size_t i = 1; i < p.size(); ++i) line(p[i - 1], p[i]);
   }
   void arc(const Vec3& centre, const Vec3& from, double sweepDeg) {
     if (sweepDeg < 1e-4 || from.length() < kTol) return;
-    GC_MakeArcOfCircle mk(occ::P(centre + from), occ::P(centre + turned(from, n, sweepDeg / 2)), occ::P(centre + turned(from, n, sweepDeg)));
-    if (mk.IsDone()) edge(BRepBuilderAPI_MakeEdge(mk.Value()).Edge());
+    out.push_back({Stroke::Arc, centre + from, centre + turned(from, n, sweepDeg), centre, sweepDeg, {}});
   }
-  void vertex(const Vec3& p) { edge(BRepBuilderAPI_MakeVertex(occ::P(p)).Vertex()); }
+  void vertex(const Vec3& p) { out.push_back({Stroke::Point, p, p, {}, 0, {}}); }
   double arrow(const std::string& name, const Vec3& tip, const Vec3& dir, double sz) {
     std::vector<std::vector<Vec3>> fills, lines;
     double back = annotation::arrow(name, tip, dir, n, sz, fills, lines);
@@ -382,7 +387,7 @@ Block figures(Sketch& s, Block* below) {
   Annotation& a = s.a;
   const double v = measure(a);
   const bool length = a.kind == "Linear" || a.kind == "Aligned" || a.kind == "Rotated" || a.kind == "Radius" || a.kind == "Diameter" ||
-                      a.kind == "Ordinate" || a.kind == "CurveLength";
+                      a.kind == "Ordinate" || a.kind == "CurveLength" || a.kind == "ArcLength" || a.kind == "Jogged";
   auto write = [&](double x) { return a.kind == "Angle" ? annotation::formatAngle(a, x) : annotation::formatLength(a, x); };
   auto tolerance = [&](double x) {  // tolerances have places of their own
     Annotation t = a;
@@ -409,7 +414,7 @@ Block figures(Sketch& s, Block* below) {
     double f = a.kind == "Angle" ? 1 : number(a, "LengthFactor");
     upper = tolerance(v * f + up * per), lower = tolerance(v * f - lo * per);
     measured = formatMeasure(a, 0);
-    measured = a.kind == "Radius" ? "R" : a.kind == "Diameter" ? "\xC3\x98" : "";
+    measured = a.kind == "Radius" || a.kind == "Jogged" ? "R" : a.kind == "ArcLength" ? "\xE2\x8C\x92" : a.kind == "Diameter" ? "\xC3\x98" : "";
   }
   if (isDimension(a) && a.kind != "CentreMark") measured = value(a, "Prefix") + measured + value(a, "Suffix");
   if (length && on(a, "Alternate")) {
@@ -592,9 +597,13 @@ double measure(const Annotation& a) {
     double v = (p[1] - p[0]).dot(d) * a.measureScale;
     return a.kind == "Rotated" ? std::abs(v) : v;
   }
-  if ((a.kind == "Radius" || a.kind == "Diameter") && p.size() >= 2) {
+  if (a.kind == "ArcLength" && p.size() >= 4) {
+    const Vec3 d1 = inPlane(pl, p[1] - p[0]), d2 = inPlane(pl, p[2] - p[0]);
+    return d1.length() * ccw(d1, d2, pl.normal()) * kPi / 180 * a.measureScale;
+  }
+  if ((a.kind == "Radius" || a.kind == "Diameter" || a.kind == "Jogged") && p.size() >= 2) {
     double r = inPlane(pl, p[1] - p[0]).length();
-    return (a.kind == "Radius" ? r : 2 * r) * a.measureScale;
+    return (a.kind == "Diameter" ? 2 * r : r) * a.measureScale;
   }
   if (a.kind == "Angle" && p.size() >= 4) {
     Vec3 n = pl.normal(), d1 = inPlane(pl, p[1] - p[0]), d2 = inPlane(pl, p[2] - p[0]), l = inPlane(pl, p[3] - p[0]);
@@ -606,7 +615,8 @@ double measure(const Annotation& a) {
 }
 
 std::string formatMeasure(const Annotation& a, double v) {
-  if (a.kind == "Radius") return "R" + annotation::formatLength(a, v);
+  if (a.kind == "ArcLength") return "\xE2\x8C\x92" + annotation::formatLength(a, v);  // ⌒
+  if (a.kind == "Radius" || a.kind == "Jogged") return "R" + annotation::formatLength(a, v);
   if (a.kind == "Diameter") return "\xC3\x98" + annotation::formatLength(a, v);  // Ø
   if (a.kind == "Angle") return annotation::formatAngle(a, v);
   if (a.kind == "Area") return annotation::formatArea(a, v);
@@ -616,6 +626,30 @@ std::string formatMeasure(const Annotation& a, double v) {
 }
 
 TopoDS_Shape build(Annotation& a) {
+  const auto strokes = draw(a);
+  const Vec3 n = a.plane.normal();
+  BRep_Builder b;
+  TopoDS_Compound c;
+  b.MakeCompound(c);
+  for (auto& s : strokes) {
+    if (s.kind == Stroke::Line) b.Add(c, BRepBuilderAPI_MakeEdge(occ::P(s.a), occ::P(s.b)).Edge());
+    if (s.kind == Stroke::Curve) {
+      Handle(TColgp_HArray1OfPnt) pts = new TColgp_HArray1OfPnt(1, int(s.through.size()));
+      for (std::size_t i = 0; i < s.through.size(); ++i) pts->SetValue(int(i) + 1, occ::P(s.through[i]));
+      GeomAPI_Interpolate ip(pts, false, 1e-6);
+      ip.Perform();
+      if (ip.IsDone()) b.Add(c, BRepBuilderAPI_MakeEdge(ip.Curve()).Edge());
+    }
+    if (s.kind == Stroke::Point) b.Add(c, BRepBuilderAPI_MakeVertex(occ::P(s.a)).Vertex());
+    if (s.kind == Stroke::Arc) {
+      GC_MakeArcOfCircle mk(occ::P(s.a), occ::P(s.centre + turned(s.a - s.centre, n, s.sweep / 2)), occ::P(s.b));
+      if (mk.IsDone()) b.Add(c, BRepBuilderAPI_MakeEdge(mk.Value()).Edge());
+    }
+  }
+  return c;
+}
+
+std::vector<Stroke> draw(Annotation& a) {
   Sketch s(a);
   Plane& pl = s.pl;
   const Vec3 n = s.n;
@@ -727,19 +761,23 @@ TopoDS_Shape build(Annotation& a) {
       leaderText(s, bl, p[2], tip, horizontal, above, true, s.size("LandingLength"));
     }
     centreMark(s, c, r);
-  } else if (a.kind == "Angle") {
+  } else if (a.kind == "Angle" || a.kind == "ArcLength") {
     need(4);
+    const bool turn360 = a.kind == "ArcLength";      // from the start to the end of the arc, never the other way round
     const Vec3 v = p[0];
     Vec3 d1 = (p[1] - v).normalized(), d2 = (p[2] - v).normalized();
     if (d1.length() < 0.5 || d2.length() < 0.5) throw GeometryError("the angle legs need length");
     double l1 = (p[1] - v).length(), l2 = (p[2] - v).length();
     const double R = (p[3] - v).length();
     if (R < kTol) throw GeometryError("pick the arc location away from the vertex");
-    if (ccw(d1, p[3] - v, n) > ccw(d1, d2, n)) std::swap(d1, d2), std::swap(l1, l2);
+    if (!turn360 && ccw(d1, p[3] - v, n) > ccw(d1, d2, n)) std::swap(d1, d2), std::swap(l1, l2);
     const double sweep = ccw(d1, d2, n), arcLen = R * sweep * kPi / 180;
     if (sweep < 1e-6) throw GeometryError("the two directions are the same");
-    if (on(a, "ExtensionLine1") && R > l1 + s.size("ExtensionOffset")) s.line(v + d1 * (l1 + s.size("ExtensionOffset")), v + d1 * (R + s.size("ExtensionBeyond")));
-    if (on(a, "ExtensionLine2") && R > l2 + s.size("ExtensionOffset")) s.line(v + d2 * (l2 + s.size("ExtensionOffset")), v + d2 * (R + s.size("ExtensionBeyond")));
+    for (auto [key, d, l] : {std::tuple{"ExtensionLine1", d1, l1}, std::tuple{"ExtensionLine2", d2, l2}}) {
+      if (!on(a, key)) continue;
+      if (turn360) extensionLine(s, v + d * l, v + d * R, d);
+      else if (R > l + s.size("ExtensionOffset")) s.line(v + d * (l + s.size("ExtensionOffset")), v + d * (R + s.size("ExtensionBeyond")));
+    }
     Block bl = figures(s, nullptr);
     const double asz = s.size("ArrowSize"), deg = 180 / kPi / R;     // degrees for one mm of arc
     const std::string place = value(a, "TextPlace"), a1 = value(a, "Arrow1"), a2 = value(a, "Arrow2"), fitA = value(a, "ArrowFit");
@@ -771,6 +809,34 @@ TopoDS_Shape build(Annotation& a) {
     } else {
       span(-2 * asz * deg, -b1 * deg), span(0, sweep), span(sweep + b2 * deg, sweep + 2 * asz * deg);
     }
+  } else if (a.kind == "Jogged") {
+    // The radius of a curve whose centre is too far away to show: from the curve along the radius,
+    // across at the jog, then on to a centre shown in its place.
+    need(5);
+    const Vec3 c = p[0];
+    const double r = (p[1] - c).length(), asz = s.size("ArrowSize");
+    if (r < kTol) throw GeometryError("the circle has no size");
+    Vec3 u = (p[2] - c).normalized();
+    if (u.length() < 0.5) u = (p[1] - c) / r;
+    const Vec3 w = n.cross(u), rim = c + u * r;
+    const bool outside = (p[2] - c).length() > r;
+    const double side = (p[3] - c).dot(w), half = std::max(std::abs(side) / 2, asz / 2), from = std::min((p[3] - c).dot(u), r);
+    const double lo = from + half, hi = std::max(lo, std::max((p[3] - c).dot(u), r) - half - asz), jog = std::clamp((p[4] - c).dot(u), lo, hi);
+    const Vec3 j1 = c + u * (jog + half), j2 = c + u * (jog - half) + w * side;
+    const double back = s.arrow(value(a, "Arrow1"), rim, u, asz);
+    s.line(rim - u * back, j1);
+    if (std::abs(side) < asz) {
+      const Vec3 m = (j1 + j2) * 0.5, z = w * (asz / 2);
+      s.path({j1, m + u * (half / 2) + z, m - u * (half / 2) - z, j2});
+    } else {
+      s.line(j1, j2);
+    }
+    s.line(j2, p[3]);
+    if (outside) s.line(rim, p[2]);
+    Block bl = figures(s, nullptr);
+    const Vec3 dir = value(a, "TextAngle") == "Horizontal" ? pl.xAxis : readable(pl, u);
+    if (a.textAt) s.place(bl, project(pl, *a.textAt), 0, 0, dir);
+    else s.place(bl, p[2] + n.cross(dir).normalized() * s.gap, 0, -1, dir);
   } else if (a.kind == "Ordinate") {
     need(4);
     Vec3 ax = inPlane(pl, p[3] - p[0]).normalized(), run = n.cross(ax).normalized();
@@ -806,12 +872,7 @@ TopoDS_Shape build(Annotation& a) {
       auto l = q;
       l[0] = q[0] - d.normalized() * back;
       if (how == "Curved" && l.size() > 2) {
-        Handle(TColgp_HArray1OfPnt) pts = new TColgp_HArray1OfPnt(1, int(l.size()));
-        for (std::size_t i = 0; i < l.size(); ++i) pts->SetValue(int(i) + 1, occ::P(l[i]));
-        GeomAPI_Interpolate ip(pts, false, 1e-6);
-        ip.Perform();
-        if (ip.IsDone()) s.edge(BRepBuilderAPI_MakeEdge(ip.Curve()).Edge());
-        else s.path(l);
+        s.out.push_back({Stroke::Curve, l.front(), l.back(), {}, 0, l});
       } else {
         s.path(l);
       }
@@ -831,7 +892,7 @@ TopoDS_Shape build(Annotation& a) {
     a.textDir = pl.xAxis;
     a.textPoint = p.empty() ? pl.origin : p[0];
   }
-  return s.c;
+  return std::move(s.out);
 }
 
 TopoDS_Shape mapAnnotation(Annotation& a, const PointMap& f) {

@@ -152,6 +152,7 @@ struct Entity {
   std::vector<Attrib> attribs;                       // AttDef: one, tag and default
   // Dimension: "Linear", "Aligned", "Radius", "Diameter", "Angular", "Ordinate", "ArcLength"
   std::string dim;
+  std::map<std::string, std::string> own;            // Dimension, Leader: settings of this one, over its style's. See note.hpp
   std::string space;                                 // "" = model, else the layout it lies on
   std::string field;                                 // Text and MText that work themselves out: the wording, with %<...>%. See fields.hpp
   std::string raw;                                   // Text and MText from a file: with its formatting codes

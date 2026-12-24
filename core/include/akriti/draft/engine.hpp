@@ -96,7 +96,8 @@ using Preview = std::function<void(P2 cursor, std::vector<Entity>& out)>;
 
 struct Ask {
   std::string prompt;                       // "Specify next point"
-  std::vector<std::string> keys;            // "Close", "Undo": typed by their capitals or clicked
+  std::vector<std::string> keys;            // "Close", "Undo", "Continue=No": typed by their capitals or clicked
+  std::vector<std::string> quiet;           // taken when typed, but not offered
   std::string def;                          // shown in <>; Enter gives Reply::Enter
   unsigned want = WantPoint;
   std::optional<P2> base;                   // rubber band from here; distances and angles measure from here
@@ -115,7 +116,8 @@ struct Reply {
   bool crossing = false, shift = false;
   std::vector<Id> ids;                      // Pick while selecting: many at once
   bool clicked = false;                     // Number: came from a point, kept in p
-  bool key(const char* k) const { return kind == Key && s == k; }
+  // The option by its name; "Continue=No" is Continue.
+  bool key(const char* k) const { return kind == Key && (s == k || (s.find('=') != std::string::npos && s.substr(0, s.find('=')) == k)); }
   explicit operator bool() const { return kind != None; }
 };
 

@@ -3,6 +3,7 @@
 
 #include <akriti/draft/constrain.hpp>
 #include <akriti/draft/dims.hpp>
+#include <akriti/draft/note.hpp>
 #include <akriti/draft/display.hpp>
 
 #define STB_IMAGE_WRITE_STATIC
@@ -127,7 +128,7 @@ std::vector<double> numbers(std::string_view s) {
 
 bool formatted(EType t) { return t == EType::Text || t == EType::MText || t == EType::Dimension || t == EType::Leader; }
 
-void write(std::string& o, const Entity& e, const std::string& picture = "", const std::string& around = "") {
+void write(std::string& o, const Entity& e, const std::string& picture = "", const std::string& around = "", const std::string& own = "", const std::string& codes = "") {
   static const Entity d;
   o += "E\t";
   o += typeName(e.type);
@@ -163,10 +164,13 @@ void write(std::string& o, const Entity& e, const std::string& picture = "", con
     n.insert(n.end(), l.dashes.begin(), l.dashes.end());
     numbers(o, n);
   }
-  S("bl", picture.empty() ? e.block : picture, ""); N("sx", e.sx, 1); N("sy", e.sy, 1); S("dm", e.dim, ""); S("gr", e.group, ""); S("so", around, "");
+  S("bl", picture.empty() ? e.block : picture, ""); N("sx", e.sx, 1); N("sy", e.sy, 1); S("dm", e.dim, ""); S("gr", e.group, ""); S("ov", own, ""); S("oc", codes, ""); S("so", around, "");
   o += '\n';
   for (auto& a : e.attribs) Row(o, "A") << a.tag << a.value << a.pos.x << a.pos.y << a.height << a.rotation << a.field;
 }
+
+// Arrows as earlier versions and the DWG helper call them.
+std::string arrowName(const std::string& n) { return n == "Closed" || n.empty() ? "Triangle" : n == "Open" ? "OpenArrow" : n; }
 
 std::optional<Entity> read(const std::vector<std::string_view>& f) {
   if (f.size() < 2) return {};
@@ -223,6 +227,8 @@ std::optional<Entity> read(const std::vector<std::string_view>& f) {
     else if (is("sy")) e.sy = num(v);
     else if (is("dm")) e.dim = unesc(v);
     else if (is("gr")) e.group = unesc(v);
+    else if (is("ov")) { for (auto& [n, w] : readSettings(unesc(v))) e.own[n] = w; }
+    else if (is("oc")) e.own["codes"] = unesc(v);            // worked out once the styles are known
   }
   if (formatted(e.type) && !e.raw.empty()) {
     const bool multi = e.type != EType::Text;
@@ -251,7 +257,8 @@ std::string writeDrawing(const MemDb& db, bool pictures, const std::string& fold
   for (auto& l : t.linetypes) { std::string d; numbers(d, l.dashes); Row(o, "T") << l.name << d << l.description; }
   for (auto& l : t.layers) Row(o, "L") << l.name << l.color << color(l.trueColor) << l.linetype << l.lineweight << l.on << l.frozen << l.locked << l.plot << l.transparency << l.description;
   for (auto& s : t.textStyles) Row(o, "S") << s.name << s.font << s.height << s.widthFactor << s.oblique;
-  for (auto& s : t.dimStyles) Row(o, "D") << s.name << s.textStyle << s.scale << s.arrow << s.text << s.gap << s.extOffset << s.extBeyond << s.lfac << s.baseline << s.units << s.precision << s.prefix << s.suffix << s.arrowType << s.textAbove << s.textAligned << s.zeroTrail;
+  for (auto& s : t.dimStyles) Row(o, "D") << s.name << s.textStyle << s.scale << s.arrow << s.text << s.gap << s.extOffset << s.extBeyond << s.lfac << s.baseline << s.units << s.precision << s.prefix << s.suffix << s.arrowType << s.textAbove << s.textAligned << s.zeroTrail
+      << (pictures ? writeCodes(dimCodes(s, t)) : "") << writeSettings(pictures ? dwgCannot(s.more) : s.more);
   for (auto& l : t.layouts) Row(o, "P") << l.name << l.width << l.height << l.margin << l.paper << l.plotStyle << l.unit << l.ox << l.oy;
   Row(o, "G") << t.limLo.x << t.limLo.y << t.limHi.x << t.limHi.y << t.mlineStyle << t.leaderStyle;
   if (!t.ucs.plain()) Row(o, "C") << t.ucs.name << t.ucs.origin.x << t.ucs.origin.y << t.ucs.angle;
@@ -284,12 +291,19 @@ std::string writeDrawing(const MemDb& db, bool pictures, const std::string& fold
     return so;
   };
   auto each = [&](std::string& to, const Entity& e) {
-    if (!pictures || e.type != EType::Dimension || (!e.block.empty() && t.block(e.block))) return write(to, e, "", &to == &after ? around(e) : "");
+    // Its own settings: a DWG takes those it has numbers for.
+    const std::string codes = pictures ? writeCodes(ownCodes(e, t)) : "", own = writeSettings(pictures ? dwgCannot(e.own) : e.own);
+    if (pictures && e.type == EType::Leader && e.height <= 0) {
+      Entity q = e;
+      q.height = dimNumber(e, t, "TextHeight") * dimNumber(e, t, "ModelScale") / (e.space.empty() ? drawingMm(t) : 1);
+      return write(to, q, "", &to == &after ? around(e) : "", own, codes);
+    }
+    if (!pictures || e.type != EType::Dimension || (!e.block.empty() && t.block(e.block))) return write(to, e, "", &to == &after ? around(e) : "", own, codes);
     const std::string name = "*Dnew" + std::to_string(++drawn);
     Row(o, "B") << name << 0.0 << 0.0 << "";
     for (auto& q : drawDimension(e, t)) write(o, q);
     o += "/B\n";
-    write(to, e, name);
+    write(to, e, name, "", own, codes);
   };
   for (auto& [k, b] : t.blocks) {
     if (fromXref(b->name)) continue;                      // read again from the other drawing
@@ -321,6 +335,7 @@ bool readDrawing(const std::string& text, MemDb& db, std::string& why) {
   t.linetypes.clear();
   t.textStyles.clear();
   t.dimStyles.clear();
+  std::vector<std::pair<std::string, std::string>> looks;  // of each dimension style: numbers of a DWG, and other settings by name
   std::vector<Entity> all;
   std::vector<int> nth;                                    // where each object of the list went, -1 = refused
   std::vector<std::pair<std::size_t, std::string>> follow;
@@ -388,8 +403,10 @@ bool readDrawing(const std::string& text, MemDb& db, std::string& why) {
     } else if (f[0] == "D") {
       DimStyleDef k;
       k.name = S(1); k.textStyle = S(2); k.scale = N(3) > 0 ? N(3) : 1; k.arrow = N(4); k.text = N(5) > 0 ? N(5) : 2.5; k.gap = N(6); k.extOffset = N(7); k.extBeyond = N(8); k.lfac = N(9) != 0 ? N(9) : 1; k.baseline = N(10);
-      k.units = std::clamp(I(11), 1, 6); k.precision = std::clamp(I(12), 0, 8); k.prefix = S(13); k.suffix = S(14); k.arrowType = S(15); k.textAbove = I(16); k.textAligned = I(17); k.zeroTrail = I(18);
-      if (!k.name.empty()) t.dimStyles.push_back(k);
+      k.units = std::clamp(I(11), 1, 6); k.precision = std::clamp(I(12), 0, 8); k.prefix = S(13); k.suffix = S(14); k.arrowType = arrowName(S(15)); k.textAbove = I(16); k.textAligned = I(17); k.zeroTrail = I(18);
+      if (k.name.empty()) continue;
+      t.dimStyles.push_back(k);
+      looks.push_back({S(19), S(20)});
     } else if (f[0] == "P") {
       LayoutDef k;
       k.name = S(1); k.width = N(2) > 1 ? N(2) : 420; k.height = N(3) > 1 ? N(3) : 297; k.margin = N(4); k.paper = S(5); if (f.size() > 6 && !S(6).empty()) k.plotStyle = S(6);
@@ -435,6 +452,28 @@ bool readDrawing(const std::string& text, MemDb& db, std::string& why) {
   for (auto& l : standardLinetypes(true)) if (!t.linetype(l.name)) t.linetypes.push_back(l);
   if (t.textStyles.empty()) t.textStyles.push_back({});
   if (t.dimStyles.empty()) t.dimStyles.push_back({});
+  // Now that the units and text styles are known.
+  for (std::size_t i = 0; i < looks.size(); ++i) {
+    DimStyleDef k = t.dimStyles[i];
+    if (!looks[i].first.empty()) applyCodes(t, k, readCodes(looks[i].first));
+    const Settings words = readSettings(looks[i].second);
+    if (looks[i].first.empty()) k.more = words;            // exactly as it was
+    else {
+      if (auto u = words.find("LengthUnits"); u != words.end()) k.more["LengthUnits"] = u->second;   // the factor counts it in already
+      for (auto& [n, v] : words) if (n != "MeasureScale" && n != "LengthUnits") try { setDimSetting(t, k, n, v); } catch (const std::exception&) {}
+      if (auto u = words.find("ShowUnits"); u != words.end() && u->second == "Yes")   // it stands in the suffix for other programs
+        for (const char* w : {" mm", " cm", " m", "\"", "'"}) if (k.suffix.rfind(w, 0) == 0) { k.suffix.erase(0, std::string(w).size()); break; }
+    }
+    t.dimStyles[i] = k;
+  }
+  auto dress = [&](Entity& e) { if (auto c = e.own.find("codes"); c != e.own.end()) { const auto n = readCodes(c->second); e.own.erase(c); Entity q = e; q.own.clear(); ownFromCodes(q, t, n); for (auto& [k, v] : e.own) q.own[k] = v; e.own = q.own; } };
+  for (auto& e : all) dress(e);
+  for (auto& [n, b] : t.blocks)
+    if (std::any_of(b->entities.begin(), b->entities.end(), [](auto& e) { return e.own.count("codes") != 0; })) {
+      auto q = std::make_shared<BlockDef>(*b);
+      for (auto& e : q->entities) dress(e);
+      b = q;
+    }
   if (!t.layer(t.current.layer)) t.current.layer = "0";
   if (!t.textStyleDef(t.textStyle)) t.textStyle = t.textStyles[0].name;
   bool have = false;

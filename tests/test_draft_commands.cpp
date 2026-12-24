@@ -382,13 +382,13 @@ TEST_CASE("draft dimensions") {
   a("DLI 0,0 10,0 T about <> mm;5,-9");
   CHECK(dimensionText(a.last(), a.db.tables()) == "about 10 mm");
   CHECK(expand(a.last(), a.db.tables()).size() >= 6);
-  a("LE 0,0 5,5 9,5 note here;");
+  a("LE 0,0 5,5 9,5 ;note here;");
   CHECK(a.last().text == "note here");
   Rig q;
   q("REC 0,0 10,5")("REC 20,0 25,5")("QDIM ALL ; 0,-5");
   CHECK(q.of(EType::Dimension) == 3);
   Rig d;
-  d("L 0,0 10,0 ;")("C 50,0 5")("DIM 5,0 5,5 55,0 60,9 ;");
+  d("L 0,0 10,0 ;")("C 50,0 5")("SMARTDIM 5,0 5,5 55,0 60,9 ;");
   CHECK(d.of(EType::Dimension) == 2);
   d("DIMARC 0,0");
   CHECK(d.of(EType::Dimension) == 2);

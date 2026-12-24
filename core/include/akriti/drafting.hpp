@@ -41,12 +41,23 @@ TopoDS_Shape extendCurve(const TopoDS_Shape& curve, const Vec3& pick, double len
 //   Angle       [vertex, point on first leg, point on second leg, arc location]; measures the side the arc is on
 //   Ordinate    [base point, measured point, end of the leader, base point + measuring direction]
 //   CentreMark  [centre, point on the circle]
+//   ArcLength   [centre, start of the arc, end of the arc, dimension line location]; anticlockwise on the plane
+//   Jogged      [centre, point on the circle, text location, centre shown instead, where the line bends]
 //   Leader      [arrow tip, bends..., text location]
 //   Area, CurveLength, Volume   as Text or Leader; measured from `refs`
 //   Table       [top left corner]; `text` holds rows on lines and cells between tabs
 // Fills in everything below "Filled in by" and returns the lines. annotation::resolve first
 // takes the style and the measured objects from the document.
 TopoDS_Shape build(Annotation& a);
+// The same as plain lines and arcs, for the drafting screen.
+struct Stroke {
+  enum Kind { Line, Arc, Curve, Point } kind = Line;
+  Vec3 a, b;                          // from, to
+  Vec3 centre;                        // Arc: anticlockwise on the annotation's plane
+  double sweep = 0;                   // Arc: degrees
+  std::vector<Vec3> through;          // Curve
+};
+std::vector<Stroke> draw(Annotation& a);
 // The way a Linear dimension from p to q measures when its line goes through `at`.
 Vec3 linearAxis(const Plane& pl, const Vec3& p, const Vec3& q, const Vec3& at);
 // The measured value for a dimension (mm, mm2, mm3 or degrees); 0 for text and leaders.

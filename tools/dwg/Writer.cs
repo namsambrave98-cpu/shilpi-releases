@@ -117,7 +117,20 @@ sealed class Writer {
       if (y.TextInsideHorizontal == B(d[16])) y.TextInsideHorizontal = y.TextOutsideHorizontal = !B(d[16]);
       bool zeros = ((int)y.ZeroHandling & 8) == 0;
       if (zeros != B(d[17])) y.ZeroHandling = (ZeroHandling)(B(d[17]) ? (int)y.ZeroHandling & ~8 : (int)y.ZeroHandling | 8);
+      if (d.Length > 18 && d[18] != "") Codes.Apply(doc, y, Codes.Read(d[18]));
+      Look(y, d.Length > 19 ? d[19] : "");
       return y;
+  }
+  // Settings DWG has no number for travel along as text; other programs pass them by.
+  static void Look(CadObject o, string words) {
+    if (Reader.Words(o) == words) return;
+    var l = new List<ACadSharp.XData.ExtendedDataRecord>();
+    if (words != "") {
+      l.Add(new ACadSharp.XData.ExtendedDataString("LOOK"));
+      for (int i = 0; i < words.Length; i += 200) l.Add(new ACadSharp.XData.ExtendedDataString(words.Substring(i, Math.Min(200, words.Length - i))));
+    }
+    if (o.ExtendedData.TryGet(Reader.App, out var had)) { had.Records.Clear(); had.Records.AddRange(l); }
+    else if (l.Count > 0) o.ExtendedData.Add(Reader.App, new ACadSharp.XData.ExtendedData(l));
   }
   void Settings() {
     var u = s.U;
@@ -677,6 +690,8 @@ sealed class Writer {
     var own = new List<ACadSharp.XData.ExtendedDataRecord>();
     if (r.S("ft") != "") { own.Add(new ACadSharp.XData.ExtendedDataString("BREAKS")); foreach (var q in T.Verts(r.S("ft")).Take(200)) own.Add(new ACadSharp.XData.ExtendedDataWorldCoordinate(P(q))); }
     if (r.S("dm") == "Jogged" && v.Length > 4) { own.Add(new ACadSharp.XData.ExtendedDataString("JOG")); own.Add(new ACadSharp.XData.ExtendedDataWorldCoordinate(P(v[3]))); own.Add(new ACadSharp.XData.ExtendedDataWorldCoordinate(P(v[4]))); }
+    if (r.S("ov") is var words && words != "") { own.Add(new ACadSharp.XData.ExtendedDataString("LOOK")); for (int i = 0; i < words.Length; i += 200) own.Add(new ACadSharp.XData.ExtendedDataString(words.Substring(i, Math.Min(200, words.Length - i)))); }
+    Codes.SetOwn(doc, d, Codes.Read(r.S("oc")));
     if (d.ExtendedData.TryGet(Reader.App, out var had)) { had.Records.Clear(); had.Records.AddRange(own); }
     else if (own.Count > 0) d.ExtendedData.Add(Reader.App, new ACadSharp.XData.ExtendedData(own));
     if (text is { } m) { d.TextMiddlePoint = m; d.IsTextUserDefinedLocation = true; }

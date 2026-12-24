@@ -118,6 +118,7 @@ add_library(akriti_core
   src/draft/db.cpp
   src/draft/text.cpp
   src/draft/dims.cpp
+  src/draft/note.cpp
   src/draft/hatch.cpp
   src/draft/display.cpp
   src/draft/file.cpp

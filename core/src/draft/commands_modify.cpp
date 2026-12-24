@@ -1213,7 +1213,7 @@ Task<> cmdMatchprop(Session& s) {
       e.props = src.props;
       bool txt = e.type == EType::Text || e.type == EType::MText;
       if (txt && (src.type == EType::Text || src.type == EType::MText)) e.height = src.height, e.style = src.style, e.widthFactor = src.widthFactor;
-      if (e.type == EType::Dimension && src.type == EType::Dimension) e.style = src.style;
+      if ((e.type == EType::Dimension && src.type == EType::Dimension) || (e.type == EType::Leader && src.type == EType::Leader)) e.style = src.style, e.own = src.own, e.block.clear();
       if (e.type == EType::Hatch && src.type == EType::Hatch) e.pattern = src.pattern, e.patternScale = src.patternScale, e.patternAngle = src.patternAngle, e.patternLines = src.patternLines;
       s.db.set(i, e);
     };

@@ -265,15 +265,16 @@ TEST_CASE("draft DIMBREAK, DIMJOGGED, DIMOVERRIDE, MLEADERSTYLE") {
   CHECK(drawDimension(r.last(), r.db.tables()).size() >= 5);
   const std::string was = r.last().style;
   r("DIMOVERRIDE DIMTXT;7;DIMDEC;2;;ALL ;");
-  CHECK(r.last().style != was);
-  NEAR(r.db.tables().dimStyleDef(r.last().style).text, 7);
-  CHECK(r.db.tables().dimStyleDef(r.last().style).precision == 2);
-  NEAR(r.db.tables().dimStyleDef(was).text, 2.5);
+  CHECK(r.last().style == was);
+  CHECK(r.last().own.at("TextHeight") == "7");
+  CHECK(r.last().own.at("Precision") == "2");
+  NEAR(r.db.tables().dimStyleDef(was).text, 3.5);
   r("DIMOVERRIDE Clear;ALL ;");
+  CHECK_FALSE(r.last().own.count("TextHeight"));
   CHECK(r.last().style == was);
   r("MLEADERSTYLE N Notes;T 5 Y D X")("MLEADER 0,0 10,10 ; hello;");
   CHECK(r.last().style == "Notes");
-  NEAR(r.last().height, 5);
+  NEAR(r.db.tables().dimStyleDef("Notes").text, 5);
   r("MLEADERSTYLE F")("MLEADER 0,0 10,10 ; hello;");
   CHECK(r.last().style == was);
 }

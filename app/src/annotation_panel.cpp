@@ -80,7 +80,7 @@ bool control(const StyleField& f, std::string& value, std::map<std::string, std:
 
 // Which groups of settings mean something for a kind of annotation.
 bool groupFits(const std::string& group, const std::string& kind) {
-  const bool line = kind == "Linear" || kind == "Aligned" || kind == "Rotated", round = kind == "Radius" || kind == "Diameter";
+  const bool line = kind == "Linear" || kind == "Aligned" || kind == "Rotated" || kind == "ArcLength", round = kind == "Radius" || kind == "Diameter" || kind == "Jogged";
   if (group == "Text") return kind != "CentreMark";
   if (group == "Dimension lines") return line || round || kind == "Angle" || kind == "CentreMark";
   if (group == "Dimension text") return line || round || kind == "Angle";
@@ -94,7 +94,7 @@ bool groupFits(const std::string& group, const std::string& kind) {
 }
 
 bool fieldFits(const std::string& key, const std::string& kind) {
-  const bool round = kind == "Radius" || kind == "Diameter", dim = kind != "Text" && kind != "Table" && kind != "Leader" && kind != "Dot";
+  const bool round = kind == "Radius" || kind == "Diameter" || kind == "Jogged", dim = kind != "Text" && kind != "Table" && kind != "Leader" && kind != "Dot";
   if (key == "HorizontalAlign" || key == "VerticalAlign" || key == "WrapWidth") return !dim && kind != "Dot";
   if (key == "BaselineSpacing") return false;  // for dimensions yet to be drawn
   if (key == "CentreMark" || key == "CentreMarkSize") return round || kind == "CentreMark";

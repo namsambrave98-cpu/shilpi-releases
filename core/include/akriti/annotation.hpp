@@ -84,6 +84,8 @@ struct Letters {
 };
 // detail 0 (tiny) to 2 (large). `only`: one run.
 Letters letters(const Annotation& a, int detail = 1, int only = -1);
+// The font file its letters come from. `lean`: they are slanted by hand, as there is no italic one.
+std::string fontFile(const Annotation& a, bool& lean);
 double textWidth(const Annotation& a, const std::string& s);       // at height 1
 // The plain fonts a PDF has by itself (Arial and its look-alikes, not bold or italic).
 bool plainFont(const Annotation& a);

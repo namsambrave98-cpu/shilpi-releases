@@ -1,5 +1,7 @@
 // Areas joined and cut from each other, colour fades, double line styles, spline editing, and the finer dimension tools.
+#include <akriti/annotation.hpp>
 #include <akriti/draft/dims.hpp>
+#include <akriti/draft/note.hpp>
 #include <akriti/draft/engine.hpp>
 #include <akriti/draft/geom2d.hpp>
 #include <akriti/draft/hatch.hpp>
@@ -529,8 +531,7 @@ Task<> cmdSplinedit(Session& s) {
 
 // ---- DIMBREAK ----
 double breakGap(const Entity& d, const Tables& t) {
-  auto& s = t.dimStyleDef(d.style);
-  return 1.5 * s.arrow * (s.scale > 0 ? s.scale : 1);
+  return 1.5 * dimNumber(d, t, "ArrowSize") * dimNumber(d, t, "ModelScale") / (d.space.empty() ? drawingMm(t) : 1);
 }
 // Where other objects cross the lines of a dimension.
 std::vector<P2> crossings(Session& s, const Entity& d, const std::vector<Id>& with) {
@@ -663,46 +664,41 @@ Task<> cmdDimjogged(Session& s) {
 }
 
 // ---- DIMOVERRIDE and MLEADERSTYLE ----
-bool setDimVar(DimStyleDef& d, const std::string& name, const std::string& value) {
+// A setting by its name on the 3D side, or by the name DWG programs know it by.
+bool setAny(Entity& e, const Tables& t, const std::string& name, const std::string& value) {
+  static const std::map<std::string, int> vars{{"dimscale", 40}, {"dimasz", 41}, {"dimexo", 42}, {"dimdli", 43}, {"dimexe", 44}, {"dimrnd", 45}, {"dimdle", 46}, {"dimtp", 47}, {"dimtm", 48},
+    {"dimtol", 71}, {"dimlim", 72}, {"dimtih", 73}, {"dimse1", 75}, {"dimse2", 76}, {"dimtad", 77}, {"dimzin", 78}, {"dimtxt", 140}, {"dimcen", 141}, {"dimtsz", 142}, {"dimaltf", 143}, {"dimlfac", 144},
+    {"dimtfac", 146}, {"dimgap", 147}, {"dimalt", 170}, {"dimaltd", 171}, {"dimtix", 174}, {"dimadec", 179}, {"dimdec", 271}, {"dimtdec", 272}, {"dimaltu", 273}, {"dimaunit", 275}, {"dimlunit", 277}, {"dimpost", 3}, {"dimtxsty", 340}};
   const std::string n = lower(name), v = lower(value);
-  const auto len = parseLength(value);
-  auto size = [&](double& x, bool zero = true) { if (!len || *len < 0 || (!zero && *len == 0)) return false; x = *len; return true; };
-  if (n == "dimscale") return size(d.scale, false);
-  if (n == "dimtxt") return size(d.text, false);
-  if (n == "dimasz") return size(d.arrow);
-  if (n == "dimgap") return size(d.gap);
-  if (n == "dimexo") return size(d.extOffset);
-  if (n == "dimexe") return size(d.extBeyond);
-  if (n == "dimdli") return size(d.baseline);
-  if (n == "dimlfac") return size(d.lfac, false);
-  if (n == "dimdec") { if (!len || *len < 0 || *len > 8) return false; d.precision = int(*len); return true; }
-  if (n == "dimlunit") { if (!len || *len < 1 || *len > 5) return false; d.units = int(*len); return true; }
-  if (n == "dimtad") { d.textAbove = v != "0" && v != "off"; return true; }
-  if (n == "dimtih") { d.textAligned = v == "0" || v == "off"; return true; }
-  if (n == "dimpost") {
-    auto i = value.find("<>");
-    d.prefix = i == std::string::npos ? "" : value.substr(0, i);
-    d.suffix = i == std::string::npos ? value : value.substr(i + 2);
-    if (value == ".") d.suffix.clear();
+  try {
+    if (annotation::styleField(name)) { setOwn(e, t, name, value); return true; }
+    if (n == "dimdsep") { setOwn(e, t, "DecimalMark", value == "," ? "Comma" : "Point"); return true; }
+    if (n == "dimblk" || n == "dimblk1" || n == "dimblk2" || n == "dimldrblk") {
+      const std::string a = v == "closed" || v == "." || v.empty() ? "Triangle" : v == "open" || v == "open30" ? "OpenArrow" : v == "archtick" || v == "oblique" ? "Tick" : v == "dotsmall" ? "Dot" : value;
+      if (n != "dimblk2" && n != "dimldrblk") setOwn(e, t, "Arrow1", a);
+      if (n == "dimblk" || n == "dimblk2") setOwn(e, t, "Arrow2", a);
+      if (n == "dimldrblk") setOwn(e, t, "LeaderArrow", a);
+      return true;
+    }
+    auto k = vars.find(n);
+    if (k == vars.end()) return false;
+    std::string w = v == "on" || v == "yes" ? "1" : v == "off" || v == "no" ? "0" : value;
+    if (n == "dimpost") { if (value == ".") w.clear(); }
+    else if (n == "dimtxsty") { if (!t.textStyleDef(value)) return false; }
+    else {
+      const auto len = parseLength(w);
+      if (!len || (*len < 0 && n != "dimcen" && n != "dimtm")) return false;
+      if (*len == 0 && (n == "dimscale" || n == "dimtxt" || n == "dimlfac")) return false;
+      w = formatLength(*len, 2, 8);
+    }
+    ownFromCodes(e, t, {{k->second, w}});
+    e.block.clear();
     return true;
-  }
-  if (n == "dimblk") {
-    for (const char* a : {"Closed", "Tick", "Dot", "Open", "None"}) if (sameName(a, value) || (sameName(value, "ArchTick") && std::string(a) == "Tick")) { d.arrowType = a; return true; }
-  }
-  return false;
-}
-// A dimension's own settings live in a style of their own, named after the one it had.
-std::string ownStyle(Tables& t, const DimStyleDef& d, const std::string& base) {
-  for (auto& q : t.dimStyles) { DimStyleDef k = d; k.name = q.name; if (q == k) return q.name; }
-  for (int n = 1;; ++n) {
-    const std::string name = base + " (own " + std::to_string(n) + ")";
-    if (std::any_of(t.dimStyles.begin(), t.dimStyles.end(), [&](auto& q) { return sameName(q.name, name); })) continue;
-    DimStyleDef k = d;
-    k.name = name;
-    t.dimStyles.push_back(k);
-    return name;
+  } catch (const std::exception&) {
+    return false;
   }
 }
+// Files of earlier versions kept a dimension's own settings in a style named after its real one.
 std::string baseStyle(const std::string& n) { auto i = n.find(" (own "); return i == std::string::npos ? n : n.substr(0, i); }
 Task<> cmdDimoverride(Session& s) {
   std::vector<std::pair<std::string, std::string>> set;
@@ -711,31 +707,36 @@ Task<> cmdDimoverride(Session& s) {
     Strs keys;
     std::string def = "done";
     if (set.empty()) keys.push_back("Clear overrides"), def.clear();
-    Reply n = co_await s.askText("Enter dimension variable name to override", def, keys);
+    Reply n = co_await s.askText("Setting to change, such as TextHeight or DIMTXT", def, keys);
     if (n.key("Clear overrides")) { clear = true; break; }
     if (n.kind != Reply::Text || n.s == "done") break;
-    Reply v = co_await s.askText("Enter new value for dimension variable");
-    if (v.kind != Reply::Text) continue;
-    DimStyleDef probe;
-    if (!setDimVar(probe, n.s, v.s)) { s.print("Known are DIMSCALE, DIMTXT, DIMASZ, DIMGAP, DIMEXO, DIMEXE, DIMDLI, DIMLFAC, DIMDEC, DIMLUNIT, DIMTAD, DIMTIH, DIMPOST and DIMBLK, each with a value that suits it."); continue; }
+    const auto* f = annotation::styleField(n.s);
+    Strs choices;
+    if (f) choices = f->kind == annotation::StyleField::Toggle ? Strs{"Yes", "No"} : f->choices;
+    Reply v = co_await s.askText("New value", "", choices);
+    if (v.kind != Reply::Text && v.kind != Reply::Key) continue;
+    Entity probe;
+    probe.type = EType::Dimension;
+    probe.style = s.tables().dimStyle;
+    if (!setAny(probe, s.tables(), n.s, v.s)) {
+      s.print("Settings go by the names in the Dimension styles window (TextHeight, ArrowSize, Precision, Suffix ...) or by DIMTXT, DIMASZ, DIMDEC and the like, each with a value that suits it.");
+      continue;
+    }
     set.push_back({n.s, v.s});
   }
   if (!clear && set.empty()) co_return;
   auto ids = co_await s.select();
-  Tables t = s.tables();
   int n = 0;
   for (Id i : ids) {
     Entity e = *s.db.get(i);
     if (e.type != EType::Dimension && e.type != EType::Leader) continue;
     if (clear) {
-      if (baseStyle(e.style) == e.style) continue;
-      e.style = t.dimStyleDef(baseStyle(e.style)).name;
-    } else {
-      DimStyleDef d = t.dimStyleDef(e.style);
-      for (auto& [a, b] : set) setDimVar(d, a, b);
-      e.style = ownStyle(t, d, baseStyle(e.style));
-    }
-    s.db.setTables(t);
+      if (e.own.empty() && baseStyle(e.style) == e.style) continue;
+      e.style = s.tables().dimStyleDef(baseStyle(e.style)).name;
+      // The scale it is drawn at and the view it measures through are not something the style knows.
+      std::erase_if(e.own, [](auto& k) { return k.first != "MeasureScale" && k.first != "ModelScale"; });
+      e.block.clear();
+    } else for (auto& [a, b] : set) setAny(e, s.tables(), a, b);
     s.db.set(i, e);
     ++n;
   }
@@ -744,6 +745,7 @@ Task<> cmdDimoverride(Session& s) {
 Task<> cmdMleaderstyle(Session& s) {
   Tables t = s.tables();
   const std::string now = t.leaderStyle.empty() ? t.dimStyle : t.leaderStyle;
+  auto at = [&](const DimStyleDef& d) { const Settings k = dimSettings(d, t); auto i = k.find("LeaderArrow"); return i == k.end() ? std::string("Triangle") : i->second; };
   s.print("Leaders use the style \"" + now + "\"" + (t.leaderStyle.empty() ? ", the current dimension style." : "."));
   Reply k = co_await s.askKey("Enter an option", {"?", "Set current", "New", "Modify", "Follow dimension style"}, "Set current");
   if (k.key("?")) { for (auto& d : t.dimStyles) s.print("\"" + d.name + "\"  text " + formatLength(d.text, 2, 4) + "  arrow " + formatLength(d.arrow, 2, 4) + " " + d.arrowType + "  scale " + formatLength(d.scale, 2, 4)); co_return; }
@@ -763,7 +765,7 @@ Task<> cmdMleaderstyle(Session& s) {
     DimStyleDef& d = *find();
     Reply o = co_await s.askKey("Change", {"Text height", "Arrow size", "arrow tYpe", "Gap", "Scale", "eXit"}, "eXit");
     if (o.key("eXit")) break;
-    if (o.key("arrow tYpe")) { Reply a = co_await s.askKey("Arrowhead", {"Closed", "Tick", "Dot", "Open", "None"}, d.arrowType); d.arrowType = a.s; continue; }
+    if (o.key("arrow tYpe")) { Reply a = co_await s.askKey("Arrowhead", annotation::arrowNames(), at(d)); setDimSetting(t, d, "LeaderArrow", a.s); continue; }
     double& x = o.key("Text height") ? d.text : o.key("Arrow size") ? d.arrow : o.key("Gap") ? d.gap : d.scale;
     Reply v = co_await s.askDistance("Enter new value", {}, {}, s.len(x));
     if (v.kind == Reply::Number && (v.n > 0 || (v.n == 0 && !o.key("Scale") && !o.key("Text height")))) x = v.n;
@@ -783,7 +785,7 @@ void registerShapes(Commands& c) {
   add("SPLINEDIT", {"SPE"}, "Modify", "Edit splines", cmdSplinedit);
   add("DIMBREAK", {}, "Annotate", "Gaps in a dimension where something crosses it", cmdDimbreak);
   add("DIMJOGGED", {"DJO", "JOG"}, "Annotate", "Radius with a kink, when the centre is far away", cmdDimjogged);
-  add("DIMOVERRIDE", {"DOV", "DIMOVER"}, "Annotate", "Change one setting for a few dimensions only", cmdDimoverride);
+  add("DIMOVERRIDE", {"DOV", "DIMOVER", "ANNOTATIONOVERRIDE"}, "Annotate", "Change one setting for a few dimensions only", cmdDimoverride);
   add("MLEADERSTYLE", {"MLS"}, "Annotate", "How arrows with notes look", cmdMleaderstyle);
 }
 
