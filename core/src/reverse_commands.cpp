@@ -188,7 +188,8 @@ void registerReverseCommands(CommandRegistry& r) {
                  reverse::FitOptions o;
                  o.tolerance = a.num("Tolerance", 0);
                  o.control = int(a.num("Detail", 0));
-                 o.maxControl = int(a.num("MaxDetail", 10));
+                 o.maxControl = int(a.num("MaxDetail", 18));
+                 o.outliers = a.num("Outliers", 0.5);
                  o.adaptive = a.opt("Method") != "Constant";
                  o.tangent = a.opt("Continuity") != "Position";
                  o.resolution = int(a.num("Resolution", 0));
@@ -200,7 +201,8 @@ void registerReverseCommands(CommandRegistry& r) {
                  hide(c, net);
                }},
               {Opt::number("Tolerance", "0").as("Stay within (mm, 0 = by size)"), Opt::list("Method", {"Adaptive", "Constant"}, "Adaptive").as("Fitting"),
-               Opt::number("Detail", "0").as("Control points per patch side (0 = auto)"), Opt::number("MaxDetail", "10").as("Most control points per side"),
+               Opt::number("Detail", "0").as("Control points per patch side (0 = auto)"), Opt::number("MaxDetail", "18").as("Most control points per side"),
+               Opt::number("Outliers", "0.5").as("Stray points to ignore (% of points)"),
                Opt::number("Resolution", "0").as("Grid points per patch side (0 = every mesh point)"), Opt::number("Smoothness", "1").as("Surface tension"),
                Opt::list("Continuity", {"Tangent", "Position"}, "Tangent").as("Between patches"),
                Opt::number("FoldAngle", "35").as("Sharp borders over folds of (degrees)"), Opt::toggle("HideMesh", true).as("Hide the mesh")}));
@@ -219,6 +221,7 @@ void registerReverseCommands(CommandRegistry& r) {
                  o.fit.tangent = a.opt("Continuity") != "Position";
                  o.fit.foldAngle = o.layout.foldAngle = a.num("FoldAngle", 35);
                  o.fit.fairness = a.num("Smoothness", 1);
+                 o.fit.outliers = a.num("Outliers", 0.5);
                  for (auto ref : a.objects("a0")) {
                    const ObjectId id = refObject(ref);
                    Mesh m = *meshOf(c.doc(), id);
@@ -234,6 +237,7 @@ void registerReverseCommands(CommandRegistry& r) {
                }},
               {Opt::number("Tolerance", "0").as("Stay within (mm, 0 = by size)"), Opt::number("Patches", "0").as("Patches to start with (0 = auto)"),
                Opt::number("MaxPatches", "0").as("Most patches (0 = no limit)"), Opt::list("Method", {"Adaptive", "Constant"}, "Adaptive").as("Fitting"),
+               Opt::number("Outliers", "0.5").as("Stray points to ignore (% of points)"),
                Opt::number("Detail", "0").as("Control points per patch side (0 = auto)"), Opt::number("Resolution", "0").as("Grid points per patch side (0 = every mesh point)"),
                Opt::list("Continuity", {"Tangent", "Position"}, "Tangent").as("Between patches"), Opt::number("Smoothness", "1").as("Surface tension"),
                Opt::number("FoldAngle", "35").as("Keep edges sharper than (degrees)"), Opt::toggle("RepairFirst", true).as("Mend the mesh first"),
