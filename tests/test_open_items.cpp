@@ -203,3 +203,57 @@ TEST_CASE("Curve Boolean in the drawing outlines the clicked areas and keeps the
   drawing.script("CURVEBOOLEAN ALL\n\nD All A\n");
   CHECK(db.orderOf("").size() == 1);
 }
+
+namespace {
+// Runs a line and hands back the size of what came out.
+BBox made(Document& doc, const std::string& line) {
+  CommandSession s(doc);
+  auto st = s.start(line);
+  if (st == CommandSession::Status::Collecting) st = s.enter();
+  INFO(line);
+  REQUIRE(st == CommandSession::Status::Done);
+  BBox b;
+  for (auto id : doc.lastCreated()) b.add(geom::boundingBox(doc.get(id)->shape, true));
+  return b;
+}
+}  // namespace
+
+TEST_CASE("Drawing commands take Rhino's other ways by name or by one letter") {
+  Document doc;
+  forgetRememberedOptions();
+  // V: a line standing up. B: a line through its middle.
+  CHECK(made(doc, "Line V 0,0 25").max.z == doctest::Approx(25));
+  CHECK(made(doc, "Line BothSides 0,0 10,0").min.x == doctest::Approx(-10));
+  CHECK(made(doc, "Rectangle C 0,0 5,3").min.x == doctest::Approx(-5));
+  CHECK(made(doc, "Rectangle 3Point 0,0 0,10 4").max.y == doctest::Approx(10));
+  CHECK(made(doc, "Rectangle Vertical 0,0 10,0 7").max.z == doctest::Approx(7));
+  CHECK(made(doc, "Rectangle 0,0 30 20").max.y == doctest::Approx(20));
+  CHECK(made(doc, "Polygon Star 0,0 10 5 5").max.x == doctest::Approx(10));
+  CHECK(made(doc, "Polygon Edge 0,0 10,0 4").max.y == doctest::Approx(10));
+  CHECK(made(doc, "Ellipse Diameter -8,0 8,0 3").max.x == doctest::Approx(8));
+  CHECK(made(doc, "Box Center 0,0 5,4 3").min.y == doctest::Approx(-4));
+  CHECK(made(doc, "Box Diagonal 0,0,0 2,3,4").max.z == doctest::Approx(4));
+  CHECK(made(doc, "Sphere 2Point -6,0 6,0").max.z == doctest::Approx(6));
+  CHECK(made(doc, "Cylinder BothSides 0,0 D 10 20").min.z == doctest::Approx(-20));
+  CHECK(geom::length(doc.get(newest(doc))->shape) >= 0);
+  CHECK(made(doc, "Torus 3Point 10,0 0,10 -10,0 2").max.x == doctest::Approx(12));
+  forgetRememberedOptions();
+}
+
+TEST_CASE("Offset has a side, a distance, a point to pass through, both sides and caps") {
+  Document doc;
+  const ObjectId line = run(doc, "Line 0,0 10,0");
+  const std::string l = say(line);
+  CHECK(made(doc, "Offset " + l + " D 3 5,-1").min.y == doctest::Approx(-3));
+  CHECK(made(doc, "Offset " + l + " ThroughPoint 4,7").max.y == doctest::Approx(7));
+  auto both = made(doc, "Offset " + l + " BothSides=Yes 2 5,1");
+  CHECK(both.min.y == doctest::Approx(-2));
+  CHECK(both.max.y == doctest::Approx(2));
+  CHECK(doc.lastCreated().size() == 2);
+  made(doc, "Offset " + l + " BothSides=No Cap=Flat 2 5,1");
+  CHECK(doc.lastCreated().size() == 1);
+  CHECK(geom::length(doc.get(doc.lastCreated()[0])->shape) == doctest::Approx(24));
+  made(doc, "Offset " + l + " Cap=Round 2 5,1");
+  CHECK(geom::length(doc.get(doc.lastCreated()[0])->shape) == doctest::Approx(20 + 2 * 3.14159265));
+  forgetRememberedOptions();
+}

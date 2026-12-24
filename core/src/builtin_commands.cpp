@@ -177,31 +177,6 @@ void registerBuiltinCommands(CommandRegistry& r) {
   add(r, {"Curve", {"Crv"}, "Control-point NURBS curve", "Curves", Persona::All,
           {pts("Next control point", 2), num("Degree", "3")},
           [](CommandContext& c) { c.addResult(geom::controlPointCurve(c.points(0), c.integer(1))); }});
-  {
-    CommandDef d;
-    d.name = "Offset";
-    d.aliases = {"O"};
-    d.help = "Offset a flat curve; a negative distance goes the other way. Corner=Round rounds the corners";
-    d.group = "Curves";
-    d.persona = Persona::All;
-    d.inputs = {obj1("Curve to offset", isCurve), num("Offset distance", "1")};
-    d.next = [](const Answers& a) -> std::optional<InputSpec> {
-      auto obj = obj1("Curve to offset", isCurve);
-      obj.key = "obj";
-      if (!a.has("obj")) return obj;
-      if (a.has("distance")) return std::nullopt;
-      auto s = num("Offset distance", "1");
-      s.key = "distance";
-      s.options = {OptionSpec::list("Corner", {"Sharp", "Round"}, "Sharp")};
-      return s;
-    };
-    d.run = [](CommandContext& c) {
-      auto a = c.a();
-      auto o = c.doc().get(a.object("obj"));
-      c.addResult(geom::offsetCurve(o->shape, a.number("distance"), c.cplane(), a.opt("Corner") != "Round"));
-    };
-    add(r, std::move(d));
-  }
   add(r, {"FilletCrv", {"FilletCurve"}, "Round every corner of a closed flat curve", "Curves", Persona::All,
           {obj1("Closed curve", isCurve), num("Radius", "1")},
           [](CommandContext& c) {

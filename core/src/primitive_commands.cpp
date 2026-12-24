@@ -8,7 +8,11 @@
 
 #include "command_helpers.hpp"
 
+#include "occt_util.hpp"
+
+#include <BRepAdaptor_CompCurve.hxx>
 #include <BRepAdaptor_Surface.hxx>
+#include <BRepBuilderAPI_MakeWire.hxx>
 #include <BRep_Builder.hxx>
 #include <TopExp_Explorer.hxx>
 #include <TopoDS.hxx>
@@ -459,9 +463,115 @@ NamedShape boxOf(const Answers& a) {
   return geom::boxOnPlane(cp, a.on("Center") ? p - cp.xAxis * (dx / 2) - cp.yAxis * (dy / 2) : p, dx, dy, h);
 }
 
+// ---- offset -------------------------------------------------------------------------------------
+
+// Where an open curve starts and ends, with the direction it points away at each.
+struct Ends {
+  Vec3 at[2], out[2];
+};
+std::optional<Ends> endsOf(const TopoDS_Shape& s) {
+  TopoDS_Wire w;
+  if (s.ShapeType() == TopAbs_EDGE) w = BRepBuilderAPI_MakeWire(TopoDS::Edge(s)).Wire();
+  else if (s.ShapeType() == TopAbs_WIRE) w = TopoDS::Wire(s);
+  else return std::nullopt;
+  BRepAdaptor_CompCurve c(w);
+  Ends e;
+  for (int i = 0; i < 2; ++i) {
+    gp_Pnt p;
+    gp_Vec t;
+    c.D1(i ? c.LastParameter() : c.FirstParameter(), p, t);
+    if (t.Magnitude() < 1e-12) return std::nullopt;
+    e.at[i] = occ::toVec(p);
+    const Vec3 d{t.X(), t.Y(), t.Z()};
+    e.out[i] = d.normalized() * (i ? 1.0 : -1.0);
+  }
+  if ((e.at[0] - e.at[1]).length() < 1e-7) return std::nullopt;  // closed
+  return e;
+}
+
+// Two open curves side by side, closed at both ends by lines or by half circles.
+std::optional<NamedShape> capped(const TopoDS_Shape& one, const TopoDS_Shape& two, bool round) {
+  const auto a = endsOf(one), b = endsOf(two);
+  if (!a || !b) return std::nullopt;
+  std::vector<TopoDS_Shape> parts{one, two};
+  const bool same = (a->at[0] - b->at[0]).length() <= (a->at[0] - b->at[1]).length();
+  for (int i = 0; i < 2; ++i) {
+    const Vec3 p = a->at[i], q = b->at[same ? i : 1 - i];
+    if ((p - q).length() < 1e-9) continue;
+    parts.push_back(round ? geom::arc3pt(p, (p + q) * 0.5 + a->out[i] * ((p - q).length() / 2), q).shape : geom::line(p, q).shape);
+  }
+  return geom::joinCurves(parts, 1e-5);
+}
+
+double away(const TopoDS_Shape& curve, const Vec3& p) { return geom::distance(curve, geom::point(p).shape); }
+
+std::vector<NamedShape> offsetsOf(CommandContext& c) {
+  const Answers a = c.a();
+  const TopoDS_Shape curve = c.doc().get(a.object("obj"))->shape;
+  const bool sharp = a.opt("Corner") != "Round", both = a.on("BothSides");
+  auto at = [&](double d) { return geom::offsetCurve(curve, d, c.cplane(), sharp); };
+  double distance = a.num("Distance", 1);
+  std::vector<NamedShape> out;
+  if (a.isNumber("side")) {  // a typed distance, as scripts give it: its sign says which side
+    distance = a.number("side");
+    out.push_back(at(distance));
+    if (both) out.push_back(at(-distance));
+  } else {
+    const Vec3 p = a.point("side");
+    if (a.on("ThroughPoint")) distance = away(curve, p);
+    distance = std::abs(distance);
+    if (distance < 1e-9) throw GeometryError("the distance must be more than zero");
+    if (both) out = {at(distance), at(-distance)};
+    else {  // the side the point is on
+      std::optional<NamedShape> best;
+      std::string why;
+      for (double d : {distance, -distance}) try {
+          NamedShape s = at(d);
+          if (!best || away(s.shape, p) < away(best->shape, p)) best = s;
+        } catch (const std::exception& e) {
+          why = e.what();
+        }
+      if (!best) throw GeometryError(why);
+      out.push_back(*best);
+    }
+  }
+  if (const std::string cap = a.opt("Cap"); cap != "None" && !cap.empty())
+    if (auto joined = capped(both ? out[0].shape : curve, both ? out[1].shape : out[0].shape, cap == "Round")) return {*joined};
+  return out;
+}
+
 }  // namespace
 
 void registerPrimitiveCommands(CommandRegistry& r) {
+  {
+    CommandDef d;
+    d.name = "Offset", d.aliases = {"O"}, d.group = "Curves", d.persona = Persona::All;
+    d.help = "Offset a flat curve: click the side, with Distance, ThroughPoint, BothSides, Corner and Cap (a typed negative distance goes the other way)";
+    d.inputs = {obj1("Curve to offset", isCurve), num("Offset distance", "1")};
+    d.next = [](const Answers& a) -> Next {
+      std::vector<Opt> options{Opt::number("Distance", "1"), Opt::action("ThroughPoint"), Opt::toggle("BothSides", false),
+                               Opt::list("Corner", {"Sharp", "Round"}, "Sharp"), Opt::list("Cap", {"None", "Flat", "Round"}, "None")};
+      if (!a.has("obj")) {
+        InputSpec s = obj1("Curve to offset", isCurve);
+        s.key = "obj", s.numberOption = "Distance", s.options = options;
+        return s;
+      }
+      if (a.has("side")) return std::nullopt;
+      const bool through = a.on("ThroughPoint");
+      if (through) options.erase(options.begin(), options.begin() + 2);
+      InputSpec s = either(through ? "Point to offset through" : "Side to offset", "side", std::move(options));
+      s.rubberBand = false;
+      if (!through) s.numberOption = "Distance";
+      return s;
+    };
+    d.run = [](CommandContext& c) {
+      for (auto& s : offsetsOf(c)) c.addResult(s);
+    };
+    d.preview = [](CommandContext& c, CommandPreview& out) {
+      for (auto& s : offsetsOf(c)) out.shapes.push_back(s.shape);
+    };
+    add(r, std::move(d));
+  }
   command(r, "Line", {"L"}, "Straight line: two points, or BothSides, Vertical, Angled or Bisector", "Curves", Persona::All,
           {pt("Start of line"), pt("End of line")}, askLine, [](CommandContext& c) { return std::vector<NamedShape>{lineOf(c.a())}; });
   command(r, "Rectangle", {"Rec", "Rect"}, "Rectangle: two corners, or 3Point, Vertical, Center or Rounded", "Curves", Persona::All,
