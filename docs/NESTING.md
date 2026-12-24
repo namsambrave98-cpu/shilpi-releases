@@ -29,6 +29,16 @@ The screen does not respond while `NEST` runs, and Esc does not stop it.
 The method is sparrow's (J. Gardeyn and T. Wauters, "An open-source heuristic to reboot 2D
 nesting research", 2025), written again here in C++ with fixed sheets, holes and several
 threads: parts are placed greedily, then pushed into less room and the overlaps worked out.
+That is what a roll and jobs of up to 40 pieces use (small sheet jobs also try the way below).
+
+Larger jobs on sheets are laid by matching edges. Each free part's outline is held against the open
+edges on the sheet, chord to chord, and every place is judged on a picture of distances: a part
+scores for the share of its outline that has a neighbour close by. The best of all parts goes on, so
+strips of like shape stack side by side at exact angles. For the rest of the time every core takes
+2 to 10 neighbours off a sheet and lays the spot again with them and the parts still waiting, keeping
+what holds more. Many parts wait at first; fewer and fewer towards the end. Every place is confirmed
+with exact geometry.
+
 Other ways looked at: no-fit polygon packers such as SVGnest and Deepnest (weaker, discrete
 angles), and the commercial Solid Edge 2D Nesting and NestFab.
 
@@ -44,3 +54,7 @@ sparrow's published average over 20-minute runs:
 | swim | 74.3 | 78.3 |
 
 `tools/nest_bench` repeats these.
+
+A real job of 792 hair strips on 3000 x 1500 sheets (gap 5, edge 10, any angle, no flip) takes 16
+sheets and 102 mm of a 17th in 8 minutes on 4 cores. The way small jobs are laid took 22, and
+NestFab took 15 in about 35 minutes. Results vary from run to run by a fraction of a sheet.
