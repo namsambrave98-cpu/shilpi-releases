@@ -106,7 +106,7 @@ void curveCases() {
   C("ReducePolyline", "Polyline 0,0 5,0.01 10,0 enter", "ReducePolyline $1 enter 0.1", "l=10");
   C("ExtractPt", "Line 0,0 10,0", "ExtractPt $1 enter", "n=2");
   C("ExtractControlPolygon", "Curve 0,0 5,10 10,0 enter 2", "ExtractControlPolygon $1 enter", "n=1 box=0,0,0,10,10,0");
-  C("ExtractCurvatureGraph", "Circle 0,0 5", "ExtractCurvatureGraph $1 enter 100 60", "");
+  C("ExtractCurvatureGraph", "Circle 0,0 5", "ExtractCurvatureGraph $1 enter 100 60", "box=-7.828,-7.828,0,7.828,7.828,0");  // hairs sized to the curve
   C("ExtractWireframe", "Box 0,0 10,10 10", "ExtractWireframe $1 enter", "n=12 l=120");
   C("RebuildCrvNonUniform", "InterpCrv 0,0 3,2 6,-1 10,0 enter", "RebuildCrvNonUniform $1 enter 0.01 3", "");
   C("PointCloud", "Point 0,0; Point 5,5", "PointCloud $1 $2 enter", "N=1");
