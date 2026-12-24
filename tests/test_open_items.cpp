@@ -80,3 +80,19 @@ TEST_CASE("words left over on a typed line are said so") {
   CommandSession::runLine(doc, "Line 0,0 10,0 enter", Plane::worldXY(), [&](const std::string& m) { said += m + "\n"; });
   CHECK(said.find("left out") == std::string::npos);
 }
+
+TEST_CASE("ExtrudeCrv takes Solid as an option, and a distance typed or pointed") {
+  Document doc;
+  const ObjectId r = run(doc, "Rectangle 0,0 10,5");
+  CHECK(geom::volume(doc.get(run(doc, "ExtrudeCrv " + say(r) + " enter 8"))->shape) == doctest::Approx(400));
+  CHECK(doc.get(run(doc, "ExtrudeCrv " + say(r) + " enter 8 No"))->kind() == GeomKind::PolySurface);
+  CHECK(doc.get(run(doc, "ExtrudeCrv " + say(r) + " enter Solid=No 8"))->kind() == GeomKind::PolySurface);
+  CHECK(geom::volume(doc.get(run(doc, "ExtrudeCrv " + say(r) + " enter 5,2,3 Yes"))->shape) == doctest::Approx(150));
+  // The preview follows the pointer.
+  CommandSession s(doc, [](const std::string&) {});
+  s.start("ExtrudeCrv " + say(r) + " enter");
+  const auto pv = s.preview(Vec3{5, 2.5, 6});
+  REQUIRE(pv);
+  REQUIRE(pv->shapes.size() == 1);
+  CHECK(geom::volume(pv->shapes[0]) == doctest::Approx(300));
+}

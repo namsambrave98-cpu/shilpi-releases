@@ -723,7 +723,12 @@ void CommandSession::feedTokens(const std::vector<std::string>& toks, std::size_
   std::size_t i = first;
   for (; i < toks.size() && status_ == Status::Collecting; ++i) {
     skipUnasked();
-    if (!currentInput()) break;
+    if (!currentInput()) {
+      const std::string w = lower(toks[i]);
+      if (def_->trailingToggle.empty() || (w != "yes" && w != "no")) break;
+      options_[def_->trailingToggle] = w == "yes" ? "Yes" : "No";  // "ExtrudeCrv 5 No"
+      continue;
+    }
     // The last answer may be several words: AssignMaterial #1 enter White marble.
     if (index_ + 1 == def_->inputs.size() && def_->inputs[index_].kind == InputKind::Text && lower(toks[i]) != "enter") {
       std::string rest = toks[i];

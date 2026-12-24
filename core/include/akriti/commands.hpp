@@ -191,6 +191,7 @@ struct CommandDef {
   // options so far; nullopt = run. `inputs` then only describes the usual path (help, tools).
   std::function<std::optional<InputSpec>(const Answers&)> next;
   std::function<void(CommandContext&, CommandPreview&)> preview;
+  std::string trailingToggle;            // a Yes or No typed after the last answer sets this option
 };
 
 // What a running command sees.

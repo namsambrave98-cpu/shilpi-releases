@@ -273,30 +273,69 @@ void registerBuiltinCommands(CommandRegistry& r) {
             for (auto id : c.objects(0)) s.push_back(c.doc().get(id)->shape);
             c.addResult(geom::planarSurface(s));
           }});
-  add(r, {"ExtrudeCrv", {"Extrude", "Ext"}, "Extrude curves straight along the construction plane normal",
-          "Solids", Persona::Model,
-          {objs("Curves or surfaces to extrude", notMesh), num("Extrusion distance", "10"),
-           choice("Solid", {"Yes", "No"}, "Yes")},
-          [](CommandContext& c) {
-            Vec3 dir = c.cplane().normal() * c.number(1);
-            bool solid = c.text(2) == "Yes";
-            // Closed curves one inside another extrude as one solid with holes (walls from two
-            // outlines), when they lie in one plane.
-            if (solid && c.objects(0).size() > 1) {
-              std::vector<TopoDS_Shape> curves;
-              for (auto id : c.objects(0))
-                if (auto o = c.doc().get(id); o && isCurve(*o)) curves.push_back(o->shape);
-              if (curves.size() == c.objects(0).size()) try {
-                  const std::vector<TopoDS_Shape> faces = geom::planarRegions(curves);
-                  if (faces.size() < curves.size()) {
-                    for (auto& f : faces) c.addResult(geom::extrude(NamedShape{f, {}}, dir, true));
-                    return;
-                  }
-                } catch (const std::exception&) {  // an open or crooked curve: one by one below
-                }
+  {
+    CommandDef d;
+    d.name = "ExtrudeCrv", d.aliases = {"Extrude", "Ext"}, d.group = "Solids", d.persona = Persona::Model;
+    d.help = "Extrude curves straight along the construction plane normal; Solid=No leaves the ends open";
+    auto what = [] { return objs("Curves or surfaces to extrude", notMesh); };
+    d.inputs = {what(), num("Extrusion distance", "10")};
+    d.trailingToggle = "Solid";
+    // The distance is measured along the normal from the middle of what is extruded.
+    auto base = [](const Document& doc, const std::vector<ObjectId>& ids) {
+      BBox b;
+      for (auto id : ids)
+        if (auto o = doc.get(refObject(id))) b.add(geom::boundingBox(o->shape));
+      return b.valid() ? b.center() : Vec3{};
+    };
+    d.next = [what, base](const Answers& a) -> std::optional<InputSpec> {
+      if (!a.has("obj")) {
+        auto s = what();
+        s.key = "obj";
+        return s;
+      }
+      if (a.has("distance")) return std::nullopt;
+      auto s = pt("Extrusion distance");
+      s.key = "distance", s.orNumber = true, s.defaultValue = "10";
+      const Vec3 from = base(a.doc, a.objects("obj"));
+      s.from = from, s.alongLine = std::pair<Vec3, Vec3>{from, a.cplane.normal()};
+      s.options = {OptionSpec::toggle("Solid", true)};
+      return s;
+    };
+    auto make = [base](CommandContext& c) {
+      auto a = c.a();
+      const auto ids = a.objects("obj");
+      const Vec3 n = c.cplane().normal();
+      const double distance = a.isNumber("distance") ? a.number("distance") : (a.point("distance") - base(c.doc(), ids)).dot(n);
+      const Vec3 dir = n * distance;
+      const bool solid = a.opt("Solid") != "No";
+      std::vector<NamedShape> made;
+      // Closed curves one inside another extrude as one solid with holes (walls from two
+      // outlines), when they lie in one plane.
+      if (solid && ids.size() > 1) {
+        std::vector<TopoDS_Shape> curves;
+        for (auto id : ids)
+          if (auto o = c.doc().get(id); o && isCurve(*o)) curves.push_back(o->shape);
+        if (curves.size() == ids.size()) try {
+            const std::vector<TopoDS_Shape> faces = geom::planarRegions(curves);
+            if (faces.size() < curves.size()) {
+              for (auto& f : faces) made.push_back(geom::extrude(NamedShape{f, {}}, dir, true));
+              return made;
             }
-            for (auto id : c.objects(0)) c.addResult(geom::extrude(named(c.doc(), id), dir, solid));
-          }});
+          } catch (const std::exception&) {  // an open or crooked curve: one by one below
+          }
+      }
+      for (auto id : ids) made.push_back(geom::extrude(named(c.doc(), id), dir, solid));
+      return made;
+    };
+    d.run = [make](CommandContext& c) {
+      for (auto& shape : make(c)) c.addResult(shape);
+    };
+    d.preview = [make](CommandContext& c, CommandPreview& out) {
+      if (c.a().has("distance"))
+        for (auto& shape : make(c)) out.shapes.push_back(shape.shape);
+    };
+    add(r, std::move(d));
+  }
   add(r, {"ExtrudeAlong", {}, "Extrude objects along a direction given by two points", "Solids", Persona::Model,
           {objs("Curves or surfaces to extrude", notMesh), pt("Start of direction"), pt("End of direction"),
            choice("Solid", {"Yes", "No"}, "Yes")},
