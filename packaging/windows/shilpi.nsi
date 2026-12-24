@@ -1,4 +1,6 @@
-; Shilpi setup for 64-bit Windows 10 and 11 (Intel and AMD). Built by make_setup.sh,
+; Shilpi setup for 64-bit Windows 10 and 11. Built by make_setup.sh for x64 (Intel and
+; AMD, ARCH_x64) or ARM64 (ARCH_arm64); the setup program itself is x64, which Windows 11
+; on ARM runs as it is. make_setup.sh
 ; which passes VERSION, EXE, OUT and the generated file lists (files.nsh, unfiles.nsh).
 ; Installs for the current user only, so no administrator password is asked for.
 ;   setup.exe /S          install without windows      (exit 0 ok, 2 app still open, 3 wrong Windows)
@@ -86,10 +88,19 @@ Function ${un}WaitForClose
     StrCpy $0 "${EXE}"
     Call ${un}IsOpen
     IntOp $4 $4 + $1
+    StrCpy $0 "shilpi-mcp.exe"
+    Call ${un}IsOpen
+    IntOp $4 $4 + $1
     StrCpy $0 "akriti-mcp.exe"
     Call ${un}IsOpen
     IntOp $4 $4 + $1
+    StrCpy $0 "shilpi-cli.exe"
+    Call ${un}IsOpen
+    IntOp $4 $4 + $1
     StrCpy $0 "akriti-cli.exe"
+    Call ${un}IsOpen
+    IntOp $4 $4 + $1
+    StrCpy $0 "shilpi-dwg.exe"
     Call ${un}IsOpen
     IntOp $4 $4 + $1
     StrCpy $0 "akriti-dwg.exe"
@@ -129,6 +140,13 @@ Function .onInit
     SetErrorLevel 3
     Quit
   ${EndIf}
+!ifdef ARCH_arm64
+  ${IfNot} ${IsNativeARM64}
+    MessageBox MB_OK|MB_ICONSTOP "This setup is for Windows PCs with an ARM processor, such as a Surface Pro 11. For an Intel or AMD PC use the other Shilpi setup." /SD IDOK
+    SetErrorLevel 3
+    Quit
+  ${EndIf}
+!endif
 FunctionEnd
 
 Section "${APP}" SecApp

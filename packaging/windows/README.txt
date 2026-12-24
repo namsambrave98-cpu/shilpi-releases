@@ -1,4 +1,4 @@
-Shilpi for Windows (Intel and AMD, Windows 10 or 11, 64-bit)
+Shilpi for Windows 10 or 11, 64-bit
 Test version
 
 Start it from the Start menu or the desktop shortcut.
@@ -17,5 +17,5 @@ Graphics: Direct3D 12, falling back to Vulkan. To force one, set the environment
 variable AKRITI_GRAPHICS to dx12 or vulkan.
 
 Licences: Shilpi is Apache 2.0. Parts it uses are listed, with their licence texts, in
-share\akriti\THIRD_PARTY_LICENSES.md and share\akriti\licenses. OpenCASCADE (LGPL 2.1
+share\shilpi\THIRD_PARTY_LICENSES.md and share\shilpi\licenses. OpenCASCADE (LGPL 2.1
 with exception) is linked as separate DLLs; source: https://github.com/Open-Cascade-SAS/OCCT
