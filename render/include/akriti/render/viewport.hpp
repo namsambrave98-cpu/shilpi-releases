@@ -22,6 +22,16 @@
 
 namespace ak::render {
 
+// Something that draws itself into a view in place of some objects: a mesh being sculpted.
+class LiveLayer {
+ public:
+  virtual ~LiveLayer() = default;
+  virtual bool replaces(ObjectId id) const = 0;   // these are not drawn the usual way
+  virtual std::uint64_t version() const = 0;      // changes when it looks different
+  virtual void draw(Gpu& gpu, WGPURenderPassEncoder pass, WGPUBindGroupLayout frameLayout, WGPUBindGroup frame, const Camera& cam,
+                    const Vec3& anchor, int msaa) = 0;
+};
+
 struct DisplayOptions {
   bool shaded = true;
   bool edges = true;
@@ -57,6 +67,8 @@ struct DisplayOptions {
   int msaa = 4;
   float sharpness = 1;               // below 1: fewer pixels, stretched to the view, to stay smooth while it moves
   bool together = true;              // small objects in a few big draws when there are many; false: one by one
+  LiveLayer* live = nullptr;
+  std::uint64_t liveVersion = 0;
   bool operator==(const DisplayOptions&) const = default;
 };
 

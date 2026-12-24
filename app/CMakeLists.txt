@@ -32,6 +32,7 @@ add_executable(akriti WIN32 MACOSX_BUNDLE
   src/options.cpp
   src/toolbars_ui.cpp
   src/pen_touch.cpp
+  src/sculpt_app.cpp
   src/shell.cpp
   src/icons3d.cpp
   src/graph_demos.cpp

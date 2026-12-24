@@ -1,6 +1,7 @@
 add_executable(akriti_tests
   test_main.cpp
   test_document.cpp
+  test_sculpt.cpp
   test_geometry.cpp
   test_naming.cpp
   test_commands.cpp test_units.cpp test_open_items.cpp

@@ -397,6 +397,7 @@ bool App::writeProject(const std::string& path) {
 }
 
 bool App::saveDocument(bool saveAs) {
+  sculptFinish(true);
   joinSides(persona_ == Persona::Draft ? Side::Drawing : Side::Model);
   Drawing* k = draft_->find(project_);
   if (!k) return false;
@@ -421,6 +422,7 @@ bool App::saveDocument(bool saveAs) {
 }
 
 void App::openFile(const std::string& path, bool importing) {
+  sculptFinish(true);
   const std::string ending = endingOf(path);
   // Import on the 3D side brings a .3dm or a drawing into the open file; everything else here opens as its own.
   const bool into = importing && persona_ != Persona::Draft && (ending == ".3dm" || DraftUi::handles(path));
@@ -590,6 +592,7 @@ void App::closeTab(std::uint64_t key) {
 // ---- unsaved work -------------------------------------------------------------------------
 
 void App::askFor(std::vector<std::uint64_t> drawings, std::function<void()> then) {
+  sculptFinish(true);
   unsavedAsk_.clear();
   if (!scripted_)
     for (auto key : drawings)

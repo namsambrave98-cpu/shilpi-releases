@@ -577,6 +577,7 @@ void App::viewportTabs(const ImVec2& pos, const ImVec2& size) { layoutsUi_->tabs
 static const char* panelIcon(const std::string& n) {
   if (n == "Layers") return "Layer";
   if (n == "Views") return "NamedView";
+  if (n == "Sculpt") return "Sculpt";
   if (n == "Sheets") return "Sheet";
   return n == "Properties" ? "Properties" : n == "Materials" ? "Materials" : n == "Display" ? "Display" : n == "Python" ? "Python" : n == "Schedule" ? "Schedule" : "AI";
 }
@@ -586,7 +587,7 @@ std::vector<App::PanelStack> App::usualStacks() { return {{{"Layers", "Materials
 // ---- panels on the right ----------------------------------------------------------------------------
 
 const std::vector<std::string>& App::panelNames() const {
-  static const std::vector<std::string> model = {"Properties", "Layers", "Materials", "Display", "Views", "Sheets", "Python", "AI"};
+  static const std::vector<std::string> model = {"Properties", "Layers", "Materials", "Display", "Views", "Sheets", "Python", "AI", "Sculpt"};
   static const std::vector<std::string> bim = [] { auto v = model; v.push_back("Schedule"); return v; }();
   return persona_ == Persona::Bim ? bim : model;
 }
@@ -612,6 +613,7 @@ void App::panelBody(const std::string& n) {
   else if (n == "Display") displayPanel();
   else if (n == "Views") viewsPanel();
   else if (n == "Sheets") sheetsPanel();
+  else if (n == "Sculpt") sculptPanel();
   else if (n == "Python") pythonPanel();
   else if (n == "AI") ai_->tab();
   else if (n == "Schedule") schedulePanel();

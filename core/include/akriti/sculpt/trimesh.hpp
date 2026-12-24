@@ -1,0 +1,178 @@
+// Sculpt: triangle meshes held in floats, and the operations that work on a whole one.
+//
+// Nothing here knows about OpenCASCADE, windows or the graphics, so it can be built and timed on its
+// own. Meshes of millions of triangles are the normal case: arrays, no per-element allocations.
+#pragma once
+
+#include <array>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <string>
+#include <vector>
+
+namespace ak::sculpt {
+
+struct V3 {
+  float x = 0, y = 0, z = 0;
+  V3() = default;
+  V3(float x, float y, float z) : x(x), y(y), z(z) {}
+  V3 operator+(const V3& o) const { return {x + o.x, y + o.y, z + o.z}; }
+  V3 operator-(const V3& o) const { return {x - o.x, y - o.y, z - o.z}; }
+  V3 operator-() const { return {-x, -y, -z}; }
+  V3 operator*(float s) const { return {x * s, y * s, z * s}; }
+  V3 operator/(float s) const { return {x / s, y / s, z / s}; }
+  V3& operator+=(const V3& o) { x += o.x, y += o.y, z += o.z; return *this; }
+  V3& operator-=(const V3& o) { x -= o.x, y -= o.y, z -= o.z; return *this; }
+  V3& operator*=(float s) { x *= s, y *= s, z *= s; return *this; }
+  bool operator==(const V3&) const = default;
+  float operator[](int i) const { return i == 0 ? x : i == 1 ? y : z; }
+  float& operator[](int i) { return i == 0 ? x : i == 1 ? y : z; }
+  float dot(const V3& o) const { return x * o.x + y * o.y + z * o.z; }
+  V3 cross(const V3& o) const { return {y * o.z - z * o.y, z * o.x - x * o.z, x * o.y - y * o.x}; }
+  float length2() const { return dot(*this); }
+  float length() const { return std::sqrt(length2()); }
+  V3 normalized() const {
+    const float l = length();
+    return l > 1e-20f ? *this / l : V3{};
+  }
+};
+
+struct Box3 {
+  V3 lo{1e30f, 1e30f, 1e30f}, hi{-1e30f, -1e30f, -1e30f};
+  void add(const V3& p) {
+    lo.x = std::fmin(lo.x, p.x), lo.y = std::fmin(lo.y, p.y), lo.z = std::fmin(lo.z, p.z);
+    hi.x = std::fmax(hi.x, p.x), hi.y = std::fmax(hi.y, p.y), hi.z = std::fmax(hi.z, p.z);
+  }
+  void add(const Box3& b) { add(b.lo), add(b.hi); }
+  bool valid() const { return lo.x <= hi.x; }
+  V3 centre() const { return (lo + hi) * 0.5f; }
+  V3 size() const { return valid() ? hi - lo : V3{}; }
+  float diagonal() const { return size().length(); }
+  float distance2(const V3& p) const {
+    float d = 0;
+    for (int i = 0; i < 3; ++i) {
+      const float e = p[i] < lo[i] ? lo[i] - p[i] : p[i] > hi[i] ? p[i] - hi[i] : 0;
+      d += e * e;
+    }
+    return d;
+  }
+};
+
+using Tri = std::array<int, 3>;
+
+// Triangles with shared points. Two triangles that are halves of one four-sided face name each
+// other in `mate`, so that faces go back out as they came in.
+struct TriMesh {
+  std::vector<V3> v;
+  std::vector<Tri> t;
+  std::vector<float> mask;  // per point, 0 = free to move, 1 = held; empty = none
+  std::vector<int> mate;    // per triangle, the other half of its quad or -1; empty = all triangles
+
+  std::size_t points() const { return v.size(); }
+  std::size_t triangles() const { return t.size(); }
+  float maskAt(std::size_t i) const { return i < mask.size() ? mask[i] : 0; }
+};
+
+Box3 bounds(const TriMesh& m);
+V3 faceVector(const TriMesh& m, int tri);       // normal times twice the area
+std::vector<V3> vertexNormals(const TriMesh& m);
+double area(const TriMesh& m);
+double volume(const TriMesh& m);                // signed; means something for closed meshes
+
+// What a mesh is made of and what is wrong with it.
+struct Report {
+  std::size_t points = 0, triangles = 0, quads = 0;
+  std::size_t holes = 0, openEdges = 0, badEdges = 0;  // badEdges: shared by more than two faces
+  std::size_t parts = 0, degenerate = 0;
+  double area = 0, volume = 0;
+  bool closed() const { return openEdges == 0 && badEdges == 0; }
+  std::string text() const;
+};
+Report report(const TriMesh& m);
+
+// ---- repair. Each returns how much it changed.
+std::size_t weld(TriMesh& m, float distance);          // points closer than this become one
+std::size_t removeDegenerate(TriMesh& m);              // faces with a repeated point, doubled faces, unused points
+std::size_t splitNonManifold(TriMesh& m);              // edges of more than two faces and pinched points come apart
+std::size_t orient(TriMesh& m);                        // neighbours agree; closed parts face outwards
+std::size_t removeSmallParts(TriMesh& m, std::size_t keepAtLeast);  // parts with fewer triangles go (the largest stays)
+std::vector<std::vector<int>> boundaryLoops(const TriMesh& m);
+std::size_t closeHoles(TriMesh& m, std::size_t maxEdges = SIZE_MAX);  // patches that match the edge length round them
+void cleanUp(TriMesh& m);                              // weld exact doubles, degenerate, non-manifold, orient
+
+// ---- changing the whole form
+void divide(TriMesh& m, bool smooth);                  // every triangle into four (Loop's rounding when smooth)
+void smoothAll(TriMesh& m, int rounds, float strength, bool keepVolume);
+void inflateAll(TriMesh& m, float distance);
+void blurMask(TriMesh& m, int rounds);
+void sharpenMask(TriMesh& m);
+void flipInsideOut(TriMesh& m);
+TriMesh join(const std::vector<const TriMesh*>& parts);
+
+// ---- progress and cancelling for the long ones
+using Progress = std::function<bool(float done)>;      // false: stop
+
+// DynaMesh: the form again as even four-sided faces on a grid of `resolution` cells along its longest
+// side. Overlapping parts become one; holes are closed first.
+struct DynaMeshOptions {
+  int resolution = 256;      // 16 .. 1024
+  bool project = true;       // pull the new points back onto the old surface
+  int relax = 1;             // rounds of even spacing afterwards
+};
+TriMesh dynamesh(const TriMesh& m, const DynaMeshOptions& opt, const Progress& progress = {});
+
+// Decimation: fewer triangles with the least change of form (quadric error metric).
+struct DecimateOptions {
+  std::size_t target = 0;    // triangles to end with
+  bool keepBorder = true;    // open edges stay where they are
+  bool keepMasked = true;    // held points are not moved
+};
+TriMesh decimate(const TriMesh& m, const DecimateOptions& opt, const Progress& progress = {});
+
+// Remeshing: triangles of even size (split, collapse, flip, slide, put back on the form), and, when
+// asked, joined in pairs into quads. `target` triangles when `edge` is 0.
+struct RemeshOptions {
+  float edge = 0;            // wanted edge length
+  std::size_t target = 0;    // or about this many triangles
+  int rounds = 6;
+  bool quads = true;
+  float sharpAngle = 40;     // folds sharper than this (degrees) stay
+};
+TriMesh remesh(const TriMesh& m, const RemeshOptions& opt, const Progress& progress = {});
+std::size_t pairQuads(TriMesh& m, float maxFold);      // fills `mate`; returns the number of quads
+
+// The nearest point of a surface, asked many times.
+class Surface {
+ public:
+  explicit Surface(const TriMesh& m);                  // keeps a reference
+  struct Near {
+    V3 point;
+    int tri = -1;
+    float u = 0, v = 0, w = 0;                         // weights of its corners
+    float dist2 = 1e30f;
+  };
+  Near nearest(const V3& p, float maxDist2 = 1e30f) const;
+
+ private:
+  struct Node {
+    Box3 b;
+    int left = -1, from = 0, to = 0;                   // right child is left + 1
+  };
+  struct Item {                                        // used while building only
+    Box3 b;
+    V3 centre;
+    int tri = 0;
+  };
+  // A node over items [from, to); its two children and their descendants are put from `next` on.
+  void build(std::vector<Item>& items, int node, int from, int to, int next, int depth, std::vector<std::array<int, 4>>* later);
+  const TriMesh& m_;
+  std::vector<Node> n_;
+  std::vector<int> item_;
+};
+
+// Splits [0, n) into ranges done on all cores; small n stays on this thread.
+void parallelFor(std::size_t n, std::size_t grain, const std::function<void(std::size_t, std::size_t)>& f);
+
+}  // namespace ak::sculpt

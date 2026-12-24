@@ -3,6 +3,7 @@ add_library(akriti_render
   src/gpu.cpp
   src/camera.cpp
   src/viewport.cpp
+  src/sculpt_layer.cpp
   src/pipelines.cpp
   src/material_cache.cpp
   src/material_preview.cpp

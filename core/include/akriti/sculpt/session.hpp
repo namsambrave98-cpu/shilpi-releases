@@ -1,0 +1,126 @@
+// Sculpt: one mesh being worked on with brushes. The session owns the triangles while it lasts: it
+// answers where a ray meets them, moves them under the brush, adds and takes away triangles where
+// the brush works (Sculptris Pro), keeps its own undo, and hands out the surface in small pieces so
+// that only what changed is sent to the graphics again.
+#pragma once
+
+#include <akriti/sculpt/trimesh.hpp>
+
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace ak::sculpt {
+
+enum class Brush {
+  Standard, Clay, ClayBuildup, Move, SnakeHook, Inflate, Pinch, Crease, DamStandard,
+  Flatten, HPolish, TrimDynamic, Layer, Nudge, Smooth, Mask,
+  Count
+};
+const char* brushName(Brush b);
+const char* brushHelp(Brush b);
+
+// A grey picture that shapes a brush stamp.
+struct Alpha {
+  std::string name;
+  int size = 0;
+  std::vector<float> px;                       // size * size, 0..1
+  float sample(float u, float v) const;        // u, v in -1..1; 0 outside
+};
+const std::vector<Alpha>& builtInAlphas();     // made by formulas, ours
+Alpha alphaFromGrey(const std::string& name, int w, int h, const unsigned char* grey);
+
+struct BrushSettings {
+  Brush brush = Brush::Standard;
+  float radius = 1;            // in model units
+  float intensity = 0.25f;     // Z intensity, 0..1
+  float focalShift = 0;        // -100 (broad, flat) .. 100 (sharp point)
+  bool subtract = false;       // ZSub
+  bool frontOnly = true;       // leave the far side of thin parts alone
+  const Alpha* alpha = nullptr;
+};
+
+struct Symmetry {
+  bool x = false, y = false, z = false;
+  int radial = 1;              // copies round the axis
+  int radialAxis = 2;
+  V3 centre;
+  bool operator==(const Symmetry&) const = default;
+};
+
+// Sculptris Pro: the triangles under the brush are kept at this edge length.
+struct Detail {
+  bool on = false;
+  float edge = 0;              // model units
+};
+
+// One stamp of the brush.
+struct Dab {
+  V3 centre;                   // on the surface
+  V3 view;                     // towards the eye
+  V3 drag;                     // Move: from where the stroke began; SnakeHook, Nudge: since the last stamp
+  V3 up{0, 0, 1};              // which way an alpha's top points, on screen
+  float angle = 0;             // the alpha is turned by this (radians)
+  float strength = 1;          // pen pressure
+  float radiusScale = 1;
+};
+
+struct Hit {
+  V3 point, normal;
+  float t = 1e30f;
+  int face = -1;
+};
+
+class Session {
+ public:
+  explicit Session(const TriMesh& m);
+  ~Session();
+  Session(const Session&) = delete;
+  Session& operator=(const Session&) = delete;
+
+  bool raycast(const V3& origin, const V3& dir, Hit& hit) const;
+  V3 normalAt(const V3& p, float radius, const V3& view) const;  // of the surface round a place
+
+  void beginStroke(const BrushSettings& s, const Symmetry& sym, const Detail& detail);
+  void dab(const Dab& d);
+  void endStroke();
+  bool stroking() const;
+
+  bool undo();
+  bool redo();
+  std::size_t undoDepth() const;
+  std::size_t redoDepth() const;
+
+  TriMesh mesh() const;                        // without gaps
+  void replace(const TriMesh& m);              // a whole-mesh tool's result, as one undo step
+  // While no triangles were added or taken away, point i is point i of the mesh it began with.
+  bool sameTopology() const;
+  bool changed() const;
+  const std::vector<V3>& positions() const;
+
+  std::size_t triangles() const;
+  std::size_t points() const;
+  Box3 box() const;
+  float meanEdge() const;                      // roughly, from a sample
+
+  // ---- the mask
+  void fillMask(float value);
+  void invertMask();
+  void blurTheMask(bool sharpen);
+
+  // ---- drawing: the surface in pieces
+  struct Piece {
+    std::vector<float> verts;                  // position, normal, mask: 7 floats a point
+    std::vector<std::uint32_t> faces, lines;
+  };
+  std::size_t pieces() const;
+  std::uint64_t pieceVersion(std::size_t i) const;   // goes up when the piece looks different
+  std::uint64_t layout() const;                      // goes up when the pieces were cut anew
+  void fillPiece(std::size_t i, Piece& out, bool lines) const;
+
+ private:
+  struct Impl;
+  std::unique_ptr<Impl> d_;
+};
+
+}  // namespace ak::sculpt

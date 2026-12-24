@@ -69,7 +69,9 @@ DisplayMesh showMesh(const Mesh& s, const mesh::Topology& t) {
   for (std::size_t g = 0; g < s.ngons.size(); ++g)
     for (int f : s.ngons[g]) group[f] = int(g);
   const bool lines = t.edges.size() <= 20000;
-  for (std::size_t e = 0; e < t.edges.size(); ++e) {
+  // Sculptures have millions of edges: drawn over the faces they would only make them dark and slow.
+  const bool wired = t.edges.size() <= 600000;
+  for (std::size_t e = 0; wired && e < t.edges.size(); ++e) {
     const auto& E = t.edges[e];
     if (E.uses.size() == 2 && group[E.uses[0][0]] >= 0 && group[E.uses[0][0]] == group[E.uses[1][0]]) continue;
     const Vec3 &a = s.v[t.first[E.a]], &b = s.v[t.first[E.b]];

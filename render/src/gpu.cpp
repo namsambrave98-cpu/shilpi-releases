@@ -134,6 +134,13 @@ Gpu::Gpu(WGPUInstance instance, WGPUSurface surface) {
     r->done = true;
   };
   dcb.userdata1 = &dr;
+  // A mesh of a few million triangles needs one buffer bigger than the usual 256 MB: ask for as much as
+  // the graphics can give.
+  WGPULimits have = WGPU_LIMITS_INIT, need = WGPU_LIMITS_INIT;
+  if (wgpuAdapterGetLimits(adapter_, &have) == WGPUStatus_Success) {
+    need.maxBufferSize = have.maxBufferSize;
+    dd.requiredLimits = &need;
+  }
   wgpuAdapterRequestDevice(adapter_, &dd, dcb);
   for (int i = 0; !dr.done && i < 10000; ++i) wgpuInstanceProcessEvents(instance_);
   if (!dr.d) {

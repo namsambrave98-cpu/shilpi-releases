@@ -134,6 +134,16 @@ add_library(akriti_core
   src/draft/lisp.cpp
   src/draft/lisp_draw.cpp
   src/draft/bitmap.cpp
+  src/sculpt_commands.cpp
+  src/sculpt/parallel.cpp
+  src/sculpt/trimesh.cpp
+  src/sculpt/topo.cpp
+  src/sculpt/dynamesh.cpp
+  src/sculpt/remesh.cpp
+  src/sculpt/decimate.cpp
+  src/sculpt/alpha.cpp
+  src/sculpt/session.cpp
+  src/sculpt/bridge.cpp
 )
 add_library(akriti::core ALIAS akriti_core)
 target_include_directories(akriti_core PUBLIC
