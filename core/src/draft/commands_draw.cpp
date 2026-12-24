@@ -1,6 +1,10 @@
 #include <akriti/draft/engine.hpp>
 #include <akriti/draft/geom2d.hpp>
 #include <akriti/draft/hatch.hpp>
+#include <akriti/modelling.hpp>
+#include <akriti/onefile.hpp>
+
+#include <TopoDS_Shape.hxx>
 
 #include <algorithm>
 
@@ -980,6 +984,75 @@ Task<> cmdBoundary(Session& s) {
   }
 }
 
+// ---- CURVEBOOLEAN
+// The outlines of the areas clicked between crossing curves; the curves stay unless asked otherwise.
+Task<> cmdCurveBoolean(Session& s) {
+  auto ids = co_await s.select("Select curves");
+  const std::string unit = s.tables().insunits;
+  const double mm = unit == "Inches" ? 25.4 : unit == "Feet" ? 304.8 : unit == "Centimeters" ? 10 : unit == "Meters" ? 1000 : 1;
+  std::vector<Id> curves;
+  std::vector<TopoDS_Shape> shapes;
+  for (Id i : ids) {
+    const Entity* e = s.db.get(i);
+    if (!e || !e->isCurve() || e->type == EType::XLine || e->type == EType::Ray) continue;
+    const TopoDS_Shape shape = onefile::shapeOf(*e, s.tables(), mm);
+    if (!shape.IsNull()) curves.push_back(i), shapes.push_back(shape);
+  }
+  if (shapes.empty()) throw Fail("Select curves that cross or close to make areas.");
+  std::vector<Vec3> picks;
+  bool combine = true, every = false;
+  std::string take = "None";
+  auto regions = [&](const std::vector<Vec3>& at, std::vector<bool>* used) {
+    std::vector<Entity> out;
+    for (auto& wire : mdl::curveBoolean(shapes, at, combine, Plane::worldXY(), every, used)) {
+      Object o;
+      o.shape = wire;
+      if (auto e = onefile::entityOf(o, mm)) out.push_back(std::move(*e));
+    }
+    return out;
+  };
+  for (;;) {
+    Preview shown = [&](P2 cursor, Ents& out) {
+      std::vector<Vec3> at = picks;
+      if (at.empty()) at.push_back({cursor.x * mm, cursor.y * mm, 0});
+      try {
+        for (auto& e : regions(at, nullptr)) out.push_back(e);
+      } catch (const std::exception&) {  // the cursor is outside every area
+      }
+    };
+    Reply r = co_await s.askPoint(std::string("Click inside a region to take or leave it, Enter when done (CombineRegions=") + (combine ? "Yes" : "No") +
+                                      " DeleteInput=" + take + ")",
+                                  {"AllRegions", "CombineRegions", "DeleteInput"}, {}, shown);
+    if (r.key("AllRegions")) {
+      every = true;
+      break;
+    }
+    if (r.key("CombineRegions")) {
+      combine = !combine;
+      continue;
+    }
+    if (r.key("DeleteInput")) {
+      Reply k = co_await s.askKey("Delete input curves", {"None", "All", "Used"}, take);
+      if (k.kind == Reply::Key) take = k.s;
+      continue;
+    }
+    if (r.kind != Reply::Point) break;
+    picks.push_back({r.p.x * mm, r.p.y * mm, 0});
+  }
+  if (!every && picks.empty()) co_return;
+  std::vector<bool> used;
+  std::vector<Entity> made;
+  try {
+    made = regions(picks, &used);
+  } catch (const std::exception& e) {
+    throw Fail(e.what());
+  }
+  for (auto& e : made) s.add(e);
+  for (std::size_t i = 0; i < curves.size(); ++i)
+    if (take == "All" || (take == "Used" && i < used.size() && used[i])) s.db.erase(curves[i]);
+  s.print(std::to_string(made.size()) + (made.size() == 1 ? " outline created." : " outlines created."));
+}
+
 // ---- DIVIDE and MEASURE
 Task<> alongCurve(Session& s, bool divide) {
   Reply e = co_await s.askEntity(divide ? "Select object to divide" : "Select object to measure");
@@ -1050,6 +1123,7 @@ void registerDraw(Commands& c) {
   add("HATCH", {"H", "BH", "BHATCH"}, "Fill an enclosed area with a pattern", cmdHatch);
   add("GRADIENT", {"GD"}, "Fill an enclosed area with colours that run into each other", cmdGradient);
   add("BOUNDARY", {"BO"}, "Polyline around an enclosed area", cmdBoundary);
+  add("CURVEBOOLEAN", {}, "Outline the areas clicked between crossing curves; the curves stay", cmdCurveBoolean);
   add("DIVIDE", {"DIV"}, "Points or blocks at equal parts of an object", cmdDivide);
   add("MEASURE", {"ME"}, "Points or blocks at a set spacing along an object", cmdMeasure);
 }

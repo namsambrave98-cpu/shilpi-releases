@@ -75,9 +75,11 @@ TopoDS_Shape pyramid(const Plane& base, double radius, int sides, double height)
 std::vector<TopoDS_Shape> createSolid(const std::vector<TopoDS_Shape>& shapes);
 // Pieces of a solid inside and outside the cutting objects.
 std::vector<TopoDS_Shape> booleanSplit(const TopoDS_Shape& solid, const std::vector<TopoDS_Shape>& tools);
-// Outlines of the regions of flat curves that contain the picked points.
+// Outlines of the regions of flat curves that contain the picked points (a second point in a region
+// lets it go), or of every region. `used` says which curves bound a region that was taken.
 std::vector<TopoDS_Shape> curveBoolean(const std::vector<TopoDS_Shape>& curves, const std::vector<Vec3>& picks,
-                                       bool combine, const Plane& fallback);
+                                       bool combine, const Plane& fallback, bool everyRegion = false,
+                                       std::vector<bool>* used = nullptr);
 // Move one face of a solid along its normal; the faces around it stretch to follow.
 TopoDS_Shape moveFace(const TopoDS_Shape& solid, const TopoDS_Shape& face, double distance);
 // Fillet edges with a curvature-continuous blend. `smoothCount` reports how many

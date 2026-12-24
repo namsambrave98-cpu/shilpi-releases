@@ -184,9 +184,9 @@ TEST_CASE("CreateSolid from crossing planes, CurveBoolean regions") {
   Document d3;
   run(d3, "Circle 0,0 10");
   run(d3, "Circle 10,0 10");
-  auto lens = run(d3, "CurveBoolean all enter 5,0 enter No No");
+  auto lens = run(d3, "CurveBoolean all enter CombineRegions=No 5,0 enter");
   REQUIRE(lens.size() == 1);
-  auto both = run(d3, "CurveBoolean all enter -5,0 5,0 enter Yes No");
+  auto both = run(d3, "CurveBoolean all enter -5,0 5,0 enter");
   REQUIRE(both.size() == 1);
   CHECK(geom::length(shapeOf(d3, both[0])) > geom::length(shapeOf(d3, lens[0])));
 }

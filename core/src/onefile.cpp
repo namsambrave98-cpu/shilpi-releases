@@ -16,6 +16,8 @@
 #include <TColgp_Array1OfPnt.hxx>
 #include <GC_MakeArcOfCircle.hxx>
 #include <GeomConvert.hxx>
+#include <GeomConvert_CompCurveToBSplineCurve.hxx>
+#include <Geom_TrimmedCurve.hxx>
 #include <Geom_BSplineCurve.hxx>
 #include <Geom_BezierCurve.hxx>
 #include <Standard_Failure.hxx>
@@ -329,6 +331,25 @@ std::optional<Entity> chain(const TopoDS_Wire& wire, double mm) {
   return e;
 }
 
+// A flat run that no polyline can hold (a rounded outline stretched one way has elliptic
+// corners): one spline that is exactly it, so that it stays one object in the drawing.
+std::optional<Entity> joined(const TopoDS_Wire& wire, double mm) {
+  GeomConvert_CompCurveToBSplineCurve all;
+  std::size_t seen = 0, edges = 0;
+  for (TopExp_Explorer it(wire, TopAbs_EDGE); it.More(); it.Next()) ++edges;
+  for (BRepTools_WireExplorer w(wire); w.More(); w.Next(), ++seen) {
+    TopLoc_Location at;
+    double f = 0, l = 0;
+    Handle(Geom_Curve) c = BRep_Tool::Curve(w.Current(), at, f, l);
+    if (c.IsNull()) return std::nullopt;
+    Handle(Geom_TrimmedCurve) piece = new Geom_TrimmedCurve(Handle(Geom_Curve)::DownCast(c->Transformed(at.Transformation())), f, l);
+    if (w.Current().Orientation() == TopAbs_REVERSED) piece->Reverse();
+    if (!all.Add(piece, 1e-4, Standard_True)) return std::nullopt;
+  }
+  if (!seen || seen != edges) return std::nullopt;
+  return single(BRepBuilderAPI_MakeEdge(all.BSplineCurve()).Edge(), mm);
+}
+
 Color colorOf(int index, const std::optional<std::uint32_t>& rgb) {
   if (!rgb && (index == 7 || index <= 0 || index > 255)) return Color{0, 0, 0};
   const std::uint32_t c = rgb ? *rgb : draft::indexColor(index);
@@ -554,7 +575,8 @@ std::optional<Entity> entityOf(const Object& o, double mm) {
     const TopoDS_Edge first = TopoDS::Edge(edge.Current());
     edge.Next();
     if (!edge.More()) return single(first, mm);
-    return chain(TopoDS::Wire(s), mm);
+    if (auto e = chain(TopoDS::Wire(s), mm)) return e;
+    return joined(TopoDS::Wire(s), mm);
   } catch (const Standard_Failure&) {
     return std::nullopt;
   }

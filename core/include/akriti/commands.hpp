@@ -117,6 +117,10 @@ using AnalysisDisplay = std::function<void(std::shared_ptr<Document> shown)>;
 void setAnalysisDisplay(AnalysisDisplay display);
 const AnalysisDisplay& analysisDisplay();
 
+// The letter that picks each option when typed alone, as the place of that letter in the option's
+// name (-1 for none). An option takes its first letter if it can, else another of its letters.
+std::vector<int> optionLetters(const std::vector<OptionSpec>& options);
+
 // Forgets the options each command was last used with, so that they start from their defaults.
 void forgetRememberedOptions();
 using CommandFn = std::function<void(CommandContext&)>;
@@ -296,6 +300,7 @@ void registerDocumentCommands(CommandRegistry& reg);   // document_commands.cpp
 void registerBlockCommands(CommandRegistry& reg);      // block_commands.cpp
 void registerCageCommands(CommandRegistry& reg);       // cage.cpp
 void registerShapingCommands(CommandRegistry& reg);    // shaping_commands.cpp
+void registerPrimitiveCommands(CommandRegistry& reg);  // primitive_commands.cpp
 void registerPositionCommands(CommandRegistry& reg);   // positions.cpp
 void registerLightCommands(CommandRegistry& reg);      // light_commands.cpp
 std::vector<Vec3>& matchPairs();                         // PerspectiveMatch: model point, place in the view, and so on

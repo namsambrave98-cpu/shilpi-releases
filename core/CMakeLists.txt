@@ -56,6 +56,7 @@ add_library(akriti_core
   src/light_commands.cpp
   src/mesh_wrap.cpp
   src/shaping_commands.cpp
+  src/primitive_commands.cpp
   src/curve_commands.cpp
   src/document_commands.cpp
   src/object_commands.cpp
@@ -77,6 +78,7 @@ add_library(akriti_core
   src/nurbs_commands.cpp
   src/nurbs_edit_commands.cpp
   src/xform.cpp
+  src/analytic.cpp
   src/transform_commands.cpp
   src/array_commands.cpp
   src/clipping.cpp

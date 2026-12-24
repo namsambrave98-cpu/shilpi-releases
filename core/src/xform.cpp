@@ -1,6 +1,7 @@
 // Affine maps and the shared way transform commands move, copy and preview objects.
 #include "xform.hpp"
 
+#include "analytic.hpp"
 #include <akriti/mesh.hpp>
 #include <akriti/surfaces.hpp>
 
@@ -116,7 +117,7 @@ static TopoDS_Shape sound(const TopoDS_Shape& from, const TopoDS_Shape& made) {
   return BRepCheck_Analyzer(fix.Shape()).IsValid() ? fix.Shape() : made;
 }
 
-TopoDS_Shape apply(const TopoDS_Shape& s, const Map& f) {
+TopoDS_Shape apply(const TopoDS_Shape& s, const Map& f, bool asSplines) {
   if (s.IsNull()) return s;
   if (auto m = mesh::of(s)) return mesh::toShape(mesh::mapped(*m, [&](const Vec3& p) { return f(p); }, f.det() < 0));
   if (auto g = f.similarity()) {
@@ -135,12 +136,13 @@ TopoDS_Shape apply(const TopoDS_Shape& s, const Map& f) {
     g.SetTranslationPart(gp_XYZ(f.t.x, f.t.y, f.t.z));
     BRepBuilderAPI_GTransform mk(s, g, true);
     if (!mk.IsDone()) throw GeometryError("the transform failed");
-    return sound(s, mk.Shape());
+    if (asSplines) return sound(s, mk.Shape());
+    return sound(s, analytic::restore(mk.Shape(), s, [f](const gp_Pnt& p) { return occ::P(f(occ::toVec(p))); }));
   }
   auto kind = classify(s);
   if (kind == GeomKind::Solid || kind == GeomKind::PolySurface)
     throw GeometryError("a solid or polysurface cannot be flattened; explode it, or use its curves");
-  return srf::deform(s, [f](const Vec3& p) { return f(p); }, 1);
+  return analytic::restore(srf::deform(s, [f](const Vec3& p) { return f(p); }, 1), s);
 }
 
 BBox boxOf(const Document& doc, ObjectId id) {
@@ -183,7 +185,7 @@ Map rigidOf(const Map& f, const Vec3& centre) { return Map::move(f(centre) - cen
 ObjectId place(CommandContext& c, ObjectId id, const Map& f, const char* copyTag) {
   auto src = c.doc().get(id);
   if (!src) throw GeometryError("object " + std::to_string(id) + " is gone");
-  NamedShape res{src->annotation || src->block || hatching::isHatch(*src) ? src->shape : apply(src->shape, f), src->names};
+  NamedShape res{src->annotation || src->block || hatching::isHatch(*src) ? src->shape : apply(src->shape, f, src->subd != nullptr), src->names};
   // A non-uniform map rebuilds faces in the same order, so their names carry over.
   return applyTransform(c, id, res, [f](const Vec3& p) { return f(p); }, copyTag, [f](const TopoDS_Shape& s) { return apply(s, f); });
 }

@@ -337,12 +337,6 @@ void registerEverydayCommands(CommandRegistry& r) {
           false});
 
   // ---------------------------------------------------------------- solids
-  add(r, {"TruncatedCone", {}, "Cone with a flat top", "Solids", Persona::Model,
-          {pt("Centre of base"), num("Base radius", "10"), num("Top radius", "5"), num("Height", "10")},
-          [](CommandContext& c) {
-            if (c.number(2) <= 0) throw GeometryError("the top radius must be more than zero (use Cone for a point)");
-            c.addResult(geom::cone(planeAt(c.cplane(), c.point(0)), c.number(1), c.number(2), c.number(3)));
-          }});
   add(r, {"TruncatedPyramid", {}, "Pyramid with a flat top on a regular polygon base", "Solids", Persona::Model,
           {pt("Centre of base"), num("Radius of base corners", "10"), num("Radius of top corners", "5"),
            num("Number of sides", "4"), num("Height", "10")},
@@ -354,16 +348,6 @@ void registerEverydayCommands(CommandRegistry& r) {
             auto b = geom::polygon(base, c.number(1), c.integer(3));
             auto t = geom::polygon(top, c.number(2), c.integer(3));
             c.addResult(geom::loft({b, t}, true, true));
-          }});
-  add(r, {"Tube", {}, "Hollow cylinder by outer and inner radius", "Solids", Persona::Model,
-          {pt("Centre of base"), num("Outer radius", "10"), num("Inner radius", "8"), num("Height", "20")},
-          [](CommandContext& c) {
-            double ro = c.number(1), ri = c.number(2);
-            if (ri <= 0 || ri >= ro) throw GeometryError("the inner radius must be between zero and the outer radius");
-            Plane base = planeAt(c.cplane(), c.point(0));
-            auto outer = geom::cylinder(base, ro, c.number(3));
-            auto inner = geom::cylinder(base, ri, c.number(3));
-            c.addResult(geom::booleanDifference(outer, {inner}));
           }});
   add(r, {"Paraboloid", {}, "Paraboloid dish by vertex, focus distance and depth", "Solids", Persona::Model,
           {pt("Vertex"), num("Focal length", "10"), num("Depth", "20"), choice("Solid", {"Yes", "No"}, "Yes")},
