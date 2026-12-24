@@ -219,6 +219,7 @@ Mesh unified(const Mesh& m, int* turned) {
   auto turn = [](Mesh::Face& f) { f = f.quad() ? Mesh::Face{f.a, f.d, f.c, f.b} : Mesh::Face{f.a, f.c, f.b}; };
   Mesh out = m;
   int count = 0;
+  std::vector<int> local(m.v.size(), -1);  // a vertex's number within the shell being measured
   for (std::size_t s = 0; s < m.f.size(); ++s) {
     if (side[s]) continue;
     std::vector<int> shell{int(s)};
@@ -243,12 +244,19 @@ Mesh unified(const Mesh& m, int* turned) {
     for (int f : shell) flip += side[f] < 0;
     bool other = flip * 2 > int(shell.size());
     if (shut) {
-      Mesh part;
-      part.v = m.v;
+      Mesh part;  // only this shell's vertices: a scan can have thousands of closed pieces
       for (int f : shell) {
-        part.f.push_back(m.f[f]);
+        Mesh::Face g = m.f[f];
+        for (int i = 0; i < 4; ++i) {
+          int& k = local[g[i]];
+          if (k < 0) k = int(part.v.size()), part.v.push_back(m.v[g[i]]);
+          g[i] = k;
+        }
+        part.f.push_back(g);
         if (side[f] < 0) turn(part.f.back());
       }
+      for (int f : shell)
+        for (int i = 0; i < 4; ++i) local[m.f[f][i]] = -1;
       other = volume(part) < 0;
     }
     for (int f : shell)
@@ -660,12 +668,15 @@ Mesh matchedEdges(const Mesh& m, double dist, int* closedEdges) {
     for (std::size_t e = 0; e < u.edges.size(); ++e)
       if (u.edges[e].uses.size() == 1) open.push_back(int(e)), b[u.edges[e].a] = b[u.edges[e].b] = 1;
     std::map<int, std::pair<double, int>> hit;  // edge -> nearest middle vertex
+    std::vector<int> rim;  // the vertices on the border, in rising order
+    for (std::size_t v = 0; v < b.size(); ++v)
+      if (b[v]) rim.push_back(int(v));
     for (int e : open) {
       const Vec3 p = out.v[u.first[u.edges[e].a]], q = out.v[u.first[u.edges[e].b]];
       const double L = (q - p).length();
       if (L < 1e-9 || open.size() > 4000) continue;
-      for (std::size_t v = 0; v < b.size(); ++v) {
-        if (!b[v] || int(v) == u.edges[e].a || int(v) == u.edges[e].b) continue;
+      for (const int v : rim) {
+        if (v == u.edges[e].a || v == u.edges[e].b) continue;
         const Vec3 x = out.v[u.first[v]];
         const double s = (x - p).dot(q - p) / (L * L);
         if (s <= 1e-6 || s >= 1 - 1e-6 || (p + (q - p) * s - x).length() > dist) continue;
