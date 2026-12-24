@@ -7,6 +7,14 @@
 - `Offset`: Loose, Corner Smooth, Chamfer and None, Trim, Tolerance, OutputLayer; a flat curve is
   offset in its own plane.
 
+- Picking acts on what you clicked: Trim, Extend, ExtendSrf, FilletSrf, ChamferSrf and ContinueCurve take
+  the object under the cursor; BlendCrv, ArcBlend, Match, GCon, ArrayCrv and OrientCrvToEdge the end
+  you click. Trim takes several clicks on one curve.
+- While a command asks for objects, groups come whole and Ctrl takes objects off again. What was
+  selected before keeps the order it was picked in.
+- PointsOn, EditPtOn, InsertKnot and others work on polylines, rectangles and joined curves.
+- Loft, Sweep1, ExtrudeCrv, Revolve, Pipe and PlanarSrf take surface edges; PlanarSrf joins loose lines.
+
 ## 0.3.0 (24 Dec 2026)
 - One-direction scaling keeps flat faces flat; drawn shapes stay what they were.
 - Command options picked by underlined letter; Offset, Curve Boolean and the drawing shapes gained
