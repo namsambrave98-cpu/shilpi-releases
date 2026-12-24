@@ -14,6 +14,8 @@
 
 #include <BRepAdaptor_CompCurve.hxx>
 #include <BRepAdaptor_Curve.hxx>
+#include <BRepAdaptor_Surface.hxx>
+#include <gp_Pln.hxx>
 #include <BRepAlgoAPI_Common.hxx>
 #include <BRepAlgoAPI_Section.hxx>
 #include <BRepLib.hxx>
@@ -797,6 +799,17 @@ std::vector<TopoDS_Shape> dupFaceBorder(const TopoDS_Shape& face) {
 TopoDS_Shape extrudeSrfToPoint(const TopoDS_Shape& surface, const Vec3& apex) {
   TopoDS_Face f = firstFace(surface);
   TopoDS_Wire outer = ShapeAnalysis::OuterWire(f);
+  // A point in the plane of a flat face, or on the face, gives a solid with no volume. The kernel of the
+  // Windows build recurses without end on it and takes the program down, so it is turned away first.
+  {
+    const BRepAdaptor_Surface at(f);
+    bool flatThrough = at.GetType() == GeomAbs_Plane && at.Plane().Distance(P(apex)) < 1e-6;
+    if (!flatThrough) {
+      const BRepExtrema_DistShapeShape gap(BRepBuilderAPI_MakeVertex(P(apex)).Vertex(), f);
+      flatThrough = gap.IsDone() && gap.Value() < 1e-6;
+    }
+    require(!flatThrough, "pick a point away from the surface: this one lies on it, or in its plane");
+  }
   BRepOffsetAPI_ThruSections ts(Standard_False, Standard_True, 1e-6);
   ts.AddWire(outer);
   ts.AddVertex(BRepBuilderAPI_MakeVertex(P(apex)).Vertex());
