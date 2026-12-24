@@ -815,7 +815,15 @@ CommandSession::Status CommandSession::feedToken(const std::string& tok) {
       bool objectToken = tok[0] == '#' || lt == "all" || lt == "last" || lt == "selected" || lt == "sel";
       if (double v; !in->numberOption.empty() && repeatObjects_.empty() && tok[0] != '#' && parseLengthText(tok, doc_.state().units, v)) {
         if (v <= 0) say(in->numberOption + " must be more than zero");
-        else setOption(in->numberOption, plainNumber(v)), say(in->numberOption + " is " + tok + (in->repeat ? ". Now pick the edges, then Enter." : ". Now pick the curves."));
+        else {
+          // One option, or several that take the same figure (Chamfer's two distances).
+          const std::string names = in->numberOption;
+          const bool edges = in->repeat;
+          const std::size_t comma = names.find(',');
+          setOption(names.substr(0, comma), plainNumber(v));
+          if (comma != std::string::npos) setOption(names.substr(comma + 1), plainNumber(v));
+          say((comma == std::string::npos ? names + " is " : std::string("Both distances are ")) + tok + (edges ? ". Now pick the edges, then Enter." : ". Now pick the curves."));
+        }
         return status_;
       }
       if (!objectToken && (int)repeatObjects_.size() >= std::max(1, in->minCount)) {

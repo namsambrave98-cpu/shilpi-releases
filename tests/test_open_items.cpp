@@ -1,0 +1,42 @@
+// Things that were wrong or missing and are not any more.
+#include <akriti/commands.hpp>
+#include <akriti/geometry.hpp>
+
+#include <doctest.h>
+
+#include <algorithm>
+
+using namespace ak;
+
+namespace {
+ObjectId run(Document& doc, const std::string& line) {
+  auto made = CommandSession::runLine(doc, line, Plane::worldXY(), [](const std::string&) {});
+  return made.empty() ? kNoObject : made[0];
+}
+ObjectId newest(const Document& doc) {
+  auto ids = doc.objectIds();
+  return *std::max_element(ids.begin(), ids.end());
+}
+std::string say(ObjectId id) { return "#" + std::to_string(id); }
+}  // namespace
+
+TEST_CASE("Chamfer takes a typed number as both its distances") {
+  Document doc;
+  const ObjectId a = run(doc, "Line 0,0 100,0"), b = run(doc, "Line 0,0 0,100");
+  run(doc, "Chamfer 10 " + say(a) + "@60,0,0 " + say(b) + "@0,60,0");
+  CHECK(geom::length(doc.get(newest(doc))->shape) == doctest::Approx(std::sqrt(200.0)));
+}
+
+TEST_CASE("RefitTrim works on a corner cut, a disk and a triangle") {
+  for (const char* outline : {"Polyline 0,0 20,0 20,10 10,20 0,20 close", "Circle 10,10 5", "Polyline 0,0 20,0 10,15 close",
+                              "Polyline 0,0 20,0 14,12 2,9 close"}) {
+    CAPTURE(outline);
+    Document doc;
+    const ObjectId c = run(doc, outline);
+    run(doc, "PlanarSrf " + say(c) + " enter");
+    const ObjectId face = newest(doc);
+    const double area = geom::area(doc.get(face)->shape);
+    CHECK_NOTHROW(run(doc, "RefitTrim " + say(face) + ".e1"));
+    CHECK(geom::area(doc.get(face)->shape) == doctest::Approx(area).epsilon(0.02));
+  }
+}

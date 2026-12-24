@@ -268,6 +268,7 @@ void cornerCommand(CommandRegistry& r, const std::string& name, const std::strin
     if (a.has("one") && a.has("two")) return std::nullopt;
     InputSpec s = !a.has("one") ? curvePick("First curve to " + what + ", near the corner", "one", o) : curvePick("Second curve", "two", o);
     if (what == "fillet") s.numberOption = "Radius";  // a number typed at either pick is the radius
+    if (what == "chamfer") s.numberOption = "Distance1,Distance2";
     return s;
   };
   d.run = [what](CommandContext& c) {
