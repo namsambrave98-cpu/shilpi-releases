@@ -1,4 +1,4 @@
-Shilpi 0.1.0 - tester feedback sheet
+Shilpi 0.2.0 - tester feedback sheet
 Fill this in and send it back to the person who gave you the setup file.
 Please test on copies of your drawings, never the only copy.
 

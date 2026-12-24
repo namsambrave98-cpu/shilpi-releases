@@ -15,7 +15,7 @@ cmake --install "$B" --prefix "$W/app" >/dev/null
 rm -rf "$W/app/include" "$W/app/lib"
 unzip -q "$ZIP" -d "$W/zip"
 Z=$(echo "$W"/zip/*)
-for f in bin/akriti-dwg.exe share/akriti/grasshopper bin/*.mcpb bin/akriti-mcp.exe bin/akriti-cli.exe; do
+for f in bin/shilpi-dwg.exe share/shilpi/grasshopper bin/*.mcpb bin/shilpi-mcp.exe bin/shilpi-cli.exe; do
   for s in "$Z"/$f; do
     [ -e "$s" ] || continue
     d="$W/app/${s#"$Z"/}"; [ -e "$d" ] || { mkdir -p "$(dirname "$d")"; cp -r "$s" "$d"; }
@@ -23,12 +23,12 @@ for f in bin/akriti-dwg.exe share/akriti/grasshopper bin/*.mcpb bin/akriti-mcp.e
 done
 python3 -I "$HERE/prune_dlls.py" "$W/app/bin"
 for f in "$W"/app/bin/*.exe "$W"/app/bin/libTK*.dll "$W"/app/bin/libstdc++-6.dll; do
-  case $f in *akriti-dwg.exe) ;; *) x86_64-w64-mingw32-strip --strip-unneeded "$f" ;; esac
+  case $f in *shilpi-dwg.exe) ;; *) x86_64-w64-mingw32-strip --strip-unneeded "$f" ;; esac
 done
-git -C "$HERE" rev-parse --short HEAD > "$W/app/share/akriti/commit.txt"
+git -C "$HERE" rev-parse --short HEAD > "$W/app/share/shilpi/commit.txt"
 # The licence texts that travel with a binary.
 L="$W/licenses"; mkdir -p "$L"
-cp "$Z"/share/akriti/licenses/* "$L/"
+cp "$Z"/share/shilpi/licenses/* "$L/"
 D="$B/_deps"
 cp "$D/imgui-src/LICENSE.txt" "$L/DearImGui-LICENSE.txt"
 cp "$D/glfw-src/LICENSE.md" "$L/GLFW-LICENSE.md"

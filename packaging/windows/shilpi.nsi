@@ -86,6 +86,15 @@ Function ${un}WaitForClose
     StrCpy $0 "${EXE}"
     Call ${un}IsOpen
     IntOp $4 $4 + $1
+    StrCpy $0 "shilpi-mcp.exe"
+    Call ${un}IsOpen
+    IntOp $4 $4 + $1
+    StrCpy $0 "shilpi-cli.exe"
+    Call ${un}IsOpen
+    IntOp $4 $4 + $1
+    StrCpy $0 "shilpi-dwg.exe"
+    Call ${un}IsOpen
+    IntOp $4 $4 + $1
     StrCpy $0 "akriti-mcp.exe"
     Call ${un}IsOpen
     IntOp $4 $4 + $1

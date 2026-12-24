@@ -16,7 +16,7 @@ esac
 rm -f "$W"/app/README-Windows*.txt
 cp "$HERE/README.txt" "$W/app/README.txt"
 cp "$HERE/FEEDBACK.txt" "$W/app/FEEDBACK.txt"
-if [ -n "$EXTRA" ]; then mkdir -p "$W/app/share/akriti/licenses"; cp "$EXTRA"/* "$W/app/share/akriti/licenses/"; fi
+if [ -n "$EXTRA" ]; then mkdir -p "$W/app/share/shilpi/licenses"; cp "$EXTRA"/* "$W/app/share/shilpi/licenses/"; fi
 EXE=akriti.exe; OLD=
 if [ -f "$W/app/bin/shilpi.exe" ]; then EXE=shilpi.exe; OLD=akriti.exe; fi
 [ -f "$W/app/bin/$EXE" ] || { echo "no $EXE in $SRC"; exit 1; }
