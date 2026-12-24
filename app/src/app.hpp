@@ -125,6 +125,7 @@ struct SelectionFilter {
 class AiScreen;
 
 class LayersPanel;
+class ReversePanel;
 class MaterialsPanel;
 struct RenderTools;  // render_tools.hpp
 struct SculptState;  // sculpt_state.hpp
@@ -823,6 +824,7 @@ class App {
   std::unique_ptr<NodeEditor> nodeEditor_;
   bool showNodes_ = false;
   std::unique_ptr<GrasshopperPanel> grasshopper_;  // gh_panel.cpp
+  std::unique_ptr<ReversePanel> reverse_;          // reverse_panel.cpp
 
   // file
   std::string currentPath_;

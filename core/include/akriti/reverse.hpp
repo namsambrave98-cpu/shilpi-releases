@@ -56,11 +56,34 @@ Contours contours(const Mesh& m, double foldAngle = 35, double sensitivity = 0.5
 
 // ---- 3. patch layout ----------------------------------------------------------------------------
 struct LayoutOptions {
-  int patches = 300;                   // about how many
+  int patches = 0;                     // about how many; 0 = estimated from the tolerance
+  double tolerance = 0;                // mm, for that estimate; 0 = by the size of the mesh
   double foldAngle = 35;               // folds sharper than this stay as patch borders
 };
 // A coarse mesh of four-sided faces lying on `m`.
 Mesh layout(const Mesh& m, const LayoutOptions& how, const Progress& progress = {});
+
+// ---- the auto estimate --------------------------------------------------------------------------
+// What the stages start from when a value is left at 0: everything follows from the tolerance and
+// the form of the mesh, and any of it may be changed.
+struct Estimate {
+  double tolerance = 0;                // the one given, or one that suits the size
+  int patches = 0;
+  int control = 6;                     // control points along a patch side
+  int resolution = 12;                 // grid points along a patch side
+  std::size_t triangles = 0;
+  double size = 0;                     // diagonal of the mesh
+  int mostPatches = 0;                 // beyond this the mesh has too few points to shape them
+};
+Estimate estimate(const Mesh& m, double tolerance = 0, double foldAngle = 35);
+
+// ---- 3b. the grid on each patch -----------------------------------------------------------------
+struct Grid {
+  Mesh mesh;                           // resolution x resolution cells on every patch, lying on the mesh
+  int resolution = 0;                  // as drawn (lower than asked when that would be too much to show)
+  std::size_t tangled = 0;             // cells that turn over: those patches want a look
+};
+Grid grid(const Mesh& m, const Mesh& network, int resolution, const Progress& progress = {});
 
 // ---- 4. surfaces --------------------------------------------------------------------------------
 struct Deviation {
@@ -71,9 +94,12 @@ struct Deviation {
 };
 
 struct FitOptions {
-  double tolerance = 1.0;              // mm: how far the surface may lie from the mesh
-  int control = 6;                     // control points along a patch side to start with (4..12)
+  double tolerance = 0;                // mm: how far the surface may lie from the mesh; 0 = by size
+  int control = 0;                     // control points along a patch side to start with (4..16); 0 = auto
   int maxControl = 10;
+  bool adaptive = true;                // add control points (up to maxControl) until within tolerance
+  int resolution = 0;                  // grid points along a patch side the surface follows; 0 = all of the mesh
+  bool tangent = true;                 // neighbouring patches meet without a kink (G1)
   double foldAngle = 35;               // patch borders over folds sharper than this may kink
   double fairness = 1.0;               // more = smoother, less = closer
 };
@@ -84,6 +110,7 @@ struct Result {
   int faces = 0;
   Deviation deviation;                 // from the mesh's points to the surface
   double overshoot = 0;                // farthest the surface lies from the mesh, the other way round
+  int control = 0;                     // control points along a patch side, as fitted
   double worstKink = 0;                // degrees: largest angle between neighbouring patches across a smooth border
   int planes = 0, cylinders = 0, cones = 0, spheres = 0, tori = 0, freeform = 0;
   std::vector<std::string> notes;      // what did not go well, in plain words
@@ -96,7 +123,7 @@ Result fit(const Mesh& m, const Mesh& network, const FitOptions& how, const Prog
 struct AutoOptions {
   LayoutOptions layout;
   FitOptions fit;
-  int maxPatches = 4000;               // the network is made finer up to this to meet the tolerance
+  int maxPatches = 0;                  // the network is made finer up to this; 0 = as many as it takes
 };
 Result autoSurface(const Mesh& m, const AutoOptions& how, const Progress& progress = {});
 
@@ -122,6 +149,15 @@ Segmentation segment(const Mesh& m, const ExactOptions& how);
 Result exact(const Mesh& m, const ExactOptions& how, const Progress& progress = {});
 
 // ---- checking -----------------------------------------------------------------------------------
+// The mesh cut into coloured parts by distance (from deviation's `at`), to be shown as objects of
+// those colours: blue to green well within the limit, yellow near it, orange and red over.
+struct Band {
+  Mesh mesh;
+  Color color;
+  std::string name;
+};
+std::vector<Band> deviationBands(const Mesh& m, const std::vector<double>& at, double tolerance);
+
 // How far the points of `m` lie from the surfaces of `s`. `at` gets one distance for each vertex.
 Deviation deviation(const Mesh& m, const TopoDS_Shape& s, double tolerance, std::vector<double>* at = nullptr,
                     double* overshoot = nullptr);

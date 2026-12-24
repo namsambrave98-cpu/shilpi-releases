@@ -92,7 +92,7 @@ const std::vector<ToolTab>& modelTabs() {
         {"SculptBrush TrimDynamic"}, {"SculptBrush Layer", "SculptBrush Nudge"}, {"SculptBrush Mask"}, {"Sculptris"}, {"|"}, {"DynaMesh"}, {"ZRemesher"}, {"DecimationMaster"}, {"DivideMesh"}, {"|"},
         {"FillMeshHoles", "FillMeshHole"}, {"Weld", "Unweld"}, {"MeshRepair", "Check"}, {"UnifyMeshNormals"}, {"PolygonCount"}}},
       {"Reverse",
-       {{"MeshDoctor"}, {"DetectContours"}, {"ConstructPatches"}, {"FitSurfaces"}, {"AutoSurface"}, {"|"}, {"ExactSurface"}, {"|"},
+       {{"ReverseEngineer"}, {"|"}, {"MeshDoctor"}, {"DetectContours"}, {"ConstructPatches"}, {"ConstructGrids"}, {"FitSurfaces"}, {"AutoSurface"}, {"|"}, {"ExactSurface"}, {"|"},
         {"SurfaceDeviation"}, {"Export"}}},
       {"SubD Tools",
        {{"ExtrudeSubD"}, {"Inset"}, {"Bevel"}, {"InsertEdge", "SubDExpandEdges"}, {"InsertPoint"}, {"SubDivide"}, {"Slide"}, {"Bridge"}, {"Fill"}, {"Stitch"}, {"DeleteFaces"}, {"|"},

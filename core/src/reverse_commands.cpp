@@ -12,6 +12,15 @@ using namespace meshcmd;
 
 namespace {
 
+// Laying patches needs a sound mesh: a faulty one is mended on a copy first.
+Mesh sound(CommandContext& c, const Mesh& m) {
+  if (reverse::examine(m).problems() == 0) return m;
+  std::string done;
+  Mesh fixed = reverse::repair(m, {}, &done);
+  c.print("Mesh doctor (on a copy): " + done);
+  return fixed;
+}
+
 InputSpec windowed(InputSpec s) {
   s.window = true;
   return s;
@@ -118,23 +127,57 @@ void registerReverseCommands(CommandRegistry& r) {
                }},
               {Opt::number("FoldAngle", "35").as("Edge: fold sharper than (degrees)"), Opt::number("Sensitivity", "0.5").as("Crest lines (0 = few, 1 = many)")}));
 
+  add(r, flow({"ReverseEstimate", {}, "Say what a tolerance asks of a mesh: patches, control points and grid", "Analyze", Persona::Model,
+               {windowed(meshes())},
+               [](CommandContext& c) {
+                 auto a = c.a();
+                 std::string all;
+                 for (auto ref : a.objects("a0")) {
+                   const auto e = reverse::estimate(*meshOf(c.doc(), refObject(ref)), a.num("Tolerance", 0));
+                   const std::string line = "Tolerance " + fmt(e.tolerance) + " mm: about " + std::to_string(e.patches) + " patches, " +
+                                            std::to_string(e.control) + " control points a side, grid " + std::to_string(e.resolution);
+                   c.print(line);
+                   all += (all.empty() ? "" : "\n") + line;
+                 }
+                 c.resultMessage = all;
+               }},
+              {Opt::number("Tolerance", "0").as("Stay within (mm, 0 = by size)")}));
+
+  add(r, flow({"ConstructGrids", {}, "Lay a grid on every patch of a network, to check before surfacing; tangled cells show red", "Mesh", Persona::Model,
+               {obj1("Mesh", isMesh), windowed(obj1("Patch network", isMesh))},
+               [](CommandContext& c) {
+                 auto a = c.a();
+                 const ObjectId mesh = refObject(a.object("a0")), net = refObject(a.object("a1"));
+                 if (mesh == net) throw GeometryError("pick the mesh first, then its patch network");
+                 auto g = reverse::grid(*meshOf(c.doc(), mesh), *meshOf(c.doc(), net), int(a.num("Resolution", 0)), say(c));
+                 const int res = g.resolution;
+                 const auto tangled = g.tangled;
+                 addMeshObject(c, std::move(g.mesh), "Patch grid", "Patch grid", {120, 170, 215});
+                 c.resultMessage = "grid of " + std::to_string(res) + " x " + std::to_string(res) + " on each patch" +
+                                   (tangled ? ", " + count(tangled, "tangled cell") + " in red: move the network's points there or use more patches" : ", none tangled");
+                 c.print(c.resultMessage);
+               }},
+              {Opt::number("Resolution", "0").as("Grid points along a patch side (0 = auto)")}));
+
   add(r, flow({"ConstructPatches", {}, "Lay a network of four-sided patches over a mesh, to check or edit before surfacing", "Mesh", Persona::Model,
                {windowed(meshes())},
                [](CommandContext& c) {
                  auto a = c.a();
                  reverse::LayoutOptions o;
-                 o.patches = int(a.num("Patches", 300));
+                 o.patches = int(a.num("Patches", 0));
+                 o.tolerance = a.num("Tolerance", 0);
                  o.foldAngle = a.num("FoldAngle", 35);
                  std::size_t n = 0;
                  for (auto ref : a.objects("a0")) {
                    const auto m = meshOf(c.doc(), refObject(ref));
-                   Mesh net = reverse::layout(*m, o, say(c));
+                   Mesh net = reverse::layout(sound(c, *m), o, say(c));
                    n += net.f.size();
                    addMeshObject(c, std::move(net), "Patch network", "Patch network", {30, 150, 230});
                  }
                  c.resultMessage = count(n, "patch", "patches") + ". Move its vertices if you like, then run FitSurfaces.";
                }},
-              {Opt::number("Patches", "300").as("About how many patches"), Opt::number("FoldAngle", "35").as("Keep edges sharper than (degrees)")}));
+              {Opt::number("Patches", "0").as("About how many patches (0 = auto)"), Opt::number("Tolerance", "0").as("For a tolerance of (mm, 0 = by size)"),
+               Opt::number("FoldAngle", "35").as("Keep edges sharper than (degrees)")}));
 
   add(r, flow({"FitSurfaces", {}, "Fit smooth surfaces to a mesh over a patch network, within a tolerance", "Mesh", Persona::Model,
                {obj1("Mesh", isMesh), windowed(obj1("Patch network", isMesh))},
@@ -143,17 +186,23 @@ void registerReverseCommands(CommandRegistry& r) {
                  const ObjectId mesh = refObject(a.object("a0")), net = refObject(a.object("a1"));
                  if (mesh == net) throw GeometryError("pick the mesh first, then its patch network");
                  reverse::FitOptions o;
-                 o.tolerance = a.num("Tolerance", 1);
-                 o.control = int(a.num("Detail", 6));
-                 o.maxControl = std::max(o.control, int(a.num("MaxDetail", 10)));
+                 o.tolerance = a.num("Tolerance", 0);
+                 o.control = int(a.num("Detail", 0));
+                 o.maxControl = int(a.num("MaxDetail", 10));
+                 o.adaptive = a.opt("Method") != "Constant";
+                 o.tangent = a.opt("Continuity") != "Position";
+                 o.resolution = int(a.num("Resolution", 0));
                  o.fairness = a.num("Smoothness", 1);
                  o.foldAngle = a.num("FoldAngle", 35);
-                 const auto res = reverse::fit(*meshOf(c.doc(), mesh), *meshOf(c.doc(), net), o, say(c));
-                 addSurfaces(c, mesh, res, o.tolerance, a.on("HideMesh"));
+                 const auto res = reverse::fit(sound(c, *meshOf(c.doc(), mesh)), *meshOf(c.doc(), net), o, say(c));
+                 const double tol = o.tolerance > 0 ? o.tolerance : reverse::estimate(*meshOf(c.doc(), mesh)).tolerance;
+                 addSurfaces(c, mesh, res, tol, a.on("HideMesh"));
                  hide(c, net);
                }},
-              {Opt::number("Tolerance", "1").as("Stay within (mm)"), Opt::number("Detail", "6").as("Control points per patch side"),
-               Opt::number("MaxDetail", "10").as("Most control points per side"), Opt::number("Smoothness", "1"),
+              {Opt::number("Tolerance", "0").as("Stay within (mm, 0 = by size)"), Opt::list("Method", {"Adaptive", "Constant"}, "Adaptive").as("Fitting"),
+               Opt::number("Detail", "0").as("Control points per patch side (0 = auto)"), Opt::number("MaxDetail", "10").as("Most control points per side"),
+               Opt::number("Resolution", "0").as("Grid points per patch side (0 = every mesh point)"), Opt::number("Smoothness", "1").as("Surface tension"),
+               Opt::list("Continuity", {"Tangent", "Position"}, "Tangent").as("Between patches"),
                Opt::number("FoldAngle", "35").as("Sharp borders over folds of (degrees)"), Opt::toggle("HideMesh", true).as("Hide the mesh")}));
 
   add(r, flow({"AutoSurface", {"MeshToSurfaces"}, "Turn an organic mesh (sculpture, scan) into a smooth polysurface within a tolerance, ready for STEP", "Mesh",
@@ -161,9 +210,13 @@ void registerReverseCommands(CommandRegistry& r) {
                [](CommandContext& c) {
                  auto a = c.a();
                  reverse::AutoOptions o;
-                 o.fit.tolerance = a.num("Tolerance", 1);
-                 o.layout.patches = int(a.num("Patches", 300));
-                 o.maxPatches = std::max(o.layout.patches, int(a.num("MaxPatches", 3000)));
+                 o.fit.tolerance = a.num("Tolerance", 0);
+                 o.layout.patches = int(a.num("Patches", 0));
+                 o.maxPatches = int(a.num("MaxPatches", 0));
+                 o.fit.control = int(a.num("Detail", 0));
+                 o.fit.resolution = int(a.num("Resolution", 0));
+                 o.fit.adaptive = a.opt("Method") != "Constant";
+                 o.fit.tangent = a.opt("Continuity") != "Position";
                  o.fit.foldAngle = o.layout.foldAngle = a.num("FoldAngle", 35);
                  o.fit.fairness = a.num("Smoothness", 1);
                  for (auto ref : a.objects("a0")) {
@@ -175,11 +228,14 @@ void registerReverseCommands(CommandRegistry& r) {
                      c.print("Mesh doctor: " + done);
                    }
                    const auto res = reverse::autoSurface(m, o, say(c));
-                   addSurfaces(c, id, res, o.fit.tolerance, a.on("HideMesh"));
+                   const double tol = o.fit.tolerance > 0 ? o.fit.tolerance : reverse::estimate(m).tolerance;
+                   addSurfaces(c, id, res, tol, a.on("HideMesh"));
                  }
                }},
-              {Opt::number("Tolerance", "1").as("Stay within (mm)"), Opt::number("Patches", "300").as("Patches to start with"),
-               Opt::number("MaxPatches", "3000").as("Most patches"), Opt::number("Smoothness", "1"),
+              {Opt::number("Tolerance", "0").as("Stay within (mm, 0 = by size)"), Opt::number("Patches", "0").as("Patches to start with (0 = auto)"),
+               Opt::number("MaxPatches", "0").as("Most patches (0 = no limit)"), Opt::list("Method", {"Adaptive", "Constant"}, "Adaptive").as("Fitting"),
+               Opt::number("Detail", "0").as("Control points per patch side (0 = auto)"), Opt::number("Resolution", "0").as("Grid points per patch side (0 = every mesh point)"),
+               Opt::list("Continuity", {"Tangent", "Position"}, "Tangent").as("Between patches"), Opt::number("Smoothness", "1").as("Surface tension"),
                Opt::number("FoldAngle", "35").as("Keep edges sharper than (degrees)"), Opt::toggle("RepairFirst", true).as("Mend the mesh first"),
                Opt::toggle("HideMesh", true).as("Hide the mesh")}));
 
@@ -216,15 +272,13 @@ void registerReverseCommands(CommandRegistry& r) {
                  std::vector<double> at;
                  double over = 0;
                  const auto d = reverse::deviation(*m, all, tol, &at, &over);
-                 Mesh k = *m;
-                 k.faceColor.clear();
-                 k.color.assign(k.v.size(), Color{});
-                 for (std::size_t i = 0; i < k.v.size(); ++i) {
-                   const double x = at[i] / tol;
-                   k.color[i] = x <= 0.25 ? Color{60, 90, 200} : x <= 0.5 ? Color{60, 170, 200} : x <= 0.75 ? Color{90, 185, 90}
-                                : x <= 1 ? Color{235, 205, 60} : x <= 2 ? Color{235, 130, 40} : Color{215, 40, 40};
+                 for (auto& band : reverse::deviationBands(*m, at, tol)) {
+                   const ObjectId shown = addMeshObject(c, std::move(band.mesh), band.name, "Deviation", {160, 160, 160});
+                   Object copy = *c.doc().get(shown);
+                   copy.color = band.color;
+                   copy.userText["Deviation"] = band.name;  // shown without the mesh's wires over it
+                   c.doc().replace(shown, copy);
                  }
-                 addMeshObject(c, std::move(k), "Deviation", "Deviation", {160, 160, 160});
                  hide(c, id);
                  c.resultMessage = d.describe(tol) + ". Blue to green is well within, yellow is near the limit, orange and red are over.";
                  c.print(c.resultMessage);

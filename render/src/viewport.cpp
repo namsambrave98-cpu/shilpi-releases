@@ -374,7 +374,8 @@ void SceneCache::sync(const Document& doc) {
     }
     auto t = std::make_shared<DisplayMesh>(tessellate(o->shape, {.isocurves = o->isocurves}));
     // The colours of ThicknessAnalysis are cut into very small pieces: their wires would cover them.
-    if (o->userText.count("Thickness")) t->edgePoints.clear(), t->segmentEdge.clear();
+    // The same goes for the deviation colours laid on a fine mesh.
+    if (o->userText.count("Thickness") || o->userText.count("Deviation")) t->edgePoints.clear(), t->segmentEdge.clear();
     if (o->subd) withoutSpokes(*t, *o->subd);
     upload(e, t, o->kind() == GeomKind::Curve);
     if (o->annotation) e.pointCount = 0;  // text has points at its corners; they are not point objects

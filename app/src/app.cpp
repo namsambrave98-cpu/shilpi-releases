@@ -16,6 +16,7 @@
 
 #include "file_dialog.hpp"
 #include "layers_panel.hpp"
+#include "reverse_panel.hpp"
 #include "materials_panel.hpp"
 #include "properties_panel.hpp"
 #include "render_tools.hpp"
@@ -140,6 +141,7 @@ App::App(render::Gpu& gpu, GLFWwindow* window)
   nodeEditor_ = std::make_unique<NodeEditor>(graph_);
   at("Grasshopper");
   grasshopper_ = std::make_unique<GrasshopperPanel>(doc_, [this](const std::string& m) { print(m); });
+  reverse_ = std::make_unique<ReversePanel>(doc_, [this](const std::string& m) { print(m); }, [this](const std::string& c) { runCommandLine(c); });
 #if AKRITI_HAVE_PYTHON
   graph_.setPythonHook([this](const std::string& code, const std::map<std::string, std::string>& in,
                               std::map<std::string, std::string>& out, std::string& log) {
@@ -310,6 +312,7 @@ void App::startCommand(const std::string& given) {
   if (windowCommand(name, true)) return;
   applyCPlaneChange();
   if (grasshopper_->command(name)) return;
+  if (reverse_->command(name)) return;
   session_.cplane = views_[activeView_].cam.cplane();
   tellView(views_[activeView_]);
   session_.start(name);
@@ -348,6 +351,7 @@ void App::runCommandLine(const std::string& line) {
     if (windowCommand(line, !scripted_)) return;
     applyCPlaneChange();
     if (grasshopper_->command(line)) return;
+    if (reverse_->command(line)) return;
     session_.cplane = views_[activeView_].cam.cplane();
     tellView(views_[activeView_]);
     session_.start(line);
@@ -639,6 +643,7 @@ void App::frame() {
   statusBar({origin.x, foot + snapH}, {full.x, statusH});
   at("windows");
   grasshopper_->frame(s);
+  reverse_->frame(s);
   radialMenu();
   optionWindow();
   stylesWindow();

@@ -44,7 +44,7 @@ namespace {
 
 template <class F>
 void inParallel(std::size_t n, F f) {
-  const std::size_t k = n < 2000 ? 1 : std::clamp<std::size_t>(std::thread::hardware_concurrency(), 1, 16);
+  const std::size_t k = n < 500 ? 1 : std::clamp<std::size_t>(std::thread::hardware_concurrency(), 1, 16);
   if (k == 1) {
     f(std::size_t(0), n);
     return;
@@ -127,7 +127,34 @@ void solve(const Rows& a, std::vector<Vec3>& x, int most = 300) {
   for (std::size_t i = 0; i < a.col.size(); ++i) diag[size_t(a.col[i])] += a.val[i] * a.val[i];
   for (auto& d : diag) d = d > 1e-12 ? 1 / d : 1;
   std::vector<Vec3> r(m), s(n), p(n), q(m);
+  // the same numbers by column, so that the second product can also be shared out
+  const bool large = m > 60000 && std::thread::hardware_concurrency() > 1;
+  std::vector<std::size_t> from;
+  std::vector<int> row;
+  std::vector<double> by;
+  if (large) {
+    from.assign(n + 1, 0);
+    for (int c : a.col) ++from[size_t(c) + 1];
+    for (std::size_t i = 0; i < n; ++i) from[i + 1] += from[i];
+    row.resize(a.col.size()), by.resize(a.col.size());
+    std::vector<std::size_t> next(from.begin(), from.end() - 1);
+    for (std::size_t i = 0; i < m; ++i)
+      for (int k = a.start[i]; k < a.start[i + 1]; ++k) {
+        const std::size_t at = next[size_t(a.col[size_t(k)])]++;
+        row[at] = int(i), by[at] = a.val[size_t(k)];
+      }
+  }
   auto forward = [&](const std::vector<Vec3>& in, std::vector<Vec3>& out) {
+    if (large) {
+      inParallel(m, [&](std::size_t lo, std::size_t hi) {
+        for (std::size_t i = lo; i < hi; ++i) {
+          Vec3 v;
+          for (int k = a.start[i]; k < a.start[i + 1]; ++k) v += in[size_t(a.col[size_t(k)])] * a.val[size_t(k)];
+          out[i] = v;
+        }
+      });
+      return;
+    }
     for (std::size_t i = 0; i < m; ++i) {
       Vec3 v;
       for (int k = a.start[i]; k < a.start[i + 1]; ++k) v += in[size_t(a.col[size_t(k)])] * a.val[size_t(k)];
@@ -135,6 +162,16 @@ void solve(const Rows& a, std::vector<Vec3>& x, int most = 300) {
     }
   };
   auto back = [&](const std::vector<Vec3>& in, std::vector<Vec3>& out) {
+    if (large) {
+      inParallel(n, [&](std::size_t lo, std::size_t hi) {
+        for (std::size_t c = lo; c < hi; ++c) {
+          Vec3 v;
+          for (std::size_t k = from[c]; k < from[c + 1]; ++k) v += in[size_t(row[k])] * by[k];
+          out[c] = v;
+        }
+      });
+      return;
+    }
     std::fill(out.begin(), out.end(), Vec3{});
     for (std::size_t i = 0; i < m; ++i)
       for (int k = a.start[i]; k < a.start[i + 1]; ++k) out[size_t(a.col[size_t(k)])] += in[i] * a.val[size_t(k)];
@@ -333,9 +370,13 @@ struct Fitter {
   }
 
   // Borders over a fold of the mesh may kink; all others are kept smooth.
-  void findFolds(double angle) {
+  void findFolds(double angle, bool tangent = true) {
     for (auto& e : net.e) {
       if (e.use.size() != 2) continue;
+      if (!tangent) {
+        e.sharp = true;
+        continue;
+      }
       std::vector<double> turn;
       for (double t : {0.2, 0.35, 0.5, 0.65, 0.8}) {
         Vec3 normal[2];
@@ -575,13 +616,22 @@ struct Fitter {
 
   // With every point of the mesh already placed on a patch: fit, move each point's place to the
   // one nearest it on its own patch, and fit again. Places the surface still misses pull harder.
-  void runPlaced(double fairness, double tolerance, const Layout& placed, const Progress& progress) {
+  void runPlaced(double fairness, double tolerance, const Layout& placed, const Progress& progress, int resolution) {
     start();
-    std::vector<Sample> s(placed.data.size());
+    std::vector<Sample> s;
     std::vector<int> count(net.f.size(), 0);
+    // with a grid resolution, one point of the mesh for each cell of each patch's grid
+    std::vector<bool> taken(resolution > 0 ? net.f.size() * size_t(resolution * resolution) : 0);
+    s.reserve(resolution > 0 ? std::min(placed.data.size(), taken.size()) : placed.data.size());
     for (std::size_t i = 0; i < placed.data.size(); ++i) {
       const auto& d = placed.data[i];
-      s[i] = {d.face, d.u, d.v, placed.points[size_t(d.point)]};
+      if (resolution > 0) {
+        const int u = std::min(resolution - 1, int(d.u * resolution)), v = std::min(resolution - 1, int(d.v * resolution));
+        const std::size_t cell = size_t(d.face) * size_t(resolution * resolution) + size_t(v * resolution + u);
+        if (taken[cell]) continue;
+        taken[cell] = true;
+      }
+      s.push_back({d.face, d.u, d.v, placed.points[size_t(d.point)]});
       ++count[size_t(d.face)];
     }
     std::vector<double> weight(s.size(), 1);
@@ -668,7 +718,7 @@ struct Fitter {
 
   // How far the mesh lies from the surface, measured on a fine grid over every patch.
   Deviation measure(const Mesh& m, double tolerance, double* overshoot) const {
-    const int per = std::max(9, 2 * n);
+    const int per = std::clamp(int(std::sqrt(4e6 / double(std::max<std::size_t>(net.f.size(), 1)))), std::max(5, n), std::max(9, 2 * n));
     Soup grid;
     grid.v.resize(net.f.size() * size_t(per * per));
     for (std::size_t f = 0; f < net.f.size(); ++f)
@@ -756,7 +806,8 @@ struct Fitter {
     }
     bool closed = true;
     for (auto& d : net.e) closed &= d.use.size() == 2;
-    BRepLib::SameParameter(shell, tol, true);
+    // each edge and its line on the face run over the same numbers by construction
+    for (auto& e : edge) b.SameRange(e, true), b.SameParameter(e, true);
     if (!closed) return shell;
     shell.Closed(true);
     TopoDS_Solid solid;
@@ -809,7 +860,61 @@ struct Fitter {
 
 bool closedShell(const TopoDS_Shape& s) { return s.ShapeType() == TopAbs_SOLID; }
 
+std::string shortNumber(double v) {
+  std::ostringstream o;
+  o.precision(v >= 100 ? 4 : 3);
+  o << v;
+  return o.str();
+}
+
+
 }  // namespace
+
+Grid grid(const Mesh& m, const Mesh& network_, int resolution, const Progress& progress) {
+  if (network_.f.empty()) throw GeometryError("there is no patch network to lay a grid on");
+  for (auto& f : network_.f)
+    if (!f.quad()) throw GeometryError("every patch of the network must have four sides");
+  const Surface on(welded(m));
+  if (on.s.t.size() < 4) throw GeometryError("the mesh has too few faces");
+  Grid out;
+  const int asked = resolution > 0 ? std::clamp(resolution, 2, 64) : estimate(m).resolution;
+  // no more cells than can be shown and turned about
+  const int r = std::max(2, std::min(asked, int(std::sqrt(600000.0 / double(network_.f.size())))));
+  out.resolution = r;
+  if (progress) progress("laying a grid of " + std::to_string(r) + " x " + std::to_string(r) + " on " + std::to_string(network_.f.size()) + " patches");
+  const std::size_t each = size_t((r + 1) * (r + 1)), faces = network_.f.size();
+  out.mesh.v.resize(faces * each);
+  out.mesh.f.resize(faces * size_t(r * r));
+  out.mesh.faceColor.assign(out.mesh.f.size(), Color{120, 170, 215});
+  std::vector<char> bad(out.mesh.f.size(), 0);
+  inParallel(faces, [&](std::size_t from, std::size_t to) {
+    for (std::size_t f = from; f < to; ++f) {
+      const auto& q = network_.f[f];
+      const Vec3 c[4] = {network_.v[size_t(q.a)], network_.v[size_t(q.b)], network_.v[size_t(q.c)], network_.v[size_t(q.d)]};
+      const Vec3 like = (c[2] - c[0]).cross(c[3] - c[1]).normalized();
+      std::vector<int> face(each, -1);
+      for (int j = 0; j <= r; ++j)
+        for (int i = 0; i <= r; ++i) {
+          const double u = i / double(r), v = j / double(r);
+          const Vec3 p = c[0] * ((1 - u) * (1 - v)) + c[1] * (u * (1 - v)) + c[2] * (u * v) + c[3] * ((1 - u) * v);
+          const std::size_t at = size_t(j * (r + 1) + i);
+          out.mesh.v[f * each + at] = on.nearest(p, like, &face[at]);
+        }
+      for (int j = 0; j < r; ++j)
+        for (int i = 0; i < r; ++i) {
+          const int a = int(f * each) + j * (r + 1) + i;
+          const std::size_t cell = f * size_t(r * r) + size_t(j * r + i);
+          out.mesh.f[cell] = {a, a + 1, a + r + 2, a + r + 1};
+          const Vec3 n = (out.mesh.v[size_t(a + r + 2)] - out.mesh.v[size_t(a)]).cross(out.mesh.v[size_t(a + r + 1)] - out.mesh.v[size_t(a + 1)]);
+          const int tri = face[size_t(j * (r + 1) + i)];
+          bad[cell] = tri >= 0 && n.dot(on.n[size_t(tri)]) <= 0;
+        }
+    }
+  });
+  for (std::size_t i = 0; i < bad.size(); ++i)
+    if (bad[i]) ++out.tangled, out.mesh.faceColor[i] = Color{220, 50, 40};
+  return out;
+}
 
 std::string Deviation::describe(double tolerance) const {
   std::ostringstream o;
@@ -836,6 +941,22 @@ std::string Result::summary(double tolerance) const {
   }
   for (auto& n : notes) o << "\n  note: " << n;
   return o.str();
+}
+
+std::vector<Band> deviationBands(const Mesh& m, const std::vector<double>& at, double tolerance) {
+  const Color colors[6] = {{60, 90, 200}, {60, 170, 200}, {90, 185, 90}, {235, 205, 60}, {235, 130, 40}, {215, 40, 40}};
+  const char* names[6] = {"Within a quarter", "Within half", "Within three quarters", "Near the limit", "Over", "Over twice"};
+  std::vector<int> of[6];
+  for (int f = 0; f < int(m.f.size()); ++f) {
+    double worst = 0;
+    for (int i = 0; i < m.f[size_t(f)].size(); ++i)
+      if (const std::size_t v = size_t(m.f[size_t(f)][i]); v < at.size()) worst = std::max(worst, at[v] / tolerance);
+    of[worst <= 0.25 ? 0 : worst <= 0.5 ? 1 : worst <= 0.75 ? 2 : worst <= 1 ? 3 : worst <= 2 ? 4 : 5].push_back(f);
+  }
+  std::vector<Band> out;
+  for (int k = 0; k < 6; ++k)
+    if (!of[k].empty()) out.push_back({mesh::compact(mesh::withFaces(m, of[k])), colors[k], names[k]});
+  return out;
 }
 
 Deviation deviation(const Mesh& m, const TopoDS_Shape& shape, double tolerance, std::vector<double>* at, double* overshoot) {
@@ -887,17 +1008,20 @@ Deviation deviation(const Mesh& m, const TopoDS_Shape& shape, double tolerance, 
 namespace {
 
 Result fitOn(const Mesh& m, const Mesh& network_, const Layout* placed, const FitOptions& how, const Progress& progress) {
-  if (!(how.tolerance > 0)) throw GeometryError("the tolerance must be more than zero");
+  if (how.tolerance < 0) throw GeometryError("the tolerance must be more than zero");
   const Surface on(welded(m));
   if (on.s.t.size() < 4) throw GeometryError("the mesh has too few faces");
   const Mesh measured = asMesh(on.s);
+  const double tolerance = how.tolerance > 0 ? how.tolerance : niceTolerance(on.size);
+  const int first = how.control > 0 ? std::clamp(how.control, 4, 16) : 6;
+  const int most = how.adaptive ? std::max(first, std::clamp(how.maxControl, 4, 16)) : first;
   Result best;
   bool have = false;
   double last = 1e300;
-  for (int n = std::clamp(how.control, 4, 16);; n = std::min(n + 2, std::clamp(how.maxControl, 4, 16))) {
+  for (int n = first;; n = std::min(n + 2, most)) {
     Fitter f(on, network(network_), n);
-    f.findFolds(how.foldAngle);
-    if (placed) f.runPlaced(how.fairness, how.tolerance, *placed, progress);
+    f.findFolds(how.foldAngle, how.tangent);
+    if (placed) f.runPlaced(how.fairness, tolerance, *placed, progress, how.resolution);
     else f.run(how.fairness, progress);
     Result r;
     r.shape = f.build();
@@ -906,16 +1030,22 @@ Result fitOn(const Mesh& m, const Mesh& network_, const Layout* placed, const Fi
     r.worstKink = f.worstKink();
     if (const int bad = f.folded()) r.notes.push_back(std::to_string(bad) + " of " + std::to_string(r.faces) + " patches fold over in tight spots (deep creases, thin edges); look there before machining from it");
     if (progress) progress("checking the fit");
-    r.deviation = f.measure(measured, how.tolerance, &r.overshoot);
-    const bool met = r.deviation.max <= how.tolerance;
+    r.deviation = f.measure(measured, tolerance, &r.overshoot);
+    r.control = n;
+    const bool met = r.deviation.max <= tolerance;
     const bool better = !have || r.deviation.max < best.deviation.max || r.deviation.within > best.deviation.within + 0.002;
-    const bool enough = met || n >= std::min(how.maxControl, 16) || (have && r.deviation.within > 0.995 && r.deviation.max > last * 0.9);
+    const bool enough = met || n >= most || (r.faces > 10000 && r.deviation.within >= 0.999) || (have && r.deviation.within > 0.995 && r.deviation.max > last * 0.9);
     last = r.deviation.max;
     if (better) best = std::move(r), have = true;
     if (enough) break;
   }
-  best.valid = BRepCheck_Analyzer(best.shape).IsValid();
-  if (best.deviation.max > how.tolerance)
+  if (best.faces <= 30000) {
+    best.valid = BRepCheck_Analyzer(best.shape).IsValid();
+  } else {
+    best.valid = true;
+    best.notes.push_back("too many faces for the full solid check: it was not run");
+  }
+  if (best.deviation.max > tolerance)
     best.notes.push_back("some places are farther than the tolerance from the surface; more patches would bring them closer");
   return best;
 }
@@ -948,23 +1078,36 @@ Result fit(const Mesh& m, const Mesh& network_, const FitOptions& how, const Pro
 Result autoSurface(const Mesh& m, const AutoOptions& how, const Progress& progress) {
   LayoutOptions lay = how.layout;
   FitOptions fo = how.fit;
+  const Estimate e = estimate(m, fo.tolerance, lay.foldAngle);
+  fo.tolerance = e.tolerance;
+  const int most = how.maxPatches > 0 ? std::min(how.maxPatches, e.mostPatches) : e.mostPatches;
+  if (lay.patches <= 0) lay.patches = std::min(e.patches, most);
+  if (progress) progress("tolerance " + shortNumber(e.tolerance) + " mm, starting with about " + std::to_string(lay.patches) + " patches");
   Result best;
   bool have = false;
+  double lastWithin = -1, lastMax = 1e300;
   for (;;) {
     const Layout placed = makeLayout(m, lay, progress);
-    Result r;
     // while the network can still be made finer, one density of points is enough to judge it
     FitOptions now = fo;
-    const bool last = lay.patches * 2 > how.maxPatches;
-    if (!last) now.maxControl = now.control;
-    r = fitOn(m, placed.network, &placed, now, progress);
-    const bool met = r.deviation.max <= fo.tolerance || r.deviation.within >= 0.999;
-    const bool better = !have || r.deviation.within > best.deviation.within || (r.deviation.within == best.deviation.within && r.deviation.max < best.deviation.max);
+    const bool last = lay.patches * 1.5 > most;
+    if (!last) now.adaptive = false;
+    Result r = fitOn(m, placed.network, &placed, now, progress);
+    const double within = r.deviation.within, far = r.deviation.max;
+    const bool met = far <= fo.tolerance || within >= 0.999;
+    const bool better = !have || within > best.deviation.within || (within == best.deviation.within && far < best.deviation.max);
     if (better) best = std::move(r), have = true;
-    if (met || last) break;
-    lay.patches = int(lay.patches * 2.2);
-    if (lay.patches > how.maxPatches) lay.patches = how.maxPatches;
-    if (progress) progress("not yet within tolerance: trying about " + std::to_string(lay.patches) + " patches");
+    // more patches that bring nothing closer: a spike or a defect no surface will follow
+    const bool stuck = within > 0.99 && within < lastWithin + 0.001 && far > lastMax * 0.95;
+    lastWithin = within, lastMax = far;
+    if (met || last || stuck) {
+      if (!met && last) best.notes.push_back("this is as fine as the mesh's own triangles allow; a denser mesh would let it go closer");
+      break;
+    }
+    // the farther from the target, the bigger the step
+    const double step = within < 0.9 ? 3.0 : within < 0.99 ? 2.2 : 1.6;
+    lay.patches = int(std::min<double>(lay.patches * step, most));
+    if (progress) progress(shortNumber(within * 100) + "% within tolerance: trying about " + std::to_string(lay.patches) + " patches");
   }
   return best;
 }

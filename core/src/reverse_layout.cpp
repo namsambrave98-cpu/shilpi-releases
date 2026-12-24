@@ -380,6 +380,57 @@ std::array<double, 2> within(const Flat& x, const std::array<Flat, 4>& c) {
 
 }  // namespace
 
+Estimate estimate(const Mesh& m, double tolerance, double foldAngle) {
+  const Soup s = welded(m);
+  if (s.t.size() < 4) throw GeometryError("the mesh has too few faces");
+  Estimate out;
+  BBox box;
+  for (auto& p : s.v) box.add(p);
+  out.size = box.diagonal();
+  out.triangles = s.t.size();
+  out.tolerance = tolerance > 0 ? tolerance : niceTolerance(out.size);
+  // how sharply the mesh bends at each triangle: the turn to each neighbour over the way to it
+  std::vector<double> bend(s.t.size(), 0), across(s.t.size(), 0);
+  const Edges e(s);
+  for (auto& [key, use] : e.at) {
+    if (use.size() != 2) continue;
+    const int f = use[0], g = use[1];
+    const double turn = angleBetween(triNormal(s, f), triNormal(s, g));
+    if (turn >= foldAngle) continue;  // a sharp edge is a patch border, not something to follow
+    const double d = (triCentre(s, f) - triCentre(s, g)).length();
+    for (int t : {f, g}) bend[size_t(t)] += turn * kPi / 180, across[size_t(t)] += d;
+  }
+  std::vector<double> k(s.t.size(), 0);
+  for (std::size_t f = 0; f < s.t.size(); ++f) k[f] = across[f] > 0 ? bend[f] / across[f] : 0;
+  // evened out a little, so that the roughness of a scan does not count as form
+  for (int pass = 0; pass < 2; ++pass) {
+    std::vector<double> next = k;
+    for (auto& [key, use] : e.at)
+      if (use.size() == 2) next[size_t(use[0])] += k[size_t(use[1])], next[size_t(use[1])] += k[size_t(use[0])];
+    std::vector<int> n(s.t.size(), 1);
+    for (auto& [key, use] : e.at)
+      if (use.size() == 2) ++n[size_t(use[0])], ++n[size_t(use[1])];
+    for (std::size_t f = 0; f < k.size(); ++f) k[f] = next[f] / n[f];
+  }
+  double area = 0;
+  for (int f = 0; f < int(s.t.size()); ++f) area += triArea(s, f);
+  const double edge = std::sqrt(area / double(s.t.size()) * 2.31);  // of an equal-sided triangle of the average area
+  double want = 0;
+  for (int f = 0; f < int(s.t.size()); ++f) {
+    // The patch side that suits the bend here: the tighter the bend or the tolerance, the shorter.
+    // The factor is measured on a sculpted head (features matter more there than smooth curvature).
+    double h = out.size / 6;
+    if (k[size_t(f)] > 1e-12) h = std::min(h, 3.3 * std::sqrt(out.tolerance / k[size_t(f)]));
+    h = std::max(h, 2 * edge);
+    want += triArea(s, f) / (h * h);
+  }
+  out.mostPatches = int(std::max<std::size_t>(24, s.t.size() / 8));
+  out.patches = int(std::clamp(want, 24.0, double(out.mostPatches)));
+  out.control = 6;
+  out.resolution = std::clamp(int(std::lround(std::sqrt(1.5 * double(s.t.size()) / out.patches))), 8, 20);
+  return out;
+}
+
 Layout makeLayout(const Mesh& m, const LayoutOptions& how, const Progress& progress) {
   if (progress) progress("laying out patches");
   Soup fine = welded(m);
@@ -399,7 +450,8 @@ Layout makeLayout(const Mesh& m, const LayoutOptions& how, const Progress& progr
       out.points.push_back(triCentre(fine, f));
     }
   }
-  thin.run(std::clamp(how.patches / 2, 12, 400000));
+  const int patches = how.patches > 0 ? how.patches : estimate(m, how.tolerance, how.foldAngle).patches;
+  thin.run(std::clamp(patches / 2, 12, 2000000));
   thin.turn();
 
   // ---- pairs of coarse triangles into four-sided faces, the squarest first

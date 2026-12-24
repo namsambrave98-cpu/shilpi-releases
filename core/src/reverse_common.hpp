@@ -65,6 +65,13 @@ inline Mesh asMesh(const Soup& s) {
   return mesh::compact(m);
 }
 
+// A round tolerance that suits the size: about a fifteen-hundredth of the diagonal.
+inline double niceTolerance(double size) {
+  const double t = std::max(size / 1500, 1e-4), step = std::pow(10, std::floor(std::log10(t)));
+  const double k = t / step;
+  return step * (k < 1.5 ? 1 : k < 3.5 ? 2 : k < 7.5 ? 5 : 10);
+}
+
 inline Vec3 rawNormal(const Soup& s, int f) {
   const Tri& t = s.t[size_t(f)];
   return (s.v[size_t(t[1])] - s.v[size_t(t[0])]).cross(s.v[size_t(t[2])] - s.v[size_t(t[0])]);

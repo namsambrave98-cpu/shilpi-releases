@@ -2,6 +2,7 @@
 // looks at them. Saving, opening, closing and the change from one screen to the other are here.
 #include "app.hpp"
 #include "file_dialog.hpp"
+#include "reverse_panel.hpp"
 #include "settings.hpp"
 
 #include <akriti/units.hpp>
@@ -158,6 +159,7 @@ void App::switchProject(std::uint64_t key) {
   gumball_ = Gumball{};
   cageShown_ = {};
   grasshopper_->documentReplaced();
+  reverse_->documentReplaced();
   seenFromAbove_.clear();
   for (auto& v : views_) v.fitPending = true;
 }
@@ -535,6 +537,7 @@ bool App::openProject(const std::string& path, bool replace) {
     graph_.fromJson(g != doc_.state().notes.end() ? g->second : "");
     if (!graph_.nodes().empty()) showNodes_ = true;
     grasshopper_->documentReplaced();
+    reverse_->documentReplaced();
     annotation::setFileName(path);
     annotation::refresh(doc_);
     if (graph_.anyDirty()) graph_.evaluate(&doc_);  // running its nodes is no change to save
