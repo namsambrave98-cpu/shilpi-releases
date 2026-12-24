@@ -1,5 +1,12 @@
 # Changes
 
+## Unreleased
+- Mesh doctor repair is several times faster on large meshes; MeshRepair a little faster.
+- `InterpCrv` and `Curve`: live preview, AutoClose, PersistentClose, Close, Sharp, Undo, and Knots
+  or Degree.
+- `Offset`: Loose, Corner Smooth, Chamfer and None, Trim, Tolerance, OutputLayer; a flat curve is
+  offset in its own plane.
+
 ## 0.3.0 (24 Dec 2026)
 - One-direction scaling keeps flat faces flat; drawn shapes stay what they were.
 - Command options picked by underlined letter; Offset, Curve Boolean and the drawing shapes gained
