@@ -116,6 +116,9 @@ class CommandContext;
 using AnalysisDisplay = std::function<void(std::shared_ptr<Document> shown)>;
 void setAnalysisDisplay(AnalysisDisplay display);
 const AnalysisDisplay& analysisDisplay();
+
+// Forgets the options each command was last used with, so that they start from their defaults.
+void forgetRememberedOptions();
 using CommandFn = std::function<void(CommandContext&)>;
 using OptionValues = std::map<std::string, std::string>;
 

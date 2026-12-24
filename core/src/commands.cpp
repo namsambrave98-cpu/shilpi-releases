@@ -111,6 +111,8 @@ bool unpackFlow(std::vector<InputValue>& values, std::vector<std::string>& keys,
 
 }  // namespace
 
+void forgetRememberedOptions() { rememberedOptions().clear(); }
+
 const char* personaName(Persona p) {
   switch (p) {
     case Persona::Draft: return "Draft";

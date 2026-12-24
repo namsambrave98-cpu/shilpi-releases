@@ -1,10 +1,15 @@
 // Things that were wrong or missing and are not any more.
 #include <akriti/commands.hpp>
+#include <akriti/draft/file.hpp>
+#include <akriti/draft/engine.hpp>
 #include <akriti/geometry.hpp>
+#include <akriti/io.hpp>
 
 #include <doctest.h>
 
 #include <algorithm>
+#include <filesystem>
+#include <fstream>
 
 using namespace ak;
 
@@ -95,4 +100,21 @@ TEST_CASE("ExtrudeCrv takes Solid as an option, and a distance typed or pointed"
   REQUIRE(pv);
   REQUIRE(pv->shapes.size() == 1);
   CHECK(geom::volume(pv->shapes[0]) == doctest::Approx(300));
+}
+
+TEST_CASE("A drawing comes into the model at its real size, in the model's unit") {
+  draft::MemDb db;
+  draft::Session drawing(db, [](const std::string&) {});
+  drawing.script("LINE 0,0 2500,0 \n");
+  drawing.script("CIRCLE 0,0 500 \n");
+  const auto path = std::filesystem::temp_directory_path() / "akriti_open_items_drawing.akd";
+  std::ofstream(path, std::ios::binary) << draft::writeDrawing(db);
+  Document doc;
+  doc.editState("Units", [](Document::State& s) { s.units = LengthUnit::Metre; });
+  const auto report = io::importFile(doc, path.string());
+  std::filesystem::remove(path);
+  CHECK(report.objects == 2);
+  double longest = 0;
+  for (auto id : doc.objectIds()) longest = std::max(longest, geom::boundingBox(doc.get(id)->shape).max.x);
+  CHECK(longest == doctest::Approx(2.5).epsilon(1e-4));
 }

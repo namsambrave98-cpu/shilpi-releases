@@ -163,10 +163,13 @@ double scaleToRead(const Document& doc, const Annotation& n) {
   for (auto& [id, o] : doc.state().objects)
     if (o->space == 0 && !o->annotation && !o->light && !o->clip && !o->shape.IsNull()) all.add(geom::boundingBox(o->shape));
   if (!all.valid()) return 1;
-  // Text a hundredth of the model across can be read with the whole of it on the screen.
-  const double want = all.diagonal() * annotation::modelMm(n) / 100 / annotation::number(n, "TextHeight");
+  // Small things keep 1:1. From two metres across, the letters are about a fortieth of the model,
+  // so that a room is drawn at the 1:50 it would be plotted at.
+  const double across = all.diagonal() * annotation::modelMm(n);
+  if (across < 2000) return 1;
+  const double want = across / 40 / annotation::number(n, "TextHeight");
   double best = 1;
-  for (double step : {5.0, 10.0, 20.0, 50.0, 100.0, 200.0, 500.0, 1000.0})  // small things keep 1:1
+  for (double step : {10.0, 20.0, 50.0, 100.0, 200.0, 500.0, 1000.0})
     if (want >= step * 0.75) best = step;
   return best;
 }
