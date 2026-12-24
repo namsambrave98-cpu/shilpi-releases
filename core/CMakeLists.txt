@@ -44,6 +44,7 @@ add_library(akriti_core
   src/bim.cpp
   src/surfaces.cpp
   src/flow.cpp
+  src/review_commands.cpp
   src/modelling.cpp
   src/modelling_commands.cpp
   src/blocks.cpp
