@@ -139,6 +139,8 @@ add_library(akriti_core
   src/draft/commands_ref.cpp
   src/draft/commands_shape.cpp
   src/draft/commands_extra.cpp
+  src/draft/commands_nest.cpp src/draft/nest_job.cpp
+  src/nesting.cpp
   src/draft/commands_pdf.cpp
   src/draft/sheetset.cpp
   src/draft/lisp.cpp
@@ -167,6 +169,8 @@ target_include_directories(akriti_core SYSTEM PRIVATE ${stb_SOURCE_DIR})
 target_link_libraries(akriti_core
   PUBLIC ${AKRITI_OCCT_LIBS} akriti::flags
   PRIVATE nlohmann_json::nlohmann_json)
+find_package(Threads REQUIRED)
+target_link_libraries(akriti_core PRIVATE Threads::Threads)
 if(AKRITI_WITH_3DM)
   # openNURBS's bundled zlib calls back into openNURBS for memory, so on GNU-style
   # linkers the two static libraries must be scanned as a group.
@@ -188,6 +192,8 @@ set_target_properties(akriti_core PROPERTIES WINDOWS_EXPORT_ALL_SYMBOLS ON)
 # 7.x still needs; Akriti keeps using them so it builds against both.
 if(NOT MSVC)
   target_compile_options(akriti_core PRIVATE -Wno-deprecated-declarations)
+  # The nester adds up overlaps with the vector unit, and runs on all cores.
+  set_source_files_properties(src/nesting.cpp PROPERTIES COMPILE_OPTIONS "-O3;-fno-math-errno;-fno-trapping-math")
   set_source_files_properties(src/io_3dm.cpp src/io_3dm_plot.cpp src/io_3dm_notes.cpp src/io_3dm_render.cpp src/io_3dm_light.cpp src/io_3dm_subd.cpp src/on_convert_in.cpp src/on_convert_out.cpp src/on_convert_mesh.cpp PROPERTIES COMPILE_OPTIONS "-Wno-unknown-pragmas")
 else()
   target_compile_options(akriti_core PRIVATE /wd4996)

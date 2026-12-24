@@ -224,6 +224,7 @@ Commands& Commands::instance() {
     registerReferences(k);
     registerShapes(k);
     registerExtras(k);
+    registerNest(k);
     registerPdf(k);
     registerFields(k);
     registerSpell(k);

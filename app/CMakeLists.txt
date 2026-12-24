@@ -71,7 +71,8 @@ add_executable(akriti WIN32 MACOSX_BUNDLE
   src/draft/extras.cpp
   src/draft/rules.cpp
   src/draft/sheets.cpp
-  src/draft/files.cpp)
+  src/draft/files.cpp
+  src/draft/nesting_screen.cpp)
 # The version the app reports, and where it looks for a newer one (empty: it does not look).
 set(AKRITI_UPDATE_URL "" CACHE STRING "https address of the update list, latest.json")
 set_source_files_properties(src/update_ui.cpp PROPERTIES COMPILE_DEFINITIONS
