@@ -309,6 +309,9 @@ std::optional<Vec3> parsePoint(const std::string& text, const Plane& cplane, con
                                LengthUnit units = LengthUnit::Millimetre);  // the file's, for lengths typed with a unit
 
 // Drives one command from start to finish.
+// Options are remembered from one run of a command to the next; this forgets them all.
+void forgetCommandOptions();
+
 class CommandSession {
  public:
   enum class Status { Idle, Collecting, Done, Failed, Cancelled };

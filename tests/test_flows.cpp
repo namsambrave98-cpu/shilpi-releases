@@ -90,6 +90,7 @@ TEST_CASE("Every prompt, option and preview holds up to random answers") {
     if (done) ++finished;
     else MESSAGE(def->name << " never finished with random answers");
   }
+  forgetCommandOptions();  // the random picks must not become later tests' defaults
   MESSAGE(commands << " commands walked, " << finished << " finished at least once");
   CHECK(commands > 0);
   // The random options were remembered: put them away, or the tests that follow start from them.
