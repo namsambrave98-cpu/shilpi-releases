@@ -6,8 +6,10 @@
 #include <akriti/nesting.hpp>
 
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <set>
+#include <thread>
 
 using namespace ak;
 
@@ -152,6 +154,99 @@ TEST_CASE("nesting: a roll comes out no longer than it needs to be") {
   CHECK(r.placed() == 8);
   CHECK(r.sheets[0].length < 450);
   CHECK(nest::check({p}, r.placements, o).empty());
+}
+
+TEST_CASE("nesting: the sheet sizes in stock are chosen to use the least, or cost the least") {
+  nest::Part p{box(180, 180), {}, 9};
+  p.angles = {0};
+  nest::Options o = quick(0, 0);
+  o.gap = 2;
+  // Four go on the large one, one on the small one: two large and one small beat three large.
+  o.stock = {{400, 400}, {200, 200}};
+  auto r = nest::nest({p}, o);
+  CHECK(r.missing() == 0);
+  REQUIRE(r.sheets.size() == 3);
+  int large = 0, small = 0;
+  for (const auto& u : r.sheets) {
+    (u.stock == 0 ? large : small)++;
+    CHECK(u.width == o.stock[static_cast<std::size_t>(u.stock)].width);
+    CHECK(u.height == o.stock[static_cast<std::size_t>(u.stock)].height);
+  }
+  CHECK(large == 2);
+  CHECK(small == 1);
+  CHECK(nest::check({p}, r.placements, o, r.sheets).empty());
+  // The small sheet taken for a large one hides nothing, but the other way round shows.
+  auto wrong = r.sheets;
+  for (auto& u : wrong) u.width = u.height = 200;
+  CHECK(nest::check({p}, r.placements, o, wrong).size() == 6);
+  // Small sheets that cost next to nothing are used instead, as far as there are any.
+  o.stock = {{400, 400, 0, 100}, {200, 200, 3, 1}};
+  r = nest::nest({p}, o);
+  CHECK(r.missing() == 0);
+  large = small = 0;
+  for (const auto& u : r.sheets) (u.stock == 0 ? large : small)++;
+  CHECK(large == 2);
+  CHECK(small <= 3);
+  CHECK(nest::check({p}, r.placements, o, r.sheets).empty());
+}
+
+TEST_CASE("nesting: when the stock runs out, the parts that matter least are left out") {
+  std::vector<nest::Part> parts{{lock(260, 40, 40), {}, 20}, {lock(240, 36, -35), {}, 20}, {lock(200, 45, 20), {}, 20}};
+  parts[1].priority = 5;
+  nest::Options o = quick(0, 0);
+  o.stock = {{600, 400, 1}, {500, 300, 1}};
+  const auto r = nest::nest(parts, o);
+  CHECK(r.sheets.size() == 2);
+  CHECK(r.placed() + r.missing() == 60);
+  CHECK(r.missing() > 0);
+  CHECK(r.unplaced[1] == 0);
+  CHECK(r.unplaced[0] + r.unplaced[2] == r.missing());
+  CHECK(nest::check(parts, r.placements, o, r.sheets).empty());
+  // A part that only the scarce large sheet takes has it before the many that go anywhere.
+  std::vector<nest::Part> mix{{box(90, 90), {}, 30}, {box(500, 300), {}, 1}};
+  o.stock = {{520, 320, 1}, {300, 300, 0}};
+  const auto q = nest::nest(mix, o);
+  CHECK(q.missing() == 0);
+  CHECK(nest::check(mix, q.placements, o, q.sheets).empty());
+}
+
+TEST_CASE("nesting: better layouts are shown as they are found, and stopping keeps the best") {
+  std::vector<nest::Part> parts;
+  for (int i = 0; i < 10; ++i) parts.push_back({lock(260 + 15 * i, 30 + 2 * (i % 5), 60 - 11 * i), {}, 6});
+  for (int kind = 0; kind < 3; ++kind) {
+    CAPTURE(kind);
+    nest::Options o = quick(kind == 2 ? 0 : 700, 500);
+    if (kind == 1) o.stock = {{700, 500}, {500, 500}};
+    o.seconds = 60;                             // far more than it gets
+    std::atomic<bool> stop{false};
+    o.stop = &stop;
+    const auto t0 = std::chrono::steady_clock::now();
+    const auto since = [&] { return std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count(); };
+    const auto me = std::this_thread::get_id();
+    int shown = 0;
+    double asked = 0, area = 0;
+    o.better = [&](const nest::Result& r) {
+      ++shown;
+      CHECK(std::this_thread::get_id() == me);
+      CHECK(r.missing() == 0);
+      CHECK(nest::check(parts, r.placements, o, r.sheets).empty());
+      double a = 0;
+      for (const auto& u : r.sheets) a += u.width * u.height;
+      if (shown > 1) CHECK(a <= area * 1.000001);
+      area = a;
+    };
+    o.progress = [&](double) {
+      if (since() > 1.2 && !stop) stop = true, asked = since();
+    };
+    const auto r = nest::nest(parts, o);
+    CHECK(since() - asked < 1.5);
+    CHECK(shown > 0);
+    CHECK(r.missing() == 0);
+    CHECK(nest::check(parts, r.placements, o, r.sheets).empty());
+    double a = 0;
+    for (const auto& u : r.sheets) a += u.width * u.height;
+    CHECK(a <= area * 1.000001);
+  }
 }
 
 TEST_CASE("draft NEST: holes, marks and names travel with their part") {

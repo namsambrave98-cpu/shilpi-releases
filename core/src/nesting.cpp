@@ -8,14 +8,14 @@
 #include <chrono>
 #include <cmath>
 #include <deque>
+#include <limits>
 #include <mutex>
 #include <memory>
 #include <condition_variable>
-#include <memory>
-#include <mutex>
 #include <numeric>
 #include <queue>
 #include <random>
+#include <set>
 #include <thread>
 
 namespace ak::nest {
@@ -24,6 +24,7 @@ namespace {
 constexpr double kPi = 3.14159265358979323846;
 using Clock = std::chrono::steady_clock;
 using Rng = std::mt19937_64;
+using Pairs = std::vector<std::pair<int, int>>;       // part, copy
 
 double uniform(Rng& r, double lo, double hi) { return hi > lo ? lo + (hi - lo) * (double(r() >> 11) * 0x1.0p-53) : lo; }
 
@@ -121,8 +122,9 @@ struct Shape {
   std::vector<int> next;
   std::vector<Circle> poles;        // circles inside the material, largest first
   double diam = 0, hull = 0, netArea = 0, minDim = 0, penalty = 0;
+  double worth() const { return netArea + 0.25 * std::max(0.0, hull - netArea); }        // of having it on a sheet: awkward parts more
   std::vector<double> square;       // free parts: the angles at which its bounds are smallest, and quarter turns
-  std::vector<double> fits;         // free parts: every angle at which it fits the sheet
+  std::vector<double> fits;         // free parts: every angle at which it fits a sheet
 };
 
 // The largest circle that lies in the material and clear of the circles found before.
@@ -161,7 +163,7 @@ Circle largestCircle(const std::vector<V>& v, const std::vector<int>& next, cons
   return {best.x, best.y, std::max(best.d, 0.0)};
 }
 
-Shape makeShape(const Part& part, bool keepHoles, double tol) {
+Shape makeShape(const Part& part, bool keepHoles, double tol, const std::atomic<bool>* stop) {
   Shape s;
   Poly outline = simplify(part.outline, tol);
   Box box;
@@ -186,7 +188,7 @@ Shape makeShape(const Part& part, bool keepHoles, double tol) {
   s.penalty = std::sqrt(std::sqrt(s.hull));
   const double material = keepHoles ? std::max(s.netArea, 1e-9) : area(part.outline);
   double covered = 0;
-  for (int i = 0; i < 48; ++i) {
+  for (int i = 0; i < 48 && !(stop && stop->load()); ++i) {
     const Circle c = largestCircle(s.v, s.next, s.poles, local, std::max(s.minDim * 0.02, s.diam * 0.001));
     if (c.r <= s.diam * 0.002) break;
     s.poles.push_back(c);
@@ -515,6 +517,8 @@ struct Item {
 struct State {
   std::vector<Item> it;
   double width = 0;                             // the room the parts must keep within
+  int size = 0;                                 // of the sheet, in Solver::sizes_
+  bool waits = false;                           // no sheet: parts that have no place yet
   std::vector<double> loss, weight;             // n x n, the diagonal is the sheet's edge
   std::size_t n() const { return it.size(); }
   double totalLoss() const {
@@ -607,6 +611,7 @@ struct Table {                                  // a sheet with its picture of d
   std::vector<Laid> it;
   std::vector<std::uint8_t> d;
   double value = 0;
+  int size = 0;                                 // in Solver::sizes_
 };
 struct Spot {                                   // what was opened up on a sheet
   Box box;
@@ -618,8 +623,8 @@ struct Habits {
 
 class Stacker {
  public:
-  Stacker(const std::vector<Part>& parts, const std::vector<Shape>& shapes, const Options& o, double gap, double margin)
-      : parts_(parts), shapes_(shapes), gap_(gap), in_{margin, margin, o.width - margin, o.height - margin}, stop_(o.stop) {
+  Stacker(const std::vector<Part>& parts, const std::vector<Shape>& shapes, double width, double height, const std::atomic<bool>* stop, double gap, double margin)
+      : parts_(parts), shapes_(shapes), gap_(gap), in_{margin, margin, width - margin, height - margin}, stop_(stop) {
     cell_ = std::max({in_.w() / 1500, in_.h() / 1500, gap_ / 10});
     w_ = static_cast<int>(std::ceil(in_.w() / cell_)) + 1, h_ = static_cast<int>(std::ceil(in_.h() / cell_)) + 1;
     std::vector<double> round, thick;
@@ -654,11 +659,8 @@ class Stacker {
       }
   }
 
-  Table empty() const { return {{}, border_, 0}; }
-  double value(int part) const {                // what it is worth to have it on a sheet: awkward parts more
-    const Shape& s = shapes_[static_cast<std::size_t>(part)];
-    return s.netArea + 0.25 * std::max(0.0, s.hull - s.netArea);
-  }
+  Table empty() const { return {{}, border_, 0, 0}; }
+  double value(int part) const { return shapes_[static_cast<std::size_t>(part)].worth(); }
 
   // Lays parts from `pool` on the sheet until nothing more goes, always the best fit. With `near`,
   // only edges there are looked at. What was laid is taken from the pool.
@@ -1472,16 +1474,17 @@ class Solver {
     double tol = o.tolerance >= 0 ? o.tolerance : std::min(0.15, o.gap * 0.1);
     gap_ = std::max(o.gap + 2 * tol, 1e-7);
     margin_ = std::max(o.margin, 0.0) + tol;
-    strip_ = o.width <= 0;
+    findSizes();
     start_ = Clock::now();
     pool_ = std::make_unique<Pool>(std::clamp(o.threads > 0 ? o.threads : static_cast<int>(std::thread::hardware_concurrency()), 1, 16));
     shapes_.resize(parts_.size());
+    fitsOn_.assign(parts_.size() * sizes_.size(), 0);
     std::atomic<std::size_t> next{0};
     pool_->run([&](int) {
       for (std::size_t i; (i = next++) < parts_.size();)
         if (parts_[i].outline.size() >= 3) {
-          shapes_[i] = makeShape(parts_[i], o.partInPart, tol);
-          if (parts_[i].angles.empty()) findAngles(static_cast<int>(i));
+          shapes_[i] = makeShape(parts_[i], o.partInPart, tol, o.stop);
+          findAngles(static_cast<int>(i));
         }
     });
     stopAt_ = start_ + std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(std::max(o.seconds, 0.0)));
@@ -1496,7 +1499,42 @@ class Solver {
   std::vector<Shape> shapes_;
   double gap_ = 0, margin_ = 0;
   bool strip_ = false;
-  Clock::time_point start_, stopAt_;
+  struct Size {
+    double w = 0, h = 0;
+    int most = std::numeric_limits<int>::max(), stock = 0;
+    double cost = 1;                            // the dearest is 1
+    double area() const { return w * h; }
+  };
+  std::vector<Size> sizes_;                     // the best buy first
+  std::vector<char> fitsOn_;                    // part x size
+  bool mixed_ = false;                          // more than one size
+  bool scarce_ = false;                         // some parts can only go on sheets that may run out
+  std::vector<int> rank_;                       // of each part's priority, 0 = the highest
+  std::vector<int> tier_;                       // the same, and within that by how few sheets take the part
+  int ranks_ = 1, levels_ = 1;
+  Pairs todo_;
+  // One layout is better than another when less that matters is left out, then when its sheets cost
+  // less, then when less of the last one is used.
+  struct Score {
+    std::vector<double> missing;                // worth of what is left out, by rank
+    double cost = 0, tail = 0;
+    bool less(const Score& o, bool withTail = true) const {
+      for (std::size_t i = 0; i < missing.size() && i < o.missing.size(); ++i)
+        if (std::abs(missing[i] - o.missing[i]) > slack) return missing[i] < o.missing[i];
+      if (std::abs(cost - o.cost) > 1e-9 * std::max(1.0, cost)) return cost < o.cost;
+      return withTail && tail < o.tail;
+    }
+    bool operator<(const Score& o) const { return less(o); }
+    bool whole() const {
+      for (double v : missing)
+        if (v > slack) return false;
+      return true;
+    }
+    double slack = 0;
+  };
+  std::unique_ptr<Result> shown_;               // the last layout given to `better`
+  Score shownRate_;
+  Clock::time_point shownAt_, start_, stopAt_;
   Rng rng_;
   std::unique_ptr<Pool> pool_;
 
@@ -1516,15 +1554,84 @@ class Solver {
     const auto& sq = shapes_[part].square;
     return (r() & 3) == 0 && !sq.empty() ? sq[r() % sq.size()] : uniform(r, 0, 2 * kPi);
   }
+  void findSizes() {
+    const std::vector<Stock>& stock = opt_.stock;
+    if (stock.empty()) sizes_.push_back({opt_.width, opt_.height});
+    for (std::size_t i = 0; i < stock.size(); ++i)
+      if (stock[i].height > 0 && (stock[i].width > 0 || stock.size() == 1))
+        sizes_.push_back({stock[i].width, stock[i].height, stock[i].quantity > 0 ? stock[i].quantity : std::numeric_limits<int>::max(), static_cast<int>(i)});
+    strip_ = sizes_.size() == 1 && sizes_[0].w <= 0;
+    if (strip_) sizes_[0].w = 1e12, sizes_[0].most = std::numeric_limits<int>::max();
+    mixed_ = sizes_.size() > 1;
+    if (!mixed_) return;
+    double dearest = 0, largest = 0;
+    for (const Size& z : sizes_) dearest = std::max(dearest, stock[static_cast<std::size_t>(z.stock)].cost), largest = std::max(largest, z.area());
+    // Among sheets that cost the same (or nothing), the smaller one.
+    for (Size& z : sizes_) z.cost = dearest > 0 ? std::max(stock[static_cast<std::size_t>(z.stock)].cost, 0.0) / dearest + 1e-6 * z.area() / largest : z.area() / largest;
+    std::stable_sort(sizes_.begin(), sizes_.end(), [](const Size& a, const Size& b) {
+      const double u = a.cost / a.area(), v = b.cost / b.area();
+      return std::abs(u - v) > 1e-9 * std::max(u, v) ? u < v : a.area() > b.area();
+    });
+  }
+  const Size& sizeOf(const Table& t) const { return sizes_[static_cast<std::size_t>(t.size)]; }
+  double sizeCost(const State& s) const { return sizes_[static_cast<std::size_t>(s.size)].cost; }
+  bool fitsOn(int part, int size) const { return fitsOn_[static_cast<std::size_t>(part) * sizes_.size() + static_cast<std::size_t>(size)] != 0; }
+  double worthOf(int part) const { return shapes_[static_cast<std::size_t>(part)].worth(); }
+  Score nothing() const {                       // the score of having placed nothing
+    Score s;
+    s.missing.assign(static_cast<std::size_t>(ranks_), 0);
+    for (const auto& [p, c] : todo_) s.missing[static_cast<std::size_t>(rank_[static_cast<std::size_t>(p)])] += worthOf(p), s.slack += 1e-9 * worthOf(p);
+    return s;
+  }
+  // What goes first when sheets are short.
+  void sortOut() {
+    rank_.assign(parts_.size(), 0), tier_.assign(parts_.size(), 0);
+    std::set<std::pair<int, long long>> tiers;  // priority downwards, sheets that take the part
+    std::set<int> ranks;
+    auto sheetsFor = [&](int part) {
+      long long n = 0;
+      for (std::size_t k = 0; k < sizes_.size(); ++k)
+        if (fitsOn(part, static_cast<int>(k))) n = sizes_[k].most == std::numeric_limits<int>::max() ? 1LL << 40 : n + sizes_[k].most;
+        else continue;
+      return std::min(n, 1LL << 40);
+    };
+    std::vector<long long> n(parts_.size(), 0);
+    for (const auto& [p, c] : todo_) {
+      const std::size_t i = static_cast<std::size_t>(p);
+      if (!n[i]) {
+        n[i] = sheetsFor(p);
+        if (n[i] < 1LL << 40) scarce_ = true;
+        tiers.insert({-parts_[i].priority, n[i]}), ranks.insert(-parts_[i].priority);
+      }
+    }
+    for (const auto& [p, c] : todo_) {
+      const std::size_t i = static_cast<std::size_t>(p);
+      rank_[i] = static_cast<int>(std::distance(ranks.begin(), ranks.find(-parts_[i].priority)));
+      tier_[i] = static_cast<int>(std::distance(tiers.begin(), tiers.find({-parts_[i].priority, n[i]})));
+    }
+    ranks_ = std::max<int>(1, static_cast<int>(ranks.size())), levels_ = std::max<int>(1, static_cast<int>(tiers.size()));
+  }
   void findAngles(int part) {
     Shape& sh = shapes_[part];
-    const Box in = room(strip_ ? 1e12 : opt_.width);
+    auto fits = [&](const Box& b) {
+      bool some = false;
+      for (std::size_t k = 0; k < sizes_.size(); ++k) {
+        const Box in = room(sizes_[k].w, sizes_[k].h);
+        if (b.w() <= in.w() && b.h() <= in.h()) some = true, fitsOn_[static_cast<std::size_t>(part) * sizes_.size() + k] = 1;
+      }
+      return some;
+    };
+    if (!parts_[part].angles.empty()) {
+      for (double a : parts_[part].angles) fits(boundsAt(part, a, false));
+      return;
+    }
     double least = 1e300, at = 0;
     for (int d = 0; d < 360; ++d) {
+      if (d % 5 && stopped()) continue;         // only a rough answer is wanted then
       const double a = d * kPi / 180;
       const Box b = boundsAt(part, a, false);
       if (d < 90 && b.w() * b.h() < least - 1e-9) least = b.w() * b.h(), at = a;
-      if (b.w() <= in.w() && b.h() <= in.h()) sh.fits.push_back(a);
+      if (fits(b)) sh.fits.push_back(a);
     }
     for (int q = 0; q < 4; ++q) {
       sh.square.push_back(q * kPi / 2);
@@ -1552,14 +1659,11 @@ class Solver {
     }
     return false;
   }
-  Box room(double width) const { return {margin_, margin_, width - margin_, opt_.height - margin_}; }
+  Box room(double width, double height) const { return {margin_, margin_, width - margin_, height - margin_}; }
+  Box room(const State& s) const { return room(s.width, sizes_[static_cast<std::size_t>(s.size)].h); }
   bool fitsAtAll(int part) const {
-    const Box in = room(strip_ ? 1e12 : opt_.width);
-    if (parts_[part].angles.empty()) return !shapes_[part].fits.empty();
-    for (double a : parts_[part].angles) {
-      const Box b = boundsAt(part, a, false);
-      if (b.w() <= in.w() && b.h() <= in.h()) return true;
-    }
+    for (std::size_t k = 0; k < sizes_.size(); ++k)
+      if (fitsOn(part, static_cast<int>(k))) return true;
     return false;
   }
 
@@ -1585,7 +1689,7 @@ class Solver {
     const std::size_t n = s.n();
     const Item& a = s.it[i];
     const Shape& sa = shapes_[a.part];
-    s.loss[i * n + i] = edgeLoss(a.part, *a.g, room(s.width));
+    s.loss[i * n + i] = edgeLoss(a.part, *a.g, room(s));
     for (std::size_t j = 0; j < n; ++j) {
       if (j == i) continue;
       const Item& b = s.it[j];
@@ -1600,7 +1704,7 @@ class Solver {
     if (s.weight.size() != n * n) s.weight.assign(n * n, 1);
     for (std::size_t i = 0; i < n; ++i) {
       const Item& a = s.it[i];
-      s.loss[i * n + i] = edgeLoss(a.part, *a.g, room(s.width));
+      s.loss[i * n + i] = edgeLoss(a.part, *a.g, room(s));
       for (std::size_t j = i + 1; j < n; ++j) {
         const Item& b = s.it[j];
         if (collide(shapes_[a.part], *a.g, shapes_[b.part], *b.g, gap_))
@@ -1616,7 +1720,7 @@ class Solver {
     const Shape& sa = shapes_[part];
     put(sa, t, g);
     const std::size_t n = s.n();
-    double sum = edgeLoss(part, g, room(s.width)) * s.weight[i * n + i];
+    double sum = edgeLoss(part, g, room(s)) * s.weight[i * n + i];
     for (std::size_t j = 0; j < n && sum < bound; ++j) {
       if (j == i) continue;
       const Item& b = s.it[j];
@@ -1659,7 +1763,7 @@ class Solver {
     const Item& me = s.it[i];
     const Shape& sh = shapes_[me.part];
     const bool turn = parts_[me.part].angles.empty();
-    const Box in = room(s.width);
+    const Box in = room(s);
     std::vector<Found> best;                    // the few best samples, far enough apart to differ
     const double apart = sh.minDim * 0.05;
     auto worst = [&] { return static_cast<int>(best.size()) < e.descents ? 1e300 : best.back().value; };
@@ -1717,6 +1821,7 @@ class Solver {
     std::shuffle(todo.begin(), todo.end(), r);
     Geo scratch;
     for (std::size_t i : todo) {
+      if (stopped()) return;
       if (s.lossOf(i) == 0) continue;
       const auto eval = [&](const Xf& t, double bound) { return cost(s, i, t, bound, scratch); };
       const Found f = search(s, i, true, eval, Effort{}, r);
@@ -1783,15 +1888,35 @@ class Solver {
     return s.it.empty() ? 0 : x + margin_;
   }
 
-  void fill(std::vector<State>& sheets, std::size_t k, double width, Clock::duration total, Clock::time_point until);
-  std::vector<State> arrange(const std::vector<std::pair<int, int>>& todo, int how, double cell, std::vector<std::pair<int, int>>& left) const;
-  std::vector<State> bestArrangement(const std::vector<std::pair<int, int>>& todo, std::vector<std::pair<int, int>>& left, Clock::time_point until);
+  void fill(std::vector<State>& sheets, std::size_t k, Clock::duration total, Clock::time_point until);
+  std::vector<State> arrange(const Pairs& todo, int how, double cell, const std::vector<int>& order, std::vector<int> stock, Pairs& left) const;
+  void tighten(std::vector<State>& sheets, int how, double cell) const;
+  std::vector<State> bestArrangement(const Pairs& todo, Clock::time_point until);
   void fillHoles(std::vector<State>& sheets);
-  std::vector<State> stacked(const std::vector<std::pair<int, int>>& todo, std::vector<std::pair<int, int>>& left, Clock::time_point until);
-  double reachOf(const Table& t) const {
-    double x = 0;
-    for (const Laid& l : t.it) x = std::max(x, l.g->box.x1);
-    return x + margin_;
+  std::vector<State> stacked(const Pairs& todo, Clock::time_point until);
+  void downsize(std::vector<State>& sheets, Clock::time_point until);
+  void refit(std::vector<State>& sheets) const;
+  void shelve(std::vector<State>& sheets, const Pairs& todo) const;
+  std::vector<int> cheaper(const std::vector<State>& sheets, std::size_t i) const;
+  void emptiestLast(std::vector<State>& sheets) const {
+    std::vector<std::pair<double, std::size_t>> by;
+    for (std::size_t i = 0; i < sheets.size(); ++i) {
+      double net = 0;
+      for (const Item& it : sheets[i].it) net += shapes_[static_cast<std::size_t>(it.part)].netArea;
+      by.push_back({-net / sizes_[static_cast<std::size_t>(sheets[i].size)].area(), i});
+    }
+    std::sort(by.begin(), by.end());
+    std::vector<State> out;
+    for (const auto& [u, i] : by) out.push_back(std::move(sheets[i]));
+    sheets = std::move(out);
+  }
+
+  Result describe(const std::vector<State>& sheets) const;
+  Score rate(const std::vector<State>& sheets) const;
+  std::vector<State> statesOf(const std::vector<Table>& ts) const;
+  void publish(const std::vector<State>& sheets);
+  void publish(const std::vector<Table>& ts) {
+    if (opt_.better) publish(statesOf(ts));
   }
 
   // Puts one more item where it touches nothing, as far to the left and then down as it can;
@@ -1800,7 +1925,7 @@ class Solver {
     const std::size_t n = s.n();
     s.it.push_back({part, copy, {}, {}});
     Xf any;
-    if (!placeIn(part, within ? *within : room(s.width), rng_, any)) {
+    if (!placeIn(part, within ? *within : room(s), rng_, any)) {
       s.it.pop_back();
       return false;
     }
@@ -1820,7 +1945,7 @@ class Solver {
       Geo g;
       const auto eval = [&](const Xf& t, double bound) {
         put(sa, t, g);
-        if (!g.box.within(room(s.width))) return 1e300;
+        if (!g.box.within(room(s))) return 1e300;
         const double v = g.box.x1 * 10 + g.box.y0;
         if (v >= bound) return 1e300;
         for (std::size_t j = 0; j < n; ++j)
@@ -1908,14 +2033,14 @@ class Solver {
   }
 
   // Makes a feasible sheet as short as time allows.
-  void shorten(State& s, Clock::time_point until) {
+  void shorten(State& s, Clock::time_point until, const std::function<void(const State&)>& found = {}) {
     if (s.n() == 0) return;
     State best = s;
     best.width = reach(best);
     judgeAll(best);
     double lower = 0, total = 0;
     for (const Item& i : s.it) total += shapes_[i.part].netArea;
-    lower = total / opt_.height;
+    lower = total / sizes_[static_cast<std::size_t>(s.size)].h;
     const auto begin = Clock::now();
     const auto explore = begin + (until > begin ? (until - begin) * 8 / 10 : Clock::duration::zero());
     double step = 0.02;
@@ -1932,7 +2057,10 @@ class Solver {
       }
       if (separate(cur, explore, 3, 100)) {
         cur.width = reach(cur);
-        if (cur.width < best.width - 1e-9) best = cur;
+        if (cur.width < best.width - 1e-9) {
+          best = cur;
+          if (found) found(best);
+        }
         step = std::min(step * 1.5, 0.02);
         fresh = true;
       } else {
@@ -1957,7 +2085,10 @@ class Solver {
       State c = squeeze(best, std::max(best.width * (1 - ratio), lower), uniform(rng_, 0, best.width));
       if (separate(c, until, 5, 50)) {
         c.width = reach(c);
-        if (c.width < best.width - 1e-9) best = c;
+        if (c.width < best.width - 1e-9) {
+          best = c;
+          if (found) found(best);
+        }
       }
     }
     s = best;
@@ -1966,20 +2097,24 @@ class Solver {
 
 // Brings parts from the sheets further on to sheet k. When none will go, the parts there are
 // pushed together so that the free room is in one piece, and it tries again.
-void Solver::fill(std::vector<State>& sheets, std::size_t k, double width, Clock::duration total, Clock::time_point until) {
+void Solver::fill(std::vector<State>& sheets, std::size_t k, Clock::duration total, Clock::time_point until) {
+  const double width = sizes_[static_cast<std::size_t>(sheets[k].size)].w;
+  const Box whole = room(width, sizes_[static_cast<std::size_t>(sheets[k].size)].h);
   std::vector<char> failed(parts_.size(), 0);
   bool moved = true;                            // since the last time the sheet was pushed together
   while (!over(until) && k + 1 < sheets.size()) {
     double have = 0;
     for (const Item& i : sheets[k].it) have += shapes_[i.part].netArea;
-    const double free = (width - 2 * margin_) * (opt_.height - 2 * margin_) - have;
-    // The largest part further on that could still go by area.
+    const double free = whole.w() * whole.h() - have;
+    // The largest part further on that could still go by area; before that what has no place at all.
     std::size_t from = 0, at = 0;
     double best = -1;
+    int bestTier = levels_;
     for (std::size_t t = k + 1; t < sheets.size(); ++t)
       for (std::size_t i = 0; i < sheets[t].n(); ++i) {
         const Shape& sh = shapes_[sheets[t].it[i].part];
-        if (!failed[sheets[t].it[i].part] && sh.netArea < free * 0.9 && sh.netArea > best) best = sh.netArea, from = t, at = i;
+        const int tier = sheets[t].waits ? tier_[static_cast<std::size_t>(sheets[t].it[i].part)] : levels_;
+        if (!failed[sheets[t].it[i].part] && sh.netArea < free * 0.9 && (tier < bestTier || (tier == bestTier && sh.netArea > best))) best = sh.netArea, bestTier = tier, from = t, at = i;
       }
     if (best < 0) {
       const double before = reach(sheets[k]);
@@ -2001,9 +2136,9 @@ void Solver::fill(std::vector<State>& sheets, std::size_t k, double width, Clock
       // Put it at the far end, over whatever is there, and work the overlap out.
       const std::size_t n = trial.n();
       Xf t;
-      Box end = room(width);
+      Box end = whole;
       end.x0 = std::max(end.x0, end.x1 - 2 * shapes_[move.part].diam);
-      if (placeIn(move.part, end, rng_, t) || placeIn(move.part, room(width), rng_, t)) {
+      if (placeIn(move.part, end, rng_, t) || placeIn(move.part, whole, rng_, t)) {
         trial.it.push_back({move.part, move.copy, {}, {}});
         setItem(trial, n, t);
         trial.weight.clear();
@@ -2017,6 +2152,7 @@ void Solver::fill(std::vector<State>& sheets, std::size_t k, double width, Clock
       sheets[k] = std::move(trial);
       remove(sheets[from], at);
       if (sheets[from].n() == 0) sheets.erase(sheets.begin() + static_cast<std::ptrdiff_t>(from));
+      publish(sheets);
     } else {
       failed[move.part] = 1;
     }
@@ -2028,7 +2164,7 @@ void Solver::fill(std::vector<State>& sheets, std::size_t k, double width, Clock
 // those from the last sheet first.
 void Solver::fillHoles(std::vector<State>& sheets) {
   if (!opt_.partInPart || sheets.empty()) return;
-  for (std::size_t k = 0; k < sheets.size() && !over(stopAt_); ++k) {
+  for (std::size_t k = 0; k < sheets.size() && !sheets[k].waits && !over(stopAt_); ++k) {
     for (std::size_t h = 0; h < sheets[k].n(); ++h) {
       const Item host = sheets[k].it[h];
       const Placement pl = placement(host);
@@ -2079,11 +2215,12 @@ void Solver::fillHoles(std::vector<State>& sheets) {
 }
 
 // A first layout on the grid: parts in the given order, each on the first sheet with room, at the
-// position and angle that reaches least far along the sheet.
-std::vector<State> Solver::arrange(const std::vector<std::pair<int, int>>& todo, int how, double cell, std::vector<std::pair<int, int>>& left) const {
-  const Box in = room(opt_.width);
-  const int gw = static_cast<int>(std::floor(in.w() / cell)) + 1, gh = static_cast<int>(std::floor(in.h() / cell)) + 1;
+// position and angle that reaches least far along the sheet. A new sheet is the first size in `order`
+// of which `stock` has one left and that takes the part.
+std::vector<State> Solver::arrange(const Pairs& todo, int how, double cell, const std::vector<int>& prefer, std::vector<int> stock, Pairs& left) const {
   struct Sheet {
+    Box in;
+    int gw = 0, gh = 0;
     Grid grid;
     State state;
     std::vector<char> refused;
@@ -2103,12 +2240,16 @@ std::vector<State> Solver::arrange(const std::vector<std::pair<int, int>>& todo,
     for (int m = 0; m <= (parts_[part].mayMirror ? 1 : 0); ++m)
       for (double a : as) {
         Picture p = picture(sh, a, m != 0, cell);
-        if (p.box.w() <= in.w() && p.box.h() <= in.h()) out.push_back(std::move(p));
+        bool some = false;
+        for (const Size& z : sizes_) some = some || (p.box.w() <= room(z.w, z.h).w() && p.box.h() <= room(z.w, z.h).h());
+        if (some) out.push_back(std::move(p));
       }
     return out;
   };
   auto tryOn = [&](Sheet& s, int part, int copy) {
     const auto& pics = picturesOf(part);
+    const Box& in = s.in;
+    const int gw = s.gw, gh = s.gh;
     double best = 1e300;
     const Picture* chosen = nullptr;
     int bx = 0, by = 0;
@@ -2176,12 +2317,23 @@ std::vector<State> Solver::arrange(const std::vector<std::pair<int, int>>& todo,
       s->refused[static_cast<std::size_t>(part)] = 1;
     }
     if (done) continue;
-    auto s = std::make_unique<Sheet>();
-    s->grid.reset(gw, gh);
-    s->state.width = opt_.width;
-    s->refused.assign(parts_.size(), 0);
-    if (tryOn(*s, part, copy)) sheets.push_back(std::move(s));
-    else left.push_back({part, copy});
+    for (int k : prefer) {
+      if (stock[static_cast<std::size_t>(k)] <= 0 || !fitsOn(part, k)) continue;
+      const Size& size = sizes_[static_cast<std::size_t>(k)];
+      auto s = std::make_unique<Sheet>();
+      s->in = room(size.w, size.h);
+      s->gw = static_cast<int>(std::floor(s->in.w() / cell)) + 1, s->gh = static_cast<int>(std::floor(s->in.h() / cell)) + 1;
+      s->grid.reset(s->gw, s->gh);
+      s->state.width = size.w;
+      s->state.size = k;
+      s->refused.assign(parts_.size(), 0);
+      if (!tryOn(*s, part, copy)) continue;
+      sheets.push_back(std::move(s));
+      --stock[static_cast<std::size_t>(k)];
+      done = true;
+      break;
+    }
+    if (!done) left.push_back({part, copy});
   }
   std::vector<State> out;
   for (auto& s : sheets) {
@@ -2191,19 +2343,85 @@ std::vector<State> Solver::arrange(const std::vector<std::pair<int, int>>& todo,
   return out;
 }
 
+// With several sizes: the parts of a sheet, or of two, again on one that costs less.
+void Solver::tighten(std::vector<State>& sheets, int how, double cell) const {
+  auto pairsOf = [&](const State& s, Pairs& out) {
+    for (const Item& i : s.it) out.push_back({i.part, i.copy});
+  };
+  auto onto = [&](const Pairs& ps, double below, const std::vector<int>& used, State& to) {
+    double net = 0;
+    for (const auto& [p, c] : ps) net += shapes_[static_cast<std::size_t>(p)].netArea;
+    std::vector<int> by;
+    for (std::size_t k = 0; k < sizes_.size(); ++k)
+      if (used[k] < sizes_[k].most && sizes_[k].cost < below - 1e-9 && net < 0.95 * sizes_[k].area()) by.push_back(static_cast<int>(k));
+    std::sort(by.begin(), by.end(), [&](int a, int b) { return sizes_[static_cast<std::size_t>(a)].cost < sizes_[static_cast<std::size_t>(b)].cost; });
+    for (int k : by) {
+      if (!std::all_of(ps.begin(), ps.end(), [&](const auto& p) { return fitsOn(p.first, k); })) continue;
+      std::vector<int> one(sizes_.size(), 0);
+      one[static_cast<std::size_t>(k)] = 1;
+      Pairs left;
+      auto out = arrange(ps, how, cell, {k}, one, left);
+      if (!left.empty() || out.size() != 1) continue;
+      to = std::move(out[0]);
+      return true;
+    }
+    return false;
+  };
+  std::vector<int> used(sizes_.size(), 0);
+  for (const State& s : sheets) ++used[static_cast<std::size_t>(s.size)];
+  auto cost = [&](std::size_t i) { return sizes_[static_cast<std::size_t>(sheets[i].size)].cost; };
+  for (std::size_t i = sheets.size(); i-- > 0 && !stopped();) {
+    Pairs ps;
+    pairsOf(sheets[i], ps);
+    --used[static_cast<std::size_t>(sheets[i].size)];
+    State s;
+    if (onto(ps, cost(i), used, s)) sheets[i] = std::move(s);
+    ++used[static_cast<std::size_t>(sheets[i].size)];
+  }
+  emptiestLast(sheets);
+  while (sheets.size() > 1 && !stopped()) {
+    const std::size_t a = sheets.size() - 2, b = sheets.size() - 1;
+    Pairs ps;
+    pairsOf(sheets[a], ps), pairsOf(sheets[b], ps);
+    std::stable_sort(ps.begin(), ps.end(), [&](const auto& x, const auto& y) { return shapes_[static_cast<std::size_t>(x.first)].hull > shapes_[static_cast<std::size_t>(y.first)].hull; });
+    --used[static_cast<std::size_t>(sheets[a].size)], --used[static_cast<std::size_t>(sheets[b].size)];
+    State s;
+    const bool ok = onto(ps, cost(a) + cost(b), used, s);
+    if (!ok) break;
+    sheets.pop_back();
+    sheets.back() = std::move(s);
+    ++used[static_cast<std::size_t>(sheets.back().size)];
+    emptiestLast(sheets);
+  }
+}
+
 // Several first layouts side by side, in different orders and with different habits; the best is kept.
-std::vector<State> Solver::bestArrangement(const std::vector<std::pair<int, int>>& todo, std::vector<std::pair<int, int>>& left, Clock::time_point until) {
-  const double cell = std::max({opt_.width, opt_.height}) / (todo.size() > 300 ? 750.0 : 1000.0);
+std::vector<State> Solver::bestArrangement(const Pairs& todo, Clock::time_point until) {
+  double longest = 0;
+  for (const Size& z : sizes_) longest = std::max({longest, z.w, z.h});
+  const double cell = longest / (todo.size() > 300 ? 750.0 : 1000.0);
   std::vector<State> best;
-  double bestScore = 1e300;
+  Score bestScore;
+  bool any = false;
+  int version = 0, seen = 0;
   std::mutex m;
   std::atomic<int> nextTry{0};
   const std::uint64_t seed = rng_();
+  const int always = scarce_ ? 2 : 1, tries = mixed_ ? 256 : 64;
   pool_->run([&](int w) {
     for (;;) {
+      if (w == 0 && opt_.better) {
+        std::unique_lock<std::mutex> l(m);
+        if (version != seen) {
+          seen = version;
+          const std::vector<State> now = best;
+          l.unlock();
+          publish(now);
+        }
+      }
       const int k = nextTry++;
       // The first ones always run through; further ones only while there is time.
-      if (k > 0 && (k >= 64 || over(until))) return;
+      if (k >= always && (k >= tries || over(until))) return;
       auto order = todo;
       const int how = k % 3, by = (k / 3) % 3;
       Rng r(seed + static_cast<std::uint64_t>(k) * 7919);
@@ -2214,15 +2432,26 @@ std::vector<State> Solver::bestArrangement(const std::vector<std::pair<int, int>
         if (k >= 9) key[p] *= uniform(r, 0.7, 1.3);
       }
       std::stable_sort(order.begin(), order.end(), [&](const auto& a, const auto& b) { return key[static_cast<std::size_t>(a.first)] > key[static_cast<std::size_t>(b.first)]; });
-      std::vector<std::pair<int, int>> out;
-      auto sheets = arrange(order, how, cell, out);
-      // Fewest parts left out, then fewest sheets, then the shortest last one.
-      const double score = out.size() * 1e12 + sheets.size() * 1e7 + (sheets.empty() ? 0 : reach(sheets.back()));
+      // When the stock may run out, every other time what matters most goes first.
+      if (scarce_ && k % 2)
+        std::stable_sort(order.begin(), order.end(), [&](const auto& a, const auto& b) { return tier_[static_cast<std::size_t>(a.first)] < tier_[static_cast<std::size_t>(b.first)]; });
+      std::vector<int> prefer(sizes_.size()), stock;
+      std::iota(prefer.begin(), prefer.end(), 0);
+      for (const Size& z : sizes_) stock.push_back(z.most);
+      if (k >= always && mixed_) {
+        if (k % 4 == 3) std::shuffle(prefer.begin(), prefer.end(), r);
+        else std::rotate(prefer.begin(), prefer.begin() + static_cast<std::ptrdiff_t>(r() % prefer.size()), prefer.end());
+      }
+      Pairs out;
+      auto sheets = arrange(order, how, cell, prefer, stock, out);
+      if (mixed_) tighten(sheets, how, cell);
+      const Score score = rate(sheets);
       std::lock_guard<std::mutex> l(m);
-      if (score < bestScore) bestScore = score, best = std::move(sheets), left = out;
+      if (!any || score < bestScore) any = true, bestScore = score, best = std::move(sheets), ++version;
       if (w == 0) tellProgress();
     }
   });
+  publish(best);
   return best;
 }
 
@@ -2230,103 +2459,345 @@ std::vector<State> Solver::bestArrangement(const std::vector<std::pair<int, int>
 // that lie together are taken off a sheet and the spot is laid again from them and the parts that
 // wait. What is worth more stays. Whenever all that waits fits one sheet that is a whole layout, and
 // the sheet with the least on it is broken up to go for one sheet fewer.
-std::vector<State> Solver::stacked(const std::vector<std::pair<int, int>>& todo, std::vector<std::pair<int, int>>& left, Clock::time_point until) {
-  const Stacker st(parts_, shapes_, opt_, gap_, margin_);
-  using Pairs = std::vector<std::pair<int, int>>;
-  std::vector<Table> tables;
-  Pairs pool = todo;
+// With several sizes a whole layout is closed with the cheapest one to three sheets that take what
+// waits, and from time to time everything goes back to the best layout with other sheets broken up.
+// When the stock cannot hold everything, the parts left out are the ones that wait.
+std::vector<State> Solver::stacked(const Pairs& todo, Clock::time_point until) {
+  std::vector<std::unique_ptr<const Stacker>> sts(sizes_.size());
+  {
+    std::atomic<std::size_t> next{0};
+    pool_->run([&](int) {
+      for (std::size_t i; (i = next++) < sts.size();) sts[i] = std::make_unique<const Stacker>(parts_, shapes_, sizes_[i].w, sizes_[i].h, opt_.stop, gap_, margin_);
+    });
+  }
+  const Stacker& any = *sts[0];                 // for what does not depend on the size
+  auto on = [&](const Table& t) -> const Stacker& { return *sts[static_cast<std::size_t>(t.size)]; };
+  auto blank = [&](int k) {
+    Table t = sts[static_cast<std::size_t>(k)]->empty();
+    t.size = k;
+    return t;
+  };
+  auto usedBy = [&](const std::vector<Table>& ts) {
+    std::vector<int> n(sizes_.size(), 0);
+    for (const Table& t : ts) ++n[static_cast<std::size_t>(t.size)];
+    return n;
+  };
+  auto costOf = [&](const std::vector<Table>& ts) {
+    double c = 0;
+    for (const Table& t : ts) c += sizeOf(t).cost;
+    return c;
+  };
+  auto netOf = [&](const Pairs& ps) {
+    double a = 0;
+    for (const auto& [p, c] : ps) a += shapes_[static_cast<std::size_t>(p)].netArea;
+    return a;
+  };
+  auto fitsSome = [&](const Pairs& ps, int k) { return std::any_of(ps.begin(), ps.end(), [&](const auto& p) { return fitsOn(p.first, k); }); };
+  double sheetValue = 1e-9;                     // for a whole layout, less on the last sheet is better
+  for (const auto& [p, c] : todo) sheetValue += worthOf(p);
+  auto rate = [&](const std::vector<Table>& ts) {
+    Score s = nothing();
+    for (const Table& t : ts) {
+      for (const Laid& l : t.it) s.missing[static_cast<std::size_t>(rank_[static_cast<std::size_t>(l.part)])] -= worthOf(l.part);
+      s.cost += sizeOf(t).cost;
+    }
+    s.tail = ts.empty() ? 0 : ts.back().value / sheetValue;
+    return s;
+  };
+  auto notOn = [&](const std::vector<Table>& ts) {
+    std::set<std::pair<int, int>> there;
+    for (const Table& t : ts)
+      for (const Laid& l : t.it) there.insert({l.part, l.copy});
+    Pairs out;
+    for (const auto& p : todo)
+      if (!there.count(p)) out.push_back(p);
+    return out;
+  };
   const bool slim = todo.size() > 2000;         // pictures of single parts take room: draw them when needed
-  const Habits first{0.1, 0.5, 0};
-  while (!pool.empty()) {
-    Table t = st.empty();
-    st.lay(t, pool, first, rng_, nullptr, Clock::time_point::max(), pool_.get());
-    if (t.it.empty()) break;
+  auto thinOut = [&](Table& t) {
     if (slim)
       for (Laid& l : t.it) l.patch.reset();
-    tables.push_back(std::move(t));
-    tellProgress();
-  }
-  left = pool;                                  // only when stopped, or it cannot be placed at all
-  pool.clear();
-  std::vector<Table> best = tables;
-  double sheetValue = 1e-9;                     // for a whole layout, less on the last sheet is better
-  for (const auto& [p, c] : todo) sheetValue += st.value(p);
-  auto rate = [&](const std::vector<Table>& ts) {
-    std::size_t n = 0;
-    for (const Table& t : ts) n += t.it.size();
-    if (n != todo.size() - left.size()) return 1e300;                       // never one with parts lost
-    return static_cast<double>(ts.size()) * 1e7 + (ts.empty() ? 0 : ts.back().value / sheetValue);
   };
-  double bestRate = rate(best);
+  // What must not be left out first, then the rest around it.
+  auto layOn = [&](Table& t, Pairs& from, const Habits& how, Rng& r, const Spot* near, Clock::time_point end, Pool* all, bool tiers) {
+    if (!tiers) return on(t).lay(t, from, how, r, near, end, all);
+    std::set<int> levels;
+    for (const auto& [p, c] : from) levels.insert(tier_[static_cast<std::size_t>(p)]);
+    Pairs rest;
+    for (int level : levels) {
+      Pairs some;
+      for (const auto& p : from)
+        if (tier_[static_cast<std::size_t>(p.first)] == level) some.push_back(p);
+      on(t).lay(t, some, how, r, near, end, all);
+      rest.insert(rest.end(), some.begin(), some.end());
+    }
+    from = std::move(rest);
+  };
+  // The dearest first, as long as each goes.
+  auto pressAll = [&](Table& t, Pairs& from, Rng& r) {
+    std::stable_sort(from.begin(), from.end(), [&](const auto& a, const auto& b) { return worthOf(a.first) > worthOf(b.first); });
+    while (!from.empty() && !over(until)) {
+      std::vector<Chord> open[kChords];
+      on(t).allEdges(t, 0.5 * any.radius(from.back().first), open);
+      if (!on(t).press(t, from[0].first, from[0].second, open, r, 0.3 * on(t).thickness(), 4)) return;
+      from.erase(from.begin());
+    }
+  };
+  // The same on an empty sheet, where a part may only go cornerwise, touching no edge along its own.
+  auto layFirst = [&](Table& t, Pairs& from, const Habits& how, Rng& r, Clock::time_point end, Pool* all, bool tiers) {
+    layOn(t, from, how, r, nullptr, end, all, tiers);
+    if (!t.it.empty() || stopped()) return;
+    for (std::size_t i = 0; i < from.size(); ++i) {
+      const auto [part, copy] = from[i];
+      if (!fitsOn(part, t.size)) continue;
+      const Box& in = on(t).room();
+      const Part& p = parts_[static_cast<std::size_t>(part)];
+      for (double a : p.angles.empty() ? shapes_[static_cast<std::size_t>(part)].fits : p.angles) {
+        const Box b = boundsAt(part, a, false);
+        const Fitted f{in.x0 - b.x0 + 1e-3 * (in.w() - b.w()), in.y0 - b.y0 + 1e-3 * (in.h() - b.h()), std::cos(a), std::sin(a)};
+        auto g = on(t).geo(part, false, f);
+        if (!g->box.within(in)) continue;
+        on(t).put(t, {part, copy, false, f, g, nullptr});
+        from.erase(from.begin() + static_cast<std::ptrdiff_t>(i));
+        return layOn(t, from, how, r, nullptr, end, all, tiers);
+      }
+    }
+  };
+  // Sheet after sheet, each of the first size in `order` that is left and takes something.
+  auto build = [&](Pairs& from, const std::vector<int>& order, std::vector<int> used, const Habits& how, Rng& r, bool tiers, Pool* all) {
+    std::vector<Table> ts;
+    while (!from.empty()) {
+      bool done = false;
+      for (int k : order) {
+        if (used[static_cast<std::size_t>(k)] >= sizes_[static_cast<std::size_t>(k)].most || !fitsSome(from, k)) continue;
+        Table t = blank(k);
+        layFirst(t, from, how, r, Clock::time_point::max(), all, tiers);
+        if (t.it.empty()) continue;
+        thinOut(t);
+        ts.push_back(std::move(t));
+        ++used[static_cast<std::size_t>(k)];
+        done = true;
+        break;
+      }
+      if (!done) break;
+      if (all) {                                // the first layout takes a while in a large job: show how it gets on
+        tellProgress();
+        if (opt_.better && !from.empty() && !stopped()) {
+          std::vector<State> now = statesOf(ts);
+          shelve(now, from);
+          publish(now);
+        }
+      }
+    }
+    return ts;
+  };
+  // The cheapest few sheets, at less than `below`, that take all of `some`. Tries the most likely ones.
+  auto finish = [&](const Pairs& some, const std::vector<int>& used, double below, double fullest, int tries, Rng& r, Clock::time_point end) {
+    struct Mix {
+      double cost = 0, area = 0;
+      std::vector<int> k;
+    };
+    std::vector<Mix> mixes;
+    const double net = netOf(some), dense = std::min(0.98, fullest * 1.12 + 0.02);
+    const std::size_t deep = sizes_.size() <= 12 ? 3 : sizes_.size() <= 60 ? 2 : 1;
+    std::function<void(const Mix&, std::size_t)> add = [&](const Mix& m, std::size_t from) {
+      for (std::size_t k = from; k < sizes_.size(); ++k) {
+        if (used[k] + std::count(m.k.begin(), m.k.end(), static_cast<int>(k)) >= sizes_[k].most) continue;
+        Mix n = m;
+        n.k.push_back(static_cast<int>(k));
+        n.cost += sizes_[k].cost, n.area += sizes_[k].area();
+        if (n.cost > below - 1e-9) continue;
+        if (n.area * dense >= net) mixes.push_back(n);        // more sheets than needed only cost more
+        else if (n.k.size() < deep) add(n, k);
+      }
+    };
+    add({}, 0);
+    std::sort(mixes.begin(), mixes.end(), [](const Mix& a, const Mix& b) { return a.cost < b.cost; });
+    for (std::size_t i = 0; i < mixes.size() && tries > 0 && !over(end); ++i) {
+      if (i + 1 < mixes.size() && r() % 5 < 2) continue;
+      --tries;
+      Pairs rest = some;
+      std::vector<Table> ts;
+      std::sort(mixes[i].k.begin(), mixes[i].k.end(), [&](int a, int b) { return sizes_[static_cast<std::size_t>(a)].area() > sizes_[static_cast<std::size_t>(b)].area(); });
+      for (int k : mixes[i].k) {
+        if (rest.empty()) break;
+        Table t = blank(k);
+        layFirst(t, rest, {uniform(r, 0, 0.5), uniform(r, 0, 0.5), 0.05}, r, end, nullptr, false);
+        pressAll(t, rest, r);
+        thinOut(t);
+        if (!t.it.empty()) ts.push_back(std::move(t));
+      }
+      if (rest.empty()) return std::pair{true, std::move(ts)};
+    }
+    return std::pair{false, std::vector<Table>{}};
+  };
+  auto density = [&](const std::vector<Table>& ts) {
+    double d = 0.3;
+    for (const Table& t : ts) {
+      double a = 0;
+      for (const Laid& l : t.it) a += shapes_[static_cast<std::size_t>(l.part)].netArea;
+      d = std::max(d, a / sizeOf(t).area());
+    }
+    return d;
+  };
+
+  const Habits first{0.1, 0.5, 0};
+  const auto t0 = Clock::now();
+  std::vector<Table> best;
+  Score bestRate;
+  bool tiers = false;                           // the stock does not hold everything: first things first
+  for (std::size_t lead = 0; lead < sizes_.size(); ++lead) {
+    if (lead && (over(until) || Clock::now() - t0 > (until - t0) / 4)) break;
+    std::vector<int> order{static_cast<int>(lead)};           // sizes_ has the best buy first
+    for (std::size_t k = 0; k < sizes_.size(); ++k)
+      if (k != lead) order.push_back(static_cast<int>(k));
+    for (bool strict : {false, true}) {
+      if (strict && (levels_ < 2 || !scarce_ || stopped())) break;
+      Pairs from = todo;
+      std::vector<Table> ts = build(from, order, std::vector<int>(sizes_.size(), 0), first, rng_, strict, pool_.get());
+      const bool whole = from.empty();
+      if (mixed_ && whole)                      // the last sheets again, on something cheaper
+        for (std::size_t n = 1; n <= 2 && n <= ts.size() && !over(until); ++n) {
+          std::vector<Table> kept(ts.begin(), ts.end() - static_cast<std::ptrdiff_t>(n)), tail(ts.end() - static_cast<std::ptrdiff_t>(n), ts.end());
+          auto [ok, end] = finish(notOn(kept), usedBy(kept), costOf(tail), density(ts), 6, rng_, until);
+          if (!ok) continue;
+          for (Table& t : end) kept.push_back(std::move(t));
+          ts = std::move(kept);
+          n = 0;
+        }
+      const Score v = rate(ts);
+      if ((lead == 0 && !strict) || v < bestRate) best = std::move(ts), bestRate = v;
+      if (whole) break;
+    }
+    publish(best);
+  }
+  std::vector<Table> tables = best;
+  Pairs pool;
+  if (scarce_) pool = notOn(best);
+  tiers = !pool.empty();
 
   std::mutex m;
   std::vector<char> busy(tables.size(), 0);
-  auto breakUp = [&] {                          // with the lock held: the free sheet with the least on it
-    std::size_t k = tables.size();
-    for (std::size_t i = 0; i < tables.size(); ++i)
-      if (!busy[i] && (k == tables.size() || tables[i].value < tables[k].value)) k = i;
-    if (k == tables.size()) return;
+  int epoch = 0, version = 0;                   // changes when tables starts again from best; when best changes
+  auto breakUp = [&](std::size_t k) {           // with the lock held
     for (const Laid& l : tables[k].it) pool.push_back({l.part, l.copy});
     tables[k] = {};
     busy[k] = 2;
   };
+  auto breakLeast = [&] {                       // the free sheet with the least on it for what it costs
+    std::size_t k = tables.size();
+    auto worth = [&](std::size_t i) { return tables[i].value / sizeOf(tables[i]).cost; };
+    for (std::size_t i = 0; i < tables.size(); ++i)
+      if (!busy[i] && (k == tables.size() || worth(i) < worth(k))) k = i;
+    if (k < tables.size()) breakUp(k);
+  };
   auto live = [&] { return static_cast<std::size_t>(std::count_if(busy.begin(), busy.end(), [](char c) { return c != 2; })); };
-  auto waiting = [&] { double a = 0; for (const auto& [p, c] : pool) a += shapes_[static_cast<std::size_t>(p)].netArea; return a; };
-  double all = 0;
-  for (const auto& [p, c] : todo) all += shapes_[static_cast<std::size_t>(p)].netArea;
+  auto waiting = [&] { return netOf(pool); };
+  auto kept = [&] {
+    std::vector<Table> ts;
+    for (std::size_t i = 0; i < tables.size(); ++i)
+      if (busy[i] != 2) ts.push_back(tables[i]);
+    return ts;
+  };
+  const double all = netOf(todo);
   bool opening = false;                         // one thread is starting another sheet
   bool closing = false;                         // one thread is putting a whole layout together
   double tried = 1e300;
   const double span = std::max(1e-9, std::chrono::duration<double>(until - Clock::now()).count());
-  const auto t0 = Clock::now();
+  const auto t1 = Clock::now();
   const std::uint64_t seed = rng_();
   // What goes without again and again gets dearer, until it is worth making room for.
   std::vector<double> price(parts_.size()), plain(parts_.size());
-  std::size_t turns = 0;
-  for (const auto& [p, c] : todo) price[static_cast<std::size_t>(p)] = plain[static_cast<std::size_t>(p)] = st.value(p);
-  // Much waiting at first, so that every spot has a wide choice; less and less as time goes.
-  auto onOne = [&] { return std::max((all - waiting()) / static_cast<double>(std::max<std::size_t>(live(), 1)), 1e-9); };
-  const double most = std::min(1.0, 0.25 * static_cast<double>(tables.size()));
-  while (live() > 1 && waiting() < most * onOne()) breakUp();
-  // The largest first, as long as each goes.
-  auto pressAll = [&](Table& t, Pairs& from, Rng& r) {
-    std::stable_sort(from.begin(), from.end(), [&](const auto& a, const auto& b) { return st.value(a.first) > st.value(b.first); });
-    while (!from.empty() && !over(until)) {
-      std::vector<Chord> open[kChords];
-      st.allEdges(t, 0.5 * st.radius(from.back().first), open);
-      if (!st.press(t, from[0].first, from[0].second, open, r, 0.3 * st.thickness(), 4)) return;
-      from.erase(from.begin());
+  std::size_t turns = 0, since = 0;
+  {
+    double least = 1e300;
+    for (const auto& [p, c] : todo) least = std::min(least, worthOf(p));
+    // One part that matters more outweighs all that matter less.
+    const double step = tiers ? std::min(8 * sheetValue / std::max(least, 1e-9), std::pow(1e200, 1.0 / levels_)) : 1;
+    for (const auto& [p, c] : todo) {
+      const std::size_t i = static_cast<std::size_t>(p);
+      price[i] = plain[i] = worthOf(p) * std::pow(step, levels_ - 1 - tier_[i]);
     }
+  }
+  // Much waiting at first, so that every spot has a wide choice; less and less as time goes.
+  auto onOne = [&] { return mixed_ ? all / static_cast<double>(std::max<std::size_t>(best.size(), 1)) : std::max((all - waiting()) / static_cast<double>(std::max<std::size_t>(live(), 1)), 1e-9); };
+  const double most = std::min(1.0, 0.25 * static_cast<double>(tables.size()));
+  if (pool.empty())
+    while (live() > 1 && waiting() < most * onOne()) breakLeast();
+  auto again = [&](Rng& r) {                    // with the lock held: back to the best, some sheets of it broken up
+    ++epoch;
+    tables = best;
+    busy.assign(tables.size(), 0);
+    pool.clear();
+    if (scarce_) pool = notOn(best);
+    breakLeast();
+    for (std::size_t n = r() % std::min<std::size_t>(3, std::max<std::size_t>(tables.size(), 1)); n-- > 0;) {
+      const std::size_t k = r() % tables.size();
+      if (!busy[k]) breakUp(k);
+    }
+    tried = 1e300;
+    since = 0;
   };
-  if (tables.size() > 1 && !over(until)) pool_->run([&](int w) {
+  auto keepIfBetter = [&](std::vector<Table>&& ts) {          // with the lock held
+    const Score v = rate(ts);
+    if (!(v < bestRate)) return false;
+    bestRate = v, best = std::move(ts), ++version;
+    return true;
+  };
+  if (!best.empty() && (tables.size() > 1 || !pool.empty() || mixed_) && !over(until)) pool_->run([&](int w) {
     Rng r(seed + static_cast<std::uint64_t>(w) * 7919);
     double told = 0;
+    int seen = 0;
     while (!over(until)) {
-      const double done = std::chrono::duration<double>(Clock::now() - t0).count() / span;
+      const double done = std::chrono::duration<double>(Clock::now() - t1).count() / span;
       if (w == 0 && done - told > 0.01) {
         tellProgress();
         told = done;
+      }
+      if (w == 0 && opt_.better) {
+        std::unique_lock<std::mutex> l(m);
+        if (version != seen) {
+          seen = version;
+          const std::vector<State> now = statesOf(best);
+          l.unlock();
+          publish(now);
+        }
       }
       std::size_t k = 0;
       Table t;
       Pairs some;
       bool close = false, fresh = false, idle = false;
-      std::vector<Table> kept;
+      std::vector<Table> stay;
       std::vector<double> prices;
+      std::vector<int> used;
+      double below = 1e300, full = 1;
+      int size = 0, mine0 = 0;
       {
         std::lock_guard<std::mutex> l(m);
+        mine0 = epoch;
         const double now = waiting();
+        used.assign(sizes_.size(), 0);
+        for (std::size_t i = 0; i < tables.size(); ++i)
+          if (busy[i] != 2) ++used[static_cast<std::size_t>(tables[i].size)];
+        std::vector<int> can;                   // sizes that are left and would take something
+        if (!opening && !closing)
+          for (std::size_t i = 0; i < sizes_.size(); ++i)
+            if (used[i] < sizes_[i].most && (!scarce_ || fitsSome(pool, static_cast<int>(i)))) can.push_back(static_cast<int>(i));
+        const bool ready = now < tried * 0.93 || pool.empty();
         // Towards the end what still waits gets its sheet, if that saves one.
-        const bool late = done > 0.88 && !pool.empty() && live() + 1 < best.size();
-        if (!opening && !closing && now > (late ? 0 : 1.6 + most * std::max(0.0, 1 - done / 0.3)) * onOne()) {
+        const bool late = !mixed_ && done > 0.88 && !pool.empty() && live() + 1 < best.size();
+        const bool nearly = now < (mixed_ ? 2.2 : 0.9) * onOne() || (tiers && mixed_);
+        if (!can.empty() && !(mixed_ && nearly && ready) && now > (late ? 0 : 1.6 + most * std::max(0.0, 1 - done / 0.3)) * onOne()) {
           fresh = opening = true;
+          size = can[r() % can.size()];
           some.swap(pool);                      // nobody else can use them meanwhile
-        } else if (!opening && !closing && (now < 0.9 * onOne() && (now < tried * 0.93 || pool.empty()))) {
+        } else if (!opening && !closing && (!can.empty() || pool.empty()) && nearly && ready) {
           close = closing = true;
           tried = now;
           some = pool;
-          for (std::size_t i = 0; i < tables.size(); ++i)
-            if (busy[i] != 2) kept.push_back(tables[i]);
+          stay = kept();
+          if (bestRate.whole()) below = costOf(best) - costOf(stay);
+          full = density(best);
         } else {
           std::vector<std::size_t> free;
           for (std::size_t i = 0; i < tables.size(); ++i)
@@ -2338,10 +2809,18 @@ std::vector<State> Solver::stacked(const std::vector<std::pair<int, int>>& todo,
             t = tables[k];
             prices = price;
             some = pool;
+            if (mixed_) std::erase_if(some, [&](const auto& p) { return !fitsOn(p.first, t.size); });
             std::shuffle(some.begin(), some.end(), r);
             const std::size_t cap = 60;
-            if (some.size() > cap) some.resize(cap);
+            if (some.size() > cap) {            // in a job that is short of sheets rather the dear ones
+              if (tiers) std::stable_sort(some.begin(), some.end(), [&](const auto& a, const auto& b) { return tier_[static_cast<std::size_t>(a.first)] < tier_[static_cast<std::size_t>(b.first)]; });
+              some.resize(cap);
+            }
           }
+        }
+        if (mixed_ && !opening && !closing && ++since > 12 * std::max<std::size_t>(live(), 1) + 12) {
+          if (!idle) busy[k] = 0, idle = true;
+          again(r);
         }
       }
       if (idle) {
@@ -2349,33 +2828,52 @@ std::vector<State> Solver::stacked(const std::vector<std::pair<int, int>>& todo,
         continue;
       }
       if (fresh) {
-        t = st.empty();
-        st.lay(t, some, {uniform(r, 0, 0.3), uniform(r, 0, 0.6), 0.05}, r, nullptr, until);
+        t = blank(size);
+        layFirst(t, some, {uniform(r, 0, 0.3), uniform(r, 0, 0.6), 0.05}, r, until, nullptr, tiers);
+        thinOut(t);
         std::lock_guard<std::mutex> l(m);
+        opening = false;
+        if (mine0 != epoch) continue;
         pool.insert(pool.end(), some.begin(), some.end());
         if (!t.it.empty()) tables.push_back(std::move(t)), busy.push_back(0);
-        opening = false;
         continue;
       }
       if (close) {
-        bool whole = some.empty();
-        if (!whole) {
-          Table last = st.empty();
-          st.lay(last, some, {uniform(r, 0, 0.5), uniform(r, 0, 0.5), 0.05}, r, nullptr, until);
+        const bool settled = some.empty();      // nothing to add: whatever it is worth, go on elsewhere
+        bool whole = settled;
+        if (!whole && mixed_) {
+          auto [ok, end] = finish(some, used, below, full, 4, r, until);
+          if (!ok && tiers) {                   // as much as will go
+            std::vector<int> order(sizes_.size());
+            std::iota(order.begin(), order.end(), 0);
+            std::shuffle(order.begin(), order.end(), r);
+            end = build(some, order, used, {uniform(r, 0, 0.5), uniform(r, 0, 0.5), 0.05}, r, true, nullptr);
+            ok = true;
+          }
+          whole = ok;
+          for (Table& e : end) stay.push_back(std::move(e));
+        } else if (!whole) {
+          Table last = blank(0);
+          layOn(last, some, {uniform(r, 0, 0.5), uniform(r, 0, 0.5), 0.05}, r, nullptr, until, nullptr, tiers);
           pressAll(last, some, r);
-          whole = some.empty();
-          if (whole) kept.push_back(std::move(last));
+          thinOut(last);
+          whole = some.empty() || tiers;
+          if (whole) stay.push_back(std::move(last));
         }
         std::lock_guard<std::mutex> l(m);
         closing = false;
         if (whole) {
-          const double v = rate(kept);
-          if (v < bestRate) bestRate = v, best = kept;
-          if (live() >= best.size() - 1 && live() > 2 && done < 0.85) breakUp(), tried = 1e300;
+          const bool better = keepIfBetter(std::move(stay));
+          if (mixed_) {
+            if (better || settled) again(r);
+          } else if (live() >= best.size() - 1 && live() > 2 && done < 0.85 && bestRate.whole()) {
+            breakLeast(), tried = 1e300;
+          }
         }
         continue;
       }
       // A spot, and what lies nearest to it.
+      const Stacker& st = on(t);
       const Box& in = st.room();
       V spot{uniform(r, in.x0, in.x1), uniform(r, in.y0, in.y1)};
       for (int i = 1; i < 6; ++i) {                           // rather where there is room
@@ -2403,15 +2901,15 @@ std::vector<State> Solver::stacked(const std::vector<std::pair<int, int>>& todo,
         mine.push_back({l.part, l.copy});
         opened.box.add({l.g->box.x0, l.g->box.y0}), opened.box.add({l.g->box.x1, l.g->box.y1});
       }
-      std::vector<Laid> stay;
+      std::vector<Laid> rest;
       for (std::size_t i = 0; i < t.it.size(); ++i)
-        if (!off[i]) stay.push_back(t.it[i]);
-      t.it = std::move(stay);
+        if (!off[i]) rest.push_back(t.it[i]);
+      t.it = std::move(rest);
       st.redraw(t);
       const std::size_t base = t.it.size();
       Pairs from = mine;
       from.insert(from.end(), some.begin(), some.end());
-      if (!pure) st.lay(t, from, {uniform(r, 0, 0.4), uniform(r, 0, 0.8), 0.15}, r, &opened, until);
+      if (!pure) layOn(t, from, {uniform(r, 0, 0.4), uniform(r, 0, 0.8), 0.15}, r, &opened, until, nullptr, tiers);
       if (!from.empty()) {
         // The dearest that went without, and some others.
         std::vector<std::pair<double, std::pair<int, int>>> list;
@@ -2430,6 +2928,7 @@ std::vector<State> Solver::stacked(const std::vector<std::pair<int, int>>& todo,
         }
       }
       std::lock_guard<std::mutex> l(m);
+      if (mine0 != epoch) continue;             // that sheet is no more
       busy[k] = 0;
       double gain = 0;
       for (const auto& p : mine) gain -= price[static_cast<std::size_t>(p.first)];
@@ -2443,133 +2942,434 @@ std::vector<State> Solver::stacked(const std::vector<std::pair<int, int>>& todo,
       if (!(gain >= 0 || gain > heat * std::log(uniform(r, 1e-6, 1)))) continue;
       // Another thread may have used a part that waited.
       std::sort(mine.begin(), mine.end());
-      Pairs used, back = mine;
+      Pairs taken, back = mine;
       for (std::size_t i = base; i < t.it.size(); ++i) {
         const std::pair<int, int> p{t.it[i].part, t.it[i].copy};
         const auto at = std::find(back.begin(), back.end(), p);
         if (at != back.end()) back.erase(at);
-        else used.push_back(p);
+        else taken.push_back(p);
       }
-      const bool mineStill = std::all_of(used.begin(), used.end(), [&](const auto& p) { return std::find(pool.begin(), pool.end(), p) != pool.end(); });
+      const bool mineStill = std::all_of(taken.begin(), taken.end(), [&](const auto& p) { return std::find(pool.begin(), pool.end(), p) != pool.end(); });
       if (!mineStill) continue;
-      for (const auto& p : used) std::erase(pool, p);
+      for (const auto& p : taken) std::erase(pool, p);
       pool.insert(pool.end(), back.begin(), back.end());
-      if (slim)
-        for (Laid& l : t.it) l.patch.reset();
+      thinOut(t);
       tables[k] = std::move(t);
+      // Short of sheets: any layout with more or dearer parts on it is a better one.
+      if (tiers && !taken.empty() && !bestRate.whole()) {
+        Score v = nothing();
+        for (std::size_t i = 0; i < tables.size(); ++i)
+          for (const Laid& l2 : tables[i].it) v.missing[static_cast<std::size_t>(rank_[static_cast<std::size_t>(l2.part)])] -= worthOf(l2.part);
+        if (v.less(bestRate, false)) keepIfBetter(kept());
+      }
     }
   });
   // What still waits, on sheets of its own; the whole layout found before may be better.
-  if (!pool.empty()) {
-    std::vector<Table> kept;
-    for (std::size_t i = 0; i < tables.size(); ++i)
-      if (busy[i] != 2) kept.push_back(std::move(tables[i]));
+  if (!pool.empty() && !best.empty()) {
+    const std::vector<Table> ready = kept();
+    const std::vector<int> used = usedBy(ready);
+    const double below = bestRate.whole() ? costOf(best) - costOf(ready) : 1e300, full = density(best);
     std::vector<std::vector<Table>> ends(static_cast<std::size_t>(pool_->size()));
     std::vector<Pairs> rest(ends.size(), pool);
+    const auto late = Clock::now() + (until - t0) / 30;
     pool_->run([&](int w) {
       Rng r(seed ^ static_cast<std::uint64_t>(w + 1));
-      while (!rest[static_cast<std::size_t>(w)].empty() && kept.size() + ends[static_cast<std::size_t>(w)].size() < best.size()) {
-        Table t = st.empty();
-        st.lay(t, rest[static_cast<std::size_t>(w)], {0.1, w * 0.25, w ? 0.05 : 0}, r, nullptr, Clock::time_point::max());
+      auto& end = ends[static_cast<std::size_t>(w)];
+      auto& from = rest[static_cast<std::size_t>(w)];
+      if (mixed_) {
+        auto [ok, ts] = finish(from, used, below, full, 3, r, late);
+        if (ok) from.clear(), end = std::move(ts);
+        if (ok || !tiers) return;
+      }
+      while (!from.empty() && !stopped() && (tiers || ready.size() + end.size() < best.size())) {
+        int size = -1;
+        for (std::size_t k = 0; k < sizes_.size() && size < 0; ++k)
+          if (used[k] + std::count_if(end.begin(), end.end(), [&](const Table& t) { return t.size == static_cast<int>(k); }) < sizes_[k].most && fitsSome(from, static_cast<int>(k))) size = static_cast<int>(k);
+        if (size < 0) break;
+        Table t = blank(size);
+        layFirst(t, from, {0.1, w * 0.25, w ? 0.05 : 0}, r, Clock::time_point::max(), nullptr, tiers);
         if (t.it.empty()) break;
-        ends[static_cast<std::size_t>(w)].push_back(std::move(t));
+        end.push_back(std::move(t));
       }
     });
     for (std::size_t w = 0; w < ends.size(); ++w) {
-      if (!rest[w].empty()) continue;
-      std::vector<Table> whole = kept;
+      if (!rest[w].empty() && !tiers) continue;
+      std::vector<Table> whole = ready;
       for (Table& t : ends[w]) whole.push_back(std::move(t));
-      const double v = rate(whole);
-      if (v < bestRate) bestRate = v, best = std::move(whole);
+      keepIfBetter(std::move(whole));
     }
   }
   // The emptiest last: that one is shortened, and the offcut is worth most there.
-  std::stable_sort(best.begin(), best.end(), [](const Table& a, const Table& b) { return a.value > b.value; });
+  std::stable_sort(best.begin(), best.end(), [&](const Table& a, const Table& b) { return a.value / sizeOf(a).area() > b.value / sizeOf(b).area(); });
+  std::vector<State> out = statesOf(best);
+  for (State& s : out) judgeAll(s);
+  return out;
+}
+
+// ---- several sizes -------------------------------------------------------------------------------
+// Tries the parts of each sheet, the emptiest first, on a sheet that costs less, working out the
+// overlaps there.
+void Solver::downsize(std::vector<State>& sheets, Clock::time_point until) {
+  // First the two emptiest together on one sheet, if there is one that costs less than both.
+  for (int guard = 0; guard < 20 && !over(until); ++guard) {
+    if (!sheets.empty() && sheets.back().waits) break;
+    emptiestLast(sheets);
+    if (sheets.size() < 2) break;
+    const State &a = sheets[sheets.size() - 2], &b = sheets.back();
+    std::vector<Item> it = a.it;
+    it.insert(it.end(), b.it.begin(), b.it.end());
+    if (it.size() > 80) break;
+    double net = 0;
+    for (const Item& i : it) net += shapes_[static_cast<std::size_t>(i.part)].netArea;
+    std::vector<int> to;
+    for (std::size_t k = 0; k < sizes_.size(); ++k) {
+      const auto used = std::count_if(sheets.begin(), sheets.end() - 2, [&](const State& s) { return s.size == static_cast<int>(k); });
+      const Box in = room(sizes_[k].w, sizes_[k].h);
+      if (used < sizes_[k].most && sizes_[k].cost < sizeCost(a) + sizeCost(b) - 1e-9 && net < 0.9 * in.w() * in.h() &&
+          std::all_of(it.begin(), it.end(), [&](const Item& i) { return fitsOn(i.part, static_cast<int>(k)); }))
+        to.push_back(static_cast<int>(k));
+    }
+    std::sort(to.begin(), to.end(), [&](int x, int y) { return sizes_[static_cast<std::size_t>(x)].cost < sizes_[static_cast<std::size_t>(y)].cost; });
+    bool done = false;
+    const auto half = Clock::now() + (until - Clock::now()) / 2;
+    for (std::size_t n = 0; n < to.size() && !done && !over(half); ++n) {
+      State s;
+      s.size = to[n], s.width = sizes_[static_cast<std::size_t>(to[n])].w;
+      s.it = it;
+      bool ok = true;
+      for (std::size_t j = 0; j < s.n() && ok; ++j) {
+        Xf t = s.it[j].t;
+        const Box& g = s.it[j].g->box;
+        const bool stays = j < a.n() && g.within(room(s));
+        ok = stays || placeIn(s.it[j].part, room(s), rng_, t) || placeIn(s.it[j].part, room(s), rng_, t);
+        if (ok && !stays) setItem(s, j, t);
+      }
+      if (!ok) continue;
+      judgeAll(s);
+      const auto left = half - Clock::now();
+      if (!separate(s, Clock::now() + left / static_cast<long>(std::min<std::size_t>(3, to.size() - n)), 6, 100)) continue;
+      sheets.pop_back();
+      sheets.back() = std::move(s);
+      done = true;
+      publish(sheets);
+    }
+    if (!done) break;
+  }
+  for (std::size_t i = sheets.size(); i-- > 0 && !over(until);) {
+    if (sheets[i].waits) continue;
+    double net = 0;
+    for (const Item& it : sheets[i].it) net += shapes_[static_cast<std::size_t>(it.part)].netArea;
+    for (int k : cheaper(sheets, i)) {
+      if (over(until)) break;
+      const Size &to = sizes_[static_cast<std::size_t>(k)], &from = sizes_[static_cast<std::size_t>(sheets[i].size)];
+      const Box in = room(to.w, to.h);
+      if (net > 0.985 * in.w() * in.h()) continue;
+      if (!std::all_of(sheets[i].it.begin(), sheets[i].it.end(), [&](const Item& it) { return fitsOn(it.part, k); })) continue;
+      State s = sheets[i];
+      s.size = k, s.width = to.w;
+      for (std::size_t j = 0; j < s.n(); ++j) {
+        const Box& b = s.it[j].g->box;
+        const double cx = (b.x0 + b.x1) / 2, cy = (b.y0 + b.y1) / 2;
+        auto shift = [](double lo, double hi, double by, double least, double most) { return lo + by < least ? least - lo : hi + by > most ? most - hi : by; };
+        Xf t = s.it[j].t;
+        t.x += shift(b.x0, b.x1, cx * (to.w / from.w - 1), in.x0, in.x1);
+        t.y += shift(b.y0, b.y1, cy * (to.h / from.h - 1), in.y0, in.y1);
+        setItem(s, j, t);
+      }
+      s.weight.clear();
+      judgeAll(s);
+      const auto left = until - Clock::now();
+      if (!separate(s, Clock::now() + std::max<Clock::duration>(left / 5, std::min<Clock::duration>(left, std::chrono::milliseconds(100))), 3, 100)) continue;
+      sheets[i] = std::move(s);
+      publish(sheets);
+      break;
+    }
+  }
+}
+
+// A sheet whose parts happen to lie within a cheaper size becomes one.
+void Solver::refit(std::vector<State>& sheets) const {
+  for (std::size_t i = 0; i < sheets.size(); ++i) {
+    double x = 0, y = 0;
+    for (const Item& it : sheets[i].it) x = std::max(x, it.g->box.x1), y = std::max(y, it.g->box.y1);
+    for (int k : cheaper(sheets, i))
+      if (x + margin_ <= sizes_[static_cast<std::size_t>(k)].w && y + margin_ <= sizes_[static_cast<std::size_t>(k)].h) {
+        sheets[i].size = k;
+        break;
+      }
+  }
+}
+
+std::vector<int> Solver::cheaper(const std::vector<State>& sheets, std::size_t i) const {
+  std::vector<int> out;
+  for (std::size_t k = 0; k < sizes_.size(); ++k) {
+    const auto used = std::count_if(sheets.begin(), sheets.end(), [&](const State& s) { return !s.waits && s.size == static_cast<int>(k); });
+    if (used < sizes_[k].most && sizes_[k].cost < sizes_[static_cast<std::size_t>(sheets[i].size)].cost - 1e-9) out.push_back(static_cast<int>(k));
+  }
+  std::sort(out.begin(), out.end(), [&](int a, int b) { return sizes_[static_cast<std::size_t>(a)].cost < sizes_[static_cast<std::size_t>(b)].cost; });
+  return out;
+}
+
+// Puts parts on further sheets in plain rows, which takes no time: for showing a whole layout early,
+// and when it is told to stop before there is one.
+void Solver::shelve(std::vector<State>& sheets, const Pairs& todo) const {
+  struct Row {
+    int part, copy;
+    double a, h;
+    Box b;
+  };
+  auto turned = [&](int part, const Box& in, Row& row) {      // the lowest way up that fits
+    const Shape& sh = shapes_[static_cast<std::size_t>(part)];
+    const Part& p = parts_[static_cast<std::size_t>(part)];
+    row.h = 1e300;
+    for (const auto* set : {p.angles.empty() ? &sh.square : &p.angles, &sh.fits}) {
+      for (double a : *set) {
+        const Box b = boundsAt(part, a, false);
+        if (b.w() <= in.w() && b.h() <= in.h() && b.h() < row.h) row.a = a, row.h = b.h(), row.b = b;
+      }
+      if (row.h < 1e300) return true;
+    }
+    return false;
+  };
+  Pairs rest = todo;
+  std::vector<int> used(sizes_.size(), 0);
+  for (const State& s : sheets) ++used[static_cast<std::size_t>(s.size)];
+  for (std::size_t k = 0; k < sizes_.size() && !rest.empty(); ++k) {
+    const Box in = room(sizes_[k].w, sizes_[k].h);
+    std::vector<Row> rows;
+    Pairs others;
+    std::vector<Row> known(parts_.size(), Row{-1, 0, 0, 0, {}});
+    for (const auto& [part, copy] : rest) {
+      Row& row = known[static_cast<std::size_t>(part)];
+      if (row.part < 0) row.part = fitsOn(part, static_cast<int>(k)) && turned(part, in, row) ? 1 : 0;
+      if (row.part) rows.push_back({part, copy, row.a, row.h, row.b});
+      else others.push_back({part, copy});
+    }
+    std::stable_sort(rows.begin(), rows.end(), [&](const Row& a, const Row& b) {
+      const int s = tier_[static_cast<std::size_t>(a.part)], t = tier_[static_cast<std::size_t>(b.part)];
+      return scarce_ && s != t ? s < t : a.h > b.h;
+    });
+    double x = in.x0, y = in.y0, high = 0;
+    bool open = false;
+    for (const Row& row : rows) {
+      if (open && x + row.b.w() > in.x1) x = in.x0, y += high + gap_, high = 0;
+      if (!open || y + row.h > in.y1) {
+        if (used[k] >= sizes_[k].most) {
+          others.push_back({row.part, row.copy});
+          continue;
+        }
+        ++used[k];
+        open = true;
+        State s;
+        s.size = static_cast<int>(k), s.width = sizes_[k].w;
+        sheets.push_back(std::move(s));
+        x = in.x0, y = in.y0, high = 0;
+      }
+      State& s = sheets.back();
+      s.it.push_back({row.part, row.copy, {}, {}});
+      setItem(s, s.n() - 1, {x - row.b.x0, y - row.b.y0, row.a, false});
+      const double e = 1e-9 * std::max(sizes_[k].w, sizes_[k].h);
+      if (!s.it.back().g->box.within({in.x0 - e, in.y0 - e, in.x1 + e, in.y1 + e})) {
+        s.it.pop_back();                        // cannot be, but a wrong place would be worse than none
+        others.push_back({row.part, row.copy});
+        continue;
+      }
+      x += row.b.w() + gap_;
+      high = std::max(high, row.h);
+    }
+    rest = std::move(others);
+  }
+}
+
+// ---- results
+Result Solver::describe(const std::vector<State>& sheets) const {
+  Result out;
+  for (const Part& p : parts_) out.unplaced.push_back(std::max(p.quantity, 0));
+  double partArea = 0, sheetArea = 0;
+  for (const State& s : sheets) {
+    if (s.waits || s.it.empty()) continue;
+    SheetUse u;
+    u.parts = static_cast<int>(s.n());
+    for (const Item& i : s.it) {
+      u.partArea += shapes_[static_cast<std::size_t>(i.part)].netArea;
+      Placement p = placement(i);
+      p.sheet = static_cast<int>(out.sheets.size());
+      out.placements.push_back(p);
+      --out.unplaced[static_cast<std::size_t>(i.part)];
+    }
+    const Size& size = sizes_[static_cast<std::size_t>(s.size)];
+    u.length = reach(s);
+    u.stock = size.stock;
+    u.width = strip_ ? u.length : size.w;
+    u.height = size.h;
+    u.usage = u.partArea / (u.width * u.height);
+    partArea += u.partArea;
+    if (!out.sheets.empty()) sheetArea += out.sheets.back().width * out.sheets.back().height;
+    out.sheets.push_back(u);
+  }
+  if (!out.sheets.empty()) sheetArea += out.sheets.back().length * out.sheets.back().height;
+  out.usage = sheetArea > 0 ? partArea / sheetArea : 0;
+  std::sort(out.placements.begin(), out.placements.end(), [](const Placement& a, const Placement& b) {
+    return a.sheet != b.sheet ? a.sheet < b.sheet : a.part != b.part ? a.part < b.part : a.copy < b.copy;
+  });
+  return out;
+}
+
+Solver::Score Solver::rate(const std::vector<State>& sheets) const {
+  Score s = nothing();
+  for (const State& t : sheets) {
+    if (t.waits || t.it.empty()) continue;
+    for (const Item& i : t.it) s.missing[static_cast<std::size_t>(rank_[static_cast<std::size_t>(i.part)])] -= worthOf(i.part);
+    s.cost += sizes_[static_cast<std::size_t>(t.size)].cost;
+    s.tail = strip_ ? reach(t) : reach(t) / sizes_[static_cast<std::size_t>(t.size)].w;
+  }
+  return s;
+}
+
+std::vector<State> Solver::statesOf(const std::vector<Table>& ts) const {
   std::vector<State> out;
-  for (const Table& t : best) {
+  for (const Table& t : ts) {
     State s;
-    s.width = opt_.width;
+    s.size = t.size;
+    s.width = sizeOf(t).w;
     for (const Laid& l : t.it) s.it.push_back({l.part, l.copy, {l.at.x, l.at.y, std::atan2(l.at.s, l.at.c), l.m}, l.g});
-    judgeAll(s);
     out.push_back(std::move(s));
   }
   return out;
 }
 
-Result Solver::run() {
-  Result out;
-  out.unplaced.assign(parts_.size(), 0);
+// Only on the calling thread. Shows a layout if it is better than the last one shown.
+void Solver::publish(const std::vector<State>& sheets) {
+  if (!opt_.better || stopped()) return;
+  const Score s = rate(sheets);
+  if (shown_ && !(s < shownRate_)) return;
+  const auto now = Clock::now();
+  if (shown_ && now - shownAt_ < std::chrono::milliseconds(50) && !s.less(shownRate_, false)) return;      // a little shorter only: soon enough
+  shown_ = std::make_unique<Result>(describe(sheets));
+  shownRate_ = s;
+  shownAt_ = now;
+  opt_.better(*shown_);
+}
 
+Result Solver::run() {
   // Largest first.
-  std::vector<std::pair<int, int>> todo;        // part, copy
+  Pairs& todo = todo_;                          // part, copy
   double sumLong = 0;
   for (std::size_t p = 0; p < parts_.size(); ++p) {
-    if (parts_[p].outline.size() < 3 || !fitsAtAll(static_cast<int>(p))) {
-      out.unplaced[p] = std::max(parts_[p].quantity, 0);
-      continue;
-    }
+    if (parts_[p].outline.size() < 3 || !fitsAtAll(static_cast<int>(p))) continue;
     for (int c = 0; c < parts_[p].quantity; ++c) todo.push_back({static_cast<int>(p), c}), sumLong += shapes_[p].diam + gap_;
   }
   std::stable_sort(todo.begin(), todo.end(), [&](const auto& a, const auto& b) { return shapes_[a.first].hull > shapes_[b.first].hull; });
+  sortOut();
 
   std::vector<State> sheets;
-  const double width = strip_ ? sumLong + 2 * margin_ : opt_.width;
-  if (!strip_) {
-    std::vector<std::pair<int, int>> left;
-    // Large jobs gain most from choosing among many parts; for a few parts both ways are tried.
-    if (todo.size() > 40) {
-      sheets = stacked(todo, left, start_ + (stopAt_ - start_) * 95 / 100);
-    } else {
-      sheets = bestArrangement(todo, left, start_ + (stopAt_ - start_) * 25 / 100);
-      std::vector<std::pair<int, int>> out2;
-      auto other = stacked(todo, out2, start_ + (stopAt_ - start_) * 45 / 100);
-      auto rate = [&](const std::vector<State>& s, std::size_t missing) { return static_cast<double>(missing) * 1e12 + static_cast<double>(s.size()) * 1e7 + (s.empty() ? 0 : reach(s.back())); };
-      if (rate(other, out2.size()) < rate(sheets, left.size())) sheets = std::move(other), left = std::move(out2);
+  if (todo.empty()) {
+    // nothing fits
+  } else if (!strip_) {
+    if (opt_.better) {                          // something to look at while the first real layout is made
+      std::vector<State> rough;
+      shelve(rough, todo);
+      publish(rough);
     }
-    for (const auto& [part, copy] : left) ++out.unplaced[static_cast<std::size_t>(part)];
+    // Large jobs gain most from choosing among many parts; for a few parts both ways are tried.
+    if (stopped()) {
+      // plain rows, below
+    } else if (todo.size() > 40) {
+      sheets = stacked(todo, start_ + (stopAt_ - start_) * 95 / 100);
+    } else {
+      sheets = bestArrangement(todo, start_ + (stopAt_ - start_) * 25 / 100);
+      auto other = stacked(todo, start_ + (stopAt_ - start_) * 45 / 100);
+      if (rate(other) < rate(sheets)) sheets = std::move(other);
+    }
   } else {
+    sizes_[0].w = sumLong + 2 * margin_;
+    auto append = [&](State& s, std::size_t next) {            // the rest one after another
+      double x = reach(s) > 0 ? reach(s) - margin_ + gap_ : margin_;
+      for (; next < todo.size(); ++next) {
+        const int part = todo[next].first;
+        const Part& p = parts_[static_cast<std::size_t>(part)];
+        for (double a : p.angles.empty() ? shapes_[static_cast<std::size_t>(part)].fits : p.angles) {
+          const Box b = boundsAt(part, a, false);
+          if (b.h() > room(s).h()) continue;
+          s.it.push_back({part, todo[next].second, {}, {}});
+          setItem(s, s.n() - 1, {x - b.x0, margin_ - b.y0, a, false});
+          x += b.w() + gap_;
+          break;
+        }
+      }
+      s.width = std::max(s.width, x + margin_);
+    };
     sheets.push_back({});
-    sheets.back().width = width;
-    for (auto [part, copy] : todo)
-      if (!insert(sheets.back(), part, copy, stopped() ? 100 : 1600)) ++out.unplaced[static_cast<std::size_t>(part)];
-    if (sheets.back().n() == 0) sheets.clear();
+    State& s = sheets.back();
+    s.width = sizes_[0].w;
+    if (opt_.better) {                          // something to look at at once
+      std::vector<State> rough = sheets;
+      append(rough.back(), 0);
+      publish(rough);
+    }
+    std::size_t next = 0;
+    for (; next < todo.size() && !stopped(); ++next) insert(s, todo[next].first, todo[next].second, 1600);
+    if (next < todo.size()) {
+      append(s, next);
+      s.weight.clear();
+      judgeAll(s);
+    }
+    if (s.n() == 0) sheets.clear();
   }
   tellProgress();
+  publish(sheets);
 
+  // What found no place yet waits on a last sheet that does not count.
+  if (scarce_ && !strip_) {
+    std::set<std::pair<int, int>> there;
+    for (const State& s : sheets)
+      for (const Item& i : s.it) there.insert({i.part, i.copy});
+    State s;
+    s.waits = true;
+    for (const auto& p : todo)
+      if (!there.count(p) && s.n() < 500) s.it.push_back({p.first, p.second, {}, {}});
+    s.loss.assign(s.n() * s.n(), 0), s.weight.assign(s.n() * s.n(), 1);
+    if (s.n()) sheets.push_back(std::move(s));
+  }
   // Fill each sheet but the last with parts from the sheets after it.
   const auto begin = Clock::now();
   const auto total = stopAt_ > begin ? stopAt_ - begin : Clock::duration::zero();
   if (sheets.size() > 1) {
-    const auto fillUntil = begin + total * 7 / 10;
+    const auto fillUntil = begin + total * (mixed_ ? 2 : 7) / 10;
     for (std::size_t k = 0; k + 1 < sheets.size() && !over(fillUntil); ++k) {
       const auto until = Clock::now() + (fillUntil - Clock::now()) / static_cast<long>(sheets.size() - 1 - k);
-      fill(sheets, k, width, total, until);
+      fill(sheets, k, total, until);
     }
   }
+  if (mixed_) downsize(sheets, begin + total * 8 / 10);
   fillHoles(sheets);
+  if (!sheets.empty() && sheets.back().waits) sheets.pop_back();
+  if (mixed_) refit(sheets), emptiestLast(sheets);
+  publish(sheets);
   // The last sheet (or the only one, or the strip) as short as it will go, which leaves the largest offcut.
-  if (!sheets.empty()) shorten(sheets.back(), stopAt_);
-
-  double partArea = 0, sheetArea = 0;
-  for (std::size_t s = 0; s < sheets.size(); ++s) {
-    SheetUse u;
-    u.parts = static_cast<int>(sheets[s].n());
-    for (const Item& i : sheets[s].it) {
-      u.partArea += shapes_[i.part].netArea;
-      Placement p = placement(i);
-      p.sheet = static_cast<int>(s);
-      out.placements.push_back(p);
-    }
-    u.length = reach(sheets[s]);
-    u.usage = u.partArea / ((strip_ ? u.length : opt_.width) * opt_.height);
-    partArea += u.partArea;
-    sheetArea += (s + 1 == sheets.size() ? u.length : opt_.width) * opt_.height;
-    out.sheets.push_back(u);
+  if (!sheets.empty()) {
+    State last = sheets.back();
+    shorten(last, stopAt_, [&](const State& s) {
+      if (!opt_.better) return;
+      sheets.back() = s;
+      publish(sheets);
+    });
+    sheets.back() = std::move(last);
   }
-  out.usage = sheetArea > 0 ? partArea / sheetArea : 0;
-  std::sort(out.placements.begin(), out.placements.end(), [](const Placement& a, const Placement& b) {
-    return a.sheet != b.sheet ? a.sheet < b.sheet : a.part != b.part ? a.part < b.part : a.copy < b.copy;
-  });
+  if (mixed_) refit(sheets);
+  if (stopped() && !strip_) {                   // perhaps before everything had its place
+    std::set<std::pair<int, int>> there;
+    for (const State& s : sheets)
+      for (const Item& i : s.it) there.insert({i.part, i.copy});
+    Pairs rest;
+    for (const auto& p : todo)
+      if (!there.count(p)) rest.push_back(p);
+    if (!rest.empty()) shelve(sheets, rest);
+  }
+
+  publish(sheets);
+  Result out = describe(sheets);
+  if (shown_ && shownRate_ < rate(sheets)) out = *shown_;
   if (opt_.progress) opt_.progress(1.0);
   return out;
 }
@@ -2618,15 +3418,33 @@ bool contains(const Poly& p, V q) {
 }
 
 Result nest(const std::vector<Part>& parts, const Options& options) {
-  if (options.height <= 0) {
+  const bool some = options.stock.empty() ? options.height > 0 : std::any_of(options.stock.begin(), options.stock.end(), [&](const Stock& s) {
+    return s.height > 0 && (s.width > 0 || options.stock.size() == 1);
+  });
+  if (!some) {
     Result r;
-    for (const Part& p : parts) r.unplaced.push_back(p.quantity);
+    for (const Part& p : parts) r.unplaced.push_back(std::max(p.quantity, 0));
     return r;
   }
   return Solver(parts, options).run();
 }
 
-std::vector<Clash> check(const std::vector<Part>& parts, const std::vector<Placement>& placements, const Options& o) {
+std::vector<Clash> check(const std::vector<Part>& parts, const std::vector<Placement>& placements, const Options& options) {
+  return check(parts, placements, options, {});
+}
+
+std::vector<Clash> check(const std::vector<Part>& parts, const std::vector<Placement>& placements, const Options& o, const std::vector<SheetUse>& sheets) {
+  const bool strip = (o.stock.size() == 1 ? o.stock[0].width : o.width) <= 0 && o.stock.size() < 2;
+  auto sizeOf = [&](int sheet) {                // width, height
+    V v{o.width, o.height};
+    if (o.stock.size() == 1) v = {o.stock[0].width, o.stock[0].height};
+    if (sheet >= 0 && static_cast<std::size_t>(sheet) < sheets.size()) {
+      const SheetUse& u = sheets[static_cast<std::size_t>(sheet)];
+      if (u.width > 0 && u.height > 0) v = {u.width, u.height};
+    }
+    if (strip) v.x = 1e300;                     // as long as need be
+    return v;
+  };
   struct Placed {
     std::vector<V> v;
     std::vector<int> next;
@@ -2647,11 +3465,12 @@ std::vector<Clash> check(const std::vector<Part>& parts, const std::vector<Place
     for (const Poly& h : p.holes) add(h);
     all.push_back(std::move(q));
   }
-  const double slack = 1e-6 * std::max(1.0, o.height);
   std::vector<Clash> out;
   for (std::size_t i = 0; i < all.size(); ++i) {
     const Placed& a = all[i];
-    const double edge = std::min({a.box.x0, a.box.y0, o.height - a.box.y1, o.width > 0 ? o.width - a.box.x1 : 1e300});
+    const V sheet = sizeOf(a.sheet);
+    const double slack = 1e-6 * std::max(1.0, sheet.y);
+    const double edge = std::min({a.box.x0, a.box.y0, sheet.y - a.box.y1, sheet.x - a.box.x1});
     if (edge < o.margin - slack) out.push_back({static_cast<int>(i), -1, std::max(edge, 0.0)});
     for (std::size_t j = i + 1; j < all.size(); ++j) {
       const Placed& b = all[j];
