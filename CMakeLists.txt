@@ -32,6 +32,14 @@ set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
 set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
 
 include(AkritiCompilerFlags)
+
+# Windows gives a program 1 or 2 MB of stack where Linux gives 8, and the geometry kernel goes deep:
+# some commands ran out of it and took the program down.
+if(MINGW OR (WIN32 AND CMAKE_CXX_COMPILER_ID MATCHES "Clang" AND NOT MSVC))
+  add_link_options("LINKER:--stack,16777216")
+elseif(MSVC)
+  add_link_options(/STACK:16777216)
+endif()
 include(AkritiDependencies)
 
 add_subdirectory(core)
