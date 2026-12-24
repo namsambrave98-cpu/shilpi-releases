@@ -72,7 +72,7 @@ std::vector<ObjectId> App::rectSelect(const ViewPanel& v, double x0, double y0, 
   std::set<ObjectId> out;
   if (crossing) {
     // Anything drawn inside the rectangle (visible pixels) ...
-    for (auto id : v.vr->pickRect(doc_, v.cam, int(x0), int(y0), int(x1), int(y1))) out.insert(id);
+    for (auto id : v.vr->pickRect(shownDoc(), v.cam, int(x0), int(y0), int(x1), int(y1))) out.insert(realId(id));
   }
   // ... and, from the geometry, what lies inside or crosses it, hidden or not.
   for (auto& [id, e] : cache_.entries()) {

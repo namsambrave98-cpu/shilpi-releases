@@ -364,7 +364,7 @@ void registerMappingCommands(CommandRegistry& r) {
                 std::set<int> islands;
                 for (auto& f : l->faces) islands.insert(f.island);
                 c.print("Unwrapped #" + std::to_string(id) + ": " + std::to_string(islands.size()) + " piece(s), one picture is " + fmt(l->mmPerUnit, 0) +
-                        " mm wide, largest stretch " + fmt((q.stretch - 1) * 100, 1) + " %");
+                        " " + unitName(c.doc().state().units) + " wide, largest stretch " + fmt((q.stretch - 1) * 100, 1) + " %");
                 setLayout(c, id, ch, l);
               }
             }});

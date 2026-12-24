@@ -285,6 +285,8 @@ class Session {
 // ---- numbers as drawings write them ----------------------------------------------------------
 // 12.5, 1/2, 5'6", 5'-6 1/2", 3'
 std::optional<double> parseLength(const std::string& s);
+// Which unit lengths typed with a unit are turned into: millimetres in one unit of the drawing.
+double setLengthUnit(double mmPerUnit);  // returns the one before
 // A sum such as 2*(width+18): numbers, feet and inches, sqrt, sin and so on, and the names `known` gives a value for.
 std::optional<double> workOutSum(const std::string& s, const std::function<std::optional<double>(const std::string&)>& known = {});
 std::optional<double> parseAngle(const std::string& s);     // degrees (or 45d30'15"), result in radians

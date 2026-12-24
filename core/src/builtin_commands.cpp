@@ -64,12 +64,116 @@ void registerBuiltinCommands(CommandRegistry& r) {
             }
             c.addResult(geom::polyline(p, closed));
           }});
-  add(r, {"Circle", {"C"}, "Circle by centre and radius on the construction plane", "Curves", Persona::All,
-          {pt("Centre of circle"), num("Radius")},
-          [](CommandContext& c) { c.addResult(geom::circle(planeAt(c.cplane(), c.point(0)), c.number(1))); }});
-  add(r, {"Arc", {"A"}, "Arc through three points", "Curves", Persona::All,
-          {pt("Start of arc"), pt("Point on arc"), pt("End of arc")},
-          [](CommandContext& c) { c.addResult(geom::arc3pt(c.point(0), c.point(1), c.point(2))); }});
+  {
+    CommandDef d;
+    d.name = "Circle", d.aliases = {"C"}, d.group = "Curves", d.persona = Persona::All;
+    d.help = "Circle by centre and radius (or diameter or circumference), by 2Point (the ends of a diameter) or by 3Point";
+    d.inputs = {pt("Centre of circle"), num("Radius")};
+    d.next = [](const Answers& a) -> std::optional<InputSpec> {
+      auto point = [](const char* prompt, const char* key) { auto s = pt(prompt); s.key = key; return s; };
+      if (a.on("2Point")) {
+        if (!a.has("p1")) return point("Start of diameter", "p1");
+        if (!a.has("p2")) return point("End of diameter", "p2");
+        return std::nullopt;
+      }
+      if (a.on("3Point")) {
+        if (!a.has("p1")) return point("First point on the circle", "p1");
+        if (!a.has("p2")) return point("Second point on the circle", "p2");
+        if (!a.has("p3")) return point("Third point on the circle", "p3");
+        return std::nullopt;
+      }
+      if (!a.has("centre")) {
+        auto s = point("Centre of circle", "centre");
+        s.options = {OptionSpec::action("2Point"), OptionSpec::action("3Point")};
+        return s;
+      }
+      if (a.has("r")) return std::nullopt;
+      const bool across = a.on("Diameter"), round = a.on("Circumference");
+      auto s = num(across ? "Diameter" : round ? "Circumference" : "Radius");
+      s.key = "r";
+      s.clickScale = across ? 2 : round ? 2 * 3.14159265358979323846 : 1;
+      if (!across && !round) s.options = {OptionSpec::action("Diameter"), OptionSpec::action("Circumference")};
+      return s;
+    };
+    auto make = [](CommandContext& c) -> NamedShape {
+      auto a = c.a();
+      if (a.on("2Point")) {
+        const Vec3 p = a.point("p1"), q = a.point("p2"), along = q - p;
+        Vec3 up = c.cplane().normal();
+        if (along.length() > 1e-9) up -= along.normalized() * up.dot(along.normalized());
+        if (up.length() < 1e-6) up = c.cplane().xAxis;
+        const Vec3 x = along.length() > 1e-9 ? along.normalized() : c.cplane().xAxis;
+        Plane pl;
+        pl.origin = (p + q) * 0.5, pl.xAxis = x, pl.yAxis = up.normalized().cross(x);
+        return geom::circle(pl, along.length() / 2);
+      }
+      if (a.on("3Point")) return geom::circle3pt(a.point("p1"), a.point("p2"), a.point("p3"));
+      const double v = a.number("r");
+      const double radius = a.on("Diameter") ? v / 2 : a.on("Circumference") ? v / (2 * 3.14159265358979323846) : v;
+      return geom::circle(planeAt(c.cplane(), a.point("centre")), radius);
+    };
+    d.run = [make](CommandContext& c) { c.addResult(make(c)); };
+    d.preview = [make](CommandContext& c, CommandPreview& out) {
+      if (c.a().on("2Point") || c.a().on("3Point")) out.shapes.push_back(make(c).shape);
+    };
+    add(r, std::move(d));
+  }
+  {
+    CommandDef d;
+    d.name = "Arc", d.aliases = {"A"}, d.group = "Curves", d.persona = Persona::All;
+    d.help = "Arc through three points; Center (centre, start, end or angle); Direction (ends and the direction at the start)";
+    d.inputs = {pt("Start of arc"), pt("Point on arc"), pt("End of arc")};
+    d.next = [](const Answers& a) -> std::optional<InputSpec> {
+      auto point = [](const char* prompt, const char* key) { auto s = pt(prompt); s.key = key; return s; };
+      if (a.on("Center")) {
+        if (!a.has("centre")) return point("Centre of arc", "centre");
+        if (!a.has("start")) return point("Start of arc", "start");
+        if (!a.has("end")) {
+          auto s = point("End of arc, or type the angle", "end");
+          s.orNumber = true;
+          return s;
+        }
+        return std::nullopt;
+      }
+      if (!a.has("start")) {
+        auto s = point("Start of arc", "start");
+        s.options = {OptionSpec::action("Center"), OptionSpec::action("Direction")};
+        return s;
+      }
+      if (a.on("Direction")) {
+        if (!a.has("end")) return point("End of arc", "end");
+        if (!a.has("way")) return point("Direction at the start", "way");
+        return std::nullopt;
+      }
+      if (!a.has("mid")) {
+        auto s = point("Point on arc", "mid");
+        s.options = {OptionSpec::action("Direction")};
+        return s;
+      }
+      if (!a.has("end")) return point("End of arc", "end");
+      return std::nullopt;
+    };
+    auto make = [](CommandContext& c) -> NamedShape {
+      auto a = c.a();
+      if (a.on("Center")) {
+        const Vec3 centre = a.point("centre"), start = a.point("start"), n = c.cplane().normal();
+        double sweep = 0;
+        if (a.isNumber("end")) sweep = a.number("end");
+        else {
+          Vec3 u = start - centre, v = a.point("end") - centre;
+          u -= n * u.dot(n), v -= n * v.dot(n);
+          sweep = std::atan2(u.cross(v).dot(n), u.dot(v)) * 180 / 3.14159265358979323846;
+          if (sweep <= 0) sweep += 360;
+        }
+        return geom::arcFrom(centre, start, sweep, n);
+      }
+      if (a.on("Direction")) return geom::arcToward(a.point("start"), a.point("end"), a.point("way") - a.point("start"));
+      return geom::arc3pt(a.point("start"), a.point("mid"), a.point("end"));
+    };
+    d.run = [make](CommandContext& c) { c.addResult(make(c)); };
+    d.preview = [make](CommandContext& c, CommandPreview& out) { out.shapes.push_back(make(c).shape); };
+    add(r, std::move(d));
+  }
   add(r, {"Rectangle", {"Rec", "Rect"}, "Rectangle by two corners on the construction plane", "Curves", Persona::All,
           {pt("First corner"), pt("Other corner")},
           [](CommandContext& c) { c.addResult(geom::rectangle(c.cplane(), c.point(0), c.point(1))); }});
@@ -169,30 +273,69 @@ void registerBuiltinCommands(CommandRegistry& r) {
             for (auto id : c.objects(0)) s.push_back(c.doc().get(id)->shape);
             c.addResult(geom::planarSurface(s));
           }});
-  add(r, {"ExtrudeCrv", {"Extrude", "Ext"}, "Extrude curves straight along the construction plane normal",
-          "Solids", Persona::Model,
-          {objs("Curves or surfaces to extrude", notMesh), num("Extrusion distance", "10"),
-           choice("Solid", {"Yes", "No"}, "Yes")},
-          [](CommandContext& c) {
-            Vec3 dir = c.cplane().normal() * c.number(1);
-            bool solid = c.text(2) == "Yes";
-            // Closed curves one inside another extrude as one solid with holes (walls from two
-            // outlines), when they lie in one plane.
-            if (solid && c.objects(0).size() > 1) {
-              std::vector<TopoDS_Shape> curves;
-              for (auto id : c.objects(0))
-                if (auto o = c.doc().get(id); o && isCurve(*o)) curves.push_back(o->shape);
-              if (curves.size() == c.objects(0).size()) try {
-                  const std::vector<TopoDS_Shape> faces = geom::planarRegions(curves);
-                  if (faces.size() < curves.size()) {
-                    for (auto& f : faces) c.addResult(geom::extrude(NamedShape{f, {}}, dir, true));
-                    return;
-                  }
-                } catch (const std::exception&) {  // an open or crooked curve: one by one below
-                }
+  {
+    CommandDef d;
+    d.name = "ExtrudeCrv", d.aliases = {"Extrude", "Ext"}, d.group = "Solids", d.persona = Persona::Model;
+    d.help = "Extrude curves straight along the construction plane normal; Solid=No leaves the ends open";
+    auto what = [] { return objs("Curves or surfaces to extrude", [](const Object& o) { return notMesh(o) && o.kind() != GeomKind::Solid; }); };
+    d.inputs = {what(), num("Extrusion distance", "10")};
+    d.trailingToggle = "Solid";
+    // The distance is measured along the normal from the middle of what is extruded.
+    auto base = [](const Document& doc, const std::vector<ObjectId>& ids) {
+      BBox b;
+      for (auto id : ids)
+        if (auto o = doc.get(refObject(id))) b.add(geom::boundingBox(o->shape));
+      return b.valid() ? b.center() : Vec3{};
+    };
+    d.next = [what, base](const Answers& a) -> std::optional<InputSpec> {
+      if (!a.has("obj")) {
+        auto s = what();
+        s.key = "obj";
+        return s;
+      }
+      if (a.has("distance")) return std::nullopt;
+      auto s = pt("Extrusion distance");
+      s.key = "distance", s.orNumber = true, s.defaultValue = "10";
+      const Vec3 from = base(a.doc, a.objects("obj"));
+      s.from = from, s.alongLine = std::pair<Vec3, Vec3>{from, a.cplane.normal()};
+      s.options = {OptionSpec::toggle("Solid", true)};
+      return s;
+    };
+    auto make = [base](CommandContext& c) {
+      auto a = c.a();
+      const auto ids = a.objects("obj");
+      const Vec3 n = c.cplane().normal();
+      const double distance = a.isNumber("distance") ? a.number("distance") : (a.point("distance") - base(c.doc(), ids)).dot(n);
+      const Vec3 dir = n * distance;
+      const bool solid = a.opt("Solid") != "No";
+      std::vector<NamedShape> made;
+      // Closed curves one inside another extrude as one solid with holes (walls from two
+      // outlines), when they lie in one plane.
+      if (solid && ids.size() > 1) {
+        std::vector<TopoDS_Shape> curves;
+        for (auto id : ids)
+          if (auto o = c.doc().get(id); o && isCurve(*o)) curves.push_back(o->shape);
+        if (curves.size() == ids.size()) try {
+            const std::vector<TopoDS_Shape> faces = geom::planarRegions(curves);
+            if (faces.size() < curves.size()) {
+              for (auto& f : faces) made.push_back(geom::extrude(NamedShape{f, {}}, dir, true));
+              return made;
             }
-            for (auto id : c.objects(0)) c.addResult(geom::extrude(named(c.doc(), id), dir, solid));
-          }});
+          } catch (const std::exception&) {  // an open or crooked curve: one by one below
+          }
+      }
+      for (auto id : ids) made.push_back(geom::extrude(named(c.doc(), id), dir, solid));
+      return made;
+    };
+    d.run = [make](CommandContext& c) {
+      for (auto& shape : make(c)) c.addResult(shape);
+    };
+    d.preview = [make](CommandContext& c, CommandPreview& out) {
+      if (c.a().has("distance"))
+        for (auto& shape : make(c)) out.shapes.push_back(shape.shape);
+    };
+    add(r, std::move(d));
+  }
   add(r, {"ExtrudeAlong", {}, "Extrude objects along a direction given by two points", "Solids", Persona::Model,
           {objs("Curves or surfaces to extrude", notMesh), pt("Start of direction"), pt("End of direction"),
            choice("Solid", {"Yes", "No"}, "Yes")},
@@ -345,7 +488,7 @@ void registerBuiltinCommands(CommandRegistry& r) {
             for (auto id : c.objects(0)) c.addResult(geom::section(c.doc().get(id)->shape, p));
           }});
   add(r, {"SectionZ", {"Level cut"}, "Plan cut: section curves at a height above the construction plane", "Drawing",
-          Persona::All, {objs("Objects to cut", cuttable), num("Cut height", "1000")},
+          Persona::All, {objs("Objects to cut", cuttable), sized(num("Cut height", "1000"))},
           [](CommandContext& c) {
             Plane p = c.cplane();
             p.origin = p.origin + p.normal() * c.number(1);
@@ -859,8 +1002,8 @@ void registerBuiltinCommands(CommandRegistry& r) {
             {num("Number of rows", "3"), pts("Points, row by row", 4)},
             [fresh](CommandContext& c) { c.addResult(fresh(srf::srfPtGrid(c.points(1), c.integer(0)), "ptgrid")); }});
     add(r, {"Heightfield", {}, "A surface from an image's brightness (white is high)", "Surfaces", Persona::All,
-            {text("Image file", ""), pt("Corner"), num("Width (mm)", "1000"), num("Depth (mm)", "1000"),
-             num("Height for white (mm)", "100"), num("Samples each way", "50")},
+            {text("Image file", ""), pt("Corner"), sized(num("Width", "1000")), sized(num("Depth", "1000")),
+             sized(num("Height for white", "100")), num("Samples each way", "50")},
             [fresh](CommandContext& c) {
               std::string path = c.text(0);
               if (path.size() > 1 && path.front() == '"' && path.back() == '"') path = path.substr(1, path.size() - 2);
@@ -947,7 +1090,7 @@ void registerBuiltinCommands(CommandRegistry& r) {
               c.addResult(fresh(srf::drape(targets, c.point(0), c.point(1), c.cplane().normal() * -1.0, n, n), "drape"));
             }});
     add(r, {"FitSrf", {}, "Refit surfaces with fewer control points within a tolerance", "Surfaces", Persona::All,
-            {srfIn("Surfaces"), num("Degree", "3"), num("Fitting tolerance (mm)", "0.01")},
+            {srfIn("Surfaces"), num("Degree", "3"), sized(num("Fitting tolerance", "0.01"))},
             [replaceEach](CommandContext& c) {
               int d = c.integer(1);
               double t = c.number(2);
@@ -1066,7 +1209,7 @@ void registerBuiltinCommands(CommandRegistry& r) {
                 o.names = nameFresh(o.shape, nextTag("refit"));
                 c.doc().replace(id, o);
                 c.created.push_back(id);
-                c.print("Largest distance between the old and new edge: " + fmt(dev, 4) + " mm");
+                c.print("Largest distance between the old and new edge: " + fmt(dev, 4) + " " + unitName(c.doc().state().units));
               }});
       InputSpec edge2 = objs("Edge", notEmpty, 1, false);
       edge2.acceptEdges = true;
@@ -1144,7 +1287,7 @@ void registerBuiltinCommands(CommandRegistry& r) {
 
   // ---------------------------------------------------------------- BIM elements and levels
   add(r, {"AddLevel", {"NewLevel"}, "Add or move a building level (storey) at an elevation", "BIM", Persona::All,
-          {text("Level name", "First floor"), num("Elevation in mm", "3000")},
+          {text("Level name", "First floor"), sized(num("Elevation", "3000"))},
           [](CommandContext& c) {
             bim::setLevel(c.doc(), c.text(0), c.number(1));
             bim::setCurrentLevel(c.doc(), c.text(0));
@@ -1163,7 +1306,7 @@ void registerBuiltinCommands(CommandRegistry& r) {
     return id;
   };
   add(r, {"Wall", {}, "Wall along points: thickness centred on the line, from the current level up", "BIM", Persona::All,
-          {pts("Next point along the wall", 2), num("Thickness", "230"), num("Height", "3000")},
+          {pts("Next point along the wall", 2), sized(num("Thickness", "230")), sized(num("Height", "3000"))},
           [bimResult](CommandContext& c) {
             auto p = c.points(0);
             double t = c.number(1), h = c.number(2);
@@ -1211,7 +1354,7 @@ void registerBuiltinCommands(CommandRegistry& r) {
             bimResult(c, wall, "IfcWall", "Wall");
           }});
   add(r, {"Slab", {"Floor"}, "Slab from a closed curve, going down from the current level", "BIM", Persona::All,
-          {obj1("Closed outline", isClosedCurveObj), num("Thickness", "150")},
+          {obj1("Closed outline", isClosedCurveObj), sized(num("Thickness", "150"))},
           [bimResult](CommandContext& c) {
             double z0 = bim::elevationOf(c.doc(), bim::currentLevel(c.doc()));
             auto face = geom::planarSurface({c.doc().get(c.object(0))->shape});
@@ -1221,7 +1364,7 @@ void registerBuiltinCommands(CommandRegistry& r) {
             bimResult(c, geom::extrude(placed, {0, 0, -c.number(1)}, true), "IfcSlab", "Slab");
           }});
   add(r, {"Column", {}, "Rectangular column centred on a point, from the current level up", "BIM", Persona::All,
-          {pt("Centre of column"), num("Width", "300"), num("Depth", "300"), num("Height", "3000")},
+          {pt("Centre of column"), sized(num("Width", "300")), sized(num("Depth", "300")), sized(num("Height", "3000"))},
           [bimResult](CommandContext& c) {
             double z0 = bim::elevationOf(c.doc(), bim::currentLevel(c.doc()));
             double w = c.number(1), d = c.number(2), h = c.number(3);
@@ -1314,7 +1457,8 @@ void registerBuiltinCommands(CommandRegistry& r) {
   auto total = [&](const char* name, std::vector<std::string> aliases, const char* help, const char* unit,
                    std::function<double(const TopoDS_Shape&)> f) {
     add(r, {name, aliases, help, "Analysis", Persona::All, {objs("Objects to measure")},
-            [f, unit](CommandContext& c) {
+            [f, power = std::string(unit)](CommandContext& c) {
+              const std::string unit = unitName(c.doc().state().units) + power;
               std::ostringstream os;
               double sum = 0;
               const auto ids = c.objects(0);
@@ -1329,9 +1473,9 @@ void registerBuiltinCommands(CommandRegistry& r) {
             },
             false});
   };
-  total("Volume", {"Vol"}, "Volume of closed solids", "mm³", [](const TopoDS_Shape& s) { return geom::volume(s); });
+  total("Volume", {"Vol"}, "Volume of closed solids", "³", [](const TopoDS_Shape& s) { return geom::volume(s); });
   // A closed flat curve has the area it goes round.
-  total("Area", {}, "Area of surfaces, solids and closed flat curves", "mm²", [](const TopoDS_Shape& s) {
+  total("Area", {}, "Area of surfaces, solids and closed flat curves", "²", [](const TopoDS_Shape& s) {
     if (TopExp_Explorer(s, TopAbs_FACE).More() || mesh::of(s)) return geom::area(s);
     try {
       return geom::area(geom::planarSurface({s}).shape);
@@ -1339,7 +1483,7 @@ void registerBuiltinCommands(CommandRegistry& r) {
       throw GeometryError("Area needs surfaces, solids or closed flat curves");
     }
   });
-  total("Length", {"Len"}, "Length of curves or edges", "mm", [](const TopoDS_Shape& s) { return geom::length(s); });
+  total("Length", {"Len"}, "Length of curves or edges", "", [](const TopoDS_Shape& s) { return geom::length(s); });
   add(r, {"BoundingBox", {"BBox"}, "Make the box around objects and give its size", "Analysis", Persona::All, {objs("Objects to measure")},
           [](CommandContext& c) {
             BBox all;
@@ -1356,14 +1500,14 @@ void registerBuiltinCommands(CommandRegistry& r) {
               const Vec3 v = flat(z.z) ? Vec3{a.x, b.y, a.z} : Vec3{a.x, a.y, b.z};
               c.addResult({geom::joinCurves({geom::line(a, u).shape, geom::line(u, b).shape, geom::line(b, v).shape, geom::line(v, a).shape}, 1e-6).shape, {}});
             }
-            c.resultMessage = "Box " + fmt(z.x) + " × " + fmt(z.y) + " × " + fmt(z.z) + " mm";
+            c.resultMessage = "Box " + fmt(z.x) + " × " + fmt(z.y) + " × " + fmt(z.z) + " " + unitName(c.doc().state().units);
           }});
   analysis("What", {"Info"}, "Describe objects", [](const TopoDS_Shape& s) { return geom::describe(s); });
   add(r, {"Distance", {"Dist"}, "Distance between two points", "Analysis", Persona::All,
           {pt("First point"), pt("Second point")},
           [](CommandContext& c) {
             Vec3 d = c.point(1) - c.point(0);
-            c.resultMessage = "Distance " + fmt(d.length()) + " mm (dx " + fmt(d.x) + ", dy " + fmt(d.y) + ", dz " + fmt(d.z) + ")";
+            c.resultMessage = "Distance " + fmt(d.length()) + " " + unitName(c.doc().state().units) + " (dx " + fmt(d.x) + ", dy " + fmt(d.y) + ", dz " + fmt(d.z) + ")";
           },
           false});
   add(r, {"FaceNames", {}, "List the persistent face names of an object", "Analysis", Persona::All,
@@ -1489,7 +1633,10 @@ void registerBuiltinCommands(CommandRegistry& r) {
             std::ostringstream os;
             os << "Class | Level | Material | Count | Volume m³ | Area m²\n";
             for (auto& [k, v] : rows)
-              os << k << " | " << v.count << " | " << fmt(v.volume / 1e9, 4) << " | " << fmt(v.area / 1e6, 3) << "\n";
+              {
+                const double m = unitToMm(c.doc().state().units) / 1000;  // metres in one unit
+                os << k << " | " << v.count << " | " << fmt(v.volume * m * m * m, 4) << " | " << fmt(v.area * m * m, 3) << "\n";
+              }
             c.resultMessage = os.str();
           },
           false});

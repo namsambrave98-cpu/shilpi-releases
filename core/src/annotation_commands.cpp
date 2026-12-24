@@ -154,12 +154,38 @@ Annotation sketch(const Answers& a, const std::string& kind, std::vector<Vec3> p
   n.style = s.empty() ? a.doc.state().annotationStyle : s;
   return n;
 }
+// The letters of a dimension are 3.5 mm: right for a part in the hand, too small to see on a
+// room. Where neither the style nor the dimension says a scale, one is taken from the size of
+// what is there, in the usual steps (1:1, 1:2, 1:5 ...).
+double scaleToRead(const Document& doc, const Annotation& n) {
+  BBox all;
+  for (const Vec3& p : n.points) all.add(p);
+  for (auto& [id, o] : doc.state().objects)
+    if (o->space == 0 && !o->annotation && !o->light && !o->clip && !o->shape.IsNull()) all.add(geom::boundingBox(o->shape));
+  if (!all.valid()) return 1;
+  // Small things keep 1:1. From two metres across, the letters are about a fortieth of the model,
+  // so that a room is drawn at the 1:50 it would be plotted at.
+  const double across = all.diagonal() * annotation::modelMm(n);
+  if (across < 2000) return 1;
+  const double want = across / 40 / annotation::number(n, "TextHeight");
+  double best = 1;
+  for (double step : {10.0, 20.0, 50.0, 100.0, 200.0, 500.0, 1000.0})
+    if (want >= step * 0.75) best = step;
+  return best;
+}
+
 void finish(const Document& doc, Annotation& n) {
   // On a page over a detail, a dimension measures the model behind it.
   n.measureScale = measureScaleAt(doc, n);
+  if (doc.view().space() != 0) n.styled["OnPage"] = "Yes";
   annotation::resolve(doc, n);
   // Sizes on a page are sizes on paper: the scale for the model is not for them.
   if (doc.view().space() != 0 && annotation::number(n, "ModelScale") != 1) annotation::override_(n, "ModelScale", "1");
+  const AnnotationStyle* style = annotation::find(doc, n.style);
+  if (doc.view().space() == 0 && (drafting::isDimension(n) || n.kind == "Leader") && !n.overrides.count("ModelScale") &&
+      !(style && style->set.count("ModelScale"))) {
+    if (const double k = scaleToRead(doc, n); k > 1) annotation::override_(n, "ModelScale", num9(k));
+  }
 }
 ObjectId keep(CommandContext& c, Annotation n) {
   finish(c.doc(), n);
@@ -216,7 +242,7 @@ std::vector<Annotation> linearNotes(const Answers& a, const std::string& kind) {
   if (a.on("Baseline")) {
     auto look = out[0];
     annotation::resolve(a.doc, look);
-    double step = annotation::number(look, "BaselineSpacing") * annotation::number(look, "ModelScale");
+    double step = annotation::number(look, "BaselineSpacing") * annotation::number(look, "ModelScale") / annotation::sizeMm(look);
     Vec3 up = pl.normal().cross(along).normalized();
     if ((loc - p1).dot(up) < 0) up = -up;
     for (std::size_t i = 0; i < more.size(); ++i) one(p1, more[i], loc + up * (step * double(i + 1)));
@@ -439,8 +465,9 @@ std::vector<Object> pieces(const Document& doc, const Object& src) {
       t.kind = "Text", t.text = run.text, t.style = src.annotation->style;
       t.points = {run.at};
       t.plane = {run.at, run.dir, src.annotation->plane.normal().cross(run.dir).normalized()};
+      if (src.annotation->styled.count("OnPage")) t.styled["OnPage"] = "Yes";
       annotation::resolve(doc, t);
-      annotation::override_(t, "TextHeight", num9(run.height / annotation::number(t, "ModelScale")));
+      annotation::override_(t, "TextHeight", num9(run.height * annotation::sizeMm(t) / annotation::number(t, "ModelScale")));
       annotation::override_(t, "HorizontalAlign", run.align < 0 ? "Left" : run.align > 0 ? "Right" : "Center");
       annotation::override_(t, "VerticalAlign", "Bottom");
       Object o = base;

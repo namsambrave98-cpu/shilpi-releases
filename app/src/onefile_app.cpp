@@ -4,6 +4,7 @@
 #include "file_dialog.hpp"
 #include "settings.hpp"
 
+#include <akriti/units.hpp>
 #include <akriti/annotation.hpp>
 #include <akriti/draft/file.hpp>
 #include <akriti/io.hpp>
@@ -120,6 +121,7 @@ std::string freeName(const std::string& wanted) {
 void App::switchProject(std::uint64_t key) {
   if (key == project_) return;
   if (session_.status() == CommandSession::Status::Collecting) session_.cancel();
+  analysisDoc_.reset();
   if (project_ && draft_->find(project_)) {
     auto p = std::make_unique<Project>();
     p->graph = graph_.nodes().empty() ? "" : graph_.toJson();
@@ -187,6 +189,15 @@ void App::joinSides(Side from) {
   // Matching the two is no change of the person's: what was saved stays saved.
   const bool wasDirty = projectDirty(project_);
   const bool noModel = doc_.objectCount() == 0, noDrawing = k->db.orderOf("").empty();
+  // The file is in one unit. A side that was just made takes the other's, and a unit changed in
+  // the drawing (its UNITS window) renames the model's too: the numbers stay the same on both.
+  const std::string now = k->db.tables().insunits;
+  const auto seen = drawingUnits_.find(project_);
+  if (noModel && !noDrawing) units::change(doc_, units::drawingUnit(now), false);
+  else if (noDrawing && !noModel) units::changeDrawing(k->db, doc_.state().units, 1);
+  else if (seen != drawingUnits_.end() && seen->second != now && units::drawingUnit(seen->second) == doc_.state().units)
+    units::change(doc_, units::drawingUnit(now), false);
+  drawingUnits_[project_] = k->db.tables().insunits;
   const auto r = onefile::sync(k->db, doc_, links_, from);
   if (!joined_) {
     // The side that was just made from the other has nothing to undo back to.
@@ -200,10 +211,33 @@ void App::joinSides(Side from) {
     for (auto& v : views_) v.fitPending = v.cam.kind != render::ViewKind::Top || v.fitPending;
 }
 
+void App::changeUnits(LengthUnit to, bool keepSize) {
+  const LengthUnit from = doc_.state().units;
+  if (session_.status() == CommandSession::Status::Collecting) session_.cancel();
+  if (to == from) return print(std::string("The file is in ") + unitName(to) + " already");
+  joinSides(persona_ == Persona::Draft ? Side::Drawing : Side::Model);
+  try {
+    units::change(doc_, to, keepSize);
+    if (Drawing* k = draft_->find(project_)) units::changeDrawing(k->db, to, keepSize ? onefile::mmPerUnit(k->db) / unitToMm(to) : 1);
+  } catch (const std::exception& e) {
+    return print(e.what());
+  }
+  const double f = keepSize ? unitToMm(from) / unitToMm(to) : 1;
+  if (f != 1)
+    for (auto& v : views_) {   // the views go on looking at the same thing
+      v.cam.target = v.cam.target * f;
+      v.cam.distance *= f;
+      v.cam.orthoHeight *= f;
+      if (v.cam.customCPlane) v.cam.customCPlane->origin = v.cam.customCPlane->origin * f;
+    }
+  joinSides(persona_ == Persona::Draft ? Side::Drawing : Side::Model);
+  print(std::string("The file is in ") + unitName(to) + " now; " + (keepSize ? "every size stayed the same" : "the numbers stayed, so sizes changed"));
+}
+
 void App::showFromAbove() {
   Drawing* k = draft_->find(project_);
   if (!k) return;
-  const double mm = onefile::mmPerUnit(k->db);
+  const double mm = onefile::modelPerUnit(k->db, doc_);
   std::vector<std::pair<draft::P2, draft::P2>> all;
   decltype(seenFromAbove_) seen;
   constexpr std::size_t most = 300000;
@@ -647,7 +681,7 @@ void App::changeScreen(Persona p) {
     setPersona(p);
     if (!f || persp < 0 || p == Persona::Bim) return;
     const Drawing* k = draft_->find(project_);
-    const double mm = k ? onefile::mmPerUnit(k->db) : 1;
+    const double mm = k ? onefile::modelPerUnit(k->db, doc_) : 1;
     const Vec3 at{f->center.x * mm, f->center.y * mm, 0};
     if (top >= 0) {   // the Top view shows the same place at the same size
       auto& cam = views_[std::size_t(top)].cam;
@@ -718,7 +752,7 @@ void App::finishTurn() {
   setPersona(*t.then);
   const Drawing* k = draft_->find(project_);
   if (k && height > 0) {
-    const double mm = onefile::mmPerUnit(k->db);
+    const double mm = onefile::modelPerUnit(k->db, doc_);
     draft_->frameTo({at.x / mm, at.y / mm}, height / mm);
   }
 }

@@ -336,16 +336,18 @@ void fit(const Document& doc, DetailView& d, double w, double h) {
   // Middle of what is seen, at the depth of the model's middle.
   d.target = c + a.right * ((u0 + u1) / 2 - c.dot(a.right)) + a.up * ((v0 + v1) / 2 - c.dot(a.up));
   double need = std::max((u1 - u0) / std::max(w * 0.92, 1.0), (v1 - v0) / std::max(h * 0.92, 1.0));
-  d.scale = need > 0 ? niceScale(need) : 1;
+  const double mm = unitToMm(doc.state().units);  // d.scale is model units per mm of paper
+  d.scale = (need > 0 ? niceScale(need * mm) : 1) / mm;
   double r = std::max(all.diagonal() / 2, 1e-3);
   d.distance = r * 1.1 / std::sin(rad(d.fov) / 2) / std::min(1.0, w / std::max(h, 1e-9));
 }
 
-std::string scaleText(const DetailView& d) {
+std::string scaleText(const DetailView& d, double unitMm) {
   if (!d.isParallel()) return "NTS";
   char b[48];
-  if (d.scale >= 1 - 1e-12) std::snprintf(b, sizeof b, "1:%.6g", d.scale);
-  else std::snprintf(b, sizeof b, "%.6g:1", 1 / d.scale);
+  const double n = d.scale * unitMm;
+  if (n >= 1 - 1e-12) std::snprintf(b, sizeof b, "1:%.6g", n);
+  else std::snprintf(b, sizeof b, "%.6g:1", 1 / n);
   return b;
 }
 

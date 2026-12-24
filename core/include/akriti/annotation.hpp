@@ -65,10 +65,14 @@ void setFileName(const std::string& path);
 
 // ---- figures
 // "1250", "4'-1 1/4\"", "1.25 m" ... in the annotation's units. `alternate`: in its second units.
-std::string formatLength(const Annotation& a, double mm, bool alternate = false);
+std::string formatLength(const Annotation& a, double length, bool alternate = false);  // length in the file's unit
 std::string formatAngle(const Annotation& a, double degrees);
-std::string formatArea(const Annotation& a, double mm2);
-std::string formatVolume(const Annotation& a, double mm3);
+std::string formatArea(const Annotation& a, double area);
+std::string formatVolume(const Annotation& a, double volume);
+// Millimetres in one unit of the file the annotation is in.
+double modelMm(const Annotation& a);
+// The same for sizes such as text height: 1 on a page, where the unit is paper millimetres.
+double sizeMm(const Annotation& a);
 // The nearest fraction: 5.25 with 1/16 steps is "5 1/4".
 std::string fraction(double v, int denominator, bool showZeroWhole = false);
 

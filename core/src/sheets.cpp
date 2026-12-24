@@ -1,4 +1,5 @@
 // Akriti core: drawing sheets, their layout, and vector PDF output.
+#include <akriti/units.hpp>
 #include <akriti/blocks.hpp>
 #include <akriti/drafting.hpp>
 #include <akriti/annotation.hpp>
@@ -582,6 +583,11 @@ void writePdf(const std::vector<Drawing>& pages, const std::string& path) {
 }  // namespace
 
 void exportPdf(const Document& doc, const std::vector<Sheet>& sheets, const std::string& path) {
+  if (doc.state().units != LengthUnit::Millimetre) {  // sheets are drawn from a model in mm
+    Document mm;
+    units::copyInMm(doc, mm);
+    return exportPdf(mm, sheets, path);
+  }
   if (sheets.empty()) throw std::runtime_error("there are no sheets to export");
   std::vector<Drawing> pages;
   for (std::size_t i = 0; i < sheets.size(); ++i) pages.push_back(draw(doc, sheets[i], int(i) + 1, int(sheets.size())));
@@ -589,6 +595,11 @@ void exportPdf(const Document& doc, const std::vector<Sheet>& sheets, const std:
 }
 
 void exportPdfQuick(const Document& doc, const std::string& path) {
+  if (doc.state().units != LengthUnit::Millimetre) {  // sheets are drawn from a model in mm
+    Document mm;
+    units::copyInMm(doc, mm);
+    return exportPdfQuick(mm, path);
+  }
   Sheet s;
   s.name = "Top view";
   layout(s, doc, {}, "Top");

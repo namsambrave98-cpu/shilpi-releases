@@ -302,14 +302,25 @@ SnapResult snap(const Document& doc, const render::SceneCache& cache, const rend
   for (auto& [id, e] : cache.entries())
     if (e.mesh) sceneSize = std::max(sceneSize, e.mesh->box.diagonal());
   int tested = 0;
-  for (auto& c : cands) {
-    if (s.hideBehind && c.rank != 1 && tested < 12) {
+  // Points one above another are the same place on the screen (the corners of a box seen from
+  // the top): the one nearest the construction plane is taken, so drawing stays on it.
+  const Vec3 up = cp.normal(), floor = s.level ? *s.level : cp.origin;
+  auto height = [&](const Cand& c) { return std::abs((c.p - floor).dot(up)); };
+  auto lowest = [&](const Cand& first) {
+    const Cand* best = &first;
+    for (const Cand& c : cands)
+      if (c.rank == first.rank && std::abs(c.sx - first.sx) < 0.5 && std::abs(c.sy - first.sy) < 0.5 && height(c) < height(*best) - 1e-9 * std::max(1.0, sceneSize)) best = &c;
+    return *best;
+  };
+  for (auto& seen : cands) {
+    if (s.hideBehind && seen.rank != 1 && tested < 12) {
       ++tested;
-      render::Ray rr = cam.rayAt(c.sx, c.sy, w, h);
-      double tp = (c.p - rr.origin).dot(rr.dir);
+      render::Ray rr = cam.rayAt(seen.sx, seen.sy, w, h);
+      double tp = (seen.p - rr.origin).dot(rr.dir);
       double eps = 1e-4 * std::max(1.0, sceneSize);
       if (tp > eps && blocked(cache, rr, tp, eps)) continue;
     }
+    const Cand c = lowest(seen);
     r.point = c.p;
     r.kind = c.kind;
     r.snapped = true;

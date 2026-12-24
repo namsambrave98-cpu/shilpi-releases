@@ -425,6 +425,7 @@ void App::gumballTypedInput() {
   ImGui::SetNextItemWidth(160);
   if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
   bool enter = ImGui::InputText("##v", &g.typed, ImGuiInputTextFlags_EnterReturnsTrue);
+  if (!g.typed.empty() && g.typed.back() == ' ') g.typed.pop_back(), enter = true;  // Space is Enter here too
   ImGui::SameLine();
   bool ok = ImGui::Button("OK");
   ImGui::SameLine();
@@ -440,7 +441,10 @@ void App::gumballTypedInput() {
   int ax = axisOf(h);
   if (isPlane(h) || h == Gumball::Free) {
     double a = 0, b = 0;
-    if (std::sscanf(g.typed.c_str(), "%lf,%lf", &a, &b) < 1) return print("Type x,y, for example 10,5");
+    const std::size_t comma = g.typed.find(',');
+    const LengthUnit unit = doc_.state().units;
+    if (!parseLengthText(g.typed.substr(0, comma), unit, a) || (comma != std::string::npos && !parseLengthText(g.typed.substr(comma + 1), unit, b)))
+      return print("Type x,y, for example 10,5");
     Vec3 e1 = g.axes[0], e2 = g.axes[1];
     if (isPlane(h)) e1 = g.axes[(ax + 1) % 3], e2 = g.axes[(ax + 2) % 3];
     return gumballApply(h, 0, e1 * a + e2 * b, false);
@@ -448,6 +452,7 @@ void App::gumballTypedInput() {
   char* end = nullptr;
   double val = std::strtod(g.typed.c_str(), &end);
   if (end == g.typed.c_str()) return print("Type a number");
+  if ((isMove(h) || isExt(h) || (isScale(h) && gumballSizes_)) && !parseLengthText(g.typed, doc_.state().units, val)) return print("Type a length, for example 25 or 2.5m");
   if (isMove(h) || isExt(h)) return gumballApply(h, 0, g.axes[ax] * val, false);
   if (isScale(h) && gumballSizes_) {
     // The size along the axis now, from what is drawn.

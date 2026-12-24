@@ -469,6 +469,7 @@ void Document::editState(const std::string& label, const std::function<void(Stat
   f(state_);
   if (state_.layers.empty()) state_.layers.push_back(Layer{0, "Default", Color{0, 0, 0}});
   for (auto& l : state_.layers) nextLayerId_ = std::max(nextLayerId_, l.id + 1);
+  for (auto& [id, o] : state_.objects) nextId_ = std::max(nextId_, id + 1);  // a state copied in brings its numbers
   if (!layer(state_.currentLayer)) state_.currentLayer = state_.layers.front().id;
   for (auto it = selection_.begin(); it != selection_.end();)
     it = state_.objects.count(*it) ? std::next(it) : selection_.erase(it);

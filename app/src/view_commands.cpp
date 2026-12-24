@@ -264,7 +264,19 @@ bool App::viewCommand(const std::string& line) {
       saveView(v);
       v.fitPending = true;
     } else if (a == "all" || a == "a") {
-      for (auto& x : views_) saveView(x), x.fitPending = true;
+      const std::string what = arg(2);
+      if (what == "selected" || what == "s") {
+        const BBox b = boxOf(doc_, {doc_.selection().begin(), doc_.selection().end()});
+        if (!b.valid()) return print("Select objects first, then Zoom All Selected"), true;
+        for (auto& x : views_) {
+          saveView(x);
+          const double fov = x.cam.fovYDeg;
+          x.cam.zoomExtents(b, aspect);
+          x.cam.fovYDeg = fov;
+        }
+      } else {
+        for (auto& x : views_) saveView(x), x.fitPending = true;
+      }
     } else if (a == "selected" || a == "s") {
       BBox b = boxOf(doc_, {doc_.selection().begin(), doc_.selection().end()});
       if (!b.valid()) {
@@ -677,8 +689,8 @@ bool App::viewCommand(const std::string& line) {
     return true;
   }
   if (h == "repeat") {
-    if (session_.lastCommandName().empty()) return print("Nothing to repeat yet"), true;
-    startCommand(session_.lastCommandName());
+    if (lastRun_.empty() && session_.lastCommandName().empty()) return print("Nothing to repeat yet"), true;
+    repeatLast();
     return true;
   }
   return false;

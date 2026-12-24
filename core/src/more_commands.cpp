@@ -707,7 +707,7 @@ void registerMoreCommands(CommandRegistry& r) {
               c.created.push_back(c.doc().add(std::move(o)));
             }
             c.doc().remove(was.id);
-            c.resultMessage = counted(parts.size(), "part") + ", at most " + figure(worst) + " mm from the cuts" + (kept ? "; " + counted(kept, "part") + " stayed trimmed" : "");
+            c.resultMessage = counted(parts.size(), "part") + ", at most " + figure(worst) + " " + unitName(c.doc().state().units) + " from the cuts" + (kept ? "; " + counted(kept, "part") + " stayed trimmed" : "");
           }});
 
   // ---- meshes over surfaces
@@ -776,7 +776,7 @@ void registerMoreCommands(CommandRegistry& r) {
               o.shape = mesh::toShape(std::move(m));
               c.doc().replace(id, o), c.created.push_back(id);
             }
-            c.resultMessage = "Set. The furthest corner lies " + figure(far) + " mm from the surface";
+            c.resultMessage = "Set. The furthest corner lies " + figure(far) + " " + unitName(c.doc().state().units) + " from the surface";
           }});
 
   // ---- textures

@@ -4,6 +4,7 @@
 # (checked by tools/check_core_portability.py in CI).
 add_library(akriti_core
   src/types.cpp
+  src/units.cpp
   src/document.cpp
   src/mesh.cpp
   src/mesh_io.cpp

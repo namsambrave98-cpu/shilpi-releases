@@ -61,6 +61,8 @@
 #include <BRepOffsetAPI_ThruSections.hxx>
 #include <BRepPrimAPI_MakePrism.hxx>
 #include <BRepTools.hxx>
+#include <BRepGProp.hxx>
+#include <GProp_GProps.hxx>
 #include <BRep_Builder.hxx>
 #include <BRep_Tool.hxx>
 #include <GCPnts_AbscissaPoint.hxx>
@@ -2351,6 +2353,143 @@ TopoDS_Shape filletSrfToRail(const TopoDS_Shape& rail, const TopoDS_Shape& surfa
   return loftArcs(arcs);
 }
 
+// A trimmed face whose outline runs any way (a corner cut, a triangle, a disk): the surface is
+// drawn again with four stretches of the outline as its own four edges.
+TopoDS_Shape refitOutline(const TopoDS_Shape& owner, const TopoDS_Face& face, const TopoDS_Edge& picked, double& deviation) {
+  const TopoDS_Face f = TopoDS::Face(face.Oriented(TopAbs_FORWARD));
+  const TopoDS_Wire outer = BRepTools::OuterWire(f);
+  int wires = 0;
+  for (TopExp_Explorer x(f, TopAbs_WIRE); x.More(); x.Next()) ++wires;
+  require(!outer.IsNull() && wires == 1, "that surface has holes; take them away first (UntrimHoles), then refit");
+  Handle(Geom_Surface) g = BRep_Tool::Surface(f);
+  // The outline in the surface's own coordinates, in order round the face, and where its edges meet.
+  struct Point {
+    gp_Pnt2d uv;
+    gp_Pnt at;
+  };
+  std::vector<Point> loop;
+  std::vector<std::size_t> joins;
+  bool mine = false;
+  for (BRepTools_WireExplorer x(outer, f); x.More(); x.Next()) {
+    const TopoDS_Edge e = x.Current();
+    mine = mine || e.IsSame(picked);
+    double a, b;
+    Handle(Geom2d_Curve) pc = BRep_Tool::CurveOnSurface(e, f, a, b);
+    require(!pc.IsNull(), "that surface has an edge with no trim curve");
+    const bool back = e.Orientation() == TopAbs_REVERSED;
+    joins.push_back(loop.size());
+    constexpr int kSteps = 64;
+    for (int i = 0; i < kSteps; ++i) {
+      const double t = back ? b - (b - a) * i / kSteps : a + (b - a) * i / kSteps;
+      const gp_Pnt2d q = pc->Value(t);
+      loop.push_back({q, g->Value(q.X(), q.Y())});
+    }
+  }
+  require(mine, "pick an edge of the surface's outline");
+  require(loop.size() >= 8, "that outline is too small to refit");
+  double turn2d = 0;
+  for (std::size_t i = 0; i < loop.size(); ++i) {
+    const gp_Pnt2d &p = loop[i].uv, &q = loop[(i + 1) % loop.size()].uv;
+    turn2d += p.X() * q.Y() - q.X() * p.Y();
+  }
+  const std::size_t n = loop.size();
+  std::vector<double> along(n + 1, 0);
+  for (std::size_t i = 0; i < n; ++i) along[i + 1] = along[i] + loop[i].at.Distance(loop[(i + 1) % n].at);
+  const double total = along[n];
+  require(total > 0, "that outline has no length");
+  // Corners: the sharpest places where two edges meet.
+  std::vector<std::pair<double, std::size_t>> sharp;
+  for (std::size_t j : joins) {
+    const gp_Vec in(loop[(j + n - 1) % n].at, loop[j].at), out(loop[j].at, loop[(j + 1) % n].at);
+    if (in.Magnitude() < 1e-12 || out.Magnitude() < 1e-12) continue;
+    const double angle = in.Angle(out);
+    if (angle > 0.5) sharp.push_back({angle, j});
+  }
+  std::sort(sharp.rbegin(), sharp.rend());
+  std::vector<double> at;  // corners, as distances round the outline
+  for (std::size_t i = 0; i < sharp.size() && at.size() < 4; ++i) at.push_back(along[sharp[i].second]);
+  std::sort(at.begin(), at.end());
+  if (at.size() < 2) {
+    // A smooth outline: four places a quarter apart, turned to sit where a rectangle's corners would.
+    double start = at.empty() ? 0 : at[0];
+    if (at.empty()) {
+      std::size_t low = 0;
+      for (std::size_t i = 1; i < n; ++i)
+        if (loop[i].uv.X() + loop[i].uv.Y() < loop[low].uv.X() + loop[low].uv.Y()) low = i;
+      start = along[low];
+    }
+    at.clear();
+    for (int k = 0; k < 4; ++k) at.push_back(std::fmod(start + total * k / 4, total));
+    std::sort(at.begin(), at.end());
+  }
+  while (at.size() < 4) {  // two or three corners: the longest stretch is shared out
+    std::size_t best = 0;
+    double longest = -1, mid = 0;
+    for (std::size_t i = 0; i < at.size(); ++i) {
+      double len = at[(i + 1) % at.size()] - at[i];
+      if (len <= 0) len += total;
+      if (len > longest) longest = len, best = i, mid = std::fmod(at[i] + len / 2, total);
+    }
+    at.insert(at.begin() + std::ptrdiff_t(best) + 1, mid);
+    std::sort(at.begin(), at.end());
+  }
+  if (turn2d < 0) {  // make the outline run anticlockwise in the surface's coordinates
+    std::reverse(loop.begin(), loop.end());
+    for (std::size_t i = 0; i < n; ++i) along[i + 1] = along[i] + loop[i].at.Distance(loop[(i + 1) % n].at);
+    for (double& d : at) d = std::fmod(total - d, total);
+    std::sort(at.begin(), at.end());
+    // Distances are measured from the new first point.
+    const double shift = loop[0].at.Distance(loop[n - 1].at);
+    for (double& d : at) d = std::fmod(d - shift + total, total);
+    std::sort(at.begin(), at.end());
+  }
+  auto uvAt = [&](double d) {
+    d = std::fmod(d + total, total);
+    const std::size_t i = std::size_t(std::upper_bound(along.begin(), along.end(), d) - along.begin());
+    const std::size_t k = std::min(i ? i - 1 : 0, n - 1);
+    const double len = along[k + 1] - along[k], t = len > 0 ? (d - along[k]) / len : 0;
+    const gp_Pnt2d &p = loop[k].uv, &q = loop[(k + 1) % n].uv;
+    return gp_XY(p.X() + (q.X() - p.X()) * t, p.Y() + (q.Y() - p.Y()) * t);
+  };
+  // Side k runs from corner k to corner k+1; t from 0 to 1.
+  auto side = [&](int k, double t) {
+    double a = at[std::size_t(k)], b = at[std::size_t((k + 1) % 4)];
+    if (b <= a) b += total;
+    return uvAt(a + (b - a) * t);
+  };
+  const int NA = 40, NB = 40;
+  const gp_XY p00 = side(0, 0), p10 = side(1, 0), p11 = side(2, 0), p01 = side(3, 0);
+  TColgp_Array2OfPnt grid(1, NA, 1, NB);
+  for (int i = 0; i < NA; ++i)
+    for (int j = 0; j < NB; ++j) {
+      const double u = double(i) / (NA - 1), v = double(j) / (NB - 1);
+      const gp_XY q = side(0, u) * (1 - v) + side(2, 1 - u) * v + side(3, 1 - v) * (1 - u) + side(1, v) * u -
+                      (p00 * ((1 - u) * (1 - v)) + p10 * (u * (1 - v)) + p01 * ((1 - u) * v) + p11 * (u * v));
+      grid.SetValue(i + 1, j + 1, g->Value(q.X(), q.Y()));
+    }
+  const Handle(Geom_BSplineSurface) fit = throughGrid(grid, evenly(NA), evenly(NB));
+  TopoDS_Face nf = BRepBuilderAPI_MakeFace(fit, Precision::Confusion()).Face();
+  GProp_GProps was, now;
+  BRepGProp::SurfaceProperties(f, was);
+  BRepGProp::SurfaceProperties(nf, now);
+  require(std::abs(std::abs(now.Mass()) - std::abs(was.Mass())) < 0.02 * std::abs(was.Mass()),
+          "that outline folds too much to become four edges; split the surface first");
+  if (face.Orientation() == TopAbs_REVERSED) nf.Reverse();
+  // How far the picked edge ended up from the new outline.
+  BRep_Builder bb;
+  TopoDS_Compound sides;
+  bb.MakeCompound(sides);
+  for (TopExp_Explorer x(nf, TopAbs_EDGE); x.More(); x.Next()) bb.Add(sides, x.Current());
+  deviation = 0;
+  for (auto& q : sample(picked, 40)) {
+    BRepExtrema_DistShapeShape dd(sides, BRepBuilderAPI_MakeVertex(P(q)).Vertex());
+    if (dd.IsDone()) deviation = std::max(deviation, dd.Value());
+  }
+  BRepTools_ReShape rs;
+  rs.Replace(face, nf);
+  return rs.Apply(owner);
+}
+
 TopoDS_Shape refitTrim(const TopoDS_Shape& owner, const TopoDS_Shape& edge, double& deviation) {
   TopoDS_Edge e = TopoDS::Edge(edge);
   TopTools_IndexedDataMapOfShapeListOfShape map;
@@ -2369,7 +2508,7 @@ TopoDS_Shape refitTrim(const TopoDS_Shape& owner, const TopoDS_Shape& edge, doub
   gp_Pnt2d s0 = pc->Value(a), s1 = pc->Value(b);
   bool spansU = std::abs(std::abs(s1.X() - s0.X()) - (fu1 - fu0)) < 1e-6 * (fu1 - fu0) + 1e-9;
   bool spansV = std::abs(std::abs(s1.Y() - s0.Y()) - (fv1 - fv0)) < 1e-6 * (fv1 - fv0) + 1e-9;
-  require(spansU || spansV, "pick a trimmed edge that runs across the whole surface, side to side");
+  if (!spansU && !spansV) return refitOutline(owner, f, e, deviation);
   // Sample the trim along the direction it spans; the face lies between it and the far side.
   const int NA = 30, NB = 16;
   auto trimAt = [&](double w) {
@@ -2402,6 +2541,11 @@ TopoDS_Shape refitTrim(const TopoDS_Shape& owner, const TopoDS_Shape& edge, doub
   }
   const Handle(Geom_BSplineSurface) fit = throughGrid(grid, evenly(NA), evenly(NB));
   TopoDS_Face nf = BRepBuilderAPI_MakeFace(fit, Precision::Confusion()).Face();
+  // Right only when the rest of the outline lies on the surface's own sides; else go round it all.
+  GProp_GProps was, now;
+  BRepGProp::SurfaceProperties(f, was);
+  BRepGProp::SurfaceProperties(nf, now);
+  if (std::abs(std::abs(now.Mass()) - std::abs(was.Mass())) > 0.02 * std::abs(was.Mass())) return refitOutline(owner, f, e, deviation);
   if (f.Orientation() == TopAbs_REVERSED) nf.Reverse();
   // Deviation between the old trim edge and the new natural edge.
   Handle(Geom_Curve) iso = fit->VIso(fit->VKnot(1));

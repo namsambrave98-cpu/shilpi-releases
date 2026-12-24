@@ -165,7 +165,7 @@ Track track(const Vec3& ro, const Vec3& rdIn, const Plane& cp, const std::option
   return r;
 }
 
-Typed typed(const std::string& text, const std::optional<Vec3>& base, Aids& a, Vec3& point) {
+Typed typed(const std::string& text, const std::optional<Vec3>& base, Aids& a, Vec3& point, LengthUnit units) {
   double v = 0;
   if (!text.empty() && text[0] == '<') {
     if (!number(text.substr(1), v) || (!base && !a.elevator)) return Typed::No;
@@ -173,7 +173,7 @@ Typed typed(const std::string& text, const std::optional<Vec3>& base, Aids& a, V
     else a.angle = v;
     return Typed::Constraint;
   }
-  if (!number(text, v)) return Typed::No;
+  if (!parseLengthText(text, units, v) || !std::isfinite(v)) return Typed::No;
   if (a.elevator) {
     point = *a.elevator + a.elevatorAxis * v;
     return Typed::Point;

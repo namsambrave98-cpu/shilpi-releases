@@ -49,6 +49,8 @@
 #include <Bnd_Box.hxx>
 #include <GCPnts_AbscissaPoint.hxx>
 #include <GC_MakeArcOfCircle.hxx>
+#include <GC_MakeCircle.hxx>
+#include <Geom_Circle.hxx>
 #include <GProp_GProps.hxx>
 #include <GeomAPI_Interpolate.hxx>
 #include <Geom_BSplineCurve.hxx>
@@ -190,6 +192,29 @@ NamedShape circle(const Plane& plane, double radius) {
 NamedShape arc3pt(const Vec3& a, const Vec3& mid, const Vec3& b) {
   GC_MakeArcOfCircle mk(P(a), P(mid), P(b));
   require(mk.IsDone(), "the three points must not be in a line");
+  return {BRepBuilderAPI_MakeEdge(mk.Value()).Edge(), {}};
+}
+
+NamedShape circle3pt(const Vec3& a, const Vec3& b, const Vec3& c) {
+  GC_MakeCircle mk(P(a), P(b), P(c));
+  require(mk.IsDone(), "the three points must not be in a line");
+  return {BRepBuilderAPI_MakeWire(BRepBuilderAPI_MakeEdge(mk.Value()->Circ()).Edge()).Wire(), {}};
+}
+
+NamedShape arcFrom(const Vec3& centre, const Vec3& start, double degrees, const Vec3& normal) {
+  Vec3 n = normal.normalized();
+  const Vec3 r = start - centre - n * (start - centre).dot(n);
+  require(r.length() > kTol, "the start of the arc is at its centre");
+  require(std::abs(degrees) > 1e-9 && std::abs(degrees) <= 360, "the angle must be between 0 and 360 degrees");
+  if (degrees < 0) n = -n, degrees = -degrees;
+  const gp_Circ c(gp_Ax2(P(start - r), D(n), D(r)), r.length());
+  return {BRepBuilderAPI_MakeEdge(c, 0, degrees * 3.14159265358979323846 / 180).Edge(), {}};
+}
+
+NamedShape arcToward(const Vec3& a, const Vec3& b, const Vec3& direction) {
+  require(direction.length() > kTol && (b - a).length() > kTol, "the arc needs two ends and a direction");
+  GC_MakeArcOfCircle mk(P(a), V(direction), P(b));
+  require(mk.IsDone(), "the direction must not point straight at the end");
   return {BRepBuilderAPI_MakeEdge(mk.Value()).Edge(), {}};
 }
 

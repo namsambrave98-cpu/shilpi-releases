@@ -87,7 +87,7 @@ std::vector<ObjectId> App::shapeSelect(const ViewPanel& v, const std::vector<std
       run = 0;
       const int x = int(along[i][0]), y = int(along[i][1]);
       const int r = std::max(1, int(reach));
-      for (auto id : v.vr->pickRect(doc_, v.cam, x - r, y - r, x + r, y + r)) seen.insert(id);
+      for (auto id : v.vr->pickRect(shownDoc(), v.cam, x - r, y - r, x + r, y + r)) seen.insert(realId(id));
     }
   }
   std::vector<ObjectId> out;
@@ -243,7 +243,8 @@ void App::shapeDraw(int index, ImDrawList* dl) const {
 
 // A smooth curve along a drag: on the surface it started on, else on the construction plane.
 void App::sketchCurve(ViewPanel& v, const std::vector<std::array<double, 2>>& q, bool closed, std::uint32_t pw, std::uint32_t ph) {
-  const auto hit = v.vr->pick(doc_, v.cam, int(q[0][0]), int(q[0][1]), 0, render::PickFirst::Faces);
+  auto hit = v.vr->pick(shownDoc(), v.cam, int(q[0][0]), int(q[0][1]), 0, render::PickFirst::Faces);
+  if (analysisDoc_ && hit.id && realId(hit.id) != hit.id) hit.id = realId(hit.id), hit.face = hit.edge = 0;
   const bool on = hit.face > 0;
   const Plane cp = v.cam.cplane();
   std::vector<Vec3> p;
@@ -592,6 +593,25 @@ bool App::moreCommand(const std::string& line) {
   // ---- windows
   if (h == "options" || h == "optionspage" || h == "gumballsettings") return optionsAt(h == "gumballsettings" ? "Gumball" : ""), true;
   if (h == "documentproperties" || h == "documentpropertiespage") return optionsAt("Units"), true;
+  if (h == "units" || h == "changeunits") {
+    // "Units m", "Units mm No": the second word says whether sizes stay the same.
+    std::istringstream words(rest);
+    std::string unit, scale;
+    words >> unit >> scale;
+    if (unit.empty()) {
+      // The window for the mouse, and the same two questions on the command line for typing.
+      askUnits();
+      asking_ = AppCommand{"Units", "", "Change to (m, mm, cm, in, ft)", {"m", "mm", "cm", "in", "ft"}, ""};
+      focusInput_ = true;
+      return true;
+    }
+    const auto to = unitFromName(unit);
+    if (!to) return say("There is no unit called " + unit + "; use mm, cm, m, in or ft");
+    std::transform(scale.begin(), scale.end(), scale.begin(), [](unsigned char c) { return char(std::tolower(c)); });
+    showUnits_ = false;
+    changeUnits(*to, !(scale == "no" || scale == "n" || scale == "scale=no" || scale == "scalemodel=no"));
+    return true;
+  }
   if (h == "propertiespage") return windowCommand("Properties", false), true;
   if (h == "displayproperties") return rightBar_ = true, showSideTab_ = 2, true;
   if (h == "documenttext" || h == "notes") return (h == "notes" ? showNotes_ : showDocText_) = true, true;

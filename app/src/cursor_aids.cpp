@@ -82,7 +82,7 @@ void App::trackCursor(ViewPanel& v, double mx, double my, std::uint32_t pw, std:
   a.orthoAngle = snaps_.orthoAngle;
   a.planar = snaps_.planar || dragging;
   a.grid = wanted && snaps_.grid;
-  a.gridStep = snaps_.gridStep;
+  a.gridStep = snaps_.gridStep / unitToMm(doc_.state().units);  // the setting is in mm
   if (!wanted) a.clearOnce();
   // A prompt may hold its point itself: on a line, on a curve or surface, or by a rule.
   auto* in = session_.currentInput();
@@ -140,7 +140,7 @@ bool App::typedConstraint(const std::string& text) {
   }
   if (in->orNumber && !text.empty() && text[0] != '<') return false;  // the number is the answer
   Vec3 p;
-  switch (cursor::typed(text, trackBase(), aids_, p)) {
+  switch (cursor::typed(text, trackBase(), aids_, p, doc_.state().units)) {
     case cursor::Typed::Constraint:
       print(session_.prompt() + ": " + text);
       return true;
@@ -329,7 +329,8 @@ void App::addMoved(std::vector<render::OverlayLine>& out, const std::vector<Obje
 
 // A press on an object with no command running may become a drag.
 void App::armObjectDrag(ViewPanel& v, int index, double mx, double my, std::uint32_t pw, std::uint32_t ph) {
-  auto hit = v.vr->pick(doc_, v.cam, int(mx), int(my), int(5 * uiPx()));
+  auto hit = v.vr->pick(shownDoc(), v.cam, int(mx), int(my), int(5 * uiPx()));
+  if (analysisDoc_ && hit.id && realId(hit.id) != hit.id) hit.id = realId(hit.id), hit.face = hit.edge = 0;
   if (!hit) return;
   auto o = doc_.get(hit.id);
   if (!o || !selectable(*o)) return;
@@ -420,7 +421,7 @@ bool App::moveObjects(const std::vector<ObjectId>& ids, const Vec3& delta, bool 
 void App::nudge(double right, double up, double out) {
   const Plane cp = views_[activeView_].cam.cplane();
   ImGuiIO& io = ImGui::GetIO();
-  double step = nudgeStep_[io.KeyCtrl ? 1 : io.KeyShift ? 2 : 0];
+  double step = nudgeStep_[io.KeyCtrl ? 1 : io.KeyShift ? 2 : 0] / unitToMm(doc_.state().units);
   Vec3 d = (cp.xAxis * right + cp.yAxis * up + cp.normal() * out) * step;
   if (!cpSel_.empty()) return moveControlPointsBy(d, false);
   if (gumballOnParts()) {

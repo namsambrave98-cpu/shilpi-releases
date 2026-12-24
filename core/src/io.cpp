@@ -2,6 +2,11 @@
 #include "plot_json.hpp"
 #include "texture_json.hpp"
 
+#include <map>
+#include <filesystem>
+#include <akriti/units.hpp>
+#include <akriti/onefile.hpp>
+#include <akriti/draft/file.hpp>
 #include <akriti/blocks.hpp>
 #include <akriti/annotation.hpp>
 #include <akriti/geometry.hpp>
@@ -157,8 +162,62 @@ std::vector<ObjectPtr> exportObjects(const Document& doc, const ExportOptions& o
   return out;
 }
 
+namespace {
+DrawingReader drawingReader;
+}
+void setDrawingReader(DrawingReader reader) { drawingReader = std::move(reader); }
+
+ImportReport importDrawing(Document& doc, const draft::MemDb& db) {
+  ImportReport r;
+  const double mm = onefile::mmPerUnit(db);
+  auto colour = [](int index, const std::optional<std::uint32_t>& rgb) {
+    const std::uint32_t c = rgb ? *rgb : draft::indexColor(index);
+    if (!rgb && (index == 7 || index <= 0 || index > 255)) return Color{0, 0, 0};
+    return Color{std::uint8_t(c >> 16), std::uint8_t(c >> 8), std::uint8_t(c)};
+  };
+  Transaction tx(doc, "Import drawing");
+  std::map<std::string, LayerId> layers;
+  int skipped = 0;
+  for (draft::Id id : db.orderOf("")) {
+    const draft::Entity* e = db.get(id);
+    if (!e) continue;
+    const TopoDS_Shape shape = onefile::shapeOf(*e, db.tables(), mm);
+    if (shape.IsNull()) {
+      ++skipped;
+      continue;
+    }
+    auto it = layers.find(e->props.layer);
+    if (it == layers.end()) {
+      const Layer* have = doc.layerByName(e->props.layer);
+      LayerId made = have ? have->id : 0;
+      if (!have) {
+        const draft::LayerDef* d = nullptr;
+        for (auto& l : db.tables().layers)
+          if (draft::lower(l.name) == draft::lower(e->props.layer)) d = &l;
+        made = doc.addLayer(e->props.layer, d ? colour(d->color, d->trueColor) : Color{0, 0, 0});
+        if (d) {
+          Layer l = *doc.layer(made);
+          l.visible = d->on && !d->frozen, l.locked = d->locked;
+          doc.setLayer(l);
+        }
+        ++r.layers;
+      }
+      it = layers.emplace(e->props.layer, made).first;
+    }
+    Object o;
+    o.shape = shape;
+    o.layer = it->second;
+    if (e->props.trueColor || (e->props.color > 0 && e->props.color < 256)) o.color = colour(e->props.color, e->props.trueColor);
+    doc.add(o);
+    ++r.objects;
+  }
+  r.skipped = skipped;
+  return r;
+}
+
 std::vector<std::string> importExtensions() {
-  std::vector<std::string> v{"akr", "step", "stp", "iges", "igs", "stl", "obj", "ply"};
+  std::vector<std::string> v{"akr", "step", "stp", "iges", "igs", "stl", "obj", "ply", "akd"};
+  if (drawingReader) v.push_back("dxf"), v.push_back("dwg");
   if (has3dmSupport()) v.push_back("3dm");
   return v;
 }
@@ -178,16 +237,47 @@ ImportReport importFile(Document& doc, const std::string& path) {
     r.layers = int(doc.state().layers.size());
     return r;
   }
-  if (e == "step" || e == "stp") return importStep(doc, path);
-  if (e == "iges" || e == "igs") return importIges(doc, path);
-  if (e == "3dm") return import3dm(doc, path);
-  if (e == "stl" || e == "obj" || e == "ply") return meshio::importFile(doc, path, e);
-  throw std::runtime_error("unknown file type: ." + e);
+  // These come in as millimetres; a file in another unit takes them at their real size.
+  const std::vector<ObjectId> before = doc.objectIds();
+  std::vector<int> blocksBefore;
+  for (auto& b : doc.state().blocks) blocksBefore.push_back(b->id);
+  const LengthUnit units = doc.state().units;
+  Transaction tx(doc, "Import");
+  ImportReport r;
+  if (e == "step" || e == "stp") r = importStep(doc, path);
+  else if (e == "iges" || e == "igs") r = importIges(doc, path);
+  else if (e == "3dm") r = import3dm(doc, path);
+  else if (e == "stl" || e == "obj" || e == "ply") r = meshio::importFile(doc, path, e);
+  else if (e == "dxf" || e == "dwg" || e == "akd") {
+    draft::MemDb db;
+    std::string why;
+    if (e == "akd") {
+      std::ifstream in(std::filesystem::u8path(path), std::ios::binary);
+      std::ostringstream text;
+      text << in.rdbuf();
+      if (!in || !draft::readDrawing(text.str(), db, why)) throw std::runtime_error(why.empty() ? "could not read " + path : why);
+    } else if (!drawingReader) {
+      throw std::runtime_error("this copy of Akriti cannot read ." + e + " files: the converter is missing");
+    } else if (!drawingReader(path, db, why)) {
+      throw std::runtime_error(why.empty() ? "could not read " + path : why);
+    }
+    r = importDrawing(doc, db);
+  }
+  else throw std::runtime_error("unknown file type: ." + e);
+  units::scaleNew(doc, before, blocksBefore, 1 / unitToMm(units));
+  return r;
 }
 
 void exportFile(const Document& doc, const std::string& path, const ExportOptions& opt) {
   std::string e = extOf(path);
   if (e == "akr") return saveAkr(doc, path);
+  // Other formats are written in mm. Layout pages already carry their own scales.
+  if (doc.state().units != LengthUnit::Millimetre && !(e == "pdf" && !doc.state().layouts.empty())) {
+    Document mm;
+    units::copyInMm(doc, mm);
+    mm.selectOnly({doc.selection().begin(), doc.selection().end()});
+    return exportFile(mm, path, opt);
+  }
   if (e == "step" || e == "stp") return exportStep(doc, path, opt);
   if (e == "iges" || e == "igs") return exportIges(doc, path, opt);
   if (e == "stl" || e == "obj" || e == "ply") return meshio::exportFile(doc, path, e, opt);
@@ -358,6 +448,7 @@ Object objectFrom(const Document& doc, const json& jo) {
   if (jo.contains("annotation")) {
     Annotation a = notejson::annotation(jo["annotation"]);
     a.measureScale = jo.value("measureScale", 1.0);
+    if (o.space != 0) a.styled["OnPage"] = "Yes";
     annotation::resolve(doc, a);
     o.shape = drafting::build(a);  // also fills in the shown text and its placement
     o.annotation = a;

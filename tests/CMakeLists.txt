@@ -3,7 +3,7 @@ add_executable(akriti_tests
   test_document.cpp
   test_geometry.cpp
   test_naming.cpp
-  test_commands.cpp
+  test_commands.cpp test_units.cpp test_open_items.cpp
   test_cursor.cpp
   test_onefile.cpp
   test_fingers.cpp

@@ -107,9 +107,10 @@ void sayPoints(CommandContext& c, const TopoDS_Shape& was, const TopoDS_Shape& n
   c.resultMessage = "Now " + pointCount(now) + " (was " + pointCount(was).substr(0, pointCount(was).find(" control")) + ")";
 }
 
-std::string describe(const nurbs::Continuity& k) {
-  return k.grade() + ": gap " + fmt(k.distance, 6) + " mm, tangents " + fmt(k.angle, 4) + " degrees apart, curvature " +
-         fmt(k.curvature, 6) + " per mm apart";
+std::string describe(const Document& doc, const nurbs::Continuity& k) {
+  const std::string unit = unitName(doc.state().units);
+  return k.grade() + ": gap " + fmt(k.distance, 6) + " " + unit + ", tangents " + fmt(k.angle, 4) + " degrees apart, curvature " +
+         fmt(k.curvature, 6) + " per " + unit + " apart";
 }
 
 // An edge reference with a face it belongs to; for a joined edge, the first of its faces.
@@ -399,7 +400,7 @@ void joinInto(CommandContext& c, const std::vector<ObjectId>& ids, double tol, b
   int joined = 0;
   auto out = piecesOf(nurbs::joinSurfaces(parts, tol, nonManifold, &joined, &h));
   if (joined == 0 || int(out.size()) >= pieces)
-    throw GeometryError("no edges are within " + fmt(2 * tol, 4) + " mm of each other, so nothing was joined; JoinEdge closes wider gaps");
+    throw GeometryError("no edges are within " + fmt(2 * tol, 4) + " " + unitName(c.doc().state().units) + " of each other, so nothing was joined; JoinEdge closes wider gaps");
   const std::string t = nextTag(tag);
   const Object first = *c.doc().get(ids[0]);
   int solids = 0;
@@ -515,7 +516,7 @@ void registerNurbsEditCommands(CommandRegistry& r) {
           }});
   add(r, {"MoveUVN", {}, "Move a surface's control point along the surface's own directions", group, Persona::All,
           {objs("Surface", oneSurface, 1, false), pts("Points at or near the control points", 1),
-           num("Distance in U (mm)", "0"), num("Distance in V (mm)", "0"), num("Distance along the normal (mm)", "0")},
+           num("Distance in U", "0"), num("Distance in V", "0"), num("Distance along the normal", "0")},
           [](CommandContext& c) {
             std::vector<int> which;
             for (auto& p : c.points(1)) which.push_back(nurbs::nearestControlPoint(shapeOf(c, 0), p));
@@ -581,7 +582,7 @@ void registerNurbsEditCommands(CommandRegistry& r) {
             const TopoDS_Shape a = c.shapes(0)[0], b = c.shapes(1)[0];
             Vec3 p, q;
             nearestEnds(a, b, p, q);
-            c.print("The curves meet with " + describe(nurbs::curveContinuity(a, p, b, q)));
+            c.print("The curves meet with " + describe(c.doc(), nurbs::curveContinuity(a, p, b, q)));
           },
           false});
   add(r, with({OptionSpec::toggle("PreserveOtherEnd", true), OptionSpec::toggle("Average", false), OptionSpec::toggle("Join", false)}, {"Match", {}, "Change the end of a curve so it carries on from another curve or edge", "Curves", Persona::All,
@@ -598,7 +599,7 @@ void registerNurbsEditCommands(CommandRegistry& r) {
             TopoDS_Shape b2 = b;
             const TopoDS_Shape a2 = nurbs::matchCurve(a, p, b, q, matchOf(c.text(2)), c.a().on("PreserveOtherEnd"), average, average ? &b2 : nullptr);
             nearestEnds(a2, b2, p, q);
-            c.resultMessage = "Matched. " + describe(nurbs::curveContinuity(a2, p, b2, q));
+            c.resultMessage = "Matched. " + describe(c.doc(), nurbs::curveContinuity(a2, p, b2, q));
             put(c, ia, join ? geom::joinCurves({a2, b2}, 1e-4).shape : a2, "match");
             if (join) c.doc().remove(ib);
             else if (average) put(c, ib, b2, "match");
@@ -630,7 +631,7 @@ void registerNurbsEditCommands(CommandRegistry& r) {
             put(c, id, m.surface, "match");
             if (o.average) put(c, other, m.other, "match");
             c.resultMessage = target[0].face.IsNull() ? "Matched to the curve"
-                              : (target.size() > 1 ? "Matched to " + std::to_string(target.size()) + " edges. " : o.average ? "Matched halfway. " : "Matched. ") + describe(m.reached);
+                              : (target.size() > 1 ? "Matched to " + std::to_string(target.size()) + " edges. " : o.average ? "Matched halfway. " : "Matched. ") + describe(c.doc(), m.reached);
           }}));
   {
     CommandDef d{"BlendSrf", {}, "Smooth surface joining two surface edges, with handles for its shape", group, Persona::All,
@@ -672,7 +673,7 @@ void registerNurbsEditCommands(CommandRegistry& r) {
                   TopExp::MapShapesAndAncestors(c.doc().get(refObject(ids[std::size_t(i)]))->shape, TopAbs_EDGE, TopAbs_FACE, m);
                   f[i] = m.FindFromKey(e[i]).First();
                 }
-                c.print("The edges meet with " + describe(nurbs::edgeContinuity(e[0], f[0], e[1], f[1])));
+                c.print("The edges meet with " + describe(c.doc(), nurbs::edgeContinuity(e[0], f[0], e[1], f[1])));
                 return;
               }
               for (auto id : ids) {
@@ -692,8 +693,8 @@ void registerNurbsEditCommands(CommandRegistry& r) {
                   c.print("No joined edges between different faces");
                   continue;
                 }
-                std::string line = std::to_string(n) + " joined edge" + (n == 1 ? "" : "s") + ": largest gap " + fmt(worst.distance, 4) + " mm, largest kink " +
-                                   fmt(worst.angle, 2) + " degrees, largest curvature step " + fmt(worst.curvature, 4) + " per mm;";
+                std::string line = std::to_string(n) + " joined edge" + (n == 1 ? "" : "s") + ": largest gap " + fmt(worst.distance, 4) + " " + unitName(c.doc().state().units) + ", largest kink " +
+                                   fmt(worst.angle, 2) + " degrees, largest curvature step " + fmt(worst.curvature, 4) + " per " + unitName(c.doc().state().units) + ";";
                 for (auto& [g, k] : grades) line += " " + std::to_string(k) + " " + g;
                 c.print(line);
               }
@@ -729,7 +730,7 @@ void registerNurbsEditCommands(CommandRegistry& r) {
               for (auto id : curves) s.push_back(c.doc().get(id)->shape);
               const auto out = piecesOf(geom::joinCurves(s, 2 * tol).shape);
               if (out.size() >= curves.size()) {
-                error = "no curve ends are within " + fmt(2 * tol, 4) + " mm of each other, so nothing was joined";
+                error = "no curve ends are within " + fmt(2 * tol, 4) + " " + unitName(c.doc().state().units) + " of each other, so nothing was joined";
               } else {
                 const Object first = *c.doc().get(curves[0]);
                 for (std::size_t i = 0; i < out.size(); ++i) {
@@ -762,7 +763,7 @@ void registerNurbsEditCommands(CommandRegistry& r) {
             }
           }});
   add(r, {"JoinEdge", {}, "Join surfaces whose edges are further apart than the usual tolerance", group, Persona::All,
-          {objs("Surfaces or polysurfaces to join", hasFaces), num("Largest gap to close (mm)", "0.1")},
+          {objs("Surfaces or polysurfaces to join", hasFaces), sized(num("Largest gap to close", "0.1"))},
           [](CommandContext& c) { joinInto(c, c.objects(0), 0.5 * c.number(1), false, "joinedge"); }});
   add(r, {"NonmanifoldMerge", {}, "Join surfaces so that more than two may share an edge", group, Persona::All,
           {objs("Surfaces to join", hasFaces, 2)},

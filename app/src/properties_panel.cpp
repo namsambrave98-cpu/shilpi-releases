@@ -137,9 +137,15 @@ void PropertiesUi::text(const char* id, const std::string& shown, const char* hi
 }
 
 void PropertiesUi::number(const char* id, double shown, bool same, const Ids& ids, std::function<void(double, const Ids&)> commit) {
-  text(id, same ? num(shown) : std::string(), "varies", ids, [commit](const std::string& s, const Ids& to) {
+  const LengthUnit unit = a_.doc_.state().units;
+  text(id, same ? num(shown) : std::string(), "varies", ids, [commit, unit](const std::string& s, const Ids& to) {
+    double v = 0;
+    if (parseLengthText(s, unit, v)) {
+      if (std::isfinite(v)) commit(v, to);
+      return;
+    }
     char* end = nullptr;
-    const double v = std::strtod(s.c_str(), &end);
+    v = std::strtod(s.c_str(), &end);
     if (end != s.c_str() && std::isfinite(v)) commit(v, to);
   });
 }

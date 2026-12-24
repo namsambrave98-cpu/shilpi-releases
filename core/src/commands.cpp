@@ -17,11 +17,36 @@
 namespace ak {
 
 namespace {
+AnalysisDisplay shownAnalysis;
+}
+void setAnalysisDisplay(AnalysisDisplay display) { shownAnalysis = std::move(display); }
+const AnalysisDisplay& analysisDisplay() { return shownAnalysis; }
+
+namespace {
 
 std::string lower(std::string s) {
   std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return char(std::tolower(c)); });
   return s;
 }
+
+bool parseDouble(const std::string& s, double& out);
+
+namespace {
+std::string plainNumber(double v) {
+  char b[40];
+  std::snprintf(b, sizeof b, "%.15g", v);
+  return b;
+}
+// What Enter answers: sizes written in mm are given in the file's unit.
+std::string defaultOf(const InputSpec& in, LengthUnit units) {
+  if (!in.lengthDefault || units == LengthUnit::Millimetre) return in.defaultValue;
+  double mm = 0;
+  if (!parseDouble(in.defaultValue, mm)) return in.defaultValue;
+  char b[40];
+  std::snprintf(b, sizeof b, "%.6g", mm / unitToMm(units));
+  return b;
+}
+}  // namespace
 
 bool parseDouble(const std::string& s, double& out) {
   if (s.empty()) return false;
@@ -86,6 +111,8 @@ bool unpackFlow(std::vector<InputValue>& values, std::vector<std::string>& keys,
 
 }  // namespace
 
+void forgetRememberedOptions() { rememberedOptions().clear(); }
+
 const char* personaName(Persona p) {
   switch (p) {
     case Persona::Draft: return "Draft";
@@ -100,7 +127,8 @@ std::vector<std::string> splitArgs(const std::string& line) {
   std::string cur;
   bool quoted = false;
   for (char c : line) {
-    if (c == '"') {
+    // After a figure, " is the mark for inches (4'6"), not the start of a quoted name.
+    if (c == '"' && !(!quoted && !cur.empty() && (std::isdigit((unsigned char)cur.back()) || cur.back() == '.' || cur.back() == '\''))) {
       quoted = !quoted;
       continue;
     }
@@ -114,7 +142,7 @@ std::vector<std::string> splitArgs(const std::string& line) {
   return out;
 }
 
-std::optional<Vec3> parsePoint(const std::string& textIn, const Plane& cplaneIn, const std::optional<Vec3>& last) {
+std::optional<Vec3> parsePoint(const std::string& textIn, const Plane& cplaneIn, const std::optional<Vec3>& last, LengthUnit units) {
   std::string t = textIn;
   bool rel = false, world = false;
   // @ or r: from the last point. w: world axes. They can be combined (rw, wr).
@@ -133,10 +161,10 @@ std::optional<Vec3> parsePoint(const std::string& textIn, const Plane& cplaneIn,
     double d, a, z = 0;
     std::string ang = t.substr(lt + 1);
     if (auto cm = ang.find(','); cm != std::string::npos) {
-      if (!parseDouble(ang.substr(cm + 1), z)) return std::nullopt;
+      if (!parseLengthText(ang.substr(cm + 1), units, z)) return std::nullopt;
       ang = ang.substr(0, cm);
     }
-    if (!parseDouble(t.substr(0, lt), d) || !parseDouble(ang, a)) return std::nullopt;
+    if (!parseLengthText(t.substr(0, lt), units, d) || !parseDouble(ang, a)) return std::nullopt;
     double r = a * 3.14159265358979323846 / 180.0;
     return base + cp.xAxis * (d * std::cos(r)) + cp.yAxis * (d * std::sin(r)) + cp.normal() * z;
   }
@@ -145,7 +173,7 @@ std::optional<Vec3> parsePoint(const std::string& textIn, const Plane& cplaneIn,
   std::string part;
   while (std::getline(ss, part, ',')) {
     double d;
-    if (!parseDouble(part, d)) return std::nullopt;
+    if (!parseLengthText(part, units, d)) return std::nullopt;
     v.push_back(d);
   }
   if (v.size() < 2 || v.size() > 3) return std::nullopt;
@@ -400,7 +428,7 @@ std::string CommandSession::prompt() const {
   if (in->kind == InputKind::Number && in->measure != InputSpec::Measure::Distance && lastPoint_)
     p += refPoint_ ? ", or click the second reference point" : ", or click the first reference point";
   if (in->repeat) p += in->kind == InputKind::Objects ? ". Enter when done" : ". Enter when done";
-  if (!in->defaultValue.empty()) p += " <" + in->defaultValue + ">";
+  if (!in->defaultValue.empty()) p += " <" + defaultOf(*in, doc_.state().units) + ">";
   return p;
 }
 
@@ -570,8 +598,11 @@ bool CommandSession::setOption(const std::string& name, const std::string& value
     } else if (o.kind == OptionSpec::Number) {
       double d;
       if (!parseDouble(value, d)) {
-        say(o.name + " needs a number");
-        return true;
+        if (!parseLengthText(value, doc_.state().units, d)) {
+          say(o.name + " needs a number");
+          return true;
+        }
+        value = plainNumber(d);
       }
     } else if (o.kind == OptionSpec::Action) {
       value = value.empty() ? "On" : value;
@@ -691,8 +722,15 @@ CommandSession::Status CommandSession::feedText(const std::string& text) {
 }
 
 void CommandSession::feedTokens(const std::vector<std::string>& toks, std::size_t first) {
-  for (std::size_t i = first; i < toks.size() && status_ == Status::Collecting; ++i) {
+  std::size_t i = first;
+  for (; i < toks.size() && status_ == Status::Collecting; ++i) {
     skipUnasked();
+    if (!currentInput()) {
+      const std::string w = lower(toks[i]);
+      if (def_->trailingToggle.empty() || (w != "yes" && w != "no")) break;
+      options_[def_->trailingToggle] = w == "yes" ? "Yes" : "No";  // "ExtrudeCrv 5 No"
+      continue;
+    }
     // The last answer may be several words: AssignMaterial #1 enter White marble.
     if (index_ + 1 == def_->inputs.size() && def_->inputs[index_].kind == InputKind::Text && lower(toks[i]) != "enter") {
       std::string rest = toks[i];
@@ -702,13 +740,23 @@ void CommandSession::feedTokens(const std::vector<std::string>& toks, std::size_
     }
     feedToken(toks[i]);
   }
+  // Words with nothing left to answer are said so, not dropped in silence.
+  if (status_ == Status::Done || status_ == Status::Collecting) {
+    std::string extra;
+    for (; i < toks.size(); ++i)
+      if (const std::string w = lower(toks[i]); w != "enter" && w != "_enter") extra += (extra.empty() ? "" : " ") + toks[i];
+    if (!extra.empty()) say("Not understood, so left out: " + extra);
+  }
 }
 
 CommandSession::Status CommandSession::feedToken(const std::string& tok) {
   if (status_ == Status::Collecting) skipUnasked();
   auto* in = currentInput();
-  if (!in) return status_;
   std::string lt = lower(tok);
+  if (!in) {
+    if (lt != "enter" && lt != "_enter") say("Not understood, so left out: " + tok);
+    return status_;
+  }
   if (!wantOption_.empty()) {
     std::string name = wantOption_;
     wantOption_.clear();
@@ -735,13 +783,13 @@ CommandSession::Status CommandSession::feedToken(const std::string& tok) {
           return feedToken("Yes");
         }
       // One number is an answer where the prompt takes one. (Elsewhere the app holds the cursor at that distance.)
-      if (double d; parseDouble(tok, d)) {
+      if (double d; parseLengthText(tok, doc_.state().units, d)) {
         if (in->orNumber) {
           store(d);
           return status_;
         }
       }
-      auto p = parsePoint(tok, cplane, lastPoint_ ? lastPoint_ : anchor_);
+      auto p = parsePoint(tok, cplane, lastPoint_ ? lastPoint_ : anchor_, doc_.state().units);
       if (!p && in->repeat && (int)repeatPoints_.size() >= in->minCount) {
         enter();
         return feedToken(tok);
@@ -755,7 +803,8 @@ CommandSession::Status CommandSession::feedToken(const std::string& tok) {
     case InputKind::Number:
     case InputKind::Integer: {
       double d;
-      if (!parseDouble(tok, d)) {
+      const bool length = in->kind == InputKind::Number && in->measure == InputSpec::Measure::Distance && !in->asTyped;
+      if (length ? !parseLengthText(tok, doc_.state().units, d) : !parseDouble(tok, d)) {
         // Allow a distance to be given as two points "p1 p2"? Keep simple: numbers only.
         say("Type a number");
         return status_;
@@ -783,9 +832,17 @@ CommandSession::Status CommandSession::feedToken(const std::string& tok) {
     }
     case InputKind::Objects: {
       bool objectToken = tok[0] == '#' || lt == "all" || lt == "last" || lt == "selected" || lt == "sel";
-      if (double v; !in->numberOption.empty() && repeatObjects_.empty() && tok[0] != '#' && parseDouble(tok, v)) {
+      if (double v; !in->numberOption.empty() && repeatObjects_.empty() && tok[0] != '#' && parseLengthText(tok, doc_.state().units, v)) {
         if (v <= 0) say(in->numberOption + " must be more than zero");
-        else setOption(in->numberOption, tok), say(in->numberOption + " is " + tok + (in->repeat ? ". Now pick the edges, then Enter." : ". Now pick the curves."));
+        else {
+          // One option, or several that take the same figure (Chamfer's two distances).
+          const std::string names = in->numberOption;
+          const bool edges = in->repeat;
+          const std::size_t comma = names.find(',');
+          setOption(names.substr(0, comma), plainNumber(v));
+          if (comma != std::string::npos) setOption(names.substr(comma + 1), plainNumber(v));
+          say((comma == std::string::npos ? names + " is " : std::string("Both distances are ")) + tok + (edges ? ". Now pick the edges, then Enter." : ". Now pick the curves."));
+        }
         return status_;
       }
       if (!objectToken && (int)repeatObjects_.size() >= std::max(1, in->minCount)) {
@@ -813,7 +870,7 @@ CommandSession::Status CommandSession::feedToken(const std::string& tok) {
         double d;
         std::optional<Vec3> where;
         if (auto at = t.find('@'); at != std::string::npos) {
-          where = parsePoint(t.substr(at + 1), cplane, lastPoint_);
+          where = parsePoint(t.substr(at + 1), cplane, lastPoint_, doc_.state().units);
           t = t.substr(0, at);
         }
         auto dotE = lower(t).find(".e");
@@ -896,7 +953,7 @@ std::optional<double> CommandSession::measured(const Vec3& p) const {
   auto* in = currentInput();
   if (!in || in->kind != InputKind::Number || !lastPoint_) return std::nullopt;
   Vec3 d = p - *lastPoint_;
-  if (in->measure == InputSpec::Measure::Distance) return d.length();
+  if (in->measure == InputSpec::Measure::Distance) return d.length() * in->clickScale;
   if (!refPoint_) return std::nullopt;
   Vec3 r = *refPoint_ - *lastPoint_;
   if (in->measure == InputSpec::Measure::Ratio) {
@@ -997,7 +1054,7 @@ CommandSession::Status CommandSession::enter() {
     return advance();
   }
   if (!in->defaultValue.empty()) {
-    std::string d = in->defaultValue;
+    std::string d = defaultOf(*in, doc_.state().units);
     feedToken(d);
     return advance();
   }

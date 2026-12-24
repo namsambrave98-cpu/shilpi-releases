@@ -263,7 +263,7 @@ struct Sketch {
     pl.xAxis = pl.xAxis.normalized();
     pl.yAxis = (pl.yAxis - pl.xAxis * pl.yAxis.dot(pl.xAxis)).normalized();
     n = pl.normal();
-    k = number(a, "ModelScale"), h = number(a, "TextHeight") * k, spacing = number(a, "LineSpacing"), gap = number(a, "TextGap") * k;
+    k = number(a, "ModelScale") / annotation::sizeMm(a), h = number(a, "TextHeight") * k, spacing = number(a, "LineSpacing"), gap = number(a, "TextGap") * k;
     a.height = h;
     a.runs.clear();
     a.fills.clear();
@@ -398,6 +398,7 @@ Block figures(Sketch& s, Block* below) {
     std::string u = value(a, "LengthUnits");
     if (u == "ModelUnits") u = value(a, "DocumentUnits");
     per = u == "Centimetres" ? 10 : u == "Metres" ? 1000 : u == "Inches" ? 25.4 : u == "Feet" ? 304.8 : 1;
+    per /= a.styled.count("OnPage") && a.measureScale == 1 ? 1 : annotation::modelMm(a);  // in the file's unit
   }
   const double up = number(a, "ToleranceUpper"), lo = number(a, "ToleranceLower");
 

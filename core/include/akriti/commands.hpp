@@ -11,6 +11,7 @@
 
 #include <functional>
 #include <map>
+#include <memory>
 #include <optional>
 #include <string>
 #include <utility>
@@ -47,6 +48,9 @@ struct InputSpec {
   InputKind kind = InputKind::Point;
   std::string prompt;
   std::string defaultValue;              // used when the user presses Enter; empty = required
+  bool lengthDefault = false;            // the default is a real size in mm, to be given in the file's unit
+  bool asTyped = false;                  // Number: no length of the model (a size on paper, a ratio)
+  double clickScale = 1;                 // Number: a click answers this many times its distance (diameter 2)
   bool repeat = false;                   // keep asking until Enter (polyline points, loft curves)
   int minCount = 1;                      // for repeat and object inputs
   std::vector<std::string> choices;      // for Choice
@@ -105,6 +109,16 @@ inline bool operator==(const InputSpec& a, const InputSpec& b) {
 using InputValue = std::variant<std::monostate, Vec3, double, std::string, std::vector<ObjectId>, std::vector<Vec3>>;
 
 class CommandContext;
+
+// Analyses that only show something (ThicknessAnalysis) hand over a copy of the model to be
+// drawn in its place, and nothing to put it away (null). With nobody taking it, as on the
+// command line without windows, the coloured result goes into the model instead.
+using AnalysisDisplay = std::function<void(std::shared_ptr<Document> shown)>;
+void setAnalysisDisplay(AnalysisDisplay display);
+const AnalysisDisplay& analysisDisplay();
+
+// Forgets the options each command was last used with, so that they start from their defaults.
+void forgetRememberedOptions();
 using CommandFn = std::function<void(CommandContext&)>;
 using OptionValues = std::map<std::string, std::string>;
 
@@ -180,6 +194,7 @@ struct CommandDef {
   // options so far; nullopt = run. `inputs` then only describes the usual path (help, tools).
   std::function<std::optional<InputSpec>(const Answers&)> next;
   std::function<void(CommandContext&, CommandPreview&)> preview;
+  std::string trailingToggle;            // a Yes or No typed after the last answer sets this option
 };
 
 // What a running command sees.
@@ -290,7 +305,8 @@ void registerMeshWrapCommands(CommandRegistry& reg);   // mesh_wrap.cpp
 void registerMake2DCommands(CommandRegistry& reg);     // make2d_commands.cpp
 
 // Parse "x,y,z", "x,y", "@dx,dy,dz" (relative) or "@dist<angle" (polar, on the cplane).
-std::optional<Vec3> parsePoint(const std::string& text, const Plane& cplane, const std::optional<Vec3>& last);
+std::optional<Vec3> parsePoint(const std::string& text, const Plane& cplane, const std::optional<Vec3>& last,
+                               LengthUnit units = LengthUnit::Millimetre);  // the file's, for lengths typed with a unit
 
 // Drives one command from start to finish.
 class CommandSession {

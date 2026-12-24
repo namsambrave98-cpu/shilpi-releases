@@ -901,17 +901,19 @@ void registerSolidEditCommands(CommandRegistry& r) {
     }
     if (vol <= 0) throw GeometryError("nothing lies below that level");
     const Vec3 m = first / vol;
-    c.print("Volume under water: " + big(vol) + " mm3");
-    c.print("Displacement: " + big(vol * 1e-9 * c.number(2), 4) + " kg");
+    const std::string unit = unitName(c.doc().state().units);
+    const double metres = unitToMm(c.doc().state().units) / 1000, kg = vol * metres * metres * metres * c.number(2);
+    c.print("Volume under water: " + big(vol) + " " + unit + "3");
+    c.print("Displacement: " + big(kg, 4) + " kg");
     c.print("Centre of buoyancy: " + big(m.x) + ", " + big(m.y) + ", " + big(m.z));
-    c.print("Wetted area: " + big(wet) + " mm2");
-    if (plane > 0) c.print("Waterplane area: " + big(plane) + " mm2, centre " + big(planeC.x / plane) + ", " + big(planeC.y / plane));
-    c.resultMessage = "Displacement " + big(vol * 1e-9 * c.number(2), 4) + " kg";
+    c.print("Wetted area: " + big(wet) + " " + unit + "2");
+    if (plane > 0) c.print("Waterplane area: " + big(plane) + " " + unit + "2, centre " + big(planeC.x / plane) + ", " + big(planeC.y / plane));
+    c.resultMessage = "Displacement " + big(kg, 4) + " kg";
   });
   tell("CutVolume", "The volume a closed solid shares with a box", {obj1("Closed solid", isSolid), obj1("Box", isSolid)}, [](CommandContext& c) {
     BRepAlgoAPI_Common k(c.shapes(0)[0], c.shapes(1)[0]);
     const double v = k.IsDone() ? geom::volume(k.Shape()) : 0;
-    c.resultMessage = v > 1e-9 ? "Shared volume " + big(v) + " mm3" : "They share nothing";
+    c.resultMessage = v > 1e-9 ? "Shared volume " + big(v) + " " + unitName(c.doc().state().units) + "3" : "They share nothing";
   });
 }
 

@@ -50,8 +50,10 @@ struct Report {
   bool drawing() const { return madeInDrawing || changedInDrawing || removedInDrawing; }
 };
 
-// Millimetres in one unit of the drawing. The model is always in millimetres.
+// Millimetres in one unit of the drawing.
 double mmPerUnit(const draft::MemDb& db);
+// Model units in one unit of the drawing.
+double modelPerUnit(const draft::MemDb& db, const Document& doc);
 
 // Carries changes both ways; where both sides changed the same thing, `from` wins.
 // Each side gets at most one undo step.

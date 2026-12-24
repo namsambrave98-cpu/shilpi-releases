@@ -228,7 +228,7 @@ void registerLightCommands(CommandRegistry& r) {
             s.focus = std::max(0.0, (c.point(0) - v.eye).dot(look)), s.aperture = std::max(0.0, c.number(1));
             if (!(s.focus > 0)) throw GeometryError("that point is behind the camera");
             lighting::setSettings(c.doc(), s);
-            c.resultMessage = "Sharp " + say(s.focus, 1) + " mm from the camera";
+            c.resultMessage = "Sharp " + say(s.focus, 1) + " " + unitName(c.doc().state().units) + " from the camera";
           }});
 }
 

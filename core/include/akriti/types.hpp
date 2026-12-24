@@ -4,6 +4,8 @@
 // 0.001 mm jewellery range and the 100 m+ site range both stay exact.
 #pragma once
 
+#include <optional>
+#include <string>
 #include <array>
 #include <cmath>
 #include <cstdint>
@@ -72,5 +74,12 @@ struct Plane {
 enum class LengthUnit { Millimetre, Centimetre, Metre, Inch, Foot };
 const char* unitName(LengthUnit u);
 double unitToMm(LengthUnit u);
+// "mm", "millimetres", "Meters", "inch", "feet", "'" ... ; nothing for anything else.
+std::optional<LengthUnit> unitFromName(const std::string& s);
+// A length with its unit written, in millimetres: 5mm, 2.5cm, 1.2m, 4', 6", 4'6", 5'-6 1/2", 1m50cm.
+// Nothing for a number with no unit, or for anything else.
+std::optional<double> lengthInMm(const std::string& s);
+// A typed length in a file whose unit is `file`: a plain number is in that unit already.
+bool parseLengthText(const std::string& s, LengthUnit file, double& out);
 
 }  // namespace ak
