@@ -77,7 +77,7 @@ if(TARGET akriti_python_embed)
   target_compile_definitions(akriti PRIVATE AKRITI_HAVE_PYTHON=1)
 endif()
 # The Sketch workspace's page, where the app looks for it from the build folder too.
-file(COPY sketch/ DESTINATION "${CMAKE_BINARY_DIR}/share/akriti/sketch")
+file(COPY sketch/ DESTINATION "${CMAKE_BINARY_DIR}/share/${AK_APP_SLUG}/sketch")
 if(WIN32)
   target_sources(akriti PRIVATE win/akriti.rc)  # file names in any script
   include(WebView2)
@@ -85,6 +85,9 @@ if(WIN32)
   target_include_directories(akriti SYSTEM PRIVATE ${AKRITI_WEBVIEW2_INCLUDE})
   target_link_libraries(akriti PRIVATE ole32 shell32)
   configure_file("${AKRITI_WEBVIEW2_LOADER}" "${CMAKE_BINARY_DIR}/bin/WebView2Loader.dll" COPYONLY)
+  # Installed from here: these variables are not seen by the install script one folder up.
+  install(FILES "${AKRITI_WEBVIEW2_LOADER}" DESTINATION bin)
+  install(FILES "${AKRITI_WEBVIEW2_LICENSE}" DESTINATION share/${AK_APP_SLUG}/licenses RENAME webview2-LICENSE.txt)
   # The command-line tool is in here as well, instead of a second program of the same size.
   target_sources(akriti PRIVATE ${CMAKE_SOURCE_DIR}/cli/main.cpp ${CMAKE_SOURCE_DIR}/cli/script.cpp)
   target_compile_definitions(akriti PRIVATE AKRITI_CLI_IN_APP=1 AKRITI_HAVE_RENDER=1)
