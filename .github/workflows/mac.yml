@@ -1,0 +1,99 @@
+# Builds Shilpi.app and a disk image on an Apple Silicon runner. Publishes nothing:
+# the disk image is kept as a file of the run (Actions > Mac app > the run > Artifacts).
+name: Mac app
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [mac-release]
+
+concurrency:
+  group: mac-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  VCPKG_BINARY_SOURCES: "clear;files,${{ github.workspace }}/vcpkg-cache,readwrite"
+
+jobs:
+  mac-arm64:
+    runs-on: macos-15
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: "8.0.x" }
+      - name: Get vcpkg and Ninja
+        run: |
+          git clone --depth 1 https://github.com/microsoft/vcpkg "$HOME/vcpkg"
+          "$HOME/vcpkg/bootstrap-vcpkg.sh" -disableMetrics
+          brew list ninja >/dev/null 2>&1 || brew install ninja
+          mkdir -p vcpkg-cache
+      - name: Restore vcpkg cache
+        uses: actions/cache/restore@v4
+        with:
+          path: vcpkg-cache
+          key: mac-vcpkg-${{ hashFiles('vcpkg.json', 'cmake/triplets/arm64-osx-dynamic.cmake') }}
+      - name: Configure (builds the libraries the first time)
+        id: configure
+        run: VCPKG_ROOT="$HOME/vcpkg" cmake --preset macos-arm64
+      - name: Keep the libraries for next time
+        if: steps.configure.outcome == 'success'
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: vcpkg-cache
+          key: mac-vcpkg-${{ hashFiles('vcpkg.json', 'cmake/triplets/arm64-osx-dynamic.cmake') }}
+      - name: Build
+        run: cmake --build --preset macos-arm64 -- -k 0
+      - name: Test
+        id: test
+        continue-on-error: true
+        run: ctest --preset macos-arm64
+      - name: Make Shilpi.app and the disk image
+        run: packaging/macos/make_dmg.sh
+      - name: Check the packaged command-line tool
+        run: |
+          T=out/dmg/Shilpi.app/Contents/MacOS
+          mv build build.away   # only what is inside the app may be used
+          trap 'mv build.away build' EXIT
+          "$T/shilpi-cli" run examples/cabinet.txt -o cabinet.3dm
+          "$T/shilpi-cli" info cabinet.3dm
+          "$T/shilpi-cli" convert cabinet.3dm cabinet.dxf
+          "$T/shilpi-cli" snapshot cabinet.3dm cabinet.png Perspective 1280 800
+      - name: Check that the window opens
+        run: |
+          mv build build.away
+          trap 'mv build.away build' EXIT
+          export AKRITI_HOME="$PWD/app-home"
+          AKRITI_SCREENSHOT_FRAMES=300 out/dmg/Shilpi.app/Contents/MacOS/shilpi > app.log 2>&1 &
+          pid=$!
+          sleep 12
+          screencapture -x window.png || true
+          for i in $(seq 1 60); do kill -0 $pid 2>/dev/null || break; sleep 2; done
+          if kill -0 $pid 2>/dev/null; then echo "still running after 2 minutes"; kill $pid; fi
+          code=0; wait $pid || code=$?
+          echo "exit code $code"
+          cat app.log app-home/startup-log.txt || true
+          grep -q "is on the screen" app-home/startup-log.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Shilpi-Mac-AppleSilicon
+          path: |
+            out/*.dmg
+            out/*.sha256
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Shilpi-Mac-check-pictures
+          path: |
+            cabinet.png
+            window.png
+          if-no-files-found: ignore
+      - name: Say how the tests went
+        if: steps.test.outcome == 'failure'
+        run: |
+          echo "::error::The app was built, but some tests failed (see the Test step)."
+          exit 1

@@ -1,0 +1,9 @@
+Shilpi for Mac (Apple Silicon, macOS 13.3 or newer)
+
+1. Drag Shilpi onto the Applications folder.
+2. Open Shilpi. macOS says it cannot check it. Press Done.
+3. Open System Settings, then Privacy & Security.
+4. Scroll down and press "Open Anyway" next to Shilpi.
+
+You only need to do this once. It happens because this build is not signed
+with an Apple Developer account.
