@@ -4,8 +4,11 @@
 #include <akriti/nesting.hpp>
 
 #include <algorithm>
+#include <bit>
 #include <chrono>
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
 #include <condition_variable>
 #include <memory>
 #include <mutex>
@@ -290,6 +293,163 @@ double overlap(const Shape& sa, const Geo& a, const Shape& sb, const Geo& b, dou
   }
   return std::sqrt(total * kPi + eps * eps) * pen;
 }
+
+// ---- the sheet as a grid of small squares ------------------------------------------------------
+// A first layout is found by sliding each part's picture over the picture of what is already there,
+// sixty-four squares at a time, which tries every position instead of random ones. A square is
+// filled in a part's picture when the part touches it, and on the sheet when a placed part comes
+// within the gap of it, so pictures that do not meet are parts that are far enough apart.
+constexpr int kLevels = 12;                     // runs of up to 2^11 squares
+
+// The squares (side c, the first one's corner at `from`) within r of the material: row, first, last + 1.
+template <class Span>
+void squaresNear(const std::vector<V>& v, const std::vector<int>& next, V from, double c, double r, int w, int h, const Span& span) {
+  std::vector<double> xs;
+  Box box;
+  for (V p : v) box.add(p);
+  const int j0 = std::max(0, static_cast<int>(std::floor((box.y0 - r - from.y) / c)));
+  const int j1 = std::min(h - 1, static_cast<int>(std::ceil((box.y1 + r - from.y) / c)));
+  auto emit = [&](int j, double x0, double x1) {
+    const int a = std::max(0, static_cast<int>(std::ceil((x0 - from.x) / c - 0.5))), b = std::min(w, static_cast<int>(std::floor((x1 - from.x) / c - 0.5)) + 1);
+    if (b > a) span(j, a, b);
+  };
+  for (int j = j0; j <= j1; ++j) {              // inside
+    const double y = from.y + (j + 0.5) * c;
+    xs.clear();
+    for (std::size_t i = 0; i < v.size(); ++i) {
+      const V a = v[i], b = v[next[i]];
+      if ((a.y > y) != (b.y > y)) xs.push_back(a.x + (y - a.y) * (b.x - a.x) / (b.y - a.y));
+    }
+    std::sort(xs.begin(), xs.end());
+    for (std::size_t k = 0; k + 1 < xs.size(); k += 2) emit(j, xs[k], xs[k + 1]);
+  }
+  for (std::size_t i = 0; i < v.size(); ++i) {  // and about the edges: what lies within r of a segment is convex
+    const V a = v[i], b = v[next[i]];
+    const double len = std::hypot(b.x - a.x, b.y - a.y);
+    const int e0 = std::max(j0, static_cast<int>(std::floor((std::min(a.y, b.y) - r - from.y) / c)));
+    const int e1 = std::min(j1, static_cast<int>(std::ceil((std::max(a.y, b.y) + r - from.y) / c)));
+    for (int j = e0; j <= e1; ++j) {
+      const double y = from.y + (j + 0.5) * c;
+      double lo = 1e300, hi = -1e300;
+      for (V e : {a, b}) {
+        const double d2 = r * r - (y - e.y) * (y - e.y);
+        if (d2 >= 0) lo = std::min(lo, e.x - std::sqrt(d2)), hi = std::max(hi, e.x + std::sqrt(d2));
+      }
+      if (len > 1e-12) {                        // the band along the segment
+        const double nx = -(b.y - a.y) / len * r, ny = (b.x - a.x) / len * r;
+        const V q[4] = {{a.x + nx, a.y + ny}, {b.x + nx, b.y + ny}, {b.x - nx, b.y - ny}, {a.x - nx, a.y - ny}};
+        for (int k = 0; k < 4; ++k) {
+          const V s = q[k], t = q[(k + 1) % 4];
+          if ((s.y > y) != (t.y > y)) {
+            const double x = s.x + (y - s.y) * (t.x - s.x) / (t.y - s.y);
+            lo = std::min(lo, x), hi = std::max(hi, x);
+          }
+        }
+      }
+      if (hi >= lo) emit(j, lo, hi);
+    }
+  }
+}
+
+struct Picture {                                // a part at one angle
+  int w = 0, h = 0;
+  std::vector<int> first;                       // runs of row j: first[j] .. first[j + 1]
+  std::vector<std::pair<int, int>> run;         // first square, length
+  Box box;                                      // of the part, about its reference point
+  double angle = 0;
+  bool mirrored = false;
+};
+Picture picture(const Shape& s, double angle, bool mirrored, double c) {
+  Geo g;
+  put(s, {0, 0, angle, mirrored}, g);
+  Picture out;
+  out.box = g.box;
+  out.angle = angle;
+  out.mirrored = mirrored;
+  out.w = std::max(1, static_cast<int>(std::ceil(g.box.w() / c)));
+  out.h = std::max(1, static_cast<int>(std::ceil(g.box.h() / c)));
+  std::vector<std::vector<std::pair<int, int>>> rows(static_cast<std::size_t>(out.h));
+  squaresNear(g.v, s.next, {g.box.x0, g.box.y0}, c, c * 0.7072, out.w, out.h, [&](int j, int a, int b) { rows[static_cast<std::size_t>(j)].push_back({a, b}); });
+  for (auto& row : rows) {
+    out.first.push_back(static_cast<int>(out.run.size()));
+    std::sort(row.begin(), row.end());
+    for (std::size_t i = 0; i < row.size();) {
+      int a = row[i].first, b = row[i].second;
+      for (++i; i < row.size() && row[i].first <= b; ++i) b = std::max(b, row[i].second);
+      out.run.push_back({a, b - a});
+    }
+  }
+  out.first.push_back(static_cast<int>(out.run.size()));
+  return out;
+}
+
+struct Grid {
+  int w = 0, h = 0, words = 0;
+  // level k, row j: bit x says some square in x .. x + 2^k - 1 is taken.
+  std::vector<std::uint64_t> bits[kLevels];
+  std::size_t taken = 0;
+  void reset(int width, int height) {
+    w = width, h = height, words = (width + 63) / 64 + 1;
+    for (auto& b : bits) b.assign(static_cast<std::size_t>(words) * static_cast<std::size_t>(h), 0);
+    taken = 0;
+  }
+  std::uint64_t* row(int level, int j) { return bits[level].data() + static_cast<std::size_t>(j) * static_cast<std::size_t>(words); }
+  const std::uint64_t* row(int level, int j) const { return bits[level].data() + static_cast<std::size_t>(j) * static_cast<std::size_t>(words); }
+  void set(int j, int a, int b) {
+    std::uint64_t* r = row(0, j);
+    for (int x = a; x < b;) {
+      const int n = std::min(b - x, 64 - x % 64);
+      const std::uint64_t m = (n == 64 ? ~0ULL : ((1ULL << n) - 1)) << (x % 64);
+      taken += static_cast<std::size_t>(std::popcount(m & ~r[x / 64]));
+      r[x / 64] |= m;
+      x += n;
+    }
+  }
+  void settle(int j) {                          // the longer runs of a row that changed
+    for (int k = 1; k < kLevels; ++k) {
+      const std::uint64_t* from = row(k - 1, j);
+      std::uint64_t* to = row(k, j);
+      const int shift = 1 << (k - 1), ws = shift / 64, bs = shift % 64;
+      for (int i = 0; i < words; ++i) {
+        std::uint64_t v = 0;
+        if (i + ws < words) v = from[i + ws] >> bs;
+        if (bs && i + ws + 1 < words) v |= from[i + ws + 1] << (64 - bs);
+        to[i] = from[i] | v;
+      }
+    }
+  }
+  // Every place for the picture in row y whose left square is below `limit`: the first free one, or -1.
+  int firstFree(const Picture& p, int y, int limit, std::vector<std::uint64_t>& blocked) const {
+    const int n = (limit + 63) / 64;
+    blocked.assign(static_cast<std::size_t>(n), 0);
+    if (limit % 64) blocked[static_cast<std::size_t>(n - 1)] = ~0ULL << (limit % 64);
+    for (int step = 0; step <= p.h; ++step) {
+      // Far rows first tell most: the middle, then the ends, then the rest.
+      const int j = step == 0 ? p.h / 2 : step == 1 ? 0 : step == 2 ? p.h - 1 : step - 2;
+      if (j < 0 || j >= p.h) continue;
+      for (int r = p.first[static_cast<std::size_t>(j)]; r < p.first[static_cast<std::size_t>(j) + 1]; ++r) {
+        const auto [a, len] = p.run[static_cast<std::size_t>(r)];
+        const int k = std::min(kLevels - 1, static_cast<int>(std::bit_width(static_cast<unsigned>(len))) - 1);
+        const std::uint64_t* src = row(k, y + j);
+        for (int at = a;; at += 1 << k) {
+          const int off = std::min(at, a + len - (1 << k)), ws = off / 64, bs = off % 64;
+          for (int i = 0; i < n; ++i) {
+            std::uint64_t v = i + ws < words ? src[i + ws] >> bs : 0;
+            if (bs && i + ws + 1 < words) v |= src[i + ws + 1] << (64 - bs);
+            blocked[static_cast<std::size_t>(i)] |= v;
+          }
+          if (off == a + len - (1 << k)) break;
+        }
+      }
+      bool open = false;
+      for (std::uint64_t v : blocked) open = open || v != ~0ULL;
+      if (!open) return -1;
+    }
+    for (int i = 0; i < n; ++i)
+      if (blocked[static_cast<std::size_t>(i)] != ~0ULL) return i * 64 + std::countr_one(blocked[static_cast<std::size_t>(i)]);
+    return -1;
+  }
+};
 
 // ---- threads that wait between jobs ----------------------------------------------------------
 class Pool {
@@ -692,6 +852,8 @@ class Solver {
   }
 
   void fill(std::vector<State>& sheets, std::size_t k, double width, Clock::duration total, Clock::time_point until);
+  std::vector<State> arrange(const std::vector<std::pair<int, int>>& todo, int how, double cell, std::vector<std::pair<int, int>>& left) const;
+  std::vector<State> bestArrangement(const std::vector<std::pair<int, int>>& todo, std::vector<std::pair<int, int>>& left, Clock::time_point until);
   void fillHoles(std::vector<State>& sheets);
 
   // Puts one more item where it touches nothing, as far to the left and then down as it can;
@@ -978,6 +1140,156 @@ void Solver::fillHoles(std::vector<State>& sheets) {
   }
 }
 
+// A first layout on the grid: parts in the given order, each on the first sheet with room, at the
+// position and angle that reaches least far along the sheet.
+std::vector<State> Solver::arrange(const std::vector<std::pair<int, int>>& todo, int how, double cell, std::vector<std::pair<int, int>>& left) const {
+  const Box in = room(opt_.width);
+  const int gw = static_cast<int>(std::floor(in.w() / cell)) + 1, gh = static_cast<int>(std::floor(in.h() / cell)) + 1;
+  struct Sheet {
+    Grid grid;
+    State state;
+    std::vector<char> refused;
+  };
+  std::vector<std::unique_ptr<Sheet>> sheets;
+  std::vector<std::vector<Picture>> pictures(parts_.size());
+  std::vector<std::uint64_t> scratch;
+  auto picturesOf = [&](int part) -> const std::vector<Picture>& {
+    auto& out = pictures[static_cast<std::size_t>(part)];
+    if (!out.empty()) return out;
+    const Shape& sh = shapes_[part];
+    std::vector<double> as = parts_[part].angles;
+    if (as.empty()) {
+      for (int k = 0; k < 24; ++k) as.push_back(k * kPi / 12);
+      for (double a : sh.square) as.push_back(a);
+    }
+    for (int m = 0; m <= (parts_[part].mayMirror ? 1 : 0); ++m)
+      for (double a : as) {
+        Picture p = picture(sh, a, m != 0, cell);
+        if (p.box.w() <= in.w() && p.box.h() <= in.h()) out.push_back(std::move(p));
+      }
+    return out;
+  };
+  auto tryOn = [&](Sheet& s, int part, int copy) {
+    const auto& pics = picturesOf(part);
+    double best = 1e300;
+    const Picture* chosen = nullptr;
+    int bx = 0, by = 0;
+    for (const Picture& p : pics) {
+      const int mx = static_cast<int>(std::floor((in.w() - p.box.w()) / cell)), my = static_cast<int>(std::floor((in.h() - p.box.h()) / cell));
+      for (int y = 0; y <= my; ++y) {
+        // Only places that would beat the best so far.
+        const double up = y * cell + p.box.h() / 2;
+        int limit = mx + 1;
+        if (chosen) {
+          const double spare = how == 1 ? best - up * 0.1 - p.box.w() / 2 : how == 2 ? best - up * 0.02 : best - up * 0.1 - p.box.w();
+          limit = std::min(limit, static_cast<int>(std::ceil(spare / cell)));
+        }
+        if (limit <= 0) continue;
+        const int x = s.grid.firstFree(p, y, limit, scratch);
+        if (x < 0) continue;
+        // how: 0 least far right, 1 the middle furthest left, 2 the left side furthest left.
+        const double v = how == 1 ? x * cell + p.box.w() / 2 + up * 0.1 : how == 2 ? x * cell + up * 0.02 : x * cell + p.box.w() + up * 0.1;
+        if (v < best) best = v, chosen = &p, bx = x, by = y;
+      }
+    }
+    if (!chosen) return false;
+    Xf t{in.x0 + bx * cell - chosen->box.x0, in.y0 + by * cell - chosen->box.y0, chosen->angle, chosen->mirrored};
+    // The grid keeps a little more than the gap: slide up to what is really there.
+    const Shape& sa = shapes_[part];
+    Geo g;
+    auto clear = [&](const Xf& at) {
+      put(sa, at, g);
+      if (!g.box.within(in)) return false;
+      for (const Item& o : s.state.it)
+        if (collide(sa, g, shapes_[o.part], *o.g, gap_)) return false;
+      return true;
+    };
+    for (double step = cell; step > cell / 8; step /= 2)
+      for (bool moved = true; moved;) {
+        moved = false;
+        for (int axis = 0; axis < 2; ++axis) {
+          Xf u = t;
+          (axis ? u.y : u.x) -= step;
+          if (clear(u)) t = u, moved = true;
+        }
+      }
+    s.state.it.push_back({part, copy, {}, {}});
+    setItem(s.state, s.state.n() - 1, t);
+    const Geo& placed = *s.state.it.back().g;
+    int low = gh, high = -1;
+    squaresNear(placed.v, sa.next, {in.x0, in.y0}, cell, gap_ + cell * 0.7072, gw, gh, [&](int j, int a, int b) {
+      s.grid.set(j, a, b);
+      low = std::min(low, j), high = std::max(high, j);
+    });
+    for (int j = low; j <= high; ++j) s.grid.settle(j);
+    return true;
+  };
+  for (const auto& [part, copy] : todo) {
+    if (stopped()) {
+      left.push_back({part, copy});
+      continue;
+    }
+    bool done = false;
+    const double squares = shapes_[part].netArea / (cell * cell);
+    for (auto& s : sheets) {
+      if (s->refused[static_cast<std::size_t>(part)] || static_cast<double>(s->grid.w) * s->grid.h - static_cast<double>(s->grid.taken) < squares) continue;
+      done = tryOn(*s, part, copy);
+      if (done) break;
+      s->refused[static_cast<std::size_t>(part)] = 1;
+    }
+    if (done) continue;
+    auto s = std::make_unique<Sheet>();
+    s->grid.reset(gw, gh);
+    s->state.width = opt_.width;
+    s->refused.assign(parts_.size(), 0);
+    if (tryOn(*s, part, copy)) sheets.push_back(std::move(s));
+    else left.push_back({part, copy});
+  }
+  std::vector<State> out;
+  for (auto& s : sheets) {
+    judgeAll(s->state);
+    out.push_back(std::move(s->state));
+  }
+  return out;
+}
+
+// Several first layouts side by side, in different orders and with different habits; the best is kept.
+std::vector<State> Solver::bestArrangement(const std::vector<std::pair<int, int>>& todo, std::vector<std::pair<int, int>>& left, Clock::time_point until) {
+  const double cell = std::max({opt_.width, opt_.height}) / (todo.size() > 300 ? 750.0 : 1000.0);
+  std::vector<State> best;
+  double bestScore = 1e300;
+  std::mutex m;
+  std::atomic<int> nextTry{0};
+  const std::uint64_t seed = rng_();
+  pool_->run([&](int w) {
+    for (;;) {
+      const int k = nextTry++;
+      // The first ones always run through; further ones only while there is time.
+      if (k > 0 && (k >= 64 || over(until))) return;
+      auto order = todo;
+      const int how = k % 3, by = (k / 3) % 3;
+      Rng r(seed + static_cast<std::uint64_t>(k) * 7919);
+      std::vector<double> key(parts_.size());
+      for (std::size_t p = 0; p < parts_.size(); ++p) {
+        const Shape& sh = shapes_[p];
+        key[p] = by == 0 ? sh.hull : by == 1 ? sh.diam : sh.netArea;
+        if (k >= 9) key[p] *= uniform(r, 0.7, 1.3);
+      }
+      std::stable_sort(order.begin(), order.end(), [&](const auto& a, const auto& b) { return key[static_cast<std::size_t>(a.first)] > key[static_cast<std::size_t>(b.first)]; });
+      std::vector<std::pair<int, int>> out;
+      auto sheets = arrange(order, how, cell, out);
+      // Fewest parts left out, then fewest sheets, then the shortest last one.
+      const double score = out.size() * 1e12 + sheets.size() * 1e7 + (sheets.empty() ? 0 : reach(sheets.back()));
+      std::lock_guard<std::mutex> l(m);
+      if (std::getenv("NDEBUGNEST")) std::fprintf(stderr, "try %d how %d by %d: %zu sheets, last %.0f, at %.1fs\n", k, how, by, sheets.size(), sheets.empty() ? 0 : reach(sheets.back()),
+                                                   std::chrono::duration<double>(Clock::now() - start_).count());
+      if (score < bestScore) bestScore = score, best = std::move(sheets), left = out;
+      if (w == 0) tellProgress();
+    }
+  });
+  return best;
+}
+
 Result Solver::run() {
   Result out;
   out.unplaced.assign(parts_.size(), 0);
@@ -998,25 +1310,17 @@ Result Solver::run() {
   std::stable_sort(todo.begin(), todo.end(), [&](const auto& a, const auto& b) { return shapes_[a.first].hull > shapes_[b.first].hull; });
 
   std::vector<State> sheets;
-  std::vector<std::vector<char>> refused;       // sheet, part: no room was found
   const double width = strip_ ? sumLong + 2 * margin_ : opt_.width;
-  for (auto [part, copy] : todo) {
-    bool done = false;
-    for (std::size_t s = 0; s < sheets.size() && !done; ++s) {
-      if (refused[s][part]) continue;
-      done = insert(sheets[s], part, copy, stopped() ? 100 : 1600);
-      if (!done) refused[s][part] = 1;
-    }
-    if (!done) {
-      sheets.push_back({});
-      sheets.back().width = width;
-      refused.emplace_back(parts_.size(), 0);
-      if (!insert(sheets.back(), part, copy, 2000)) {
-        ++out.unplaced[part];
-        sheets.pop_back();
-        refused.pop_back();
-      }
-    }
+  if (!strip_) {
+    std::vector<std::pair<int, int>> left;
+    sheets = bestArrangement(todo, left, start_ + (stopAt_ - start_) * 4 / 10);
+    for (const auto& [part, copy] : left) ++out.unplaced[static_cast<std::size_t>(part)];
+  } else {
+    sheets.push_back({});
+    sheets.back().width = width;
+    for (auto [part, copy] : todo)
+      if (!insert(sheets.back(), part, copy, stopped() ? 100 : 1600)) ++out.unplaced[static_cast<std::size_t>(part)];
+    if (sheets.back().n() == 0) sheets.clear();
   }
   tellProgress();
 
