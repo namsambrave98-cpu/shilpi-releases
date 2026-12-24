@@ -28,4 +28,8 @@ written when each was handed over are in `branch-notes/`.
 | `merged/nesting` | True-shape nesting and its screen |
 | `experiment/nesting-search` | **Not merged, not finished:** tries at a denser packing search |
 
-Tags: `v0.2.0`, `v0.3.0` (the commits those Windows builds were made from).
+Tags: `source-v0.2.0`, `source-v0.3.0` (the source those Windows builds were made from). The tag
+`v0.3.0` belongs to the release of the setup files.
+
+The history was republished with some names and notes taken out, so commit ids quoted in the notes
+under `branch-notes/` no longer match; find those commits by their messages.

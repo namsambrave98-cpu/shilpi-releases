@@ -14,7 +14,7 @@ Contributors: start with `CONTRIBUTING.md`.
 
 ## Where things stand
 
-- Version **0.3.0**, `main` at tag `v0.3.0` plus this handover and the release scripts.
+- Version **0.3.0**, the source of the 0.3.0 builds (tag `source-v0.3.0`) plus this handover and the release scripts.
 - Developed 22 to 24 December 2026. History: `CHANGELOG.md`, branches: `docs/handover/BRANCHES.md`.
 - Linux: builds, unit tests pass. Windows x64 0.3.0 was cross-built; its tests passed under Wine.
 - **0.3.0 has not been run on a real Windows PC by its builders.** An installed 0.2.0 did start on a
@@ -23,10 +23,9 @@ Contributors: start with `CONTRIBUTING.md`.
 
 ## Open, in order
 
-1. **Publish release v0.3.0** on this repository (Releases, existing tag `v0.3.0`). Not published when
-   this was written. Until then the app's update check finds nothing. Attach both setups,
-   `latest.json`, `latest-surface.json` and `occt_v8_0_0_mingw_arm64.patch`, leave "pre-release" off,
-   then check the app's Updates window.
+1. **Release v0.3.0** is on this repository with both setups, both update lists and the patch, but was
+   marked "pre-release" when this was written, so the app's update check does not see it. Edit the
+   release, untick "pre-release", then check the app's Updates window.
 2. **Screen jitter on one Intel PC** (0.3.0): grey bands with white dashes straight across the view
    splitter on an empty drawing. Not reproduced under Wine, cause unknown (guess: graphics driver or
    monitor). Next: does it move with a restored window; is it in a screenshot; read

@@ -13,6 +13,12 @@ and every part of it is free to install on as many computers as you like.
 **Carrying on the work?** Start with [docs/handover/HANDOVER.md](docs/handover/HANDOVER.md);
 new contributors with [CONTRIBUTING.md](CONTRIBUTING.md), Claude sessions with [CLAUDE.md](CLAUDE.md).
 
+## Releases
+
+Setup files and update lists for Shilpi are on the [Releases page](../../releases). Installed copies
+check it for updates. `occt_v8_0_0_mingw_arm64.patch` there is the change made to Open CASCADE
+Technology 8.0.0 for the Surface (ARM64) build.
+
 ## What it does (version 0.3.0)
 
 Added since this list was first written: Draft 2D and Model 3D in one file, Sculpt, Reverse
