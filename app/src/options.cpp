@@ -661,7 +661,7 @@ void App::unitsWindow() {
   if (!showUnits_) return;
   const ImVec2 mid = ImGui::GetMainViewport()->GetCenter();
   ImGui::SetNextWindowPos(mid, ImGuiCond_Appearing, {0.5f, 0.5f});
-  if (ImGui::Begin("Change units", &showUnits_, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoDocking)) {
+  if (ImGui::Begin("Change units", &showUnits_, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoFocusOnAppearing)) {  // the keys stay on the command line
     ImGui::Text("The file is in %s now.", unitName(doc_.state().units));
     ImGui::SetNextItemWidth(ImGui::GetFontSize() * 8);
     if (ImGui::BeginCombo("Change to", unitName(unitsTo_))) {
@@ -682,6 +682,7 @@ void App::unitsWindow() {
     if (ImGui::Button("Cancel")) showUnits_ = false;
   }
   ImGui::End();
+  if (!showUnits_ && asking_ && asking_->name.rfind("Units", 0) == 0) asking_.reset();  // answered by mouse
 }
 
 }  // namespace ak::app

@@ -403,6 +403,9 @@ class App {
   void answerAsking(const std::string& text);
   void runShortcut(const std::string& command);
   bool spaceSubmits() const;
+  void remember(const std::string& line);
+  void repeatLast();
+  std::string lastRun_;                     // the command Space and Enter repeat
   void feedTyped(const std::string& text);
   static void appendUtf8(std::string& to, unsigned c);
   void helpWindow();

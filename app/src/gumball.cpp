@@ -425,6 +425,7 @@ void App::gumballTypedInput() {
   ImGui::SetNextItemWidth(160);
   if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
   bool enter = ImGui::InputText("##v", &g.typed, ImGuiInputTextFlags_EnterReturnsTrue);
+  if (!g.typed.empty() && g.typed.back() == ' ') g.typed.pop_back(), enter = true;  // Space is Enter here too
   ImGui::SameLine();
   bool ok = ImGui::Button("OK");
   ImGui::SameLine();

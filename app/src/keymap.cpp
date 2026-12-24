@@ -514,6 +514,31 @@ bool App::windowCommand(const std::string& line, bool ask) {
 // The answer to a window command's options ("Zoom", then "Extents").
 void App::answerAsking(const std::string& text) {
   AppCommand c = *asking_;
+  if (c.name == "Zoom All") {   // every view shows everything already; Selected narrows it
+    asking_.reset();
+    const std::string word = lower(text);
+    if (word.empty() || std::string("extents").rfind(word, 0) == 0) return;
+    if (std::string("selected").rfind(word, 0) == 0) return void(windowCommand("Zoom All Selected", false));
+    input_ = text;
+    return submitInput();
+  }
+  if (c.name == "Units" || c.name.rfind("Units ", 0) == 0) {
+    // Enter alone leaves it to the window; a word that is no answer is the next command.
+    const std::string word = lower(text);
+    const bool first = c.name == "Units";
+    if (first && word.empty()) return void(asking_.reset());
+    if (first ? !unitFromName(word).has_value() : !(word.empty() || std::string("yes").rfind(word, 0) == 0 || std::string("no").rfind(word, 0) == 0)) {
+      asking_.reset();
+      showUnits_ = false;
+      input_ = text;
+      return submitInput();
+    }
+    if (first) {
+      unitsTo_ = *unitFromName(word);
+      asking_ = AppCommand{"Units " + word, "", "Scale the model, keeping every size? (Yes/No)", {"Yes", "No"}, "Yes"};
+      return;
+    }
+  }
   std::string t = text.empty() ? c.def : text;
   if (t.empty()) return print("Choose one of the options, or Esc to stop");
   if (!c.options.empty()) {
@@ -529,6 +554,13 @@ void App::answerAsking(const std::string& text) {
     if (!ok && c.name == "Zoom" && std::atof(first.c_str()) > 0) t = "Factor " + first, ok = true;
     if (!ok) return print("Choose one of the options, or Esc to stop");
     std::string l = lower(t);
+    if (c.name == "Zoom" && l == "all") {
+      zoomWindow_ = false;
+      print("Zoom All");
+      windowCommand("Zoom All", false);
+      asking_ = AppCommand{"Zoom All", "", "Extents or Selected", {"Extents", "Selected"}, "Extents"};
+      return;
+    }
     if (c.name == "Zoom" && l == "factor") {
       asking_ = AppCommand{"Zoom Factor", "", "Zoom factor", {}, "2"};
       return;
@@ -712,7 +744,10 @@ bool App::spaceSubmits() const {
   if (input_.find(' ') != std::string::npos) return false;
   // GrasshopperSet, GrasshopperOpen and the like take words on the same line.
   if (auto* c = CommandRegistry::instance().find(input_)) return c->group != "Grasshopper" || c->name == "Grasshopper";
-  if (auto* c = findAppCommand(input_)) return !c->ask.empty();
+  if (findAppCommand(input_) || aliasFor(input_)) return true;
+  // A partly typed name: Space takes the suggestion, as Enter does.
+  for (const std::string& name : const_cast<App*>(this)->completeCommand(input_))
+    return name.size() >= input_.size() && lower(name).rfind(lower(input_), 0) == 0;
   return false;
 }
 

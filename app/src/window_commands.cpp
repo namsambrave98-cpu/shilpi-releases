@@ -587,10 +587,17 @@ bool App::moreCommand(const std::string& line) {
     std::istringstream words(rest);
     std::string unit, scale;
     words >> unit >> scale;
-    if (unit.empty()) return askUnits(), true;
+    if (unit.empty()) {
+      // The window for the mouse, and the same two questions on the command line for typing.
+      askUnits();
+      asking_ = AppCommand{"Units", "", "Change to (m, mm, cm, in, ft)", {"m", "mm", "cm", "in", "ft"}, ""};
+      focusInput_ = true;
+      return true;
+    }
     const auto to = unitFromName(unit);
     if (!to) return say("There is no unit called " + unit + "; use mm, cm, m, in or ft");
     std::transform(scale.begin(), scale.end(), scale.begin(), [](unsigned char c) { return char(std::tolower(c)); });
+    showUnits_ = false;
     changeUnits(*to, !(scale == "no" || scale == "n" || scale == "scale=no" || scale == "scalemodel=no"));
     return true;
   }

@@ -291,6 +291,7 @@ void App::startCommand(const std::string& given) {
   history_.push_back(name);
   asking_.reset();
   zoomWindow_ = false;
+  remember(name);
   if (windowCommand(name, true)) return;
   applyCPlaneChange();
   if (grasshopper_->command(name)) return;
@@ -299,6 +300,20 @@ void App::startCommand(const std::string& given) {
   session_.start(name);
   feedSubObjects();
   focusInput_ = true;
+}
+
+// What Space, Enter and a right click repeat: the last command of any kind, but never one that
+// takes something away or steps back.
+void App::remember(const std::string& line) {
+  const std::string name = line.substr(0, line.find(' '));
+  const bool known = CommandRegistry::instance().find(name) || findAppCommand(name);
+  static const std::set<std::string> never{"Undo", "Redo", "Delete", "Repeat", "UndoView", "RedoView"};
+  if (known && !never.count(name)) lastRun_ = name;
+}
+
+void App::repeatLast() {
+  if (!lastRun_.empty()) startCommand(lastRun_);
+  else if (!session_.lastCommandName().empty()) startCommand(session_.lastCommandName());
 }
 
 void App::runCommandLine(const std::string& line) {
@@ -313,6 +328,7 @@ void App::runCommandLine(const std::string& line) {
     print("Command: " + line);
     asking_.reset();
     zoomWindow_ = false;
+    remember(line);
     if (windowCommand(line, !scripted_)) return;
     applyCPlaneChange();
     if (grasshopper_->command(line)) return;
@@ -336,7 +352,7 @@ void App::submitInput() {
     if (render_->looking) return void(render_->lookDone = true);
     if (acceptHeldPoint()) return;
     if (session_.status() == CommandSession::Status::Collecting) session_.enter();
-    else if (!session_.lastCommandName().empty()) startCommand(session_.lastCommandName());
+    else repeatLast();
     return;
   }
   // The user's short names, and those of Rhino.
@@ -1019,7 +1035,7 @@ void App::viewport(ViewPanel& v, int index) {
           if (asking_) answerAsking("");
           else if (acceptHeldPoint()) {
           } else if (session_.status() == CommandSession::Status::Collecting) session_.enter();
-          else if (!session_.lastCommandName().empty()) startCommand(session_.lastCommandName());
+          else repeatLast();
         } else if (dragButton_ == ImGuiMouseButton_Middle) {
           radialOpen_ = true;
           radialCenter_ = m;
