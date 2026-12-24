@@ -1,3 +1,4 @@
+#include <akriti/draft/text.hpp>
 #include <akriti/draft/dims.hpp>
 #include <akriti/draft/engine.hpp>
 #include <akriti/draft/geom2d.hpp>
@@ -159,7 +160,8 @@ Task<> cmdTextedit(Session& s) {
       std::string t = k.s;
       if (e.type != EType::Text) for (std::size_t p; (p = t.find("\\P")) != std::string::npos;) t.replace(p, 2, "\n");
       if (e.type == EType::AttDef) { if (e.attribs.empty()) e.attribs.resize(1); e.attribs[0].tag = t; }
-      else e.text = e.type == EType::Dimension && t == "<>" ? "" : t;
+      else if (e.type == EType::Dimension) changeWords(e, t == "<>" ? "" : t);
+      else typeWords(e, t);
       s.db.set(id, e);
     }
   }

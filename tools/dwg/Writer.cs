@@ -56,9 +56,61 @@ sealed class Writer {
     Clips();
     Groups();
     Purge();
+    View();
     if (failed > 0) remarks.AppendLine($"{failed} object(s) could not be written.");
     doc.Header.Version = ACadVersion.AC1032;             // the 2018 format: the one other programs accept from this library
     if (dxf) { using var w = new DxfWriter(path, doc, false); w.Write(); } else { using var w = new DwgWriter(path, doc); w.Write(); }
+  }
+
+  // What a drafting program looks at when it opens the file: the settings that new dimensions take, which way
+  // angles turn, where the drawing is, and the views of its sheets. The library leaves these at 0 or at its own.
+  // What to look for comes from CADCraft's list of files that other programs refused (docs/gaps.md there).
+  void View() {
+    var h = doc.Header;
+    if (doc.DimensionStyles.TryGetValue(h.CurrentDimensionStyleName ?? "Standard", out var d))
+      foreach (var to in h.GetType().GetProperties()) {
+        if (!to.Name.StartsWith("Dimension") || !to.CanWrite) continue;
+        var from = typeof(DimensionStyle).GetProperty(to.Name["Dimension".Length..]) ?? typeof(DimensionStyle).GetProperty(to.Name);
+        if (from == null || from.PropertyType != to.PropertyType) continue;
+        try { to.SetValue(h, from.GetValue(d)); } catch (Exception) { }
+      }
+    foreach (var l in doc.Layouts) if (l.AssociatedBlock != null && l.IsPaperSpace) {
+      var first = l.AssociatedBlock.Entities.OfType<Viewport>().OrderBy(v => v.Id).FirstOrDefault();
+      foreach (var v in l.AssociatedBlock.Entities.OfType<Viewport>()) {
+        if (v.LensLength == 0) { v.LensLength = 50; v.CircleZoomPercent = 1000; v.MajorGridLineFrequency = 5; v.GridSpacing = v.SnapSpacing = new XY(10, 10); }
+        if (v != first || v.ViewHeight > 0) continue;       // the sheet itself
+        double w = l.PaperWidth > 0 ? l.PaperWidth : 420, k = l.PaperHeight > 0 ? l.PaperHeight : 297;
+        if (((int)l.PaperRotation & 1) == 1) (w, k) = (k, w);
+        v.Center = new XYZ(w / 2, k / 2, 0);
+        v.Width = w * 1.1;
+        v.Height = k * 1.1;
+        v.ViewCenter = new XY(w / 2, k / 2);
+        v.ViewHeight = v.Height;
+        v.Status |= ViewportStatusFlags.CurrentlyAlwaysEnabled;
+        l.MaxLimits = new XY(w, k);
+        l.MaxExtents = new XYZ(w, k, 0);
+      }
+    }
+    if (!fresh) return;
+    h.AngularDirection = AngularDirection.CounterClockWise;
+    double x0 = 1e300, y0 = 1e300, x1 = -1e300, y1 = -1e300;
+    foreach (var e in doc.ModelSpace.Entities) {
+      if (e is XLine or Ray or Viewport) continue;
+      try {
+        var b = e.GetBoundingBox();
+        if (!double.IsFinite(b.Min.X + b.Min.Y + b.Max.X + b.Max.Y) || b.Max.X < b.Min.X) continue;
+        (x0, y0, x1, y1) = (Math.Min(x0, b.Min.X), Math.Min(y0, b.Min.Y), Math.Max(x1, b.Max.X), Math.Max(y1, b.Max.Y));
+      } catch (Exception) { }
+    }
+    if (x1 < x0 || y1 < y0) (x0, y0, x1, y1) = (0, 0, h.ModelSpaceLimitsMax.X, h.ModelSpaceLimitsMax.Y);
+    else { h.ModelSpaceExtMin = new XYZ(x0, y0, 0); h.ModelSpaceExtMax = new XYZ(x1, y1, 0); }
+    if (doc.VPorts.TryGetValue("*Active", out var vp)) {
+      const double aspect = 1.8;
+      vp.AspectRatio = aspect;
+      vp.Center = new XY((x0 + x1) / 2, (y0 + y1) / 2);
+      vp.ViewHeight = Math.Max(Math.Max(y1 - y0, (x1 - x0) / aspect) * 1.1, 1e-3);
+      if (vp.LensLength == 0) vp.LensLength = 50;
+    }
   }
 
   void Tables() {
@@ -431,9 +483,10 @@ sealed class Writer {
       t.HorizontalAlignment = (TextHorizontalAlignment)h;
       t.VerticalAlignment = v == 0 ? TextVerticalAlignmentType.Top : v == 1 ? TextVerticalAlignmentType.Middle : TextVerticalAlignmentType.Baseline;
       t.AlignmentPoint = P(r.V[0]);
-      // A rough start point for programs that do not work it out from the alignment.
+      // Where the first letter starts, for programs that do not work it out from the alignment.
       double w = t.Value.Length * t.Height * 0.8 * t.WidthFactor * h / 2, d = v == 0 ? t.Height : v == 1 ? t.Height / 2 : 0, c = Math.Cos(t.Rotation), q = Math.Sin(t.Rotation);
       t.InsertPoint = new XYZ(r.V[0][0] - w * c + d * q, r.V[0][1] - w * q - d * c, 0);
+      if (r.S("bp") is { Length: > 0 } b) t.InsertPoint = P(T.Verts(b)[0]);
       if (h == 0 && v == 2) { t.HorizontalAlignment = TextHorizontalAlignment.Left; t.VerticalAlignment = TextVerticalAlignmentType.Baseline; }
     }
   }
@@ -480,7 +533,7 @@ sealed class Writer {
         return t;
       }
       case "MTEXT": {
-        var t = old as MText ?? new MText();
+        var t = old as MText ?? new MText { LineSpacingStyle = LineSpacingStyleType.AtLeast };
         t.Value = r.S("rw", r.S("tx"));
         t.InsertPoint = P(v[0]);
         t.Height = Math.Max(1e-9, r.N("ht", 2.5));
@@ -549,7 +602,7 @@ sealed class Writer {
           var e = P(v[^1]);
           bool right = v.Length < 2 || v[^1][0] >= v[^2][0];
           double h = r.N("ht", 2.5);
-          var m = new MText { Value = text, InsertPoint = new XYZ(e.X + (right ? h / 2 : -h / 2), e.Y, 0), Height = h, AttachmentPoint = right ? AttachmentPointType.MiddleLeft : AttachmentPointType.MiddleRight, Style = Ds(r.S("st", "Standard")).Style ?? Ts("Standard") };
+          var m = new MText { LineSpacingStyle = LineSpacingStyleType.AtLeast, Value = text, InsertPoint = new XYZ(e.X + (right ? h / 2 : -h / 2), e.Y, 0), Height = h, AttachmentPoint = right ? AttachmentPointType.MiddleLeft : AttachmentPointType.MiddleRight, Style = Ds(r.S("st", "Standard")).Style ?? Ts("Standard") };
           Props(m, r);
           pending.Add(m);
         }
@@ -714,6 +767,7 @@ sealed class Writer {
       if (r.S("bl") is var q && pictures.TryGetValue(q, out var es) && es.FirstOrDefault(x => x.Type == "MTEXT") is { } t) d.TextMiddlePoint = P(t.V[0]);
     }
     d.AttachmentPoint = AttachmentPointType.MiddleCenter;
+    if (d.LineSpacingFactor <= 0) { d.LineSpacingStyle = LineSpacingStyleType.AtLeast; d.LineSpacingFactor = 1; }
     return d;
   }
 

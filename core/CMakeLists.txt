@@ -119,6 +119,7 @@ add_library(akriti_core
   src/draft/geom2d.cpp
   src/draft/db.cpp
   src/draft/text.cpp
+  src/draft/shx.cpp
   src/draft/dims.cpp
   src/draft/note.cpp
   src/draft/hatch.cpp

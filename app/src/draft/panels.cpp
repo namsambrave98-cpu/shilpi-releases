@@ -411,7 +411,7 @@ void DraftUi::properties(ImVec2 p, ImVec2 size) {
         ImGui::SetNextItemWidth(w);
         if (ty == EType::MText) ImGui::InputTextMultiline("##txt", &buf, {w, 58 * ui_}); else ImGui::InputTextWithHint("##txt", ty == EType::Dimension ? "measured" : "", &buf);
         if (ImGui::IsItemActivated()) editing = ids[0];
-        if (ImGui::IsItemDeactivatedAfterEdit() && buf != now) each("Text", [&](Entity& e) { if (ty == EType::AttDef) { if (e.attribs.empty()) e.attribs.resize(1); e.attribs[0].tag = buf; } else e.text = buf; });
+        if (ImGui::IsItemDeactivatedAfterEdit() && buf != now) each("Text", [&](Entity& e) { if (ty == EType::AttDef) { if (e.attribs.empty()) e.attribs.resize(1); e.attribs[0].tag = buf; } else changeWords(e, buf); });
         if (!ImGui::IsItemActive()) editing = 0;
         done();
         name("Style");

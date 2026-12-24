@@ -3,6 +3,7 @@
 
 #include "../file_dialog.hpp"
 
+#include <akriti/draft/text.hpp>
 #include <akriti/draft/display.hpp>
 #include <akriti/draft/file.hpp>
 #include <akriti/draft/pdf.hpp>
@@ -159,6 +160,7 @@ void openWithSystem(const std::string& p) {
 // Any drawing file into `db`. `copy`: keep the converter's private copy, and say where it is.
 bool DraftUi::readFile(const std::string& path, MemDb& db, std::string& notes, std::string* copy) {
   if (auto page = pdfPage(path)) return readPdf(page->first, page->second, false, db, notes, "");
+  addFontFolder(str(u8(path).parent_path()));
   const std::string e = ending(path);
   std::optional<std::string> text;
   std::error_code ec;

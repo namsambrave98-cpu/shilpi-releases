@@ -1,4 +1,5 @@
 // Handy extras: numbering, break lines, hatch editing, a calculator.
+#include <akriti/draft/text.hpp>
 #include <akriti/draft/engine.hpp>
 #include <akriti/draft/geom2d.hpp>
 #include <akriti/draft/hatch.hpp>
@@ -54,8 +55,7 @@ Task<> cmdTcount(Session& s) {
   for (Id i : ids) {
     Entity e = *s.db.get(i);
     std::string v = std::to_string(start);
-    e.text = k.key("Overwrite") ? v : k.key("Suffix") ? e.text + " " + v : v + " " + e.text;
-    e.raw.clear();
+    changeWords(e, k.key("Overwrite") ? v : k.key("Suffix") ? e.text + " " + v : v + " " + e.text);
     s.db.set(i, e);
     start += step;
   }

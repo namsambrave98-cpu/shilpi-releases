@@ -1,6 +1,7 @@
 // The 2D drawing as scripts see it.
 #include "toolbox_impl.hpp"
 
+#include <akriti/draft/text.hpp>
 #include <akriti/draft/dims.hpp>
 #include <akriti/draft/files.hpp>
 
@@ -288,7 +289,7 @@ void draftSet(Host& h, const std::string& ref, const std::string& key, const jso
   } else if (key == "color") {
     if (!parseColor(v.is_number() ? num(v.get<double>()) : text(), e.props.color, e.props.trueColor)) throw ToolError("Colours are names, numbers 1 to 255, \"r,g,b\" or ByLayer");
   } else if (key == "linetype") e.props.linetype = text();
-  else if (key == "text") e.text = text(), e.raw.clear(), e.field.clear();
+  else if (key == "text") typeWords(e, text()), e.field.clear();
   else if (key == "height") e.height = number();
   else if (key == "rotation") e.rotation = number() * kPi / 180;
   else if (key == "radius") e.radius = number();
