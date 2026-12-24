@@ -139,6 +139,8 @@ void upgradeOldMaterials(Document& doc);
 // ---- pictures ------------------------------------------------------------------------------
 // A picture's bytes: the copy kept in the document, else the file. Null if neither is there.
 std::shared_ptr<const std::string> pictureBytes(const Document& doc, const std::string& image);
+// Folders looked in, by file name, for a picture that is not at its full path (Options > Files).
+void setPictureFolders(std::vector<std::string> folders);
 // Read a picture file and keep a copy in the document, so the file can move or be sent alone.
 // Returns the name to put in TextureMap2D::image. Throws if it can't be read.
 std::string keepPicture(Document& doc, const std::string& path);

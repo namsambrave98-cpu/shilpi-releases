@@ -8,6 +8,9 @@
   after each change, not only every 10 minutes.
 - Previews that are slow to work out no longer run again while nothing changes.
 - Fixed: the safety copies of other open models held the model on screen instead of their own.
+- Options follows Rhino's layout, with new pages and settings: Advanced, Alerter, Display Modes,
+  General, the Modeling Aids pages (Snaps, Nudge, SmartTrack and Guides, Cursor ToolTips, Gumball),
+  Mouse, Selection Menu, View, colours, alias import and export, and folders for material pictures.
 - Mesh doctor repair is several times faster on large meshes; MeshRepair a little faster.
 - `InterpCrv` and `Curve`: live preview, AutoClose, PersistentClose, Close, Sharp, Undo, and Knots
   or Degree.

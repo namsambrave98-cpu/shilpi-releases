@@ -267,7 +267,7 @@ void App::optionWindow() {
     return;
   }
   auto* in = session_.currentInput();
-  if (!in || !in->window) return;
+  if (!in || !(in->window || (prefs_.optionsInWindow && !session_.options().empty()))) return;
   const float u = uiPx(), width = 300 * u;
   const ImGuiViewport* vp = ImGui::GetMainViewport();
   // In the lower left of the views, clear of the tools and of the Top view.

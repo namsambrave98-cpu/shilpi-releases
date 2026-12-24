@@ -466,7 +466,7 @@ void App::drawAxisIcon(const ViewPanel& v, ImDrawList* dl, ImVec2 corner) const 
   const float u = uiPx(), len = 20 * u;
   ImVec2 o{corner.x + 30 * u, corner.y - 30 * u};
   const Vec3 ax[3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
-  const ImU32 col[3] = {IM_COL32(190, 40, 40, 255), IM_COL32(30, 140, 50, 255), IM_COL32(40, 70, 190, 255)};
+  const ImU32 col[3] = {ink(prefs_.colIconX), ink(prefs_.colIconY), ink(prefs_.colIconZ)};
   const char* name[3] = {"x", "y", "z"};
   for (int i = 0; i < 3; ++i) {
     float x = float(ax[i].dot(v.cam.right())), y = -float(ax[i].dot(v.cam.up()));
@@ -504,12 +504,19 @@ void App::viewportTitle(ViewPanel& v, int index, ImVec2 p0) {
   dl->AddTriangleFilled(a, {a.x + 8 * u, a.y}, {a.x + 4 * u, a.y + 5 * u}, tc);
   if (hot && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) activeView_ = index;
   const bool arrow = ImGui::GetIO().MousePos.x > a.x - 3 * u;
-  if (modelView(index) && hot && !arrow && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) maximized_ = maximized_ < 0 ? index : -1;
+  const bool toggle = prefs_.clickMaximize ? ImGui::IsMouseReleased(ImGuiMouseButton_Left) : ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left);
+  if (modelView(index) && hot && !arrow && toggle) maximized_ = maximized_ < 0 ? index : -1;
   if (hot && (ImGui::IsMouseReleased(ImGuiMouseButton_Right) || (arrow && ImGui::IsMouseReleased(ImGuiMouseButton_Left)))) {
     activeView_ = index;
     ImGui::OpenPopup("viewmenu");
   }
-  ImGui::SetNextWindowPos({p.x, p.y + box.y + 2 * u}, ImGuiCond_Appearing);
+  if (menuWanted_ == index) {  // the right button was held in the view: the menu comes to the mouse
+    menuWanted_ = -1;
+    ImGui::OpenPopup("viewmenu");
+    ImGui::SetNextWindowPos(ImGui::GetIO().MousePos, ImGuiCond_Appearing);
+  } else {
+    ImGui::SetNextWindowPos({p.x, p.y + box.y + 2 * u}, ImGuiCond_Appearing);
+  }
   if (!ImGui::BeginPopup("viewmenu")) return;
   auto& o = v.opt;
   if (modelView(index)) {
@@ -785,7 +792,12 @@ void App::displayPanel() {
     ImGui::Checkbox("Ground plane", &o.groundPlane);
   }
   if (ImGui::Checkbox("Crosshair", &crosshair_)) savePrefs();
-  ImGui::ColorEdit3("Background", o.background.data(), ImGuiColorEditFlags_NoInputs);
+  // Kept with the settings: the colour of this view's display mode, or the application's.
+  ModeStyle& style = prefs_.mode[displayModeOf(o)];
+  Rgb& back = style.background == 1 ? style.solid : prefs_.colBack;
+  float colour[3] = {back.r / 255.f, back.g / 255.f, back.b / 255.f};
+  if (style.background < 2 && ImGui::ColorEdit3("Background", colour, ImGuiColorEditFlags_NoInputs))
+    back = {int(colour[0] * 255 + 0.5f), int(colour[1] * 255 + 0.5f), int(colour[2] * 255 + 0.5f)}, savePrefs();
   ImGui::SeparatorText("Camera");
   if (v.cam.perspective()) {
     float lens = float(12.0 / std::tan(v.cam.fovYDeg * 3.14159265358979 / 360));

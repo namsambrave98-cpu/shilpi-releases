@@ -293,7 +293,7 @@ bool App::holdOnLines(const ViewPanel& v, double mx, double my, std::uint32_t pw
   struct L {
     Vec3 a, d, at;
     double off;
-    bool guide;
+    bool guide, tanPerp;
   };
   std::vector<L> on;
   const render::Ray ray = v.cam.rayAt(mx, my, pw, ph);
@@ -302,17 +302,27 @@ bool App::holdOnLines(const ViewPanel& v, double mx, double my, std::uint32_t pw
     double sx, sy;
     return v.cam.project(p, pw, ph, sx, sy) ? std::hypot(sx - mx, sy - my) : 1e300;
   };
-  auto test = [&](const Vec3& a, const Vec3& d, bool guide) {
+  auto test = [&](const Vec3& a, const Vec3& d, bool guide, bool tanPerp = false) {
     // The point of the line nearest the line of sight.
     const Vec3 w = a - ray.origin;
     const double b = d.dot(ray.dir), den = 1 - b * b;
     if (den < 1e-9) return;
     const Vec3 at = a + d * ((b * ray.dir.dot(w) - d.dot(w)) / den);
-    if (const double off = offBy(at); off < reach) on.push_back({a, d, at, off, guide});
+    if (const double off = offBy(at); off < reach) on.push_back({a, d, at, off, guide, tanPerp});
   };
   for (auto& [a, d] : guides()) test(a, d, true);
   if (smartTrack_) {
     const Plane cp = v.cam.cplane();
+    if (prefs_.smartOrigin) test(cp.origin, cp.xAxis, false), test(cp.origin, cp.yAxis, false);
+    if (const auto base = trackBase()) {
+      if (prefs_.smartOrtho) test(*base, cp.xAxis, false), test(*base, cp.yAxis, false);
+      // The tangent and the perpendicular of the curve or edge the last point lies on.
+      if (prefs_.smartTanPerp)
+        if (const auto t = tangentAt(*base)) {
+          test(*base, *t, false, true);
+          if (const Vec3 n = cp.normal().cross(*t); n.length() > 1e-6) test(*base, n.normalized(), false, true);
+        }
+    }
     for (auto& p : smart_) test(p, cp.xAxis, false), test(p, cp.yAxis, false), test(p, cp.normal(), false);
     // From one tracked point towards another.
     for (std::size_t i = 0; i + 1 < smart_.size(); ++i)
@@ -331,14 +341,35 @@ bool App::holdOnLines(const ViewPanel& v, double mx, double my, std::uint32_t pw
       heldBy_ = {{{on[i].a, on[i].a + on[i].d}, {on[j].a, on[j].a + on[j].d}}, "Int", x};
       return true;
     }
-  heldBy_ = {{{on[0].a, on[0].a + on[0].d}}, on[0].guide ? "Guide" : "Track", on[0].at};
+  heldBy_ = {{{on[0].a, on[0].a + on[0].d}}, on[0].guide ? "Guide" : on[0].tanPerp ? "Tan/Perp" : "Track", on[0].at};
   return true;
 }
 
 void App::drawGuides(const ViewPanel& v, const std::function<void(const Vec3&, const Vec3&, unsigned, float)>& line) const {
   (void)v;
-  for (auto& [a, d] : guides()) line(a, d, IM_COL32(40, 150, 170, 190), 1);
-  for (auto& [a, b] : heldBy_.lines) line(a, b - a, IM_COL32(230, 120, 30, 220), 1);
+  for (auto& [a, d] : guides()) line(a, d, ink(prefs_.colGuide, 190), 1);
+  for (auto& [a, b] : heldBy_.lines) line(a, b - a, ink(heldBy_.kind == "Tan/Perp" ? prefs_.colTanPerp : prefs_.colTracking, 220), 1);
+}
+
+// Which way the curve or edge through a point runs there; nothing when none passes through it.
+std::optional<Vec3> App::tangentAt(const Vec3& p) const {
+  for (auto& [id, e] : cache_.entries()) {
+    if (!e.mesh || !e.mesh->box.valid()) continue;
+    const DisplayMesh& m = *e.mesh;
+    const double near = 1e-4 * std::max(1.0, m.box.diagonal());
+    if (p.x < m.box.min.x - near || p.y < m.box.min.y - near || p.z < m.box.min.z - near || p.x > m.box.max.x + near ||
+        p.y > m.box.max.y + near || p.z > m.box.max.z + near)
+      continue;
+    for (auto& pl : m.edgePolylines)
+      for (std::size_t i = 1; i < pl.size(); ++i) {
+        const Vec3 d = pl[i] - pl[i - 1];
+        const double l2 = d.dot(d);
+        if (l2 < 1e-18) continue;
+        const double t = std::clamp((p - pl[i - 1]).dot(d) / l2, 0.0, 1.0);
+        if ((pl[i - 1] + d * t - p).length() <= near) return d.normalized();
+      }
+  }
+  return std::nullopt;
 }
 
 // ---- construction planes that travel ------------------------------------------------------------
@@ -424,12 +455,12 @@ void App::extraFrame() {
   if (smartTrack_ && pointWanted()) {
     const bool on = hoverValid_ && hoverSnap_.snapped && heldBy_.lines.empty();
     if (!on || !smartSeen_ || (*smartSeen_ - hoverSnap_.at).length() > 1e-9) smartSeen_ = on ? std::optional<Vec3>(hoverSnap_.at) : std::nullopt, smartSince_ = ImGui::GetTime();
-    else if (smartSince_ > 0 && ImGui::GetTime() - smartSince_ > 0.45) {
+    else if (smartSince_ > 0 && ImGui::GetTime() - smartSince_ > prefs_.smartDelay / 1000) {
       smartSince_ = 0;
       auto it = std::find_if(smart_.begin(), smart_.end(), [&](auto& p) { return (p - *smartSeen_).length() < 1e-9; });
       if (it != smart_.end()) smart_.erase(it);
       else smart_.push_back(*smartSeen_);
-      if (smart_.size() > 6) smart_.erase(smart_.begin());
+      while (int(smart_.size()) > prefs_.smartMax) smart_.erase(smart_.begin());
     }
     if (smartSeen_ && smartSince_ > 0) lastActive_ = ImGui::GetTime();
   } else if (!pointWanted()) {

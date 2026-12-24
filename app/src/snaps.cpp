@@ -155,19 +155,21 @@ SnapResult snap(const Document& doc, const render::SceneCache& cache, const rend
     const char* kind;
     double sx, sy;
     int rank;  // 0 exact points, 1 a centre found from its curve, 2 Near
+    ObjectId id;
   };
+  ObjectId now = kNoObject;  // whose points are being looked at
   std::vector<Cand> cands;
   const double reach = s.radiusPx * s.radiusPx;
   auto consider = [&](const Vec3& p, const char* kind, int rank = 0) {
     double sx, sy;
     if (!look.project(p, sx, sy)) return;
     double d = (sx - px) * (sx - px) + (sy - py) * (sy - py);
-    if (d < reach) cands.push_back({d, p, kind, sx, sy, rank});
+    if (d < reach) cands.push_back({d, p, kind, sx, sy, rank, now});
   };
   // A point elsewhere that the curve under the cursor stands for (its centre, its middle).
   auto stands = [&](const Vec3& p, const char* kind, double d2) {
     double sx, sy;
-    if (look.project(p, sx, sy)) cands.push_back({d2, p, kind, sx, sy, 1});
+    if (look.project(p, sx, sy)) cands.push_back({d2, p, kind, sx, sy, 1, now});
   };
 
   struct NearEdge {
@@ -176,6 +178,7 @@ SnapResult snap(const Document& doc, const render::SceneCache& cache, const rend
     TopoDS_Shape shape;
     Vec3 at;    // on the display polyline, under the cursor
     double d2;
+    std::vector<std::pair<Vec3, Vec3>> pieces;  // the polyline's segments in reach (apparent intersections)
   };
   std::vector<NearEdge> edges;
   const bool wantEdges = s.near || s.intersection || s.perpendicular || s.tangent || s.quadrant || s.knot || s.center || s.mid;
@@ -203,6 +206,8 @@ SnapResult snap(const Document& doc, const render::SceneCache& cache, const rend
   for (auto& [id, e] : cache.entries()) {
     auto o = doc.get(id);
     if (!o || !doc.isVisible(*o) || !e.mesh || (s.skip && s.skip->count(id)) || (!s.locked && doc.isLocked(*o)) || (!s.meshes && o->kind() == GeomKind::Mesh) || (!s.subd && o->subd)) continue;
+    if ((s.only && !s.only->count(id)) || (s.wanted && !s.wanted(*o))) continue;
+    now = id;
     const auto& m = *e.mesh;
     // Skip objects whose box is far from the cursor on screen.
     if (m.box.valid()) {
@@ -240,6 +245,7 @@ SnapResult snap(const Document& doc, const render::SceneCache& cache, const rend
       const int ei = int(m.segmentEdge[seg]);
       double best = reach;
       Vec3 at;
+      std::vector<std::pair<Vec3, Vec3>> reached;
       const std::size_t stop = pieces.segments.empty() ? m.segmentEdge.size() : std::min(m.segmentEdge.size(), (seg / Pieces::kSize + 1) * Pieces::kSize);
       for (; seg < stop && int(m.segmentEdge[seg]) == ei; ++seg) {
         const float* q = &m.edgePoints[6 * seg];
@@ -250,12 +256,14 @@ SnapResult snap(const Document& doc, const render::SceneCache& cache, const rend
         double t = L > 0 ? std::clamp(((px - ax) * dx + (py - ay) * dy) / L, 0.0, 1.0) : 0.0;
         double d = (ax + dx * t - px) * (ax + dx * t - px) + (ay + dy * t - py) * (ay + dy * t - py);
         if (d < best) best = d, at = a + (b - a) * t;
+        if (s.apparent && d < reach) reached.emplace_back(a, b);
       }
       if (best >= reach || ei == 0) continue;   // 0: an isocurve, which is not an edge
       if (!edges.empty() && edges.back().id == id && edges.back().edge == ei) {  // the same edge, from the piece before
         if (best < edges.back().d2) edges.back().at = at, edges.back().d2 = best;
+        edges.back().pieces.insert(edges.back().pieces.end(), reached.begin(), reached.end());
       } else {
-        edges.push_back({id, ei, {}, at, best});
+        edges.push_back({id, ei, {}, at, best, std::move(reached)});
       }
     }
   }
@@ -268,6 +276,7 @@ SnapResult snap(const Document& doc, const render::SceneCache& cache, const rend
     std::erase_if(edges, [](auto& e) { return e.shape.IsNull(); });
     for (std::size_t i = 0; i < edges.size(); ++i) {
       const auto& e = edges[i];
+      now = e.id;
       if (s.near)
         if (auto p = snapgeom::nearest(e.shape, e.at)) consider(*p, "Near", 2);
       if (s.perpendicular && s.from)
@@ -286,8 +295,21 @@ SnapResult snap(const Document& doc, const render::SceneCache& cache, const rend
       if (onlyMid)
         if (auto p = snapgeom::middle(e.shape)) stands(*p, "Mid", e.d2);
       if (s.intersection)
-        for (std::size_t k = i + 1; k < edges.size(); ++k)
+        for (std::size_t k = i + 1; k < edges.size(); ++k) {
           if (auto p = snapgeom::intersection(e.shape, edges[k].shape, (e.at + edges[k].at) * 0.5)) consider(*p, "Int");
+          if (!s.apparent) continue;
+          // Where they cross on screen: the point on this edge under that place.
+          for (auto& [a, b] : e.pieces)
+            for (auto& [c, d] : edges[k].pieces) {
+              double ax, ay, bx, by, cx, cy, dx, dy;
+              if (!look.project(a, ax, ay) || !look.project(b, bx, by) || !look.project(c, cx, cy) || !look.project(d, dx, dy)) continue;
+              const double den = (bx - ax) * (dy - cy) - (by - ay) * (dx - cx);
+              if (std::abs(den) < 1e-9) continue;
+              const double t = ((cx - ax) * (dy - cy) - (cy - ay) * (dx - cx)) / den;
+              const double u = ((cx - ax) * (by - ay) - (cy - ay) * (bx - ax)) / den;
+              if (t >= 0 && t <= 1 && u >= 0 && u <= 1) consider(a + (b - a) * t, "Int");
+            }
+        }
     }
   }
 
@@ -323,6 +345,7 @@ SnapResult snap(const Document& doc, const render::SceneCache& cache, const rend
     const Cand c = lowest(seen);
     r.point = c.p;
     r.kind = c.kind;
+    r.object = c.id;
     r.snapped = true;
     if (s.project) {
       Vec3 n = cp.normal(), o = s.level ? *s.level : cp.origin;

@@ -8,6 +8,7 @@
 #include "draft/ui.hpp"
 #include "gh_panel.hpp"
 #include "node_editor.hpp"
+#include "prefs.hpp"
 #include "update_ui.hpp"
 #include "snaps.hpp"
 
@@ -49,6 +50,9 @@ class SketchScreen;
 
 // Screen sizes below are for a 100% display; on a 200% one (a Surface) they double.
 inline float uiPx() { return ImGui::GetFontSize() / 15.0f; }
+// A setting's colour, for drawing over a view and for the renderer.
+inline ImU32 ink(const Rgb& c, int alpha = 255) { return IM_COL32(c.r, c.g, c.b, alpha); }
+inline Color asColor(const Rgb& c) { return {std::uint8_t(c.r), std::uint8_t(c.g), std::uint8_t(c.b)}; }
 void selectWholeOnDoubleClick();  // after a text box: a double click takes 3.5, not only the 5
 
 struct ViewPanel {
@@ -97,6 +101,7 @@ struct Gumball {
   std::set<ObjectId> placedFor;   // the selection a moved gumball belongs to
   Vec3 placed;                // where Ctrl-drag put it
   bool relocating = false;
+  bool menuHot = false;       // the mouse is on the menu ball
   std::set<ObjectId> turnedFor;   // GumballAutoReset off: these keep the directions a turn left
   Vec3 turned[3];
   bool parts = false;         // on picked faces, edges or points, not whole objects
@@ -468,6 +473,39 @@ class App {
   void applyFilterChange();
   void loadPrefs();
   void savePrefs() const;
+  std::map<std::string, std::string> prefValues() const;          // everything kept in the settings file
+  void useValues(const std::map<std::string, std::string>& s);
+
+  // ---- the settings of the Options pages (prefs.hpp; options_pages.cpp, prefs_app.cpp)
+  Prefs prefs_;
+  std::map<std::string, std::string> startValues_;                 // as a new installation has them
+  bool prefPage(const std::string& page, float k);                 // the page's fields; true: one changed
+  bool prefWidget(const PrefField& f, float k);
+  void displayModePage(float k);
+  void advancedPage(float k);
+  void aliasButtons();
+  void prefsChanged();                                             // hand settings to where they act
+  void prefsFrame();                                               // once a frame
+  int displayModeOf(const render::DisplayOptions& o) const;        // 0 wireframe, 1 shaded, 2 rendered, 3 ghosted
+  const ModeStyle& styleOf(const ViewPanel& v) const { return prefs_.mode[displayModeOf(v.opt)]; }
+  render::DisplayOptions styled(const ViewPanel& v) const;         // the view's options with its display mode's
+  void styleBackground(ViewPanel& v);
+  void drawBackground(const ViewPanel& v, ImDrawList* dl, ImVec2 p0, ImVec2 size) const;
+  void orbitView(ViewPanel& v, double dx, double dy);
+  void drawTips(const ViewPanel& v, ImDrawList* dl, ImVec2 mouse);
+  void gumballMenu(int index);
+  void alertAfter(double seconds);
+  void moveControlPointsAlong(double right, double up, double out, double step);
+  bool startupDue_ = false;
+  std::vector<ObjectId> isoSeen_;
+  std::set<ObjectId> autoOn_;                                      // points turned on by being picked
+  std::array<bool, 12> wasPerspective_{};
+  std::array<render::Camera, 12> linkSeen_{};
+  int menuWanted_ = -1;                                            // a held right button asks for this view's menu
+  ImVec2 pickMenuAt_{-1, -1};                                      // where the selection menu last was
+  std::string prefFind_, advancedEdit_, advancedText_;
+  bool advancedChanged_ = false;
+  int modeShown_ = 1;
   void layersPanel();
 
   // ---- sculpt_app.cpp: ZBrush-style sculpting of a mesh in the 3D screen
@@ -788,6 +826,7 @@ class App {
   Held heldBy_;                                      // the guides that hold the cursor
   std::vector<std::pair<Vec3, Vec3>> guides() const;
   bool holdOnLines(const ViewPanel& v, double mx, double my, std::uint32_t pw, std::uint32_t ph);
+  std::optional<Vec3> tangentAt(const Vec3& p) const;
   void drawGuides(const ViewPanel& v, const std::function<void(const Vec3&, const Vec3&, unsigned, float)>& line) const;
   std::set<ObjectId> autoSeen_;
   int autoMode_ = 1;                                 // AutoAlignCPlane Mode: 0 the object's own directions, 1 the world's, 2 the view's

@@ -45,6 +45,12 @@ fs::path programFolder() {
 #endif
 }
 
+void systemBeep() {
+#if defined(_WIN32)
+  MessageBeep(MB_ICONASTERISK);
+#endif
+}
+
 namespace {
 fs::path settingsFile() { return settingsFolder() / "model-settings.txt"; }
 }  // namespace

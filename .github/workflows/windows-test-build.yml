@@ -6,7 +6,7 @@ name: Windows test build
 on:
   workflow_dispatch:
   push:
-    branches: [fix/repair-curves-offset]
+    branches: [fix/repair-curves-offset, feature/rhino-options]
     paths-ignore: ['docs/**', '*.md']
 
 concurrency:

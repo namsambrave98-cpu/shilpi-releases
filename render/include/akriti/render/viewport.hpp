@@ -64,6 +64,15 @@ struct DisplayOptions {
   std::array<float, 4> background{0.78f, 0.79f, 0.80f, 1.0f};
   Color selection{240, 170, 20};
   Color edgeColor{20, 20, 24};
+  // The grid's lines, locked objects and the rest of what a display mode sets (Options > Display Modes).
+  Color gridMajor{107, 107, 107}, gridMinor{158, 158, 158}, axisX{178, 38, 38}, axisY{38, 140, 38};
+  Color lockedColor{160, 160, 160};
+  bool curves = true, points = true, lights = true, clippingPlanes = true, isocurves = true;
+  float edgeWidth = 1, curveWidth = 1, pointSize = 8;   // pixels
+  bool edgesOwnColor = false;        // shaded: edges in each object's colour, not edgeColor
+  bool wireOneColor = false;         // wireframe: edges in edgeColor, not each object's
+  std::optional<Color> faceColor;    // shaded: every face in this colour
+  float ghostOpacity = 0.35f;        // xray: how solid a face is
   int msaa = 4;
   float sharpness = 1;               // below 1: fewer pixels, stretched to the view, to stay smooth while it moves
   bool together = true;              // small objects in a few big draws when there are many; false: one by one

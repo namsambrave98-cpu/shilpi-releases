@@ -299,7 +299,7 @@ std::vector<std::uint8_t> App::pictureOf(ViewPanel& v, double scaleBy, int& pw, 
   render::ViewportRenderer vr(gpu_, cache_);
   vr.resize(std::uint32_t(pw), std::uint32_t(ph));
   vr.pictureScale(std::max(1.0, scaleBy));
-  render::DisplayOptions o = v.opt;
+  render::DisplayOptions o = styled(v);
   o.showHidden = false;
   std::vector<render::OverlayLine> overlay = curvatureOverlay();
   for (auto& l : directionOverlay(v)) overlay.push_back(l);

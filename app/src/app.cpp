@@ -10,6 +10,8 @@
 #include <akriti/work.hpp>
 #include <akriti/mesh.hpp>
 #include <imgui_internal.h>
+
+#include <chrono>
 #include <akriti/annotation.hpp>
 #include <akriti/blocks.hpp>
 #include <akriti/clipping.hpp>
@@ -313,6 +315,11 @@ void App::applyCPlaneChange() {
   if (std::optional<Plane> cp; session_.takeCPlaneChange(cp)) {
     auto& av = views_[activeView_];
     av.cam.customCPlane = cp;
+    if (prefs_.universalCPlane) {
+      for (std::size_t i = 0; i < views_.size(); ++i)
+        if (modelView(int(i))) views_[i].cam.customCPlane = cp;
+      return print(cp ? "Construction plane set in every view" : "Construction planes follow their views again");
+    }
     print(std::string("Construction plane of the ") + render::viewName(av.cam.kind) +
           (cp ? " view set" : " view follows the view again"));
   }
@@ -373,12 +380,12 @@ void App::remember(const std::string& line) {
   const std::string name = line.substr(0, line.find(' '));
   const bool known = CommandRegistry::instance().find(name) || findAppCommand(name);
   static const std::set<std::string> never{"Undo", "Redo", "Delete", "Repeat", "UndoView", "RedoView"};
-  if (known && !never.count(name)) lastRun_ = name;
+  if (known && !never.count(name) && !listed(prefs_.neverRepeat, name)) lastRun_ = name;
 }
 
 void App::repeatLast() {
   if (!lastRun_.empty()) startCommand(lastRun_);
-  else if (!session_.lastCommandName().empty()) startCommand(session_.lastCommandName());
+  else if (!session_.lastCommandName().empty() && !listed(prefs_.neverRepeat, session_.lastCommandName())) startCommand(session_.lastCommandName());
 }
 
 void App::runCommandLine(const std::string& line) {
@@ -501,7 +508,7 @@ const Document& App::shownDoc() const {
 
 void App::loadFile(const std::string& path, bool own) {
   if (own) {   // a whole file of ours, which takes the place of the one worked on
-    openProject(path, true);
+    if (openProject(path, true)) startupDue_ = true, isoSeen_ = doc_.lastCreated();
     return;
   }
   try {
@@ -517,6 +524,7 @@ void App::loadFile(const std::string& path, bool own) {
     print("Imported " + fileName(path) + ": " + r.summary());
     for (auto& w : r.warnings) print("  " + w);
     zoomExtentsAll();
+    isoSeen_ = doc_.lastCreated();  // what came from a file keeps its own isocurves
   } catch (const work::Cancelled&) {
     print("Import cancelled: the model is as it was before");
   } catch (const std::exception& e) {
@@ -650,9 +658,19 @@ void App::frame() {
     cageShown_ = doc_.lastCreated()[0];
     if (doc_.get(cageShown_)) pointsOn_.insert(cageShown_), editPoints_.erase(cageShown_), doc_.clearSelection();
   }
+  // How long this frame took with a command in it, for the alerter (a long one holds the window up).
+  struct Timed {
+    App& a;
+    std::uint64_t before;
+    std::chrono::steady_clock::time_point from = std::chrono::steady_clock::now();
+    ~Timed() {
+      if (a.doc_.contentCounter() != before) a.alertAfter(std::chrono::duration<double>(std::chrono::steady_clock::now() - from).count());
+    }
+  } long_{*this, doc_.contentCounter()};
   shortcutTaken_ = false;
   if (!asked_ && !turn_) handleKeys();
   extraFrame();
+  prefsFrame();
   renderFrame();
   applyCPlaneChange();
   if (auto parts = session_.takeParts(); !parts.empty()) {
@@ -897,7 +915,7 @@ std::vector<render::OverlayLine> App::previewLines(const ViewPanel& v) const {
   if (session_.status() != CommandSession::Status::Collecting) return out;
   if (session_.command()->preview) return commandPreview();  // stays while the mouse is on the options
   if (!hoverValid_) return out;
-  const Color live{220, 60, 40};
+  const Color live = asColor(prefs_.colFeedback);
   const auto& pend = session_.pendingPoints();
   for (std::size_t i = 1; i < pend.size(); ++i) out.push_back({pend[i - 1], pend[i], live});
   auto last = session_.lastPoint();
@@ -958,6 +976,7 @@ void App::viewport(ViewPanel& v, int index) {
   turnCamera(v, index);
   ImVec2 p0 = ImGui::GetCursorScreenPos();
   ImGui::SetNextItemAllowOverlap();  // the title sits on top
+  styleBackground(v);
   ImGui::InvisibleButton("canvas", avail,
                          ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight |
                              ImGuiButtonFlags_MouseButtonMiddle);
@@ -1005,15 +1024,20 @@ void App::viewport(ViewPanel& v, int index) {
   if (!passive && shape_.kind == ShapePick::None) pointsUpdate(v, index, p0, scale, pw, ph, hovered);
   const bool mappingBusy = !passive && dragButton_ < 0 && materialsUi_->handles().update(v.cam, index, p0, scale, pw, ph, hovered);
   const bool shaping = !passive && modelView(index) && shapeUpdate(v, index, p0, scale, pw, ph, hovered);
-  const bool gumballBusy = sculptTook || shaping || mappingBusy || gumball_.active >= 0 || (hovered && gumball_.hover >= 0) || cpDrag_.active || (hovered && cpHover_) || (hovered && viewWidgetIn_ == index && !viewWidgetHot_.empty());
+  const bool gumballBusy = sculptTook || shaping || mappingBusy || gumball_.active >= 0 || (hovered && gumball_.hover >= 0) || (hovered && gumball_.menuHot) || cpDrag_.active || (hovered && cpHover_) || (hovered && viewWidgetIn_ == index && !viewWidgetHot_.empty());
   if (hovered) {
     // Wheel zoom at the cursor.
     if (io.MouseWheel != 0 && !v.locked) {
       // One saved view per burst of wheel turns, for UndoView.
       if (ImGui::GetTime() - v.lastWheelSave > 0.8) saveView(v);
       v.lastWheelSave = ImGui::GetTime();
-      v.cam.zoomAt(std::pow(0.85, io.MouseWheel), mx, my, pw, ph);
+      if (prefs_.wheel == 1) v.cam.pan(io.MouseWheelH * ph * 0.05, io.MouseWheel * ph * 0.05, ph);
+      else if (prefs_.wheel == 2) orbitView(v, io.MouseWheelH * 20, io.MouseWheel * 20);
+      else v.cam.zoomAt(std::pow(1 / prefs_.zoomFactor, io.MouseWheel), mx, my, pw, ph);
     }
+    // The mouse's fourth and fifth buttons run what they were given.
+    if (ImGui::IsMouseClicked(3) && !prefs_.button4.empty()) activeView_ = index, runMacro(prefs_.button4);
+    if (ImGui::IsMouseClicked(4) && !prefs_.button5.empty()) activeView_ = index, runMacro(prefs_.button5);
     // Begin a drag or a click.
     for (int b = 0; b < 3; ++b)
       if (ImGui::IsMouseClicked(b) && !(b == ImGuiMouseButton_Left && (gumballBusy || passive))) {
@@ -1034,18 +1058,28 @@ void App::viewport(ViewPanel& v, int index) {
   if (activeView_ == index && dragButton_ >= 0) {
     ImVec2 d = io.MouseDelta;
     float moved = std::hypot(m.x - dragStart_.x, m.y - dragStart_.y);
-    if (ImGui::IsMouseDown(dragButton_) && moved > 4 * uiPx() && !dragging_) {
+    const float drags = float(dragButton_ == ImGuiMouseButton_Left && objDrag_.armed ? prefs_.dragThreshold : 4) * uiPx();
+    // A held right button asks for the view's menu.
+    if (prefs_.holdMenu && dragButton_ == ImGuiMouseButton_Right && !dragging_ && hovered && ImGui::IsMouseDown(dragButton_) &&
+        io.MouseDownDuration[ImGuiMouseButton_Right] * 1000 >= prefs_.holdDelay) {
+      menuWanted_ = index;
+      dragButton_ = -1;
+    }
+    if (dragButton_ >= 0 && ImGui::IsMouseDown(dragButton_) && moved > drags && !dragging_) {
       dragging_ = true;
       if (dragButton_ != ImGuiMouseButton_Left && !v.locked) saveView(v);
     }
-    if (dragging_ && ImGui::IsMouseDown(dragButton_)) {
+    if (dragging_ && dragButton_ >= 0 && ImGui::IsMouseDown(dragButton_)) {
       if (dragButton_ == ImGuiMouseButton_Right) {
         // Rhino's navigation: right-drag turns a perspective view and slides a parallel one;
         // Shift slides, Ctrl zooms, Ctrl+Shift turns.
+        const bool ctrl = prefs_.swapPanZoom ? io.KeyShift : io.KeyCtrl, shift = prefs_.swapPanZoom ? io.KeyCtrl : io.KeyShift;
         if (v.locked) {
-        } else if (io.KeyCtrl && !io.KeyShift) {
+        } else if (ctrl && !shift) {
           v.cam.zoom(std::exp(double(d.y) * 0.008));
-        } else if (io.KeyCtrl) {
+        } else if (ctrl && prefs_.keepParallelFlat && !v.cam.perspective()) {
+          v.cam.pan(d.x * scale, d.y * scale, ph);
+        } else if (ctrl) {
           if (v.cam.kind != render::ViewKind::Perspective) {
             // A flat view that is turned becomes a free parallel view.
             Vec3 f = v.cam.forward();
@@ -1056,11 +1090,11 @@ void App::viewport(ViewPanel& v, int index) {
             v.cam.yawDeg = std::abs(f.z) > 0.99 ? -90 : std::atan2(-f.y, -f.x) * 180 / kPi;
             v.cam.pitchDeg = std::clamp(std::asin(std::clamp(-f.z, -1.0, 1.0)) * 180 / double(kPi), -89.5, 89.5);
           }
-          v.cam.orbit(d.x, d.y);
-        } else if (io.KeyShift || v.cam.kind != render::ViewKind::Perspective) {
+          orbitView(v, d.x, d.y);
+        } else if (shift || v.cam.kind != render::ViewKind::Perspective) {
           v.cam.pan(d.x * scale, d.y * scale, ph);
         } else {
-          v.cam.orbit(d.x, d.y);
+          orbitView(v, d.x, d.y);
         }
       } else if (dragButton_ == ImGuiMouseButton_Middle) {
         if (!v.locked) v.cam.pan(d.x * scale, d.y * scale, ph);
@@ -1073,7 +1107,7 @@ void App::viewport(ViewPanel& v, int index) {
         }
       }
     }
-    if (ImGui::IsMouseReleased(dragButton_)) {
+    if (dragButton_ >= 0 && ImGui::IsMouseReleased(dragButton_)) {
       if (!dragging_ && hovered) {
         if (dragButton_ == ImGuiMouseButton_Left) {
           if (commandWantsPoint()) {
@@ -1101,6 +1135,7 @@ void App::viewport(ViewPanel& v, int index) {
             auto hit = v.vr->pick(shownDoc(), v.cam, int(mx), int(my), int(5 * uiPx()), first);
             if (analysisDoc_ && hit.id && realId(hit.id) != hit.id) hit.id = realId(hit.id), hit.face = hit.edge = 0;
             if (!hit) hit.id = textHit(v, m);
+            if (hit && !prefs_.pickWithPoints && pointsOn_.count(hit.id)) hit = render::PickHit{};
             if (hit) {
               // The selection filter: a kind that is filtered out cannot be picked; look for
               // an allowed object under the cursor instead.
@@ -1141,7 +1176,7 @@ void App::viewport(ViewPanel& v, int index) {
                 }
                 if (hit) doc_.select(hit.id);
               }
-            } else if (hit && io.KeyCtrl && io.KeyShift) {
+            } else if (hit && io.KeyCtrl && io.KeyShift && prefs_.subObjects) {
               if (auto o = doc_.get(hit.id); o && (o->kind() == GeomKind::Mesh || o->subd))
                 hit.vertex = refVertex(meshVertexAt(v, hit.id, mx, my, pw, ph, 5 * uiPx()));
               pickSubObject(hit);
@@ -1165,8 +1200,9 @@ void App::viewport(ViewPanel& v, int index) {
           } else if (session_.status() == CommandSession::Status::Collecting) session_.enter();
           else repeatLast();
         } else if (dragButton_ == ImGuiMouseButton_Middle) {
-          radialOpen_ = true;
-          radialCenter_ = m;
+          if (prefs_.middleButton == 1 && !prefs_.middleBar.empty()) popupBar_ = prefs_.middleBar, popupBarNew_ = true;
+          else if (prefs_.middleButton == 2) runMacro(prefs_.middleMacro);
+          else if (prefs_.middleButton == 0) radialOpen_ = true, radialCenter_ = m;
         }
       } else if (objDrag_.active) {
         finishObjectDrag();
@@ -1180,7 +1216,9 @@ void App::viewport(ViewPanel& v, int index) {
           // Control points go before objects, as in Rhino.
         } else {
         // Left to right: window (whole object inside). Right to left: crossing (touching).
-        auto ids = rectSelect(v, sx, sy, mx, my, pw, ph, mx < sx);
+        const bool crossing = prefs_.dragBox == 1 || (prefs_.dragBox == 0 && mx < sx);
+        auto ids = rectSelect(v, sx, sy, mx, my, pw, ph, crossing);
+        if (!prefs_.pickWithPoints) std::erase_if(ids, [this](ObjectId id) { return pointsOn_.count(id) > 0; });
         if (commandWantsObjects()) {
           session_.feedObjects(ids);
           for (auto id : ids) doc_.select(id);
@@ -1205,8 +1243,11 @@ void App::viewport(ViewPanel& v, int index) {
   std::vector<render::OverlayLine> overlay;
   auto t1 = std::make_optional<trace::Timer>("view: lines to show");
   overlay = previewLines(v);  // in every view, as Rhino does
-  if (choice_.hover != kNoObject) addMoved(overlay, {choice_.hover}, [](const Vec3& p) { return p; }, Color{230, 30, 160});
-  if (objDrag_.active) addMoved(overlay, objDrag_.ids, [this](const Vec3& p) { return p + objDrag_.delta; }, Color{230, 120, 30});
+  if (choice_.hover != kNoObject) addMoved(overlay, {choice_.hover}, [](const Vec3& p) { return p; }, asColor(prefs_.colMenuHighlight));
+  if (prefs_.snapHighlight && pointWanted() && hoverValid_ && hoverSnap_.snapped && hoverSnap_.object != kNoObject)
+    addMoved(overlay, {hoverSnap_.object}, [](const Vec3& p) { return p; }, asColor(prefs_.colSelected));
+  const Color dragged = prefs_.colFeedback != Prefs{}.colFeedback ? asColor(prefs_.colFeedback) : Color{230, 120, 30};
+  if (objDrag_.active) addMoved(overlay, objDrag_.ids, [this](const Vec3& p) { return p + objDrag_.delta; }, dragged);
   for (auto& l : gumballPreview(index)) overlay.push_back(l);
   for (auto& l : curvatureOverlay()) overlay.push_back(l);
   for (auto& l : directionOverlay(v)) overlay.push_back(l);
@@ -1216,7 +1257,8 @@ void App::viewport(ViewPanel& v, int index) {
   v.opt.showHidden = showHiddenNow();
   applyPrintDisplay(v.opt);
   const bool photo = photos_.count(v.title) > 0 && modelView(index);
-  if (modelView(index)) v.opt.transparent = gradient_ || photo;
+  const bool coloured = modelView(index) && styleOf(v).background >= 2 && !v.opt.rendered;  // two or four colours
+  if (modelView(index)) v.opt.transparent = gradient_ || photo || coloured;
   layoutsUi_->prepare(v, index);
   if (passive) overlay.clear();
   t1.emplace("view: drawing the model");
@@ -1226,12 +1268,13 @@ void App::viewport(ViewPanel& v, int index) {
   const bool laid = overlay.size() <= kMostLaidOver;
   v.opt.sharpness = smooth_.sharpness(v, ImGui::GetTime());
   sculptShow(v, index);
-  if (!redrawOff_ && v.vr->render(shownDoc(), v.cam, v.opt, laid ? std::vector<render::OverlayLine>{} : overlay)) smooth_.drew = true;
+  if (!redrawOff_ && v.vr->render(shownDoc(), v.cam, styled(v), laid ? std::vector<render::OverlayLine>{} : overlay)) smooth_.drew = true;
   v.opt.sharpness = 1;
   t1.emplace("view: drawing over it");
   ImDrawList* dl = ImGui::GetWindowDrawList();
   layoutsUi_->underlay(v, index, dl, p0, avail);
   if (photo) photoBehind(v, dl, p0, avail);
+  else if (coloured) drawBackground(v, dl, p0, avail);
   else if (v.opt.transparent && modelView(index)) {
     auto shade = [&](float f) {
       const auto& b = v.opt.background;
@@ -1245,11 +1288,12 @@ void App::viewport(ViewPanel& v, int index) {
   renderOver(index, dl, p0, avail);
   sculptOverlay(v, index, dl, p0, avail, scale);
 
-  drawAnnotations(v, dl, p0, scale, pw, ph);
+  if (!modelView(index) || styleOf(v).annotations) drawAnnotations(v, dl, p0, scale, pw, ph);
   drawClipping(v, dl, p0, scale, pw, ph);
   if (viewWidgets_ && modelView(index)) namedViewWidgets(v, index, dl, p0, scale, pw, ph);
   if (!passive) {
     drawPreviewLabel(v, dl);
+    gumballMenu(index);
     gumballDraw(v, index, dl, p0, scale, pw, ph);
     if (gumball_.typedOpen && gumball_.view == index) gumballTypedInput();
     materialsUi_->handles().draw(v.cam, index, dl, p0, scale, pw, ph);

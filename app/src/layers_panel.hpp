@@ -52,6 +52,9 @@ class LayersPanel {
   bool sectionEditor(SectionStyle& s);
   void run(const std::function<void()>& f);   // prints what went wrong instead of throwing
   void newLayer(bool sub, bool random);
+ public:
+  Color newLayerColor{0, 0, 0};   // Options > Appearance
+ private:
   void startRename(LayerId id);
 
   Document& doc_;

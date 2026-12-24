@@ -271,7 +271,7 @@ void LayoutsUi::underlay(const ViewPanel& v, int index, ImDrawList* dl, ImVec2 p
   dl->AddRectFilled(p0, {p0.x + avail.x, p0.y + avail.y}, IM_COL32(118, 120, 124, 255));
   const ImVec2 a = toScreen(0, l->height), b = toScreen(l->width, 0);
   dl->AddRectFilled({a.x + 4 * u, a.y + 4 * u}, {b.x + 4 * u, b.y + 4 * u}, IM_COL32(0, 0, 0, 60));
-  dl->AddRectFilled(a, b, IM_COL32(255, 255, 255, 255));
+  dl->AddRectFilled(a, b, ink(a_.prefs_.colLayout));
   dl->AddRect(a, b, IM_COL32(60, 60, 60, 255));
   if (l->marginLeft + l->marginRight + l->marginTop + l->marginBottom > 0) {
     const ImVec2 c = toScreen(l->marginLeft, l->height - l->marginTop), d = toScreen(l->width - l->marginRight, l->marginBottom);

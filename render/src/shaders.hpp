@@ -145,7 +145,7 @@ struct LineOut {
 }
 
 @fragment fn fs_edge(i : LineOut) -> @location(0) vec4<f32> {
-  if (isClipped(i.rel)) { discard; }
+  if (isClipped(i.rel) || (i.edge == 0u && frame.clipInfo.y > 0.5)) { discard; }
   return obj.edgeColor;
 }
 
@@ -238,7 +238,7 @@ struct WideOut {
 fn dashEntry(k : u32) -> f32 { return obj.dash[k / 4u][k % 4u]; }
 
 @fragment fn fs_wide(i : WideOut) -> @location(0) vec4<f32> {
-  if (isClipped(i.rel)) { discard; }
+  if (isClipped(i.rel) || (i.edge == 0u && frame.clipInfo.y > 0.5)) { discard; }
   let n = u32(obj.line.y);
   if (n > 1u) {
     let mm = i.along / max(obj.line.z, 1e-9);
@@ -362,7 +362,7 @@ struct ManyLine {
 }
 @fragment fn fs_many_edges(i : ManyLine) -> @location(0) vec4<f32> {
   take(i.row);
-  if (isClipped(i.rel)) { discard; }
+  if (isClipped(i.rel) || (i.edge == 0u && frame.clipInfo.y > 0.5)) { discard; }
   return obj.edgeColor;
 }
 @fragment fn fs_many_edges_pick(i : ManyLine) -> @location(0) vec2<u32> {

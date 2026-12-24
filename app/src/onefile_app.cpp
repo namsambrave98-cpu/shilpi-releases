@@ -446,7 +446,9 @@ void App::openFile(const std::string& path, bool importing) {
         return;
       }
     }
-    auto go = [this, path] { openProject(path, persona_ != Persona::Draft); };
+    auto go = [this, path] {
+      if (openProject(path, persona_ != Persona::Draft)) startupDue_ = true, isoSeen_ = doc_.lastCreated();  // Options > General
+    };
     // On the 3D side one file is open at a time: ask about the one that gives way.
     if (persona_ != Persona::Draft) askFor({project_}, go);
     else go();

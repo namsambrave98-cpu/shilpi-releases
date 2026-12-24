@@ -232,7 +232,7 @@ bool App::offerChoice(const ViewPanel& v, double mx, double my, std::uint32_t pw
     if (have.count(f.id)) continue;                          // the rest of a group already in the list
     for (auto g : withGroups({f.id})) have.insert(g);
     c.ids.push_back(f.id);
-    if (c.ids.size() == 20) break;
+    if (int(c.ids.size()) == (prefs_.menuAutoHeight ? prefs_.menuMax : prefs_.menuCount)) break;
   }
   if (c.ids.size() < 2) return false;
   c.at = at, c.fresh = true;
@@ -258,27 +258,44 @@ void App::choiceMenu() {
   if (std::exchange(choice_.fresh, false)) ImGui::OpenPopup("##which");
   choice_.hover = kNoObject;
   const float u = uiPx();
-  ImGui::SetNextWindowPos({choice_.at.x + 10 * u, choice_.at.y + 6 * u}, ImGuiCond_Appearing);
-  if (!ImGui::BeginPopup("##which")) return void(choice_ = Choice{});
+  const bool stays = !prefs_.menuAtCursor && pickMenuAt_.x >= 0;
+  const ImVec2 at = stays ? pickMenuAt_ : ImVec2{choice_.at.x + float(prefs_.menuX) * u, choice_.at.y + float(prefs_.menuY) * u};
+  ImGui::SetNextWindowPos(at, ImGuiCond_Appearing);
+  if (!prefs_.menuTitle) ImGui::PushStyleVar(ImGuiStyleVar_PopupBorderSize, 0);
+  const bool open = ImGui::BeginPopup("##which");
+  if (!prefs_.menuTitle) ImGui::PopStyleVar();
+  if (!open) return void(choice_ = Choice{});
+  pickMenuAt_ = ImGui::GetWindowPos();
+  if (prefs_.menuTitle) ImGui::TextDisabled("Pick one"), ImGui::Separator();
   ObjectId pick = kNoObject;
   for (std::size_t i = 0; i < choice_.ids.size(); ++i) {
     auto o = doc_.get(choice_.ids[i]);
     if (!o) continue;
     const Color c = doc_.displayColor(*o);
     const ImVec2 p = ImGui::GetCursorScreenPos();
-    std::string name = geomKindName(o->kind()) + (o->name.empty() ? std::string() : "  " + o->name);
-    if (!o->groups.empty()) name += "  (group)";
+    std::string name = geomKindName(o->kind());
+    if (prefs_.menuText == 0 && !o->name.empty()) name += "  " + o->name;
+    if (prefs_.menuText == 1)
+      if (const Layer* l = doc_.layer(o->layer)) name += "  on " + l->name;
+    if (!o->groups.empty() && prefs_.menuText != 2) name += "  (group)";
     if (ImGui::Selectable(("     " + name + "##" + std::to_string(o->id)).c_str())) pick = o->id;
-    if (ImGui::IsItemHovered()) choice_.hover = o->id;
+    if (ImGui::IsItemHovered() && prefs_.menuHighlight) choice_.hover = o->id;
     const float h = ImGui::GetTextLineHeight();
     ImGui::GetWindowDrawList()->AddRectFilled({p.x + 2 * u, p.y + 2 * u}, {p.x + h - 2 * u, p.y + h - 2 * u}, IM_COL32(c.r, c.g, c.b, 255), 2 * u);
   }
   ImGui::Separator();
+  bool all = prefs_.menuSelectAll && ImGui::Selectable("     Select all");
   if (ImGui::Selectable("     None")) ImGui::CloseCurrentPopup();
   const bool add = choice_.add, away = choice_.away;
-  if (pick != kNoObject) ImGui::CloseCurrentPopup();
+  if (pick != kNoObject || all) ImGui::CloseCurrentPopup();
   ImGui::EndPopup();
-  if (pick != kNoObject) choice_ = Choice{}, pickObject(pick, add, away);
+  if (all) {
+    const std::vector<ObjectId> ids = choice_.ids;
+    choice_ = Choice{};
+    for (std::size_t i = 0; i < ids.size(); ++i) pickObject(ids[i], add || i > 0, away);
+  } else if (pick != kNoObject) {
+    choice_ = Choice{}, pickObject(pick, add, away);
+  }
 }
 
 void App::applyFilterChange() {
@@ -291,7 +308,12 @@ void App::applyFilterChange() {
 }
 
 void App::loadPrefs() {
-  auto s = loadModelSettings();
+  startValues_ = prefValues();
+  useValues(loadModelSettings());
+}
+
+void App::useValues(const std::map<std::string, std::string>& s) {
+  readPrefs(prefs_, s);
   auto b = [&](const char* k, bool& v) {
     if (auto it = s.find(k); it != s.end()) v = it->second == "1";
   };
@@ -396,9 +418,10 @@ void App::loadPrefs() {
   if (auto it = s.find("cplane.automode"); it != s.end()) autoMode_ = std::clamp(std::atoi(it->second.c_str()), 0, 2);
   if (auto it = s.find("gumball.align"); it != s.end())
     gumballAlign_ = it->second == "World" ? GumballAlign::World : GumballAlign::CPlane;
+  prefsChanged();
 }
 
-void App::savePrefs() const {
+std::map<std::string, std::string> App::prefValues() const {
   std::map<std::string, std::string> s;
   auto b = [&](const char* k, bool v) { s[k] = v ? "1" : "0"; };
   b("snap.osnap", snaps_.osnap);
@@ -492,7 +515,10 @@ void App::savePrefs() const {
   s["gumball.align"] = gumballAlign_ == GumballAlign::World ? "World" : "CPlane";
   s["drag.mode"] = std::to_string(dragMode_);
   for (auto& [k, v] : windowLayouts_) s["layout." + k] = v;
-  saveModelSettings(s);
+  writePrefs(prefs_, s);
+  return s;
 }
+
+void App::savePrefs() const { saveModelSettings(prefValues()); }
 
 }  // namespace ak::app

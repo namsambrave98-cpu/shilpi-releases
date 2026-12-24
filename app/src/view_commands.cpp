@@ -450,6 +450,12 @@ bool App::viewCommand(const std::string& line) {
     if (name.empty()) return print("NamedView Save, Restore or Delete <name>, or List"), true;
     if (a == "save") {
       doc_.setNote("view:" + name, saveCamera(v.cam));
+      const Plane at = v.cam.cplane();
+      std::ostringstream plane;
+      plane.precision(17);
+      plane << at.origin.x << ' ' << at.origin.y << ' ' << at.origin.z << ' ' << at.xAxis.x << ' ' << at.xAxis.y << ' ' << at.xAxis.z << ' '
+            << at.yAxis.x << ' ' << at.yAxis.y << ' ' << at.yAxis.z;
+      doc_.setNote("viewplane:" + name, plane.str());
       print("Saved view " + name + " (it is kept in the file)");
     } else if (a == "restore") {
       auto it = doc_.state().notes.find("view:" + name);
@@ -458,11 +464,19 @@ bool App::viewCommand(const std::string& line) {
       render::Camera c = v.cam;
       if (!loadCamera(it->second, c)) return print("That view could not be read"), true;
       c.customCPlane = v.cam.customCPlane;
+      if (!prefs_.namedProjection) c.kind = v.cam.kind, c.parallel = v.cam.parallel, c.fovYDeg = v.cam.fovYDeg;
+      if (auto plane = doc_.state().notes.find("viewplane:" + name); prefs_.namedCPlane && plane != doc_.state().notes.end()) {
+        std::istringstream in(plane->second);
+        Plane at;
+        if (in >> at.origin.x >> at.origin.y >> at.origin.z >> at.xAxis.x >> at.xAxis.y >> at.xAxis.z >> at.yAxis.x >> at.yAxis.y >> at.yAxis.z)
+          c.customCPlane = at;
+      }
       v.cam = c;
       v.title = render::viewName(c.kind);
     } else if (a == "delete") {
       if (!doc_.state().notes.count("view:" + name)) return print("No view called " + name), true;
       doc_.removeNote("view:" + name);
+      doc_.removeNote("viewplane:" + name);
       print("Deleted view " + name);
     } else {
       print("NamedView Save, Restore or Delete <name>, or List");

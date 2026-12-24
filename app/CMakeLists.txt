@@ -33,6 +33,9 @@ add_executable(akriti WIN32 MACOSX_BUNDLE
   src/rhino_keys.cpp
   src/rhino_import.cpp
   src/options.cpp
+  src/options_pages.cpp
+  src/prefs.cpp
+  src/prefs_app.cpp
   src/toolbars_ui.cpp
   src/pen_touch.cpp
   src/sculpt_app.cpp

@@ -49,7 +49,7 @@ Click an object to select it. Drag a box from left to right for a **window**
 (only objects wholly inside are picked) or from right to left for a
 **crossing** (anything the box touches, hidden or not). A drag that starts on
 an object moves it, as in Rhino; hold Alt before you press to draw a box from
-there, or choose *Only picked objects move* under Options, Mouse and Selection.
+there, or choose *Only picked objects move* under Options, Mouse.
 Tap or hold Alt while dragging to leave a copy. When several objects lie under
 a click, a small list asks which one, and shows each as you point at it. The **selection
 filter** (*Filter* in the status bar) sets which kinds can be picked: points,
@@ -516,7 +516,7 @@ programs show them too.
 
 ### Options, notes and copies
 
-- `Options` holds the settings of the file (units, tolerance, scales) and of Shilpi: appearance, view, mouse, snaps, gumball, keys, aliases, toolbars, the drafting screen and files. The box at its top finds a setting by name.
+- `Options` holds the settings of the file (units, tolerance, scales) and of Shilpi, listed as Rhino lists them: Advanced (every setting by name), Alerter, Aliases, Appearance, Display Modes, the drafting screen, Files, General, Keyboard; under Modeling Aids Snaps, Nudge, SmartTrack and Guides, Cursor ToolTips and Gumball; then Mouse, Rendering, Selection Menu, Toolbars and View. The box at its top finds a page by what is on it.
 - Unsaved work is kept soon after each change and every 10 minutes. If Shilpi closes by accident or
   with a fault, `Autosave Recover` opens the newest copy.
 - **A long command** shows a small window with its name and the time. **Esc** cancels it and leaves

@@ -195,7 +195,7 @@ void LayersPanel::newLayer(bool sub, bool random) {
     LayerId at = !selected().empty() ? selected().back() : doc_.state().currentLayer;
     auto* l = doc_.layer(at);
     LayerId parent = sub ? at : l ? l->parent : kNoLayer;
-    Color c = random ? layers::randomColor(colourSeed_++) : Color{0, 0, 0};
+    Color c = random ? layers::randomColor(colourSeed_++) : newLayerColor;
     LayerId id = layers::create(doc_, parent, "", c, sub ? std::nullopt : std::optional<LayerId>(at));
     sel_ = {id};
     anchor_ = cursor_ = id;

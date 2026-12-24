@@ -37,16 +37,25 @@ constexpr Page kPages[] = {
     {"Document Properties", "Linetypes and Hatch", "linetype scale print width annotation styles dimensions lines"},
     {"Document Properties", "Notes and User Text", "summary about file"},
     {"Document Properties", "Units", "tolerance millimetre feet inch metre"},
-    {AK_APP_NAME " Options", "Aliases", "short names commands abbreviations"},
-    {AK_APP_NAME " Options", "Appearance", "theme dark light colour icons size interface tabs panels menus"},
+    {AK_APP_NAME " Options", "Advanced", "all settings every filter modified names values"},
+    {AK_APP_NAME " Options", "Alerter", "long command sound flash done finished seconds notify"},
+    {AK_APP_NAME " Options", "Aliases", "short names commands abbreviations import export"},
+    {AK_APP_NAME " Options", "Appearance", "theme dark light colour color background grid axis selected locked layer crosshair icons size interface tabs panels menus"},
+    {AK_APP_NAME " Options", "Display Modes", "wireframe shaded rendered ghosted background gradient edges isocurves width point size transparency"},
     {AK_APP_NAME " Options", "Drafting Screen", "2d crosshair pickbox grips snap reach right click wheel"},
-    {AK_APP_NAME " Options", "Files", "autosave template export import backup defaults"},
-    {AK_APP_NAME " Options", "Gumball", "nudge arrows move align world dragging"},
+    {AK_APP_NAME " Options", "Files", "autosave template export import backup defaults texture picture folders search paths"},
+    {AK_APP_NAME " Options", "General", "startup commands repeat isocurves density options window updates privacy"},
     {AK_APP_NAME " Options", "Keyboard", "shortcuts keys ctrl function"},
-    {AK_APP_NAME " Options", "Modeling Aids", "osnap object snaps ortho planar smarttrack grid snap tracking elevator tab"},
-    {AK_APP_NAME " Options", "Mouse and Selection", "drag window crossing copy alt pick click filter pen touch selection menu"},
-    {AK_APP_NAME " Options", "Toolbars", "buttons icons tabs customise customize move"},
-    {AK_APP_NAME " Options", "View", "display zoom linetypes background gradient camera border crosshair"},
+    {"Modeling Aids", "Snaps", "osnap object snaps ortho planar grid snap elevator tab construction plane universal apparent intersection"},
+    {"Modeling Aids", "Nudge", "arrows move step alt uvn control polygon"},
+    {"Modeling Aids", "SmartTrack and Guides", "tracking lines smart point guide ortho tangent perpendicular"},
+    {"Modeling Aids", "Cursor ToolTips", "tooltip distance point angle prompt beside cursor"},
+    {"Modeling Aids", "Gumball", "widget handles arrows arcs scale plane size colour snapping"},
+    {"More", "Mouse", "drag window crossing middle button wheel right hold context copy alt pick click filter pen touch threshold"},
+    {"More", "Rendering", "raytraced render settings sun ground"},
+    {"More", "Selection Menu", "which one pick list overlapping objects highlight"},
+    {"More", "Toolbars", "buttons icons tabs customise customize move lock containers"},
+    {"More", "View", "pan zoom rotate named views viewport linked lens maximize linetypes camera border"},
 };
 
 // Short names that people coming from Rhino have in their fingers.
@@ -110,6 +119,8 @@ void App::runMacro(const std::string& text) {
 
 // The page that a name of Rhino's means ("ModelingAids", "PlugIns"); "" when there is none like it.
 std::string App::optionsPageFor(const std::string& word) {
+  if (word == "modelingaids" || word == "osnap") return "Snaps";
+  if (word == "colors" || word == "colours") return "Appearance";
   std::string best;
   for (auto& p : kPages) {
     std::string n;
@@ -122,7 +133,7 @@ std::string App::optionsPageFor(const std::string& word) {
 }
 
 void App::optionsAt(const std::string& page) {
-  if (!page.empty()) optionsPage_ = page;
+  if (!page.empty()) optionsPage_ = page == "Modeling Aids" ? "Snaps" : page == "Mouse and Selection" ? "Mouse" : page;
   else if (!showOptions_ && persona_ == Persona::Draft) optionsPage_ = "Drafting Screen";
   showOptions_ = true;
   optionsFind_.clear();
@@ -262,6 +273,7 @@ void App::optionsWindow() {
       double rows = cmdRows_;
       number("Lines of history above the command box", rows, 1, 20);
       cmdRows_ = std::round(rows);
+      changed |= prefPage(page, k);
     } else if (page == "View") {
       changed |= ImGui::Checkbox("Crosshair across the view", &crosshair_);
       changed |= ImGui::Checkbox("Show linetypes", &linetypeDisplay_);
@@ -269,7 +281,27 @@ void App::optionsWindow() {
       changed |= ImGui::Checkbox("Status bar shows world coordinates", &worldCoords_);
       number("Zoom Extents border", render::Camera::extentsBorder, 0.5, 5);
       note("1.1 leaves a tenth free round the model.");
-    } else if (page == "Mouse and Selection") {
+      changed |= prefPage(page, k);
+    } else if (page == "Display Modes") {
+      displayModePage(k);
+    } else if (page == "Advanced") {
+      advancedPage(k);
+    } else if (page == "Alerter") {
+      note("Commands that keep the window busy for a while can tell you when they are done.");
+      changed |= prefPage(page, k);
+    } else if (page == "General") {
+      changed |= prefPage(page, k);
+      ImGui::SeparatorText("Updates");
+      if (ImGui::Button("Check for updates now...")) updates_.open();
+      ImGui::SeparatorText("Privacy");
+      note(AK_APP_NAME " sends no usage statistics. It goes online only to look for updates, and for the AI tab when you use it.");
+    } else if (page == "Rendering") {
+      note("How Rendered views and pictures are made is set in the Rendering panel.");
+      if (ImGui::Button("Open render settings...")) runCommandLine("RenderSettings");
+    } else if (page == "Selection Menu") {
+      changed |= ImGui::Checkbox("Ask which one when objects lie over each other", &choiceList_);
+      changed |= prefPage(page, k);
+    } else if (page == "Mouse") {
       ImGui::TextUnformatted("A drag that starts on an object that is not picked");
       int only2 = dragSelectedOnly_;
       changed |= ImGui::RadioButton("moves it, as in Rhino", &only2, 0);
@@ -279,13 +311,13 @@ void App::optionsWindow() {
       ImGui::Spacing();
       changed |= ImGui::Checkbox("Dragging always makes a copy", &dragCopies_);
       number("Strength of a drag (%)", dragStrength_, 1, 100);
-      changed |= ImGui::Checkbox("Ask which one when objects lie over each other", &choiceList_);
+      changed |= prefPage(page, k);
       ImGui::SeparatorText("What can be picked");
       if (ImGui::Checkbox("Use the selection filter", &selFilter_.on)) applyFilterChange();
       note("The filter's own boxes are in the bar at the bottom, under Filter.");
       ImGui::SeparatorText("Pen and fingers");
       note("A pen works like the mouse; its side button is the right button. One finger picks and drags, two slide and zoom, three turn the view, and a long press is the right button.");
-    } else if (page == "Modeling Aids") {
+    } else if (page == "Snaps") {
       changed |= ImGui::Checkbox("Object snaps", &snaps_.osnap);
       if (ImGui::BeginTable("snaps", 3)) {
         for (auto& n : snapNames()) {
@@ -294,12 +326,12 @@ void App::optionsWindow() {
         }
         ImGui::EndTable();
       }
+      changed |= ImGui::Checkbox("Snap to meshes", &snaps_.meshes);
       changed |= ImGui::Checkbox("Project snaps onto the construction plane", &snaps_.project);
       changed |= ImGui::Checkbox("Snap to locked objects", &snapLocked_);
       changed |= ImGui::Checkbox("Snap to points behind surfaces", &snapOccluded_);
       number("Reach of snaps (pixels)", snaps_.radiusPx, 2, 100);
-      ImGui::SeparatorText("Tracking");
-      changed |= ImGui::Checkbox("SmartTrack: rest on a point and lines through it hold the cursor", &smartTrack_);
+      ImGui::SeparatorText("Grid snap and ortho");
       changed |= ImGui::Checkbox("Ortho", &snaps_.ortho);
       number("Ortho angle (degrees)", snaps_.orthoAngle, 1, 180);
       changed |= ImGui::Checkbox("Ortho holds upwards too", &orthoUp_);
@@ -307,6 +339,19 @@ void App::optionsWindow() {
       changed |= ImGui::Checkbox("Grid snap", &snaps_.grid);
       number("Grid snap spacing (mm)", snaps_.gridStep, 1e-6, 1e6);
       note("While a point is asked for: Shift turns Ortho the other way, Tab locks the direction, Ctrl+click starts the elevator, Alt turns object snaps the other way.");
+      changed |= prefPage(page, k);
+    } else if (page == "SmartTrack and Guides") {
+      changed |= ImGui::Checkbox("SmartTrack: rest on a point and lines through it hold the cursor", &smartTrack_);
+      changed |= ImGui::Checkbox("Crosshair across the view", &crosshair_);
+      changed |= prefPage(page, k);
+    } else if (page == "Cursor ToolTips") {
+      changed |= prefPage(page, k);
+    } else if (page == "Nudge") {
+      changed |= prefPage(page, k);
+      ImGui::SeparatorText("Steps (mm)");
+      number("on their own", nudgeStep_[0], 1e-6, 1e6);
+      number("with Ctrl", nudgeStep_[1], 1e-6, 1e6);
+      number("with Shift", nudgeStep_[2], 1e-6, 1e6);
     } else if (page == "Gumball") {
       changed |= ImGui::Checkbox("Gumball", &gumballOn_);
       bool world = gumballAlign_ == GumballAlign::World;
@@ -317,10 +362,7 @@ void App::optionsWindow() {
       static const char* level[] = {"the construction plane", "the world XY plane", "the screen"};
       ImGui::SetNextItemWidth(200 * k);
       if (ImGui::Combo("##level", &dragMode_, level, 3)) changed = true;
-      ImGui::SeparatorText("Alt+arrow keys move by (mm)");
-      number("on their own", nudgeStep_[0], 1e-6, 1e6);
-      number("with Ctrl", nudgeStep_[1], 1e-6, 1e6);
-      number("with Shift", nudgeStep_[2], 1e-6, 1e6);
+      changed |= prefPage(page, k);
     } else if (page == "Keyboard") {
       keysPage(k);
     } else if (page == "Aliases") {
@@ -330,7 +372,7 @@ void App::optionsWindow() {
       toolbarsPage(k);
     } else if (page == "Drafting Screen") {
       draft_->settings();
-    } else {
+    } else if (page == "Files") {
       number("Keep unsaved work every (minutes)", autosaveMinutes_, 0, 1000);
       note("0 turns it off. If " AK_APP_NAME " closes by accident, Autosave Recover opens the copy.");
       if (ImGui::Button("New files start as this one")) moreCommand("SaveAsTemplate");
@@ -350,8 +392,9 @@ void App::optionsWindow() {
         if (ImGui::Button("Put them back")) moreCommand("Reset Yes"), lastCommand("Reset Yes"), applyTheme(persona_ != Persona::Draft && lightTheme_), ImGui::CloseCurrentPopup();
         ImGui::EndPopup();
       }
+      changed |= prefPage(page, k);
     }
-    if (changed) savePrefs();
+    if (changed) savePrefs(), prefsChanged();
     ImGui::PopItemWidth();
     ImGui::EndChild();
   }
@@ -413,13 +456,21 @@ void App::keysPage(float k) {
   const std::string f = lower(keyFind_);
   if (!screen && ImGui::Button("From Rhino...")) importRhino("");
   if (!screen && ImGui::IsItemHovered()) ImGui::SetTooltip("Bring in your keyboard shortcuts and aliases from Rhino");
-  if (ImGui::BeginTable("keys", 4, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_ScrollY)) {
+  if (ImGui::BeginTable("keys", 4, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_ScrollY | ImGuiTableFlags_Sortable | ImGuiTableFlags_SortTristate)) {
     ImGui::TableSetupScrollFreeze(0, 1);
     ImGui::TableSetupColumn("Keys", ImGuiTableColumnFlags_WidthStretch, 0.22f);
     ImGui::TableSetupColumn("Command", ImGuiTableColumnFlags_WidthStretch, 0.34f);
-    ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthStretch, 0.36f);
-    ImGui::TableSetupColumn("##x", ImGuiTableColumnFlags_WidthStretch, 0.08f);
+    ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthStretch | ImGuiTableColumnFlags_NoSort, 0.36f);
+    ImGui::TableSetupColumn("##x", ImGuiTableColumnFlags_WidthStretch | ImGuiTableColumnFlags_NoSort, 0.08f);
     ImGui::TableHeadersRow();
+    if (auto* sort = ImGui::TableGetSortSpecs(); sort && sort->SpecsCount > 0) {
+      const int column = sort->Specs[0].ColumnIndex;
+      const bool down = sort->Specs[0].SortDirection == ImGuiSortDirection_Descending;
+      std::stable_sort(all.begin(), all.end(), [&](const Shortcut& a, const Shortcut& b) {
+        const std::string x = lower(column ? a.command : a.chord), y = lower(column ? b.command : b.chord);
+        return down ? y < x : x < y;
+      });
+    }
     std::string back;
     for (auto& s : all) {
       if (!f.empty() && lower(s.chord + " " + s.command + " " + s.about).find(f) == std::string::npos) continue;
@@ -476,6 +527,7 @@ void App::aliasesPage(float k) {
   else ImGui::TextDisabled(screen ? "Type the short name in the drawing and Enter runs the command." : "The command may have its options with it: Zoom Extents. The name of a macro works too.");
   if (!screen && ImGui::Button("From Rhino...")) importRhino("");
   if (!screen && ImGui::IsItemHovered()) ImGui::SetTooltip("Bring in your keyboard shortcuts and aliases from Rhino");
+  if (!screen) ImGui::SameLine(), aliasButtons();
   if (!ImGui::BeginTable("aliases", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_ScrollY)) return;
   ImGui::TableSetupScrollFreeze(0, 1);
   ImGui::TableSetupColumn("Short name", ImGuiTableColumnFlags_WidthStretch, 0.25f);
@@ -548,6 +600,7 @@ void App::toolbarsPage(float k) {
   ImGui::TextWrapped("Drag buttons to move them, here or on the toolbars themselves. Drag one off to take it away, or a command from the list below to add it. Drag a toolbar by its tab to dock it at any side or let it float.");
   ImGui::PopStyleColor();
   ImGui::Checkbox("The left side follows the picked tab", &l.follow);
+  ImGui::Checkbox("Lock toolbars, so that nothing is dragged by accident", &l.locked);
   if (const std::string tab = tabOf(bar->name); !tab.empty()) ImGui::TextDisabled("Shows on the left while the %s tab is picked.", tab.c_str());
   if (!standard) {
     static std::string name, of;

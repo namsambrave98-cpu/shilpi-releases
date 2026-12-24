@@ -459,7 +459,7 @@ void App::pointsUpdate(ViewPanel& v, int index, ImVec2 p0, float scale, std::uin
     aids_.elevator.reset();
   }
   cpDrag_.delta = hoverSnap_.point - cpDrag_.anchor;
-  if (std::hypot(m.x - cpDrag_.pressAt.x, m.y - cpDrag_.pressAt.y) <= 3) cpDrag_.delta = {};
+  if (std::hypot(m.x - cpDrag_.pressAt.x, m.y - cpDrag_.pressAt.y) <= float(prefs_.pointDragThreshold) * 0.75f * uiPx()) cpDrag_.delta = {};
   if (ImGui::IsMouseReleased(ImGuiMouseButton_Left)) {
     cpDrag_.active = false;
     if (cpDrag_.delta.length() < 1e-9) return;

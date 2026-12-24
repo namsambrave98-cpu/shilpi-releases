@@ -746,6 +746,9 @@ void ViewportRenderer::writeObjectUniforms(const Document& doc, const Camera& ca
     if (opt.live && opt.live->replaces(o.id)) return false;
     if (o.space != opt.view.space() || o.hidden || hiddenHere.count(o.id)) return false;
     if (opt.printDisplay && clip::isClippingPlane(o)) return false;          // they cut, but do not print
+    if (!opt.curves && o.kind() == GeomKind::Curve && !clip::isClippingPlane(o)) return false;
+    if (!opt.lights && o.kind() == GeomKind::Light) return false;
+    if (!opt.clippingPlanes && clip::isClippingPlane(o)) return false;       // hidden, but still cutting
     auto* k = look(o);
     return !k || k->visible;
   };
@@ -814,18 +817,22 @@ void ViewportRenderer::writeObjectUniforms(const Document& doc, const Camera& ca
     bool curveLike = entry.indexCount == 0;
     Color face = c;
     if (!curveLike && int(c.r) + c.g + c.b < 90) face = Color{205, 205, 200};
+    if (!curveLike && opt.faceColor && !opt.printDisplay) face = *opt.faceColor;
     if (sel) face = Color{std::uint8_t((face.r + opt.selection.r) / 2), std::uint8_t((face.g + opt.selection.g) / 2),
                           std::uint8_t((face.b + opt.selection.b) / 2)};
     // Locked objects are drawn greyed, like Rhino's locked colour.
     const bool locked = o->locked || (look(*o) && look(*o)->locked);
-    if (locked && !sel && !opt.printDisplay)
-      face = Color{std::uint8_t((face.r + 2 * 160) / 3), std::uint8_t((face.g + 2 * 160) / 3), std::uint8_t((face.b + 2 * 160) / 3)};
+    auto greyed = [](Color a, Color b, int less) {
+      return Color{std::uint8_t((a.r + 2 * std::max(0, b.r - less)) / 3), std::uint8_t((a.g + 2 * std::max(0, b.g - less)) / 3),
+                   std::uint8_t((a.b + 2 * std::max(0, b.b - less)) / 3)};
+    };
+    if (locked && !sel && !opt.printDisplay) face = greyed(face, opt.lockedColor, 0);
     if (hiddenLine && !ghost) face = paper;
     // An object's own display mode wins over the view's.
     const std::string& own = o->plot.display;
     const Look mine = curveLike || pick || hiddenLine || ghost || own.empty() ? Look::View : own == "Wireframe" ? Look::None : own == "Ghosted" ? Look::Clear : own == "Shaded" || !realReady_ ? Look::Plain : Look::Real;
     looks_.push_back(mine);
-    setColor(u.color, face, (opt.xray || ghost || mine == Look::Clear) ? 0.35f : 1.0f);
+    setColor(u.color, face, ghost ? 0.35f : (opt.xray || mine == Look::Clear) ? opt.ghostOpacity : 1.0f);
     if (!curveLike && (mine == Look::Real || (opt.rendered && mine == Look::View))) {
       if (sel) setColor(u.color2, opt.selection, 0.18f), face = c;
       setColor(u.color, face, ghost ? 0.35f : 1.0f);
@@ -834,14 +841,15 @@ void ViewportRenderer::writeObjectUniforms(const Document& doc, const Camera& ca
       if (!ghost) addDraws(doc, cam, key, *o, entry, slotToId_.size() - 1);
     }
     ghost_.push_back(ghost);
-    Color ec = sel ? opt.selection : (curveLike || wire || hiddenLine || opt.printDisplay) ? lineColor(*o) : opt.edgeColor;
-    if (locked && !sel && !opt.printDisplay) ec = Color{std::uint8_t((ec.r + 2 * 150) / 3), std::uint8_t((ec.g + 2 * 150) / 3), std::uint8_t((ec.b + 2 * 150) / 3)};
+    const bool ownColor = curveLike || hiddenLine || opt.printDisplay || (wire ? !opt.wireOneColor : opt.edgesOwnColor);
+    Color ec = sel ? opt.selection : ownColor ? lineColor(*o) : opt.edgeColor;
+    if (locked && !sel && !opt.printDisplay) ec = greyed(ec, opt.lockedColor, 10);
     if (ghost && !sel) ec = Color{150, 150, 160};
     setColor(u.edgeColor, ec, 1.0f);
     u.ids[0] = std::uint32_t(slotToId_.size());
     u.ids[2] = clip::isClippingPlane(*o) ? ~0u : spared(clips, *o);
     SlotLine line;
-    line.width = opt.printDisplay ? std::max(1.0f, float(pen * opt.pixelsPerMm)) : 1.0f;
+    line.width = opt.printDisplay ? std::max(1.0f, float(pen * opt.pixelsPerMm)) : curveLike ? opt.curveWidth : opt.edgeWidth;
     setLine(u, *o, line.width, &doc.linetypeOf(*o));
     line.wide = line.width > 1.25f || u.line[1] > 1.5f || opt.hiddenDashed;
     line.picked = sel;
@@ -1223,6 +1231,7 @@ void ViewportRenderer::drawWide(WGPURenderPassEncoder pass, const SceneCache::En
 void ViewportRenderer::gridLines(const Camera& cam, const DisplayOptions& opt, std::vector<float>& out) const {
   Plane cp = cam.cplane();
   double mmpp = cam.mmPerPixel(std::max<double>(h_, 1));
+  auto unit = [](std::uint8_t v) { return float(v) / 255.f; };
   // Minor spacing: the power of ten that keeps lines at least ~12 px apart.
   double minor = std::pow(10.0, std::ceil(std::log10(std::max(mmpp * 12 * pictureScale_, 1e-6))));
   double major = minor * 10;
@@ -1249,12 +1258,14 @@ void ViewportRenderer::gridLines(const Camera& cam, const DisplayOptions& opt, s
     double u = cu + i * minor, v = cv + i * minor;
     bool mu = std::abs(std::remainder(u, major)) < minor * 0.01, mv = std::abs(std::remainder(v, major)) < minor * 0.01;
     bool axisU = opt.axes && std::abs(u) < minor * 0.01, axisV = opt.axes && std::abs(v) < minor * 0.01;
-    float gu = mu ? 0.42f : 0.62f, gv = mv ? 0.42f : 0.62f;
+    const Color gu = mu ? opt.gridMajor : opt.gridMinor, gv = mv ? opt.gridMajor : opt.gridMinor;
     // Line of constant u (parallel to the y axis)
-    if (axisU) push(cp.toWorld(u, cv - ext), cp.toWorld(u, cv + ext), 0.15f, 0.55f, 0.15f, 1.0f);
-    else push(cp.toWorld(u, cv - ext), cp.toWorld(u, cv + ext), gu, gu, gu, mu ? 0.9f : 0.6f);
-    if (axisV) push(cp.toWorld(cu - ext, v), cp.toWorld(cu + ext, v), 0.70f, 0.15f, 0.15f, 1.0f);
-    else push(cp.toWorld(cu - ext, v), cp.toWorld(cu + ext, v), gv, gv, gv, mv ? 0.9f : 0.6f);
+    const Color& y = opt.axisY;
+    const Color& x = opt.axisX;
+    if (axisU) push(cp.toWorld(u, cv - ext), cp.toWorld(u, cv + ext), unit(y.r), unit(y.g), unit(y.b), 1.0f);
+    else push(cp.toWorld(u, cv - ext), cp.toWorld(u, cv + ext), unit(gu.r), unit(gu.g), unit(gu.b), mu ? 0.9f : 0.6f);
+    if (axisV) push(cp.toWorld(cu - ext, v), cp.toWorld(cu + ext, v), unit(x.r), unit(x.g), unit(x.b), 1.0f);
+    else push(cp.toWorld(cu - ext, v), cp.toWorld(cu + ext, v), unit(gv.r), unit(gv.g), unit(gv.b), mv ? 0.9f : 0.6f);
   }
 }
 
@@ -1368,6 +1379,7 @@ bool ViewportRenderer::render(const Document& doc, const Camera& cam, const Disp
   fu.params[1] = opt.rendered ? 1.0f : opt.hiddenLine ? 2.0f : 0.0f;
   fu.params[2] = float(opt.analysis);
   fu.params[3] = opt.curvatureRed;
+  fu.clipInfo[1] = opt.isocurves ? 0.f : 1.f;   // lines with edge number 0 are isocurves
   wgpuQueueWriteBuffer(gpu_.queue(), frameBuf_, 0, &fu, sizeof fu);
 
   timed.emplace("  render: objects");
@@ -1385,13 +1397,13 @@ bool ViewportRenderer::render(const Document& doc, const Camera& cam, const Disp
   };
   double px = cam.mmPerPixel(wholeHeight(cam, h_));
   for (auto& [key, e] : cache_.entries()) {
-    if (!e.pointCount) continue;
+    if (!e.pointCount || !opt.points) continue;
     const ObjectId id = SceneCache::owner(key);
     auto o = e.part ? e.part : doc.get(id);
     if (!o || (e.part && !doc.isVisible(*doc.get(id), opt.view)) || !doc.isVisible(*o, opt.view)) continue;
     if (opt.printDisplay && doc.printWidth(*o, opt.view) < 0) continue;
     Color c = doc.selection().count(id) ? opt.selection : opt.printDisplay && !opt.displayColors ? doc.printColor(*o, opt.view) : doc.displayColor(*o, opt.view);
-    Vec3 r = cam.right() * (4 * px), u = cam.up() * (4 * px);
+    Vec3 r = cam.right() * (opt.pointSize / 2 * px), u = cam.up() * (opt.pointSize / 2 * px);
     for (auto& p : e.mesh->vertices) pushTop(p - r - u, p + r + u, c), pushTop(p - r + u, p + r - u, c);
   }
   for (auto& l : overlay) pushTop(l.a, l.b, l.color);

@@ -51,6 +51,10 @@ void App::trackCursor(ViewPanel& v, double mx, double my, std::uint32_t pw, std:
   // PerspectiveMatch: places in the picture are not on the model.
   if (wanted && session_.command() && session_.command()->name == "PerspectiveMatch" && session_.currentInput() && session_.currentInput()->key.rfind("q", 0) == 0) s.osnap = false;
   s.hideBehind = (v.opt.shaded || v.opt.rendered) && !v.opt.xray && !snapOccluded_;
+  if (prefs_.projectParallelOnly && v.cam.perspective()) s.project = false;
+  s.apparent = prefs_.snapApparent;
+  if (prefs_.snapSelectedOnly && !dragging) s.only = &doc_.selection();
+  if (!prefs_.snapFiltered && selFilter_.on) s.wanted = [this](const Object& o) { return selectable(o); };
   s.from = trackBase();
   if (snaps_.planar) s.level = s.from;
   // A one-shot snap, typed or Shift-clicked, stands in for the others for one point.
@@ -113,6 +117,7 @@ void App::trackCursor(ViewPanel& v, double mx, double my, std::uint32_t pw, std:
   hoverSnap_.point = hoverTrack_.point;
   hoverSnap_.snapped = os.snapped;
   hoverSnap_.from3d = os.from3d;
+  hoverSnap_.object = os.snapped ? os.object : kNoObject;
   hoverSnap_.kind = held ? os.kind : hoverTrack_.kind;
   hoverSnap_.at = held ? *held : hoverTrack_.point;
   // AutoClose (InterpCrv, Curve): near the start point on screen, the cursor takes it. Alt holds it off.
@@ -187,6 +192,7 @@ void App::watchAids() {
   aidsKey_ = k;
   aids_.clearOnce();
   oneShot_ = nullptr;
+  if (!prefs_.smartKeep) smart_.clear(), smartSeen_.reset();
 }
 
 std::string App::aidsText() const {
@@ -224,22 +230,37 @@ void App::drawCursor(const ViewPanel& v, int index, ImDrawList* dl, ImVec2 p0, I
   };
   // The endless screen line through `at` along `dir`.
   const double near = 40 * v.cam.mmPerPixel(ph);
-  auto endless = [&](const Vec3& at, const Vec3& dir, ImU32 col, float w) {
+  auto endless = [&](const Vec3& at, const Vec3& dir, ImU32 col, float w, bool dashed = false) {
     ImVec2 a, b;
     if (!proj(at, a)) return;
     if (!proj(at + dir.normalized() * near, b) && !proj(at - dir.normalized() * near, b)) return;
     float dx = b.x - a.x, dy = b.y - a.y, len = std::hypot(dx, dy);
     if (len < 0.5f) return;  // pointing at the viewer
     float far = (size.x + size.y) * 2 + std::hypot(a.x - p0.x, a.y - p0.y);
-    dx *= far / len, dy *= far / len;
-    dl->AddLine({a.x - dx, a.y - dy}, {a.x + dx, a.y + dy}, col, w);
+    dx /= len, dy /= len;
+    if (!dashed) return void(dl->AddLine({a.x - dx * far, a.y - dy * far}, {a.x + dx * far, a.y + dy * far}, col, w));
+    // Only the stretch inside the view is cut into dashes.
+    float t0 = -far, t1 = far;
+    auto slab = [&](float at, float d, float lo, float hi) {
+      if (std::abs(d) < 1e-6f) return void(at < lo || at > hi ? t1 = t0 - 1 : t1);
+      float x = (lo - at) / d, y = (hi - at) / d;
+      t0 = std::max(t0, std::min(x, y)), t1 = std::min(t1, std::max(x, y));
+    };
+    slab(a.x, dx, p0.x, p0.x + size.x), slab(a.y, dy, p0.y, p0.y + size.y);
+    const float dash = 6 * uiPx(), step = 10 * uiPx();
+    for (float t = std::ceil(t0 / step) * step; t < t1; t += step)
+      dl->AddLine({a.x + dx * t, a.y + dy * t}, {a.x + dx * std::min(t + dash, t1), a.y + dy * std::min(t + dash, t1)}, col, w);
   };
   const float u = uiPx();
   dl->PushClipRect(p0, {p0.x + size.x, p0.y + size.y}, true);
-  drawGuides(v, [&](const Vec3& a, const Vec3& d, unsigned c, float w) { endless(a, d, c, w * u); });
+  drawGuides(v, [&](const Vec3& a, const Vec3& d, unsigned c, float w) { endless(a, d, c, w * u, prefs_.smartDotted); });
   if (!hoverValid_) return dl->PopClipRect();
   for (auto& p : smart_)
-    if (ImVec2 t; wanted && proj(p, t)) dl->AddLine({t.x - 4 * u, t.y}, {t.x + 5 * u, t.y}, IM_COL32(230, 120, 30, 255), 1.5f * u), dl->AddLine({t.x, t.y - 4 * u}, {t.x, t.y + 5 * u}, IM_COL32(230, 120, 30, 255), 1.5f * u);
+    if (ImVec2 t; wanted && proj(p, t)) {
+      const bool holding = std::any_of(heldBy_.lines.begin(), heldBy_.lines.end(), [&](auto& l) { return (l.first - p).length() < 1e-9; });
+      const ImU32 c = ink(holding ? prefs_.colSmartActive : prefs_.colSmartPoint);
+      dl->AddLine({t.x - 4 * u, t.y}, {t.x + 5 * u, t.y}, c, 1.5f * u), dl->AddLine({t.x, t.y - 4 * u}, {t.x, t.y + 5 * u}, c, 1.5f * u);
+    }
   const Vec3 at = hoverSnap_.point;
   if (wanted) {
     // What holds the point: the ortho or locked line, the elevator, or a circle.
@@ -259,7 +280,9 @@ void App::drawCursor(const ViewPanel& v, int index, ImDrawList* dl, ImVec2 p0, I
       }
   }
   if (hovered && crosshair_ && !objDrag_.active && gumball_.active < 0) {
-    const ImU32 c = dark ? IM_COL32(230, 230, 230, 110) : IM_COL32(40, 40, 40, 130);
+    const ImU32 c = prefs_.colCrosshair != Prefs{}.colCrosshair ? ink(prefs_.colCrosshair, 150)
+                    : dark                                       ? IM_COL32(230, 230, 230, 110)
+                                                                 : IM_COL32(40, 40, 40, 130);
     Plane cp = v.cam.cplane();
     endless(at, cp.xAxis, c, u);
     endless(at, cp.yAxis, c, u);
@@ -292,12 +315,16 @@ void App::drawCursor(const ViewPanel& v, int index, ImDrawList* dl, ImVec2 p0, I
     ImVec2 t;
     if (proj(*hoverSnap_.from3d, t) && proj(hoverSnap_.at, q)) dl->AddLine(t, q, IM_COL32(255, 255, 255, 230), u);
   }
+  if (hovered) drawTips(v, dl, ImGui::GetIO().MousePos);
   if (hovered && hoverSnap_.snapped && proj(hoverSnap_.at, q)) {
     dl->AddRect({q.x - 5 * u, q.y - 5 * u}, {q.x + 5 * u, q.y + 5 * u}, IM_COL32(255, 255, 255, 255), 0.0f, 0, 2.0f * u);
     dl->AddRect({q.x - 6 * u, q.y - 6 * u}, {q.x + 6 * u, q.y + 6 * u}, IM_COL32(0, 0, 0, 255), 0.0f, 0, u);
     ImVec2 ts = ImGui::CalcTextSize(hoverSnap_.kind.c_str());
-    dl->AddRectFilled({q.x + 9 * u, q.y + 5 * u}, {q.x + 15 * u + ts.x, q.y + 9 * u + ts.y}, IM_COL32(255, 255, 255, 215), 2.0f);
-    dl->AddText({q.x + 12 * u, q.y + 7 * u}, IM_COL32(20, 20, 20, 255), hoverSnap_.kind.c_str());
+    const ImVec2 to{q.x + float(prefs_.tipX) * u, q.y + float(prefs_.tipY) * u};
+    if (prefs_.tipOsnap) {
+      dl->AddRectFilled({to.x - 3 * u, to.y - 2 * u}, {to.x + 3 * u + ts.x, to.y + 2 * u + ts.y}, IM_COL32(255, 255, 255, 215), 2.0f);
+      dl->AddText(to, IM_COL32(20, 20, 20, 255), hoverSnap_.kind.c_str());
+    }
   }
   dl->PopClipRect();
 }
@@ -355,6 +382,8 @@ void App::armObjectDrag(ViewPanel& v, int index, double mx, double my, std::uint
   SnapSettings s = snaps_;
   s.osnap = snaps_.osnap != altDown();
   s.radiusPx = snaps_.radiusPx * uiPx();
+  s.apparent = prefs_.snapApparent;
+  if (prefs_.projectParallelOnly && v.cam.perspective()) s.project = false;
   SnapResult r;
   if (s.osnap) r = snap(doc_, cache_, v.cam, mx, my, pw, ph, s);
   if (!r.snapped) {
@@ -434,7 +463,14 @@ void App::nudge(double right, double up, double out) {
   const Plane cp = views_[activeView_].cam.cplane();
   ImGuiIO& io = ImGui::GetIO();
   double step = nudgeStep_[io.KeyCtrl ? 1 : io.KeyShift ? 2 : 0] / unitToMm(doc_.state().units);
-  Vec3 d = (cp.xAxis * right + cp.yAxis * up + cp.normal() * out) * step;
+  if (!cpSel_.empty() && prefs_.nudgeAlong >= 3) return moveControlPointsAlong(right, up, out, step);
+  Vec3 x = cp.xAxis, y = cp.yAxis, z = cp.normal();
+  if (prefs_.nudgeAlong == 1) x = {1, 0, 0}, y = {0, 1, 0}, z = {0, 0, 1};
+  if (prefs_.nudgeAlong == 2) {
+    const render::Camera& cam = views_[activeView_].cam;
+    x = cam.right(), y = cam.up(), z = cam.forward() * -1.0;
+  }
+  Vec3 d = (x * right + y * up + z * out) * step;
   if (!cpSel_.empty()) return moveControlPointsBy(d, false);
   if (gumballOnParts()) {
     gp_Trsf t;

@@ -703,15 +703,20 @@ void App::handleKeys() {
     if (walking_ && !io.KeyAlt) x = y = z = 0;  // WalkAbout has the arrows (extra_commands.cpp)
     if (x != 0 || y != 0 || z != 0) {
       ViewPanel& v = views_[activeView_];
-      if (io.KeyAlt) {
+      // Arrows alone nudge where that is chosen and something is there to move; Alt then turns the view.
+      const bool picked = !doc_.selection().empty() || !cpSel_.empty() || !subSel_.empty();
+      const bool nudging = prefs_.nudgeKeys == 1 && picked ? !io.KeyAlt : prefs_.nudgeKeys == 0 && io.KeyAlt;
+      if (nudging) {
         if (session_.status() != CommandSession::Status::Collecting) nudge(x, y, z);
       } else if (!v.locked) {
         if (ImGui::GetTime() - v.lastWheelSave > 0.8) saveView(v);
         v.lastWheelSave = ImGui::GetTime();
         double h = std::max(1.f, v.size.y);
-        if (z != 0) v.cam.zoom(z > 0 ? 0.85 : 1 / 0.85);
-        else if (v.cam.kind == render::ViewKind::Perspective && !io.KeyShift) v.cam.orbit(x * 15, y * 15);
-        else v.cam.pan(-x * h * 0.05, y * h * 0.05, h);
+        const double slide = h * prefs_.panStep / 100 * (prefs_.panReverse ? -1 : 1);
+        const double turn = prefs_.rotateStep / 0.4 * (prefs_.rotateReverse ? -1 : 1);  // orbit() takes pixels of 0.4 degrees
+        if (z != 0) v.cam.zoom(z > 0 ? 1 / prefs_.zoomFactor : prefs_.zoomFactor);
+        else if (v.cam.kind == render::ViewKind::Perspective && !io.KeyShift) orbitView(v, x * turn, y * turn);
+        else v.cam.pan(-x * slide, y * slide, h);
       }
     }
   }

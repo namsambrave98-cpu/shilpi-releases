@@ -9,6 +9,7 @@
 #include <cctype>
 #include <filesystem>
 #include <fstream>
+#include <mutex>
 #include <random>
 #include <set>
 #include <sstream>
@@ -378,12 +379,34 @@ void upgradeOldMaterials(Document& doc) {
 
 // ---- pictures -----------------------------------------------------------------------------------
 
+namespace {
+std::vector<std::string>& pictureFolders() {
+  static std::vector<std::string> all;
+  return all;
+}
+std::mutex& pictureFoldersLock() {  // pictures are read on other threads too
+  static std::mutex m;
+  return m;
+}
+}  // namespace
+
 std::shared_ptr<const std::string> pictureBytes(const Document& doc, const std::string& image) {
   if (image.empty()) return nullptr;
   if (auto it = doc.state().pictures.find(image); it != doc.state().pictures.end() && it->second) return it->second;
   // Only a full path is looked for on disk; a bare name means the copy in the document.
   if (image.find_first_of("/\\") == std::string::npos) return nullptr;
-  return readFile(image);
+  if (auto found = readFile(image)) return found;
+  // Not where it was: the same name in one of the folders the user gave.
+  std::lock_guard<std::mutex> hold(pictureFoldersLock());
+  const std::string name = image.substr(image.find_last_of("/\\") + 1);
+  for (auto& folder : pictureFolders())
+    if (auto found = readFile(folder + "/" + name)) return found;
+  return nullptr;
+}
+
+void setPictureFolders(std::vector<std::string> folders) {
+  std::lock_guard<std::mutex> hold(pictureFoldersLock());
+  pictureFolders() = std::move(folders);
 }
 
 std::string keepPicture(Document& doc, const std::string& path) {

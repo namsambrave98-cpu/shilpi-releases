@@ -44,10 +44,13 @@ float segDist(ImVec2 p, ImVec2 a, ImVec2 b) {
   float t = l2 > 0 ? std::clamp(((p.x - a.x) * dx + (p.y - a.y) * dy) / l2, 0.0f, 1.0f) : 0.0f;
   return std::hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy));
 }
-const ImU32 kAxisCol[3] = {IM_COL32(220, 50, 50, 255), IM_COL32(40, 170, 60, 255), IM_COL32(50, 90, 220, 255)};
-
 // Where each kind of handle sits, as a share of the gumball size.
-constexpr double kScaleAt = 0.82, kExtrudeAt = 1.17, kPlaneLo = 0.28, kPlaneHi = 0.42, kArcR = 0.6;
+constexpr double kScaleAt = 0.82, kExtrudeAt = 1.17, kArcR = 0.6;
+
+// Where the menu ball is: away from the three arrows.
+Vec3 ballAt(const Gumball& g, const Prefs& p) {
+  return g.centre - (g.axes[0] + g.axes[1]).normalized() * (g.size * p.gbMenuAt / p.gbRadius);
+}
 
 bool isMove(int h) { return h >= Gumball::MoveX && h <= Gumball::MoveZ; }
 bool isRot(int h) { return h >= Gumball::RotX && h <= Gumball::RotZ; }
@@ -101,6 +104,10 @@ void App::gumballUpdate(ViewPanel& v, int index, ImVec2 p0, float scale, std::ui
   bool busy = session_.status() == CommandSession::Status::Collecting;
   if (g.active >= 0 && g.view != index) return;
   if (g.typedOpen) return;  // the typed-value box has the mouse
+  if (g.active < 0) g.menuHot = false;
+  // Plane squares: their place and size in pixels of a gumball of this radius.
+  const double planeLo = std::max(0.02, (prefs_.gbPlaneAt - prefs_.gbPlaneSize / 2) / prefs_.gbRadius);
+  const double planeHi = (prefs_.gbPlaneAt + prefs_.gbPlaneSize / 2) / prefs_.gbRadius;
   if (g.active < 0) {
     g.hover = Gumball::None;
     g.parts = gumballOnParts();
@@ -112,7 +119,7 @@ void App::gumballUpdate(ViewPanel& v, int index, ImVec2 p0, float scale, std::ui
   double depth = v.cam.perspective() ? std::max(1e-6, (g.centre - v.cam.eye()).dot(v.cam.forward())) : 0.0;
   double mmpp = v.cam.perspective() ? 2 * depth * std::tan(v.cam.fovYDeg * kPiG / 360.0) / double(ph)
                                     : v.cam.mmPerPixel(ph);
-  if (g.active < 0) g.size = 90.0 * (ImGui::GetFontSize() / 13.0) * scale * mmpp;
+  if (g.active < 0) g.size = prefs_.gbRadius * (ImGui::GetFontSize() / 13.0) * scale * mmpp;
   if (g.view != index && g.active < 0) g.view = hovered ? index : g.view;
 
   const float px = uiPx();
@@ -132,35 +139,41 @@ void App::gumballUpdate(ViewPanel& v, int index, ImVec2 p0, float scale, std::ui
       ImVec2 q;
       return proj(p, q) && std::hypot(m.x - q.x, m.y - q.y) < r;
     };
+    if (prefs_.gbMenuSize > 0 && near(ballAt(g, prefs_), float(prefs_.gbMenuSize / 2 + 3) * px)) {
+      g.menuHot = true;
+      if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) g.view = index, activeView_ = index, ImGui::OpenPopup("##gumballmenu");
+      return;
+    }
     if (std::hypot(m.x - cs.x, m.y - cs.y) < 8 * px) g.hover = Gumball::Free;
     // Small handles first: they sit on or near the arrows.
     for (int i = 0; i < 3 && g.hover < 0; ++i) {
       ImVec2 a, b;
       if (!proj(g.centre + g.axes[i] * (g.size * 0.25), a) || !proj(g.centre + g.axes[i] * g.size, b)) continue;
       if (std::hypot(b.x - a.x, b.y - a.y) < 8) continue;  // pointing at the viewer
-      if (near(g.centre + g.axes[i] * (g.size * kScaleAt), 7 * px)) g.hover = Gumball::ScaleX + i;
-      else if (g.extrudes && near(g.centre + g.axes[i] * (g.size * kExtrudeAt), 7 * px)) g.hover = Gumball::ExtX + i;
+      if (prefs_.gbScaleSize > 0 && near(g.centre + g.axes[i] * (g.size * kScaleAt), float(prefs_.gbScaleSize / 2 + 3) * px)) g.hover = Gumball::ScaleX + i;
+      else if (g.extrudes && prefs_.gbExtrudeSize > 0 && near(g.centre + g.axes[i] * (g.size * kExtrudeAt), float(prefs_.gbExtrudeSize / 2 + 2.5) * px)) g.hover = Gumball::ExtX + i;
     }
-    for (int i = 0; i < 3 && g.hover < 0; ++i) {
+    for (int i = 0; i < 3 && g.hover < 0 && prefs_.gbPlaneSize > 0; ++i) {
       const Vec3& ej = g.axes[(i + 1) % 3];
       const Vec3& ek = g.axes[(i + 2) % 3];
+      if (std::abs(g.axes[i].dot(v.cam.forward())) < std::cos(prefs_.gbPlaneAngle * kPiG / 180) - 1e-9) continue;
       ImVec2 q[4];
-      bool ok = proj(g.centre + (ej * kPlaneLo + ek * kPlaneLo) * g.size, q[0]) &&
-                proj(g.centre + (ej * kPlaneHi + ek * kPlaneLo) * g.size, q[1]) &&
-                proj(g.centre + (ej * kPlaneHi + ek * kPlaneHi) * g.size, q[2]) &&
-                proj(g.centre + (ej * kPlaneLo + ek * kPlaneHi) * g.size, q[3]);
+      bool ok = proj(g.centre + (ej * planeLo + ek * planeLo) * g.size, q[0]) &&
+                proj(g.centre + (ej * planeHi + ek * planeLo) * g.size, q[1]) &&
+                proj(g.centre + (ej * planeHi + ek * planeHi) * g.size, q[2]) &&
+                proj(g.centre + (ej * planeLo + ek * planeHi) * g.size, q[3]);
       // Seen edge-on the square is only a line, and would swallow the arrow it lies on.
       ok = ok && std::abs(ImTriangleArea(q[0], q[1], q[2])) > 12;
       if (ok && ImTriangleContainsPoint(q[0], q[1], q[2], m)) g.hover = Gumball::PlaneX + i;
       if (ok && ImTriangleContainsPoint(q[0], q[2], q[3], m)) g.hover = Gumball::PlaneX + i;
     }
-    for (int i = 0; i < 3 && g.hover < 0; ++i) {
+    for (int i = 0; i < 3 && g.hover < 0 && prefs_.gbAxisWidth > 0; ++i) {
       ImVec2 a, b;
       if (!proj(g.centre + g.axes[i] * (g.size * 0.25), a) || !proj(g.centre + g.axes[i] * g.size, b)) continue;
       if (std::hypot(b.x - a.x, b.y - a.y) < 8) continue;
       if (segDist(m, a, b) < 6 * px) g.hover = Gumball::MoveX + i;
     }
-    for (int i = 0; i < 3 && g.hover < 0; ++i) {
+    for (int i = 0; i < 3 && g.hover < 0 && prefs_.gbArcWidth > 0; ++i) {
       const Vec3& ej = g.axes[(i + 1) % 3];
       const Vec3& ek = g.axes[(i + 2) % 3];
       ImVec2 prev;
@@ -196,7 +209,7 @@ void App::gumballUpdate(ViewPanel& v, int index, ImVec2 p0, float scale, std::ui
 
   // Current drag value.
   render::Ray ray = v.cam.rayAt(mx, my, pw, ph);
-  bool snapOn = !ImGui::IsKeyDown(ImGuiMod_Alt);
+  bool snapOn = (prefs_.gbSnapping == 0) != ImGui::IsKeyDown(ImGuiMod_Alt);  // Alt turns it round
   if (altTapped_) g.copy = !g.copy;
   // An object snap under the cursor beats the rounded steps.
   const std::optional<Vec3> on = hoverSnap_.snapped && g.dragged ? std::optional<Vec3>(hoverSnap_.point) : std::nullopt;
@@ -521,56 +534,69 @@ void App::gumballDraw(const ViewPanel& v, int index, ImDrawList* dl, ImVec2 p0, 
   ImVec2 cs;
   if (!proj(centre, cs)) return;
   const ImU32 hot = IM_COL32(255, 200, 40, 255);
+  const ImU32 axisCol[3] = {ink(prefs_.colGbX), ink(prefs_.colGbY), ink(prefs_.colGbZ)};
+  const double planeLo = std::max(0.02, (prefs_.gbPlaneAt - prefs_.gbPlaneSize / 2) / prefs_.gbRadius);
+  const double planeHi = (prefs_.gbPlaneAt + prefs_.gbPlaneSize / 2) / prefs_.gbRadius;
+  const float tipL = float(prefs_.gbTipLength) * px, tipW = float(prefs_.gbTipWidth / 2) * px;
+  const float scaleHalf = float(prefs_.gbScaleSize / 2) * px, extrudeR = float(prefs_.gbExtrudeSize / 2) * px;
   auto lit = [&](int h) { return g.hover == h || g.active == h; };
   for (int i = 0; i < 3; ++i) {
     ImVec2 a, b, l, r;
     bool arrow = proj(centre + g.axes[i] * (g.size * 0.25), a) && proj(centre + g.axes[i] * g.size, b) &&
                  std::hypot(b.x - a.x, b.y - a.y) >= 8;  // an axis pointing at the viewer has no arrow
     if (arrow) {
-    ImU32 col = lit(Gumball::MoveX + i) ? hot : kAxisCol[i];
-    dl->AddLine(a, b, col, 2.5f * px);
-    // Arrowhead in screen space.
-    float dx = b.x - a.x, dy = b.y - a.y, len = std::hypot(dx, dy);
-    dx /= len, dy /= len;
-    l = {b.x - (dx * 11 + dy * 5) * px, b.y - (dy * 11 - dx * 5) * px};
-    r = {b.x - (dx * 11 - dy * 5) * px, b.y - (dy * 11 + dx * 5) * px};
-    dl->AddTriangleFilled(b, l, r, col);
+    if (prefs_.gbAxisWidth > 0) {
+      ImU32 col = lit(Gumball::MoveX + i) ? hot : axisCol[i];
+      dl->AddLine(a, b, col, float(prefs_.gbAxisWidth) * px);
+      // Arrowhead in screen space.
+      float dx = b.x - a.x, dy = b.y - a.y, len = std::hypot(dx, dy);
+      dx /= len, dy /= len;
+      l = {b.x - dx * tipL - dy * tipW, b.y - dy * tipL + dx * tipW};
+      r = {b.x - dx * tipL + dy * tipW, b.y - dy * tipL - dx * tipW};
+      dl->AddTriangleFilled(b, l, r, col);
+    }
     // Scale square on the shaft.
     ImVec2 sq;
-    if (proj(centre + g.axes[i] * (g.size * kScaleAt), sq)) {
-      ImU32 sc = lit(Gumball::ScaleX + i) ? hot : kAxisCol[i];
-      dl->AddRectFilled({sq.x - 4 * px, sq.y - 4 * px}, {sq.x + 4 * px, sq.y + 4 * px}, sc);
-      dl->AddRect({sq.x - 5 * px, sq.y - 5 * px}, {sq.x + 5 * px, sq.y + 5 * px}, IM_COL32(20, 20, 20, 200));
+    if (prefs_.gbScaleSize > 0 && proj(centre + g.axes[i] * (g.size * kScaleAt), sq)) {
+      ImU32 sc = lit(Gumball::ScaleX + i) ? hot : axisCol[i];
+      dl->AddRectFilled({sq.x - scaleHalf, sq.y - scaleHalf}, {sq.x + scaleHalf, sq.y + scaleHalf}, sc);
+      dl->AddRect({sq.x - scaleHalf - px, sq.y - scaleHalf - px}, {sq.x + scaleHalf + px, sq.y + scaleHalf + px}, IM_COL32(20, 20, 20, 200));
     }
     // Extrude dot past the tip.
     ImVec2 ed;
-    if (g.extrudes && proj(centre + g.axes[i] * (g.size * kExtrudeAt), ed)) {
-      ImU32 ec = lit(Gumball::ExtX + i) ? hot : kAxisCol[i];
-      dl->AddCircleFilled(ed, 4.5f * px, ec);
-      dl->AddCircle(ed, 5.5f * px, IM_COL32(20, 20, 20, 200));
+    if (g.extrudes && prefs_.gbExtrudeSize > 0 && proj(centre + g.axes[i] * (g.size * kExtrudeAt), ed)) {
+      ImU32 ec = lit(Gumball::ExtX + i) ? hot : axisCol[i];
+      dl->AddCircleFilled(ed, extrudeR, ec);
+      dl->AddCircle(ed, extrudeR + px, IM_COL32(20, 20, 20, 200));
     }
     }
     // Rotation arc between the other two axes.
-    ImU32 rc = lit(Gumball::RotX + i) ? hot : kAxisCol[i];
+    ImU32 rc = lit(Gumball::RotX + i) ? hot : axisCol[i];
     const Vec3& ej = g.axes[(i + 1) % 3];
     const Vec3& ek = g.axes[(i + 2) % 3];
     ImVec2 prev;
-    for (int k = 0; k <= 12; ++k) {
+    for (int k = 0; k <= 12 && prefs_.gbArcWidth > 0; ++k) {
       double t = kPiG / 2 * k / 12;
       ImVec2 q;
       if (!proj(centre + (ej * std::cos(t) + ek * std::sin(t)) * (g.size * kArcR), q)) break;
-      if (k) dl->AddLine(prev, q, rc, 2.0f * px);
+      if (k) dl->AddLine(prev, q, rc, float(prefs_.gbArcWidth) * px);
       prev = q;
     }
     // Plane square between the other two axes, coloured like the axis it is square to.
     ImVec2 q[4];
-    if (proj(centre + (ej * kPlaneLo + ek * kPlaneLo) * g.size, q[0]) &&
-        proj(centre + (ej * kPlaneHi + ek * kPlaneLo) * g.size, q[1]) &&
-        proj(centre + (ej * kPlaneHi + ek * kPlaneHi) * g.size, q[2]) &&
-        proj(centre + (ej * kPlaneLo + ek * kPlaneHi) * g.size, q[3])) {
-      ImU32 pc = lit(Gumball::PlaneX + i) ? IM_COL32(255, 200, 40, 200) : (kAxisCol[i] & 0x00FFFFFF) | 0x70000000;
+    if (prefs_.gbPlaneSize > 0 && std::abs(g.axes[i].dot(v.cam.forward())) >= std::cos(prefs_.gbPlaneAngle * kPiG / 180) - 1e-9 &&
+        proj(centre + (ej * planeLo + ek * planeLo) * g.size, q[0]) &&
+        proj(centre + (ej * planeHi + ek * planeLo) * g.size, q[1]) &&
+        proj(centre + (ej * planeHi + ek * planeHi) * g.size, q[2]) &&
+        proj(centre + (ej * planeLo + ek * planeHi) * g.size, q[3])) {
+      ImU32 pc = lit(Gumball::PlaneX + i) ? IM_COL32(255, 200, 40, 200) : (axisCol[i] & 0x00FFFFFF) | 0x70000000;
       dl->AddQuadFilled(q[0], q[1], q[2], q[3], pc);
     }
+  }
+  if (ImVec2 ball; prefs_.gbMenuSize > 0 && g.active < 0 && proj(ballAt(g, prefs_), ball)) {
+    const float r = float(prefs_.gbMenuSize / 2) * px;
+    dl->AddCircleFilled(ball, r, g.menuHot ? hot : ink(prefs_.colGbMenu));
+    dl->AddCircle(ball, r + px, IM_COL32(20, 20, 20, 220));
   }
   ImU32 fc = lit(Gumball::Free) ? hot : IM_COL32(240, 240, 240, 255);
   dl->AddRectFilled({cs.x - 5 * px, cs.y - 5 * px}, {cs.x + 5 * px, cs.y + 5 * px}, fc);
