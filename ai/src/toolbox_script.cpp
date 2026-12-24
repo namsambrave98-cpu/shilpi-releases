@@ -4,6 +4,7 @@
 #include <akriti/ai/js.hpp>
 #include <akriti/draft/files.hpp>
 #include <akriti/geometry.hpp>
+#include <akriti/history.hpp>
 #include <akriti/io.hpp>
 
 #include <BRepAdaptor_Surface.hxx>
@@ -821,6 +822,11 @@ class Script {
   const std::vector<std::string>& approved_;
   std::string label_;
   Plane plane_ = Plane::worldXY();
+  // The switches for history are the person's: what a script does to them ends with it.
+  struct Switches {
+    bool recording = history::recording(), updating = history::updating();
+    ~Switches() { history::setRecording(recording), history::setUpdating(updating); }
+  } switches_;
   ObjectMap before_;
   ViewContext viewBefore_;
   std::vector<ObjectId> picked_;

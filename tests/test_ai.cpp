@@ -6,6 +6,7 @@
 #include <akriti/ai/js.hpp>
 #include <akriti/ai/mcp.hpp>
 #include <akriti/geometry.hpp>
+#include <akriti/history.hpp>
 
 #include <chrono>
 #include <filesystem>
@@ -565,6 +566,9 @@ TEST_CASE("AI: every 2D and 3D command can be called, and ends") {
     }
   MESSAGE(three << " 3D and " << calls.size() - three << " 2D commands called, " << worked << " calls went through");
   CHECK(worked > 600);
+  const bool was = history::recording();
+  run(t, "cad.History('Toggle')");
+  CHECK(history::recording() == was);   // a switch of the person's, not of the file
 }
 
 TEST_CASE("AI: permissions") {
