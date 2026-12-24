@@ -123,6 +123,7 @@ App::App(render::Gpu& gpu, GLFWwindow* window)
   host.toSketch = [this] { openSketch(); };
   host.sketchView = [this] { sketchOnView(); };
   host.quit = [this] { requestQuit(); };
+  host.updates = [this] { updates_.open(); };
   host.openOther = [this](const std::string& p) { openFile(p); };
   host.options = [this] { optionsAt("Drafting Screen"); };
   host.modelChanged = [this](std::uint64_t k) { return modelChanged(k); };
@@ -553,6 +554,7 @@ void App::frame() {
   }
   if (persona_ == Persona::Draft) {
     draft_->frame();
+    updates_.draw([this] { restartToUpdate(); });
     savePrompt();
     optionsWindow();
     unitsWindow();
@@ -651,6 +653,7 @@ void App::frame() {
   materialsUi_->windows();
   layoutsUi_->windows();
   propsUi_->windows();
+  updates_.draw([this] { restartToUpdate(); });
   savePrompt();
   if (showAbout_) aboutWindow();
   ai_->draw();

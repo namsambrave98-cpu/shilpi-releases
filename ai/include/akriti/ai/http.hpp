@@ -18,6 +18,7 @@ struct HttpRequest {
 struct HttpReply {
   int status = 0;     // 0: no answer; error says why
   std::string body, error;
+  std::string location;  // where a 3xx answer points; redirects are never followed here
 };
 
 // Blocks; call it on a background thread. Setting `stop` gives up within a second.

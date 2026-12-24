@@ -1,0 +1,34 @@
+Shilpi 0.1.0 - tester feedback sheet
+Fill this in and send it back to the person who gave you the setup file.
+Please test on copies of your drawings, never the only copy.
+
+Your name:
+Date:
+PC (laptop or desktop, processor, RAM):
+Windows 10 or 11:
+Graphics card:
+Pen or touch used? (yes / no):
+
+FIRST RUN                                                  Yes / No    Notes
+1. Did Windows warn you when you ran the setup?
+2. Did it install without asking for an admin password?
+3. Did Shilpi open, with the grid drawn and no black areas?
+4. Draft 2D: draw lines and circles, trim, add a dimension.
+5. Draft 2D: open a copy of a DWG you know. Does it look right?
+6. Model 3D: make a box, move it, fillet an edge.
+7. Model 3D: open a copy of a .3dm file from Rhino.
+8. Save, close, reopen. Is everything still there?
+9. Export a sheet to PDF.
+10. Remove it (Settings > Apps), then install again.
+
+PROBLEMS AND IDEAS (copy this block for each one)
+Screen (Draft 2D / Model 3D / BIM):
+What I did:
+What happened:
+What I expected:
+How bad (stops my work / annoying / idea):
+Screenshot or file attached? (yes / no):
+
+OVERALL
+What worked well:
+What you would miss most from your current software:

@@ -8,6 +8,7 @@
 #include "draft/ui.hpp"
 #include "gh_panel.hpp"
 #include "node_editor.hpp"
+#include "update_ui.hpp"
 #include "snaps.hpp"
 
 #include <akriti/graph.hpp>
@@ -156,6 +157,8 @@ class App {
   void goodbye();          // the last thing before the program ends
   bool rescue();           // keep copies of what is not saved; false when there was nothing
   void requestQuit();  // asks about unsaved work first
+  void restartToUpdate();          // the same, then the downloaded setup runs
+  Updates& updates() { return updates_; }
   void pumpAi();        // every turn of the main loop, also while minimised
   // Start-up is over: get the shaders the views have not needed yet ready meanwhile.
   void warmUp();
@@ -804,6 +807,7 @@ class App {
   std::function<void()> asked_;  // waits for the answer to "Save changes?"
   std::deque<std::uint64_t> unsavedAsk_;  // the drawings still to be asked about
   bool quit_ = false;
+  Updates updates_;
 
   // ---- one file (onefile_app.cpp): each drawing tab has its model, and they are one file
   // One piece of work has up to two files: the .3dm the 3D side saves (everything is in it) and the

@@ -96,6 +96,7 @@ class DraftUi {
     std::function<void()> toSketch;
     std::function<void()> sketchView;        // freeze the drawing area and sketch over it
     std::function<void()> quit;              // asked to close Akriti
+    std::function<void()> updates;           // "Check for updates"
     std::function<void(const std::string&)> openOther;     // not a drawing: hand it to the 3D side
     std::function<void()> options;           // the Options window, shared by all screens
     // A drawing and its model are one file, and the 3D side looks after it.

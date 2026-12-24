@@ -29,7 +29,8 @@ add_library(akriti_ai STATIC
   src/desk.cpp
   src/http.cpp
   src/secrets.cpp
-  src/chat.cpp)
+  src/chat.cpp
+  src/update.cpp)
 add_library(akriti::ai ALIAS akriti_ai)
 target_link_libraries(akriti_ai PUBLIC akriti::pipe akriti::core)
 target_link_libraries(akriti_ai PRIVATE akriti_js)

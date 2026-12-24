@@ -543,6 +543,7 @@ void DraftUi::quickBar(ImVec2 p, ImVec2 size) {
     if (ImGui::MenuItem("Settings...")) host_.options();
     if (ImGui::MenuItem("Commands", "F1")) help_ = true;
     ImGui::Separator();
+    if (ImGui::MenuItem("Check for updates...") && host_.updates) host_.updates();
     if (ImGui::MenuItem("Quit", "Ctrl+Q")) run("QUIT");
     ImGui::EndPopup();
   }
