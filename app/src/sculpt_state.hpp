@@ -2,6 +2,8 @@
 // mesh is being sculpted, the work itself. The App methods are in sculpt_app.cpp.
 #pragma once
 
+#include "render_tools.hpp"  // ScreenPicture
+
 #include <akriti/mesh.hpp>
 #include <akriti/render/sculpt_layer.hpp>
 #include <akriti/sculpt/session.hpp>
@@ -9,6 +11,7 @@
 #include <imgui.h>
 
 #include <deque>
+#include <map>
 #include <memory>
 #include <random>
 #include <string>
@@ -78,6 +81,25 @@ struct SculptState {
   std::mt19937 random{1234};
   bool menu = false;                 // the quick menu is asked for
   ImVec2 menuAt{0, 0};
+  bool palette = false;              // the brush palette is asked for
+  int quick = 0;                     // S, U, O: one slider at the pointer (1 size, 2 intensity, 3 focal)
+  ImVec2 quickAt{0, 0};
+  std::string typed;                 // letters typed into the palette
+  bool paletteUp = false;            // the palette is open and takes the letters
+  int wallStack = -1, wallWas = 0;   // the side panel the brush wall was put into, and what it showed
+  // little pictures for the palettes, made when first looked at
+  std::map<int, std::unique_ptr<ScreenPicture>> brushPictures, alphaPictures, materialPictures;
+  // offset, thickness and cuts
+  float offset = 0, wall = 0;        // model units; 0: not set yet, a size is offered
+  int solidResolution = 192;
+  int cutAxis = 2;
+  float cutAt = 0.5f;                // part of the way across the box
+  bool cutKeepAbove = true;
+  int planeShown = 0;                // frames the cut plane is still drawn for
+  int polycount = 0;                 // triangles wanted
+  bool showHoles = false;
+  std::vector<std::pair<sculpt::V3, sculpt::V3>> rims;
+  std::uint64_t rimsOf = 0;
   // the cursor, worked out while the mouse is over a view
   int cursorView = -1;
   ImVec2 cursor{0, 0};

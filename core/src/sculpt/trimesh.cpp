@@ -318,6 +318,12 @@ std::size_t orient(TriMesh& m) {
   std::vector<char> seen(m.t.size(), 0), flip(m.t.size(), 0);
   std::vector<int> part, stack;
   std::size_t changed = 0;
+  struct Shell {
+    std::vector<int> part;
+    Box3 box;
+    bool open, all, cavity;  // cavity: closed, and already facing inwards all over
+  };
+  std::vector<Shell> shells;
   const V3 o = bounds(m).centre();
   for (std::size_t s = 0; s < m.t.size(); ++s) {
     if (seen[s]) continue;
@@ -352,7 +358,21 @@ std::size_t orient(TriMesh& m) {
     }
     // A closed part looks outwards; an open one goes the way most of its faces already did.
     const bool all = open ? turned * 2 > part.size() : vol < 0;
+    Box3 box;
     for (int i : part)
+      for (int k : m.t[std::size_t(i)]) box.add(m.v[std::size_t(k)]);
+    shells.push_back({part, box, open, all, !open && turned == 0 && vol < 0});
+  }
+  auto holdsBox = [](const Box3& a, const Box3& b) {
+    return a.lo.x < b.lo.x && a.lo.y < b.lo.y && a.lo.z < b.lo.z && a.hi.x > b.hi.x && a.hi.y > b.hi.y && a.hi.z > b.hi.z;
+  };
+  for (const Shell& s : shells) {
+    bool all = s.all;
+    // An inward shell inside another closed one is the wall of a hollow: it stays as it is.
+    if (s.cavity)
+      for (const Shell& other : shells)
+        if (!other.open && &other != &s && holdsBox(other.box, s.box)) all = false;
+    for (int i : s.part)
       if (bool(flip[std::size_t(i)]) != all) {
         std::swap(m.t[std::size_t(i)][1], m.t[std::size_t(i)][2]);
         ++changed;

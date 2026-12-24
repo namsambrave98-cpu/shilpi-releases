@@ -171,6 +171,51 @@ struct CellTable {
   }
 };
 
+// One quad across every cut grid edge. `cells` are sorted cell numbers, `mask` says which of a
+// cell's corners are inside, `first` is the number of its first new point.
+void facesAcross(const std::vector<std::uint64_t>& cells, const std::vector<std::uint8_t>& mask, const std::vector<std::uint32_t>& first,
+                 const CellTable& table, std::uint64_t cx, std::uint64_t cy, TriMesh& out) {
+  auto key = [&](int i, int j, int k) { return std::uint64_t(i) + cx * (std::uint64_t(j) + cy * std::uint64_t(k)); };
+  // One quad across every cut grid edge.
+  auto cellAt = [&](int i, int j, int k) -> std::ptrdiff_t {
+    const std::uint64_t want = key(i, j, k);
+    const auto it = std::lower_bound(cells.begin(), cells.end(), want);
+    return it != cells.end() && *it == want ? it - cells.begin() : -1;
+  };
+  for (std::size_t c = 0; c < cells.size(); ++c) {
+    const int base[3] = {int(cells[c] % cx), int((cells[c] / cx) % cy), int(cells[c] / (cx * cy))};
+    for (int axis = 0; axis < 3; ++axis) {
+      const bool a = mask[c] & 1, bb = (mask[c] >> (1 << axis)) & 1;
+      if (a == bb) continue;
+      const int u = (axis + 1) % 3, v = (axis + 2) % 3;
+      const int du[4] = {0, 1, 1, 0}, dv[4] = {0, 0, 1, 1};
+      int quad[4];
+      bool whole = true;
+      for (int k = 0; k < 4 && whole; ++k) {
+        int at[3] = {base[0], base[1], base[2]};
+        at[u] -= du[k], at[v] -= dv[k];
+        if (at[u] < 0 || at[v] < 0) {
+          whole = false;
+          break;
+        }
+        const std::ptrdiff_t other = k == 0 ? std::ptrdiff_t(c) : cellAt(at[0], at[1], at[2]);
+        const int grp = other < 0 ? -1 : table.group[mask[std::size_t(other)]][std::size_t(axis * 4 + du[k] + 2 * dv[k])];
+        if (grp < 0) whole = false;
+        else quad[k] = int(first[std::size_t(other)]) + grp;
+      }
+      if (!whole) continue;
+      if (!a) std::swap(quad[1], quad[3]);  // outwards runs from the inside end to the outside end
+      const int f = int(out.t.size());
+      if ((out.v[std::size_t(quad[0])] - out.v[std::size_t(quad[2])]).length2() <= (out.v[std::size_t(quad[1])] - out.v[std::size_t(quad[3])]).length2()) {
+        out.t.push_back({quad[0], quad[1], quad[2]}), out.t.push_back({quad[0], quad[2], quad[3]});
+      } else {
+        out.t.push_back({quad[1], quad[2], quad[3]}), out.t.push_back({quad[1], quad[3], quad[0]});
+      }
+      out.mate.push_back(f + 1), out.mate.push_back(f);
+    }
+  }
+}
+
 }  // namespace
 
 TriMesh dynamesh(const TriMesh& source, const DynaMeshOptions& opt, const Progress& progress) {
@@ -290,44 +335,7 @@ TriMesh dynamesh(const TriMesh& source, const DynaMeshOptions& opt, const Progre
   });
   if (!step(0.65f)) return source;
 
-  // One quad across every cut grid edge.
-  auto cellAt = [&](int i, int j, int k) -> std::ptrdiff_t {
-    const std::uint64_t want = key(i, j, k);
-    const auto it = std::lower_bound(cells.begin(), cells.end(), want);
-    return it != cells.end() && *it == want ? it - cells.begin() : -1;
-  };
-  for (std::size_t c = 0; c < cells.size(); ++c) {
-    const int base[3] = {int(cells[c] % cx), int((cells[c] / cx) % cy), int(cells[c] / (cx * cy))};
-    for (int axis = 0; axis < 3; ++axis) {
-      const bool a = mask[c] & 1, bb = (mask[c] >> (1 << axis)) & 1;
-      if (a == bb) continue;
-      const int u = (axis + 1) % 3, v = (axis + 2) % 3;
-      const int du[4] = {0, 1, 1, 0}, dv[4] = {0, 0, 1, 1};
-      int quad[4];
-      bool whole = true;
-      for (int k = 0; k < 4 && whole; ++k) {
-        int at[3] = {base[0], base[1], base[2]};
-        at[u] -= du[k], at[v] -= dv[k];
-        if (at[u] < 0 || at[v] < 0) {
-          whole = false;
-          break;
-        }
-        const std::ptrdiff_t other = k == 0 ? std::ptrdiff_t(c) : cellAt(at[0], at[1], at[2]);
-        const int grp = other < 0 ? -1 : table.group[mask[std::size_t(other)]][std::size_t(axis * 4 + du[k] + 2 * dv[k])];
-        if (grp < 0) whole = false;
-        else quad[k] = int(first[std::size_t(other)]) + grp;
-      }
-      if (!whole) continue;
-      if (!a) std::swap(quad[1], quad[3]);  // outwards runs from the inside end to the outside end
-      const int f = int(out.t.size());
-      if ((out.v[std::size_t(quad[0])] - out.v[std::size_t(quad[2])]).length2() <= (out.v[std::size_t(quad[1])] - out.v[std::size_t(quad[3])]).length2()) {
-        out.t.push_back({quad[0], quad[1], quad[2]}), out.t.push_back({quad[0], quad[2], quad[3]});
-      } else {
-        out.t.push_back({quad[1], quad[2], quad[3]}), out.t.push_back({quad[1], quad[3], quad[0]});
-      }
-      out.mate.push_back(f + 1), out.mate.push_back(f);
-    }
-  }
+  facesAcross(cells, mask, first, table, cx, cy, out);
   if (!step(0.75f)) return source;
   cells.clear(), mask.clear(), first.clear();
   for (auto& L : lines) L = Lines{};
@@ -377,6 +385,117 @@ TriMesh dynamesh(const TriMesh& source, const DynaMeshOptions& opt, const Progre
   }
   removeDegenerate(out);
   removeSmallParts(out, 64);  // crumbs broken off spikes thinner than the grid (the largest part always stays)
+  step(1);
+  return out;
+}
+
+TriMesh offsetSurface(const TriMesh& source, float distance, int resolution, const Progress& progress) {
+  auto step = [&](float f) { return !progress || progress(f); };
+  TriMesh m = source;
+  m.mate.clear(), m.mask.clear();
+  cleanUp(m);
+  closeHoles(m);
+  orient(m);
+  if (m.t.empty()) return {};
+  const Box3 b = bounds(m);
+  const float grow = std::max(distance, 0.0f);
+  const V3 size = b.size() + V3{grow, grow, grow} * 2.0f;
+  const int res = std::clamp(resolution, 16, 1024);
+  Grid g;
+  g.h = std::max({double(size.x), double(size.y), double(size.z), 1e-9}) / res;
+  const double off[3] = {3.3178, 3.6291, 3.4513};
+  for (int a = 0; a < 3; ++a) {
+    g.o[a] = double(b.lo[a]) - grow - off[a] * g.h;
+    g.n[a] = int(std::ceil(double(size[a]) / g.h)) + 9;
+  }
+  std::vector<std::array<double, 3>> q(m.v.size());
+  for (std::size_t i = 0; i < m.v.size(); ++i)
+    for (int a = 0; a < 3; ++a) q[i][std::size_t(a)] = (double(m.v[i][a]) - g.o[a]) / g.h;
+  std::array<Lines, 3> lines;
+  for (int a = 0; a < 3; ++a) lines[std::size_t(a)] = scan(m, q, g, a);
+  if (!step(0.25f)) return {};
+  auto inside = [&](int i, int j, int k) {
+    const int p[3] = {i, j, k};
+    const bool x = lines[0].inside(p, g), y = lines[1].inside(p, g);
+    return x == y ? x : lines[2].inside(p, g);
+  };
+  const Surface surface(m);
+  auto at = [&](int i, int j, int k) { return V3{float(g.o[0] + g.h * i), float(g.o[1] + g.h * j), float(g.o[2] + g.h * k)}; };
+  // Distance to the surface (negative inside) less the wanted one: below zero is inside the new form.
+  auto value = [&](int i, int j, int k, float reach) {
+    const auto near = surface.nearest(at(i, j, k), reach * reach);
+    const float d = near.tri < 0 ? reach : std::sqrt(near.dist2);
+    return (inside(i, j, k) ? -d : d) - distance;
+  };
+  // The grid in blocks: a block whose middle is far from the new surface holds none of it.
+  constexpr int B = 8;
+  const int nb[3] = {(g.n[0] - 1 + B - 1) / B, (g.n[1] - 1 + B - 1) / B, (g.n[2] - 1 + B - 1) / B};
+  const float radius = float(g.h) * float(B) * 0.87f;
+  const float reach = std::abs(distance) + radius * 3;
+  const std::uint64_t cx = std::uint64_t(g.n[0]), cy = std::uint64_t(g.n[1]);
+  struct Found {
+    std::uint64_t cell;
+    std::uint8_t mask;
+    float f[8];
+  };
+  std::vector<std::vector<Found>> found(std::size_t(nb[0]) * std::size_t(nb[1]) * std::size_t(nb[2]));
+  parallelFor(found.size(), 1, [&](std::size_t from, std::size_t to) {
+    std::vector<float> f((B + 1) * (B + 1) * (B + 1));
+    for (std::size_t n = from; n < to; ++n) {
+      const int bi = int(n % std::size_t(nb[0])), bj = int((n / std::size_t(nb[0])) % std::size_t(nb[1])), bk = int(n / std::size_t(nb[0]) / std::size_t(nb[1]));
+      const int i0 = bi * B, j0 = bj * B, k0 = bk * B;
+      const int mi = std::min(i0 + B / 2, g.n[0] - 1), mj = std::min(j0 + B / 2, g.n[1] - 1), mk = std::min(k0 + B / 2, g.n[2] - 1);
+      if (std::abs(value(mi, mj, mk, reach)) > radius + float(g.h)) continue;
+      const int ni = std::min(B, g.n[0] - 1 - i0), nj = std::min(B, g.n[1] - 1 - j0), nk = std::min(B, g.n[2] - 1 - k0);
+      for (int k = 0; k <= nk; ++k)
+        for (int j = 0; j <= nj; ++j)
+          for (int i = 0; i <= ni; ++i) f[std::size_t((k * (B + 1) + j) * (B + 1) + i)] = value(i0 + i, j0 + j, k0 + k, reach);
+      for (int k = 0; k < nk; ++k)
+        for (int j = 0; j < nj; ++j)
+          for (int i = 0; i < ni; ++i) {
+            Found c{std::uint64_t(i0 + i) + cx * (std::uint64_t(j0 + j) + cy * std::uint64_t(k0 + k)), 0, {}};
+            for (int corner = 0; corner < 8; ++corner) {
+              c.f[corner] = f[std::size_t(((k + ((corner >> 2) & 1)) * (B + 1) + j + ((corner >> 1) & 1)) * (B + 1) + i + (corner & 1))];
+              c.mask |= std::uint8_t(int(c.f[corner] < 0) << corner);
+            }
+            if (c.mask != 0 && c.mask != 255) found[n].push_back(c);
+          }
+    }
+  });
+  if (!step(0.8f)) return {};
+  std::vector<Found> all;
+  for (auto& v : found) {
+    all.insert(all.end(), v.begin(), v.end());
+    v = {};
+  }
+  std::sort(all.begin(), all.end(), [](const Found& x, const Found& y) { return x.cell < y.cell; });
+  static const CellTable table;
+  std::vector<std::uint64_t> cells(all.size());
+  std::vector<std::uint8_t> mask(all.size());
+  std::vector<std::uint32_t> first(all.size() + 1, 0);
+  for (std::size_t c = 0; c < all.size(); ++c) cells[c] = all[c].cell, mask[c] = all[c].mask, first[c + 1] = first[c] + table.groups[all[c].mask];
+  TriMesh out;
+  out.v.resize(first.back());
+  for (std::size_t c = 0; c < all.size(); ++c) {
+    const int base[3] = {int(cells[c] % cx), int((cells[c] / cx) % cy), int(cells[c] / (cx * cy))};
+    V3 sum[4];
+    int n[4] = {};
+    for (int e = 0; e < 12; ++e) {
+      const int grp = table.group[mask[c]][std::size_t(e)];
+      if (grp < 0) continue;
+      int a, z;
+      CellTable::ends(e, a, z);
+      const float fa = all[c].f[a], fz = all[c].f[z], t = fa / (fa - fz);
+      const V3 pa = at(base[0] + (a & 1), base[1] + ((a >> 1) & 1), base[2] + ((a >> 2) & 1));
+      const V3 pz = at(base[0] + (z & 1), base[1] + ((z >> 1) & 1), base[2] + ((z >> 2) & 1));
+      sum[grp] += pa + (pz - pa) * t;
+      ++n[grp];
+    }
+    for (int grp = 0; grp < table.groups[mask[c]]; ++grp) out.v[first[c] + std::uint32_t(grp)] = sum[grp] / float(std::max(n[grp], 1));
+  }
+  facesAcross(cells, mask, first, table, cx, cy, out);
+  removeDegenerate(out);
+  removeSmallParts(out, 64);
   step(1);
   return out;
 }

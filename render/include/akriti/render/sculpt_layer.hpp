@@ -7,7 +7,15 @@
 
 namespace ak::render {
 
-enum class Clay { RedWax, Grey, White, Jade, Gold, Count };
+// The materials of the sculpt view: how light falls on the clay. Formulas, no pictures.
+enum class Clay { RedWax, Grey, White, Skin, Plasticine, Stone, Granite, Bronze, Copper, Gold, Silver, Jade, Black, Flat, Normals, Count };
+struct ClayLook {
+  const char* name;
+  float base[3], spec[3], sharp;
+  int mode;       // 0 lit, 1 flat silhouette, 2 the way each face looks as colour
+  float grain;    // speckle, 0..1
+};
+const ClayLook& clayLook(Clay c);
 const char* clayName(Clay c);
 
 class SculptLayer final : public LiveLayer {

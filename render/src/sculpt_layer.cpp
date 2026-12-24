@@ -29,7 +29,7 @@ struct Live {
   back   : vec4<f32>,   // towards the eye
   base   : vec4<f32>,
   spec   : vec4<f32>,   // rgb, w: sharpness
-  params : vec4<f32>,   // x: faceted, y: line cover
+  params : vec4<f32>,   // x: faceted, y: line cover, z: mode, w: grain
 };
 @group(0) @binding(0) var<uniform> frame : Frame;
 @group(1) @binding(0) var<uniform> live : Live;
@@ -70,6 +70,9 @@ fn cut(rel : vec3<f32>) -> bool {
   var v = vec3<f32>(dot(n, live.right.xyz), dot(n, live.up.xyz), dot(n, live.back.xyz));
   var shade = 1.0;
   if (v.z < 0.0) { v = -v; shade = 0.55; }   // the inside, seen through a hole
+  let held = mix(1.0, 0.38, clamp(i.mask, 0.0, 1.0));
+  if (live.params.z > 1.5) { return vec4<f32>((v * 0.5 + vec3<f32>(0.5)) * held, 1.0); }
+  if (live.params.z > 0.5) { return vec4<f32>(live.base.rgb * held, 1.0); }
   let key = normalize(vec3<f32>(-0.45, 0.6, 0.66));
   let fill = normalize(vec3<f32>(0.7, -0.15, 0.5));
   let wrap = max(0.0, (dot(v, key) + 0.35) / 1.35);
@@ -77,7 +80,13 @@ fn cut(rel : vec3<f32>) -> bool {
   let h = normalize(key + vec3<f32>(0.0, 0.0, 1.0));
   c = c + live.spec.rgb * pow(max(0.0, dot(v, h)), live.spec.w);
   c = c + live.base.rgb * 0.25 * pow(1.0 - clamp(v.z, 0.0, 1.0), 3.0);
-  c = c * shade * mix(1.0, 0.38, clamp(i.mask, 0.0, 1.0));
+  if (live.params.w > 0.0) {
+    // Speckle fixed to the surface, so that it stays put while the view turns.
+    let q = floor((i.rel - live.offset.xyz) * live.right.w);
+    let r = fract(sin(dot(q, vec3<f32>(12.9898, 78.233, 37.719))) * 43758.5453);
+    c = c * (1.0 + (r - 0.5) * 2.0 * live.params.w);
+  }
+  c = c * shade * held;
   return vec4<f32>(c, 1.0);
 }
 
@@ -85,7 +94,7 @@ fn cut(rel : vec3<f32>) -> bool {
   var o : Out;
   o.rel = p + live.offset.xyz;
   o.pos = frame.viewProj * vec4<f32>(o.rel, 1.0);
-  o.pos.z = o.pos.z + 0.00002 * o.pos.w;   // a hair towards the eye (depth runs backwards)
+  o.pos.z = o.pos.z * 1.0015;   // a hair towards the eye (depth runs backwards), at any distance
   o.normal = n;
   o.mask = mask;
   return o;
@@ -100,16 +109,6 @@ fn cut(rel : vec3<f32>) -> bool {
 struct LiveUniform {
   float offset[4], right[4], up[4], back[4], base[4], spec[4], params[4];
 };
-
-struct Look {
-  const char* name;
-  float base[3], spec[3], sharp;
-};
-const Look kLooks[] = {{"Red wax", {0.62f, 0.20f, 0.13f}, {0.42f, 0.30f, 0.24f}, 28},
-                       {"Grey clay", {0.62f, 0.61f, 0.60f}, {0.16f, 0.16f, 0.16f}, 16},
-                       {"White", {0.86f, 0.85f, 0.83f}, {0.12f, 0.12f, 0.12f}, 24},
-                       {"Jade", {0.30f, 0.55f, 0.43f}, {0.55f, 0.65f, 0.6f}, 60},
-                       {"Gold", {0.78f, 0.58f, 0.22f}, {0.95f, 0.82f, 0.45f}, 34}};
 
 template <class T>
 void drop(T& h, void (*fn)(T)) {
@@ -133,7 +132,28 @@ void send(WGPUDevice d, WGPUQueue q, WGPUBuffer& b, std::uint64_t& room, const v
 
 }  // namespace
 
-const char* clayName(Clay c) { return kLooks[std::size_t(c)].name; }
+const ClayLook& clayLook(Clay c) {
+  static const ClayLook looks[] = {
+      {"Red wax", {0.62f, 0.20f, 0.13f}, {0.42f, 0.30f, 0.24f}, 28, 0, 0},
+      {"Grey clay", {0.62f, 0.61f, 0.60f}, {0.16f, 0.16f, 0.16f}, 16, 0, 0},
+      {"White", {0.86f, 0.85f, 0.83f}, {0.12f, 0.12f, 0.12f}, 24, 0, 0},
+      {"Skin", {0.80f, 0.55f, 0.44f}, {0.22f, 0.16f, 0.14f}, 14, 0, 0},
+      {"Plasticine", {0.35f, 0.47f, 0.62f}, {0.22f, 0.24f, 0.28f}, 22, 0, 0},
+      {"Sandstone", {0.68f, 0.54f, 0.38f}, {0.05f, 0.05f, 0.04f}, 8, 0, 0.16f},
+      {"Granite", {0.34f, 0.33f, 0.34f}, {0.30f, 0.30f, 0.32f}, 40, 0, 0.34f},
+      {"Bronze", {0.42f, 0.27f, 0.12f}, {0.78f, 0.58f, 0.32f}, 30, 0, 0},
+      {"Copper", {0.62f, 0.30f, 0.19f}, {0.95f, 0.62f, 0.48f}, 36, 0, 0},
+      {"Gold", {0.78f, 0.58f, 0.22f}, {0.95f, 0.82f, 0.45f}, 34, 0, 0},
+      {"Silver", {0.52f, 0.54f, 0.57f}, {0.95f, 0.96f, 1.00f}, 44, 0, 0},
+      {"Jade", {0.30f, 0.55f, 0.43f}, {0.55f, 0.65f, 0.60f}, 60, 0, 0},
+      {"Black gloss", {0.07f, 0.07f, 0.08f}, {0.75f, 0.76f, 0.80f}, 70, 0, 0},
+      {"Flat (outline)", {0.12f, 0.12f, 0.13f}, {0, 0, 0}, 1, 1, 0},
+      {"Surface directions", {0.5f, 0.5f, 1.0f}, {0, 0, 0}, 1, 2, 0},
+  };
+  static_assert(sizeof looks / sizeof *looks == std::size_t(Clay::Count));
+  return looks[std::size_t(c)];
+}
+const char* clayName(Clay c) { return clayLook(c).name; }
 
 SculptLayer::SculptLayer(const ak::sculpt::Session& s, const Vec3& origin, std::vector<ObjectId> objects)
     : session_(s), origin_(origin), objects_(std::move(objects)) {}
@@ -235,10 +255,15 @@ void SculptLayer::draw(Gpu& gpu, WGPURenderPassEncoder pass, WGPUBindGroupLayout
   const Vec3 off = origin_ - anchor, r = cam.right(), up = cam.up(), back = -cam.forward();
   auto put = [](float* to, const Vec3& v) { to[0] = float(v.x), to[1] = float(v.y), to[2] = float(v.z); };
   put(u.offset, off), put(u.right, r), put(u.up, up), put(u.back, back);
-  const Look& look = kLooks[std::size_t(clay)];
+  const ClayLook& look = clayLook(clay);
   std::copy_n(look.base, 3, u.base), std::copy_n(look.spec, 3, u.spec);
   u.spec[3] = look.sharp;
-  u.params[0] = flat ? 1.0f : 0.0f, u.params[1] = 0.55f;
+  // Faces only a few pixels wide would turn the surface black: their lines are drawn fainter.
+  const double edgePixels = wire ? double(session_.meanEdge()) / std::max(cam.mmPerPixel(900), 1e-9) : 0.0;
+  u.params[0] = flat ? 1.0f : 0.0f, u.params[1] = float(std::clamp((edgePixels - 0.5) / 9.0, 0.07, 0.6)), u.params[2] = float(look.mode), u.params[3] = look.grain;
+  // Grain cells across the whole piece.
+  const ak::sculpt::Box3 box = session_.box();
+  u.right[3] = 260.0f / std::max(box.diagonal(), 1e-6f);
   wgpuQueueWriteBuffer(gpu.queue(), uniform_, 0, &u, sizeof u);
 
   if (layout_ != session_.layout()) {

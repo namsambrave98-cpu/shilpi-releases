@@ -169,6 +169,12 @@ const std::vector<AppCommand>& App::appCommands() {
       {"SculptCancel", "Throw the sculpting away", "", {}, ""},
       {"SculptSize", "Draw Size of the sculpt brush, in pixels", "", {}, ""},
       {"Sculptris", "Sculptris Pro: add and remove triangles under the brush", "", {}, ""},
+      {"PolyFrame", "Show the faces of the sculpted mesh (Shift+F)", "", {}, ""},
+      {"Polycount", "Raise or lower the sculpted mesh to a number of triangles", "", {}, ""},
+      {"SculptOffset", "Move the sculpted surface out, or in with a distance below zero", "", {}, ""},
+      {"SculptThickness", "Give the sculpted surface a wall, or hollow a closed shape", "", {}, ""},
+      {"SculptCut", "Cut the sculpted mesh with a flat plane and close the cut", "", {}, ""},
+      {"SculptCapFlat", "Close the sculpted mesh's openings with flat faces", "", {}, ""},
       {"Materials", "Materials panel: make, edit and assign materials", "", {}, ""},
       {"MaterialLibrary", AK_APP_NAME "'s own materials", "", {}, ""},
       {"SnapToSubDObject", "Object snaps on SubD objects on or off", "", {}, ""},
@@ -637,6 +643,8 @@ void App::handleKeys() {
   // Typing goes to the command line unless another box has the keys.
   const bool otherBox = io.WantTextInput && !cmdActive_;
   const bool cmdFree = !otherBox && input_.empty();
+
+  sculptKeys(cmdFree);  // before the command line's box sees the letters
 
 
   auto pressed = [&](const Shortcut& s) {

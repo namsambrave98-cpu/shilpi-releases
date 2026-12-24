@@ -145,6 +145,8 @@ add_library(akriti_core
   src/sculpt/trimesh.cpp
   src/sculpt/topo.cpp
   src/sculpt/dynamesh.cpp
+  src/sculpt/solid.cpp
+  src/sculpt/preview.cpp
   src/sculpt/remesh.cpp
   src/sculpt/decimate.cpp
   src/sculpt/alpha.cpp
