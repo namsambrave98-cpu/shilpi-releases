@@ -1667,6 +1667,7 @@ void registerBuiltinCommands(CommandRegistry& r) {
   registerCageCommands(r);
   registerPositionCommands(r);
   registerMeshWrapCommands(r);
+  registerReverseCommands(r);
   registerLightCommands(r);
   registerAnimationCommands(r);
   registerSubDCommands(r);

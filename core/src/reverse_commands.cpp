@@ -1,0 +1,235 @@
+// Reverse engineering commands: mesh doctor, contour lines, patch network, surfaces, deviation.
+#include "mesh_cmd.hpp"
+
+#include <akriti/reverse.hpp>
+
+#include <BRep_Builder.hxx>
+#include <TopoDS_Compound.hxx>
+
+namespace ak {
+
+using namespace meshcmd;
+
+namespace {
+
+InputSpec windowed(InputSpec s) {
+  s.window = true;
+  return s;
+}
+
+ObjectId addMeshObject(CommandContext& c, Mesh m, const std::string& name, const std::string& layer, Color color) {
+  Object o;
+  o.shape = mesh::toShape(std::move(m));
+  o.names = nameFresh(o.shape, nextTag("reverse"));
+  o.name = name;
+  if (!layer.empty()) o.layer = c.doc().addLayer(layer, color);
+  else o.layer = c.doc().state().currentLayer;
+  const ObjectId id = c.doc().add(std::move(o));
+  c.created.push_back(id);
+  return id;
+}
+
+void hide(CommandContext& c, ObjectId id) {
+  Object o = *c.doc().get(id);
+  if (o.hidden) return;
+  o.hidden = 1;
+  c.doc().replace(id, o);
+}
+
+void addSurfaces(CommandContext& c, ObjectId from, const reverse::Result& r, double tolerance, bool hideMesh) {
+  NamedShape s;
+  s.shape = r.shape;
+  s.names = nameFresh(s.shape, nextTag("reverse"));
+  const std::string name = c.doc().get(from)->name;
+  c.addResult(s, name.empty() ? "" : name + " surfaces");
+  if (hideMesh) hide(c, from);
+  const std::string report = r.summary(tolerance);
+  c.print(report);
+  c.resultMessage = report;
+}
+
+reverse::Progress say(CommandContext& c) {
+  return [&c](const std::string& s) { c.print(s); };
+}
+
+}  // namespace
+
+void registerReverseCommands(CommandRegistry& r) {
+  add(r, flow({"MeshDoctor", {}, "Find what is wrong with a mesh (holes, pinched edges, spikes, crossing faces) and mend it", "Mesh", Persona::Model,
+               {windowed(meshes("Meshes to examine"))},
+               [](CommandContext& c) {
+                 auto a = c.a();
+                 std::string all;
+                 for (auto ref : a.objects("a0")) {
+                   const ObjectId id = refObject(ref);
+                   const auto m = meshOf(c.doc(), id);
+                   const reverse::Health before = reverse::examine(*m);
+                   std::string report = "Before: " + before.describe();
+                   if (a.opt("Do") != "Examine" && before.problems() > 0) {
+                     reverse::Repairs how;
+                     how.holes = a.on("FillHoles");
+                     how.spikes = a.on("Spikes");
+                     how.crossing = a.on("CrossingFaces");
+                     how.smallShells = a.on("SmallPieces");
+                     how.closeGaps = a.num("CloseGaps", 0);
+                     std::string done;
+                     Mesh fixed = reverse::repair(*m, how, &done);
+                     const reverse::Health after = reverse::examine(fixed);
+                     report += "\nMended: " + done + "\nAfter: " + after.describe();
+                     replaceMesh(c, id, std::move(fixed));
+                   }
+                   c.created.push_back(id);
+                   c.print(report);
+                   all += (all.empty() ? "" : "\n") + report;
+                 }
+                 c.resultMessage = all;
+               }},
+              {Opt::list("Do", {"Repair", "Examine"}, "Repair"), Opt::toggle("FillHoles", true).as("Fill holes"), Opt::toggle("Spikes", true).as("Flatten spikes"),
+               Opt::toggle("CrossingFaces", true).as("Cut out crossing faces"), Opt::toggle("SmallPieces", true).as("Remove small loose pieces"),
+               Opt::number("CloseGaps", "0").as("Weld points closer than (mm)")}));
+
+  add(r, flow({"DetectContours", {}, "Draw a mesh's main edges and crest lines as curves", "Mesh", Persona::Model, {windowed(meshes())},
+               [](CommandContext& c) {
+                 auto a = c.a();
+                 std::size_t folds = 0, ridges = 0;
+                 for (auto ref : a.objects("a0")) {
+                   const auto m = meshOf(c.doc(), refObject(ref));
+                   const auto k = reverse::contours(*m, a.num("FoldAngle", 35), a.num("Sensitivity", 0.5));
+                   auto draw = [&](const std::vector<std::vector<Vec3>>& lines, const char* layer, Color color) {
+                     if (lines.empty()) return;
+                     const LayerId on = c.doc().addLayer(layer, color);
+                     for (auto l : lines) {
+                       const bool ring = l.size() > 3 && (l.front() - l.back()).length() < 1e-9;
+                       if (ring) l.pop_back();
+                       if (l.size() < 2) continue;
+                       Object o;
+                       const auto s = geom::polyline(l, ring);
+                       o.shape = s.shape;
+                       o.names = nameFresh(o.shape, nextTag("contour"));
+                       o.layer = on;
+                       c.created.push_back(c.doc().add(std::move(o)));
+                     }
+                   };
+                   draw(k.edges, "Contour edges", {230, 60, 40});
+                   draw(k.ridges, "Contour crests", {240, 160, 30});
+                   folds += k.edges.size(), ridges += k.ridges.size();
+                 }
+                 c.resultMessage = count(folds, "edge line") + " and " + count(ridges, "crest line");
+               }},
+              {Opt::number("FoldAngle", "35").as("Edge: fold sharper than (degrees)"), Opt::number("Sensitivity", "0.5").as("Crest lines (0 = few, 1 = many)")}));
+
+  add(r, flow({"ConstructPatches", {}, "Lay a network of four-sided patches over a mesh, to check or edit before surfacing", "Mesh", Persona::Model,
+               {windowed(meshes())},
+               [](CommandContext& c) {
+                 auto a = c.a();
+                 reverse::LayoutOptions o;
+                 o.patches = int(a.num("Patches", 300));
+                 o.foldAngle = a.num("FoldAngle", 35);
+                 std::size_t n = 0;
+                 for (auto ref : a.objects("a0")) {
+                   const auto m = meshOf(c.doc(), refObject(ref));
+                   Mesh net = reverse::layout(*m, o, say(c));
+                   n += net.f.size();
+                   addMeshObject(c, std::move(net), "Patch network", "Patch network", {30, 150, 230});
+                 }
+                 c.resultMessage = count(n, "patch", "patches") + ". Move its vertices if you like, then run FitSurfaces.";
+               }},
+              {Opt::number("Patches", "300").as("About how many patches"), Opt::number("FoldAngle", "35").as("Keep edges sharper than (degrees)")}));
+
+  add(r, flow({"FitSurfaces", {}, "Fit smooth surfaces to a mesh over a patch network, within a tolerance", "Mesh", Persona::Model,
+               {obj1("Mesh", isMesh), windowed(obj1("Patch network", isMesh))},
+               [](CommandContext& c) {
+                 auto a = c.a();
+                 const ObjectId mesh = refObject(a.object("a0")), net = refObject(a.object("a1"));
+                 if (mesh == net) throw GeometryError("pick the mesh first, then its patch network");
+                 reverse::FitOptions o;
+                 o.tolerance = a.num("Tolerance", 1);
+                 o.control = int(a.num("Detail", 6));
+                 o.maxControl = std::max(o.control, int(a.num("MaxDetail", 10)));
+                 o.fairness = a.num("Smoothness", 1);
+                 o.foldAngle = a.num("FoldAngle", 35);
+                 const auto res = reverse::fit(*meshOf(c.doc(), mesh), *meshOf(c.doc(), net), o, say(c));
+                 addSurfaces(c, mesh, res, o.tolerance, a.on("HideMesh"));
+                 hide(c, net);
+               }},
+              {Opt::number("Tolerance", "1").as("Stay within (mm)"), Opt::number("Detail", "6").as("Control points per patch side"),
+               Opt::number("MaxDetail", "10").as("Most control points per side"), Opt::number("Smoothness", "1"),
+               Opt::number("FoldAngle", "35").as("Sharp borders over folds of (degrees)"), Opt::toggle("HideMesh", true).as("Hide the mesh")}));
+
+  add(r, flow({"AutoSurface", {"MeshToSurfaces"}, "Turn an organic mesh (sculpture, scan) into a smooth polysurface within a tolerance, ready for STEP", "Mesh",
+               Persona::Model, {windowed(meshes())},
+               [](CommandContext& c) {
+                 auto a = c.a();
+                 reverse::AutoOptions o;
+                 o.fit.tolerance = a.num("Tolerance", 1);
+                 o.layout.patches = int(a.num("Patches", 300));
+                 o.maxPatches = std::max(o.layout.patches, int(a.num("MaxPatches", 3000)));
+                 o.fit.foldAngle = o.layout.foldAngle = a.num("FoldAngle", 35);
+                 o.fit.fairness = a.num("Smoothness", 1);
+                 for (auto ref : a.objects("a0")) {
+                   const ObjectId id = refObject(ref);
+                   Mesh m = *meshOf(c.doc(), id);
+                   if (a.on("RepairFirst") && reverse::examine(m).problems() > 0) {
+                     std::string done;
+                     m = reverse::repair(m, {}, &done);
+                     c.print("Mesh doctor: " + done);
+                   }
+                   const auto res = reverse::autoSurface(m, o, say(c));
+                   addSurfaces(c, id, res, o.fit.tolerance, a.on("HideMesh"));
+                 }
+               }},
+              {Opt::number("Tolerance", "1").as("Stay within (mm)"), Opt::number("Patches", "300").as("Patches to start with"),
+               Opt::number("MaxPatches", "3000").as("Most patches"), Opt::number("Smoothness", "1"),
+               Opt::number("FoldAngle", "35").as("Keep edges sharper than (degrees)"), Opt::toggle("RepairFirst", true).as("Mend the mesh first"),
+               Opt::toggle("HideMesh", true).as("Hide the mesh")}));
+
+  add(r, flow({"ExactSurface", {}, "Turn a mesh of a machined part into exact planes, cylinders, cones, spheres and tori", "Mesh", Persona::Model,
+               {windowed(meshes())},
+               [](CommandContext& c) {
+                 auto a = c.a();
+                 reverse::ExactOptions o;
+                 o.tolerance = a.num("Tolerance", 0);
+                 o.foldAngle = a.num("FoldAngle", 30);
+                 for (auto ref : a.objects("a0")) {
+                   const ObjectId id = refObject(ref);
+                   const auto m = meshOf(c.doc(), id);
+                   const auto res = reverse::exact(*m, o, say(c));
+                   const double tol = o.tolerance > 0 ? o.tolerance : std::max(mesh::box(*m).diagonal() / 2000, 1e-5);
+                   addSurfaces(c, id, res, tol, a.on("HideMesh"));
+                 }
+               }},
+              {Opt::number("Tolerance", "0").as("Stay within (mm, 0 = by size)"), Opt::number("FoldAngle", "30").as("Edges are folds sharper than (degrees)"),
+               Opt::toggle("HideMesh", true).as("Hide the mesh")}));
+
+  add(r, flow({"SurfaceDeviation", {}, "Colour a mesh by how far it lies from the surfaces made of it", "Analyze", Persona::Model,
+               {obj1("Mesh", isMesh), windowed(objs("Surfaces to compare with", hasFaces))},
+               [](CommandContext& c) {
+                 auto a = c.a();
+                 const double tol = a.num("Tolerance", 1);
+                 if (!(tol > 0)) throw GeometryError("the tolerance must be more than zero");
+                 const ObjectId id = refObject(a.object("a0"));
+                 const auto m = meshOf(c.doc(), id);
+                 BRep_Builder b;
+                 TopoDS_Compound all;
+                 b.MakeCompound(all);
+                 for (auto s : a.objects("a1")) b.Add(all, c.doc().get(refObject(s))->shape);
+                 std::vector<double> at;
+                 double over = 0;
+                 const auto d = reverse::deviation(*m, all, tol, &at, &over);
+                 Mesh k = *m;
+                 k.faceColor.clear();
+                 k.color.assign(k.v.size(), Color{});
+                 for (std::size_t i = 0; i < k.v.size(); ++i) {
+                   const double x = at[i] / tol;
+                   k.color[i] = x <= 0.25 ? Color{60, 90, 200} : x <= 0.5 ? Color{60, 170, 200} : x <= 0.75 ? Color{90, 185, 90}
+                                : x <= 1 ? Color{235, 205, 60} : x <= 2 ? Color{235, 130, 40} : Color{215, 40, 40};
+                 }
+                 addMeshObject(c, std::move(k), "Deviation", "Deviation", {160, 160, 160});
+                 hide(c, id);
+                 c.resultMessage = d.describe(tol) + ". Blue to green is well within, yellow is near the limit, orange and red are over.";
+                 c.print(c.resultMessage);
+               }},
+              {Opt::number("Tolerance", "1").as("Limit (mm)")}));
+}
+
+}  // namespace ak

@@ -10,6 +10,12 @@ add_library(akriti_core
   src/mesh_io.cpp
   src/on_convert_mesh.cpp
   src/mesh_brep.cpp
+  src/reverse_doctor.cpp
+  src/reverse_contours.cpp
+  src/reverse_auto.cpp
+  src/reverse_layout.cpp
+  src/reverse_exact.cpp
+  src/reverse_commands.cpp
   src/mesh_commands.cpp
   src/mesh_edit_commands.cpp
   src/mesh_edit.cpp
