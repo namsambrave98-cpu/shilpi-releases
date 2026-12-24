@@ -62,3 +62,21 @@ TEST_CASE("Circle and Arc take Rhino's ways of being drawn") {
   const ObjectId c = run(doc, "Circle 3Point 0,0,0 10,0,0 5,0,5");
   CHECK(geom::boundingBox(doc.get(c)->shape).size().z == doctest::Approx(10));
 }
+
+TEST_CASE("words left over on a typed line are said so") {
+  for (const char* line : {"Line 0,0 10,0 banana", "Circle 0,0 5 banana", "Rectangle 0,0 5,5 banana"}) {
+    Document doc;
+    std::string said;
+    CommandSession::runLine(doc, line, Plane::worldXY(), [&](const std::string& m) { said += m + "\n"; });
+    CHECK_MESSAGE(said.find("left out: banana") != std::string::npos, line);
+    CHECK(doc.objectCount() == 1);
+  }
+  Document doc;
+  std::string said;
+  run(doc, "Line 0,0 10,0");
+  CommandSession::runLine(doc, "Delete all enter banana", Plane::worldXY(), [&](const std::string& m) { said += m + "\n"; });
+  CHECK(said.find("left out: banana") != std::string::npos);
+  said.clear();
+  CommandSession::runLine(doc, "Line 0,0 10,0 enter", Plane::worldXY(), [&](const std::string& m) { said += m + "\n"; });
+  CHECK(said.find("left out") == std::string::npos);
+}

@@ -720,8 +720,10 @@ CommandSession::Status CommandSession::feedText(const std::string& text) {
 }
 
 void CommandSession::feedTokens(const std::vector<std::string>& toks, std::size_t first) {
-  for (std::size_t i = first; i < toks.size() && status_ == Status::Collecting; ++i) {
+  std::size_t i = first;
+  for (; i < toks.size() && status_ == Status::Collecting; ++i) {
     skipUnasked();
+    if (!currentInput()) break;
     // The last answer may be several words: AssignMaterial #1 enter White marble.
     if (index_ + 1 == def_->inputs.size() && def_->inputs[index_].kind == InputKind::Text && lower(toks[i]) != "enter") {
       std::string rest = toks[i];
@@ -731,13 +733,23 @@ void CommandSession::feedTokens(const std::vector<std::string>& toks, std::size_
     }
     feedToken(toks[i]);
   }
+  // Words with nothing left to answer are said so, not dropped in silence.
+  if (status_ == Status::Done || status_ == Status::Collecting) {
+    std::string extra;
+    for (; i < toks.size(); ++i)
+      if (const std::string w = lower(toks[i]); w != "enter" && w != "_enter") extra += (extra.empty() ? "" : " ") + toks[i];
+    if (!extra.empty()) say("Not understood, so left out: " + extra);
+  }
 }
 
 CommandSession::Status CommandSession::feedToken(const std::string& tok) {
   if (status_ == Status::Collecting) skipUnasked();
   auto* in = currentInput();
-  if (!in) return status_;
   std::string lt = lower(tok);
+  if (!in) {
+    if (lt != "enter" && lt != "_enter") say("Not understood, so left out: " + tok);
+    return status_;
+  }
   if (!wantOption_.empty()) {
     std::string name = wantOption_;
     wantOption_.clear();
