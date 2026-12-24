@@ -285,7 +285,9 @@ bool App::writeModelFile(const std::string& path) {
             if (ec) throw std::runtime_error("the original could not be copied first, so it was left alone");
             print("The file as it was is kept as " + u8text(keep.filename()) + ".");
           }
-        fs::copy_file(to, u8path(path + "bak"), fs::copy_options::overwrite_existing, ec);   // .3dmbak, as Rhino does
+        // .3dmbak, as Rhino does. Removed first: copying over a file fails in the Windows build.
+        fs::remove(u8path(path + "bak"), ec);
+        fs::copy_file(to, u8path(path + "bak"), ec);
       }
       fs::rename(u8path(part), to, ec);
       if (ec) fs::remove(to, ec), fs::rename(u8path(part), to, ec);
