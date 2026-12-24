@@ -1,0 +1,1039 @@
+# Shilpi (then Akriti): command by command
+
+Tested on Linux, on a copy of the source (branch command-testing). Nothing was tried on a Surface, with a pen, or in a Windows build.
+
+## Totals
+
+- Result checked: 518
+- Run, result looked over: 315
+- Runs, result not measured: 1
+- Runs in the app, not looked at: 73
+- Not checked: 0
+- BROKEN: 0
+- All commands: 907
+
+"Result checked" means at least one set-up measured what came out (count, size, shape, validity, one undo). It does not mean every option of the command was tried.
+"Run, result looked over" means I read what it printed and made and saw nothing wrong, without a number to compare against.
+"Runs, result not measured" means it ran without an error or an invalid shape, and nothing more.
+
+## Second round, 24 December
+
+Done since the first report, on top of the version with 2D and 3D in one file:
+- Units: a typed length can carry mm, cm, m, km, ' or " (for example 4'6"), whatever the file is in. The new Units command changes the file's unit, keeping real sizes or keeping the numbers. 2D and 3D change together.
+- Space works as Enter wherever Enter answers, and repeats the last command when nothing is typed. Inside free text it types a space.
+- ThicknessAnalysis only shows colours and leaves the model alone.
+- Chamfer takes a typed number as its distance.
+- RefitTrim works whichever way a single outline runs. A face with holes is still refused.
+- Circle has 2Point, 3Point, Diameter and Circumference; Arc can start from its centre or a direction. Other commands were not gone through for missing Rhino options.
+- Words left over on a typed line are now reported.
+- The 3D side imports DXF and DWG. The path was tested with a drawing in the program's own exchange format; a real DXF or DWG file was not tried here, because the converter was not built.
+- ExtrudeCrv shows the solid as you move, with Solid as an option at the same prompt.
+- Zoom All Extents and Zoom All Selected work.
+- Dimensions in a model two metres or more across take a model scale, so a 4 m room reads at about 1:50.
+- In Top view, snapping on stacked corners takes the one on the construction plane.
+- The five tests that failed only in a full run were being upset by another test leaving command options behind. All 443 tests pass, and the 930-case command check has no failures.
+- Saving .3dm from a model in another unit wrote its numbers as millimetres; it now saves at the real size.
+
+## Third round, 24 December (Shilpi, on top of 0.2.0)
+
+- **One-direction scaling:** after a stretch, a box's flat faces had turned into curved (spline) surfaces and a drawn rectangle could vanish from the 2D drawing. Planes, lines and ellipses now stay what they were. The arrow dot that errored when dragged on a solid is hidden. I could not make a cube come apart on screen here.
+- **Options by letter:** every command option can be picked by its underlined letter, then Space.
+- **Offset:** click the side, with Distance, ThroughPoint, BothSides, Corner and Cap.
+- **Drawing shapes:** Line (BothSides, Vertical, Angled, Bisector), Rectangle (3Point, Vertical, Center, Rounded), Plane, Polygon (Circumscribed, Edge, Star), Ellipse (Diameter, Corner, FromFoci), Box, Sphere, Cylinder, Cone, TruncatedCone, Tube and Torus have their other ways of drawing.
+- **Extrude, Revolve, Pipe:** ExtrudeCrv and ExtrudeSrf have BothSides and DeleteInput, Revolve has FullCircle and DeleteInput, Pipe has Diameter and Cap (None, Flat, Round).
+- **Curve Boolean (2D and 3D):** click inside regions to take or leave them, with AllRegions, CombineRegions and DeleteInput. The input curves stay unless DeleteInput says otherwise.
+- Not done here: the other commands were not gone through for options they lack (for example Fillet, Chamfer, Curve, OffsetSrf).
+- Checks on Linux: 467 tests pass, the 930-case command check has no failures. Offset and Curve Boolean were also tried by mouse. Dragging the scale handle again on an already stretched cube did not crash here. Nothing was tried on Windows or the owner's PC.
+
+## Merging note
+
+The bundle is command-testing.bundle: branch command-testing on top of main 83ad7ef (0.2.0). It does not touch App::submitInput. Not built for Windows.
+
+## Reported problems
+
+- **1D scale "exploding":** typed Scale1D, Scale2D and ScaleNU gave correct shapes on about 40 kinds of object. Two faults are fixed: with the mouse, the second point could drift off the axis and skew the result, and a slanted stretch of a filleted, joined solid could come out unsound. I could not confirm that either is what was seen.
+
+## Analysis
+
+- **Area:** Result checked. FIXED: works on closed flat curves and totals several objects
+- **BoundingBox:** Result checked. FIXED: now makes the box, not only prints its size
+- **CurvatureAnalysis:** Runs in the app, not looked at
+- **CurvatureAnalysisOff:** Runs in the app, not looked at
+- **CurvatureGraph:** Result checked. FIXED: hairs now stand outside the bend, as in Rhino; also by mouse
+- **CurvatureGraphOff:** Runs in the app, not looked at
+- **Distance:** Result checked
+- **DraftAngleAnalysis:** Runs in the app, not looked at
+- **DraftAngleAnalysisOff:** Runs in the app, not looked at
+- **EMap:** Runs in the app, not looked at
+- **EMapOff:** Runs in the app, not looked at
+- **FaceNames:** Result checked
+- **Length:** Result checked. FIXED: totals several objects
+- **SetDisplayMode:** Runs in the app, not looked at
+- **ShowEdges:** Runs in the app, not looked at
+- **ShowEdgesOff:** Runs in the app, not looked at
+- **Volume:** Result checked. FIXED: totals several objects
+- **What:** Result checked
+- **Zebra:** Result checked. also by mouse
+- **ZebraOff:** Runs in the app, not looked at
+
+## Analyze
+
+- **Angle:** Result checked
+- **AreaCentroid:** Result checked
+- **AreaMoments:** Result checked
+- **Calc:** Result checked
+- **CalcRPN:** Result checked
+- **Check:** Result checked
+- **Clash:** Result checked
+- **ClosestPt:** Result checked
+- **CrvDeviation:** Result checked
+- **Curvature:** Result checked
+- **CutVolume:** Result checked
+- **Diameter:** Result checked
+- **Dir:** Run, result looked over
+- **Domain:** Result checked
+- **DraftAnglePoint:** Result checked
+- **EdgeContinuity:** Run, result looked over
+- **EvaluatePt:** Result checked
+- **ExtractBadSrf:** Result checked
+- **GCon:** Result checked
+- **Hydrostatics:** Result checked
+- **List:** Result checked
+- **PointDeviation:** Result checked
+- **PolygonCount:** Result checked
+- **Radius:** Result checked
+- **SquishInfo:** Result checked
+- **ThicknessAnalysis:** Run, result looked over
+- **ThicknessAnalysisOff:** Run, result looked over
+- **VolumeCentroid:** Result checked
+- **VolumeMoments:** Result checked
+
+## BIM
+
+- **AddLevel:** Run, result looked over
+- **Column:** Result checked
+- **CurrentLevel:** Run, result looked over
+- **ExportIFC:** Run, result looked over
+- **IfcClass:** Run, result looked over
+- **Level:** Run, result looked over
+- **Material:** Run, result looked over
+- **Schedule:** Result checked
+- **Slab:** Result checked
+- **Wall:** Result checked. FIXED: corners are mitred at any angle; a closed room has no notch
+
+## Blocks
+
+- **AddMissingBlockAttributeKeys:** Run, result looked over
+- **AddObjectsToBlock:** Result checked
+- **Block:** Result checked
+- **BlockEdit:** Run, result looked over
+- **BlockEditEnd:** Result checked
+- **BlockResetScale:** Result checked
+- **ConvertTextToBlockAttribute:** Run, result looked over
+- **CopyLinkedBlockDefinition:** Run, result looked over
+- **CreateUniqueBlock:** Run, result looked over
+- **DeleteBlock:** Result checked
+- **ExplodeBlock:** Result checked
+- **Insert:** Result checked
+- **PurgeRefObjects:** Run, result looked over
+- **RenameBlock:** Run, result looked over
+- **ReplaceBlock:** Result checked
+- **RescueBlockOrphans:** Run, result looked over
+- **UpdateLinkedBlocks:** Run, result looked over
+
+## Curves
+
+- **AlignProfiles:** Run, result looked over
+- **Arc:** Result checked. also by mouse
+- **ArcBlend:** Result checked
+- **BlendCrv:** Result checked
+- **Bounce:** Run, result looked over
+- **CSec:** Run, result looked over
+- **Catenary:** Result checked
+- **Chamfer:** Run, result looked over
+- **Circle:** Result checked. also by mouse
+- **CloseCrv:** Result checked
+- **Conic:** Result checked
+- **Connect:** Result checked
+- **ContinueCurve:** Result checked
+- **ContinueInterpCrv:** Result checked
+- **Convert:** Run, result looked over
+- **ConvertToBeziers:** Run, result looked over
+- **CreateRegions:** Result checked
+- **Crv2View:** Result checked
+- **CrvSeam:** Result checked
+- **Curve:** Result checked
+- **CurveBoolean:** Result checked
+- **CurveThroughPolyline:** Result checked
+- **CurveThroughPt:** Result checked
+- **DeleteSubCrv:** Result checked
+- **Divide:** Result checked
+- **Ellipse:** Result checked
+- **EndBulge:** Run, result looked over
+- **Extend:** Result checked. also by mouse
+- **ExtendCrvOnSrf:** Result checked
+- **ExtractControlPolygon:** Result checked
+- **ExtractCurvatureGraph:** Result checked. FIXED: the hairs were hundreds of times too long; now sized to the curve and outside the bend
+- **ExtractLineTypeSegments:** Result checked
+- **ExtractPipedCurve:** Result checked
+- **ExtractPt:** Result checked
+- **ExtractSubCrv:** Result checked
+- **ExtractWireframe:** Result checked
+- **Fair:** Run, result looked over
+- **Fillet:** Result checked. FIXED: a radius typed while picking curves is used; also by mouse
+- **FilletCorners:** Result checked
+- **FilletCrv:** Result checked
+- **FitCrv:** Result checked
+- **FixedLengthCrvEdit:** Run, result looked over
+- **HBar:** Run, result looked over
+- **HandleCurve:** Result checked
+- **Helix:** Result checked
+- **Hyperbola:** Result checked
+- **InfinitePlane:** Result checked
+- **InsertLineIntoCrv:** Run, result looked over
+- **InterpCrv:** Result checked. FIXED: typing Close among the points closes it
+- **Line:** Result checked. also by mouse
+- **LineThroughPt:** Result checked
+- **Lines:** Result checked
+- **MakeUniform:** Run, result looked over
+- **MakeUniformUV:** Result checked
+- **Match:** Run, result looked over
+- **MatchCrvDir:** Run, result looked over
+- **MergeCrv:** Result checked
+- **ModifyRadius:** Result checked
+- **MoveCrv:** Result checked
+- **Offset:** Result checked. FIXED: a negative distance goes to the other side; corners stay sharp (Corner=Round for rounded); also by mouse
+- **OffsetCrvOnSrf:** Result checked
+- **OffsetMultiple:** Result checked
+- **OffsetNormal:** Result checked
+- **Parabola:** Result checked
+- **Parabola3Pt:** Result checked
+- **PlanarDifference:** Result checked
+- **PlanarIntersection:** Result checked
+- **PlanarUnion:** Result checked
+- **Point:** Result checked
+- **PointGrid:** Result checked
+- **Points:** Result checked
+- **Polygon:** Result checked
+- **Polyline:** Result checked. FIXED: typing Close among the points closes it; also by mouse
+- **RebuildCrvNonUniform:** Run, result looked over
+- **Rectangle:** Result checked. also by mouse
+- **ReducePolyline:** Result checked
+- **ShortPath:** Result checked
+- **SimplifyCrv:** Result checked
+- **Spiral:** Result checked
+- **SubCrv:** Result checked
+- **TweenCurves:** Result checked
+
+## Drafting
+
+- **AnnotationOverride:** Run, result looked over
+- **Arrowhead:** Run, result looked over
+- **BringForward:** Run, result looked over
+- **BringToFront:** Run, result looked over
+- **Centermark:** Result checked
+- **ClearDrawOrder:** Run, result looked over
+- **ClippingDrawings:** Run, result looked over
+- **ConvertDots:** Result checked
+- **DeleteAnnotationStyle:** Run, result looked over
+- **Dim:** Result checked. also by mouse
+- **DimAligned:** Result checked
+- **DimAngle:** Result checked
+- **DimArea:** Result checked
+- **DimCreaseAngle:** Result checked
+- **DimCurveLength:** Result checked
+- **DimDiameter:** Result checked
+- **DimMoveText:** Result checked
+- **DimOrdinate:** Result checked
+- **DimRadius:** Result checked
+- **DimRecenterText:** Run, result looked over
+- **DimRemoveOverrides:** Result checked
+- **DimRotated:** Result checked
+- **DimVolume:** Result checked
+- **Dot:** Result checked
+- **DupAnnotationStyle:** Run, result looked over
+- **EditClippingDrawings:** Run, result looked over
+- **FindText:** Result checked
+- **Hatch:** Result checked
+- **HatchBase:** Run, result looked over
+- **HatchBoundary:** Result checked
+- **HatchEdit:** Run, result looked over
+- **HatchRotation:** Run, result looked over
+- **HatchScale:** Run, result looked over
+- **Hyperlink:** Run, result looked over
+- **ImportAnnotationStyles:** Run, result looked over
+- **ImportHatchPatterns:** Result checked
+- **Leader:** Result checked
+- **Linetype:** Run, result looked over
+- **MatchAnnotation:** Run, result looked over
+- **NewAnnotationStyle:** Run, result looked over
+- **RevCloud:** Result checked
+- **ScaleTextHeight:** Result checked
+- **SectionStyleSource:** Run, result looked over
+- **SendBackward:** Run, result looked over
+- **SendToBack:** Run, result looked over
+- **SetAnnotationStyle:** Run, result looked over
+- **SetCurrentAnnotationStyle:** Run, result looked over
+- **SetCustomLinetype:** Run, result looked over
+- **SetDimensionLayer:** Run, result looked over
+- **SetLayerLinetype:** Run, result looked over
+- **SetLayerSectionStyle:** Run, result looked over
+- **SetLinetype:** Run, result looked over
+- **SetLinetypeScale:** Run, result looked over
+- **SetObjectLinetypeScale:** Run, result looked over
+- **SetPrintColor:** Run, result looked over
+- **SetPrintWidth:** Run, result looked over
+- **SetSectionStyle:** Run, result looked over
+- **SetText:** Result checked
+- **Split:** Result checked
+- **Table:** Run, result looked over
+- **Text:** Result checked
+- **TextObject:** Run, result looked over
+- **Trim:** Result checked. also by mouse
+- **UpdateClippingDrawings:** Run, result looked over
+
+## Drawing
+
+- **DeleteSheet:** Run, result looked over
+- **ExportPDF:** Run, result looked over
+- **Make2D:** Run, result looked over
+- **Section:** Result checked
+- **SectionZ:** Result checked
+- **Sheet:** Run, result looked over
+- **TitleBlock:** Run, result looked over
+
+## Fabrication
+
+- **FlatProfile:** Result checked
+
+## File
+
+- **-Print:** Run, result looked over
+- **-PrintView:** Result checked
+- **Purge:** Run, result looked over
+- **Units:** Result checked. NEW: see Second round
+
+## Files
+
+- **Audit:** Run, result looked over
+- **Audit3dmFile:** Run, result looked over
+- **EarthAnchorPoint:** Run, result looked over
+- **ExportBitmaps:** Run, result looked over
+- **ExportClippingDrawings:** Run, result looked over
+- **ExportClippingSectionInfo:** Run, result looked over
+- **ExportLinkedBlocks:** Run, result looked over
+- **ExportWithOrigin:** Result checked
+- **GetDocumentUserText:** Result checked
+- **IGESStudy:** Run, result looked over
+- **IgesImportOptions:** Run, result looked over
+- **LimitReferenceModel:** Run, result looked over
+- **ModelBasepoint:** Run, result looked over
+- **ReadEveryIGESEntity:** Run, result looked over
+- **Rescue3dmFile:** Result checked
+- **STEPTree:** Run, result looked over
+- **SetDocumentUserText:** Run, result looked over
+- **SetIgesLayerLevelMap:** Run, result looked over
+- **StepUnitsAndTolerance:** Run, result looked over
+- **UseExtrusions:** Run, result looked over
+- **Worksession:** Result checked
+
+## General
+
+- **-Layer:** Result checked
+- **AddGuide:** Run, result looked over
+- **ChangeLayer:** Result checked
+- **ChangeToCurrentLayer:** Result checked
+- **ClearUndo:** Run, result looked over
+- **CopyToLayer:** Result checked
+- **Delete:** Result checked
+- **DupLayer:** Result checked
+- **Explode:** Result checked. also by mouse
+- **GetUserText:** Result checked
+- **History:** Result checked. FIXED: a command that changed its own input is no longer run a second time
+- **HistoryPurge:** Run, result looked over
+- **HistoryUpdate:** Run, result looked over
+- **Join:** Result checked. also by mouse
+- **JoinCopy:** Result checked
+- **Layer:** Result checked
+- **LayerBook:** Run, result looked over
+- **LayerState:** Run, result looked over
+- **MatchLayer:** Result checked
+- **MatchProperties:** Result checked
+- **OneLayerOff:** Result checked
+- **OneLayerOn:** Result checked
+- **PurgeLayers:** Run, result looked over
+- **Redo:** Result checked. also by mouse
+- **RedoMultiple:** Result checked
+- **RemoveGuide:** Run, result looked over
+- **SelAll:** Result checked. also by mouse
+- **SelNone:** Result checked. also by mouse
+- **SetLayerToObject:** Result checked
+- **SetName:** Run, result looked over
+- **SetObjectName:** Run, result looked over
+- **SetUserText:** Run, result looked over
+- **Snapshots:** Result checked
+- **Undo:** Result checked. FIXED: Ctrl+Z works every time, not only once; also by mouse
+- **UndoMultiple:** Result checked
+- **UndoSelected:** Result checked
+
+## Layout
+
+- **-Layout:** Run, result looked over
+- **-LayoutProperties:** Run, result looked over
+- **ChangeSpace:** Run, result looked over
+- **CopyLayout:** Run, result looked over
+- **DeleteLayout:** Run, result looked over
+- **Detail:** Result checked
+- **DetailDisplay:** Run, result looked over
+- **DetailLock:** Run, result looked over
+- **DetailProjection:** Run, result looked over
+- **DetailScale:** Run, result looked over
+- **DetailUnlock:** Run, result looked over
+- **EnablePage:** Run, result looked over
+- **EnterDetail:** Run, result looked over
+- **HideInDetail:** Run, result looked over
+- **HideLayersInDetail:** Run, result looked over
+- **MoveLayout:** Run, result looked over
+- **RenameLayout:** Run, result looked over
+- **SetLayout:** Run, result looked over
+- **ShowInDetail:** Run, result looked over
+- **ShowLayersInDetail:** Run, result looked over
+- **ShowSelectedInDetail:** Run, result looked over
+- **ZoomDetail:** Run, result looked over
+
+## Mesh
+
+- **3DFace:** Result checked
+- **AddNgonsToMesh:** Result checked
+- **AlignVertices:** Run, result looked over
+- **ApplyMesh:** Run, result looked over
+- **ApplyMeshUVN:** Run, result looked over
+- **CollapseMeshEdge:** Run, result looked over
+- **CollapseMeshFace:** Run, result looked over
+- **CollapseMeshFacesByArea:** Run, result looked over
+- **CollapseMeshFacesByAspectRatio:** Run, result looked over
+- **CollapseMeshFacesByEdgeLength:** Run, result looked over
+- **CollapseMeshVertex:** Run, result looked over
+- **ComputeVertexColors:** Result checked
+- **CullDegenerateMeshFaces:** Run, result looked over
+- **DeleteMeshFaces:** Result checked
+- **DeleteMeshNgons:** Result checked
+- **DupMeshEdge:** Result checked
+- **DupMeshHoleBoundary:** Result checked
+- **ExtractAnalysisMesh:** Result checked
+- **ExtractConnectedMeshFaces:** Result checked
+- **ExtractDuplicateMeshFaces:** Run, result looked over
+- **ExtractMeshEdges:** Run, result looked over
+- **ExtractMeshFaces:** Result checked
+- **ExtractMeshFacesByArea:** Result checked
+- **ExtractMeshFacesByAspectRatio:** Result checked
+- **ExtractMeshFacesByDraftAngle:** Run, result looked over
+- **ExtractMeshFacesByEdgeLength:** Result checked
+- **ExtractMeshPart:** Run, result looked over
+- **ExtractNonManifoldMeshEdges:** Result checked
+- **ExtractRenderMesh:** Result checked
+- **ExtractUVMesh:** Run, result looked over
+- **ExtrudeMesh:** Result checked
+- **FillMeshHole:** Run, result looked over
+- **FillMeshHoles:** Result checked
+- **MatchMeshEdge:** Run, result looked over
+- **Merge2MeshFaces:** Run, result looked over
+- **Mesh:** Result checked
+- **MeshBooleanDifference:** Result checked
+- **MeshBooleanIntersection:** Result checked
+- **MeshBooleanSplit:** Result checked
+- **MeshBooleanUnion:** Result checked
+- **MeshBox:** Result checked
+- **MeshCone:** Result checked
+- **MeshCylinder:** Result checked
+- **MeshEllipsoid:** Result checked
+- **MeshFromLines:** Result checked
+- **MeshFromPoints:** Result checked
+- **MeshIntersect:** Run, result looked over
+- **MeshOutline:** Run, result looked over
+- **MeshPatch:** Result checked
+- **MeshPlane:** Result checked
+- **MeshPolyline:** Result checked
+- **MeshRepair:** Run, result looked over
+- **MeshSelfIntersect:** Result checked
+- **MeshSphere:** Result checked
+- **MeshSplit:** Run, result looked over
+- **MeshToNURB:** Result checked
+- **MeshTorus:** Result checked
+- **MeshTrim:** Run, result looked over
+- **MeshTruncatedCone:** Result checked
+- **OffsetMesh:** Run, result looked over
+- **PatchSingleFace:** Run, result looked over
+- **PlanarMesh:** Result checked
+- **PolylineOnMesh:** Result checked
+- **QuadRemesh:** Run, result looked over
+- **QuadrangulateMesh:** Result checked
+- **RebuildMesh:** Result checked
+- **RebuildMeshNormals:** Result checked
+- **ReduceMesh:** Run, result looked over
+- **RemovePerFaceColors:** Run, result looked over
+- **SetMeshSurfaceParameters:** Run, result looked over
+- **SetPerFaceColorByFacePack:** Run, result looked over
+- **ShrinkWrap:** Result checked
+- **SplitDisjointMesh:** Result checked
+- **SplitMeshEdge:** Run, result looked over
+- **SplitMeshWithCurve:** Result checked
+- **SubdivideMesh:** Result checked
+- **SwapMeshEdge:** Run, result looked over
+- **TriangulateMesh:** Result checked
+- **TriangulateNonPlanarQuads:** Run, result looked over
+- **UnifyMeshNormals:** Run, result looked over
+- **Unweld:** Result checked
+- **UnweldEdge:** Run, result looked over
+- **UnweldVertex:** Run, result looked over
+- **Weld:** Result checked
+- **WeldEdge:** Run, result looked over
+- **WeldVertices:** Run, result looked over
+
+## Points
+
+- **CrvEnd:** Result checked
+- **CrvStart:** Result checked
+- **DrapePt:** Run, result looked over
+- **IntersectSelf:** Result checked
+- **MarkFoci:** Result checked
+- **PointCloud:** Result checked
+- **PointCloudContour:** Run, result looked over
+- **PointCloudSection:** Run, result looked over
+- **PointsFromUV:** Result checked
+- **ReducePointCloud:** Run, result looked over
+
+## Render
+
+- **AssignBlankTexture:** Run, result looked over
+- **AssignMaterialToFaces:** Run, result looked over
+- **AssignTexture:** Run, result looked over
+- **Bake:** Run, result looked over
+- **DeleteMaterial:** Run, result looked over
+- **DirectionalLight:** Result checked
+- **EditLightByHighlight:** Run, result looked over
+- **Environments:** Run, result looked over
+- **ExportMaterial:** Run, result looked over
+- **GroundPlane:** Run, result looked over
+- **ImportMaterial:** Run, result looked over
+- **LightProperties:** Run, result looked over
+- **LinearLight:** Result checked
+- **MaterialByLayer:** Run, result looked over
+- **Materials:** Result checked
+- **NewMaterial:** Run, result looked over
+- **PointLight:** Result checked
+- **RectangularLight:** Result checked
+- **RefreshAllTextures:** Run, result looked over
+- **RemoveFaceMaterials:** Run, result looked over
+- **RenderAssignMaterialToLayer:** Run, result looked over
+- **RenderAssignMaterialToLayersOfObjects:** Run, result looked over
+- **RenderAssignMaterialToObjects:** Run, result looked over
+- **RenderMergeIdenticalMaterials:** Run, result looked over
+- **RenderReportImageFiles:** Run, result looked over
+- **RenderReportMissingImageFiles:** Run, result looked over
+- **RenderSettings:** Run, result looked over
+- **SetFlythroughAnimation:** Run, result looked over
+- **SetMaterial:** Run, result looked over
+- **SetMaterialTexture:** Run, result looked over
+- **SetOneDaySunAnimation:** Run, result looked over
+- **SetPathAnimation:** Run, result looked over
+- **SetSeasonalSunAnimation:** Run, result looked over
+- **SetTurntableAnimation:** Run, result looked over
+- **SetViewFocusDistance:** Result checked
+- **Spotlight:** Result checked
+- **Sun:** Run, result looked over
+- **SynchronizeRenderColors:** Run, result looked over
+
+## Select
+
+- **AddToGroup:** Result checked
+- **Group:** Result checked
+- **Invert:** Result checked
+- **RemoveFromGroup:** Result checked
+- **SelAnnotation:** Result checked
+- **SelAnnotationStyle:** Result checked
+- **SelBadObjects:** Result checked
+- **SelBlockInstance:** Result checked
+- **SelBlockInstanceNamed:** Result checked
+- **SelBoundary:** Result checked
+- **SelBox:** Result checked. FIXED: a flat box reaches through
+- **SelCaptives:** Run, result looked over
+- **SelChain:** Result checked
+- **SelChildren:** Run, result looked over
+- **SelClippingPlane:** Result checked
+- **SelClosedCrv:** Result checked
+- **SelClosedMesh:** Result checked
+- **SelClosedPolysrf:** Result checked
+- **SelClosedSrf:** Result checked. FIXED: leaves meshes
+- **SelClosedSubD:** Result checked
+- **SelColor:** Result checked
+- **SelConnectedMeshFaces:** Run, result looked over
+- **SelControls:** Run, result looked over
+- **SelCrv:** Result checked
+- **SelDim:** Result checked
+- **SelDimAngular:** Result checked
+- **SelDimCentermark:** Result checked
+- **SelDimLinear:** Result checked
+- **SelDimOrdinate:** Result checked
+- **SelDimOverride:** Result checked
+- **SelDimRadial:** Result checked
+- **SelDimTextOverride:** Result checked
+- **SelDot:** Result checked
+- **SelDup:** Result checked
+- **SelDupAll:** Result checked
+- **SelEdgeLoop:** Run, result looked over
+- **SelEdgeRing:** Run, result looked over
+- **SelExtrusion:** Run, result looked over
+- **SelFaceLoop:** Run, result looked over
+- **SelFacesToBoundary:** Run, result looked over
+- **SelFontUse:** Result checked
+- **SelGroup:** Result checked
+- **SelHatch:** Result checked
+- **SelID:** Result checked
+- **SelKey:** Result checked
+- **SelKeyValue:** Result checked
+- **SelLast:** Result checked
+- **SelLayer:** Result checked
+- **SelLayerNumber:** Result checked
+- **SelLeader:** Result checked
+- **SelLight:** Result checked
+- **SelLine:** Result checked
+- **SelLinetype:** Result checked
+- **SelMaterialName:** Result checked
+- **SelMesh:** Result checked
+- **SelMeshEdges:** Run, result looked over
+- **SelMeshFacesByArea:** Run, result looked over
+- **SelMeshFacesByAspectRatio:** Run, result looked over
+- **SelMeshFacesByDraftAngle:** Run, result looked over
+- **SelMeshFacesByEdgeLength:** Run, result looked over
+- **SelMeshPart:** Run, result looked over
+- **SelMirroredBlocks:** Result checked
+- **SelNakedMeshEdgePt:** Run, result looked over
+- **SelName:** Result checked
+- **SelNonManifold:** Result checked
+- **SelObjectsWithHistory:** Result checked
+- **SelOpenCrv:** Result checked
+- **SelOpenMesh:** Result checked
+- **SelOpenPolysrf:** Result checked
+- **SelOpenSrf:** Result checked
+- **SelOpenSubD:** Result checked
+- **SelParents:** Run, result looked over
+- **SelPicture:** Result checked
+- **SelPlanarCrv:** Result checked
+- **SelPlanarSrf:** Result checked
+- **SelPolyline:** Result checked
+- **SelPolysrf:** Result checked
+- **SelPrev:** Result checked
+- **SelPt:** Result checked. FIXED: leaves text alone
+- **SelPtCloud:** Result checked
+- **SelRenderColor:** Run, result looked over
+- **SelSelfIntersectingCrv:** Result checked
+- **SelShortCrv:** Result checked
+- **SelSmall:** Result checked
+- **SelSrf:** Result checked
+- **SelSubD:** Result checked
+- **SelSubDEdges:** Run, result looked over
+- **SelSubDFriendlyCrv:** Run, result looked over
+- **SelTable:** Result checked
+- **SelText:** Result checked
+- **SelTrimmedSrf:** Result checked. FIXED: a flat face cut by a curve counts as trimmed
+- **SelUntrimmedSrf:** Result checked. FIXED: no longer picks flat faces cut by a curve
+- **SelValue:** Result checked
+- **SelVisible:** Result checked
+- **SelVolumeObject:** Result checked
+- **SelVolumePipe:** Result checked
+- **SelVolumeSphere:** Result checked
+- **Select:** Result checked
+- **SetGroupName:** Result checked
+- **Ungroup:** Result checked
+- **UngroupAll:** Run, result looked over
+
+## Selection
+
+- **SelClippingPlaneInViewport:** Result checked
+- **SelDetail:** Runs, result not measured
+
+## Solid tools
+
+- **ArrayHole:** Result checked
+- **ArrayHolePolar:** Result checked
+- **BooleanDifference:** Result checked. also by mouse
+- **BooleanIntersection:** Result checked
+- **BooleanUnion:** Result checked. also by mouse
+- **Boss:** Result checked
+- **Cap:** Result checked
+- **ChamferEdge:** Result checked. FIXED: a distance typed before picking edges is used
+- **CopyHole:** Result checked
+- **FilletEdge:** Result checked. FIXED: a radius typed before picking edges is used; also by mouse
+- **MakeHole:** Result checked
+- **MergeAllCoplanarFaces:** Result checked
+- **MergeCoplanarFace:** Result checked
+- **MergeFaces:** Result checked
+- **MirrorHole:** Result checked
+- **MoveHole:** Result checked
+- **OffsetSrf:** Result checked. FIXED: Solid=Yes now gives a thickness
+- **PlaceHole:** Result checked. FIXED: holes on side faces land where clicked
+- **PushPull:** Result checked
+- **RevolvedHole:** Result checked. FIXED: holes on side faces land where clicked
+- **Rib:** Result checked
+- **RotateHole:** Result checked
+- **RoundHole:** Result checked. FIXED: holes on side faces land where clicked
+- **Shell:** Result checked
+- **SplitByPlane:** Result checked. FIXED: the pieces are separate objects
+- **WireCut:** Result checked
+
+## Solids
+
+- **BlendEdge:** Result checked
+- **Boolean2Objects:** Result checked
+- **BooleanSplit:** Result checked
+- **Box:** Result checked. also by mouse
+- **Cone:** Result checked. FIXED: now base, radius and height (TruncatedCone for a flat top)
+- **CreateSolid:** Result checked
+- **Cylinder:** Result checked. also by mouse
+- **Ellipsoid:** Result checked
+- **ExtrudeAlong:** Result checked
+- **ExtrudeCrv:** Result checked. FIXED: outlines one inside another make walls with a hole, not two overlapping solids; also by mouse
+- **FoldFace:** Result checked
+- **MoveEdge:** Result checked
+- **MoveFace:** Result checked
+- **MoveUntrimmedEdge:** Result checked
+- **MoveUntrimmedFace:** Result checked
+- **Paraboloid:** Result checked
+- **Pipe:** Result checked
+- **Pyramid:** Result checked
+- **Revolve:** Result checked
+- **Sphere:** Result checked
+- **SphereTangentToThreeSurfaces:** Result checked
+- **Torus:** Result checked
+- **TruncatedCone:** Result checked
+- **TruncatedPyramid:** Result checked
+- **Tube:** Result checked
+
+## SubD
+
+- **AutomaticSubDFromMesh:** Run, result looked over
+- **Bevel:** Run, result looked over
+- **Bridge:** Run, result looked over
+- **Crease:** Run, result looked over
+- **DeleteFaces:** Run, result looked over
+- **ExtrudeSubD:** Result checked
+- **Fill:** Run, result looked over
+- **InsertEdge:** Run, result looked over
+- **InsertPoint:** Run, result looked over
+- **Inset:** Run, result looked over
+- **MakeSubDFriendly:** Run, result looked over
+- **MultiPipe:** Result checked
+- **OffsetSubD:** Run, result looked over
+- **Radiate:** Run, result looked over
+- **RadiateFind:** Run, result looked over
+- **Reflect:** Result checked
+- **RemoveCrease:** Run, result looked over
+- **RemoveSymmetry:** Run, result looked over
+- **RepairSubD:** Run, result looked over
+- **Slide:** Run, result looked over
+- **Stitch:** Run, result looked over
+- **SubDBox:** Result checked
+- **SubDCone:** Result checked
+- **SubDCrease:** Run, result looked over
+- **SubDCylinder:** Result checked
+- **SubDDisplayToggle:** Run, result looked over
+- **SubDEllipsoid:** Result checked
+- **SubDExpandEdges:** Run, result looked over
+- **SubDLoft:** Result checked
+- **SubDPlane:** Result checked
+- **SubDSphere:** Result checked
+- **SubDSpinEdge:** Run, result looked over
+- **SubDSweep1:** Result checked
+- **SubDSweep2:** Result checked
+- **SubDTorus:** Result checked
+- **SubDTruncatedCone:** Result checked
+- **SubDUnfriend:** Run, result looked over
+- **SubDivide:** Result checked
+- **ToNURBS:** Result checked
+- **ToSubD:** Run, result looked over
+
+## Surface
+
+- **ExtendSrf:** Result checked
+- **ExtractIsocurve:** Result checked
+- **ExtrudeSrf:** Result checked
+
+## Surfaces
+
+- **ApplyCrv:** Result checked
+- **ArraySrf:** Result checked
+- **BlendSrf:** Result checked
+- **ChamferSrf:** Result checked. FIXED: works on surfaces that meet along an edge
+- **ChangeDegree:** Result checked
+- **ConnectSrf:** Result checked
+- **Contour:** Result checked
+- **ConvertExtrusion:** Run, result looked over
+- **ConvertToSingleSpans:** Result checked
+- **CreaseSplitting:** Run, result looked over
+- **CreateUVCrv:** Result checked
+- **CurveThroughSrfControlPt:** Result checked
+- **CutPlane:** Result checked
+- **DevLoft:** Result checked
+- **DivideAlongCreases:** Run, result looked over
+- **Drape:** Result checked
+- **DupBorder:** Result checked
+- **DupEdge:** Result checked
+- **DupFaceBorder:** Result checked
+- **EdgeSrf:** Result checked
+- **EvaluateUVPt:** Result checked
+- **ExtractSrf:** Result checked
+- **ExtrudeCrvAlongCrv:** Result checked
+- **ExtrudeCrvTapered:** Result checked
+- **ExtrudeCrvToPoint:** Result checked
+- **ExtrudeSrfAlongCrv:** Result checked
+- **ExtrudeSrfTapered:** Result checked
+- **ExtrudeSrfToPoint:** Result checked
+- **FilletSrf:** Result checked. FIXED: works on surfaces that meet along an edge
+- **FilletSrfCrv:** Result checked
+- **FilletSrfToRail:** Run, result looked over
+- **Fin:** Result checked
+- **FitCurveToSurface:** Run, result looked over
+- **FitSrf:** Result checked
+- **FlattenSrf:** Result checked
+- **Flip:** Result checked
+- **FlowAlongSrf:** Result checked
+- **Heightfield:** Result checked
+- **InsertControlPoint:** Run, result looked over
+- **InsertEditPoint:** Run, result looked over
+- **InsertKink:** Run, result looked over
+- **InsertKnot:** Run, result looked over
+- **InterpCrvOnSrf:** Result checked
+- **Intersect:** Result checked
+- **IntersectTwoSets:** Result checked
+- **JoinEdge:** Result checked
+- **Loft:** Result checked
+- **MakeNonPeriodic:** Result checked
+- **MakePeriodic:** Run, result looked over
+- **MatchSrf:** Run, result looked over
+- **MergeAllEdges:** Result checked
+- **MergeEdge:** Result checked
+- **MergeSrf:** Result checked
+- **MoveExtractedIsocurve:** Run, result looked over
+- **MoveUVN:** Run, result looked over
+- **NetworkSrf:** Result checked
+- **NonmanifoldMerge:** Result checked
+- **Patch:** Result checked. FIXED: trims to a boundary made of several curves
+- **Picture:** Result checked
+- **PlanarSrf:** Result checked
+- **Plane:** Result checked
+- **PlaneThroughPt:** Result checked
+- **PointsOff:** Runs in the app, not looked at
+- **PointsOn:** Result checked. also by mouse
+- **Project:** Result checked
+- **Pull:** Result checked
+- **RailRevolve:** Result checked
+- **Rebuild:** Result checked
+- **RebuildEdges:** Run, result looked over
+- **RebuildUV:** Result checked
+- **RefitTrim:** Run, result looked over
+- **RemoveAllNakedMicroEdges:** Run, result looked over
+- **RemoveControlPoint:** Run, result looked over
+- **RemoveKnot:** Run, result looked over
+- **RemoveMicroEdges:** Run, result looked over
+- **RemoveMultiKnot:** Run, result looked over
+- **Reparameterize:** Result checked
+- **ReplaceEdge:** Run, result looked over
+- **Ribbon:** Result checked
+- **RibbonOffset:** Result checked
+- **SetSurfaceTangent:** Run, result looked over
+- **ShrinkTrimmedSrf:** Result checked
+- **ShrinkTrimmedSrfToEdge:** Result checked
+- **Silhouette:** Result checked
+- **Smash:** Result checked
+- **Smooth:** Result checked. FIXED: works on polylines
+- **SplitEdge:** Result checked
+- **SplitFace:** Result checked
+- **SplitRefitSurface:** Result checked
+- **Squish:** Result checked
+- **SquishBack:** Run, result looked over
+- **SrfControlPtGrid:** Result checked
+- **SrfPt:** Result checked
+- **SrfPtGrid:** Result checked
+- **SrfSeam:** Run, result looked over
+- **Sweep1:** Result checked
+- **Sweep2:** Result checked
+- **TweenSurfaces:** Result checked
+- **UnjoinEdge:** Result checked
+- **UnrollSrf:** Result checked
+- **Untrim:** Result checked
+- **UntrimAll:** Result checked
+- **UntrimBorder:** Run, result looked over
+- **UntrimHoles:** Result checked
+- **VariableBlendSrf:** Run, result looked over
+- **VariableChamferSrf:** Run, result looked over
+- **VariableFilletSrf:** Run, result looked over
+- **VariableOffsetSrf:** Result checked
+- **Weight:** Run, result looked over
+
+## Texture mapping
+
+- **ApplyBoxMapping:** Run, result looked over
+- **ApplyCustomMapping:** Run, result looked over
+- **ApplyCylindricalMapping:** Run, result looked over
+- **ApplyOcsMapping:** Run, result looked over
+- **ApplyPlanarMapping:** Run, result looked over
+- **ApplySphericalMapping:** Run, result looked over
+- **ApplySurfaceMapping:** Run, result looked over
+- **BakeMapping:** Run, result looked over
+- **EditMapping:** Run, result looked over
+- **ExtractCustomMappingObject:** Result checked
+- **GrainDirection:** Run, result looked over
+- **MappingWidget:** Runs in the app, not looked at
+- **MappingWidgetOff:** Runs in the app, not looked at
+- **MatchMapping:** Run, result looked over
+- **PackTextures:** Run, result looked over
+- **RemoveMappingChannel:** Run, result looked over
+- **UVEditor:** Runs in the app, not looked at
+- **UnpackTextures:** Run, result looked over
+- **Unwrap:** Run, result looked over
+
+## Transform
+
+- **Align:** Result checked
+- **Array:** Result checked
+- **ArrayCrv:** Result checked
+- **ArrayCrvOnSrf:** Result checked
+- **ArrayLinear:** Result checked
+- **ArrayPolar:** Result checked
+- **Bend:** Run, result looked over. FIXED: point objects move too
+- **BoxEdit:** Result checked
+- **Cage:** Result checked
+- **CageEdit:** Result checked
+- **Copy:** Result checked. also by mouse
+- **Distribute:** Result checked
+- **ExtractOriginalCaptives:** Result checked
+- **Flow:** Result checked. FIXED: point objects move too
+- **Maelstrom:** Result checked
+- **Mirror:** Result checked. also by mouse
+- **Move:** Result checked. also by mouse
+- **NamedPosition:** Result checked
+- **Orient:** Result checked
+- **Orient3Pt:** Result checked
+- **OrientCrvToEdge:** Result checked
+- **OrientOnCrv:** Result checked
+- **OrientOnSrf:** Result checked
+- **ProjectToCPlane:** Result checked
+- **ReleaseFromCage:** Result checked
+- **RemapCPlane:** Result checked
+- **RememberCopyOptions:** Run, result looked over
+- **Rotate:** Result checked. also by mouse
+- **Rotate3D:** Result checked
+- **Scale:** Result checked
+- **Scale1D:** Result checked. FIXED: the second point now stays on the scaling axis when picked with the mouse; a slanted stretch of a filleted, joined solid is no longer unsound; also by mouse
+- **Scale2D:** Result checked
+- **ScaleByPlane:** Result checked
+- **ScaleNU:** Result checked. FIXED: each factor point now stays on its own axis
+- **ScalePositions:** Result checked
+- **SetPt:** Result checked
+- **Shear:** Result checked
+- **SoftEditCrv:** Run, result looked over
+- **SoftEditSrf:** Run, result looked over
+- **SoftMove:** Result checked
+- **SoftTransform:** Result checked
+- **Splop:** Result checked
+- **Stretch:** Result checked
+- **Symmetry:** Run, result looked over
+- **Taper:** Result checked
+- **Twist:** Result checked. FIXED: point objects move too
+
+## View
+
+- **4View:** Runs in the app, not looked at
+- **CPlane:** Run, result looked over
+- **CPlane3Pt:** Run, result looked over
+- **CPlaneElevation:** Run, result looked over
+- **CPlaneObject:** Run, result looked over
+- **CPlaneOrigin:** Run, result looked over
+- **ClearAllObjectDisplayModes:** Run, result looked over
+- **ClearClippingSections:** Run, result looked over
+- **ClippingPlane:** Result checked
+- **ClippingPlaneLayers:** Run, result looked over
+- **ClippingPlaneObjects:** Run, result looked over
+- **ClippingPlaneProperties:** Run, result looked over
+- **ClippingSections:** Run, result looked over
+- **CommandHelp:** Runs in the app, not looked at
+- **CommandHistory:** Runs in the app, not looked at
+- **CommandList:** Runs in the app, not looked at
+- **Commands:** Runs in the app, not looked at
+- **CopyCPlaneToAll:** Runs in the app, not looked at
+- **DisableClippingPlane:** Run, result looked over
+- **DisableOsnap:** Runs in the app, not looked at
+- **EnableClippingPlane:** Run, result looked over
+- **ExtractClippingSections:** Result checked
+- **ExtractClippingSlices:** Run, result looked over
+- **Fullscreen:** Runs in the app, not looked at
+- **Grid:** Runs in the app, not looked at
+- **Gumball:** Runs in the app, not looked at. FIXED: its scale handle no longer picks up leftover Copy and Rigid settings
+- **GumballAlignment:** Runs in the app, not looked at
+- **Help:** Runs in the app, not looked at
+- **Isometric:** Runs in the app, not looked at
+- **LockViewport:** Runs in the app, not looked at
+- **MaxViewport:** Runs in the app, not looked at
+- **Maximize:** Runs in the app, not looked at
+- **MoveTargetToObjects:** Runs in the app, not looked at
+- **NamedView:** Runs in the app, not looked at
+- **NextViewport:** Runs in the app, not looked at
+- **OneView:** Runs in the app, not looked at
+- **Ortho:** Runs in the app, not looked at
+- **Osnap:** Runs in the app, not looked at
+- **Pan:** Runs in the app, not looked at
+- **Parallel:** Runs in the app, not looked at
+- **Perspective:** Runs in the app, not looked at
+- **PerspectiveAngle:** Runs in the app, not looked at
+- **PerspectiveMatch:** Run, result looked over
+- **Plan:** Runs in the app, not looked at
+- **PrevViewport:** Runs in the app, not looked at
+- **ReadViewportsFromFile:** Run, result looked over
+- **RedoView:** Runs in the app, not looked at
+- **Repeat:** Runs in the app, not looked at
+- **RotateCamera:** Runs in the app, not looked at
+- **RotateView:** Runs in the app, not looked at
+- **SelectionFilter:** Runs in the app, not looked at
+- **SelectionFilterEdges:** Runs in the app, not looked at
+- **SelectionFilterEnable:** Runs in the app, not looked at
+- **SelectionFilterFaces:** Runs in the app, not looked at
+- **SelectionFilterToggle:** Runs in the app, not looked at
+- **SetActiveViewport:** Runs in the app, not looked at
+- **SetMaximizedViewport:** Runs in the app, not looked at
+- **SetObjectDisplayMode:** Run, result looked over
+- **SetOrtho:** Runs in the app, not looked at
+- **SetSnap:** Runs in the app, not looked at
+- **SetView:** Runs in the app, not looked at
+- **Shade:** Runs in the app, not looked at
+- **ShowDir:** Runs in the app, not looked at
+- **ShowDirOff:** Runs in the app, not looked at
+- **ShowEnds:** Runs in the app, not looked at
+- **ShowEndsOff:** Runs in the app, not looked at
+- **Snap:** Runs in the app, not looked at
+- **SnapSize:** Runs in the app, not looked at
+- **SnapToOccluded:** Runs in the app, not looked at
+- **SynchronizeCPlanes:** Runs in the app, not looked at
+- **SynchronizeViews:** Runs in the app, not looked at
+- **ToggleLeftSidebar:** Runs in the app, not looked at
+- **ToggleRightSidebar:** Runs in the app, not looked at
+- **UndoView:** Runs in the app, not looked at
+- **ViewCaptureToFile:** Runs in the app, not looked at
+- **Zoom:** Result checked. also by mouse
+- **ZoomLens:** Runs in the app, not looked at
+- **ZoomNaked:** Runs in the app, not looked at
+
+## Visibility
+
+- **Hide:** Result checked
+- **HideSwap:** Result checked
+- **Isolate:** Result checked
+- **IsolateLock:** Result checked
+- **Lock:** Result checked
+- **LockSwap:** Run, result looked over
+- **Show:** Result checked
+- **ShowSelected:** Run, result looked over
+- **Unisolate:** Result checked
+- **UnisolateLock:** Run, result looked over
+- **Unlock:** Result checked
+- **UnlockSelected:** Run, result looked over

@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Redline concept</title>
+<meta name="claude:search" content="A short design concept for drawing on a frozen CAD view with a pen. It shows example screens for marking a part, tracking the marks, sending them on, and a blank sketch page.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+/* one narrow column: idea, four screens, plan, your choices */
+:root{--paper:#f4f5f6;--card:#ffffff;--ink:#17202a;--soft:#5b6775;--line:#d5dae0;--red:#c8302b;--blue:#1f6fb8;--tint:#e3eef8;--face:#e9ecef;--face2:#d3d8de;
+--body:'IBM Plex Sans',system-ui,sans-serif;--hand:'Caveat',cursive}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--paper:#12161b;--card:#1a2028;--ink:#e8ecf0;--soft:#9aa6b3;--line:#323b46;--red:#ff6b62;--blue:#6db3f2;--tint:#1d3348;--face:#2a323c;--face2:#39434f}}
+:root[data-theme="dark"]{color-scheme:dark;--paper:#12161b;--card:#1a2028;--ink:#e8ecf0;--soft:#9aa6b3;--line:#323b46;--red:#ff6b62;--blue:#6db3f2;--tint:#1d3348;--face:#2a323c;--face2:#39434f}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.55 var(--body)}
+main{max-width:600px;margin:0 auto;padding:24px 16px 48px;display:flex;flex-direction:column;gap:28px}
+h1{font-size:26px;line-height:1.2;margin:0 0 8px;text-wrap:balance}
+h2{font-size:18px;margin:0 0 8px;text-wrap:balance}
+p{margin:0 0 8px}
+ul,ol{margin:0;padding-left:20px}
+li{margin:4px 0}
+.screen{background:var(--card);border:1px solid var(--line);border-radius:10px;overflow:hidden;margin:10px 0 0}
+svg{display:block;width:100%;height:auto;font-family:var(--body)}
+.hand{font-family:var(--hand);font-size:22px;fill:var(--red)}
+.t{font-size:12px;fill:var(--ink)}
+.s{font-size:11px;fill:var(--soft)}
+.ink{fill:none;stroke:var(--red);stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
+.pencil{fill:none;stroke:var(--ink);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.top{fill:var(--face);stroke:var(--soft)}.side{fill:var(--face2);stroke:var(--soft)}
+.marks{list-style:none;padding:0;margin:0}
+.marks li{display:grid;grid-template-columns:24px 1fr auto;gap:8px;align-items:center;padding:8px 12px;margin:0;border-top:1px solid var(--line);font-size:14px}
+.n{width:22px;height:22px;border-radius:50%;background:var(--red);color:var(--card);display:grid;place-items:center;font-size:12px;font-weight:600}
+.st{font-size:12px;border:1px solid var(--line);border-radius:20px;padding:1px 8px;white-space:nowrap}
+.st.check{border-color:var(--blue);color:var(--blue)}
+.st.done{color:var(--soft)}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+@media (max-width:480px){.pair{grid-template-columns:1fr}}
+.chat{padding:12px;font-size:14px}
+.me{background:var(--tint);border-radius:10px;padding:6px 10px;margin:0 0 8px auto;width:fit-content}
+.cap{font-size:13px;color:var(--soft);padding:6px 12px 10px;margin:0}
+footer{font-size:13px;color:var(--soft);border-top:1px solid var(--line);padding-top:12px}
+a{color:var(--blue)}
+</style>
+</head>
+<body>
+<main>
+
+<header>
+<h1>Redline: draw on your model, and it knows what you marked</h1>
+<p>A screenshot loses everything the software knows. With Redline you freeze a view, draw on it with the pen, and each mark stays tied to the part you circled.</p>
+</header>
+
+<section>
+<h2>1. Freeze and draw</h2>
+<p>One button freezes the view. The pen draws straight away, fingers pan and zoom, and Done saves it.</p>
+<div class="screen">
+<svg viewBox="0 0 360 270" role="img" aria-label="A frozen 3D view of a side table with one leg circled in red and the note 50 thinner. A label reads Leg 3, metal.">
+<rect x="3" y="3" width="354" height="264" rx="8" fill="none" stroke="var(--red)" stroke-width="2"/>
+<text x="14" y="24" class="t" font-weight="600">Redline · Round 2</text>
+<rect x="296" y="10" width="50" height="22" rx="11" fill="var(--red)"/><text x="321" y="25" text-anchor="middle" font-size="12" fill="var(--card)">Done</text>
+<path class="side" d="M186 70h7v82h-7z"/>
+<path class="top" d="M110 164l70-26 90 30-72 28z"/>
+<path class="side" d="M110 164l88 32v6l-88-32zM198 196l72-28v6l-72 28z"/>
+<path class="side" d="M104 108h9v94h-9z" style="fill:var(--tint);stroke:var(--blue);stroke-width:2"/>
+<path class="side" d="M193 141h10v100h-10zM272 110h9v94h-9z"/>
+<path class="top" d="M96 100l84-34 108 36-90 36z"/>
+<path class="side" d="M96 100l102 38v10L96 110zM198 138l90-36v10l-90 36z"/>
+<path class="ink" d="M112 141c-17-6-31 9-29 29 2 24 18 40 32 34 15-7 18-39 9-52-5-8-11-12-19-9"/>
+<path class="ink" d="M88 198c-10 8-18 17-24 27"/>
+<text x="20" y="245" class="hand">50 thinner</text>
+<rect x="30" y="100" width="66" height="34" rx="6" fill="var(--card)" stroke="var(--blue)"/>
+<text x="38" y="114" class="t">Leg 3</text><text x="38" y="127" class="s">Metal</text>
+<rect x="214" y="238" width="134" height="22" rx="11" fill="var(--card)" stroke="var(--line)"/>
+<text x="281" y="253" text-anchor="middle" class="s">Pen · Erase · Arrow · Text</text>
+</svg>
+<p class="cap">The label shows what the app thinks you meant. Tap it to pick a different part.</p>
+</div>
+</section>
+
+<section>
+<h2>2. The marks stay with the parts</h2>
+<p>Turn the model and the ink hides, leaving numbered pins. Tap a pin to go back to that view. Marks are kept in their own list, so they never land in cut files or prints by accident.</p>
+<div class="screen">
+<ul class="marks">
+<li><span class="n">1</span><span>Leg 3: 50 thinner</span><span class="st check">To check</span></li>
+<li><span class="n">2</span><span>Top: round this corner</span><span class="st">Open</span></li>
+<li><span class="n">3</span><span>Shelf: move up</span><span class="st done">Done</span></li>
+</ul>
+<p class="cap">A before and after slider shows what changed since you drew the mark. Only a person can tick Done.</p>
+</div>
+</section>
+
+<section>
+<h2>3. Send it without screenshots</h2>
+<div class="pair">
+<div class="screen" style="margin:0">
+<div class="chat"><div class="me">Do the marked changes</div>
+<p>1. Leg 3: 50 mm thinner<br>2. Top: round the back corner<br>Shall I go ahead?</p></div>
+<p class="cap">Claude reads the marks and the parts through the app. Codex gets a numbered picture you paste.</p>
+</div>
+<div class="screen" style="margin:0">
+<svg viewBox="0 0 170 130" role="img" aria-label="A clean client picture of the table with a title underneath and no internal notes.">
+<path class="top" d="M24 46l48-20 70 23-52 21z"/><path class="side" d="M24 46l66 24v7l-66-24zM90 70l52-21v7l-52 21zM29 55h6v44h-6zM88 76h6v46h-6zM133 58h6v43h-6z"/>
+<path d="M0 128h170" stroke="var(--line)" fill="none"/>
+<text x="10" y="18" class="t" font-weight="600">Side table · Round 2</text>
+</svg>
+<p class="cap">For a client or WhatsApp: a clean picture or PDF with only the marks you pick. Copy and paste, or use Windows Share.</p>
+</div>
+</div>
+</section>
+
+<section>
+<h2>4. Sketch pages</h2>
+<p>The same pen on a blank page, for UI and design ideas. A few tools only: pen, highlighter, eraser, shapes that tidy themselves, text, move, paste a picture, and phone or screen frames.</p>
+<div class="screen">
+<svg viewBox="0 0 360 200" role="img" aria-label="A dotted blank page with a hand drawn phone layout and a note pointing to it.">
+<defs><pattern id="d" width="16" height="16" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1" fill="var(--line)"/></pattern></defs>
+<rect width="360" height="200" fill="url(#d)"/>
+<path class="pencil" d="M62 18c24-2 50-1 72 1 6 1 8 5 8 11 1 46 1 96-1 144 0 7-4 10-11 10-22 1-45 1-66 0-7 0-10-4-10-11-1-48-2-98 0-145 0-7 3-10 10-10M66 40c22-1 45 0 66 1M68 56c19 1 40-1 60 0 2 14 1 27 0 40-20 1-41 1-60 0-1-13-1-27 0-40M68 110c20-1 40 0 60-1M68 124c14 1 29 0 43-1M68 160c20-2 40-1 60 0"/>
+<path class="ink" d="M220 82c-22 4-44 6-66-2M165 70l-12 10 13 8"/>
+<text x="224" y="78" class="hand">3D view here,</text><text x="224" y="100" class="hand">tools below</text>
+</svg>
+</div>
+</section>
+
+<section>
+<h2>In 2D drafting</h2>
+<p>No freeze. A 2D view is already flat, so you turn the pen on and mark while you pan and zoom.</p>
+</section>
+
+<section>
+<h2>Build order</h2>
+<p><b>First:</b> freeze in 3D, ink on 2D, pen, highlighter, eraser, arrow, text, marks tied to parts, the list, copy a picture, and Claude reading 3D marks.</p>
+<p><b>Next:</b> sketch pages, rounds, before and after, client PDF, Claude reading 2D marks.</p>
+<p><b>Later:</b> handwriting to text, turning a sketch into real curves, clients marking up in a browser.</p>
+</section>
+
+<section>
+<h2>The hard parts</h2>
+<ul>
+<li><b>Pen feel.</b> The app now treats a pen like a mouse, so pressure is lost. This needs fixing and testing on your Surface first.</li>
+<li><b>Graphic tablets.</b> Each model needs its own test.</li>
+<li><b>2D and AI.</b> Claude can't yet read 2D drawings through the app, and its view pictures leave out dimensions.</li>
+<li><b>Misread handwriting.</b> A 15 read as 75 costs metal, so Claude lists the changes before making them.</li>
+</ul>
+</section>
+
+<section>
+<h2>Your choices</h2>
+<ol>
+<li><b>Sketch pages in the first version, or right after?</b> I suggest right after, once the pen feels good.</li>
+<li><b>Claude lists the changes first, or just makes them?</b> I suggest listing first.</li>
+<li><b>Do marks travel inside the model file?</b> I suggest yes inside the studio, and never to clients or fabricators.</li>
+<li><b>Which graphic tablets does your team use?</b></li>
+</ol>
+</section>
+
+<footer>
+The screens are sketches with an example table. Rhino 9 has its own <a href="https://docs.mcneel.com/rhino/9/help/en-us/commands/markup.htm">Markup command</a>, which saves drawings on a view. I also looked at Concepts' <a href="https://concepts.app/windows/manual/yourworkspace">workspace</a> and <a href="https://concepts.app/manual/export">export</a> pages, and WhatsApp's <a href="https://faq.whatsapp.com/5913398998672934/">chat links</a>, which carry text only. Redline uses its own design.
+</footer>
+</main>
+</body>
+</html>

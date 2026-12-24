@@ -1,0 +1,71 @@
+# Handover (24 December 2026)
+
+Everything needed to carry on with Shilpi from a new machine or a new Claude account is in this
+repository. Nothing here depends on earlier chats or files.
+
+## Continue from another Claude account
+
+1. In that account, connect GitHub at <https://claude.ai/connect-github> (to push, the GitHub user
+   needs write access to this repository).
+2. Start a Claude Code session or project on this repository.
+3. First message, for example: "Read CLAUDE.md and docs/handover/HANDOVER.md, then ..."
+
+Contributors: start with `CONTRIBUTING.md`.
+
+## Where things stand
+
+- Version **0.3.0**, `main` at tag `v0.3.0` plus this handover and the release scripts.
+- Developed 22 to 24 December 2026. History: `CHANGELOG.md`, branches: `docs/handover/BRANCHES.md`.
+- Linux: builds, unit tests pass. Windows x64 0.3.0 was cross-built; its tests passed under Wine.
+- **0.3.0 has not been run on a real Windows PC by its builders.** An installed 0.2.0 did start on a
+  Surface Pro 11. 0.3.0's ARM64 build has never been run.
+- Setup files and update lists for 0.3.0 were made (not in Git; see BUILD_AND_RELEASE.md).
+
+## Open, in order
+
+1. **Publish release v0.3.0** on this repository (Releases, existing tag `v0.3.0`). Not published when
+   this was written. Until then the app's update check finds nothing. Attach both setups,
+   `latest.json`, `latest-surface.json` and `occt_v8_0_0_mingw_arm64.patch`, leave "pre-release" off,
+   then check the app's Updates window.
+2. **Screen jitter on one Intel PC** (0.3.0): grey bands with white dashes straight across the view
+   splitter on an empty drawing. Not reproduced under Wine, cause unknown (guess: graphics driver or
+   monitor). Next: does it move with a restored window; is it in a screenshot; read
+   `%LOCALAPPDATA%\Akriti\startup-log.txt` (`graphics:` line); try
+   `packaging/windows/shilpi-vulkan-test.cmd`. If Vulkan cures it, add a remembered graphics choice.
+3. **Crash dragging a gumball scale handle on an already scaled cube** (0.2.0, in `libTKG3d`). Not
+   reproduced on Linux; a test was added. Retry on Windows.
+4. **Windows checks never done** (0.3.0): one-way scaling, DXF/DWG import and export from the Nesting
+   screen, the Sketch screen (WebView2, pen pressure, clipboard), printing to a real printer, opening
+   saved `.3dm` in Rhino and `.dwg` in GstarCAD, the Grasshopper link with real Rhino
+   (`tools/grasshopper/SURFACE_TEST.md`), Direct3D drawing, screen scaling, SmartScreen.
+5. **Freeze seen once on the Surface** with an early build: likely fixed (views share shaders, long ones
+   compile in the background) but not proven. If it returns, read `startup-log.txt`.
+
+## Known limits, by area
+
+- **Mesh to STEP:** not compared with Geomagic Wrap on real sculptures; about 4% of patches on a
+  detailed head fold in tight spots. Wrap 2021 defaults, for reference: patches auto or target 100; grid
+  resolution 20, repair intersections; adaptive fitting, max 18 control points, tension 0.25, outliers
+  0.5%; contour curvature sensitivity 70, separator sensitivity 60. Wrap also has Shuffle/Relax/Repair
+  tools for editing the layout.
+- **Sculpt:** ZRemesher is simpler than ZBrush's, no subdivision levels, about 4 GB of memory for 5-6 M
+  triangles, never tried with a real pen.
+- **Nesting:** a real 792-part job took 16 sheets in 8 minutes (NestFab: 15). No odd-shaped sheets,
+  remnants, common-line cutting, lead-ins, sheet priority or Solid Edge import. UI reference:
+  `docs/research/solid-edge-nesting-ui.md`.
+- **Sketch:** sketches are not stored in the `.akr`; PDF import needs the internet; Procreate import
+  never tried with a real file.
+- **Redline / revision layer** (pen over a frozen view): concept only,
+  `docs/research/redline-concept.html`. Open: pen test first? sketch pages in v1? marks in the model file?
+  which graphic tablets (may need Wintab)? Design study: `docs/research/sketch-design/`.
+- **Rhino parity:** `docs/parity/RHINO_COMMANDS.md`. Left: digitizer-arm commands and a few others
+  (block attributes, BakeMapping, ExportRuiFile, GrasshopperPlayer, LimitReferenceModel, AcadSchemes,
+  and some whose behaviour is not known well enough). "Has" does not mean every option: Fillet,
+  Chamfer, Curve, OffsetSrf and others were never gone through for missing options.
+- **Setup** is unsigned and the app has no icon.
+- **Windows builds have no Python.** The MSVC presets and CI have never run.
+- Layout pages of the 2D and 3D sides are still separate.
+
+## Ideas for later
+
+- Tablets and phones: `docs/ROADMAP.md` phase 6.

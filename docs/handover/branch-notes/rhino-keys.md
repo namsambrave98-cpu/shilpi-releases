@@ -1,0 +1,11 @@
+# rhino-keys (commit 578c36ce, two commits on main 83ad7ef3)
+Fetch: `git fetch rhino-keys.bundle rhino-keys` (needs 83ad7ef3).
+- `ImportRhinoShortcuts`, and "From Rhino..." on Options > Keyboard and > Aliases. Finds Rhino's settings under %APPDATA%\McNeel\Rhinoceros\<version>\settings by itself (read only), or takes a file: settings XML, OptionsExport's .ini, the alias .txt, plain lists. OptionsImport passes .xml/.ini on to it.
+- A list with ticks: what each key or alias will run, what it does now, what is missing here. 3D and BIM screens only.
+- Macros of several steps ("SelNone; Move", with Pause and Enter) run from keys, aliases and toolbars: App::runMacro.
+- Aliases of view and snap commands (two letters or more, "ze") also work in the middle of a command: App::submitInput. Whoever adds single-letter options (D for Distance) touches the same place; one-letter aliases are left alone there on purpose.
+- New files: app/src/rhino_keys.{hpp,cpp} (tested alone), rhino_import.cpp, tests/test_rhino_keys.cpp. Changed: app.hpp, app.cpp, keymap.cpp (marks such as Period as keys), options.cpp, window_commands.cpp, both CMakeLists, USER_GUIDE.md.
+- Second commit, from the owner's real Rhino 8 (settings file, 63 live keys, 77 aliases, read from a test PC): `CPlane Undo/Redo/World <side>/Object/...`, `AutoAlignCPlane Mode/Locked`, `Pan` and `ZoomLens In/Out`, `GumballAlignment Cycle`, `OptionsPage <name>`, `ViewportProperties Projection`; Rhino's usual keys (Tab, Shift+Home/End, Ctrl+1, Ctrl+R, F4, Page Up/Down with Ctrl or Shift) are defaults now; Tab still locks the direction while drawing; Esc ends a macro that waits.
+- That file has no ShortcutKeys part: Rhino writes only changed keys. 62 of its 63 keys are here without importing (F12 DigClick, for a digitizer, is not).
+- 73 of 77 aliases come in. Left: VL `Line Vertical`, REC `Rectangle Center`, DU `Copy` with `InPlace` (options the modelling commands lack: they turn usable by themselves once the command offers an option starting with that word), and one Python script.
+- Tests: all 464 core tests on Linux; changed files compile for Windows x64. Window tried on Linux with a real settings file, including a five-step macro. NOT tried: on Windows. The layout of OptionsExport's .ini was not found in public pages: XML and [section] forms are both read.

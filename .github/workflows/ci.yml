@@ -1,4 +1,6 @@
-# Builds and tests Akriti on every push.
+# Builds and tests Shilpi. Started by hand only (Actions > CI > Run workflow): one full run, with the
+# Windows and macOS jobs, uses a large part of a private repository's free monthly minutes, and
+# these Windows and macOS jobs have never run yet. Add `push:` under `on:` to run it on every push.
 #  - Linux x64:      build + all tests (the GPU test runs on the lavapipe software Vulkan driver)
 #  - Windows x64:    build + core/Python tests + a zip of the app (the main target)
 #  - Windows ARM64:  cross-built on an x64 runner (cannot run there)
@@ -8,8 +10,6 @@
 name: CI
 
 on:
-  push:
-  pull_request:
   workflow_dispatch:
 
 concurrency:

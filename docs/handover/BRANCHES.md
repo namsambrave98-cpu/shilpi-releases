@@ -1,0 +1,31 @@
+# Branches
+
+`main` holds everything. Every feature branch below is fully merged into it; they are kept so each
+piece of work can be read on its own (`git log main..merged/<name>` is empty, as expected). Notes
+written when each was handed over are in `branch-notes/`.
+
+| Branch | What it did |
+|---|---|
+| `merged/draft-gstar` | GstarCAD-style 2D drafting |
+| `merged/nurbs-breps` | NURBS curves, surfaces and their tools |
+| `merged/layers-layouts` | Layers, layouts, clipping planes, printing |
+| `merged/materials-mapping` | Materials, texture mapping, rendered view |
+| `merged/transform-drafting` | Scale, array, align, annotation, hatches, Make2D |
+| `merged/grasshopper-link` | Grasshopper definitions from the user's own Rhino |
+| `merged/toolbars` | Left toolbar follows the tool tab |
+| `merged/selection-boxes` | Window (solid) and crossing (dashed) boxes |
+| `merged/one-app` | 2D and 3D in one file |
+| `merged/properties-panel` | Properties pages like Rhino |
+| `merged/mesh` | Mesh commands, speed and size work |
+| `merged/command-testing` | Every command tried; options and fixes |
+| `merged/mcp-ai` | MCP, AI tab, headless command line |
+| `merged/release` | Windows setup, its tests, in-app updates |
+| `merged/sketch`, `merged/sketch-capture` | Sketch screen, copy and view grabs |
+| `merged/sculpt`, `merged/sculpt2` | Sculpt tab |
+| `merged/mesh-to-step`, `-2`, `-3` | Reverse engineering to STEP |
+| `merged/dimensions` | One dimension and hatch system for 2D and 3D |
+| `merged/rhino-keys` | Import of Rhino shortcuts and aliases |
+| `merged/nesting` | True-shape nesting and its screen |
+| `experiment/nesting-search` | **Not merged, not finished:** tries at a denser packing search |
+
+Tags: `v0.2.0`, `v0.3.0` (the commits those Windows builds were made from).

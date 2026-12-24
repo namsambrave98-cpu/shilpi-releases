@@ -2,7 +2,7 @@
 
 Open-source CAD for drafting, 3D modelling and BIM over one document.
 
-Shilpi (आकृति, "form") is a desktop modeller for high-precision work at every
+Shilpi (formerly Akriti) is a desktop modeller for high-precision work at every
 scale: jewellery (0.001 mm), furniture and fabrication (0.01 to 0.1 mm) and
 architecture (1 mm to 100 m and more). It runs natively on Windows x64 (the
 main target), Windows on ARM, macOS on Apple Silicon and Linux (x64 and ARM64),
@@ -10,7 +10,16 @@ and every part of it is free to install on as many computers as you like.
 
 ![Model persona](docs/images/model-persona.png)
 
-## What works today (version 0.1)
+**Carrying on the work?** Start with [docs/handover/HANDOVER.md](docs/handover/HANDOVER.md);
+new contributors with [CONTRIBUTING.md](CONTRIBUTING.md), Claude sessions with [CLAUDE.md](CLAUDE.md).
+
+## What it does (version 0.3.0)
+
+Added since this list was first written: Draft 2D and Model 3D in one file, Sculpt, Reverse
+(mesh to STEP), Nesting, Sketch, materials and rendering, meshes and SubD, AI and command line
+access, in-app updates. See [CHANGELOG.md](CHANGELOG.md).
+
+## The base it started with
 
 - **Draft 2D** works the way GstarCAD does: ribbon, command line with the usual
   short forms, layers, blocks, dimensions, sheets, PDF plots, and DWG and DXF
