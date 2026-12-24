@@ -3124,43 +3124,14 @@ TopoDS_Shape deform(const TopoDS_Shape& s, const Warp& warp, int minSpans) {
   return r;
 }
 
-Warp flowAlongSrfWarp(const TopoDS_Shape& base, const TopoDS_Shape& target) {
-  TopoDS_Face fb = firstFace(base, "pick the base surface"), ft = firstFace(target, "pick the target surface");
-  Handle(Geom_Surface) gb = BRep_Tool::Surface(fb), gt = BRep_Tool::Surface(ft);
-  double bu0, bu1, bv0, bv1, tu0, tu1, tv0, tv1;
-  BRepTools::UVBounds(fb, bu0, bu1, bv0, bv1);
-  BRepTools::UVBounds(ft, tu0, tu1, tv0, tv1);
-  bool flipB = fb.Orientation() == TopAbs_REVERSED, flipT = ft.Orientation() == TopAbs_REVERSED;
-  auto sas = std::make_shared<ShapeAnalysis_Surface>(gb);
-  auto normalAt = [](const Handle(Geom_Surface)& g, double u, double v, bool flip) {
-    gp_Pnt p;
-    gp_Vec du, dv;
-    g->D1(u, v, p, du, dv);
-    gp_Vec n = du.Crossed(dv);
-    if (n.Magnitude() < 1e-12) return gp_Vec(0, 0, 1);
-    n.Normalize();
-    return flip ? -n : n;
-  };
-  return [=](const Vec3& p) {
-    gp_Pnt2d uv = sas->ValueOfUV(P(p), 1e-7);
-    double u = std::clamp(uv.X(), bu0, bu1), v = std::clamp(uv.Y(), bv0, bv1);
-    gp_Pnt on = gb->Value(u, v);
-    double h = gp_Vec(on, P(p)).Dot(normalAt(gb, u, v, flipB));
-    double s = (u - bu0) / (bu1 - bu0), t = (v - bv0) / (bv1 - bv0);
-    double ut = tu0 + s * (tu1 - tu0), vt = tv0 + t * (tv1 - tv0);
-    gp_Pnt q = gt->Value(ut, vt).Translated(normalAt(gt, ut, vt, flipT) * h);
-    return toVec(q);
-  };
-}
-
-Warp twistWarp(const Vec3& a, const Vec3& b, double degrees) {
+Warp twistWarp(const Vec3& a, const Vec3& b, double degrees, bool infinite) {
   Vec3 axis = b - a;
   double len = axis.length();
   require(len > 1e-9, "the twist axis needs two different points");
   Vec3 d = axis / len;
   double rad = degrees * kPi / 180.0;
   return [=](const Vec3& p) {
-    double t = std::clamp((p - a).dot(d) / len, 0.0, 1.0);
+    const double along = (p - a).dot(d) / len, t = infinite ? along : std::clamp(along, 0.0, 1.0);
     gp_Trsf r;
     r.SetRotation(gp_Ax1(P(a), gp_Dir(d.x, d.y, d.z)), rad * t);
     return toVec(P(p).Transformed(r));
@@ -3181,7 +3152,7 @@ Warp taperWarp(const Vec3& a, const Vec3& b, double endScale) {
   };
 }
 
-Warp bendWarp(const Vec3& a, const Vec3& b, const Vec3& planeNormal, double degrees) {
+Warp bendWarp(const Vec3& a, const Vec3& b, const Vec3& planeNormal, double degrees, bool symmetric, bool limit) {
   // The spine a-b bends into an arc of the given angle, curling towards +side in the bend plane.
   Vec3 axis = b - a;
   double len = axis.length();
@@ -3195,7 +3166,9 @@ Warp bendWarp(const Vec3& a, const Vec3& b, const Vec3& planeNormal, double degr
   return [=](const Vec3& p) {
     double s = (p - a).dot(d), w = (p - a).dot(side);
     Vec3 rest = (p - a) - d * s - side * w;
-    double sc = std::clamp(s, 0.0, len);
+    const double way = symmetric && s < 0 ? -1 : 1;  // behind the start: the mirror image
+    s *= way;
+    double sc = limit ? std::clamp(s, 0.0, len) : std::max(s, 0.0);
     double th = sc / R;
     double r = R - w;
     Vec3 q = a + d * (r * std::sin(th)) + side * (R - r * std::cos(th));
@@ -3204,48 +3177,8 @@ Warp bendWarp(const Vec3& a, const Vec3& b, const Vec3& planeNormal, double degr
       Vec3 tangent = d * std::cos(th) + side * std::sin(th);
       q = q + tangent * (s - sc);
     }
+    if (way < 0) q = q - d * (2 * (q - a).dot(d));
     return q + rest;
-  };
-}
-
-Warp flowWarp(const TopoDS_Shape& baseCurve, const TopoDS_Shape& targetCurve, const Vec3& up) {
-  auto cb = std::make_shared<BRepAdaptor_CompCurve>(toWire(baseCurve));
-  auto ct = std::make_shared<BRepAdaptor_CompCurve>(toWire(targetCurve));
-  double lb = GCPnts_AbscissaPoint::Length(*cb), lt = GCPnts_AbscissaPoint::Length(*ct);
-  require(lb > 1e-9 && lt > 1e-9, "both curves need a length");
-  auto frame = [up](const BRepAdaptor_CompCurve& c, double t, gp_Pnt& o, gp_Vec& x, gp_Vec& y, gp_Vec& z) {
-    gp_Vec d1;
-    c.D1(t, o, d1);
-    x = d1.Normalized();
-    gp_Vec u(up.x, up.y, up.z);
-    z = u - x * u.Dot(x);
-    if (z.Magnitude() < 1e-9) z = gp_Vec(x.Y(), -x.X(), 0).Magnitude() > 1e-9 ? gp_Vec(-x.Y(), x.X(), 0) : gp_Vec(0, 1, 0);
-    z.Normalize();
-    y = z.Crossed(x);
-  };
-  return [=](const Vec3& p) {
-    Extrema_ExtPC ext(P(p), *cb);
-    double t = cb->FirstParameter();
-    if (ext.IsDone() && ext.NbExt() > 0) {
-      int best = 1;
-      for (int i = 2; i <= ext.NbExt(); ++i)
-        if (ext.SquareDistance(i) < ext.SquareDistance(best)) best = i;
-      t = ext.Point(best).Parameter();
-    }
-    gp_Pnt o;
-    gp_Vec x, y, z;
-    frame(*cb, t, o, x, y, z);
-    gp_Vec rel(o, P(p));
-    double along = GCPnts_AbscissaPoint::Length(*cb, cb->FirstParameter(), t) + rel.Dot(x);
-    double sy = rel.Dot(y), sz = rel.Dot(z);
-    double frac = std::clamp(along / lb, 0.0, 1.0);
-    GCPnts_AbscissaPoint ap(*ct, frac * lt, ct->FirstParameter());
-    double tt = ap.IsDone() ? ap.Parameter() : ct->LastParameter();
-    gp_Pnt o2;
-    gp_Vec x2, y2, z2;
-    frame(*ct, tt, o2, x2, y2, z2);
-    double over = along - frac * lb;  // past either end: carry on straight
-    return toVec(o2.Translated(x2 * over + y2 * sy + z2 * sz));
   };
 }
 

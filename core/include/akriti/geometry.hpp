@@ -86,8 +86,9 @@ bool sameExtent(const TopoDS_Shape& before, const TopoDS_Shape& after);
 NamedShape fillet(const NamedShape& solid, double radius, const std::vector<std::string>& edgeNames = {});
 NamedShape chamfer(const NamedShape& solid, double distance, const std::vector<std::string>& edgeNames = {});
 NamedShape shell(const NamedShape& solid, double thickness, const std::vector<std::string>& openFaceNames);
-NamedShape offsetSurface(const NamedShape& shape, double distance);
-NamedShape thickenSurface(const NamedShape& s, double distance);  // a closed solid
+// sharp: where faces come apart they are run on until they meet; otherwise the gap is rounded.
+NamedShape offsetSurface(const NamedShape& shape, double distance, bool sharp = false);
+NamedShape thickenSurface(const NamedShape& s, double distance, bool sharp = false);  // a closed solid
 NamedShape cap(const NamedShape& openShape);
 std::vector<NamedShape> explode(const NamedShape& shape);
 
