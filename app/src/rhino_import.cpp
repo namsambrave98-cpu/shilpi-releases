@@ -15,6 +15,7 @@
 #include <fstream>
 #include <iterator>
 #include <set>
+#include <sstream>
 
 namespace ak::app {
 
@@ -60,13 +61,54 @@ std::vector<std::pair<std::string, fs::path>> rhinosHere() {
 }  // namespace
 
 int App::knownCommand(const std::string& name) const {
-  if (auto* c = CommandRegistry::instance().find(name)) return c->inputs.empty() && !c->next ? 2 : 1;
+  if (auto* c = CommandRegistry::instance().find(name)) return name.size() < 4 && lower(c->name) != lower(name) ? 3 : c->inputs.empty() && !c->next ? 2 : 1;
   if (auto* c = findAppCommand(name)) {
     static const std::set<std::string> words = {"Osnap", "SetView", "Layer", "SelectionFilter", "Gumball"};   // take words that are commands too
     return c->ask.empty() && c->options.empty() && !words.count(c->name) ? 2 : 1;
   }
-  return aliasFor(name) ? 1 : 0;
+  return aliasFor(name) ? 3 : 0;
 }
+
+namespace {
+// "Line's option Vertical" when a modelling command is given a word it doesn't know, else "".
+std::string missingOption(const std::string& line) {
+  std::size_t from = 0;
+  for (bool more = true; more;) {
+    const auto cut = line.find("; ", from);
+    std::istringstream words(line.substr(from, cut == std::string::npos ? cut : cut - from));
+    more = cut != std::string::npos, from = cut + 2;
+    std::string head, w;
+    words >> head;
+    const CommandDef* def = CommandRegistry::instance().find(head);
+    if (!def || !(words >> w)) continue;
+    if (def->name == "CPlane")   // the window's own (extra_commands.cpp)
+      for (const char* k : {"undo", "redo", "world", "object", "surface", "curve", "3point", "elevation", "origin"}) if (lower(w) == k) w.clear();
+    if (w.empty()) continue;
+    Document empty;
+    CommandSession s(empty);
+    s.setScripted(true);
+    s.start(def->name);
+    std::vector<std::string> takes{"all", "last", "pause", "yes", "no"};
+    auto offer = [&](const std::vector<OptionSpec>& o) { for (auto& x : o) takes.push_back(x.name), takes.insert(takes.end(), x.values.begin(), x.values.end()); };
+    offer(s.options());
+    bool free = s.status() != CommandSession::Status::Collecting;
+    auto input = [&](const InputSpec& i) {
+      free |= i.kind != InputKind::Point && i.kind != InputKind::Number && i.kind != InputKind::Objects && i.kind != InputKind::Choice;
+      takes.insert(takes.end(), i.choices.begin(), i.choices.end());
+      offer(i.options);
+    };
+    if (s.currentInput()) input(*s.currentInput());
+    for (auto& i : def->inputs) input(i);
+    if (free) continue;
+    do {
+      const std::string l = lower(w.substr(0, w.find('=')));
+      if (l.empty() || !std::isalpha((unsigned char)l[0])) continue;
+      if (std::none_of(takes.begin(), takes.end(), [&](auto& t) { return lower(t).rfind(l, 0) == 0; })) return def->name + "'s option " + w;
+    } while (words >> w);
+  }
+  return "";
+}
+}  // namespace
 
 // True when the file held something; the window then shows it.
 bool App::readRhino(const std::string& path, const std::string& from) {
@@ -85,7 +127,7 @@ bool App::readRhino(const std::string& path, const std::string& from) {
     r.key = key, r.name = name;
     if (!macro.empty()) {
       const Translated t = fromRhinoMacro(macro, [&](const std::string& n) { return knownCommand(n); });
-      r.line = t.line, r.missing = t.missing;
+      r.line = t.line, r.missing = t.missing.empty() ? missingOption(t.line) : t.missing;
       // A view style of their own, or one that isn't here.
       const std::string l = lower(t.line);
       if (l.rfind("setdisplaymode ", 0) == 0) {
@@ -104,7 +146,15 @@ bool App::readRhino(const std::string& path, const std::string& from) {
       else if (auto* c = CommandRegistry::instance().find(name)) r.now = c->name;
       else if (auto* w = findAppCommand(name)) r.now = w->name;
     }
-    if (lower(r.now) == lower(r.line) && r.missing.empty()) return void(++rhino_.same);
+    // Said another way, but the same.
+    auto plain = [](const std::string& line) {
+      static const std::pair<const char*, const char*> k[] = {{"zoom window", "zoom"}, {"zoom all extents", "zoom all"}, {"camera toggle", "camera"}, {"gumball toggle", "gumball"}, {"grid showgrid showgridaxes", "grid"},
+                                                              {"autoaligncplane l", "autoaligncplane locked"}, {"autoaligncplane mode c", "autoaligncplane mode cycle"}};
+      const std::string l = lower(line);
+      for (auto& [a, b] : k) if (l == a) return std::string(b);
+      return l;
+    };
+    if (plain(r.now) == plain(r.line) && r.missing.empty()) return void(++rhino_.same);
     r.take = r.missing.empty();
     rhino_.rows.push_back(std::move(r));
   };

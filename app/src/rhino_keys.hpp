@@ -23,7 +23,7 @@ RhinoKeys readRhinoKeys(const std::string& file);
 // "CtrlShiftF1", "Control + Shift + F1" -> "Ctrl+Shift+F1"; "" when that is no key.
 std::string keysFromRhino(const std::string& name);
 
-// What a name is here: 0 nothing, 1 a command, 2 a command that asks for nothing.
+// What a name is here: 0 nothing, 1 a command, 2 a command that asks for nothing, 3 a short name of one.
 using KnownCommand = std::function<int(const std::string&)>;
 struct Translated {
   std::string line;       // steps with "; " between: "SelNone; Move"

@@ -108,6 +108,19 @@ void App::runMacro(const std::string& text) {
 
 // ---- the window ----------------------------------------------------------------------------------------------
 
+// The page that a name of Rhino's means ("ModelingAids", "PlugIns"); "" when there is none like it.
+std::string App::optionsPageFor(const std::string& word) {
+  std::string best;
+  for (auto& p : kPages) {
+    std::string n;
+    for (char c : lower(p.name)) if (std::isalpha((unsigned char)c)) n += c;
+    if (n == word || n.rfind(word, 0) == 0 || word.rfind(n, 0) == 0) return p.name;
+    std::istringstream words(p.words);
+    for (std::string w; words >> w;) if (best.empty() && w == word) best = p.name;
+  }
+  return best;
+}
+
 void App::optionsAt(const std::string& page) {
   if (!page.empty()) optionsPage_ = page;
   else if (!showOptions_ && persona_ == Persona::Draft) optionsPage_ = "Drafting Screen";

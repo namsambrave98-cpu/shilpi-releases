@@ -63,6 +63,7 @@ const std::vector<Shortcut>& defaultShortcuts() {
       {"F1", "Help", "Help on the running command, or the command list"},
       {"F2", "CommandHistory", "Command history window"},
       {"F3", "Properties", "Properties panel"},
+      {"F4", "GumballAlignment Cycle", "Gumball follows the construction plane or the world"},
       {"F5", "SelectionFilterToggle", "Selection filter on or off"},
       {"F6", "Camera", "Show the perspective camera in the other views"},
       {"F7", "Grid", "Grid lines in the active view"},
@@ -76,6 +77,17 @@ const std::vector<Shortcut>& defaultShortcuts() {
       {"Ctrl+F4", "SetMaximizedViewport Perspective", "Perspective view, maximised"},
       {"Home", "UndoView", "Previous view"},
       {"End", "RedoView", "Next view"},
+      {"Shift+Home", "CPlane Undo", "Previous construction plane"},
+      {"Shift+End", "CPlane Redo", "Next construction plane"},
+      {"Ctrl+PageUp", "Pan In", "Camera ahead"},
+      {"Ctrl+PageDown", "Pan Out", "Camera back"},
+      {"Shift+PageUp", "ZoomLens In", "Longer lens"},
+      {"Shift+PageDown", "ZoomLens Out", "Shorter lens"},
+      {"Ctrl+Shift+PageUp", "TiltView Left", "Tilt the view left"},
+      {"Ctrl+Shift+PageDown", "TiltView Right", "Tilt the view right"},
+      {"Tab", "SubDDisplayToggle", "SubD objects smooth or flat (while drawing, Tab holds the direction)"},
+      {"Ctrl+1", "AutoAlignCPlane Locked", "Hold the construction plane that follows the selection"},
+      {"Ctrl+R", "AutoAlignCPlane Mode Cycle", "What the following construction plane lines up with"},
       {"Ctrl+Tab", "NextViewport", "Next viewport"},
       {"Ctrl+A", "SelAll", "Select everything"},
       {"Ctrl+B", "Block", "Make a block"},
@@ -218,7 +230,7 @@ const std::vector<AppCommand>& App::appCommands() {
       {"PrintDisplay", "Show print colours and widths in the views", "Print display", {"On", "Off", "Toggle"}, "Toggle"},
       {"LinetypeDisplay", "Show dashed linetypes in the views", "", {}, ""},
       {"Zoom", "Zoom the active view", "Drag a window to zoom, or", {"All", "Extents", "Selected", "Window", "Target", "Factor", "In", "Out"}, "Window"},
-      {"Pan", "Slide the active view", "Pan", sides, ""},
+      {"Pan", "Slide the active view", "Pan", {"Left", "Right", "Up", "Down", "In", "Out"}, ""},
       {"RotateView", "Turn the view", "Turn the view", sides, ""},
       {"RotateCamera", "Turn the camera", "Turn the camera", sides, ""},
       {"SetView", "Look from a standard side", "View", views, ""},
@@ -226,7 +238,7 @@ const std::vector<AppCommand>& App::appCommands() {
       {"SetDisplayMode", "How the active view is drawn", "Display mode", {"Wireframe", "Shaded", "Rendered", "Ghosted", "XRay"}, "Shaded"},
       {"SetActiveViewport", "Make a view active", "View", {"Top", "Front", "Right", "Perspective"}, ""},
       {"SetMaximizedViewport", "Maximise a view", "View", {"Top", "Front", "Right", "Perspective"}, ""},
-      {"GumballAlignment", "What the gumball lines up with", "Align the gumball to", {"CPlane", "World"}, "CPlane"},
+      {"GumballAlignment", "What the gumball lines up with", "Align the gumball to", {"CPlane", "World", "Cycle"}, "CPlane"},
       {"SetSnap", "Grid snap spacing", "Grid snap spacing in mm", {}, "1"},
       {"SnapSize", "Object snap reach in pixels", "Object snap reach in pixels", {}, "12"},
       {"OrthoAngle", "Angle that Ortho holds to", "Ortho angle in degrees", {}, "90"},
@@ -602,7 +614,7 @@ void App::runShortcut(const std::string& command) {
     static const char* through[] = {"help",   "commandhistory", "properties", "camera",         "grid",  "ortho",
                                     "snap",   "undoview",       "redoview",   "setdisplaymode", "zoom",  "nextviewport",
                                     "osnap",  "planar",         "crosshair",  "maxviewport",    "layer", "setmaximizedviewport",
-                                    "selectionfiltertoggle", "smarttrack"};
+                                    "selectionfiltertoggle", "smarttrack", "pan", "zoomlens", "tiltview", "rotateview", "gumball"};
     for (auto* t : through)
       if (head == t) {
         windowCommand(command, false);
@@ -654,13 +666,18 @@ void App::handleKeys() {
                   (c.key == ImGuiKey_A || c.key == ImGuiKey_C || c.key == ImGuiKey_V || c.key == ImGuiKey_X ||
                    c.key == ImGuiKey_Z || c.key == ImGuiKey_Y));
     if (edits && !cmdFree) return false;
+    if (c.key == ImGuiKey_Tab && !c.ctrl && !c.alt && (!cmdFree || pointWanted() || session_.status() == CommandSession::Status::Collecting)) return false;
     if (c.key == ImGuiKey_Delete && doc_.selection().empty() && subSel_.empty()) return false;
     return ImGui::IsKeyPressed(c.key, false);
   };
+  bool took = false;
   for (auto& s : shortcuts())
     if (!s.command.empty() && pressed(s)) {
+      took = true;
       shortcutTaken_ = io.KeyCtrl;  // else Ctrl+V pastes text into the command line as well as objects
       runMacro(s.command);
+      // Nothing selected: all of them, without asking, so that a stray Tab leaves no command waiting.
+      if (lower(s.command) == "subddisplaytoggle" && session_.status() == CommandSession::Status::Collecting) session_.enter();
       break;
     }
 
@@ -673,8 +690,8 @@ void App::handleKeys() {
     if (ImGui::IsKeyPressed(ImGuiKey_RightArrow)) x = 1;
     if (ImGui::IsKeyPressed(ImGuiKey_UpArrow)) y = 1;
     if (ImGui::IsKeyPressed(ImGuiKey_DownArrow)) y = -1;
-    if (ImGui::IsKeyPressed(ImGuiKey_PageUp)) z = 1;
-    if (ImGui::IsKeyPressed(ImGuiKey_PageDown)) z = -1;
+    if (!took && ImGui::IsKeyPressed(ImGuiKey_PageUp)) z = 1;
+    if (!took && ImGui::IsKeyPressed(ImGuiKey_PageDown)) z = -1;
     if (walking_ && !io.KeyAlt) x = y = z = 0;  // WalkAbout has the arrows (extra_commands.cpp)
     if (x != 0 || y != 0 || z != 0) {
       ViewPanel& v = views_[activeView_];

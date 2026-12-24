@@ -392,6 +392,7 @@ void App::loadPrefs() {
   b("view.printdisplay", printDisplay_);
   b("view.linetypes", linetypeDisplay_);
   if (auto it = s.find("view.printthickness"); it != s.end() && std::atof(it->second.c_str()) > 0) printThickness_ = float(std::atof(it->second.c_str()));
+  if (auto it = s.find("cplane.automode"); it != s.end()) autoMode_ = std::clamp(std::atoi(it->second.c_str()), 0, 2);
   if (auto it = s.find("gumball.align"); it != s.end())
     gumballAlign_ = it->second == "World" ? GumballAlign::World : GumballAlign::CPlane;
 }
@@ -485,6 +486,7 @@ void App::savePrefs() const {
   b("view.printdisplay", printDisplay_);
   b("view.linetypes", linetypeDisplay_);
   s["view.printthickness"] = std::to_string(printThickness_);
+  s["cplane.automode"] = std::to_string(autoMode_);
   s["gumball.align"] = gumballAlign_ == GumballAlign::World ? "World" : "CPlane";
   s["drag.mode"] = std::to_string(dragMode_);
   for (auto& [k, v] : windowLayouts_) s["layout." + k] = v;

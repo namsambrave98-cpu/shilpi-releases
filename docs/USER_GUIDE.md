@@ -191,7 +191,7 @@ The gear at the top right of every screen, or `Options`, opens the settings.
 
 - **Keyboard**: press *Set a key...*, press the keys, type or pick a command, *Keep*. The 3D and drafting screens have their own keys.
 - **Aliases**, short names for commands: `ze` runs `Zoom Extents`. Rhino's usual ones are there; add yours, with options if you like. The drafting screen keeps its own list.
-- **From Rhino...**, on the Keyboard and Aliases pages, or `ImportRhinoShortcuts`: brings in your own shortcuts and aliases. With Rhino on the same computer it finds them by itself; from another computer, run `OptionsExport` there and pick that file, or the text file of Rhino's Options > Aliases > Export. A list shows what each will run, what it does now and which need a command that isn't here; untick what you don't want.
+- **From Rhino...**, on the Keyboard and Aliases pages, or `ImportRhinoShortcuts`: brings in your own shortcuts and aliases. With Rhino on the same computer it finds them by itself (Rhino's settings file holds only the keys you changed; Rhino's usual keys, Tab, Shift+Home and Ctrl+1 among them, are here from the start); from another computer, run `OptionsExport` there and pick that file, or the text file of Rhino's Options > Aliases > Export. A list shows what each will run, what it does now and which need a command that isn't here; untick what you don't want.
 - **Toolbars**: see below.
 
 ### Moving and changing toolbars

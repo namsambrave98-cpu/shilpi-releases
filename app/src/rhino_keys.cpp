@@ -247,6 +247,19 @@ RhinoKeys readRhinoKeys(const std::string& file) {
   return std::move(r.r);
 }
 
+namespace {
+// Window commands whose options are words that may be commands too ("_CPlane _World _Top",
+// "_SetView _World _Perspective"): how many words belong to the command after those given.
+int wordsOf(const std::string& given) {
+  static const std::pair<const char*, int> k[] = {
+      {"setview", 1}, {"setview world", 2}, {"setview cplane", 2}, {"cplane", 1}, {"cplane world", 2}, {"optionspage", 1}, {"documentpropertiespage", 1},
+      {"setdisplaymode", 1}, {"setmaximizedviewport", 1}, {"setactiveviewport", 1}, {"zoom", 1}, {"zoom all", 2}, {"zoom factor", 2}, {"pan", 1}, {"zoomlens", 1}, {"tiltview", 1},
+      {"rotateview", 1}, {"rotatecamera", 1}, {"viewportproperties", 1}, {"viewportproperties projection", 2}, {"autoaligncplane", 1}, {"autoaligncplane mode", 2}, {"gumballalignment", 1}, {"printdisplay", 1}};
+  for (auto& [w, n] : k) if (given == w) return n;
+  return 0;
+}
+}  // namespace
+
 Translated fromRhinoMacro(const std::string& macro, const KnownCommand& known) {
   Translated out;
   const std::string all = low(macro);
@@ -255,16 +268,24 @@ Translated fromRhinoMacro(const std::string& macro, const KnownCommand& known) {
   std::string now;
   auto push = [&] { if (!now.empty()) steps.push_back(now), now.clear(); };
   auto head = [](const std::string& s) { return s.substr(0, s.find(' ')); };
-  bool first = true;
-  std::istringstream in(macro);
+  bool first = true, settled = false;   // settled: the last step has said all it takes
+  // "_Rectangle_Center": a name nobody has, but the words in it are.
+  std::string text = macro;
+  for (std::size_t i = 1; i + 1 < text.size(); ++i)
+    if (text[i] == '_' && std::isalnum((unsigned char)text[i - 1]) && std::isalpha((unsigned char)text[i + 1])) {
+      const auto a = text.find_last_of(" \t!'_-", i - 1) + 1;
+      if (known(text.substr(a, i - a)) && !known(text.substr(a, text.find(' ', i) - a))) text.insert(i, " ");
+    }
+  std::istringstream in(text);
   for (std::string w; in >> w;) {
     while (!w.empty() && (w[0] == '!' || w[0] == '\'')) w.erase(0, 1);
     const bool command = !w.empty() && (w[0] == '_' || (w[0] == '-' && w.size() > 1 && !std::isdigit((unsigned char)w[1]) && w[1] != '.'));   // written as a name, not as something typed
     while (command && w.size() > 1 && (w[0] == '_' || w[0] == '-')) w.erase(0, 1);
     if (const auto e = w.find("=_"); e != std::string::npos) w.erase(e + 1, 1);
-    if (w.empty()) continue;
+    if (w.empty() || w == "_") continue;
     const std::string l = low(w);
-    if (l == "enter") {
+    if (l == "enter" || l == "enterend") {
+      if (now.empty() && settled) continue;
       push(), steps.push_back("Enter");
       continue;
     }
@@ -276,7 +297,16 @@ Translated fromRhinoMacro(const std::string& macro, const KnownCommand& known) {
     }
     if (l == "cancel" && now.empty()) continue;
     if (l == "viewport=active" || l == "noecho" || l == "echo") continue;
-    const int kind = w.find('=') == std::string::npos ? known(w) : 0;
+    int kind = w.find('=') == std::string::npos ? known(w) : 0;
+    if (kind == 3 && !first) kind = 0;                  // "_C" is an option there, not a short name
+    if (const int takes = now.empty() ? 0 : wordsOf(low(now)); takes) {
+      if (l.rfind("mode=", 0) == 0) w = w.substr(5);
+      if (low(now) == "printdisplay" && l == "state") continue;
+      now += " " + w;
+      if (int(std::count(now.begin(), now.end(), ' ')) >= wordsOf(low(now)) ) push(), settled = true;
+      continue;
+    }
+    settled = false;
     if (first || (now.empty() && kind && command)) {
       now = w;
       if (first && !kind) out.missing = w;

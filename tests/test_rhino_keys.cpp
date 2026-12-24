@@ -8,7 +8,7 @@ using namespace ak::app;
 
 namespace {
 int known(const std::string& name) {
-  static const std::map<std::string, int> m = {{"SelNone", 2}, {"SelLast", 2}, {"SelCrv", 2}, {"Move", 1}, {"Line", 1}, {"Zoom", 1}, {"SetDisplayMode", 1}, {"Osnap", 1}, {"Point", 1}, {"Delete", 1}, {"Loft", 1}, {"Rotate", 1}, {"Polyline", 1}, {"PointsOff", 2}};
+  static const std::map<std::string, int> m = {{"SelNone", 2}, {"SelLast", 2}, {"SelCrv", 2}, {"Move", 1}, {"Line", 1}, {"Zoom", 1}, {"SetDisplayMode", 1}, {"Osnap", 1}, {"Point", 1}, {"Delete", 1}, {"Loft", 1}, {"Rotate", 1}, {"Polyline", 1}, {"PointsOff", 2}, {"SetView", 1}, {"CPlane", 1}, {"World", 1}, {"Perspective", 2}, {"Object", 1}, {"AutoAlignCPlane", 2}, {"C", 3}, {"L", 3}, {"PrintDisplay", 1}, {"Select", 1}, {"ViewportProperties", 2}, {"Parallel", 2}, {"Make2D", 1}, {"Rectangle", 1}, {"DocumentPropertiesPage", 2}, {"AnnotationStyles", 2}};
   const auto i = m.find(name);
   return i == m.end() ? 0 : i->second;
 }
@@ -84,6 +84,12 @@ TEST_CASE("Rhino's options and short names as text") {
   REQUIRE(r.keys.size() == 3);
   CHECK(r.keys[1] == std::pair<std::string, std::string>{"Ctrl+F2", "_Move"});
   CHECK(r.aliases.empty());
+  r = readRhinoKeys("Ctrl+Shift+PageUp '_TiltView _Left\nTab '_SubDDisplayToggle\nCtrl+1 ! _AutoAlignCPlane _L _Enter\nShift+Home '_CPlane _Undo\n");
+  REQUIRE(r.keys.size() == 4);
+  CHECK(r.keys[0] == std::pair<std::string, std::string>{"Ctrl+Shift+PageUp", "'_TiltView _Left"});
+  CHECK(r.keys[1].first == "Tab");
+  CHECK(r.keys[2] == std::pair<std::string, std::string>{"Ctrl+1", "! _AutoAlignCPlane _L _Enter"});
+  CHECK(r.aliases.empty());
   CHECK(readRhinoKeys("").empty());
 }
 
@@ -102,6 +108,17 @@ TEST_CASE("Rhino's macros in this program's words") {
   CHECK(line("_PointsOff _Enter") == "PointsOff");
   CHECK(line("_Move _Vertical=_Yes") == "Move Vertical=Yes");
   CHECK(line("_Polyline _MultiPause _SelLast") == "Polyline Pause; MultiPause; SelLast");
+  // Words of an option that are commands as well.
+  CHECK(line("! _SetView _World _Perspective _CPlane _World _Top") == "SetView World Perspective; CPlane World Top");
+  CHECK(line("! _Select _Pause _CPlane _Object _SetView _CPlane _Bottom -ViewportProperties _Projection _Parallel EnterEnd _Make2D") ==
+        "Select Pause; CPlane Object; SetView CPlane Bottom; ViewportProperties Projection Parallel; Make2D");
+  CHECK(line("! _AutoAlignCPlane _L _Enter") == "AutoAlignCPlane L");
+  CHECK(line("! _AutoAlignCPlane _Mode _C") == "AutoAlignCPlane Mode C");
+  CHECK(line("! _PrintDisplay _State _Toggle") == "PrintDisplay Toggle");
+  CHECK(line("_Rectangle_Center") == "Rectangle Center");
+  CHECK(line("_DocumentPropertiesPage _ AnnotationStyles") == "DocumentPropertiesPage AnnotationStyles");
+  CHECK(line("'_CURVE") == "CURVE");
+  CHECK(line("C") == "C");
   CHECK(fromRhinoMacro("_Frobnicate _Now", known).missing == "Frobnicate");
   CHECK(fromRhinoMacro("! _Line", known).missing.empty());
   CHECK(fromRhinoMacro("_NoEcho _-RunScript (Main)", known).missing == "a script");

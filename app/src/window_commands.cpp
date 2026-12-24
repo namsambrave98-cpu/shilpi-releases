@@ -591,8 +591,13 @@ bool App::moreCommand(const std::string& line) {
   if (h == "gumballrelocate") return say("Hold Ctrl and drag the gumball to where you want it; GumballReset puts it back");
 
   // ---- windows
-  if (h == "options" || h == "optionspage" || h == "gumballsettings") return optionsAt(h == "gumballsettings" ? "Gumball" : ""), true;
-  if (h == "documentproperties" || h == "documentpropertiespage") return optionsAt("Units"), true;
+  if (h == "options" || h == "optionspage" || h == "gumballsettings" || h == "documentproperties" || h == "documentpropertiespage") {
+    const bool document = h.rfind("document", 0) == 0;
+    std::string page;
+    for (char c : low(rest)) if (std::isalpha((unsigned char)c)) page += c;
+    if (page.rfind("annotation", 0) == 0) return runShortcut("AnnotationStyles"), true;
+    return optionsAt(h == "gumballsettings" ? "Gumball" : page.empty() ? (document ? "Units" : "") : optionsPageFor(page)), true;
+  }
   if (h == "units" || h == "changeunits") {
     // "Units m", "Units mm No": the second word says whether sizes stay the same.
     std::istringstream words(rest);
