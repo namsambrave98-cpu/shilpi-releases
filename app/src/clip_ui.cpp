@@ -2,6 +2,7 @@
 // which views), and what is drawn beside the rectangle (label, direction, depth).
 #include "app.hpp"
 #include "layers_panel.hpp"
+#include "prop_rows.hpp"
 
 #include <akriti/clipping.hpp>
 #include <akriti/layouts.hpp>
@@ -25,35 +26,37 @@ void App::clippingProperties(ObjectId id) {
     f(*n.clip);
     doc_.replace(id, n);
   };
-  const float w = ImGui::GetContentRegionAvail().x * 0.55f;
-  ImGui::SeparatorText("Clipping plane");
-  ImGui::SetNextItemWidth(w);
+  if (!props::begin("clipping")) return;
+  props::row("Label");
   const char* labels[] = {"None", "Dot", "Text"};
   int lab = int(q.label);
-  if (ImGui::Combo("Label", &lab, labels, 3)) edit("Clipping plane label", [&](ClipOptions& c) { c.label = ClipOptions::Label(lab); });
+  if (ImGui::Combo("##label", &lab, labels, 3)) edit("Clipping plane label", [&](ClipOptions& c) { c.label = ClipOptions::Label(lab); });
+  props::row("Custom depth");
   bool deep = q.deep;
-  if (ImGui::Checkbox("Custom depth", &deep)) edit("Clipping depth", [&](ClipOptions& c) { c.deep = deep; });
+  if (ImGui::Checkbox("##deep", &deep)) edit("Clipping depth", [&](ClipOptions& c) { c.deep = deep; });
+  props::row("Depth (mm)", !q.deep);
   ImGui::BeginDisabled(!q.deep);
   static double depth = 0;
   static ObjectId of = 0;
   static double shown = -1;
   if (of != id || shown != q.depth) of = id, depth = shown = q.depth;
-  ImGui::SetNextItemWidth(w);
-  ImGui::InputDouble("Depth, mm", &depth, 0, 0, "%.6g");
+  ImGui::InputDouble("##depth", &depth, 0, 0, "%.6g");
   if (ImGui::IsItemDeactivatedAfterEdit()) {
     depth = std::max(0.0, depth);
     edit("Clipping depth", [&](ClipOptions& c) { c.depth = depth; });
   }
   ImGui::EndDisabled();
   if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("How much stays behind the plane. 0 shows the cut alone.");
-  if (ImGui::Button("Flip direction")) {
+  props::row("Direction");
+  if (ImGui::Button("Flip")) {
     Transaction tx(doc_, "Flip clipping plane");
     Object n = *o;
     n.shape = n.shape.Reversed();
     doc_.replace(id, n);
   }
+  props::end();
 
-  ImGui::SeparatorText("Objects clipped");
+  if (props::section("Objects clipped")) {
   int cuts = int(q.cuts);
   bool changed = ImGui::RadioButton("All", &cuts, 0);
   changed |= ImGui::RadioButton("Only the chosen ones", &cuts, 1);
@@ -105,7 +108,8 @@ void App::clippingProperties(ObjectId id) {
     ImGui::Unindent();
   }
 
-  ImGui::SeparatorText("Views clipped");
+  }
+  if (!props::section("Views clipped")) return;
   auto view = [&](const std::string& name, const ViewContext& v) {
     bool on = clip::cutsView(doc_, *doc_.get(id), v);
     if (ImGui::Checkbox(name.c_str(), &on)) clip::setCutsView(doc_, id, v, on);

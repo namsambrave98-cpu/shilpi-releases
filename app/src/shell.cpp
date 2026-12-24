@@ -387,10 +387,9 @@ void App::menuBar() {
       ImGui::EndMenu();
     }
     if (ImGui::BeginMenu("Toolbars")) {
-      const std::vector<Toolbar> all = bars().bars;
-      for (auto& b : all)
-        if (bool on = bars().shown(b.name); ImGui::MenuItem(b.name.c_str(), nullptr, on)) on ? bars().hide(b.name) : bars().open(b.name);
+      toolbarTicks();
       ImGui::Separator();
+      ImGui::MenuItem("Left side follows the tab", nullptr, &bars().follow);
       if (ImGui::MenuItem("Change them...")) optionsAt("Toolbars");
       menuCommand("Back as they were", "ToolbarReset");
       ImGui::EndMenu();

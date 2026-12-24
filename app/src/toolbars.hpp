@@ -37,11 +37,17 @@ struct BarLayout {
   std::vector<BarGroup> groups;
   bool locked = false;                       // nothing can be dragged by accident
   float button = 32;                         // size of a button
+  bool follow = true;                        // the left side shows what makes things for the picked tab
+  std::string picked;                        // the tab picked last
 
   Toolbar* find(const std::string& name);    // by its start, any case
   const Toolbar* find(const std::string& name) const { return const_cast<BarLayout*>(this)->find(name); }
   std::pair<int, int> where(const std::string& name) const;   // group and place in it; -1 when hidden
   bool shown(const std::string& name) const { return where(name).first >= 0; }
+  // The toolbar whose buttons stand in that group's place: its open one, or in place of "Main" the set
+  // that goes with the picked tab.
+  std::string shownIn(const BarGroup& g) const;
+  void pick(int group, int tab);             // a tab was clicked
 
   void open(const std::string& name);        // to the front; a hidden one comes back
   void hide(const std::string& name);
@@ -64,6 +70,9 @@ struct BarLayout {
 };
 
 BarLayout standardBars(bool bim);
+std::string sideOf(const std::string& tab);          // the set that goes with a tab, "" for most
+std::string tabOf(const std::string& set);           // and the other way round
+bool isSideSet(const std::string& name);
 std::string standardPlace(const std::string& name);   // "" when the bar is not one of Akriti's own
 
 }  // namespace ak::app

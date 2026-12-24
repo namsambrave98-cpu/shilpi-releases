@@ -38,7 +38,9 @@ class MaterialsPanel {
   void newFrame();
   void draw();              // the tab
   void windows();           // the library, when open
-  void objectProperties();  // material and mapping of the selection
+  // The two pages of Properties. `faces` are single faces picked with Ctrl+Shift+click.
+  void materialPage(const std::vector<ObjectId>& ids, const std::vector<ObjectId>& faces);
+  void mappingPage(const std::vector<ObjectId>& ids);
   // In a view, right after its canvas item: takes a dropped material. `pick` says what is under the mouse.
   void dropOnView(const std::function<render::PickHit()>& pick);
   bool command(const std::string& line);
@@ -54,7 +56,7 @@ class MaterialsPanel {
   void preview(const RenderMaterial& m);
   void library();
   void assign(const std::string& id);
-  void mappingSection(ObjectId id);
+  void change(const char* what, const std::function<void()>& f);
   bool picture(const std::string& text);
   void pickPicture(RenderMaterial& m, TexSlot slot);
   void guard(const std::function<void()>& f);

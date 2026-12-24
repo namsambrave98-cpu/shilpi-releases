@@ -21,6 +21,25 @@
   shaded surface are skipped. *Filter* opens the selection filter. These
   settings are kept for the next session.
 
+## Properties
+
+The Properties panel is a row of pages, shown as icons at its top. Which pages there are follows what is picked,
+and the panel stays on the page you chose.
+
+- **Object:** name, layer, display colour and display mode, draw order, group, shadows in Rendered views and
+  Render, isocurves and their density, linetype and printing, section style, curve arrowheads and the size,
+  volume and area. **Match...** takes these from another object; **Details...** lists everything about one.
+- **Material** and **Texture mapping:** for surfaces, solids and meshes. The material's preview and main settings
+  are on the page itself. Ctrl+Shift+click picks one face, which can have a material of its own.
+- **Text**, **Dimension**, **Hatch**, **Light**, **Detail**, **Clipping plane** and **Block** appear when something
+  of that kind is picked. A block's copy can be moved, turned, resized or swapped for another block there.
+- **User text**, and **BIM** on the BIM screen.
+- With nothing picked: **View** (title, projection, display, camera and target, picture behind the view),
+  **Layout** when a layout is open, and **File**.
+
+With several objects picked, a setting on which they differ says *varies*; changing it gives all of them the new
+value.
+
 ## Selecting
 
 Click an object to select it. Drag a box from left to right for a **window**
@@ -178,6 +197,10 @@ The gear at the top right of every screen, or `Options`, opens the settings.
 - Right-click a tab, or click the small gear at the end of the strip, to hide and show toolbars, make a new one, change the size of the buttons or lock everything in place.
 - With the *Toolbars* page of Options open, click a button to change what it does, its right click, its picture and the relatives behind its triangle. Drag commands from the list onto a toolbar, and drag buttons off to take them away.
 - `ToolbarReset` puts everything back.
+
+### The left side follows the tab
+
+The tabs at the top mostly hold the tools that change things. The left side shows the ways of making them for the tab you picked: curves for *Curve Tools*, surfaces (loft, sweeps, network, patch...) for *Surface Tools*, and so on for solids, meshes, SubD, lights (*Render Tools*), notes (*Drafting*) and BIM. The other tabs keep the general tools there. Each set is a toolbar of its own (*Make Curves*, *Make Surfaces*...) that you can change like any other. To keep the general tools there all the time, right-click the dotted handle and untick *Left side follows the tab*.
 
 ## Typing points and values
 
@@ -398,6 +421,17 @@ command line below, the same command names and short forms (`L`, `PL`, `C`,
 - **Not there yet.** Tables are saved as lines and text. Sheet sets of other
   programs (`.dst`) can't be read. The full list is in
   [parity/GSTAR_COMMANDS.md](parity/GSTAR_COMMANDS.md).
+
+## One file for 2D and 3D
+
+The 2D drafting screen and the 3D screen are two looks at the same file.
+
+- Lines, arcs, circles, ellipses, polylines, splines and points are the same objects on both. Draw or change
+  them on either screen.
+- Text, dimensions, hatches and block inserts are seen in 3D and changed in 2D.
+- Solids, surfaces and meshes are seen from above in 2D, in grey.
+- **Save** as an Akriti file (.akr) to keep everything. A DWG or DXF holds the drawing only.
+- Each drawing tab has its own 3D model. Closing asks once for each file with unsaved work.
 
 ## Drawing sheets
 

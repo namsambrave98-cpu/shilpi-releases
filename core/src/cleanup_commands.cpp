@@ -141,6 +141,7 @@ void registerCleanupCommands(CommandRegistry& r) {
               o.layer = src->layer;
               o.color = src->color;
               o.plot = src->plot;
+              o.isocurves = src->isocurves, o.castsShadows = src->castsShadows, o.receivesShadows = src->receivesShadows;
               if (src->drafting) {
                 DraftingComponent d = o.drafting.value_or(DraftingComponent{});
                 d.linetype = src->drafting->linetype;
