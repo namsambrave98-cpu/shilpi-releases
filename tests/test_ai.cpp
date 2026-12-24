@@ -178,7 +178,7 @@ TEST_CASE("AI: every way to a file asks first") {
   Window h;
   ToolBox t(h);
   Folder f;
-  auto q = [&](const char* n) { return "'" + f.file(n) + "'"; };
+  auto q = [&](const char* n) { return json(f.file(n)).dump(); };   // quoted as JavaScript: Windows paths hold backslashes
   const std::string make = "cad.Box([0,0,0],[10,10],10);";
   // All new files of a script come in one round, and nothing is done before the yes.
   auto uses = asks(t, make + "exportTo(" + q("a.step") + ");exportTo(" + q("a.stl") + ");save(" + q("a.akr") + ")");
@@ -202,7 +202,7 @@ TEST_CASE("AI: every way to a file asks first") {
   CHECK(open[0].replacesModel);
   // Commands that take a file, by their own name or in any text they ask for.
   CHECK(asks(t, "cad.ExportIFC(" + q("a.ifc") + ")").size() == 1);
-  CHECK(asks(t, "cad.line('ExportIFC \"" + f.file("a.ifc") + "\"')").size() == 1);
+  CHECK(asks(t, "cad.line(" + json("ExportIFC \"" + f.file("a.ifc") + "\"").dump() + ")").size() == 1);
   CHECK_FALSE(std::filesystem::exists(f.file("a.ifc")));
   CHECK(failure([&] { run(t, "exportTo(" + q("b.step") + ")", "", {}, false); }).find("only to look") != std::string::npos);
   CHECK(failure([&] { run(t, "readText(" + q("a.step") + ")"); }).find("command line") != std::string::npos);
