@@ -10,6 +10,7 @@
 
 #include <BRepAdaptor_Curve.hxx>
 #include <BRepAdaptor_Surface.hxx>
+#include <BRepCheck_Analyzer.hxx>
 #include <TopExp.hxx>
 #include <TopExp_Explorer.hxx>
 #include <TopTools_IndexedMapOfShape.hxx>
@@ -276,4 +277,19 @@ TEST_CASE("Extrude both ways, revolve all the way round, and pipe ends") {
   made(doc, "Pipe " + say(rail) + " enter Cap=None D 4");
   CHECK(doc.get(doc.lastCreated()[0])->kind() == GeomKind::Surface);
   forgetRememberedOptions();
+}
+
+// A box stretched once and then again, as a gumball scale handle does it: still a box.
+TEST_CASE("A box already stretched one way stretches again and stays flat") {
+  Document doc;
+  const ObjectId box = run(doc, "Box 0,0,0 100,100,0 100");
+  made(doc, "Scale1D " + say(box) + " enter 50,50,0 100,50,0 150,50,0");
+  made(doc, "ScaleNU " + say(box) + " enter 50,50,50 1.3 1 1");
+  const TopoDS_Shape s = doc.get(box)->shape;
+  CHECK(BRepCheck_Analyzer(s).IsValid());
+  int planes = 0;
+  for (TopExp_Explorer f(s, TopAbs_FACE); f.More(); f.Next())
+    if (BRepAdaptor_Surface(TopoDS::Face(f.Current())).GetType() == GeomAbs_Plane) ++planes;
+  CHECK(planes == 6);
+  CHECK(geom::boundingBox(s, true).max.x == doctest::Approx(180));
 }
