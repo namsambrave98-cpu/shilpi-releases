@@ -277,7 +277,7 @@ void registerBuiltinCommands(CommandRegistry& r) {
     CommandDef d;
     d.name = "ExtrudeCrv", d.aliases = {"Extrude", "Ext"}, d.group = "Solids", d.persona = Persona::Model;
     d.help = "Extrude curves straight along the construction plane normal; Solid=No leaves the ends open";
-    auto what = [] { return objs("Curves or surfaces to extrude", notMesh); };
+    auto what = [] { return objs("Curves or surfaces to extrude", [](const Object& o) { return notMesh(o) && o.kind() != GeomKind::Solid; }); };
     d.inputs = {what(), num("Extrusion distance", "10")};
     d.trailingToggle = "Solid";
     // The distance is measured along the normal from the middle of what is extruded.
