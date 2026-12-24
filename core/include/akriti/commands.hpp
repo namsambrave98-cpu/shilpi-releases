@@ -375,6 +375,8 @@ class CommandSession {
   Status cancel();
 
   Status status() const { return status_; }
+  // Changes when a command starts and with every answer: tells one question from the next.
+  std::uint64_t stamp() const { return stamp_; }
   const CommandDef* command() const { return def_; }
   std::string prompt() const;            // e.g. "First corner of box"
   const InputSpec* currentInput() const;
@@ -421,6 +423,7 @@ class CommandSession {
   void skipUnasked();
   void feedTokens(const std::vector<std::string>& toks, std::size_t first);
   Status execute();
+  void meshNewShapes();
   void say(const std::string& s) { if (print_) print_(s); }
   bool refreshStep();                    // ask the command what comes next; true when there is nothing more
   bool optionToken(const std::string& tok);
@@ -449,6 +452,7 @@ class CommandSession {
   bool cplaneChanged_ = false;
   std::optional<Plane> newCPlane_;
   Status status_ = Status::Idle;
+  std::uint64_t stamp_ = 0;
   bool replaying_ = false;
   bool scripted_ = false;                // runLine: options start from their defaults, not from the last use
   // Commands with their own flow.

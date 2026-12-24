@@ -1,5 +1,6 @@
 // History: record how outputs were made and remake them when their inputs change.
 // Also the commands History, HistoryUpdate, HistoryPurge, SelChildren and SelParents.
+#include <akriti/work.hpp>
 #include <akriti/annotation.hpp>
 #include <akriti/cage.hpp>
 #include <akriti/history.hpp>
@@ -137,6 +138,10 @@ std::set<ObjectId> inputsOf(const HistoryRecord& r) {
 
 void update(Document& doc, std::set<ObjectId> changed, const std::function<void(const std::string&)>& print) {
   if (gDepth > 0) return;
+  // After a hand edit in the window this is not yet beside it. It is not one to stop half way:
+  // the edit that led here is already made.
+  if (!work::current() && work::interactive())
+    return work::run("Updating history", [&] { update(doc, changed, print); }, work::Stop::No);
   gRemade.clear();
   const auto bent = cage::follow(doc, changed, print);  // what sits in a cage follows it
   changed.insert(bent.begin(), bent.end());
@@ -176,6 +181,7 @@ void update(Document& doc, std::set<ObjectId> changed, const std::function<void(
 void afterCommand(Document& doc, const CommandDef& def, const std::vector<InputValue>& values, const Plane& cplane,
                   const std::vector<ObjectId>& created, const std::function<void(const std::string&)>& print) {
   if (gDepth > 0) return;
+  struct Forget { ~Forget() { gRemade.clear(); } } forget;  // also when a stop cuts this short
   std::set<ObjectId> changed = doc.changedInTransaction();
   std::set<ObjectId> inputs;
   bool hasObjectInput = false;
@@ -223,6 +229,13 @@ void afterCommand(Document& doc, const CommandDef& def, const std::vector<InputV
 int updateAll(Document& doc, const std::function<void(const std::string&)>& print) {
   int n = 0;
   ++gDepth;
+  struct Back {  // also when Esc stops a remake
+    int before = std::uncaught_exceptions();
+    ~Back() {
+      --gDepth;
+      if (std::uncaught_exceptions() > before) gRemade.clear();
+    }
+  } back;
   for (auto& [g, outs] : groups(doc)) {
     if (outs.empty()) continue;
     try {
@@ -234,7 +247,6 @@ int updateAll(Document& doc, const std::function<void(const std::string&)>& prin
       if (print) print(std::string("History broken for ") + rec->command + ": " + e.what());
     }
   }
-  --gDepth;
   return n;
 }
 

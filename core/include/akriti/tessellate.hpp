@@ -43,5 +43,7 @@ struct TessellationOptions {
 
 DisplayMesh together(const std::vector<DisplayMesh>& parts);  // as one; faces and edges are numbered on
 DisplayMesh tessellate(const TopoDS_Shape& shape, const TessellationOptions& opt = {});
+// Only the triangles of the faces, kept in the shape, so that tessellate() finds them ready.
+void meshForDisplay(const TopoDS_Shape& shape, const TessellationOptions& opt = {});
 
 }  // namespace ak

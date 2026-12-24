@@ -1,6 +1,7 @@
 // The mesh doctor: what stops a mesh from becoming surfaces, and mending it.
 #include "reverse_common.hpp"
 
+#include <akriti/work.hpp>
 #include <mutex>
 #include <set>
 #include <sstream>
@@ -583,13 +584,16 @@ Mesh repair(const Mesh& m, const Repairs& how, std::string* report) {
   auto say = [&](int n, const char* what) {
     if (n > 0) done << (done.tellp() > 0 ? ", " : "") << n << ' ' << what;
   };
+  work::check();
   if (how.degenerate) {
     auto d = doubledFaces(s);
     say(int(std::count(d.begin(), d.end(), 1)), "doubled faces removed");
     keepFaces(s, d);
     say(removeDegenerate(s), "flat faces removed");
   }
+  work::check();
   if (how.pinched) say(cutPinches(s, how.largestHole, how.holes), "pinched edges and points cleared");
+  work::check();
   if (how.smallShells) {
     const Edges e(s);
     int count = 0;
@@ -605,10 +609,13 @@ Mesh repair(const Mesh& m, const Repairs& how, std::string* report) {
     keepFaces(s, drop);
     say(gone, "small loose pieces removed");
   }
+  work::check();
   if (how.orientation) say(orient(s), "faces turned");
+  work::check();
   if (how.spikes) {
     int count = 0;
     for (int pass = 0; pass < 3; ++pass) {
+      work::check();
       const Edges e(s);
       const auto sp = spikePoints(s, e);
       if (sp.empty()) break;
@@ -624,9 +631,11 @@ Mesh repair(const Mesh& m, const Repairs& how, std::string* report) {
     }
     say(count, "spikes flattened");
   }
+  work::check();
   if (how.crossing) {
     int count = 0;
     for (int pass = 0; pass < 3; ++pass) {
+      work::check();
       auto bad = crossingFaces(s);
       const int n = int(std::count(bad.begin(), bad.end(), 1));
       if (!n) break;
@@ -648,10 +657,14 @@ Mesh repair(const Mesh& m, const Repairs& how, std::string* report) {
     }
     say(count, "crossing faces cut out and filled");
   }
+  work::check();
   if (how.holes) say(fillHoles(s, how.largestHole), "holes filled");
+  work::check();
   if (how.orientation) orient(s);
   // filling can itself leave a pinch
+  work::check();
   if (how.pinched) say(cutPinches(s, how.largestHole, how.holes), "more pinches cleared");
+  work::check();
   if (how.orientation) orient(s);
   if (report) *report = done.str().empty() ? "nothing needed mending" : done.str();
   return asMesh(s);

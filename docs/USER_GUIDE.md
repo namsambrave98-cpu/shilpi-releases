@@ -525,7 +525,13 @@ programs show them too.
 ### Options, notes and copies
 
 - `Options` holds the settings of the file (units, tolerance, scales) and of Shilpi: appearance, view, mouse, snaps, gumball, keys, aliases, toolbars, the drafting screen and files. The box at its top finds a setting by name.
-- Unsaved work is kept every 10 minutes. If Shilpi closes by accident, `Autosave Recover` opens the newest copy.
+- Unsaved work is kept soon after each change and every 10 minutes. If Shilpi closes by accident or
+  with a fault, `Autosave Recover` opens the newest copy.
+- **A long command** shows a small window with its name and the time. **Esc** cancels it and leaves
+  the model as it was before. Some steps of the geometry kernel cannot be stopped part way: after
+  three seconds **Shift+Esc** starts Shilpi again with the model as it was before the command (undo
+  steps from before are lost). Commands on the 2D drafting screen and saving or exporting cannot be
+  cancelled this way.
 - `IncrementalSave` saves as the next number, `SaveACopy` leaves you in the file you had, `SaveAsTemplate` makes new files start as this one, `Revert` goes back to the saved file.
 - `Notes` and `DocumentText` are kept with the file. `Macros` keeps lists of commands to run again.
 - `UndoMultiple` takes several steps back; `UndoSelected` takes back only the last change of the objects you pick.

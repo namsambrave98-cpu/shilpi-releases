@@ -359,6 +359,8 @@ class Document {
 
   // ---- reading
   const State& state() const { return state_; }
+  // The model as it stood before the step under way; the model itself when there is none.
+  const State& committed() const { return txDepth_ > 0 ? txStart_ : state_; }
   ObjectPtr get(ObjectId id) const;
   std::vector<ObjectId> objectIds() const;
   std::size_t objectCount() const { return state_.objects.size(); }

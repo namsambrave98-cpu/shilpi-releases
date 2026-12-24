@@ -1,5 +1,7 @@
 // Akriti desktop application: window, WebGPU surface and the frame loop.
 #include "app.hpp"
+#include "busy.hpp"
+#include "crash.hpp"
 
 #include <akriti/leave.hpp>
 #include <akriti/trace.hpp>
@@ -32,6 +34,7 @@
 #include <iostream>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #if defined(_WIN32)
@@ -287,15 +290,22 @@ static int run(int argc, char** argv) {
   step = std::make_unique<trace::Step>("setting up the program");
   app::App application(*gpu, window);
   step.reset();
-  for (int i = 1; i < argc; ++i) application.openFile(argv[i]);
+  // A fault keeps a copy of unsaved work; heavy work runs beside the window and takes Esc.
+  app::installCrashGuard([&application] { application.rescue(" (at a fault)"); });
+  static bool closeLater = false;  // asked for while busy; taken up between two pictures
+  app::installBusy({window, [&application] { return application.sketching(); },
+                    [&application](const std::string& what) { application.forceStop(what); },
+                    [&application] { return application.title(); }, [] { closeLater = true; }});
+  for (int i = 1; i < argc; ++i)
+    if (std::strcmp(argv[i], "--recover") == 0) application.recover();
+    else application.openFile(argv[i]);
   if (!std::getenv("AKRITI_SCREENSHOT_FRAMES")) application.updates().checkAtStart();
 
   // Files dropped on the window are opened (or imported).
   glfwSetWindowUserPointer(window, &application);
-  glfwSetDropCallback(window, [](GLFWwindow* w, int n, const char** paths) {
-    auto* a = static_cast<app::App*>(glfwGetWindowUserPointer(w));
-    for (int i = 0; i < n; ++i) a->openFile(paths[i]);
-  });
+  // Opened from the loop, not from inside the callback: opening may go on handling the window's events.
+  static std::vector<std::string> dropped;
+  glfwSetDropCallback(window, [](GLFWwindow*, int n, const char** paths) { dropped.insert(dropped.end(), paths, paths + n); });
 
   // The window's close button asks about unsaved work, also from the taskbar while minimised.
   glfwSetWindowCloseCallback(window, [](GLFWwindow* w) {
@@ -315,6 +325,8 @@ static int run(int argc, char** argv) {
   while (!glfwWindowShouldClose(window) && !application.quitRequested()) {
     if (application.resting()) glfwWaitEventsTimeout(0.25);
     else glfwPollEvents();
+    for (const auto& path : std::exchange(dropped, {})) application.openFile(path);
+    if (std::exchange(closeLater, false)) application.requestQuit();
     trace::beat(application.lastCommand());
     application.pumpAi();
     static double lastFrame = 0, longest = 0;

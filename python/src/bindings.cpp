@@ -74,10 +74,10 @@ void defineModule(pyb::module_& m) {
   m.def(
       "run",
       [](const std::string& line) {
-        std::string msg;
-        auto ids = CommandSession::runLine(currentDocument(), line, Plane::worldXY(), [&](const std::string& s) {
-          pyb::print(s);
-        });
+        // Printed afterwards: the command may run on another thread, which must not touch Python.
+        std::vector<std::string> said;
+        auto ids = CommandSession::runLine(currentDocument(), line, Plane::worldXY(), [&](const std::string& s) { said.push_back(s); });
+        for (const auto& s : said) pyb::print(s);
         return ids;
       },
       "Run a typed command line, e.g. run('Box 0,0 100,50 18'). Returns the ids it created.", pyb::arg("line"));

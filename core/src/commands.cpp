@@ -1,4 +1,6 @@
 #include <akriti/commands.hpp>
+#include <akriti/tessellate.hpp>
+#include <akriti/work.hpp>
 #include <akriti/history.hpp>
 #include <akriti/mesh.hpp>
 
@@ -536,6 +538,7 @@ std::string CommandSession::prompt() const {
 }
 
 CommandSession::Status CommandSession::start(const std::string& line) {
+  ++stamp_;
   auto args = splitArgs(line);
   if (args.empty()) {
     // Enter on an empty line repeats the last command, like Rhino.
@@ -629,6 +632,7 @@ CommandSession::Status CommandSession::advance() {
 
 // Keep an answer and move to the next prompt.
 void CommandSession::store(InputValue v) {
+  ++stamp_;
   if (!def_->next) {
     values_[index_++] = std::move(v);
     return;
@@ -1408,14 +1412,35 @@ CommandSession::Status CommandSession::cancel() {
   return status_;
 }
 
+// The views need triangles of every new surface. Made here, they do not stall the window
+// after the command, and Esc still takes the whole step back.
+void CommandSession::meshNewShapes() {
+  for (ObjectId id : doc_.changedInTransaction()) {
+    work::check();
+    auto o = doc_.get(id);
+    if (!o || o->block) continue;
+    try {
+      meshForDisplay(o->shape);
+    } catch (const work::Cancelled&) {
+      throw;
+    } catch (...) {  // a shape the mesher chokes on is for the view to deal with, not a failed command
+    }
+  }
+}
+
 CommandSession::Status CommandSession::execute() {
   CommandContext ctx(doc_, workPlane(), values_, print_);
   if (def_->next) ctx.setFlow(keys_, options_, startCPlane_, view);
   else ctx.setPicks(options_);
   const bool modifies = def_->modifiesDocument;
+  // What does not change the model has nothing to put back, and may be writing a file.
+  const work::Stop stop = modifies ? work::Stop::Allowed : work::Stop::No;
   try {
     if (modifies) doc_.begin(def_->name);
+    // In the window this runs beside the interface, which waits and watches for Esc.
+    work::run(def_->name, [&] {
     def_->run(ctx);
+    work::check();
     // CreaseSplitting: surfaces with a fold inside come apart there.
     if (modifies)
       if (auto it = doc_.state().notes.find("crease.splitting"); it != doc_.state().notes.end() && it->second == "Yes")
@@ -1435,6 +1460,8 @@ CommandSession::Status CommandSession::execute() {
       }
       history::afterCommand(doc_, *def_, record, workPlane(), ctx.created, print_);
     }
+    if (modifies && work::interactive()) meshNewShapes();
+    }, stop);
     if (modifies) doc_.commit();
     created_ = ctx.created, parts_ = ctx.parts;
     if (!created_.empty()) doc_.setLastCreated(created_);
@@ -1449,6 +1476,11 @@ CommandSession::Status CommandSession::execute() {
     if (def_->next && !scripted_ && !replaying_)
       for (auto& [k, v] : options_)
         if (k[0] != '\x01') rememberedOptions()[def_->name][k] = v;
+  } catch (const work::Cancelled&) {
+    if (modifies) doc_.rollback();
+    say(def_->name + (modifies ? " cancelled: the model is as it was before" : " cancelled"));
+    status_ = Status::Cancelled;
+    if (replaying_) throw;  // a history remake inside another command: that one is rolled back too
   } catch (const std::exception& e) {
     if (modifies) doc_.rollback();
     say(def_->name + ": " + e.what());

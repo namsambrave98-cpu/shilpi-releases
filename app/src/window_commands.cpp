@@ -5,6 +5,7 @@
 #include "file_dialog.hpp"
 #include "settings.hpp"
 
+#include <akriti/trace.hpp>
 #include <akriti/clipping.hpp>
 #include <akriti/geometry.hpp>
 #include <akriti/io.hpp>
@@ -308,7 +309,7 @@ std::vector<std::uint8_t> App::pictureOf(ViewPanel& v, double scaleBy, int& pw, 
 // ---------------------------------------------------------------- files
 bool App::saveCopy(const fs::path& path, bool withDrawing) {
   Document d;
-  d.editState("Copy", [&](Document::State& s) { s = doc_.state(); });
+  d.editState("Copy", [&](Document::State& s) { s = doc_.committed(); });
   if (!graph_.nodes().empty()) d.setNote("akriti.graph", graph_.toJson());
   std::error_code ec;
   if (path.has_parent_path()) fs::create_directories(path.parent_path(), ec);
@@ -337,8 +338,8 @@ bool App::saveCopy(const fs::path& path, bool withDrawing) {
   if (ec) fs::remove(path, ec), fs::rename(part, path, ec);
   return !ec;
 }
-fs::path App::autosavePath() const {
-  return autosaveFolder() / ((currentPath_.empty() ? std::string("Untitled") : fs::path(currentPath_).stem().string()) + ".akr");
+fs::path App::autosavePath(const std::string& mark) const {
+  return autosaveFolder() / ((currentPath_.empty() ? std::string("Untitled") : fs::path(currentPath_).stem().string()) + mark + ".akr");
 }
 // Every frame: keep a copy while there is unsaved work, and take it away once it is saved.
 void App::autosave() {
@@ -352,12 +353,20 @@ void App::autosave() {
     autosaveAt_ = now;
     return;
   }
-  if (autosaveMinutes_ <= 0 || scripted_ || now - autosaveAt_ < autosaveMinutes_ * 60 || ImGui::IsAnyMouseDown() || doc_.inTransaction()) return;
+  if (autosaveMinutes_ <= 0 || scripted_ || ImGui::IsAnyMouseDown() || doc_.inTransaction()) return;
+  // Every so many minutes, and also soon after a change once the hands rest: a fault or a force
+  // stop then costs seconds of work. A large model that takes long to write is copied less often.
+  const bool due = now - autosaveAt_ >= autosaveMinutes_ * 60;
+  const bool resting = now - lastActive_ >= 2 && now - autosaveAt_ >= std::max(15.0, copyTook_ * 100) &&
+                       copiedContent_ != doc_.contentCounter();
+  if (!due && !resting) return;
   autosaveAt_ = now;
   if (autosaved_ && autosaved_->second == doc_.changeCounter()) return;
   try {
     const fs::path p = autosavePath();
-    if (saveCopy(p, true)) autosaved_ = {p, doc_.changeCounter()};
+    const double began = trace::Timer::now();
+    if (saveCopy(p, true)) autosaved_ = {p, doc_.changeCounter()}, copiedContent_ = doc_.contentCounter();
+    copyTook_ = (trace::Timer::now() - began) / 1000;
   } catch (const std::exception& e) {
     print(std::string("Autosave: ") + e.what());
   }
@@ -701,7 +710,8 @@ bool App::moreCommand(const std::string& line) {
           if (f.path().extension() == ".akr" && (best.empty() || f.last_write_time() > t)) best = f.path(), t = f.last_write_time();
         if (best.empty()) return say("Nothing was kept");
         askThen([this, best] {
-          loadFile(best.string(), true);
+          // Kept until it has really opened: it may be the only copy.
+          if (!openProject(best.string(), true)) return print("The kept copy was not opened; it is still there.");
           std::error_code e;
           fs::remove(best, e);
           currentPath_.clear();   // it has no place of its own yet

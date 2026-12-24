@@ -114,6 +114,7 @@ add_library(akriti_core
   src/version.cpp
   src/leave.cpp
   src/trace.cpp
+  src/work.cpp
   src/graph.cpp
   src/builtin_nodes.cpp
   src/draft/entity.cpp

@@ -13,6 +13,7 @@
 #include <BRepAdaptor_Surface.hxx>
 #include <BRepAlgoAPI_Common.hxx>
 #include <BRepAlgoAPI_Cut.hxx>
+#include <akriti/work.hpp>
 #include <BRepAlgoAPI_Fuse.hxx>
 #include <BRepAlgoAPI_Splitter.hxx>
 #include <BRepBuilderAPI_GTransform.hxx>
@@ -683,7 +684,8 @@ std::vector<TopoDS_Shape> createSolid(const std::vector<TopoDS_Shape>& shapes) {
   // Joined pieces that already close up become solids directly.
   BRepBuilderAPI_Sewing sew(1e-4);
   for (auto& s : shapes) sew.Add(s);
-  sew.Perform();
+  sew.Perform(work::Progress().range());
+  work::check();
   std::vector<TopoDS_Shape> out;
   TopoDS_Shape sewn = sew.SewedShape();
   bool allClosed = true;
@@ -714,7 +716,10 @@ std::vector<TopoDS_Shape> createSolid(const std::vector<TopoDS_Shape>& shapes) {
     for (TopExp_Explorer e(s, TopAbs_FACE); e.More(); e.Next()) args.Append(e.Current());
   mv.SetArguments(args);
   mv.SetIntersect(true);
-  mv.Perform();
+  mv.SetRunParallel(true);
+  mv.SetNonDestructive(true);
+  mv.Perform(work::Progress().range());
+  work::check();
   require(!mv.HasErrors(), "these surfaces do not enclose a volume");
   for (TopExp_Explorer e(mv.Shape(), TopAbs_SOLID); e.More(); e.Next()) {
     ShapeUpgrade_UnifySameDomain u(e.Current(), true, true, false);
@@ -751,11 +756,15 @@ std::vector<TopoDS_Shape> booleanSplit(const TopoDS_Shape& solid, const std::vec
   BRepAlgoAPI_Cut cut;
   cut.SetArguments(a);
   cut.SetTools(t);
-  cut.Build();
+  cut.SetNonDestructive(true);
+  cut.Build(work::Progress().range());
+  work::check();
   BRepAlgoAPI_Common com;
   com.SetArguments(a);
   com.SetTools(t);
-  com.Build();
+  com.SetNonDestructive(true);
+  com.Build(work::Progress().range());
+  work::check();
   require(cut.IsDone() && com.IsDone() && !cut.HasErrors() && !com.HasErrors(), "the split failed");
   require(!solidsIn(cut.Shape()).empty() && !solidsIn(com.Shape()).empty(), "the cutting objects do not cross that solid");
   std::vector<TopoDS_Shape> out;
@@ -794,7 +803,9 @@ std::vector<TopoDS_Shape> curveBoolean(const std::vector<TopoDS_Shape>& curves, 
   BRepAlgoAPI_Splitter sp;
   sp.SetArguments(args);
   sp.SetTools(tools);
-  sp.Build();
+  sp.SetNonDestructive(true);
+  sp.Build(work::Progress().range());
+  work::check();
   require(sp.IsDone(), "could not split the curves into regions");
   std::vector<TopoDS_Face> pieces = facesOf(sp.Shape());
   // The outer piece touches the big face's border; it is not a region.
@@ -837,7 +848,9 @@ std::vector<TopoDS_Shape> curveBoolean(const std::vector<TopoDS_Shape>& curves, 
     BRepAlgoAPI_Fuse fu;
     fu.SetArguments(fa);
     fu.SetTools(ft);
-    fu.Build();
+    fu.SetNonDestructive(true);
+    fu.Build(work::Progress().range());
+    work::check();
     require(fu.IsDone(), "could not combine the regions");
     ShapeUpgrade_UnifySameDomain u(fu.Shape(), true, true, false);
     u.Build();
@@ -1143,7 +1156,8 @@ TopoDS_Shape blendEdge(const TopoDS_Shape& solid, const std::vector<TopoDS_Shape
   TopoDS_Shape swapped = rs->Apply(round);
   BRepBuilderAPI_Sewing sew(1e-4 * std::max(1.0, radius));
   for (TopExp_Explorer e(swapped, TopAbs_FACE); e.More(); e.Next()) sew.Add(e.Current());
-  sew.Perform();
+  sew.Perform(work::Progress().range());
+  work::check();
   TopoDS_Shape sewn = sew.SewedShape();
   for (TopExp_Explorer e(sewn, TopAbs_SHELL); e.More(); e.Next()) {
     BRepBuilderAPI_MakeSolid ms(TopoDS::Shell(e.Current()));
