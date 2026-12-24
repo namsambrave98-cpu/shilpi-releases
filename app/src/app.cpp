@@ -70,8 +70,12 @@ std::vector<Tool> radialFor(Persona p) {
 }
 
 std::vector<FileFilter> openFilters() {
-  std::vector<FileFilter> f{{"All supported", io::importExtensions()},
+  std::vector<std::string> all = io::importExtensions();
+  for (const char* e : {"dwg", "dxf", "akd"})
+    if (std::find(all.begin(), all.end(), e) == all.end()) all.push_back(e);
+  std::vector<FileFilter> f{{"All supported", all},
                             {"Akriti", {"akr"}},
+                            {"Drawings", {"dwg", "dxf", "akd"}},
                             {"STEP", {"step", "stp"}},
                             {"IGES", {"iges", "igs"}}};
   if (io::has3dmSupport()) f.insert(f.begin() + 2, {"Rhino 3D", {"3dm"}});
@@ -411,13 +415,13 @@ void App::loadFile(const std::string& path, bool own) {
   }
 }
 
-void App::openDialog() {
-  std::string p = openFileDialog("Open or import", openFilters());
+void App::openDialog(bool importing) {
+  std::string p = openFileDialog(importing ? "Import" : "Open", openFilters());
   if (p.empty()) {
     if (!nativeDialogsAvailable()) print("No file dialog on this system; type: Open <path> is not a command yet, use akriti-cli or drag a file");
     return;
   }
-  openFile(p);
+  openFile(p, importing);
 }
 
 void App::exportDialog(bool selectedOnly) {

@@ -17,6 +17,20 @@
 #include "io_3dm_light.hpp"
 #include "io_3dm_render.hpp"
 #include "io_3dm_subd.hpp"
+
+#define STB_IMAGE_STATIC
+#define STB_IMAGE_IMPLEMENTATION
+#define STB_IMAGE_WRITE_STATIC
+#define STB_IMAGE_WRITE_IMPLEMENTATION
+#if defined(__GNUC__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wunused-function"
+#endif
+#include <stb_image.h>
+#include <stb_image_write.h>
+#if defined(__GNUC__)
+#pragma GCC diagnostic pop
+#endif
 #include "opennurbs_public.h"
 
 #include "on_convert.hpp"
@@ -25,7 +39,11 @@
 #include <TopExp_Explorer.hxx>
 #include <TopoDS.hxx>
 
+#include <algorithm>
+#include <cmath>
 #include <cstdio>
+#include <cstring>
+#include <optional>
 #include <cstdlib>
 #include <map>
 #include <memory>
@@ -37,6 +55,8 @@
 namespace ak::io {
 
 namespace {
+
+constexpr int kRhino7 = 70;  // the version written: Rhino 7 and everything newer opens it
 
 std::string utf8(const ON_wString& w) {
   ON_String s(w);
@@ -295,7 +315,110 @@ void export3dm(const Document& doc, const std::string& path, const ExportOptions
   fillModel(model, doc, opt);
   ON_wString errs;
   ON_TextLog log(errs);
-  if (!model.Write(path.c_str(), 0, &log)) throw std::runtime_error("could not write " + path + ": " + utf8(errs));
+  if (!model.Write(path.c_str(), kRhino7, &log)) throw std::runtime_error("could not write " + path + ": " + utf8(errs));
+}
+
+namespace {
+constexpr const char* kBase64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+// Text as "<length>:<zlib, in base64>": the user text of a .3dm holds only text.
+std::string pack(const std::string& s) {
+  int len = 0;
+  unsigned char* z = stbi_zlib_compress(reinterpret_cast<unsigned char*>(const_cast<char*>(s.data())), int(s.size()), &len, 6);
+  if (!z) throw std::runtime_error("out of memory");
+  std::string out = std::to_string(s.size()) + ":";
+  out.reserve(out.size() + (std::size_t(len) + 2) / 3 * 4);
+  for (int i = 0; i < len; i += 3) {
+    const int n = std::min(3, len - i);
+    std::uint32_t v = 0;
+    for (int k = 0; k < 3; ++k) v = v << 8 | (k < n ? z[i + k] : 0);
+    for (int k = 0; k < 4; ++k) out += k <= n ? kBase64[v >> (18 - 6 * k) & 63] : '=';
+  }
+  STBIW_FREE(z);
+  return out;
+}
+std::optional<std::string> unpack(const std::string& s) {
+  const auto colon = s.find(':');
+  if (colon == std::string::npos) return std::nullopt;
+  const long long size = std::atoll(s.c_str());
+  if (size < 0 || size > 0x7ffffff0) return std::nullopt;
+  std::string z;
+  std::uint32_t v = 0;
+  int bits = 0;
+  for (std::size_t i = colon + 1; i < s.size(); ++i) {
+    const char* at = s[i] ? std::strchr(kBase64, s[i]) : nullptr;
+    if (!at) continue;
+    v = v << 6 | std::uint32_t(at - kBase64);
+    bits += 6;
+    if (bits >= 8) bits -= 8, z += char(v >> bits & 255);
+  }
+  std::string out(std::size_t(size), '\0');
+  if (size && stbi_zlib_decode_buffer(out.data(), int(size), z.data(), int(z.size())) != int(size)) return std::nullopt;
+  return out;
+}
+
+// Which geometry is in the file: it changes when anything was moved, added or taken away.
+std::string fingerprint(const ONX_Model& model) {
+  std::uint64_t sum = 0;
+  int count = 0;
+  ONX_ModelComponentIterator it(model, ON_ModelComponent::Type::ModelGeometry);
+  for (const ON_ModelComponent* c = it.FirstComponent(); c; c = it.NextComponent()) {
+    const auto* g = ON_ModelGeometryComponent::Cast(c);
+    if (!g || !g->Geometry(nullptr)) continue;
+    const ON_BoundingBox b = g->Geometry(nullptr)->BoundingBox();
+    std::uint64_t h = 1469598103934665603ull;
+    const ON_UUID id = c->Id();
+    auto mix = [&](const void* p, std::size_t n) {
+      for (std::size_t i = 0; i < n; ++i) h = (h ^ static_cast<const unsigned char*>(p)[i]) * 1099511628211ull;
+    };
+    mix(&id, sizeof id);
+    for (int k = 0; k < 3; ++k)
+      for (double x : {b.m_min[k], b.m_max[k]}) {
+        const long long q = std::isfinite(x) && std::fabs(x) < 1e15 ? std::llround(x * 100) : 0;
+        mix(&q, sizeof q);
+      }
+    sum += h;
+    ++count;
+  }
+  return std::to_string(count) + ":" + std::to_string(sum);
+}
+constexpr const wchar_t* kWriter = L"Akriti";
+}  // namespace
+
+void save3dm(const Document& doc, const std::string& path, const std::map<std::string, std::string>& extras) {
+  ONX_Model model;
+  ExportOptions all;
+  all.visibleOnly = false;
+  fillModel(model, doc, all);
+  for (auto& [k, v] : extras) model.SetDocumentUserString(wide("Akriti." + k).Array(), wide(pack(v)).Array());
+  // The fingerprint is taken from the file as Rhino and Akriti read it, not as it was built.
+  auto write = [&] {
+    ON_wString errs;
+    ON_TextLog log(errs);
+    if (!model.Write(path.c_str(), kRhino7, &log)) throw std::runtime_error("could not write " + path + ": " + utf8(errs));
+  };
+  write();
+  ONX_Model back;
+  if (!back.Read(path.c_str())) throw std::runtime_error("could not read back " + path);
+  model.SetDocumentUserString(L"Akriti.geometry", wide(fingerprint(back)).Array());
+  write();
+}
+
+std::map<std::string, std::string> read3dmExtras(const std::string& path) {
+  ONX_Model model;
+  if (!model.Read(path.c_str())) return {};
+  if (model.m_properties.m_Application.m_application_name != kWriter) return {};
+  ON_wString print;
+  if (!model.GetDocumentUserString(L"Akriti.geometry", print) || utf8(print) != fingerprint(model)) return {};
+  std::map<std::string, std::string> out;
+  ON_ClassArray<ON_UserString> all;
+  model.GetDocumentUserStrings(all);
+  for (int i = 0; i < all.Count(); ++i) {
+    const std::string key = utf8(all[i].m_key);
+    if (key.rfind("Akriti.", 0) != 0 || key == "Akriti.geometry") continue;
+    if (auto v = unpack(utf8(all[i].m_string_value))) out[key.substr(7)] = std::move(*v);
+  }
+  return out;
 }
 
 std::vector<std::uint8_t> export3dmBytes(const Document& doc, const ExportOptions& opt, int version) {
@@ -484,6 +607,10 @@ void export3dm(const Document&, const std::string&, const ExportOptions&) {
   throw std::runtime_error("this build was made without .3dm support");
 }
 ImportReport rescue3dm(Document& d, const std::string& p) { return import3dm(d, p); }
+void save3dm(const Document&, const std::string&, const std::map<std::string, std::string>&) {
+  throw std::runtime_error("this build was made without .3dm support");
+}
+std::map<std::string, std::string> read3dmExtras(const std::string&) { return {}; }
 ImportReport import3dmBytes(Document&, const std::vector<std::uint8_t>&) {
   throw std::runtime_error("this build was made without .3dm support");
 }

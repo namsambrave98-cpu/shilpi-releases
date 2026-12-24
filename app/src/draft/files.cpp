@@ -388,7 +388,7 @@ void DraftUi::setFolder(Drawing& k, const std::string& path) {
 }
 
 void DraftUi::openDialog() {
-  std::string p = openFileDialog("Open a drawing", {{"Drawings", {"dwg", "dxf", "akd"}}, {"All files", {"*"}}});
+  std::string p = openFileDialog("Open a drawing", {{"Drawings", {"dwg", "dxf", "akd", "3dm", "akr"}}, {"All files", {"*"}}});
   if (p.empty()) return;
   if (handles(p)) open(p);
   else host_.openOther(p);

@@ -159,7 +159,7 @@ class App {
   bool warming() const;
   std::string lastCommand() const { return session_.command() ? session_.command()->name : ""; }
   bool resting() const;  // the screen has nothing to animate, so the next frame can wait for input
-  void openFile(const std::string& path);
+  void openFile(const std::string& path, bool importing = false);
   // Run fully typed command lines separated by ';' (start-up scripts, demos).
   void runCommands(const std::string& list, bool more = false);
   void setPersonaByName(const std::string& name);
@@ -435,7 +435,7 @@ class App {
   void handleKeys();
   void zoomExtentsAll();
   void newDocument();
-  void openDialog();
+  void openDialog(bool importing = false);
   void startNew();
   void loadFile(const std::string& path, bool own);  // own: an Akriti file, which replaces the model
   bool saveDocument(bool saveAs);  // false: called off or failed
@@ -766,12 +766,21 @@ class App {
   bool quit_ = false;
 
   // ---- one file (onefile_app.cpp): each drawing tab has its model, and they are one file
+  // One piece of work has up to two files: the .3dm the 3D side saves (everything is in it) and the
+  // .dwg the drafting side saves. Each save keeps the one already there up to date.
+  struct WorkFiles {
+    std::string model, drawing;              // empty: none yet
+    std::uint64_t modelHash = 0, drawingHash = 0;  // what was last read or written there
+    std::uint64_t drawingAt = 0;             // the drawing's change when .dwg was last read or written
+  };
+  WorkFiles files_;
   struct Project {
     Document doc;
     std::string graph, savedGraph, path;
     std::uint64_t saved = 0;
     onefile::Links links;
     bool joined = false;       // the two sides have been matched once
+    WorkFiles files;
   };
   std::map<std::uint64_t, std::unique_ptr<Project>> shelved_;  // models of the drawings not being worked on
   std::uint64_t project_ = 0;                                  // the drawing whose model is doc_
@@ -784,7 +793,9 @@ class App {
   bool modelChanged(std::uint64_t drawing) const;
   bool projectDirty(std::uint64_t drawing) const;
   std::string akrText(Document& doc);         // a model with its drawing, as kept in a .akr
-  bool writeProject(const std::string& path);
+  bool writeProject(const std::string& path);   // save under this name, and bring the other file along
+  bool writeDrawingFile(const std::string& path);
+  bool writeModelFile(const std::string& path);
   bool openProject(const std::string& path, bool replace);
   void freshProject();                        // New on the 3D side: an empty file in place of this one
   void dropProject(std::uint64_t drawing);

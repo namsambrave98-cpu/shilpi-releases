@@ -564,8 +564,8 @@ bool App::viewCommand(const std::string& line) {
   // ---- files, clipboard and panels
   if (h == "new") return newDocument(), true;
   if (h == "open" || h == "import") {
-    if (w.size() > 1) openFile(line.substr(line.find(' ') + 1));
-    else openDialog();
+    if (w.size() > 1) openFile(line.substr(line.find(' ') + 1), h == "import");
+    else openDialog(h == "import");
     return true;
   }
   if (h == "save") return saveDocument(false), true;

@@ -313,7 +313,17 @@ bool App::saveCopy(const fs::path& path, bool withDrawing) {
   if (path.has_parent_path()) fs::create_directories(path.parent_path(), ec);
   fs::path part = path;
   part += ".part";
-  if (withDrawing) {
+  std::string end = path.extension().string();
+  for (auto& c : end) c = char(std::tolower((unsigned char)c));
+  if (end == ".3dm") {
+    try {
+      const auto u = part.u8string();
+      io::save3dm(d, std::string(u.begin(), u.end()), {{"doc", akrText(d)}});
+    } catch (const std::exception& e) {
+      print(e.what());
+      return false;
+    }
+  } else if (withDrawing) {
     std::ofstream f(part, std::ios::binary);
     const std::string text = akrText(d);
     f.write(text.data(), std::streamsize(text.size()));
@@ -617,9 +627,9 @@ bool App::moreCommand(const std::string& line) {
   // ---- files
   try {
     if (h == "saveacopy") {
-      std::string p = rest.empty() ? saveFileDialog("Save a copy", {{"Akriti", {"akr"}}}, "copy.akr") : rest;
+      std::string p = rest.empty() ? saveFileDialog("Save a copy", {{"Rhino 7 and newer", {"3dm"}}, {"Akriti", {"akr"}}}, "copy.3dm") : rest;
       if (p.empty()) return rest.empty() && !nativeDialogsAvailable() ? say("SaveACopy <file>") : true;
-      if (low(fs::path(p).extension().string()) != ".akr") p += ".akr";
+      if (const std::string e = low(fs::path(p).extension().string()); e != ".3dm" && e != ".akr") p += ".3dm";
       return say(saveCopy(p) ? "Saved a copy as " + fs::path(p).filename().string() + "; you go on in the file you had" : "Could not write " + p);
     }
     if (h == "savesmall") return saveDocument(false), true;   // pictures of shapes are never kept, so files are small already
@@ -634,7 +644,7 @@ bool App::moreCommand(const std::string& line) {
       for (long n = digits.empty() ? 1 : std::atol(digits.c_str()) + 1; n < 1000000; ++n) {
         std::string num = std::to_string(n);
         num.insert(0, std::max<std::size_t>(digits.empty() ? 3 : digits.size(), num.size()) - num.size(), '0');
-        const fs::path q = p.parent_path() / (base + num + ".akr");
+        const fs::path q = p.parent_path() / (base + num + p.extension().string());
         if (fs::exists(q)) continue;
         return writeProject(q.string()) ? true : say("Could not save " + q.filename().string());
       }
@@ -670,6 +680,7 @@ bool App::moreCommand(const std::string& line) {
           std::error_code e;
           fs::remove(best, e);
           currentPath_.clear();   // it has no place of its own yet
+          files_ = {};
           savedChange_ = ~std::uint64_t(0);
           print("This is the copy Akriti kept. Save it under a name.");
         });

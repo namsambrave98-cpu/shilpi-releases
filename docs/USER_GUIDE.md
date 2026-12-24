@@ -430,7 +430,15 @@ The 2D drafting screen and the 3D screen are two looks at the same file.
   them on either screen.
 - Text, dimensions, hatches and block inserts are seen in 3D and changed in 2D.
 - Solids, surfaces and meshes are seen from above in 2D, in grey.
-- **Save** as an Akriti file (.akr) to keep everything. A DWG or DXF holds the drawing only.
+- **Save** on the 3D screen writes a Rhino file (.3dm) that Rhino 7 and newer open. It keeps everything,
+  the drawing too.
+- **Save** on the drafting screen writes a DWG. A DWG holds the drawing only, so when there are 3D objects a
+  .3dm with the same name is saved beside it. Opening either one brings up both.
+- Once a piece of work has both files, each save brings the other up to date. A file another program has
+  changed since is left as it is.
+- A .3dm that Rhino saved is opened as Rhino left it. Before Akriti first saves over it, a copy is kept as
+  "name original.3dm". Each save keeps the version before as .3dmbak.
+- Older .akr files open as before and stay .akr unless you use **Save as**.
 - Each drawing tab has its own 3D model. Closing asks once for each file with unsaved work.
 
 ## Drawing sheets

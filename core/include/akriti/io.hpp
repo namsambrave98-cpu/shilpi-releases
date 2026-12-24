@@ -61,6 +61,13 @@ void exportSvg(const Document& doc, const std::string& path, const ExportOptions
 ImportReport import3dmBytes(Document& doc, const std::vector<std::uint8_t>& bytes);
 std::vector<std::uint8_t> export3dmBytes(const Document& doc, const ExportOptions& opt = {}, int version = 0);
 
+// Akriti's own .3dm, the usual file of the 3D side: a Rhino 7 file with every object in it, hidden ones
+// too. `extras` travel in the document's user text, packed, for what Rhino has no place for.
+void save3dm(const Document& doc, const std::string& path, const std::map<std::string, std::string>& extras);
+// What save3dm put there. Empty when Akriti did not write the file, or when another program (Rhino)
+// has saved it since: its geometry is then the truth.
+std::map<std::string, std::string> read3dmExtras(const std::string& path);
+
 bool has3dmSupport();
 std::vector<std::string> importExtensions();
 std::vector<std::string> exportExtensions();

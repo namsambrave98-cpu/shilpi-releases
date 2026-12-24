@@ -38,6 +38,7 @@ std::string endingOf(const std::string& p) {
   return e;
 }
 bool drawingFile(const std::string& ending) { return ending == ".dwg" || ending == ".dxf" || ending == ".akd"; }
+bool modelFile(const std::string& ending) { return ending == ".3dm" || ending == ".akr"; }
 
 const char* kBase64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 std::string pack(const std::string& s) {
@@ -88,6 +89,30 @@ std::optional<std::string> readWhole(const fs::path& path) {
   return s.str();
 }
 
+std::uint64_t hashOf(const std::string& path) {   // 0: not there
+  const auto bytes = readWhole(u8path(path));
+  if (!bytes) return 0;
+  std::uint64_t h = 1469598103934665603ull;
+  for (unsigned char c : *bytes) h = (h ^ c) * 1099511628211ull;
+  return h ? h : 1;
+}
+std::string withEnding(const std::string& path, const char* ending) {
+  fs::path p = u8path(path);
+  p.replace_extension(ending);
+  return u8text(p);
+}
+bool sameStem(const std::string& a, const std::string& b) { return draft::sameName(withEnding(a, ""), withEnding(b, "")); }
+// A name beside `wanted` that no other file has.
+std::string freeName(const std::string& wanted) {
+  std::error_code ec;
+  const fs::path p = u8path(wanted);
+  if (!fs::exists(p, ec)) return wanted;
+  for (int n = 1;; ++n) {
+    const fs::path q = p.parent_path() / u8path(u8text(p.stem()) + " (3D" + (n > 1 ? " " + std::to_string(n) : "") + ")" + u8text(p.extension()));
+    if (!fs::exists(q, ec)) return u8text(q);
+  }
+}
+
 }  // namespace
 
 // ---- the two sides of one drawing -----------------------------------------------------------
@@ -103,6 +128,7 @@ void App::switchProject(std::uint64_t key) {
     p->saved = savedChange_;
     p->links = std::move(links_);
     p->joined = joined_;
+    p->files = std::move(files_);
     p->doc = std::move(doc_);
     shelved_[project_] = std::move(p);
   }
@@ -116,6 +142,7 @@ void App::switchProject(std::uint64_t key) {
   savedChange_ = p->saved;
   links_ = std::move(p->links);
   joined_ = p->joined;
+  files_ = std::move(p->files);
   project_ = key;
   const Drawing* k = draft_->find(key);
   currentPath_ = k && !k->path.empty() ? k->path : p->path;
@@ -223,70 +250,143 @@ std::string App::akrText(Document& doc) {
   return io::toAkrString(doc, extras);
 }
 
+bool App::writeDrawingFile(const std::string& path) {
+  draft_->select(project_);
+  if (!draft_->saveTo(path)) return false;
+  files_.drawing = path;
+  files_.drawingHash = hashOf(path);
+  files_.drawingAt = draft_->current().db.change();
+  return true;
+}
+
+bool App::writeModelFile(const std::string& path) {
+  Drawing* k = draft_->find(project_);
+  if (!k) return false;
+  try {
+    k->db.file = path;
+    k->db.updateFields(true);
+    if (!graph_.nodes().empty()) doc_.setNote("akriti.graph", graph_.toJson());
+    if (endingOf(path) != ".3dm") {
+      if (!writeWhole(u8path(path), akrText(doc_))) throw std::runtime_error("could not write " + path);
+    } else {
+      std::map<std::string, std::string> extras{{"doc", akrText(doc_)}};
+      // The .dwg that goes with it, as it is now: opening either one brings up both.
+      if (!files_.drawing.empty() && files_.drawingHash)
+        extras["drawingName"] = u8text(u8path(files_.drawing).filename()), extras["drawingHash"] = std::to_string(files_.drawingHash);
+      const std::string part = path + ".part";
+      io::save3dm(doc_, part, extras);
+      std::error_code ec;
+      const fs::path to = u8path(path);
+      if (fs::exists(to, ec)) {
+        // A file Rhino saved last may hold things Akriti does not read: keep it as it was.
+        if (io::read3dmExtras(path).empty())
+          if (const fs::path keep = u8path(withEnding(path, "") + " original.3dm"); !fs::exists(keep, ec)) {
+            fs::copy_file(to, keep, ec);
+            if (ec) throw std::runtime_error("the original could not be copied first, so it was left alone");
+            print("The file as it was is kept as " + u8text(keep.filename()) + ".");
+          }
+        fs::copy_file(to, u8path(path + "bak"), fs::copy_options::overwrite_existing, ec);   // .3dmbak, as Rhino does
+      }
+      fs::rename(u8path(part), to, ec);
+      if (ec) fs::remove(to, ec), fs::rename(u8path(part), to, ec);
+      if (ec) throw std::runtime_error("could not write " + path + ". Is it open in another program?");
+    }
+    files_.model = path;
+    files_.modelHash = hashOf(path);
+    return true;
+  } catch (const std::exception& e) {
+    std::error_code ec;
+    fs::remove(u8path(path + ".part"), ec);
+    print(std::string("Save failed: ") + e.what());
+    return false;
+  }
+}
+
 bool App::writeProject(const std::string& path) {
   Drawing* k = draft_->find(project_);
   if (!k) return false;
   const std::string ending = endingOf(path);
-  try {
-    if (drawingFile(ending)) {
-      draft_->select(project_);
-      if (!draft_->saveTo(path)) return false;
-      currentPath_ = path;
-      annotation::setFileName(path);
-      if (onefile::modelOnly(doc_, links_).empty() && graph_.nodes().empty()) markSaved();
-      else print("The DWG or DXF holds the drawing only. Save as an Akriti file (.akr) to keep the 3D objects too.");
-      return true;
+  const bool toDrawing = drawingFile(ending);
+  // A new name is a new piece of work: the other file keeps the old one.
+  const std::string& mine = toDrawing ? files_.drawing : files_.model;
+  std::string& other = toDrawing ? files_.model : files_.drawing;
+  const std::string before = mine.empty() ? other : mine;
+  if (!before.empty() && !sameStem(before, path)) other.clear();
+  const bool threeD = !onefile::modelOnly(doc_, links_).empty() || !graph_.nodes().empty();
+  bool whole = true;   // everything there is, is on disk
+  if (toDrawing) {
+    if (!writeDrawingFile(path)) return false;
+    // The 3D file goes along, and is made when there is something a drawing cannot hold.
+    if (files_.model.empty() && threeD) files_.model = freeName(withEnding(path, ".3dm")), files_.modelHash = 0;
+    if (!files_.model.empty()) {
+      std::string to = files_.model;
+      if (files_.modelHash && hashOf(to) && hashOf(to) != files_.modelHash) {
+        print(u8text(u8path(to).filename()) + " was changed by another program, so it is left as it is.");
+        to = freeName(to);
+      }
+      if (writeModelFile(to)) {
+        if (threeD) print("The 3D objects are saved in " + u8text(u8path(to).filename()) + ".");
+      } else {
+        whole = !threeD;
+      }
     }
-    k->db.file = path;
-    k->db.updateFields(true);
-    if (!graph_.nodes().empty()) doc_.setNote("akriti.graph", graph_.toJson());
-    if (!writeWhole(u8path(path), akrText(doc_))) throw std::runtime_error("could not write " + path);
-    currentPath_ = path;
-    k->path = path;
-    k->name = u8text(u8path(path).filename());
-    k->folder = u8text(u8path(path).parent_path());
-    k->session.str["folder"] = k->folder;
-    annotation::setFileName(path);
-    annotation::refresh(doc_);
-    k->saved = k->db.change();
-    markSaved();
-    print("Saved " + k->name);
-    return true;
-  } catch (const std::exception& e) {
-    print(std::string("Save failed: ") + e.what());
-    return false;
+  } else {
+    // The drawing file first, so that the 3D file can record it.
+    if (!files_.drawing.empty() && k->db.change() != files_.drawingAt) {
+      const std::string name = u8text(u8path(files_.drawing).filename());
+      if (const auto now = hashOf(files_.drawing); now && files_.drawingHash && now != files_.drawingHash)
+        print(name + " was changed by another program, so it is left as it is."), files_.drawing.clear();
+      else if (!writeDrawingFile(files_.drawing))
+        print(name + " could not be updated; the drawing is still kept inside the 3D file.");
+    }
+    if (!writeModelFile(path)) return false;
   }
+  const std::string shown = path;
+  k->path = shown;
+  k->name = u8text(u8path(shown).filename());
+  k->folder = u8text(u8path(shown).parent_path());
+  k->session.str["folder"] = k->folder;
+  k->db.file = shown;
+  currentPath_ = shown;
+  annotation::setFileName(shown);
+  annotation::refresh(doc_);
+  if (whole) k->saved = k->db.change(), markSaved();
+  if (!toDrawing) print("Saved " + k->name);
+  return whole;
 }
 
 bool App::saveDocument(bool saveAs) {
   joinSides(persona_ == Persona::Draft ? Side::Drawing : Side::Model);
   Drawing* k = draft_->find(project_);
   if (!k) return false;
-  const std::string p = currentPath_;
-  const std::string ending = endingOf(p);
-  const bool threeD = !onefile::modelOnly(doc_, links_).empty() || !graph_.nodes().empty();
-  if (!saveAs && !p.empty() && (ending == ".akr" || (drawingFile(ending) && !threeD))) return writeProject(p);
-  if (!saveAs && drawingFile(ending) && threeD)
-    print("This file now has 3D objects, which a DWG or DXF cannot hold. Save it as an Akriti file to keep everything in one.");
-  const bool akrFirst = threeD || persona_ != Persona::Draft || ending == ".akr";
-  const FileFilter akr{"Akriti: drawing and 3D in one file", {"akr"}}, dwg{"AutoCAD and GstarCAD 2018 drawing", {"dwg"}}, dxf{"DXF", {"dxf"}};
-  const std::vector<FileFilter> filters = akrFirst ? std::vector<FileFilter>{akr, dwg, dxf} : std::vector<FileFilter>{dwg, akr, dxf};
-  std::string stem = p.empty() ? (k->name.rfind("Drawing", 0) == 0 ? std::string("untitled") : u8text(u8path(k->name).stem())) : u8text(u8path(p).stem());
-  std::string to = saveFileDialog("Save", filters, stem + (akrFirst ? ".akr" : ".dwg"));
+  // The 3D side saves a Rhino file, the drafting side a DWG.
+  const bool drafting = persona_ == Persona::Draft;
+  const std::string mine = drafting ? files_.drawing : files_.model;
+  if (!saveAs && !mine.empty()) return writeProject(mine);
+  const FileFilter rhino{"Rhino 7 and newer", {"3dm"}}, akr{"Akriti", {"akr"}}, dwg{"AutoCAD and GstarCAD 2018 drawing", {"dwg"}},
+      dxf{"DXF", {"dxf"}};
+  const std::vector<FileFilter> filters = drafting ? std::vector<FileFilter>{dwg, dxf, rhino, akr} : std::vector<FileFilter>{rhino, akr, dwg, dxf};
+  const char* ending = drafting ? ".dwg" : ".3dm";
+  const std::string from = !mine.empty() ? mine : !files_.model.empty() ? files_.model : !files_.drawing.empty() ? files_.drawing : currentPath_;
+  const std::string start = !from.empty() ? withEnding(from, ending)
+                                          : (k->name.rfind("Drawing", 0) == 0 ? std::string("untitled") : u8text(u8path(k->name).stem())) + ending;
+  std::string to = saveFileDialog("Save", filters, start);
   if (to.empty()) {
     if (!nativeDialogsAvailable()) print("No file dialog on this system, so there is nowhere to save to");
     return false;
   }
-  if (const std::string e = endingOf(to); e != ".akr" && !drawingFile(e)) to += akrFirst ? ".akr" : ".dwg";
+  if (const std::string e = endingOf(to); !modelFile(e) && !drawingFile(e)) to += ending;
   return writeProject(to);
 }
 
-void App::openFile(const std::string& path) {
+void App::openFile(const std::string& path, bool importing) {
   const std::string ending = endingOf(path);
-  if (ending == ".akr" || DraftUi::handles(path)) {
+  if (ending == ".akr" || (ending == ".3dm" && !importing) || DraftUi::handles(path)) {
     for (auto key : draft_->drawings()) {
       Drawing* k = draft_->find(key);
-      if (k && !k->path.empty() && draft::sameName(k->path, path)) {   // it is open already
+      const WorkFiles* f = key == project_ ? &files_ : shelved_.count(key) ? &shelved_[key]->files : nullptr;
+      auto same = [&](const std::string& p) { return !p.empty() && draft::sameName(p, path); };
+      if (k && (same(k->path) || (f && (same(f->model) || same(f->drawing))))) {   // it is open already
         draft_->select(key);
         if (persona_ != Persona::Draft) switchProject(key), joinSides(Side::Drawing);
         return;
@@ -313,15 +413,39 @@ bool App::openProject(const std::string& path, bool replace) {
     untouched = only.path.empty() && !draft_->dirty(only);
   }
   std::uint64_t key = 0;
-  if (endingOf(path) == ".akr") {
+  std::string ending = endingOf(path), from = path;
+  // A .dwg saved together with a .3dm comes up with its 3D objects, if neither has been changed since.
+  if (drawingFile(ending)) {
+    const std::string beside = withEnding(path, ".3dm");
+    std::error_code ec;
+    if (fs::exists(u8path(beside), ec)) {
+      auto x = io::read3dmExtras(beside);
+      if (x.count("drawingName") && draft::sameName(x["drawingName"], u8text(u8path(path).filename())) &&
+          x["drawingHash"] == std::to_string(hashOf(path)))
+        from = beside;
+    }
+  }
+  const std::string kind = endingOf(from);
+  if (modelFile(kind)) {
     Document fresh;
     std::map<std::string, std::string> extras;
     std::unique_ptr<Drawing> k;
     bool hasDrawing = false;
+    WorkFiles files;
     try {
-      const auto text = readWhole(u8path(path));
-      if (!text) throw std::runtime_error("it could not be read");
-      io::fromAkrString(fresh, *text, &extras);
+      std::map<std::string, std::string> packed;
+      if (kind == ".3dm") packed = io::read3dmExtras(from);
+      if (kind == ".3dm" && !packed.count("doc")) {
+        // A file from Rhino, or from Akriti and saved by Rhino since: its geometry is what counts.
+        const auto r = io::import3dm(fresh, from);
+        for (auto& w : r.warnings) print("  " + w);
+      } else {
+        std::optional<std::string> text;
+        if (kind == ".3dm") text = std::move(packed["doc"]);
+        else text = readWhole(u8path(from));
+        if (!text) throw std::runtime_error("it could not be read");
+        io::fromAkrString(fresh, *text, &extras);
+      }
       fresh.clearUndo();
       k = draft_->blank(u8text(u8path(path).filename()));
       if (auto d = extras.find("drawing"); d != extras.end()) {
@@ -335,6 +459,15 @@ bool App::openProject(const std::string& path, bool replace) {
                                                             std::to_string(std::uint64_t(glfwGetTime() * 1000)) + extras["sourceKind"]);
         if (!ec && writeWhole(keep, unpack(s->second))) k->source = u8text(keep);
       }
+      files.model = from;
+      files.modelHash = hashOf(from);
+      // The drawing file saved with it, if it is still as it was left.
+      std::string twin = from == path ? std::string() : path;
+      if (twin.empty() && packed.count("drawingName")) {
+        const std::string beside = u8text(u8path(from).parent_path() / u8path(packed["drawingName"]).filename());
+        if (packed["drawingHash"] == std::to_string(hashOf(beside))) twin = beside;
+      }
+      if (!twin.empty()) files.drawing = twin, files.drawingHash = hashOf(twin);
     } catch (const std::exception& e) {
       print("Could not open " + u8text(u8path(path).filename()) + ": " + e.what());
       return false;
@@ -346,10 +479,12 @@ bool App::openProject(const std::string& path, bool replace) {
     k->db.clearUndo();
     draft_->attachLinked(*k);
     k->saved = k->db.change();
+    files.drawingAt = k->db.change();
     Drawing& drawing = *k;
     key = draft_->add(std::move(k));
     switchProject(key);
     doc_ = std::move(fresh);
+    files_ = std::move(files);
     currentPath_ = path;
     auto g = doc_.state().notes.find("akriti.graph");
     graph_.fromJson(g != doc_.state().notes.end() ? g->second : "");
@@ -364,10 +499,15 @@ bool App::openProject(const std::string& path, bool replace) {
     markSaved();
     print("Opened " + drawing.name + ": " + doc_.summary());
     if (persona_ == Persona::Draft) joinSides(Side::Model), showFromAbove();
+    files_.drawingAt = drawing.db.change();   // matching the two sides is no reason to rewrite a .dwg
   } else {
     if (!draft_->open(path)) return false;
     key = draft_->current().key;
     switchProject(key);
+    files_ = {};
+    files_.drawing = path;
+    files_.drawingHash = hashOf(path);
+    files_.drawingAt = draft_->current().db.change();
     currentPath_ = path;
     annotation::setFileName(path);
     markSaved();
@@ -391,6 +531,7 @@ void App::freshProject() {
   const std::uint64_t old = project_;
   switchProject(draft_->fresh());
   currentPath_.clear();
+  files_ = {};
   markSaved();
   dropProject(old);
 }
