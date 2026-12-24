@@ -26,6 +26,12 @@
 #include <unordered_map>
 #include <set>
 
+#if defined(__APPLE__)
+#include <xlocale.h>
+
+#include <cstdlib>
+#endif
+
 namespace ak::draft {
 
 bool savePng(const Bitmap& b, const std::string& path) {
@@ -71,7 +77,12 @@ void put(std::string& o, double v) {
 double num(std::string_view s) {
   double v = 0;
   if (!s.empty() && s[0] == '+') s.remove_prefix(1);
+#if defined(__APPLE__)
+  // Apple's C++ library cannot read decimal numbers with from_chars before macOS 26.
+  v = strtod_l(std::string(s).c_str(), nullptr, nullptr);  // no locale: a dot is the decimal point
+#else
   std::from_chars(s.data(), s.data() + s.size(), v);
+#endif
   return std::isfinite(v) ? v : 0;
 }
 int whole(std::string_view s) { double v = num(s); return std::fabs(v) < 2e9 ? int(v) : 0; }
