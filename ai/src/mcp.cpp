@@ -26,15 +26,31 @@ json errorResult(const std::string& text) {
   return {{"content", json::array({{{"type", "text"}, {"text", text}}})}, {"isError", true}};
 }
 
+void McpServer::offer(std::vector<ToolInfo> more, const std::string& about) {
+  more_ = std::move(more);
+  about_ = about;
+}
+
+std::string McpServer::told() const { return instructions() + about_; }
+
+bool McpServer::knows(const std::string& tool) const {
+  return findTool(tool) || std::any_of(more_.begin(), more_.end(), [&](auto& t) { return t.name == tool; });
+}
+
 json McpServer::toolsJson() const {
   json out = json::array();
-  for (auto& t : toolList()) {
+  const bool slots = std::any_of(more_.begin(), more_.end(), [](auto& t) { return t.name == "open_slot"; });
+  auto add = [&](const ToolInfo& t, bool takesSlot) {
+    json schema = t.schema;
+    if (takesSlot) schema["properties"]["slot"] = {{"type", "integer"}, {"description", "A headless slot; leave out for the open window"}};
     json a{{"title", t.title},
            {"readOnlyHint", t.effect == Effect::Look},
            {"destructiveHint", t.effect != Effect::Look},
            {"openWorldHint", false}};
-    out.push_back({{"name", t.name}, {"title", t.title}, {"description", t.description}, {"inputSchema", t.schema}, {"annotations", a}});
-  }
+    out.push_back({{"name", t.name}, {"title", t.title}, {"description", t.description}, {"inputSchema", schema}, {"annotations", a}});
+  };
+  for (auto& t : toolList()) add(t, slots);
+  for (auto& t : more_) add(t, false);
   return out;
 }
 
@@ -85,7 +101,7 @@ void McpServer::line(const std::string& text) {
 
   if (method == "server/discover")
     return answer(id, {{"supportedVersions", json::array({kModern})}, {"capabilities", {{"tools", json::object()}}},
-                       {"instructions", instructions()}}, true);
+                       {"instructions", told()}}, true);
   if (method == "initialize") {
     legacyClient_ = clientFrom(params.value("clientInfo", json::object()));
     std::string want = params.contains("protocolVersion") && params["protocolVersion"].is_string()
@@ -94,14 +110,14 @@ void McpServer::line(const std::string& text) {
     return answer(id, {{"protocolVersion", want},
                        {"capabilities", {{"tools", json::object()}}},
                        {"serverInfo", {{"name", AK_APP_SLUG}, {"title", AK_APP_NAME}, {"version", version_}}},
-                       {"instructions", instructions()}});
+                       {"instructions", told()}});
   }
   if (method == "ping" && !modern) return answer(id, json::object());
   if (method == "tools/list") return answer(id, {{"tools", toolsJson()}}, true);
   if (method == "tools/call") {
     if (!params.contains("name") || !params["name"].is_string()) return error(id, -32602, "The tool's name is missing");
     std::string name = params["name"].get<std::string>();
-    if (!findTool(name)) return error(id, -32602, "Unknown tool: " + name.substr(0, 80));
+    if (!knows(name)) return error(id, -32602, "Unknown tool: " + name.substr(0, 80));
     json args = params.contains("arguments") && !params["arguments"].is_null() ? params["arguments"] : json::object();
     if (!args.is_object()) return error(id, -32602, "Tool arguments must be an object");
     return hooks_.call(id, name, args, client);
