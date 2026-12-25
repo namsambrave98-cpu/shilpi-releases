@@ -678,7 +678,7 @@ void CommandSession::skipUnasked() {
 CommandSession::Status CommandSession::advance() {
   if (status_ != Status::Collecting) return status_;
   skipUnasked();
-  if (!currentInput()) return execute();
+  if (!currentInput() && !moreTyped_) return execute();
   return status_;
 }
 
@@ -1035,6 +1035,13 @@ void CommandSession::feedTokens(const std::vector<std::string>& toks, std::size_
   for (; i < toks.size() && status_ == Status::Collecting; ++i) {
     skipUnasked();
     if (!currentInput()) {
+      bool took = false;
+      for (auto& o : def_->trailing)
+        if (const std::string v = valueNamed(o, toks[i], true); !v.empty()) {
+          options_[o.name] = v, took = true;
+          break;
+        }
+      if (took) continue;
       const std::string w = lower(toks[i]);
       if (def_->trailingToggle.empty() || (w != "yes" && w != "no")) break;
       options_[def_->trailingToggle] = w == "yes" ? "Yes" : "No";  // "ExtrudeCrv 5 No"
@@ -1060,7 +1067,10 @@ void CommandSession::feedTokens(const std::vector<std::string>& toks, std::size_
       return;
     }
     refused_ = false;
+    // Do not run at the last answer while the line still has the values that may follow it.
+    moreTyped_ = !def_->trailing.empty() && i + 1 < toks.size();
     feedToken(toks[i]);
+    moreTyped_ = false;
     if (refused_ && !scripted_ && !wordsFollow_) {  // typed at a prompt: the rest of the line meant something else too
       ++i;
       break;
@@ -1133,6 +1143,12 @@ CommandSession::Status CommandSession::feedToken(const std::string& tok) {
         }
       }
       auto p = parsePoint(tok, cplane, lastPoint_ ? lastPoint_ : anchor_, doc_.state().units);
+      // Yes or No straight after the points: "Polyline 0,0 9,0 9,9 Yes".
+      if (!p && in->repeat && def_->next && def_->trailingToggle == "Closed" && (lt == "yes" || lt == "no") &&
+          int(repeatPoints_.size()) >= in->minCount) {
+        options_[def_->trailingToggle] = lt == "yes" ? "Yes" : "No";
+        return enter();
+      }
       if (!p && in->repeat && (int)repeatPoints_.size() >= in->minCount) {
         // The points are finished only when the word answers the next prompt; a slip is not an Enter.
         if (fitsNextPrompt(tok)) {
@@ -1576,6 +1592,12 @@ CommandSession::Status CommandSession::enter() {
 }
 
 CommandSession::Status CommandSession::cancel() {
+  // Segments drawn one by one are there already for the person drawing them: Esc ends, not erases.
+  if (status_ == Status::Collecting && def_ && def_->keepsOnCancel)
+    if (auto* in = currentInput(); in && in->repeat && in->kind == InputKind::Point && int(repeatPoints_.size()) >= in->minCount) {
+      wantOption_.clear();
+      return enter();
+    }
   if (status_ == Status::Collecting) say("Cancelled");
   status_ = Status::Cancelled;
   repeatPoints_.clear();

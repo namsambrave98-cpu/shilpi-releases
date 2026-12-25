@@ -58,7 +58,7 @@ TEST_CASE("Sweep2 runs a section between two rails") {
   Document d;
   auto r1 = run1(d, "Line 0,0 0,200");
   auto r2 = run1(d, "Line 100,0 100,200");
-  auto sec = run1(d, "Arc 0,0 50,0,30 100,0");
+  auto sec = run1(d, "Arc ThroughPoint 0,0 50,0,30 100,0");
   auto s = run1(d, "Sweep2 " + ref(r1) + " " + ref(r2) + " " + ref(sec) + " enter No");
   CHECK(count(d.get(s)->shape, TopAbs_FACE) >= 1);
   auto bb = geom::boundingBox(d.get(s)->shape, true);
@@ -581,7 +581,7 @@ TEST_CASE("Space warps: Twist, Taper, Bend, Flow, FlowAlongSrf") {
   CHECK(geom::distance(d.get(rod)->shape, geom::point({R, 200 + R, 0}).shape) < 0.05);
   // Flow a short bar from a straight line onto a quarter circle.
   auto base = run1(d, "Line 0,400,0 157.08,400,0");
-  auto arc = run1(d, "Arc 0,400 70.7107,429.2893 100,500");
+  auto arc = run1(d, "Arc ThroughPoint 0,400 70.7107,429.2893 100,500");
   auto bar = run1(d, "Box 0,395,0 157.08,405 5");
   auto flowed = CommandSession::runLine(d, "Flow " + ref(bar) + " enter " + ref(base) + " " + ref(arc));
   REQUIRE(flowed.size() == 1);

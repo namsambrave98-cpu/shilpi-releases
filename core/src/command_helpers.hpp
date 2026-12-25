@@ -53,6 +53,25 @@ inline InputSpec pts(const std::string& prompt, int minCount) {
   s.minCount = minCount;
   return s;
 }
+// Straight segments point after point, with Close and Undo at the prompt and a picture of what is drawn.
+inline void polylineFlow(CommandDef& d, const char* prompt) {
+  d.inputs = {pts(prompt, 2)};
+  d.next = [prompt](const Answers& a) -> std::optional<InputSpec> {
+    if (a.has("pts")) return std::nullopt;
+    const std::vector<Vec3> p = a.has("pending") ? a.points("pending") : std::vector<Vec3>{};
+    if (p.size() >= 3 && a.on("Close")) return std::nullopt;   // Close ends the command
+    InputSpec s = pts(prompt, 2);
+    s.key = "pts";
+    if (p.size() >= 3) s.options.push_back(OptionSpec::action("Close"));
+    if (!p.empty()) s.options.push_back(OptionSpec::action("Undo"));
+    return s;
+  };
+  d.trailingToggle = "Closed";   // as scripts type it: Polyline 0,0 9,0 9,9 enter Yes
+  d.preview = [](CommandContext& c, CommandPreview& out) {
+    const std::vector<Vec3> p = c.a().points("pts");
+    for (std::size_t i = 1; i < p.size(); ++i) out.lines.push_back({p[i - 1], p[i]});
+  };
+}
 // A number that is no length of the model (a size on paper, a ratio): taken as typed.
 inline InputSpec paper(InputSpec s) {
   s.asTyped = true;

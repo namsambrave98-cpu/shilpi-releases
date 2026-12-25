@@ -67,11 +67,11 @@ TEST_CASE("Circle and Arc take Rhino's ways of being drawn") {
   CHECK(len("Circle 0,0 Circumference 100") == doctest::Approx(100));
   CHECK(len("Circle 2Point 0,0 10,0") == doctest::Approx(10 * pi));
   CHECK(len("Circle 3Point 0,0 10,0 5,5") == doctest::Approx(10 * pi));
-  CHECK(len("Arc 10,0 0,10 -10,0") == doctest::Approx(10 * pi));
+  CHECK(len("Arc ThroughPoint 10,0 0,10 -10,0") == doctest::Approx(10 * pi));
   CHECK(len("Arc Center 0,0 10,0 0,10") == doctest::Approx(5 * pi));
   CHECK(len("Arc Center 0,0 10,0 270") == doctest::Approx(15 * pi));
   CHECK(len("Arc Center 0,0 10,0 -90") == doctest::Approx(5 * pi));
-  CHECK(len("Arc Direction 10,0 -10,0 10,10") == doctest::Approx(10 * pi));
+  CHECK(len("Arc Direction 10,0 10,10 -10,0") == doctest::Approx(10 * pi));
   Document doc;
   const ObjectId c = run(doc, "Circle 3Point 0,0,0 10,0,0 5,0,5");
   CHECK(geom::boundingBox(doc.get(c)->shape).size().z == doctest::Approx(10));

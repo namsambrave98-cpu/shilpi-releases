@@ -124,17 +124,31 @@ void registerBuiltinCommands(CommandRegistry& r) {
   // ---------------------------------------------------------------- curves
   add(r, {"Point", {"Pt"}, "Place a point object", "Curves", Persona::All, {pt("Location of point")},
           [](CommandContext& c) { c.addResult(geom::point(c.point(0))); }});
-  add(r, {"Polyline", {"PL", "Pline"}, "Connected straight segments", "Curves", Persona::All,
-          {pts("Next point of polyline", 2), choice("Close it", {"Yes", "No"}, "No")},
-          [](CommandContext& c) {
-            auto p = c.points(0);
-            bool closed = c.text(1) == "Yes";
-            if (p.size() >= 3 && (p.front() - p.back()).length() < 1e-9) {
-              p.pop_back();
-              closed = true;
-            }
-            c.addResult(geom::polyline(p, closed));
-          }});
+  {
+    CommandDef d;
+    d.name = "Polyline", d.aliases = {"PL", "Pline"}, d.group = "Curves", d.persona = Persona::All;
+    d.help = "Connected straight segments: Close, Undo, PersistentClose";
+    polylineFlow(d, "Next point of polyline");
+    d.next = [base = d.next](const Answers& a) {
+      auto s = base(a);
+      if (s) s->options.insert(s->options.begin(), OptionSpec::toggle("PersistentClose", false));
+      return s;
+    };
+    d.run = [](CommandContext& c) {
+      const Answers a = c.a();
+      std::vector<Vec3> p;
+      for (const Vec3& q : a.points("pts"))  // a second click in the same place adds nothing
+        if (p.empty() || (q - p.back()).length() > 1e-9) p.push_back(q);
+      bool closed = a.on("Close") || a.on("Closed") || a.on("PersistentClose");
+      if (p.size() >= 3 && (p.front() - p.back()).length() < 1e-9) {
+        p.pop_back();
+        closed = true;
+      }
+      if (p.size() < 2) throw GeometryError("pick at least two different points");
+      c.addResult(geom::polyline(p, closed && p.size() >= 3));
+    };
+    add(r, std::move(d));
+  }
   {
     CommandDef d;
     d.name = "Circle", d.aliases = {"C"}, d.group = "Curves", d.persona = Persona::All;
@@ -192,54 +206,86 @@ void registerBuiltinCommands(CommandRegistry& r) {
   {
     CommandDef d;
     d.name = "Arc", d.aliases = {"A"}, d.group = "Curves", d.persona = Persona::All;
-    d.help = "Arc through three points; Center (centre, start, end or angle); Direction (ends and the direction at the start)";
-    d.inputs = {pt("Start of arc"), pt("Point on arc"), pt("End of arc")};
+    d.help = "Arc by centre, start and end or angle (Midpoint, Length); StartPoint (start, end, point on arc); "
+             "ThroughPoint (start, point on arc, end); Direction (start, direction at the start, end)";
+    d.inputs = {pt("Centre of arc"), pt("Start of arc"), pt("End of arc")};
     d.next = [](const Answers& a) -> std::optional<InputSpec> {
       auto point = [](const char* prompt, const char* key) { auto s = pt(prompt); s.key = key; return s; };
-      if (a.on("Center")) {
-        if (!a.has("centre")) return point("Centre of arc", "centre");
+      if (a.on("StartPoint")) {
         if (!a.has("start")) return point("Start of arc", "start");
-        if (!a.has("end")) {
-          auto s = point("End of arc, or type the angle", "end");
-          s.orNumber = true;
-          return s;
-        }
+        if (!a.has("end")) return point("End of arc", "end");
+        if (!a.has("mid")) return point("Point on arc", "mid");
         return std::nullopt;
       }
-      if (!a.has("start")) {
-        auto s = point("Start of arc", "start");
-        s.options = {OptionSpec::action("Center"), OptionSpec::action("Direction")};
-        return s;
+      if (a.on("ThroughPoint")) {
+        if (!a.has("start")) return point("Start of arc", "start");
+        if (!a.has("mid")) return point("Point on arc", "mid");
+        if (!a.has("end")) return point("End of arc", "end");
+        return std::nullopt;
       }
       if (a.on("Direction")) {
-        if (!a.has("end")) return point("End of arc", "end");
+        if (!a.has("start")) return point("Start of arc", "start");
         if (!a.has("way")) return point("Direction at the start", "way");
+        if (!a.has("end")) return point("End of arc", "end");
         return std::nullopt;
       }
-      if (!a.has("mid")) {
-        auto s = point("Point on arc", "mid");
-        s.options = {OptionSpec::action("Direction")};
+      if (!a.has("centre")) {
+        auto s = point("Centre of arc", "centre");
+        s.options = {OptionSpec::action("StartPoint"), OptionSpec::action("ThroughPoint"), OptionSpec::action("Direction")};
+        OptionSpec was = OptionSpec::action("Center");  // older macros name the way they mean
+        was.quiet = true;
+        s.options.push_back(was);
         return s;
       }
-      if (!a.has("end")) return point("End of arc", "end");
+      const bool middle = a.on("Midpoint");
+      if (!middle && !a.has("start")) {
+        auto s = point("Start of arc", "start");
+        s.options = {OptionSpec::action("Midpoint")};
+        return s;
+      }
+      if (middle && !a.has("middle")) return point("Midpoint of arc", "middle");
+      if (a.on("Length")) {
+        if (a.has("len")) return std::nullopt;
+        InputSpec s = num("Length of arc (negative: the other way round)", "");
+        s.key = "len";
+        return s;
+      }
+      if (!a.has("end")) {
+        auto s = point(middle ? "End of arc, or type the whole angle" : "End of arc, or type the angle", "end");
+        s.orNumber = true;
+        s.options = {OptionSpec::action("Length")};
+        return s;
+      }
       return std::nullopt;
     };
     auto make = [](CommandContext& c) -> NamedShape {
       auto a = c.a();
-      if (a.on("Center")) {
-        const Vec3 centre = a.point("centre"), start = a.point("start"), n = c.cplane().normal();
-        double sweep = 0;
-        if (a.isNumber("end")) sweep = a.number("end");
-        else {
-          Vec3 u = start - centre, v = a.point("end") - centre;
-          u -= n * u.dot(n), v -= n * v.dot(n);
-          sweep = std::atan2(u.cross(v).dot(n), u.dot(v)) * 180 / 3.14159265358979323846;
-          if (sweep <= 0) sweep += 360;
-        }
-        return geom::arcFrom(centre, start, sweep, n);
-      }
+      if (a.on("StartPoint") || a.on("ThroughPoint")) return geom::arc3pt(a.point("start"), a.point("mid"), a.point("end"));
       if (a.on("Direction")) return geom::arcToward(a.point("start"), a.point("end"), a.point("way") - a.point("start"));
-      return geom::arc3pt(a.point("start"), a.point("mid"), a.point("end"));
+      const Vec3 centre = a.point("centre"), n = c.cplane().normal();
+      const bool middle = a.on("Midpoint");
+      const Vec3 from = a.point(middle ? "middle" : "start");
+      double sweep = 0;
+      if (a.on("Length")) {
+        Vec3 r = from - centre;
+        r -= n * r.dot(n);
+        if (r.length() < 1e-9) throw GeometryError("the arc needs a radius");
+        sweep = a.number("len") / r.length() * 180 / 3.14159265358979323846;
+      } else if (a.isNumber("end")) {
+        sweep = a.number("end");
+      } else {
+        Vec3 u = from - centre, v = a.point("end") - centre;
+        u -= n * u.dot(n), v -= n * v.dot(n);
+        sweep = std::atan2(u.cross(v).dot(n), u.dot(v)) * 180 / 3.14159265358979323846;
+        if (middle) sweep = 2 * std::abs(sweep);   // as far the other side of the midpoint
+        else if (sweep <= 0) sweep += 360;
+      }
+      if (!middle) return geom::arcFrom(centre, from, sweep, n);
+      // Half the sweep back from the midpoint is where it starts.
+      const Vec3 k = n.normalized(), r = from - centre;
+      const double back = -sweep / 2 * 3.14159265358979323846 / 180;
+      const Vec3 start = centre + r * std::cos(back) + k.cross(r) * std::sin(back) + k * (k.dot(r) * (1 - std::cos(back)));
+      return geom::arcFrom(centre, start, sweep, n);
     };
     d.run = [make](CommandContext& c) { c.addResult(make(c)); };
     d.preview = [make](CommandContext& c, CommandPreview& out) { out.shapes.push_back(make(c).shape); };

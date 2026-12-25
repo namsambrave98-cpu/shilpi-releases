@@ -84,8 +84,9 @@ InputSpec moreThanZero(InputSpec s, const std::string& what) {
 void command(CommandRegistry& r, const std::string& name, std::vector<std::string> aliases, const std::string& help,
              const std::string& group, Persona persona, std::vector<InputSpec> usual, std::function<Next(const Answers&)> next,
              std::function<std::vector<NamedShape>(CommandContext&)> make,
-             std::function<void(CommandContext&)> after = {}) {
+             std::function<void(CommandContext&)> after = {}, std::vector<OptionSpec> trailing = {}) {
   CommandDef d;
+  d.trailing = std::move(trailing);
   d.name = name, d.aliases = std::move(aliases), d.help = help, d.group = group, d.persona = persona;
   d.inputs = std::move(usual);
   d.next = std::move(next);
@@ -320,30 +321,31 @@ NamedShape lineOf(const Answers& a) {
 // ---- polygons and ellipses --------------------------------------------------------------------
 
 Next askPolygon(const Answers& a) {
+  const Opt sides = Opt::number("NumSides", "6").as("Number of sides");   // remembered from one polygon to the next
   if (a.on("Edge")) {
-    if (!a.has("a")) return point("Start of a side", "a");
-    if (!a.has("b")) return point("End of the side", "b");
+    if (!a.has("a")) return point("Start of a side", "a", {sides});
+    if (!a.has("b")) return point("End of the side", "b", {sides});
   } else {
     if (!a.has("centre"))
-      return point("Centre of polygon", "centre", {Opt::toggle("Circumscribed", false), Opt::action("Edge"), Opt::action("Star")});
+      return point("Centre of polygon", "centre", {sides, Opt::toggle("Circumscribed", false), Opt::action("Edge"), Opt::action("Star")});
     if (!a.has("r")) {
-      InputSpec s = either("Radius, or a corner", "r", a.on("Star") ? std::vector<Opt>{} : std::vector<Opt>{Opt::toggle("Circumscribed", false)});
+      InputSpec s = either("Radius, or a corner", "r",
+                           a.on("Star") ? std::vector<Opt>{sides} : std::vector<Opt>{sides, Opt::toggle("Circumscribed", false)});
       s.from = a.point("centre");
       return s;
     }
     if (a.on("Star") && !a.has("r2")) {
-      InputSpec s = either("Inner radius", "r2");
+      InputSpec s = either("Inner radius", "r2", {sides});
       s.from = a.point("centre");
       return s;
     }
   }
-  if (!a.has("sides")) return number("Number of sides", "sides", "6");
   return std::nullopt;
 }
 
 NamedShape polygonOf(const Answers& a) {
   const Plane& cp = a.cplane;
-  const int sides = int(std::lround(a.number("sides", 6)));
+  const int sides = int(std::lround(a.num("NumSides", 6)));
   if (sides < 3 || sides > 1000) throw GeometryError("a polygon needs 3 to 1000 sides");
   if (a.on("Edge")) {
     const Vec3 p = a.point("a"), q = a.point("b"), u = q - p;
@@ -732,7 +734,7 @@ void registerPrimitiveCommands(CommandRegistry& r) {
           });
   command(r, "Polygon", {"Pol"}, "Regular polygon: by centre (Circumscribed or not), by one Edge, or a Star", "Curves", Persona::All,
           {pt("Centre of polygon"), num("Radius"), num("Number of sides", "6")}, askPolygon,
-          [](CommandContext& c) { return std::vector<NamedShape>{polygonOf(c.a())}; });
+          [](CommandContext& c) { return std::vector<NamedShape>{polygonOf(c.a())}; }, {}, {Opt::number("NumSides", "6")});
   command(r, "Ellipse", {"El"}, "Ellipse by centre and radii, or by Diameter, Corner or FromFoci", "Curves", Persona::All,
           {pt("Centre of ellipse"), num("First radius"), num("Second radius")}, askEllipse,
           [](CommandContext& c) { return std::vector<NamedShape>{ellipseOf(c.a())}; });

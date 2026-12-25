@@ -360,7 +360,7 @@ TEST_CASE("Sweep1: Freeform and Roadlike, and a closed rail with several section
 
 TEST_CASE("Sweep2 shows its result before Enter") {
   Desk k;
-  const auto a = run1(k.d, "Line 0,0,0 0,50,0"), b = run1(k.d, "Line 10,0,0 30,50,0"), s = run1(k.d, "Arc 0,0,0 5,0,5 10,0,0");
+  const auto a = run1(k.d, "Line 0,0,0 0,50,0"), b = run1(k.d, "Line 10,0,0 30,50,0"), s = run1(k.d, "Arc ThroughPoint 0,0,0 5,0,5 10,0,0");
   k.d.clearSelection();
   k.s.start("Sweep2");
   k.s.feedObjects({a});

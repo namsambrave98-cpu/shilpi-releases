@@ -1025,12 +1025,12 @@ TEST_CASE("Sweep2 keeps to rails and sections with few control points") {
     const char* height;
   };
   const std::vector<Case> cases{
-      {"straight rails, an arc", {"Line 0,0 0,200", "Line 100,0 100,200"}, {"Arc 0,0 50,0,30 100,0"}, 12, 1, 1e-9, "No"},
+      {"straight rails, an arc", {"Line 0,0 0,200", "Line 100,0 100,200"}, {"Arc ThroughPoint 0,0 50,0,30 100,0"}, 12, 1, 1e-9, "No"},
       {"curved rails, one section", {kA, kB}, {"Curve 0,0,0 -5,20,30 5,40,25 0,60,10 enter"}, 130, 1, 1e-3, "No"},
       {"curved rails, the same height", {kA, kB}, {"Curve 0,0,0 -5,20,30 5,40,25 0,60,10 enter"}, 130, 1, 1e-3, "Yes"},
       {"three sections of different build", {"Curve 0,0,0 50,10,0 100,0,0 enter", "Curve 0,60,0 50,40,0 100,60,0 enter"},
-       {"Line 0,0,0 0,60,0", "Arc 100,0,0 100,30,20 100,60,0", "Curve 50,5,0 50,15,20 50,35,25 50,50,0 enter"}, 400, 1, 1e-3, "No"},
-      {"rails that touch at the end", {"Curve 0,0,0 50,-20,0 100,30,0 enter", "Curve 0,60,0 50,70,0 100,30,0 enter"}, {"Arc 0,0,0 0,30,25 0,60,0"}, 200, 1, 1e-3, "No"},
+       {"Line 0,0,0 0,60,0", "Arc ThroughPoint 100,0,0 100,30,20 100,60,0", "Curve 50,5,0 50,15,20 50,35,25 50,50,0 enter"}, 400, 1, 1e-3, "No"},
+      {"rails that touch at the end", {"Curve 0,0,0 50,-20,0 100,30,0 enter", "Curve 0,60,0 50,70,0 100,30,0 enter"}, {"Arc ThroughPoint 0,0,0 0,30,25 0,60,0"}, 200, 1, 1e-3, "No"},
       {"a section with corners", {"Line 0,0,0 100,0,0", "Line 0,60,0 100,60,0"}, {"Polyline 0,0,0 0,10,20 0,50,20 0,60,0 enter"}, 60, 3, 1e-9, "No"},
       {"round rails", {"Circle 0,0,0 50", "Circle 0,0,40 30"}, {"Curve 50,0,0 60,0,20 30,0,40 enter"}, 200, 1, 1e-3, "No"},
       {"rails of different pace", {"Curve 0,0,0 10,5,0 20,5,0 100,0,0 enter", "Curve 0,60,0 80,60,10 95,60,10 100,60,0 enter"}, {"Line 0,0,0 0,60,0"}, 90, 1, 1e-3, "No"},
