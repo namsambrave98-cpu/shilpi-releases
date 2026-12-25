@@ -675,7 +675,10 @@ void App::pasteFromClipboard() {
         s.blockEdit.reset();
       });
       std::vector<ObjectId> as;
-      for (auto& c : clipboard_) as.push_back(other.add(c.object));
+      {
+        Transaction all(other, "Paste");   // one step, so that what measures the others still does
+        for (auto& c : clipboard_) as.push_back(other.add(c.object));
+      }
       units::change(other, unit, true);
       std::vector<Object> now;
       for (auto id : as) now.push_back(*other.get(id));
@@ -690,8 +693,7 @@ void App::pasteFromClipboard() {
   std::map<int, int> blockIds;
   std::map<std::string, std::string> groups;  // pasted objects get groups of their own
   for (auto& c : clipboard_) {
-    Object o = c.object;
-    o.id = kNoObject;
+    Object o = c.object;   // keeps the number it had, for dimensions and areas copied with it to find it by
     o.history.reset();
     const Layer* l = doc_.layerByName(c.layer.name);
     o.layer = l ? l->id : doc_.addLayer(c.layer.name, c.layer.color);

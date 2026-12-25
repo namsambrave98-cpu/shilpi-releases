@@ -1,15 +1,16 @@
 // Akriti core: annotation styles and how figures are written.
-#include <akriti/annotation.hpp>
+#include "annotation_internal.hpp"
+
 #include <akriti/commands.hpp>
 #include <akriti/drafting.hpp>
 #include <akriti/geometry.hpp>
+#include <akriti/layouts.hpp>
 
 #include <algorithm>
 #include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
-#include <ctime>
 #include <numeric>
 #include <stdexcept>
 
@@ -216,7 +217,8 @@ void put(Document& doc, const AnnotationStyle& style) {
   if (s.name.empty()) throw std::runtime_error("the style needs a name");
   for (auto it = s.set.begin(); it != s.set.end();) {
     auto* f = styleField(it->first);
-    if (!f || it->second == f->standard) it = s.set.erase(it);
+    // A scale of 1 says something: without one, what is drawn in a large model gets a scale by itself.
+    if (!f || (it->second == f->standard && f->key != "ModelScale")) it = s.set.erase(it);
     else ++it;
   }
   Transaction tx(doc, "Annotation style");
@@ -289,7 +291,13 @@ const std::vector<AnnotationStyle>& starters() {
 
 std::string value(const Annotation& a, const std::string& key) {
   if (auto it = a.overrides.find(key); it != a.overrides.end()) return it->second;
+  if (a.kind == "Dot" && key == "TextHeight") return "14";   // on the screen, whatever a style has for letters on paper
   if (auto it = a.styled.find(key); it != a.styled.end()) return it->second;
+  if (a.autoScale != 1 && key == "ModelScale") {
+    char b[32];
+    std::snprintf(b, sizeof b, "%.9g", a.autoScale);
+    return b;
+  }
   auto* f = styleField(key);
   return f ? f->standard : "";
 }
@@ -314,31 +322,6 @@ const char* unitWord(LengthUnit u) {
     default: return "Millimetres";
   }
 }
-std::string today(const std::string& format) {
-  std::time_t t = std::time(nullptr);
-  std::tm tm{};
-#ifdef _WIN32
-  localtime_s(&tm, &t);
-#else
-  localtime_r(&t, &tm);
-#endif
-  static const std::pair<const char*, const char*> parts[] = {{"yyyy", "%Y"}, {"MMMM", "%B"}, {"MMM", "%b"}, {"MM", "%m"}, {"dddd", "%A"}, {"ddd", "%a"},
-                                                              {"dd", "%d"}, {"yy", "%y"}, {"HH", "%H"}, {"hh", "%I"}, {"mm", "%M"}, {"tt", "%p"}};
-  std::string out;
-  for (std::size_t i = 0; i < format.size();) {
-    bool hit = false;
-    for (auto& [k, f] : parts)
-      if (format.compare(i, std::strlen(k), k) == 0) {
-        char b[64];
-        std::strftime(b, sizeof b, f, &tm);
-        out += b, i += std::strlen(k), hit = true;
-        break;
-      }
-    if (!hit) out += format[i++];
-  }
-  return out;
-}
-
 // The arguments of Name("a","b"), quotes taken off.
 std::vector<std::string> arguments(const std::string& s) {
   std::vector<std::string> out;
@@ -356,16 +339,19 @@ std::vector<std::string> arguments(const std::string& s) {
   return out;
 }
 
-ObjectPtr named(const Document& doc, const std::string& s) {
-  if (s.empty()) return nullptr;
-  if (s[0] == '#') return doc.get(ObjectId(std::strtoull(s.c_str() + 1, nullptr, 10)));
-  for (auto id : doc.objectIds())
-    if (auto o = doc.get(id); o->name == s) return o;
-  return nullptr;
-}
+}  // namespace
 
-double areaOf(const TopoDS_Shape& s) {
-  return classify(s) == GeomKind::Curve ? geom::area(geom::planarSurface({s}).shape) : geom::area(s);
+double areaOf(const Object& o) {
+  if (o.drafting && o.drafting->fill) return geom::area(o.drafting->fill->region);
+  if (o.kind() == GeomKind::Curve) return geom::area(geom::planarSurface({o.shape}).shape);
+  return geom::area(o.shape);
+}
+const std::string& fileName() { return gFile; }
+LayoutId pageOf(const Document& doc, const Annotation& a) {
+  auto it = a.styled.find("OnPage");
+  if (it == a.styled.end()) return 0;
+  const auto id = LayoutId(std::strtoul(it->second.c_str(), nullptr, 10));
+  return id ? id : doc.view().layout;
 }
 
 std::optional<Attribute> attributeOf(const std::string& code) {
@@ -379,43 +365,7 @@ std::optional<Attribute> attributeOf(const std::string& code) {
   return Attribute{arg[0], arg[1], arg[2]};
 }
 
-std::string fieldValue(const Document& doc, const Annotation& a, const std::string& code) {
-  std::string name = lower(code.substr(0, code.find('(')));
-  while (!name.empty() && name.back() == ' ') name.pop_back();
-  if (auto k = attributeOf(code)) return k->standard.empty() ? "<" + k->key + ">" : k->standard;  // outside a use
-  auto arg = arguments(code);
-  auto at = [&](std::size_t i) { return i < arg.size() ? arg[i] : std::string(); };
-  if (name == "date" || name == "datemodified") return today(at(0).empty() ? "dd/MM/yyyy" : at(0));
-  if (name == "filename") return gFile.empty() ? "Untitled" : gFile.substr(gFile.find_last_of("/\\") + 1);
-  if (name == "modelunits") return unitName(doc.state().units);
-  if (name == "notes") return doc.state().notes.count("Notes") ? doc.state().notes.at("Notes") : "";
-  if (name == "documenttext") return doc.state().notes.count(at(0)) ? doc.state().notes.at(at(0)) : "????";
-  if (name == "pagename" || name == "pagenumber" || name == "numpages") {
-    auto& ls = doc.state().layouts;
-    if (name == "numpages") return std::to_string(ls.size());
-    for (std::size_t i = 0; i < ls.size(); ++i)
-      if (ls[i].id == doc.view().layout) return name == "pagename" ? ls[i].name : std::to_string(i + 1);
-    return "????";
-  }
-  auto o = named(doc, at(0));
-  if (!o) return "????";
-  if (name == "usertext") return o->userText.count(at(1)) ? o->userText.at(at(1)) : "????";
-  if (name == "objectname") return o->name;
-  if (name == "layername") return doc.layerPath(o->layer);
-  try {
-    if (name == "area") return formatArea(a, areaOf(o->drafting && o->drafting->fill ? o->drafting->fill->region : o->shape));
-    if (name == "volume") return formatVolume(a, geom::volume(o->shape));
-    if (name == "curvelength" || name == "length") return formatLength(a, geom::length(o->shape));
-    if (name == "pointcoordinate") {
-      Vec3 p = geom::boundingBox(o->shape, true).center();
-      auto k = lower(at(1));
-      auto f = [&](double v) { return formatLength(a, v); };
-      return k == "x" ? f(p.x) : k == "y" ? f(p.y) : k == "z" ? f(p.z) : f(p.x) + ", " + f(p.y) + ", " + f(p.z);
-    }
-  } catch (const std::exception&) {
-  }
-  return "????";
-}
+namespace {
 std::vector<std::string> fieldsOf(const std::string& text) {
   std::vector<std::string> out;
   for (std::size_t p = 0; (p = text.find("%<", p)) != std::string::npos;) {
@@ -457,65 +407,92 @@ bool hasFields(const std::string& text) { return text.find("%<") != std::string:
 void resolve(const Document& doc, Annotation& a) {
   if (!find(doc, a.style) && a.style != "Default") {
     // A style that came with a pasted object stays with it as its own settings.
-    for (auto& [k, v] : a.styled) a.overrides.emplace(k, v);
+    for (auto& [k, v] : a.styled)
+      if (styleField(k)) a.overrides.emplace(k, v);
     a.style = "Default";
   }
-  const bool onPage = a.styled.count("OnPage") > 0;
+  auto page = a.styled.find("OnPage");
+  const std::string onPage = page == a.styled.end() ? "" : page->second;   // the page's number
   a.styled = settings(doc, a.style);
   a.styled["DocumentUnits"] = unitWord(doc.state().units);
-  if (onPage) a.styled["OnPage"] = "Yes";
+  if (!onPage.empty()) a.styled["OnPage"] = onPage;
   if (a.kind == "Area" || a.kind == "Volume" || a.kind == "CurveLength") {
     double sum = 0;
-    bool any = false;
+    bool all = true;
     for (auto id : a.refs) {
       auto o = doc.get(refObject(id));
-      if (!o) continue;
       try {
+        if (!o) throw std::runtime_error("gone");
+        if (a.kind == "Area" && !isSubRef(id)) {
+          sum += areaOf(*o);
+          continue;
+        }
         auto s = shapeOfRef(doc, id);
-        sum += a.kind == "Area" ? areaOf(o->drafting && o->drafting->fill ? o->drafting->fill->region : s)
-               : a.kind == "Volume" ? geom::volume(s) : geom::length(s);
-        any = true;
+        sum += a.kind == "Area" ? geom::area(s) : a.kind == "Volume" ? geom::volume(s) : geom::length(s);
       } catch (const std::exception&) {
+        all = false;
       }
     }
-    if (any) a.value = sum;
+    if (all && !a.refs.empty()) a.value = sum;
+    if (!all) a.styled["Missing"] = "Yes";   // it says so in place of a figure that is no longer true
   }
   a.fields.clear();
   for (auto& f : fieldsOf(a.text)) a.fields[f] = fieldValue(doc, a, f);
 }
 
+bool refreshOne(Document& doc, ObjectId id) {
+  auto o = doc.get(id);
+  if (!o || !o->annotation) return false;
+  const Annotation& a = *o->annotation;
+  Object c = *o;
+  Annotation& n = *c.annotation;
+  if (c.space != 0) {
+    n.styled["OnPage"] = std::to_string(c.space);
+    // Lengths on a page go by the scale of the detail they are read through, whatever it is now.
+    if (!n.through && n.measureScale != 1 && drafting::isDimension(n) && n.kind != "Angle" && !n.points.empty())
+      if (auto d = layouts::detailAt(doc, c.space, n.points[0].x, n.points[0].y); d && d->detail->isParallel() && std::abs(d->detail->scale / n.measureScale - 1) < 1e-6) n.through = d->id;
+    if (auto d = n.through ? doc.get(n.through) : nullptr; d && d->detail && d->detail->isParallel()) n.measureScale = d->detail->scale;
+  }
+  try {
+    resolve(doc, n);
+    if (n == a) return false;
+    c.shape = drafting::build(n);
+  } catch (const std::exception&) {
+    return false;
+  }
+  doc.replace(id, c);
+  return true;
+}
+
 int refresh(Document& doc, const std::set<ObjectId>& changed) {
   int n = 0;
-  for (auto id : doc.objectIds()) {
-    auto o = doc.get(id);
+  for (auto& o : *doc.special()) {
     if (!o->annotation) continue;
     const Annotation& a = *o->annotation;
-    if (a.refs.empty() && !hasFields(a.text)) continue;
-    if (!changed.empty() && !hasFields(a.text) &&
+    const bool page = o->space != 0 && a.measureScale != 1;
+    if (a.refs.empty() && !hasFields(a.text) && !page) continue;
+    if (!changed.empty() && !hasFields(a.text) && !(page && (!a.through || changed.count(a.through))) &&
         std::none_of(a.refs.begin(), a.refs.end(), [&](ObjectId r) { return changed.count(refObject(r)) > 0; }))
       continue;
-    Object c = *o;
-    if (c.space != 0) c.annotation->styled["OnPage"] = "Yes";
-    resolve(doc, *c.annotation);
-    if (c.annotation->value == a.value && c.annotation->fields == a.fields && c.annotation->styled == a.styled) continue;
-    c.shape = drafting::build(*c.annotation);
-    doc.replace(id, c);
-    ++n;
+    n += refreshOne(doc, o->id);
   }
   return n;
 }
 
 // ---- figures -----------------------------------------------------------------------------------
 
-namespace {
-double mmOf(const Annotation& a, std::string u) {
+double unitMm(const Annotation& a, std::string u) {
   if (u == "ModelUnits") {
     auto it = a.styled.find("DocumentUnits");
     u = it == a.styled.end() ? "Millimetres" : it->second;
   }
   return u == "Centimetres" ? 10 : u == "Metres" ? 1000 : u == "Inches" ? 25.4 : u == "Feet" ? 304.8 : 1;
 }
+namespace {
+double mmOf(const Annotation& a, const std::string& u) { return unitMm(a, u); }
 const char* shortUnit(double mm) { return mm == 10 ? " cm" : mm == 1000 ? " m" : mm == 25.4 ? "\"" : mm == 304.8 ? "'" : " mm"; }
+
+}  // namespace
 
 std::string decimal(const Annotation& a, double v, int places) {
   char b[64];
@@ -535,6 +512,7 @@ std::string decimal(const Annotation& a, double v, int places) {
     if (auto p = s.find('.'); p != std::string::npos) s[p] = ',';
   return s;
 }
+namespace {
 double rounded(double v, double to) { return to > 0 ? std::round(v / to) * to : v; }
 int denominator(const std::string& f) {
   auto p = f.find('/');

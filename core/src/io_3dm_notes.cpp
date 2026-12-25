@@ -361,7 +361,8 @@ std::optional<Annotation> parse(const ON_Geometry& g, const std::string& style, 
   a.style = style;
   if (auto* d = ON_TextDot::Cast(&g)) {
     a.kind = "Dot", a.text = textIn(d->PrimaryText()), a.points = {vec(d->CenterPoint()) * k}, a.style = "Default";
-    if (d->HeightInPoints() != 14) a.overrides["TextHeight"] = num(d->HeightInPoints() * 0.25);
+    // Both are sizes on the screen, whatever the zoom.
+    if (d->HeightInPoints() > 0 && d->HeightInPoints() != 14) a.overrides["TextHeight"] = num(d->HeightInPoints());
     return a;
   }
   auto* n = ON_Annotation::Cast(&g);
@@ -462,7 +463,7 @@ std::optional<Annotation> parse(const ON_Geometry& g, const std::string& style, 
 
 json described(const Annotation& a) {
   json j = notejson::annotation(a);
-  j.erase("height"), j.erase("value");
+  j.erase("height"), j.erase("value"), j.erase("ties"), j.erase("through");   // numbers of objects mean nothing in the file
   return j;
 }
 
@@ -536,6 +537,15 @@ ON_Object* Writer::Impl::note(const Annotation& src, ON_3dmObjectAttributes& att
     for (auto id : a.refs) r.push_back(refText(id));
     ours["refs"] = r;
   }
+  if (!a.ties.empty()) {
+    // What its points lie on. Which corner of it is looked up again: Rhino may count them another way.
+    std::set<ObjectId> on;
+    for (auto& t : a.ties) on.insert(t.object), on.insert(t.other);
+    on.erase(kNoObject);
+    json r = json::array();
+    for (auto id : on) r.push_back(refText(id));
+    ours["on"] = r;
+  }
   if (a.kind == "Area" || a.kind == "Volume" || a.kind == "CurveLength") {  // Rhino measures these with fields
     std::string f;
     for (auto id : a.refs) f += (f.empty() ? "" : " + ") + ("%<" + a.kind + "(\"" + idText(uuid(refObject(id))) + "\")>%");
@@ -570,6 +580,7 @@ ON_Object* Writer::Impl::note(const Annotation& src, ON_3dmObjectAttributes& att
   const ON_UUID id = parent.Id();
   if (a.kind == "Dot") {
     auto* d = new ON_TextDot(P(p.at(0)), textOut(a.text), nullptr);
+    d->SetHeightInPoints(std::clamp(int(std::lround(annotation::number(a, "TextHeight"))), 3, 200));
     json back = described(*parse(*d, "Default", {}, ON_DimStyle::Default, 1, 1));
     attr.SetUserString(kKey, wide(differences(back, ours).dump()).Array());
     return d;
@@ -678,6 +689,27 @@ ON_Object* Writer::Impl::hatchOf(const Object& o, ON_3dmObjectAttributes& attr) 
   h->SetPatternRotation(f.angle * kPi / 180);
   h->SetPatternScale(f.scale);
   h->SetBasePoint(ON_2dPoint(0, 0));
+  if (f.gradient) {
+    const HatchGradient& g = *f.gradient;
+    ON_SimpleArray<ON_ColorStop> stops;
+    for (auto& [t, c] : g.stops) stops.Append(ON_ColorStop(ON_Color(c.r, c.g, c.b), t));
+    h->SetGradientType(g.kind == HatchGradient::Radial ? ON_GradientType::Radial : ON_GradientType::Linear);
+    h->SetGradientColors(stops);
+    h->SetGradientRepeat(g.repeat > 1 ? (g.reflect ? g.repeat : -g.repeat) : 1);
+    h->SetGradientEndPoints(P(g.from), P(g.to));
+  }
+  if (f.source || f.border || (f.gradient && f.gradient->reflect && f.gradient->repeat <= 1)) {
+    json own = json::object();
+    if (f.border) own["border"] = true;
+    if (f.gradient && f.gradient->reflect) own["reflect"] = true;
+    if (f.source) {
+      json on = json::array(), seeds = json::array();
+      for (auto id : f.source->ids) on.push_back(refText(id));
+      for (auto& p : f.source->seeds) seeds.push_back({p.x, p.y, p.z});
+      own["on"] = on, own["seeds"] = seeds, own["cells"] = f.source->cells;
+    }
+    attr.SetUserString(kKey, wide(own.dump()).Array());
+  }
   if (f.background) {
     const ON_Color c(f.background->r, f.background->g, f.background->b);
     attr.SetHatchBackgroundFillColor(c, false), attr.SetHatchBackgroundFillColor(c, true);
@@ -733,8 +765,11 @@ struct Reader::Impl {
   std::map<ON_UUID, Style, decltype([](const ON_UUID& a, const ON_UUID& b) { return ON_UuidCompare(a, b) < 0; })> styles;
   std::map<std::string, ObjectId> ids;
   std::vector<std::pair<ObjectId, std::vector<std::string>>> refs;  // what areas and lengths measure
+  std::vector<std::pair<ObjectId, std::vector<std::string>>> on;    // what the points of dimensions lie on
+  std::vector<std::pair<ObjectId, std::pair<std::vector<std::string>, HatchSource>>> sources;  // what hatches follow
   std::vector<ObjectId> notes;
-  std::vector<std::string> pending;
+  std::vector<std::string> pending, pendingOn;
+  std::optional<HatchSource> pendingSource;
 
   Impl(const ONX_Model& m, Document& d, double k, std::function<std::string(int)> h) : model(m), doc(d), mm(k), hatch(std::move(h)) {
     freshStyles = doc.state().annotationStyles.empty();
@@ -781,7 +816,7 @@ Reader::Reader(const ONX_Model& model, Document& doc, double mm, std::function<s
 Reader::~Reader() = default;
 
 bool Reader::object(const ON_Geometry& g, const ON_3dmObjectAttributes* attr, double k, Object& o) {
-  p_->pending.clear();
+  p_->pending.clear(), p_->pendingOn.clear(), p_->pendingSource.reset();
   if (auto* h = ON_Hatch::Cast(&g)) {
     std::vector<TopoDS_Shape> curves;
     for (int i = 0; i < h->LoopCount(); ++i) {
@@ -800,11 +835,37 @@ bool Reader::object(const ON_Geometry& g, const ON_3dmObjectAttributes* attr, do
     Plane at{vec(h->BasePoint()) * k, vec(pl.xaxis), vec(pl.yaxis)};
     o = hatching::make(p_->doc, hatching::joined(faces), pattern.empty() ? "Hatch1" : pattern, h->PatternScale() > 0 ? h->PatternScale() : 1,
                        h->PatternRotation() * 180 / kPi, at.origin, at, back);
-    if (h->GetGradientType() != ON_GradientType::None) {
+    HatchFill& f = *o.drafting->fill;
+    if (const auto t = h->GetGradientType(); t == ON_GradientType::Linear || t == ON_GradientType::Radial) {
       ON_SimpleArray<ON_ColorStop> stops;
       h->GetGradientColors(stops);
-      if (stops.Count()) o.color = color(stops[0].m_color);
+      HatchGradient g;
+      g.kind = t == ON_GradientType::Radial ? HatchGradient::Radial : HatchGradient::Linear;
+      for (int i = 0; i < stops.Count(); ++i) g.stops.push_back({std::clamp(stops[i].m_position, 0.0, 1.0), color(stops[i].m_color)});
+      std::stable_sort(g.stops.begin(), g.stops.end(), [](auto& x, auto& y) { return x.first < y.first; });
+      const double n = h->GetGradientRepeat();
+      if (std::abs(n) > 1) g.repeat = std::abs(n), g.reflect = n > 0;
+      ON_3dPoint from, to;
+      h->GetGradientEndPoints(from, to);
+      if (from.IsValid() && to.IsValid()) g.from = vec(from) * k, g.to = vec(to) * k;
+      if (g.stops.size() == 1) o.color = g.stops[0].second;
+      if (g.stops.size() > 1 && (g.to - g.from).length() > 1e-9) f.gradient = g;
     }
+    ON_wString own;
+    if (attr && attr->GetUserString(kKey, own) && !std::getenv("AKRITI_3DM_PLAIN"))
+      if (json j = json::parse(utf8(own), nullptr, false); j.is_object()) {
+        try {
+          if (j.value("border", false)) f.border = true, hatching::rebuild(p_->doc, o);
+          if (f.gradient && j.value("reflect", false)) f.gradient->reflect = true;
+          if (j.contains("on")) {
+            HatchSource s;
+            s.cells = j.value("cells", false);
+            for (auto& q : j.value("seeds", json::array())) s.seeds.push_back(Vec3{q.at(0).get<double>(), q.at(1).get<double>(), q.at(2).get<double>()} * k);
+            p_->pendingOn = j["on"].get<std::vector<std::string>>(), p_->pendingSource = s;
+          }
+        } catch (const json::exception&) {  // written by hand, or by something newer
+        }
+      }
     return true;
   }
   auto* n = ON_Annotation::Cast(&g);
@@ -822,6 +883,11 @@ bool Reader::object(const ON_Geometry& g, const ON_3dmObjectAttributes* attr, do
         if (x.is_string()) p_->pending.push_back(x.get<std::string>());
       j.erase(r);
     }
+    if (auto r = j.find("on"); r != j.end()) {
+      for (auto& x : *r)
+        if (x.is_string()) p_->pendingOn.push_back(x.get<std::string>());
+      j.erase(r);
+    }
   }
   Annotation note = notejson::annotation(j);
   annotation::resolve(p_->doc, note);
@@ -835,6 +901,9 @@ void Reader::added(const ON_3dmObjectAttributes* a, ObjectId id) {
   auto o = p_->doc.get(id);
   if (o && o->annotation) p_->notes.push_back(id);
   if (!p_->pending.empty()) p_->refs.push_back({id, p_->pending}), p_->pending.clear();
+  if (p_->pendingSource) p_->sources.push_back({id, {p_->pendingOn, *p_->pendingSource}});
+  else if (!p_->pendingOn.empty()) p_->on.push_back({id, p_->pendingOn});
+  p_->pendingOn.clear(), p_->pendingSource.reset();
 }
 
 void Reader::finish() {
@@ -879,6 +948,26 @@ void Reader::finish() {
       });
       return true;
     });
+  for (auto& [id, names] : p_->on) {
+    std::vector<ObjectId> on;
+    for (auto& t : names)
+      if (auto x = found(t); x != kNoObject) on.push_back(x);
+    auto o = p_->doc.get(id);
+    if (on.empty() || !o || !o->annotation) continue;
+    Object n = *o;
+    if (o->space != 0) n.annotation->styled["OnPage"] = std::to_string(o->space);
+    if (annotation::tie(p_->doc, *n.annotation, on)) p_->doc.replace(id, n);
+  }
+  for (auto& [id, s] : p_->sources) {
+    HatchSource src = s.second;
+    for (auto& t : s.first)
+      if (auto x = found(t); x != kNoObject) src.ids.push_back(x);
+    auto o = p_->doc.get(id);
+    if (src.ids.size() != s.first.size() || src.ids.empty() || src.seeds.empty() || !o || !hatching::isHatch(*o) || !o->drafting->fill) continue;
+    Object n = *o;
+    n.drafting->fill->source = src;
+    p_->doc.replace(id, n);
+  }
   // The style new dimensions get, when nothing here had one.
   if (p_->freshStyles)
     if (auto it = p_->styles.find(p_->model.m_settings.CurrentDimensionStyleId()); it != p_->styles.end()) annotation::setCurrent(p_->doc, it->second.name);

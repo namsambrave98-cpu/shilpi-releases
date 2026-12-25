@@ -19,6 +19,10 @@ using Opt = OptionSpec;
 
 namespace {
 
+std::string lower(std::string s) {
+  for (auto& c : s) c = char(std::tolower((unsigned char)c));
+  return s;
+}
 std::string num9(double v) {
   char b[32];
   std::snprintf(b, sizeof b, "%.9g", v);
@@ -39,6 +43,14 @@ std::vector<Opt> looks(const Answers& a, const Object* now = nullptr) {
                      Opt::number("Scale", now ? num9(now->drafting->fill->scale) : "1"),
                      Opt::toggle("Background", now && now->drafting->fill->background).as("Colour behind the pattern"),
                      Opt::text("BackgroundColour", now && now->drafting->fill->background ? now->drafting->fill->background->toHex() : "#ffffff").as("Its colour")};
+  const HatchGradient g = now && now->drafting->fill->gradient ? *now->drafting->fill->gradient : HatchGradient{HatchGradient::Linear, {{0, {40, 110, 190}}, {1, {255, 255, 255}}}, {}, {}, 1, false};
+  o.push_back(Opt::list("Gradient", {"None", "Linear", "Radial"}, !now || !now->drafting->fill->gradient ? "None" : g.kind == HatchGradient::Radial ? "Radial" : "Linear").as("Colours that run into one another"));
+  std::string all;
+  for (auto& [t, c] : g.stops) all += (all.empty() ? "" : " ") + c.toHex();
+  o.push_back(Opt::text("Colours", all).as("Gradient colours, two or more"));
+  o.push_back(Opt::number("Repeat", num9(g.repeat)).as("Times the colours are repeated"));
+  o.push_back(Opt::toggle("Reflect", g.reflect).as("Every other time backwards"));
+  o.push_back(Opt::toggle("Outline", now && now->drafting->fill->border).as("Draw the outline too"));
   if (now)
     for (auto& x : o) x.remember = false;
   return o;
@@ -47,16 +59,61 @@ std::optional<Color> background(const Answers& a) {
   if (!a.on("Background")) return std::nullopt;
   return Color::fromHex(a.opt("BackgroundColour"), Color{255, 255, 255});
 }
+// The gradient asked for, over the area: along the rotation of the pattern, or from its middle outwards.
+std::optional<HatchGradient> gradientOf(const Answers& a, const HatchFill& f, const HatchGradient* now = nullptr) {
+  const std::string kind = a.opt("Gradient");
+  if (kind.empty() || kind == "None") return std::nullopt;
+  HatchGradient g;
+  g.kind = kind == "Radial" ? HatchGradient::Radial : HatchGradient::Linear;
+  std::stringstream ss(a.opt("Colours"));
+  std::vector<Color> cs;
+  for (std::string s; ss >> s;) cs.push_back(Color::fromHex(s));
+  if (cs.size() < 2) throw GeometryError("a gradient needs two or more colours, such as #286ebe #ffffff");
+  for (std::size_t i = 0; i < cs.size(); ++i) g.stops.push_back({double(i) / double(cs.size() - 1), cs[i]});
+  if (now && now->stops.size() == g.stops.size())
+    for (std::size_t i = 0; i < cs.size(); ++i) g.stops[i].first = now->stops[i].first;
+  g.repeat = a.num("Repeat", 1), g.reflect = a.on("Reflect");
+  if (g.repeat <= 0) throw GeometryError("the number of repeats must be more than 0");
+  if (now && now->kind == g.kind) {
+    g.from = now->from, g.to = now->to;
+    return g;
+  }
+  const double t = f.angle * kPi / 180;
+  const Vec3 d = f.plane.xAxis * std::cos(t) + f.plane.yAxis * std::sin(t);
+  const BBox b = geom::boundingBox(f.region, true);
+  const Vec3 c = b.center();
+  double lo = 1e300, hi = -1e300;
+  for (int i = 0; i < 8; ++i) {
+    const Vec3 q{i & 1 ? b.max.x : b.min.x, i & 2 ? b.max.y : b.min.y, i & 4 ? b.max.z : b.min.z};
+    lo = std::min(lo, (q - c).dot(d)), hi = std::max(hi, (q - c).dot(d));
+  }
+  g.from = g.kind == HatchGradient::Radial ? c : c + d * lo, g.to = c + d * hi;
+  return g;
+}
 double scaleOf(const Answers& a) {
   double s = a.num("Scale", 1);
   if (s <= 0) throw GeometryError("the hatch scale must be more than 0");
   return s;
 }
 
-// The areas a Hatch fills, each with its holes.
-std::vector<TopoDS_Shape> areas(const Answers& a) {
+// The areas a Hatch fills, each with its holes, and what it follows.
+struct Area {
+  TopoDS_Shape shape;
+  std::optional<HatchSource> source;
+};
+std::vector<Area> areas(const Answers& a) {
+  auto follows = [&](const TopoDS_Shape& s, const std::vector<ObjectId>& from, bool cells) {
+    Area r{s, {}};
+    try {
+      auto k = hatching::sourceOf(a.doc, s, from, cells);
+      if (!k.ids.empty()) r.source = k;
+    } catch (const std::exception&) {  // it is filled, and stands alone
+    }
+    return r;
+  };
   if (a.has("in")) {
     std::vector<TopoDS_Shape> curves;
+    std::vector<ObjectId> from;
     for (auto& [id, o] : a.doc.state().objects) {
       if (a.has("obj")) {
         auto ids = a.objects("obj");
@@ -66,7 +123,7 @@ std::vector<TopoDS_Shape> areas(const Answers& a) {
       }
       auto pl = drafting::planeOf(o->shape, a.cplane);
       bool line = !pl;  // a straight line lies in many planes
-      if (line || std::abs(pl->normal().dot(a.cplane.normal())) > 0.9999) curves.push_back(o->shape);
+      if (line || std::abs(pl->normal().dot(a.cplane.normal())) > 0.9999) curves.push_back(o->shape), from.push_back(id);
     }
     auto cs = hatching::cells(curves, a.cplane);
     std::set<std::size_t> in;
@@ -75,22 +132,40 @@ std::vector<TopoDS_Shape> areas(const Answers& a) {
       if (!i) throw GeometryError("a picked point is not inside any closed area");
       in.insert(*i);
     }
-    std::vector<TopoDS_Shape> out;
-    for (auto i : in) out.push_back(cs[i]);
-    if (a.on("CombineRegions") && out.size() > 1) return {hatching::joined(out)};
+    std::vector<Area> out;
+    for (auto i : in) out.push_back(follows(cs[i], from, true));
+    if (a.on("CombineRegions") && out.size() > 1) {
+      Area all;
+      std::vector<TopoDS_Shape> parts;
+      HatchSource s;
+      bool known = true;
+      s.cells = true;
+      for (auto& o : out) {
+        parts.push_back(o.shape), known &= o.source.has_value();
+        if (!o.source) continue;
+        s.seeds.push_back(o.source->seeds[0]);
+        for (auto id : o.source->ids)
+          if (std::find(s.ids.begin(), s.ids.end(), id) == s.ids.end()) s.ids.push_back(id);
+      }
+      all.shape = hatching::joined(parts);
+      if (known) all.source = s;
+      return {all};
+    }
     return out;
   }
-  std::vector<TopoDS_Shape> curves, out;
+  std::vector<TopoDS_Shape> curves;
+  std::vector<ObjectId> from;
+  std::vector<Area> out;
   for (auto id : a.objects("obj")) {
     auto s = shapeOfRef(a.doc, id);
-    if (classify(s) == GeomKind::Curve) curves.push_back(s);
+    if (classify(s) == GeomKind::Curve) curves.push_back(s), from.push_back(id);
     else
-      for (TopExp_Explorer e(s, TopAbs_FACE); e.More(); e.Next()) out.push_back(e.Current());
+      for (TopExp_Explorer e(s, TopAbs_FACE); e.More(); e.Next()) out.push_back(follows(e.Current(), {id}, false));
   }
   if (a.on("AllRegions") && !curves.empty()) {
-    for (auto& c : hatching::cells(curves, a.cplane)) out.push_back(c);
+    for (auto& c : hatching::cells(curves, a.cplane)) out.push_back(follows(c, from, true));
   } else if (!curves.empty()) {
-    for (auto& f : hatching::region(curves)) out.push_back(f);
+    for (auto& f : hatching::region(curves)) out.push_back(follows(f, from, false));
   }
   return out;
 }
@@ -100,7 +175,11 @@ Vec3 baseOf(const Answers& a) { return a.has("base") ? a.point("base") : a.cplan
 std::vector<Object> make(const Answers& a) {
   std::vector<Object> out;
   for (auto& s : areas(a)) {
-    Object o = hatching::make(a.doc, s, a.opt("Pattern").empty() ? "Hatch1" : a.opt("Pattern"), scaleOf(a), a.num("Rotation", 0), baseOf(a), a.cplane, background(a));
+    const bool shaded = !a.opt("Gradient").empty() && a.opt("Gradient") != "None";
+    Object o = hatching::make(a.doc, s.shape, shaded ? "Solid" : a.opt("Pattern").empty() ? "Hatch1" : a.opt("Pattern"), scaleOf(a), a.num("Rotation", 0), baseOf(a), a.cplane, background(a));
+    HatchFill& f = *o.drafting->fill;
+    f.source = s.source, f.gradient = gradientOf(a, f), f.border = a.on("Outline");
+    if (f.border) hatching::rebuild(a.doc, o);
     o.layer = a.doc.state().currentLayer;
     out.push_back(o);
   }
@@ -197,8 +276,20 @@ void registerHatchCommands(CommandRegistry& r) {
       for (auto id : a.objects("obj")) {
         Object o = *a.doc.get(id);
         auto& f = *o.drafting->fill;
-        o.drafting->hatch = hatching::pattern(a.doc, a.opt("Pattern")).name;
-        f.scale = scaleOf(a), f.angle = a.num("Rotation", f.angle), f.background = background(a);
+        // What was not changed stays as each of them has it.
+        const Object& first = *a.doc.get(a.object("obj"));
+        const HatchFill& g = *first.drafting->fill;
+        const bool same = o.id == first.id;
+        const std::string pattern = hatching::pattern(a.doc, a.opt("Pattern")).name;
+        if (same || lower(pattern) != lower(hatching::pattern(a.doc, first.drafting->hatch).name)) o.drafting->hatch = pattern;
+        if (const double s = scaleOf(a); same || std::abs(s - g.scale) > 1e-8 * std::abs(g.scale)) f.scale = s;
+        if (const double r = a.num("Rotation", g.angle); same || std::abs(r - g.angle) > 1e-8) f.angle = r;
+        if (auto b = background(a); same || b != g.background) f.background = b;
+        if (a.on("Outline") != g.border || same) f.border = a.on("Outline");
+        const auto now = gradientOf(a, g, g.gradient ? &*g.gradient : nullptr);
+        if (same) f.gradient = now;
+        else if (now != g.gradient) f.gradient = gradientOf(a, f, f.gradient ? &*f.gradient : nullptr);
+        if (f.gradient) o.drafting->hatch = "Solid";
         hatching::rebuild(a.doc, o);
         out.push_back(o);
       }
@@ -247,29 +338,7 @@ void registerHatchCommands(CommandRegistry& r) {
             std::ifstream f(c.text(0));
             if (!f) throw GeometryError("could not open " + c.text(0));
             const double k = c.text(1) == "Inches" ? 25.4 : 1;
-            std::vector<HatchPattern> got;
-            std::string l;
-            while (std::getline(f, l)) {
-              if (auto p = l.find(';'); p != std::string::npos) l.erase(p);
-              while (!l.empty() && (l.back() == '\r' || l.back() == ' ')) l.pop_back();
-              if (l.empty()) continue;
-              if (l[0] == '*') {
-                HatchPattern p;
-                p.name = l.substr(1, l.find(',') == std::string::npos ? std::string::npos : l.find(',') - 1);
-                got.push_back(p);
-                continue;
-              }
-              if (got.empty()) continue;
-              std::vector<double> v;
-              std::stringstream ss(l);
-              for (std::string t; std::getline(ss, t, ',');) v.push_back(std::strtod(t.c_str(), nullptr));
-              if (v.size() < 5) continue;
-              HatchLine h;
-              h.angleDeg = v[0], h.baseX = v[1] * k, h.baseY = v[2] * k, h.offsetX = v[3] * k, h.offsetY = v[4] * k;
-              for (std::size_t i = 5; i < v.size(); ++i) h.dashes.push_back(std::abs(v[i]) * k);
-              if (std::abs(h.offsetY) > 1e-9) got.back().lines.push_back(h);
-            }
-            std::erase_if(got, [](auto& p) { return p.lines.empty(); });
+            auto got = hatching::readPatterns(f, k);
             if (got.empty()) throw GeometryError("there are no hatch patterns in that file");
             int n = 0;
             c.doc().editState("Hatch patterns", [&](Document::State& s) {
@@ -278,6 +347,19 @@ void registerHatchCommands(CommandRegistry& r) {
                 s.hatches.push_back(p), ++n;
               }
             });
+            // What was drawn with a pattern of that name is drawn again.
+            for (auto id : c.doc().objectIds()) {
+              auto o = c.doc().get(id);
+              if (!hatching::isHatch(*o) || !o->drafting->fill || std::none_of(got.begin(), got.end(), [&](auto& p) { return p.name == o->drafting->hatch; })) continue;
+              Object h = *o;
+              try {
+                hatching::rebuild(c.doc(), h);
+              } catch (const GeometryError& e) {
+                c.print("One hatch stays as it was: " + std::string(e.what()));
+                continue;
+              }
+              c.doc().replace(id, h);
+            }
             c.resultMessage = std::to_string(n) + (n == 1 ? " pattern added" : " patterns added");
           }});
 }

@@ -94,6 +94,9 @@ Object scaled(const Object& src, double f) {
     if (!fill.region.IsNull()) fill.region = xf::apply(fill.region, map);
     fill.plane.origin = times(fill.plane.origin, f);
     fill.scale *= f;
+    if (fill.gradient) fill.gradient->from = times(fill.gradient->from, f), fill.gradient->to = times(fill.gradient->to, f);
+    if (fill.source)
+      for (auto& p : fill.source->seeds) p = times(p, f);
   }
   if (o.drafting && o.drafting->arrows) o.drafting->arrows->size *= f;
   if (o.light) o.light->reach *= f;

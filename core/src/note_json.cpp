@@ -27,6 +27,19 @@ json annotation(const Annotation& a) {
   if (!a.overrides.empty()) j["set"] = a.overrides;
   if (a.measureScale != 1) j["measureScale"] = a.measureScale;
   if (a.textAt) j["textAt"] = v3(*a.textAt);
+  if (a.autoScale != 1) j["autoScale"] = a.autoScale;
+  if (a.through) j["through"] = a.through;
+  if (!a.ties.empty()) {
+    static const char* const kinds[] = {"vertex", "along", "centre", "crossing"};
+    json all = json::array();
+    for (auto& t : a.ties) {
+      json k = {{"kind", kinds[t.kind]}, {"point", t.point}, {"object", t.object}, {"index", t.index}, {"parts", t.parts}};
+      if (t.kind == NoteTie::Along) k["t"] = t.t;
+      if (t.other) k["other"] = t.other, k["otherIndex"] = t.otherIndex;
+      all.push_back(k);
+    }
+    j["ties"] = all;
+  }
   if (!a.refs.empty()) j["refs"] = a.refs, j["value"] = a.value;
   return j;
 }
@@ -41,6 +54,17 @@ Annotation annotation(const json& j) {
   a.refs = j.value("refs", std::vector<ObjectId>{});
   a.value = j.value("value", 0.0);
   a.measureScale = j.value("measureScale", 1.0);
+  a.autoScale = j.value("autoScale", 1.0);
+  if (!(a.autoScale > 0)) a.autoScale = 1;
+  a.through = j.value("through", kNoObject);
+  for (auto& k : j.value("ties", json::array())) {
+    NoteTie t;
+    const std::string kind = k.value("kind", "vertex");
+    t.kind = kind == "along" ? NoteTie::Along : kind == "centre" ? NoteTie::Centre : kind == "crossing" ? NoteTie::Crossing : NoteTie::Vertex;
+    t.point = k.value("point", 0), t.object = k.value("object", kNoObject), t.index = k.value("index", 0), t.parts = k.value("parts", 0), t.t = k.value("t", 0.0);
+    t.other = k.value("other", kNoObject), t.otherIndex = k.value("otherIndex", 0);
+    a.ties.push_back(t);
+  }
   a.style = j.value("style", "Default");
   a.overrides = j.value("set", std::map<std::string, std::string>{});
   if (!j.contains("style")) {
@@ -63,6 +87,17 @@ void writeDrafting(json& j, const DraftingComponent& d) {
     BRepTools::Write(d.fill->region, os);
     j["fill"] = {{"region", os.str()}, {"plane", plane(d.fill->plane)}, {"scale", d.fill->scale}, {"angle", d.fill->angle}};
     if (d.fill->background) j["fill"]["background"] = d.fill->background->toHex();
+    if (d.fill->border) j["fill"]["border"] = true;
+    if (auto& g = d.fill->gradient) {
+      json stops = json::array();
+      for (auto& [t, c] : g->stops) stops.push_back({t, c.toHex()});
+      j["fill"]["gradient"] = {{"kind", g->kind == HatchGradient::Radial ? "radial" : "linear"}, {"stops", stops}, {"from", v3(g->from)}, {"to", v3(g->to)}, {"repeat", g->repeat}, {"reflect", g->reflect}};
+    }
+    if (auto& s = d.fill->source) {
+      json seeds = json::array();
+      for (auto& p : s->seeds) seeds.push_back(v3(p));
+      j["fill"]["source"] = {{"ids", s->ids}, {"seeds", seeds}, {"cells", s->cells}};
+    }
   }
   if (d.arrows) j["arrows"] = {{"start", d.arrows->start}, {"end", d.arrows->end}, {"size", d.arrows->size}};
 }
@@ -77,6 +112,21 @@ void readDrafting(const json& j, DraftingComponent& d) {
     h.plane = plane(f.at("plane"));
     h.scale = f.value("scale", 1.0), h.angle = f.value("angle", 0.0);
     if (f.contains("background")) h.background = Color::fromHex(f["background"].get<std::string>());
+    h.border = f.value("border", false);
+    if (f.contains("gradient")) {
+      auto& g = f["gradient"];
+      HatchGradient r;
+      r.kind = g.value("kind", "linear") == "radial" ? HatchGradient::Radial : HatchGradient::Linear;
+      for (auto& s : g.value("stops", json::array())) r.stops.push_back({s.at(0).get<double>(), Color::fromHex(s.at(1).get<std::string>())});
+      r.from = v3(g.at("from")), r.to = v3(g.at("to")), r.repeat = g.value("repeat", 1.0), r.reflect = g.value("reflect", false);
+      if (r.stops.size() > 1) h.gradient = r;
+    }
+    if (f.contains("source")) {
+      HatchSource s;
+      s.ids = f["source"].value("ids", std::vector<ObjectId>{}), s.cells = f["source"].value("cells", false);
+      for (auto& p : f["source"].value("seeds", json::array())) s.seeds.push_back(v3(p));
+      if (!s.ids.empty() && !s.seeds.empty()) h.source = s;
+    }
     if (!h.region.IsNull()) d.fill = h;
   }
   if (j.contains("arrows")) {

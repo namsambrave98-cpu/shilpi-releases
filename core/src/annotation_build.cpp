@@ -615,6 +615,7 @@ double measure(const Annotation& a) {
 }
 
 std::string formatMeasure(const Annotation& a, double v) {
+  if (a.styled.count("Missing")) return "####";   // what it measured is gone
   if (a.kind == "ArcLength") return "\xE2\x8C\x92" + annotation::formatLength(a, v);  // ⌒
   if (a.kind == "Radius" || a.kind == "Jogged") return "R" + annotation::formatLength(a, v);
   if (a.kind == "Diameter") return "\xC3\x98" + annotation::formatLength(a, v);  // Ø

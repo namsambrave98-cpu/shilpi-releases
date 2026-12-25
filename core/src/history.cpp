@@ -106,7 +106,25 @@ std::set<ObjectId> remake(Document& doc, const std::vector<ObjectId>& outputs,
     Object o = *old;
     o.shape = fresh->shape;
     o.names = fresh->names;
-    if (fresh->annotation) o.annotation = fresh->annotation;
+    if (o.annotation && fresh->annotation) {
+      // Where it lies and what it measures are new; its words, style and settings were given by hand.
+      Annotation& a = *o.annotation;
+      const Annotation& f = *fresh->annotation;
+      if (a.textAt && !a.points.empty() && !f.points.empty()) *a.textAt += f.points[0] - a.points[0];
+      a.kind = f.kind, a.points = f.points, a.plane = f.plane, a.refs = f.refs, a.ties = f.ties;
+      a.measureScale = f.measureScale, a.through = f.through;
+      annotation::resolve(doc, a);
+      o.shape = drafting::build(a);
+    } else if (fresh->annotation) {
+      o.annotation = fresh->annotation;
+    }
+    if (o.drafting && o.drafting->fill && fresh->drafting && fresh->drafting->fill) {
+      HatchFill& h = *o.drafting->fill;
+      const HatchFill& f = *fresh->drafting->fill;
+      h.region = f.region, h.source = f.source;
+      if (std::abs(h.plane.normal().dot(f.plane.normal())) < 1 - 1e-9 || std::abs((f.plane.origin - h.plane.origin).dot(f.plane.normal())) > 1e-6) h.plane = f.plane;
+      hatching::rebuild(doc, o);
+    }
     doc.replace(outputs[i], o);
     changed.insert(outputs[i]);
     gRemade.insert(outputs[i]);
@@ -214,15 +232,24 @@ void afterCommand(Document& doc, const CommandDef& def, const std::vector<InputV
       }
     }
   }
-  // An output changed by a command of its own no longer follows its inputs.
+  // An output changed by a command of its own no longer follows its inputs, unless only its looks
+  // changed: the words and settings of a dimension, the pattern of a hatch.
+  auto looksOnly = [&](const Object& o) {
+    auto* was = doc.committed().objects.get(o.id);
+    if (!was) return false;
+    if (o.annotation && (*was)->annotation) return o.annotation->points == (*was)->annotation->points && o.annotation->plane == (*was)->annotation->plane;
+    auto fill = [](const Object& x) { return x.drafting && x.drafting->fill ? &*x.drafting->fill : nullptr; };
+    auto *a = fill(o), *b = fill(**was);
+    return a && b && a->region.IsSame(b->region);
+  };
   for (auto id : changed) {
     if (fresh.count(id) || gRemade.count(id)) continue;
-    if (auto o = doc.get(id); o && o->history) dropHistory(doc, id);
+    if (auto o = doc.get(id); o && o->history && !looksOnly(*o)) dropHistory(doc, id);
   }
   gRemade.clear();
   update(doc, changed, print);
   gRemade.clear();
-  // Areas, lengths and text fields that depend on what just changed.
+  // Fields that count what there is; all the rest follows when the change is finished (annotation::follow).
   if (auto now = doc.changedInTransaction(); !now.empty()) annotation::refresh(doc, now);
 }
 

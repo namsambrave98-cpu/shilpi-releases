@@ -39,6 +39,8 @@ add_library(akriti_core
   src/tracking.cpp
   src/onefile.cpp
   src/annotation_style.cpp
+  src/annotation_fields.cpp
+  src/annotation_follow.cpp
   src/annotation_build.cpp
   src/annotation_commands.cpp
   src/hatching.cpp

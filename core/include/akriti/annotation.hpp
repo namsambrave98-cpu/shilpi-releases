@@ -51,7 +51,31 @@ void override_(Annotation& a, const std::string& key, const std::string& value);
 void resolve(const Document& doc, Annotation& a);
 // Bring every annotation that measures or names one of `changed` up to date (all of them when empty).
 int refresh(Document& doc, const std::set<ObjectId>& changed = {});
+bool refreshOne(Document& doc, ObjectId id);   // true when it said something else
 bool hasFields(const std::string& text);
+// The fields to choose from in a window: what each is, its code ("@" stands for an object) and its group.
+struct Field {
+  std::string name, code, group;
+};
+const std::vector<Field>& fieldList();
+std::string fieldCode(const Field& f, ObjectId object = kNoObject);   // "%<Area(\"#12\")>%"
+
+// ---- following what they were placed on
+// New dimensions are tied to the objects their points lie on while this is on.
+bool tying();
+void setTying(bool on);
+// Tie the points of a dimension to what lies there: to one of `on` when given, else to anything seen.
+bool tie(const Document& doc, Annotation& a, const std::vector<ObjectId>& on = {});
+// Every object it measures, names in a field, is tied to or reads through.
+std::set<ObjectId> measured(const Annotation& a);
+// Give the objects it measures other numbers. `elsewhere`: it is in another document now, and what
+// `to` does not know (kNoObject) is not there: those words stay as they are.
+void renumber(Annotation& a, const std::function<ObjectId(ObjectId)>& to, bool elsewhere = false);
+// Bring dimensions and hatches along with what changed since `before`. Document calls it by itself.
+void follow(Document& doc, const Document::State& before);
+// The points to drag a note by: its own, then the middle of its text, or for plain text its right-hand end.
+std::vector<Vec3> grips(const Annotation& a);
+void moveGrip(Annotation& a, int i, const Vec3& to);   // annotation::resolve and drafting::build come after
 // Words in a block that each use fills in for itself: %<BlockAttributeText("key","prompt","default")>%,
 // or %<UserText("block","key","prompt","default")>%. The use keeps them in its user text.
 struct Attribute {

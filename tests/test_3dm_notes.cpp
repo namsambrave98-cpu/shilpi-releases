@@ -166,3 +166,35 @@ TEST_CASE(".3dm: a table goes out as lines and texts, arrowheads on a curve stay
   CHECK(texts == 4);
   CHECK(arrows == 1);
 }
+
+TEST_CASE(".3dm: gradients, dot sizes, and what dimensions and hatches follow") {
+  if (!io::has3dmSupport()) return;
+  Document d;
+  auto r = run(d, "Rectangle 0,0 100,50")[0];
+  run(d, "Hatch #1 enter Gradient=Linear Colours=\"#102030 #ff8000 #ffffff\" Repeat=3 Rotation=0 enter");
+  run(d, "Hatch #1 enter Pattern=Grid Outline=Yes enter");
+  run(d, "Dim 0,0 100,0 50,-15");
+  run(d, "Dot TextHeight=20 A1 130,60");
+  auto e = through(d, tempFile("akriti_follow.3dm"));
+  ObjectPtr shaded, grid, dim, dot, box;
+  for (auto& [id, o] : e.state().objects) {
+    if (hatching::isHatch(*o)) (o->drafting->fill->gradient ? shaded : grid) = o;
+    else if (o->annotation) (o->annotation->kind == "Dot" ? dot : dim) = o;
+    else box = o;
+  }
+  REQUIRE((shaded && grid && dim && dot && box));
+  const auto &g = *shaded->drafting->fill->gradient, &was = *d.get(2)->drafting->fill->gradient;
+  CHECK(g.kind == HatchGradient::Linear);
+  CHECK(g.stops == was.stops);
+  CHECK(g.repeat == 3);
+  CHECK_FALSE(g.reflect);
+  CHECK((g.to - was.to).length() < 1e-6);
+  CHECK(grid->drafting->fill->border);
+  CHECK(annotation::number(*dot->annotation, "TextHeight") == 20);
+  CHECK(dim->annotation->ties.size() == 2);
+  run(e, "Scale1D #" + std::to_string(box->id) + " enter 0,0 2 10,0");
+  CHECK(e.get(dim->id)->annotation->display == "200");
+  CHECK(geom::area(e.get(grid->id)->drafting->fill->region) == doctest::Approx(10000));
+  CHECK(e.get(shaded->id)->drafting->fill->gradient->to.x == doctest::Approx(200));
+  (void)r;
+}

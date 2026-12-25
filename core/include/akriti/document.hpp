@@ -125,14 +125,34 @@ struct ClipOptions {
 
 // Draft persona data: how the object prints on a sheet.
 // What a hatch fills and how. The object's shape is made from this by hatching::build.
+// Colours that run into one another over a hatch, in place of a pattern.
+struct HatchGradient {
+  enum Kind { Linear, Radial } kind = Linear;
+  std::vector<std::pair<double, Color>> stops;  // 0 at `from` to 1 at `to`, in order; at least two
+  Vec3 from, to{1, 0, 0};             // Radial: the centre, and a point where the last colour is reached
+  double repeat = 1;                  // how many times the colours run between the two points
+  bool reflect = false;               // every other run goes backwards
+  bool operator==(const HatchGradient&) const = default;
+};
+// The curves and faces a hatch was made from: it is drawn again when they change.
+struct HatchSource {
+  std::vector<ObjectId> ids;          // objects, or faces of them
+  std::vector<Vec3> seeds;            // points in the areas it fills
+  bool cells = false;                 // the areas the curves cut out between them, not their insides
+  bool operator==(const HatchSource&) const = default;
+};
 struct HatchFill {
   TopoDS_Shape region;                // flat faces, with holes
   Plane plane;                        // the pattern starts at its origin and turns with its x axis
   double scale = 1;                   // model mm for one mm of pattern
   double angle = 0;                   // degrees
   std::optional<Color> background;
+  std::optional<HatchGradient> gradient;  // drawn over the background; the pattern is then Solid
+  bool border = false;                // its outline is drawn as well
+  std::optional<HatchSource> source;  // what it follows
   bool operator==(const HatchFill& o) const {
-    return region.IsEqual(o.region) && plane == o.plane && scale == o.scale && angle == o.angle && background == o.background;
+    return region.IsEqual(o.region) && plane == o.plane && scale == o.scale && angle == o.angle && background == o.background &&
+           gradient == o.gradient && border == o.border && source == o.source;
   }
 };
 
@@ -166,6 +186,7 @@ struct TextRun {
   Vec3 at, dir{1, 0, 0};              // on the baseline; reading direction
   double height = 3.5;                // of a capital letter, model mm
   int align = 0;                      // -1 starts at `at`, 0 centred on it, 1 ends at it
+  int look = 0;                       // beside the settings of the whole text: 1 bold, 2 italic, 4 underlined
   bool operator==(const TextRun&) const = default;
 };
 struct AnnotationFill {
@@ -173,6 +194,19 @@ struct AnnotationFill {
   bool mask = false;                  // drawn behind the text: `color`, or the view's own background
   std::optional<Color> color;         // empty: the object's colour
   bool operator==(const AnnotationFill&) const = default;
+};
+
+// What a point of a dimension was placed on. The point goes along when that object changes.
+struct NoteTie {
+  enum Kind { Vertex, Along, Centre, Crossing } kind = Vertex;  // Crossing: where two straight edges meet
+  int point = 0;                      // of Annotation::points
+  ObjectId object = kNoObject;
+  int index = 0;                      // which vertex or edge of the object, from 1
+  double t = 0;                       // Along: where on the edge, 0 to 1
+  ObjectId other = kNoObject;         // Crossing: the second edge
+  int otherIndex = 0;
+  int parts = 0;                      // vertices and edges of the object then: with another number the index means nothing
+  bool operator==(const NoteTie&) const = default;
 };
 
 // Text, dimensions and leaders. The defining points are kept so the object can be
@@ -188,6 +222,9 @@ struct Annotation {
   std::optional<Vec3> textAt;         // where the text was moved to by hand
   std::vector<ObjectId> refs;         // the objects an area, length or volume is measured from
   double measureScale = 1;            // times the measured length: a dimension on a page over a 1:10 detail says 10x
+  std::vector<NoteTie> ties;          // what its points were placed on
+  ObjectId through = kNoObject;       // on a page: the detail its lengths are read through
+  double autoScale = 1;               // the scale in the model, where neither its style nor its own settings give one
   // Kept up to date by annotation::refresh:
   std::map<std::string, std::string> styled;     // the style's settings, so it can be rebuilt anywhere
   std::map<std::string, std::string> fields;     // what each field of the text says now
@@ -467,6 +504,14 @@ class Document {
   std::uint64_t contentCounter() const { return contentCounter_; }
   // Increases on every undo and redo.
   std::uint64_t restoreCounter() const { return restoreCounter_; }
+  // Objects added in the open transaction that were made from another: its revision, and the number it
+  // had (kNoObject when whoever added it had cleared that).
+  struct Copied {
+    std::uint64_t revision;
+    ObjectId id, was;
+  };
+  const std::vector<Copied>& copies() const { return copies_; }
+  bool isElsewhere(std::uint64_t revision) const { return revision >> 36 != revision_ >> 36; }  // of an object of another document
   // Called after every committed change, undo or redo.
   void onChanged(std::function<void()> cb) { listeners_.push_back(std::move(cb)); }
 
@@ -479,6 +524,7 @@ class Document {
     State before;
   };
   struct AutoTx;
+  void followUp();                    // what depends on objects changed in the innermost transaction
   void touch();
   void notify();
   std::uint64_t nextRevision() { return ++revision_; }
@@ -491,6 +537,8 @@ class Document {
   int txDepth_ = 0;
   std::vector<std::pair<State, bool>> txNested_;  // state and dirty flag where each inner transaction began
   bool txDirty_ = false;
+  bool following_ = false;                        // dimensions and hatches are being brought up to date
+  std::vector<Copied> copies_;
   std::vector<Step> undo_;
   std::vector<Step> redo_;
   std::size_t undoLimit_ = 500;

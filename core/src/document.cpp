@@ -1,3 +1,4 @@
+#include <akriti/annotation.hpp>
 #include <akriti/document.hpp>
 #include <akriti/mesh.hpp>
 #include <akriti/geometry.hpp>
@@ -328,6 +329,7 @@ struct Document::AutoTx {
 
 ObjectId Document::add(Object obj) {
   AutoTx tx(*this, "Add");
+  const ObjectId was = obj.id;
   if (obj.id == kNoObject || state_.objects.count(obj.id)) obj.id = nextId_++;
   else if (obj.id >= nextId_) nextId_ = obj.id + 1;
   if (!layer(obj.layer)) obj.layer = state_.currentLayer;
@@ -335,6 +337,7 @@ ObjectId Document::add(Object obj) {
   if (obj.revision == 0 && obj.space == 0) obj.space = view_.space();
   subd::follow(obj);
   mapping::follow(obj);
+  if (obj.revision > 1) copies_.push_back({obj.revision, obj.id, was});
   obj.revision = nextRevision();
   ObjectId id = obj.id;
   state_.objects.set(id, std::make_shared<const Object>(std::move(obj)));
@@ -484,6 +487,7 @@ void Document::begin(const std::string& label) {
     txLabel_ = label;
     txDirty_ = false;
     txNested_.clear();
+    copies_.clear();
   } else {
     // A transaction inside another (a command run by a script): remember where it began,
     // so a failure undoes only this command.
@@ -499,8 +503,19 @@ std::set<ObjectId> Document::changedInTransaction() const {
   return out;
 }
 
+void Document::followUp() {
+  if (following_ || !txDirty_) return;
+  following_ = true;
+  try {
+    annotation::follow(*this, txNested_.empty() ? txStart_ : txNested_.back().first);
+  } catch (...) {  // the change itself stands, whatever happens to a dimension of it
+  }
+  following_ = false;
+}
+
 void Document::commit() {
   if (txDepth_ == 0) return;
+  followUp();
   if (--txDepth_ > 0) {
     if (!txNested_.empty()) txNested_.pop_back();
     return;
@@ -515,6 +530,7 @@ void Document::commit() {
 
 void Document::commitQuiet() {
   if (txDepth_ != 1) return commit();  // inside another step it belongs to that step
+  followUp();
   txDepth_ = 0;
   txNested_.clear();
   txStart_ = State{};

@@ -6,6 +6,7 @@
 
 #include <akriti/clipping.hpp>
 #include <akriti/geometry.hpp>
+#include <akriti/hatching.hpp>
 #include <akriti/layers.hpp>
 #include <akriti/layouts.hpp>
 #include <akriti/materials.hpp>
@@ -177,7 +178,12 @@ struct Reader::Impl {
         hl.angleDeg = l.AngleDegrees();
         hl.baseX = l.Base().x * k, hl.baseY = l.Base().y * k;
         hl.offsetX = l.Offset().x * k, hl.offsetY = l.Offset().y * k;
-        for (int d = 0; d < l.DashCount(); ++d) hl.dashes.push_back(std::abs(l.Dash(d)) * k);
+        std::vector<double> given;
+        for (int d = 0; d < l.DashCount(); ++d) given.push_back(l.Dash(d) * k);
+        double lead = 0;
+        auto dashes = hatching::strokes(given, lead);
+        if (!dashes) continue;
+        hl.dashes = *dashes, hl.baseX += lead * std::cos(hl.angleDeg * kPi / 180), hl.baseY += lead * std::sin(hl.angleDeg * kPi / 180);
         p.lines.push_back(hl);
       }
       auto alike = [](const HatchPattern& a, const HatchPattern& b) {

@@ -1,5 +1,6 @@
 // Akriti core: dimensions, text, leaders, their styles, and the small drafting tools around them.
 #include <akriti/annotation.hpp>
+#include <akriti/mesh.hpp>
 #include <akriti/modelling.hpp>
 #include <akriti/surfaces.hpp>
 
@@ -37,16 +38,34 @@ std::string num9(double v) {
   std::snprintf(b, sizeof b, "%.9g", v);
   return b;
 }
-// "\n" typed on the command line is a new line.
-std::string unescape(std::string s) {
-  for (std::size_t p = 0; (p = s.find("\\n", p)) != std::string::npos; ++p) s.replace(p, 2, "\n");
-  for (std::size_t p = 0; (p = s.find("\\t", p)) != std::string::npos; ++p) s.replace(p, 2, "\t");
-  return s;
+// "\n" typed on the command line is a new line and "\t" a tab. One more backslash in front keeps
+// the letters: C:\\new for C:\new.
+std::string unescape(const std::string& s) {
+  std::string out;
+  for (std::size_t i = 0; i < s.size();) {
+    std::size_t k = i;
+    while (k < s.size() && s[k] == '\\') ++k;
+    const std::size_t n = k - i;
+    if (n && k < s.size() && (s[k] == 'n' || s[k] == 't')) {
+      out += n == 1 ? std::string(1, s[k] == 'n' ? '\n' : '\t') : std::string(n - 1, '\\') + s[k];
+      i = k + 1;
+    } else if (n) {
+      out.append(n, '\\'), i = k;
+    } else {
+      out += s[i++];
+    }
+  }
+  return out;
 }
-std::string escape(std::string s) {
-  for (std::size_t p = 0; (p = s.find('\n', p)) != std::string::npos; p += 2) s.replace(p, 1, "\\n");
-  for (std::size_t p = 0; (p = s.find('\t', p)) != std::string::npos; p += 2) s.replace(p, 1, "\\t");
-  return s;
+std::string escape(const std::string& s) {
+  std::string out;
+  for (std::size_t i = 0; i < s.size(); ++i) {
+    if (s[i] == '\n') out += "\\n";
+    else if (s[i] == '\t') out += "\\t";
+    else out += s[i];
+    if (s[i] == '\\' && i + 1 < s.size() && (s[i + 1] == 'n' || s[i + 1] == 't')) out += '\\';
+  }
+  return out;
 }
 
 std::string lower(std::string s) {
@@ -129,6 +148,19 @@ std::optional<Round> roundAt(const TopoDS_Shape& s, const Vec3& p) {
   }
   return out;
 }
+bool closedMesh(const Object& o) {
+  auto m = mesh::of(o.shape);
+  return m && mesh::closed(*m);
+}
+// The layer of SetDimensionLayer: by its name, or by its number when it was renamed since.
+const Layer* dimensionLayer(const Document& d) {
+  auto& notes = d.state().notes;
+  auto it = notes.find("akriti.dimensionLayer");
+  if (it == notes.end()) return nullptr;
+  if (auto* l = d.layerByName(it->second)) return l;
+  auto id = notes.find("akriti.dimensionLayerId");
+  return id == notes.end() ? nullptr : d.layer(LayerId(std::atoi(id->second.c_str())));
+}
 bool curveOnly(const Object& o) { return isCurve(o) && !o.annotation; }
 
 // ---- making them
@@ -174,8 +206,10 @@ double scaleToRead(const Document& doc, const Annotation& n) {
   // One size of letters in a model: the last one's, unless the model has far outgrown it.
   double last = 0;
   for (auto& [id, o] : doc.state().objects)
-    if (o->space == 0 && o->annotation && o->annotation->style == n.style)
+    if (o->space == 0 && o->annotation && o->annotation->style == n.style) {
       if (auto k = o->annotation->overrides.find("ModelScale"); k != o->annotation->overrides.end()) last = std::atof(k->second.c_str());
+      else if (o->annotation->autoScale != 1) last = o->annotation->autoScale;
+    }
   if (last > 0 && best <= last * 5 && last <= best * 5) return last;
   return best;
 }
@@ -183,31 +217,35 @@ double scaleToRead(const Document& doc, const Annotation& n) {
 void finish(const Document& doc, Annotation& n) {
   // On a page over a detail, a dimension measures the model behind it.
   n.measureScale = measureScaleAt(doc, n);
-  if (doc.view().space() != 0) n.styled["OnPage"] = "Yes";
+  if (auto in = detailUnder(doc, n)) n.through = in->id;
+  if (doc.view().space() != 0) n.styled["OnPage"] = std::to_string(doc.view().space());
   annotation::resolve(doc, n);
   // Sizes on a page are sizes on paper: the scale for the model is not for them.
   if (doc.view().space() != 0 && annotation::number(n, "ModelScale") != 1) annotation::override_(n, "ModelScale", "1");
   const AnnotationStyle* style = annotation::find(doc, n.style);
-  if (doc.view().space() == 0 && (drafting::isDimension(n) || n.kind == "Leader") && !n.overrides.count("ModelScale") &&
-      !(style && style->set.count("ModelScale"))) {
-    if (const double k = scaleToRead(doc, n); k > 1) annotation::override_(n, "ModelScale", num9(k));
-  }
+  // Text typed with a height of its own has the height that was asked for.
+  const bool sized = (n.kind == "Text" && n.overrides.count("TextHeight")) || n.kind == "Dot" || (doc.view().space() == 0 && n.through);
+  if (doc.view().space() == 0 && !sized && !n.overrides.count("ModelScale") && !(style && style->set.count("ModelScale"))) n.autoScale = std::max(1.0, scaleToRead(doc, n));
 }
-ObjectId keep(CommandContext& c, Annotation n) {
+// `on`: the objects it was made from, for its points to follow.
+ObjectId keep(CommandContext& c, Annotation n, const std::vector<ObjectId>& on = {}) {
   finish(c.doc(), n);
+  if (annotation::tying() && !annotation::tie(c.doc(), n, on) && !on.empty()) annotation::tie(c.doc(), n);
+  bool split = false;
+  detailUnder(c.doc(), n, &split);
+  if (split && drafting::isDimension(n) && n.kind != "Angle" && n.kind != "CentreMark")
+    c.print("Its points do not lie in one detail with a scale, so it measures the paper");
   Object o;
   o.shape = drafting::build(n);
   o.annotation = n;
   o.layer = c.doc().state().currentLayer;
   ObjectId id = c.doc().add(o);
   if (drafting::isDimension(n)) {
-    auto& notes = c.doc().state().notes;
-    if (auto it = notes.find("akriti.dimensionLayer"); it != notes.end())
-      if (auto* l = c.doc().layerByName(it->second)) {
-        Object k = *c.doc().get(id);
-        k.layer = l->id;
-        c.doc().replace(id, k);
-      }
+    if (auto* l = dimensionLayer(c.doc())) {
+      Object k = *c.doc().get(id);
+      k.layer = l->id;
+      c.doc().replace(id, k);
+    }
   }
   c.created.push_back(id);
   return id;
@@ -322,7 +360,7 @@ void addLinear(CommandRegistry& r, const char* name, std::vector<std::string> al
   d.run = [notes](CommandContext& c) {
     auto a = c.a();
     auto ns = notes(a);
-    for (auto& n : ns) keep(c, n);
+    for (auto& n : ns) keep(c, n, a.has("crv") ? std::vector<ObjectId>{a.object("crv")} : std::vector<ObjectId>{});
     if (ns.size() == 1) c.resultMessage = c.doc().get(c.created.back())->annotation->display;
   };
   d.preview = [notes](CommandContext& c, CommandPreview& out) {
@@ -378,7 +416,7 @@ void addRound(CommandRegistry& r, const char* name, std::vector<std::string> ali
     return n;
   };
   d.run = [make](CommandContext& c) {
-    keep(c, make(c.a()));
+    keep(c, make(c.a()), {c.a().object("crv")});
     c.resultMessage = c.doc().get(c.created.back())->annotation->display;
   };
   d.preview = [make](CommandContext& c, CommandPreview& out) {
@@ -471,7 +509,7 @@ std::vector<Object> pieces(const Document& doc, const Object& src) {
       t.kind = "Text", t.text = run.text, t.style = src.annotation->style;
       t.points = {run.at};
       t.plane = {run.at, run.dir, src.annotation->plane.normal().cross(run.dir).normalized()};
-      if (src.annotation->styled.count("OnPage")) t.styled["OnPage"] = "Yes";
+      if (src.annotation->styled.count("OnPage")) t.styled["OnPage"] = src.annotation->styled.at("OnPage");
       annotation::resolve(doc, t);
       annotation::override_(t, "TextHeight", num9(run.height * annotation::sizeMm(t) / annotation::number(t, "ModelScale")));
       annotation::override_(t, "HorizontalAlign", run.align < 0 ? "Left" : run.align > 0 ? "Right" : "Center");
@@ -590,7 +628,11 @@ void registerAnnotationCommands(CommandRegistry& r) {
       return sketch(a, "Angle", {v, leg(a0, a1, da, u), leg(b0, b1, db, w), loc});
     };
     d.run = [make](CommandContext& c) {
-      keep(c, make(c.a()));
+      auto a = c.a();
+      std::vector<ObjectId> on;
+      for (const char* k : {"l1", "l2"})
+        if (a.has(k)) on.push_back(a.object(k));
+      keep(c, make(a), on);
       c.resultMessage = c.doc().get(c.created.back())->annotation->display;
     };
     d.preview = [make](CommandContext& c, CommandPreview& out) {
@@ -680,10 +722,10 @@ void registerAnnotationCommands(CommandRegistry& r) {
   auto notNote = [](const Object& o) { return !o.annotation && notEmpty(o); };
   addMeasured("DimCurveLength", "Length of curves, written on a leader or as text; follows the curves", "Select curves to measure", "CurveLength",
               [](const Object& o) { return curveOnly(o); });
-  addMeasured("DimArea", "Area of closed curves, surfaces, solids or hatches; follows them", "Select objects to measure", "Area",
-              [notNote](const Object& o) { return notNote(o) && (hasFaces(o) || hatching::isHatch(o) || (isCurve(o) && drafting::isClosed(o.shape))); });
-  addMeasured("DimVolume", "Volume of solids, written on a leader or as text; follows them", "Select solids to measure", "Volume",
-              [notNote](const Object& o) { return notNote(o) && isSolid(o); });
+  addMeasured("DimArea", "Area of closed curves, surfaces, solids, meshes or hatches; follows them", "Select objects to measure", "Area",
+              [notNote](const Object& o) { return notNote(o) && (hasFaces(o) || o.kind() == GeomKind::Mesh || hatching::isHatch(o) || (isCurve(o) && drafting::isClosed(o.shape))); });
+  addMeasured("DimVolume", "Volume of solids and closed meshes, written on a leader or as text; follows them", "Select solids or closed meshes to measure", "Volume",
+              [notNote](const Object& o) { return notNote(o) && (isSolid(o) || (o.kind() == GeomKind::Mesh && closedMesh(o))); });
 
   // ---- DimCreaseAngle
   {
@@ -772,7 +814,7 @@ void registerAnnotationCommands(CommandRegistry& r) {
         annotation::resolve(c.doc(), n);
         annotation::override_(n, "CentreMark", a.opt("Type"));
         if (!a.opt("Size").empty()) annotation::override_(n, "CentreMarkSize", a.opt("Size"));
-        keep(c, n);
+        keep(c, n, {id});
       }
     };
     addCmd(r, d);
@@ -933,9 +975,11 @@ void registerAnnotationCommands(CommandRegistry& r) {
     d.name = "FindText", d.group = "Drafting", d.help = "Select text, dimensions, leaders and dots with given words, and replace the words if you like";
     d.inputs = {text("Text to find")};
     d.next = [](const Answers& a) -> Next {
+      auto with = Opt::text("With", "").as("Replace with");
+      with.remember = false;
       if (!a.has("text"))
-        return keyed(text("Text to find"), "text", {Opt::toggle("MatchCase", false), Opt::toggle("WholeText", false), Opt::toggle("Replace", false)});
-      if (a.on("Replace") && !a.has("with")) {
+        return keyed(text("Text to find"), "text", {Opt::toggle("MatchCase", false), Opt::toggle("WholeWord", false).as("Whole words only"), Opt::toggle("WholeText", false), Opt::toggle("Replace", false), with});
+      if (a.on("Replace") && !a.has("with") && a.opt("With").empty()) {
         auto s = keyed(text("Replace with"), "with");
         s.minCount = 0;
         return s;
@@ -950,20 +994,46 @@ void registerAnnotationCommands(CommandRegistry& r) {
       };
       const std::string what = low(a.text("text"));
       if (what.empty()) throw GeometryError("type the words to look for");
+      auto letter = [](const std::string& t, std::size_t p) { return p < t.size() && (std::isalnum((unsigned char)t[p]) || t[p] == '_' || (unsigned char)t[p] >= 0x80); };
+      auto next = [&](const std::string& t, std::size_t p) {
+        while ((p = t.find(what, p)) != std::string::npos && a.on("WholeWord") && ((p && letter(t, p - 1) && letter(t, p)) || (letter(t, p + what.size()) && letter(t, p + what.size() - 1)))) ++p;
+        return p;
+      };
       std::vector<ObjectId> hits;
       for (auto id : c.doc().objectIds()) {
         auto o = c.doc().get(id);
         if (!o->annotation || !c.doc().isSelectable(*o)) continue;
         auto t = low(o->annotation->display.empty() ? o->annotation->text : o->annotation->display);
-        if (a.on("WholeText") ? t == what : t.find(what) != std::string::npos) hits.push_back(id);
+        if (a.on("WholeText") ? t == what : next(t, 0) != std::string::npos) hits.push_back(id);
       }
       c.doc().selectOnly(hits);
-      if (a.on("Replace"))
-        changeNotes(c, hits, [&](Annotation& n) {
-          std::string t = low(n.text), with = unescape(a.text("with"));
-          for (std::size_t p = 0; (p = t.find(what, p)) != std::string::npos; p += with.size()) n.text.replace(p, what.size(), with), t.replace(p, what.size(), with);
-        });
-      else c.resultMessage = std::to_string(hits.size()) + " found";
+      if (!a.on("Replace")) {
+        c.resultMessage = std::to_string(hits.size()) + " found";
+        return;
+      }
+      const std::string with = unescape(a.has("with") ? a.text("with") : a.opt("With"));
+      changeNotes(c, hits, [&](Annotation& n) {
+        if (a.on("WholeText")) {
+          if (low(n.text) == what) n.text = with;
+          return;
+        }
+        // Only words that were typed: not the letters of a field, nor the sign of the measured figure.
+        std::string out;
+        for (std::size_t p = 0; p < n.text.size();) {
+          std::size_t e = std::min(n.text.find("%<", p), n.text.find("<>", p));
+          std::string part = n.text.substr(p, e == std::string::npos ? e : e - p);
+          for (std::size_t q = 0; (q = next(low(part), q)) != std::string::npos; q += with.size()) part.replace(q, what.size(), with);
+          out += part;
+          if (e == std::string::npos) break;
+          const bool field = n.text.compare(e, 2, "%<") == 0;
+          std::size_t end = field ? n.text.find(">%", e) : e;
+          end = end == std::string::npos ? n.text.size() : end + 2;
+          out += n.text.substr(e, end - e), p = end;
+        }
+        n.text = out;
+      });
+      if (c.created.size() < hits.size())
+        c.resultMessage += "; " + std::to_string(hits.size() - c.created.size()) + " more only show the words in a measured figure or a field";
     };
     addCmd(r, d);
   }
@@ -1008,12 +1078,14 @@ void registerAnnotationCommands(CommandRegistry& r) {
       std::string n = c.text(0);
       if (lower(n) == "current") {
         c.doc().removeNote("akriti.dimensionLayer");
+        c.doc().removeNote("akriti.dimensionLayerId");
         c.resultMessage = "New dimensions go on the current layer";
         return;
       }
       auto* l = c.doc().layerByName(n);
       LayerId id = l ? l->id : c.doc().addLayer(n);
       c.doc().setNote("akriti.dimensionLayer", c.doc().layerPath(id));
+      c.doc().setNote("akriti.dimensionLayerId", std::to_string(id));
       c.resultMessage = "New dimensions go on " + c.doc().layerPath(id);
     };
     addCmd(r, d);
@@ -1137,8 +1209,17 @@ void registerAnnotationCommands(CommandRegistry& r) {
     d.run = [](CommandContext& c) {
       auto src = c.doc().get(c.object(1));
       changeNotes(c, c.objects(0), [&](Annotation& n) {
-        n.style = src->annotation->style;
-        n.overrides = src->annotation->overrides;
+        const Annotation& s = *src->annotation;
+        auto own = s.overrides;
+        // How large a dot is on the screen, and where one text sits, say nothing about the other.
+        auto keepOwn = [&](const char* k) {
+          own.erase(k);
+          if (auto it = n.overrides.find(k); it != n.overrides.end()) own[k] = it->second;
+        };
+        if ((s.kind == "Dot") != (n.kind == "Dot")) keepOwn("TextHeight");
+        if (s.kind != n.kind)
+          for (const char* k : {"WrapWidth", "HorizontalAlign", "VerticalAlign", "Prefix", "Suffix"}) keepOwn(k);
+        n.style = s.style, n.overrides = own, n.autoScale = s.autoScale;
       });
     };
     addCmd(r, d);
@@ -1246,6 +1327,13 @@ void registerAnnotationCommands(CommandRegistry& r) {
       std::string n = c.text(0) == "Current" ? c.doc().state().annotationStyle : c.text(0);
       auto* f = annotation::styleField(c.text(1));
       if (!f) throw GeometryError("there is no setting called " + c.text(1));
+      std::string known;
+      bool there = false;
+      for (auto& s : annotation::styles(c.doc())) {
+        if (lower(s.name) == lower(n)) n = s.name, there = true;
+        known += (known.empty() ? "" : ", ") + s.name;
+      }
+      if (!there) throw GeometryError("there is no annotation style called " + n + " (" + known + "); NewAnnotationStyle and DupAnnotationStyle make one");
       auto* have = annotation::find(c.doc(), n);
       AnnotationStyle s = have ? *have : AnnotationStyle{n, {}};
       s.set[f->key] = annotation::checked(*f, c.text(2));

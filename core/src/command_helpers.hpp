@@ -288,21 +288,30 @@ inline void replaceByPieces(CommandContext& c, ObjectId id, const std::vector<To
 }
 
 // On a page, a dimension whose points all lie in one scaled detail reads in the model's lengths.
-inline double measureScaleAt(const Document& d, const Annotation& a) {
+// `split`: its points lie in different details, or in one with perspective, so it can only measure the paper.
+inline ObjectPtr detailUnder(const Document& d, const Annotation& a, bool* split = nullptr) {
   const ViewContext v = d.view();
-  if (!v.layout || v.detail || a.kind == "Text" || a.kind == "Leader" || a.kind == "Angle") return a.measureScale;
+  if (!v.layout || v.detail || a.kind == "Text" || a.kind == "Leader") return nullptr;
   ObjectPtr in;
   const std::size_t n = std::min<std::size_t>(a.points.size(), 2);   // the third point only places the line
   for (std::size_t i = 0; i < n; ++i) {
     auto at = layouts::detailAt(d, v.layout, a.points[i].x, a.points[i].y);
-    if (!at || (in && in != at)) return a.measureScale;
+    if (split && i && at != in) *split = true;
+    if (!at || (in && in != at)) return nullptr;
     in = at;
   }
-  return in && in->detail->isParallel() ? in->detail->scale : a.measureScale;
+  if (in && in->detail->isParallel()) return in;
+  if (split && in) *split = true;
+  return nullptr;
+}
+inline double measureScaleAt(const Document& d, const Annotation& a) {
+  auto in = a.kind == "Angle" ? nullptr : detailUnder(d, a);
+  return in ? in->detail->scale : a.measureScale;
 }
 
 inline ObjectId addAnnotation(CommandContext& c, Annotation a) {
   a.measureScale = measureScaleAt(c.doc(), a);
+  if (auto in = detailUnder(c.doc(), a)) a.through = in->id;
   Object o;
   o.shape = drafting::build(a);
   o.annotation = a;
