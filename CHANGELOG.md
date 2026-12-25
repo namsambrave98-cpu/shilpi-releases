@@ -1,6 +1,8 @@
 # Changes
 
 ## Next
+- Added: `Sphere` through `4Point` or `FitPoints`; `Ellipsoid` by `Diameter`, `Corner` or `FromFoci`;
+  `Pyramid` with `Circumscribed`, `Edge`, `Star` and `Solid=No`. All three show what they are making.
 - Changed: `Trim` and `Split` go on past a pick or an object that is not crossed, and say how many.
 - Changed: `BooleanDifference` gives parts cut clean apart as separate objects; `DeleteInput=No` keeps the originals.
 - Added: `Revolve` takes Enter at the end of the axis (straight up) and a `StartAngle`.

@@ -245,7 +245,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `EditLightByHighlight` |  | Model | Move a light so that its highlight falls where you click, seen from this view |
 | `EditMapping` |  | All | Change a mapping channel by typing numbers |
 | `Ellipse` | El | All | Ellipse by centre and radii, or by Diameter, Corner or FromFoci |
-| `Ellipsoid` |  | Model | Ellipsoid by centre and three radii along the construction plane axes |
+| `Ellipsoid` |  | Model | Ellipsoid by centre and three radii, or by Diameter, Corner or FromFoci |
 | `EMap` |  | All | Environment map analysis in shaded views |
 | `EMapOff` |  | All | Turn the environment map off |
 | `EnableClippingPlane` |  | Model | Let clipping planes cut the view being worked in, or every view |
@@ -561,7 +561,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `PurgeLayers` |  | All | Delete layers that have no objects on them |
 | `PurgeRefObjects` |  | All | Take out blocks linked to files that nothing uses |
 | `PushPull` | ExtrudeFace | Model | Pull a flat face out to add to a solid, or push it in to cut |
-| `Pyramid` |  | Model | Pyramid on a regular polygon base |
+| `Pyramid` |  | Model | Pyramid on a regular polygon base (Circumscribed, Edge, Star); Solid |
 | `QuadrangulateMesh` |  | All | Merge pairs of mesh triangles into quads where they are flat enough |
 | `QuadRemesh` |  | All | Even four-sided faces over a mesh, a surface or a solid |
 | `Radiate` |  | Model | Make a SubD the same all the way round: one slice of it, repeated |
@@ -825,7 +825,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `SoftEditSrf` |  | All | Pull a place on a surface; the surface around it follows less and less |
 | `SoftMove` |  | All | Move objects with a falloff: those near the point, curve or surface move most |
 | `SoftTransform` |  | All | Move, turn or scale objects with a falloff: those near the point change most |
-| `Sphere` | Sph | Model | Sphere by centre and radius (or Diameter), or through 2Point or 3Point |
+| `Sphere` | Sph | Model | Sphere by centre and radius (or Diameter), through 2Point, 3Point or 4Point, or FitPoints |
 | `SphereTangentToThreeSurfaces` |  | Model | Sphere of a radius that touches three surfaces |
 | `Spiral` |  | All | Spiral from one radius to another along an axis; a zero-length axis makes a flat spiral |
 | `Split` |  | All | Cut curves, surfaces or solids into pieces where cutting objects cross them |

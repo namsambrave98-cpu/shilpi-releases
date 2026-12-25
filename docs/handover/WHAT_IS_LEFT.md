@@ -304,8 +304,8 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 ### High
 
 - DirectionConstraint: the round solids stand Vertical or go AroundCurve now; None (axis to the picked point) is missing, and Pyramid and TruncatedPyramid have neither [Medium] - core/src/primitive_commands.cpp
-- Ellipsoid: Corner, Diameter, FromFoci, MarkFoci, AroundCurve, its direction and a preview are missing; the Ellipse steps could be reused [High] - core/src/modelling_commands.cpp
-- Pyramid: Circumscribed, Edge, Star, turning the base, Solid=No and a preview are missing; the Polygon steps could be reused [High] - core/src/modelling_commands.cpp
+- Ellipsoid: Diameter, Corner, FromFoci and a preview now; MarkFoci, AroundCurve and typing its direction are missing [Low] - core/src/primitive_commands.cpp
+- Pyramid: Circumscribed, Edge, Star, Solid=No and a preview now; Vertical and AroundCurve are missing [Low] - core/src/primitive_commands.cpp
 - PushPull: keeps the rest of an open polysurface now; dragging, preview, Extend mode, regions, curved faces, Direction and SetBasePoint are missing [High] - core/src/solid_edit_commands.cpp
 - MoveFace: from and to points, several faces, ToBoundary, DeleteBoundary and a preview are missing [High] - core/src/modelling_commands.cpp
 - SplitFace: drawing the cut on the face, isocurves and Pull are missing; a side wall cannot be split by a curve on it [High] - core/src/builtin_commands.cpp
@@ -314,7 +314,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - MakeHole: Direction, DeleteInput, BothSides and a dragged depth are missing [High] - core/src/hole_commands.cpp
 - All hole tools: no preview, one hole a run, no Undo inside them [High] - core/src/hole_commands.cpp
 - ArrayHole: other directions, slanted grids, picking and a preview are missing; holes that fall off the part are skipped without a count [High] - core/src/hole_commands.cpp
-- Sphere: Tangent, AroundCurve, 4Point and FitPoints are missing [High] - core/src/primitive_commands.cpp
+- Sphere: 4Point and FitPoints work now; Tangent and AroundCurve are missing [Medium] - core/src/primitive_commands.cpp
 
 ### Medium
 
