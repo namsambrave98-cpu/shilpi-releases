@@ -306,6 +306,9 @@ struct Reader::Impl {
       l.marginLeft = std::max(0.0, s.m_left_margin_mm), l.marginRight = std::max(0.0, s.m_right_margin_mm);
       l.marginTop = std::max(0.0, s.m_top_margin_mm), l.marginBottom = std::max(0.0, s.m_bottom_margin_mm);
       l.printer = utf8(s.m_printer_name);
+      ON_ClassArray<ON_UserString> words;      // Rhino keeps a layout's text on its viewport
+      view->m_vp.GetUserStrings(words);
+      for (int i = 0; i < words.Count(); ++i) l.userText[utf8(words[i].m_key)] = utf8(words[i].m_string_value);
       doc.editState("Import 3dm", [&](Document::State& st) {
         l.id = 1;
         for (auto& x : st.layouts) l.id = std::max(l.id, x.id + 1);
@@ -727,6 +730,7 @@ struct Writer::Impl {
       w.m_vp.SetScreenPort(0, int(std::lround(l.width * 4)), int(std::lround(l.height * 4)), 0, 0, 0xffff);
       w.SetTargetPoint(ON_3dPoint(l.width / 2, l.height / 2, 0));
       w.m_vp.SetViewportId(pages[l.id]);
+      for (auto& [k, v] : l.userText) w.m_vp.SetUserString(wide(k), wide(v));
       model.m_settings.m_views.Append(w);
     }
   }

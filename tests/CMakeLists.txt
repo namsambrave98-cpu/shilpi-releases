@@ -32,7 +32,7 @@ add_executable(akriti_tests
   test_materials.cpp
   test_mapping.cpp
   test_nurbs_edit.cpp
-  test_layers.cpp test_layouts.cpp
+  test_layers.cpp test_layouts.cpp test_pages.cpp
   test_transforms.cpp
   test_flows.cpp
   test_mesh.cpp test_blocks.cpp test_curves.cpp test_solid_edit.cpp test_shaping.cpp test_wrap.cpp test_light.cpp test_subd.cpp test_more.cpp

@@ -3,6 +3,7 @@
 #include <akriti/commands.hpp>
 #include <akriti/drafting.hpp>
 #include <akriti/geometry.hpp>
+#include <akriti/layouts.hpp>
 
 #include <algorithm>
 #include <cctype>
@@ -393,8 +394,11 @@ std::string fieldValue(const Document& doc, const Annotation& a, const std::stri
   if (name == "pagename" || name == "pagenumber" || name == "numpages") {
     auto& ls = doc.state().layouts;
     if (name == "numpages") return std::to_string(ls.size());
+    auto on = a.styled.find("OnPage");               // the text's own page, whichever is open
+    LayoutId page = on == a.styled.end() ? 0 : LayoutId(std::strtoul(on->second.c_str(), nullptr, 10));
+    if (!page) page = doc.view().layout;
     for (std::size_t i = 0; i < ls.size(); ++i)
-      if (ls[i].id == doc.view().layout) return name == "pagename" ? ls[i].name : std::to_string(i + 1);
+      if (ls[i].id == page) return name == "pagename" ? ls[i].name : std::to_string(i + 1);
     return "????";
   }
   auto o = named(doc, at(0));
@@ -460,10 +464,11 @@ void resolve(const Document& doc, Annotation& a) {
     for (auto& [k, v] : a.styled) a.overrides.emplace(k, v);
     a.style = "Default";
   }
-  const bool onPage = a.styled.count("OnPage") > 0;
+  auto page = a.styled.find("OnPage");
+  const std::string onPage = page == a.styled.end() ? "" : page->second;   // the page's number
   a.styled = settings(doc, a.style);
   a.styled["DocumentUnits"] = unitWord(doc.state().units);
-  if (onPage) a.styled["OnPage"] = "Yes";
+  if (!onPage.empty()) a.styled["OnPage"] = onPage;
   if (a.kind == "Area" || a.kind == "Volume" || a.kind == "CurveLength") {
     double sum = 0;
     bool any = false;
@@ -481,7 +486,10 @@ void resolve(const Document& doc, Annotation& a) {
     if (any) a.value = sum;
   }
   a.fields.clear();
-  for (auto& f : fieldsOf(a.text)) a.fields[f] = fieldValue(doc, a, f);
+  for (auto& f : fieldsOf(a.text)) {
+    auto own = layouts::userField(doc, a, f);
+    a.fields[f] = own ? *own : fieldValue(doc, a, f);
+  }
 }
 
 int refresh(Document& doc, const std::set<ObjectId>& changed) {
@@ -495,7 +503,7 @@ int refresh(Document& doc, const std::set<ObjectId>& changed) {
         std::none_of(a.refs.begin(), a.refs.end(), [&](ObjectId r) { return changed.count(refObject(r)) > 0; }))
       continue;
     Object c = *o;
-    if (c.space != 0) c.annotation->styled["OnPage"] = "Yes";
+    if (c.space != 0) c.annotation->styled["OnPage"] = std::to_string(c.space);
     resolve(doc, *c.annotation);
     if (c.annotation->value == a.value && c.annotation->fields == a.fields && c.annotation->styled == a.styled) continue;
     c.shape = drafting::build(*c.annotation);

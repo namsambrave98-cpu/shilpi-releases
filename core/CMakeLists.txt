@@ -28,6 +28,7 @@ add_library(akriti_core
   src/layouts.cpp
   src/layout_print.cpp
   src/layout_commands.cpp
+  src/page_files.cpp
   src/pdf_writer.cpp
   src/naming.cpp
   src/geometry.cpp

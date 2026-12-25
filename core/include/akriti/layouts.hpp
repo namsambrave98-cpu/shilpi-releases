@@ -12,6 +12,8 @@
 
 #include <array>
 #include <functional>
+#include <map>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -37,9 +39,30 @@ LayoutId copy(Document& doc, LayoutId id, const std::string& name = "");
 void remove(Document& doc, LayoutId id);
 void rename(Document& doc, LayoutId id, const std::string& name);
 void move(Document& doc, LayoutId id, int places);   // up (< 0) or down the list
+// Several together: they keep their order, and stop where the first of them meets the end of the list.
+void move(Document& doc, const std::set<LayoutId>& ids, int places);
+// Size and margins; throws when the size cannot be printed.
+void resize(Document& doc, LayoutId id, double width, double height);
+void checkSize(double width, double height);
+// The page's own words (title, drawing number, revision ...). An empty value takes the word away.
+void setUserText(Document& doc, const std::vector<LayoutId>& ids, const std::map<std::string, std::string>& words);
+// What a title block says for one of them: the page's own word, else the file's of that name (Document text, or
+// the title block of the drawing sheets). "Scale" is worked out from the details and "Title" is the page's
+// name while nobody says otherwise. A dash = nothing said yet.
+std::string userWord(const Document& doc, LayoutId id, const std::string& key);
+// What the text field LayoutUserText("key") says in a text on a page; nothing for any other field.
+std::optional<std::string> userField(const Document& doc, const Annotation& a, const std::string& code);
+// Texts on pages that say the page's name, number, size or words, worked out again, each for its own page.
+// Everything here that changes the list of pages calls it; so does whoever changes the title block's fields.
+void refreshTexts(Document& doc);
+// Those words of every page as a table, "Layout,Key,Value" on each line, and read back by page name.
+std::string userTextCsv(const Document& doc);
+int readUserTextCsv(Document& doc, const std::string& csv);
 const Layout* byName(const Document& doc, const std::string& name);  // by name, or by number from 1
 std::string freeName(const Document& doc, const std::string& base = "");
-// Bring pages with what is on them from another document. Layers are matched by path.
+// Bring pages with what is on them from another document. Layers are matched by path; blocks,
+// linetypes, hatch patterns, materials and text styles they use come along, and details keep their
+// scale when the two files have different units.
 int importFrom(Document& doc, const Document& other, const std::vector<LayoutId>& which);
 
 std::vector<ObjectPtr> objectsOn(const Document& doc, LayoutId id);
@@ -56,6 +79,11 @@ struct Rect {
 };
 Rect frameOf(const Object& detail);
 TopoDS_Shape frameShape(const Rect& r);
+bool upright(const Object& detail);         // its frame has not been turned: details print in upright frames only
+
+// A border just inside the margins and a title block in its lower right corner, made of ordinary lines
+// and texts in one group. Its texts are fields: the page's own words first, else the file's. Returns what it made.
+std::vector<ObjectId> addTitleBlock(Document& doc, LayoutId id);
 
 // The view's axes: where it looks, right and up on the page.
 struct Axes {
@@ -69,6 +97,15 @@ void setDirection(DetailView& d, const Vec3& dir, const Vec3& up, bool parallel)
 // Centre on what is visible in the detail at the largest usual scale that fits.
 void fit(const Document& doc, DetailView& d, double w, double h);
 double niceScale(double atLeast);            // 1, 2, 2.5, 5, 10 ... and 1/2, 1/5 for enlargements
+// Scales to pick from: what they are called, and mm of model for one mm of paper.
+struct UsualScale {
+  std::string name;                          // 1:50, or 1/4" = 1'-0"
+  double ratio;
+};
+const std::vector<UsualScale>& metricScales();
+const std::vector<UsualScale>& imperialScales();
+// "1:50", "2:1", "50" or 1/4"=1'-0" (also 1/4=1' and 1"=20') as mm of model for one mm of paper; 0 = not a scale.
+double readScale(const std::string& text);
 std::string scaleText(const DetailView& d, double unitMm = 1);  // "1:10", "2:1", "NTS" for perspectives; unitMm: mm in one unit of the file
 
 // Page point to model point on the plane through the target, and back. Parallel details
@@ -80,11 +117,20 @@ ObjectPtr detailAt(const Document& doc, LayoutId id, double x, double y);
 
 // A new detail on the page: layers whose "New detail on" is off start off in it.
 ObjectId addDetail(Document& doc, LayoutId id, const Rect& frame, const std::string& kind = "Top", double scale = 0);
-// Change a detail's view as one undo step.
+// A new detail beside a parallel one, showing the view that belongs on that side of it, at the same
+// scale and in line with it. `at`: a point on the page on the side where it goes.
+ObjectId addProjectedDetail(Document& doc, ObjectId from, double x, double y, bool thirdAngle);
+// A new detail in the middle of a page that shows what a model view shows, `width` by `height` of the model
+// at the target, at the nearest usual scale that fits.
+ObjectId addViewDetail(Document& doc, LayoutId id, DetailView view, double width, double height);
+// The same view in a detail that is there already. Throws when it is locked.
+void setDetailView(Document& doc, ObjectId id, DetailView view, double width, double height);
+// Change a detail's view as one undo step. Dimensions on the page that measure through it stay on the
+// model and go on reading its lengths.
 void editDetail(Document& doc, ObjectId id, const std::string& label, const std::function<void(DetailView&)>& f);
 
 // ---- printing --------------------------------------------------------------------------------
-enum class ColorMode { Print, Display, Grayscale };
+enum class ColorMode { Print, Display, Grayscale, Black };
 struct PrintOptions {
   ColorMode color = ColorMode::Print;
   double widthScale = 1;             // times every width but hairlines
@@ -95,8 +141,13 @@ struct PrintOptions {
   bool lockedObjects = true;
   bool onlySelected = false;
   bool pdfLayers = true;             // layers that can be switched in a PDF reader
+  bool compress = true;              // PDF: pack what is drawn
   bool margins = false;              // a dashed line where the margins are
   int pane = -1;                     // a model view: which of the four, for its clipping planes
+  double patternScale = 1;           // times every linetype pattern
+  double pointSize = 1;              // mm across the cross of a point
+  double dotHeight = 2.5;            // mm, letters of text dots
+  std::string top, bottom;           // a line of text at the top and the bottom edge: file name, date, notes
 };
 
 using P2 = std::array<double, 2>;
@@ -111,6 +162,8 @@ struct Item {
   Pen pen;                              // fills and texts use its colour
   std::vector<double> dashes;           // mm on paper
   bool closed = false;                  // strokes: join the last point to the first
+  bool nonzero = false;                 // fills: loops that turn the same way add up
+  bool bold = false;                    // texts
   std::string text;
   P2 at{0, 0};                          // text: middle of its baseline; image: lower left corner
   double height = 3, angleDeg = 0;      // text: height of capitals
@@ -154,9 +207,29 @@ Rect printedArea(const Document& doc, const ViewPrint& v, const PrintOptions& op
 // The scale it comes out at: v.scale, or the one that fits.
 double printedScale(const Document& doc, const ViewPrint& v, const PrintOptions& opt = {});
 Page drawView(const Document& doc, const ViewPrint& v, const PrintOptions& opt = {});
+// The page on another sheet of paper, as large as fits inside `margin` mm; never larger than it was unless `grow`.
+Page onPaper(const Page& p, double width, double height, double margin = 5, bool grow = false);
+// What went wrong while drawing, each thing once: "Page 2: the picture of a detail could not be made". Empty = nothing.
+std::string notes(const std::vector<Page>& pages);
 std::string pdf(const Document& doc, const std::vector<Page>& pages, const PrintOptions& opt = {});
 void savePdf(const Document& doc, const std::vector<Page>& pages, const std::string& path, const PrintOptions& opt = {});
-// The given pages (empty = all) as one PDF.
-void exportPdf(const Document& doc, const std::vector<LayoutId>& which, const std::string& path, const PrintOptions& opt = {});
+// The given pages (empty = all) as one PDF. Returns notes().
+std::string exportPdf(const Document& doc, const std::vector<LayoutId>& which, const std::string& path, const PrintOptions& opt = {});
+// One page as SVG, in mm, with a group for every layer; and as a picture, RGB, top row first.
+std::string svg(const Document& doc, const Page& page, const PrintOptions& opt = {});
+struct Picture {
+  int width = 0, height = 0;
+  std::vector<std::uint8_t> rgb;
+};
+Picture picture(const Page& page, double dpi);
+// One file for every page, by the ending of `path`: .pdf, .svg, .png or .jpg. With several pages their number
+// and name go before the ending: "Set.png" gives "Set 1 Plan.png". Returns the files written.
+std::vector<std::string> exportPages(const Document& doc, const std::vector<Page>& pages, const std::string& path, const PrintOptions& opt = {});
+// Print settings by name, kept with the file.
+std::vector<std::string> setups(const Document& doc);
+void saveSetup(Document& doc, const std::string& name, const PrintOptions* opt);   // nullptr takes it away
+PrintOptions setup(const Document& doc, const std::string& name);                  // throws when there is none
+std::string optionsText(const PrintOptions& opt);
+PrintOptions optionsFrom(const std::string& text);   // what the text does not say stays as it is by default
 
 }  // namespace ak::layouts

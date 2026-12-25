@@ -102,11 +102,18 @@ void restCases() {
   C("DetailUnlock", lay + "; DetailLock $L enter", "DetailUnlock $L enter", "");
   C("DetailProjection", lay, "DetailProjection $L enter Front", "");
   C("DetailScale", lay, "DetailScale $L enter 1 10", "");
+  C("DetailDrawingScale", lay, "DetailDrawingScale $L enter 1:25", "");
+  C("FromDetail", "Box 0,0 100,50 30; -Layout P1 A3 Landscape 0 ThirdAngle; Detail 150,120 260,200 Front", "FromDetail $L 330,160 ThirdAngle", "n=1");
+  C("AddTitleBlock", lay, "AddTitleBlock -", "");
+  C("LayoutUserText", lay, "LayoutUserText - Title Plan", "");
+  C("ExportLayoutUserText", lay + "; LayoutUserText - Title Plan", "ExportLayoutUserText /tmp/audit-words.csv", "");
+  C("ImportLayoutUserText", lay + "; LayoutUserText - Title Plan; ExportLayoutUserText /tmp/audit-words.csv", "ImportLayoutUserText /tmp/audit-words.csv", "");
   C("ZoomDetail", lay, "ZoomDetail $L enter", "");
   C("EnterDetail", lay, "EnterDetail $L", "");
   const std::string in = lay + "; EnterDetail $L";
   C("ChangeSpace", lay + "; Line 30,30 60,60", "ChangeSpace $L enter $3", "");
   C("HideInDetail", in, "HideInDetail $1 enter", "");
+  C("HideInOtherDetails", in, "HideInOtherDetails $1 enter", "");
   C("ShowInDetail", in + "; HideInDetail $1 enter", "ShowInDetail", "");
   C("ShowSelectedInDetail", in + "; HideInDetail $1 enter", "ShowSelectedInDetail $1 enter", "");
   C("HideLayersInDetail", in, "HideLayersInDetail $1 enter", "");
