@@ -33,7 +33,7 @@ BBox box(const Document& d, ObjectId id) { return geom::boundingBox(d.get(id)->s
 TEST_CASE("A shape that fails at its last pick keeps the picks before it") {
   Document d;
   CommandSession s(d);
-  s.start("Arc");
+  s.start("Arc ThroughPoint");
   REQUIRE(s.status() == St::Collecting);
   s.feedPoint({0, 0, 0});
   s.feedPoint({10, 0, 0});

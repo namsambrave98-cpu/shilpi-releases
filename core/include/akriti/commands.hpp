@@ -220,6 +220,8 @@ struct CommandDef {
   std::function<std::optional<InputSpec>(const Answers&)> next;
   std::function<void(CommandContext&, CommandPreview&)> preview;
   std::string trailingToggle;            // a Yes or No typed after the last answer sets this option
+  std::vector<OptionSpec> trailing{};   // values typed after the last answer set these: Polygon 0,0 5 8
+  bool keepsOnCancel = false;            // what is drawn point by point stays when the command is cancelled
 };
 
 // What a running command sees.
@@ -531,6 +533,7 @@ class CommandSession {
   Plane startCPlane_;
   std::optional<Plane> heldCPlane_;      // where the first point of a drawn shape was picked
   bool wordsFollow_ = true;              // free words may follow a list on the same line (scripts), not typed alone
+  bool moreTyped_ = false;               // more of a typed line is still to be read (CommandDef::trailing)
   bool refused_ = false;                 // the last word typed at a list was not understood
   ObjectId pointOn_ = kNoObject;         // the object under the click that feedPoint is about to take
   std::string wantOption_;               // the option whose value is typed next ("Number" then 5)

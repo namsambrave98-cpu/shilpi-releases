@@ -55,7 +55,7 @@ TEST_CASE("Fillet, Chamfer and Connect between two curves") {
   REQUIRE(k.size() == 3);
   CHECK(len(f, k[2]) == doctest::Approx(8 * kPi / 2));
   Document g;
-  run(g, "Arc 0,0 10,20 40,30"), run(g, "Line 60,0 60,80");
+  run(g, "Arc ThroughPoint 0,0 10,20 40,30"), run(g, "Line 60,0 60,80");
   auto m = run(g, "Fillet Radius=6 #1@10,20,0 #2@60,70,0");
   REQUIRE(m.size() == 3);
   CHECK(geom::distance(g.get(m[2])->shape, g.get(1)->shape) < 1e-6);
@@ -94,7 +94,7 @@ TEST_CASE("Extend by length, to a point and to objects") {
   run(d, "Extend 0,0 -10");
   CHECK(len(d, 1) == doctest::Approx(20));
   Document e;
-  run(e, "Arc 0,0 10,10 20,0");
+  run(e, "Arc ThroughPoint 0,0 10,10 20,0");
   run(e, "Extend 20,0 5");             // an arc goes on as one
   Vec3 c, on;
   double r = 0;

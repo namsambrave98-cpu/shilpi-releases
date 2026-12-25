@@ -33,8 +33,7 @@ TEST_CASE("interactive session: prompts, points, Enter") {
   s.feedPoint({0, 0, 0});
   s.feedPoint({10, 0, 0});
   s.feedText("10,10");
-  CHECK(s.enter() == CommandSession::Status::Collecting);  // now asks "Close it"
-  CHECK(s.enter() == CommandSession::Status::Done);         // default No
+  CHECK(s.enter() == CommandSession::Status::Done);         // one Enter: no closing question
   CHECK(d.objectCount() == 1);
   CHECK(geom::length(d.get(d.objectIds()[0])->shape) == doctest::Approx(20));
   // Enter on an empty line repeats the last command.
