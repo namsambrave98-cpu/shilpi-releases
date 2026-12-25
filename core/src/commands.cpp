@@ -558,7 +558,7 @@ void CommandRegistry::add(CommandDef def) {
       "ExtrudeCrvTapered", "ExtrudeSrfTapered", "ExtrudeSrfAlongCrv", "ExtrudeCrvAlongCrv", "ExtrudeAlong", "Boss", "Rib",
       "BlendEdge", "Shell", "PushPull", "FoldFace", "MoveEdge", "MoveUntrimmedEdge", "MoveUntrimmedFace", "Slab",
       "ConnectSrf", "CutPlane", "FitSrf", "RebuildUV", "Rebuild", "RibbonOffset", "TweenSurfaces", "VariableOffsetSrf",
-      "VariableFilletSrf", "VariableChamferSrf", "VariableBlendSrf", "FilletSrfCrv", "SplitByPlane", "SplitEdge", "SrfSeam",
+      "VariableFilletSrf", "VariableChamferSrf", "VariableBlendSrf", "FilletSrfCrv", "FilletSrf", "ChamferSrf", "SplitByPlane", "SplitEdge", "SrfSeam",
       // holes
       "PlaceHole", "RevolvedHole", "MoveHole", "CopyHole", "RotateHole", "MirrorHole", "ArrayHole", "ArrayHolePolar",
       // curves and control points

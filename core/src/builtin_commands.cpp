@@ -1507,7 +1507,11 @@ void registerBuiltinCommands(CommandRegistry& r) {
               chamfer ? "Bevel between two crossing surfaces, trimming them back" : "Round between two crossing surfaces, trimming them back",
               "Surfaces", Persona::All,
               {ptOf("First surface, on the side to keep", surfaceToPick), ptOf("Second surface, on the side to keep", surfaceToPick),
-               num(chamfer ? "Chamfer distance" : "Radius", "5")},
+               [chamfer] {
+                 InputSpec size = num(chamfer ? "Chamfer distance" : "Radius", "5");
+                 size.options = {OptionSpec::toggle("Trim", true)};
+                 return size;
+               }()},
               [chamfer](CommandContext& c) {
                 auto under = [&](std::size_t i) {
                   const ObjectId id = c.pointObject(i);
@@ -1518,6 +1522,7 @@ void registerBuiltinCommands(CommandRegistry& r) {
                 auto res = srf::filletSrf(c.doc().get(ia)->shape, c.point(0), c.doc().get(ib)->shape, c.point(1),
                                           c.number(2), chamfer);
                 for (auto [id, sh] : {std::pair{ia, res.a}, std::pair{ib, res.b}}) {
+                  if (c.a().opt("Trim") == "No") break;   // the blend alone
                   Object o = *c.doc().get(id);
                   o.shape = sh;
                   o.names = nameFresh(sh, nextTag("filleted"));

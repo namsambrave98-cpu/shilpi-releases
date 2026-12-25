@@ -351,11 +351,24 @@ void registerModellingCommands(CommandRegistry& r) {
     d.preview = [make](CommandContext& c, CommandPreview& out) { out.shapes.push_back(make(c).shape); };
     add(r, std::move(d));
   }
-  add(r, {"ArcBlend", {}, "Two arcs that join two curves at the ends you click, tangent to both", "Curves", Persona::All,
-          {curveIn("First curve (near the end to join)"), curveIn("Second curve (near the end to join)")},
+  InputSpec blendTo = curveIn("Second curve (near the end to join)");
+  blendTo.options = {OptionSpec::number("Ratio", "1"), OptionSpec::toggle("Join", false)};
+  add(r, {"ArcBlend", {}, "Two arcs that join two curves at the ends you click, tangent to both; Ratio shares the length, Join=Yes makes one curve", "Curves", Persona::All,
+          {curveIn("First curve (near the end to join)"), blendTo},
           [](CommandContext& c) {
             const auto a = c.pickedEnd(0), b = c.pickedEnd(1);
-            c.addResult(freshShape(mdl::arcBlend(c.shapes(0)[0], c.shapes(1)[0], a ? &*a : nullptr, b ? &*b : nullptr), "arcblend"));
+            const TopoDS_Shape arcs = mdl::arcBlend(c.shapes(0)[0], c.shapes(1)[0], a ? &*a : nullptr, b ? &*b : nullptr, c.a().num("Ratio", 1));
+            if (c.a().opt("Join") != "Yes") {
+              c.addResult(freshShape(arcs, "arcblend"));
+              return;
+            }
+            const ObjectId first = refObject(c.object(0)), second = refObject(c.object(1));
+            const auto whole = geom::joinCurves({c.doc().get(first)->shape, arcs, c.doc().get(second)->shape}, c.doc().state().absoluteTolerance);
+            Object o = *c.doc().get(first);
+            o.shape = whole.shape, o.names = whole.names;
+            c.doc().replace(first, o);
+            if (second != first) c.doc().remove(second);
+            c.created.push_back(first);
           }});
   add(r, {"BlendCrv", {"Blend"}, "Curve that joins two curves smoothly, at the ends you click", "Curves", Persona::All,
           {curveIn("First curve (near the end to join)"), curveIn("Second curve (near the end to join)"),

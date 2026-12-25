@@ -36,7 +36,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `ApplySphericalMapping` |  | All | Wrap a texture round objects like a map round a globe |
 | `ApplySurfaceMapping` |  | All | Lay a texture along each surface's own U and V |
 | `Arc` | A | All | Arc by centre, start and end or angle (Midpoint, Length); StartPoint (start, end, point on arc); ThroughPoint (start, point on arc, end); Direction (start, direction at the start, end) |
-| `ArcBlend` |  | All | Two arcs that join two curves at the ends you click, tangent to both |
+| `ArcBlend` |  | All | Two arcs that join two curves at the ends you click, tangent to both; Ratio shares the length, Join=Yes makes one curve |
 | `Area` |  | All | Area of surfaces, solids and closed flat curves |
 | `AreaCentroid` |  | All | Mark the area centroid of surfaces or closed flat curves with a point |
 | `AreaMoments` |  | All | Report area, centroid, moments of inertia and radii of gyration |

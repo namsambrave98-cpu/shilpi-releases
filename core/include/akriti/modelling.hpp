@@ -35,7 +35,8 @@ TopoDS_Shape hyperbola(const Vec3& centre, const Vec3& vertex, const Vec3& end, 
 TopoDS_Shape conic(const Vec3& start, const Vec3& apex, const Vec3& end, double rho);
 // Two arcs that join two curves, tangent to both. The ends are the ones nearest the given places;
 // with none given, the ends that are nearest each other.
-TopoDS_Shape arcBlend(const TopoDS_Shape& c1, const TopoDS_Shape& c2, const Vec3* near1 = nullptr, const Vec3* near2 = nullptr);
+TopoDS_Shape arcBlend(const TopoDS_Shape& c1, const TopoDS_Shape& c2, const Vec3* near1 = nullptr, const Vec3* near2 = nullptr,
+                      double ratio = 1);   // the first arc's reach against the second's
 // Curve that joins two curves at ends chosen in the same way, matching tangency or tangency and
 // curvature. bulge scales the tangent lengths.
 TopoDS_Shape blendCrv(const TopoDS_Shape& c1, const TopoDS_Shape& c2, bool curvature, double bulge = 1.0,
