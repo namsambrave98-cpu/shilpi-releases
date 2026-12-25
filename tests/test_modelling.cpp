@@ -100,7 +100,7 @@ TEST_CASE("CloseCrv, Divide, FitCrv, Dir and MatchCrvDir") {
   mdl::curveEnds(shapeOf(d, 2), s, e, ts, te);
   CHECK(s.x == doctest::Approx(100));
   auto ref = run(d, "Line 0,60,0 100,60,0");
-  run(d, "MatchCrvDir #2 enter #" + std::to_string(ref[0]));
+  run(d, "MatchCrvDir #" + std::to_string(ref[0]) + " #2 enter");
   mdl::curveEnds(shapeOf(d, 2), s, e, ts, te);
   CHECK(s.x == doctest::Approx(0));
 }

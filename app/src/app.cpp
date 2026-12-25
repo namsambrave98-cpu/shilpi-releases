@@ -943,6 +943,7 @@ std::vector<render::OverlayLine> App::previewLines(const ViewPanel& v) const {
   if (!last) return out;
   Vec3 cur = hoverSnap_.point;
   std::string cmd = session_.command() ? session_.command()->name : "";
+  if (cmd == "Points") return {};  // separate points are made: no line joins them
   Plane cp = v.cam.cplane();
   if ((cmd == "Rectangle" || cmd == "Box" || cmd == "Plane" || cmd == "Detail") && in->kind == InputKind::Point) {
     Vec3 d = cur - *last;

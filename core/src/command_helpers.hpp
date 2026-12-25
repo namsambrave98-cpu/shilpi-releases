@@ -72,6 +72,11 @@ inline InputSpec num(const std::string& prompt, const std::string& def = "") {
   s.defaultValue = def;
   return s;
 }
+// From what is looked at towards the eye: the view's own direction, or the construction plane normal where no view is known.
+inline Vec3 towardViewer(const CommandContext& c) {
+  return c.view().pane >= 0 ? c.view().screen.normal() : c.cplane().normal();
+}
+
 // A number that can also be shown by clicking: an angle or a ratio about the last point.
 inline InputSpec measuring(InputSpec s, InputSpec::Measure m) {
   s.measure = m;

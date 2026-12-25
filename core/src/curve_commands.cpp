@@ -8,6 +8,13 @@
 #include <akriti/mesh.hpp>
 #include <akriti/surfaces.hpp>
 
+#include <BRepBuilderAPI_MakeWire.hxx>
+#include <TopoDS_Wire.hxx>
+#include <GCPnts_AbscissaPoint.hxx>
+#include <GeomAdaptor_Curve.hxx>
+#include <GeomConvert.hxx>
+#include <Geom_TrimmedCurve.hxx>
+#include <TColStd_Array1OfReal.hxx>
 #include <BRepAdaptor_Surface.hxx>
 #include <BRepBuilderAPI_MakeEdge.hxx>
 #include <BRep_Tool.hxx>
@@ -419,6 +426,86 @@ double lastAnswer = 0;
 
 }  // namespace
 
+namespace {
+// SoftEditCrv: the control points near the picked place move, less the further along the curve they are. The curve
+// keeps its pieces, its corners and every control point further off; knots are only added where there are too few.
+TopoDS_Shape softCurve(const TopoDS_Shape& shape, const Vec3& from, const Vec3& by, double reach, bool fixEnds) {
+  const Chain k(shape);
+  const double at = k.length(0, k.nearest(from)), all = k.length();
+  const bool ring = k.closed();
+  auto fall = [](double t) { return t >= 1 ? 0.0 : (1 - t * t) * (1 - t * t); };
+  auto weight = [&](double l) {
+    double gap = std::abs(l - at);
+    if (ring) gap = std::min(gap, all - gap);
+    double w = fall(gap / reach);
+    if (fixEnds && !ring)
+      w *= std::clamp(std::min(at > 1e-9 ? l / std::min(at, reach) : 1.0, all - at > 1e-9 ? (all - l) / std::min(all - at, reach) : 1.0), 0.0, 1.0);
+    return w;
+  };
+  Chain out = k;
+  std::vector<std::vector<double>> w(k.segs.size());
+  std::size_t held = 0;  // the piece and place that were picked
+  double heldAt = 0;
+  double start = 0;
+  for (std::size_t i = 0; i < k.segs.size(); ++i) {
+    const auto& seg = k.segs[i];
+    Handle(Geom_BSplineCurve) b = GeomConvert::CurveToBSplineCurve(new Geom_TrimmedCurve(seg.c, std::min(seg.a, seg.b), std::max(seg.a, seg.b)));
+    if (b->IsPeriodic()) b->SetNotPeriodic();
+    if (seg.a > seg.b) b->Reverse();
+    if (b->Degree() < 3) b->IncreaseDegree(3);
+    const GeomAdaptor_Curve along(b);
+    const double span = GCPnts_AbscissaPoint::Length(along);
+    auto parameterAt = [&](double l) {
+      if (l <= 0) return b->FirstParameter();
+      if (l >= span) return b->LastParameter();
+      return GCPnts_AbscissaPoint(along, l, b->FirstParameter()).Parameter();
+    };
+    for (int round = ring ? -1 : 0; round <= (ring ? 1 : 0); ++round)
+      for (int j = -4; j <= 4; ++j) {
+        const double l = at + round * all + reach * j / 4 - start;
+        if (l > 1e-6 * span && l < span * (1 - 1e-6)) b->InsertKnot(parameterAt(l), 1, 1e-9 * (b->LastParameter() - b->FirstParameter()), false);
+      }
+    if (at >= start - 1e-9 && at <= start + span + 1e-9) held = i, heldAt = parameterAt(at - start);
+    // Each control point goes by the place it rules most (its Greville point).
+    TColStd_Array1OfReal knots(1, b->NbPoles() + b->Degree() + 1);
+    b->KnotSequence(knots);
+    auto placeOf = [&](double u) {
+      return start + GCPnts_AbscissaPoint::Length(along, b->FirstParameter(), std::clamp(u, b->FirstParameter(), b->LastParameter()));
+    };
+    auto inReach = [&](double l) {
+      double gap = std::abs(l - at);
+      if (ring) gap = std::min(gap, all - gap);
+      return gap <= reach * (1 + 1e-6);
+    };
+    for (int pole = 1; pole <= b->NbPoles(); ++pole) {
+      double u = 0;
+      for (int d = 1; d <= b->Degree(); ++d) u += knots(pole + d) / b->Degree();
+      // A point whose stretch of curve runs out of reach stays, so that nothing further off moves.
+      const bool local = inReach(placeOf(knots(pole))) && inReach(placeOf(knots(pole + b->Degree() + 1)));
+      w[i].push_back(local ? weight(placeOf(u)) : 0.0);
+    }
+    out.segs[i] = {b, b->FirstParameter(), b->LastParameter()};
+    start += span;
+  }
+  auto moved = [&](std::size_t i, double scale) {
+    Handle(Geom_BSplineCurve) b = Handle(Geom_BSplineCurve)::DownCast(out.segs[i].c->Copy());
+    for (int pole = 1; pole <= b->NbPoles(); ++pole) b->SetPole(pole, occ::P(occ::toVec(b->Pole(pole)) + by * (w[i][std::size_t(pole - 1)] * scale)));
+    return b;
+  };
+  // Scaled so that the picked place goes all the way to where it was pulled.
+  double scale = 1;
+  if (by.length() > 1e-12) {
+    const Vec3 before = occ::toVec(out.segs[held].c->Value(heldAt)), after = occ::toVec(moved(held, 1)->Value(heldAt));
+    const double got = (after - before).dot(by) / by.dot(by);
+    if (got > 0.3) scale = 1 / got;
+  }
+  std::vector<Handle(Geom_BSplineCurve)> made;
+  for (std::size_t i = 0; i < out.segs.size(); ++i) made.push_back(moved(i, scale));
+  for (std::size_t i = 0; i < out.segs.size(); ++i) out.segs[i].c = made[i];
+  return out.shape();
+}
+}  // namespace
+
 void registerCurveCommands(CommandRegistry& r) {
   cornerCommand(r, "Fillet", "Round the corner between two curves", "fillet");
   cornerCommand(r, "Chamfer", "Bevel the corner between two curves", "chamfer");
@@ -691,6 +778,7 @@ void registerCurveCommands(CommandRegistry& r) {
               k.segs.push_back({new Geom_BezierCurve(q), 0, 1});
             }
             c.addResult({k.shape(), {}});
+            if (p.size() % 2) c.print("The last point had no handle and was left out");
           }});
   add(r, {"InsertLineIntoCrv", {}, "Replace a stretch of a curve by a straight line", "Curves", Persona::All, {obj1("Curve", isCrv), pt("Start of the stretch"), pt("End of the stretch")}, [](CommandContext& c) {
             const Chain k(c.doc().get(c.object(0))->shape);
@@ -966,14 +1054,31 @@ void registerCurveCommands(CommandRegistry& r) {
   add(r, {"OffsetNormal", {}, "Lift a curve off a surface by a distance", "Curves", Persona::Model, {obj1("Curve on the surface", isCrv), obj1("Surface", hasFaces), num("Height", "1")}, [](CommandContext& c) {
             const Chain k(c.shapes(0)[0]);
             const TopoDS_Shape s = c.shapes(1)[0];
-            const int n = std::clamp(int(k.segs.size()) * 16, 32, 400);
-            const bool ring = k.closed();
-            std::vector<Vec3> p;
-            for (int i = 0; i < n + (ring ? 0 : 1); ++i) {
-              const Vec3 q = k.point(k.atLength(k.length() * i / n));
-              p.push_back(q + srf::frameAt(s, q).normal * c.number(2));
+            const std::vector<double> corners = k.kinks();
+            auto lifted = [&](double l) {
+              const Vec3 q = k.point(k.atLength(l));
+              return q + srf::frameAt(s, q).normal * c.number(2);
+            };
+            if (corners.empty()) {
+              const int n = std::clamp(int(k.segs.size()) * 16, 32, 400);
+              const bool ring = k.closed();
+              std::vector<Vec3> p;
+              for (int i = 0; i < n + (ring ? 0 : 1); ++i) p.push_back(lifted(k.length() * i / n));
+              c.addResult(geom::interpCurve(p, ring));
+              return;
             }
-            c.addResult(geom::interpCurve(p, ring));
+            // A curve with corners is lifted piece by piece, so that the corners stay sharp.
+            BRepBuilderAPI_MakeWire wire;
+            for (std::size_t i = 0; i < k.segs.size(); ++i) {
+              const double from = k.length(0, double(i)), span = k.length(double(i), double(i + 1));
+              if (span < 1e-9) continue;
+              std::vector<Vec3> p;
+              for (int j = 0; j <= 32; ++j) p.push_back(lifted(from + span * j / 32));
+              for (TopExp_Explorer e(geom::interpCurve(p, false).shape, TopAbs_EDGE); e.More(); e.Next()) wire.Add(TopoDS::Edge(e.Current()));
+            }
+            if (!wire.IsDone()) throw GeometryError("the lifted pieces do not meet at a corner of the surface");
+            const TopoDS_Shape joined = wire.Wire();
+            c.addResult({joined, {}});
           }});
   add(r, {"PointsFromUV", {}, "Points on a surface at U and V values", "Points", Persona::Model, {obj1("Surface", faceOne), num("U"), num("V"), choice("Values", {"Normalized", "Parameters"}, "Normalized")}, [](CommandContext& c) {
             Handle(Geom_BSplineSurface) s;
@@ -1061,22 +1166,7 @@ void registerCurveCommands(CommandRegistry& r) {
       const double reach = a.num("Distance", 20);
       if (reach <= 0) throw GeometryError("the distance has to be more than zero");
       auto fall = [](double t) { return t >= 1 ? 0.0 : (1 - t * t) * (1 - t * t); };
-      if (!surface) {
-        const Chain k(o->shape);
-        const double at = k.length(0, k.nearest(from)), all = k.length();
-        const int n = std::clamp(int(all / reach * 24), 48, 1200);
-        std::vector<Vec3> p;
-        const bool ring = k.closed();
-        for (int i = 0; i < n + (ring ? 0 : 1); ++i) {
-          const double l = all * i / n;
-          double gap = std::abs(l - at);
-          if (ring) gap = std::min(gap, all - gap);
-          double w = fall(gap / reach);
-          if (a.on("FixEnds") && !ring) w *= std::min({1.0, at > 1e-9 ? l / std::min(at, reach) : 1.0, all - at > 1e-9 ? (all - l) / std::min(all - at, reach) : 1.0});
-          p.push_back(k.point(k.atLength(l)) + by * w);
-        }
-        return geom::interpCurve(p, ring).shape;
-      }
+      if (!surface) return softCurve(o->shape, from, by, reach, a.on("FixEnds"));
       return srf::deform(o->shape, [=](const Vec3& p) { return p + by * fall((p - from).length() / reach); }, 32);
     };
     d.preview = [make](CommandContext& c, CommandPreview& out) {

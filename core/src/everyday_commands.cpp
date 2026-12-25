@@ -6,6 +6,9 @@
 #include <akriti/surfaces.hpp>
 
 #include "command_helpers.hpp"
+#include "curve_chain.hpp"
+#include <akriti/mesh.hpp>
+#include <akriti/nurbs.hpp>
 
 #include <BRepAdaptor_CompCurve.hxx>
 #include <BRepAdaptor_Curve.hxx>
@@ -88,6 +91,16 @@ TopoDS_Shape piece(const Handle(Geom_BSplineCurve)& c, double a, double b) {
   Handle(Geom_BSplineCurve) cp = Handle(Geom_BSplineCurve)::DownCast(c->Copy());
   cp->Segment(a, b);
   return BRepBuilderAPI_MakeEdge(cp).Edge();
+}
+
+// The piece of a curve from one place to another, keeping its lines and arcs. On a closed curve it runs the way
+// the curve runs, from the first place to the second, also across the join.
+TopoDS_Shape between(const TopoDS_Shape& curve, const Vec3& from, const Vec3& to) {
+  const Chain k(curve);
+  double s = k.nearest(from), t = k.nearest(to);
+  if (std::abs(s - t) < 1e-9) throw GeometryError("the two points are at the same place on the curve");
+  if (!k.closed() && s > t) std::swap(s, t);
+  return k.part(s, t).shape();
 }
 
 // Least-squares line or plane through points: centroid and the principal directions.
@@ -429,17 +442,13 @@ void registerEverydayCommands(CommandRegistry& r) {
     add(r, {"SubCrv", {}, "Shorten a curve to the piece between two points on it", "Curves", Persona::All,
             {cv, pt("Start of piece to keep"), pt("End of piece to keep")},
             [](CommandContext& c) {
-              auto b = asOneCurve(c.doc().get(c.object(0))->shape);
-              double a0 = paramAt(b, c.point(1)), a1 = paramAt(b, c.point(2));
-              c.doc().replaceShape(c.object(0), piece(b, std::min(a0, a1), std::max(a0, a1)), {});
+              c.doc().replaceShape(c.object(0), between(c.doc().get(c.object(0))->shape, c.point(1), c.point(2)), {});
               c.created.push_back(c.object(0));
             }});
     add(r, {"ExtractSubCrv", {}, "Copy the piece of a curve between two points as a new curve", "Curves",
             Persona::All, {cv, pt("Start of piece"), pt("End of piece")},
             [](CommandContext& c) {
-              auto b = asOneCurve(c.doc().get(c.object(0))->shape);
-              double a0 = paramAt(b, c.point(1)), a1 = paramAt(b, c.point(2));
-              c.addResult(freshNS(piece(b, std::min(a0, a1), std::max(a0, a1)), "subcrv"));
+              c.addResult(freshNS(between(c.doc().get(c.object(0))->shape, c.point(1), c.point(2)), "subcrv"));
             }});
     add(r, {"DeleteSubCrv", {}, "Remove the piece of a curve between two points, leaving the rest", "Curves",
             Persona::All, {cv, pt("Start of piece to remove"), pt("End of piece to remove")},
@@ -459,9 +468,42 @@ void registerEverydayCommands(CommandRegistry& r) {
           Persona::All, {objs("Objects")},
           [](CommandContext& c) {
             for (auto id : c.objects(0)) {
-              TopTools_IndexedMapOfShape vs;
-              TopExp::MapShapes(c.doc().get(id)->shape, TopAbs_VERTEX, vs);
-              for (int i = 1; i <= vs.Extent(); ++i) c.addResult(geom::point(occ::toVec(BRep_Tool::Pnt(TopoDS::Vertex(vs(i))))));
+              const TopoDS_Shape shape = c.doc().get(id)->shape;
+              std::vector<Vec3> at;
+              auto corners = [&] {
+                TopTools_IndexedMapOfShape vs;
+                TopExp::MapShapes(shape, TopAbs_VERTEX, vs);
+                for (int i = 1; i <= vs.Extent(); ++i) at.push_back(occ::toVec(BRep_Tool::Pnt(TopoDS::Vertex(vs(i)))));
+              };
+              // Control points, of each face or of the curve; meshes and anything without them give their vertices.
+              try {
+                if (mesh::isMesh(shape)) {
+                  at = mesh::of(shape)->v;
+                } else if (TopExp_Explorer f(shape, TopAbs_FACE); f.More()) {
+                  for (; f.More(); f.Next()) {
+                    TopLoc_Location loc;
+                    if (auto m = mesh::of(f.Current())) {  // a mesh inside a block
+                      at.insert(at.end(), m->v.begin(), m->v.end());
+                    } else if (!BRep_Tool::Surface(TopoDS::Face(f.Current()), loc).IsNull()) {
+                      for (auto& p : nurbs::controlPoints(f.Current()).at) at.push_back(p);
+                    }
+                  }
+                } else if (TopExp_Explorer(shape, TopAbs_EDGE).More()) {
+                  at = nurbs::controlPoints(shape).at;
+                } else {
+                  corners();
+                }
+              } catch (const GeometryError&) {
+                at.clear();
+                corners();
+              }
+              std::vector<Vec3> done;  // faces share the points along their edges
+              for (auto& p : at) {
+                if (std::any_of(done.begin(), done.end(), [&](const Vec3& q) { return (q - p).length() < 1e-7; })) continue;
+                if (done.size() >= 20000) throw GeometryError("that would make more than 20,000 points");
+                done.push_back(p);
+                c.addResult(geom::point(p));
+              }
             }
           }});
 

@@ -1763,18 +1763,49 @@ TopoDS_Shape rebuildEdges(const TopoDS_Shape& s) {
   return fix.Shape();
 }
 
+namespace {
+Handle(Geom2d_Curve) affineUV(const Handle(Geom2d_Curve)& pc, double first, double last, double a, double b, double c, double d);
+
+// A surface's (u, v) area and how long it is each way, so that flat drawings of it come out at their real size.
+struct UVSpace {
+  double u0 = 0, u1 = 1, v0 = 0, v1 = 1, lu = 1, lv = 1;
+};
+UVSpace uvSpace(const TopoDS_Face& f) {
+  const Handle(Geom_Surface) g = BRep_Tool::Surface(f);
+  UVSpace s;
+  g->Bounds(s.u0, s.u1, s.v0, s.v1);
+  double a, b, c, d;
+  BRepTools::UVBounds(f, a, b, c, d);
+  if (Precision::IsInfinite(s.u0) || Precision::IsInfinite(s.u1)) s.u0 = a, s.u1 = b;
+  if (Precision::IsInfinite(s.v0) || Precision::IsInfinite(s.v1)) s.v0 = c, s.v1 = d;
+  auto length = [](const Handle(Geom_Curve)& iso, double from, double to) {
+    GeomAdaptor_Curve curve(iso, from, to);
+    return GCPnts_AbscissaPoint::Length(curve, 1e-7);
+  };
+  s.lu = length(g->VIso(0.5 * (s.v0 + s.v1)), s.u0, s.u1);
+  s.lv = length(g->UIso(0.5 * (s.u0 + s.u1)), s.v0, s.v1);
+  if (s.lu < 1e-9) s.lu = s.u1 - s.u0;
+  if (s.lv < 1e-9) s.lv = s.v1 - s.v0;
+  return s;
+}
+}  // namespace
+
 std::vector<TopoDS_Shape> createUVCrv(const TopoDS_Shape& surface) {
   TopoDS_Face f = TopoDS::Face(firstFace(surface).Oriented(TopAbs_FORWARD));
   std::vector<TopoDS_Shape> out;
   Handle(Geom_Plane) xy = new Geom_Plane(gp::XOY());
+  const UVSpace s = uvSpace(f);
+  const double ku = s.lu / (s.u1 - s.u0), kv = s.lv / (s.v1 - s.v0);
   for (TopExp_Explorer w(f, TopAbs_WIRE); w.More(); w.Next()) {
     BRepBuilderAPI_MakeWire mw;
     for (BRepTools_WireExplorer we(TopoDS::Wire(w.Current()), f); we.More(); we.Next()) {
       double a, b;
       Handle(Geom2d_Curve) pc = BRep_Tool::CurveOnSurface(we.Current(), f, a, b);
       if (pc.IsNull()) continue;
-      TopoDS_Edge e = BRepBuilderAPI_MakeEdge(pc, xy, a, b).Edge();
+      const Handle(Geom2d_Curve) flat = affineUV(pc, a, b, ku, -s.u0 * ku, kv, -s.v0 * kv);
+      TopoDS_Edge e = BRepBuilderAPI_MakeEdge(flat, xy, flat->FirstParameter(), flat->LastParameter()).Edge();
       BRepLib::BuildCurves3d(e);
+      if (we.Current().Orientation() == TopAbs_REVERSED) e.Reverse();
       mw.Add(e);
     }
     if (mw.IsDone()) out.push_back(mw.Wire());
@@ -2009,22 +2040,33 @@ TopoDS_Shape reparameterize(const TopoDS_Shape& s, double u0, double u1, double 
 TopoDS_Shape applyCrv(const TopoDS_Shape& curve, const TopoDS_Shape& surface) {
   TopoDS_Face f = firstFace(surface);
   Handle(Geom_Surface) g = BRep_Tool::Surface(f);
-  double u0, u1, v0, v1;
-  g->Bounds(u0, u1, v0, v1);
-  const int N = 80;
-  auto pts = sample(curve, N);
-  TColgp_Array1OfPnt2d uv(1, N);
-  for (int i = 0; i < N; ++i) {
-    double u = pts[i].x, v = pts[i].y;
-    require(u >= u0 - 1e-6 && u <= u1 + 1e-6 && v >= v0 - 1e-6 && v <= v1 + 1e-6,
-            "the curve leaves the surface's (u, v) area; CreateUVCrv shows that area");
-    uv.SetValue(i + 1, gp_Pnt2d(u, v));
-  }
-  Geom2dAPI_PointsToBSpline fit(uv, 3, 8, GeomAbs_C2, 1e-6);
-  require(fit.IsDone(), "could not fit the curve on the surface");
-  TopoDS_Edge ed = BRepBuilderAPI_MakeEdge(fit.Curve(), g).Edge();
-  BRepLib::BuildCurves3d(ed);
-  return ed;
+  const UVSpace s = uvSpace(f);
+  // Piece by piece, so that corners stay sharp.
+  auto wrapped = [&](const TopoDS_Shape& piece) {
+    const int N = 80;
+    auto pts = sample(piece, N);
+    TColgp_Array1OfPnt2d uv(1, N);
+    for (int i = 0; i < N; ++i) {
+      const double x = pts[i].x, y = pts[i].y;
+      require(x >= -1e-6 * (1 + s.lu) && x <= s.lu * (1 + 1e-6) + 1e-6 && y >= -1e-6 * (1 + s.lv) && y <= s.lv * (1 + 1e-6) + 1e-6,
+              "the curve leaves the surface's area; CreateUVCrv shows that area");
+      uv.SetValue(i + 1, gp_Pnt2d(s.u0 + x * (s.u1 - s.u0) / s.lu, s.v0 + y * (s.v1 - s.v0) / s.lv));
+    }
+    Geom2dAPI_PointsToBSpline fit(uv, 3, 8, GeomAbs_C2, 1e-6);
+    require(fit.IsDone(), "could not fit the curve on the surface");
+    TopoDS_Edge ed = BRepBuilderAPI_MakeEdge(fit.Curve(), g).Edge();
+    BRepLib::BuildCurves3d(ed);
+    return ed;
+  };
+  std::vector<TopoDS_Shape> pieces;
+  for (TopExp_Explorer e(curve, TopAbs_EDGE); e.More(); e.Next()) pieces.push_back(e.Current());
+  require(!pieces.empty(), "pick curves");
+  if (pieces.size() == 1) return wrapped(curve);
+  Handle(TopTools_HSequenceOfShape) edges = new TopTools_HSequenceOfShape, wires;
+  for (auto& p : pieces) edges->Append(wrapped(p));
+  ShapeAnalysis_FreeBounds::ConnectEdgesToWires(edges, 1e-6 * std::max(1.0, diag(surface)), false, wires);
+  require(wires->Length() == 1, "the pieces of the curve do not meet on the surface");
+  return wires->Value(1);
 }
 
 TopoDS_Shape curveThroughSrfControlPt(const TopoDS_Shape& surface, const Vec3& near, bool vDirection) {

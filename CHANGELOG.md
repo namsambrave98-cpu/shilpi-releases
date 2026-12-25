@@ -1,6 +1,14 @@
 # Changes
 
 ## Next
+- Changed: `Split` asks for the objects to split first, then the cutting objects, and `MatchCrvDir` for the reference
+  first (macros and scripts that used the old order need swapping). `CreateUVCrv` and `ApplyCrv` work at the surface's
+  real size instead of raw (u, v) numbers. `SubCrv` on a closed curve keeps the part from the first point to the second.
+  `ExtractPt` gives control points. `Silhouette` and `MeshOutline` follow the view.
+- Fixed, curves: a shape that fails at its last point asks for that point again; `SoftEditCrv` keeps control points and
+  corners; `Section`, `SectionZ` and `Contour` skip what the plane misses and give each loop as a curve; `CloseCrv` goes
+  on past closed curves and `MoveEnd` moves the last piece's end; `ApplyCrv` and `OffsetNormal` keep corners; `Divide`
+  by length, `HandleCurve`, the `Points` preview and a click at `Conic`'s rho.
 - Fixed, transforms: Taper takes clicked radii from the axis and keeps a text's or dimension's data; two clicks at the
   angle prompt of FoldFace and SoftTransform give an angle; Array and ArrayLinear in Fill mode, and ArrayPolar with
   StepAngle, stay right when the number is changed at the last prompt; MoveUVN takes curves; a bent solid that no

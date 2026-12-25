@@ -107,7 +107,8 @@ void registerModellingCommands(CommandRegistry& r) {
             c.addResult(freshShape(mdl::hyperbola(c.point(0), c.point(1), c.point(2), c.cplane().normal()), "hyperbola"));
           }});
   add(r, {"Conic", {}, "Conic from start to end, tangent to lines through an apex; rho 0.5 is a parabola", "Curves",
-          Persona::All, {pt("Start of conic"), pt("Apex (where the end tangents meet)"), pt("End of conic"), num("Rho", "0.5")},
+          Persona::All, {pt("Start of conic"), pt("Apex (where the end tangents meet)"), pt("End of conic"),
+                          [] { InputSpec s = num("Rho", "0.5"); s.typedOnly = true; return s; }()},
           [](CommandContext& c) {
             c.addResult(freshShape(mdl::conic(c.point(0), c.point(1), c.point(2), c.number(3)), "conic"));
           }});
@@ -128,11 +129,21 @@ void registerModellingCommands(CommandRegistry& r) {
   add(r, {"CloseCrv", {}, "Close open curves with a straight segment, or by moving the end to the start", "Curves",
           Persona::All, {objs("Open curves to close", isCurve), choice("Method", {"Line", "MoveEnd"}, "Line")},
           [](CommandContext& c) {
+            // One that is closed already does not stop the others.
+            int closed = 0;
             for (auto id : c.objects(0)) {
               auto o = c.doc().get(id);
+              Vec3 a, b, ta, tb;
+              mdl::curveEnds(o->shape, a, b, ta, tb);
+              if ((a - b).length() <= 1e-7) {
+                ++closed;
+                continue;
+              }
               c.doc().replaceShape(id, mdl::closeCrv(o->shape, c.text(1) == "MoveEnd"), {});
               c.created.push_back(id);
             }
+            if (c.created.empty()) throw GeometryError(closed == 1 ? "the curve is already closed" : "the curves are already closed");
+            if (closed) c.print(std::to_string(closed) + (closed == 1 ? " curve was" : " curves were") + " closed already");
           }});
   add(r, {"Divide", {}, "Mark points that split curves into equal lengths, by number of segments or by length",
           "Curves", Persona::All,
@@ -195,12 +206,12 @@ void registerModellingCommands(CommandRegistry& r) {
             }
           }});
   add(r, {"MatchCrvDir", {}, "Make curves run the same way as a reference curve", "Curves", Persona::All,
-          {objs("Curves to change", isCurve), obj1("Reference curve", isCurve)},
+          {obj1("Reference curve", isCurve), objs("Curves to change", isCurve)},
           [](CommandContext& c) {
-            auto ref = c.doc().get(c.object(1))->shape;
+            auto ref = c.doc().get(c.object(0))->shape;
             int n = 0;
-            for (auto id : c.objects(0)) {
-              if (id == c.object(1)) continue;
+            for (auto id : c.objects(1)) {
+              if (id == c.object(0)) continue;
               auto o = c.doc().get(id);
               if (!mdl::sameDirection(o->shape, ref)) {
                 c.doc().replaceShape(id, mdl::reverseCurve(o->shape), {});

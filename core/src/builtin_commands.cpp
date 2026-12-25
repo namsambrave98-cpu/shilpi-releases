@@ -9,6 +9,8 @@
 #include <BRepAdaptor_Surface.hxx>
 #include <BRep_Tool.hxx>
 #include <TopoDS_Iterator.hxx>
+#include <ShapeAnalysis_FreeBounds.hxx>
+#include <TopTools_HSequenceOfShape.hxx>
 #include <akriti/commands.hpp>
 #include <akriti/mesh.hpp>
 #include <akriti/subd.hpp>
@@ -68,6 +70,39 @@ static std::vector<TopoDS_Shape> closedOutlines(const std::vector<TopoDS_Shape>&
   }
   return out;
 }
+
+namespace {
+// Each separate loop or run of a section as a curve of its own.
+std::vector<TopoDS_Shape> loopsOf(const TopoDS_Shape& s) {
+  Handle(TopTools_HSequenceOfShape) edges = new TopTools_HSequenceOfShape, wires;
+  for (TopExp_Explorer e(s, TopAbs_EDGE); e.More(); e.Next()) edges->Append(e.Current());
+  if (edges->IsEmpty()) return {s};
+  ShapeAnalysis_FreeBounds::ConnectEdgesToWires(edges, 1e-6, false, wires);
+  std::vector<TopoDS_Shape> out;
+  for (int i = 1; i <= wires->Length(); ++i) {
+    TopExp_Explorer e(wires->Value(i), TopAbs_EDGE);
+    const TopoDS_Shape first = e.Current();
+    e.Next();
+    out.push_back(e.More() ? wires->Value(i) : first);
+  }
+  return out;
+}
+
+// Sections of every object the plane reaches; it fails only when it reaches none.
+void sectionAll(CommandContext& c, const Plane& p) {
+  int missed = 0;
+  std::string why;
+  for (auto id : c.objects(0)) {
+    try {
+      for (auto& loop : loopsOf(geom::section(c.doc().get(id)->shape, p).shape)) c.addResult({loop, {}});
+    } catch (const GeometryError& e) {
+      ++missed, why = e.what();
+    }
+  }
+  if (c.created.empty()) throw GeometryError(why.empty() ? "the plane does not cut the objects" : why);
+  if (missed) c.print(std::to_string(missed) + (missed == 1 ? " object is" : " objects are") + " not reached by the plane");
+}
+}  // namespace
 
 void registerBuiltinCommands(CommandRegistry& r) {
   // ---------------------------------------------------------------- curves
@@ -487,14 +522,14 @@ void registerBuiltinCommands(CommandRegistry& r) {
             p.origin = a;
             p.xAxis = along;
             p.yAxis = c.cplane().normal();
-            for (auto id : c.objects(0)) c.addResult(geom::section(c.doc().get(id)->shape, p));
+            sectionAll(c, p);
           }});
   add(r, {"SectionZ", {"Level cut"}, "Plan cut: section curves at a height above the construction plane", "Drawing",
           Persona::All, {objs("Objects to cut", cuttable), sized(num("Cut height", "1000"))},
           [](CommandContext& c) {
             Plane p = c.cplane();
             p.origin = p.origin + p.normal() * c.number(1);
-            for (auto id : c.objects(0)) c.addResult(geom::section(c.doc().get(id)->shape, p));
+            sectionAll(c, p);
           }});
   add(r, {"SplitByPlane", {}, "Cut objects into pieces with a vertical plane through a line", "Solid tools",
           Persona::Model, {objs("Objects to split", hasFaces), pt("Start of cut line"), pt("End of cut line")},
@@ -594,11 +629,11 @@ void registerBuiltinCommands(CommandRegistry& r) {
             }
           }});
   add(r, {"Split", {}, "Cut curves, surfaces or solids into pieces where cutting objects cross them", "Drafting",
-          draftAll, {objs("Cutting objects"), objs("Objects to split", notEmpty)},
+          draftAll, {objs("Objects to split", notEmpty), objs("Cutting objects")},
           [](CommandContext& c) {
             std::vector<TopoDS_Shape> cutters;
-            for (auto id : c.objects(0)) cutters.push_back(c.doc().get(id)->shape);
-            for (auto id : c.objects(1)) {
+            for (auto id : c.objects(1)) cutters.push_back(c.doc().get(id)->shape);
+            for (auto id : c.objects(0)) {
               auto cur = c.doc().get(id);
               if (auto m = mesh::of(cur->shape)) {
                 std::vector<MeshPtr> with;
@@ -1157,12 +1192,12 @@ void registerBuiltinCommands(CommandRegistry& r) {
               }
             }});
     // ---- sixth set
-    add(r, {"Silhouette", {}, "Outline curves of objects as seen along the construction plane normal", "Surfaces",
+    add(r, {"Silhouette", {}, "Outline curves of objects as seen in the view", "Surfaces",
             Persona::All, {srfIn("Objects")},
             [fresh](CommandContext& c) {
               int n = 0;
               for (auto& s : c.shapes(0))
-                for (auto& cv : srf::silhouette(s, c.cplane().normal() * -1.0)) c.addResult(fresh(cv, "silhouette")), ++n;
+                for (auto& cv : srf::silhouette(s, towardViewer(c) * -1.0)) c.addResult(fresh(cv, "silhouette")), ++n;
               c.print(std::to_string(n) + " outline curve" + (n == 1 ? "" : "s"));
             }});
     add(r, {"ConnectSrf", {}, "Extend or trim two surfaces so they meet", "Surfaces", Persona::All,
@@ -1291,8 +1326,19 @@ void registerBuiltinCommands(CommandRegistry& r) {
             {objs("Objects to contour"), pt("Contour plane base point"), pt("Direction perpendicular to the planes"),
              num("Distance between contours", "10")},
             [](CommandContext& c) {
-              for (auto& s : c.shapes(0))
-                for (auto& sec : srf::contour(s, c.point(1), c.point(2) - c.point(1), c.number(3))) c.addResult({sec, {}});
+              // An object that no plane crosses does not stop the others.
+              int missed = 0;
+              std::string why;
+              for (auto& s : c.shapes(0)) {
+                try {
+                  for (auto& sec : srf::contour(s, c.point(1), c.point(2) - c.point(1), c.number(3)))
+                    for (auto& loop : loopsOf(sec)) c.addResult({loop, {}});
+                } catch (const GeometryError& e) {
+                  ++missed, why = e.what();
+                }
+              }
+              if (c.created.empty()) throw GeometryError(why);
+              if (missed) c.print(std::to_string(missed) + (missed == 1 ? " object has no contours" : " objects have no contours"));
             }});
   }
 

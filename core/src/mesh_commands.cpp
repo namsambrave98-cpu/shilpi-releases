@@ -697,13 +697,19 @@ void registerCombining(CommandRegistry& r) {
           }});
   add(r, {"MeshOutline", {}, "Outline of meshes as seen in the view, drawn on the construction plane", "Mesh", Persona::All, {objs("Meshes", meshable)},
           [](CommandContext& c) {
-            const Plane p = c.cplane();
+            const Vec3 n = towardViewer(c);
+            // Drawn on the construction plane along the line of sight; seen edge on, on a plane facing the view.
+            Plane p = c.cplane();
+            if (std::abs(n.dot(p.normal())) < 0.1) p.xAxis = c.view().screen.xAxis, p.yAxis = c.view().screen.yAxis;
+            const Vec3 on = p.normal();
             for (auto id : c.objects(0)) {
               const Mesh m = asMesh(c.doc(), id);
               const mesh::Topology t(m);
-              const Vec3 n = p.normal();
               std::vector<std::array<double, 2>> q;
-              for (int i : t.first) q.push_back({(m.v[i] - p.origin).dot(p.xAxis), (m.v[i] - p.origin).dot(p.yAxis)});
+              for (int i : t.first) {
+                const Vec3 at = m.v[i] - n * ((m.v[i] - p.origin).dot(on) / n.dot(on));
+                q.push_back({(at - p.origin).dot(p.xAxis), (at - p.origin).dot(p.yAxis)});
+              }
               // Edges that can lie on the outline: open ones, and those between a face towards us and one away.
               std::vector<std::array<int, 2>> lines;
               for (auto& e : t.edges) {

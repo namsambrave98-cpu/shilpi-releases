@@ -187,7 +187,7 @@ TEST_CASE("Trim and Split on a surface, then Untrim and ShrinkTrimmedSrf") {
   CHECK(geom::area(d.get(p)->shape) == doctest::Approx(10000).epsilon(0.01));
 
   auto line = run1(d, "Line 30,-10 30,110");
-  auto pieces = CommandSession::runLine(d, "Split " + ref(line) + " enter " + ref(p) + " enter");
+  auto pieces = CommandSession::runLine(d, "Split " + ref(p) + " enter " + ref(line) + " enter");
   REQUIRE(pieces.size() == 2);
   double total = 0;
   for (auto id : pieces) total += geom::area(d.get(id)->shape);

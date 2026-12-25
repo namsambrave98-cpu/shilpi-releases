@@ -6,6 +6,7 @@
 #include <akriti/surfaces.hpp>
 
 #include "occt_util.hpp"
+#include "curve_chain.hpp"
 
 #include <BOPAlgo_MakerVolume.hxx>
 #include <BRepAdaptor_CompCurve.hxx>
@@ -426,15 +427,16 @@ TopoDS_Shape closeCrv(const TopoDS_Shape& c, bool moveEnd) {
   TopoDS_Wire w = wireOf(c);
   int edges = 0;
   for (TopExp_Explorer x(w, TopAbs_EDGE); x.More(); x.Next()) ++edges;
-  if (moveEnd && edges == 1) {
-    TopoDS_Edge ed = TopoDS::Edge(TopExp_Explorer(w, TopAbs_EDGE).Current());
-    double f, l;
-    Handle(Geom_Curve) cu = BRep_Tool::Curve(ed, f, l);
-    Handle(Geom_BSplineCurve) bs = GeomConvert::CurveToBSplineCurve(new Geom_TrimmedCurve(cu, f, l));
-    if (ed.Orientation() == TopAbs_REVERSED) bs->SetPole(1, bs->Pole(bs->NbPoles()));
-    else bs->SetPole(bs->NbPoles(), bs->Pole(1));
-    TopoDS_Edge ne = TopoDS::Edge(edgeOf(bs));
-    return BRepBuilderAPI_MakeWire(ne).Wire();
+  if (moveEnd) {
+    // The last piece is bent so that its end lies on the start; the others stay as they are.
+    Chain k(c);
+    auto& last = k.segs.back();
+    Handle(Geom_BSplineCurve) bs = GeomConvert::CurveToBSplineCurve(new Geom_TrimmedCurve(last.c, std::min(last.a, last.b), std::max(last.a, last.b)));
+    if (last.a > last.b) bs->Reverse();
+    bs->SetPole(bs->NbPoles(), P(k.point(0)));
+    require(bs->StartPoint().Distance(bs->EndPoint()) > 1e-7 || edges == 1, "the last piece would shrink to nothing; use Method Line");
+    last = {bs, bs->FirstParameter(), bs->LastParameter()};
+    return k.shape();
   }
   BRepBuilderAPI_MakeWire mk(w);
   mk.Add(TopoDS::Edge(edgeOf(Handle(Geom_TrimmedCurve)(GC_MakeSegment(P(e), P(s)).Value()))));
@@ -464,6 +466,8 @@ std::vector<Vec3> divideLength(const TopoDS_Shape& c, double length) {
     GCPnts_AbscissaPoint ap(cc, std::min(s, L), cc.FirstParameter());
     out.push_back(toVec(cc.Value(ap.Parameter())));
   }
+  // Where the length goes exactly into a closed curve, the last point lies on the first.
+  if (out.size() > 1 && (out.back() - out.front()).length() < 1e-6) out.pop_back();
   return out;
 }
 
