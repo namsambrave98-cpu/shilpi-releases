@@ -98,7 +98,7 @@ TopoDS_Shape blendEdge(const TopoDS_Shape& solid, const std::vector<TopoDS_Shape
 // Drill a round hole into the face nearest `pointOnSurface`, straight in along its
 // normal; `depth` <= 0 goes right through.
 TopoDS_Shape drillCylinder(const TopoDS_Shape& s, const Vec3& pointOnSurface, double radius, double depth,
-                           Vec3* centre = nullptr, Vec3* direction = nullptr);
+                           Vec3* centre = nullptr, Vec3* direction = nullptr, double pointAngle = 180);
 // Cut flat closed curves through a solid or polysurface along `direction`: to `depth`,
 // or right through both ways when `bothSides` (or depth <= 0).
 TopoDS_Shape cutHoleFromCurves(const TopoDS_Shape& s, const std::vector<TopoDS_Shape>& curves, const Vec3& direction,

@@ -310,10 +310,10 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - MoveFace: from and to points, several faces, ToBoundary, DeleteBoundary and a preview are missing [High] - core/src/modelling_commands.cpp
 - SplitFace: drawing the cut on the face, isocurves and Pull are missing; a side wall cannot be split by a curve on it [High] - core/src/builtin_commands.cpp
 - WireCut: depth, second direction, Line, edges as cutters, Pick, AlongCurve, DeleteInput, Invert and choosing the piece are missing [High] - core/src/solid_edit_commands.cpp
-- RoundHole: DrillPointAngle, Diameter, Direction, several holes a run and a preview are missing [High] - core/src/hole_commands.cpp
-- MakeHole: Direction, DeleteInput, BothSides and a dragged depth are missing [High] - core/src/hole_commands.cpp
-- All hole tools: no preview, one hole a run, no Undo inside them [High] - core/src/hole_commands.cpp
-- ArrayHole: other directions, slanted grids, picking and a preview are missing; holes that fall off the part are skipped without a count [High] - core/src/hole_commands.cpp
+- RoundHole: several places, Diameter, DrillPointAngle and a preview now; Direction is missing [Medium] - core/src/hole_commands.cpp
+- MakeHole: BothSides, DeleteInput and a preview now; Direction and a dragged depth are missing [Medium] - core/src/hole_commands.cpp
+- Hole tools other than RoundHole and MakeHole: no preview, one hole a run; none has Undo inside it [Medium] - core/src/hole_commands.cpp
+- ArrayHole: holes that fall off the part are counted now; other directions, slanted grids, picking and a preview are missing [Medium] - core/src/hole_commands.cpp
 - Sphere: 4Point and FitPoints work now; Tangent and AroundCurve are missing [Medium] - core/src/primitive_commands.cpp
 
 ### Medium
@@ -326,7 +326,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - FoldFace: Symmetrical, picking the angle and a preview are missing [Medium] - core/src/shaping_commands.cpp
 - Inset takes meshes and SubD only, not solids or surfaces [Medium] - core/src/subd_commands.cpp
 - PlaceHole and RevolvedHole: Flip, Undo, axis from the profile's ends and several holes a run are missing [Medium] - core/src/hole_commands.cpp
-- ArrayHolePolar: no preview, and copies that miss are not reported [Medium] - core/src/hole_commands.cpp
+- ArrayHolePolar: no preview [Medium] - core/src/hole_commands.cpp
 - UntrimHoles: picking single holes, MaximumEdgeLength and KeepTrimObjects are missing [Medium] - core/src/hole_commands.cpp
 
 ### Low

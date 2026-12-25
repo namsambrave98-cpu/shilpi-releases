@@ -112,3 +112,31 @@ TEST_CASE("Pyramid: the old line, Circumscribed, Edge, Star and Solid=No") {
   for (TopExp_Explorer f(d.get(s.lastCreated().at(0))->shape, TopAbs_FACE); f.More(); f.Next()) ++faces;
   CHECK(faces == 4);
 }
+
+TEST_CASE("RoundHole: several places, Diameter and a drill tip; MakeHole both sides") {
+  Document d;
+  auto slab = one(d, "Box 0,0 100,50 20");
+  auto now = [&] { return geom::volume(d.get(slab)->shape); };
+  d.clearSelection();
+  CommandSession::runLine(d, "RoundHole " + std::string("#") + std::to_string(slab) + " 20,25,20 5 0 50,25,20 80,25,20 enter");
+  CHECK(now() == doctest::Approx(100000 - 3 * kPi * 25 * 20).epsilon(1e-6));
+  d.clearSelection();
+  CommandSession::runLine(d, "Undo");
+  CHECK(now() == doctest::Approx(100000));
+  d.clearSelection();
+  CommandSession s(d);
+  s.start("RoundHole #" + std::to_string(slab) + " 20,25,20 Diameter=Yes DrillPointAngle=90 10 8");
+  if (s.status() != CommandSession::Status::Done) s.enter();
+  REQUIRE(s.status() == CommandSession::Status::Done);
+  // A drill 10 across with a 90 degree tip: the cylinder and a cone 5 deep under it.
+  CHECK(now() == doctest::Approx(100000 - kPi * 25 * 8 - kPi * 25 * 5 / 3).epsilon(1e-6));
+  Document e;
+  auto block = one(e, "Box 0,0 40,40 20");
+  auto ring = one(e, "Circle 20,20,10 5");
+  e.clearSelection();
+  CommandSession t(e);
+  t.start("MakeHole #" + std::to_string(ring) + " enter #" + std::to_string(block) + " BothSides=Yes DeleteInput=Yes 4");
+  REQUIRE(t.status() == CommandSession::Status::Done);
+  CHECK(geom::volume(e.get(block)->shape) == doctest::Approx(32000 - kPi * 25 * 8).epsilon(1e-6));
+  CHECK_FALSE(e.get(ring));
+}
