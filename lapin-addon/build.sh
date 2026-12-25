@@ -23,6 +23,8 @@ fi
 LAPIN_NO_UPDATER=1 pnpm build:product lapin
 zips=(build/lapin/bundle/nsis/*portable.zip)
 cp "${zips[0]}" "$out/Shilpi-BIM-win-x64.zip"
+# Lapin's licence travels inside the add-on.
 cp LICENSE "$out/LAPIN-LICENSE.txt"
+(cd "$out" && powershell -NoProfile -Command "Compress-Archive -Update -Path LAPIN-LICENSE.txt -DestinationPath Shilpi-BIM-win-x64.zip")
 (cd "$out" && sha256sum Shilpi-BIM-win-x64.zip > Shilpi-BIM-win-x64.zip.sha256)
 echo "Lapin $commit -> $out/Shilpi-BIM-win-x64.zip"
