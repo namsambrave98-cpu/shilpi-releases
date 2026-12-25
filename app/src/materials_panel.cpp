@@ -2,10 +2,13 @@
 
 #include "file_dialog.hpp"
 #include "prop_rows.hpp"
+#include "settings.hpp"
 
 #include <akriti/commands.hpp>
 #include <akriti/geometry.hpp>
+#include <akriti/lighting.hpp>
 #include <akriti/mapping.hpp>
+#include <akriti/pictures.hpp>
 #include <akriti/procedural.hpp>
 
 #include <misc/cpp/imgui_stdlib.h>
@@ -14,7 +17,9 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
 #include <set>
+#include <utility>
 
 namespace ak::app {
 
@@ -92,7 +97,19 @@ struct Pair {
   float w_;
 };
 
-const std::vector<FileFilter> kPictures = {{"Pictures", {"png", "jpg", "jpeg", "bmp", "tga"}}};
+// The person's own library: a folder of .akm files beside the settings.
+std::filesystem::path mineFolder() {
+  const auto p = settingsFolder() / "Materials";
+  std::error_code ec;
+  std::filesystem::create_directories(p, ec);
+  return p;
+}
+std::string utf8Of(const std::filesystem::path& p) {
+  const auto u = p.u8string();
+  return std::string(u.begin(), u.end());
+}
+
+const std::vector<FileFilter> kPictures = {{"Pictures", pictures::extensions()}};
 
 }  // namespace
 
@@ -197,20 +214,35 @@ void MaterialsPanel::toolbar() {
     if (ImGui::MenuItem("Import from file..."))
       if (std::string p = openFileDialog("Import material", {{AK_APP_NAME " material", {"akm"}}}); !p.empty())
         guard([&] { current_ = addMaterial(doc_, loadMaterialFile(doc_, p)); });
+    if (ImGui::MenuItem("From a folder of pictures..."))
+      if (std::string p = openFileDialog("One of the pictures", kPictures); !p.empty())
+        guard([&] {
+          // All that stand beside it and begin with the same word.
+          const std::size_t cut = p.find_last_of("/\\") + 1;
+          std::vector<std::string> files, left;
+          const std::string name = p.substr(cut), word = name.substr(0, name.find_first_of("_-. "));
+          std::error_code ec;
+          for (auto& e : std::filesystem::directory_iterator(std::filesystem::u8path(cut ? p.substr(0, cut) : "."), ec)) {
+            const std::string n = e.path().filename().u8string().empty() ? "" : std::string(reinterpret_cast<const char*>(e.path().filename().u8string().c_str()));
+            std::string x = n.substr(std::min(n.size(), n.find_last_of('.') + 1));
+            const auto& known = pictures::extensions();
+            if (n.compare(0, word.size(), word) == 0 && std::find(known.begin(), known.end(), lower(x)) != known.end()) files.push_back(p.substr(0, cut) + n);
+          }
+          Transaction t(doc_, "Material from pictures");
+          current_ = addMaterial(doc_, materialFromPictures(doc_, files, left));
+          for (auto& f : left) host_.print("Not used: " + f);
+        });
+    hint("Colour, roughness, metallic, normal ... as they are downloaded: choose one, the rest beside it are found by their names");
     if (ImGui::MenuItem("Delete unused materials"))
       guard([&] {
-        Transaction tx(doc_, "Delete unused materials");
-        const auto all = doc_.state().materials;
-        int n = 0;
-        for (auto& m : all)
-          if (!materialUses(doc_, m->id)) deleteMaterial(doc_, m->id), ++n;
-        dropUnusedPictures(doc_);
-        host_.print(std::to_string(n) + " material(s) deleted");
+        host_.print(std::to_string(deleteUnusedMaterials(doc_)) + " material(s) deleted");
       });
     if (ImGui::MenuItem("Merge identical materials")) host_.run("RenderMergeIdenticalMaterials");
     if (ImGui::MenuItem("List pictures used")) host_.run("RenderReportImageFiles");
     if (ImGui::MenuItem("Read pictures again")) host_.run("RefreshAllTextures");
     ImGui::Separator();
+    ImGui::MenuItem("Only those in use", nullptr, &onlyUsed_);
+    ImGui::MenuItem("Only those the selection shows", nullptr, &onlyPicked_);
     ImGui::SliderFloat("Picture size", &cell_, 44, 120, "%.0f");
     ImGui::EndPopup();
   }
@@ -226,8 +258,24 @@ void MaterialsPanel::grid() {
   int k = 0;
   const std::string f = lower(find_);
   std::string del, dup;
+  // Looked up again only when the document changed.
+  if (usedAt_ != doc_.contentCounter()) {
+    usedAt_ = doc_.contentCounter(), used_ = materialsInUse(doc_), lost_.clear();
+    for (auto& m : all)
+      for (auto& t : m->tex)
+        if (t.pattern == TexturePattern::Image && !doc_.state().pictures.count(t.image) && !pictureBytes(doc_, t.image)) lost_.insert(m->id);
+  }
+  const auto& used = used_;
+  std::set<std::string> picked;
+  for (auto ref : doc_.selection())
+    if (auto o = doc_.get(refObject(ref))) {
+      if (auto q = materialOf(doc_, *o)) picked.insert(q->id);
+      for (auto& [face, id] : o->faceMaterials) picked.insert(id);
+    }
   for (auto& m : all) {
-    if (!f.empty() && lower(m->name).find(f) == std::string::npos) continue;
+    if (!f.empty() && lower(m->name).find(f) == std::string::npos && lower(m->notes).find(f) == std::string::npos) continue;
+    if (onlyUsed_ && !used.count(m->id)) continue;
+    if (onlyPicked_ && !picked.count(m->id)) continue;
     if (k++ % across) ImGui::SameLine(0, pad);
     ImGui::PushID(m->id.c_str());
     ImGui::BeginGroup();
@@ -240,12 +288,15 @@ void MaterialsPanel::grid() {
       drawPicture(dl, doc_, m, at, size);
       if (on || hot) dl->AddRect(at, {at.x + size, at.y + size}, on ? IM_COL32(240, 140, 40, 255) : IM_COL32(255, 255, 255, 120), 4, 0, on ? 2.5f * s : 1.f * s);
       // A dot marks materials that something in the model shows.
-      if (materialUses(doc_, m->id)) dl->AddCircleFilled({at.x + size - 8 * s, at.y + 8 * s}, 3.5f * s, IM_COL32(90, 200, 110, 255));
+      if (used.count(m->id)) dl->AddCircleFilled({at.x + size - 8 * s, at.y + 8 * s}, 3.5f * s, IM_COL32(90, 200, 110, 255));
+      // An orange ring: the selection shows it. A red corner: a picture of it can't be found.
+      if (picked.count(m->id)) dl->AddCircle({at.x + size - 8 * s, at.y + 8 * s}, 6 * s, IM_COL32(240, 140, 40, 255), 0, 1.5f * s);
+      if (lost_.count(m->id)) dl->AddTriangleFilled(at, {at.x + 14 * s, at.y}, {at.x, at.y + 14 * s}, IM_COL32(230, 60, 50, 255));
       ImGui::PushClipRect({at.x, at.y + size}, {at.x + size, at.y + size + ImGui::GetTextLineHeight() + 3 * s}, true);
       dl->AddText({at.x + 1, at.y + size + 1 * s}, ImGui::GetColorU32(on ? ImGuiCol_Text : ImGuiCol_TextDisabled), m->name.c_str());
       ImGui::PopClipRect();
     }
-    hint((m->name + "\nDrag it onto an object, or double-click to give it to the selection").c_str());
+    hint((m->name + (lost_.count(m->id) ? "\nA picture of it can't be found: List pictures used says which" : "") + "\nDrag it onto an object, or double-click to give it to the selection").c_str());
     if (ImGui::BeginDragDropSource(ImGuiDragDropFlags_SourceNoHoldToOpenOthers)) {
       ImGui::SetDragDropPayload("AK_MATERIAL", m->id.c_str(), m->id.size() + 1);
       ImVec2 c = ImGui::GetCursorScreenPos();
@@ -266,11 +317,26 @@ void MaterialsPanel::grid() {
           }
         ImGui::EndMenu();
       }
+      if (ImGui::MenuItem("Assign to the ground")) guard([&] {
+          auto g = lighting::ground(doc_);
+          g.on = true, g.material = m->id;
+          lighting::setGround(doc_, g);
+          host_.showRendered();
+        });
       if (ImGui::MenuItem("Select objects that show it")) doc_.selectOnly(objectsWithMaterial(doc_, m->id));
       ImGui::Separator();
       if (ImGui::MenuItem("Duplicate")) dup = m->id;
       if (ImGui::MenuItem("Save to file..."))
         if (std::string p = saveFileDialog("Save material", {{AK_APP_NAME " material", {"akm"}}}, m->name + ".akm"); !p.empty()) guard([&] { saveMaterialFile(doc_, *m, p); });
+      if (ImGui::MenuItem("Add to my library"))
+        guard([&] {
+          std::string file = m->name;
+          for (char& c : file)
+            if (std::strchr("/\\:*?\"<>|", c)) c = '_';
+          saveMaterialFile(doc_, *m, utf8Of(mineFolder() / std::filesystem::u8path(file + ".akm")));
+          mineRead_ = false;
+          host_.print("Material " + m->name + " is in the library now, under Yours, for every file");
+        });
       if (ImGui::MenuItem("Delete")) del = m->id;
       ImGui::EndPopup();
     }
@@ -435,7 +501,8 @@ bool MaterialsPanel::textureEditor(RenderMaterial& m, TexSlot slot) {
   hint("Real size: laid on every side of a part along its own axes, or by the part's mapping once it has one.\nFitted: stretched over the part's mapping, or over each surface where there is none.");
   if (t.projection != TexProjection::Flat) {
     ch |= ImGui::InputInt("Channel", &t.channel);
-    t.channel = std::clamp(t.channel, 1, 99999);
+    t.channel = std::clamp(t.channel, t.projection == TexProjection::Box ? 0 : 1, 99999);
+    if (t.projection == TexProjection::Box) hint("The mapping channel that places it, once the part has one.\n0: always by the part's own axes, whatever mappings it has.");
   }
   if (t.projection == TexProjection::Channel) {
     ch |= ImGui::Checkbox("Sizes in mm", &t.realSize);
@@ -504,6 +571,37 @@ bool MaterialsPanel::textureEditor(RenderMaterial& m, TexSlot slot) {
     ch |= ImGui::Checkbox("See-through parts", &t.useAlpha);
     hint("The picture's transparent parts are holes");
   }
+  if (t.pattern == TexturePattern::Image && ImGui::TreeNode("Adjust the picture")) {
+    ch |= ImGui::Checkbox("Smooth", &t.smooth);
+    hint("Off: its pixels stay squares when seen close");
+    ch |= number("Gamma", t.gamma, 0.01f, "%.3g", 0.05, 10);
+    ch |= number("Multiply", t.multiply, 0.01f, "%.3g", 0, 100);
+    ch |= number("Gain", t.gain, 0.005f, "%.3g", 0.01, 0.99);
+    hint("Contrast about the middle; 0.5 changes nothing");
+    if (!t.normalMap || slot != TexSlot::Bump) {
+      ch |= number("Saturation", t.saturation, 0.01f, "%.3g", 0, 10);
+      ch |= number("Hue (deg)", t.hue, 0.5f, "%.4g", -360, 360);
+    }
+    {
+      Pair p("Values from, to");
+      ch |= number("##lo", t.low, 0.005f, "%.3g", 0, 1);
+      p.next();
+      ch |= number("##hi", t.high, 0.005f, "%.3g", 0, 1);
+    }
+    if (slot == TexSlot::Color) {
+      ch |= ImGui::Checkbox("One colour is a hole", &t.mask);
+      if (t.mask) {
+        ch |= colorEdit("That colour", t.maskColor);
+        float near = float(t.maskTolerance);
+        if (percent("Tolerance", near)) t.maskTolerance = near, ch = true;
+      }
+    }
+    if (t.adjusted() && ImGui::SmallButton("As the file is")) {
+      const TextureMap2D d;
+      t.gamma = d.gamma, t.multiply = d.multiply, t.gain = d.gain, t.saturation = d.saturation, t.hue = d.hue, t.low = d.low, t.high = d.high, t.mask = false, ch = true;
+    }
+    ImGui::TreePop();
+  }
   if (slot != TexSlot::Color && m.slot(TexSlot::Color).used() && ImGui::SmallButton("Same size and place as the colour")) {
     const auto& c = m.slot(TexSlot::Color);
     t.projection = c.projection, t.channel = c.channel, t.realSize = c.realSize, t.width = c.width, t.height = c.height, t.joint = c.joint;
@@ -541,13 +639,51 @@ void MaterialsPanel::editor() {
     if (name != m.name && !name.empty()) m.name = freeMaterialName(doc_, name), ch = true;
   if (ImGui::BeginCombo("Type", m.type.c_str())) {
     for (auto& t : materialTypes())
-      if (ImGui::Selectable(t.c_str(), t == m.type)) changeMaterialType(m, t), ch = true;
+      if (ImGui::Selectable(t.c_str(), t == m.type)) {
+        const auto lost = changeMaterialType(m, t);
+        std::string said;
+        for (auto& x : lost) said += (said.empty() ? "" : ", ") + x;
+        if (!said.empty()) host_.print(t + " has no place for: " + said + ". Undo brings it back");
+        ch = true;
+      }
     ImGui::EndCombo();
   }
   const std::string& T = m.type;
   const bool all = T == "PBR" || T == "Custom";
   const Color wasBase = m.base;
-  if (T != "Emission" && T != "Picture" && colorEdit("Colour", m.base)) {
+  if (m.isPair()) {
+    const bool blend = m.isBlend();
+    for (auto [label, id] : {std::pair{blend ? "Under" : "Front", &m.first}, std::pair{blend ? "Over" : "Back", &m.second}}) {
+      std::string pick = *id;
+      if (materialCombo(label, doc_, pick, "(none)") && pick != *id) {
+        // One can't be made of itself, however far down.
+        std::set<std::string> in{pick};
+        std::vector<std::string> todo{pick};
+        while (!todo.empty()) {
+          auto q = documentMaterial(doc_, todo.back());
+          todo.pop_back();
+          if (q && q->isPair())
+            for (auto& k : {q->first, q->second})
+              if (in.insert(k).second) todo.push_back(k);
+        }
+        if (in.count(m.id)) host_.print("That one is made of this one already");
+        else *id = pick, ch = true;
+      }
+      ImGui::PushID(label);
+      ImGui::BeginDisabled(!documentMaterial(doc_, *id));
+      if (ImGui::SmallButton("Edit it")) current_ = *id;
+      ImGui::EndDisabled();
+      ImGui::PopID();
+    }
+    if (blend) {
+      ch |= percent("Mix", m.mix);
+      hint("How much of the one over shows");
+      ImGui::SeparatorText("Where (white: the one over)");
+      ch |= textureEditor(m, TexSlot::Opacity);
+    } else {
+      hint("The front is the side the surface's direction arrows point from. ShowDir shows them, Flip turns them.");
+    }
+  } else if (T != "Emission" && T != "Picture" && colorEdit("Colour", m.base)) {
     ch = true;
     // A pattern over the colour goes with it: its own two colours keep their difference.
     auto& t = m.slot(TexSlot::Color);
@@ -564,6 +700,16 @@ void MaterialsPanel::editor() {
   if (all || T == "Plastic" || T == "Paint" || T == "Picture") ch |= percent("Reflectivity", m.reflectivity);
   if (all || T == "Glass" || T == "Gem" || T == "Plastic" || T == "Picture") ch |= percent("Transparency", m.opacity, true);
   if (T == "Glass" || T == "Gem" || (all && m.opacity < 0.99f)) {
+    bool own = m.opacityRoughness >= 0;
+    if (ImGui::Checkbox("Clearness of its own", &own)) m.opacityRoughness = own ? m.roughness : -1, ch = true;
+    hint("How sharp things look through it, apart from how sharp they look in it: frosted from behind, polished in front");
+    if (own) ch |= percent("Clearness", m.opacityRoughness, true);
+  }
+  if (all) {
+    ch |= percent("Tinted reflections", m.specularTint);
+    hint("Reflections take the colour instead of staying white");
+  }
+  if (T == "Glass" || T == "Gem" || (all && m.opacity < 0.99f)) {
     ch |= ImGui::SliderFloat("Refraction (IOR)", &m.ior, 1.f, 2.5f, "%.2f");
     hint("Glass 1.52, water 1.33, diamond 2.42");
   }
@@ -575,6 +721,18 @@ void MaterialsPanel::editor() {
   if (all) {
     ch |= percent("Sheen", m.sheen);
     hint("The soft glow of cloth and velvet");
+    if (m.sheen > 0) ch |= percent("Sheen in its colour", m.sheenTint);
+    ch |= percent("Light inside", m.subsurface);
+    hint("Light goes in and comes out again: wax, skin, milk, thin leaves");
+    if (m.subsurface > 0) ch |= colorEdit("Colour inside", m.subsurfaceColor);
+  }
+  if (all || T == "Metal") {
+    ch |= percent("Brushed", m.anisotropy);
+    hint("Highlights are stretched one way, as on brushed steel. They run along the part's grain; GrainDirection turns it.");
+    if (m.anisotropy > 0) {
+      float deg = m.anisotropyTurn * 360;
+      if (ImGui::SliderFloat("Brushed towards", &deg, 0, 360, "%.0f\xC2\xB0", ImGuiSliderFlags_AlwaysClamp)) m.anisotropyTurn = deg / 360, ch = true;
+    }
   }
   if (all || T == "Emission") {
     ch |= colorEdit("Glow", m.emission);
@@ -586,9 +744,11 @@ void MaterialsPanel::editor() {
     ch |= ImGui::Checkbox("Flat, without light", &m.unlit);
     hint("Exactly its own colours, whatever the light: for screens, backdrops and drawings");
   }
-  ImGui::SeparatorText("Textures");
-  if (T != "Emission") ch |= textureEditor(m, TexSlot::Color);
-  if (T != "Emission" && T != "Glass" && T != "Gem") ch |= textureEditor(m, TexSlot::Bump);
+  if (!m.isPair()) ImGui::SeparatorText("Textures");
+  if (T != "Emission" && !m.isPair()) ch |= textureEditor(m, TexSlot::Color);
+  if (T != "Emission" && T != "Glass" && T != "Gem" && !m.isPair()) ch |= textureEditor(m, TexSlot::Bump);
+  if (T == "Metal" || T == "Plastic" || T == "Paint") ch |= textureEditor(m, TexSlot::Roughness);
+  if (T == "Plastic" || T == "Picture") ch |= textureEditor(m, TexSlot::Opacity);
   if (all) {
     ch |= textureEditor(m, TexSlot::Roughness);
     ch |= textureEditor(m, TexSlot::Metallic);
@@ -620,6 +780,9 @@ void MaterialsPanel::library() {
   ImGui::InputTextWithHint("##find", "Find: teak, brick, steel ...", &libraryFind_);
   const std::string f = lower(libraryFind_);
   ImGui::BeginChild("groups", {130 * s, 0}, ImGuiChildFlags_Borders);
+  if (!mineRead_) readMine();
+  if (ImGui::Selectable("Yours", f.empty() && libraryGroup_.empty())) libraryGroup_.clear(), libraryFind_.clear();
+  hint("Materials you added to the library: right-click one in the panel, Add to my library");
   std::string g;
   for (auto& m : materialLibrary())
     if (m.group != g) {
@@ -632,6 +795,42 @@ void MaterialsPanel::library() {
   const float size = 96 * s, pad = 8 * s;
   const int across = std::max(1, int((ImGui::GetContentRegionAvail().x + pad - ImGui::GetStyle().ScrollbarSize) / (size + pad)));
   int k = 0;
+  std::string gone;
+  for (auto& [mine, file] : mineFiles_) {
+    const auto m = documentMaterial(mine_, mine);
+    if (!m || (f.empty() ? !libraryGroup_.empty() : lower(m->name).find(f) == std::string::npos)) continue;
+    if (k++ % across) ImGui::SameLine(0, pad);
+    ImGui::PushID(file.c_str());
+    ImGui::BeginGroup();
+    const ImVec2 at = ImGui::GetCursorScreenPos();
+    const bool hit = ImGui::InvisibleButton("cell", {size, size + ImGui::GetTextLineHeight() + 4 * s});
+    const bool hot = ImGui::IsItemHovered();
+    if (ImGui::IsItemVisible()) {
+      ImDrawList* dl = ImGui::GetWindowDrawList();
+      drawPicture(dl, mine_, m, at, size);
+      if (hot) dl->AddRect(at, {at.x + size, at.y + size}, IM_COL32(255, 255, 255, 140), 4);
+      ImGui::PushClipRect({at.x, at.y + size}, {at.x + size, at.y + size + ImGui::GetTextLineHeight() + 4 * s}, true);
+      dl->AddText({at.x + 1, at.y + size + 2 * s}, ImGui::GetColorU32(ImGuiCol_Text), m->name.c_str());
+      ImGui::PopClipRect();
+    }
+    hint(doc_.selection().empty() ? "Click to add it to the document" : "Click to give it to the selected objects");
+    if (hit) guard([&] {
+        current_ = bringMaterial(doc_, mine_.state(), mine);
+        if (!doc_.selection().empty()) assign(current_);
+        host_.openPanel();
+      });
+    if (ImGui::BeginPopupContextItem("mine")) {
+      if (ImGui::MenuItem("Take out of the library")) gone = file;
+      ImGui::EndPopup();
+    }
+    ImGui::EndGroup();
+    ImGui::PopID();
+  }
+  if (!gone.empty()) {
+    std::error_code ec;
+    std::filesystem::rename(std::filesystem::u8path(gone), std::filesystem::u8path(gone + ".removed"), ec);   // can be brought back by its old name
+    mineRead_ = false;
+  }
   for (auto& m : materialLibrary()) {
     if (f.empty() ? m.group != libraryGroup_ : lower(m.name).find(f) == std::string::npos && lower(m.group).find(f) == std::string::npos) continue;
     if (k++ % across) ImGui::SameLine(0, pad);
@@ -665,17 +864,55 @@ void MaterialsPanel::library() {
     ImGui::EndGroup();
     ImGui::PopID();
   }
-  if (!k) ImGui::TextDisabled("Nothing by that name");
+  if (!k) ImGui::TextDisabled(f.empty() && libraryGroup_.empty() ? "Nothing here yet. Right-click a material in the panel: Add to my library" : "Nothing by that name");
   ImGui::EndChild();
   ImGui::End();
 }
 
+void MaterialsPanel::readMine() {
+  mineRead_ = true, mineFiles_.clear();
+  mine_.editMaterials("Clear", [](Document::State& st) { st.materials.clear(), st.pictures.clear(); });
+  std::error_code ec;
+  std::vector<std::filesystem::path> files;
+  for (auto& e : std::filesystem::directory_iterator(mineFolder(), ec))
+    if (lower(utf8Of(e.path().extension())) == ".akm") files.push_back(e.path());
+  std::sort(files.begin(), files.end());
+  for (auto& f : files) guard([&] { mineFiles_.push_back({addMaterial(mine_, loadMaterialFile(mine_, utf8Of(f))), utf8Of(f)}); });
+}
+
+bool MaterialsPanel::dropPicture(const std::string& path) {
+  const auto dot = path.find_last_of('.');
+  const auto& known = pictures::extensions();
+  if (dot == std::string::npos || std::find(known.begin(), known.end(), lower(path.substr(dot + 1))) == known.end()) return false;
+  dropped_ = path, droppedFor_ = 0;
+  return true;
+}
+
 void MaterialsPanel::windows() {
+  // Dropped beside every view: laid in the model as a picture of its own.
+  if (!dropped_.empty() && ++droppedFor_ > 30) host_.run("Picture \"" + std::exchange(dropped_, {}) + "\"");
   if (libraryOpen_) library();
   uv_.draw();
 }
 
 void MaterialsPanel::dropOnView(const std::function<render::PickHit()>& pick) {
+  if (!dropped_.empty() && ImGui::IsItemHovered()) {
+    // Rhino does the same: a picture dropped on an object becomes a material that shows it.
+    const std::string file = std::exchange(dropped_, {});
+    const auto hit = pick();
+    if (!hit) return host_.run("Picture \"" + file + "\"");
+    return guard([&] {
+      Transaction tx(doc_, "Picture on an object");
+      RenderMaterial m = newMaterial("Picture");
+      auto& t = m.slot(TexSlot::Color);
+      t.pattern = TexturePattern::Image, t.image = keepPicture(doc_, file), t.projection = TexProjection::Channel, t.realSize = false, t.useAlpha = true;
+      m.name = t.image.substr(0, t.image.find_last_of('.'));
+      current_ = addMaterial(doc_, m);
+      assignMaterial(doc_, {hit.id}, current_);
+      host_.showRendered();
+      host_.print("Material " + documentMaterial(doc_, current_)->name + " on 1 object, once over each surface or its mapping");
+    });
+  }
   if (!ImGui::BeginDragDropTarget()) return;
   std::string id;
   if (auto* p = ImGui::AcceptDragDropPayload("AK_MATERIAL")) id = static_cast<const char*>(p->Data);
@@ -758,15 +995,19 @@ void MaterialsPanel::materialPage(const std::vector<ObjectId>& picked, const std
   MaterialPtr shown = same && (!first->material.empty() || sameLayer) ? materialOf(doc_, *first) : nullptr;
   if (props::section("Material") && props::begin("material")) {
     props::row("Taken from");
-    const char* from = own && byLayer ? "Varies" : own ? "The object" : "Its layer";
+    bool parent = true;
+    for (auto i : ids) parent = parent && doc_.get(i)->material == kMaterialByParent;
+    const char* from = own && byLayer ? "Varies" : parent ? "The block it is part of" : own ? "The object" : "Its layer";
     if (ImGui::BeginCombo("##from", from)) {
       if (ImGui::Selectable("Its layer", byLayer && !own)) guard([&] { assignMaterial(doc_, ids, ""); });
-      if (ImGui::Selectable("The object", own && !byLayer)) guard([&] {
+      if (ImGui::Selectable("The block it is part of", parent)) guard([&] { assignMaterial(doc_, ids, kMaterialByParent); });
+      hint("For parts of a block: each use of the block gives them its own material");
+      if (ImGui::Selectable("The object", own && !byLayer && !parent)) guard([&] {
           // Each keeps what it shows now, as its own.
           Transaction t(doc_, "Material by object");
           for (auto i : ids) {
             const auto o = doc_.get(i);
-            if (!o->material.empty()) continue;
+            if (!o->material.empty() && o->material != kMaterialByParent) continue;
             const auto m = materialOf(doc_, *o);
             assignMaterial(doc_, {i}, m && documentMaterial(doc_, m->id) ? m->id : ensureMaterial(doc_, m ? m->name : "White plaster"));
           }
@@ -775,7 +1016,8 @@ void MaterialsPanel::materialPage(const std::vector<ObjectId>& picked, const std
     }
     props::row("Material");
     std::string id = same ? first->material : std::string();
-    std::string none = layers ? "By layer: " + layers->name : "(display colour)";
+    if (id == kMaterialByParent) id.clear();
+    std::string none = parent ? "By the block" : layers ? "By layer: " + layers->name : "(display colour)";
     if (!same) none = "Varies";
     if (materialCombo("##material", doc_, id, none.c_str())) {
       guard([&] { assignMaterial(doc_, ids, id); });
@@ -843,6 +1085,7 @@ void MaterialsPanel::materialPage(const std::vector<ObjectId>& picked, const std
       }
     }
   }
+  if (props::section("Decals")) decals(ids);
   if (ids.size() == 1 && !doc_.get(ids[0])->faceMaterials.empty() && props::section("Faces with their own")) {
     const auto o = doc_.get(ids[0]);
     if (props::begin("own")) {
@@ -863,6 +1106,90 @@ void MaterialsPanel::materialPage(const std::vector<ObjectId>& picked, const std
   }
   ImGui::Spacing();
   ImGui::TextDisabled("Ctrl+Shift+click picks a single face.");
+}
+
+// Pictures stuck on the objects. The list is the first one's; a change goes to the same number of each.
+void MaterialsPanel::decals(const std::vector<ObjectId>& ids) {
+  if (ImGui::Button("Add...")) ImGui::OpenPopup("decal kinds");
+  if (ImGui::BeginPopup("decal kinds")) {
+    for (auto [label, kind] : {std::pair{"Flat, by three corners", "Planar"}, std::pair{"Round a cylinder", "Cylindrical"}, std::pair{"On a ball", "Spherical"}, std::pair{"Over each surface", "UV"}})
+      if (ImGui::Selectable(label))
+        if (std::string p = openFileDialog("Picture to stick on", kPictures); !p.empty()) host_.run("ApplyDecal \"" + p + "\" " + kind + (std::strcmp(kind, "UV") ? "" : " 0% Both"));
+    ImGui::EndPopup();
+  }
+  hint("A label, a sign or a logo on top of the material, without a place in the material itself");
+  const auto o = doc_.get(ids[0]);
+  if (!o->decals) return;
+  const auto all = *o->decals;
+  auto apply = [&](std::size_t at, const std::function<void(std::vector<Decal>&)>& f) {
+    change("Edit decal", [&] {
+      Transaction t(doc_, "Edit decal");
+      for (auto i : ids)
+        if (auto q = doc_.get(i); q->decals && at < q->decals->size()) {
+          auto n = *q->decals;
+          f(n);
+          mapping::setDecals(doc_, i, std::move(n));
+        }
+    });
+  };
+  if (!props::begin("decals")) return;
+  for (std::size_t k = all.size(); k-- > 0;) {   // the uppermost first
+    const Decal& d = all[k];
+    ImGui::PushID(int(k));
+    props::row(d.place.type == MappingType::Planar ? "Flat" : d.place.type == MappingType::Surface ? "Over the surface" : d.place.type == MappingType::Spherical ? "On a ball" : "Round a cylinder");
+    bool on = d.on;
+    if (ImGui::Checkbox("##on", &on)) apply(k, [&](auto& v) { v[k].on = on; });
+    ImGui::SameLine();
+    ImGui::TextUnformatted(d.image.c_str());
+    props::row("");
+    if (ImGui::SmallButton("Up") && k + 1 < all.size()) apply(k, [&](auto& v) { if (k + 1 < v.size()) std::swap(v[k], v[k + 1]); });
+    ImGui::SameLine();
+    if (ImGui::SmallButton("Down") && k > 0) apply(k, [&](auto& v) { std::swap(v[k], v[k - 1]); });
+    ImGui::SameLine();
+    if (ImGui::SmallButton("Picture..."))
+      if (std::string p = openFileDialog("Picture to stick on", kPictures); !p.empty())
+        guard([&] {
+          Transaction t(doc_, "Decal picture");
+          const std::string name = keepPicture(doc_, p);
+          apply(k, [&](auto& v) { v[k].image = name; });
+        });
+    ImGui::SameLine();
+    if (ImGui::SmallButton("Remove")) apply(k, [&](auto& v) { v.erase(v.begin() + std::ptrdiff_t(k)); });
+    props::row("Transparency");
+    float t = float(d.transparency);
+    if (percent("##t", t)) apply(k, [&](auto& v) { v[k].transparency = t; });
+    if (d.place.type != MappingType::Surface) {
+      props::row("Shown on faces");
+      const char* sides[] = {"Turned to it", "Turned away", "Both"};
+      int side = int(d.side);
+      if (ImGui::Combo("##side", &side, sides, 3)) apply(k, [&](auto& v) { v[k].side = Decal::Side(side); });
+      if (d.place.type != MappingType::Planar) {
+        props::row("From, to (degrees)");
+        float a[2] = {float(d.from), float(d.to)};
+        if (ImGui::DragFloat2("##sweep", a, 0.5f, -360, 720, "%.1f")) apply(k, [&](auto& v) { v[k].from = a[0], v[k].to = a[1]; });
+        if (d.place.type == MappingType::Spherical) {
+          props::row("Low, high (degrees)");
+          float b[2] = {float(d.low), float(d.high)};
+          if (ImGui::DragFloat2("##height", b, 0.5f, -90, 90, "%.1f")) apply(k, [&](auto& v) { v[k].low = b[0], v[k].high = b[1]; });
+        }
+      }
+      props::row("Centre X Y Z");
+      const Vec3 c = d.place.frame.origin;
+      float at[3] = {float(c.x), float(c.y), float(c.z)};
+      if (ImGui::DragFloat3("##centre", at, 1, 0, 0, "%.5g")) apply(k, [&](auto& v) { v[k].place.frame.origin = {at[0], at[1], at[2]}; });
+      props::row(d.place.type == MappingType::Planar ? "Width, height" : "Across, height");
+      float z[2] = {float(d.place.size.x), float(d.place.type == MappingType::Planar ? d.place.size.y : std::abs(d.place.size.z))};
+      if (ImGui::DragFloat2("##size", z, 1, 1e-4f, 1e7f, "%.5g", ImGuiSliderFlags_AlwaysClamp))
+        apply(k, [&](auto& v) {
+          Vec3& q = v[k].place.size;
+          q.x = z[0];
+          if (v[k].place.type == MappingType::Planar) q.y = z[1];
+          else q.y = z[0], q.z = std::copysign(v[k].place.type == MappingType::Spherical ? z[0] : z[1], q.z);
+        });
+    }
+    ImGui::PopID();
+  }
+  props::end();
 }
 
 void MaterialsPanel::mappingPage(const std::vector<ObjectId>& picked) {
@@ -917,7 +1244,7 @@ void MaterialsPanel::mappingPage(const std::vector<ObjectId>& picked) {
       if (ImGui::Selectable("Cylindrical")) run("ApplyCylindricalMapping Object Yes " + n);
       if (ImGui::Selectable("Spherical")) run("ApplySphericalMapping Object " + n);
       if (ImGui::Selectable("Surface")) run("ApplySurfaceMapping " + n);
-      if (ImGui::Selectable("Unwrapped")) run("Unwrap enter AsRigidAsPossible " + n);
+      if (ImGui::Selectable("Unwrapped")) run("Unwrap enter AsRigidAsPossible " + n + " enter enter enter");
       if (ImGui::Selectable("From another surface...")) run("ApplyCustomMapping");
       if (ImGui::Selectable("Same as another object...")) run("MatchMapping");
       ImGui::EndPopup();
@@ -979,7 +1306,7 @@ void MaterialsPanel::mappingPage(const std::vector<ObjectId>& picked) {
         bool on = k.capped;
         if (ImGui::Checkbox("##capped", &on)) apply([&](TextureMapping& m) { m.capped = on; });
       }
-      if (k.type == MappingType::Box) {
+      if (k.type == MappingType::Box || k.type == MappingType::Cylindrical) {
         props::row("Sides");
         if (ImGui::BeginCombo("##sides", k.divided ? "Own part each" : "Same on each")) {
           if (ImGui::Selectable("The whole picture on each side", !k.divided)) apply([](TextureMapping& m) { m.divided = false; });
@@ -1063,8 +1390,7 @@ bool MaterialsPanel::command(const std::string& line) {
   }
   if (c == "refreshalltextures") {
     refresh_();
-    host_.print("Pictures read again");
-    return true;
+    return false;   // the command itself says what changed
   }
   if (c == "materiallibrary" || c == "libraries") {
     libraryOpen_ = libraryFront_ = true;

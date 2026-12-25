@@ -801,10 +801,10 @@ void dropUnusedPictures(Document& doc) {
 std::string materialToText(const RenderMaterial& m) { return texjson::material(m).dump(1); }
 RenderMaterial materialFromText(const std::string& text) { return texjson::material(nlohmann::json::parse(text)); }
 
-void saveMaterialFile(const Document& doc, const RenderMaterial& m, const std::string& path) {
+namespace {
+// A material with its pictures, and with those it is made of inside it.
+nlohmann::json packed(const Document& doc, const RenderMaterial& m, int depth = 0) {
   nlohmann::json j;
-  j["format"] = "akriti-material";
-  j["version"] = 1;
   RenderMaterial c = m;
   c.id.clear();
   for (auto& t : c.tex)
@@ -813,7 +813,48 @@ void saveMaterialFile(const Document& doc, const RenderMaterial& m, const std::s
         t.image = baseName(t.image);
         j["pictures"][t.image] = texjson::toBase64(*b);
       }
+  if (m.isPair() && depth < 6)
+    for (auto [key, id] : {std::pair{"first", &m.first}, std::pair{"second", &m.second}})
+      if (auto q = documentMaterial(doc, *id)) j[key] = packed(doc, *q, depth + 1);
+  c.first.clear(), c.second.clear();
   j["material"] = texjson::material(c);
+  return j;
+}
+RenderMaterial unpacked(Document& doc, const nlohmann::json& j, const std::string& path, int depth = 0) {
+  RenderMaterial m = texjson::material(j["material"]);
+  m.id.clear(), m.first.clear(), m.second.clear();
+  if (m.name.empty()) m.name = baseName(path);
+  if (j.contains("pictures")) {
+    doc.editMaterials("Add pictures", [&](Document::State& st) {
+      for (auto& [n, v] : j["pictures"].items()) {
+        auto bytes = std::make_shared<const std::string>(texjson::fromBase64(v.get<std::string>()));
+        std::string name = n;
+        for (int i = 2; st.pictures.count(name) && *st.pictures[name] != *bytes; ++i) name = std::to_string(i) + "-" + n;
+        st.pictures[name] = bytes;
+        for (auto& t : m.tex)
+          if (t.image == n) t.image = name;
+      }
+    });
+  }
+  if (depth < 6)
+    for (auto [key, id] : {std::pair{"first", &m.first}, std::pair{"second", &m.second}})
+      if (j.contains(key) && j[key].contains("material")) {
+        const RenderMaterial q = unpacked(doc, j[key], path, depth + 1);
+        for (auto& x : doc.state().materials) {   // the same one may be here
+          RenderMaterial k = q;
+          k.id = x->id;
+          if (k == *x) *id = x->id;
+        }
+        if (id->empty()) *id = addMaterial(doc, q);
+      }
+  return m;
+}
+}  // namespace
+
+void saveMaterialFile(const Document& doc, const RenderMaterial& m, const std::string& path) {
+  nlohmann::json j = packed(doc, m);
+  j["format"] = "akriti-material";
+  j["version"] = 1;
   std::ofstream f(utf8Path(path), std::ios::binary);
   if (!(f << j.dump(1))) throw GeometryError("cannot write " + path);
 }
@@ -828,22 +869,7 @@ RenderMaterial loadMaterialFile(Document& doc, const std::string& path) {
     throw GeometryError(baseName(path) + " is not an " AK_APP_NAME " material");
   }
   if (j.value("format", "") != "akriti-material" || !j.contains("material")) throw GeometryError(baseName(path) + " is not an " AK_APP_NAME " material");
-  RenderMaterial m = texjson::material(j["material"]);
-  m.id.clear();
-  if (m.name.empty()) m.name = baseName(path);
-  if (j.contains("pictures")) {
-    doc.editMaterials("Add pictures", [&](Document::State& st) {
-      for (auto& [n, v] : j["pictures"].items()) {
-        auto bytes = std::make_shared<const std::string>(texjson::fromBase64(v.get<std::string>()));
-        std::string name = n;
-        for (int i = 2; st.pictures.count(name) && *st.pictures[name] != *bytes; ++i) name = std::to_string(i) + "-" + n;
-        st.pictures[name] = bytes;
-        for (auto& t : m.tex)
-          if (t.image == n) t.image = name;
-      }
-    });
-  }
-  return m;
+  return unpacked(doc, j, path);
 }
 
 }  // namespace ak

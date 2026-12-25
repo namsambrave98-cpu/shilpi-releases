@@ -8,6 +8,7 @@
 
 #include <akriti/geometry.hpp>
 #include <akriti/materials.hpp>
+#include <akriti/pictures.hpp>
 #include <akriti/render/offscreen.hpp>
 
 #include <misc/cpp/imgui_stdlib.h>
@@ -754,7 +755,7 @@ void App::renderPanel() {
       slide("Turned by", s.turn, 0, 360, "%.0f°");
       keep(s, was, lighting::setSurroundings);
       if (std::exchange(r.wantPanorama, false))
-        if (const auto p = openFileDialog("Panorama picture", {{"Pictures", {"hdr", "jpg", "jpeg", "png"}}}); !p.empty()) try {
+        if (const auto p = openFileDialog("Panorama picture", {{"Pictures", pictures::extensions()}}); !p.empty()) try {
             auto q = lighting::surroundings(doc_);
             Transaction t(doc_, "Panorama");
             q.picture = keepPicture(doc_, p), q.kind = Surroundings::Picture;

@@ -436,6 +436,20 @@ TEST_CASE("looks: decals are kept, follow the object and go into files") {
   CHECK((*e.get(a)->decals)[0].side == Decal::Forward);
 }
 
+TEST_CASE("looks: a material made of two goes into a file whole") {
+  Document d;
+  RenderMaterial two = newMaterial("DoubleSided");
+  two.name = "Card", two.first = make(d, "Front"), two.second = pictureMaterial(d, "Back", halves("back.png", {1, 2, 3}, {4, 5, 6}));
+  const auto id = addMaterial(d, two);
+  saveMaterialFile(d, *documentMaterial(d, id), tmp("card.akm"));
+  Document e;
+  auto m = documentMaterial(e, addMaterial(e, loadMaterialFile(e, tmp("card.akm"))));
+  REQUIRE(m);
+  REQUIRE(documentMaterial(e, m->second));
+  CHECK(documentMaterial(e, m->second)->name == "Back");
+  CHECK(pictureBytes(e, documentMaterial(e, m->second)->slot(TexSlot::Color).image));
+}
+
 TEST_CASE("looks: decal, pair and picture set commands") {
   Document d;
   auto a = run(d, "Box 0,0,0 100,100 100"), t = run(d, "Cylinder 300,0,0 50 200");
