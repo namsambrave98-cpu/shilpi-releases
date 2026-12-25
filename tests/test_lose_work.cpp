@@ -290,3 +290,73 @@ TEST_CASE("Every mesh edit of the list leaves a painted mesh painted") {
   }
   CHECK(ran == 7);
 }
+
+TEST_CASE("Taper keeps a text's data with its picture, and a clicked radius counts from the axis") {
+  Document d;
+  run(d, "Box 0,0 10,10 10");
+  const ObjectId id = d.objectIds()[0];
+  CommandSession k(d);
+  k.start("Taper " + ref(id) + " enter 0,0,0 0,0,10");
+  // 4 from the axis, though 4.7 from the end of the axis; then 2 from the axis.
+  k.feedPoint({4, 0, 7.5});
+  k.feedPoint({2, 0, 3});
+  k.enter();
+  CHECK(geom::boundingBox(d.get(id)->shape, true).max.x == doctest::Approx(10));
+  CHECK(geom::volume(d.get(id)->shape) < 1000);
+}
+
+TEST_CASE("Array in Fill mode keeps filling the extent when the number changes at the end") {
+  Document d;
+  run(d, "Box 0,0 1,1 1");
+  CommandSession k(d);
+  k.start("ArrayLinear #1 enter 3 0,0,0 Mode=Fill 10,0,0");
+  REQUIRE(k.setOption("Number", "6"));
+  k.enter();
+  double far = 0;
+  for (auto i : d.objectIds()) far = std::max(far, geom::boundingBox(d.get(i)->shape, true).max.x);
+  CHECK(d.objectCount() == 6);
+  CHECK(far == doctest::Approx(11));
+}
+
+TEST_CASE("MoveUVN takes a curve") {
+  Document d;
+  run(d, "Line 0,0 10,0");
+  const ObjectId id = d.objectIds()[0];
+  run(d, "MoveUVN " + ref(id) + " 10,0 enter 0 0 3");
+  CHECK(geom::boundingBox(d.get(id)->shape, true).size().length() > 10.1);
+}
+
+TEST_CASE("ArrayPolar keeps the typed step, and a rectangular Fill keeps its box, when the number changes") {
+  Document d;
+  run(d, "Box 10,0 11,1 1");
+  CommandSession k(d);
+  k.start("ArrayPolar #1 enter 0,0,0 3 StepAngle 30");
+  REQUIRE(k.setOption("Items", "5"));
+  k.enter();
+  REQUIRE(d.objectCount() == 5);
+  double left = 1e9;
+  for (auto i : d.objectIds()) left = std::min(left, geom::centroid(d.get(i)->shape).x);
+  CHECK(left == doctest::Approx(10.5 * std::cos(2.0943951) - 0.5 * std::sin(2.0943951)));  // the fifth is at 120 degrees
+
+  Document r;
+  run(r, "Box 0,0 1,1 1");
+  CommandSession a(r);
+  a.start("Array #1 enter 3 1 1 Mode=Fill 10 0 0");
+  REQUIRE(a.setOption("XNumber", "4"));
+  a.enter();
+  CHECK(r.objectCount() == 4);
+  double far = 0;
+  for (auto i : r.objectIds()) far = std::max(far, geom::boundingBox(r.get(i)->shape, true).max.x);
+  CHECK(far == doctest::Approx(10));
+}
+
+TEST_CASE("Two clicks at an angle prompt give an angle, not a distance") {
+  Document d;
+  run(d, "Box 10,0 12,2 2");
+  CommandSession k(d);
+  k.start("SoftTransform #1 enter Rotate 0,0,0 100000");
+  k.feedPoint({250, 0, 0});
+  k.feedPoint({0, 250, 0});
+  CHECK(geom::centroid(d.get(1)->shape).y == doctest::Approx(11).epsilon(0.01));
+  CHECK(geom::centroid(d.get(1)->shape).x == doctest::Approx(-1).epsilon(0.05));
+}

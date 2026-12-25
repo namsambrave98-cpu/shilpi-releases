@@ -1,6 +1,10 @@
 # Changes
 
 ## Next
+- Fixed, transforms: Taper takes clicked radii from the axis and keeps a text's or dimension's data; two clicks at the
+  angle prompt of FoldFace and SoftTransform give an angle; Array and ArrayLinear in Fill mode, and ArrayPolar with
+  StepAngle, stay right when the number is changed at the last prompt; MoveUVN takes curves; a bent solid that no
+  longer closes comes out as surfaces, not as a solid.
 - Fixed, lost work: Flow, Twist, Bend, Taper, Stretch and CageEdit keep every body of an object and a hollow solid its
   cavity; ConnectSrf, ShrinkTrimmedSrfToEdge and SetSurfaceTangent keep the other faces of a polysurface; Cap keeps every
   body; CurveBoolean with DeleteInput=Used takes only the stretches that became the outline; edits of a mesh keep its

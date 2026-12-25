@@ -582,7 +582,14 @@ void registerMoreCommands(CommandRegistry& r) {
       if (!a.has("base")) return keyed(pt("Point the change falls off from"), "base");
       if (!a.has("radius")) return keyed(num("Radius of influence", "100"), "radius");
       const std::string w = a.text("way");
-      if (!a.has("to")) return keyed(w == "Move" ? pt("Point to move to") : w == "Rotate" ? num("Angle", "45") : num("Scale factor", "2"), "to");
+      if (!a.has("to")) {
+        if (w == "Move") return keyed(pt("Point to move to"), "to");
+        // Two clicks about the base point give the angle or the factor.
+        InputSpec s = w == "Rotate" ? num("Angle", "45") : num("Scale factor", "2");
+        s.measure = w == "Rotate" ? InputSpec::Measure::Angle : InputSpec::Measure::Ratio;
+        s.from = a.point("base");
+        return keyed(s, "to");
+      }
       return std::nullopt;
     };
     d.inputs = {objs("Objects"), choice("What to do", {"Move", "Rotate", "Scale"}, "Move"), pt("Point the change falls off from"), num("Radius of influence", "100"), pt("Point to move to")};

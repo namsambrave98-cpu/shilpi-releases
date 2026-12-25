@@ -578,7 +578,7 @@ std::string CommandSession::prompt() const {
     for (std::size_t i = 0; i < in->choices.size(); ++i) p += (i ? "/" : "") + in->choices[i];
     p += ")";
   }
-  if (in->kind == InputKind::Number && in->measure != InputSpec::Measure::Distance && lastPoint_)
+  if (in->kind == InputKind::Number && (in->measure == InputSpec::Measure::Angle || in->measure == InputSpec::Measure::Ratio) && lastPoint_)
     p += refPoint_ ? ", or click the second reference point" : ", or click the first reference point";
   if (in->repeat) p += in->kind == InputKind::Objects ? ". Enter when done" : ". Enter when done";
   if (!in->defaultValue.empty()) p += " <" + defaultOf(*in, doc_.state().units) + ">";
@@ -1085,7 +1085,8 @@ CommandSession::Status CommandSession::feedToken(const std::string& tok) {
     case InputKind::Number:
     case InputKind::Integer: {
       double d;
-      const bool length = in->kind == InputKind::Number && in->measure == InputSpec::Measure::Distance && !in->asTyped;
+      const bool length = in->kind == InputKind::Number &&
+                          (in->measure == InputSpec::Measure::Distance || in->measure == InputSpec::Measure::OffAxis) && !in->asTyped;
       auto plain = [&] {  // a ratio or an angle: a number, or a formula
         if (parseDouble(tok, d)) return true;
         const auto v = calc::angle(tok);
@@ -1249,7 +1250,7 @@ bool CommandSession::fitsNextPrompt(const std::string& tok) const {
       return parsePoint(tok, cplane, lastPoint_ ? lastPoint_ : anchor_, units).has_value();
     case InputKind::Number:
     case InputKind::Integer:
-      return n->kind == InputKind::Number && n->measure == InputSpec::Measure::Distance && !n->asTyped ? parseLengthText(tok, units, d) : parseDouble(tok, d);
+      return n->kind == InputKind::Number && (n->measure == InputSpec::Measure::Distance || n->measure == InputSpec::Measure::OffAxis) && !n->asTyped ? parseLengthText(tok, units, d) : parseDouble(tok, d);
     case InputKind::Text:
       return wordsFollow_ || scripted_;  // any word would do, so one typed alone waits for Enter
     case InputKind::Choice:
@@ -1285,8 +1286,8 @@ CommandSession::Status CommandSession::feedPoint(const Vec3& pIn) {
     // A click while a number is wanted: the distance from the prompt's own place or the last point, or for an angle
     // or a ratio, two clicks measured about it.
     if (in->kind == InputKind::Number && lastPoint_) {
-      if (in->measure != InputSpec::Measure::Distance && !refPoint_) {
-        if ((p - *lastPoint_).length() > 1e-9) refPoint_ = p;
+      if ((in->measure == InputSpec::Measure::Angle || in->measure == InputSpec::Measure::Ratio) && !refPoint_) {
+        if ((p - in->from.value_or(*lastPoint_)).length() > 1e-9) refPoint_ = p;
         return status_;
       }
       auto v = measured(p);
@@ -1352,9 +1353,18 @@ std::optional<double> CommandSession::measured(const Vec3& p) const {
   auto* in = currentInput();
   if (!in || in->kind != InputKind::Number || !lastPoint_) return std::nullopt;
   if (in->measure == InputSpec::Measure::Distance) return (p - in->from.value_or(*lastPoint_)).length() * in->clickScale;
-  Vec3 d = p - *lastPoint_;
+  if (in->measure == InputSpec::Measure::OffAxis) {
+    std::vector<Vec3> at;
+    for (std::size_t i = 0; i < index_ && i < values_.size(); ++i)
+      if (auto* v = std::get_if<Vec3>(&values_[i])) at.push_back(*v);
+    if (at.size() < 2) return (p - *lastPoint_).length();
+    const Vec3 a = at[at.size() - 2], along = (at.back() - a).normalized(), out = p - a;
+    return (out - along * out.dot(along)).length();
+  }
+  const Vec3 centre = in->from.value_or(*lastPoint_);
+  Vec3 d = p - centre;
   if (!refPoint_) return std::nullopt;
-  Vec3 r = *refPoint_ - *lastPoint_;
+  Vec3 r = *refPoint_ - centre;
   if (in->measure == InputSpec::Measure::Ratio) {
     double v = d.length() / r.length();
     return v > 1e-9 ? std::optional<double>(v) : std::nullopt;

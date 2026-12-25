@@ -592,8 +592,8 @@ void registerNurbsEditCommands(CommandRegistry& r) {
             put(c, c.object(0), nurbs::setWeights(shapeOf(c, 0), which, w), "weight");
             c.resultMessage = std::to_string(which.size()) + " control point" + (which.size() == 1 ? " weighs " : "s weigh ") + fmt(w, 6) + " now";
           }});
-  add(r, {"MoveUVN", {}, "Move a surface's control point along the surface's own directions", group, Persona::All,
-          {objs("Surface", oneSurface, 1, false), pts("Points at or near the control points", 1),
+  add(r, {"MoveUVN", {}, "Move control points along the curve's or surface's own directions", group, Persona::All,
+          {objs("Curve or surface", curveOrSurface, 1, false), pts("Points at or near the control points", 1),
            num("Distance in U", "0"), num("Distance in V", "0"), num("Distance along the normal", "0")},
           [](CommandContext& c) {
             std::vector<int> which;
