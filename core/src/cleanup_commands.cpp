@@ -7,6 +7,7 @@
 #include <akriti/modelling.hpp>
 
 #include "command_helpers.hpp"
+#include "xform.hpp"
 
 #include <BRepAdaptor_Curve.hxx>
 #include <BRepAlgoAPI_Common.hxx>
@@ -179,12 +180,15 @@ void registerCleanupCommands(CommandRegistry& r) {
           [](CommandContext& c) {
             auto* l = c.doc().layerByName(c.text(1));
             LayerId lid = l ? l->id : c.doc().addLayer(c.text(1), Color{30, 110, 200, 255});
+            if (!l) c.resultMessage = "There was no layer called " + c.text(1) + ", so a new one was made (Undo takes it back)";
+            xf::Regroup regroup(c.doc());   // the copies are grouped among themselves
             for (auto id : c.objects(0)) {
               Object o = *c.doc().get(id);
               o.id = kNoObject;
               o.layer = lid;
               o.names = nameFresh(o.shape, nextTag("copylayer"));
               c.created.push_back(c.doc().add(o));
+              regroup(c.created.back());
             }
           }});
   add(r, {"SetLayerToObject", {}, "Make the layer of an object the current layer", "General", Persona::All,
@@ -218,6 +222,7 @@ void registerCleanupCommands(CommandRegistry& r) {
             copy.id = nid;
             copy.name = c.text(1);
             c.doc().setLayer(copy);
+            xf::Regroup regroup(c.doc());
             if (c.text(2) == "Yes")
               for (auto id : c.doc().objectIds()) {
                 auto o = c.doc().get(id);
@@ -227,6 +232,7 @@ void registerCleanupCommands(CommandRegistry& r) {
                 n.layer = nid;
                 n.names = nameFresh(n.shape, nextTag("duplayer"));
                 c.created.push_back(c.doc().add(n));
+                regroup(c.created.back());
               }
           }});
 

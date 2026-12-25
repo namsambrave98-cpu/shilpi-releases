@@ -406,17 +406,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 
 ### Faults: wrong output or lost data
 
-- Length: a click on an edge is not taken; it measures the whole object and gives the sum of all its edges [High] - core/src/builtin_commands.cpp
-- CopyToLayer, DupLayer and the Layers panel's copy keep the group names, so copies join the original's group [Medium] - core/src/cleanup_commands.cpp, core/src/layers.cpp
-- New layers are found by short name at any depth: when `A::Walls` exists, a top-level Walls cannot be made and `-Layer New Walls` still says it was [Medium] - core/src/document.cpp, `addLayer`
-- Paste finds layers by short name only: a sublayer can land under another parent, or come back without its parent, material, linetype and print width [Medium] - app/src/cursor_aids.cpp, `pasteFromClipboard`
-- Isolate also hides locked objects; Rhino keeps them [Medium] - core/src/visibility_commands.cpp
-- SelBoundary Crossing looks only at sample points, so a large face or long edge across the boundary can be missed [Medium] - core/src/selection_commands.cpp
-- Volume takes open objects and curves without a warning [Medium] - core/src/builtin_commands.cpp
-- A mistyped name in ChangeLayer or CopyToLayer silently makes a new layer [Medium] - core/src/builtin_commands.cpp
-- Dir on a mesh or block does nothing and says nothing [Low] - core/src/modelling_commands.cpp
-- SelPrev skips a step after Sel... commands [Low] - core/src/document.cpp
-- SetGroupName with a name in use merges the two groups silently [Low] - core/src/selection_commands.cpp
+- SelBoundary Crossing still tests meshes by sample points only [Low] - core/src/selection_commands.cpp
 
 ### High
 
@@ -452,12 +442,6 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - SelNone and Invert family details, control point selection, groups (names, AddToGroup by name, RemoveFromGroup Copy), Layers panel (copy path, F5), layer states import, Purge (pictures), Clash (next, previous), CutVolume, Undo list, CheckNewObjects, SelBadObjects
 
 ## Gumball, CPlane and snaps
-
-### Faults: wrong output or lost data
-
-- Gumball: dragging the centre onto a snap drops the height, so a part dragged to a higher corner lands level with the gumball [High] - app/src/gumball.cpp, `gumballUpdate`
-- Gumball: Alt to copy is ignored on picked faces, edges and points [Medium] - app/src/gumball.cpp, `gumballApply`
-- Gumball: a turn is folded into -180 to 180 degrees, so a full turn by dragging is impossible [Medium] - app/src/gumball.cpp
 
 ### High
 

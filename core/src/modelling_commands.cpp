@@ -268,6 +268,10 @@ void registerModellingCommands(CommandRegistry& r) {
                 }
                 c.print("#" + std::to_string(id) + " runs from " + fmt(a.x) + "," + fmt(a.y) + "," + fmt(a.z) + " to " +
                         fmt(b.x) + "," + fmt(b.y) + "," + fmt(b.z) + (flip ? " (flipped)" : ""));
+              } else if (o->kind() == GeomKind::Mesh) {
+                c.print("#" + std::to_string(id) + ": Dir does not show meshes; Flip turns a mesh's faces the other way");
+              } else if (o->block) {
+                c.print("#" + std::to_string(id) + ": Dir does not work on a block; BlockEdit or Explode it first");
               } else if (o->kind() == GeomKind::Surface || o->kind() == GeomKind::PolySurface) {
                 if (flip) {
                   c.doc().replaceShape(id, o->shape.Reversed(), o->names);

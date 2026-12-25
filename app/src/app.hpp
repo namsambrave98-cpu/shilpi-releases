@@ -96,6 +96,7 @@ struct Gumball {
   double anchorParam = 0;     // along the axis, or angle in degrees
   Vec3 delta;                 // current move or extrusion
   double angle = 0;           // current rotation, degrees
+  double turnTotal = 0, turnSeen = 0;  // a turn drag so far, past a half turn too, and the last pointer angle
   double factor = 1;          // current scale
   bool uniform = false;       // Shift-drag on a scale square: all three axes
   bool copy = false;          // Alt tapped while dragging: change a copy
@@ -357,6 +358,7 @@ class App {
   std::vector<render::OverlayLine> gumballPreview(int index);
   std::set<ObjectId> gumballKey() const;
   void gumballPlace(const ViewPanel& v);
+  void gumballCopyParts(const std::function<Vec3(const Vec3&)>& f, const std::optional<gp_Trsf>& rigid);
   void gumballApply(int handle, double value, const Vec3& delta, bool uniform);
   void gumballTypedInput();
   void gumballMenu();

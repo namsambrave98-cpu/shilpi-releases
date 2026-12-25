@@ -332,22 +332,32 @@ void remove(Document& doc, int id) {
 }
 
 LayerId bringLayer(Document& doc, const Document::State& from, LayerId id) {
-  std::string path;
-  const Layer* top = nullptr;
+  std::vector<const Layer*> chain;   // the layer and its parents, the top one first
   int guard = 0;
   for (LayerId l = id; l != kNoLayer && guard++ < 64;) {
     auto it = std::find_if(from.layers.begin(), from.layers.end(), [&](auto& x) { return x.id == l; });
     if (it == from.layers.end()) break;
-    if (!top) top = &*it;
-    path = it->name + (path.empty() ? "" : "::" + path);
+    chain.insert(chain.begin(), &*it);
     l = it->parent;
   }
-  if (!top) return doc.state().currentLayer;
-  const bool here = doc.layerByName(path) != nullptr;
-  const LayerId made = doc.addLayer(path, top->color);
-  if (!here && !top->material.empty())
-    if (const std::string m = bringMaterial(doc, from, top->material); !m.empty()) assignMaterialToLayer(doc, made, m);
-  return made;
+  if (chain.empty()) return doc.state().currentLayer;
+  std::string path;
+  LayerId at = kNoLayer;
+  for (const Layer* src : chain) {
+    path += (path.empty() ? "" : "::") + src->name;
+    if (auto* here = doc.layerAt(path)) {
+      at = here->id;
+      continue;
+    }
+    at = doc.addLayer(path, src->color);
+    // It comes with its looks; it is not brought in hidden or locked.
+    Layer made = *doc.layer(at);
+    made.linetype = src->linetype, made.printColor = src->printColor, made.printWidth = src->printWidth, made.section = src->section;
+    doc.setLayer(made);
+    if (!src->material.empty())
+      if (const std::string m = bringMaterial(doc, from, src->material); !m.empty()) assignMaterialToLayer(doc, at, m);
+  }
+  return at;
 }
 
 // Its materials and pictures, by their ids in this document.

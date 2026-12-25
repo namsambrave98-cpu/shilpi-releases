@@ -116,7 +116,8 @@ void registerVisibilityCommands(CommandRegistry& r) {
           [](CommandContext& c) {
             std::set<ObjectId> keep;
             for (auto id : c.objects(0)) keep.insert(refObject(id));
-            int n = change(c, [&](const Object& o) { return !keep.count(o.id) && !o.hidden && c.doc().isVisible(o); },
+            // Locked objects stay, as they do in Rhino.
+            int n = change(c, [&](const Object& o) { return !keep.count(o.id) && !o.hidden && !c.doc().isLocked(o) && c.doc().isVisible(o); },
                            [](Object& o) { o.hidden = 2; });
             for (auto id : keep) c.doc().select(id, true);
             c.resultMessage = "Hid " + count(n, "other object") + ". Unisolate brings them back.";

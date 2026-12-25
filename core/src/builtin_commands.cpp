@@ -1,6 +1,7 @@
 // The built-in command set. Names follow the habits of NURBS modellers people
 // already know (Box, ExtrudeCrv, BooleanDifference, FilletEdge ...) because
 // typed commands are muscle memory; the implementation is Akriti's own.
+#include <TopTools_MapOfShape.hxx>
 #include <TopTools_ListOfShape.hxx>
 #include <TopTools_IndexedDataMapOfShapeListOfShape.hxx>
 #include <TopExp.hxx>
@@ -103,6 +104,21 @@ void sectionAll(CommandContext& c, const Plane& p) {
   if (missed) c.print(std::to_string(missed) + (missed == 1 ? " object is" : " objects are") + " not reached by the plane");
 }
 }  // namespace
+
+// Whether there is a volume inside: a solid, a closed mesh, or faces with no open edge.
+static bool enclosesVolume(const TopoDS_Shape& s) {
+  if (auto m = mesh::of(s)) return mesh::closed(*m);
+  if (TopExp_Explorer(s, TopAbs_SOLID).More()) return true;
+  TopTools_MapOfShape once;
+  bool any = false;
+  for (TopExp_Explorer f(s, TopAbs_FACE); f.More(); f.Next())
+    for (TopExp_Explorer e(f.Current(), TopAbs_EDGE); e.More(); e.Next()) {
+      if (BRep_Tool::Degenerated(TopoDS::Edge(e.Current()))) continue;
+      any = true;
+      if (!once.Remove(e.Current())) once.Add(e.Current());
+    }
+  return any && once.IsEmpty();
+}
 
 void registerBuiltinCommands(CommandRegistry& r) {
   // ---------------------------------------------------------------- curves
@@ -1548,16 +1564,28 @@ void registerBuiltinCommands(CommandRegistry& r) {
   };
   auto total = [&](const char* name, std::vector<std::string> aliases, const char* help, const char* unit,
                    std::function<double(const TopoDS_Shape&)> f) {
-    add(r, {name, aliases, help, "Analysis", Persona::All, {objs("Objects to measure")},
-            [f, power = std::string(unit)](CommandContext& c) {
+    InputSpec what = objs("Objects to measure");
+    const std::string command = name;
+    if (command == "Length") {
+      what = objs("Curves or edges to measure", notEmpty);
+      what.acceptEdges = true;   // a click on an edge measures that edge, not the whole object
+    }
+    add(r, {name, aliases, help, "Analysis", Persona::All, {what},
+            [f, command, power = std::string(unit)](CommandContext& c) {
               const std::string unit = unitName(c.doc().state().units) + power;
               std::ostringstream os;
               double sum = 0;
               const auto ids = c.objects(0);
               for (auto id : ids) {
-                const double v = f(subd::smoothShape(*c.doc().get(id)));  // a flat-shown SubD measures smooth
+                const auto o = c.doc().get(refObject(id));
+                if (!isSubRef(id) && command == "Volume" && o->kind() == GeomKind::Curve)
+                  throw GeometryError("#" + std::to_string(id) + " is a curve, which has no volume");
+                // A flat-shown SubD measures smooth.
+                const double v = f(isSubRef(id) ? shapeOfRef(c.doc(), id) : subd::smoothShape(*o));
                 sum += v;
-                os << "#" << id << ": " << fmt(v) << " " << unit << "\n";
+                os << "#" << refObject(id) << (isEdgeRef(id) ? " edge " + std::to_string(refEdge(id)) : std::string()) << ": " << fmt(v) << " " << unit;
+                if (command == "Volume" && !enclosesVolume(subd::smoothShape(*o))) os << " (open: this is not a true volume)";
+                os << "\n";
               }
               if (ids.size() > 1) os << "Total " << fmt(sum) << " " << unit << "\n";
               c.resultMessage = os.str();
@@ -1647,9 +1675,9 @@ void registerBuiltinCommands(CommandRegistry& r) {
             // A new layer gets a clear colour of its own; the default light grey vanishes on the grey viewport.
             static const Color palette[] = {{200, 40, 40}, {30, 110, 200}, {30, 150, 60}, {200, 120, 20},
                                             {130, 60, 170}, {20, 150, 150}, {160, 100, 60}, {200, 50, 140}};
-            LayerId lid = c.doc().layerByName(c.text(1))
-                              ? c.doc().layerByName(c.text(1))->id
-                              : c.doc().addLayer(c.text(1), palette[c.doc().state().layers.size() % 8]);
+            const Layer* found = c.doc().layerByName(c.text(1));
+            const LayerId lid = found ? found->id : c.doc().addLayer(c.text(1), palette[c.doc().state().layers.size() % 8]);
+            if (!found) c.resultMessage = "There was no layer called " + c.text(1) + ", so a new one was made (Undo takes it back)";
             for (auto id : c.objects(0)) {
               Object o = *c.doc().get(id);
               o.layer = lid;

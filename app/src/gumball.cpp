@@ -283,6 +283,7 @@ void App::gumballBegin(int handle, ImVec2 mouse, int view) {
     for (auto& p : pickedParts()) g.skip.insert(p.id);
   g.delta = {};
   g.angle = 0;
+  g.turnTotal = g.turnSeen = 0;
   g.factor = 1;
   g.uniform = false;
   g.copy = false;
@@ -510,8 +511,10 @@ void App::gumballUpdate(ViewPanel& v, int index, ImVec2 p0, float scale, std::ui
         const Vec3 s = *on - g.centre;
         d = std::atan2(s.dot(pl.yAxis), s.dot(pl.xAxis)) * 180.0 / kPiG - g.anchorParam;
       }
-      while (d > 180) d -= 360;
-      while (d < -180) d += 360;
+      // The turn is followed from one frame to the next, so it goes on past a half turn and a whole one.
+      const double more = std::remainder(d - g.turnSeen, 360.0);
+      g.turnSeen = d;
+      d = g.turnTotal += more;
       if (!on) d *= strength;
       // Ortho (Shift turns it the other way) turns in its steps; a typed angle in its own.
       const bool ortho = snaps_.ortho != ImGui::GetIO().KeyShift;
@@ -538,9 +541,9 @@ void App::gumballUpdate(ViewPanel& v, int index, ImVec2 p0, float scale, std::ui
         g.delta = {};
       } else {
         if (on) {
-          // The gumball's centre goes to the snap, level with its own plane.
+          // The gumball's centre goes to the snap; a plane square keeps to its own plane.
           d = *on - g.centre;
-          if (!g.relocating) d = e1 * d.dot(e1) + e2 * d.dot(e2);
+          if (!g.relocating && isPlane(g.active)) d = e1 * d.dot(e1) + e2 * d.dot(e2);
         } else {
           if (!g.relocating) d = d * strength;
           if (step > 0) d = e1 * gridded(d.dot(e1)) + e2 * gridded(d.dot(e2));
@@ -770,6 +773,36 @@ void App::gumballLoftTurn(double degrees, const Vec3& axis) {
   }
 }
 
+// Alt with picked parts: copies of the faces and edges, as objects of their own, and points where
+// control points would have gone. What they were picked from stays as it is.
+void App::gumballCopyParts(const std::function<Vec3(const Vec3&)>& f, const std::optional<gp_Trsf>& rigid) {
+  try {
+    if (!subSel_.empty() && !rigid) throw GeometryError("copies of faces and edges can be moved, turned and scaled evenly");
+    Transaction tx(doc_, "Gumball copy");
+    std::vector<ObjectId> made;
+    auto put = [&](const TopoDS_Shape& s, ObjectId from) {
+      Object o;
+      o.shape = s;
+      o.layer = doc_.get(refObject(from))->layer;
+      o.names = nameFresh(o.shape, nextTag("partcopy"));
+      made.push_back(doc_.add(std::move(o)));
+    };
+    for (auto r : subSel_) put(geom::transform({shapeOfRef(doc_, r), {}}, *rigid).shape, r);
+    for (auto& p : std::vector<PickedPart>(pickedParts()))
+      if (p.what == PickedPart::What::Points) {
+        const auto net = *controlNet(p.id);
+        for (int i : p.at) put(geom::point(f(net.points[std::size_t(i)])).shape, p.id);
+      }
+    if (made.empty()) return print("There was nothing to copy");
+    subSel_.clear();
+    cpSel_.clear();
+    doc_.selectOnly(made);
+    print("Copied " + std::to_string(made.size()) + (made.size() == 1 ? " part" : " parts") + " as new objects");
+  } catch (const std::exception& e) {
+    print(std::string("Could not copy the picked parts: ") + e.what());
+  }
+}
+
 void App::gumballApply(int handle, double value, const Vec3& delta, bool uniform) {
   Gumball& g = gumball_;
   int ax = axisOf(handle);
@@ -807,6 +840,7 @@ void App::gumballApply(int handle, double value, const Vec3& delta, bool uniform
       t.SetTranslation(gp_Vec(delta.x, delta.y, delta.z));
       rigid = t, f = [=](const Vec3& p) { return p + delta; };
     }
+    if (g.copy || ImGui::GetIO().KeyAlt) return gumballCopyParts(f, rigid);
     if (changeParts(isRot(handle) ? "Rotate parts" : isScale(handle) || planeScale ? "Scale parts" : "Move parts", f, rigid) && !g.placedFor.empty() && !isRot(handle) && !isScale(handle)) g.placed = g.placed + delta;
     return;
   }
