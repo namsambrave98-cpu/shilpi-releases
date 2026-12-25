@@ -295,6 +295,7 @@ class App {
   void takeRhino();
   void rhinoWindow();
   int iconInk_ = 0;                                   // blue, orange or grey
+  std::string graphicsKey_;                           // Options > View > Graphics, read when first shown
   ImU32 iconAccent() const;
   double uiSize_ = 100;                               // percent; from the next start
   void viewportTabs(const ImVec2& pos, const ImVec2& size);

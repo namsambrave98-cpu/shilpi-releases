@@ -258,9 +258,9 @@ TEST_CASE("looks: a real size on the coordinates a mesh brings") {
   const auto s = mesh::toShape(m);
   const auto shown = tessellate(s);
   const auto uv = mapping::surfaceCoordinates(s, shown);
-  double far = 0;
-  for (std::size_t i = 0; i < shown.positions.size() / 3; ++i) far = std::max(far, std::abs(uv.mm[i * 2] - double(uv.uv[i * 2]) * 300) + std::abs(uv.mm[i * 2 + 1] - double(uv.uv[i * 2 + 1]) * 200));
-  CHECK(far < 1e-2);
+  double worst = 0;
+  for (std::size_t i = 0; i < shown.positions.size() / 3; ++i) worst = std::max(worst, std::abs(uv.mm[i * 2] - double(uv.uv[i * 2]) * 300) + std::abs(uv.mm[i * 2 + 1] - double(uv.uv[i * 2 + 1]) * 200));
+  CHECK(worst < 1e-2);
 }
 
 TEST_CASE("looks: a stretched part keeps its unwrapped texture at real size") {
@@ -320,9 +320,9 @@ TEST_CASE("looks: every mapping works on meshes too") {
   run(d, "BakeMapping " + ref(ball) + " enter 1");
   const auto x = mapping::coordinates(shape, was, shown), y = mapping::coordinates(shape, *d.get(ball)->mapping->channel(1), shown);
   REQUIRE(x.size() == y.size());
-  double far = 0;
-  for (std::size_t i = 0; i < x.size(); ++i) far = std::max(far, double(std::abs(x[i] - y[i])));
-  CHECK(far < 1e-5);
+  double worst = 0;
+  for (std::size_t i = 0; i < x.size(); ++i) worst = std::max(worst, double(std::abs(x[i] - y[i])));
+  CHECK(worst < 1e-5);
 }
 
 TEST_CASE("looks: meshes are unwrapped, alone and together") {
@@ -400,9 +400,9 @@ TEST_CASE("looks: a mesh with coordinates can lay its texture on a surface, acro
   const auto shown = tessellate(shape);
   const auto x = mapping::coordinates(shape, own, shown), y = mapping::coordinates(shape, by, shown);
   REQUIRE(x.size() == y.size());
-  double far = 0;
-  for (std::size_t i = 0; i < x.size(); ++i) far = std::max(far, double(std::abs(x[i] - y[i])));
-  CHECK(far < 0.01);
+  double worst = 0;
+  for (std::size_t i = 0; i < x.size(); ++i) worst = std::max(worst, double(std::abs(x[i] - y[i])));
+  CHECK(worst < 0.01);
   // Matched to another shape, the net is held close, not dealt out by number.
   auto bx = run(d, "Box 200,0,0 300,100 100");
   run(d, "MatchMapping " + ref(bx) + " enter " + ref(cyl));
@@ -620,9 +620,9 @@ TEST_CASE("looks: unwrapped parts come back from Rhino with their pictures in pl
   const auto shown = tessellate(o->shape);
   const auto x = mapping::coordinates(o->shape, *c, shown), y = mapping::coordinates(d.get(cyl)->shape, *d.get(cyl)->mapping->channel(1), tessellate(d.get(cyl)->shape));
   REQUIRE(x.size() == y.size());
-  double far = 0;
-  for (std::size_t i = 0; i < x.size(); ++i) far = std::max(far, double(std::abs(x[i] - y[i])));
-  CHECK(far < 0.01);
+  double worst = 0;
+  for (std::size_t i = 0; i < x.size(); ++i) worst = std::max(worst, double(std::abs(x[i] - y[i])));
+  CHECK(worst < 0.01);
   // Moved in Rhino: the exact form goes along.
   through(tmp("unwrap.3dm"), tmp("unwrap3.3dm"), true, [](ONX_Model& m) {
     eachObject(m, [](ON_3dmObjectAttributes& a, ON_Geometry* g) {

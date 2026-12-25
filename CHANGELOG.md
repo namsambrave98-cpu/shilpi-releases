@@ -1,6 +1,9 @@
 # Changes
 
 ## Next
+- Options > View > Graphics: Automatic, Direct3D 12, Vulkan or OpenGL, from the next start. If the chosen one cannot
+  start, another is used; one that took the program down while starting is passed over.
+- Automatic uses Vulkan on GeForce RTX 50 cards: under Direct3D 12 a 5070 Ti showed flickering bars across the window.
 - Dimensions follow what they were placed on: a corner, an edge, a centre, or the angle between two lines, without
   Record History, in the same undo step, and after saving as .3dm too. `DimensionsFollow` and Options > General switch
   it off for new ones. Hatches follow their outline in the same way. A copy follows the copied object.

@@ -32,6 +32,7 @@
 #include "pen_touch.hpp"
 
 #include <iostream>
+#include <memory>
 #include <string>
 #include <thread>
 #include <utility>
@@ -228,29 +229,66 @@ static int run(int argc, char** argv) {
   }
   if (const char* env = std::getenv("AKRITI_UI_SCALE")) uiScale = float(std::atof(env));
 
-  WGPUInstance instance = render::Gpu::createInstance();
-  SurfaceState ss;
-  ss.surface = createSurface(instance, window);
-  if (!ss.surface) {
-    std::fprintf(stderr, "Could not create a WebGPU surface for the window.\n");
-    return 1;
-  }
-  std::unique_ptr<render::Gpu> gpu;
-  try {
-    gpu = std::make_unique<render::Gpu>(instance, ss.surface);
-  } catch (const std::exception& first) {
-    // The preferred API (Direct3D 12 on Windows) found nothing: try every API.
-    wgpuSurfaceRelease(ss.surface);
-    wgpuInstanceRelease(instance);
-    instance = render::Gpu::createInstance(true);
-    ss.surface = createSurface(instance, window);
+  // The graphics: what was chosen in Options > View, else the usual API of the system, except on a card
+  // where that one is known to flicker. Each is tried in turn until one starts. AKRITI_GRAPHICS overrides.
+  using render::Graphics;
+  const bool forced = std::getenv("AKRITI_GRAPHICS") != nullptr;
+  const Graphics chosen = forced ? Graphics::Automatic : render::graphicsFromKey(app::loadGraphicsKey());
+#if defined(_WIN32)
+  constexpr bool onWindows = true;
+#else
+  constexpr bool onWindows = false;
+#endif
+  bool flickers = false;
+  if (onWindows && !forced && chosen == Graphics::Automatic) {
     try {
-      if (!ss.surface) throw std::runtime_error("no surface");
-      gpu = std::make_unique<render::Gpu>(instance, ss.surface);
+      render::GpuInfo card;
+      flickers = render::Gpu::probe(Graphics::Direct3D12, card) && render::barsOnDirect3D12(card.vendor, card.adapter);
     } catch (const std::exception& e) {
-      std::fprintf(stderr, "Graphics start-up failed: %s (%s)\n", e.what(), first.what());
-      return 1;
+      trace::note(std::string("could not ask which card: ") + e.what());
     }
+  }
+  const std::vector<Graphics> order =
+      forced ? std::vector<Graphics>{Graphics::Automatic, Graphics::Any} : render::graphicsOrder(chosen, onWindows, flickers);
+
+  SurfaceState ss;
+  std::unique_ptr<render::Gpu> gpu;
+  Graphics used = Graphics::Automatic;
+  std::string whyNot, passedOver;
+  for (const Graphics api : order) {
+    const bool risky = api == Graphics::Vulkan || api == Graphics::OpenGL;
+    const std::string key = render::graphicsKey(api);
+    if (risky && app::graphicsStartFailed(key)) {
+      passedOver = render::graphicsName(api);
+      trace::note(passedOver + " is passed over: the last start with it did not finish");
+      continue;
+    }
+    if (risky) app::noteGraphicsStarting(key);
+    WGPUInstance instance = nullptr;
+    try {
+      instance = render::Gpu::createInstance(api);
+      ss.surface = createSurface(instance, window);
+      if (!ss.surface) throw std::runtime_error("no surface for the window");
+      gpu = std::make_unique<render::Gpu>(instance, ss.surface);
+      WGPUSurfaceCapabilities can = WGPU_SURFACE_CAPABILITIES_INIT;
+      wgpuSurfaceGetCapabilities(ss.surface, gpu->adapter(), &can);
+      const bool shows = can.formatCount > 0;
+      wgpuSurfaceCapabilitiesFreeMembers(can);
+      if (!shows) throw std::runtime_error("it cannot draw in the window");
+      used = api;
+      break;
+    } catch (const std::exception& e) {
+      whyNot += std::string(whyNot.empty() ? "" : "; ") + render::graphicsName(api) + ": " + e.what();
+      trace::note(std::string(render::graphicsName(api)) + " did not start: " + e.what());
+      gpu.reset();
+      if (ss.surface) wgpuSurfaceRelease(ss.surface), ss.surface = nullptr;
+      if (instance) wgpuInstanceRelease(instance);
+      if (risky) app::noteGraphicsStarted();
+    }
+  }
+  if (!gpu) {
+    std::fprintf(stderr, "Graphics start-up failed: %s\n", whyNot.c_str());
+    return 1;
   }
   trace::note("graphics: " + gpu->info().adapter + ", " + gpu->info().backend + ", screen scale " + std::to_string(uiScale));
   step = std::make_unique<trace::Step>("fonts");
@@ -411,6 +449,7 @@ static int run(int argc, char** argv) {
     ++frameNo;
     if (frameNo <= 5) trace::note("frame " + std::to_string(frameNo) + " is on the screen, " + std::to_string(fbw) + " x " + std::to_string(fbh));
     if (frameNo == 3) application.warmUp();
+    if (frameNo == 5) app::noteGraphicsStarted();
     if (shotFrames && frameNo >= shotFrames) break;
   }
 
