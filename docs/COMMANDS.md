@@ -828,7 +828,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `Sphere` | Sph | Model | Sphere by centre and radius (or Diameter), through 2Point, 3Point or 4Point, or FitPoints |
 | `SphereTangentToThreeSurfaces` |  | Model | Sphere of a radius that touches three surfaces |
 | `Spiral` |  | All | Spiral from one radius to another along an axis; a zero-length axis makes a flat spiral |
-| `Split` |  | All | Cut curves, surfaces or solids into pieces where cutting objects cross them |
+| `Split` |  | All | Cut curves, surfaces or solids into pieces where cutting objects cross them, or curves at picked Points |
 | `SplitByPlane` |  | Model | Cut objects into pieces with a vertical plane through a line |
 | `SplitDisjointMesh` |  | All | Make separate meshes of parts that do not touch |
 | `SplitEdge` |  | All | Split an edge in two at a point |
@@ -878,7 +878,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `SynchronizeRenderColors` |  | All | Give the materials of objects the colour the objects are drawn in; what has none gets a plain one |
 | `SynchronizeViews` |  | All | Give the parallel views the active view's centre and scale |
 | `Table` |  | All | A table of words and figures; the first row is its heading |
-| `Taper` |  | All | Narrow or widen objects along an axis |
+| `Taper` |  | All | Narrow or widen objects along an axis (Flat: only in the construction plane; Infinite) |
 | `Text` | T | All | Place text on the construction plane |
 | `TextObject` |  | All | Letters as curves, surfaces or solids |
 | `ThicknessAnalysis` |  | Model | Show how thick solids and closed meshes are: red where they are thin. The model is not changed |

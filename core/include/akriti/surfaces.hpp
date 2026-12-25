@@ -196,7 +196,9 @@ struct SrfFlowOptions {
 // Past the border of the base, places go on past the border of the target.
 Warp flowAlongSrfWarp(const TopoDS_Shape& base, const TopoDS_Shape& target, const SrfFlowOptions& o = {});
 Warp twistWarp(const Vec3& a, const Vec3& b, double degrees, bool infinite = false);  // infinite: on past both ends of the axis
-Warp taperWarp(const Vec3& a, const Vec3& b, double endScale);
+// flat: only across this direction's perpendicular (the plane stays as thick as it was); infinite: the
+// taper goes on past both ends of the axis.
+Warp taperWarp(const Vec3& a, const Vec3& b, double endScale, const Vec3& flat = {}, bool infinite = false);
 // symmetric: what lies behind the start bends the same way; limit: straight on past the end of the spine.
 Warp bendWarp(const Vec3& a, const Vec3& b, const Vec3& planeNormal, double degrees, bool symmetric = false, bool limit = true);
 struct FlowOptions {
