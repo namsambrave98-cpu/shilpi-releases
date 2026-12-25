@@ -147,18 +147,21 @@ TopoDS_Wire wireOf(const TopoDS_Shape& s) {
 
 struct EndInfo {
   Vec3 p, t, k;  // point, unit tangent along the curve, curvature vector
+  Vec3 j;        // how the curvature changes along the curve (third derivative by length)
 };
 
 EndInfo evalAt(const BRepAdaptor_CompCurve& cc, double u) {
   gp_Pnt p;
-  gp_Vec d1, d2;
-  cc.D2(u, p, d1, d2);
-  Vec3 v1 = toVec(d1), v2 = toVec(d2);
+  gp_Vec d1, d2, d3;
+  cc.D3(u, p, d1, d2, d3);
+  Vec3 v1 = toVec(d1), v2 = toVec(d2), v3 = toVec(d3);
   double l2 = v1.dot(v1);
   require(l2 > 1e-24, "the curve has no direction at its end");
   Vec3 t = v1 / std::sqrt(l2);
   Vec3 k = (v2 - t * v2.dot(t)) / l2;
-  return {toVec(p), t, k};
+  const double v = std::sqrt(l2), dv = v2.dot(t), ddv = v3.dot(t) + (v2.dot(v2) - dv * dv) / v;
+  Vec3 j = (v3 - k * (3 * v * dv) - t * ddv) / (l2 * v);
+  return {toVec(p), t, k, j};
 }
 
 // The ends of two curves to be joined: c1's end with an outward tangent, c2's end with the tangent
@@ -183,8 +186,8 @@ void facingEnds(const TopoDS_Shape& c1, const TopoDS_Shape& c2, const Vec3* near
     }
   e1 = *A[pick / 2];
   e2 = *B[pick % 2];
-  if (pick / 2 == 0) e1.t = -e1.t;  // leaving c1 from its start: go backwards
-  if (pick % 2 == 1) e2.t = -e2.t;  // entering c2 at its end: go backwards into it
+  if (pick / 2 == 0) e1.t = -e1.t, e1.j = -e1.j;  // leaving c1 from its start: go backwards
+  if (pick % 2 == 1) e2.t = -e2.t, e2.j = -e2.j;  // entering c2 at its end: go backwards into it
   require(best > 1e-9, "the curve ends already touch");
 }
 
@@ -399,22 +402,25 @@ TopoDS_Shape arcBlend(const TopoDS_Shape& c1, const TopoDS_Shape& c2, const Vec3
   return mk.Wire();
 }
 
-TopoDS_Shape blendCrv(const TopoDS_Shape& c1, const TopoDS_Shape& c2, bool curvature, double bulge, const Vec3* near1, const Vec3* near2) {
+TopoDS_Shape blendCrv(const TopoDS_Shape& c1, const TopoDS_Shape& c2, int first, int second, double bulge, const Vec3* near1, const Vec3* near2) {
+  require(first >= 0 && first <= 3 && second >= 0 && second <= 3, "continuity is Position, Tangency, Curvature or G3");
   EndInfo e1, e2;
   facingEnds(c1, c2, near1, near2, e1, e2);
-  double dist = (e2.p - e1.p).length();
-  int n = curvature ? 5 : 3;
-  double a = bulge * dist / (curvature ? 3.0 : 3.0);
+  // A Bezier of just the degree the two ends need; each end's poles repeat its derivatives by length.
+  const int n = first + second + 1;
+  const double h = bulge * (e2.p - e1.p).length() / (n <= 5 ? 3.0 : 4.0);   // distance between the first two poles
+  const double s = n * h;                                                    // speed at the ends
+  std::vector<Vec3> p(std::size_t(n) + 1);
+  p[0] = e1.p, p[std::size_t(n)] = e2.p;
+  auto at = [&](int i) -> Vec3& { return p[std::size_t(i)]; };
+  if (first >= 1) at(1) = e1.p + e1.t * h;
+  if (second >= 1) at(n - 1) = e2.p - e2.t * h;
+  if (first >= 2) at(2) = at(1) * 2 - at(0) + e1.k * (s * s / (n * (n - 1.0)));
+  if (second >= 2) at(n - 2) = at(n - 1) * 2 - at(n) + e2.k * (s * s / (n * (n - 1.0)));
+  if (first >= 3) at(3) = at(0) - at(1) * 3 + at(2) * 3 + e1.j * (s * s * s / (n * (n - 1.0) * (n - 2)));
+  if (second >= 3) at(n - 3) = at(n) - at(n - 1) * 3 + at(n - 2) * 3 - e2.j * (s * s * s / (n * (n - 1.0) * (n - 2)));
   TColgp_Array1OfPnt poles(1, n + 1);
-  poles(1) = P(e1.p);
-  poles(2) = P(e1.p + e1.t * a);
-  if (curvature) {
-    double f = double(n) / (n - 1) * a * a;
-    poles(3) = P(e1.p + e1.t * (2 * a) + e1.k * f);
-    poles(4) = P(e2.p - e2.t * (2 * a) + e2.k * f);
-  }
-  poles(n) = P(e2.p - e2.t * a);
-  poles(n + 1) = P(e2.p);
+  for (int i = 0; i <= n; ++i) poles(i + 1) = P(at(i));
   return asBSplineEdge(new Geom_BezierCurve(poles));
 }
 

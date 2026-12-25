@@ -370,13 +370,29 @@ void registerModellingCommands(CommandRegistry& r) {
             if (second != first) c.doc().remove(second);
             c.created.push_back(first);
           }});
-  add(r, {"BlendCrv", {"Blend"}, "Curve that joins two curves smoothly, at the ends you click", "Curves", Persona::All,
+  InputSpec bulge = num("Bulge", "1");
+  bulge.options = {OptionSpec::list("SecondEnd", {"Same", "Position", "Tangency", "Curvature", "G3"}, "Same"), OptionSpec::toggle("Join", false)};
+  add(r, {"BlendCrv", {"Blend"}, "Curve that joins two curves smoothly, at the ends you click; SecondEnd sets the other end's continuity, Join=Yes makes one curve", "Curves",
+          Persona::All,
           {curveIn("First curve (near the end to join)"), curveIn("Second curve (near the end to join)"),
-           choice("Continuity", {"Curvature", "Tangency"}, "Curvature"), num("Bulge", "1")},
+           choice("Continuity", {"Curvature", "Tangency", "Position", "G3"}, "Curvature"), bulge},
           [](CommandContext& c) {
             const auto a = c.pickedEnd(0), b = c.pickedEnd(1);
-            c.addResult(freshShape(
-                mdl::blendCrv(c.shapes(0)[0], c.shapes(1)[0], c.text(2) == "Curvature", c.number(3), a ? &*a : nullptr, b ? &*b : nullptr), "blendcrv"));
+            auto level = [](const std::string& s) { return s == "Position" ? 0 : s == "Tangency" ? 1 : s == "G3" ? 3 : 2; };
+            const std::string other = c.a().opt("SecondEnd");
+            const int first = level(c.text(2)), second = other.empty() || other == "Same" ? first : level(other);
+            const TopoDS_Shape made = mdl::blendCrv(c.shapes(0)[0], c.shapes(1)[0], first, second, c.number(3), a ? &*a : nullptr, b ? &*b : nullptr);
+            if (c.a().opt("Join") != "Yes") {
+              c.addResult(freshShape(made, "blendcrv"));
+              return;
+            }
+            const ObjectId one = refObject(c.object(0)), two = refObject(c.object(1));
+            const auto whole = geom::joinCurves({c.doc().get(one)->shape, made, c.doc().get(two)->shape}, c.doc().state().absoluteTolerance);
+            Object o = *c.doc().get(one);
+            o.shape = whole.shape, o.names = whole.names;
+            c.doc().replace(one, o);
+            if (two != one) c.doc().remove(two);
+            c.created.push_back(one);
           }});
   add(r, {"CloseCrv", {}, "Close open curves with a straight segment, or by moving the end to the start", "Curves",
           Persona::All, {objs("Open curves to close", isCurve), choice("Method", {"Line", "MoveEnd"}, "Line")},

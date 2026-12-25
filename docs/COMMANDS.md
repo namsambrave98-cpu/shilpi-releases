@@ -60,7 +60,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `BakeMapping` |  | All | Turn a texture mapping into coordinates of the object's own, as it lies now; the UV editor can then change them |
 | `Bend` |  | All | Bend objects along a spine, by an angle or to where the end of the spine should point; Symmetric=Yes bends both ways from the start of the spine |
 | `Bevel` |  | Model | Cut edges off by a strip of faces |
-| `BlendCrv` | Blend | All | Curve that joins two curves smoothly, at the ends you click |
+| `BlendCrv` | Blend | All | Curve that joins two curves smoothly, at the ends you click; SecondEnd sets the other end's continuity, Join=Yes makes one curve |
 | `BlendEdge` |  | Model | Round edges with a curvature-continuous blend (smoother than FilletEdge) |
 | `BlendMaterials` |  | All | Make a material that mixes two others, evenly or by a picture or pattern |
 | `BlendSrf` |  | All | Smooth surface joining two surface edges, with handles for its shape |
