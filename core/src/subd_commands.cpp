@@ -302,6 +302,25 @@ bool wholeFace(const TopoDS_Face& f) {
   sum *= (u1 - u0) * (v1 - v0) / (n * n);
   return std::abs(sum - area) < 0.01 * area;
 }
+// A sharp edge wherever the mesh's faces do not share their points across it.
+void creaseUnwelded(SubD& s, const Mesh& m) {
+  const mesh::Topology t(m);
+  std::vector<std::pair<Vec3, Vec3>> apart;
+  for (auto& e : t.edges) {
+    std::set<std::pair<int, int>> used;   // the mesh points each face has there
+    for (auto [face, side] : e.uses) {
+      const auto& q = m.f[S(face)];
+      used.insert(std::minmax(q[side], q[(side + 1) % q.size()]));
+    }
+    if (used.size() > 1) apart.push_back({m.v[S(t.first[S(e.a)])], m.v[S(t.first[S(e.b)])]});
+  }
+  const Net n(s);
+  auto same = [](const Vec3& a, const Vec3& b) { return (a - b).length() < 1e-7; };
+  for (auto& e : n.edges)
+    for (auto& [a, b] : apart)
+      if ((same(s.v[S(e[0])], a) && same(s.v[S(e[1])], b)) || (same(s.v[S(e[0])], b) && same(s.v[S(e[1])], a))) s.crease.insert({e[0], e[1]});
+}
+
 SubD anySubD(const Object& o, bool creases, bool corners, int faces) {
   if (o.subd) return o.subd->cage;
   if (auto m = mesh::of(o.shape)) return subd::fromMesh(*m, creases ? 40 : 180, corners);
@@ -435,13 +454,16 @@ void registerSubDCommands(CommandRegistry& r) {
   // ---- into SubD and out of it
   {
     CommandDef d = flow({"ToSubD", {}, "Make smooth SubD objects of meshes, surfaces and solids", "SubD", Persona::Model, {objs("Meshes, surfaces or solids", [](const Object& o) { return isMesh(o) || hasFaces(o); })}, nullptr},
-                        {Opt::toggle("Creases", true).as("Folded edges stay sharp"), Opt::toggle("Corners", true).as("Open corners stay sharp"), Opt::number("Faces", "0").as("Faces for trimmed surfaces and solids, 0 as needed"), Opt::toggle("DeleteInput", true)});
+                        {Opt::toggle("Creases", true).as("Folded edges stay sharp"), Opt::list("CreaseBy", {"Angle", "Weld"}, "Angle").as("On meshes, sharp by fold angle or by unwelded edges"),
+                         Opt::toggle("Corners", true).as("Open corners stay sharp"), Opt::number("Faces", "0").as("Faces for trimmed surfaces and solids, 0 as needed"), Opt::toggle("DeleteInput", true)});
     d.run = [](CommandContext& c) {
       const Answers a = c.a();
       int rough = 0;
       for (auto ref : a.objects("a0")) {
         const Object o = *c.doc().get(refObject(ref));
-        SubD s = anySubD(o, a.on("Creases"), a.on("Corners"), whole(a, "Faces", 0));
+        const bool byWeld = a.on("Creases") && a.opt("CreaseBy") == "Weld" && !o.subd && mesh::of(o.shape);
+        SubD s = anySubD(o, a.on("Creases") && !byWeld, a.on("Corners"), whole(a, "Faces", 0));
+        if (byWeld) creaseUnwelded(s, *mesh::of(o.shape));
         rough += !o.subd && !isMesh(o) && !(o.kind() == GeomKind::Surface);
         addLikeSubD(c, o.id, std::move(s));
         if (a.on("DeleteInput")) c.doc().remove(o.id);

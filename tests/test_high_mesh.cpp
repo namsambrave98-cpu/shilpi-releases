@@ -2,6 +2,7 @@
 #include <akriti/commands.hpp>
 #include <akriti/geometry.hpp>
 #include <akriti/mesh.hpp>
+#include <akriti/subd.hpp>
 
 #include <doctest.h>
 
@@ -89,4 +90,28 @@ TEST_CASE("Smooth works on meshes and SubD; sweeps can rebuild their curves") {
   auto section = run(d, "InterpCrv 95,0,0 100,0,5 105,0,0 enter")[0];
   d.clearSelection();
   CHECK(!run(d, "Sweep1 " + ref(rail) + " " + ref(section) + " enter Yes Sections=Rebuild Points=6").empty());
+}
+
+TEST_CASE("ToSubD can crease where a mesh is unwelded; OffsetSrf through a point") {
+  Document d;
+  auto box = run(d, "MeshBox 0,0 10,10 10 XFaces=2 YFaces=2 ZFaces=2")[0];
+  d.clearSelection();
+  run(d, "RemoveCrease " + ref(box) + " enter");   // all welded
+  d.clearSelection();
+  auto smooth = run(d, "ToSubD " + ref(box) + " enter CreaseBy=Weld DeleteInput=No")[0];
+  CHECK(d.get(smooth)->subd->cage.crease.empty());
+  d.clearSelection();
+  run(d, "Crease " + ref(box) + ".e1 enter");
+  run(d, "Crease " + ref(box) + " enter");
+  d.clearSelection();
+  auto sharp = run(d, "ToSubD " + ref(box) + " enter CreaseBy=Weld DeleteInput=No")[0];
+  CHECK(!d.get(sharp)->subd->cage.crease.empty());
+
+  auto r = run(d, "Rectangle 30,0 40,10")[0];
+  d.clearSelection();
+  auto face = run(d, "PlanarSrf " + ref(r) + " enter")[0];
+  d.clearSelection();
+  auto off = run(d, "OffsetSrf " + ref(face) + " enter ThroughPoint 35,5,-7 enter");
+  REQUIRE(off.size() == 1);
+  CHECK(geom::boundingBox(d.get(off[0])->shape).center().z == doctest::Approx(-7));
 }

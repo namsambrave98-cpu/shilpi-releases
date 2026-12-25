@@ -1,6 +1,8 @@
 # Changes
 
 ## Next
+- Added: OffsetSrf can go through a picked point (ThroughPoint); ToSubD can crease where a mesh is unwelded
+  (CreaseBy=Weld).
 - Changed: UnrollSrf keeps the faces of a polysurface joined along their edges where the flat pieces do not overlap
   (Explode=Yes lays each face apart, as before).
 - Added: BlendCrv matches Position, Tangency, Curvature or G3, chosen for each end (SecondEnd), and can Join.
