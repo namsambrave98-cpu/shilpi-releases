@@ -2,6 +2,7 @@
 #include <akriti/mapping.hpp>
 #include <akriti/materials.hpp>
 #include <akriti/pictures.hpp>
+#include <akriti/render/material_preview.hpp>
 #include <akriti/render/offscreen.hpp>
 #include <akriti/render/raytrace.hpp>
 
@@ -257,6 +258,11 @@ TEST_CASE("two-sided materials, blends and decals look the same in the view and 
     CHECK((c[2][0] > 60 && c[2][2] > 60));
     CHECK((c[3][1] > 60 && c[3][0] < c[3][1]));
   }
+  // The picture of a material made of two holds both.
+  Document scene;
+  MaterialPreviews::scene(scene, d, *documentMaterial(d, card), MaterialPreviews::Shape::Ball);
+  REQUIRE(scene.state().materials.size() == 3);
+  CHECK(documentMaterial(scene, scene.state().materials[0]->first));
 }
 
 TEST_CASE("a normal map leans the way its picture lies, however it is turned") {

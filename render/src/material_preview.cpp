@@ -19,11 +19,26 @@ MaterialPreviews::~MaterialPreviews() {
   for (auto& [t, v] : pages_) wgpuTextureViewRelease(v), wgpuTextureRelease(t);
 }
 
+std::vector<MaterialPtr> MaterialPreviews::parts(const Document& doc, const RenderMaterial& m) {
+  std::vector<MaterialPtr> out;
+  std::vector<std::string> todo;
+  if (m.isPair()) todo = {m.second, m.first};
+  while (!todo.empty() && out.size() < 64) {
+    auto q = documentMaterial(doc, todo.back());
+    todo.pop_back();
+    if (!q || std::find(out.begin(), out.end(), q) != out.end()) continue;
+    out.push_back(q);
+    if (q->isPair()) todo.push_back(q->second), todo.push_back(q->first);
+  }
+  return out;
+}
+
 void MaterialPreviews::scene(Document& out, const Document& from, const RenderMaterial& m, Shape shape) {
   // As big as one repeat of the colour, so the grain or the bricks can be judged; 100 mm without a texture.
   double size = 100;
+  const auto made = parts(from, m);
   for (TexSlot s : {TexSlot::Color, TexSlot::Bump}) {
-    const auto& t = m.slot(s);
+    const auto& t = (made.empty() ? m : *made.front()).slot(s);
     if (!t.active() || !atRealSize(t)) continue;
     double w, h;
     repeatSize(t, 1, 1, w, h);
@@ -42,6 +57,7 @@ void MaterialPreviews::scene(Document& out, const Document& from, const RenderMa
   out.editMaterials("Preview", [&](Document::State& st) {
     st.pictures = from.state().pictures;
     st.materials = {std::make_shared<const RenderMaterial>(k)};
+    st.materials.insert(st.materials.end(), made.begin(), made.end());
   });
   out.add(o);
 }
@@ -67,6 +83,7 @@ MaterialPreviews::Picture MaterialPreviews::get(const Document& doc, const Mater
   Picture p;
   if (!m) return p;
   auto it = cells_.find(m.get());
+  if (it != cells_.end() && m->isPair() && it->second.parts != parts(doc, *m) && budget_ > 0 && view_.materialsReady()) free_.push_back(it->second.index), cells_.erase(it), it = cells_.end();
   if (it == cells_.end()) {
     if (budget_ <= 0 || !view_.materialsReady()) return p;
     --budget_;
@@ -100,7 +117,7 @@ MaterialPreviews::Picture MaterialPreviews::get(const Document& doc, const Mater
     WGPUCommandEncoder enc = wgpuDeviceCreateCommandEncoder(gpu_.device(), nullptr);
     wgpuCommandEncoderCopyTextureToTexture(enc, &src, &dst, &ext);
     gpu_.submit(enc);
-    it = cells_.emplace(m.get(), Cell{index, frame_, m}).first;
+    it = cells_.emplace(m.get(), Cell{index, frame_, m, parts(doc, *m)}).first;
   }
   it->second.used = frame_;
   const int k = it->second.index % kPerPage;

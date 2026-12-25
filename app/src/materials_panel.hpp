@@ -75,6 +75,7 @@ class MaterialsPanel {
   std::unique_ptr<render::ViewportRenderer> big_;
   Document bigScene_;
   MaterialPtr bigShown_;
+  std::vector<MaterialPtr> bigParts_;
   int bigShape_ = 0;
   std::string current_;
   std::string find_, renaming_, renameText_;

@@ -387,7 +387,9 @@ void MaterialsPanel::preview(const RenderMaterial& m) {
   big_->resize(std::uint32_t(std::max(8.f, w * k)), std::uint32_t(std::max(8.f, h * k)));
   auto now = documentMaterial(doc_, m.id);
   static int shapeShown = -1;
-  if (now != bigShown_ || shapeShown != bigShape_) {
+  const auto made = render::MaterialPreviews::parts(doc_, m);
+  if (now != bigShown_ || shapeShown != bigShape_ || made != bigParts_) {
+    bigParts_ = made;
     render::MaterialPreviews::scene(bigScene_, doc_, m, render::MaterialPreviews::Shape(bigShape_));
     bigShown_ = now, shapeShown = bigShape_;
   }

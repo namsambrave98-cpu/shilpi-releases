@@ -417,6 +417,11 @@ std::vector<MaterialCache::Coat> MaterialCache::coats(const Document& doc, const
     return out;
   }
   std::function<void(const MaterialPtr&, Over, int)> put = [&](const MaterialPtr& q, Over how, int depth) {
+    if (!q && depth && depth <= 6) {   // one of the two is not there: plain, not a hole
+      static const MaterialPtr none = std::make_shared<const RenderMaterial>(newMaterial("Plaster"));
+      out.push_back({material(doc, none, how), none, how.kind != 0, how.kind != 0});
+      return;
+    }
     if (!q || depth > 6) return;
     if (q->isDoubleSided()) {
       for (int side : {1, 2}) {
@@ -430,6 +435,7 @@ std::vector<MaterialCache::Coat> MaterialCache::coats(const Document& doc, const
     if (q->isBlend()) {
       auto a = documentMaterial(doc, q->first), b = documentMaterial(doc, q->second);
       if (!a) std::swap(a, b);
+      if (b == a) b = nullptr;
       put(a, how, depth + 1);
       if (!b || q->mix <= 0) return;
       how.kind = std::max(how.kind, 1), how.cover *= q->mix;
