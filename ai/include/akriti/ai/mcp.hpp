@@ -8,6 +8,7 @@
 
 #include <functional>
 #include <string>
+#include <vector>
 
 namespace ak::ai {
 
@@ -25,6 +26,10 @@ class McpServer {
   };
   McpServer(std::string version, Hooks hooks) : version_(std::move(version)), hooks_(std::move(hooks)) {}
 
+  // Tools beside the usual three, and what to say about them. With open_slot among them, the
+  // usual three take a "slot" too.
+  void offer(std::vector<ToolInfo> more, const std::string& about);
+
   void line(const std::string& text);
   // `toolResult` is {"content":[...],"isError":bool}.
   void result(const json& id, json toolResult);
@@ -33,8 +38,12 @@ class McpServer {
   void answer(const json& id, json result, bool cacheable = false);
   void error(const json& id, int code, const std::string& message, json data = nullptr);
   json toolsJson() const;
+  std::string told() const;   // the instructions
+  bool knows(const std::string& tool) const;
   std::string version_;
   Hooks hooks_;
+  std::vector<ToolInfo> more_;
+  std::string about_;
   ClientInfo legacyClient_;
 };
 
