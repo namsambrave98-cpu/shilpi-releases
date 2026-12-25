@@ -333,6 +333,14 @@ Commands here change the control points and knots themselves; trims and holes st
 - **Shaping a blend:** after the two edges `BlendSrf` shows its shape curves with handles. Click a handle, then its new place; Enter makes the surface. `Symmetric` moves the other side too, `Turning` lets a handle swing sideways, and `Click to` adds or removes shape curves. `SameHeight` and `PlanarSections` work as in Rhino. The blend stays smooth at both edges whatever you do. With Record History on it follows when its inputs change.
 - **Edges in several pieces:** `ChainEdges=Yes` in `MatchSrf` and `BlendSrf` takes every edge that carries on smoothly from the one you pick, also on other surfaces.
 - **Matching both ways:** `Average=Yes` in `MatchSrf` changes both surfaces so they meet halfway. `ClosestPoints=Yes` fits a short edge onto part of a long one. `Isocurves` sets which way the isocurves cross the edge.
+- **Look before Enter:** `Loft`, `Sweep1`, `Sweep2`, `Flow`, `FlowAlongSrf`, `Twist`, `Bend` and `OffsetSrf` draw the result and open a
+  small window with their options. Change what you like, then press Enter or OK; Esc leaves everything as it was. If nothing can be made
+  with those options, the window says why. On one line: `Loft #1 #2 #3 enter Style=Loose Closed=Yes`.
+- **Loft styles:** Normal and Tight run through the curves (Tight hugs them where gaps are uneven), Uniform spaces them evenly, Loose
+  takes their control points and stays smoother, Straight joins them with flat rulings. Closed comes back to the first curve; CapEnds fills flat ends.
+- **`Sweep1`:** pick the rail, then one or more sections, each where it stands. Freeform turns with the rail, Roadlike keeps sections
+  upright on the construction plane. Sharp corners of the rail are mitred.
+- **`Flow`:** pick base and target near the ends that belong together. Lengths stay true; Stretch=Yes fits the whole base to the whole target.
 - **From curves:** `Sweep2` keeps the rails exactly and uses the sections' own control points. `NetworkSrf` takes closed curves too, in one direction or both.
 - **Mending:** `RemoveMicroEdges` takes out slivers and tiny edges that make `Check` say an object is not valid.
 - **Joining:** `Join` joins edges within twice the tolerance and never moves the surfaces. `JoinEdge` closes wider gaps, `UnjoinEdge` opens a joined edge, `NonmanifoldMerge` lets more than two surfaces share one. `ShowEdges` marks naked edges in magenta and non-manifold ones in orange.

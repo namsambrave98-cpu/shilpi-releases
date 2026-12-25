@@ -442,6 +442,8 @@ class Document {
 
   // ---- selection (not part of undo)
   const std::set<ObjectId>& selection() const { return selection_; }
+  // The same objects in the order they were picked (Loft, Join and Split depend on it).
+  std::vector<ObjectId> selectionInOrder() const;
   void select(ObjectId id, bool on = true);
   void selectOnly(const std::vector<ObjectId>& ids);
   void clearSelection();
@@ -450,6 +452,10 @@ class Document {
   // Objects the last finished command made (SelLast, and "last" when typing objects).
   const std::vector<ObjectId>& lastCreated() const { return lastCreated_; }
   void setLastCreated(std::vector<ObjectId> ids) { lastCreated_ = std::move(ids); }
+
+  // These objects and the rest of their groups: those given first, in order. Members that cannot
+  // be picked (hidden, locked) are left out.
+  std::vector<ObjectId> withGroups(const std::vector<ObjectId>& ids) const;
 
   // Look from somewhere else for a moment: nothing changes and nothing is deselected. Put it back after.
   void peekView(const ViewContext& v) { view_ = v; }
@@ -489,6 +495,8 @@ class Document {
   std::vector<Step> redo_;
   std::size_t undoLimit_ = 500;
   std::set<ObjectId> selection_;
+  std::map<ObjectId, std::uint64_t> pickedWhen_;  // for each selected object; ids no longer selected may linger
+  std::uint64_t pickStamp_ = 0;
   std::set<ObjectId> prevSelection_;
   std::vector<ObjectId> lastCreated_;
   ObjectId nextId_ = 1;

@@ -72,6 +72,9 @@ SubD through(SubD s, const std::vector<Vec3>& points);  // moves the cage so tha
 SubDFormPtr form(SubD s);                     // throws GeometryError for a cage that makes no surface
 Object object(SubD s, const std::string& tag = "subd");
 void reshape(Object& o, SubD s);              // gives an object another cage
+// The smooth surface of a SubD, also while it is shown as its flat cage; any other object's own shape.
+// What measures, meshes or exports an object reads this, for the flat look is a display only.
+TopoDS_Shape smoothShape(const Object& o);
 void follow(Object& o);                       // the shape was changed: bring the cage along, or let it go
 std::string describe(const SubD& s);
 bool closed(const SubD& s);
@@ -99,7 +102,8 @@ SubD beveled(const SubD& s, const std::set<int>& edges, double distance, int seg
 SubD withLoop(const SubD& s, int edge, double at, bool ring, bool both = false);   // InsertEdge
 SubD withPath(const SubD& s, const std::vector<Vec3>& points);                     // InsertPoint
 SubD splitFaces(const SubD& s, const std::set<int>& faces);                        // SubDivide some faces
-SubD bridged(const SubD& s, const std::vector<int>& loopA, const std::vector<int>& loopB, int segments);  // points in order
+// Points in order. Rings are matched by themselves; of two rows (ring = false) the first of one meets the last of the other.
+SubD bridged(const SubD& s, const std::vector<int>& loopA, const std::vector<int>& loopB, int segments, bool ring = true);
 SubD filled(const SubD& s, const std::vector<int>& loop);
 SubD stitched(const SubD& s, const std::vector<int>& a, const std::vector<int>& b);  // each point of a onto the same one of b
 SubD slid(const SubD& s, const std::set<int>& edges, double part);                 // -1..1, towards the next edge on either side

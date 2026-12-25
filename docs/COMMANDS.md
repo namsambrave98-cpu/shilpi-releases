@@ -33,7 +33,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `ApplySphericalMapping` |  | All | Wrap a texture round objects like a map round a globe |
 | `ApplySurfaceMapping` |  | All | Lay a texture along each surface's own U and V |
 | `Arc` | A | All | Arc through three points; Center (centre, start, end or angle); Direction (ends and the direction at the start) |
-| `ArcBlend` |  | All | Two arcs that join the nearest ends of two curves, tangent to both |
+| `ArcBlend` |  | All | Two arcs that join two curves at the ends you click, tangent to both |
 | `Area` |  | All | Area of surfaces, solids and closed flat curves |
 | `AreaCentroid` |  | All | Mark the area centroid of surfaces or closed flat curves with a point |
 | `AreaMoments` |  | All | Report area, centroid, moments of inertia and radii of gyration |
@@ -55,9 +55,9 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `AutoSurface` | MeshToSurfaces | Model | Turn an organic mesh (sculpture, scan) into a smooth polysurface within a tolerance, ready for STEP |
 | `Bake` |  | All | Turn the colour patterns of objects into pictures, for programs that only know pictures |
 | `BakeMapping` |  | All | Turn a texture mapping into coordinates of the object's own, as it lies now; the UV editor can then change them |
-| `Bend` |  | All | Bend objects along a spine into an arc of the given angle |
+| `Bend` |  | All | Bend objects along a spine, by an angle or to where the end of the spine should point; Symmetric=Yes bends both ways from the start of the spine |
 | `Bevel` |  | Model | Cut edges off by a strip of faces |
-| `BlendCrv` | Blend | All | Curve that joins the nearest ends of two curves smoothly |
+| `BlendCrv` | Blend | All | Curve that joins two curves smoothly, at the ends you click |
 | `BlendEdge` |  | Model | Round edges with a curvature-continuous blend (smoother than FilletEdge) |
 | `BlendSrf` |  | All | Smooth surface joining two surface edges, with handles for its shape |
 | `Block` | B, BlockDefinition | All | Make a block from objects: kept once, used in many places |
@@ -288,7 +288,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `ExtractUVMesh` |  | All | Flat mesh of a mesh's texture coordinates, one unit square large |
 | `ExtractWireframe` |  | Model | Curves where a wireframe view draws lines on surfaces and solids |
 | `ExtrudeAlong` |  | Model | Extrude objects along a direction given by two points |
-| `ExtrudeCrv` | Extrude, Ext | Model | Extrude curves straight along the construction plane normal; Solid=No leaves the ends open |
+| `ExtrudeCrv` | Extrude, Ext | Model | Extrude curves straight, square to their own plane (lines and crooked curves along the construction plane normal); Solid=No leaves the ends open |
 | `ExtrudeCrvAlongCrv` |  | All | Extrude curves along a path curve |
 | `ExtrudeCrvTapered` |  | All | Extrude closed flat curves with a draft angle |
 | `ExtrudeCrvToPoint` |  | All | Extrude curves to a single point (cones and pyramids) |
@@ -320,11 +320,11 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `FlatProfile` | Flatten, LayFlat | Draft | Copy the largest flat face of each object onto the world XY plane |
 | `FlattenSrf` |  | All | Flat outline curves of a developable surface, laid at the world origin |
 | `Flip` |  | All | Reverse the normal direction of surfaces (or the side a clipping plane cuts) |
-| `Flow` |  | All | Move objects from a base curve to a target curve, following its bends |
-| `FlowAlongSrf` |  | All | Move objects from one surface onto another, keeping their place and height on it |
+| `Flow` |  | All | Carry objects from a base curve to a target curve. Pick both near the ends that belong together; Stretch=No keeps true lengths, Rigid=Yes moves objects without bending them |
+| `FlowAlongSrf` |  | All | Carry objects from one surface onto another, keeping their place and height on it |
 | `FoldFace` |  | Model | Turn faces of a solid or a joined surface about an axis; the faces around follow |
 | `Fullscreen` |  | All | Fill the screen with the window, or restore it |
-| `GCon` |  | All | Report how two curves meet at their nearest ends: position, tangency, curvature |
+| `GCon` |  | All | Report how two curves meet at the ends you click: position, tangency, curvature |
 | `GetDocumentUserText` |  | All | Say what the document keeps under a key |
 | `GetUserText` |  | All | Say the user text of objects |
 | `GrainDirection` |  | All | Turn the grain of wood and brushed metal on parts |
@@ -400,7 +400,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `Lock` |  | All | Lock objects: you still see and snap to them, but cannot pick them |
 | `LockSwap` |  | All | Lock what is free and free what is locked |
 | `LockViewport` |  | All | Stop the active view from being turned, moved or zoomed |
-| `Loft` |  | Model | Surface through curves in the order picked |
+| `Loft` |  | Model | Surface over curves in the order picked: Style Normal, Loose, Tight, Straight or Uniform; Closed comes back to the first curve, CapEnds fills flat ends |
 | `Maelstrom` |  | All | Swirl objects in a spiral about a centre |
 | `Make2D` | M2D | Draft | Flat line drawing of objects as seen in a view, with hidden lines, on its own layers |
 | `MakeHole` |  | Model | Cut flat closed curves into a surface, polysurface or solid as holes |
@@ -486,7 +486,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `OffsetMesh` |  | All | Copy meshes at a distance, or thicken them into closed ones |
 | `OffsetMultiple` |  | All | Several offsets of a flat curve, evenly spaced |
 | `OffsetNormal` |  | Model | Lift a curve off a surface by a distance |
-| `OffsetSrf` |  | Model | Offset surfaces or solids by a distance; Solid=Yes gives a surface thickness |
+| `OffsetSrf` |  | Model | Offset surfaces or solids by a distance; Corner=Sharp or Round, BothSides, Solid=Yes gives a surface thickness, DeleteInput |
 | `OffsetSubD` |  | Model | A second skin at a distance; closed at the rims when solid |
 | `OneLayerOff` |  | All | Hide one layer |
 | `OneLayerOn` |  | All | Show only one layer and hide every other |
@@ -516,7 +516,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `PlanarDifference` |  | All | The first closed flat curve with the others cut away |
 | `PlanarIntersection` |  | All | Outline of the area that closed flat curves share |
 | `PlanarMesh` |  | All | Fill flat closed curves with a mesh; curves inside others become holes |
-| `PlanarSrf` | PSrf | Model | Flat surface from closed flat curves; inner curves become holes |
+| `PlanarSrf` | PSrf | Model | Flat surface from flat curves that close, each by itself or several end to end; inner curves become holes |
 | `PlanarUnion` |  | All | Outline of closed flat curves merged together |
 | `Plane` |  | Model | Rectangular flat surface: two corners, or 3Point, Vertical or Center |
 | `PlaneThroughPt` |  | All | Best-fit flat surface through point objects |
@@ -848,7 +848,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `Sun` |  | Model | The sun: by direction, or by place, day and hour |
 | `SurfaceDeviation` |  | Model | Colour a mesh by how far it lies from the surfaces made of it |
 | `SwapMeshEdge` |  | All | Turn the edge between two mesh triangles the other way |
-| `Sweep1` |  | Model | Sweep a profile along one rail |
+| `Sweep1` |  | Model | Surface from one or more cross sections carried along a rail; Frame=Freeform turns with the rail, Frame=Roadlike keeps the sections upright on the construction plane |
 | `Sweep2` |  | All | Surface from cross sections swept along two rails |
 | `Symmetry` |  | Model | Mirror a curve or a surface so that the two halves join smoothly |
 | `SynchronizeCPlanes` |  | All | Use the active view's construction plane in every view |
@@ -874,7 +874,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `Tube` |  | Model | Hollow cylinder by outer and inner radius (2Point, 3Point, Diameter); BothSides |
 | `TweenCurves` |  | All | Curves in between two curves |
 | `TweenSurfaces` |  | Model | Surfaces in between two surfaces |
-| `Twist` |  | All | Twist objects about an axis, more towards the axis end |
+| `Twist` |  | All | Twist objects about an axis, more towards the axis end; Infinite=Yes goes on twisting past both ends |
 | `Undo` | U | All | Undo the last change |
 | `UndoMultiple` |  | All | Undo several changes at once |
 | `UndoSelected` |  | All | Take the last change of the picked objects back and leave everything else |

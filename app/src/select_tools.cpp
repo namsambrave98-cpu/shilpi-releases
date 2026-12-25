@@ -121,16 +121,12 @@ std::vector<ObjectId> App::rectSelect(const ViewPanel& v, double x0, double y0, 
 }
 
 std::vector<ObjectId> App::withGroups(const std::vector<ObjectId>& ids) const {
-  std::set<std::string> groups;
-  std::set<ObjectId> out(ids.begin(), ids.end());
-  for (auto id : ids)
-    if (auto o = doc_.get(id); o && !o->groups.empty()) groups.insert(o->groups.back());
-  if (!groups.empty())
-    for (auto id : doc_.objectIds())
-      if (auto o = doc_.get(id); o && doc_.isVisible(*o))
-        for (auto& g : o->groups)
-          if (groups.count(g)) out.insert(id);
-  return {out.begin(), out.end()};
+  auto out = doc_.withGroups(ids);
+  std::erase_if(out, [&](ObjectId id) {  // the selection filter holds for the rest of the group too
+    auto o = doc_.get(id);
+    return o && !selectable(*o) && std::find(ids.begin(), ids.end(), id) == ids.end();
+  });
+  return out;
 }
 
 ObjectId App::filteredPick(const ViewPanel& v, double x, double y, std::uint32_t pw, std::uint32_t ph) const {
@@ -232,6 +228,9 @@ bool App::offerChoice(const ViewPanel& v, double mx, double my, std::uint32_t pw
     if (have.count(f.id)) continue;                          // the rest of a group already in the list
     for (auto g : withGroups({f.id})) have.insert(g);
     c.ids.push_back(f.id);
+    render::PickHit h;
+    h.id = f.id;
+    c.where.push_back(pickPoint(v, h, mx, my, pw, ph));
     if (int(c.ids.size()) == (prefs_.menuAutoHeight ? prefs_.menuMax : prefs_.menuCount)) break;
   }
   if (c.ids.size() < 2) return false;
@@ -243,8 +242,7 @@ bool App::offerChoice(const ViewPanel& v, double mx, double my, std::uint32_t pw
 
 void App::pickObject(ObjectId id, bool add, bool away) {
   if (commandWantsObjects()) {
-    session_.feedObjects({id});
-    if (doc_.get(id)) doc_.select(id);
+    giveObjects({id}, away);
     return;
   }
   subSel_.clear();
@@ -268,6 +266,7 @@ void App::choiceMenu() {
   pickMenuAt_ = ImGui::GetWindowPos();
   if (prefs_.menuTitle) ImGui::TextDisabled("Pick one"), ImGui::Separator();
   ObjectId pick = kNoObject;
+  std::optional<Vec3> where;
   for (std::size_t i = 0; i < choice_.ids.size(); ++i) {
     auto o = doc_.get(choice_.ids[i]);
     if (!o) continue;
@@ -278,7 +277,7 @@ void App::choiceMenu() {
     if (prefs_.menuText == 1)
       if (const Layer* l = doc_.layer(o->layer)) name += "  on " + l->name;
     if (!o->groups.empty() && prefs_.menuText != 2) name += "  (group)";
-    if (ImGui::Selectable(("     " + name + "##" + std::to_string(o->id)).c_str())) pick = o->id;
+    if (ImGui::Selectable(("     " + name + "##" + std::to_string(o->id)).c_str())) pick = o->id, where = i < choice_.where.size() ? choice_.where[i] : std::nullopt;
     if (ImGui::IsItemHovered() && prefs_.menuHighlight) choice_.hover = o->id;
     const float h = ImGui::GetTextLineHeight();
     ImGui::GetWindowDrawList()->AddRectFilled({p.x + 2 * u, p.y + 2 * u}, {p.x + h - 2 * u, p.y + h - 2 * u}, IM_COL32(c.r, c.g, c.b, 255), 2 * u);
@@ -294,7 +293,9 @@ void App::choiceMenu() {
     choice_ = Choice{};
     for (std::size_t i = 0; i < ids.size(); ++i) pickObject(ids[i], add || i > 0, away);
   } else if (pick != kNoObject) {
-    choice_ = Choice{}, pickObject(pick, add, away);
+    choice_ = Choice{};
+    if (where && commandWantsObjects() && !away) session_.pickedAt(pick, *where);
+    pickObject(pick, add, away);
   }
 }
 

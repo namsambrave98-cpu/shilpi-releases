@@ -141,6 +141,13 @@ Base baseOf(const Answers& a) {
   return {planeAt(cp, a.point("centre")), a.on("Diameter") ? r / 2 : r};
 }
 
+// A second radius: a click is measured from the middle of the base, not from the click before it.
+InputSpec secondRadius(const Answers& a, const std::string& prompt, const std::string& key, const std::string& def, std::vector<Opt> options) {
+  InputSpec s = number(prompt, key, def, std::move(options));
+  s.from = baseOf(a).plane.origin;
+  return s;
+}
+
 // The sides of a solid without its flat ends.
 NamedShape open(const NamedShape& solid) {
   std::vector<TopoDS_Shape> faces;
@@ -744,7 +751,7 @@ void registerPrimitiveCommands(CommandRegistry& r) {
           [](const Answers& a) -> Next {
             const std::vector<Opt> o{Opt::toggle("Solid", true)};
             if (Next s = askBase(a, "Centre of base", "Base radius", o)) return s;
-            if (!a.has("top")) return number("Top radius", "top", "5", o);
+            if (!a.has("top")) return secondRadius(a, "Top radius", "top", "5", o);
             if (a.has("height")) return std::nullopt;
             return askRise(a, "Height", "height", baseOf(a).plane.origin, o, "10");
           },
@@ -762,7 +769,7 @@ void registerPrimitiveCommands(CommandRegistry& r) {
           [](const Answers& a) -> Next {
             const std::vector<Opt> o{Opt::toggle("BothSides", false, false)};
             if (Next s = askBase(a, "Centre of base", "Outer radius", o)) return s;
-            if (!a.has("inner")) return number("Inner radius", "inner", "8", o);
+            if (!a.has("inner")) return secondRadius(a, "Inner radius", "inner", "8", o);
             if (a.has("height")) return std::nullopt;
             return askRise(a, "Height", "height", baseOf(a).plane.origin, o, "20");
           },

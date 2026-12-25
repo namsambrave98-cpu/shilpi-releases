@@ -36,6 +36,7 @@ struct OptionSpec {
   std::vector<std::string> values{"No", "Yes"};  // for Toggle and List
   bool remember = true;                  // the next run starts with the value last used
   std::string label;                     // what the option window shows; empty = the name
+  std::vector<std::pair<std::string, std::string>> sameAs{};  // older names of values, still understood
   bool quiet = false;                    // accepted when typed, not listed beside the prompt (put these last)
   static OptionSpec toggle(std::string n, bool on, bool keep = true) { return {std::move(n), Toggle, on ? "Yes" : "No", {"No", "Yes"}, keep, {}}; }
   static OptionSpec list(std::string n, std::vector<std::string> v, std::string def) { return {std::move(n), List, std::move(def), std::move(v), true, {}}; }
@@ -68,6 +69,9 @@ struct InputSpec {
   // between two directions from the last point (Rotate) or the ratio of two distances (Scale).
   enum class Measure { Distance, Angle, Ratio } measure = Measure::Distance;
   int onObject = -1;                     // Point: a point on the object picked at this input; a click lands on its surface
+  // Point: a click means an object that passes this. It takes the one under the cursor and lands on it
+  // (Trim, FilletSrf); the command reads which with pointObject. A typed point names no object.
+  std::function<bool(const Object&)> onPick;
   std::function<bool(const std::vector<std::variant<std::monostate, Vec3, double, std::string, std::vector<ObjectId>, std::vector<Vec3>>>&)> when;
                                          // asked only when this says so, from the answers so far; empty = always
   // ---- used by commands that choose their prompts as they go (CommandDef::next)
@@ -77,9 +81,12 @@ struct InputSpec {
   std::function<Vec3(const Vec3&)> adjust;  // Point: where the picked point really goes (on an axis, in a plane)
   std::optional<std::pair<Vec3, Vec3>> alongLine;  // Point: held on this line (a point on it, its direction)
   TopoDS_Shape onShape;                  // Point: held on this curve or surface
-  std::optional<Vec3> from;              // Point: the rubber band starts here, not at the last point
+  std::optional<Vec3> from;              // Point: the rubber band starts here, not at the last point. Number: a click measures from here
   bool rubberBand = true;                // Point: draw the line from the last point
   bool window = false;                   // show the options in a window as well (Make2D, Hatch, TextObject)
+  // The last look at a result before Enter accepts it. A command line that already gave every answer goes on past it.
+  bool review = false;
+  std::vector<std::string> words;        // review: options that plain values set, in this order ("Loft #1 #2 enter No Straight")
 };
 
 // An edge of an object, used where a command takes curves: "#5.e3" is edge 3
@@ -147,7 +154,7 @@ class Answers {
           const ViewInfo& view)
       : doc(doc), cplane(cplane), startCPlane(startCPlane), view(view), keys_(keys), values_(values), options_(options) {}
   const Document& doc;
-  const Plane& cplane;                   // of the view last clicked in
+  const Plane& cplane;                   // of the view last clicked in; for shapes drawn from a point, of the first pick
   const Plane& startCPlane;              // where the command was started
   const ViewInfo& view;
 
@@ -168,6 +175,11 @@ class Answers {
   double num(const std::string& name, double otherwise = 0) const;
   // Where an object was clicked (or typed as #5@x,y,z), for commands that care which end or side.
   std::optional<Vec3> picked(ObjectId id) const;
+  // Which end of the curve given as this answer was clicked: the point there. nullopt when it was not
+  // clicked (typed, selected before) or has no ends.
+  std::optional<Vec3> pickedEnd(const std::string& key) const;
+  // The object under the cursor at the k-th point of this answer (InputSpec::onPick); kNoObject for a typed point.
+  ObjectId pointObject(const std::string& key, std::size_t k = 0) const;
   const OptionValues& options() const { return options_; }
   const std::vector<std::string>& keys() const { return keys_; }  // of the answers so far, in order
 
@@ -224,6 +236,10 @@ class CommandContext {
   std::vector<TopoDS_Shape> shapes(std::size_t i) const;
   ObjectId object(std::size_t i) const;
   bool has(std::size_t i) const;
+  // The same as in Answers, by the number of the input.
+  std::optional<Vec3> pickedEnd(std::size_t i) const;
+  ObjectId pointObject(std::size_t i, std::size_t k = 0) const;
+  void setPicks(OptionValues picks) { options_ = std::move(picks); }  // for commands with fixed prompts
 
   // Answers by name, for commands with CommandDef::next.
   Answers a() const { return Answers(doc_, cplane_, keys_, values_, options_, startCPlane_, view_); }
@@ -308,6 +324,7 @@ void registerBlockCommands(CommandRegistry& reg);      // block_commands.cpp
 void registerCageCommands(CommandRegistry& reg);       // cage.cpp
 void registerShapingCommands(CommandRegistry& reg);    // shaping_commands.cpp
 void registerPrimitiveCommands(CommandRegistry& reg);  // primitive_commands.cpp
+void registerReviewCommands(CommandRegistry& reg);     // review_commands.cpp
 void registerCPlaneCommands(CommandRegistry& reg);     // cplane_commands.cpp
 void registerPositionCommands(CommandRegistry& reg);   // positions.cpp
 void registerLightCommands(CommandRegistry& reg);      // light_commands.cpp
@@ -354,6 +371,11 @@ class CommandSession {
   Status feedText(const std::string& text);
   Status feedPoint(const Vec3& p);
   Status feedObjects(const std::vector<ObjectId>& ids);
+  // A click at a prompt with onPick: the object under the cursor and the place on it.
+  Status feedPick(ObjectId id, const Vec3& p);
+  // What a click or a box gives an object prompt: groups come whole where several objects may be picked.
+  // With `off` (Ctrl) they are taken off the list again. Returns the objects that went on or came off.
+  std::vector<ObjectId> pickObjects(const std::vector<ObjectId>& ids, bool off = false);
   void pickedAt(ObjectId id, const Vec3& p);  // said before feedObjects: where the click met the object
   // Options at the current prompt. setOption takes a value; pressOption does what a click does
   // (flips Yes/No, moves a list on, runs an action). False when there is no such option here.
@@ -367,6 +389,8 @@ class CommandSession {
   std::size_t answered() const { return def_ && def_->next ? values_.size() : index_; }
   // What the command would make with `cursor` as the next answer. nullopt: nothing to show.
   std::optional<CommandPreview> preview(const std::optional<Vec3>& cursor);
+  // Changes whenever preview() had to work something out again, so that drawings of it can be kept.
+  std::uint64_t previewStamp() const { return previewStamp_; }
   // Enter: accept the default, or finish a repeating input.
   Status enter();
   // Press Enter on every remaining input that has a default (used when a whole line is scripted).
@@ -442,7 +466,14 @@ class CommandSession {
   void say(const std::string& s) { if (print_) print_(s); }
   bool refreshStep();                    // ask the command what comes next; true when there is nothing more
   bool optionToken(const std::string& tok);
+  bool lineAnswersAll() const;             // the prompt is a review with nothing left that a line would answer
+  bool wordToken(const std::string& tok);  // review: a plain value for the next option in InputSpec::words
+  std::optional<CommandPreview> freshPreview(const std::optional<InputValue>& next) const;
   void store(InputValue v);
+  // The plane the command works on: the first pick's for shapes drawn from a point, else the last view's.
+  const Plane& workPlane() const { return heldCPlane_ ? *heldCPlane_ : cplane; }
+  std::optional<InputSpec> promptAfterList() const;      // what Enter would ask next, for a list being picked
+  bool fitsNextPrompt(const std::string& tok) const;     // may a word end the list and answer that prompt?
 
   Document& doc_;
   std::function<void(const std::string&)> print_;
@@ -468,9 +499,17 @@ class CommandSession {
   bool scripted_ = false;                // runLine: options start from their defaults, not from the last use
   // Commands with their own flow.
   std::optional<InputSpec> step_;
+  std::size_t wordsUsed_ = 0;            // of the review's words
+  std::string previewFor_;               // the answers and options previewKept_ was made from
+  std::optional<CommandPreview> previewKept_;
+  std::uint64_t previewStamp_ = 0;
   std::vector<std::string> keys_;
   OptionValues options_;
   Plane startCPlane_;
+  std::optional<Plane> heldCPlane_;      // where the first point of a drawn shape was picked
+  bool wordsFollow_ = true;              // free words may follow a list on the same line (scripts), not typed alone
+  bool refused_ = false;                 // the last word typed at a list was not understood
+  ObjectId pointOn_ = kNoObject;         // the object under the click that feedPoint is about to take
   std::string wantOption_;               // the option whose value is typed next ("Number" then 5)
   bool pointModToken(const std::string& tok);
   bool takePointModPoint(const Vec3& p);

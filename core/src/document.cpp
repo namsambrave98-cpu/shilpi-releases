@@ -603,6 +603,7 @@ bool Document::redo() {
 void Document::select(ObjectId id, bool on) {
   if (on && !state_.objects.count(id)) return;
   bool changed = on ? selection_.insert(id).second : selection_.erase(id) > 0;
+  if (changed && on) pickedWhen_[id] = ++pickStamp_;
   if (changed) ++changeCounter_;
 }
 
@@ -612,15 +613,41 @@ void Document::selectOnly(const std::vector<ObjectId>& ids) {
     if (state_.objects.count(id)) next.insert(id);
   if (!selection_.empty() && selection_ != next) prevSelection_ = selection_;
   selection_.clear();
+  pickedWhen_.clear();
   for (auto id : ids)
-    if (state_.objects.count(id)) selection_.insert(id);
+    if (state_.objects.count(id) && selection_.insert(id).second) pickedWhen_[id] = ++pickStamp_;
   ++changeCounter_;
+}
+
+std::vector<ObjectId> Document::selectionInOrder() const {
+  std::vector<ObjectId> out(selection_.begin(), selection_.end());
+  auto when = [&](ObjectId id) {
+    auto it = pickedWhen_.find(id);
+    return it == pickedWhen_.end() ? 0 : it->second;
+  };
+  std::stable_sort(out.begin(), out.end(), [&](ObjectId a, ObjectId b) { return when(a) < when(b); });
+  return out;
+}
+
+std::vector<ObjectId> Document::withGroups(const std::vector<ObjectId>& ids) const {
+  std::vector<ObjectId> out;
+  std::set<ObjectId> have;
+  std::set<std::string> groups;
+  for (auto id : ids) {
+    if (have.insert(id).second) out.push_back(id);
+    if (auto o = get(id); o && !o->groups.empty()) groups.insert(o->groups.back());  // the outermost
+  }
+  if (groups.empty()) return out;
+  for (auto& [id, o] : state_.objects)
+    if (!have.count(id) && isSelectable(*o) && std::any_of(o->groups.begin(), o->groups.end(), [&](auto& g) { return groups.count(g) > 0; })) out.push_back(id);
+  return out;
 }
 
 void Document::clearSelection() {
   if (selection_.empty()) return;
   prevSelection_ = selection_;
   selection_.clear();
+  pickedWhen_.clear();
   ++changeCounter_;
 }
 

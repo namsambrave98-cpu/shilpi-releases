@@ -368,6 +368,12 @@ void registerParts(CommandRegistry& r) {
                  if (std::abs(d) < 1e-9) throw GeometryError("the distance must not be zero");
                  for (auto id : a.objects("obj")) {
                    auto m = meshOf(c.doc(), id);
+                   if (a.on("BothSides") && !a.on("Solid")) {   // a skin on either side, each a mesh of its own
+                     for (double side : {std::abs(d), -std::abs(d)})
+                       addLike(c, id, mesh::toShape(mesh::unwelded(mesh::welded(mesh::offset(*m, side, false), 180), 30)));
+                     if (a.on("DeleteInput")) c.doc().remove(id);
+                     continue;
+                   }
                    Mesh o = a.on("BothSides") ? mesh::offset(mesh::offset(*m, -std::abs(d), false), 2 * std::abs(d), a.on("Solid")) : mesh::offset(*m, d, a.on("Solid"));
                    addLike(c, id, mesh::toShape(mesh::unwelded(mesh::welded(o, 180), 30)));
                    if (a.on("DeleteInput")) c.doc().remove(id);

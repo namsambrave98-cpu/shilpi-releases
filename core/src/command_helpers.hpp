@@ -9,6 +9,7 @@
 #include <akriti/layouts.hpp>
 #include <akriti/naming.hpp>
 
+#include "curve_chain.hpp"
 #include "occt_util.hpp"
 
 #include <gp_Ax1.hxx>
@@ -105,7 +106,32 @@ inline InputSpec obj1(const std::string& prompt, std::function<bool(const Object
   return objs(prompt, std::move(filter), 1, false);
 }
 
+// A point prompt that means an object: a click takes what is under the cursor (InputSpec::onPick).
+inline InputSpec ptOf(const std::string& prompt, std::function<bool(const Object&)> filter, int minCount = 0) {
+  InputSpec s = minCount ? pts(prompt, minCount) : pt(prompt);
+  s.onPick = std::move(filter);
+  s.rubberBand = false;
+  return s;
+}
+// What such prompts take.
+inline bool curveToPick(const Object& o) { return !o.annotation && o.kind() == GeomKind::Curve; }
+inline bool trimmable(const Object& o) { return !o.annotation && (o.kind() == GeomKind::Curve || hasFaces(o)); }
+inline bool surfaceToPick(const Object& o) { return o.kind() == GeomKind::Surface; }
+// A point on the object picked at an earlier prompt: a click lands on it.
+inline InputSpec onPicked(InputSpec s, int input = 0) {
+  s.onObject = input;
+  return s;
+}
+// Curves, where an edge of a surface or solid will do as well.
+inline InputSpec orEdges(InputSpec s) {
+  s.acceptEdges = true;
+  return s;
+}
+
+// The object's shape. A picked edge comes as a curve of its own, free of the surface it belongs to.
 inline NamedShape named(Document& d, ObjectId id) {
+  if (isEdgeRef(id)) return {Chain(shapeOfRef(d, id)).shape(), {}};
+  if (isSubRef(id)) return {shapeOfRef(d, id), {}};
   auto o = d.get(id);
   if (!o) throw GeometryError("object " + std::to_string(id) + " is gone");
   return {o->shape, o->names};
@@ -205,6 +231,21 @@ inline ObjectId nearestCurve(Document& d, const Vec3& p, double maxDist = -1) {
     }
   }
   if (best == kNoObject || (maxDist > 0 && bestD > maxDist)) throw GeometryError("no curve near that point");
+  return best;
+}
+
+// The visible single surface nearest a picked point.
+inline ObjectId nearestSurface(Document& d, const Vec3& p) {
+  auto pv = geom::point(p).shape;
+  ObjectId best = kNoObject;
+  double bestD = 1e300;
+  for (auto id : d.objectIds()) {
+    auto o = d.get(id);
+    if (!o || o->kind() != GeomKind::Surface || !d.isVisible(*o)) continue;
+    const double dd = geom::distance(o->shape, pv);
+    if (dd < bestD) bestD = dd, best = id;
+  }
+  if (best == kNoObject) throw GeometryError("no surface near that point");
   return best;
 }
 

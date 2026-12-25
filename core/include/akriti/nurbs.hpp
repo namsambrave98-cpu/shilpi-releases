@@ -1,7 +1,8 @@
 // Akriti core: editing curves and surfaces as NURBS (degree, control points, weights, knots,
 // seams) and joining them to a set continuity.
 //
-// Every function takes a single curve or a single surface and gives back the same kind. Trims
+// Every function takes a curve or a single surface and gives back the same kind. The pieces of a
+// polyline or joined curve stay pieces, and its control points are counted through, joints once. Trims
 // stay. Where the text says "the shape stays", it stays exactly. Points are used to say where:
 // the nearest place on the curve or surface is meant. Errors throw ak::GeometryError.
 #pragma once
@@ -166,6 +167,29 @@ TopoDS_Shape mergeSurfaces(const TopoDS_Shape& a, const TopoDS_Shape& b, bool sm
 // NetworkSrf: a surface through curves in two directions, each family in order. Every curve of one
 // must cross every curve of the other. The outermost curves are its sides.
 TopoDS_Shape networkSurface(const std::vector<TopoDS_Shape>& first, const std::vector<TopoDS_Shape>& second, double tol);
+
+// Loft: a surface over curves in order; a point may stand first or last. The curves are lined up
+// first: they run the same way, and closed ones start at places that face each other.
+enum class LoftStyle {
+  Normal,    // through the curves, spaced by the distances between them
+  Loose,     // the curves' control points become the surface's
+  Tight,     // through the curves, spaced by the roots of the distances
+  Straight,  // straight from curve to curve
+  Uniform    // through the curves, evenly spaced
+};
+struct LoftOptions {
+  LoftStyle style = LoftStyle::Normal;
+  bool closed = false;  // from the last curve back to the first; needs three curves
+};
+TopoDS_Shape loftSurface(const std::vector<TopoDS_Shape>& sections, const LoftOptions& o, double tol);
+
+// Sweep1: sections carried along one rail, each from where it stands. Corners of the rail are mitred.
+struct SweepOptions {
+  bool roadlike = false;  // sections stay upright along `up`; otherwise they turn with the rail and no more
+  Vec3 up{0, 0, 1};
+  bool closed = false;    // several sections on a closed rail: on from the last one back to the first
+};
+TopoDS_Shape sweepOneRail(const TopoDS_Shape& rail, const std::vector<TopoDS_Shape>& sections, const SweepOptions& o, double tol);
 
 // Sweep2: sections carried along two rails. The rails are the edges of the result and the sections
 // lie on it. The height follows the distance between the rails unless `maintainHeight` is set.

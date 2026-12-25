@@ -48,6 +48,8 @@ add_library(akriti_core
   src/sheets.cpp
   src/bim.cpp
   src/surfaces.cpp
+  src/flow.cpp
+  src/review_commands.cpp
   src/modelling.cpp
   src/modelling_commands.cpp
   src/blocks.cpp
@@ -75,9 +77,12 @@ add_library(akriti_core
   src/nurbs_core.cpp
   src/nurbs_edit.cpp
   src/nurbs_match.cpp
+  src/nurbs_joined.cpp
   src/nurbs_target.cpp
   src/nurbs_blend.cpp
   src/nurbs_sweep.cpp
+  src/nurbs_sweep1.cpp
+  src/nurbs_loft.cpp
   src/nurbs_network.cpp
   src/nurbs_join.cpp
   src/nurbs_commands.cpp

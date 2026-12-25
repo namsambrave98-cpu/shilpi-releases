@@ -48,6 +48,9 @@ add_executable(akriti_tests
   test_ai_chat.cpp
   test_ai_headless.cpp
   test_properties.cpp
+  test_faults_surfaces.cpp test_faults_solids.cpp test_faults_data.cpp
+  test_picking.cpp
+  test_preview_options.cpp
   test_work.cpp)
 target_include_directories(akriti_tests PRIVATE ${doctest_SOURCE_DIR}/doctest)
 target_link_libraries(akriti_tests PRIVATE akriti::core akriti::ai)
