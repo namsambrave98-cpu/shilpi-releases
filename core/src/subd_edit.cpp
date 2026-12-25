@@ -539,7 +539,7 @@ std::vector<int> faceLoop(const SubD& s, const Net& n, int edge) {
   return r;
 }
 
-SubD withLoop(const SubD& s, int edge, double t, bool ring, bool both) {
+SubD withLoop(const SubD& s, int edge, double t, bool ring, bool both, double distance) {
   t = std::clamp(t, 0.01, 0.99);
   const Net n(s);
   std::map<int, std::vector<int>> on;              // new points of each edge, from its lower end
@@ -554,7 +554,8 @@ SubD withLoop(const SubD& s, int edge, double t, bool ring, bool both) {
     const bool turned = low != n.edges[S(e)][0];
     for (auto& q : rs) {
       const int lo = q.low, hi = n.edges[S(q.edge)][0] == lo ? n.edges[S(q.edge)][1] : n.edges[S(q.edge)][0];
-      const double k = turned ? 1 - at : at;
+      const double far = distance > 0 ? std::clamp(distance / std::max(1e-12, (s.v[S(hi)] - s.v[S(lo)]).length()), 0.01, 0.99) : at;
+      const double k = turned ? 1 - far : far;
       if (made.count(q.edge)) continue;
       const int p = int(r.v.size());
       r.v.push_back(s.v[S(lo)] + (s.v[S(hi)] - s.v[S(lo)]) * k);

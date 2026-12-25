@@ -848,8 +848,46 @@ void registerSubDCommands(CommandRegistry& r) {
       return s;
     };
   };
-  add(r, change("Crease", "Make edges of a SubD sharp", {edgesIn("Edges to make sharp")}, {Opt::toggle("Corners", true).as("Open corners too")}, creases(true)));
-  add(r, change("RemoveCrease", "Make sharp edges of a SubD smooth again", {edgesIn("Edges to make smooth")}, {}, creases(false)));
+  // On a mesh a crease is an edge that is not welded, so the faces either side are shaded apart.
+  auto creaseBoth = [](CommandDef d, bool on) {
+    d.run = [on, subd = d.run](CommandContext& c) {
+      std::map<ObjectId, std::vector<int>> meshes;
+      std::vector<ObjectId> others;
+      for (auto ref : c.a().objects("a0")) {
+        const auto o = c.doc().get(refObject(ref));
+        if (!o || o->subd || !mesh::of(o->shape)) {
+          others.push_back(ref);
+          continue;
+        }
+        auto& edges = meshes[refObject(ref)];
+        if (isEdgeRef(ref)) {
+          edges.push_back(refEdge(ref) - 1);
+        } else {
+          if (isSubRef(ref)) throw GeometryError("pick edges of the mesh, or the whole mesh");
+          for (std::size_t e = 0; e < mesh::topologyOf(o->shape)->edges.size(); ++e) edges.push_back(int(e));
+        }
+      }
+      if (!meshes.empty() && !others.empty()) throw GeometryError("pick edges of SubD objects or of meshes, not both at once");
+      for (auto& [id, edges] : meshes) {
+        const auto m = mesh::of(c.doc().get(id)->shape);
+        replaceMesh(c, id, on ? mesh::unweldEdges(*m, edges) : mesh::weldEdges(*m, edges));
+        c.created.push_back(id);
+      }
+      if (!others.empty()) subd(c);
+    };
+    d.preview = [subd = d.preview](CommandContext& c, CommandPreview& out) {
+      for (auto ref : c.a().objects("a0"))
+        if (const auto o = c.doc().get(refObject(ref)); o && !o->subd && mesh::of(o->shape)) return;   // nothing to draw: only the shading changes
+      subd(c, out);
+    };
+    return d;
+  };
+  {
+    CommandDef sharp = change("Crease", "Make edges of a SubD or a mesh sharp", {edgesIn("Edges to make sharp")}, {Opt::toggle("Corners", true).as("Open corners too")}, creases(true));
+    CommandDef smooth = change("RemoveCrease", "Make sharp edges of a SubD or a mesh smooth again", {edgesIn("Edges to make smooth")}, {}, creases(false));
+    add(r, creaseBoth(std::move(sharp), true));
+    add(r, creaseBoth(std::move(smooth), false));
+  }
   add(r, change("SubDCrease", "Turn smooth edges of a SubD sharp and sharp ones smooth", {edgesIn("Edges")}, {}, [](const Host& h, const Answers&) {
         if (h.mesh) throw GeometryError("creases are for SubD objects");
         SubD s = h.cage;
@@ -867,9 +905,12 @@ void registerSubDCommands(CommandRegistry& r) {
         return d > 0 ? subd::beveled(h.cage, h.edges, d, 2, true) : h.cage;
       }));
   add(r, change("InsertEdge", "Put a row of edges into a SubD or mesh", {edgesIn("Edge beside which it goes, or which it crosses", false), num("Place, 0 to 1 along the faces", "0.5")},
-                {Opt::list("Way", {"Loop", "Ring"}, "Ring").as("Along the edge, or across it"), Opt::toggle("BothSides", false)}, [](const Host& h, const Answers& a) {
+                {Opt::list("Way", {"Loop", "Ring"}, "Ring").as("Along the edge, or across it"), Opt::toggle("BothSides", false),
+                 Opt::number("Distance", "0").as("Distance, 0 to go by the place")},
+                [](const Host& h, const Answers& a) {
                   if (h.order.empty()) throw GeometryError("pick an edge");
-                  return subd::withLoop(h.cage, h.order[0], a.has("a1") ? a.number("a1") : 0.5, a.opt("Way") == "Ring", a.on("BothSides"));
+                  return subd::withLoop(h.cage, h.order[0], a.has("a1") ? a.number("a1") : 0.5, a.opt("Way") == "Ring", a.on("BothSides"),
+                                        a.num("Distance", 0));
                 }));
   add(r, change("Slide", "Slide edges over the faces beside them", {edgesIn("Edges to slide"), num("How far, -1 to 1 towards the next edges", "0.25")}, {}, [](const Host& h, const Answers& a) { return subd::slid(h.cage, h.edges, a.has("a1") ? a.number("a1") : 0); }));
   add(r, change("SubDSpinEdge", {"Turn an edge between two faces on by one corner"}, {edgesIn("Edges to turn")}, {}, [](const Host& h, const Answers&) {

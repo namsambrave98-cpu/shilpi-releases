@@ -46,8 +46,12 @@ InputSpec orNum(InputSpec s) {
   s.orNumber = true;
   return s;
 }
+// A radius typed or picked; with Diameter=Yes what is given is the width across.
 double lengthOf(const Answers& a, const std::string& key, const std::string& from) {
-  return a.isNumber(key) ? a.number(key) : flatDistance(a.cplane, a.point(from), a.point(key));
+  return (a.isNumber(key) ? a.number(key) : flatDistance(a.cplane, a.point(from), a.point(key))) * (a.on("Diameter") ? 0.5 : 1);
+}
+double ballRadius(const Answers& a) {
+  return (a.isNumber("radius") ? a.number("radius") : (a.point("radius") - a.point("base")).length()) * (a.on("Diameter") ? 0.5 : 1);
 }
 double heightOf(const Answers& a, const std::string& key, const std::string& from) {
   if (a.isNumber(key)) return a.number(key);
@@ -92,33 +96,48 @@ Mesh round(const Answers& a, double r0, double r1, double h, bool capStart, bool
   const int n = whole(a, "VerticalFaces", 1);
   std::vector<std::array<double, 2>> prof;
   for (int i = 0; i <= n; ++i) prof.push_back({r0 + (r1 - r0) * i / n, h * i / n});
-  Mesh m = mesh::revolved(at(a.cplane, a.point("base")), prof, whole(a, "AroundFaces", 3), capStart, capEnd, true);
+  Plane base = at(a.cplane, a.point("base"));
+  if (a.on("BothSides")) {   // as far the other way
+    base.origin = base.origin - base.normal() * h;
+    for (auto& p : prof) p[1] *= 2;
+  }
+  Mesh m = mesh::revolved(base, prof, whole(a, "AroundFaces", 3), capStart, capEnd, true);
   return h < 0 ? mesh::flipped(m) : m;
 }
 
 void registerShapes(CommandRegistry& r) {
   auto n = [](const char* name, int v) { return Opt::number(name, std::to_string(v)); };
+  // The base rectangle: from its corner and sizes. With Center=Yes the first point is its middle.
+  struct Foot {
+    Plane plane;
+    double x, y;
+  };
   auto boxAt = [](const Answers& a) {
-    const Plane p = at(a.cplane, a.point("first"));
+    Plane p = at(a.cplane, a.point("first"));
     const Vec3 d = a.point("other") - p.origin;
-    return std::array<double, 2>{d.dot(p.xAxis), d.dot(p.yAxis)};
+    double x = d.dot(p.xAxis), y = d.dot(p.yAxis);
+    if (a.on("Center")) {
+      p.origin = p.origin - p.xAxis * x - p.yAxis * y;
+      x *= 2, y *= 2;
+    }
+    return Foot{p, x, y};
   };
   primitive(r, "SubDPlane", "Flat SubD between two corners",
-            {keyed(pt("First corner"), "first"), keyed(pt("Other corner"), "other")}, {n("XFaces", 4), n("YFaces", 4)}, [boxAt](const Answers& a) {
-              auto [x, y] = boxAt(a);
+            {keyed(pt("First corner"), "first"), keyed(pt("Other corner"), "other")}, {n("XFaces", 4), n("YFaces", 4), Opt::toggle("Center", false).as("First point is the middle")}, [boxAt](const Answers& a) {
+              const auto [plane, x, y] = boxAt(a);
               if (std::abs(x) < 1e-9 || std::abs(y) < 1e-9) throw GeometryError("the two corners must differ both ways");
-              return mesh::plane(at(a.cplane, a.point("first")), x, y, whole(a, "XFaces", 1), whole(a, "YFaces", 1));
+              return mesh::plane(plane, x, y, whole(a, "XFaces", 1), whole(a, "YFaces", 1));
             });
   primitive(r, "SubDBox", "Box as a SubD: rounded, or with sharp edges",
             {keyed(pt("First corner of base"), "first"), keyed(pt("Other corner of base"), "other"), upward("Height", "height")},
-            {n("XFaces", 2), n("YFaces", 2), n("ZFaces", 2), Opt::toggle("Crease", false).as("Sharp edges")},
+            {n("XFaces", 2), n("YFaces", 2), n("ZFaces", 2), Opt::toggle("Crease", false).as("Sharp edges"), Opt::toggle("Center", false).as("First point is the middle")},
             [boxAt](const Answers& a) {
-              auto [x, y] = boxAt(a);
-              return mesh::box(at(a.cplane, a.point("first")), x, y, a.has("height") ? heightOf(a, "height", "other") : 1e-3, whole(a, "XFaces", 1), whole(a, "YFaces", 1), whole(a, "ZFaces", 1));
+              const auto [plane, x, y] = boxAt(a);
+              return mesh::box(plane, x, y, a.has("height") ? heightOf(a, "height", "other") : 1e-3, whole(a, "XFaces", 1), whole(a, "YFaces", 1), whole(a, "ZFaces", 1));
             },
             "other", "height");
-  primitive(r, "SubDSphere", "Sphere as a SubD", {keyed(pt("Centre of sphere"), "base"), orNum(keyed(pt("Radius"), "radius"))}, {n("QuadFaces", 2)}, [](const Answers& a) {
-    const double q = a.isNumber("radius") ? a.number("radius") : (a.point("radius") - a.point("base")).length();
+  primitive(r, "SubDSphere", "Sphere as a SubD", {keyed(pt("Centre of sphere"), "base"), orNum(keyed(pt("Radius"), "radius"))}, {n("QuadFaces", 2), Opt::toggle("Diameter", false)}, [](const Answers& a) {
+    const double q = ballRadius(a);
     if (q <= 1e-9) throw GeometryError("the radius must not be zero");
     return mesh::quadBall(at(a.cplane, a.point("base")), {q, q, q}, whole(a, "QuadFaces", 1));
   });
@@ -137,7 +156,9 @@ void registerShapes(CommandRegistry& r) {
               if (std::min({x, y, z}) <= 1e-9) throw GeometryError("no radius may be zero");
               return mesh::quadBall(p, {x, y, z}, whole(a, "QuadFaces", 1));
             });
-  auto softSteps = [n] { return std::vector<Opt>{n("VerticalFaces", 2), n("AroundFaces", 8), Opt::toggle("Cap", true)}; };
+  auto softSteps = [n] {
+    return std::vector<Opt>{n("VerticalFaces", 2), n("AroundFaces", 8), Opt::toggle("Cap", true), Opt::toggle("Diameter", false), Opt::toggle("BothSides", false)};
+  };
   primitive(r, "SubDCylinder", "Cylinder as a SubD",
             {keyed(pt("Base of cylinder"), "base"), orNum(keyed(pt("Radius"), "radius")), upward("End of cylinder", "height")}, softSteps(),
             [](const Answers& a) {
@@ -160,31 +181,31 @@ void registerShapes(CommandRegistry& r) {
             },
             "base", "height");
   primitive(r, "SubDTorus", "Torus as a SubD",
-            {keyed(pt("Centre of torus"), "base"), orNum(keyed(pt("Radius"), "radius")), orNum(keyed(pt("Second radius (the tube)"), "tube"))}, {n("AroundFaces", 8), n("TubeFaces", 6)}, [](const Answers& a) {
+            {keyed(pt("Centre of torus"), "base"), orNum(keyed(pt("Radius"), "radius")), orNum(keyed(pt("Second radius (the tube)"), "tube"))}, {n("AroundFaces", 8), n("TubeFaces", 6), Opt::toggle("Diameter", false)}, [](const Answers& a) {
               const double R = lengthOf(a, "radius", "base");
               const double t = !a.has("tube") ? R / 4 : a.isNumber("tube") ? a.number("tube") : std::abs(flatDistance(a.cplane, a.point("base"), a.point("tube")) - R);
               if (R <= 0 || t <= 0 || t >= R) throw GeometryError("the tube's radius must be smaller than the ring's");
               return mesh::torus(at(a.cplane, a.point("base")), R, t, whole(a, "AroundFaces", 3), whole(a, "TubeFaces", 3));
             });
   primitive(r, "MeshPlane", "Flat mesh between two corners",
-            {keyed(pt("First corner"), "first"), keyed(pt("Other corner"), "other")}, {n("XFaces", 10), n("YFaces", 10)}, [boxAt](const Answers& a) {
-              auto [x, y] = boxAt(a);
+            {keyed(pt("First corner"), "first"), keyed(pt("Other corner"), "other")}, {n("XFaces", 10), n("YFaces", 10), Opt::toggle("Center", false).as("First point is the middle")}, [boxAt](const Answers& a) {
+              const auto [plane, x, y] = boxAt(a);
               if (std::abs(x) < 1e-9 || std::abs(y) < 1e-9) throw GeometryError("the two corners must differ both ways");
-              return mesh::plane(at(a.cplane, a.point("first")), x, y, whole(a, "XFaces", 1), whole(a, "YFaces", 1));
+              return mesh::plane(plane, x, y, whole(a, "XFaces", 1), whole(a, "YFaces", 1));
             });
   primitive(r, "MeshBox", "Box as a mesh, with a chosen number of faces each way",
             {keyed(pt("First corner of base"), "first"), keyed(pt("Other corner of base"), "other"), upward("Height", "height")},
-            {n("XFaces", 10), n("YFaces", 10), n("ZFaces", 10)},
+            {n("XFaces", 10), n("YFaces", 10), n("ZFaces", 10), Opt::toggle("Center", false).as("First point is the middle")},
             [boxAt](const Answers& a) {
-              auto [x, y] = boxAt(a);
-              return mesh::box(at(a.cplane, a.point("first")), x, y, a.has("height") ? heightOf(a, "height", "other") : 0, whole(a, "XFaces", 1),
+              const auto [plane, x, y] = boxAt(a);
+              return mesh::box(plane, x, y, a.has("height") ? heightOf(a, "height", "other") : 0, whole(a, "XFaces", 1),
                                whole(a, "YFaces", 1), whole(a, "ZFaces", 1));
             },
             "other", "height");
   primitive(r, "MeshSphere", "Sphere as a mesh, by rings or by even quads",
             {keyed(pt("Centre of sphere"), "base"), orNum(keyed(pt("Radius"), "radius"))},
-            {Opt::list("Style", {"UV", "Quad"}, "UV"), n("VerticalFaces", 16), n("AroundFaces", 32), n("QuadFaces", 8)}, [](const Answers& a) {
-              const double q = a.isNumber("radius") ? a.number("radius") : (a.point("radius") - a.point("base")).length();
+            {Opt::list("Style", {"UV", "Quad"}, "UV"), n("VerticalFaces", 16), n("AroundFaces", 32), n("QuadFaces", 8), Opt::toggle("Diameter", false)}, [](const Answers& a) {
+              const double q = ballRadius(a);
               if (q <= 1e-9) throw GeometryError("the radius must not be zero");
               const Plane p = at(a.cplane, a.point("base"));
               return a.opt("Style") == "Quad" ? mesh::quadBall(p, {q, q, q}, whole(a, "QuadFaces", 1))
@@ -207,7 +228,9 @@ void registerShapes(CommandRegistry& r) {
               return a.opt("Style") == "Quad" ? mesh::quadBall(p, {x, y, z}, whole(a, "QuadFaces", 1))
                                               : mesh::ellipsoid(p, {x, y, z}, whole(a, "AroundFaces", 3), whole(a, "VerticalFaces", 2));
             });
-  auto roundSteps = [n] { return std::vector<Opt>{n("VerticalFaces", 10), n("AroundFaces", 32), Opt::toggle("Cap", true)}; };
+  auto roundSteps = [n] {
+    return std::vector<Opt>{n("VerticalFaces", 10), n("AroundFaces", 32), Opt::toggle("Cap", true), Opt::toggle("Diameter", false), Opt::toggle("BothSides", false)};
+  };
   primitive(r, "MeshCylinder", "Cylinder as a mesh",
             {keyed(pt("Base of cylinder"), "base"), orNum(keyed(pt("Radius"), "radius")), upward("End of cylinder", "height")}, roundSteps(),
             [](const Answers& a) {
@@ -233,7 +256,7 @@ void registerShapes(CommandRegistry& r) {
             "base", "height");
   primitive(r, "MeshTorus", "Torus as a mesh",
             {keyed(pt("Centre of torus"), "base"), orNum(keyed(pt("Radius"), "radius")), orNum(keyed(pt("Second radius (the tube)"), "tube"))},
-            {n("AroundFaces", 32), n("TubeFaces", 16)}, [](const Answers& a) {
+            {n("AroundFaces", 32), n("TubeFaces", 16), Opt::toggle("Diameter", false)}, [](const Answers& a) {
               const double R = lengthOf(a, "radius", "base");
               const double t = !a.has("tube") ? R / 4 : a.isNumber("tube") ? a.number("tube") : std::abs(flatDistance(a.cplane, a.point("base"), a.point("tube")) - R);
               if (R <= 0 || t <= 0 || t >= R) throw GeometryError("the tube's radius must be smaller than the ring's");
