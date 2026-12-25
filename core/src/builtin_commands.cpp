@@ -560,7 +560,7 @@ void registerBuiltinCommands(CommandRegistry& r) {
   {
     CommandDef d;
     d.name = "Pipe", d.group = "Solids", d.persona = Persona::Model;
-    d.help = "Round pipe along a curve, by radius or Diameter; Cap=None, Flat or Round";
+    d.help = "Round pipe along a curve, by radius or Diameter; EndRadius, WallThickness, Cap=None, Flat or Round";
     d.inputs = {orEdges(objs("Curves for pipe", isCurve)), num("Radius", "1")};
     d.next = [](const Answers& a) -> std::optional<InputSpec> {
       if (!a.has("obj")) {
@@ -572,38 +572,65 @@ void registerBuiltinCommands(CommandRegistry& r) {
       const bool across = a.on("Diameter");
       InputSpec s = num(across ? "Diameter" : "Radius", "1");
       s.key = "r", s.clickScale = across ? 2 : 1;
-      s.options = {OptionSpec::list("Cap", {"None", "Flat", "Round"}, "Flat")};
+      // EndRadius and WallThickness are in the same terms as the typed radius; 0: none.
+      s.options = {OptionSpec::list("Cap", {"None", "Flat", "Round"}, "Flat"), OptionSpec::number("EndRadius", "0"),
+                   OptionSpec::number("WallThickness", "0")};
       if (!across) s.options.push_back(OptionSpec::action("Diameter"));
       return s;
     };
     d.run = [](CommandContext& c) {
       const Answers a = c.a();
-      const double radius = a.number("r") / (a.on("Diameter") ? 2 : 1);
+      const double half = a.on("Diameter") ? 2 : 1;
+      const double radius = a.number("r") / half;
+      const double end = std::max(0.0, a.num("EndRadius", 0)) / half;
+      const double wall = std::max(0.0, a.num("WallThickness", 0));
+      if (wall > 0 && (wall >= radius || (end > 0 && wall >= end))) throw GeometryError("the wall must be thinner than the radius");
+      const std::string cap = a.opt("Cap");
+      if (wall > 0 && cap == "Round") throw GeometryError("a pipe with a wall has flat ends or none");
+      // The wall of a pipe without its two flat ends.
+      auto open = [](const NamedShape& pipe) {
+        BRep_Builder b;
+        TopoDS_Compound wall;
+        b.MakeCompound(wall);
+        int n = 0;
+        for (TopExp_Explorer f(pipe.shape, TopAbs_FACE); f.More(); f.Next())
+          if (BRepAdaptor_Surface(TopoDS::Face(f.Current())).GetType() != GeomAbs_Plane) b.Add(wall, f.Current()), ++n;
+        TopoDS_Shape out = wall;
+        if (n == 1) out = TopoDS_Iterator(wall).Value();
+        return NamedShape{out, nameFresh(out, nextTag("pipe"))};
+      };
       for (auto id : a.objects("obj")) {
         const NamedShape rail = named(c.doc(), id);
-        NamedShape pipe = geom::pipe(rail, radius);
+        NamedShape pipe = geom::pipe(rail, radius, end);
         TopExp_Explorer solid(pipe.shape, TopAbs_SOLID);
-        if (a.opt("Cap") == "None" && solid.More()) {
-          // The wall without its two flat ends.
-          BRep_Builder b;
-          TopoDS_Compound wall;
-          b.MakeCompound(wall);
-          int n = 0;
-          for (TopExp_Explorer f(pipe.shape, TopAbs_FACE); f.More(); f.Next())
-            if (BRepAdaptor_Surface(TopoDS::Face(f.Current())).GetType() != GeomAbs_Plane) b.Add(wall, f.Current()), ++n;
-          TopoDS_Shape out = wall;
-          if (n == 1) out = TopoDS_Iterator(wall).Value();
-          pipe = {out, nameFresh(out, nextTag("pipe"))};
-        } else if (a.opt("Cap") == "Round" && solid.More()) {
+        if (wall > 0) {
+          const NamedShape inner = geom::pipe(rail, radius - wall, end > 0 ? end - wall : 0);
+          if (cap == "None") {
+            c.addResult(open(pipe));
+            c.addResult(open(inner));
+            continue;
+          }
+          pipe = geom::booleanDifference(pipe, {inner});
+        } else if (cap == "None" && solid.More()) {
+          pipe = open(pipe);
+        } else if (cap == "Round" && solid.More()) {
           // A ball at each open end.
           TopoDS_Vertex first, last;
           if (rail.shape.ShapeType() == TopAbs_EDGE) TopExp::Vertices(TopoDS::Edge(rail.shape), first, last);
           else if (rail.shape.ShapeType() == TopAbs_WIRE) TopExp::Vertices(TopoDS::Wire(rail.shape), first, last);
-          if (!first.IsNull() && !last.IsNull() && !first.IsSame(last))
-            for (const TopoDS_Vertex& v : {first, last}) pipe = geom::booleanUnion({pipe, geom::sphere(occ::toVec(BRep_Tool::Pnt(v)), radius)});
+          if (!first.IsNull() && !last.IsNull() && !first.IsSame(last)) {
+            pipe = geom::booleanUnion({pipe, geom::sphere(occ::toVec(BRep_Tool::Pnt(first)), radius)});
+            pipe = geom::booleanUnion({pipe, geom::sphere(occ::toVec(BRep_Tool::Pnt(last)), end > 0 ? end : radius)});
+          }
         }
         c.addResult(pipe);
       }
+    };
+    d.preview = [](CommandContext& c, CommandPreview& out) {
+      const Answers a = c.a();
+      const double half = a.on("Diameter") ? 2 : 1;
+      for (auto id : a.objects("obj"))
+        out.shapes.push_back(geom::pipe(named(c.doc(), id), a.number("r") / half, std::max(0.0, a.num("EndRadius", 0)) / half).shape);
     };
     add(r, std::move(d));
   }
@@ -1081,12 +1108,33 @@ void registerBuiltinCommands(CommandRegistry& r) {
               for (auto& s : c.shapes(0))
                 c.addResult(fresh(srf::extrudeCrvTapered(s, c.cplane().normal(), c.number(1), c.number(2)), "taper"));
             }});
-    add(r, {"RailRevolve", {}, "Revolve a profile about an axis with a rail setting its size", "Surfaces", Persona::All,
-            {crv("Profile curve", 1, false), crv("Rail curve", 1, false), pt("Start of revolve axis"),
-             pt("End of revolve axis")},
-            [fresh](CommandContext& c) {
-              c.addResult(fresh(srf::railRevolve(c.shapes(0)[0], c.shapes(1)[0], c.point(2), c.point(3)), "railrev"));
-            }});
+    {
+      CommandDef d{"RailRevolve", {}, "Revolve a profile about an axis with a rail setting its size; Enter at the end of the axis: straight up",
+                   "Surfaces", Persona::All,
+                   {crv("Profile curve", 1, false), crv("Rail curve", 1, false), pt("Start of revolve axis"), pt("End of revolve axis")},
+                   [fresh](CommandContext& c) {
+                     c.addResult(fresh(srf::railRevolve(c.shapes(0)[0], c.shapes(1)[0], c.point(2), c.point(3)), "railrev"));
+                   }};
+      d.next = [inputs = d.inputs](const Answers& a) -> std::optional<InputSpec> {
+        for (std::size_t i = 0; i < inputs.size(); ++i) {
+          const std::string key = std::to_string(i);
+          if (a.has(key)) continue;
+          InputSpec s = inputs[i];
+          s.key = key;
+          if (i == 3) {
+            const Vec3 up = a.point("2") + a.cplane.normal();
+            s.prompt = "End of revolve axis (Enter: straight up)";
+            s.defaultValue = "w" + fmt(up.x, 9) + "," + fmt(up.y, 9) + "," + fmt(up.z, 9), s.fixedDefault = true;
+          }
+          return s;
+        }
+        return std::nullopt;
+      };
+      d.preview = [](CommandContext& c, CommandPreview& out) {
+        out.shapes.push_back(srf::railRevolve(c.shapes(0)[0], c.shapes(1)[0], c.point(2), c.point(3)));
+      };
+      add(r, std::move(d));
+    }
     {
       InputSpec count = num("Point count", "10");
       count.options = {OptionSpec::number("PointCountV", "0"), OptionSpec::toggle("DeleteInput", true)};

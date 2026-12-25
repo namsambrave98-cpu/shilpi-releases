@@ -528,7 +528,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `PerspectiveAngle` |  | All | Set the active perspective view's angle in degrees |
 | `PerspectiveMatch` |  | All | Turn the camera so the model lies on the picture behind the view: six points of the model, each with its place in the picture |
 | `Picture` | PictureFrame | All | Lay a picture (PNG or JPG) in the model, to draw over or to show |
-| `Pipe` |  | Model | Round pipe along a curve, by radius or Diameter; Cap=None, Flat or Round |
+| `Pipe` |  | Model | Round pipe along a curve, by radius or Diameter; EndRadius, WallThickness, Cap=None, Flat or Round |
 | `PlaceHole` |  | Model | Place a closed curve on a surface as a hole, by its base point |
 | `Plan` |  | All | Look straight down on the construction plane |
 | `PlanarDifference` |  | All | The first closed flat curve with the others cut away |
@@ -567,7 +567,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `Radiate` |  | Model | Make a SubD the same all the way round: one slice of it, repeated |
 | `RadiateFind` |  | Model | Find how a SubD goes round by two of its faces, and keep it the same all the way round |
 | `Radius` |  | All | Report the radius of a circle or arc, or the radius of curvature at a point |
-| `RailRevolve` |  | All | Revolve a profile about an axis with a rail setting its size |
+| `RailRevolve` |  | All | Revolve a profile about an axis with a rail setting its size; Enter at the end of the axis: straight up |
 | `ReadEveryIGESEntity` |  | All | Open hidden entries of IGES files too, or not |
 | `ReadViewportsFromFile` |  | All | Bring saved views in from another file |
 | `Rebuild` |  | All | Rebuild curves or surfaces with a set point count and degree (PointCountV for the other way; DeleteInput) |

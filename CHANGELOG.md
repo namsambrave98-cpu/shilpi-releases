@@ -1,6 +1,7 @@
 # Changes
 
 ## Next
+- Added: `Pipe` has `EndRadius` and `WallThickness` and a preview; `RailRevolve` takes Enter for an upright axis.
 - Added: mesh booleans take surfaces and solids too; `Split` cuts curves at picked `Point`s; `Taper` has `Flat`
   and `Infinite`.
 - Added: `SelectionMode` (Window, Crossing, InvertWindow, InvertCrossing) in `SelBox`, `SelVolumeSphere` and

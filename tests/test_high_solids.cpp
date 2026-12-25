@@ -140,3 +140,25 @@ TEST_CASE("RoundHole: several places, Diameter and a drill tip; MakeHole both si
   CHECK(geom::volume(e.get(block)->shape) == doctest::Approx(32000 - kPi * 25 * 8).epsilon(1e-6));
   CHECK_FALSE(e.get(ring));
 }
+
+TEST_CASE("Pipe: two radii and a wall; RailRevolve takes Enter for the axis") {
+  forgetRememberedOptions();
+  Document d;
+  auto line = one(d, "Line 0,0 100,0");
+  const std::string rail = "#" + std::to_string(line);
+  auto made = [&](const std::string& l) {
+    d.clearSelection();
+    CommandSession s(d);
+    s.start(l);
+    REQUIRE(s.status() == CommandSession::Status::Done);
+    return geom::volume(d.get(s.lastCreated().at(0))->shape);
+  };
+  CHECK(made("Pipe " + rail + " enter Cap=Flat EndRadius=10 5") == doctest::Approx(kPi * 100 / 3 * (25 + 50 + 100)).epsilon(1e-3));
+  CHECK(made("Pipe " + rail + " enter EndRadius=0 WallThickness=1 5") == doctest::Approx(kPi * (25 - 16) * 100).epsilon(1e-3));
+  Document e;
+  auto profile = one(e, "Line 10,0,0 10,0,5");
+  auto ring = one(e, "Circle 0,0 10");
+  auto wall = one(e, "RailRevolve #" + std::to_string(profile) + " #" + std::to_string(ring) + " 0,0 enter");
+  CHECK(geom::area(e.get(wall)->shape) == doctest::Approx(2 * kPi * 10 * 5).epsilon(1e-6));
+  forgetRememberedOptions();
+}

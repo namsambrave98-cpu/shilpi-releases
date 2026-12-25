@@ -17,6 +17,7 @@
 #include <math_Matrix.hxx>
 #include <math_Gauss.hxx>
 #include <BRepOffsetAPI_MakePipeShell.hxx>
+#include <Law_Linear.hxx>
 #include <akriti/document.hpp>
 #include <akriti/geometry.hpp>
 #include <akriti/mesh.hpp>
@@ -995,7 +996,7 @@ NamedShape sweep1(const NamedShape& rail, const NamedShape& profile, bool solid)
   return {mk.Shape(), propagateNames({src}, mk.Shape(), &mk, nextTag("sweep"))};
 }
 
-NamedShape pipe(const NamedShape& rail, double radius) {
+NamedShape pipe(const NamedShape& rail, double radius, double endRadius) {
   TopoDS_Wire spine = toWire(rail.shape);
   TopExp_Explorer e(spine, TopAbs_EDGE);
   BRepAdaptor_Curve c(TopoDS::Edge(e.Current()));
@@ -1024,6 +1025,17 @@ NamedShape pipe(const NamedShape& rail, double radius) {
       if (!first && last.Magnitude() > kTol && from.Magnitude() > kTol && last.Angle(from) > 1e-3) corners = true;
       last = to, first = false;
     }
+  }
+  if (endRadius > 0 && std::abs(endRadius - radius) > kTol) {   // the circle grows or shrinks evenly along the rail
+    require(!corners, "a pipe with two radii needs a rail without corners");
+    BRepOffsetAPI_MakePipeShell ps(spine);
+    ps.SetMode(Standard_False);
+    Handle(Law_Linear) law = new Law_Linear();
+    law->Set(0, 1, 1, endRadius / radius);
+    ps.SetLaw(w, law);
+    ps.Build();
+    require(ps.IsDone() && ps.MakeSolid(), "the pipe failed; a radius may be too large for the bends");
+    return fresh(ps.Shape(), "pipe");
   }
   if (corners) {
     BRepOffsetAPI_MakePipeShell ps(spine);

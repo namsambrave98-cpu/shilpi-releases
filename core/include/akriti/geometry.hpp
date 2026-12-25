@@ -85,7 +85,8 @@ NamedShape extrude(const NamedShape& profile, const Vec3& direction, bool cap = 
 NamedShape revolve(const NamedShape& profile, const Vec3& axisPoint, const Vec3& axisDir, double angleDeg);
 NamedShape loft(const std::vector<NamedShape>& sections, bool solid = false, bool ruled = false);
 NamedShape sweep1(const NamedShape& rail, const NamedShape& profile, bool solid = false);
-NamedShape pipe(const NamedShape& rail, double radius);
+// endRadius > 0: the radius changes evenly from `radius` at the start to it at the end.
+NamedShape pipe(const NamedShape& rail, double radius, double endRadius = 0);
 
 // These throw rather than return a shape with nothing in it.
 NamedShape booleanUnion(const std::vector<NamedShape>& shapes);
