@@ -199,7 +199,8 @@ Section "Desktop shortcut" SecDesktop
   ${EndIf}
 SectionEnd
 
-Section "Open .akr files with ${APP}" SecFiles
+Section "Open .ish and .akr files with ${APP}" SecFiles
+  WriteRegStr HKCU "Software\Classes\.ish" "" "${APP}.Model"
   WriteRegStr HKCU "Software\Classes\.akr" "" "${APP}.Model"
   WriteRegStr HKCU "Software\Classes\${APP}.Model" "" "${APP} model"
   WriteRegStr HKCU "Software\Classes\${APP}.Model\DefaultIcon" "" "$INSTDIR\bin\${EXE},0"
@@ -253,7 +254,14 @@ Section "Uninstall"
     ${If} $R2 == "${APP}.Model"
       DeleteRegKey HKCU "Software\Classes\.akr"
     ${EndIf}
+    ReadRegStr $R2 HKCU "Software\Classes\.ish" ""
+    ${If} $R2 == "${APP}.Model"
+      DeleteRegKey HKCU "Software\Classes\.ish"
+    ${EndIf}
     DeleteRegKey HKCU "Software\Classes\${APP}.Model"
+    ; The BIM add-on, put in by its own setup or downloaded.
+    RMDir /r "$INSTDIR\bim"
+    RMDir /r "$LOCALAPPDATA\Akriti\bim"
     DeleteRegKey HKCU "${UNKEY}"
     DeleteRegKey HKCU "Software\${APP}"
     ; Downloaded updates go; settings and drawings stay.

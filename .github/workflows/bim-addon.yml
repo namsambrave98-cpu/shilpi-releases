@@ -56,8 +56,8 @@ jobs:
       - id: kept
         uses: actions/cache@v4
         with:
-          path: out/Shilpi-BIM-win-x64.zip*
-          key: bim-addon-${{ needs.which.outputs.commit }}-${{ hashFiles('lapin-addon/build.sh', 'lapin-addon/patches/**') }}
+          path: out/Shilpi-BIM-*
+          key: bim-addon-${{ needs.which.outputs.commit }}-${{ hashFiles('lapin-addon/build.sh', 'lapin-addon/patches/**', 'packaging/windows/bim-addon.nsi') }}
       - if: steps.kept.outputs.cache-hit != 'true'
         shell: bash
         run: git clone -q https://github.com/Ciuntuc-BIM-Studio/lapin lapin-src && git -C lapin-src checkout -q "${{ needs.which.outputs.commit }}"
@@ -76,10 +76,17 @@ jobs:
       - if: steps.kept.outputs.cache-hit != 'true'
         shell: bash
         run: LAPIN_SRC="$PWD/lapin-src" lapin-addon/build.sh out "${{ needs.which.outputs.commit }}"
+      - name: Setup file for PCs without a connection
+        if: steps.kept.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          Expand-Archive out/Shilpi-BIM-win-x64.zip -DestinationPath unpacked
+          & "${env:ProgramFiles(x86)}\NSIS\makensis.exe" /V2 "/DFILES=$PWD\unpacked" "/DOUT=$PWD\out\Shilpi-BIM-Setup-Intel-AMD.exe" packaging\windows\bim-addon.nsi
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v4
         with:
           name: Shilpi-BIM-add-on
-          path: out/Shilpi-BIM-win-x64.zip*
+          path: out/Shilpi-BIM-*
 
   contract:
     needs: which

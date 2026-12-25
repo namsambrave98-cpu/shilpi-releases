@@ -509,6 +509,10 @@ class Document {
   std::uint64_t changeCounter() const { return changeCounter_; }
   // Increases only when what is kept in the file changes: not on selecting or looking.
   std::uint64_t contentCounter() const { return contentCounter_; }
+  // The BIM model this file holds (a Lapin project, as bytes), or null. It has its own undo in the
+  // BIM screen, so it is not part of this document's undo steps.
+  const std::shared_ptr<const std::string>& bimModel() const { return bim_; }
+  void setBimModel(std::string bytes);  // empty removes it
   // Increases on every undo and redo.
   std::uint64_t restoreCounter() const { return restoreCounter_; }
   // Objects added in the open transaction that were made from another: its revision, and the number it
@@ -559,6 +563,7 @@ class Document {
   std::uint64_t revision_ = freshCounter();   // no two documents give an object the same revision
   std::uint64_t changeCounter_ = freshCounter();
   std::uint64_t contentCounter_ = freshCounter();
+  std::shared_ptr<const std::string> bim_;
   std::uint64_t restoreCounter_ = 0;
   mutable std::pair<std::uint64_t, std::string> summary_{0, {}};
   mutable ObjectMap specialOf_;                          // the objects special_ was gathered from

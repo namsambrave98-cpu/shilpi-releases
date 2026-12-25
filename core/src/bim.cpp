@@ -1,6 +1,7 @@
 // Akriti core: levels and IFC4 export (written directly as STEP physical file text).
 #include <TopExp_Explorer.hxx>
 #include <akriti/bim.hpp>
+#include <akriti/bim_view.hpp>
 #include <akriti/units.hpp>
 #include <akriti/geometry.hpp>
 #include <akriti/tessellate.hpp>
@@ -193,10 +194,10 @@ IfcReport exportIfc(const Document& doc, const std::string& path, const std::vec
   std::vector<ObjectPtr> objs;
   if (ids.empty()) {
     for (auto& [id, o] : doc.state().objects)
-      if (doc.isVisible(*o, {}) && exportable(*o)) objs.push_back(o);
+      if (doc.isVisible(*o, {}) && exportable(*o) && !o->userText.count(kViewKey)) objs.push_back(o);
   } else {
     for (auto id : ids)
-      if (auto o = doc.get(id); o && exportable(*o)) objs.push_back(o);
+      if (auto o = doc.get(id); o && exportable(*o) && !o->userText.count(kViewKey)) objs.push_back(o);
   }
   if (objs.empty()) throw std::runtime_error("nothing to export: IFC takes solids, surfaces and meshes");
 

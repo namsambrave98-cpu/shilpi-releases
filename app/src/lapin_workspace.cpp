@@ -1,7 +1,12 @@
-// The BIM screen when Lapin is there to be it, and carrying the model across on each switch.
+// The BIM screen when Lapin is there to be it, and the BIM model going between it and the open file.
+// The file holds the model (Document::bimModel). Lapin works on a copy of its own in the temporary
+// folder; what it holds is taken back on leaving the screen, on saving and on closing.
 #include "app.hpp"
 
 #include "lapin_screen.hpp"
+
+#include <akriti/bim_view.hpp>
+#include <akriti/link/lapin.hpp>
 
 #include <GLFW/glfw3.h>
 #if defined(_WIN32)
@@ -12,8 +17,20 @@
 #include <imgui.h>
 
 #include <cmath>
+#include <filesystem>
+#include <random>
 
 namespace ak::app {
+
+namespace {
+namespace fs = std::filesystem;
+
+fs::file_time_type changedAt(const std::string& file) {
+  std::error_code ec;
+  const auto t = fs::last_write_time(fs::u8path(file), ec);
+  return ec ? fs::file_time_type{} : t;
+}
+}  // namespace
 
 LapinScreen& App::lapinPage() {
   if (!lapin_) {
@@ -22,34 +39,82 @@ LapinScreen& App::lapinPage() {
     hwnd = glfwGetWin32Window(window_);
 #endif
     lapin_ = std::make_unique<LapinScreen>(hwnd);
+    link::setLapinHooks([this] { return bimReady() ? lapin_->enginePort() : 0; }, [this] { bimPull(); });
   }
   return *lapin_;
 }
 
-// Runs one of the two link commands away from whatever the command line is doing.
-void App::lapinCarry(const char* command) {
+// Lapin is up and holds this file's BIM model.
+bool App::bimReady() {
+  if (!lapin_ || !lapin_->running()) {
+    bim_.reset();  // a Lapin opened again has another engine
+    return false;
+  }
   try {
-    CommandSession::runLine(doc_, command, Plane::worldXY(), [this](const std::string& m) { print(m); });
+    if (!bim_) {
+      const int port = lapin_->enginePort();
+      auto engine = port ? link::LapinEngine::connect(port) : nullptr;
+      if (!engine) return false;  // still starting
+      std::random_device rd;
+      const auto file = (fs::temp_directory_path() / ("shilpi-bim-" + std::to_string(rd())) / "model.lapin").u8string();
+      bim_ = std::make_unique<link::BimSync>(std::move(engine), std::string(file.begin(), file.end()));
+      bimProject_ = 0;
+    }
+    if (bimProject_ != project_ || bimLoaded_ != doc_.bimModel()) {
+      bim_->load(doc_.bimModel().get());
+      bimProject_ = project_, bimLoaded_ = doc_.bimModel(), bimSaved_ = changedAt(bim_->workFile());
+    }
+    return true;
   } catch (const std::exception& e) {
-    print(std::string(command) + ": " + e.what());
+    print(std::string("BIM: ") + e.what());
+    bim_.reset();
+    bimNext_ = ImGui::GetTime() + 5.0;
+    return false;
+  }
+}
+
+bool App::bimPull() {
+  if (!bim_ || bimProject_ != project_ || bimLoaded_ != doc_.bimModel() || !lapin_ || !lapin_->running()) return false;
+  try {
+    const auto model = bim_->pull();
+    bimSaved_ = changedAt(bim_->workFile());
+    if (!model) return false;
+    doc_.setBimModel(*model);
+    bimLoaded_ = doc_.bimModel();
+    // The same model in 3D and, as plans, in 2D.
+    const std::string step = bim_->workFile() + ".step";
+    std::error_code ec;
+    fs::remove(fs::u8path(step), ec);
+    std::vector<bim::Storey> storeys;
+    for (auto& [name, metres] : bim_->engine().state().storeys) storeys.push_back({name, metres * 1000.0});
+    const bool solids = bim_->engine().state().elements > 0 && bim_->engine().exportStep(step) > 0;
+    bim::showModel(doc_, solids ? step : std::string(), storeys);
+    return true;
+  } catch (const std::exception& e) {
+    print(std::string("BIM: ") + e.what());
+    bim_.reset();
+    return false;
   }
 }
 
 void App::leaveLapin() {
   if (!lapin_ || !lapin_->running()) return;
+  bimPull();
   lapin_->hide();
-  lapinCarry("GetFromLapin");
-  lapinSent_ = doc_.contentCounter();
 }
 
 void App::lapinFrame() {
+  bool save = false, saveAs = false;
   if (ImGui::BeginMainMenuBar()) {
     ImGui::TextUnformatted("BIM");
+    if (ImGui::MenuItem("Save")) save = true;
+    if (ImGui::MenuItem("Save as...")) saveAs = true;
     screenTabs(false);
     ImGui::EndMainMenuBar();
   }
   auto& page = lapinPage();
   if (persona_ != Persona::Bim || sketchOn_) return page.hide();  // another screen was asked for
+  if (save || saveAs) saveDocument(saveAs);
   const ImGuiViewport* vp = ImGui::GetMainViewport();
   const ImVec2 k = ImGui::GetIO().DisplayFramebufferScale;
   // A question in front of the program must not end up behind Lapin.
@@ -60,21 +125,15 @@ void App::lapinFrame() {
     ImGui::Begin("##lapinwait", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings);
     ImGui::TextUnformatted(page.trouble().c_str());
     ImGui::End();
-    lapinTries_ = 0;
+    bim_.reset();
     return;
   }
-  // What changed in Shilpi since the last switch goes over once Lapin's engine answers.
-  if (doc_.contentCounter() == lapinSent_ || lapinTries_ >= 5 || ImGui::GetTime() < lapinNextTry_) return;
-  bool any = false;
-  for (auto& [id, o] : doc_.state().objects) any = any || (o->bim && o->kind() == GeomKind::Solid);
-  if (!any) return;
-  ++lapinTries_, lapinNextTry_ = ImGui::GetTime() + 2.0;
-  try {
-    CommandSession::runLine(doc_, "SendToLapin", Plane::worldXY(), [this](const std::string& m) { print(m); });
-    lapinSent_ = doc_.contentCounter(), lapinTries_ = 0;
-  } catch (const std::exception& e) {
-    if (lapinTries_ >= 5) print(std::string("SendToLapin: ") + e.what());
-  }
+  if (ImGui::GetTime() < bimNext_) return;
+  bimNext_ = ImGui::GetTime() + 0.5;
+  if (!bimReady()) return;
+  // Saved from inside Lapin (Ctrl+S there): a .ish is saved along with it.
+  if (changedAt(bim_->workFile()) != bimSaved_ && bimPull() && currentPath_.size() > 4 && currentPath_.compare(currentPath_.size() - 4, 4, ".ish") == 0)
+    saveDocument(false);
 }
 
 }  // namespace ak::app

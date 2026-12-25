@@ -46,6 +46,7 @@ check "uninstaller written" [ -f "$INST/Uninstall.exe" ]
 check "Start menu shortcut" [ -f "$MENU" ]
 check "desktop shortcut" [ -f "$DESK" ]
 check "listed in Settings > Apps as 0.1.0" [ "$(reg "$UNK" DisplayVersion)" = 0.1.0 ]
+check ".ish files open with Shilpi" bash -c "wine reg query 'HKCU\\Software\\Classes\\.ish' /ve 2>/dev/null | grep -q Shilpi.Model"
 check ".akr files open with Shilpi" bash -c "wine reg query 'HKCU\\Software\\Classes\\.akr' /ve 2>/dev/null | grep -q Shilpi.Model"
 
 echo "Installed program runs"

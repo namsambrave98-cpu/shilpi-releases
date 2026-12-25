@@ -4,9 +4,13 @@
 
 #if defined(_WIN32)
 #include <windows.h>
+#include <tlhelp32.h>
 
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <vector>
 #endif
 
 namespace ak::app {
@@ -23,14 +27,41 @@ struct LapinScreen::Side {
   DWORD pid = 0;
   fs::path exe;
 
-  // LAPIN_EXE, a portable copy in "lapin" beside Shilpi, or Lapin's own installer's place.
+  // LAPIN_EXE; the BIM add-on beside Shilpi (the offline setup) or downloaded (bim_addon.cpp); else Lapin's own install.
   static fs::path find() {
     std::error_code ec;
     if (const wchar_t* named = _wgetenv(L"LAPIN_EXE"); named && fs::exists(named, ec)) return named;
-    if (auto p = programFolder() / "lapin" / "Lapin.exe"; fs::exists(p, ec)) return p;
+    for (const fs::path& root : {programFolder().parent_path() / "bim", programFolder() / "bim", settingsFolder() / "bim"})
+      if (auto p = root / "Lapin" / "Lapin.exe"; fs::exists(p, ec)) return p;
     if (const wchar_t* local = _wgetenv(L"LOCALAPPDATA"))
       if (auto p = fs::path(local) / "Lapin" / "Lapin.exe"; fs::exists(p, ec)) return p;
     return {};
+  }
+
+  // Each of Lapin's engines leaves %APPDATA%\ro.ciuntucbimstudio.lapin\hosts\host-<pid>.json with its port.
+  // Ours is the one whose engine was started by the Lapin we started.
+  int port() const {
+    const wchar_t* roaming = _wgetenv(L"APPDATA");
+    if (!roaming || !process) return 0;
+    std::vector<DWORD> children;
+    HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (snap == INVALID_HANDLE_VALUE) return 0;
+    PROCESSENTRY32W e{};
+    e.dwSize = sizeof e;
+    for (BOOL more = Process32FirstW(snap, &e); more; more = Process32NextW(snap, &e))
+      if (e.th32ParentProcessID == pid) children.push_back(e.th32ProcessID);
+    CloseHandle(snap);
+    std::error_code ec;
+    for (DWORD child : children) {
+      const fs::path file = fs::path(roaming) / "ro.ciuntucbimstudio.lapin" / "hosts" / ("host-" + std::to_string(child) + ".json");
+      std::ifstream in(file);
+      const std::string text{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+      const auto at = text.find("\"port\"");
+      if (at == std::string::npos) continue;
+      const auto colon = text.find(':', at);
+      if (colon != std::string::npos) return std::atoi(text.c_str() + colon + 1);
+    }
+    return 0;
   }
 
   bool alive() const { return process && WaitForSingleObject(process, 0) == WAIT_TIMEOUT; }
@@ -93,6 +124,12 @@ LapinScreen::~LapinScreen() { finish(); }
 
 bool LapinScreen::installed() const { return !side_->exe.empty(); }
 
+void LapinScreen::look() {
+  if (side_->exe.empty()) side_->exe = Side::find();
+}
+
+int LapinScreen::enginePort() const { return side_->port(); }
+
 bool LapinScreen::running() const { return side_->alive() && side_->child && IsWindow(side_->child); }
 
 void LapinScreen::show(int x, int y, int w, int h) {
@@ -137,6 +174,8 @@ struct LapinScreen::Side {};
 LapinScreen::LapinScreen(void*) {}
 LapinScreen::~LapinScreen() = default;
 bool LapinScreen::installed() const { return false; }
+void LapinScreen::look() {}
+int LapinScreen::enginePort() const { return 0; }
 bool LapinScreen::running() const { return false; }
 void LapinScreen::show(int, int, int, int) {}
 void LapinScreen::hide() {}

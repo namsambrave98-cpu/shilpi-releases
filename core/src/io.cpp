@@ -2,6 +2,7 @@
 #include "plot_json.hpp"
 #include "texture_json.hpp"
 
+#include <cstring>
 #include <map>
 #include <filesystem>
 #include <akriti/units.hpp>
@@ -222,21 +223,21 @@ ImportReport importDrawing(Document& doc, const draft::MemDb& db) {
 }
 
 std::vector<std::string> importExtensions() {
-  std::vector<std::string> v{"akr", "step", "stp", "iges", "igs", "stl", "obj", "ply", "akd"};
+  std::vector<std::string> v{"ish", "akr", "step", "stp", "iges", "igs", "stl", "obj", "ply", "akd"};
   if (drawingReader) v.push_back("dxf"), v.push_back("dwg");
   if (has3dmSupport()) v.push_back("3dm");
   return v;
 }
 
 std::vector<std::string> exportExtensions() {
-  std::vector<std::string> v{"akr", "step", "stp", "iges", "igs", "stl", "obj", "ply", "dxf", "svg", "pdf", "ifc"};
+  std::vector<std::string> v{"ish", "akr", "step", "stp", "iges", "igs", "stl", "obj", "ply", "dxf", "svg", "pdf", "ifc"};
   if (has3dmSupport()) v.push_back("3dm");
   return v;
 }
 
 ImportReport importFile(Document& doc, const std::string& path) {
   std::string e = extOf(path);
-  if (e == "akr") {
+  if (e == "akr" || e == "ish") {
     loadAkr(doc, path);
     ImportReport r;
     r.objects = int(doc.objectCount());
@@ -276,7 +277,7 @@ ImportReport importFile(Document& doc, const std::string& path) {
 
 void exportFile(const Document& doc, const std::string& path, const ExportOptions& opt) {
   std::string e = extOf(path);
-  if (e == "akr") return saveAkr(doc, path);
+  if (e == "akr" || e == "ish") return saveAkr(doc, path);
   // With a layout open an SVG is that page, on paper; else the model from above.
   if (e == "svg" && doc.view().layout && !opt.selectedOnly) {
     layouts::exportPages(doc, {layouts::draw(doc, doc.view().layout)}, path);
@@ -506,6 +507,34 @@ Object objectFrom(const Document& doc, const json& jo) {
 
 // ---- native ----------------------------------------------------------------------------
 
+namespace {
+const char* const kB64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+std::string toB64(const std::string& s) {
+  std::string out;
+  out.reserve((s.size() + 2) / 3 * 4);
+  for (std::size_t i = 0; i < s.size(); i += 3) {
+    const std::size_t n = std::min<std::size_t>(3, s.size() - i);
+    std::uint32_t v = 0;
+    for (std::size_t k = 0; k < 3; ++k) v = v << 8 | (k < n ? static_cast<unsigned char>(s[i + k]) : 0);
+    for (std::size_t k = 0; k < 4; ++k) out += k <= n ? kB64[v >> (18 - 6 * k) & 63] : '=';
+  }
+  return out;
+}
+std::string fromB64(const std::string& s) {
+  std::string out;
+  out.reserve(s.size() / 4 * 3);
+  std::uint32_t v = 0;
+  int bits = 0;
+  for (char c : s) {
+    const char* at = c ? std::strchr(kB64, c) : nullptr;
+    if (!at) continue;
+    v = v << 6 | static_cast<std::uint32_t>(at - kB64), bits += 6;
+    if (bits >= 8) bits -= 8, out += static_cast<char>(v >> bits & 255);
+  }
+  return out;
+}
+}  // namespace
+
 std::string toAkrString(const Document& doc, const std::map<std::string, std::string>& extras) {
   const auto& st = doc.state();
   json j;
@@ -531,12 +560,14 @@ std::string toAkrString(const Document& doc, const std::map<std::string, std::st
   }
   notejson::writeState(j, doc.state());
   if (!extras.empty()) j["extras"] = extras;
+  if (doc.bimModel()) j["bim"] = toB64(*doc.bimModel());
   return j.dump(1, ' ', false, json::error_handler_t::replace);
 }
 
 void fromAkrString(Document& doc, const std::string& text, std::map<std::string, std::string>* extras) {
   json j = json::parse(text);
   if (j.value("format", "") != "akriti") throw std::runtime_error("not an " AK_APP_NAME " document");
+  doc.setBimModel(j.contains("bim") && j["bim"].is_string() ? fromB64(j["bim"].get<std::string>()) : std::string());
   if (extras) *extras = j.value("extras", std::map<std::string, std::string>{});
   Transaction tx(doc, "Open");
   doc.setView({});

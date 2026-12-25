@@ -350,7 +350,7 @@ bool App::saveCopy(const fs::path& path, bool withDrawing) {
   return !ec;
 }
 fs::path App::autosavePath(const std::string& mark) const {
-  return autosaveFolder() / ((currentPath_.empty() ? std::string("Untitled") : fs::path(currentPath_).stem().string()) + mark + ".akr");
+  return autosaveFolder() / ((currentPath_.empty() ? std::string("Untitled") : fs::path(currentPath_).stem().string()) + mark + ".ish");
 }
 // Every frame: keep a copy while there is unsaved work, and take it away once it is saved.
 void App::autosave() {
@@ -386,7 +386,7 @@ void App::autosave() {
 void App::startUpNotes() {
   std::error_code ec;
   int n = 0;
-  for (auto& f : fs::directory_iterator(autosaveFolder(), ec)) n += f.path().extension() == ".akr";
+  for (auto& f : fs::directory_iterator(autosaveFolder(), ec)) n += f.path().extension() == ".ish" || f.path().extension() == ".akr";
   if (n) print(AK_APP_NAME " kept " + std::to_string(n) + (n == 1 ? " file" : " files") + " that had not been saved when it closed. Type Autosave Recover to open the newest.");
 }
 
@@ -677,9 +677,9 @@ bool App::moreCommand(const std::string& line) {
   // ---- files
   try {
     if (h == "saveacopy") {
-      std::string p = rest.empty() ? saveFileDialog("Save a copy", {{"Rhino 7 and newer", {"3dm"}}, {AK_APP_NAME, {"akr"}}}, "copy.3dm") : rest;
+      std::string p = rest.empty() ? saveFileDialog("Save a copy", {{"Rhino 7 and newer", {"3dm"}}, {AK_APP_NAME, {"ish", "akr"}}}, "copy.3dm") : rest;
       if (p.empty()) return rest.empty() && !nativeDialogsAvailable() ? say("SaveACopy <file>") : true;
-      if (const std::string e = low(fs::path(p).extension().string()); e != ".3dm" && e != ".akr") p += ".3dm";
+      if (const std::string e = low(fs::path(p).extension().string()); e != ".3dm" && e != ".akr" && e != ".ish") p += ".3dm";
       return say(saveCopy(p) ? "Saved a copy as " + fs::path(p).filename().string() + "; you go on in the file you had" : "Could not write " + p);
     }
     if (h == "savesmall") return saveDocument(false), true;   // pictures of shapes are never kept, so files are small already
@@ -703,10 +703,11 @@ bool App::moreCommand(const std::string& line) {
     if (h == "saveastemplate") {
       const std::string n = rest.empty() ? "Default" : rest;
       if (n.find_first_of("/\\:*?\"<>|") != std::string::npos) return say("Use a plain name");
-      return say(saveCopy(templateFolder() / (n + ".akr")) ? n == "Default" ? "New files now start as this one" : "Saved the template " + n + "; New " + n + " starts from it" : "Could not write the template");
+      return say(saveCopy(templateFolder() / (n + ".ish")) ? n == "Default" ? "New files now start as this one" : "Saved the template " + n + "; New " + n + " starts from it" : "Could not write the template");
     }
     if (h == "new" && !rest.empty()) {
-      const fs::path t = templateFolder() / (rest + ".akr");
+      fs::path t = templateFolder() / (rest + ".ish");
+      if (std::error_code none; !fs::exists(t, none)) t.replace_extension(".akr");  // saved by an earlier Shilpi
       if (!fs::exists(t)) return say("No template called " + rest);
       askThen([this, t] { startNew(), startFrom(t); });
       return true;
@@ -723,7 +724,7 @@ bool App::moreCommand(const std::string& line) {
         fs::file_time_type t{};
         std::error_code ec;
         for (auto& f : fs::directory_iterator(autosaveFolder(), ec))
-          if (f.path().extension() == ".akr" && (best.empty() || f.last_write_time() > t)) best = f.path(), t = f.last_write_time();
+          if ((f.path().extension() == ".ish" || f.path().extension() == ".akr") && (best.empty() || f.last_write_time() > t)) best = f.path(), t = f.last_write_time();
         if (best.empty()) return say("Nothing was kept");
         askThen([this, best] {
           // Kept until it has really opened: it may be the only copy.
@@ -823,7 +824,9 @@ void App::startFrom(const fs::path& t) {
 }
 void App::startTemplate() {
   std::error_code ec;
-  if (const fs::path t = templateFolder() / "Default.akr"; !scripted_ && fs::exists(t, ec)) startFrom(t);
+  fs::path dflt = templateFolder() / "Default.ish";
+  if (!fs::exists(dflt, ec)) dflt.replace_extension(".akr");
+  if (!scripted_ && fs::exists(dflt, ec)) startFrom(dflt);
 }
 
 // ---------------------------------------------------------------- their windows

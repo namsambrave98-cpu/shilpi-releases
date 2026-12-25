@@ -1,5 +1,6 @@
 #include "app.hpp"
 
+#include "bim_addon.hpp"
 #include "lapin_screen.hpp"
 #include "crash.hpp"
 #include "sketch_screen.hpp"
@@ -85,7 +86,7 @@ std::vector<FileFilter> openFilters() {
   for (const char* e : {"dwg", "dxf", "akd"})
     if (std::find(all.begin(), all.end(), e) == all.end()) all.push_back(e);
   std::vector<FileFilter> f{{"All supported", all},
-                            {AK_APP_NAME, {"akr"}},
+                            {AK_APP_NAME, {"ish", "akr"}},
                             {"Drawings", {"dwg", "dxf", "akd"}},
                             {"STEP", {"step", "stp"}},
                             {"IGES", {"iges", "igs"}},
@@ -196,7 +197,7 @@ bool App::rescue(const std::string& mark, bool* model) {
         d.editState("Copy", [&](Document::State& s) { s = p->doc.state(); });
         if (!p->graph.empty()) d.setNote("akriti.graph", p->graph);
         std::filesystem::create_directories(autosavePath().parent_path());
-        io::saveAkr(d, (autosavePath().parent_path() / ("Drawing-model-" + std::to_string(key) + mark + ".akr")).string());
+        io::saveAkr(d, (autosavePath().parent_path() / ("Drawing-model-" + std::to_string(key) + mark + ".ish")).string());
         kept = true;
       } catch (const std::exception& e) {
         trace::note(std::string("another open model could not be kept: ") + e.what());
@@ -689,6 +690,10 @@ void App::frame() {
     sketchFrame();
     savePrompt();
     return;
+  }
+  if (persona_ == Persona::Bim && !lapinPage().installed()) {  // Shilpi's own BIM screen, with the add-on on offer
+    if (!addon_) addon_ = std::make_unique<BimAddon>();
+    if (addon_->draw()) lapinPage().look();
   }
   if (persona_ == Persona::Bim && lapinPage().installed()) {
     lapinFrame();

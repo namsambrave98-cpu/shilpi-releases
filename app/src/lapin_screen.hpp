@@ -1,6 +1,6 @@
-// The BIM screen as Lapin itself (lapinbim.com, MIT): the installed Lapin, unchanged, with its
-// window shown inside Shilpi's under the screen tabs. Windows only; elsewhere, and where Lapin is
-// not installed, the BIM screen stays Shilpi's own.
+// The BIM screen as Lapin itself (lapinbim.com, MIT): the BIM add-on (or an installed Lapin), with
+// its window shown inside Shilpi's under the screen tabs. Windows only; elsewhere, and where neither
+// is installed, the BIM screen stays Shilpi's own.
 #pragma once
 
 #include <memory>
@@ -13,6 +13,8 @@ class LapinScreen {
   explicit LapinScreen(void* window);  // Shilpi's HWND
   ~LapinScreen();
   bool installed() const;              // a Lapin to show was found
+  void look();                         // again, after installing the add-on
+  int enginePort() const;              // the port of its engine, 0 until it is up
   void show(int x, int y, int w, int h);  // every frame it is on screen, in client pixels
   void hide();
   bool running() const;                // its window is inside ours
