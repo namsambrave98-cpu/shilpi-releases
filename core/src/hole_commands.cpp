@@ -96,42 +96,80 @@ Vec3 turnAxis(CommandContext& c, const Vec3& holeDir) {
 }  // namespace
 
 void registerHoleCommands(CommandRegistry& r) {
-  add(r, {"RoundHole", {}, "Drill a round hole into a surface, polysurface or solid", "Solid tools", Persona::Model,
-          {obj1("Object to drill", hasFaces), onSurface("Centre of the hole, on the surface", 0), num("Radius", "5"),
-           num("Depth (0 goes right through)", "0")},
-          [](CommandContext& c) {
-            ObjectId id = c.object(0);
-            auto s = mdl::drillCylinder(c.doc().get(id)->shape, c.point(1), c.number(2), c.number(3));
-            finish(c, id, s, "hole");
-          }});
-  add(r, {"MakeHole", {}, "Cut flat closed curves into a surface, polysurface or solid as holes", "Solid tools",
-          Persona::Model,
-          {objs("Closed curves for the holes", isClosedCurveObj), obj1("Object to cut", hasFaces),
-           num("Depth (0 goes right through)", "0")},
-          [](CommandContext& c) {
-            ObjectId target = c.object(1);
-            auto body = c.doc().get(target)->shape;
-            std::vector<TopoDS_Shape> curves;
-            for (auto id : c.objects(0)) curves.push_back(shapeOfRef(c.doc(), id));
-            // Square to the curves' plane, towards the object.
-            GProp_GProps g;
-            BRepGProp::LinearProperties(curves[0], g);
-            Vec3 cc = occ::toVec(g.CentreOfMass());
-            Vec3 n = c.cplane().normal();
-            BRepLib_FindSurface fs(curves[0], 1e-4, true);
-            if (fs.Found())
-              if (auto pl = Handle(Geom_Plane)::DownCast(fs.Surface())) n = occ::toVec(pl->Axis().Direction());
-            if ((centreOf(body) - cc).dot(n) < 0) n = n * -1.0;
-            double depth = c.number(2);
-            // The depth is counted from the curve: one that stops short of the object makes no hole.
-            for (auto& curve : curves) {
-              const TopoDS_Shape before = body;
-              body = mdl::cutHoleFromCurves(body, {curve}, n, depth, depth <= 0);
-              if (!cutSomething(before, body))
-                throw GeometryError("a hole that deep does not reach the object from its curve; nothing was changed");
-            }
-            finish(c, target, body, "hole");
-          }});
+  // What a hole command would leave is shown while it asks.
+  auto shown = [&r](CommandDef d, std::function<std::pair<ObjectId, TopoDS_Shape>(CommandContext&)> make) {
+    d.run = [make](CommandContext& c) {
+      auto [id, s] = make(c);
+      finish(c, id, s, "hole");
+    };
+    d.preview = [make](CommandContext& c, CommandPreview& out) { out.shapes.push_back(make(c).second); };
+    add(r, std::move(d));
+  };
+  {
+    InputSpec radius = num("Radius", "5");
+    radius.options = {OptionSpec::toggle("Diameter", false, false), OptionSpec::number("DrillPointAngle", "180")};
+    InputSpec more = pts("More centres for the same hole (Enter: done)", 0);
+    CommandDef d{"RoundHole", {}, "Drill round holes into a surface, polysurface or solid (Diameter, DrillPointAngle)", "Solid tools",
+                 Persona::Model, {obj1("Object to drill", hasFaces), onSurface("Centre of the hole, on the surface", 0), radius,
+                                  num("Depth (0 goes right through)", "0"), more}, {}};
+    shown(std::move(d), [](CommandContext& c) {
+      const ObjectId id = c.object(0);
+      const double size = c.number(2), r = c.a().on("Diameter") ? size / 2 : size;
+      const double angle = c.a().num("DrillPointAngle", 180);
+      std::vector<Vec3> at{c.point(1)};
+      if (c.has(4))
+        for (auto& p : c.points(4)) at.push_back(p);
+      TopoDS_Shape s = c.doc().get(id)->shape;
+      for (auto& p : at) {
+        const TopoDS_Shape before = s;
+        s = mdl::drillCylinder(s, p, r, c.number(3), nullptr, nullptr, angle);
+        if (!cutSomething(before, s) && at.size() == 1) throw GeometryError("the hole would land off the object; nothing was changed");
+      }
+      return std::pair{id, s};
+    });
+  }
+  {
+    InputSpec depth = num("Depth (0 goes right through)", "0");
+    depth.options = {OptionSpec::toggle("BothSides", false, false), OptionSpec::toggle("DeleteInput", false, false)};
+    CommandDef d{"MakeHole", {}, "Cut flat closed curves into a surface, polysurface or solid as holes (BothSides, DeleteInput)",
+                 "Solid tools", Persona::Model,
+                 {objs("Closed curves for the holes", isClosedCurveObj), obj1("Object to cut", hasFaces), depth}, {}};
+    auto make = [](CommandContext& c) {
+      const ObjectId target = c.object(1);
+      auto body = c.doc().get(target)->shape;
+      std::vector<TopoDS_Shape> curves;
+      for (auto id : c.objects(0)) curves.push_back(shapeOfRef(c.doc(), id));
+      // Square to the curves' plane, towards the object.
+      GProp_GProps g;
+      BRepGProp::LinearProperties(curves[0], g);
+      const Vec3 cc = occ::toVec(g.CentreOfMass());
+      Vec3 n = c.cplane().normal();
+      BRepLib_FindSurface fs(curves[0], 1e-4, true);
+      if (fs.Found())
+        if (auto pl = Handle(Geom_Plane)::DownCast(fs.Surface())) n = occ::toVec(pl->Axis().Direction());
+      if ((centreOf(body) - cc).dot(n) < 0) n = n * -1.0;
+      const double depth = c.number(2);
+      const bool both = c.a().on("BothSides") && depth > 0;
+      // The depth is counted from the curve: one that stops short of the object makes no hole.
+      for (auto& curve : curves) {
+        const TopoDS_Shape before = body;
+        body = mdl::cutHoleFromCurves(body, {curve}, n, depth, depth <= 0);
+        if (both) body = mdl::cutHoleFromCurves(body, {curve}, n * -1.0, depth, false);
+        if (!cutSomething(before, body))
+          throw GeometryError("a hole that deep does not reach the object from its curve; nothing was changed");
+      }
+      return std::pair{target, body};
+    };
+    d.run = [make](CommandContext& c) {
+      auto [id, s] = make(c);
+      finish(c, id, s, "hole");
+      if (c.a().on("DeleteInput"))
+        for (auto curve : c.objects(0))
+          if (!isSubRef(curve) && c.doc().get(curve)) c.doc().remove(curve);
+    };
+    d.preview = [make](CommandContext& c, CommandPreview& out) { out.shapes.push_back(make(c).second); };
+    add(r, std::move(d));
+  }
   add(r, {"PlaceHole", {}, "Place a closed curve on a surface as a hole, by its base point", "Solid tools",
           Persona::Model,
           {obj1("Closed curve for the hole", isClosedCurveObj), pt("Base point on the curve"),
@@ -210,13 +248,17 @@ void registerHoleCommands(CommandRegistry& r) {
             Vec3 ya = d.cross(xa).normalized();
             if (ya.dot(c.cplane().yAxis) < 0) ya = ya * -1.0;
             TopoDS_Shape s = c.doc().get(p.id)->shape;
+            int off = 0;
             for (int i = 0; i < na; ++i)
               for (int j = 0; j < nb; ++j) {
                 if (i == 0 && j == 0) continue;
                 gp_Trsf t;
                 t.SetTranslation(occ::V(xa * (i * c.number(3)) + ya * (j * c.number(4))));
+                const TopoDS_Shape before = s;
                 s = mdl::cutHole(s, moved(p.parts.hole, t));
+                off += !cutSomething(before, s);
               }
+            if (off) c.print(std::to_string(off) + (off == 1 ? " hole falls" : " holes fall") + " off the part and cut nothing");
             finish(c, p.id, s, "hole");
           }});
   add(r, {"ArrayHolePolar", {}, "Copy a hole round a centre point", "Solid tools", Persona::Model,
@@ -228,11 +270,15 @@ void registerHoleCommands(CommandRegistry& r) {
             double fill = c.number(3);
             double step = (std::abs(std::abs(fill) - 360) < 1e-9 ? fill / n : fill / (n - 1)) * kPi / 180;
             TopoDS_Shape s = c.doc().get(p.id)->shape;
+            int off = 0;
             for (int i = 1; i < n; ++i) {
               gp_Trsf t;
               t.SetRotation(gp_Ax1(occ::P(c.point(1)), occ::D(turnAxis(c, p.parts.direction))), step * i);
+              const TopoDS_Shape before = s;
               s = mdl::cutHole(s, moved(p.parts.hole, t));
+              off += !cutSomething(before, s);
             }
+            if (off) c.print(std::to_string(off) + (off == 1 ? " hole falls" : " holes fall") + " off the part and cut nothing");
             finish(c, p.id, s, "hole");
           }});
   add(r, {"UntrimHoles", {}, "Remove the holes from surfaces (their inner trim boundaries)", "Surfaces", Persona::Model,

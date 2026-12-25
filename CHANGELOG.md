@@ -1,6 +1,8 @@
 # Changes
 
 ## Next
+- Added: `RoundHole` drills several places in one run, and has `Diameter` and `DrillPointAngle`; `MakeHole` has
+  `BothSides` and `DeleteInput`. Both show the result before you accept. Hole arrays say how many holes miss.
 - Added: `Project` and `Pull` take points, and have `Loose`, `DeleteInput` and `OutputLayer`; `Project` goes onto
   meshes too.
 - Added: `Rebuild` can keep the original (`DeleteInput=No`), takes a second count for surfaces (`PointCountV`)
