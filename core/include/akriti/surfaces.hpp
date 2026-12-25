@@ -151,6 +151,8 @@ TopoDS_Shape connectSrf(const TopoDS_Shape& a, const Vec3& nearEdgeA, const Topo
                         TopoDS_Shape& bOut);  // both extended and trimmed to meet; returns a, sets b
 TopoDS_Shape devLoft(const TopoDS_Shape& rail1, const TopoDS_Shape& rail2, int rulings);
 TopoDS_Shape fitCurveToSurface(const TopoDS_Shape& curve, const TopoDS_Shape& surface);
+// Edges with a face on one side only.
+int openEdges(const TopoDS_Shape& s);
 TopoDS_Shape setSurfaceTangent(const TopoDS_Shape& surface, const TopoDS_Shape& edge, const Vec3& direction);
 // Flattening of doubly curved surfaces: the surface is meshed and the mesh relaxed flat so its edge lengths
 // change as little as possible (Squish), or simply laid out by arc length in (u, v) (Smash).

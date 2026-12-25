@@ -908,16 +908,36 @@ Task<> cmdCurveBoolean(Session& s) {
     picks.push_back({r.p.x * mm, r.p.y * mm, 0});
   }
   if (!every && picks.empty()) co_return;
-  std::vector<bool> used;
   std::vector<Entity> made;
+  std::vector<std::optional<std::vector<TopoDS_Shape>>> left(curves.size());
   try {
-    made = regions(picks, &used);
+    made = regions(picks, nullptr);
+    if (take == "Used") left = mdl::curveLeftovers(shapes, mdl::curveBoolean(shapes, picks, combine, Plane::worldXY(), every));
   } catch (const std::exception& e) {
     throw Fail(e.what());
   }
   for (auto& e : made) s.add(e);
-  for (std::size_t i = 0; i < curves.size(); ++i)
-    if (take == "All" || (take == "Used" && i < used.size() && used[i])) s.db.erase(curves[i]);
+  for (std::size_t i = 0; i < curves.size(); ++i) {
+    if (take == "All") {
+      s.db.erase(curves[i]);
+      continue;
+    }
+    if (!left[i]) continue;
+    // Only the part that became the result goes; what is left keeps the curve's layer and look.
+    const Entity was = *s.db.get(curves[i]);
+    std::vector<Entity> rest;
+    for (auto& shape : *left[i]) {
+      Object o;
+      o.shape = shape;
+      auto e = onefile::entityOf(o, mm);
+      if (!e) break;
+      e->props = was.props;
+      rest.push_back(std::move(*e));
+    }
+    if (rest.size() != left[i]->size()) continue;  // a rest the drawing cannot hold: the curve stays whole
+    s.db.erase(curves[i]);
+    for (auto& e : rest) s.add(e);
+  }
   s.print(std::to_string(made.size()) + (made.size() == 1 ? " outline created." : " outlines created."));
 }
 

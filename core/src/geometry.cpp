@@ -91,6 +91,7 @@
 #include <TopoDS_Vertex.hxx>
 #include <TopoDS_Compound.hxx>
 #include <TopoDS_Iterator.hxx>
+#include <functional>
 #include <TopoDS_Shell.hxx>
 #include <TopoDS_Wire.hxx>
 #include <gp_Circ.hxx>
@@ -954,10 +955,30 @@ NamedShape thickenSurface(const NamedShape& s, double distance, bool sharp) {
 }
 
 NamedShape cap(const NamedShape& s) {
-  ShapeAnalysis_FreeBounds fb(s.shape, 1e-4, false, false);
+  // Solids that are closed already stay as they are; everything else is sewn with the new faces.
+  BRep_Builder bb;
+  TopoDS_Compound loose;
+  bb.MakeCompound(loose);
+  std::vector<TopoDS_Shape> pieces;
+  std::function<void(const TopoDS_Shape&)> sort = [&](const TopoDS_Shape& part) {
+    if (part.ShapeType() == TopAbs_COMPOUND || part.ShapeType() == TopAbs_COMPSOLID) {
+      for (TopoDS_Iterator it(part); it.More(); it.Next()) sort(it.Value());
+    } else if (part.ShapeType() == TopAbs_SOLID) {
+      bool closed = true;
+      for (TopExp_Explorer e(part, TopAbs_SHELL); e.More(); e.Next()) closed = closed && BRep_Tool::IsClosed(e.Current());
+      if (closed) pieces.push_back(part);
+      else
+        for (TopoDS_Iterator it(part); it.More(); it.Next()) bb.Add(loose, it.Value());
+    } else {
+      bb.Add(loose, part);
+    }
+  };
+  sort(s.shape);
+  require(TopExp_Explorer(loose, TopAbs_FACE).More(), "no flat openings to cap");
+  ShapeAnalysis_FreeBounds fb(loose, 1e-4, false, false);
   TopoDS_Compound closed = fb.GetClosedWires();
   BRepBuilderAPI_Sewing sew(1e-4);
-  sew.Add(s.shape);
+  sew.Add(loose);
   int added = 0;
   for (TopExp_Explorer e(closed, TopAbs_WIRE); e.More(); e.Next()) {
     BRepBuilderAPI_MakeFace mf(TopoDS::Wire(e.Current()), true);
@@ -969,14 +990,32 @@ NamedShape cap(const NamedShape& s) {
   require(added > 0, "no flat openings to cap");
   sew.Perform(work::Progress().range());
   work::check();
-  TopoDS_Shape r = sew.SewedShape();
-  for (TopExp_Explorer e(r, TopAbs_SHELL); e.More(); e.Next()) {
-    BRepBuilderAPI_MakeSolid ms(TopoDS::Shell(e.Current()));
-    if (ms.IsDone()) {
+  // Every body that comes out is kept: the closed ones as solids, the others as they are.
+  std::vector<TopoDS_Shape> made;
+  std::function<void(const TopoDS_Shape&)> gather = [&](const TopoDS_Shape& part) {
+    if (part.ShapeType() == TopAbs_COMPOUND)
+      for (TopoDS_Iterator it(part); it.More(); it.Next()) gather(it.Value());
+    else
+      made.push_back(part);
+  };
+  gather(sew.SewedShape());
+  const bool alone = pieces.empty() && made.size() == 1;
+  for (auto& part : made) {
+    if (part.ShapeType() == TopAbs_SHELL && (alone || BRep_Tool::IsClosed(part)) &&
+        BRepBuilderAPI_MakeSolid(TopoDS::Shell(part)).IsDone()) {
       ShapeFix_Solid fix;
-      r = fix.SolidFromShell(TopoDS::Shell(e.Current()));
-      break;
+      pieces.push_back(fix.SolidFromShell(TopoDS::Shell(part)));
+    } else {
+      pieces.push_back(part);
     }
+  }
+  require(!pieces.empty(), "no flat openings to cap");
+  TopoDS_Shape r = pieces[0];
+  if (pieces.size() > 1) {
+    TopoDS_Compound all;
+    bb.MakeCompound(all);
+    for (auto& p : pieces) bb.Add(all, p);
+    r = all;
   }
   BRepTools_History h;
   TopTools_IndexedMapOfShape inFaces;

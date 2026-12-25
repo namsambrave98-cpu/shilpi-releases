@@ -1172,7 +1172,10 @@ void registerBuiltinCommands(CommandRegistry& r) {
               auto aOut = srf::connectSrf(c.shapes(0)[0], c.point(1), c.shapes(2)[0], c.point(3), bOut);
               for (auto [idx, sh] : {std::pair{0, aOut}, std::pair{2, bOut}}) {
                 ObjectId id = c.object(std::size_t(idx));
+                if (idx == 2 && id == c.object(0)) break;  // two faces of one object: done above
                 Object o = *c.doc().get(id);
+                if (srf::openEdges(sh) > srf::openEdges(o.shape))
+                  c.print("#" + std::to_string(id) + ": the changed face no longer meets its neighbours everywhere; no face was removed");
                 o.shape = sh;
                 o.names = nameFresh(sh, nextTag("connect"));
                 c.doc().replace(id, o);
@@ -1199,7 +1202,10 @@ void registerBuiltinCommands(CommandRegistry& r) {
                 if (!isEdgeRef(ref)) throw GeometryError("pick a surface edge (click it, or type #object.eN)");
                 ObjectId id = refObject(ref);
                 Object o = *c.doc().get(id);
+                const int open = srf::openEdges(o.shape);
                 o.shape = srf::setSurfaceTangent(o.shape, shapeOfRef(c.doc(), ref), c.point(2) - c.point(1));
+                if (srf::openEdges(o.shape) > open)
+                  c.print("The changed face no longer meets its neighbours everywhere; no face was removed");
                 o.names = nameFresh(o.shape, nextTag("tangent"));
                 c.doc().replace(id, o);
                 c.created.push_back(id);

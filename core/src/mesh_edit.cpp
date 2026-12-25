@@ -3,6 +3,8 @@
 #include <akriti/geometry.hpp>
 #include <akriti/mesh.hpp>
 
+#include "mesh_tree.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <map>
@@ -1187,6 +1189,297 @@ std::vector<int> connected(const Mesh& m, int face, double angle) {
           if (!in[u[0]] && angleBetween(faceNormal(m, g[k]), faceNormal(m, u[0])) <= angle) in[u[0]] = 1, g.push_back(u[0]);
   std::sort(g.begin(), g.end());
   return g;
+}
+
+// ---- what a mesh looks like, carried over an edit ------------------------------------------------------
+
+Mesh keptLooks(Mesh now, const std::vector<MeshPtr>& was) {
+  bool hasUv = false, hasColour = false, hasFaceColour = false, hasHard = false;
+  struct Old {
+    const Mesh* m;
+    int f, base;  // face, and the number of the mesh's first vertex among all
+  };
+  std::vector<Old> old;
+  meshtree::Tris tris;
+  std::vector<int> triFace;
+  BBox all;
+  int vertices = 0;
+  for (auto& m : was) {
+    if (!m) continue;
+    hasUv |= !m->uv.empty(), hasColour |= !m->color.empty(), hasFaceColour |= !m->faceColor.empty();
+    const int fb = int(old.size()), vb = int(tris.v.size());
+    for (int f = 0; f < int(m->f.size()); ++f) old.push_back({m.get(), f, vertices});
+    tris.v.insert(tris.v.end(), m->v.begin(), m->v.end());
+    std::vector<int> face;
+    for (auto& t : triangles(*m, &face)) tris.t.push_back({t[0] + vb, t[1] + vb, t[2] + vb});
+    for (int f : face) triFace.push_back(f + fb);
+    for (auto& v : m->v) all.add(v);
+    vertices += int(m->v.size());
+  }
+  if (old.empty()) return now;
+  const double tol = std::max(1e-9, all.diagonal() * 1e-7), reach = tol * 20;
+
+  // The old places, each one number however many vertices lie there.
+  std::map<std::array<long long, 3>, std::vector<std::pair<Vec3, int>>> cells;
+  int places = 0;
+  auto cell = [&](const Vec3& p) {
+    return std::array<long long, 3>{std::llround(p.x / reach), std::llround(p.y / reach), std::llround(p.z / reach)};
+  };
+  auto find = [&](const Vec3& p) {
+    const auto c = cell(p);
+    for (long long x = -1; x <= 1; ++x)
+      for (long long y = -1; y <= 1; ++y)
+        for (long long z = -1; z <= 1; ++z)
+          if (auto it = cells.find({c[0] + x, c[1] + y, c[2] + z}); it != cells.end())
+            for (auto& [q, k] : it->second)
+              if ((q - p).length() <= reach) return k;
+    return -1;
+  };
+  std::vector<std::vector<int>> pid(old.size());
+  std::vector<Vec3> oldNormal(old.size());
+  std::map<std::vector<int>, int> bySet;
+  std::map<int, std::vector<int>> facesAt;
+  std::map<std::pair<int, int>, std::vector<std::array<int, 2>>> oldEdges;  // the two vertices each face uses
+  for (std::size_t i = 0; i < old.size(); ++i) {
+    const Mesh& m = *old[i].m;
+    const Mesh::Face& f = m.f[std::size_t(old[i].f)];
+    for (int k = 0; k < f.size(); ++k) {
+      const Vec3& p = m.v[std::size_t(f[k])];
+      int at = find(p);
+      if (at < 0) at = places++, cells[cell(p)].push_back({p, at});
+      pid[i].push_back(at);
+      facesAt[at].push_back(int(i));
+    }
+    for (int k = 0; k < f.size(); ++k) {
+      int a = pid[i][std::size_t(k)], b = pid[i][std::size_t((k + 1) % f.size())];
+      std::array<int, 2> use{old[i].base + f[k], old[i].base + f[(k + 1) % f.size()]};
+      if (a > b) std::swap(a, b), std::swap(use[0], use[1]);
+      oldEdges[{a, b}].push_back(use);
+    }
+    oldNormal[i] = faceNormal(m, old[i].f);
+    auto key = pid[i];
+    std::sort(key.begin(), key.end());
+    bySet.emplace(key, int(i));
+  }
+  auto hard = [](const std::vector<std::array<int, 2>>& u) { return u.size() == 2 && u[0] != u[1]; };
+  for (auto& [e, u] : oldEdges) hasHard |= hard(u);
+  if (!hasUv && !hasColour && !hasFaceColour && !hasHard) return now;
+
+  const meshtree::Tree tree(tris);
+  // The nearest point of one old face.
+  auto onFace = [&](int i, const Vec3& p, Vec3& at, int* second = nullptr) {
+    const Mesh& m = *old[std::size_t(i)].m;
+    const Mesh::Face& f = m.f[std::size_t(old[std::size_t(i)].f)];
+    double best = 1e300;
+    for (int half = 0; half < (f.quad() ? 2 : 1); ++half) {
+      const Vec3 q = meshtree::nearestOn(p, m.v[std::size_t(f[0])], m.v[std::size_t(f[half + 1])], m.v[std::size_t(f[half + 2])]);
+      if (const double d = (q - p).length(); d < best) {
+        best = d, at = q;
+        if (second) *second = half;
+      }
+    }
+    return best;
+  };
+
+  // Which old face each new one comes from.
+  std::vector<int> source(now.f.size(), 0);
+  std::vector<Vec3> newNormal(now.f.size());
+  std::vector<std::vector<int>> newPid(now.f.size());
+  for (std::size_t g = 0; g < now.f.size(); ++g) {
+    work::check();
+    const Mesh::Face& f = now.f[g];
+    Vec3 centre;
+    bool known = true;
+    for (int k = 0; k < f.size(); ++k) {
+      newPid[g].push_back(find(now.v[std::size_t(f[k])]));
+      known &= newPid[g].back() >= 0;
+      centre += now.v[std::size_t(f[k])] / double(f.size());
+    }
+    const Vec3 n = newNormal[g] = faceNormal(now, int(g));
+    if (known) {
+      auto key = newPid[g];
+      std::sort(key.begin(), key.end());
+      if (g < old.size()) {
+        auto mine = pid[g];
+        std::sort(mine.begin(), mine.end());
+        if (mine == key) {
+          source[g] = int(g);
+          continue;
+        }
+      }
+      if (auto it = bySet.find(key); it != bySet.end()) {
+        source[g] = it->second;
+        continue;
+      }
+    }
+    Vec3 at;
+    int tri = -1;
+    if (tree.nearest(centre, reach, at, &tri) < reach && tri >= 0 && n.dot(oldNormal[std::size_t(triFace[std::size_t(tri)])]) > 0.7) {
+      source[g] = triFace[std::size_t(tri)];
+      continue;
+    }
+    // A face moved straight out keeps its number and stays over where it was.
+    if (g < old.size() && n.dot(oldNormal[g]) > 0.7) {
+      onFace(int(g), centre, at);
+      const Vec3 d = centre - at;
+      if ((d - oldNormal[g] * d.dot(oldNormal[g])).length() <= reach) {
+        source[g] = int(g);
+        continue;
+      }
+    }
+    // Otherwise the nearest one that lies the same way, among those it touches.
+    std::vector<int> touching;
+    for (int k : newPid[g])
+      if (k >= 0) touching.insert(touching.end(), facesAt[k].begin(), facesAt[k].end());
+    tri = -1;
+    tree.nearest(centre, 1e300, at, &tri);
+    if (tri >= 0) touching.push_back(triFace[std::size_t(tri)]);
+    double best = 1e300;
+    for (int i : touching) {
+      const double d = (onFace(i, centre, at) + tol) * (2 - n.dot(oldNormal[std::size_t(i)]));
+      if (d < best) best = d, source[g] = i;
+    }
+  }
+
+  // What each corner of the new faces carries.
+  struct Corner {
+    std::array<double, 2> uv{0, 0};
+    Color colour{};
+  };
+  std::vector<std::array<Corner, 4>> corner(now.f.size());
+  auto take = [&](const Old& o, int v) {
+    Corner c;
+    if (!o.m->uv.empty()) c.uv = o.m->uv[std::size_t(v)];
+    if (!o.m->color.empty()) c.colour = o.m->color[std::size_t(v)];
+    return c;
+  };
+  // The values at a point of an old face's plane, from the triangle of the face nearest to it.
+  auto read = [&](int i, const Vec3& p) {
+    const Old& o = old[std::size_t(i)];
+    const Mesh::Face& f = o.m->f[std::size_t(o.f)];
+    Vec3 at;
+    int half = 0;
+    onFace(i, p, at, &half);
+    const std::array<int, 3> t{f[0], f[half + 1], f[half + 2]};
+    const Vec3 a = o.m->v[std::size_t(t[0])], e1 = o.m->v[std::size_t(t[1])] - a, e2 = o.m->v[std::size_t(t[2])] - a, d = p - a;
+    const double d11 = e1.dot(e1), d12 = e1.dot(e2), d22 = e2.dot(e2), den = d11 * d22 - d12 * d12;
+    double u = 0, v = 0;
+    if (den > 0) u = (d22 * d.dot(e1) - d12 * d.dot(e2)) / den, v = (d11 * d.dot(e2) - d12 * d.dot(e1)) / den;
+    const std::array<double, 3> w{1 - u - v, u, v};
+    Corner c;
+    double r = 0, g = 0, b = 0, al = 0;
+    for (int k = 0; k < 3; ++k) {
+      const Corner q = take(o, t[std::size_t(k)]);
+      c.uv[0] += q.uv[0] * w[std::size_t(k)], c.uv[1] += q.uv[1] * w[std::size_t(k)];
+      r += q.colour.r * w[std::size_t(k)], g += q.colour.g * w[std::size_t(k)];
+      b += q.colour.b * w[std::size_t(k)], al += q.colour.a * w[std::size_t(k)];
+    }
+    auto byte = [](double x) { return std::uint8_t(std::clamp(std::lround(x), 0l, 255l)); };
+    c.colour = Color{byte(r), byte(g), byte(b), byte(al)};
+    return c;
+  };
+  for (std::size_t g = 0; g < now.f.size(); ++g) {
+    const Mesh::Face& f = now.f[g];
+    const int src = source[g];
+    const Old& o = old[std::size_t(src)];
+    const Mesh::Face& of = o.m->f[std::size_t(o.f)];
+    for (int k = 0; k < f.size(); ++k) {
+      const Vec3 p = now.v[std::size_t(f[k])];
+      int same = -1;
+      for (int j = 0; j < of.size(); ++j)
+        if (pid[std::size_t(src)][std::size_t(j)] == newPid[g][std::size_t(k)]) same = j;
+      Vec3 at;
+      int tri = -1;
+      if (same >= 0) {
+        corner[g][std::size_t(k)] = take(o, of[same]);
+      } else if (onFace(src, p, at) < reach) {
+        corner[g][std::size_t(k)] = read(src, p);
+      } else if (tree.nearest(p, reach, at, &tri) < reach && tri >= 0 &&
+                 newNormal[g].dot(oldNormal[std::size_t(triFace[std::size_t(tri)])]) > 0.7) {
+        corner[g][std::size_t(k)] = read(triFace[std::size_t(tri)], p);
+      } else if (std::size_t(src) == g && of.size() == f.size()) {
+        corner[g][std::size_t(k)] = take(o, of[k]);  // a moved face takes its picture along
+      } else {
+        corner[g][std::size_t(k)] = read(src, p);
+      }
+    }
+  }
+
+  // Corners at one point share a vertex across every edge that was, or should be, smooth.
+  Groups join(now.f.size() * 4);
+  std::map<std::pair<int, int>, std::vector<std::array<int, 3>>> edges;  // face, corner at the lower, at the higher
+  for (std::size_t g = 0; g < now.f.size(); ++g) {
+    const Mesh::Face& f = now.f[g];
+    for (int k = 0; k < f.size(); ++k) {
+      int a = k, b = (k + 1) % f.size();
+      if (f[a] > f[b]) std::swap(a, b);
+      edges[{f[a], f[b]}].push_back({int(g), a, b});
+    }
+  }
+  auto equal = [&](const Corner& a, const Corner& b) {
+    return (!hasUv || (std::abs(a.uv[0] - b.uv[0]) < 1e-9 && std::abs(a.uv[1] - b.uv[1]) < 1e-9)) && (!hasColour || a.colour == b.colour);
+  };
+  for (auto& [e, u] : edges) {
+    if (u.size() != 2) continue;
+    const int g = u[0][0], h = u[1][0];
+    int pa = newPid[std::size_t(g)][std::size_t(u[0][1])], pb = newPid[std::size_t(g)][std::size_t(u[0][2])];
+    if (pa > pb) std::swap(pa, pb);
+    bool smooth = true;
+    if (auto it = pa >= 0 && pb >= 0 ? oldEdges.find({pa, pb}) : oldEdges.end(); it != oldEdges.end()) {
+      smooth = !hard(it->second);
+    } else {
+      // A new edge: sharp between faces that met sharply, and at a fold of a mesh that has sharp edges.
+      const int a = source[std::size_t(g)], b = source[std::size_t(h)];
+      if (a != b)
+        for (int k : pid[std::size_t(a)])
+          for (int l : pid[std::size_t(a)])
+            if (k < l && std::count(pid[std::size_t(b)].begin(), pid[std::size_t(b)].end(), k) &&
+                std::count(pid[std::size_t(b)].begin(), pid[std::size_t(b)].end(), l))
+              if (auto s = oldEdges.find({k, l}); s != oldEdges.end() && hard(s->second)) smooth = false;
+      if (hasHard && angleBetween(newNormal[std::size_t(g)], newNormal[std::size_t(h)]) > 30) smooth = false;
+    }
+    if (!smooth) continue;
+    for (int end : {1, 2}) {
+      const int i = u[0][std::size_t(end)], j = u[1][std::size_t(end)];
+      if (equal(corner[std::size_t(g)][std::size_t(i)], corner[std::size_t(h)][std::size_t(j)])) join.join(g * 4 + i, h * 4 + j);
+    }
+  }
+
+  // One vertex for each group, in the order of the points they came from.
+  std::vector<std::vector<int>> at(now.v.size());
+  for (std::size_t g = 0; g < now.f.size(); ++g)
+    for (int k = 0; k < now.f[g].size(); ++k) at[std::size_t(now.f[g][k])].push_back(int(g) * 4 + k);
+  Mesh out;
+  out.ngons = now.ngons;
+  std::vector<std::array<int, 4>> vertex(now.f.size());
+  for (std::size_t v = 0; v < now.v.size(); ++v) {
+    std::map<int, int> made;
+    auto add = [&](const Corner& c) {
+      out.v.push_back(now.v[v]);
+      if (hasUv) out.uv.push_back(c.uv);
+      if (hasColour) out.color.push_back(c.colour);
+      return int(out.v.size()) - 1;
+    };
+    for (int c : at[v]) {
+      const int root = join.find(c);
+      auto it = made.find(root);
+      if (it == made.end()) it = made.emplace(root, add(corner[std::size_t(c / 4)][std::size_t(c % 4)])).first;
+      vertex[std::size_t(c / 4)][std::size_t(c % 4)] = it->second;
+    }
+    if (at[v].empty()) add(Corner{});
+  }
+  for (std::size_t g = 0; g < now.f.size(); ++g) {
+    Mesh::Face f = now.f[g];
+    const int n = f.size();
+    for (int k = 0; k < n; ++k) f[k] = vertex[g][std::size_t(k)];
+    if (n == 3) f.d = f.c;
+    out.f.push_back(f);
+    if (hasFaceColour) {
+      const Old& o = old[std::size_t(source[g])];
+      out.faceColor.push_back(o.m->faceColor.empty() ? Color{} : o.m->faceColor[std::size_t(o.f)]);
+    }
+  }
+  return out;
 }
 
 }  // namespace ak::mesh

@@ -326,13 +326,30 @@ void registerModellingCommands(CommandRegistry& r) {
     };
     d.run = [make](CommandContext& c) {
       auto a = c.a();
-      std::vector<bool> used;
-      auto out = make(c, a.has("picks") ? a.points("picks") : std::vector<Vec3>{}, &used);
-      for (auto& w : out) c.addResult(freshShape(w, "crvbool"));
+      auto out = make(c, a.has("picks") ? a.points("picks") : std::vector<Vec3>{}, nullptr);
       const std::string take = a.opt("DeleteInput");
       const auto ids = a.objects("obj");
-      for (std::size_t i = 0; i < ids.size(); ++i)
-        if (take == "All" || (take == "Used" && i < used.size() && used[i])) c.doc().remove(ids[i]);
+      std::vector<std::optional<std::vector<TopoDS_Shape>>> left(ids.size());
+      if (take == "Used") {  // worked out before anything changes
+        std::vector<TopoDS_Shape> curves;
+        for (auto id : ids) curves.push_back(c.doc().get(id)->shape);
+        left = mdl::curveLeftovers(curves, out);
+      }
+      for (auto& w : out) c.addResult(freshShape(w, "crvbool"));
+      for (std::size_t i = 0; i < ids.size(); ++i) {
+        if (take == "All" || (left[i] && left[i]->empty())) {
+          c.doc().remove(ids[i]);
+        } else if (left[i]) {  // only the part that became the result goes
+          Object o = *c.doc().get(ids[i]);
+          o.history.reset(), o.names = {};
+          o.shape = left[i]->front();
+          c.doc().replace(ids[i], o);
+          for (std::size_t k = 1; k < left[i]->size(); ++k) {
+            o.id = kNoObject, o.shape = (*left[i])[k];
+            c.doc().add(o);
+          }
+        }
+      }
     };
     d.preview = [make](CommandContext& c, CommandPreview& out) {
       auto a = c.a();

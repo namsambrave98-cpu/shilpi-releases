@@ -11,21 +11,13 @@ Date: 25 Dec 2026. Code: main on https://github.com/namsambrave98-cpu/shilpi-rel
 - Materials: no more lost materials, decals, blends, two-sided, mapping and Unwrap on meshes, more picture formats, .3dm.
 
 ## State
-- Steps one to three passed all tests on Linux. The last push (annotations, layouts, materials joined) builds on Linux, but its tests were NOT run.
+- All tests pass on Linux (25 Dec 2026, with the fixes for lost work).
 - Not released. No Windows copy of the current main, and never run on a real Windows PC.
 
 ## To continue in a new session
 1. Clone the repository and read CLAUDE.md and docs/handover.
 2. Build and test: cmake --preset linux-x64 && cmake --build --preset linux-x64 -j 4 && ctest --preset linux-x64. Fix any failures first.
-3. Then fix the faults that can silently lose work (below).
-4. Then what is left, in this order: transforms, curves, settings, solids, mesh and SubD, then the annotation, layout and material remainders.
-
-## Fix first: can silently lose work
-- Flow, Twist, Bend, Taper, Stretch, CageEdit keep only the first shell of an object.
-- ConnectSrf, ShrinkTrimmedSrfToEdge, SetSurfaceTangent replace a polysurface with one face.
-- Cap drops an object's other shells.
-- CurveBoolean with DeleteInput=Used deletes whole curves.
-- Mesh edits drop textures, colours and crisp edges.
+3. The faults that could silently lose work are fixed (see CHANGELOG.md). What is left, in this order: transforms, curves, settings, solids, mesh and SubD, then the annotation, layout and material remainders.
 
 ## Also check
 - Gradients print as a plain solid (hatching::shades is not yet used in layout_print.cpp).
@@ -41,13 +33,6 @@ Date: 25 Dec 2026. Code: main on https://github.com/namsambrave98-cpu/shilpi-rel
 Checked against the code at `bb4e288` (25 Dec 2026) by reading it, not by running it. Compare every item with Rhino before you change it.
 
 **Marks**: [High] daily use or a wrong result, [Medium] regular use, [Low] rare. "now" says what already works; the rest of the line is what is left. "(not run)" means the fault rests on how the geometry kernel is known to behave, so try it first.
-
-**Start here**: these can lose work.
-- Bending commands keep only the first shell or solid of an object (Transforms).
-- ConnectSrf, ShrinkTrimmedSrfToEdge and SetSurfaceTangent replace a polysurface by one face (Surfaces).
-- Cap drops other shells of the same object (Surfaces: editing).
-- CurveBoolean with DeleteInput=Used deletes whole curves (Curves: editing).
-- Mesh edits lose textures, colours and crisp edges (Mesh and SubD).
 
 New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cpp` is the pattern for options with a preview and a last look before Enter.
 
@@ -104,7 +89,6 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 
 ### Faults: wrong output or lost data
 
-- CurveBoolean with DeleteInput=Used deletes the whole of every curve that took part, not only the part that became the result: the rest of each curve is lost [High] - core/src/modelling_commands.cpp
 - SoftEditCrv replaces the curve by one through 48 to 1200 sampled points: its control points are lost and corners are smoothed [High] - core/src/curve_commands.cpp, `soft`
 - Section and SectionZ: one object the plane does not reach cancels the results of all; Contour does the same [High] - core/src/builtin_commands.cpp; core/src/surfaces.cpp, `contour`
 - Section and Contour of surfaces and solids: separate loops come out as one object, and later curve commands read only the first (meshes are right in Contour) [High] - core/src/geometry.cpp, `section`
@@ -170,7 +154,6 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 
 - ExtrudeSrfAlongCrv on a curved path uses only the outer border: holes in the surface are lost [High] - core/src/surfaces.cpp, `extrudeAlongCurve`
 - ExtrudeCrvAlongCrv and ExtrudeSrfAlongCrv on a curved path hold the up direction but still turn the profile, which Rhino does not; a path that runs straight up has no valid frame (not run) [High] - core/src/surfaces.cpp, `extrudeAlongCurve`
-- ConnectSrf takes a polysurface but works on one face and replaces the whole object by it: the other faces are lost [High] - core/src/surfaces.cpp, `connectSrf`; core/src/builtin_commands.cpp
 - Patch passes Spans as the largest degree of the fill, not as spans, when Trim=Yes (not run) [High] - core/src/surfaces.cpp, `patch`
 - Patch: Trim=Yes with a second closed curve, or when the fill fails, gives an untrimmed patch without saying so [High] - core/src/surfaces.cpp, `patch`
 - Pipe: a rail with corners goes to the kernel's plain pipe, which is meant for smooth rails (not run); Cap=Round joins balls by a boolean that can fail on tight bends [High] - core/src/geometry.cpp, `pipe`
@@ -224,7 +207,6 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 
 ### Faults: wrong output or lost data
 
-- ShrinkTrimmedSrfToEdge and SetSurfaceTangent on a polysurface keep one face and delete the others [High] - core/src/surfaces.cpp, `shrinkTrimmedSrfToEdge`, `setSurfaceTangent`; core/src/builtin_commands.cpp
 - UnrollSrf refuses any NURBS surface, developable lofts included, saying it is curved two ways; it also unrolls each face apart [High] - core/src/surfaces.cpp, `unrollSrf`
 - DraftAngleAnalysis turns the normal towards the viewer first and measures from world Z, so an open surface changes colour with the side you look from and an undercut can read as good draft [High] - render/src/shaders.hpp
 - Shell uses rounded offsets, which matters at inward edges (OffsetSrf is sharp by default now) [High] - core/src/geometry.cpp, `shell`
@@ -233,7 +215,6 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - SoftEditSrf offers FixEnds but does not read it for surfaces: the edges move anyway [Medium] - core/src/curve_commands.cpp, `soft`
 - MergeEdge ignores the edge you mean and merges the whole object; MergeAllEdges says it merges faces but does not [Medium] - core/src/surfaces.cpp
 - FilletSrf and ChamferSrf sew at 0.0001 of the object's size: about 1 mm on a 10 m part [Medium] - core/src/surfaces.cpp, `filletSrf`
-- Cap on an object made of several separate shells keeps the first solid it can close; the others are lost [Medium] - core/src/geometry.cpp, `cap`
 
 ### High
 
@@ -290,7 +271,6 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 
 ### Faults: wrong output or lost data
 
-- Bending any object with several solids or an inner cavity (Flow, FlowAlongSrf, Twist, Bend, Taper, Stretch, Maelstrom, CageEdit, Splop and OrientOnSrf with Rigid=No) returns only the first shell: a hollow solid loses its cavity and the other solids are deleted [High] - core/src/surfaces.cpp, end of `deform`
 - A bent solid is sewn at a loose tolerance and wrapped as a solid even when it stays open; nothing checks it or tells the user [High] - core/src/surfaces.cpp, `deform`
 - Bends use a fixed amount of detail (16 spans a face), never measured against the tolerance: too coarse on long parts, too heavy on simple ones, and flat faces become free-form [High] - core/src/surfaces.cpp, `deform`
 - Taper: a clicked start or end distance is measured from the last click, not from the axis, so the ratio is wrong [High] - core/src/builtin_commands.cpp
@@ -434,7 +414,6 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 
 ### Faults: wrong output or lost data
 
-- Editing a mesh with Inset, Bevel, Bridge, Fill, Slide, InsertEdge, ExtrudeSubD or the gumball's extrude dots loses its texture coordinates, colours and crisp (unwelded) edges [High] - core/src/subd_edit.cpp, `cageMesh`; app/src/soft_edit.cpp
 - A SubD shown flat still is flat to snaps, booleans, cutting and rendering, and the switch adds an undo step (export, volume, area and meshing use the smooth form now) [High] - core/src/subd_commands.cpp, `SubDDisplayToggle`
 - MultiPipe does not join curves that cross in the middle: only shared ends become joints [High] - core/src/subd_edit.cpp, `pipes`
 - Bridge and ExtrudeSubD: open edges can hardly be clicked, as the face beside them wins, and never on meshes; typing #id.eN works [High] - core/src/subd_commands.cpp, app/src/app.cpp
