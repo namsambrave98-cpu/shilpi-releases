@@ -393,8 +393,8 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - Properties: units are right now; hyperlink, own mesh per object, display mode per view and By Parent colour are missing [High] - app/src/properties_panel.cpp
 - Distance: Units and angles now. Length has no Units; neither measures part of a curve or works inside another command [Medium] - core/src/builtin_commands.cpp
 - Dir and ShowDir: arrows to click, U and V, colours and a window are missing [High] - core/src/modelling_commands.cpp, app/src/view_commands.cpp
-- ShowEdges always covers the whole model; choosing objects, All, Next, Previous, Mark and zooming to one edge are missing [High] - app/src/points_edit.cpp
-- CurvatureGraph: curves only, fixed 80 hairs, each curve scaled by itself, so two curves cannot be compared for G2; scale, density, surfaces and colours are missing [High] - app/src/points_edit.cpp
+- ShowEdges covers the selected objects or the whole model now; All, Next, Previous, Mark and zooming to one edge are missing [Medium] - app/src/points_edit.cpp
+- CurvatureGraph: one shared scale, Scale and Density now; curves only, without a window or colours [Medium] - app/src/points_edit.cpp
 - Clipboard: units are converted now; objects cannot go to another window or to Rhino, and paste is always in place [High] - app/src/cursor_aids.cpp
 
 ### Medium

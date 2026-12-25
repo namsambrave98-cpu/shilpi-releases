@@ -81,8 +81,13 @@ static std::string takeObjectArgs(Document& doc, const std::string& lowered) {
   static const std::set<std::string> takes{"pointson", "editpton", "curvaturegraph", "showedges"};
   if (!takes.count(head)) return lowered;
   std::vector<ObjectId> ids;
+  std::string settings;   // Name=Value, passed on with the command
   bool any = false;
   while (ss >> tok) {
+    if (tok.find('=') != std::string::npos) {
+      settings += " " + tok;
+      continue;
+    }
     any = true;
     if (tok == "all") {
       for (auto id : doc.objectIds())
@@ -100,7 +105,7 @@ static std::string takeObjectArgs(Document& doc, const std::string& lowered) {
   doc.clearSelection();
   for (auto id : ids)
     if (doc.get(id)) doc.select(id);
-  return head;
+  return head + settings;
 }
 
 bool App::pointsCommand(const std::string& line) {
@@ -319,9 +324,11 @@ bool App::displayModeCommand(const std::string& line) {
   if (l == "draftangleanalysisoff") return analysis(0, "Draft angle colours off");
   if (l == "showedges") {
     showNaked_ = true;
+    edgesOn_.clear();   // the selected objects, or with nothing selected the whole model
+    for (auto id : doc_.selection()) edgesOn_.insert(id);
     int naked = 0, nonManifold = 0;
     for (auto id : doc_.objectIds())
-      if (auto o = doc_.get(id); o && doc_.isVisible(*o)) {
+      if (auto o = doc_.get(id); o && doc_.isVisible(*o) && (edgesOn_.empty() || edgesOn_.count(id))) {
         const auto n = nurbs::countEdges(o->shape);
         naked += n.naked, nonManifold += n.nonManifold;
       }
@@ -334,12 +341,26 @@ bool App::displayModeCommand(const std::string& line) {
     print("Naked edges hidden");
     return true;
   }
-  if (l == "curvaturegraph") {
+  if (l == "curvaturegraph" || l.rfind("curvaturegraph ", 0) == 0) {
+    // All the graphs share one scale, so two curves can be compared. Scale and Density are percentages.
+    bool set = false;
+    std::stringstream ss(l);
+    std::string tok;
+    while (ss >> tok) {
+      const auto eq = tok.find('=');
+      if (eq == std::string::npos) continue;
+      const double v = std::atof(tok.c_str() + eq + 1);
+      if (tok.compare(0, eq, "scale") == 0 && v > 0) graphScale_ = std::clamp(v, 1.0, 100000.0), set = true;
+      else if (tok.compare(0, eq, "density") == 0 && v > 0) graphDensity_ = std::clamp(v, 10.0, 800.0), set = true;
+    }
     int n = 0;
     for (auto id : doc_.selection())
       if (auto o = doc_.get(id); o && o->kind() == GeomKind::Curve) curvatureOn_.insert(id), ++n;
-    print(n ? "Curvature graph on for " + std::to_string(n) + " curve(s). CurvatureGraphOff hides it."
-            : "Select curves first, then CurvatureGraph");
+    char now[80];
+    std::snprintf(now, sizeof now, " Scale %g, density %g.", graphScale_, graphDensity_);
+    if (n) print("Curvature graph on for " + std::to_string(n) + " curve(s)." + now + " CurvatureGraph Scale=200 changes them; CurvatureGraphOff hides it.");
+    else if (set && !curvatureOn_.empty()) print(std::string("Curvature graph:") + now);
+    else print("Select curves first, then CurvatureGraph");
     return true;
   }
   if (l == "curvaturegraphoff") {
@@ -367,7 +388,7 @@ std::vector<render::OverlayLine> App::curvatureOverlay() {
     // Edges used by one face only, and by more than two, sampled as short lines. Cached per object revision.
     for (auto id : doc_.objectIds()) {
       auto o = doc_.get(id);
-      if (!o || !doc_.isVisible(*o) || o->kind() == GeomKind::Curve || o->kind() == GeomKind::Point) continue;
+      if (!o || !doc_.isVisible(*o) || o->kind() == GeomKind::Curve || o->kind() == GeomKind::Point || (!edgesOn_.empty() && !edgesOn_.count(id))) continue;
       auto& cache = nakedCache_[id];
       if (cache.first != o->revision) {
         cache.first = o->revision;
@@ -391,6 +412,9 @@ std::vector<render::OverlayLine> App::curvatureOverlay() {
       out.insert(out.end(), cache.second.begin(), cache.second.end());
     }
   }
+  // One scale for every graph: the tallest tooth of them all is about a fifth of the largest curve's size.
+  std::vector<std::vector<std::pair<Vec3, Vec3>>> combs;
+  double tallest = 0, size = 0;
   for (auto it = curvatureOn_.begin(); it != curvatureOn_.end();) {
     auto o = doc_.get(*it);
     if (!o) {
@@ -398,22 +422,22 @@ std::vector<render::OverlayLine> App::curvatureOverlay() {
       continue;
     }
     try {
-      // Scale the comb so its tallest tooth is about a fifth of the curve's size.
-      auto comb = srf::curvatureComb(o->shape, 80, 1.0);
-      double maxLen = 0;
-      for (auto& [p, q] : comb) maxLen = std::max(maxLen, (q - p).length());
-      double size = geom::boundingBox(o->shape, true).diagonal();
-      double k = maxLen > 1e-12 ? size * 0.2 / maxLen : 1.0;
-      Vec3 prevTip;
-      for (std::size_t i = 0; i < comb.size(); ++i) {
-        Vec3 tip = comb[i].first + (comb[i].second - comb[i].first) * k;
-        out.push_back({comb[i].first, tip, Color{200, 40, 160}});
-        if (i) out.push_back({prevTip, tip, Color{200, 40, 160}});
-        prevTip = tip;
-      }
+      combs.push_back(srf::curvatureComb(o->shape, int(std::lround(80 * graphDensity_ / 100)), 1.0));
+      for (auto& [p, q] : combs.back()) tallest = std::max(tallest, (q - p).length());
+      size = std::max(size, geom::boundingBox(o->shape, true).diagonal());
     } catch (const std::exception&) {
     }
     ++it;
+  }
+  const double k = (tallest > 1e-12 ? size * 0.2 / tallest : 1.0) * graphScale_ / 100;
+  for (auto& comb : combs) {
+    Vec3 prevTip;
+    for (std::size_t i = 0; i < comb.size(); ++i) {
+      Vec3 tip = comb[i].first + (comb[i].second - comb[i].first) * k;
+      out.push_back({comb[i].first, tip, Color{200, 40, 160}});
+      if (i) out.push_back({prevTip, tip, Color{200, 40, 160}});
+      prevTip = tip;
+    }
   }
   return out;
 }

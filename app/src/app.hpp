@@ -779,6 +779,8 @@ class App {
   bool snapOccluded_ = false;                         // SnapToOccluded: snap to points behind surfaces too              // ToggleLeftSidebar, ToggleRightSidebar
   std::set<ObjectId> curvatureOn_;                    // CurvatureGraph
   bool showNaked_ = false;                            // ShowEdges
+  std::set<ObjectId> edgesOn_;                        // ShowEdges: these only; empty for all
+  double graphScale_ = 100, graphDensity_ = 100;      // CurvatureGraph, percentages
   std::map<ObjectId, std::pair<std::uint64_t, std::vector<render::OverlayLine>>> nakedCache_;
   std::vector<render::OverlayLine> curvatureOverlay();  // SetDisplayMode Wireframe|Shaded|Rendered  // true if the line was PointsOn / PointsOff
   void pointsUpdate(ViewPanel& v, int index, ImVec2 p0, float scale, std::uint32_t pw, std::uint32_t ph, bool hovered);

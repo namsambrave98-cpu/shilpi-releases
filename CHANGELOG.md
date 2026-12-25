@@ -1,6 +1,8 @@
 # Changes
 
 ## Next
+- Changed: CurvatureGraph draws every curve to one scale, so curves can be compared; Scale= and Density= set it.
+- Added: ShowEdges with objects selected shows only theirs.
 - Added: Ctrl+Shift+drag picks the faces in the box (edges or vertices when faces are filtered off).
 - BIM screen: with the BIM add-on (Lapin, free and open source) the whole of Lapin runs inside Shilpi on Windows.
   The BIM model is kept inside the `.ish` file and shows locked in 3D and as plan lines in 2D.
