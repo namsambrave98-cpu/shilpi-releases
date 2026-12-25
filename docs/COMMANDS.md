@@ -148,7 +148,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `CPlaneElevation` | CPE | All | Raise or lower the construction plane along its normal |
 | `CPlaneObject` | CPObj | All | Construction plane on a flat curve, face or surface |
 | `CPlaneOrigin` | CPO | All | Move the construction plane's origin |
-| `Crease` |  | Model | Make edges of a SubD sharp |
+| `Crease` |  | Model | Make edges of a SubD or a mesh sharp |
 | `CreaseSplitting` |  | All | Split surfaces where they fold as soon as they are made, or not |
 | `CreateRegions` |  | All | Closed outlines of every area that curves enclose |
 | `CreateSolid` |  | Model | Make closed solids from surfaces that meet or cross and enclose a space |
@@ -593,7 +593,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `RememberCopyOptions` |  | All | Keep Copy=Yes or Copy=No from one use of a command to the next |
 | `RemoveAllNakedMicroEdges` |  | All | Take very small open edges out of surfaces and polysurfaces |
 | `RemoveControlPoint` |  | All | Take out the control point (on a surface the row) nearest a point; the shape changes a little |
-| `RemoveCrease` |  | Model | Make sharp edges of a SubD smooth again |
+| `RemoveCrease` |  | Model | Make sharp edges of a SubD or a mesh smooth again |
 | `RemoveDecal` |  | All | Take decals off objects (0 = all of them) |
 | `RemoveFaceMaterials` |  | All | Take away the materials given to single faces |
 | `RemoveFromGroup` |  | All | Take objects out of their outermost group, leaving the rest of it |

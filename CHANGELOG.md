@@ -1,6 +1,8 @@
 # Changes
 
 ## Next
+- Added: Crease and RemoveCrease work on mesh edges; InsertEdge takes a Distance; ExtrudeMesh takes a Direction;
+  mesh and SubD primitives take Diameter, BothSides or Center.
 - Added: Loft and Sweep1 can keep seams and directions as drawn (Seams=AsDrawn), and Loft can turn one curve round
   (FlipCurve). ExtendSrf has Type and Merge; RebuildUV and WireCut have DeleteInput; ExtractIsocurve has ExtractAll
   and IgnoreTrims; Section has ExtendSection; WireCut takes edges as cutters.

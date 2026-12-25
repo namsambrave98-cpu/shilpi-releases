@@ -322,12 +322,18 @@ void registerParts(CommandRegistry& r) {
                  for (auto& [id, k] : byObject(a.objects("faces"))) {
                    auto m = meshOf(c.doc(), id);
                    Vec3 n{};
-                   for (int f : k) n += mesh::faceNormal(*m, f) * mesh::faceArea(*m, f);
+                   const std::string way = a.opt("Direction");
+                   if (way == "X") n = a.cplane.xAxis;
+                   else if (way == "Y") n = a.cplane.yAxis;
+                   else if (way == "Z") n = a.cplane.normal();
+                   else
+                     for (int f : k) n += mesh::faceNormal(*m, f) * mesh::faceArea(*m, f);
                    if (n.length() < 1e-12) throw GeometryError("the picked faces have no common direction");
                    replaceMesh(c, id, mesh::extruded(*m, k, n.normalized() * a.number("by"), a.on("KeepBase")));
                  }
                }},
-              {Opt::toggle("KeepBase", false)}));
+              {Opt::list("Direction", {"Average", "X", "Y", "Z"}, "Average").as("Direction (X, Y, Z of the construction plane)"),
+               Opt::toggle("KeepBase", false)}));
   change(r, "TriangulateMesh", {}, "Divide every quad of meshes into two triangles", {}, {}, [](const Mesh& m, const Answers&, std::string&) { return mesh::triangulated(m); });
   change(r, "TriangulateNonPlanarQuads", {}, "Divide mesh quads that are not flat into two triangles", {keyed(num("How far out of flat is allowed", "0.01"), "tol")}, {},
          [](const Mesh& m, const Answers& a, std::string& note) {
