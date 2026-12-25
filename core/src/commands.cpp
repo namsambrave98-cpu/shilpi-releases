@@ -1633,6 +1633,10 @@ CommandSession::Status CommandSession::feedObjects(const std::vector<ObjectId>& 
       ++hiddenOrLocked;
       continue;
     }
+    if (isSubRef(id) && in->takesParts) {
+      if (std::find(repeatObjects_.begin(), repeatObjects_.end(), id) == repeatObjects_.end()) repeatObjects_.push_back(id);
+      continue;
+    }
     if (isSubRef(id)) {
       using Part = InputSpec::MeshPart;
       if (o->kind() == GeomKind::Mesh && in->meshPart != Part::None) {

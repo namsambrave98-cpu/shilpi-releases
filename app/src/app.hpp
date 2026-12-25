@@ -455,6 +455,8 @@ class App {
   void nudge(double right, double up, double out);
   void moveControlPointsBy(const Vec3& delta, bool say);  // points_edit.cpp
   void pickSubObject(const render::PickHit& hit);
+  // Ctrl+Shift+drag: the faces (or, with faces filtered off, edges or vertices) in the box are added to the picked parts.
+  void pickSubObjectsIn(const ViewPanel& v, double x0, double y0, double x1, double y1, std::uint32_t pw, std::uint32_t ph, bool crossing);
   void feedSubObjects();
   // The mesh vertex nearest the cursor, as a reference; kNoObject when none is close.
   ObjectId meshVertexAt(const ViewPanel& v, ObjectId id, double mx, double my, std::uint32_t pw, std::uint32_t ph, double reach) const;
@@ -777,6 +779,8 @@ class App {
   bool snapOccluded_ = false;                         // SnapToOccluded: snap to points behind surfaces too              // ToggleLeftSidebar, ToggleRightSidebar
   std::set<ObjectId> curvatureOn_;                    // CurvatureGraph
   bool showNaked_ = false;                            // ShowEdges
+  std::set<ObjectId> edgesOn_;                        // ShowEdges: these only; empty for all
+  double graphScale_ = 100, graphDensity_ = 100;      // CurvatureGraph, percentages
   std::map<ObjectId, std::pair<std::uint64_t, std::vector<render::OverlayLine>>> nakedCache_;
   std::vector<render::OverlayLine> curvatureOverlay();  // SetDisplayMode Wireframe|Shaded|Rendered  // true if the line was PointsOn / PointsOff
   void pointsUpdate(ViewPanel& v, int index, ImVec2 p0, float scale, std::uint32_t pw, std::uint32_t ph, bool hovered);

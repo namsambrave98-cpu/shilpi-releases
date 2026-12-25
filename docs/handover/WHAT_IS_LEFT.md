@@ -234,7 +234,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 
 ### High
 
-- Transform commands do not act on picked control points, faces, edges or mesh and SubD vertices (Move, Rotate, Scale, SetPt, Align, Distribute, Smooth, SoftMove, CageEdit); `changeParts` in app/src/soft_edit.cpp already applies any map to them [High] - app/src/points_edit.cpp, `pickedPointsCommand`
+- Transform commands act on picked faces, edges and vertices now (Move, Rotate, Scale and the other moves); picked control points still only move by dragging, and SetPt, Align, Distribute, SoftMove and CageEdit take whole objects [Medium] - app/src/points_edit.cpp, `pickedPointsCommand`
 - Flow: Copy, Stretch, Rigid, Reverse and a preview now; Line, Local, TargetSurface, Roadlike and PreserveStructure are missing, and up is always the construction plane normal [High] - core/src/review_commands.cpp; core/src/flow.cpp
 - FlowAlongSrf: Rigid, ReverseU, ReverseV, SwapUV, OtherSide and a preview now; it does not go by the corners you click, and Plane, ConstrainNormal, AutoAdjust and PreserveStructure are missing [High] - core/src/review_commands.cpp
 - Taper: Flat and Infinite work now; no preview, Rigid or PreserveStructure, and still a fixed list of questions [Medium] - core/src/builtin_commands.cpp
@@ -268,7 +268,6 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 
 ### Faults: wrong output or lost data
 
-- Ctrl+Shift+drag deselects whole objects; Rhino picks faces, edges and points with it [High] - app/src/app.cpp
 
 ### High
 
@@ -361,7 +360,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - ShrinkWrap: points and point clouds, inward offset, filling of holes, optimisation, a sensible first size and a preview are missing [High] - core/src/mesh_wrap.cpp
 - OffsetMesh: a preview now; direction by picking and clicks to flip are missing [Medium] - core/src/mesh_edit_commands.cpp
 - ReduceMesh: a preview now; locked points and planar only are missing [Medium] - core/src/mesh_edit_commands.cpp
-- Move, Copy, Rotate and Scale do not take picked faces, edges or vertices; see Transforms [High] - core/src/transform_commands.cpp
+- Move, Rotate and Scale take picked faces, edges and vertices now; Copy does not [Low] - core/src/xform.cpp
 
 ### Medium
 
@@ -394,8 +393,8 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - Properties: units are right now; hyperlink, own mesh per object, display mode per view and By Parent colour are missing [High] - app/src/properties_panel.cpp
 - Distance: Units and angles now. Length has no Units; neither measures part of a curve or works inside another command [Medium] - core/src/builtin_commands.cpp
 - Dir and ShowDir: arrows to click, U and V, colours and a window are missing [High] - core/src/modelling_commands.cpp, app/src/view_commands.cpp
-- ShowEdges always covers the whole model; choosing objects, All, Next, Previous, Mark and zooming to one edge are missing [High] - app/src/points_edit.cpp
-- CurvatureGraph: curves only, fixed 80 hairs, each curve scaled by itself, so two curves cannot be compared for G2; scale, density, surfaces and colours are missing [High] - app/src/points_edit.cpp
+- ShowEdges covers the selected objects or the whole model now; All, Next, Previous, Mark and zooming to one edge are missing [Medium] - app/src/points_edit.cpp
+- CurvatureGraph: one shared scale, Scale and Density now; curves only, without a window or colours [Medium] - app/src/points_edit.cpp
 - Clipboard: units are converted now; objects cannot go to another window or to Rhino, and paste is always in place [High] - app/src/cursor_aids.cpp
 
 ### Medium
