@@ -246,8 +246,10 @@ TEST_CASE("connect: a settings file that cannot be kept whole is left alone") {
   h.write(".claude.json", "{}");
   fs::create_directory(h.dir / ".claude.json.lock");
   CHECK_FALSE(connectApp(h.p, "claude-code", h.program, {}, why));
+#if !defined(_WIN32)   // the time of a folder cannot be set there from here
   fs::last_write_time(h.dir / ".claude.json.lock", fs::file_time_type::clock::now() - std::chrono::minutes(1));
   CHECK(connectApp(h.p, "claude-code", h.program, {}, why));
+#endif
 }
 
 TEST_CASE("connect: ChatGPT's TOML settings") {

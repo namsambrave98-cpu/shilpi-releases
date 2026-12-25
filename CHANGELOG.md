@@ -1,6 +1,11 @@
 # Changes
 
 ## Next
+- AI apps connect with one press: Shilpi finds Claude, Claude Code, ChatGPT and others on the computer and adds itself
+  (`ConnectAI`, or the offer the first time). Nothing has to be copied.
+- Several files with several AI chats: each chat keeps to its own file, in tabs or in several windows, and one answer to
+  "may it connect?" counts everywhere. An AI opens a `.3dm` as a file of its own and can save it.
+- File > New window; the Window menu lists the open files.
 - Added: a number typed at a prompt with a usual value is offered again next time (scripts always get the usual value);
   `BooleanIntersection` takes two sets of objects.
 - Changed: `Arc` now starts from the centre, then the start and the end or an angle, as in Rhino. `Arc ThroughPoint`

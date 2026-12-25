@@ -20,6 +20,7 @@
 #include <BRepAlgoAPI_BuilderAlgo.hxx>
 #include <BRepBuilderAPI_Copy.hxx>
 #include <ShapeAnalysis_FreeBounds.hxx>
+#include <TopTools_IndexedMapOfShape.hxx>
 #include <TopTools_HSequenceOfShape.hxx>
 #include <BRepBuilderAPI_GTransform.hxx>
 #include <BRepBuilderAPI_MakeEdge.hxx>
