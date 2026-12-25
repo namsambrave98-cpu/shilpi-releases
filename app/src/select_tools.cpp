@@ -310,7 +310,9 @@ void App::applyFilterChange() {
 
 void App::loadPrefs() {
   startValues_ = prefValues();
-  useValues(loadModelSettings());
+  const auto kept = loadModelSettings();
+  useValues(kept);
+  restoreRemembered(kept);   // what commands were last run with
 }
 
 void App::useValues(const std::map<std::string, std::string>& s) {
@@ -531,6 +533,10 @@ std::map<std::string, std::string> App::prefValues() const {
   return s;
 }
 
-void App::savePrefs() const { saveModelSettings(prefValues()); }
+void App::savePrefs() const {
+  auto values = prefValues();
+  values.merge(rememberedSettings());
+  saveModelSettings(values);
+}
 
 }  // namespace ak::app

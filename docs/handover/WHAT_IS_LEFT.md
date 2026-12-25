@@ -273,7 +273,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 ### High
 
 - Many commands still ask their settings one by one, with no preview and no look before Enter; review_commands.cpp shows the pattern to follow [High] - core/src/review_commands.cpp
-- Choices are remembered only until the program closes, and never in commands with fixed questions [High] - core/src/commands.cpp, `rememberedOptions`
+- Commands with fixed questions do not remember their choices [Medium] - core/src/commands.cpp, `rememberedOptions`
 - SelChain takes whole curves that touch, all branches; surface edges, ChainContinuity, Direction, tolerances and use inside commands are missing [High] - core/src/selection_commands.cpp
 - The file's tolerance reaches joins, Loft, Sweep1 and curve tools; Sweep2, NetworkSrf, Patch, Booleans, Trim and Split still use fixed figures [High] - core/src/geometry.cpp
 - No mesh settings: display quality is fixed (jagged, smooth, custom and per object are missing) [High] - core/include/akriti/tessellate.hpp, render/src/viewport.cpp
