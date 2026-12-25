@@ -14,6 +14,7 @@
 #include <TopTools_HSequenceOfShape.hxx>
 #include <akriti/commands.hpp>
 #include <akriti/mesh.hpp>
+#include <akriti/modelling.hpp>
 #include <akriti/subd.hpp>
 #include <akriti/clipping.hpp>
 #include <akriti/bim.hpp>
@@ -152,10 +153,17 @@ void registerBuiltinCommands(CommandRegistry& r) {
   {
     CommandDef d;
     d.name = "Circle", d.aliases = {"C"}, d.group = "Curves", d.persona = Persona::All;
-    d.help = "Circle by centre and radius (or diameter or circumference), by 2Point (the ends of a diameter) or by 3Point";
+    d.help = "Circle by centre and radius (Diameter, Circumference, Area, Orientation), by 2Point, 3Point, Vertical, "
+             "AroundCurve, FitPoints or Tangent (to two curves and a radius, or to three)";
     d.inputs = {pt("Centre of circle"), num("Radius")};
     d.next = [](const Answers& a) -> std::optional<InputSpec> {
       auto point = [](const char* prompt, const char* key) { auto s = pt(prompt); s.key = key; return s; };
+      auto onCurve = [&](const char* prompt, const char* key) {
+        auto s = point(prompt, key);
+        s.onPick = [](const Object& o) { return o.kind() == GeomKind::Curve; };
+        s.rubberBand = false;
+        return s;
+      };
       if (a.on("2Point")) {
         if (!a.has("p1")) return point("Start of diameter", "p1");
         if (!a.has("p2")) return point("End of diameter", "p2");
@@ -167,40 +175,125 @@ void registerBuiltinCommands(CommandRegistry& r) {
         if (!a.has("p3")) return point("Third point on the circle", "p3");
         return std::nullopt;
       }
+      if (a.on("FitPoints")) {
+        if (a.has("pts")) return std::nullopt;
+        InputSpec s = objs("Points to fit the circle to", [](const Object& o) { return o.kind() == GeomKind::Point && !o.annotation; }, 3);
+        s.key = "pts";
+        return s;
+      }
+      if (a.on("Tangent")) {
+        if (!a.has("t1")) return onCurve("First curve to touch", "t1");
+        if (!a.has("t2")) return onCurve("Second curve to touch", "t2");
+        if (a.has("t3")) return std::nullopt;
+        auto s = onCurve("Radius, or a third curve to touch", "t3");
+        s.orNumber = true;
+        return s;
+      }
       if (!a.has("centre")) {
-        auto s = point("Centre of circle", "centre");
-        s.options = {OptionSpec::action("2Point"), OptionSpec::action("3Point")};
+        auto s = a.on("AroundCurve") ? onCurve("Centre of circle, on a curve", "centre") : point("Centre of circle", "centre");
+        if (!a.on("AroundCurve") && !a.on("Vertical"))
+          s.options = {OptionSpec::action("2Point"), OptionSpec::action("3Point"), OptionSpec::action("Vertical"),
+                       OptionSpec::action("AroundCurve"), OptionSpec::action("FitPoints"), OptionSpec::action("Tangent")};
+        return s;
+      }
+      if (a.on("Orientation") && !a.has("face")) {
+        auto s = point("A point the circle faces", "face");
+        s.from = a.point("centre");
         return s;
       }
       if (a.has("r")) return std::nullopt;
-      const bool across = a.on("Diameter"), round = a.on("Circumference");
-      auto s = num(across ? "Diameter" : round ? "Circumference" : "Radius");
+      const bool across = a.on("Diameter"), round = a.on("Circumference"), area = a.on("Area");
+      auto s = num(across ? "Diameter" : round ? "Circumference" : area ? "Area" : "Radius");
       s.key = "r";
       s.clickScale = across ? 2 : round ? 2 * 3.14159265358979323846 : 1;
-      if (!across && !round) s.options = {OptionSpec::action("Diameter"), OptionSpec::action("Circumference")};
+      if (a.on("Vertical")) s = point("Radius: a point, or type it", "r"), s.orNumber = true;
+      if (!across && !round && !area) {
+        s.options = {OptionSpec::action("Diameter"), OptionSpec::action("Circumference"), OptionSpec::action("Area")};
+        if (!a.on("Vertical") && !a.on("AroundCurve") && !a.on("Orientation")) s.options.push_back(OptionSpec::action("Orientation"));
+      }
       return s;
     };
     auto make = [](CommandContext& c) -> NamedShape {
       auto a = c.a();
+      const Vec3 up = c.cplane().normal();
       if (a.on("2Point")) {
         const Vec3 p = a.point("p1"), q = a.point("p2"), along = q - p;
-        Vec3 up = c.cplane().normal();
-        if (along.length() > 1e-9) up -= along.normalized() * up.dot(along.normalized());
-        if (up.length() < 1e-6) up = c.cplane().xAxis;
+        Vec3 n = up;
+        if (along.length() > 1e-9) n -= along.normalized() * n.dot(along.normalized());
+        if (n.length() < 1e-6) n = c.cplane().xAxis;
         const Vec3 x = along.length() > 1e-9 ? along.normalized() : c.cplane().xAxis;
         Plane pl;
-        pl.origin = (p + q) * 0.5, pl.xAxis = x, pl.yAxis = up.normalized().cross(x);
+        pl.origin = (p + q) * 0.5, pl.xAxis = x, pl.yAxis = n.normalized().cross(x);
         return geom::circle(pl, along.length() / 2);
       }
       if (a.on("3Point")) return geom::circle3pt(a.point("p1"), a.point("p2"), a.point("p3"));
-      const double v = a.number("r");
-      const double radius = a.on("Diameter") ? v / 2 : a.on("Circumference") ? v / (2 * 3.14159265358979323846) : v;
-      return geom::circle(planeAt(c.cplane(), a.point("centre")), radius);
+      if (a.on("FitPoints")) {
+        std::vector<Vec3> p;
+        for (auto id : a.objects("pts")) p.push_back(geom::boundingBox(c.doc().get(id)->shape).center());
+        return geom::fitCircle(p, up);
+      }
+      if (a.on("Tangent")) {
+        std::vector<TopoDS_Shape> curves;
+        std::vector<Vec3> at;
+        const bool third = a.isPoint("t3");
+        for (const char* key : {"t1", "t2", "t3"}) {
+          if (std::string(key) == "t3" && !third) break;
+          const Vec3 p = a.point(key);
+          ObjectId id = a.pointObject(key);
+          if (id == kNoObject) {   // a typed point: the curve nearest to it
+            double best = 1e300;
+            for (auto i : c.doc().objectIds()) {
+              const auto o = c.doc().get(i);
+              if (!o || o->annotation || o->kind() != GeomKind::Curve || !c.doc().isVisible(*o)) continue;
+              const double d = (geom::closestPoint(o->shape, p) - p).length();
+              if (d < best) best = d, id = i;
+            }
+          }
+          if (id == kNoObject) throw GeometryError("there is no curve to touch");
+          curves.push_back(c.doc().get(id)->shape);
+          at.push_back(p);
+        }
+        return geom::tangentCircle(curves, at, third ? 0 : a.number("t3"), c.cplane());
+      }
+      const Vec3 centre = a.point("centre");
+      Plane pl = planeAt(c.cplane(), centre);
+      double radius = 0;
+      if (a.on("Vertical") && a.isPoint("r")) {
+        Vec3 off = a.point("r") - centre;
+        off -= up * off.dot(up);
+        radius = off.length();
+        if (radius > 1e-9) pl.xAxis = off / radius, pl.yAxis = up;
+      } else {
+        const double v = a.number("r");
+        radius = a.on("Diameter") ? v / 2 : a.on("Circumference") ? v / (2 * 3.14159265358979323846)
+                 : a.on("Area") ? std::sqrt(std::max(0.0, v) / 3.14159265358979323846) : v;
+        if (a.on("Vertical")) pl.yAxis = up;
+      }
+      Vec3 face;
+      if (a.on("Orientation")) face = a.point("face") - centre;
+      if (a.on("AroundCurve")) {
+        ObjectId id = a.pointObject("centre");
+        double best = 1e300;
+        if (id == kNoObject)
+          for (auto i : c.doc().objectIds()) {
+            const auto o = c.doc().get(i);
+            if (!o || o->annotation || o->kind() != GeomKind::Curve || !c.doc().isVisible(*o)) continue;
+            const double d = (geom::closestPoint(o->shape, centre) - centre).length();
+            if (d < best) best = d, id = i;
+          }
+        if (id == kNoObject) throw GeometryError("there is no curve to draw around");
+        face = geom::tangentAt(c.doc().get(id)->shape, centre);
+      }
+      if (face.length() > 1e-9) {
+        const Vec3 n = face.normalized();
+        Vec3 x = std::abs(n.dot(c.cplane().xAxis)) < 0.9 ? c.cplane().xAxis : c.cplane().yAxis;
+        x = (x - n * x.dot(n)).normalized();
+        pl.xAxis = x, pl.yAxis = n.cross(x);
+      }
+      return geom::circle(pl, radius);
     };
     d.run = [make](CommandContext& c) { c.addResult(make(c)); };
-    d.preview = [make](CommandContext& c, CommandPreview& out) {
-      if (c.a().on("2Point") || c.a().on("3Point") || c.a().has("r")) out.shapes.push_back(make(c).shape);
-    };
+    d.preview = [make](CommandContext& c, CommandPreview& out) { out.shapes.push_back(make(c).shape); };
     add(r, std::move(d));
   }
   {
@@ -229,9 +322,19 @@ void registerBuiltinCommands(CommandRegistry& r) {
         if (!a.has("end")) return point("End of arc", "end");
         return std::nullopt;
       }
+      if (a.on("Extension")) {
+        if (!a.has("from")) {
+          auto s = point("Curve to go on from, near the end", "from");
+          s.onPick = [](const Object& o) { return o.kind() == GeomKind::Curve; };
+          return s;
+        }
+        if (!a.has("end")) return point("End of arc", "end");
+        return std::nullopt;
+      }
       if (!a.has("centre")) {
         auto s = point("Centre of arc", "centre");
-        s.options = {OptionSpec::action("StartPoint"), OptionSpec::action("ThroughPoint"), OptionSpec::action("Direction")};
+        s.options = {OptionSpec::action("StartPoint"), OptionSpec::action("ThroughPoint"), OptionSpec::action("Direction"),
+                     OptionSpec::action("Extension")};
         OptionSpec was = OptionSpec::action("Center");  // older macros name the way they mean
         was.quiet = true;
         s.options.push_back(was);
@@ -260,6 +363,29 @@ void registerBuiltinCommands(CommandRegistry& r) {
     };
     auto make = [](CommandContext& c) -> NamedShape {
       auto a = c.a();
+      if (a.on("Extension")) {   // on from the nearer end, leaving the way the curve was going
+        const Vec3 near = a.point("from");
+        ObjectId id = a.pointObject("from");
+        if (id == kNoObject) {
+          double best = 1e300;
+          for (auto i : c.doc().objectIds()) {
+            const auto o = c.doc().get(i);
+            if (!o || o->annotation || o->kind() != GeomKind::Curve || !c.doc().isVisible(*o)) continue;
+            const double d = (geom::closestPoint(o->shape, near) - near).length();
+            if (d < best) best = d, id = i;
+          }
+        }
+        if (id == kNoObject) throw GeometryError("there is no curve to go on from");
+        Vec3 p0, p1, t0, t1;
+        mdl::curveEnds(c.doc().get(id)->shape, p0, p1, t0, t1);
+        const bool start = (p0 - near).length() < (p1 - near).length();
+        const Vec3 from = start ? p0 : p1;
+        const Vec3 way = geom::tangentAt(c.doc().get(id)->shape, from);
+        // Out of the curve: away from what lies just inside the end.
+        const Vec3 inside = geom::closestPoint(c.doc().get(id)->shape, from + way * 1e-3);
+        const bool forwards = (inside - (from + way * 1e-3)).length() > 1e-4;
+        return geom::arcToward(from, a.point("end"), forwards ? way : -way);
+      }
       if (a.on("StartPoint") || a.on("ThroughPoint")) return geom::arc3pt(a.point("start"), a.point("mid"), a.point("end"));
       if (a.on("Direction")) return geom::arcToward(a.point("start"), a.point("end"), a.point("way") - a.point("start"));
       const Vec3 centre = a.point("centre"), n = c.cplane().normal();

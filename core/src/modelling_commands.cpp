@@ -164,15 +164,62 @@ void registerModellingCommands(CommandRegistry& r) {
     };
     add(r, std::move(d));
   }
-  add(r, {"Helix", {}, "Helix around an axis, by radius and number of turns", "Curves", Persona::All,
-          {pt("Start of axis"), pt("End of axis"), num("Radius", "10"), num("Turns", "10"),
-           choice("Twist", {"Right", "Left"}, "Right")},
-          [](CommandContext& c) {
-            c.addResult(freshShape(mdl::helix(c.point(0), c.point(1), c.number(2), c.number(3), c.text(4) == "Left",
-                                              c.cplane().xAxis),
-                                   "helix"));
-          }});
-  add(r, {"Spiral", {}, "Spiral from one radius to another along an axis; a zero-length axis makes a flat spiral",
+  {
+    CommandDef d;
+    d.name = "Helix", d.group = "Curves", d.persona = Persona::All;
+    d.help = "Helix by axis and radius (click where it starts): Vertical, Diameter, Turns or Pitch, Twist";
+    d.inputs = {pt("Start of axis"), pt("End of axis"), num("Radius", "10")};
+    d.trailing = {OptionSpec::number("Turns", "10"), OptionSpec::list("Twist", {"Right", "Left"}, "Right")};
+    d.next = [](const Answers& a) -> std::optional<InputSpec> {
+      auto point = [](const char* prompt, const char* key) { auto s = pt(prompt); s.key = key; return s; };
+      if (!a.has("a")) {
+        auto s = point("Start of axis", "a");
+        s.options = {OptionSpec::toggle("Vertical", false, false)};
+        return s;
+      }
+      if (!a.has("b")) {
+        auto s = point(a.on("Vertical") ? "Height of the helix" : "End of axis", "b");
+        s.orNumber = a.on("Vertical");
+        return s;
+      }
+      if (a.has("r")) return std::nullopt;
+      auto s = point("Radius and start point, or type the radius", "r");
+      s.orNumber = true;
+      s.defaultValue = "10";
+      s.from = a.point("a");
+      s.options = {OptionSpec::toggle("Diameter", false), OptionSpec::list("Mode", {"Turns", "Pitch"}, "Turns"),
+                   OptionSpec::number("Turns", "10"), OptionSpec::number("Pitch", "10"), OptionSpec::list("Twist", {"Right", "Left"}, "Right")};
+      return s;
+    };
+    auto make = [](CommandContext& c) -> NamedShape {
+      const Answers a = c.a();
+      const Vec3 from = a.point("a"), up = c.cplane().normal();
+      Vec3 to;
+      if (a.isNumber("b")) to = from + up * a.number("b");
+      else to = a.on("Vertical") ? from + up * (a.point("b") - from).dot(up) : a.point("b");
+      const Vec3 axis = to - from;
+      if (axis.length() < 1e-9) throw GeometryError("the helix axis needs a length");
+      Vec3 start = c.cplane().xAxis;
+      double radius = 10;
+      if (a.isNumber("r")) radius = a.number("r") * (a.on("Diameter") ? 0.5 : 1);
+      else {
+        const Vec3 k = axis.normalized();
+        Vec3 off = a.point("r") - from;
+        off -= k * off.dot(k);
+        radius = off.length();
+        start = off;
+      }
+      const double turns = a.opt("Mode") == "Pitch" ? axis.length() / std::max(1e-9, a.num("Pitch", 10)) : a.num("Turns", 10);
+      return freshShape(mdl::helix(from, to, radius, turns, a.opt("Twist") == "Left", start), "helix");
+    };
+    d.run = [make](CommandContext& c) { c.addResult(make(c)); };
+    d.preview = [make](CommandContext& c, CommandPreview& out) {
+      if (c.a().has("r")) out.shapes.push_back(make(c).shape);
+    };
+    add(r, std::move(d));
+  }
+  {
+    CommandDef d{"Spiral", {}, "Spiral from one radius to another along an axis; a zero-length axis makes a flat spiral",
           "Curves", Persona::All,
           {pt("Start of axis"), pt("End of axis (same point for a flat spiral)"), num("First radius", "10"),
            num("Second radius", "20"), num("Turns", "5")},
@@ -180,28 +227,130 @@ void registerModellingCommands(CommandRegistry& r) {
             c.addResult(freshShape(mdl::spiral(c.point(0), c.point(1), c.number(2), c.number(3), c.number(4),
                                                c.cplane().normal(), c.cplane().xAxis),
                                    "spiral"));
-          }});
-  add(r, {"Catenary", {}, "Hanging chain between two points, by how far it sags", "Curves", Persona::All,
+          }};
+    d.preview = [](CommandContext& c, CommandPreview& out) { out.shapes.push_back(mdl::spiral(c.point(0), c.point(1), c.number(2), c.number(3), c.number(4), c.cplane().normal(), c.cplane().xAxis)); };
+    add(r, std::move(d));
+  }
+  {
+    CommandDef d{"Catenary", {}, "Hanging chain between two points, by how far it sags", "Curves", Persona::All,
           {pt("Start of catenary"), pt("End of catenary"), num("Sag below the lower end", "10")},
           [](CommandContext& c) {
             c.addResult(freshShape(mdl::catenary(c.point(0), c.point(1), c.number(2), c.cplane().normal()), "catenary"));
-          }});
-  add(r, {"Parabola", {}, "Parabola by vertex, focus and how far it runs out", "Curves", Persona::All,
+          }};
+    d.preview = [](CommandContext& c, CommandPreview& out) { out.shapes.push_back(mdl::catenary(c.point(0), c.point(1), c.number(2), c.cplane().normal())); };
+    add(r, std::move(d));
+  }
+  {
+    CommandDef d{"Parabola", {}, "Parabola by vertex, focus and how far it runs out", "Curves", Persona::All,
           {pt("Vertex"), pt("Focus"), pt("End of parabola")},
           [](CommandContext& c) {
             c.addResult(freshShape(mdl::parabola(c.point(0), c.point(1), c.point(2), c.cplane().normal()), "parabola"));
-          }});
-  add(r, {"Hyperbola", {}, "One branch of a hyperbola by centre, vertex and an end point", "Curves", Persona::All,
-          {pt("Centre"), pt("Vertex"), pt("End of hyperbola")},
-          [](CommandContext& c) {
-            c.addResult(freshShape(mdl::hyperbola(c.point(0), c.point(1), c.point(2), c.cplane().normal()), "hyperbola"));
-          }});
-  add(r, {"Conic", {}, "Conic from start to end, tangent to lines through an apex; rho 0.5 is a parabola", "Curves",
-          Persona::All, {pt("Start of conic"), pt("Apex (where the end tangents meet)"), pt("End of conic"),
-                          [] { InputSpec s = num("Rho", "0.5"); s.typedOnly = true; return s; }()},
-          [](CommandContext& c) {
-            c.addResult(freshShape(mdl::conic(c.point(0), c.point(1), c.point(2), c.number(3)), "conic"));
-          }});
+          }};
+    d.preview = [](CommandContext& c, CommandPreview& out) { out.shapes.push_back(mdl::parabola(c.point(0), c.point(1), c.point(2), c.cplane().normal())); };
+    add(r, std::move(d));
+  }
+  {
+    CommandDef d;
+    d.name = "Hyperbola", d.group = "Curves", d.persona = Persona::All;
+    d.help = "One branch of a hyperbola by centre, focus and end; Vertex (centre, vertex, end), FromVertex (vertex, focus, end), "
+             "FromFoci (both foci, end)";
+    d.inputs = {pt("Centre"), pt("Focus"), pt("End of hyperbola")};
+    d.next = [](const Answers& a) -> std::optional<InputSpec> {
+      auto point = [](const char* prompt, const char* key) { auto s = pt(prompt); s.key = key; return s; };
+      const bool vertex = a.on("FromVertex"), foci = a.on("FromFoci");
+      if (!a.has("p")) {
+        auto s = point(vertex ? "Vertex" : foci ? "First focus" : "Centre", "p");
+        if (!vertex && !foci && !a.on("Vertex"))
+          s.options = {OptionSpec::action("Vertex"), OptionSpec::action("FromVertex"), OptionSpec::action("FromFoci")};
+        return s;
+      }
+      if (!a.has("q")) return point(vertex ? "Focus" : foci ? "Second focus" : a.on("Vertex") ? "Vertex" : "Focus", "q");
+      if (!a.has("end")) return point("End of hyperbola", "end");
+      return std::nullopt;
+    };
+    auto make = [](CommandContext& c) -> NamedShape {
+      const Answers a = c.a();
+      const Vec3 p = a.point("p"), q = a.point("q"), end = a.point("end"), n = c.cplane().normal();
+      Vec3 centre = p, vertex = q;
+      if (a.on("FromFoci")) {   // the difference of the distances to the foci is twice the half-axis
+        centre = (p + q) * 0.5;
+        const double d1 = (end - p).length(), d2 = (end - q).length(), half = std::abs(d1 - d2) / 2;
+        const Vec3 to = (d1 < d2 ? p : q) - centre;
+        if (half < 1e-9 || half >= to.length() - 1e-9) throw GeometryError("no hyperbola with those foci goes through that point");
+        vertex = centre + to.normalized() * half;
+      } else if (a.on("FromVertex")) {
+        const double k = (q - p).length();
+        if (k < 1e-9) throw GeometryError("the focus must be away from the vertex");
+        const Vec3 e = (q - p) / k, rel = end - p;
+        const double u = rel.dot(e), y = (rel - e * u).length();   // u: how far past the vertex, towards the focus
+        const double A = y * y - 4 * k * u, B = -2 * k * u * (u + k), C = -u * u * k * k;
+        const double disc = B * B - 4 * A * C;
+        if (u <= 0 || A <= 1e-12 || disc < 0) throw GeometryError("no hyperbola with that vertex and focus goes through that point");
+        const double half = (-B + std::sqrt(disc)) / (2 * A);
+        vertex = p, centre = p - e * half;
+      } else if (!a.on("Vertex")) {   // centre and focus: the half-axis follows from the end
+        const double f = (q - p).length();
+        if (f < 1e-9) throw GeometryError("the focus must be away from the centre");
+        const Vec3 e = (q - p) / f, rel = end - p;
+        const double x = rel.dot(e), y = (rel - e * x).length(), S = f * f + x * x + y * y;
+        const double half = std::sqrt(std::max(0.0, (S - std::sqrt(std::max(0.0, S * S - 4 * x * x * f * f))) / 2));
+        if (x <= 0 || half < 1e-9 || half >= f - 1e-9) throw GeometryError("no hyperbola with that focus goes through that point");
+        vertex = p + e * half;
+      }
+      return freshShape(mdl::hyperbola(centre, vertex, end, n), "hyperbola");
+    };
+    d.run = [make](CommandContext& c) { c.addResult(make(c)); };
+    d.preview = [make](CommandContext& c, CommandPreview& out) { out.shapes.push_back(make(c).shape); };
+    add(r, std::move(d));
+  }
+  {
+    CommandDef d;
+    d.name = "Conic", d.group = "Curves", d.persona = Persona::All;
+    d.help = "Conic by start, end, apex (where the end tangents meet) and a point it passes through or rho (0.5: a parabola); "
+             "Apex gives start, apex, end";
+    d.inputs = {pt("Start of conic"), pt("End of conic"), pt("Apex"), num("Rho", "0.5")};
+    d.next = [](const Answers& a) -> std::optional<InputSpec> {
+      auto point = [](const char* prompt, const char* key) { auto s = pt(prompt); s.key = key; return s; };
+      const bool apexFirst = a.on("Apex");
+      if (!a.has("s")) {
+        auto s = point("Start of conic", "s");
+        if (!apexFirst) s.options = {OptionSpec::action("Apex")};
+        return s;
+      }
+      if (!apexFirst && !a.has("e")) {
+        auto s = point("End of conic", "e");
+        s.options = {OptionSpec::action("Apex")};
+        return s;
+      }
+      if (!a.has("apex")) return point("Apex (where the end tangents meet)", "apex");
+      if (!a.has("e")) return point("End of conic", "e");
+      if (a.has("rho")) return std::nullopt;
+      auto s = point("Point the curve passes through, or type rho", "rho");
+      s.orNumber = true;
+      s.defaultValue = "0.5";
+      s.rubberBand = false;
+      return s;
+    };
+    auto make = [](CommandContext& c) -> NamedShape {
+      const Answers a = c.a();
+      const Vec3 s = a.point("s"), e = a.point("e"), apex = a.point("apex");
+      double rho = 0.5;
+      if (a.isNumber("rho")) rho = a.number("rho");
+      else if (a.isPoint("rho")) {   // where the point sits in the triangle of start, apex and end
+        const Vec3 u = apex - s, v = e - s, w = a.point("rho") - s;
+        const double uu = u.dot(u), uv = u.dot(v), vv = v.dot(v), wu = w.dot(u), wv = w.dot(v), det = uu * vv - uv * uv;
+        if (det < 1e-12) throw GeometryError("the apex must be off the line from start to end");
+        const double l1 = (wu * vv - wv * uv) / det, l2 = (wv * uu - wu * uv) / det, l0 = 1 - l1 - l2;
+        if (l0 <= 1e-9 || l1 <= 1e-9 || l2 <= 1e-9) throw GeometryError("pick a point inside the triangle of start, apex and end");
+        const double weight = l1 / (2 * std::sqrt(l0 * l2));
+        rho = weight / (1 + weight);
+      }
+      return freshShape(mdl::conic(s, apex, e, rho), "conic");
+    };
+    d.run = [make](CommandContext& c) { c.addResult(make(c)); };
+    d.preview = [make](CommandContext& c, CommandPreview& out) { out.shapes.push_back(make(c).shape); };
+    add(r, std::move(d));
+  }
   add(r, {"ArcBlend", {}, "Two arcs that join two curves at the ends you click, tangent to both", "Curves", Persona::All,
           {curveIn("First curve (near the end to join)"), curveIn("Second curve (near the end to join)")},
           [](CommandContext& c) {
