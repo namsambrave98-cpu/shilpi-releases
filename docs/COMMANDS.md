@@ -26,6 +26,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `ApplyCrv` | ApplyCurves | All | Wrap curves drawn on the XY plane onto a surface, reading x and y as its (u, v) |
 | `ApplyCustomMapping` |  | All | Lay a texture by the U and V of another surface held close |
 | `ApplyCylindricalMapping` |  | All | Wrap a texture round objects like a label round a tin |
+| `ApplyDecal` | Decal | All | Stick a picture on objects, on top of their material: a label, a sign, a logo |
 | `ApplyMesh` |  | All | Lay a mesh's faces out on a surface, following its texture coordinates |
 | `ApplyMeshUVN` |  | All | Lay meshes and points over a surface: their width and depth go along it, their height stands on it |
 | `ApplyOcsMapping` |  | All | Set the axes real-size textures follow on a part: X is the grain |
@@ -59,6 +60,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `Bevel` |  | Model | Cut edges off by a strip of faces |
 | `BlendCrv` | Blend | All | Curve that joins two curves smoothly, at the ends you click |
 | `BlendEdge` |  | Model | Round edges with a curvature-continuous blend (smoother than FilletEdge) |
+| `BlendMaterials` |  | All | Make a material that mixes two others, evenly or by a picture or pattern |
 | `BlendSrf` |  | All | Smooth surface joining two surface edges, with handles for its shape |
 | `Block` | B, BlockDefinition | All | Make a block from objects: kept once, used in many places |
 | `BlockEdit` | EditBlock, Refedit | All | Edit a block in place; every use of it follows |
@@ -182,6 +184,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `DeleteMeshNgons` |  | All | Show the single faces of mesh ngons again |
 | `DeleteSheet` |  | All | Remove a drawing sheet by its number |
 | `DeleteSubCrv` |  | All | Remove the piece of a curve between two points, leaving the rest |
+| `DeleteUnusedMaterials` |  | All | Delete the materials that no object, block, layer or ground uses |
 | `Detail` |  | All | A window on the page that shows the model |
 | `DetailDisplay` |  | All | How a detail draws the model, on screen and in print |
 | `DetailLock` |  | All | Lock details, so their view and scale stay as they are |
@@ -216,6 +219,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `DivideMesh` |  | All | Every face into four, rounding the form (ZBrush Divide) |
 | `Domain` |  | All | The parameter range of a curve or surface |
 | `Dot` | TextDot | All | A small label that always faces you and keeps its size on screen |
+| `DoubleSidedMaterial` |  | All | Make a material that shows one material on the front of faces and another on the back |
 | `DraftAngleAnalysis` |  | All | Colour faces by their draft angle to the construction plane |
 | `DraftAngleAnalysisOff` |  | All | Turn draft angle colours off |
 | `DraftAnglePoint` |  | All | The draft angle of a surface at a point, against the construction plane |
@@ -233,6 +237,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `EdgeContinuity` |  | All | Report gap, tangency and curvature along joined edges, or between two picked edges |
 | `EdgeSrf` |  | All | Surface from 2, 3 or 4 edge curves |
 | `EditClippingDrawings` |  | Model | Change what clipping drawings show |
+| `EditDecal` |  | All | Change a decal of objects by typing |
 | `EditLightByHighlight` |  | Model | Move a light so that its highlight falls where you click, seen from this view |
 | `EditMapping` |  | All | Change a mapping channel by typing numbers |
 | `Ellipse` | El | All | Ellipse by centre and radii, or by Diameter, Corner or FromFoci |
@@ -285,7 +290,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `ExtractRenderMesh` |  | All | Copy the mesh that shaded views show |
 | `ExtractSrf` |  | All | Separate faces from a polysurface or solid |
 | `ExtractSubCrv` |  | All | Copy the piece of a curve between two points as a new curve |
-| `ExtractUVMesh` |  | All | Flat mesh of a mesh's texture coordinates, one unit square large |
+| `ExtractUVMesh` |  | All | Flat mesh of the texture coordinates of objects, one unit square large or at real size |
 | `ExtractWireframe` |  | Model | Curves where a wireframe view draws lines on surfaces and solids |
 | `ExtrudeAlong` |  | Model | Extrude objects along a direction given by two points |
 | `ExtrudeCrv` | Extrude, Ext | Model | Extrude curves straight, square to their own plane (lines and crooked curves along the construction plane normal); Solid=No leaves the ends open |
@@ -422,6 +427,8 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `MatchSrf` |  | All | Change a surface near an untrimmed edge so it meets another surface's edge, or a chain of edges |
 | `Material` |  | All | Set the material of objects |
 | `MaterialByLayer` |  | All | Objects take the material of their layer |
+| `MaterialByParent` |  | All | Parts of a block take the material given to the block |
+| `MaterialFromPictures` |  | All | Make a material from a set of pictures; their names say what each is for (colour, roughness, normal ...) |
 | `Materials` |  | All | The document's materials and the built-in ones (opens the panel in the app) |
 | `Maximize` |  | All | Show the active view alone, or all four again |
 | `MaxViewport` |  | All | Show the active view alone, or all four again |
@@ -568,13 +575,14 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `ReducePolyline` |  | All | Remove polyline corners that lie within a tolerance of a straight run |
 | `RefitTrim` |  | All | Rebuild a surface so a trim edge that crosses it becomes an untrimmed edge |
 | `Reflect` |  | Model | Make a SubD the same on both sides of a plane |
-| `RefreshAllTextures` |  | All | Read the pictures from their files again |
+| `RefreshAllTextures` |  | All | Read the pictures from their files again, after they were changed in another program |
 | `ReleaseFromCage` |  | Model | Let objects go from the cage that bends them; they keep their shape |
 | `RemapCPlane` |  | All | Turn objects from one view's construction plane to another's |
 | `RememberCopyOptions` |  | All | Keep Copy=Yes or Copy=No from one use of a command to the next |
 | `RemoveAllNakedMicroEdges` |  | All | Take very small open edges out of surfaces and polysurfaces |
 | `RemoveControlPoint` |  | All | Take out the control point (on a surface the row) nearest a point; the shape changes a little |
 | `RemoveCrease` |  | Model | Make sharp edges of a SubD smooth again |
+| `RemoveDecal` |  | All | Take decals off objects (0 = all of them) |
 | `RemoveFaceMaterials` |  | All | Take away the materials given to single faces |
 | `RemoveFromGroup` |  | All | Take objects out of their outermost group, leaving the rest of it |
 | `RemoveGuide` |  | All | Take away guide lines |
@@ -598,6 +606,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `Repeat` |  | All | Run the last command again |
 | `ReplaceBlock` |  | All | Swap blocks for another block, in the same places |
 | `ReplaceEdge` |  | All | Remove an edge's trim and trim again from its 3D curve (repairs bad trims) |
+| `ReplacePicture` | RenderReplaceImageFile | All | Use another file for a picture, in every material that shows it |
 | `Rescue3dmFile` |  | All | Bring in what can still be read of a damaged Rhino file |
 | `RescueBlockOrphans` |  | All | Put blocks that nothing uses into the model, side by side |
 | `RevCloud` | RevisionCloud | All | A cloud of arcs round a change, along points you click or a curve |
@@ -765,6 +774,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `SetSnap` |  | All | Set the grid snap spacing |
 | `SetSurfaceTangent` |  | All | Set the direction a surface leaves one of its untrimmed edges |
 | `SetText` | EditText, TextEdit, RTextEdit, RLeaderEdit | All | Change the words of text, a dimension or a leader (<> is the measurement) |
+| `SetTextureOption` |  | All | Change one setting of a texture in a material by typing it |
 | `SetTurntableAnimation` |  | Model | An animation that goes once round the model |
 | `SetUserText` | UserText | All | Attach a key and value to objects (for schedules and product links) |
 | `SetView` |  | All | Look from Top, Bottom, Left, Right, Front, Back or Perspective |
@@ -852,7 +862,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `Sweep2` |  | All | Surface from cross sections swept along two rails |
 | `Symmetry` |  | Model | Mirror a curve or a surface so that the two halves join smoothly |
 | `SynchronizeCPlanes` |  | All | Use the active view's construction plane in every view |
-| `SynchronizeRenderColors` |  | All | Give objects a plain material of the colour they are drawn in |
+| `SynchronizeRenderColors` |  | All | Give the materials of objects the colour the objects are drawn in; what has none gets a plain one |
 | `SynchronizeViews` |  | All | Give the parallel views the active view's centre and scale |
 | `Table` |  | All | A table of words and figures; the first row is its heading |
 | `Taper` |  | All | Narrow or widen objects along an axis |

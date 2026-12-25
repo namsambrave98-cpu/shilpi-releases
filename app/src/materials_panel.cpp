@@ -1320,6 +1320,14 @@ void MaterialsPanel::mappingPage(const std::vector<ObjectId>& picked) {
         if (ImGui::Selectable("Along the surface", k.ray)) apply([](TextureMapping& m) { m.ray = true; });
         ImGui::EndCombo();
       }
+      props::row("");
+      if (ImGui::SmallButton("Fit again")) host_.run("EditMapping " + std::to_string(channel_) + " Fit");
+      ImGui::SameLine();
+      if (ImGui::SmallButton("Equal")) host_.run("EditMapping " + std::to_string(channel_) + " EqualSize");
+      hint("The same size all ways");
+      ImGui::SameLine();
+      if (ImGui::SmallButton("Picture's shape")) host_.run("EditMapping " + std::to_string(channel_) + " PictureShape");
+      hint("In the proportions of the picture that the material shows by this channel");
       if (k.type == MappingType::Planar) {
         props::row("Keep depth (UVW)");
         bool on = k.uvw;

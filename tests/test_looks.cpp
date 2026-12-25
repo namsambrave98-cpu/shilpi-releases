@@ -281,6 +281,25 @@ TEST_CASE("looks: a stretched part keeps its unwrapped texture at real size") {
   CHECK(places.size() == uv.size() / 2);
 }
 
+TEST_CASE("looks: a mapping is fitted again, evened out and renumbered") {
+  Document d;
+  auto a = run(d, "Box 0,0,0 200,100 50");
+  const auto id = pictureMaterial(d, "Wide", halves("wide.png", {1, 1, 1}, {2, 2, 2}));   // 8 x 4
+  assignMaterial(d, {a}, id);
+  run(d, "ApplyPlanarMapping " + ref(a) + " enter World UV 1");
+  auto size = [&](int ch = 1) { return d.get(a)->mapping->channel(ch)->size; };
+  run(d, "EditMapping " + ref(a) + " enter 1 EqualSize");
+  CHECK(size().y == doctest::Approx(200));
+  run(d, "EditMapping " + ref(a) + " enter 1 PictureShape");
+  CHECK(size().y == doctest::Approx(100));
+  run(d, "EditMapping " + ref(a) + " enter 1 Size 30 20 10");
+  run(d, "EditMapping " + ref(a) + " enter 1 Fit");
+  CHECK(size().x == doctest::Approx(200));
+  run(d, "EditMapping " + ref(a) + " enter 1 Channel 5 0 0");
+  CHECK_FALSE(d.get(a)->mapping->channel(1));
+  CHECK(size(5).x == doctest::Approx(200));
+}
+
 TEST_CASE("looks: every mapping works on meshes too") {
   Document d;
   auto ball = run(d, "MeshSphere 0,0,0 100");

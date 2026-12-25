@@ -4,6 +4,7 @@
 #include <akriti/mapping.hpp>
 #include <akriti/mesh.hpp>
 #include <akriti/materials.hpp>
+#include <akriti/pictures.hpp>
 
 #include <BRepAdaptor_Surface.hxx>
 #include <TopExp.hxx>
@@ -22,6 +23,14 @@ InputSpec onlyWhenPicked(InputSpec s, std::size_t choiceIndex) {
   s.when = [choiceIndex](const std::vector<InputValue>& v) {
     auto* t = choiceIndex < v.size() ? std::get_if<std::string>(&v[choiceIndex]) : nullptr;
     return t && *t == "Pick";
+  };
+  return s;
+}
+// Numbers that some settings have no use for.
+InputSpec unlessWhole(InputSpec s) {
+  s.when = [](const std::vector<InputValue>& v) {
+    auto* t = v.size() > 2 ? std::get_if<std::string>(&v[2]) : nullptr;
+    return !t || (*t != "Fit" && *t != "EqualSize" && *t != "PictureShape");
   };
   return s;
 }
@@ -333,12 +342,15 @@ void registerMappingCommands(CommandRegistry& r) {
             c.print(std::to_string(n) + " channel(s) removed");
           }});
   add(r, {"EditMapping", {}, "Change a mapping channel by typing numbers", group, Persona::All,
-          {objs("Objects", cuttable), channelInput(), choice("Setting", {"Size", "Position", "Repeat", "Offset", "Rotation", "Turn"}, "Size"),
-           num("X or U"), num("Y or V"), num("Z or W", "0")},
+          {objs("Objects", cuttable), channelInput(), choice("Setting", {"Size", "Position", "Repeat", "Offset", "Rotation", "Turn", "Fit", "EqualSize", "PictureShape", "Channel"}, "Size"),
+           unlessWhole(num("X or U (for Channel its new number)")), unlessWhole(num("Y or V", "0")), unlessWhole(num("Z or W", "0"))},
           [](CommandContext& c) {
             const int ch = channelOf(c, 1);
             const std::string k = c.text(2);
-            Vec3 v{c.number(3), c.number(4), c.number(5)};
+            const bool whole = k == "Fit" || k == "EqualSize" || k == "PictureShape";
+            const Vec3 v = whole ? Vec3{} : Vec3{c.number(3), c.number(4), c.number(5)};
+            const int to = k == "Channel" ? int(std::lround(v.x)) : 0;
+            if (k == "Channel" && (to < 1 || to > 99999)) throw GeometryError("a mapping channel is a number from 1 up");
             for (auto id : c.objects(0)) {
               auto o = c.doc().get(id);
               TextureMapping m;
@@ -348,7 +360,28 @@ void registerMappingCommands(CommandRegistry& r) {
                 auto keep = [](double now, double want) { return want == 0 ? now : std::copysign(std::abs(want), now); };
                 m.size = {keep(m.size.x, v.x), keep(m.size.y, v.y), keep(m.size.z, v.z)};
               } else if (k == "Position") m.frame.origin = v;
-              else if (k == "Repeat") m.repeat = {v.x == 0 ? 1 : v.x, v.y == 0 ? 1 : v.y, v.z == 0 ? 1 : v.z};
+              else if (k == "Channel") {
+                if (!o->mapping || !o->mapping->channel(ch) || to == ch) continue;
+                if (o->mapping->channel(to)) throw GeometryError("object " + std::to_string(id) + " has a mapping on channel " + std::to_string(to) + " already");
+                mapping::removeChannel(c.doc(), id, ch);
+                m.channel = to;
+              } else if (k == "Fit") {
+                if (m.type != MappingType::Planar && m.type != MappingType::Box && m.type != MappingType::Cylindrical && m.type != MappingType::Spherical) continue;
+                const TextureMapping f = mapping::fit(m.type, m.frame, mapping::shapePoints(o->shape));
+                m.frame = f.frame, m.size = {f.size.x, f.size.y, std::copysign(f.size.z, m.size.z)};
+              } else if (k == "EqualSize") {
+                const double most = std::max({std::abs(m.size.x), std::abs(m.size.y), m.type == MappingType::Planar ? 0.0 : std::abs(m.size.z)});
+                m.size = {most, most, std::copysign(most, m.size.z)};
+              } else if (k == "PictureShape") {
+                // As high as the picture on it asks for, so that nothing in it is stretched.
+                int w = 0, h = 0;
+                if (auto q = materialOf(c.doc(), *o))
+                  for (auto& t : q->tex)
+                    if (!w && t.active() && t.channel == ch && t.pattern == TexturePattern::Image)
+                      if (auto b = pictureBytes(c.doc(), t.image)) pictures::size(*b, w, h);
+                if (w < 1 || h < 1) throw GeometryError("the material of object " + std::to_string(id) + " shows no picture by this channel");
+                (m.type == MappingType::Planar ? m.size.y : m.size.z) = m.type == MappingType::Planar ? m.size.x * h / w : std::copysign(m.size.x * (m.type == MappingType::Box ? 1 : kPi) * h / w, m.size.z);
+              } else if (k == "Repeat") m.repeat = {v.x == 0 ? 1 : v.x, v.y == 0 ? 1 : v.y, v.z == 0 ? 1 : v.z};
               else if (k == "Offset") m.offset = v;
               else if (k == "Rotation") m.rotation = v;
               else {

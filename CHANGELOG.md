@@ -1,5 +1,20 @@
 # Changes
 
+## Next
+- Materials: nothing gets lost any more. Deleting unused materials keeps those in blocks, on empty layers, on the ground and in blends;
+  deleting one keeps the panorama; deleting and merging reach the parts of blocks. A material for an object leaves its single faces' own
+  (before, it wiped them). `SynchronizeRenderColors` changes the colour only. A change of type keeps what fits and names what it drops.
+- Texture sizes are true millimetres in files of any unit. Files from before keep the look of sizes you set; untouched library materials
+  in files not in mm show at their real size now.
+- New: decals, two-sided and blended materials, materials by parent for blocks, tinted reflections and sheen, light inside, brushed
+  highlights, clearness of its own, picture adjustments and colour mask, materials from a set of pictures, your own library, TIFF, HDR,
+  EXR and DDS pictures, `RefreshAllTextures` that reads changed files, `ReplacePicture`.
+- Texture mapping and `Unwrap` work on meshes; several parts on one picture; meshes as the source of a custom mapping. UV editor: single points,
+  pins, relax, exact values, link to the model, PNG outline.
+- .3dm: unwrapped and custom mappings from Rhino, normal maps, cut-outs, by parent, decals, world textures, face materials on SubD; changes made in
+  Rhino win.
+- Finished pictures: normal maps lean the right way; box, cylinder and ball mappings along the normal look as they do in the views.
+
 ## 0.4.0 (25 Dec 2026)
 - 2D: DWG saving fixes, older CAD (SHX) fonts, mixed formatting inside one text, real tables
   (TABLEOBJECTS, off), more script and command line checks. PURGE keeps what only sheets use.

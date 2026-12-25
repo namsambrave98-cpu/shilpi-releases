@@ -534,6 +534,18 @@ in this file; *Library* opens about 70 ready ones (woods, metals, stone, brick, 
   concrete, fabric and more) or a picture of your own. The picture is kept inside the file.
 - **Laid at real size:** *Size* is the width of one repeat in millimetres. Wood runs along the length of a part, shows its end
   grain, and turns with the part. *GrainDirection* or *Turn the grain* sets it another way.
+- Sizes are millimetres in every file, whatever its unit. An object's new material leaves single faces that have one of their own;
+  *Remove them all* in Properties (`RemoveFaceMaterials`) takes those away.
+- **From pictures you downloaded:** *... > From a folder of pictures*. Colour, roughness, metallic, normal and the rest are found by
+  their names (`MaterialFromPictures`). Pictures can be PNG, JPG, BMP, TGA, TIFF, HDR, EXR, DDS, GIF or PSD. Drop one on an object in a view to show it there.
+- **Two in one:** the types *DoubleSided* (one material for the front of a surface, one for the back) and *Blend* (one over another, evenly
+  or by a picture).
+- **Blocks:** `MaterialByParent` makes a block's parts take the material given to each use of the block.
+- **Decals:** `ApplyDecal` sticks a label, sign or logo on objects, flat, round a cylinder, on a ball or over a surface. *Properties > Material >
+  Decals* lists them: transparency, which side, place, size and order.
+- **Pictures painted in another program:** `ExportBitmaps` saves them, `RefreshAllTextures` reads the changed ones again, `ReplacePicture` puts another
+  file in place of one. A red corner in the Materials panel marks a material whose picture can't be found.
+- **Your own library:** right-click a material, *Add to my library*. It is then in *Library > Yours* for every file.
 - Typed: `AssignMaterial`, `AssignTexture`, `NewMaterial`, `SetMaterial`, `SetMaterialTexture`, `SelMaterialName`,
   `RenderMergeIdenticalMaterials`, `ExportMaterial` and `ImportMaterial` (one material as an `.akm` file).
 
@@ -555,7 +567,10 @@ a rotation, and an object can have several, one to a channel. A texture uses the
 
 - *Handles* (`MappingWidget`) shows the mapping in the views: arrows move it, arcs turn it, squares size it.
 - `Unwrap` lays the faces flat, cut along edges you pick or by itself. `UVEditor` then moves, turns, sizes and packs the
-  pieces over the picture, and saves their outline as a picture to paint on.
+  pieces over the picture, and saves their outline as a drawing or a picture to paint on. *Points* moves single points; *Pin* holds them
+  while *Relax* lays the rest flat again.
+- Meshes are mapped and unwrapped like surfaces. `Unwrap` with *Together* lays several parts on one picture.
+- Real-size textures with channel 0 always go by the part's own axes, whatever mappings it has.
 - The mapping goes with the object when it is moved, turned, scaled or mirrored.
 
 ## Files
@@ -566,8 +581,9 @@ which keeps everything, including the node graph, materials and the pictures the
 STEP, IGES, STL, DXF and SVG — all objects or only the selection — and PDF
 (the drawing sheets, or the Top view when there are none).
 
-Materials, their pictures and the texture mapping also go through `.3dm`. Patterns are written as pictures, so other
-programs show them too.
+Materials, their pictures, decals and the texture mapping also go through `.3dm`. Patterns are written as pictures, so other
+programs show them too. What was changed in Rhino is kept when the file comes back. A blend goes to Rhino as a mean of its two
+materials and a two-sided material as its front; Shilpi reads both back whole.
 
 `Worksession Attach` shows another file behind this one: locked, but there to snap to. `Worksession Refresh` reads it again after someone has saved it. `STEPTree`, `StepUnitsAndTolerance` and `IGESStudy` tell what is in such a file before you open it, and `Rescue3dmFile` brings in what can still be read of a damaged Rhino file.
 
