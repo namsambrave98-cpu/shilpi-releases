@@ -289,6 +289,20 @@ void addFontFolder(const std::string& utf8Path) {
   std::erase_if(gOpen, [](auto& f) { return !f.second; });   // the ones not found yet may be here
 }
 
+bool fontThere(const std::string& name) {
+  std::string stem = lower(name);
+  if (auto k = stem.rfind('.'); k != std::string::npos && stem.size() - k == 4) {
+    if (stem.substr(k) == ".shx") return true;
+    stem.resize(k);
+  }
+  stem = squash(stem);
+  auto& files = fontFiles();
+  if (files.count(stem) || stem.empty() || stem == "arial" || stem == "simplex" || stem == "romans" || stem == "txt") return true;
+  for (auto& [fam, file] : kFamilies)
+    if (stem == fam && files.count(file)) return true;
+  return false;
+}
+
 std::vector<std::string> fontNames() {
   std::vector<std::string> out{"simplex.shx", "romans.shx", "txt.shx"};
   for (auto& [k, p] : fontFiles()) out.push_back(utf8(p.filename()));

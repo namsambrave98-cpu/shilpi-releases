@@ -22,8 +22,20 @@ namespace {
 ImU32 u32(const Color& c, int alpha = 255) { return IM_COL32(c.r, c.g, c.b, alpha); }
 }  // namespace
 
-void App::drawAnnotation(ViewPanel& v, ImDrawList* dl, ObjectId id, const Annotation& a, const Color& c, const Projector& proj) const {
+void App::drawAnnotation(ViewPanel& v, ImDrawList* dl, ObjectId id, const Annotation& given, const Color& c, const Projector& proj) const {
   const float u = uiPx();
+  // Letters that turn to the viewer, or that would be read in a mirror from this side.
+  std::optional<Annotation> turned;
+  if (given.kind != "Dot" && !given.runs.empty() && !given.styled.count("OnPage")) {
+    const Plane sc{v.cam.eye(), v.cam.right(), v.cam.up()};
+    if (id != kNoObject) turned = annotation::facing(given, sc.xAxis, sc.yAxis);
+    const Annotation& now = turned ? *turned : given;
+    const auto& r = now.runs.front();
+    const Vec3 up = now.plane.normal().cross(r.dir).normalized() * r.height;
+    ImVec2 p, q, s;
+    if (proj(r.at, p) && proj(r.at + r.dir * r.height, q) && proj(r.at + up, s) && (q.x - p.x) * (s.y - p.y) - (q.y - p.y) * (s.x - p.x) > 1e-6f) turned = annotation::turnedOver(now);
+  }
+  const Annotation& a = turned ? *turned : given;
   auto polygon = [&](const std::vector<Vec3>& loop, ImU32 colour) {
     std::vector<ImVec2> q;
     for (auto& p : loop) {
@@ -68,7 +80,7 @@ void App::drawAnnotation(ViewPanel& v, ImDrawList* dl, ObjectId id, const Annota
   for (int i = 0; i < int(a.runs.size()); ++i) {
     auto& r = a.runs[std::size_t(i)];
     if (r.text.empty()) continue;
-    const double w = annotation::textWidth(a, r.text) * r.height;
+    const double w = annotation::textWidth(a, r.text, r.look) * r.height;
     const Vec3 up = n.cross(r.dir).normalized(), start = r.at - r.dir * (r.align < 0 ? 0 : r.align == 0 ? w / 2 : w);
     ImVec2 b, e, t;
     if (!proj(start, b) || !proj(start + r.dir * w, e) || !proj(start + up * r.height, t)) continue;

@@ -21,6 +21,7 @@ struct StyleBook {
   std::function<void(const std::string&, const std::string&)> rename;
   std::function<void(const std::string&)> remove;
   std::function<void(const std::string&)> say;
+  std::function<void()> bring;         // from another file; without it there is no button
 };
 struct StyleState {
   std::string selected, typed;

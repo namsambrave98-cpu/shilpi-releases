@@ -11,7 +11,7 @@
 
 #include <doctest.h>
 
-#include "test_tmp.hpp"
+#include "temp_file.hpp"
 
 #include <TopExp_Explorer.hxx>
 
@@ -438,4 +438,95 @@ TEST_CASE("Fields are put into text by name; a style is made from one note") {
   CHECK(note(d, a).style == "Large");
   CHECK(annotation::number(note(d, a), "TextHeight") == 9);
   CHECK(annotation::number(note(d, b), "TextHeight") == 6);
+}
+
+TEST_CASE("Words of one text can look different; fractions can be stacked") {
+  Document d;
+  auto t = one(d, "Text 0,0 \"plain <b>bold</b> <i>lean</i> 5[[1/2]] <u>under</u>\"");
+  const auto& n = note(d, t);
+  CHECK(says(d, t) == "plain bold lean 5 1/2 under");
+  int bold = 0, lean = 0, small = 0;
+  for (auto& r : n.runs) bold += r.look == 1, lean += r.look == 2, small += r.height < n.height * 0.9;
+  CHECK(bold == 1);
+  CHECK(lean == 1);
+  CHECK(small == 2);
+  CHECK_FALSE(annotation::plainFont(n));
+  // Lines: one between the figures, one under the last word.
+  int lines = 0;
+  for (TopExp_Explorer e(d.get(t)->shape, TopAbs_EDGE); e.More(); e.Next()) ++lines;
+  CHECK(lines == 2);
+  run(d, "AnnotationOverride " + ref(t) + " enter WrapWidth 30");
+  CHECK(says(d, t).find('\n') != std::string::npos);
+  CHECK(note(d, t).runs[0].at.x == doctest::Approx(0));
+
+  auto a = one(d, "Dim 0,0 133.35,0 60,-30");
+  for (auto* s : {"LengthUnits Inches", "LengthFormat Fractional"}) run(d, "AnnotationOverride " + ref(a) + " enter " + s);
+  CHECK(says(d, a) == "5 1/4");
+  CHECK(note(d, a).runs.size() == 1);
+  run(d, "AnnotationOverride " + ref(a) + " enter StackFractions Yes");
+  CHECK(says(d, a) == "5 1/4");
+  CHECK(note(d, a).runs.size() == 3);
+  // The second unit has the tolerance as well.
+  auto b = one(d, "Dim 0,0 254,0 60,-60");
+  for (auto* s : {"Tolerance Symmetrical", "ToleranceUpper 2.54", "Alternate Yes", "AltUnits Inches", "AltFormat Decimal"}) run(d, "AnnotationOverride " + ref(b) + " enter " + s);
+  CHECK(says(d, b) == "254 \xC2\xB1" "2.54 [10 \xC2\xB1" "0.1]");
+}
+
+TEST_CASE("Letters are turned round for whoever stands behind them, or towards the view") {
+  Document d;
+  auto t = one(d, "Text 0,0 \"one\\ntwo words\"");
+  const auto& n = note(d, t);
+  auto b = annotation::turnedOver(n);
+  REQUIRE(b);
+  CHECK(b->plane.normal().z == doctest::Approx(-1));
+  CHECK(b->runs[0].dir.x == doctest::Approx(-1));
+  const auto p = annotation::textBox(n), q = annotation::textBox(*b);
+  CHECK(std::min(q[0].x, q[1].x) == doctest::Approx(std::min(p[0].x, p[1].x)));
+  CHECK(std::max(q[0].x, q[1].x) == doctest::Approx(std::max(p[0].x, p[1].x)));
+  CHECK_FALSE(annotation::facing(n, {0, 1, 0}, {0, 0, 1}));
+  run(d, "AnnotationOverride " + ref(t) + " enter FaceView Yes");
+  auto f = annotation::facing(note(d, t), {0, 1, 0}, {0, 0, 1});
+  REQUIRE(f);
+  CHECK(f->runs[1].dir.y == doctest::Approx(1));
+  CHECK(annotation::textBox(*f)[0].x == doctest::Approx(0));
+  run(d, "AnnotationOverride " + ref(t) + " enter ReadsFromBehind No");
+  CHECK_FALSE(annotation::turnedOver(note(d, t)));
+}
+
+TEST_CASE("Hatches are matched; patterns are chosen from a file, renamed and deleted") {
+  Document d;
+  auto r = one(d, "Rectangle 0,0 100,60"), q = one(d, "Rectangle 200,0 300,60");
+  const std::string f = tempFile("akriti_patterns.pat");
+  std::ofstream(f) << "*One, x\n0, 0,0, 0,10\n*Two, y\n90, 0,0, 0,5\n";
+  run(d, "ImportHatchPatterns \"" + f + "\" Millimetres two");
+  CHECK(d.hatch("Two"));
+  CHECK_FALSE(d.hatch("One"));
+  auto h = one(d, "Hatch " + ref(r) + " enter Pattern=Two Scale=2 enter"), k = one(d, "Hatch " + ref(q) + " enter Pattern=Solid enter");
+  run(d, "MatchHatch " + ref(k) + " enter " + ref(h));
+  CHECK(d.get(k)->drafting->hatch == "Two");
+  CHECK(fill(d, k).scale == 2);
+  run(d, "RenameHatchPattern Two Boards");
+  CHECK(d.get(k)->drafting->hatch == "Boards");
+  CHECK_THROWS(run(d, "DeleteHatchPattern Boards"));
+  // The same name again from a file: what is drawn with it is drawn again.
+  std::ofstream(f) << "*Boards, y\n90, 0,0, 0,20\n";
+  const double before = geom::length(d.get(h)->shape);
+  run(d, "ImportHatchPatterns \"" + f + "\" Millimetres");
+  CHECK(geom::length(d.get(h)->shape) < before * 0.5);
+  run(d, "HatchEdit " + ref(h) + " " + ref(k) + " enter Pattern=Solid enter");
+  run(d, "DeleteHatchPattern Boards");
+  CHECK_FALSE(d.hatch("Boards"));
+}
+
+TEST_CASE("Text is turned as it is placed; clouds have the number of arcs asked for") {
+  Document d;
+  auto t = one(d, "Text Rotation=90 0,0 Up");
+  CHECK(note(d, t).runs[0].dir.y == doctest::Approx(1));
+  auto c = one(d, "RevCloud Divide=12 0,0 100,0 100,50 0,50 enter");
+  int n = 0;
+  for (TopExp_Explorer e(d.get(c)->shape, TopAbs_EDGE); e.More(); e.Next()) ++n;
+  CHECK(n == 12);
+  auto o = run(d, "TextObject Output=Curves 0,0 I");
+  REQUIRE(!o.empty());
+  CHECK(d.get(o[0])->userText.at("Text") == "I");
 }

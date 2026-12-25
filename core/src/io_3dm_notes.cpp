@@ -1,4 +1,5 @@
-#include <akriti/annotation.hpp>
+#include "annotation_internal.hpp"
+#include <akriti/draft/text.hpp>
 #include <akriti/commands.hpp>
 #include <akriti/drafting.hpp>
 #include <akriti/hatching.hpp>
@@ -143,6 +144,9 @@ int powerOf(const std::string& fraction) {  // "1/16" is 2 to the minus 4
 }
 std::string fractionOf(int power) { return power <= 0 ? "1" : "1/" + std::to_string(1 << std::min(power, 6)); }
 
+using TV = ON::TextVerticalAlignment;
+const std::initializer_list<Pair> kLeaderPlaces{{"Middle", int(TV::Middle)}, {"Above", int(TV::Bottom)}, {"Above", int(TV::BottomOfBoundingBox)}, {"Top", int(TV::Top)}, {"FirstLine", int(TV::MiddleOfTop)}, {"LastLine", int(TV::MiddleOfBottom)}};
+
 // A style object that says what the settings say. Lengths in mm.
 void write(ON_DimStyle& s, const Settings& set) {
   Annotation a;  // the standard values, with the settings over them
@@ -171,6 +175,11 @@ void write(ON_DimStyle& s, const Settings& set) {
   s.SetFixedExtensionLenOn(n("ExtensionLength") > 0);
   if (n("ExtensionLength") > 0) s.SetFixedExtensionLen(n("ExtensionLength"));
   s.SetDimExtension(n("LineBeyond"));
+  s.SetForceDimLine(on("LineBetween"));
+  s.SetDrawForward(on("ReadsFromBehind"));
+  s.SetTextOrientation(on("FaceView") ? ON::TextOrientation::InView : ON::TextOrientation::InPlane);
+  s.SetStackFractionFormat(on("StackFractions") ? ON_DimStyle::stack_format::StackHorizontal : ON_DimStyle::stack_format::None);
+  s.SetStackHeightScale(n("FractionHeight"));
   s.SetBaselineSpacing(n("BaselineSpacing"));
   s.SetCenterMarkStyle(ON_DimStyle::centermark_style(find(kCentre, v("CentreMark"))));
   s.SetCenterMark(n("CentreMarkSize"));
@@ -219,7 +228,7 @@ void write(ON_DimStyle& s, const Settings& set) {
   s.SetLeaderCurveType(ON_DimStyle::leader_curve_type(find(kLeader, v("LeaderLine"))));
   s.SetLeaderHasLanding(on("Landing"));
   s.SetLeaderLandingLength(n("LandingLength"));
-  s.SetLeaderTextVerticalAlignment(v("LeaderTextPlace") == "Above" ? ON::TextVerticalAlignment::Bottom : ON::TextVerticalAlignment::Middle);
+  s.SetLeaderTextVerticalAlignment(ON::TextVerticalAlignment(find(kLeaderPlaces, v("LeaderTextPlace"))));
   s.SetLeaderContentAngleStyle(ON_DimStyle::ContentAngleStyle(find(kTurns, v("LeaderTextAngle"))));
 }
 
@@ -252,6 +261,11 @@ Settings read(const ON_DimStyle& s, double mm) {
   length("ExtensionOffset", s.ExtOffset());
   length("ExtensionLength", s.FixedExtensionLenOn() ? s.FixedExtensionLen() : 0);
   length("LineBeyond", s.DimExtension());
+  o["LineBetween"] = yes(s.ForceDimLine());
+  o["ReadsFromBehind"] = yes(s.DrawForward());
+  o["FaceView"] = yes(s.TextOrientation() == ON::TextOrientation::InView);
+  o["StackFractions"] = yes(s.StackFractionFormat() != ON_DimStyle::stack_format::None);
+  if (s.StackHeightScale() > 0) o["FractionHeight"] = num(s.StackHeightScale());
   length("BaselineSpacing", s.BaselineSpacing());
   o["CentreMark"] = find(kCentre, int(s.CenterMarkStyle()));
   length("CentreMarkSize", s.CenterMark());
@@ -306,7 +320,7 @@ Settings read(const ON_DimStyle& s, double mm) {
   o["LeaderLine"] = find(kLeader, int(s.LeaderCurveType()));
   o["Landing"] = yes(s.LeaderHasLanding());
   length("LandingLength", s.LeaderLandingLength());
-  o["LeaderTextPlace"] = s.LeaderTextVerticalAlignment() >= ON::TextVerticalAlignment::MiddleOfBottom ? "Above" : "Middle";
+  o["LeaderTextPlace"] = s.LeaderTextVerticalAlignment() == ON::TextVerticalAlignment::BottomOfTop ? "FirstLine" : find(kLeaderPlaces, int(s.LeaderTextVerticalAlignment()));
   o["LeaderTextAngle"] = find(kTurns, int(s.LeaderContentAngleStyle()));
   return o;
 }
@@ -355,6 +369,87 @@ std::string textIn(const ON_wString& w) {
   return o;
 }
 
+// The words of a Rhino text with what looks different in them, or as they are when all of it looks the same.
+std::string formatted(const ON_Annotation& n, const std::string& plain) {
+  auto* content = n.Text();
+  auto* runs = content ? content->TextRuns(true) : nullptr;
+  if (!runs) return plain;
+  using R = ON_TextRun::RunType;
+  int first = -1;
+  bool mixed = false;
+  std::string out, bare;
+  int look = 0, base = 0;
+  auto change = [&](int to) {
+    static const std::pair<int, const char*> tags[] = {{1, "b"}, {2, "i"}, {4, "u"}};
+    for (auto& [bit, t] : tags)
+      if ((look & bit) != (to & bit)) out += std::string("<") + (to & bit ? "" : "/") + t + ">";
+    look = to;
+  };
+  auto lookOf = [](const ON_TextRun& r) {
+    const ON_Font* f = r.Font();
+    return f ? (f->IsBold() ? 1 : 0) | (f->IsItalic() ? 2 : 0) | (f->IsUnderlined() ? 4 : 0) : 0;
+  };
+  for (int i = 0; i < runs->Count(); ++i) {
+    const ON_TextRun* r = (*runs)[i];
+    if (!r) continue;
+    if (r->Type() == R::kNewline || r->Type() == R::kSoftreturn || r->Type() == R::kParagraph) {
+      if (first >= 0) change(base);
+      out += '\n', bare += '\n';
+      continue;
+    }
+    if (r->IsStacked() == ON_TextRun::Stacked::kStacked) {
+      std::string f = utf8(r->TextString());
+      f.erase(0, std::min(f.find_first_not_of(' '), f.size()));
+      if (f.find('/') == std::string::npos) return plain;
+      out += "[[" + f + "]]", bare += f, mixed = true;
+      continue;
+    }
+    if (r->Type() != R::kText && r->Type() != R::kField) continue;
+    const int now = lookOf(*r);
+    if (first < 0) first = base = look = now;             // the look of the whole is the style's
+    mixed |= now != first;
+    const std::string s = utf8(r->TextString());
+    change(now);
+    out += s, bare += s;
+  }
+  if (!mixed) return plain;
+  change(base);
+  auto squeezed = [](std::string s) {
+    std::erase_if(s, [](unsigned char c) { return std::isspace(c) || c == '[' || c == ']'; });
+    return s;
+  };
+  if (squeezed(bare) != squeezed(plain)) return plain;    // something in it is not known here: nothing is lost this way
+  while (!out.empty() && out.back() == '\n') out.pop_back();
+  return out;
+}
+// Words with <b>, <i> and <u> in them, as Rhino has such text: RTF.
+ON_wString marked(const std::string& s, const std::string& font) {
+  int look = 0;
+  std::string head = "{\\rtf1\\deff0{\\fonttbl{\\f0 " + font + ";}}\\f0 ", out;
+  bool any = false;
+  std::size_t p = 0;
+  int was = 0;
+  while (true) {
+    const auto e = s.find('\n', p);
+    for (auto& b : annotation::bits(s.substr(p, e == std::string::npos ? e : e - p), look)) {
+      if (b.look != was) {
+        for (auto [bit, t] : {std::pair{1, "\\b"}, std::pair{2, "\\i"}, std::pair{4, "\\ul"}})
+          if ((b.look & bit) != (was & bit)) out += std::string(t) + (b.look & bit ? " " : bit == 4 ? "none " : "0 ");
+        was = b.look;
+      }
+      any |= b.look || !b.lower.empty();
+      for (char32_t c : draft::decode(b.lower.empty() ? b.text : "[[ " + b.text + "/" + b.lower + "]]"))
+        if (c == '\\' || c == '{' || c == '}') out += '\\', out += char(c);
+        else if (c < 0x80) out += char(c);
+        else if (c < 0x10000) out += "\\u" + std::to_string(int(std::int16_t(c))) + "?";
+        else out += '?';
+    }
+    if (e == std::string::npos) break;
+    out += "\\par ", p = e + 1;
+  }
+  return any ? wide(head + out + "}") : textOut(s);   // the space after [[ : openNURBS drops the first letter there when it writes
+}
+
 // An annotation from Rhino's. `parent`: the settings of its style.
 std::optional<Annotation> parse(const ON_Geometry& g, const std::string& style, const Settings& parent, const ON_DimStyle& parentStyle, double k, double mm) {
   Annotation a;
@@ -389,7 +484,7 @@ std::optional<Annotation> parse(const ON_Geometry& g, const std::string& style, 
     a.measureScale = d->DistanceScale() > 0 ? d->DistanceScale() : 1;
     if (!d->UseDefaultTextPoint() && d->TextPoint().IsValid()) a.textAt = on(d->TextPoint());
   } else {
-    a.text = textIn(n->PlainTextWithFields());
+    a.text = formatted(*n, textIn(n->PlainTextWithFields()));
   }
   if (auto* d = ON_DimLinear::Cast(n)) {
     a.points = {on(d->DefPoint1()), on(d->DefPoint2()), on(d->DimlinePoint())};
@@ -627,12 +722,12 @@ ON_Object* Writer::Impl::note(const Annotation& src, ON_3dmObjectAttributes& att
     std::vector<ON_3dPoint> pts;
     for (auto& q : p) pts.push_back(P(q));
     auto* d = new ON_Leader();
-    d->Create(textOut(a.text), &parent, int(pts.size()), pts.data(), planeOf(p.at(0), H, n), false, 0);
+    d->Create(marked(a.text, annotation::value(a, "Font")), &parent, int(pts.size()), pts.data(), planeOf(p.at(0), H, n), false, 0);
     out = d;
   } else {
     auto* d = new ON_Text();
     const double wrap = one("WrapWidth");
-    d->Create(textOut(a.text), has ? &full : &parent, planeOf(p.at(0), H, n), wrap > 0, wrap, 0);
+    d->Create(marked(a.text, annotation::value(a, "Font")), has ? &full : &parent, planeOf(p.at(0), H, n), wrap > 0, wrap, 0);
     d->SetDimensionStyleId(id);
     d->SetAlignment(full.TextHorizontalAlignment(), full.TextVerticalAlignment());
     out = d;

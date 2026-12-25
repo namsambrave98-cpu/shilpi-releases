@@ -9,6 +9,8 @@
 #include <cstdio>
 #include <fstream>
 #include <memory>
+#include <set>
+#include <sstream>
 
 namespace ak {
 
@@ -50,6 +52,7 @@ std::vector<Opt> looks(const Answers& a, const Object* now = nullptr) {
   o.push_back(Opt::text("Colours", all).as("Gradient colours, two or more"));
   o.push_back(Opt::number("Repeat", num9(g.repeat)).as("Times the colours are repeated"));
   o.push_back(Opt::toggle("Reflect", g.reflect).as("Every other time backwards"));
+  for (std::size_t i = o.size() - 4; i < o.size(); ++i) o[i].remember = false;   // a pattern asked for next time is not hidden by it
   o.push_back(Opt::toggle("Outline", now && now->drafting->fill->border).as("Draw the outline too"));
   if (now)
     for (auto& x : o) x.remember = false;
@@ -331,14 +334,101 @@ void registerHatchCommands(CommandRegistry& r) {
               for (auto& w : srf::dupBorder(c.doc().get(id)->drafting->fill->region)) c.addResult({w, {}}, "");
           }});
 
+  addCmd({"MatchHatch", {}, "Give hatches the pattern, scale, rotation and colours of another", "Drafting", Persona::All,
+          {hatches("Select hatches to change"), obj1("Select the hatch to match", [](const Object& o) { return hatching::isHatch(o) && o.drafting->fill; })},
+          [](CommandContext& c) {
+            const Object src = *c.doc().get(c.object(1));
+            const HatchFill& s = *src.drafting->fill;
+            for (auto id : c.objects(0)) {
+              Object o = *c.doc().get(id);
+              if (o.id == src.id) continue;
+              HatchFill& f = *o.drafting->fill;
+              o.drafting->hatch = src.drafting->hatch;
+              f.scale = s.scale, f.angle = s.angle, f.background = s.background, f.border = s.border, f.gradient = s.gradient;
+              if (f.gradient) {                          // over the same part of its own area
+                const BBox p = geom::boundingBox(s.region, true), q = geom::boundingBox(f.region, true);
+                const Vec3 by = q.center() - p.center();
+                const double k = p.diagonal() > 1e-9 ? q.diagonal() / p.diagonal() : 1;
+                for (Vec3* v : {&f.gradient->from, &f.gradient->to}) *v = q.center() + (*v + by - q.center()) * k;
+              }
+              hatching::rebuild(c.doc(), o);
+              c.doc().replace(id, o);
+              c.created.push_back(id);
+            }
+          }});
+  auto own = [](const Document& d) {
+    std::vector<std::string> n;
+    for (auto& h : d.state().hatches) n.push_back(h.name);
+    if (n.empty()) throw GeometryError("this file has no hatch patterns of its own; ImportHatchPatterns brings some in");
+    return n;
+  };
+  {
+    CommandDef d;
+    d.name = "RenameHatchPattern", d.group = "Drafting", d.help = "Give a hatch pattern of this file another name";
+    d.inputs = {choice("Pattern", {"Hatch1"}, ""), text("New name")};
+    d.next = [own](const Answers& a) -> Next {
+      if (!a.has("name")) return keyed(choice("Pattern", own(a.doc), ""), "name");
+      if (!a.has("to")) return keyed(text("New name"), "to");
+      return std::nullopt;
+    };
+    d.run = [](CommandContext& c) {
+      const std::string from = c.a().text("name"), to = c.a().text("to");
+      if (to.empty()) throw GeometryError("the pattern needs a name");
+      for (auto& n : hatching::patterns(c.doc()))
+        if (lower(n) == lower(to) && n != from) throw GeometryError("there is a pattern called " + n + " already");
+      c.doc().editState("Hatch patterns", [&](Document::State& s) {
+        for (auto& h : s.hatches)
+          if (h.name == from) h.name = to;
+      });
+      for (auto id : c.doc().objectIds()) {
+        auto o = c.doc().get(id);
+        if (!hatching::isHatch(*o) || o->drafting->hatch != from) continue;
+        Object n = *o;
+        n.drafting->hatch = to;
+        c.doc().replace(id, n);
+      }
+    };
+    addCmd(d);
+  }
+  {
+    CommandDef d;
+    d.name = "DeleteHatchPattern", d.group = "Drafting", d.help = "Take a hatch pattern that nothing is drawn with out of this file";
+    d.inputs = {choice("Pattern", {"Hatch1"}, "")};
+    d.next = [own](const Answers& a) -> Next {
+      if (!a.has("name")) return keyed(choice("Pattern", own(a.doc), ""), "name");
+      return std::nullopt;
+    };
+    d.run = [](CommandContext& c) {
+      const std::string name = c.a().text("name");
+      int used = 0;
+      for (auto& [id, o] : c.doc().state().objects) used += hatching::isHatch(*o) && o->drafting->hatch == name;
+      if (used) throw GeometryError(std::to_string(used) + (used == 1 ? " hatch is" : " hatches are") + " drawn with it; give them another pattern first");
+      c.doc().editState("Hatch patterns", [&](Document::State& s) { std::erase_if(s.hatches, [&](auto& h) { return h.name == name; }); });
+    };
+    addCmd(d);
+  }
+
   // ---- patterns from a file
   addCmd({"ImportHatchPatterns", {"HatchImport"}, "Add hatch patterns from a pattern file (.pat)", "Drafting", Persona::All,
-          {text("Pattern file"), choice("The file is in", {"Inches", "Millimetres"}, "Millimetres")},
+          {text("Pattern file"), choice("The file is in", {"Inches", "Millimetres"}, "Millimetres"), text("Patterns to take (* for all)", "*")},
           [](CommandContext& c) {
             std::ifstream f(c.text(0));
             if (!f) throw GeometryError("could not open " + c.text(0));
             const double k = c.text(1) == "Inches" ? 25.4 : 1;
             auto got = hatching::readPatterns(f, k);
+            if (const std::string which = lower(c.text(2)); which != "*" && !which.empty()) {
+              std::set<std::string> names;
+              std::stringstream ss(which);
+              for (std::string n; std::getline(ss, n, ',');) {
+                n.erase(0, std::min(n.find_first_not_of(' '), n.size()));
+                while (!n.empty() && n.back() == ' ') n.pop_back();
+                names.insert(n);
+              }
+              std::string there;
+              for (auto& p : got) there += (there.empty() ? "" : ", ") + p.name;
+              std::erase_if(got, [&](auto& p) { return !names.count(lower(p.name)); });
+              if (got.empty()) throw GeometryError("no pattern of that name is in the file (" + there + ")");
+            }
             if (got.empty()) throw GeometryError("there are no hatch patterns in that file");
             int n = 0;
             c.doc().editState("Hatch patterns", [&](Document::State& s) {

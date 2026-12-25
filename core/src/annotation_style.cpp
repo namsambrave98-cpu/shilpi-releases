@@ -49,6 +49,7 @@ const std::vector<StyleField>& styleFields() {
     add(g, "Font", "Font", F::Font, "Arial");
     add(g, "Bold", "Bold", F::Toggle, "No");
     add(g, "Italic", "Italic", F::Toggle, "No");
+    add(g, "Underline", "Underlined", F::Toggle, "No");
     add(g, "ModelScale", "Scale in the model (times every size)", F::Number, "1");
     add(g, "LineSpacing", "Line spacing (times the height)", F::Number, "1.6");
     add(g, "HorizontalAlign", "Text sits", F::List, "Left", {"Left", "Center", "Right"});
@@ -58,6 +59,8 @@ const std::vector<StyleField>& styleFields() {
     add(g, "MaskColour", "Mask colour", F::Colour, "#ffffff");
     add(g, "MaskMargin", "Mask margin", F::Number, "1");
     add(g, "MaskFrame", "Frame", F::List, "None", {"None", "Rectangle", "Capsule"});
+    add(g, "FaceView", "Always faces you (in the model)", F::Toggle, "No");
+    add(g, "ReadsFromBehind", "Reads the right way from behind", F::Toggle, "Yes");
     g = "Dimension lines";
     add(g, "ExtensionLine1", "First extension", F::Toggle, "Yes");
     add(g, "ExtensionLine2", "Second extension", F::Toggle, "Yes");
@@ -65,6 +68,7 @@ const std::vector<StyleField>& styleFields() {
     add(g, "ExtensionOffset", "Gap at the object", F::Number, "1.4");
     add(g, "ExtensionLength", "Fixed extension (0 = full length)", F::Number, "0");
     add(g, "LineBeyond", "Line past the ends", F::Number, "0");
+    add(g, "LineBetween", "Line between (when the arrows are outside)", F::Toggle, "Yes");
     add(g, "BaselineSpacing", "Baseline spacing", F::Number, "8");
     add(g, "CentreMark", "Centre mark", F::List, "None", {"None", "Mark", "MarkAndLines"});
     add(g, "CentreMarkSize", "Centre mark size", F::Number, "2.5");
@@ -89,6 +93,8 @@ const std::vector<StyleField>& styleFields() {
     add(g, "LengthFormat", "Written as", F::List, "Decimal", kLengthFormats);
     add(g, "Precision", "Decimal places", F::Number, "1");
     add(g, "Fraction", "Smallest fraction", F::List, "1/16", kFractions);
+    add(g, "StackFractions", "Figures of a fraction over one another", F::Toggle, "No");
+    add(g, "FractionHeight", "Their height (times the text)", F::Number, "0.6");
     add(g, "RoundTo", "Round to (0 = no)", F::Number, "0");
     add(g, "LeadingZero", "Zero before the point", F::Toggle, "Yes");
     add(g, "TrailingZeros", "Zeros at the end", F::Toggle, "No");
@@ -125,7 +131,7 @@ const std::vector<StyleField>& styleFields() {
     add(g, "LeaderLine", "Line", F::List, "Straight", {"Straight", "Curved", "None"});
     add(g, "Landing", "Level line at text", F::Toggle, "Yes");
     add(g, "LandingLength", "Its length", F::Number, "3");
-    add(g, "LeaderTextPlace", "Text", F::List, "Middle", {"Middle", "Above"});
+    add(g, "LeaderTextPlace", "Text", F::List, "Middle", {"Middle", "Above", "Top", "FirstLine", "LastLine"});
     add(g, "LeaderTextAngle", "Text turns", F::List, "Horizontal", {"Aligned", "Horizontal"});
     return f;
   }();
@@ -164,7 +170,7 @@ std::string checked(const StyleField& f, const std::string& v) {
       char* end = nullptr;
       double d = std::strtod(v.c_str(), &end);
       if (v.empty() || end != v.c_str() + v.size() || !std::isfinite(d)) fail("a number");
-      static const char* positive[] = {"TextHeight", "ModelScale", "LineSpacing", "LengthFactor", "ArrowSize", "LeaderArrowSize", "ToleranceHeight"};
+      static const char* positive[] = {"TextHeight", "ModelScale", "LineSpacing", "LengthFactor", "ArrowSize", "LeaderArrowSize", "ToleranceHeight", "FractionHeight"};
       for (auto* p : positive)
         if (f.key == p && d <= 0) fail("more than 0");
       static const char* notNegative[] = {"WrapWidth", "MaskMargin", "Precision", "AltPrecision", "TolerancePrecision", "AnglePrecision", "AreaPrecision", "RoundTo", "AltRoundTo", "AngleRoundTo"};

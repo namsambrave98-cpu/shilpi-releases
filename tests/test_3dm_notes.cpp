@@ -198,3 +198,20 @@ TEST_CASE(".3dm: gradients, dot sizes, and what dimensions and hatches follow") 
   CHECK(e.get(shaded->id)->drafting->fill->gradient->to.x == doctest::Approx(200));
   (void)r;
 }
+
+TEST_CASE(".3dm: words that look different and stacked figures, also without " AK_APP_NAME "'s own hints") {
+  if (!io::has3dmSupport()) return;
+  Document d;
+  const std::string words = "plain <b>bold</b> and [[1/2]] <i>lean</i>\nnext <u>line</u>";
+  run(d, "Text 0,0 \"plain <b>bold</b> and [[1/2]] <i>lean</i>\\nnext <u>line</u>\"");
+  run(d, "Text 0,50 \"all alike\"");
+  for (bool bare : {false, true}) {
+    if (bare) plain("1");
+    auto e = through(d, tempFile("akriti_rich.3dm"));
+    plain("");
+    auto v = notes(e);
+    REQUIRE(v.size() == 2);
+    CHECK(v[0]->annotation->text == words);
+    CHECK(v[1]->annotation->text == "all alike");
+  }
+}

@@ -679,7 +679,7 @@ std::vector<Text2> texts2D(const Document& doc, const ExportOptions& opt) {
     const auto& a = *o->annotation;
     for (auto& r : a.runs) {
       Text2 t;
-      Vec3 c = r.at - r.dir * (annotation::textWidth(a, r.text) * r.height * 0.5 * r.align);
+      Vec3 c = r.at - r.dir * (annotation::textWidth(a, r.text, r.look) * r.height * 0.5 * r.align);
       t.p = {c.x, c.y, 0};
       t.angleDeg = std::atan2(r.dir.y, r.dir.x) * 180 / M_PI;
       t.height = r.height;

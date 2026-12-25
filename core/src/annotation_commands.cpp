@@ -465,6 +465,17 @@ Opt wordsOption(const std::string& now = "") {
   auto o = Opt::text("Text", now, false);
   return o.as("Text");
 }
+Opt turnOption() {
+  auto o = Opt::number("Rotation", "0").as("Turned by, degrees");
+  o.remember = false;
+  return o;
+}
+Plane turned(const Answers& a, Plane p) {
+  const double t = a.num("Rotation", 0) * kPi / 180;
+  const Vec3 x = p.xAxis, y = p.yAxis;
+  p.xAxis = x * std::cos(t) + y * std::sin(t), p.yAxis = y * std::cos(t) - x * std::sin(t);
+  return p;
+}
 // The words, typed on the command line or in the window.
 InputSpec wordsInput(const Answers& a, std::vector<Opt> options, const std::string& def = "") {
   auto s = text("Text", a.opt("Text").empty() ? def : a.opt("Text"));
@@ -827,6 +838,7 @@ void registerAnnotationCommands(CommandRegistry& r) {
     d.inputs = {pt("Start point"), text("Text")};
     d.next = [](const Answers& a) -> Next {
       std::vector<Opt> o = settingOptions(a);
+      o.push_back(turnOption());
       o.insert(o.begin(), styleOption(a));
       if (!a.has("at")) {
         o.insert(o.begin(), wordsOption());
@@ -839,6 +851,7 @@ void registerAnnotationCommands(CommandRegistry& r) {
     };
     auto make = [](const Answers& a) {
       auto n = sketch(a, "Text", {a.point("at")});
+      n.plane = turned(a, n.plane);
       n.text = wordsOf(a);
       applySettings(a, n);
       return n;
@@ -902,13 +915,17 @@ void registerAnnotationCommands(CommandRegistry& r) {
       if (!a.has("at")) return keyed(pt("Location for the dot"), "at");
       return std::nullopt;
     };
-    d.run = [](CommandContext& c) {
-      auto a = c.a();
+    auto make = [](const Answers& a) {
       auto n = sketch(a, "Dot", {a.point("at")});
       n.text = unescape(a.text("text"));
-      annotation::resolve(c.doc(), n);
-      n.overrides["TextHeight"] = num9(std::clamp(a.num("TextHeight", 14), 4.0, 200.0));
-      keep(c, n);
+      annotation::resolve(a.doc, n);
+      annotation::override_(n, "TextHeight", num9(std::clamp(a.num("TextHeight", 14), 4.0, 200.0)));
+      return n;
+    };
+    d.run = [make](CommandContext& c) { keep(c, make(c.a())); };
+    d.preview = [make](CommandContext& c, CommandPreview& out) {
+      auto a = c.a();
+      if (a.has("text") && a.has("at")) show(a, out, make(a));
     };
     addCmd(r, d);
   }
@@ -920,7 +937,7 @@ void registerAnnotationCommands(CommandRegistry& r) {
     auto dots = objs("Select dots", [](const Object& o) { return o.annotation && o.annotation->kind == "Dot"; });
     d.inputs = {dots};
     d.next = [dots](const Answers& a) -> Next {
-      if (!a.has("obj")) return keyed(dots, "obj", {Opt::list("Output", {"Text", "Points"}, "Text"), Opt::toggle("DeleteInput", true)});
+      if (!a.has("obj")) return keyed(dots, "obj", {Opt::list("Output", {"Text", "Points"}, "Text"), Opt::number("TextHeight", "").as("Height of the text (empty: the style's)"), Opt::toggle("DeleteInput", true)});
       return std::nullopt;
     };
     d.run = [](CommandContext& c) {
@@ -934,6 +951,7 @@ void registerAnnotationCommands(CommandRegistry& r) {
           o.annotation->kind = "Text";
           o.annotation->overrides.erase("TextHeight");
           annotation::resolve(c.doc(), *o.annotation);
+          if (!a.opt("TextHeight").empty()) annotation::override_(*o.annotation, "TextHeight", a.opt("TextHeight"));
           o.shape = drafting::build(*o.annotation);
         }
         if (a.on("DeleteInput")) c.doc().replace(id, o), c.created.push_back(id);
@@ -1113,7 +1131,7 @@ void registerAnnotationCommands(CommandRegistry& r) {
       std::vector<Opt> o{Opt::text("Font", "Arial"), Opt::toggle("Bold", false), Opt::toggle("Italic", false), Opt::number("TextHeight", "10").as("Height"),
                          Opt::list("Output", {"Curves", "Surfaces", "Solids"}, "Solids"), Opt::number("Thickness", "2"),
                          Opt::list("Horizontal", {"Left", "Center", "Right"}, "Left").as("Text sits"),
-                         Opt::list("Vertical", {"Top", "Middle", "Bottom"}, "Bottom").as("Point is at its"), Opt::toggle("Group", true).as("Group the letters")};
+                         Opt::list("Vertical", {"Top", "Middle", "Bottom"}, "Bottom").as("Point is at its"), Opt::toggle("Group", true).as("Group the letters"), turnOption()};
       if (!a.has("at")) {
         o.insert(o.begin(), wordsOption());
         auto s = keyed(pt("Insertion point"), "at", o);
@@ -1125,7 +1143,9 @@ void registerAnnotationCommands(CommandRegistry& r) {
     };
     auto make = [](const Answers& a) {
       Annotation n;
-      n.kind = "Text", n.points = {a.point("at")}, n.plane = a.cplane, n.text = wordsOf(a);
+      n.kind = "Text", n.points = {a.point("at")}, n.plane = turned(a, a.cplane), n.text = wordsOf(a);
+      annotation::resolve(a.doc, n);       // fields say what they say now
+      n.styled.clear();
       n.plane.origin = n.points[0];
       n.overrides = {{"Font", a.opt("Font")}, {"Bold", a.opt("Bold")}, {"Italic", a.opt("Italic")}, {"HorizontalAlign", a.opt("Horizontal")}, {"VerticalAlign", a.opt("Vertical")}};
       annotation::override_(n, "TextHeight", a.opt("TextHeight"));
@@ -1150,6 +1170,12 @@ void registerAnnotationCommands(CommandRegistry& r) {
         made.push_back(c.addResult(ns, "text"));
       }
       if (made.empty()) throw GeometryError(out == "Curves" ? "there is nothing to draw" : "this font has single lines only; use Output=Curves or another font");
+      // What it says and in which font, for whoever has to make it again.
+      for (auto id : made) {
+        Object o = *c.doc().get(id);
+        o.userText["Text"] = n.text, o.userText["Font"] = annotation::value(n, "Font");
+        c.doc().replace(id, o);
+      }
       if (a.on("Group") && made.size() > 1) {
         std::set<std::string> used;
         for (auto& [id, x] : c.doc().state().objects) used.insert(x->groups.begin(), x->groups.end());
@@ -1409,7 +1435,7 @@ void registerAnnotationCommands(CommandRegistry& r) {
     d.inputs = {pts("Next point of the cloud", 3)};
     d.next = [](const Answers& a) -> Next {
       std::vector<Opt> o{Opt::number("Angle", "110").as("Angle of the arcs"), Opt::number("ArcLength", "10").as("Width of the arcs"),
-                         Opt::toggle("Flip", false), Opt::toggle("Close", true)};
+                         Opt::number("Divide", "0").as("Number of arcs (0: by their width)"), Opt::toggle("Flip", false), Opt::toggle("Close", true)};
       if (a.on("Curve")) {
         if (a.has("crv")) return a.has("ok") ? Next() : Next(keyed(xf::accept(o), "ok"));
         return keyed(obj1("Select the curve to turn into a cloud", curveOnly), "crv", o);
@@ -1426,6 +1452,17 @@ void registerAnnotationCommands(CommandRegistry& r) {
       if (len <= 0) throw GeometryError("the arcs need a width");
       std::vector<Vec3> path;
       bool closed = a.on("Close");
+      if (const int arcs = int(a.num("Divide", 0)); arcs < 0 || arcs > 5000) throw GeometryError("from 1 to 5000 arcs, or 0 to go by their width");
+      else if (arcs > 0) {
+        double total = 0;
+        if (a.has("crv")) {
+          total = geom::length(shapeOfRef(a.doc, a.object("crv")));
+        } else {
+          auto p = a.points("pts");
+          for (std::size_t i = 0; i + (closed && p.size() > 2 ? 0 : 1) < p.size(); ++i) total += (p[(i + 1) % p.size()] - p[i]).length();
+        }
+        len = total / arcs;
+      }
       if (a.has("crv")) {
         auto s = shapeOfRef(a.doc, a.object("crv"));
         closed = drafting::isClosed(s);

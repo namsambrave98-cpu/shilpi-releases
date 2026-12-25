@@ -30,6 +30,7 @@ const Font& strokeFont();
 void addFontFolder(const std::string& utf8Path);
 // Font names to offer in the text style list.
 std::vector<std::string> fontNames();
+bool fontThere(const std::string& name);     // false: fontNamed gives another in its place
 
 struct TextLayout {
   // Letters that look the same, one after another. x, y: where the first one stands, in the text's own axes.

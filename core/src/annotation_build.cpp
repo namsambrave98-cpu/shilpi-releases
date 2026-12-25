@@ -1,5 +1,6 @@
 // Akriti core: dimensions, text, leaders and tables worked out as lines, letters and arrowheads.
-#include <akriti/annotation.hpp>
+#include "annotation_internal.hpp"
+
 #include <akriti/draft/text.hpp>
 #include <akriti/drafting.hpp>
 #include <akriti/geometry.hpp>
@@ -24,6 +25,7 @@
 #include <TopoDS_Wire.hxx>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstring>
 
@@ -40,14 +42,14 @@ std::string low(std::string s) {
 }
 
 // The font file of a family in bold or italic. `lean` is set when there is no italic one.
-std::string fileOf(const Annotation& a, bool& lean) {
+std::string fileOf(const Annotation& a, bool& lean, int look = 0) {
   static const std::map<std::string, std::string> files = [] {
     std::map<std::string, std::string> m;
     for (auto& f : draft::fontNames()) m[low(f.substr(0, f.rfind('.')))] = f;
     return m;
   }();
   std::string family = annotation::value(a, "Font");
-  const bool bold = annotation::on(a, "Bold"), italic = annotation::on(a, "Italic");
+  const bool bold = (look & 1) || annotation::on(a, "Bold"), italic = (look & 2) || annotation::on(a, "Italic");
   lean = italic;
   if (!bold && !italic) return family;
   std::string base = low(family);
@@ -70,7 +72,7 @@ std::string fileOf(const Annotation& a, bool& lean) {
     if (auto* f = pick({"bold", "bd", "b"})) return *f;
   return family;
 }
-const draft::Font& fontOf(const Annotation& a, bool& lean) { return draft::fontNamed(fileOf(a, lean)); }
+const draft::Font& fontOf(const Annotation& a, bool& lean, int look = 0) { return draft::fontNamed(fileOf(a, lean, look)); }
 double widthIn(const draft::Font& f, const std::string& s) {
   double w = 0;
   for (char32_t c : draft::decode(s)) w += f.advance(c);
@@ -90,26 +92,28 @@ static double stretch(const Annotation& a) {
   return it == a.styled.end() ? 1 : std::strtod(it->second.c_str(), nullptr);
 }
 
-double textWidth(const Annotation& a, const std::string& s) {
+double textWidth(const Annotation& a, const std::string& s, int look) {
   bool lean = false;
-  return widthIn(fontOf(a, lean), s) * stretch(a);
+  return widthIn(fontOf(a, lean, look), s) * stretch(a);
 }
 
 bool plainFont(const Annotation& a) {
   if (on(a, "Bold") || on(a, "Italic")) return false;
+  for (auto& r : a.runs)
+    if (r.look) return false;
   auto f = low(value(a, "Font"));
   return f == "arial" || f == "helvetica" || f == "liberationsans" || f == "arial.ttf";
 }
 
 Letters letters(const Annotation& a, int detail, int only) {
   Letters out;
-  bool lean = false;
-  auto& font = fontOf(a, lean);
   const Vec3 n = a.plane.normal();
-  const double slope = lean ? std::tan(12 * kPi / 180) : 0;
   for (int r = 0; r < int(a.runs.size()); ++r) {
     if (only >= 0 && r != only) continue;
     auto& run = a.runs[std::size_t(r)];
+    bool lean = false;
+    auto& font = fontOf(a, lean, run.look);
+    const double slope = lean ? std::tan(12 * kPi / 180) : 0;
     Vec3 x = run.dir.normalized() * run.height, y = n.cross(run.dir).normalized() * run.height;
     double pen = run.align < 0 ? 0 : -widthIn(font, run.text) * (run.align == 0 ? 0.5 : 1.0);
     auto at = [&](const draft::P2& p) { return run.at + x * (pen + p.x + p.y * slope) + y * p.y; };
@@ -131,12 +135,10 @@ Letters letters(const Annotation& a, int detail, int only) {
 
 std::array<Vec3, 4> textBox(const Annotation& a) {
   if (a.runs.empty()) return {a.textPoint, a.textPoint, a.textPoint, a.textPoint};
-  bool lean = false;
-  auto& font = fontOf(a, lean);
   const Vec3 x = a.runs[0].dir.normalized(), y = a.plane.normal().cross(x).normalized(), o = a.runs[0].at;
   double x0 = 1e300, x1 = -1e300, y0 = 1e300, y1 = -1e300;
   for (auto& r : a.runs) {
-    double w = widthIn(font, r.text) * r.height * stretch(a), u = (r.at - o).dot(x) - (r.align < 0 ? 0 : r.align == 0 ? w / 2 : w), v = (r.at - o).dot(y);
+    double w = textWidth(a, r.text, r.look) * r.height, u = (r.at - o).dot(x) - (r.align < 0 ? 0 : r.align == 0 ? w / 2 : w), v = (r.at - o).dot(y);
     x0 = std::min(x0, u), x1 = std::max(x1, u + w), y0 = std::min(y0, v), y1 = std::max(y1, v + r.height);
   }
   auto at = [&](double u, double v) { return o + x * u + y * v; };
@@ -148,10 +150,10 @@ TopoDS_Shape outlines(const Annotation& a, bool faces) {
   TopoDS_Compound c;
   b.MakeCompound(c);
   const Vec3 n = a.plane.normal();
-  bool lean = false;
-  auto& font = fontOf(a, lean);
-  const double slope = lean ? std::tan(12 * kPi / 180) : 0;
   for (auto& run : a.runs) {
+    bool lean = false;
+    auto& font = fontOf(a, lean, run.look);
+    const double slope = lean ? std::tan(12 * kPi / 180) : 0;
     Vec3 x = run.dir.normalized() * run.height, y = n.cross(run.dir).normalized() * run.height;
     double pen = run.align < 0 ? 0 : -widthIn(font, run.text) * (run.align == 0 ? 0.5 : 1.0);
     auto wire = [&](const std::vector<draft::P2>& l, bool closed) -> TopoDS_Shape {
@@ -251,9 +253,17 @@ Vec3 turned(const Vec3& v, const Vec3& n, double deg) {
   return v * std::cos(t) + n.cross(v) * std::sin(t);
 }
 
+// Part of a line that looks different from the rest; x from the start of the line, y over the baseline.
+struct Span {
+  std::string text;
+  int look = 0;
+  double x = 0, y = 0, h = 0;
+};
 struct Line {
   std::string main, upper, lower;   // upper and lower: small figures stacked after the main ones
   double w = 0;
+  std::vector<Span> spans;          // when not empty: how `main` is drawn
+  std::vector<std::array<double, 3>> bars;  // from x to x at y: under words, and between stacked figures
 };
 struct Block {
   std::vector<Line> lines;
@@ -298,14 +308,84 @@ struct Sketch {
   }
 
   // ---- text
-  double width(const std::string& s) const { return annotation::textWidth(a, s) * h; }
+  double width(const std::string& s, int look = 0) const { return annotation::textWidth(a, s, look) * h; }
   Line one(const std::string& s) const { return {s, "", "", width(s)}; }
   void finish(Block& bl) const {
     bl.w = 0;
     for (auto& l : bl.lines) bl.w = std::max(bl.w, l.w);
     bl.h = bl.lines.empty() ? 0 : h * (1 + spacing * double(bl.lines.size() - 1));
   }
+  Line laid(const std::vector<annotation::Bit>& all) const {
+    Line l;
+    std::vector<annotation::Bit> bits;
+    for (auto& b : all)
+      if (!bits.empty() && b.lower.empty() && bits.back().lower.empty() && b.look == bits.back().look) bits.back().text += b.text;
+      else bits.push_back(b);
+    l.main = annotation::words(bits);
+    const double small = h * number(a, "FractionHeight");
+    for (auto& b : bits) {
+      if (b.lower.empty()) {
+        const double w = width(b.text, b.look);
+        if (b.look & 4) {
+          if (!l.bars.empty() && l.bars.back()[2] < 0 && std::abs(l.bars.back()[1] - l.w) < 1e-9) l.bars.back()[1] = l.w + w;
+          else l.bars.push_back({l.w, l.w + w, -0.18 * h});
+        }
+        l.spans.push_back({b.text, b.look & 3, l.w, 0, h});
+        l.w += w;
+        continue;
+      }
+      const double up = width(b.text, b.look) * small / h, down = width(b.lower, b.look) * small / h, w = std::max(up, down), x = l.w + 0.12 * h;
+      l.spans.push_back({b.text, b.look & 3, x + (w - up) / 2, 0.5 * h + 0.14 * h, small});
+      l.spans.push_back({b.lower, b.look & 3, x + (w - down) / 2, 0.5 * h - 0.14 * h - small, small});
+      l.bars.push_back({x, x + w, 0.5 * h});
+      l.w += w + 0.24 * h;
+    }
+    return l;
+  }
+  // Words that do not all look the same, wrapped at spaces.
+  Block rich(const std::string& text) const {
+    using annotation::Bit;
+    Block bl;
+    const double wrap = number(a, "WrapWidth") * k;
+    int look = annotation::on(a, "Underline") ? 4 : 0;
+    for (std::size_t p = 0;;) {
+      const auto e = text.find('\n', p);
+      std::vector<Bit> cur, word;
+      auto end = [&] {                                   // a word is over
+        std::vector<Bit> with = cur;
+        with.insert(with.end(), word.begin(), word.end());
+        if (wrap > 0 && !cur.empty() && laid(with).w > wrap) {
+          if (!cur.back().text.empty() && cur.back().lower.empty() && cur.back().text.back() == ' ') cur.back().text.pop_back();
+          bl.lines.push_back(laid(cur)), cur = word;
+        } else {
+          cur = with;
+        }
+        word.clear();
+      };
+      std::string l = text.substr(p, e == std::string::npos ? e : e - p);
+      if (!l.empty() && l.back() == '\r') l.pop_back();
+      for (auto& b : annotation::bits(l, look)) {
+        if (!b.lower.empty() || wrap <= 0) {
+          word.push_back(b);
+          continue;
+        }
+        for (std::size_t q = 0; q < b.text.size();) {
+          const auto s = b.text.find(' ', q);
+          word.push_back({b.text.substr(q, s == std::string::npos ? s : s - q + 1), "", b.look});
+          if (s == std::string::npos) break;
+          end(), q = s + 1;
+        }
+      }
+      end();
+      bl.lines.push_back(laid(cur));
+      if (e == std::string::npos) break;
+      p = e + 1;
+    }
+    finish(bl);
+    return bl;
+  }
   Block plain(const std::string& text) const {
+    if (annotation::on(a, "Underline") || annotation::hasMarkup(text)) return rich(text);
     Block bl;
     const double wrap = number(a, "WrapWidth") * k;
     std::size_t p = 0;
@@ -343,6 +423,18 @@ struct Sketch {
       auto& l = bl.lines[i];
       Vec3 base = at + y * (top - h * (1 + spacing * double(i)));
       if (l.main.empty() && l.upper.empty()) continue;
+      if (!l.spans.empty()) {
+        const Vec3 from = base - x * (u < 0 ? 0 : u == 0 ? l.w / 2 : l.w);
+        double mw = 0;
+        for (auto& s : l.spans) {
+          a.runs.push_back({s.text, from + x * s.x + y * s.y, x, s.h, -1, s.look});
+          mw = std::max(mw, s.x + annotation::textWidth(a, s.text, s.look) * s.h);
+        }
+        for (auto& b : l.bars) line(from + x * b[0] + y * b[2], from + x * b[1] + y * b[2]);
+        if (!l.upper.empty()) a.runs.push_back({l.upper, from + x * (mw + 0.2 * h) + y * (0.5 * h + 0.12 * h), x, small, -1});
+        if (!l.lower.empty()) a.runs.push_back({l.lower, from + x * (mw + 0.2 * h) + y * (0.5 * h - 0.12 * h - small), x, small, -1});
+        continue;
+      }
       if (l.upper.empty() && l.lower.empty()) {
         a.runs.push_back({l.main, base, x, h, u});
         continue;
@@ -416,9 +508,21 @@ Block figures(Sketch& s, Block* below) {
     measured = formatMeasure(a, 0);
     measured = a.kind == "Radius" || a.kind == "Jogged" ? "R" : a.kind == "ArcLength" ? "\xE2\x8C\x92" : a.kind == "Diameter" ? "\xC3\x98" : "";
   }
+  if (on(a, "StackFractions") && length) measured = annotation::stacked(measured);
   if (isDimension(a) && a.kind != "CentreMark") measured = value(a, "Prefix") + measured + value(a, "Suffix");
   if (length && on(a, "Alternate")) {
-    std::string alt = value(a, "AltPrefix") + annotation::formatLength(a, v, true) + value(a, "AltSuffix");
+    std::string second = annotation::formatLength(a, v, true);
+    if (tol != "None") {                                 // the same tolerance, in the second unit
+      Annotation t = a;
+      t.overrides["AltRoundTo"] = "0", t.overrides["LengthFactor"] = "1", t.overrides["ShowUnits"] = "No";
+      auto also = [&](double x) { return annotation::formatLength(t, x, true); };
+      const double f = number(a, "LengthFactor");
+      if (tol == "Symmetrical") second += " \xC2\xB1" + also(up * per);
+      else if (tol == "Deviation") second += " +" + also(up * per) + "/-" + also(lo * per);
+      else second = also(v * f + up * per) + "/" + also(v * f - lo * per);
+    }
+    if (on(a, "StackFractions") && tol != "Limits" && tol != "Deviation") second = annotation::stacked(second);
+    std::string alt = value(a, "AltPrefix") + second + value(a, "AltSuffix");
     if (below && on(a, "AltBelow")) *below = s.plain(alt);
     else measured += alt;
   }
@@ -517,7 +621,7 @@ void dimensionLine(Sketch& s, const Vec3& q1, const Vec3& q2) {
     draw(from < -kTol ? from : s1, to > len + kTol ? to : len - s2);
   } else {
     draw(from, -s1);
-    draw(0, len);
+    if (on(a, "LineBetween")) draw(0, len);
     draw(len + s2, to);
   }
 }
@@ -531,7 +635,7 @@ void extensionLine(Sketch& s, const Vec3& from, const Vec3& to, const Vec3& dir)
 }
 
 // Text beside or above the end of a leader. `at`: the end; `from`: where the line comes from.
-void leaderText(Sketch& s, const Block& bl, const Vec3& at, const Vec3& from, bool horizontal, bool above, bool landing, double landingLength) {
+void leaderText(Sketch& s, const Block& bl, const Vec3& at, const Vec3& from, bool horizontal, bool above, bool landing, double landingLength, const std::string& place = "Middle") {
   if (bl.lines.empty() || (bl.lines.size() == 1 && bl.lines[0].main.empty() && bl.lines[0].upper.empty())) return;
   Vec3 out = at - from;
   Vec3 dir = horizontal ? s.pl.xAxis : readable(s.pl, out.length() > kTol ? out : s.pl.xAxis);
@@ -547,7 +651,10 @@ void leaderText(Sketch& s, const Block& bl, const Vec3& at, const Vec3& from, bo
   }
   Vec3 end = at + dir * (sg * ll);
   s.line(at, end);
-  s.place(bl, end + dir * (sg * s.gap), sg > 0 ? -1 : 1, 0, dir);
+  const Vec3 up = s.n.cross(dir).normalized() * (s.h / 2);
+  if (place == "FirstLine" || place == "Top") s.place(bl, end + dir * (sg * s.gap) + (place == "Top" ? Vec3{} : up), sg > 0 ? -1 : 1, 1, dir);
+  else if (place == "LastLine") s.place(bl, end + dir * (sg * s.gap) - up, sg > 0 ? -1 : 1, -1, dir);
+  else s.place(bl, end + dir * (sg * s.gap), sg > 0 ? -1 : 1, 0, dir);
 }
 
 void centreMark(Sketch& s, const Vec3& c, double r) {
@@ -879,7 +986,7 @@ std::vector<Stroke> draw(Annotation& a) {
       }
     }
     leaderText(s, figures(s, nullptr), q.back(), q[q.size() - 2], value(a, "LeaderTextAngle") == "Horizontal", value(a, "LeaderTextPlace") == "Above",
-               on(a, "Landing") && how != "None", s.size("LandingLength"));
+               on(a, "Landing") && how != "None", s.size("LandingLength"), value(a, "LeaderTextPlace"));
   } else {
     throw GeometryError("unknown annotation kind " + a.kind);
   }
@@ -888,7 +995,7 @@ std::vector<Stroke> draw(Annotation& a) {
     for (auto& q : annotation::textBox(a)) s.vertex(q);  // so the letters count in the object's size
     auto& r = a.runs.front();
     a.textDir = r.dir;
-    a.textPoint = r.at - r.dir * (annotation::textWidth(a, r.text) * r.height * 0.5 * r.align);
+    a.textPoint = r.at - r.dir * (annotation::textWidth(a, r.text, r.look) * r.height * 0.5 * r.align);
   } else {
     a.textDir = pl.xAxis;
     a.textPoint = p.empty() ? pl.origin : p[0];

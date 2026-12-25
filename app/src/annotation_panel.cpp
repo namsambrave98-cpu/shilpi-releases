@@ -11,6 +11,7 @@
 #include <akriti/hatching.hpp>
 
 #include <imgui.h>
+#include <imgui_internal.h>
 #include <misc/cpp/imgui_stdlib.h>
 
 #include <algorithm>
@@ -53,6 +54,15 @@ bool control(const StyleField& f, std::string& value, std::map<std::string, std:
         for (auto& c : f.kind == StyleField::Font ? fontFamilies() : f.choices)
           if (ImGui::Selectable(c.c_str(), c == value)) value = c, changed = true;
         ImGui::EndCombo();
+      }
+      if (f.kind == StyleField::Font) {
+        static std::map<std::string, bool> there;
+        auto [it, fresh] = there.emplace(value, true);
+        if (fresh) it->second = draft::fontThere(value);
+        if (!it->second) {
+          ImGui::TextDisabled("not on this computer");
+          if (ImGui::IsItemHovered()) ImGui::SetTooltip("Another font is shown in its place. The name is kept.");
+        }
       }
       break;
     }
@@ -161,6 +171,44 @@ void App::annotationProperties() {
     typing = ImGui::IsItemActive();
     if (ImGui::IsItemDeactivatedAfterEdit() && words != a.text) change("Edit text", [&](Annotation& n) { n.text = words; });
     if (a.kind != "Dot") {
+      // What was picked in the box, kept for the menu below.
+      static int from = 0, to = 0;
+      if (typing) {
+        if (auto* t = ImGui::GetInputTextState(ImGui::GetItemID()); t && t->HasSelection()) from = std::min(t->GetSelectionStart(), t->GetSelectionEnd()), to = std::max(t->GetSelectionStart(), t->GetSelectionEnd());
+        else from = to = 0;
+      }
+      if (ImGui::SmallButton("Letters")) ImGui::OpenPopup("letters");
+      if (ImGui::IsItemHovered()) ImGui::SetTooltip("Bold, italic, underlined, stacked figures and capitals, for the words picked above or for all of them");
+      if (ImGui::BeginPopup("letters")) {
+        auto on = [&](const std::function<std::string(const std::string&)>& f) {
+          change("Edit text", [&](Annotation& n) {
+            const std::size_t size = n.text.size(), lo = from < to ? std::min(std::size_t(from), size) : 0, hi = from < to ? std::min(std::size_t(to), size) : size;
+            n.text = n.text.substr(0, lo) + f(n.text.substr(lo, hi - lo)) + n.text.substr(hi);
+          });
+          from = to = 0;
+        };
+        auto tag = [&](const char* name, const char* t) {
+          if (ImGui::MenuItem(name)) on([&](const std::string& s) { return "<" + std::string(t) + ">" + s + "</" + t + ">"; });
+        };
+        // Capitals of plain words only: fields and marks keep theirs.
+        auto capitals = [](bool up) {
+          return [up](std::string s) {
+            for (std::size_t i = 0; i < s.size(); ++i) {
+              if (s.compare(i, 2, "%<") == 0) i = std::min(s.find(">%", i), s.size() - 1);
+              else if (s[i] == '<') i = std::min(s.find('>', i), s.size() - 1);
+              else s[i] = char(up ? std::toupper((unsigned char)s[i]) : std::tolower((unsigned char)s[i]));
+            }
+            return s;
+          };
+        };
+        tag("Bold", "b"), tag("Italic", "i"), tag("Underlined", "u");
+        if (ImGui::MenuItem("Stacked figures: 1/2")) on([](const std::string& s) { return "[[" + (s.find('/') == std::string::npos ? s + "/2" : s) + "]]"; });
+        ImGui::Separator();
+        if (ImGui::MenuItem("CAPITALS")) on(capitals(true));
+        if (ImGui::MenuItem("small letters")) on(capitals(false));
+        ImGui::EndPopup();
+      }
+      ImGui::SameLine();
       auto more = [&](const std::string& s) { change("Edit text", [&](Annotation& n) { n.text += s; }); };
       if (ImGui::SmallButton("Field")) ImGui::OpenPopup("field");
       if (ImGui::BeginPopup("field")) {
@@ -328,7 +376,7 @@ void styleBody(const StyleBook& book, StyleState& st, float u) {
       if (auto n = base + " " + std::to_string(i); !taken(n)) return n;
   };
   ImGui::BeginChild("list", {190 * u, 0}, ImGuiChildFlags_Borders);
-  const float room = ImGui::GetContentRegionAvail().y - 5 * ImGui::GetFrameHeightWithSpacing() - 8 * u;
+  const float room = ImGui::GetContentRegionAvail().y - (book.bring ? 6 : 5) * ImGui::GetFrameHeightWithSpacing() - 8 * u;
   ImGui::BeginChild("names", {0, std::max(room, 60 * u)});
   for (auto& s : all) {
     if (st.renaming && s.name == sel) {
@@ -369,6 +417,7 @@ void styleBody(const StyleBook& book, StyleState& st, float u) {
           break;
         }
     });
+  if (book.bring && ImGui::Button("From a file", {-1, 0})) book.bring();
   ImGui::BeginDisabled(sel == "Default");
   if (ImGui::Button("Rename", {-1, 0})) st.renaming = true, st.typed = sel;
   if (ImGui::Button("Delete", {-1, 0})) attempt([&] { book.remove(sel), sel = "Default"; });
@@ -425,6 +474,7 @@ void App::stylesWindow() {
     book.rename = [&](const std::string& a, const std::string& b) { annotation::rename(doc_, a, b); };
     book.remove = [&](const std::string& n) { annotation::remove(doc_, n); };
     book.say = [&](const std::string& s) { print(s); };
+    book.bring = [&] { runCommandLine("ImportAnnotationStyles"); };
     notes::styleBody(book, state, u);
   }
   ImGui::End();

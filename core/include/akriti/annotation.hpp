@@ -115,9 +115,13 @@ struct Letters {
 Letters letters(const Annotation& a, int detail = 1, int only = -1);
 // The font file its letters come from. `lean`: they are slanted by hand, as there is no italic one.
 std::string fontFile(const Annotation& a, bool& lean);
-double textWidth(const Annotation& a, const std::string& s);       // at height 1
+double textWidth(const Annotation& a, const std::string& s, int look = 0);  // at height 1; `look` as TextRun::look
 // The plain fonts a PDF has by itself (Arial and its look-alikes, not bold or italic).
 bool plainFont(const Annotation& a);
+// The letters as they are to be drawn when its plane is seen from behind, or for a view whose directions to
+// the right and up are given; empty when they stay as they are.
+std::optional<Annotation> turnedOver(const Annotation& a);
+std::optional<Annotation> facing(const Annotation& a, const Vec3& right, const Vec3& up);
 // The four corners of the text, for picking, masks and moving it.
 std::array<Vec3, 4> textBox(const Annotation& a);
 // Letters as closed curves (or centre lines for single-line fonts): TextObject and Explode.
