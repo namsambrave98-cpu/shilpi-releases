@@ -458,3 +458,27 @@ TEST_CASE("Shaded details print the same whatever is selected, or only what is")
   CHECK_FALSE(dark(picture(o), 250, 50));
   layouts::setRasterizer({});
 }
+
+TEST_CASE("graphics choice: kept words, the order tried, and the cards that flicker on Direct3D 12") {
+  using ak::render::Graphics;
+  for (auto g : {Graphics::Automatic, Graphics::Direct3D12, Graphics::Vulkan, Graphics::OpenGL, Graphics::Any})
+    CHECK(ak::render::graphicsFromKey(ak::render::graphicsKey(g)) == g);
+  CHECK(ak::render::graphicsFromKey("dx12") == Graphics::Direct3D12);
+  CHECK(ak::render::graphicsFromKey("gl") == Graphics::OpenGL);
+  CHECK(ak::render::graphicsFromKey("nonsense") == Graphics::Automatic);
+
+  CHECK(ak::render::barsOnDirect3D12(0x10DE, "NVIDIA GeForce RTX 5070 Ti"));
+  CHECK(ak::render::barsOnDirect3D12(0x10DE, "NVIDIA GeForce RTX 5090 Laptop GPU"));
+  CHECK_FALSE(ak::render::barsOnDirect3D12(0x10DE, "NVIDIA GeForce GTX 960"));
+  CHECK_FALSE(ak::render::barsOnDirect3D12(0x10DE, "NVIDIA RTX 5000 Ada Generation"));
+  CHECK_FALSE(ak::render::barsOnDirect3D12(0x8086, "Intel(R) UHD Graphics 770"));
+
+  using Order = std::vector<Graphics>;
+  CHECK(ak::render::graphicsOrder(Graphics::Automatic, true, false) == Order{Graphics::Direct3D12, Graphics::Vulkan, Graphics::Any});
+  CHECK(ak::render::graphicsOrder(Graphics::Automatic, true, true) == Order{Graphics::Vulkan, Graphics::Direct3D12, Graphics::Any});
+  CHECK(ak::render::graphicsOrder(Graphics::OpenGL, true, false) ==
+        Order{Graphics::OpenGL, Graphics::Direct3D12, Graphics::Vulkan, Graphics::Any});
+  CHECK(ak::render::graphicsOrder(Graphics::Direct3D12, true, false) == Order{Graphics::Direct3D12, Graphics::Vulkan, Graphics::Any});
+  CHECK(ak::render::graphicsOrder(Graphics::Automatic, false, false) == Order{Graphics::Automatic, Graphics::Any});
+  CHECK(ak::render::graphicsOrder(Graphics::Vulkan, false, false) == Order{Graphics::Vulkan, Graphics::Automatic, Graphics::Any});
+}

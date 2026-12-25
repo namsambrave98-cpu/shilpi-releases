@@ -15,46 +15,93 @@ std::string str(WGPUStringView v) {
   return std::string(v.data, v.length);
 }
 
-// Which graphics APIs to try. Windows prefers Direct3D 12 (the most mature driver
-// path on Windows, Snapdragon included); AKRITI_GRAPHICS=vulkan|dx12|gl|all overrides.
-static WGPUInstanceBackend preferredBackends(bool fallback) {
-  if (const char* e = std::getenv("AKRITI_GRAPHICS")) {
-    std::string v = e;
-    if (v == "vulkan") return WGPUInstanceBackend_Vulkan;
-    if (v == "dx12" || v == "d3d12") return WGPUInstanceBackend_DX12;
-    if (v == "gl" || v == "opengl") return WGPUInstanceBackend_GL;
-    return WGPUInstanceBackend_All;
+const char* graphicsKey(Graphics g) {
+  switch (g) {
+    case Graphics::Direct3D12: return "d3d12";
+    case Graphics::Vulkan: return "vulkan";
+    case Graphics::OpenGL: return "opengl";
+    case Graphics::Any: return "any";
+    default: return "auto";
   }
-#if defined(_WIN32)
-  if (!fallback) return WGPUInstanceBackend_DX12;
-#endif
-  (void)fallback;
-  return WGPUInstanceBackend_All;
 }
 
-WGPUInstance Gpu::createInstance(bool fallback) {
+const char* graphicsName(Graphics g) {
+  switch (g) {
+    case Graphics::Direct3D12: return "Direct3D 12";
+    case Graphics::Vulkan: return "Vulkan";
+    case Graphics::OpenGL: return "OpenGL";
+    case Graphics::Any: return "any graphics";
+    default: return "Automatic";
+  }
+}
+
+Graphics graphicsFromKey(const std::string& s) {
+  if (s == "d3d12" || s == "dx12") return Graphics::Direct3D12;
+  if (s == "vulkan") return Graphics::Vulkan;
+  if (s == "opengl" || s == "gl") return Graphics::OpenGL;
+  if (s == "any" || s == "all") return Graphics::Any;
+  return Graphics::Automatic;
+}
+
+bool barsOnDirect3D12(std::uint32_t vendor, const std::string& adapter) {
+  // Seen on a GeForce RTX 5070 Ti (driver 591.86): dark and white bars across the whole window that screen
+  // captures do not catch; the same drawing under Vulkan was clean. The rest of the series is assumed alike.
+  return vendor == 0x10DE && adapter.find("GeForce RTX 50") != std::string::npos;
+}
+
+std::vector<Graphics> graphicsOrder(Graphics choice, bool windows, bool preferVulkan) {
+  std::vector<Graphics> order;
+  auto add = [&](Graphics g) {
+    for (auto have : order)
+      if (have == g) return;
+    order.push_back(g);
+  };
+  if (choice != Graphics::Automatic) add(choice);
+  if (windows) {
+    if (preferVulkan) add(Graphics::Vulkan);
+    add(Graphics::Direct3D12);
+    add(Graphics::Vulkan);
+  } else
+    add(Graphics::Automatic);
+  add(Graphics::Any);
+  return order;
+}
+
+// Windows prefers Direct3D 12 (the most mature driver path on Windows, Snapdragon included);
+// AKRITI_GRAPHICS=vulkan|dx12|gl|all overrides.
+static WGPUInstanceBackend preferredBackends(Graphics api) {
+  if (api == Graphics::Automatic || api == Graphics::Any) {
+    if (const char* e = std::getenv("AKRITI_GRAPHICS")) {
+      const Graphics g = graphicsFromKey(e);
+      api = g == Graphics::Automatic ? Graphics::Any : g;
+    } else if (api == Graphics::Automatic) {
+#if defined(_WIN32)
+      api = Graphics::Direct3D12;
+#else
+      api = Graphics::Any;
+#endif
+    }
+  }
+  switch (api) {
+    case Graphics::Direct3D12: return WGPUInstanceBackend_DX12;
+    case Graphics::Vulkan: return WGPUInstanceBackend_Vulkan;
+    case Graphics::OpenGL: return WGPUInstanceBackend_GL;
+    default: return WGPUInstanceBackend_All;
+  }
+}
+
+WGPUInstance Gpu::createInstance(Graphics api) {
   WGPUInstanceDescriptor d = WGPU_INSTANCE_DESCRIPTOR_INIT;
   WGPUInstanceExtras extras{};
   extras.chain.sType = (WGPUSType)WGPUSType_InstanceExtras;
-  extras.backends = preferredBackends(fallback);
+  extras.backends = preferredBackends(api);
   d.nextInChain = &extras.chain;
   WGPUInstance inst = wgpuCreateInstance(&d);
   if (!inst) throw std::runtime_error("WebGPU is not available on this computer");
   return inst;
 }
 
-Gpu::Gpu(WGPUInstance instance, WGPUSurface surface) {
-  if (std::getenv("AKRITI_WGPU_LOG")) {
-    wgpuSetLogLevel(WGPULogLevel_Warn);
-    wgpuSetLogCallback([](WGPULogLevel, WGPUStringView m, void*) { std::fprintf(stderr, "[wgpu] %s\n", str(m).c_str()); },
-                       nullptr);
-  }
-  instance_ = instance;
-  if (!instance_) {
-    instance_ = createInstance();
-    ownsInstance_ = true;
-  }
-
+static WGPUAdapter requestAdapter(WGPUInstance instance, WGPUSurface surface, std::string& why) {
   WGPURequestAdapterOptions ao = WGPU_REQUEST_ADAPTER_OPTIONS_INIT;
   ao.compatibleSurface = surface;
   ao.powerPreference = WGPUPowerPreference_HighPerformance;
@@ -72,37 +119,70 @@ Gpu::Gpu(WGPUInstance instance, WGPUSurface surface) {
     r->done = true;
   };
   acb.userdata1 = &ar;
-  wgpuInstanceRequestAdapter(instance_, &ao, acb);
-  for (int i = 0; !ar.done && i < 10000; ++i) wgpuInstanceProcessEvents(instance_);
-  if (!ar.a && ownsInstance_ && !surface) {
-    // No adapter with the preferred API (headless use): try every API.
-    wgpuInstanceRelease(instance_);
-    instance_ = createInstance(true);
-    ar = {};
-    wgpuInstanceRequestAdapter(instance_, &ao, acb);
-    for (int i = 0; !ar.done && i < 10000; ++i) wgpuInstanceProcessEvents(instance_);
-  }
-  if (!ar.a) throw std::runtime_error("no graphics adapter found: " + ar.msg);
-  adapter_ = ar.a;
+  wgpuInstanceRequestAdapter(instance, &ao, acb);
+  for (int i = 0; !ar.done && i < 10000; ++i) wgpuInstanceProcessEvents(instance);
+  why = ar.msg;
+  return ar.a;
+}
 
+static GpuInfo adapterInfo(WGPUAdapter adapter) {
+  GpuInfo out;
   WGPUAdapterInfo ai = WGPU_ADAPTER_INFO_INIT;
-  wgpuAdapterGetInfo(adapter_, &ai);
-  info_.adapter = str(ai.device);
+  wgpuAdapterGetInfo(adapter, &ai);
+  out.adapter = str(ai.device);
+  out.vendor = ai.vendorID;
   switch (ai.backendType) {
-    case WGPUBackendType_D3D12: info_.backend = "Direct3D 12"; break;
-    case WGPUBackendType_Metal: info_.backend = "Metal"; break;
-    case WGPUBackendType_Vulkan: info_.backend = "Vulkan"; break;
-    case WGPUBackendType_OpenGL: info_.backend = "OpenGL"; break;
-    default: info_.backend = "other"; break;
+    case WGPUBackendType_D3D12: out.backend = "Direct3D 12"; break;
+    case WGPUBackendType_Metal: out.backend = "Metal"; break;
+    case WGPUBackendType_Vulkan: out.backend = "Vulkan"; break;
+    case WGPUBackendType_OpenGL: out.backend = "OpenGL"; break;
+    default: out.backend = "other"; break;
   }
   switch (ai.adapterType) {
-    case WGPUAdapterType_DiscreteGPU: info_.type = "discrete"; break;
-    case WGPUAdapterType_IntegratedGPU: info_.type = "integrated"; info_.unifiedMemory = true; break;
-    case WGPUAdapterType_CPU: info_.type = "cpu"; info_.unifiedMemory = true; break;
-    default: info_.type = "unknown"; break;
+    case WGPUAdapterType_DiscreteGPU: out.type = "discrete"; break;
+    case WGPUAdapterType_IntegratedGPU: out.type = "integrated"; out.unifiedMemory = true; break;
+    case WGPUAdapterType_CPU: out.type = "cpu"; out.unifiedMemory = true; break;
+    default: out.type = "unknown"; break;
   }
-  if (ai.backendType == WGPUBackendType_Metal) info_.unifiedMemory = true;
+  if (ai.backendType == WGPUBackendType_Metal) out.unifiedMemory = true;
   wgpuAdapterInfoFreeMembers(ai);
+  return out;
+}
+
+bool Gpu::probe(Graphics api, GpuInfo& out) {
+  WGPUInstance instance = createInstance(api);
+  std::string why;
+  WGPUAdapter adapter = requestAdapter(instance, nullptr, why);
+  if (adapter) {
+    out = adapterInfo(adapter);
+    wgpuAdapterRelease(adapter);
+  }
+  wgpuInstanceRelease(instance);
+  return adapter != nullptr;
+}
+
+Gpu::Gpu(WGPUInstance instance, WGPUSurface surface) {
+  if (std::getenv("AKRITI_WGPU_LOG")) {
+    wgpuSetLogLevel(WGPULogLevel_Warn);
+    wgpuSetLogCallback([](WGPULogLevel, WGPUStringView m, void*) { std::fprintf(stderr, "[wgpu] %s\n", str(m).c_str()); },
+                       nullptr);
+  }
+  instance_ = instance;
+  if (!instance_) {
+    instance_ = createInstance();
+    ownsInstance_ = true;
+  }
+
+  std::string why;
+  adapter_ = requestAdapter(instance_, surface, why);
+  if (!adapter_ && ownsInstance_ && !surface) {
+    // No adapter with the preferred API (headless use): try every API.
+    wgpuInstanceRelease(instance_);
+    instance_ = createInstance(Graphics::Any);
+    adapter_ = requestAdapter(instance_, surface, why);
+  }
+  if (!adapter_) throw std::runtime_error("no graphics adapter found: " + why);
+  info_ = adapterInfo(adapter_);
 
   WGPUDeviceDescriptor dd = WGPU_DEVICE_DESCRIPTOR_INIT;
   dd.label = sv(AK_APP_NAME " device");

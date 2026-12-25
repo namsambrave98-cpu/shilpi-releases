@@ -26,11 +26,11 @@ Contributors: start with `CONTRIBUTING.md`.
 1. **Release v0.3.0** is on this repository with both setups, both update lists and the patch, but was
    marked "pre-release" when this was written, so the app's update check does not see it. Edit the
    release, untick "pre-release", then check the app's Updates window.
-2. **Screen jitter on one Intel PC** (0.3.0): grey bands with white dashes straight across the view
-   splitter on an empty drawing. Not reproduced under Wine, cause unknown (guess: graphics driver or
-   monitor). Next: does it move with a restored window; is it in a screenshot; read
-   `%LOCALAPPDATA%\Akriti\startup-log.txt` (`graphics:` line); try
-   `packaging/windows/shilpi-vulkan-test.cmd`. If Vulkan cures it, add a remembered graphics choice.
+2. **Flickering bars under Direct3D 12** (0.3.0 and 0.4.0, GeForce RTX 5070 Ti, driver 591.86): dark and white
+   bars across the whole window, moving with it, seen in phone photos but not in screen captures. The same drawing
+   under Vulkan was clean. Worked around: Automatic picks Vulkan on RTX 50 cards, and Options > View > Graphics
+   chooses by hand. The cause in Direct3D 12 (swap chain or driver) is not known. Not tried: a newer driver,
+   wgpu's other Direct3D presentation path, whether other RTX 50 cards flicker at all.
 3. **Crash dragging a gumball scale handle on an already scaled cube** (0.2.0, in `libTKG3d`). Not
    reproduced on Linux; a test was added. Retry on Windows.
 4. **Windows checks never done** (0.3.0): one-way scaling, DXF/DWG import and export from the Nesting

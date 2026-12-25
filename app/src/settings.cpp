@@ -10,6 +10,10 @@
 #elif defined(__APPLE__)
 #include <mach-o/dyld.h>
 #endif
+#if !defined(_WIN32)
+#include <signal.h>
+#include <unistd.h>
+#endif
 
 namespace ak::app {
 
@@ -53,7 +57,66 @@ void systemBeep() {
 
 namespace {
 fs::path settingsFile() { return settingsFolder() / "model-settings.txt"; }
+fs::path graphicsFile() { return settingsFolder() / "graphics.txt"; }
+fs::path startingFile() { return settingsFolder() / "graphics-starting.txt"; }
+
+long long thisProcess() {
+#if defined(_WIN32)
+  return static_cast<long long>(GetCurrentProcessId());
+#else
+  return static_cast<long long>(getpid());
+#endif
+}
+
+bool processRuns(long long id) {
+  if (id <= 0) return false;
+#if defined(_WIN32)
+  HANDLE h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, static_cast<DWORD>(id));
+  if (!h) return false;
+  DWORD code = 0;
+  const bool runs = GetExitCodeProcess(h, &code) && code == STILL_ACTIVE;
+  CloseHandle(h);
+  return runs;
+#else
+  return kill(static_cast<pid_t>(id), 0) == 0;
+#endif
+}
 }  // namespace
+
+std::string loadGraphicsKey() {
+  std::ifstream f(graphicsFile());
+  std::string key;
+  return f >> key ? key : std::string("auto");
+}
+
+void saveGraphicsKey(const std::string& key) {
+  std::ofstream(graphicsFile(), std::ios::trunc) << key << '\n';
+  std::error_code ec;
+  fs::remove(startingFile(), ec);
+}
+
+bool graphicsStartFailed(const std::string& key) {
+  std::ifstream f(startingFile());
+  std::string noted;
+  long long id = 0;
+  // A copy that is still starting up has left its note too: that is no failure.
+  return f >> noted >> id && noted == key && id != thisProcess() && !processRuns(id);
+}
+
+void noteGraphicsStarting(const std::string& key) {
+  std::ofstream(startingFile(), std::ios::trunc) << key << ' ' << thisProcess() << '\n';
+}
+
+void noteGraphicsStarted() {
+  long long id = 0;
+  {
+    std::ifstream f(startingFile());
+    std::string noted;
+    if (!(f >> noted >> id)) return;
+  }
+  std::error_code ec;
+  if (id == thisProcess()) fs::remove(startingFile(), ec);
+}
 
 std::map<std::string, std::string> loadModelSettings() {
   std::map<std::string, std::string> out;

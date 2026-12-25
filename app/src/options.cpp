@@ -7,6 +7,7 @@
 #include "settings.hpp"
 
 #include <akriti/draft/engine.hpp>
+#include <akriti/render/gpu.hpp>
 
 #include <imgui.h>
 #include <imgui_internal.h>
@@ -14,6 +15,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdlib>
 #include <filesystem>
 #include <sstream>
 
@@ -55,7 +57,7 @@ constexpr Page kPages[] = {
     {"More", "Rendering", "raytraced render settings sun ground"},
     {"More", "Selection Menu", "which one pick list overlapping objects highlight"},
     {"More", "Toolbars", "buttons icons tabs customise customize move lock containers"},
-    {"More", "View", "pan zoom rotate named views viewport linked lens maximize linetypes camera border"},
+    {"More", "View", "pan zoom rotate named views viewport linked lens maximize linetypes camera border graphics direct3d directx vulkan opengl driver flicker"},
 };
 
 // Short names that people coming from Rhino have in their fingers.
@@ -275,6 +277,25 @@ void App::optionsWindow() {
       cmdRows_ = std::round(rows);
       changed |= prefPage(page, k);
     } else if (page == "View") {
+      ImGui::SeparatorText("Graphics");
+      if (graphicsKey_.empty()) graphicsKey_ = loadGraphicsKey();
+      const render::Graphics kept = render::graphicsFromKey(graphicsKey_);
+      static constexpr render::Graphics kChoices[] = {render::Graphics::Automatic,
+#if defined(_WIN32)
+                                                      render::Graphics::Direct3D12,
+#endif
+#if !defined(__APPLE__)
+                                                      render::Graphics::Vulkan, render::Graphics::OpenGL,
+#endif
+      };
+      for (const auto g : kChoices)
+        if (ImGui::RadioButton(render::graphicsName(g), kept == g)) graphicsKey_ = render::graphicsKey(g), saveGraphicsKey(graphicsKey_);
+      note(("Takes effect the next time " AK_APP_NAME " opens. Running now: " + gpu_.info().adapter + " (" + gpu_.info().backend + "). If one cannot start, another is used.").c_str());
+#if defined(_WIN32)
+      note("Try another if the window flickers or shows stray bars. Automatic uses Vulkan on GeForce RTX 50 cards, and Direct3D 12 on others.");
+#endif
+      if (std::getenv("AKRITI_GRAPHICS")) note("AKRITI_GRAPHICS is set on this computer and goes before this choice.");
+      ImGui::SeparatorText("On screen");
       changed |= ImGui::Checkbox("Crosshair across the view", &crosshair_);
       changed |= ImGui::Checkbox("Show linetypes", &linetypeDisplay_);
       changed |= ImGui::Checkbox("Shaded background", &gradient_);

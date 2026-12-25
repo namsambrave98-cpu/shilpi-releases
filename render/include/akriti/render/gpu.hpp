@@ -9,7 +9,9 @@
 #include <webgpu.h>
 
 #include <atomic>
+#include <cstdint>
 #include <string>
+#include <vector>
 
 namespace ak::render {
 
@@ -18,7 +20,21 @@ struct GpuInfo {
   std::string backend;   // "D3D12", "Metal", "Vulkan"
   std::string type;      // "discrete", "integrated", "cpu"
   bool unifiedMemory = false;  // integrated and Apple/ARM GPUs share memory with the CPU
+  std::uint32_t vendor = 0;    // PCI vendor number: 0x10DE is NVIDIA
 };
+
+// Which graphics API draws the program. Automatic picks by platform and card; Any tries every API and is
+// the last resort.
+enum class Graphics { Automatic, Direct3D12, Vulkan, OpenGL, Any };
+
+const char* graphicsKey(Graphics g);   // "auto", "d3d12", "vulkan", "opengl", "any": as kept in settings
+const char* graphicsName(Graphics g);  // as a person reads it
+// Also takes the words AKRITI_GRAPHICS has always taken (dx12, gl, all); anything else is Automatic.
+Graphics graphicsFromKey(const std::string& s);
+// Cards on which Direct3D 12 is known to show flickering bars across the window.
+bool barsOnDirect3D12(std::uint32_t vendor, const std::string& adapter);
+// The APIs to try for the window, in order, until one starts. `preferVulkan` is for Automatic on such a card.
+std::vector<Graphics> graphicsOrder(Graphics choice, bool windows, bool preferVulkan);
 
 class Gpu {
  public:
@@ -44,8 +60,11 @@ class Gpu {
   void waitIdle();
   WGPUShaderModule shader(const char* wgsl, const char* label);
 
-  // fallback = true tries every graphics API (used when the preferred one finds no adapter).
-  static WGPUInstance createInstance(bool fallback = false);
+  // Automatic is the platform's usual API (AKRITI_GRAPHICS overrides it); Any is for when that finds no
+  // adapter. Throws when WebGPU cannot start.
+  static WGPUInstance createInstance(Graphics api = Graphics::Automatic);
+  // The card an API would use, asked without opening it. False when the API finds none.
+  static bool probe(Graphics api, GpuInfo& out);
 
  private:
   WGPUInstance instance_ = nullptr;
