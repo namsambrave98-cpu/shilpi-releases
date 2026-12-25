@@ -136,8 +136,8 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 ### High
 
 - Loft: styles, Closed, Rebuild, Refit, edges, point ends and a preview exist now; seam editing on screen, start and end tangency, and Split at tangents are missing [High] - core/src/review_commands.cpp
-- Sweep1: several sections, Freeform, Roadlike, closed and mitred now; Align with surface, point ends, chain edges, seam, global shape blending, rebuild and refit are missing [High] - core/src/review_commands.cpp
-- Sweep2: preview and MaintainHeight now; tangency or curvature for each rail, closed sweep, slash lines, preserve ends, rebuild and refit, points, seam and chain edges are missing; it moves section ends to the rails without saying how far [High] - core/src/review_commands.cpp; core/src/nurbs_sweep.cpp
+- Sweep1: several sections, Freeform, Roadlike, closed and mitred now; Align with surface, point ends, chain edges, seam, global shape blending are missing [High] - core/src/review_commands.cpp
+- Sweep2: preview and MaintainHeight now; tangency or curvature for each rail, closed sweep, slash lines, preserve ends, points, seam and chain edges are missing; it moves section ends to the rails without saying how far [High] - core/src/review_commands.cpp; core/src/nurbs_sweep.cpp
 - NetworkSrf: position only at the edges; continuity, tolerances, manual sorting and a preview are missing [High] - core/src/surfaces.cpp; core/src/nurbs_network.cpp
 - Patch: Stiffness, tangency, separate U and V, starting surface, sample spacing, meshes and point clouds are missing [High] - core/src/surfaces.cpp
 - ExtrudeCrv: Direction and SetBasePoint work now; ToBoundary and SplitAtTangents are missing [Medium] - core/src/builtin_commands.cpp
@@ -190,7 +190,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - CurvatureAnalysis is a screen estimate without sign that depends on zoom; Gaussian, Mean, Min and Max radius, range and AutoRange are missing [High] - render/src/shaders.hpp, app/src/points_edit.cpp
 - DraftAngleAnalysis: three fixed colours at 3 degrees; two typed angles, a pull direction and draft curves are missing [High] - render/src/shaders.hpp
 - Zebra: fixed horizontal bands; direction, size, colour and mesh density are missing [High] - render/src/shaders.hpp
-- UnrollSrf: other developable surfaces, faces rejoined, curves carried along, Labels and an area warning are missing [High] - core/src/surfaces.cpp
+- UnrollSrf: other developable surfaces, faces rejoined, curves carried along, Labels are missing [High] - core/src/surfaces.cpp
 - FilletEdge and ChamferEdge: a preview now; different radii in one run, handles, face edges, rail types and Edit are missing, and a click beside an edge takes the whole solid [High] - core/src/solid_edit_commands.cpp
 - BlendEdge: a preview now; one radius; handles, chains and rail types are missing [Medium] - core/src/modelling_commands.cpp
 - BooleanSplit: open surfaces cut solids now; places where a boolean fails are not marked [High] - core/src/modelling_commands.cpp
@@ -239,7 +239,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - FlowAlongSrf: Rigid, ReverseU, ReverseV, SwapUV, OtherSide and a preview now; it does not go by the corners you click, and Plane, ConstrainNormal, AutoAdjust and PreserveStructure are missing [High] - core/src/review_commands.cpp
 - Taper: Flat and Infinite work now; no preview, Rigid or PreserveStructure, and still a fixed list of questions [Medium] - core/src/builtin_commands.cpp
 - ArraySrf: a preview now; the up direction, Mode=Isocurve and changing the numbers before accepting are missing; first face of a polysurface only [Medium] - core/src/builtin_commands.cpp
-- Smooth: see Surfaces: editing; no meshes, SubD or preview [High] - core/src/nurbs_edit_commands.cpp
+- Smooth: meshes, SubD and a preview now; picked points only, Cage and World or CPlane axes are missing [Medium] - core/src/nurbs_edit_commands.cpp
 
 ### Medium
 
@@ -360,7 +360,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - Mesh: density slider and presets with a preview, minimum edge, aspect ratio, simple planes and SubD level are missing [High] - core/src/mesh_commands.cpp
 - ShrinkWrap: points and point clouds, inward offset, filling of holes, optimisation, a sensible first size and a preview are missing [High] - core/src/mesh_wrap.cpp
 - OffsetMesh: a preview now; direction by picking and clicks to flip are missing [Medium] - core/src/mesh_edit_commands.cpp
-- ReduceMesh: preview, locked points and planar only are missing [High] - core/src/mesh_edit_commands.cpp
+- ReduceMesh: a preview now; locked points and planar only are missing [Medium] - core/src/mesh_edit_commands.cpp
 - Move, Copy, Rotate and Scale do not take picked faces, edges or vertices; see Transforms [High] - core/src/transform_commands.cpp
 
 ### Medium

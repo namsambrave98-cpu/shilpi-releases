@@ -63,3 +63,30 @@ TEST_CASE("Mesh and SubD primitives: Diameter, BothSides, Center") {
   CHECK(b.max.x == doctest::Approx(65));
   CHECK(b.min.y == doctest::Approx(-5));
 }
+
+TEST_CASE("Smooth works on meshes and SubD; sweeps can rebuild their curves") {
+  Document d;
+  auto plane = run(d, "MeshPlane 0,0 20,20 XFaces=2 YFaces=2")[0];
+  d.clearSelection();
+  run(d, "Move " + ref(plane) + " enter 0,0,0 0,0,0");
+  // Lift the middle point, then smooth it back down.
+  Mesh m = *mesh::of(d.get(plane)->shape);
+  for (auto& p : m.v)
+    if (std::abs(p.x - 10) < 1e-9 && std::abs(p.y - 10) < 1e-9) p.z = 8;
+  d.replaceShape(plane, mesh::toShape(m), d.get(plane)->names);
+  d.clearSelection();
+  run(d, "Smooth " + ref(plane) + " enter 0.5 1");
+  CHECK(geom::boundingBox(d.get(plane)->shape).max.z == doctest::Approx(4));
+  CHECK(geom::boundingBox(d.get(plane)->shape).max.x == doctest::Approx(20));   // the border stays
+
+  auto box = run(d, "SubDBox 40,0 60,20 20")[0];
+  const double before = geom::boundingBox(d.get(box)->shape).max.x;
+  d.clearSelection();
+  run(d, "Smooth " + ref(box) + " enter 0.5 1");
+  CHECK(geom::boundingBox(d.get(box)->shape).max.x < before);
+
+  auto rail = run(d, "Line 100,0,0 100,100,0")[0];
+  auto section = run(d, "InterpCrv 95,0,0 100,0,5 105,0,0 enter")[0];
+  d.clearSelection();
+  CHECK(!run(d, "Sweep1 " + ref(rail) + " " + ref(section) + " enter Yes Sections=Rebuild Points=6").empty());
+}

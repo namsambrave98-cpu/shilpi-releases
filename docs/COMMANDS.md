@@ -817,7 +817,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `Slab` | Floor | All | Slab from a closed curve, going down from the current level |
 | `Slide` |  | Model | Slide edges over the faces beside them |
 | `Smash` |  | All | Flatten a surface quickly by laying out its (u, v) lengths |
-| `Smooth` |  | All | Even out the control points of curves and surfaces (each moves towards its neighbours) |
+| `Smooth` |  | All | Even out curves, surfaces, meshes and SubD (each control point or vertex moves towards its neighbours) |
 | `Snap` |  | All | Turn grid snap on or off |
 | `Snapshots` |  | All | Remember places, hidden objects, layers, colours and materials together under a name, and bring them back |
 | `SnapSize` |  | All | Set the grid snap spacing |

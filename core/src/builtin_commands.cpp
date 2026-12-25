@@ -1572,6 +1572,7 @@ void registerBuiltinCommands(CommandRegistry& r) {
             "Surfaces", Persona::All, {srfIn("Surfaces to unroll")},
             [](CommandContext& c) {
               int skipped = 0;
+              double was = 0, now = 0;   // areas, to say when the flat piece is not the same size
               for (auto& s : c.shapes(0)) {
                 // Every face that unrolls exactly, laid in a row to the right of the original, on the ground.
                 auto bb = geom::boundingBox(s, true);
@@ -1584,10 +1585,16 @@ void registerBuiltinCommands(CommandRegistry& r) {
                     ++skipped;
                     continue;
                   }
+                  was += geom::area(e.Current()), now += geom::area(f);
                   auto fb = geom::boundingBox(f, true);
                   c.addResult({geom::move({f, {}}, Vec3{x - fb.min.x, bb.min.y - fb.min.y, -fb.min.z}).shape, {}});
                   x += fb.size().x + 20;
                 }
+              }
+              if (was > 0 && std::abs(now - was) > 1e-3 * was) {
+                char line[120];
+                std::snprintf(line, sizeof line, "The flat pieces are %.2f%% %s in area than the surface", std::abs(now - was) / was * 100, now > was ? "larger" : "smaller");
+                c.print(line);
               }
               if (skipped) c.print(std::to_string(skipped) + " face(s) could not be unrolled (only flat, cylindrical and conical faces unroll exactly)");
               if (c.created.empty()) throw GeometryError("nothing here unrolls exactly (only flat, cylindrical and conical faces do)");
