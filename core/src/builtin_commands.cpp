@@ -2110,13 +2110,29 @@ void registerBuiltinCommands(CommandRegistry& r) {
             c.resultMessage = "Box " + fmt(z.x) + " × " + fmt(z.y) + " × " + fmt(z.z) + " " + unitName(c.doc().state().units);
           }});
   analysis("What", {"Info"}, "Describe objects", [](const TopoDS_Shape& s) { return geom::describe(s); });
-  add(r, {"Distance", {"Dist"}, "Distance between two points", "Analysis", Persona::All,
-          {pt("First point"), pt("Second point")},
-          [](CommandContext& c) {
-            Vec3 d = c.point(1) - c.point(0);
-            c.resultMessage = "Distance " + fmt(d.length()) + " " + unitName(c.doc().state().units) + " (dx " + fmt(d.x) + ", dy " + fmt(d.y) + ", dz " + fmt(d.z) + ")";
-          },
-          false});
+  {
+    InputSpec second = pt("Second point");
+    second.options = {OptionSpec::list("Units", {"File", "mm", "cm", "m", "in", "ft"}, "File")};
+    add(r, {"Distance", {"Dist"}, "Distance and angles between two points, in the file's unit or another (Units)", "Analysis", Persona::All,
+            {pt("First point"), second},
+            [](CommandContext& c) {
+              const Vec3 d = c.point(1) - c.point(0);
+              const LengthUnit file = c.doc().state().units;
+              const auto other = unitFromName(c.a().opt("Units"));
+              const LengthUnit unit = other ? *other : file;
+              const double k = unitToMm(file) / unitToMm(unit);
+              auto num = [&](double v) { return fmt(v * k, unit == file ? 3 : 4); };
+              const Plane& cp = c.cplane();
+              const double u = d.dot(cp.xAxis), v = d.dot(cp.yAxis), w = d.dot(cp.normal());
+              c.resultMessage = "Distance " + num(d.length()) + " " + unitName(unit) + " (dx " + num(d.x) + ", dy " + num(d.y) + ", dz " + num(d.z) + ")";
+              if ((cp.xAxis - Vec3{1, 0, 0}).length() > 1e-9 || (cp.yAxis - Vec3{0, 1, 0}).length() > 1e-9)
+                c.resultMessage += "; on the construction plane " + num(u) + ", " + num(v) + ", " + num(w);
+              if (d.length() > 1e-9)
+                c.resultMessage += "; angle " + fmt(std::atan2(v, u) * 180 / kPi, 2) + " degrees in the plane, " +
+                                   fmt(std::atan2(w, std::hypot(u, v)) * 180 / kPi, 2) + " above it";
+            },
+            false});
+  }
   add(r, {"FaceNames", {}, "List the persistent face names of an object", "Analysis", Persona::All,
           {obj1("Object")},
           [](CommandContext& c) {

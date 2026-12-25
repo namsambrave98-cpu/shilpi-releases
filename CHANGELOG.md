@@ -6,6 +6,8 @@
 - Several files with several AI chats: each chat keeps to its own file, in tabs or in several windows, and one answer to
   "may it connect?" counts everywhere. An AI opens a `.3dm` as a file of its own and can save it.
 - File > New window; the Window menu lists the open files.
+- Added: `Distance` gives angles and can answer in another unit (`Units`); `OffsetSubD` has `BothSides` and
+  `DeleteInput`.
 - Added: `Pipe` has `EndRadius` and `WallThickness` and a preview; `RailRevolve` takes Enter for an upright axis.
 - Added: mesh booleans take surfaces and solids too; `Split` cuts curves at picked `Point`s; `Taper` has `Flat`
   and `Infinite`.

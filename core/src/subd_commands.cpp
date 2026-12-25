@@ -952,7 +952,8 @@ void registerSubDCommands(CommandRegistry& r) {
 
   // ---- the whole
   {
-    CommandDef d = change("OffsetSubD", "A second skin at a distance; closed at the rims when solid", {objs("SubD objects", isSubD), num("Distance", "5")}, {Opt::toggle("Solid", true)}, [](const Host& h, const Answers& a) {
+    CommandDef d = change("OffsetSubD", "A second skin at a distance; closed at the rims when solid", {objs("SubD objects", isSubD), num("Distance", "5")},
+                          {Opt::toggle("Solid", true), Opt::toggle("BothSides", false), Opt::toggle("DeleteInput", false)}, [](const Host& h, const Answers& a) {
       const double d = a.has("a1") ? a.number("a1") : 0;
       if (std::abs(d) < 1e-9) return h.cage;
       return subd::offset(h.cage, d, a.on("Solid"));
@@ -961,10 +962,21 @@ void registerSubDCommands(CommandRegistry& r) {
       const Answers a = c.a();
       const double d = a.number("a1");
       if (std::abs(d) < 1e-9) throw GeometryError("the distance must not be zero");
+      const bool solid = a.on("Solid"), both = a.on("BothSides"), drop = a.on("DeleteInput");
       for (auto& h : hosts(c.doc(), a.objects("a0"))) {
-        SubD s = subd::offset(h.cage, d, a.on("Solid"));
-        if (a.on("Solid")) put(c, h, std::move(s));
-        else addLikeSubD(c, h.id, std::move(s));   // the one it was made from stays
+        if (both && !solid) {   // a skin each side
+          addLikeSubD(c, h.id, subd::offset(h.cage, d, false));
+          addLikeSubD(c, h.id, subd::offset(h.cage, -d, false));
+          if (drop) c.doc().remove(h.id);
+          continue;
+        }
+        // Both ways round a solid: the skin starts a distance behind and is twice as thick.
+        SubD s = both ? subd::offset(subd::offset(h.cage, -d, false), 2 * d, true) : subd::offset(h.cage, d, solid);
+        if (solid) put(c, h, std::move(s));
+        else {
+          addLikeSubD(c, h.id, std::move(s));   // the one it was made from stays
+          if (drop) c.doc().remove(h.id);
+        }
       }
     };
     add(r, std::move(d));
