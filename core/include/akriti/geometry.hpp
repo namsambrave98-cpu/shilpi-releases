@@ -4,6 +4,7 @@
 // Errors are reported by throwing ak::GeometryError with a plain message.
 #pragma once
 
+#include <optional>
 #include <akriti/naming.hpp>
 #include <akriti/types.hpp>
 
@@ -31,6 +32,12 @@ NamedShape polyline(const std::vector<Vec3>& pts, bool closed = false);
 NamedShape circle(const Plane& plane, double radius);
 NamedShape arc3pt(const Vec3& a, const Vec3& mid, const Vec3& b);
 NamedShape circle3pt(const Vec3& a, const Vec3& b, const Vec3& c);
+// The circle that best fits three or more points, in the plane that best fits them (`up` picks its side).
+NamedShape fitCircle(const std::vector<Vec3>& points, const Vec3& up);
+// A circle in `plane` touching two curves with a radius, or three curves; of those there are, the one
+// that touches nearest the places given.
+NamedShape tangentCircle(const std::vector<TopoDS_Shape>& curves, const std::vector<Vec3>& near, double radius, const Plane& plane);
+Vec3 tangentAt(const TopoDS_Shape& curve, const Vec3& near);   // the way a curve runs, at the place nearest `near`
 // From `start` round `centre` by `degrees`, counterclockwise about `normal` (negative: the other way).
 NamedShape arcFrom(const Vec3& centre, const Vec3& start, double degrees, const Vec3& normal);
 // From `a` to `b`, leaving `a` towards `direction`.
@@ -42,6 +49,9 @@ NamedShape polygon(const Plane& plane, double radius, int sides);
 // `knots` spaces the parameters by the distance between points (Chord), evenly, or by its square root.
 enum class Knots { Chord, Uniform, SqrtChord };
 NamedShape interpCurve(const std::vector<Vec3>& pts, bool closed = false, Knots knots = Knots::Chord);
+// The same with a chosen degree, and the way an open curve leaves its start or reaches its end held.
+NamedShape interpCurve(const std::vector<Vec3>& pts, bool closed, Knots knots, int degree, const std::optional<Vec3>& leaving,
+                       const std::optional<Vec3>& arriving);
 // Control-point NURBS curve (Rhino: Curve), degree 3 by default. `periodic` closes it smoothly, the
 // points being its control points all the way round.
 NamedShape controlPointCurve(const std::vector<Vec3>& pts, int degree = 3, bool periodic = false);

@@ -1,6 +1,11 @@
 # Changes
 
 ## Next
+- Changed: `Conic` takes start, end, then apex (`Apex` gives the old order), and its last pick is a point the curve passes
+  through, or rho. `Hyperbola` takes centre, focus and end (`Hyperbola Vertex` is the old centre, vertex, end).
+- Added: `Line` Perpendicular, Tangent, Normal, FourPoint and Extension; `InterpCrv` Degree, StartTangent and EndTangent;
+  `Circle` Vertical, AroundCurve, FitPoints, Area, Orientation and Tangent; `Arc` Extension; `Helix` with a clicked start
+  point, Vertical, Diameter, Pitch and a preview; previews for `Spiral`, `Catenary` and `Parabola`.
 - Added: a number typed at a prompt with a usual value is offered again next time (scripts always get the usual value);
   `BooleanIntersection` takes two sets of objects.
 - Changed: `Arc` now starts from the centre, then the start and the end or an angle, as in Rhino. `Arc ThroughPoint`

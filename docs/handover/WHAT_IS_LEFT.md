@@ -39,18 +39,17 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 
 ### High
 
-- Line: BothSides, Vertical, Angled and Bisector exist; Tangent, Perpendicular, Normal, FourPoint and Extension are missing [High] - core/src/primitive_commands.cpp
 - Polyline: no Arc mode or Helpers [Medium] - core/src/builtin_commands.cpp
-- InterpCrv: StartTangent, EndTangent, Degree and SubDFriendly are missing [High] - core/src/primitive_commands.cpp
+- InterpCrv: SubDFriendly is missing [Low] - core/src/primitive_commands.cpp
 - InterpCrvOnSrf: no closing options, no Edit, and the preview is straight lines instead of the curve [High] - core/src/builtin_commands.cpp
-- Arc: Tangent, Tilted, Extension and Deformable are missing [High] - core/src/builtin_commands.cpp
-- Circle: Tangent, Vertical, AroundCurve, FitPoints, Orientation, Area and Deformable are missing [High] - core/src/builtin_commands.cpp
+- Arc: Tangent, Tilted and Deformable are missing [Medium] - core/src/builtin_commands.cpp
+- Circle: Deformable, and Tangent from one point or curves outside the construction plane, are missing [Low] - core/src/builtin_commands.cpp
 - Polygon: no Vertical, AroundCurve, Edge Flip or automatic star radius [Medium] - core/src/primitive_commands.cpp
-- Helix: no Pitch, Vertical, AroundCurve or Diameter, no preview, and its start point cannot be placed [High] - core/src/modelling_commands.cpp
+- Helix: no AroundCurve [Medium] - core/src/modelling_commands.cpp
 - Divide: EqualChordLength, measuring from the other end and a preview are missing [Medium] - core/src/modelling_commands.cpp
 - ArcBlend: takes the ends you click now, but nothing can be adjusted (ratio, AlternateSolution, RadiusDifference, Trim, Join) and there is no preview [High] - core/src/modelling_commands.cpp
-- Commands with a fixed list of questions (Helix, Spiral, Catenary, Parabola, Hyperbola, Conic, ArcBlend, HandleCurve, CurveThrough...) have no options at the prompt, no preview of the result and no memory of the last value; move them to `CommandDef::next` and `preview` as in review_commands.cpp [High] - core/src/modelling_commands.cpp
-- Pick order that differs from Rhino makes other shapes without an error: Conic (apex before end), Hyperbola (vertex instead of focus), Parabola3Pt [High] - core/src/modelling_commands.cpp
+- ArcBlend, HandleCurve and CurveThrough... have no options at the prompt and no preview [Medium] - core/src/modelling_commands.cpp
+- Parabola3Pt takes the ends first; Rhino asks the middle pick second unless PickOrder says otherwise [Low] - core/src/curve_commands.cpp
 
 ### Medium
 
