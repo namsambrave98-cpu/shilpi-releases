@@ -311,7 +311,38 @@ bool App::commandWantsPoint() const {
 }
 
 // A command changed the construction plane (or placed the gumball): give it to the views.
-void App::applyCPlaneChange() {
+void App::applyCPlaneChange() { applyCPlaneChange(session_); }
+
+bool App::runInside(const std::string& line) {
+  if (session_.status() != CommandSession::Status::Collecting || line.empty()) return false;
+  const std::string head = line.substr(0, line.find(' '));
+  std::string name = head.substr(std::min(head.find_first_not_of("'_"), head.size()));
+  for (char& ch : name) ch = char(std::tolower(static_cast<unsigned char>(ch)));
+  static const std::set<std::string> window = {
+      "help", "commandhistory", "properties", "camera", "grid", "ortho", "orthoangle", "planar", "snap", "setsnap", "snapsize", "osnap", "disableosnap", "smarttrack",
+      "crosshair", "undoview", "redoview", "setview", "setdisplaymode", "zoom", "pan", "zoomlens", "tiltview", "rotateview", "4view", "nextviewport",
+      "maxviewport", "setmaximizedviewport", "layer", "selectionfiltertoggle", "gumball", "copytoclipboard"};
+  if (window.count(name)) {
+    windowCommand(name + line.substr(head.size()), false);
+    return true;
+  }
+  if (name == "cplane") {
+    CommandSession plane(doc_, [this](const std::string& l) { print(l); });
+    plane.cplane = session_.cplane;
+    plane.start(line);
+    if (plane.status() == CommandSession::Status::Collecting) {
+      plane.cancel();
+      print("That asks for points of its own: set the construction plane before or after this command");
+      return true;
+    }
+    applyCPlaneChange(plane);
+    session_.cplane = views_[activeView_].cam.cplane();
+    return true;
+  }
+  return session_.selectInside(line);
+}
+
+void App::applyCPlaneChange(CommandSession& session_) {
   auto& av = views_[activeView_];
   if (std::optional<Plane> cp; session_.takeCPlaneChange(cp)) {
     const bool asked = session_.takeCPlaneEverywhere(), all = asked || prefs_.universalCPlane;
@@ -375,6 +406,7 @@ void App::startCommand(const std::string& given) {
   const std::string name = faces ? "DeleteMeshFaces" : given;
   if (sculptIntercept(name)) return void(history_.push_back(name));
   if (commandWantsObjects() && shapeCommand(name)) return;   // SelWindow and its like answer the running command
+  if (runInside(name)) return;
   shape_ = ShapePick{};
   if (session_.status() == CommandSession::Status::Collecting) session_.cancel();
   print("Command: " + name);
@@ -388,6 +420,7 @@ void App::startCommand(const std::string& given) {
   if (reverse_->command(name)) return;
   session_.cplane = views_[activeView_].cam.cplane();
   tellView(views_[activeView_]);
+  session_.setKeepResult(scripted_);
   session_.start(name);
   feedSubObjects();
   focusInput_ = true;
@@ -427,6 +460,7 @@ void App::runCommandLine(const std::string& line) {
     if (reverse_->command(line)) return;
     session_.cplane = views_[activeView_].cam.cplane();
     tellView(views_[activeView_]);
+    session_.setKeepResult(scripted_);
     session_.start(line);
     feedSubObjects();
   }
@@ -468,8 +502,9 @@ void App::submitInput() {
     // View and snap commands can be typed in the middle of another command, as in Rhino.
     auto* in = session_.currentInput();
     std::string head = line.substr(0, line.find(' '));
+    if (in && in->kind != InputKind::Text && session_.selectInside(line)) return;
     static const std::set<std::string> nest = {"Zoom", "Pan", "RotateView", "SetView", "SetDisplayMode", "Ortho", "Planar",
-                                               "Osnap", "DisableOsnap", "Snap", "SetSnap", "Grid", "Crosshair", "UndoView",
+                                               "Osnap", "DisableOsnap", "Snap", "SetSnap", "SnapSize", "Grid", "Crosshair", "UndoView",
                                                "RedoView", "MaxViewport", "4View", "NextViewport", "Help", "OrthoAngle"};
     if (in && in->kind != InputKind::Text && line.size() > 1)   // short names of such commands too: "ze"
       if (auto k = aliasFor(line); k && nest.count(k->second.substr(0, k->second.find(' ')))) line = k->second, head = line.substr(0, line.find(' '));
@@ -617,6 +652,7 @@ void App::runCommands(const std::string& list, bool more) {
     a = b + 1;
   }
   scripted_ = false;
+  session_.setKeepResult(false);
   if (!waiting_) redrawOff_ = noEcho_ = false;
   if (!more && !waiting_) zoomExtentsAll();
 }
@@ -1338,7 +1374,7 @@ void App::viewport(ViewPanel& v, int index) {
   if (!passive && !sculpting()) drawCursor(v, index, dl, p0, avail, scale, pw, ph, hovered);
   if (objDrag_.active && objDrag_.view == index) {
     char lab[64];
-    std::snprintf(lab, sizeof lab, "%s%.6g mm", objDrag_.copy || io.KeyAlt ? "copy, " : "", objDrag_.delta.length());
+    std::snprintf(lab, sizeof lab, "%s%.6g %s", objDrag_.copy || io.KeyAlt ? "copy, " : "", objDrag_.delta.length(), unitName(doc_.state().units));
     dl->AddText({m.x + 14, m.y + 10}, IM_COL32(20, 20, 20, 255), lab);
   }
   if (modelView(index)) shapeDraw(index, dl);

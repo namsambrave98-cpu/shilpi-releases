@@ -498,8 +498,8 @@ bool App::moveObjects(const std::vector<ObjectId>& ids, const Vec3& delta, bool 
   doc_.selectOnly(copy ? s.lastCreated() : ids);
   if (say) {
     char b[96];
-    std::snprintf(b, sizeof b, "%s %zu object%s by %.3f mm", copy ? "Copied" : "Moved", ids.size(),
-                  ids.size() == 1 ? "" : "s", delta.length());
+    std::snprintf(b, sizeof b, "%s %zu object%s by %.3f %s", copy ? "Copied" : "Moved", ids.size(),
+                  ids.size() == 1 ? "" : "s", delta.length(), unitName(doc_.state().units));
     print(b);
   }
   return true;

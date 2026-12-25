@@ -302,8 +302,8 @@ bool App::displayModeCommand(const std::string& line) {
     for (auto& v : views_) v.opt.curvatureRed = float(1.0 / radius);
     char buf[160];
     std::snprintf(buf, sizeof buf,
-                  "Curvature: blue is flat, then green and yellow, red where the radius is %g mm or tighter. "
-                  "CurvatureAnalysis <radius> changes the scale.", radius);
+                  "Curvature: blue is flat, then green and yellow, red where the radius is %g %s or tighter. "
+                  "CurvatureAnalysis <radius> changes the scale.", radius, unitName(doc_.state().units));
     return analysis(4, buf);
   }
   if (l == "curvatureanalysisoff") return analysis(0, "Curvature colours off");
@@ -530,8 +530,8 @@ void App::moveControlPointsBy(const Vec3& delta, bool say) {
     }, &delta);
     double d = delta.length();
     char buf[96];
-    std::snprintf(buf, sizeof buf, "Moved %d point%s by %.3f mm", int(cpSel_.size()),
-                  cpSel_.size() == 1 ? "" : "s", d);
+    std::snprintf(buf, sizeof buf, "Moved %d point%s by %.3f %s", int(cpSel_.size()),
+                  cpSel_.size() == 1 ? "" : "s", d, unitName(doc_.state().units));
     if (say) print(buf);
   } catch (const std::exception& e) {
     print(std::string("Could not move the control points: ") + e.what());

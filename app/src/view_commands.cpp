@@ -622,19 +622,15 @@ bool App::viewCommand(const std::string& line) {
   if (h == "osnap") return onOff(snaps_.osnap, "Object snaps"), true;
   if (h == "disableosnap") return onOff(snaps_.osnap, "Object snaps"), true;
   if (h == "snap") return onOff(snaps_.grid, "Grid snap"), true;
-  if (h == "setsnap") {
+  // As in Rhino: SnapSize is the spacing of the grid snap, SetSnap turns grid snap on and off.
+  // SetSnap with a number, as it used to be typed, still sets the spacing.
+  if (h == "setsnap" && num(1, 0) <= 0) return onOff(snaps_.grid, "Grid snap"), true;
+  if (h == "setsnap" || h == "snapsize") {
     double d = num(1, 0);
-    if (d <= 0) return print("SetSnap <grid snap spacing in mm>"), true;
+    if (d <= 0) return print("SnapSize <grid snap spacing in mm>"), true;
     snaps_.gridStep = d;
-    snaps_.grid = true;
+    if (h == "setsnap") snaps_.grid = true;
     print("Grid snap every " + w[1] + " mm");
-    savePrefs();
-    return true;
-  }
-  if (h == "snapsize") {
-    double d = num(1, 0);
-    if (d < 2 || d > 100) return print("SnapSize <pixels, 2 to 100>"), true;
-    snaps_.radiusPx = d;
     savePrefs();
     return true;
   }

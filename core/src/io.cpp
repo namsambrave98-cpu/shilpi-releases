@@ -347,7 +347,7 @@ json objectJson(const ObjectPtr& o) {
     json vals = json::array();
     for (auto& v : h.values) vals.push_back({{"k", int(v.kind)}, {"n", v.nums}, {"i", v.ids}, {"t", v.text}});
     const auto& p = h.cplane;
-    jo["history"] = {{"command", h.command}, {"group", std::to_string(h.group)}, {"index", h.index},
+    jo["history"] = {{"command", h.command}, {"group", std::to_string(h.group)}, {"index", h.index}, {"count", h.count},
                      {"cplane", {p.origin.x, p.origin.y, p.origin.z, p.xAxis.x, p.xAxis.y, p.xAxis.z, p.yAxis.x, p.yAxis.y, p.yAxis.z}},
                      {"values", vals}};
   }
@@ -416,6 +416,7 @@ Object objectFrom(const Document& doc, const json& jo) {
     h.command = jh.value("command", "");
     h.group = std::stoull(jh.value("group", std::string("0")));
     h.index = jh.value("index", 0);
+    h.count = jh.value("count", 0);
     auto c = jh.value("cplane", std::vector<double>{});
     if (c.size() == 9) h.cplane = Plane{{c[0], c[1], c[2]}, {c[3], c[4], c[5]}, {c[6], c[7], c[8]}};
     for (auto& jv : jh.value("values", json::array())) {

@@ -36,7 +36,7 @@ const std::vector<ToolTab>& modelTabs() {
         {"Help"}}},
       {"CPlanes",
        {{"CPlaneOrigin"}, {"CPlaneElevation"}, {"CPlaneObject"}, {"CPlane3Pt"}, {"CPlane View"}, {"CPlane"}, {"|"},
-        {"CopyCPlaneToAll"}, {"Plan"}, {"|"}, {"Grid"}, {"SetSnap", "Snap"}}},
+        {"CopyCPlaneToAll"}, {"Plan"}, {"|"}, {"Grid"}, {"SnapSize", "Snap"}}},
       {"Set View",
        {{"Pan"}, {"RotateView"}, {"Zoom Window"}, {"Zoom Extents"}, {"Zoom Selected"}, {"UndoView", "RedoView"}, {"|"},
         {"SetView Top"}, {"SetView Bottom"}, {"SetView Front"}, {"SetView Back"}, {"SetView Left"}, {"SetView Right"},

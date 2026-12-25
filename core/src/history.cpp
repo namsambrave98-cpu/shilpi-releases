@@ -7,6 +7,15 @@
 
 #include "command_helpers.hpp"
 
+#include <BRepTools.hxx>
+#include <BRep_Tool.hxx>
+#include <Geom_Curve.hxx>
+#include <Geom_Surface.hxx>
+#include <Poly_Triangulation.hxx>
+#include <TopExp.hxx>
+#include <TopTools_IndexedMapOfShape.hxx>
+#include <TopoDS.hxx>
+
 #include <algorithm>
 #include <chrono>
 #include <map>
@@ -82,6 +91,105 @@ void dropHistory(Document& doc, ObjectId id) {
   doc.replace(id, c);
 }
 
+std::vector<InputValue> valuesOf(const HistoryRecord& rec) {
+  std::vector<InputValue> values;
+  for (auto& v : rec.values) values.push_back(fromHistory(v));
+  return values;
+}
+
+// The points that give a shape its form: its corners, three along each edge and the middle of each
+// face, or the vertices of a mesh.
+std::vector<Vec3> samples(const TopoDS_Shape& s) {
+  std::vector<Vec3> out;
+  auto put = [&](const gp_Pnt& p) { out.push_back({p.X(), p.Y(), p.Z()}); };
+  if (s.IsNull()) return out;
+  TopTools_IndexedMapOfShape verts, edges, faces;
+  TopExp::MapShapes(s, TopAbs_VERTEX, verts);
+  TopExp::MapShapes(s, TopAbs_EDGE, edges);
+  TopExp::MapShapes(s, TopAbs_FACE, faces);
+  for (int i = 1; i <= verts.Extent(); ++i) put(BRep_Tool::Pnt(TopoDS::Vertex(verts(i))));
+  for (int i = 1; i <= edges.Extent(); ++i) {
+    const TopoDS_Edge& e = TopoDS::Edge(edges(i));
+    if (BRep_Tool::Degenerated(e)) continue;
+    double a = 0, b = 0;
+    Handle(Geom_Curve) c = BRep_Tool::Curve(e, a, b);
+    if (!c.IsNull())
+      for (double t : {0.25, 0.5, 0.75}) put(c->Value(a + (b - a) * t));
+  }
+  for (int i = 1; i <= faces.Extent(); ++i) {
+    const TopoDS_Face& f = TopoDS::Face(faces(i));
+    TopLoc_Location loc;
+    if (Handle(Geom_Surface) sf = BRep_Tool::Surface(f); !sf.IsNull()) {
+      double u0, u1, v0, v1;
+      BRepTools::UVBounds(f, u0, u1, v0, v1);
+      put(BRep_Tool::Surface(f)->Value((u0 + u1) / 2, (v0 + v1) / 2));
+    } else if (Handle(Poly_Triangulation) t = BRep_Tool::Triangulation(f, loc); !t.IsNull()) {
+      for (int k = 1; k <= t->NbNodes(); ++k) put(t->Node(k).Transformed(loc.Transformation()));
+    }
+  }
+  return out;
+}
+
+// Whether an object made again is the one that is there: the same form in the same place.
+bool sameForm(const Object& a, const Object& b) {
+  const std::vector<Vec3> p = samples(a.shape), q = samples(b.shape);
+  if (p.size() != q.size() || a.shape.IsNull() != b.shape.IsNull()) return false;
+  double size = 1;
+  for (auto& v : p) size = std::max({size, std::abs(v.x), std::abs(v.y), std::abs(v.z)});
+  for (std::size_t i = 0; i < p.size(); ++i)
+    if ((p[i] - q[i]).length() > 1e-5 + 1e-8 * size) return false;
+  if (a.annotation.has_value() != b.annotation.has_value()) return false;
+  if (a.annotation && a.annotation->points.size() != b.annotation->points.size()) return false;
+  return true;
+}
+
+// Whether the command in the record, run again now, gives this output as it stands. The model is
+// left as it was.
+bool makesAgain(Document& doc, ObjectId id) {
+  const HistoryRecord rec = *doc.get(id)->history;
+  const CommandDef* def = CommandRegistry::instance().find(rec.command);
+  if (!def) return false;
+  auto sel = doc.selectionInOrder();
+  auto last = doc.lastCreated();
+  bool same = false;
+  try {
+    auto made = CommandSession::replay(doc, *def, valuesOf(rec), rec.cplane, {});
+    if (std::size_t k = std::size_t(rec.index); k < made.size())
+      if (auto fresh = doc.get(made[k])) same = sameForm(*doc.get(id), *fresh);
+    for (auto m : made) doc.remove(m);
+  } catch (const work::Cancelled&) {
+    throw;
+  } catch (const std::exception&) {
+  }
+  std::vector<ObjectId> keep;
+  for (auto s : sel)
+    if (doc.get(s)) keep.push_back(s);
+  doc.selectOnly(keep);
+  doc.setLastCreated(last);
+  return same;
+}
+
+// An input deleted, or a command this program does not know: the link cannot come back.
+bool gone(const Document& doc, const HistoryRecord& rec) {
+  if (!CommandRegistry::instance().find(rec.command)) return true;
+  for (auto id : inputsOf(rec))
+    if (!doc.get(id)) return true;
+  return false;
+}
+
+// What to do when a group cannot be made again. A link that can still work is kept: the outputs keep
+// their old shapes and are made again when an input next changes.
+void failed(Document& doc, const std::vector<ObjectId>& outputs, const char* why,
+            const std::function<void(const std::string&)>& print) {
+  const HistoryRecord rec = *doc.get(outputs.front())->history;
+  const bool broken = gone(doc, rec);
+  if (broken)
+    for (auto id : outputs) dropHistory(doc, id);
+  if (print)
+    print(broken ? "History broken for " + rec.command + ": " + why
+                 : "History could not update " + rec.command + " (" + why + "): the old result stays until its inputs change again");
+}
+
 // Remake one group. Returns the outputs that changed; throws when it cannot.
 std::set<ObjectId> remake(Document& doc, const std::vector<ObjectId>& outputs,
                           const std::function<void(const std::string&)>& print) {
@@ -90,12 +198,31 @@ std::set<ObjectId> remake(Document& doc, const std::vector<ObjectId>& outputs,
   if (!def) throw GeometryError("the command " + rec.command + " is not known");
   for (auto id : inputsOf(rec))
     if (!doc.get(id)) throw GeometryError("an input was deleted");
-  std::vector<InputValue> values;
-  for (auto& v : rec.values) values.push_back(fromHistory(v));
   auto sel = doc.selectionInOrder();
   auto last = doc.lastCreated();
-  auto made = CommandSession::replay(doc, *def, values, rec.cplane, {});
-  std::set<ObjectId> changed;
+  auto made = CommandSession::replay(doc, *def, valuesOf(rec), rec.cplane, {});
+  std::set<ObjectId> changed, added;
+  // More results than the run made before: the new ones join the group, looking like the first.
+  if (rec.count > 0 && made.size() > std::size_t(rec.count)) {
+    const Object first = *doc.get(outputs.front());
+    for (std::size_t k = std::size_t(rec.count); k < made.size(); ++k) {
+      const Object fresh = *doc.get(made[k]);
+      Object o = first;
+      o.id = made[k];
+      o.shape = fresh.shape, o.names = fresh.names, o.annotation = fresh.annotation;
+      if (o.drafting && fresh.drafting) o.drafting = fresh.drafting;
+      o.history = rec;
+      o.history->index = int(k), o.history->count = int(made.size());
+      doc.replace(made[k], o);
+      added.insert(made[k]);
+    }
+    for (auto id : outputs)
+      if (auto o = doc.get(id); o && o->history) {
+        Object c = *o;
+        c.history->count = int(made.size());
+        doc.replace(id, c);
+      }
+  }
   for (std::size_t i = 0; i < outputs.size(); ++i) {
     auto old = doc.get(outputs[i]);
     if (!old || !old->history) continue;
@@ -129,7 +256,10 @@ std::set<ObjectId> remake(Document& doc, const std::vector<ObjectId>& outputs,
     changed.insert(outputs[i]);
     gRemade.insert(outputs[i]);
   }
-  for (auto id : made) doc.remove(id);
+  for (auto id : made)
+    if (!added.count(id)) doc.remove(id);
+  changed.insert(added.begin(), added.end());
+  gRemade.insert(added.begin(), added.end());
   std::vector<ObjectId> keep;
   for (auto id : sel)
     if (doc.get(id)) keep.push_back(id);
@@ -183,8 +313,7 @@ void update(Document& doc, std::set<ObjectId> changed, const std::function<void(
           auto c = remake(doc, outs, print);
           next.insert(c.begin(), c.end());
         } catch (const std::exception& e) {
-          for (auto id : outs) dropHistory(doc, id);
-          if (print) print(std::string("History broken for ") + rec->command + ": " + e.what());
+          failed(doc, outs, e.what(), print);
         }
       }
       changed = std::move(next);
@@ -221,6 +350,7 @@ void afterCommand(Document& doc, const CommandDef& def, const std::vector<InputV
       rec.cplane = cplane;
       for (auto& v : values) rec.values.push_back(toHistory(v));
       rec.group = newGroup();
+      rec.count = int(created.size());
       for (std::size_t i = 0; i < created.size(); ++i) {
         auto o = doc.get(created[i]);
         if (!o) continue;
@@ -233,18 +363,37 @@ void afterCommand(Document& doc, const CommandDef& def, const std::vector<InputV
     }
   }
   // An output changed by a command of its own no longer follows its inputs, unless only its looks
-  // changed: the words and settings of a dimension, the pattern of a hatch.
+  // changed: its layer, name or colour, the words and settings of a dimension, the pattern of a hatch.
   auto looksOnly = [&](const Object& o) {
     auto* was = doc.committed().objects.get(o.id);
     if (!was) return false;
     if (o.annotation && (*was)->annotation) return o.annotation->points == (*was)->annotation->points && o.annotation->plane == (*was)->annotation->plane;
     auto fill = [](const Object& x) { return x.drafting && x.drafting->fill ? &*x.drafting->fill : nullptr; };
     auto *a = fill(o), *b = fill(**was);
-    return a && b && a->region.IsSame(b->region);
+    if (a || b) return a && b && a->region.IsSame(b->region);
+    return o.shape.IsEqual((*was)->shape) && o.block == (*was)->block;
   };
+  std::vector<ObjectId> edited;
   for (auto id : changed) {
     if (fresh.count(id) || gRemade.count(id)) continue;
-    if (auto o = doc.get(id); o && o->history && !looksOnly(*o)) dropHistory(doc, id);
+    if (auto o = doc.get(id); o && o->history && !looksOnly(*o)) edited.push_back(id);
+  }
+  // Moved together with everything it was made from, an output keeps its history when making it
+  // again from the moved inputs gives it where it now is.
+  for (auto id : edited) {
+    const auto ins = inputsOf(*doc.get(id)->history);
+    bool together = !ins.empty();
+    for (auto in : ins) together &= changed.count(in) > 0 && doc.get(in) != nullptr;
+    ++gDepth;
+    bool kept = false;
+    try {
+      kept = together && makesAgain(doc, id);
+    } catch (...) {
+      --gDepth;
+      throw;
+    }
+    --gDepth;
+    if (!kept) dropHistory(doc, id);
   }
   gRemade.clear();
   update(doc, changed, print);
@@ -269,9 +418,7 @@ int updateAll(Document& doc, const std::function<void(const std::string&)>& prin
       remake(doc, outs, print);
       ++n;
     } catch (const std::exception& e) {
-      auto rec = doc.get(outs.front())->history;
-      for (auto id : outs) dropHistory(doc, id);
-      if (print) print(std::string("History broken for ") + rec->command + ": " + e.what());
+      failed(doc, outs, e.what(), print);
     }
   }
   return n;

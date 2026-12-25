@@ -1,6 +1,13 @@
 # Changes
 
 ## Next
+- Changed, settings: what a typed or clicked command makes is no longer left selected (scripts keep it). `SnapSize` is
+  the grid snap spacing and `SetSnap` turns grid snap on or off; how near snaps reach is in Options. `SelectionFilterNone`
+  clears the filter.
+- Fixed, settings: Record History pressed during a command records that command instead of typing into it; Ctrl+Z inside
+  a command never writes "undo" as text; selecting, view, clipboard and construction plane keys, menus and buttons no
+  longer end the running command; history survives a change of layer, name or colour, a move of a result together with
+  its parents, and an update that fails for the moment, and takes in extra results; moved distances show the file's unit.
 - Changed: `Split` asks for the objects to split first, then the cutting objects, and `MatchCrvDir` for the reference
   first (macros and scripts that used the old order need swapping). `CreateUVCrv` and `ApplyCrv` work at the surface's
   real size instead of raw (u, v) numbers. `SubCrv` on a closed curve keeps the part from the first point to the second.

@@ -332,6 +332,10 @@ class App {
   void sheetsPanel();
   void sheetPreview(const ImVec2& pos, const ImVec2& size);
   void applyCPlaneChange();
+  void applyCPlaneChange(CommandSession& from);
+  // What may be used while a command runs without ending it: the view, the snaps and filters, the
+  // clipboard copy, the construction plane and selecting. True when the line was one of those.
+  bool runInside(const std::string& line);
   void clippingProperties(ObjectId id);                     // clip_ui.cpp
   void drawClipping(const ViewPanel& v, ImDrawList* dl, ImVec2 p0, float scale, std::uint32_t pw, std::uint32_t ph);
   void drawAnnotations(ViewPanel& v, ImDrawList* dl, ImVec2 p0, float scale, std::uint32_t pw, std::uint32_t ph);
@@ -598,6 +602,7 @@ class App {
   std::unique_ptr<SketchScreen> sketch_;
   bool sketchOn_ = false;
   void runCommandLine(const std::string& line);
+  void toggleHistory();  // the Record History pane and menu item
   void startCommand(const std::string& name);
   void submitInput();
   void handleKeys();

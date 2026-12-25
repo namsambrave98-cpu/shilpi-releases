@@ -784,7 +784,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `SetPt` | SetPoints | All | Line objects up on a point in X, Y and/or Z. Curves and single surfaces flatten onto it, others move by their centre |
 | `SetSeasonalSunAnimation` |  | Model | An animation of the shadows at one hour through the year; Sun says where on Earth |
 | `SetSectionStyle` |  | Model | How objects look where a clipping plane cuts them |
-| `SetSnap` |  | All | Set the grid snap spacing |
+| `SetSnap` |  | All | Turn grid snap on or off |
 | `SetSurfaceTangent` |  | All | Set the direction a surface leaves one of its untrimmed edges |
 | `SetText` | EditText, TextEdit, RTextEdit, RLeaderEdit | All | Change the words of text, a dimension or a leader (<> is the measurement) |
 | `SetTextureOption` |  | All | Change one setting of a texture in a material by typing it |
@@ -819,7 +819,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `Smooth` |  | All | Even out the control points of curves and surfaces (each moves towards its neighbours) |
 | `Snap` |  | All | Turn grid snap on or off |
 | `Snapshots` |  | All | Remember places, hidden objects, layers, colours and materials together under a name, and bring them back |
-| `SnapSize` |  | All | How near, in pixels, the cursor must come to snap |
+| `SnapSize` |  | All | Set the grid snap spacing |
 | `SnapToOccluded` |  | All | Also snap to points hidden behind surfaces |
 | `SoftEditCrv` |  | All | Pull a place on a curve; the curve around it follows less and less |
 | `SoftEditSrf` |  | All | Pull a place on a surface; the surface around it follows less and less |

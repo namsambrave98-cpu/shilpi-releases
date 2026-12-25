@@ -161,6 +161,7 @@ double lightAt(const Document& d, double x, double y, int passes = 64) {
 }
 void lineOf(Document& d, const std::string& line) {
   CommandSession s(d, {});
+  s.setScripted(true);  // a script: each line goes on with what the last one made
   auto st = s.start(line);
   if (st == CommandSession::Status::Collecting) st = s.finishWithDefaults();
   INFO(line);
