@@ -296,16 +296,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 
 ### Faults: wrong output or lost data
 
-- The Record History pane during a command types "History Yes Yes" into it: at a text prompt the words become the text, elsewhere they are refused; Rhino uses that click to record the command in progress [High] - app/src/shell.cpp
-- Ctrl+Z inside a command only takes back points in a list; at a text prompt the word "undo" is stored as the text [High] - app/src/keymap.cpp, `runShortcut`; core/src/commands.cpp
-- Changing the layer or name of a result by command, or moving it together with its parents, breaks its history [High] - core/src/history.cpp, `afterCommand`
 - Ctrl+Shift+drag deselects whole objects; Rhino picks faces, edges and points with it [High] - app/src/app.cpp
-- Keys, menus and buttons for SelAll, CPlane Undo, Copy and others cancel the running command: only two hand-written lists pass (typed and keys, and they differ) [High] - app/src/keymap.cpp, `runShortcut`; app/src/app.cpp, `submitInput`
-- Results stay selected after every command, so the next command takes them without asking; in Rhino new objects are not selected [High] - core/src/commands.cpp, `execute`
-- If a history update fails once, the link is removed for good; if it gives more results than before, the extra ones are deleted [Medium] - core/src/history.cpp, `remake`
-- Moved distances are labelled mm in files of any unit [Medium] - app/src/cursor_aids.cpp, app/src/app.cpp, app/src/points_edit.cpp
-- SelectionFilterNone blocks every kind; Rhino's clears the filter [Medium] - app/src/window_commands.cpp
-- SetSnap sets the grid spacing and SnapSize the object snap reach, the other way round from Rhino, so macros do the wrong thing [Medium] - app/src/keymap.cpp
 
 ### High
 

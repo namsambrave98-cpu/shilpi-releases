@@ -245,8 +245,8 @@ const std::vector<AppCommand>& App::appCommands() {
       {"SetActiveViewport", "Make a view active", "View", {"Top", "Front", "Right", "Perspective"}, ""},
       {"SetMaximizedViewport", "Maximise a view", "View", {"Top", "Front", "Right", "Perspective"}, ""},
       {"GumballAlignment", "What the gumball lines up with", "Align the gumball to", {"CPlane", "Object", "World", "View", "Cycle"}, "Object"},
-      {"SetSnap", "Grid snap spacing", "Grid snap spacing in mm", {}, "1"},
-      {"SnapSize", "Object snap reach in pixels", "Object snap reach in pixels", {}, "12"},
+      {"SetSnap", "Grid snap on or off", "Grid snap", {"On", "Off", "Toggle"}, "Toggle"},
+      {"SnapSize", "Grid snap spacing", "Grid snap spacing in mm", {}, "1"},
       {"OrthoAngle", "Angle that Ortho holds to", "Ortho angle in degrees", {}, "90"},
       {"NudgeStep", "How far Alt+arrow keys move objects", "Nudge step in mm", {}, "1"},
       {"ZoomLens", "Lens length of the perspective view", "Lens length in mm", {}, "50"},
@@ -414,7 +414,7 @@ const std::vector<AppCommand>& App::appCommands() {
       {"ShowOsnap", "Object snap bar on or off", "", {}, ""},
       {"ViewportTabs", "Tabs under the views on or off", "", {}, ""},
       {"SetPlanar", "Stay level with the last point", "Planar", {"On", "Off", "Toggle"}, "Toggle"},
-      {"SelectionFilterNone", "Let nothing through the selection filter", "", {}, ""},
+      {"SelectionFilterNone", "Clear the selection filter, so that everything can be picked", "", {}, ""},
       {"GumballReset", "Put a moved gumball back on its objects", "", {}, ""},
       {"GumballSettings", "Gumball options", "", {}, ""},
       {"Options", "Options for this file and for " AK_APP_NAME, "", {}, ""},
@@ -614,18 +614,10 @@ void App::runShortcut(const std::string& command) {
   if (busy) {
     // While a command runs, Ctrl+Z takes back its last point; view and snap keys still work.
     if (head == "undo") {
-      session_.feedText("undo");
+      if (!session_.takeBack()) print("Nothing to take back at this prompt (Esc ends the command)");
       return;
     }
-    static const char* through[] = {"help",   "commandhistory", "properties", "camera",         "grid",  "ortho",
-                                    "snap",   "undoview",       "redoview",   "setdisplaymode", "zoom",  "nextviewport",
-                                    "osnap",  "planar",         "crosshair",  "maxviewport",    "layer", "setmaximizedviewport",
-                                    "selectionfiltertoggle", "smarttrack", "pan", "zoomlens", "tiltview", "rotateview", "gumball"};
-    for (auto* t : through)
-      if (head == t) {
-        windowCommand(command, false);
-        return;
-      }
+    if (runInside(command)) return;
     session_.cancel();
   }
   asking_.reset();

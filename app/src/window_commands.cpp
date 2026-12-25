@@ -600,9 +600,8 @@ bool App::moreCommand(const std::string& line) {
   if (h == "setplanar") return flip(snaps_.planar, "Planar");
   if (h == "selectionfilternone") {
     selFilter_ = SelectionFilter{};
-    selFilter_.points = selFilter_.curves = selFilter_.surfaces = selFilter_.polysurfaces = selFilter_.meshes = selFilter_.annotations = false;
     applyFilterChange();
-    return say("The selection filter lets nothing through; SelectionFilterToggle turns it off");
+    return say("The selection filter is cleared: everything can be picked");
   }
   if (h == "gumballreset") return gumball_.placedFor.clear(), gumball_.turnedFor.clear(), say("The gumball is back on its objects");
 

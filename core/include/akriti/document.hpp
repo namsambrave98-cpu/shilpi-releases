@@ -272,6 +272,7 @@ struct HistoryRecord {
   std::vector<HistoryValue> values;
   std::uint64_t group = 0;       // the objects one run of the command made share a group
   int index = 0;                 // this object's place among them
+  int count = 0;                 // how many the run made; 0 in files from before it was kept
   bool operator==(const HistoryRecord&) const = default;
 };
 

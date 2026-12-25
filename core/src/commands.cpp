@@ -820,6 +820,62 @@ bool CommandSession::pressOption(const std::string& name) {
   return false;
 }
 
+bool CommandSession::takeBack() {
+  auto* in = currentInput();
+  if (status_ != Status::Collecting || !in) return false;
+  if (in->kind == InputKind::Point && in->repeat && !repeatPoints_.empty()) {
+    repeatPoints_.pop_back();
+    lastPoint_ = repeatPoints_.empty() ? std::optional<Vec3>{} : std::optional<Vec3>{repeatPoints_.back()};
+    refreshStep();
+    return true;
+  }
+  for (auto& o : in->options)
+    if (lower(o.name) == "undo") return pressOption(o.name);
+  return false;
+}
+
+bool CommandSession::selectInside(const std::string& line) {
+  auto* in = currentInput();
+  if (status_ != Status::Collecting || !in) return false;
+  auto args = splitArgs(line);
+  if (args.empty()) return false;
+  const std::string word = bare(args[0]);
+  for (auto& o : in->options)
+    if (lower(o.name).rfind(lower(word.substr(0, word.find('='))), 0) == 0) return false;  // an answer to this prompt
+  const CommandDef* def = CommandRegistry::instance().find(word);
+  if (!def || def->modifiesDocument || (def->group != "Select" && def->name != "SelAll" && def->name != "SelNone")) return false;
+  if (!def->inputs.empty() || def->next) {
+    say(def->name + " asks a question of its own: use it before or after this command");
+    return true;
+  }
+  const bool picking = in->kind == InputKind::Objects && in->repeat;
+  const std::vector<ObjectId> selected = doc_.selectionInOrder(), picks = repeatObjects_;
+  std::set<ObjectId> picked;
+  for (auto id : picks) picked.insert(refObject(id));
+  // It works from what is picked, so that Invert and SelNone mean the picks.
+  if (picking) doc_.selectOnly(std::vector<ObjectId>(picked.begin(), picked.end()));
+  CommandSession nested(doc_, print_);
+  nested.cplane = cplane;
+  nested.scripted_ = true;
+  const bool ran = nested.start(line) == Status::Done;
+  if (!picking) return true;
+  const std::vector<ObjectId> now = doc_.selectionInOrder();
+  doc_.selectOnly(selected);
+  if (!ran) return true;
+  const std::set<ObjectId> kept(now.begin(), now.end());
+  std::vector<ObjectId> add, drop;
+  for (auto id : picks)
+    if (!kept.count(refObject(id))) drop.push_back(id), doc_.select(refObject(id), false);
+  for (auto id : now)
+    if (!picked.count(id)) add.push_back(id);
+  if (!drop.empty()) pickObjects(drop, true);
+  if (!add.empty())
+    for (auto id : pickObjects(add, false))
+      if (status_ == Status::Collecting) doc_.select(refObject(id));
+  refreshStep();
+  return true;
+}
+
 // "Copy", "Copy=Yes", "_Copy=_Yes" and the start of an option's name. False: not an option here.
 bool CommandSession::optionToken(const std::string& tokIn) {
   auto* in = currentInput();
@@ -1546,7 +1602,12 @@ CommandSession::Status CommandSession::execute() {
     }
     cplaneEverywhere_ = ctx.cplaneEverywhere, cplaneStep_ = ctx.cplaneStep;
     gumball_ = ctx.gumball;
-    if (!created_.empty()) doc_.selectOnly(created_);
+    // Typed or clicked, what a command makes is not selected, as in Rhino: the next command asks for
+    // its objects. Scripts and the app's own tools go on with what was made.
+    if (!created_.empty()) {
+      if (scripted_ || keepResult_ || replaying_) doc_.selectOnly(created_);
+      else doc_.clearSelection();
+    }
     if (!ctx.resultMessage.empty()) say(ctx.resultMessage);
     status_ = Status::Done;
     if (def_->next && !scripted_ && !replaying_)

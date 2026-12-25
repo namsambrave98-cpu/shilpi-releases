@@ -59,6 +59,17 @@ ImU32 themed(ImGuiCol c) { return ImGui::GetColorU32(c); }
 
 // Changed where a picture begins: in the middle of one, colours put aside by the part
 // being drawn would come back over the new ones.
+void App::toggleHistory() {
+  // While a command runs, the click is about that command, as in Rhino: typing into it would put
+  // words into what it is asking for.
+  if (session_.status() == CommandSession::Status::Collecting) {
+    history::setRecording(!history::recording());
+    print(std::string("History: recording ") + (history::recording() ? "on" : "off"));
+    return;
+  }
+  runCommandLine(history::recording() ? "History No Yes" : "History Yes Yes");
+}
+
 void App::applyTheme(bool light) { themeDue_ = light; }
 
 void App::changeTheme(bool light) {
@@ -322,10 +333,10 @@ void App::menuBar() {
       ImGui::EndMenu();
     }
     if (ImGui::MenuItem("Record history", nullptr, history::recording()))
-      runCommandLine(history::recording() ? "History No Yes" : "History Yes Yes");
+      toggleHistory();
     if (ImGui::MenuItem("New dimensions follow objects", nullptr, annotation::tying())) runCommandLine(annotation::tying() ? "DimensionsFollow No" : "DimensionsFollow Yes");
     list({"Update history now=HistoryUpdate", "-", "Command history=CommandHistory", "Keyboard shortcuts=KeyboardShortcuts", "Macros", "Calculator=Calc",
-          "Gumball alignment=GumballAlignment", "Grid snap spacing=SetSnap", "Ortho angle=OrthoAngle", "Nudge step=NudgeStep"});
+          "Gumball alignment=GumballAlignment", "Grid snap spacing=SnapSize", "Ortho angle=OrthoAngle", "Nudge step=NudgeStep"});
     ImGui::Separator();
     if (ImGui::MenuItem("Toolbars...")) optionsAt("Toolbars");
     if (ImGui::MenuItem("Aliases...")) optionsAt("Aliases");
@@ -1080,7 +1091,7 @@ void App::statusBar(const ImVec2& pos, const ImVec2& size) {
   if (pane("Auto CPlane", autoCPlane_, "The construction plane follows what is picked, and goes back after")) runShortcut("AutoAlignCPlane"), changed = false;
   ImGui::SameLine();
   if (pane("Record History", history::recording(), "Lofts and other results follow their curves when they change"))
-    runCommandLine(history::recording() ? "History No Yes" : "History Yes Yes");
+    toggleHistory();
   ImGui::SameLine();
   if (pane("Filter", selFilter_.on, "Selection filter. Right click: which kinds can be picked")) {
     if (snapBar_) selFilter_.on = !selFilter_.on, applyFilterChange();

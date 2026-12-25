@@ -385,6 +385,13 @@ class CommandSession {
   std::vector<OptionSpec> options() const;               // with their present values
   bool setOption(const std::string& name, const std::string& value);
   bool pressOption(const std::string& name);
+  // Ctrl+Z inside a command: take back the last point of a list, or press the prompt's Undo.
+  // False when the prompt has nothing to take back.
+  bool takeBack();
+  // A selection command (SelAll, SelCrv, Invert, SelNone) used while this one runs: it does not end
+  // this one, and at a prompt for several objects what it selects joins the picks. False when the
+  // line is not such a command.
+  bool selectInside(const std::string& line);
   // A click or the cursor, brought onto the prompt's own line, curve, surface or plane.
   Vec3 heldPoint(const Vec3& p) const;
   bool wantsOptionValue() const { return !wantOption_.empty(); }
@@ -446,6 +453,7 @@ class CommandSession {
   std::string filterNeeds() const;
 
   void setScripted(bool on) { scripted_ = on; }   // options start from their defaults, not from the last use
+  void setKeepResult(bool on) { keepResult_ = on; }  // a list of commands goes on with what each one made
 
   Plane cplane = Plane::worldXY();
   ViewInfo view;                         // set by the app before a command starts and at each click
@@ -501,6 +509,7 @@ class CommandSession {
   std::uint64_t stamp_ = 0;
   bool replaying_ = false;
   bool scripted_ = false;                // runLine: options start from their defaults, not from the last use
+  bool keepResult_ = false;
   // Commands with their own flow.
   std::optional<InputSpec> step_;
   std::size_t wordsUsed_ = 0;            // of the review's words
