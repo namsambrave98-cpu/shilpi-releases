@@ -5,6 +5,13 @@
 #include "app.hpp"
 #include "layout_view.hpp"
 
+#include <BRepAdaptor_Curve.hxx>
+#include <BRep_Tool.hxx>
+#include <TopExp.hxx>
+#include <TopExp_Explorer.hxx>
+#include <TopTools_IndexedMapOfShape.hxx>
+#include <TopoDS.hxx>
+#include <TopoDS_Edge.hxx>
 #include <akriti/mesh.hpp>
 #include <akriti/blocks.hpp>
 #include <akriti/geometry.hpp>
@@ -554,6 +561,68 @@ void App::pickSubObject(const render::PickHit& hit) {
                                                                                        : "Delete, ExtractMeshFaces, ExtrudeMesh and others use it.")
                 : edge ? "FilletEdge, ChamferEdge, DupEdge and others use it." : "MoveFace, ExtractSrf and others use it."));
   }
+}
+
+void App::pickSubObjectsIn(const ViewPanel& v, double x0, double y0, double x1, double y1, std::uint32_t pw, std::uint32_t ph, bool crossing) {
+  if (x1 < x0) std::swap(x0, x1);
+  if (y1 < y0) std::swap(y0, y1);
+  const bool faces = !selFilter_.on || selFilter_.faces, edges = !selFilter_.on || selFilter_.edges, corners = !selFilter_.on || selFilter_.vertices;
+  auto inside = [&](const Vec3& p) {
+    double x, y;
+    return v.cam.project(p, pw, ph, x, y) && x >= x0 && x <= x1 && y >= y0 && y <= y1;
+  };
+  // Inside means all of it for a box dragged left to right, any of it for one dragged right to left.
+  auto taken = [&](const std::vector<Vec3>& pts) {
+    if (pts.empty()) return false;
+    for (auto& p : pts)
+      if (inside(p) == crossing) return crossing;
+    return !crossing;
+  };
+  int added = 0;
+  auto add = [&](ObjectId ref) {
+    if (std::find(subSel_.begin(), subSel_.end(), ref) == subSel_.end()) subSel_.push_back(ref), ++added;
+  };
+  for (auto id : rectSelect(v, x0, y0, x1, y1, pw, ph, true)) {
+    const auto o = doc_.get(id);
+    if (!o || !selectable(*o) || o->kind() == GeomKind::Curve || o->block || o->annotation) continue;
+    if (const auto m = o->subd ? nullptr : mesh::of(o->shape)) {
+      const auto t = mesh::topologyOf(o->shape);
+      if (faces) {
+        for (std::size_t i = 0; i < m->f.size(); ++i) {
+          std::vector<Vec3> p;
+          for (int k = 0; k < m->f[i].size(); ++k) p.push_back(m->v[std::size_t(m->f[i][k])]);
+          if (taken(p)) add(faceRef(id, int(i) + 1));
+        }
+      } else if (edges) {
+        for (std::size_t i = 0; i < t->edges.size(); ++i)
+          if (taken({m->v[std::size_t(t->first[std::size_t(t->edges[i].a)])], m->v[std::size_t(t->first[std::size_t(t->edges[i].b)])]})) add(edgeRef(id, int(i) + 1));
+      } else if (corners) {
+        for (int i = 0; i < t->count(); ++i)
+          if (inside(m->v[std::size_t(t->first[std::size_t(i)])])) add(vertexRef(id, i + 1));
+      }
+      continue;
+    }
+    if (!faces && !edges) continue;
+    auto along = [&](const TopoDS_Shape& s, std::vector<Vec3>& p) {
+      for (TopExp_Explorer e(s, TopAbs_EDGE); e.More(); e.Next()) {
+        if (BRep_Tool::Degenerated(TopoDS::Edge(e.Current()))) continue;
+        BRepAdaptor_Curve c(TopoDS::Edge(e.Current()));
+        for (int k = 0; k <= 12; ++k) {
+          const gp_Pnt q = c.Value(c.FirstParameter() + (c.LastParameter() - c.FirstParameter()) * k / 12);
+          p.push_back({q.X(), q.Y(), q.Z()});
+        }
+      }
+    };
+    TopTools_IndexedMapOfShape all;
+    TopExp::MapShapes(o->shape, faces ? TopAbs_FACE : TopAbs_EDGE, all);
+    for (int i = 1; i <= all.Extent(); ++i) {
+      std::vector<Vec3> p;
+      along(all(i), p);
+      if (taken(p)) add(faces ? faceRef(id, i) : edgeRef(id, i));
+    }
+  }
+  if (added) doc_.clearSelection();
+  print(added ? std::to_string(added) + (added == 1 ? " part" : " parts") + " picked in the box" : "No faces, edges or vertices in the box");
 }
 
 ObjectId App::meshVertexAt(const ViewPanel& v, ObjectId id, double mx, double my, std::uint32_t pw, std::uint32_t ph, double reach) const {

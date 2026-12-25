@@ -1,6 +1,7 @@
 # Changes
 
 ## Next
+- Added: Ctrl+Shift+drag picks the faces in the box (edges or vertices when faces are filtered off).
 - BIM screen: with the BIM add-on (Lapin, free and open source) the whole of Lapin runs inside Shilpi on Windows.
   The BIM model is kept inside the `.ish` file and shows locked in 3D and as plan lines in 2D.
   `SendToLapin` turns walls, slabs and columns drawn in Shilpi into BIM elements. Not yet tried on a real PC.

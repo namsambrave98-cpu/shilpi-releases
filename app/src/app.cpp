@@ -1296,7 +1296,9 @@ void App::viewport(ViewPanel& v, int index) {
         asking_.reset();
       } else if (windowSelecting_) {
         double sx = (dragStart_.x - p0.x) * scale, sy = (dragStart_.y - p0.y) * scale;
-        if (pickPointsIn(v, sx, sy, mx, my, pw, ph)) {
+        if (io.KeyCtrl && io.KeyShift && prefs_.subObjects && !commandWantsObjects()) {
+          pickSubObjectsIn(v, sx, sy, mx, my, pw, ph, prefs_.dragBox == 1 || (prefs_.dragBox == 0 && mx < sx));
+        } else if (pickPointsIn(v, sx, sy, mx, my, pw, ph)) {
           // Control points go before objects, as in Rhino.
         } else {
         // Left to right: window (whole object inside). Right to left: crossing (touching).
