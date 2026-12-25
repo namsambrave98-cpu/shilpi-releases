@@ -1,0 +1,118 @@
+# The BIM add-on (Lapin, lapin-addon/) and its check against Shilpi.
+#  - windows:  builds the add-on; the zip and its SHA-256 are the run's artifact. Nothing is published.
+#  - contract: builds Shilpi on Linux and runs its tests with the same Lapin engine running, so that
+#              the calls Shilpi makes are tried for real.
+# Every Monday the newest Lapin is tried the same way when it has moved on from lapin-addon/PIN; the run's
+# summary lists what is new. To accept it, put that commit in lapin-addon/PIN.
+name: BIM add-on
+
+on:
+  push:
+    branches: [feature/bim-mode]
+    paths-ignore: ['docs/**', '*.md']
+  workflow_dispatch:
+    inputs:
+      lapin:
+        description: Lapin commit to try (empty for the pinned one)
+        required: false
+  schedule:
+    - cron: '30 2 * * 1'
+
+concurrency:
+  group: bim-addon-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  which:
+    runs-on: ubuntu-24.04
+    outputs:
+      commit: ${{ steps.pick.outputs.commit }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: pick
+        env:
+          ASKED: ${{ inputs.lapin }}
+        run: |
+          pin=$(tr -d ' \r\n' < lapin-addon/PIN)
+          commit=${ASKED:-$pin}
+          if [ "$GITHUB_EVENT_NAME" = schedule ]; then
+            git clone -q --filter=blob:none https://github.com/Ciuntuc-BIM-Studio/lapin "$RUNNER_TEMP/lapin"
+            commit=$(git -C "$RUNNER_TEMP/lapin" rev-parse HEAD)
+            if [ "$commit" = "$pin" ]; then commit=; echo "Lapin has not changed." >> "$GITHUB_STEP_SUMMARY"
+            else
+              { echo "## New in Lapin since the pinned version"; echo "To accept, put \`$commit\` in lapin-addon/PIN."; echo
+                git -C "$RUNNER_TEMP/lapin" log --format='- %s' "$pin..HEAD" | head -200; } >> "$GITHUB_STEP_SUMMARY"
+            fi
+          fi
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+
+  windows:
+    needs: which
+    if: needs.which.outputs.commit != ''
+    runs-on: windows-2022
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - id: kept
+        uses: actions/cache@v4
+        with:
+          path: out/Shilpi-BIM-win-x64.zip*
+          key: bim-addon-${{ needs.which.outputs.commit }}-${{ hashFiles('lapin-addon/build.sh', 'lapin-addon/patches/**') }}
+      - if: steps.kept.outputs.cache-hit != 'true'
+        shell: bash
+        run: git clone -q https://github.com/Ciuntuc-BIM-Studio/lapin lapin-src && git -C lapin-src checkout -q "${{ needs.which.outputs.commit }}"
+      - if: steps.kept.outputs.cache-hit != 'true'
+        uses: actions/setup-dotnet@v4
+        with: { dotnet-version: 10.0.x }
+      - if: steps.kept.outputs.cache-hit != 'true'
+        uses: pnpm/action-setup@v4
+        with: { package_json_file: lapin-src/package.json }
+      - if: steps.kept.outputs.cache-hit != 'true'
+        uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - if: steps.kept.outputs.cache-hit != 'true'
+        uses: ilammy/msvc-dev-cmd@v1
+        with: { arch: x64 }
+      - if: steps.kept.outputs.cache-hit != 'true'
+        shell: bash
+        run: LAPIN_SRC="$PWD/lapin-src" lapin-addon/build.sh out "${{ needs.which.outputs.commit }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Shilpi-BIM-add-on
+          path: out/Shilpi-BIM-win-x64.zip*
+
+  contract:
+    needs: which
+    if: needs.which.outputs.commit != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: 10.0.x }
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libocct-foundation-dev libocct-modeling-data-dev \
+            libocct-modeling-algorithms-dev libocct-data-exchange-dev libocct-ocaf-dev libocct-visualization-dev \
+            libtbb-dev python3-dev pybind11-dev libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev \
+            libwayland-dev libxkbcommon-dev wayland-protocols mesa-vulkan-drivers xvfb libcurl4-openssl-dev libfontconfig-dev
+      - name: Start Lapin's engine
+        run: |
+          git clone -q --filter=blob:none https://github.com/Ciuntuc-BIM-Studio/lapin "$RUNNER_TEMP/lapin"
+          cd "$RUNNER_TEMP/lapin"
+          git checkout -q "${{ needs.which.outputs.commit }}"
+          dotnet build engine/Lapin.slnx -c Release -v q -nologo
+          node -e "import('./scripts/product.mjs').then(m => console.log(JSON.stringify(m.resolveProduct('.', 'lapin'))))" > product.json
+          nohup dotnet engine/src/Host/Lapin.Host/bin/Release/net10.0/Lapin.Host.dll --product product.json \
+            --modules-dir engine/artifacts/modules --user-dir "$RUNNER_TEMP/lapin-user" --port 47810 > "$RUNNER_TEMP/lapin.log" 2>&1 &
+          for i in $(seq 60); do curl -sf http://127.0.0.1:47810/health && break; sleep 1; done
+          curl -sf http://127.0.0.1:47810/health || { cat "$RUNNER_TEMP/lapin.log"; exit 1; }
+      - name: Configure
+        run: cmake --preset linux-x64
+      - name: Build
+        run: cmake --build --preset linux-x64 > build.log 2>&1 || { grep -E -m40 'error|FAILED|undefined' build.log; exit 1; }
+      - name: Test
+        env:
+          LAPIN_PORT: '47810'
+        run: ctest --preset linux-x64 --output-on-failure

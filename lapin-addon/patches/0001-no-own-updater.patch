@@ -1,0 +1,14 @@
+diff --git a/scripts/build-product.mjs b/scripts/build-product.mjs
+index 8af968502..d8b7aaeb8 100644
+--- a/scripts/build-product.mjs
++++ b/scripts/build-product.mjs
+@@ -222,7 +222,8 @@ writeFileSync(join(tauriDir, 'tauri.product.json'), JSON.stringify({
+   productName: product.name,
+   version,
+   identifier: product.brand?.identifier ?? `ro.ciuntucbimstudio.${id}`,
+-  plugins: { updater: { endpoints: updaterEndpoints(id) } },
++  // Shilpi's add-on is updated by Shilpi, never by Lapin's own updater, which would replace it with Lapin's build.
++  plugins: { updater: { endpoints: process.env.LAPIN_NO_UPDATER ? [] : updaterEndpoints(id) } },
+   // Relative to desktop/src-tauri, with forward slashes: Tauri reads an absolute Windows path ("D:\\a\\…") as a URL with the
+   // scheme "d:", embeds nothing and the installed app opens on "File not found".
+   build: { frontendDist: relative(tauriDir, join(out, 'ui')).split(sep).join('/') },
