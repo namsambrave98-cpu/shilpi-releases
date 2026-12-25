@@ -735,7 +735,7 @@ void DraftUi::layerWindow() {
                 Tables t = db.tables();
                 t.layer(from)->name = to;
                 if (sameName(t.current.layer, from)) t.current.layer = to;
-                for (auto& [n, b] : t.blocks) { BlockDef c = *b; for (auto& e : c.entities) fix(e); b = std::make_shared<const BlockDef>(c); }
+                for (auto& [n, b] : t.blocks) { draft::BlockDef c = *b; for (auto& e : c.entities) fix(e); b = std::make_shared<const draft::BlockDef>(c); }
                 std::vector<std::string> spaces{""};
                 for (auto& q : t.layouts) spaces.push_back(q.name);
                 db.setTables(t);
@@ -1069,7 +1069,7 @@ void DraftUi::pointStyleWindow() {
 // ---- windows that go with a command -------------------------------------------------------------------------------------------------
 
 // A block as a small picture with its name; true when clicked.
-bool DraftUi::blockTile(const Tables& t, const std::shared_ptr<const BlockDef>& b, float z) {
+bool DraftUi::blockTile(const Tables& t, const std::shared_ptr<const draft::BlockDef>& b, float z) {
   ImGui::PushID(b->name.c_str());
   const ImVec2 p = ImGui::GetCursorScreenPos();
   const bool hit = ImGui::InvisibleButton("b", {z, z + 18 * ui_});
@@ -1078,8 +1078,8 @@ bool DraftUi::blockTile(const Tables& t, const std::shared_ptr<const BlockDef>& 
   if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", b->name.c_str());
   if (ImGui::IsItemVisible()) {
     // Holding on to the block keeps its address from being used for another one.
-    struct Shown { std::shared_ptr<const BlockDef> of; std::vector<Piece> p; };
-    static std::map<const BlockDef*, Shown> cache;
+    struct Shown { std::shared_ptr<const draft::BlockDef> of; std::vector<Piece> p; };
+    static std::map<const draft::BlockDef*, Shown> cache;
     auto [it, fresh] = cache.try_emplace(b.get());
     auto& ps = it->second.p;
     if (fresh) {
@@ -1401,7 +1401,7 @@ void DraftUi::referencesWindow() {
         std::string f = openFileDialog("Where is this drawing?", {{"Drawings", {"dwg", "dxf", "akd", "pdf"}}});
         if (auto was = pdfPage(b->path); was && pdfPage(f)) f = pdfPath(f, was->second);
         if (!f.empty()) {
-          changeTables("Drawing file", [&](Tables& t) { if (auto* q = t.block(sel)) { BlockDef k = *q; k.path = written(f); t.blocks[k.name] = std::make_shared<const BlockDef>(k); } });
+          changeTables("Drawing file", [&](Tables& t) { if (auto* q = t.block(sel)) { draft::BlockDef k = *q; k.path = written(f); t.blocks[k.name] = std::make_shared<const draft::BlockDef>(k); } });
           loadXref(d(), sel);
         }
       }

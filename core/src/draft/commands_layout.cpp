@@ -2,6 +2,8 @@
 #include <akriti/draft/engine.hpp>
 #include <akriti/draft/geom2d.hpp>
 #include <akriti/draft/text.hpp>
+#include <akriti/layouts.hpp>
+#include <akriti/sheet_templates.hpp>
 
 #include <algorithm>
 
@@ -13,6 +15,35 @@ using Ents = std::vector<Entity>;
 
 // The space the commands draw in, when the drawing has spaces.
 MemDb* mem(Session& s) { return dynamic_cast<MemDb*>(&s.db); }
+
+// A sheet from a template, by typed answers (scripts and the command line).
+Task<> cmdTemplate(Session& s) {
+  auto* m = mem(s);
+  if (!m) co_return;
+  std::string names;
+  for (auto& t : sheets::templates::all()) names += (names.empty() ? "" : ", ") + t.name;
+  s.print("Templates: " + names);
+  Reply a = co_await s.askText("Enter template name", "Engineering");
+  Reply b = co_await s.askText("Enter paper size", "A3");
+  Reply c = co_await s.askKey("Enter orientation", {"Landscape", "Portrait"}, "Landscape");
+  const std::string size = b.kind == Reply::Text ? b.s : "A3";
+  double w = 0, h = 0;
+  for (auto& p : layouts::pageSizes())
+    if (sameName(p.name, size)) w = p.width, h = p.height;
+  if (w == 0) {
+    const auto x = size.find_first_of("xX");
+    if (x != std::string::npos) w = std::atof(size.c_str()), h = std::atof(size.c_str() + x + 1);
+  }
+  if (w <= 0 || h <= 0) throw Fail("Paper size is A4 to A0, or width x height in mm.");
+  if (!c.key("Portrait") && w < h) std::swap(w, h);
+  if (c.key("Portrait") && w > h) std::swap(w, h);
+  try {
+    const auto t = sheets::templates::find(a.kind == Reply::Text ? a.s : "Engineering");
+    s.ui({"space", sheets::templates::newSheet(*m, t, w, h, ""), {}});
+  } catch (const std::exception& e) {
+    throw Fail(e.what());
+  }
+}
 
 Task<> cmdLayout(Session& s) {
   auto* m = mem(s);
@@ -295,6 +326,7 @@ void registerLayout(Commands& c) {
   add("COPYTOLAYER", {}, "Copy objects to another layer", cmdCopytolayer);
   add("LAYOUT", {"LO"}, "Make, copy, rename and delete sheets", cmdLayout);
   add("PAGESETUP", {}, "Paper size and plot colours of a sheet", ask("pagesetup"), false);
+  add("-SHEETTEMPLATE", {}, "A new sheet from a template, by typed answers", cmdTemplate);
   add("MVIEW", {"MV", "-VPORTS", "VPORTS"}, "A window on a sheet that shows the model", cmdMview);
   add("VPSCALE", {}, "Scale of a viewport", cmdVpscale);
   add("VPCLIP", {}, "Give a viewport any outline", cmdVpclip);

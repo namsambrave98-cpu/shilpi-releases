@@ -1,5 +1,7 @@
 #include "layout_view.hpp"
 
+#include <akriti/sheet_templates.hpp>
+
 #include "app.hpp"
 #include "file_dialog.hpp"
 #include "layers_panel.hpp"
@@ -491,6 +493,7 @@ void LayoutsUi::menu() {
   const ViewContext v = doc.view();
   const bool page = v.layout != 0;
   if (ImGui::MenuItem("New layout...")) new_ = front_ = true;
+  if (ImGui::MenuItem("New sheet from template...")) templates_.open = templates_.front = true;
   if (ImGui::MenuItem("Layouts panel")) panel_ = front_ = true;
   if (ImGui::MenuItem("Copy layout", nullptr, false, page)) a_.runCommandLine("CopyLayout - -");
   if (ImGui::MenuItem("Layout properties...", nullptr, false, page)) propsFor_ = v.layout, props_ = front_ = true;
@@ -564,6 +567,7 @@ bool LayoutsUi::command(const std::string& line) {
   if (h == "layout" && arg.empty()) return new_ = front_ = true;
   if (h == "layouts") return panel_ = front_ = true;
   if (h == "print" && arg.empty()) return openPrint(), true;
+  if (h == "sheettemplate" && arg.empty()) return templates_.open = templates_.front = true;
   if (h == "layoutproperties") {
     propsFor_ = doc.view().layout;
     if (!propsFor_) a_.print("Open a layout first");
@@ -960,6 +964,21 @@ void LayoutsUi::windows() {
   if (new_) newWindow();
   if (props_) propertiesWindow();
   if (print_) printWindow();
+  {
+    std::string t;
+    double w = 0, h = 0;
+    if (templates_.draw(t, w, h))
+      run([&] {
+        const auto templ = sheets::templates::find(t);
+        Transaction tx(a_.doc_, "New sheet");
+        const LayoutId id = sheets::templates::newPage(a_.doc_, templ, w, h, templates_.name, templates_.drawing ? "Top" : "", templates_.margin);
+        std::map<std::string, std::string> words;
+        for (auto& [k, v] : templates_.words)
+          if (!v.empty()) words[k] = v;
+        layouts::setUserText(a_.doc_, {id}, words);
+        a_.doc_.setView({id, 0});
+      });
+  }
   ImGui::PopStyleVar();
   if (picking_) pickArea();
   if (import_) {

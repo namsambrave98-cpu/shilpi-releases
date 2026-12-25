@@ -9,6 +9,8 @@
 #include <akriti/geometry.hpp>
 #include <akriti/hatching.hpp>
 #include <akriti/layouts.hpp>
+#include <akriti/plotstyles.hpp>
+#include <akriti/plotting.hpp>
 #include <akriti/sections.hpp>
 #include <akriti/tessellate.hpp>
 
@@ -130,6 +132,14 @@ std::vector<std::vector<Vec3>> cutPath(const std::vector<std::vector<Vec3>>& in,
   return out;
 }
 
+std::shared_ptr<const plotstyles::Table> tableOf(const PrintOptions& opt) {
+  try {
+    return plotstyles::find(opt.plotStyles);
+  } catch (const std::exception&) {
+    return nullptr;                  // said once by the page that draws
+  }
+}
+
 // Something went wrong or came out otherwise than asked: said once.
 void say(Group& g, const std::string& what) {
   if (g.note.find(what) == std::string::npos) g.note += (g.note.empty() ? "" : "; ") + what;
@@ -140,8 +150,20 @@ struct Drawer {
   const PrintOptions& opt;
   ViewContext view;
   Group& g;
+  std::shared_ptr<const plotstyles::Table> table = tableOf(opt);
 
+  // The row of the plot style table for this object, when a table is set and has its colour.
+  const plotstyles::Style* style(const Object& o) const {
+    if (!table) return nullptr;
+    const Color c = doc.displayColor(o, view);
+    const int i = plotstyles::indexOf(std::uint32_t(c.r) << 16 | std::uint32_t(c.g) << 8 | std::uint32_t(c.b));
+    return i ? &table->at(i) : nullptr;
+  }
   Color color(const Object& o) const {
+    if (auto* s = style(o)) {
+      const Color c = plotstyles::printed(*s, doc.displayColor(o, view));
+      return opt.color == ColorMode::Grayscale ? gray(c) : opt.color == ColorMode::Black ? Color{0, 0, 0} : c;
+    }
     if (opt.color == ColorMode::Display) return doc.displayColor(o, view);
     if (opt.color == ColorMode::Black) return {0, 0, 0};
     Color c = doc.printColor(o, view);
@@ -154,6 +176,7 @@ struct Drawer {
   double width(const Object& o) const {
     double w = o.plot.printWidth ? *o.plot.printWidth : doc.layerLook(o.layer, view).printWidth;
     if (w < 0) return kNoPrint;
+    if (auto* s = style(o); s && s->width >= 0) w = s->width;
     if (w == 0) w = opt.defaultWidth.value_or(doc.state().defaultPrintWidth);
     return w <= 0.001 ? w : w * opt.widthScale;
   }
@@ -851,6 +874,7 @@ void setRasterizer(Rasterizer r) { rasterizer() = std::move(r); }
 Page draw(const Document& doc, LayoutId id, const PrintOptions& opt) {
   auto* l = doc.layout(id);
   if (!l) throw GeometryError("there is no such layout");
+  plotstyles::find(opt.plotStyles);              // throws now rather than printing without the table
   Page p;
   p.name = l->name, p.width = l->width, p.height = l->height;
   const ViewContext page{id, 0};
@@ -921,6 +945,28 @@ Page draw(const Document& doc, LayoutId id, const PrintOptions& opt) {
   return p;
 }
 
+void transform(Page& p, double kx, double ky, double dx, double dy) {
+  const double k = std::sqrt(std::abs(kx * ky));         // for widths and letter heights
+  auto to = [&](P2& q) { q = {q[0] * kx + dx, q[1] * ky + dy}; };
+  auto vec = [&](P2& q) { q = {q[0] * kx, q[1] * ky}; };
+  auto rect = [&](std::optional<Rect>& r) {
+    if (r) r = Rect{r->x0 * kx + dx, r->y0 * ky + dy, r->x1 * kx + dx, r->y1 * ky + dy};
+  };
+  rect(p.trim), rect(p.bleed);
+  for (auto& g : p.groups) {
+    rect(g.clip);
+    for (auto& q : g.outline) to(q);
+    for (auto& i : g.items) {
+      for (auto& path : i.paths)
+        for (auto& q : path) to(q);
+      if (i.pen.width > 0.001) i.pen.width *= k;
+      for (auto& x : i.dashes) x *= k;
+      to(i.at), vec(i.across), vec(i.up);
+      i.height *= k, i.w *= kx, i.h *= ky;
+    }
+  }
+}
+
 Page onPaper(const Page& p, double w, double h, double margin, bool grow) {
   margin = std::clamp(margin, 0.0, std::min(w, h) / 2 - 1);
   double k = std::min((w - 2 * margin) / p.width, (h - 2 * margin) / p.height);
@@ -928,21 +974,75 @@ Page onPaper(const Page& p, double w, double h, double margin, bool grow) {
   const double dx = (w - p.width * k) / 2, dy = (h - p.height * k) / 2;
   Page out = p;
   out.width = w, out.height = h;
-  auto to = [&](P2& q) { q = {q[0] * k + dx, q[1] * k + dy}; };
-  const Rect sheet{dx, dy, dx + p.width * k, dy + p.height * k};
-  for (auto& g : out.groups) {
-    if (g.clip) g.clip = Rect{g.clip->x0 * k + dx, g.clip->y0 * k + dy, g.clip->x1 * k + dx, g.clip->y1 * k + dy};
-    else g.clip = sheet;
-    for (auto& i : g.items) {
-      for (auto& path : i.paths)
-        for (auto& q : path) to(q);
-      if (i.pen.width > 0.001) i.pen.width *= k;
-      for (auto& x : i.dashes) x *= k;
-      to(i.at);
-      i.height *= k, i.w *= k, i.h *= k;
-    }
-  }
+  const Rect sheet{0, 0, p.width, p.height};
+  for (auto& g : out.groups)
+    if (!g.clip) g.clip = sheet;
+  transform(out, k, k, dx, dy);
   return out;
+}
+
+Page withCutMarks(const Page& p, double bleed, double mark) {
+  bleed = std::clamp(bleed, 0.0, 50.0), mark = std::clamp(mark, 2.0, 20.0);
+  const double pad = bleed + mark;
+  Page out = p;
+  out.width = p.width + 2 * pad, out.height = p.height + 2 * pad;
+  const Rect ink{-bleed, -bleed, p.width + bleed, p.height + bleed};
+  for (auto& g : out.groups)
+    if (!g.clip) g.clip = ink;
+  transform(out, 1, 1, pad, pad);
+  out.trim = Rect{pad, pad, pad + p.width, pad + p.height};
+  out.bleed = Rect{mark, mark, out.width - mark, out.height - mark};
+  Group g;
+  Item m;
+  m.pen = {0.1, Color{0, 0, 0}};
+  const Rect& t = *out.trim;
+  for (const double x : {t.x0, t.x1})
+    m.paths.push_back({{x, 0}, {x, mark}}), m.paths.push_back({{x, out.height - mark}, {x, out.height}});
+  for (const double y : {t.y0, t.y1})
+    m.paths.push_back({{0, y}, {mark, y}}), m.paths.push_back({{out.width - mark, y}, {out.width, y}});
+  g.items.push_back(std::move(m));
+  out.groups.push_back(std::move(g));
+  return out;
+}
+
+Page testSheet(double width, double height) {
+  Page p;
+  p.name = "Printer test", p.width = width, p.height = height;
+  Group g;
+  Item l;
+  l.pen = {0.18, Color{0, 0, 0}};
+  auto seg = [&](double x0, double y0, double x1, double y1) { l.paths.push_back({{x0, y0}, {x1, y1}}); };
+  auto say = [&](double x, double y, const std::string& t, double h = 2.5) {
+    Item it;
+    it.kind = Item::Text, it.text = t, it.at = {x, y}, it.height = h;
+    g.items.push_back(std::move(it));
+  };
+  const double x0 = (width - 200) / 2, y0 = height - 250;
+  seg(x0, y0, x0 + 200, y0), seg(x0, y0, x0, y0 + 200);
+  for (int i = 0; i <= 20; ++i) {
+    const double len = i % 5 ? 3 : 5;
+    seg(x0 + 10 * i, y0, x0 + 10 * i, y0 + len), seg(x0, y0 + 10 * i, x0 + len, y0 + 10 * i);
+  }
+  say(x0 + 100, y0 + 8, "200 mm across");
+  say(x0 + 20, y0 + 205, "200 mm up");
+  for (double m : {5.0, 10.0, 15.0}) {
+    seg(m, m, m + 12, m), seg(m, m, m, m + 12);
+    seg(width - m, m, width - m - 12, m), seg(width - m, m, width - m, m + 12);
+    seg(m, height - m, m + 12, height - m), seg(m, height - m, m, height - m - 12);
+    seg(width - m, height - m, width - m - 12, height - m), seg(width - m, height - m, width - m, height - m - 12);
+  }
+  g.items.push_back(l);
+  double y = y0 + 185;
+  for (double w : {0.05, 0.09, 0.13, 0.18, 0.25, 0.35, 0.5, 0.7, 1.0, 1.4, 2.0}) {
+    Item s;
+    s.pen = {w, Color{0, 0, 0}}, s.paths = {{{x0 + 60, y}, {x0 + 180, y}}};
+    g.items.push_back(std::move(s));
+    say(x0 + 45, y - 1, printWidthText(w) + " mm");
+    y -= 9;
+  }
+  say(width / 2, height - 30, "Printer test sheet: print at actual size (1:1), then measure the two 200 mm lines", 3);
+  p.groups.push_back(std::move(g));
+  return p;
 }
 
 std::string notes(const std::vector<Page>& pages) {

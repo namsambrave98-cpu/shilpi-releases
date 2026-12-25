@@ -428,7 +428,7 @@ command line below, the same command names and short forms (`L`, `PL`, `C`,
 - **Lengths.** Plain numbers are in the drawing's units. `5'6"` and `5'-6 1/2"`
   work in drawings made in inches. `@100<45` and `@50,0` are relative.
 - **Sheets.** The tabs at the bottom. `MV` places a view, `VPSCALE` sets its
-  scale, `PLOT` makes a PDF of one sheet or all of them.
+  scale, `PLOT` prints or makes a PDF of one sheet or all of them.
   Double-click inside a view to work on the model through it, and outside it to
   come back. Tick *View locked* in Properties to keep its scale.
 - **Picking.** The funnel in the status bar limits picking to the kinds of
@@ -660,6 +660,14 @@ being worked in. `PrintDisplay` shows print colours and widths on screen
 - The file's ending says what is made: PDF, SVG, PNG or JPG, as one PDF or a file for every layout. The window can also print on other paper (a check print,
   not to scale), in black only, with a line of text at the top or bottom (file name, date, page number), and keep its settings under a name in the file.
   `-Print` does the same from the command line: `-Print set.pdf 2-5 BlackOnly OnePerLayout`.
+- **New sheet from template** (Layout menu, or `-SheetTemplate`; `SHEETTEMPLATE` in the drawing) makes a page with a border and
+  title block on any paper size, either way round. Your own templates are `.shtemplate` files; see
+  [SHEET_TEMPLATES.md](SHEET_TEMPLATES.md).
+- **Printing to a printer or plotter** (3D and drawing alike): under *Destination* pick the printer and its paper, open the
+  driver's settings for tray, quality or edge-to-edge printing, and print a test sheet. Type what its 200 mm lines really
+  measure and later prints are corrected. *Cut marks* and *bleed* print on larger paper for trimming to size.
+- **Plot styles.** Choose monochrome, grayscale or a `.ctb` file to set what each drawing colour prints as, and how wide.
+  Without one, line widths come from the layers and objects. `.stb` tables are not read.
 - `ViewCaptureToFile` saves a picture of a view (`1920x1080 Transparent NoGrid NoAxes`, .png or .jpg), or of the page when a layout is open.
 
 ## Clipping planes

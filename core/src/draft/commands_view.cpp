@@ -229,6 +229,7 @@ void registerView(Commands& c) {
   add("SAVEAS", {}, "File", "Save under another name or type", ask("saveas"));
   add("CLOSE", {}, "File", "Close the drawing", ask("close"));
   add("PLOT", {"PRINT"}, "File", "Print or make a PDF", ask("plot"));
+  add("SHEETTEMPLATE", {"NEWSHEET"}, "File", "A new sheet with a border and title block from a template", ask("sheettemplate"));
   add("EXPORTPDF", {"EPDF"}, "File", "Make a PDF", ask("plot"));
   add("QUIT", {"EXIT"}, "File", "Leave " AK_APP_NAME, ask("quit"));
   add("UNDO", {"U"}, "Edit", "Undo the last command", cmdUndo);

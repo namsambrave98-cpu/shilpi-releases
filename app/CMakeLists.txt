@@ -46,7 +46,7 @@ add_executable(akriti WIN32 MACOSX_BUNDLE
   src/snaps.cpp
   src/layers_panel.cpp
   src/properties_panel.cpp
-  src/layout_ui.cpp src/layout_view.cpp src/clip_ui.cpp src/print_window.cpp src/printer.cpp
+  src/layout_ui.cpp src/layout_view.cpp src/clip_ui.cpp src/print_window.cpp src/printer.cpp src/print_dest.cpp
   src/materials_panel.cpp src/mapping_tools.cpp
   src/command_options.cpp
   src/annotation_draw.cpp
@@ -107,7 +107,7 @@ if(WIN32)
   # The command-line tool is in here as well, instead of a second program of the same size.
   target_sources(akriti PRIVATE ${CMAKE_SOURCE_DIR}/cli/main.cpp ${CMAKE_SOURCE_DIR}/cli/script.cpp)
   target_compile_definitions(akriti PRIVATE AKRITI_CLI_IN_APP=1 AKRITI_HAVE_RENDER=1)
-  target_link_libraries(akriti PRIVATE comdlg32)
+  target_link_libraries(akriti PRIVATE comdlg32 winspool)
   # Keep a console-free GUI app but still use main().
   if(MSVC)
     target_link_options(akriti PRIVATE /ENTRY:mainCRTStartup)

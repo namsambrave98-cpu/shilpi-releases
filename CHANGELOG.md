@@ -39,6 +39,11 @@
   or a `WallThickness`.
 - Changed: `TruncatedCone` asks the height before the top radius, as Rhino does (so a typed line is now
   `TruncatedCone centre radius height topradius`), and takes a `TopDiameter`.
+- Added: one print and PDF engine for the 3D layouts and the 2D drawing. `PLOT` prints to a printer or plotter
+  (Windows) as well as to PDF, with the printer's own paper sizes, custom sizes, driver settings, copies, calibration
+  and a test sheet; cut marks and bleed; and AutoCAD `.ctb` plot styles, monochrome and grayscale.
+- Added: sheet templates with a border and title block for any paper size, in 3D (`-SheetTemplate`) and in the drawing
+  (`SHEETTEMPLATE`). Your own `.shtemplate` files are picked up from the templates folder.
 - Added: previews in `Patch`, `RailRevolve`, `Drape`, `Fin`, `Ribbon`, `DevLoft` and the to-a-point, tapered and
   along-curve extrusions, `Spiral`, `Catenary` and `Parabola`.
 - Changed: `Conic` takes start, end, then apex (`Apex` gives the old order), and its last pick is a point the curve passes

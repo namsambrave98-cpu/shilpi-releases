@@ -298,6 +298,7 @@ void DraftUi::request(const UiRequest& r) {
   else if (w == "ptype") ptype_ = true;
   else if (w == "table") table_ = true;
   else if (w == "pagesetup") pagesetup_ = true;
+  else if (w == "sheettemplate") templates_.open = templates_.front = true;
   else if (w == "qselect") qselect_ = true;
   else if (w == "textscr") flip(textscr_);
   else if (w == "help") help_ = true;
@@ -786,7 +787,7 @@ void DraftUi::ribbon(ImVec2 pos, ImVec2 size) {
       {"Manage", {{"PARAMETERS", "Named sizes", "PARAMETERS", {}}}, {{"ERASE", "Free objects", "DELCONSTRAINT", {}}, {"VIEW", "Show or hide signs", "CONSTRAINTBAR", {}}}, true},
   };
   static const std::vector<Panel> layout{
-      {"Layout", {{"NEW", "New sheet", "LAYOUT New", {}}, {"LAYOUT", "Page setup", "PAGESETUP", {}}}, {{"COPY", "Copy sheet", "LAYOUT Copy", {}}, {"TEXTEDIT", "Rename sheet", "LAYOUT Rename", {}}, {"ERASE", "Delete sheet", "LAYOUT Delete", {}}}, true},
+      {"Layout", {{"NEW", "New sheet", "LAYOUT New", {}}, {"LAYOUT", "Page setup", "PAGESETUP", {}}, {"NEW", "Sheet from template", "SHEETTEMPLATE", {}}}, {{"COPY", "Copy sheet", "LAYOUT Copy", {}}, {"TEXTEDIT", "Rename sheet", "LAYOUT Rename", {}}, {"ERASE", "Delete sheet", "LAYOUT Delete", {}}}, true},
       {"Viewports", {{"VPORTS", "Rectangle", "MVIEW", {}}}, {{"LAYOUT", "Several at once", "VIEWPORTS", {}}, {"SCALE", "Scale", "VPSCALE", {}}, {"PAN", "View through", "VPVIEW", {}}, {"XCLIP", "Any outline", "VPCLIP", {}}, {"ZOOMWIN", "Work in the model", "MSPACE", {}}, {"LAYOUT", "Back to the sheet", "PSPACE", {}}}, true},
       {"Output", {{"PLOT", "Plot", "PLOT", {}}, {"SHEETSET", "Sheet set", "SHEETSET", {}}}, {}},
   };
@@ -906,6 +907,7 @@ void DraftUi::spaceTabs(ImVec2 p, ImVec2 size) {
         if (ImGui::MenuItem("Delete")) run("LAYOUT Delete");
         ImGui::Separator();
         if (ImGui::MenuItem("Page setup...")) pagesetup_ = true;
+        if (ImGui::MenuItem("Sheet from template...")) templates_.open = templates_.front = true;
         if (ImGui::MenuItem("Plot...")) plot_ = true;
       }
       ImGui::EndPopup();

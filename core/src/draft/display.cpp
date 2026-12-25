@@ -414,6 +414,23 @@ struct Draw {
     if (t.pointMode & 64) line(p + P2{-q, -q}, p + P2{q, -q}), line(p + P2{q, -q}, p + P2{q, q}), line(p + P2{q, q}, p + P2{-q, q}), line(p + P2{-q, q}, p + P2{-q, -q});
   }
 
+  // Colour and width as the plot style table has them for this object's colour number.
+  void styled(const Props& p) {
+    if (p.trueColor) return;                               // a colour of its own prints as it is
+    int i = p.color;
+    if (i == kByLayer) {
+      auto* l = t.layer(p.layer);
+      if (l && l->trueColor) return;
+      i = l ? l->color : 7;
+    }
+    const plotstyles::Style& s = o.styles->at(i == kByBlock ? 7 : i);
+    const std::uint32_t own = (rgba & 255) << 16 | (rgba & 0xFF00) | (rgba >> 16 & 255);
+    // Black stands for colour 7, which shows white on a dark ground.
+    const std::uint32_t c = plotstyles::printed(s, own == 0xFFFFFF && i == 7 ? 0 : own);
+    rgba = (rgba & 0xFF000000) | (c & 255) << 16 | (c & 0xFF00) | (c >> 16 & 255);
+    if (s.width >= 0) width = float(std::max(o.plotting ? 0.5 : 1.0, s.width * o.pixelsPerMm));
+  }
+
   void put(const Entity& e) {
     if (e.type == EType::Insert || e.type == EType::Dimension || e.type == EType::Leader) {
       const auto edge = clipPolygon(e, t);
@@ -436,6 +453,7 @@ struct Draw {
       if (w < 0) w = o.plotting ? 25 : kLwDefault;
       if (w >= 0) width = float(std::max(o.plotting ? 0.5 : 1.0, w / 100.0 * o.pixelsPerMm));
     }
+    if (o.styles) styled(e.props);
     switch (e.type) {
       case EType::Point: if (!o.plotting || t.pointMode) point(e); break;
       case EType::XLine:

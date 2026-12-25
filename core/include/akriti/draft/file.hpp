@@ -5,11 +5,17 @@
 #pragma once
 
 #include <akriti/draft/db.hpp>
+#include <akriti/types.hpp>
 
 #include <map>
 #include <set>
 #include <string>
 #include <vector>
+
+namespace ak::layouts {   // akriti/layouts.hpp, kept out of here: its names would clash with the drawing's
+struct Page;
+struct Item;
+}
 
 namespace ak::draft {
 
@@ -30,25 +36,33 @@ struct PlotJob {
   bool lineweights = true;
   std::string colours = "Colour";       // Colour, Monochrome, Grey
   std::string folder;                   // where the drawing is, to find its pictures
+  std::string plotStyles;               // "" none, "monochrome", "grayscale" or the path of a .ctb file
+  bool cutMarks = false;                // on a larger sheet, with marks to cut to size
+  double bleed = 0;                     // mm past the cut
 };
 // Where a plot of the model lands: the part shown, paper mm per unit, and its middle on the paper.
 struct ModelPlot { Box2 window; double mm = 1; P2 middle; };
 ModelPlot modelPlot(const MemDb& db, const PlotJob& job);
+// One page of the drawing as printing has it, the same kind of page the 3D layouts make, so that
+// one PDF writer and one printer serve both. `layers` gets the names of its layer numbers.
+layouts::Page plotPage(const MemDb& db, const PlotJob& job, std::map<std::string, LayerId>* layers = nullptr,
+                       std::map<std::string, std::shared_ptr<const layouts::Item>>* pictures = nullptr);
 // A PDF file's bytes, all lines and letters as vectors.
 std::string plotPdf(const MemDb& db, const PlotJob& job);
 std::string plotPdf(const MemDb& db, const std::vector<PlotJob>& pages);
 // The same page by page, each from any drawing.
 class PdfBook {
  public:
+  PdfBook();
+  ~PdfBook();
   void add(const MemDb& db, const PlotJob& job, const std::string& title = "");   // titles become the PDF's own list of pages
-  std::size_t pages() const { return pages_.size(); }
+  std::size_t pages() const;
   std::string finish();
-  struct Page { std::string ops; double w, h; std::string title;  std::set<int> through; };
 
  private:
-  std::vector<Page> pages_;
-  std::map<std::string, int> files_;                       // picture file to its number
-  bool grey_ = false;
+  std::vector<layouts::Page> pages_;
+  std::map<std::string, LayerId> layers_;
+  std::map<std::string, std::shared_ptr<const layouts::Item>> pictures_;   // each picture file read once
 };
 
 }  // namespace ak::draft

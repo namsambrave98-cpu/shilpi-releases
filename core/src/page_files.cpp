@@ -22,12 +22,6 @@
 
 namespace ak::layouts {
 
-namespace {
-
-constexpr double kPi = 3.14159265358979323846;
-
-void collect(void* to, void* data, int n) { static_cast<std::string*>(to)->append(static_cast<char*>(data), std::size_t(n)); }
-
 // Dashes as a printer takes them: a dot is as long as the pen is wide.
 std::vector<double> dashesFor(const Item& it) {
   std::vector<double> out;
@@ -39,6 +33,12 @@ std::vector<double> dashesFor(const Item& it) {
   }
   return out;
 }
+namespace {
+
+constexpr double kPi = 3.14159265358979323846;
+
+void collect(void* to, void* data, int n) { static_cast<std::string*>(to)->append(static_cast<char*>(data), std::size_t(n)); }
+
 bool closes(const Item& it, const std::vector<P2>& p) {
   return it.closed || (p.size() > 2 && std::hypot(p.front()[0] - p.back()[0], p.front()[1] - p.back()[1]) < 1e-6);
 }
@@ -128,7 +128,7 @@ struct Canvas {
       loop(c, true);
     }
   }
-  void paint(const Color& c, bool nonzero) {
+  void paint(const Color& c, bool nonzero, double strength = 1) {
     constexpr int kRows = 5;
     if (edges.empty()) return;
     std::sort(edges.begin(), edges.end(), [](const Edge& a, const Edge& b) { return a.y0 < b.y0; });
@@ -172,7 +172,7 @@ struct Canvas {
         }
       }
       for (int x = lo; x <= hi; ++x) {
-        const float f = std::min(cover[std::size_t(x)], 1.f);
+        const float f = std::min(cover[std::size_t(x)], 1.f) * float(strength);
         cover[std::size_t(x)] = 0;
         if (f <= 0) continue;
         std::uint8_t* px = &out.rgb[(std::size_t(y) * out.width + x) * 3];
@@ -183,24 +183,53 @@ struct Canvas {
     edges.clear();
   }
   void image(const Item& it) {
-    if (!it.rgb || it.pxW <= 0 || it.pxH <= 0 || it.w <= 0 || it.h <= 0) return;
-    const P2 a = at({it.at[0], it.at[1] + it.h});
-    const double w = it.w * k, h = it.h * k;
-    const int x0 = std::max({0, int(std::lround(a[0])), int(std::lround(cx0))}), x1 = std::min({out.width, int(std::lround(a[0] + w)), int(std::lround(cx1))});
-    const int y0 = std::max({0, int(std::lround(a[1])), int(std::lround(cy0))}), y1 = std::min({out.height, int(std::lround(a[1] + h)), int(std::lround(cy1))});
+    if (!it.rgb || it.pxW <= 0 || it.pxH <= 0) return;
+    const bool turned = it.across[0] != 0 || it.across[1] != 0 || it.up[0] != 0 || it.up[1] != 0;
+    const P2 u = turned ? it.across : P2{it.w, 0}, v = turned ? it.up : P2{0, it.h};
+    const double det = u[0] * v[1] - u[1] * v[0];
+    if (std::abs(det) < 1e-12) return;
+    double lo[2] = {1e300, 1e300}, hi[2] = {-1e300, -1e300};
+    for (const P2 c : {P2{0, 0}, u, v, P2{u[0] + v[0], u[1] + v[1]}}) {
+      const P2 q = at({it.at[0] + c[0], it.at[1] + c[1]});
+      for (int j = 0; j < 2; ++j) lo[j] = std::min(lo[j], q[std::size_t(j)]), hi[j] = std::max(hi[j], q[std::size_t(j)]);
+    }
+    const int x0 = std::max({0, int(std::floor(lo[0])), int(std::lround(cx0))}), x1 = std::min({out.width, int(std::ceil(hi[0])), int(std::lround(cx1))});
+    const int y0 = std::max({0, int(std::floor(lo[1])), int(std::lround(cy0))}), y1 = std::min({out.height, int(std::ceil(hi[1])), int(std::lround(cy1))});
+    std::vector<std::vector<P2>> cut;
+    for (auto& l : it.paths) {
+      cut.emplace_back();
+      for (auto& q : l) cut.back().push_back(at(q));
+    }
+    auto within = [&](double x, double y) {
+      if (cut.empty()) return true;
+      bool in = false;
+      for (auto& l : cut)
+        for (std::size_t i = 0, j = l.size() - 1; i < l.size(); j = i++)
+          if ((l[i][1] > y) != (l[j][1] > y) && x < (l[j][0] - l[i][0]) * (y - l[i][1]) / (l[j][1] - l[i][1]) + l[i][0]) in = !in;
+      return in;
+    };
+    const bool masked = it.mask && it.mask->size() == std::size_t(it.pxW) * it.pxH;
     for (int y = y0; y < y1; ++y)
       for (int x = x0; x < x1; ++x) {
-        auto span = [](double from, double size, int count, int& lo, int& hi) {
-          lo = std::clamp(int(from * count / size), 0, count - 1);
-          hi = std::clamp(int(std::ceil((from + 1) * count / size)), lo + 1, count);
-        };
-        int sx0, sx1, sy0, sy1;
-        span(x - a[0], w, it.pxW, sx0, sx1), span(y - a[1], h, it.pxH, sy0, sy1);
-        unsigned long sum[3] = {0, 0, 0}, m = 0;
-        for (int v = sy0; v < sy1; ++v)
-          for (int u = sx0; u < sx1; ++u, ++m)
-            for (int j = 0; j < 3; ++j) sum[j] += (*it.rgb)[(std::size_t(v) * it.pxW + u) * 3 + j];
-        for (int j = 0; j < 3; ++j) out.rgb[(std::size_t(y) * out.width + x) * 3 + j] = std::uint8_t(sum[j] / m);
+        if (!within(x + 0.5, y + 0.5)) continue;
+        // Average the picture's dots under this one: a few samples are enough.
+        double sum[3] = {0, 0, 0}, solid = 0;
+        int n = 0;
+        const int s = std::clamp(int(std::ceil(it.pxW / std::max(std::hypot(u[0], u[1]) * k, 1.0))), 1, 4);
+        for (int a = 0; a < s; ++a)
+          for (int b = 0; b < s; ++b) {
+            const double px = (x + (a + 0.5) / s) / k - it.at[0], py = height - (y + (b + 0.5) / s) / k - it.at[1];
+            const double across = (px * v[1] - py * v[0]) / det, along = (u[0] * py - u[1] * px) / det;
+            if (across < 0 || across >= 1 || along < 0 || along >= 1) continue;
+            const std::size_t at_ = std::size_t(std::min(it.pxH - 1, int((1 - along) * it.pxH))) * it.pxW + std::size_t(std::min(it.pxW - 1, int(across * it.pxW)));
+            const double m = masked ? (*it.mask)[at_] / 255.0 : 1.0;
+            for (int j = 0; j < 3; ++j) sum[j] += (*it.rgb)[at_ * 3 + std::size_t(j)] * m;
+            solid += m, ++n;
+          }
+        if (!n || solid <= 0) continue;
+        const double f = solid / (s * s) * it.alpha / 255.0;
+        std::uint8_t* p = &out.rgb[(std::size_t(y) * out.width + x) * 3];
+        for (int j = 0; j < 3; ++j) p[j] = std::uint8_t(std::lround(p[j] + (sum[j] / solid - p[j]) * f));
       }
   }
   void text(const Item& it) {
@@ -228,7 +257,7 @@ struct Canvas {
       }
       x += f.advance(ch) * it.height;
     }
-    paint(it.pen.color, true);
+    paint(it.pen.color, true, it.alpha / 255.0);
   }
 };
 
@@ -249,6 +278,21 @@ std::string pngOf(const std::uint8_t* rgb, int w, int h, double dpi) {
   const auto perMetre = std::uint32_t(std::lround(dpi / 0.0254));
   const std::string body = "pHYs" + be32(perMetre) + be32(perMetre) + std::string(1, '\1');
   out.insert(33, be32(9) + body + be32(crc(body)));      // after the header
+  return out;
+}
+// A picture item with its see-through parts.
+std::string pngWith(const Item& it) {
+  std::string out;
+  if (it.mask && it.mask->size() == std::size_t(it.pxW) * it.pxH) {
+    std::vector<std::uint8_t> rgba(std::size_t(it.pxW) * it.pxH * 4);
+    for (std::size_t i = 0; i < it.mask->size(); ++i) {
+      for (int j = 0; j < 3; ++j) rgba[i * 4 + j] = (*it.rgb)[i * 3 + j];
+      rgba[i * 4 + 3] = (*it.mask)[i];
+    }
+    if (!stbi_write_png_to_func(collect, &out, it.pxW, it.pxH, 4, rgba.data(), it.pxW * 4)) throw std::runtime_error("the picture could not be made");
+    return out;
+  }
+  if (!stbi_write_png_to_func(collect, &out, it.pxW, it.pxH, 3, it.rgb->data(), it.pxW * 3)) throw std::runtime_error("the picture could not be made");
   return out;
 }
 std::string jpgOf(const std::uint8_t* rgb, int w, int h, double dpi) {
@@ -283,6 +327,10 @@ std::string svg(const Document& doc, const Page& p, const PrintOptions&) {
   };
   int clips = 0;
   for (auto& g : p.groups) {
+    if (g.outline.size() > 2) {
+      const std::string id = "c" + std::to_string(++clips);
+      o += "<clipPath id=\"" + id + "\"><path d=\"" + path(g.outline, true) + "\"/></clipPath>\n<g clip-path=\"url(#" + id + ")\">\n";
+    }
     if (g.clip) {
       const std::string id = "c" + std::to_string(++clips);
       o += "<clipPath id=\"" + id + "\"><rect x=\"" + n(g.clip->x0) + "\" y=\"" + y(g.clip->y1) + "\" width=\"" + n(g.clip->width()) + "\" height=\"" + n(g.clip->height()) +
@@ -299,6 +347,7 @@ std::string svg(const Document& doc, const Page& p, const PrintOptions&) {
         on = want;
       }
       const std::string c = it.pen.color.toHex();
+      if (it.alpha < 255) o += "<g opacity=\"" + n(it.alpha / 255.0) + "\">\n";
       if (it.kind == Item::Stroke) {
         o += "<path fill=\"none\" stroke=\"" + c + "\" stroke-width=\"" + n(it.pen.width <= 0.001 ? 0.05 : it.pen.width) + "\" stroke-linejoin=\"round\"";
         if (it.dashes.empty()) o += " stroke-linecap=\"round\"";
@@ -321,12 +370,26 @@ std::string svg(const Document& doc, const Page& p, const PrintOptions&) {
         if (it.angleDeg != 0) o += " transform=\"rotate(" + n(-it.angleDeg) + " " + n(it.at[0]) + " " + y(it.at[1]) + ")\"";
         o += ">" + xml(it.text) + "</text>\n";
       } else if (it.rgb && it.pxW > 0 && it.pxH > 0) {
-        o += "<image x=\"" + n(it.at[0]) + "\" y=\"" + y(it.at[1] + it.h) + "\" width=\"" + n(it.w) + "\" height=\"" + n(it.h) +
-             "\" preserveAspectRatio=\"none\" xlink:href=\"data:image/png;base64," + base64(pngOf(it.rgb->data(), it.pxW, it.pxH, it.pxW / it.w * 25.4)) + "\"/>\n";
+        const bool turned = it.across[0] != 0 || it.across[1] != 0 || it.up[0] != 0 || it.up[1] != 0;
+        const P2 u = turned ? it.across : P2{it.w, 0}, v = turned ? it.up : P2{0, it.h};
+        const std::string data = base64(pngWith(it));
+        std::string clip;
+        if (!it.paths.empty()) {
+          const std::string id = "c" + std::to_string(++clips);
+          o += "<clipPath id=\"" + id + "\"><path d=\"";
+          for (auto& l : it.paths) o += path(l, true);
+          o += "\"/></clipPath>\n";
+          clip = " clip-path=\"url(#" + id + ")\"";
+        }
+        // The picture's own unit square onto its parallelogram, top row first.
+        o += "<g" + clip + "><image x=\"0\" y=\"0\" width=\"1\" height=\"1\" preserveAspectRatio=\"none\" transform=\"matrix(" + n(u[0]) + " " + n(-u[1]) + " " +
+             n(-v[0]) + " " + n(v[1]) + " " + n(it.at[0] + v[0]) + " " + y(it.at[1] + v[1]) + ")\" xlink:href=\"data:image/png;base64," + data + "\"/></g>\n";
       }
+      if (it.alpha < 255) o += "</g>\n";
     }
     if (on != kNoLayer) o += "</g>\n";
     o += "</g>\n";
+    if (g.outline.size() > 2) o += "</g>\n";
   }
   return o + "</svg>\n";
 }
@@ -341,6 +404,9 @@ Picture picture(const Page& p, double dpi) {
   Canvas c{out, k, p.height};
   for (auto& g : p.groups) {
     c.clipTo(g.clip);
+    // A shaped frame: what is drawn goes onto a copy, and only what lies inside the shape is kept.
+    std::vector<std::uint8_t> before;
+    if (g.outline.size() > 2) before = out.rgb;
     for (auto& it : g.items) {
       if (it.kind == Item::Image) {
         c.image(it);
@@ -352,7 +418,7 @@ Picture picture(const Page& p, double dpi) {
           for (auto& x : l) q.push_back(c.at(x));
           c.loop(q);
         }
-        c.paint(it.pen.color, it.nonzero);
+        c.paint(it.pen.color, it.nonzero, it.alpha / 255.0);
       } else {
         const double w = std::max(it.pen.width * k, 1.0);
         for (auto& l : it.paths) {
@@ -372,7 +438,25 @@ Picture picture(const Page& p, double dpi) {
             }
           }
         }
-        c.paint(it.pen.color, true);
+        c.paint(it.pen.color, true, it.alpha / 255.0);
+      }
+    }
+    if (!before.empty()) {
+      std::vector<P2> edge;
+      for (auto& q : g.outline) edge.push_back(c.at(q));
+      for (int y = 0; y < out.height; ++y) {
+        std::vector<double> xs;
+        const double v = y + 0.5;
+        for (std::size_t i = 0, j = edge.size() - 1; i < edge.size(); j = i++)
+          if ((edge[i][1] > v) != (edge[j][1] > v)) xs.push_back((edge[j][0] - edge[i][0]) * (v - edge[i][1]) / (edge[j][1] - edge[i][1]) + edge[i][0]);
+        std::sort(xs.begin(), xs.end());
+        std::size_t next = 0;
+        bool in = false;
+        for (int x = 0; x < out.width; ++x) {
+          while (next < xs.size() && xs[next] < x + 0.5) ++next, in = !in;
+          if (!in)
+            for (int j = 0; j < 3; ++j) out.rgb[(std::size_t(y) * out.width + x) * 3 + j] = before[(std::size_t(y) * out.width + x) * 3 + j];
+        }
       }
     }
   }
@@ -422,6 +506,7 @@ void eachSetting(PrintOptions& o, F&& f) {
   f("WidthScale", o.widthScale), f("Linetypes", o.linetypes), f("Dpi", o.dpi), f("Vector", o.vector);
   f("LockedObjects", o.lockedObjects), f("OnlySelected", o.onlySelected), f("PdfLayers", o.pdfLayers), f("Margins", o.margins);
   f("PatternScale", o.patternScale), f("PointSize", o.pointSize), f("DotHeight", o.dotHeight), f("Top", o.top), f("Bottom", o.bottom);
+  f("PlotStyles", o.plotStyles), f("CutMarks", o.cutMarks), f("Bleed", o.bleed);
 }
 }  // namespace
 
@@ -468,6 +553,7 @@ PrintOptions optionsFrom(const std::string& text) {
   }
   o.dpi = std::clamp(o.dpi, 72.0, 1200.0), o.widthScale = std::clamp(o.widthScale, 0.01, 100.0);
   o.patternScale = std::clamp(o.patternScale, 1e-6, 1e6), o.pointSize = std::clamp(o.pointSize, 0.0, 100.0), o.dotHeight = std::clamp(o.dotHeight, 0.1, 100.0);
+  o.bleed = std::clamp(o.bleed, 0.0, 50.0);
   return o;
 }
 

@@ -20,6 +20,7 @@
 #include <filesystem>
 #include <fstream>
 #include <map>
+#include <set>
 #include <stdexcept>
 
 namespace ak::layouts {
@@ -87,9 +88,11 @@ struct Writer {
   // What is set in the page's graphics state, to write only changes.
   std::string pen, dash, cap, ink;
 
-  void reset() { pen = dash = cap = ink = "?"; }
+  std::string solid;
+  std::set<int> through;               // see-through strengths used, for the page's resources
+  void reset() { pen = dash = cap = ink = "?", solid = "255"; }
   void set(std::string& have, const std::string& want) {
-    if (have != want) ops += want, have = want;
+    if (have != want) ops += &have == &solid ? "/A" + want + " gs\n" : want, have = want;
   }
   static std::string rgb(const Color& c, const char* op) {
     return n(c.r / 255.0) + " " + n(c.g / 255.0) + " " + n(c.b / 255.0) + " " + op + "\n";
@@ -106,6 +109,9 @@ struct Writer {
   }
 
   void item(const Item& it) {
+    if (it.alpha < 255) through.insert(it.alpha);
+    else if (solid != "255") through.insert(255);
+    set(solid, std::to_string(it.alpha));
     if (it.kind == Item::Stroke) {
       const double w = it.pen.width <= 0.001 ? 0 : it.pen.width;   // 0 = the thinnest the printer has
       set(ink, rgb(it.pen.color, "RG"));
@@ -185,7 +191,14 @@ struct Writer {
 
 }  // namespace
 
-std::string pdf(const Document& doc, const std::vector<Page>& pages, const PrintOptions& opt) {
+namespace {
+
+struct Layers {
+  std::map<LayerId, std::string> names;
+  std::vector<LayerId> order;
+};
+
+std::string write(const std::vector<Page>& pages, const PrintOptions& opt, const Layers& layers) {
   if (pages.empty()) throw std::runtime_error("there are no layouts to print");
   std::vector<std::string> body;               // object bodies, number = index + 1
   auto reserve = [&] { return body.emplace_back(), int(body.size()); };
@@ -194,6 +207,7 @@ std::string pdf(const Document& doc, const std::vector<Page>& pages, const Print
     return "<< " + head + " /Length " + std::to_string(data.size()) + " >>\nstream\n" + data + "\nendstream";
   };
   const int catalog = reserve(), tree = reserve(), font = reserve(), info = reserve(), bold = reserve();
+  std::map<const void*, int> pictures;           // one object for a picture used on many pages
   body[std::size_t(font - 1)] = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>";
   body[std::size_t(bold - 1)] = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>";
   body[std::size_t(info - 1)] = "<< /Title " + utf16(pages.size() == 1 ? pages[0].name : "Layouts") + " /Producer " + utf16(buildInfo()) + " >>";
@@ -204,9 +218,9 @@ std::string pdf(const Document& doc, const std::vector<Page>& pages, const Print
     for (auto& p : pages)
       for (auto& g : p.groups)
         for (auto& it : g.items)
-          if (it.layer != kNoLayer && !groups.count(it.layer) && doc.layer(it.layer)) {
+          if (it.layer != kNoLayer && !groups.count(it.layer) && layers.names.count(it.layer)) {
             int k = groups[it.layer] = reserve();
-            body[std::size_t(k - 1)] = "<< /Type /OCG /Name " + utf16(doc.layerPath(it.layer)) + " >>";
+            body[std::size_t(k - 1)] = "<< /Type /OCG /Name " + utf16(layers.names.at(it.layer)) + " >>";
           }
   std::string props;
   for (auto& [id, k] : groups) props += "/L" + std::to_string(id) + " " + ref(k) + " ";
@@ -225,11 +239,11 @@ std::string pdf(const Document& doc, const std::vector<Page>& pages, const Print
       std::snprintf(b, sizeof b, "%.8f 0 0 %.8f 0 0 cm\n", kPt / unit, kPt / unit);
       w.ops = b;
     }
-    int im = 0;
     for (auto& g : p.groups) {
       w.ops += "q\n";
       w.reset();
       if (g.clip) w.ops += n(g.clip->x0) + " " + n(g.clip->y0) + " " + n(g.clip->width()) + " " + n(g.clip->height()) + " re W n\n";
+      if (g.outline.size() > 2) w.path(g.outline, true), w.ops += "W n\n";
       LayerId on = kNoLayer;
       for (auto& it : g.items) {
         LayerId want = groups.count(it.layer) ? it.layer : kNoLayer;
@@ -243,21 +257,42 @@ std::string pdf(const Document& doc, const std::vector<Page>& pages, const Print
           continue;
         }
         if (!it.rgb || it.pxW <= 0 || it.pxH <= 0) continue;
-        const std::string size = "/Type /XObject /Subtype /Image /ColorSpace /DeviceRGB /BitsPerComponent 8 /Width " + std::to_string(it.pxW) +
-                                 " /Height " + std::to_string(it.pxH);
-        int k = reserve();
-        if (std::size_t(it.pxW) * it.pxH < 3000000) {
-          std::string filter, data = packed(std::string(it.rgb->begin(), it.rgb->end()), filter);
-          body[std::size_t(k - 1)] = stream(size + filter, data);
-        } else {                               // big shaded pictures: JPEG at a quality that hides nothing
-          std::string data;
-          stbi_write_jpg_to_func([](void* c, void* d, int l) { static_cast<std::string*>(c)->append(static_cast<char*>(d), std::size_t(l)); },
-                                 &data, it.pxW, it.pxH, 3, it.rgb->data(), 95);
-          body[std::size_t(k - 1)] = stream(size + " /Filter /DCTDecode", data);
+        int& k = pictures[it.rgb.get()];
+        if (!k) {
+          const std::string size = "/Type /XObject /Subtype /Image /ColorSpace /DeviceRGB /BitsPerComponent 8 /Width " + std::to_string(it.pxW) +
+                                   " /Height " + std::to_string(it.pxH);
+          std::string soft;
+          if (it.mask && it.mask->size() == std::size_t(it.pxW) * it.pxH) {
+            const int m = reserve();
+            std::string filter, data = packed(std::string(it.mask->begin(), it.mask->end()), filter);
+            body[std::size_t(m - 1)] = stream("/Type /XObject /Subtype /Image /ColorSpace /DeviceGray /BitsPerComponent 8 /Width " + std::to_string(it.pxW) +
+                                              " /Height " + std::to_string(it.pxH) + filter, data);
+            soft = " /SMask " + ref(m);
+          }
+          k = reserve();
+          if (std::size_t(it.pxW) * it.pxH < 3000000 || !soft.empty()) {
+            std::string filter, data = packed(std::string(it.rgb->begin(), it.rgb->end()), filter);
+            body[std::size_t(k - 1)] = stream(size + soft + filter, data);
+          } else {                               // big shaded pictures: JPEG at a quality that hides nothing
+            std::string data;
+            stbi_write_jpg_to_func([](void* c, void* d, int l) { static_cast<std::string*>(c)->append(static_cast<char*>(d), std::size_t(l)); },
+                                   &data, it.pxW, it.pxH, 3, it.rgb->data(), 95);
+            body[std::size_t(k - 1)] = stream(size + " /Filter /DCTDecode", data);
+          }
         }
-        const std::string name = "/Im" + std::to_string(++im);
-        images += name + " " + ref(k) + " ";
-        w.ops += "q " + n(it.w) + " 0 0 " + n(it.h) + " " + n(it.at[0]) + " " + n(it.at[1]) + " cm " + name + " Do Q\n";
+        const std::string name = "/Im" + std::to_string(k);
+        if (images.find(name + " ") == std::string::npos) images += name + " " + ref(k) + " ";
+        if (it.alpha < 255) w.through.insert(it.alpha);
+        else if (w.solid != "255") w.through.insert(255);
+        w.set(w.solid, std::to_string(it.alpha));
+        w.ops += "q ";
+        if (!it.paths.empty()) {
+          for (auto& loop : it.paths) w.path(loop, true);
+          w.ops += "W n ";
+        }
+        const bool turned = it.across[0] != 0 || it.across[1] != 0 || it.up[0] != 0 || it.up[1] != 0;
+        const P2 u = turned ? it.across : P2{it.w, 0}, v = turned ? it.up : P2{0, it.h};
+        w.ops += n(u[0]) + " " + n(u[1]) + " " + n(v[0]) + " " + n(v[1]) + " " + n(it.at[0]) + " " + n(it.at[1]) + " cm " + name + " Do Q\n";
       }
       if (on != kNoLayer) w.ops += "EMC\n";
       w.ops += "Q\n";
@@ -268,8 +303,22 @@ std::string pdf(const Document& doc, const std::vector<Page>& pages, const Print
     const int page = reserve();
     char box[80];
     std::snprintf(box, sizeof box, "%.4f %.4f", p.width * kPt / unit, p.height * kPt / unit);
-    body[std::size_t(page - 1)] = "<< /Type /Page /Parent " + ref(tree) + " /MediaBox [0 0 " + box + "]" + (unit > 1 ? " /UserUnit " + std::to_string(unit) : "") + " /Contents " + ref(content) +
-                                  " /Resources << /Font << /F1 " + ref(font) + " /F2 " + ref(bold) + " >> /XObject << " + images + ">> /Properties << " + props + ">> >> >>";
+    std::string states;
+    if (!w.through.empty()) {
+      states = " /ExtGState << /A255 << /ca 1 /CA 1 >> ";
+      for (int a : w.through)
+        if (a < 255) states += "/A" + std::to_string(a) + " << /ca " + n(a / 255.0) + " /CA " + n(a / 255.0) + " >> ";
+      states += ">>";
+    }
+    auto boxOf = [&](const char* name, const std::optional<Rect>& r) {
+      if (!r) return std::string();
+      char b[160];
+      std::snprintf(b, sizeof b, " /%s [%.4f %.4f %.4f %.4f]", name, r->x0 * kPt / unit, r->y0 * kPt / unit, r->x1 * kPt / unit, r->y1 * kPt / unit);
+      return std::string(b);
+    };
+    body[std::size_t(page - 1)] = "<< /Type /Page /Parent " + ref(tree) + " /MediaBox [0 0 " + box + "]" + boxOf("TrimBox", p.trim) + boxOf("BleedBox", p.bleed) +
+                                  (unit > 1 ? " /UserUnit " + std::to_string(unit) : "") + " /Contents " + ref(content) +
+                                  " /Resources << /Font << /F1 " + ref(font) + " /F2 " + ref(bold) + " >> /XObject << " + images + ">> /Properties << " + props + ">>" + states + " >> >>";
     kids += ref(page) + " ";
     pageObj.push_back(page);
   }
@@ -287,13 +336,13 @@ std::string pdf(const Document& doc, const std::vector<Page>& pages, const Print
   if (!groups.empty()) {
     std::string all, order;
     for (auto& [id, k] : groups) all += ref(k) + " ";
-    for (auto& row : ak::layers::tree(doc, true))
-      if (auto it = groups.find(row.id); it != groups.end()) order += ref(it->second) + " ";
+    for (auto id : layers.order)
+      if (auto it = groups.find(id); it != groups.end()) order += ref(it->second) + " ";
     oc = " /OCProperties << /OCGs [ " + all + "] /D << /Order [ " + order + "] /ON [ " + all + "] >> >>";
   }
   body[std::size_t(catalog - 1)] = "<< /Type /Catalog /Pages " + ref(tree) + " /Outlines " + ref(marks) +
                                    (pages.size() > 1 ? " /PageMode /UseOutlines" : "") +
-                                   " /ViewerPreferences << /PrintScaling /None >>" + oc + " >>";
+                                   " /ViewerPreferences << /PrintScaling /None /PickTrayByPDFSize true >>" + oc + " >>";
   std::string o = std::string(huge || !groups.empty() ? "%PDF-1.6" : "%PDF-1.4") + "\n%\xE2\xE3\xCF\xD3\n";
   std::vector<std::size_t> at;
   for (std::size_t i = 0; i < body.size(); ++i) {
@@ -309,6 +358,25 @@ std::string pdf(const Document& doc, const std::vector<Page>& pages, const Print
   }
   return o + "trailer\n<< /Size " + std::to_string(at.size() + 1) + " /Root " + ref(catalog) + " /Info " + ref(info) + " >>\nstartxref\n" +
          std::to_string(xref) + "\n%%EOF\n";
+}
+
+}  // namespace
+
+std::string pdf(const Document& doc, const std::vector<Page>& pages, const PrintOptions& opt) {
+  Layers layers;
+  for (auto& row : ak::layers::tree(doc, true)) layers.order.push_back(row.id);
+  for (auto& p : pages)
+    for (auto& g : p.groups)
+      for (auto& it : g.items)
+        if (it.layer != kNoLayer && !layers.names.count(it.layer) && doc.layer(it.layer)) layers.names[it.layer] = doc.layerPath(it.layer);
+  return write(pages, opt, layers);
+}
+
+std::string pdf(const std::vector<Page>& pages, const PrintOptions& opt, const std::map<LayerId, std::string>& names) {
+  Layers layers;
+  layers.names = names;
+  for (auto& [id, name] : names) layers.order.push_back(id);
+  return write(pages, opt, layers);
 }
 
 std::string exportPdf(const Document& doc, const std::vector<LayoutId>& which, const std::string& path, const PrintOptions& opt) {

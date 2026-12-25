@@ -143,6 +143,9 @@ struct PrintOptions {
   bool pdfLayers = true;             // layers that can be switched in a PDF reader
   bool compress = true;              // PDF: pack what is drawn
   bool margins = false;              // a dashed line where the margins are
+  bool cutMarks = false;             // print on a larger sheet with marks to cut to size
+  double bleed = 0;                  // mm of paper past the cut, with cutMarks
+  std::string plotStyles;            // a colour-dependent plot style table (.ctb), or "" for none
   int pane = -1;                     // a model view: which of the four, for its clipping planes
   double patternScale = 1;           // times every linetype pattern
   double pointSize = 1;              // mm across the cross of a point
@@ -170,10 +173,16 @@ struct Item {
   double w = 0, h = 0;                  // image size on paper
   std::shared_ptr<const std::vector<std::uint8_t>> rgb;
   int pxW = 0, pxH = 0;
+  // Images turned or sheared: where the lower left corner goes is `at`, along the bottom is `across`
+  // and up the side is `up`. Both zero = upright, w x h. `paths` cuts the picture to loops.
+  P2 across{0, 0}, up{0, 0};
+  std::shared_ptr<const std::vector<std::uint8_t>> mask;   // one byte a pixel: how solid
+  std::uint8_t alpha = 255;            // see-through lines and fills
 };
 // Items inside one frame; nothing prints outside it.
 struct Group {
   std::optional<Rect> clip;
+  std::vector<P2> outline;               // also cut to this shape, when not empty
   std::vector<Item> items;
   std::string note;                     // what went wrong while drawing it, if anything
 };
@@ -181,6 +190,8 @@ struct Page {
   std::string name;
   double width = 420, height = 297;
   std::vector<Group> groups;
+  // Set by withCutMarks: the sheet that is left after cutting, and how far ink goes past it.
+  std::optional<Rect> trim, bleed;
 };
 // Draws a detail as a picture, w x h pixels, top row first, RGB. The app and the command
 // line give one that uses the graphics card; without it shaded details print as hidden line.
@@ -212,6 +223,17 @@ Page onPaper(const Page& p, double width, double height, double margin = 5, bool
 // What went wrong while drawing, each thing once: "Page 2: the picture of a detail could not be made". Empty = nothing.
 std::string notes(const std::vector<Page>& pages);
 std::string pdf(const Document& doc, const std::vector<Page>& pages, const PrintOptions& opt = {});
+// The same without a document: `layerNames` says what the pages' layer numbers are called.
+std::string pdf(const std::vector<Page>& pages, const PrintOptions& opt, const std::map<LayerId, std::string>& layerNames);
+// The page on a sheet `bleed` + mark length larger all round, with marks at the corners where to cut.
+Page withCutMarks(const Page& p, double bleed = 3, double mark = 5);
+// A sheet to check a printer with: 200 mm lines each way with 10 mm ticks, line widths, and marks
+// 5, 10 and 15 mm from the edges to see how close to them it prints.
+Page testSheet(double width = 297, double height = 420);
+// The dashes of a stroke as a printer takes them: a dot is as long as the pen is wide.
+std::vector<double> dashesFor(const Item& item);
+// Lines move by dx, dy and grow k times. Used to fit, centre and calibrate.
+void transform(Page& p, double kx, double ky, double dx, double dy);
 void savePdf(const Document& doc, const std::vector<Page>& pages, const std::string& path, const PrintOptions& opt = {});
 // The given pages (empty = all) as one PDF. Returns notes().
 std::string exportPdf(const Document& doc, const std::vector<LayoutId>& which, const std::string& path, const PrintOptions& opt = {});

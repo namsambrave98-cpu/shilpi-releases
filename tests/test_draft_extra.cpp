@@ -664,7 +664,7 @@ TEST_CASE("draft sheet set: a list that keeps its order, numbers and fields") {
   b.add(r.db, j, "A-102  First floor");
   b.add(r.db, j, "\xE0\xAE\x85");
   const std::string pdf = b.finish();
-  CHECK(pdf.find("/Outlines 7 0 R") != std::string::npos);
+  CHECK(pdf.find("/Type /Outlines") != std::string::npos);
   CHECK(pdf.find("FEFF0B85") != std::string::npos);
   CHECK(pdf.find("/Count 2") != std::string::npos);
 }

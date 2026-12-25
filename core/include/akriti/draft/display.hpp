@@ -3,6 +3,7 @@
 #pragma once
 
 #include <akriti/draft/text.hpp>
+#include <akriti/plotstyles.hpp>
 
 namespace ak::draft {
 
@@ -35,6 +36,7 @@ struct DisplayOptions {
   Box2 clip;                             // endless lines are cut to this
   std::string folder;                    // where the drawing is, to look for its pictures
   double ltscale = 1;                    // extra factor (viewport scale)
+  const plotstyles::Table* styles = nullptr;   // a plot style table: colour index to colour and width
   std::vector<std::string> frozen;       // layers off in this view only
   bool off(const std::string& layer) const {
     for (auto& f : frozen) if (sameName(f, layer)) return true;

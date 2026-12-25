@@ -4,6 +4,7 @@
 #pragma once
 
 #include "../chord.hpp"
+#include "../print_dest.hpp"
 #include "canvas.hpp"
 #include "nesting_screen.hpp"
 
@@ -400,7 +401,10 @@ class DraftUi {
   std::map<std::string, std::string> fieldText_;
   std::vector<std::vector<std::string>> tableCells_;
   double tableCol_ = 30, tableRow_ = 8;
-  struct Plot { std::string paper = "A3"; bool landscape = true; int what = 1; bool fit = true; double scale = 100; int style = 1; bool centre = true; double offX = 0, offY = 0; bool weights = true; draft::Box2 window; } plotSet_;
+  struct Plot { std::string paper = "A3"; bool landscape = true; int what = 1; bool fit = true; double scale = 100; int style = 1; bool centre = true; double offX = 0, offY = 0; bool weights = true; draft::Box2 window; double customW = 600, customH = 400; } plotSet_;
+  ak::app::SheetTemplateWindow templates_;
+  std::string plotKey_;                                   // the page preview, redrawn when this changes
+  std::shared_ptr<layouts::Page> plotPage_;
   bool pickPlotWindow_ = false;
   std::unique_ptr<Canvas> plotCanvas_;
   std::unique_ptr<SheetScene> plotSheet_;

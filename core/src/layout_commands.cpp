@@ -3,6 +3,7 @@
 #include <akriti/geometry.hpp>
 #include <akriti/layers.hpp>
 #include <akriti/layouts.hpp>
+#include <akriti/sheet_templates.hpp>
 
 #include "command_helpers.hpp"
 
@@ -475,6 +476,19 @@ void registerLayoutCommands(CommandRegistry& r) {
             if (const std::string note = layouts::notes(pages); !note.empty()) c.resultMessage += "\n" + note;
           },
           false});
+  add(r, {"-SheetTemplate", {}, "A new page with a border and title block from a template", "Layout", Persona::All,
+          {text("Template name", "Engineering"), text("Paper: A4 ... A0 or width x height", "A3"), choice("Orientation", {"Landscape", "Portrait"}, "Landscape")},
+          [](CommandContext& c) {
+            double w = 0, h = 0;
+            parseSize(c.text(1), c.text(2) == "Landscape", w, h);
+            try {
+              const LayoutId id = sheets::templates::newPage(c.doc(), sheets::templates::find(c.text(0)), w, h, "");
+              c.doc().setView({id, 0});
+              c.resultMessage = "Made " + c.doc().layout(id)->name;
+            } catch (const std::runtime_error& e) {
+              throw GeometryError(e.what());
+            }
+          }});
   add(r, {"-PrintView", {}, "Print a model view to a PDF, SVG, PNG or JPG file: everything in it, on one sheet at a scale", "File", Persona::All,
           {text("File: .pdf, .svg, .png or .jpg"), views("View"), text("Paper: A4, A3 ... or width x height, 420x297 or 17x11in", "A4"), choice("Orientation", {"Landscape", "Portrait"}, "Landscape"),
            paper(num("Scale 1 to (0 = as large as fits)", "0")),

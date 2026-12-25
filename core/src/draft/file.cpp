@@ -6,6 +6,7 @@
 #include <akriti/draft/note.hpp>
 #include <akriti/draft/text.hpp>
 #include <akriti/draft/display.hpp>
+#include <akriti/layouts.hpp>
 
 #define STB_IMAGE_WRITE_STATIC
 #define STB_IMAGE_WRITE_IMPLEMENTATION
@@ -574,25 +575,51 @@ ModelPlot modelPlot(const MemDb& db, const PlotJob& j) {
   return {{win.center() - P2{w, h} / 2, win.center() + P2{w, h} / 2}, mm, to};
 }
 
-// ---- PDF ------------------------------------------------------------------------------------------------------------
-namespace {
-using Page = PdfBook::Page;
-using Files = std::map<std::string, int>;                 // picture file to its number, 0 = cannot be read
+// ---- pages ----------------------------------------------------------------------------------------------------------
+layouts::Page plotPage(const MemDb& db, const PlotJob& j, std::map<std::string, LayerId>* layers,
+                       std::map<std::string, std::shared_ptr<const layouts::Item>>* pictures) {
+  using layouts::Item;
+  layouts::Page pg;
+  pg.width = j.width, pg.height = j.height;
+  pg.name = j.space.empty() ? "Model" : j.space;
+  std::map<std::string, LayerId> ownLayers;
+  std::map<std::string, std::shared_ptr<const Item>> ownPictures;
+  auto& names = layers ? *layers : ownLayers;
+  auto& loaded = pictures ? *pictures : ownPictures;
+  const auto table = plotstyles::find(j.plotStyles);
 
-Page drawPage(const MemDb& db, const PlotJob& j, Files& files) {
-  constexpr double kPt = 72 / 25.4;
-  Page pg{"", j.width * kPt, j.height * kPt, ""};
-  std::string& o = pg.ops;
-  auto n = [&](double v) { char b[32]; int k = std::snprintf(b, sizeof b, "%.2f", v); while (k > 1 && b[k - 1] == '0') --k; if (b[k - 1] == '.') --k; o.append(b, std::size_t(k)); o += ' '; };
+  // A picture file as the pixels and see-through bytes every writer takes.
+  auto pictureOf = [&](const std::string& file) {
+    const std::string key = file + (j.colours == "Colour" ? "" : "|grey");
+    auto& p = loaded[key];
+    if (!p) {
+      auto b = loadBitmap(file);
+      auto item = std::make_shared<Item>();
+      item->kind = Item::Image;
+      if (b && b->w > 0 && b->h > 0) {
+        auto rgb = std::make_shared<std::vector<std::uint8_t>>();
+        auto mask = std::make_shared<std::vector<std::uint8_t>>();
+        for (std::size_t k = 0; k + 3 < b->rgba.size(); k += 4) {
+          auto* q = &b->rgba[k];
+          if (j.colours != "Colour") {
+            const auto g = std::uint8_t(0.299 * q[0] + 0.587 * q[1] + 0.114 * q[2]);
+            rgb->insert(rgb->end(), {g, g, g});
+          } else rgb->insert(rgb->end(), {q[0], q[1], q[2]});
+          mask->push_back(q[3]);
+        }
+        item->rgb = rgb, item->pxW = b->w, item->pxH = b->h;
+        if (b->clear) item->mask = mask;
+      }
+      p = item;
+    }
+    return p;
+  };
+
   // `mm` paper millimetres per unit, `from` the drawing point at paper point `to`.
   auto part = [&](const std::string& space, P2 from, P2 to, double mm, const Box2& clip, double unit, const std::vector<std::string>& frozen, double turn = 0, const std::vector<P2>& outline = {}) {
-    o += "q ";
-    if (!outline.empty()) {
-      for (std::size_t i = 0; i < outline.size(); ++i) { n(outline[i].x * kPt); n(outline[i].y * kPt); o += i ? "l " : "m "; }
-      o += "h W n\n";
-    }
-    n(clip.lo.x * kPt); n(clip.lo.y * kPt); n((clip.hi.x - clip.lo.x) * kPt); n((clip.hi.y - clip.lo.y) * kPt);
-    o += "re W n 1 J 1 j\n";
+    layouts::Group group;
+    group.clip = layouts::Rect{clip.lo.x, clip.lo.y, clip.hi.x, clip.hi.y};
+    for (auto& q : outline) group.outline.push_back({q.x, q.y});
     const Xform R = Xform::rotate({}, turn), back = Xform::rotate({}, -turn);
     DisplayOptions d;
     d.background = 0xFFFFFF;
@@ -600,37 +627,41 @@ Page drawPage(const MemDb& db, const PlotJob& j, Files& files) {
     d.pixelsPerMm = 20;
     d.lineweights = j.lineweights;
     d.plotting = true;
-    d.mono = j.colours == "Monochrome";
-    d.grey = j.colours == "Grey";
+    d.styles = table.get();
+    d.mono = !table && j.colours == "Monochrome";
+    d.grey = !table && j.colours == "Grey";
     d.origin = from;
     d.ltscale = space.empty() && !j.space.empty() ? unit / mm : 1;
     d.frozen = frozen;
     Box2 seen;
     for (P2 q : {clip.lo, P2{clip.hi.x, clip.lo.y}, clip.hi, P2{clip.lo.x, clip.hi.y}}) seen.add(from + back((q - to) / mm));
     d.clip = seen;
-    std::uint32_t col = 1;
-    int through = 255;
-    double width = -1;
-    std::vector<Piece> ps;
-    P2 pen{1e300, 0};
-    bool open = false;
-    int fills = 0;                                          // pieces of areas gathered into one path, so no seams show between them
-    auto close = [&] { if (open) o += "S\n", open = false; if (fills) o += "f\n", fills = 0; };
-    const double k = mm * kPt;
-    const P2 at = to * kPt;
-    auto on = [&](double x, double y) { return at + R(P2{x, y}) * k; };
-    auto picture = [&](const Picture& p) {
+    auto on = [&](double x, double y) { P2 q = to + R(P2{x, y}) * mm; return layouts::P2{q.x, q.y}; };
+    auto dir = [&](P2 v) { P2 q = R(v) * mm; return layouts::P2{q.x, q.y}; };
+
+    Item line, area;                                      // being filled: lines of one pen, areas of one colour
+    line.kind = Item::Stroke, area.kind = Item::Fill, area.nonzero = true;
+    auto flushLine = [&] { if (!line.paths.empty()) group.items.push_back(line), line.paths.clear(); };
+    auto flushArea = [&] { if (!area.paths.empty()) group.items.push_back(area), area.paths.clear(); };
+    auto picture = [&](const Picture& p, LayerId layer) {
       const std::string file = findFile(p.file, j.folder);
       if (file.empty()) return;
-      const int number = files.try_emplace(file, int(files.size()) + 1).first->second;
-      close();
-      o += "q\n";
-      for (auto& q : p.at) { for (int c = 0; c < 4; ++c) { P2 v = on(q[std::size_t(c)].x, q[std::size_t(c)].y); n(v.x); n(v.y); o += c ? "l " : "m "; } o += "h\n"; }
-      o += "W n\n";
-      P2 u = R(p.across) * k, w = R(p.up) * k, c = on(p.corner.x, p.corner.y);
-      n(u.x); n(u.y); n(w.x); n(w.y); n(c.x); n(c.y);
-      o += "cm /Im" + std::to_string(number) + " Do Q\n";
+      auto src = pictureOf(file);
+      if (!src->rgb) return;
+      flushLine(), flushArea();
+      Item im = *src;
+      im.layer = layer;
+      im.at = on(p.corner.x, p.corner.y), im.across = dir(p.across), im.up = dir(p.up);
+      for (auto& q : p.at) {
+        std::vector<layouts::P2> loop;
+        for (int c = 0; c < 4; ++c) loop.push_back(on(q[std::size_t(c)].x, q[std::size_t(c)].y));
+        im.paths.push_back(std::move(loop));
+      }
+      group.items.push_back(std::move(im));
     };
+
+    std::uint8_t alpha = 255;
+    std::vector<Piece> ps;
     std::vector<Picture> pics;
     for (Id i : db.orderOf(space)) {
       const Entity& e = *db.get(i);
@@ -639,45 +670,40 @@ Page drawPage(const MemDb& db, const PlotJob& j, Files& files) {
       ps.clear();
       pics.clear();
       display(e, db.tables(), d, ps, &pics);
+      LayerId layer = kNoLayer;
+      if (l) {
+        auto [it, added] = names.try_emplace(l->name, LayerId(names.size() + 1));
+        layer = it->second;
+      }
+      if (layer != line.layer) flushLine(), line.layer = layer;
+      if (layer != area.layer) flushArea(), area.layer = layer;
       std::size_t nth = 0, seenPics = 0;
       for (auto& p : ps) {
-        while (seenPics < pics.size() && pics[seenPics].after <= nth) picture(pics[seenPics++]);
+        while (seenPics < pics.size() && pics[seenPics].after <= nth) picture(pics[seenPics++], layer);
         ++nth;
-        if (const int a = int(p.rgba >> 24); a != through && a > 0) {
-          close();
-          through = a;
-          if (a < 255) pg.through.insert(a);
-          o += "/A" + std::to_string(a) + " gs\n";
-        }
-        if ((p.rgba & 0xFFFFFF) != col) {
-          close();
-          col = p.rgba & 0xFFFFFF;
-          for (const char* op : {"RG ", "rg\n"}) { n((col & 255) / 255.0); n((col >> 8 & 255) / 255.0); n((col >> 16 & 255) / 255.0); o += op; }
-        }
+        if (const int a = int(p.rgba >> 24); a > 0) alpha = std::uint8_t(a);
+        const Color c{std::uint8_t(p.rgba & 255), std::uint8_t(p.rgba >> 8 & 255), std::uint8_t(p.rgba >> 16 & 255)};
         if (p.width > 0) {
-          double w = j.lineweights ? std::max(0.05, double(p.width) / 20) : 0.13;
-          if (fills) close();
-          if (w != width) { close(); width = w; n(w * kPt); o += "w\n"; }
-          P2 a = on(p.x0, p.y0), b = on(p.x1, p.y1);
-          if (!open || dist(a, pen) > 1e-3) { n(a.x); n(a.y); o += "m "; }
-          n(b.x); n(b.y);
-          o += "l\n";
-          pen = b;
-          open = true;
+          const double w = j.lineweights ? std::max(0.05, double(p.width) / 20) : 0.13;
+          flushArea();
+          if (!(line.pen.color == c) || line.pen.width != w || line.alpha != alpha) flushLine(), line.pen = {w, c}, line.alpha = alpha;
+          const layouts::P2 a = on(p.x0, p.y0), b = on(p.x1, p.y1);
+          if (line.paths.empty() || std::hypot(line.paths.back().back()[0] - a[0], line.paths.back().back()[1] - a[1]) > 1e-3) line.paths.push_back({a});
+          line.paths.back().push_back(b);
         } else {
-          if (open || fills > 2000) close();
-          P2 q[] = {on(p.x0, p.y0), on(p.x1, p.y1), on(p.x2, p.y2), on(p.x3, p.y3)};
+          flushLine();
+          if (!(area.pen.color == c) || area.alpha != alpha || area.paths.size() > 2000) flushArea(), area.pen.color = c, area.alpha = alpha;
+          P2 q[] = {to + R(P2{p.x0, p.y0}) * mm, to + R(P2{p.x1, p.y1}) * mm, to + R(P2{p.x2, p.y2}) * mm, to + R(P2{p.x3, p.y3}) * mm};
           if ((q[2] - q[0]).cross(q[3] - q[1]) < 0) std::swap(q[1], q[3]);   // all one way round, or pieces that overlap would cancel out
-          for (int c = 0; c < 4; ++c) { n(q[c].x); n(q[c].y); o += c ? "l " : "m "; }
-          o += "h\n";
-          ++fills;
+          area.paths.push_back({{q[0].x, q[0].y}, {q[1].x, q[1].y}, {q[2].x, q[2].y}, {q[3].x, q[3].y}});
         }
       }
-      while (seenPics < pics.size()) picture(pics[seenPics++]);
+      while (seenPics < pics.size()) picture(pics[seenPics++], layer);
     }
-    close();
-    o += "Q\n";
+    flushLine(), flushArea();
+    if (!group.items.empty()) pg.groups.push_back(std::move(group));
   };
+  const double past = j.cutMarks ? std::max(j.bleed, 0.0) : 0;   // ink runs past the cut
   if (!j.space.empty()) {
     for (Id i : db.orderOf(j.space)) {
       const Entity& e = *db.get(i);
@@ -687,116 +713,37 @@ Page drawPage(const MemDb& db, const PlotJob& j, Files& files) {
       if (!e.loops.empty()) for (P2 q : viewportOutline(e)) edge.push_back((q - P2{j.ox, j.oy}) * j.unit);
       part("", e.p(1), c, e.patternScale * j.unit, {c - h, c + h}, j.unit, frozenIn(e), e.rotation, edge);
     }
-    part(j.space, {j.ox, j.oy}, {0, 0}, j.unit, {{0, 0}, {j.width, j.height}}, j.unit, {});
-    return pg;
+    part(j.space, {j.ox, j.oy}, {0, 0}, j.unit, {{-past, -past}, {j.width + past, j.height + past}}, j.unit, {});
+  } else if (auto [win, mm, to] = modelPlot(db, j); win.valid()) {
+    const double w = win.hi.x - win.lo.x, h = win.hi.y - win.lo.y;
+    Box2 clip{to - P2{w, h} * (mm / 2), to + P2{w, h} * (mm / 2)};
+    clip.lo = {std::max(clip.lo.x, -past), std::max(clip.lo.y, -past)};
+    clip.hi = {std::min(clip.hi.x, j.width + past), std::min(clip.hi.y, j.height + past)};
+    if (clip.valid()) part("", win.center(), to, mm, clip, 1, {});
   }
-  auto [win, mm, to] = modelPlot(db, j);
-  if (!win.valid()) return pg;
-  const double w = win.hi.x - win.lo.x, h = win.hi.y - win.lo.y;
-  Box2 clip{to - P2{w, h} * (mm / 2), to + P2{w, h} * (mm / 2)};
-  clip.lo = {std::max(clip.lo.x, 0.0), std::max(clip.lo.y, 0.0)};
-  clip.hi = {std::min(clip.hi.x, j.width), std::min(clip.hi.y, j.height)};
-  if (clip.valid()) part("", win.center(), to, mm, clip, 1, {});
+  if (j.cutMarks) return layouts::withCutMarks(pg, j.bleed);
   return pg;
 }
-}  // namespace
 
-static std::string utf16Hex(const std::string& s) {        // how a PDF writes letters of any language
-  std::string o = "FEFF";
-  auto put = [&](unsigned c) { char b[8]; std::snprintf(b, sizeof b, "%04X", c & 0xFFFF); o += b; };
-  for (std::size_t i = 0; i < s.size();) {
-    const auto c = static_cast<unsigned char>(s[i]);
-    const int more = c < 0x80 ? 0 : c < 0xE0 ? 1 : c < 0xF0 ? 2 : 3;
-    unsigned v = more == 0 ? c : c & (0x3Fu >> more);
-    for (int k = 1; k <= more && i + std::size_t(k) < s.size(); ++k) v = v << 6 | (static_cast<unsigned char>(s[i + std::size_t(k)]) & 0x3Fu);
-    if (v > 0xFFFF) put(0xD800 + ((v - 0x10000) >> 10)), put(0xDC00 + ((v - 0x10000) & 0x3FF)); else put(v);
-    i += std::size_t(more) + 1;
-  }
-  return o;
-}
 std::string plotPdf(const MemDb& db, const PlotJob& j) { return plotPdf(db, std::vector<PlotJob>{j}); }
 std::string plotPdf(const MemDb& db, const std::vector<PlotJob>& jobs) {
   PdfBook k;
   for (auto& j : jobs) k.add(db, j);
   return k.finish();
 }
+PdfBook::PdfBook() = default;
+PdfBook::~PdfBook() = default;
+std::size_t PdfBook::pages() const { return pages_.size(); }
+
 void PdfBook::add(const MemDb& db, const PlotJob& j, const std::string& title) {
-  Page p = drawPage(db, j, files_);
-  int len = 0;                                             // packed right away: a set can have hundreds of pages
-  unsigned char* z = p.ops.size() < 1500000000 ? stbi_zlib_compress(reinterpret_cast<unsigned char*>(p.ops.data()), int(p.ops.size()), &len, 6) : nullptr;
-  std::string body = z ? std::string(reinterpret_cast<char*>(z), std::size_t(len)) : p.ops;
-  if (z) STBIW_FREE(z);
-  p.ops = "<< /Length " + std::to_string(body.size()) + (z ? " /Filter /FlateDecode" : "") + " >>\nstream\n" + body + "\nendstream";
-  p.title = title;
+  layouts::Page p = plotPage(db, j, &layers_, &pictures_);
+  if (!title.empty()) p.name = title;
   pages_.push_back(std::move(p));
-  grey_ |= j.colours != "Colour";
 }
 std::string PdfBook::finish() {
-  std::string o = "%PDF-1.4\n%\xE2\xE3\xCF\xD3\n";
-  std::vector<std::size_t> at;
-  auto obj = [&](const std::string& body) { at.push_back(o.size()); o += std::to_string(at.size()) + " 0 obj\n" + body + "\nendobj\n"; };
-  auto& files = files_;
-  auto& pages = pages_;
-  // Pictures come after the pages, each with its see-through part after it.
-  const std::size_t first = 3 + pages.size() * 2;
-  std::string uses;
-  for (auto& [file, n] : files) uses += "/Im" + std::to_string(n) + " " + std::to_string(first + std::size_t(n - 1) * 2) + " 0 R ";
-  auto packed = [&](const std::vector<std::uint8_t>& raw, const std::string& head) {
-    int len = 0;
-    unsigned char* z = stbi_zlib_compress(const_cast<unsigned char*>(raw.data()), int(raw.size()), &len, 6);
-    std::string body(reinterpret_cast<char*>(z), std::size_t(len));
-    STBIW_FREE(z);
-    return "<< /Type /XObject /Subtype /Image " + head + " /BitsPerComponent 8 /Filter /FlateDecode /Length " + std::to_string(body.size()) + " >>\nstream\n" + body + "\nendstream";
-  };
-  std::string kids;
-  for (std::size_t i = 0; i < pages.size(); ++i) kids += std::to_string(3 + i * 2) + " 0 R ";
-  // The list of pages stands after the pictures.
-  std::vector<std::size_t> named;
-  for (std::size_t i = 0; i < pages.size(); ++i) if (!pages[i].title.empty()) named.push_back(i);
-  const std::size_t marks = first + files.size() * 2;
-  obj("<< /Type /Catalog /Pages 2 0 R" + (named.empty() ? std::string() : " /PageMode /UseOutlines /Outlines " + std::to_string(marks) + " 0 R") + " >>");
-  obj("<< /Type /Pages /Count " + std::to_string(pages.size()) + " /Kids [ " + kids + "] >>");
-  for (std::size_t i = 0; i < pages.size(); ++i) {
-    Page& p = pages[i];
-    std::string states;
-    if (!p.through.empty()) {
-      states = " /ExtGState << /A255 << /ca 1 /CA 1 >> ";
-      for (int a : p.through) { char b[80]; std::snprintf(b, sizeof b, "/A%d << /ca %.3f /CA %.3f >> ", a, a / 255.0, a / 255.0); states += b; }
-      states += ">>";
-    }
-    char box[80];
-    std::snprintf(box, sizeof box, "%.2f %.2f", p.w, p.h);
-    obj("<< /Type /Page /Parent 2 0 R /Resources << /XObject << " + uses + ">>" + states + " >> /MediaBox [0 0 " + std::string(box) + "] /Contents " + std::to_string(4 + i * 2) + " 0 R >>");
-    obj(p.ops);
-  }
-  std::vector<std::string> byNumber(files.size());
-  for (auto& [file, n] : files) byNumber[std::size_t(n - 1)] = file;
-  for (std::size_t i = 0; i < byNumber.size(); ++i) {
-    auto b = loadBitmap(byNumber[i]);
-    if (!b) { b.emplace(); b->w = b->h = 1; b->rgba = {255, 255, 255, 0}; b->clear = true; }
-    const bool grey = grey_;
-    std::vector<std::uint8_t> rgb, a;
-    for (std::size_t k = 0; k + 3 < b->rgba.size(); k += 4) {
-      auto* q = &b->rgba[k];
-      if (grey) { auto g = std::uint8_t(0.299 * q[0] + 0.587 * q[1] + 0.114 * q[2]); rgb.insert(rgb.end(), {g, g, g}); }
-      else rgb.insert(rgb.end(), {q[0], q[1], q[2]});
-      a.push_back(q[3]);
-    }
-    const std::string size = "/Width " + std::to_string(b->w) + " /Height " + std::to_string(b->h);
-    obj(packed(rgb, size + " /ColorSpace /DeviceRGB" + (b->clear ? " /SMask " + std::to_string(first + i * 2 + 1) + " 0 R" : "")));
-    if (b->clear) obj(packed(a, size + " /ColorSpace /DeviceGray")); else obj("null");
-  }
-  if (!named.empty()) {
-    auto ref = [&](std::size_t n) { return std::to_string(marks + n) + " 0 R"; };
-    obj("<< /Type /Outlines /First " + ref(1) + " /Last " + ref(named.size()) + " /Count " + std::to_string(named.size()) + " >>");
-    for (std::size_t i = 0; i < named.size(); ++i)
-      obj("<< /Title <" + utf16Hex(pages[named[i]].title) + "> /Parent " + ref(0) + (i ? " /Prev " + ref(i) : "") + (i + 1 < named.size() ? " /Next " + ref(i + 2) : "") + " /Dest [" + std::to_string(3 + named[i] * 2) + " 0 R /Fit] >>");
-  }
-  std::size_t x = o.size();
-  o += "xref\n0 " + std::to_string(at.size() + 1) + "\n0000000000 65535 f \n";
-  for (auto a : at) { char b[24]; std::snprintf(b, sizeof b, "%010zu 00000 n \n", a); o += b; }
-  o += "trailer\n<< /Size " + std::to_string(at.size() + 1) + " /Root 1 0 R >>\nstartxref\n" + std::to_string(x) + "\n%%EOF\n";
-  return o;
+  std::map<LayerId, std::string> names;
+  for (auto& [n, id] : layers_) names[id] = n;
+  return layouts::pdf(pages_, layouts::PrintOptions{}, names);
 }
 
 }  // namespace ak::draft

@@ -242,6 +242,21 @@ std::unique_ptr<Font> shapeFont(const std::string& stem) {
 const std::pair<const char*, const char*> kFamilies[] = {{"timesnewroman", "times"}, {"couriernew", "cour"}, {"calibri", "calibri"}, {"arialnarrow", "arialn"}, {"arialblack", "ariblk"},
     {"tahoma", "tahoma"}, {"verdana", "verdana"}, {"segoeui", "segoeui"}, {"centurygothic", "gothic"}, {"garamond", "gara"}, {"cambria", "cambria"}, {"georgia", "georgia"},
     {"trebuchetms", "trebuc"}, {"consolas", "consola"}, {"swis721bt", "swiss"}, {"nirmalaui", "nirmala"}, {"bookantiqua", "bkant"}, {"comicsansms", "comic"}, {"century", "century"}};
+// A family's name (squashed) to the file names it may be kept under, "Trebuchet MS Bold" included.
+std::vector<std::string> fileNamesOf(const std::string& stem) {
+  std::vector<std::string> out{stem};
+  for (auto& [fam, file] : kFamilies)
+    if (stem == fam) out.push_back(file);
+  if (stem.size() > 4 && stem.compare(stem.size() - 4, 4, "bold") == 0) {
+    std::vector<std::string> bases{stem.substr(0, stem.size() - 4)};
+    for (auto& [fam, file] : kFamilies)
+      if (bases[0] == fam) bases.push_back(file);
+    for (auto& b : bases)
+      for (auto* e : {"bd", "b", "bold"}) out.push_back(b + e);
+    if (bases[0] == "arial") out.push_back("liberationsansbold");
+  }
+  return out;
+}
 }  // namespace
 
 const Font& strokeFont() { static const StrokeFont f; return f; }
@@ -266,8 +281,9 @@ const Font& fontNamed(const std::string& name) {
     if (line) f = shapeFont(file);
     else {
       auto& files = fontFiles();
-      std::vector<std::string> tries{stem};
-      for (auto& [fam, file] : kFamilies) if (stem == fam) tries.push_back(file);
+      std::vector<std::string> tries = fileNamesOf(stem);
+      if (stem.size() > 4 && stem.compare(stem.size() - 4, 4, "bold") == 0)
+        for (auto* s : {"arialbd", "liberationsansbold", "dejavusansbold"}) tries.push_back(s);
       for (auto* s : {"arial", "liberationsansregular", "dejavusans", "helvetica", "segoeui"}) tries.push_back(s);
       for (auto& t : tries) {
         auto k = files.find(t);
@@ -297,9 +313,9 @@ bool fontThere(const std::string& name) {
   }
   stem = squash(stem);
   auto& files = fontFiles();
-  if (files.count(stem) || stem.empty() || stem == "arial" || stem == "simplex" || stem == "romans" || stem == "txt") return true;
-  for (auto& [fam, file] : kFamilies)
-    if (stem == fam && files.count(file)) return true;
+  if (stem.empty() || stem == "arial" || stem == "arialbold" || stem == "simplex" || stem == "romans" || stem == "txt") return true;
+  for (auto& t : fileNamesOf(stem))
+    if (files.count(t)) return true;
   return false;
 }
 

@@ -91,8 +91,8 @@ TEST_CASE("draft plot: a PDF with one page per sheet") {
   d.setTables(t);
   PlotJob j;
   std::string pdf = plotPdf(d, j);
-  CHECK(pdf.rfind("%PDF-1.4", 0) == 0);
-  CHECK(pdf.find("/MediaBox [0 0 1190.55 841.89]") != std::string::npos);
+  CHECK(pdf.rfind("%PDF-1.", 0) == 0);          // 1.6 when the sheet has layers to switch
+  CHECK(pdf.find("/MediaBox [0 0 1190.5512 841.8898]") != std::string::npos);
   CHECK(pdf.size() > 600);
   PlotJob k = j;
   k.space = "Layout1";

@@ -6,6 +6,8 @@
 // and detail are open is Document::view(), so typed commands and this screen agree.
 #pragma once
 
+#include "print_dest.hpp"
+
 #include <akriti/layouts.hpp>
 #include <akriti/render/detail.hpp>
 
@@ -117,7 +119,8 @@ class LayoutsUi {
   int which_ = 0;                                   // 0 the open page, 1 all, 2 chosen, 3 a model view
   layouts::ViewPrint sheet_;                        // for a model view: paper, margins, area, place
   int pane_ = 3, displayAs_ = 0;                    // which view; 0 = drawn as on screen, else kModes
-  bool fit_ = true, toPrinter_ = false;
+  bool fit_ = true;
+  SheetTemplateWindow templates_;
   double onPaper_ = 1, inModel_ = 10;               // the scale, in the units below
   int paperUnit_ = 0, modelUnit_ = 0;
   bool picking_ = false, pickDown_ = false;         // drawing the window to print in the view

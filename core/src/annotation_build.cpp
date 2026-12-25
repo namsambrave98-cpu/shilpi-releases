@@ -53,7 +53,7 @@ std::string fileOf(const Annotation& a, bool& lean, int look = 0) {
   lean = italic;
   if (!bold && !italic) return family;
   std::string base = low(family);
-  static const std::pair<const char*, const char*> shortNames[] = {{"arial", "arial"}, {"timesnewroman", "times"}, {"couriernew", "cour"}, {"liberationsansregular", "liberationsans"}};
+  static const std::pair<const char*, const char*> shortNames[] = {{"arial", "arial"}, {"timesnewroman", "times"}, {"couriernew", "cour"}, {"trebuchetms", "trebuc"}, {"liberationsansregular", "liberationsans"}};
   std::vector<std::string> bases{base};
   for (auto& [f, s] : shortNames)
     if (base == f) bases.push_back(s);
@@ -68,8 +68,13 @@ std::string fileOf(const Annotation& a, bool& lean, int look = 0) {
     if (auto* f = pick({"bolditalic", "bi", "z", "boldoblique"})) return lean = false, *f;
   if (italic && !bold)
     if (auto* f = pick({"italic", "i", "oblique"})) return lean = false, *f;
-  if (bold)
+  if (bold) {
     if (auto* f = pick({"bold", "bd", "b"})) return *f;
+    // A family this computer does not have is drawn in a stand-in: keep that one bold.
+    if (!draft::fontThere(family))
+      for (auto* k : {"arialbd", "liberationsansbold", "dejavusansbold"})
+        if (auto it = files.find(k); it != files.end()) return it->second;
+  }
   return family;
 }
 const draft::Font& fontOf(const Annotation& a, bool& lean, int look = 0) { return draft::fontNamed(fileOf(a, lean, look)); }

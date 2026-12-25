@@ -2,6 +2,8 @@
 #include "ui.hpp"
 
 #include "../file_dialog.hpp"
+#include <akriti/layouts.hpp>
+#include <akriti/sheet_templates.hpp>
 
 #include <akriti/draft/text.hpp>
 #include <akriti/draft/display.hpp>
@@ -19,6 +21,7 @@
 #include <sstream>
 
 #if defined(_WIN32)
+#undef NOUSER   // OpenCASCADE's headers, included above, ask windows.h to leave SW_SHOWNORMAL out
 #include <windows.h>
 #include <shellapi.h>
 #else
@@ -243,10 +246,10 @@ void DraftUi::attachPdf(const std::string& file, int page) {
   if (auto* had = d().db.tables().block(name); had && !sameName(had->path, path)) for (int n = 1;; ++n) if (std::string q = name + "-" + std::to_string(n); !d().db.tables().block(q)) { name = q; break; }
   if (auto* had = d().db.tables().block(name); !had || had->entities.empty()) {
     changeTables("Attach PDF", [&](Tables& t) {
-      BlockDef b;
+      draft::BlockDef b;
       b.name = name;
       b.path = path;
-      t.blocks[name] = std::make_shared<const BlockDef>(b);
+      t.blocks[name] = std::make_shared<const draft::BlockDef>(b);
     });
     if (!loadXref(d(), name)) { changeTables("Attach PDF", [&](Tables& t) { t.blocks.erase(name); }); return; }
   }
@@ -300,7 +303,7 @@ bool DraftUi::open(const std::string& path) {
 // Read the contents of attached drawings, and of those attached to them.
 bool DraftUi::fillXrefs(MemDb& db, const std::string& folder, std::vector<std::string> above, std::vector<std::string>& missing, const std::string& only) {
   bool any = false;
-  std::vector<std::shared_ptr<const BlockDef>> all;
+  std::vector<std::shared_ptr<const draft::BlockDef>> all;
   for (auto& [n, b] : db.tables().blocks) if (!b->path.empty() && !fromXref(b->name) && (only.empty() || sameName(only, b->name))) all.push_back(b);
   for (auto& b : all) {
     if (b->unloaded && only.empty()) continue;
@@ -352,11 +355,11 @@ void DraftUi::attachXref(bool overlay) {
   const std::string path = written(p);
   if (auto* had = d().db.tables().block(name); had && !(sameName(had->path, path))) for (int n = 1;; ++n) if (std::string q = name + "-" + std::to_string(n); !d().db.tables().block(q)) { name = q; break; }
   changeTables("Attach drawing", [&](Tables& t) {
-    BlockDef b;
+    draft::BlockDef b;
     b.name = name;
     b.path = path;
     b.overlay = overlay;
-    t.blocks[name] = std::make_shared<const BlockDef>(b);
+    t.blocks[name] = std::make_shared<const draft::BlockDef>(b);
   });
   if (!loadXref(d(), name)) { changeTables("Attach drawing", [&](Tables& t) { t.blocks.erase(name); }); return; }
   print("Attached \"" + name + "\".");
@@ -389,7 +392,7 @@ void DraftUi::setFolder(Drawing& k, const std::string& path) {
   };
   Tables t = k.db.tables();
   bool any = false;
-  for (auto& [n, b] : t.blocks) if (!b->path.empty()) { BlockDef q = *b; if (moved(q.path)) b = std::make_shared<const BlockDef>(q), any = true; }
+  for (auto& [n, b] : t.blocks) if (!b->path.empty()) { draft::BlockDef q = *b; if (moved(q.path)) b = std::make_shared<const draft::BlockDef>(q), any = true; }
   std::vector<std::string> spaces{""};
   for (auto& l : t.layouts) spaces.push_back(l.name);
   for (auto& sp : spaces) for (Id i : std::vector<Id>(k.db.orderOf(sp))) if (k.db.get(i)->type == EType::Image) { Entity e = *k.db.get(i); if (moved(e.text)) k.db.set(i, e); }
@@ -537,6 +540,7 @@ std::vector<PlotJob> DraftUi::plotJobs() const {
   } else {
     PlotJob j;
     for (auto& q : kPapers) if (p.paper == q.n) j.width = p.landscape ? q.w : q.h, j.height = p.landscape ? q.h : q.w;
+    if (p.paper == "Custom") j.width = p.customW, j.height = p.customH;
     if (p.what == 0) { P2 h{double(areaSize_.x) / 2, double(areaSize_.y) / 2}; h = h * d().view().pixel; j.window = {d().view().center - h, d().view().center + h}; }
     if (p.what == 2) j.window = p.window;
     j.scale = p.fit ? 0 : 1 / std::max(1e-9, p.scale);
@@ -547,7 +551,8 @@ std::vector<PlotJob> DraftUi::plotJobs() const {
     j.colours = p.style == 1 ? "Monochrome" : p.style == 2 ? "Grey" : "Colour";
     pages.push_back(j);
   }
-  for (auto& j : pages) j.folder = d().folder;
+  const auto& dest = ak::app::printDestination();
+  for (auto& j : pages) j.folder = d().folder, j.plotStyles = dest.plotStyles, j.cutMarks = dest.cutMarks, j.bleed = dest.bleed;
   return pages;
 }
 
@@ -555,7 +560,13 @@ bool DraftUi::plotPdf(const std::string& path) {
   auto pages = plotJobs();
   if (pages.empty()) { print("Nothing to plot."); return false; }
   d().db.updateFields(true);
-  std::string pdf = draft::plotPdf(d().db, pages);
+  std::string pdf;
+  try {
+    pdf = draft::plotPdf(d().db, pages);
+  } catch (const std::exception& e) {
+    print(e.what());
+    return false;
+  }
   if (!spill(u8(path), pdf)) { print("Could not write " + path + "."); return false; }
   std::string said = "Plotted to " + str(u8(path).filename()) + ", " + std::to_string(pages.size()) + (pages.size() == 1 ? " page." : " pages.");
   if (!d().shown().empty() && plotSet_.what == 3)
@@ -565,21 +576,40 @@ bool DraftUi::plotPdf(const std::string& path) {
 }
 
 void DraftUi::plotWindow() {
+  {
+    std::string t;
+    double w = 0, h = 0;
+    if (templates_.draw(t, w, h)) {
+      try {
+        const auto templ = sheets::templates::find(t);
+        const std::string sheet = sheets::templates::newSheet(d().db, templ, w, h, templates_.name, templates_.margin, templates_.drawing, templates_.words);
+        request({"space", sheet, {}});
+      } catch (const std::exception& e) {
+        print(e.what());
+      }
+    }
+  }
   if (!plot_) return;
   auto& p = plotSet_;
-  ImGui::SetNextWindowSize({880 * ui_, 480 * ui_}, ImGuiCond_Appearing);
+  ImGui::SetNextWindowSize({1020 * ui_, 680 * ui_}, ImGuiCond_Appearing);
   ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, {0.5f, 0.5f});
   if (ImGui::Begin("Plot", &plot_, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings)) {
     if (!escapeTaken && ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows) && !ImGui::IsAnyItemActive() && ImGui::IsKeyPressed(ImGuiKey_Escape, false)) plot_ = false;
     const bool model = d().shown().empty();
-    ImGui::BeginChild("l", {280 * ui_, -36 * ui_});
+    ImGui::BeginChild("l", {360 * ui_, -36 * ui_});
     const float w = 150 * ui_;
     if (model) {
       ImGui::SetNextItemWidth(w);
-      if (ImGui::BeginCombo("Paper", p.paper.c_str())) { for (auto& q : kPapers) if (ImGui::Selectable(q.n, p.paper == q.n)) p.paper = q.n; ImGui::EndCombo(); }
-      if (ImGui::RadioButton("Landscape", p.landscape)) p.landscape = true;
-      ImGui::SameLine();
-      if (ImGui::RadioButton("Portrait", !p.landscape)) p.landscape = false;
+      if (ImGui::BeginCombo("Paper", p.paper.c_str())) { for (auto& q : kPapers) if (ImGui::Selectable(q.n, p.paper == q.n)) p.paper = q.n; if (ImGui::Selectable("Custom", p.paper == "Custom")) p.paper = "Custom"; ImGui::EndCombo(); }
+      if (p.paper == "Custom") {
+        numberField("Width, mm", p.customW, 80 * ui_);
+        numberField("Height, mm", p.customH, 80 * ui_);
+        p.customW = std::clamp(p.customW, 20.0, 5000.0), p.customH = std::clamp(p.customH, 20.0, 5000.0);
+      } else {
+        if (ImGui::RadioButton("Landscape", p.landscape)) p.landscape = true;
+        ImGui::SameLine();
+        if (ImGui::RadioButton("Portrait", !p.landscape)) p.landscape = false;
+      }
       ImGui::SeparatorText("What to plot");
       ImGui::RadioButton("What is on screen", &p.what, 0);
       ImGui::RadioButton("Everything", &p.what, 1);
@@ -615,6 +645,9 @@ void DraftUi::plotWindow() {
       if (ImGui::RadioButton("Every sheet in one PDF", p.what == 3)) p.what = 3;
     }
     ImGui::Checkbox("Use line weights", &p.weights);
+    ImGui::SeparatorText("Destination");
+    ak::app::PrintDestination& dest = ak::app::printDestination();
+    ak::app::destinationFields(dest, [&](const std::string& line) { print(line); });
     ImGui::EndChild();
     ImGui::SameLine();
     // Preview: the same pieces the PDF gets.
@@ -624,7 +657,24 @@ void DraftUi::plotWindow() {
     ImVec2 o = ImGui::GetCursorScreenPos(), av = ImGui::GetContentRegionAvail();
     float k = std::min(av.x / float(j.width), (av.y - 20 * ui_) / float(j.height)) * 0.96f;
     ImVec2 a{o.x + (av.x - float(j.width) * k) / 2, o.y + 20 * ui_ + (av.y - 20 * ui_ - float(j.height) * k) / 2};
-    if (k > 0 && !pages.empty()) plotPreview(a, {float(j.width) * k, float(j.height) * k}, j);
+    if (k > 0 && !pages.empty() && !j.plotStyles.empty()) {
+      // With a plot style table the preview is drawn from the page that prints.
+      char key[256];
+      std::snprintf(key, sizeof key, "%llu %s %g %g %g %g %d %d", (unsigned long long)d().db.change(), j.space.c_str(), j.width, j.height, j.scale, j.offX + j.offY, int(j.lineweights), int(j.centre));
+      const std::string whole = std::string(key) + "|" + j.plotStyles + "|" + std::to_string(j.window.lo.x) + "," + std::to_string(j.window.hi.x) + "," + std::to_string(j.window.lo.y);
+      if (whole != plotKey_) {
+        plotKey_ = whole;
+        try {
+          draft::PlotJob q = j;
+          q.cutMarks = false;
+          plotPage_ = std::make_shared<layouts::Page>(draft::plotPage(d().db, q));
+        } catch (const std::exception& e) {
+          plotPage_ = nullptr;
+          print(e.what());
+        }
+      }
+      if (plotPage_) ak::app::drawPagePreview(ImGui::GetWindowDrawList(), *plotPage_, a, k);
+    } else if (k > 0 && !pages.empty()) plotPreview(a, {float(j.width) * k, float(j.height) * k}, j);
     if (model) { auto m = modelPlot(d().db, j); 
       const double one = draft::drawingMm(d().db.tables());
       ImGui::TextDisabled("%.0f x %.0f mm, 1:%s", j.width, j.height, formatLength(one / m.mm, 2, 2).c_str());
@@ -632,13 +682,33 @@ void DraftUi::plotWindow() {
     else ImGui::TextDisabled("%s, page 1 of %d", j.space.c_str(), int(pages.size()));
     ImGui::EndChild();
     static bool show = true;
-    if (ImGui::Button("Save PDF...", {120 * ui_, 0})) {
+    if (ak::app::printer::available() && ak::app::printDestination().toPrinter) {
+      if (ImGui::Button("Print", {120 * ui_, 0})) {
+        try {
+          d().db.updateFields(true);
+          std::vector<layouts::Page> out;
+          std::map<std::string, LayerId> layers;
+          bool colour = false;
+          for (auto& q : plotJobs()) {
+            out.push_back(draft::plotPage(d().db, q, &layers));
+            colour |= q.plotStyles.empty() ? q.colours == "Colour" : q.plotStyles != "monochrome" && q.plotStyles != "grayscale";
+          }
+          const auto name = str(u8(d().name).stem());
+          const std::string said = ak::app::printer::print(out, name, ak::app::jobSettings(ak::app::printDestination(), colour));
+          if (!said.empty()) print(said), ak::app::savePrintDestination(), plot_ = false;
+        } catch (const std::exception& e) {
+          print(e.what());
+        }
+      }
+    } else if (ImGui::Button("Save PDF...", {120 * ui_, 0})) {
       std::string n = str(u8(d().name).stem()) + (model ? "" : "-" + d().shown()) + ".pdf";
       std::string f = saveFileDialog("Plot to PDF", {{"PDF", {"pdf"}}}, n);
-      if (!f.empty()) { if (ending(f) != ".pdf") f += ".pdf"; if (plotPdf(f)) { if (show) openWithSystem(f); plot_ = false; } }
+      if (!f.empty()) { if (ending(f) != ".pdf") f += ".pdf"; if (plotPdf(f)) { if (show) openWithSystem(f); ak::app::savePrintDestination(); plot_ = false; } }
     }
-    ImGui::SameLine();
-    ImGui::Checkbox("Open it afterwards, to print", &show);
+    if (!(ak::app::printer::available() && ak::app::printDestination().toPrinter)) {
+      ImGui::SameLine();
+      ImGui::Checkbox("Open it afterwards", &show);
+    }
   }
   ImGui::End();
 }
