@@ -190,7 +190,7 @@ Found findParts(const Db& db, const std::vector<Id>& ids, const std::function<Us
   auto wholeTurn = [](const Entity& e) { return e.type == EType::Circle || (e.type == EType::Ellipse && std::fabs(e.a1 - e.a0) >= 2 * kPi - 1e-9); };
   for (Id i : ids) {
     const Entity* e = db.get(i);
-    if (!e || e->props.layer == kSheetLayerName) continue;
+    if (!e || (!use && e->props.layer == kSheetLayerName)) continue;   // with choices made, the choice counts
     const Use u = use ? use(*e) : Use::Cut;
     if (u == Use::Ignore) continue;
     if (u == Use::Attach) {
