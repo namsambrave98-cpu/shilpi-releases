@@ -1,6 +1,9 @@
 # Changes
 
 ## Next
+- Fixed: `UnrollSrf` lays flat free-form surfaces that are developable (straight one way, not twisted); `Intersect`
+  works with meshes; `SelBoundary` picks meshes; draft angle colours no longer depend on the side you look from;
+  `DevLoft` says when its surface will not unroll truly; bending commands say when a solid no longer closes.
 - Fixed, printing: gradient hatches print in their colours, and solid and gradient hatches drawn in the model are filled
   in layout details, not printed as outlines.
 - Fixed, selecting, measuring and layers: `Length` measures the edge you click; copies to a layer and duplicated layers

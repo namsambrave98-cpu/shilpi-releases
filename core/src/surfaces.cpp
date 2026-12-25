@@ -1741,6 +1741,88 @@ std::vector<Vec3> sidePoints(const Handle(Geom_Surface)& g, double u0, double u1
   }
   return out;
 }
+// A free-form surface that is straight one way and does not twist along those straight lines can be
+// laid flat: a strip of small triangles is opened out, keeping every length. False: it cannot.
+bool unrollRuled(const TopoDS_Face& f, const Handle(Geom_Surface)& g, TopoDS_Shape& out) {
+  double u0, u1, v0, v1;
+  BRepTools::UVBounds(f, u0, u1, v0, v1);
+  const double size = std::max(1e-9, geom::boundingBox(f).diagonal());
+  for (bool alongV : {true, false}) {   // which way the straight lines run
+    auto at = [&](double s, double t) {   // s along the rails, t along a ruling
+      return toVec(alongV ? g->Value(u0 + (u1 - u0) * s, v0 + (v1 - v0) * t) : g->Value(u0 + (u1 - u0) * t, v0 + (v1 - v0) * s));
+    };
+    auto normal = [&](double s, double t) {
+      const double h = 1e-5;
+      const double t0 = std::clamp(t, h, 1 - h), s0 = std::clamp(s, h, 1 - h);
+      return (at(s0 + h, t0) - at(s0 - h, t0)).cross(at(s0, t0 + h) - at(s0, t0 - h)).normalized();
+    };
+    bool developable = true;
+    for (int i = 0; developable && i <= 40; ++i) {
+      const double s = i / 40.0;
+      const Vec3 a = at(s, 0), b = at(s, 1);
+      for (double t : {0.25, 0.5, 0.75})
+        if ((at(s, t) - a).cross((b - a).normalized()).length() > 1e-6 * size) developable = false;
+      const Vec3 n = normal(s, 0.02);
+      for (double t : {0.5, 0.98})
+        if (n.length() > 0.5 && normal(s, t).length() > 0.5 && n.cross(normal(s, t)).length() > 2e-3) developable = false;
+    }
+    if (!developable) continue;
+    const int N = 201;
+    std::vector<gp_Pnt> a(N), b(N);
+    // The point so far from p and from q, on the given side of the line from p to q.
+    auto place = [](const gp_Pnt& p, const gp_Pnt& q, double dp, double dq, bool right) {
+      const double d = p.Distance(q);
+      if (d < 1e-12) return gp_Pnt(p.X() + dp, p.Y(), 0);
+      const double x = (dp * dp - dq * dq + d * d) / (2 * d), y = std::sqrt(std::max(0.0, dp * dp - x * x));
+      const double ex = (q.X() - p.X()) / d, ey = (q.Y() - p.Y()) / d, side = right ? -1 : 1;
+      return gp_Pnt(p.X() + ex * x - ey * y * side, p.Y() + ey * x + ex * y * side, 0);
+    };
+    a[0] = gp_Pnt(0, 0, 0);
+    b[0] = gp_Pnt(0, (at(0, 1) - at(0, 0)).length(), 0);
+    for (int i = 1; i < N; ++i) {
+      const double s = double(i) / (N - 1), r = double(i - 1) / (N - 1);
+      const Vec3 A = at(s, 0), B = at(s, 1), was = at(r, 0), up = at(r, 1);
+      a[std::size_t(i)] = (A - was).length() < 1e-12
+                              ? a[std::size_t(i - 1)]
+                              : place(a[std::size_t(i - 1)], b[std::size_t(i - 1)], (A - was).length(), (A - up).length(), true);
+      b[std::size_t(i)] = (B - up).length() < 1e-12
+                              ? b[std::size_t(i - 1)]
+                              : place(b[std::size_t(i - 1)], a[std::size_t(i)], (B - up).length(), (B - A).length(), false);
+    }
+    BRepBuilderAPI_MakeWire wire;
+    auto line = [&](const gp_Pnt& p, const gp_Pnt& q) {
+      if (p.Distance(q) > 1e-7) wire.Add(BRepBuilderAPI_MakeEdge(p, q).Edge());
+    };
+    auto rail = [&](const std::vector<gp_Pnt>& p) {
+      double far = 0, length = 0;
+      for (std::size_t i = 1; i < p.size(); ++i) length += p[i - 1].Distance(p[i]);
+      if (length < 1e-7) return;   // the lines meet in one point there
+      const gp_Vec chord(p.front(), p.back());
+      if (chord.Magnitude() > 1e-9)
+        for (auto& q : p) far = std::max(far, gp_Vec(p.front(), q).Crossed(chord).Magnitude() / chord.Magnitude());
+      if (chord.Magnitude() > 1e-9 && far < 1e-7 * size) return line(p.front(), p.back());
+      TColgp_Array1OfPnt pts(1, int(p.size()));
+      for (std::size_t i = 0; i < p.size(); ++i) pts.SetValue(int(i) + 1, p[i]);
+      GeomAPI_PointsToBSpline fit(pts, 3, 8, GeomAbs_C2, 1e-7 * size);
+      require(fit.IsDone(), "could not lay an edge flat");
+      Handle(Geom_BSplineCurve) c = fit.Curve();
+      wire.Add(BRepBuilderAPI_MakeEdge(c).Edge());
+    };
+    rail(a);
+    line(a.back(), b.back());
+    std::vector<gp_Pnt> back(b.rbegin(), b.rend());
+    rail(back);
+    line(b.front(), a.front());
+    require(wire.IsDone(), "could not close the flat outline");
+    BRepBuilderAPI_MakeFace mf(wire.Wire(), Standard_True);
+    require(mf.IsDone(), "could not build the flat shape");
+    ShapeFix_Face fix(mf.Face());
+    fix.Perform();
+    out = fix.Face();
+    return true;
+  }
+  return false;
+}
 }  // namespace
 
 TopoDS_Shape unrollSrf(const TopoDS_Shape& surface) {
@@ -1763,7 +1845,11 @@ TopoDS_Shape unrollSrf(const TopoDS_Shape& surface) {
       return gp_Pnt(s * std::cos(th), s * std::sin(th), 0);
     };
   } else {
-    throw GeometryError("only flat, cylindrical and conical surfaces unroll exactly; this one is curved two ways");
+    TopoDS_Shape laid;
+    if (!fullRectangle(f)) throw GeometryError("a trimmed free-form surface cannot be unrolled yet; Untrim it first");
+    if (!loc.IsIdentity()) g = Handle(Geom_Surface)::DownCast(g->Transformed(loc.Transformation()));
+    if (unrollRuled(f, g, laid)) return laid;
+    throw GeometryError("this surface is curved two ways, so it cannot be laid flat without stretching");
   }
   // Each trim loop: its 2D curve on the surface, sampled and laid flat.
   TopoDS_Face fwd = TopoDS::Face(f.Oriented(TopAbs_FORWARD));
@@ -2692,7 +2778,7 @@ TopoDS_Shape connectSrf(const TopoDS_Shape& a, const Vec3& nearEdgeA, const Topo
   return withFaces(a, {{fa, newA}});
 }
 
-TopoDS_Shape devLoft(const TopoDS_Shape& rail1, const TopoDS_Shape& rail2, int rulings) {
+TopoDS_Shape devLoft(const TopoDS_Shape& rail1, const TopoDS_Shape& rail2, int rulings, std::string* note) {
   require(rulings >= 3 && rulings <= 200, "use 3 to 200 rulings");
   BRepAdaptor_CompCurve c1(toWire(rail1)), c2(toWire(rail2));
   double a0 = c1.FirstParameter(), a1 = c1.LastParameter(), b0 = c2.FirstParameter(), b1 = c2.LastParameter();
@@ -2700,7 +2786,7 @@ TopoDS_Shape devLoft(const TopoDS_Shape& rail1, const TopoDS_Shape& rail2, int r
   if (c1.Value(a0).Distance(c2.Value(b0)) + c1.Value(a1).Distance(c2.Value(b1)) >
       c1.Value(a0).Distance(c2.Value(b1)) + c1.Value(a1).Distance(c2.Value(b0))) {
     TopoDS_Shape r = rail2.Reversed();
-    return devLoft(rail1, BRepBuilderAPI_MakeWire(toWire(r)).Wire().Reversed(), rulings);
+    return devLoft(rail1, BRepBuilderAPI_MakeWire(toWire(r)).Wire().Reversed(), rulings, note);
   }
   // A ruling p1-p2 is developable when the two rail tangents and the ruling lie in one plane.
   auto f = [&](double t, double s) {
@@ -2742,6 +2828,16 @@ TopoDS_Shape devLoft(const TopoDS_Shape& rail1, const TopoDS_Shape& rail2, int r
     }
     s = std::max(s, prevS);
     prevS = s;
+    if (note) {   // how far the two edges' directions at this ruling's ends are from lying in one plane with it
+      gp_Pnt p1, p2;
+      gp_Vec d1, d2;
+      c1.D1(t, p1, d1);
+      c2.D1(s, p2, d2);
+      const gp_Vec r(p1, p2);
+      const double size = r.Magnitude() * d1.Magnitude() * d2.Magnitude();
+      if (size > 1e-12 && std::abs(r.Crossed(d1).Dot(d2)) / size > 0.02)
+        *note = "No exact developable surface joins these rails: this one twists in places and will not unroll truly";
+    }
     q1.push_back(c1.Value(t));
     q2.push_back(c2.Value(s));
   }

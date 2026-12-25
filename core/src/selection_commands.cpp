@@ -121,6 +121,7 @@ bool isTrimmedFace(const TopoDS_Face& f) {
 // Points that stand for an object's shape: vertices and samples along each edge.
 std::vector<Vec3> samplePoints(const TopoDS_Shape& s) {
   std::vector<Vec3> out;
+  if (auto m = mesh::of(s)) return m->v;   // a mesh has no edges or corners of the other kind
   for (TopExp_Explorer v(s, TopAbs_VERTEX); v.More(); v.Next())
     out.push_back(occ::toVec(BRep_Tool::Pnt(TopoDS::Vertex(v.Current()))));
   for (TopExp_Explorer e(s, TopAbs_EDGE); e.More(); e.Next()) {
@@ -135,7 +136,43 @@ std::vector<Vec3> samplePoints(const TopoDS_Shape& s) {
 
 // Whether any of a shape is over a flat region, seen along the region's normal: the test is on the
 // shape itself, so a long edge or a large face across the boundary is found.
+// Whether a mesh crosses the outline of a region, or covers it, seen along the region's normal. (A
+// vertex inside the region is found by the sample points.)
+bool meshMeetsOutline(const Mesh& m, const TopoDS_Shape& outline, const gp_Pln& pln) {
+  const gp_Ax3 ax = pln.Position();
+  auto flat = [&](const gp_Pnt& p) {
+    const gp_Vec d(ax.Location(), p);
+    return std::array<double, 2>{d.Dot(gp_Vec(ax.XDirection())), d.Dot(gp_Vec(ax.YDirection()))};
+  };
+  std::vector<std::array<std::array<double, 2>, 2>> edge;
+  for (TopExp_Explorer e(outline, TopAbs_EDGE); e.More(); e.Next()) {
+    BRepAdaptor_Curve c(TopoDS::Edge(e.Current()));
+    auto at = [&](int k) { return flat(c.Value(c.FirstParameter() + (c.LastParameter() - c.FirstParameter()) * k / 64.0)); };
+    for (int k = 0; k < 64; ++k) edge.push_back({at(k), at(k + 1)});
+  }
+  auto side = [](const std::array<double, 2>& a, const std::array<double, 2>& b, const std::array<double, 2>& p) {
+    return (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]);
+  };
+  for (auto& t : mesh::triangles(m)) {
+    std::array<std::array<double, 2>, 3> q;
+    for (int i = 0; i < 3; ++i) {
+      const Vec3& v = m.v[std::size_t(t[i])];
+      q[std::size_t(i)] = flat(gp_Pnt(v.x, v.y, v.z));
+    }
+    for (auto& [a, b] : edge) {
+      for (int i = 0; i < 3; ++i) {
+        const auto &c = q[std::size_t(i)], &d = q[std::size_t((i + 1) % 3)];
+        if (side(a, b, c) * side(a, b, d) < 0 && side(c, d, a) * side(c, d, b) < 0) return true;
+      }
+      const double s0 = side(q[0], q[1], a), s1 = side(q[1], q[2], a), s2 = side(q[2], q[0], a);
+      if ((s0 > 0 && s1 > 0 && s2 > 0) || (s0 < 0 && s1 < 0 && s2 < 0)) return true;
+    }
+  }
+  return false;
+}
+
 bool meetsRegion(const TopoDS_Shape& s, const TopoDS_Face& region, const gp_Pln& pln) {
+  if (auto m = mesh::of(s)) return meshMeetsOutline(*m, region, pln);
   if (!TopExp_Explorer(s, TopAbs_VERTEX).More()) return false;
   Bnd_Box box;
   BRepBndLib::Add(s, box);

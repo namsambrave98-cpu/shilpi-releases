@@ -87,6 +87,7 @@ fn meshColor(i : MeshOut, front : bool) -> vec4<f32> {
   var n = normalize(i.normal);
   let v = -normalize(frame.viewDir.xyz);
   if (frame.params.z > 4.5 && frame.params.z < 5.5) { n = normalize(cross(dpdx(i.world), dpdy(i.world))); }  // flat facets
+  let own = n;   // the face's own side, whichever way it is looked at
   if (dot(n, v) < 0.0) { n = -n; }
   // Headlight plus a soft key light from above, like a studio setup.
   let key = normalize(vec3<f32>(0.35, -0.45, 0.82));
@@ -114,7 +115,7 @@ fn meshColor(i : MeshOut, front : bool) -> vec4<f32> {
     c = k * (0.65 + 0.35 * max(dot(n, v), 0.0));
   } else if (frame.params.z > 2.5) {
     // Draft angle to world Z: green where the face draws from the mould (> 3 degrees), red undercut, blue vertical.
-    let ang = degrees(asin(clamp(n.z, -1.0, 1.0)));
+    let ang = degrees(asin(clamp(own.z, -1.0, 1.0)));
     if (ang > 3.0) { c = mix(vec3<f32>(0.3, 0.8, 0.3), vec3<f32>(0.1, 0.5, 0.1), clamp(ang / 90.0, 0.0, 1.0)); }
     else if (ang > -3.0) { c = vec3<f32>(0.25, 0.45, 0.9); }
     else { c = vec3<f32>(0.85, 0.2, 0.2); }
