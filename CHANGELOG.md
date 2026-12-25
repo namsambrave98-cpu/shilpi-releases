@@ -1,6 +1,8 @@
 # Changes
 
 ## 0.5.0 (25 Dec 2026)
+- Fixed (Windows): `Pipe` with a radius of zero or less crashed the program. The geometry kernel now reports such
+  faults as errors in the Windows builds too, as it does on Linux.
 - AI apps connect with one press: Shilpi finds Claude, Claude Code, ChatGPT and others on the computer and adds itself
   (`ConnectAI`, or the offer the first time). Nothing has to be copied.
 - Several files with several AI chats: each chat keeps to its own file, in tabs or in several windows, and one answer to

@@ -997,6 +997,7 @@ NamedShape sweep1(const NamedShape& rail, const NamedShape& profile, bool solid)
 }
 
 NamedShape pipe(const NamedShape& rail, double radius, double endRadius) {
+  require(radius > kTol, "the radius must be more than zero");
   TopoDS_Wire spine = toWire(rail.shape);
   TopExp_Explorer e(spine, TopAbs_EDGE);
   BRepAdaptor_Curve c(TopoDS::Edge(e.Current()));
