@@ -147,7 +147,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - Pipe: different radii along the curve, Thick, FitRail and ShapeBlending are missing [High] - core/src/builtin_commands.cpp
 - No tangency or curvature match to neighbouring surfaces in Loft, Sweep1, Sweep2, NetworkSrf and Patch; nurbs_match.cpp and nurbs_blend.cpp could supply it [High] - core/src/nurbs_match.cpp
 - No seam step for closed curves in Loft, Sweep1 and Sweep2 [High] - core/src/review_commands.cpp
-- No preview in EdgeSrf, NetworkSrf, Patch, RailRevolve, Drape, Fin, Ribbon, DevLoft and the ToPoint, Tapered and AlongCrv extrusions [High] - core/src/builtin_commands.cpp
+- No preview in EdgeSrf and NetworkSrf before Enter [Low] - core/src/builtin_commands.cpp
 
 ### Medium
 

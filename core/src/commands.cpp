@@ -419,6 +419,17 @@ ObjectId Answers::pointObject(const std::string& key, std::size_t k) const {
   return kNoObject;
 }
 std::optional<Vec3> CommandContext::pickedEnd(std::size_t i) const { return endPicked(doc_, options_, i, object(i)); }
+// The command is run on a copy of the model, and what it would add is what is shown.
+void CommandContext::tryOut(const std::function<void(CommandContext&)>& run, CommandPreview& out) {
+  Document scratch;
+  scratch.editState("Preview", [&](Document::State& s) { s = doc_.state(); });
+  CommandContext c(scratch, cplane_, values_, {});
+  c.options_ = options_, c.keys_ = keys_, c.startCPlane_ = startCPlane_, c.view_ = view_;
+  run(c);
+  for (auto id : c.created)
+    if (auto o = scratch.get(id)) out.shapes.push_back(o->shape);
+}
+
 ObjectId CommandContext::pointObject(std::size_t i, std::size_t k) const { return objectAtPoint(options_, i, k); }
 std::optional<Vec3> Answers::picked(ObjectId id) const {
   auto it = options_.find(pickKey(id));
@@ -514,6 +525,16 @@ CommandRegistry& CommandRegistry::instance() {
 }
 
 void CommandRegistry::add(CommandDef def) {
+  // Commands whose picture while the last answer is being given is simply what they would make.
+  static const std::set<std::string> shownByRunning{
+      "Patch", "RailRevolve", "Drape", "Fin", "Ribbon", "DevLoft", "ExtrudeCrvToPoint", "ExtrudeSrfToPoint",
+      "ExtrudeCrvTapered", "ExtrudeSrfTapered", "ExtrudeSrfAlongCrv", "ExtrudeCrvAlongCrv"};
+  if (!def.preview && !def.next && shownByRunning.count(def.name))
+    def.preview = [run = def.run, inputs = def.inputs](CommandContext& c, CommandPreview& out) {
+      for (std::size_t i = 0; i < inputs.size(); ++i)   // only once every answer is there
+        if (!c.has(i) || (inputs[i].kind == InputKind::Objects && c.objects(i).empty())) return;
+      c.tryOut(run, out);
+    };
   std::string key = lower(def.name);
   for (auto& a : def.aliases) aliases_[lower(a)] = key;
   byName_[key] = std::move(def);
@@ -1005,7 +1026,20 @@ std::optional<CommandPreview> CommandSession::preview(const std::optional<Vec3>&
 std::optional<CommandPreview> CommandSession::freshPreview(const std::optional<InputValue>& next) const {
   std::vector<std::string> keys = keys_;
   std::vector<InputValue> values = values_;
-  if (next) keys.push_back(step_ ? step_->key : ""), values.push_back(*next);
+  if (next) {
+    // A fixed list of prompts has a place for each answer already; the one being asked is filled in.
+    if (!def_->next && index_ < values.size()) {
+      values[index_] = *next;
+      for (std::size_t i = index_ + 1; i < values.size() && i < def_->inputs.size(); ++i) {   // the rest as Enter would answer
+        const InputSpec& in = def_->inputs[i];
+        double d;
+        if (!std::holds_alternative<std::monostate>(values[i]) || in.defaultValue.empty()) continue;
+        if ((in.kind == InputKind::Number || in.kind == InputKind::Integer) && parseDouble(usual(in), d)) values[i] = d;
+        else if (in.kind == InputKind::Choice) values[i] = in.defaultValue;
+      }
+    }
+    else keys.push_back(step_ ? step_->key : ""), values.push_back(*next);
+  }
   CommandContext ctx(doc_, workPlane(), std::move(values), {});
   ctx.setFlow(std::move(keys), options_, startCPlane_, view);
   CommandPreview out;
