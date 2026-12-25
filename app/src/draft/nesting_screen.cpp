@@ -1018,6 +1018,7 @@ void NestingScreen::addFiles(const std::vector<std::string>& files) {
     imp_.docs.push_back(std::move(db));
     imp_.notes.push_back(notes);
   }
+  const std::vector<nj::LayerInfo> chosen = std::move(imp_.layers);
   imp_.layers.clear();
   for (const auto& db : imp_.docs)
     for (const auto& l : nj::layersOf(*db, db->order())) {
@@ -1025,6 +1026,9 @@ void NestingScreen::addFiles(const std::vector<std::string>& files) {
       if (it == imp_.layers.end()) imp_.layers.push_back(l);
       else it->objects += l.objects;
     }
+  for (auto& l : imp_.layers)
+    for (const auto& c : chosen)
+      if (c.name == l.name) l.use = c.use;
   imp_.stale = true;
 }
 
@@ -1093,12 +1097,12 @@ void NestingScreen::importer(ImVec2 pos, ImVec2 size) {
   if (imp_.stale) refreshImport();
   ImGui::SetNextWindowPos({pos.x + size.x * 0.04f, pos.y + size.y * 0.04f}, ImGuiCond_Appearing);
   ImGui::SetNextWindowSize({size.x * 0.92f, size.y * 0.9f}, ImGuiCond_Appearing);
-  ImGui::SetNextWindowFocus();
+  if (imp_.raise) ImGui::SetNextWindowFocus(), imp_.raise = false;   // only once: taking it every frame shuts the lists
   bool keep = true;
   if (ImGui::Begin("CAD File Importer", &keep, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings)) {
     const ImVec2 room = ImGui::GetContentRegionAvail();
     const float bottom = ImGui::GetFrameHeightWithSpacing() + 6 * k_;
-    ImGui::BeginChild("##left", {250 * k_, room.y - bottom}, ImGuiChildFlags_Borders);
+    ImGui::BeginChild("##left", {300 * k_, room.y - bottom}, ImGuiChildFlags_Borders);
     if (imp_.fromDrawing) {
       ImGui::TextWrapped("From the open drawing: %s", imp_.onlySelected ? "the selected objects" : "everything in it");
     } else {
@@ -1127,7 +1131,7 @@ void NestingScreen::importer(ImVec2 pos, ImVec2 size) {
     ImGui::EndChild();
     ImGui::SameLine();
     const float right = std::min(420 * k_, room.x * 0.4f);
-    const ImVec2 at = ImGui::GetCursorScreenPos(), box{room.x - 250 * k_ - right - 16 * k_, room.y - bottom};
+    const ImVec2 at = ImGui::GetCursorScreenPos(), box{room.x - 300 * k_ - right - 16 * k_, room.y - bottom};
     ImGui::Dummy(box);
     ImDrawList* dl = ImGui::GetWindowDrawList();
     dl->AddRectFilled(at, {at.x + box.x, at.y + box.y}, kSheetFill, 4 * k_);
