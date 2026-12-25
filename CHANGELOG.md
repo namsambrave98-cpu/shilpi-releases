@@ -1,6 +1,10 @@
 # Changes
 
 ## Next
+- BIM screen: with the BIM add-on (Lapin, free and open source) the whole of Lapin runs inside Shilpi on Windows.
+  The BIM model is kept inside the `.ish` file and shows locked in 3D and as plan lines in 2D.
+  `SendToLapin` turns walls, slabs and columns drawn in Shilpi into BIM elements. Not yet tried on a real PC.
+- Shilpi's own file type is now `.ish`; `.akr` files still open.
 - Added: previews in many more commands (holes, fillets and shells, control points, curve edits, mesh tools and
   more): what would be made or changed is drawn before the last answer.
 - AI apps connect with one press: Shilpi finds Claude, Claude Code, ChatGPT and others on the computer and adds itself

@@ -1,25 +1,42 @@
-# BIM is Lapin
+# BIM: Lapin inside Shilpi
 
-[Lapin](https://lapinbim.com) is a free, open-source (MIT) BIM modeller built on IFC. On Windows the
-BIM tab shows Lapin itself, unchanged, inside Shilpi's window. Shilpi carries none of its code.
+The BIM screen is [Lapin](https://lapinbim.com) (MIT, C#/.NET engine and a web interface in its own
+window), built from its source and run inside Shilpi's window. Shilpi carries none of its code.
+Windows only. On a Surface the Intel/AMD build runs under Windows' emulation.
 
-Where Lapin is looked for: `LAPIN_EXE`, `lapin\Lapin.exe` beside Shilpi, then Lapin's own install
-(`%LOCALAPPDATA%\Lapin`). Without it, and on Linux and macOS, the BIM tab is Shilpi's own tools.
+## Pieces
 
-Switching carries the model:
+| What | Where |
+|---|---|
+| Lapin's window in the BIM screen | `app/src/lapin_screen.cpp` |
+| The model between Lapin and the open file, saving | `app/src/lapin_workspace.cpp` |
+| Calls to Lapin's engine (WebSocket on 127.0.0.1) | `link/src/lapin.cpp`, `lapin_session.cpp` |
+| `SendToLapin` (drawn walls, slabs, columns into BIM elements) | `link/src/lapin_commands.cpp` |
+| 3D solids and plan lines from the model | `core/src/bim_view.cpp` |
+| Getting the add-on | `app/src/bim_addon.cpp`, `packaging/windows/bim-addon.nsi` |
+| Building it, pinned version, patches | `lapin-addon/`, `.github/workflows/bim-addon.yml` |
 
-- Into BIM: the BIM objects go to Lapin (`SendToLapin`), when something changed.
-- Out of BIM: Lapin's elements come back (`GetFromLapin`), walls with their openings, as one undo step.
+## How it works
 
-Surface and other ARM64 PCs: Lapin has an x64 build only, which Windows 11 runs under emulation.
+- The `.ish` file holds the BIM model (a `.lapin` project) as `bim`. `.akr` is the older name of the same file.
+- Lapin edits a copy in the temporary folder. Shilpi takes it back on leaving the BIM screen, on saving,
+  on closing, and when Lapin saves (Ctrl+S there saves an open `.ish` with it).
+- Undo in the BIM screen is Lapin's; undo in Shilpi never changes the BIM model.
+- What Lapin's New or Open shows when you leave the screen is what the file then holds.
+- Plans are a cut 1200 mm above each floor; only the lowest floor's layer starts on. They are not Lapin's
+  drawings (no door swings or hatches): for those, use Lapin's own views and export.
 
-Limits of this first version:
+## Upgrades
 
-- Never run on Windows yet.
-- Deleting an object in Shilpi does not delete it in Lapin.
-- Only BIM objects cross over (those with an IFC class).
-- The two files are separate: save the Lapin project from Lapin.
-- Another port than the usual ones: set `LAPIN_PORT`.
+Every Monday the workflow tries the newest Lapin when it has moved past `lapin-addon/PIN` and lists what is
+new in the run's summary. To accept it, put that commit in `PIN` and publish the new add-on.
 
-Code: `app/src/lapin_screen.cpp` (the window), `app/src/lapin_workspace.cpp` (the switch),
-`link/src/lapin.cpp` and `lapin_commands.cpp` (carrying the model).
+## Publishing the add-on (needs the owner's yes)
+
+Create a release tagged `bim-addon` with `Shilpi-BIM-win-x64.zip` and `.sha256` from the workflow run.
+Until then "Download and install" says it is not published; "Install from a zip file" works.
+
+## Not tested
+
+Nothing here has run on a real Windows PC: the embedded window (typing, focus, screen scaling), starting
+Lapin, finding its engine, and installing the add-on.
