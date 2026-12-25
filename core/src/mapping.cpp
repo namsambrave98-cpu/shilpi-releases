@@ -201,6 +201,25 @@ void renumber(ObjectMapping& m, const std::vector<std::string>& names) {
   }
 }
 
+// A stretch can give a face other parameters than it had (a plane counts in lengths): the net goes along.
+void refit(const TopoDS_Shape& s, UvLayout& l) {
+  TopTools_IndexedMapOfShape faces;
+  TopExp::MapShapes(s, TopAbs_FACE, faces);
+  for (int i = 1; i <= faces.Extent() && std::size_t(i) <= l.faces.size(); ++i) {
+    auto& st = l.faces[std::size_t(i) - 1].st;
+    if (st.size() < 4) continue;
+    double to[4];
+    BRepTools::UVBounds(TopoDS::Face(faces(i)), to[0], to[1], to[2], to[3]);
+    for (std::size_t k = 0; k < 2; ++k) {
+      double lo = 1e300, hi = -1e300;
+      for (std::size_t c = k; c < st.size(); c += 2) lo = std::min(lo, double(st[c])), hi = std::max(hi, double(st[c]));
+      const double a = to[k * 2], b = to[k * 2 + 1], tol = 1e-4 * std::max(std::abs(b - a), 1e-9);
+      if (hi - lo < 1e-12 || (std::abs(a - lo) < tol && std::abs(b - hi) < tol)) continue;
+      for (std::size_t c = k; c < st.size(); c += 2) st[c] = float(a + (st[c] - lo) * (b - a) / (hi - lo));
+    }
+  }
+}
+
 // How much longer things on the part became, for the real size of an unwrapped layout: by the areas its net
 // covers on the part now and before, since a stretch in one direction leaves some faces as they were.
 double layoutGrowth(const TopoDS_Shape& s, const UvLayout& l, const Affine& a) {
@@ -517,7 +536,8 @@ void carryAlong(ObjectMapping& m, std::vector<Decal>& decals, const TopoDS_Shape
     if (!c.custom.IsNull()) c.custom = carried(c.custom, a);
     if (c.layout && (std::abs(k.x - 1) > 1e-9 || std::abs(k.y - 1) > 1e-9 || std::abs(k.z - 1) > 1e-9)) {
       auto l = std::make_shared<UvLayout>(*c.layout);
-      l->mmPerUnit *= layoutGrowth(now, *c.layout, a);
+      if (!mesh::isMesh(now)) refit(now, *l);
+      l->mmPerUnit *= layoutGrowth(now, *l, a);
       c.layout = l;
     }
   }

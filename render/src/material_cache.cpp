@@ -4,12 +4,14 @@
 
 #include <akriti/procedural.hpp>
 
-#include <stb_image.h>
+#include <akriti/pictures.hpp>
+#include <akriti/units.hpp>
 
 #include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstring>
+#include <functional>
 
 namespace ak::render {
 
@@ -26,12 +28,15 @@ struct SlotUniform {
   std::int32_t i[4];        // on, kind (0 pattern, 1 picture, 2 normal map), projection, channel
   std::int32_t f[4];        // flags, layers
 };
-enum SlotFlags { kReal = 1, kGrain = 2, kInvert = 4, kGray = 8, kMirror = 16, kOnce = 32, kAlpha = 64, kHardSides = 128 };
+enum SlotFlags { kReal = 1, kGrain = 2, kInvert = 4, kGray = 8, kMirror = 16, kOnce = 32, kAlpha = 64, kHardSides = 128, kSquare = 256 };
 struct MaterialUniform {
   float base[4];            // linear colour, opacity
   float p[4];               // metallic, roughness, reflectance looking straight at it, display colour instead of base
   float c[4];               // clear coat, its roughness, sheen, unlit
-  float e[4];               // emission (linear)
+  float e[4];               // emission (linear); how much of an overlay shows
+  float t[4];               // tint of reflections, of sheen, light inside, brushing
+  float u[4];               // colour inside (linear), turn of the brushing
+  std::int32_t k[4];        // side shown, drawn over another (2: a decal), side of a decal
   SlotUniform s[kTexSlots];
 };
 struct FrameAxes {
@@ -43,7 +48,7 @@ struct ChannelUniform {
   std::int32_t i[4];        // type, channel, flags (1 capped, 2 divided, 4 uvw, 8 along the normal), which stored coordinates
   float u[4], v[4];         // offset, repeat and rotation of the mapping
 };
-constexpr int kChannels = 4;
+constexpr int kChannels = 8;
 struct MappingUniform {
   FrameAxes frame[2];       // the object's axes; the same with X along the grain
   ChannelUniform ch[kChannels];
@@ -68,14 +73,14 @@ WGPUBuffer uniform(Gpu& g, const void* data, std::size_t size, const char* label
   return b;
 }
 
-SlotUniform slotUniform(const TextureMap2D& t, TexSlot slot, int pw, int ph, int layers) {
+SlotUniform slotUniform(const TextureMap2D& t, TexSlot slot, int pw, int ph, int layers, double mmPerUnit) {
   SlotUniform u{};
   if (!t.active()) return u;
   setLin(u.a, t.a, float(std::clamp(t.amount, 0.0, 1.0)));
-  setLin(u.b, t.b, float(t.depth));
+  setLin(u.b, t.b, float(t.depth / mmPerUnit));
   double w, h, m[6];
   repeatSize(t, pw, ph, w, h);
-  textureMatrix(t, w, h, m);
+  textureMatrix(t, w, h, m, mmPerUnit);
   u.m[0] = float(m[0]), u.m[1] = float(m[1]), u.m[2] = float(m[3]), u.m[3] = float(m[4]);
   u.o[0] = float(m[2]), u.o[1] = float(m[5]);
   u.o[2] = 1.f / float(std::max(pw, 1)), u.o[3] = 1.f / float(std::max(ph, 1));
@@ -84,7 +89,7 @@ SlotUniform slotUniform(const TextureMap2D& t, TexSlot slot, int pw, int ph, int
   u.i[2] = int(t.projection);
   u.i[3] = t.channel;
   u.f[0] = (atRealSize(t) ? kReal : 0) | (t.alongGrain ? kGrain : 0) | (t.invert ? kInvert : 0) | (t.grayscale ? kGray : 0) | (t.mirror ? kMirror : 0) |
-           (t.repeat ? 0 : kOnce) | (t.useAlpha ? kAlpha : 0) | (t.pattern == TexturePattern::Image || patternHasCells(t.pattern) ? kHardSides : 0);
+           (t.repeat ? 0 : kOnce) | (t.useAlpha || (t.mask && t.pattern == TexturePattern::Image) ? kAlpha : 0) | (t.smooth ? 0 : kSquare) | (t.pattern == TexturePattern::Image || patternHasCells(t.pattern) ? kHardSides : 0);
   u.f[1] = layers;
   return u;
 }
@@ -147,6 +152,7 @@ MaterialCache::MaterialCache(Gpu& gpu, int pixels) : gpu_(gpu), pixels_(pixels) 
   MaterialUniform mu{};
   mu.base[3] = 1;
   mu.p[2] = 0.04f, mu.p[3] = 1;
+  mu.t[1] = 0.7f;
   mu.c[1] = 0.05f;
   plain_.buffer = uniform(gpu_, &mu, sizeof mu, "no material");
   WGPUTextureView v[6];
@@ -228,19 +234,21 @@ MaterialCache::Pixels MaterialCache::fromPattern(const TextureMap2D& t, int reso
   return p;
 }
 
-MaterialCache::Pixels MaterialCache::fromPicture(const std::shared_ptr<const std::string>& bytes, int most) {
+MaterialCache::Pixels MaterialCache::fromPicture(const std::shared_ptr<const std::string>& bytes, const TextureMap2D& t, int most) {
   Pixels p;
-  int w = 0, h = 0, n = 0;
   if (!bytes) return p;
-  std::uint8_t* px = stbi_load_from_memory(reinterpret_cast<const stbi_uc*>(bytes->data()), int(bytes->size()), &w, &h, &n, 4);
-  if (!px) return p;
+  auto pic = pictures::decode(*bytes);
+  if (!pic) return p;
+  pictures::adjust(t, pic->rgba);
+  const int w = pic->width, h = pic->height;
+  const std::uint8_t* px = pic->rgba.data();
   p.fullW = w, p.fullH = h;
   // Big pictures are averaged down to what the GPU takes in one go.
   const double k = std::max({1.0, double(w) / most, double(h) / most});
   p.w = std::max(1, int(w / k)), p.h = std::max(1, int(h / k));
   std::vector<std::uint8_t> img(std::size_t(p.w) * p.h * 4);
   if (p.w == w && p.h == h) {
-    std::memcpy(img.data(), px, img.size());
+    img = std::move(pic->rgba);
   } else {
     for (int y = 0; y < p.h; ++y)
       for (int x = 0; x < p.w; ++x) {
@@ -252,7 +260,6 @@ MaterialCache::Pixels MaterialCache::fromPicture(const std::shared_ptr<const std
         for (int c = 0; c < 4; ++c) img[(std::size_t(y) * p.w + x) * 4 + c] = std::uint8_t(sum[c] / std::max(cnt, 1));
       }
   }
-  stbi_image_free(px);
   p.levels.push_back(std::move(img));
   makeLevels(p);
   return p;
@@ -292,7 +299,7 @@ MaterialCache::Texture& MaterialCache::texture(const Document& doc, const Textur
   const bool picture = t.pattern == TexturePattern::Image;
   std::shared_ptr<const std::string> bytes;
   if (picture) {
-    key = std::string(srgb ? "c|" : "d|") + t.image;
+    key = std::string(srgb ? "c|" : "d|") + t.image + "|" + pictures::adjustKey(t);
     // Two documents can hold different pictures of one name.
     if (auto it = doc.state().pictures.find(t.image); it != doc.state().pictures.end()) key += "|" + std::to_string(reinterpret_cast<std::uintptr_t>(it->second.get()));
   } else {
@@ -328,7 +335,7 @@ MaterialCache::Texture& MaterialCache::texture(const Document& doc, const Textur
       return finish(std::move(p));
     }
     if (picture) bytes = pictureBytes(doc, t.image);
-    return finish(picture ? fromPicture(bytes, pixels_ * 2) : fromPattern(t, pixels_));
+    return finish(picture ? fromPicture(bytes, t, pixels_ * 2) : fromPattern(t, pixels_));
   }
   // A small stand-in now, the real one from another thread as soon as it is ready.
   if (job == jobs_.end() && jobs_.size() < kJobs) {
@@ -336,7 +343,7 @@ MaterialCache::Texture& MaterialCache::texture(const Document& doc, const Textur
     j.srgb = forColour;
     if (picture) {
       bytes = pictureBytes(doc, t.image);
-      j.result = std::async(std::launch::async, [bytes, most = pixels_ * 2] { return fromPicture(bytes, most); });
+      j.result = std::async(std::launch::async, [bytes, t, most = pixels_ * 2] { return fromPicture(bytes, t, most); });
     } else {
       j.result = std::async(std::launch::async, [t, px = pixels_] { return fromPattern(t, px); });
     }
@@ -403,9 +410,44 @@ void MaterialCache::refresh() {
 
 // ---- materials -------------------------------------------------------------------------------------
 
-WGPUBindGroup MaterialCache::material(const Document& doc, const MaterialPtr& m) {
-  if (!m) return plain_.group;
-  Group& g = groups_[m.get()];
+std::vector<MaterialCache::Coat> MaterialCache::coats(const Document& doc, const MaterialPtr& m) {
+  std::vector<Coat> out;
+  if (!m || !m->isPair()) {
+    out.push_back({material(doc, m), m, m && m->opacity < 0.99f, false});
+    return out;
+  }
+  std::function<void(const MaterialPtr&, Over, int)> put = [&](const MaterialPtr& q, Over how, int depth) {
+    if (!q || depth > 6) return;
+    if (q->isDoubleSided()) {
+      for (int side : {1, 2}) {
+        if (how.side && how.side != side) continue;
+        Over k = how;
+        k.side = side;
+        put(documentMaterial(doc, side == 1 ? q->first : q->second), k, depth + 1);
+      }
+      return;
+    }
+    if (q->isBlend()) {
+      auto a = documentMaterial(doc, q->first), b = documentMaterial(doc, q->second);
+      if (!a) std::swap(a, b);
+      put(a, how, depth + 1);
+      if (!b || q->mix <= 0) return;
+      how.kind = std::max(how.kind, 1), how.cover *= q->mix;
+      if (q->slot(TexSlot::Opacity).active()) how.mask = q;
+      return put(b, how, depth + 1);
+    }
+    out.push_back({material(doc, q, how), q, how.kind || q->opacity < 0.99f, how.kind != 0});
+  };
+  put(m, {}, 0);
+  return out;
+}
+
+WGPUBindGroup MaterialCache::material(const Document& doc, const MaterialPtr& m0, const Over& over) {
+  MaterialPtr m = m0;
+  for (int k = 0; m && m->isPair() && k < 6; ++k) m = documentMaterial(doc, m->first);   // where only one can be shown
+  if (!m && !over.decal) return plain_.group;
+  const double mm = units::mm(doc);
+  Group& g = groups_[{m.get(), mm, over.mask.get(), over.decal.get(), over.number, over.side, over.kind, over.cover}];
   // Never made anew twice in a frame: draws already listed hold on to the first one.
   bool unfinished = false;
   if (g.group && !wait_ && g.used != frame_)
@@ -419,21 +461,41 @@ WGPUBindGroup MaterialCache::material(const Document& doc, const MaterialPtr& m)
     return g.group;
   }
   MaterialUniform u{};
-  setLin(u.base, m->base, m->opacity);
-  u.p[0] = std::clamp(m->metallic, 0.f, 1.f);
-  u.p[1] = std::clamp(m->roughness, 0.f, 1.f);
-  u.p[2] = 0.16f * m->reflectivity * m->reflectivity;
-  if (m->opacity < 0.99f && m->ior > 1) {
-    float r = (m->ior - 1) / (m->ior + 1);
-    u.p[2] = std::max(u.p[2], r * r);
+  if (m) {
+    setLin(u.base, m->base, m->opacity);
+    u.p[0] = std::clamp(m->metallic, 0.f, 1.f);
+    u.p[1] = std::clamp(m->roughness, 0.f, 1.f);
+    u.p[2] = 0.16f * m->reflectivity * m->reflectivity;
+    if (m->opacity < 0.99f && m->ior > 1) {
+      float r = (m->ior - 1) / (m->ior + 1);
+      u.p[2] = std::max(u.p[2], r * r);
+    }
+    u.c[0] = m->clearcoat, u.c[1] = m->clearcoatRoughness, u.c[2] = m->sheen, u.c[3] = m->unlit ? 1.f : 0.f;
+    setLin(u.e, m->emission, 0);
+    for (int k = 0; k < 3; ++k) u.e[k] *= m->emissionStrength;
   }
-  u.c[0] = m->clearcoat, u.c[1] = m->clearcoatRoughness, u.c[2] = m->sheen, u.c[3] = m->unlit ? 1.f : 0.f;
-  setLin(u.e, m->emission, 0);
-  for (int k = 0; k < 3; ++k) u.e[k] *= m->emissionStrength;
+  u.t[0] = m ? m->specularTint : 0, u.t[1] = m ? m->sheenTint : 0.7f, u.t[2] = m ? m->subsurface : 0, u.t[3] = m && !m->unlit ? std::clamp(m->anisotropy, 0.f, 1.f) : 0;
+  if (m) setLin(u.u, m->subsurfaceColor, m->anisotropyTurn);
+  u.e[3] = over.cover, u.k[0] = over.side, u.k[1] = over.kind;
+  std::array<TextureMap2D, kTexSlots> tex{};
+  if (m) tex = m->tex;
+  // How much of a blend shows goes by the blend's own texture.
+  if (over.mask) tex[std::size_t(TexSlot::Opacity)] = over.mask->slot(TexSlot::Opacity);
+  if (over.decal) {
+    const Decal& d = (*over.decal)[std::size_t(over.number)];
+    // The picture lies on the surface as it is: its bumps would need the mapping of the object.
+    tex = {};
+    tex[0] = mapping::decalTexture(d);
+    u.k[1] = 2, u.k[2] = d.place.type == MappingType::Surface || d.side == Decal::Both ? 0 : d.side == Decal::Forward ? 1 : 2;
+    u.p[0] = 0, u.p[3] = 0;   // paper, not metal
+    u.e[0] = u.e[1] = u.e[2] = 0;
+    if (!m) u.p[1] = 0.5f, u.p[2] = 0.04f, u.base[3] = 1, u.c[1] = 0.05f;
+    u.base[3] = 1;
+  }
   WGPUTextureView views[6];
   std::vector<std::string> keys;
   for (int k = 0; k < kTexSlots; ++k) {
-    const auto& t = m->tex[std::size_t(k)];
+    const auto& t = tex[std::size_t(k)];
     const TexSlot s = TexSlot(k);
     views[k] = white_.view;
     if (!t.active()) continue;
@@ -441,10 +503,10 @@ WGPUBindGroup MaterialCache::material(const Document& doc, const MaterialPtr& m)
     Texture& tx = texture(doc, t, s == TexSlot::Color || s == TexSlot::Emission, key);
     keys.push_back(key);
     views[k] = tx.view;
-    u.s[k] = slotUniform(t, s, tx.w, tx.h, t.pattern == TexturePattern::Wood ? 2 : 1);
+    u.s[k] = slotUniform(t, s, tx.w, tx.h, t.pattern == TexturePattern::Wood ? 2 : 1, mm);
   }
   drop(g);
-  g.material = m;
+  g.material = m, g.mask = over.mask, g.decal = over.decal;
   g.buffer = uniform(gpu_, &u, sizeof u, "material");
   g.group = makeGroup(g.buffer, views);
   g.keys = std::move(keys);

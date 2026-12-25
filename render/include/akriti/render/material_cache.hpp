@@ -15,6 +15,7 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <tuple>
 #include <vector>
 
 namespace ak::render {
@@ -33,7 +34,25 @@ class MaterialCache {
   WGPUBindGroupLayout mappingLayout() const { return mappingLayout_; }    // group 3
 
   // Draws with the display colour when m is null. `doc` gives the pictures.
-  WGPUBindGroup material(const Document& doc, const MaterialPtr& m);
+  // Over: one of several drawn on the same faces, for blends, two-sided materials and decals.
+  struct Over {
+    int side = 0;                    // 1: only the front, 2: only the back
+    int kind = 0;                    // 1: on top of what is drawn already, 2: a decal
+    float cover = 1;                 // how much of it shows
+    MaterialPtr mask;                // whose Opacity texture says where
+    std::shared_ptr<const std::vector<Decal>> decal;   // `m` is then what the decal lies on
+    int number = 0;
+  };
+  WGPUBindGroup material(const Document& doc, const MaterialPtr& m, const Over& over);
+  WGPUBindGroup material(const Document& doc, const MaterialPtr& m) { return material(doc, m, Over{}); }
+  // What to draw one after the other for a material; one for most.
+  struct Coat {
+    WGPUBindGroup group = nullptr;
+    MaterialPtr material;
+    bool glass = false;              // drawn after everything opaque
+    bool over = false;
+  };
+  std::vector<Coat> coats(const Document& doc, const MaterialPtr& m);
   // The uniform for an object's own axes and mapping channels, for points relative to `origin`.
   WGPUBindGroup mapping(const ObjectMapping* m, const Vec3& origin, WGPUBuffer& keep);
   WGPUBindGroup noMapping() const { return noMapping_; }
@@ -70,7 +89,8 @@ class MaterialCache {
     bool srgb = false;
   };
   struct Group {
-    MaterialPtr material;
+    MaterialPtr material, mask;
+    std::shared_ptr<const std::vector<Decal>> decal;
     WGPUBuffer buffer = nullptr;
     WGPUBindGroup group = nullptr;
     std::uint64_t used = 0;
@@ -83,7 +103,7 @@ class MaterialCache {
   void drop(Group& g);
   WGPUBindGroup makeGroup(WGPUBuffer buffer, WGPUTextureView views[6]);
   static Pixels fromPattern(const TextureMap2D& t, int resolution);
-  static Pixels fromPicture(const std::shared_ptr<const std::string>& bytes, int most);
+  static Pixels fromPicture(const std::shared_ptr<const std::string>& bytes, const TextureMap2D& t, int most);
   static void makeLevels(Pixels& p);
 
   Gpu& gpu_;
@@ -96,7 +116,7 @@ class MaterialCache {
   WGPUBuffer noMappingBuf_ = nullptr;
   std::map<std::string, Texture> textures_;
   std::map<std::string, Job> jobs_;
-  std::map<const RenderMaterial*, Group> groups_;
+  std::map<std::tuple<const void*, double, const void*, const void*, int, int, int, float>, Group> groups_;
   std::uint64_t frame_ = 1, generation_ = 1;
   int pending_ = 0;
   std::shared_ptr<Pipelines> pipelines_;

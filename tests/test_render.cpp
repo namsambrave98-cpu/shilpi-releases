@@ -1,4 +1,7 @@
 #include <akriti/commands.hpp>
+#include <akriti/mapping.hpp>
+#include <akriti/materials.hpp>
+#include <akriti/pictures.hpp>
 #include <akriti/render/offscreen.hpp>
 #include <akriti/render/raytrace.hpp>
 
@@ -188,6 +191,106 @@ TEST_CASE("Followed light is as strong as it should be, and is stopped by what i
   lineOf(d, "Box -50,-50,200 50,50,200 10");
   CHECK(lightAt(d, 65, 0) < near_ / 60);
   CHECK(lightAt(d, 400, 0) > near_ / 60);
+}
+
+namespace {
+// The colour in the middle of each of four tiles of 100 along x, seen from the top: in the view, and in the finished picture.
+std::vector<std::array<int, 3>> tiles(const Document& d, bool traced) {
+  Camera c;
+  c.setView(ViewKind::Top);
+  c.target = {200, 50, 0}, c.orthoHeight = 100;
+  std::vector<std::uint8_t> px;
+  if (traced) {
+    lighting::Settings s;
+    s.passes = 48;
+    px = render::rayPicture(d, c, 160, 40, s);
+  } else {
+    Gpu gpu;
+    SceneCache cache(gpu);
+    ViewportRenderer vr(gpu, cache);
+    vr.resize(160, 40);
+    DisplayOptions o;
+    o.rendered = true, o.edges = o.grid = o.axes = o.groundPlane = o.shadows = false;
+    vr.render(d, c, o);
+    px = vr.readPixels();
+  }
+  std::vector<std::array<int, 3>> out;
+  for (int k = 0; k < 4; ++k) {
+    const std::size_t i = (20 * 160 + std::size_t(k) * 40 + 20) * 4;
+    out.push_back({px[i], px[i + 1], px[i + 2]});
+  }
+  return out;
+}
+std::string flat(Document& d, const std::string& name, Color c) {
+  RenderMaterial m = newMaterial("PBR");
+  m.name = name, m.base = c, m.unlit = true;
+  return addMaterial(d, m);
+}
+}  // namespace
+
+TEST_CASE("two-sided materials, blends and decals look the same in the view and in the finished picture") {
+  Document d;
+  lineOf(d, "GroundPlane On=No accept");
+  std::vector<ObjectId> t;
+  for (int k = 0; k < 4; ++k) {
+    lineOf(d, "Plane " + std::to_string(k * 100) + ",0,0 " + std::to_string(k * 100 + 100) + ",100,0");
+    t.push_back(d.lastCreated().back());
+  }
+  lineOf(d, "Flip #" + std::to_string(t[1]) + " enter");
+  RenderMaterial two = newMaterial("DoubleSided"), mix = newMaterial("Blend");
+  two.first = flat(d, "Red", {220, 0, 0}), two.second = flat(d, "Blue", {0, 0, 220});
+  mix.first = two.first, mix.second = two.second, mix.mix = 0.5f;
+  const auto card = addMaterial(d, two), blend = addMaterial(d, mix);
+  assignMaterial(d, {t[0], t[1]}, card), assignMaterial(d, {t[2]}, blend), assignMaterial(d, {t[3]}, two.first);
+  std::vector<std::uint8_t> green;
+  for (int k = 0; k < 16; ++k) green.insert(green.end(), {0, 200, 0, 255});
+  d.editMaterials("Picture", [&](Document::State& s) { s.pictures["green.png"] = std::make_shared<const std::string>(pictures::png(4, 4, green)); });
+  Decal q;
+  q.image = "green.png", q.place.type = MappingType::Planar, q.place.frame = Plane{{350, 50, 0}, {1, 0, 0}, {0, 1, 0}}, q.place.size = {50, 50, 50};
+  mapping::addDecal(d, t[3], q);
+  d.clearSelection();
+  for (bool traced : {false, true}) {
+    CAPTURE(traced);
+    const auto c = tiles(d, traced);
+    CHECK((c[0][0] > 150 && c[0][2] < 60));
+    CHECK((c[1][2] > 150 && c[1][0] < 60));
+    CHECK((c[2][0] > 60 && c[2][2] > 60));
+    CHECK((c[3][1] > 60 && c[3][0] < c[3][1]));
+  }
+}
+
+TEST_CASE("a normal map leans the way its picture lies, however it is turned") {
+  Document d;
+  lineOf(d, "GroundPlane On=No accept");
+  lineOf(d, "Sun On=No accept");
+  lineOf(d, "Environments Kind=Plain Top=#000000 Strength=0 accept");
+  // Leaning towards the picture's right; laid on tiles turned by 0, 90, 180 and 270 degrees.
+  std::vector<std::uint8_t> lean;
+  for (int k = 0; k < 16; ++k) lean.insert(lean.end(), {218, 128, 218, 255});
+  d.editMaterials("Picture", [&](Document::State& s) { s.pictures["lean.png"] = std::make_shared<const std::string>(pictures::png(4, 4, lean)); });
+  for (int k = 0; k < 4; ++k) {
+    lineOf(d, "Plane " + std::to_string(k * 100) + ",0,0 " + std::to_string(k * 100 + 100) + ",100,0");
+    const auto id = d.lastCreated().back();
+    RenderMaterial m = newMaterial("PBR");
+    m.name = "Lean " + std::to_string(k), m.base = {200, 200, 200}, m.roughness = 1, m.reflectivity = 0;
+    auto& t = m.slot(TexSlot::Bump);
+    t.pattern = TexturePattern::Image, t.image = "lean.png", t.normalMap = true, t.projection = TexProjection::Flat, t.width = 100, t.rotation = 90 * k;
+    assignMaterial(d, {id}, addMaterial(d, m));
+    Object o = *d.get(id);   // by the world's axes
+    auto map = std::make_shared<ObjectMapping>(*o.mapping);
+    map->frame = Plane{}, map->mirrored = false, map->frameSet = true;
+    o.mapping = map;
+    d.replace(id, o);
+  }
+  lineOf(d, "DirectionalLight 1000,50,600 0,50,0");   // from the right, low
+  d.clearSelection();
+  for (bool traced : {false, true}) {
+    CAPTURE(traced);
+    const auto c = tiles(d, traced);
+    CHECK(c[0][0] > c[1][0] + 10);
+    CHECK(c[1][0] > c[2][0] + 10);
+    CHECK(std::abs(c[1][0] - c[3][0]) < 12);
+  }
 }
 
 TEST_CASE("A thing in even light all round is never brighter than that light") {

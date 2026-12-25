@@ -13,9 +13,9 @@
 #include <akriti/mapping.hpp>
 #include <akriti/materials.hpp>
 #include <akriti/mesh.hpp>
+#include <akriti/pictures.hpp>
 #include <akriti/procedural.hpp>
-
-#include <stb_image.h>
+#include <akriti/units.hpp>
 
 #include <algorithm>
 #include <array>
@@ -24,6 +24,7 @@
 #include <cmath>
 #include <condition_variable>
 #include <cstring>
+#include <functional>
 #include <map>
 #include <mutex>
 #include <numeric>
@@ -105,7 +106,13 @@ struct Image {
   int w = 1, h = 1, layers = 1, fullW = 1, fullH = 1;
   bool colour = false;                     // display colours, to be made linear
   std::vector<std::uint8_t> px;
+  std::vector<float> bright;               // a panorama with its true light: red, green, blue
   void at(int x, int y, int layer, float out[4]) const {
+    if (!bright.empty()) {
+      const float* b = &bright[(std::size_t(y) * std::size_t(w) + std::size_t(x)) * 3];
+      out[0] = b[0], out[1] = b[1], out[2] = b[2], out[3] = 1;
+      return;
+    }
     const std::uint8_t* p = &px[(std::size_t(layer) * std::size_t(h) + std::size_t(y)) * std::size_t(w) * 4 + std::size_t(x) * 4];
     static const auto table = [] {
       std::array<float, 256> t{};
@@ -145,7 +152,19 @@ struct Mat {
   V base{0.6f, 0.6f, 0.6f}, glow;
   float metal = 0, rough = 0.5f, f0 = 0.04f, opacity = 1, ior = 1.5f, coat = 0, coatRough = 0.05f, sheen = 0;
   bool unlit = false, glass = false;
+  float specTint = 0, sheenTint = 0.7f, clarity = -1, soft = 0, brush = 0, brushTurn = 0;
+  V inner{1, 1, 1};                        // the colour inside, for light that goes in and comes out again
   std::array<Slot, kTexSlots> tex;
+  int pair = 0;                            // 1: a blend of two others, 2: one for each side
+  std::uint32_t first = 0, second = 0;
+  float mix = 0.5f;
+  bool holes = false;                      // may let light through somewhere
+};
+
+struct Sticker {                           // a decal on a part
+  Slot slot;
+  TextureMapping place;
+  Decal::Side side = Decal::Both;
 };
 
 struct Part {                              // one object, or a member of a block
@@ -159,6 +178,7 @@ struct Part {                              // one object, or a member of a block
   std::vector<std::uint32_t> index;
   std::vector<int> clips;                  // the planes that cut it
   bool casts = true, receives = true;      // shadows
+  std::vector<Sticker> stickers;
 };
 
 struct Tri {
@@ -256,19 +276,19 @@ namespace {
 
 // ---- gathering --------------------------------------------------------------------------------------
 
-ImagePtr imageOf(const Document& doc, const TextureMap2D& t, bool colour, std::map<std::string, ImagePtr>& kept) {
-  const std::string key = (t.pattern == TexturePattern::Image ? "file:" + t.image : patternKey(t, 1024)) + (colour ? "c" : "g");
+ImagePtr imageOf(const Document& doc, const TextureMap2D& t, bool colour, std::map<std::string, ImagePtr>& kept, bool bright = false) {
+  const std::string key = (t.pattern == TexturePattern::Image ? "file:" + t.image + "|" + pictures::adjustKey(t) : patternKey(t, 1024)) + (bright ? "b" : colour ? "c" : "g");
   if (auto it = kept.find(key); it != kept.end()) return it->second;
   auto im = std::make_shared<Image>();
   im->colour = colour && t.pattern == TexturePattern::Image;
   if (t.pattern == TexturePattern::Image) {
     const auto bytes = pictureBytes(doc, t.image);
-    int w = 0, h = 0, n = 0;
-    std::uint8_t* px = bytes ? stbi_load_from_memory(reinterpret_cast<const stbi_uc*>(bytes->data()), int(bytes->size()), &w, &h, &n, 4) : nullptr;
-    if (!px) return kept[key] = nullptr;
-    im->w = im->fullW = w, im->h = im->fullH = h;
-    im->px.assign(px, px + std::size_t(w) * h * 4);
-    stbi_image_free(px);
+    auto pic = bytes ? pictures::decode(*bytes) : std::nullopt;
+    if (!pic) return kept[key] = nullptr;
+    pictures::adjust(t, pic->rgba);
+    im->w = im->fullW = pic->width, im->h = im->fullH = pic->height;
+    im->px = std::move(pic->rgba);
+    if (bright) im->bright = std::move(pic->light);
   } else {
     PatternImage p = makePattern(t, 1024);
     im->w = im->fullW = p.width, im->h = im->fullH = p.height, im->layers = p.layers, im->px = std::move(p.rgba);
@@ -276,33 +296,65 @@ ImagePtr imageOf(const Document& doc, const TextureMap2D& t, bool colour, std::m
   return kept[key] = im;
 }
 
+Slot slotOf(const Document& doc, const TextureMap2D& t, TexSlot s, std::map<std::string, ImagePtr>& images) {
+  Slot q;
+  if (!t.active()) return q;
+  q.t = t;
+  q.image = imageOf(doc, t, s == TexSlot::Color || s == TexSlot::Emission, images);
+  if (!q.image) return q;
+  const double mm = units::mm(doc);
+  q.t.depth /= mm;
+  q.t.useAlpha = t.useAlpha || (t.mask && t.pattern == TexturePattern::Image);
+  q.on = true, q.a = lin(t.a), q.b = lin(t.b), q.real = atRealSize(t);
+  q.kind = t.pattern != TexturePattern::Image ? 0 : s == TexSlot::Bump && t.normalMap ? 2 : 1;
+  q.hard = t.pattern == TexturePattern::Image || patternHasCells(t.pattern);
+  double w, h, k[6];
+  repeatSize(t, q.image->fullW, q.image->fullH, w, h);
+  textureMatrix(t, w, h, k, mm);
+  for (int i = 0; i < 6; ++i) q.m[i] = float(k[i]);
+  return q;
+}
+
 Mat matOf(const Document& doc, const RenderMaterial& r, std::map<std::string, ImagePtr>& images) {
   Mat m;
   m.base = lin(r.base), m.metal = r.metallic, m.rough = r.roughness, m.f0 = 0.16f * r.reflectivity * r.reflectivity, m.opacity = r.opacity, m.ior = std::clamp(r.ior, 1.0f, 3.f);
   m.coat = r.clearcoat, m.coatRough = r.clearcoatRoughness, m.sheen = r.sheen, m.glow = lin(r.emission) * r.emissionStrength, m.unlit = r.unlit;
+  m.specTint = clamp01(r.specularTint), m.sheenTint = clamp01(r.sheenTint), m.clarity = r.opacityRoughness;
+  m.soft = clamp01(r.subsurface), m.inner = lin(r.subsurfaceColor), m.brush = r.unlit ? 0 : clamp01(r.anisotropy), m.brushTurn = r.anisotropyTurn;
   m.glass = r.opacity < 0.99f;
   // Clear glass has no milky body of its own; only what is meant to be half see-through keeps some.
   if (m.glass) m.opacity = smooth(0.35f, 1.f, r.opacity);
-  for (int s = 0; s < kTexSlots; ++s) {
-    const auto& t = r.tex[std::size_t(s)];
-    if (!t.active()) continue;
-    Slot& q = m.tex[std::size_t(s)];
-    q.t = t;
-    q.image = imageOf(doc, t, s == int(TexSlot::Color) || s == int(TexSlot::Emission), images);
-    if (!q.image) continue;
-    q.on = true, q.a = lin(t.a), q.b = lin(t.b), q.real = atRealSize(t);
-    q.kind = t.pattern != TexturePattern::Image ? 0 : s == int(TexSlot::Bump) && t.normalMap ? 2 : 1;
-    q.hard = t.pattern == TexturePattern::Image || patternHasCells(t.pattern);
-    double w, h, k[6];
-    repeatSize(t, q.image->fullW, q.image->fullH, w, h);
-    textureMatrix(t, w, h, k);
-    for (int i = 0; i < 6; ++i) q.m[i] = float(k[i]);
-  }
+  for (int s = 0; s < kTexSlots; ++s) m.tex[std::size_t(s)] = slotOf(doc, r.tex[std::size_t(s)], TexSlot(s), images);
+  m.holes = m.glass || m.tex[int(TexSlot::Opacity)].on || (m.tex[0].on && m.tex[0].t.useAlpha);
   return m;
 }
 
+// The material and what it is made of, in the table. Returns its place there.
+std::uint32_t enter(const Document& doc, const MaterialPtr& r, std::vector<Mat>& mats, std::map<std::string, ImagePtr>& images, int depth = 0) {
+  if (!r || depth > 6) {
+    mats.push_back({});
+    return std::uint32_t(mats.size() - 1);
+  }
+  Mat m;
+  if (!r->isPair()) {
+    m = matOf(doc, *r, images);
+  } else {
+    auto a = documentMaterial(doc, r->first), b = documentMaterial(doc, r->second);
+    if (r->isBlend() && !a) std::swap(a, b);
+    if (r->isBlend() && !b) b = a;
+    m.pair = r->isBlend() ? 1 : 2, m.mix = clamp01(r->mix);
+    m.first = enter(doc, a, mats, images, depth + 1), m.second = enter(doc, b, mats, images, depth + 1);
+    m.tex[int(TexSlot::Opacity)] = r->isBlend() ? slotOf(doc, r->slot(TexSlot::Opacity), TexSlot::Opacity, images) : Slot{};
+    m.holes = mats[m.first].holes || mats[m.second].holes;
+    m.glow = mix(mats[m.first].glow, mats[m.second].glow, m.pair == 1 ? m.mix : 0.5f);   // so that it is looked for
+  }
+  mats.push_back(std::move(m));
+  return std::uint32_t(mats.size() - 1);
+}
+
 // Fills in what mappings of a part need to be known per corner.
-void prepare(Part& p, const Mat& m, const Object& o, const DisplayMesh& mesh) {
+void prepare(Part& p, const std::vector<Mat>& mats, const Mat& m, const Object& o, const DisplayMesh& mesh) {
+  if (m.pair) prepare(p, mats, mats[m.first], o, mesh), prepare(p, mats, mats[m.second], o, mesh);
   for (auto& s : m.tex) {
     if (!s.on || s.t.projection == TexProjection::Flat) continue;
     const TextureMapping* c = p.mapping ? p.mapping->channel(s.t.channel) : nullptr;
@@ -406,7 +458,7 @@ std::shared_ptr<const RayScene> gatherRays(const Document& doc, const RayGather&
   auto material = [&](const MaterialPtr& m, const Color& shown) {
     const std::string key = m ? m->id + "|" + m->name : "#" + shown.toHex();
     if (auto it = matAt.find(key); it != matAt.end()) return it->second;
-    if (m) s.mats.push_back(matOf(doc, *m, images));
+    if (m) enter(doc, m, s.mats, images);
     else s.mats.push_back({}), s.mats.back().base = lin(shown);
     return matAt[key] = std::uint32_t(s.mats.size() - 1);
   };
@@ -450,6 +502,13 @@ std::shared_ptr<const RayScene> gatherRays(const Document& doc, const RayGather&
       if (clip::cuts(planes[c], *o)) p.clips.push_back(int(c));
     Color shown = how.arctic ? Color{235, 235, 235} : doc.displayColor(*o, how.view);
     if (int(shown.r) + shown.g + shown.b < 90) shown = Color{205, 205, 200};
+    if (o->decals && !how.arctic)
+      for (auto& d : *o->decals) {
+        Sticker k{slotOf(doc, mapping::decalTexture(d), TexSlot::Color, images), mapping::decalMapping(d), d.side};
+        if (!k.slot.on) continue;
+        if (k.place.type == MappingType::Surface && p.own.uv.empty()) p.own = mapping::surfaceCoordinates(o->shape, *m);
+        p.stickers.push_back(std::move(k));
+      }
     std::map<std::uint32_t, std::uint32_t> byFace;
     const std::uint32_t part = std::uint32_t(s.parts.size());
     p.index = m->indices;
@@ -459,7 +518,7 @@ std::shared_ptr<const RayScene> gatherRays(const Document& doc, const RayGather&
       if (it == byFace.end()) {
         const auto mt = how.arctic ? nullptr : o->faceMaterials.empty() || !face ? materialOf(doc, *o) : materialOfFace(doc, *o, face);
         it = byFace.emplace(face, material(mt, shown)).first;
-        prepare(p, s.mats[it->second], *o, *m);
+        prepare(p, s.mats, s.mats[it->second], *o, *m);
       }
       auto corner = [&](int c) {
         const std::uint32_t i = m->indices[t * 3 + std::size_t(c)];
@@ -511,7 +570,7 @@ std::shared_ptr<const RayScene> gatherRays(const Document& doc, const RayGather&
   if (s.round.kind == lighting::Surroundings::Picture) {
     TextureMap2D t;
     t.pattern = TexturePattern::Image, t.image = s.round.picture;
-    s.panorama = imageOf(doc, t, true, images);
+    s.panorama = imageOf(doc, t, true, images, true);
     if (!s.panorama) s.round.kind = lighting::Surroundings::Gradient;
   }
   // The table of light from all round.
@@ -542,7 +601,7 @@ std::shared_ptr<const RayScene> gatherRays(const Document& doc, const RayGather&
     s.groundZ = float((g.automatic ? box.min.z : g.height) - s.centre.z) - (g.automatic ? s.size * 2e-5f : 0);
     const auto m = g.material.empty() || how.arctic ? nullptr : documentMaterial(doc, g.material);
     s.groundPlain = !m, s.fade = s.size * 3, s.fadeAt = V{0, 0, 0};
-    if (m) s.mats.push_back(matOf(doc, *m, images));
+    if (m) enter(doc, m, s.mats, images);
     else s.mats.push_back({}), s.mats.back().base = {0.49f, 0.47f, 0.44f}, s.mats.back().rough = 0.9f, s.mats.back().f0 = 0.02f;
     s.groundMat = std::uint32_t(s.mats.size() - 1);
     s.groundPart.frame = s.groundPart.grain = Plane::worldXY(), s.groundPart.closed = true;
@@ -606,7 +665,7 @@ bool walk(const RayScene& s, const Ray3& r, Hit& h) {
         if (kAnyHit) {
           if (!s.parts[t.part].casts) continue;
           const Mat& m = s.mats[t.mat];
-          if (!m.glass && !m.tex[int(TexSlot::Opacity)].on && !(m.tex[0].on && m.tex[0].t.useAlpha)) return true;
+          if (!m.holes) return true;
         }
         h.t = d, h.u = u, h.v = v, h.tri = i;
       }
@@ -646,6 +705,8 @@ struct Surface {
   bool inside = false;                     // the ray came from behind
   V base, glow;
   float metal = 0, rough = 0.5f, f0 = 0.04f, opacity = 1, ior = 1.5f, coat = 0, coatRough = 0.05f, sheen = 0;
+  float specTint = 0, sheenTint = 0.7f, clarity = 0.5f, brush = 0;
+  V along{1, 0, 0};                        // the way it is brushed
   bool unlit = false, glass = false, solid = false;
   bool takesShadows = true;
 };
@@ -681,13 +742,19 @@ struct Look {
   V tilt;
 };
 
-// One place of a texture. `du`, `dv` move it a little, for bumps.
-Look lookAt(const Slot& s, const At& h, bool bump) {
-  Look out;
-  const TextureMapping* c = s.t.projection == TexProjection::Flat || !h.part->mapping ? nullptr : h.part->mapping->channel(s.t.channel);
-  float u[3] = {}, v[3] = {}, w[3] = {0, 0, 1};
+// Where in the image a place on the part is: in one place, or for the box style in up to three.
+struct Spot {
+  float a[3] = {}, b[3] = {}, w[3] = {0, 0, 1};
   int layer[3] = {};
   int count = 1;
+};
+Spot spotAt(const Slot& s, const At& h, const TextureMapping* by = nullptr) {
+  Spot o;
+  const TextureMapping* c = by ? by : s.t.projection == TexProjection::Flat || !h.part->mapping ? nullptr : h.part->mapping->channel(s.t.channel);
+  float u[3] = {}, v[3] = {};
+  auto &w = o.w;
+  auto &layer = o.layer;
+  auto &count = o.count;
   if (s.t.projection == TexProjection::Channel || (s.t.projection == TexProjection::Box && c)) {
     auto between = [&](const std::vector<float>& q, float& x, float& y) {
       if (h.tri == ~0u || h.tri * 3 + 2 >= h.part->index.size()) return;
@@ -699,10 +766,21 @@ Look lookAt(const Slot& s, const At& h, bool bump) {
     float x = 0, y = 0;
     if (!c || c->type == MappingType::Surface) {
       if (h.tri == ~0u) x = float(h.p.x), y = float(h.p.y);
-      else between(s.real ? h.part->own.mm : h.part->own.uv, x, y);
+      else between(h.part->own.uv, x, y);
       if (c) {
         const Vec3 q = mapping::adjust(*c, {x, y, 0});
         x = float(q.x), y = float(q.y);
+      }
+      if (s.real && h.tri != ~0u && h.tri * 3 + 2 < h.part->index.size()) {
+        // Real lengths differ from face to face: found from the two kept forms, as in the views.
+        const auto &uv = h.part->own.uv, &mm = h.part->own.mm;
+        float top[4] = {};
+        for (std::uint32_t k = 0; k < 3; ++k) {
+          const std::size_t i = std::size_t(h.part->index[h.tri * 3 + k]) * 2;
+          if (i + 1 >= uv.size() || i + 1 >= mm.size()) continue;
+          for (std::size_t j = 0; j < 2; ++j) top[j] = std::max(top[j], std::abs(uv[i + j])), top[j + 2] = std::max(top[j + 2], std::abs(mm[i + j]));
+        }
+        x *= top[2] / std::max(top[0], 1e-9f), y *= top[3] / std::max(top[1], 1e-9f);
       }
     } else if (c->type == MappingType::Custom || c->type == MappingType::Unwrap) {
       if (auto it = h.part->custom.find(c->channel); it != h.part->custom.end()) between(it->second, x, y);
@@ -738,15 +816,25 @@ Look lookAt(const Slot& s, const At& h, bool bump) {
         for (float& q : w) q /= std::max(left, 1e-9f);
       }
       for (int k = 0; k < 3; ++k) {
-        if (w[k] <= 0) continue;
         onSide(2 * k + (n[k] < 0 ? 1 : 2), r, u[k], v[k]);
         layer[k] = grain && k == 0 && s.image->layers > 1 ? 1 : 0;
       }
     }
   }
+  for (int k = 0; k < count; ++k) o.a[k] = s.m[0] * u[k] + s.m[1] * v[k] + s.m[2], o.b[k] = s.m[3] * u[k] + s.m[4] * v[k] + s.m[5];
+  return o;
+}
+
+// One place of a texture. For normal maps, `step` holds four places near by, along the surface's x and y, to find the image's own directions with.
+Look lookAt(const Slot& s, const At& h, bool bump, const TextureMapping* by = nullptr, const Spot* step = nullptr) {
+  Look out;
+  const Spot at = spotAt(s, h, by);
+  const auto &w = at.w;
+  const auto &layer = at.layer;
+  const int count = at.count;
   const float px = 1.f / float(s.image->w), py = 1.f / float(s.image->h);
-  auto texel = [&](int k, float du, float dv, float& inside) {
-    float a = s.m[0] * u[k] + s.m[1] * v[k] + s.m[2] + du, b = s.m[3] * u[k] + s.m[4] * v[k] + s.m[5] + dv;
+  auto texel = [&](int k, float& inside) {
+    float a = at.a[k], b = at.b[k];
     if (s.t.mirror) {
       a -= 2 * std::floor(a * 0.5f), b -= 2 * std::floor(b * 0.5f);
       if (a > 1) a = 2 - a;
@@ -756,15 +844,25 @@ Look lookAt(const Slot& s, const At& h, bool bump) {
       if (a < 0 || a > 1 || b < 0 || b > 1) inside = 0;
       a = std::clamp(a, px * 0.5f, 1 - px * 0.5f), b = std::clamp(b, py * 0.5f, 1 - py * 0.5f);
     }
+    if (!s.t.smooth) a = (std::floor(a / px) + 0.5f) * px, b = (std::floor(b / py) + 0.5f) * py;
     return s.image->look(a, 1 - b, layer[k]);
   };
   for (int k = 0; k < count; ++k) {
     if (w[k] <= 0) continue;
     float inside = 1;
-    const auto q = texel(k, 0, 0, inside);
+    const auto q = texel(k, inside);
     if (bump) {
       if (s.kind == 2) {
-        out.tilt += V{q[0] * 2 - 1, q[1] * 2 - 1, 0} * (w[k] * inside / std::max(q[2] * 2 - 1, 0.1f));
+        // The nearer step of the two: one of them may cross a seam.
+        auto grow = [&](int one, int two, const float (Spot::*c)[3]) {
+          const float f = (step[one].*c)[k] - (at.*c)[k], g = (at.*c)[k] - (step[two].*c)[k];
+          return std::abs(f) < std::abs(g) ? f : g;
+        };
+        const float ax = grow(0, 1, &Spot::a), ay = grow(2, 3, &Spot::a), bx = grow(0, 1, &Spot::b), by = grow(2, 3, &Spot::b);
+        const float turn = ax * by - ay * bx < 0 ? -1.f : 1.f;
+        const V T = V{by, -bx, 0} * turn, B = V{-ay, ax, 0} * turn;   // where u grows and v stays, and the other way
+        if (T.dot(T) <= 0 || B.dot(B) <= 0) continue;
+        out.tilt += (T.unit() * (q[0] * 2 - 1) + B.unit() * (q[1] * 2 - 1)) * (w[k] * inside / std::max(q[2] * 2 - 1, 0.1f));
       } else {
         float g = s.kind == 0 ? q[1] : lum({q[0], q[1], q[2]});
         if (s.t.invert) g = 1 - g;
@@ -786,6 +884,91 @@ Look lookAt(const Slot& s, const At& h, bool bump) {
     out.amount += w[k] * inside * float(std::clamp(s.t.amount, 0.0, 1.0));
   }
   return out;
+}
+
+// Four places near by, one step each way along x and y.
+struct Around {
+  At at[4];
+  Around(const RayScene& s, const At& at0, std::uint32_t tri, const V& x, const V& y, float e) {
+    const V to[4] = {x * e, x * -e, y * e, y * -e};
+    for (int k = 0; k < 4; ++k) {
+      at[k] = at0;
+      at[k].p += wide(to[k]);
+      if (tri == kGround) continue;
+      // Coordinates kept with the mesh move with u and v.
+      const Tri& t = s.tris[tri];
+      const V n = t.e1.cross(t.e2);
+      const float q = 1 / std::max(n.dot(n), 1e-30f);
+      at[k].u += to[k].cross(t.e2).dot(n) * q, at[k].v += t.e1.cross(to[k]).dot(n) * q;
+    }
+  }
+};
+
+// The look of a material at a place, with its own normal in o.n.
+void skin(const RayScene& s, const Mat& m, const At& at, std::uint32_t tri, Surface& o) {
+  if (m.pair == 2) return skin(s, s.mats[o.inside ? m.second : m.first], at, tri, o);
+  if (m.pair == 1) {
+    float k = m.mix;
+    if (const Slot& q = m.tex[int(TexSlot::Opacity)]; q.on) {
+      const Look l = lookAt(q, at, false);
+      k *= mix(1.f, lum(l.c), clamp01(l.amount));
+    }
+    k = clamp01(k);
+    if (k <= 0) return skin(s, s.mats[m.first], at, tri, o);
+    if (k >= 1) return skin(s, s.mats[m.second], at, tri, o);
+    Surface a = o, b = o;
+    skin(s, s.mats[m.first], at, tri, a), skin(s, s.mats[m.second], at, tri, b);
+    for (Surface* q : {&a, &b})   // flat, without light: as if it glowed
+      if (q->unlit && a.unlit != b.unlit) q->glow += q->base, q->base = {}, q->f0 = 0, q->metal = 0, q->coat = 0, q->unlit = false;
+    o = k < 0.5f ? a : b;
+    o.base = mix(a.base, b.base, k), o.glow = mix(a.glow, b.glow, k), o.n = mix(a.n, b.n, k).unit();
+    for (float Surface::*f : {&Surface::metal, &Surface::rough, &Surface::f0, &Surface::opacity, &Surface::ior, &Surface::coat, &Surface::coatRough, &Surface::sheen, &Surface::specTint, &Surface::sheenTint, &Surface::clarity, &Surface::brush})
+      o.*f = mix(a.*f, b.*f, k);
+    o.glass = a.glass || b.glass;
+    return;
+  }
+  o.base = m.base, o.glow = m.glow, o.metal = m.metal, o.rough = m.rough, o.f0 = m.f0, o.opacity = m.opacity, o.ior = m.ior;
+  o.coat = m.coat, o.coatRough = m.coatRough, o.sheen = m.sheen, o.unlit = m.unlit, o.glass = m.glass;
+  o.specTint = m.specTint, o.sheenTint = m.sheenTint, o.brush = m.brush;
+  for (int k = 0; k < kTexSlots; ++k) {
+    const Slot& q = m.tex[std::size_t(k)];
+    if (!q.on || k == int(TexSlot::Bump)) continue;
+    const Look l = lookAt(q, at, false);
+    if (k == int(TexSlot::Color)) o.base = mix(o.base, l.c, clamp01(l.amount)), o.opacity *= mix(1.f, clamp01(l.alpha), clamp01(float(q.t.amount))), o.rough += l.rough * l.amount;
+    else if (k == int(TexSlot::Roughness)) o.rough = mix(o.rough, lum(l.c), l.amount);
+    else if (k == int(TexSlot::Metallic)) o.metal = mix(o.metal, lum(l.c), l.amount);
+    else if (k == int(TexSlot::Opacity)) o.opacity *= mix(1.f, lum(l.c), l.amount);
+    else o.glow = mix(o.glow, l.c * std::max(1.f, lum(o.glow)), l.amount);
+  }
+  // Light that goes in comes out in the colour inside.
+  o.base = mix(o.base, m.inner, m.soft);
+  o.clarity = m.clarity < 0 ? o.rough : m.clarity;
+  if (m.brush > 0) {
+    V x = V(at.part->grain.xAxis);
+    x = x - o.n * x.dot(o.n);
+    if (x.dot(x) < 1e-4f) x = V(at.part->grain.yAxis), x = x - o.n * x.dot(o.n);
+    x = x.unit();
+    const float q = m.brushTurn * 2 * kPi;
+    o.along = x * std::cos(q) + o.n.cross(x) * std::sin(q);
+  }
+  if (const Slot& b = m.tex[int(TexSlot::Bump)]; b.on) {
+    V x, y;
+    basis(o.n, x, y);
+    // Steps of one pixel of the picture, or about.
+    const float per = std::max(std::hypot(b.m[0], b.m[3]), 1e-9f) * float(b.image->w);
+    const float e = std::clamp(b.real ? 1.5f / per : s.size * 1e-4f, s.size * 1e-7f, s.size * 0.01f);
+    const Around q(s, at, tri, x, y, e);
+    if (b.kind == 2) {
+      Spot near[4];
+      for (int k = 0; k < 4; ++k) near[k] = spotAt(b, q.at[k]);
+      const Look l = lookAt(b, at, true, nullptr, near);
+      o.n = (o.n + (x * l.tilt.x + y * l.tilt.y) * float(b.t.amount)).unit();
+    } else {
+      const float k = float(b.t.depth * b.t.amount) / (2 * e);
+      const float gx = (lookAt(b, q.at[0], true).height - lookAt(b, q.at[1], true).height) * k, gy = (lookAt(b, q.at[2], true).height - lookAt(b, q.at[3], true).height) * k;
+      o.n = (o.n - x * gx - y * gy).unit();
+    }
+  }
 }
 
 Surface surfaceAt(const RayScene& s, const Ray3& r, const Hit& h) {
@@ -816,45 +999,24 @@ Surface surfaceAt(const RayScene& s, const Ray3& r, const Hit& h) {
   }
   at.n = ns;
   o.inside = o.ng.dot(r.d) > 0;
-  o.base = m->base, o.glow = m->glow, o.metal = m->metal, o.rough = m->rough, o.f0 = m->f0, o.opacity = m->opacity, o.ior = m->ior;
-  o.coat = m->coat, o.coatRough = m->coatRough, o.sheen = m->sheen, o.unlit = m->unlit, o.glass = m->glass;
-  for (int k = 0; k < kTexSlots; ++k) {
-    const Slot& q = m->tex[std::size_t(k)];
-    if (!q.on || k == int(TexSlot::Bump)) continue;
-    const Look l = lookAt(q, at, false);
-    if (k == int(TexSlot::Color)) o.base = mix(o.base, l.c, clamp01(l.amount)), o.opacity *= mix(1.f, clamp01(l.alpha), clamp01(float(q.t.amount))), o.rough += l.rough * l.amount;
-    else if (k == int(TexSlot::Roughness)) o.rough = mix(o.rough, lum(l.c), l.amount);
-    else if (k == int(TexSlot::Metallic)) o.metal = mix(o.metal, lum(l.c), l.amount);
-    else if (k == int(TexSlot::Opacity)) o.opacity *= mix(1.f, lum(l.c), l.amount);
-    else o.glow = mix(o.glow, l.c * std::max(1.f, lum(o.glow)), l.amount);
-  }
-  if (const Slot& b = m->tex[int(TexSlot::Bump)]; b.on) {
-    V x, y;
-    basis(ns, x, y);
-    if (b.kind == 2) {
-      // Along the texture's own directions, found by stepping.
-      const Look l = lookAt(b, at, true);
-      const float amount = float(b.t.amount);
-      ns = (ns + (x * l.tilt.x + y * l.tilt.y) * amount).unit();
-    } else {
-      // Steps of one pixel of the picture, or about.
-      const float per = std::max(std::hypot(b.m[0], b.m[3]), 1e-9f) * float(b.image->w);
-      const float e = std::clamp(b.real ? 1.5f / per : s.size * 1e-4f, 1e-4f, s.size * 0.01f);
-      At p = at, q = at, p2 = at, q2 = at;
-      p.p += wide(x * e), p2.p += wide(x * -e), q.p += wide(y * e), q2.p += wide(y * -e);
-      if (h.tri != kGround) {
-        // Coordinates kept with the mesh move with u and v.
-        const Tri& t = s.tris[h.tri];
-        const V n = t.e1.cross(t.e2);
-        const float k = 1 / std::max(n.dot(n), 1e-30f);
-        auto shift = [&](At& w, const V& d) { w.u += d.cross(t.e2).dot(n) * k, w.v += t.e1.cross(d).dot(n) * k; };
-        shift(p, x * e), shift(p2, x * -e), shift(q, y * e), shift(q2, y * -e);
+  o.n = ns;
+  skin(s, *m, at, h.tri, o);
+  for (auto& d : at.part->stickers) {
+    if (d.side != Decal::Both && d.place.type != MappingType::Surface) {
+      V to = V(d.place.frame.normal()) * (d.place.size.z < 0 ? -1.f : 1.f);
+      if (d.place.type != MappingType::Planar) {
+        const Vec3 q = at.p - d.place.frame.origin;
+        to = V(d.place.type == MappingType::Spherical ? q : q - d.place.frame.normal() * q.dot(d.place.frame.normal()));
       }
-      const float k = float(b.t.depth * b.t.amount) / (2 * e);
-      const float gx = (lookAt(b, p, true).height - lookAt(b, p2, true).height) * k, gy = (lookAt(b, q, true).height - lookAt(b, q2, true).height) * k;
-      ns = (ns - x * gx - y * gy).unit();
+      if ((ns.dot(to) > 0) != (d.side == Decal::Forward)) continue;
     }
+    const Look l = lookAt(d.slot, at, false, &d.place);
+    const float k = clamp01(l.amount) * clamp01(l.alpha);
+    if (k <= 0.004f) continue;
+    if (o.unlit) { o.base = mix(o.base, l.c, k); continue; }
+    o.base = mix(o.base, l.c, k), o.metal *= 1 - k, o.opacity = mix(o.opacity, 1.f, k), o.glow = o.glow * (1 - k);
   }
+  ns = o.n;
   if (o.inside) o.ng = -o.ng, ns = -ns;
   const V v = -r.d;
   if (const float c = ns.dot(v); c < 0.02f) ns = (ns + v * (0.02f - c)).unit();
@@ -867,29 +1029,36 @@ Surface surfaceAt(const RayScene& s, const Ray3& r, const Hit& h) {
 // ---- reflection ----------------------------------------------------------------------------------------
 
 float ggxD(float nh, float a) { const float a2 = a * a, d = nh * nh * (a2 - 1) + 1; return a2 / (kPi * d * d); }
+// The same for a brushed surface, whose highlights are stretched: roughness along x and along y.
+float ggxD(const V& h, float ax, float ay) { const float q = sq(h.x / ax) + sq(h.y / ay) + h.z * h.z; return 1 / (kPi * ax * ay * q * q); }
+float ggxG1(const V& v, float ax, float ay) { return 2 * v.z / (v.z + std::sqrt(sq(ax * v.x) + sq(ay * v.y) + v.z * v.z)); }
 float ggxG1(float n, float a) { const float a2 = a * a; return 2 * n / (n + std::sqrt(a2 + (1 - a2) * n * n)); }
 float fresnel(float c) { return std::pow(clamp01(1 - c), 5.f); }
 // A visible facet for a view direction (both about the normal +z).
-V facet(const V& v, float a, float r1, float r2) {
-  const V h = V{a * v.x, a * v.y, v.z}.unit();
+V facet(const V& v, float ax, float ay, float r1, float r2) {
+  const V h = V{ax * v.x, ay * v.y, v.z}.unit();
   const float l = h.x * h.x + h.y * h.y;
   const V t1 = l > 0 ? V{-h.y, h.x, 0} / std::sqrt(l) : V{1, 0, 0}, t2 = h.cross(t1);
   const float r = std::sqrt(r1), ph = 2 * kPi * r2, x = r * std::cos(ph), s = 0.5f * (1 + h.z), y = (1 - s) * std::sqrt(std::max(0.f, 1 - x * x)) + s * r * std::sin(ph);
   const V n = t1 * x + t2 * y + h * std::sqrt(std::max(0.f, 1 - x * x - y * y));
-  return V{a * n.x, a * n.y, std::max(0.f, n.z)}.unit();
+  return V{ax * n.x, ay * n.y, std::max(0.f, n.z)}.unit();
 }
+V facet(const V& v, float a, float r1, float r2) { return facet(v, a, a, r1, r2); }
 
 struct Bsdf {                              // everything but what goes through
   const Surface& s;
   V x, y, v;
   V f0, body;
-  float a, ca, nv, pSpec, pCoat, coatF;
+  float a, ax, ay, ca, nv, pSpec, pCoat, coatF;
   Bsdf(const Surface& q, const V& view) : s(q) {
-    basis(s.n, x, y);
+    if (s.brush > 0) x = (s.along - s.n * s.along.dot(s.n)).unit(), y = s.n.cross(x);
+    else basis(s.n, x, y);
     v = {view.dot(x), view.dot(y), view.dot(s.n)};
     nv = std::max(v.z, 1e-3f);
-    f0 = mix(V(s.f0), s.base, s.metal), body = s.base * (1 - s.metal);
+    f0 = mix(mix(V(1), s.base / std::max(lum(s.base), 1e-4f), s.specTint) * s.f0, s.base, s.metal), body = s.base * (1 - s.metal);
     a = std::max(s.rough * s.rough, 0.0012f), ca = std::max(s.coatRough * s.coatRough, 0.0012f);
+    const float stretch = std::sqrt(1 - 0.9f * s.brush);
+    ax = std::max(a / stretch, 0.0012f), ay = std::max(a * stretch, 0.0012f);
     const float fr = lum(f0 + (V(std::max(1 - s.rough, f0.top())) - f0) * fresnel(nv)), bd = lum(body);
     coatF = s.coat > 0 ? (0.04f + 0.96f * fresnel(nv)) * s.coat : 0;
     pCoat = coatF > 0 ? std::clamp(coatF, 0.1f, 0.9f) : 0;
@@ -901,12 +1070,12 @@ struct Bsdf {                              // everything but what goes through
     pdf = 0;
     if (l.z <= 0) return {};
     const V h = (l + v).unit();
-    const float vh = std::max(v.dot(h), 1e-4f), g1 = ggxG1(nv, a), d = ggxD(h.z, a);
+    const float vh = std::max(v.dot(h), 1e-4f), g1 = ggxG1({v.x, v.y, nv}, ax, ay), d = ggxD(h, ax, ay);
     const V f = f0 + (V(1) - f0) * fresnel(vh);
-    V out = f * (d * g1 * ggxG1(l.z, a) / (4 * nv));
+    V out = f * (d * g1 * ggxG1(l, ax, ay) / (4 * nv));
     const V share = f0 + (V(std::max(1 - s.rough, f0.top())) - f0) * fresnel(nv);
     out += body * (V(1) - share) * (l.z / kPi);
-    if (s.sheen > 0) out += mix(s.base, V(1), 0.3f) * (s.sheen * 0.5f * std::pow(1 - nv, 3.f) * l.z / kPi);
+    if (s.sheen > 0) out += mix(V(1), s.base, s.sheenTint) * (s.sheen * 0.5f * std::pow(1 - nv, 3.f) * l.z / kPi);
     float p = pSpec * d * g1 / (4 * nv) + (1 - pSpec) * l.z / kPi;
     if (s.coat > 0) {
       const float cd = ggxD(h.z, ca), cg = ggxG1(nv, ca), cf = (0.04f + 0.96f * fresnel(vh)) * s.coat;
@@ -922,7 +1091,7 @@ struct Bsdf {                              // everything but what goes through
     const bool coat = pick < pCoat;
     const float k = coat ? 0 : (pick - pCoat) / std::max(1 - pCoat, 1e-6f);
     if (coat || k < pSpec) {
-      const V h = facet({v.x, v.y, nv}, coat ? ca : a, r1, r2);
+      const V h = facet({v.x, v.y, nv}, coat ? ca : ax, coat ? ca : ay, r1, r2);
       l = h * (2 * h.dot(v)) - v;
     } else {
       const float q = std::sqrt(r1), ph = 2 * kPi * r2;
@@ -1113,26 +1282,27 @@ struct Tracer {
           f = 0.5f * (sq((n1 * c - n2 * ci) / (n1 * c + n2 * ci)) + sq((n1 * ci - n2 * c) / (n1 * ci + n2 * c)));
           if (!q.solid) f = 2 * f / (1 + f);
         }
-        V m = q.n;
-        if (q.rough > 0.06f) {
+        // The facet it meets: on the surface for a reflection, by the clarity for what goes through.
+        auto bent = [&](float rough) {
+          if (rough <= 0.06f) return q.n;
           V x, y;
           basis(q.n, x, y);
           const V v{-r.d.dot(x), -r.d.dot(y), std::max(c, 1e-3f)};
-          const V w = facet(v, sq(q.rough), dice.one(), dice.one());
-          m = (x * w.x + y * w.y + q.n * w.z).unit();
-        }
-        const float cm = std::max(m.dot(-r.d), 1e-3f);
+          const V w = facet(v, sq(rough), dice.one(), dice.one());
+          return (x * w.x + y * w.y + q.n * w.z).unit();
+        };
         if (dice.one() < f) {
-          r = {lift(q.p, q.ng), (r.d + m * (2 * cm)).unit(), kFar};
+          const V m = bent(q.rough);
+          r = {lift(q.p, q.ng), (r.d + m * (2 * std::max(m.dot(-r.d), 1e-3f))).unit(), kFar};
           if (r.d.dot(q.ng) <= 0) r.d = (r.d + q.ng * (0.01f - r.d.dot(q.ng))).unit();
         } else {
-          const float t3 = std::max(0.f, 1 - eta * eta * (1 - cm * cm));
-          V d = q.solid ? (r.d * eta + m * (eta * cm - std::sqrt(t3))).unit() : q.rough > 0.06f ? (r.d + (m - q.n) * -1.f).unit() : r.d;
+          const V m = bent(q.clarity);
+          const float cm = std::max(m.dot(-r.d), 1e-3f), t3 = std::max(0.f, 1 - eta * eta * (1 - cm * cm));
+          V d = q.solid ? (r.d * eta + m * (eta * cm - std::sqrt(t3))).unit() : q.clarity > 0.06f ? (r.d + (m - q.n) * -1.f).unit() : r.d;
           if (d.dot(q.ng) >= 0) d = (d - q.ng * (d.dot(q.ng) + 0.01f)).unit();
           r = {lift(q.p, -q.ng), d, kFar};
           if (!(q.solid && q.inside)) left *= q.base;   // tinted once, going in
         }
-        last = q.rough > 0.06f ? 0 : last;
         last = 0;
         continue;
       }

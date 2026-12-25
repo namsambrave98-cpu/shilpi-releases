@@ -272,6 +272,13 @@ TEST_CASE("looks: a stretched part keeps its unwrapped texture at real size") {
   const double now = d.get(a)->mapping->channel(1)->layout->mmPerUnit;
   CHECK(geom::boundingBox(d.get(a)->shape).max.z == doctest::Approx(200));
   CHECK(now == doctest::Approx(was * std::sqrt((4 * 200 * 100 + 2 * 1e4) / 6e4)).epsilon(0.02));
+  // The net still covers each face from corner to corner.
+  const auto shape = d.get(a)->shape;
+  const auto shown = tessellate(shape);
+  const auto uv = mapping::coordinates(shape, *d.get(a)->mapping->channel(1), shown);
+  std::set<std::pair<int, int>> places;
+  for (std::size_t i = 0; i + 1 < uv.size(); i += 2) places.insert({int(uv[i] * 1000), int(uv[i + 1] * 1000)});
+  CHECK(places.size() == uv.size() / 2);
 }
 
 TEST_CASE("looks: every mapping works on meshes too") {
