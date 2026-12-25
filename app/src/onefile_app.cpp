@@ -166,6 +166,14 @@ void App::switchProject(std::uint64_t key) {
   for (auto& v : views_) v.fitPending = true;
 }
 
+void App::showProject(std::uint64_t key) {
+  sculptFinish(true);
+  if (persona_ == Persona::Draft) return draft_->select(key);
+  joinSides(Side::Model);
+  draft_->select(key);
+  joinSides(Side::Drawing);
+}
+
 std::uint64_t App::shownProject() const { return persona_ == Persona::Draft ? draft_->current().key : project_; }
 
 void App::withProject(std::uint64_t key, const std::function<void()>& f) {

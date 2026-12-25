@@ -73,6 +73,8 @@ class Host {
   virtual void zoomTo(const std::vector<ObjectId>&) {}
   // The model is another one now (open_model replaced it).
   virtual void open(const std::string& path);    // .akr: replaces the model
+  // Files with this ending are whole files here, opened by themselves; others are added to the model.
+  virtual bool ownsModel(const std::string& ending) const { return ending == "akr"; }
   virtual void import(const std::string& path);  // anything else: adds to it
   virtual void save(const std::string& path);
   virtual void exportTo(const std::string& path, bool selectedOnly);

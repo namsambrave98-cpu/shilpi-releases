@@ -162,7 +162,7 @@ void App::menuBar() {
     }
   };
   if (ImGui::BeginMenu("File")) {
-    list({"New", "Open", "-", "Save", "Save as...=SaveAs", "Save the next number=IncrementalSave", "Save a copy...=SaveACopy", "Save as template=SaveAsTemplate", "Revert", "Notes", "-", "Import...=Import"});
+    list({"New", "Open", "New window=NewWindow", "-", "Save", "Save as...=SaveAs", "Save the next number=IncrementalSave", "Save a copy...=SaveACopy", "Save as template=SaveAsTemplate", "Revert", "Notes", "-", "Import...=Import"});
     if (ImGui::MenuItem("Export selected...", nullptr, false, !doc_.selection().empty())) exportDialog(true);
     if (ImGui::MenuItem("Export all...")) exportDialog(false);
     list({"Export IFC=ExportIFC", "Export PDF=ExportPDF", "-", "Document properties=DocumentProperties", "-"});
@@ -393,6 +393,18 @@ void App::menuBar() {
     ImGui::EndMenu();
   }
   if (ImGui::BeginMenu("Window")) {
+    // The files open in this window: the 2D screen has a tab for each, here they are for the others.
+    if (const auto open = draft_->drawings(); open.size() > 1) {
+      std::uint64_t to = 0;
+      for (auto key : open)
+        if (const Drawing* k = draft_->find(key)) {
+          ImGui::PushID(int(key));
+          if (ImGui::MenuItem((k->name + (projectDirty(key) ? " *" : "")).c_str(), nullptr, key == project_) && key != project_) to = key;
+          ImGui::PopID();
+        }
+      if (to) showProject(to);
+      ImGui::Separator();
+    }
     if (ImGui::BeginMenu("Panels")) {
       for (auto& n : panelNames())
         if (ImGui::MenuItem(n.c_str(), nullptr, panelShown(n))) showPanel(n);

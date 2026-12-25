@@ -92,7 +92,7 @@ void AiScreen::offer() {
   if (here.empty() && offerSays_.empty()) return;
   const float k = ImGui::GetFontSize() / 13.0f;
   const ImGuiViewport* v = ImGui::GetMainViewport();
-  ImGui::SetNextWindowPos({v->WorkPos.x + v->WorkSize.x - 18 * k, v->WorkPos.y + v->WorkSize.y - 44 * k}, ImGuiCond_Always, {1, 1});
+  ImGui::SetNextWindowPos({v->WorkPos.x + v->WorkSize.x - 18 * k, v->WorkPos.y + v->WorkSize.y - 66 * k}, ImGuiCond_Always, {1, 1});
   ImGui::SetNextWindowSize({370 * k, 0});
   if (ImGui::Begin("Work with AI###ai-offer", nullptr, ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
                                                            ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_AlwaysAutoResize)) {
@@ -149,12 +149,12 @@ void AiScreen::setupWindow() {
           continue;
         }
         ImGui::PushID(a.id.c_str());
-        ImGui::TableNextRow(ImGuiTableRowFlags_None, 40 * k);
+        ImGui::TableNextRow(ImGuiTableRowFlags_None, 30 * k);
         ImGui::TableNextColumn();
         ImGui::TextUnformatted(a.title.c_str());
         const bool on = a.state == State::Connected || a.state == State::Extension;
         ImGui::SameLine();
-        if (on) ImGui::TextColored({0.45f, 0.75f, 0.5f, 1}, a.state == State::Extension ? "Connected, as an extension" : "Connected");
+        if (on) ImGui::TextColored({0.24f, 0.62f, 0.34f, 1}, a.state == State::Extension ? "Connected, as an extension" : "Connected");
         else if (a.state == State::Elsewhere) ImGui::TextColored({1, 0.65f, 0.4f, 1}, a.gone ? "Connected to a " AK_APP_NAME " that is gone" : "Connected to another copy of " AK_APP_NAME);
         else ImGui::TextDisabled("Not connected");
         if (const auto t = told_.find(a.id); t != told_.end()) ImGui::TextWrapped("%s", t->second.c_str());

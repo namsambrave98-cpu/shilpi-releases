@@ -1009,6 +1009,7 @@ class App {
   bool joined_ = false;
   std::map<ObjectId, std::pair<std::uint64_t, std::vector<std::pair<draft::P2, draft::P2>>>> seenFromAbove_;
   void switchProject(std::uint64_t drawing);
+  void showProject(std::uint64_t drawing);    // brings an open file to the screen that is up
   // For AI apps: another open file is the one worked on while `f` runs. The person's screen, selection and
   // half-way things stay as they are. `leave` ends it early, when the script opens a file for the person to see.
   void withProject(std::uint64_t drawing, const std::function<void()>& f);

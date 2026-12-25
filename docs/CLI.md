@@ -88,7 +88,7 @@ objects({layer:'Wood'}).map(o => [o.name, o.volume])               // the last v
 | `draft.unused()` | Layers, blocks, styles and line types that nothing uses |
 | `selected()`, `select(list)`, `layer(name, {...})`, `draft.layer(name, {...})`, `draft.space(layout)`, `plane('front')` | The selection, layers, the 2D layout and the working plane |
 | `model()`, `graph()`, `graph.edit([...])` | A summary of the file; the node graph |
-| `open(path)`, `save(path)`, `exportTo(path, {objects, from})` | Files |
+| `open(path, {import})`, `save(path)`, `exportTo(path, {objects, from})` | Files |
 | `picture(path, {view, ids, window, style, width, height})`, `readText`, `writeText`, `args` | Only on the command line |
 
 Lengths are in mm. A script is one step: when it fails, nothing of it stays. Objects are written `#5`

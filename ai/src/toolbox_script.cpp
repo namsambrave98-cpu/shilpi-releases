@@ -97,7 +97,7 @@ Object.assign(globalThis, {
   find: w => call('find', w || ''),
   nodes: w => call('nodes', w || ''),
   graph: Object.assign(() => call('graph'), {edit: ops => call('graphedit', ops)}),
-  open: p => call('open', p),
+  open: (p, o) => call('open', p, o || {}),
   save: p => call('save', p === undefined ? '' : p),
   exportTo: (p, o) => call('export', p, o || {}),
   readText: p => call('readtext', p),
@@ -720,13 +720,13 @@ class Script {
       undone_ = true;
       throw JsStop{};
     }
-    if (f == "open") return openFile(textOf(a, 0, "a path"));
+    if (f == "open") return openFile(textOf(a, 0, "a path"), a.size() > 1 && a[1].is_object() && a[1].contains("import") && a[1]["import"] == true);
     if (f == "save") {
       std::string p = textOf(a, 0, "a path");
       if (p.empty()) p = h_.filePath().empty() ? h_.drawingPath() : h_.filePath();
       if (p.empty()) throw ToolError("This has never been saved: give the full path of a new .akr file");
       const std::string e = extensionOf(p);
-      if (e != "akr" && !isDrawingFile(p)) throw ToolError("save() writes .akr, and .dwg, .dxf or .akd for the 2D drawing; exportTo() writes other formats");
+      if (e != "akr" && !h_.ownsModel(e) && !isDrawingFile(p)) throw ToolError("save() writes .akr, and .dwg, .dxf or .akd for the 2D drawing; exportTo() writes other formats");
       saveTo = h_.trusted() ? trustedPath(p) : fileUse(true, p).path;
       if (!h_.trusted()) mayUse(fileUse(true, p));
       saves = true;
@@ -810,21 +810,23 @@ class Script {
     return cad(name, tidy);
   }
 
-  json openFile(std::string p) {
+  json openFile(std::string p, bool into) {
     const std::string e = extensionOf(p);
     if (e != "akr" && !isDrawingFile(p) && !has(io::importExtensions(), e)) throw ToolError(AK_APP_NAME " does not read ." + plainText(e, 12) + " files");
     if (changed()) throw ToolError("open() has to come before any change");
+    const bool model = !into && h_.ownsModel(e);
+    if (into && (e == "akr" || isDrawingFile(p))) throw ToolError("." + e + " files open as files of their own; {import:true} is for the others");
     if (h_.trusted()) p = trustedPath(p);
     else {
       FileUse u = fileUse(false, p);
-      u.replacesModel = e == "akr" || isDrawingFile(p);
+      u.replacesModel = model || isDrawingFile(p);
       p = u.path;
       mayUse(u);
     }
     // What is opened is not part of this script's step.
     drop();
     if (isDrawingFile(p)) h_.openDrawing(p);
-    else if (e == "akr") h_.open(p);
+    else if (model) h_.open(p);
     else h_.import(p);
     h_.prepare();
     begin();

@@ -2,6 +2,8 @@
 // saved selections, options, autosave and copies of the file, macros, and pictures of a view.
 #include "ai_screen.hpp"
 #include "app.hpp"
+
+#include <akriti/ai/child.hpp>
 #include "pick_box.hpp"
 #include "file_dialog.hpp"
 #include "settings.hpp"
@@ -613,6 +615,12 @@ bool App::moreCommand(const std::string& line) {
     for (char c : low(rest)) if (std::isalpha((unsigned char)c)) page += c;
     if (page.rfind("annotation", 0) == 0) return runShortcut("AnnotationStyles"), true;
     return optionsAt(h == "gumballsettings" ? "Gumball" : page.empty() ? (document ? "Units" : "") : optionsPageFor(page)), true;
+  }
+  if (h == "newwindow") {
+    // A second Shilpi beside this one, for another file: each window is a program of its own.
+    std::string why;
+    if (!proc::launch(proc::ownProgram(), why)) return say("Another window could not be opened: " + why);
+    return true;
   }
   if (h == "connectai" || h == "mcpconnect") return ai_->openSetup(), true;
   if (h == "units" || h == "changeunits") {

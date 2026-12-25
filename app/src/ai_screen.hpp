@@ -44,6 +44,7 @@ class AiScreen : public ai::Host {
   void graphChanged() override;
   void zoomTo(const std::vector<ObjectId>& ids) override;
   void open(const std::string& path) override;
+  bool ownsModel(const std::string& ending) const override { return ending == "akr" || ending == "3dm"; }
   void import(const std::string& path) override;
   void save(const std::string& path) override;
   onefile::Links* links() override;
