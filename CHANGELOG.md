@@ -1,6 +1,8 @@
 # Changes
 
 ## Next
+- Added: a number typed at a prompt with a usual value is offered again next time (scripts always get the usual value);
+  `BooleanIntersection` takes two sets of objects.
 - Changed: `Arc` now starts from the centre, then the start and the end or an angle, as in Rhino. `Arc ThroughPoint`
   takes the start, a point on the arc and the end (what `Arc` did before), and `Arc Direction` takes the direction
   before the end. Macros written for the old order need the word `ThroughPoint`.
