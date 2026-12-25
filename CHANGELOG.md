@@ -1,6 +1,8 @@
 # Changes
 
 ## Next
+- Fixed, printing: gradient hatches print in their colours, and solid and gradient hatches drawn in the model are filled
+  in layout details, not printed as outlines.
 - Fixed, selecting, measuring and layers: `Length` measures the edge you click; copies to a layer and duplicated layers
   get groups of their own; a sublayer no longer blocks a top-level layer of the same name; paste brings a layer back
   under its own parent with its looks; `Isolate` keeps locked objects in view; `SelBoundary` Crossing finds long edges

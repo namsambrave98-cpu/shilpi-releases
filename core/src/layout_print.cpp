@@ -7,6 +7,7 @@
 #include <akriti/draft/text.hpp>
 #include <akriti/drafting.hpp>
 #include <akriti/geometry.hpp>
+#include <akriti/hatching.hpp>
 #include <akriti/layouts.hpp>
 #include <akriti/sections.hpp>
 #include <akriti/tessellate.hpp>
@@ -20,6 +21,7 @@
 #include <BRepPrimAPI_MakePrism.hxx>
 #include <BRepTools_WireExplorer.hxx>
 #include <BRep_Tool.hxx>
+#include <Geom_Plane.hxx>
 #include <GCPnts_QuasiUniformDeflection.hxx>
 #include <HLRAlgo_Projector.hxx>
 #include <HLRBRep_Algo.hxx>
@@ -195,6 +197,81 @@ std::vector<P2> flat(const std::vector<Vec3>& p) {
   return out;
 }
 
+// A gradient hatch, band by band, each in its own colour. False: not a gradient, or printing in black
+// ink, where it is filled as any solid hatch is.
+bool gradientFill(const Drawer& d, const Object& o, const std::function<bool(const Vec3&, Vec3&)>& page) {
+  if (!o.drafting || !o.drafting->fill || !o.drafting->fill->gradient || d.opt.color == ColorMode::Black) return false;
+  for (auto& s : hatching::shades(*o.drafting->fill)) {
+    std::vector<P2> l;
+    Vec3 q;
+    for (auto& p : s.at)
+      if (page(p, q)) l.push_back({q.x, q.y});
+    if (l.size() == 4) d.fill(o, {l}, d.tone(s.colour));
+  }
+  return true;
+}
+
+// A hatch area of the model, seen in a detail. `gone` says that a spot of it is not to be seen (cut
+// away, or behind a solid); the area is then filled in small pieces, those spots left out.
+void areaFill(const Drawer& d, const Object& o, const std::function<bool(const Vec3&, Vec3&)>& page,
+              const std::function<bool(const Vec3& at, const Vec3& onPaper)>& gone) {
+  const bool gradient = o.drafting->fill && o.drafting->fill->gradient && d.opt.color != ColorMode::Black;
+  const Color c = d.color(o);
+  struct Piece {
+    std::array<Vec3, 4> at;
+    Color colour;
+  };
+  std::vector<Piece> pieces;
+  std::vector<std::vector<P2>> whole;
+  const double cell = std::max(1e-6, geom::boundingBox(o.shape).diagonal() / 96);
+  auto cut = [&](const hatching::Shade& s, const Color& colour) {   // across, into pieces no wider than a cell
+    const int n = gone ? std::clamp(int(std::ceil(std::max((s.at[1] - s.at[0]).length(), (s.at[2] - s.at[3]).length()) / cell)), 1, 96) : 1;
+    for (int i = 0; i < n; ++i) {
+      const double u = double(i) / n, v = double(i + 1) / n;
+      auto low = [&](double t) { return s.at[0] + (s.at[1] - s.at[0]) * t; };
+      auto high = [&](double t) { return s.at[3] + (s.at[2] - s.at[3]) * t; };
+      pieces.push_back({{low(u), low(v), high(v), high(u)}, colour});
+    }
+  };
+  if (gradient)
+    for (auto& s : hatching::shades(*o.drafting->fill)) cut(s, d.tone(s.colour));
+  for (TopExp_Explorer it(o.shape, TopAbs_FACE); !gradient && it.More(); it.Next()) {
+    const TopoDS_Face face = TopoDS::Face(it.Current());
+    const auto surface = Handle(Geom_Plane)::DownCast(BRep_Tool::Surface(face));
+    if (surface.IsNull()) continue;
+    const gp_Ax3 ax = surface->Pln().Position();
+    Plane pl;
+    pl.origin = occ::toVec(ax.Location()), pl.xAxis = occ::toVec(gp_Pnt(ax.XDirection().XYZ())), pl.yAxis = occ::toVec(gp_Pnt(ax.YDirection().XYZ()));
+    for (auto& l : sections::loops(face, pl, 0.02)) {
+      std::vector<P2> on;
+      Vec3 q;
+      for (auto& p : l)
+        if (page(pl.toWorld(p[0], p[1]), q)) on.push_back({q.x, q.y});
+      if (on.size() > 2) whole.push_back(std::move(on));
+    }
+    if (gone) {   // the same area in pieces, to test one by one
+      HatchFill f;
+      f.region = face, f.plane = pl;
+      f.gradient = HatchGradient{HatchGradient::Radial, {{0, c}, {1, c}}, pl.origin, pl.origin, 1, false};
+      for (auto& s : hatching::shades(f, 64)) cut(s, c);
+    }
+  }
+  std::vector<std::pair<std::vector<P2>, Color>> seen;
+  bool missing = false;
+  for (auto& piece : pieces) {
+    std::vector<P2> l;
+    Vec3 q, middle, paper;
+    for (auto& p : piece.at) {
+      middle = middle + p * 0.25;
+      if (page(p, q)) l.push_back({q.x, q.y}), paper = paper + q * 0.25;
+    }
+    if (l.size() != 4 || (gone && gone(middle, paper))) missing = true;
+    else seen.push_back({std::move(l), piece.colour});
+  }
+  if (!gradient && !missing) return d.fill(o, std::move(whole), c);
+  for (auto& [l, colour] : seen) d.fill(o, {std::move(l)}, colour);
+}
+
 // Arrowheads, masks and letters of an annotation, and arrowheads on curves. `page` brings a
 // point onto the paper in mm; false = not to be seen.
 enum class Pass { Backgrounds, Masks, Rest };
@@ -295,7 +372,7 @@ void pageObject(const Drawer& d, const Object& o) {
     Plane page;
     std::vector<std::vector<P2>> loops;
     for (auto& l : sections::loops(o.shape, page, 0.01)) loops.push_back(l);
-    d.fill(o, loops, c);
+    if (!gradientFill(d, o, [](const Vec3& p, Vec3& q) { return q = p, true; })) d.fill(o, loops, c);
   } else {
     std::vector<std::vector<P2>> p;
     for (auto& q : paths(o.shape, 0.01)) p.push_back(flat(q));
@@ -526,9 +603,14 @@ void detailContents(const Document& doc, const Object& frameObj, const PrintOpti
   const bool wire = v.display == "Wireframe";
   const bool dashedHidden = v.display == "Technical";
 
-  std::vector<ObjectPtr> solid, loose;
+  std::vector<ObjectPtr> solid, loose, areas;
   for (auto& o : blocks::flat(doc, view)) {
     if (o->space != 0 || clip::isClippingPlane(*o) || !d.prints(*o)) continue;
+    // A solid or gradient hatch is an area of colour, not a surface that stands in the way.
+    if (!drawn && !o->annotation && o->drafting && !o->drafting->hatch.empty() && TopExp_Explorer(o->shape, TopAbs_FACE).More()) {
+      areas.push_back(o);
+      continue;
+    }
     auto k = o->kind();
     bool faces = !o->annotation && (k == GeomKind::Solid || k == GeomKind::PolySurface || k == GeomKind::Surface || k == GeomKind::Mesh);
     if (auto m = mesh::of(o->shape)) {
@@ -556,6 +638,21 @@ void detailContents(const Document& doc, const Object& frameObj, const PrintOpti
     }
     return out;
   };
+  if (!areas.empty()) {   // first, so that lines lie over them
+    std::unique_ptr<Occluders> front;
+    if (!wire && !solid.empty()) {
+      front = std::make_unique<Occluders>(f);
+      for (auto& o : solid) front->add(tessellate(o->shape), clip::onlyFor(planes, *o), page);
+    }
+    for (auto& o : areas) {
+      const auto mine = clip::onlyFor(planes, *o);
+      std::function<bool(const Vec3&, const Vec3&)> gone;
+      if (!mine.empty() || (front && !front->empty()))
+        gone = [&](const Vec3& at, const Vec3& paper) { return (!mine.empty() && clip::clipped(mine, at)) || (front && !front->empty() && front->hides(paper)); };
+      areaFill(d, *o, page, gone);
+      if (o->drafting->fill && o->drafting->fill->border) d.stroke(*o, flatAll(onPage(*o, paths(o->shape, defl))), d.width(*o), d.color(*o), d.dashes(*o));
+    }
+  }
   if (!drawn && wire) {
     for (auto& o : solid) d.stroke(*o, flatAll(onPage(*o, paths(o->shape, defl))), d.width(*o), d.color(*o), d.dashes(*o));
   } else if (!drawn) {
