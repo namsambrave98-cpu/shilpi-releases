@@ -670,20 +670,63 @@ void registerModellingCommands(CommandRegistry& r) {
     face.acceptFaces = true, face.fresh = true;
     InputSpec distance = num("Distance (negative: inwards)", "5");
     distance.alongFace = 0;
-    add(r, {"MoveFace", {}, "Move a face of a solid along its normal; the faces around it follow", "Solids",
-            Persona::Model, {face, distance},
-            [](CommandContext& c) {
-              ObjectId ref = c.object(0);
-              if (!isFaceRef(ref)) throw GeometryError("pick a face (click it, or type #object.fN)");
-              ObjectId id = refObject(ref);
-              Object o = *c.doc().get(id);
-              const Object before = o;
-              const TopoDS_Shape face = shapeOfRef(c.doc(), ref);
-              o.shape = mdl::moveFace(o.shape, face, c.number(1));
-              o.names = namesAfterMove(before, o.shape, face, c.number(1));
-              c.doc().replace(id, o);
-              c.created.push_back(id);
-            }});
+    distance.options = {OptionSpec::action("Points")};
+    // The distance typed, or how far one picked point is from another, square to the face.
+    auto moved = [](CommandContext& c, const Object& o, const TopoDS_Shape& face) {
+      const Answers a = c.a();
+      double d;
+      if (a.on("Points")) {
+        double u0, u1, v0, v1;
+        BRepTools::UVBounds(TopoDS::Face(face), u0, u1, v0, v1);
+        BRepGProp_Face at(TopoDS::Face(face));
+        gp_Pnt p;
+        gp_Vec n;
+        at.Normal((u0 + u1) / 2, (v0 + v1) / 2, p, n);
+        if (n.Magnitude() < 1e-12) throw GeometryError("that face has no direction to move along");
+        n.Normalize();
+        d = (a.point("to") - a.point("from")).dot(Vec3{n.X(), n.Y(), n.Z()});
+        if (std::abs(d) < 1e-9) throw GeometryError("the two points are no distance apart square to the face");
+      } else
+        d = c.number(1);
+      return std::pair{mdl::moveFace(o.shape, face, d), d};
+    };
+    CommandDef mf{"MoveFace", {}, "Move a face of a solid along its normal (a distance, or from and to Points); the faces around it follow",
+                  "Solids", Persona::Model, {face, distance}, [moved](CommandContext& c) {
+                    ObjectId ref = c.object(0);
+                    if (!isFaceRef(ref)) throw GeometryError("pick a face (click it, or type #object.fN)");
+                    ObjectId id = refObject(ref);
+                    Object o = *c.doc().get(id);
+                    const Object before = o;
+                    const TopoDS_Shape picked = shapeOfRef(c.doc(), ref);
+                    const auto [shape, d] = moved(c, o, picked);
+                    o.shape = shape;
+                    o.names = namesAfterMove(before, o.shape, picked, d);
+                    c.doc().replace(id, o);
+                    c.created.push_back(id);
+                  }};
+    mf.next = [face, distance](const Answers& a) -> std::optional<InputSpec> {
+      if (!a.has("0")) {
+        InputSpec s = face;
+        s.key = "0";
+        return s;
+      }
+      if (a.on("Points")) {
+        auto point = [](const char* prompt, const char* key) { InputSpec s = pt(prompt); s.key = key; return s; };
+        if (!a.has("from")) return point("Point to move from", "from");
+        if (!a.has("to")) return point("Point to move to", "to");
+        return std::nullopt;
+      }
+      if (a.has("1")) return std::nullopt;
+      InputSpec s = distance;
+      s.key = "1";
+      return s;
+    };
+    mf.preview = [moved](CommandContext& c, CommandPreview& out) {
+      const ObjectId ref = c.object(0);
+      if (!isFaceRef(ref)) return;
+      out.shapes.push_back(moved(c, *c.doc().get(refObject(ref)), shapeOfRef(c.doc(), ref)).first);
+    };
+    add(r, std::move(mf));
     InputSpec edges = objs("Edges to blend", notEmpty, 1, true);
     edges.acceptEdges = true;
     add(r, {"BlendEdge", {}, "Round edges with a curvature-continuous blend (smoother than FilletEdge)", "Solids",
