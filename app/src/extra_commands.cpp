@@ -585,26 +585,6 @@ bool App::extraCommand(const std::string& line) {
   }
   if (h == "viewportproperties" && a == "projection" && w.size() > 2) return viewCommand(low(w[2]).rfind("par", 0) == 0 ? "Parallel" : "Perspective");
   if (h == "viewportproperties") return showViewProps_ = true, true;
-  if (h == "copyviewporttodetail") {
-    // The camera of a model view goes to the details picked on the page, or to every detail there.
-    const auto ctx = doc_.view();
-    if (!ctx.layout) return say("Open a layout first; the view goes to its details");
-    int from = -1;
-    for (auto& p : panes_)
-      if (low(render::viewName(views_[std::size_t(p.view)].cam.kind)) == a) from = p.view;
-    if (from < 0) return say("CopyViewportToDetail Top, Front, Right or Perspective, with the details selected");
-    int n = 0;
-    for (auto& was : layouts::detailsOn(doc_, ctx.layout)) {
-      if (!doc_.selection().empty() && !doc_.selection().count(was->id)) continue;
-      Object o = *was;
-      DetailView d = *o.detail;
-      render::storeCamera(views_[std::size_t(from)].cam, {0, 0, 1, 1}, d);
-      o.detail = d;
-      doc_.replace(was->id, o), ++n;
-    }
-    return say(std::to_string(n) + (n == 1 ? " detail now looks as " : " details now look as ") + render::viewName(views_[std::size_t(from)].cam.kind));
-  }
-
   // ---- looking
   if (h == "tiltview") {
     const double d = a == "left" ? -value(2, 15) : a == "right" ? value(2, 15) : a == "level" ? 0 : value(1, 1e300);

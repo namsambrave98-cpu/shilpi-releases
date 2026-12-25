@@ -416,6 +416,7 @@ void App::useValues(const std::map<std::string, std::string>& s) {
   b("view.printdisplay", printDisplay_);
   b("view.linetypes", linetypeDisplay_);
   if (auto it = s.find("view.printthickness"); it != s.end() && std::atof(it->second.c_str()) > 0) printThickness_ = float(std::atof(it->second.c_str()));
+  if (auto it = s.find("print.options"); it != s.end()) printPrefs_ = it->second;
   if (auto it = s.find("cplane.automode"); it != s.end()) autoMode_ = std::clamp(std::atoi(it->second.c_str()), 0, 2);
   if (auto it = s.find("gumball.align"); it != s.end())
     gumballAlign_ = it->second == "World" ? GumballAlign::World : it->second == "View" ? GumballAlign::View
@@ -515,6 +516,7 @@ std::map<std::string, std::string> App::prefValues() const {
   b("view.printdisplay", printDisplay_);
   b("view.linetypes", linetypeDisplay_);
   s["view.printthickness"] = std::to_string(printThickness_);
+  s["print.options"] = printPrefs_;
   s["cplane.automode"] = std::to_string(autoMode_);
   s["gumball.align"] = gumballAlign_ == GumballAlign::World ? "World" : gumballAlign_ == GumballAlign::View ? "View"
                        : gumballAlign_ == GumballAlign::CPlane ? "CPlane" : "Object";

@@ -1,4 +1,5 @@
 #include <akriti/commands.hpp>
+#include <akriti/render/detail.hpp>
 #include <akriti/render/offscreen.hpp>
 #include <akriti/render/raytrace.hpp>
 
@@ -302,4 +303,48 @@ TEST_CASE("work with a mistake in it is left out, and the program goes on") {
   gpu.waitIdle();
   wgpuTextureViewRelease(view);
   wgpuTextureRelease(tex);
+}
+
+TEST_CASE("Shaded details print the same whatever is selected, or only what is") {
+  Document d;
+  const auto left = CommandSession::runLine(d, "Box 0,0,0 100,100 10")[0], right = CommandSession::runLine(d, "Box 200,0,0 300,100 10")[0];
+  CommandSession::runLine(d, "-Layout P 100x50 Landscape 0 FirstAngle");
+  const LayoutId page = d.view().layout;
+  const auto det = layouts::addDetail(d, page, {10, 10, 90, 40}, "Top", 5);
+  layouts::editDetail(d, det, "x", [](DetailView& v) { v.display = "Shaded"; });
+  Gpu gpu;
+  printDetailsWith(gpu);
+  auto picture = [&](const layouts::PrintOptions& o) {
+    for (auto& g : layouts::draw(d, page, o).groups)
+      for (auto& i : g.items)
+        if (i.kind == layouts::Item::Image) return i;
+    return layouts::Item{};
+  };
+  layouts::PrintOptions o;
+  o.dpi = 72;
+  d.setView({});
+  d.clearSelection();
+  const auto plain = picture(o);
+  REQUIRE(plain.rgb);
+  auto dark = [&](const layouts::Item& i, double x, double y) {   // at a point of the model
+    double px, py;
+    layouts::toPage(*d.get(det), {x, y, 0}, px, py);
+    const int c = int((px - i.at[0]) / i.w * i.pxW), r = int((1 - (py - i.at[1]) / i.h) * i.pxH);
+    return (*i.rgb)[(std::size_t(r) * std::size_t(i.pxW) + std::size_t(c)) * 3] < 240;
+  };
+  CHECK(dark(plain, 50, 50));
+  CHECK(dark(plain, 250, 50));
+  d.selectOnly({left});
+  const auto picked = picture(o);
+  REQUIRE(picked.rgb);
+  CHECK(*picked.rgb == *plain.rgb);
+  o.onlySelected = true;
+  const auto one = picture(o);
+  REQUIRE(one.rgb);
+  CHECK(dark(one, 50, 50));
+  CHECK_FALSE(dark(one, 250, 50));
+  o.onlySelected = false, o.lockedObjects = false;
+  CommandSession::runLine(d, "Lock #" + std::to_string(right) + " enter");
+  CHECK_FALSE(dark(picture(o), 250, 50));
+  layouts::setRasterizer({});
 }

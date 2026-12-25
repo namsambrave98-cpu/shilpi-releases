@@ -254,7 +254,19 @@ void note(const Drawer& d, const Object& o, const Color& c, const std::function<
   for (auto& s : l.strokes)
     if (auto q = loop(s); q.size() > 1) strokes.push_back(q);
   if (!strokes.empty()) d.stroke(o, strokes, d.width(o), c);
-  for (auto& f : l.fills) poly(f, c);
+  // The pieces of the letters as one shape, so that no seams show between them.
+  std::vector<std::vector<P2>> pieces;
+  for (auto& f : l.fills) {
+    auto q = loop(f);
+    if (q.size() < 3) continue;
+    double area = 0;
+    for (std::size_t i = 0; i < q.size(); ++i) area += q[i][0] * q[(i + 1) % q.size()][1] - q[(i + 1) % q.size()][0] * q[i][1];
+    if (area < 0) std::reverse(q.begin(), q.end());
+    pieces.push_back(std::move(q));
+  }
+  if (pieces.empty()) return;
+  d.fill(o, std::move(pieces), c);
+  if (!d.g.items.empty() && d.g.items.back().kind == Item::Fill) d.g.items.back().nonzero = true;
 }
 
 // Hatches lie under the lines, as on the screen: solid ones first.

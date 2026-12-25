@@ -226,6 +226,8 @@ const std::unordered_map<std::string, const char*>& icons() {
       {"MoveUVN", "z 3 14 12 9 21 14 12 19 ! l 12 14 12 3 l 9 6 12 3 15 6 d 12 14 2"},
       {"UnjoinEdge", "z 2 5 9 7 9 19 2 17 z 22 5 15 7 15 19 22 17 ! l 12 4 12 20"},
       {"Detail", "r 2 4 22 20 ! r 6 8 14 16 l 17 9 17 15"},
+      {"FromDetail", "r 2 4 12 13 ! r 14 4 22 13 r 2 15 12 21"},
+      {"AddTitleBlock", "r 2 3 22 21 ! l 12 21 12 13 22 13 l 12 17 22 17 l 17 17 17 21"},
       {"DetailScale", "r 2 4 22 20 ! l 6 16 14 8 l 10 8 14 8 14 12"},
       {"DetailLock", "r 2 4 22 20 ! b 9 12 15 17 a 12 12 2 180 360"},
       {"Layout", "z 4 2 15 2 20 7 20 22 4 22 ! r 7 10 17 18"},

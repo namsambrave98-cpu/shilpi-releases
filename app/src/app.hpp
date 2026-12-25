@@ -932,6 +932,7 @@ class App {
   bool layoutCommand(const std::string& line);
   void applyPrintDisplay(render::DisplayOptions& o) const;
   bool printDisplay_ = false, linetypeDisplay_ = true;
+  std::string printPrefs_;                           // the Print window as it was last used
   float printThickness_ = 8;                          // PrintDisplay: pixels for one mm of pen
 
   // panels

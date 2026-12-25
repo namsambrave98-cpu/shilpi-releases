@@ -953,10 +953,14 @@ void PropertiesUi::layoutPage() {
       double v = 0;
       if (!parseLengthText(s, LengthUnit::Millimetre, v) || !std::isfinite(v)) return;
       attempt([&] {
+        const double to = std::max(least, v);
+        if (least > 0) layouts::checkSize(to, to);
+        Transaction tx(a_.doc_, "Layout properties");
         a_.doc_.editState("Layout properties", [&](Document::State& s) {
           for (auto& x : s.layouts)
-            if (x.id == LayoutId(of[0])) x.*m = std::max(least, v);
+            if (x.id == LayoutId(of[0])) x.*m = to;
         });
+        layouts::refreshTexts(a_.doc_);
       });
     });
   };
@@ -968,6 +972,8 @@ void PropertiesUi::layoutPage() {
   size("Bottom margin", "##mb", &Layout::marginBottom, 0);
   props::end();
   if (ImGui::Button("Print...")) a_.runCommandLine("Print");
+  ImGui::SameLine();
+  if (ImGui::Button("Text and more...")) a_.runCommandLine("LayoutProperties");
 }
 
 void PropertiesUi::filePage() {
