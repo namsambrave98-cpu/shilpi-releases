@@ -139,6 +139,10 @@ std::vector<int> optionLetters(const std::vector<OptionSpec>& options);
 
 // Forgets the options each command was last used with, so that they start from their defaults.
 void forgetRememberedOptions();
+// What commands were last run with (options, and the number answered at prompts that offer one), as
+// settings the program keeps between runs, and taking them up again. Other keys are left alone.
+std::map<std::string, std::string> rememberedSettings();
+void restoreRemembered(const std::map<std::string, std::string>& settings);
 using CommandFn = std::function<void(CommandContext&)>;
 using OptionValues = std::map<std::string, std::string>;
 
