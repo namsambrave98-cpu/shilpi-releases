@@ -972,6 +972,34 @@ void registerBuiltinCommands(CommandRegistry& r) {
               if (!done) throw GeometryError("no curve was split: pick points on the curves, away from their ends");
               return;
             }
+            const bool shrink = c.a().opt("Shrink") == "Yes";
+            auto small = [shrink](std::vector<TopoDS_Shape> pieces) {
+              if (shrink)
+                for (auto& x : pieces)
+                  try {
+                    x = srf::shrinkTrimmedSrf(x);
+                  } catch (const GeometryError&) {  // a piece that cannot be shrunk stays as it is
+                  }
+              return pieces;
+            };
+            if (c.a().on("Isocurve")) {   // surfaces cut along their own lines through the picked points
+              const std::string way = c.a().opt("Direction").empty() ? "U" : c.a().opt("Direction");
+              const auto ids = c.objects(0);
+              std::map<ObjectId, std::vector<Vec3>> at;
+              for (const Vec3& p : c.points(1)) {
+                ObjectId best = kNoObject;
+                double far = 1e300;
+                for (auto id : ids) {
+                  auto o = c.doc().get(id);
+                  if (o->kind() != GeomKind::Surface && o->kind() != GeomKind::PolySurface) continue;
+                  if (const double d = (geom::closestPoint(o->shape, p) - p).length(); d < far) far = d, best = id;
+                }
+                if (best == kNoObject) throw GeometryError("Isocurve splits surfaces");
+                at[best].push_back(p);
+              }
+              for (auto& [id, points] : at) replaceByPieces(c, id, small(srf::splitAtIsocurves(c.doc().get(id)->shape, points, way)));
+              return;
+            }
             std::vector<TopoDS_Shape> cutters;
             for (auto id : c.objects(1)) cutters.push_back(c.doc().get(id)->shape);
             int uncut = 0, done = 0;
@@ -995,7 +1023,7 @@ void registerBuiltinCommands(CommandRegistry& r) {
                 if (!t.IsSame(cur->shape)) tools.push_back(mesh::isMesh(t) ? mesh::toBrep(*mesh::of(t), true) : t);
               replaceByPieces(c, id, cur->kind() == GeomKind::Curve
                                          ? drafting::splitCurve(cur->shape, tools)
-                                         : srf::splitSurface(cur->shape, tools, c.cplane().normal()));
+                                         : small(srf::splitSurface(cur->shape, tools, c.cplane().normal())));
               ++done;
             } catch (const GeometryError& e) {   // one object that is not crossed does not stop the others
               ++uncut, why = e.what();
@@ -1010,9 +1038,11 @@ void registerBuiltinCommands(CommandRegistry& r) {
         return s;
       }
       if (a.has("1")) return std::nullopt;
-      InputSpec s = a.on("Point") ? pts("Points on the curves to split at", 1) : objs("Cutting objects");
+      const bool iso = a.on("Isocurve");
+      InputSpec s = a.on("Point") ? pts("Points on the curves to split at", 1) : iso ? pts("Points on the surface to split through", 1) : objs("Cutting objects");
       s.key = "1";
-      if (!a.on("Point")) s.options = {OptionSpec::action("Point")};
+      if (iso) s.options = {OptionSpec::list("Direction", {"U", "V", "Both"}, "U"), OptionSpec::toggle("Shrink", false)};
+      else if (!a.on("Point")) s.options = {OptionSpec::action("Point"), OptionSpec::action("Isocurve"), OptionSpec::toggle("Shrink", false)};
       return s;
     };
     add(r, std::move(d));

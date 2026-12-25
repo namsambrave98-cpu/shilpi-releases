@@ -163,3 +163,17 @@ TEST_CASE("ArcBlend ratio and join; FilletSrf without trimming") {
   run(d, "ArcBlend " + ref(a) + " " + ref(b) + " Join=Yes Ratio=1");
   CHECK(d.objectCount() == n - 1);
 }
+
+TEST_CASE("Split a surface along its isocurves") {
+  Document d;
+  auto r = run(d, "Rectangle 0,0 10,20")[0];
+  d.clearSelection();
+  auto face = run(d, "PlanarSrf " + ref(r) + " enter")[0];
+  const auto n = d.objectCount();
+  d.clearSelection();
+  auto pieces = run(d, "Split " + ref(face) + " enter Isocurve 4,10 Direction=Both Shrink=Yes enter");
+  CHECK(d.objectCount() == n + 3);
+  double all = 0;
+  for (auto id : pieces) all += geom::area(d.get(id)->shape);
+  CHECK(all == doctest::Approx(200).epsilon(0.001));
+}
