@@ -27,7 +27,8 @@ TopoDS_Shape edgeSrf(const std::vector<TopoDS_Shape>& curves);
 // Surface through a network of curves in two directions.
 TopoDS_Shape networkSrf(const std::vector<TopoDS_Shape>& curves);
 // Surface fitted through curves and points (untrimmed).
-TopoDS_Shape patch(const std::vector<TopoDS_Shape>& curvesAndPoints, int spans = 10, bool trim = true);
+// `note` gets a word where Trim was asked for and the patch could not be trimmed.
+TopoDS_Shape patch(const std::vector<TopoDS_Shape>& curvesAndPoints, int spans = 10, bool trim = true, std::string* note = nullptr);
 // Surface from 3 or 4 corner points.
 TopoDS_Shape srfPt(const std::vector<Vec3>& corners);
 // Extrude surfaces into solids (or open polysurfaces when the surface is open on its own).
@@ -121,7 +122,7 @@ std::vector<TopoDS_Shape> createUVCrv(const TopoDS_Shape& surface);    // trim c
 std::pair<double, double> evaluateUV(const TopoDS_Shape& surface, const Vec3& p);
 TopoDS_Shape srfPtGrid(const std::vector<Vec3>& points, int rows);    // a surface through rows of points
 // Heightfield: a surface from an image's brightness; size in mm, height for white.
-TopoDS_Shape heightfield(const std::string& imagePath, const Vec3& corner, double width, double depth, double height,
+TopoDS_Shape heightfield(const std::string& imagePath, const Plane& on, double width, double depth, double height,
                          int samplesU, int samplesV);
 
 
@@ -136,6 +137,10 @@ TopoDS_Shape splitFace(const TopoDS_Shape& owner, const TopoDS_Shape& face, cons
                        const Vec3& direction);  // curves projected along direction cut that face only
 TopoDS_Shape splitEdge(const TopoDS_Shape& owner, const TopoDS_Shape& edge, const Vec3& at);
 TopoDS_Shape mergeEdge(const TopoDS_Shape& owner);  // edges that meet smoothly along one face become one
+// Only the picked edge and what runs on smoothly from its ends.
+TopoDS_Shape mergeEdge(const TopoDS_Shape& owner, const TopoDS_Shape& picked);
+// deform for a single untrimmed surface with its edges held where they are; null for anything else.
+TopoDS_Shape deformInside(const TopoDS_Shape& s, const std::function<Vec3(const Vec3&)>& f, int refine);
 TopoDS_Shape drape(const std::vector<TopoDS_Shape>& targets, const Vec3& corner0, const Vec3& corner1,
                    const Vec3& down, int samplesU, int samplesV);
 // A single surface at this degree with few control points, within the tolerance or not at all. Trims stay.

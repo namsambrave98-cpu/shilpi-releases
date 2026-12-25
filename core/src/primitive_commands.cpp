@@ -221,9 +221,12 @@ std::vector<Vec3> rectangleOf(const Answers& a) {
     const Vec3 q = a.point("b");
     Vec3 side;
     if (a.on("Vertical")) side = cp.normal() * rise(a, "size", q);
-    else {
-      const Vec3 across = cp.normal().cross(along(cp, q - p)).normalized();
-      side = across * (a.isNumber("size") ? a.number("size") : (a.point("size") - p).dot(across));
+    else if (a.isNumber("size")) {
+      side = cp.normal().cross(along(cp, q - p)).normalized() * a.number("size");
+    } else {
+      // The third point says which way the other side goes, up and down too.
+      const Vec3 edge = (q - p).normalized(), to = a.point("size") - p;
+      side = to - edge * to.dot(edge);
     }
     return {p, q, q + side, p + side};
   }

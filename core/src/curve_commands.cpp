@@ -1167,7 +1167,10 @@ void registerCurveCommands(CommandRegistry& r) {
       if (reach <= 0) throw GeometryError("the distance has to be more than zero");
       auto fall = [](double t) { return t >= 1 ? 0.0 : (1 - t * t) * (1 - t * t); };
       if (!surface) return softCurve(o->shape, from, by, reach, a.on("FixEnds"));
-      return srf::deform(o->shape, [=](const Vec3& p) { return p + by * fall((p - from).length() / reach); }, 32);
+      const std::function<Vec3(const Vec3&)> pull = [=](const Vec3& p) { return p + by * fall((p - from).length() / reach); };
+      if (a.on("FixEnds"))  // the edges of a single untrimmed surface stay where they are
+        if (TopoDS_Shape held = srf::deformInside(o->shape, pull, 32); !held.IsNull()) return held;
+      return srf::deform(o->shape, pull, 32);
     };
     d.preview = [make](CommandContext& c, CommandPreview& out) {
       if (c.a().isPoint("to")) out.shapes.push_back(make(c.a()));

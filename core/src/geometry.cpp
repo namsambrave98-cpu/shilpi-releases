@@ -1,4 +1,5 @@
 #include "analytic.hpp"
+#include <BRepOffsetAPI_MakePipeShell.hxx>
 #include <akriti/document.hpp>
 #include <akriti/geometry.hpp>
 #include <akriti/mesh.hpp>
@@ -778,6 +779,32 @@ NamedShape pipe(const NamedShape& rail, double radius) {
   gp_Circ circ(gp_Ax2(p, gp_Dir(t)), radius);
   TopoDS_Wire w = BRepBuilderAPI_MakeWire(BRepBuilderAPI_MakeEdge(circ).Edge()).Wire();
   TopoDS_Face f = BRepBuilderAPI_MakeFace(w, true).Face();
+  // A rail with corners: the kernel's plain pipe is only for smooth ones, so mitre it.
+  bool corners = false;
+  {
+    gp_Vec last;
+    bool first = true;
+    for (BRepTools_WireExplorer x(spine); x.More(); x.Next()) {
+      BRepAdaptor_Curve q(x.Current());
+      const bool back = x.Current().Orientation() == TopAbs_REVERSED;
+      gp_Pnt at;
+      gp_Vec from, to;
+      q.D1(back ? q.LastParameter() : q.FirstParameter(), at, from);
+      q.D1(back ? q.FirstParameter() : q.LastParameter(), at, to);
+      if (back) from.Reverse(), to.Reverse();
+      if (!first && last.Magnitude() > kTol && from.Magnitude() > kTol && last.Angle(from) > 1e-3) corners = true;
+      last = to, first = false;
+    }
+  }
+  if (corners) {
+    BRepOffsetAPI_MakePipeShell ps(spine);
+    ps.SetMode(Standard_False);
+    ps.SetTransitionMode(BRepBuilderAPI_RightCorner);
+    ps.Add(w);
+    ps.Build();
+    require(ps.IsDone() && ps.MakeSolid(), "the pipe failed; the radius may be too large for the corners");
+    return fresh(ps.Shape(), "pipe");
+  }
   BRepOffsetAPI_MakePipe mk(spine, f);
   mk.Build();
   require(mk.IsDone(), "the pipe failed; the radius may be too large for the bends");
@@ -897,7 +924,10 @@ NamedShape shell(const NamedShape& s, double thickness, const std::vector<std::s
     // No open faces: a closed hollow solid. OCCT's thick solid would return only the inner offset here,
     // so build the void ourselves: the outer shell plus the inward offset shell, reversed.
     BRepOffsetAPI_MakeOffsetShape off;
-    off.PerformByJoin(s.shape, -std::abs(thickness), 1e-5, BRepOffset_Skin, false, false, GeomAbs_Arc, false, work::Progress().range());
+    // Sharp where the walls meet; rounded only where the kernel cannot do it sharp.
+    off.PerformByJoin(s.shape, -std::abs(thickness), 1e-5, BRepOffset_Skin, false, false, GeomAbs_Intersection, false, work::Progress().range());
+    work::check();
+    if (!off.IsDone()) off.PerformByJoin(s.shape, -std::abs(thickness), 1e-5, BRepOffset_Skin, false, false, GeomAbs_Arc, false, work::Progress().range());
     work::check();
     require(off.IsDone(), "the shell failed; try a thinner wall");
     BRep_Builder bb;
@@ -908,7 +938,10 @@ NamedShape shell(const NamedShape& s, double thickness, const std::vector<std::s
     return {solid, propagateNames({s}, solid, static_cast<BRepBuilderAPI_MakeShape*>(nullptr), nextTag("shell"))};
   }
   BRepOffsetAPI_MakeThickSolid mk;
-  mk.MakeThickSolidByJoin(s.shape, faces, -std::abs(thickness), 1e-5, BRepOffset_Skin, false, false, GeomAbs_Arc, false, work::Progress().range());
+  mk.MakeThickSolidByJoin(s.shape, faces, -std::abs(thickness), 1e-5, BRepOffset_Skin, false, false, GeomAbs_Intersection, false, work::Progress().range());
+  work::check();
+  if (!mk.IsDone() || !BRepCheck_Analyzer(mk.Shape()).IsValid())
+    mk.MakeThickSolidByJoin(s.shape, faces, -std::abs(thickness), 1e-5, BRepOffset_Skin, false, false, GeomAbs_Arc, false, work::Progress().range());
   work::check();
   mk.Build();
   require(mk.IsDone(), "the shell failed; try a thinner wall");

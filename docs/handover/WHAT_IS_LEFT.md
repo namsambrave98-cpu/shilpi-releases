@@ -137,20 +137,9 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 
 ### Faults: wrong output or lost data
 
-- ExtrudeSrfAlongCrv on a curved path uses only the outer border: holes in the surface are lost [High] - core/src/surfaces.cpp, `extrudeAlongCurve`
-- ExtrudeCrvAlongCrv and ExtrudeSrfAlongCrv on a curved path hold the up direction but still turn the profile, which Rhino does not; a path that runs straight up has no valid frame (not run) [High] - core/src/surfaces.cpp, `extrudeAlongCurve`
-- Patch passes Spans as the largest degree of the fill, not as spans, when Trim=Yes (not run) [High] - core/src/surfaces.cpp, `patch`
-- Patch: Trim=Yes with a second closed curve, or when the fill fails, gives an untrimmed patch without saying so [High] - core/src/surfaces.cpp, `patch`
-- Pipe: a rail with corners goes to the kernel's plain pipe, which is meant for smooth rails (not run); Cap=Round joins balls by a boolean that can fail on tight bends [High] - core/src/geometry.cpp, `pipe`
-- EdgeSrf, Fin and Ribbon turn a joined curve with corners into one smooth curve, so the edge does not follow it; `nurbs::wholeCurve` is exact [High] - core/src/surfaces.cpp, `bspline`
-- Heightfield always lies on world XY, whatever the construction plane [Medium] - core/src/surfaces.cpp, `heightfield`
-- Plane 3Point keeps the side level with the construction plane, so a tilted plane cannot be made [Medium] - core/src/primitive_commands.cpp, `rectangleOf`
-- SrfPt does not finish at the fourth corner; a fifth click makes the whole command fail [Medium] - core/src/builtin_commands.cpp
-- Drape loads the whole model again for each of 1,600 samples, which is very slow, and may miss meshes (not run) [Medium] - core/src/surfaces.cpp, `drape`
+- Pipe: Cap=Round joins balls by a boolean that can fail on tight bends [Medium] - core/src/geometry.cpp, `pipe`
 - DevLoft gives a surface that is not developable without saying so where no exact ruling exists [Medium] - core/src/surfaces.cpp
-- Fin: the rulings lean away from the normal on unevenly spaced curves, and the top edge loses corners [Medium] - core/src/surfaces.cpp, `fin`
 - NetworkSrf splits the two directions by which curves touch the first one: wrong when that one touches a neighbour of its own direction (at a pole); it falls back to a looser fit silently [Medium] - core/src/surfaces.cpp, `networkSrf`
-- PlanarSrf gives several separate regions as one object [Medium] - core/src/geometry.cpp, `planarSurface`
 
 ### High
 
@@ -160,7 +149,6 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - NetworkSrf: position only at the edges; continuity, tolerances, manual sorting and a preview are missing [High] - core/src/surfaces.cpp; core/src/nurbs_network.cpp
 - Patch: Stiffness, tangency, separate U and V, starting surface, sample spacing, meshes and point clouds, and a preview are missing [High] - core/src/surfaces.cpp
 - ExtrudeCrv: goes square to the curve's own plane now; ToBoundary, SetBasePoint, SplitAtTangents and Direction as an option are missing [High] - core/src/builtin_commands.cpp
-- ExtrudeCrvAlongCrv and ExtrudeSrfAlongCrv: Solid for closed curves, SubCurve, the end of the path that was picked, DeleteInput and a preview are missing [High] - core/src/builtin_commands.cpp
 - ExtrudeCrvTapered and ExtrudeSrfTapered: open curves, corner styles, FlipAngle, drag for the distance and a preview are missing [High] - core/src/builtin_commands.cpp
 - RailRevolve: exact now; Enter for the axis, ScaleHeight and a preview are missing [High] - core/src/builtin_commands.cpp
 - Revolve: Enter at the end of the axis is refused; start angle and Deformable are missing [High] - core/src/builtin_commands.cpp
@@ -194,12 +182,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 
 - UnrollSrf refuses any NURBS surface, developable lofts included, saying it is curved two ways; it also unrolls each face apart [High] - core/src/surfaces.cpp, `unrollSrf`
 - DraftAngleAnalysis turns the normal towards the viewer first and measures from world Z, so an open surface changes colour with the side you look from and an undercut can read as good draft [High] - render/src/shaders.hpp
-- Shell uses rounded offsets, which matters at inward edges (OffsetSrf is sharp by default now) [High] - core/src/geometry.cpp, `shell`
 - BlendEdge gives a plain round, not a curvature-continuous one, where blends meet or end on curved faces (it says so afterwards) [High] - core/src/modelling.cpp, `blendEdge`
-- ExtendSrf turns a flipped surface back to its old side, and removes all trims without asking [Medium] - core/src/surfaces.cpp, `extendSrf`
-- SoftEditSrf offers FixEnds but does not read it for surfaces: the edges move anyway [Medium] - core/src/curve_commands.cpp, `soft`
-- MergeEdge ignores the edge you mean and merges the whole object; MergeAllEdges says it merges faces but does not [Medium] - core/src/surfaces.cpp
-- FilletSrf and ChamferSrf sew at 0.0001 of the object's size: about 1 mm on a 10 m part [Medium] - core/src/surfaces.cpp, `filletSrf`
 
 ### High
 
