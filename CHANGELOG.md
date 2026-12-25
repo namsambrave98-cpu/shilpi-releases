@@ -1,6 +1,8 @@
 # Changes
 
 ## Next
+- Added: previews in `Patch`, `RailRevolve`, `Drape`, `Fin`, `Ribbon`, `DevLoft` and the to-a-point, tapered and
+  along-curve extrusions, `Spiral`, `Catenary` and `Parabola`.
 - Changed: `Conic` takes start, end, then apex (`Apex` gives the old order), and its last pick is a point the curve passes
   through, or rho. `Hyperbola` takes centre, focus and end (`Hyperbola Vertex` is the old centre, vertex, end).
 - Added: `Line` Perpendicular, Tangent, Normal, FourPoint and Extension; `InterpCrv` Degree, StartTangent and EndTangent;

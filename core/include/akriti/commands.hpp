@@ -260,6 +260,8 @@ class CommandContext {
 
   // Add a shape on the current layer and select it; returns its id.
   ObjectId addResult(const NamedShape& s, const std::string& name = "");
+  // For a preview: runs on a copy of the model and shows what would be added.
+  void tryOut(const std::function<void(CommandContext&)>& run, CommandPreview& out);
   std::vector<ObjectId> created;  // ids the command added
   std::vector<ObjectId> parts;    // faces, edges or vertices the command picked out for the next one
   std::string resultMessage;
