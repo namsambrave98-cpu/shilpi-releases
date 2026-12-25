@@ -967,7 +967,27 @@ void registerBuiltinCommands(CommandRegistry& r) {
     add(r, {"Intersect", {}, "Curves and points where objects meet", "Surfaces", Persona::All,
             {objs("Objects to intersect", notEmpty, 2)},
             [](CommandContext& c) {
-              for (auto& s : srf::intersect(c.shapes(0))) c.addResult({s, {}});
+              const auto in = c.shapes(0);
+              if (std::none_of(in.begin(), in.end(), mesh::isMesh)) {
+                for (auto& s : srf::intersect(in)) c.addResult({s, {}});
+                return;
+              }
+              std::vector<Mesh> m;
+              for (auto& s : in) {
+                if (auto have = mesh::of(s)) m.push_back(*have);
+                else if (TopExp_Explorer(s, TopAbs_FACE).More())
+                  m.push_back(mesh::fromShape(s, std::clamp(geom::boundingBox(s).diagonal() * 0.001, 1e-4, 20.0), 12, 0, false));
+                else throw GeometryError("a mesh is intersected with meshes and surfaces; curves and points are not supported there yet");
+              }
+              for (std::size_t i = 0; i < m.size(); ++i)
+                for (std::size_t j = i + 1; j < m.size(); ++j)
+                  for (auto& line : mesh::meet(m[i], m[j])) {
+                    auto pts = line;
+                    const bool closed = pts.size() > 3 && (pts.front() - pts.back()).length() < 1e-9;
+                    if (closed) pts.pop_back();
+                    if (pts.size() > 1) c.addResult(geom::polyline(pts, closed));
+                  }
+              if (c.created.empty()) c.resultMessage = "They do not cross";
             }});
     add(r, {"IntersectTwoSets", {}, "Curves and points where objects of one set meet the other", "Surfaces",
             Persona::All, {objs("First set of objects", notEmpty), objs("Second set of objects", notEmpty)},
@@ -1038,7 +1058,7 @@ void registerBuiltinCommands(CommandRegistry& r) {
     add(r, {"InterpCrvOnSrf", {}, "A smooth curve through points, lying on a surface", "Surfaces", Persona::All,
             {srfIn("Surface", false), onPicked(pts("Points on the surface", 2))},
             [](CommandContext& c) { c.addResult({srf::interpCrvOnSrf(c.shapes(0)[0], c.points(1)), {}}); }});
-    add(r, {"UnrollSrf", {"Unroll", "UnrollSrfUV"}, "Lay flat, cylindrical or conical surfaces flat on the XY plane, beside them",
+    add(r, {"UnrollSrf", {"Unroll", "UnrollSrfUV"}, "Lay surfaces that unroll without stretching (flat, cylinder, cone, straight lofts) flat on the XY plane, beside them",
             "Surfaces", Persona::All, {srfIn("Surfaces to unroll")},
             [](CommandContext& c) {
               int skipped = 0;
@@ -1256,7 +1276,9 @@ void registerBuiltinCommands(CommandRegistry& r) {
     add(r, {"DevLoft", {}, "A developable (unrollable) surface between two rails", "Surfaces", Persona::All,
             {crv("First rail", 1, false), crv("Second rail", 1, false), num("Number of rulings", "24")},
             [fresh](CommandContext& c) {
-              c.addResult(fresh(srf::devLoft(c.shapes(0)[0], c.shapes(1)[0], c.integer(2)), "devloft"));
+              std::string note;
+              c.addResult(fresh(srf::devLoft(c.shapes(0)[0], c.shapes(1)[0], c.integer(2), &note), "devloft"));
+              if (!note.empty()) c.resultMessage = note;
             }});
     add(r, {"FitCurveToSurface", {}, "Fit curves onto a surface so they lie on it", "Surfaces", Persona::All,
             {crv("Curves"), srfIn("Surface", false)},

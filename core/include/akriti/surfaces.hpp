@@ -154,7 +154,7 @@ std::vector<SurfaceFrame> frameGrid(const TopoDS_Shape& surface, int uCount, int
 std::vector<TopoDS_Shape> silhouette(const TopoDS_Shape& s, const Vec3& viewDirection);  // outline curves on the object
 TopoDS_Shape connectSrf(const TopoDS_Shape& a, const Vec3& nearEdgeA, const TopoDS_Shape& b, const Vec3& nearEdgeB,
                         TopoDS_Shape& bOut);  // both extended and trimmed to meet; returns a, sets b
-TopoDS_Shape devLoft(const TopoDS_Shape& rail1, const TopoDS_Shape& rail2, int rulings);
+TopoDS_Shape devLoft(const TopoDS_Shape& rail1, const TopoDS_Shape& rail2, int rulings, std::string* note = nullptr);
 TopoDS_Shape fitCurveToSurface(const TopoDS_Shape& curve, const TopoDS_Shape& surface);
 // Edges with a face on one side only.
 int openEdges(const TopoDS_Shape& s);

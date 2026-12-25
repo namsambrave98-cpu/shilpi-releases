@@ -37,9 +37,6 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 
 ## Curves: creation
 
-### Faults: wrong output or lost data
-
-
 ### High
 
 - Line: BothSides, Vertical, Angled and Bisector exist; Tangent, Perpendicular, Normal, FourPoint and Extension are missing [High] - core/src/primitive_commands.cpp
@@ -85,7 +82,6 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 
 - OffsetCrvOnSrf samples a fixed number of points and fits one smooth curve: corners are rounded off [Medium] - core/src/modelling.cpp
 - Fillet, Chamfer and Connect with ExtendArcsBy=Arc extend a free-form curve by an arc of its end curvature, which is neither of Rhino's ways [Medium] - core/src/curve_chain.cpp
-- Intersect: no path for meshes was found though its filter takes them; MeshIntersect works (not run) [Medium] - core/src/surfaces.cpp
 
 ### High
 
@@ -137,7 +133,6 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 ### Faults: wrong output or lost data
 
 - Pipe: Cap=Round joins balls by a boolean that can fail on tight bends [Medium] - core/src/geometry.cpp, `pipe`
-- DevLoft gives a surface that is not developable without saying so where no exact ruling exists [Medium] - core/src/surfaces.cpp
 - NetworkSrf splits the two directions by which curves touch the first one: wrong when that one touches a neighbour of its own direction (at a pole); it falls back to a looser fit silently [Medium] - core/src/surfaces.cpp, `networkSrf`
 
 ### High
@@ -179,8 +174,8 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 
 ### Faults: wrong output or lost data
 
-- UnrollSrf refuses any NURBS surface, developable lofts included, saying it is curved two ways; it also unrolls each face apart [High] - core/src/surfaces.cpp, `unrollSrf`
-- DraftAngleAnalysis turns the normal towards the viewer first and measures from world Z, so an open surface changes colour with the side you look from and an undercut can read as good draft [High] - render/src/shaders.hpp
+- UnrollSrf unrolls each face apart and refuses trimmed free-form surfaces [High] - core/src/surfaces.cpp, `unrollSrf`
+- DraftAngleAnalysis measures from world Z, not the construction plane [Medium] - render/src/shaders.hpp
 - BlendEdge gives a plain round, not a curvature-continuous one, where blends meet or end on curved faces (it says so afterwards) [High] - core/src/modelling.cpp, `blendEdge`
 
 ### High
@@ -238,7 +233,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 
 ### Faults: wrong output or lost data
 
-- A bent solid is sewn at a loose tolerance; one that no longer closes comes out as surfaces, and most bending commands do not say so yet [Medium] - core/src/surfaces.cpp, `deform`
+- A bent solid is sewn at a loose tolerance, and CageEdit does not say when one no longer closes [Medium] - core/src/surfaces.cpp, `deform`
 - Bends use a fixed amount of detail (16 spans a face), never measured against the tolerance: too coarse on long parts, too heavy on simple ones, and flat faces become free-form [High] - core/src/surfaces.cpp, `deform`
 - Twist keeps the axis start and turns the end; Rhino's help says the opposite. Compare in Rhino before changing [Medium] - core/src/surfaces.cpp, `twistWarp`
 
@@ -402,10 +397,6 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - AutomaticSubDFromMesh, SubDivide, SubdivideMesh, InsertPoint, RepairSubD, Reflect, Radiate, RemoveCrease (corner marks), MeshToNURB, MeshFromPoints, MeshFromLines, SelSubDEdges, MeshIntersect, face selection by area or angle without highlight
 
 ## Selection, measuring, organising
-
-### Faults: wrong output or lost data
-
-- SelBoundary Crossing still tests meshes by sample points only [Low] - core/src/selection_commands.cpp
 
 ### High
 
