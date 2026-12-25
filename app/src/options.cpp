@@ -397,7 +397,9 @@ void App::optionsWindow() {
       note("0 turns it off. If " AK_APP_NAME " closes by accident, Autosave Recover opens the copy.");
       if (ImGui::Button("New files start as this one")) moreCommand("SaveAsTemplate");
       std::error_code ec;
-      if (const fs::path t = settingsFolder() / "templates" / "Default.akr"; fs::exists(t, ec)) {
+      fs::path t = settingsFolder() / "templates" / "Default.ish";
+      if (!fs::exists(t, ec)) t.replace_extension(".akr");
+      if (fs::exists(t, ec)) {
         ImGui::SameLine();
         if (ImGui::Button("Start empty again")) fs::remove(t, ec);
       }

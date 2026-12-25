@@ -1,4 +1,7 @@
 #include "app.hpp"
+
+#include "bim_addon.hpp"
+#include "lapin_screen.hpp"
 #include "crash.hpp"
 #include "sketch_screen.hpp"
 #include "sculpt_state.hpp"
@@ -7,6 +10,7 @@
 
 #include <akriti/trace.hpp>
 #include <akriti/leave.hpp>
+#include <akriti/link/lapin.hpp>
 #include <akriti/work.hpp>
 #include <akriti/mesh.hpp>
 #include <imgui_internal.h>
@@ -82,7 +86,7 @@ std::vector<FileFilter> openFilters() {
   for (const char* e : {"dwg", "dxf", "akd"})
     if (std::find(all.begin(), all.end(), e) == all.end()) all.push_back(e);
   std::vector<FileFilter> f{{"All supported", all},
-                            {AK_APP_NAME, {"akr"}},
+                            {AK_APP_NAME, {"ish", "akr"}},
                             {"Drawings", {"dwg", "dxf", "akd"}},
                             {"STEP", {"step", "stp"}},
                             {"IGES", {"iges", "igs"}},
@@ -145,6 +149,7 @@ App::App(render::Gpu& gpu, GLFWwindow* window)
   loadBars();
   setPersona(Persona::Model);
   nodeEditor_ = std::make_unique<NodeEditor>(graph_);
+  ak::link::registerLapinCommands();
   at("Grasshopper");
   grasshopper_ = std::make_unique<GrasshopperPanel>(doc_, [this](const std::string& m) { print(m); });
   reverse_ = std::make_unique<ReversePanel>(doc_, [this](const std::string& m) { print(m); }, [this](const std::string& c) { runCommandLine(c); });
@@ -172,6 +177,7 @@ App::~App() = default;
 // Closed in the ordinary way: what was not saved was let go on purpose.
 void App::goodbye() {
   if (sketch_) sketch_->finish();
+  if (lapin_) lapin_->finish();
   std::error_code ec;
   if (autosaved_) std::filesystem::remove(autosaved_->first, ec);
   savePrefs();
@@ -191,7 +197,7 @@ bool App::rescue(const std::string& mark, bool* model) {
         d.editState("Copy", [&](Document::State& s) { s = p->doc.state(); });
         if (!p->graph.empty()) d.setNote("akriti.graph", p->graph);
         std::filesystem::create_directories(autosavePath().parent_path());
-        io::saveAkr(d, (autosavePath().parent_path() / ("Drawing-model-" + std::to_string(key) + mark + ".akr")).string());
+        io::saveAkr(d, (autosavePath().parent_path() / ("Drawing-model-" + std::to_string(key) + mark + ".ish")).string());
         kept = true;
       } catch (const std::exception& e) {
         trace::note(std::string("another open model could not be kept: ") + e.what());
@@ -283,6 +289,7 @@ void App::print(const std::string& line) {
 
 void App::setPersona(Persona p) {
   leaveSketch();
+  if (persona_ == Persona::Bim && p != Persona::Bim) leaveLapin();
   if (p != Persona::Model) sculptFinish(true);
   const bool to2d = p == Persona::Draft, from2d = persona_ == Persona::Draft;
   // Both screens are looks at one file: what changed on the one being left goes to the other.
@@ -679,7 +686,17 @@ void App::frame() {
     doSketchGrab(what, frame);
   }
   if (sketchOn_) {
+    if (lapin_) lapin_->hide();
     sketchFrame();
+    savePrompt();
+    return;
+  }
+  if (persona_ == Persona::Bim && !lapinPage().installed()) {  // Shilpi's own BIM screen, with the add-on on offer
+    if (!addon_) addon_ = std::make_unique<BimAddon>();
+    if (addon_->draw()) lapinPage().look();
+  }
+  if (persona_ == Persona::Bim && lapinPage().installed()) {
+    lapinFrame();
     savePrompt();
     return;
   }

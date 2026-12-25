@@ -466,6 +466,13 @@ void Document::setNote(const std::string& key, const std::string& value) {
   touch();
 }
 
+void Document::setBimModel(std::string bytes) {
+  if (bytes.empty() && !bim_) return;
+  bim_ = bytes.empty() ? nullptr : std::make_shared<const std::string>(std::move(bytes));
+  ++contentCounter_;
+  notify();
+}
+
 void Document::removeNote(const std::string& key) {
   if (!state_.notes.count(key)) return;
   AutoTx tx(*this, "Note");

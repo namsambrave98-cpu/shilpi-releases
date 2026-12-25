@@ -3,10 +3,12 @@
 // two heights. tools/grasshopper has a second stand-in that runs the plug-in's own code.
 #include <doctest.h>
 
+#include <akriti/bim_view.hpp>
 #include <akriti/commands.hpp>
 #include <akriti/geometry.hpp>
 #include <akriti/io.hpp>
 #include <akriti/link/grasshopper.hpp>
+#include <akriti/link/lapin.hpp>
 #include <akriti/link/loopback.hpp>
 
 #include <TopExp_Explorer.hxx>
@@ -387,3 +389,53 @@ TEST_CASE("link: with the plug-in's code on the other side" * doctest::skip(std:
   CHECK(geom::boundingBox(doc.get(liveIn(doc)[0])->shape).max.x == doctest::Approx(900).epsilon(0.001));
 }
 #endif
+
+TEST_CASE("the Lapin link: base64, the engine's frames and the command") {
+  CHECK(ak::link::base64("Man", 3) == "TWFu");
+  CHECK(ak::link::base64("Ma", 2) == "TWE=");
+  CHECK(ak::link::base64("M", 1) == "TQ==");
+  CHECK(ak::link::lapinMessage("{}") == "{}");
+  const std::string frame = std::string("LPF1") + std::string("\x04\0\0\0", 4) + "{  }" + "buffers";
+  CHECK(ak::link::lapinMessage(frame) == "{  }");
+  ak::link::registerLapinCommands();
+  CHECK(ak::CommandRegistry::instance().find("SendToLapin") != nullptr);
+}
+
+// With a real Lapin engine running (.github/workflows/bim-addon.yml): the calls Shilpi makes of it.
+TEST_CASE("the Lapin link: a wall into a real engine, the model kept and shown" * doctest::skip(std::getenv("LAPIN_PORT") == nullptr)) {
+  namespace fs = std::filesystem;
+  const int port = std::atoi(std::getenv("LAPIN_PORT"));
+  const fs::path dir = fs::temp_directory_path() / "shilpi-bim-test";
+  fs::create_directories(dir);
+  auto engine = ak::link::LapinEngine::connect(port, 2000);
+  REQUIRE(engine != nullptr);
+  ak::link::registerLapinCommands();
+  ak::link::BimSync sync(std::move(engine), (dir / "model.lapin").string());
+  sync.load(nullptr);
+  CHECK_FALSE(sync.pull().has_value());  // an empty project is no model
+
+  ak::Document doc;
+  auto say = [](const std::string& m) { MESSAGE(m); };
+  ak::CommandSession::runLine(doc, "Wall 0,0 4000,0", ak::Plane::worldXY(), say);
+  REQUIRE(doc.objectCount() > 0);
+  ak::CommandSession::runLine(doc, "SendToLapin", ak::Plane::worldXY(), say);
+  CHECK(doc.objectCount() == 0);
+  const auto model = sync.pull();
+  REQUIRE(model.has_value());
+  const auto state = sync.engine().state();
+  CHECK(state.elements > 0);
+  REQUIRE_FALSE(state.storeys.empty());
+
+  const std::string step = (dir / "model.step").string();
+  CHECK(sync.engine().exportStep(step) > 0);
+  std::vector<ak::bim::Storey> storeys;
+  for (auto& [name, metres] : state.storeys) storeys.push_back({name, metres * 1000});
+  CHECK(ak::bim::showModel(doc, step, storeys) > 0);
+  CHECK(doc.objectCount() > 1);  // the solid and its plan lines
+
+  sync.load(nullptr);
+  CHECK(sync.engine().state().elements == 0);
+  sync.load(&*model);
+  CHECK(sync.engine().state().elements == state.elements);
+  CHECK_FALSE(sync.pull().has_value());  // opening it changed nothing
+}

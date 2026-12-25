@@ -28,7 +28,7 @@ Windows builds are cross-compiled from Linux: `docs/handover/BUILD_AND_RELEASE.m
   and `python/` stay free of OS and CPU headers (`tools/check_core_portability.py`).
 - Save: DWG from Draft 2D, Rhino 7 `.3dm` from Model 3D by default.
 - Sketch: its own screen, Concepts-like, pen-first, polished.
-- BIM is on hold.
+- BIM is Lapin, run inside Shilpi as an add-on (docs/LAPIN.md). Do not rewrite it in C++.
 
 ## Rules
 
@@ -44,7 +44,7 @@ Windows builds are cross-compiled from Linux: `docs/handover/BUILD_AND_RELEASE.m
 ## Names that still say Akriti (on purpose)
 
 Code namespace and identifiers (`ak::`, `akriti_*` targets, `AKRITI_*` CMake options and environment
-variables), file type `.akr`, the settings folder `%LOCALAPPDATA%\Akriti`, stored secret names,
+variables), old file type `.akr`, the settings folder `%LOCALAPPDATA%\Akriti`, stored secret names,
 `tools/dwg/akriti-dwg.csproj` and `AkritiLink.gha`. The program and everything a user reads is Shilpi.
 Renaming the settings folder or secrets would lose people's settings.
 

@@ -42,7 +42,7 @@ std::string endingOf(const std::string& p) {
   return e;
 }
 bool drawingFile(const std::string& ending) { return ending == ".dwg" || ending == ".dxf" || ending == ".akd"; }
-bool modelFile(const std::string& ending) { return ending == ".3dm" || ending == ".akr"; }
+bool modelFile(const std::string& ending) { return ending == ".3dm" || ending == ".ish" || ending == ".akr"; }
 
 const char* kBase64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 std::string pack(const std::string& s) {
@@ -123,6 +123,7 @@ std::string freeName(const std::string& wanted) {
 
 void App::switchProject(std::uint64_t key) {
   if (key == project_) return;
+  if (persona_ == Persona::Bim) bimPull();
   if (session_.status() == CommandSession::Status::Collecting) session_.cancel();
   analysisDoc_.reset();
   if (project_ && draft_->find(project_)) {
@@ -412,7 +413,7 @@ bool App::writeProject(const std::string& path) {
   std::string& other = toDrawing ? files_.model : files_.drawing;
   const std::string before = mine.empty() ? other : mine;
   if (!before.empty() && !sameStem(before, path)) other.clear();
-  const bool threeD = !onefile::modelOnly(doc_, links_).empty() || !graph_.nodes().empty();
+  const bool threeD = !onefile::modelOnly(doc_, links_).empty() || !graph_.nodes().empty() || doc_.bimModel();
   bool whole = true;   // everything there is, is on disk
   // Said on the screen that saved.
   auto tell = [&](const std::string& m) {
@@ -462,6 +463,7 @@ bool App::writeProject(const std::string& path) {
 
 bool App::saveDocument(bool saveAs) {
   sculptFinish(true);
+  if (persona_ == Persona::Bim) bimPull();
   joinSides(persona_ == Persona::Draft ? Side::Drawing : Side::Model);
   Drawing* k = draft_->find(project_);
   if (!k) return false;
@@ -475,10 +477,11 @@ bool App::saveDocument(bool saveAs) {
     return whole;
   };
   if (!saveAs && !mine.empty()) return write(mine);
-  const FileFilter rhino{"Rhino 7 and newer", {"3dm"}}, akr{AK_APP_NAME, {"akr"}}, dwg{"AutoCAD and GstarCAD 2018 drawing", {"dwg"}},
+  const FileFilter rhino{"Rhino 7 and newer", {"3dm"}}, akr{AK_APP_NAME, {"ish", "akr"}}, dwg{"AutoCAD and GstarCAD 2018 drawing", {"dwg"}},
       dxf{"DXF", {"dxf"}};
   const std::vector<FileFilter> filters = drafting ? std::vector<FileFilter>{dwg, dxf, rhino, akr} : std::vector<FileFilter>{rhino, akr, dwg, dxf};
-  const char* ending = drafting ? ".dwg" : ".3dm";
+  // A file with a BIM model is offered as .ish, the one kind made to hold it.
+  const char* ending = drafting ? ".dwg" : doc_.bimModel() ? ".ish" : ".3dm";
   const std::string from = !mine.empty() ? mine : !files_.model.empty() ? files_.model : !files_.drawing.empty() ? files_.drawing : currentPath_;
   const std::string start = !from.empty() ? withEnding(from, ending)
                                           : (k->name.rfind("Drawing", 0) == 0 ? std::string("untitled") : u8text(u8path(k->name).stem())) + ending;
@@ -497,7 +500,7 @@ void App::openFile(const std::string& path, bool importing) {
   const std::string ending = endingOf(path);
   // Import on the 3D side brings a .3dm or a drawing into the open file; everything else here opens as its own.
   const bool into = importing && persona_ != Persona::Draft && (ending == ".3dm" || DraftUi::handles(path));
-  if (!into && (ending == ".akr" || (ending == ".3dm" && !importing) || DraftUi::handles(path))) {
+  if (!into && (ending == ".akr" || ending == ".ish" || (ending == ".3dm" && !importing) || DraftUi::handles(path))) {
     for (auto key : draft_->drawings()) {
       Drawing* k = draft_->find(key);
       const WorkFiles* f = key == project_ ? &files_ : shelved_.count(key) ? &shelved_[key]->files : nullptr;
@@ -672,6 +675,7 @@ void App::closeTab(std::uint64_t key) {
 
 void App::askFor(std::vector<std::uint64_t> drawings, std::function<void()> then) {
   sculptFinish(true);
+  if (persona_ == Persona::Bim) bimPull();  // what Lapin holds counts as unsaved work too
   unsavedAsk_.clear();
   if (!scripted_)
     for (auto key : drawings)

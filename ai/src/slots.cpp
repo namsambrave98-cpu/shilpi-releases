@@ -107,7 +107,7 @@ std::string saveScript(const std::string& path) {
   const auto dot = path.find_last_of('.');
   std::string e = dot == std::string::npos ? "" : path.substr(dot + 1);
   std::transform(e.begin(), e.end(), e.begin(), [](unsigned char c) { return char(std::tolower(c)); });
-  const bool own = e == "akr" || e == "dwg" || e == "dxf" || e == "akd";
+  const bool own = e == "ish" || e == "akr" || e == "dwg" || e == "dxf" || e == "akd";
   return std::string(own ? "save(" : "exportTo(") + dumpLine(json(path)) + ")";
 }
 

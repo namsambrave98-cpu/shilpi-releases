@@ -105,7 +105,7 @@ void Headless::prepare() {
 
 void Headless::load(const std::string& path) {
   const std::string e = extensionOf(path);
-  if (e == "akr") open(path);
+  if (e == "akr" || e == "ish") open(path);
   else if (draft::isDrawingFile(path)) openDrawing(path);
   else import(path);
   prepare();
@@ -168,12 +168,12 @@ void Headless::import(const std::string& path) {
 void Headless::write(const std::string& path) {
   const std::string e = extensionOf(path);
   prepare();
-  if (e != "akr") {
+  if (e != "akr" && e != "ish") {
     // Without the converter a DXF still holds the model's curves.
     if (draft::isDrawingFile(path) && (e != "dxf" || (draft::dwgReady() && !db_.order().empty()))) {
       const auto left = onefile::modelOnly(doc_, links_).size();
       exportDrawing(path);
-      if (left) remark("This format holds only the 2D drawing: " + std::to_string(left) + " 3D objects are not in it. An .akr file keeps both");
+      if (left) remark("This format holds only the 2D drawing: " + std::to_string(left) + " 3D objects are not in it. An .ish file keeps both");
     } else exportTo(path, false);
     return;
   }

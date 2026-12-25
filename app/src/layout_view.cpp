@@ -625,7 +625,7 @@ bool LayoutsUi::command(const std::string& line) {
     return true;
   }
   if (h == "importlayout") {
-    std::string p = arg.empty() ? openFileDialog("Import layouts from", {{AK_APP_NAME " and Rhino", {"akr", "3dm"}}}) : arg;
+    std::string p = arg.empty() ? openFileDialog("Import layouts from", {{AK_APP_NAME " and Rhino", {"ish", "akr", "3dm"}}}) : arg;
     if (p.empty()) return true;
     run([&] {
       auto other = std::make_unique<Document>();

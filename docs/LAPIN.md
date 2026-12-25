@@ -1,0 +1,42 @@
+# BIM: Lapin inside Shilpi
+
+The BIM screen is [Lapin](https://lapinbim.com) (MIT, C#/.NET engine and a web interface in its own
+window), built from its source and run inside Shilpi's window. Shilpi carries none of its code.
+Windows only. On a Surface the Intel/AMD build runs under Windows' emulation.
+
+## Pieces
+
+| What | Where |
+|---|---|
+| Lapin's window in the BIM screen | `app/src/lapin_screen.cpp` |
+| The model between Lapin and the open file, saving | `app/src/lapin_workspace.cpp` |
+| Calls to Lapin's engine (WebSocket on 127.0.0.1) | `link/src/lapin.cpp`, `lapin_session.cpp` |
+| `SendToLapin` (drawn walls, slabs, columns into BIM elements) | `link/src/lapin_commands.cpp` |
+| 3D solids and plan lines from the model | `core/src/bim_view.cpp` |
+| Getting the add-on | `app/src/bim_addon.cpp`, `packaging/windows/bim-addon.nsi` |
+| Building it, pinned version, patches | `lapin-addon/`, `.github/workflows/bim-addon.yml` |
+
+## How it works
+
+- The `.ish` file holds the BIM model (a `.lapin` project) as `bim`. `.akr` is the older name of the same file.
+- Lapin edits a copy in the temporary folder. Shilpi takes it back on leaving the BIM screen, on saving,
+  on closing, and when Lapin saves (Ctrl+S there saves an open `.ish` with it).
+- Undo in the BIM screen is Lapin's; undo in Shilpi never changes the BIM model.
+- What Lapin's New or Open shows when you leave the screen is what the file then holds.
+- Plans are a cut 1200 mm above each floor; only the lowest floor's layer starts on. They are not Lapin's
+  drawings (no door swings or hatches): for those, use Lapin's own views and export.
+
+## Upgrades
+
+Every Monday the workflow tries the newest Lapin when it has moved past `lapin-addon/PIN` and lists what is
+new in the run's summary. To accept it, put that commit in `PIN` and publish the new add-on.
+
+## Publishing the add-on (needs the owner's yes)
+
+Create a release tagged `bim-addon` with `Shilpi-BIM-win-x64.zip` and `.sha256` from the workflow run.
+Until then "Download and install" says it is not published; "Install from a zip file" works.
+
+## Not tested
+
+Nothing here has run on a real Windows PC: the embedded window (typing, focus, screen scaling), starting
+Lapin, finding its engine, and installing the add-on.

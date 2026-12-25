@@ -1,6 +1,10 @@
 # Changes
 
 ## Next
+- BIM screen: with the BIM add-on (Lapin, free and open source) the whole of Lapin runs inside Shilpi on Windows.
+  The BIM model is kept inside the `.ish` file and shows locked in 3D and as plan lines in 2D.
+  `SendToLapin` turns walls, slabs and columns drawn in Shilpi into BIM elements. Not yet tried on a real PC.
+- Shilpi's own file type is now `.ish`; `.akr` files still open.
 - Added: OffsetSrf can go through a picked point (ThroughPoint); ToSubD can crease where a mesh is unwelded
   (CreaseBy=Weld).
 - Changed: UnrollSrf keeps the faces of a polysurface joined along their edges where the flat pieces do not overlap

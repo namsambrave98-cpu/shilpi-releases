@@ -724,9 +724,9 @@ class Script {
     if (f == "save") {
       std::string p = textOf(a, 0, "a path");
       if (p.empty()) p = h_.filePath().empty() ? h_.drawingPath() : h_.filePath();
-      if (p.empty()) throw ToolError("This has never been saved: give the full path of a new .akr file");
+      if (p.empty()) throw ToolError("This has never been saved: give the full path of a new .ish file");
       const std::string e = extensionOf(p);
-      if (e != "akr" && !h_.ownsModel(e) && !isDrawingFile(p)) throw ToolError("save() writes .akr, and .dwg, .dxf or .akd for the 2D drawing; exportTo() writes other formats");
+      if (e != "ish" && e != "akr" && !h_.ownsModel(e) && !isDrawingFile(p)) throw ToolError("save() writes .ish (or .akr), and .dwg, .dxf or .akd for the 2D drawing; exportTo() writes other formats");
       saveTo = h_.trusted() ? trustedPath(p) : fileUse(true, p).path;
       if (!h_.trusted()) mayUse(fileUse(true, p));
       saves = true;
@@ -812,10 +812,10 @@ class Script {
 
   json openFile(std::string p, bool into) {
     const std::string e = extensionOf(p);
-    if (e != "akr" && !isDrawingFile(p) && !has(io::importExtensions(), e)) throw ToolError(AK_APP_NAME " does not read ." + plainText(e, 12) + " files");
+    if (e != "ish" && e != "akr" && !isDrawingFile(p) && !has(io::importExtensions(), e)) throw ToolError(AK_APP_NAME " does not read ." + plainText(e, 12) + " files");
     if (changed()) throw ToolError("open() has to come before any change");
     const bool model = !into && h_.ownsModel(e);
-    if (into && (e == "akr" || isDrawingFile(p))) throw ToolError("." + e + " files open as files of their own; {import:true} is for the others");
+    if (into && (e == "ish" || e == "akr" || isDrawingFile(p))) throw ToolError("." + e + " files open as files of their own; {import:true} is for the others");
     if (h_.trusted()) p = trustedPath(p);
     else {
       FileUse u = fileUse(false, p);

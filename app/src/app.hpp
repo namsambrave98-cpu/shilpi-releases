@@ -45,9 +45,15 @@ namespace ak::py {
 class ScriptHost;
 }
 
+namespace ak::link {
+class BimSync;
+}
+
 namespace ak::app {
 
 class SketchScreen;
+class LapinScreen;
+class BimAddon;
 
 // Screen sizes below are for a 100% display; on a 200% one (a Surface) they double.
 inline float uiPx() { return ImGui::GetFontSize() / 15.0f; }
@@ -604,6 +610,19 @@ class App {
   SketchScreen& sketchPage();
   std::unique_ptr<SketchScreen> sketch_;
   bool sketchOn_ = false;
+  // The BIM screen as Lapin (lapin_workspace.cpp).
+  LapinScreen& lapinPage();
+  void lapinFrame();
+  void leaveLapin();                      // takes its model back and hides it
+  bool bimReady();                        // Lapin is up and holds this file's BIM model
+  bool bimPull();                         // takes Lapin's model into this file; true when it changed
+  std::unique_ptr<LapinScreen> lapin_;
+  std::unique_ptr<link::BimSync> bim_;
+  std::unique_ptr<BimAddon> addon_;
+  std::uint64_t bimProject_ = 0;          // the drawing whose model Lapin holds
+  std::shared_ptr<const std::string> bimLoaded_;
+  std::filesystem::file_time_type bimSaved_{};
+  double bimNext_ = 0;
   void runCommandLine(const std::string& line);
   void toggleHistory();  // the Record History pane and menu item
   void startCommand(const std::string& name);

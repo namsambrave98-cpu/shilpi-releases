@@ -1,0 +1,91 @@
+// Shilpi's link to Lapin (lapinbim.com, MIT): the open Lapin's engine takes JSON calls over a
+// WebSocket on 127.0.0.1. Shilpi only talks to it and carries none of its code.
+#pragma once
+
+#include <cstddef>
+#include <functional>
+#include <memory>
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace ak::link {
+
+// A small WebSocket client for this computer only (no TLS, no extensions).
+class LapinSocket {
+ public:
+  // Connects and does the handshake; nullptr when nothing there answers as a WebSocket.
+  static std::unique_ptr<LapinSocket> open(int port, int timeoutMs);
+  ~LapinSocket();
+  LapinSocket(const LapinSocket&) = delete;
+  LapinSocket& operator=(const LapinSocket&) = delete;
+
+  bool send(const std::string& text);
+  // The next whole message, text or binary. false: closed, broken, too large or nothing in time.
+  bool receive(std::string& out, int timeoutMs);
+
+ private:
+  struct Impl;
+  explicit LapinSocket(std::unique_ptr<Impl> impl);
+  std::unique_ptr<Impl> d_;
+};
+
+// The JSON of one engine message: the header of an "LPF1" frame, or the text message as it is.
+std::string lapinMessage(const std::string& message);
+
+std::string base64(const void* data, std::size_t size);
+
+// One Lapin engine on this computer. Every call throws std::runtime_error when it fails.
+class LapinEngine {
+ public:
+  // nullptr when no Lapin engine answers on that port.
+  static std::unique_ptr<LapinEngine> connect(int port, int timeoutMs = 300);
+  ~LapinEngine();
+
+  struct State {
+    bool dirty = false;
+    std::string path;  // the open project's file, empty for a new one
+    int elements = 0;  // things standing on a storey
+    std::vector<std::pair<std::string, double>> storeys;  // name, elevation in metres
+  };
+  State state();
+  void fresh();                             // a new, empty project
+  void open(const std::string& file);       // a .lapin file
+  void save(const std::string& file);
+  int exportStep(const std::string& file);  // every element as STEP; the number of solids
+  // IFC bytes into the open project; returns what to tell the person.
+  std::string importIfc(const std::string& bytes, std::vector<std::string>& notes);
+
+ private:
+  struct Impl;
+  explicit LapinEngine(std::unique_ptr<Impl> impl);
+  std::unique_ptr<Impl> d_;
+};
+
+// Keeps one BIM model (the bytes of a .lapin project) and the project open in an engine in step.
+// The engine works on a file of its own, `workFile`; Shilpi's file holds the bytes.
+class BimSync {
+ public:
+  BimSync(std::unique_ptr<LapinEngine> engine, std::string workFile);
+  // Opens this model in the engine; a new project when there is none.
+  void load(const std::string* model);
+  // The model's bytes when they differ from what was last loaded or pulled, else nothing.
+  std::optional<std::string> pull();
+  LapinEngine& engine() { return *engine_; }
+  const std::string& workFile() const { return file_; }
+
+ private:
+  std::unique_ptr<LapinEngine> engine_;
+  std::string file_;
+  std::string last_;  // the bytes both sides agree on
+};
+
+// How the app gets SendToLapin an engine that holds the open file's model (`port` returns 0 when
+// there is none), and takes the model back afterwards. Without them Lapin's usual ports are tried.
+void setLapinHooks(std::function<int()> port, std::function<void()> done);
+
+// Adds the SendToLapin command (once).
+void registerLapinCommands();
+
+}  // namespace ak::link

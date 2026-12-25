@@ -52,7 +52,7 @@ add_library(akriti_core
   src/make2d_commands.cpp
   src/note_json.cpp
   src/sheets.cpp
-  src/bim.cpp
+  src/bim.cpp src/bim_view.cpp
   src/surfaces.cpp
   src/flow.cpp
   src/review_commands.cpp
