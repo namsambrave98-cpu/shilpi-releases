@@ -196,7 +196,9 @@ void registerReviewCommands(CommandRegistry& r) {
                         Opt style = Opt::list("Style", styles, "Normal");
                         style.sameAs = {{"Smooth", "Normal"}};  // what it was called before
                         std::vector<Opt> o{style, Opt::toggle("Closed", false, false).as("Closed, back to the first curve"), Opt::toggle("CapEnds", false, false).as("Cap flat ends"),
-                                           Opt::list("Sections", {"AsDrawn", "Rebuild", "Refit"}, "AsDrawn").as("Curves")};
+                                           Opt::list("Sections", {"AsDrawn", "Rebuild", "Refit"}, "AsDrawn").as("Curves"),
+                                           Opt::list("Seams", {"Automatic", "AsDrawn"}, "Automatic").as("Seams and directions"),
+                                           Opt::number("FlipCurve", "0").as("Turn round curve number")};
                         if (a.opt("Sections") == "Rebuild") o.push_back(Opt::number("Points", "10").as("Control points"));
                         if (a.opt("Sections") == "Refit") o.push_back(Opt::number("Tolerance", "0.01"));
                         return o;
@@ -225,6 +227,8 @@ void registerReviewCommands(CommandRegistry& r) {
       using S = nurbs::LoftStyle;
       o.style = w == "Loose" ? S::Loose : w == "Tight" ? S::Tight : w == "Straight" ? S::Straight : w == "Uniform" ? S::Uniform : S::Normal;
       o.closed = a.on("Closed");
+      o.asDrawn = a.opt("Seams") == "AsDrawn";
+      o.flip = int(std::lround(a.num("FlipCurve", 0)));
       const bool cap = a.on("CapEnds") && !o.closed;
       if (cap && open) throw GeometryError("only lofts of closed curves have ends to cap");
       const TopoDS_Shape made = solidIfClosed(nurbs::loftSurface(s, o, toleranceOf(c.doc())));
@@ -242,7 +246,8 @@ void registerReviewCommands(CommandRegistry& r) {
     d.inputs = {curves("Rail", 1, false), sections, choice("Cap the ends", {"Yes", "No"}, "Yes")};
     d.next = reviewed({{"rail", curves("Rail", 1, false)}, {"obj", sections}},
                       [](const Answers& a) {
-                        std::vector<Opt> o{Opt::list("Frame", {"Freeform", "Roadlike"}, "Freeform").as("Sections"), Opt::toggle("CapEnds", true).as("Cap flat ends")};
+                        std::vector<Opt> o{Opt::list("Frame", {"Freeform", "Roadlike"}, "Freeform").as("Sections"), Opt::toggle("CapEnds", true).as("Cap flat ends"),
+                                           Opt::list("Seams", {"Automatic", "AsDrawn"}, "Automatic").as("Seams and directions")};
                         if (a.has("rail") && a.objects("obj").size() > 1 && drawnClosed(shapeOfRef(a.doc, a.object("rail")))) o.push_back(Opt::toggle("Closed", false).as("Closed, back to the first section"));
                         return o;
                       },
@@ -262,6 +267,7 @@ void registerReviewCommands(CommandRegistry& r) {
       }
       nurbs::SweepOptions o;
       o.roadlike = a.opt("Frame") == "Roadlike", o.up = a.cplane.normal(), o.closed = a.on("Closed");
+      o.asDrawn = a.opt("Seams") == "AsDrawn";
       TopoDS_Shape made = nurbs::sweepOneRail(rail, s, o, toleranceOf(c.doc()));
       if (!closed) return made;
       made = solidIfClosed(made);

@@ -1,6 +1,11 @@
 # Changes
 
 ## Next
+- Added: Loft and Sweep1 can keep seams and directions as drawn (Seams=AsDrawn), and Loft can turn one curve round
+  (FlipCurve). ExtendSrf has Type and Merge; RebuildUV and WireCut have DeleteInput; ExtractIsocurve has ExtractAll
+  and IgnoreTrims; Section has ExtendSection; WireCut takes edges as cutters.
+- Changed: ExtendSrf carries the curvature on (Type=Smooth) unless Type=Line.
+- Fixed: the first press of an option that starts at No did nothing in some commands.
 - Added: previews in many more commands (holes, fillets and shells, control points, curve edits, mesh tools and
   more): what would be made or changed is drawn before the last answer.
 - AI apps connect with one press: Shilpi finds Claude, Claude Code, ChatGPT and others on the computer and adds itself

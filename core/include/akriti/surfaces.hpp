@@ -50,7 +50,9 @@ TopoDS_Shape railRevolve(const TopoDS_Shape& profile, const TopoDS_Shape& rail, 
 // old shape as they allow. Curve ends, trims and the side a surface faces stay; smooth closed shapes stay so.
 TopoDS_Shape rebuild(const TopoDS_Shape& s, int pointCount, int degree);
 // Isocurves of the surface under `at`: direction "U", "V" or "Both"; trimmed to the face.
-std::vector<TopoDS_Shape> extractIsocurve(const TopoDS_Shape& surface, const Vec3& at, const std::string& direction);
+// The isocurves through `at`, or with `all` at every knot inside; `ignoreTrims` runs them across holes and cuts.
+std::vector<TopoDS_Shape> extractIsocurve(const TopoDS_Shape& surface, const Vec3& at, const std::string& direction, bool all = false,
+                                          bool ignoreTrims = false);
 // Copy edges as curves; naked (border) edges joined into curves.
 std::vector<TopoDS_Shape> dupEdges(const TopoDS_Shape& s);
 std::vector<TopoDS_Shape> dupBorder(const TopoDS_Shape& s);
@@ -61,7 +63,8 @@ std::pair<TopoDS_Shape, TopoDS_Shape> untrimLoop(const TopoDS_Shape& surface, co
 TopoDS_Shape shrinkTrimmedSrf(const TopoDS_Shape& surface);
 TopoDS_Shape flip(const TopoDS_Shape& s);
 // Lengthen an untrimmed surface past the edge nearest `at`.
-TopoDS_Shape extendSrf(const TopoDS_Shape& surface, const Vec3& at, double length);
+// `smooth` carries the curvature on; otherwise the added part runs straight on. `added`, if given, gets that part alone.
+TopoDS_Shape extendSrf(const TopoDS_Shape& surface, const Vec3& at, double length, bool smooth = false, TopoDS_Shape* added = nullptr);
 // Cut surfaces, polysurfaces and solids with cutters. Curves cut along `projection`
 // (the construction plane's normal), like drawing a knife line in a top view.
 std::vector<TopoDS_Shape> splitSurface(const TopoDS_Shape& s, const std::vector<TopoDS_Shape>& cutters,

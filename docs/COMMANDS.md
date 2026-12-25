@@ -9,6 +9,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `-LayoutProperties` |  | All | Change a page's size |
 | `-Print` |  | All | Print layouts at their true size to a PDF, or to SVG, PNG or JPG files |
 | `-PrintView` |  | All | Print a model view to a PDF, SVG, PNG or JPG file: everything in it, on one sheet at a scale |
+| `-SheetTemplate` |  | All | A new page with a border and title block from a template |
 | `3DFace` |  | All | One mesh face by three or four corners |
 | `4View` |  | All | Four views: Top, Front, Right and Perspective |
 | `AddGuide` |  | All | Endless guide lines that the cursor snaps to |
@@ -269,7 +270,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `ExportWithOrigin` |  | All | Export objects with a point of your choice as the origin |
 | `Extend` | Ex, ExtendDynamic | All | Make a curve longer: by a length, to a point, or to other objects |
 | `ExtendCrvOnSrf` |  | Model | Make a curve on a surface longer, to the surface's edges |
-| `ExtendSrf` |  | All | Lengthen a surface past the edge nearest a point (removes trims) |
+| `ExtendSrf` |  | All | Lengthen a surface past the edge nearest a point: Type=Smooth or Line; Merge=No adds the new part on its own |
 | `ExtractAnalysisMesh` |  | All | Copy a finer mesh, as the surface analysis displays use |
 | `ExtractBadSrf` |  | Model | Pull the faces that fail the check out of polysurfaces, as separate surfaces |
 | `ExtractClippingSections` |  | Model | Curves and hatches where clipping planes cut objects |
@@ -279,7 +280,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `ExtractCurvatureGraph` |  | All | The curvature graph of curves as lines and a curve |
 | `ExtractCustomMappingObject` |  | All | Get back the surface kept in a custom mapping |
 | `ExtractDuplicateMeshFaces` |  | All | Take out mesh faces that lie twice in the same place |
-| `ExtractIsocurve` | Isocurve | All | Copy the U or V isocurve of a surface through a point |
+| `ExtractIsocurve` | Isocurve | All | Copy the U or V isocurve of a surface through a point; ExtractAll=Yes takes every knot line |
 | `ExtractLineTypeSegments` | ExplodeLinetype | All | Turn the dashes of curves into separate curves |
 | `ExtractMeshEdges` |  | All | Copy mesh edges as curves: unwelded, open, or bent more than an angle |
 | `ExtractMeshFaces` |  | All | Take picked faces out of meshes |
@@ -575,7 +576,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `RebuildEdges` |  | All | Rebuild edge curves from the trims, to repair badly made models |
 | `RebuildMesh` |  | All | Strip meshes down to vertices and faces: no colours, texture coordinates or stored shading |
 | `RebuildMeshNormals` |  | All | Work the shading of meshes out again from their faces |
-| `RebuildUV` |  | All | Rebuild a surface with its own point count in each direction |
+| `RebuildUV` |  | All | Rebuild a surface with its own point count in each direction; DeleteInput=No keeps the old one |
 | `Rectangle` | Rec, Rect | All | Rectangle: two corners, or 3Point, Vertical, Center or Rounded |
 | `RectangularLight` |  | Model | A panel that shines, such as a window or a softbox |
 | `Redo` |  | All | Redo the last undone change |
@@ -643,7 +644,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `ScalePositions` |  | All | Spread objects out or draw them together without changing their size |
 | `ScaleTextHeight` |  | All | Make text larger or smaller by a factor, where it stands |
 | `Schedule` | BOQ | All | Quantity schedule by class, level and material |
-| `Section` | Contour1 | All | Section curves where a vertical plane through a line cuts objects |
+| `Section` | Contour1 | All | Section curves where a vertical plane through a line cuts objects; ExtendSection=No stops at the line's ends |
 | `SectionStyleSource` |  | Model | Take objects' section style from their layer or from the clipping plane |
 | `SectionZ` | Level cut | All | Plan cut: section curves at a height above the construction plane |
 | `SelAll` |  | All | Select every visible object |
@@ -940,7 +941,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `WeldEdge` |  | All | Smooth over picked mesh edges |
 | `WeldVertices` |  | All | Join the vertices at picked places into one |
 | `What` | Info | All | Describe objects |
-| `WireCut` |  | Model | Cut solids with a curve, as with a hot wire |
+| `WireCut` |  | Model | Cut solids with a curve or an edge, as with a hot wire; DeleteInput=No keeps the solids as they were |
 | `Worksession` |  | All | Show other files behind this one, locked: attach, detach, read again, list |
 | `Zebra` |  | All | Zebra stripe analysis in shaded views |
 | `ZebraOff` |  | All | Turn zebra stripes off |

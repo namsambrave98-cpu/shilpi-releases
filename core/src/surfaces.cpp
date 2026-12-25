@@ -1021,7 +1021,7 @@ TopoDS_Shape rebuild(const TopoDS_Shape& s, int count, int degree) {
   return rebuildCurve(s, count, degree);
 }
 
-std::vector<TopoDS_Shape> extractIsocurve(const TopoDS_Shape& s, const Vec3& at, const std::string& dir) {
+std::vector<TopoDS_Shape> extractIsocurve(const TopoDS_Shape& s, const Vec3& at, const std::string& dir, bool all, bool ignoreTrims) {
   TopoDS_Face f = nearestFace(s, at);
   Handle(Geom_Surface) g = BRep_Tool::Surface(f);
   ShapeAnalysis_Surface sas(g);
@@ -1032,14 +1032,32 @@ std::vector<TopoDS_Shape> extractIsocurve(const TopoDS_Shape& s, const Vec3& at,
   auto add = [&](const Handle(Geom_Curve)& c, double a, double b) {
     if (c.IsNull() || b - a < 1e-12) return;
     TopoDS_Edge e = BRepBuilderAPI_MakeEdge(c, a, b).Edge();
+    if (ignoreTrims) {
+      out.push_back(e);
+      return;
+    }
     BRepAlgoAPI_Common cm(e, f);
     bool any = false;
     if (cm.IsDone())
       for (TopExp_Explorer x(cm.Shape(), TopAbs_EDGE); x.More(); x.Next()) out.push_back(x.Current()), any = true;
     if (!any) out.push_back(e);
   };
-  if (dir == "U" || dir == "Both") add(g->VIso(uv.Y()), u0, u1);  // runs in U at this V
-  if (dir == "V" || dir == "Both") add(g->UIso(uv.X()), v0, v1);
+  // One through the point, or with `all` one at every knot inside (the middle one if there is none).
+  auto places = [&](bool alongV) {
+    std::vector<double> at;
+    const double a = alongV ? v0 : u0, b = alongV ? v1 : u1;
+    if (Handle(Geom_BSplineSurface) bs = Handle(Geom_BSplineSurface)::DownCast(g); !bs.IsNull())
+      for (int i = 1; i <= (alongV ? bs->NbVKnots() : bs->NbUKnots()); ++i) {
+        const double k = alongV ? bs->VKnot(i) : bs->UKnot(i);
+        if (k > a + 1e-9 * (b - a) && k < b - 1e-9 * (b - a)) at.push_back(k);
+      }
+    if (at.empty()) at.push_back((a + b) / 2);
+    return at;
+  };
+  if (dir == "U" || dir == "Both")  // runs in U at this V
+    for (double v : all ? places(true) : std::vector<double>{uv.Y()}) add(g->VIso(v), u0, u1);
+  if (dir == "V" || dir == "Both")
+    for (double u : all ? places(false) : std::vector<double>{uv.X()}) add(g->UIso(u), v0, v1);
   require(!out.empty(), "no isocurve there");
   return out;
 }
@@ -1138,7 +1156,7 @@ static bool fullRectangle(const TopoDS_Face& f) {
   return std::abs(a - b) <= 1e-6 * std::max(1.0, b);
 }
 
-TopoDS_Shape extendSrf(const TopoDS_Shape& s, const Vec3& at, double length) {
+TopoDS_Shape extendSrf(const TopoDS_Shape& s, const Vec3& at, double length, bool smooth, TopoDS_Shape* added) {
   require(length > 0, "the extension length must be positive");
   TopoDS_Face f = nearestFace(s, at);
   require(fullRectangle(f), "a trimmed surface would lose its trims: UntrimAll it first");
@@ -1161,7 +1179,18 @@ TopoDS_Shape extendSrf(const TopoDS_Shape& s, const Vec3& at, double length) {
   for (int i = 1; i < 4; ++i)
     if ((sides[i].mid - at).length() < (sides[best].mid - at).length()) best = i;
   Handle(Geom_BoundedSurface) bounded = bs;
-  GeomLib::ExtendSurfByLength(bounded, length, 1, sides[best].inU, sides[best].after);
+  GeomLib::ExtendSurfByLength(bounded, length, smooth ? 2 : 1, sides[best].inU, sides[best].after);
+  if (added) {
+    Handle(Geom_BSplineSurface) part = Handle(Geom_BSplineSurface)::DownCast(bounded->Copy());
+    require(!part.IsNull(), "the added part cannot be taken on its own");
+    double a, b, c, d;
+    part->Bounds(a, b, c, d);
+    // The old stretch keeps its length in the parameter, so what is beyond it is new.
+    if (sides[best].inU) (sides[best].after ? a = a + (u1 - u0) : b = b - (u1 - u0));
+    else (sides[best].after ? c = c + (v1 - v0) : d = d - (v1 - v0));
+    part->Segment(a, b, c, d);
+    *added = BRepBuilderAPI_MakeFace(Handle(Geom_Surface)(part), Precision::Confusion()).Face().Oriented(f.Orientation());
+  }
   return BRepBuilderAPI_MakeFace(Handle(Geom_Surface)(bounded), Precision::Confusion()).Face().Oriented(f.Orientation());
 }
 
