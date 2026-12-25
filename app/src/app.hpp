@@ -728,7 +728,8 @@ class App {
   bool pointCulled(const CpCache& n, int i, const ViewPanel& v) const;
   bool pointsCommand(const std::string& line);
   bool pickedPointsCommand(const std::string& lowered);  // Weight, MoveUVN, Delete, SelU ... on picked control points
-  void editPicked(const char* undo, const std::function<TopoDS_Shape(const Object&, const std::vector<int>&)>& edit);
+  void editPicked(const char* undo, const std::function<TopoDS_Shape(const Object&, const std::vector<int>&)>& edit,
+                  const Vec3* moved = nullptr);
   bool displayModeCommand(const std::string& line);
   bool viewCommand(const std::string& line);          // view_commands.cpp: Zoom, Pan, SetView, NamedView ...
   void saveView(ViewPanel& v);                        // remember the camera for UndoView

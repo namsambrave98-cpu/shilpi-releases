@@ -5,6 +5,7 @@
 #include <akriti/annotation.hpp>
 #include <akriti/draft/text.hpp>
 #include <akriti/drafting.hpp>
+#include <akriti/hatching.hpp>
 #include <akriti/sections.hpp>
 
 #include <imgui.h>
@@ -146,19 +147,23 @@ void App::drawHatchBackgrounds(ImDrawList* dl, const std::vector<ObjectId>& ids,
   struct Kept {
     std::uint64_t revision = 0;
     std::vector<std::array<Vec3, 4>> pieces;
+    std::vector<Color> colours;               // of a gradient, one to a piece
   };
   static std::map<ObjectId, Kept> kept;
   std::vector<BBox> over;
   const ImVec2 white = ImGui::GetFontTexUvWhitePixel();
   for (auto id : ids) {
     auto o = doc_.get(id);
-    if (!o || !o->drafting || !o->drafting->fill || !o->drafting->fill->background || !doc_.isVisible(*o)) continue;
+    if (!o || !o->drafting || !o->drafting->fill || !(o->drafting->fill->background || o->drafting->fill->gradient) || !doc_.isVisible(*o)) continue;
     const HatchFill& h = *o->drafting->fill;
     auto& k = kept[id];
     if (k.revision != o->revision || k.pieces.empty()) {  // four-sided pieces, worked out once
-      k = {o->revision, {}};
+      k = {o->revision, {}, {}};
+      if (h.gradient)
+        for (auto& s : hatching::shades(h)) k.pieces.push_back(s.at), k.colours.push_back(s.colour);
       std::vector<std::vector<draft::P2>> loops;
-      for (auto& l : sections::loops(h.region, h.plane, 0.05)) {
+      if (!h.gradient)
+        for (auto& l : sections::loops(h.region, h.plane, 0.05)) {
         loops.emplace_back();
         for (auto& p : l) loops.back().push_back({p[0], p[1]});
       }
@@ -166,13 +171,14 @@ void App::drawHatchBackgrounds(ImDrawList* dl, const std::vector<ObjectId>& ids,
         k.pieces.push_back({h.plane.toWorld(q[0].x, q[0].y), h.plane.toWorld(q[1].x, q[1].y), h.plane.toWorld(q[2].x, q[2].y), h.plane.toWorld(q[3].x, q[3].y)});
     }
     BBox box;
-    for (auto& f : k.pieces) {
+    for (std::size_t n = 0; n < k.pieces.size(); ++n) {
+      auto& f = k.pieces[n];
       ImVec2 q[4];
       bool ok = true;
       for (int j = 0; j < 4; ++j) ok = ok && proj(f[std::size_t(j)], q[j]), box.add(f[std::size_t(j)]);
       if (!ok) continue;
       dl->PrimReserve(6, 4);
-      dl->PrimQuadUV(q[0], q[1], q[2], q[3], white, white, white, white, u32(*h.background));
+      dl->PrimQuadUV(q[0], q[1], q[2], q[3], white, white, white, white, u32(n < k.colours.size() ? k.colours[n] : h.background.value_or(Color{})));
     }
     if (box.valid()) over.push_back(box);
   }

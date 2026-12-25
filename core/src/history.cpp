@@ -295,6 +295,13 @@ void registerHistoryCommands(CommandRegistry& r) {
                               ", updating " + (history::updating() ? "on" : "off");
           },
           false});
+  add(r, {"DimensionsFollow", {"AssociativeDimensions"}, "Tie new dimensions to the corners, edges and centres they are placed on, so that they follow them", "General", Persona::All,
+          {choice("New dimensions follow what they measure", {"Yes", "No", "Toggle"}, "Toggle")},
+          [](CommandContext& c) {
+            annotation::setTying(c.text(0) == "Yes" ? true : c.text(0) == "No" ? false : !annotation::tying());
+            c.resultMessage = annotation::tying() ? "New dimensions follow what they measure" : "New dimensions stand alone";
+          },
+          false});
   add(r, {"HistoryUpdate", {}, "Remake every object that has history from its inputs now", "General", Persona::All, {},
           [](CommandContext& c) {
             int n = history::updateAll(c.doc(), [&](const std::string& m) { c.print(m); });

@@ -384,3 +384,58 @@ TEST_CASE("Notes and hatches brought to another file measure what came with them
   CHECK(says(e, made[1]) == "12000 mm\xC2\xB2");
   CHECK(hatched(e, made[4]) == doctest::Approx(12000));
 }
+
+TEST_CASE("Grips move one point of a dimension, a leader, a text or a hatch") {
+  Document d;
+  auto r = one(d, "Rectangle 0,0 100,60");
+  auto a = one(d, "Dim 0,0 100,0 50,-30"), l = one(d, "Leader 0,0 20,20 60,20 enter Note"), t = one(d, "Text 0,100 \"one two three four\"");
+  auto h = one(d, "Hatch " + ref(r) + " enter Pattern=Grid enter"), c = one(d, "Circle 300,0 20");
+  auto drag = [&](ObjectId id, int i, const Vec3& to) {
+    Object o = *d.get(id);
+    annotation::moveGrips(d, o, {i}, [&](const Vec3&) { return to; });
+    d.replace(id, o);
+  };
+  CHECK(annotation::grips(*d.get(c)).empty());
+  REQUIRE(annotation::grips(*d.get(a)).size() == 4);
+  // From one corner to another: it measures from there, and follows it.
+  drag(a, 1, {0, 60, 0});
+  CHECK(note(d, a).ties.size() == 2);
+  drag(a, 1, {100, 60, 0});
+  drag(a, 2, {50, 90, 0});
+  CHECK(says(d, a) == "100");
+  CHECK(note(d, a).points[2].y == doctest::Approx(90));
+  CHECK(note(d, a).ties.size() == 2);
+  drag(a, 3, {80, 95, 0});
+  REQUIRE(note(d, a).textAt);
+  CHECK(note(d, a).textAt->x == doctest::Approx(80));
+  drag(l, 1, {25, 40, 0});
+  CHECK(note(d, l).points[1].y == doctest::Approx(40));
+  const auto lines = note(d, t).runs.size();
+  drag(t, 1, {15, 100, 0});
+  CHECK(note(d, t).runs.size() > lines);
+  // The corner of a hatch.
+  REQUIRE(annotation::grips(*d.get(h)).size() == 4);
+  int k = 0;
+  for (int i = 0; i < 4; ++i)
+    if (auto p = annotation::grips(*d.get(h))[std::size_t(i)]; p.x > 99 && p.y > 59) k = i;
+  drag(h, k, {200, 60, 0});
+  CHECK(hatched(d, h) == doctest::Approx(9000));
+  CHECK_FALSE(fill(d, h).source);
+}
+
+TEST_CASE("Fields are put into text by name; a style is made from one note") {
+  Document d;
+  auto r = one(d, "Rectangle 0,0 100,60"), t = one(d, "Text 0,100 Area:");
+  run(d, "InsertField " + ref(t) + " Area " + ref(r));
+  CHECK(says(d, t) == "Area: 6000 mm\xC2\xB2");
+  auto a = one(d, "Dim 0,0 100,0 50,-30"), b = one(d, "Dim 0,0 0,60 -30,30");
+  run(d, "AnnotationOverride " + ref(a) + " enter TextHeight 6");
+  run(d, "UpdateAnnotationStyle " + ref(a));
+  CHECK(note(d, a).overrides.empty());
+  CHECK(annotation::number(note(d, b), "TextHeight") == 6);
+  run(d, "AnnotationOverride " + ref(a) + " enter TextHeight 9");
+  run(d, "SaveAnnotationStyle " + ref(a) + " Large");
+  CHECK(note(d, a).style == "Large");
+  CHECK(annotation::number(note(d, a), "TextHeight") == 9);
+  CHECK(annotation::number(note(d, b), "TextHeight") == 6);
+}

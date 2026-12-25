@@ -6,6 +6,7 @@
 #include <akriti/cage.hpp>
 #include <akriti/corners.hpp>
 #include <akriti/geometry.hpp>
+#include <akriti/hatching.hpp>
 #include <akriti/history.hpp>
 #include <akriti/nurbs.hpp>
 #include <akriti/surfaces.hpp>
@@ -42,7 +43,9 @@ const App::CpCache* App::controlNet(ObjectId id) {
   c.tshape = key;
   c.edit = edit;
   try {
-    if (o->subd) {
+    if (const auto g = annotation::grips(*o); !g.empty()) {
+      c.points = g, c.edit = true;
+    } else if (o->subd) {
       c.points = o->subd->cage.v;
       c.links = subd::Net(o->subd->cage).edges;
     } else if (o->cage) {
@@ -106,7 +109,7 @@ bool App::pointsCommand(const std::string& line) {
   if (l == "editpton") {
     int n = 0;
     for (auto id : doc_.selection())
-      if (auto o = doc_.get(id); o && o->kind() == GeomKind::Curve && srf::hasControlPoints(o->shape))
+      if (auto o = doc_.get(id); o && !o->annotation && !hatching::isHatch(*o) && o->kind() == GeomKind::Curve && srf::hasControlPoints(o->shape))
         pointsOn_.insert(id), editPoints_.insert(id), ++n;
     print(n ? "Edit points on for " + std::to_string(n) + " curve" + (n == 1 ? "" : "s") + ". They lie on the curve; drag one and the curve goes through its new place."
             : "Select curves first, then EditPtOn");
@@ -117,8 +120,8 @@ bool App::pointsCommand(const std::string& line) {
   if (l == "pointson") {
     int n = 0;
     for (auto id : doc_.selection())
-      if (auto o = doc_.get(id); o && (o->cage || o->subd || srf::hasControlPoints(o->shape))) pointsOn_.insert(id), editPoints_.erase(id), ++n;
-    if (n == 0) print("Select curves, surfaces or cages first, then PointsOn (F10). SolidPtOn shows the corners of solids and polysurfaces.");
+      if (auto o = doc_.get(id); o && (o->annotation || hatching::isHatch(*o) ? !annotation::grips(*o).empty() : o->cage || o->subd || srf::hasControlPoints(o->shape))) pointsOn_.insert(id), editPoints_.erase(id), ++n;
+    if (n == 0) print("Select curves, surfaces, cages, dimensions, text or hatches first, then PointsOn (F10). SolidPtOn shows the corners of solids and polysurfaces.");
     else print("Control points on for " + std::to_string(n) + " object" + (n == 1 ? "" : "s") +
                ". Click points to pick them (Shift adds), drag to move. PointsOff (F11) hides them.");
     doc_.clearSelection();
@@ -144,13 +147,21 @@ bool App::pointsCommand(const std::string& line) {
 }
 
 // Changes the objects whose control points are picked, as one undo step.
-void App::editPicked(const char* undo, const std::function<TopoDS_Shape(const Object&, const std::vector<int>&)>& edit) {
+void App::editPicked(const char* undo, const std::function<TopoDS_Shape(const Object&, const std::vector<int>&)>& edit, const Vec3* moved) {
   std::map<ObjectId, std::vector<int>> byObject;
   for (auto& [id, i] : cpSel_) byObject[id].push_back(i);
   Transaction t(doc_, undo);
   std::set<ObjectId> changed;
   for (auto& [id, idx] : byObject) {
     Object o = *doc_.get(id);
+    if (!annotation::grips(o).empty()) {
+      if (!moved) throw GeometryError("the points of text, dimensions and hatches can be moved, not deleted");
+      annotation::moveGrips(doc_, o, {idx.begin(), idx.end()}, [&](const Vec3& p) { return p + *moved; });
+      o.history.reset();
+      doc_.replace(id, o);
+      changed.insert(id);
+      continue;
+    }
     o.shape = edit(o, idx);
     if (corners::holds(o) ) o.names = nameFresh(o.shape, nextTag("corner"));
     o.history.reset();  // an output edited by hand no longer follows its inputs
@@ -203,6 +214,11 @@ bool App::pickedPointsCommand(const std::string& l) {
           return true;
         }
   if (cmd != "weight" && cmd != "moveuvn" && cmd != "delete") return false;
+  for (auto& [id, i] : cpSel_)
+    if (auto o = doc_.get(id); o && !annotation::grips(*o).empty()) {
+      print("The points of text, dimensions and hatches are only for moving");
+      return true;
+    }
   for (auto& [id, i] : cpSel_)
     if (editPoints_.count(id)) {
       print("Edit points are only for moving. PointsOn shows the control points.");
@@ -511,7 +527,7 @@ void App::moveControlPointsBy(const Vec3& delta, bool say) {
       const auto p = nurbs::editPoints(s);
       for (int i : picked) r = nurbs::moveEditPoint(r, i, p[std::size_t(i)] + delta);
       return r;
-    });
+    }, &delta);
     double d = delta.length();
     char buf[96];
     std::snprintf(buf, sizeof buf, "Moved %d point%s by %.3f mm", int(cpSel_.size()),

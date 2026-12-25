@@ -3,7 +3,8 @@
 // Document calls follow() at the end of every change, whoever made it: a command, a drag of the
 // gumball, a control point. Dimensions remember the corner, edge or centre each of their points was
 // placed on (NoteTie), hatches the curves they fill (HatchSource).
-#include <akriti/annotation.hpp>
+#include "annotation_internal.hpp"
+
 #include <akriti/commands.hpp>
 #include <akriti/drafting.hpp>
 #include <akriti/geometry.hpp>
@@ -308,7 +309,7 @@ bool tie(const Document& doc, Annotation& a, const std::vector<ObjectId>& on) {
   if (!n || int(a.points.size()) < n) return false;
   const double tol = toleranceOf(doc, a);
   const Seen see = seen(doc, a);
-  const LayoutId space = a.styled.count("OnPage") ? doc.view().layout : 0;
+  const LayoutId space = pageOf(doc, a);
   PartsById kept;
   struct Found {
     std::vector<NoteTie> ties;
@@ -717,6 +718,29 @@ void moveGrip(Annotation& a, int i, const Vec3& to) {
   } else {
     a.textAt = g[std::size_t(i)] + flat;
   }
+}
+
+std::vector<Vec3> grips(const Object& o) {
+  if (o.annotation) return grips(*o.annotation);
+  return hatching::grips(o);
+}
+
+void moveGrips(const Document& doc, Object& o, const std::set<int>& picked, const std::function<Vec3(const Vec3&)>& f) {
+  const auto was = grips(o);
+  if (o.annotation) {
+    Annotation& a = *o.annotation;
+    const auto ties = a.ties;
+    const auto points = a.points;
+    for (int i : picked)
+      if (i >= 0 && i < int(was.size())) moveGrip(a, i, f(was[std::size_t(i)]));
+    if (a.points == points) a.ties = ties;
+    else if (tying()) tie(doc, a);            // dragged to another corner, it follows that one
+    resolve(doc, a);
+    o.shape = drafting::build(a);
+    return;
+  }
+  for (int i : picked)
+    if (i >= 0 && i < int(was.size())) hatching::moveGrip(doc, o, i, f(was[std::size_t(i)]));
 }
 
 }  // namespace ak::annotation

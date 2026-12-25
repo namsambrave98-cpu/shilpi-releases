@@ -4,6 +4,7 @@
 #include "layers_panel.hpp"
 #include "settings.hpp"
 
+#include <akriti/annotation.hpp>
 #include <akriti/clipping.hpp>
 #include <akriti/materials.hpp>
 #include <akriti/surfaces.hpp>
@@ -183,6 +184,7 @@ void App::prefsChanged() {
     if (!line.empty()) folders.push_back(line);
   }
   setPictureFolders(std::move(folders));
+  annotation::setTying(prefs_.tieDimensions);
   if (layersUi_) layersUi_->newLayerColor = asColor(prefs_.colNewLayer);
 }
 
@@ -215,10 +217,11 @@ void App::prefsFrame() {
       }
     }
   }
+  if (annotation::tying() != prefs_.tieDimensions) prefs_.tieDimensions = annotation::tying(), savePrefs();  // by its command
   // Points come on for a picked curve, light or clipping plane, and go off again with it.
   std::set<ObjectId> wanted;
   if (prefs_.autoPoints && idle && doc_.selection().size() == 1)
-    if (auto o = doc_.get(*doc_.selection().begin()); o && (o->kind() == GeomKind::Curve || o->kind() == GeomKind::Light || clip::isClippingPlane(*o)))
+    if (auto o = doc_.get(*doc_.selection().begin()); o && (o->kind() == GeomKind::Curve || o->annotation || o->kind() == GeomKind::Light || clip::isClippingPlane(*o)))
       wanted.insert(o->id);
   for (auto it = autoOn_.begin(); it != autoOn_.end();) {
     const ObjectId id = *it;

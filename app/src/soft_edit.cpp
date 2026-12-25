@@ -112,7 +112,9 @@ bool App::changeParts(const char* undo, const std::function<Vec3(const Vec3&)>& 
         for (int i : p.at)
           if (const Vec3 d = f(net.points[std::size_t(i)]) - net.points[std::size_t(i)]; d.length() > 1e-12) move(std::vector<int>{i}, d);
       };
-      if (o.subd) {
+      if (p.what == W::Points && !annotation::grips(o).empty()) {
+        annotation::moveGrips(doc_, o, {p.at.begin(), p.at.end()}, f);
+      } else if (o.subd) {
         const SubD was = o.subd->cage;
         subd::reshape(o, subd::alike(subd::moved(was, p.at, f), was));
       } else if (p.what == W::Mesh) {

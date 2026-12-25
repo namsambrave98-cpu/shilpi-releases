@@ -678,7 +678,73 @@ void PropertiesUi::hatchPage(const Picked& p) {
       redo(ids, "Hatch background", [&](Object& o) { o.drafting->fill->background = n; });
     }
   }
+  props::row("Outline");
+  const auto border = shared(hatches, [](const Object& o) { return o.drafting->fill->border; });
+  bool drawn = border.value_or(false);
+  if (ImGui::Checkbox("##border", &drawn)) redo(ids, "Hatch outline", [&](Object& o) { o.drafting->fill->border = drawn; });
+  props::row("Gradient");
+  static const char* const kinds[] = {"None", "Linear", "Radial"};
+  const auto kind = shared(hatches, [](const Object& o) { return !o.drafting->fill->gradient ? 0 : o.drafting->fill->gradient->kind == HatchGradient::Radial ? 2 : 1; });
+  if (ImGui::BeginCombo("##gradient", kind ? kinds[*kind] : "Varies")) {
+    for (int k = 0; k < 3; ++k)
+      if (ImGui::Selectable(kinds[k], kind && *kind == k)) redo(ids, "Hatch gradient", [&](Object& o) {
+          HatchFill& f = *o.drafting->fill;
+          if (!k) return f.gradient.reset();
+          HatchGradient g = f.gradient.value_or(HatchGradient{HatchGradient::Linear, {{0, doc.displayColor(o)}, {1, {255, 255, 255}}}, {}, {}, 1, false});
+          if (!f.gradient || g.kind != (k == 2 ? HatchGradient::Radial : HatchGradient::Linear)) {
+            const BBox b = geom::boundingBox(f.region, true);
+            g.from = k == 2 ? b.center() : b.min, g.to = b.max;
+          }
+          g.kind = k == 2 ? HatchGradient::Radial : HatchGradient::Linear;
+          f.gradient = g, o.drafting->hatch = "Solid";
+        });
+    ImGui::EndCombo();
+  }
+  if (hatches.size() == 1 && hatches[0]->drafting->fill->gradient) {
+    const HatchGradient g = *hatches[0]->drafting->fill->gradient;
+    auto put = [redo, ids](const HatchGradient& n) { redo(ids, "Hatch gradient", [&](Object& o) { o.drafting->fill->gradient = n; }); };
+    props::row("Colours");
+    for (std::size_t i = 0; i < g.stops.size(); ++i) {
+      const Color k = g.stops[i].second;
+      float c[3] = {k.r / 255.f, k.g / 255.f, k.b / 255.f};
+      ImGui::PushID(int(i));
+      if (i) ImGui::SameLine(0, 3);
+      if (ImGui::ColorEdit3("##stop", c, ImGuiColorEditFlags_NoInputs)) {
+        if (!a_.render_->editing && !doc.inTransaction() && ImGui::IsAnyItemActive()) doc.begin("Hatch gradient"), a_.render_->editing = true;
+        HatchGradient n = g;
+        n.stops[i].second = {std::uint8_t(std::lround(c[0] * 255)), std::uint8_t(std::lround(c[1] * 255)), std::uint8_t(std::lround(c[2] * 255)), 255};
+        put(n);
+      }
+      ImGui::PopID();
+    }
+    ImGui::SameLine();
+    if (ImGui::SmallButton("+") && g.stops.size() < 12) {
+      HatchGradient n = g;
+      n.stops.push_back({1, g.stops.back().second});
+      for (std::size_t i = 0; i < n.stops.size(); ++i) n.stops[i].first = double(i) / double(n.stops.size() - 1);
+      put(n);
+    }
+    ImGui::SameLine(0, 3);
+    if (ImGui::SmallButton("-") && g.stops.size() > 2) {
+      HatchGradient n = g;
+      n.stops.pop_back();
+      for (std::size_t i = 0; i < n.stops.size(); ++i) n.stops[i].first = double(i) / double(n.stops.size() - 1);
+      put(n);
+    }
+    props::row("Repeat");
+    number("##repeat", g.repeat, true, ids, [put, g](double v, const Ids&) {
+      HatchGradient n = g;
+      if (v > 0 && v <= 1000) n.repeat = v, put(n);
+    });
+    props::row("Back and forth");
+    if (bool r = g.reflect; ImGui::Checkbox("##reflect", &r)) {
+      HatchGradient n = g;
+      n.reflect = r;
+      put(n);
+    }
+  }
   props::end();
+  if (hatches.size() == 1) props::say("Follows", hatches[0]->drafting->fill->source ? "the curves it was made from" : "nothing: it stands alone");
   if (hatches.size() == 1 && ImGui::Button("Move the pattern's start")) a_.startCommand("HatchBase");
 }
 

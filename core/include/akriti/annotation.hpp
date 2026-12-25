@@ -76,6 +76,11 @@ void follow(Document& doc, const Document::State& before);
 // The points to drag a note by: its own, then the middle of its text, or for plain text its right-hand end.
 std::vector<Vec3> grips(const Annotation& a);
 void moveGrip(Annotation& a, int i, const Vec3& to);   // annotation::resolve and drafting::build come after
+// The same for an object: a note or a hatch (empty for anything else). `f` says where the picked points go.
+std::vector<Vec3> grips(const Object& o);
+void moveGrips(const Document& doc, Object& o, const std::set<int>& picked, const std::function<Vec3(const Vec3&)>& f);
+// The settings a note has of its own become its style's, for everything drawn with it; or a new style.
+void intoStyle(Document& doc, ObjectId note, const std::string& newName = "");
 // Words in a block that each use fills in for itself: %<BlockAttributeText("key","prompt","default")>%,
 // or %<UserText("block","key","prompt","default")>%. The use keeps them in its user text.
 struct Attribute {

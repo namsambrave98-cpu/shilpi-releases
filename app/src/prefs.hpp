@@ -95,6 +95,7 @@ struct Prefs {
   double rotateStep = 6;
   bool rotateReverse = false, linkedViews = false, clickMaximize = false;
   double lens = 38;
+  bool tieDimensions = true;
   // Files
   std::string textureFolders;  // one to a line: where a picture that is not at its place is looked for
 

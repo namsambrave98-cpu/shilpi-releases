@@ -48,6 +48,9 @@ std::vector<PrefField> build() {
   section = "Command options";
   flag("general.optionswindow", "Show the options of every command in a window too", FIELD(optionsInWindow));
 
+  section = "Dimensions";
+  flag("notes.tied", "New dimensions follow what they are placed on", FIELD(tieDimensions)).help = "Tied to the corner, edge or centre under each point. The DimensionsFollow command switches it too.";
+
   page = "Alerter", section = "";
   flag("alert.on", "Tell me when a long command ends", FIELD(alertOn));
   number("alert.seconds", "Seconds that count as long", FIELD(alertSeconds), 1, 86400);

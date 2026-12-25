@@ -1019,14 +1019,15 @@ void App::viewport(ViewPanel& v, int index) {
 
   if (barHot_ >= 0) hovered = false;  // a border between views is being moved
   const bool passive = layoutsUi_->passive(index);  // the page around the detail being worked in
-  if (hovered && !modelView(index) && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) && !pointWanted() && !commandWantsObjects()) {
+  const bool onWords = hovered && !passive && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) && session_.status() != CommandSession::Status::Collecting && textHit(v, m) != kNoObject;
+  if (hovered && !modelView(index) && !onWords && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) && !pointWanted() && !commandWantsObjects()) {
     layoutsUi_->clickedTwice(index, m);
     objDrag_ = ObjDrag{};
     dragButton_ = -1;
   }
   // Double-click on text or a dimension: change its words.
-  if (hovered && modelView(index) && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) && session_.status() != CommandSession::Status::Collecting)
-    if (auto id = textHit(v, m); id != kNoObject) {
+  if (onWords)
+    if (auto id = textHit(v, m); doc_.get(id) && doc_.get(id)->annotation && doc_.isSelectable(*doc_.get(id))) {
       objDrag_ = ObjDrag{};
       dragButton_ = -1;
       runCommandLine("SetText #" + std::to_string(id));

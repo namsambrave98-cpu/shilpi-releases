@@ -265,6 +265,21 @@ void setCurrent(Document& doc, const std::string& name) {
   doc.editState("Annotation style", [&](Document::State& st) { st.annotationStyle = n; });
 }
 
+void intoStyle(Document& doc, ObjectId id, const std::string& newName) {
+  auto o = doc.get(id);
+  if (!o || !o->annotation) throw std::runtime_error("that is not text or a dimension");
+  const Annotation& a = *o->annotation;
+  AnnotationStyle s{newName.empty() ? a.style : freeName(doc, newName), settings(doc, a.style)};
+  for (auto& [k, v] : a.overrides) s.set[k] = v;
+  Transaction tx(doc, "Annotation style");
+  Object n = *o;
+  n.annotation->overrides.clear(), n.annotation->style = s.name;
+  put(doc, s);
+  resolve(doc, *n.annotation);
+  n.shape = drafting::build(*n.annotation);
+  doc.replace(id, n);
+}
+
 std::string freeName(const Document& doc, const std::string& base) {
   auto all = styles(doc);
   auto taken = [&](const std::string& n) { return std::any_of(all.begin(), all.end(), [&](auto& s) { return lower(s.name) == lower(n); }); };

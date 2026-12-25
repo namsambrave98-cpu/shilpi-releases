@@ -1342,6 +1342,66 @@ void registerAnnotationCommands(CommandRegistry& r) {
     addCmd(r, d);
   }
 
+  // ---- a style from what one note has of its own
+  {
+    CommandDef d;
+    d.name = "UpdateAnnotationStyle", d.group = "Drafting", d.help = "Give the style of a text or dimension the settings that one has of its own; everything drawn with the style follows";
+    d.inputs = {obj1("Select the text or dimension to take the settings from", isNote)};
+    d.run = [](CommandContext& c) {
+      const std::string style = c.doc().get(c.object(0))->annotation->style;
+      annotation::intoStyle(c.doc(), c.object(0));
+      c.resultMessage = style + " has its settings now";
+    };
+    addCmd(r, d);
+  }
+  {
+    CommandDef d;
+    d.name = "SaveAnnotationStyle", d.group = "Drafting", d.help = "Make a new annotation style from a text or dimension as it is";
+    d.inputs = {obj1("Select the text or dimension to take the settings from", isNote), text("Name of the style")};
+    d.run = [](CommandContext& c) {
+      annotation::intoStyle(c.doc(), c.object(0), c.text(1).empty() ? "Style" : c.text(1));
+      c.resultMessage = c.doc().get(c.object(0))->annotation->style + " is a new annotation style";
+    };
+    addCmd(r, d);
+  }
+
+  // ---- InsertField
+  {
+    CommandDef d;
+    d.name = "InsertField", d.aliases = {"TextField"}, d.group = "Drafting";
+    d.help = "Add a fact that keeps itself up to date to a text: a date, a page number, a scale, the area of an object";
+    std::vector<std::string> names;
+    for (auto& f : annotation::fieldList()) names.push_back(f.name);
+    auto which = choice("Field", names, names[0]);
+    auto about = obj1("Select the object it is about", [](const Object& o) { return !o.annotation; });
+    d.inputs = {obj1("Select the text to add it to", isNote), which};
+    auto field = [](const Answers& a) -> const annotation::Field& {
+      for (auto& f : annotation::fieldList())
+        if (f.name == a.text("field")) return f;
+      throw GeometryError("there is no such field");
+    };
+    d.next = [which, about, field](const Answers& a) -> Next {
+      if (!a.has("obj")) return keyed(obj1("Select the text to add it to", isNote), "obj");
+      if (!a.has("field")) return keyed(which, "field", {Opt::toggle("ReplaceText", false).as("In place of the words there are")});
+      if (field(a).code.find("\"@\"") != std::string::npos && !a.has("about")) {
+        auto s = about;
+        if (field(a).name == "Scale of a detail") s = obj1("Select the detail", [](const Object& o) { return o.detail.has_value(); });
+        return keyed(s, "about");
+      }
+      return std::nullopt;
+    };
+    d.run = [field](CommandContext& c) {
+      auto a = c.a();
+      const std::string code = annotation::fieldCode(field(a), a.has("about") ? refObject(a.object("about")) : kNoObject);
+      changeNotes(c, a.objects("obj"), [&](Annotation& n) {
+        if (a.on("ReplaceText")) n.text.clear();
+        n.text += (n.text.empty() || n.text.back() == ' ' || n.text.back() == '\n' ? "" : " ") + code;
+      });
+      if (!c.created.empty()) c.resultMessage = "It says " + c.doc().get(c.created[0])->annotation->fields.at(code.substr(2, code.size() - 4)) + " now";
+    };
+    addCmd(r, d);
+  }
+
   // ---- RevCloud
   {
     CommandDef d;

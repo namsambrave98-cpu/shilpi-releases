@@ -160,6 +160,33 @@ void App::annotationProperties() {
     ImGui::InputTextMultiline("##words", &words, {-1, ImGui::GetTextLineHeight() * (a.kind == "Text" || a.kind == "Table" ? 5.f : 2.5f)});
     typing = ImGui::IsItemActive();
     if (ImGui::IsItemDeactivatedAfterEdit() && words != a.text) change("Edit text", [&](Annotation& n) { n.text = words; });
+    if (a.kind != "Dot") {
+      auto more = [&](const std::string& s) { change("Edit text", [&](Annotation& n) { n.text += s; }); };
+      if (ImGui::SmallButton("Field")) ImGui::OpenPopup("field");
+      if (ImGui::BeginPopup("field")) {
+        std::string group;
+        bool open = false;
+        for (auto& f : annotation::fieldList()) {
+          if (f.group != group) {
+            if (open) ImGui::EndMenu();
+            open = ImGui::BeginMenu((group = f.group).c_str());
+          }
+          // Those about an object ask for it.
+          if (open && ImGui::MenuItem(f.name.c_str())) runCommandLine("InsertField #" + std::to_string(notes[0]) + " \"" + f.name + "\"");
+        }
+        if (open) ImGui::EndMenu();
+        ImGui::EndPopup();
+      }
+      ImGui::SameLine();
+      if (ImGui::SmallButton("Symbol")) ImGui::OpenPopup("symbol");
+      if (ImGui::BeginPopup("symbol")) {
+        static const std::pair<const char*, const char*> signs[] = {{"\xC2\xB0", "Degrees"}, {"\xC3\x98", "Diameter"}, {"\xC2\xB1", "Plus or minus"}, {"\xC2\xB2", "Squared"},
+                                                                    {"\xC2\xB3", "Cubed"}, {"\xC3\x97", "Times"}, {"\xC2\xB5", "Micro"}, {"\xC2\xA9", "Copyright"}, {"\xC2\xAE", "Registered"}};
+        for (auto& [s, n] : signs)
+          if (ImGui::MenuItem((std::string(s) + "  " + n).c_str())) more(s);
+        ImGui::EndPopup();
+      }
+    }
     if (drafting::isDimension(a)) ImGui::TextDisabled("<> is the measured figure: %s", a.display.c_str());
   }
   if (!props::begin("notestyle")) return;
@@ -174,6 +201,15 @@ void App::annotationProperties() {
   if (!a.overrides.empty()) {
     ImGui::SameLine();
     if (ImGui::Button("Back to style")) change("Back to style", [](Annotation& n) { n.overrides.clear(); });
+    if (notes.size() == 1 && a.kind != "Dot") {
+      ImGui::SameLine();
+      if (ImGui::Button("Style...")) ImGui::OpenPopup("into style");
+      if (ImGui::BeginPopup("into style")) {
+        if (ImGui::MenuItem(("Change " + a.style + " to match").c_str())) runCommandLine("UpdateAnnotationStyle #" + std::to_string(notes[0]));
+        if (ImGui::MenuItem("Save as a new style")) runCommandLine("SaveAnnotationStyle #" + std::to_string(notes[0]) + " \"" + annotation::freeName(doc_, a.style + " copy") + "\"");
+        ImGui::EndPopup();
+      }
+    }
   }
   if (a.textAt) {
     ImGui::SameLine();
