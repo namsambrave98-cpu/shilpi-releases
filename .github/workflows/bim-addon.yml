@@ -105,6 +105,8 @@ jobs:
             libtbb-dev python3-dev pybind11-dev libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev \
             libwayland-dev libxkbcommon-dev wayland-protocols mesa-vulkan-drivers xvfb libcurl4-openssl-dev libfontconfig-dev
       - name: Start Lapin's engine
+        env:
+          CXXFLAGS: -Wno-error=stringop-overflow   # manifold under this runner's newer g++
         run: |
           git clone -q --filter=blob:none https://github.com/Ciuntuc-BIM-Studio/lapin "$RUNNER_TEMP/lapin"
           cd "$RUNNER_TEMP/lapin"
