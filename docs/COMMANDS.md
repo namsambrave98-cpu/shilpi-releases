@@ -68,7 +68,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `BlockEditEnd` | Refclose | All | Finish editing a block in place |
 | `BlockResetScale` | ResetBlock | All | Give blocks back the size they were made with |
 | `Boolean2Objects` |  | Model | Boolean of two objects, choosing which result to keep |
-| `BooleanDifference` | Difference, BD, Subtract | Model | Cut solids away from others |
+| `BooleanDifference` | Difference, BD, Subtract | Model | Cut solids away from others (DeleteInput=No keeps the originals) |
 | `BooleanIntersection` | Intersection, BI | Model | Keep only what the first set of solids shares with the second |
 | `BooleanSplit` |  | Model | Split solids into the parts inside and outside other objects |
 | `BooleanUnion` | Union, BU | Model | Join solids into one |
@@ -623,7 +623,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `RescueBlockOrphans` |  | All | Put blocks that nothing uses into the model, side by side |
 | `RevCloud` | RevisionCloud | All | A cloud of arcs round a change, along points you click or a curve |
 | `ReverseEstimate` |  | Model | Say what a tolerance asks of a mesh: patches, control points and grid |
-| `Revolve` | Rev | Model | Revolve curves around an axis, by an angle or FullCircle |
+| `Revolve` | Rev | Model | Revolve curves around an axis, by an angle or FullCircle; StartAngle; Enter at the end of the axis: straight up |
 | `RevolvedHole` |  | Model | Revolve a profile round its axis and sink it into a surface as a hole |
 | `Rib` |  | Model | Thicken a flat curve into a rib that runs into a solid |
 | `Ribbon` |  | All | A flat strip from a curve and its offset |
@@ -913,7 +913,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `UnlockSelected` |  | All | Unlock some of the locked objects |
 | `UnpackTextures` |  | All | Every face shows the whole picture again |
 | `UnrollSrf` | Unroll, UnrollSrfUV | All | Lay surfaces that unroll without stretching (flat, cylinder, cone, straight lofts) flat on the XY plane, beside them |
-| `Untrim` |  | All | Remove every trim of a surface (back to its full underlying surface) |
+| `Untrim` |  | All | Remove the picked trim of a surface, or all of them (KeepTrimObjects) |
 | `UntrimAll` |  | All | Remove every trim from every face of surfaces and polysurfaces |
 | `UntrimBorder` |  | Model | Take away one trimmed border of a surface: a hole, or the outside |
 | `UntrimHoles` |  | Model | Remove the holes from surfaces (their inner trim boundaries) |

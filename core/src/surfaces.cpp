@@ -1084,6 +1084,28 @@ TopoDS_Shape untrim(const TopoDS_Shape& s) {
   return out;
 }
 
+std::pair<TopoDS_Shape, TopoDS_Shape> untrimLoop(const TopoDS_Shape& s, const TopoDS_Shape& edge) {
+  const TopoDS_Face f = firstFace(s);
+  const TopoDS_Face ff = TopoDS::Face(f.Oriented(TopAbs_FORWARD));
+  const TopoDS_Wire outer = BRepTools::OuterWire(ff);
+  TopoDS_Wire picked;
+  for (TopExp_Explorer w(ff, TopAbs_WIRE); w.More() && picked.IsNull(); w.Next())
+    for (TopExp_Explorer e(w.Current(), TopAbs_EDGE); e.More(); e.Next())
+      if (e.Current().IsSame(edge)) {
+        picked = TopoDS::Wire(w.Current());
+        break;
+      }
+  if (picked.IsNull()) return {s, TopoDS_Shape()};
+  BRep_Builder b;
+  TopoDS_Face out;
+  if (picked.IsSame(outer)) out = TopoDS::Face(untrim(ff));   // the outside goes back to the whole surface; holes stay
+  else out = TopoDS::Face(ff.EmptyCopied());
+  for (TopExp_Explorer w(ff, TopAbs_WIRE); w.More(); w.Next())
+    if (!w.Current().IsSame(picked) && !(picked.IsSame(outer) && w.Current().IsSame(outer))) b.Add(out, w.Current());
+  out.Orientation(f.Orientation());
+  return {out, picked};
+}
+
 TopoDS_Shape shrinkTrimmedSrf(const TopoDS_Shape& s) {
   TopoDS_Face f = firstFace(s);
   Handle(Geom_BSplineSurface) bs = Handle(Geom_BSplineSurface)::DownCast(BRep_Tool::Surface(f));

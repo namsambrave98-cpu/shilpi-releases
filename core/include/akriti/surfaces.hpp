@@ -56,6 +56,8 @@ std::vector<TopoDS_Shape> dupEdges(const TopoDS_Shape& s);
 std::vector<TopoDS_Shape> dupBorder(const TopoDS_Shape& s);
 // Remove every trim of a single surface, or shrink its underlying surface to the trims.
 TopoDS_Shape untrim(const TopoDS_Shape& surface);
+// Takes away only the loop of trims that `edge` is part of. Returns the new surface and the loop (null: not found).
+std::pair<TopoDS_Shape, TopoDS_Shape> untrimLoop(const TopoDS_Shape& surface, const TopoDS_Shape& edge);
 TopoDS_Shape shrinkTrimmedSrf(const TopoDS_Shape& surface);
 TopoDS_Shape flip(const TopoDS_Shape& s);
 // Lengthen an untrimmed surface past the edge nearest `at`.
