@@ -6,7 +6,10 @@ add_library(akriti_pipe STATIC
   src/pipe_win.cpp
   src/tool_list.cpp
   src/window.cpp
-  src/mcp.cpp)
+  src/mcp.cpp
+  src/child.cpp
+  src/slots.cpp
+  src/batch.cpp)
 add_library(akriti::pipe ALIAS akriti_pipe)
 target_include_directories(akriti_pipe PUBLIC include)
 target_link_libraries(akriti_pipe PUBLIC nlohmann_json::nlohmann_json akriti::flags)
@@ -25,6 +28,7 @@ add_library(akriti_ai STATIC
   src/js.cpp
   src/flat.cpp
   src/headless.cpp
+  src/serve.cpp
   src/gate.cpp
   src/desk.cpp
   src/http.cpp
