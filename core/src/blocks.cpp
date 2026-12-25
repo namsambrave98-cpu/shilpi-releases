@@ -7,6 +7,8 @@
 #include <akriti/hatching.hpp>
 #include <akriti/io.hpp>
 #include <akriti/layers.hpp>
+#include <akriti/mapping.hpp>
+#include <akriti/materials.hpp>
 #include <akriti/mesh.hpp>
 
 #include "xform.hpp"
@@ -58,7 +60,15 @@ void collect(const Document& doc, const BlockRef& ref, const std::map<std::strin
     if (deep && m->block) {
       BlockRef inner = *m->block;
       inner.at = then(inner.at, ref.at);
+      const std::size_t from = out.size();
       collect(doc, inner, m->userText, deep, depth + 1, out);
+      // Parts that go by their parent's material: by this use's, unless it goes by its own parent too.
+      if (m->material != kMaterialByParent)
+        for (std::size_t i = from; i < out.size(); ++i)
+          if (out[i].material == kMaterialByParent) {
+            const auto q = materialOf(doc, *m);
+            out[i].material = q ? q->id : "";
+          }
       continue;
     }
     try {
@@ -165,6 +175,7 @@ Object placed(const Document& doc, const Object& src, const Matrix& m) {
   }
   if (rigid(m) && !mirrored(m) && !o.shape.IsNull() && !mesh::isMesh(o.shape)) o.shape = o.shape.Moved(TopLoc_Location(*f.similarity()));  // shares the triangles
   else o.shape = xf::apply(o.shape, f);
+  mapping::follow(o);   // its textures go with it
   return o;
 }
 
@@ -331,7 +342,20 @@ LayerId bringLayer(Document& doc, const Document::State& from, LayerId id) {
     path = it->name + (path.empty() ? "" : "::" + path);
     l = it->parent;
   }
-  return top ? doc.addLayer(path, top->color) : doc.state().currentLayer;
+  if (!top) return doc.state().currentLayer;
+  const bool here = doc.layerByName(path) != nullptr;
+  const LayerId made = doc.addLayer(path, top->color);
+  if (!here && !top->material.empty())
+    if (const std::string m = bringMaterial(doc, from, top->material); !m.empty()) assignMaterialToLayer(doc, made, m);
+  return made;
+}
+
+// Its materials and pictures, by their ids in this document.
+static void bringLooks(Document& doc, const Document::State& from, Object& o) {
+  if (&from == &doc.state()) return;
+  o.material = bringMaterial(doc, from, o.material);
+  for (auto& [f, m] : o.faceMaterials) m = bringMaterial(doc, from, m);
+  std::erase_if(o.faceMaterials, [](auto& f) { return f.second.empty(); });
 }
 
 int bring(Document& doc, const Document::State& from, int id, std::map<int, int>& done) {
@@ -344,6 +368,7 @@ int bring(Document& doc, const Document::State& from, int id, std::map<int, int>
   for (auto& m : (*src)->objects) {
     Object o = *m;
     o.layer = bringLayer(doc, from, o.layer);
+    bringLooks(doc, from, o);
     if (o.block) o.block->block = bring(doc, from, o.block->block, done);
     d->objects.push_back(std::make_shared<const Object>(std::move(o)));
   }
@@ -364,6 +389,7 @@ int fromFile(Document& doc, const std::string& path, const std::string& name, bo
     if (o->space != 0 || o->detail || o->clip || o->hidden) continue;
     Object n = *o;
     n.layer = bringLayer(doc, other.state(), n.layer);
+    bringLooks(doc, other.state(), n);
     n.groups.clear();
     if (n.block) n.block->block = bring(doc, other.state(), n.block->block, done);
     parts.push_back(std::move(n));

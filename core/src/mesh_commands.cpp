@@ -3,6 +3,7 @@
 // are Akriti's own.
 #include "mesh_cmd.hpp"
 
+#include <akriti/mapping.hpp>
 #include <akriti/subd.hpp>
 
 #include <akriti/drafting.hpp>
@@ -485,11 +486,16 @@ void registerConversions(CommandRegistry& r) {
                    for (auto id : a.objects("a0")) c.doc().remove(id);
                }},
               {Opt::toggle("MergeFlatFaces", true), Opt::toggle("DeleteInput", false)}));
-  add(r, {"ExtractUVMesh", {}, "Flat mesh of a mesh's texture coordinates, one unit square large", "Mesh", Persona::All, {meshes()}, [](CommandContext& c) {
+  add(r, {"ExtractUVMesh", {}, "Flat mesh of the texture coordinates of objects, one unit square large or at real size", "Mesh", Persona::All,
+          {objs("Objects", cuttable), num("Mapping channel", "1"), choice("Size", {"UnitSquare", "RealSize"}, "UnitSquare")}, [](CommandContext& c) {
             for (auto id : c.objects(0)) {
-              Mesh m = *meshOf(c.doc(), id);
-              if (m.uv.empty()) throw GeometryError("this mesh has no texture coordinates");
-              for (std::size_t i = 0; i < m.v.size(); ++i) m.v[i] = c.cplane().toWorld(m.uv[i][0], m.uv[i][1]);
+              const auto o = c.doc().get(id);
+              const TextureMapping* ch = o->mapping ? o->mapping->channel(int(c.number(1))) : nullptr;
+              auto own = mesh::of(o->shape);
+              if (own && !ch && own->uv.empty()) throw GeometryError("this mesh has no texture coordinates");
+              Mesh m = own && !ch ? *own : *mesh::of(mapping::asMesh(o->shape, ch ? *ch : TextureMapping{}));
+              const double k = c.text(2) == "RealSize" && ch && ch->layout ? ch->layout->mmPerUnit : 1;
+              for (std::size_t i = 0; i < m.v.size(); ++i) m.v[i] = c.cplane().toWorld(m.uv[i][0] * k, m.uv[i][1] * k);
               m.n.clear();
               addLike(c, id, mesh::toShape(mesh::withoutDegenerate(m, 1e-12)));
             }

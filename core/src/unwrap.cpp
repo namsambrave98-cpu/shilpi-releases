@@ -9,6 +9,7 @@
 #include <akriti/mapping.hpp>
 
 #include "occt_util.hpp"
+#include <akriti/work.hpp>
 
 #include <BRepAdaptor_Surface.hxx>
 #include <BRepMesh_IncrementalMesh.hxx>
@@ -29,7 +30,9 @@
 #include <functional>
 #include <map>
 #include <numeric>
+#include <optional>
 #include <set>
+#include <tuple>
 
 namespace ak::unwrap {
 
@@ -287,7 +290,7 @@ void conformal(Island& m) {
 }
 
 // As rigid as possible: turn each triangle to fit the layout, then fit the layout to them.
-void rigid(Island& m, int rounds) {
+void rigid(Island& m, int rounds, const std::vector<char>& held = {}) {
   const std::size_t n = m.p.size();
   Rows L(n);
   std::vector<std::map<int, double>> W(n);
@@ -308,12 +311,12 @@ void rigid(Island& m, int rounds) {
       W[std::size_t(p)][p] += x.cot[i], W[std::size_t(q)][q] += x.cot[i];
     }
   }
+  auto fixed = [&](std::size_t i) { return held.empty() ? i == 0 : held[i] != 0; };
   for (std::size_t i = 0; i < n; ++i) {
     for (auto& [j, v] : W[i])
-      if (i != 0 && j != 0) L[i].push_back({j, v});
+      if (!fixed(i) && !fixed(std::size_t(j))) L[i].push_back({j, v});
     if (L[i].empty()) L[i] = {{int(i), 1.0}};
   }
-  L[0] = {{0, 1.0}};
   std::vector<double> x(n), y(n), bx(n), by(n);
   const Uv o = m.uv[0];
   for (std::size_t i = 0; i < n; ++i) x[i] = m.uv[i].x - o.x, y[i] = m.uv[i].y - o.y;
@@ -340,7 +343,12 @@ void rigid(Island& m, int rounds) {
         bx[p] -= ex, by[p] -= ey, bx[q] += ex, by[q] += ey;
       }
     }
-    bx[0] = by[0] = 0;
+    for (std::size_t i = 0; i < n; ++i) {
+      if (fixed(i) || W[i].empty()) bx[i] = x[i], by[i] = y[i];
+      else if (!held.empty())
+        for (auto& [j, v] : W[i])
+          if (fixed(std::size_t(j))) bx[i] -= v * x[std::size_t(j)], by[i] -= v * y[std::size_t(j)];
+    }
     std::vector<double> before = x;
     solveCg(L, bx, x, 400, 1e-8);
     solveCg(L, by, y, 400, 1e-8);
@@ -387,13 +395,115 @@ void straighten(std::vector<Uv>& uv) {
   for (auto& q : uv) q = {c * q.x - s * q.y, s * q.x + c * q.y};
 }
 
+// All islands inside the unit square, at one scale.
+void finish(UvLayout& out, double gapMm) {
+  out.mmPerUnit = 1;
+  double total = 0;
+  for (auto& f : out.faces)
+    for (std::size_t t = 0; t + 2 < f.tri.size(); t += 3) {
+      const float *a = &f.uv[f.tri[t] * 2], *b = &f.uv[f.tri[t + 1] * 2], *c = &f.uv[f.tri[t + 2] * 2];
+      total += 0.5 * std::abs((double(b[0]) - a[0]) * (double(c[1]) - a[1]) - (double(c[0]) - a[0]) * (double(b[1]) - a[1]));
+    }
+  pack(out, std::clamp(gapMm / std::max(std::sqrt(total) * 1.2, 1e-6), 0.0005, 0.02));
+}
+
+// A polygon mesh: its faces are gathered into pieces that look about one way (or lie between the
+// seams that were picked), and each piece is laid flat. A piece is one UvFace: see UvFace::st.
+UvLayout runMesh(const ak::Mesh& m, const mesh::Topology& t, const Options& opt) {
+  const int nf = int(m.f.size());
+  std::vector<Vec3> normal(static_cast<std::size_t>(nf));
+  for (int f = 0; f < nf; ++f) normal[std::size_t(f)] = mesh::faceNormal(m, f);
+  std::vector<char> cut(t.edges.size(), 0);
+  const double limit = std::cos(opt.sharpAngle * 3.14159265358979 / 180);
+  for (std::size_t e = 0; e < t.edges.size(); ++e) {
+    const auto& u = t.edges[e].uses;
+    cut[e] = u.size() != 2 || (opt.automatic && normal[std::size_t(u[0][0])].dot(normal[std::size_t(u[1][0])]) < limit);
+  }
+  if (!opt.automatic)
+    for (int e : opt.seams)
+      if (e >= 1 && std::size_t(e) <= cut.size()) cut[std::size_t(e) - 1] = 1;
+  std::vector<int> piece(std::size_t(nf), -1);
+  int pieces = 0;
+  for (int f0 = 0; f0 < nf; ++f0) {
+    if (piece[std::size_t(f0)] >= 0) continue;
+    std::vector<int> todo{f0};
+    Vec3 sum = normal[std::size_t(f0)];
+    piece[std::size_t(f0)] = pieces;
+    for (std::size_t h = 0; h < todo.size(); ++h)
+      for (int k = 0; k < m.f[std::size_t(todo[h])].size(); ++k) {
+        const int e = t.sides[std::size_t(todo[h])][std::size_t(k)];
+        if (e < 0 || cut[std::size_t(e)]) continue;
+        for (auto& u : t.edges[std::size_t(e)].uses) {
+          if (piece[std::size_t(u[0])] >= 0) continue;
+          // Left to itself, a piece stays within what lies flat without much stretch.
+          const Vec3& n = normal[std::size_t(u[0])];
+          if (opt.automatic && n.length() > 0.5 && n.dot(sum.normalized()) < 0.55) continue;
+          piece[std::size_t(u[0])] = pieces, sum += n, todo.push_back(u[0]);
+        }
+      }
+    ++pieces;
+  }
+  std::vector<int> start(std::size_t(nf) + 1, 0);
+  for (int f = 0; f < nf; ++f) start[std::size_t(f) + 1] = start[std::size_t(f)] + m.f[std::size_t(f)].size();
+  DisjointSet weld(start.back());
+  UvLayout out;
+  for (std::size_t e = 0; e < t.edges.size(); ++e) {
+    const auto& u = t.edges[e].uses;
+    if (u.size() != 2) continue;
+    const int a = u[0][0], b = u[1][0];
+    if (cut[e] || piece[std::size_t(a)] != piece[std::size_t(b)]) {
+      out.seams.push_back(int(e) + 1);
+      continue;
+    }
+    auto corner = [&](int f, int k) { return start[std::size_t(f)] + k % m.f[std::size_t(f)].size(); };
+    auto place = [&](int f, int k) { return t.at[std::size_t(m.f[std::size_t(f)][k % m.f[std::size_t(f)].size()])]; };
+    const bool same = place(a, u[0][1]) == place(b, u[1][1]);
+    weld.join(corner(a, u[0][1]), corner(b, u[1][1] + (same ? 0 : 1)));
+    weld.join(corner(a, u[0][1] + 1), corner(b, u[1][1] + (same ? 1 : 0)));
+  }
+  std::vector<std::vector<int>> of(static_cast<std::size_t>(pieces));
+  for (int f = 0; f < nf; ++f) of[std::size_t(piece[std::size_t(f)])].push_back(f);
+  for (int g = 0; g < pieces; ++g) {
+    work::check();
+    Island is;
+    std::map<int, int> local;
+    UvFace u;
+    u.island = g;
+    std::vector<int> at;
+    for (int f : of[std::size_t(g)]) {
+      const auto& q = m.f[std::size_t(f)];
+      const std::uint32_t first = std::uint32_t(at.size());
+      int k[4] = {};
+      for (int i = 0; i < q.size(); ++i) {
+        auto [it, fresh] = local.try_emplace(weld.find(start[std::size_t(f)] + i), int(is.p.size()));
+        if (fresh) is.p.push_back(m.v[std::size_t(q[i])]);
+        k[i] = it->second, at.push_back(it->second);
+        u.st.push_back(float(f)), u.st.push_back(float(i));
+      }
+      for (int i = 1; i + 1 < q.size(); ++i) {
+        if (k[0] != k[i] && k[i] != k[i + 1] && k[0] != k[i + 1]) is.tri.push_back({k[0], k[i], k[i + 1]});
+        for (std::uint32_t c : {0u, std::uint32_t(i), std::uint32_t(i + 1)}) u.tri.push_back(first + c);
+      }
+    }
+    if (is.tri.empty()) is.uv.assign(is.p.size(), {});
+    else flatten(is, opt.method), straighten(is.uv);
+    for (int c : at) u.uv.push_back(float(is.uv[std::size_t(c)].x)), u.uv.push_back(float(is.uv[std::size_t(c)].y));
+    out.faces.push_back(std::move(u));
+  }
+  finish(out, opt.gapMm);
+  return out;
+}
+
 }  // namespace
 
 UvLayout run(const TopoDS_Shape& s, const Options& opt) {
+  if (auto poly = mesh::of(s)) {
+    if (poly->f.empty()) throw GeometryError("there are no faces to unwrap");
+    return runMesh(*poly, *mesh::topologyOf(s), opt);
+  }
   TopTools_IndexedMapOfShape faces, edges;
   TopExp::MapShapes(s, TopAbs_FACE, faces);
   TopExp::MapShapes(s, TopAbs_EDGE, edges);
-  if (mesh::isMesh(s)) throw GeometryError("unwrapping works on surfaces and solids; a mesh keeps the texture coordinates it has");
   if (faces.Extent() == 0) throw GeometryError("there are no faces to unwrap");
   Mesh m = meshOf(s, faces);
   if (m.tri.empty()) throw GeometryError("the part could not be meshed");
@@ -540,14 +650,7 @@ UvLayout run(const TopoDS_Shape& s, const Options& opt) {
     UvFace& u = out.faces[std::size_t(m.triFace[t])];
     for (int k : m.tri[t]) u.tri.push_back(std::uint32_t(k - m.faceStart[std::size_t(m.triFace[t])]));
   }
-  out.mmPerUnit = 1;
-  double total = 0;
-  for (auto& f : out.faces)
-    for (std::size_t t = 0; t + 2 < f.tri.size(); t += 3) {
-      const float *a = &f.uv[f.tri[t] * 2], *b = &f.uv[f.tri[t + 1] * 2], *c = &f.uv[f.tri[t + 2] * 2];
-      total += 0.5 * std::abs((double(b[0]) - a[0]) * (double(c[1]) - a[1]) - (double(c[0]) - a[0]) * (double(b[1]) - a[1]));
-    }
-  pack(out, std::clamp(opt.gapMm / std::max(std::sqrt(total) * 1.2, 1e-6), 0.0005, 0.02));
+  finish(out, opt.gapMm);
   return out;
 }
 
@@ -609,8 +712,137 @@ void pack(UvLayout& l, double gap) {
   l.mmPerUnit *= bestS;
 }
 
+Points points(const UvLayout& l) {
+  Points p;
+  std::map<std::tuple<int, float, float>, int> at;
+  for (auto& f : l.faces) {
+    std::vector<int> n;
+    for (std::size_t i = 0; i + 1 < f.uv.size(); i += 2) {
+      auto [it, fresh] = at.try_emplace({f.island, f.uv[i], f.uv[i + 1]}, int(p.at.size()));
+      if (fresh) p.at.push_back({f.uv[i], f.uv[i + 1]}), p.island.push_back(f.island);
+      n.push_back(it->second);
+    }
+    p.of.push_back(std::move(n));
+  }
+  return p;
+}
+
+void movePoints(UvLayout& l, const Points& p, const std::vector<int>& which, const std::function<void(float&, float&)>& f) {
+  auto at = p.at;
+  std::vector<char> hit(at.size(), 0);
+  for (int k : which)
+    if (k >= 0 && std::size_t(k) < at.size()) f(at[std::size_t(k)][0], at[std::size_t(k)][1]), hit[std::size_t(k)] = 1;
+  for (std::size_t i = 0; i < l.faces.size() && i < p.of.size(); ++i)
+    for (std::size_t c = 0; c < p.of[i].size(); ++c)
+      if (const std::size_t k = std::size_t(p.of[i][c]); hit[k]) l.faces[i].uv[c * 2] = at[k][0], l.faces[i].uv[c * 2 + 1] = at[k][1];
+}
+
+void relax(const TopoDS_Shape& s, UvLayout& l, const std::set<int>& pinned, const std::set<int>& islands) {
+  const Points p = points(l);
+  const auto poly = mesh::of(s);
+  TopTools_IndexedMapOfShape faces;
+  if (!poly) TopExp::MapShapes(s, TopAbs_FACE, faces);
+  std::vector<Vec3> place(p.at.size());
+  for (std::size_t i = 0; i < l.faces.size(); ++i) {
+    const auto& f = l.faces[i];
+    if (!poly && int(i) >= faces.Extent()) break;
+    std::optional<BRepAdaptor_Surface> a;
+    if (!poly && !f.st.empty()) a.emplace(TopoDS::Face(faces(int(i) + 1)), false);
+    for (std::size_t c = 0; c < p.of[i].size() && c * 2 + 1 < f.st.size(); ++c) {
+      Vec3& q = place[std::size_t(p.of[i][c])];
+      if (a) q = occ::toVec(a->Value(f.st[c * 2], f.st[c * 2 + 1]));
+      else if (std::size_t(f.st[c * 2]) < poly->f.size()) q = poly->v[std::size_t(poly->f[std::size_t(f.st[c * 2])][int(f.st[c * 2 + 1])])];
+    }
+  }
+  std::vector<std::array<float, 2>> at = p.at;
+  std::set<int> all(p.island.begin(), p.island.end());
+  for (int g : all) {
+    if (!islands.empty() && !islands.count(g)) continue;
+    work::check();
+    Island is;
+    std::vector<int> local(p.at.size(), -1), back;
+    std::vector<char> held;
+    for (std::size_t i = 0; i < l.faces.size(); ++i) {
+      const auto& f = l.faces[i];
+      if (f.island != g) continue;
+      for (std::size_t t = 0; t + 2 < f.tri.size(); t += 3) {
+        std::array<int, 3> k{};
+        for (std::size_t c = 0; c < 3; ++c) {
+          const std::size_t q = std::size_t(p.of[i][f.tri[t + c]]);
+          if (local[q] < 0) {
+            local[q] = int(is.p.size()), back.push_back(int(q));
+            is.p.push_back(place[q]), is.uv.push_back({p.at[q][0] * l.mmPerUnit, p.at[q][1] * l.mmPerUnit}), held.push_back(pinned.count(int(q)) ? 1 : 0);
+          }
+          k[c] = local[q];
+        }
+        if (k[0] != k[1] && k[1] != k[2] && k[0] != k[2]) is.tri.push_back(k);
+      }
+    }
+    if (is.tri.empty()) continue;
+    // A piece laid the other way up is turned over first: rigid turns can't do that.
+    double way = 0;
+    for (auto& t : is.tri) way += cross(is.uv[std::size_t(t[1])] - is.uv[std::size_t(t[0])], is.uv[std::size_t(t[2])] - is.uv[std::size_t(t[0])]);
+    if (way < 0)
+      for (auto& q : is.uv) q.x = -q.x;
+    rigid(is, 100, std::count(held.begin(), held.end(), char(1)) ? held : std::vector<char>{});
+    for (std::size_t i = 0; i < back.size(); ++i)
+      at[std::size_t(back[i])] = {float((way < 0 ? -is.uv[i].x : is.uv[i].x) / l.mmPerUnit), float(is.uv[i].y / l.mmPerUnit)};
+  }
+  for (std::size_t i = 0; i < l.faces.size(); ++i)
+    for (std::size_t c = 0; c < p.of[i].size(); ++c) l.faces[i].uv[c * 2] = at[std::size_t(p.of[i][c])][0], l.faces[i].uv[c * 2 + 1] = at[std::size_t(p.of[i][c])][1];
+}
+
+void packTogether(const std::vector<UvLayout*>& all, double gap) {
+  UvLayout one;
+  one.mmPerUnit = 1;
+  int islands = 0;
+  std::vector<int> from;
+  for (auto* l : all) {
+    from.push_back(islands);
+    int most = -1;
+    for (auto f : l->faces) {   // at real size, so that they share one scale
+      for (float& x : f.uv) x = float(x * l->mmPerUnit);
+      most = std::max(most, f.island), f.island += islands;
+      one.faces.push_back(std::move(f));
+    }
+    islands += most + 1;
+  }
+  if (one.faces.empty()) return;
+  pack(one, gap);
+  std::size_t at = 0;
+  for (std::size_t k = 0; k < all.size(); ++k) {
+    for (auto& f : all[k]->faces) f = std::move(one.faces[at++]), f.island -= from[k];
+    all[k]->mmPerUnit = one.mmPerUnit;
+  }
+}
+
 Quality quality(const TopoDS_Shape& s, const UvLayout& l) {
   Quality q;
+  if (auto poly = mesh::of(s)) {
+    const double small = mesh::box(*poly).diagonal() * 1e-5;
+    for (auto& f : l.faces)
+      for (std::size_t t = 0; t + 2 < f.tri.size(); t += 3) {
+        Vec3 p[3];
+        Uv u[3];
+        bool good = true;
+        for (std::size_t k = 0; k < 3 && good; ++k) {
+          const std::size_t c = f.tri[t + k] * 2, face = std::size_t(f.st[c]);
+          good = face < poly->f.size();
+          if (good) p[k] = poly->v[std::size_t(poly->f[face][int(f.st[c + 1])])], u[k] = {f.uv[c] * l.mmPerUnit, f.uv[c + 1] * l.mmPerUnit};
+        }
+        if (!good) continue;
+        q.coverage += std::abs(0.5 * cross(u[1] - u[0], u[2] - u[0]));
+        if ((p[1] - p[0]).cross(p[2] - p[0]).length() < small * small) continue;
+        for (int k = 0; k < 3; ++k) {
+          const double l3 = (p[(k + 1) % 3] - p[k]).length();
+          const Uv d = u[(k + 1) % 3] - u[k];
+          const double l2 = std::hypot(d.x, d.y);
+          if (l3 > small && l2 > 0) q.stretch = std::max({q.stretch, l3 / l2, l2 / l3});
+        }
+      }
+    q.coverage /= l.mmPerUnit * l.mmPerUnit;
+    return q;
+  }
   TopTools_IndexedMapOfShape faces;
   TopExp::MapShapes(s, TopAbs_FACE, faces);
   for (int fi = 1; fi <= faces.Extent() && std::size_t(fi) <= l.faces.size(); ++fi) {

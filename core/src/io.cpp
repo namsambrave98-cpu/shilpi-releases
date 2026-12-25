@@ -573,6 +573,7 @@ void fromAkrString(Document& doc, const std::string& text, std::map<std::string,
   }
   annotation::refresh(doc);
   if (j.contains("currentLayer")) doc.setCurrentLayer(j["currentLayer"].get<LayerId>());
+  if (!j.contains("textureSizes")) upgradeTextureSizes(doc);
   upgradeOldMaterials(doc);
 }
 

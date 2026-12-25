@@ -34,6 +34,7 @@ GeomKind classify(const TopoDS_Shape& shape);
 
 struct RenderMaterial;                // materials.hpp
 struct ObjectMapping;                 // mapping.hpp
+struct Decal;                         // mapping.hpp
 using MaterialPtr = std::shared_ptr<const RenderMaterial>;
 
 // `visible` and `locked` are the layer's own switches. A sublayer is seen only while
@@ -285,6 +286,7 @@ struct Object {
   std::string material;               // render material (id), empty = by layer
   std::map<std::string, std::string> faceMaterials;  // face name -> material, for faces that differ
   std::shared_ptr<const ObjectMapping> mapping;      // texture frame and mapping channels; follows the shape
+  std::shared_ptr<const std::vector<Decal>> decals;  // pictures stuck on, the last on top; they follow the shape too
   std::vector<std::string> groups;    // group names, innermost first; picking one member picks the outermost group
   std::uint8_t hidden = 0;            // 0 shown, 1 hidden (Hide), 2 hidden by Isolate
   std::uint8_t locked = 0;            // 0 free, 1 locked (Lock), 2 locked by IsolateLock: seen and snapped to, not picked
@@ -342,6 +344,7 @@ class Document {
     std::map<std::string, std::string> notes;  // document-level user text
     std::vector<MaterialPtr> materials;        // render materials, in panel order
     std::map<std::string, std::shared_ptr<const std::string>> pictures;  // texture image files kept in the document
+    std::map<std::string, std::string> pictureFiles;   // where they were read from, by the same names
     std::vector<Layout> layouts;       // in page order
     std::vector<Linetype> linetypes;   // the document's own, beside the standard ones
     std::vector<HatchPattern> hatches; // likewise

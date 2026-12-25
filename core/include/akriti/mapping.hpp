@@ -11,13 +11,17 @@
 #pragma once
 
 #include <akriti/document.hpp>
+#include <akriti/materials.hpp>
 #include <akriti/tessellate.hpp>
 #include <akriti/types.hpp>
 
 #include <TopoDS_Shape.hxx>
 
+#include <array>
+#include <functional>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -30,6 +34,8 @@ std::optional<MappingType> mappingTypeFromName(const std::string& name);
 // Unwrapped coordinates of one face: a triangle net over the face's surface parameters
 // with a texture coordinate at each corner. Kept by parameter so it survives the face
 // being meshed again, moved or trimmed.
+// For a polygon mesh it is one piece of several faces: st then holds a face of the mesh
+// and a corner of that face, both from 0.
 struct UvFace {
   std::vector<float> st;             // surface parameters, 2 per corner
   std::vector<float> uv;             // texture coordinates, 2 per corner
@@ -38,10 +44,11 @@ struct UvFace {
   bool operator==(const UvFace&) const = default;
 };
 struct UvLayout {
-  std::vector<UvFace> faces;         // by face, TopExp order
+  std::vector<UvFace> faces;         // by face, TopExp order; of a mesh the pieces
+  std::vector<std::string> names;    // of the faces, so that an edit that adds or takes some keeps the rest; may be empty
   std::vector<int> seams;            // edges cut (1-based)
   double mmPerUnit = 1000;           // real length of one unit of the layout
-  bool operator==(const UvLayout&) const = default;
+  bool operator==(const UvLayout& o) const { return faces == o.faces && seams == o.seams && mmPerUnit == o.mmPerUnit; }
 };
 
 struct TextureMapping {
@@ -61,6 +68,19 @@ struct TextureMapping {
   TopoDS_Shape custom;               // Custom: the surface or mesh that gives the coordinates
 };
 
+// A picture stuck on an object, on top of its material. It is placed like a mapping: planar,
+// cylindrical, spherical, or by the surface's own coordinates.
+struct Decal {
+  TextureMapping place;               // Planar: the frame's Z is the side the picture is seen from
+  std::string image;                  // as in TextureMap2D::image
+  double transparency = 0;            // 0..1
+  bool on = true;
+  enum Side { Forward, Backward, Both } side = Both;   // on faces turned the way the picture is seen from (round ones: outwards), the other way, or all
+  double from = 0, to = 360;          // degrees round the axis the picture covers
+  double low = -90, high = 90;        // Spherical: degrees of latitude
+  Vec3 areaLow{0, 0, 0}, areaHigh{1, 1, 0};            // Surface: the part of u and v it covers
+};
+
 struct ObjectMapping {
   std::vector<TextureMapping> channels;
   Plane frame;                       // axes for real-size textures
@@ -76,6 +96,9 @@ namespace mapping {
 // object, and carries frame and channels along when the shape was moved, turned, scaled
 // or mirrored since they were last matched.
 void follow(Object& o);
+
+// The same for a move that is known: where the x, y and z directions go, and the origin. `now` is the moved shape.
+void carryAlong(ObjectMapping& m, std::vector<Decal>& decals, const TopoDS_Shape& now, const Vec3& x, const Vec3& y, const Vec3& z, const Vec3& t);
 
 // The frame a part gets by itself: its main flat face and longest straight edge, turned
 // so it is as close to the world axes as it can be. World axes for parts without any.
@@ -104,6 +127,10 @@ std::vector<float> coordinates(const TopoDS_Shape& s, const TextureMapping& m, c
 // Any mapping as coordinates kept with each face, as it lies on the mesh shown now.
 std::shared_ptr<const UvLayout> baked(const TopoDS_Shape& s, const TextureMapping& m, const DisplayMesh& mesh);
 
+// The shown mesh with a channel's final coordinates on it, as a mesh of its own: what a Custom mapping
+// of another shape, or a file for another program, can be made of.
+TopoDS_Shape asMesh(const TopoDS_Shape& s, const TextureMapping& m);
+
 // Mappings that fit an object (or several), in given axes.
 TextureMapping fit(MappingType t, const BBox& worldBox);
 TextureMapping fit(MappingType t, const Plane& axes, const std::vector<Vec3>& points);
@@ -112,6 +139,13 @@ std::vector<Vec3> shapePoints(const TopoDS_Shape& s);  // enough points to measu
 // Put a channel on an object (replacing that channel number), or take it off.
 void setChannel(Document& doc, ObjectId id, const TextureMapping& m);
 bool removeChannel(Document& doc, ObjectId id, int channel);
+
+// A decal as a mapping whose 0..1 is just the picture, and as a texture laid once by it.
+TextureMapping decalMapping(const Decal& d);
+TextureMap2D decalTexture(const Decal& d);
+// Stick a picture on an object, on top of those it has; or change and take off by number, from 0.
+void addDecal(Document& doc, ObjectId id, const Decal& d);
+void setDecals(Document& doc, ObjectId id, std::vector<Decal> all);
 
 // Outline of a mapping's shape, for the widget (pairs of points).
 std::vector<Vec3> outline(const TextureMapping& m);
@@ -135,6 +169,19 @@ struct Options {
 UvLayout run(const TopoDS_Shape& s, const Options& opt);
 // Lay the islands side by side again, inside the unit square, all at one scale.
 void pack(UvLayout& l, double gap = 0.005);
+// Several parts on one picture: their islands side by side, all at one scale.
+void packTogether(const std::vector<UvLayout*>& all, double gap = 0.005);
+// The corners of a layout that are one point of it: `of` has a number for each corner of each face.
+struct Points {
+  std::vector<std::vector<int>> of;
+  std::vector<std::array<float, 2>> at;
+  std::vector<int> island;
+};
+Points points(const UvLayout& l);
+// Put points elsewhere.
+void movePoints(UvLayout& l, const Points& p, const std::vector<int>& which, const std::function<void(float& u, float& v)>& f);
+// Lay the islands flat again as little stretched as they go, with these points held where they are.
+void relax(const TopoDS_Shape& s, UvLayout& l, const std::set<int>& pinned, const std::set<int>& islands = {});
 // Largest stretch between the part and its layout (1 = none), and the area used.
 struct Quality {
   double stretch = 1;

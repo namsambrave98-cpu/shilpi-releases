@@ -84,7 +84,7 @@ struct Tree {
     return d.length();
   }
   // The nearest point within `most`; the distance is `most` when there is none.
-  double nearest(const Vec3 p, double most, Vec3& at) const {   // `at` may be the place asked about
+  double nearest(const Vec3 p, double most, Vec3& at, int* tri = nullptr) const {   // `at` may be the place asked about
     std::vector<int> todo{0};
     double best = most;
     while (!todo.empty() && !n.empty()) {
@@ -95,7 +95,10 @@ struct Tree {
         for (int i = x.from; i < x.to; ++i) {
           const auto& t = s.t[std::size_t(item[std::size_t(i)])];
           const Vec3 q = nearestOn(p, s.v[std::size_t(t[0])], s.v[std::size_t(t[1])], s.v[std::size_t(t[2])]);
-          if (double d = (q - p).length(); d < best) best = d, at = q;
+          if (double d = (q - p).length(); d < best) {
+            best = d, at = q;
+            if (tri) *tri = item[std::size_t(i)];
+          }
         }
       } else {
         const bool l = away(n[std::size_t(x.left)].b, p) < away(n[std::size_t(x.right)].b, p);
@@ -105,7 +108,7 @@ struct Tree {
     return best;
   }
   // How far a ray goes from p before it meets something, beyond `least`.
-  double ray(const Vec3& p, const Vec3& d, double least) const {
+  double ray(const Vec3& p, const Vec3& d, double least, int* tri = nullptr) const {
     std::vector<int> todo{0};
     double best = 1e300;
     while (!todo.empty() && !n.empty()) {
@@ -132,7 +135,10 @@ struct Tree {
         if (std::abs(det) < 1e-14 * e1.length() * e2.length()) continue;
         const Vec3 q = p - a, k = q.cross(e1);
         const double u = q.dot(h) / det, v = d.dot(k) / det, w = e2.dot(k) / det;
-        if (u >= -1e-9 && v >= -1e-9 && u + v <= 1 + 1e-9 && w > least && w < best) best = w;
+        if (u >= -1e-9 && v >= -1e-9 && u + v <= 1 + 1e-9 && w > least && w < best) {
+          best = w;
+          if (tri) *tri = item[std::size_t(i)];
+        }
       }
     }
     return best;

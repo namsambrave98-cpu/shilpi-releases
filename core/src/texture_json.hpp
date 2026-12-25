@@ -13,6 +13,8 @@ nlohmann::json material(const RenderMaterial& m);
 RenderMaterial material(const nlohmann::json& j);
 nlohmann::json mapping(const ObjectMapping& m);
 std::shared_ptr<const ObjectMapping> mapping(const nlohmann::json& j);
+nlohmann::json decal(const Decal& d);
+Decal decal(const nlohmann::json& j);
 
 // The document's materials and pictures, and one object's part.
 void writeState(nlohmann::json& j, const Document::State& st);

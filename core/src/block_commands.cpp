@@ -63,6 +63,7 @@ std::vector<ObjectId> apart(CommandContext& c, ObjectId id, bool deep) {
   std::vector<ObjectId> out;
   for (auto o : blocks::members(c.doc(), *src, deep)) {
     o.id = kNoObject, o.space = src->space, o.revision = 1, o.groups = src->groups;
+    if (o.material == kMaterialByParent) o.material = src->material != kMaterialByParent && materialOf(c.doc(), *src) ? materialOf(c.doc(), *src)->id : "";
     out.push_back(c.doc().add(std::move(o)));
   }
   c.doc().remove(id);
@@ -441,15 +442,7 @@ void registerBlockCommands(CommandRegistry& r) {
         say(n, "layer");
       }
       if (a.on("Materials")) {
-        std::set<std::string> keep;
-        for (auto& o : all) {
-          keep.insert(o->material);
-          for (auto& [f, m] : o->faceMaterials) keep.insert(m);
-        }
-        for (auto& l : c.doc().state().layers) keep.insert(l.material);
-        std::size_t n = 0;
-        c.doc().editMaterials("Purge", [&](Document::State& s) { n = std::erase_if(s.materials, [&](const MaterialPtr& m) { return !keep.count(m->id) && !keep.count(m->name); }); });
-        say(n, "material");
+        say(std::size_t(deleteUnusedMaterials(c.doc())), "material");
       }
       if (a.on("AnnotationStyles")) {
         std::set<std::string> keep{"Default", c.doc().state().annotationStyle};
