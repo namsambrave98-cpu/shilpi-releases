@@ -48,6 +48,7 @@ class NestingScreen {
   };
   struct Importer {
     bool open = false, sheets = false, group = true;
+    bool raise = true;                                        // bring it to the front, once
     std::vector<std::string> files;                           // empty: from the drawing
     std::vector<std::unique_ptr<draft::MemDb>> docs;
     std::vector<std::string> notes;
