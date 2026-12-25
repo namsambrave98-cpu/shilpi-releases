@@ -23,6 +23,8 @@
 #include <BRepLProp_SLProps.hxx>
 #include <GeomAPI_ProjectPointOnSurf.hxx>
 #include <GeomLProp_SLProps.hxx>
+#include <BRepAlgoAPI_Fuse.hxx>
+#include <BRepPrimAPI_MakeCone.hxx>
 #include <BRepPrimAPI_MakeCylinder.hxx>
 #include <BRepPrimAPI_MakePrism.hxx>
 #include <BRepPrimAPI_MakeRevol.hxx>
@@ -209,7 +211,7 @@ TopoDS_Face capOf(const TopoDS_Face& f, const TopoDS_Wire& w) {
 }  // namespace
 
 TopoDS_Shape drillCylinder(const TopoDS_Shape& s, const Vec3& pointOnSurface, double radius, double depth,
-                           Vec3* centreOut, Vec3* dirOut) {
+                           Vec3* centreOut, Vec3* dirOut, double pointAngle) {
   require(radius > 0, "the radius must be more than zero");
   Vec3 at, out;
   const TopoDS_Face face = faceAt(s, pointOnSurface, at, out);
@@ -235,6 +237,10 @@ TopoDS_Shape drillCylinder(const TopoDS_Shape& s, const Vec3& pointOnSurface, do
   double lead = std::max(radius, 1.0) * 0.05 + 1e-3 + rise;
   gp_Ax2 ax(P(at - dir * lead), D(dir));
   TopoDS_Shape tool = BRepPrimAPI_MakeCylinder(ax, radius, len + lead).Shape();
+  if (depth > 0 && pointAngle > 0 && pointAngle < 180) {   // the tip a twist drill leaves at the bottom
+    const double tip = radius / std::tan(pointAngle * M_PI / 360);
+    tool = BRepAlgoAPI_Fuse(tool, BRepPrimAPI_MakeCone(gp_Ax2(P(at + dir * len), D(dir)), radius, 0.0, tip).Shape()).Shape();
+  }
   if (centreOut) *centreOut = at;
   if (dirOut) *dirOut = dir;
   return cut(s, tool);

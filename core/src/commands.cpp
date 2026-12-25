@@ -170,6 +170,28 @@ bool namesOption(const std::vector<OptionSpec>& options, const std::string& tok)
 
 void forgetRememberedOptions() { rememberedOptions().clear(); }
 
+std::map<std::string, std::string> rememberedSettings() {
+  std::map<std::string, std::string> out;
+  auto keep = [&](const std::string& key, const std::string& value) {
+    // The settings file is one "key=value" a line.
+    if (key.find_first_of("=\n\r") == std::string::npos && value.find_first_of("\n\r") == std::string::npos) out[key] = value;
+  };
+  for (auto& [command, options] : rememberedOptions())
+    for (auto& [name, value] : options) keep("last.option|" + command + "|" + name, value);
+  for (auto& [key, value] : rememberedNumbers()) keep("last.number|" + key, value);
+  return out;
+}
+
+void restoreRemembered(const std::map<std::string, std::string>& settings) {
+  for (auto& [key, value] : settings) {
+    if (key.rfind("last.option|", 0) == 0) {
+      const std::size_t bar = key.find('|', 12);
+      if (bar != std::string::npos) rememberedOptions()[key.substr(12, bar - 12)][key.substr(bar + 1)] = value;
+    } else if (key.rfind("last.number|", 0) == 0)
+      rememberedNumbers()[key.substr(12)] = value;
+  }
+}
+
 std::vector<int> optionLetters(const std::vector<OptionSpec>& options) {
   std::vector<int> at(options.size(), -1);
   std::string taken;

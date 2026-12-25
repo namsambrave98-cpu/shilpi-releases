@@ -3,11 +3,14 @@
 #include <gp_Pln.hxx>
 #include <Bnd_Box.hxx>
 #include <BRepPrimAPI_MakePrism.hxx>
+#include <BRepPrimAPI_MakeBox.hxx>
+#include <BRepBuilderAPI_MakeVertex.hxx>
 #include <BRepExtrema_DistShapeShape.hxx>
 #include <BRepBuilderAPI_Transform.hxx>
 #include <BRepBndLib.hxx>
 #include <akriti/commands.hpp>
 #include <akriti/mesh.hpp>
+#include <akriti/nurbs.hpp>
 #include <akriti/subd.hpp>
 
 #include "command_helpers.hpp"
@@ -723,62 +726,112 @@ void registerSelectionCommands(CommandRegistry& r) {
             });
           },
           false});
-  add(r, {"SelBox", {}, "Select objects lying wholly inside a box given by two opposite corners", "Select",
-          Persona::All, {pt("First corner of box"), pt("Opposite corner")},
-          [](CommandContext& c) {
-            BBox box;
-            box.add(c.point(0));
-            box.add(c.point(1));
-            // Two clicks in one view give a flat box; it then reaches all the way through, as a window does.
-            for (double Vec3::*k : {&Vec3::x, &Vec3::y, &Vec3::z})
-              if (box.max.*k - box.min.*k < 1e-9) box.min.*k = -1e12, box.max.*k = 1e12;
-            selectWhere(c, [box](const Document&, const Object& o) {
-              BBox b = geom::boundingBox(o.shape, true);
-              return b.valid() && b.min.x >= box.min.x - 1e-9 && b.min.y >= box.min.y - 1e-9 &&
-                     b.min.z >= box.min.z - 1e-9 && b.max.x <= box.max.x + 1e-9 && b.max.y <= box.max.y + 1e-9 &&
-                     b.max.z <= box.max.z + 1e-9;
-            });
-          },
-          false});
-  add(r, {"SelVolumeSphere", {}, "Select objects lying wholly inside a sphere", "Select", Persona::All,
-          {pt("Centre of sphere"), num("Radius")},
-          [](CommandContext& c) {
-            Vec3 ctr = c.point(0);
-            double rad = c.number(1);
-            selectWhere(c, [ctr, rad](const Document&, const Object& o) {
-              auto pts = samplePoints(o.shape);
-              if (pts.empty()) return false;
-              for (auto& p : pts)
-                if ((p - ctr).length() > rad + 1e-9) return false;
-              return true;
-            });
-          },
-          false});
-  add(r, {"SelVolumeObject", {}, "Select objects lying wholly inside closed solids", "Select", Persona::All,
-          {objs("Closed solids", isSolid)},
-          [](CommandContext& c) {
-            std::vector<TopoDS_Shape> vols;
-            auto ids = c.objects(0);
-            for (auto id : ids) vols.push_back(c.doc().get(id)->shape);
-            selectWhere(c, [vols, ids](const Document&, const Object& o) {
-              if (std::find(ids.begin(), ids.end(), o.id) != ids.end()) return false;
-              auto pts = samplePoints(o.shape);
-              if (pts.empty()) return false;
-              for (auto& v : vols) {
-                bool all = true;
+  // What a volume picks (Rhino's SelectionMode): what lies wholly inside it, what is inside or meets it,
+  // or the objects those two leave.
+  const std::vector<OptionSpec> mode{OptionSpec::list("SelectionMode", {"Window", "Crossing", "InvertWindow", "InvertCrossing"}, "Window")};
+  auto takes = [](const std::string& mode, bool wholly, const std::function<bool()>& meets) {
+    if (mode == "Crossing") return wholly || meets();
+    if (mode == "InvertWindow") return !wholly && !meets();
+    if (mode == "InvertCrossing") return !wholly;
+    return wholly;
+  };
+  {
+    InputSpec second = pt("Opposite corner");
+    second.options = mode;
+    add(r, {"SelBox", {}, "Select objects in a box given by two opposite corners (SelectionMode)", "Select",
+            Persona::All, {pt("First corner of box"), second},
+            [takes](CommandContext& c) {
+              BBox box;
+              box.add(c.point(0));
+              box.add(c.point(1));
+              // Two clicks in one view give a flat box; it then reaches all the way through, as a window does.
+              for (double Vec3::*k : {&Vec3::x, &Vec3::y, &Vec3::z})
+                if (box.max.*k - box.min.*k < 1e-9) box.min.*k = -1e7, box.max.*k = 1e7;
+              const std::string how = c.a().opt("SelectionMode");
+              const TopoDS_Shape solid = BRepPrimAPI_MakeBox(occ::P(box.min), occ::P(box.max)).Shape();
+              selectWhere(c, [box, how, takes, solid](const Document&, const Object& o) {
+                BBox b = geom::boundingBox(o.shape, true);
+                const bool wholly = b.valid() && b.min.x >= box.min.x - 1e-9 && b.min.y >= box.min.y - 1e-9 &&
+                                    b.min.z >= box.min.z - 1e-9 && b.max.x <= box.max.x + 1e-9 && b.max.y <= box.max.y + 1e-9 &&
+                                    b.max.z <= box.max.z + 1e-9;
+                return b.valid() && takes(how, wholly, [&] {
+                  auto inside = [&](const Vec3& p) {
+                    return p.x >= box.min.x && p.y >= box.min.y && p.z >= box.min.z && p.x <= box.max.x && p.y <= box.max.y && p.z <= box.max.z;
+                  };
+                  for (auto& p : samplePoints(o.shape))
+                    if (inside(p)) return true;
+                  if (mesh::of(o.shape)) return false;
+                  BRepExtrema_DistShapeShape d(o.shape, solid);
+                  return d.IsDone() && d.Value() < 1e-7;
+                });
+              });
+            },
+            false});
+  }
+  {
+    InputSpec radius = num("Radius");
+    radius.options = mode;
+    add(r, {"SelVolumeSphere", {}, "Select objects in a sphere (SelectionMode)", "Select", Persona::All,
+            {pt("Centre of sphere"), radius},
+            [takes](CommandContext& c) {
+              const Vec3 ctr = c.point(0);
+              const double rad = c.number(1);
+              const std::string how = c.a().opt("SelectionMode");
+              selectWhere(c, [ctr, rad, how, takes](const Document&, const Object& o) {
+                const auto pts = samplePoints(o.shape);
+                if (pts.empty()) return false;
+                bool wholly = true, some = false;
                 for (auto& p : pts) {
-                  BRepClass3d_SolidClassifier sc(v, occ::P(p), 1e-6);
-                  if (sc.State() == TopAbs_OUT) {
-                    all = false;
-                    break;
-                  }
+                  const bool in = (p - ctr).length() <= rad + 1e-9;
+                  wholly = wholly && in, some = some || in;
                 }
-                if (all) return true;
-              }
-              return false;
-            });
-          },
-          false});
+                return takes(how, wholly, [&] {
+                  if (some) return true;
+                  if (mesh::of(o.shape)) return false;
+                  BRepExtrema_DistShapeShape d(o.shape, BRepBuilderAPI_MakeVertex(occ::P(ctr)).Vertex());
+                  return d.IsDone() && d.Value() <= rad;
+                });
+              });
+            },
+            false});
+  }
+  {
+    InputSpec volumes = objs("Closed solids", isSolid);
+    volumes.options = mode;
+    add(r, {"SelVolumeObject", {}, "Select objects in closed solids (SelectionMode)", "Select", Persona::All, {volumes},
+            [takes](CommandContext& c) {
+              std::vector<TopoDS_Shape> vols;
+              auto ids = c.objects(0);
+              for (auto id : ids) vols.push_back(c.doc().get(id)->shape);
+              const std::string how = c.a().opt("SelectionMode");
+              selectWhere(c, [vols, ids, how, takes](const Document&, const Object& o) {
+                if (std::find(ids.begin(), ids.end(), o.id) != ids.end()) return false;
+                const auto pts = samplePoints(o.shape);
+                if (pts.empty()) return false;
+                bool wholly = false, some = false;
+                for (auto& v : vols) {
+                  bool all = true;
+                  for (auto& p : pts) {
+                    BRepClass3d_SolidClassifier sc(v, occ::P(p), 1e-6);
+                    if (sc.State() == TopAbs_OUT) all = false;
+                    else some = true;
+                    if (!all && some) break;
+                  }
+                  wholly = wholly || all;
+                }
+                return takes(how, wholly, [&] {
+                  if (some) return true;
+                  if (mesh::of(o.shape)) return false;
+                  for (auto& v : vols) {
+                    BRepExtrema_DistShapeShape d(o.shape, v);
+                    if (d.IsDone() && d.Value() < 1e-7) return true;
+                  }
+                  return false;
+                });
+              });
+            },
+            false});
+  }
   add(r, {"SelBoundary", {}, "Select objects inside a closed flat curve, seen along the curve's plane normal",
           "Select", Persona::All,
           {obj1("Closed boundary curve", isClosedCurveObj), choice("Mode", {"Window", "Crossing"}, "Window")},
@@ -811,9 +864,11 @@ void registerSelectionCommands(CommandRegistry& r) {
             });
           },
           false});
-  add(r, {"SelChain", {}, "Select curves that join end to end with a picked curve", "Select", Persona::All,
-          {obj1("Curve in the chain", isCurve)},
+  InputSpec start = obj1("Curve in the chain", isCurve);
+  start.options = {OptionSpec::list("ChainContinuity", {"Position", "Tangency", "Curvature"}, "Position")};
+  add(r, {"SelChain", {}, "Select curves that join end to end with a picked curve (ChainContinuity)", "Select", Persona::All, {start},
           [](CommandContext& c) {
+            const std::string smooth = c.a().opt("ChainContinuity");
             auto& d = c.doc();
             double tol = std::max(1e-6, d.state().absoluteTolerance);
             std::map<ObjectId, std::vector<Vec3>> ends;
@@ -837,7 +892,14 @@ void registerSelectionCommands(CommandRegistry& r) {
                 bool touch = false;
                 for (auto& p : ends[a])
                   for (auto& q : eb)
-                    if ((p - q).length() <= tol) touch = true;
+                    if ((p - q).length() <= tol) {
+                      if (smooth.empty() || smooth == "Position") touch = true;
+                      else try {
+                          const auto k = nurbs::curveContinuity(d.get(a)->shape, p, d.get(b)->shape, q);
+                          if (k.angle <= 1 && (smooth != "Curvature" || k.curvatureRatio <= 0.05)) touch = true;
+                        } catch (const std::exception&) {
+                        }
+                    }
                 if (touch) chain.insert(b), todo.push_back(b);
               }
             }

@@ -4,6 +4,9 @@
 
 #include <doctest.h>
 
+#include <TopAbs.hxx>
+#include <TopExp_Explorer.hxx>
+
 #include <string>
 
 using namespace ak;
@@ -15,7 +18,7 @@ ObjectId one(Document& d, const std::string& l) {
   return CommandSession::runLine(d, l).at(0);
 }
 double volume(Document& d, const std::string& l) { return geom::volume(d.get(one(d, l))->shape); }
-Vec3 size(Document& d, const std::string& l) { return geom::boundingBox(d.get(one(d, l))->shape).size(); }
+Vec3 size(Document& d, const std::string& l) { return geom::boundingBox(d.get(one(d, l))->shape, true).size(); }
 }  // namespace
 
 TEST_CASE("Box: Enter for the height takes the width; Vertical, EdgeMidpoint and Cube") {
@@ -70,4 +73,92 @@ TEST_CASE("Tube: a second wall outside the first, its diameter, or a wall thickn
   CHECK(volume(d, "Tube 0,0 10 12 5") == doctest::Approx(kPi * (144 - 100) * 5).epsilon(1e-6));
   CHECK(volume(d, "Tube 0,0 10 SecondDiameter 16 5") == doctest::Approx(kPi * (100 - 64) * 5).epsilon(1e-6));
   CHECK(volume(d, "Tube 0,0 10 WallThickness 3 5") == doctest::Approx(kPi * (100 - 49) * 5).epsilon(1e-6));
+}
+
+TEST_CASE("Sphere through four points, or fitted to points") {
+  Document d;
+  auto s = one(d, "Sphere 4Point 15,5,0 5,15,0 5,5,10 -5,5,0");
+  auto box = geom::boundingBox(d.get(s)->shape);
+  CHECK((box.center() - Vec3{5, 5, 0}).length() < 1e-6);
+  CHECK(box.size().x == doctest::Approx(20));
+  d.clearSelection();
+  auto pts = CommandSession::runLine(d, "Points 10,0,0 -10,0,0 0,10,0 0,0,10 0,0,-10 enter");
+  std::string line = "Sphere FitPoints";
+  for (auto id : pts) line += " #" + std::to_string(id);
+  CHECK(volume(d, line + " enter") == doctest::Approx(4.0 / 3 * kPi * 1000).epsilon(1e-6));
+  CHECK_THROWS(one(d, "Sphere 4Point 0,0 10,0 0,10 10,10"));
+}
+
+TEST_CASE("Ellipsoid by Diameter, Corner and FromFoci") {
+  Document d;
+  CHECK((size(d, "Ellipsoid 0,0 20 10 5") - Vec3{40, 20, 10}).length() < 0.05);
+  CHECK((size(d, "Ellipsoid Diameter 0,0 0,40 10 5") - Vec3{20, 40, 10}).length() < 0.05);
+  CHECK((size(d, "Ellipsoid Corner 0,0 40,20 5") - Vec3{40, 20, 10}).length() < 0.05);
+  // Foci 8 apart and a point 3 out from the middle: radii 5 and 3, round about the line through them.
+  CHECK((size(d, "Ellipsoid FromFoci -4,0 4,0 0,3") - Vec3{10, 6, 6}).length() < 0.05);
+}
+
+TEST_CASE("Pyramid: the old line, Circumscribed, Edge, Star and Solid=No") {
+  Document d;
+  CHECK(volume(d, "Pyramid 0,0 10 4 15") == doctest::Approx(200.0 * 15 / 3));
+  CHECK(volume(d, "Pyramid Circumscribed=Yes 0,0 10 4 15") == doctest::Approx(400.0 * 15 / 3));
+  CHECK(volume(d, "Pyramid Edge 0,0 10,0 4 15") == doctest::Approx(100.0 * 15 / 3));
+  CHECK(volume(d, "Pyramid Star 0,0 10 5 5 12") > 0);
+  d.clearSelection();
+  CommandSession s(d);
+  s.start("Pyramid Solid=No 0,0 10 4 15");
+  REQUIRE(s.status() == CommandSession::Status::Done);
+  int faces = 0;
+  for (TopExp_Explorer f(d.get(s.lastCreated().at(0))->shape, TopAbs_FACE); f.More(); f.Next()) ++faces;
+  CHECK(faces == 4);
+}
+
+TEST_CASE("RoundHole: several places, Diameter and a drill tip; MakeHole both sides") {
+  Document d;
+  auto slab = one(d, "Box 0,0 100,50 20");
+  auto now = [&] { return geom::volume(d.get(slab)->shape); };
+  d.clearSelection();
+  CommandSession::runLine(d, "RoundHole " + std::string("#") + std::to_string(slab) + " 20,25,20 5 0 50,25,20 80,25,20 enter");
+  CHECK(now() == doctest::Approx(100000 - 3 * kPi * 25 * 20).epsilon(1e-6));
+  d.clearSelection();
+  CommandSession::runLine(d, "Undo");
+  CHECK(now() == doctest::Approx(100000));
+  d.clearSelection();
+  CommandSession s(d);
+  s.start("RoundHole #" + std::to_string(slab) + " 20,25,20 Diameter=Yes DrillPointAngle=90 10 8");
+  if (s.status() != CommandSession::Status::Done) s.enter();
+  REQUIRE(s.status() == CommandSession::Status::Done);
+  // A drill 10 across with a 90 degree tip: the cylinder and a cone 5 deep under it.
+  CHECK(now() == doctest::Approx(100000 - kPi * 25 * 8 - kPi * 25 * 5 / 3).epsilon(1e-6));
+  Document e;
+  auto block = one(e, "Box 0,0 40,40 20");
+  auto ring = one(e, "Circle 20,20,10 5");
+  e.clearSelection();
+  CommandSession t(e);
+  t.start("MakeHole #" + std::to_string(ring) + " enter #" + std::to_string(block) + " BothSides=Yes DeleteInput=Yes 4");
+  REQUIRE(t.status() == CommandSession::Status::Done);
+  CHECK(geom::volume(e.get(block)->shape) == doctest::Approx(32000 - kPi * 25 * 8).epsilon(1e-6));
+  CHECK_FALSE(e.get(ring));
+}
+
+TEST_CASE("Pipe: two radii and a wall; RailRevolve takes Enter for the axis") {
+  forgetRememberedOptions();
+  Document d;
+  auto line = one(d, "Line 0,0 100,0");
+  const std::string rail = "#" + std::to_string(line);
+  auto made = [&](const std::string& l) {
+    d.clearSelection();
+    CommandSession s(d);
+    s.start(l);
+    REQUIRE(s.status() == CommandSession::Status::Done);
+    return geom::volume(d.get(s.lastCreated().at(0))->shape);
+  };
+  CHECK(made("Pipe " + rail + " enter Cap=Flat EndRadius=10 5") == doctest::Approx(kPi * 100 / 3 * (25 + 50 + 100)).epsilon(1e-3));
+  CHECK(made("Pipe " + rail + " enter EndRadius=0 WallThickness=1 5") == doctest::Approx(kPi * (25 - 16) * 100).epsilon(1e-3));
+  Document e;
+  auto profile = one(e, "Line 10,0,0 10,0,5");
+  auto ring = one(e, "Circle 0,0 10");
+  auto wall = one(e, "RailRevolve #" + std::to_string(profile) + " #" + std::to_string(ring) + " 0,0 enter");
+  CHECK(geom::area(e.get(wall)->shape) == doctest::Approx(2 * kPi * 10 * 5).epsilon(1e-6));
+  forgetRememberedOptions();
 }

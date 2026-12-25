@@ -16,6 +16,7 @@
 
 #include <BRepAdaptor_CompCurve.hxx>
 #include <BRepAdaptor_Curve.hxx>
+#include <BRepClass_FaceClassifier.hxx>
 #include <BRepAdaptor_Surface.hxx>
 #include <gp_Pln.hxx>
 #include <BRepAlgoAPI_Common.hxx>
@@ -1084,6 +1085,28 @@ TopoDS_Shape untrim(const TopoDS_Shape& s) {
   return out;
 }
 
+std::pair<TopoDS_Shape, TopoDS_Shape> untrimLoop(const TopoDS_Shape& s, const TopoDS_Shape& edge) {
+  const TopoDS_Face f = firstFace(s);
+  const TopoDS_Face ff = TopoDS::Face(f.Oriented(TopAbs_FORWARD));
+  const TopoDS_Wire outer = BRepTools::OuterWire(ff);
+  TopoDS_Wire picked;
+  for (TopExp_Explorer w(ff, TopAbs_WIRE); w.More() && picked.IsNull(); w.Next())
+    for (TopExp_Explorer e(w.Current(), TopAbs_EDGE); e.More(); e.Next())
+      if (e.Current().IsSame(edge)) {
+        picked = TopoDS::Wire(w.Current());
+        break;
+      }
+  if (picked.IsNull()) return {s, TopoDS_Shape()};
+  BRep_Builder b;
+  TopoDS_Face out;
+  if (picked.IsSame(outer)) out = TopoDS::Face(untrim(ff));   // the outside goes back to the whole surface; holes stay
+  else out = TopoDS::Face(ff.EmptyCopied());
+  for (TopExp_Explorer w(ff, TopAbs_WIRE); w.More(); w.Next())
+    if (!w.Current().IsSame(picked) && !(picked.IsSame(outer) && w.Current().IsSame(outer))) b.Add(out, w.Current());
+  out.Orientation(f.Orientation());
+  return {out, picked};
+}
+
 TopoDS_Shape shrinkTrimmedSrf(const TopoDS_Shape& s) {
   TopoDS_Face f = firstFace(s);
   Handle(Geom_BSplineSurface) bs = Handle(Geom_BSplineSurface)::DownCast(BRep_Tool::Surface(f));
@@ -1488,6 +1511,70 @@ std::vector<TopoDS_Shape> project(const std::vector<TopoDS_Shape>& curves, const
   return out;
 }
 
+double farthest(const TopoDS_Shape& from, const TopoDS_Shape& to) {
+  std::vector<Vec3> at;
+  if (TopExp_Explorer f(from, TopAbs_FACE); f.More()) {
+    for (; f.More(); f.Next()) {
+      const TopoDS_Face face = TopoDS::Face(f.Current());
+      Handle(Geom_Surface) g = BRep_Tool::Surface(face);
+      double u0, u1, v0, v1;
+      BRepTools::UVBounds(face, u0, u1, v0, v1);
+      for (int i = 0; i <= 12; ++i)
+        for (int j = 0; j <= 12; ++j) {
+          const gp_Pnt2d uv(u0 + (u1 - u0) * i / 12, v0 + (v1 - v0) * j / 12);
+          BRepClass_FaceClassifier in(face, uv, 1e-7);
+          if (in.State() != TopAbs_OUT) at.push_back(toVec(g->Value(uv.X(), uv.Y())));
+        }
+    }
+  } else {
+    for (TopExp_Explorer e(from, TopAbs_EDGE); e.More(); e.Next()) {
+      BRepAdaptor_Curve c(TopoDS::Edge(e.Current()));
+      for (int i = 0; i <= 100; ++i) at.push_back(toVec(c.Value(c.FirstParameter() + (c.LastParameter() - c.FirstParameter()) * i / 100)));
+    }
+  }
+  double worst = 0;
+  for (auto& p : at) worst = std::max(worst, distTo(to, p));
+  return worst;
+}
+
+std::vector<Vec3> alongLine(const std::vector<TopoDS_Shape>& targets, const Vec3& p, const Vec3& direction) {
+  std::vector<std::pair<double, Vec3>> hits;
+  const gp_Lin line(P(p), D(direction));
+  for (auto& t : targets) {
+    IntCurvesFace_ShapeIntersector x;
+    x.Load(t, 1e-7);
+    x.Perform(line, -1e100, 1e100);
+    for (int i = 1; i <= x.NbPnt(); ++i) hits.push_back({std::abs(x.WParameter(i)), toVec(x.Pnt(i))});
+  }
+  std::sort(hits.begin(), hits.end(), [](auto& a, auto& b) { return a.first < b.first; });
+  std::vector<Vec3> out;
+  for (auto& h : hits)
+    if (out.empty() || (h.second - out.back()).length() > 1e-7) out.push_back(h.second);
+  return out;
+}
+
+TopoDS_Shape movedPoles(const TopoDS_Shape& curve, const std::function<Vec3(const Vec3&)>& move) {
+  Handle(TopTools_HSequenceOfShape) edges = new TopTools_HSequenceOfShape;
+  for (TopExp_Explorer e(curve, TopAbs_EDGE); e.More(); e.Next()) {
+    double a, b;
+    TopLoc_Location loc;
+    Handle(Geom_Curve) g = BRep_Tool::Curve(TopoDS::Edge(e.Current()), loc, a, b);
+    if (g.IsNull()) continue;
+    Handle(Geom_BSplineCurve) spline = GeomConvert::CurveToBSplineCurve(new Geom_TrimmedCurve(g, a, b));
+    spline->Transform(loc.Transformation());
+    for (int i = 1; i <= spline->NbPoles(); ++i) spline->SetPole(i, P(move(toVec(spline->Pole(i)))));
+    BRepBuilderAPI_MakeEdge made(spline);
+    require(made.IsDone(), "the curve collapses there");
+    edges->Append(made.Edge());
+  }
+  require(edges->Length() > 0, "there is no curve to move");
+  if (edges->Length() == 1) return edges->Value(1);
+  Handle(TopTools_HSequenceOfShape) wires;
+  ShapeAnalysis_FreeBounds::ConnectEdgesToWires(edges, 1e-4, Standard_False, wires);
+  require(wires->Length() == 1, "the moved pieces of the curve no longer meet");
+  return wires->Value(1);
+}
+
 std::vector<TopoDS_Shape> pull(const std::vector<TopoDS_Shape>& curves, const TopoDS_Shape& target) {
   BRepAlgo_NormalProjection np(target);
   for (auto& c : curves) np.Add(c);
@@ -1705,8 +1792,9 @@ TopoDS_Shape ribbon(const TopoDS_Shape& curve, const Vec3& planeNormal, double d
   return BRepFill::Face(a, b);
 }
 
-TopoDS_Shape interpCrvOnSrf(const TopoDS_Shape& surface, const std::vector<Vec3>& points) {
+TopoDS_Shape interpCrvOnSrf(const TopoDS_Shape& surface, const std::vector<Vec3>& points, bool closed) {
   require(points.size() >= 2, "pick two or more points on the surface");
+  require(!closed || points.size() >= 3, "a closed curve needs three or more points");
   TopoDS_Face f = nearestFace(surface, points.front());
   Handle(Geom_Surface) g = BRep_Tool::Surface(f);
   ShapeAnalysis_Surface sas(g);
@@ -1720,7 +1808,7 @@ TopoDS_Shape interpCrvOnSrf(const TopoDS_Shape& surface, const std::vector<Vec3>
     if (g->IsVPeriodic()) q.SetY(q.Y() - g->VPeriod() * std::round((q.Y() - last.Y()) / g->VPeriod()));
     uv->SetValue(i, q);
   }
-  Geom2dAPI_Interpolate it(uv, Standard_False, 1e-9);
+  Geom2dAPI_Interpolate it(uv, closed ? Standard_True : Standard_False, 1e-9);
   it.Perform();
   require(it.IsDone(), "could not fit a curve through those points");
   TopoDS_Edge e = BRepBuilderAPI_MakeEdge(it.Curve(), g).Edge();
@@ -3616,7 +3704,7 @@ Warp twistWarp(const Vec3& a, const Vec3& b, double degrees, bool infinite) {
   };
 }
 
-Warp taperWarp(const Vec3& a, const Vec3& b, double endScale) {
+Warp taperWarp(const Vec3& a, const Vec3& b, double endScale, const Vec3& flat, bool infinite) {
   Vec3 axis = b - a;
   double len = axis.length();
   require(len > 1e-9, "the taper axis needs two different points");
@@ -3624,9 +3712,13 @@ Warp taperWarp(const Vec3& a, const Vec3& b, double endScale) {
   Vec3 d = axis / len;
   return [=](const Vec3& p) {
     double along = (p - a).dot(d);
-    double t = std::clamp(along / len, 0.0, 1.0);
+    double t = infinite ? along / len : std::clamp(along / len, 0.0, 1.0);
     Vec3 c = a + d * along;
-    return c + (p - c) * (1.0 + (endScale - 1.0) * t);
+    const double k = std::max(0.0, 1.0 + (endScale - 1.0) * t);
+    Vec3 off = p - c;
+    if (flat.length() < 1e-9) return c + off * k;
+    const Vec3 keep = flat.normalized() * off.dot(flat.normalized());
+    return c + keep + (off - keep) * k;
   };
 }
 

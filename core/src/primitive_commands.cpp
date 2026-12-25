@@ -5,6 +5,7 @@
 #include <akriti/commands.hpp>
 #include <akriti/drafting.hpp>
 #include <akriti/geometry.hpp>
+#include <akriti/modelling.hpp>
 #include <akriti/surfaces.hpp>
 
 #include "command_helpers.hpp"
@@ -13,6 +14,9 @@
 
 #include <BRepAdaptor_CompCurve.hxx>
 #include <BRepAdaptor_Surface.hxx>
+#include <BRepOffsetAPI_ThruSections.hxx>
+#include <TopExp.hxx>
+#include <TopTools_IndexedMapOfShape.hxx>
 #include <BRepBuilderAPI_MakeWire.hxx>
 #include <BRep_Builder.hxx>
 #include <TopoDS_Wire.hxx>
@@ -577,9 +581,8 @@ Next askPolygon(const Answers& a) {
   return std::nullopt;
 }
 
-NamedShape polygonOf(const Answers& a) {
+NamedShape polygonOf(const Answers& a, int sides) {
   const Plane& cp = a.cplane;
-  const int sides = int(std::lround(a.num("NumSides", 6)));
   if (sides < 3 || sides > 1000) throw GeometryError("a polygon needs 3 to 1000 sides");
   if (a.on("Edge")) {
     const Vec3 p = a.point("a"), q = a.point("b"), u = q - p;
@@ -648,9 +651,14 @@ Next askEllipse(const Answers& a) {
   return second(a.point("centre"));
 }
 
-NamedShape ellipseOf(const Answers& a) {
+// The centre, first axis and the two radii the answers describe.
+struct Oval {
+  Vec3 centre, x;
+  double r1 = 0, r2 = 0;
+};
+
+Oval ovalOf(const Answers& a) {
   const Plane& cp = a.cplane;
-  auto build = [&](const Vec3& c, const Vec3& x, double r1, double r2) { return geom::ellipse(planeThrough(cp, c, x), r1, r2); };
   // The second radius: typed, or how far the point is from the first axis.
   auto other = [&](const Vec3& c, const Vec3& x) {
     return a.isNumber("r2") ? a.number("r2") : std::abs((a.point("r2") - c).dot(cp.normal().cross(x).normalized()));
@@ -659,20 +667,172 @@ NamedShape ellipseOf(const Answers& a) {
     const Vec3 f = a.point("a"), g = a.point("b"), p = a.point("on"), c = (f + g) * 0.5;
     const double major = ((p - f).length() + (p - g).length()) / 2, half = (g - f).length() / 2;
     if (major <= half + 1e-9) throw GeometryError("the point must be off the line between the foci");
-    return build(c, along(cp, g - f), major, std::sqrt(major * major - half * half));
+    return {c, along(cp, g - f), major, std::sqrt(major * major - half * half)};
   }
   if (a.on("Corner")) {
     const Vec3 p = a.point("a"), q = a.point("b");
-    return build((p + q) * 0.5, cp.xAxis, std::abs((q - p).dot(cp.xAxis)) / 2, std::abs((q - p).dot(cp.yAxis)) / 2);
+    return {(p + q) * 0.5, cp.xAxis, std::abs((q - p).dot(cp.xAxis)) / 2, std::abs((q - p).dot(cp.yAxis)) / 2};
   }
   if (a.on("Diameter")) {
     const Vec3 p = a.point("a"), q = a.point("b"), c = (p + q) * 0.5, x = along(cp, q - p);
-    return build(c, x, flat(cp, q - p).length() / 2, other(c, x));
+    return {c, x, flat(cp, q - p).length() / 2, other(c, x)};
   }
   const Vec3 c = a.point("centre");
   const Vec3 x = a.isNumber("r1") ? cp.xAxis : along(cp, a.point("r1") - c);
   const double r1 = a.isNumber("r1") ? a.number("r1") : flat(cp, a.point("r1") - c).length();
-  return build(c, x, r1, other(c, x));
+  return {c, x, r1, other(c, x)};
+}
+
+NamedShape ellipseOf(const Answers& a) {
+  const Oval o = ovalOf(a);
+  return geom::ellipse(planeThrough(a.cplane, o.centre, o.x), o.r1, o.r2);
+}
+
+// Ellipsoid: the steps of an ellipse, then the third radius. From two foci it is round about the
+// line through them, so there is nothing more to ask.
+Next askEllipsoid(const Answers& a) {
+  if (Next s = askEllipse(a)) return s;
+  if (a.on("FromFoci") || a.has("r3")) return std::nullopt;
+  const Oval o = ovalOf(a);
+  return askRise(a, "Third radius", "r3", o.centre);
+}
+
+NamedShape ellipsoidOf(const Answers& a) {
+  const Oval o = ovalOf(a);
+  const double r3 = a.on("FromFoci") ? o.r2 : std::abs(rise(a, "r3", o.centre));
+  if (o.r1 < 1e-9 || o.r2 < 1e-9 || r3 < 1e-9) throw GeometryError("the radii must be more than zero");
+  NamedShape s{mdl::ellipsoid(planeThrough(a.cplane, o.centre, o.x), o.r1, o.r2, r3), {}};
+  s.names = nameFresh(s.shape, nextTag("ellipsoid"));
+  return s;
+}
+
+// ---- pyramids: the steps of a polygon, the number of sides and the height -------------------------
+
+Next askPyramid(const Answers& a) {
+  const std::vector<Opt> solid{Opt::toggle("Solid", true)};
+  if (a.on("Edge")) {
+    if (!a.has("a")) return point("Start of a base side", "a", solid);
+    if (!a.has("b")) return point("End of the side", "b", solid);
+  } else {
+    if (!a.has("centre")) {
+      std::vector<Opt> o = solid;
+      o.insert(o.end(), {Opt::toggle("Circumscribed", false), Opt::action("Edge"), Opt::action("Star")});
+      return point("Centre of base", "centre", o);
+    }
+    if (!a.has("r")) {
+      InputSpec s = either("Radius, or a corner", "r", solid);
+      s.from = a.point("centre");
+      return s;
+    }
+    if (a.on("Star") && !a.has("r2")) {
+      InputSpec s = either("Inner radius", "r2", solid);
+      s.from = a.point("centre");
+      return s;
+    }
+  }
+  if (!a.has("sides")) return number("Number of sides", "sides", "4", solid);
+  if (a.has("height")) return std::nullopt;
+  return askRise(a, "Height", "height", a.point(a.on("Edge") ? "a" : "centre"), solid);
+}
+
+// The base outline, shown until the height is given.
+TopoDS_Shape pyramidBase(const Answers& a) {
+  const double n = a.has("sides") ? a.number("sides") : 4;
+  return polygonOf(a, int(std::lround(n))).shape;
+}
+
+NamedShape pyramidOf(const Answers& a) {
+  const Plane& cp = a.cplane;
+  const TopoDS_Shape base = pyramidBase(a);
+  Vec3 middle{};
+  int corners = 0;
+  for (TopExp_Explorer v(base, TopAbs_VERTEX, TopAbs_EDGE); v.More(); v.Next()) ++corners;
+  TopTools_IndexedMapOfShape vertices;
+  TopExp::MapShapes(base, TopAbs_VERTEX, vertices);
+  for (int i = 1; i <= vertices.Extent(); ++i) middle = middle + occ::toVec(BRep_Tool::Pnt(TopoDS::Vertex(vertices(i))));
+  middle = middle * (1.0 / std::max(1, vertices.Extent()));
+  const Vec3 from = a.on("Edge") ? a.point("a") : a.point("centre");
+  const double h = rise(a, "height", from);
+  if (std::abs(h) < 1e-9) throw GeometryError("the pyramid needs a height");
+  const bool solid = a.opt("Solid") != "No";
+  BRepOffsetAPI_ThruSections loft(solid, true);
+  loft.AddWire(TopoDS::Wire(base));
+  const Vec3 apex = middle + cp.normal() * h;
+  loft.AddVertex(BRepBuilderAPI_MakeVertex(gp_Pnt(apex.x, apex.y, apex.z)).Vertex());
+  loft.Build();
+  if (!loft.IsDone()) throw GeometryError("the pyramid could not be made");
+  NamedShape s{loft.Shape(), {}};
+  s.names = nameFresh(s.shape, nextTag("pyramid"));
+  return s;
+}
+
+// ---- spheres --------------------------------------------------------------------------------------
+
+Next askSphere(const Answers& a) {
+  if (a.on("FitPoints")) {
+    if (a.has("pts")) return std::nullopt;
+    InputSpec s = objs("Points to fit the sphere to", [](const Object& o) { return o.kind() == GeomKind::Point && !o.annotation; }, 4);
+    s.key = "pts";
+    return s;
+  }
+  if (a.on("4Point")) {
+    for (auto [key, prompt] : {std::pair{"p1", "First point on the sphere"}, {"p2", "Second point"}, {"p3", "Third point"}, {"p4", "Fourth point"}})
+      if (!a.has(key)) return point(prompt, key);
+    return std::nullopt;
+  }
+  if (!a.has("centre") && !a.on("2Point") && !a.on("3Point"))
+    return point("Centre of sphere", "centre",
+                 {Opt::action("2Point"), Opt::action("3Point"), Opt::action("4Point"), Opt::action("FitPoints")});
+  return askBase(a, "Centre of sphere", "Radius");
+}
+
+// The sphere through the points, or nearest to them: x² + y² + z² + Dx + Ey + Fz + G = 0, by least squares.
+NamedShape sphereThrough(const std::vector<Vec3>& p) {
+  if (p.size() < 4) throw GeometryError("a sphere needs four points");
+  Vec3 mid{};
+  for (auto& q : p) mid = mid + q;
+  mid = mid * (1.0 / double(p.size()));
+  double m[4][5] = {};
+  for (auto& q : p) {
+    const Vec3 d = q - mid;
+    const double row[4] = {d.x, d.y, d.z, 1}, right = -d.dot(d);
+    for (int i = 0; i < 4; ++i) {
+      for (int j = 0; j < 4; ++j) m[i][j] += row[i] * row[j];
+      m[i][4] += row[i] * right;
+    }
+  }
+  double size = 0;
+  for (auto& q : p) size = std::max(size, (q - mid).length());
+  for (int col = 0; col < 4; ++col) {
+    int best = col;
+    for (int r = col + 1; r < 4; ++r)
+      if (std::abs(m[r][col]) > std::abs(m[best][col])) best = r;
+    if (std::abs(m[best][col]) <= 1e-12 * std::max(1.0, std::pow(size, col < 3 ? 2 : 0)))
+      throw GeometryError("the points are all on one plane, so many spheres go through them");
+    std::swap(m[col], m[best]);
+    for (int r = 0; r < 4; ++r) {
+      if (r == col) continue;
+      const double f = m[r][col] / m[col][col];
+      for (int j = col; j < 5; ++j) m[r][j] -= f * m[col][j];
+    }
+  }
+  const double D = m[0][4] / m[0][0], E = m[1][4] / m[1][1], F = m[2][4] / m[2][2], G = m[3][4] / m[3][3];
+  const Vec3 c{-D / 2, -E / 2, -F / 2};
+  const double rr = c.dot(c) - G;
+  if (rr <= 1e-18) throw GeometryError("no sphere goes through these points");
+  return geom::sphere(mid + c, std::sqrt(rr));
+}
+
+NamedShape sphereOf(CommandContext& c) {
+  const Answers a = c.a();
+  if (a.on("4Point")) return sphereThrough({a.point("p1"), a.point("p2"), a.point("p3"), a.point("p4")});
+  if (a.on("FitPoints")) {
+    std::vector<Vec3> p;
+    for (auto id : a.objects("pts")) p.push_back(geom::boundingBox(c.doc().get(id)->shape).center());
+    return sphereThrough(p);
+  }
+  const Base b = baseOf(a);
+  return geom::sphere(b.plane.origin, b.radius);
 }
 
 // ---- boxes --------------------------------------------------------------------------------------
@@ -1052,7 +1212,8 @@ void registerPrimitiveCommands(CommandRegistry& r) {
           });
   command(r, "Polygon", {"Pol"}, "Regular polygon: by centre (Circumscribed or not), by one Edge, or a Star", "Curves", Persona::All,
           {pt("Centre of polygon"), num("Radius"), num("Number of sides", "6")}, askPolygon,
-          [](CommandContext& c) { return std::vector<NamedShape>{polygonOf(c.a())}; }, {}, {Opt::number("NumSides", "6")});
+          [](CommandContext& c) { return std::vector<NamedShape>{polygonOf(c.a(), int(std::lround(c.a().num("NumSides", 6))))}; },
+          {}, {Opt::number("NumSides", "6")});
   command(r, "Ellipse", {"El"}, "Ellipse by centre and radii, or by Diameter, Corner or FromFoci", "Curves", Persona::All,
           {pt("Centre of ellipse"), num("First radius"), num("Second radius")}, askEllipse,
           [](CommandContext& c) { return std::vector<NamedShape>{ellipseOf(c.a())}; });
@@ -1061,11 +1222,24 @@ void registerPrimitiveCommands(CommandRegistry& r) {
           "Vertical, EdgeMidpoint or Cube", "Solids", Persona::Model,
           {pt("First corner of base"), pt("Other corner of base"), num("Height", "")}, askBox,
           [](CommandContext& c) { return std::vector<NamedShape>{boxOf(c.a())}; }, {}, {}, boxSketch);
-  command(r, "Sphere", {"Sph"}, "Sphere by centre and radius (or Diameter), or through 2Point or 3Point", "Solids", Persona::Model,
-          {pt("Centre of sphere"), num("Radius")}, [](const Answers& a) { return askBase(a, "Centre of sphere", "Radius"); },
-          [](CommandContext& c) {
-            const Base b = baseOf(c.a());
-            return std::vector<NamedShape>{geom::sphere(b.plane.origin, b.radius)};
+  command(r, "Sphere", {"Sph"}, "Sphere by centre and radius (or Diameter), through 2Point, 3Point or 4Point, or FitPoints",
+          "Solids", Persona::Model, {pt("Centre of sphere"), num("Radius")}, askSphere,
+          [](CommandContext& c) { return std::vector<NamedShape>{sphereOf(c)}; });
+  command(r, "Ellipsoid", {}, "Ellipsoid by centre and three radii, or by Diameter, Corner or FromFoci", "Solids", Persona::Model,
+          {pt("Centre"), num("Radius along x", "20"), num("Radius along y", "10"), num("Radius along z", "5")}, askEllipsoid,
+          [](CommandContext& c) { return std::vector<NamedShape>{ellipsoidOf(c.a())}; }, {}, {},
+          [](CommandContext& c) -> std::optional<TopoDS_Shape> {
+            const Answers a = c.a();
+            if (a.on("FromFoci") || a.has("r3")) return std::nullopt;
+            return ellipseOf(a).shape;
+          });
+  command(r, "Pyramid", {}, "Pyramid on a regular polygon base (Circumscribed, Edge, Star); Solid", "Solids", Persona::Model,
+          {pt("Centre of base"), num("Radius of base corners", "10"), num("Number of sides", "4"), num("Height", "15")}, askPyramid,
+          [](CommandContext& c) { return std::vector<NamedShape>{pyramidOf(c.a())}; }, {}, {},
+          [](CommandContext& c) -> std::optional<TopoDS_Shape> {
+            const Answers a = c.a();
+            if (a.has("height")) return std::nullopt;
+            return pyramidBase(a);
           });
 
   command(r, "Cylinder", {"Cyl"}, "Cylinder on a round base (2Point, 3Point, Diameter); BothSides, Solid", "Solids", Persona::Model,

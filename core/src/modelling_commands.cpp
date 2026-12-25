@@ -536,18 +536,6 @@ void registerModellingCommands(CommandRegistry& r) {
           false});
 
   // ---------------------------------------------------------------- solids
-  add(r, {"Ellipsoid", {}, "Ellipsoid by centre and three radii along the construction plane axes", "Solids",
-          Persona::Model, {pt("Centre"), num("Radius along x", "20"), num("Radius along y", "10"), num("Radius along z", "5")},
-          [](CommandContext& c) {
-            c.addResult(freshShape(mdl::ellipsoid(planeAt(c.cplane(), c.point(0)), c.number(1), c.number(2), c.number(3)),
-                                   "ellipsoid"));
-          }});
-  add(r, {"Pyramid", {}, "Pyramid on a regular polygon base", "Solids", Persona::Model,
-          {pt("Centre of base"), num("Radius of base corners", "10"), num("Number of sides", "4"), num("Height", "15")},
-          [](CommandContext& c) {
-            c.addResult(freshShape(
-                mdl::pyramid(planeAt(c.cplane(), c.point(0)), c.number(1), c.integer(2), c.number(3)), "pyramid"));
-          }});
   add(r, {"CreateSolid", {}, "Make closed solids from surfaces that meet or cross and enclose a space", "Solids",
           Persona::Model, {objs("Surfaces and polysurfaces", isSurfaceLike), choice("Delete input", {"Yes", "No"}, "Yes")},
           [](CommandContext& c) {

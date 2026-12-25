@@ -56,6 +56,8 @@ std::vector<TopoDS_Shape> dupEdges(const TopoDS_Shape& s);
 std::vector<TopoDS_Shape> dupBorder(const TopoDS_Shape& s);
 // Remove every trim of a single surface, or shrink its underlying surface to the trims.
 TopoDS_Shape untrim(const TopoDS_Shape& surface);
+// Takes away only the loop of trims that `edge` is part of. Returns the new surface and the loop (null: not found).
+std::pair<TopoDS_Shape, TopoDS_Shape> untrimLoop(const TopoDS_Shape& surface, const TopoDS_Shape& edge);
 TopoDS_Shape shrinkTrimmedSrf(const TopoDS_Shape& surface);
 TopoDS_Shape flip(const TopoDS_Shape& s);
 // Lengthen an untrimmed surface past the edge nearest `at`.
@@ -106,7 +108,13 @@ TopoDS_Shape fin(const TopoDS_Shape& curve, const TopoDS_Shape& surface, double 
 // Ribbon: a flat strip between a planar curve and its offset in the given plane normal's plane.
 TopoDS_Shape ribbon(const TopoDS_Shape& curve, const Vec3& planeNormal, double distance);
 // InterpCrvOnSrf: a smooth curve through points, lying on the surface.
-TopoDS_Shape interpCrvOnSrf(const TopoDS_Shape& surface, const std::vector<Vec3>& points);
+TopoDS_Shape interpCrvOnSrf(const TopoDS_Shape& surface, const std::vector<Vec3>& points, bool closed = false);
+// The curve with each of its control points put where `move` says, so that it keeps its make-up (Loose).
+TopoDS_Shape movedPoles(const TopoDS_Shape& curve, const std::function<Vec3(const Vec3&)>& move);
+// The greatest distance from sampled points of `from` to `to` (two curves, or two surfaces).
+double farthest(const TopoDS_Shape& from, const TopoDS_Shape& to);
+// Where the line through `p` along `direction` meets the targets, the nearest first. Empty: it misses.
+std::vector<Vec3> alongLine(const std::vector<TopoDS_Shape>& targets, const Vec3& p, const Vec3& direction);
 
 // UnrollSrf: a developable surface (plane, cylinder or cone, trimmed or not) laid flat on the world XY plane.
 TopoDS_Shape unrollSrf(const TopoDS_Shape& surface);
@@ -188,7 +196,9 @@ struct SrfFlowOptions {
 // Past the border of the base, places go on past the border of the target.
 Warp flowAlongSrfWarp(const TopoDS_Shape& base, const TopoDS_Shape& target, const SrfFlowOptions& o = {});
 Warp twistWarp(const Vec3& a, const Vec3& b, double degrees, bool infinite = false);  // infinite: on past both ends of the axis
-Warp taperWarp(const Vec3& a, const Vec3& b, double endScale);
+// flat: only across this direction's perpendicular (the plane stays as thick as it was); infinite: the
+// taper goes on past both ends of the axis.
+Warp taperWarp(const Vec3& a, const Vec3& b, double endScale, const Vec3& flat = {}, bool infinite = false);
 // symmetric: what lies behind the start bends the same way; limit: straight on past the end of the spine.
 Warp bendWarp(const Vec3& a, const Vec3& b, const Vec3& planeNormal, double degrees, bool symmetric = false, bool limit = true);
 struct FlowOptions {

@@ -6,6 +6,28 @@
 - Several files with several AI chats: each chat keeps to its own file, in tabs or in several windows, and one answer to
   "may it connect?" counts everywhere. An AI opens a `.3dm` as a file of its own and can save it.
 - File > New window; the Window menu lists the open files.
+- Added: `Pipe` has `EndRadius` and `WallThickness` and a preview; `RailRevolve` takes Enter for an upright axis.
+- Added: mesh booleans take surfaces and solids too; `Split` cuts curves at picked `Point`s; `Taper` has `Flat`
+  and `Infinite`.
+- Added: `SelectionMode` (Window, Crossing, InvertWindow, InvertCrossing) in `SelBox`, `SelVolumeSphere` and
+  `SelVolumeObject`; `ChainContinuity` in `SelChain`.
+- Changed: `MatchProperties` also copies material, mapping and hatch, and each kind can be switched off.
+- Changed: the choices and numbers you give commands are kept when the program closes.
+- Added: `RoundHole` drills several places in one run, and has `Diameter` and `DrillPointAngle`; `MakeHole` has
+  `BothSides` and `DeleteInput`. Both show the result before you accept. Hole arrays say how many holes miss.
+- Added: `Project` and `Pull` take points, and have `Loose`, `DeleteInput` and `OutputLayer`; `Project` goes onto
+  meshes too.
+- Added: `Rebuild` can keep the original (`DeleteInput=No`), takes a second count for surfaces (`PointCountV`)
+  and reports the largest deviation.
+- Added: `InterpCrvOnSrf` can close, and draws the real curve while you pick. `CrvSeam` moves several selected
+  curves at once and has `Flip`.
+- Added: `Sphere` through `4Point` or `FitPoints`; `Ellipsoid` by `Diameter`, `Corner` or `FromFoci`;
+  `Pyramid` with `Circumscribed`, `Edge`, `Star` and `Solid=No`. All three show what they are making.
+- Changed: `Trim` and `Split` go on past a pick or an object that is not crossed, and say how many.
+- Changed: `BooleanDifference` gives parts cut clean apart as separate objects; `DeleteInput=No` keeps the originals.
+- Added: `Revolve` takes Enter at the end of the axis (straight up) and a `StartAngle`.
+- Changed: `Untrim` removes the trim whose edge you pick (`KeepTrimObjects` keeps it as a curve); a whole
+  surface still loses every trim.
 - Added, as in Rhino: `Box` takes the width as the height on Enter, and has `Vertical`, `EdgeMidpoint` and `Cube`;
   its base shows while the height is set.
 - Added: `Cylinder`, `Cone`, `TruncatedCone`, `Tube` and `Torus` can stand `Vertical` or go `AroundCurve`, and
