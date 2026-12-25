@@ -6,6 +6,15 @@
 - Several files with several AI chats: each chat keeps to its own file, in tabs or in several windows, and one answer to
   "may it connect?" counts everywhere. An AI opens a `.3dm` as a file of its own and can save it.
 - File > New window; the Window menu lists the open files.
+- Added, as in Rhino: `Box` takes the width as the height on Enter, and has `Vertical`, `EdgeMidpoint` and `Cube`;
+  its base shows while the height is set.
+- Added: `Cylinder`, `Cone`, `TruncatedCone`, `Tube` and `Torus` can stand `Vertical` or go `AroundCurve`, and
+  show their base circle while its radius is set. `Tube` takes a second wall outside the first, its diameter,
+  or a `WallThickness`.
+- Changed: `TruncatedCone` asks the height before the top radius, as Rhino does (so a typed line is now
+  `TruncatedCone centre radius height topradius`), and takes a `TopDiameter`.
+- Added: previews in `Patch`, `RailRevolve`, `Drape`, `Fin`, `Ribbon`, `DevLoft` and the to-a-point, tapered and
+  along-curve extrusions, `Spiral`, `Catenary` and `Parabola`.
 - Changed: `Conic` takes start, end, then apex (`Apex` gives the old order), and its last pick is a point the curve passes
   through, or rho. `Hyperbola` takes centre, focus and end (`Hyperbola Vertex` is the old centre, vertex, end).
 - Added: `Line` Perpendicular, Tangent, Normal, FourPoint and Extension; `InterpCrv` Degree, StartTangent and EndTangent;

@@ -260,7 +260,7 @@ TEST_CASE("Solids from two points at two heights, level diagonals and tilted bas
   // The second corner higher up does not lift the base: the height is counted from the first.
   auto step = CommandSession::runLine(d, "Box 0,0,0 10,10,3 0,0,5")[0];
   CHECK(geom::volume(d.get(step)->shape) == doctest::Approx(500));
-  auto same = CommandSession::runLine(d, "TruncatedCone 0,0,0 5 5 10")[0];
+  auto same = CommandSession::runLine(d, "TruncatedCone 0,0,0 5 10 5")[0];
   CHECK(geom::volume(d.get(same)->shape) == doctest::Approx(3.14159265 * 250).epsilon(1e-3));
 }
 
@@ -270,7 +270,7 @@ TEST_CASE("A wrong size is asked for again, with the picks kept") {
   s.start("Tube");
   s.feedText("0,0,0");
   s.feedText("10");
-  s.feedText("12");  // wider than the outer wall
+  s.feedText("10");  // no wall at all: the same size as the outer one
   CHECK(s.status() == CommandSession::Status::Collecting);
   s.feedText("8");
   s.feedText("5");

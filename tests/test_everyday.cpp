@@ -49,7 +49,7 @@ TEST_CASE("Centroids, moments, radius, curvature, closest point, deviation, eval
 
 TEST_CASE("TruncatedCone, TruncatedPyramid, Tube, Paraboloid") {
   Document d;
-  auto c = CommandSession::runLine(d, "TruncatedCone 0,0,0 10 5 12");
+  auto c = CommandSession::runLine(d, "TruncatedCone 0,0,0 10 12 5");
   CHECK(geom::volume(d.get(c[0])->shape) == doctest::Approx(kPi * 12 / 3 * (100 + 50 + 25)).epsilon(1e-6));
   auto p = CommandSession::runLine(d, "TruncatedPyramid 0,0,0 10 5 4 12");
   // square bases with corner radius r have area 2 r^2
