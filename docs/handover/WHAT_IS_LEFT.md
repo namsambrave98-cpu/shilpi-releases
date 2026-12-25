@@ -142,9 +142,9 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - Patch: Stiffness, tangency, separate U and V, starting surface, sample spacing, meshes and point clouds, and a preview are missing [High] - core/src/surfaces.cpp
 - ExtrudeCrv: goes square to the curve's own plane now; ToBoundary, SetBasePoint, SplitAtTangents and Direction as an option are missing [High] - core/src/builtin_commands.cpp
 - ExtrudeCrvTapered and ExtrudeSrfTapered: open curves, corner styles, FlipAngle, drag for the distance and a preview are missing [High] - core/src/builtin_commands.cpp
-- RailRevolve: exact now; Enter for the axis, ScaleHeight and a preview are missing [High] - core/src/builtin_commands.cpp
+- RailRevolve: Enter for the axis and a preview now; ScaleHeight is missing [Medium] - core/src/builtin_commands.cpp
 - Revolve: Enter at the end of the axis and StartAngle work now; Deformable is missing [Low] - core/src/builtin_commands.cpp
-- Pipe: different radii along the curve, Thick, FitRail and ShapeBlending are missing [High] - core/src/builtin_commands.cpp
+- Pipe: EndRadius, WallThickness and a preview now; radii at points between the ends, FitRail and ShapeBlending are missing, and two radii need a rail without corners [Medium] - core/src/builtin_commands.cpp
 - No tangency or curvature match to neighbouring surfaces in Loft, Sweep1, Sweep2, NetworkSrf and Patch; nurbs_match.cpp and nurbs_blend.cpp could supply it [High] - core/src/nurbs_match.cpp
 - No seam step for closed curves in Loft, Sweep1 and Sweep2 [High] - core/src/review_commands.cpp
 - No preview in EdgeSrf and NetworkSrf before Enter [Low] - core/src/builtin_commands.cpp
