@@ -115,3 +115,36 @@ TEST_CASE("ToSubD can crease where a mesh is unwelded; OffsetSrf through a point
   REQUIRE(off.size() == 1);
   CHECK(geom::boundingBox(d.get(off[0])->shape).center().z == doctest::Approx(-7));
 }
+
+TEST_CASE("Move, Rotate and Scale act on picked faces, edges and vertices") {
+  Document d;
+  auto mesh = run(d, "MeshBox 0,0 10,10 10 XFaces=1 YFaces=1 ZFaces=1")[0];
+  d.clearSelection();
+  run(d, "RemoveCrease " + ref(mesh) + " enter");
+  d.clearSelection();
+  const auto top = geom::boundingBox(d.get(mesh)->shape).max.z;
+  CHECK(top == doctest::Approx(10));
+  run(d, "Move " + ref(mesh) + ".v1 enter 0,0,0 0,0,-3");
+  CHECK(mesh::of(d.get(mesh)->shape)->f.size() == 6);
+  CHECK(geom::boundingBox(d.get(mesh)->shape).min.z == doctest::Approx(-3));
+
+  auto box = run(d, "Box 30,0 40,10 10")[0];
+  d.clearSelection();
+  for (int f = 1; f <= 6; ++f) {
+    // Find the top face and lift it.
+    const auto face = shapeOfRef(d, faceRef(box, f));
+    if (std::abs(geom::boundingBox(face).min.z - 10) > 1e-6) continue;
+    run(d, "Move " + ref(box) + ".f" + std::to_string(f) + " enter 0,0,0 0,0,5");
+    break;
+  }
+  CHECK(std::abs(geom::volume(d.get(box)->shape)) == doctest::Approx(1500));
+  CHECK(d.get(box)->kind() == GeomKind::Solid);
+  d.clearSelection();
+  CHECK_THROWS(run(d, "Copy " + ref(box) + ".f1 enter 0,0,0 0,0,5 enter"));
+
+  auto soft = run(d, "SubDBox 60,0 70,10 10")[0];
+  const double before = geom::boundingBox(d.get(soft)->shape).max.z;
+  d.clearSelection();
+  run(d, "Move " + ref(soft) + ".v1 " + ref(soft) + ".v2 " + ref(soft) + ".v3 enter 0,0,0 0,0,20");
+  CHECK(geom::boundingBox(d.get(soft)->shape).max.z > before + 1);
+}

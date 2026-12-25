@@ -606,7 +606,7 @@ void App::feedSubObjects() {
     auto o = doc_.get(refObject(r));
     if (!o) continue;
     const Part p = isFaceRef(r) ? Part::Face : isVertexRef(r) ? Part::Vertex : Part::Edge;
-    if (o->kind() == GeomKind::Mesh ? in->meshPart == p : isFaceRef(r) ? in->acceptFaces : isEdgeRef(r) && in->acceptEdges) use.push_back(r);
+    if (in->takesParts || (o->kind() == GeomKind::Mesh ? in->meshPart == p : isFaceRef(r) ? in->acceptFaces : isEdgeRef(r) && in->acceptEdges)) use.push_back(r);
   }
   if (use.empty()) return;
   subSel_.clear();

@@ -64,6 +64,8 @@ struct InputSpec {
   bool acceptFaces = false;              // Objects: one face of a polysurface or solid may stand for a surface
   enum class MeshPart { None, Face, Edge, Vertex } meshPart = MeshPart::None;  // Objects: parts of meshes are picked, not whole ones
   bool orWhole = false;                  // Objects: with meshPart, a whole object typed or selected stands for all its parts
+  // Objects: faces, edges and vertices picked beforehand or typed are taken as such (a click still takes the whole object).
+  bool takesParts = false;
   bool fresh = false;                    // Objects: always asked for; what is selected already is not taken (edges to round)
   bool anyState = false;                 // Objects: hidden and locked objects may be picked too (ShowSelected, UnlockSelected)
   std::string numberOption;              // Objects: a plain number typed before anything is picked sets this option (Rhino's NextRadius)
