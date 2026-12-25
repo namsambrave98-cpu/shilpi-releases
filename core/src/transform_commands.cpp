@@ -60,10 +60,15 @@ void addTransform(CommandRegistry& r, Transform t) {
   d.aliases = t.aliases;
   d.help = t.help;
   d.group = "Transform";
-  d.inputs = {xf::objects(t.prompt)};
+  auto first = [prompt = t.prompt] {
+    InputSpec s = xf::objects(prompt);
+    s.takesParts = true;
+    return s;
+  };
+  d.inputs = {first()};
   for (auto& s : t.usual) d.inputs.push_back(s);
-  d.next = [t](const Answers& a) -> Next {
-    if (!a.has("obj")) return xf::objects(t.prompt);
+  d.next = [t, first](const Answers& a) -> Next {
+    if (!a.has("obj")) return first();
     return t.next(a);
   };
   d.run = [t](CommandContext& c) {

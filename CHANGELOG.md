@@ -1,6 +1,7 @@
 # Changes
 
 ## Next
+- Added: Move, Rotate, Scale and other moves act on picked faces, edges and vertices of solids, meshes and SubD.
 - Added: OffsetSrf can go through a picked point (ThroughPoint); ToSubD can crease where a mesh is unwelded
   (CreaseBy=Weld).
 - Changed: UnrollSrf keeps the faces of a polysurface joined along their edges where the flat pieces do not overlap

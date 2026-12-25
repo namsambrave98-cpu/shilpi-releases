@@ -3,6 +3,8 @@
 
 #include "analytic.hpp"
 #include <akriti/mesh.hpp>
+#include <akriti/subd.hpp>
+#include <akriti/corners.hpp>
 #include <akriti/surfaces.hpp>
 
 #include <BRepBuilderAPI_GTransform.hxx>
@@ -11,10 +13,13 @@
 #include <BRepBuilderAPI_Transform.hxx>
 #include <BRepBuilderAPI_MakeVertex.hxx>
 #include <BRep_Tool.hxx>
+#include <TopoDS.hxx>
+#include <TopExp_Explorer.hxx>
 #include <TopoDS_Vertex.hxx>
 #include <gp_GTrsf.hxx>
 
 #include <algorithm>
+#include <map>
 #include <set>
 #include <unordered_map>
 
@@ -211,8 +216,86 @@ void Regroup::operator()(ObjectId copy) {
   doc_.replace(copy, n);
 }
 
-void run(CommandContext& c, const std::vector<ObjectId>& ids, const std::vector<Placement>& at, bool copy, const char* tag) {
+namespace {
+// The object with only the picked faces, edges and vertices under the map; the rest follows as it can.
+Object withParts(const Document& doc, ObjectId id, const std::vector<ObjectId>& refs, const Map& f) {
+  Object o = *doc.get(id);
+  std::set<int> at;
+  if (o.subd) {
+    const auto& form = *o.subd;
+    const subd::Net net(form.cage);
+    for (auto r : refs) {
+      const std::size_t i = std::size_t(refEdge(r) - 1);
+      if (isVertexRef(r)) at.insert(int(i));
+      else if (isFaceRef(r)) {
+        if (i < form.faceOf.size() && form.faceOf[i] >= 0)
+          for (int v : form.cage.f[std::size_t(form.faceOf[i])]) at.insert(v);
+      } else if (i < form.edgeOf.size() && form.edgeOf[i] >= 0) {
+        for (int v : net.edges[std::size_t(form.edgeOf[i])]) at.insert(v);
+      }
+    }
+    std::erase_if(at, [&](int v) { return v < 0 || v >= int(form.cage.v.size()); });
+    if (at.empty()) throw GeometryError("those parts are not there");
+    const SubD was = form.cage;
+    subd::reshape(o, subd::alike(subd::moved(was, at, [&](const Vec3& p) { return f(p); }), was));
+  } else if (const auto m = mesh::of(o.shape)) {
+    const auto top = mesh::topologyOf(o.shape);
+    for (auto r : refs) {
+      const std::size_t i = std::size_t(refEdge(r) - 1);
+      if (isVertexRef(r)) at.insert(int(i));
+      else if (isFaceRef(r)) {
+        if (i < m->f.size())
+          for (int k = 0; k < m->f[i].size(); ++k) at.insert(top->at[std::size_t(m->f[i][k])]);
+      } else if (i < top->edges.size()) {
+        at.insert(top->edges[i].a), at.insert(top->edges[i].b);
+      }
+    }
+    if (at.empty()) throw GeometryError("those parts are not there");
+    Mesh made = *m;
+    for (std::size_t i = 0; i < made.v.size(); ++i)
+      if (at.count(top->at[i])) made.v[i] = f(made.v[i]);
+    made.n.clear();
+    o.shape = mesh::toShape(std::move(made));
+  } else {
+    if (!corners::holds(o)) throw GeometryError("faces and edges can be moved on solids, joined surfaces, meshes and SubD");
+    const auto rigid = f.similarity();
+    if (!rigid) throw GeometryError("faces and edges of solids can be moved, turned and scaled evenly, not stretched");
+    for (auto r : refs) {
+      if (!isFaceRef(r) && !isEdgeRef(r)) throw GeometryError("pick faces or edges of a solid");
+      const TopoDS_Shape part = shapeOfRef(doc, r);
+      for (TopExp_Explorer v(part, TopAbs_VERTEX); v.More(); v.Next())
+        at.insert(corners::nearest(o.shape, occ::toVec(BRep_Tool::Pnt(TopoDS::Vertex(v.Current())))));
+    }
+    o.shape = corners::move(o.shape, {at.begin(), at.end()}, *rigid);
+    o.names = nameFresh(o.shape, nextTag("corner"));
+  }
+  o.history.reset();  // an output edited by hand no longer follows its inputs
+  return o;
+}
+
+// The ids split into whole objects and the picked parts of each object.
+std::pair<std::vector<ObjectId>, std::map<ObjectId, std::vector<ObjectId>>> wholeAndParts(const std::vector<ObjectId>& ids) {
+  std::pair<std::vector<ObjectId>, std::map<ObjectId, std::vector<ObjectId>>> out;
+  for (auto id : ids)
+    if (!isSubRef(id)) out.first.push_back(id);
+  for (auto id : ids)
+    if (isSubRef(id) && std::find(out.first.begin(), out.first.end(), refObject(id)) == out.first.end()) out.second[refObject(id)].push_back(id);
+  return out;
+}
+}  // namespace
+
+void run(CommandContext& c, const std::vector<ObjectId>& given, const std::vector<Placement>& at, bool copy, const char* tag) {
   if (at.empty()) return;
+  const auto [ids, parts] = wholeAndParts(given);
+  if (!parts.empty()) {
+    if (copy || at.size() > 1) throw GeometryError("faces, edges and vertices can be moved, not copied; pick whole objects to copy");
+    const BBox all = boxOf(c.doc(), given);
+    for (auto& [id, refs] : parts) {
+      const Map m = at[0].rigid ? rigidOf(at[0].map, all.center()) : at[0].map;
+      c.doc().replace(id, withParts(c.doc(), id, refs, m));
+      c.created.push_back(id);
+    }
+  }
   if (at.size() * ids.size() > 100000) throw GeometryError("that would make more than 100,000 objects");
   if (!copy && at.size() > 1) throw GeometryError("only copies can go to several places");
   for (auto& p : at) {
@@ -226,7 +309,13 @@ void run(CommandContext& c, const std::vector<ObjectId>& ids, const std::vector<
   }
 }
 
-void show(CommandContext& c, CommandPreview& out, const std::vector<ObjectId>& ids, const std::vector<Placement>& at) {
+void show(CommandContext& c, CommandPreview& out, const std::vector<ObjectId>& given, const std::vector<Placement>& at) {
+  const auto [ids, parts] = wholeAndParts(given);
+  if (!at.empty())
+    for (auto& [id, refs] : parts) try {
+        out.shapes.push_back(withParts(c.doc(), id, refs, at[0].map).shape);
+      } catch (const std::exception&) {  // the command says why when it runs
+      }
   for (auto& p : at)
     for (auto id : ids) {
       Map m = p.rigid ? rigidOf(p.map, boxOf(c.doc(), id).center()) : p.map;
