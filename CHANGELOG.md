@@ -1,6 +1,8 @@
 # Changes
 
 ## Next
+- Added: `Distance` gives angles and can answer in another unit (`Units`); `OffsetSubD` has `BothSides` and
+  `DeleteInput`.
 - Added: `Pipe` has `EndRadius` and `WallThickness` and a preview; `RailRevolve` takes Enter for an upright axis.
 - Added: mesh booleans take surfaces and solids too; `Split` cuts curves at picked `Point`s; `Taper` has `Flat`
   and `Infinite`.
