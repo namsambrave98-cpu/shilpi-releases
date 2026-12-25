@@ -8,24 +8,45 @@ rules, and both work in the drawing and model that are open on the screen. For w
 - **In Shilpi's own AI tab**, with your own key for Claude, or a model that runs on this
   computer (Ollama, LM Studio and others with an OpenAI-style address).
 
-## Connect Claude Desktop (Windows)
+## Connect an AI app
 
-1. Open Shilpi's folder and double-click **Shilpi for Claude.mcpb**. If Windows does not know
-   the file, use *Settings > Extensions > Advanced settings > Install Extension* in Claude.
-2. Press **Install** in Claude.
-3. With Shilpi open, ask Claude something like "what is in my Shilpi model?". Shilpi asks
-   whether Claude may connect. Press **Look and change** or **Only look**.
+1. The first time Shilpi finds an AI app on the computer it offers to connect it: press **Connect**.
+   Later, the same is under *AI tab > Other apps > Connect Claude, ChatGPT...*, *Tools > Connect AI apps...*
+   or the command `ConnectAI` (Rhino's name `MCPConnect` works too).
+2. Close that app and open it again, once. For Claude on Windows, quit it from its icon beside the clock.
+3. Ask it something like "what is in my Shilpi model?". Shilpi asks whether it may. Press **Look and
+   change** or **Only look**.
 
-## Connect Claude Code
+From then on it connects by itself, whichever of the two is opened first. There is no port to choose.
 
-Run this once in a terminal, with the folder Shilpi is in:
+The window knows Claude, Claude Code, ChatGPT, Cursor, VS Code (Copilot), Gemini CLI and LM Studio, and
+shows those that are on the computer. **Connect** adds Shilpi to that app's own settings file and keeps a copy of the file as it was
+(`.before-shilpi`); **Disconnect** takes it out again. A file that Shilpi cannot write back whole, such as
+one with comments in it, is left alone, and the window says so. If Shilpi is later moved to another
+folder, it puts the entry right the next time it starts.
 
-```sh
-claude mcp add --scope user shilpi -- "C:\path\to\Shilpi\bin\shilpi-mcp.exe"
-```
+- **ChatGPT**: the ChatGPT app for the desktop and Codex, which share one settings file. ChatGPT in a
+  browser cannot reach programs on your computer, and neither can Claude in a browser.
+- **Claude, as an extension**: double-clicking *Shilpi for Claude.mcpb* in Shilpi's folder and pressing
+  Install does the same, with a setting for the folders of headless work (below).
+- **By typing**: `shilpi-mcp --apps` lists the apps, `shilpi-mcp --connect claude-code` (or `all`) connects,
+  `--disconnect` undoes it. `--setup <app>` only prints what to add.
+- **Any other AI app** needs `shilpi-mcp` as a local (stdio) MCP server, without arguments.
 
-Shilpi shows this line with the right folder filled in: *AI tab > Other apps > How to connect
-Claude...*. Another AI app needs the same program as a local (stdio) MCP server, without arguments.
+## Several files and several AI chats
+
+Open as many files as you like, in tabs of the 2D screen or in several Shilpi windows (*File > New
+window*, or open a second file from the folder). Up to eight windows can be reached.
+
+- Each AI chat keeps to the file it began in, also while you look at another one. Two or more can work at the same time,
+  each in its own file; your screen, selection and views stay as they are.
+- A chat begins in the window you used last. Name another file ("in Kitchen.3dm, ...") and it goes there.
+- *AI tab > Other apps* shows which chat works in which file, and the *Window* menu lists the files that are open.
+- One answer to "may it connect?" counts in every window.
+- When a chat's file is closed, it is told so; it does not go on in another file by itself.
+- Each chat can take back only its own changes.
+- Claude's own app runs one connection for all its chats. When those work in different files, each
+  change has to say which file it is for, and Shilpi refuses one that does not.
 
 ## Use the AI tab
 
@@ -60,14 +81,9 @@ A slot has no person to ask, so it reads and writes files **only in the folders 
 claude mcp add --scope user shilpi -- "C:\path\to\Shilpi\bin\shilpi-mcp.exe" --files "D:\Jobs"
 ```
 
-In Claude Desktop the folders are a setting of the extension. Without `--files` a slot can model and
+In Claude Desktop the folders are a setting of the extension; for the others, `shilpi-mcp --connect <app> --files "D:\Jobs"`
+adds them. Without `--files` a slot can model and
 look, but cannot touch any file. `--read-only` lets slots only look, `--slots 0` turns them off.
-
-## Other AI apps
-
-`shilpi-mcp --setup <app>` prints what to add, with the program's own path, for `claude-code`,
-`claude-desktop`, `codex`, `gemini`, `vscode` (GitHub Copilot), `cursor` and `lmstudio` (a model
-on this computer). Add `--files` to the same line to include it.
 
 ## What keeps it safe
 
@@ -94,7 +110,7 @@ on this computer). Add `--files` to the same line to include it.
 
 ## Not yet
 
-- Claude Desktop's one-click pack is made for Windows only; on a Mac or Linux use `--setup`.
+- The Claude extension is made for Windows only; **Connect** works everywhere.
 - 3D pictures leave out dimension and note text, which the window draws on top.
 - Models have to accept tools to be of use in the AI tab; small ones on this computer often do not.
 
@@ -114,7 +130,11 @@ shilpi-cli ----------------------------------------------------> ToolBox -> a fi
   thread, waiting while a command is being typed), `chat`, `http`, `secrets`, and for work without a
   window `slots`, `serve`, `batch` and `child` (starting other programs).
 - Every word in `tool_list.cpp` is sent with every conversation. Put help where `find()` shows it instead.
-- `app/src/ai_screen.*` is the tab and the questions.
+- `app/src/ai_screen.*` is the tab and the questions, `ai_connect.cpp` the window that connects apps.
+- `connect` finds the AI apps and edits their settings. `windows` runs in `shilpi-mcp`: it finds the open windows, keeps
+  each connection to its file and routes a call that names one. A window works in a file behind the one on the screen with
+  `App::withProject`, which puts the person's file back before the next picture is drawn.
 - `tools/try_mcp.py` drives `shilpi-mcp` as an AI app would, with no AI service.
 - `shilpi-mcp` answers both the 2026-07-28 protocol and the older ones that start with `initialize`.
 - Windows builds make `Shilpi for Claude.mcpb` beside the program (`mcp/CMakeLists.txt`).
+- Tests: `tests/test_ai_connect.cpp`.

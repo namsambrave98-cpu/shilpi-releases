@@ -617,7 +617,8 @@ computer and keeps their result in the model. See [GRASSHOPPER.md](GRASSHOPPER.m
 
 ## AI
 
-The *AI* tab lets an AI work in the open drawing and model, and connects Claude Desktop and Claude Code.
+The *AI* tab lets an AI work in the open drawing and model, and connects Claude, ChatGPT's
+desktop app and others with one press.
 See [AI.md](AI.md). The same scripts run without a window with `shilpi-cli`: see [CLI.md](CLI.md).
 
 ## Python
