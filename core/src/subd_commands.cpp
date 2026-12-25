@@ -66,6 +66,7 @@ struct Host {
   std::set<int> faces, edges;
   std::vector<int> order;                      // edges as they were picked
   std::vector<MeshPtr> looks;                  // the meshes the cage was made of, for what they carry
+  bool joined = false;                         // another object was taken into the cage
 };
 std::vector<Host> hosts(const Document& d, const std::vector<ObjectId>& refs) {
   std::vector<Host> out;
@@ -117,13 +118,68 @@ std::vector<Host> hosts(const Document& d, const std::vector<ObjectId>& refs) {
   }
   return out;
 }
+// Lines that cross or touch away from their ends are cut there, so that the pipes join.
+std::vector<std::vector<Vec3>> splitWhereTheyMeet(std::vector<std::vector<Vec3>> lines, double tol) {
+  struct Cut {
+    std::size_t segment;
+    double t;
+    Vec3 at;
+  };
+  std::vector<std::vector<Cut>> cuts(lines.size());
+  for (std::size_t i = 0; i < lines.size(); ++i)
+    for (std::size_t j = i; j < lines.size(); ++j)
+      for (std::size_t a = 0; a + 1 < lines[i].size(); ++a)
+        for (std::size_t b = (i == j ? a + 2 : 0); b + 1 < lines[j].size(); ++b) {
+          const Vec3 p = lines[i][a], u = lines[i][a + 1] - p, q = lines[j][b], v = lines[j][b + 1] - q, w = p - q;
+          const double uu = u.dot(u), uv = u.dot(v), vv = v.dot(v), uw = u.dot(w), vw = v.dot(w);
+          if (uu < tol * tol || vv < tol * tol) continue;
+          const double den = uu * vv - uv * uv;
+          if (den < 1e-9 * uu * vv) continue;  // side by side
+          double s = (uv * vw - vv * uw) / den, t = (uu * vw - uv * uw) / den;
+          if (s < -tol / std::sqrt(uu) || s > 1 + tol / std::sqrt(uu) || t < -tol / std::sqrt(vv) || t > 1 + tol / std::sqrt(vv)) continue;
+          s = std::clamp(s, 0.0, 1.0), t = std::clamp(t, 0.0, 1.0);
+          const Vec3 x = p + u * s, y = q + v * t;
+          if ((x - y).length() > tol) continue;
+          const Vec3 at = (x + y) * 0.5;
+          cuts[i].push_back({a, s, at}), cuts[j].push_back({b, t, at});
+        }
+  std::vector<std::vector<Vec3>> out;
+  for (std::size_t i = 0; i < lines.size(); ++i) {
+    auto& c = cuts[i];
+    std::sort(c.begin(), c.end(), [](const Cut& x, const Cut& y) { return std::pair(x.segment, x.t) < std::pair(y.segment, y.t); });
+    std::vector<Vec3> piece;
+    std::size_t next = 0;
+    for (std::size_t a = 0; a < lines[i].size(); ++a) {
+      const Vec3 v = lines[i][a];
+      if (piece.empty() || (v - piece.back()).length() > tol) piece.push_back(v);
+      for (; next < c.size() && c[next].segment == a; ++next) {
+        const Vec3 at = c[next].at;
+        // At an end of the whole line there is nothing to cut off.
+        if ((at - lines[i].front()).length() <= tol || (at - lines[i].back()).length() <= tol) continue;
+        if ((at - piece.back()).length() > tol) piece.push_back(at);
+        else piece.back() = at;
+        if (piece.size() > 1) out.push_back(piece), piece = {at};
+      }
+    }
+    if (piece.size() > 1) out.push_back(piece);
+  }
+  return out;
+}
 void put(CommandContext& c, const Host& h, SubD s) {
   const auto o = c.doc().get(h.id);
   if (h.mesh) {
     replaceMesh(c, h.id, mesh::keptLooks(subd::cageMesh(s), h.looks));
   } else {
     Object q = *o;
-    subd::reshape(q, subd::alike(s, o->subd->cage));
+    // Two objects made one are not held to the first one's symmetry: that would mirror or cut the
+    // second.
+    if (h.joined) {
+      if (s.mirror || s.around) c.print("The symmetry was taken off: the other object is not a mirror image of this one");
+      s.mirror.reset(), s.around.reset();
+      subd::reshape(q, s);
+    } else {
+      subd::reshape(q, subd::alike(s, o->subd->cage));
+    }
     c.doc().replace(h.id, q);
   }
   c.created.push_back(h.id);
@@ -189,6 +245,20 @@ void lineUp(std::vector<std::vector<Vec3>>& rows, bool closed) {
         if (d < best) best = d, to = q;
       }
     b = to;
+  }
+}
+// The rows of a sweep go through every section: the division nearest to one moves onto it, or
+// a row is added where none is near. The ends of an open sweep stay.
+void throughSections(std::vector<double>& rows, const std::vector<double>& sections, double near, bool round) {
+  std::set<double> taken(sections.begin(), sections.end());
+  for (const double at : sections) {
+    std::size_t best = 0;
+    for (std::size_t i = 1; i < rows.size(); ++i)
+      if (std::abs(rows[i] - at) < std::abs(rows[best] - at)) best = i;
+    if (std::abs(rows[best] - at) < 1e-9) continue;
+    const bool end = !round && (best == 0 || best + 1 == rows.size());
+    if (std::abs(rows[best] - at) <= near && !end && !taken.count(rows[best])) rows[best] = at;
+    else rows.push_back(at), std::sort(rows.begin(), rows.end());
   }
 }
 SubD unfolded(SubD s, bool faceOut) {
@@ -487,8 +557,12 @@ void registerSubDCommands(CommandRegistry& r) {
                  int k = whole(a, "Along", 0);
                  if (!k) k = std::max(around(rail), 2);
                  if (round) k = std::max(k, 3);
-                 const auto fr = along(rail, k + 1);
-                 const auto rp = mdl::divideCount(rail, 200);
+                 // Fine enough that a section is read and laid down again where it stands, not at the
+                 // nearest of the divisions asked for.
+                 constexpr int N = 1000;
+                 const auto fine = along(rail, N + 1);
+                 auto frameAt = [&](double t) { return fine[S(std::clamp(int(std::lround(t * N)), 0, N))]; };
+                 const auto rp = mdl::divideCount(rail, N);
                  // Where along the rail each section stands, and the section as it is at the start.
                  std::vector<std::pair<double, std::vector<Vec3>>> at;
                  for (auto& s : sec) {
@@ -498,23 +572,26 @@ void registerSubDCommands(CommandRegistry& r) {
                    for (size_t i = 0; i < rp.size(); ++i)
                      for (auto& p : s)
                        if ((rp[i] - p).length() < (rp[best] - p).length() - 1e-9 && (rp[i] - mid).length() <= (rp[best] - mid).length() + 1e-9) best = i;
-                   const double t = double(best) / 200;
-                   const int f = std::clamp(int(std::lround(t * k)), 0, k);
-                   gp_Trsf back = fr[S(f)].Inverted();
+                   const double t = double(best) / N;
+                   gp_Trsf back = frameAt(t).Inverted();
                    std::vector<Vec3> q;
                    for (auto& p : s) q.push_back(occ::toVec(occ::P(p).Transformed(back)));
                    at.push_back({t, q});
                  }
                  std::sort(at.begin(), at.end(), [](auto& x, auto& y) { return x.first < y.first; });
+                 std::vector<double> ts;
+                 for (int i = 0; i < (round ? k : k + 1); ++i) ts.push_back(double(i) / k);
+                 std::vector<double> stands;
+                 for (auto& x : at) stands.push_back(x.first);
+                 throughSections(ts, stands, 0.5 / k, round);
                  std::vector<std::vector<Vec3>> all;
-                 for (int i = 0; i < (round ? k : k + 1); ++i) {
-                   const double t = double(i) / k;
+                 for (const double t : ts) {
                    size_t hi = 0;
                    while (hi < at.size() && at[hi].first < t) ++hi;
                    const auto &x = at[hi ? hi - 1 : 0], &y = at[std::min(hi, at.size() - 1)];
                    const double w = y.first > x.first ? std::clamp((t - x.first) / (y.first - x.first), 0.0, 1.0) : 0;
                    std::vector<Vec3> row;
-                   for (size_t p = 0; p < x.second.size(); ++p) row.push_back(occ::toVec(occ::P(x.second[p] * (1 - w) + y.second[p] * w).Transformed(fr[S(i)])));
+                   for (size_t p = 0; p < x.second.size(); ++p) row.push_back(occ::toVec(occ::P(x.second[p] * (1 - w) + y.second[p] * w).Transformed(frameAt(t))));
                    all.push_back(row);
                  }
                  addSubD(c, unfolded(subd::sweepRings(all, ring, round, a.on("Cap")), true), "sweep");
@@ -527,12 +604,15 @@ void registerSubDCommands(CommandRegistry& r) {
                  bool ring = false, round = false;
                  const auto sec = rows(shapes(c, a.objects("a1")), whole(a, "Across", 0), ring);
                  int k = whole(a, "Along", 0);
-                 const auto rr = rows(rails, k, round);
-                 k = int(rr[0].size());
+                 k = int(rows(rails, k, round)[0].size());
+                 // The rails finely too, so that a section is used where it stands.
+                 const int step = 20, spans = round ? k : k - 1;
+                 const auto rr = rows(rails, spans * step, round);
+                 const int n = int(rr[0].size());
                  // Each section in the frame between the rails where it stands: from one rail to the other, square to that, and up.
                  auto frame = [&](int i) {
                    const Vec3 o = rr[0][S(i)], x = rr[1][S(i)] - o;
-                   const Vec3 t = rr[0][S(std::min(i + 1, k - 1))] - rr[0][S(std::max(i - 1, 0))];
+                   const Vec3 t = rr[0][S(std::min(i + step, n - 1))] - rr[0][S(std::max(i - step, 0))];
                    const Vec3 up = x.cross(t).normalized();
                    return std::array<Vec3, 4>{o, x, up * x.length(), up.cross(x.normalized()) * x.length()};
                  };
@@ -540,7 +620,7 @@ void registerSubDCommands(CommandRegistry& r) {
                  for (auto& s : sec) {
                    int best = 0;
                    double least = 1e300;
-                   for (int i = 0; i < k; ++i) {
+                   for (int i = 0; i < n; ++i) {
                      double d0 = 1e300, d1 = 1e300;
                      for (auto& p : s) d0 = std::min(d0, (p - rr[0][S(i)]).length()), d1 = std::min(d1, (p - rr[1][S(i)]).length());
                      if (d0 + d1 < least) least = d0 + d1, best = i;
@@ -552,8 +632,13 @@ void registerSubDCommands(CommandRegistry& r) {
                    at.push_back({double(best), q});
                  }
                  std::sort(at.begin(), at.end(), [](auto& x, auto& y) { return x.first < y.first; });
+                 std::vector<double> places, stands;
+                 for (int i = 0; i < k; ++i) places.push_back(i * step);
+                 for (auto& x : at) stands.push_back(x.first);
+                 throughSections(places, stands, step * 0.5, round);
                  std::vector<std::vector<Vec3>> all;
-                 for (int i = 0; i < k; ++i) {
+                 for (const double place : places) {
+                   const int i = std::clamp(int(std::lround(place)), 0, n - 1);
                    size_t hi = 0;
                    while (hi < at.size() && at[hi].first < i) ++hi;
                    const auto &x = at[hi ? hi - 1 : 0], &y = at[std::min(hi, at.size() - 1)];
@@ -585,6 +670,7 @@ void registerSubDCommands(CommandRegistry& r) {
                      if (closedCurve(e.Current())) p.push_back(p.front());
                      lines.push_back(p);
                    }
+                 lines = splitWhereTheyMeet(std::move(lines), std::max(rad * 0.01, c.doc().state().absoluteTolerance));
                  addSubD(c, subd::pipes(lines, rad, a.on("Cap"), std::max(rad * 0.01, c.doc().state().absoluteTolerance)), "pipe");
                }},
               {Opt::toggle("Cap", true), Opt::number("Step", "0").as("Length of each face along the pipe, 0 as needed")}));
@@ -692,6 +778,7 @@ void registerSubDCommands(CommandRegistry& r) {
                  if (one[0].faces.size() < one[0].cage.f.size()) gone = one[0].faces;
                  if (!same) {
                    if (one[0].mesh != two[0].mesh) throw GeometryError("both sides must be SubD, or both meshes");
+                   h.joined = true;
                    h.cage.v.insert(h.cage.v.end(), two[0].cage.v.begin(), two[0].cage.v.end());
                    h.looks.insert(h.looks.end(), two[0].looks.begin(), two[0].looks.end());
                    for (auto f : two[0].cage.f) {
@@ -827,6 +914,7 @@ void registerSubDCommands(CommandRegistry& r) {
                  if (one[0].id != two[0].id) {
                    const int off = int(h.cage.v.size());
                    if (h.mesh != two[0].mesh) throw GeometryError("both sides must be SubD, or both meshes");
+                   h.joined = true;
                    h.cage.v.insert(h.cage.v.end(), two[0].cage.v.begin(), two[0].cage.v.end());
                    h.looks.insert(h.looks.end(), two[0].looks.begin(), two[0].looks.end());
                    for (auto f : two[0].cage.f) {

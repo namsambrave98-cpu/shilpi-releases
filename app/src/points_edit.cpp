@@ -2,6 +2,7 @@
 // click to pick them (Shift adds, Ctrl removes), drag to move them on the construction plane.
 #include "app.hpp"
 
+#include <akriti/mesh.hpp>
 #include <akriti/annotation.hpp>
 #include <akriti/cage.hpp>
 #include <akriti/corners.hpp>
@@ -50,6 +51,11 @@ const App::CpCache* App::controlNet(ObjectId id) {
       c.links = subd::Net(o->subd->cage).edges;
     } else if (o->cage) {
       c.points = cage::points(*o);
+    } else if (mesh::isMesh(o->shape)) {
+      const auto m = mesh::of(o->shape);
+      const mesh::Topology t(*m);
+      for (int i : t.first) c.points.push_back(m->v[std::size_t(i)]);
+      for (auto& e : t.edges) c.links.push_back({e.a, e.b});
     } else if (corner) {
       c.points = corners::of(o->shape);
     } else if (edit) {
@@ -255,6 +261,7 @@ bool App::pickedPointsCommand(const std::string& l) {
     editPicked("Delete control points", [](const Object& o, const std::vector<int>& picked) {
       const TopoDS_Shape& s = o.shape;
       if (o.cage || corners::holds(o)) throw GeometryError("the points of a cage and the corners of a solid can be moved, not deleted");
+      if (mesh::isMesh(s)) throw GeometryError("mesh vertices can be moved here; DeleteMeshFaces takes faces away");
       const auto p = nurbs::controlPoints(s);
       std::set<int> gone;
       nurbs::Dir dir = nurbs::Dir::U;

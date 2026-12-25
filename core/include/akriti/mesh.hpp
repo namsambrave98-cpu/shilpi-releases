@@ -15,6 +15,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <set>
 #include <vector>
 
 namespace ak {
@@ -87,6 +88,8 @@ bool oriented(const Mesh& m);               // neighbours agree on the outside
 std::string describe(const Mesh& m);
 std::vector<std::array<int, 3>> triangles(const Mesh& m, std::vector<int>* face = nullptr);  // quads by the better diagonal
 std::vector<std::vector<int>> nakedLoops(const Mesh& m, const Topology& t);  // topological vertices, in order
+// Which of those loops are the outer border of an open sheet rather than a hole in something.
+std::set<std::size_t> sheetBorders(const Mesh& m, const Topology& t, const std::vector<std::vector<int>>& loops);
 
 // ---- making
 Mesh fromShape(const TopoDS_Shape& s, double deflection, double angleDeg, double maxEdge = 0, bool quads = true);

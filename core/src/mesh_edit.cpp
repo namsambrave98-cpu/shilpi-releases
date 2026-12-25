@@ -565,6 +565,62 @@ Mesh withNgons(const Mesh& m, double angle, int minFaces) {
   return out;
 }
 
+// A piece of a mesh is a sheet when it is flat, or when (with holes in it) all its faces look to the
+// same side of its longest ring. The border of a sheet is that longest ring. A tube, a box with a
+// side off and a bowl with one opening are not sheets: every ring of theirs is a hole.
+std::set<std::size_t> sheetBorders(const Mesh& m, const Topology& t, const std::vector<std::vector<int>>& loops) {
+  std::vector<int> piece(t.first.size(), -1);
+  std::vector<std::vector<int>> next(t.first.size());
+  for (auto& e : t.edges) next[e.a].push_back(e.b), next[e.b].push_back(e.a);
+  int pieces = 0;
+  for (std::size_t s = 0; s < piece.size(); ++s) {
+    if (piece[s] >= 0) continue;
+    std::vector<int> todo{int(s)};
+    piece[s] = pieces;
+    while (!todo.empty()) {
+      const int v = todo.back();
+      todo.pop_back();
+      for (int w : next[std::size_t(v)])
+        if (piece[std::size_t(w)] < 0) piece[std::size_t(w)] = pieces, todo.push_back(w);
+    }
+    ++pieces;
+  }
+  auto at = [&](int v) { return m.v[std::size_t(t.first[std::size_t(v)])]; };
+  std::set<std::size_t> out;
+  for (int p = 0; p < pieces; ++p) {
+    std::size_t longest = loops.size();
+    double most = -1;
+    int rings = 0;
+    for (std::size_t i = 0; i < loops.size(); ++i) {
+      if (loops[i].empty() || piece[std::size_t(loops[i][0])] != p) continue;
+      ++rings;
+      double length = 0;
+      for (std::size_t k = 0; k < loops[i].size(); ++k) length += (at(loops[i][(k + 1) % loops[i].size()]) - at(loops[i][k])).length();
+      if (length > most) most = length, longest = i;
+    }
+    if (!rings) continue;
+    const auto& ring = loops[longest];
+    Vec3 c{}, n{};
+    for (int v : ring) c += at(v) / double(ring.size());
+    for (std::size_t k = 0; k < ring.size(); ++k) n += (at(ring[k]) - c).cross(at(ring[(k + 1) % ring.size()]) - c);
+    if (n.length() < 1e-12) continue;
+    n = n.normalized();
+    bool flat = true;
+    for (std::size_t v = 0; v < piece.size(); ++v)
+      if (piece[v] == p) flat = flat && std::abs((at(int(v)) - c).dot(n)) <= 1e-7 * (1 + (at(int(v)) - c).length());
+    bool oneSide = rings > 1;
+    int up = 0, down = 0;
+    for (std::size_t f = 0; f < m.f.size() && oneSide; ++f) {
+      if (piece[std::size_t(t.at[std::size_t(m.f[f].a)])] != p) continue;
+      const double d = faceNormal(m, int(f)).dot(n);
+      (d > 1e-6 ? up : down) += 1;
+      if (std::abs(d) <= 1e-6 || (up && down)) oneSide = false;
+    }
+    if (flat || oneSide) out.insert(longest);
+  }
+  return out;
+}
+
 Mesh filled(const Mesh& m, const std::vector<std::vector<int>>& loops) {
   work::check();
   Topology t(m);

@@ -269,6 +269,22 @@ SubD extruded(const SubD& s, const std::set<int>& faces, const std::set<int>& op
   return compact(std::move(r));
 }
 
+namespace {
+// An inset larger than the face turns sides of the inner ring back on themselves.
+void notTurnedOver(const SubD& before, const SubD& after, const std::set<int>& faces) {
+  for (int i : faces) {
+    if (std::size_t(i) >= after.f.size()) continue;
+    const auto &a = before.f[std::size_t(i)], &b = after.f[std::size_t(i)];
+    if (a.size() != b.size()) continue;
+    for (std::size_t k = 0; k < a.size(); ++k) {
+      const Vec3 was = before.v[std::size_t(a[(k + 1) % a.size()])] - before.v[std::size_t(a[k])];
+      const Vec3 is = after.v[std::size_t(b[(k + 1) % b.size()])] - after.v[std::size_t(b[k])];
+      if (was.length() > 1e-9 && was.dot(is) <= 0) throw GeometryError("that distance is more than the face can take");
+    }
+  }
+}
+}  // namespace
+
 SubD inset(const SubD& s, const std::set<int>& faces, double d, bool each) {
   SubD r = s;
   if (each) {
@@ -281,6 +297,7 @@ SubD inset(const SubD& s, const std::set<int>& faces, double d, bool each) {
       r.f[S(i)] = in;
       for (size_t k = 0; k < f.size(); ++k) r.f.push_back({f[k], f[(k + 1) % f.size()], in[(k + 1) % f.size()], in[k]});
     }
+    notTurnedOver(s, r, faces);
     return r;
   }
   // The faces as one: only its rim moves.
@@ -295,10 +312,13 @@ SubD inset(const SubD& s, const std::set<int>& faces, double d, bool each) {
       for (int q : n.edgeFaces[S(n.faceEdges[S(i)][k])]) inside += faces.count(q) ? 1 : 0;
       if (inside < 2) after[a] = b, before[b] = a;
     }
-  return extruded(s, faces, {}, [&](int k, const Vec3& p) {
+  SubD out = extruded(s, faces, {}, [&](int k, const Vec3& p) {
     if (!after.count(k) || !before.count(k)) return p;
     return mitre(s.v[S(before[k])], p, s.v[S(after[k])], unit(normal[k]), d);
   });
+  // Where extruding kept the numbering of the faces, each can be checked against what it was.
+  if (out.f.size() >= s.f.size()) notTurnedOver(s, out, faces);
+  return out;
 }
 
 SubD beveled(const SubD& s, const std::set<int>& picked, double distance, int segments, bool keepMiddle) {
@@ -1484,8 +1504,37 @@ Mesh cageMesh(const SubD& s) {
     if (f.size() == 3) m.f.push_back({f[0], f[1], f[2]});
     else if (f.size() == 4) m.f.push_back({f[0], f[1], f[2], f[3]});
     else {
+      // Cut as seen square on, so that an L or a comb does not fold over itself.
+      const int n = int(f.size());
+      Vec3 c{}, up{};
+      for (int v : f) c += s.v[std::size_t(v)] / double(n);
+      for (int k = 0; k < n; ++k) up += (s.v[std::size_t(f[std::size_t(k)])] - c).cross(s.v[std::size_t(f[std::size_t((k + 1) % n)])] - c);
+      std::vector<std::array<int, 3>> tris;
+      if (up.length() > 1e-12) {
+        up = up.normalized();
+        const Vec3 x = up.cross(std::abs(up.z) < 0.9 ? Vec3{0, 0, 1} : Vec3{1, 0, 0}).normalized(), y = up.cross(x);
+        std::vector<std::array<double, 2>> flat;
+        std::vector<int> ring;
+        for (int k = 0; k < n; ++k) {
+          const Vec3 d = s.v[std::size_t(f[std::size_t(k)])] - c;
+          flat.push_back({d.dot(x), d.dot(y)}), ring.push_back(k);
+        }
+        tris = mesh::triangulate(flat, {ring});
+        for (auto& t : tris) {
+          if (t[0] >= n || t[1] >= n || t[2] >= n) {
+            tris.clear();
+            break;
+          }
+          const auto &a = flat[std::size_t(t[0])], &b = flat[std::size_t(t[1])], &d = flat[std::size_t(t[2])];
+          if ((b[0] - a[0]) * (d[1] - a[1]) - (b[1] - a[1]) * (d[0] - a[0]) < 0) std::swap(t[1], t[2]);
+        }
+      }
+      if (int(tris.size()) != n - 2) {
+        tris.clear();
+        for (int k = 1; k + 1 < n; ++k) tris.push_back({0, k, k + 1});
+      }
       std::vector<int> g;
-      for (size_t k = 1; k + 1 < f.size(); ++k) g.push_back(int(m.f.size())), m.f.push_back({f[0], f[k], f[k + 1]});
+      for (auto& t : tris) g.push_back(int(m.f.size())), m.f.push_back({f[std::size_t(t[0])], f[std::size_t(t[1])], f[std::size_t(t[2])]});
       m.ngons.push_back(g);
     }
   }
