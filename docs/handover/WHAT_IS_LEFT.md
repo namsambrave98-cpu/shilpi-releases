@@ -370,17 +370,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 ### Faults: wrong output or lost data
 
 - A SubD shown flat still is flat to snaps, booleans, cutting and rendering, and the switch adds an undo step (export, volume, area and meshing use the smooth form now) [High] - core/src/subd_commands.cpp, `SubDDisplayToggle`
-- MultiPipe does not join curves that cross in the middle: only shared ends become joints [High] - core/src/subd_edit.cpp, `pipes`
 - Bridge and ExtrudeSubD: open edges can hardly be clicked, as the face beside them wins, and never on meshes; typing #id.eN works [High] - core/src/subd_commands.cpp, app/src/app.cpp
-- MeshBooleanSplit adds a copy of a mesh the cutter missed, so two lie in one place [Medium] - core/src/mesh_commands.cpp
-- ReduceMesh throws texture coordinates and colours away without a word [Medium] - core/src/mesh_edit.cpp
-- Faces with more than four sides are cut as a fan from one corner, so L-shaped ones overlap (Fill and other mesh edits); FillMeshHole has a proper way [Medium] - core/src/subd_edit.cpp, `cageMesh`
-- FillMeshHoles also closes the outer border of an open sheet, though its comment says it should not [Medium] - core/src/mesh_edit_commands.cpp
-- Bridge or Stitch from a symmetric SubD to another object may mirror or cut the second one (not run) [Medium] - core/src/subd_commands.cpp, `put`
-- SubDSweep1 and SubDSweep2 put a section at the nearest division of the rail, not where it stands [Medium] - core/src/subd_commands.cpp
-- PointsOn on a mesh says points are on, but none show [Medium] - core/src/surfaces.cpp, `hasControlPoints`; app/src/points_edit.cpp
-- A vertex on the far side can be picked instead of the edge in front [Medium] - app/src/cursor_aids.cpp, `meshVertexAt`
-- Inset by more than the face's size turns the face inside out [Low] - core/src/subd_edit.cpp
 
 ### High
 

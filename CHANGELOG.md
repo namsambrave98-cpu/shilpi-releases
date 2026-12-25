@@ -1,6 +1,11 @@
 # Changes
 
 ## Next
+- Fixed, mesh and SubD: `MultiPipe` joins curves that cross; `MeshBooleanSplit` leaves a mesh the cutter misses alone;
+  `ReduceMesh` keeps texture coordinates and colours; faces with many sides are cut without folding over;
+  `FillMeshHoles` leaves the outer border of an open sheet; `Bridge` and `Stitch` to another object take the symmetry
+  off instead of mirroring it; `SubDSweep1` and `SubDSweep2` use each section where it stands; `PointsOn` shows and
+  moves mesh vertices; a hidden vertex is not picked in shaded views; `Inset` refuses more than a face can take.
 - Fixed, solids: `WireCut` can keep the other side (Invert); `MakeHole` refuses a depth that does not reach the object;
   `RoundHole` inside a curve leaves no slivers; holes in one flat surface can be moved, copied and arrayed; `PlaceHole`
   no longer mirrors the curve; `MoveFace` keeps face names and split faces and refuses a move that would leave a step;

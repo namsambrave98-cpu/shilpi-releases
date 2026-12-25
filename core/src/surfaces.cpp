@@ -1553,6 +1553,20 @@ ControlNet controlPoints(const TopoDS_Shape& s) {
 }
 
 TopoDS_Shape moveControlPoints(const TopoDS_Shape& s, const std::vector<int>& indices, const Vec3& delta) {
+  // A mesh's points are its vertices; those that lie together move as one.
+  if (mesh::isMesh(s)) {
+    Mesh m = *mesh::of(s);
+    const mesh::Topology t(m);
+    std::set<int> picked;
+    for (int i : indices) {
+      require(i >= 0 && i < t.count(), "no such vertex");
+      picked.insert(i);
+    }
+    for (std::size_t v = 0; v < m.v.size(); ++v)
+      if (picked.count(t.at[v])) m.v[v] += delta;
+    m.n.clear();
+    return mesh::toShape(std::move(m));
+  }
   const auto p = nurbs::controlPoints(s);
   std::vector<Vec3> to;
   for (int i : indices) {

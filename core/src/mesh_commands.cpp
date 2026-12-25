@@ -600,18 +600,26 @@ void registerCombining(CommandRegistry& r) {
                  auto a = c.a();
                  const Mesh b = cutter(c.doc(), a.objects("a1"));
                  needClosed(b, "the meshes to cut with");
+                 std::vector<ObjectId> divided;
                  for (auto id : a.objects("a0")) {
                    auto m = meshOf(c.doc(), id);
                    needClosed(*m, "the meshes to split");
-                   int made = 0;
+                   std::vector<TopoDS_Shape> parts;
                    for (auto op : {mesh::Bool::Difference, mesh::Bool::Intersection}) try {
-                       addLike(c, id, mesh::toShape(mesh::boolean(*m, b, op))), ++made;
+                       parts.push_back(mesh::toShape(mesh::boolean(*m, b, op)));
                      } catch (const GeometryError&) {
                      }
-                   if (made < 2) c.print("One mesh was not divided: the cutter does not pass through it");
+                   // A mesh the cutter misses stays as it is: no second copy, and it is not deleted.
+                   if (parts.size() < 2) {
+                     c.print("One mesh was not divided: the cutter does not pass through it");
+                     continue;
+                   }
+                   for (auto& part : parts) addLike(c, id, part);
+                   divided.push_back(id);
                  }
+                 if (divided.empty()) throw GeometryError("the cutter does not pass through any of the meshes");
                  if (a.on("DeleteInput")) {
-                   for (auto id : a.objects("a0")) c.doc().remove(id);
+                   for (auto id : divided) c.doc().remove(id);
                    for (auto id : a.objects("a1"))
                      if (c.doc().get(id)) c.doc().remove(id);
                  }

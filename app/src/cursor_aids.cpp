@@ -5,6 +5,7 @@
 #include "app.hpp"
 #include "layout_view.hpp"
 
+#include <akriti/mesh.hpp>
 #include <akriti/blocks.hpp>
 #include <akriti/geometry.hpp>
 #include <akriti/units.hpp>
@@ -563,9 +564,32 @@ ObjectId App::meshVertexAt(const ViewPanel& v, ObjectId id, double mx, double my
   const Vec3 eye = v.cam.eye();
   double best = reach, depth = 1e300;
   int at = 0;
+  // In a shaded view a vertex the mesh itself hides is not there to be picked.
+  const auto o = doc_.get(id);
+  const auto whole = o && (v.opt.shaded || v.opt.rendered) ? mesh::of(o->shape) : nullptr;
+  std::vector<std::array<int, 3>> tris;
+  if (whole) tris = mesh::triangles(*whole);
+  auto hidden = [&](const Vec3& p) {
+    if (!whole) return false;
+    const Vec3 way = v.cam.perspective() ? (p - eye).normalized() : v.cam.forward().normalized();
+    const double reachTo = v.cam.perspective() ? (p - eye).length() : (p - eye).dot(way);
+    const Vec3 from = p - way * reachTo;
+    const double clear = reachTo * (1 - 1e-4);
+    for (auto& t : tris) {
+      const Vec3 a = whole->v[std::size_t(t[0])], u = whole->v[std::size_t(t[1])] - a, w = whole->v[std::size_t(t[2])] - a;
+      const Vec3 h = way.cross(w);
+      const double det = u.dot(h);
+      if (std::abs(det) < 1e-12) continue;
+      const Vec3 s = from - a, q = s.cross(u);
+      const double bu = s.dot(h) / det, bv = way.dot(q) / det, along = w.dot(q) / det;
+      if (bu >= 0 && bv >= 0 && bu + bv <= 1 && along > 0 && along < clear) return true;
+    }
+    return false;
+  };
   for (std::size_t i = 0; i < pts.size(); ++i) {
     double sx, sy;
     if (!v.cam.project(pts[i], pw, ph, sx, sy)) continue;
+    if (std::hypot(sx - mx, sy - my) >= reach + 1 || hidden(pts[i])) continue;
     const double d = std::hypot(sx - mx, sy - my), z = (pts[i] - eye).length();
     if (d < best - 1 || (d < best + 1 && z < depth && d < reach)) best = std::min(best, d), depth = z, at = int(i) + 1;
   }

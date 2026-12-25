@@ -228,9 +228,13 @@ void registerWelding(CommandRegistry& r) {
   change(r, "FillMeshHoles", {}, "Close every hole of a mesh", {}, {}, [](const Mesh& m, const Answers&, std::string& note) {
     const mesh::Topology t(m);
     auto l = mesh::nakedLoops(m, t);
-    // The border of an open mesh is no hole: with several rings the longest one stays, unless the rest is closed.
-    note = count(l.size(), "hole") + " filled";
-    return mesh::filled(m, l);
+    const auto borders = mesh::sheetBorders(m, t, l);
+    std::vector<std::vector<int>> holes;
+    for (std::size_t i = 0; i < l.size(); ++i)
+      if (!borders.count(i)) holes.push_back(l[i]);
+    note = count(holes.size(), "hole") + " filled" + (borders.empty() ? "" : "; the outer border of an open sheet is left as it is");
+    if (holes.empty()) return m;
+    return mesh::filled(m, holes);
   });
   add(r, {"FillMeshHole", {}, "Close one hole of a mesh: pick an edge of its border", "Mesh", Persona::All, {parts("Edges on the border of holes", Part::Edge)},
           [](CommandContext& c) {
@@ -355,7 +359,8 @@ void registerParts(CommandRegistry& r) {
          [](const Mesh& m, const Answers& a, std::string& note) {
            const std::size_t tri = mesh::triangles(m).size();
            const double keep = a.num("Faces", 0) > 0 ? a.num("Faces", 0) : tri * (100 - std::clamp(a.num("Percent", 50), 0.0, 99.99)) / 100;
-           Mesh o = mesh::unwelded(mesh::reduced(m, int(keep), a.on("KeepBorder")), 40);
+           // Texture coordinates and colours go over to the new faces from where they lie on the old.
+           Mesh o = mesh::keptLooks(mesh::unwelded(mesh::reduced(m, int(keep), a.on("KeepBorder")), 40), {std::make_shared<const Mesh>(m)});
            note = count(tri, "triangle") + " before, " + std::to_string(o.f.size()) + " after";
            return o;
          });
