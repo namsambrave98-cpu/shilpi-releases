@@ -717,3 +717,41 @@ TEST_CASE("AI: an outside program reaches the open document") {
   std::string l;
   CHECK(c->receive(l, 2000) == pipe::Client::Got::Closed);
 }
+
+TEST_CASE("AI scripts: typed 2D command lines, outlines and their faults, gaps and leftovers") {
+  Window w;
+  ToolBox t(w);
+  // As a person types them, with the questions and answers back.
+  auto r = run(t, "const r = draft.type('line 0,0 100,0 100,50\\ncircle 200,0 20'); [r.made.length, r.said]")["result"];
+  CHECK(r[0] == 3);
+  CHECK(r[1].get<std::string>().find("Specify first point: 0,0") != std::string::npos);
+  CHECK(failure([&] { run(t, "draft.type('lien 0,0')"); }).find("No 2D command") != std::string::npos);
+  CHECK(failure([&] { run(t, "draft.type('script x.scr')"); }).find("person") != std::string::npos);
+  CHECK(failure([&] { run(t, "draft.type('circle nowhere')"); }).find("not accepted") != std::string::npos);
+  CHECK(run(t, "draft.objects().length")["result"] == 3);   // nothing of the failed ones stayed
+  // What lies in a window, wholly or partly.
+  CHECK(run(t, "draft.objects({in:[[-1,-1],[101,20]]}).length")["result"] == 1);
+  CHECK(run(t, "draft.objects({in:[[-1,-1],[101,20]],crossing:true}).length")["result"] == 2);
+  CHECK(run(t, "draft.objects({in:[[-1,-1],[101,20]],crossing:true,type:'circle'}).length")["result"] == 0);
+  // Outlines from loose lines: one closed, one that stops 0.5 short.
+  auto l = run(t, "draft.ERASE(draft.objects()); draft.type('line 0,0 10,0 10,10 0,10 0,0 ;line 20,0 30,0 30,10 20,10 20,0.5 ;'); draft.loops()")["result"];
+  REQUIRE(l["closed"].size() == 1);
+  CHECK(l["closed"][0]["area"] == 100);
+  CHECK(l["closed"][0]["objects"].size() == 4);
+  REQUIRE(l["open"].size() == 1);
+  REQUIRE(l["gaps"].size() == 1);
+  CHECK(l["gaps"][0]["gap"] == 0.5);
+  CHECK(run(t, "draft.loops(undefined,{gap:0.6}).closed.length")["result"] == 2);
+  // A bow tie, and a point given twice.
+  auto s = run(t, "draft.PLINE([100,0],[110,10],[110,0],[100,10],'C'); draft.PLINE([200,0],[210,0],[210,10],'C').points = [[200,0],[210,0],[210,0],[210,10]]; draft.shapes({type:'polyline'})")["result"];
+  REQUIRE(s.size() == 2);
+  CHECK(s[0]["crosses_itself"] == json::array({json::array({105, 5})}));
+  CHECK(!s[0].contains("double_points"));
+  CHECK(s[1]["double_points"].size() == 1);
+  CHECK(s[1]["area"] == 50);
+  CHECK(s[1]["clockwise"] == false);
+  CHECK(run(t, "draft.layer('Spare'); draft.unused().layers")["result"] == json::array({"Spare"}));
+  // A part of the drawing as a picture.
+  CHECK(t.call("see_view", {{"window", json::array({json::array({0, 0}), json::array({30, 10})})}, {"width", 300}, {"height", 200}}, claude).png.size() > 300);
+  CHECK(failure([&] { t.call("see_view", {{"window", json::array({1, 2})}}, claude); }).find("corners") != std::string::npos);
+}

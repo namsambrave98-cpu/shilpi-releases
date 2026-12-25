@@ -37,6 +37,23 @@ nothing was lost in its own hands, not that GstarCAD accepts the file.
 The same drawings saved as DXF passed the ezdxf audit with no errors; one
 spline in one drawing had to be dropped by it.
 
+## New and edited objects
+
+`python3 tools/dwg/check_save.py build/linux-x64/bin/shilpi-cli [drawing.dwg ...]` draws nearly every kind of object,
+saves it as DWG and DXF and compares what comes back; each drawing named after it is opened, moved as a whole, saved and
+compared. On the four drawings above (48,173 objects outside blocks) all came back the same.
+
+A list of faults that [CADCraft](https://github.com/storytold/cadcraft) met when AutoCAD opened its files was gone
+through, and these were put right in December 2026:
+
+- the start point of centred and right-aligned text, which AutoCAD uses as it stands
+- the settings for new dimensions in the file's header, now those of the current style
+- the view the file opens with, the extents of the drawing, and the views of its sheets
+- angles counted anticlockwise, line spacing of texts and dimensions
+- Ø, ° and ± written as `%%c`, `%%d` and `%%p`, which every font of a drafting program has
+
+No file made by Shilpi has been opened in GstarCAD or AutoCAD yet.
+
 ## Limits
 
 - Save in the 2018 format. ACadSharp's issue 1323 reports that AutoCAD asks to
@@ -49,7 +66,14 @@ spline in one drawing had to be dropped by it.
   the drawing. A hatch that was refilled is an ordinary one to other programs;
   what it follows is kept as Shilpi's own extra data.
 - Tables: ACadSharp's issue 1321 reports that a DWG with a table object that
-  it reads and writes back would not open in AutoCAD 2020. Shilpi will save tables as lines and text until that is fixed.
+  it reads and writes back would not open in AutoCAD 2020. Shilpi therefore saves the tables it draws as lines and text.
+  With the drawing's setting `TABLEOBJECTS` at 1 they become real tables; open such a file in your other program once
+  before you rely on it. An empty text in a cell made the library write a table that nothing could read again; Shilpi
+  leaves such texts out. Tables that came with a drawing stay tables, also when they are moved or turned.
+- Leaders with several arrows (multileaders) that came with a drawing stay what they are when they are moved, their
+  points dragged or their text changed. New leaders are saved as a leader and its text; Shilpi joins them again on opening.
+- A closed smooth curve is saved by its control points, not its fit points, so that it stays smooth where it closes.
+- In DXF, a blend of two colours comes back with the nearest index colours.
 - Dimension breaks and the bend of a jogged radius are kept as Shilpi's own
   extra data on the dimension. Other programs show them through the dimension's
   picture, and lose them if they redraw it.

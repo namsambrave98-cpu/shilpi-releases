@@ -1,4 +1,5 @@
 // Commands the screen carries out (zoom, windows, files), plus selection helpers.
+#include <akriti/draft/text.hpp>
 #include <akriti/draft/engine.hpp>
 #include <akriti/draft/geom2d.hpp>
 
@@ -144,7 +145,7 @@ Task<> cmdFind(Session& s) {
         p += r.s.size();
       }
     };
-    if (e.type == EType::Text || e.type == EType::MText || e.type == EType::Leader || e.type == EType::Dimension) swap(e.text);
+    if (e.type == EType::Text || e.type == EType::MText || e.type == EType::Leader || e.type == EType::Dimension) { std::string now = e.text; swap(now); changeWords(e, now); }
     for (auto& a : e.attribs) swap(a.value);
     if (!any) continue;
     hit.insert(i);

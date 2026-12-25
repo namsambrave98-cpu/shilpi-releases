@@ -52,6 +52,11 @@ json draftGet(Host& h, const std::string& ref, const std::string& key);
 void draftSet(Host& h, const std::string& ref, const std::string& key, const json& v);
 json draftObjects(Host& h, const json& filter);
 json draftSummary(Host& h);
+std::string draftRefused(const draft::Command& c);            // why an AI may not run it; empty when it may
+DraftRun draftType(Host& h, const std::string& line);         // as typed at the command line; `said` holds questions and answers
+json draftShapes(Host& h, const json& list);
+json draftLoops(Host& h, const json& list, const json& options);
+json draftUnused(Host& h);
 void draftLayer(Host& h, const std::string& name, const json& o);
 void draftSpace(Host& h, const std::string& name);
 

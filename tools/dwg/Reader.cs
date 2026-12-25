@@ -1,6 +1,7 @@
 // DWG or DXF objects to .akd records.
 using ACadSharp;
 using ACadSharp.Entities;
+using ACadSharp.Objects;
 using ACadSharp.Tables;
 using ACadSharp.Types.Units;
 using CSMath;
@@ -89,7 +90,8 @@ sealed class Reader {
     var h = doc.Header;
     var cc = h.CurrentEntityColor;
     row("U", (int)h.LinearUnitFormat, (int)h.LinearUnitPrecision, (int)h.AngularUnit, (int)h.AngularUnitPrecision, h.InsUnits.ToString(), h.LineTypeScale, h.TextHeightDefault, (int)h.PointDisplayMode, h.PointDisplaySize,
-        h.CurrentLayerName ?? "0", h.CurrentTextStyleName ?? "Standard", h.CurrentDimensionStyleName ?? "Standard", Ix(cc), Tc(cc), h.CurrentLineTypeName ?? "ByLayer", Weight(h), h.CurrentEntityLinetypeScale, (int)h.MeasurementUnits == 1);
+        h.CurrentLayerName ?? "0", h.CurrentTextStyleName ?? "Standard", h.CurrentDimensionStyleName ?? "Standard", Ix(cc), Tc(cc), h.CurrentLineTypeName ?? "ByLayer", Weight(h), h.CurrentEntityLinetypeScale, (int)h.MeasurementUnits == 1,
+        doc.BlockRecords.Any(b => b.Layout != null && b.Entities.Any(e => Cells(e) != null)));
     foreach (var l in doc.LineTypes) if (l.Name is not ("ByLayer" or "ByBlock")) row("T", l.Name, string.Join(",", l.Segments.Select(s => T.Str(s.Length))), l.Description);
     foreach (var l in doc.Layers) row("L", l.Name, Math.Max(1, Math.Abs(Ix(l.Color)) is 256 or 0 ? 7 : Math.Abs(Ix(l.Color))), Tc(l.Color), Lt(l.LineType), (int)l.LineWeight, l.IsOn, l.Flags.HasFlag(LayerFlags.Frozen), l.Flags.HasFlag(LayerFlags.Locked), l.PlotFlag, 0, "");
     foreach (var s in doc.TextStyles) if (!s.IsShapeFile && s.Name != "") row("S", s.Name, string.IsNullOrEmpty(s.Filename) ? "txt.shx" : s.Filename, s.Height, s.Width, s.ObliqueAngle);
@@ -155,9 +157,20 @@ sealed class Reader {
     try { if (b.SortEntitiesTable != null) return b.GetSortedEntities().ToList(); } catch (Exception) { }
     return b.Entities;
   }
+  // A table that Shilpi saved as one.
+  public static TableEntity Cells(Entity e) => e is TableEntity t && t.Block != null && t.Rotation == 0 && t.ExtendedData.TryGet(App, out var x) && x.Records.OfType<ACadSharp.XData.ExtendedDataString>().Any(q => q.Value == "table") ? t : null;
   public List<Rec> Records(BlockRecord b, string space) {
     var list = new List<Rec>();
-    foreach (var e in Sorted(b)) if (Record(e, space) is { } r) list.Add(r);
+    int table = 0;
+    foreach (var e in Sorted(b))
+      if (Cells(e) is { } t) {                             // back to lines and text, tied together
+        string g = "Table" + ++table;
+        foreach (var part in t.Block.Entities) if (Record(part, space) is { } r) {
+          r.F.Remove("h");
+          r.Pts(r.V.Select(q => new[] { q[0] + t.InsertPoint.X, q[1] + t.InsertPoint.Y })).Set("gr", g);
+          list.Add(r);
+        }
+      } else if (Record(e, space) is { } r) list.Add(r);
     return list;
   }
 
@@ -241,6 +254,7 @@ sealed class Reader {
 
   public Rec Record(Entity e, string space) {
     if (space != "" && IsEdge(e)) return null;
+    if (e is MText && IsNote(e)) return null;
     if (e.IsInvisible) return null;
     Rec r;
     try { r = Convert(e); } catch (Exception x) { r = null; if (Environment.GetEnvironmentVariable("AKRITI_DWG_TRACE") != null) Console.Error.WriteLine(e.Handle.ToString("X") + " " + x); }
@@ -338,7 +352,12 @@ sealed class Reader {
       }
       case Hatch h: return Hat(h);
       case Dimension d: return Dim(d);
-      case Leader l: return l.Vertices.Count < 2 ? null : new Rec { Type = "LEADER" }.Pts(l.Vertices.Select(P)).Set("st", l.Style?.Name ?? "Standard", "Standard").Set("ht", l.Style?.TextHeight * Math.Max(l.Style.ScaleFactor, 1e-9) ?? 2.5, 2.5);
+      case Leader l: {
+        if (l.Vertices.Count < 2) return null;
+        var q = new Rec { Type = "LEADER" }.Pts(l.Vertices.Select(P)).Set("st", l.Style?.Name ?? "Standard", "Standard");
+        if (Note(l) is { } m) return q.Set("ht", m.Height, 2.5).Set("rw", m.Value ?? "");
+        return q.Set("ht", l.Style?.TextHeight * Math.Max(l.Style.ScaleFactor, 1e-9) ?? 2.5, 2.5);
+      }
       case MultiLeader m: return Multi(m);
       case Wipeout w: {
         // The outline is given in the picture's own axes, from its middle, y down.
@@ -346,7 +365,7 @@ sealed class Reader {
         var cs = w.ClipBoundaryVertices.ToList();
         if (cs.Count == 2) cs = new() { cs[0], new XY(cs[1].X, cs[0].Y), cs[1], new XY(cs[0].X, cs[1].Y) };
         var q = cs.Select(c => { double x = c.X + 0.5, y = w.Size.Y - (c.Y + 0.5); return new[] { o.X + u.X * x + v.X * y, o.Y + u.Y * x + v.Y * y }; }).ToList();
-        if (q.Count > 3 && Math.Abs(q[0][0] - q[^1][0]) + Math.Abs(q[0][1] - q[^1][1]) < 1e-9) q.RemoveAt(q.Count - 1);
+        while (q.Count > 3 && Math.Abs(q[0][0] - q[^1][0]) + Math.Abs(q[0][1] - q[^1][1]) < 1e-6 * (1 + w.Size.X * (Math.Abs(u.X) + Math.Abs(u.Y)) + Math.Abs(o.X) + Math.Abs(o.Y))) q.RemoveAt(q.Count - 1);
         return q.Count < 3 ? null : new Rec { Type = "WIPEOUT" }.Pts(q);
       }
       case Viewport v: {
@@ -370,7 +389,7 @@ sealed class Reader {
         var cs = im.ClipBoundaryVertices.ToList();
         if (cs.Count == 2) cs = new() { cs[0], new XY(cs[1].X, cs[0].Y), cs[1], new XY(cs[0].X, cs[1].Y) };
         var q = cs.Select(c => new[] { (c.X + 0.5) / W, 1 - (c.Y + 0.5) / H }).ToList();
-        if (q.Count > 3 && Math.Abs(q[0][0] - q[^1][0]) + Math.Abs(q[0][1] - q[^1][1]) < 1e-9) q.RemoveAt(q.Count - 1);
+        while (q.Count > 3 && Math.Abs(q[0][0] - q[^1][0]) + Math.Abs(q[0][1] - q[^1][1]) < 1e-9) q.RemoveAt(q.Count - 1);
         if (im.ClippingState && q.Count > 2 && q.Any(c => Math.Min(Math.Abs(c[0]), Math.Abs(1 - c[0])) > 1e-6 || Math.Min(Math.Abs(c[1]), Math.Abs(1 - c[1])) > 1e-6)) r.Loops.Add(T.Join(q));
         return r;
       }
@@ -627,17 +646,41 @@ sealed class Reader {
     return null;
   }
 
-  Rec Multi(MultiLeader m) {
-    var c = m.ContextData;
-    if (c == null) return null;
-    foreach (var root in c.LeaderRoots) foreach (var line in root.Lines) {
+  // The places of each line of a multileader, arrow first, up to where its text begins.
+  public static List<(MultiLeaderObjectContextData.LeaderRoot root, MultiLeaderObjectContextData.LeaderLine line, List<double[]> v)> Paths(MultiLeader m) {
+    var all = new List<(MultiLeaderObjectContextData.LeaderRoot, MultiLeaderObjectContextData.LeaderLine, List<double[]>)>();
+    if (m.ContextData is { } c) foreach (var root in c.LeaderRoots) foreach (var line in root.Lines) {
       var v = line.Points.Select(P).ToList();
       if (v.Count == 0) continue;
       v.Add(P(root.ConnectionPoint));
-      double land = root.LandingDistance * (c.ScaleFactor > 0 ? 1 : 1);
-      if (land > 0) v.Add(new[] { root.ConnectionPoint.X + root.Direction.X * land, root.ConnectionPoint.Y + root.Direction.Y * land });
-      return new Rec { Type = "LEADER" }.Pts(v).Set("rw", c.HasTextContents ? c.TextLabel ?? "" : "").Set("ht", c.TextHeight > 0 ? c.TextHeight : 2.5, 2.5).Set("dm", "MULTILEADER");
+      if (root.LandingDistance > 0) v.Add(new[] { root.ConnectionPoint.X + root.Direction.X * root.LandingDistance, root.ConnectionPoint.Y + root.Direction.Y * root.LandingDistance });
+      all.Add((root, line, v));
     }
-    return null;
+    return all;
+  }
+  Rec Multi(MultiLeader m) {
+    var paths = Paths(m);
+    if (paths.Count == 0) return null;
+    var c = m.ContextData;
+    var r = new Rec { Type = "LEADER" }.Pts(paths[0].v).Set("rw", c.HasTextContents ? c.TextLabel ?? "" : "").Set("ht", c.TextHeight > 0 ? c.TextHeight : 2.5, 2.5).Set("dm", "MULTILEADER");
+    foreach (var p in paths.Skip(1)) r.Loops.Add(T.Join(p.v));
+    return r;
+  }
+
+  // The note at the end of a leader that Shilpi drew: one object there, two in the file.
+  Dictionary<Entity, Leader> notes;
+  public static MText Note(Leader l) {
+    if (l.Document == null || l.Vertices.Count == 0 || !l.ExtendedData.TryGet(App, out var x) || !x.Records.OfType<ACadSharp.XData.ExtendedDataString>().Any(q => q.Value == "note")) return null;
+    if (x.Records.OfType<ACadSharp.XData.ExtendedDataHandle>().FirstOrDefault() is not { } h || !l.Document.TryGetCadObject(h.Value, out MText m)) return null;
+    // Taken away from its leader in another program, it is a text of its own.
+    var end = l.Vertices[^1];
+    return Math.Abs(m.InsertPoint.X - end.X) + Math.Abs(m.InsertPoint.Y - end.Y) <= m.Height ? m : null;
+  }
+  bool IsNote(Entity e) {
+    if (notes == null) {
+      notes = new();
+      foreach (var b in doc.BlockRecords) foreach (var l in b.Entities.OfType<Leader>()) if (Note(l) is { } m) notes[m] = l;
+    }
+    return notes.ContainsKey(e);
   }
 }

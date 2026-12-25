@@ -135,23 +135,18 @@ TopoDS_Shape spline(const Entity& e, double mm) {
 void letters(const Entity& e, const draft::Tables& t, double mm, Edges& out) {
   const auto L = draft::layoutText(e, t);
   if (!L.font) return;
-  const double h = L.height, sx = h * L.widthFactor, sl = std::tan(L.oblique) * h;
-  for (auto& l : L.lines) {
-    double x = l.x;
-    for (char32_t c : l.s) {
-      auto pt = [&](P2 g) { return at(L.place(P2{x + g.x * sx + g.y * sl, l.y + g.y * h}), e.lift, mm); };
-      if (c != ' ') {
-        if (L.font->stroke()) {
-          for (auto& s : L.font->strokes(c, 1))
-            for (std::size_t i = 0; i + 1 < s.size(); ++i) out.line(pt(s[i]), pt(s[i + 1]));
-        } else {
-          for (auto& s : L.font->outline(c, 1))
-            for (std::size_t i = 0; i < s.size(); ++i) out.line(pt(s[i]), pt(s[(i + 1) % s.size()]));
-        }
-      }
-      x += L.font->advance(c) * sx;
+  L.letters([&](const draft::TextLayout::Run& r, char32_t c, auto place) {
+    if (c == ' ') return;
+    auto pt = [&](P2 g) { return at(place(g), e.lift, mm); };
+    if (r.font->stroke()) {
+      for (auto& s : r.font->strokes(c, 1))
+        for (std::size_t i = 0; i + 1 < s.size(); ++i) out.line(pt(s[i]), pt(s[i + 1]));
+    } else {
+      for (auto& s : r.font->outline(c, 1))
+        for (std::size_t i = 0; i < s.size(); ++i) out.line(pt(s[i]), pt(s[(i + 1) % s.size()]));
     }
-  }
+  });
+  for (auto& r : L.rules) out.line(at(L.place(r.a), e.lift, mm), at(L.place(r.b), e.lift, mm));
 }
 
 // What the drawing shows of something that is more than a curve.

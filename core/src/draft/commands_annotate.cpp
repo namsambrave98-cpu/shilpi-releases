@@ -1,3 +1,4 @@
+#include <akriti/draft/text.hpp>
 #include <akriti/draft/dims.hpp>
 #include <akriti/draft/engine.hpp>
 #include <akriti/draft/geom2d.hpp>
@@ -68,7 +69,8 @@ Task<> cmdText(Session& s) {
     q.preview = [here, h, rot](P2, Ents& out) { out.push_back(makeLine(here, here + polar({}, rot + kPi / 2, h))); };
     k = co_await s.ask(std::move(q));
     if (k.kind != Reply::Text) co_return;
-    Entity e = makeText(at, k.s, h, rot);
+    Entity e = makeText(at, "", h, rot);
+    typeWords(e, k.s);
     e.attach = attach;
     e.widthFactor = wf;
     e.style = s.tables().textStyle;
@@ -121,7 +123,7 @@ Task<> cmdMtext(Session& s) {
   e.v[0].p = to(e.v[0].p);
   std::string t = k.s;
   for (std::size_t p; (p = t.find("\\P")) != std::string::npos;) t.replace(p, 2, "\n");
-  e.text = t;
+  typeWords(e, t);
   e.height = h;
   e.rotation = rot + base;
   e.attach = attach;
@@ -159,7 +161,8 @@ Task<> cmdTextedit(Session& s) {
       std::string t = k.s;
       if (e.type != EType::Text) for (std::size_t p; (p = t.find("\\P")) != std::string::npos;) t.replace(p, 2, "\n");
       if (e.type == EType::AttDef) { if (e.attribs.empty()) e.attribs.resize(1); e.attribs[0].tag = t; }
-      else e.text = e.type == EType::Dimension && t == "<>" ? "" : t;
+      else if (e.type == EType::Dimension) changeWords(e, t == "<>" ? "" : t);
+      else typeWords(e, t);
       s.db.set(id, e);
     }
   }

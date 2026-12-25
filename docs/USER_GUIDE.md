@@ -466,6 +466,10 @@ command line below, the same command names and short forms (`L`, `PL`, `C`,
   corners and right angles together, the `GC...` commands set one rule each and
   the `DC...` commands a size. A size can be a sum of others, as in
   `width/2 - 18`. `PARAMETERS` lists them all; click a size to change it.
+- **Text.** A text keeps the fonts, heights, colours, underlines, lists and stacked fractions it was made with, also when you
+  edit its words. Type them as codes: `1\S1/2;` for a stacked half, `{\H1.5x;Title}` for larger letters, `%%c` for Ø, `%%d` for °,
+  `%%p` for ±, `%%u` for underlined. Letters of SHX fonts are taken from the font files beside the drawing, or from GstarCAD or
+  another drafting program on the same computer. Shilpi has no such files of its own and uses a plain stroke font without them.
 - **Texts that update by themselves.** `FIELD` puts in the area of a room, the
   length of a line, a date, the sheet's name or number. They follow the drawing.
 - **Views of any outline.** `VPCLIP` cuts a view on a sheet to a circle or any

@@ -145,6 +145,14 @@ std::vector<Entity> drawDimension(const Entity& d, const Tables& t) {
   return out;
 }
 
-std::vector<Entity> drawLeader(const Entity& l, const Tables& t) { return drawn(l, t); }
+std::vector<Entity> drawLeader(const Entity& l, const Tables& t) {
+  auto out = drawn(l, t);
+  for (auto& other : l.loops) {                          // the other lines of a multileader share its note
+    Entity q = l;
+    q.v = other, q.loops.clear(), q.text.clear(), q.raw.clear();
+    for (auto& e : drawn(q, t)) out.push_back(std::move(e));
+  }
+  return out;
+}
 
 }  // namespace ak::draft

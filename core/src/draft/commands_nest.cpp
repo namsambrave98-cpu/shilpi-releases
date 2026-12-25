@@ -1,6 +1,7 @@
 // NEST: lays flat parts out on sheets with as little waste as it can, and NESTCHECK, which
 // looks over the layout after pieces have been moved by hand. A part is a closed outline with
 // whatever lies inside it: holes, score lines, marks and its name. All of it travels together.
+#include <akriti/draft/text.hpp>
 #include <akriti/draft/engine.hpp>
 #include <akriti/draft/geom2d.hpp>
 #include <akriti/draft/nest_job.hpp>
@@ -250,8 +251,7 @@ Task<> cmdNest(Session& s) {
         std::string rest;
         if (quantityIn(e.text, q, rest)) {          // "x4" is for the nester, not for the metal
           if (rest.empty()) continue;
-          e.text = rest;
-          e.raw.clear();
+          changeWords(e, rest);
         }
       }
       e.handle.clear();

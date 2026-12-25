@@ -287,50 +287,13 @@ Task<> cmdLaydel(Session& s) {
 
 Task<> cmdPurge(Session& s) {
   Reply k = co_await s.askKey("Enter type of unused objects to purge", {"Blocks", "LAyers", "LTypes", "Dimstyles", "textSTyles", "All"}, "All");
-  Reply o;
   if (k.kind != Reply::Key) co_return;
+  const char* only = k.key("Blocks") ? "block" : k.key("LAyers") ? "layer" : k.key("LTypes") ? "linetype" : k.key("Dimstyles") ? "dimension style" : k.key("textSTyles") ? "text style" : "";
   Tables t = s.tables();
-  int total = 0;
-  const bool all = k.key("All");
-  for (bool more = true; more;) {
-    more = false;
-    std::set<std::string> layers{lower(t.current.layer), "0", "defpoints"}, lts{"continuous", "bylayer", "byblock", lower(t.current.linetype)}, blocks, dims{lower(t.dimStyle)}, texts{lower(t.textStyle)};
-    auto use = [&](const Entity& e) {
-      layers.insert(lower(e.props.layer));
-      lts.insert(lower(e.props.linetype));
-      if (e.type == EType::Insert) blocks.insert(lower(e.block));
-      if (e.type == EType::Dimension || e.type == EType::Leader) dims.insert(lower(e.style));
-      if (e.type == EType::Text || e.type == EType::MText || e.type == EType::AttDef) texts.insert(lower(e.style));
-    };
-    for (Id i : s.db.order()) use(*s.db.get(i));
-    for (auto& [n, b] : t.blocks) for (auto& e : b->entities) use(e);
-    for (auto& d : t.dimStyles) texts.insert(lower(d.textStyle));
-    auto drop = [&](auto& v, const std::set<std::string>& used, const std::string& what) {
-      for (auto i = v.begin(); i != v.end();)
-        if (!used.count(lower(i->name)) && v.size() > 1) {
-          s.print("Deleting " + what + " \"" + i->name + "\".");
-          i = v.erase(i);
-          ++total;
-          more = true;
-        } else ++i;
-    };
-    if (all || k.key("Blocks")) {
-      for (auto i = t.blocks.begin(); i != t.blocks.end();) {
-        if (blocks.count(lower(i->first))) { ++i; continue; }
-        s.print("Deleting block \"" + i->first + "\".");
-        i = t.blocks.erase(i);
-        ++total;
-        more = true;
-      }
-    }
-    if (all || k.key("LAyers")) drop(t.layers, layers, "layer");
-    for (auto& l : t.layers) lts.insert(lower(l.linetype));
-    if (all || k.key("LTypes")) drop(t.linetypes, lts, "linetype");
-    if (all || k.key("Dimstyles")) drop(t.dimStyles, dims, "dimension style");
-    if (all || k.key("textSTyles")) drop(t.textStyles, texts, "text style");
-  }
+  const auto gone = dropUnused(t, s.db, only);
+  for (auto& [what, name] : gone) s.print("Deleting " + what + " \"" + name + "\".");
   s.db.setTables(t);
-  s.print(total ? std::to_string(total) + " unused item(s) purged." : "No unreferenced items found.");
+  s.print(gone.empty() ? "No unreferenced items found." : std::to_string(gone.size()) + " unused item(s) purged.");
 }
 
 // ---- current properties ----------------------------------------------------------------------------------------

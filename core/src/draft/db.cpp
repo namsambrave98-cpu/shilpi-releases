@@ -5,6 +5,7 @@
 #include <akriti/draft/text.hpp>
 
 #include <algorithm>
+#include <set>
 #include <cctype>
 #include <cstdio>
 #include <cstdlib>
@@ -654,6 +655,45 @@ bool MemDb::redo() {
   undo_.push_back(std::move(redo_.back()));
   redo_.pop_back();
   return true;
+}
+
+std::vector<std::pair<std::string, std::string>> dropUnused(Tables& t, const Db& db, const std::string& only) {
+  std::vector<std::pair<std::string, std::string>> gone;
+  for (bool more = true; more;) {
+    more = false;
+    std::set<std::string> layers{lower(t.current.layer), "0", "defpoints"}, lts{"continuous", "bylayer", "byblock", lower(t.current.linetype)}, blocks, dims{lower(t.dimStyle), lower(t.leaderStyle)}, texts{lower(t.textStyle)};
+    auto use = [&](const Entity& e) {
+      layers.insert(lower(e.props.layer));
+      lts.insert(lower(e.props.linetype));
+      if (e.type == EType::Insert) blocks.insert(lower(e.block));
+      if (e.type == EType::Dimension || e.type == EType::Leader) dims.insert(lower(e.style));
+      if (e.type == EType::Text || e.type == EType::MText || e.type == EType::AttDef) texts.insert(lower(e.style));
+    };
+    if (auto* m = dynamic_cast<const MemDb*>(&db)) {
+      for (Id i : m->orderOf("")) use(*db.get(i));
+      for (auto& l : t.layouts) for (Id i : m->orderOf(l.name)) use(*db.get(i));
+    }
+    for (Id i : db.order()) use(*db.get(i));
+    for (auto& [n, b] : t.blocks) for (auto& e : b->entities) use(e);
+    for (auto& d : t.dimStyles) texts.insert(lower(d.textStyle));
+    for (auto& m : t.mlineStyles) for (auto& l : m.lines) lts.insert(lower(l.linetype));
+    auto drop = [&](auto& v, const std::set<std::string>& used, const char* what) {
+      if (!only.empty() && only != what) return;
+      for (auto i = v.begin(); i != v.end();)
+        if (!used.count(lower(i->name)) && v.size() > 1) gone.emplace_back(what, i->name), i = v.erase(i), more = true;
+        else ++i;
+    };
+    if (only.empty() || only == "block")
+      for (auto i = t.blocks.begin(); i != t.blocks.end();)
+        if (blocks.count(lower(i->first))) ++i;
+        else gone.emplace_back("block", i->second->name.empty() ? i->first : i->second->name), i = t.blocks.erase(i), more = true;
+    drop(t.layers, layers, "layer");
+    for (auto& l : t.layers) lts.insert(lower(l.linetype));
+    drop(t.linetypes, lts, "linetype");
+    drop(t.dimStyles, dims, "dimension style");
+    drop(t.textStyles, texts, "text style");
+  }
+  return gone;
 }
 
 }  // namespace ak::draft

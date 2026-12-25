@@ -55,10 +55,66 @@ sealed class Writer {
     Follow();
     Clips();
     Groups();
+    Notes();
     Purge();
+    View();
     if (failed > 0) remarks.AppendLine($"{failed} object(s) could not be written.");
     doc.Header.Version = ACadVersion.AC1032;             // the 2018 format: the one other programs accept from this library
     if (dxf) { using var w = new DxfWriter(path, doc, false); w.Write(); } else { using var w = new DwgWriter(path, doc); w.Write(); }
+  }
+
+  // What a drafting program looks at when it opens the file: the settings that new dimensions take, which way
+  // angles turn, where the drawing is, and the views of its sheets. The library leaves these at 0 or at its own.
+  // What to look for comes from CADCraft's list of files that other programs refused (docs/gaps.md there).
+  void View() {
+    var h = doc.Header;
+    if (doc.DimensionStyles.TryGetValue(h.CurrentDimensionStyleName ?? "Standard", out var d))
+      foreach (var to in h.GetType().GetProperties()) {
+        if (!to.Name.StartsWith("Dimension") || !to.CanWrite) continue;
+        var from = typeof(DimensionStyle).GetProperty(to.Name["Dimension".Length..]) ?? typeof(DimensionStyle).GetProperty(to.Name);
+        if (from == null || from.PropertyType != to.PropertyType) continue;
+        try { to.SetValue(h, from.GetValue(d)); } catch (Exception) { }
+      }
+    foreach (var l in doc.Layouts) if (l.AssociatedBlock != null && l.IsPaperSpace) {
+      var first = l.AssociatedBlock.Entities.OfType<Viewport>().OrderBy(v => v.Id).FirstOrDefault();
+      foreach (var v in l.AssociatedBlock.Entities.OfType<Viewport>()) {
+        if (v.LensLength == 0) { v.LensLength = 50; v.CircleZoomPercent = 1000; v.MajorGridLineFrequency = 5; v.GridSpacing = v.SnapSpacing = new XY(10, 10); }
+        if (v != first || v.ViewHeight > 0) continue;       // the sheet itself
+        double w = l.PaperWidth > 0 ? l.PaperWidth : 420, k = l.PaperHeight > 0 ? l.PaperHeight : 297;
+        if (((int)l.PaperRotation & 1) == 1) (w, k) = (k, w);
+        v.Center = new XYZ(w / 2, k / 2, 0);
+        v.Width = w * 1.1;
+        v.Height = k * 1.1;
+        v.ViewCenter = new XY(w / 2, k / 2);
+        v.ViewHeight = v.Height;
+        v.Status |= ViewportStatusFlags.CurrentlyAlwaysEnabled;
+        l.MaxLimits = new XY(w, k);
+        l.MaxExtents = new XYZ(w, k, 0);
+      }
+    }
+    // An empty text in a cell comes out of the library with a wrong length, and the whole table is lost on the next open.
+    foreach (var b in doc.BlockRecords) foreach (var t in b.Entities.OfType<TableEntity>()) foreach (var r in t.Rows) foreach (var c in r.Cells)
+      foreach (var k in c.Contents.Where(k => k.ContentType == TableEntity.TableCellContentType.Value && k.CadValue is { Value: null or "" }).ToList()) c.Contents.Remove(k);
+    if (!fresh) return;
+    h.AngularDirection = AngularDirection.CounterClockWise;
+    double x0 = 1e300, y0 = 1e300, x1 = -1e300, y1 = -1e300;
+    foreach (var e in doc.ModelSpace.Entities) {
+      if (e is XLine or Ray or Viewport) continue;
+      try {
+        var b = e.GetBoundingBox();
+        if (!double.IsFinite(b.Min.X + b.Min.Y + b.Max.X + b.Max.Y) || b.Max.X < b.Min.X) continue;
+        (x0, y0, x1, y1) = (Math.Min(x0, b.Min.X), Math.Min(y0, b.Min.Y), Math.Max(x1, b.Max.X), Math.Max(y1, b.Max.Y));
+      } catch (Exception) { }
+    }
+    if (x1 < x0 || y1 < y0) (x0, y0, x1, y1) = (0, 0, h.ModelSpaceLimitsMax.X, h.ModelSpaceLimitsMax.Y);
+    else { h.ModelSpaceExtMin = new XYZ(x0, y0, 0); h.ModelSpaceExtMax = new XYZ(x1, y1, 0); }
+    if (doc.VPorts.TryGetValue("*Active", out var vp)) {
+      const double aspect = 1.8;
+      vp.AspectRatio = aspect;
+      vp.Center = new XY((x0 + x1) / 2, (y0 + y1) / 2);
+      vp.ViewHeight = Math.Max(Math.Max(y1 - y0, (x1 - x0) / aspect) * 1.1, 1e-3);
+      if (vp.LensLength == 0) vp.LensLength = 50;
+    }
   }
 
   void Tables() {
@@ -260,6 +316,8 @@ sealed class Writer {
   // Makes a space hold exactly the records given: unchanged objects stay, changed ones are replaced.
   readonly List<Entity> dropped = new();                   // outlines of viewports that went away
   void Space(BlockRecord b, List<Rec> want, string name) {
+    foreach (var e in b.Entities.Where(e => Reader.Cells(e) != null).ToList()) { var cache = ((TableEntity)e).Block; b.Entities.Remove(e); try { doc.BlockRecords.Remove(cache.Name); } catch (Exception) { } }
+    var tables = s.U.Length > 18 && s.U[18] == "1" ? want.Where(r => r.S("gr").StartsWith("Table") && r.S("gr").Skip(5).All(char.IsDigit)).GroupBy(r => r.S("gr")).ToDictionary(g => g.Key, g => g.ToList()) : new();
     var reader = new Reader(doc);
     var have = new Dictionary<string, (Entity e, Rec r)>();
     foreach (var e in b.Entities.ToList()) if (reader.Record(e, name) is { } r) have[r.Handle] = (e, r);
@@ -267,6 +325,13 @@ sealed class Writer {
     var order = new List<Entity>();
     foreach (var w in want) {
       Entity e = null;
+      if (tables.TryGetValue(w.S("gr"), out var parts)) {
+        if (parts == null) continue;
+        TableEntity t = null;
+        try { t = Table(parts); } catch (Exception) { }
+        if (t == null) tables.Remove(w.S("gr"));           // not rows and columns any more: it stays lines and text
+        else { tables[w.S("gr")] = null; Put(b, t); order.Add(t); continue; }
+      }
       if (w.Handle != "" && have.TryGetValue(w.Handle, out var old) && keep.Add(w.Handle)) {
         if (old.r.Same(w)) e = old.e;
         else {
@@ -288,7 +353,11 @@ sealed class Writer {
       foreach (var extra in pending) { Put(b, extra); }
       pending.Clear();
     }
-    foreach (var (h, (e, _)) in have) if (!keep.Contains(h)) { if (e is Viewport { Boundary: { } edge }) dropped.Add(edge); b.Entities.Remove(e); }
+    foreach (var (h, (e, _)) in have) if (!keep.Contains(h)) {
+      if (e is Viewport { Boundary: { } edge }) dropped.Add(edge);
+      if (e is Leader gone && Reader.Note(gone) is { } note) dropped.Add(note);
+      b.Entities.Remove(e);
+    }
     foreach (var e in dropped) try { b.Entities.Remove(e); } catch (Exception) { }
     dropped.Clear();
     // Draw order: only written when it differs from the order in the file.
@@ -431,9 +500,10 @@ sealed class Writer {
       t.HorizontalAlignment = (TextHorizontalAlignment)h;
       t.VerticalAlignment = v == 0 ? TextVerticalAlignmentType.Top : v == 1 ? TextVerticalAlignmentType.Middle : TextVerticalAlignmentType.Baseline;
       t.AlignmentPoint = P(r.V[0]);
-      // A rough start point for programs that do not work it out from the alignment.
+      // Where the first letter starts, for programs that do not work it out from the alignment.
       double w = t.Value.Length * t.Height * 0.8 * t.WidthFactor * h / 2, d = v == 0 ? t.Height : v == 1 ? t.Height / 2 : 0, c = Math.Cos(t.Rotation), q = Math.Sin(t.Rotation);
       t.InsertPoint = new XYZ(r.V[0][0] - w * c + d * q, r.V[0][1] - w * q - d * c, 0);
+      if (r.S("bp") is { Length: > 0 } b) t.InsertPoint = P(T.Verts(b)[0]);
       if (h == 0 && v == 2) { t.HorizontalAlignment = TextHorizontalAlignment.Left; t.VerticalAlignment = TextVerticalAlignmentType.Baseline; }
     }
   }
@@ -461,7 +531,8 @@ sealed class Writer {
         p.ControlPoints.AddRange(v.Select(P));
         p.Knots.AddRange(r.S("kn").Split(',').Select(T.Num));
         if (r.S("wo") != "") p.Weights.AddRange(r.S("wo").Split(',').Select(T.Num));
-        if (r.S("ft") != "") p.FitPoints.AddRange(T.Verts(r.S("ft")).Select(P));
+        // DWG keeps a curve either by its fit points or by its control points. The fit points alone would lose the smooth join of a closed one.
+        if (r.S("ft") != "" && r.I("cl") == 0) p.FitPoints.AddRange(T.Verts(r.S("ft")).Select(P));
         if (r.I("cl") != 0) p.IsClosed = true;
         return p;
       }
@@ -480,7 +551,7 @@ sealed class Writer {
         return t;
       }
       case "MTEXT": {
-        var t = old as MText ?? new MText();
+        var t = old as MText ?? new MText { LineSpacingStyle = LineSpacingStyleType.AtLeast };
         t.Value = r.S("rw", r.S("tx"));
         t.InsertPoint = P(v[0]);
         t.Height = Math.Max(1e-9, r.N("ht", 2.5));
@@ -493,6 +564,14 @@ sealed class Writer {
       case "INSERT": {
         if (pages.TryGetValue(r.S("bl"), out var page)) return Page(r, old as PdfUnderlay, page);
         if (!doc.BlockRecords.TryGetValue(r.S("bl"), out var b)) return null;
+        // A table of the file stays one when it is moved or turned; its cells are not touched.
+        if (old is TableEntity table && table.Block == b && Math.Abs(table.XScale - r.N("sx", 1)) < 1e-9 && Math.Abs(table.YScale - r.N("sy", 1)) < 1e-9 && r.Loops.Count == 0) {
+          double turn = r.N("ro") - table.Rotation, c = Math.Cos(turn), q = Math.Sin(turn);
+          var d = table.HorizontalDirection;
+          table.InsertPoint = P(v[0]);
+          if (Math.Abs(turn) > 1e-12) { table.HorizontalDirection = new XYZ(d.X * c - d.Y * q, d.X * q + d.Y * c, 0); table.Rotation = r.N("ro"); }
+          return table;
+        }
         var i = old is Insert k && k.GetType() == typeof(Insert) && k.Block == b ? k : new Insert(b);
         i.InsertPoint = P(v[0]);
         i.XScale = r.N("sx", 1);
@@ -542,6 +621,8 @@ sealed class Writer {
       case "HATCH": return Hat(r, old as Hatch);
       case "DIMENSION": return Dim(r, old as Dimension);
       case "LEADER": {
+        if (old is MultiLeader ml && r.S("dm") == "MULTILEADER" && Multi(ml, r)) return ml;
+        if (old is Leader was && Reader.Note(was) is { } note) dropped.Add(note);
         var l = new Leader { Style = Ds(r.S("st", "Standard")), ArrowHeadEnabled = true, PathType = LeaderPathType.StraightLineSegments };
         l.Vertices.AddRange(v.Select(P));
         string text = r.S("rw", r.S("tx"));
@@ -549,9 +630,12 @@ sealed class Writer {
           var e = P(v[^1]);
           bool right = v.Length < 2 || v[^1][0] >= v[^2][0];
           double h = r.N("ht", 2.5);
-          var m = new MText { Value = text, InsertPoint = new XYZ(e.X + (right ? h / 2 : -h / 2), e.Y, 0), Height = h, AttachmentPoint = right ? AttachmentPointType.MiddleLeft : AttachmentPointType.MiddleRight, Style = Ds(r.S("st", "Standard")).Style ?? Ts("Standard") };
+          var m = new MText { LineSpacingStyle = LineSpacingStyleType.AtLeast, Value = text, InsertPoint = new XYZ(e.X + (right ? h / 2 : -h / 2), e.Y, 0), Height = h, AttachmentPoint = right ? AttachmentPointType.MiddleLeft : AttachmentPointType.MiddleRight, Style = Ds(r.S("st", "Standard")).Style ?? Ts("Standard") };
           Props(m, r);
           pending.Add(m);
+          noted.Add((l, m));
+          l.CreationType = LeaderCreationType.CreatedWithTextAnnotation;
+          l.TextHeight = h;
         }
         return l;
       }
@@ -586,6 +670,97 @@ sealed class Writer {
     }
     return null;
   }
+  // A multileader of the file follows its new places, and keeps all else it has: its style, frame, arrows and landing.
+  static bool Multi(MultiLeader m, Rec r) {
+    var paths = Reader.Paths(m);
+    var want = new List<double[][]> { r.V };
+    want.AddRange(r.Loops.Select(T.Verts));
+    if (paths.Count == 0 || paths.Count != want.Count || want.Any(q => q.Length < 2)) return false;
+    var c = m.ContextData;
+    double[] a = paths[0].v[^1], b = want[0][^1];
+    var by = new XYZ(b[0] - a[0], b[1] - a[1], 0);
+    foreach (var ((root, line, was), now) in paths.Zip(want)) {
+      int tail = root.LandingDistance > 0 && now.Length > 2 ? 2 : 1;
+      line.Points.Clear();
+      foreach (var q in now.Take(now.Length - tail)) line.Points.Add(P(q));
+      root.ConnectionPoint = P(now[^tail]);
+      if (tail == 2) {
+        double x = now[^1][0] - now[^2][0], y = now[^1][1] - now[^2][1], l = Math.Sqrt(x * x + y * y);
+        if (l > 1e-12) { root.LandingDistance = l; root.Direction = new XYZ(x / l, y / l, 0); }
+      }
+    }
+    c.ContentBasePoint += by;
+    c.TextLocation += by;
+    c.BlockContentLocation += by;
+    c.BasePoint += by;
+    if (c.HasTextContents && r.S("rw", r.S("tx")) is { Length: > 0 } text) c.TextLabel = text;
+    double h = r.N("ht", 2.5);
+    if (c.HasTextContents && h > 0 && Math.Abs(h - c.TextHeight) > 1e-9 * h) c.TextHeight = h;
+    return true;
+  }
+
+  // The library doesn't write which text belongs to a leader, so a mark of our own says it: known once both have their number.
+  readonly List<(Leader l, MText m)> noted = new();
+  void Notes() {
+    foreach (var (l, m) in noted) l.ExtendedData.Add(Reader.App, new ACadSharp.XData.ExtendedData(new ACadSharp.XData.ExtendedDataRecord[] { new ACadSharp.XData.ExtendedDataString("note"), new ACadSharp.XData.ExtendedDataHandle(m.Handle) }));
+  }
+
+  // Lines and texts that TABLE drew, as a table object with its picture. Only on the drawing's setting TABLEOBJECTS:
+  // the library's issue 1321 says that AutoCAD 2020 refused a file with a table that it wrote.
+  TableEntity Table(List<Rec> parts) {
+    var x = new List<double>(); var y = new List<double>();
+    double size = parts.Max(r => r.V.Max(q => Math.Abs(q[0]) + Math.Abs(q[1]))) * 1e-9 + 1e-9;
+    void mark(List<double> l, double v) { if (!l.Any(q => Math.Abs(q - v) <= size)) l.Add(v); }
+    var texts = new List<Rec>();
+    foreach (var r in parts) {
+      var v = r.V;
+      if (r.Type is "TEXT" or "MTEXT" && r.N("ro") == 0) { texts.Add(r); continue; }
+      if (r.Type != "LINE") return null;
+      if (Math.Abs(v[0][0] - v[1][0]) <= size) mark(x, v[0][0]); else if (Math.Abs(v[0][1] - v[1][1]) <= size) mark(y, v[0][1]); else return null;
+    }
+    x.Sort(); y.Sort(); y.Reverse();
+    if (x.Count < 2 || y.Count < 2 || parts.Count - texts.Count != x.Count + y.Count) return null;       // every line runs right through
+    string n;
+    do n = "*T" + ++picture; while (doc.BlockRecords.Contains(n));
+    var pic = new BlockRecord(n) { Flags = ACadSharp.Blocks.BlockTypeFlags.Anonymous };
+    var style = doc.TableStyles?.FirstOrDefault(q => Is(q.Name, "Shilpi"));
+    if (style == null && doc.TableStyles != null) doc.TableStyles.Add(style = new TableStyle("Shilpi") { SuppressTitle = true, SuppressHeaderRow = true });
+    var t = new TableEntity(pic) { InsertPoint = new XYZ(x[0], y[0], 0), HorizontalDirection = XYZ.AxisX };
+    if (style != null) t.Style = style;
+    var cells = new Rec[y.Count - 1, x.Count - 1];
+    foreach (var r in texts) {
+      var at = r.V[0];
+      int c = x.FindLastIndex(q => q <= at[0]), w = y.FindLastIndex(q => q >= at[1]);
+      if (c < 0 || w < 0 || c >= x.Count - 1 || w >= y.Count - 1 || cells[w, c] != null) return null;
+      cells[w, c] = r;
+    }
+    doc.BlockRecords.Add(pic);
+    foreach (var r in parts) {
+      var q = new Rec { Type = r.Type, F = new(r.F) };
+      double[] off(double[] p) => new[] { p[0] - x[0], p[1] - y[0] };
+      q.Pts(r.V.Select(off));
+      if (r.S("bp") is { Length: > 0 } bp) q.F["bp"] = T.Join(new[] { off(T.Verts(bp)[0]) });
+      if (Make(q, null) is { } e) pic.Entities.Add(e);
+    }
+    for (int c = 0; c + 1 < x.Count; ++c) t.Columns.Add(new TableEntity.Column { Width = x[c + 1] - x[c] });
+    for (int w = 0; w + 1 < y.Count; ++w) {
+      var row = new TableEntity.Row { Height = y[w] - y[w + 1] };
+      for (int c = 0; c + 1 < x.Count; ++c) {
+        var cell = new TableEntity.Cell { Type = TableEntity.CellType.Text };
+        var k = new TableEntity.CellContent { ContentType = TableEntity.TableCellContentType.Value };
+        var r = cells[w, c];
+        k.CadValue.SetValue(r == null ? "" : r.S("rw", r.S("tx")), CadValueType.String);
+        if (r != null) { k.Format.HasData = true; k.Format.TextHeight = r.N("ht", 2.5); k.Format.TextStyle = Ts(r.S("st", "Standard")); k.Format.Alignment = r.I("at", 4) is > 0 and var a ? a : 7; }
+        if (r != null) cell.Contents.Add(k);
+        row.Cells.Add(cell);
+      }
+      t.Rows.Add(row);
+    }
+    Props(t, parts[0]);
+    t.ExtendedData.Add(Reader.App, new ACadSharp.XData.ExtendedData(new ACadSharp.XData.ExtendedDataRecord[] { new ACadSharp.XData.ExtendedDataString("table") }));
+    return t;
+  }
+
   // Clips need the insert to be in the drawing already.
   readonly List<(Insert i, BlockRecord b, Rec r)> clips = new();
   void Clips() {
@@ -714,6 +889,7 @@ sealed class Writer {
       if (r.S("bl") is var q && pictures.TryGetValue(q, out var es) && es.FirstOrDefault(x => x.Type == "MTEXT") is { } t) d.TextMiddlePoint = P(t.V[0]);
     }
     d.AttachmentPoint = AttachmentPointType.MiddleCenter;
+    if (d.LineSpacingFactor <= 0) { d.LineSpacingStyle = LineSpacingStyleType.AtLeast; d.LineSpacingFactor = 1; }
     return d;
   }
 

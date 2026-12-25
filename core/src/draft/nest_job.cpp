@@ -1,3 +1,4 @@
+#include <akriti/draft/text.hpp>
 #include <akriti/draft/nest_job.hpp>
 
 #include <akriti/draft/file.hpp>
@@ -420,8 +421,7 @@ Imported addParts(Job& job, const Db& db, const std::vector<Id>& ids, const std:
           std::string rest;
           if (quantityIn(e.text, q, rest)) {          // "x4" is for the nester, not for the metal
             if (rest.empty()) continue;
-            e.text = rest;
-            e.raw.clear();
+            changeWords(e, rest);
           }
         }
         e.handle.clear();

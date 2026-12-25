@@ -145,6 +145,7 @@ struct Tables {
   // Units: how lengths and angles are shown.
   int lunits = 2, luprec = 4, aunits = 0, auprec = 0;
   std::string insunits = "Millimeters";
+  bool tableObjects = false;                             // tables go into a DWG as table objects, not as lines and text (TABLEOBJECTS)
   bool metric = false;                                   // which sizes hatch patterns use (MEASUREMENT)
   int pointMode = 0;                                     // how POINT objects show (PDMODE)
   double pointSize = 0;                                  // 0 = 5% of the screen (PDSIZE)
@@ -227,6 +228,9 @@ std::vector<Entity> expand(const Entity& e, const Tables& t, int depth = 0);
 // Colours and layers are left as the block has them.
 void partsIn(const Entity& e, const Tables& t, const Box2& area, const std::function<void(const Entity&)>& each, int depth = 0);
 double pickDistance(const Entity& e, const Tables& t, P2 p, double limit = 1e300);   // beyond `limit` any large number
+
+// Takes out of `t` what nothing on the model or on any sheet uses, and gives it: {"layer", "Walls"}. `only`: one kind, or "" for all.
+std::vector<std::pair<std::string, std::string>> dropUnused(Tables& t, const Db& db, const std::string& only = "");
 
 // The drawing in memory. Each command is one undo step holding only what it touched.
 class MemDb : public Db {

@@ -202,7 +202,7 @@ Codes codes(Lisp& l, Id id, int part, bool all) {
     add(10, xy(a.pos)); add(40, N(a.height)); add(1, S(a.value)); add(2, S(a.tag)); add(70, I(0)); add(50, N(a.rotation)); add(7, S("Standard"));
     return c;
   }
-  auto raw = [&](bool m) { return e->raw.empty() || plainText(e->raw, m) != e->text ? rawText(e->text, m) : e->raw; };
+  auto raw = [&](bool m) { return e->raw.empty() || plainText(e->raw, m) != e->text ? rawText(e->text, m, false) : e->raw; };
   switch (e->type) {
     case EType::Line: add(10, xy(e->p(0))); add(11, xy(e->p(1))); break;
     case EType::Ray:
@@ -279,7 +279,7 @@ void fill(Lisp& l, Entity& e, const Codes& c) {
     if (!v) return;
     const std::string s = wantStr(*v), plain = plainText(s, m);
     if (plain == e.text && s == e.raw) return;
-    e.raw = m && rawText(plain, true) != s ? s : "";
+    e.raw = m && rawText(plain, true, false) != s ? s : "";
     if (plain != e.text) e.field.clear();
     e.text = plain;
   };

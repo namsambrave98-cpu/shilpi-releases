@@ -114,19 +114,26 @@ struct Draw {
       rgba = keep;
       return;
     }
-    const int detail = px < 14 ? 0 : px < 70 ? 1 : 2;
-    const double sx = h * L.widthFactor, sl = std::tan(L.oblique) * h;
-    for (auto& l : L.lines) {
-      double x = l.x;
-      for (char32_t c : l.s) {
-        auto at = [&](P2 g) { return L.place(P2{x + g.x * sx + g.y * sl, l.y + g.y * h}); };
-        if (c != ' ') {
-          if (L.font->stroke()) for (auto& s : L.font->strokes(c, detail)) for (std::size_t i = 0; i + 1 < s.size(); ++i) line(at(s[i]), at(s[i + 1]));
-          else for (auto& q : L.font->fill(c, detail)) quad(at(q[0]), at(q[1]), at(q[2]), at(q[3]));
-        }
-        x += L.font->advance(c) * sx;
-      }
-    }
+    const std::uint32_t own = rgba;
+    // Letters with a colour of their own keep it.
+    auto ink = [&](int color, const std::optional<std::uint32_t>& exact) {
+      if (color < 0 && !exact) return own;
+      Props p = e.props;
+      p.trueColor = exact;
+      if (color == kByBlock) p.color = e.props.color, p.trueColor = e.props.trueColor;
+      else if (color >= 0) p.color = color;
+      return displayColor(p, t, o);
+    };
+    L.letters([&](const TextLayout::Run& r, char32_t c, auto at) {
+      if (c == ' ') return;
+      rgba = ink(r.color, r.trueColor);
+      const double size = r.height / o.pixel;
+      const int detail = size < 14 ? 0 : size < 70 ? 1 : 2;
+      if (r.font->stroke()) for (auto& s : r.font->strokes(c, detail)) for (std::size_t i = 0; i + 1 < s.size(); ++i) line(at(s[i]), at(s[i + 1]));
+      else for (auto& q : r.font->fill(c, detail)) quad(at(q[0]), at(q[1]), at(q[2]), at(q[3]));
+    });
+    for (auto& r : L.rules) rgba = ink(r.color, r.trueColor), line(L.place(r.a), L.place(r.b));
+    rgba = own;
   }
 
   void wide(const Entity& e) {

@@ -127,19 +127,10 @@ std::vector<Misspelt> misspelt(const std::string& t, const Speller& s) {
 namespace {
 // The same change in the text with formatting codes, when the word stands there as it is.
 void change(Entity& e, std::string& text, std::size_t at, const std::string& was, const std::string& now) {
-  const std::string old = text;
-  text.replace(at, was.size(), now);
-  if (e.raw.empty() || &text != &e.text) return;
-  std::size_t nth = 0, k = 0;
-  for (std::size_t p = 0; (p = old.find(was, p)) != std::string::npos && p < at; ++p) ++nth;
-  for (std::size_t p = 0; (p = e.raw.find(was, p)) != std::string::npos; ++p, ++k)
-    if (k == nth) {
-      std::string raw = e.raw;
-      raw.replace(p, was.size(), now);
-      if (plainText(raw, e.type != EType::Text) == text) { e.raw = raw; return; }
-      break;
-    }
-  e.raw.clear();
+  std::string next = text;
+  next.replace(at, was.size(), now);
+  if (&text == &e.text) changeWords(e, next);
+  else text = next;
 }
 
 Task<> cmdSpell(Session& s) {

@@ -1,6 +1,12 @@
 # Changes
 
-## Unreleased
+## 0.4.0 (25 Dec 2026)
+- 2D: DWG saving fixes, older CAD (SHX) fonts, mixed formatting inside one text, real tables
+  (TABLEOBJECTS, off), more script and command line checks. PURGE keeps what only sheets use.
+- Nesting: the importer's Cut, Attach and Ignore lists stay open.
+- AI and command line: headless slots in shilpi-mcp, shilpi-cli serve and batch.
+- Picking, previews and options on Trim, Extend, Loft, Sweep, Flow, Twist, Bend and offsets.
+- Mac build files (not part of the Windows download).
 - Esc cancels a long command, import or file open and puts the model back as it was before it. The
   window keeps answering meanwhile and says what it is doing. Where the geometry kernel cannot be
   stopped, Shift+Esc starts Shilpi again with the model as it was.
@@ -45,6 +51,14 @@
 - `Twist` and `Bend`: the angle can be shown with clicks; Infinite, Symmetric, LimitToSpine, Rigid.
 - `OffsetSrf`: sharp corners by default, Round as an option; BothSides, Flip, DeleteInput; polysurfaces
   get even thickness.
+## Next
+- 2D: text shows its own mixed fonts, heights, colours, stacked fractions and lists, and SHX fonts are read when they are
+  beside the drawing or in a drafting program on the computer.
+- DWG: new and edited objects saved the way other programs expect them (start points, dimension settings, views, angles);
+  multileaders and tables of a drawing stay what they are when moved; real tables with `TABLEOBJECTS`.
+- `PURGE` keeps layers, blocks and styles that only a sheet uses.
+- `shilpi-cli draft` takes typed 2D command lines; scripts can check outlines, gaps and leftovers; `-o` no longer writes over
+  the file it came from without `--in-place`.
 
 ## 0.3.0 (24 Dec 2026)
 - One-direction scaling keeps flat faces flat; drawn shapes stay what they were.

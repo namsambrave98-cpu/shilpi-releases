@@ -4,6 +4,7 @@
 #include <akriti/draft/constrain.hpp>
 #include <akriti/draft/dims.hpp>
 #include <akriti/draft/note.hpp>
+#include <akriti/draft/text.hpp>
 #include <akriti/draft/display.hpp>
 
 #define STB_IMAGE_WRITE_STATIC
@@ -139,7 +140,7 @@ std::vector<double> numbers(std::string_view s) {
 
 bool formatted(EType t) { return t == EType::Text || t == EType::MText || t == EType::Dimension || t == EType::Leader; }
 
-void write(std::string& o, const Entity& e, const std::string& picture = "", const std::string& around = "", const std::string& own = "", const std::string& codes = "") {
+void write(std::string& o, const Entity& e, const std::string& picture = "", const std::string& around = "", const std::string& own = "", const std::string& codes = "", const P2* start = nullptr) {
   static const Entity d;
   o += "E\t";
   o += typeName(e.type);
@@ -176,6 +177,7 @@ void write(std::string& o, const Entity& e, const std::string& picture = "", con
     numbers(o, n);
   }
   S("bl", picture.empty() ? e.block : picture, ""); N("sx", e.sx, 1); N("sy", e.sy, 1); S("dm", e.dim, ""); S("gr", e.group, ""); S("ov", own, ""); S("oc", codes, ""); S("so", around, "");
+  if (start) { o += "\tbp="; put(o, start->x); o += ','; put(o, start->y); }
   o += '\n';
   for (auto& a : e.attribs) Row(o, "A") << a.tag << a.value << a.pos.x << a.pos.y << a.height << a.rotation << a.field;
 }
@@ -273,7 +275,7 @@ std::string writeDrawing(const MemDb& db, bool pictures, const std::string& fold
   std::string o = "AKRITI-DRAWING\t1\n";
   const Tables& t = db.tables();
   Row(o, "U") << t.lunits << t.luprec << t.aunits << t.auprec << t.insunits << t.ltscale << t.textHeight << t.pointMode << t.pointSize << t.current.layer << t.textStyle << t.dimStyle << t.current.color << color(t.current.trueColor)
-              << t.current.linetype << t.current.lineweight << t.current.ltscale << t.metric;
+              << t.current.linetype << t.current.lineweight << t.current.ltscale << t.metric << t.tableObjects;
   for (auto& l : t.linetypes) { std::string d; numbers(d, l.dashes); Row(o, "T") << l.name << d << l.description; }
   for (auto& l : t.layers) Row(o, "L") << l.name << l.color << color(l.trueColor) << l.linetype << l.lineweight << l.on << l.frozen << l.locked << l.plot << l.transparency << l.description;
   for (auto& s : t.textStyles) Row(o, "S") << s.name << s.font << s.height << s.widthFactor << s.oblique;
@@ -317,6 +319,12 @@ std::string writeDrawing(const MemDb& db, bool pictures, const std::string& fold
       Entity q = e;
       q.height = dimNumber(e, t, "TextHeight") * dimNumber(e, t, "ModelScale") / (e.space.empty() ? drawingMm(t) : 1);
       return write(to, q, "", &to == &after ? around(e) : "", own, codes);
+    }
+    if (pictures && e.attach > 0 && (e.type == EType::Text || e.type == EType::AttDef)) {
+      // Other programs take the place of the first letter as it is in the file.
+      const auto l = layoutText(e, t);
+      const P2 at = l.lines.empty() ? e.p() : l.place(P2{l.lines[0].x, l.lines[0].y});
+      return write(to, e, "", "", own, codes, &at);
     }
     if (!pictures || e.type != EType::Dimension || (!e.block.empty() && t.block(e.block))) return write(to, e, "", &to == &after ? around(e) : "", own, codes);
     const std::string name = "*Dnew" + std::to_string(++drawn);
@@ -474,6 +482,7 @@ bool readDrawing(const std::string& text, MemDb& db, std::string& why) {
       if (f.size() > 16) t.current.lineweight = I(16);
       if (f.size() > 17 && N(17) > 0) t.current.ltscale = N(17);
       if (f.size() > 18) t.metric = I(18);
+      if (f.size() > 19) t.tableObjects = I(19);
     }
   }
   if (!t.layer("0")) t.layers.insert(t.layers.begin(), LayerDef{});

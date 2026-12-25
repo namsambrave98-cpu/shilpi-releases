@@ -1,6 +1,7 @@
 #include <akriti/draft/files.hpp>
 
 #include <akriti/draft/file.hpp>
+#include <akriti/draft/text.hpp>
 
 #include <cstdlib>
 #include <filesystem>
@@ -181,6 +182,7 @@ void blankDrawing(MemDb& db) {
 
 bool readDrawingFile(const std::string& path, MemDb& db, std::string& notes, std::string* original) {
   notes.clear();
+  addFontFolder(str(u8(path).parent_path()));
   const std::string e = ending(path);
   std::optional<std::string> text;
   std::error_code ec;
