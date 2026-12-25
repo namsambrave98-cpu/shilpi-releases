@@ -102,3 +102,59 @@ TEST_CASE("Untrim takes away the trim that is picked and leaves the rest") {
   REQUIRE(s.status() == CommandSession::Status::Done);
   CHECK(e.objectCount() > before);
 }
+
+TEST_CASE("Project: points, Loose, DeleteInput and OutputLayer") {
+  Document d;
+  auto srf = run(d, "Plane 0,0 100,100")[0];
+  run(d, "Layer Marks");
+  auto line = run(d, "Line 10,10,20 60,10,20")[0];
+  auto point = run(d, "Point 50,50,30")[0];
+  auto made = run(d, "Project " + ref(line) + " " + ref(point) + " enter " + ref(srf) + " enter");
+  REQUIRE(made.size() == 2);
+  for (auto id : made) CHECK(std::abs(geom::boundingBox(d.get(id)->shape).center().z) < 1e-6);
+  CHECK(d.get(line));
+  CommandSession s(d);
+  d.clearSelection();
+  s.start("Project " + ref(line) + " enter DeleteInput=Yes OutputLayer=Input Loose=Yes " + ref(srf) + " enter");
+  REQUIRE(s.status() == CommandSession::Status::Done);
+  CHECK_FALSE(d.get(line));
+  REQUIRE(s.lastCreated().size() == 1);
+  const auto o = d.get(s.lastCreated()[0]);
+  CHECK(geom::length(o->shape) == doctest::Approx(50));
+  CHECK(std::abs(geom::boundingBox(o->shape).center().z) < 1e-6);
+}
+
+TEST_CASE("Pull moves a point to the nearest place; Rebuild can keep the original") {
+  Document d;
+  auto ball = run(d, "Sphere 0,0,0 10")[0];
+  auto point = run(d, "Point 30,0,0")[0];
+  auto on = run(d, "Pull " + ref(point) + " enter " + ref(ball))[0];
+  CHECK((geom::boundingBox(d.get(on)->shape).center() - Vec3{10, 0, 0}).length() < 1e-6);
+  auto circle = run(d, "Circle 50,50 10")[0];
+  std::string said;
+  CommandSession s(d, [&](const std::string& m) { said += m + "\n"; });
+  d.clearSelection();
+  const auto before = d.objectCount();
+  s.start("Rebuild " + ref(circle) + " enter DeleteInput=No 16 3");
+  REQUIRE(s.status() == CommandSession::Status::Done);
+  CHECK(d.objectCount() == before + 1);
+  CHECK(said.find("Largest deviation 0.") != std::string::npos);
+}
+
+TEST_CASE("CrvSeam takes several curves; InterpCrvOnSrf can close") {
+  Document d;
+  auto a = run(d, "Circle 0,0 10")[0];
+  auto b = run(d, "Circle 0,0,20 5")[0];
+  d.selectOnly({a, b});
+  CommandSession s(d);
+  s.start("CrvSeam 0,30");
+  REQUIRE(s.status() == CommandSession::Status::Done);
+  CHECK(s.lastCreated().size() == 2);
+  auto srf = run(d, "Plane 0,0 100,100")[0];
+  CommandSession t(d);
+  d.clearSelection();
+  t.start("InterpCrvOnSrf " + ref(srf) + " Closed=Yes 20,20 60,20 40,60 enter");
+  REQUIRE(t.status() == CommandSession::Status::Done);
+  const auto curve = d.get(t.lastCreated().at(0))->shape;
+  CHECK(geom::length(curve) > 120);
+}

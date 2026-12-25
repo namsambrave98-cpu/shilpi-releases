@@ -3,6 +3,7 @@
 #include <akriti/commands.hpp>
 #include <akriti/mesh.hpp>
 #include <akriti/geometry.hpp>
+#include <akriti/modelling.hpp>
 #include <akriti/nurbs.hpp>
 #include <akriti/subd.hpp>
 
@@ -639,9 +640,26 @@ void registerNurbsEditCommands(CommandRegistry& r) {
           [](CommandContext& c) {
             for (auto id : c.objects(0)) put(c, id, nurbs::makeNonPeriodic(c.doc().get(id)->shape), "periodic");
           }});
-  add(r, {"CrvSeam", {}, "Move the start of a closed curve (the shape stays)", "Curves", Persona::All,
-          {objs("Closed curve", isCurve, 1, false), ptOn("New start")},
-          [](CommandContext& c) { put(c, c.object(0), nurbs::moveSeam(shapeOf(c, 0), c.point(1)), "seam"); }});
+  add(r, with({OptionSpec::toggle("Flip", false, false)},
+              {"CrvSeam", {}, "Move the start of closed curves (the shapes stay); Flip turns them the other way", "Curves", Persona::All,
+               {objs("Closed curves", isCurve, 1, false), ptOn("New start")},
+               [](CommandContext& c) {
+                 const ObjectId first = c.object(0);
+                 std::vector<ObjectId> ids{first};
+                 if (c.doc().selection().count(first))   // several picked beforehand: all of them move
+                   for (auto id : c.doc().selectionInOrder())
+                     if (auto o = c.doc().get(id); id != first && o && o->kind() == GeomKind::Curve && !o->annotation) ids.push_back(id);
+                 int left = 0;
+                 for (auto id : ids) try {
+                     TopoDS_Shape s = nurbs::moveSeam(c.doc().get(id)->shape, c.point(1));
+                     if (c.a().on("Flip")) s = mdl::reverseCurve(s);
+                     put(c, id, s, "seam");
+                   } catch (const GeometryError&) {   // an open curve among them stays as it is
+                     if (id == first) throw;
+                     ++left;
+                   }
+                 if (left) c.print(std::to_string(left) + " open curve(s) stayed as before");
+               }}));
   add(r, with({direction({"Auto", "U", "V", "Both"})}, {"SrfSeam", {}, "Move the seam of a closed surface (the shape stays)", group, Persona::All,
           {objs("Closed surface", oneSurface, 1, false), ptOn("New place for the seam")},
           [](CommandContext& c) {

@@ -1046,20 +1046,36 @@ void registerBuiltinCommands(CommandRegistry& r) {
             [fresh](CommandContext& c) {
               c.addResult(fresh(srf::railRevolve(c.shapes(0)[0], c.shapes(1)[0], c.point(2), c.point(3)), "railrev"));
             }});
-    add(r, {"Rebuild", {}, "Rebuild curves or surfaces with a set point count and degree", "Surfaces", Persona::All,
-            {objs("Curves or surfaces to rebuild", [](const Object& o) {
-               return o.kind() == GeomKind::Curve || o.kind() == GeomKind::Surface;
-             }),
-             num("Point count", "10"), num("Degree", "3")},
-            [fresh](CommandContext& c) {
-              for (auto id : c.objects(0)) {
-                Object o = *c.doc().get(id);
-                o.shape = srf::rebuild(o.shape, c.integer(1), c.integer(2));
-                o.names = nameFresh(o.shape, nextTag("rebuild"));
-                c.doc().replace(id, o);
-                c.created.push_back(id);
-              }
-            }});
+    {
+      InputSpec count = num("Point count", "10");
+      count.options = {OptionSpec::number("PointCountV", "0"), OptionSpec::toggle("DeleteInput", true)};
+      add(r, {"Rebuild", {}, "Rebuild curves or surfaces with a set point count and degree (PointCountV for the other way; DeleteInput)",
+              "Surfaces", Persona::All,
+              {objs("Curves or surfaces to rebuild", [](const Object& o) {
+                 return o.kind() == GeomKind::Curve || o.kind() == GeomKind::Surface;
+               }),
+               count, num("Degree", "3")},
+              [fresh](CommandContext& c) {
+                const int u = c.integer(1), v = int(std::lround(c.a().num("PointCountV", 0)));
+                double worst = 0;
+                for (auto id : c.objects(0)) {
+                  Object o = *c.doc().get(id);
+                  const TopoDS_Shape was = o.shape;
+                  const bool surface = o.kind() == GeomKind::Surface;
+                  o.shape = surface && v > 0 ? srf::rebuildUV(was, u, v, c.integer(2)) : srf::rebuild(was, u, c.integer(2));
+                  o.names = nameFresh(o.shape, nextTag("rebuild"));
+                  worst = std::max(worst, srf::farthest(was, o.shape));
+                  if (c.a().opt("DeleteInput") == "No") {
+                    o.id = kNoObject;
+                    c.created.push_back(c.doc().add(o));
+                  } else {
+                    c.doc().replace(id, o);
+                    c.created.push_back(id);
+                  }
+                }
+                c.print("Largest deviation " + fmt(worst, 4));
+              }});
+    }
     add(r, {"ExtractIsocurve", {"Isocurve"}, "Copy the U or V isocurve of a surface through a point", "Surface",
             Persona::All, {srfIn("Surface", false), onPicked(pt("Isocurve location")), choice("Direction", {"U", "V", "Both"}, "U")},
             [](CommandContext& c) {
@@ -1267,16 +1283,83 @@ void registerBuiltinCommands(CommandRegistry& r) {
             [](CommandContext& c) {
               for (auto& s : srf::intersectTwoSets(c.shapes(0), c.shapes(1))) c.addResult({s, {}});
             }});
-    add(r, {"Project", {}, "Project curves onto surfaces along the construction plane normal", "Surfaces", Persona::All,
-            {crv("Curves to project"), srfIn("Surfaces to project onto")},
-            [](CommandContext& c) {
-              for (auto& s : srf::project(c.shapes(0), c.shapes(1), c.cplane().normal())) c.addResult({s, {}});
-            }});
-    add(r, {"Pull", {}, "Pull curves onto a surface along its normals", "Surfaces", Persona::All,
-            {crv("Curves to pull"), srfIn("Surface to pull onto", false)},
-            [](CommandContext& c) {
-              for (auto& s : srf::pull(c.shapes(0), c.shapes(1)[0])) c.addResult({s, {}});
-            }});
+    {
+      // Project and Pull: curves and points onto surfaces (and, for Project, meshes).
+      auto putOn = [](CommandContext& c, bool pull) {
+        const Answers a = c.a();
+        const bool loose = a.on("Loose"), drop = a.on("DeleteInput");
+        const std::string where = a.opt("OutputLayer");
+        const Vec3 dir = c.cplane().normal();
+        std::vector<std::pair<ObjectId, TopoDS_Shape>> targets;
+        for (auto id : c.objects(1)) {
+          const TopoDS_Shape s = shapeOfRef(c.doc(), id);
+          targets.push_back({refObject(id), mesh::isMesh(s) ? mesh::toBrep(*mesh::of(s), true) : s});
+        }
+        int missed = 0;
+        std::string why = "nothing meets these objects";
+        std::vector<ObjectId> used;
+        for (auto id : c.objects(0)) {
+          const auto source = c.doc().get(refObject(id));
+          const LayerId layer = source->layer;
+          const bool point = !isSubRef(id) && source->kind() == GeomKind::Point;
+          const TopoDS_Shape shape = point ? source->shape : named(c.doc(), id).shape;
+          bool made = false;
+          for (auto& [on, target] : targets) {
+            std::vector<TopoDS_Shape> out;
+            try {
+              auto landed = [&](const Vec3& p) {
+                if (pull) return geom::closestPoint(target, p);
+                const auto hits = srf::alongLine({target}, p, dir);
+                if (hits.empty()) throw GeometryError("part of it misses the surface along the construction plane normal");
+                return hits.front();
+              };
+              if (point) {
+                const Vec3 p = geom::boundingBox(shape).center();
+                if (pull) out.push_back(geom::point(geom::closestPoint(target, p)).shape);
+                else
+                  for (auto& q : srf::alongLine({target}, p, dir)) out.push_back(geom::point(q).shape);
+              } else if (loose) out.push_back(srf::movedPoles(shape, landed));
+              else out = pull ? srf::pull({shape}, target) : srf::project({shape}, {target}, dir);
+            } catch (const GeometryError& e) {
+              why = e.what();
+              continue;
+            }
+            for (auto& s : out) {
+              const ObjectId added = c.addResult({s, {}});
+              made = true;
+              if (where == "Input" || where == "TargetObject") {
+                Object o = *c.doc().get(added);
+                o.layer = where == "Input" ? layer : c.doc().get(on)->layer;
+                c.doc().replace(added, o);
+              }
+            }
+          }
+          if (!made) ++missed;
+          else if (!isSubRef(id)) used.push_back(id);
+        }
+        if (c.created.empty()) throw GeometryError(why);
+        if (missed) c.print(std::to_string(missed) + (missed == 1 ? " object does" : " objects do") + " not reach the target and made nothing");
+        if (drop)
+          for (auto id : used)
+            if (c.doc().get(id)) c.doc().remove(id);
+      };
+      const auto options = std::vector<OptionSpec>{OptionSpec::toggle("Loose", false, false), OptionSpec::toggle("DeleteInput", false, false),
+                                                   OptionSpec::list("OutputLayer", {"Current", "Input", "TargetObject"}, "Current")};
+      auto what = [&](const std::string& prompt) {
+        InputSpec s = objs(prompt, [](const Object& o) { return o.kind() == GeomKind::Curve || (o.kind() == GeomKind::Point && !o.annotation); });
+        s.acceptEdges = true;
+        return s;
+      };
+      InputSpec onto = objs("Surfaces or meshes to project onto", [](const Object& o) { return hasFaces(o) || o.kind() == GeomKind::Mesh; });
+      onto.options = options;
+      add(r, {"Project", {}, "Project curves and points onto surfaces or meshes along the construction plane normal (Loose, DeleteInput, OutputLayer)",
+              "Surfaces", Persona::All, {what("Curves and points to project"), onto},
+              [putOn](CommandContext& c) { putOn(c, false); }});
+      InputSpec target = srfIn("Surface to pull onto", false);
+      target.options = options;
+      add(r, {"Pull", {}, "Pull curves and points onto a surface along its normals (Loose, DeleteInput, OutputLayer)", "Surfaces", Persona::All,
+              {what("Curves and points to pull"), target}, [putOn](CommandContext& c) { putOn(c, true); }});
+    }
     for (bool chamfer : {false, true}) {
       add(r, {chamfer ? "ChamferSrf" : "FilletSrf", {},
               chamfer ? "Bevel between two crossing surfaces, trimming them back" : "Round between two crossing surfaces, trimming them back",
@@ -1328,9 +1411,21 @@ void registerBuiltinCommands(CommandRegistry& r) {
             [fresh](CommandContext& c) {
               c.addResult(fresh(srf::ribbon(c.shapes(0)[0], c.cplane().normal(), c.number(1)), "ribbon"));
             }});
-    add(r, {"InterpCrvOnSrf", {}, "A smooth curve through points, lying on a surface", "Surfaces", Persona::All,
-            {srfIn("Surface", false), onPicked(pts("Points on the surface", 2))},
-            [](CommandContext& c) { c.addResult({srf::interpCrvOnSrf(c.shapes(0)[0], c.points(1)), {}}); }});
+    {
+      InputSpec on = onPicked(pts("Points on the surface", 2));
+      on.options = {OptionSpec::toggle("Closed", false, false)};
+      CommandDef d{"InterpCrvOnSrf", {}, "A smooth curve through points, lying on a surface (Closed)", "Surfaces", Persona::All,
+                   {srfIn("Surface", false), on}, [](CommandContext& c) {
+                     c.addResult({srf::interpCrvOnSrf(c.shapes(0)[0], c.points(1), c.a().on("Closed")), {}});
+                   }};
+      d.preview = [](CommandContext& c, CommandPreview& out) {
+        std::vector<Vec3> p;
+        for (const Vec3& q : c.points(1))   // the cursor resting on the last point adds nothing
+          if (p.empty() || (q - p.back()).length() > 1e-9) p.push_back(q);
+        if (p.size() >= 2) out.shapes.push_back(srf::interpCrvOnSrf(c.shapes(0)[0], p, c.a().on("Closed") && p.size() >= 3));
+      };
+      add(r, std::move(d));
+    }
     add(r, {"UnrollSrf", {"Unroll", "UnrollSrfUV"}, "Lay surfaces that unroll without stretching (flat, cylinder, cone, straight lofts) flat on the XY plane, beside them",
             "Surfaces", Persona::All, {srfIn("Surfaces to unroll")},
             [](CommandContext& c) {
