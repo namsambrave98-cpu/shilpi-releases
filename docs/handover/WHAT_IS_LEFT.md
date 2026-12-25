@@ -40,18 +40,17 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 ### High
 
 - Line: BothSides, Vertical, Angled and Bisector exist; Tangent, Perpendicular, Normal, FourPoint and Extension are missing [High] - core/src/primitive_commands.cpp
-- Lines: no Close and no visible Undo button (typing Undo works); all lines are lost on Esc [High] - core/src/modelling_commands.cpp
-- Polyline: no Arc mode, no option buttons, and an extra "Close it" question on every run, so it needs Enter twice [High] - core/src/builtin_commands.cpp
+- Polyline: no Arc mode or Helpers [Medium] - core/src/builtin_commands.cpp
 - InterpCrv: StartTangent, EndTangent, Degree and SubDFriendly are missing [High] - core/src/primitive_commands.cpp
 - InterpCrvOnSrf: no closing options, no Edit, and the preview is straight lines instead of the curve [High] - core/src/builtin_commands.cpp
-- Arc: the default order is start, point on arc, end instead of centre, start, end, and Direction takes its picks the other way round, so macros draw another arc; Tangent, Tilted, Length, Midpoint, StartPoint, Extension and Deformable are missing [High] - core/src/builtin_commands.cpp
+- Arc: Tangent, Tilted, Extension and Deformable are missing [High] - core/src/builtin_commands.cpp
 - Circle: Tangent, Vertical, AroundCurve, FitPoints, Orientation, Area and Deformable are missing [High] - core/src/builtin_commands.cpp
-- Polygon: the number of sides is asked last and not remembered; no Vertical, AroundCurve, Edge Flip or automatic star radius [High] - core/src/primitive_commands.cpp
+- Polygon: no Vertical, AroundCurve, Edge Flip or automatic star radius [Medium] - core/src/primitive_commands.cpp
 - Helix: no Pitch, Vertical, AroundCurve or Diameter, no preview, and its start point cannot be placed [High] - core/src/modelling_commands.cpp
-- Divide: a number cannot be typed straight after picking; EqualChordLength, Split, MarkEnds, GroupOutput, measuring from the other end and a preview are missing [High] - core/src/modelling_commands.cpp
+- Divide: EqualChordLength, measuring from the other end and a preview are missing [Medium] - core/src/modelling_commands.cpp
 - ArcBlend: takes the ends you click now, but nothing can be adjusted (ratio, AlternateSolution, RadiusDifference, Trim, Join) and there is no preview [High] - core/src/modelling_commands.cpp
-- Commands with a fixed list of questions (Polyline, Lines, Points, Helix, Spiral, Catenary, Parabola, Hyperbola, Conic, ArcBlend, Divide, HandleCurve, CurveThrough...) have no options at the prompt, no preview of the result and no memory of the last value; move them to `CommandDef::next` and `preview` as in review_commands.cpp [High] - core/src/modelling_commands.cpp
-- Pick order that differs from Rhino makes other shapes without an error: Arc, Conic (apex before end), Hyperbola (vertex instead of focus), Parabola3Pt [High] - core/src/modelling_commands.cpp
+- Commands with a fixed list of questions (Helix, Spiral, Catenary, Parabola, Hyperbola, Conic, ArcBlend, HandleCurve, CurveThrough...) have no options at the prompt, no preview of the result and no memory of the last value; move them to `CommandDef::next` and `preview` as in review_commands.cpp [High] - core/src/modelling_commands.cpp
+- Pick order that differs from Rhino makes other shapes without an error: Conic (apex before end), Hyperbola (vertex instead of focus), Parabola3Pt [High] - core/src/modelling_commands.cpp
 
 ### Medium
 
@@ -195,10 +194,8 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - UnrollSrf: other developable surfaces, faces rejoined, curves carried along, Labels and an area warning are missing [High] - core/src/surfaces.cpp
 - FilletEdge and ChamferEdge: a preview now; different radii in one run, handles, face edges, rail types and Edit are missing, and a click beside an edge takes the whole solid [High] - core/src/solid_edit_commands.cpp
 - BlendEdge: one radius; handles, chains, rail types and a preview are missing [High] - core/src/modelling_commands.cpp
-- BooleanIntersection takes exactly two objects; Rhino takes two sets [High] - core/src/builtin_commands.cpp
 - BooleanDifference: a missed cutter is reported now; DeleteInput is missing and a result in several pieces stays one object [High] - core/src/builtin_commands.cpp
 - BooleanSplit: open surfaces cut solids now; places where a boolean fails are not marked [High] - core/src/modelling_commands.cpp
-- Remember the last number typed at a prompt; it always returns to a fixed 1, 5, 10 or 50 [High] - core/src/commands.cpp
 
 ### Medium
 

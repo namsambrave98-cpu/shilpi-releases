@@ -1,6 +1,16 @@
 # Changes
 
 ## Next
+- Added: a number typed at a prompt with a usual value is offered again next time (scripts always get the usual value);
+  `BooleanIntersection` takes two sets of objects.
+- Changed: `Arc` now starts from the centre, then the start and the end or an angle, as in Rhino. `Arc ThroughPoint`
+  takes the start, a point on the arc and the end (what `Arc` did before), and `Arc Direction` takes the direction
+  before the end. Macros written for the old order need the word `ThroughPoint`.
+- Changed: `Polyline` no longer asks "Close it" (Close at the prompt, or `Yes` after the points), and `Polygon` takes
+  the number of sides as an option kept for next time.
+- Added: `Polyline` and `Lines` have Close and Undo and show what is drawn; Esc keeps the lines and points already
+  placed; `Arc` has Midpoint, Length and StartPoint; `Divide` takes its number at once and has Split, MarkEnds and
+  GroupOutput.
 - Options > View > Graphics: Automatic, Direct3D 12, Vulkan or OpenGL, from the next start. If the chosen one cannot
   start, another is used; one that took the program down while starting is passed over.
 - Automatic uses Vulkan on GeForce RTX 50 cards: under Direct3D 12 a 5070 Ti showed flickering bars across the window.

@@ -71,6 +71,15 @@ std::map<std::string, OptionValues>& rememberedOptions() {
   return m;
 }
 
+// The number last answered at a prompt that has a usual value, offered next time in its place.
+std::map<std::string, std::string>& rememberedNumbers() {
+  static std::map<std::string, std::string> m;
+  return m;
+}
+std::string numberKey(const CommandDef& def, const InputSpec& in, LengthUnit units) {
+  return def.name + "|" + in.prompt + "|" + std::to_string(int(units));
+}
+
 std::string bare(std::string t) {  // scripts may write _Copy=_Yes
   while (!t.empty() && (t[0] == '_' || t[0] == '-')) t.erase(t.begin());
   return t;
@@ -584,7 +593,7 @@ std::string CommandSession::prompt() const {
   if (in->kind == InputKind::Number && (in->measure == InputSpec::Measure::Angle || in->measure == InputSpec::Measure::Ratio) && lastPoint_)
     p += refPoint_ ? ", or click the second reference point" : ", or click the first reference point";
   if (in->repeat) p += in->kind == InputKind::Objects ? ". Enter when done" : ". Enter when done";
-  if (!in->defaultValue.empty()) p += " <" + defaultOf(*in, doc_.state().units) + ">";
+  if (!in->defaultValue.empty()) p += " <" + usual(*in) + ">";
   return p;
 }
 
@@ -678,7 +687,7 @@ void CommandSession::skipUnasked() {
 CommandSession::Status CommandSession::advance() {
   if (status_ != Status::Collecting) return status_;
   skipUnasked();
-  if (!currentInput()) return execute();
+  if (!currentInput() && !moreTyped_) return execute();
   return status_;
 }
 
@@ -690,8 +699,25 @@ bool CommandSession::refusesNumber(const InputSpec& in, double value) {
   return !why.empty();
 }
 
+// What Enter answers at a prompt: what was last answered there, else the usual value. Scripts always
+// get the usual one, so that a script does the same every time.
+std::string CommandSession::usual(const InputSpec& in) const {
+  if (def_ && !scripted_ && !replaying_ && (in.kind == InputKind::Number || in.kind == InputKind::Integer)) {
+    const auto it = rememberedNumbers().find(numberKey(*def_, in, doc_.state().units));
+    if (it != rememberedNumbers().end()) return it->second;
+  }
+  return defaultOf(in, doc_.state().units);
+}
+
 void CommandSession::store(InputValue v) {
   ++stamp_;
+  if (const double* d = std::get_if<double>(&v); d && !scripted_ && !replaying_)
+    if (const InputSpec* in = def_->next ? (step_ ? &*step_ : nullptr) : &def_->inputs[index_];
+        in && (in->kind == InputKind::Number || in->kind == InputKind::Integer) && !in->defaultValue.empty()) {
+      char b[40];
+      std::snprintf(b, sizeof b, "%.10g", *d);
+      rememberedNumbers()[numberKey(*def_, *in, doc_.state().units)] = b;
+    }
   if (!def_->next) {
     values_[index_++] = std::move(v);
     return;
@@ -951,7 +977,7 @@ std::optional<CommandPreview> CommandSession::preview(const std::optional<Vec3>&
     // What a click there would give, else what Enter gives.
     double d;
     if (const auto v = cursor ? measured(*cursor) : std::nullopt) next = *v;
-    else if (parseDouble(defaultOf(*in, doc_.state().units), d)) next = d;
+    else if (parseDouble(usual(*in), d)) next = d;
   }
   // The same question again (the mouse rests, or is elsewhere) has the same answer.
   std::string asked = def_->name + '\n' + std::to_string(values_.size()) + ' ' + std::to_string(doc_.changeCounter()) + ' ' + in->key;
@@ -1035,6 +1061,13 @@ void CommandSession::feedTokens(const std::vector<std::string>& toks, std::size_
   for (; i < toks.size() && status_ == Status::Collecting; ++i) {
     skipUnasked();
     if (!currentInput()) {
+      bool took = false;
+      for (auto& o : def_->trailing)
+        if (const std::string v = valueNamed(o, toks[i], true); !v.empty()) {
+          options_[o.name] = v, took = true;
+          break;
+        }
+      if (took) continue;
       const std::string w = lower(toks[i]);
       if (def_->trailingToggle.empty() || (w != "yes" && w != "no")) break;
       options_[def_->trailingToggle] = w == "yes" ? "Yes" : "No";  // "ExtrudeCrv 5 No"
@@ -1060,7 +1093,10 @@ void CommandSession::feedTokens(const std::vector<std::string>& toks, std::size_
       return;
     }
     refused_ = false;
+    // Do not run at the last answer while the line still has the values that may follow it.
+    moreTyped_ = !def_->trailing.empty() && i + 1 < toks.size();
     feedToken(toks[i]);
+    moreTyped_ = false;
     if (refused_ && !scripted_ && !wordsFollow_) {  // typed at a prompt: the rest of the line meant something else too
       ++i;
       break;
@@ -1133,6 +1169,12 @@ CommandSession::Status CommandSession::feedToken(const std::string& tok) {
         }
       }
       auto p = parsePoint(tok, cplane, lastPoint_ ? lastPoint_ : anchor_, doc_.state().units);
+      // Yes or No straight after the points: "Polyline 0,0 9,0 9,9 Yes".
+      if (!p && in->repeat && def_->next && def_->trailingToggle == "Closed" && (lt == "yes" || lt == "no") &&
+          int(repeatPoints_.size()) >= in->minCount) {
+        options_[def_->trailingToggle] = lt == "yes" ? "Yes" : "No";
+        return enter();
+      }
       if (!p && in->repeat && (int)repeatPoints_.size() >= in->minCount) {
         // The points are finished only when the word answers the next prompt; a slip is not an Enter.
         if (fitsNextPrompt(tok)) {
@@ -1563,7 +1605,7 @@ CommandSession::Status CommandSession::enter() {
     return advance();
   }
   if (!in->defaultValue.empty()) {
-    std::string d = defaultOf(*in, doc_.state().units);
+    std::string d = usual(*in);
     feedToken(d);
     return advance();
   }
@@ -1576,6 +1618,12 @@ CommandSession::Status CommandSession::enter() {
 }
 
 CommandSession::Status CommandSession::cancel() {
+  // Segments drawn one by one are there already for the person drawing them: Esc ends, not erases.
+  if (status_ == Status::Collecting && def_ && def_->keepsOnCancel)
+    if (auto* in = currentInput(); in && in->repeat && in->kind == InputKind::Point && int(repeatPoints_.size()) >= in->minCount) {
+      wantOption_.clear();
+      return enter();
+    }
   if (status_ == Status::Collecting) say("Cancelled");
   status_ = Status::Cancelled;
   repeatPoints_.clear();

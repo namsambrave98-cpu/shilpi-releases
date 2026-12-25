@@ -3,6 +3,7 @@
 // ArrayCrv) and solids (Ellipsoid, Pyramid, CreateSolid, BooleanSplit, MoveFace,
 // BlendEdge ...). The geometry lives in modelling.cpp.
 #include <akriti/commands.hpp>
+#include <akriti/drafting.hpp>
 #include <akriti/modelling.hpp>
 #include <akriti/surfaces.hpp>
 
@@ -137,19 +138,32 @@ FaceNames namesAfterMove(const Object& was, const TopoDS_Shape& now, const TopoD
 
 void registerModellingCommands(CommandRegistry& r) {
   // ---------------------------------------------------------------- curves
-  add(r, {"Points", {}, "Place several point objects, one per click", "Curves", Persona::All, {pts("Location of point", 1)},
-          [](CommandContext& c) {
-            for (auto& p : c.points(0)) c.addResult(geom::point(p));
-          }});
-  add(r, {"Lines", {}, "Separate straight lines: each click pair after the first continues from the last end",
-          "Curves", Persona::All, {pts("Next point", 2)},
-          [](CommandContext& c) {
-            auto p = c.points(0);
-            // A second click in the same place adds nothing.
-            for (std::size_t i = 1; i < p.size(); ++i)
-              if ((p[i] - p[i - 1]).length() > 1e-6) c.addResult(geom::line(p[i - 1], p[i]));
-            if (c.created.empty()) throw GeometryError("pick at least two different points");
-          }});
+  {
+    CommandDef d{"Points", {}, "Place several point objects, one per click. Esc keeps those placed", "Curves", Persona::All, {pts("Location of point", 1)},
+                 [](CommandContext& c) {
+                   for (auto& p : c.points(0)) c.addResult(geom::point(p));
+                 }};
+    d.keepsOnCancel = true;
+    add(r, std::move(d));
+  }
+  {
+    CommandDef d;
+    d.name = "Lines", d.group = "Curves", d.persona = Persona::All;
+    d.help = "Separate straight lines, each starting where the last ended: Close, Undo. Esc keeps what is drawn";
+    polylineFlow(d, "Next point");
+    d.trailingToggle = "Closed";
+    d.keepsOnCancel = true;
+    d.run = [](CommandContext& c) {
+      const Answers a = c.a();
+      std::vector<Vec3> p = a.has("pts") ? a.points("pts") : std::vector<Vec3>{};
+      if ((a.on("Close") || a.on("Closed")) && p.size() >= 3) p.push_back(p.front());
+      // A second click in the same place adds nothing.
+      for (std::size_t i = 1; i < p.size(); ++i)
+        if ((p[i] - p[i - 1]).length() > 1e-6) c.addResult(geom::line(p[i - 1], p[i]));
+      if (c.created.empty()) throw GeometryError("pick at least two different points");
+    };
+    add(r, std::move(d));
+  }
   add(r, {"Helix", {}, "Helix around an axis, by radius and number of turns", "Curves", Persona::All,
           {pt("Start of axis"), pt("End of axis"), num("Radius", "10"), num("Turns", "10"),
            choice("Twist", {"Right", "Left"}, "Right")},
@@ -221,16 +235,75 @@ void registerModellingCommands(CommandRegistry& r) {
             if (c.created.empty()) throw GeometryError(closed == 1 ? "the curve is already closed" : "the curves are already closed");
             if (closed) c.print(std::to_string(closed) + (closed == 1 ? " curve was" : " curves were") + " closed already");
           }});
-  add(r, {"Divide", {}, "Mark points that split curves into equal lengths, by number of segments or by length",
-          "Curves", Persona::All,
-          {objs("Curves to divide", isCurve), choice("Divide by", {"Number", "Length"}, "Number"),
-           num("Number of segments or length", "10")},
-          [](CommandContext& c) {
-            for (auto& s : c.shapes(0)) {
-              auto p = c.text(1) == "Length" ? mdl::divideLength(s, c.number(2)) : mdl::divideCount(s, c.integer(2));
-              for (auto& q : p) c.addResult(geom::point(q));
-            }
-          }});
+  {
+    CommandDef d;
+    d.name = "Divide", d.group = "Curves", d.persona = Persona::All;
+    d.help = "Mark points that split curves into equal lengths, by number of segments or by Length: Split, MarkEnds, GroupOutput";
+    d.inputs = {objs("Curves to divide", isCurve), num("Number of segments", "10")};
+    d.next = [](const Answers& a) -> std::optional<InputSpec> {
+      if (!a.has("obj")) {
+        InputSpec s = objs("Curves to divide", isCurve);
+        s.key = "obj";
+        return s;
+      }
+      if (a.has("n")) return std::nullopt;
+      const bool length = a.on("Length");
+      InputSpec s = num(length ? "Length of segments" : "Number of segments", length ? "" : "10");
+      s.key = "n";
+      OptionSpec number = OptionSpec::action("Number");
+      number.quiet = !length;
+      if (!length) s.options.push_back(OptionSpec::action("Length"));
+      s.options.push_back(number);
+      s.options.push_back(OptionSpec::toggle("Split", false, false));
+      s.options.push_back(OptionSpec::toggle("MarkEnds", true));
+      s.options.push_back(OptionSpec::toggle("GroupOutput", false));
+      return s;
+    };
+    d.run = [](CommandContext& c) {
+      const Answers a = c.a();
+      int group = 0;
+      for (auto id : a.objects("obj")) {
+        const TopoDS_Shape s = shapeOfRef(c.doc(), id);
+        auto p = a.on("Length") ? mdl::divideLength(s, a.number("n")) : mdl::divideCount(s, int(std::lround(a.number("n"))));
+        std::vector<ObjectId> made;
+        if (a.on("Split")) {
+          if (isSubRef(id)) throw GeometryError("Split works on whole curves; DupEdge the edge first");
+          std::vector<TopoDS_Shape> at;
+          for (auto& q : p) at.push_back(geom::point(q).shape);
+          const LayerId layer = c.doc().get(id)->layer;
+          for (auto& piece : drafting::splitCurve(s, at)) {
+            Object o = *c.doc().get(id);
+            o.id = kNoObject, o.shape = piece, o.layer = layer, o.history.reset();
+            o.names = nameFresh(o.shape, nextTag("divide"));
+            made.push_back(c.doc().add(std::move(o)));
+          }
+          c.doc().remove(id);
+        } else {
+          if (!a.on("MarkEnds")) {  // the two ends of an open curve are not marked
+            Vec3 first, last, t0, t1;
+            mdl::curveEnds(s, first, last, t0, t1);
+            std::erase_if(p, [&](const Vec3& q) {
+              return (first - last).length() > 1e-7 && ((q - first).length() < 1e-7 || (q - last).length() < 1e-7);
+            });
+          }
+          for (auto& q : p) made.push_back(c.addResult(geom::point(q)));
+        }
+        if (a.on("GroupOutput") && made.size() > 1) {
+          std::set<std::string> used;
+          for (auto& [i, x] : c.doc().state().objects) used.insert(x->groups.begin(), x->groups.end());
+          std::string name;
+          for (++group; name.empty() || used.count(name); ++group) name = "Group" + std::to_string(group);
+          for (auto m : made) {
+            Object o = *c.doc().get(m);
+            o.groups.push_back(name);
+            c.doc().replace(m, o);
+          }
+        }
+        if (a.on("Split")) c.created.insert(c.created.end(), made.begin(), made.end());
+      }
+    };
+    add(r, std::move(d));
+  }
   add(r, {"FitCrv", {}, "Rebuild curves as one smooth curve of a set degree within a tolerance", "Curves", Persona::All,
           {objs("Curves to fit", isCurve), num("Degree", "3"), num("Tolerance", "0.01"),
            choice("Delete input", {"Yes", "No"}, "Yes")},
