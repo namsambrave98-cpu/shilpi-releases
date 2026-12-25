@@ -82,3 +82,22 @@ TEST_CASE("SelChain can stop at a corner; MatchProperties copies only what is as
   CHECK(d.get(b)->material == "steel");
   forgetRememberedOptions();
 }
+
+TEST_CASE("Distance in another unit, with its angle; OffsetSubD both sides") {
+  forgetRememberedOptions();
+  Document d;
+  std::string said;
+  CommandSession s(d, [&](const std::string& m) { said = m; });
+  s.start("Distance 0,0 Units=cm 30,40");
+  REQUIRE(s.status() == CommandSession::Status::Done);
+  CHECK(said.find("Distance 5 cm") != std::string::npos);
+  CHECK(said.find("angle 53.13 degrees") != std::string::npos);
+  forgetRememberedOptions();
+  const auto box = made(d, "SubDBox 0,0 20,20 20");
+  d.clearSelection();
+  s.start("OffsetSubD #" + std::to_string(box) + " enter BothSides=Yes Solid=No DeleteInput=Yes 2");
+  REQUIRE(s.status() == CommandSession::Status::Done);
+  CHECK(d.objectCount() == 2);
+  CHECK_FALSE(d.get(box));
+  forgetRememberedOptions();
+}

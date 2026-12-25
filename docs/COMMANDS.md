@@ -216,7 +216,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `DirectionalLight` |  | Model | Light from one direction everywhere, like a second sun |
 | `DisableClippingPlane` |  | Model | Stop clipping planes cutting the view being worked in, or every view (they stay in the model) |
 | `DisableOsnap` |  | All | Turn object snaps on or off |
-| `Distance` | Dist | All | Distance between two points |
+| `Distance` | Dist | All | Distance and angles between two points, in the file's unit or another (Units) |
 | `Distribute` |  | All | Space three or more objects evenly between the outer two, or a set distance apart |
 | `Divide` |  | All | Mark points that split curves into equal lengths, by number of segments or by Length: Split, MarkEnds, GroupOutput |
 | `DivideAlongCreases` |  | Model | Split surfaces where they fold |

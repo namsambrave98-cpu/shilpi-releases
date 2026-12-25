@@ -356,7 +356,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - Slide: vertices, absolute distance, Smoothness, Along and dragging are missing [High] - core/src/subd_commands.cpp
 - Crease and RemoveCrease: mesh edges and single points are missing [High] - core/src/subd_commands.cpp
 - MergeFaces and MergeCoplanarFace refuse meshes and turn a SubD into surfaces [High] - core/src/solid_edit_commands.cpp
-- OffsetSubD: BothSides, FlipAll, DeleteInput and arrows are missing [High] - core/src/subd_commands.cpp
+- OffsetSubD: BothSides and DeleteInput work now; FlipAll and arrows are missing [Medium] - core/src/subd_commands.cpp
 - QuadRemesh gives even quads that do not follow the form; a field-aligned method, edge length, adaptive size, symmetry, guide curves and a preview are missing [High] - core/src/mesh_quad.cpp
 - Mesh: density slider and presets with a preview, minimum edge, aspect ratio, simple planes and SubD level are missing [High] - core/src/mesh_commands.cpp
 - ShrinkWrap: points and point clouds, inward offset, filling of holes, optimisation, a sensible first size and a preview are missing [High] - core/src/mesh_wrap.cpp
@@ -393,7 +393,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - SelVolumePipe and SelBoundary have only part of SelectionMode (the other volume selections have it all) [Low] - core/src/selection_commands.cpp
 - Block and Insert: Embedded and linked, Reference layers, choice on name conflicts, picked scale and rotation, and units are missing [High] - core/src/block_commands.cpp
 - Properties: units are right now; hyperlink, own mesh per object, display mode per view and By Parent colour are missing [High] - app/src/properties_panel.cpp
-- Distance and Length: Units, construction plane values and angles, part of a curve and use inside another command are missing [High] - core/src/builtin_commands.cpp
+- Distance: Units and angles now. Length has no Units; neither measures part of a curve or works inside another command [Medium] - core/src/builtin_commands.cpp
 - Dir and ShowDir: arrows to click, U and V, colours and a window are missing [High] - core/src/modelling_commands.cpp, app/src/view_commands.cpp
 - ShowEdges always covers the whole model; choosing objects, All, Next, Previous, Mark and zooming to one edge are missing [High] - app/src/points_edit.cpp
 - CurvatureGraph: curves only, fixed 80 hairs, each curve scaled by itself, so two curves cannot be compared for G2; scale, density, surfaces and colours are missing [High] - app/src/points_edit.cpp
