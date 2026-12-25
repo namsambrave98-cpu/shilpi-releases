@@ -69,7 +69,7 @@ void App::drawBackground(const ViewPanel& v, ImDrawList* dl, ImVec2 p0, ImVec2 s
 
 // Turning a view, about the gumball when that is asked for.
 void App::orbitView(ViewPanel& v, double dx, double dy) {
-  if (!prefs_.gbRotateView || !gumballOn_ || doc_.selection().empty() || !gumball_.box.valid()) return v.cam.orbit(dx, dy);
+  if (!gumballOrbit_ || !gumballOn_ || doc_.selection().empty() || !gumball_.box.valid()) return v.cam.orbit(dx, dy);
   const Vec3 pivot = gumball_.centre;
   v.cam.orbit(0, 0);  // a flat view becomes a perspective one first
   const Vec3 rel = v.cam.target - pivot;
@@ -101,15 +101,6 @@ void App::drawTips(const ViewPanel& v, ImDrawList* dl, ImVec2 mouse) {
     }
   }
   if (prefs_.tipPrompt && session_.status() == CommandSession::Status::Collecting) lines.push_back(session_.prompt());
-  if (prefs_.tipGumball && gumball_.hover > Gumball::None && gumball_.active < 0) {
-    const int h = gumball_.hover;
-    lines.insert(lines.begin(), h == Gumball::Free ? "Move freely; Ctrl-drag moves the gumball"
-                                : h <= Gumball::MoveZ ? "Move; Ctrl-drag extrudes"
-                                : h <= Gumball::RotZ  ? "Rotate"
-                                : h <= Gumball::ScaleZ ? "Scale; Shift for all three"
-                                : h <= Gumball::PlaneZ ? "Move in this plane"
-                                                       : "Extrude");
-  }
   if (prefs_.tipQuiet && lines.size() > 1) lines.resize(1);
   const float u = uiPx();
   ImVec2 p{mouse.x + float(prefs_.tipX) * u + 6 * u, mouse.y + float(prefs_.tipY) * u + 16 * u};
@@ -119,19 +110,6 @@ void App::drawTips(const ViewPanel& v, ImDrawList* dl, ImVec2 mouse) {
     dl->AddText(p, IM_COL32(20, 20, 20, 255), line.c_str());
     p.y += ts.y + 5 * u;
   }
-}
-
-// The menu of the gumball's ball.
-void App::gumballMenu(int index) {
-  if (gumball_.view != index || !ImGui::BeginPopup("##gumballmenu")) return;
-  auto back = [this] { gumball_.placedFor.clear(), gumball_.turnedFor.clear(); };
-  if (ImGui::MenuItem("Align with the construction plane", nullptr, gumballAlign_ == GumballAlign::CPlane)) gumballAlign_ = GumballAlign::CPlane, back(), savePrefs();
-  if (ImGui::MenuItem("Align with the world", nullptr, gumballAlign_ == GumballAlign::World)) gumballAlign_ = GumballAlign::World, back(), savePrefs();
-  if (ImGui::MenuItem("Put it back in the middle")) back();
-  ImGui::Separator();
-  if (ImGui::MenuItem("Gumball options...")) optionsAt("Gumball");
-  if (ImGui::MenuItem("Turn the gumball off")) gumballOn_ = false, savePrefs();
-  ImGui::EndPopup();
 }
 
 // ---- nudging control points along the surface -------------------------------------------------

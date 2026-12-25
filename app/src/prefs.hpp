@@ -55,7 +55,7 @@ struct Prefs {
   Rgb colAxisX{178, 38, 38}, colAxisY{38, 140, 38};
   Rgb colIconX{190, 40, 40}, colIconY{30, 140, 50}, colIconZ{40, 70, 190};
   Rgb colLayout{255, 255, 255}, colSelected{240, 170, 20}, colLocked{160, 160, 160}, colNewLayer{0, 0, 0};
-  Rgb colFeedback{220, 60, 40}, colTracking{230, 120, 30}, colCrosshair{40, 40, 40};
+  Rgb colFeedback{220, 60, 40}, colTracking{40, 110, 225}, colCrosshair{40, 40, 40};
   ModeStyle mode[kDisplayModes] = {wireStyle(), {}, {}, {}};
   // Modeling aids: snaps
   bool projectParallelOnly = false, snapFiltered = true, snapSelectedOnly = false, snapHighlight = false;
@@ -64,19 +64,14 @@ struct Prefs {
   int nudgeKeys = 0;       // Alt+arrows, or the arrows alone
   int nudgeAlong = 0;      // construction plane, world, view, surface UVN, control polygon
   // SmartTrack and guides
-  double smartDelay = 450;
-  int smartMax = 6;
-  bool smartDotted = false, smartKeep = true, smartOrigin = false, smartOrtho = false, smartTanPerp = false;
-  Rgb colTanPerp{150, 80, 200}, colSmartPoint{230, 120, 30}, colSmartActive{255, 60, 30}, colGuide{40, 150, 170};
+  Rgb colTanPerp{190, 90, 190}, colSmartPoint{130, 130, 130}, colSmartActive{40, 110, 225}, colGuide{40, 150, 170};
   // Cursor tooltips
-  bool tipOsnap = true, tipDistance = false, tipPoint = false, tipRelative = false, tipPrompt = false, tipQuiet = false, tipGumball = false;
+  bool tipOsnap = true, tipDistance = false, tipPoint = false, tipRelative = false, tipPrompt = false, tipQuiet = false;
   int tipX = 12, tipY = 7;   // of the text beside the cursor
   // Gumball
-  bool gbRotateView = false;
-  int gbSnapping = 0;      // snappy, smooth
   Rgb colGbX{220, 50, 50}, colGbY{40, 170, 60}, colGbZ{50, 90, 220}, colGbMenu{240, 240, 240};
-  double gbRadius = 90, gbTipLength = 11, gbTipWidth = 10, gbScaleSize = 8, gbPlaneAt = 32, gbPlaneSize = 13;
-  double gbPlaneAngle = 90, gbAxisWidth = 2.5, gbArcWidth = 2, gbMenuAt = 30, gbMenuSize = 8, gbExtrudeSize = 9;
+  double gbTipLength = 11, gbTipWidth = 10, gbScaleSize = 8, gbPlaneAt = 32, gbPlaneSize = 13;
+  double gbAxisWidth = 2.5, gbArcWidth = 2, gbMenuAt = 87, gbMenuSize = 10, gbExtrudeSize = 9;
   // Mouse
   int dragBox = 0;         // by direction, always crossing, always window
   int middleButton = 0;    // radial menu, a toolbar, a macro, turn and slide the view

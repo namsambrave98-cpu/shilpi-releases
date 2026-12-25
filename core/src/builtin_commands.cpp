@@ -581,14 +581,6 @@ void registerBuiltinCommands(CommandRegistry& r) {
             }
           }});
   // ---------------------------------------------------------------- construction planes
-  add(r, {"CPlane", {"CP0"}, "Set the active view's construction plane to a standard one", "View", Persona::All,
-          {choice("Construction plane", {"View", "Top", "Front", "Right"}, "View")},
-          [](CommandContext& c) {
-            std::string k = c.text(0);
-            if (k == "View") c.setCPlane(std::nullopt);
-            else c.setCPlane(k == "Top" ? Plane::worldXY() : k == "Front" ? Plane::worldXZ() : Plane::worldYZ());
-          },
-          false});
   add(r, {"CPlane3Pt", {"CP3"}, "Construction plane through an origin, an x-axis point and a y-direction point",
           "View", Persona::All, {pt("Origin"), pt("Point on x axis"), pt("Point in the y direction")},
           [](CommandContext& c) { c.setCPlane(drafting::plane3Pt(c.point(0), c.point(1), c.point(2))); }, false});
@@ -1702,6 +1694,7 @@ void registerBuiltinCommands(CommandRegistry& r) {
   registerMoreCommands(r);
   registerShapingCommands(r);
   registerPrimitiveCommands(r);
+  registerCPlaneCommands(r);
 }
 
 }  // namespace ak

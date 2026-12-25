@@ -6,6 +6,9 @@
 #include "file_dialog.hpp"
 
 #include <akriti/clipping.hpp>
+#include <akriti/cplanes.hpp>
+#include <akriti/drafting.hpp>
+#include <akriti/snapgeom.hpp>
 #include <akriti/geometry.hpp>
 #include <akriti/layouts.hpp>
 #include <akriti/mesh.hpp>
@@ -18,7 +21,12 @@
 #include <imgui_internal.h>
 #include <misc/cpp/imgui_stdlib.h>
 
+#include <BRepAdaptor_Curve.hxx>
 #include <BRepCheck_Analyzer.hxx>
+#include <BRep_Tool.hxx>
+#include <TopoDS.hxx>
+#include <TopoDS_Face.hxx>
+#include <TopoDS_Edge.hxx>
 #include <TopExp.hxx>
 #include <TopExp_Explorer.hxx>
 #include <TopTools_IndexedDataMapOfShapeListOfShape.hxx>
@@ -287,91 +295,6 @@ std::vector<std::pair<Vec3, Vec3>> App::guides() const {
   return out;
 }
 
-// Holds the cursor on a guide or a tracking line near it on screen, or where two of them cross.
-bool App::holdOnLines(const ViewPanel& v, double mx, double my, std::uint32_t pw, std::uint32_t ph) {
-  heldBy_ = {};
-  struct L {
-    Vec3 a, d, at;
-    double off;
-    bool guide, tanPerp;
-  };
-  std::vector<L> on;
-  const render::Ray ray = v.cam.rayAt(mx, my, pw, ph);
-  const double reach = snaps_.radiusPx * uiPx();
-  auto offBy = [&](const Vec3& p) {
-    double sx, sy;
-    return v.cam.project(p, pw, ph, sx, sy) ? std::hypot(sx - mx, sy - my) : 1e300;
-  };
-  auto test = [&](const Vec3& a, const Vec3& d, bool guide, bool tanPerp = false) {
-    // The point of the line nearest the line of sight.
-    const Vec3 w = a - ray.origin;
-    const double b = d.dot(ray.dir), den = 1 - b * b;
-    if (den < 1e-9) return;
-    const Vec3 at = a + d * ((b * ray.dir.dot(w) - d.dot(w)) / den);
-    if (const double off = offBy(at); off < reach) on.push_back({a, d, at, off, guide, tanPerp});
-  };
-  for (auto& [a, d] : guides()) test(a, d, true);
-  if (smartTrack_) {
-    const Plane cp = v.cam.cplane();
-    if (prefs_.smartOrigin) test(cp.origin, cp.xAxis, false), test(cp.origin, cp.yAxis, false);
-    if (const auto base = trackBase()) {
-      if (prefs_.smartOrtho) test(*base, cp.xAxis, false), test(*base, cp.yAxis, false);
-      // The tangent and the perpendicular of the curve or edge the last point lies on.
-      if (prefs_.smartTanPerp)
-        if (const auto t = tangentAt(*base)) {
-          test(*base, *t, false, true);
-          if (const Vec3 n = cp.normal().cross(*t); n.length() > 1e-6) test(*base, n.normalized(), false, true);
-        }
-    }
-    for (auto& p : smart_) test(p, cp.xAxis, false), test(p, cp.yAxis, false), test(p, cp.normal(), false);
-    // From one tracked point towards another.
-    for (std::size_t i = 0; i + 1 < smart_.size(); ++i)
-      if (const Vec3 d = smart_[i + 1] - smart_[i]; d.length() > 1e-9) test(smart_[i], d.normalized(), false);
-  }
-  if (on.empty()) return false;
-  std::stable_sort(on.begin(), on.end(), [](auto& a, auto& b) { return a.off < b.off; });
-  for (std::size_t i = 0; i < on.size(); ++i)
-    for (std::size_t j = i + 1; j < on.size(); ++j) {
-      const Vec3 n = on[i].d.cross(on[j].d);
-      if (n.length() < 1e-6) continue;
-      const Vec3 w = on[j].a - on[i].a;
-      if (std::abs(w.dot(n)) / n.length() > 1e-6 * (1 + w.length())) continue;
-      const Vec3 x = on[i].a + on[i].d * (w.cross(on[j].d).dot(n) / n.dot(n));
-      if (offBy(x) > reach) continue;
-      heldBy_ = {{{on[i].a, on[i].a + on[i].d}, {on[j].a, on[j].a + on[j].d}}, "Int", x};
-      return true;
-    }
-  heldBy_ = {{{on[0].a, on[0].a + on[0].d}}, on[0].guide ? "Guide" : on[0].tanPerp ? "Tan/Perp" : "Track", on[0].at};
-  return true;
-}
-
-void App::drawGuides(const ViewPanel& v, const std::function<void(const Vec3&, const Vec3&, unsigned, float)>& line) const {
-  (void)v;
-  for (auto& [a, d] : guides()) line(a, d, ink(prefs_.colGuide, 190), 1);
-  for (auto& [a, b] : heldBy_.lines) line(a, b - a, ink(heldBy_.kind == "Tan/Perp" ? prefs_.colTanPerp : prefs_.colTracking, 220), 1);
-}
-
-// Which way the curve or edge through a point runs there; nothing when none passes through it.
-std::optional<Vec3> App::tangentAt(const Vec3& p) const {
-  for (auto& [id, e] : cache_.entries()) {
-    if (!e.mesh || !e.mesh->box.valid()) continue;
-    const DisplayMesh& m = *e.mesh;
-    const double near = 1e-4 * std::max(1.0, m.box.diagonal());
-    if (p.x < m.box.min.x - near || p.y < m.box.min.y - near || p.z < m.box.min.z - near || p.x > m.box.max.x + near ||
-        p.y > m.box.max.y + near || p.z > m.box.max.z + near)
-      continue;
-    for (auto& pl : m.edgePolylines)
-      for (std::size_t i = 1; i < pl.size(); ++i) {
-        const Vec3 d = pl[i] - pl[i - 1];
-        const double l2 = d.dot(d);
-        if (l2 < 1e-18) continue;
-        const double t = std::clamp((p - pl[i - 1]).dot(d) / l2, 0.0, 1.0);
-        if ((pl[i - 1] + d * t - p).length() <= near) return d.normalized();
-      }
-  }
-  return std::nullopt;
-}
-
 // ---- construction planes that travel ------------------------------------------------------------
 
 void App::moveMPlanes() {
@@ -390,6 +313,68 @@ void App::moveMPlanes() {
     const auto o = doc_.get(id);
     if (!o) continue;
     if (const auto t = positions::between(was, positions::marks(*o))) views_[std::size_t(view)].cam.customCPlane = at(*t, cp);
+  }
+}
+
+// Auto CPlane: the active view's construction plane goes onto the flat curve, edge or surface
+// that is picked, and back again after (Sticky: stays until another is picked).
+void App::autoAlign() {
+  if (!autoCPlane_) autoHeld_ = -1;
+  if (!autoCPlane_ || autoLocked_ || session_.status() == CommandSession::Status::Collecting) return;
+  std::set<ObjectId> now(subSel_.begin(), subSel_.end());
+  if (now.empty()) now.insert(doc_.selection().begin(), doc_.selection().end());
+  if (now == autoSeen_) return;
+  autoSeen_ = now;
+  auto back = [&] {
+    if (autoHeld_ >= 0 && !autoSticky_) views_[std::size_t(autoHeld_)].cam.customCPlane = autoBefore_, autoHeld_ = -1;
+  };
+  if (now.size() != 1) return back();
+  const ObjectId ref = *now.begin();
+  const auto o = doc_.get(refObject(ref));
+  if (!o || o->annotation || o->kind() == GeomKind::Mesh || o->subd) return back();
+  ViewPanel& v = views_[std::size_t(activeView_)];
+  const Plane was = autoHeld_ == activeView_ && autoBefore_ ? *autoBefore_ : v.cam.cplane();
+  try {
+    const TopoDS_Shape part = isSubRef(ref) ? shapeOfRef(doc_, ref) : o->shape;
+    Vec3 origin, normal, own;
+    TopExp_Explorer face(part, TopAbs_FACE);
+    if (face.More()) {
+      const TopoDS_Face f = TopoDS::Face(face.Current());
+      face.Next();
+      if (face.More()) return back();  // a whole polysurface has no one plane: pick a face
+      // A surface with a seam is left alone.
+      for (TopExp_Explorer x(f, TopAbs_EDGE); x.More(); x.Next())
+        if (BRep_Tool::IsClosed(TopoDS::Edge(x.Current()), f)) return back();
+      if (auto p = drafting::planeOf(f, was)) origin = p->origin, normal = p->normal(), own = p->xAxis;
+      else {
+        const auto s = srf::frameAt(f, geom::boundingBox(f).center());
+        origin = s.origin, normal = s.normal, own = s.xAxis;
+      }
+    } else {
+      const auto p = drafting::planeOf(part, was);
+      TopExp_Explorer x(part, TopAbs_EDGE);
+      if (!p || !x.More()) return back();
+      // A straight line lies in any number of planes: it does not turn the plane.
+      BRepAdaptor_Curve c(TopoDS::Edge(x.Current()));
+      const bool circle = c.GetType() == GeomAbs_Circle || c.GetType() == GeomAbs_Ellipse;
+      const bool line = c.GetType() == GeomAbs_Line;
+      x.Next();
+      if (line && !x.More()) return back();
+      origin = p->origin, normal = p->normal(), own = p->xAxis;
+      if (circle && !x.More())
+        if (auto mid = snapgeom::centre(TopExp_Explorer(part, TopAbs_EDGE).Current())) origin = *mid;
+    }
+    // Already on that plane: nothing to do. In a parallel view, a plane seen nearly edge on is no use.
+    if (std::abs(normal.dot(was.normal())) > 1 - 1e-9 && std::abs((origin - was.origin).dot(was.normal())) < 1e-6) return back();
+    if (!v.cam.perspective() && std::abs(v.cam.forward().dot(normal)) < std::sin(15 * kPi / 180)) return back();
+    if (autoHeld_ != activeView_) {
+      back();
+      autoBefore_ = v.cam.customCPlane;
+    }
+    autoHeld_ = activeView_;
+    v.cam.customCPlane = cplanes::aligned(origin, normal, cplanes::Align(autoMode_), own, v.cam.up());
+  } catch (const std::exception&) {
+  } catch (...) {
   }
 }
 
@@ -451,21 +436,7 @@ void App::extraFrame() {
     }
   }
   moveMPlanes();
-  // A point rested on for a moment is tracked from; resting on it again lets it go.
-  if (smartTrack_ && pointWanted()) {
-    const bool on = hoverValid_ && hoverSnap_.snapped && heldBy_.lines.empty();
-    if (!on || !smartSeen_ || (*smartSeen_ - hoverSnap_.at).length() > 1e-9) smartSeen_ = on ? std::optional<Vec3>(hoverSnap_.at) : std::nullopt, smartSince_ = ImGui::GetTime();
-    else if (smartSince_ > 0 && ImGui::GetTime() - smartSince_ > prefs_.smartDelay / 1000) {
-      smartSince_ = 0;
-      auto it = std::find_if(smart_.begin(), smart_.end(), [&](auto& p) { return (p - *smartSeen_).length() < 1e-9; });
-      if (it != smart_.end()) smart_.erase(it);
-      else smart_.push_back(*smartSeen_);
-      while (int(smart_.size()) > prefs_.smartMax) smart_.erase(smart_.begin());
-    }
-    if (smartSeen_ && smartSince_ > 0) lastActive_ = ImGui::GetTime();
-  } else if (!pointWanted()) {
-    smart_.clear(), smartSeen_.reset();
-  }
+  trackFrame();
   // The construction plane follows what is selected.
   for (auto& x : views_) {
     auto same = [](const std::optional<Plane>& p, const std::optional<Plane>& q) {
@@ -475,37 +446,7 @@ void App::extraFrame() {
     x.planeUndo.push_back(x.planeSeen), x.planeRedo.clear(), x.planeSeen = x.cam.customCPlane;
     if (x.planeUndo.size() > 50) x.planeUndo.erase(x.planeUndo.begin());
   }
-  if (autoCPlane_ && !autoLocked_ && session_.status() != CommandSession::Status::Collecting) {
-    std::set<ObjectId> now(subSel_.begin(), subSel_.end());
-    if (now.empty()) now.insert(doc_.selection().begin(), doc_.selection().end());
-    if (now != autoSeen_) {
-      autoSeen_ = now;
-      ViewPanel& v = views_[std::size_t(activeView_)];
-      if (now.empty()) v.cam.customCPlane.reset();
-      else if (now.size() == 1)
-        if (auto o = doc_.get(refObject(*now.begin())); o && !o->annotation) try {
-            TopoDS_Shape part = o->shape;
-            const ObjectId ref = *now.begin();
-            if (ref != o->id && o->kind() != GeomKind::Mesh) {
-              int k = 0;
-              for (TopExp_Explorer x(o->shape, TopAbs_FACE); x.More(); x.Next())
-                if (faceRef(o->id, ++k) == ref) part = x.Current();
-            }
-            const Vec3 mid = geom::boundingBox(part).center();
-            if (o->kind() != GeomKind::Mesh && TopExp_Explorer(part, TopAbs_FACE).More()) {
-              const auto f = srf::frameAt(part, mid);
-              Plane q;
-              q.origin = f.origin;
-              q.xAxis = autoMode_ == 0 ? f.xAxis : autoMode_ == 2 ? v.cam.up().cross(f.normal) : std::abs(f.normal.z) < 0.99 ? Vec3{0, 0, 1}.cross(f.normal).normalized() : Vec3{1, 0, 0};
-              if ((q.xAxis - f.normal * q.xAxis.dot(f.normal)).length() < 1e-6) q.xAxis = f.xAxis;
-              q.xAxis = (q.xAxis - f.normal * q.xAxis.dot(f.normal)).normalized();
-              q.yAxis = f.normal.cross(q.xAxis);
-              v.cam.customCPlane = q;
-            }
-          } catch (const std::exception&) {
-          }
-    }
-  }
+  autoAlign();
   // CheckNewObjects: what a command just made is looked over.
   if (checkNew_ && checkSeen_ != doc_.changeCounter() && session_.status() != CommandSession::Status::Collecting) {
     checkSeen_ = doc_.changeCounter();
@@ -742,7 +683,18 @@ bool App::extraCommand(const std::string& line) {
     for (auto& [k, t] : doc_.state().notes)
       if (k.rfind("cplane:", 0) == 0) all += (all.empty() ? "" : ", ") + k.substr(7);
     if (a.empty() || a == "list") return say(all.empty() ? "No named construction planes. NamedCPlane Save <name> keeps this one." : "Named construction planes: " + all);
-    if (name.empty()) return say("NamedCPlane Save, Restore or Delete <name>, or List");
+    if (name.empty()) return say("NamedCPlane Save, Restore, Delete or Rename <name>, or List");
+    if (a == "rename") {
+      // NamedCPlane Rename old new
+      const std::size_t cut = name.find(' ');
+      const std::string was = name.substr(0, cut), to = cut == std::string::npos ? "" : name.substr(cut + 1);
+      const auto it = doc_.state().notes.find("cplane:" + was);
+      if (it == doc_.state().notes.end() || to.empty()) return say("NamedCPlane Rename <old name> <new name>");
+      const std::string text = it->second;
+      doc_.setNote("cplane:" + to, text);
+      doc_.removeNote("cplane:" + was);
+      return say("The construction plane " + was + " is now " + to);
+    }
     if (a == "save") return doc_.setNote("cplane:" + name, planeText(v.cam.cplane())), say("Saved the construction plane " + name + " (it is kept in the file)");
     const auto it = doc_.state().notes.find("cplane:" + name);
     if (it == doc_.state().notes.end()) return say("No construction plane called " + name);
@@ -784,12 +736,39 @@ bool App::extraCommand(const std::string& line) {
       for (auto& k : gone) doc_.removeNote(k);
       return say(gone.empty() ? "No construction plane follows an object" : "The construction plane stays where it is now");
     }
-    if (!a.empty() && a != "attach") return say("MPlane Attach, with one object selected, or MPlane Detach");
+    const bool own = a == "useobjectplane" || (a == "attach" && low(name) == "useobjectplane");
+    if (!a.empty() && a != "attach" && !own) return say("MPlane Attach or MPlane UseObjectPlane, with one object selected, or MPlane Detach");
     if (doc_.selection().size() != 1) return say("Select one object; this view's construction plane will then move and turn with it");
     if (!modelView(activeView_)) return say("Make a view of the model active first");
     const ObjectId id = *doc_.selection().begin();
     const auto pts = positions::marks(*doc_.get(id));
     if (pts.empty()) return say("A construction plane cannot follow that object");
+    if (own) {
+      // Surface: the tangent plane at its middle. Curve: its start, x along it. Others: their middle.
+      const auto o = doc_.get(id);
+      Plane p = v.cam.cplane();
+      p.origin = geom::boundingBox(o->shape).center();
+      try {
+        if (o->kind() == GeomKind::Surface) {
+          const auto s = srf::frameAt(o->shape, p.origin);
+          p = Plane{s.origin, s.xAxis, s.normal.cross(s.xAxis).normalized()};
+        } else if (o->kind() == GeomKind::Curve) {
+          TopExp_Explorer x(o->shape, TopAbs_EDGE);
+          if (x.More()) {
+            BRepAdaptor_Curve c(TopoDS::Edge(x.Current()));
+            gp_Pnt at;
+            gp_Vec d;
+            c.D1(c.FirstParameter(), at, d);
+            const Vec3 t = Vec3{d.X(), d.Y(), d.Z()}.normalized();
+            Vec3 n = p.normal() - t * p.normal().dot(t);
+            if (n.length() < 1e-9) n = p.xAxis - t * p.xAxis.dot(t);
+            p = Plane{{at.X(), at.Y(), at.Z()}, t, n.normalized().cross(t).normalized()};
+          }
+        }
+      } catch (const std::exception&) {
+      }
+      v.cam.customCPlane = p;
+    }
     std::ostringstream s;
     s.precision(17);
     s << id << ' ' << activeView_ << ' ' << planeText(v.cam.cplane()) << pts.size();
@@ -797,7 +776,7 @@ bool App::extraCommand(const std::string& line) {
     doc_.setNote("mplane:" + std::to_string(activeView_), s.str());
     return say("The construction plane of this view now moves with the object. MPlane Detach ends it.");
   }
-  if (h == "autoaligncplane") {
+  if (h == "autoaligncplane" || h == "autocplane") {
     auto is = [&](const char* word) { return !a.empty() && std::string(word).rfind(a.substr(0, a.find('=')), 0) == 0; };
     if (is("locked")) {
       if (!autoCPlane_) return say("AutoAlignCPlane is off, so there is nothing to lock");
@@ -813,33 +792,15 @@ bool App::extraCommand(const std::string& line) {
       static const char* what[] = {"with the object's own directions", "with x and y nearest the world's", "with y up on the screen"};
       return say(std::string("The construction plane follows what is picked ") + what[now]);
     }
+    if (is("sticky")) return autoSeen_.clear(), flip(autoSticky_, "The construction plane stays on the last flat thing picked:");
     autoSeen_.clear(), autoLocked_ = false;
     return flip(autoCPlane_, "The construction plane follows the selected object or face:");
   }
-  if (h == "cplane" && !a.empty()) {
-    if (a == "undo" || a == "redo") {
-      auto& from = a == "undo" ? v.planeUndo : v.planeRedo;
-      if (from.empty()) return say(a == "undo" ? "No earlier construction plane in this view" : "No later construction plane in this view");
-      (a == "undo" ? v.planeRedo : v.planeUndo).push_back(v.cam.customCPlane);
-      v.cam.customCPlane = v.planeSeen = from.back();
-      from.pop_back();
-      return true;
-    }
-    const std::string side = a == "world" ? low(name.empty() ? "top" : name) : "";
-    if (side == "top") return v.cam.customCPlane = Plane::worldXY(), true;
-    if (side == "front") return v.cam.customCPlane = Plane::worldXZ(), true;
-    if (side == "right") return v.cam.customCPlane = Plane::worldYZ(), true;
-    if (side == "bottom" || side == "back" || side == "left") {   // looked at from behind: x the other way
-      Plane p = side == "bottom" ? Plane::worldXY() : side == "back" ? Plane::worldXZ() : Plane::worldYZ();
-      side == "bottom" ? p.yAxis = p.yAxis * -1 : p.xAxis = p.xAxis * -1;
-      return v.cam.customCPlane = p, true;
-    }
-    for (auto& [word, command] : {std::pair{"object", "CPlaneObject"}, {"surface", "CPlaneObject"}, {"curve", "CPlaneObject"}, {"3point", "CPlane3Pt"}, {"elevation", "CPlaneElevation"}, {"origin", "CPlaneOrigin"}})
-      if (a == word) return startCommand(command), true;
-  }
-
   // ---- switches
-  if (h == "smarttrack") return flip(smartTrack_, "SmartTrack");
+  if (h == "smarttrack") {
+    if (a == "on" || a == "off") return smartTrack_ = a == "on", savePrefs(), say(std::string("SmartTrack: ") + a);
+    return flip(smartTrack_, "SmartTrack");
+  }
   if (h == "orthosnaptocplanez") return flip(orthoUp_, "Ortho also holds square to the construction plane:");
   if (h == "snaptomeshes" || h == "snaptomeshobject") return flip(snaps_.meshes, "Snapping to meshes");
   if (h == "checknewobjects") return checkSeen_ = doc_.changeCounter(), flip(checkNew_, "Checking new objects");

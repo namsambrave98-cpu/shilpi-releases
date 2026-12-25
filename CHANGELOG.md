@@ -11,6 +11,14 @@
 - Options follows Rhino's layout, with new pages and settings: Advanced, Alerter, Display Modes,
   General, the Modeling Aids pages (Snaps, Nudge, SmartTrack and Guides, Cursor ToolTips, Gumball),
   Mouse, Selection Menu, View, colours, alias import and export, and folders for material pictures.
+- Gumball works as Rhino's: object and view alignment, cut and menu handles, Ctrl and Shift on
+  every handle, typing while dragging, double-click to move it, GumballRelocate, settings.
+- SmartTrack as Rhino's: Ctrl taps, tracking angles, typed distances along a line, smart
+  tangents, parallels and more. CPlane takes all of Rhino's options; Auto CPlane works with
+  curves and edges and can stick.
+- Accurate modelling: formulas in typed numbers, spherical and surveyor coordinates, point
+  filters, and one-time snaps (From, Between, Along, PerpFrom, TanFrom, OnCrv, OnSrf,
+  Percent ...).
 - Mesh doctor repair is several times faster on large meshes; MeshRepair a little faster.
 - `InterpCrv` and `Curve`: live preview, AutoClose, PersistentClose, Close, Sharp, Undo, and Knots
   or Degree.

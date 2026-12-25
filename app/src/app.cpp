@@ -310,18 +310,37 @@ bool App::commandWantsPoint() const {
   return in && (in->kind == InputKind::Point || (in->kind == InputKind::Number && session_.lastPoint()));
 }
 
-// A command changed the construction plane: give it to the active view.
+// A command changed the construction plane (or placed the gumball): give it to the views.
 void App::applyCPlaneChange() {
+  auto& av = views_[activeView_];
   if (std::optional<Plane> cp; session_.takeCPlaneChange(cp)) {
-    auto& av = views_[activeView_];
-    av.cam.customCPlane = cp;
-    if (prefs_.universalCPlane) {
-      for (std::size_t i = 0; i < views_.size(); ++i)
-        if (modelView(int(i))) views_[i].cam.customCPlane = cp;
-      return print(cp ? "Construction plane set in every view" : "Construction planes follow their views again");
+    const bool asked = session_.takeCPlaneEverywhere(), all = asked || prefs_.universalCPlane;
+    if (all)
+      for (std::size_t i = 0; i < views_.size(); ++i) {
+        if (asked || modelView(int(i))) views_[i].cam.customCPlane = cp;
+      }
+    else av.cam.customCPlane = cp;
+    print(std::string("Construction plane of ") + (all ? "every view" : std::string("the ") + render::viewName(av.cam.kind) + " view") +
+          (cp ? " set" : " follows the view again"));
+  }
+  if (const int step = session_.takeCPlaneStep()) {
+    auto& from = step < 0 ? av.planeUndo : av.planeRedo;
+    if (from.empty()) print(step < 0 ? "No earlier construction plane in this view" : "No later construction plane in this view");
+    else {
+      (step < 0 ? av.planeRedo : av.planeUndo).push_back(av.cam.customCPlane);
+      av.cam.customCPlane = av.planeSeen = from.back();
+      from.pop_back();
     }
-    print(std::string("Construction plane of the ") + render::viewName(av.cam.kind) +
-          (cp ? " view set" : " view follows the view again"));
+  }
+  if (const auto g = session_.takeGumball()) {
+    if (doc_.selection().empty() && !gumballOnParts()) print("Select an object first, so that the gumball shows");
+    else {
+      gumball_.placed = g->origin, gumball_.placedFor = gumballKey();
+      if (g->xAxis.length() > 0.5) {
+        gumball_.turned[0] = g->xAxis, gumball_.turned[1] = g->yAxis, gumball_.turned[2] = g->normal();
+        gumball_.turnedFor = gumball_.placedFor;
+      }
+    }
   }
 }
 
@@ -1024,7 +1043,7 @@ void App::viewport(ViewPanel& v, int index) {
   if (!passive && shape_.kind == ShapePick::None) pointsUpdate(v, index, p0, scale, pw, ph, hovered);
   const bool mappingBusy = !passive && dragButton_ < 0 && materialsUi_->handles().update(v.cam, index, p0, scale, pw, ph, hovered);
   const bool shaping = !passive && modelView(index) && shapeUpdate(v, index, p0, scale, pw, ph, hovered);
-  const bool gumballBusy = sculptTook || shaping || mappingBusy || gumball_.active >= 0 || (hovered && gumball_.hover >= 0) || (hovered && gumball_.menuHot) || cpDrag_.active || (hovered && cpHover_) || (hovered && viewWidgetIn_ == index && !viewWidgetHot_.empty());
+  const bool gumballBusy = sculptTook || shaping || mappingBusy || gumball_.active >= 0 || (hovered && gumball_.hover >= 0) || cpDrag_.active || (hovered && cpHover_) || (hovered && viewWidgetIn_ == index && !viewWidgetHot_.empty());
   if (hovered) {
     // Wheel zoom at the cursor.
     if (io.MouseWheel != 0 && !v.locked) {
@@ -1040,7 +1059,7 @@ void App::viewport(ViewPanel& v, int index) {
     if (ImGui::IsMouseClicked(4) && !prefs_.button5.empty()) activeView_ = index, runMacro(prefs_.button5);
     // Begin a drag or a click.
     for (int b = 0; b < 3; ++b)
-      if (ImGui::IsMouseClicked(b) && !(b == ImGuiMouseButton_Left && (gumballBusy || passive))) {
+      if (ImGui::IsMouseClicked(b) && !(b == ImGuiMouseButton_Left && (gumballBusy || passive)) && !(b == ImGuiMouseButton_Right && gumball_.hover >= 0 && !passive)) {
         dragButton_ = b;
         dragStart_ = m;
         dragging_ = false;
@@ -1110,7 +1129,9 @@ void App::viewport(ViewPanel& v, int index) {
     if (dragButton_ >= 0 && ImGui::IsMouseReleased(dragButton_)) {
       if (!dragging_ && hovered) {
         if (dragButton_ == ImGuiMouseButton_Left) {
-          if (commandWantsPoint()) {
+          if (commandWantsPoint() && modifierClick(v, mx, my, pw, ph)) {
+            // The object a one-time snap (OnCrv, PerpFrom ...) goes by.
+          } else if (commandWantsPoint()) {
             auto* in = session_.currentInput();
             if (io.KeyCtrl && in->kind == InputKind::Point) {
               // Elevator: the next point goes straight up or down from here. Again: off.
@@ -1293,9 +1314,9 @@ void App::viewport(ViewPanel& v, int index) {
   if (viewWidgets_ && modelView(index)) namedViewWidgets(v, index, dl, p0, scale, pw, ph);
   if (!passive) {
     drawPreviewLabel(v, dl);
-    gumballMenu(index);
     gumballDraw(v, index, dl, p0, scale, pw, ph);
     if (gumball_.typedOpen && gumball_.view == index) gumballTypedInput();
+    if (gumball_.view == index) gumballMenu();
     materialsUi_->handles().draw(v.cam, index, dl, p0, scale, pw, ph);
     pointsDraw(v, index, dl, p0, scale, pw, ph);
     drawSubObjects(v, dl, p0, scale, pw, ph);

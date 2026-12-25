@@ -157,9 +157,13 @@ TEST_CASE("construction plane commands report the new plane") {
   auto bb = geom::boundingBox(d.get(s.lastCreated()[0])->shape);
   CHECK(bb.max.x == doctest::Approx(10).epsilon(1e-6));
   CHECK(bb.size().z == doctest::Approx(10));
+  // As in Rhino, View lays the plane parallel to the screen, about the same origin.
+  s.view.screen = Plane::worldXZ();
   s.start("CPlane View");
   REQUIRE(s.takeCPlaneChange(p));
-  CHECK_FALSE(p);
+  REQUIRE(p);
+  CHECK(p->normal().y == doctest::Approx(-1));
+  CHECK(p->origin.x == doctest::Approx(10));
   auto sq = run1(d, "Rectangle 0,0,5 10,10,5");
   s.start("CPlaneObject #" + std::to_string(sq));
   REQUIRE(s.takeCPlaneChange(p));
@@ -251,4 +255,84 @@ TEST_CASE("a PDF of a document without sheets shows its top view") {
   std::string p = std::string(AKRITI_TEST_TMP) + "/quick.pdf";
   io::exportFile(d, p);
   CHECK(slurp(p).find("/Count 1") != std::string::npos);
+}
+
+TEST_CASE("CPlane takes Rhino's options") {
+  Document d;
+  CommandSession s(d);
+  s.setScripted(true);
+  auto plane = [&](const std::string& line) {
+    s.start(line);
+    INFO(line);
+    REQUIRE(s.status() == CommandSession::Status::Done);
+    std::optional<Plane> p;
+    REQUIRE(s.takeCPlaneChange(p));
+    REQUIRE(p);
+    s.cplane = *p;
+    return *p;
+  };
+  CHECK(plane("CPlane World Front").normal().y == doctest::Approx(-1));
+  CHECK(plane("CPlane Bottom").normal().z == doctest::Approx(-1));
+  CHECK(plane("CPlane Top").normal().z == doctest::Approx(1));
+  CHECK(plane("CPlane 5,6,7").origin.z == doctest::Approx(7));
+  CHECK(plane("CPlane Elevation 3").origin.z == doctest::Approx(10));
+  CHECK(plane("CPlane Through 0,0,-9").origin.z == doctest::Approx(1));  // typed points are on the plane: 10 - 9
+  plane("CPlane World Top");
+  CHECK(plane("CPlane Rotate 0,0,0 1,0,0 90").normal().y == doctest::Approx(-1));
+  plane("CPlane World Top");
+  CHECK(plane("CPlane 3Point 0,0,0 10,0,0 0,0,10").normal().y == doctest::Approx(-1));
+  plane("CPlane World Top");
+  CHECK(plane("CPlane ZAxis 0,0,0 10,0,0").normal().x == doctest::Approx(1));
+  plane("CPlane World Top");
+  CHECK(plane("CPlane Vertical 0,0,0 0,10,0").normal().x == doctest::Approx(1));
+  plane("CPlane World Top");
+  const auto circle = run1(d, "Circle 20,30 5");
+  CHECK(plane("CPlane Object #" + std::to_string(circle)).origin.x == doctest::Approx(20));
+  plane("CPlane World Top");
+  const auto line = run1(d, "Line 0,0 0,10");
+  CHECK(plane("CPlane Curve #" + std::to_string(line) + " 0,5").normal().y == doctest::Approx(1));
+  s.start("CPlane All Top");
+  CHECK(s.takeCPlaneEverywhere());
+  s.start("CPlane Undo");
+  CHECK(s.takeCPlaneStep() == -1);
+}
+
+TEST_CASE("one-time point helps and point filters") {
+  Document d;
+  auto line = [&](const std::string& text) {
+    CommandSession s(d);
+    s.setScripted(true);
+    s.start(text);
+    INFO(text);
+    REQUIRE(s.status() == CommandSession::Status::Done);
+    return geom::boundingBox(d.get(s.lastCreated()[0])->shape);
+  };
+  CHECK(line("Line 0,0 Between 10,0 20,10").max.x == doctest::Approx(15));
+  CHECK(line("Line 0,0 From 100,100 r5,0").max.x == doctest::Approx(105));
+  // Along the line through (0,5) and (10,5): 7 from its start.
+  auto b = line("Line 0,0 Along 0,5 10,5 7");
+  CHECK(b.max.x == doctest::Approx(7));
+  CHECK(b.max.y == doctest::Approx(5));
+  b = line("Line 0,0 AlongParallel 0,0 0,10 30,2 8");
+  CHECK(b.max.x == doctest::Approx(30));
+  CHECK(b.max.y == doctest::Approx(10));
+  const auto c = run1(d, "Circle 50,0 10");
+  const std::string id = "#" + std::to_string(c);
+  b = line("Line 0,0 OnCrv " + id + " 90,0");
+  CHECK(b.max.x == doctest::Approx(60));
+  const auto l = run1(d, "Line 0,20 40,20");
+  b = line("Line 0,0 Percent 25 #" + std::to_string(l) + " 11,19");
+  CHECK(b.max.x == doctest::Approx(10));
+  b = line("Line 0,0 PerpFrom #" + std::to_string(l) + " 12,20 6");
+  CHECK(b.max.x == doctest::Approx(12));
+  CHECK(b.max.y == doctest::Approx(26));
+  // .x from one pick, .y from the next, z from the last.
+  b = line("Line 0,0,0 .x 3,9,9 .y 8,4,9 1,1,2");
+  CHECK(b.max.x == doctest::Approx(3));
+  CHECK(b.max.y == doctest::Approx(4));
+  CHECK(b.max.z == doctest::Approx(2));
+  b = line("Line 0,0,0 .xy 6,7 0,0,5");
+  CHECK(b.max.x == doctest::Approx(6));
+  CHECK(b.max.y == doctest::Approx(7));
+  CHECK(b.max.z == doctest::Approx(5));
 }

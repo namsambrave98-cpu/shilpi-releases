@@ -143,7 +143,12 @@ WindowLayout keeps the panels and views under a name and brings them back. Viewp
 ### Guides and SmartTrack
 
 - **AddGuide** draws an endless line by two points; the cursor snaps to guides and to where they cross. RemoveGuide takes one away, or all. They are kept in the file.
-- **SmartTrack** (status bar): while a command asks for a point, rest on a snap for half a second. Lines along the construction plane then run from that point and hold the cursor, also where two of them cross. Rest on it again to let go.
+- **SmartTrack** (status bar): while a command asks for a point, rest on an end, point,
+  middle, centre or vertex, or tap Ctrl anywhere, to remember it (tap twice to forget all).
+  Lines then run from it at the Ortho angle and hold the cursor, also where two cross and
+  where one meets a curve. On such a line, a typed distance counts from that point
+  (Alt+Enter: from the last point) and `r x,y` is measured from it. Smart ortho, smart
+  tangents, parallels and more are in Options > Modeling Aids. Alt hides tracking and guides.
 - **NamedCPlane** keeps construction planes, **MPlane** ties one to an object so that it moves and turns with it, **AutoAlignCPlane** puts it on whatever you select.
 
 ### Places kept by name
@@ -255,18 +260,58 @@ Select objects and the gumball appears at their centre.
 - **Quarter square between two axes**: move in that plane.
 - **Centre square**: move freely on the construction plane.
 
-Moves snap to round steps, scales to 0.05 and rotations to 5°; hold Alt to drag
-freely. Click a handle without dragging to type an exact distance, angle or
-factor. Each change is one undo step. The gumball also works on parts: pick faces, edges
-or corners with Ctrl+Shift+click, or points after `PointsOn`, and drag. *View > Gumball alignment* lines it up
-with the view's construction plane or with the world axes. Turn it off in
-*View > Gumball*.
+A dot past an arrow tip extrudes; a square past it cuts solids with a selected flat
+curve; the ball to one side opens the gumball menu (so does a right click on any handle).
 
-Each view has its own construction plane. `CPlane3Pt` sets one through three
-points, `CPlaneObject` puts it on a flat face or curve, `CPlaneOrigin` and
-`CPlaneElevation` move it, and `CPlane View` (or *View > Reset construction
-plane*) goes back to the view's own plane. Typed coordinates are on the
-active construction plane.
+| Do this | On | It does |
+|---|---|---|
+| Tap Alt while dragging, or hold it at the release | any handle | works on a copy |
+| Ctrl-drag | arrow or plane square | extrudes |
+| Ctrl-drag | rotation arc | a straight loft from where the curve was to where it is turned |
+| Ctrl-drag | extrude dot | open extrusion |
+| Ctrl-drag | cut square | adds a boss |
+| Ctrl-drag | centre | moves the gumball alone |
+| Shift-drag | scale square | all three axes |
+| Shift-drag | plane square | scales in those two directions |
+| Shift-drag | extrude dot or cut square | both ways |
+| Click | a handle | type a value; Shift+Enter goes the other way. At a scale square, `2` is a factor, `10mm` a size, `+2mm` grows it |
+| Type a number and Enter | while dragging | holds the distance, the angle step or the factor |
+| Double-click and drag | a handle | moves (on an arc: turns) the gumball alone |
+
+Drags follow grid snap and Ortho when they are on, and object snaps with *Snappy
+dragging*. The menu has Reset, Auto reset, alignment (CPlane, object, world, view),
+Smooth dragging, Drag strength and more; `GumballSettings` chooses which handles show and
+their size. `GumballRelocate` places it by points; `GumballReset` puts it back. The
+gumball also works on parts: pick faces, edges or corners with Ctrl+Shift+click, or points
+after `PointsOn`. Each change is one undo step.
+
+## Construction planes
+
+Each view has its own construction plane, and typed coordinates are on it. `CPlane`
+takes a new origin, or one of: `All` (every view), `Curve` (square to a curve),
+`Elevation`, `Gumball`, `Object`, `Rotate`, `Surface`, `Through`, `View` (parallel to the
+screen), `World` (Top, Bottom, Front, Back, Left, Right), `3Point` (with `Vertical` or
+`ZAxis`), `Undo` and `Redo`. *View > Back to the view's own* drops it.
+
+`AutoAlignCPlane` (the *Auto CPlane* pane) puts the plane on the flat curve, edge or
+surface you select and takes it back afterwards: modes Object, World, View (Ctrl+R),
+`Locked` (Ctrl+1) and `Sticky`. `NamedCPlane` keeps planes (Save, Restore, Rename,
+Delete); `MPlane Attach` or `MPlane UseObjectPlane` ties one to an object.
+
+## Exact points
+
+- **Coordinates:** `x,y` or `x,y,z` on the construction plane; `w` in front for the world;
+  `r` or `@` from the last point; `dist<angle`; `dist<angle<elevation`; `x,y<elevation`;
+  `dist<N30dE` as a surveyor writes it. `40` holds a distance, `-5` steps of 5, `<30` an
+  angle.
+- **Formulas** work wherever a number does: `2m+5cm`, `10*sin(30degrees)`, `1-3/4`,
+  `sqrt(2)*10`, `<pi/6radians`.
+- **Point filters:** `.x`, `.y`, `.z`, `.xy`, `.xz`, `.yz` (`.wx` ... for the world) take those
+  coordinates from the next pick.
+- **One-time snaps,** typed at a point prompt or picked from the Osnap strip with Ctrl held:
+  `NoSnap`, `From`, `Between`, `Along`, `AlongParallel`, `PerpFrom`, `TanFrom`, `OnCrv`,
+  `OnSrf`, `OnPolysrf`, `OnMesh` (`POnCrv` and the like last until the command ends),
+  `Percent`.
 
 ## Fillets, corners and edges
 

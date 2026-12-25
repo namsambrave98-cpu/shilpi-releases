@@ -41,7 +41,7 @@ TEST_CASE("prefs: values out of range are refused") {
     if (f.key == "alert.seconds") CHECK(!setPrefText(p, f, "0"));
     if (f.key == "colour.selected") CHECK(!setPrefText(p, f, "300,0,0"));
     if (f.key == "mouse.wheel") CHECK(!setPrefText(p, f, "7"));
-    if (f.key == "gumball.radius") CHECK(!setPrefText(p, f, "big"));
+    if (f.key == "gumball.tiplength") CHECK(!setPrefText(p, f, "big"));
   }
   CHECK(p == Prefs{});
 }

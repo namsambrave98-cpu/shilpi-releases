@@ -641,10 +641,22 @@ bool App::viewCommand(const std::string& line) {
   if (h == "gumball") return onOff(gumballOn_, "Gumball"), true;
   if (h == "gumballalignment") {
     std::string a = arg(1);
-    if (a == "world") gumballAlign_ = GumballAlign::World;
-    else if (a == "cplane" || a == "construction") gumballAlign_ = GumballAlign::CPlane;
-    else gumballAlign_ = gumballAlign_ == GumballAlign::World ? GumballAlign::CPlane : GumballAlign::World;
-    print(gumballAlign_ == GumballAlign::World ? "Gumball follows the world axes" : "Gumball follows the construction plane");
+    static const char* ways[] = {"cplane", "world", "object", "view"};
+    static const char* says[] = {"the construction plane", "the world axes", "the object", "the view"};
+    int k = -1;
+    for (int i = 0; i < 4; ++i)
+      if (a == ways[i]) k = i;
+    if (a == "construction") k = 0;
+    if (k < 0) {  // Cycle: CPlane, Object, World, View
+      const int order[] = {0, 2, 1, 3};
+      int at = 0;
+      for (int i = 0; i < 4; ++i)
+        if (order[i] == int(gumballAlign_)) at = i;
+      k = order[(at + 1) % 4];
+    }
+    gumballAlign_ = GumballAlign(k);
+    gumball_.turnedFor.clear(), gumball_.placedFor.clear();
+    print(std::string("Gumball follows ") + says[k]);
     savePrefs();
     return true;
   }

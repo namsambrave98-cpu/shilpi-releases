@@ -597,8 +597,7 @@ bool App::moreCommand(const std::string& line) {
     applyFilterChange();
     return say("The selection filter lets nothing through; SelectionFilterToggle turns it off");
   }
-  if (h == "gumballreset") return gumball_.placedFor.clear(), say("The gumball is back on its objects");
-  if (h == "gumballrelocate") return say("Hold Ctrl and drag the gumball to where you want it; GumballReset puts it back");
+  if (h == "gumballreset") return gumball_.placedFor.clear(), gumball_.turnedFor.clear(), say("The gumball is back on its objects");
 
   // ---- windows
   if (h == "options" || h == "optionspage" || h == "gumballsettings" || h == "documentproperties" || h == "documentpropertiespage") {

@@ -137,14 +137,7 @@ std::vector<PrefField> build() {
   choice("nudge.along", "Move along", FIELD(nudgeAlong), {"Construction plane axes", "World axes", "View axes", "Surface UVN (control points)", "Control polygon (control points)"});
 
   page = "SmartTrack and Guides", section = "SmartTrack";
-  number("smart.delay", "Rest this long to track a point (ms)", FIELD(smartDelay), 50, 5000);
-  number("smart.max", "Most tracked points at once", FIELD(smartMax), 1, 50);
-  flag("smart.keep", "Keep tracked points until the command ends", FIELD(smartKeep));
-  flag("smart.origin", "Track the construction plane's origin", FIELD(smartOrigin));
-  flag("smart.ortho", "Smart ortho: track from the last picked point", FIELD(smartOrtho));
-  flag("smart.tanperp", "Smart tangents and perpendiculars at the last point", FIELD(smartTanPerp));
   section = "Looks";
-  flag("smart.dotted", "Dotted lines", FIELD(smartDotted));
   add("smart.coltanperp", "Tangent and perpendicular lines", FIELD(colTanPerp));
   add("smart.colpoint", "Tracked point", FIELD(colSmartPoint));
   add("smart.colactive", "Tracked point holding the cursor", FIELD(colSmartActive));
@@ -157,27 +150,22 @@ std::vector<PrefField> build() {
   flag("tip.relative", "Relative point and angle", FIELD(tipRelative));
   flag("tip.prompt", "Command prompt", FIELD(tipPrompt));
   flag("tip.quiet", "Autosuppress: only the most useful line", FIELD(tipQuiet));
-  flag("tip.gumball", "What a gumball handle does", FIELD(tipGumball));
   section = "Offset from the cursor (pixels)";
   number("tip.x", "X", FIELD(tipX), -300, 300);
   number("tip.y", "Y", FIELD(tipY), -300, 300);
 
   page = "Gumball", section = "Behaviour";
-  flag("gumball.rotateview", "Turn the view about the gumball", FIELD(gbRotateView));
-  choice("gumball.snapping", "Dragging", FIELD(gbSnapping), {"Snappy: takes object snaps", "Smooth: ignores object snaps"});
   section = "Colours";
   add("gumball.colx", "X axis", FIELD(colGbX));
   add("gumball.coly", "Y axis", FIELD(colGbY));
   add("gumball.colz", "Z axis", FIELD(colGbZ));
   add("gumball.colmenu", "Menu ball", FIELD(colGbMenu));
   section = "Sizes in pixels (0 turns a handle off)";
-  number("gumball.radius", "Gumball radius", FIELD(gbRadius), 30, 400);
   number("gumball.tiplength", "Tip length", FIELD(gbTipLength), 4, 60);
   number("gumball.tipwidth", "Tip width", FIELD(gbTipWidth), 2, 60);
   number("gumball.scalesize", "Scale handle", FIELD(gbScaleSize), 0, 40);
   number("gumball.planeat", "Plane location", FIELD(gbPlaneAt), 8, 300);
   number("gumball.planesize", "Plane size", FIELD(gbPlaneSize), 0, 100);
-  number("gumball.planeangle", "Plane visibility angle (degrees)", FIELD(gbPlaneAngle), 0, 90);
   number("gumball.axiswidth", "Axis thickness", FIELD(gbAxisWidth), 0, 12);
   number("gumball.arcwidth", "Arc thickness", FIELD(gbArcWidth), 0, 12);
   number("gumball.menuat", "Menu ball location", FIELD(gbMenuAt), 8, 300);
