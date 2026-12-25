@@ -245,7 +245,7 @@ void LayoutsUi::prepare(ViewPanel& v, int index) {
     render::storeCamera(v.cam, activeFrame_, *t.detail);
     const auto old = v.opt;
     v.opt = render::detailOptions(a_.doc_, t, pixelsPerMm() * ImGui::GetIO().DisplayFramebufferScale.x);
-    v.opt.printDisplay = old.printDisplay, v.opt.linetypes = old.linetypes, v.opt.showHidden = old.showHidden;
+    v.opt.printDisplay = old.printDisplay, v.opt.displayColors = old.displayColors, v.opt.linetypes = old.linetypes, v.opt.showHidden = old.showHidden;
   } else {
     v.opt.view = {0, 0, index};
   }
@@ -301,11 +301,11 @@ void LayoutsUi::drawDetail(ImDrawList* dl, const Object& o, ImVec2 p0, ImVec2 av
   cam.crop = render::Camera::Crop{(p.x - a.x) / fw, (p.y - a.y) / fh, (q.x - a.x) / fw, (q.y - a.y) / fh};
   char key[200];
   std::snprintf(key, sizeof key, "%llu %u %u %.4f %.4f %.4f %.4f %d %d", (unsigned long long)a_.doc_.changeCounter(), w, h, a.x - p.x, a.y - p.y,
-                fw, fh, int(a_.printDisplay_), int(a_.linetypeDisplay_));
+                fw, fh, int(a_.printDisplay_) + 2 * int(a_.printColors_), int(a_.linetypeDisplay_));
   if (s.key != key) {                                // drawing every detail every frame would be slow
     s.key = key;
     render::DisplayOptions opt = render::detailOptions(a_.doc_, o, pixelsPerMm() * fb);
-    opt.printDisplay = a_.printDisplay_, opt.linetypes = a_.linetypeDisplay_;
+    opt.printDisplay = a_.printDisplay_, opt.displayColors = !a_.printColors_, opt.linetypes = a_.linetypeDisplay_;
     s.vr->resize(w, h);
     s.vr->render(a_.doc_, cam, opt);
   }

@@ -1,5 +1,14 @@
 # Changes
 
+## Next
+- Layouts and printing: title blocks (`AddTitleBlock`, `LayoutUserText`, CSV), projected details
+  (`FromDetail`), views to details and back, scales in feet and inches, SVG, PNG and JPG pages, a
+  file for every layout, black only, notes on the paper and saved print settings. Fixed: blocks on
+  pages printed without their texts, imported pages showed the wrong block or scale, drawing sheets
+  came out wrong outside mm, shaded prints showed the selection, locked details could be rescaled,
+  page numbers were those of the open page, and dimensions lost their detail's scale. The 2D plot
+  scale is true in any unit.
+
 ## 0.4.0 (25 Dec 2026)
 - 2D: DWG saving fixes, older CAD (SHX) fonts, mixed formatting inside one text, real tables
   (TABLEOBJECTS, off), more script and command line checks. PURGE keeps what only sheets use.

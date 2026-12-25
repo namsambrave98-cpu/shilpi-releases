@@ -3,6 +3,7 @@
 // ShowDir and ShowEnds, ViewCaptureToFile and the command-line helpers.
 #include "app.hpp"
 
+#include <akriti/layouts.hpp>
 #include <akriti/geometry.hpp>
 #include <akriti/render/offscreen.hpp>
 #include <akriti/surfaces.hpp>
@@ -669,22 +670,60 @@ bool App::viewCommand(const std::string& line) {
   if (h == "sketchonview") return sketchOnView(), true;
   if (h == "sketchboard") return openSketch(), true;
   if (h == "viewcapturetofile") {
-    double scaleBy = 1;
+    // ViewCaptureToFile [file.png|.jpg] [2 = twice the size | 1920x1080] [Transparent] [NoGrid] [NoAxes] [300dpi]
+    double scaleBy = 1, dots = 0;
+    Capture as;
     std::string path;
     for (std::size_t i = 1; i < w.size(); ++i) {
       char* end = nullptr;
-      double d = std::strtod(w[i].c_str(), &end);
-      if (end && *end == 0 && d > 0) scaleBy = d;
+      const std::string t = lower(w[i]);
+      const double d = std::strtod(t.c_str(), &end);
+      int x = 0, y = 0, used = 0;
+      if (std::sscanf(t.c_str(), "%dx%d%n", &x, &y, &used) == 2 && used == int(t.size()) && x > 0 && y > 0) as.width = x, as.height = y;
+      else if (t == "transparent" || t == "transparent=yes") as.transparent = true;
+      else if (t == "nogrid" || t == "grid=no") as.grid = false;
+      else if (t == "noaxes" || t == "axes=no") as.axes = false;
+      else if (end && std::string(end) == "dpi" && d > 0) dots = d;
+      else if (end && *end == 0 && d > 0) scaleBy = d;
       else path += (path.empty() ? "" : " ") + w[i];
     }
-    if (path.empty()) {
-      path = freePicturePath(AK_APP_NAME " capture");
-    }
-    if (lower(std::filesystem::path(path).extension().string()) != ".png") path += ".png";
+    if (path.empty()) path = freePicturePath(AK_APP_NAME " capture");
+    std::string kind = lower(std::filesystem::path(path).extension().string());
+    if (kind != ".png" && kind != ".jpg" && kind != ".jpeg") path += ".png", kind = ".png";
     try {
+      const ViewContext at = doc_.view();
+      if (const Layout* l = at.layout && !at.detail ? doc_.layout(at.layout) : nullptr) {
+        // A page: as it prints, with what its details show.
+        layouts::PrintOptions o;
+        o.dpi = as.width > 0 ? std::min(as.width / l->width, as.height / l->height) * 25.4 : dots > 0 ? dots : 150 * scaleBy;
+        const auto page = layouts::draw(doc_, l->id, o);
+        layouts::exportPages(doc_, {page}, path, o);
+        print("Saved a picture of " + l->name + " to " + path);
+        if (const std::string note = layouts::notes({page}); !note.empty()) print(note);
+        return true;
+      }
+      if (as.transparent && kind != ".png") as.transparent = false, print("A JPG has no transparent parts; use .png for that");
       int pw = 0, ph = 0;
-      const auto px = pictureOf(v, scaleBy, pw, ph);
-      if (px.empty() || !render::writePng(path, px, pw, ph)) throw std::runtime_error("could not write the file");
+      const auto px = pictureOf(v, scaleBy, pw, ph, &as);
+      if (px.empty()) throw std::runtime_error("the picture could not be made");
+      if (kind == ".png") {
+        if (!render::writePng(path, px, pw, ph)) throw std::runtime_error("could not write the file");
+      } else {
+        // The picture as a page of its own size.
+        layouts::PrintOptions o;
+        o.dpi = dots > 0 ? dots : 96;
+        layouts::Page page;
+        page.width = pw * 25.4 / o.dpi, page.height = ph * 25.4 / o.dpi;
+        auto rgb = std::make_shared<std::vector<std::uint8_t>>();
+        rgb->reserve(std::size_t(pw) * std::size_t(ph) * 3);
+        for (std::size_t i = 0; i + 3 < px.size(); i += 4) rgb->insert(rgb->end(), {px[i], px[i + 1], px[i + 2]});
+        layouts::Item it;
+        it.kind = layouts::Item::Image, it.w = page.width, it.h = page.height, it.pxW = pw, it.pxH = ph, it.rgb = rgb;
+        layouts::Group g;
+        g.items.push_back(it);
+        page.groups.push_back(g);
+        layouts::exportPages(doc_, {page}, path, o);
+      }
       print("Saved " + std::to_string(pw) + " x " + std::to_string(ph) + " picture of " + v.title + " to " + path);
     } catch (const std::exception& e) {
       print(std::string("ViewCaptureToFile: ") + e.what());

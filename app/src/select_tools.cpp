@@ -414,6 +414,7 @@ void App::useValues(const std::map<std::string, std::string>& s) {
   n("ui.panelSplit", panelSplit_);
   n("view.border", render::Camera::extentsBorder);
   b("view.printdisplay", printDisplay_);
+  b("view.printcolors", printColors_);
   b("view.linetypes", linetypeDisplay_);
   if (auto it = s.find("view.printthickness"); it != s.end() && std::atof(it->second.c_str()) > 0) printThickness_ = float(std::atof(it->second.c_str()));
   if (auto it = s.find("print.options"); it != s.end()) printPrefs_ = it->second;
@@ -514,6 +515,7 @@ std::map<std::string, std::string> App::prefValues() const {
   n("ui.panelWidth", rightWidth_);
   n("view.border", render::Camera::extentsBorder);
   b("view.printdisplay", printDisplay_);
+  b("view.printcolors", printColors_);
   b("view.linetypes", linetypeDisplay_);
   s["view.printthickness"] = std::to_string(printThickness_);
   s["print.options"] = printPrefs_;
