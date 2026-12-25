@@ -568,7 +568,7 @@ void CommandRegistry::add(CommandDef def) {
       "OffsetCrvOnSrf", "OffsetMultiple", "OffsetNormal", "ShortPath", "Smooth", "Weight", "ArraySrf",
       // meshes and SubD
       "OffsetMesh", "ExtrudeMesh", "MultiPipe", "Weld", "Unweld", "SubdivideMesh", "TriangulateNonPlanarQuads",
-      "AlignVertices", "SplitMeshEdge", "ShrinkWrap", "CollapseMeshFacesByArea", "CollapseMeshFacesByAspectRatio",
+      "AlignVertices", "SplitMeshEdge", "ShrinkWrap", "ReduceMesh", "CollapseMeshFacesByArea", "CollapseMeshFacesByAspectRatio",
       "CollapseMeshFacesByEdgeLength", "ExtractConnectedMeshFaces", "ExtractMeshFacesByArea",
       "ExtractMeshFacesByAspectRatio", "ExtractMeshFacesByDraftAngle", "ExtractMeshFacesByEdgeLength"};
   if (!def.preview && shownByRunning.count(def.name))

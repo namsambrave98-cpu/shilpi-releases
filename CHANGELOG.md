@@ -1,6 +1,8 @@
 # Changes
 
 ## Next
+- Added: Smooth works on meshes and SubD; Sweep1 and Sweep2 can rebuild or refit their curves; UnrollSrf says when the
+  flat pieces differ in area; ReduceMesh has a preview.
 - Added: Crease and RemoveCrease work on mesh edges; InsertEdge takes a Distance; ExtrudeMesh takes a Direction;
   mesh and SubD primitives take Diameter, BothSides or Center.
 - Added: Loft and Sweep1 can keep seams and directions as drawn (Seams=AsDrawn), and Loft can turn one curve round
