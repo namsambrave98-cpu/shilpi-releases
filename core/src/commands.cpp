@@ -1285,7 +1285,7 @@ CommandSession::Status CommandSession::feedPoint(const Vec3& pIn) {
   if (in->kind != InputKind::Point) {
     // A click while a number is wanted: the distance from the prompt's own place or the last point, or for an angle
     // or a ratio, two clicks measured about it.
-    if (in->kind == InputKind::Number && lastPoint_) {
+    if (in->kind == InputKind::Number && lastPoint_ && !in->typedOnly) {
       if ((in->measure == InputSpec::Measure::Angle || in->measure == InputSpec::Measure::Ratio) && !refPoint_) {
         if ((p - in->from.value_or(*lastPoint_)).length() > 1e-9) refPoint_ = p;
         return status_;
@@ -1351,7 +1351,7 @@ std::vector<ObjectId> CommandSession::pickObjects(const std::vector<ObjectId>& g
 
 std::optional<double> CommandSession::measured(const Vec3& p) const {
   auto* in = currentInput();
-  if (!in || in->kind != InputKind::Number || !lastPoint_) return std::nullopt;
+  if (!in || in->kind != InputKind::Number || !lastPoint_ || in->typedOnly) return std::nullopt;
   if (in->measure == InputSpec::Measure::Distance) return (p - in->from.value_or(*lastPoint_)).length() * in->clickScale;
   if (in->measure == InputSpec::Measure::OffAxis) {
     std::vector<Vec3> at;
@@ -1505,7 +1505,7 @@ void CommandSession::meshNewShapes() {
 CommandSession::Status CommandSession::execute() {
   CommandContext ctx(doc_, workPlane(), values_, print_);
   if (def_->next) ctx.setFlow(keys_, options_, startCPlane_, view);
-  else ctx.setPicks(options_);
+  else ctx.setPicks(options_), ctx.setView(view);
   const bool modifies = def_->modifiesDocument;
   // What does not change the model has nothing to put back, and may be writing a file.
   const work::Stop stop = modifies ? work::Stop::Allowed : work::Stop::No;
@@ -1561,12 +1561,33 @@ CommandSession::Status CommandSession::execute() {
     if (modifies) doc_.rollback();
     say(def_->name + ": " + e.what());
     status_ = Status::Failed;
+    // A shape that could not be made from its last point keeps the picks before it.
+    if (dynamic_cast<const GeometryError*>(&e) && !scripted_ && !replaying_ && askLastAgain()) status_ = Status::Collecting;
   } catch (...) {
     if (modifies) doc_.rollback();
     say(def_->name + ": the geometry kernel reported an error");
     status_ = Status::Failed;
   }
   return status_;
+}
+
+bool CommandSession::askLastAgain() {
+  const std::size_t n = def_->next ? values_.size() : index_;
+  if (n == 0 || n > values_.size() || !std::holds_alternative<Vec3>(values_[n - 1])) return false;
+  std::optional<Vec3> before;
+  for (std::size_t i = 0; i + 1 < n; ++i)
+    if (auto* p = std::get_if<Vec3>(&values_[i])) before = *p;
+  if (!before) return false;  // one point is no work to lose
+  ++stamp_;
+  if (def_->next) {
+    keys_.pop_back(), values_.pop_back(), step_.reset();
+    status_ = Status::Collecting;
+    refreshStep();
+  } else {
+    values_[--index_] = std::monostate{};
+  }
+  lastPoint_ = before;
+  return currentInput() != nullptr;
 }
 
 std::vector<ObjectId> CommandSession::replay(Document& doc, const CommandDef& def, std::vector<InputValue> values,

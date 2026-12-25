@@ -83,6 +83,7 @@ struct InputSpec {
   std::optional<std::pair<Vec3, Vec3>> alongLine;  // Point: held on this line (a point on it, its direction)
   TopoDS_Shape onShape;                  // Point: held on this curve or surface
   std::optional<Vec3> from;              // Point: the rubber band starts here, not at the last point. Number: a click measures from here
+  bool typedOnly = false;                // Number: a click means nothing here (a conic's rho)
   bool rubberBand = true;                // Point: draw the line from the last point
   bool window = false;                   // show the options in a window as well (Make2D, Hatch, TextObject)
   // The last look at a result before Enter accepts it. A command line that already gave every answer goes on past it.
@@ -248,6 +249,7 @@ class CommandContext {
     keys_ = std::move(keys), options_ = std::move(options), startCPlane_ = startCPlane, view_ = view;
   }
   const ViewInfo& view() const { return view_; }
+  void setView(const ViewInfo& v) { view_ = v; }
 
   // Add a shape on the current layer and select it; returns its id.
   ObjectId addResult(const NamedShape& s, const std::string& name = "");
@@ -459,6 +461,7 @@ class CommandSession {
 
  private:
   Status feedToken(const std::string& tok);
+  bool askLastAgain();
   Status advance();
   void skipUnasked();
   void feedTokens(const std::vector<std::string>& toks, std::size_t first);

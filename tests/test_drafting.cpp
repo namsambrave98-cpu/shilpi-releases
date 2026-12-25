@@ -63,7 +63,7 @@ TEST_CASE("split makes two pieces, extend adds length") {
   Document d;
   auto a = run1(d, "Line 0,0 100,0");
   auto b = run1(d, "Line 25,-5 25,5");
-  auto out = CommandSession::runLine(d, "Split #" + std::to_string(b) + " enter #" + std::to_string(a) + " enter");
+  auto out = CommandSession::runLine(d, "Split #" + std::to_string(a) + " enter #" + std::to_string(b) + " enter");
   REQUIRE(out.size() == 2);
   double l0 = geom::length(d.get(out[0])->shape), l1 = geom::length(d.get(out[1])->shape);
   CHECK(l0 + l1 == doctest::Approx(100));

@@ -138,7 +138,7 @@ ObjectId loft(Document& d, const char* a, const char* b) {
 }
 // Cuts surface s with another object and keeps the piece that `keep` picks.
 ObjectId cut(Document& d, ObjectId s, ObjectId with, const std::function<bool(const TopoDS_Shape&)>& keep) {
-  const auto pieces = run(d, "Split " + ref(with) + " enter " + ref(s) + " enter");
+  const auto pieces = run(d, "Split " + ref(s) + " enter " + ref(with) + " enter");
   run(d, "Delete " + ref(with) + " enter");
   ObjectId r = 0;
   for (auto id : pieces) {
@@ -937,7 +937,7 @@ TEST_CASE("Chains of edges: MatchSrf and BlendSrf along several surfaces at once
   const auto strip = loft(d, kA, kB);
   const auto w1 = one(d, "ExtrudeCrv " + ref(one(d, "Line 30,-20,-50 33,90,-50")) + " enter 200 No");
   const auto w2 = one(d, "ExtrudeCrv " + ref(one(d, "Line 70,-20,-50 64,90,-50")) + " enter 200 No");
-  const auto pieces = run(d, "Split " + ref(w1) + " " + ref(w2) + " enter " + ref(strip) + " enter");
+  const auto pieces = run(d, "Split " + ref(strip) + " enter " + ref(w1) + " " + ref(w2) + " enter");
   run(d, "Delete " + ref(w1) + " " + ref(w2) + " enter");
   REQUIRE(pieces.size() == 3);
   std::vector<Edge> all;

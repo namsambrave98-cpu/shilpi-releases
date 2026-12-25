@@ -40,11 +40,6 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 
 ### Faults: wrong output or lost data
 
-- A shape that fails at the last pick (three points in a line, say) ends the command and loses every pick; it should say why and ask for that point again [High] - core/src/commands.cpp, `execute`
-- HandleCurve: with an odd number of points the last one is dropped without a word [Medium] - core/src/curve_commands.cpp
-- Points: the preview joins the points with lines, though separate points are made [Medium] - app/src/app.cpp, `previewLines`
-- Conic: a click at the rho prompt answers with a distance, which means nothing there and usually fails [Medium] - core/src/modelling_commands.cpp
-- Divide by Length on a closed curve puts two points in one place when the length divides it exactly [Low] - core/src/modelling.cpp, `divideLength`
 
 ### High
 
@@ -89,17 +84,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 
 ### Faults: wrong output or lost data
 
-- SoftEditCrv replaces the curve by one through 48 to 1200 sampled points: its control points are lost and corners are smoothed [High] - core/src/curve_commands.cpp, `soft`
-- Section and SectionZ: one object the plane does not reach cancels the results of all; Contour does the same [High] - core/src/builtin_commands.cpp; core/src/surfaces.cpp, `contour`
-- Section and Contour of surfaces and solids: separate loops come out as one object, and later curve commands read only the first (meshes are right in Contour) [High] - core/src/geometry.cpp, `section`
-- Silhouette and MeshOutline look along the construction plane normal, not the view, so in Perspective they always give the top outline [High] - core/src/builtin_commands.cpp; core/src/mesh_commands.cpp
-- Split asks for the cutters first and then the objects; anything selected beforehand becomes the cutter, the reverse of Rhino [High] - core/src/builtin_commands.cpp
-- CreateUVCrv and ApplyCrv work in raw surface parameters: a cylinder unrolls 6.28 wide whatever its size, so a pattern drawn to size cannot be applied [High] - core/src/surfaces.cpp
-- ApplyCrv, OffsetCrvOnSrf and OffsetNormal sample a fixed number of points (80, 60, 32 to 400) and fit one smooth curve: corners are rounded off [Medium] - core/src/surfaces.cpp; core/src/modelling.cpp; core/src/curve_commands.cpp
-- CloseCrv: MoveEnd on a polyline or joined curve silently adds a line instead; one curve that is already closed cancels the run [Medium] - core/src/modelling.cpp
-- MatchCrvDir asks in the opposite order to Rhino, so with a reference selected beforehand the wrong curve is reversed [Medium] - core/src/modelling_commands.cpp
-- SubCrv on a closed curve cannot keep the part across the seam, and turns a joined curve into one NURBS curve [Medium] - core/src/everyday_commands.cpp
-- ExtractPt gives only corner points; Rhino gives the control points [Medium] - core/src/everyday_commands.cpp
+- OffsetCrvOnSrf samples a fixed number of points and fits one smooth curve: corners are rounded off [Medium] - core/src/modelling.cpp
 - Fillet, Chamfer and Connect with ExtendArcsBy=Arc extend a free-form curve by an arc of its end curvature, which is neither of Rhino's ways [Medium] - core/src/curve_chain.cpp
 - Intersect: no path for meshes was found though its filter takes them; MeshIntersect works (not run) [Medium] - core/src/surfaces.cpp
 
