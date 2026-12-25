@@ -37,10 +37,10 @@ TopoDS_Shape conic(const Vec3& start, const Vec3& apex, const Vec3& end, double 
 // with none given, the ends that are nearest each other.
 TopoDS_Shape arcBlend(const TopoDS_Shape& c1, const TopoDS_Shape& c2, const Vec3* near1 = nullptr, const Vec3* near2 = nullptr,
                       double ratio = 1);   // the first arc's reach against the second's
-// Curve that joins two curves at ends chosen in the same way, matching tangency or tangency and
-// curvature. bulge scales the tangent lengths.
-TopoDS_Shape blendCrv(const TopoDS_Shape& c1, const TopoDS_Shape& c2, bool curvature, double bulge = 1.0,
-                      const Vec3* near1 = nullptr, const Vec3* near2 = nullptr);
+// Curve that joins two curves at ends chosen in the same way. Each end matches its curve in position (0),
+// tangency (1), curvature (2) or the change of curvature (3).
+TopoDS_Shape blendCrv(const TopoDS_Shape& c1, const TopoDS_Shape& c2, int first, int second, double bulge = 1.0, const Vec3* near1 = nullptr,
+                      const Vec3* near2 = nullptr);
 // Close an open curve, by a straight segment or by moving its end to its start.
 TopoDS_Shape closeCrv(const TopoDS_Shape& c, bool moveEnd);
 // Points that split a curve into `segments` equal lengths (ends included on open curves).

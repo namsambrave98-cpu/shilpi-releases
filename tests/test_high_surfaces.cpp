@@ -4,11 +4,16 @@
 
 #include <doctest.h>
 
+#include <BRepAdaptor_Curve.hxx>
 #include <BRep_Tool.hxx>
 #include <TopExp_Explorer.hxx>
 #include <TopoDS.hxx>
+#include <TopoDS_Edge.hxx>
 #include <TopoDS_Vertex.hxx>
 #include <gp_Pnt.hxx>
+#include <gp_Vec.hxx>
+
+#include <cmath>
 
 #include <string>
 
@@ -176,4 +181,47 @@ TEST_CASE("Split a surface along its isocurves") {
   double all = 0;
   for (auto id : pieces) all += geom::area(d.get(id)->shape);
   CHECK(all == doctest::Approx(200).epsilon(0.001));
+}
+
+TEST_CASE("BlendCrv takes a continuity for each end, up to G3") {
+  Document d;
+  auto a = run(d, "Circle 0,0 10")[0];
+  d.clearSelection();
+  auto arc = run(d, "Arc 0,0 10,0 0,10")[0];
+  d.remove(a);
+  auto other = run(d, "Line 0,30 -20,30")[0];
+  auto blend = [&](const std::string& options) {
+    d.clearSelection();
+    const auto id = run(d, "BlendCrv " + ref(arc) + " " + ref(other) + " " + options)[0];
+    const TopoDS_Edge e = TopoDS::Edge(TopExp_Explorer(d.get(id)->shape, TopAbs_EDGE).Current());
+    BRepAdaptor_Curve c(e);
+    gp_Pnt p;
+    gp_Vec d1, d2;
+    c.D2(c.FirstParameter(), p, d1, d2);
+    const double k = d1.Crossed(d2).Magnitude() / std::pow(d1.Magnitude(), 3);
+    const int degree = c.Degree();
+    d.remove(id);
+    return std::pair<double, int>{k, degree};
+  };
+  CHECK(blend("Curvature 1").first == doctest::Approx(0.1).epsilon(0.001));
+  CHECK(blend("G3 1").first == doctest::Approx(0.1).epsilon(0.001));
+  CHECK(blend("G3 1").second == 7);
+  CHECK(blend("Position 1").second == 1);
+  CHECK(blend("Curvature 1 SecondEnd=Position").second == 3);
+
+  // G3 at the arc's end: the third derivative by length is the circle's, straight back along the tangent.
+  d.clearSelection();
+  const auto id = run(d, "BlendCrv " + ref(arc) + " " + ref(other) + " G3 1")[0];
+  BRepAdaptor_Curve c(TopoDS::Edge(TopExp_Explorer(d.get(id)->shape, TopAbs_EDGE).Current()));
+  for (double u : {c.FirstParameter(), c.LastParameter()}) {
+    gp_Pnt p;
+    gp_Vec d1, d2, d3;
+    c.D3(u, p, d1, d2, d3);
+    const double v = d1.Magnitude();
+    const gp_Vec t = d1 / v, k = (d2 - t * d2.Dot(t)) / (v * v);
+    const double dv = d2.Dot(t), ddv = d3.Dot(t) + (d2.Dot(d2) - dv * dv) / v;
+    const gp_Vec j = (d3 - k * (3 * v * dv) - t * ddv) / (v * v * v);
+    const bool onArc = k.Magnitude() > 0.05;
+    CHECK(j.Magnitude() == doctest::Approx(onArc ? 0.01 : 0.0).epsilon(0.001));
+  }
 }

@@ -1,6 +1,7 @@
 # Changes
 
 ## Next
+- Added: BlendCrv matches Position, Tangency, Curvature or G3, chosen for each end (SecondEnd), and can Join.
 - Added: Split cuts a surface along its isocurves through picked points (Isocurve), and has Shrink.
 - Added: ArcBlend has Ratio and Join; FilletSrf and ChamferSrf have Trim=No and a preview.
 - Added: Smooth works on meshes and SubD; Sweep1 and Sweep2 can rebuild or refit their curves; UnrollSrf says when the

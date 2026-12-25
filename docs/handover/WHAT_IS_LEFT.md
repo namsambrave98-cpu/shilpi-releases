@@ -86,7 +86,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - Trim: acts on what you click now; nothing is cut on screen until the last Enter, and ApparentIntersections, ExtendCuttingLines, Line and Shift to extend are missing. Curves always cut along the construction plane normal [High] - core/src/builtin_commands.cpp
 - Split: ApparentIntersections, Isocurve and Shrink are missing [Medium] - core/src/builtin_commands.cpp
 - Fillet: ExtendOtherCurvesBy, a preview, surface edges and going on to the next pair are missing [High] - core/src/curve_commands.cpp
-- BlendCrv: takes the ends you click now; continuity for each end (G0 to G4), draggable handles, preview, Trim, Join, Flip and Edit are missing. `Blend` is only another name for it [High] - core/src/modelling_commands.cpp
+- BlendCrv: takes the ends you click, G0 to G3 for each end and Join now; G4, draggable handles, Trim, Flip and Edit are missing. `Blend` is only another name for it [Medium] - core/src/modelling_commands.cpp
 - Extend: acts on the curve under the cursor now; boundary objects first, several ends a run, Join modes, Arc by Center or ToPoint, Undo and edges are missing [High] - core/src/curve_commands.cpp
 - Rebuild: DeleteInput, PointCountV and the largest deviation work now; no window with the present counts, preview, separate V degree, layer or master curve [Medium] - core/src/builtin_commands.cpp
 - CrvSeam: several selected curves and Flip now; no arrows or seam points to drag, no Automatic or Natural. Needed before Loft and Sweep [Medium] - core/src/nurbs_edit_commands.cpp
