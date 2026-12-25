@@ -177,3 +177,35 @@ TEST_CASE("formatted text: any codes at all") {
     REQUIRE((k.raw.empty() || plainText(k.raw, true) == k.text));
   }
 }
+
+TEST_CASE("formatted text: signs and lines typed with %% in a single line text") {
+  Entity e;
+  e.type = EType::Text;
+  typeWords(e, "\xC3\x98" "12 at 45%%d");
+  CHECK(e.text == "\xC3\x98" "12 at 45\xC2\xB0");
+  CHECK(e.raw.empty());
+  Entity u;
+  u.type = EType::Text;
+  typeWords(u, "%%uPlan%%u view");
+  CHECK(u.text == "Plan view");
+  CHECK(u.raw == "%%uPlan%%u view");
+}
+
+TEST_CASE("draft PURGE keeps what only a sheet uses") {
+  MemDb db;
+  Tables t;
+  for (const char* n : {"OnSheet", "Spare"}) { LayerDef l; l.name = n; t.layers.push_back(l); }
+  LayoutDef sheet;
+  sheet.name = "A3";
+  t.layouts.push_back(sheet);
+  db.setTables(t);
+  Entity e = makeLine({0, 0}, {1, 0});
+  e.props.layer = "OnSheet";
+  db.space = "A3";
+  db.add(e);
+  db.space = "";
+  Tables k = db.tables();
+  const auto gone = dropUnused(k, db, "layer");
+  REQUIRE(gone.size() == 1);
+  CHECK(gone[0].second == "Spare");
+}

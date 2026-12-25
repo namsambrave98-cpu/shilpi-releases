@@ -463,6 +463,14 @@ std::vector<std::uint8_t> ToolBox::picture(const json& a) {
   q.turn = number(a, "turn", 0, -3600, 3600);
   q.width = int(number(a, "width", q.width, 200, 1600));
   q.height = int(number(a, "height", q.height, 200, 1600));
+  if (a.contains("window")) {
+    const json& w = a["window"];
+    auto corner = [](const json& p) { return p.is_array() && p.size() == 2 && p[0].is_number() && p[1].is_number(); };
+    if (!w.is_array() || w.size() != 2 || !corner(w[0]) || !corner(w[1])) throw ToolError("\"window\" is two corners of the 2D drawing, [[x,y],[x,y]]");
+    q.window = {w[0][0].get<double>(), w[0][1].get<double>(), w[1][0].get<double>(), w[1][1].get<double>()};
+    if (!a.contains("view")) q.view = "draft";
+    if (q.view != "draft") throw ToolError("\"window\" goes with the view \"draft\"");
+  }
   if (!q.drawn.empty() && !a.contains("view")) q.view = "draft";
   if (q.view == "draft" || lower(q.view).rfind("page:", 0) == 0) return flatPicture(host_, q);
   // A page may be open; the views show the model all the same.

@@ -10,6 +10,7 @@ On Windows it is in Shilpi's `bin` folder: `shilpi-cli.exe`.
 ```sh
 shilpi-cli script house.js -o house.akr -o house.ifc -o house.png   # run a script, write what it made
 shilpi-cli script fix.js -i old.dwg -o new.dwg                      # change a file
+shilpi-cli draft "line 0,0 100,0 100,50" "circle 50,50 10" -o a.dwg  # 2D command lines as they are typed
 shilpi-cli eval "cad.Box([0,0,0],[600,300],18).volume"              # one line
 shilpi-cli convert plan.dwg plan.akr                                # any format to any other
 shilpi-cli see house.akr plan.png draft                             # a picture: perspective, top ..., draft, page:NAME
@@ -20,6 +21,7 @@ shilpi-cli help                                                     # what a scr
 
 - `-i` and `-o` can be given more than once. The ending says the format. Reads akr, dwg, dxf, akd,
   3dm, step, iges, stl, obj, ply. Writes the same and ifc, pdf, svg, png.
+- `-o` does not write over the file from `-i` unless `--in-place` is given; the old one then stays beside it as `.bak`.
 - What a script prints and returns goes to standard output, what was made to standard error:
   `made #1-3 d1` means the 3D objects 1 to 3 and the 2D object 1. `--json` gives all of it on one line.
 - An error names the line of the script, what was wrong and the arguments the command takes. The
@@ -48,13 +50,26 @@ objects({layer:'Wood'}).map(o => [o.name, o.volume])               // the last v
 | `find('words')`, `nodes('words')` | Commands and their arguments; node types and their ports |
 | `objects({layer, kind, name, ifc, visible})`, `draft.objects({type, layer, text, block})` | Objects, or a function that picks them |
 | `o.kind layer name color box center volume area length faces edges normal text ifc level info` | What an object is. `layer`, `name`, `color` and `text` can be set |
+| `draft.objects({in: [[x,y],[x,y]], crossing: true})` | What lies in a window, wholly or also partly. `text` also looks in the attributes of blocks |
+| `draft.type('line 0,0 100,0')` | Command lines as they are typed; a space is Enter. Gives `{made, said}`, `said` with each question and its answer |
+| `draft.shapes(list)` | For each outline: closed, length, area, direction, where it crosses itself, points given twice |
+| `draft.loops(list, {gap})` | Closed outlines made of loose lines and arcs, chains that stay open, the gaps between loose ends, and places where more than two meet. `gap` joins ends that far apart |
+| `draft.unused()` | Layers, blocks, styles and line types that nothing uses |
 | `selected()`, `select(list)`, `layer(name, {...})`, `draft.layer(name, {...})`, `draft.space(layout)`, `plane('front')` | The selection, layers, the 2D layout and the working plane |
 | `model()`, `graph()`, `graph.edit([...])` | A summary of the file; the node graph |
 | `open(path)`, `save(path)`, `exportTo(path, {objects, from})` | Files |
-| `picture(path, {view, ids, style, width, height})`, `readText`, `writeText`, `args` | Only on the command line |
+| `picture(path, {view, ids, window, style, width, height})`, `readText`, `writeText`, `args` | Only on the command line |
 
 Lengths are in mm. A script is one step: when it fails, nothing of it stays. Objects are written `#5`
 in 3D and `d5` in 2D; a line drawn on one side is there on the other.
+
+Before a drawing goes to the laser:
+
+```js
+const l = draft.loops({layer: 'CUT'})
+print(l.closed.length + ' outlines, ' + l.open.length + ' open', l.gaps)
+draft.shapes({layer: 'CUT'}).filter(s => s.crosses_itself || s.double_points)
+```
 
 `examples/house.js` and `examples/variants.js` are whole scripts to start from.
 

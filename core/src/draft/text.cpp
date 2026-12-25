@@ -422,7 +422,18 @@ void typeWords(Entity& e, const std::string& typed) {
     const auto end = typed.find_first_of(";\\\n", i + 2);
     codes = end != std::string::npos && typed[end] == ';' && end > i + 2 && end < i + 82;
   }
-  if (!codes) return changeWords(e, typed);
+  if (!codes) {
+    if (typed.find("%%") == std::string::npos) return changeWords(e, typed);
+    // %%c %%d %%p for signs, %%u and %%o for lines under and over it.
+    const bool multi = e.type != EType::Text && e.type != EType::AttDef;
+    const std::string own = rawText(typed, multi, false), words = plainText(own, multi);
+    if (!e.raw.empty()) return changeWords(e, words);
+    e.text = words;
+    // Codes for signs only: the words hold them all.
+    for (std::size_t i = own.find("%%"); i != std::string::npos; i = own.find("%%", i + 3))
+      if (i + 2 < own.size() && !std::strchr("cCdDpP", own[i + 2])) { e.raw = own; break; }
+    return;
+  }
   std::string raw;
   for (char c : typed) if (c == '\n') raw += "\\P"; else raw += c;
   e.raw = raw, e.text = plainText(raw, true);

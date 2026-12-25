@@ -31,6 +31,14 @@ MemDb& database(Host& h) {
   return *d;
 }
 
+Entity makeRect(const Box2& b) {
+  Entity e;
+  e.type = EType::Polyline;
+  e.closed = true;
+  e.v = {{b.lo}, {P2{b.hi.x, b.lo.y}}, {b.hi}, {P2{b.lo.x, b.hi.y}}};
+  return e;
+}
+
 std::string num(double v) {
   char b[40];
   std::snprintf(b, sizeof b, "%.12g", v);
@@ -312,13 +320,33 @@ json draftObjects(Host& h, const json& f) {
   const std::string type = lower(str(f, "type", str(f, "kind"))), layer = str(f, "layer"), text = lower(str(f, "text")), block = str(f, "block");
   const bool all = flag(f, "all");
   json out = json::array();
+  std::vector<P2> window;
+  if (f.contains("in")) {
+    const json& w = f["in"];
+    if (!w.is_array() || w.size() < 2) throw ToolError("\"in\" is two corners [[x,y],[x,y]] or the corners of an outline");
+    for (auto& p : w) window.push_back(pointFrom(p));
+    if (window.size() == 2) window = {window[0], {window[1].x, window[0].y}, window[1], {window[0].x, window[1].y}};
+  }
+  const bool crossing = flag(f, "crossing");
+  auto says = [&](const Entity& e) {
+    if (lower(e.text).find(text) != std::string::npos) return true;
+    return std::any_of(e.attribs.begin(), e.attribs.end(), [&](auto& a) { return lower(a.value).find(text) != std::string::npos; });
+  };
   auto from = [&](const std::vector<Id>& ids) {
     for (Id id : ids) {
       const Entity& e = *db.get(id);
       if (!type.empty() && lower(friendly(e.type)) != type && lower(typeName(e.type)) != type) continue;
       if (!layer.empty() && !sameName(e.props.layer, layer)) continue;
       if (!block.empty() && !sameName(e.block, block)) continue;
-      if (!text.empty() && lower(e.text).find(text) == std::string::npos) continue;
+      if (!text.empty() && !says(e)) continue;
+      if (!window.empty()) {
+        const Box2 b = db.box(id);
+        if (!b.valid()) continue;
+        const std::vector<P2> q{b.lo, {b.hi.x, b.lo.y}, b.hi, {b.lo.x, b.hi.y}};
+        const bool boxed = e.type == EType::Insert || e.type == EType::Dimension || e.type == EType::Leader;
+        const bool within = boxed ? std::all_of(q.begin(), q.end(), [&](P2 p) { return insidePolygon(window, p); }) : windowed(e, window);
+        if (!within && !(crossing && (boxed ? std::any_of(q.begin(), q.end(), [&](P2 p) { return insidePolygon(window, p); }) || crossed(makeRect(b), window) : crossed(e, window)))) continue;
+      }
       out.push_back("d" + std::to_string(id));
     }
   };

@@ -38,6 +38,7 @@ struct PictureRequest {
   std::string view = "perspective", style = "shaded";
   std::vector<ObjectId> ids;
   std::vector<draft::Id> drawn;   // the same in the 2D drawing
+  std::vector<double> window;     // x, y, x, y: only this part of the 2D drawing
   double turn = 0;
   int width = 800, height = 560;
 };

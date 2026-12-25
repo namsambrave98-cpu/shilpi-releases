@@ -47,6 +47,18 @@ number of computers at no cost. None of them limits commercial or in-house use.
 > DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 > OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
+Parts of the 2D drafting follow the method and parts of the code of
+[CADCraft](https://github.com/storytold/cadcraft) and its
+[craft-libs](https://github.com/storytold/craft-libs), used here under the MIT licence they offer beside Apache 2.0:
+
+- `core/src/draft/shx.cpp`: reading SHX fonts and running their pen programs (craft-shx).
+- `core/src/draft/text.cpp`: how paragraphs, tabs and stacked figures of formatted text are laid out (mtext.rs, para.rs).
+- `ai/src/toolbox_check.cpp`: which checks of outlines, loops and unused things are offered to scripts.
+- `tools/dwg/Writer.cs`: the list of things other programs refuse in a DWG, no code.
+
+> MIT License. Copyright (c) 2026 ArtCraft Team and the CADCraft contributors. The permission and warranty text above
+> applies to it in the same words.
+
 Build-time only: CMake (BSD 3-clause), Ninja (Apache 2.0), vcpkg (MIT).
 
 Not used, on purpose:

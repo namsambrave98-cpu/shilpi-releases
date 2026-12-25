@@ -81,6 +81,10 @@ Object.assign(globalThis, {
     objects: q => pick('dobjects', q),
     layer: (n, o) => call('dlayer', n, o || {}),
     space: n => call('dspace', n || ''),
+    type: s => { const r = call('dtype', String(s)); return {made: r.made.map(wrap), said: r.said} },
+    shapes: q => call('dshapes', Array.isArray(q) ? q : q instanceof Drawn ? [q] : pick('dobjects', q)),
+    loops: (q, o) => call('dloops', Array.isArray(q) ? q : pick('dobjects', q), o || {}),
+    unused: () => call('dunused'),
   }),
   objects: q => pick('objects', q),
   selected: () => call('selected').map(wrap),
@@ -607,7 +611,7 @@ class Script {
     const json nothing(json::value_t::discarded);
     Document& d = h_.doc();
     static const std::set<std::string> three{"cad", "cadline", "get", "set", "parts", "objects", "selected", "select", "layer", "graphedit", "graph", "model"};
-    static const std::set<std::string> two{"draft", "dget", "dset", "dobjects", "dlayer", "dspace"};
+    static const std::set<std::string> two{"draft", "dget", "dset", "dobjects", "dlayer", "dspace", "dtype", "dshapes", "dloops", "dunused"};
     if (three.count(f)) on(true);
     if (two.count(f)) on(false);
     if (f == "cad") return cad(a[0].get<std::string>(), a[1]);
@@ -629,6 +633,15 @@ class Script {
       if (!r.said.empty()) j["said"] = r.said;
       return j;
     }
+    if (f == "dtype") {
+      auto r = draftType(h_, textOf(a, 0, "a command line"));
+      json made = json::array();
+      for (auto id : r.made) made.push_back("d" + std::to_string(id));
+      return {{"made", made}, {"said", r.said}};
+    }
+    if (f == "dshapes") return draftShapes(h_, a[0]);
+    if (f == "dloops") return draftLoops(h_, a[0], a[1]);
+    if (f == "dunused") return draftUnused(h_);
     if (f == "get") return get(textOf(a, 0, "an object"), textOf(a, 1, "a property"));
     if (f == "set") return set(textOf(a, 0, "an object"), textOf(a, 1, "a property"), a[2]), nothing;
     if (f == "dget") return draftGet(h_, textOf(a, 0, "an object"), textOf(a, 1, "a property"));
@@ -662,7 +675,7 @@ class Script {
       return l;
     }
     if (f == "dobjects") {
-      if (!a[0].is_object()) throw ToolError("draft.objects() takes {type, layer, text, block, all} or a function");
+      if (!a[0].is_object()) throw ToolError("draft.objects() takes {type, layer, text, block, in, crossing, all} or a function");
       return draftObjects(h_, a[0]);
     }
     if (f == "selected") {
@@ -926,7 +939,10 @@ std::string scriptGuide() {
   return findTool("run_script")->description +
          "\n\nOn the command line a script can also use readText(path), writeText(path, text) and exportTo('picture.png',{view:'perspective',width:800}),\n"
          "and its words after -- are in the list args. exportTo('sheet.pdf') prints the pages; exportTo('plan.pdf',{from:'draft'}) the 2D drawing.\n"
-         "exportTo(path,{objects:[...]}) writes only those.";
+         "exportTo(path,{objects:[...]}) writes only those.\n"
+         "In the 2D drawing: draft.type('line 0,0 100,0') takes command lines as they are typed and gives the questions and answers back;\n"
+         "draft.objects({in:[[0,0],[500,300]],crossing:true}) what lies in a window; draft.shapes() area, length and faults of each outline;\n"
+         "draft.loops() outlines made of loose lines, with gaps; draft.unused() layers, blocks and styles nothing uses.";
 }
 
 }  // namespace ak::ai

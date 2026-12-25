@@ -1010,6 +1010,7 @@ const std::vector<Variable>& variables() {
     table("PDSIZE", "Size of points; 0 is 5% of the screen", [](Tables& t) -> double& { return t.pointSize; }, -100, big);
     held("PLINEWID", "Width of new polylines", "plinewid", 0, 0, big);
     held("POLYSIDES", "Number of sides offered for polygons", "polysides", 4, 3, 1024);
+    number("TABLEOBJECTS", "Save tables in a DWG as real tables (1) or as lines and text (0). Try one in your other program first", [](Session& s) { return s.tables().tableObjects ? 1. : 0.; }, [](Session& s, double d) { Tables t = s.tables(); t.tableObjects = d != 0; s.db.setTables(t); }, 0, 1, true);
     table("TEXTSIZE", "Height of new texts", [](Tables& t) -> double& { return t.textHeight; }, 1e-9, big);
     v.push_back({"TEXTSTYLE", "Current text style", [](Session& s) { return s.tables().textStyle; }, [](Session& s, const std::string& t) { auto* q = s.tables().textStyleDef(t); if (!q) return false; Tables w = s.tables(); w.textStyle = q->name; s.db.setTables(w); return true; }});
     held("TRIMMODE", "Fillet and chamfer trim the lines: 0 or 1", "trimmode", 1, 0, 1);

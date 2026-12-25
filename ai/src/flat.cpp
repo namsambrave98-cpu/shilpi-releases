@@ -166,7 +166,8 @@ std::vector<std::uint8_t> drawing(Host& h, const PictureRequest& q) {
       } catch (...) {
       }
     }
-  if (q.drawn.empty()) {
+  if (q.window.size() == 4) b = {}, b.add(P2{q.window[0], q.window[1]}), b.add(P2{q.window[2], q.window[3]});
+  else if (q.drawn.empty()) {
     for (auto id : m->orderOf(sp)) if (m->visible(id)) b.add(m->box(id));
     for (auto& [p, r] : above) b.add(p), b.add(r);
   }

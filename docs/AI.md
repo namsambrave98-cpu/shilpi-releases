@@ -41,7 +41,7 @@ Shilpi gives an AI three tools, so that they take little of what it can keep in 
 |---|---|
 | `get_model` | What is open: objects, layers, selection, levels, pages, the 2D drawing |
 | `run_script` | Runs a short script: any 3D, 2D, BIM, layout, material or node-graph work, many steps in one go |
-| `see_view` | A picture of any 3D view, of a page or of the 2D drawing |
+| `see_view` | A picture of any 3D view, of a page, or of the 2D drawing or a part of it |
 
 It looks commands up from inside a script with `find('words')` when it needs them. docs/CLI.md
 describes the scripts; the same ones run without a window with `shilpi-cli`.

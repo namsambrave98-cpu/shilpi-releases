@@ -264,7 +264,7 @@ std::string writeDrawing(const MemDb& db, bool pictures, const std::string& fold
   std::string o = "AKRITI-DRAWING\t1\n";
   const Tables& t = db.tables();
   Row(o, "U") << t.lunits << t.luprec << t.aunits << t.auprec << t.insunits << t.ltscale << t.textHeight << t.pointMode << t.pointSize << t.current.layer << t.textStyle << t.dimStyle << t.current.color << color(t.current.trueColor)
-              << t.current.linetype << t.current.lineweight << t.current.ltscale << t.metric;
+              << t.current.linetype << t.current.lineweight << t.current.ltscale << t.metric << t.tableObjects;
   for (auto& l : t.linetypes) { std::string d; numbers(d, l.dashes); Row(o, "T") << l.name << d << l.description; }
   for (auto& l : t.layers) Row(o, "L") << l.name << l.color << color(l.trueColor) << l.linetype << l.lineweight << l.on << l.frozen << l.locked << l.plot << l.transparency << l.description;
   for (auto& s : t.textStyles) Row(o, "S") << s.name << s.font << s.height << s.widthFactor << s.oblique;
@@ -471,6 +471,7 @@ bool readDrawing(const std::string& text, MemDb& db, std::string& why) {
       if (f.size() > 16) t.current.lineweight = I(16);
       if (f.size() > 17 && N(17) > 0) t.current.ltscale = N(17);
       if (f.size() > 18) t.metric = I(18);
+      if (f.size() > 19) t.tableObjects = I(19);
     }
   }
   if (!t.layer("0")) t.layers.insert(t.layers.begin(), LayerDef{});

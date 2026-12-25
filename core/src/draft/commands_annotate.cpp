@@ -69,7 +69,8 @@ Task<> cmdText(Session& s) {
     q.preview = [here, h, rot](P2, Ents& out) { out.push_back(makeLine(here, here + polar({}, rot + kPi / 2, h))); };
     k = co_await s.ask(std::move(q));
     if (k.kind != Reply::Text) co_return;
-    Entity e = makeText(at, k.s, h, rot);
+    Entity e = makeText(at, "", h, rot);
+    typeWords(e, k.s);
     e.attach = attach;
     e.widthFactor = wf;
     e.style = s.tables().textStyle;
@@ -122,7 +123,7 @@ Task<> cmdMtext(Session& s) {
   e.v[0].p = to(e.v[0].p);
   std::string t = k.s;
   for (std::size_t p; (p = t.find("\\P")) != std::string::npos;) t.replace(p, 2, "\n");
-  e.text = t;
+  typeWords(e, t);
   e.height = h;
   e.rotation = rot + base;
   e.attach = attach;

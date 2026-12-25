@@ -23,7 +23,8 @@ std::vector<ToolInfo> make() {
                    "They return the object made (a list if several), or what the command says.\n"
                    "find('fillet edge') gives exact arguments. Use it when unsure.\n"
                    "Objects: o.kind layer name color box center volume area length faces edges normal text info; layer, name, color and text can be set. "
-                   "objects({layer,kind,name}), draft.objects({layer,type}), selected(), select(list). '#5' is 3D object 5, 'd5' 2D object 5.\n"
+                   "objects({layer,kind,name}), draft.objects({layer,type,text,in:[[x,y],[x,y]]}), selected(), select(list). '#5' is 3D object 5, 'd5' 2D object 5.\n"
+                   "2D checks: draft.shapes() area and faults of outlines, draft.loops() outlines from loose lines and their gaps, draft.unused(). draft.type('line 0,0 9,0') types a command line.\n"
                    "layer(name,{color,on,current}), draft.layer(...), plane('front'), model(), print(). nodes('words'), graph(), graph.edit([ops]).\n"
                    "open(path), save(path), exportTo(path) ask the person. undo() on its own takes back your last change.\n"
                    "cad.BooleanDifference(cad.Box([0,0,0],[600,300],18), cad.Cylinder([50,50,-1],4,20)).volume",
@@ -31,7 +32,7 @@ std::vector<ToolInfo> make() {
 "see":{"type":"string","description":"Also return a picture: a view as in see_view"}},"required":["code"],"additionalProperties":false})"));
   t.push_back(tool("see_view", "Look at a view", Effect::Look, "A picture of the model, a page or the 2D drawing.",
                    R"({"type":"object","properties":{"view":{"type":"string","description":"perspective, top, bottom, front, back, left, right, active, draft, page:NAME"},
-"style":{"enum":["shaded","rendered","wireframe","xray"]},"ids":{"type":"array","description":"Zoom to these"},
+"style":{"enum":["shaded","rendered","wireframe","xray"]},"ids":{"type":"array","description":"Zoom to these"},"window":{"type":"array","description":"Part of the 2D drawing: [[x,y],[x,y]]"},
 "turn":{"type":"number","description":"Degrees round the model"},"width":{"type":"integer"},"height":{"type":"integer"}},"additionalProperties":false})"));
   return t;
 }

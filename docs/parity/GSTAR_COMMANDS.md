@@ -59,7 +59,7 @@ Totals: 211 commands. has 211, partial 0, lacks 0. Shilpi has 273 drafting comma
 | ID |  | P1 daily drafting | has | ID |  |
 | LIST | LI | P1 daily drafting | has | LIST |  |
 | TEXT | DT | P1 daily drafting | has | TEXT |  |
-| MTEXT | T, MT | P1 daily drafting | has | MTEXT | one format for the whole text |
+| MTEXT | T, MT | P1 daily drafting | has | MTEXT | mixed fonts, heights, colours, stacked fractions and lists show and are kept; they are typed as codes (`\\S1/2;`), without buttons yet |
 | TEXTEDIT | ED | P1 daily drafting | has | TEXTEDIT |  |
 | DIMLINEAR | DLI | P1 daily drafting | has | DIMLINEAR |  |
 | DIMALIGNED | DAL | P1 daily drafting | has | DIMALIGNED |  |
@@ -106,7 +106,7 @@ Totals: 211 commands. has 211, partial 0, lacks 0. Shilpi has 273 drafting comma
 | DIMOVERRIDE | DOV | P2 weekly drafting | has | DIMOVERRIDE |  |
 | CENTERMARK |  | P2 weekly drafting | has | DIMCENTER |  |
 | CENTERLINE |  | P2 weekly drafting | has | CENTERLINE |  |
-| TABLE | TB | P2 weekly drafting | has | TABLE | saved as lines and text |
+| TABLE | TB | P2 weekly drafting | has | TABLE | saved as lines and text, or as a real table with `TABLEOBJECTS` 1 |
 | MLINE | ML | P2 weekly drafting | has | MLINE | saved as two polylines |
 | MLSTYLE |  | P2 weekly drafting | has | MLSTYLE |  |
 | DONUT | DO | P2 weekly drafting | has | DONUT |  |

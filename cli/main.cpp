@@ -3,6 +3,7 @@
 //   akriti-cli script job.js [-i in.akr] [-o out.akr] [-o plan.dxf] [-o view.png] [-- words]
 //                                                run a script: 3D, 2D, BIM, pages and nodes
 //   akriti-cli eval "cad.Box([0,0,0],[60,40],2)" -o out.step
+//   akriti-cli draft "line 0,0 100,0" -i a.dwg -o b.dwg   2D command lines as they are typed
 //   akriti-cli help [words]                      what a script can use; with words, commands and their arguments
 //   akriti-cli model file.akr                    what is in a file, as JSON
 //   akriti-cli see file.dwg out.png [view]       a picture: perspective, top ..., draft, page:NAME
@@ -31,7 +32,10 @@
 #include <akriti/python.hpp>
 #endif
 
+#include <nlohmann/json.hpp>
+
 #include <chrono>
+#include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <memory>
@@ -45,6 +49,8 @@ static int usage() {
             << "usage:\n"
                "  " AK_APP_SLUG "-cli script <job.js | -> [-i <in>] [-o <out> ...] [--view <view>] [--json] [-- words]\n"
                "  " AK_APP_SLUG "-cli eval \"<JavaScript>\" [the same]\n"
+               "  " AK_APP_SLUG "-cli draft \"<2D command line>\" ... [the same]     as typed: \"line 0,0 100,0\"\n"
+               "      --in-place: -o may be the file from -i; the old one stays as .bak\n"
                "  " AK_APP_SLUG "-cli help [words]           what a script can use, or commands by words\n"
                "  " AK_APP_SLUG "-cli model <file>           what is in a file, as JSON\n"
                "  " AK_APP_SLUG "-cli see <file> <out.png> [view]\n"
@@ -109,7 +115,7 @@ static int run(int argc, char** argv) {
   if (a.empty()) return usage();
   std::vector<std::string> out, in, words;
   std::string view;
-  bool live = false, json = false;
+  bool live = false, json = false, inPlace = false;
   for (std::size_t i = 0; i < a.size(); ++i) {
     auto take = [&](std::size_t n) { a.erase(a.begin() + std::ptrdiff_t(i), a.begin() + std::ptrdiff_t(i + n)), --i; };
     if (a[i] == "--") {
@@ -122,8 +128,20 @@ static int run(int argc, char** argv) {
     else if (a[i] == "--view" && i + 1 < a.size()) view = a[i + 1], take(2);
     else if (a[i] == "--live") live = true, take(1);
     else if (a[i] == "--json") json = true, take(1);
+    else if (a[i] == "--in-place") inPlace = true, take(1);
   }
   if (a.empty()) return usage();
+  // The file it came from is somebody's work: it is written over only when that was asked for, and the old one stays beside it.
+  for (auto& o : out) for (auto& i : in) {
+    std::error_code ec;
+    const auto path = [](const std::string& p) { return std::filesystem::path(std::u8string(p.begin(), p.end())); };
+    if (!std::filesystem::equivalent(path(o), path(i), ec) || ec) continue;
+    if (!inPlace) { std::cerr << "error: " << o << " is the file it came from. Give another name, or add --in-place; the old one is then kept as .bak\n"; return 1; }
+    auto bak = path(i);
+    bak.replace_extension(".bak");
+    std::filesystem::copy_file(path(i), bak, std::filesystem::copy_options::overwrite_existing, ec);
+    if (ec) { std::cerr << "error: the old file could not be kept beside it, so nothing was done\n"; return 1; }
+  }
   const std::string cmd = a[0];
   try {
     if (cmd == "help") {
@@ -135,6 +153,12 @@ static int run(int argc, char** argv) {
       if (a.size() < 2) return usage();
       if (a.size() > 2) throw std::runtime_error("unexpected \"" + a[2] + "\"; words for the script go after --");
       return cli::script({cmd == "eval" ? a[1] : cli::readAll(a[1]), cmd == "eval" ? "" : a[1], in, out, words, view, live, json});
+    }
+    if (cmd == "draft" && a.size() >= 2) {
+      // 2D command lines as they are typed; each word group is a line of its own.
+      std::string lines;
+      for (std::size_t i = 1; i < a.size(); ++i) lines += a[i] == "-" ? cli::readAll("-") : a[i] + "\n";
+      return cli::script({"print(draft.type(" + nlohmann::json(lines).dump(-1, ' ', false, nlohmann::json::error_handler_t::replace) + ").said)", "", in, out, words, view, live, json});
     }
     if (cmd == "model" && (live || a.size() >= 2)) return cli::model(live ? "" : a[1], live);
     if (cmd == "see" && a.size() >= (live ? 2u : 3u)) {

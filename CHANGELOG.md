@@ -1,5 +1,14 @@
 # Changes
 
+## Next
+- 2D: text shows its own mixed fonts, heights, colours, stacked fractions and lists, and SHX fonts are read when they are
+  beside the drawing or in a drafting program on the computer.
+- DWG: new and edited objects saved the way other programs expect them (start points, dimension settings, views, angles);
+  multileaders and tables of a drawing stay what they are when moved; real tables with `TABLEOBJECTS`.
+- `PURGE` keeps layers, blocks and styles that only a sheet uses.
+- `shilpi-cli draft` takes typed 2D command lines; scripts can check outlines, gaps and leftovers; `-o` no longer writes over
+  the file it came from without `--in-place`.
+
 ## 0.3.0 (24 Dec 2026)
 - One-direction scaling keeps flat faces flat; drawn shapes stay what they were.
 - Command options picked by underlined letter; Offset, Curve Boolean and the drawing shapes gained
