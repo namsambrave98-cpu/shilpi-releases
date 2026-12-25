@@ -11,6 +11,7 @@
 #include "materials_panel.hpp"
 #include "layout_view.hpp"
 
+#include <akriti/annotation.hpp>
 #include <akriti/geometry.hpp>
 #include <akriti/history.hpp>
 
@@ -322,6 +323,7 @@ void App::menuBar() {
     }
     if (ImGui::MenuItem("Record history", nullptr, history::recording()))
       runCommandLine(history::recording() ? "History No Yes" : "History Yes Yes");
+    if (ImGui::MenuItem("New dimensions follow objects", nullptr, annotation::tying())) runCommandLine(annotation::tying() ? "DimensionsFollow No" : "DimensionsFollow Yes");
     list({"Update history now=HistoryUpdate", "-", "Command history=CommandHistory", "Keyboard shortcuts=KeyboardShortcuts", "Macros", "Calculator=Calc",
           "Gumball alignment=GumballAlignment", "Grid snap spacing=SetSnap", "Ortho angle=OrthoAngle", "Nudge step=NudgeStep"});
     ImGui::Separator();

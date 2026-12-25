@@ -176,6 +176,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `DeleteAnnotationStyle` |  | All | Delete an annotation style; what used it gets the Default style |
 | `DeleteBlock` |  | All | Delete a block and every use of it |
 | `DeleteFaces` |  | Model | Take faces out of SubD objects and meshes |
+| `DeleteHatchPattern` |  | All | Take a hatch pattern that nothing is drawn with out of this file |
 | `DeleteLayout` |  | All | Delete a page and what is on it |
 | `DeleteMaterial` |  | All | Delete a render material; what used it goes by layer |
 | `DeleteMeshFaces` |  | All | Delete picked mesh faces |
@@ -194,17 +195,18 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `Dim` | DimLinear, Dimension | All | Horizontal or vertical dimension; Continue and Baseline make a chain |
 | `DimAligned` | DimA | All | Dimension along the line between two points |
 | `DimAngle` | DimAngular | All | Angle of an arc, between two lines, or from three points |
-| `DimArea` |  | All | Area of closed curves, surfaces, solids or hatches; follows them |
+| `DimArea` |  | All | Area of closed curves, surfaces, solids, meshes or hatches; follows them |
 | `DimCreaseAngle` |  | All | Angle between two flat faces |
 | `DimCurveLength` |  | All | Length of curves, written on a leader or as text; follows the curves |
 | `DimDiameter` | DimD | All | Diameter of a circle, an arc or a bend in a curve |
+| `DimensionsFollow` | AssociativeDimensions | All | Tie new dimensions to the corners, edges and centres they are placed on, so that they follow them |
 | `DimMoveText` |  | All | Move the text of a dimension or leader |
 | `DimOrdinate` | DimOrd | All | Distance from a base point along x or y, at the end of a leader |
 | `DimRadius` | DimR | All | Radius of a circle, an arc or a bend in a curve |
 | `DimRecenterText` | DimRecentreText | All | Put dimension text back in its usual place |
 | `DimRemoveOverrides` | RemoveAnnotationOverrides | All | Take text and dimensions back to their style |
 | `DimRotated` |  | All | Dimension measured in a direction you give |
-| `DimVolume` |  | All | Volume of solids, written on a leader or as text; follows them |
+| `DimVolume` |  | All | Volume of solids and closed meshes, written on a leader or as text; follows them |
 | `Dir` |  | All | Show which way curves run and which way surfaces face, and flip them |
 | `DirectionalLight` |  | Model | Light from one direction everywhere, like a second sun |
 | `DisableClippingPlane` |  | Model | Stop clipping planes cutting the view being worked in, or every view (they stay in the model) |
@@ -366,6 +368,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `InsertControlPoint` |  | All | Add a control point to a curve, or a row of them to a surface, where you pick |
 | `InsertEdge` |  | Model | Put a row of edges into a SubD or mesh |
 | `InsertEditPoint` |  | All | Add an edit point to a curve or surface where you pick (the shape stays) |
+| `InsertField` | TextField | All | Add a fact that keeps itself up to date to a text: a date, a page number, a scale, the area of an object |
 | `InsertKink` |  | All | Put a kink-ready point in a curve: a full knot where you pick (the shape stays) |
 | `InsertKnot` |  | All | Add a knot to a curve or surface where you pick (the shape stays) |
 | `InsertLineIntoCrv` |  | All | Replace a stretch of a curve by a straight line |
@@ -415,6 +418,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `Match` |  | All | Change the end of a curve so it carries on from another curve or edge |
 | `MatchAnnotation` |  | All | Give text and dimensions the style and settings of another |
 | `MatchCrvDir` |  | All | Make curves run the same way as a reference curve |
+| `MatchHatch` |  | All | Give hatches the pattern, scale, rotation and colours of another |
 | `MatchLayer` |  | All | Move objects to the layer of another object |
 | `MatchMapping` |  | All | Give objects the texture mapping of another object |
 | `MatchMeshEdge` |  | All | Close gaps between open mesh edges that lie near each other |
@@ -585,6 +589,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `RemovePerFaceColors` |  | All | Take single face colours off meshes |
 | `RemoveSymmetry` |  | Model | Let the sides of a SubD made alike by Reflect or Radiate differ again |
 | `RenameBlock` |  | All | Give a block another name |
+| `RenameHatchPattern` |  | All | Give a hatch pattern of this file another name |
 | `RenameLayout` |  | All | Give a page another name |
 | `RenderAssignMaterialToLayer` | AssignMaterialToLayer | All | Give a layer a render material: objects by layer show it |
 | `RenderAssignMaterialToLayersOfObjects` |  | All | Give the layers of the picked objects a render material |
@@ -613,6 +618,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `RotateHole` |  | Model | Turn a hole round a centre point, about its own direction |
 | `RotateView` |  | All | Turn the active view Left, Right, Up or Down by some degrees |
 | `RoundHole` |  | Model | Drill a round hole into a surface, polysurface or solid |
+| `SaveAnnotationStyle` |  | All | Make a new annotation style from a text or dimension as it is |
 | `Scale` | Sc, Scale3D | All | Scale objects equally in all three directions |
 | `Scale1D` |  | All | Scale objects in one direction, any direction; a factor of 0 flattens them |
 | `Scale2D` |  | All | Scale objects in the construction plane's x and y, not in its height |
@@ -898,6 +904,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `UnweldEdge` |  | All | Make picked mesh edges crisp |
 | `UnweldVertex` |  | All | Give each face its own vertex at picked places |
 | `Unwrap` |  | All | Cut parts along seams and lay their faces flat for a texture |
+| `UpdateAnnotationStyle` |  | All | Give the style of a text or dimension the settings that one has of its own; everything drawn with the style follows |
 | `UpdateClippingDrawings` |  | Model | Draw the clipping drawings again after the model changed |
 | `UpdateLinkedBlocks` |  | All | Read the files of linked blocks again |
 | `UseExtrusions` |  | All | Which kind of object extruding makes |

@@ -1,6 +1,7 @@
 // run_script: what a script finds in Akriti, and how its calls become commands.
 #include "toolbox_impl.hpp"
 
+#include <akriti/annotation.hpp>
 #include <akriti/ai/js.hpp>
 #include <akriti/draft/files.hpp>
 #include <akriti/geometry.hpp>
@@ -837,8 +838,8 @@ class Script {
   Plane plane_ = Plane::worldXY();
   // The switches for history are the person's: what a script does to them ends with it.
   struct Switches {
-    bool recording = history::recording(), updating = history::updating();
-    ~Switches() { history::setRecording(recording), history::setUpdating(updating); }
+    bool recording = history::recording(), updating = history::updating(), tying = annotation::tying();
+    ~Switches() { history::setRecording(recording), history::setUpdating(updating), annotation::setTying(tying); }
   } switches_;
   ObjectMap before_;
   ViewContext viewBefore_;

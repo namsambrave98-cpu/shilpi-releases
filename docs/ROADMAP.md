@@ -48,7 +48,7 @@ for the project, with fabrication output ahead of BIM authoring.
 - [x] Trim, split, extend
 - [ ] Curve booleans
 - [x] Text, leaders and dimensions (linear, aligned, radius, diameter, angle); they follow moves and re-measure when scaled
-- [ ] Dimensions attached to persistent edge names so they follow model edits
+- [x] Dimensions tied to corners, edges and centres, so they follow model edits
 - [x] Hatches (lines, cross, grid, solid) with holes
 - [x] Drawing sheets A4 to A0 with first- or third-angle views, a title block and vector PDF export
 - [ ] Match the office title block layout exactly (fields are editable today; the layout is generic)

@@ -97,12 +97,18 @@ std::string stacked(const std::string& s) {
   return out;
 }
 
-std::optional<Annotation> turnedOver(const Annotation& a) {
+std::optional<Annotation> turnedOver(const Annotation& a, bool upsideDown) {
   if (a.runs.empty() || !on(a, "ReadsFromBehind")) return std::nullopt;
   // The same box, read from the other side: every line starts where it ended.
   Annotation b = a;
   const auto q = textBox(a);
   const Vec3 x = a.runs[0].dir.normalized(), mid = (q[0] + q[1]) * 0.5;
+  if (upsideDown) {
+    const Vec3 y = a.plane.normal().cross(x).normalized(), c = (q[0] + q[3]) * 0.5;
+    for (auto& r : b.runs) r.at = r.at - y * (2 * (r.at - c).dot(y));
+    b.plane.yAxis = -b.plane.yAxis;
+    return b;
+  }
   for (auto& r : b.runs) {
     r.at = r.at - x * (2 * (r.at - mid).dot(x));
     r.dir = -r.dir;

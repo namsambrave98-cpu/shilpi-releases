@@ -33,7 +33,7 @@ void App::drawAnnotation(ViewPanel& v, ImDrawList* dl, ObjectId id, const Annota
     const auto& r = now.runs.front();
     const Vec3 up = now.plane.normal().cross(r.dir).normalized() * r.height;
     ImVec2 p, q, s;
-    if (proj(r.at, p) && proj(r.at + r.dir * r.height, q) && proj(r.at + up, s) && (q.x - p.x) * (s.y - p.y) - (q.y - p.y) * (s.x - p.x) > 1e-6f) turned = annotation::turnedOver(now);
+    if (proj(r.at, p) && proj(r.at + r.dir * r.height, q) && proj(r.at + up, s) && (q.x - p.x) * (s.y - p.y) - (q.y - p.y) * (s.x - p.x) > 1e-6f) turned = annotation::turnedOver(now, q.x > p.x);
   }
   const Annotation& a = turned ? *turned : given;
   auto polygon = [&](const std::vector<Vec3>& loop, ImU32 colour) {

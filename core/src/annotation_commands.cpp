@@ -525,6 +525,8 @@ std::vector<Object> pieces(const Document& doc, const Object& src) {
       annotation::override_(t, "TextHeight", num9(run.height * annotation::sizeMm(t) / annotation::number(t, "ModelScale")));
       annotation::override_(t, "HorizontalAlign", run.align < 0 ? "Left" : run.align > 0 ? "Right" : "Center");
       annotation::override_(t, "VerticalAlign", "Bottom");
+      if (run.look & 1) annotation::override_(t, "Bold", "Yes");
+      if (run.look & 2) annotation::override_(t, "Italic", "Yes");
       Object o = base;
       o.shape = drafting::build(t);
       o.annotation = t;

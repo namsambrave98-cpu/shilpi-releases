@@ -555,9 +555,28 @@ void follow(Document& doc, const Document::State& before) {
       if (n.annotation) renumber(*n.annotation, to);
       else
         for (auto& r : n.drafting->fill->source->ids) r = withPart(r, to(refObject(r)));
-      PartsById parts;
-      if (n.annotation && added.count(id)) followTies(doc, *n.annotation, true, parts, {});
       if (n.annotation == o->annotation && n.drafting == o->drafting) continue;
+      doc.replace(id, n);
+    }
+  }
+  // ---- what is new follows only what it really lies on: a copy put elsewhere stands alone
+  {
+    PartsById parts;
+    for (auto id : added) {
+      auto o = doc.get(id);
+      if (!o || !follows(*o)) continue;
+      Object n = *o;
+      if (n.annotation) {
+        if (n.annotation->ties.empty() || !followTies(doc, *n.annotation, true, parts, {})) continue;
+      } else {
+        TopoDS_Shape made;
+        try {
+          made = fromSource(doc, *n.drafting->fill->source, n.drafting->fill->plane, {});
+        } catch (const std::exception&) {
+        }
+        if (!made.IsNull() && sameArea(made, n.drafting->fill->region)) continue;
+        n.drafting->fill->source.reset();
+      }
       doc.replace(id, n);
     }
   }

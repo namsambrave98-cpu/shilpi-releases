@@ -1,5 +1,6 @@
 // Walks every command that chooses its own prompts through random answers and options, asking for
 // the live preview at each step, as the mouse does. Nothing may crash or hang, whatever is given.
+#include <akriti/annotation.hpp>
 #include <akriti/commands.hpp>
 #include <akriti/geometry.hpp>
 
@@ -95,4 +96,5 @@ TEST_CASE("Every prompt, option and preview holds up to random answers") {
   CHECK(commands > 0);
   // The random options were remembered: put them away, or the tests that follow start from them.
   forgetRememberedOptions();
+  annotation::setTying(true);
 }

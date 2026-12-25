@@ -483,6 +483,10 @@ TEST_CASE("Letters are turned round for whoever stands behind them, or towards t
   const auto p = annotation::textBox(n), q = annotation::textBox(*b);
   CHECK(std::min(q[0].x, q[1].x) == doctest::Approx(std::min(p[0].x, p[1].x)));
   CHECK(std::max(q[0].x, q[1].x) == doctest::Approx(std::max(p[0].x, p[1].x)));
+  auto u = annotation::turnedOver(n, true);
+  REQUIRE(u);
+  CHECK(u->plane.normal().z == doctest::Approx(-1));
+  CHECK(u->runs[0].at.y < u->runs[1].at.y);
   CHECK_FALSE(annotation::facing(n, {0, 1, 0}, {0, 0, 1}));
   run(d, "AnnotationOverride " + ref(t) + " enter FaceView Yes");
   auto f = annotation::facing(note(d, t), {0, 1, 0}, {0, 0, 1});
@@ -529,4 +533,22 @@ TEST_CASE("Text is turned as it is placed; clouds have the number of arcs asked 
   auto o = run(d, "TextObject Output=Curves 0,0 I");
   REQUIRE(!o.empty());
   CHECK(d.get(o[0])->userText.at("Text") == "I");
+}
+
+TEST_CASE("A copy of a hatch or a dimension put elsewhere stands alone") {
+  Document d;
+  auto r = one(d, "Rectangle 0,0 100,60"), h = one(d, "Hatch " + ref(r) + " enter Pattern=Grid enter"), a = one(d, "Dim 0,0 100,0 50,-30");
+  auto h2 = one(d, "Copy " + ref(h) + " enter 0,0 0,500 enter"), a2 = one(d, "Copy " + ref(a) + " enter 0,0 0,500 enter");
+  CHECK_FALSE(fill(d, h2).source);
+  CHECK(note(d, a2).ties.empty());
+  run(d, "Move " + ref(r) + " enter 0,0 10,0");
+  CHECK(geom::boundingBox(fill(d, h).region, true).min.x == doctest::Approx(10));
+  CHECK(geom::boundingBox(fill(d, h2).region, true).min.y == doctest::Approx(500));
+  CHECK(note(d, a2).points[0].x == doctest::Approx(0));
+  // With its outline it follows the copy of that.
+  auto v = run(d, "Copy " + ref(r) + " " + ref(h) + " enter 0,0 0,-500 enter");
+  REQUIRE(v.size() == 2);
+  const ObjectId h3 = hatching::isHatch(*d.get(v[0])) ? v[0] : v[1], r3 = h3 == v[0] ? v[1] : v[0];
+  REQUIRE(fill(d, h3).source);
+  CHECK(fill(d, h3).source->ids == std::vector<ObjectId>{r3});
 }

@@ -1,5 +1,26 @@
 # Changes
 
+## Next
+- Dimensions follow what they were placed on: a corner, an edge, a centre, or the angle between two lines, without
+  Record History, in the same undo step, and after saving as .3dm too. `DimensionsFollow` and Options > General switch
+  it off for new ones. Hatches follow their outline in the same way. A copy follows the copied object.
+- Fields: page number and page name are those of the page the text lies on; sums, functions and units inside a field;
+  DetailScale, PaperName, page sizes, blocks and more; `InsertField` and a list in Properties to pick from. What is not
+  known shows as #### (before: ????), and so does an area or length whose object was deleted.
+- A dimension on a page follows the scale of its detail. ChangeSpace keeps the size letters have on paper.
+- Words in one text can be bold, italic or underlined, with stacked figures (`<b> <i> <u> [[1/2]]`), to and from .3dm.
+  Dimensions can stack their fractions; second units show the tolerance; leaders point at the first or last line.
+- Letters read the right way from behind, or always face you if you choose so.
+- Points on (F10) for text, dimensions, leaders and hatches: drag a point, the line, the text or a corner. Text on a page is
+  edited by double-click.
+- Hatches: linear and radial gradients (also read from and written to .3dm), a drawn outline, `MatchHatch`,
+  `RenameHatchPattern`, `DeleteHatchPattern`. `HatchEdit` changes only what you change. Patterns that begin with a gap are right.
+- The scale letters get in a large model no longer overrides the style's; plain text gets it as well.
+- `UpdateAnnotationStyle` and `SaveAnnotationStyle` make a style from one text or dimension. `Text` and `TextObject` take a
+  rotation, `RevCloud` a number of arcs, `FindText` whole words. A misspelt style name is an error, not a new style.
+- Fixed: words and settings given by hand to a dimension with history were lost when it was remade; dots from Rhino came in
+  almost too small to read; notes pasted into another file measured whatever had the same number there.
+
 ## 0.4.0 (25 Dec 2026)
 - 2D: DWG saving fixes, older CAD (SHX) fonts, mixed formatting inside one text, real tables
   (TABLEOBJECTS, off), more script and command line checks. PURGE keeps what only sheets use.

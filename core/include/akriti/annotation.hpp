@@ -120,7 +120,7 @@ double textWidth(const Annotation& a, const std::string& s, int look = 0);  // a
 bool plainFont(const Annotation& a);
 // The letters as they are to be drawn when its plane is seen from behind, or for a view whose directions to
 // the right and up are given; empty when they stay as they are.
-std::optional<Annotation> turnedOver(const Annotation& a);
+std::optional<Annotation> turnedOver(const Annotation& a, bool upsideDown = false);   // about its upright axis, or its level one
 std::optional<Annotation> facing(const Annotation& a, const Vec3& right, const Vec3& up);
 // The four corners of the text, for picking, masks and moving it.
 std::array<Vec3, 4> textBox(const Annotation& a);
