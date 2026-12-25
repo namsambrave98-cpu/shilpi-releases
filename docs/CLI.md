@@ -28,6 +28,37 @@ shilpi-cli help                                                     # what a scr
 - `--live` with `script`, `eval`, `model` and `see` works in the Shilpi window that is open instead.
   Shilpi then asks the person first, as it does for any AI app (docs/AI.md).
 
+## Many files at once
+
+```sh
+shilpi-cli batch purge.js jobs/*.3dm --out done/                # the same files, changed, in another folder
+shilpi-cli batch plot.js  jobs/*.dwg --to pdf --jobs 8          # a PDF beside each drawing
+shilpi-cli batch audit.js jobs/*.3dm --json > audit.json        # nothing written: only what the script returns
+```
+
+- Each file is worked on by a program of its own, four at a time (`--jobs`). One that crashes does
+  not take the others with it.
+- `--dry-run` says which file would become which, and runs nothing. Try one file before a hundred.
+- No result replaces a file that is there unless `--overwrite` is given.
+- After a failure no new file is started; `--keep-going` does them all and reports at the end. The
+  exit code is 1 when any file failed or was not run.
+- A script can still write where it likes with `save(path)` and `exportTo(path)`.
+
+## Stay open: `serve`
+
+`shilpi-cli serve` stays on one file and takes a tool call per line on standard input, so that a
+program does not open the file again for every step:
+
+```json
+{"type":"call","id":1,"tool":"run_script","args":{"code":"open('C:/jobs/a.akr'); cad.Box([0,0,0],[10,10],5); save()"}}
+{"type":"call","id":2,"tool":"get_model","args":{}}
+```
+
+Each answer is a line `{"id":1,"result":{"content":[...],"isError":false}}`. The tools are
+`get_model`, `run_script` and `see_view` (docs/AI.md). It reads and writes files only in the
+folders given with `--files`; `--read-only` lets scripts only look, and `--seconds` is the longest
+one script may take (120).
+
 ## Scripts
 
 A script is JavaScript. The same script runs here, from an AI app and in the AI tab.

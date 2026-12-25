@@ -139,7 +139,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `CopyLayout` |  | All | A copy of a page with everything on it |
 | `CopyLinkedBlockDefinition` |  | All | Make a block of the document's own from one linked to a file |
 | `CopyToLayer` |  | All | Copy objects onto another layer (made if needed) |
-| `CPlane` | CP0 | All | Set the active view's construction plane to a standard one |
+| `CPlane` | CP0 | All | Set the active view's construction plane: an origin, an object, a surface, a curve, three points, the view and more |
 | `CPlane3Pt` | CP3 | All | Construction plane through an origin, an x-axis point and a y-direction point |
 | `CPlaneElevation` | CPE | All | Raise or lower the construction plane along its normal |
 | `CPlaneObject` | CPObj | All | Construction plane on a flat curve, face or surface |
@@ -333,6 +333,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `Group` |  | All | Group objects so they are picked together |
 | `Gumball` |  | All | Turn the gumball on or off |
 | `GumballAlignment` |  | All | Align the gumball to the construction plane or the world |
+| `GumballRelocate` |  | All | Move the gumball without its objects: a new origin, then points for x and y (Enter keeps the directions) |
 | `HandleCurve` |  | All | Curve drawn by points with handles, as in drawing programs |
 | `Hatch` | H | All | Fill closed curves, flat surfaces, or areas you click in, with a pattern |
 | `HatchBase` |  | All | Move the point hatch patterns start from |

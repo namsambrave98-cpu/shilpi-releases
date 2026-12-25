@@ -2,6 +2,7 @@
 #include <cstdlib>
 #include <cctype>
 #include <akriti/types.hpp>
+#include <akriti/calc.hpp>
 
 #include <cstdio>
 
@@ -143,6 +144,10 @@ bool parseLengthText(const std::string& s, LengthUnit file, double& out) {
   }
   if (auto mm = lengthInMm(s)) {
     out = *mm / unitToMm(file);
+    return true;
+  }
+  if (auto v2 = calc::length(s, file)) {  // a formula: 2*25, 10*sin(30degrees), 1-3/4
+    out = *v2;
     return true;
   }
   return false;

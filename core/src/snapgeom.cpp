@@ -193,6 +193,38 @@ std::vector<Vec3> knots(const TopoDS_Shape& e) {
   });
 }
 
+std::vector<Vec3> tangentsAt(const TopoDS_Shape& shape, const Vec3& p, double tol) {
+  std::vector<Vec3> out;
+  for (TopExp_Explorer x(shape, TopAbs_EDGE); x.More(); x.Next()) {
+    guarded([&]() -> bool {
+      const TopoDS_Edge e = TopoDS::Edge(x.Current());
+      if (BRep_Tool::Degenerated(e)) return false;
+      C k(e);
+      // The nearest parameter by sampling, then closer by halving the step.
+      double best = k.a, d = (k.at(k.a) - p).length();
+      const int n = k.samples() < 48 ? 48 : k.samples();
+      for (int i = 1; i <= n; ++i) {
+        const double t = k.a + (k.b - k.a) * i / n, q = (k.at(t) - p).length();
+        if (q < d) d = q, best = t;
+      }
+      for (double step = (k.b - k.a) / n / 2; std::abs(step) > 1e-12 * std::max(1.0, std::abs(k.b - k.a)); step /= 2)
+        for (const double t : {best - step, best + step}) {
+          if (t < k.a || t > k.b) continue;
+          if (const double q = (k.at(t) - p).length(); q < d) d = q, best = t;
+        }
+      if (d > tol) return false;
+      const Vec3 v = k.d1(best);
+      if (v.length() < 1e-12) return false;
+      const Vec3 u = v.normalized();
+      for (const Vec3& had : out)
+        if (std::abs(had.dot(u)) > 1 - 1e-9) return true;
+      out.push_back(u);
+      return true;
+    });
+  }
+  return out;
+}
+
 std::optional<Vec3> centre(const TopoDS_Shape& e) {
   return guarded([&]() -> std::optional<Vec3> {
     BRepAdaptor_Curve c(TopoDS::Edge(e));

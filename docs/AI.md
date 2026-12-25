@@ -46,6 +46,29 @@ Shilpi gives an AI three tools, so that they take little of what it can keep in 
 It looks commands up from inside a script with `find('words')` when it needs them. docs/CLI.md
 describes the scripts; the same ones run without a window with `shilpi-cli`.
 
+## Without the window: headless slots
+
+An AI app can also work on files that are not on the screen. `open_slot` opens a file, or an empty
+model, in a slot with no window; `get_model`, `run_script` and `see_view` take the slot's number;
+`close_slot` closes it, saving first when asked. Up to four slots work at once, each in a program
+of its own, so a batch or a set of variations does not disturb what you are doing, and a crash in
+one leaves the rest. `start_window` opens Shilpi when it is not open.
+
+A slot has no person to ask, so it reads and writes files **only in the folders you name**:
+
+```sh
+claude mcp add --scope user shilpi -- "C:\path\to\Shilpi\bin\shilpi-mcp.exe" --files "D:\Jobs"
+```
+
+In Claude Desktop the folders are a setting of the extension. Without `--files` a slot can model and
+look, but cannot touch any file. `--read-only` lets slots only look, `--slots 0` turns them off.
+
+## Other AI apps
+
+`shilpi-mcp --setup <app>` prints what to add, with the program's own path, for `claude-code`,
+`claude-desktop`, `codex`, `gemini`, `vscode` (GitHub Copilot), `cursor` and `lmstudio` (a model
+on this computer). Add `--files` to the same line to include it.
+
 ## What keeps it safe
 
 - The connection stays on this computer and belongs to your Windows account. There is no
@@ -71,6 +94,7 @@ describes the scripts; the same ones run without a window with `shilpi-cli`.
 
 ## Not yet
 
+- Claude Desktop's one-click pack is made for Windows only; on a Mac or Linux use `--setup`.
 - 3D pictures leave out dimension and note text, which the window draws on top.
 - Models have to accept tools to be of use in the AI tab; small ones on this computer often do not.
 
@@ -78,6 +102,7 @@ describes the scripts; the same ones run without a window with `shilpi-cli`.
 
 ```
 AI app -> shilpi-mcp ----> named pipe or Unix socket -> Desk -> Gate -> ToolBox -> document
+                  \------> shilpi-cli serve (one per slot) -------------> ToolBox -> a file, no window
 shilpi-cli --live ------> the same
 AI tab (Chat) ------------------------------------------> Desk
 shilpi-cli ----------------------------------------------------> ToolBox -> a file, no window
@@ -86,7 +111,8 @@ shilpi-cli ----------------------------------------------------> ToolBox -> a fi
 - `ai/` holds it all: `pipe` (the local connection, reusable by any helper), `mcp` (the protocol),
   `tool_list`, `toolbox*` (what the tools do), `js` (the script engine, QuickJS), `flat` (pictures of
   drawings and pages without a graphics card), `headless` (a file without a window), `gate` (who may do what), `desk` (one call at a time, on the window's own
-  thread, waiting while a command is being typed), `chat`, `http`, `secrets`.
+  thread, waiting while a command is being typed), `chat`, `http`, `secrets`, and for work without a
+  window `slots`, `serve`, `batch` and `child` (starting other programs).
 - Every word in `tool_list.cpp` is sent with every conversation. Put help where `find()` shows it instead.
 - `app/src/ai_screen.*` is the tab and the questions.
 - `tools/try_mcp.py` drives `shilpi-mcp` as an AI app would, with no AI service.

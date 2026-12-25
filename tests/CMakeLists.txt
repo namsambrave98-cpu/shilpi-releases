@@ -6,7 +6,7 @@ add_executable(akriti_tests
   test_geometry.cpp
   test_naming.cpp
   test_commands.cpp test_units.cpp test_open_items.cpp
-  test_cursor.cpp
+  test_cursor.cpp test_tracking.cpp
   test_onefile.cpp
   test_fingers.cpp
   test_toolbars.cpp
@@ -44,6 +44,7 @@ add_executable(akriti_tests
   test_nest_job.cpp
   test_ai.cpp
   test_ai_chat.cpp
+  test_ai_headless.cpp
   test_properties.cpp
   test_faults_surfaces.cpp test_faults_solids.cpp test_faults_data.cpp
   test_picking.cpp

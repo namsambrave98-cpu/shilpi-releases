@@ -8,6 +8,14 @@
   after each change, not only every 10 minutes.
 - Previews that are slow to work out no longer run again while nothing changes.
 - Fixed: the safety copies of other open models held the model on screen instead of their own.
+- Gumball works as Rhino's: object and view alignment, cut and menu handles, Ctrl and Shift on
+  every handle, typing while dragging, double-click to move it, GumballRelocate, settings.
+- SmartTrack as Rhino's: Ctrl taps, tracking angles, typed distances along a line, smart
+  tangents, parallels and more. CPlane takes all of Rhino's options; Auto CPlane works with
+  curves and edges and can stick.
+- Accurate modelling: formulas in typed numbers, spherical and surveyor coordinates, point
+  filters, and one-time snaps (From, Between, Along, PerpFrom, TanFrom, OnCrv, OnSrf,
+  Percent ...).
 - Mesh doctor repair is several times faster on large meshes; MeshRepair a little faster.
 - `InterpCrv` and `Curve`: live preview, AutoClose, PersistentClose, Close, Sharp, Undo, and Knots
   or Degree.

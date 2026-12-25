@@ -35,6 +35,10 @@ void App::tellView(const ViewPanel& v) {
   double mm = v.cam.mmPerPixel(ph);
   i.width = v.size.x * mm;
   i.height = v.size.y * mm;
+  if (gumballOn_ && (!doc_.selection().empty() || gumballOnParts()) && gumball_.active < 0) {
+    gumballPlace(v);
+    if (gumball_.box.valid()) i.gumball = Plane{gumball_.centre, gumball_.axes[0], gumball_.axes[1]};
+  }
   session_.view = i;
 }
 

@@ -32,6 +32,11 @@ add_library(akriti_core
   src/naming.cpp
   src/geometry.cpp
   src/drafting.cpp
+  src/cplanes.cpp
+  src/calc.cpp
+  src/cplane_commands.cpp
+  src/point_mods.cpp
+  src/tracking.cpp
   src/onefile.cpp
   src/annotation_style.cpp
   src/annotation_build.cpp
