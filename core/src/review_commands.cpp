@@ -7,6 +7,14 @@
 #include "xform.hpp"
 
 #include <BRepAdaptor_Surface.hxx>
+#include <TopExp_Explorer.hxx>
+#include <TopoDS_Vertex.hxx>
+#include <TopoDS_Face.hxx>
+#include <Geom_Surface.hxx>
+#include <GeomAPI_ProjectPointOnSurf.hxx>
+#include <BRep_Tool.hxx>
+#include <BRepExtrema_DistShapeShape.hxx>
+#include <BRepBuilderAPI_MakeVertex.hxx>
 #include <BRepBuilderAPI_MakeFace.hxx>
 #include <BRepBuilderAPI_MakeSolid.hxx>
 #include <BRepLib.hxx>
@@ -33,6 +41,28 @@ bool drawnClosed(const TopoDS_Shape& s) { return TopExp_Explorer(s, TopAbs_EDGE)
 void sectionExtras(std::vector<Opt>& o, const Answers& a) {
   if (a.opt("Sections") == "Rebuild") o.push_back(Opt::number("Points", "10").as("Control points"));
   if (a.opt("Sections") == "Refit") o.push_back(Opt::number("Tolerance", "0.01"));
+}
+// How far a point is from a surface, positive on the side its normals point to.
+double sideDistance(const TopoDS_Shape& s, const Vec3& at) {
+  BRepExtrema_DistShapeShape near(s, BRepBuilderAPI_MakeVertex(gp_Pnt(at.x, at.y, at.z)).Vertex());
+  if (!near.IsDone() || near.Value() < 1e-9) throw GeometryError("pick a point away from the surface");
+  const gp_Pnt on = near.PointOnShape1(1);
+  for (TopExp_Explorer f(s, TopAbs_FACE); f.More(); f.Next()) {
+    const TopoDS_Face face = TopoDS::Face(f.Current());
+    Handle(Geom_Surface) g = BRep_Tool::Surface(face);
+    GeomAPI_ProjectPointOnSurf foot(on, g);
+    if (!foot.NbPoints() || foot.LowerDistance() > 1e-6) continue;
+    double u, v;
+    foot.LowerDistanceParameters(u, v);
+    gp_Pnt p;
+    gp_Vec du, dv;
+    g->D1(u, v, p, du, dv);
+    gp_Vec n = du.Crossed(dv);
+    if (face.Orientation() == TopAbs_REVERSED) n.Reverse();
+    const gp_Vec out(on, gp_Pnt(at.x, at.y, at.z));
+    return out.Dot(n) < 0 ? -near.Value() : near.Value();
+  }
+  return near.Value();
 }
 TopoDS_Shape prepared(const TopoDS_Shape& x, const Answers& a) {
   if (a.opt("Sections") == "Rebuild") {
@@ -437,14 +467,21 @@ void registerReviewCommands(CommandRegistry& r) {
       std::vector<Opt> o{Opt::list("Corner", {"Sharp", "Round"}, "Sharp"), Opt::toggle("Solid", false).as("Close it into a solid"), Opt::toggle("BothSides", false, false).as("Both sides"),
                          Opt::toggle("Flip", false, false).as("The other side"), Opt::toggle("DeleteInput", false).as("Delete the original")};
       if (!a.has("obj")) return keyed(objs("Surfaces to offset", hasFaces), "obj", o);
-      if (!a.has("distance")) return keyed(num("Distance", "1"), "distance", o);
+      if (!a.has("distance")) {
+        if (a.on("ThroughPoint")) return keyed(pt("Point to offset through"), "distance", o);
+        o.push_back(Opt::action("ThroughPoint"));
+        return keyed(num("Distance", "1"), "distance", o);
+      }
       if (a.has("accept")) return std::nullopt;
-      o.insert(o.begin(), Opt::number("Distance", fmt(a.number("distance"), 6), false));
+      // Through a point, the distance is the point's own until another is typed.
+      if (a.isNumber("distance")) o.insert(o.begin(), Opt::number("Distance", fmt(a.number("distance"), 6), false));
       return xf::review(o, {}, "Look the offset over, then press Enter");
     };
     auto make = [](CommandContext& c) {
       const Answers a = c.a();
-      const double h = settled(a, "Distance", a.number("distance")) * (a.on("Flip") ? -1 : 1);
+      const double given = a.isNumber("distance") ? a.number("distance")
+                                                  : sideDistance(shapeOfRef(c.doc(), a.objects("obj").front()), a.point("distance"));
+      const double h = settled(a, "Distance", given) * (a.on("Flip") ? -1 : 1);
       const bool sharp = a.opt("Corner") != "Round";
       std::vector<NamedShape> r;
       for (auto id : a.objects("obj")) {
