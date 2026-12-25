@@ -1,6 +1,8 @@
 # Changes
 
 ## Next
+- Added: previews in many more commands (holes, fillets and shells, control points, curve edits, mesh tools and
+  more): what would be made or changed is drawn before the last answer.
 - AI apps connect with one press: Shilpi finds Claude, Claude Code, ChatGPT and others on the computer and adds itself
   (`ConnectAI`, or the offer the first time). Nothing has to be copied.
 - Several files with several AI chats: each chat keeps to its own file, in tabs or in several windows, and one answer to

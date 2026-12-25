@@ -448,8 +448,11 @@ void CommandContext::tryOut(const std::function<void(CommandContext&)>& run, Com
   CommandContext c(scratch, cplane_, values_, {});
   c.options_ = options_, c.keys_ = keys_, c.startCPlane_ = startCPlane_, c.view_ = view_;
   run(c);
-  for (auto id : c.created)
-    if (auto o = scratch.get(id)) out.shapes.push_back(o->shape);
+  std::set<ObjectId> shown(c.created.begin(), c.created.end());
+  for (auto id : scratch.objectIds())   // changed where it stands
+    if (auto before = doc_.get(id); !before || !scratch.get(id)->shape.IsEqual(before->shape)) shown.insert(id);
+  for (auto id : shown)
+    if (auto o = scratch.get(id); o && !o->shape.IsNull()) out.shapes.push_back(o->shape);
 }
 
 ObjectId CommandContext::pointObject(std::size_t i, std::size_t k) const { return objectAtPoint(options_, i, k); }
@@ -547,14 +550,35 @@ CommandRegistry& CommandRegistry::instance() {
 }
 
 void CommandRegistry::add(CommandDef def) {
-  // Commands whose picture while the last answer is being given is simply what they would make.
+  // Commands whose picture while the last answer is being given is simply what they would make or change.
+  // Only ones that do nothing but work on the model: they are run on a copy of it.
   static const std::set<std::string> shownByRunning{
+      // surfaces and solids
       "Patch", "RailRevolve", "Drape", "Fin", "Ribbon", "DevLoft", "ExtrudeCrvToPoint", "ExtrudeSrfToPoint",
-      "ExtrudeCrvTapered", "ExtrudeSrfTapered", "ExtrudeSrfAlongCrv", "ExtrudeCrvAlongCrv"};
-  if (!def.preview && !def.next && shownByRunning.count(def.name))
-    def.preview = [run = def.run, inputs = def.inputs](CommandContext& c, CommandPreview& out) {
-      for (std::size_t i = 0; i < inputs.size(); ++i)   // only once every answer is there
-        if (!c.has(i) || (inputs[i].kind == InputKind::Objects && c.objects(i).empty())) return;
+      "ExtrudeCrvTapered", "ExtrudeSrfTapered", "ExtrudeSrfAlongCrv", "ExtrudeCrvAlongCrv", "ExtrudeAlong", "Boss", "Rib",
+      "BlendEdge", "Shell", "PushPull", "FoldFace", "MoveEdge", "MoveUntrimmedEdge", "MoveUntrimmedFace", "Slab",
+      "ConnectSrf", "CutPlane", "FitSrf", "RebuildUV", "Rebuild", "RibbonOffset", "TweenSurfaces", "VariableOffsetSrf",
+      "VariableFilletSrf", "VariableChamferSrf", "VariableBlendSrf", "FilletSrfCrv", "SplitByPlane", "SplitEdge", "SrfSeam",
+      // holes
+      "PlaceHole", "RevolvedHole", "MoveHole", "CopyHole", "RotateHole", "MirrorHole", "ArrayHole", "ArrayHolePolar",
+      // curves and control points
+      "BlendCrv", "ChangeDegree", "CSec", "Contour", "Section", "SectionZ", "CurveThroughSrfControlPt", "DeleteSubCrv",
+      "EndBulge", "ExtractSubCrv", "SubCrv", "Fair", "FilletCorners", "FilletCrv", "FitCrv", "InsertControlPoint",
+      "InsertEditPoint", "InsertKink", "InsertKnot", "InsertLineIntoCrv", "ModifyRadius", "MoveCrv", "MoveUVN",
+      "OffsetCrvOnSrf", "OffsetMultiple", "OffsetNormal", "ShortPath", "Smooth", "Weight", "ArraySrf",
+      // meshes and SubD
+      "OffsetMesh", "ExtrudeMesh", "MultiPipe", "Weld", "Unweld", "SubdivideMesh", "TriangulateNonPlanarQuads",
+      "AlignVertices", "SplitMeshEdge", "ShrinkWrap", "CollapseMeshFacesByArea", "CollapseMeshFacesByAspectRatio",
+      "CollapseMeshFacesByEdgeLength", "ExtractConnectedMeshFaces", "ExtractMeshFacesByArea",
+      "ExtractMeshFacesByAspectRatio", "ExtractMeshFacesByDraftAngle", "ExtractMeshFacesByEdgeLength"};
+  if (!def.preview && shownByRunning.count(def.name))
+    def.preview = [run = def.run, next = def.next, inputs = def.inputs](CommandContext& c, CommandPreview& out) {
+      // Only once every answer is there.
+      if (next) {
+        if (next(c.a())) return;
+      } else
+        for (std::size_t i = 0; i < inputs.size(); ++i)
+          if (!c.has(i) || (inputs[i].kind == InputKind::Objects && c.objects(i).empty())) return;
       c.tryOut(run, out);
     };
   std::string key = lower(def.name);

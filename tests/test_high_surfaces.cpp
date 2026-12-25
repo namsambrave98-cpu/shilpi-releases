@@ -36,3 +36,26 @@ TEST_CASE("Surface commands show what they would make before the last answer, wi
   CHECK(shown("Catenary", {"0,0,0", "100,0,0"}, std::nullopt));
   (void)path;
 }
+
+TEST_CASE("Commands that change objects show the change before the last answer") {
+  Document d;
+  auto rect = run(d, "Rectangle 0,0 20,10")[0];
+  auto box = run(d, "Box 40,0 60,20 20")[0];
+  auto mesh = run(d, "MeshBox 80,0 90,10 10 XFaces=1 YFaces=1 ZFaces=1")[0];
+  CommandSession s(d);
+  auto shown = [&](const std::string& line, std::optional<Vec3> cursor) {
+    d.clearSelection();
+    s.start(line);
+    const auto before = d.objectCount();
+    const auto shape = d.get(rect)->shape;
+    auto p = s.preview(cursor);
+    CHECK(d.objectCount() == before);
+    CHECK(d.get(rect)->shape.IsEqual(shape));
+    s.cancel();
+    return p && !p->shapes.empty();
+  };
+  CHECK(shown("FilletCorners " + ref(rect) + " enter", std::nullopt));
+  CHECK(shown("Shell " + ref(box) + ".f1 enter", std::nullopt));
+  CHECK(shown("OffsetMesh " + ref(mesh) + " enter", std::nullopt));
+  CHECK(shown("MoveEdge " + ref(box) + ".e1 40,0", Vec3{35, -5, 0}));
+}
