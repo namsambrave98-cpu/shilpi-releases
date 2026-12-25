@@ -20,7 +20,6 @@ Date: 25 Dec 2026. Code: main on https://github.com/namsambrave98-cpu/shilpi-rel
 3. The faults that could silently lose work are fixed (see CHANGELOG.md). What is left, in this order: transforms, curves, settings, solids, mesh and SubD, then the annotation, layout and material remainders.
 
 ## Also check
-- Gradients print as a plain solid (hatching::shades is not yet used in layout_print.cpp).
 - Saved files keep the full path of each picture, which can include a user name.
 - Do not copy McNeel help text or art. Publishing a release needs the owner.
 
@@ -512,11 +511,6 @@ a real Windows PC, printed on a printer, or opened in Rhino itself.
 - .3dm: ties, hatch sources, gradients, outlines, dot sizes, mixed words and stacked figures go both ways.
 - Not done: Make2D still drops notes seen askew; plain DXF from the 3D side still writes dimensions loose. The Draft screen ignores
   bold and italic of single words when a 3D note is opened there.
-
-## For the lead when merging
-- layout_print.cpp and other printing: a gradient prints as a plain solid fill until this is added where hatch backgrounds are filled:
-  `for (auto& s : hatching::shades(fill)) fill s.at (4 points in the model) with s.colour`. That file belongs to the layouts agent.
-
 
 # Part 3: layouts and printing
 

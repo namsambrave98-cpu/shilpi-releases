@@ -2,6 +2,7 @@
 #include <akriti/blocks.hpp>
 #include <akriti/commands.hpp>
 #include <akriti/document.hpp>
+#include <akriti/layouts.hpp>
 
 #include <doctest.h>
 
@@ -136,4 +137,57 @@ TEST_CASE("SelPrev goes back one step after a Sel command") {
   run.doc.selectOnly({ids[2]});
   run("SelCrv");
   CHECK(run.doc.previousSelection() == std::set<ObjectId>{ids[2]});
+}
+
+TEST_CASE("a gradient hatch drawn on a page prints in its colours") {
+  Run run;
+  run("-Layout Plan A3 Landscape 0 FirstAngle");
+  const LayoutId page = run.doc.view().layout;
+  auto colours = [&] {
+    std::set<int> seen;
+    for (auto& g : layouts::draw(run.doc, page).groups)
+      for (auto& i : g.items)
+        if (i.kind == layouts::Item::Fill) seen.insert(i.pen.color.r * 65536 + i.pen.color.g * 256 + i.pen.color.b);
+    return seen.size();
+  };
+  run("Rectangle 10,10 110,60");
+  run("Hatch #" + std::to_string(run.doc.objectIds().back()) + " enter Rotation=0 Gradient=Linear Colours=\"#000000 #ffffff\" enter");
+  CHECK(colours() > 10);
+}
+
+TEST_CASE("a gradient hatch in the model prints in its colours through a detail") {
+  Run run;
+  run("Rectangle 0,0 100,50");
+  run("Hatch #" + std::to_string(run.doc.objectIds().back()) + " enter Rotation=0 Gradient=Linear Colours=\"#000000 #ffffff\" enter");
+  run("-Layout Plan A3 Landscape 0 FirstAngle");
+  const LayoutId page = run.doc.view().layout;
+  layouts::addDetail(run.doc, page, {20, 20, 220, 200}, "Top", 1);
+  std::set<int> seen;
+  for (auto& g : layouts::draw(run.doc, page).groups)
+    for (auto& i : g.items)
+      if (i.kind == layouts::Item::Fill) seen.insert(i.pen.color.r * 65536 + i.pen.color.g * 256 + i.pen.color.b);
+  CHECK(seen.size() > 10);
+}
+
+
+TEST_CASE("a solid hatch in the model is filled in a detail, and solids on it stay in view") {
+  Run run;
+  run("Rectangle 0,0 100,50");
+  run("Hatch #" + std::to_string(run.doc.objectIds().back()) + " enter Rotation=0 Pattern=Solid enter");
+  run("-Layout Plan A3 Landscape 0 FirstAngle");
+  const LayoutId page = run.doc.view().layout;
+  auto det = layouts::addDetail(run.doc, page, {20, 20, 220, 200}, "Top", 1);
+  layouts::editDetail(run.doc, det, "x", [](DetailView& v) { v.display = "Hidden"; });
+  auto fills = [&] {
+    std::vector<layouts::Item> out;
+    for (auto& g : layouts::draw(run.doc, page).groups)
+      for (auto& i : g.items)
+        if (i.kind == layouts::Item::Fill) out.push_back(i);
+    return out;
+  };
+  CHECK(fills().size() == 1);
+  run.doc.setView({});
+  run("Box 10,10,5 30,30,5 10");
+  const auto with = fills();
+  CHECK(with.size() > 100);   // in pieces, leaving out what the box covers
 }
