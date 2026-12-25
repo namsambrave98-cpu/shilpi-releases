@@ -242,7 +242,8 @@ void registerBuiltinCommands(CommandRegistry& r) {
           [](CommandContext& c) {
             std::vector<TopoDS_Shape> s;
             for (auto id : c.objects(0)) s.push_back(named(c.doc(), id).shape);
-            c.addResult(geom::planarSurface(closedOutlines(s, c.doc().state().absoluteTolerance)));
+            // Regions apart from each other are surfaces apart.
+            for (auto& face : geom::planarRegions(closedOutlines(s, c.doc().state().absoluteTolerance))) c.addResult({face, nameFresh(face, nextTag("planarsrf"))});
           }});
   {
     CommandDef d;
@@ -714,11 +715,17 @@ void registerBuiltinCommands(CommandRegistry& r) {
       add(r, {"Patch", {}, "Surface fitted through curves and points", "Surfaces", Persona::All,
               {in, num("Spans", "10"), choice("Trim", {"Yes", "No"}, "Yes")},
               [fresh](CommandContext& c) {
-                c.addResult(fresh(srf::patch(c.shapes(0), c.integer(1), c.text(2) == "Yes"), "patch"));
+                std::string note;
+                c.addResult(fresh(srf::patch(c.shapes(0), c.integer(1), c.text(2) == "Yes", &note), "patch"));
+                if (!note.empty()) c.print(note);
               }});
     }
-    add(r, {"SrfPt", {}, "Surface from 3 or 4 corner points", "Surfaces", Persona::All, {pts("Corner of surface", 3)},
-            [fresh](CommandContext& c) { c.addResult(fresh(srf::srfPt(c.points(0)), "srfpt")); }});
+    {
+      InputSpec corners = pts("Corner of surface", 3);
+      corners.maxCount = 4;
+      add(r, {"SrfPt", {}, "Surface from 3 or 4 corner points", "Surfaces", Persona::All, {corners},
+              [fresh](CommandContext& c) { c.addResult(fresh(srf::srfPt(c.points(0)), "srfpt")); }});
+    }
     {
       CommandDef d;
       d.name = "ExtrudeSrf", d.group = "Surface", d.persona = Persona::All;
@@ -1059,7 +1066,7 @@ void registerBuiltinCommands(CommandRegistry& r) {
               int u = c.integer(1), v = c.integer(2), d = c.integer(3);
               replaceEach(c, 0, [=](const TopoDS_Shape& s) { return srf::rebuildUV(s, u, v, d); }, "rebuild");
             }});
-    add(r, {"MergeAllEdges", {}, "Merge edges and faces that meet smoothly, so polysurfaces have fewer pieces", "Surfaces",
+    add(r, {"MergeAllEdges", {}, "Merge every run of edges that meet smoothly, so polysurfaces have fewer edges", "Surfaces",
             Persona::All, {srfIn("Polysurfaces")},
             [replaceEach](CommandContext& c) { replaceEach(c, 0, srf::mergeAllEdges, "merged"); }});
     add(r, {"RebuildEdges", {}, "Rebuild edge curves from the trims, to repair badly made models", "Surfaces",
@@ -1088,7 +1095,9 @@ void registerBuiltinCommands(CommandRegistry& r) {
               std::string path = c.text(0);
               if (path.size() > 1 && path.front() == '"' && path.back() == '"') path = path.substr(1, path.size() - 2);
               int n = c.integer(5);
-              c.addResult(fresh(srf::heightfield(path, c.point(1), c.number(2), c.number(3), c.number(4), n, n), "height"));
+              Plane on = c.cplane();
+              on.origin = c.point(1);
+              c.addResult(fresh(srf::heightfield(path, on, c.number(2), c.number(3), c.number(4), n, n), "height"));
             }});
     add(r, {"SrfControlPtGrid", {}, "A surface whose control points are a grid of points, given row by row", "Surfaces",
             Persona::All, {num("Number of rows", "3"), num("Degree", "3"), pts("Control points, row by row", 4)},
@@ -1156,9 +1165,19 @@ void registerBuiltinCommands(CommandRegistry& r) {
                 c.created.push_back(id);
               }});
     }
-    add(r, {"MergeEdge", {}, "Merge edges that run smoothly along the same faces into single edges", "Surfaces",
-            Persona::All, {srfIn("Polysurfaces")},
-            [replaceEach](CommandContext& c) { replaceEach(c, 0, srf::mergeEdge, "mergeedge"); }});
+    {
+      InputSpec edge = srfIn("Edge to merge, or a polysurface for all its edges", false);
+      edge.acceptEdges = true;
+      add(r, {"MergeEdge", {}, "Merge an edge with those that run smoothly on from it", "Surfaces", Persona::All, {edge},
+              [](CommandContext& c) {
+                const ObjectId ref = c.object(0), id = refObject(ref);
+                Object o = *c.doc().get(id);
+                o.shape = isEdgeRef(ref) ? srf::mergeEdge(o.shape, shapeOfRef(c.doc(), ref)) : srf::mergeEdge(o.shape);
+                o.names = nameFresh(o.shape, nextTag("mergeedge"));
+                c.doc().replace(id, o);
+                c.created.push_back(id);
+              }});
+    }
     add(r, {"Drape", {}, "Lay a surface over the objects below a rectangle, like a sheet dropped on them", "Surfaces",
             Persona::All, {pt("First corner"), pt("Other corner"), num("Samples each way", "40")},
             [fresh](CommandContext& c) {

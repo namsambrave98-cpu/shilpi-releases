@@ -1377,6 +1377,7 @@ CommandSession::Status CommandSession::feedPoint(const Vec3& pIn) {
   if (in->repeat) {
     repeatPoints_.push_back(p);
     refreshStep();
+    if (in = currentInput(); in && in->maxCount > 0 && int(repeatPoints_.size()) >= in->maxCount) return enter();
     return advance();  // a point can finish the list (a curve closing on its start)
   }
   store(p);

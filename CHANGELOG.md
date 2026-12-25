@@ -1,6 +1,12 @@
 # Changes
 
 ## Next
+- Fixed, surfaces: extruding along a curve no longer turns the profile and keeps its holes; `Patch` takes Spans as spans
+  and says when it could not trim; pipes mitre rail corners; `EdgeSrf`, `Fin` and `Ribbon` keep corners; `Heightfield`
+  follows the construction plane; a `Plane` or `Rectangle` by 3Point can tilt; `SrfPt` ends at four corners; `Drape`
+  is faster and meets meshes; `PlanarSrf` gives each region by itself; `Shell` keeps inside corners sharp; `ExtendSrf`
+  refuses a trimmed surface; `SoftEditSrf` with FixEnds holds the edges of a single untrimmed surface; `MergeEdge` takes
+  the edge picked.
 - Fixed, mesh and SubD: `MultiPipe` joins curves that cross; `MeshBooleanSplit` leaves a mesh the cutter misses alone;
   `ReduceMesh` keeps texture coordinates and colours; faces with many sides are cut without folding over;
   `FillMeshHoles` leaves the outer border of an open sheet; `Bridge` and `Stitch` to another object take the symmetry

@@ -55,6 +55,7 @@ struct InputSpec {
   double clickScale = 1;                 // Number: a click answers this many times its distance (diameter 2)
   bool repeat = false;                   // keep asking until Enter (polyline points, loft curves)
   int minCount = 1;                      // for repeat and object inputs
+  int maxCount = 0;                      // repeated points: the list ends by itself at this many (0: no end)
   std::vector<std::string> choices;      // for Choice
   std::function<bool(const Object&)> filter;  // for Objects
   bool acceptEdges = false;              // Objects: an edge of a surface or solid may stand for a curve
