@@ -1,5 +1,11 @@
 // Selection commands (SelCrv, SelSrf, SelLayer, SelDup, SelBoundary ...). Like Rhino,
 // each adds what it finds to the current selection and says how many it added.
+#include <gp_Pln.hxx>
+#include <Bnd_Box.hxx>
+#include <BRepPrimAPI_MakePrism.hxx>
+#include <BRepExtrema_DistShapeShape.hxx>
+#include <BRepBuilderAPI_Transform.hxx>
+#include <BRepBndLib.hxx>
 #include <akriti/commands.hpp>
 #include <akriti/mesh.hpp>
 #include <akriti/subd.hpp>
@@ -127,6 +133,25 @@ std::vector<Vec3> samplePoints(const TopoDS_Shape& s) {
   return out;
 }
 
+// Whether any of a shape is over a flat region, seen along the region's normal: the test is on the
+// shape itself, so a long edge or a large face across the boundary is found.
+bool meetsRegion(const TopoDS_Shape& s, const TopoDS_Face& region, const gp_Pln& pln) {
+  if (!TopExp_Explorer(s, TopAbs_VERTEX).More()) return false;
+  Bnd_Box box;
+  BRepBndLib::Add(s, box);
+  BRepBndLib::Add(region, box);
+  if (box.IsVoid()) return false;
+  double x0, y0, z0, x1, y1, z1;
+  box.Get(x0, y0, z0, x1, y1, z1);
+  const double reach = 2 * (std::abs(x1 - x0) + std::abs(y1 - y0) + std::abs(z1 - z0)) + 1;
+  const gp_Vec n(pln.Axis().Direction());
+  gp_Trsf down;
+  down.SetTranslation(n * -reach);
+  const TopoDS_Shape column = BRepPrimAPI_MakePrism(BRepBuilderAPI_Transform(region, down, true).Shape(), n * (2 * reach)).Shape();
+  BRepExtrema_DistShapeShape d(column, s);
+  return d.IsDone() && (d.InnerSolution() || d.Value() < 1e-6);
+}
+
 std::string lowerStr(std::string s) {
   std::transform(s.begin(), s.end(), s.begin(), [](unsigned char ch) { return char(std::tolower(ch)); });
   return s;
@@ -152,6 +177,7 @@ void selectWhere(CommandContext& c, const Pred& pred) {
     if (!o || !c.doc().isSelectable(*o)) continue;
     if (c.doc().selection().count(id)) continue;
     if (!pred(c.doc(), *o)) continue;
+    if (!n) c.doc().rememberSelection();
     c.doc().select(id);
     ++n;
   }
@@ -553,6 +579,8 @@ void registerSelectionCommands(CommandRegistry& r) {
             if (o->groups.empty()) throw GeometryError("that object is not in a group");
             std::string old = o->groups.back(), nu = c.text(1);
             if (nu.empty()) throw GeometryError("type a name");
+            if (nu != old && !membersOf(c.doc(), nu).empty())
+              c.resultMessage = "A group called " + nu + " is there already: the two are one group now (Undo takes it back)";
             for (auto id : membersOf(c.doc(), old)) {
               auto gs = c.doc().get(id)->groups;
               for (auto& g : gs)
@@ -730,6 +758,7 @@ void registerSelectionCommands(CommandRegistry& r) {
             ObjectId bid = bo->id;
             selectWhere(c, [region, pln, crossing, bid](const Document&, const Object& o) {
               if (o.id == bid) return false;
+              if (crossing && meetsRegion(o.shape, region, pln)) return true;
               auto pts = samplePoints(o.shape);
               if (pts.empty()) return false;
               int in = 0;

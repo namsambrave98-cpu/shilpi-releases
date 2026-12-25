@@ -408,6 +408,7 @@ class Document {
   std::size_t objectCount() const { return state_.objects.size(); }
   const Layer* layer(LayerId id) const;
   const Layer* layerByName(const std::string& name) const;  // "Parent::Child", or a short name
+  const Layer* layerAt(const std::string& path) const;   // only by its full path ("Parent::Child")
   std::string layerPath(LayerId id) const;          // "Parent::Child"
   std::vector<LayerId> sublayers(LayerId id, bool all = false) const;  // direct ones, or every one below
   // Every layer as seen from `view`.
@@ -491,6 +492,7 @@ class Document {
   void clearSelection();
   // The selection before the last time it was replaced or cleared (SelPrev).
   const std::set<ObjectId>& previousSelection() const { return prevSelection_; }
+  void rememberSelection();   // what is selected now is what SelPrev brings back
   // Objects the last finished command made (SelLast, and "last" when typing objects).
   const std::vector<ObjectId>& lastCreated() const { return lastCreated_; }
   void setLastCreated(std::vector<ObjectId> ids) { lastCreated_ = std::move(ids); }

@@ -721,8 +721,7 @@ void App::pasteFromClipboard() {
   for (auto& c : clipboard_) {
     Object o = c.object;   // keeps the number it had, for dimensions and areas copied with it to find it by
     o.history.reset();
-    const Layer* l = doc_.layerByName(c.layer.name);
-    o.layer = l ? l->id : doc_.addLayer(c.layer.name, c.layer.color);
+    o.layer = blocks::bringLayer(doc_, clipFrom_, c.layer.id);   // by its full path, with its looks
     if (o.block) {
       const int was = o.block->block;
       o.block->block = blocks::bring(doc_, clipFrom_, was, blockIds);

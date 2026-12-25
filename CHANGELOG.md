@@ -1,6 +1,13 @@
 # Changes
 
 ## Next
+- Fixed, selecting, measuring and layers: `Length` measures the edge you click; copies to a layer and duplicated layers
+  get groups of their own; a sublayer no longer blocks a top-level layer of the same name; paste brings a layer back
+  under its own parent with its looks; `Isolate` keeps locked objects in view; `SelBoundary` Crossing finds long edges
+  and large faces; `Volume` refuses a curve and says when an object is open; `ChangeLayer`, `CopyToLayer`,
+  `SetGroupName` and `Dir` say what they did or could not do; `SelPrev` goes back one step after other Sel commands.
+- Fixed, gumball: dragging the centre onto a snap keeps the height; Alt copies picked faces, edges and points; a turn
+  drag goes past half a turn.
 - Fixed, surfaces: extruding along a curve no longer turns the profile and keeps its holes; `Patch` takes Spans as spans
   and says when it could not trim; pipes mitre rail corners; `EdgeSrf`, `Fin` and `Ribbon` keep corners; `Heightfield`
   follows the construction plane; a `Plane` or `Rectangle` by 3Point can tilt; `SrfPt` ends at four corners; `Drape`

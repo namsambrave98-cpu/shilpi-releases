@@ -87,6 +87,14 @@ const Layer* Document::layerByName(const std::string& name) const {
   return nullptr;
 }
 
+const Layer* Document::layerAt(const std::string& path) const {
+  for (auto& l : state_.layers)
+    if (l.name == path && l.parent == kNoLayer) return &l;
+  for (auto& l : state_.layers)
+    if (l.parent != kNoLayer && layerPath(l.id) == path) return &l;
+  return nullptr;
+}
+
 std::string Document::layerPath(LayerId id) const {
   std::string path;
   int guard = 0;
@@ -398,7 +406,8 @@ void Document::clear() {
 }
 
 LayerId Document::addLayer(const std::string& name, Color color) {
-  if (auto* l = layerByName(name)) return l->id;
+  // Only the very place named: a sublayer "A::Walls" does not stand in the way of a top-level "Walls".
+  if (auto* l = layerAt(name)) return l->id;
   AutoTx tx(*this, "Add layer");
   // "Parent::Child": find or make each layer on the way down.
   LayerId parent = kNoLayer;
@@ -660,6 +669,10 @@ std::vector<ObjectId> Document::withGroups(const std::vector<ObjectId>& ids) con
   for (auto& [id, o] : state_.objects)
     if (!have.count(id) && isSelectable(*o) && std::any_of(o->groups.begin(), o->groups.end(), [&](auto& g) { return groups.count(g) > 0; })) out.push_back(id);
   return out;
+}
+
+void Document::rememberSelection() {
+  if (!selection_.empty()) prevSelection_ = selection_;
 }
 
 void Document::clearSelection() {

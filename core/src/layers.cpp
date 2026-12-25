@@ -1,4 +1,5 @@
 #include <akriti/layers.hpp>
+#include "xform.hpp"
 #include <akriti/naming.hpp>
 
 #include <algorithm>
@@ -271,6 +272,7 @@ void remove(Document& doc, const std::vector<LayerId>& ids) {
 std::vector<LayerId> duplicate(Document& doc, const std::vector<LayerId>& ids, bool withObjects) {
   std::vector<LayerId> made;
   Transaction tx(doc, withObjects ? "Duplicate layer and objects" : "Duplicate layer");
+  xf::Regroup regroup(doc);   // the copies are grouped among themselves
   std::function<LayerId(LayerId, LayerId, bool)> copy = [&](LayerId src, LayerId parent, bool top) {
     Layer l = *doc.layer(src);
     std::string name = top ? freeName(doc, parent, l.name + " - Copy") : l.name;
@@ -283,7 +285,7 @@ std::vector<LayerId> duplicate(Document& doc, const std::vector<LayerId>& ids, b
         o.id = kNoObject;
         o.layer = id;
         o.names = nameFresh(o.shape, nextTag("duplayer"));
-        doc.add(o);
+        regroup(doc.add(o));
       }
     for (auto c : doc.sublayers(src)) copy(c, id, false);
     return id;
