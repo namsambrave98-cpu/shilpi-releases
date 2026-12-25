@@ -56,11 +56,11 @@ TEST_CASE("Parabola, Hyperbola and Conic pass through their points") {
   REQUIRE(p.size() == 1);
   // y^2 = 4 f x with f = 5 -> at y = 20, x = 20
   CHECK(geom::distance(shapeOf(d, p[0]), geom::point({20, 20, 0}).shape) < 1e-6);
-  auto h = run(d, "Hyperbola 0,0,0 10,0,0 20,15,0");
+  auto h = run(d, "Hyperbola Vertex 0,0,0 10,0,0 20,15,0");
   REQUIRE(h.size() == 1);
   CHECK(geom::distance(shapeOf(d, h[0]), geom::point({20, 15, 0}).shape) < 1e-6);
   CHECK(geom::distance(shapeOf(d, h[0]), geom::point({10, 0, 0}).shape) < 1e-6);
-  auto c = run(d, "Conic 0,0,0 10,10,0 20,0,0 0.5");
+  auto c = run(d, "Conic 0,0,0 20,0,0 10,10,0 0.5");
   REQUIRE(c.size() == 1);
   CHECK(geom::distance(shapeOf(d, c[0]), geom::point({10, 5, 0}).shape) < 1e-6);  // shoulder of a parabola
 }

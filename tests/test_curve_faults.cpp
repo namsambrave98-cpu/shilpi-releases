@@ -46,12 +46,12 @@ TEST_CASE("A shape that fails at its last pick keeps the picks before it") {
   CHECK(d.objectCount() == 1);
 }
 
-TEST_CASE("A click at the rho prompt of Conic is not a number") {
+TEST_CASE("A click at the rho prompt of Conic is a point on the curve, not a number") {
   Document d;
   CommandSession s(d);
   s.start("Conic");
-  s.feedPoint({0, 0, 0}), s.feedPoint({5, 10, 0}), s.feedPoint({10, 0, 0});
-  s.feedPoint({3, 3, 0});
+  s.feedPoint({0, 0, 0}), s.feedPoint({10, 0, 0}), s.feedPoint({5, 10, 0});
+  s.feedPoint({20, 3, 0});   // outside the triangle: no conic goes there
   CHECK(s.status() == St::Collecting);
   s.feedText("0.5");
   CHECK(d.objectCount() == 1);

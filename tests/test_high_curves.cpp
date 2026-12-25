@@ -140,3 +140,110 @@ TEST_CASE("BooleanIntersection takes two sets") {
   CHECK(geom::volume(d.get(x)->shape) == doctest::Approx(500));
   CHECK(!d.get(y));
 }
+
+TEST_CASE("Line from a curve or surface: Perpendicular, Tangent, Normal, FourPoint and Extension") {
+  Document d;
+  auto made = [&](const std::string& line) { return d.get(run(d, line)[0])->shape; };
+  auto box = [&](const std::string& line) { return geom::boundingBox(made(line), true); };
+  run(d, "Circle 0,0 10");
+  BBox b = box("Line Perpendicular 10,0 20,0");
+  CHECK(b.min.x == doctest::Approx(10));
+  CHECK(b.max.x == doctest::Approx(20));
+  auto t = made("Line Tangent 6,8 20,0");   // touches the circle where the radius is square to it
+  CHECK(geom::length(t) == doctest::Approx(std::sqrt(300.0)).epsilon(1e-4));
+  b = box("Line Normal 0,10 5");
+  CHECK(b.size().y == doctest::Approx(5));
+  CHECK(b.size().x < 1e-6);
+  CHECK(geom::length(made("Line FourPoint 100,0 200,0 120,5 160,-9")) == doctest::Approx(40));
+  run(d, "Line 0,50 10,50");
+  b = box("Line Extension 10,50 4");
+  CHECK(b.min.x == doctest::Approx(10));
+  CHECK(b.max.x == doctest::Approx(14));
+  run(d, "Plane 30,30 40,40");
+  b = box("Line Normal 35,35,0 7");
+  CHECK(b.size().z == doctest::Approx(7));
+}
+
+TEST_CASE("InterpCrv takes a degree and tangents at its ends") {
+  Document d;
+  auto crv = [&](const std::string& line) { return d.get(run(d, line)[0])->shape; };
+  auto s = crv("InterpCrv Degree=1 0,0 10,0 10,10 enter");
+  CHECK(geom::length(s) == doctest::Approx(20));
+  // Degree 2 and 5 still pass through every point.
+  for (const char* deg : {"2", "5"}) {
+    auto c = crv(std::string("InterpCrv Degree=") + deg + " 0,0 10,5 20,0 30,5 40,0 50,5 enter");
+    for (Vec3 p : {Vec3{0, 0, 0}, Vec3{10, 5, 0}, Vec3{20, 0, 0}, Vec3{30, 5, 0}, Vec3{50, 5, 0}})
+      CHECK((geom::closestPoint(c, p) - p).length() < 1e-6);
+  }
+  auto plain = crv("InterpCrv 0,0 10,10 20,0 enter");
+  auto held = crv("InterpCrv StartTangent=Yes EndTangent=Yes 0,0 10,10 20,0 enter 10,0 30,0");
+  CHECK(geom::length(held) != doctest::Approx(geom::length(plain)));
+  // Leaving along +X, the curve starts flat.
+  const BBox b = geom::boundingBox(held, true);
+  CHECK(b.min.y > -0.5);
+  CHECK((geom::closestPoint(held, {1, 0, 0}) - Vec3{1, 0, 0}).length() < 0.4);
+}
+
+TEST_CASE("Conic, Hyperbola and Helix take their picks as Rhino does") {
+  Document d;
+  auto made = [&](const std::string& line) { return d.get(run(d, line)[0])->shape; };
+  auto on = [](const TopoDS_Shape& s, Vec3 p) { return (geom::closestPoint(s, p) - p).length() < 1e-5; };
+  CHECK(on(made("Conic 0,0 20,0 10,10 0.5"), {10, 5, 0}));
+  CHECK(on(made("Conic Apex 0,0 10,10 20,0 0.5"), {10, 5, 0}));
+  CHECK(on(made("Conic 0,0 20,0 10,10 10,7"), {10, 7, 0}));
+  CHECK(on(made("Hyperbola 0,0 10,0 12,8"), {12, 8, 0}));
+  CHECK(on(made("Hyperbola FromFoci -10,0 10,0 12,8"), {12, 8, 0}));
+  auto h = made("Hyperbola FromVertex 6,0 10,0 12,12");
+  CHECK(on(h, {12, 12, 0}));
+  CHECK(on(h, {6, 0, 0}));
+  CHECK_THROWS(run(d, "Hyperbola FromVertex 6,0 10,0 30,5"));
+  auto helix = made("Helix 0,0,0 0,0,40 0,5,0 4");
+  CHECK(on(helix, {0, 5, 0}));
+  CHECK(on(helix, {0, 5, 10}));   // one turn in every 10
+  CHECK(on(made("Helix Vertical=Yes 0,0,0 30 Mode=Pitch Pitch=15 5"), {5, 0, 15}));
+}
+
+TEST_CASE("Circle has Rhino's other ways: Vertical, AroundCurve, FitPoints, Area, Orientation and Tangent") {
+  Document d;
+  auto made = [&](const std::string& line) { return d.get(run(d, line)[0])->shape; };
+  auto box = [&](const std::string& line) { return geom::boundingBox(made(line), true); };
+  const double pi = 3.141592653589793;
+  BBox b = box("Circle Vertical 0,0 10,0");
+  CHECK(b.size().z == doctest::Approx(20));
+  CHECK(b.size().y < 1e-5);
+  CHECK(geom::length(made("Circle 0,0 Area 100")) == doctest::Approx(2 * pi * std::sqrt(100 / pi)));
+  b = box("Circle 0,0 Orientation 5,0,0 4");
+  CHECK(b.size().x < 1e-5);
+  CHECK(b.size().z == doctest::Approx(8));
+  run(d, "Line 50,0 90,0");
+  b = box("Circle AroundCurve 60,0 3");
+  CHECK(b.size().x < 1e-5);
+  CHECK(b.size().y == doctest::Approx(6));
+  std::string pts;
+  for (auto p : {"100,10", "110,0", "100,-10", "90,0"}) pts += "#" + std::to_string(run(d, std::string("Point ") + p)[0]) + " ";
+  b = box("Circle FitPoints " + pts + "enter");
+  CHECK(b.size().x == doctest::Approx(20));
+  CHECK(b.center().x == doctest::Approx(100));
+  // Two lines at a right angle and a radius: the circle sits in the corner that was picked.
+  run(d, "Line 200,0 300,0");
+  run(d, "Line 200,0 200,100");
+  b = box("Circle Tangent 230,0 200,30 10");
+  CHECK(b.center().x == doctest::Approx(210));
+  CHECK(b.center().y == doctest::Approx(10));
+  // Touching the third side of the triangle too.
+  run(d, "Line 300,0 200,100");
+  b = box("Circle Tangent 230,0 200,30 250,50");
+  CHECK(b.size().x / 2 == doctest::Approx(100 * 100 / (100 + 100 + 100 * std::sqrt(2.0))).epsilon(1e-4));
+}
+
+TEST_CASE("Arc Extension goes on from the end of a curve") {
+  Document d;
+  run(d, "Line 0,0 10,0");
+  auto a = run(d, "Arc Extension 10,0 20,10")[0];
+  const BBox b = geom::boundingBox(d.get(a)->shape, true);
+  CHECK(b.min.x == doctest::Approx(10));
+  CHECK(geom::length(d.get(a)->shape) == doctest::Approx(10 * 3.141592653589793 / 2));
+  // From the other end it sets off the other way.
+  auto other = run(d, "Arc Extension 0,0 -10,10")[0];
+  CHECK(geom::boundingBox(d.get(other)->shape, true).max.x == doctest::Approx(0));
+}

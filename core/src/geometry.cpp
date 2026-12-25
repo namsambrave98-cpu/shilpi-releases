@@ -1,4 +1,21 @@
 #include "analytic.hpp"
+#include <gp_Pln.hxx>
+#include <gp_Circ2d.hxx>
+#include <GccEnt.hxx>
+#include <Geom2dGcc_QualifiedCurve.hxx>
+#include <Geom2dGcc_Circ2d3Tan.hxx>
+#include <Geom2dGcc_Circ2d2TanRad.hxx>
+#include <Geom2dAPI_ProjectPointOnCurve.hxx>
+#include <Geom2dAdaptor_Curve.hxx>
+#include <Geom2d_Curve.hxx>
+#include <Geom_Curve.hxx>
+#include <GeomAPI.hxx>
+#include <math_Jacobi.hxx>
+#include <TColStd_HArray1OfBoolean.hxx>
+#include <TColgp_Array1OfVec.hxx>
+#include <math_Vector.hxx>
+#include <math_Matrix.hxx>
+#include <math_Gauss.hxx>
 #include <BRepOffsetAPI_MakePipeShell.hxx>
 #include <akriti/document.hpp>
 #include <akriti/geometry.hpp>
@@ -287,6 +304,218 @@ NamedShape interpCurve(const std::vector<Vec3>& pts, bool closed, Knots knots) {
   interp.Perform();
   require(interp.IsDone(), "could not fit a curve through these points");
   return {BRepBuilderAPI_MakeEdge(interp.Curve()).Edge(), {}};
+}
+
+// A curve of a degree other than three through points: one control point for each point, with knots
+// averaged from where the points sit along it.
+static Handle(Geom_BSplineCurve) fitted(const std::vector<Vec3>& pts, Knots how, int p) {
+  const int n = int(pts.size());
+  std::vector<double> t(std::size_t(n), 0.0);
+  for (int i = 1; i < n; ++i) {
+    const double step = (pts[std::size_t(i)] - pts[std::size_t(i) - 1]).length();
+    t[std::size_t(i)] = t[std::size_t(i) - 1] + (how == Knots::Uniform ? 1.0 : how == Knots::SqrtChord ? std::sqrt(std::max(step, 1e-9)) : std::max(step, 1e-9));
+  }
+  std::vector<double> flat(std::size_t(n + p + 1), 0.0);
+  for (int i = 0; i <= p; ++i) flat[std::size_t(n + i)] = t.back();
+  for (int j = 1; j < n - p; ++j) {
+    double sum = 0;
+    for (int i = j; i < j + p; ++i) sum += t[std::size_t(i)];
+    flat[std::size_t(j + p)] = sum / p;
+  }
+  math_Matrix m(1, n, 1, n, 0.0);
+  for (int r = 0; r < n; ++r) {
+    const double u = t[std::size_t(r)];
+    int span = p;
+    while (span < n - 1 && u >= flat[std::size_t(span) + 1]) ++span;
+    std::vector<double> b(std::size_t(p) + 1, 0.0), left(b), right(b);
+    b[0] = 1;
+    for (int j = 1; j <= p; ++j) {
+      left[std::size_t(j)] = u - flat[std::size_t(span + 1 - j)];
+      right[std::size_t(j)] = flat[std::size_t(span + j)] - u;
+      double saved = 0;
+      for (int q = 0; q < j; ++q) {
+        const double den = right[std::size_t(q) + 1] + left[std::size_t(j - q)];
+        const double v = den > 0 ? b[std::size_t(q)] / den : 0;
+        b[std::size_t(q)] = saved + right[std::size_t(q) + 1] * v;
+        saved = left[std::size_t(j - q)] * v;
+      }
+      b[std::size_t(j)] = saved;
+    }
+    for (int j = 0; j <= p; ++j) m(r + 1, span - p + j + 1) = b[std::size_t(j)];
+  }
+  math_Gauss solve(m);
+  require(solve.IsDone(), "could not fit a curve of that degree through these points");
+  TColgp_Array1OfPnt poles(1, n);
+  for (int axis = 0; axis < 3; ++axis) {
+    math_Vector rhs(1, n), x(1, n);
+    for (int i = 0; i < n; ++i) rhs(i + 1) = axis == 0 ? pts[std::size_t(i)].x : axis == 1 ? pts[std::size_t(i)].y : pts[std::size_t(i)].z;
+    solve.Solve(rhs, x);
+    for (int i = 1; i <= n; ++i) poles(i).SetCoord(axis + 1, x(i));
+  }
+  std::vector<double> knots;
+  std::vector<int> mults;
+  for (double k : flat)
+    if (knots.empty() || k - knots.back() > 1e-12) knots.push_back(k), mults.push_back(1);
+    else ++mults.back();
+  TColStd_Array1OfReal k(1, int(knots.size()));
+  TColStd_Array1OfInteger mu(1, int(knots.size()));
+  for (std::size_t i = 0; i < knots.size(); ++i) k(int(i) + 1) = knots[i], mu(int(i) + 1) = mults[i];
+  return new Geom_BSplineCurve(poles, k, mu, p);
+}
+
+NamedShape interpCurve(const std::vector<Vec3>& pts, bool closed, Knots knots, int degree, const std::optional<Vec3>& leaving,
+                       const std::optional<Vec3>& arriving) {
+  const int n = int(pts.size());
+  if (degree == 3 && (closed || (!leaving && !arriving))) return interpCurve(pts, closed, knots);
+  require(n >= 2, "an interpolated curve needs at least two points");
+  if (degree != 3) {
+    require(!closed, "only a degree 3 curve through points can be closed here");
+    require(!leaving && !arriving, "a tangent at an end needs degree 3");
+    require(degree >= 1 && degree <= 11, "the degree must be from 1 to 11");
+    return {BRepBuilderAPI_MakeEdge(fitted(pts, knots, std::min(degree, n - 1))).Edge(), {}};
+  }
+  Handle(TColgp_HArray1OfPnt) arr = new TColgp_HArray1OfPnt(1, n);
+  Handle(TColStd_HArray1OfReal) at = new TColStd_HArray1OfReal(1, n);
+  double t = 0;
+  for (int i = 0; i < n; ++i) {
+    arr->SetValue(i + 1, P(pts[std::size_t(i)]));
+    if (i) {
+      const double step = std::max((pts[std::size_t(i)] - pts[std::size_t(i) - 1]).length(), 1e-9);
+      t += knots == Knots::Uniform ? 1.0 : knots == Knots::SqrtChord ? std::sqrt(step) : step;
+    }
+    at->SetValue(i + 1, t);
+  }
+  GeomAPI_Interpolate interp(arr, at, Standard_False, 1e-7);
+  TColgp_Array1OfVec tangents(1, n);
+  Handle(TColStd_HArray1OfBoolean) set = new TColStd_HArray1OfBoolean(1, n, Standard_False);
+  auto hold = [&](int i, const Vec3& v) {
+    require(v.length() > 1e-9, "pick a tangent point away from the end of the curve");
+    tangents(i) = gp_Vec(v.x, v.y, v.z), set->SetValue(i, Standard_True);
+  };
+  if (leaving) hold(1, *leaving);
+  if (arriving) hold(n, *arriving);
+  interp.Load(tangents, set, Standard_True);
+  interp.Perform();
+  require(interp.IsDone(), "could not fit a curve through these points");
+  return {BRepBuilderAPI_MakeEdge(interp.Curve()).Edge(), {}};
+}
+
+NamedShape fitCircle(const std::vector<Vec3>& points, const Vec3& up) {
+  require(points.size() >= 3, "a circle needs three or more points");
+  Vec3 mid;
+  for (auto& p : points) mid = mid + p * (1.0 / double(points.size()));
+  // The plane: square to the direction the points spread least in.
+  math_Matrix s(1, 3, 1, 3, 0.0);
+  for (auto& p : points) {
+    const Vec3 d = p - mid;
+    const double v[3] = {d.x, d.y, d.z};
+    for (int i = 0; i < 3; ++i)
+      for (int j = 0; j < 3; ++j) s(i + 1, j + 1) += v[i] * v[j];
+  }
+  math_Jacobi eigen(s);
+  require(eigen.IsDone(), "could not fit a circle to those points");
+  int least = 1;
+  for (int i = 2; i <= 3; ++i)
+    if (eigen.Value(i) < eigen.Value(least)) least = i;
+  math_Vector v(1, 3);
+  eigen.Vector(least, v);
+  Vec3 n = Vec3{v(1), v(2), v(3)}.normalized();
+  if (n.dot(up) < 0) n = -n;
+  Vec3 x = std::abs(n.x) < 0.9 ? Vec3{1, 0, 0} : Vec3{0, 1, 0};
+  x = (x - n * x.dot(n)).normalized();
+  const Vec3 y = n.cross(x);
+  // x² + y² + Dx + Ey + F = 0, by least squares.
+  math_Matrix m(1, 3, 1, 3, 0.0);
+  math_Vector b(1, 3, 0.0), out(1, 3);
+  for (auto& p : points) {
+    const double u = (p - mid).dot(x), w = (p - mid).dot(y), row[3] = {u, w, 1}, rhs = -(u * u + w * w);
+    for (int i = 0; i < 3; ++i) {
+      b(i + 1) += row[i] * rhs;
+      for (int j = 0; j < 3; ++j) m(i + 1, j + 1) += row[i] * row[j];
+    }
+  }
+  math_Gauss solve(m);
+  require(solve.IsDone(), "those points lie on a line, so no circle goes through them");
+  solve.Solve(b, out);
+  const double cu = -out(1) / 2, cw = -out(2) / 2, r2 = cu * cu + cw * cw - out(3);
+  require(r2 > 1e-12, "those points lie on a line, so no circle goes through them");
+  Plane pl;
+  pl.origin = mid + x * cu + y * cw, pl.xAxis = x, pl.yAxis = y;
+  return circle(pl, std::sqrt(r2));
+}
+
+Vec3 tangentAt(const TopoDS_Shape& curve, const Vec3& near) {
+  double best = 1e300;
+  Vec3 out;
+  const gp_Pnt p = P(near);
+  for (TopExp_Explorer e(curve, TopAbs_EDGE); e.More(); e.Next()) {
+    BRepAdaptor_Curve c(TopoDS::Edge(e.Current()));
+    for (int i = 0; i <= 1000; ++i) {
+      gp_Pnt q;
+      gp_Vec d;
+      c.D1(c.FirstParameter() + (c.LastParameter() - c.FirstParameter()) * i / 1000.0, q, d);
+      if (const double gap = q.Distance(p); gap < best && d.Magnitude() > 1e-12) best = gap, out = Vec3{d.X(), d.Y(), d.Z()};
+    }
+  }
+  require(best < 1e300, "that curve has no direction there");
+  return out.normalized();
+}
+
+NamedShape tangentCircle(const std::vector<TopoDS_Shape>& curves, const std::vector<Vec3>& near, double radius, const Plane& plane) {
+  require(curves.size() == near.size() && (curves.size() == 2 || curves.size() == 3), "pick two or three curves");
+  require(curves.size() == 3 || radius > 1e-9, "the radius must be more than zero");
+  const gp_Pln pln(gp_Ax3(P(plane.origin), gp_Dir(plane.normal().x, plane.normal().y, plane.normal().z),
+                          gp_Dir(plane.xAxis.x, plane.xAxis.y, plane.xAxis.z)));
+  std::vector<Geom2dAdaptor_Curve> flat;
+  std::vector<gp_Pnt2d> at;
+  for (std::size_t i = 0; i < curves.size(); ++i) {
+    // The piece of the curve nearest the place picked.
+    double best = 1e300;
+    TopoDS_Edge edge;
+    for (TopExp_Explorer e(curves[i], TopAbs_EDGE); e.More(); e.Next()) {
+      BRepExtrema_DistShapeShape d(BRepBuilderAPI_MakeVertex(P(near[i])).Vertex(), e.Current());
+      if (d.IsDone() && d.Value() < best) best = d.Value(), edge = TopoDS::Edge(e.Current());
+    }
+    require(!edge.IsNull(), "pick a curve");
+    double a, b;
+    Handle(Geom_Curve) c = BRep_Tool::Curve(edge, a, b);
+    require(!c.IsNull(), "pick a curve");
+    Handle(Geom2d_Curve) c2 = GeomAPI::To2d(new Geom_TrimmedCurve(c, a, b), pln);
+    require(!c2.IsNull(), "the curves to touch have to be flat in the construction plane");
+    flat.emplace_back(c2);
+    const Vec3 d = near[i] - plane.origin;
+    at.emplace_back(d.dot(plane.xAxis), d.dot(plane.yAxis));
+  }
+  std::optional<gp_Circ2d> chosen;
+  double chosenGap = 1e300;
+  auto consider = [&](auto& solver, int i, bool three) {
+    const gp_Circ2d c = solver.ThisSolution(i);
+    double gap = 0, p1, p2;
+    gp_Pnt2d q;
+    solver.Tangency1(i, p1, p2, q), gap += q.Distance(at[0]);
+    solver.Tangency2(i, p1, p2, q), gap += q.Distance(at[1]);
+    (void)three;
+    if (gap < chosenGap) chosenGap = gap, chosen = c;
+  };
+  const Geom2dGcc_QualifiedCurve a(flat[0], GccEnt_unqualified), b(flat[1], GccEnt_unqualified);
+  if (curves.size() == 2) {
+    Geom2dGcc_Circ2d2TanRad solver(a, b, radius, 1e-6);
+    require(solver.IsDone() && solver.NbSolutions() > 0, "no circle of that radius touches both curves");
+    for (int i = 1; i <= solver.NbSolutions(); ++i) consider(solver, i, false);
+  } else {
+    const Geom2dGcc_QualifiedCurve third(flat[2], GccEnt_unqualified);
+    auto start = [&](int i) {   // the parameter on each curve nearest the place picked
+      Geom2dAPI_ProjectPointOnCurve on(at[std::size_t(i)], flat[std::size_t(i)].Curve());
+      return on.NbPoints() ? on.LowerDistanceParameter() : flat[std::size_t(i)].FirstParameter();
+    };
+    Geom2dGcc_Circ2d3Tan solver(a, b, third, 1e-6, start(0), start(1), start(2));
+    require(solver.IsDone() && solver.NbSolutions() > 0, "no circle touches all three curves near there");
+    for (int i = 1; i <= solver.NbSolutions(); ++i) consider(solver, i, true);
+  }
+  Plane pl = plane;
+  const gp_Pnt2d o = chosen->Location();
+  pl.origin = plane.origin + plane.xAxis * o.X() + plane.yAxis * o.Y();
+  return circle(pl, chosen->Radius());
 }
 
 NamedShape controlPointCurve(const std::vector<Vec3>& pts, int degree, bool periodic) {

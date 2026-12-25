@@ -3,6 +3,7 @@
 // prompt that offers it, by its name or its underlined letter. The plain path asks what it always
 // did, in the same order, so scripts go on working.
 #include <akriti/commands.hpp>
+#include <akriti/drafting.hpp>
 #include <akriti/geometry.hpp>
 #include <akriti/surfaces.hpp>
 
@@ -14,6 +15,12 @@
 #include <BRepAdaptor_Surface.hxx>
 #include <BRepBuilderAPI_MakeWire.hxx>
 #include <BRep_Builder.hxx>
+#include <TopoDS_Wire.hxx>
+#include <Geom_Surface.hxx>
+#include <GeomAPI_ProjectPointOnSurf.hxx>
+#include <BRep_Tool.hxx>
+#include <BRepExtrema_DistShapeShape.hxx>
+#include <BRepBuilderAPI_MakeVertex.hxx>
 #include <TopExp_Explorer.hxx>
 #include <TopoDS.hxx>
 #include <TopoDS_Compound.hxx>
@@ -281,10 +288,30 @@ Next askLine(const Answers& a) {
     s.from = a.point("s"), s.alongLine = std::pair<Vec3, Vec3>{a.point("s"), u};
     return s;
   }
+  if (a.on("FourPoint")) {
+    if (!a.has("s")) return point("Start of base line", "s");
+    if (!a.has("e")) return point("End of base line", "e");
+    if (!a.has("a")) return point("Start of line", "a");
+    if (!a.has("end")) return point("End of line", "end");
+    return std::nullopt;
+  }
+  for (const char* from : {"Perpendicular", "Tangent", "Normal", "Extension"})
+    if (a.on(from)) {
+      const std::string way = from;
+      if (!a.has("a")) {
+        InputSpec s = point(way == "Normal" ? "Start of line, on a curve or surface" : way == "Extension" ? "Curve to extend, near the end" : "Start of line, on a curve", "a");
+        s.onPick = [way](const Object& o) { return o.kind() == GeomKind::Curve || (way == "Normal" && hasFaces(o)); };
+        return s;
+      }
+      if (a.has("end")) return std::nullopt;
+      return way == "Perpendicular" || way == "Tangent" ? point("End of line", "end") : either("Length, or end of line", "end");
+    }
   const bool both = a.on("BothSides");
   if (!a.has("a")) {
     std::vector<Opt> o{Opt::toggle("BothSides", false, false)};
-    if (!both) o.insert(o.end(), {Opt::action("Vertical"), Opt::action("Angled"), Opt::action("Bisector")});
+    if (!both)
+      o.insert(o.end(), {Opt::action("Vertical"), Opt::action("Angled"), Opt::action("Bisector"), Opt::action("Perpendicular"),
+                         Opt::action("Tangent"), Opt::action("Normal"), Opt::action("FourPoint"), Opt::action("Extension")});
     return point(both ? "Middle of line" : "Start of line", "a", std::move(o));
   }
   if (a.has("end")) return std::nullopt;
@@ -292,7 +319,152 @@ Next askLine(const Answers& a) {
   return point("End of line", "end");
 }
 
+// The object clicked for the first point, else the one of the wanted kind nearest to it.
+ObjectId pickedOrNearest(CommandContext& c, const Answers& a, const std::function<bool(const Object&)>& wanted) {
+  if (const ObjectId id = a.pointObject("a"); id != kNoObject) return id;
+  const Vec3 p = a.point("a");
+  ObjectId best = kNoObject;
+  double d = 1e300;
+  for (auto id : c.doc().objectIds()) {
+    const auto o = c.doc().get(id);
+    if (!o || o->annotation || !c.doc().isVisible(*o) || !wanted(*o)) continue;
+    const double e = (geom::closestPoint(o->shape, p) - p).length();
+    if (e < d) d = e, best = id;
+  }
+  if (best == kNoObject) throw GeometryError("there is no curve or surface to draw from");
+  return best;
+}
+
+TopoDS_Wire curveWire(const TopoDS_Shape& s) {
+  if (s.ShapeType() == TopAbs_WIRE) return TopoDS::Wire(s);
+  BRepBuilderAPI_MakeWire mk;
+  for (TopExp_Explorer e(s, TopAbs_EDGE); e.More(); e.Next()) mk.Add(TopoDS::Edge(e.Current()));
+  if (!mk.IsDone()) throw GeometryError("that is not one curve");
+  return mk.Wire();
+}
+
+// The direction a surface faces at the spot nearest p.
+Vec3 facing(const TopoDS_Shape& s, const Vec3& p) {
+  double best = 1e300;
+  Vec3 out;
+  for (TopExp_Explorer f(s, TopAbs_FACE); f.More(); f.Next()) {
+    const TopoDS_Face face = TopoDS::Face(f.Current());
+    BRepExtrema_DistShapeShape d(BRepBuilderAPI_MakeVertex(occ::P(p)).Vertex(), face);
+    if (!d.IsDone() || d.Value() >= best) continue;
+    const Handle(Geom_Surface) g = BRep_Tool::Surface(face);
+    GeomAPI_ProjectPointOnSurf on(d.PointOnShape2(1), g);
+    if (!on.NbPoints()) continue;
+    double u, v;
+    on.LowerDistanceParameters(u, v);
+    gp_Pnt q;
+    gp_Vec du, dv;
+    g->D1(u, v, q, du, dv);
+    gp_Vec n = du.Crossed(dv);
+    if (n.Magnitude() < 1e-12) continue;
+    if (face.Orientation() == TopAbs_REVERSED) n.Reverse();
+    best = d.Value(), out = Vec3{n.X(), n.Y(), n.Z()};
+  }
+  return out;
+}
+
+// The place on a curve, near `by`, where the line to `to` stands square to it or touches it.
+Vec3 footOn(const TopoDS_Shape& curve, const Vec3& by, const Vec3& to, bool tangent, const Vec3& normal) {
+  BRepAdaptor_CompCurve c(curveWire(curve));
+  const double a = c.FirstParameter(), b = c.LastParameter();
+  auto value = [&](double t) {
+    gp_Pnt p;
+    gp_Vec d;
+    c.D1(t, p, d);
+    const Vec3 way = to - occ::toVec(p), dir{d.X(), d.Y(), d.Z()};
+    return tangent ? dir.cross(way).dot(normal) / std::max(1e-12, dir.length()) : way.dot(dir) / std::max(1e-12, dir.length());
+  };
+  std::optional<Vec3> best;
+  auto consider = [&](double t) {
+    const Vec3 p = occ::toVec(c.Value(t));
+    if ((to - p).length() > 1e-9 && (!best || (p - by).length() < (*best - by).length())) best = p;
+  };
+  const int n = 720;
+  double last = value(a);
+  for (int i = 1; i <= n; ++i) {
+    double lo = a + (b - a) * (i - 1) / n, hi = a + (b - a) * i / n;
+    const double v = value(hi);
+    if (std::abs(v) < 1e-12) consider(hi);
+    else if (last * v < 0) {
+      double flo = last;
+      for (int k = 0; k < 60; ++k) {
+        const double mid = (lo + hi) / 2, f = value(mid);
+        if (flo * f <= 0) hi = mid;
+        else lo = mid, flo = f;
+      }
+      consider((lo + hi) / 2);
+    }
+    last = v;
+  }
+  if (!best) throw GeometryError(tangent ? "no line from there touches the curve" : "no line from there stands square to the curve");
+  return *best;
+}
+
+// Lines that start on an object: Perpendicular, Tangent, Normal and Extension.
+NamedShape lineFrom(CommandContext& c) {
+  const Answers a = c.a();
+  const Vec3 up = c.cplane().normal();
+  if (a.on("Perpendicular") || a.on("Tangent")) {
+    const ObjectId id = pickedOrNearest(c, a, [](const Object& o) { return o.kind() == GeomKind::Curve; });
+    const TopoDS_Shape curve = c.doc().get(id)->shape;
+    Vec3 n = up;
+    if (auto pl = drafting::planeOf(curve, c.cplane())) n = pl->normal();
+    const Vec3 end = a.point("end");
+    return geom::line(footOn(curve, a.point("a"), end, a.on("Tangent"), n), end);
+  }
+  const bool extend = a.on("Extension");
+  const ObjectId id = pickedOrNearest(c, a, [&](const Object& o) { return o.kind() == GeomKind::Curve || (!extend && hasFaces(o)); });
+  const TopoDS_Shape s = c.doc().get(id)->shape;
+  Vec3 from, way;
+  if (extend) {
+    BRepAdaptor_CompCurve cc(curveWire(s));
+    gp_Pnt p0, p1;
+    gp_Vec d0, d1;
+    cc.D1(cc.FirstParameter(), p0, d0);
+    cc.D1(cc.LastParameter(), p1, d1);
+    const Vec3 near = a.point("a");
+    const bool start = (occ::toVec(p0) - near).length() < (occ::toVec(p1) - near).length();
+    from = occ::toVec(start ? p0 : p1);
+    way = start ? -Vec3{d0.X(), d0.Y(), d0.Z()} : Vec3{d1.X(), d1.Y(), d1.Z()};
+  } else {
+    from = geom::closestPoint(s, a.point("a"));
+    const Object& o = *c.doc().get(id);
+    if (o.kind() == GeomKind::Curve) {   // square to the curve, in the construction plane
+      BRepAdaptor_CompCurve cc(curveWire(s));
+      double at = cc.FirstParameter(), near = 1e300;
+      for (int i = 0; i <= 2000; ++i) {
+        const double t = cc.FirstParameter() + (cc.LastParameter() - cc.FirstParameter()) * i / 2000.0;
+        const double e = (occ::toVec(cc.Value(t)) - from).length();
+        if (e < near) near = e, at = t;
+      }
+      gp_Pnt p;
+      gp_Vec d;
+      cc.D1(at, p, d);
+      way = up.cross(Vec3{d.X(), d.Y(), d.Z()});
+    } else {
+      way = facing(s, from);
+    }
+  }
+  if (way.length() < 1e-9) throw GeometryError("there is no direction there to draw along");
+  way = way.normalized();
+  double length = 0;
+  if (a.isNumber("end")) length = a.number("end");
+  else length = (a.point("end") - from).dot(way);
+  if (std::abs(length) < 1e-9) throw GeometryError("the line needs a length");
+  return geom::line(from, from + way * length);
+}
+
 NamedShape lineOf(const Answers& a) {
+  if (a.on("FourPoint")) {   // the base line gives the direction, the other two points how long
+    const Vec3 s = a.point("s"), d = (a.point("e") - s).normalized();
+    if ((a.point("e") - s).length() < 1e-9) throw GeometryError("the base line needs a length");
+    const Vec3 p = s + d * (a.point("a") - s).dot(d), q = s + d * (a.point("end") - s).dot(d);
+    return geom::line(p, q);
+  }
   if (a.on("Bisector")) {
     const Vec3 v = a.point("v");
     Vec3 u = along(a.cplane, a.point("p") - v) + along(a.cplane, a.point("q") - v);
@@ -599,12 +771,29 @@ std::vector<NamedShape> offsetsOf(CommandContext& c) {
 // The prompt for the next point, with what the points so far allow. Null once the curve is finished.
 // (AutoClose is the app's: a click back on the start point presses Close.)
 Next askCurve(const Answers& a, bool through) {
-  if (a.has("pts")) return std::nullopt;
+  if (a.has("pts")) {   // then the tangents asked for, at the ends
+    if (through && a.on("StartTangent") && !a.has("st")) {
+      InputSpec s = point("Direction the curve leaves its start", "st");
+      s.from = a.points("pts").front();
+      return s;
+    }
+    if (through && a.on("EndTangent") && !a.has("et")) {
+      InputSpec s = point("Direction the curve goes on from its end", "et");
+      s.from = a.points("pts").back();
+      return s;
+    }
+    return std::nullopt;
+  }
   const std::vector<Vec3> p = a.has("pending") ? a.points("pending") : std::vector<Vec3>{};
   // Close and Sharp end the curve.
   if (p.size() >= 3 && (a.on("Close") || a.on("Sharp"))) return std::nullopt;
   std::vector<Opt> o;
-  if (through) o.push_back(Opt::list("Knots", {"Chord", "Uniform", "SqrtChord"}, "Chord"));
+  if (through) {
+    o.push_back(Opt::list("Knots", {"Chord", "Uniform", "SqrtChord"}, "Chord"));
+    o.push_back(Opt::number("Degree", "3"));
+    o.push_back(Opt::toggle("StartTangent", false, false));
+    o.push_back(Opt::toggle("EndTangent", false, false));
+  }
   else o.push_back(Opt::number("Degree", "3"));
   o.push_back(Opt::toggle("AutoClose", true));
   o.push_back(Opt::toggle("PersistentClose", false));
@@ -637,7 +826,11 @@ NamedShape interpOf(const Answers& a, bool hovering = false) {
   const std::string k = a.opt("Knots");
   const auto knots = k == "Uniform" ? geom::Knots::Uniform : k == "SqrtChord" ? geom::Knots::SqrtChord : geom::Knots::Chord;
   if (d.sharp) d.p.push_back(d.p.front());  // back to the start with a kink there
-  return geom::interpCurve(d.p, d.closed && !d.sharp, knots);
+  const int degree = std::clamp(int(std::lround(a.num("Degree", 3))), 1, 11);
+  std::optional<Vec3> leaving, arriving;
+  if (!d.closed && a.isPoint("st")) leaving = a.point("st") - d.p.front();
+  if (!d.closed && a.isPoint("et")) arriving = a.point("et") - d.p.back();
+  return geom::interpCurve(d.p, d.closed && !d.sharp, knots, d.sharp ? 3 : degree, leaving, arriving);
 }
 
 NamedShape controlOf(const Answers& a, bool hovering = false) {
@@ -651,7 +844,7 @@ void registerFreeForm(CommandRegistry& r) {
   for (const bool through : {true, false}) {
     CommandDef d;
     d.name = through ? "InterpCrv" : "Curve", d.aliases = {through ? "Interp" : "Crv"}, d.group = "Curves", d.persona = Persona::All;
-    d.help = through ? "Smooth curve through points: Knots, AutoClose, PersistentClose, Close, Sharp, Undo"
+    d.help = through ? "Smooth curve through points: Degree, Knots, StartTangent, EndTangent, AutoClose, PersistentClose, Close, Sharp, Undo"
                      : "Control-point NURBS curve: Degree, AutoClose, PersistentClose, Close, Sharp, Undo";
     d.inputs = {pts(through ? "Next point" : "Next control point", 2)};
     d.next = [through](const Answers& a) { return askCurve(a, through); };
@@ -717,8 +910,12 @@ void registerPrimitiveCommands(CommandRegistry& r) {
     };
     add(r, std::move(d));
   }
-  command(r, "Line", {"L"}, "Straight line: two points, or BothSides, Vertical, Angled or Bisector", "Curves", Persona::All,
-          {pt("Start of line"), pt("End of line")}, askLine, [](CommandContext& c) { return std::vector<NamedShape>{lineOf(c.a())}; });
+  command(r, "Line", {"L"}, "Straight line: two points, or BothSides, Vertical, Angled, Bisector, Perpendicular, Tangent, Normal, FourPoint or Extension",
+          "Curves", Persona::All, {pt("Start of line"), pt("End of line")}, askLine, [](CommandContext& c) {
+            const Answers a = c.a();
+            const bool from = a.on("Perpendicular") || a.on("Tangent") || a.on("Normal") || a.on("Extension");
+            return std::vector<NamedShape>{from ? lineFrom(c) : lineOf(a)};
+          });
   command(r, "Rectangle", {"Rec", "Rect"}, "Rectangle: two corners, or 3Point, Vertical, Center or Rounded", "Curves", Persona::All,
           {pt("First corner"), pt("Other corner")}, [](const Answers& a) { return askRectangle(a, true); },
           [](CommandContext& c) { return std::vector<NamedShape>{outline(c.a())}; });
