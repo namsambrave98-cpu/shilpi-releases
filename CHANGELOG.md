@@ -1,6 +1,11 @@
 # Changes
 
 ## Next
+- Changed: `Trim` and `Split` go on past a pick or an object that is not crossed, and say how many.
+- Changed: `BooleanDifference` gives parts cut clean apart as separate objects; `DeleteInput=No` keeps the originals.
+- Added: `Revolve` takes Enter at the end of the axis (straight up) and a `StartAngle`.
+- Changed: `Untrim` removes the trim whose edge you pick (`KeepTrimObjects` keeps it as a curve); a whole
+  surface still loses every trim.
 - Added, as in Rhino: `Box` takes the width as the height on Enter, and has `Vertical`, `EdgeMidpoint` and `Cube`;
   its base shows while the height is set.
 - Added: `Cylinder`, `Cone`, `TruncatedCone`, `Tube` and `Torus` can stand `Vertical` or go `AroundCurve`, and
