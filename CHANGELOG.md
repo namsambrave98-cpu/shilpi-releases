@@ -1,6 +1,12 @@
 # Changes
 
 ## Next
+- Added: `Project` and `Pull` take points, and have `Loose`, `DeleteInput` and `OutputLayer`; `Project` goes onto
+  meshes too.
+- Added: `Rebuild` can keep the original (`DeleteInput=No`), takes a second count for surfaces (`PointCountV`)
+  and reports the largest deviation.
+- Added: `InterpCrvOnSrf` can close, and draws the real curve while you pick. `CrvSeam` moves several selected
+  curves at once and has `Flip`.
 - Added: `Sphere` through `4Point` or `FitPoints`; `Ellipsoid` by `Diameter`, `Corner` or `FromFoci`;
   `Pyramid` with `Circumscribed`, `Edge`, `Star` and `Solid=No`. All three show what they are making.
 - Changed: `Trim` and `Split` go on past a pick or an object that is not crossed, and say how many.

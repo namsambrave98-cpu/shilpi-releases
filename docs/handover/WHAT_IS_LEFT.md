@@ -41,7 +41,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 
 - Polyline: no Arc mode or Helpers [Medium] - core/src/builtin_commands.cpp
 - InterpCrv: SubDFriendly is missing [Low] - core/src/primitive_commands.cpp
-- InterpCrvOnSrf: no closing options, no Edit, and the preview is straight lines instead of the curve [High] - core/src/builtin_commands.cpp
+- InterpCrvOnSrf: Closed and a true preview now; there is no Edit [Low] - core/src/builtin_commands.cpp
 - Arc: Tangent, Tilted and Deformable are missing [Medium] - core/src/builtin_commands.cpp
 - Circle: Deformable, and Tangent from one point or curves outside the construction plane, are missing [Low] - core/src/builtin_commands.cpp
 - Polygon: no Vertical, AroundCurve, Edge Flip or automatic star radius [Medium] - core/src/primitive_commands.cpp
@@ -88,9 +88,9 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - Fillet: ExtendOtherCurvesBy, a preview, surface edges and going on to the next pair are missing [High] - core/src/curve_commands.cpp
 - BlendCrv: takes the ends you click now; continuity for each end (G0 to G4), draggable handles, preview, Trim, Join, Flip and Edit are missing. `Blend` is only another name for it [High] - core/src/modelling_commands.cpp
 - Extend: acts on the curve under the cursor now; boundary objects first, several ends a run, Join modes, Arc by Center or ToPoint, Undo and edges are missing [High] - core/src/curve_commands.cpp
-- Rebuild: the point count is exact and trims stay now; no window with the present counts, separate U and V, preview, largest deviation, DeleteInput, layer or master curve [High] - core/src/builtin_commands.cpp
-- CrvSeam: works on joined curves now; one curve at a time, no arrows or seam points to drag, no Flip, Automatic or Natural. Needed before Loft and Sweep [High] - core/src/nurbs_edit_commands.cpp
-- Project and Pull: points, meshes and SubD as targets, Loose, DeleteInput, OutputLayer, Direction and a preview are missing [High] - core/src/builtin_commands.cpp
+- Rebuild: DeleteInput, PointCountV and the largest deviation work now; no window with the present counts, preview, separate V degree, layer or master curve [Medium] - core/src/builtin_commands.cpp
+- CrvSeam: several selected curves and Flip now; no arrows or seam points to drag, no Automatic or Natural. Needed before Loft and Sweep [Medium] - core/src/nurbs_edit_commands.cpp
+- Project and Pull: points, Loose, DeleteInput and OutputLayer work now, and Project goes onto meshes; SubD targets, Pull onto meshes, Direction and a preview are missing [Medium] - core/src/builtin_commands.cpp
 - Section: ExtendSection, several lines a run, output as hatches, grouping and curves as input are missing [High] - core/src/builtin_commands.cpp
 - ExtractIsocurve: the pick stays on the surface now; no moving preview, repeated picks, Toggle, ExtractAll or IgnoreTrims [High] - core/src/builtin_commands.cpp
 - PointsOn, SolidPtOn and EditPtOn: joined curves work now; the commands ask for nothing when nothing is selected, and the control polygon cannot be clicked or double-clicked [High] - app/src/points_edit.cpp

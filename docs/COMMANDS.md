@@ -156,7 +156,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `Crv2View` | CurveFrom2Views | Model | The curve in space that looks like two flat curves from their own sides |
 | `CrvDeviation` |  | All | Report how far apart two curves are: largest and smallest gaps |
 | `CrvEnd` |  | All | Points where curves end |
-| `CrvSeam` |  | All | Move the start of a closed curve (the shape stays) |
+| `CrvSeam` |  | All | Move the start of closed curves (the shapes stay); Flip turns them the other way |
 | `CrvStart` |  | All | Points where curves start |
 | `CSec` |  | Model | Cross-section curves through profile curves, where a line cuts across them |
 | `CullDegenerateMeshFaces` |  | All | Remove mesh faces without an area |
@@ -386,7 +386,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `InsertPoint` |  | Model | New points and edges where you click on a SubD or mesh |
 | `Inset` |  | Model | A smaller copy of faces inside them, joined to their sides |
 | `InterpCrv` | Interp | All | Smooth curve through points: Degree, Knots, StartTangent, EndTangent, AutoClose, PersistentClose, Close, Sharp, Undo |
-| `InterpCrvOnSrf` |  | All | A smooth curve through points, lying on a surface |
+| `InterpCrvOnSrf` |  | All | A smooth curve through points, lying on a surface (Closed) |
 | `Intersect` |  | All | Curves and points where objects meet |
 | `IntersectSelf` |  | All | Points where curves cross themselves |
 | `IntersectTwoSets` |  | All | Curves and points where objects of one set meet the other |
@@ -554,9 +554,9 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `Polyline` | PL, Pline | All | Connected straight segments: Close, Undo, PersistentClose |
 | `PolylineOnMesh` |  | All | Polyline that lies on a mesh, by clicking points on it |
 | `PrevViewport` |  | All | Make the previous view active |
-| `Project` |  | All | Project curves onto surfaces along the construction plane normal |
+| `Project` |  | All | Project curves and points onto surfaces or meshes along the construction plane normal (Loose, DeleteInput, OutputLayer) |
 | `ProjectToCPlane` |  | All | Flatten objects onto the construction plane |
-| `Pull` |  | All | Pull curves onto a surface along its normals |
+| `Pull` |  | All | Pull curves and points onto a surface along its normals (Loose, DeleteInput, OutputLayer) |
 | `Purge` |  | All | Delete blocks, layers, materials, styles and linetypes nothing uses |
 | `PurgeLayers` |  | All | Delete layers that have no objects on them |
 | `PurgeRefObjects` |  | All | Take out blocks linked to files that nothing uses |
@@ -570,7 +570,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `RailRevolve` |  | All | Revolve a profile about an axis with a rail setting its size |
 | `ReadEveryIGESEntity` |  | All | Open hidden entries of IGES files too, or not |
 | `ReadViewportsFromFile` |  | All | Bring saved views in from another file |
-| `Rebuild` |  | All | Rebuild curves or surfaces with a set point count and degree |
+| `Rebuild` |  | All | Rebuild curves or surfaces with a set point count and degree (PointCountV for the other way; DeleteInput) |
 | `RebuildCrvNonUniform` |  | All | Rebuild curves with as few control points as a tolerance allows, placed where needed |
 | `RebuildEdges` |  | All | Rebuild edge curves from the trims, to repair badly made models |
 | `RebuildMesh` |  | All | Strip meshes down to vertices and faces: no colours, texture coordinates or stored shading |

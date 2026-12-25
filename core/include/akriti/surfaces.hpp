@@ -108,7 +108,13 @@ TopoDS_Shape fin(const TopoDS_Shape& curve, const TopoDS_Shape& surface, double 
 // Ribbon: a flat strip between a planar curve and its offset in the given plane normal's plane.
 TopoDS_Shape ribbon(const TopoDS_Shape& curve, const Vec3& planeNormal, double distance);
 // InterpCrvOnSrf: a smooth curve through points, lying on the surface.
-TopoDS_Shape interpCrvOnSrf(const TopoDS_Shape& surface, const std::vector<Vec3>& points);
+TopoDS_Shape interpCrvOnSrf(const TopoDS_Shape& surface, const std::vector<Vec3>& points, bool closed = false);
+// The curve with each of its control points put where `move` says, so that it keeps its make-up (Loose).
+TopoDS_Shape movedPoles(const TopoDS_Shape& curve, const std::function<Vec3(const Vec3&)>& move);
+// The greatest distance from sampled points of `from` to `to` (two curves, or two surfaces).
+double farthest(const TopoDS_Shape& from, const TopoDS_Shape& to);
+// Where the line through `p` along `direction` meets the targets, the nearest first. Empty: it misses.
+std::vector<Vec3> alongLine(const std::vector<TopoDS_Shape>& targets, const Vec3& p, const Vec3& direction);
 
 // UnrollSrf: a developable surface (plane, cylinder or cone, trimmed or not) laid flat on the world XY plane.
 TopoDS_Shape unrollSrf(const TopoDS_Shape& surface);
