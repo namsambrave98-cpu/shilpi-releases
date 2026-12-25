@@ -2,6 +2,7 @@
 #include "ai_screen.hpp"
 
 #include "app.hpp"
+#include "file_dialog.hpp"
 #include "settings.hpp"
 
 #include <GLFW/glfw3.h>
@@ -182,6 +183,33 @@ void AiScreen::setupWindow() {
     if (whole && missing.size() == apps_.size()) ImGui::TextWrapped("No AI app was found on this computer. Install the Claude or the ChatGPT app, and it shows here.");
     else if (!missing.empty()) grey("Not found here: " + names(missing) + ".");
     ImGui::Spacing();
+    if (whole) {
+      // The headless side comes with the same connection; it has nobody to ask, so it keeps to these folders.
+      ImGui::SeparatorText("Work without a window");
+      ImGui::TextWrapped("A connected app can also work on files that are not open here, many at a time, in the folders you choose. It reads, saves and replaces files there without asking you each time.");
+      auto folders = ai::workFolders(ai::Places::ofThisUser());
+      for (std::size_t i = 0; i < folders.size(); ++i) {
+        ImGui::PushID(int(i));
+        ImGui::AlignTextToFramePadding();
+        ImGui::BulletText("%s", folders[i].c_str());
+        ImGui::SameLine(ImGui::GetContentRegionMax().x - 80 * k);
+        const bool gone = ImGui::Button("Remove", {80 * k, 0});
+        ImGui::PopID();
+        if (gone) {
+          folders.erase(folders.begin() + std::ptrdiff_t(i));
+          ai::saveWorkFolders(ai::Places::ofThisUser(), folders);
+          break;
+        }
+      }
+      if (ImGui::Button(folders.empty() ? "Choose a folder..." : "Add a folder...")) {
+        const std::string f = nativeDialogsAvailable() ? folderDialog("A folder for work without a window") : std::string();
+        if (!f.empty() && std::find(folders.begin(), folders.end(), f) == folders.end()) {
+          folders.push_back(f);
+          if (!ai::saveWorkFolders(ai::Places::ofThisUser(), folders)) app_.print("The folder could not be kept");
+        }
+      }
+      ImGui::Spacing();
+    }
     if (whole && ImGui::CollapsingHeader("Another app, or by hand")) {
       const std::string path = text(helper().lexically_normal());
       auto copyRow = [&](const char* id, const std::string& s) {

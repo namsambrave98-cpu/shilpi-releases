@@ -10,6 +10,7 @@
 #endif
 #include <windows.h>
 #include <commdlg.h>
+#include <shobjidl.h>
 #endif
 
 namespace ak::app {
@@ -77,6 +78,27 @@ std::string saveFileDialog(const std::string& title, const std::vector<FileFilte
   return GetSaveFileNameW(&ofn) ? narrow(buf) : std::string();
 }
 
+std::string folderDialog(const std::string& title) {
+  const HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+  std::string out;
+  IFileOpenDialog* d = nullptr;
+  if (SUCCEEDED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&d)))) {
+    DWORD o = 0;
+    d->GetOptions(&o);
+    d->SetOptions(o | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST | FOS_NOCHANGEDIR);
+    d->SetTitle(widen(title).c_str());
+    IShellItem* item = nullptr;
+    wchar_t* path = nullptr;
+    if (SUCCEEDED(d->Show(GetActiveWindow())) && SUCCEEDED(d->GetResult(&item))) {
+      if (SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH, &path))) out = narrow(path), CoTaskMemFree(path);
+      item->Release();
+    }
+    d->Release();
+  }
+  if (SUCCEEDED(com)) CoUninitialize();
+  return out;
+}
+
 #else  // Linux and macOS: ask a helper program
 
 namespace {
@@ -108,6 +130,16 @@ bool nativeDialogsAvailable() {
   return true;
 #else
   return have("zenity") || have("kdialog");
+#endif
+}
+
+std::string folderDialog(const std::string& title) {
+#if defined(__APPLE__)
+  return runCapture("osascript -e " + quote("POSIX path of (choose folder with prompt \"" + title + "\")") + " 2>/dev/null");
+#else
+  if (have("zenity")) return runCapture("zenity --file-selection --directory --title=" + quote(title) + " 2>/dev/null");
+  if (have("kdialog")) return runCapture("kdialog --title " + quote(title) + " --getexistingdirectory . 2>/dev/null");
+  return {};
 #endif
 }
 

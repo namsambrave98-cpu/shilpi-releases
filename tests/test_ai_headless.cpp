@@ -129,7 +129,7 @@ TEST_CASE("headless: a served file saves and opens inside its folder, and nowher
   CHECK(run("cad.Box([0,0,0],[1,1],1)")["isError"] == true);
   o.mayChange = true;
   o.folders.clear();
-  CHECK(text(run("save(" + json(t.at("jobs/c.akr")).dump() + ")")).find("--files") != std::string::npos);
+  CHECK(text(run("save(" + json(t.at("jobs/c.akr")).dump() + ")")).find("Connect AI apps") != std::string::npos);
 
   std::istringstream in("{\"type\":\"call\",\"id\":7,\"tool\":\"get_model\"}\nnot json\n{\"type\":\"cancel\",\"id\":7}\n");
   std::ostringstream out;

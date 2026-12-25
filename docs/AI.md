@@ -75,14 +75,14 @@ model, in a slot with no window; `get_model`, `run_script` and `see_view` take t
 of its own, so a batch or a set of variations does not disturb what you are doing, and a crash in
 one leaves the rest. `start_window` opens Shilpi when it is not open.
 
-A slot has no person to ask, so it reads and writes files **only in the folders you name**:
+A slot has no person to ask, so it reads and writes files **only in the folders you choose**: *Tools > Connect AI apps... >
+Choose a folder*. That counts for every connected app from the next slot on, with nothing to restart. By typing it is:
 
 ```sh
 claude mcp add --scope user shilpi -- "C:\path\to\Shilpi\bin\shilpi-mcp.exe" --files "D:\Jobs"
 ```
 
-In Claude Desktop the folders are a setting of the extension; for the others, `shilpi-mcp --connect <app> --files "D:\Jobs"`
-adds them. Without `--files` a slot can model and
+The Claude extension has a setting for them too. Without a folder a slot can model and
 look, but cannot touch any file. `--read-only` lets slots only look, `--slots 0` turns them off.
 
 ## What keeps it safe

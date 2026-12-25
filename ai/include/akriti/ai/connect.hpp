@@ -14,6 +14,7 @@ namespace ak::ai {
 struct Places {
   std::string home, appData, localAppData;   // the last two on Windows only
   std::string codexHome;                     // when CODEX_HOME moves it
+  std::string own;                           // the app's own settings folder
   static Places ofThisUser();
 };
 
@@ -45,5 +46,10 @@ bool disconnectApp(const Places& p, const std::string& id, std::string& why);
 // Entries that point at a Shilpi that has gone (moved or updated into another folder) are pointed
 // at this one. The person connected those before. Gives the titles of the apps that were put right.
 std::vector<std::string> mendApps(const Places& p, const std::string& program);
+
+// The folders the person chose for work without a window. They count for every connected AI app, from the
+// next headless slot on. Kept in the app's own settings folder.
+std::vector<std::string> workFolders(const Places& p);
+bool saveWorkFolders(const Places& p, const std::vector<std::string>& folders);
 
 }  // namespace ak::ai

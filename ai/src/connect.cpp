@@ -550,11 +550,16 @@ Places Places::ofThisUser() {
   p.home = variable("USERPROFILE");
   p.appData = variable("APPDATA");
   p.localAppData = variable("LOCALAPPDATA");
+  if (!p.localAppData.empty()) p.own = p.localAppData + "\\Akriti";
 #else
   p.home = variable("HOME");
   if (p.home.empty())
     if (const passwd* w = getpwuid(getuid())) p.home = w->pw_dir;
 #endif
+#if !defined(_WIN32)
+  p.own = p.home + "/.local/share/akriti";
+#endif
+  if (const std::string own = variable("AKRITI_HOME"); !own.empty()) p.own = own;   // as settingsFolder() in the app
   p.codexHome = variable("CODEX_HOME");
   return p;
 }
@@ -592,6 +597,40 @@ std::vector<std::string> mendApps(const Places& p, const std::string& program) {
     if (a.state == AiApp::State::Elsewhere && a.gone && connectApp(p, a.id, program, {}, why)) out.push_back(a.title);
   }
   return out;
+}
+
+std::vector<std::string> workFolders(const Places& p) {
+  std::vector<std::string> out;
+  if (p.own.empty()) return out;
+  try {
+    const auto j = nlohmann::json::parse(readAll(u8(p.own) / "ai-folders.json"), nullptr, false);
+    if (j.is_array())
+      for (auto& f : j)
+        if (f.is_string() && !f.get<std::string>().empty()) out.push_back(f.get<std::string>());
+  } catch (const std::exception&) {
+  }
+  return out;
+}
+
+bool saveWorkFolders(const Places& p, const std::vector<std::string>& folders) {
+  if (p.own.empty()) return false;
+  std::error_code ec;
+  fs::create_directories(u8(p.own), ec);
+  const fs::path to = u8(p.own) / "ai-folders.json";
+  fs::path part = to;
+  part += ".part";
+  {
+    std::ofstream f(part, std::ios::binary | std::ios::trunc);
+    f << nlohmann::json(folders).dump(1) << "\n";
+    f.close();
+    if (!f) return false;
+  }
+  try {
+    replaceFile(part, to);
+    return true;
+  } catch (const std::exception&) {
+    return false;
+  }
 }
 
 }  // namespace ak::ai

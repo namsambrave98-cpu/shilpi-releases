@@ -212,6 +212,17 @@ TEST_CASE("connect: finds the apps and adds itself without touching the rest") {
   CHECK(json::parse(h.read("Roaming/Claude/claude_desktop_config.json"))["mcpServers"].size() == 1);
 }
 
+TEST_CASE("connect: folders for work without a window") {
+  Home h;
+  CHECK(workFolders(h.p).empty());
+  CHECK_FALSE(saveWorkFolders(h.p, {"D:/Jobs"}));   // nowhere to keep it
+  h.p.own = (h.dir / "own").generic_string();
+  REQUIRE(saveWorkFolders(h.p, {"D:/Jobs", "E:/\xE0\xA4\x95"}));
+  CHECK(workFolders(h.p) == std::vector<std::string>{"D:/Jobs", "E:/\xE0\xA4\x95"});
+  h.write("own/ai-folders.json", "{broken");
+  CHECK(workFolders(h.p).empty());
+}
+
 TEST_CASE("connect: Claude from the Store keeps its settings in its package") {
   Home h;
   h.write("Local/Packages/Claude_pzs8sxrjxfjjc/x", "");

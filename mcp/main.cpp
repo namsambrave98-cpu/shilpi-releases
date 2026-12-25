@@ -103,7 +103,7 @@ std::string findCli(const std::string& given) {
 
 const char* kHelp =
     AK_APP_SLUG "-mcp %s\nConnects AI apps to " AK_APP_NAME ". An AI app starts it.\n\n"
-    "  --files <folder>...   folders where headless slots may read and write files (none by default)\n"
+    "  --files <folder>...   folders where headless slots may read and write files, beside those chosen in " AK_APP_NAME "\n"
     "  --read-only           headless slots may only look\n"
     "  --slots <n>           most headless slots at once (4; 0 = none)\n"
     "  --cli <path>          the " AK_APP_SLUG "-cli that headless slots run, when it is not found by itself\n"
@@ -187,9 +187,14 @@ int main(int argc, char** argv) {
   std::ios::sync_with_stdio(false);
   const std::string program = findCli(cli);
   const std::string appProgram = beside(program, AK_APP_SLUG);
-  std::vector<std::string> serve{"serve"};
-  if (!folders.empty()) serve.push_back("--files"), serve.insert(serve.end(), folders.begin(), folders.end());
-  if (readOnly) serve.push_back("--read-only");
+  // Read anew for each slot, so that a folder chosen in the app counts without starting the AI app again.
+  auto serve = [folders, readOnly] {
+    std::vector<std::string> all = folders, s{"serve"};
+    for (auto& f : ai::workFolders(ai::Places::ofThisUser())) all.push_back(f);
+    if (!all.empty()) s.push_back("--files"), s.insert(s.end(), all.begin(), all.end());
+    if (readOnly) s.push_back("--read-only");
+    return s;
+  };
 
   ai::McpServer* server = nullptr;
   ai::Windows windows(openWindows);
@@ -197,7 +202,7 @@ int main(int argc, char** argv) {
   if (!program.empty() && most > 0)
     slots = std::make_unique<ai::Slots>(
         [program, serve](std::string& why) -> std::unique_ptr<ai::Line> {
-          auto child = proc::Child::start(program, serve, why);
+          auto child = proc::Child::start(program, serve(), why);
           if (!child) return nullptr;
           return std::make_unique<ChildLine>(std::move(child));
         },
