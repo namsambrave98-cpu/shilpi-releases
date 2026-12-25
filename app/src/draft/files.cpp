@@ -20,6 +20,9 @@
 #include <windows.h>
 #include <shellapi.h>
 #else
+#if defined(__APPLE__)
+#include <mach-o/dyld.h>
+#endif
 #include <spawn.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -40,6 +43,11 @@ fs::path programFolder() {
   wchar_t b[4096];
   DWORD n = GetModuleFileNameW(nullptr, b, 4096);
   return fs::path(std::wstring(b, n)).parent_path();
+#elif defined(__APPLE__)
+  char b[4096];
+  uint32_t n = sizeof b;
+  std::error_code ec;
+  return _NSGetExecutablePath(b, &n) == 0 ? fs::weakly_canonical(b, ec).parent_path() : fs::current_path();
 #else
   std::error_code ec;
   auto p = fs::read_symlink("/proc/self/exe", ec);

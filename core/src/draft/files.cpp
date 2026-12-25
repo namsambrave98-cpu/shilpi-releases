@@ -13,6 +13,9 @@
 #define NOMINMAX
 #include <windows.h>
 #else
+#if defined(__APPLE__)
+#include <mach-o/dyld.h>
+#endif
 #include <spawn.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -78,7 +81,14 @@ fs::path converter() {
 #else
   if (const char* e = std::getenv("AKRITI_DWG")) return e;
   std::error_code ec;
+#if defined(__APPLE__)
+  char b[4096];
+  uint32_t n = sizeof b;
+  const fs::path p = _NSGetExecutablePath(b, &n) == 0 ? fs::weakly_canonical(b, ec) : fs::path();
+  if (p.empty()) ec = std::make_error_code(std::errc::no_such_file_or_directory);
+#else
   auto p = fs::read_symlink("/proc/self/exe", ec);
+#endif
   return (ec ? fs::current_path() : p.parent_path()) / AK_APP_SLUG "-dwg";
 #endif
 }

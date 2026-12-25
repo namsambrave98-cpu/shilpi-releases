@@ -7,6 +7,6 @@
   "dependencies": [
     { "name": "opencascade", "default-features": false },
     "glfw3",
-    "pybind11"
+    { "name": "pybind11", "platform": "!osx" }
   ]
 }

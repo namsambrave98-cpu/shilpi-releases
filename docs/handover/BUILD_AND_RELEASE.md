@@ -37,6 +37,19 @@ helper for x64; building the Grasshopper plug-in; `make_setup.sh` on the release
 **Not run as written:** `build_occt_x64.sh` (stopped part way; it takes hours on a 4-core machine),
 `release.sh` for either kind, and the ARM64 build script. Expect to fix small things on first use.
 
+## Mac (Apple Silicon)
+
+Built by GitHub Actions: `.github/workflows/mac.yml` (runs on pushes to `mac-release`, or by hand from
+Actions > Mac app). The disk image is kept as a file of the run. On a Mac with vcpkg and the .NET 8 SDK:
+
+```sh
+cmake --preset macos-arm64 && cmake --build --preset macos-arm64 && packaging/macos/make_dmg.sh
+```
+
+The app has no Python (as on Windows), does not check for updates, is signed ad hoc and is not
+notarised, so the first start needs "Open Anyway" in System Settings. Signing properly needs an Apple
+Developer account. Intel Macs are not built.
+
 ## Testing a Windows build
 
 - `packaging/windows/test_setup.sh out/Shilpi-windows-x64.zip` runs install, upgrade and uninstall
