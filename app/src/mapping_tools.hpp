@@ -50,7 +50,7 @@ class UvEditor {
   };
   UvEditor(Document& doc, render::Gpu& gpu, Host host) : doc_(doc), gpu_(gpu), host_(std::move(host)) {}
   ~UvEditor();
-  void open(ObjectId id, int channel) { id_ = id, channel_ = channel, open_ = front_ = fit_ = true, picked_.clear(); }
+  void open(ObjectId id, int channel) { id_ = id, channel_ = channel, open_ = front_ = fit_ = true, picked_.clear(), dots_.clear(), pins_.clear(); }
   bool isOpen() const { return open_; }
   void draw();
 
@@ -67,16 +67,24 @@ class UvEditor {
   int channel_ = 1;
   bool open_ = false, front_ = false, fit_ = false;
   std::set<int> picked_;
+  // Single points: their numbers in points_, which is worked out again when the layout is another.
+  std::set<int> dots_, pins_;
+  unwrap::Points points_, startPoints_;
+  std::shared_ptr<const UvLayout> pointsOf_;
+  const unwrap::Points& pointsNow(const std::shared_ptr<const UvLayout>& l);
+  int slot_ = 0;                    // whose texture lies behind
+  float exact_[4] = {0, 0, 0, 100};  // move u, v, turn, size as typed
   ImVec2 pan_{0, 0};
   float zoom_ = 300;                // pixels for one unit
-  int mode_ = 0;                    // 0 move, 1 turn, 2 size
-  int drag_ = 0;                    // 1 dragging pieces, 2 a pick rectangle
+  int mode_ = 0;                    // 0 move, 1 turn, 2 size, 3 single points
+  int drag_ = 0;                    // 1 dragging pieces, 2 a pick rectangle, 3 dragging points
   ImVec2 from_{0, 0};
   std::shared_ptr<const UvLayout> start_;
   double shownStretch_ = 1, shownCover_ = 0;
   std::shared_ptr<const UvLayout> measured_;
   bool showPicture_ = true;
   MaterialPtr backMaterial_;
+  int backSlot_ = 0;
   WGPUTexture backTex_ = nullptr;
   WGPUTextureView backView_ = nullptr;
   std::vector<WGPUTextureView> old_;

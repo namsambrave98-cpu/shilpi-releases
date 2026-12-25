@@ -100,7 +100,7 @@ const std::vector<ToolTab>& modelTabs() {
         {"SelEdgeLoop", "SelEdgeRing"}, {"SelFaceLoop", "SelFacesToBoundary"}, {"SelSubD"}, {"SubDFaceEdgeVertexToggle"}, {"PointsOn", "PointsOff"}}},
       {"Render Tools",
        {{"Render", "RenderPreview"}, {"RenderWindow", "RenderInWindow"}, {"RenderArctic"}, {"SetDisplayMode Rendered", "SetDisplayMode Shaded"}, {"|"},
-        {"Lights", "SelLight"}, {"EditLightByLooking"}, {"RenderSettings"}, {"PlayAnimation", "RecordAnimation"}, {"|"}, {"Materials", "Libraries"}, {"AssignMaterial", "MaterialByLayer"},
+        {"Lights", "SelLight"}, {"EditLightByLooking"}, {"RenderSettings"}, {"PlayAnimation", "RecordAnimation"}, {"|"}, {"Materials", "Libraries"}, {"AssignMaterial", "MaterialByLayer"}, {"ApplyDecal", "RemoveDecal"},
         {"AssignMaterialToFaces", "RemoveFaceMaterials"}, {"AssignMaterialToLayer"}, {"AssignTexture"}, {"SelMaterialName", "SelRenderColor"},
         {"|"}, {"ApplyPlanarMapping"}, {"ApplyBoxMapping"}, {"ApplyCylindricalMapping"}, {"ApplySphericalMapping"},
         {"ApplySurfaceMapping", "ApplyCustomMapping"}, {"Unwrap", "PackTextures"}, {"UVEditor"}, {"MappingWidget", "MappingWidgetOff"},

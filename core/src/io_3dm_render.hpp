@@ -13,6 +13,7 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <vector>
 
 namespace ak::render3dm {
 
@@ -35,6 +36,8 @@ class Reader {
   Reader(const ONX_Model& model, Document& doc, double modelScale);
   ~Reader();
   void object(const ON_3dmObjectAttributes& a, const ON_Geometry& g, Object& o);
+  void instance(const ON_3dmObjectAttributes& a, Object& o);   // the use of a block
+  std::vector<std::string> said() const;   // what was left out, for the report
   void rest();   // at the end: materials nothing uses
 
  private:

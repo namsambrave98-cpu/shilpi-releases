@@ -2,13 +2,21 @@
 
 #include "texture_json.hpp"
 
+#include <akriti/blocks.hpp>
 #include <akriti/commands.hpp>
 #include <akriti/geometry.hpp>
+#include <akriti/lighting.hpp>
+#include <akriti/mapping.hpp>
+#include <akriti/pictures.hpp>
+#include <akriti/procedural.hpp>
+#include <akriti/units.hpp>
 
 #include <algorithm>
 #include <cctype>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <mutex>
 #include <random>
 #include <set>
@@ -70,7 +78,7 @@ const char* texSlotName(TexSlot s) {
 }
 
 const std::vector<std::string>& materialTypes() {
-  static const std::vector<std::string> t = {"Custom", "PBR", "Metal", "Glass", "Paint", "Plaster", "Plastic", "Picture", "Gem", "Emission"};
+  static const std::vector<std::string> t = {"Custom", "PBR", "Metal", "Glass", "Paint", "Plaster", "Plastic", "Picture", "Gem", "Emission", "Blend", "DoubleSided"};
   return t;
 }
 
@@ -108,25 +116,67 @@ RenderMaterial newMaterial(const std::string& type) {
   return m;
 }
 
-void changeMaterialType(RenderMaterial& m, const std::string& type) {
-  if (m.type == type) return;
+bool typeHas(const std::string& type, const std::string& what) {
+  auto in = [](const std::string& x, std::initializer_list<const char*> l) { return std::any_of(l.begin(), l.end(), [&](const char* k) { return x == k; }); };
+  if (type == "DoubleSided") return false;
+  if (type == "Blend") return what == "Opacity";   // the texture that says how much of the second shows
+  if (type == "Custom" || type == "PBR") return true;
+  if (type == "Emission") return in(what, {"emission", "Emission"});
+  if (what == "base" || what == "Color") return true;
+  if (what == "Bump") return !in(type, {"Glass", "Gem"});
+  if (what == "roughness") return in(type, {"Metal", "Plastic", "Paint", "Glass", "Gem"});
+  if (what == "Roughness") return in(type, {"Metal", "Plastic", "Paint"});
+  if (what == "reflectivity") return in(type, {"Plastic", "Paint", "Picture"});
+  if (what == "opacity") return in(type, {"Glass", "Gem", "Plastic", "Picture"});
+  if (what == "Opacity") return in(type, {"Plastic", "Picture"});
+  if (what == "ior" || what == "opacityRoughness") return in(type, {"Glass", "Gem"});
+  if (what == "anisotropy") return type == "Metal";
+  if (what == "clearcoat") return type == "Paint";
+  if (what == "unlit") return type == "Picture";
+  return false;
+}
+
+std::vector<std::string> changeMaterialType(RenderMaterial& m, const std::string& type) {
+  std::vector<std::string> lost;
+  if (m.type == type) return lost;
+  const RenderMaterial std = newMaterial(m.type);   // what was never touched needs no keeping
   RenderMaterial n = newMaterial(type);
   n.id = m.id, n.name = m.name, n.group = m.group, n.notes = m.notes;
-  if (m.type != "Emission" && type != "Emission" && type != "Picture") n.base = m.base;
+  n.first = m.first, n.second = m.second, n.mix = m.mix;
+  if (m.type != "Emission" && type != "Emission" && type != "Picture" && !m.isPair()) n.base = m.base;
   if (type == "Emission" && m.type != "Emission") n.emission = m.base;
   if (m.type == "Emission" && type != "Emission") n.base = m.emission;
-  if (type == "Custom" || type == "PBR") {
-    // These two show everything, so nothing is lost.
-    n.metallic = m.metallic, n.roughness = m.roughness, n.reflectivity = m.reflectivity, n.opacity = m.opacity, n.ior = m.ior;
-    n.clearcoat = m.clearcoat, n.clearcoatRoughness = m.clearcoatRoughness, n.sheen = m.sheen;
-    n.emission = m.emission, n.emissionStrength = m.emissionStrength, n.unlit = m.unlit;
-    if (m.type == "Emission") n.emission = {0, 0, 0}, n.reflectivity = 0.5f;
-    n.tex = m.tex;
+  const bool whole = type == "Custom" || type == "PBR";
+  auto keep = [&](const char* what, const char* said, auto RenderMaterial::* v) {
+    if (m.isPair()) return;
+    if (m.*v == std.*v && !whole) return;
+    if (typeHas(type, what)) n.*v = m.*v;
+    else if (!(m.*v == std.*v)) lost.push_back(said);
+  };
+  if (m.type != "Emission" || !whole) {
+    keep("metallic", "metallic", &RenderMaterial::metallic), keep("roughness", "gloss", &RenderMaterial::roughness);
+    keep("reflectivity", "reflectivity", &RenderMaterial::reflectivity), keep("opacity", "transparency", &RenderMaterial::opacity);
+    keep("ior", "refraction", &RenderMaterial::ior), keep("clearcoat", "lacquer", &RenderMaterial::clearcoat);
+    keep("clearcoat", "lacquer gloss", &RenderMaterial::clearcoatRoughness), keep("sheen", "sheen", &RenderMaterial::sheen);
+    keep("sheen", "sheen tint", &RenderMaterial::sheenTint), keep("reflectivity", "reflection tint", &RenderMaterial::specularTint);
+    keep("opacityRoughness", "clarity", &RenderMaterial::opacityRoughness), keep("anisotropy", "brushing", &RenderMaterial::anisotropy);
+    keep("anisotropy", "brushing direction", &RenderMaterial::anisotropyTurn), keep("subsurface", "light inside", &RenderMaterial::subsurface);
+    keep("subsurface", "colour inside", &RenderMaterial::subsurfaceColor), keep("unlit", "flat, without light", &RenderMaterial::unlit);
+    if (type != "Emission") keep("emission", "glow", &RenderMaterial::emission), keep("emission", "glow strength", &RenderMaterial::emissionStrength);
   } else {
-    if (type != "Picture" || m.slot(TexSlot::Color).pattern == TexturePattern::Image) n.slot(TexSlot::Color) = m.slot(TexSlot::Color);
-    n.slot(TexSlot::Bump) = m.slot(TexSlot::Bump);
+    n.reflectivity = 0.5f;   // what glowed becomes the colour
+  }
+  for (int k = 0; k < kTexSlots; ++k) {
+    const auto& t = m.tex[std::size_t(k)];
+    if (!t.used()) continue;
+    bool fits = typeHas(type, texSlotName(TexSlot(k)));
+    if (type == "Picture" && TexSlot(k) == TexSlot::Color && t.pattern != TexturePattern::Image) fits = false;
+    if (m.isBlend() || type == "Blend") fits = false;   // there the slot means something else
+    if (fits) n.tex[std::size_t(k)] = t;
+    else lost.push_back(std::string(TexSlot(k) == TexSlot::Color ? "colour" : lower(texSlotName(TexSlot(k)))) + " texture");
   }
   m = n;
+  return lost;
 }
 
 // ---- lookup -----------------------------------------------------------------------------------
@@ -154,6 +204,29 @@ MaterialPtr documentMaterial(const Document& doc, const std::string& key) {
   return nullptr;
 }
 
+void upgradeTextureSizes(Document& doc) {
+  // Before this, a texture's millimetres were taken as units of the model. What was typed to look right in a
+  // file in metres stays as it looked; a library material nobody touched gets its true size at last.
+  const double mm = units::mm(doc);
+  if (mm == 1 || doc.state().materials.empty()) return;
+  doc.editMaterials("Texture sizes", [&](Document::State& st) {
+    for (auto& m : st.materials) {
+      RenderMaterial n = *m;
+      const RenderMaterial* lib = nullptr;
+      for (auto& l : materialLibrary())
+        if (l.name == m->name) lib = &l;
+      for (int k = 0; k < kTexSlots; ++k) {
+        auto& t = n.tex[std::size_t(k)];
+        if (!t.used()) continue;
+        if (lib && lib->tex[std::size_t(k)].width == t.width && lib->tex[std::size_t(k)].height == t.height) continue;
+        if (atRealSize(t)) t.width *= mm, t.height *= mm, t.joint *= mm, t.offsetU *= mm, t.offsetV *= mm;
+        t.depth *= mm;
+      }
+      if (!(n == *m)) m = std::make_shared<const RenderMaterial>(std::move(n));
+    }
+  });
+}
+
 bool materialFromLayer(const Object& o) { return o.material.empty() && !o.userText.count(kMaterialKey); }
 
 namespace {
@@ -165,6 +238,11 @@ MaterialPtr libraryPtr(const std::string& name) {
 }  // namespace
 
 MaterialPtr materialOf(const Document& doc, const Object& o) {
+  if (o.material == kMaterialByParent) {
+    // Parts drawn for a use of a block carry its number.
+    auto u = doc.get(o.id);
+    return u && u->block && u->material != kMaterialByParent ? materialOf(doc, *u) : nullptr;
+  }
   if (!o.material.empty())
     if (auto m = documentMaterial(doc, o.material)) return m;
   if (!o.userText.empty())
@@ -233,31 +311,167 @@ std::string ensureMaterial(Document& doc, const std::string& name) {
   return "";
 }
 
-void deleteMaterial(Document& doc, const std::string& id) {
-  Transaction tx(doc, "Delete material");
-  for (auto oid : doc.objectIds()) {
-    auto o = doc.get(oid);
-    bool face = std::any_of(o->faceMaterials.begin(), o->faceMaterials.end(), [&](auto& f) { return f.second == id; });
-    if (o->material != id && !face) continue;
-    Object n = *o;
-    if (n.material == id) n.material.clear();
-    std::erase_if(n.faceMaterials, [&](auto& f) { return f.second == id; });
-    doc.replace(oid, std::move(n));
+namespace {
+// Every object of the document: in the model, on pages, in blocks, and the use of a block being edited.
+template <class F>
+void everyObject(const Document::State& st, F&& f) {
+  for (auto& [id, o] : st.objects) f(*o);
+  for (auto& b : st.blocks)
+    for (auto& o : b->objects) f(*o);
+  if (st.blockEdit && st.blockEdit->use) f(*st.blockEdit->use);
+}
+}  // namespace
+
+std::set<std::string> materialsInUse(const Document& doc) {
+  std::set<std::string> in;
+  auto use = [&](const std::string& key) {
+    if (auto m = documentMaterial(doc, key)) in.insert(m->id);
+  };
+  everyObject(doc.state(), [&](const Object& o) {
+    use(o.material);
+    for (auto& [f, m] : o.faceMaterials) use(m);
+    if (o.bim) use(o.bim->material);
+    if (auto it = o.userText.find(kMaterialKey); it != o.userText.end()) use(it->second);
+  });
+  for (auto& l : doc.state().layers) use(l.material);
+  for (auto& s : doc.state().layerStates)
+    for (auto& l : s.layers) use(l.material);
+  use(lighting::ground(doc).material);
+  // Materials made of others need those.
+  std::vector<std::string> todo(in.begin(), in.end());
+  while (!todo.empty()) {
+    auto m = documentMaterial(doc, todo.back());
+    todo.pop_back();
+    if (!m || !m->isPair()) continue;
+    for (auto& k : {m->first, m->second})
+      if (auto x = documentMaterial(doc, k); x && in.insert(x->id).second) todo.push_back(x->id);
   }
-  auto layers = doc.state().layers;
-  for (auto& l : layers)
-    if (l.material == id) {
-      l.material.clear();
-      doc.setLayer(l);
-    }
+  return in;
+}
+
+void replaceMaterials(Document& doc, const std::map<std::string, std::string>& into) {
+  Transaction tx(doc, "Materials");
+  auto swap = [&](std::string& id) {
+    auto it = id.empty() ? into.end() : into.find(id);
+    if (it == into.end()) return false;
+    id = it->second;
+    return true;
+  };
+  auto object = [&](const Object& o) -> std::optional<Object> {
+    const bool hit = into.count(o.material) || std::any_of(o.faceMaterials.begin(), o.faceMaterials.end(), [&](auto& f) { return into.count(f.second) > 0; });
+    if (!hit) return std::nullopt;
+    Object n = o;
+    swap(n.material);
+    for (auto& [f, m] : n.faceMaterials) swap(m);
+    std::erase_if(n.faceMaterials, [](auto& f) { return f.second.empty(); });
+    return n;
+  };
+  for (auto id : doc.objectIds())
+    if (auto n = object(*doc.get(id))) doc.replace(id, std::move(*n));
+  for (auto& b : std::vector<BlockPtr>(doc.state().blocks)) {
+    auto parts = b->objects;
+    bool any = false;
+    for (auto& p : parts)
+      if (auto n = object(*p)) p = std::make_shared<const Object>(std::move(*n)), any = true;
+    if (any) blocks::edit(doc, b->id, [&](BlockDef& d) { d.objects = parts; });
+  }
+  doc.editState("Materials", [&](Document::State& st) {
+    for (auto& l : st.layers) swap(l.material);
+    for (auto& s : st.layerStates)
+      for (auto& l : s.layers) swap(l.material);
+    if (st.blockEdit && st.blockEdit->use)
+      if (auto n = object(*st.blockEdit->use)) st.blockEdit->use = std::make_shared<const Object>(std::move(*n));
+  });
+  if (auto g = lighting::ground(doc); swap(g.material)) lighting::setGround(doc, g);
+  doc.editMaterials("Materials", [&](Document::State& st) {
+    for (auto& m : st.materials)
+      if (into.count(m->first) || into.count(m->second)) {
+        RenderMaterial n = *m;
+        swap(n.first), swap(n.second);
+        m = std::make_shared<const RenderMaterial>(std::move(n));
+      }
+  });
+}
+
+void deleteMaterial(Document& doc, const std::string& id) {
+  if (!documentMaterial(doc, id)) return;
+  Transaction tx(doc, "Delete material");
+  const auto before = picturesUsed(doc);
+  replaceMaterials(doc, {{id, ""}});
   doc.editMaterials("Delete material", [&](Document::State& st) { std::erase_if(st.materials, [&](auto& m) { return m->id == id; }); });
-  dropUnusedPictures(doc);
+  // Only the pictures it had: others may be waiting for something.
+  const auto after = picturesUsed(doc);
+  std::set<std::string> gone(before.begin(), before.end());
+  for (auto& p : after) gone.erase(p);
+  if (!gone.empty())
+    doc.editMaterials("Pictures", [&](Document::State& st) {
+      for (auto& p : gone) st.pictures.erase(p), st.pictureFiles.erase(p);
+    });
+}
+
+int deleteUnusedMaterials(Document& doc) {
+  const auto in = materialsInUse(doc);
+  Transaction tx(doc, "Delete unused materials");
+  int n = 0;
+  for (auto& m : std::vector<MaterialPtr>(doc.state().materials))
+    if (!in.count(m->id)) deleteMaterial(doc, m->id), ++n;
+  return n;
+}
+
+std::string bringMaterial(Document& doc, const Document::State& from, const std::string& id) {
+  if (id.empty() || id == kMaterialByParent) return id;
+  auto src = std::find_if(from.materials.begin(), from.materials.end(), [&](auto& m) { return m->id == id; });
+  if (src == from.materials.end()) return "";
+  RenderMaterial m = **src;
+  if (m.isPair() && m.first != id && m.second != id) m.first = bringMaterial(doc, from, m.first), m.second = bringMaterial(doc, from, m.second);
+  Transaction tx(doc, "Materials");
+  for (auto& t : m.tex) {
+    if (t.pattern != TexturePattern::Image) continue;
+    auto it = from.pictures.find(t.image);
+    if (it == from.pictures.end() || !it->second) continue;
+    std::string name = t.image;
+    for (int i = 2; doc.state().pictures.count(name) && *doc.state().pictures.at(name) != *it->second; ++i) name = std::to_string(i) + "-" + t.image;
+    if (!doc.state().pictures.count(name))
+      doc.editMaterials("Pictures", [&](Document::State& st) {
+        st.pictures[name] = it->second;
+        if (auto f = from.pictureFiles.find(t.image); f != from.pictureFiles.end()) st.pictureFiles[name] = f->second;
+      });
+    t.image = name;
+  }
+  for (auto& x : doc.state().materials) {
+    RenderMaterial k = m;
+    k.id = x->id;
+    if (k == *x) return x->id;
+  }
+  return addMaterial(doc, m);
 }
 
 std::vector<ObjectId> objectsWithMaterial(const Document& doc, const std::string& id) {
   std::vector<ObjectId> out;
   if (id.empty()) return out;
+  // Uses of a block count when a part of it shows the material.
+  std::map<int, bool> shows;
+  std::function<bool(const Document&, int, int)> inBlock = [&](const Document& d, int b, int depth) {
+    if (auto it = shows.find(b); it != shows.end()) return it->second;
+    auto def = blocks::find(d, b);
+    bool yes = false;
+    if (def && depth < 40)
+      for (auto& p : def->objects) {
+        if (p->block) yes = yes || inBlock(d, p->block->block, depth + 1);
+        auto m = p->material == kMaterialByParent ? nullptr : materialOf(d, *p);
+        yes = yes || (m && m->id == id && !p->block);
+        for (auto& [f, mid] : p->faceMaterials) yes = yes || mid == id;
+      }
+    return shows[b] = yes;
+  };
   for (auto& [oid, o] : doc.state().objects) {
+    if (o->block) {
+      auto m = materialOf(doc, *o);
+      const auto def = blocks::find(doc, o->block->block);
+      const bool follows = def && std::any_of(def->objects.begin(), def->objects.end(), [](auto& p) { return p->material == kMaterialByParent; });
+      if (inBlock(doc, o->block->block, 0) || (follows && m && m->id == id)) out.push_back(oid);
+      continue;
+    }
     auto k = o->kind();
     if (k != GeomKind::Surface && k != GeomKind::PolySurface && k != GeomKind::Solid && k != GeomKind::Mesh) continue;
     auto m = materialOf(doc, *o);
@@ -269,8 +483,8 @@ std::vector<ObjectId> objectsWithMaterial(const Document& doc, const std::string
 }
 int materialUses(const Document& doc, const std::string& id) { return int(objectsWithMaterial(doc, id).size()); }
 
-void assignMaterial(Document& doc, const std::vector<ObjectId>& ids, const std::string& id) {
-  if (!id.empty() && !documentMaterial(doc, id)) throw GeometryError("that material is not in this document");
+void assignMaterial(Document& doc, const std::vector<ObjectId>& ids, const std::string& id, OwnFaces faces) {
+  if (!id.empty() && id != kMaterialByParent && !documentMaterial(doc, id)) throw GeometryError("that material is not in this document");
   Transaction tx(doc, "Assign material");
   for (auto ref : ids) {
     auto o = doc.get(refObject(ref));
@@ -283,7 +497,7 @@ void assignMaterial(Document& doc, const std::vector<ObjectId>& ids, const std::
       else n.faceMaterials[n.names.faces[f - 1]] = id;
     } else {
       n.material = id;
-      n.faceMaterials.clear();
+      if (faces == OwnFaces::Remove) n.faceMaterials.clear();
       n.userText.erase(kMaterialKey);
       n.userText.erase(kTextureKey);
     }
@@ -320,21 +534,9 @@ int mergeIdenticalMaterials(Document& doc) {
   }
   if (into.empty()) return 0;
   Transaction tx(doc, "Merge identical materials");
-  for (auto oid : doc.objectIds()) {
-    auto o = doc.get(oid);
-    Object n = *o;
-    bool changed = false;
-    if (auto it = into.find(n.material); it != into.end()) n.material = it->second, changed = true;
-    for (auto& [f, mid] : n.faceMaterials)
-      if (auto it = into.find(mid); it != into.end()) mid = it->second, changed = true;
-    if (changed) doc.replace(oid, std::move(n));
-  }
-  auto layers = doc.state().layers;
-  for (auto& l : layers)
-    if (auto it = into.find(l.material); it != into.end()) {
-      l.material = it->second;
-      doc.setLayer(l);
-    }
+  replaceMaterials(doc, into);
+  std::erase_if(kept, [&](auto& k) { return !documentMaterial(doc, k->id); });
+  for (auto& k : kept) k = documentMaterial(doc, k->id);   // a blend may name others now
   doc.editMaterials("Merge identical materials", [&](Document::State& st) { st.materials = kept; });
   return int(into.size());
 }
@@ -415,16 +617,161 @@ std::string keepPicture(Document& doc, const std::string& path) {
     if (doc.state().pictures.count(path)) return path;
     throw GeometryError("cannot open the picture " + path);
   }
+  std::error_code ec;
+  const auto full = std::filesystem::absolute(utf8Path(path), ec).u8string();
+  const std::string file = ec ? path : std::string(full.begin(), full.end());
   std::string name = baseName(path), stem = name, ext;
   if (auto dot = name.find_last_of('.'); dot != std::string::npos) stem = name.substr(0, dot), ext = name.substr(dot);
   for (int i = 2;; ++i) {
     auto it = doc.state().pictures.find(name);
     if (it == doc.state().pictures.end()) break;
-    if (it->second && *it->second == *bytes) return name;
+    if (it->second && *it->second == *bytes) {
+      if (auto f = doc.state().pictureFiles.find(name); f == doc.state().pictureFiles.end() || f->second != file)
+        doc.editMaterials("Add picture", [&](Document::State& st) { st.pictureFiles[name] = file; });
+      return name;
+    }
     name = stem + " (" + std::to_string(i) + ")" + ext;
   }
-  doc.editMaterials("Add picture", [&](Document::State& st) { st.pictures[name] = bytes; });
+  doc.editMaterials("Add picture", [&](Document::State& st) { st.pictures[name] = bytes, st.pictureFiles[name] = file; });
   return name;
+}
+
+RenderMaterial materialFromPictures(Document& doc, const std::vector<std::string>& given, std::vector<std::string>& left) {
+  namespace fs = std::filesystem;
+  std::vector<std::string> files;
+  auto text = [](const fs::path& p) {
+    const auto u = p.u8string();
+    return std::string(u.begin(), u.end());
+  };
+  for (auto& g : given) {
+    std::error_code ec;
+    if (!fs::is_directory(utf8Path(g), ec)) {
+      files.push_back(g);
+      continue;
+    }
+    for (auto& e : fs::directory_iterator(utf8Path(g), ec)) {
+      std::string x = lower(text(e.path().extension()));
+      if (!x.empty()) x.erase(0, 1);
+      const auto& known = pictures::extensions();
+      if (e.is_regular_file(ec) && std::find(known.begin(), known.end(), x) != known.end()) files.push_back(text(e.path()));
+    }
+  }
+  std::sort(files.begin(), files.end());
+  if (files.empty()) throw GeometryError("there are no pictures there");
+  // The words of a name, the last first: "Oak_Wood-BaseColor2K" says basecolor.
+  struct Kind { const char* word; int slot; bool turned, normal; };
+  static const Kind kinds[] = {{"basecolor", 0, false, false}, {"basecolour", 0, false, false}, {"albedo", 0, false, false}, {"diffuse", 0, false, false}, {"diff", 0, false, false}, {"color", 0, false, false}, {"colour", 0, false, false}, {"col", 0, false, false},
+                               {"normal", 1, false, true}, {"normalgl", 1, false, true}, {"norgl", 1, false, true}, {"nor", 1, false, true}, {"nrm", 1, false, true}, {"n", 1, false, true}, {"bump", 1, false, false}, {"height", 1, false, false},
+                               {"roughness", 2, false, false}, {"rough", 2, false, false}, {"r", 2, false, false}, {"gloss", 2, true, false}, {"glossiness", 2, true, false}, {"smoothness", 2, true, false},
+                               {"metallic", 3, false, false}, {"metalness", 3, false, false}, {"metal", 3, false, false}, {"m", 3, false, false}, {"opacity", 4, false, false}, {"alpha", 4, false, false}, {"mask", 4, false, false}, {"transparency", 4, true, false},
+                               {"emission", 5, false, false}, {"emissive", 5, false, false}, {"glow", 5, false, false}};
+  static const char* others[] = {"ao", "ambientocclusion", "occlusion", "displacement", "disp", "specular", "preview", "arm", "orm", "normaldx", "nordx"};
+  RenderMaterial m = newMaterial("PBR");
+  std::string stem;
+  std::vector<std::string> plain;
+  for (auto& f : files) {
+    std::string name = baseName(f);
+    if (auto dot = name.find_last_of('.'); dot != std::string::npos) name.erase(dot);
+    std::vector<std::pair<std::string, std::size_t>> words;   // and where each begins
+    std::string w;
+    for (std::size_t i = 0; i <= name.size(); ++i) {
+      const char c = i < name.size() ? name[i] : ' ';
+      if (std::isalpha((unsigned char)c)) w += char(std::tolower((unsigned char)c));
+      else if (!w.empty()) words.push_back({w, i - w.size()}), w.clear();
+    }
+    const Kind* k = nullptr;
+    bool other = false;
+    std::size_t from = 0;
+    for (std::size_t i = words.size(); i-- > 0 && !k && !other;) {
+      std::string q = words[i].first;
+      for (auto& x : kinds)
+        if (q == x.word || (std::strlen(x.word) > 5 && q.size() > std::strlen(x.word) && q.compare(q.size() - std::strlen(x.word), std::string::npos, x.word) == 0))
+          if (i > 0 || std::strlen(x.word) > 2) k = &x, from = words[i].second;
+      // "Base Color", "Oak_Base_Color"
+      if (k && k->slot == 0 && i > 0 && words[i - 1].first == "base") from = words[i - 1].second;
+      for (auto* x : others) other = other || q == x;
+    }
+    if (other || (k && m.tex[std::size_t(k->slot)].used())) {
+      left.push_back(f);
+      continue;
+    }
+    if (!k) {
+      plain.push_back(f);
+      continue;
+    }
+    if (stem.empty() || name.substr(0, from).size() < stem.size()) stem = name.substr(0, from);
+    auto& t = m.tex[std::size_t(k->slot)];
+    t.pattern = TexturePattern::Image, t.image = keepPicture(doc, f), t.width = 1000;
+    t.invert = k->turned, t.normalMap = k->normal;
+    if (k->slot == 1 && !k->normal) t.depth = 1;
+    if (k->slot == 3) m.metallic = 1;
+    if (k->slot == 2) m.roughness = 1;
+  }
+  // One whose name says nothing is the colour, if that is still open.
+  for (auto& f : plain) {
+    auto& t = m.slot(TexSlot::Color);
+    if (t.used()) {
+      left.push_back(f);
+      continue;
+    }
+    t.pattern = TexturePattern::Image, t.image = keepPicture(doc, f), t.width = 1000;
+    if (stem.empty()) stem = baseName(f).substr(0, baseName(f).find_last_of('.'));
+  }
+  if (std::none_of(m.tex.begin(), m.tex.end(), [](auto& t) { return t.used(); })) throw GeometryError("none of these pictures' names says what it is for");
+  while (!stem.empty() && !std::isalnum((unsigned char)stem.back())) stem.pop_back();
+  m.name = stem.empty() ? "From pictures" : stem;
+  return m;
+}
+
+PictureNews refreshPictures(Document& doc) {
+  PictureNews out;
+  std::map<std::string, std::shared_ptr<const std::string>> fresh;
+  for (auto& p : picturesUsed(doc)) {
+    auto kept = doc.state().pictures.find(p);
+    if (kept == doc.state().pictures.end()) {   // read from its file whenever it is drawn
+      if (!pictureBytes(doc, p)) out.lost.push_back(p);
+      continue;
+    }
+    auto f = doc.state().pictureFiles.find(p);
+    auto now = f == doc.state().pictureFiles.end() ? nullptr : readFile(f->second);
+    if (!now || now->empty()) out.lost.push_back(p);
+    else if (kept->second && *kept->second == *now) ++out.same;
+    else fresh[p] = now, ++out.changed;
+  }
+  if (!fresh.empty())
+    doc.editMaterials("Read pictures again", [&](Document::State& st) {
+      for (auto& [n, b] : fresh) st.pictures[n] = b;
+    });
+  return out;
+}
+
+void replacePicture(Document& doc, const std::string& image, const std::string& path) {
+  const auto used = picturesUsed(doc);
+  if (std::find(used.begin(), used.end(), image) == used.end()) throw GeometryError("nothing uses a picture called " + image);
+  Transaction tx(doc, "Replace picture");
+  const std::string now = keepPicture(doc, path);
+  if (now == image) return;
+  doc.editMaterials("Replace picture", [&](Document::State& st) {
+    for (auto& m : st.materials)
+      if (std::any_of(m->tex.begin(), m->tex.end(), [&](auto& t) { return t.image == image; })) {
+        RenderMaterial n = *m;
+        for (auto& t : n.tex)
+          if (t.image == image) t.image = now;
+        m = std::make_shared<const RenderMaterial>(std::move(n));
+      }
+    st.pictures.erase(image), st.pictureFiles.erase(image);
+  });
+  for (auto id : doc.objectIds()) {
+    auto o = doc.get(id);
+    if (!o->decals || std::none_of(o->decals->begin(), o->decals->end(), [&](auto& d) { return d.image == image; })) continue;
+    Object n = *o;
+    auto d = std::make_shared<std::vector<Decal>>(*o->decals);
+    for (auto& x : *d)
+      if (x.image == image) x.image = now;
+    n.decals = d;
+    doc.replace(id, std::move(n));
+  }
+  if (auto s = lighting::surroundings(doc); s.picture == image) s.picture = now, lighting::setSurroundings(doc, s);
 }
 
 std::vector<std::string> picturesUsed(const Document& doc) {
@@ -432,6 +779,12 @@ std::vector<std::string> picturesUsed(const Document& doc) {
   for (auto& m : doc.state().materials)
     for (auto& t : m->tex)
       if (t.pattern == TexturePattern::Image && !t.image.empty()) s.insert(t.image);
+  everyObject(doc.state(), [&](const Object& o) {
+    if (o.decals)
+      for (auto& d : *o.decals)
+        if (!d.image.empty()) s.insert(d.image);
+  });
+  if (auto r = lighting::surroundings(doc); !r.picture.empty()) s.insert(r.picture);
   return {s.begin(), s.end()};
 }
 
@@ -440,7 +793,7 @@ void dropUnusedPictures(Document& doc) {
   std::set<std::string> keep(used.begin(), used.end());
   bool any = false;
   for (auto& [n, b] : doc.state().pictures) any = any || !keep.count(n);
-  if (any) doc.editMaterials("Pictures", [&](Document::State& st) { std::erase_if(st.pictures, [&](auto& p) { return !keep.count(p.first); }); });
+  if (any) doc.editMaterials("Pictures", [&](Document::State& st) { std::erase_if(st.pictures, [&](auto& p) { return !keep.count(p.first); }), std::erase_if(st.pictureFiles, [&](auto& p) { return !keep.count(p.first); }); });
 }
 
 // ---- files ---------------------------------------------------------------------------------------
@@ -448,10 +801,10 @@ void dropUnusedPictures(Document& doc) {
 std::string materialToText(const RenderMaterial& m) { return texjson::material(m).dump(1); }
 RenderMaterial materialFromText(const std::string& text) { return texjson::material(nlohmann::json::parse(text)); }
 
-void saveMaterialFile(const Document& doc, const RenderMaterial& m, const std::string& path) {
+namespace {
+// A material with its pictures, and with those it is made of inside it.
+nlohmann::json packed(const Document& doc, const RenderMaterial& m, int depth = 0) {
   nlohmann::json j;
-  j["format"] = "akriti-material";
-  j["version"] = 1;
   RenderMaterial c = m;
   c.id.clear();
   for (auto& t : c.tex)
@@ -460,7 +813,48 @@ void saveMaterialFile(const Document& doc, const RenderMaterial& m, const std::s
         t.image = baseName(t.image);
         j["pictures"][t.image] = texjson::toBase64(*b);
       }
+  if (m.isPair() && depth < 6)
+    for (auto [key, id] : {std::pair{"first", &m.first}, std::pair{"second", &m.second}})
+      if (auto q = documentMaterial(doc, *id)) j[key] = packed(doc, *q, depth + 1);
+  c.first.clear(), c.second.clear();
   j["material"] = texjson::material(c);
+  return j;
+}
+RenderMaterial unpacked(Document& doc, const nlohmann::json& j, const std::string& path, int depth = 0) {
+  RenderMaterial m = texjson::material(j["material"]);
+  m.id.clear(), m.first.clear(), m.second.clear();
+  if (m.name.empty()) m.name = baseName(path);
+  if (j.contains("pictures")) {
+    doc.editMaterials("Add pictures", [&](Document::State& st) {
+      for (auto& [n, v] : j["pictures"].items()) {
+        auto bytes = std::make_shared<const std::string>(texjson::fromBase64(v.get<std::string>()));
+        std::string name = n;
+        for (int i = 2; st.pictures.count(name) && *st.pictures[name] != *bytes; ++i) name = std::to_string(i) + "-" + n;
+        st.pictures[name] = bytes;
+        for (auto& t : m.tex)
+          if (t.image == n) t.image = name;
+      }
+    });
+  }
+  if (depth < 6)
+    for (auto [key, id] : {std::pair{"first", &m.first}, std::pair{"second", &m.second}})
+      if (j.contains(key) && j[key].contains("material")) {
+        const RenderMaterial q = unpacked(doc, j[key], path, depth + 1);
+        for (auto& x : doc.state().materials) {   // the same one may be here
+          RenderMaterial k = q;
+          k.id = x->id;
+          if (k == *x) *id = x->id;
+        }
+        if (id->empty()) *id = addMaterial(doc, q);
+      }
+  return m;
+}
+}  // namespace
+
+void saveMaterialFile(const Document& doc, const RenderMaterial& m, const std::string& path) {
+  nlohmann::json j = packed(doc, m);
+  j["format"] = "akriti-material";
+  j["version"] = 1;
   std::ofstream f(utf8Path(path), std::ios::binary);
   if (!(f << j.dump(1))) throw GeometryError("cannot write " + path);
 }
@@ -475,22 +869,7 @@ RenderMaterial loadMaterialFile(Document& doc, const std::string& path) {
     throw GeometryError(baseName(path) + " is not an " AK_APP_NAME " material");
   }
   if (j.value("format", "") != "akriti-material" || !j.contains("material")) throw GeometryError(baseName(path) + " is not an " AK_APP_NAME " material");
-  RenderMaterial m = texjson::material(j["material"]);
-  m.id.clear();
-  if (m.name.empty()) m.name = baseName(path);
-  if (j.contains("pictures")) {
-    doc.editMaterials("Add pictures", [&](Document::State& st) {
-      for (auto& [n, v] : j["pictures"].items()) {
-        auto bytes = std::make_shared<const std::string>(texjson::fromBase64(v.get<std::string>()));
-        std::string name = n;
-        for (int i = 2; st.pictures.count(name) && *st.pictures[name] != *bytes; ++i) name = std::to_string(i) + "-" + n;
-        st.pictures[name] = bytes;
-        for (auto& t : m.tex)
-          if (t.image == n) t.image = name;
-      }
-    });
-  }
-  return m;
+  return unpacked(doc, j, path);
 }
 
 }  // namespace ak

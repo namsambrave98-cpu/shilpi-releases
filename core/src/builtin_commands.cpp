@@ -450,6 +450,7 @@ void registerBuiltinCommands(CommandRegistry& r) {
               if (src->block) {  // one level: blocks inside stay blocks
                 for (auto o : blocks::members(c.doc(), *src, false)) {
                   o.id = kNoObject, o.space = src->space, o.revision = 1;
+                  if (o.material == kMaterialByParent) o.material = src->material != kMaterialByParent && materialOf(c.doc(), *src) ? materialOf(c.doc(), *src)->id : "";
                   c.created.push_back(c.doc().add(std::move(o)));
                 }
                 c.doc().remove(id);

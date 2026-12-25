@@ -444,7 +444,7 @@ void registerMoreCommands(CommandRegistry& r) {
             for (auto& b : all) {
               Document d;
               d.editState("Copy", [&](Document::State& s) {
-                s.layers = c.doc().state().layers, s.units = c.doc().state().units, s.materials = c.doc().state().materials, s.pictures = c.doc().state().pictures, s.blocks = c.doc().state().blocks;
+                s.layers = c.doc().state().layers, s.units = c.doc().state().units, s.materials = c.doc().state().materials, s.pictures = c.doc().state().pictures, s.pictureFiles = c.doc().state().pictureFiles, s.blocks = c.doc().state().blocks;
               });
               for (auto o : b->objects) {
                 Object q = *o;
@@ -806,7 +806,7 @@ void registerMoreCommands(CommandRegistry& r) {
             auto& t = m.tex[std::size_t(TexSlot::Color)];
             t.pattern = TexturePattern::Image, t.image = pic, t.projection = TexProjection::Channel, t.realSize = false;
             assignMaterial(c.doc(), c.objects(0), addMaterial(c.doc(), m));
-            c.resultMessage = "The empty picture " + pic + " is kept in the file; ExportBitmaps saves it to paint on";
+            c.resultMessage = "The empty picture " + pic + " is kept in the file; ExportBitmaps saves it to paint on, and RefreshAllTextures reads it again";
           }});
   add(r, {"Bake", {}, "Turn the colour patterns of objects into pictures, for programs that only know pictures", "Render", Persona::All, {objs("Objects"), choice("Pixels across", {"512", "1024", "2048", "4096"}, "1024")}, [=](CommandContext& c) {
             std::set<std::string> done;
@@ -818,7 +818,7 @@ void registerMoreCommands(CommandRegistry& r) {
               if (!t.used() || t.pattern == TexturePattern::Image) continue;
               const PatternImage p = makePattern(t, px);
               double w = 0, h = 0;
-              repeatSize(t, p.width, p.height, w, h);
+              repeatSize(t, p.width, p.height, w, h);   // mm
               auto rgb = colourPattern(t, p);
               rgb.resize(std::size_t(3) * std::size_t(p.width) * std::size_t(p.height));
               const std::string pic = keep(c.doc(), m->name + " picture", p.width, p.height, rgb);

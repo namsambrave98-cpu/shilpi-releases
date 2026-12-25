@@ -144,6 +144,8 @@ class SceneCache {
     WGPUBuffer mappingBuf = nullptr;
     WGPUBindGroup mappingGroup = nullptr;
     std::shared_ptr<const ObjectMapping> mapping, uvMapping;
+    std::shared_ptr<const std::vector<Decal>> decals;            // and how each of them is laid
+    std::vector<std::pair<WGPUBuffer, WGPUBindGroup>> decalGroups;
   };
   // Members of blocks follow the use they belong to, under ids no object has: partId(use, n).
   const std::map<ObjectId, Entry>& entries() const { return entries_; }
@@ -175,6 +177,7 @@ class SceneCache {
   };
   std::shared_ptr<Drawing> drawing(std::uint32_t w, std::uint32_t h, int samples);
   // The mapping uniform of an object, and its stored texture coordinates.
+  WGPUBindGroup decalGroup(ObjectId id, const Object& o, std::size_t n);
   WGPUBindGroup mappingGroup(ObjectId id, const Object& o);
   WGPUBuffer textureCoordinates(ObjectId id, const Object& o);
   WGPUBuffer noCoordinates(std::uint32_t vertices);  // zeros, for objects that need none

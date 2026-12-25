@@ -26,6 +26,8 @@ class MaterialPreviews {
 
   enum class Shape { Ball, Cube, Cylinder };
   // The document that shows a material on a shape, sized so its texture can be judged.
+  // Those a blend or a two-sided material is made of, all the way down. A picture is old when one of them changed.
+  static std::vector<MaterialPtr> parts(const Document& doc, const RenderMaterial& m);
   static void scene(Document& out, const Document& from, const RenderMaterial& m, Shape s);
   static Camera camera(const Document& scene, double aspect);
   static DisplayOptions options();
@@ -36,6 +38,7 @@ class MaterialPreviews {
     int index = -1;
     std::uint64_t used = 0;
     MaterialPtr material;
+    std::vector<MaterialPtr> parts;
   };
   Gpu& gpu_;
   SceneCache cache_;

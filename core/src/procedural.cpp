@@ -381,7 +381,7 @@ void repeatSize(const TextureMap2D& t, int pw, int ph, double& w, double& h) {
   h = ny * (ch + j);
 }
 
-void textureMatrix(const TextureMap2D& t, double rw, double rh, double m[6]) {
+void textureMatrix(const TextureMap2D& t, double rw, double rh, double m[6], double mmPerUnit) {
   // Turned about the corner, then moved: the picture's corner sits at (offsetU, offsetV).
   const double q = t.rotation * kPi / 180, c = std::cos(q), s = std::sin(q);
   const bool real = atRealSize(t);
@@ -389,6 +389,8 @@ void textureMatrix(const TextureMap2D& t, double rw, double rh, double m[6]) {
   m[0] = c * ku, m[1] = s * ku, m[3] = -s * kv, m[4] = c * kv;
   m[2] = -(m[0] * t.offsetU + m[1] * t.offsetV);
   m[5] = -(m[3] * t.offsetU + m[4] * t.offsetV);
+  if (real)
+    for (int i : {0, 1, 3, 4}) m[i] *= mmPerUnit;
 }
 
 std::string patternKey(const TextureMap2D& t, int resolution) {

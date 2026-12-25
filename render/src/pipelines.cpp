@@ -274,7 +274,8 @@ WGPURenderPipeline Pipelines::make(Key key) {
     case Pipe::Mesh: return make("vs_mesh", "fs_mesh", meshVbl, kTriangles, kColorFormat, s, true, WGPUCompareFunction_Greater, 2, false);
     case Pipe::Xray: return make("vs_mesh", "fs_mesh", meshVbl, kTriangles, kColorFormat, s, false, WGPUCompareFunction_Greater, 2, true);
     case Pipe::Render: return make("vs_render", "fs_render", meshVbl, kTriangles, kColorFormat, s, true, WGPUCompareFunction_Greater, 2, false, WGPUCullMode_None, rendered_);
-    case Pipe::Glass: return make("vs_render", "fs_render", meshVbl, kTriangles, kColorFormat, s, false, WGPUCompareFunction_Greater, 2, true, WGPUCullMode_None, rendered_);
+    // A hair nearer than what is solid: decals and the upper of two blended materials lie on the very same faces.
+    case Pipe::Glass: return make("vs_render", "fs_render", meshVbl, kTriangles, kColorFormat, s, false, WGPUCompareFunction_GreaterEqual, 1, true, WGPUCullMode_None, rendered_);
     case Pipe::Edge: return make("vs_edge", "fs_edge", edgeVbl, kLines, kColorFormat, s, true, WGPUCompareFunction_GreaterEqual, 0, true);
     case Pipe::Overlay: return make("vs_overlay", "fs_overlay", ovVbl, kLines, kColorFormat, s, false, WGPUCompareFunction_GreaterEqual, 0, true);
     case Pipe::OverlayTop: return make("vs_overlay", "fs_overlay", ovVbl, kLines, kColorFormat, s, false, WGPUCompareFunction_Always, 0, true);

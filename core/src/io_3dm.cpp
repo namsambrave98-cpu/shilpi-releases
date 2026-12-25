@@ -17,6 +17,7 @@
 #include "io_3dm_plot.hpp"
 #include "io_3dm_light.hpp"
 #include "io_3dm_render.hpp"
+#include <akriti/mapping.hpp>
 #include "io_3dm_subd.hpp"
 
 #define STB_IMAGE_STATIC
@@ -211,14 +212,15 @@ static ImportReport importModel(Document& doc, const ONX_Model& model) {
     if (a) {
       o.name = utf8(a->m_name);
       plot.attributes(*a, o);
-      if (!ref) looks.object(*a, *g, o);
+      if (ref) looks.instance(*a, o);
+      else looks.object(*a, *g, o);
       if (a->ColorSource() == ON::color_from_object)
         o.color = Color{(std::uint8_t)a->m_color.Red(), (std::uint8_t)a->m_color.Green(), (std::uint8_t)a->m_color.Blue(), 255};
       ON_ClassArray<ON_UserString> us;
       a->GetUserStrings(us);
       for (int i = 0; i < us.Count(); ++i)
         if (utf8(us[i].m_key) == "AkritiIsocurves") o.isocurves = std::clamp(std::atoi(utf8(us[i].m_string_value).c_str()), 0, 50);
-        else if (utf8(us[i].m_key) != "Akriti") o.userText[utf8(us[i].m_key)] = utf8(us[i].m_string_value);
+        else if (utf8(us[i].m_key) != "Akriti" && utf8(us[i].m_key) != "AkritiByLayer") o.userText[utf8(us[i].m_key)] = utf8(us[i].m_string_value);
       o.castsShadows = a->m_rendering_attributes.m_bCastsShadows;
       o.receivesShadows = a->m_rendering_attributes.m_bReceivesShadows;
       ON_SimpleArray<int> gl;
@@ -237,6 +239,7 @@ static ImportReport importModel(Document& doc, const ONX_Model& model) {
     }
     if (a && (a->Mode() == ON::idef_object || inBlocks.count(uuidText(a->m_uuid)))) {
       o.space = 0, o.hidden = o.locked = 0;
+      mapping::follow(o);   // the document does this for what is in the model
       parts[uuidText(a->m_uuid)] = std::move(o);
       continue;
     }
@@ -308,6 +311,7 @@ static ImportReport importModel(Document& doc, const ONX_Model& model) {
   notes.finish();
   if (rep.skipped) rep.warnings.push_back(std::to_string(rep.skipped) + " object(s) of types " AK_APP_NAME " does not read yet (point clouds and the like) were skipped");
   looks.rest();
+  for (auto& w : looks.said()) rep.warnings.push_back(w);
   return rep;
 }
 
@@ -554,7 +558,7 @@ static void fillModel(ONX_Model& model, const Document& doc, const ExportOptions
       attr->m_wire_density = o->isocurves;
       attr->SetUserString(L"AkritiIsocurves", wide(std::to_string(o->isocurves)).Array());
     }
-    if (!o->block) looks.object(*o, *attr, geom);
+    looks.object(*o, *attr, geom);
     for (auto* g : more) {
       auto* part = new ON_3dmObjectAttributes(*attr);
       if (member) ON_CreateUuid(part->m_uuid), ids.push_back(part->m_uuid);

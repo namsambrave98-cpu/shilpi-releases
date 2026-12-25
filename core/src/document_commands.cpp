@@ -6,6 +6,7 @@
 #include <akriti/blocks.hpp>
 #include <akriti/io.hpp>
 #include <akriti/materials.hpp>
+#include <akriti/pictures.hpp>
 #include <akriti/mesh.hpp>
 #include <akriti/surfaces.hpp>
 
@@ -35,14 +36,17 @@ constexpr const char* kPicture = "Picture";   // user text on a picture: its fil
 Object pictureObject(Document& d, const std::string& file, const Plane& at, double width, bool self) {
   const std::string kept = keepPicture(d, file);
   auto bytes = pictureBytes(d, kept);
-  int w = 0, h = 0, n = 0;
-  if (!bytes || !stbi_info_from_memory(reinterpret_cast<const stbi_uc*>(bytes->data()), int(bytes->size()), &w, &h, &n) || w < 1 || h < 1) throw GeometryError("that file is not a picture (PNG or JPG)");
+  const auto pic = bytes ? pictures::decode(*bytes) : std::nullopt;
+  if (!pic || pic->width < 1 || pic->height < 1) throw GeometryError("that file is not a picture " AK_APP_NAME " can read");
+  const int w = pic->width, h = pic->height;
+  bool clear = false;
+  for (std::size_t i = 3; i < pic->rgba.size() && !clear; i += 4) clear = pic->rgba[i] < 255;
   const double height = width * h / w;
   RenderMaterial m = newMaterial("Picture");
   m.name = std::filesystem::path(file).stem().string();
   m.unlit = self;
   TextureMap2D& t = m.slot(TexSlot::Color);
-  t.on = true, t.pattern = TexturePattern::Image, t.image = kept, t.useAlpha = n == 2 || n == 4;
+  t.on = true, t.pattern = TexturePattern::Image, t.image = kept, t.useAlpha = clear;
   t.projection = TexProjection::Channel, t.realSize = false, t.width = 1, t.height = 1;
   Object o;
   o.shape = geom::planeSurface(at, width, height).shape;
@@ -198,12 +202,18 @@ void registerDocumentCommands(CommandRegistry& r) {
             const fs::path dir = c.text(0);
             fs::create_directories(dir);
             std::size_t n = 0;
+            std::map<std::string, std::string> saved;
             for (auto& [name, bytes] : c.doc().state().pictures) {
               const fs::path f = dir / fs::path(name).filename();
               std::ofstream out(f, std::ios::binary);
               out.write(bytes->data(), std::streamsize(bytes->size()));
-              n += out.good();
+              if (!out.good()) continue;
+              ++n;
+              saved[name] = fs::absolute(f).string();
             }
+            // Painted on in another program, RefreshAllTextures reads them from there.
+            if (saved != c.doc().state().pictureFiles)
+              c.doc().editMaterials("Pictures saved", [&](Document::State& s) { for (auto& [k, v] : saved) s.pictureFiles[k] = v; });
             c.resultMessage = many(n, "picture") + " saved";
           }, false});
   add(r, {"ExtractWireframe", {}, "Curves where a wireframe view draws lines on surfaces and solids", "Curves", Persona::Model, {objs("Surfaces, solids or meshes", cuttable)}, [](CommandContext& c) {

@@ -2,6 +2,8 @@
 #include <akriti/mesh.hpp>
 
 #include "occt_util.hpp"
+#include "mesh_tree.hpp"
+#include "xform.hpp"
 
 #include <akriti/geometry.hpp>
 
@@ -167,6 +169,96 @@ Plane carry(const Plane& p, const Affine& m, Vec3& stretch, bool& mirror) {
   return q;
 }
 
+// The surface of a custom mapping, moved or stretched along.
+TopoDS_Shape carried(const TopoDS_Shape& s, const Affine& a) {
+  xf::Map f;
+  const Vec3* col[3] = {&a.x, &a.y, &a.z};
+  for (int c = 0; c < 3; ++c) f.m[0][c] = col[c]->x, f.m[1][c] = col[c]->y, f.m[2][c] = col[c]->z;
+  f.t = a.t;
+  try {
+    return xf::apply(s, f);
+  } catch (...) {
+    return s;
+  }
+}
+
+// After an edit the net of each face goes with the face of that name; new faces have none.
+void renumber(ObjectMapping& m, const std::vector<std::string>& names) {
+  if (names.empty()) return;
+  for (auto& c : m.channels) {
+    if (!c.layout || c.layout->names.empty() || c.layout->names == names || c.layout->names.size() != c.layout->faces.size()) continue;
+    std::map<std::string, std::size_t> at;
+    for (std::size_t i = 0; i < c.layout->names.size(); ++i) at.emplace(c.layout->names[i], i);
+    auto l = std::make_shared<UvLayout>();
+    l->mmPerUnit = c.layout->mmPerUnit, l->names = names;
+    for (auto& n : names) {
+      auto it = at.find(n);
+      // A piece of a face that was cut keeps that face's net: it is found by the surface's parameters.
+      for (std::string q = n; it == at.end() && q.find_last_of('/') != std::string::npos;) q.erase(q.find_last_of('/')), it = at.find(q);
+      l->faces.push_back(it == at.end() ? UvFace{} : c.layout->faces[it->second]);
+    }
+    c.layout = l;
+  }
+}
+
+// A stretch can give a face other parameters than it had (a plane counts in lengths): the net goes along.
+void refit(const TopoDS_Shape& s, UvLayout& l) {
+  TopTools_IndexedMapOfShape faces;
+  TopExp::MapShapes(s, TopAbs_FACE, faces);
+  for (int i = 1; i <= faces.Extent() && std::size_t(i) <= l.faces.size(); ++i) {
+    auto& st = l.faces[std::size_t(i) - 1].st;
+    if (st.size() < 4) continue;
+    double to[4];
+    BRepTools::UVBounds(TopoDS::Face(faces(i)), to[0], to[1], to[2], to[3]);
+    for (std::size_t k = 0; k < 2; ++k) {
+      double lo = 1e300, hi = -1e300;
+      for (std::size_t c = k; c < st.size(); c += 2) lo = std::min(lo, double(st[c])), hi = std::max(hi, double(st[c]));
+      const double a = to[k * 2], b = to[k * 2 + 1], tol = 1e-4 * std::max(std::abs(b - a), 1e-9);
+      if (hi - lo < 1e-12 || (std::abs(a - lo) < tol && std::abs(b - hi) < tol)) continue;
+      for (std::size_t c = k; c < st.size(); c += 2) st[c] = float(a + (st[c] - lo) * (b - a) / (hi - lo));
+    }
+  }
+}
+
+// How much longer things on the part became, for the real size of an unwrapped layout: by the areas its net
+// covers on the part now and before, since a stretch in one direction leaves some faces as they were.
+double layoutGrowth(const TopoDS_Shape& s, const UvLayout& l, const Affine& a) {
+  const double even = std::cbrt(std::abs(a.det()));
+  if (mesh::isMesh(s)) {
+    auto m = mesh::of(s);
+    if (!m) return even;
+    double now = 0, was = 0;
+    const Vec3 r1 = a.y.cross(a.z) / a.det(), r2 = a.z.cross(a.x) / a.det(), r3 = a.x.cross(a.y) / a.det();
+    auto back = [&](const Vec3& d) { return Vec3{r1.dot(d), r2.dot(d), r3.dot(d)}; };
+    for (auto& f : m->f)
+      for (int k = 1; k + 1 < f.size(); ++k) {
+        const Vec3 e = m->v[std::size_t(f[k])] - m->v[std::size_t(f[0])], g = m->v[std::size_t(f[k + 1])] - m->v[std::size_t(f[0])];
+        now += e.cross(g).length(), was += back(e).cross(back(g)).length();
+      }
+    return was > 0 ? std::sqrt(now / was) : even;
+  }
+  TopTools_IndexedMapOfShape faces;
+  TopExp::MapShapes(s, TopAbs_FACE, faces);
+  const Vec3 r1 = a.y.cross(a.z) / a.det(), r2 = a.z.cross(a.x) / a.det(), r3 = a.x.cross(a.y) / a.det();
+  auto back = [&](const Vec3& d) { return Vec3{r1.dot(d), r2.dot(d), r3.dot(d)}; };
+  double now = 0, was = 0;
+  try {
+    for (int i = 1; i <= faces.Extent() && std::size_t(i) <= l.faces.size(); ++i) {
+      const auto& f = l.faces[std::size_t(i) - 1];
+      BRepAdaptor_Surface srf(TopoDS::Face(faces(i)), false);
+      std::vector<Vec3> p;
+      for (std::size_t k = 0; k + 1 < f.st.size(); k += 2) p.push_back(occ::toVec(srf.Value(f.st[k], f.st[k + 1])));
+      for (std::size_t k = 0; k + 2 < f.tri.size(); k += 3) {
+        const Vec3 e = p[f.tri[k + 1]] - p[f.tri[k]], g = p[f.tri[k + 2]] - p[f.tri[k]];
+        now += e.cross(g).length(), was += back(e).cross(back(g)).length();
+      }
+    }
+  } catch (...) {
+    return even;
+  }
+  return was > 0 && now > 0 ? std::sqrt(now / was) : even;
+}
+
 bool nearly(const Vec3& a, const Vec3& b, double tol) { return (a - b).length() < tol; }
 
 // ---- one point under a mapping -----------------------------------------------------------------
@@ -208,6 +300,51 @@ static int boxSide(const Vec3& r, const Vec3& n, bool capped) {
   };
   auto byN = pick(n);
   return byN.second ? byN.first : pick(r).first;
+}
+
+TextureMapping decalMapping(const Decal& d) {
+  TextureMapping m = d.place;
+  m.channel = 1, m.divided = false, m.offset = {}, m.repeat = {1, 1, 1}, m.rotation = {};
+  auto part = [](double lo, double hi, double& k, double& o) {   // lo..hi of the mapping becomes 0..1
+    const double w = std::abs(hi - lo) > 1e-9 ? hi - lo : 1;
+    k = 1 / w, o = -lo / w;
+  };
+  if (m.type == MappingType::Cylindrical || m.type == MappingType::Spherical) {
+    m.capped = false;
+    // Turned to where the picture begins, so that it never runs across the mapping's own seam.
+    const double q = d.from * kPi / 180, c = std::cos(q), s = std::sin(q);
+    const Vec3 x = m.frame.xAxis, y = m.frame.yAxis;
+    m.frame.xAxis = x * c + y * s, m.frame.yAxis = y * c - x * s;
+    double span = d.to - d.from;
+    while (span <= 0) span += 360;
+    m.repeat.x = 360 / std::min(span, 360.0);
+    if (m.type == MappingType::Spherical) part(d.low / 180 + 0.5, d.high / 180 + 0.5, m.repeat.y, m.offset.y);
+  } else if (m.type == MappingType::Surface) {
+    part(d.areaLow.x, d.areaHigh.x, m.repeat.x, m.offset.x), part(d.areaLow.y, d.areaHigh.y, m.repeat.y, m.offset.y);
+  }
+  return m;
+}
+
+TextureMap2D decalTexture(const Decal& d) {
+  TextureMap2D t;
+  t.pattern = TexturePattern::Image, t.image = d.image, t.on = d.on;
+  t.amount = std::clamp(1 - d.transparency, 0.0, 1.0);
+  t.projection = TexProjection::Channel, t.channel = 1, t.realSize = false, t.repeat = false, t.useAlpha = true;
+  return t;
+}
+
+void setDecals(Document& doc, ObjectId id, std::vector<Decal> all) {
+  auto o = doc.get(id);
+  if (!o) throw GeometryError("no object " + std::to_string(id));
+  Object n = *o;
+  n.decals = all.empty() ? nullptr : std::make_shared<const std::vector<Decal>>(std::move(all));
+  doc.replace(id, std::move(n));
+}
+void addDecal(Document& doc, ObjectId id, const Decal& d) {
+  auto o = doc.get(id);
+  std::vector<Decal> all = o && o->decals ? *o->decals : std::vector<Decal>{};
+  all.push_back(d);
+  setDecals(doc, id, std::move(all));
 }
 
 Vec3 evaluate(const TextureMapping& m, const Vec3& p, const Vec3& nrm, int* sideOut) {
@@ -255,6 +392,11 @@ Vec3 evaluate(const TextureMapping& m, const Vec3& p, const Vec3& nrm, int* side
     }
     case MappingType::Box: {
       side = boxSide(r, n, m.capped);
+      if (m.ray) {   // along the normal to the side's plane
+        const int axis = (side - 1) / 2;
+        const double na = axis == 0 ? n.x : axis == 1 ? n.y : n.z, ra = axis == 0 ? r.x : axis == 1 ? r.y : r.z;
+        if (std::abs(na) > 1e-6) r = r + n * (((side & 1 ? -1.0 : 1.0) - ra) / na);
+      }
       double a = 0, b = r.z, shift = 0;
       switch (side) {
         case 1: a = -r.y, shift = 3; break;
@@ -382,6 +524,29 @@ Plane grainFrame(const ObjectMapping& m, bool& mirrored) {
   return p;
 }
 
+void carryAlong(ObjectMapping& m, std::vector<Decal>& decals, const TopoDS_Shape& now, const Vec3& x, const Vec3& y, const Vec3& z, const Vec3& t) {
+  const Affine a{x, y, z, t};
+  Vec3 k;
+  bool mir;
+  m.frame = carry(m.frame, a, k, mir);
+  if (mir) m.mirrored = !m.mirrored;
+  for (auto& c : m.channels) {
+    c.frame = carry(c.frame, a, k, mir);
+    c.size = {c.size.x * k.x, c.size.y * k.y, c.size.z * (mir ? -k.z : k.z)};
+    if (!c.custom.IsNull()) c.custom = carried(c.custom, a);
+    if (c.layout && (std::abs(k.x - 1) > 1e-9 || std::abs(k.y - 1) > 1e-9 || std::abs(k.z - 1) > 1e-9)) {
+      auto l = std::make_shared<UvLayout>(*c.layout);
+      if (!mesh::isMesh(now)) refit(now, *l);
+      l->mmPerUnit *= layoutGrowth(now, *l, a);
+      c.layout = l;
+    }
+  }
+  for (auto& d : decals) {
+    d.place.frame = carry(d.place.frame, a, k, mir);
+    d.place.size = {d.place.size.x * k.x, d.place.size.y * k.y, d.place.size.z * (mir ? -k.z : k.z)};
+  }
+}
+
 void follow(Object& o) {
   if (o.block) return void(o.mapping.reset());  // its members carry their own
   if (o.shape.IsNull() || o.annotation) return;
@@ -394,31 +559,12 @@ void follow(Object& o) {
     for (std::size_t i = 0; same && i < now.size(); ++i) same = nearly(now[i], was[i], 1e-7);
     if (same) return;
     auto m = std::make_shared<ObjectMapping>(*o.mapping);
+    renumber(*m, o.names.faces);
     if (auto a = findAffine(was, now)) {
-      Vec3 k;
-      bool mir;
-      m->frame = carry(m->frame, *a, k, mir);
-      if (mir) m->mirrored = !m->mirrored;
-      for (auto& c : m->channels) {
-        c.frame = carry(c.frame, *a, k, mir);
-        c.size = {c.size.x * k.x, c.size.y * k.y, c.size.z * (mir ? -k.z : k.z)};
-        if (!c.custom.IsNull()) {
-          const Vec3 &x = a->x, &y = a->y, &z = a->z, &t = a->t;
-          const double g = x.length();
-          const bool rigid = std::abs(y.length() - g) < 1e-9 * g && std::abs(z.length() - g) < 1e-9 * g && std::abs(x.dot(y)) < 1e-9 * g * g &&
-                             std::abs(y.dot(z)) < 1e-9 * g * g && std::abs(x.dot(z)) < 1e-9 * g * g;
-          if (rigid) {
-            gp_Trsf tr;
-            tr.SetValues(x.x, y.x, z.x, t.x, x.y, y.y, z.y, t.y, x.z, y.z, z.z, t.z);
-            c.custom = geom::transform({c.custom, {}}, tr).shape;
-          }
-        }
-        if (c.layout && std::abs(k.x - 1) > 1e-9) {
-          auto l = std::make_shared<UvLayout>(*c.layout);
-          l->mmPerUnit *= std::cbrt(std::abs(a->det()));
-          c.layout = l;
-        }
-      }
+      std::vector<Decal> d;
+      if (o.decals) d = *o.decals;
+      carryAlong(*m, d, o.shape, a->x, a->y, a->z, a->t);
+      if (!d.empty()) o.decals = std::make_shared<const std::vector<Decal>>(std::move(d));
     } else if (!m->frameSet && m->channels.empty() && nearly(m->frame.xAxis, {1, 0, 0}, 1e-9) && nearly(m->frame.yAxis, {0, 1, 0}, 1e-9) &&
                nearly(m->frame.origin, {}, 1e-9) && !m->mirrored) {
       m->frame = autoFrame(o.shape);  // rebuilt, and never moved by hand: look again
@@ -429,6 +575,12 @@ void follow(Object& o) {
   }
   auto m = o.mapping ? std::make_shared<ObjectMapping>(*o.mapping) : std::make_shared<ObjectMapping>();
   if (!o.mapping) m->frame = autoFrame(o.shape);
+  for (auto& c : m->channels)   // read from a file, where the faces may have had other names
+    if (c.layout && c.layout->names != o.names.faces && c.layout->faces.size() == o.names.faces.size()) {
+      auto l = std::make_shared<UvLayout>(*c.layout);
+      l->names = o.names.faces;
+      c.layout = l;
+    }
   m->ref = referencePoints(o.shape);
   o.mapping = m;
 }
@@ -446,6 +598,19 @@ SurfaceUv surfaceCoordinates(const TopoDS_Shape& s, const DisplayMesh& mesh) {
     for (auto& f : m->f)
       for (int k = 0; k < f.size() && i < n && !m->uv.empty(); ++k, ++i)
         out.uv[i * 2] = float(m->uv[f[k]][0]), out.uv[i * 2 + 1] = float(m->uv[f[k]][1]);
+    // Real lengths: how far one unit of u and of v goes on the mesh, over all of it.
+    double lu = 0, lv = 0, all = 0;
+    if (!m->uv.empty())
+      for (auto& f : m->f)
+        for (int k = 1; k + 1 < f.size(); ++k) {
+          const Vec3 e1 = m->v[f[k]] - m->v[f[0]], e2 = m->v[f[k + 1]] - m->v[f[0]];
+          const double a = m->uv[f[k]][0] - m->uv[f[0]][0], b = m->uv[f[k]][1] - m->uv[f[0]][1], c = m->uv[f[k + 1]][0] - m->uv[f[0]][0], d = m->uv[f[k + 1]][1] - m->uv[f[0]][1];
+          const double det = a * d - b * c, area = e1.cross(e2).length();
+          if (std::abs(det) < 1e-14 || area <= 0) continue;
+          lu += ((e1 * d - e2 * b) / det).length() * area, lv += ((e2 * a - e1 * c) / det).length() * area, all += area;
+        }
+    if (all > 0)
+      for (std::size_t k = 0; k < n; ++k) out.mm[k * 2] = float(out.uv[k * 2] * lu / all), out.mm[k * 2 + 1] = float(out.uv[k * 2 + 1] * lv / all);
     return out;
   }
   TopTools_IndexedMapOfShape faces;
@@ -558,10 +723,81 @@ struct NetLookup {
 
 }  // namespace
 
+// A custom mapping by a mesh that brings texture coordinates, or by a surface looked at along the normal.
+static std::vector<float> customByTriangles(const TextureMapping& m, const DisplayMesh& mesh) {
+  const std::size_t n = mesh.positions.size() / 3;
+  std::vector<float> out(n * 2, 0);
+  meshtree::Tris all;
+  std::vector<std::array<double, 2>> uv;
+  if (auto poly = mesh::of(m.custom)) {
+    if (poly->uv.size() != poly->v.size()) return out;
+    meshtree::gather(all, *poly);
+    uv = poly->uv;
+  } else {
+    const DisplayMesh q = tessellate(m.custom);
+    const auto own = surfaceCoordinates(m.custom, q).uv;
+    for (std::size_t i = 0; i < q.positions.size() / 3; ++i)
+      all.v.push_back({q.positions[i * 3] + q.origin.x, q.positions[i * 3 + 1] + q.origin.y, q.positions[i * 3 + 2] + q.origin.z}), uv.push_back({own[i * 2], own[i * 2 + 1]});
+    for (std::size_t i = 0; i + 2 < q.indices.size(); i += 3) all.t.push_back({int(q.indices[i]), int(q.indices[i + 1]), int(q.indices[i + 2])});
+  }
+  if (all.t.empty()) return out;
+  const meshtree::Tree tree(all);
+  auto point = [&](std::size_t i) { return Vec3{mesh.positions[i * 3] + mesh.origin.x, mesh.positions[i * 3 + 1] + mesh.origin.y, mesh.positions[i * 3 + 2] + mesh.origin.z}; };
+  // At a seam a corner lies on two triangles whose coordinates are far apart. Looking from a little
+  // inside the face that the corner belongs to finds the right one.
+  std::vector<Vec3> in(n);
+  std::vector<char> known(n, 0);
+  for (std::size_t t = 0; t + 2 < mesh.indices.size(); t += 3) {
+    const Vec3 mid = (point(mesh.indices[t]) + point(mesh.indices[t + 1]) + point(mesh.indices[t + 2])) / 3;
+    for (std::size_t k = 0; k < 3; ++k)
+      if (const std::size_t i = mesh.indices[t + k]; !known[i]) known[i] = 1, in[i] = mid;
+  }
+  for (std::size_t i = 0; i < n; ++i) {
+    const Vec3 p = point(i), from = known[i] ? p + (in[i] - p) * 0.01 : p;
+    int tri = -1;
+    Vec3 at = p;
+    if (m.ray) {
+      const Vec3 d = Vec3{mesh.normals[i * 3], mesh.normals[i * 3 + 1], mesh.normals[i * 3 + 2]}.normalized();
+      int a = -1, b = -1;
+      const double f = tree.ray(from, d, -1e-9, &a), g = tree.ray(from, d * -1, -1e-9, &b);
+      if (f < 1e299 || g < 1e299) tri = f <= g ? a : b, at = p + d * (f <= g ? f : -g);
+    }
+    if (tri < 0) {
+      Vec3 q;
+      const double far = tree.nearest(from, 1e300, q, &tri);
+      if (tri < 0) continue;
+      at = far > 0 && known[i] ? p + (q - from) : q;
+    }
+    const auto& t = all.t[std::size_t(tri)];
+    const Vec3 a = all.v[std::size_t(t[0])], e = all.v[std::size_t(t[1])] - a, f = all.v[std::size_t(t[2])] - a, w = at - a;
+    const double ee = e.dot(e), ef = e.dot(f), ff = f.dot(f), we = w.dot(e), wf = w.dot(f), det = ee * ff - ef * ef;
+    if (std::abs(det) < 1e-30) continue;
+    double x = (ff * we - ef * wf) / det, y = (ee * wf - ef * we) / det;
+    // Carried on a hair past the triangle's sides where the corner lies there, and no further.
+    x = std::clamp(x, -0.05, 1.05), y = std::clamp(y, -0.05, 1.05);
+    for (int k = 0; k < 2; ++k) {
+      const double u0 = uv[std::size_t(t[0])][std::size_t(k)], u1 = uv[std::size_t(t[1])][std::size_t(k)], u2 = uv[std::size_t(t[2])][std::size_t(k)];
+      out[i * 2 + std::size_t(k)] = float(u0 + (u1 - u0) * x + (u2 - u0) * y);
+    }
+  }
+  return out;
+}
+
 std::vector<float> customCoordinates(const TopoDS_Shape& s, const TextureMapping& m, const DisplayMesh& mesh) {
   const std::size_t n = mesh.positions.size() / 3;
   std::vector<float> out(n * 2, 0);
   if (m.type == MappingType::Unwrap && m.layout) {
+    if (auto poly = mesh::of(s)) {
+      std::vector<std::size_t> start{0};
+      for (auto& f : poly->f) start.push_back(start.back() + std::size_t(f.size()));
+      for (auto& f : m.layout->faces)
+        for (std::size_t i = 0; i + 1 < f.st.size() && i + 1 < f.uv.size(); i += 2) {
+          const std::size_t face = std::size_t(f.st[i]), corner = std::size_t(f.st[i + 1]);
+          if (face >= poly->f.size() || corner >= std::size_t(poly->f[face].size()) || start[face] + corner >= n) continue;
+          out[(start[face] + corner) * 2] = f.uv[i], out[(start[face] + corner) * 2 + 1] = f.uv[i + 1];
+        }
+      return out;
+    }
     TopTools_IndexedMapOfShape faces;
     TopExp::MapShapes(s, TopAbs_FACE, faces);
     std::size_t at = 0;
@@ -594,6 +830,7 @@ std::vector<float> customCoordinates(const TopoDS_Shape& s, const TextureMapping
     return out;
   }
   if (m.type == MappingType::Custom && !m.custom.IsNull()) {
+    if (mesh::isMesh(m.custom) || m.ray) return customByTriangles(m, mesh);
     // The closest point on the custom surface, in that surface's own 0..1 coordinates.
     struct Src {
       TopoDS_Face face;
@@ -663,6 +900,44 @@ std::vector<float> coordinates(const TopoDS_Shape& s, const TextureMapping& m, c
 std::shared_ptr<const UvLayout> baked(const TopoDS_Shape& s, const TextureMapping& m, const DisplayMesh& mesh) {
   const std::vector<float> uv = coordinates(s, m, mesh);
   auto out = std::make_shared<UvLayout>();
+  if (auto poly = mesh::of(s)) {
+    // Faces whose coordinates agree along the edge between them are one piece.
+    const auto topo = mesh::topologyOf(s);
+    std::vector<std::size_t> start{0};
+    for (auto& f : poly->f) start.push_back(start.back() + std::size_t(f.size()));
+    if (start.back() * 2 > uv.size()) return out;
+    std::vector<int> piece(poly->f.size(), -1);
+    auto same = [&](std::size_t a, std::size_t b) { return std::abs(uv[a * 2] - uv[b * 2]) < 1e-5f && std::abs(uv[a * 2 + 1] - uv[b * 2 + 1]) < 1e-5f; };
+    for (std::size_t f0 = 0; f0 < poly->f.size(); ++f0) {
+      if (piece[f0] >= 0) continue;
+      UvFace u;
+      u.island = int(out->faces.size());
+      std::vector<int> todo{int(f0)};
+      piece[f0] = u.island;
+      for (std::size_t h = 0; h < todo.size(); ++h) {
+        const std::size_t f = std::size_t(todo[h]);
+        const auto& q = poly->f[f];
+        const std::uint32_t first = std::uint32_t(u.st.size() / 2);
+        for (int k = 0; k < q.size(); ++k) {
+          const std::size_t c = start[f] + std::size_t(k);
+          u.st.push_back(float(f)), u.st.push_back(float(k)), u.uv.push_back(uv[c * 2]), u.uv.push_back(uv[c * 2 + 1]);
+          if (k >= 2)
+            for (std::uint32_t x : {0u, std::uint32_t(k - 1), std::uint32_t(k)}) u.tri.push_back(first + x);
+          const int e = topo->sides[f][std::size_t(k)];
+          if (e < 0 || topo->edges[std::size_t(e)].uses.size() != 2) continue;
+          for (auto& w : topo->edges[std::size_t(e)].uses) {
+            const std::size_t g = std::size_t(w[0]);
+            if (g == f || piece[g] >= 0) continue;
+            const auto& r = poly->f[g];
+            const std::size_t a = start[f] + std::size_t(k), b = start[f] + std::size_t((k + 1) % q.size()), x = start[g] + std::size_t(w[1]), y = start[g] + std::size_t((w[1] + 1) % r.size());
+            if ((same(a, x) && same(b, y)) || (same(a, y) && same(b, x))) piece[g] = u.island, todo.push_back(int(g));
+          }
+        }
+      }
+      out->faces.push_back(std::move(u));
+    }
+    return out;
+  }
   TopTools_IndexedMapOfShape faces;
   TopExp::MapShapes(s, TopAbs_FACE, faces);
   std::size_t at = 0;
@@ -690,6 +965,18 @@ std::shared_ptr<const UvLayout> baked(const TopoDS_Shape& s, const TextureMappin
     out->faces.push_back(std::move(f));
   }
   return out;
+}
+
+TopoDS_Shape asMesh(const TopoDS_Shape& s, const TextureMapping& m) {
+  const DisplayMesh q = tessellate(s);
+  const auto uv = coordinates(s, m, q);
+  Mesh out;
+  for (std::size_t i = 0; i < q.positions.size() / 3; ++i) {
+    out.v.push_back({q.positions[i * 3] + q.origin.x, q.positions[i * 3 + 1] + q.origin.y, q.positions[i * 3 + 2] + q.origin.z});
+    out.uv.push_back({uv[i * 2], uv[i * 2 + 1]});
+  }
+  for (std::size_t i = 0; i + 2 < q.indices.size(); i += 3) out.f.push_back({int(q.indices[i]), int(q.indices[i + 1]), int(q.indices[i + 2])});
+  return mesh::toShape(std::move(out));
 }
 
 // ---- fitting --------------------------------------------------------------------------------------

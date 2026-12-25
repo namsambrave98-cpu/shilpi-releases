@@ -224,6 +224,8 @@ void SceneCache::release(Entry& e) {
   releaseIf(e.uvs, wgpuBufferRelease);
   releaseIf(e.mappingBuf, wgpuBufferRelease);
   releaseIf(e.mappingGroup, wgpuBindGroupRelease);
+  for (auto& [b, g] : e.decalGroups) releaseIf(b, wgpuBufferRelease), releaseIf(g, wgpuBindGroupRelease);
+  e.decalGroups.clear(), e.decals.reset();
   e.mapping.reset(), e.uvMapping.reset();
 }
 
@@ -234,6 +236,22 @@ WGPUBindGroup SceneCache::mappingGroup(ObjectId id, const Object& o) {
   e.mapping = o.mapping;
   e.mappingGroup = materials_->mapping(o.mapping.get(), e.mesh->origin, e.mappingBuf);
   return e.mappingGroup;
+}
+
+WGPUBindGroup SceneCache::decalGroup(ObjectId id, const Object& o, std::size_t n) {
+  Entry& e = entries_.at(id);
+  if (e.decals != o.decals) {
+    for (auto& [b, g] : e.decalGroups) releaseIf(b, wgpuBufferRelease), releaseIf(g, wgpuBindGroupRelease);
+    e.decalGroups.clear(), e.decals = o.decals;
+    for (auto& d : *o.decals) {
+      ObjectMapping m;
+      m.channels = {mapping::decalMapping(d)};
+      WGPUBuffer keep = nullptr;
+      WGPUBindGroup g = materials_->mapping(&m, e.mesh->origin, keep);
+      e.decalGroups.push_back({keep, g});
+    }
+  }
+  return e.decalGroups.at(n).second;
 }
 
 WGPUBuffer SceneCache::textureCoordinates(ObjectId id, const Object& o) {
@@ -1056,22 +1074,40 @@ void ViewportRenderer::addDraws(const Document& doc, const Camera& cam, ObjectId
   };
   auto add = [&](const MaterialPtr& m, std::uint32_t first, std::uint32_t count, const Vec3& centre) {
     if (!count) return;
-    Draw d;
-    d.slot = slot, d.first = first, d.count = count;
-    d.material = mc.material(doc, m);
-    d.mapping = m ? cache_.mappingGroup(id, o) : mc.noMapping();
     const auto n = std::uint32_t(e.mesh->positions.size() / 3);
-    d.uvs = needsStored(m) ? cache_.textureCoordinates(id, o) : cache_.noCoordinates(n);
-    d.glass = m && m->opacity < 0.99f;
-    d.casts = o.castsShadows;
-    d.distance = cam.perspective() ? (centre - cam.eye()).length() : (centre - cam.target).dot(cam.forward());
-    draws_.push_back(d);
+    const double distance = cam.perspective() ? (centre - cam.eye()).length() : (centre - cam.target).dot(cam.forward());
+    const auto coats = mc.coats(doc, m);
+    for (auto& c : coats) {
+      Draw d;
+      d.slot = slot, d.first = first, d.count = count;
+      d.material = c.group;
+      d.mapping = c.material ? cache_.mappingGroup(id, o) : mc.noMapping();
+      d.uvs = needsStored(c.material) || (m && m->isBlend() && needsStored(m)) ? cache_.textureCoordinates(id, o) : cache_.noCoordinates(n);
+      d.glass = c.glass;
+      d.casts = o.castsShadows && !c.over;
+      d.distance = distance;
+      draws_.push_back(d);
+    }
+    if (o.decals)
+      for (std::size_t k = 0; k < o.decals->size(); ++k) {
+        const Decal& q = (*o.decals)[k];
+        if (!q.on || q.image.empty() || q.transparency >= 1) continue;
+        MaterialCache::Over over;
+        over.decal = o.decals, over.number = int(k), over.kind = 2;
+        Draw d;
+        d.slot = slot, d.first = first, d.count = count;
+        d.material = mc.material(doc, coats.empty() ? nullptr : coats.front().material, over);
+        d.mapping = cache_.decalGroup(id, o, k);
+        d.uvs = q.place.type == MappingType::Surface ? cache_.textureCoordinates(id, o) : cache_.noCoordinates(n);
+        d.glass = true, d.casts = false, d.distance = distance;
+        draws_.push_back(d);
+      }
   };
   const MaterialPtr own = materialOf(doc, o);
   bool perFace = false;
   std::vector<MaterialPtr> face(e.faceRange.size());
   for (std::size_t f = 0; f < e.faceRange.size(); ++f) {
-    face[f] = f < o.faceMaterials.size() ? materialOfFace(doc, o, f + 1) : own;
+    face[f] = o.faceMaterials.empty() ? own : materialOfFace(doc, o, f + 1);
     perFace = perFace || face[f] != own;
   }
   auto faceCentre = [&](std::size_t f) {
@@ -1084,7 +1120,7 @@ void ViewportRenderer::addDraws(const Document& doc, const Camera& cam, ObjectId
     return e.mesh->origin + (count ? c / double(count) : c);
   };
   if (!perFace) {
-    if (own && own->opacity < 0.99f && e.faceRange.size() > 1 && e.faceRange.size() <= 200) {
+    if (own && own->opacity < 0.99f && !own->isPair() && e.faceRange.size() > 1 && e.faceRange.size() <= 200) {
       // Glass: its own far side is drawn before its near side.
       for (std::size_t f = 0; f < e.faceRange.size(); ++f) add(own, e.faceRange[f].first, e.faceRange[f].second, faceCentre(f));
     } else {

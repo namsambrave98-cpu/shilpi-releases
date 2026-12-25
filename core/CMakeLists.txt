@@ -99,6 +99,7 @@ add_library(akriti_core
   src/clipping_commands.cpp
   src/history.cpp
   src/materials.cpp
+  src/pictures.cpp
   src/material_library.cpp
   src/material_commands.cpp
   src/procedural.cpp

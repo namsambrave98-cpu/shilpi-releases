@@ -536,6 +536,7 @@ const std::unordered_map<std::string, const char*>& icons() {
       {"SelRenderColor", "- r 3 3 21 21 = ! f 8 8 16 8 16 16 8 16"},
       // texture mapping
       {"ApplyPlanarMapping", "z 3 16 9 11 22 11 16 16 ! z 5 7 10 3 20 3 15 7 l 5 7 5 13 l 15 7 15 13"},
+      {"ApplyDecal", CUBE "! r 6.5 12 10 17 l 7.3 14.5 9.2 14.5"},
       {"ApplyBoxMapping", CUBE "! l 8 9 8 18 l 4 11.5 12 15.5 l 16 9 16 18 l 20 11.5 12 15.5"},
       {"ApplyCylindricalMapping", "a 12 5 6 0 360 l 6 5 6 19 l 18 5 18 19 q 6 19 9 22 15 22 18 19 ! q 6 12 9 15 15 15 18 12 l 12 11 12 21"},
       {"ApplySphericalMapping", "c 12 12 9 ! q 3 12 8 15.5 16 15.5 21 12 q 12 3 7 8 7 16 12 21 q 12 3 17 8 17 16 12 21"},

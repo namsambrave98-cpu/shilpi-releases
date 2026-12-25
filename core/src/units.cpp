@@ -8,6 +8,8 @@
 #include <akriti/draft/entity.hpp>
 #include <akriti/geometry.hpp>
 #include <akriti/sheets.hpp>
+#include <akriti/lighting.hpp>
+#include <akriti/mapping.hpp>
 
 #include <cstdio>
 #include <set>
@@ -116,6 +118,7 @@ Object scaled(const Object& src, double f) {
     a.plane.origin = times(a.plane.origin, f);
   } else if (!o.shape.IsNull()) {
     o.shape = xf::apply(o.shape, map);
+    mapping::follow(o);   // parts of blocks are not stored through the document, which does this
   }
   return o;
 }
@@ -140,6 +143,7 @@ void scaleModel(Document& doc, double f) {
   for (auto& l : levels)
     if (l.elevation != 0) bim::setLevel(doc, l.name, l.elevation * f);
   sheets::scaleModel(doc, f);
+  if (auto g = lighting::ground(doc); g.height != 0) g.height *= f, lighting::setGround(doc, g);
   std::vector<std::pair<std::string, std::string>> notes;
   for (auto& [k, v] : doc.state().notes)
     if (keptAsText(k)) notes.push_back({k, scaledNote(k, v, f)});

@@ -9,6 +9,7 @@
 
 #include <akriti/annotation.hpp>
 #include <akriti/layers.hpp>
+#include <akriti/pictures.hpp>
 #include <akriti/subd.hpp>
 
 #define STB_IMAGE_STATIC
@@ -149,11 +150,11 @@ bool App::placePhoto(ViewPanel& v, const std::string& path, bool gray) {
   std::stringstream s;
   s << in.rdbuf();
   const std::string b = s.str();
-  int w = 0, h = 0, n = 0;
-  std::uint8_t* p = b.empty() ? nullptr : stbi_load_from_memory(reinterpret_cast<const stbi_uc*>(b.data()), int(b.size()), &w, &h, &n, 4);
-  if (!p) return print("Could not read the picture " + path), false;
-  std::vector<std::uint8_t> px(p, p + std::size_t(w) * std::size_t(h) * 4);
-  stbi_image_free(p);
+  std::string why;
+  auto pic = pictures::decode(b, &why);
+  if (!pic) return print("Could not read the picture " + path + ": " + why), false;
+  int w = pic->width, h = pic->height;
+  std::vector<std::uint8_t> px = std::move(pic->rgba);
   // No larger than what graphics cards take.
   while (w > 4096 || h > 4096) {
     std::vector<std::uint8_t> q(std::size_t(w / 2) * std::size_t(h / 2) * 4);
@@ -283,7 +284,7 @@ bool App::lastCommand(const std::string& line) {
     if (what == "remove") return say(photos_.erase(v.title) ? "The picture behind " + v.title + " is gone" : "There is no picture behind " + v.title);
     const bool gray = what == "gray";
     std::string path = gray || what == "place" ? (rest.find(' ') == std::string::npos ? "" : rest.substr(rest.find(' ') + 1)) : rest;
-    if (path.empty()) path = openFileDialog("Picture behind the view", {{"Pictures", {"png", "jpg", "jpeg", "bmp"}}});
+    if (path.empty()) path = openFileDialog("Picture behind the view", {{"Pictures", pictures::extensions()}});
     if (path.empty()) return nativeDialogsAvailable() ? true : say("BackgroundBitmap <picture>, Gray <picture> or Remove");
     if (placePhoto(v, path, gray)) print("The picture is behind " + v.title + " and stays still while you turn the view. PerspectiveMatch turns the camera to it; BackgroundBitmap Remove takes it away.");
     return true;

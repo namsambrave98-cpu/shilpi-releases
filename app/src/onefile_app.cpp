@@ -1,6 +1,7 @@
 // One program, one file. Every drawing tab has its own model; the drafting screen and the 3D screen are two
 // looks at them. Saving, opening, closing and the change from one screen to the other are here.
 #include "app.hpp"
+#include "materials_panel.hpp"
 #include "file_dialog.hpp"
 #include "reverse_panel.hpp"
 #include "settings.hpp"
@@ -432,6 +433,7 @@ bool App::saveDocument(bool saveAs) {
 
 void App::openFile(const std::string& path, bool importing) {
   sculptFinish(true);
+  if (!importing && persona_ != Persona::Draft && materialsUi_->dropPicture(path)) return;
   const std::string ending = endingOf(path);
   // Import on the 3D side brings a .3dm or a drawing into the open file; everything else here opens as its own.
   const bool into = importing && persona_ != Persona::Draft && (ending == ".3dm" || DraftUi::handles(path));
