@@ -327,22 +327,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 
 ### Faults: wrong output or lost data
 
-- WireCut with Keep all=No always keeps the largest piece; the larger part cannot be cut away [High] - core/src/solid_edit_commands.cpp
-- MakeHole counts the depth from the curve: a curve above the part with a small depth cuts nothing and still reports success [High] - core/src/hole_commands.cpp; use `cutOrRefuse`
-- RoundHole starts just above the surface, so on the inside of a curve slivers stay across the opening (not run) [High] - core/src/holes.cpp, `drillCylinder`
-- Move, Copy, Rotate, Mirror and Array of holes refuse a hole in a single flat surface [High] - core/src/holes.cpp, `takeHole`
-- MoveFace: when the kernel's offset fails it adds or cuts a straight bar instead, leaving a step on tapered solids without a message; it also merges other coplanar faces and drops face names [High] - core/src/modelling.cpp, `moveFace`
-- MoveFace and PushPull: the distance cannot be clicked, as no starting point is set; clicks are ignored [High] - app/src/app.cpp, `commandWantsPoint`; core/src/commands.cpp
-- Sphere, Cylinder and others by 2Point use only the part of the diameter that lies in the construction plane: two points at different heights give a shape that is too small [High] - core/src/primitive_commands.cpp, `baseOf`
-- Box Diagonal between two corners on the construction plane fails instead of asking for the height [High] - core/src/primitive_commands.cpp
-- Box: when the second corner snaps higher or lower, a clicked height is counted from there while the box starts at the first corner [High] - core/src/primitive_commands.cpp, `boxOf`
-- Cylinder, Cone, TruncatedCone and Tube on a tilted 3Point base: the clicked height is measured along the construction plane normal, not along the shape (not run) [Medium] - core/src/primitive_commands.cpp
-- TruncatedCone with equal base and top radius is probably refused by the kernel (not run) [Medium] - core/src/primitive_commands.cpp
-- Something selected beforehand makes MoveFace, ExtractSrf and SplitFace end with "pick a face"; set `fresh` on their prompts [Medium] - core/src/modelling_commands.cpp; core/src/builtin_commands.cpp
-- Boss: a curve inside the solid changes nothing and still reports success (Rhino cuts a hole); its direction is guessed from the middle of the object [Medium] - core/src/solid_edit_commands.cpp, `grown`
-- MoveEdge, FoldFace and SolidPtOn may rebuild the border of a hole the wrong way round (not run) [Medium] - core/src/shaping_commands.cpp
-- PlaceHole may place a lopsided profile mirrored, as the kernel chooses its plane direction (not run) [Medium] - core/src/holes.cpp
-- Tube, Torus and others find a wrong size only at the end and lose every answer [Medium] - core/src/primitive_commands.cpp
+- Boss on a curve inside the solid now refuses; Rhino cuts a hole there, which is still missing [Medium] - core/src/solid_edit_commands.cpp, `grown`
 
 ### High
 

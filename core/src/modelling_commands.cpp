@@ -9,6 +9,17 @@
 #include "command_helpers.hpp"
 
 #include <BRepAlgoAPI_Common.hxx>
+#include <BRepBuilderAPI_Transform.hxx>
+#include <BRepGProp.hxx>
+#include <BRepGProp_Face.hxx>
+#include <BRepTools.hxx>
+#include <BRep_Tool.hxx>
+#include <GProp_GProps.hxx>
+#include <GeomAPI_ProjectPointOnSurf.hxx>
+#include <Geom_Surface.hxx>
+#include <TopExp.hxx>
+#include <TopTools_IndexedMapOfShape.hxx>
+#include <TopoDS.hxx>
 #include <BRepAlgoAPI_Cut.hxx>
 #include <BRepAlgoAPI_Fuse.hxx>
 #include <BRep_Builder.hxx>
@@ -55,6 +66,71 @@ InputSpec curveIn(const std::string& prompt, bool repeat = false) {
   InputSpec s = objs(prompt, isCurve, 1, repeat);
   s.acceptEdges = true;
   return s;
+}
+
+}  // namespace
+
+namespace {
+
+// The names of an object's faces after one face of it moved by `distance`: each face of the result
+// takes the name of the old face whose surface it lies on, the moved one looked for where it went.
+FaceNames namesAfterMove(const Object& was, const TopoDS_Shape& now, const TopoDS_Shape& moved, double distance) {
+  TopTools_IndexedMapOfShape before, after;
+  TopExp::MapShapes(was.shape, TopAbs_FACE, before);
+  TopExp::MapShapes(now, TopAbs_FACE, after);
+  FaceNames out = nameFresh(now, nextTag("moveface"));
+  if (before.Extent() != int(was.names.faces.size()) || after.Extent() != int(out.faces.size())) return out;
+  auto middle = [](const TopoDS_Shape& f) {
+    GProp_GProps g;
+    BRepGProp::SurfaceProperties(f, g);
+    return g.CentreOfMass();
+  };
+  std::vector<TopoDS_Face> old;
+  int movedAt = -1;
+  for (int i = 1; i <= before.Extent(); ++i) {
+    TopoDS_Face f = TopoDS::Face(before(i));
+    if (f.IsSame(moved)) {
+      movedAt = i - 1;
+      BRepGProp_Face at(f);
+      double u0, u1, v0, v1;
+      BRepTools::UVBounds(f, u0, u1, v0, v1);
+      gp_Pnt p;
+      gp_Vec n;
+      at.Normal((u0 + u1) / 2, (v0 + v1) / 2, p, n);
+      if (n.Magnitude() > 1e-12) {
+        gp_Trsf t;
+        t.SetTranslation(n.Normalized() * distance);
+        f = TopoDS::Face(BRepBuilderAPI_Transform(f, t, true).Shape());
+      }
+    }
+    old.push_back(f);
+  }
+  std::vector<bool> taken(old.size(), false), named(out.faces.size(), false);
+  std::map<std::size_t, int> pieces;
+  for (int j = 1; j <= after.Extent(); ++j) {
+    const TopoDS_Face f = TopoDS::Face(after(j));
+    const Handle(Geom_Surface) surface = BRep_Tool::Surface(f);
+    if (surface.IsNull()) continue;
+    double u0, u1, v0, v1;
+    BRepTools::UVBounds(f, u0, u1, v0, v1);
+    const gp_Pnt on = surface->Value((u0 + u1) / 2, (v0 + v1) / 2), centre = middle(f);
+    std::size_t best = old.size();
+    double nearest = 1e300;
+    for (std::size_t i = 0; i < old.size(); ++i) {
+      GeomAPI_ProjectPointOnSurf foot(on, BRep_Tool::Surface(old[i]));
+      if (foot.NbPoints() == 0 || foot.LowerDistance() > 1e-5) continue;
+      const double d = middle(old[i]).Distance(centre);
+      if (d < nearest) nearest = d, best = i;
+    }
+    if (best == old.size()) continue;
+    const int k = pieces[best]++;
+    out.faces[std::size_t(j - 1)] = was.names.faces[best] + (k ? "/" + std::to_string(k) : std::string());
+    taken[best] = true, named[std::size_t(j - 1)] = true;
+  }
+  // A curved face that grew lies on no old surface: where it is the only one, it is the moved one.
+  if (movedAt >= 0 && !taken[std::size_t(movedAt)] && std::count(named.begin(), named.end(), false) == 1)
+    out.faces[std::size_t(std::find(named.begin(), named.end(), false) - named.begin())] = was.names.faces[std::size_t(movedAt)];
+  return out;
 }
 
 }  // namespace
@@ -377,16 +453,20 @@ void registerModellingCommands(CommandRegistry& r) {
   }
   {
     InputSpec face = objs("Face to move", notEmpty, 1, false);
-    face.acceptFaces = true;
+    face.acceptFaces = true, face.fresh = true;
+    InputSpec distance = num("Distance (negative: inwards)", "5");
+    distance.alongFace = 0;
     add(r, {"MoveFace", {}, "Move a face of a solid along its normal; the faces around it follow", "Solids",
-            Persona::Model, {face, num("Distance (negative: inwards)", "5")},
+            Persona::Model, {face, distance},
             [](CommandContext& c) {
               ObjectId ref = c.object(0);
               if (!isFaceRef(ref)) throw GeometryError("pick a face (click it, or type #object.fN)");
               ObjectId id = refObject(ref);
               Object o = *c.doc().get(id);
-              o.shape = mdl::moveFace(o.shape, shapeOfRef(c.doc(), ref), c.number(1));
-              o.names = nameFresh(o.shape, nextTag("moveface"));
+              const Object before = o;
+              const TopoDS_Shape face = shapeOfRef(c.doc(), ref);
+              o.shape = mdl::moveFace(o.shape, face, c.number(1));
+              o.names = namesAfterMove(before, o.shape, face, c.number(1));
               c.doc().replace(id, o);
               c.created.push_back(id);
             }});

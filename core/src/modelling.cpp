@@ -963,6 +963,11 @@ TopoDS_Shape moveFace(const TopoDS_Shape& solid, const TopoDS_Shape& faceIn, dou
         GProp_GProps g1;
         BRepGProp::VolumeProperties(s, g1);
         if (std::abs(g1.Mass()) > 1e-12 && std::abs(g1.Mass() - g0.Mass()) > 1e-12) {
+          // Faces the user had split stay split; only what the offset itself cut up is joined.
+          TopTools_IndexedMapOfShape was, is;
+          TopExp::MapShapes(solid, TopAbs_FACE, was);
+          TopExp::MapShapes(s, TopAbs_FACE, is);
+          if (is.Extent() <= was.Extent()) return s;
           ShapeUpgrade_UnifySameDomain u(s, true, true, false);
           u.Build();
           return u.Shape();
@@ -976,11 +981,33 @@ TopoDS_Shape moveFace(const TopoDS_Shape& solid, const TopoDS_Shape& faceIn, dou
   require(as.GetType() == GeomAbs_Plane, "this face could not be moved; only flat faces have a fallback");
   Vec3 n = toVec(as.Plane().Axis().Direction());
   if (face.Orientation() == TopAbs_REVERSED) n = -n;
+  // A straight bar only does the job where every face beside this one runs straight along its
+  // way. Beside a slanted face it would leave a step.
+  TopTools_IndexedDataMapOfShapeListOfShape beside;
+  TopExp::MapShapesAndAncestors(solid, TopAbs_EDGE, TopAbs_FACE, beside);
+  for (TopExp_Explorer e(face, TopAbs_EDGE); e.More(); e.Next()) {
+    if (!beside.Contains(e.Current())) continue;
+    for (const auto& other : beside.FindFromKey(e.Current())) {
+      if (other.IsSame(face)) continue;
+      const BRepAdaptor_Surface o(TopoDS::Face(other));
+      bool straight = false;
+      if (o.GetType() == GeomAbs_Plane) straight = std::abs(toVec(o.Plane().Axis().Direction()).dot(n)) < 1e-6;
+      else if (o.GetType() == GeomAbs_Cylinder) straight = std::abs(std::abs(toVec(o.Cylinder().Axis().Direction()).dot(n)) - 1) < 1e-6;
+      else if (o.GetType() == GeomAbs_SurfaceOfExtrusion) straight = std::abs(std::abs(toVec(o.Direction()).dot(n)) - 1) < 1e-6;
+      require(straight, "this face could not be moved: the faces beside it are slanted or curved, and it would leave a step");
+    }
+  }
   TopoDS_Shape prism = BRepPrimAPI_MakePrism(face, V(n * distance)).Shape();
   TopoDS_Shape r;
   if (distance > 0) r = BRepAlgoAPI_Fuse(solid, prism).Shape();
   else r = BRepAlgoAPI_Cut(solid, prism).Shape();
+  // Join the bar's sides to the faces they lengthen, and nothing else that happens to lie flat.
   ShapeUpgrade_UnifySameDomain u(r, true, true, false);
+  TopTools_IndexedMapOfShape moving, all;
+  TopExp::MapShapes(face, TopAbs_EDGE, moving);
+  TopExp::MapShapes(solid, TopAbs_EDGE, all);
+  for (int i = 1; i <= all.Extent(); ++i)
+    if (!moving.Contains(all(i))) u.KeepShape(all(i));
   u.Build();
   return u.Shape();
 }

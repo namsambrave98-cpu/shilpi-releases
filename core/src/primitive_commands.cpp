@@ -60,14 +60,24 @@ Plane planeThrough(const Plane& cp, const Vec3& origin, const Vec3& xAxis) {
   return p;
 }
 
-// A height or length above a point: a typed number, or the clicked point's distance from it.
-double rise(const Answers& a, const std::string& key, const Vec3& from) {
-  return a.isNumber(key) ? a.number(key) : (a.point(key) - from).dot(a.cplane.normal());
+// A height or length above a point: a typed number, or the clicked point's distance from it. It is
+// measured square to the construction plane, or along `up` (the axis of a shape on a tilted base).
+double rise(const Answers& a, const std::string& key, const Vec3& from, const Vec3& up) {
+  return a.isNumber(key) ? a.number(key) : (a.point(key) - from).dot(up);
+}
+double rise(const Answers& a, const std::string& key, const Vec3& from) { return rise(a, key, from, a.cplane.normal()); }
+InputSpec askRise(const std::string& prompt, const std::string& key, const Vec3& from, const Vec3& up, std::vector<Opt> options = {},
+                  const std::string& def = "") {
+  InputSpec s = either(prompt, key, std::move(options), def);
+  s.from = from, s.alongLine = std::pair<Vec3, Vec3>{from, up};
+  return s;
 }
 InputSpec askRise(const Answers& a, const std::string& prompt, const std::string& key, const Vec3& from, std::vector<Opt> options = {},
                   const std::string& def = "") {
-  InputSpec s = either(prompt, key, std::move(options), def);
-  s.from = from, s.alongLine = std::pair<Vec3, Vec3>{from, a.cplane.normal()};
+  return askRise(prompt, key, from, a.cplane.normal(), std::move(options), def);
+}
+InputSpec moreThanZero(InputSpec s, const std::string& what) {
+  s.check = [what](double v) { return v > 1e-9 ? std::string() : "The " + what + " must be more than zero"; };
   return s;
 }
 
@@ -117,14 +127,21 @@ Next askBase(const Answers& a, const std::string& centre, const std::string& rad
   const bool across = a.on("Diameter");
   InputSpec s = number(across ? "Diameter" : radius, "r", "", across ? more : with({Opt::action("Diameter")}));
   s.clickScale = across ? 2 : 1;
-  return s;
+  return moreThanZero(s, across ? "diameter" : "radius");
 }
 
 Base baseOf(const Answers& a) {
   const Plane& cp = a.cplane;
   if (a.on("2Point")) {
-    const Vec3 p = a.point("p1"), q = a.point("p2");
-    return {planeAt(cp, (p + q) * 0.5), flat(cp, q - p).length() / 2};
+    const Vec3 p = a.point("p1"), q = a.point("p2"), d = q - p, mid = (p + q) * 0.5;
+    if (std::abs(d.dot(cp.normal())) < 1e-9) return {planeAt(cp, mid), d.length() / 2};
+    // Ends at two heights: the circle leans so that both lie on it.
+    const Vec3 x = d.normalized();
+    Vec3 up = cp.normal() - x * x.dot(cp.normal());
+    if (up.length() < 1e-9) up = -cp.yAxis;  // one end above the other: the circle stands up, facing front
+    Plane pl;
+    pl.origin = mid, pl.xAxis = x, pl.yAxis = up.normalized().cross(x).normalized();
+    return {pl, d.length() / 2};
   }
   if (a.on("3Point")) {
     const Vec3 p = a.point("p1"), q = a.point("p2"), s = a.point("p3");
@@ -421,10 +438,23 @@ NamedShape ellipseOf(const Answers& a) {
 
 // ---- boxes --------------------------------------------------------------------------------------
 
+// The other corner as it lies in the base: a corner snapped higher or lower does not lift the base,
+// so the height is counted from the base too.
+Vec3 baseCorner(const Answers& a) {
+  const Vec3 p = a.point("a");
+  if (!a.has("b") || !a.isPoint("b")) return p;
+  const Vec3 q = a.point("b"), n = a.cplane.normal();
+  return q - n * (q - p).dot(n);
+}
+
+// Two opposite corners on one level say nothing about the height.
+bool levelDiagonal(const Answers& a) { return std::abs((a.point("b") - a.point("a")).dot(a.cplane.normal())) < 1e-9; }
+
 Next askBox(const Answers& a) {
   if (a.on("Diagonal")) {
     if (!a.has("a")) return point("First corner", "a");
     if (!a.has("b")) return point("Opposite corner", "b");
+    if (!a.has("height") && levelDiagonal(a)) return askRise(a, "Height", "height", a.point("b"));
     return std::nullopt;
   }
   if (a.on("3Point")) {
@@ -443,7 +473,7 @@ Next askBox(const Answers& a) {
     if (a.isNumber("b") && !a.has("size")) return number("Width", "size");
   }
   if (a.has("height")) return std::nullopt;
-  return askRise(a, "Height", "height", a.has("b") && a.isPoint("b") ? a.point("b") : a.point("a"));
+  return askRise(a, "Height", "height", baseCorner(a));
 }
 
 NamedShape boxOf(const Answers& a) {
@@ -451,9 +481,9 @@ NamedShape boxOf(const Answers& a) {
   const Vec3 p = a.point("a");
   if (a.on("Diagonal")) {
     const Vec3 d = a.point("b") - p;
-    return geom::boxOnPlane(cp, p, d.dot(cp.xAxis), d.dot(cp.yAxis), d.dot(cp.normal()));
+    return geom::boxOnPlane(cp, p, d.dot(cp.xAxis), d.dot(cp.yAxis), levelDiagonal(a) ? rise(a, "height", a.point("b")) : d.dot(cp.normal()));
   }
-  const double h = rise(a, "height", a.isPoint("b") ? a.point("b") : p);
+  const double h = rise(a, "height", baseCorner(a));
   if (a.on("3Point")) {
     const Vec3 x = along(cp, a.point("b") - p);
     const Plane pl = planeThrough(cp, p, x);
@@ -720,12 +750,15 @@ void registerPrimitiveCommands(CommandRegistry& r) {
             const std::vector<Opt> o{Opt::toggle("BothSides", false, false), Opt::toggle("Solid", true)};
             if (Next s = askBase(a, "Centre of base", "Radius", o)) return s;
             if (a.has("height")) return std::nullopt;
-            return askRise(a, "Height", "height", baseOf(a).plane.origin, o);
+            {
+              const Plane base = baseOf(a).plane;
+              return askRise("Height", "height", base.origin, base.normal(), o);
+            }
           },
           [](CommandContext& c) {
             const Answers a = c.a();
             Base b = baseOf(a);
-            double h = rise(a, "height", b.plane.origin);
+            double h = rise(a, "height", b.plane.origin, b.plane.normal());
             if (a.on("BothSides")) b.plane.origin = b.plane.origin - b.plane.normal() * h, h *= 2;
             NamedShape s = geom::cylinder(b.plane, b.radius, h);
             return std::vector<NamedShape>{a.opt("Solid") == "No" ? open(s) : s};
@@ -736,12 +769,15 @@ void registerPrimitiveCommands(CommandRegistry& r) {
             const std::vector<Opt> o{Opt::toggle("Solid", true)};
             if (Next s = askBase(a, "Centre of base", "Radius", o)) return s;
             if (a.has("height")) return std::nullopt;
-            return askRise(a, "Height", "height", baseOf(a).plane.origin, o);
+            {
+              const Plane base = baseOf(a).plane;
+              return askRise("Height", "height", base.origin, base.normal(), o);
+            }
           },
           [](CommandContext& c) {
             const Answers a = c.a();
             Base b = baseOf(a);
-            double h = rise(a, "height", b.plane.origin);
+            double h = rise(a, "height", b.plane.origin, b.plane.normal());
             if (h < 0) b.plane.yAxis = -b.plane.yAxis, h = -h;  // the point goes down
             NamedShape s = geom::cone(b.plane, b.radius, 0, h);
             return std::vector<NamedShape>{a.opt("Solid") == "No" ? open(s) : s};
@@ -751,17 +787,22 @@ void registerPrimitiveCommands(CommandRegistry& r) {
           [](const Answers& a) -> Next {
             const std::vector<Opt> o{Opt::toggle("Solid", true)};
             if (Next s = askBase(a, "Centre of base", "Base radius", o)) return s;
-            if (!a.has("top")) return secondRadius(a, "Top radius", "top", "5", o);
+            if (!a.has("top")) return moreThanZero(secondRadius(a, "Top radius", "top", "5", o), "top radius (Cone makes a point)");
             if (a.has("height")) return std::nullopt;
-            return askRise(a, "Height", "height", baseOf(a).plane.origin, o, "10");
+            {
+              const Plane base = baseOf(a).plane;
+              return askRise("Height", "height", base.origin, base.normal(), o, "10");
+            }
           },
           [](CommandContext& c) {
             const Answers a = c.a();
             Base b = baseOf(a);
-            double h = rise(a, "height", b.plane.origin);
+            double h = rise(a, "height", b.plane.origin, b.plane.normal());
             if (a.number("top") <= 0) throw GeometryError("the top radius must be more than zero (use Cone for a point)");
             if (h < 0) b.plane.yAxis = -b.plane.yAxis, h = -h;
-            NamedShape s = geom::cone(b.plane, b.radius, a.number("top"), h);
+            // Two ends of one size are a cylinder, which the kernel will not make as a cone.
+            const double top = a.number("top");
+            NamedShape s = std::abs(top - b.radius) < 1e-7 ? geom::cylinder(b.plane, b.radius, h) : geom::cone(b.plane, b.radius, top, h);
             return std::vector<NamedShape>{a.opt("Solid") == "No" ? open(s) : s};
           });
   command(r, "Tube", {}, "Hollow cylinder by outer and inner radius (2Point, 3Point, Diameter); BothSides", "Solids", Persona::Model,
@@ -769,14 +810,23 @@ void registerPrimitiveCommands(CommandRegistry& r) {
           [](const Answers& a) -> Next {
             const std::vector<Opt> o{Opt::toggle("BothSides", false, false)};
             if (Next s = askBase(a, "Centre of base", "Outer radius", o)) return s;
-            if (!a.has("inner")) return secondRadius(a, "Inner radius", "inner", "8", o);
+            if (!a.has("inner")) {
+              InputSpec s = secondRadius(a, "Inner radius", "inner", "8", o);
+              s.check = [outer = baseOf(a).radius](double v) {
+                return v > 1e-9 && v < outer ? std::string() : std::string("The inner radius must be between zero and the outer radius");
+              };
+              return s;
+            }
             if (a.has("height")) return std::nullopt;
-            return askRise(a, "Height", "height", baseOf(a).plane.origin, o, "20");
+            {
+              const Plane base = baseOf(a).plane;
+              return askRise("Height", "height", base.origin, base.normal(), o, "20");
+            }
           },
           [](CommandContext& c) {
             const Answers a = c.a();
             Base b = baseOf(a);
-            double h = rise(a, "height", b.plane.origin);
+            double h = rise(a, "height", b.plane.origin, b.plane.normal());
             const double inner = a.number("inner");
             if (inner <= 0 || inner >= b.radius) throw GeometryError("the inner radius must be between zero and the outer radius");
             if (a.on("BothSides")) b.plane.origin = b.plane.origin - b.plane.normal() * h, h *= 2;
@@ -786,7 +836,13 @@ void registerPrimitiveCommands(CommandRegistry& r) {
           {pt("Centre of torus"), num("Ring radius"), num("Tube radius")},
           [](const Answers& a) -> Next {
             if (Next s = askBase(a, "Centre of torus", "Ring radius")) return s;
-            if (!a.has("tube")) return number("Tube radius", "tube");
+            if (!a.has("tube")) {
+              InputSpec s = number("Tube radius", "tube");
+              s.check = [ring = baseOf(a).radius](double v) {
+                return v > 1e-9 && v < ring ? std::string() : std::string("The tube radius must be between zero and the ring radius");
+              };
+              return s;
+            }
             return std::nullopt;
           },
           [](CommandContext& c) {

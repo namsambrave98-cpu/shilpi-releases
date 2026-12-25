@@ -877,7 +877,7 @@ void registerBuiltinCommands(CommandRegistry& r) {
     // ---- second surface set
     {
       InputSpec faces = objs("Faces to extract", hasFaces);
-      faces.acceptFaces = true;
+      faces.acceptFaces = true, faces.fresh = true;
       add(r, {"ExtractSrf", {}, "Separate faces from a polysurface or solid", "Surfaces", Persona::All, {faces},
               [](CommandContext& c) {
                 std::map<ObjectId, std::vector<TopoDS_Shape>> byObject;
@@ -1128,7 +1128,7 @@ void registerBuiltinCommands(CommandRegistry& r) {
             [replaceEach](CommandContext& c) { replaceEach(c, 0, srf::shrinkTrimmedSrfToEdge, "shrink"); }});
     {
       InputSpec face1 = objs("Face to split", hasFaces, 1, false);
-      face1.acceptFaces = true;
+      face1.acceptFaces = true, face1.fresh = true;
       add(r, {"SplitFace", {}, "Split one face of a polysurface with curves seen along the construction plane normal",
               "Surfaces", Persona::All, {face1, crv("Cutting curves")},
               [](CommandContext& c) {

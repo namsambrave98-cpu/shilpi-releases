@@ -13,6 +13,7 @@
 #include <BRepAdaptor_Curve.hxx>
 #include <BRepBuilderAPI_MakeEdge.hxx>
 #include <BRepBuilderAPI_MakeFace.hxx>
+#include <ShapeFix_Face.hxx>
 #include <BRepBuilderAPI_MakeSolid.hxx>
 #include <BRepBuilderAPI_MakeWire.hxx>
 #include <BRepBuilderAPI_NurbsConvert.hxx>
@@ -190,10 +191,18 @@ TopoDS_Shape move(const TopoDS_Shape& s, const std::vector<int>& which, const gp
     for (auto& p : border) flat = flat && std::abs((p - mid).dot(n)) < 1e-6 * (1 + size);
     TopoDS_Shape now;
     if (flat) {
+      // A hole cut through a face stays where it is: it has to lie in the face's new plane still.
+      for (std::size_t k = 1; k < wires.size(); ++k)
+        for (TopExp_Explorer v(wires[k], TopAbs_VERTEX); v.More(); v.Next())
+          if (std::abs((occ::toVec(BRep_Tool::Pnt(TopoDS::Vertex(v.Current()))) - mid).dot(n)) > 1e-6 * (1 + size))
+            throw GeometryError("that would tilt a face with a hole in it, and the hole cannot follow; remove the hole first");
       BRepBuilderAPI_MakeFace mf(gp_Pln(occ::P(mid), occ::D(n)), wires[0], true);
-      for (std::size_t k = 1; k < wires.size() && mf.IsDone(); ++k) mf.Add(TopoDS::Wire(wires[k].Reversed()));
+      for (std::size_t k = 1; k < wires.size() && mf.IsDone(); ++k) mf.Add(wires[k]);
       if (!mf.IsDone()) throw GeometryError("a face could not follow that move");
-      now = mf.Face();
+      // Which way round each hole's border runs is set by where it lies, not by how it was collected.
+      ShapeFix_Face round(mf.Face());
+      round.FixOrientation();
+      now = round.Face();
     } else {
       if (wires.size() > 1 || sides.size() < 3 || sides.size() > 4) throw GeometryError("a face with more than four sides, or with a hole in it, would have to twist; move more corners together");
       now = srf::edgeSrf(sides);

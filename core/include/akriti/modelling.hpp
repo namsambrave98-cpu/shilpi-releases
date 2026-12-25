@@ -106,7 +106,7 @@ TopoDS_Shape cutHoleFromCurves(const TopoDS_Shape& s, const std::vector<TopoDS_S
 // Place a flat closed curve's `base` point on the surface at `target`, facing along the
 // surface, turned by `turn` radians, and cut it in (depth <= 0: through).
 TopoDS_Shape placeHole(const TopoDS_Shape& s, const TopoDS_Shape& profile, const Vec3& base, const Vec3& target,
-                       double depth, double turn);
+                       double depth, double turn, const Vec3& up = {0, 0, 1});
 // Revolve a profile round its axis into a drill shape and sink it at `target`, the axis
 // start on the surface and the axis pointing in.
 TopoDS_Shape revolvedHole(const TopoDS_Shape& s, const TopoDS_Shape& profile, const Vec3& axisStart, const Vec3& axisEnd,

@@ -73,6 +73,10 @@ struct InputSpec {
   // Point: a click means an object that passes this. It takes the one under the cursor and lands on it
   // (Trim, FilletSrf); the command reads which with pointObject. A typed point names no object.
   std::function<bool(const Object&)> onPick;
+  // Number: why a value will not do (empty: it will). Asked at the prompt, so that a wrong size
+  // does not lose the answers before it.
+  std::function<std::string(double)> check;
+  int alongFace = -1;                    // Number: the face picked at this input; a click measures along its normal
   std::function<bool(const std::vector<std::variant<std::monostate, Vec3, double, std::string, std::vector<ObjectId>, std::vector<Vec3>>>&)> when;
                                          // asked only when this says so, from the answers so far; empty = always
   // ---- used by commands that choose their prompts as they go (CommandDef::next)
@@ -422,6 +426,10 @@ class CommandSession {
   std::optional<Vec3> referencePoint() const { return refPoint_; }
   // What a click at p would give for the current number (distance, angle or ratio), for previews.
   std::optional<double> measured(const Vec3& p) const;
+  // For a Number measured along a picked face: the middle of the face and the way out of it.
+  std::optional<std::pair<Vec3, Vec3>> faceLine() const;
+  // Whether a click means something at this prompt.
+  bool takesClick() const;
   const std::vector<Vec3>& pendingPoints() const { return repeatPoints_; }
   std::vector<ObjectId> lastCreated() const { return created_; }
   // Faces, edges or vertices the last command picked out, once.
@@ -478,6 +486,7 @@ class CommandSession {
   void say(const std::string& s) { if (print_) print_(s); }
   bool refreshStep();                    // ask the command what comes next; true when there is nothing more
   bool optionToken(const std::string& tok);
+  bool refusesNumber(const InputSpec& in, double value);
   bool lineAnswersAll() const;             // the prompt is a review with nothing left that a line would answer
   bool wordToken(const std::string& tok);  // review: a plain value for the next option in InputSpec::words
   std::optional<CommandPreview> freshPreview(const std::optional<InputValue>& next) const;

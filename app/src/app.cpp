@@ -306,8 +306,7 @@ void App::setPersona(Persona p) {
 // ---- commands -------------------------------------------------------------------------------
 
 bool App::commandWantsPoint() const {
-  auto* in = session_.currentInput();
-  return in && (in->kind == InputKind::Point || (in->kind == InputKind::Number && session_.lastPoint()));
+  return session_.takesClick();
 }
 
 // A command changed the construction plane (or placed the gumball): give it to the views.
