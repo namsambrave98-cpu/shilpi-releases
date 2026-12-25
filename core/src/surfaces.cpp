@@ -1958,26 +1958,34 @@ bool unrollRuled(const TopoDS_Face& f, const Handle(Geom_Surface)& g, TopoDS_Sha
 }
 }  // namespace
 
+namespace {
+// Where a point (u, v) of a plane, cylinder or cone goes when it is laid flat; empty for other surfaces.
+std::function<gp_Pnt(double, double)> flatMap(const Handle(Geom_Surface)& g) {
+  if (auto pl = Handle(Geom_Plane)::DownCast(g)) return [](double u, double v) { return gp_Pnt(u, v, 0); };
+  if (auto cy = Handle(Geom_CylindricalSurface)::DownCast(g)) {
+    const double r = cy->Radius();
+    return [r](double u, double v) { return gp_Pnt(r * u, v, 0); };
+  }
+  if (auto co = Handle(Geom_ConicalSurface)::DownCast(g)) {
+    const double R = co->RefRadius(), a = co->SemiAngle();
+    require(std::abs(std::sin(a)) > 1e-9, "this cone is a cylinder; unroll it as one");
+    const double s0 = R / std::sin(a);
+    return [s0, a](double u, double v) {
+      const double s = s0 + v, th = u * std::sin(a);
+      return gp_Pnt(s * std::cos(th), s * std::sin(th), 0);
+    };
+  }
+  return {};
+}
+}  // namespace
+
 TopoDS_Shape unrollSrf(const TopoDS_Shape& surface) {
   TopoDS_Face f = firstFace(surface);
   TopLoc_Location loc;
   Handle(Geom_Surface) g = BRep_Tool::Surface(f, loc);
   if (auto rt = Handle(Geom_RectangularTrimmedSurface)::DownCast(g)) g = rt->BasisSurface();
-  std::function<gp_Pnt(double, double)> flat;
-  if (auto pl = Handle(Geom_Plane)::DownCast(g)) {
-    flat = [](double u, double v) { return gp_Pnt(u, v, 0); };
-  } else if (auto cy = Handle(Geom_CylindricalSurface)::DownCast(g)) {
-    double r = cy->Radius();
-    flat = [r](double u, double v) { return gp_Pnt(r * u, v, 0); };
-  } else if (auto co = Handle(Geom_ConicalSurface)::DownCast(g)) {
-    double R = co->RefRadius(), a = co->SemiAngle();
-    require(std::abs(std::sin(a)) > 1e-9, "this cone is a cylinder; unroll it as one");
-    double s0 = R / std::sin(a);
-    flat = [s0, a](double u, double v) {
-      double s = s0 + v, th = u * std::sin(a);
-      return gp_Pnt(s * std::cos(th), s * std::sin(th), 0);
-    };
-  } else {
+  std::function<gp_Pnt(double, double)> flat = flatMap(g);
+  if (!flat) {
     TopoDS_Shape laid;
     if (!fullRectangle(f)) throw GeometryError("a trimmed free-form surface cannot be unrolled yet; Untrim it first");
     if (!loc.IsIdentity()) g = Handle(Geom_Surface)::DownCast(g->Transformed(loc.Transformation()));
@@ -2024,6 +2032,133 @@ TopoDS_Shape unrollSrf(const TopoDS_Shape& surface) {
   ShapeFix_Face fix(mf.Face());
   fix.Perform();
   return fix.Face();
+}
+
+std::vector<TopoDS_Shape> unrollJoined(const TopoDS_Shape& shape, int* skipped) {
+  struct Flat {
+    TopoDS_Face face, laid;      // on the model, and flat (seen from the face's outer side)
+    std::function<gp_Pnt(double, double)> map;
+    bool mirrored = false;
+    gp_Trsf place;               // where the flat piece has been moved to
+    int piece = -1;
+  };
+  std::vector<Flat> all;
+  TopTools_IndexedMapOfShape faces;
+  TopExp::MapShapes(shape, TopAbs_FACE, faces);
+  std::vector<int> index(std::size_t(faces.Extent()) + 1, -1);
+  for (int i = 1; i <= faces.Extent(); ++i) {
+    Flat f;
+    f.face = TopoDS::Face(faces(i));
+    try {
+      f.laid = TopoDS::Face(TopExp_Explorer(unrollSrf(f.face), TopAbs_FACE).Current());
+      TopLoc_Location loc;
+      Handle(Geom_Surface) g = BRep_Tool::Surface(f.face, loc);
+      if (auto rt = Handle(Geom_RectangularTrimmedSurface)::DownCast(g)) g = rt->BasisSurface();
+      f.map = flatMap(g);
+    } catch (const Standard_Failure&) {
+      if (skipped) ++*skipped;
+      continue;
+    } catch (const GeometryError&) {
+      if (skipped) ++*skipped;
+      continue;
+    }
+    if (f.map) {
+      // Turned over if laying it flat would show its back.
+      double u0, u1, v0, v1;
+      BRepTools::UVBounds(f.face, u0, u1, v0, v1);
+      const double u = (u0 + u1) / 2, v = (v0 + v1) / 2, h = 1e-5 * std::max(1.0, u1 - u0), w = 1e-5 * std::max(1.0, v1 - v0);
+      const gp_Vec du(f.map(u - h, v), f.map(u + h, v)), dv(f.map(u, v - w), f.map(u, v + w));
+      f.mirrored = (du.Crossed(dv).Z() < 0) != (f.face.Orientation() == TopAbs_REVERSED);
+      if (f.mirrored) {
+        gp_Trsf m;
+        m.SetMirror(gp_Ax2(gp_Pnt(0, 0, 0), gp_Dir(1, 0, 0)));   // x to -x, as onFlat does
+        f.laid = TopoDS::Face(BRepBuilderAPI_Transform(f.laid, m, true).Shape());
+      }
+    }
+    index[std::size_t(i)] = int(all.size());
+    all.push_back(f);
+  }
+  TopTools_IndexedDataMapOfShapeListOfShape of;
+  TopExp::MapShapesAndAncestors(shape, TopAbs_EDGE, TopAbs_FACE, of);
+  // Where the ends of an edge lie on a flat piece.
+  auto onFlat = [](const Flat& f, const TopoDS_Edge& e, gp_Pnt& a, gp_Pnt& b) {
+    double first, last;
+    Handle(Geom2d_Curve) pc = BRep_Tool::CurveOnSurface(e, f.face, first, last);
+    if (pc.IsNull()) return false;
+    auto at = [&](double t) {
+      const gp_Pnt2d q = pc->Value(t);
+      gp_Pnt p = f.map(q.X(), q.Y());
+      if (f.mirrored) p.SetX(-p.X());
+      return p.Transformed(f.place);
+    };
+    a = at(first), b = at(last);
+    return true;
+  };
+  auto overlaps = [&](const Flat& f, const TopoDS_Shape& moved) {
+    const BBox box = geom::boundingBox(moved);
+    for (auto& g : all) {
+      if (g.piece != f.piece) continue;
+      const TopoDS_Shape other = BRepBuilderAPI_Transform(g.laid, g.place, true).Shape();
+      const BBox o = geom::boundingBox(other);
+      if (o.min.x > box.max.x || box.min.x > o.max.x || o.min.y > box.max.y || box.min.y > o.max.y) continue;
+      BRepAlgoAPI_Common both(moved, other);
+      if (both.IsDone() && geom::area(both.Shape()) > 1e-4 * geom::area(moved)) return true;
+    }
+    return false;
+  };
+  // Grow each flat piece from its largest face, hinging the neighbours round their shared edges.
+  std::vector<std::size_t> order(all.size());
+  for (std::size_t i = 0; i < all.size(); ++i) order[i] = i;
+  std::vector<double> size;
+  for (auto& f : all) size.push_back(geom::area(f.laid));
+  std::stable_sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b) { return size[a] > size[b]; });
+  int pieces = 0;
+  for (std::size_t start : order) {
+    if (all[start].piece >= 0) continue;
+    all[start].piece = pieces;
+    std::vector<std::size_t> grown{start};
+    for (std::size_t n = 0; n < grown.size(); ++n) {
+      const Flat from = all[grown[n]];
+      if (!from.map) continue;
+      for (TopExp_Explorer x(from.face, TopAbs_EDGE); x.More(); x.Next()) {
+        const TopoDS_Edge e = TopoDS::Edge(x.Current());
+        if (BRep_Tool::Degenerated(e) || !of.Contains(e)) continue;
+        for (TopTools_ListOfShape::Iterator it(of.FindFromKey(e)); it.More(); it.Next()) {
+          const int j = index[std::size_t(faces.FindIndex(it.Value()))];
+          if (j < 0 || all[std::size_t(j)].piece >= 0 || !all[std::size_t(j)].map) continue;
+          Flat to = all[std::size_t(j)];
+          gp_Pnt a0, a1, b0, b1;
+          if (!onFlat(from, e, a0, a1) || !onFlat(to, e, b0, b1)) continue;
+          if (a0.Distance(a1) < 1e-7 || b0.Distance(b1) < 1e-7) continue;   // a closed edge says nothing about the turn
+          gp_Trsf turn;
+          turn.SetRotation(gp_Ax1(b0, gp_Dir(0, 0, 1)), std::atan2(a1.Y() - a0.Y(), a1.X() - a0.X()) - std::atan2(b1.Y() - b0.Y(), b1.X() - b0.X()));
+          gp_Trsf slide;
+          slide.SetTranslation(b0, a0);
+          to.place = slide * turn;
+          to.piece = pieces;
+          if (overlaps(to, BRepBuilderAPI_Transform(to.laid, to.place, true).Shape())) continue;
+          all[std::size_t(j)] = to;
+          grown.push_back(std::size_t(j));
+        }
+      }
+    }
+    ++pieces;
+  }
+  std::vector<TopoDS_Shape> out;
+  for (int p = 0; p < pieces; ++p) {
+    BRepBuilderAPI_Sewing sew(1e-4);
+    std::vector<TopoDS_Shape> flat;
+    for (auto& f : all)
+      if (f.piece == p) flat.push_back(BRepBuilderAPI_Transform(f.laid, f.place, true).Shape()), sew.Add(flat.back());
+    if (flat.size() == 1) {
+      out.push_back(flat.front());
+      continue;
+    }
+    sew.Perform();
+    out.push_back(sew.SewedShape());
+  }
+  require(!out.empty(), "nothing here unrolls exactly (only flat, cylindrical and conical faces do)");
+  return out;
 }
 
 std::vector<std::pair<Vec3, Vec3>> curvatureComb(const TopoDS_Shape& curve, int samples, double scale) {

@@ -172,7 +172,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 
 ### Faults: wrong output or lost data
 
-- UnrollSrf unrolls each face apart and refuses trimmed free-form surfaces [High] - core/src/surfaces.cpp, `unrollSrf`
+- UnrollSrf keeps faces joined now, but refuses trimmed free-form surfaces, and free-form ruled faces are laid on their own [Medium] - core/src/surfaces.cpp, `unrollJoined`
 - DraftAngleAnalysis measures from world Z, not the construction plane [Medium] - render/src/shaders.hpp
 - BlendEdge gives a plain round, not a curvature-continuous one, where blends meet or end on curved faces (it says so afterwards) [High] - core/src/modelling.cpp, `blendEdge`
 
@@ -190,7 +190,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - CurvatureAnalysis is a screen estimate without sign that depends on zoom; Gaussian, Mean, Min and Max radius, range and AutoRange are missing [High] - render/src/shaders.hpp, app/src/points_edit.cpp
 - DraftAngleAnalysis: three fixed colours at 3 degrees; two typed angles, a pull direction and draft curves are missing [High] - render/src/shaders.hpp
 - Zebra: fixed horizontal bands; direction, size, colour and mesh density are missing [High] - render/src/shaders.hpp
-- UnrollSrf: other developable surfaces, faces rejoined, curves carried along, Labels are missing [High] - core/src/surfaces.cpp
+- UnrollSrf: other developable surfaces, curves carried along, Labels are missing [High] - core/src/surfaces.cpp
 - FilletEdge and ChamferEdge: a preview now; different radii in one run, handles, face edges, rail types and Edit are missing, and a click beside an edge takes the whole solid [High] - core/src/solid_edit_commands.cpp
 - BlendEdge: a preview now; one radius; handles, chains and rail types are missing [Medium] - core/src/modelling_commands.cpp
 - BooleanSplit: open surfaces cut solids now; places where a boolean fails are not marked [High] - core/src/modelling_commands.cpp

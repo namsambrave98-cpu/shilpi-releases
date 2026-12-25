@@ -6,7 +6,9 @@
 
 #include <BRepAdaptor_Curve.hxx>
 #include <BRep_Tool.hxx>
+#include <TopExp.hxx>
 #include <TopExp_Explorer.hxx>
+#include <TopTools_IndexedMapOfShape.hxx>
 #include <TopoDS.hxx>
 #include <TopoDS_Edge.hxx>
 #include <TopoDS_Vertex.hxx>
@@ -224,4 +226,32 @@ TEST_CASE("BlendCrv takes a continuity for each end, up to G3") {
     const bool onArc = k.Magnitude() > 0.05;
     CHECK(j.Magnitude() == doctest::Approx(onArc ? 0.01 : 0.0).epsilon(0.001));
   }
+}
+
+TEST_CASE("UnrollSrf keeps the faces of a box or a capped cylinder joined, without overlaps") {
+  Document d;
+  auto box = run(d, "Box 0,0 10,20 30")[0];
+  d.clearSelection();
+  auto flat = run(d, "UnrollSrf " + ref(box) + " enter");
+  double area = 0;
+  int faces = 0;
+  for (auto id : flat) {
+    area += geom::area(d.get(id)->shape);
+    CHECK(geom::boundingBox(d.get(id)->shape).size().z < 1e-6);
+    for (TopExp_Explorer f(d.get(id)->shape, TopAbs_FACE); f.More(); f.Next()) ++faces;
+  }
+  CHECK(flat.size() == 1);
+  CHECK(faces == 6);
+  CHECK(area == doctest::Approx(2 * (10 * 20 + 10 * 30 + 20 * 30)).epsilon(0.001));
+  // Joined: the outline is one net, so fewer edges than six loose rectangles.
+  TopTools_IndexedMapOfShape edges;
+  TopExp::MapShapes(d.get(flat[0])->shape, TopAbs_EDGE, edges);
+  CHECK(edges.Extent() == 19);
+  d.clearSelection();
+  CHECK(run(d, "UnrollSrf " + ref(box) + " enter Explode=Yes").size() == 6);
+  auto tube = run(d, "Cylinder 50,0 5 20")[0];
+  d.clearSelection();
+  double round = 0;
+  for (auto id : run(d, "UnrollSrf " + ref(tube) + " enter Explode=No")) round += geom::area(d.get(id)->shape);
+  CHECK(round == doctest::Approx(2 * 3.14159265 * 5 * 25).epsilon(0.001));
 }
