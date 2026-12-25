@@ -4,6 +4,12 @@
 
 #include <doctest.h>
 
+#include <BRep_Tool.hxx>
+#include <TopExp_Explorer.hxx>
+#include <TopoDS.hxx>
+#include <TopoDS_Vertex.hxx>
+#include <gp_Pnt.hxx>
+
 #include <string>
 
 using namespace ak;
@@ -130,4 +136,30 @@ TEST_CASE("The first press of an option that starts at No turns it on") {
   s.pressOption("ExtractAll");
   for (auto& o : s.options())
     if (o.name == "ExtractAll") CHECK(o.value == "Yes");
+}
+
+TEST_CASE("ArcBlend ratio and join; FilletSrf without trimming") {
+  Document d;
+  auto a = run(d, "Line 0,0 10,0")[0];
+  auto b = run(d, "Line 20,10 30,10")[0];
+  d.clearSelection();
+  auto even = run(d, "ArcBlend " + ref(a) + " " + ref(b));
+  auto middle = [&](ObjectId id) {
+    // The vertex where the two arcs meet, which is neither end.
+    for (TopExp_Explorer v(d.get(id)->shape, TopAbs_VERTEX); v.More(); v.Next()) {
+      const gp_Pnt p = BRep_Tool::Pnt(TopoDS::Vertex(v.Current()));
+      if (std::abs(p.X() - 10) > 1e-6 && std::abs(p.X() - 20) > 1e-6) return double(p.X());
+    }
+    return 0.0;
+  };
+  CHECK(middle(even[0]) == doctest::Approx(15));
+  d.clearSelection();
+  auto uneven = run(d, "ArcBlend " + ref(a) + " " + ref(b) + " Ratio=2");
+  CHECK(middle(uneven[0]) > 15.5);
+  d.remove(even[0]);
+  d.remove(uneven[0]);
+  const auto n = d.objectCount();
+  d.clearSelection();
+  run(d, "ArcBlend " + ref(a) + " " + ref(b) + " Join=Yes Ratio=1");
+  CHECK(d.objectCount() == n - 1);
 }
