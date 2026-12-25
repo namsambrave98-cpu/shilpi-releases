@@ -42,6 +42,33 @@ bool oneSurface(const Object& o) {
   if (f.More()) f.Next();
   return !f.More();
 }
+// Each point of a mesh or cage moves towards the middle of its neighbours; points on an open border stay.
+void smoothNet(std::vector<Vec3>& p, const std::vector<std::vector<int>>& faces, double f, int steps, bool x, bool y, bool z) {
+  std::map<std::pair<int, int>, int> edges;   // ends, and how many faces use it
+  for (auto& face : faces)
+    for (std::size_t i = 0; i < face.size(); ++i) {
+      const int a = face[i], b = face[(i + 1) % face.size()];
+      if (a != b) ++edges[std::minmax(a, b)];
+    }
+  std::vector<char> fixed(p.size(), 0);
+  std::vector<std::vector<int>> next(p.size());
+  for (auto& [e, uses] : edges) {
+    next[std::size_t(e.first)].push_back(e.second), next[std::size_t(e.second)].push_back(e.first);
+    if (uses == 1) fixed[std::size_t(e.first)] = fixed[std::size_t(e.second)] = 1;
+  }
+  for (int step = 0; step < steps; ++step) {
+    const std::vector<Vec3> was = p;
+    for (std::size_t i = 0; i < p.size(); ++i) {
+      if (fixed[i] || next[i].empty()) continue;
+      Vec3 m{};
+      for (int k : next[i]) m += was[std::size_t(k)];
+      m = m * (1.0 / double(next[i].size()));
+      if (x) p[i].x = was[i].x + (m.x - was[i].x) * f;
+      if (y) p[i].y = was[i].y + (m.y - was[i].y) * f;
+      if (z) p[i].z = was[i].z + (m.z - was[i].z) * f;
+    }
+  }
+}
 bool curveOrSurface(const Object& o) { return o.kind() == GeomKind::Curve || oneSurface(o); }
 
 InputSpec edgeOrCurve(const std::string& prompt, bool repeat = false) {
@@ -601,12 +628,42 @@ void registerNurbsEditCommands(CommandRegistry& r) {
             for (auto& p : c.points(1)) which.push_back(nurbs::nearestControlPoint(shapeOf(c, 0), p));
             put(c, c.object(0), nurbs::moveUVN(shapeOf(c, 0), which, c.number(2), c.number(3), c.number(4)), "uvn");
           }});
-  add(r, with({OptionSpec::toggle("X", true), OptionSpec::toggle("Y", true), OptionSpec::toggle("Z", true)}, {"Smooth", {}, "Even out the control points of curves and surfaces (each moves towards its neighbours)", group, Persona::All,
-          {objs("Curves or surfaces", curveOrSurface), num("Smoothing factor (0 to 1)", "0.5"), num("Steps", "1")},
+  add(r, with({OptionSpec::toggle("X", true), OptionSpec::toggle("Y", true), OptionSpec::toggle("Z", true)}, {"Smooth", {}, "Even out curves, surfaces, meshes and SubD (each control point or vertex moves towards its neighbours)", group, Persona::All,
+          {objs("Curves, surfaces, meshes or SubD", [](const Object& o) { return curveOrSurface(o) || o.subd || o.kind() == GeomKind::Mesh; }),
+           num("Smoothing factor (0 to 1)", "0.5"), num("Steps", "1")},
           [](CommandContext& c) {
-            for (auto id : c.objects(0))
-              put(c, id, nurbs::smooth(c.doc().get(id)->shape, std::clamp(c.number(1), 0.0, 1.0), std::clamp(c.integer(2), 1, 100),
-                                       c.a().on("X"), c.a().on("Y"), c.a().on("Z")), "smooth");
+            const double f = std::clamp(c.number(1), 0.0, 1.0);
+            const int steps = std::clamp(c.integer(2), 1, 100);
+            const bool x = c.a().opt("X") != "No", y = c.a().opt("Y") != "No", z = c.a().opt("Z") != "No";
+            for (auto id : c.objects(0)) {
+              const Object o = *c.doc().get(id);
+              if (o.subd) {
+                SubD s = o.subd->cage;
+                std::vector<std::vector<int>> faces = s.f;
+                smoothNet(s.v, faces, f, steps, x, y, z);
+                Object made = o;
+                subd::reshape(made, std::move(s));
+                c.doc().replace(id, made);
+                c.created.push_back(id);
+              } else if (const auto m = mesh::of(o.shape)) {
+                const auto t = mesh::topologyOf(o.shape);
+                std::vector<Vec3> at;
+                for (int k : t->first) at.push_back(m->v[std::size_t(k)]);
+                std::vector<std::vector<int>> faces;
+                for (auto& face : m->f) {
+                  faces.emplace_back();
+                  for (int k = 0; k < face.size(); ++k) faces.back().push_back(t->at[std::size_t(face[k])]);
+                }
+                smoothNet(at, faces, f, steps, x, y, z);
+                Mesh made = *m;
+                for (std::size_t i = 0; i < made.v.size(); ++i) made.v[i] = at[std::size_t(t->at[i])];
+                made.n.clear();
+                c.doc().replaceShape(id, mesh::toShape(std::move(made)), o.names);
+                c.created.push_back(id);
+              } else {
+                put(c, id, nurbs::smooth(o.shape, f, steps, x, y, z), "smooth");
+              }
+            }
           }}));
 
   // ---- structure

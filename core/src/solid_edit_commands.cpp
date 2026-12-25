@@ -735,8 +735,12 @@ void registerSolidEditCommands(CommandRegistry& r) {
     const std::string* keep = v.size() > 3 ? std::get_if<std::string>(&v[3]) : nullptr;
     return keep && *keep == "No";
   };
-  add(r, {"WireCut", {}, "Cut solids with a curve, as with a hot wire", "Solid tools", Persona::Model,
-          {obj1("Cutting curve", isCurve), objs("Solids to cut", hasFaces), choice("Direction", {"CurveNormal", "CPlaneNormal", "CPlaneX", "CPlaneY"}, "CurveNormal"), choice("Keep all pieces", {"Yes", "No"}, "Yes"), otherSide}, [](CommandContext& c) {
+  InputSpec wire = obj1("Cutting curve or edge", isCurve);
+  wire.acceptEdges = true;
+  InputSpec cutting = choice("Direction", {"CurveNormal", "CPlaneNormal", "CPlaneX", "CPlaneY"}, "CurveNormal");
+  cutting.options = {OptionSpec::toggle("DeleteInput", true)};
+  add(r, {"WireCut", {}, "Cut solids with a curve or an edge, as with a hot wire; DeleteInput=No keeps the solids as they were", "Solid tools", Persona::Model,
+          {wire, objs("Solids to cut", hasFaces), cutting, choice("Keep all pieces", {"Yes", "No"}, "Yes"), otherSide}, [](CommandContext& c) {
             const TopoDS_Shape s = shapeOfRef(c.doc(), c.object(0));
             Chain k(s);
             const auto pl = drafting::planeOf(s, c.cplane());
@@ -765,7 +769,8 @@ void registerSolidEditCommands(CommandRegistry& r) {
               const bool all = c.text(3) == "Yes";
               // Keeping one side: the largest piece, or with Invert everything but it.
               const std::size_t first = !all && c.text(4) == "Yes" ? 1 : 0;
-              put(c, id, pieces[first], "wirecut");
+              if (c.a().opt("DeleteInput") != "No") put(c, id, pieces[first], "wirecut");
+              else addLike(c, *src, pieces[first], "wirecut");
               if (all || first == 1)
                 for (std::size_t i = first + 1; i < pieces.size(); ++i) addLike(c, *src, pieces[i], "wirecut");
             }

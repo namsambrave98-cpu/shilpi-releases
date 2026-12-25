@@ -363,18 +363,21 @@ TopoDS_Shape conic(const Vec3& s, const Vec3& apex, const Vec3& e, double rho) {
   return asBSplineEdge(bz);
 }
 
-TopoDS_Shape arcBlend(const TopoDS_Shape& c1, const TopoDS_Shape& c2, const Vec3* near1, const Vec3* near2) {
+TopoDS_Shape arcBlend(const TopoDS_Shape& c1, const TopoDS_Shape& c2, const Vec3* near1, const Vec3* near2, double ratio) {
+  require(ratio > 0.01 && ratio < 100, "the ratio is between 0.01 and 100");
   EndInfo e1, e2;
   facingEnds(c1, c2, near1, near2, e1, e2);
   Vec3 p0 = e1.p, t0 = e1.t, p1 = e2.p, t1 = e2.t;
   Vec3 v = p1 - p0;
   Vec3 t = t0 + t1;
-  double vt = v.dot(t), vv = v.dot(v), tt = 1 - t0.dot(t1);
-  Vec3 pm = (p0 + p1) * 0.5;  // ends that run the same way: the arcs meet in the middle, whichever side they set off to
+  double vt = ratio * v.dot(t0) + v.dot(t1), vv = v.dot(v), tt = 1 - t0.dot(t1);
+  // Ends that run the same way: any place on the line between them does, and the ratio says which.
+  Vec3 pm = p0 + v * (ratio / (1 + ratio));
   if (tt >= 1e-9) {
-    const double d = (-vt + std::sqrt(vt * vt + 2 * tt * vv)) / (2 * tt);
-    require(std::isfinite(d) && d > 0, "these ends cannot be joined by two arcs");
-    pm = (p0 + t0 * d + p1 - t1 * d) * 0.5;
+    // The two tangent lengths are d1 = ratio * d2; the arcs meet on the line between their ends.
+    const double d2 = (-vt + std::sqrt(vt * vt + 2 * ratio * tt * vv)) / (2 * ratio * tt), d1 = ratio * d2;
+    require(std::isfinite(d2) && d2 > 0, "these ends cannot be joined by two arcs");
+    pm = ((p0 + t0 * d1) * d2 + (p1 - t1 * d2) * d1) * (1.0 / (d1 + d2));
   } else {
     require(v.dot(t0) > 0 || v.cross(t0).length() > 1e-9 * std::sqrt(vv), "these ends cannot be joined by two arcs");
   }

@@ -29,6 +29,20 @@ namespace {
 
 double toleranceOf(const Document& d) { return std::clamp(d.state().absoluteTolerance, 1e-5, 1.0); }
 bool drawnClosed(const TopoDS_Shape& s) { return TopExp_Explorer(s, TopAbs_EDGE).More() && drafting::isClosed(s); }
+// Loft and the sweeps can take their curves as drawn, rebuilt or refitted.
+void sectionExtras(std::vector<Opt>& o, const Answers& a) {
+  if (a.opt("Sections") == "Rebuild") o.push_back(Opt::number("Points", "10").as("Control points"));
+  if (a.opt("Sections") == "Refit") o.push_back(Opt::number("Tolerance", "0.01"));
+}
+TopoDS_Shape prepared(const TopoDS_Shape& x, const Answers& a) {
+  if (a.opt("Sections") == "Rebuild") {
+    const int n = int(std::lround(a.num("Points", 10)));
+    if (n < 4 || n > 1000) throw GeometryError("rebuild with 4 to 1000 control points");
+    return srf::rebuild(x, n, 3);
+  }
+  if (a.opt("Sections") == "Refit") return mdl::fitCrv(x, 3, a.num("Tolerance", 0.01));
+  return x;
+}
 
 InputSpec curves(const std::string& prompt, int minCount, bool repeat, bool edges = true) {
   InputSpec s = objs(prompt, isCurve, minCount, repeat);
@@ -196,9 +210,10 @@ void registerReviewCommands(CommandRegistry& r) {
                         Opt style = Opt::list("Style", styles, "Normal");
                         style.sameAs = {{"Smooth", "Normal"}};  // what it was called before
                         std::vector<Opt> o{style, Opt::toggle("Closed", false, false).as("Closed, back to the first curve"), Opt::toggle("CapEnds", false, false).as("Cap flat ends"),
-                                           Opt::list("Sections", {"AsDrawn", "Rebuild", "Refit"}, "AsDrawn").as("Curves")};
-                        if (a.opt("Sections") == "Rebuild") o.push_back(Opt::number("Points", "10").as("Control points"));
-                        if (a.opt("Sections") == "Refit") o.push_back(Opt::number("Tolerance", "0.01"));
+                                           Opt::list("Sections", {"AsDrawn", "Rebuild", "Refit"}, "AsDrawn").as("Curves"),
+                                           Opt::list("Seams", {"Automatic", "AsDrawn"}, "Automatic").as("Seams and directions"),
+                                           Opt::number("FlipCurve", "0").as("Turn round curve number")};
+                        sectionExtras(o, a);
                         return o;
                       },
                       {"CapEnds", "Style"}, "Choose how the loft runs, then press Enter");
@@ -210,13 +225,7 @@ void registerReviewCommands(CommandRegistry& r) {
         TopoDS_Shape x = shapeOfRef(c.doc(), id);
         if (TopExp_Explorer(x, TopAbs_EDGE).More()) {
           open = open || !drawnClosed(x);
-          if (a.opt("Sections") == "Rebuild") {
-            const int n = int(std::lround(a.num("Points", 10)));
-            if (n < 4 || n > 1000) throw GeometryError("rebuild with 4 to 1000 control points");
-            x = srf::rebuild(x, n, 3);
-          } else if (a.opt("Sections") == "Refit") {
-            x = mdl::fitCrv(x, 3, a.num("Tolerance", 0.01));
-          }
+          x = prepared(x, a);
         }
         s.push_back(x);
       }
@@ -225,6 +234,8 @@ void registerReviewCommands(CommandRegistry& r) {
       using S = nurbs::LoftStyle;
       o.style = w == "Loose" ? S::Loose : w == "Tight" ? S::Tight : w == "Straight" ? S::Straight : w == "Uniform" ? S::Uniform : S::Normal;
       o.closed = a.on("Closed");
+      o.asDrawn = a.opt("Seams") == "AsDrawn";
+      o.flip = int(std::lround(a.num("FlipCurve", 0)));
       const bool cap = a.on("CapEnds") && !o.closed;
       if (cap && open) throw GeometryError("only lofts of closed curves have ends to cap");
       const TopoDS_Shape made = solidIfClosed(nurbs::loftSurface(s, o, toleranceOf(c.doc())));
@@ -242,7 +253,10 @@ void registerReviewCommands(CommandRegistry& r) {
     d.inputs = {curves("Rail", 1, false), sections, choice("Cap the ends", {"Yes", "No"}, "Yes")};
     d.next = reviewed({{"rail", curves("Rail", 1, false)}, {"obj", sections}},
                       [](const Answers& a) {
-                        std::vector<Opt> o{Opt::list("Frame", {"Freeform", "Roadlike"}, "Freeform").as("Sections"), Opt::toggle("CapEnds", true).as("Cap flat ends")};
+                        std::vector<Opt> o{Opt::list("Frame", {"Freeform", "Roadlike"}, "Freeform").as("Sections"), Opt::toggle("CapEnds", true).as("Cap flat ends"),
+                                           Opt::list("Seams", {"Automatic", "AsDrawn"}, "Automatic").as("Seams and directions"),
+                                           Opt::list("Sections", {"AsDrawn", "Rebuild", "Refit"}, "AsDrawn").as("Curves")};
+                        sectionExtras(o, a);
                         if (a.has("rail") && a.objects("obj").size() > 1 && drawnClosed(shapeOfRef(a.doc, a.object("rail")))) o.push_back(Opt::toggle("Closed", false).as("Closed, back to the first section"));
                         return o;
                       },
@@ -254,6 +268,7 @@ void registerReviewCommands(CommandRegistry& r) {
       bool closed = true;
       for (auto id : a.objects("obj")) {
         s.push_back(shapeOfRef(c.doc(), id));
+        if (!TopExp_Explorer(s.back(), TopAbs_FACE).More()) s.back() = prepared(s.back(), a);
         if (TopExp_Explorer(s.back(), TopAbs_FACE).More()) {
           if (a.objects("obj").size() > 1) throw GeometryError("sweep one surface, or any number of curves");
           return geom::sweep1({rail, {}}, {s.back(), {}}, a.on("CapEnds")).shape;
@@ -262,6 +277,7 @@ void registerReviewCommands(CommandRegistry& r) {
       }
       nurbs::SweepOptions o;
       o.roadlike = a.opt("Frame") == "Roadlike", o.up = a.cplane.normal(), o.closed = a.on("Closed");
+      o.asDrawn = a.opt("Seams") == "AsDrawn";
       TopoDS_Shape made = nurbs::sweepOneRail(rail, s, o, toleranceOf(c.doc()));
       if (!closed) return made;
       made = solidIfClosed(made);
@@ -282,12 +298,18 @@ void registerReviewCommands(CommandRegistry& r) {
     const InputSpec first = curves("First rail", 1, false), second = curves("Second rail", 1, false), sections = curves("Cross-section curves", 1, true);
     d.inputs = {first, second, sections, choice("Maintain height", {"No", "Yes"}, "No")};
     d.next = reviewed({{"rail", first}, {"rail2", second}, {"obj", sections}},
-                      [](const Answers&) { return std::vector<Opt>{Opt::toggle("MaintainHeight", false).as("Keep the height of the sections")}; }, {"MaintainHeight"},
+                      [](const Answers& a) {
+                        std::vector<Opt> o{Opt::toggle("MaintainHeight", false).as("Keep the height of the sections"),
+                                           Opt::list("Sections", {"AsDrawn", "Rebuild", "Refit"}, "AsDrawn").as("Curves")};
+                        sectionExtras(o, a);
+                        return o;
+                      },
+                      {"MaintainHeight"},
                       "Look the sweep over, then press Enter");
     addMaker(r, std::move(d), [](CommandContext& c) {
       const Answers a = c.a();
       std::vector<TopoDS_Shape> s;
-      for (auto id : a.objects("obj")) s.push_back(shapeOfRef(c.doc(), id));
+      for (auto id : a.objects("obj")) s.push_back(prepared(shapeOfRef(c.doc(), id), a));
       return srf::sweep2(shapeOfRef(c.doc(), a.object("rail")), shapeOfRef(c.doc(), a.object("rail2")), s, a.on("MaintainHeight"));
     }, "sweep2");
   }

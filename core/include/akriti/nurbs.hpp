@@ -180,6 +180,8 @@ enum class LoftStyle {
 struct LoftOptions {
   LoftStyle style = LoftStyle::Normal;
   bool closed = false;  // from the last curve back to the first; needs three curves
+  bool asDrawn = false;  // seams and directions stay as the curves have them (set them with CrvSeam and Flip)
+  int flip = 0;          // one curve turned round, counted from 1; 0 for none
 };
 TopoDS_Shape loftSurface(const std::vector<TopoDS_Shape>& sections, const LoftOptions& o, double tol);
 
@@ -188,6 +190,7 @@ struct SweepOptions {
   bool roadlike = false;  // sections stay upright along `up`; otherwise they turn with the rail and no more
   Vec3 up{0, 0, 1};
   bool closed = false;    // several sections on a closed rail: on from the last one back to the first
+  bool asDrawn = false;   // seams and directions of the sections stay as they are
 };
 TopoDS_Shape sweepOneRail(const TopoDS_Shape& rail, const std::vector<TopoDS_Shape>& sections, const SweepOptions& o, double tol);
 

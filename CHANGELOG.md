@@ -5,6 +5,16 @@
   The BIM model is kept inside the `.ish` file and shows locked in 3D and as plan lines in 2D.
   `SendToLapin` turns walls, slabs and columns drawn in Shilpi into BIM elements. Not yet tried on a real PC.
 - Shilpi's own file type is now `.ish`; `.akr` files still open.
+- Added: ArcBlend has Ratio and Join; FilletSrf and ChamferSrf have Trim=No and a preview.
+- Added: Smooth works on meshes and SubD; Sweep1 and Sweep2 can rebuild or refit their curves; UnrollSrf says when the
+  flat pieces differ in area; ReduceMesh has a preview.
+- Added: Crease and RemoveCrease work on mesh edges; InsertEdge takes a Distance; ExtrudeMesh takes a Direction;
+  mesh and SubD primitives take Diameter, BothSides or Center.
+- Added: Loft and Sweep1 can keep seams and directions as drawn (Seams=AsDrawn), and Loft can turn one curve round
+  (FlipCurve). ExtendSrf has Type and Merge; RebuildUV and WireCut have DeleteInput; ExtractIsocurve has ExtractAll
+  and IgnoreTrims; Section has ExtendSection; WireCut takes edges as cutters.
+- Changed: ExtendSrf carries the curvature on (Type=Smooth) unless Type=Line.
+- Fixed: the first press of an option that starts at No did nothing in some commands.
 - Added: previews in many more commands (holes, fillets and shells, control points, curve edits, mesh tools and
   more): what would be made or changed is drawn before the last answer.
 - AI apps connect with one press: Shilpi finds Claude, Claude Code, ChatGPT and others on the computer and adds itself

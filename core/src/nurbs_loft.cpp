@@ -129,7 +129,10 @@ TopoDS_Shape loftSurface(const std::vector<TopoDS_Shape>& sections, const LoftOp
     tip[i ? 1 : 0] = BRep_Tool::Pnt(TopoDS::Vertex(v.Current()));
   }
   require(!curves.empty(), "a loft needs a curve");
-  lineUp(curves);
+  if (!o.asDrawn) lineUp(curves);
+  for (auto& c : curves) require(isClosedCurve(c) == isClosedCurve(curves[0]), "use only open curves or only closed curves, not both");
+  require(o.flip >= 0 && o.flip <= int(curves.size()), "there is no curve with that number");
+  if (o.flip) curves[std::size_t(o.flip - 1)]->Reverse();
   std::vector<Spline> s = compatible(curves);
   for (int e = 0; e < 2; ++e)
     if (tip[e]) {
