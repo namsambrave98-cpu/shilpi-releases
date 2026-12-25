@@ -1,6 +1,6 @@
 # Changes
 
-## Next
+## 0.5.0 (25 Dec 2026)
 - AI apps connect with one press: Shilpi finds Claude, Claude Code, ChatGPT and others on the computer and adds itself
   (`ConnectAI`, or the offer the first time). Nothing has to be copied.
 - Several files with several AI chats: each chat keeps to its own file, in tabs or in several windows, and one answer to
