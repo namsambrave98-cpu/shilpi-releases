@@ -8,6 +8,9 @@
 
 #include "curve_chain.hpp"
 
+#include <BRepGProp_Face.hxx>
+#include <BRepTools.hxx>
+#include <TopoDS.hxx>
 #include <TopExp.hxx>
 #include <TopExp_Explorer.hxx>
 #include <TopTools_IndexedMapOfShape.hxx>
@@ -680,6 +683,13 @@ CommandSession::Status CommandSession::advance() {
 }
 
 // Keep an answer and move to the next prompt.
+bool CommandSession::refusesNumber(const InputSpec& in, double value) {
+  if (!in.check || scripted_ || replaying_) return false;  // a script that is wrong fails as a whole
+  const std::string why = in.check(value);
+  if (!why.empty()) say(why);
+  return !why.empty();
+}
+
 void CommandSession::store(InputValue v) {
   ++stamp_;
   if (!def_->next) {
@@ -1117,6 +1127,7 @@ CommandSession::Status CommandSession::feedToken(const std::string& tok) {
           return status_;
         }
         if (in->orNumber) {
+          if (refusesNumber(*in, d)) return status_;
           store(d);
           return status_;
         }
@@ -1154,6 +1165,7 @@ CommandSession::Status CommandSession::feedToken(const std::string& tok) {
         say("Type a number");
         return status_;
       }
+      if (refusesNumber(*in, d)) return status_;
       refPoint_.reset();
       store(d);
       return status_;
@@ -1341,13 +1353,13 @@ CommandSession::Status CommandSession::feedPoint(const Vec3& pIn) {
   if (in->kind != InputKind::Point) {
     // A click while a number is wanted: the distance from the prompt's own place or the last point, or for an angle
     // or a ratio, two clicks measured about it.
-    if (in->kind == InputKind::Number && lastPoint_ && !in->typedOnly) {
-      if ((in->measure == InputSpec::Measure::Angle || in->measure == InputSpec::Measure::Ratio) && !refPoint_) {
+    if (in->kind == InputKind::Number && takesClick()) {
+      if (in->alongFace < 0 && (in->measure == InputSpec::Measure::Angle || in->measure == InputSpec::Measure::Ratio) && !refPoint_) {
         if ((p - in->from.value_or(*lastPoint_)).length() > 1e-9) refPoint_ = p;
         return status_;
       }
       auto v = measured(p);
-      if (!v) return status_;
+      if (!v || refusesNumber(*in, *v)) return status_;
       refPoint_.reset();
       // A fixed list of prompts goes on measuring from its last point (the centre), not from this click.
       if (in->measure == InputSpec::Measure::Distance && def_->next) lastPoint_ = p;
@@ -1405,9 +1417,40 @@ std::vector<ObjectId> CommandSession::pickObjects(const std::vector<ObjectId>& g
   return done;
 }
 
+std::optional<std::pair<Vec3, Vec3>> CommandSession::faceLine() const {
+  auto* in = currentInput();
+  if (!in || in->alongFace < 0 || std::size_t(in->alongFace) >= values_.size()) return std::nullopt;
+  const auto* ids = std::get_if<std::vector<ObjectId>>(&values_[std::size_t(in->alongFace)]);
+  if (!ids || ids->empty()) return std::nullopt;
+  try {
+    TopExp_Explorer x(shapeOfRef(doc_, ids->front()), TopAbs_FACE);
+    if (!x.More()) return std::nullopt;
+    const TopoDS_Face f = TopoDS::Face(x.Current());
+    double u0, u1, v0, v1;
+    BRepTools::UVBounds(f, u0, u1, v0, v1);
+    BRepGProp_Face at(f);
+    gp_Pnt p;
+    gp_Vec n;
+    at.Normal((u0 + u1) / 2, (v0 + v1) / 2, p, n);
+    if (n.Magnitude() < 1e-12) return std::nullopt;
+    n.Normalize();
+    return std::pair<Vec3, Vec3>{{p.X(), p.Y(), p.Z()}, {n.X(), n.Y(), n.Z()}};
+  } catch (const std::exception&) {
+    return std::nullopt;
+  }
+}
+
+bool CommandSession::takesClick() const {
+  auto* in = currentInput();
+  if (!in) return false;
+  return in->kind == InputKind::Point || (in->kind == InputKind::Number && !in->typedOnly && (lastPoint_ || faceLine()));
+}
+
 std::optional<double> CommandSession::measured(const Vec3& p) const {
   auto* in = currentInput();
-  if (!in || in->kind != InputKind::Number || !lastPoint_ || in->typedOnly) return std::nullopt;
+  if (!in || in->kind != InputKind::Number || in->typedOnly) return std::nullopt;
+  if (const auto line = faceLine()) return (p - line->first).dot(line->second);
+  if (!lastPoint_) return std::nullopt;
   if (in->measure == InputSpec::Measure::Distance) return (p - in->from.value_or(*lastPoint_)).length() * in->clickScale;
   if (in->measure == InputSpec::Measure::OffAxis) {
     std::vector<Vec3> at;

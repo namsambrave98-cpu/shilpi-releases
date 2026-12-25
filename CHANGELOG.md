@@ -1,6 +1,13 @@
 # Changes
 
 ## Next
+- Fixed, solids: `WireCut` can keep the other side (Invert); `MakeHole` refuses a depth that does not reach the object;
+  `RoundHole` inside a curve leaves no slivers; holes in one flat surface can be moved, copied and arrayed; `PlaceHole`
+  no longer mirrors the curve; `MoveFace` keeps face names and split faces and refuses a move that would leave a step;
+  a click gives the distance of `MoveFace` and `PushPull`; shapes by two points at two heights have their full size;
+  `Box` asks the height of a level Diagonal and counts it from the base; heights on a tilted base follow its axis; a
+  `TruncatedCone` with two equal radii works; `Boss` refuses a curve inside the solid; `MoveEdge` keeps holes in flat
+  faces and refuses to tilt one; a wrong radius is asked for again at once.
 - Changed, settings: what a typed or clicked command makes is no longer left selected (scripts keep it). `SnapSize` is
   the grid snap spacing and `SetSnap` turns grid snap on or off; how near snaps reach is in Options. `SelectionFilterNone`
   clears the filter.

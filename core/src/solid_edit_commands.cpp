@@ -91,6 +91,12 @@ InputSpec faceInput(const std::string& prompt, int least = 1, bool many = false)
   s.acceptFaces = true, s.fresh = true;
   return s;
 }
+// A distance that a click can give too, measured square to the face picked first.
+InputSpec distanceFromFace() {
+  InputSpec s = num("Distance (negative: inwards)", "5");
+  s.alongFace = 0;
+  return s;
+}
 void needFaces(const Document& d, ObjectId ref) {
   if (auto o = d.get(refObject(ref)); !o || !hasFaces(*o)) throw GeometryError("pick a surface, polysurface or solid, not a mesh or a block");
 }
@@ -156,7 +162,13 @@ TopoDS_Shape grown(const TopoDS_Shape& region, Vec3 dir, const TopoDS_Shape& tar
   BBox b = geom::boundingBox(target);
   b.add(geom::boundingBox(region));
   const double far = b.diagonal() * 2 + 1;
-  if ((geom::centroid(target) - geom::centroid(region)).dot(dir) < 0) dir = -dir;
+  // Towards the side the object is met on; where both sides or neither meet it, towards its middle.
+  auto meets = [&](const Vec3& d) {
+    const Vec3 from = geom::centroid(region);
+    return geom::distance(geom::line(from + d * 1e-4, from + d * far).shape, target) < 1e-7;
+  };
+  const bool ahead = meets(dir), behind = meets(-dir);
+  if (ahead != behind ? behind : (geom::centroid(target) - geom::centroid(region)).dot(dir) < 0) dir = -dir;
   TopoDS_Shape bar;
   if (std::abs(taper) > 1e-9) {
     // Tapered only as deep as the object goes, or it would run to a point.
@@ -506,6 +518,8 @@ void registerSolidEditCommands(CommandRegistry& r) {
               const bool join = c.text(3) == "Yes" && isSolid(*c.doc().get(id));
               for (auto& f : hatching::region(c.shapes(0))) {
                 const TopoDS_Shape s = grown(f, flatPlane(TopoDS::Face(f)).normal(), body, c.number(2), join);
+                if (join && std::abs(geom::volume(s) - geom::volume(body)) <= std::abs(geom::volume(body)) * 1e-9)
+                  throw GeometryError("the curve lies inside the solid, so a boss would add nothing to it");
                 if (join) body = s;
                 else c.addResult(freshShape(s, "boss"));
               }
@@ -564,7 +578,7 @@ void registerSolidEditCommands(CommandRegistry& r) {
               if (join) put(c, id, made, "rib");
               else c.addResult(freshShape(made, "rib"));
             }});
-    add(r, {"PushPull", {"ExtrudeFace"}, "Pull a flat face out to add to a solid, or push it in to cut", "Solid tools", Persona::Model, {faceInput("Flat face", 1, false), num("Distance (negative: inwards)", "5")}, [](CommandContext& c) {
+    add(r, {"PushPull", {"ExtrudeFace"}, "Pull a flat face out to add to a solid, or push it in to cut", "Solid tools", Persona::Model, {faceInput("Flat face", 1, false), distanceFromFace()}, [](CommandContext& c) {
               const TopoDS_Face f = pickedFace(c, c.object(0));
               const ObjectId id = refObject(c.object(0));
               const double d = c.number(1);
@@ -716,8 +730,13 @@ void registerSolidEditCommands(CommandRegistry& r) {
           }});
 
   // ---- cutting
+  InputSpec otherSide = choice("Invert: keep the other side", {"No", "Yes"}, "No");
+  otherSide.when = [](const std::vector<InputValue>& v) {
+    const std::string* keep = v.size() > 3 ? std::get_if<std::string>(&v[3]) : nullptr;
+    return keep && *keep == "No";
+  };
   add(r, {"WireCut", {}, "Cut solids with a curve, as with a hot wire", "Solid tools", Persona::Model,
-          {obj1("Cutting curve", isCurve), objs("Solids to cut", hasFaces), choice("Direction", {"CurveNormal", "CPlaneNormal", "CPlaneX", "CPlaneY"}, "CurveNormal"), choice("Keep all pieces", {"Yes", "No"}, "Yes")}, [](CommandContext& c) {
+          {obj1("Cutting curve", isCurve), objs("Solids to cut", hasFaces), choice("Direction", {"CurveNormal", "CPlaneNormal", "CPlaneX", "CPlaneY"}, "CurveNormal"), choice("Keep all pieces", {"Yes", "No"}, "Yes"), otherSide}, [](CommandContext& c) {
             const TopoDS_Shape s = shapeOfRef(c.doc(), c.object(0));
             Chain k(s);
             const auto pl = drafting::planeOf(s, c.cplane());
@@ -737,10 +756,18 @@ void registerSolidEditCommands(CommandRegistry& r) {
               auto pieces = cutBy(src->shape, wall);
               if (pieces.size() < 2) continue;
               ++cut;
-              std::sort(pieces.begin(), pieces.end(), [](auto& x, auto& y) { return geom::volume(x) > geom::volume(y); });
-              put(c, id, pieces[0], "wirecut");
-              if (c.text(3) == "Yes")
-                for (std::size_t i = 1; i < pieces.size(); ++i) addLike(c, *src, pieces[i], "wirecut");
+              // The largest first: by volume, and surfaces, which have none, by area.
+              auto size = [](const TopoDS_Shape& x) {
+                const double v = std::abs(geom::volume(x));
+                return std::pair<double, double>{v, geom::area(x)};
+              };
+              std::sort(pieces.begin(), pieces.end(), [&](auto& x, auto& y) { return size(x) > size(y); });
+              const bool all = c.text(3) == "Yes";
+              // Keeping one side: the largest piece, or with Invert everything but it.
+              const std::size_t first = !all && c.text(4) == "Yes" ? 1 : 0;
+              put(c, id, pieces[first], "wirecut");
+              if (all || first == 1)
+                for (std::size_t i = first + 1; i < pieces.size(); ++i) addLike(c, *src, pieces[i], "wirecut");
             }
             if (!cut) throw GeometryError("the curve does not cut through any of them");
           }});

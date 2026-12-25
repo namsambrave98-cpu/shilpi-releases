@@ -247,3 +247,33 @@ TEST_CASE("Angle reports, Points and Lines place objects") {
   auto ls = run(d, "Lines 0,0 5,5 10,0 enter");
   CHECK(ls.size() == 2);
 }
+
+TEST_CASE("Solids from two points at two heights, level diagonals and tilted bases") {
+  Document d;
+  auto ball = CommandSession::runLine(d, "Sphere 2Point 0,0,0 0,0,10")[0];
+  CHECK(geom::boundingBox(d.get(ball)->shape).max.z == doctest::Approx(10).epsilon(1e-3));
+  CHECK(geom::boundingBox(d.get(ball)->shape).max.x == doctest::Approx(5).epsilon(1e-3));
+  auto ring = CommandSession::runLine(d, "Circle 2Point 0,0,0 6,0,8")[0];
+  CHECK(geom::boundingBox(d.get(ring)->shape).max.z == doctest::Approx(8).epsilon(1e-3));
+  auto box = CommandSession::runLine(d, "Box Diagonal 0,0,0 10,10,0 4")[0];
+  CHECK(geom::volume(d.get(box)->shape) == doctest::Approx(400));
+  // The second corner higher up does not lift the base: the height is counted from the first.
+  auto step = CommandSession::runLine(d, "Box 0,0,0 10,10,3 0,0,5")[0];
+  CHECK(geom::volume(d.get(step)->shape) == doctest::Approx(500));
+  auto same = CommandSession::runLine(d, "TruncatedCone 0,0,0 5 5 10")[0];
+  CHECK(geom::volume(d.get(same)->shape) == doctest::Approx(3.14159265 * 250).epsilon(1e-3));
+}
+
+TEST_CASE("A wrong size is asked for again, with the picks kept") {
+  Document d;
+  CommandSession s(d, [](const std::string&) {});
+  s.start("Tube");
+  s.feedText("0,0,0");
+  s.feedText("10");
+  s.feedText("12");  // wider than the outer wall
+  CHECK(s.status() == CommandSession::Status::Collecting);
+  s.feedText("8");
+  s.feedText("5");
+  CHECK(s.status() == CommandSession::Status::Done);
+  CHECK(d.objectIds().size() == 1);
+}

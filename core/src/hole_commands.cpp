@@ -59,11 +59,18 @@ double volumeOf(const TopoDS_Shape& s) {
 }
 
 // Cut a moved hole, refusing when it lands off the object (nothing would be cut).
+// Whether a cut took anything away: less volume, or for a surface less of it.
+bool cutSomething(const TopoDS_Shape& before, const TopoDS_Shape& after) {
+  auto differ = [](double a, double b) { return std::abs(a - b) > std::max(std::abs(a), 1.0) * 1e-9; };
+  GProp_GProps a, b;
+  BRepGProp::SurfaceProperties(before, a);
+  BRepGProp::SurfaceProperties(after, b);
+  return differ(a.Mass(), b.Mass()) || differ(volumeOf(before), volumeOf(after));
+}
+
 TopoDS_Shape cutOrRefuse(const TopoDS_Shape& body, const TopoDS_Shape& hole) {
   TopoDS_Shape r = mdl::cutHole(body, hole);
-  double before = volumeOf(body), after = volumeOf(r);
-  if (before > 0 && std::abs(before - after) < before * 1e-9)
-    throw GeometryError("the hole would land off the object; nothing was changed");
+  if (!cutSomething(body, r)) throw GeometryError("the hole would land off the object; nothing was changed");
   return r;
 }
 
@@ -116,7 +123,14 @@ void registerHoleCommands(CommandRegistry& r) {
               if (auto pl = Handle(Geom_Plane)::DownCast(fs.Surface())) n = occ::toVec(pl->Axis().Direction());
             if ((centreOf(body) - cc).dot(n) < 0) n = n * -1.0;
             double depth = c.number(2);
-            finish(c, target, mdl::cutHoleFromCurves(body, curves, n, depth, depth <= 0), "hole");
+            // The depth is counted from the curve: one that stops short of the object makes no hole.
+            for (auto& curve : curves) {
+              const TopoDS_Shape before = body;
+              body = mdl::cutHoleFromCurves(body, {curve}, n, depth, depth <= 0);
+              if (!cutSomething(before, body))
+                throw GeometryError("a hole that deep does not reach the object from its curve; nothing was changed");
+            }
+            finish(c, target, body, "hole");
           }});
   add(r, {"PlaceHole", {}, "Place a closed curve on a surface as a hole, by its base point", "Solid tools",
           Persona::Model,
@@ -126,7 +140,7 @@ void registerHoleCommands(CommandRegistry& r) {
           [](CommandContext& c) {
             ObjectId target = c.object(2);
             auto s = mdl::placeHole(c.doc().get(target)->shape, shapeOfRef(c.doc(), c.object(0)), c.point(1), c.point(3),
-                                    c.number(4), c.number(5) * kPi / 180);
+                                    c.number(4), c.number(5) * kPi / 180, c.cplane().normal());
             finish(c, target, s, "hole");
           }});
   add(r, {"RevolvedHole", {}, "Revolve a profile round its axis and sink it into a surface as a hole", "Solid tools",

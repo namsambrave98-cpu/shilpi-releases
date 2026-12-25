@@ -35,6 +35,8 @@
 #include <ShapeFix_Face.hxx>
 #include <ShapeFix_Shape.hxx>
 #include <ShapeFix_Solid.hxx>
+#include <ShapeAnalysis_Surface.hxx>
+#include <TopoDS_Iterator.hxx>
 #include <TopExp.hxx>
 #include <TopExp_Explorer.hxx>
 #include <TopTools_IndexedDataMapOfShapeListOfShape.hxx>
@@ -118,7 +120,17 @@ TopoDS_Shape cut(const TopoDS_Shape& a, const TopoDS_Shape& tool) {
   require(c.IsDone() && !c.Shape().IsNull(), "the hole could not be cut");
   ShapeFix_Shape fix(c.Shape());
   fix.Perform();
-  return fix.Shape();
+  TopoDS_Shape out = fix.Shape();
+  // A surface cut by a surface comes back wrapped; it is still one surface.
+  if (a.ShapeType() == TopAbs_FACE && out.ShapeType() == TopAbs_COMPOUND) {
+    TopoDS_Iterator it(out);
+    if (it.More()) {
+      const TopoDS_Shape first = it.Value();
+      it.Next();
+      if (!it.More()) out = first;
+    }
+  }
+  return out;
 }
 
 double volumeOf(const TopoDS_Shape& s) {
@@ -200,12 +212,27 @@ TopoDS_Shape drillCylinder(const TopoDS_Shape& s, const Vec3& pointOnSurface, do
                            Vec3* centreOut, Vec3* dirOut) {
   require(radius > 0, "the radius must be more than zero");
   Vec3 at, out;
-  faceAt(s, pointOnSurface, at, out);
+  const TopoDS_Face face = faceAt(s, pointOnSurface, at, out);
   Vec3 dir = out * -1.0;
   double big = diagonal(s) * 2 + 10;
   double len = depth > 0 ? depth : big;
-  // Start a little outside the surface so the cut opens it cleanly.
-  double lead = std::max(radius, 1.0) * 0.05 + 1e-3;
+  // Start a little outside the surface so the cut opens it cleanly. Inside a curve the surface
+  // comes up round the centre, so the drill starts above the highest it gets under the circle,
+  // or slivers would be left across the opening.
+  double rise = 0;
+  {
+    ShapeAnalysis_Surface on(BRep_Tool::Surface(face));
+    const Vec3 a = (std::abs(out.z) < 0.9 ? Vec3{0, 0, 1}.cross(out) : Vec3{1, 0, 0}.cross(out)).normalized();
+    const Vec3 b = out.cross(a);
+    for (int i = 0; i < 16; ++i) {
+      const double t = 2 * M_PI * i / 16;
+      const Vec3 q = at + (a * std::cos(t) + b * std::sin(t)) * radius;
+      const gp_Pnt2d uv = on.ValueOfUV(P(q), 1e-7);
+      rise = std::max(rise, (toVec(on.Surface()->Value(uv.X(), uv.Y())) - at).dot(out));
+    }
+    rise = std::min(rise * 1.6, radius);
+  }
+  double lead = std::max(radius, 1.0) * 0.05 + 1e-3 + rise;
   gp_Ax2 ax(P(at - dir * lead), D(dir));
   TopoDS_Shape tool = BRepPrimAPI_MakeCylinder(ax, radius, len + lead).Shape();
   if (centreOut) *centreOut = at;
@@ -247,7 +274,7 @@ TopoDS_Shape cutHoleFromCurves(const TopoDS_Shape& s, const std::vector<TopoDS_S
 }
 
 TopoDS_Shape placeHole(const TopoDS_Shape& s, const TopoDS_Shape& profile, const Vec3& base, const Vec3& target,
-                       double depth, double turn) {
+                       double depth, double turn, const Vec3& up) {
   Vec3 at, outward;
   faceAt(s, target, at, outward);
   // The profile is flat; turn its plane so it faces along the surface normal, base on the target.
@@ -260,9 +287,17 @@ TopoDS_Shape placeHole(const TopoDS_Shape& s, const TopoDS_Shape& profile, const
   BRepAdaptor_Surface a(mf.Face());
   require(a.GetType() == GeomAbs_Plane, "the hole curve must be flat");
   gp_Pln pl = a.Plane();
-  gp_Ax3 from(P(base), pl.Axis().Direction(), pl.XAxis().Direction());
-  Vec3 xh = std::abs(outward.z) < 0.9 ? Vec3{0, 0, 1}.cross(outward) : Vec3{1, 0, 0};
-  gp_Ax3 to(P(at), D(outward), D(xh.normalized()));
+  // Which way the profile's plane faces is the kernel's choice; take the side it was drawn on
+  // (towards `up`), so that the hole is the curve as seen, never its mirror image.
+  Vec3 n{pl.Axis().Direction().X(), pl.Axis().Direction().Y(), pl.Axis().Direction().Z()};
+  const Vec3 see = std::abs(n.dot(up)) > 1e-6 ? up : std::abs(n.y) > 1e-6 ? Vec3{0, -1, 0} : Vec3{1, 0, 0};
+  if (n.dot(see) < 0) n = -n;
+  // One rule for the sideways direction of both, so a face turned the same way only moves the curve.
+  auto sideways = [](const Vec3& z) {
+    return (std::abs(z.z) < 0.9 ? Vec3{0, 0, 1}.cross(z) : Vec3{0, 1, 0}.cross(z)).normalized();
+  };
+  gp_Ax3 from(P(base), D(n), D(sideways(n)));
+  gp_Ax3 to(P(at), D(outward), D(sideways(outward)));
   gp_Trsf t;
   t.SetDisplacement(from, to);   // carries the drawn profile onto the surface
   gp_Trsf spin;
@@ -358,7 +393,21 @@ HoleParts takeHole(const TopoDS_Shape& s, const TopoDS_Shape& edge) {
     }
     require(walls.Extent() < faceCount, "that edge does not bound a hole");
   }
-  require(walls.Extent() > 0, "that edge does not bound a hole");
+  // A hole in a single flat surface has no walls: it is the flat piece inside its rim.
+  if (walls.Extent() == 0) {
+    require(BRepAdaptor_Surface(pierced).GetType() == GeomAbs_Plane, "that edge does not bound a hole");
+    HoleParts flat;
+    flat.hole = capOf(pierced, rim);
+    std::vector<TopoDS_Shape> kept;
+    for (TopExp_Explorer x(s, TopAbs_FACE); x.More(); x.Next())
+      kept.push_back(x.Current().IsSame(pierced) ? TopoDS_Shape(withoutWires(pierced, {rim})) : x.Current());
+    flat.filled = kept.size() == 1 ? kept.front() : sewFaces(kept, false);
+    GProp_GProps m;
+    BRepGProp::LinearProperties(rim, m);
+    flat.rimCentre = toVec(m.CentreOfMass());
+    flat.direction = outwardNormal(pierced, flat.rimCentre) * -1.0;
+    return flat;
+  }
   // The hole as a solid of its own: the walls closed by caps on the pierced faces.
   stage = "closing the hole into a solid";
   std::vector<TopoDS_Shape> toolFaces;

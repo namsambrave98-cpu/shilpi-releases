@@ -122,6 +122,8 @@ void App::trackCursor(ViewPanel& v, double mx, double my, std::uint32_t pw, std:
   auto* in = session_.currentInput();
   const bool ruled = in && in->kind == InputKind::Point && !objDrag_.armed && !cpDrag_.active;
   if (ruled && in->alongLine) a.elevator = in->alongLine->first, a.elevatorAxis = in->alongLine->second;
+  // A distance from a face is picked along the line square to it.
+  if (const auto line = session_.faceLine()) a.elevator = line->first, a.elevatorAxis = line->second;
   if (ruled && !in->onShape.IsNull() && !held)
     if (auto on = nearestOnShape(v, in->onShape, mx, my, pw, ph)) held = *on, os.kind = "On";
   if (mod.ready && (mod.kind == PointMod::Kind::Along || mod.kind == PointMod::Kind::AlongParallel ||
