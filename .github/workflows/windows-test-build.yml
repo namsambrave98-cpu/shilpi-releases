@@ -54,7 +54,7 @@ jobs:
         run: |
           cd build/release/x64/bin
           export WINEPATH="$PWD;/usr/lib/gcc/x86_64-w64-mingw32/13-posix;/usr/x86_64-w64-mingw32/lib" WINEDEBUG=-all
-          wine ./akriti_tests.exe 2>&1 | grep -E "ERROR|values|test cases|assertions" | tail -60
+          wine ./akriti_tests.exe --duration=true 2>&1 | tail -150
 
   surface:
     runs-on: ubuntu-24.04
