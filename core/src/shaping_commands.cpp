@@ -385,7 +385,8 @@ void registerShapingCommands(CommandRegistry& r) {
     put(c, refObject(ref), corners::move(s, v, by), "moveedge");
   });
   add(r, {"FoldFace", {}, "Turn faces of a solid or a joined surface about an axis; the faces around follow", "Solids", Persona::Model,
-          {partInput("Faces to fold", false), pt("Start of the axis"), pt("End of the axis"), num("Angle in degrees", "15")}, [](CommandContext& c) {
+          {partInput("Faces to fold", false), pt("Start of the axis"), pt("End of the axis"),
+           measuring(num("Angle in degrees", "15"), InputSpec::Measure::Angle)}, [](CommandContext& c) {
             const Vec3 a = c.point(1), d = c.point(2) - a;
             if (d.length() < 1e-9) throw GeometryError("pick two different points for the axis");
             gp_Trsf t;

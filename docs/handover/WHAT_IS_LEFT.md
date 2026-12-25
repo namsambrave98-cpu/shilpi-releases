@@ -271,14 +271,8 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 
 ### Faults: wrong output or lost data
 
-- A bent solid is sewn at a loose tolerance and wrapped as a solid even when it stays open; nothing checks it or tells the user [High] - core/src/surfaces.cpp, `deform`
+- A bent solid is sewn at a loose tolerance; one that no longer closes comes out as surfaces, and most bending commands do not say so yet [Medium] - core/src/surfaces.cpp, `deform`
 - Bends use a fixed amount of detail (16 spans a face), never measured against the tolerance: too coarse on long parts, too heavy on simple ones, and flat faces become free-form [High] - core/src/surfaces.cpp, `deform`
-- Taper: a clicked start or end distance is measured from the last click, not from the axis, so the ratio is wrong [High] - core/src/builtin_commands.cpp
-- FoldFace and SoftTransform Rotate take a click at the angle prompt as a distance: clicking 250 mm away turns by 250 degrees [High] - core/src/shaping_commands.cpp, core/src/more_commands.cpp; use `measuring(..., Angle)`
-- Array and ArrayLinear, Mode=Fill: changing the number at the last prompt keeps the old spacing, so the extent is no longer filled [Medium] - core/src/array_commands.cpp
-- ArrayPolar with StepAngle: changing Items at the last prompt keeps the total angle, so the step you typed changes [Medium] - core/src/array_commands.cpp, `polar`
-- MoveUVN refuses curves though its maths supports them [Medium] - core/src/nurbs_edit_commands.cpp
-- Taper on a text, dimension or hatch bends its picture but not its data, so it may jump back; use `warpObjects` [Medium] - core/src/builtin_commands.cpp, `warpEach`
 - Twist keeps the axis start and turns the end; Rhino's help says the opposite. Compare in Rhino before changing [Medium] - core/src/surfaces.cpp, `twistWarp`
 
 ### High

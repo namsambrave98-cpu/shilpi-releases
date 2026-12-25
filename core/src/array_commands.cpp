@@ -160,8 +160,12 @@ void registerArrayCommands(CommandRegistry& r) {
     const bool fill = a.opt("Mode") == "Fill";
     for (int k = 0; k < 3; ++k) {
       g.n[k] = whole(a.opt(no[k]).empty() ? a.number(nk[k]) : a.num(no[k]), "the number of items");
-      if (fill && g.n[k] > 1) d[k] = (d[k] < 0 ? -1 : 1) * (std::abs(d[k]) - size[k]) / (g.n[k] - 1);
+      const double extent = d[k];
+      auto spacing = [&](int n) { return fill && n > 1 ? (extent < 0 ? -1 : 1) * (std::abs(extent) - size[k]) / (n - 1) : extent; };
+      d[k] = spacing(g.n[k]);
       g.s[k] = a.has("accept") || !a.opt(so[k]).empty() ? a.num(so[k], d[k]) : d[k];
+      // A spacing still as first offered was not typed: it follows the number, so the extent stays filled.
+      if (fill && a.opt(so[k]) == fmt(spacing(whole(a.number(nk[k]), "the number of items")), 6)) g.s[k] = d[k];
     }
     if (double(g.n[0]) * g.n[1] * g.n[2] > 100000) throw GeometryError("that would make more than 100,000 items");
     return g;
@@ -232,7 +236,9 @@ void registerArrayCommands(CommandRegistry& r) {
              Vec3 v = a.point("p2") - a.point("p1");
              if (v.length() < 1e-9) throw GeometryError("pick two different points");
              double d = a.opt("Mode") == "Fill" ? v.length() / std::max(1, n - 1) : v.length();
-             d = a.num("Spacing", d);
+             // A spacing still as first offered was not typed: in Fill mode it follows the number.
+             const int first = whole(a.number("n"), "the number of items");
+             if (a.opt("Mode") != "Fill" || a.opt("Spacing") != fmt(v.length() / std::max(1, first - 1), 6)) d = a.num("Spacing", d);
              std::vector<Placement> out;
              for (int i = 1; i < n; ++i) out.push_back({Map::move(v.normalized() * (d * i))});
              return out;
@@ -250,7 +256,10 @@ void registerArrayCommands(CommandRegistry& r) {
     int n = whole(a.opt("Items").empty() ? a.number("n") : a.num("Items"), "the number of items", 2);
     double fill = a.isNumber("fill") ? a.number("fill") : 360, step;
     if (a.isNumber("step")) {
-      fill = a.num("FillAngle", a.number("step") * (n - 1));
+      // The angle first offered was not typed: the step stays, whatever the number of items becomes.
+      const int first = whole(a.number("n"), "the number of items", 2);
+      fill = a.opt("FillAngle") == fmt(a.number("step") * (first - 1), 6) ? a.number("step") * (n - 1)
+                                                                        : a.num("FillAngle", a.number("step") * (n - 1));
       return std::tuple{n, fill, fill / (n - 1)};
     }
     if (a.isPoint("fill")) {

@@ -3287,6 +3287,7 @@ TopoDS_Shape deform(const TopoDS_Shape& s, const Warp& warp, int minSpans) {
   Remake remake;
   remake.tol = std::max(1e-4, size * 1e-5);
   remake.loose = curves;
+  remake.mustClose = true;  // faces that no longer meet are not passed off as a solid
   remake.face = [&](const TopoDS_Face& f) -> TopoDS_Shape {
     TopLoc_Location loc;
     Handle(Geom_BSplineSurface) bs = Handle(Geom_BSplineSurface)::DownCast(BRep_Tool::Surface(f, loc));

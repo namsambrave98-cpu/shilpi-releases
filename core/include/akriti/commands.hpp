@@ -66,8 +66,9 @@ struct InputSpec {
   bool anyState = false;                 // Objects: hidden and locked objects may be picked too (ShowSelected, UnlockSelected)
   std::string numberOption;              // Objects: a plain number typed before anything is picked sets this option (Rhino's NextRadius)
   // Number: what clicking gives. Distance from the last point; or, with two clicks, the angle
-  // between two directions from the last point (Rotate) or the ratio of two distances (Scale).
-  enum class Measure { Distance, Angle, Ratio } measure = Measure::Distance;
+  // between two directions from the last point (Rotate) or the ratio of two distances (Scale);
+  // or OffAxis, the distance from the line through the last two points given (Taper's radii).
+  enum class Measure { Distance, Angle, Ratio, OffAxis } measure = Measure::Distance;
   int onObject = -1;                     // Point: a point on the object picked at this input; a click lands on its surface
   // Point: a click means an object that passes this. It takes the one under the cursor and lands on it
   // (Trim, FilletSrf); the command reads which with pointObject. A typed point names no object.

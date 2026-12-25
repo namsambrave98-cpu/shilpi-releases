@@ -237,7 +237,10 @@ void warpObjects(CommandContext& c, const std::vector<ObjectId>& ids, const srf:
     } else if (o.kind() == GeomKind::Point) {
       o.shape = geom::point(w(geom::boundingBox(o.shape).center())).shape;
     } else {
+      const bool solid = TopExp_Explorer(o.shape, TopAbs_SOLID).More();
       o.shape = srf::deform(o.shape, w);
+      if (solid && !TopExp_Explorer(o.shape, TopAbs_SOLID).More())
+        c.print("#" + std::to_string(id) + " no longer closes after bending: it is now surfaces, not a solid");
       o.names = nameFresh(o.shape, nextTag(tag));
     }
     if (copy) {
