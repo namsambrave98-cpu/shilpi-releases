@@ -1,6 +1,9 @@
 # Changes
 
 ## Next
+- Added: `SelectionMode` (Window, Crossing, InvertWindow, InvertCrossing) in `SelBox`, `SelVolumeSphere` and
+  `SelVolumeObject`; `ChainContinuity` in `SelChain`.
+- Changed: `MatchProperties` also copies material, mapping and hatch, and each kind can be switched off.
 - Changed: the choices and numbers you give commands are kept when the program closes.
 - Added: `RoundHole` drills several places in one run, and has `Diameter` and `DrillPointAngle`; `MakeHole` has
   `BothSides` and `DeleteInput`. Both show the result before you accept. Hole arrays say how many holes miss.

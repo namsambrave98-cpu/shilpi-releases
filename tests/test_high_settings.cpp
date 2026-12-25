@@ -3,6 +3,7 @@
 
 #include <doctest.h>
 
+#include <set>
 #include <string>
 
 using namespace ak;
@@ -29,5 +30,55 @@ TEST_CASE("Choices and numbers answered are settings that can be kept and taken 
     if (o.name == "Vertical") vertical = o.value == "Yes";
   CHECK(vertical);
   user.cancel();
+  forgetRememberedOptions();
+}
+
+namespace {
+std::set<ObjectId> picked(Document& d, const std::string& line) {
+  d.clearSelection();
+  CommandSession s(d);
+  s.start(line);
+  if (s.status() != CommandSession::Status::Done) s.enter();
+  REQUIRE(s.status() == CommandSession::Status::Done);
+  std::set<ObjectId> out;
+  for (auto id : d.objectIds())
+    if (d.selection().count(id)) out.insert(id);
+  return out;
+}
+ObjectId made(Document& d, const std::string& line) {
+  d.clearSelection();
+  return CommandSession::runLine(d, line).at(0);
+}
+}  // namespace
+
+TEST_CASE("SelectionMode of the volume selections") {
+  forgetRememberedOptions();
+  Document d;
+  const auto in = made(d, "Line 1,1 2,2"), across = made(d, "Line 5,5 50,5"), out = made(d, "Line 100,100 120,100");
+  using Set = std::set<ObjectId>;
+  CHECK(picked(d, "SelBox 0,0 SelectionMode=Window 10,10") == Set{in});
+  CHECK(picked(d, "SelBox 0,0 SelectionMode=Crossing 10,10") == Set{in, across});
+  CHECK(picked(d, "SelBox 0,0 SelectionMode=InvertWindow 10,10") == Set{out});
+  CHECK(picked(d, "SelBox 0,0 SelectionMode=InvertCrossing 10,10") == Set{across, out});
+  CHECK(picked(d, "SelVolumeSphere 0,0 SelectionMode=Crossing 10") == Set{in, across});
+  forgetRememberedOptions();
+}
+
+TEST_CASE("SelChain can stop at a corner; MatchProperties copies only what is asked") {
+  Document d;
+  const auto a = made(d, "Line 0,0 10,0"), b = made(d, "Line 10,0 20,0"), c = made(d, "Line 20,0 20,10");
+  using Set = std::set<ObjectId>;
+  d.clearSelection();
+  CHECK(picked(d, "SelChain ChainContinuity=Tangency #" + std::to_string(a)) == Set{a, b});
+  CHECK(picked(d, "SelChain ChainContinuity=Position #" + std::to_string(a)) == Set{a, b, c});
+  Object o = *d.get(a);
+  o.color = Color{1, 0, 0}, o.material = "steel";
+  d.replace(a, o);
+  d.clearSelection();
+  CommandSession s(d);
+  s.start("MatchProperties #" + std::to_string(b) + " enter Color=No #" + std::to_string(a) + " No No");
+  REQUIRE(s.status() == CommandSession::Status::Done);
+  CHECK_FALSE(d.get(b)->color);
+  CHECK(d.get(b)->material == "steel");
   forgetRememberedOptions();
 }

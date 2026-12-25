@@ -434,7 +434,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `MatchLayer` |  | All | Move objects to the layer of another object |
 | `MatchMapping` |  | All | Give objects the texture mapping of another object |
 | `MatchMeshEdge` |  | All | Close gaps between open mesh edges that lie near each other |
-| `MatchProperties` |  | All | Give objects the layer, colour and line style of another object |
+| `MatchProperties` |  | All | Give objects the layer, colour, line style, material, mapping and hatch of another object; switch off what is not to be copied |
 | `MatchSrf` |  | All | Change a surface near an untrimmed edge so it meets another surface's edge, or a chain of edges |
 | `Material` |  | All | Set the material of objects |
 | `MaterialByLayer` |  | All | Objects take the material of their layer |
@@ -653,9 +653,9 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `SelBlockInstance` |  | All | Select every block |
 | `SelBlockInstanceNamed` |  | All | Select every use of one block |
 | `SelBoundary` |  | All | Select objects inside a closed flat curve, seen along the curve's plane normal |
-| `SelBox` |  | All | Select objects lying wholly inside a box given by two opposite corners |
+| `SelBox` |  | All | Select objects in a box given by two opposite corners (SelectionMode) |
 | `SelCaptives` |  | Model | Select the objects that a control bends |
-| `SelChain` |  | All | Select curves that join end to end with a picked curve |
+| `SelChain` |  | All | Select curves that join end to end with a picked curve (ChainContinuity) |
 | `SelChildren` |  | All | Select the objects made with history from the selected ones |
 | `SelClippingPlane` |  | All | Select every clipping plane |
 | `SelClippingPlaneInViewport` |  | Model | Select the clipping planes that cut the view being worked in |
@@ -746,9 +746,9 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `SelUntrimmedSrf` |  | All | Select all untrimmed single surfaces |
 | `SelValue` |  | All | Select objects that have a user text value (wildcards allowed) |
 | `SelVisible` |  | All | Select every visible object |
-| `SelVolumeObject` |  | All | Select objects lying wholly inside closed solids |
+| `SelVolumeObject` |  | All | Select objects in closed solids (SelectionMode) |
 | `SelVolumePipe` |  | All | Select objects inside a pipe round a curve, or touching it |
-| `SelVolumeSphere` |  | All | Select objects lying wholly inside a sphere |
+| `SelVolumeSphere` |  | All | Select objects in a sphere (SelectionMode) |
 | `SendBackward` |  | All | Draw flat objects one step further to the back |
 | `SendToBack` |  | All | Draw flat objects under all others |
 | `SetActiveViewport` |  | All | Make a view active by its name |

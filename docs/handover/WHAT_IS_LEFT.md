@@ -274,7 +274,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 
 - Many commands still ask their settings one by one, with no preview and no look before Enter; review_commands.cpp shows the pattern to follow [High] - core/src/review_commands.cpp
 - Commands with fixed questions do not remember their choices [Medium] - core/src/commands.cpp, `rememberedOptions`
-- SelChain takes whole curves that touch, all branches; surface edges, ChainContinuity, Direction, tolerances and use inside commands are missing [High] - core/src/selection_commands.cpp
+- SelChain: ChainContinuity works now; it takes whole curves and all branches; surface edges, Direction, tolerances and use inside commands are missing [Medium] - core/src/selection_commands.cpp
 - The file's tolerance reaches joins, Loft, Sweep1 and curve tools; Sweep2, NetworkSrf, Patch, Booleans, Trim and Split still use fixed figures [High] - core/src/geometry.cpp
 - No mesh settings: display quality is fixed (jagged, smooth, custom and per object are missing) [High] - core/include/akriti/tessellate.hpp, render/src/viewport.cpp
 - Preview: bent and rebuilt shapes are drawn as lines only, and the reason a preview fails shows only in the window of the review commands [High] - app/src/command_options.cpp
@@ -391,11 +391,9 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 
 ### High
 
-- SelBox, SelVolumeSphere and SelVolumeObject pick only what lies wholly inside; SelectionMode is missing, SelVolumePipe and SelBoundary have some of it [High] - core/src/selection_commands.cpp
-- SelChain: see Command behaviour [High] - core/src/selection_commands.cpp
+- SelVolumePipe and SelBoundary have only part of SelectionMode (the other volume selections have it all) [Low] - core/src/selection_commands.cpp
 - Block and Insert: Embedded and linked, Reference layers, choice on name conflicts, picked scale and rotation, and units are missing [High] - core/src/block_commands.cpp
 - Properties: units are right now; hyperlink, own mesh per object, display mode per view and By Parent colour are missing [High] - app/src/properties_panel.cpp
-- MatchProperties copies everything at once; choosing what to match, material, mapping and hatch are missing [High] - core/src/cleanup_commands.cpp
 - Distance and Length: Units, construction plane values and angles, part of a curve and use inside another command are missing [High] - core/src/builtin_commands.cpp
 - Dir and ShowDir: arrows to click, U and V, colours and a window are missing [High] - core/src/modelling_commands.cpp, app/src/view_commands.cpp
 - ShowEdges always covers the whole model; choosing objects, All, Next, Previous, Mark and zooming to one edge are missing [High] - app/src/points_edit.cpp

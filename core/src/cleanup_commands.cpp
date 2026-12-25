@@ -130,31 +130,45 @@ std::vector<TopoDS_Shape> outlinesOf(const TopoDS_Shape& faces) {
 
 void registerCleanupCommands(CommandRegistry& r) {
   // ---------------------------------------------------------------- properties and layers
-  add(r, {"MatchProperties", {}, "Give objects the layer, colour and line style of another object",
-          "General", Persona::All,
-          {objs("Objects to change"), obj1("Object to match"), choice("Name too", {"No", "Yes"}, "No"),
-           choice("User text too", {"No", "Yes"}, "No")},
-          [](CommandContext& c) {
-            auto src = c.doc().get(c.object(1));
-            for (auto id : c.objects(0)) {
-              if (id == src->id) continue;
-              Object o = *c.doc().get(id);
-              o.layer = src->layer;
-              o.color = src->color;
-              o.plot = src->plot;
-              o.isocurves = src->isocurves, o.castsShadows = src->castsShadows, o.receivesShadows = src->receivesShadows;
-              if (src->drafting) {
-                DraftingComponent d = o.drafting.value_or(DraftingComponent{});
-                d.linetype = src->drafting->linetype;
-                d.lineweight = src->drafting->lineweight;
-                o.drafting = d;
+  {
+    InputSpec from = obj1("Object to match");
+    for (const char* what : {"Layer", "Color", "Print", "Display", "Material", "Mapping", "Hatch"})
+      from.options.push_back(OptionSpec::toggle(what, true));
+    add(r, {"MatchProperties", {}, "Give objects the layer, colour, line style, material, mapping and hatch of another object; "
+            "switch off what is not to be copied", "General", Persona::All,
+            {objs("Objects to change"), from, choice("Name too", {"No", "Yes"}, "No"), choice("User text too", {"No", "Yes"}, "No")},
+            [](CommandContext& c) {
+              auto src = c.doc().get(c.object(1));
+              auto copy = [&](const char* what) { return c.a().opt(what) != "No"; };
+              for (auto id : c.objects(0)) {
+                if (id == src->id) continue;
+                Object o = *c.doc().get(id);
+                if (copy("Layer")) o.layer = src->layer;
+                if (copy("Color")) o.color = src->color;
+                if (copy("Print")) {
+                  o.plot = src->plot;
+                  if (src->drafting) {
+                    DraftingComponent d = o.drafting.value_or(DraftingComponent{});
+                    d.linetype = src->drafting->linetype;
+                    d.lineweight = src->drafting->lineweight;
+                    o.drafting = d;
+                  }
+                }
+                if (copy("Display")) o.isocurves = src->isocurves, o.castsShadows = src->castsShadows, o.receivesShadows = src->receivesShadows;
+                if (copy("Material")) o.material = src->material, o.faceMaterials.clear();
+                if (copy("Mapping") && src->mapping) o.mapping = src->mapping;
+                if (copy("Hatch") && src->drafting && !src->drafting->hatch.empty()) {
+                  DraftingComponent d = o.drafting.value_or(DraftingComponent{});
+                  d.hatch = src->drafting->hatch, d.fill = src->drafting->fill;
+                  o.drafting = d;
+                }
+                if (c.text(2) == "Yes") o.name = src->name;
+                if (c.text(3) == "Yes") o.userText = src->userText;
+                c.doc().replace(id, o);
+                c.created.push_back(id);
               }
-              if (c.text(2) == "Yes") o.name = src->name;
-              if (c.text(3) == "Yes") o.userText = src->userText;
-              c.doc().replace(id, o);
-              c.created.push_back(id);
-            }
-          }});
+            }});
+  }
   add(r, {"MatchLayer", {}, "Move objects to the layer of another object", "General", Persona::All,
           {objs("Objects to move"), obj1("Object on the layer to use")},
           [](CommandContext& c) {
