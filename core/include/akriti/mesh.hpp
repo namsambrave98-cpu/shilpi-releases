@@ -99,6 +99,9 @@ Mesh quadBall(const Plane& p, const Vec3& radii, int perSide);
 Mesh torus(const Plane& p, double major, double minor, int around, int tube);
 
 // ---- changing. Each gives a new mesh; stored normals are dropped where they no longer fit.
+// `now` is an edit of the meshes in `was`: gives it back their texture coordinates, colours and unwelded
+// (crisp) edges. A mesh with none of those comes back untouched.
+Mesh keptLooks(Mesh now, const std::vector<MeshPtr>& was);
 Mesh mapped(const Mesh& m, const std::function<Vec3(const Vec3&)>& f, bool turnsOver = false);
 Mesh joined(const std::vector<MeshPtr>& parts);
 Mesh withFaces(const Mesh& m, const std::vector<int>& faces);     // only these

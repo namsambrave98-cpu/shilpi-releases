@@ -12,6 +12,7 @@
 #include <TopoDS_Shape.hxx>
 #include <gp_Trsf.hxx>
 
+#include <optional>
 #include <vector>
 
 namespace ak::mdl {
@@ -82,6 +83,10 @@ std::vector<TopoDS_Shape> booleanSplit(const TopoDS_Shape& solid, const std::vec
 std::vector<TopoDS_Shape> curveBoolean(const std::vector<TopoDS_Shape>& curves, const std::vector<Vec3>& picks,
                                        bool combine, const Plane& fallback, bool everyRegion = false,
                                        std::vector<bool>* used = nullptr);
+// What is left of each curve once the stretches that became part of `outlines` are taken out. Nothing for a
+// curve that gave no stretch to them (leave it as it is); an empty list for one that gave all of itself.
+std::vector<std::optional<std::vector<TopoDS_Shape>>> curveLeftovers(const std::vector<TopoDS_Shape>& curves,
+                                                                     const std::vector<TopoDS_Shape>& outlines);
 // Move one face of a solid along its normal; the faces around it stretch to follow.
 TopoDS_Shape moveFace(const TopoDS_Shape& solid, const TopoDS_Shape& face, double distance);
 // Fillet edges with a curvature-continuous blend. `smoothCount` reports how many

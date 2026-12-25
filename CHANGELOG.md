@@ -1,6 +1,10 @@
 # Changes
 
 ## Next
+- Fixed, lost work: Flow, Twist, Bend, Taper, Stretch and CageEdit keep every body of an object and a hollow solid its
+  cavity; ConnectSrf, ShrinkTrimmedSrfToEdge and SetSurfaceTangent keep the other faces of a polysurface; Cap keeps every
+  body; CurveBoolean with DeleteInput=Used takes only the stretches that became the outline; edits of a mesh keep its
+  texture coordinates, colours and sharp edges. SetSurfaceTangent now refuses an edge that joins two faces.
 - Dimensions follow what they were placed on: a corner, an edge, a centre, or the angle between two lines, without
   Record History, in the same undo step, and after saving as .3dm too. `DimensionsFollow` and Options > General switch
   it off for new ones. Hatches follow their outline in the same way. A copy follows the copied object.

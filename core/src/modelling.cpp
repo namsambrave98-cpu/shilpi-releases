@@ -16,6 +16,10 @@
 #include <akriti/work.hpp>
 #include <BRepAlgoAPI_Fuse.hxx>
 #include <BRepAlgoAPI_Splitter.hxx>
+#include <BRepAlgoAPI_BuilderAlgo.hxx>
+#include <BRepBuilderAPI_Copy.hxx>
+#include <ShapeAnalysis_FreeBounds.hxx>
+#include <TopTools_HSequenceOfShape.hxx>
 #include <BRepBuilderAPI_GTransform.hxx>
 #include <BRepBuilderAPI_MakeEdge.hxx>
 #include <BRepBuilderAPI_MakeFace.hxx>
@@ -865,6 +869,64 @@ std::vector<TopoDS_Shape> curveBoolean(const std::vector<TopoDS_Shape>& curves, 
       wire.Orientation(TopAbs_FORWARD);
       out.push_back(wire);
     }
+  return out;
+}
+
+std::vector<std::optional<std::vector<TopoDS_Shape>>> curveLeftovers(const std::vector<TopoDS_Shape>& curves,
+                                                                     const std::vector<TopoDS_Shape>& outlines) {
+  // Every curve cut wherever it meets another, so that each stretch is either on an outline or off it.
+  std::vector<std::vector<TopoDS_Shape>> edges(curves.size());
+  TopTools_ListOfShape args;
+  for (std::size_t i = 0; i < curves.size(); ++i)
+    for (TopExp_Explorer e(curves[i], TopAbs_EDGE); e.More(); e.Next()) {
+      edges[i].push_back(BRepBuilderAPI_Copy(e.Current()).Shape());
+      args.Append(edges[i].back());
+    }
+  require(!args.IsEmpty(), "pick curves");
+  BRepAlgoAPI_BuilderAlgo cut;
+  cut.SetArguments(args);
+  cut.SetNonDestructive(true);
+  cut.Build(work::Progress().range());
+  work::check();
+  require(cut.IsDone() && !cut.HasErrors(), "could not cut the curves where they cross; they stay as they were");
+  const TopoDS_Shape taken = compoundOf(outlines);
+  auto onOutline = [&](const TopoDS_Edge& e) {
+    BRepAdaptor_Curve c(e);
+    const double a = c.FirstParameter(), b = c.LastParameter();
+    for (double t : {0.2, 0.5, 0.8}) {
+      BRepExtrema_DistShapeShape d(BRepBuilderAPI_MakeVertex(c.Value(a + (b - a) * t)).Vertex(), taken);
+      if (!d.IsDone() || d.Value() > 1e-5) return false;
+    }
+    return true;
+  };
+  std::vector<std::optional<std::vector<TopoDS_Shape>>> out(curves.size());
+  for (std::size_t i = 0; i < curves.size(); ++i) {
+    Handle(TopTools_HSequenceOfShape) kept = new TopTools_HSequenceOfShape;
+    bool gave = false;
+    for (auto& edge : edges[i]) {
+      std::vector<TopoDS_Shape> parts;
+      for (const auto& p : cut.Modified(edge)) parts.push_back(p);
+      if (parts.empty()) parts.push_back(edge);
+      for (auto& p : parts) {
+        const TopoDS_Edge e = TopoDS::Edge(p);
+        if (BRep_Tool::Degenerated(e)) continue;
+        if (onOutline(e)) gave = true;
+        else kept->Append(e);
+      }
+    }
+    if (!gave) continue;
+    out[i].emplace();
+    if (kept->IsEmpty()) continue;
+    Handle(TopTools_HSequenceOfShape) wires;
+    ShapeAnalysis_FreeBounds::ConnectEdgesToWires(kept, 1e-6, false, wires);
+    for (int k = 1; k <= wires->Length(); ++k) {
+      const TopoDS_Shape w = wires->Value(k);
+      TopExp_Explorer e(w, TopAbs_EDGE);
+      const TopoDS_Shape first = e.Current();
+      e.Next();
+      out[i]->push_back(e.More() ? w : first);
+    }
+  }
   return out;
 }
 

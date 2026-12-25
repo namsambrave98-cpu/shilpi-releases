@@ -188,7 +188,7 @@ void App::extrudeParts(const Vec3& delta) {
       if (faces.empty() && edges.empty()) throw GeometryError("pick faces, or edges at an opening");
       std::vector<int> made;
       const SubD r = subd::extruded(s, faces, faces.empty() ? edges : std::set<int>{}, [&](int, const Vec3& q) { return q + delta; }, &made);
-      if (isMesh) o.shape = mesh::toShape(subd::cageMesh(r));
+      if (isMesh) o.shape = mesh::toShape(mesh::keptLooks(subd::cageMesh(r), {mesh::of(o.shape)}));
       else subd::reshape(o, subd::alike(r, s));
       o.history.reset();
       doc_.replace(o.id, o);

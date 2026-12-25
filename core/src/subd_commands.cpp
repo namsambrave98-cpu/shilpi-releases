@@ -65,6 +65,7 @@ struct Host {
   bool mesh = false;
   std::set<int> faces, edges;
   std::vector<int> order;                      // edges as they were picked
+  std::vector<MeshPtr> looks;                  // the meshes the cage was made of, for what they carry
 };
 std::vector<Host> hosts(const Document& d, const std::vector<ObjectId>& refs) {
   std::vector<Host> out;
@@ -82,6 +83,7 @@ std::vector<Host> hosts(const Document& d, const std::vector<ObjectId>& refs) {
         // One face for each face of the mesh, in the same order.
         h.mesh = true;
         const auto m = mesh::of(o->shape);
+        h.looks = {m};
         const auto t = mesh::topologyOf(o->shape);
         for (int k : t->first) h.cage.v.push_back(m->v[S(k)]);
         for (auto& f : m->f) {
@@ -118,7 +120,7 @@ std::vector<Host> hosts(const Document& d, const std::vector<ObjectId>& refs) {
 void put(CommandContext& c, const Host& h, SubD s) {
   const auto o = c.doc().get(h.id);
   if (h.mesh) {
-    replaceMesh(c, h.id, subd::cageMesh(s));
+    replaceMesh(c, h.id, mesh::keptLooks(subd::cageMesh(s), h.looks));
   } else {
     Object q = *o;
     subd::reshape(q, subd::alike(s, o->subd->cage));
@@ -691,6 +693,7 @@ void registerSubDCommands(CommandRegistry& r) {
                  if (!same) {
                    if (one[0].mesh != two[0].mesh) throw GeometryError("both sides must be SubD, or both meshes");
                    h.cage.v.insert(h.cage.v.end(), two[0].cage.v.begin(), two[0].cage.v.end());
+                   h.looks.insert(h.looks.end(), two[0].looks.begin(), two[0].looks.end());
                    for (auto f : two[0].cage.f) {
                      for (int& k : f) k += off;
                      h.cage.f.push_back(f);
@@ -825,6 +828,7 @@ void registerSubDCommands(CommandRegistry& r) {
                    const int off = int(h.cage.v.size());
                    if (h.mesh != two[0].mesh) throw GeometryError("both sides must be SubD, or both meshes");
                    h.cage.v.insert(h.cage.v.end(), two[0].cage.v.begin(), two[0].cage.v.end());
+                   h.looks.insert(h.looks.end(), two[0].looks.begin(), two[0].looks.end());
                    for (auto f : two[0].cage.f) {
                      for (int& k : f) k += off;
                      h.cage.f.push_back(f);

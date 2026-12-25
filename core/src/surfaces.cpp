@@ -48,6 +48,7 @@
 #include <BRepBuilderAPI_Sewing.hxx>
 #include <ShapeAnalysis.hxx>
 #include <BRepAlgoAPI_Splitter.hxx>
+#include <BRepClass3d.hxx>
 #include <BRepBuilderAPI_Copy.hxx>
 #include <BRepBuilderAPI_MakeEdge.hxx>
 #include <BRepBuilderAPI_MakeFace.hxx>
@@ -243,6 +244,125 @@ TopoDS_Face firstFace(const TopoDS_Shape& s, const char* msg = "pick a surface")
   TopExp_Explorer e(s, TopAbs_FACE);
   require(e.More(), msg);
   return TopoDS::Face(e.Current());
+}
+
+// Faces sewn into one face or shell. None is left out, also where they don't all meet.
+TopoDS_Shape sewnFaces(const std::vector<TopoDS_Shape>& faces, double tol) {
+  BRepBuilderAPI_Sewing sew(tol);
+  for (auto& f : faces) sew.Add(f);
+  sew.Perform();
+  const TopoDS_Shape r = sew.SewedShape();
+  if (!r.IsNull() && (r.ShapeType() == TopAbs_FACE || r.ShapeType() == TopAbs_SHELL)) return r;
+  BRep_Builder b;
+  TopoDS_Shell sh;
+  b.MakeShell(sh);
+  for (TopExp_Explorer e(r, TopAbs_FACE); e.More(); e.Next()) b.Add(sh, e.Current());
+  sh.Closed(BRep_Tool::IsClosed(sh));
+  return sh;
+}
+
+// A solid from the shells of one solid: the outer one first, its cavities facing the other way.
+TopoDS_Shape solidOfShells(const std::vector<TopoDS_Shell>& shells) {
+  auto outward = [](const TopoDS_Shell& sh) {
+    BRepBuilderAPI_MakeSolid ms(sh);
+    require(ms.IsDone(), "could not close the solid again");
+    TopoDS_Solid so = ms.Solid();
+    BRepLib::OrientClosedSolid(so);
+    return so;
+  };
+  TopoDS_Solid solid = outward(shells.front());
+  BRep_Builder b;
+  for (std::size_t i = 1; i < shells.size(); ++i)
+    for (TopoDS_Iterator it(outward(shells[i])); it.More(); it.Next()) b.Add(solid, it.Value().Reversed());
+  return solid;
+}
+
+// The same parts with each face remade: several bodies stay several, and a solid keeps its cavities.
+struct Remake {
+  double tol = 1e-4;
+  std::function<TopoDS_Shape(const TopoDS_Face&)> face;
+  std::function<TopoDS_Shape(const TopoDS_Shape&)> loose;     // curves and points that no face holds
+  std::function<bool(const TopoDS_Shape&)> untouched;          // a part to hand back as it is
+  bool mustClose = false;                                     // false: a solid is wrapped also where it stays open
+
+  TopoDS_Shape operator()(const TopoDS_Shape& s) const {
+    if (untouched && untouched(s)) return s;
+    BRep_Builder b;
+    switch (s.ShapeType()) {
+      case TopAbs_COMPOUND:
+      case TopAbs_COMPSOLID: {
+        std::vector<TopoDS_Shape> parts;
+        for (TopoDS_Iterator it(s); it.More(); it.Next()) parts.push_back((*this)(it.Value()));
+        if (parts.size() == 1) return parts[0];
+        TopoDS_Compound c;
+        b.MakeCompound(c);
+        for (auto& p : parts) b.Add(c, p);
+        return c;
+      }
+      case TopAbs_SOLID: {
+        const TopoDS_Shell outer = BRepClass3d::OuterShell(TopoDS::Solid(s));
+        std::vector<TopoDS_Shell> shells;
+        bool closed = true;
+        for (TopoDS_Iterator it(s); it.More(); it.Next()) {
+          if (it.Value().ShapeType() != TopAbs_SHELL) continue;
+          const TopoDS_Shape made = (*this)(it.Value());
+          TopoDS_Shell sh;
+          if (made.ShapeType() == TopAbs_SHELL) {
+            sh = TopoDS::Shell(made);
+          } else {
+            // A one-face solid (a sphere) sews back to a bare face: wrap it in a shell again.
+            b.MakeShell(sh);
+            for (TopExp_Explorer e(made, TopAbs_FACE); e.More(); e.Next()) b.Add(sh, e.Current());
+          }
+          sh.Closed(BRep_Tool::IsClosed(sh));
+          closed = closed && sh.Closed();
+          if (!outer.IsNull() && it.Value().IsSame(outer)) shells.insert(shells.begin(), sh);
+          else shells.push_back(sh);
+        }
+        require(!shells.empty(), "nothing is left of the solid");
+        if (closed || !mustClose) return solidOfShells(shells);
+        if (shells.size() == 1) return shells[0];
+        TopoDS_Compound c;
+        b.MakeCompound(c);
+        for (auto& sh : shells) b.Add(c, sh);
+        return c;
+      }
+      case TopAbs_SHELL: {
+        std::vector<TopoDS_Shape> faces;
+        for (TopExp_Explorer e(s, TopAbs_FACE); e.More(); e.Next()) {
+          const TopoDS_Shape made = face(TopoDS::Face(e.Current()));
+          for (TopExp_Explorer f(made, TopAbs_FACE); f.More(); f.Next()) faces.push_back(f.Current());
+        }
+        return sewnFaces(faces, tol);
+      }
+      case TopAbs_FACE: return face(TopoDS::Face(s));
+      default: return loose ? loose(s) : s;
+    }
+  }
+};
+
+// The owner with some of its faces exchanged. Every other face and body stays, and a shell with an
+// exchanged face is sewn again, so it stays joined wherever the new faces still meet the old ones.
+TopoDS_Shape withFaces(const TopoDS_Shape& owner, const std::vector<std::pair<TopoDS_Face, TopoDS_Shape>>& swaps) {
+  TopTools_IndexedMapOfShape all;
+  TopExp::MapShapes(owner, TopAbs_FACE, all);
+  if (all.Extent() == 1 && swaps.size() == 1) return swaps[0].second;
+  auto swapped = [&](const TopoDS_Face& f) -> TopoDS_Shape {
+    for (auto& [was, now] : swaps)
+      if (was.IsSame(f)) return now;
+    return f;
+  };
+  Remake r;
+  r.tol = std::max(1e-4, diag(owner) * 1e-6);
+  r.mustClose = true;
+  r.face = swapped;
+  r.untouched = [&](const TopoDS_Shape& s) {
+    for (TopExp_Explorer e(s, TopAbs_FACE); e.More(); e.Next())
+      for (auto& [was, now] : swaps)
+        if (was.IsSame(e.Current())) return false;
+    return true;
+  };
+  return r(owner);
 }
 
 TopoDS_Face nearestFace(const TopoDS_Shape& s, const Vec3& p) {
@@ -1929,6 +2049,39 @@ TopoDS_Shape curveThroughSrfControlPt(const TopoDS_Shape& surface, const Vec3& n
 
 TopoDS_Shape shrinkTrimmedSrfToEdge(const TopoDS_Shape& s) {
   // As ShrinkTrimmedSrf, but planes, cylinders and other analytic surfaces are cut down too.
+  TopTools_IndexedMapOfShape all;
+  TopExp::MapShapes(s, TopAbs_FACE, all);
+  if (all.Extent() > 1) {
+    // A polysurface is shrunk where it stands, so every face keeps its edges and stays joined.
+    const TopoDS_Shape copy = BRepBuilderAPI_Copy(s).Shape();
+    const TopoDS_Shape made = BRepBuilderAPI_NurbsConvert(copy, true).Shape();
+    // Faces may lie on one surface (a split face): it is cut to what all of them need together.
+    std::vector<std::pair<Handle(Geom_BSplineSurface), std::array<double, 4>>> need;
+    for (TopExp_Explorer e(made, TopAbs_FACE); e.More(); e.Next()) {
+      const TopoDS_Face f = TopoDS::Face(e.Current());
+      TopLoc_Location loc;
+      Handle(Geom_BSplineSurface) bs = Handle(Geom_BSplineSurface)::DownCast(BRep_Tool::Surface(f, loc));
+      if (bs.IsNull()) continue;
+      std::array<double, 4> b{};
+      BRepTools::UVBounds(f, b[0], b[1], b[2], b[3]);
+      auto it = std::find_if(need.begin(), need.end(), [&](auto& n) { return n.first == bs; });
+      if (it == need.end()) need.push_back({bs, b});
+      else
+        it->second = {std::min(it->second[0], b[0]), std::max(it->second[1], b[1]), std::min(it->second[2], b[2]),
+                      std::max(it->second[3], b[3])};
+    }
+    for (auto& [bs, b] : need) {
+      auto [u0, u1, v0, v1] = b;
+      double a0, a1, b0, b1;
+      bs->Bounds(a0, a1, b0, b1);
+      if (bs->IsUPeriodic()) u1 = std::min(u1, u0 + bs->UPeriod());
+      else u0 = std::max(u0, a0), u1 = std::min(u1, a1);
+      if (bs->IsVPeriodic()) v1 = std::min(v1, v0 + bs->VPeriod());
+      else v0 = std::max(v0, b0), v1 = std::min(v1, b1);
+      bs->Segment(u0, u1, v0, v1);
+    }
+    return made;
+  }
   TopoDS_Face f = firstFace(s);
   auto bs = faceNurbs(f);
   require(!bs.IsNull(), "this surface has no NURBS form");
@@ -2305,14 +2458,17 @@ TopoDS_Shape connectSrf(const TopoDS_Shape& a, const Vec3& nearEdgeA, const Topo
   BRepBndLib::Add(a, box);
   BRepBndLib::Add(b, box);
   double L = std::sqrt(box.SquareExtent());
-  auto middle = [](const TopoDS_Shape& s) {
-    TopoDS_Face f = firstFace(s);
+  // Of a polysurface only the face that was clicked takes part; the others stay as they are.
+  firstFace(a), firstFace(b);
+  const TopoDS_Face fa = nearestFace(a, nearEdgeA), fb = nearestFace(b, nearEdgeB);
+  require(!fa.IsSame(fb), "pick two different surfaces");
+  auto middle = [](const TopoDS_Face& f) {
     double u0, u1, v0, v1;
     BRepTools::UVBounds(f, u0, u1, v0, v1);
     return toVec(BRep_Tool::Surface(f)->Value(0.5 * (u0 + u1), 0.5 * (v0 + v1)));
   };
-  Vec3 ma = middle(a), mb = middle(b);
-  TopoDS_Shape ea = extendSrf(a, nearEdgeA, L), eb = extendSrf(b, nearEdgeB, L);
+  Vec3 ma = middle(fa), mb = middle(fb);
+  TopoDS_Shape ea = extendSrf(fa, nearEdgeA, L), eb = extendSrf(fb, nearEdgeB, L);
   auto keep = [](const std::vector<TopoDS_Shape>& pieces, const Vec3& m) {
     TopoDS_Shape best;
     double bd = 1e300;
@@ -2326,8 +2482,10 @@ TopoDS_Shape connectSrf(const TopoDS_Shape& a, const Vec3& nearEdgeA, const Topo
   auto pa = splitSurface(ea, {eb}, {0, 0, 1});
   auto pb = splitSurface(eb, {ea}, {0, 0, 1});
   require(pa.size() >= 2 && pb.size() >= 2, "the extended surfaces don't cross; pick the edges that face each other");
-  bOut = keep(pb, mb);
-  return keep(pa, ma);
+  const TopoDS_Shape newA = keep(pa, ma), newB = keep(pb, mb);
+  if (a.IsSame(b)) return bOut = withFaces(a, {{fa, newA}, {fb, newB}});  // two faces of one object
+  bOut = withFaces(b, {{fb, newB}});
+  return withFaces(a, {{fa, newA}});
 }
 
 TopoDS_Shape devLoft(const TopoDS_Shape& rail1, const TopoDS_Shape& rail2, int rulings) {
@@ -2410,7 +2568,22 @@ TopoDS_Shape fitCurveToSurface(const TopoDS_Shape& curve, const TopoDS_Shape& su
 }
 
 TopoDS_Shape setSurfaceTangent(const TopoDS_Shape& surface, const TopoDS_Shape& edge, const Vec3& direction) {
-  TopoDS_Face f = firstFace(surface);
+  // The face the edge belongs to, not simply the first one.
+  TopoDS_Face f;
+  TopTools_IndexedDataMapOfShapeListOfShape owners;
+  TopExp::MapShapesAndAncestors(surface, TopAbs_EDGE, TopAbs_FACE, owners);
+  if (owners.Contains(edge)) {
+    for (const auto& x : owners.FindFromKey(edge)) {
+      require(f.IsNull() || f.IsSame(x), "that edge joins two faces; ExtractSrf the face you mean first");
+      f = TopoDS::Face(x);
+    }
+  }
+  if (f.IsNull()) {
+    TopTools_IndexedMapOfShape all;
+    TopExp::MapShapes(surface, TopAbs_FACE, all);
+    require(all.Extent() == 1, "pick an edge of the surface");
+    f = firstFace(surface);
+  }
   auto bs = faceNurbs(f);
   require(!bs.IsNull(), "this surface has no control points");
   double a0, a1, b0, b1, u0, u1, v0, v1;
@@ -2451,7 +2624,16 @@ TopoDS_Shape setSurfaceTangent(const TopoDS_Shape& surface, const TopoDS_Shape& 
   else setRow(false, nv, nv - 1);
   TopoDS_Face nf = BRepBuilderAPI_MakeFace(bs, Precision::Confusion()).Face();
   if (f.Orientation() == TopAbs_REVERSED) nf.Reverse();
-  return nf;
+  return withFaces(surface, {{f, nf}});
+}
+
+int openEdges(const TopoDS_Shape& s) {
+  TopTools_IndexedDataMapOfShapeListOfShape owners;
+  TopExp::MapShapesAndAncestors(s, TopAbs_EDGE, TopAbs_FACE, owners);
+  int n = 0;
+  for (int i = 1; i <= owners.Extent(); ++i)
+    if (owners(i).Extent() == 1 && !BRep_Tool::Degenerated(TopoDS::Edge(owners.FindKey(i)))) ++n;
+  return n;
 }
 
 FlatResult flatten(const TopoDS_Shape& surface, bool relax) {
@@ -3072,11 +3254,13 @@ TopoDS_Shape deform(const TopoDS_Shape& s, const Warp& warp, int minSpans) {
   // NURBS-convert the whole shape so every face's trims stay consistent with its new surface.
   BRepBuilderAPI_NurbsConvert nc(s, true);
   TopoDS_Shape ns = nc.Shape();
-  bool hasFaces = TopExp_Explorer(ns, TopAbs_FACE).More();
-  if (!hasFaces) {
+  // Curves on their own: one stays one, curves that meet end to end become one wire.
+  auto curves = [&](const TopoDS_Shape& part) -> TopoDS_Shape {
+    if (part.ShapeType() == TopAbs_VERTEX)
+      return BRepBuilderAPI_MakeVertex(P(warp(toVec(BRep_Tool::Pnt(TopoDS::Vertex(part)))))).Vertex();
     BRepBuilderAPI_MakeWire mw;
     std::vector<TopoDS_Edge> edges;
-    for (TopExp_Explorer e(ns, TopAbs_EDGE); e.More(); e.Next()) {
+    for (TopExp_Explorer e(part, TopAbs_EDGE); e.More(); e.Next()) {
       TopoDS_Edge ed = TopoDS::Edge(e.Current());
       auto bc = edgeNurbs(ed);
       if (bc.IsNull()) continue;
@@ -3095,14 +3279,15 @@ TopoDS_Shape deform(const TopoDS_Shape& s, const Warp& warp, int minSpans) {
     b.MakeCompound(comp);
     for (auto& e : edges) b.Add(comp, e);
     return comp;
-  }
+  };
+  if (!TopExp_Explorer(ns, TopAbs_FACE).More()) return curves(ns);
   Bnd_Box box;
   BRepBndLib::Add(s, box);
   double size = std::sqrt(box.SquareExtent());
-  BRepBuilderAPI_Sewing sew(std::max(1e-4, size * 1e-5));
-  int faces = 0;
-  for (TopExp_Explorer e(ns, TopAbs_FACE); e.More(); e.Next()) {
-    TopoDS_Face f = TopoDS::Face(e.Current());
+  Remake remake;
+  remake.tol = std::max(1e-4, size * 1e-5);
+  remake.loose = curves;
+  remake.face = [&](const TopoDS_Face& f) -> TopoDS_Shape {
     TopLoc_Location loc;
     Handle(Geom_BSplineSurface) bs = Handle(Geom_BSplineSurface)::DownCast(BRep_Tool::Surface(f, loc));
     require(!bs.IsNull(), "a face could not be turned into NURBS");
@@ -3111,32 +3296,9 @@ TopoDS_Shape deform(const TopoDS_Shape& s, const Warp& warp, int minSpans) {
     refineSurface(bs, minSpans);
     for (int i = 1; i <= bs->NbUPoles(); ++i)
       for (int j = 1; j <= bs->NbVPoles(); ++j) bs->SetPole(i, j, P(warp(toVec(bs->Pole(i, j)))));
-    sew.Add(retrimOn(f, bs, 1, 0, 1, 0));
-    ++faces;
-  }
-  sew.Perform();
-  TopoDS_Shape r = sew.SewedShape();
-  bool wasSolid = TopExp_Explorer(s, TopAbs_SOLID).More();
-  if (wasSolid && !TopExp_Explorer(r, TopAbs_SHELL).More()) {
-    // A one-face solid (a sphere) sews back to a bare face: wrap it in a shell again.
-    BRep_Builder b;
-    TopoDS_Shell sh;
-    b.MakeShell(sh);
-    for (TopExp_Explorer e(r, TopAbs_FACE); e.More(); e.Next()) b.Add(sh, e.Current());
-    sh.Closed(BRep_Tool::IsClosed(sh));
-    r = sh;
-  }
-  if (wasSolid) {
-    for (TopExp_Explorer e(r, TopAbs_SHELL); e.More(); e.Next()) {
-      BRepBuilderAPI_MakeSolid ms(TopoDS::Shell(e.Current()));
-      if (ms.IsDone()) {
-        TopoDS_Solid so = ms.Solid();
-        BRepLib::OrientClosedSolid(so);
-        return so;
-      }
-    }
-  }
-  return r;
+    return retrimOn(f, bs, 1, 0, 1, 0);
+  };
+  return remake(ns);
 }
 
 Warp twistWarp(const Vec3& a, const Vec3& b, double degrees, bool infinite) {
