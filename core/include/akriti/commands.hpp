@@ -51,6 +51,7 @@ struct InputSpec {
   std::string prompt;
   std::string defaultValue;              // used when the user presses Enter; empty = required
   bool lengthDefault = false;            // the default is a real size in mm, to be given in the file's unit
+  bool fixedDefault = false;             // Enter means this value, never what was answered last (a height equal to the width)
   bool asTyped = false;                  // Number: no length of the model (a size on paper, a ratio)
   double clickScale = 1;                 // Number: a click answers this many times its distance (diameter 2)
   bool repeat = false;                   // keep asking until Enter (polyline points, loft curves)
