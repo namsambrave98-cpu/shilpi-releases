@@ -304,11 +304,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 
 ### High
 
-- Box: Cube, EdgeMidpoint, Vertical and Enter for height = width are missing [High] - core/src/primitive_commands.cpp
-- Cylinder, Cone, TruncatedCone and Tube: no picture of the base circle while its radius is set, and Box no base rectangle: the preview needs the height [High] - core/src/primitive_commands.cpp
-- DirectionConstraint (None, Vertical, AroundCurve) is missing in Cylinder, Cone, TruncatedCone, Tube, Pyramid and TruncatedPyramid [High] - core/src/primitive_commands.cpp
-- TruncatedCone asks the top radius before the height, the other way round from Rhino; no Diameter for the top [High] - core/src/primitive_commands.cpp
-- Tube: WallThickness, a diameter for the second wall and a second circle outside the first are missing [High] - core/src/primitive_commands.cpp
+- DirectionConstraint: the round solids stand Vertical or go AroundCurve now; None (axis to the picked point) is missing, and Pyramid and TruncatedPyramid have neither [Medium] - core/src/primitive_commands.cpp
 - Ellipsoid: Corner, Diameter, FromFoci, MarkFoci, AroundCurve, its direction and a preview are missing; the Ellipse steps could be reused [High] - core/src/modelling_commands.cpp
 - Pyramid: Circumscribed, Edge, Star, turning the base, Solid=No and a preview are missing; the Polygon steps could be reused [High] - core/src/modelling_commands.cpp
 - PushPull: keeps the rest of an open polysurface now; dragging, preview, Extend mode, regions, curved faces, Direction and SetBasePoint are missing [High] - core/src/solid_edit_commands.cpp

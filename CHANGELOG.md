@@ -1,6 +1,13 @@
 # Changes
 
 ## Next
+- Added, as in Rhino: `Box` takes the width as the height on Enter, and has `Vertical`, `EdgeMidpoint` and `Cube`;
+  its base shows while the height is set.
+- Added: `Cylinder`, `Cone`, `TruncatedCone`, `Tube` and `Torus` can stand `Vertical` or go `AroundCurve`, and
+  show their base circle while its radius is set. `Tube` takes a second wall outside the first, its diameter,
+  or a `WallThickness`.
+- Changed: `TruncatedCone` asks the height before the top radius, as Rhino does (so a typed line is now
+  `TruncatedCone centre radius height topradius`), and takes a `TopDiameter`.
 - Added: previews in `Patch`, `RailRevolve`, `Drape`, `Fin`, `Ribbon`, `DevLoft` and the to-a-point, tapered and
   along-curve extrusions, `Spiral`, `Catenary` and `Parabola`.
 - Changed: `Conic` takes start, end, then apex (`Apex` gives the old order), and its last pick is a point the curve passes

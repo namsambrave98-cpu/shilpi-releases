@@ -138,8 +138,9 @@ TEST_CASE("A clicked second radius is measured from the centre") {
   CHECK(vol(d, s.lastCreated()[0]) == doctest::Approx(kPi * (100 - 64) * 20));
   d.clearSelection();
   s.start("TruncatedCone");
-  for (const Vec3& p : {Vec3{0, 0, 0}, Vec3{10, 0, 0}, Vec3{4, 0, 0}}) s.feedPoint(p);
+  for (const Vec3& p : {Vec3{0, 0, 0}, Vec3{10, 0, 0}}) s.feedPoint(p);
   s.feedText("30");
+  s.feedPoint({4, 0, 30});
   REQUIRE(s.status() == St::Done);
   CHECK(vol(d, s.lastCreated()[0]) == doctest::Approx(kPi * 30 / 3 * (100 + 40 + 16)));
   d.clearSelection();

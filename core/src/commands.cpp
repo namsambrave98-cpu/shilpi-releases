@@ -723,6 +723,7 @@ bool CommandSession::refusesNumber(const InputSpec& in, double value) {
 // What Enter answers at a prompt: what was last answered there, else the usual value. Scripts always
 // get the usual one, so that a script does the same every time.
 std::string CommandSession::usual(const InputSpec& in) const {
+  if (in.fixedDefault) return in.defaultValue;
   if (def_ && !scripted_ && !replaying_ && (in.kind == InputKind::Number || in.kind == InputKind::Integer)) {
     const auto it = rememberedNumbers().find(numberKey(*def_, in, doc_.state().units));
     if (it != rememberedNumbers().end()) return it->second;
@@ -1828,7 +1829,8 @@ CommandSession::Status CommandSession::finishWithDefaults() {
   while (status_ == Status::Collecting && guard++ < 64) {
     auto* in = currentInput();
     if (!in) break;
-    bool canEnter = !in->defaultValue.empty() || in->repeat || in->minCount == 0 ||
+    // A value that follows another (a height as the width) is taken only when Enter is really given.
+    bool canEnter = (!in->defaultValue.empty() && !in->fixedDefault) || in->repeat || in->minCount == 0 ||
                     (in->kind == InputKind::Objects && !repeatObjects_.empty());
     if (!canEnter) break;
     // Enter that doesn't move on (too few objects picked) would only repeat the same complaint: stop.

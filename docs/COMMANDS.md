@@ -34,7 +34,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `ApplyPlanarMapping` |  | All | Lay a texture on objects from one side, like a slide on a wall |
 | `ApplySphericalMapping` |  | All | Wrap a texture round objects like a map round a globe |
 | `ApplySurfaceMapping` |  | All | Lay a texture along each surface's own U and V |
-| `Arc` | A | All | Arc through three points; Center (centre, start, end or angle); Direction (ends and the direction at the start) |
+| `Arc` | A | All | Arc by centre, start and end or angle (Midpoint, Length); StartPoint (start, end, point on arc); ThroughPoint (start, point on arc, end); Direction (start, direction at the start, end) |
 | `ArcBlend` |  | All | Two arcs that join two curves at the ends you click, tangent to both |
 | `Area` |  | All | Area of surfaces, solids and closed flat curves |
 | `AreaCentroid` |  | All | Mark the area centroid of surfaces or closed flat curves with a point |
@@ -69,13 +69,13 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `BlockResetScale` | ResetBlock | All | Give blocks back the size they were made with |
 | `Boolean2Objects` |  | Model | Boolean of two objects, choosing which result to keep |
 | `BooleanDifference` | Difference, BD, Subtract | Model | Cut solids away from others |
-| `BooleanIntersection` | Intersection, BI | Model | Keep only the shared volume of two solids |
+| `BooleanIntersection` | Intersection, BI | Model | Keep only what the first set of solids shares with the second |
 | `BooleanSplit` |  | Model | Split solids into the parts inside and outside other objects |
 | `BooleanUnion` | Union, BU | Model | Join solids into one |
 | `Boss` |  | Model | Extrude flat closed curves into a solid and join them to it |
 | `Bounce` |  | Model | Path of a ray that bounces off surfaces |
 | `BoundingBox` | BBox | All | Make the box around objects and give its size |
-| `Box` | B | Model | Box: two corners of its base and a height, or 3Point, Diagonal or Center |
+| `Box` | B | Model | Box: two corners of its base and a height (Enter: as the width), or 3Point, Diagonal, Center, Vertical, EdgeMidpoint or Cube |
 | `BoxEdit` |  | All | Set the size, scale, position and rotation of objects by numbers |
 | `Bridge` |  | Model | Join two sets of faces, or two openings, by a tunnel |
 | `BringForward` |  | All | Draw flat objects one step further to the front |
@@ -95,7 +95,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `ChangeSpace` |  | All | Move objects from the model to the page through the active detail, or the other way |
 | `ChangeToCurrentLayer` |  | All | Move objects to the current layer |
 | `Check` |  | All | Check objects for bad geometry: validity, tolerance and open edges |
-| `Circle` | C | All | Circle by centre and radius (or diameter or circumference), by 2Point (the ends of a diameter) or by 3Point |
+| `Circle` | C | All | Circle by centre and radius (Diameter, Circumference, Area, Orientation), by 2Point, 3Point, Vertical, AroundCurve, FitPoints or Tangent (to two curves and a radius, or to three) |
 | `Clash` |  | Model | Find objects of two sets that touch, overlap or come too near |
 | `ClearAllObjectDisplayModes` |  | All | Show every object as the view does |
 | `ClearClippingSections` |  | Model | Stop clipping planes cutting the view being worked in, or every view |
@@ -122,7 +122,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `Commands` |  | All | Count the commands by group |
 | `ComputeVertexColors` |  | All | Colour a mesh's vertices from its object's colour or a slope |
 | `Cone` |  | Model | Cone with a point on a round base (2Point, 3Point, Diameter); Solid |
-| `Conic` |  | All | Conic from start to end, tangent to lines through an apex; rho 0.5 is a parabola |
+| `Conic` |  | All | Conic by start, end, apex (where the end tangents meet) and a point it passes through or rho (0.5: a parabola); Apex gives start, apex, end |
 | `Connect` |  | All | Bring two curves to the point where they meet |
 | `ConnectSrf` |  | All | Extend or trim two surfaces so they meet |
 | `ConstructGrids` |  | Model | Lay a grid on every patch of a network, to check before surfacing; tangled cells show red |
@@ -218,7 +218,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `DisableOsnap` |  | All | Turn object snaps on or off |
 | `Distance` | Dist | All | Distance between two points |
 | `Distribute` |  | All | Space three or more objects evenly between the outer two, or a set distance apart |
-| `Divide` |  | All | Mark points that split curves into equal lengths, by number of segments or by length |
+| `Divide` |  | All | Mark points that split curves into equal lengths, by number of segments or by Length: Split, MarkEnds, GroupOutput |
 | `DivideAlongCreases` |  | Model | Split surfaces where they fold |
 | `DivideMesh` |  | All | Every face into four, rounding the form (ZBrush Divide) |
 | `Domain` |  | All | The parameter range of a curve or surface |
@@ -354,7 +354,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `HatchScale` |  | All | Set the scale of hatches |
 | `HBar` |  | Model | Change a curve's direction at a point with a handle; the point stays |
 | `Heightfield` |  | All | A surface from an image's brightness (white is high) |
-| `Helix` |  | All | Helix around an axis, by radius and number of turns |
+| `Helix` |  | All | Helix by axis and radius (click where it starts): Vertical, Diameter, Turns or Pitch, Twist |
 | `Help` |  | All | Explain a command: Help <name> |
 | `Hide` |  | All | Hide objects (Show brings them back) |
 | `HideInDetail` |  | All | Hide objects in the active detail only |
@@ -365,7 +365,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `HistoryPurge` |  | All | Forget the history of objects: they stop following their inputs |
 | `HistoryUpdate` |  | All | Remake every object that has history from its inputs now |
 | `Hydrostatics` |  | Model | How a closed body floats: volume, centre and areas below a water level |
-| `Hyperbola` |  | All | One branch of a hyperbola by centre, vertex and an end point |
+| `Hyperbola` |  | All | One branch of a hyperbola by centre, focus and end; Vertex (centre, vertex, end), FromVertex (vertex, focus, end), FromFoci (both foci, end) |
 | `Hyperlink` |  | All | Tie a web address or a file to objects (empty takes it away) |
 | `IfcClass` | BimType | BIM | Give objects an IFC building element class |
 | `IgesImportOptions` |  | All | How IGES files are opened |
@@ -385,7 +385,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `InsertLineIntoCrv` |  | All | Replace a stretch of a curve by a straight line |
 | `InsertPoint` |  | Model | New points and edges where you click on a SubD or mesh |
 | `Inset` |  | Model | A smaller copy of faces inside them, joined to their sides |
-| `InterpCrv` | Interp | All | Smooth curve through points: Knots, AutoClose, PersistentClose, Close, Sharp, Undo |
+| `InterpCrv` | Interp | All | Smooth curve through points: Degree, Knots, StartTangent, EndTangent, AutoClose, PersistentClose, Close, Sharp, Undo |
 | `InterpCrvOnSrf` |  | All | A smooth curve through points, lying on a surface |
 | `Intersect` |  | All | Curves and points where objects meet |
 | `IntersectSelf` |  | All | Points where curves cross themselves |
@@ -406,9 +406,9 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `Level` | Storey | BIM | Put objects on a building level |
 | `LightProperties` |  | Model | Change lights: on or off, strength, colour, rim |
 | `LimitReferenceModel` |  | All | Show only the part of attached files and linked blocks that lies in a box, to keep big ones light |
-| `Line` | L | All | Straight line: two points, or BothSides, Vertical, Angled or Bisector |
+| `Line` | L | All | Straight line: two points, or BothSides, Vertical, Angled, Bisector, Perpendicular, Tangent, Normal, FourPoint or Extension |
 | `LinearLight` |  | Model | A line that shines, such as a tube or an LED strip |
-| `Lines` |  | All | Separate straight lines: each click pair after the first continues from the last end |
+| `Lines` |  | All | Separate straight lines, each starting where the last ended: Close, Undo. Esc keeps what is drawn |
 | `LineThroughPt` |  | All | Best-fit line through point objects |
 | `Linetype` |  | All | Make or change a linetype: dash, gap, dash, gap ... in mm (0 is a dot) |
 | `List` |  | All | Everything about the geometry: degrees, control points, knots, weights, trims |
@@ -445,10 +445,10 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `MaxViewport` |  | All | Show the active view alone, or all four again |
 | `Merge2MeshFaces` |  | All | Merge two mesh triangles that share an edge into one quad |
 | `MergeAllCoplanarFaces` | MergeAllFaces | Model | Merge every pair of neighbouring faces that lie in one plane |
-| `MergeAllEdges` |  | All | Merge edges and faces that meet smoothly, so polysurfaces have fewer pieces |
+| `MergeAllEdges` |  | All | Merge every run of edges that meet smoothly, so polysurfaces have fewer edges |
 | `MergeCoplanarFace` | MergeFace | Model | Make neighbouring faces that lie in one plane a single face |
 | `MergeCrv` | MergeCurves | All | Make touching curves one curve without joints |
-| `MergeEdge` |  | All | Merge edges that run smoothly along the same faces into single edges |
+| `MergeEdge` |  | All | Merge an edge with those that run smoothly on from it |
 | `MergeFaces` |  | Model | Make picked faces that lie on one surface, flat or round, a single face |
 | `MergeSrf` |  | All | Make two untrimmed surfaces that share an edge into one surface |
 | `Mesh` | M2 | All | Make a mesh from surfaces, polysurfaces and solids |
@@ -490,7 +490,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `MoveTargetToObjects` |  | All | Centre the active view on the selected objects |
 | `MoveUntrimmedEdge` |  | Model | Move an edge of untrimmed surfaces; the control points further in stay |
 | `MoveUntrimmedFace` |  | Model | Move a face of untrimmed surfaces; the control points of its neighbours follow at the joints |
-| `MoveUVN` |  | All | Move a surface's control point along the surface's own directions |
+| `MoveUVN` |  | All | Move control points along the curve's or surface's own directions |
 | `MultiPipe` |  | Model | One smooth SubD pipe round a network of curves |
 | `NamedPosition` |  | All | Remember where objects are under a name, and put them back there |
 | `NamedView` |  | All | Save, Restore, Delete or List named views (kept in the file) |
@@ -545,13 +545,13 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `PointDeviation` |  | All | How far points are from a surface, curve or mesh |
 | `PointGrid` |  | All | Grid of point objects on the construction plane |
 | `PointLight` |  | Model | A light that shines all round |
-| `Points` |  | All | Place several point objects, one per click |
+| `Points` |  | All | Place several point objects, one per click. Esc keeps those placed |
 | `PointsFromUV` |  | Model | Points on a surface at U and V values |
 | `PointsOff` |  | All | Hide control points (F11) |
 | `PointsOn` |  | All | Show control points of the selected curves and surfaces (F10) |
 | `Polygon` | Pol | All | Regular polygon: by centre (Circumscribed or not), by one Edge, or a Star |
 | `PolygonCount` |  | All | Count the mesh faces of objects, or of the shading of surfaces |
-| `Polyline` | PL, Pline | All | Connected straight segments |
+| `Polyline` | PL, Pline | All | Connected straight segments: Close, Undo, PersistentClose |
 | `PolylineOnMesh` |  | All | Polyline that lies on a mesh, by clicking points on it |
 | `PrevViewport` |  | All | Make the previous view active |
 | `Project` |  | All | Project curves onto surfaces along the construction plane normal |
@@ -811,7 +811,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `ShrinkTrimmedSrf` |  | All | Shrink a trimmed surface's underlying surface to its trims |
 | `ShrinkTrimmedSrfToEdge` |  | All | Cut a trimmed surface's underlying surface down to its trim edges |
 | `ShrinkWrap` |  | Model | One closed mesh round surfaces, solids and meshes, whatever holes or overlaps they have |
-| `Silhouette` |  | All | Outline curves of objects as seen along the construction plane normal |
+| `Silhouette` |  | All | Outline curves of objects as seen in the view |
 | `SimplifyCrv` |  | All | Replace curve pieces that are really straight or circular with true lines and arcs |
 | `Slab` | Floor | All | Slab from a closed curve, going down from the current level |
 | `Slide` |  | Model | Slide edges over the faces beside them |
@@ -894,7 +894,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `Trim` | Tr | All | Cut curves or surfaces at cutting objects and remove the picked parts |
 | `TruncatedCone` |  | Model | Cone with a flat top on a round base (2Point, 3Point, Diameter); Solid |
 | `TruncatedPyramid` |  | Model | Pyramid with a flat top on a regular polygon base |
-| `Tube` |  | Model | Hollow cylinder by outer and inner radius (2Point, 3Point, Diameter); BothSides |
+| `Tube` |  | Model | Hollow cylinder by two radii, or one and WallThickness (2Point, 3Point, Diameter, Vertical, AroundCurve); BothSides |
 | `TweenCurves` |  | All | Curves in between two curves |
 | `TweenSurfaces` |  | Model | Surfaces in between two surfaces |
 | `Twist` |  | All | Twist objects about an axis, more towards the axis end; Infinite=Yes goes on twisting past both ends |
@@ -912,7 +912,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `Unlock` |  | All | Unlock every locked object |
 | `UnlockSelected` |  | All | Unlock some of the locked objects |
 | `UnpackTextures` |  | All | Every face shows the whole picture again |
-| `UnrollSrf` | Unroll, UnrollSrfUV | All | Lay flat, cylindrical or conical surfaces flat on the XY plane, beside them |
+| `UnrollSrf` | Unroll, UnrollSrfUV | All | Lay surfaces that unroll without stretching (flat, cylinder, cone, straight lofts) flat on the XY plane, beside them |
 | `Untrim` |  | All | Remove every trim of a surface (back to its full underlying surface) |
 | `UntrimAll` |  | All | Remove every trim from every face of surfaces and polysurfaces |
 | `UntrimBorder` |  | Model | Take away one trimmed border of a surface: a hole, or the outside |

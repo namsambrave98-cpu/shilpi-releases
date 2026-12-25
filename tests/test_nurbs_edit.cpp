@@ -721,7 +721,7 @@ TEST_CASE("NetworkSrf holds every curve") {
 }
 
 TEST_CASE("Whatever makes a surface, .3dm takes it out and back in") {
-  for (std::string l : {"SrfPt 0,0 50,5 60,40,10 0,40", "OffsetSrf # 5", "Patch #c #k enter 10", "Pipe #c 4", "TruncatedCone 0,0 20 5 40", "Torus 0,0 40 10", "Sphere 0,0,0 20",
+  for (std::string l : {"SrfPt 0,0 50,5 60,40,10 0,40", "OffsetSrf # 5", "Patch #c #k enter 10", "Pipe #c 4", "TruncatedCone 0,0 20 40 5", "Torus 0,0 40 10", "Sphere 0,0,0 20",
                         "ExtrudeCrvToPoint #c enter 20,0,50 No", "EdgeSrf #c #k enter"}) {
     CAPTURE(l);
     Document d;
