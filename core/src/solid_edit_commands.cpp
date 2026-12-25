@@ -11,12 +11,15 @@
 #include <akriti/surfaces.hpp>
 
 #include <BRepAdaptor_Surface.hxx>
+#include <BRepAlgoAPI_BuilderAlgo.hxx>
 #include <BRepAlgoAPI_Common.hxx>
 #include <BRepAlgoAPI_Cut.hxx>
 #include <BRepAlgoAPI_Fuse.hxx>
 #include <BRepAlgoAPI_Splitter.hxx>
 #include <BRepBuilderAPI_MakeFace.hxx>
 #include <BRepBuilderAPI_Sewing.hxx>
+#include <BRepClass3d_SolidClassifier.hxx>
+#include <BRepClass3d_SolidExplorer.hxx>
 #include <BRepExtrema_DistShapeShape.hxx>
 #include <BRepFilletAPI_MakeChamfer.hxx>
 #include <BRepFilletAPI_MakeFillet.hxx>
@@ -235,6 +238,46 @@ TopoDS_Shape unified(const TopoDS_Shape& s, const TopTools_IndexedMapOfShape* on
     if (x.More() && s.ShapeType() == TopAbs_SOLID) r = x.Current();
   }
   return r;
+}
+
+// A flat face of an open polysurface pushed by a vector: the face goes with it and walls follow round
+// its border. Where a wall falls on a face that is there already (a box without a floor made lower),
+// both go, so the faces around it are shortened.
+TopoDS_Shape pushedOpen(const TopoDS_Shape& s, const TopoDS_Face& f, const Vec3& by, double tol) {
+  BRepPrimAPI_MakePrism mk(f, occ::V(by));
+  const TopoDS_Shape bar = mk.Shape(), start = mk.FirstShape();
+  BRep_Builder b;
+  TopoDS_Compound rest, walls;
+  b.MakeCompound(rest), b.MakeCompound(walls);
+  int others = 0;
+  for (auto& g : facesOf(s))
+    if (!g.IsSame(f)) b.Add(rest, g), ++others;
+  for (auto& g : facesOf(bar))
+    if (!g.IsSame(start) && !g.IsSame(f)) b.Add(walls, g);
+  if (!others) return bar;
+  BRepAlgoAPI_BuilderAlgo fuse;
+  TopTools_ListOfShape both;
+  both.Append(rest), both.Append(walls);
+  fuse.SetArguments(both);
+  fuse.Build();
+  if (!fuse.IsDone() || fuse.HasErrors()) throw GeometryError("the face could not be pushed");
+  TopTools_IndexedMapOfShape pieces;
+  TopExp::MapShapes(fuse.Shape(), TopAbs_FACE, pieces);
+  BRepBuilderAPI_Sewing sew(tol);
+  int kept = 0;
+  for (int i = 1; i <= pieces.Extent(); ++i) {
+    gp_Pnt p;
+    if (!BRepClass3d_SolidExplorer::FindAPointInTheFace(TopoDS::Face(pieces(i)), p)) throw GeometryError("the face could not be pushed");
+    const TopoDS_Shape probe = geom::point(occ::toVec(p)).shape;
+    const bool old = geom::distance(rest, probe) < 1e-6, made = geom::distance(walls, probe) < 1e-6;
+    if (old && made) continue;
+    if (old && BRepClass3d_SolidClassifier(bar, p, 1e-6).State() == TopAbs_IN)
+      throw GeometryError("the face would run through other faces of the object; use a shorter distance");
+    sew.Add(pieces(i)), ++kept;
+  }
+  if (!kept) throw GeometryError("nothing would be left of the object");
+  sew.Perform();
+  return unified(sew.SewedShape());
 }
 
 // Points on a net over a surface, by even parameters.
@@ -528,7 +571,8 @@ void registerSolidEditCommands(CommandRegistry& r) {
               if (std::abs(d) < 1e-9) throw GeometryError("the distance is zero");
               const Vec3 n = flatPlane(f).normal();
               const TopoDS_Shape s = c.doc().get(id)->shape, bar = BRepPrimAPI_MakePrism(f, occ::V(n * d)).Shape();
-              if (!isSolid(*c.doc().get(id))) return put(c, id, bar, "push");
+              // One open surface becomes a block; an open polysurface keeps its other faces.
+              if (!isSolid(*c.doc().get(id))) return put(c, id, pushedOpen(s, f, n * d, tolOf(c.doc())), "push");
               TopoDS_Shape out = d > 0 ? BRepAlgoAPI_Fuse(s, bar).Shape() : BRepAlgoAPI_Cut(s, bar).Shape();
               out = unified(out);
               std::vector<TopoDS_Shape> solids;

@@ -1,4 +1,5 @@
 // Edges between faces: counting, joining, letting go. See akriti/nurbs.hpp.
+#include <akriti/work.hpp>
 #include <akriti/mesh.hpp>
 #include <akriti/geometry.hpp>
 #include <akriti/nurbs.hpp>
@@ -116,7 +117,8 @@ TopoDS_Shape joinSurfaces(const std::vector<TopoDS_Shape>& parts, double tol, bo
     faces += faceCount(p);
     joins += countEdges(p).joined + countEdges(p).nonManifold;
   }
-  sew.Perform();
+  sew.Perform(work::Progress().range());
+  work::check();
   const TopoDS_Shape s = sew.SewedShape();
   if (s.IsNull() || faceCount(s) != faces) throw GeometryError("these surfaces could not be joined without losing one");
   if (history)

@@ -2,6 +2,7 @@
 #include <akriti/geometry.hpp>
 #include <akriti/io.hpp>
 #include <akriti/mesh.hpp>
+#include <akriti/reverse.hpp>
 #include <akriti/tessellate.hpp>
 
 #include <doctest.h>
@@ -367,4 +368,26 @@ TEST_CASE("Every command survives being given a mesh") {
   }
   if (std::getenv("AKRITI_LIST")) for (auto& n : took) std::printf("%s ", n.c_str());
   CHECK((only || took.size() > 60));
+}
+
+TEST_CASE("Mending crossing faces leaves the mesh's own open border open") {
+  // an open sheet with one point pushed through its neighbours
+  Mesh m;
+  const int n = 30;
+  for (int j = 0; j <= n; ++j)
+    for (int i = 0; i <= n; ++i) m.v.push_back({double(i), double(j), 0.3 * std::sin(i * 0.4) * std::cos(j * 0.4)});
+  auto id = [&](int i, int j) { return j * (n + 1) + i; };
+  for (int j = 0; j < n; ++j)
+    for (int i = 0; i < n; ++i) m.f.push_back({id(i, j), id(i + 1, j), id(i + 1, j + 1)}), m.f.push_back({id(i, j), id(i + 1, j + 1), id(i, j + 1)});
+  m.v[std::size_t(id(19, 15))].z = 1.5;
+  m.v[std::size_t(id(15, 15))] = {19.3, 15.2, 0.6};
+  REQUIRE(reverse::examine(m).crossing > 0);
+  reverse::Repairs how;
+  how.holes = false;
+  const Mesh out = reverse::repair(m, how);
+  const reverse::Health h = reverse::examine(out);
+  CHECK(h.holes == 1);   // the rim of the sheet, still open
+  CHECK(h.shells == 1);
+  CHECK(h.crossing == 0);
+  CHECK(mesh::area(out) == doctest::Approx(mesh::area(m)).epsilon(0.02));
 }

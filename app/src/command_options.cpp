@@ -2,6 +2,7 @@
 // many, in a window; and the live preview of what the command will do at the cursor.
 #include "app.hpp"
 
+#include <akriti/trace.hpp>
 #include <akriti/drafting.hpp>
 #include <akriti/geometry.hpp>
 #include <akriti/tessellate.hpp>
@@ -283,6 +284,8 @@ void App::optionWindow() {
     for (auto& o : session_.options())
       if (optionWidget(o, width)) break;  // the list may have changed
     in = session_.currentInput();
+    // Why nothing shows: a loft that cannot close, corners too tight for a section.
+    if (in && in->review && !previewNow_.label.empty() && previewNow_.shapes.empty() && previewNow_.moved.empty()) ImGui::TextWrapped("%s", previewNow_.label.c_str());
     if (in && (in->kind != InputKind::Point || in->minCount == 0)) {
       ImGui::Separator();
       if (ImGui::Button("OK", {width * 0.45f, 0})) session_.enter();
@@ -296,37 +299,86 @@ void App::optionWindow() {
 
 // ---- live previews ----------------------------------------------------------------------------
 
+namespace {
+// Does the map keep straight lines straight, as far as a box tells?
+bool straightMap(const std::function<Vec3(const Vec3&)>& map, const BBox& b) {
+  if (!b.valid()) return true;
+  const Vec3 d = b.max - b.min, o = map(b.min), x = map(b.min + Vec3{d.x, 0, 0}) - o, y = map(b.min + Vec3{0, d.y, 0}) - o, z = map(b.min + Vec3{0, 0, d.z}) - o;
+  for (const Vec3 t : {Vec3{1, 1, 1}, Vec3{0.5, 0.5, 0.5}, Vec3{0.3, 0, 0}, Vec3{0, 0.3, 0}, Vec3{0, 0, 0.3}, Vec3{0.8, 0.2, 0.6}})
+    if ((map(b.min + Vec3{d.x * t.x, d.y * t.y, d.z * t.z}) - (o + x * t.x + y * t.y + z * t.z)).length() > 1e-6 * (1 + b.diagonal())) return false;
+  return true;
+}
+}  // namespace
+
 // What the running command would make with the cursor's point as the answer. Worked out once a
 // frame and shown in every view.
 std::vector<render::OverlayLine> App::commandPreview() const {
-  if (previewFrame_ == ImGui::GetFrameCount()) return previewKept_;
-  previewFrame_ = ImGui::GetFrameCount();
-  previewKept_.clear();
-  previewNow_ = {};
   auto& s = const_cast<CommandSession&>(session_);
   auto* in = s.currentInput();
-  if (!in) return {};
+  previewFrame_ = ImGui::GetFrameCount();
+  if (!in) {
+    previewKept_.clear(), previewNow_ = {}, previewKey_.clear();
+    return {};
+  }
   const Color c{220, 60, 40}, soft{120, 120, 120};
-  const bool point = in->kind == InputKind::Point;
+  const bool point = in->kind == InputKind::Point, number = in->kind == InputKind::Number;
   const Plane kept = s.cplane;
   if (point && hoverView_ >= 0) s.cplane = views_[hoverView_].cam.cplane();
-  auto pv = s.preview(point && hoverValid_ ? std::optional<Vec3>(hoverSnap_.point) : std::nullopt);
+  // The rubber band costs nothing and always follows the mouse.
+  std::vector<render::OverlayLine> band;
+  if (point && in->rubberBand && hoverValid_)
+    if (auto from = in->from ? in->from : s.lastPoint()) band.push_back({*from, hoverSnap_.point, soft});
+  // A figure shown with the mouse: the line it is measured on.
+  const bool measuring = number && hoverValid_ && s.measured(hoverSnap_.point).has_value();
+  if (measuring)
+    if (auto from = in->from ? in->from : s.lastPoint()) band.push_back({*from, hoverSnap_.point, soft});
+  auto with = [&] {
+    auto all = band;
+    all.insert(all.end(), previewKept_.begin(), previewKept_.end());
+    return all;
+  };
+  // What the preview depends on. The same again is not worked out again.
+  std::string key;
+  auto add = [&](const void* p, std::size_t n) { key.append(static_cast<const char*>(p), n); };
+  auto num = [&](auto v) { add(&v, sizeof v); };
+  num(s.stamp()), num(doc_.changeCounter()), num(s.answered()), num(s.pendingPoints().size()), num(s.pendingObjects().size());
+  for (auto id : s.pendingObjects()) num(id);
+  for (auto& o : s.options()) key += o.name + '=' + o.value + ';';
+  const std::string question = key;  // all but where the mouse and the view are
+  num(s.cplane.origin), num(s.cplane.xAxis), num(s.cplane.yAxis), num(hoverView_), num(activeView_);
+  if ((point && hoverValid_) || measuring) num(hoverSnap_.point);
+  const ImVec2 moved = ImGui::GetIO().MouseDelta;
+  if (moved.x != 0 || moved.y != 0) previewMoved_ = ImGui::GetTime();
+  if (question != previewQuestion_) previewQuestion_ = question, previewKept_.clear(), previewNow_ = {}, previewKey_.clear();
+  // A preview that is slow to make waits until the mouse rests; a very slow one is made once per question.
+  const bool wait = (previewCost_ > 0.1 && ImGui::GetTime() - previewMoved_ < 0.25) || (previewCost_ > 1.5 && !previewKey_.empty());
+  if (key == previewKey_ || wait) {
+    s.cplane = kept;
+    return with();
+  }
+  previewKey_ = key;
+  previewKept_.clear();
+  previewNow_ = {};
+  const double began = trace::Timer::now();
+  struct Took {
+    double began;
+    double& cost;
+    ~Took() { cost = (trace::Timer::now() - began) / 1000; }
+  } took{began, previewCost_};
+  auto pv = s.preview((point || number) && hoverValid_ ? std::optional<Vec3>(hoverSnap_.point) : std::nullopt);
   s.cplane = kept;
   auto& out = previewKept_;
-  // The rubber band, and the points of a list so far.
-  if (point && in->rubberBand && hoverValid_) {
-    const auto& pend = s.pendingPoints();
-    if (auto from = in->from ? in->from : s.lastPoint()) out.push_back({*from, hoverSnap_.point, soft});
-    (void)pend;
-  }
-  if (!pv) return out;
+  if (!pv) return with();
   previewNow_ = *pv;
   // Objects drawn where they would land: their own edges while that is quick, then boxes.
   std::size_t budget = 80000;
   for (auto& [id, map] : pv->moved) {
     if (out.size() > 200000) break;
     auto it = cache_.entries().find(refObject(id));
-    if (it == cache_.entries().end() || !it->second.mesh) continue;
+    if (it == cache_.entries().end() || !it->second.mesh) {
+      previewKey_.clear();  // not drawn yet: look again next time
+      continue;
+    }
     const DisplayMesh& m = *it->second.mesh;
     std::size_t n = 0;
     for (auto& pl : m.edgePolylines) n += pl.size();
@@ -346,13 +398,26 @@ std::vector<render::OverlayLine> App::commandPreview() const {
       continue;
     }
     budget -= n;
-    for (auto& pl : m.edgePolylines)
+    const bool bends = !straightMap(map, m.box);
+    // A straight edge under a bending map is drawn in as many pieces as its curve asks for.
+    std::function<void(const Vec3&, const Vec3&, const Vec3&, const Vec3&, int)> piece = [&](const Vec3& a, const Vec3& b, const Vec3& A, const Vec3& B, int more) {
+      const Vec3 h = (a + b) * 0.5, H = map(h);
+      if (more > 3 || (more > 0 && (H - (A + B) * 0.5).length() > 2e-3 * (B - A).length())) {
+        piece(a, h, A, H, more - 1), piece(h, b, H, B, more - 1);
+        return;
+      }
+      out.push_back({A, B, c});
+    };
+    const double fine = m.box.diagonal() / 60;
+    for (auto& pl : m.edgePolylines) {
+      Vec3 prev;
       for (std::size_t i = 0; i < pl.size(); ++i) {
-        static thread_local Vec3 prev;
-        Vec3 q = map(pl[i]);
-        if (i) out.push_back({prev, q, c});
+        const Vec3 q = map(pl[i]);
+        if (i && bends && (pl[i] - pl[i - 1]).length() > fine) piece(pl[i - 1], pl[i], prev, q, 5);
+        else if (i) out.push_back({prev, q, c});
         prev = q;
       }
+    }
   }
   auto drawShape = [&](const TopoDS_Shape& sh) {
     if (sh.IsNull()) return;
@@ -367,7 +432,7 @@ std::vector<render::OverlayLine> App::commandPreview() const {
     } catch (...) {
     }
   }
-  return out;
+  return with();
 }
 
 // The figure beside the cursor: a factor, an angle, a count.

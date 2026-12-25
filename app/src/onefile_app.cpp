@@ -5,6 +5,7 @@
 #include "reverse_panel.hpp"
 #include "settings.hpp"
 
+#include <akriti/work.hpp>
 #include <akriti/units.hpp>
 #include <akriti/annotation.hpp>
 #include <akriti/draft/file.hpp>
@@ -406,7 +407,13 @@ bool App::saveDocument(bool saveAs) {
   // The 3D side saves a Rhino file, the drafting side a DWG.
   const bool drafting = persona_ == Persona::Draft;
   const std::string mine = drafting ? files_.drawing : files_.model;
-  if (!saveAs && !mine.empty()) return writeProject(mine);
+  // Saving runs beside the window too, but is never stopped half way.
+  auto write = [&](const std::string& to) {
+    bool whole = false;
+    work::run("Saving " + u8text(u8path(to).filename()), [&] { whole = writeProject(to); }, work::Stop::No);
+    return whole;
+  };
+  if (!saveAs && !mine.empty()) return write(mine);
   const FileFilter rhino{"Rhino 7 and newer", {"3dm"}}, akr{AK_APP_NAME, {"akr"}}, dwg{"AutoCAD and GstarCAD 2018 drawing", {"dwg"}},
       dxf{"DXF", {"dxf"}};
   const std::vector<FileFilter> filters = drafting ? std::vector<FileFilter>{dwg, dxf, rhino, akr} : std::vector<FileFilter>{rhino, akr, dwg, dxf};
@@ -420,7 +427,7 @@ bool App::saveDocument(bool saveAs) {
     return false;
   }
   if (const std::string e = endingOf(to); !modelFile(e) && !drawingFile(e)) to += ending;
-  return writeProject(to);
+  return write(to);
 }
 
 void App::openFile(const std::string& path, bool importing) {
@@ -480,6 +487,7 @@ bool App::openProject(const std::string& path, bool replace) {
     bool hasDrawing = false;
     WorkFiles files;
     try {
+      work::run("Opening " + u8text(u8path(path).filename()), [&] {
       std::map<std::string, std::string> packed;
       if (kind == ".3dm") packed = io::read3dmExtras(from);
       if (kind == ".3dm" && !packed.count("doc")) {
@@ -515,6 +523,10 @@ bool App::openProject(const std::string& path, bool replace) {
         if (packed["drawingHash"] == std::to_string(hashOf(beside))) twin = beside;
       }
       if (!twin.empty()) files.drawing = twin, files.drawingHash = hashOf(twin);
+      });
+    } catch (const work::Cancelled&) {
+      print("Opening " + u8text(u8path(path).filename()) + " was cancelled");
+      return false;
     } catch (const std::exception& e) {
       print("Could not open " + u8text(u8path(path).filename()) + ": " + e.what());
       return false;

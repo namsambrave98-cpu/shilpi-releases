@@ -1,6 +1,8 @@
 // Selection commands (SelCrv, SelSrf, SelLayer, SelDup, SelBoundary ...). Like Rhino,
 // each adds what it finds to the current selection and says how many it added.
 #include <akriti/commands.hpp>
+#include <akriti/mesh.hpp>
+#include <akriti/subd.hpp>
 
 #include "command_helpers.hpp"
 
@@ -16,11 +18,14 @@
 #include <TopoDS_Wire.hxx>
 #include <BRep_Tool.hxx>
 #include <GProp_GProps.hxx>
+#include <Standard_Failure.hxx>
 #include <Geom_Plane.hxx>
 #include <TopExp.hxx>
 #include <TopTools_IndexedDataMapOfShapeListOfShape.hxx>
+#include <TopTools_IndexedMapOfShape.hxx>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <map>
@@ -168,25 +173,200 @@ bool plainCurve(const Object& o) {
   return !o.annotation && !(o.drafting && !o.drafting->hatch.empty()) && o.kind() == GeomKind::Curve;
 }
 
-// A fingerprint for spotting duplicates: kind, rounded box and size measures.
-std::string fingerprint(const Object& o) {
-  auto r = [](double v) {
-    char b[32];
-    std::snprintf(b, sizeof b, "%.5g", std::abs(v) < 1e-9 ? 0.0 : v);
-    return std::string(b);
+// ---- duplicates: the same geometry in the same place, within the file's tolerance
+
+// What an object is compared by. A SubD shown flat counts as the smooth form it stands for.
+struct Look {
+  ObjectId id = kNoObject;
+  ObjectPtr o;
+  TopoDS_Shape shape;
+  BBox box;
+};
+
+bool alike(const BBox& a, const BBox& b, double tol) {
+  if (!a.valid() || !b.valid()) return a.valid() == b.valid();
+  // Boxes of one form made in two ways differ a little; what lies in them decides.
+  const double slack = 2 * tol + 1e-5 * std::max(a.diagonal(), b.diagonal());
+  return (a.min - b.min).length() <= slack && (a.max - b.max).length() <= slack;
+}
+
+// Vertices and faces, in any order, and faces from any corner on.
+bool sameMesh(const Mesh& a, const Mesh& b, double tol) {
+  if (a.f.size() != b.f.size()) return false;
+  // Places of both, the same number where they lie within the tolerance.
+  const double cell = std::max(2 * tol, 1e-9);
+  std::map<std::array<long long, 3>, std::vector<int>> cells;
+  std::vector<Vec3> places;
+  auto key = [&](const Vec3& p) { return std::array<long long, 3>{std::llround(p.x / cell), std::llround(p.y / cell), std::llround(p.z / cell)}; };
+  auto find = [&](const Vec3& p) {
+    const auto k = key(p);
+    int best = -1;
+    double d = tol;
+    for (int x = -1; x <= 1; ++x)
+      for (int y = -1; y <= 1; ++y)
+        for (int z = -1; z <= 1; ++z)
+          if (auto it = cells.find({k[0] + x, k[1] + y, k[2] + z}); it != cells.end())
+            for (int i : it->second)
+              if (const double q = (places[std::size_t(i)] - p).length(); q <= d) d = q, best = i;
+    return best;
   };
-  BBox b = geom::boundingBox(o.shape, true);
-  std::string f = std::to_string(int(o.kind())) + "|" + r(b.min.x) + "," + r(b.min.y) + "," + r(b.min.z) + "|" +
-                  r(b.max.x) + "," + r(b.max.y) + "," + r(b.max.z);
-  switch (o.kind()) {
-    case GeomKind::Curve: f += "|" + r(geom::length(o.shape)); break;
-    case GeomKind::Surface:
-    case GeomKind::PolySurface: f += "|" + r(geom::area(o.shape)); break;
-    case GeomKind::Solid: f += "|" + r(geom::volume(o.shape)) + "|" + r(geom::area(o.shape)); break;
-    default: break;
+  std::vector<int> atA, atB;
+  for (auto& p : a.v) {
+    int i = find(p);
+    if (i < 0) i = int(places.size()), places.push_back(p), cells[key(p)].push_back(i);
+    atA.push_back(i);
   }
-  if (o.annotation) f += "|" + o.annotation->kind + "|" + o.annotation->text;
-  return f;
+  for (auto& p : b.v) atB.push_back(find(p));
+  auto faces = [](const Mesh& m, const std::vector<int>& at) {
+    std::vector<std::vector<int>> r;
+    for (auto& f : m.f) {
+      std::vector<int> c;
+      for (int k = 0; k < f.size(); ++k) c.push_back(at[std::size_t(f[k])]);
+      std::sort(c.begin(), c.end());
+      r.push_back(std::move(c));
+    }
+    std::sort(r.begin(), r.end());
+    return r;
+  };
+  return faces(a, atA) == faces(b, atB);
+}
+
+std::vector<TopoDS_Shape> partsOf(const TopoDS_Shape& s, TopAbs_ShapeEnum what) {
+  TopTools_IndexedMapOfShape m;
+  TopExp::MapShapes(s, what, m);
+  std::vector<TopoDS_Shape> r;
+  for (int i = 1; i <= m.Extent(); ++i) r.push_back(m(i));
+  return r;
+}
+
+// Places on an edge, close enough together that a bend cannot hide between them.
+std::vector<Vec3> along(const TopoDS_Shape& edge) {
+  std::vector<Vec3> r;
+  const TopoDS_Edge& e = TopoDS::Edge(edge);
+  if (BRep_Tool::Degenerated(e)) return r;
+  BRepAdaptor_Curve c(e);
+  const int n = c.GetType() == GeomAbs_Line ? 2 : c.GetType() == GeomAbs_BSplineCurve ? std::clamp(4 * (c.NbKnots() - 1), 8, 200) : 16;
+  for (int k = 0; k <= n; ++k) r.push_back(occ::toVec(c.Value(c.FirstParameter() + (c.LastParameter() - c.FirstParameter()) * k / n)));
+  return r;
+}
+// Places on the surface of a face; with `inside`, only those that its trims leave.
+std::vector<Vec3> over(const TopoDS_Shape& face, bool inside) {
+  const TopoDS_Face& f = TopoDS::Face(face);
+  double u0, u1, v0, v1;
+  BRepTools::UVBounds(f, u0, u1, v0, v1);
+  BRepAdaptor_Surface s(f, false);
+  const bool free = s.GetType() == GeomAbs_BSplineSurface;
+  const int nu = free ? std::clamp(3 * (s.NbUKnots() - 1), 7, 40) : 7, nv = free ? std::clamp(3 * (s.NbVKnots() - 1), 7, 40) : 7;
+  std::vector<Vec3> r;
+  for (int i = 0; i < nu; ++i)
+    for (int k = 0; k < nv; ++k) {
+      const gp_Pnt p = s.Value(u0 + (u1 - u0) * (i + 0.5) / nu, v0 + (v1 - v0) * (k + 0.5) / nv);
+      if (inside && BRepClass_FaceClassifier(f, p, 1e-6).State() != TopAbs_IN) continue;
+      r.push_back(occ::toVec(p));
+    }
+  return r;
+}
+
+// A copy: the same parts in the same order, each in its place. Quick, and what nearly every duplicate is.
+bool sameParts(const TopoDS_Shape& a, const TopoDS_Shape& b, double tol) {
+  auto close = [tol](const std::vector<Vec3>& x, const std::vector<Vec3>& y) {
+    if (x.size() != y.size()) return false;
+    for (std::size_t i = 0; i < x.size(); ++i)
+      if ((x[i] - y[i]).length() > tol) return false;
+    return true;
+  };
+  for (auto what : {TopAbs_VERTEX, TopAbs_EDGE, TopAbs_FACE}) {
+    const auto x = partsOf(a, what), y = partsOf(b, what);
+    if (x.size() != y.size()) return false;
+    for (std::size_t i = 0; i < x.size(); ++i) {
+      if (what == TopAbs_VERTEX) {
+        if ((occ::toVec(BRep_Tool::Pnt(TopoDS::Vertex(x[i]))) - occ::toVec(BRep_Tool::Pnt(TopoDS::Vertex(y[i])))).length() > tol) return false;
+      } else if (what == TopAbs_EDGE ? !close(along(x[i]), along(y[i])) : !close(over(x[i], false), over(y[i], false))) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+// The same form made another way (a line drawn from its other end, a box from another corner):
+// every place on each lies on the other.
+bool sameForm(const TopoDS_Shape& a, const TopoDS_Shape& b, double tol) {
+  const auto fa = partsOf(a, TopAbs_FACE), fb = partsOf(b, TopAbs_FACE), ea = partsOf(a, TopAbs_EDGE), eb = partsOf(b, TopAbs_EDGE);
+  if (fa.empty() != fb.empty() || ea.empty() != eb.empty()) return false;
+  if (ea.empty()) {   // points
+    const auto va = partsOf(a, TopAbs_VERTEX), vb = partsOf(b, TopAbs_VERTEX);
+    if (va.size() != vb.size()) return false;
+    auto near1 = [tol](const std::vector<TopoDS_Shape>& x, const std::vector<TopoDS_Shape>& y) {
+      return std::all_of(x.begin(), x.end(), [&](auto& p) {
+        return std::any_of(y.begin(), y.end(), [&](auto& q) { return BRep_Tool::Pnt(TopoDS::Vertex(p)).Distance(BRep_Tool::Pnt(TopoDS::Vertex(q))) <= tol; });
+      });
+    };
+    return near1(va, vb) && near1(vb, va);
+  }
+  // Large ones are only matched as copies: this takes long, and a wrong yes would cost real work.
+  if (fa.size() > 60 || fb.size() > 60 || ea.size() > 300 || eb.size() > 300) return false;
+  const double rel = 1e-5;
+  auto about = [&](double x, double y, double room) { return std::abs(x - y) <= rel * std::max(std::abs(x), std::abs(y)) + room; };
+  if (fa.empty()) {
+    if (!about(geom::length(a), geom::length(b), 2 * tol * double(ea.size() + eb.size()))) return false;
+  } else {
+    const double x = geom::area(a), y = geom::area(b);
+    if (!about(x, y, 10 * tol * std::sqrt(std::max(x, y)))) return false;
+  }
+  auto on = [tol](const std::vector<Vec3>& p, const TopoDS_Shape& s) {
+    return std::all_of(p.begin(), p.end(), [&](const Vec3& q) { return (geom::closestPoint(s, q) - q).length() <= tol; });
+  };
+  for (auto& e : ea)
+    if (!on(along(e), b)) return false;
+  for (auto& e : eb)
+    if (!on(along(e), a)) return false;
+  for (auto& f : fa)
+    if (!on(over(f, true), b)) return false;
+  for (auto& f : fb)
+    if (!on(over(f, true), a)) return false;
+  return true;
+}
+
+bool sameCage(const SubD& a, const SubD& b, double tol) {
+  if (a.f != b.f || a.crease != b.crease || a.corner != b.corner || a.v.size() != b.v.size()) return false;
+  for (std::size_t i = 0; i < a.v.size(); ++i)
+    if ((a.v[i] - b.v[i]).length() > tol) return false;
+  return true;
+}
+
+// Two of one kind (kind and words were compared already), in the same box.
+bool duplicates(const Look& a, const Look& b, double tol) {
+  const Object &p = *a.o, &q = *b.o;
+  if (p.detail || q.detail || p.clip != q.clip || p.light != q.light) return false;
+  if (p.block || q.block) {
+    if (!p.block || !q.block || p.block->block != q.block->block) return false;
+    const double size = std::max(1.0, a.box.diagonal());
+    for (std::size_t i = 0; i < 12; ++i)
+      if (std::abs(p.block->at[i] - q.block->at[i]) > (i % 4 == 3 ? tol : tol / size)) return false;
+    return true;
+  }
+  if (p.annotation) {
+    const Annotation &x = *p.annotation, &y = *q.annotation;
+    if (x.display != y.display || x.points.size() != y.points.size() || std::abs(x.height - y.height) > tol) return false;
+    for (std::size_t i = 0; i < x.points.size(); ++i)
+      if ((x.points[i] - y.points[i]).length() > tol) return false;
+    return true;
+  }
+  if (p.drafting && !p.drafting->hatch.empty()) {
+    const auto &x = p.drafting->fill, &y = q.drafting->fill;
+    if (bool(x) != bool(y) || (x && (x->scale != y->scale || x->angle != y->angle || x->background != y->background))) return false;
+  }
+  if (p.subd && q.subd && sameCage(p.subd->cage, q.subd->cage, tol)) return true;
+  const auto m = mesh::of(a.shape), n = mesh::of(b.shape);
+  if (m || n) return m && n && sameMesh(*m, *n, tol);
+  try {
+    return sameParts(a.shape, b.shape, tol) || sameForm(a.shape, b.shape, tol);
+  } catch (const Standard_Failure&) {
+    return false;   // where it cannot be told, nothing is offered for deleting
+  } catch (const std::exception&) {
+    return false;
+  }
 }
 
 }  // namespace
@@ -251,14 +431,32 @@ void registerSelectionCommands(CommandRegistry& r) {
   addSel(r, "SelVisible", "Select every visible object", [](const Document&, const Object&) { return true; });
   // SelDup and SelDupAll need the whole document at once.
   auto dupRun = [](CommandContext& c, bool all) {
-    std::map<std::string, std::vector<ObjectId>> groups;
+    const double tol = c.doc().state().absoluteTolerance;
+    // Those with something in common that is quick to see, by the left side of their box; the first of each form only.
+    struct First {
+      Look look;
+      std::vector<ObjectId> all;
+    };
+    std::vector<First> firsts;
+    std::map<std::string, std::multimap<double, std::size_t>> known;
     for (auto id : c.doc().objectIds()) {
       auto o = c.doc().get(id);
       if (!o || !c.doc().isSelectable(*o)) continue;
-      groups[fingerprint(*o)].push_back(id);
+      Look l{id, o, o->subd ? subd::smoothShape(*o) : o->shape, {}};
+      l.box = geom::boundingBox(l.shape, true);
+      std::string kind = std::to_string(int(o->kind()));
+      if (o->annotation) kind += "|" + o->annotation->kind + "|" + o->annotation->text;
+      if (o->drafting && !o->drafting->hatch.empty()) kind += "|hatch " + o->drafting->hatch;
+      auto& others = known[kind];
+      const double x = l.box.valid() ? l.box.min.x : 0, reach = 2 * tol + 2e-5 * l.box.diagonal();
+      bool found = false;
+      for (auto it = others.lower_bound(x - reach); it != others.end() && it->first <= x + reach && !found; ++it)
+        if (First& f = firsts[it->second]; alike(f.look.box, l.box, tol) && duplicates(f.look, l, tol)) f.all.push_back(id), found = true;
+      if (!found) others.emplace(x, firsts.size()), firsts.push_back({std::move(l), {id}});
     }
     int n = 0;
-    for (auto& [k, ids] : groups) {
+    for (auto& f : firsts) {
+      const auto& ids = f.all;
       if (ids.size() < 2) continue;
       for (std::size_t i = all ? 0 : 1; i < ids.size(); ++i)
         if (!c.doc().selection().count(ids[i])) c.doc().select(ids[i]), ++n;

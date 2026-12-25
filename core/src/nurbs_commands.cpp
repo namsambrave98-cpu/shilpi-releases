@@ -118,7 +118,7 @@ std::string describeCurve(const Handle(Geom_BSplineCurve)& c) {
 
 void registerNurbsCommands(CommandRegistry& r) {
   add(r, {"InsertKink", {}, "Put a kink-ready point in a curve: a full knot where you pick (the shape stays)",
-          "Surfaces", Persona::All, {obj1("Curve", isCurveObj), pt("Point on the curve")},
+          "Surfaces", Persona::All, {obj1("Curve", isCurveObj), onPicked(pt("Point on the curve"))},
           [](CommandContext& c) {
             auto bs = curveOf(c.doc().get(c.object(0))->shape);
             double t = paramNear(bs, c.point(1));

@@ -240,12 +240,12 @@ void registerEverydayCommands(CommandRegistry& r) {
     InputSpec crvE = objs("Curve or edge", isCurve, 1, false);
     crvE.acceptEdges = true;
     add(r, {"Radius", {}, "Report the radius of a circle or arc, or the radius of curvature at a point", "Analyze",
-            Persona::All, {crvE, pt("Point on the curve")}, [radius](CommandContext& c) { radius(c, false); }, false});
+            Persona::All, {crvE, onPicked(pt("Point on the curve"))}, [radius](CommandContext& c) { radius(c, false); }, false});
     add(r, {"Diameter", {}, "Report the diameter of a circle or arc", "Analyze", Persona::All,
-            {crvE, pt("Point on the curve")}, [radius](CommandContext& c) { radius(c, true); }, false});
+            {crvE, onPicked(pt("Point on the curve"))}, [radius](CommandContext& c) { radius(c, true); }, false});
   }
   add(r, {"Curvature", {}, "Report the curvature of a curve or surface at a point", "Analyze", Persona::All,
-          {obj1("Curve or surface", notMesh), pt("Point on it")},
+          {obj1("Curve or surface", notMesh), onPicked(pt("Point on it"))},
           [](CommandContext& c) {
             auto o = c.doc().get(c.object(0));
             Vec3 p = c.point(1);

@@ -52,9 +52,16 @@ struct Tree {
   std::vector<int> item;
   explicit Tree(const Tris& t) : s(t), item(t.t.size()) {
     std::iota(item.begin(), item.end(), 0);
-    if (!item.empty()) build(0, int(item.size()));
+    if (item.empty()) return;
+    std::vector<std::array<double, 3>> mid(item.size());  // three times the middle: only compared
+    for (std::size_t i = 0; i < item.size(); ++i) {
+      Vec3 q;
+      for (int k : s.t[i]) q += s.v[std::size_t(k)];
+      mid[i] = {q.x, q.y, q.z};
+    }
+    build(0, int(item.size()), mid);
   }
-  int build(int from, int to) {
+  int build(int from, int to, const std::vector<std::array<double, 3>>& centre) {
     const int id = int(n.size());
     n.push_back({});
     BBox b;
@@ -64,14 +71,10 @@ struct Tree {
     if (to - from > 4) {
       const Vec3 z = b.size();
       const int ax = z.x >= z.y && z.x >= z.z ? 0 : z.y >= z.z ? 1 : 2;
-      auto c = [&](int i) {
-        double q = 0;
-        for (int k : s.t[std::size_t(i)]) q += ax == 0 ? s.v[std::size_t(k)].x : ax == 1 ? s.v[std::size_t(k)].y : s.v[std::size_t(k)].z;
-        return q;
-      };
+      auto c = [&](int i) { return centre[std::size_t(i)][std::size_t(ax)]; };
       const int mid = (from + to) / 2;
       std::nth_element(item.begin() + from, item.begin() + mid, item.begin() + to, [&](int a, int d) { return c(a) < c(d); });
-      const int l = build(from, mid), r = build(mid, to);
+      const int l = build(from, mid, centre), r = build(mid, to, centre);
       n[std::size_t(id)].left = l, n[std::size_t(id)].right = r;
     }
     return id;

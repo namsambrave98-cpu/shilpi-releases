@@ -342,6 +342,7 @@ void App::gumballApply(int handle, double value, const Vec3& delta, bool uniform
     g.ids = made;
   }
   CommandSession s(doc_, [this](const std::string& line) { print(line); });
+  s.setScripted(true);  // options start from their defaults, and what is used here is not remembered
   doc_.selectOnly(g.ids);
   auto feedIds = [&] {
     if (s.currentInput() && s.currentInput()->kind == InputKind::Objects) {

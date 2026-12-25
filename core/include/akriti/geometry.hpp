@@ -39,10 +39,23 @@ NamedShape rectangle(const Plane& plane, const Vec3& c1, const Vec3& c2);
 NamedShape ellipse(const Plane& plane, double r1, double r2);
 NamedShape polygon(const Plane& plane, double radius, int sides);
 // Interpolated curve through points (Rhino: InterpCrv).
-NamedShape interpCurve(const std::vector<Vec3>& pts, bool closed = false);
-// Control-point NURBS curve (Rhino: Curve), degree 3 by default.
-NamedShape controlPointCurve(const std::vector<Vec3>& pts, int degree = 3);
+// `knots` spaces the parameters by the distance between points (Chord), evenly, or by its square root.
+enum class Knots { Chord, Uniform, SqrtChord };
+NamedShape interpCurve(const std::vector<Vec3>& pts, bool closed = false, Knots knots = Knots::Chord);
+// Control-point NURBS curve (Rhino: Curve), degree 3 by default. `periodic` closes it smoothly, the
+// points being its control points all the way round.
+NamedShape controlPointCurve(const std::vector<Vec3>& pts, int degree = 3, bool periodic = false);
 NamedShape offsetCurve(const TopoDS_Shape& planarCurve, double distance, const Plane& plane, bool sharp = true);
+// The Offset command's choices, as Rhino names them.
+struct OffsetStyle {
+  enum class Corner { Sharp, Round, Smooth, Chamfer, None };
+  Corner corner = Corner::Sharp;  // what fills an outside corner
+  bool loose = false;             // move control points instead of fitting the true offset; corners come apart
+  bool trim = true;               // cut back the pieces that cross at inside corners
+  double tolerance = 0;           // mm, for refitting free-form pieces; 0 = as the kernel makes them
+};
+// One or more curves, offset in the curve's own plane; a straight line uses `cplane`.
+std::vector<NamedShape> offsetCurves(const TopoDS_Shape& curve, double distance, const Plane& cplane, const OffsetStyle& style);
 NamedShape joinCurves(const std::vector<TopoDS_Shape>& curves, double tol);
 NamedShape filletCurves(const TopoDS_Shape& planarWire, double radius);
 
@@ -64,14 +77,18 @@ NamedShape loft(const std::vector<NamedShape>& sections, bool solid = false, boo
 NamedShape sweep1(const NamedShape& rail, const NamedShape& profile, bool solid = false);
 NamedShape pipe(const NamedShape& rail, double radius);
 
+// These throw rather than return a shape with nothing in it.
 NamedShape booleanUnion(const std::vector<NamedShape>& shapes);
 NamedShape booleanDifference(const NamedShape& a, const std::vector<NamedShape>& tools);
 NamedShape booleanIntersection(const NamedShape& a, const NamedShape& b);
+// True when a difference took nothing away: no new faces, and the same area and volume.
+bool sameExtent(const TopoDS_Shape& before, const TopoDS_Shape& after);
 NamedShape fillet(const NamedShape& solid, double radius, const std::vector<std::string>& edgeNames = {});
 NamedShape chamfer(const NamedShape& solid, double distance, const std::vector<std::string>& edgeNames = {});
 NamedShape shell(const NamedShape& solid, double thickness, const std::vector<std::string>& openFaceNames);
-NamedShape offsetSurface(const NamedShape& shape, double distance);
-NamedShape thickenSurface(const NamedShape& s, double distance);  // a closed solid
+// sharp: where faces come apart they are run on until they meet; otherwise the gap is rounded.
+NamedShape offsetSurface(const NamedShape& shape, double distance, bool sharp = false);
+NamedShape thickenSurface(const NamedShape& s, double distance, bool sharp = false);  // a closed solid
 NamedShape cap(const NamedShape& openShape);
 std::vector<NamedShape> explode(const NamedShape& shape);
 

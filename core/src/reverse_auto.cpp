@@ -42,18 +42,6 @@
 namespace ak::reverse {
 namespace {
 
-template <class F>
-void inParallel(std::size_t n, F f) {
-  const std::size_t k = n < 500 ? 1 : std::clamp<std::size_t>(std::thread::hardware_concurrency(), 1, 16);
-  if (k == 1) {
-    f(std::size_t(0), n);
-    return;
-  }
-  std::vector<std::thread> t;
-  for (std::size_t i = 0; i < k; ++i) t.emplace_back([=, &f] { f(n * i / k, n * (i + 1) / k); });
-  for (auto& x : t) x.join();
-}
-
 // The nearest point of the mesh, taking only triangles that face about the same way as `like`:
 // on a thin ear or between strands of hair the nearest point of all can be on the far side.
 struct Surface {

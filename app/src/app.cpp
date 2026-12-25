@@ -1,10 +1,13 @@
 #include "app.hpp"
+#include "crash.hpp"
 #include "sketch_screen.hpp"
 #include "sculpt_state.hpp"
 #include "pick_box.hpp"
 #include "ai_screen.hpp"
 
 #include <akriti/trace.hpp>
+#include <akriti/leave.hpp>
+#include <akriti/work.hpp>
 #include <akriti/mesh.hpp>
 #include <imgui_internal.h>
 #include <akriti/annotation.hpp>
@@ -173,18 +176,61 @@ void App::goodbye() {
   draft_->goodbye();
 }
 bool App::quitAsked() const { return quit_ || asked_; }
-bool App::rescue() {
+bool App::rescue(const std::string& mark, bool* model) {
   bool kept = false;
+  if (model) *model = false;
   try {
-    sculptFinish(true);
-    if (unsaved()) kept = saveCopy(autosavePath(), true);
-    for (auto& [key, p] : shelved_)
-      if (modelChanged(key)) kept = saveCopy(autosavePath().parent_path() / ("Drawing-model-" + std::to_string(key) + ".akr")) || kept;
+    if (!doc_.inTransaction()) sculptFinish(true);
+    bool all = true;
+    for (auto& [key, p] : shelved_) {
+      if (!modelChanged(key)) continue;
+      try {
+        Document d;
+        d.editState("Copy", [&](Document::State& s) { s = p->doc.state(); });
+        if (!p->graph.empty()) d.setNote("akriti.graph", p->graph);
+        std::filesystem::create_directories(autosavePath().parent_path());
+        io::saveAkr(d, (autosavePath().parent_path() / ("Drawing-model-" + std::to_string(key) + mark + ".akr")).string());
+        kept = true;
+      } catch (const std::exception& e) {
+        trace::note(std::string("another open model could not be kept: ") + e.what());
+        all = false;
+      }
+    }
+    // The open model last, so that Autosave Recover opens it first.
+    const bool open = unsaved() && saveCopy(autosavePath(mark), true);
+    kept = kept || open;
+    if (model) *model = all && (open || !unsaved());
   } catch (const std::exception& e) {
     trace::note(std::string("the model could not be kept: ") + e.what());
   }
   return draft_->rescue() || kept;
 }
+
+void App::forceStop(const std::string& what) {
+  const bool changed = unsaved();
+  bool models = false;  // every changed model has its copy
+  rescue(" (before force stop)", &models);
+  if (!models) return trace::note("the model could not be kept, so " + what + " goes on");
+  std::vector<std::string> arguments;
+  if (changed) arguments = {"--recover"};
+  else if (!currentPath_.empty()) arguments = {currentPath_};
+  savePrefs();
+  if (!startAgain(arguments)) return trace::note("could not start again, so " + what + " goes on");
+  // The older copy goes only once the new one is seen to read back.
+  if (changed && autosaved_) {
+    try {
+      Document check;
+      io::loadAkr(check, autosavePath(" (before force stop)").string());
+      std::error_code ec;
+      std::filesystem::remove(autosaved_->first, ec);
+    } catch (const std::exception&) {
+    }
+  }
+  trace::note("closed by force stop");
+  ak::leave(0);
+}
+
+void App::recover() { runCommandLine("Autosave Recover"); }
 
 bool App::resting() const {
   if (turn_) return false;
@@ -459,10 +505,20 @@ void App::loadFile(const std::string& path, bool own) {
     return;
   }
   try {
-    auto r = io::importFile(doc_, path);
+    io::ImportReport r;
+    doc_.begin("Import");  // one step, so that Esc takes all of it back
+    try {
+      work::run("Importing " + fileName(path), [&] { r = io::importFile(doc_, path); });
+    } catch (...) {
+      doc_.rollback();
+      throw;
+    }
+    doc_.commit();
     print("Imported " + fileName(path) + ": " + r.summary());
     for (auto& w : r.warnings) print("  " + w);
     zoomExtentsAll();
+  } catch (const work::Cancelled&) {
+    print("Import cancelled: the model is as it was before");
   } catch (const std::exception& e) {
     print(std::string("Could not open ") + fileName(path) + ": " + e.what());
   }
@@ -488,7 +544,7 @@ void App::exportDialog(bool selectedOnly) {
   o.curveTolerance = dxfScheme_ == 1 ? 0.001 : dxfScheme_ == 2 ? 0.1 : 0.01;
   o.selectedOnly = selectedOnly;
   try {
-    io::exportFile(doc_, p, o);
+    work::run("Exporting " + fileName(p), [&] { io::exportFile(doc_, p, o); }, work::Stop::No);
     print("Exported " + fileName(p));
   } catch (const std::exception& e) {
     print(std::string("Export failed: ") + e.what());
@@ -498,8 +554,9 @@ void App::exportDialog(bool selectedOnly) {
 void App::runCommands(const std::string& list, bool more) {
   scripted_ = true;
   if (!more) waiting_.reset();
+  const unsigned stops = work::stops();  // a list of commands ends where Esc stopped one
   std::size_t a = 0;
-  while (a <= list.size()) {
+  while (a <= list.size() && work::stops() == stops) {
     std::size_t b = list.find(';', a);
     if (b == std::string::npos) b = list.size();
     std::string line = list.substr(a, b - a);
@@ -1021,7 +1078,16 @@ void App::viewport(ViewPanel& v, int index) {
         if (dragButton_ == ImGuiMouseButton_Left) {
           if (commandWantsPoint()) {
             auto* in = session_.currentInput();
-            if (io.KeyCtrl && in->kind == InputKind::Point) {
+            if (in->kind == InputKind::Point && in->onPick && !session_.wantsOptionValue()) {
+              // The prompt means an object: the one under the cursor, not the nearest to a point in space.
+              if (const auto at = pickFor(v, in->onPick, mx, my, pw, ph)) {
+                session_.cplane = v.cam.cplane();
+                tellView(v);
+                session_.feedPick(at->first, at->second);
+              } else {
+                print("Nothing to pick there. " + session_.prompt());
+              }
+            } else if (io.KeyCtrl && in->kind == InputKind::Point) {
               // Elevator: the next point goes straight up or down from here. Again: off.
               if (aids_.elevator) {
                 aids_.elevator.reset();
@@ -1032,7 +1098,9 @@ void App::viewport(ViewPanel& v, int index) {
             } else {
               session_.cplane = v.cam.cplane();
               tellView(v);
-              session_.feedPoint(hoverSnap_.point);
+              // AutoClose: a click back on the start closes the curve.
+              if (hoverSnap_.kind == "AutoClose") session_.pressOption("Close");
+              else session_.feedPoint(hoverSnap_.point);
             }
           } else {
             using Part = InputSpec::MeshPart;
@@ -1061,26 +1129,26 @@ void App::viewport(ViewPanel& v, int index) {
                 auto o = doc_.get(hit.id);
                 bool hasFaces = o && (o->kind() == GeomKind::Surface || o->kind() == GeomKind::PolySurface ||
                                       o->kind() == GeomKind::Solid);
+                const bool off = io.KeyCtrl;   // Ctrl takes it off the list again
                 const bool piece = in && in->acceptSegments && o && o->kind() == GeomKind::Curve && drafting::pieces(o->shape) > 1;
                 if (part != Part::None && o && o->kind() == GeomKind::Mesh) {
                   ObjectId ref = part == Part::Face && hit.face > 0 ? faceRef(hit.id, hit.face) : part == Part::Edge && hit.edge > 0 ? edgeRef(hit.id, hit.edge) : kNoObject;
                   if (part == Part::Vertex) ref = meshVertexAt(v, hit.id, mx, my, pw, ph, 12 * uiPx());
-                  if (ref != kNoObject) session_.feedObjects({ref});
+                  if (ref != kNoObject) session_.pickObjects({ref}, off);
                   else print(part == Part::Vertex ? "Click closer to a vertex of the mesh" : "Click closer to an edge of the mesh");
                   hit = render::PickHit{};
                 } else if (in && in->acceptEdges && hit.edge > 0 && (hasFaces || piece) && (!selFilter_.on || selFilter_.edges)) {
                   sayPick(v, edgeRef(hit.id, hit.edge), hit, mx, my, pw, ph);
-                  session_.feedObjects({edgeRef(hit.id, hit.edge)});
-                  print("Picked edge " + std::to_string(hit.edge) + " of object " + std::to_string(hit.id));
+                  if (giveObjects({edgeRef(hit.id, hit.edge)}, off))
+                    print((off ? "Taken off: edge " : "Picked edge ") + std::to_string(hit.edge) + " of object " + std::to_string(hit.id));
                 } else if (in && in->acceptFaces && hit.face > 0 && hasFaces && (!selFilter_.on || selFilter_.faces)) {
                   sayPick(v, faceRef(hit.id, hit.face), hit, mx, my, pw, ph);
-                  session_.feedObjects({faceRef(hit.id, hit.face)});
-                  print("Picked face " + std::to_string(hit.face) + " of object " + std::to_string(hit.id));
+                  if (giveObjects({faceRef(hit.id, hit.face)}, off))
+                    print((off ? "Taken off: face " : "Picked face ") + std::to_string(hit.face) + " of object " + std::to_string(hit.id));
                 } else {
                   sayPick(v, hit.id, hit, mx, my, pw, ph);
-                  session_.feedObjects({hit.id});
+                  giveObjects({hit.id}, off);
                 }
-                if (hit) doc_.select(hit.id);
               }
             } else if (hit && io.KeyCtrl && io.KeyShift) {
               if (auto o = doc_.get(hit.id); o && (o->kind() == GeomKind::Mesh || o->subd))
@@ -1123,8 +1191,7 @@ void App::viewport(ViewPanel& v, int index) {
         // Left to right: window (whole object inside). Right to left: crossing (touching).
         auto ids = rectSelect(v, sx, sy, mx, my, pw, ph, mx < sx);
         if (commandWantsObjects()) {
-          session_.feedObjects(ids);
-          for (auto id : ids) doc_.select(id);
+          giveObjects(ids, io.KeyCtrl);
         } else if (io.KeyCtrl) {
           for (auto id : withGroups(ids)) doc_.select(id, false);
         } else if (ImGui::IsKeyDown(ImGuiMod_Shift)) {
@@ -1344,6 +1411,11 @@ void App::drawAnnotations(ViewPanel& v, ImDrawList* dl, ImVec2 p0, float scale, 
         else drawCurveArrows(*m, dl, mc, proj);
       }
   }
+  // The points picked so far for a curve, whose preview doesn't show where they are.
+  if (session_.status() == CommandSession::Status::Collecting)
+    if (auto* in = session_.currentInput(); in && in->repeat && in->kind == InputKind::Point && !in->rubberBand && session_.command()->preview)
+      for (const Vec3& p : session_.pendingPoints())
+        if (ImVec2 at; proj(p, at)) dl->AddRectFilled({at.x - 3 * uiPx(), at.y - 3 * uiPx()}, {at.x + 3 * uiPx(), at.y + 3 * uiPx()}, IM_COL32(220, 60, 40, 255));
   // Dimensions and text as the running command would make them.
   if (session_.status() == CommandSession::Status::Collecting && previewFrame_ == ImGui::GetFrameCount())
     for (auto& a : previewNow_.notes) drawAnnotation(v, dl, kNoObject, a, Color{220, 60, 40}, proj);

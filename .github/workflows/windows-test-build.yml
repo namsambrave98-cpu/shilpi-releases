@@ -1,0 +1,107 @@
+# Test builds for Windows, cross-built on Linux the same way the releases were made
+# (docs/handover/BUILD_AND_RELEASE.md). Nothing is published: the setup and zip files are
+# attached to the run, under Artifacts.
+name: Windows test build
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [fix/repair-curves-offset]
+    paths-ignore: ['docs/**', '*.md']
+
+concurrency:
+  group: windows-test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  intel-amd:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: "8.0.x" }
+      - name: Tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build g++-mingw-w64-x86-64-posix nsis zip unzip wine wine64
+      - name: Restore Open CASCADE
+        id: occt
+        uses: actions/cache/restore@v4
+        with:
+          path: build/occt8-win
+          key: occt-8.0.0-mingw-x64-${{ hashFiles('tools/release/build_occt_x64.sh', 'cmake/toolchains/mingw-w64-x86_64.cmake') }}
+      - name: Build Open CASCADE
+        if: steps.occt.outputs.cache-hit != 'true'
+        run: sh tools/release/build_occt_x64.sh "$PWD/build/occt8-win"
+      - name: Keep Open CASCADE
+        if: steps.occt.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: build/occt8-win
+          key: ${{ steps.occt.outputs.cache-primary-key }}
+      - name: Build Shilpi
+        run: OCCT_DIR="$PWD/build/occt8-win" bash tools/release/release.sh x64 "$PWD/out"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Shilpi-test-Intel-AMD
+          path: |
+            out/*.exe
+            out/*.zip
+      - name: Tests under Wine
+        continue-on-error: true
+        timeout-minutes: 40
+        run: |
+          cd build/release/x64/bin
+          export WINEPATH="$PWD;/usr/lib/gcc/x86_64-w64-mingw32/13-posix;/usr/x86_64-w64-mingw32/lib" WINEDEBUG=-all
+          wine ./akriti_tests.exe 2>&1 | grep -E "ERROR|values|test cases|assertions" | tail -60
+
+  surface:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: "8.0.x" }
+      - name: Tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build nsis zip unzip libclang-dev
+          gh release download 20251202 -R mstorsjo/llvm-mingw -p 'llvm-mingw-*-ucrt-ubuntu-*-x86_64.tar.xz' -O "$RUNNER_TEMP/llvm-mingw.tar.xz"
+          mkdir "$RUNNER_TEMP/llvm-mingw"
+          tar -xf "$RUNNER_TEMP/llvm-mingw.tar.xz" -C "$RUNNER_TEMP/llvm-mingw" --strip-components=1
+          echo "LLVM_MINGW_ROOT=$RUNNER_TEMP/llvm-mingw" >> "$GITHUB_ENV"
+      - name: Restore Open CASCADE and wgpu
+        id: deps
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            build/woa/occt-install
+            build/woa/wgpu-native-woa
+          key: woa-${{ hashFiles('tools/build_windows_arm64.sh', 'cmake/patches/occt_v8_0_0_mingw_arm64.patch', 'cmake/toolchains/llvm-mingw-aarch64.cmake') }}
+      - name: Build Open CASCADE and wgpu
+        if: steps.deps.outputs.cache-hit != 'true'
+        run: |
+          # the script's later steps build Shilpi itself, which release.sh below does instead
+          sed '/^# 3\. Akriti/,$d' tools/build_windows_arm64.sh > tools/build_windows_arm64_deps.sh
+          sh tools/build_windows_arm64_deps.sh "$PWD/build/woa"
+          rm tools/build_windows_arm64_deps.sh
+          cp build/woa/occt/LICENSE_LGPL_21.txt build/woa/occt/OCCT_LGPL_EXCEPTION.txt build/woa/occt-install/
+      - name: Keep Open CASCADE and wgpu
+        if: steps.deps.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            build/woa/occt-install
+            build/woa/wgpu-native-woa
+          key: ${{ steps.deps.outputs.cache-primary-key }}
+      - name: Build Shilpi
+        run: OCCT_DIR="$PWD/build/woa/occt-install" WGPU_DIR="$PWD/build/woa/wgpu-native-woa" bash tools/release/release.sh arm64 "$PWD/out"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Shilpi-test-Surface
+          path: |
+            out/*.exe
+            out/*.zip

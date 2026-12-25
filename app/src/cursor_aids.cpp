@@ -7,6 +7,7 @@
 
 #include <akriti/blocks.hpp>
 #include <akriti/geometry.hpp>
+#include <akriti/units.hpp>
 
 #include <imgui.h>
 
@@ -48,6 +49,9 @@ void App::trackCursor(ViewPanel& v, double mx, double my, std::uint32_t pw, std:
   // Alt turns object snaps round while it is held: off if they are on, on if they are off.
   s.radiusPx = snaps_.radiusPx * uiPx();
   s.osnap = wanted && (snaps_.osnap != altDown());
+  // A prompt that means an object (Trim, Extend) takes the place under the mouse, not a snap near it.
+  const bool picking = wanted && session_.currentInput() && session_.currentInput()->onPick;
+  if (picking) s.osnap = false;
   // PerspectiveMatch: places in the picture are not on the model.
   if (wanted && session_.command() && session_.command()->name == "PerspectiveMatch" && session_.currentInput() && session_.currentInput()->key.rfind("q", 0) == 0) s.osnap = false;
   s.hideBehind = (v.opt.shaded || v.opt.rendered) && !v.opt.xray && !snapOccluded_;
@@ -70,18 +74,28 @@ void App::trackCursor(ViewPanel& v, double mx, double my, std::uint32_t pw, std:
   // unless an object snap already found a point.
   if (auto* in = session_.currentInput(); !held && in && in->kind == InputKind::Point && in->onObject >= 0) {
     auto given = session_.objectsGiven(in->onObject);
-    if (!given.empty())
-      if (auto hit = hitObject(cache_, ray, refObject(given.front()))) {
-        held = *hit;
-        os.kind = "On";
+    if (!given.empty()) {
+      // On the surface; on a curve or edge, or past the side of a surface, the nearest place on screen.
+      if (isEdgeRef(given.front())) {
+        try {
+          held = nearestOnShape(v, shapeOfRef(doc_, given.front()), mx, my, pw, ph);
+        } catch (const GeometryError&) {
+        }
+      } else {
+        held = hitObject(cache_, ray, refObject(given.front()));
+        render::PickHit whole;
+        whole.id = refObject(given.front());
+        if (!held) held = pickPoint(v, whole, mx, my, pw, ph);
       }
+      if (held) os.kind = "On";
+    }
   }
   if (!held && wanted && s.osnap && !(session_.currentInput() && !session_.currentInput()->onShape.IsNull()) && holdOnLines(v, mx, my, pw, ph)) held = heldBy_.point, os.kind = heldBy_.kind;
   cursor::Aids a = aids_;
-  a.ortho = wanted && (snaps_.ortho != ImGui::GetIO().KeyShift);  // Shift: the other way while held
+  a.ortho = wanted && !picking && (snaps_.ortho != ImGui::GetIO().KeyShift);  // Shift: the other way while held
   a.orthoAngle = snaps_.orthoAngle;
   a.planar = snaps_.planar || dragging;
-  a.grid = wanted && snaps_.grid;
+  a.grid = wanted && !picking && snaps_.grid;
   a.gridStep = snaps_.gridStep / unitToMm(doc_.state().units);  // the setting is in mm
   if (!wanted) a.clearOnce();
   // A prompt may hold its point itself: on a line, on a curve or surface, or by a rule.
@@ -115,6 +129,18 @@ void App::trackCursor(ViewPanel& v, double mx, double my, std::uint32_t pw, std:
   hoverSnap_.from3d = os.from3d;
   hoverSnap_.kind = held ? os.kind : hoverTrack_.kind;
   hoverSnap_.at = held ? *held : hoverTrack_.point;
+  // AutoClose (InterpCrv, Curve): near the start point on screen, the cursor takes it. Alt holds it off.
+  if (auto* in = session_.currentInput(); wanted && in && in->repeat && !altDown() && session_.pendingPoints().size() >= 3) {
+    bool on = false;
+    for (auto& o : session_.options()) on = on || (o.name == "AutoClose" && o.value == "Yes");
+    const Vec3 start = session_.pendingPoints().front();
+    double sx, sy;
+    if (on && v.cam.project(start, pw, ph, sx, sy) && std::hypot(sx - mx, sy - my) <= 12 * uiPx()) {
+      hoverSnap_.point = hoverSnap_.at = start;
+      hoverSnap_.snapped = true;
+      hoverSnap_.kind = "AutoClose";
+    }
+  }
 }
 
 // Typed text while a point is wanted: "40" and "<30" hold the cursor instead of ending the
@@ -393,6 +419,7 @@ bool App::moveObjects(const std::vector<ObjectId>& ids, const Vec3& delta, bool 
     if (say) print(m);
   });
   s.cplane = Plane::worldXY();
+  s.setScripted(true);  // not the user's last options (Vertical, Copy), and nothing remembered from here
   doc_.selectOnly(ids);
   s.start(copy ? "Copy" : "Move");
   if (s.currentInput() && s.currentInput()->kind == InputKind::Objects) {
@@ -568,6 +595,28 @@ void App::copyToClipboard() {
 
 void App::pasteFromClipboard() {
   if (clipboard_.empty()) return print("Nothing copied yet (Ctrl+C copies the selected objects)");
+  // Copied in a file of another unit: everything copied is brought to this one's first, the size it was,
+  // and stays in it for the next paste.
+  const LengthUnit unit = doc_.state().units;
+  if (clipFrom_.units != unit) {
+    try {
+      Document other;
+      other.editState("Paste", [&](Document::State& s) {
+        s = clipFrom_;
+        s.objects.clear();
+        s.blockEdit.reset();
+      });
+      std::vector<ObjectId> as;
+      for (auto& c : clipboard_) as.push_back(other.add(c.object));
+      units::change(other, unit, true);
+      std::vector<Object> now;
+      for (auto id : as) now.push_back(*other.get(id));
+      for (std::size_t i = 0; i < now.size(); ++i) clipboard_[i].object = std::move(now[i]);
+      clipFrom_ = other.state();
+    } catch (const std::exception& e) {
+      return print(std::string("Could not bring what was copied to this file's unit: ") + e.what());
+    }
+  }
   Transaction tx(doc_, "Paste");
   std::vector<ObjectId> made;
   std::map<int, int> blockIds;
@@ -624,6 +673,48 @@ std::optional<Vec3> App::pickPoint(const ViewPanel& v, const render::PickHit& hi
 }
 void App::sayPick(const ViewPanel& v, ObjectId ref, const render::PickHit& hit, double mx, double my, double pw, double ph) {
   if (auto p = pickPoint(v, hit, mx, my, pw, ph)) session_.pickedAt(ref, *p);
+}
+
+std::optional<std::pair<ObjectId, Vec3>> App::pickFor(const ViewPanel& v, const std::function<bool(const Object&)>& wanted, double mx, double my, std::uint32_t pw, std::uint32_t ph) {
+  auto fits = [&](ObjectId id) {
+    auto o = doc_.get(id);
+    return o && selectable(*o) && wanted(*o);
+  };
+  // On its face where the ray meets one, else on the nearest of its lines.
+  auto place = [&](ObjectId id) {
+    render::PickHit h;
+    h.id = id, h.face = 1;
+    return pickPoint(v, h, mx, my, pw, ph);
+  };
+  const auto hit = v.vr->pick(shownDoc(), v.cam, int(mx), int(my), int(5 * uiPx()));
+  if (const ObjectId id = realId(hit.id); hit && fits(id))
+    if (auto p = place(id)) return std::pair{id, *p};
+  // Something else is in front: the nearest of those behind it that will do.
+  std::optional<std::pair<ObjectId, Vec3>> best;
+  double depth = 1e300;
+  const Vec3 eye = v.cam.eye(), look = v.cam.forward();
+  for (auto id : rectSelect(v, mx - 5, my - 5, mx + 5, my + 5, pw, ph, true)) {
+    if (!fits(id)) continue;
+    const auto p = place(id);
+    if (!p) continue;
+    if (const double z = (*p - eye).dot(look); z < depth) depth = z, best = {id, *p};
+  }
+  return best;
+}
+
+bool App::giveObjects(const std::vector<ObjectId>& ids, bool off) {
+  auto done = session_.pickObjects(ids, off);
+  if (off && done.empty())  // Ctrl on any part of an object that is in the list whole
+    for (auto id : ids)
+      if (isSubRef(id)) done = session_.pickObjects({refObject(id)}, true);
+  if (session_.status() != CommandSession::Status::Collecting) return !done.empty();  // it ran: what it made is selected
+  const auto& left = session_.pendingObjects();
+  for (auto id : done) {
+    const ObjectId whole = refObject(id);
+    if (off && std::any_of(left.begin(), left.end(), [&](ObjectId l) { return refObject(l) == whole; })) continue;
+    doc_.select(whole, !off);
+  }
+  return !done.empty();
 }
 
 // ---- zoom window ------------------------------------------------------------------------------

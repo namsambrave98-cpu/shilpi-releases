@@ -1,4 +1,5 @@
 // Meshes: changing them - welding, repair, single faces and edges, joining, offset, reduction.
+#include <akriti/work.hpp>
 #include <akriti/geometry.hpp>
 #include <akriti/mesh.hpp>
 
@@ -67,6 +68,7 @@ bool tidy(Mesh::Face& f, const std::function<int(int)>& place) {
 
 // Rebuilds with every topological vertex moved to a new one: used for all collapsing.
 Mesh collapsed(const Mesh& m, const Topology& t, const std::vector<int>& to, const std::vector<Vec3>& place) {
+  work::check();
   Mesh out = m;
   dropLooks(out);
   for (std::size_t i = 0; i < out.v.size(); ++i) out.v[i] = place[std::size_t(to[t.at[i]])];
@@ -143,6 +145,7 @@ Mesh joined(const std::vector<MeshPtr>& parts) {
 }
 
 Mesh compact(const Mesh& m) {
+  work::check();
   std::vector<int> now(m.v.size(), -1);
   Mesh out;
   out.f = m.f, out.faceColor = m.faceColor, out.ngons = m.ngons;
@@ -214,13 +217,16 @@ Mesh flipped(const Mesh& m) {
 }
 
 Mesh unified(const Mesh& m, int* turned) {
+  work::check();
   Topology t(m);
   std::vector<int> side(m.f.size(), 0);  // 1 keep, -1 turn
   auto turn = [](Mesh::Face& f) { f = f.quad() ? Mesh::Face{f.a, f.d, f.c, f.b} : Mesh::Face{f.a, f.c, f.b}; };
   Mesh out = m;
   int count = 0;
+  std::vector<int> local(m.v.size(), -1);  // a vertex's number within the shell being measured
   for (std::size_t s = 0; s < m.f.size(); ++s) {
     if (side[s]) continue;
+    work::check();
     std::vector<int> shell{int(s)};
     side[s] = 1;
     bool shut = true;
@@ -243,12 +249,19 @@ Mesh unified(const Mesh& m, int* turned) {
     for (int f : shell) flip += side[f] < 0;
     bool other = flip * 2 > int(shell.size());
     if (shut) {
-      Mesh part;
-      part.v = m.v;
+      Mesh part;  // only this shell's vertices: a scan can have thousands of closed pieces
       for (int f : shell) {
-        part.f.push_back(m.f[f]);
+        Mesh::Face g = m.f[f];
+        for (int i = 0; i < 4; ++i) {
+          int& k = local[g[i]];
+          if (k < 0) k = int(part.v.size()), part.v.push_back(m.v[g[i]]);
+          g[i] = k;
+        }
+        part.f.push_back(g);
         if (side[f] < 0) turn(part.f.back());
       }
+      for (int f : shell)
+        for (int i = 0; i < 4; ++i) local[m.f[f][i]] = -1;
       other = volume(part) < 0;
     }
     for (int f : shell)
@@ -263,6 +276,7 @@ namespace {
 // Every face gets the corner vertices its group at each corner shares. `same(e)` says whether the
 // faces at edge e stay smooth across it.
 Mesh regrouped(const Mesh& m, const Topology& t, const std::function<bool(int edge)>& same, const std::function<bool(int topo)>& touch) {
+  work::check();
   Mesh out;
   out.f = m.f, out.ngons = m.ngons, out.faceColor = m.faceColor;
   // Corner ids: face * 4 + side.
@@ -393,6 +407,7 @@ Mesh unweldVertices(const Mesh& m, const std::vector<int>& tv) {
 }
 
 Mesh withoutDegenerate(const Mesh& m, double tol, int* removed) {
+  work::check();
   Topology t(m);
   Mesh out = m;
   out.f.clear(), out.faceColor.clear();
@@ -421,6 +436,7 @@ Mesh withoutDegenerate(const Mesh& m, double tol, int* removed) {
 }
 
 std::vector<int> duplicateFaces(const Mesh& m) {
+  work::check();
   Topology t(m);
   std::set<std::vector<int>> seen;
   std::vector<int> out;
@@ -434,6 +450,7 @@ std::vector<int> duplicateFaces(const Mesh& m) {
 }
 
 Mesh triangulated(const Mesh& m, double only) {
+  work::check();
   Mesh out = m;
   out.f.clear(), out.faceColor.clear(), out.ngons.clear();
   std::vector<std::vector<int>> now(m.f.size());
@@ -547,6 +564,7 @@ Mesh withNgons(const Mesh& m, double angle, int minFaces) {
 }
 
 Mesh filled(const Mesh& m, const std::vector<std::vector<int>>& loops) {
+  work::check();
   Topology t(m);
   Mesh out = m;
   dropLooks(out);
@@ -607,6 +625,7 @@ Mesh filled(const Mesh& m, const std::vector<std::vector<int>>& loops) {
 }
 
 Mesh matchedEdges(const Mesh& m, double dist, int* closedEdges) {
+  work::check();
   Topology t(m);
   int before = 0;
   std::vector<int> border;
@@ -630,6 +649,7 @@ Mesh matchedEdges(const Mesh& m, double dist, int* closedEdges) {
   std::set<std::array<int, 2>> tied;
   for (auto& e : t.edges) tied.insert({e.a, e.b});
   for (int v : border) {
+    work::check();
     auto k = key(pos(v));
     for (int x = -1; x <= 1; ++x)
       for (int y = -1; y <= 1; ++y)
@@ -660,12 +680,16 @@ Mesh matchedEdges(const Mesh& m, double dist, int* closedEdges) {
     for (std::size_t e = 0; e < u.edges.size(); ++e)
       if (u.edges[e].uses.size() == 1) open.push_back(int(e)), b[u.edges[e].a] = b[u.edges[e].b] = 1;
     std::map<int, std::pair<double, int>> hit;  // edge -> nearest middle vertex
+    std::vector<int> rim;  // the vertices on the border, in rising order
+    for (std::size_t v = 0; v < b.size(); ++v)
+      if (b[v]) rim.push_back(int(v));
     for (int e : open) {
+      work::check();
       const Vec3 p = out.v[u.first[u.edges[e].a]], q = out.v[u.first[u.edges[e].b]];
       const double L = (q - p).length();
       if (L < 1e-9 || open.size() > 4000) continue;
-      for (std::size_t v = 0; v < b.size(); ++v) {
-        if (!b[v] || int(v) == u.edges[e].a || int(v) == u.edges[e].b) continue;
+      for (const int v : rim) {
+        if (v == u.edges[e].a || v == u.edges[e].b) continue;
         const Vec3 x = out.v[u.first[v]];
         const double s = (x - p).dot(q - p) / (L * L);
         if (s <= 1e-6 || s >= 1 - 1e-6 || (p + (q - p) * s - x).length() > dist) continue;

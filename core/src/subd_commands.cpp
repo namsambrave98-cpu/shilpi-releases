@@ -266,6 +266,36 @@ std::vector<std::vector<int>> rims(const SubD& s, const std::set<int>& edges) {
       }
   return r;
 }
+// The picked edges of an opening as points in order, the way the opening is gone round: all of it (ring),
+// or one row of it. Never more than was picked.
+struct Side {
+  std::vector<int> points;
+  bool ring = true;
+};
+Side sideOf(const SubD& s, const std::set<int>& edges) {
+  const Net n(s);
+  std::vector<Side> found;
+  for (auto& l : subd::openLoops(s)) {
+    const size_t m = l.size();
+    std::vector<char> on(m, 0);
+    size_t many = 0;
+    for (size_t k = 0; k < m; ++k)
+      if (edges.count(n.edge(l[k], l[(k + 1) % m]))) on[k] = 1, ++many;
+    if (many == m) {
+      found.push_back({l, true});
+      continue;
+    }
+    for (size_t k = 0; k < m; ++k) {
+      if (!on[k] || on[(k + m - 1) % m]) continue;
+      Side r{{l[k]}, false};
+      for (size_t q = k; on[q % m]; ++q) r.points.push_back(l[(q + 1) % m]);
+      found.push_back(r);
+    }
+  }
+  if (found.empty()) throw GeometryError("pick faces, or edges at an opening, on each side");
+  if (found.size() > 1) throw GeometryError("the edges of one side must follow one another without a gap, along one opening");
+  return found[0];
+}
 // Faces that hang together, among these.
 std::vector<std::set<int>> islands(const SubD& s, const std::set<int>& faces) {
   const Net n(s);
@@ -354,11 +384,7 @@ void registerSubDCommands(CommandRegistry& r) {
                    const Object o = *c.doc().get(refObject(ref));
                    Object q = o;
                    q.subd.reset();
-                   if (o.subd && o.subd->cage.flat) {
-                     SubD s = o.subd->cage;
-                     s.flat = false;
-                     q.shape = subd::form(s)->shape;
-                   }
+                   if (o.subd) q.shape = subd::smoothShape(o);
                    if (auto m = mesh::of(o.shape)) q.shape = mesh::toBrep(*m, true);
                    q.names = nameFresh(q.shape, nextTag("nurbs"));
                    if (a.on("DeleteInput")) c.doc().replace(o.id, q), c.created.push_back(o.id);
@@ -368,10 +394,11 @@ void registerSubDCommands(CommandRegistry& r) {
               {Opt::toggle("DeleteInput", true)}));
   auto remesh = [](const Object& o, const Answers& a) {
     const auto given = mesh::of(o.shape);
-    const BBox b = geom::boundingBox(o.shape);
+    const TopoDS_Shape form = subd::smoothShape(o);
+    const BBox b = geom::boundingBox(form);
     mesh::QuadOptions q;
     q.faces = whole(a, "Faces", 6), q.keepAngle = a.on("KeepEdges") ? 35 : 180;
-    return mesh::quads(given ? *given : mesh::fromShape(o.shape, b.diagonal() * 0.0005, 10, 0, false), q);
+    return mesh::quads(given ? *given : mesh::fromShape(form, b.diagonal() * 0.0005, 10, 0, false), q);
   };
   add(r, flow({"QuadRemesh", {}, "Even four-sided faces over a mesh, a surface or a solid", "Mesh", Persona::All, {objs("Meshes, surfaces or solids", [](const Object& o) { return isMesh(o) || hasFaces(o); })}, [remesh](CommandContext& c) {
                  const Answers a = c.a();
@@ -629,9 +656,7 @@ void registerSubDCommands(CommandRegistry& r) {
                  const int off = int(h.cage.v.size()), foff = int(h.cage.f.size());
                  const bool same = one[0].id == two[0].id;
                  // Points on both rims are kept apart by number; two objects become one first.
-                 std::vector<Vec3> ra, rb;
-                 auto rimOf = [&](const Host& q) {
-                   std::vector<Vec3> p;
+                 auto rimOf = [&](const Host& q, bool& ring) {
                    if (!q.faces.empty() && q.faces.size() < q.cage.f.size()) {
                      const auto is = islands(q.cage, q.faces);
                      if (is.size() != 1) throw GeometryError("the faces of one side must hang together");
@@ -652,11 +677,15 @@ void registerSubDCommands(CommandRegistry& r) {
                      std::reverse(l.begin(), l.end());   // as the opening they leave is gone round
                      return l;
                    }
-                   const auto rs = rims(q.cage, q.edges);
-                   if (rs.size() != 1) throw GeometryError("pick faces, or edges of one opening, on each side");
-                   return rs[0];
+                   const Side side = sideOf(q.cage, q.edges);
+                   ring = side.ring;
+                   return side.points;
                  };
-                 auto A = rimOf(one[0]), B = rimOf(two[0]);
+                 bool ringA = true, ringB = true;
+                 auto A = rimOf(one[0], ringA), B = rimOf(two[0], ringB);
+                 if (ringA != ringB) throw GeometryError("one side is a whole opening and the other only part of one; pick a row of edges on both, or the whole of both");
+                 if (same && !ringA && std::any_of(A.begin(), A.end(), [&](int k) { return std::count(B.begin(), B.end(), k) > 0; }))
+                   throw GeometryError("the two sides must not touch each other; Fill closes a corner");
                  std::set<int> gone;
                  if (one[0].faces.size() < one[0].cage.f.size()) gone = one[0].faces;
                  if (!same) {
@@ -677,11 +706,27 @@ void registerSubDCommands(CommandRegistry& r) {
                  for (size_t i = 0; i < h.cage.f.size(); ++i)
                    if (!gone.count(int(i))) left.push_back(h.cage.f[i]);
                  h.cage.f = left;
-                 SubD s = subd::bridged(h.cage, A, B, whole(a, "Segments", 1));
-                 if (a.on("Crease")) {
-                   for (auto* l : {&A, &B})
-                     for (size_t k = 0; k < l->size(); ++k) s.crease.insert(subd::key((*l)[k], (*l)[(k + 1) % l->size()]));
+                 bool turned = false;
+                 if (!ringA && !same) {
+                   // Two objects may lie the other way up from one another: the shorter way across counts then.
+                   double there = 0, back = 0;
+                   for (size_t k = 0; k < std::min(A.size(), B.size()); ++k)
+                     there += (h.cage.v[S(A[k])] - h.cage.v[S(B[B.size() - 1 - k])]).length(), back += (h.cage.v[S(A[k])] - h.cage.v[S(B[k])]).length();
+                   if (back < there * (1 - 1e-9)) std::reverse(B.begin(), B.end()), turned = true;
                  }
+                 const Net was(h.cage);
+                 SubD s = subd::bridged(h.cage, A, B, whole(a, "Segments", 1), ringA);
+                 for (auto* l : {&A, &B})
+                   for (size_t k = 0; k + (ringA ? 0 : 1) < l->size(); ++k) {
+                     const auto e = subd::key((*l)[k], (*l)[(k + 1) % l->size()]);
+                     if (a.on("Crease")) s.crease.insert(e);
+                     else if (!ringA) s.crease.erase(e);
+                   }
+                 if (!ringA && !a.on("Crease"))   // what was a corner of a side is in the middle of one now
+                   for (auto* l : {&A, &B})
+                     for (int k : *l)
+                       if (was.vertexFaces[S(k)].size() == 1) s.corner.erase(k);
+                 if (turned) s = subd::repaired(s, 0);
                  put(c, h, subd::compact(std::move(s)));
                  if (!same) c.doc().remove(two[0].id);
                }},
@@ -814,11 +859,24 @@ void registerSubDCommands(CommandRegistry& r) {
           }});
 
   // ---- the whole
-  add(r, change("OffsetSubD", "A second skin at a distance; closed at the rims when solid", {objs("SubD objects", isSubD), num("Distance", "5")}, {Opt::toggle("Solid", true)}, [](const Host& h, const Answers& a) {
-        const double d = a.has("a1") ? a.number("a1") : 0;
-        if (std::abs(d) < 1e-9) return h.cage;
-        return subd::offset(h.cage, d, a.on("Solid"));
-      }));
+  {
+    CommandDef d = change("OffsetSubD", "A second skin at a distance; closed at the rims when solid", {objs("SubD objects", isSubD), num("Distance", "5")}, {Opt::toggle("Solid", true)}, [](const Host& h, const Answers& a) {
+      const double d = a.has("a1") ? a.number("a1") : 0;
+      if (std::abs(d) < 1e-9) return h.cage;
+      return subd::offset(h.cage, d, a.on("Solid"));
+    });
+    d.run = [](CommandContext& c) {
+      const Answers a = c.a();
+      const double d = a.number("a1");
+      if (std::abs(d) < 1e-9) throw GeometryError("the distance must not be zero");
+      for (auto& h : hosts(c.doc(), a.objects("a0"))) {
+        SubD s = subd::offset(h.cage, d, a.on("Solid"));
+        if (a.on("Solid")) put(c, h, std::move(s));
+        else addLikeSubD(c, h.id, std::move(s));   // the one it was made from stays
+      }
+    };
+    add(r, std::move(d));
+  }
   {
     CommandDef d{"Reflect", {}, "Make a SubD the same on both sides of a plane", "SubD", Persona::Model, {objs("SubD objects", isSubD), pt("Point on the plane"), pt("Second point on the plane"), pt("Side to keep")}, nullptr};
     d = flow(std::move(d), {Opt::toggle("KeepAlike", true).as("Changes on one side go to the other too")});

@@ -69,7 +69,10 @@ void registerModellingCommands(CommandRegistry& r) {
           "Curves", Persona::All, {pts("Next point", 2)},
           [](CommandContext& c) {
             auto p = c.points(0);
-            for (std::size_t i = 1; i < p.size(); ++i) c.addResult(geom::line(p[i - 1], p[i]));
+            // A second click in the same place adds nothing.
+            for (std::size_t i = 1; i < p.size(); ++i)
+              if ((p[i] - p[i - 1]).length() > 1e-6) c.addResult(geom::line(p[i - 1], p[i]));
+            if (c.created.empty()) throw GeometryError("pick at least two different points");
           }});
   add(r, {"Helix", {}, "Helix around an axis, by radius and number of turns", "Curves", Persona::All,
           {pt("Start of axis"), pt("End of axis"), num("Radius", "10"), num("Turns", "10"),
@@ -108,15 +111,19 @@ void registerModellingCommands(CommandRegistry& r) {
           [](CommandContext& c) {
             c.addResult(freshShape(mdl::conic(c.point(0), c.point(1), c.point(2), c.number(3)), "conic"));
           }});
-  add(r, {"ArcBlend", {}, "Two arcs that join the nearest ends of two curves, tangent to both", "Curves", Persona::All,
-          {curveIn("First curve (near the end to join)"), curveIn("Second curve")},
-          [](CommandContext& c) { c.addResult(freshShape(mdl::arcBlend(c.shapes(0)[0], c.shapes(1)[0]), "arcblend")); }});
-  add(r, {"BlendCrv", {"Blend"}, "Curve that joins the nearest ends of two curves smoothly", "Curves", Persona::All,
-          {curveIn("First curve (near the end to join)"), curveIn("Second curve"),
+  add(r, {"ArcBlend", {}, "Two arcs that join two curves at the ends you click, tangent to both", "Curves", Persona::All,
+          {curveIn("First curve (near the end to join)"), curveIn("Second curve (near the end to join)")},
+          [](CommandContext& c) {
+            const auto a = c.pickedEnd(0), b = c.pickedEnd(1);
+            c.addResult(freshShape(mdl::arcBlend(c.shapes(0)[0], c.shapes(1)[0], a ? &*a : nullptr, b ? &*b : nullptr), "arcblend"));
+          }});
+  add(r, {"BlendCrv", {"Blend"}, "Curve that joins two curves smoothly, at the ends you click", "Curves", Persona::All,
+          {curveIn("First curve (near the end to join)"), curveIn("Second curve (near the end to join)"),
            choice("Continuity", {"Curvature", "Tangency"}, "Curvature"), num("Bulge", "1")},
           [](CommandContext& c) {
+            const auto a = c.pickedEnd(0), b = c.pickedEnd(1);
             c.addResult(freshShape(
-                mdl::blendCrv(c.shapes(0)[0], c.shapes(1)[0], c.text(2) == "Curvature", c.number(3)), "blendcrv"));
+                mdl::blendCrv(c.shapes(0)[0], c.shapes(1)[0], c.text(2) == "Curvature", c.number(3), a ? &*a : nullptr, b ? &*b : nullptr), "blendcrv"));
           }});
   add(r, {"CloseCrv", {}, "Close open curves with a straight segment, or by moving the end to the start", "Curves",
           Persona::All, {objs("Open curves to close", isCurve), choice("Method", {"Line", "MoveEnd"}, "Line")},
@@ -249,6 +256,9 @@ void registerModellingCommands(CommandRegistry& r) {
                              : m == "FirstMinusSecond" ? geom::booleanDifference(a, {b})
                              : m == "SecondMinusFirst" ? geom::booleanDifference(b, {a})
                                                        : geom::booleanIntersection(a, b);
+            if (m == "FirstMinusSecond" || m == "SecondMinusFirst") {
+              if (geom::sameExtent(m == "FirstMinusSecond" ? a.shape : b.shape, res.shape)) throw GeometryError("the objects do not overlap, so nothing was changed");
+            }
             c.addResult(res);
             c.doc().remove(c.object(0));
             c.doc().remove(c.object(1));
@@ -258,10 +268,16 @@ void registerModellingCommands(CommandRegistry& r) {
           [](CommandContext& c) {
             std::vector<TopoDS_Shape> tools;
             for (auto id : c.objects(1)) tools.push_back(c.doc().get(id)->shape);
+            int missed = 0;
+            std::string why;
             for (auto id : c.objects(0)) {
-              auto pieces = mdl::booleanSplit(c.doc().get(id)->shape, tools);
               std::vector<TopoDS_Shape> keep;
-              for (auto& p : pieces) keep.push_back(p);
+              try {
+                keep = mdl::booleanSplit(c.doc().get(id)->shape, tools);
+              } catch (const GeometryError& e) {  // the others may still be crossed
+                ++missed, why = e.what();
+                continue;
+              }
               auto src = c.doc().get(id);
               for (std::size_t i = 0; i < keep.size(); ++i) {
                 Object o = *src;
@@ -276,6 +292,8 @@ void registerModellingCommands(CommandRegistry& r) {
                 }
               }
             }
+            if (c.created.empty()) throw GeometryError(why);  // nothing is changed
+            if (missed) c.print(std::to_string(missed) + (missed == 1 ? " object was left as it is: " : " objects were left as they are: ") + why);
             if (c.text(2) == "Yes")
               for (auto id : c.objects(1)) c.doc().remove(id);
           }});
