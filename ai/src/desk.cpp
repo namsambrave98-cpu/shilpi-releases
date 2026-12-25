@@ -1,6 +1,7 @@
 #include <akriti/ai/desk.hpp>
 
 #include <akriti/ai/mcp.hpp>
+#include <akriti/ai/windows.hpp>
 
 #include <algorithm>
 
@@ -63,6 +64,9 @@ void Desk::onLine(const pipe::Peer& p, const std::string& line) {
       c.tool = text(m, "tool");
       c.args = m.value("args", json::object());
       if (!c.args.is_object()) c.args = json::object();
+      if (c.args.contains(kAtArg) && c.args[kAtArg].is_number_unsigned()) c.at = c.args[kAtArg].get<std::uint64_t>();
+      c.args.erase(kAtArg);
+      c.caller.session = p.id;
       if (incoming_.size() < 256) incoming_.push_back(std::move(c));
     }
   }
@@ -110,12 +114,53 @@ static std::vector<FileUse> together(const std::vector<FileUse>& all) {
   return out;
 }
 
+// Which files are open here. Their names are for apps the person has allowed.
+json Desk::filesHere(const Call& c) const {
+  json at{{"since_used", sinceUsed()}};
+  const auto all = host_.files();
+  at["open"] = all.size();
+  if (c.caller.panel || gate_.allowed(c.caller)) {
+    at["files"] = json::array();
+    for (auto& f : all) {
+      json j{{"key", f.key}, {"name", plainText(f.name, 120)}};
+      if (!f.path.empty()) j["path"] = plainText(f.path, 600);
+      if (f.front) j["front"] = true;
+      at["files"].push_back(j);
+    }
+  }
+  return at;
+}
+
+double Desk::sinceUsed() const {
+  std::lock_guard g(m_);
+  return sinceUsed_;
+}
+
 bool Desk::step(Call& c, double now) {
   if (c.since < 0) c.since = now;
+  if (c.tool == kFilesCall) {   // the connector's own question; it never puts one to the person
+    finish(c, {{"content", json::array()}, {"isError", false}, {"_meta", {{kAt, filesHere(c)}}}});
+    return true;
+  }
   const bool outside = !c.caller.panel;
   const bool late = outside && now - c.since > patience;
   const ToolInfo* t = findTool(c.tool);
   bool mayChange = true;
+  std::uint64_t key = 0;   // the file it is for, once that is known
+  // Every answer says which file it is about, a failed one too, so that the next call goes there again.
+  auto answer = [&](json out) {
+    if (const auto all = host_.files(); key && c.peer) {
+      json at;
+      if (c.tool == "get_model") at = filesHere(c);
+      at["open"] = all.size();
+      at["key"] = key;
+      for (auto& f : all)
+        if (f.key == key) at["name"] = plainText(f.name, 120);
+      live_[c.peer].second = key;
+      out["_meta"][kAt] = at;
+    }
+    finish(c, out);
+  };
   try {
     if (!t) throw ToolError("This version of " AK_APP_NAME " has no tool called " + plainText(c.tool, 60));
     // Being allowed to look is enough to start: a script that only reads is a look too.
@@ -127,7 +172,22 @@ bool Desk::step(Call& c, double now) {
         throw ToolError(AK_APP_NAME " is asking the person whether this app may connect, and they have not answered yet. Ask them to look at "
                         AK_APP_NAME ", then call this again");
     }
-    if (c.peer) live_[c.peer] = Gate::title(c.caller);
+    // The file it is for. A window without tabs has the one.
+    key = c.at;
+    const auto all = host_.files();
+    auto open = [&](std::uint64_t k) { return std::find_if(all.begin(), all.end(), [&](auto& f) { return f.key == k; }); };
+    if (key && open(key) == all.end()) {
+      std::string names;
+      for (auto& f : all) names += (names.empty() ? "" : ", ") + plainText(f.name, 80);
+      json r = errorResult("The file you worked in is not open any more. Open now: " + names + ". Say which to use with \"file\"");
+      r["_meta"][kAt] = {{"lost", true}};
+      finish(c, r);
+      return true;
+    }
+    const auto front = std::find_if(all.begin(), all.end(), [](auto& f) { return f.front; });
+    if (!key && front != all.end()) key = front->key;
+    const bool behind = front != all.end() && key != front->key;
+    if (c.peer) live_[c.peer] = {Gate::title(c.caller), key};
     std::vector<std::string> approved;
     for (auto& u : c.wants) {
       switch (gate_.file(c.caller, u, now)) {
@@ -146,7 +206,8 @@ bool Desk::step(Call& c, double now) {
       }
     }
     // Looking is always possible; changes wait until the person is not half way through something.
-    if (t->effect != Effect::Look && busy) {
+    // A file behind the one on the screen comes forward for a moment, which would end a command too.
+    if ((t->effect != Effect::Look || behind) && busy) {
       std::string b = busy();
       if (!b.empty()) {
         if (!late) return false;
@@ -156,7 +217,12 @@ bool Desk::step(Call& c, double now) {
     for (auto& u : c.wants) gate_.used(c.caller, u);
     ToolResult r;
     try {
-      r = box_.call(c.tool, c.args, c.caller, approved, mayChange);
+      auto run = [&] {
+        r = box_.call(c.tool, c.args, c.caller, approved, mayChange);
+        key = host_.fileKey();   // another one when the script opened a file
+      };
+      if (behind) host_.withFile(key, run);
+      else run();
     } catch (const NeedFiles& need) {
       // It has done nothing yet. Ask about these too, and run it again with every yes.
       auto more = together(need.uses);
@@ -166,13 +232,13 @@ bool Desk::step(Call& c, double now) {
       return false;
     }
     say(c, ToolBox::describe(c.tool, c.args), false, now);
-    finish(c, r.toMcp());
+    answer(r.toMcp());
   } catch (const std::exception& e) {
     say(c, "got an error (" + c.tool + "): " + plainText(e.what(), 160), true, now);
-    finish(c, errorResult(plainText(e.what(), 2000)));
+    answer(errorResult(plainText(e.what(), 2000)));
   } catch (...) {
     say(c, "got an error (" + plainText(c.tool, 40) + ") from the geometry kernel", true, now);
-    finish(c, errorResult("The geometry kernel reported an error"));
+    answer(errorResult("The geometry kernel reported an error"));
   }
   return true;
 }
@@ -213,9 +279,16 @@ void Desk::pump(double now) {
 }
 
 std::vector<std::string> Desk::connected() const {
-  std::set<std::string> s;
-  for (auto& [id, t] : live_) s.insert(t);
-  return {s.begin(), s.end()};
+  std::vector<std::string> out;
+  const auto all = host_.files();
+  for (auto& [id, t] : live_) {
+    std::string s = t.first;
+    for (auto& f : all)
+      if (f.key == t.second && all.size() > 1) s += " in " + plainText(f.name, 60);
+    out.push_back(s);
+  }
+  std::sort(out.begin(), out.end());
+  return out;
 }
 
 }  // namespace ak::ai

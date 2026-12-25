@@ -65,6 +65,7 @@ add_executable(akriti WIN32 MACOSX_BUNDLE
   src/file_dialog.cpp
   src/update_ui.cpp
   src/ai_screen.cpp
+  src/ai_connect.cpp
   src/draft/canvas.cpp
   src/draft/icons.cpp
   src/draft/ui.cpp

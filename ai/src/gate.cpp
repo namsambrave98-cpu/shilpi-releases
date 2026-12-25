@@ -24,17 +24,27 @@ std::string Gate::title(const Caller& c) {
   return name + " (started by " + prog + ")";
 }
 
+std::optional<Access> Gate::said(const std::string& key) const {
+  if (auto s = session_.find(key); s != session_.end()) return s->second;
+  std::optional<Access> a;
+  for (auto& r : remembered_)
+    if (r.program + "|" + r.name == key) a = r.access;
+  return a;
+}
+
+bool Gate::allowed(const Caller& c) const {
+  const auto a = said(keyOf(c));
+  return a && *a != Access::None;
+}
+
 Gate::Answer Gate::connect(const Caller& c, bool changes, double now) {
   if (c.panel) return Answer::Yes;
   const std::string k = keyOf(c);
-  Access a = Access::None;
-  bool known = false;
-  for (auto& r : remembered_)
-    if (r.program + "|" + r.name == k) a = r.access, known = true;
-  if (auto s = session_.find(k); s != session_.end()) a = s->second, known = true;
-  if (known) return a == Access::Change || (a == Access::Look && !changes) ? Answer::Yes : Answer::No;
-  for (auto& q : questions_)
-    if (q.kind == Question::Connect && keyOf(q.caller) == k) return Answer::Waiting;
+  auto a = said(k);
+  auto asked = [&] { return std::any_of(questions_.begin(), questions_.end(), [&](auto& q) { return q.kind == Question::Connect && keyOf(q.caller) == k; }); };
+  if (!a && !asked() && beforeAsking) beforeAsking(), a = said(k);
+  if (a) return *a == Access::Change || (*a == Access::Look && !changes) ? Answer::Yes : Answer::No;
+  if (asked()) return Answer::Waiting;
   questions_.push_back({Question::Connect, next_++, c, {}, now});
   return Answer::Waiting;
 }
@@ -84,6 +94,17 @@ std::string Gate::save() const {
   for (auto& r : remembered_)
     j.push_back({{"name", r.name}, {"program", r.program}, {"access", r.access == Access::Change ? "change" : r.access == Access::Look ? "look" : "none"}});
   return j.dump(-1, ' ', false, json::error_handler_t::replace);
+}
+
+void Gate::reload(const std::string& text) {
+  const auto before = remembered_;
+  load(text);
+  auto same = [](auto& x) { return [&x](auto& y) { return x.program == y.program && x.name == y.name; }; };
+  for (auto& r : before) {   // changed or taken back in another window
+    const auto now = std::find_if(remembered_.begin(), remembered_.end(), same(r));
+    if (now == remembered_.end() || now->access != r.access) session_.erase(r.program + "|" + r.name);
+  }
+  std::erase_if(questions_, [&](auto& q) { return q.kind == Question::Connect && said(keyOf(q.caller)); });
 }
 
 void Gate::load(const std::string& text) {

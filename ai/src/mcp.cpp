@@ -42,6 +42,7 @@ json McpServer::toolsJson() const {
   const bool slots = std::any_of(more_.begin(), more_.end(), [](auto& t) { return t.name == "open_slot"; });
   auto add = [&](const ToolInfo& t, bool takesSlot) {
     json schema = t.schema;
+    if (findTool(t.name)) schema["properties"]["file"] = {{"type", "string"}, {"description", "An open file, by name, when several are open"}};
     if (takesSlot) schema["properties"]["slot"] = {{"type", "integer"}, {"description", "A headless slot; leave out for the open window"}};
     json a{{"title", t.title},
            {"readOnlyHint", t.effect == Effect::Look},

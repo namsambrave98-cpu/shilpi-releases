@@ -218,7 +218,7 @@ bool Slots::call(const json& tag, const std::string& tool, const json& args, con
   }
 
   json rest = args;
-  rest.erase("slot");
+  rest.erase("slot"), rest.erase("file");
   if (!slot->channel->call(tag, tool, rest, client, done))
     return fail("The slot's program has stopped; what it had not saved is gone. Open a new slot");
   return true;

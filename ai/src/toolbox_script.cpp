@@ -203,7 +203,8 @@ class Script {
       (now && was ? changed : now ? made : removed).push_back(id);
     });
     open_ = false;
-    ToolBox::Step step{label_, d.contentCounter() != content_, h_.drawing() && h_.drawing()->change() != draftChange_, links_};
+    ToolBox::Step step{label_, d.contentCounter() != content_, h_.drawing() && h_.drawing()->change() != draftChange_, links_,
+                       h_.fileKey(), caller_.session};
     if (step.three || step.two) {
       box_.steps_.push_back(step);
       if (box_.steps_.size() > 50) box_.steps_.erase(box_.steps_.begin());
@@ -216,7 +217,7 @@ class Script {
     }
     if (note() != noteBefore_ && h_.graph().toJson() != graphBefore_) {
       h_.graphChanged();
-      box_.graphUndo_.note(label_, noteBefore_, graphBefore_, note());
+      box_.graphUndo_[h_.fileKey()].note(label_, noteBefore_, graphBefore_, note());
     }
     if (auto* m = h_.drawing()) {
       m->commit();
@@ -877,7 +878,7 @@ json ToolBox::runScript(const json& a, const Caller& c, const std::vector<std::s
     s.drop();
     if (s.undone_) {
       if (!mayChange) throw ToolError("The person allowed this app only to look");
-      return undoChange();
+      return undoChange(c);
     }
     throw NeedFiles{s.wanted};
   } catch (...) {
@@ -915,22 +916,24 @@ json ToolBox::runScript(const json& a, const Caller& c, const std::vector<std::s
   return out;
 }
 
-json ToolBox::undoChange() {
+json ToolBox::undoChange(const Caller& c) {
   Document& d = host_.doc();
   auto* m = host_.drawing();
   auto ours = [](const std::string& l) { return l.rfind(kUndoMark, 0) == 0; };
   Step s;
-  if (!steps_.empty()) s = steps_.back();
+  const auto at = std::find_if(steps_.rbegin(), steps_.rend(), [&](auto& x) { return x.file == host_.fileKey(); });
+  if (at != steps_.rend()) s = *at;
   bool three = s.three && d.undoLabel() == s.label, two = s.two && m && m->undoLabel() == s.label;
+  if ((three || two) && s.session != c.session) throw ToolError("The last change here was made by another AI session, so it is not yours to undo");
   // The person may have undone or drawn since; then only what still lies on top can go.
   if (!three && !two) three = ours(d.undoLabel()), two = !three && m && ours(m->undoLabel());
   if (!three && !two) throw ToolError("The last change was not made by an AI, so it is the person's to undo");
   const std::string label = three ? d.undoLabel() : m->undoLabel();
-  if (three) d.undo(), graphUndo_.sync(d, host_.graph());
+  if (three) d.undo(), graphUndo_[host_.fileKey()].sync(d, host_.graph());
   if (two) m->undo();
   // Both sides are as they were, and so is what ties them.
   if (auto* l = host_.links(); l && three == s.three && two == s.two && (three || two)) *l = s.links;
-  if (!steps_.empty()) steps_.pop_back();
+  if (at != steps_.rend()) steps_.erase(std::next(at).base());
   host_.prepare();
   host_.drawingChanged();
   return {{"undone", plainText(label.substr(4))}};

@@ -1009,6 +1009,12 @@ class App {
   bool joined_ = false;
   std::map<ObjectId, std::pair<std::uint64_t, std::vector<std::pair<draft::P2, draft::P2>>>> seenFromAbove_;
   void switchProject(std::uint64_t drawing);
+  // For AI apps: another open file is the one worked on while `f` runs. The person's screen, selection and
+  // half-way things stay as they are. `leave` ends it early, when the script opens a file for the person to see.
+  void withProject(std::uint64_t drawing, const std::function<void()>& f);
+  std::function<void()> leaveProject_;
+  bool visiting_ = false;                     // that is going on: what is worked on is not what is seen
+  std::uint64_t shownProject() const;         // the file on the screen
   void joinSides(onefile::Side from);
   void showFromAbove();                       // what only the model holds, onto the drafting screen
   bool modelChanged(std::uint64_t drawing) const;

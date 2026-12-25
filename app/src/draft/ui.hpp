@@ -119,6 +119,11 @@ class DraftUi {
   void select(std::uint64_t key);
   std::unique_ptr<Drawing> blank(const std::string& name);    // empty, with the usual tables
   std::uint64_t add(std::unique_ptr<Drawing> k);             // a new tab, made current
+  // The current drawing without leaving anything half way: only for a moment, and then back again.
+  void turnTo(std::uint64_t key) {
+    for (std::size_t i = 0; i < docs_.size(); ++i)
+      if (docs_[i]->key == key) cur_ = int(i);
+  }
   std::uint64_t fresh();                                     // a new untitled drawing, made current
   void remove(std::uint64_t key);
   bool dirty(const Drawing& k) const { return k.dirty() || (host_.modelChanged && host_.modelChanged(k.key)); }

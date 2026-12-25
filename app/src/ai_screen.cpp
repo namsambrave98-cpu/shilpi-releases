@@ -56,6 +56,7 @@ AiScreen::AiScreen(App& app) : app_(app), desk_(*this), chat_(desk_) {
   desk_.wake = chat_.wake = [this] {
     if (!closing_) glfwPostEmptyEvent();  // the window library is gone before this screen is
   };
+  desk_.gate().beforeAsking = [this] { shareAnswers(); };
   loadSettings();
   useService(which_);
   if (on_) listen(true);
@@ -79,7 +80,10 @@ void AiScreen::loadSettings() {
   ss << f.rdbuf();
   auto j = ai::json::parse(ss.str(), nullptr, false);
   if (!j.is_object()) return;
+  std::error_code ec;
+  settingsAt_ = fs::last_write_time(settingsFile(), ec);
   if (j.contains("on") && j["on"].is_boolean()) on_ = j["on"].get<bool>();
+  if (j.contains("offered") && j["offered"].is_boolean()) offered_ = j["offered"].get<bool>();
   if (j.contains("apps")) desk_.gate().load(j["apps"].dump());
   if (j.contains("service") && j["service"].is_number_integer()) which_ = std::clamp(j["service"].get<int>(), 0, 2);
   if (j.contains("services") && j["services"].is_array())
@@ -96,13 +100,33 @@ void AiScreen::loadSettings() {
     }
 }
 
-void AiScreen::saveSettings() const {
-  ai::json j{{"on", on_}, {"apps", ai::json::parse(const_cast<AiScreen*>(this)->desk_.gate().save())}};
+// What the person answered in another window counts here too: one answer for each AI app is enough.
+void AiScreen::shareAnswers() {
+  std::error_code ec;
+  const auto at = fs::last_write_time(settingsFile(), ec);
+  if (ec || at == settingsAt_) return;
+  std::ifstream f(settingsFile());
+  std::stringstream ss;
+  ss << f.rdbuf();
+  const auto j = ai::json::parse(ss.str(), nullptr, false);
+  if (!j.is_object()) return;   // being written this moment
+  settingsAt_ = at;
+  if (j.contains("apps")) desk_.gate().reload(j["apps"].dump());
+  if (j.contains("offered") && j["offered"].is_boolean()) offered_ = j["offered"].get<bool>();
+}
+
+void AiScreen::saveSettings() {
+  shareAnswers();
+  ai::json j{{"on", on_}, {"offered", offered_}, {"apps", ai::json::parse(desk_.gate().save())}};
   j["service"] = which_;
   j["services"] = ai::json::array();  // never the keys: those are in the system's own store
   for (auto& s : services_) j["services"].push_back({{"address", s.address}, {"model", s.model}, {"effort", s.effort}, {"pictures", s.pictures}});
-  std::ofstream f(settingsFile(), std::ios::trunc);
-  f << j.dump(1) << "\n";
+  {
+    std::ofstream f(settingsFile(), std::ios::trunc);
+    f << j.dump(1) << "\n";
+  }
+  std::error_code ec;
+  settingsAt_ = fs::last_write_time(settingsFile(), ec);
 }
 
 // ---- every turn ------------------------------------------------------------------------------
@@ -111,6 +135,7 @@ void AiScreen::pump() {
   double now = glfwGetTime();
   if (glfwGetWindowAttrib(app_.window_, GLFW_FOCUSED)) lastUsed_ = now;
   desk_.setWindow(app_.title(), now - lastUsed_);
+  if (now - sharedAt_ > 1) sharedAt_ = now, shareAnswers();
   chat_.pump();
   desk_.pump(now);
   // What AI apps did also shows in the command log, with their name.
@@ -122,6 +147,8 @@ void AiScreen::pump() {
 }
 
 std::string AiScreen::busy() const {
+  if (app_.visiting_) return {};   // the person's own file was free, or this would not have begun
+  if (app_.sculpting()) return "sculpting";
   if (app_.persona_ == Persona::Draft) {
     const auto& k = app_.draft_->current();
     return k.session.busy() && k.session.command() ? "the " + k.session.command()->name + " command" : std::string();
@@ -136,11 +163,21 @@ std::string AiScreen::busy() const {
 Document& AiScreen::doc() { return app_.doc_; }
 graph::Graph& AiScreen::graph() { return app_.graph_; }
 std::string AiScreen::filePath() const { return app_.currentPath_; }
+std::uint64_t AiScreen::fileKey() const { return app_.project_; }
+std::vector<ai::Host::OpenFile> AiScreen::files() const {
+  std::vector<OpenFile> out;
+  const std::uint64_t shown = app_.shownProject();
+  for (auto key : app_.draft_->drawings())
+    if (const Drawing* k = app_.draft_->find(key)) out.push_back({key, k->name, k->path, key == shown});
+  return out;
+}
+void AiScreen::withFile(std::uint64_t key, const std::function<void()>& f) { app_.withProject(key, f); }
 bool AiScreen::unsaved() const { return app_.projectDirty(app_.project_); }
 Plane AiScreen::activePlane() const { return app_.views_[std::size_t(app_.activeView_)].cam.cplane(); }
 
 ai::json AiScreen::screen() const {
   ai::json j;
+  if (app_.visiting_) return {{"screen", "the person is looking at another file"}};
   j["screen"] = app_.persona_ == Persona::Draft ? "2D" : personaName(app_.persona_);
   if (app_.persona_ != Persona::Draft) j["active_view"] = app_.views_[std::size_t(app_.activeView_)].title;
   if (auto b = busy(); !b.empty()) j["person_is_in_the_middle_of"] = b;
@@ -148,6 +185,7 @@ ai::json AiScreen::screen() const {
 }
 
 std::string AiScreen::viewCommand(const std::string& line) {
+  if (app_.visiting_) throw ai::ToolError("the person is looking at another file, so its views stay as they are; see_view takes any view");
   std::string said;
   app_.printTo_ = &said;
   bool known = false;
@@ -171,23 +209,24 @@ std::vector<std::uint8_t> AiScreen::picture(const ai::PictureRequest& q) {
   const auto& active = app_.views_[std::size_t(app_.activeView_)];
   render::Camera cam;
   render::DisplayOptions o;
-  if (q.view == "active") {
+  const bool own = q.view == "active" && !app_.visiting_;   // what the person sees now
+  if (own) {
     cam = active.cam;
     o = active.opt;
   } else {
-    std::string n = q.view;
+    std::string n = q.view == "active" ? "perspective" : q.view;
     n[0] = char(std::toupper((unsigned char)n[0]));
     cam.setView(render::viewFromName(n));
     cam.yawDeg += q.turn;
   }
-  if (q.view != "active" || q.style != "shaded") {
+  if (!own || q.style != "shaded") {
     o.shaded = q.style != "wireframe";
     o.xray = q.style == "xray";
     o.rendered = q.style == "rendered";
   }
   o.showHidden = false;
-  o.showSelection = q.view == "active";  // the highlight would look like a material
-  if (q.view != "active" || !q.ids.empty()) {
+  o.showSelection = own;  // the highlight would look like a material
+  if (!own || !q.ids.empty()) {
     BBox b;
     if (q.ids.empty()) b = app_.doc_.boundingBox();
     else
@@ -195,17 +234,29 @@ std::vector<std::uint8_t> AiScreen::picture(const ai::PictureRequest& q) {
         if (auto x = app_.doc_.get(id)) b.add(geom::boundingBox(x->shape));
     if (b.valid()) cam.zoomExtents(b, double(q.width) / q.height);
   }
-  if (!eye_) eye_ = std::make_unique<render::ViewportRenderer>(app_.gpu_, app_.cache_);
-  eye_->resize(std::uint32_t(q.width), std::uint32_t(q.height));
-  eye_->render(app_.doc_, cam, o);
-  auto png = render::encodePng(eye_->readPixels(), q.width, q.height);
+  auto take = [&](render::ViewportRenderer& eye) {
+    eye.resize(std::uint32_t(q.width), std::uint32_t(q.height));
+    eye.render(app_.doc_, cam, o);
+    return render::encodePng(eye.readPixels(), q.width, q.height);
+  };
+  std::vector<std::uint8_t> png;
+  if (app_.visiting_) {
+    // With buffers of its own: the person's model stays ready to be drawn.
+    render::SceneCache cache(app_.gpu_, &app_.cache_);
+    render::ViewportRenderer eye(app_.gpu_, cache);
+    png = take(eye);
+  } else {
+    if (!eye_) eye_ = std::make_unique<render::ViewportRenderer>(app_.gpu_, app_.cache_);
+    png = take(*eye_);
+  }
   if (png.empty()) throw ai::ToolError("The picture could not be made");
   return png;
 }
 
-void AiScreen::graphChanged() { app_.showNodes_ = !app_.graph_.nodes().empty(); }
+void AiScreen::graphChanged() { if (!app_.visiting_) app_.showNodes_ = !app_.graph_.nodes().empty(); }
 
 void AiScreen::zoomTo(const std::vector<ObjectId>& ids) {
+  if (app_.visiting_) return;
   auto& v = app_.views_[std::size_t(app_.activeView_)];
   if (v.locked) return;
   BBox b;
@@ -218,6 +269,7 @@ void AiScreen::zoomTo(const std::vector<ObjectId>& ids) {
 
 // Opens in a tab of its own, so nothing of the person's is lost.
 void AiScreen::open(const std::string& path) {
+  if (app_.leaveProject_) app_.leaveProject_();   // it comes up on the screen, beside the person's own file
   for (auto key : app_.draft_->drawings()) {
     Drawing* k = app_.draft_->find(key);
     if (!k || k->path.empty() || !draft::sameName(k->path, path)) continue;
@@ -267,7 +319,7 @@ void AiScreen::drawingChanged() {
   if (app_.persona_ == Persona::Draft) app_.showFromAbove();
   if (empty_ && app_.doc_.objectCount()) {   // show the first things made
     empty_ = false;
-    app_.zoomExtentsAll();
+    if (!app_.visiting_) app_.zoomExtentsAll();
     if (Drawing* k = app_.draft_->find(app_.project_)) k->view().fit = true;   // also when the 2D screen comes up later
   }
 }
@@ -275,7 +327,7 @@ void AiScreen::drawingChanged() {
 void AiScreen::import(const std::string& path) {
   Transaction tx(app_.doc_, std::string(ai::kUndoMark) + "import " + text(fs::path(std::u8string(path.begin(), path.end())).filename()));
   io::importFile(app_.doc_, path);
-  app_.zoomExtentsAll();
+  if (!app_.visiting_) app_.zoomExtentsAll();
 }
 
 void AiScreen::save(const std::string& path) {
@@ -287,6 +339,7 @@ void AiScreen::save(const std::string& path) {
 void AiScreen::draw() {
   questions();
   if (setup_) setupWindow();
+  else offer();
 }
 
 void AiScreen::questions() {
@@ -559,7 +612,7 @@ void AiScreen::outsideApps() {
     for (auto& x : c) names += (names.empty() ? "" : ", ") + x;
     grey(c.empty() ? "Ready. " AK_APP_NAME " asks you the first time an app connects." : "Connected: " + names);
   }
-  if (ImGui::Button("How to connect Claude...")) setup_ = true;
+  if (ImGui::Button("Connect Claude, ChatGPT...")) openSetup();
   if (!g.remembered().empty()) {
     ImGui::Spacing();
     ImGui::TextUnformatted("Apps you answered for");
@@ -589,51 +642,6 @@ void AiScreen::outsideApps() {
       if (a[i].failed) ImGui::PopStyleColor();
     }
   }
-}
-
-void AiScreen::setupWindow() {
-  const float k = ImGui::GetFontSize() / 13.0f;
-  ImGui::SetNextWindowSize({620 * k, 0}, ImGuiCond_Appearing);
-  ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, {0.5f, 0.5f});
-  if (ImGui::Begin("Connect Claude to " AK_APP_NAME, &setup_, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings)) {
-#if defined(_WIN32)
-    fs::path helper = programFolder() / AK_APP_SLUG "-mcp.exe";
-#else
-    fs::path helper = programFolder() / AK_APP_SLUG "-mcp";
-#endif
-    std::error_code ec;
-    if (!fs::exists(helper, ec)) ImGui::TextWrapped(AK_APP_SLUG "-mcp is missing from " AK_APP_NAME "'s folder. Unpack the whole " AK_APP_NAME " zip again.");
-    std::string path = text(helper.lexically_normal());
-    auto copyRow = [&](const char* id, const std::string& s, bool lines = false) {
-      ImGui::PushID(id);
-      std::string shown = s;
-      ImGui::SetNextItemWidth(-70 * k);
-      if (lines) ImGui::InputTextMultiline("##t", shown.data(), shown.size() + 1, {-70 * k, 96 * k}, ImGuiInputTextFlags_ReadOnly);
-      else ImGui::InputText("##t", shown.data(), shown.size() + 1, ImGuiInputTextFlags_ReadOnly);
-      ImGui::SameLine();
-      if (ImGui::Button("Copy")) ImGui::SetClipboardText(s.c_str());
-      ImGui::PopID();
-    };
-    ImGui::SeparatorText("Claude Desktop");
-    fs::path pack = programFolder() / AK_APP_NAME " for Claude.mcpb";
-    if (fs::exists(pack, ec)) {
-      ImGui::TextWrapped("1. Double-click \"" AK_APP_NAME " for Claude.mcpb\" in " AK_APP_NAME "'s folder.\n2. Press Install in Claude.\n3. Ask Claude about your model. "
-                         AK_APP_NAME " asks you to allow it.");
-      copyRow("pack", text(pack));
-    } else {
-      ImGui::TextWrapped("In Claude, open Settings, Developer, Edit Config, and add this. Then restart Claude.");
-      copyRow("desk", ai::json{{"mcpServers", {{AK_APP_SLUG, {{"command", path}}}}}}.dump(2), true);
-    }
-    ImGui::SeparatorText("Claude Code");
-    ImGui::TextWrapped("Run this once in a terminal:");
-    copyRow("code", "claude mcp add --scope user " AK_APP_SLUG " -- \"" + path + "\"");
-    ImGui::SeparatorText("Another AI app");
-    ImGui::TextWrapped("Add a local (stdio) MCP server with this program and no arguments:");
-    copyRow("other", path);
-    ImGui::Spacing();
-    grey("The connection stays on this computer. What an app reads from your model goes to the AI service that app uses.");
-  }
-  ImGui::End();
 }
 
 }  // namespace ak::app

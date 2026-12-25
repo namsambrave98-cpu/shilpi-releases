@@ -1,0 +1,49 @@
+// Puts Shilpi's connector (the -mcp program) into the settings of the AI apps on this computer, so
+// that nobody has to copy anything. Only ever called because the person pressed a button or typed
+// the command. Each app's file keeps everything else it holds, and a copy of it as it was before.
+//
+// Knows nothing about geometry or the window, so the -mcp program can do it too (--connect).
+#pragma once
+
+#include <string>
+#include <vector>
+
+namespace ak::ai {
+
+// Where the settings of other programs lie. A test gives folders of its own.
+struct Places {
+  std::string home, appData, localAppData;   // the last two on Windows only
+  std::string codexHome;                     // when CODEX_HOME moves it
+  static Places ofThisUser();
+};
+
+struct AiApp {
+  enum class State {
+    Absent,        // not on this computer, as far as can be seen
+    Free,          // there, and not connected
+    Connected,     // it starts this Shilpi's connector
+    Elsewhere,     // it starts the connector of another copy of Shilpi, or of one that has gone
+    Extension,     // Claude Desktop has Shilpi's extension, which it looks after itself
+  };
+  std::string id;      // claude-desktop, claude-code, chatgpt, cursor, vscode, gemini, lmstudio
+  std::string title;   // for people
+  std::string after;   // what to do once so that it takes effect
+  State state = State::Absent;
+  bool gone = false;   // Elsewhere, and that program is not there any more
+  std::vector<std::string> files;   // the settings files it reads
+};
+
+// Every app known here, with how it stands. `program` is the full path of this Shilpi's connector.
+std::vector<AiApp> aiApps(const Places& p, const std::string& program);
+
+// Adds the connector, or points an entry that is there at this one (its other options stay).
+// `args` go to a new entry only. False when a file could not be read or written; `why` says why, and
+// that file is as it was.
+bool connectApp(const Places& p, const std::string& id, const std::string& program, const std::vector<std::string>& args, std::string& why);
+bool disconnectApp(const Places& p, const std::string& id, std::string& why);
+
+// Entries that point at a Shilpi that has gone (moved or updated into another folder) are pointed
+// at this one. The person connected those before. Gives the titles of the apps that were put right.
+std::vector<std::string> mendApps(const Places& p, const std::string& program);
+
+}  // namespace ak::ai

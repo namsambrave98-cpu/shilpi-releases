@@ -3,10 +3,12 @@
 // to the window that is open on this computer or, for a headless slot, to an akriti-cli of its
 // own. It holds no keys, opens no network port and keeps no files.
 #include <akriti/ai/child.hpp>
+#include <akriti/ai/connect.hpp>
 #include <akriti/ai/mcp.hpp>
 #include <akriti/ai/pipe.hpp>
 #include <akriti/ai/slots.hpp>
 #include <akriti/ai/window.hpp>
+#include <akriti/ai/windows.hpp>
 
 #include <atomic>
 #include <cstdio>
@@ -56,31 +58,12 @@ struct ChildLine : ai::Line {
   std::unique_ptr<proc::Child> child;
 };
 
-// The connection to the app, made when first needed and again after Akriti was closed.
-class App {
- public:
-  void call(const json& id, const std::string& tool, const json& args, const ai::ClientInfo& c, const ai::Channel::Done& done) {
-    for (int attempt = 0; attempt < 2; ++attempt) {
-      if (!window_ || !window_->open()) {
-        window_.reset();
-        auto link = ai::findWindow();
-        if (!link) break;
-        window_ = std::make_unique<ai::Channel>(std::make_shared<PipeLine>(std::move(link)),
-                                                AK_APP_NAME " was closed before it finished this. Check the model before trying again.");
-      }
-      if (window_->call(id, tool, args, c, done)) return;
-      window_.reset();   // Akriti closed since the last call
-    }
-    done(ai::errorResult(ai::kNoWindow));
-  }
-  void cancel(const json& id) {
-    if (window_) window_->cancel(id);
-  }
-  void close() { window_.reset(); }
-
- private:
-  std::unique_ptr<ai::Channel> window_;
-};
+// The windows that are open now and that this program is not connected to yet.
+std::vector<ai::Windows::Window> openWindows(const std::set<int>& have) {
+  std::vector<ai::Windows::Window> out;
+  for (auto& [slot, c] : ai::findWindows(have)) out.push_back({slot, std::make_shared<PipeLine>(std::move(c))});
+  return out;
+}
 
 std::string utf8(const fs::path& p) {
   const auto s = p.u8string();
@@ -124,15 +107,43 @@ const char* kHelp =
     "  --read-only           headless slots may only look\n"
     "  --slots <n>           most headless slots at once (4; 0 = none)\n"
     "  --cli <path>          the " AK_APP_SLUG "-cli that headless slots run, when it is not found by itself\n"
+    "  --apps                list the AI apps on this computer and whether they are connected\n"
+    "  --connect <app>       add this to an AI app's settings, with the options above (all = every app found)\n"
+    "  --disconnect <app>    take it out again\n"
     "  --setup <app>         print how to add this to: claude-code, claude-desktop, codex, gemini,\n"
     "                        vscode, cursor, lmstudio (with the options above)\n"
     "  --version, --help\n";
+
+// --apps, --connect and --disconnect, for whoever prefers to type. The window's buttons do the same.
+int apps(const std::string& what, const std::string& id, const std::vector<std::string>& args) {
+  using State = ai::AiApp::State;
+  const ai::Places p = ai::Places::ofThisUser();
+  const std::string program = proc::ownProgram();
+  bool any = false, bad = false;
+  for (auto& a : ai::aiApps(p, program)) {
+    if (what == "--apps") {
+      const char* how = a.state == State::Absent ? "not on this computer" : a.state == State::Free ? "not connected" : a.state == State::Connected ? "connected"
+                        : a.state == State::Extension ? "connected, as an extension" : a.gone ? "connected to a copy that is gone" : "connected to another copy";
+      std::printf("%-15s %-18s %s\n", a.id.c_str(), a.title.c_str(), how);
+      continue;
+    }
+    if (id == "all" ? a.state == State::Absent || a.state == State::Extension : a.id != id) continue;
+    any = true;
+    std::string why;
+    const bool on = what == "--connect";
+    const bool ok = on ? ai::connectApp(p, a.id, program, args, why) : ai::disconnectApp(p, a.id, why);
+    if (ok) std::printf("%s %s. %s\n", a.title.c_str(), on ? "is connected" : "is disconnected", a.after.c_str());
+    else std::fprintf(stderr, "%s: %s\n", a.title.c_str(), why.c_str()), bad = true;
+  }
+  if (what != "--apps" && !any) std::fprintf(stderr, id == "all" ? "no AI app was found on this computer\n" : "unknown app %s; --apps lists them\n", id.c_str());
+  return bad || (what != "--apps" && !any) ? 2 : 0;
+}
 
 }  // namespace
 
 int main(int argc, char** argv) {
   std::vector<std::string> a(argv + 1, argv + argc), folders, kept;
-  std::string cli, setup;
+  std::string cli, setup, act, app;
   int most = 4;
   bool readOnly = false;
   for (std::size_t i = 0; i < a.size(); ++i) {
@@ -152,11 +163,14 @@ int main(int argc, char** argv) {
     } else if (o == "--read-only") readOnly = true;
     else if (o == "--slots" && i + 1 < a.size()) most = std::atoi(a[++i].c_str()), kept.insert(kept.end(), {o, a[i]});
     else if (o == "--cli" && i + 1 < a.size()) cli = a[++i], kept.insert(kept.end(), {o, a[i]});
+    else if (o == "--apps") act = o;
+    else if ((o == "--connect" || o == "--disconnect") && i + 1 < a.size()) act = o, app = a[++i];
     else if (o == "--setup" && i + 1 < a.size()) setup = a[++i];
     else std::fprintf(stderr, AK_APP_SLUG "-mcp: unknown option %s\n", o.c_str());
   }
   if (!folders.empty()) kept.push_back("--files"), kept.insert(kept.end(), folders.begin(), folders.end());
   if (readOnly) kept.push_back("--read-only");
+  if (!act.empty()) return apps(act, app, kept);
   if (!setup.empty()) {
     const std::string text = ai::setupText(setup, proc::ownProgram(), kept);
     if (text.empty()) {
@@ -178,7 +192,7 @@ int main(int argc, char** argv) {
   if (readOnly) serve.push_back("--read-only");
 
   ai::McpServer* server = nullptr;
-  App app;
+  ai::Windows windows(openWindows);
   std::unique_ptr<ai::Slots> slots;
   if (!program.empty() && most > 0)
     slots = std::make_unique<ai::Slots>(
@@ -194,17 +208,17 @@ int main(int argc, char** argv) {
                      auto done = [&server, id](json r) { server->result(id, std::move(r)); };
                      if (tool == "start_window") {
                        std::string why;
-                       if (ai::findWindow()) return done({{"content", json::array({{{"type", "text"}, {"text", AK_APP_NAME " is open already"}}})}, {"isError", false}});
+                       if (!(args.contains("another") && args["another"] == true) && ai::findWindow()) return done({{"content", json::array({{{"type", "text"}, {"text", AK_APP_NAME " is open already; \"another\":true opens one more window"}}})}, {"isError", false}});
                        if (!proc::launch(appProgram, why)) return done(ai::errorResult(AK_APP_NAME " could not be started: " + why));
                        return done({{"content", json::array({{{"type", "text"}, {"text", AK_APP_NAME " is starting; give it a few seconds. It asks the person before this app connects"}}})}, {"isError", false}});
                      }
                      if (slots && slots->call(id, tool, args, c, done)) return;
                      json rest = args;
                      rest.erase("slot");
-                     app.call(id, tool, rest, c, done);
+                     windows.call(id, tool, rest, c, done);
                    },
                    [&](const json& id) {
-                     app.cancel(id);
+                     windows.cancel(id);
                      if (slots) slots->cancel(id);
                    }});
   server = &s;
@@ -213,7 +227,7 @@ int main(int argc, char** argv) {
   if (slots) more = ai::slotTools(), about = ai::kSlotInstructions;
   if (!appProgram.empty())
     more.push_back({"start_window", "Open " AK_APP_NAME, "Opens " AK_APP_NAME " on this computer when it is not open.",
-                    json::parse(R"({"type":"object","properties":{},"additionalProperties":false})"), ai::Effect::Change});
+                    json::parse(R"({"type":"object","properties":{"another":{"type":"boolean","description":"One more window, beside those open"}},"additionalProperties":false})"), ai::Effect::Change});
   s.offer(std::move(more), about);
   for (std::string l; std::getline(std::cin, l);) {
     if (!l.empty() && l.back() == '\r') l.pop_back();
@@ -221,7 +235,7 @@ int main(int argc, char** argv) {
   }
   // The connections end while the server is still there: what was waiting is answered into nothing.
   leaving = true;
-  app.close();
+  windows.close();
   slots.reset();
   return 0;
 }

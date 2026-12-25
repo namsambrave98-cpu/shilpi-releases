@@ -48,6 +48,7 @@ add_executable(akriti_tests
   test_ai.cpp
   test_ai_chat.cpp
   test_ai_headless.cpp
+  test_ai_connect.cpp
   test_properties.cpp
   test_faults_surfaces.cpp test_faults_solids.cpp test_faults_data.cpp
   test_picking.cpp

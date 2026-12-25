@@ -3,11 +3,14 @@
 #pragma once
 
 #include <akriti/ai/chat.hpp>
+#include <akriti/ai/connect.hpp>
 #include <akriti/ai/desk.hpp>
 #include <akriti/render/viewport.hpp>
 
 #include <array>
 #include <atomic>
+#include <filesystem>
+#include <map>
 #include <memory>
 #include <set>
 #include <string>
@@ -24,12 +27,16 @@ class AiScreen : public ai::Host {
   void pump();   // every turn of the main loop, also while the window is minimised
   void draw();   // questions and windows, on top of either screen
   void tab();    // the AI tab of the side panel
+  void openSetup();   // the window that connects AI apps (ai_connect.cpp)
 
   // ai::Host
   Document& doc() override;
   graph::Graph& graph() override;
   std::string filePath() const override;
   bool unsaved() const override;
+  std::uint64_t fileKey() const override;
+  std::vector<OpenFile> files() const override;
+  void withFile(std::uint64_t key, const std::function<void()>& f) override;
   ai::json screen() const override;
   Plane activePlane() const override;
   std::string viewCommand(const std::string& line) override;
@@ -58,7 +65,11 @@ class AiScreen : public ai::Host {
   void serviceSettings();
   void useService(int i);
   void loadSettings();
-  void saveSettings() const;
+  void saveSettings();
+  void shareAnswers();
+  void offer();
+  void lookForApps();
+  void connect(const std::string& id);
   void listen(bool on);
 
   std::array<std::uint64_t, 3> joined_{};  // the project and its two sides when they were last matched
@@ -77,6 +88,13 @@ class AiScreen : public ai::Host {
   std::unique_ptr<render::ViewportRenderer> eye_;  // draws pictures without touching the person's views
   bool on_ = true;
   bool setup_ = false;
+  std::vector<ai::AiApp> apps_;             // the AI apps on this computer, as last looked at
+  double appsAt_ = -1e9;
+  std::map<std::string, std::string> told_; // under an app in the window: what to do next, or what went wrong
+  std::string offerSays_;                   // after Connect in the offer
+  bool offered_ = false;                    // the person has answered the offer once
+  std::filesystem::file_time_type settingsAt_{};
+  double sharedAt_ = 0;
   std::uint64_t asking_ = 0;     // the question on screen
   double askedAt_ = 0;
   bool remember_ = true;

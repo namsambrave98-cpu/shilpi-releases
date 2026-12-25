@@ -6,6 +6,8 @@ add_library(akriti_pipe STATIC
   src/pipe_win.cpp
   src/tool_list.cpp
   src/window.cpp
+  src/windows.cpp
+  src/connect.cpp
   src/mcp.cpp
   src/child.cpp
   src/slots.cpp

@@ -340,6 +340,7 @@ void App::menuBar() {
     ImGui::Separator();
     if (ImGui::MenuItem("Toolbars...")) optionsAt("Toolbars");
     if (ImGui::MenuItem("Aliases...")) optionsAt("Aliases");
+    if (ImGui::MenuItem("Connect AI apps...")) runCommandLine("ConnectAI");
     menuCommand("Options", "Options");
     if (ImGui::BeginMenu("All commands")) {
       std::map<std::string, std::vector<const CommandDef*>> groups;

@@ -1,5 +1,6 @@
 // More commands the window answers: picking with a circle, a lasso, a fence or a brush, Sketch,
 // saved selections, options, autosave and copies of the file, macros, and pictures of a view.
+#include "ai_screen.hpp"
 #include "app.hpp"
 #include "pick_box.hpp"
 #include "file_dialog.hpp"
@@ -613,6 +614,7 @@ bool App::moreCommand(const std::string& line) {
     if (page.rfind("annotation", 0) == 0) return runShortcut("AnnotationStyles"), true;
     return optionsAt(h == "gumballsettings" ? "Gumball" : page.empty() ? (document ? "Units" : "") : optionsPageFor(page)), true;
   }
+  if (h == "connectai" || h == "mcpconnect") return ai_->openSetup(), true;
   if (h == "units" || h == "changeunits") {
     // "Units m", "Units mm No": the second word says whether sizes stay the same.
     std::istringstream words(rest);

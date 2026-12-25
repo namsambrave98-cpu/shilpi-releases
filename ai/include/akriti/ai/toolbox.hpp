@@ -10,6 +10,8 @@
 #include <akriti/onefile.hpp>
 
 #include <cstdint>
+#include <functional>
+#include <map>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -32,6 +34,7 @@ struct Caller {
   std::string name = "AI";   // as the app calls itself
   std::string program;       // full path of the program that started the connection, from the operating system
   bool panel = false;        // Akriti's own AI panel
+  std::uint64_t session = 0; // one connection: two chats of one AI app can work at the same time
 };
 
 struct PictureRequest {
@@ -50,6 +53,16 @@ class Host {
   virtual graph::Graph& graph() = 0;
   virtual std::string filePath() const { return {}; }
   virtual bool unsaved() const { return false; }
+  // The files that are open. doc() and all the rest is about one of them, fileKey().
+  struct OpenFile {
+    std::uint64_t key = 0;
+    std::string name, path;   // no path before it is saved
+    bool front = false;       // the one the person sees
+  };
+  virtual std::uint64_t fileKey() const { return 0; }
+  virtual std::vector<OpenFile> files() const { return {}; }
+  // Runs `f` with that file as the one worked on, and gives the person theirs back.
+  virtual void withFile(std::uint64_t key, const std::function<void()>& f) { (void)key, f(); }
   // Facts about the screen for get_model: views, the persona, other open windows.
   virtual json screen() const { return json::object(); }
   virtual Plane activePlane() const { return Plane::worldXY(); }
@@ -131,13 +144,13 @@ class ToolBox {
   // One line for the app's activity list, such as "ran a script: drill holes".
   static std::string describe(const std::string& tool, const json& args);
   // Call every frame.
-  void sync() { graphUndo_.sync(host_.doc(), host_.graph()); }
+  void sync() { graphUndo_[host_.fileKey()].sync(host_.doc(), host_.graph()); }
 
  private:
   friend class Script;
   json getModel() const;
   json runScript(const json& a, const Caller& c, const std::vector<std::string>& approved, bool mayChange);
-  json undoChange();
+  json undoChange(const Caller& c);
   std::string findNodes(const std::string& words) const;
   json getGraph() const;
   json editGraph(const json& operations);
@@ -145,9 +158,9 @@ class ToolBox {
   std::string label(const json& a, const Caller& c, const std::string& fallback) const;
 
   Host& host_;
-  GraphUndo graphUndo_;
+  std::map<std::uint64_t, GraphUndo> graphUndo_;   // of each open file
   // What each script changed, so that taking it back undoes both sides or only the one.
-  struct Step { std::string label; bool three = false, two = false; onefile::Links links; };
+  struct Step { std::string label; bool three = false, two = false; onefile::Links links; std::uint64_t file = 0, session = 0; };
   std::vector<Step> steps_;
 };
 

@@ -19,7 +19,7 @@ namespace ak::ai {
 
 class Desk {
  public:
-  explicit Desk(Host& host) : box_(host) {}
+  explicit Desk(Host& host) : host_(host), box_(host) {}
   ~Desk() { stop(); }
 
   // Set before start().
@@ -51,7 +51,7 @@ class Desk {
   };
   const std::deque<Activity>& activity() const { return activity_; }
   std::uint64_t activityCount() const { return said_; }  // ever, not only what is kept
-  std::vector<std::string> connected() const;  // titles of the apps connected and allowed now
+  std::vector<std::string> connected() const;  // one for each connection that is allowed and at work, with its file
   bool waiting() const { return !queue_.empty(); }
 
  private:
@@ -62,6 +62,7 @@ class Desk {
     Caller caller;
     std::string tool;
     json args;
+    std::uint64_t at = 0;     // the file it is for; 0: the one on the screen
     Done done;
     double since = -1;
     std::vector<FileUse> wants;          // files its script asked for; the person is asked, then it runs again
@@ -72,6 +73,10 @@ class Desk {
   bool step(Call& c, double now);
   void say(const Call& c, const std::string& what, bool failed, double now);
 
+  json filesHere(const Call& c) const;
+  double sinceUsed() const;
+
+  Host& host_;
   ToolBox box_;
   Gate gate_;
   pipe::Server server_;
@@ -79,7 +84,7 @@ class Desk {
   std::uint64_t next_ = 1;
   std::deque<Activity> activity_;
   std::uint64_t said_ = 0;
-  std::map<std::uint64_t, std::string> live_;  // peers that have used a tool
+  std::map<std::uint64_t, std::pair<std::string, std::uint64_t>> live_;  // peers that have used a tool: their title and file
 
   mutable std::mutex m_;  // guards what the background threads touch
   std::vector<Call> incoming_;

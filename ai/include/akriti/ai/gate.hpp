@@ -5,7 +5,9 @@
 #include <akriti/ai/toolbox.hpp>
 
 #include <cstdint>
+#include <functional>
 #include <map>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -35,6 +37,8 @@ class Gate {
   // `now` is any clock in seconds.
   Answer connect(const Caller& c, bool changes, double now);
   Answer file(const Caller& c, const FileUse& u, double now);
+  // Allowed already, to look at least. Never asks.
+  bool allowed(const Caller& c) const;
   // Uses up the yes for a file, so the next time asks again.
   void used(const Caller& c, const FileUse& u);
 
@@ -48,12 +52,16 @@ class Gate {
   void forgetSession();  // drops everything that was only allowed or refused for now
   std::string save() const;
   void load(const std::string& text);
+  // The same after another window saved it: a yes given there counts here too, and so does one taken back.
+  void reload(const std::string& text);
+  std::function<void()> beforeAsking;   // called before a new connect question; may reload()
 
   // How the person sees a caller: the program Windows reports, and the name it gives itself if that says more.
   static std::string title(const Caller& c);
 
  private:
   static std::string keyOf(const Caller& c);
+  std::optional<Access> said(const std::string& key) const;
   struct Said {
     bool yes = false;
     double until = 0;

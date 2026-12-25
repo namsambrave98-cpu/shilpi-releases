@@ -166,6 +166,58 @@ void App::switchProject(std::uint64_t key) {
   for (auto& v : views_) v.fitPending = true;
 }
 
+std::uint64_t App::shownProject() const { return persona_ == Persona::Draft ? draft_->current().key : project_; }
+
+void App::withProject(std::uint64_t key, const std::function<void()>& f) {
+  if (key == shownProject() || !draft_->find(key) || leaveProject_) return f();
+  const std::uint64_t shown = draft_->current().key, was = project_;
+  std::vector<bool> fit;
+  for (auto& v : views_) fit.push_back(v.fitPending);
+  auto analysis = std::exchange(analysisDoc_, nullptr);
+  // The model being worked on and the one put away change places, with all that belongs to them. The nodes
+  // go over as they are, not through text, so that nothing has to be worked out again.
+  graph::Graph aside;
+  aside.setPythonHook(graph_.pythonHook());
+  std::uint64_t in = was;
+  auto swapTo = [&](std::uint64_t to) {
+    if (in == to) return;
+    auto p = std::make_unique<Project>();
+    p->savedGraph = std::move(savedGraph_), p->path = std::move(currentPath_), p->saved = savedChange_;
+    p->links = std::move(links_), p->joined = joined_, p->files = std::move(files_);
+    std::unique_ptr<Project> q;
+    if (auto it = shelved_.find(to); it != shelved_.end()) q = std::move(it->second), shelved_.erase(it);
+    else q = std::make_unique<Project>(), q->saved = q->doc.contentCounter();
+    std::swap(graph_, aside);
+    if (to == was) p->graph = aside.nodes().empty() ? "" : aside.toJson();   // the visitor's, put away as text again
+    else graph_.fromJson(q->graph);
+    p->doc = std::move(doc_);
+    doc_ = std::move(q->doc);
+    savedGraph_ = std::move(q->savedGraph), currentPath_ = std::move(q->path), savedChange_ = q->saved;
+    links_ = std::move(q->links), joined_ = q->joined, files_ = std::move(q->files);
+    if (const Drawing* k = draft_->find(to); k && !k->path.empty()) currentPath_ = k->path;
+    shelved_[in] = std::move(p);
+    in = project_ = to;
+    annotation::setFileName(currentPath_);
+  };
+  leaveProject_ = [&, done = false]() mutable {
+    if (std::exchange(done, true)) return;
+    visiting_ = false;
+    draft_->turnTo(shown);
+    swapTo(was);
+    analysisDoc_ = std::move(analysis);
+    std::size_t i = 0;
+    for (auto& v : views_) v.fitPending = fit[i++];
+  };
+  struct End {
+    App& a;
+    ~End() { a.leaveProject_(), a.leaveProject_ = nullptr; }
+  } end{*this};
+  visiting_ = true;
+  draft_->turnTo(key);
+  swapTo(key);
+  f();
+}
+
 bool App::modelChanged(std::uint64_t key) const {
   if (key == project_) return unsaved();
   auto it = shelved_.find(key);

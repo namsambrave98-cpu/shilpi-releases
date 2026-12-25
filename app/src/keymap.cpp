@@ -419,6 +419,7 @@ const std::vector<AppCommand>& App::appCommands() {
       {"GumballSettings", "Gumball options", "", {}, ""},
       {"Options", "Options for this file and for " AK_APP_NAME, "", {}, ""},
       {"OptionsPage", "Options for this file and for " AK_APP_NAME, "", {}, ""},
+      {"ConnectAI", "Connect Claude, ChatGPT and other AI apps to " AK_APP_NAME, "", {}, ""},
       {"DocumentProperties", "Units, tolerance and other settings of this file", "", {}, ""},
       {"DocumentPropertiesPage", "Units, tolerance and other settings of this file", "", {}, ""},
       {"PropertiesPage", "Properties panel", "", {}, ""},
