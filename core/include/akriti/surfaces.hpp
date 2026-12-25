@@ -67,6 +67,8 @@ TopoDS_Shape flip(const TopoDS_Shape& s);
 TopoDS_Shape extendSrf(const TopoDS_Shape& surface, const Vec3& at, double length, bool smooth = false, TopoDS_Shape* added = nullptr);
 // Cut surfaces, polysurfaces and solids with cutters. Curves cut along `projection`
 // (the construction plane's normal), like drawing a knife line in a top view.
+// Cut a surface along its own isocurves through the given points ("U", "V" or "Both").
+std::vector<TopoDS_Shape> splitAtIsocurves(const TopoDS_Shape& surface, const std::vector<Vec3>& at, const std::string& direction);
 std::vector<TopoDS_Shape> splitSurface(const TopoDS_Shape& s, const std::vector<TopoDS_Shape>& cutters,
                                        const Vec3& projection);
 // Split and drop the piece nearest `pick`.

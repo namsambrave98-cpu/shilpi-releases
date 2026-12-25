@@ -1195,24 +1195,9 @@ TopoDS_Shape extendSrf(const TopoDS_Shape& s, const Vec3& at, double length, boo
 }
 
 // ---------------------------------------------------------------- split and trim
-std::vector<TopoDS_Shape> splitSurface(const TopoDS_Shape& s, const std::vector<TopoDS_Shape>& cutters,
-                                       const Vec3& projection) {
-  require(!cutters.empty(), "pick cutting objects");
-  double L = 4 * diag(s);
-  Vec3 d = projection.normalized();
-  TopTools_ListOfShape args, tools;
-  args.Append(s);
-  for (auto& c : cutters) {
-    if (TopExp_Explorer(c, TopAbs_FACE).More()) {
-      tools.Append(c);
-      continue;
-    }
-    // A curve cuts along the projection: make it a tall ruled surface first.
-    gp_Trsf down;
-    down.SetTranslation(V(d * -L));
-    TopoDS_Shape moved = BRepBuilderAPI_Transform(c, down, true).Shape();
-    tools.Append(BRepPrimAPI_MakePrism(moved, V(d * (2 * L))).Shape());
-  }
+namespace {
+// The pieces the tools cut the object into; the tools lie on it or go through it.
+std::vector<TopoDS_Shape> splitBy(const TopTools_ListOfShape& args, const TopTools_ListOfShape& tools) {
   BRepAlgoAPI_Splitter sp;
   sp.SetArguments(args);
   sp.SetTools(tools);
@@ -1234,6 +1219,37 @@ std::vector<TopoDS_Shape> splitSurface(const TopoDS_Shape& s, const std::vector<
   }
   require(pieces.size() >= 2, "the cutting objects don't cross this object");
   return pieces;
+}
+}  // namespace
+
+std::vector<TopoDS_Shape> splitSurface(const TopoDS_Shape& s, const std::vector<TopoDS_Shape>& cutters,
+                                       const Vec3& projection) {
+  require(!cutters.empty(), "pick cutting objects");
+  double L = 4 * diag(s);
+  Vec3 d = projection.normalized();
+  TopTools_ListOfShape args, tools;
+  args.Append(s);
+  for (auto& c : cutters) {
+    if (TopExp_Explorer(c, TopAbs_FACE).More()) {
+      tools.Append(c);
+      continue;
+    }
+    // A curve cuts along the projection: make it a tall ruled surface first.
+    gp_Trsf down;
+    down.SetTranslation(V(d * -L));
+    TopoDS_Shape moved = BRepBuilderAPI_Transform(c, down, true).Shape();
+    tools.Append(BRepPrimAPI_MakePrism(moved, V(d * (2 * L))).Shape());
+  }
+  return splitBy(args, tools);
+}
+
+std::vector<TopoDS_Shape> splitAtIsocurves(const TopoDS_Shape& s, const std::vector<Vec3>& at, const std::string& direction) {
+  require(!at.empty(), "pick a point on the surface");
+  TopTools_ListOfShape args, tools;
+  args.Append(s);
+  for (auto& p : at)
+    for (auto& e : extractIsocurve(s, p, direction, false, true)) tools.Append(e);
+  return splitBy(args, tools);
 }
 
 std::vector<TopoDS_Shape> trimSurface(const TopoDS_Shape& s, const std::vector<TopoDS_Shape>& cutters,

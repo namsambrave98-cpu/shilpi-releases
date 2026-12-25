@@ -183,7 +183,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - MatchSrf: no live preview, MultipleMatches, OnSurface, Flip or own tolerances [High] - core/src/nurbs_edit_commands.cpp
 - ExtendSrf: acts on the surface under the cursor now, Type and Merge too; edge picking, shrinking, keeping trims and a preview of the added part alone are missing [Medium] - core/src/builtin_commands.cpp
 - OffsetSrf: Corner, BothSides, Flip, Solid, DeleteInput and a preview now; ThroughPoint, Loose, Tolerance and direction arrows are missing [High] - core/src/review_commands.cpp
-- Trim and Split of surfaces: see Curves: editing; Split has no Isocurve or Shrink [High] - core/src/builtin_commands.cpp
+- Trim and Split of surfaces: see Curves: editing; Split has Isocurve and Shrink now, without a moving preview [Medium] - core/src/builtin_commands.cpp
 - Untrim removes the picked trim now; AllSimilar is missing [Low] - core/src/builtin_commands.cpp
 - RebuildUV: trims and counts are right now, and DeleteInput; one direction cannot be left as it is, and Type, layer and degree for each direction are missing [Medium] - core/src/builtin_commands.cpp
 - SetPt, Move, Rotate, Scale and Align do not work on picked control points; see Transforms [High] - app/src/points_edit.cpp
