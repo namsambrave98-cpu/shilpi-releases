@@ -6,6 +6,8 @@
 #include <TopTools_IndexedDataMapOfShapeListOfShape.hxx>
 #include <TopExp.hxx>
 #include <TopoDS_Compound.hxx>
+#include <BRepAlgoAPI_Common.hxx>
+#include <BRepPrimAPI_MakeBox.hxx>
 #include <BRep_Builder.hxx>
 #include <BRepAdaptor_Surface.hxx>
 #include <BRep_Tool.hxx>
@@ -91,12 +93,30 @@ std::vector<TopoDS_Shape> loopsOf(const TopoDS_Shape& s) {
 }
 
 // Sections of every object the plane reaches; it fails only when it reaches none.
-void sectionAll(CommandContext& c, const Plane& p) {
+// A new object with the properties of `src`.
+void addBeside(CommandContext& c, const Object& src, const TopoDS_Shape& s, const std::string& tag) {
+  Object o = src;
+  o.id = kNoObject, o.shape = s, o.names = nameFresh(s, nextTag(tag)), o.history.reset(), o.mapping.reset(), o.faceMaterials.clear();
+  c.created.push_back(c.doc().add(std::move(o)));
+}
+
+void sectionAll(CommandContext& c, const Plane& p, double only = 0) {   // `only`: no further than this along the plane's x
   int missed = 0;
   std::string why;
   for (auto id : c.objects(0)) {
     try {
-      for (auto& loop : loopsOf(geom::section(c.doc().get(id)->shape, p).shape)) c.addResult({loop, {}});
+      for (auto& loop : loopsOf(geom::section(c.doc().get(id)->shape, p).shape)) {
+        if (only <= 0) {
+          c.addResult({loop, {}});
+          continue;
+        }
+        const double far = 2 * (geom::boundingBox(c.doc().get(id)->shape).diagonal() + (geom::boundingBox(c.doc().get(id)->shape).center() - p.origin).length()) + 1;
+        const Vec3 up = p.yAxis, out = p.xAxis.cross(p.yAxis);
+        const gp_Ax2 at(occ::P(p.origin - up * far - out * far), occ::D(out), occ::D(p.xAxis));
+        BRepAlgoAPI_Common in(loop, BRepPrimAPI_MakeBox(gp_Ax2(at), only, 2 * far, 2 * far).Shape());
+        if (in.IsDone())
+          for (auto& part : loopsOf(in.Shape())) c.addResult({part, {}});
+      }
     } catch (const GeometryError& e) {
       ++missed, why = e.what();
     }
@@ -794,9 +814,11 @@ void registerBuiltinCommands(CommandRegistry& r) {
               c.doc().remove(id);
             }
           }});
-  add(r, {"Section", {"Contour1"}, "Section curves where a vertical plane through a line cuts objects", "Drawing",
+  InputSpec sectionEnd = pt("End of section line");
+  sectionEnd.options = {OptionSpec::toggle("ExtendSection", true)};
+  add(r, {"Section", {"Contour1"}, "Section curves where a vertical plane through a line cuts objects; ExtendSection=No stops at the line's ends", "Drawing",
           Persona::All,
-          {objs("Objects to section", cuttable), pt("Start of section line"), pt("End of section line")},
+          {objs("Objects to section", cuttable), pt("Start of section line"), sectionEnd},
           [](CommandContext& c) {
             Vec3 a = c.point(1), b = c.point(2);
             Vec3 along = (b - a).normalized();
@@ -805,7 +827,7 @@ void registerBuiltinCommands(CommandRegistry& r) {
             p.origin = a;
             p.xAxis = along;
             p.yAxis = c.cplane().normal();
-            sectionAll(c, p);
+            sectionAll(c, p, c.a().opt("ExtendSection") == "No" ? (b - a).length() : 0);
           }});
   add(r, {"SectionZ", {"Level cut"}, "Plan cut: section curves at a height above the construction plane", "Drawing",
           Persona::All, {objs("Objects to cut", cuttable), sized(num("Cut height", "1000"))},
@@ -1184,10 +1206,13 @@ void registerBuiltinCommands(CommandRegistry& r) {
                 c.print("Largest deviation " + fmt(worst, 4));
               }});
     }
-    add(r, {"ExtractIsocurve", {"Isocurve"}, "Copy the U or V isocurve of a surface through a point", "Surface",
-            Persona::All, {srfIn("Surface", false), onPicked(pt("Isocurve location")), choice("Direction", {"U", "V", "Both"}, "U")},
+    InputSpec way = choice("Direction", {"U", "V", "Both"}, "U");
+    way.options = {OptionSpec::toggle("ExtractAll", false), OptionSpec::toggle("IgnoreTrims", false)};
+    add(r, {"ExtractIsocurve", {"Isocurve"}, "Copy the U or V isocurve of a surface through a point; ExtractAll=Yes takes every knot line", "Surface",
+            Persona::All, {srfIn("Surface", false), onPicked(pt("Isocurve location")), way},
             [](CommandContext& c) {
-              for (auto& s : srf::extractIsocurve(c.shapes(0)[0], c.point(1), c.text(2))) c.addResult({s, {}});
+              for (auto& s : srf::extractIsocurve(c.shapes(0)[0], c.point(1), c.text(2), c.a().on("ExtractAll"), c.a().on("IgnoreTrims")))
+                c.addResult({s, {}});
             }});
     {
       InputSpec in = objs("Edges or objects whose edges to copy", notEmpty);
@@ -1283,13 +1308,22 @@ void registerBuiltinCommands(CommandRegistry& r) {
       };
       add(r, f);
     }
-    add(r, {"ExtendSrf", {}, "Lengthen a surface past the edge nearest a point (removes trims)", "Surface",
-            Persona::All, {ptOf("Click a surface near the edge to extend", surfaceToPick), num("Extension length", "50")},
+    InputSpec length = num("Extension length", "50");
+    length.options = {OptionSpec::list("Type", {"Smooth", "Line"}, "Smooth"), OptionSpec::toggle("Merge", true)};
+    add(r, {"ExtendSrf", {}, "Lengthen a surface past the edge nearest a point: Type=Smooth or Line; Merge=No adds the new part on its own", "Surface",
+            Persona::All, {ptOf("Click a surface near the edge to extend", surfaceToPick), length},
             [](CommandContext& c) {
               ObjectId best = c.pointObject(0);
               if (best == kNoObject) best = nearestSurface(c.doc(), c.point(0));
               Object o = *c.doc().get(best);
-              o.shape = srf::extendSrf(o.shape, c.point(0), c.number(1));
+              const bool merge = c.a().opt("Merge") != "No";
+              TopoDS_Shape added;
+              const TopoDS_Shape whole = srf::extendSrf(o.shape, c.point(0), c.number(1), c.a().opt("Type") != "Line", merge ? nullptr : &added);
+              if (!merge) {
+                addBeside(c, o, added, "extend");
+                return;
+              }
+              o.shape = whole;
               o.names = nameFresh(o.shape, nextTag("extend"));
               c.doc().replace(best, o);
               c.created.push_back(best);
@@ -1571,12 +1605,21 @@ void registerBuiltinCommands(CommandRegistry& r) {
     add(r, {"UntrimAll", {}, "Remove every trim from every face of surfaces and polysurfaces", "Surfaces", Persona::All,
             {srfIn("Surfaces or polysurfaces")},
             [replaceEach](CommandContext& c) { replaceEach(c, 0, srf::untrimAll, "untrim"); }});
-    add(r, {"RebuildUV", {}, "Rebuild a surface with its own point count in each direction", "Surfaces", Persona::All,
+    InputSpec degree = num("Degree", "3");
+    degree.options = {OptionSpec::toggle("DeleteInput", true)};
+    add(r, {"RebuildUV", {}, "Rebuild a surface with its own point count in each direction; DeleteInput=No keeps the old one", "Surfaces", Persona::All,
             {objs("Surfaces", [](const Object& o) { return o.kind() == GeomKind::Surface; }), num("U point count", "10"),
-             num("V point count", "10"), num("Degree", "3")},
+             num("V point count", "10"), degree},
             [replaceEach](CommandContext& c) {
               int u = c.integer(1), v = c.integer(2), d = c.integer(3);
-              replaceEach(c, 0, [=](const TopoDS_Shape& s) { return srf::rebuildUV(s, u, v, d); }, "rebuild");
+              if (c.a().opt("DeleteInput") != "No") {
+                replaceEach(c, 0, [=](const TopoDS_Shape& s) { return srf::rebuildUV(s, u, v, d); }, "rebuild");
+                return;
+              }
+              for (auto id : c.objects(0)) {
+                const Object src = *c.doc().get(id);
+                addBeside(c, src, srf::rebuildUV(src.shape, u, v, d), "rebuild");
+              }
             }});
     add(r, {"MergeAllEdges", {}, "Merge every run of edges that meet smoothly, so polysurfaces have fewer edges", "Surfaces",
             Persona::All, {srfIn("Polysurfaces")},

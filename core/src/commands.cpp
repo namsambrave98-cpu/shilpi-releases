@@ -915,7 +915,9 @@ bool CommandSession::pressOption(const std::string& name) {
       setOption(o.name, "On");
       advance();  // an action can finish the command (Close)
     } else if (o.kind == OptionSpec::Toggle) {
-      setOption(o.name, options_[o.name] == o.values.front() ? o.values.back() : o.values.front());
+      // One not yet set stands at its own value.
+      const auto set = options_.find(o.name);
+      setOption(o.name, (set == options_.end() ? o.value : set->second) == o.values.front() ? o.values.back() : o.values.front());
     } else {
       wantOption_ = o.name;
     }
@@ -1137,7 +1139,8 @@ CommandSession::Status CommandSession::feedText(const std::string& text) {
   return advance();
 }
 
-void CommandSession::feedTokens(const std::vector<std::string>& toks, std::size_t first) {
+void CommandSession::feedTokens(const std::vector<std::string>& given, std::size_t first) {
+  std::vector<std::string> toks = given;
   std::size_t i = first;
   for (; i < toks.size() && status_ == Status::Collecting; ++i) {
     skipUnasked();
@@ -1173,6 +1176,16 @@ void CommandSession::feedTokens(const std::vector<std::string>& toks, std::size_
       feedToken(rest);
       return;
     }
+    // With fixed prompts, an option may stand after the value it goes with: set it before that value runs the command.
+    if (auto* in = currentInput(); def_ && !def_->next && !in->options.empty())
+      for (std::size_t j = i + 1; j < toks.size();)
+        if (toks[j].find('=') != std::string::npos && namesOption(in->options, toks[j])) {
+          const std::string option = toks[j];
+          toks.erase(toks.begin() + std::ptrdiff_t(j));
+          feedToken(option);
+        } else {
+          ++j;
+        }
     refused_ = false;
     // Do not run at the last answer while the line still has the values that may follow it.
     moreTyped_ = !def_->trailing.empty() && i + 1 < toks.size();

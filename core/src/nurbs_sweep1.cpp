@@ -226,7 +226,8 @@ TopoDS_Shape sweepOneRail(const TopoDS_Shape& railIn, const std::vector<TopoDS_S
     s.c->Transform(t);
     seen.push_back(s.c);
   }
-  lineUp(seen);
+  if (!o.asDrawn) lineUp(seen);
+  for (auto& c : seen) require(isClosedCurve(c) == isClosedCurve(seen[0]), "use only open curves or only closed curves, not both");
   const std::vector<Spline> local = compatible(seen);
   const std::size_t n = local[0].cp.size();
   Num places;
