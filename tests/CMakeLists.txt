@@ -46,6 +46,7 @@ add_executable(akriti_tests
   test_nest_job.cpp
   test_ai.cpp
   test_ai_chat.cpp
+  test_ai_headless.cpp
   test_properties.cpp
   test_work.cpp)
 target_include_directories(akriti_tests PRIVATE ${doctest_SOURCE_DIR}/doctest)

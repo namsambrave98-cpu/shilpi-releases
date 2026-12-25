@@ -8,6 +8,9 @@
 //   akriti-cli see file.dwg out.png [view]       a picture: perspective, top ..., draft, page:NAME
 //   akriti-cli run commands.txt [-o out.3dm]     run typed commands, one per line
 //   akriti-cli exec "Box 0,0 10,10 10" ... [-o out.step]
+//   akriti-cli batch job.js *.3dm [--to step] [--out folder] [--jobs 4] [--dry-run]
+//                                                one script over many files, several at once
+//   akriti-cli serve [--files folder ...]        stay open on one file and take tool calls, a line each
 //   akriti-cli convert in.3dm out.step           convert between formats
 //   akriti-cli info file.3dm                     list what is in a file
 //   akriti-cli script file.py [-o out.akr]        run a Python script (when built with Python)
@@ -16,6 +19,9 @@
 //   akriti-cli render in.akr out.png [view]       a picture made by following light, without a graphics card
 #include "script.hpp"
 
+#include <akriti/ai/batch.hpp>
+#include <akriti/ai/child.hpp>
+#include <akriti/ai/serve.hpp>
 #include <akriti/leave.hpp>
 #include <akriti/commands.hpp>
 #include <akriti/geometry.hpp>
@@ -50,6 +56,11 @@ static int usage() {
                "  " AK_APP_SLUG "-cli see <file> <out.png> [view]\n"
                "      view: perspective, top, front, right, back, left, bottom, draft (the 2D drawing) or page:NAME\n"
                "      --live instead of a file: work in the " AK_APP_NAME " window that is open\n\n"
+               "  " AK_APP_SLUG "-cli batch <job.js> <files...> [--to <ending>]... [--out <folder>] [--jobs <n>]\n"
+               "      [--keep-going] [--overwrite] [--dry-run] [--view <view>] [--json] [-- words]\n"
+               "      one script over many files, each on its own; names may hold * and ?\n"
+               "  " AK_APP_SLUG "-cli serve [-i <file>] [--files <folder>...] [--read-only] [--seconds <n>]\n"
+               "      stay open and take tool calls as JSON lines (what a headless slot of " AK_APP_SLUG "-mcp runs)\n\n"
                "  " AK_APP_SLUG "-cli run <commands.txt> [-o <out>]\n"
                "  " AK_APP_SLUG "-cli exec \"<command line>\" [\"<command line>\" ...] [-o <out>]\n"
                "  " AK_APP_SLUG "-cli convert <in> <out>\n"
@@ -104,6 +115,62 @@ static bool runLines(Document& d, const std::vector<std::string>& lines) {
   return true;
 }
 
+// One script over many files. `a` is what was typed from "batch" on.
+static int runBatchCommand(const std::vector<std::string>& a, ai::BatchOptions b) {
+  std::vector<std::string> plain;
+  for (std::size_t i = 1; i < a.size(); ++i) {
+    auto value = [&]() -> const std::string& {
+      if (i + 1 >= a.size()) throw std::runtime_error(a[i] + " needs a value");
+      return a[++i];
+    };
+    if (a[i] == "--to") b.to.push_back(value());
+    else if (a[i] == "--out") b.out = value();
+    else if (a[i] == "--jobs") {
+      const std::string& n = value();
+      if (n.empty() || n.size() > 2 || n.find_first_not_of("0123456789") != std::string::npos || std::stoi(n) < 1)
+        throw std::runtime_error("--jobs takes a number from 1");
+      b.jobs = std::stoi(n);
+    } else if (a[i] == "--keep-going") b.keepGoing = true;
+    else if (a[i] == "--overwrite") b.overwrite = true;
+    else if (a[i] == "--dry-run") b.dryRun = true;
+    else if (a[i].rfind("--", 0) == 0) throw std::runtime_error("batch has no option " + a[i]);
+    else plain.push_back(a[i]);
+  }
+  if (plain.size() < 2) return usage();
+  b.script = plain[0];
+  b.files.assign(plain.begin() + 1, plain.end());
+#if AKRITI_CLI_IN_APP
+  const std::vector<std::string> before{"--cli"};
+#else
+  const std::vector<std::string> before;
+#endif
+  return ai::batch(b, proc::ownProgram(), before, std::cout, std::cerr);
+}
+
+// Stays open on one file and answers tool calls, a line each.
+static int runServe(const std::vector<std::string>& a, const std::vector<std::string>& in) {
+  ai::ServeOptions o;
+  double seconds = 120;
+  for (std::size_t i = 1; i < a.size(); ++i) {
+    if (a[i] == "--files") {
+      while (i + 1 < a.size() && a[i + 1].rfind("--", 0) != 0) o.folders.push_back(a[++i]);
+    } else if (a[i] == "--read-only") o.mayChange = false;
+    else if (a[i] == "--seconds" && i + 1 < a.size()) seconds = std::stod(a[++i]);
+    else throw std::runtime_error("serve has no option " + a[i]);
+  }
+  ai::Served h;
+  cli::setUp(h);
+  h.print = {};   // print() comes back in the answers
+  h.seconds = seconds;
+  for (auto& f : in) h.load(f);
+  // Standard output carries the answers only; anything else printed goes with the errors.
+  std::ostream out(std::cout.rdbuf());
+  std::cout.rdbuf(std::cerr.rdbuf());
+  ai::serve(h, o, std::cin, out);
+  std::cout.rdbuf(out.rdbuf());
+  return 0;
+}
+
 static int run(int argc, char** argv) {
   std::vector<std::string> a(argv + 1, argv + argc);
   if (a.empty()) return usage();
@@ -126,6 +193,16 @@ static int run(int argc, char** argv) {
   if (a.empty()) return usage();
   const std::string cmd = a[0];
   try {
+    if (cmd == "batch") {
+      if (live || !in.empty() || !out.empty()) throw std::runtime_error("batch takes its files as words, and --out and --to for the results");
+      ai::BatchOptions b;
+      b.view = view, b.words = words, b.json = json;
+      return runBatchCommand(a, b);
+    }
+    if (cmd == "serve") {
+      if (live || !out.empty()) throw std::runtime_error("serve works on a file of its own; its scripts save with save(path)");
+      return runServe(a, in);
+    }
     if (cmd == "help") {
       std::string q;
       for (std::size_t i = 1; i < a.size(); ++i) q += (q.empty() ? "" : " ") + a[i];

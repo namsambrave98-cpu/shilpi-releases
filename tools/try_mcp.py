@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """A stand-in AI app: drives akriti-mcp the way Claude does, without any AI service.
 
-  tools/try_mcp.py path/to/akriti-mcp [--old] [--name NAME] tool '{"json": "arguments"}' [tool '{...}' ...]
+  tools/try_mcp.py path/to/akriti-mcp [--old] [--name NAME] [--server-arg X ...] tool '{"json": "arguments"}' [tool '{...}' ...]
+
+--server-arg is passed to the server, for example --server-arg --files --server-arg /tmp/jobs.
 
 Prints each answer; pictures are saved next to the working directory as view-N.png.
 """
@@ -19,8 +21,13 @@ if "--name" in args:
     i = args.index("--name")
     name = args[i + 1]
     del args[i:i + 2]
+extra = []
+while "--server-arg" in args:
+    i = args.index("--server-arg")
+    extra.append(args[i + 1])
+    del args[i:i + 2]
 server, calls = args[0], args[1:]
-p = subprocess.Popen([server], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, encoding="utf-8")
+p = subprocess.Popen([server, *extra], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, encoding="utf-8")
 meta = {"io.modelcontextprotocol/protocolVersion": "2026-07-28",
         "io.modelcontextprotocol/clientInfo": {"name": name, "version": "1"},
         "io.modelcontextprotocol/clientCapabilities": {}}

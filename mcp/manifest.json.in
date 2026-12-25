@@ -9,7 +9,17 @@
   "server": {
     "type": "binary",
     "entry_point": "server/@AK_APP_SLUG@-mcp.exe",
-    "mcp_config": { "command": "${__dirname}/server/@AK_APP_SLUG@-mcp.exe", "args": [] }
+    "mcp_config": { "command": "${__dirname}/server/@AK_APP_SLUG@-mcp.exe", "args": ["--files", "${user_config.folders}"] }
+  },
+  "user_config": {
+    "folders": {
+      "type": "directory",
+      "multiple": true,
+      "required": false,
+      "default": [],
+      "title": "Folders for work without a window",
+      "description": "Claude may read and write files here without @AK_APP_NAME@ asking each time, when it works on a file that is not on the screen. Leave empty to allow none."
+    }
   },
   "tools": [
 @AKRITI_MCPB_TOOLS@
