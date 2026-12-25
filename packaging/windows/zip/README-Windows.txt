@@ -7,7 +7,7 @@ This folder runs as it is; nothing needs installing.
 2. Open bin\shilpi.exe. Windows may warn that the app is from an unknown
    publisher, because this test build is not signed. Choose "More info", then "Run anyway".
    Shilpi was called Akriti until now; your files, settings and shortcuts carry over.
-3. This is version 0.3.0. The app has four screens, chosen at the top right: Draft 2D,
+3. This is version 0.4.0. The app has four screens, chosen at the top right: Draft 2D,
    Model 3D, BIM and Sketch. Changed since 0.2.0:
    - Scaling in one direction keeps flat faces flat.
    - Command options can be picked by their underlined letter, then Space. Offset, Curve

@@ -1,7 +1,7 @@
 {
   "$schema": "https://raw.githubusercontent.com/microsoft/vcpkg-tool/main/docs/vcpkg.schema.json",
   "name": "akriti",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Open-source multi-persona CAD and BIM application",
   "license": "Apache-2.0",
   "dependencies": [
