@@ -268,7 +268,6 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 
 ### Faults: wrong output or lost data
 
-- Ctrl+Shift+drag deselects whole objects; Rhino picks faces, edges and points with it [High] - app/src/app.cpp
 
 ### High
 

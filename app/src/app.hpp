@@ -455,6 +455,8 @@ class App {
   void nudge(double right, double up, double out);
   void moveControlPointsBy(const Vec3& delta, bool say);  // points_edit.cpp
   void pickSubObject(const render::PickHit& hit);
+  // Ctrl+Shift+drag: the faces (or, with faces filtered off, edges or vertices) in the box are added to the picked parts.
+  void pickSubObjectsIn(const ViewPanel& v, double x0, double y0, double x1, double y1, std::uint32_t pw, std::uint32_t ph, bool crossing);
   void feedSubObjects();
   // The mesh vertex nearest the cursor, as a reference; kNoObject when none is close.
   ObjectId meshVertexAt(const ViewPanel& v, ObjectId id, double mx, double my, std::uint32_t pw, std::uint32_t ph, double reach) const;
