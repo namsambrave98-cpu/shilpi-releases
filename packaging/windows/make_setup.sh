@@ -41,5 +41,7 @@ esac
   sort -r "$W/dirs" | while IFS= read -r d; do printf 'RMDir "$INSTDIR\\%s"\n' "$(printf '%s' "$d" | tr / '\\')"; done
 } > "$W/unfiles.nsh"
 cp "$HERE/shilpi.nsi" "$W/"
+# The icon, where the builder has it: it is not kept in the public source.
+[ ! -f "$HERE/../../app/win/shilpi.ico" ] || cp "$HERE/../../app/win/shilpi.ico" "$W/"
 (cd "$W" && makensis -V2 -DARCH_$ARCH -DVERSION="$VERSION" -DVERSION4="$VERSION.0" -DEXE="$EXE" ${OLD:+-DOLDEXE="$OLD"} -DOUT="$OUT" shilpi.nsi)
 ls -l "$OUT"

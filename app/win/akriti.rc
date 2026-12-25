@@ -1,2 +1,5 @@
 #include <windows.h>
 CREATEPROCESS_MANIFEST_RESOURCE_ID RT_MANIFEST "akriti.manifest"
+#ifdef SHILPI_HAS_ICON  // the artwork is not kept in the public source; see app/CMakeLists.txt
+GLFW_ICON ICON "shilpi.ico"
+#endif

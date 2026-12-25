@@ -91,6 +91,10 @@ endif()
 file(COPY sketch/ DESTINATION "${CMAKE_BINARY_DIR}/share/${AK_APP_SLUG}/sketch")
 if(WIN32)
   target_sources(akriti PRIVATE win/akriti.rc)  # file names in any script
+  if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/win/shilpi.ico")  # not kept in the public source
+    set_source_files_properties(win/akriti.rc PROPERTIES COMPILE_DEFINITIONS SHILPI_HAS_ICON
+      OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/win/shilpi.ico")
+  endif()
   include(WebView2)
   target_sources(akriti PRIVATE src/sketch_screen_win.cpp)
   target_include_directories(akriti SYSTEM PRIVATE ${AKRITI_WEBVIEW2_INCLUDE})

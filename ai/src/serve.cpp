@@ -41,7 +41,7 @@ bool insideFolders(const std::string& path, const std::vector<std::string>& fold
     if (!root.has_filename()) root = root.parent_path();   // a closing slash
     auto at = p.begin();
     bool in = true;
-    for (auto& part : root) {
+    for (const auto& part : root) {
       if (part.empty()) continue;
       if (at == p.end() || !samePart(*at, part)) {
         in = false;

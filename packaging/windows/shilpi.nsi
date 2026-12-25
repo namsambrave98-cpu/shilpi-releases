@@ -12,6 +12,10 @@ SetCompressor /SOLID lzma
 ManifestDPIAware true
 
 !include "MUI2.nsh"
+!if /FileExists "shilpi.ico"
+  !define MUI_ICON "shilpi.ico"
+  !define MUI_UNICON "shilpi.ico"
+!endif
 !include "LogicLib.nsh"
 !include "x64.nsh"
 !include "WinVer.nsh"
