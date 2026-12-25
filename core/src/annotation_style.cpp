@@ -458,7 +458,10 @@ void resolve(const Document& doc, Annotation& a) {
     if (!all) a.styled["Missing"] = "Yes";   // it says so in place of a figure that is no longer true
   }
   a.fields.clear();
-  for (auto& f : fieldsOf(a.text)) a.fields[f] = fieldValue(doc, a, f);
+  for (auto& f : fieldsOf(a.text)) {
+    auto own = layouts::userField(doc, a, f);
+    a.fields[f] = own ? *own : fieldValue(doc, a, f);
+  }
 }
 
 bool refreshOne(Document& doc, ObjectId id) {

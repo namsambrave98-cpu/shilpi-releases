@@ -39,9 +39,9 @@ std::string n(double v) {
   return s == "-0" ? "0" : s;
 }
 
-std::string packed(const std::string& raw, std::string& filter) {
+std::string packed(const std::string& raw, std::string& filter, bool on = true) {
   int len = 0;
-  auto* z = raw.size() < 2000000000 && !raw.empty()
+  auto* z = on && raw.size() < 2000000000 && !raw.empty()
                 ? stbi_zlib_compress(reinterpret_cast<unsigned char*>(const_cast<char*>(raw.data())), int(raw.size()), &len, 6) : nullptr;
   if (!z) return filter.clear(), raw;
   std::string out(reinterpret_cast<char*>(z), std::size_t(len));
@@ -130,7 +130,7 @@ struct Writer {
     } else if (it.kind == Item::Fill) {
       set(ink, rgb(it.pen.color, "rg"));
       for (auto& p : it.paths) path(p, true);
-      ops += "f*\n";
+      ops += it.nonzero ? "f\n" : "f*\n";
       ink = "?";
     } else if (it.kind == Item::Text) {
       text(it);
@@ -148,7 +148,7 @@ struct Writer {
         if (ch == '(' || ch == ')' || ch == '\\') esc += '\\';
         esc += ch;
       }
-      ops += "BT /F1 " + n(size) + " Tf " + n(c) + " " + n(s) + " " + n(-s) + " " + n(c) + " " + n(it.at[0] - half * c) + " " +
+      ops += (it.bold ? "BT /F2 " : "BT /F1 ") + n(size) + " Tf " + n(c) + " " + n(s) + " " + n(-s) + " " + n(c) + " " + n(it.at[0] - half * c) + " " +
              n(it.at[1] - half * s) + " Tm (" + esc + ") Tj ET\n";
       return;
     }
@@ -193,8 +193,9 @@ std::string pdf(const Document& doc, const std::vector<Page>& pages, const Print
   auto stream = [&](const std::string& head, const std::string& data) {
     return "<< " + head + " /Length " + std::to_string(data.size()) + " >>\nstream\n" + data + "\nendstream";
   };
-  const int catalog = reserve(), tree = reserve(), font = reserve(), info = reserve();
+  const int catalog = reserve(), tree = reserve(), font = reserve(), info = reserve(), bold = reserve();
   body[std::size_t(font - 1)] = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>";
+  body[std::size_t(bold - 1)] = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>";
   body[std::size_t(info - 1)] = "<< /Title " + utf16(pages.size() == 1 ? pages[0].name : "Layouts") + " /Producer " + utf16(buildInfo()) + " >>";
 
   // One switch in the reader for every layer that prints something.
@@ -212,12 +213,16 @@ std::string pdf(const Document& doc, const std::vector<Page>& pages, const Print
 
   std::string kids;
   std::vector<int> pageObj;
+  bool huge = false;
   for (auto& p : pages) {
+    // Readers stop at 200 inches a side; a larger page says that its unit is a larger one.
+    const int unit = std::max(1, int(std::ceil(std::max(p.width, p.height) / 5080 - 1e-9)));
+    huge |= unit > 1;
     Writer w;
     std::string images;
     {
       char b[80];
-      std::snprintf(b, sizeof b, "%.8f 0 0 %.8f 0 0 cm\n", kPt, kPt);
+      std::snprintf(b, sizeof b, "%.8f 0 0 %.8f 0 0 cm\n", kPt / unit, kPt / unit);
       w.ops = b;
     }
     int im = 0;
@@ -257,14 +262,14 @@ std::string pdf(const Document& doc, const std::vector<Page>& pages, const Print
       if (on != kNoLayer) w.ops += "EMC\n";
       w.ops += "Q\n";
     }
-    std::string filter, data = packed(w.ops, filter);
+    std::string filter, data = packed(w.ops, filter, opt.compress);
     const int content = reserve();
     body[std::size_t(content - 1)] = stream(filter, data);
     const int page = reserve();
     char box[80];
-    std::snprintf(box, sizeof box, "%.4f %.4f", p.width * kPt, p.height * kPt);
-    body[std::size_t(page - 1)] = "<< /Type /Page /Parent " + ref(tree) + " /MediaBox [0 0 " + box + "] /Contents " + ref(content) +
-                                  " /Resources << /Font << /F1 " + ref(font) + " >> /XObject << " + images + ">> /Properties << " + props + ">> >> >>";
+    std::snprintf(box, sizeof box, "%.4f %.4f", p.width * kPt / unit, p.height * kPt / unit);
+    body[std::size_t(page - 1)] = "<< /Type /Page /Parent " + ref(tree) + " /MediaBox [0 0 " + box + "]" + (unit > 1 ? " /UserUnit " + std::to_string(unit) : "") + " /Contents " + ref(content) +
+                                  " /Resources << /Font << /F1 " + ref(font) + " /F2 " + ref(bold) + " >> /XObject << " + images + ">> /Properties << " + props + ">> >> >>";
     kids += ref(page) + " ";
     pageObj.push_back(page);
   }
@@ -289,7 +294,7 @@ std::string pdf(const Document& doc, const std::vector<Page>& pages, const Print
   body[std::size_t(catalog - 1)] = "<< /Type /Catalog /Pages " + ref(tree) + " /Outlines " + ref(marks) +
                                    (pages.size() > 1 ? " /PageMode /UseOutlines" : "") +
                                    " /ViewerPreferences << /PrintScaling /None >>" + oc + " >>";
-  std::string o = "%PDF-1.6\n%\xE2\xE3\xCF\xD3\n";
+  std::string o = std::string(huge || !groups.empty() ? "%PDF-1.6" : "%PDF-1.4") + "\n%\xE2\xE3\xCF\xD3\n";
   std::vector<std::size_t> at;
   for (std::size_t i = 0; i < body.size(); ++i) {
     at.push_back(o.size());
@@ -306,17 +311,19 @@ std::string pdf(const Document& doc, const std::vector<Page>& pages, const Print
          std::to_string(xref) + "\n%%EOF\n";
 }
 
-void exportPdf(const Document& doc, const std::vector<LayoutId>& which, const std::string& path, const PrintOptions& opt) {
+std::string exportPdf(const Document& doc, const std::vector<LayoutId>& which, const std::string& path, const PrintOptions& opt) {
   std::vector<Page> pages;
   for (auto& l : doc.state().layouts)
     if (which.empty() || std::find(which.begin(), which.end(), l.id) != which.end()) pages.push_back(draw(doc, l.id, opt));
   savePdf(doc, pages, path, opt);
+  return notes(pages);
 }
 
 void savePdf(const Document& doc, const std::vector<Page>& pages, const std::string& path, const PrintOptions& opt) {
   const std::string data = pdf(doc, pages, opt);
   std::ofstream f(std::filesystem::u8path(path), std::ios::binary);
   f.write(data.data(), std::streamsize(data.size()));
+  f.close();                           // a full disk shows only now
   if (!f) throw std::runtime_error("could not write " + path);
 }
 

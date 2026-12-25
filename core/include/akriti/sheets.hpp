@@ -8,6 +8,7 @@
 #pragma once
 
 #include <akriti/document.hpp>
+#include <akriti/layouts.hpp>
 #include <akriti/types.hpp>
 
 #include <string>
@@ -42,6 +43,8 @@ std::vector<std::string> titleFields();
 std::string titleValue(const Document& doc, const std::string& field);
 void setTitleValue(Document& doc, const std::string& field, const std::string& value);
 
+std::string dateToday();   // as title blocks write it, 31-12-2026
+
 std::vector<Sheet> load(const Document& doc);
 void save(Document& doc, const std::vector<Sheet>& sheets);
 
@@ -72,6 +75,12 @@ struct Drawing {
 };
 Drawing draw(const Document& doc, const Sheet& sheet, int sheetNumber = 1, int sheetCount = 1);
 
+// The unit of the model as it is written on a sheet: "MM", "INCHES".
+std::string unitWords(const Document& doc);
+// Sizes that sheets keep of the model, times `f`: called when the file's unit changes.
+void scaleModel(Document& doc, double f);
+// Sheets as pages to print, beside those of layouts.
+std::vector<layouts::Page> pages(const Document& doc, const std::vector<Sheet>& sheets);
 // Write sheets as a vector PDF, one page per sheet. Throws on failure.
 void exportPdf(const Document& doc, const std::vector<Sheet>& sheets, const std::string& path);
 // A PDF of the model's Top view on one A3 sheet, for documents with no sheets.

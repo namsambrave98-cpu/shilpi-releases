@@ -616,7 +616,8 @@ See `examples/profiles.py` and the functions in `python/src/bindings.cpp`
 `Layer` opens the Layers window (it also sits in the side panel). Click a cell to change it: on, lock, colour, material,
 linetype, print colour, print width, section style. F2 renames, Delete removes, dragging or the arrows re-order, and a
 layer can hold sublayers. With a layout open, more columns set what the layer looks like on that page, or in the detail
-being worked in. `PrintDisplay` shows print colours and widths on screen.
+being worked in. `PrintDisplay` shows print colours and widths on screen
+(`PrintDisplay Color Display` keeps the display colours).
 
 ## Layouts and printing
 
@@ -624,12 +625,25 @@ being worked in. `PrintDisplay` shows print colours and widths on screen.
 - A detail is a window on the page that shows the model: `Detail`, then two corners. Double-click it to work inside, and
   double-click outside it to go back to the page.
 - Select a detail to set its scale, lock, view and display mode in Properties. Turn on **Locked** once the scale is right.
-- `HideInDetail`, `HideLayersInDetail` and the Layers window's detail columns hide things in one detail only.
+- `FromDetail` makes the next view of the same drawing: pick a detail, then a place right, left, above or below it. The new one shows the
+  view that belongs there (first or third angle), at the same scale and in line.
+- `CopyViewportToDetail` makes a detail that shows what a model view shows, or gives that view to the selected details;
+  `CopyDetailToViewport` takes a detail's view back to the model.
+- Scales can be typed as they are written on drawings, `1:35` or `1/4"=1'-0"`, in Properties, in `DetailDrawingScale` and in the `Scale` option of `Detail`.
+- `HideInDetail`, `HideLayersInDetail` and the Layers window's detail columns hide things in one detail only; `HideInOtherDetails` leaves them in the active one alone.
 - `ChangeSpace` moves objects between the page and the model and keeps them where they appear.
 - Dimensions drawn on a page over a detail read the model's lengths.
+- `AddTitleBlock` draws a border and a title block of ordinary lines and texts. Its texts read the layout's own words first (Layout properties,
+  **Layout text**, or `LayoutUserText`), then those of the file (`TitleBlock`). Any text can read them: `%<LayoutUserText("Title")>%`.
+  `ExportLayoutUserText` and `ImportLayoutUserText` take the words of all pages to a CSV table and back. A title block can also be a block of your own.
+- `ImportLayout` brings pages from another file with their blocks, linetypes, hatches and materials; details keep their scale when the units differ.
 - **Ctrl+P** prints layouts, or a model view: choose the paper, what prints (the view, its extents or a window you drag), the scale and
   the place on the paper. On Windows it goes to a PDF or a printer. Everything prints at true size: a 1000 mm part in a 1:10 detail measures 100 mm on paper, and a 0.5 mm line is 0.5 mm wide.
   In the PDF viewer, print at "Actual size".
+- The file's ending says what is made: PDF, SVG, PNG or JPG, as one PDF or a file for every layout. The window can also print on other paper (a check print,
+  not to scale), in black only, with a line of text at the top or bottom (file name, date, page number), and keep its settings under a name in the file.
+  `-Print` does the same from the command line: `-Print set.pdf 2-5 BlackOnly OnePerLayout`.
+- `ViewCaptureToFile` saves a picture of a view (`1920x1080 Transparent NoGrid NoAxes`, .png or .jpg), or of the page when a layout is open.
 
 ## Clipping planes
 

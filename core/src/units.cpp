@@ -7,6 +7,7 @@
 #include <akriti/drafting.hpp>
 #include <akriti/draft/entity.hpp>
 #include <akriti/geometry.hpp>
+#include <akriti/sheets.hpp>
 
 #include <cstdio>
 #include <set>
@@ -138,6 +139,7 @@ void scaleModel(Document& doc, double f) {
     if (auto o = doc.get(id)) doc.replace(id, scaled(*o, f));
   for (auto& l : levels)
     if (l.elevation != 0) bim::setLevel(doc, l.name, l.elevation * f);
+  sheets::scaleModel(doc, f);
   std::vector<std::pair<std::string, std::string>> notes;
   for (auto& [k, v] : doc.state().notes)
     if (keptAsText(k)) notes.push_back({k, scaledNote(k, v, f)});

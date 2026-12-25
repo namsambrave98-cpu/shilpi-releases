@@ -7,8 +7,8 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `-Layer` | LayerSet | All | Make and change layers by typing: what to do, the layer, then the new value |
 | `-Layout` |  | All | A new page to print on, with details already placed |
 | `-LayoutProperties` |  | All | Change a page's size |
-| `-Print` |  | All | Print layouts to a PDF file at their true size |
-| `-PrintView` |  | All | Print a model view to a PDF file: everything in it, on one sheet at a scale |
+| `-Print` |  | All | Print layouts at their true size to a PDF, or to SVG, PNG or JPG files |
+| `-PrintView` |  | All | Print a model view to a PDF, SVG, PNG or JPG file: everything in it, on one sheet at a scale |
 | `3DFace` |  | All | One mesh face by three or four corners |
 | `4View` |  | All | Four views: Top, Front, Right and Perspective |
 | `AddGuide` |  | All | Endless guide lines that the cursor snaps to |
@@ -16,6 +16,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `AddMissingBlockAttributeKeys` |  | All | Give every use of a block the attributes that its texts ask for and it doesn't have yet |
 | `AddNgonsToMesh` |  | All | Show flat groups of mesh faces as one face each |
 | `AddObjectsToBlock` |  | All | Move objects into a block; every use of it gets them |
+| `AddTitleBlock` |  | All | A border and a title block on a layout, filled in from the layout's text, the file and the page |
 | `AddToGroup` |  | All | Add objects to the group of another object |
 | `Align` |  | All | Line objects up by their edges or centres, or onto a curve, a line or a plane |
 | `AlignProfiles` |  | Model | Move and stretch a curve so that it is as long as another one in a direction |
@@ -185,6 +186,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `DeleteSubCrv` |  | All | Remove the piece of a curve between two points, leaving the rest |
 | `Detail` |  | All | A window on the page that shows the model |
 | `DetailDisplay` |  | All | How a detail draws the model, on screen and in print |
+| `DetailDrawingScale` |  | All | Give details a scale as it is written on a drawing: 1:50, 2:1, 1/4"=1'-0" |
 | `DetailLock` |  | All | Lock details, so their view and scale stay as they are |
 | `DetailProjection` |  | All | The view a detail shows |
 | `DetailScale` |  | All | The scale of details: a length on the page and what it is in the model |
@@ -255,6 +257,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `ExportClippingDrawings` |  | All | Export the drawings of clipping planes to a file |
 | `ExportClippingSectionInfo` |  | All | Save what clipping planes cut as a table: object, layer, area and outline length |
 | `ExportIFC` | IFC | All | Write the model as an IFC4 file for other BIM software |
+| `ExportLayoutUserText` |  | All | Write the words of every layout to a CSV file |
 | `ExportLinkedBlocks` |  | All | Save every linked block as a file in a folder |
 | `ExportMaterial` |  | All | Save a material with its pictures as a file (.akm) |
 | `ExportPDF` | PDF | All | Write every drawing sheet to a PDF file |
@@ -325,6 +328,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `Flow` |  | All | Carry objects from a base curve to a target curve. Pick both near the ends that belong together; Stretch=No keeps true lengths, Rigid=Yes moves objects without bending them |
 | `FlowAlongSrf` |  | All | Carry objects from one surface onto another, keeping their place and height on it |
 | `FoldFace` |  | Model | Turn faces of a solid or a joined surface about an axis; the faces around follow |
+| `FromDetail` | ProjectedDetail | All | A detail beside another, showing the view that belongs on that side, at the same scale and in line with it |
 | `Fullscreen` |  | All | Fill the screen with the window, or restore it |
 | `GCon` |  | All | Report how two curves meet at the ends you click: position, tangency, curvature |
 | `GetDocumentUserText` |  | All | Say what the document keeps under a key |
@@ -349,6 +353,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `Help` |  | All | Explain a command: Help <name> |
 | `Hide` |  | All | Hide objects (Show brings them back) |
 | `HideInDetail` |  | All | Hide objects in the active detail only |
+| `HideInOtherDetails` |  | All | Hide objects in every other detail of the page, so that they show in the active one only |
 | `HideLayersInDetail` |  | All | Turn off the layers of the picked objects in the active detail only |
 | `HideSwap` |  | All | Hide what is shown and show what is hidden |
 | `History` |  | All | Record history (outputs follow their inputs) and remake outputs when inputs change |
@@ -362,6 +367,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `IGESStudy` |  | All | Tell what an IGES file holds: kinds, levels and hidden entries |
 | `ImportAnnotationStyles` |  | All | Bring annotation styles in from another file |
 | `ImportHatchPatterns` | HatchImport | All | Add hatch patterns from a pattern file (.pat) |
+| `ImportLayoutUserText` |  | All | Read the words of layouts from a CSV file with the columns Layout, Key and Value |
 | `ImportMaterial` |  | All | Bring in a material file (.akm) |
 | `InfinitePlane` | IP | All | Curves and points where an endless plane meets objects |
 | `Insert` | I, InsertBlock | All | Put a block, or a whole file as a block, into the model |
@@ -389,6 +395,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `Layer` | La | All | Make a layer current, creating it if needed |
 | `LayerBook` |  | All | Leaf through the layers, showing one at a time |
 | `LayerState` |  | All | Save the settings of every layer under a name, and bring them back |
+| `LayoutUserText` |  | All | Words kept with a layout: Title, DrawingNo, Revision ... or any of your own. Texts read them with %<LayoutUserText("Title")>% |
 | `Leader` | Ld | All | Arrow with a note |
 | `Length` | Len | All | Length of curves or edges |
 | `Level` | Storey | BIM | Put objects on a building level |
@@ -866,7 +873,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `TextObject` |  | All | Letters as curves, surfaces or solids |
 | `ThicknessAnalysis` |  | Model | Show how thick solids and closed meshes are: red where they are thin. The model is not changed |
 | `ThicknessAnalysisOff` |  | Model | Take away the colours of ThicknessAnalysis |
-| `TitleBlock` | Title | All | Fill in a title block field for every sheet |
+| `TitleBlock` | Title | All | Fill in a title block field for every drawing sheet and layout |
 | `ToggleLeftSidebar` |  | All | Show or hide the tool palette |
 | `ToggleRightSidebar` |  | All | Show or hide the side panel |
 | `ToNURBS` |  | Model | Turn SubD objects and meshes into surfaces and solids that no cage holds any more |

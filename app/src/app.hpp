@@ -910,7 +910,11 @@ class App {
  private:
   void moreWindows();
   void runLines(const std::string& text);             // a macro or a file of commands
-  std::vector<std::uint8_t> pictureOf(ViewPanel& v, double scaleBy, int& pw, int& ph);
+  struct Capture {                                    // what ViewCaptureToFile was asked for
+    int width = 0, height = 0;                        // pixels; 0 = as the view
+    bool transparent = false, grid = true, axes = true;
+  };
+  std::vector<std::uint8_t> pictureOf(ViewPanel& v, double scaleBy, int& pw, int& ph, const Capture* as = nullptr);
   bool saveCopy(const std::filesystem::path& path, bool withDrawing = false);
   std::filesystem::path autosavePath(const std::string& mark = {}) const;
   void autosave();
@@ -932,7 +936,9 @@ class App {
   // layers, print display and layouts (layout_ui.cpp)
   bool layoutCommand(const std::string& line);
   void applyPrintDisplay(render::DisplayOptions& o) const;
+  bool printColors_ = true;                            // of the print display: print colours, else display colours
   bool printDisplay_ = false, linetypeDisplay_ = true;
+  std::string printPrefs_;                           // the Print window as it was last used
   float printThickness_ = 8;                          // PrintDisplay: pixels for one mm of pen
 
   // panels

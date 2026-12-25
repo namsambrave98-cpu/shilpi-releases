@@ -6,6 +6,7 @@
 #include <akriti/draft/text.hpp>
 #include <akriti/draft/display.hpp>
 #include <akriti/draft/file.hpp>
+#include <akriti/draft/note.hpp>
 #include <akriti/draft/pdf.hpp>
 #include <akriti/draft/spell.hpp>
 
@@ -556,7 +557,10 @@ bool DraftUi::plotPdf(const std::string& path) {
   d().db.updateFields(true);
   std::string pdf = draft::plotPdf(d().db, pages);
   if (!spill(u8(path), pdf)) { print("Could not write " + path + "."); return false; }
-  print("Plotted to " + str(u8(path).filename()) + ", " + std::to_string(pages.size()) + (pages.size() == 1 ? " page." : " pages."));
+  std::string said = "Plotted to " + str(u8(path).filename()) + ", " + std::to_string(pages.size()) + (pages.size() == 1 ? " page." : " pages.");
+  if (!d().shown().empty() && plotSet_.what == 3)
+    if (const auto n = d().db.tables().layouts.size() - pages.size(); n > 0 && n < 100000) said += " " + std::to_string(n) + (n == 1 ? " empty sheet was" : " empty sheets were") + " left out.";
+  print(said);
   return true;
 }
 
@@ -586,8 +590,10 @@ void DraftUi::plotWindow() {
       ImGui::Checkbox("Fit to paper", &p.fit);
       if (!p.fit) {
         ImGui::SetNextItemWidth(w);
-        std::string now = "1:" + formatLength(p.scale, 2, 3);
-        if (ImGui::BeginCombo("##sc", now.c_str())) { for (double k : {1., 2., 5., 10., 20., 25., 50., 75., 100., 200., 250., 500., 1000.}) if (ImGui::Selectable(("1:" + formatLength(k, 2, 0)).c_str())) p.scale = k; ImGui::EndCombo(); }
+        // The true scale: millimetres of the drawing for one on paper, whatever its unit is.
+        const double one = draft::drawingMm(d().db.tables());
+        std::string now = "1:" + formatLength(p.scale * one, 2, 3);
+        if (ImGui::BeginCombo("##sc", now.c_str())) { for (double k : {1., 2., 5., 10., 20., 25., 50., 75., 100., 200., 250., 500., 1000., 2000., 5000.}) if (ImGui::Selectable(("1:" + formatLength(k, 2, 0)).c_str())) p.scale = k / one; ImGui::EndCombo(); }
         numberField("units per mm", p.scale, 80 * ui_);
         p.scale = std::max(1e-9, p.scale);
       }
@@ -620,8 +626,7 @@ void DraftUi::plotWindow() {
     ImVec2 a{o.x + (av.x - float(j.width) * k) / 2, o.y + 20 * ui_ + (av.y - 20 * ui_ - float(j.height) * k) / 2};
     if (k > 0 && !pages.empty()) plotPreview(a, {float(j.width) * k, float(j.height) * k}, j);
     if (model) { auto m = modelPlot(d().db, j); 
-      const std::string& u = ses().tables().insunits;
-      const double one = u == "Inches" ? 25.4 : u == "Feet" ? 304.8 : u == "Centimeters" ? 10 : u == "Meters" ? 1000 : 1;   // a drawing unit in mm
+      const double one = draft::drawingMm(d().db.tables());
       ImGui::TextDisabled("%.0f x %.0f mm, 1:%s", j.width, j.height, formatLength(one / m.mm, 2, 2).c_str());
     }
     else ImGui::TextDisabled("%s, page 1 of %d", j.space.c_str(), int(pages.size()));

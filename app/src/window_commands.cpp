@@ -291,15 +291,23 @@ void App::sketchCurve(ViewPanel& v, const std::vector<std::array<double, 2>>& q,
 }
 
 // ---------------------------------------------------------------- pictures of a view
-std::vector<std::uint8_t> App::pictureOf(ViewPanel& v, double scaleBy, int& pw, int& ph) {
+std::vector<std::uint8_t> App::pictureOf(ViewPanel& v, double scaleBy, int& pw, int& ph, const Capture* as) {
   scaleBy = std::clamp(scaleBy, 0.25, 8.0);
   const float dpi = ImGui::GetIO().DisplayFramebufferScale.x;
   pw = std::max(16, int(v.size.x * dpi * scaleBy)), ph = std::max(16, int(v.size.y * dpi * scaleBy));
+  if (as && as->width > 0 && as->height > 0) {
+    pw = std::clamp(as->width, 16, 8192), ph = std::clamp(as->height, 16, 8192);
+    scaleBy = double(ph) / std::max(1.f, v.size.y * dpi);
+  }
   render::ViewportRenderer vr(gpu_, cache_);
   vr.resize(std::uint32_t(pw), std::uint32_t(ph));
   vr.pictureScale(std::max(1.0, scaleBy));
   render::DisplayOptions o = styled(v);
   o.showHidden = false;
+  if (as) {
+    o.grid = o.grid && as->grid, o.axes = o.axes && as->axes;
+    if (as->transparent) o.transparent = true;
+  }
   std::vector<render::OverlayLine> overlay = curvatureOverlay();
   for (auto& l : directionOverlay(v)) overlay.push_back(l);
   vr.render(doc_, v.cam, o, overlay);

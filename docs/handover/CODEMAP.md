@@ -24,7 +24,7 @@ packaging/windows/  NSIS setup, its tests, zip notes, licences
 | 2D drafting (GstarCAD-like) | `core/src/draft/` (coroutine commands, `db.hpp`, LISP, DWG exchange `file.cpp`) | `app/src/draft/` |
 | 2D and 3D as one file | `onefile.cpp` | `onefile_app.cpp` |
 | Dimensions, hatches, text (`annotation_follow.cpp`: following and grips, `annotation_fields.cpp`: fields) | `annotation_*.cpp`, `draft/note.cpp`, `draft/commands_hatch.cpp` | `annotation_*.cpp`, `draft/dim_panel.cpp`, `draft/hatch_panel.cpp` |
-| Layers, blocks, layouts, print | `layers.cpp`, `blocks.cpp`, `layouts.cpp`, `plotting.cpp`, `pdf_writer.cpp` | `layers_panel.cpp`, `layout_*.cpp`, `printer.cpp`, `print_window.cpp` |
+| Layers, blocks, layouts, print | `layers.cpp`, `blocks.cpp`, `layouts.cpp`, `page_files.cpp` (SVG, pictures, print settings), `plotting.cpp`, `pdf_writer.cpp` | `layers_panel.cpp`, `layout_*.cpp`, `printer.cpp`, `print_window.cpp` |
 | Materials, mapping, rendering | `materials.cpp`, `material_library.cpp`, `mapping.cpp`, `procedural.cpp`, `lighting.cpp` | `materials_panel.cpp`, `mapping_tools.cpp`, `render_tools.cpp` |
 | `.3dm`, STEP, mesh files | `io*.cpp`, `on_convert_*.cpp`, `mesh_io.cpp` | |
 | Sculpt | `core/src/sculpt/`, `sculpt_commands.cpp` | `sculpt_app.cpp`, `sculpt_ui.cpp` |

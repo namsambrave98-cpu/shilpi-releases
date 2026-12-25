@@ -88,6 +88,7 @@ struct Layout {
   double marginLeft = 0, marginRight = 0, marginTop = 0, marginBottom = 0;
   std::string printer;
   LayerOverrides layers;
+  std::map<std::string, std::string> userText;  // the page's own words, for title blocks: LayoutUserText fields read them
   bool operator==(const Layout&) const = default;
 };
 

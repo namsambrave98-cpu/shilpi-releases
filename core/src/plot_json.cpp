@@ -141,6 +141,8 @@ void writeState(json& j, const Document::State& s) {
     j["layouts"].push_back({{"id", l.id}, {"name", l.name}, {"width", l.width}, {"height", l.height},
                             {"margins", {l.marginLeft, l.marginRight, l.marginTop, l.marginBottom}},
                             {"printer", l.printer}, {"layers", overrides(l.layers)}});
+  for (std::size_t i = 0; i < s.layouts.size(); ++i)
+    if (!s.layouts[i].userText.empty()) j["layouts"][i]["userText"] = s.layouts[i].userText;
 }
 
 void readState(const json& j, Document& doc) {
@@ -180,6 +182,7 @@ void readState(const json& j, Document& doc) {
       auto m = jl.value("margins", std::vector<double>{});
       if (m.size() == 4) l.marginLeft = m[0], l.marginRight = m[1], l.marginTop = m[2], l.marginBottom = m[3];
       l.printer = jl.value("printer", "");
+      l.userText = jl.value("userText", std::map<std::string, std::string>{});
       l.layers = overrides(jl.value("layers", json::array()));
       s.layouts.push_back(l);
     }

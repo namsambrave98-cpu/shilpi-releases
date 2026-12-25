@@ -1560,8 +1560,8 @@ void App::sheetsPanel() {
     std::string path = saveFileDialog("Export sheets as PDF", {{"PDF", {"pdf"}}}, "drawing.pdf");
     if (!path.empty()) {
       try {
-        io::exportFile(doc_, path);
-        print("Wrote " + path);
+        sheets::exportPdf(doc_, all, path);
+        print("Wrote " + std::to_string(all.size()) + (all.size() == 1 ? " sheet to " : " sheets to ") + path);
       } catch (const std::exception& e) {
         print(std::string("PDF export failed: ") + e.what());
       }

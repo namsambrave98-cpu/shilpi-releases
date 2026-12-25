@@ -61,8 +61,9 @@ void printDetailsWith(Gpu& gpu) {
     DisplayOptions opt = detailOptions(doc, detail, perMm * po.widthScale);
     opt.view.pane = po.pane;
     opt.printDisplay = true;
+    opt.showSelection = false;                       // paper knows nothing of what is picked
     opt.displayColors = po.color == layouts::ColorMode::Display;
-    opt.grayscale = po.color == layouts::ColorMode::Grayscale;
+    opt.grayscale = po.color == layouts::ColorMode::Grayscale || po.color == layouts::ColorMode::Black;
     opt.linetypes = po.linetypes;
     std::vector<std::uint8_t> rgb(std::size_t(w) * h * 3);
     // In tiles, so a large sheet at 600 dpi does not need a texture its own size.

@@ -10,13 +10,17 @@
 #include <akriti/render/detail.hpp>
 
 #include <imgui_internal.h>
+#include <misc/cpp/imgui_stdlib.h>
 
 #include <algorithm>
 #include <cctype>
 #include <cfloat>
 #include <cmath>
+#include <utility>
 
 namespace ak::app {
+
+void openWithSystem(const std::string& p);              // draft/files.cpp
 
 namespace {
 
@@ -29,6 +33,10 @@ std::string lower(std::string s) {
   return s;
 }
 std::string fileName(const std::string& p) { return p.substr(p.find_last_of("/\\") + 1); }
+std::string flat(std::string s, char from, char to) {
+  std::replace(s.begin(), s.end(), from, to);
+  return s;
+}
 ImU32 im(const Color& c, int a = 255) { return IM_COL32(c.r, c.g, c.b, a); }
 
 bool unitBox(const char* id, int& unit) {
@@ -40,6 +48,12 @@ bool unitBox(const char* id, int& unit) {
 
 void LayoutsUi::openPrint(LayoutId page) {
   Document& doc = a_.doc_;
+  if (!std::exchange(prefsRead_, true) && !a_.printPrefs_.empty()) {
+    opt_ = layouts::optionsFrom(flat(a_.printPrefs_, '\x1f', '\n'));
+    opt_.onlySelected = false;                       // meant once
+    if (opt_.defaultWidth) ownDefault_ = true, defaultWidth_ = *opt_.defaultWidth;
+    opt_.defaultWidth.reset();
+  }
   if (page) doc.setView({page, 0});
   which_ = doc.view().layout ? 0 : 3;
   if (which_ == 3) pane_ = a_.maximized_ >= 0 ? a_.maximized_ : App::modelView(a_.activeView_) ? a_.activeView_ : a_.panes_.front().view;
@@ -63,6 +77,55 @@ layouts::PrintOptions LayoutsUi::printOptions() const {
   if (ownDefault_) o.defaultWidth = defaultWidth_;
   if (which_ == 3) o.pane = pane_;
   return o;
+}
+
+// The page as large as fits on the chosen paper, lying down or standing up as the page does.
+layouts::Page LayoutsUi::onOtherPaper(layouts::Page p) const {
+  for (auto& s : layouts::pageSizes())
+    if (s.name == otherPaper_) {
+      const bool wide = p.width > p.height;
+      return layouts::onPaper(p, wide ? s.height : s.width, wide ? s.width : s.height);
+    }
+  return p;
+}
+
+// Settings kept with the file under a name.
+void LayoutsUi::printSetups() {
+  Document& doc = a_.doc_;
+  const auto names = layouts::setups(doc);
+  ImGui::SetNextItemWidth(160 * uiPx());
+  if (ImGui::BeginCombo("Saved settings", setupName_.empty() ? "-" : setupName_.c_str())) {
+    for (auto& n : names)
+      if (ImGui::Selectable(n.c_str(), n == setupName_))
+        run([&] {
+          opt_ = layouts::setup(doc, n), setupName_ = n;
+          ownDefault_ = opt_.defaultWidth.has_value();
+          if (ownDefault_) defaultWidth_ = *opt_.defaultWidth;
+          opt_.defaultWidth.reset();
+        });
+    if (names.empty()) ImGui::TextDisabled("None yet");
+    ImGui::EndCombo();
+  }
+  ImGui::SameLine();
+  if (ImGui::SmallButton("Save as...")) ImGui::OpenPopup("savesetup");
+  if (!setupName_.empty() && std::find(names.begin(), names.end(), setupName_) != names.end()) {
+    ImGui::SameLine();
+    if (ImGui::SmallButton("Delete")) run([&] { layouts::saveSetup(doc, setupName_, nullptr), setupName_.clear(); });
+  }
+  if (ImGui::BeginPopup("savesetup")) {
+    static std::string name;
+    if (ImGui::IsWindowAppearing()) name = setupName_, ImGui::SetKeyboardFocusHere();
+    const bool enter = ImGui::InputText("Name", &name, ImGuiInputTextFlags_EnterReturnsTrue);
+    if ((ImGui::Button("Save") || enter) && !name.empty()) {
+      run([&] {
+        layouts::PrintOptions o = opt_;
+        if (ownDefault_) o.defaultWidth = defaultWidth_;
+        layouts::saveSetup(doc, name, &o), setupName_ = name;
+      });
+      ImGui::CloseCurrentPopup();
+    }
+    ImGui::EndPopup();
+  }
 }
 
 layouts::ViewPrint LayoutsUi::viewToPrint() const {
@@ -150,11 +213,11 @@ void LayoutsUi::modelOptions() {
     if (k >= 1) std::snprintf(now, sizeof now, "1:%.6g", k);
     else std::snprintf(now, sizeof now, "%.6g:1", 1 / std::max(k, 1e-12));
     if (ImGui::BeginCombo("Scale", now, ImGuiComboFlags_HeightLarge)) {
-      for (double x : {0.1, 0.2, 0.5, 1.0, 2.0, 2.5, 5.0, 10.0, 20.0, 25.0, 50.0, 75.0, 100.0, 200.0, 250.0, 500.0, 1000.0}) {
-        char t[40];
-        if (x >= 1) std::snprintf(t, sizeof t, "1:%g", x);
-        else std::snprintf(t, sizeof t, "%g:1", 1 / x);
-        if (ImGui::Selectable(t, std::abs(k - x) < 1e-9 * x)) onPaper_ = x >= 1 ? 1 : 1 / x, inModel_ = x >= 1 ? x : 1, paperUnit_ = modelUnit_ = 0;
+      for (auto* list : {&layouts::metricScales(), &layouts::imperialScales()}) {
+        if (list != &layouts::metricScales()) ImGui::Separator();
+        for (auto& x : *list)
+          if (ImGui::Selectable(x.name.c_str(), std::abs(k - x.ratio) < 1e-9 * x.ratio))
+            onPaper_ = x.ratio >= 1 ? 1 : 1 / x.ratio, inModel_ = x.ratio >= 1 ? x.ratio : 1, paperUnit_ = modelUnit_ = 0;
       }
       ImGui::EndCombo();
     }
@@ -246,6 +309,11 @@ void LayoutsUi::preview(const layouts::Page& p, ImVec2 at, float k) {
           loops.emplace_back();
           for (auto& q : l) loops.back().push_back({q[0], q[1]});
         }
+        if (i.nonzero) {                                // loops that overlap: each by itself
+          for (auto& l : loops)
+            for (auto& f : draft::fillPieces({l}, false)) dl->AddQuadFilled(pt({f[0].x, f[0].y}), pt({f[1].x, f[1].y}), pt({f[2].x, f[2].y}), pt({f[3].x, f[3].y}), c);
+          continue;
+        }
         for (auto& f : draft::fillPieces(loops, false))
           dl->AddQuadFilled(pt({f[0].x, f[0].y}), pt({f[1].x, f[1].y}), pt({f[2].x, f[2].y}), pt({f[3].x, f[3].y}), c);
       } else if (i.kind == layouts::Item::Text) {
@@ -291,29 +359,42 @@ void LayoutsUi::doPrint() {
     std::vector<layouts::Page> pages;
     if (which_ == 3) pages.push_back(layouts::drawView(doc, viewToPrint(), o));
     else
-      for (auto id : pagesToPrint()) pages.push_back(layouts::draw(doc, id, o));
+      for (auto id : pagesToPrint()) pages.push_back(onOtherPaper(layouts::draw(doc, id, o)));
     return pages;
+  };
+  auto done = [&](const std::vector<layouts::Page>& pages, const std::string& said) {
+    a_.print(said);
+    if (const std::string note = layouts::notes(pages); !note.empty()) a_.print(note);
+    layouts::PrintOptions keep = opt_;
+    if (ownDefault_) keep.defaultWidth = defaultWidth_;
+    a_.printPrefs_ = flat(layouts::optionsText(keep), '\n', '\x1f');
+    a_.savePrefs();
+    print_ = false;
   };
   if (toPrinter_) {
     run([&] {
-      const std::string said = printer::print(drawn(), base);
-      if (said.empty()) return;
-      a_.print(said);
-      print_ = false;
+      const auto pages = drawn();
+      const std::string said = printer::print(pages, base);
+      if (!said.empty()) done(pages, said);
     });
     return;
   }
-  std::string path = saveFileDialog("Print to PDF", {{"PDF", {"pdf"}}}, base + ".pdf");
+  std::string path = saveFileDialog("Print to a file", {{"PDF", {"pdf"}}, {"SVG", {"svg"}}, {"PNG picture", {"png"}}, {"JPG picture", {"jpg"}}}, base + ".pdf");
   if (path.empty()) {
     if (!nativeDialogsAvailable()) a_.print("No file window on this system; type -Print <file.pdf> instead");
     return;
   }
-  if (path.size() < 4 || lower(path.substr(path.size() - 4)) != ".pdf") path += ".pdf";
+  const auto ends = [&](const char* e) { return lower(path).ends_with(e); };
+  if (!ends(".pdf") && !ends(".svg") && !ends(".png") && !ends(".jpg") && !ends(".jpeg")) path += ".pdf";
   run([&] {
     const auto pages = drawn();
-    layouts::savePdf(doc, pages, path, printOptions());
-    a_.print("Printed " + std::to_string(pages.size()) + (pages.size() == 1 ? " page to " : " pages to ") + path);
-    print_ = false;
+    if (pages.empty()) throw GeometryError("choose a layout to print");
+    std::vector<std::string> files = {path};
+    if (ends(".pdf") && !eachFile_) layouts::savePdf(doc, pages, path, printOptions());
+    else files = layouts::exportPages(doc, pages, path, printOptions());
+    done(pages, "Printed " + std::to_string(pages.size()) + (pages.size() == 1 ? " page to " : " pages to ") +
+                    (files.size() == 1 ? files[0] : std::to_string(files.size()) + " files, " + files.front() + " to " + files.back()));
+    if (openAfter_) openWithSystem(files.front());
   });
 }
 
@@ -350,9 +431,24 @@ void LayoutsUi::printWindow() {
     if (ImGui::RadioButton("PDF", &to, 0)) toPrinter_ = false;
     ImGui::SameLine();
     if (ImGui::RadioButton("Printer", &to, 1)) toPrinter_ = true;
-    ImGui::TextDisabled("Always at true size (1:1)");
+    ImGui::TextDisabled(otherPaper_.empty() || which_ == 3 ? "At true size (1:1)" : "Made to fit, not to scale");
   } else {
-    ImGui::TextUnformatted("PDF, at true size (1:1)");
+    ImGui::TextUnformatted(otherPaper_.empty() || which_ == 3 ? "A file, at true size (1:1)" : "A file, made to fit, not to scale");
+  }
+  if (!toPrinter_) {
+    ImGui::TextDisabled("As PDF, SVG, PNG or JPG, by its ending");
+    if (which_ != 3) ImGui::Checkbox("A file for every layout", &eachFile_), ImGui::SameLine();
+    ImGui::Checkbox("Open it afterwards", &openAfter_);
+  }
+  if (which_ != 3) {
+    ImGui::SetNextItemWidth(160 * uiPx());
+    if (ImGui::BeginCombo("Paper", otherPaper_.empty() ? "As the layout" : otherPaper_.c_str())) {
+      if (ImGui::Selectable("As the layout", otherPaper_.empty())) otherPaper_.clear();
+      for (auto& p : layouts::pageSizes())
+        if (ImGui::Selectable(p.name.c_str(), otherPaper_ == p.name)) otherPaper_ = p.name;
+      ImGui::EndCombo();
+    }
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Another size makes a check print: the page is made smaller to fit, and is no longer to scale");
   }
   int vector = opt_.vector ? 0 : 1;
   if (ImGui::RadioButton("Vector", &vector, 0)) opt_.vector = true;
@@ -364,7 +460,7 @@ void LayoutsUi::printWindow() {
   if (ImGui::IsItemHovered()) ImGui::SetTooltip("For shaded and rendered details, and for everything in Raster");
   int color = int(opt_.color);
   ImGui::SetNextItemWidth(160 * uiPx());
-  if (ImGui::Combo("Colour", &color, "Print colour\0Display colour\0Black and white\0")) opt_.color = layouts::ColorMode(color);
+  if (ImGui::Combo("Colour", &color, "Print colour\0Display colour\0Greys\0Black only\0")) opt_.color = layouts::ColorMode(color);
 
   ImGui::SeparatorText("Linetypes and line widths");
   ImGui::Checkbox("Print linetypes", &opt_.linetypes);
@@ -378,11 +474,37 @@ void LayoutsUi::printWindow() {
     ImGui::InputDouble("mm", &defaultWidth_, 0, 0, "%.3g");
     defaultWidth_ = std::clamp(defaultWidth_, 0.01, 10.0);
   }
+  auto small = [&](const char* t, double& v, double lo, double hi) {
+    ImGui::SetNextItemWidth(70 * uiPx());
+    ImGui::InputDouble(t, &v, 0, 0, "%.4g");
+    if (!ImGui::IsItemActive()) v = std::clamp(v, lo, hi);
+  };
+  small("times every linetype pattern", opt_.patternScale, 0.001, 1000);
+  small("mm, size of points", opt_.pointSize, 0, 50);
+  small("mm, letters of text dots", opt_.dotHeight, 0.5, 50);
+  ImGui::SeparatorText("Notes on the paper");
+  auto stamp = [&](const char* t, std::string& s) {
+    ImGui::SetNextItemWidth(230 * uiPx());
+    ImGui::InputText(t, &s);
+    ImGui::SameLine();
+    ImGui::PushID(t);
+    if (ImGui::SmallButton("+")) ImGui::OpenPopup("stamps");
+    if (ImGui::BeginPopup("stamps")) {
+      for (auto [name, code] : {std::pair{"File name", "%<FileName()>%"}, {"Date", "%<Date(\"dd-MM-yyyy\")>%"}, {"Layout name", "%<PageName()>%"}, {"Page number", "%<PageNumber()>%"},
+                                {"Number of pages", "%<NumPages()>%"}, {"Notes of the file", "%<Notes()>%"}})
+        if (ImGui::Selectable(name)) s += (s.empty() ? "" : "  ") + std::string(code);
+      ImGui::EndPopup();
+    }
+    ImGui::PopID();
+  };
+  stamp("Top", opt_.top), stamp("Bottom", opt_.bottom);
   ImGui::SeparatorText("Visibility");
   ImGui::Checkbox("Locked objects", &opt_.lockedObjects);
   ImGui::Checkbox("Selected objects only", &opt_.onlySelected);
   ImGui::Checkbox("Margins", &opt_.margins);
   ImGui::Checkbox("Keep layers in the PDF", &opt_.pdfLayers);
+  ImGui::SeparatorText("Settings");
+  printSetups();
   ImGui::EndChild();
   ImGui::SameLine();
 
@@ -400,7 +522,7 @@ void LayoutsUi::printWindow() {
     const LayoutId id = which_ == 3 ? 0 : pages[std::size_t(previewAt_)];
     layouts::PrintOptions o = printOptions();
     o.dpi = 60;                                       // enough for a preview
-    char key[600];
+    char key[700];
     int n = std::snprintf(key, sizeof key, "%u %llu %d %d %d %d %d %d %g %g", id, (unsigned long long)doc.changeCounter(), int(opt_.color), int(opt_.vector),
                           int(opt_.linetypes), int(opt_.lockedObjects), int(opt_.onlySelected), int(opt_.margins), opt_.widthScale,
                           ownDefault_ ? defaultWidth_ : 0.0);
@@ -413,13 +535,13 @@ void LayoutsUi::printWindow() {
                     v.width, v.height, v.left, v.right, v.top, v.bottom, int(v.area), v.viewWidth, v.viewHeight, v.window.x0, v.window.y0, v.window.x1, v.window.y1,
                     v.scale, int(v.centered), int(v.corner), v.offsetX, v.offsetY);
     }
-    if (previewKey_ != key) {
-      previewKey_ = key;
+    const std::string whole = std::string(key) + "|" + otherPaper_ + "|" + layouts::optionsText(o);
+    if (previewKey_ != whole) {
+      previewKey_ = whole;
       preview_.reset(), printNote_.clear();
       try {
-        preview_ = which_ == 3 ? layouts::drawView(doc, v, o) : layouts::draw(doc, id, o);
-        for (auto& g : preview_->groups)
-          if (!g.note.empty()) printNote_ = "Note: " + g.note;
+        preview_ = which_ == 3 ? layouts::drawView(doc, v, o) : onOtherPaper(layouts::draw(doc, id, o));
+        printNote_ = layouts::notes({*preview_});
       } catch (const std::exception& e) {
         printNote_ = e.what();
       }

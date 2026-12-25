@@ -1,5 +1,4 @@
 // Akriti core: drawing sheets, their layout, and vector PDF output.
-#include <akriti/units.hpp>
 #include <akriti/blocks.hpp>
 #include <akriti/drafting.hpp>
 #include <akriti/annotation.hpp>
@@ -148,7 +147,7 @@ Frame frameOf(double w, double h) {
 // ---- edges to paper polylines
 void addEdges(Drawing& d, const TopoDS_Shape& s, const SheetView& v, const Basis& b, bool flat2D, double weight,
               bool dashed, const Color& col) {
-  double defl = std::max(1e-4, 0.05 * v.scale);
+  double defl = std::max(1e-7, 0.05 * v.scale);
   double cu = v.modelCentre.dot(b.right), cv = v.modelCentre.dot(b.up);
   auto toPaper = [&](const gp_Pnt& p, double& x, double& y) {
     double u, w;
@@ -261,6 +260,8 @@ void paperSize(const std::string& paper, bool landscape, double& w, double& h) {
   h = landscape ? it->second.first : it->second.second;
 }
 
+std::string dateToday() { return today(); }
+
 std::vector<std::string> paperNames() { return {"A4", "A3", "A2", "A1", "A0"}; }
 
 std::vector<std::string> titleFields() {
@@ -275,6 +276,24 @@ std::string titleValue(const Document& doc, const std::string& field) {
 
 void setTitleValue(Document& doc, const std::string& field, const std::string& value) {
   doc.setNote(kTitlePrefix + field, value);
+}
+
+std::string unitWords(const Document& doc) {
+  switch (doc.state().units) {
+    case LengthUnit::Centimetre: return "CM";
+    case LengthUnit::Metre: return "METRES";
+    case LengthUnit::Inch: return "INCHES";
+    case LengthUnit::Foot: return "FEET";
+    default: return "MM";
+  }
+}
+
+void scaleModel(Document& doc, double f) {
+  auto all = load(doc);
+  if (all.empty()) return;
+  for (auto& s : all)
+    for (auto& v : s.views) v.scale *= f, v.modelCentre = v.modelCentre * f;
+  save(doc, all);
 }
 
 std::vector<Sheet> load(const Document& doc) {
@@ -340,6 +359,9 @@ void layout(Sheet& sheet, const Document& doc, const std::vector<ObjectId>& ids,
   BBox box = modelBox(objs);
   Vec3 C = box.center();
   sheet.views.clear();
+  // Usual scales are of real sizes; a view keeps units of the model for one mm of paper.
+  const double unitMm = unitToMm(doc.state().units);
+  auto pickScale = [&](double needed) { return sheets::pickScale(needed * unitMm) / unitMm; };
   auto mk = [&](const std::string& d, double x, double y, double scale) {
     SheetView v;
     v.direction = d;
@@ -386,6 +408,8 @@ void layout(Sheet& sheet, const Document& doc, const std::vector<ObjectId>& ids,
 
 Drawing draw(const Document& doc, const Sheet& sheet, int number, int count) {
   Drawing d;
+  const double unitMm = unitToMm(doc.state().units);
+  auto scaleText = [&](double s) { return sheets::scaleText(s * unitMm); };
   paperSize(sheet.paper, sheet.landscape, d.width, d.height);
   Frame f = frameOf(d.width, d.height);
   rect(d, f.x0, f.y0, f.x1, f.y1, 0.5);
@@ -454,8 +478,11 @@ Drawing draw(const Document& doc, const Sheet& sheet, int number, int count) {
   double yTop = y0 + f.tbh;
   rect(d, x0, y0, x0 + w, yTop, 0.5);
   auto field = [&](const std::string& k) { return titleValue(doc, k); };
+  // A long value is written smaller rather than out of its cell.
+  auto fitted = [](const std::string& s, double h, double room) { return std::max(h * 0.4, std::min(h, h * room / std::max(textWidth(s, h), 1e-9))); };
   auto cell = [&](double cx0, double cy0, double cw, double ch, const std::string& label, const std::string& value,
                   double vh) {
+    vh = fitted(value, vh, cw - 4);
     rect(d, cx0, cy0, cx0 + cw, cy0 + ch, 0.25);
     text(d, cx0 + 1.2, cy0 + ch - 2.2, 1.6, label);
     double vy = cy0 + std::max(1.2, (ch - 2.6 - vh) / 2 + 0.3);
@@ -464,7 +491,7 @@ Drawing draw(const Document& doc, const Sheet& sheet, int number, int count) {
   double y = yTop;
   y -= rows[0];
   rect(d, x0, y, x0 + w, y + rows[0], 0.25);
-  text(d, x0 + w / 2, y + 2.4, 3.5, field("Company").empty() ? std::string("") : field("Company"), 1, true);
+  text(d, x0 + w / 2, y + 2.4, fitted(field("Company"), 3.5, w - 4), field("Company"), 1, true);
   y -= rows[1];
   cell(x0, y, w * 0.62, rows[1], "PROJECT", field("Project"), 2.8);
   cell(x0 + w * 0.62, y, w * 0.38, rows[1], "CLIENT", field("Client"), 2.8);
@@ -480,126 +507,53 @@ Drawing draw(const Document& doc, const Sheet& sheet, int number, int count) {
   y -= rows[4];
   cell(x0, y, c4, rows[4], "DRAWN", field("DrawnBy"), 2.5);
   cell(x0 + c4, y, c4, rows[4], "CHECKED", field("CheckedBy"), 2.5);
-  cell(x0 + 2 * c4, y, c4, rows[4], "DATE", field("Date").empty() ? today() : field("Date"), 2.5);
+  cell(x0 + 2 * c4, y, c4, rows[4], "DATE", field("Date"), 2.5);
   cell(x0 + 3 * c4, y, c4, rows[4], "MATERIAL", field("Material"), 2.5);
   text(d, x0, yTop + 2, 2.2,
-       std::string(sheet.projection == "Third" ? "THIRD" : "FIRST") + " ANGLE PROJECTION   ALL DIMENSIONS IN MM", 0);
+       std::string(sheet.projection == "Third" ? "THIRD" : "FIRST") + " ANGLE PROJECTION   ALL DIMENSIONS IN " + unitWords(doc), 0);
   text(d, f.x0 + 1, f.y0 - 5, 2.0, "Drawn with " AK_APP_NAME " " + version(), 0);
   return d;
 }
 
 // ---------------------------------------------------------------- PDF
-namespace {
-
-std::string pdfString(const std::string& utf8) {
-  std::string out = "(";
-  for (unsigned cp : codepoints(utf8)) {
-    unsigned char c = (cp < 128 || (cp >= 160 && cp <= 255)) ? static_cast<unsigned char>(cp) : '?';
-    if (c == '(' || c == ')' || c == '\\') out += '\\';
-    if (c >= 128) {
-      char buf[8];
-      std::snprintf(buf, sizeof buf, "\\%03o", c);
-      out += buf;
-    } else {
-      out += char(c);
+std::vector<layouts::Page> pages(const Document& doc, const std::vector<Sheet>& sheets) {
+  using layouts::Item;
+  std::vector<layouts::Page> out;
+  for (std::size_t i = 0; i < sheets.size(); ++i) {
+    const Drawing d = draw(doc, sheets[i], int(i) + 1, int(sheets.size()));
+    layouts::Page p;
+    p.name = sheets[i].name, p.width = d.width, p.height = d.height;
+    layouts::Group g;
+    // Lines by pen, so that state changes stay few.
+    std::map<std::tuple<double, bool, std::uint32_t>, Item> pens;
+    for (auto& l : d.lines) {
+      Item& it = pens[{l.weight, l.dashed, (std::uint32_t(l.color.r) << 16) | (std::uint32_t(l.color.g) << 8) | l.color.b}];
+      it.pen = {l.weight, l.color};
+      if (l.dashed) it.dashes = {2, 1};
+      it.paths.push_back({{l.x0, l.y0}, {l.x1, l.y1}});
     }
+    for (auto& [pen, it] : pens) g.items.push_back(std::move(it));
+    for (auto& t : d.texts) {
+      const double a = t.angleDeg * M_PI / 180, half = textWidth(t.text, t.height) / 2, along = t.align == 1 ? 0 : t.align == 2 ? -half : half;
+      Item it;
+      it.kind = Item::Text, it.text = t.text, it.height = t.height * 0.718, it.angleDeg = t.angleDeg, it.bold = t.bold;
+      it.at = {t.x + std::cos(a) * along, t.y + std::sin(a) * along};
+      g.items.push_back(std::move(it));
+    }
+    p.groups.push_back(std::move(g));
+    out.push_back(std::move(p));
   }
-  return out + ")";
+  return out;
 }
-
-std::string num(double v) {
-  char buf[32];
-  std::snprintf(buf, sizeof buf, "%.3f", v);
-  std::string s = buf;
-  while (!s.empty() && s.back() == '0') s.pop_back();
-  if (!s.empty() && s.back() == '.') s.pop_back();
-  if (s == "-0") s = "0";
-  return s;
-}
-
-std::string pageContent(const Drawing& d) {
-  std::ostringstream o;
-  o << "q 2.834645669 0 0 2.834645669 0 0 cm 1 J 1 j\n";
-  // Group lines by pen so state changes stay few.
-  std::map<std::tuple<double, bool, std::uint32_t>, std::vector<const Line2*>> pens;
-  for (auto& l : d.lines)
-    pens[{l.weight, l.dashed, (std::uint32_t(l.color.r) << 16) | (std::uint32_t(l.color.g) << 8) | l.color.b}].push_back(&l);
-  for (auto& [pen, ls] : pens) {
-    auto [wgt, dashed, rgb] = pen;
-    o << num(wgt) << " w " << (dashed ? "[2 1] 0 d " : "[] 0 d ") << num(((rgb >> 16) & 255) / 255.0) << ' '
-      << num(((rgb >> 8) & 255) / 255.0) << ' ' << num((rgb & 255) / 255.0) << " RG\n";
-    for (auto* l : ls) o << num(l->x0) << ' ' << num(l->y0) << " m " << num(l->x1) << ' ' << num(l->y1) << " l S\n";
-  }
-  o << "0 0 0 rg\n";
-  for (auto& t : d.texts) {
-    double a = t.angleDeg * M_PI / 180, c = std::cos(a), s = std::sin(a);
-    double w = textWidth(t.text, t.height);
-    double shift = t.align == 1 ? w / 2 : t.align == 2 ? w : 0;
-    double x = t.x - c * shift, y = t.y - s * shift;
-    o << "BT /" << (t.bold ? "F2 " : "F1 ") << num(t.height) << " Tf " << num(c) << ' ' << num(s) << ' ' << num(-s) << ' '
-      << num(c) << ' ' << num(x) << ' ' << num(y) << " Tm " << pdfString(t.text) << " Tj ET\n";
-  }
-  o << "Q\n";
-  return o.str();
-}
-
-void writePdf(const std::vector<Drawing>& pages, const std::string& path) {
-  std::string out = "%PDF-1.4\n%\xE2\xE3\xCF\xD3\n";
-  std::vector<std::size_t> offsets;
-  auto obj = [&](const std::string& body) {
-    offsets.push_back(out.size());
-    out += std::to_string(offsets.size()) + " 0 obj\n" + body + "\nendobj\n";
-  };
-  int n = int(pages.size());
-  // 1 catalog, 2 pages, 3 F1, 4 F2, then page/content pairs.
-  obj("<< /Type /Catalog /Pages 2 0 R >>");
-  std::string kids;
-  for (int i = 0; i < n; ++i) kids += std::to_string(5 + 2 * i) + " 0 R ";
-  obj("<< /Type /Pages /Kids [ " + kids + "] /Count " + std::to_string(n) + " >>");
-  obj("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>");
-  obj("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>");
-  for (int i = 0; i < n; ++i) {
-    const auto& d = pages[i];
-    double wpt = d.width * 72 / 25.4, hpt = d.height * 72 / 25.4;
-    obj("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 " + num(wpt) + " " + num(hpt) +
-        "] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents " + std::to_string(6 + 2 * i) + " 0 R >>");
-    std::string c = pageContent(d);
-    obj("<< /Length " + std::to_string(c.size()) + " >>\nstream\n" + c + "endstream");
-  }
-  std::size_t xref = out.size();
-  out += "xref\n0 " + std::to_string(offsets.size() + 1) + "\n0000000000 65535 f \n";
-  for (auto off : offsets) {
-    char buf[24];
-    std::snprintf(buf, sizeof buf, "%010zu 00000 n \n", off);
-    out += buf;
-  }
-  out += "trailer\n<< /Size " + std::to_string(offsets.size() + 1) + " /Root 1 0 R >>\nstartxref\n" +
-         std::to_string(xref) + "\n%%EOF\n";
-  std::ofstream f(path, std::ios::binary);
-  if (!f) throw std::runtime_error("cannot write " + path);
-  f << out;
-}
-
-}  // namespace
 
 void exportPdf(const Document& doc, const std::vector<Sheet>& sheets, const std::string& path) {
-  if (doc.state().units != LengthUnit::Millimetre) {  // sheets are drawn from a model in mm
-    Document mm;
-    units::copyInMm(doc, mm);
-    return exportPdf(mm, sheets, path);
-  }
   if (sheets.empty()) throw std::runtime_error("there are no sheets to export");
-  std::vector<Drawing> pages;
-  for (std::size_t i = 0; i < sheets.size(); ++i) pages.push_back(draw(doc, sheets[i], int(i) + 1, int(sheets.size())));
-  writePdf(pages, path);
+  layouts::PrintOptions o;
+  o.compress = false;
+  layouts::savePdf(doc, pages(doc, sheets), path, o);
 }
 
 void exportPdfQuick(const Document& doc, const std::string& path) {
-  if (doc.state().units != LengthUnit::Millimetre) {  // sheets are drawn from a model in mm
-    Document mm;
-    units::copyInMm(doc, mm);
-    return exportPdfQuick(mm, path);
-  }
   Sheet s;
   s.name = "Top view";
   layout(s, doc, {}, "Top");

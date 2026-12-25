@@ -60,6 +60,9 @@ class LayoutsUi {
   void enter(ObjectId detail);
   void storeActive(bool now);
   void layoutMenu(LayoutId id);
+  void dragPage(LayoutId id, bool several);
+  void viewToDetail(int view);                      // into the selected details, or a new one
+  void pageWords(LayoutId id);
   void panel();
   void startRename(LayoutId id);
   void newWindow();
@@ -76,6 +79,8 @@ class LayoutsUi {
   layouts::ViewPrint viewToPrint() const;
   std::vector<LayoutId> pagesToPrint() const;
   layouts::PrintOptions printOptions() const;
+  layouts::Page onOtherPaper(layouts::Page p) const;
+  void printSetups();
 
   App& a_;
   LayoutId last_ = 0;                               // the page shown last frame
@@ -94,6 +99,8 @@ class LayoutsUi {
   bool panelFront_ = false;
   int panelAt_ = -9;                                // the frame the panel was drawn in
   bool panel_ = false, new_ = false, props_ = false, print_ = false;
+  bool inPanel_ = false;                            // the menu being drawn belongs to a row of the panel
+  bool titleBlock_ = false;                         // of the next new layout
   bool front_ = false;                              // bring the window just opened to the front
   LayoutId menuFor_ = 0, renaming_ = 0, propsFor_ = 0;
   std::string renameText_, search_;
@@ -122,6 +129,10 @@ class LayoutsUi {
   std::string previewKey_;
   std::optional<layouts::Page> preview_;
   std::string printNote_;
+  bool prefsRead_ = false;                          // the settings of the last print, kept between runs
+  bool eachFile_ = false, openAfter_ = false;       // a file for every page; show the PDF afterwards
+  std::string otherPaper_;                          // print on this size instead of the page's own; empty = its own
+  std::string setupName_;
 };
 
 }  // namespace ak::app

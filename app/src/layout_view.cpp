@@ -17,6 +17,7 @@
 #include <cctype>
 #include <cfloat>
 #include <cmath>
+#include <cstring>
 #include <sstream>
 #include <utility>
 
@@ -244,7 +245,7 @@ void LayoutsUi::prepare(ViewPanel& v, int index) {
     render::storeCamera(v.cam, activeFrame_, *t.detail);
     const auto old = v.opt;
     v.opt = render::detailOptions(a_.doc_, t, pixelsPerMm() * ImGui::GetIO().DisplayFramebufferScale.x);
-    v.opt.printDisplay = old.printDisplay, v.opt.linetypes = old.linetypes, v.opt.showHidden = old.showHidden;
+    v.opt.printDisplay = old.printDisplay, v.opt.displayColors = old.displayColors, v.opt.linetypes = old.linetypes, v.opt.showHidden = old.showHidden;
   } else {
     v.opt.view = {0, 0, index};
   }
@@ -300,11 +301,11 @@ void LayoutsUi::drawDetail(ImDrawList* dl, const Object& o, ImVec2 p0, ImVec2 av
   cam.crop = render::Camera::Crop{(p.x - a.x) / fw, (p.y - a.y) / fh, (q.x - a.x) / fw, (q.y - a.y) / fh};
   char key[200];
   std::snprintf(key, sizeof key, "%llu %u %u %.4f %.4f %.4f %.4f %d %d", (unsigned long long)a_.doc_.changeCounter(), w, h, a.x - p.x, a.y - p.y,
-                fw, fh, int(a_.printDisplay_), int(a_.linetypeDisplay_));
+                fw, fh, int(a_.printDisplay_) + 2 * int(a_.printColors_), int(a_.linetypeDisplay_));
   if (s.key != key) {                                // drawing every detail every frame would be slow
     s.key = key;
     render::DisplayOptions opt = render::detailOptions(a_.doc_, o, pixelsPerMm() * fb);
-    opt.printDisplay = a_.printDisplay_, opt.linetypes = a_.linetypeDisplay_;
+    opt.printDisplay = a_.printDisplay_, opt.displayColors = !a_.printColors_, opt.linetypes = a_.linetypeDisplay_;
     s.vr->resize(w, h);
     s.vr->render(a_.doc_, cam, opt);
   }
@@ -404,6 +405,7 @@ void LayoutsUi::tabs(const ImVec2& pos, const ImVec2& size) {
     if (tab("p" + std::to_string(l.id), l.name, l.id == open && !sheet)) doc.setView({l.id, 0}), a_.sheetPreview_ = -1;
     if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) menuFor_ = l.id, menu = true;
     if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(0)) propsFor_ = l.id, props_ = front_ = true;
+    dragPage(l.id, false);
   }
   if (tab("+", "+", false)) new_ = front_ = true;
   if (ImGui::IsItemHovered()) ImGui::SetTooltip("New layout");
@@ -419,24 +421,67 @@ void LayoutsUi::tabs(const ImVec2& pos, const ImVec2& size) {
   ImGui::PopStyleVar(2);
 }
 
+// The last item drawn stands for a page: dragging it onto another one moves it there.
+void LayoutsUi::dragPage(LayoutId id, bool several) {
+  Document& doc = a_.doc_;
+  if (ImGui::BeginDragDropSource(ImGuiDragDropFlags_SourceAllowNullID)) {
+    ImGui::SetDragDropPayload("page", &id, sizeof id);
+    const Layout* l = doc.layout(id);
+    ImGui::TextUnformatted(several && sel_.count(id) && sel_.size() > 1 ? (std::to_string(sel_.size()) + " layouts").c_str() : l ? l->name.c_str() : "");
+    ImGui::EndDragDropSource();
+  }
+  if (ImGui::BeginDragDropTarget()) {
+    if (const ImGuiPayload* p = ImGui::AcceptDragDropPayload("page")) {
+      LayoutId from = 0;
+      std::memcpy(&from, p->Data, sizeof from);
+      int a = -1, b = -1, i = 0;
+      for (auto& l : doc.state().layouts) {
+        if (l.id == from) a = i;
+        if (l.id == id) b = i;
+        ++i;
+      }
+      if (a >= 0 && b >= 0 && a != b) run([&] { layouts::move(doc, several && sel_.count(from) ? sel_ : std::set<LayoutId>{from}, b - a); });
+    }
+    ImGui::EndDragDropTarget();
+  }
+}
+
 void LayoutsUi::layoutMenu(LayoutId id) {
   Document& doc = a_.doc_;
   if (!doc.layout(id)) return;
+  // On one of several picked rows of the panel it means all of them.
+  const std::vector<LayoutId> all = panel_ && sel_.size() > 1 && sel_.count(id) && inPanel_ ? std::vector<LayoutId>(sel_.begin(), sel_.end()) : std::vector<LayoutId>{id};
+  const std::string many = all.size() > 1 ? " " + std::to_string(all.size()) + " layouts" : "";
   if (ImGui::MenuItem("Set current")) doc.setView({id, 0});
   ImGui::Separator();
   if (ImGui::MenuItem("New layout...")) new_ = front_ = true;
-  if (ImGui::MenuItem("Duplicate")) run([&] { doc.setView({layouts::copy(doc, id), 0}); });
-  if (ImGui::MenuItem("Delete")) run([&] { layouts::remove(doc, id); });
+  if (ImGui::MenuItem(("Duplicate" + many).c_str())) run([&] {
+      Transaction tx(doc, "Copy layout");
+      LayoutId last = 0;
+      for (auto i : all) last = layouts::copy(doc, i);
+      doc.setView({last, 0});
+    });
+  if (ImGui::MenuItem(("Delete" + many).c_str())) run([&] {
+      Transaction tx(doc, "Delete layout");
+      for (auto i : all) layouts::remove(doc, i);
+    });
   if (ImGui::MenuItem("Rename", "F2")) startRename(id);
   ImGui::Separator();
-  if (ImGui::MenuItem("Move left")) layouts::move(doc, id, -1);
-  if (ImGui::MenuItem("Move right")) layouts::move(doc, id, 1);
+  if (ImGui::MenuItem(inPanel_ ? "Move up" : "Move left")) layouts::move(doc, {all.begin(), all.end()}, -1);
+  if (ImGui::MenuItem(inPanel_ ? "Move down" : "Move right")) layouts::move(doc, {all.begin(), all.end()}, 1);
   ImGui::Separator();
   if (ImGui::MenuItem("New detail")) {
     doc.setView({id, 0});
     a_.startCommand("Detail");
   }
-  if (ImGui::MenuItem("Print...")) doc.setView({id, 0}), openPrint(id);
+  if (ImGui::MenuItem("Add title block")) run([&] {
+      Transaction tx(doc, "Title block");
+      for (auto i : all) layouts::addTitleBlock(doc, i);
+    });
+  if (ImGui::MenuItem(("Print" + many + "...").c_str())) {
+    if (all.size() > 1) openPrint(), chosen_ = {all.begin(), all.end()}, which_ = 2;
+    else openPrint(id);
+  }
   if (ImGui::MenuItem("Properties...")) propsFor_ = id, props_ = front_ = true;
 }
 
@@ -450,17 +495,26 @@ void LayoutsUi::menu() {
   if (ImGui::MenuItem("Copy layout", nullptr, false, page)) a_.runCommandLine("CopyLayout - -");
   if (ImGui::MenuItem("Layout properties...", nullptr, false, page)) propsFor_ = v.layout, props_ = front_ = true;
   if (ImGui::MenuItem("Import layouts...")) command("ImportLayout");
+  if (ImGui::MenuItem("Add title block", nullptr, false, page && !v.detail)) a_.runCommandLine("AddTitleBlock -");
   ImGui::Separator();
   if (ImGui::MenuItem("Add detail", nullptr, false, page && !v.detail)) a_.startCommand("Detail");
   const bool dets = !doc.selection().empty() && std::all_of(doc.selection().begin(), doc.selection().end(), [&](ObjectId id) {
     auto o = doc.get(id);
     return o && o->detail;
   });
+  if (ImGui::MenuItem("Projected detail", nullptr, false, page && !v.detail)) a_.startCommand("FromDetail");
+  if (ImGui::BeginMenu("Detail from view", page && !v.detail)) {
+    for (auto& pn : a_.panes_)
+      if (const char* n = render::viewName(a_.views_[std::size_t(pn.view)].cam.kind); ImGui::MenuItem((std::string(n) + "##" + std::to_string(pn.view)).c_str())) viewToDetail(pn.view);
+    ImGui::EndMenu();
+  }
+  if (ImGui::MenuItem("Detail to view", nullptr, false, page)) command("CopyDetailToViewport");
   if (ImGui::MenuItem("Detail scale", nullptr, false, dets)) a_.startCommand("DetailScale");
   if (ImGui::MenuItem("Lock detail", nullptr, false, dets)) a_.startCommand("DetailLock");
   if (ImGui::MenuItem("Unlock detail", nullptr, false, dets)) a_.startCommand("DetailUnlock");
   ImGui::Separator();
   if (ImGui::MenuItem("Hide in detail", nullptr, false, v.detail != 0)) a_.startCommand("HideInDetail");
+  if (ImGui::MenuItem("Hide in other details", nullptr, false, v.detail != 0)) a_.startCommand("HideInOtherDetails");
   if (ImGui::MenuItem("Show in detail", nullptr, false, v.detail != 0)) a_.startCommand("ShowInDetail");
   if (ImGui::MenuItem("Hide layers in detail", nullptr, false, v.detail != 0)) a_.startCommand("HideLayersInDetail");
   if (ImGui::MenuItem("Show layers in detail", nullptr, false, v.detail != 0)) a_.runCommandLine("ShowLayersInDetail *");
@@ -470,6 +524,33 @@ void LayoutsUi::menu() {
   if (ImGui::MenuItem("Print display", nullptr, a_.printDisplay_)) a_.runCommandLine("PrintDisplay");
   if (ImGui::MenuItem("Print...", "Ctrl+P")) openPrint();
   ImGui::EndMenu();
+}
+
+void LayoutsUi::viewToDetail(int from) {
+  Document& doc = a_.doc_;
+  const ViewContext ctx = doc.view();
+  if (!ctx.layout) return a_.print("Open a layout first: details sit on a page");
+  const ViewPanel& v = a_.views_[std::size_t(from)];
+  const double high = std::max(1.f, v.size.y), mm = v.cam.mmPerPixel(high);
+  const double width = std::max(1.f, v.size.x) * mm, height = high * mm;
+  DetailView d;
+  render::storeCamera(v.cam, {0, 0, 1, 1}, d);
+  d.title = render::viewName(v.cam.kind);
+  d.display = v.opt.rendered ? "Rendered" : v.opt.xray ? "Ghosted" : v.opt.shaded ? "Shaded" : "Wireframe";
+  std::vector<ObjectId> into;
+  for (auto& o : layouts::detailsOn(doc, ctx.layout))
+    if (doc.selection().count(o->id) || o->id == ctx.detail) into.push_back(o->id);
+  run([&] {
+    Transaction tx(doc, "View to detail");
+    if (into.empty()) {
+      const ObjectId id = layouts::addViewDetail(doc, ctx.layout, d, width, height);
+      doc.selectOnly({id});
+      a_.print("New detail at " + layouts::scaleText(*doc.get(id)->detail, unitToMm(doc.state().units)) + "; drag it to its place");
+    } else {
+      for (auto id : into) layouts::setDetailView(doc, id, d, width, height);
+      a_.print(std::to_string(into.size()) + (into.size() == 1 ? " detail now looks as " : " details now look as ") + d.title);
+    }
+  });
 }
 
 bool LayoutsUi::command(const std::string& line) {
@@ -497,6 +578,46 @@ bool LayoutsUi::command(const std::string& line) {
     const int n = int(all.size());
     at = h == "nextpage" ? (at + 1) % n : (at <= 0 ? n - 1 : at - 1);
     doc.setView({all[std::size_t(at)].id, 0});
+    return true;
+  }
+  if (h == "copyviewporttodetail") {
+    // With details selected they take the view over; else a new one is made in the middle of the page.
+    int from = -1;
+    for (auto& p : a_.panes_)
+      if (lower(render::viewName(a_.views_[std::size_t(p.view)].cam.kind)) == lower(arg)) from = p.view;
+    if (from < 0) return a_.print("CopyViewportToDetail Top, Front, Right or Perspective: into the selected details, or a new one"), true;
+    viewToDetail(from);
+    return true;
+  }
+  if (h == "copydetailtoviewport") {
+    const ViewContext v = doc.view();
+    ObjectPtr d = v.detail ? doc.get(v.detail) : nullptr;
+    for (auto id : doc.selection())
+      if (auto o = doc.get(id); !d && o && o->detail) d = o;
+    if (!d && v.layout)
+      if (auto on = layouts::detailsOn(doc, v.layout); on.size() == 1) d = on[0];
+    if (!d) return a_.print("Select a detail on the page first, or go into it"), true;
+    int to = -1;
+    for (auto& p : a_.panes_)
+      if (!arg.empty() && lower(render::viewName(a_.views_[std::size_t(p.view)].cam.kind)) == lower(arg)) to = p.view;
+    if (!arg.empty() && to < 0) return a_.print("There is no view called " + arg), true;
+    if (to < 0) to = App::modelView(modelView_) ? modelView_ : a_.panes_.front().view;
+    storeActive(true);
+    d = doc.get(d->id);
+    ViewPanel& view = a_.views_[std::size_t(to)];
+    const auto plane = view.cam.customCPlane;
+    render::Camera cam = render::detailCamera(*d, modelBox());
+    const layouts::Rect f = layouts::frameOf(*d);
+    // All of the detail's frame shows, whatever the shape of the view.
+    const double wide = view.size.y > 1 ? view.size.x / view.size.y : 1, asked = f.width() / std::max(f.height(), 1e-9);
+    if (asked > wide && wide > 0) cam.orthoHeight *= asked / wide;
+    cam.customCPlane = plane;
+    a_.saveView(view);
+    view.cam = cam;
+    doc.setView({});
+    a_.activeView_ = modelView_ = to;
+    if (a_.maximized_ >= 0) a_.maximized_ = to;
+    a_.print("The view now shows what the detail shows");
     return true;
   }
   if (h == "importlayout") {
@@ -563,20 +684,23 @@ void LayoutsUi::newWindow() {
     sizeFields(make_.width, make_.height);
     ImGui::SetNextItemWidth(90 * uiPx());
     ImGui::SliderInt("Details", &make_.details, 0, 4);
-    if (make_.details == 4) {
+    if (make_.details >= 3) {
       int t = make_.thirdAngle ? 1 : 0;
       ImGui::SameLine();
       if (ImGui::RadioButton("First angle", &t, 0)) make_.thirdAngle = false;
       ImGui::SameLine();
       if (ImGui::RadioButton("Third angle", &t, 1)) make_.thirdAngle = true;
     }
+    ImGui::Checkbox("Title block", &titleBlock_);
     ImGui::Spacing();
     go |= ImGui::Button("OK", {110 * uiPx(), 0});
     ImGui::SameLine();
     if (ImGui::Button("Cancel", {110 * uiPx(), 0}) || ImGui::IsKeyPressed(ImGuiKey_Escape)) new_ = false;
     if (go)
       run([&] {
+        Transaction tx(a_.doc_, "New layout");
         LayoutId id = layouts::create(a_.doc_, make_);
+        if (titleBlock_) layouts::addTitleBlock(a_.doc_, id);
         a_.doc_.setView({id, 0});
         a_.print("Layout " + make_.name + " made");
         new_ = false;
@@ -616,17 +740,78 @@ void LayoutsUi::propertiesWindow() {
     };
     margin("Left", n.marginLeft), ImGui::SameLine(), margin("Right", n.marginRight), ImGui::SameLine();
     margin("Top", n.marginTop), ImGui::SameLine(), margin("Bottom", n.marginBottom);
-    if (changed && n.width >= 10 && n.height >= 10 && !(n == *l)) {
+    ImGui::SetNextItemWidth(220 * uiPx());
+    ImGui::InputText("Printer", &n.printer);
+    changed |= ImGui::IsItemDeactivatedAfterEdit();
+    if (changed && n.width >= 10 && n.height >= 10 && n.width <= 20000 && n.height <= 20000 && !(n == *l)) {
+      Transaction tx(doc, "Layout properties");
       doc.editState("Layout properties", [&](Document::State& s) {
         for (auto& x : s.layouts)
           if (x.id == n.id) x = n;
       });
+      layouts::refreshTexts(doc);
       if (doc.view().layout == n.id) a_.views_[kPage].fitPending = true;
     }
+    pageWords(of);
     ImGui::Spacing();
     if (ImGui::Button("Close", {110 * uiPx(), 0}) || (ImGui::IsWindowFocused() && ImGui::IsKeyPressed(ImGuiKey_Escape))) props_ = false;
   }
   ImGui::End();
+}
+
+// The page's own words, which title blocks read: a key and a value on each row.
+void LayoutsUi::pageWords(LayoutId id) {
+  Document& doc = a_.doc_;
+  const Layout* l = doc.layout(id);
+  if (!l) return;
+  static std::string key, value, editing, text;
+  static LayoutId of = 0;
+  if (of != id) of = id, key.clear(), value.clear(), editing.clear();
+  ImGui::SeparatorText("Layout text");
+  ImGui::PushID("words");
+  const auto words = l->userText;                    // a copy: rows change it
+  for (auto& [k, v] : words) {
+    ImGui::PushID(k.c_str());
+    std::string now = editing == k ? text : v;
+    ImGui::SetNextItemWidth(220 * uiPx());
+    ImGui::InputText(k.c_str(), &now);
+    if (ImGui::IsItemActive()) editing = k, text = now;
+    if (ImGui::IsItemDeactivatedAfterEdit() && !now.empty()) run([&] { layouts::setUserText(doc, {id}, {{k, now}}); });
+    if (ImGui::IsItemDeactivated()) editing.clear();
+    ImGui::SameLine(350 * uiPx());
+    if (ImGui::SmallButton("x")) run([&] { layouts::setUserText(doc, {id}, {{k, ""}}); });
+    ImGui::PopID();
+  }
+  ImGui::SetNextItemWidth(110 * uiPx());
+  if (ImGui::BeginCombo("##key", key.empty() ? "Key" : key.c_str())) {
+    for (auto& k : sheets::titleFields())
+      if (!words.count(k) && ImGui::Selectable(k.c_str())) key = k;
+    ImGui::InputTextWithHint("##own", "Your own", &key);
+    ImGui::EndCombo();
+  }
+  ImGui::SameLine();
+  ImGui::SetNextItemWidth(130 * uiPx());
+  bool put = ImGui::InputTextWithHint("##value", "Value", &value, ImGuiInputTextFlags_EnterReturnsTrue);
+  ImGui::SameLine();
+  put |= ImGui::Button("Add");
+  if (put && !key.empty() && !value.empty()) {
+    run([&] { layouts::setUserText(doc, {id}, {{key, value}}); });
+    key.clear(), value.clear();
+  }
+  ImGui::BeginDisabled(words.empty() || doc.state().layouts.size() < 2);
+  if (ImGui::Button("Give to all layouts")) run([&] {
+      std::vector<LayoutId> all;
+      for (auto& x : doc.state().layouts) all.push_back(x.id);
+      layouts::setUserText(doc, all, words);
+    });
+  ImGui::EndDisabled();
+  ImGui::SameLine();
+  if (ImGui::Button("Export CSV..."))
+    if (std::string p = saveFileDialog("Text of the layouts", {{"CSV", {"csv"}}}, "layouts.csv"); !p.empty()) a_.runCommandLine("ExportLayoutUserText \"" + p + "\"");
+  ImGui::SameLine();
+  if (ImGui::Button("Import CSV..."))
+    if (std::string p = openFileDialog("Text of the layouts", {{"CSV", {"csv"}}}); !p.empty()) a_.runCommandLine("ImportLayoutUserText \"" + p + "\"");
+  ImGui::PopID();
 }
 
 void LayoutsUi::startRename(LayoutId id) {
@@ -658,26 +843,29 @@ void LayoutsUi::panel() {
   ImGui::SameLine();
   if (ImGui::Button("Delete")) run([&] { each([&](LayoutId id) { layouts::remove(doc, id); }); });
   ImGui::SameLine();
-  if (ImGui::Button("Up")) each([&](LayoutId id) { layouts::move(doc, id, -1); });
+  if (ImGui::Button("Up")) run([&] { layouts::move(doc, sel_, -1); });
   ImGui::SameLine();
-  if (ImGui::Button("Down")) each([&](LayoutId id) { layouts::move(doc, id, 1); });
+  if (ImGui::Button("Down")) run([&] { layouts::move(doc, sel_, 1); });
   ImGui::SameLine();
   if (ImGui::Button("Properties")) propsFor_ = *sel_.begin(), props_ = front_ = true;
   ImGui::SameLine();
-  if (ImGui::Button("Print")) chosen_ = sel_, which_ = 2, print_ = front_ = true;
+  if (ImGui::Button("Print")) openPrint(), chosen_ = sel_, which_ = 2;
   ImGui::EndDisabled();
   ImGui::SameLine();
   if (ImGui::Button("Import")) command("ImportLayout");
   ImGui::SetNextItemWidth(-1);
   ImGui::InputTextWithHint("##search", "Search layouts", &search_);
-  if (ImGui::BeginTable("layouts", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_ScrollY | ImGuiTableFlags_Resizable)) {
+  if (ImGui::BeginTable("layouts", 4, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_ScrollY | ImGuiTableFlags_Resizable)) {
     ImGui::TableSetupScrollFreeze(0, 1);
     ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed, 22 * uiPx());
+    ImGui::TableSetupColumn("No.", ImGuiTableColumnFlags_WidthFixed, 32 * uiPx());
     ImGui::TableSetupColumn("Layout");
     ImGui::TableSetupColumn("Size", ImGuiTableColumnFlags_WidthFixed, 130 * uiPx());
     ImGui::TableHeadersRow();
     const auto pages = doc.state().layouts;           // a copy: rows can change the list
+    int number = 0;
     for (auto& l : pages) {
+      ++number;
       if (!search_.empty() && !layers::matches(l.name, search_)) continue;
       ImGui::PushID(int(l.id));
       ImGui::TableNextRow();
@@ -689,6 +877,8 @@ void LayoutsUi::panel() {
         dl->AddLine({c.x + s * 0.2f, c.y + s * 0.55f}, {c.x + s * 0.42f, c.y + s * 0.8f}, IM_COL32(120, 210, 90, 255), 2 * uiPx());
         dl->AddLine({c.x + s * 0.42f, c.y + s * 0.8f}, {c.x + s * 0.85f, c.y + s * 0.25f}, IM_COL32(120, 210, 90, 255), 2 * uiPx());
       }
+      ImGui::TableNextColumn();
+      ImGui::Text("%d", number);
       ImGui::TableNextColumn();
       if (renaming_ == l.id) {
         if (std::exchange(renameFocus_, false)) ImGui::SetKeyboardFocusHere();
@@ -718,9 +908,12 @@ void LayoutsUi::panel() {
             sel_ = {l.id}, anchor_ = l.id;
           }
         }
+        dragPage(l.id, true);
         if (ImGui::BeginPopupContextItem("row")) {
           if (!sel_.count(l.id)) sel_ = {l.id}, anchor_ = l.id;
+          inPanel_ = true;
           layoutMenu(l.id);
+          inPanel_ = false;
           ImGui::EndPopup();
         }
       }
@@ -774,6 +967,10 @@ void LayoutsUi::windows() {
     ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, {0.5f, 0.5f});
     if (ImGui::Begin("Import layouts", &open, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoCollapse)) {
       ImGui::TextUnformatted(fileName(importPath_).c_str());
+      if (ImGui::SmallButton("All"))
+        for (auto& l : import_->state().layouts) importSel_.insert(l.id);
+      ImGui::SameLine();
+      if (ImGui::SmallButton("None")) importSel_.clear();
       for (auto& l : import_->state().layouts) {
         bool on = importSel_.count(l.id) > 0;
         if (ImGui::Checkbox((l.name + "##" + std::to_string(l.id)).c_str(), &on)) on ? (void)importSel_.insert(l.id) : (void)importSel_.erase(l.id);
@@ -847,15 +1044,44 @@ void LayoutsUi::detailProperties(ObjectId id) {
     }
     const double unitMm = unitToMm(a_.doc_.state().units);
     if (ImGui::BeginCombo("Scale", layouts::scaleText(d, unitMm).c_str(), ImGuiComboFlags_HeightLarge)) {
-      for (double k : {0.1, 0.2, 0.5, 1.0, 2.0, 2.5, 5.0, 10.0, 20.0, 25.0, 50.0, 75.0, 100.0, 200.0, 250.0, 500.0, 1000.0}) {
-        DetailView t = d;
-        t.scale = k / unitMm;
-        if (ImGui::Selectable(layouts::scaleText(t, unitMm).c_str(), std::abs(t.scale - d.scale) < 1e-9 * t.scale)) edit("Detail scale", [&](DetailView& v) { v.scale = t.scale; });
+      for (auto* list : {&layouts::metricScales(), &layouts::imperialScales()}) {
+        if (list != &layouts::metricScales()) ImGui::Separator();
+        for (auto& k : *list)
+          if (ImGui::Selectable(k.name.c_str(), std::abs(k.ratio / unitMm - d.scale) < 1e-9 * d.scale)) edit("Detail scale", [&](DetailView& v) { v.scale = k.ratio / unitMm; });
       }
       ImGui::EndCombo();
     }
+    static std::string typed;
+    ImGui::SetNextItemWidth(110 * uiPx());
+    if (ImGui::InputTextWithHint("Other scale", "1:35 or 1/4\"=1'", &typed, ImGuiInputTextFlags_EnterReturnsTrue)) {
+      if (const double k = layouts::readScale(typed); k > 0) edit("Detail scale", [&](DetailView& v) { v.scale = k / unitMm; }), typed.clear();
+      else a_.print("Type a scale as 1:35, 2:1 or 1/4\"=1'-0\"");
+    }
   } else {
     ImGui::TextDisabled("A perspective has no scale.");
+  }
+  // The camera in numbers.
+  if (ImGui::TreeNode("Camera")) {
+    auto number = [&](const char* t, double now, auto put) {
+      static ImGuiID which = 0;
+      static double typed = 0;
+      const ImGuiID me = ImGui::GetID(t);
+      double v = which == me ? typed : now;
+      ImGui::SetNextItemWidth(90 * uiPx());
+      ImGui::InputDouble(t, &v, 0, 0, "%.6g");
+      if (ImGui::IsItemActive()) which = me, typed = v;
+      if (ImGui::IsItemDeactivatedAfterEdit() && std::isfinite(v)) edit("Detail view", [&](DetailView& d) { put(d, v); });
+      if (ImGui::IsItemDeactivated()) which = 0;
+    };
+    number("Turned, degrees", d.roll, [](DetailView& v, double x) { v.roll = std::remainder(x, 360.0); });
+    if (!d.isParallel()) {
+      number("Lens, mm", 12 / std::tan(d.fov * 3.14159265358979 / 360), [](DetailView& v, double x) { v.fov = std::clamp(2 * std::atan(12 / std::max(x, 1.0)) * 180 / 3.14159265358979, 1.0, 150.0); });
+      number("Eye to target", d.distance, [](DetailView& v, double x) { v.distance = std::max(x, 1e-6); });
+    }
+    number("Target x", d.target.x, [](DetailView& v, double x) { v.target.x = x; });
+    number("Target y", d.target.y, [](DetailView& v, double x) { v.target.y = x; });
+    number("Target z", d.target.z, [](DetailView& v, double x) { v.target.z = x; });
+    ImGui::TreePop();
   }
   ImGui::EndDisabled();
   // The frame: place and size on the page.

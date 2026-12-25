@@ -3,6 +3,7 @@
 #include <akriti/mesh.hpp>
 #include <akriti/geometry.hpp>
 #include <akriti/clipping.hpp>
+#include <akriti/layouts.hpp>
 #include <akriti/mapping.hpp>
 #include <akriti/subd.hpp>
 
@@ -360,6 +361,8 @@ void Document::replace(ObjectId id, Object obj) {
   // What bends or cuts a shape cannot do that to a block, which stays what its definition says.
   if (const auto old = state_.objects.at(id); old->block && obj.block == old->block && !obj.shape.IsPartner(old->shape))
     throw GeometryError("a block cannot be changed that way; explode it first, or edit the block");
+  if (const auto old = state_.objects.at(id); obj.detail && !obj.shape.IsEqual(old->shape) && !layouts::upright(obj) && layouts::upright(*old))
+    throw GeometryError("a detail's frame stays upright on the page; turn the view inside it instead");
   subd::follow(obj);
   mapping::follow(obj);
   obj.revision = nextRevision();

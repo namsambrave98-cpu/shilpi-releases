@@ -277,8 +277,13 @@ ImportReport importFile(Document& doc, const std::string& path) {
 void exportFile(const Document& doc, const std::string& path, const ExportOptions& opt) {
   std::string e = extOf(path);
   if (e == "akr") return saveAkr(doc, path);
+  // With a layout open an SVG is that page, on paper; else the model from above.
+  if (e == "svg" && doc.view().layout && !opt.selectedOnly) {
+    layouts::exportPages(doc, {layouts::draw(doc, doc.view().layout)}, path);
+    return;
+  }
   // Other formats are written in mm. Layout pages already carry their own scales.
-  if (doc.state().units != LengthUnit::Millimetre && !(e == "pdf" && !doc.state().layouts.empty())) {
+  if (doc.state().units != LengthUnit::Millimetre && e != "pdf") {
     Document mm;
     units::copyInMm(doc, mm);
     mm.selectOnly({doc.selection().begin(), doc.selection().end()});
@@ -303,9 +308,14 @@ void exportFile(const Document& doc, const std::string& path, const ExportOption
     return;
   }
   if (e == "pdf") {
-    if (!doc.state().layouts.empty()) return layouts::exportPdf(doc, {}, path);
-    auto all = sheets::load(doc);
-    return all.empty() ? sheets::exportPdfQuick(doc, path) : sheets::exportPdf(doc, all, path);
+    // Every page there is: the layouts, then the drawing sheets. With neither, the Top view.
+    const auto all = sheets::load(doc);
+    if (doc.state().layouts.empty()) return all.empty() ? sheets::exportPdfQuick(doc, path) : sheets::exportPdf(doc, all, path);
+    std::vector<layouts::Page> pages;
+    for (auto& l : doc.state().layouts) pages.push_back(layouts::draw(doc, l.id));
+    for (auto& p : sheets::pages(doc, all)) pages.push_back(std::move(p));
+    layouts::savePdf(doc, pages, path);
+    return;
   }
   throw std::runtime_error("unknown file type: ." + e);
 }

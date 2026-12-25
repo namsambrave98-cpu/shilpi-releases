@@ -1414,7 +1414,10 @@ void registerBuiltinCommands(CommandRegistry& r) {
               std::vector<ObjectId> ids(c.doc().selection().begin(), c.doc().selection().end());
               sheets::layout(s, c.doc(), ids, c.text(1));
               all.push_back(s);
+              Transaction tx(c.doc(), "Sheet");
               sheets::save(c.doc(), all);
+              // The date of a drawing is the day it was made, not the day it is printed.
+              if (sheets::titleValue(c.doc(), "Date").empty()) sheets::setTitleValue(c.doc(), "Date", sheets::dateToday());
               std::string scales;
               for (auto& v : s.views) scales += (scales.empty() ? "" : ", ") + v.direction + " 1:" + fmt(v.scale);
               c.resultMessage = s.name + " (" + s.paper + "): " + scales;
@@ -1422,9 +1425,12 @@ void registerBuiltinCommands(CommandRegistry& r) {
   }
   {
     InputSpec fieldIn = choice("Title block field", sheets::titleFields(), "Title");
-    add(r, {"TitleBlock", {"Title"}, "Fill in a title block field for every sheet", "Drawing", Persona::All,
+    add(r, {"TitleBlock", {"Title"}, "Fill in a title block field for every drawing sheet and layout", "Drawing", Persona::All,
             {fieldIn, text("Value")},
-            [](CommandContext& c) { sheets::setTitleValue(c.doc(), c.text(0), c.text(1)); }});
+            [](CommandContext& c) {
+              sheets::setTitleValue(c.doc(), c.text(0), c.text(1));
+              layouts::refreshTexts(c.doc());
+            }});
   }
   add(r, {"DeleteSheet", {}, "Remove a drawing sheet by its number", "Drawing", Persona::All, {num("Sheet number", "1")},
           [](CommandContext& c) {
@@ -1437,8 +1443,18 @@ void registerBuiltinCommands(CommandRegistry& r) {
   add(r, {"ExportPDF", {"PDF"}, "Write every drawing sheet to a PDF file", "Drawing", Persona::All,
           {text("PDF file name", "drawing.pdf")},
           [](CommandContext& c) {
-            io::exportFile(c.doc(), c.text(0));
-            c.resultMessage = "Wrote " + c.text(0);
+            const auto all = sheets::load(c.doc());
+            if (!all.empty()) {
+              sheets::exportPdf(c.doc(), all, c.text(0));
+              c.resultMessage = "Wrote " + std::to_string(all.size()) + (all.size() == 1 ? " drawing sheet to " : " drawing sheets to ") + c.text(0);
+              if (!c.doc().state().layouts.empty()) c.resultMessage += ". Layouts print with Print or -Print";
+            } else if (const auto n = c.doc().state().layouts.size(); n > 0) {
+              const std::string note = layouts::exportPdf(c.doc(), {}, c.text(0));
+              c.resultMessage = "There are no drawing sheets; wrote " + std::to_string(n) + (n == 1 ? " layout to " : " layouts to ") + c.text(0) + (note.empty() ? "" : "\n" + note);
+            } else {
+              sheets::exportPdfQuick(c.doc(), c.text(0));
+              c.resultMessage = "There are no drawing sheets or layouts; wrote the Top view to " + c.text(0);
+            }
           },
           false});
 
