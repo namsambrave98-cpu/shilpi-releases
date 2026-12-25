@@ -158,3 +158,29 @@ TEST_CASE("CrvSeam takes several curves; InterpCrvOnSrf can close") {
   const auto curve = d.get(t.lastCreated().at(0))->shape;
   CHECK(geom::length(curve) > 120);
 }
+
+TEST_CASE("Mesh booleans take solids; Split at picked points; Taper Flat and Infinite") {
+  Document d;
+  auto a = run(d, "Box 0,0 10,10 10")[0];
+  auto b = run(d, "Box 5,-5 15,15 20")[0];
+  auto out = run(d, "MeshBooleanDifference " + ref(a) + " enter " + ref(b) + " enter");
+  REQUIRE(out.size() == 1);
+  CHECK(d.get(out[0])->kind() == GeomKind::Mesh);
+  CHECK(geom::boundingBox(d.get(out[0])->shape).max.x == doctest::Approx(5));
+  Document e;
+  auto line = run(e, "Line 0,0 30,0")[0];
+  CommandSession s(e);
+  e.clearSelection();
+  s.start("Split " + ref(line) + " enter Point 10,0 20,0 enter");
+  REQUIRE(s.status() == CommandSession::Status::Done);
+  CHECK(e.objectCount() == 3);
+  for (auto id : e.objectIds()) CHECK(geom::length(e.get(id)->shape) == doctest::Approx(10));
+  Document f;
+  auto box = run(f, "Box -5,-5,0 5,5,0 10")[0];
+  CommandSession t(f);
+  f.clearSelection();
+  t.start("Taper " + ref(box) + " enter 0,0,0 0,0,10 10 Flat=Yes 5 No");
+  REQUIRE(t.status() == CommandSession::Status::Done);
+  // Flat round an upright axis: only the x size narrows towards the top.
+  CHECK(geom::volume(f.get(box)->shape) == doctest::Approx(10 * 10 * (10 + 5) / 2.0).epsilon(1e-3));
+}

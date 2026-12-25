@@ -549,14 +549,19 @@ void needClosed(const Mesh& m, const char* what) {
 
 void registerCombining(CommandRegistry& r) {
   auto del = Opt::toggle("DeleteInput", true);
-  add(r, flow({"MeshBooleanUnion", {}, "Join closed meshes that overlap into one", "Mesh", Persona::All, {objs("Closed meshes to join", isMesh, 2)},
-               [](CommandContext& c) {
+  // Surfaces and solids go in as meshes of themselves, as in Rhino.
+  auto meshable = [](const Object& o) { return o.kind() == GeomKind::Mesh || hasFaces(o); };
+  auto taken = [](const Document& d, ObjectId id) {
+    return std::make_shared<Mesh>(asMesh(d, refObject(id)));
+  };
+  add(r, flow({"MeshBooleanUnion", {}, "Join closed meshes that overlap into one", "Mesh", Persona::All, {objs("Closed meshes or solids to join", meshable, 2)},
+               [taken](CommandContext& c) {
                  auto a = c.a();
                  auto ids = a.objects("a0");
-                 Mesh m = *meshOf(c.doc(), ids[0]);
+                 Mesh m = *taken(c.doc(), ids[0]);
                  needClosed(m, "the parts");
                  for (std::size_t i = 1; i < ids.size(); ++i) {
-                   auto b = meshOf(c.doc(), ids[i]);
+                   auto b = taken(c.doc(), ids[i]);
                    needClosed(*b, "the parts");
                    m = mesh::boolean(m, *b, mesh::Bool::Union);
                  }
@@ -566,9 +571,9 @@ void registerCombining(CommandRegistry& r) {
                }},
               {del}));
   auto pair = [&](const char* name, const char* help, mesh::Bool op) {
-    add(r, flow({name, {}, help, "Mesh", Persona::All, {objs(op == mesh::Bool::Difference ? "Meshes to take away from" : "First set of meshes", isMesh),
-                                                       objs(op == mesh::Bool::Difference ? "Meshes to take away" : "Second set of meshes", isMesh)},
-                 [op](CommandContext& c) {
+    add(r, flow({name, {}, help, "Mesh", Persona::All, {objs(op == mesh::Bool::Difference ? "Meshes to take away from" : "First set of meshes", meshable),
+                                                       objs(op == mesh::Bool::Difference ? "Meshes to take away" : "Second set of meshes", meshable)},
+                 [op, taken](CommandContext& c) {
                    auto a = c.a();
                    auto first = a.objects("a0"), second = a.objects("a1");
                    std::erase_if(second, [&](ObjectId id) { return std::find(first.begin(), first.end(), id) != first.end(); });
@@ -577,7 +582,7 @@ void registerCombining(CommandRegistry& r) {
                    needClosed(b, "the meshes to cut with");
                    int gone = 0;
                    for (auto id : first) {
-                     auto m = meshOf(c.doc(), id);
+                     auto m = taken(c.doc(), id);
                      try {
                        addLike(c, id, mesh::toShape(mesh::boolean(*m, b, op)));
                      } catch (const GeometryError&) {
@@ -596,13 +601,13 @@ void registerCombining(CommandRegistry& r) {
   pair("MeshBooleanDifference", "Cut the volume of closed meshes away from others", mesh::Bool::Difference);
   pair("MeshBooleanIntersection", "Keep only what two sets of closed meshes share", mesh::Bool::Intersection);
   add(r, flow({"MeshBooleanSplit", {}, "Divide closed meshes into the parts inside and outside of others", "Mesh", Persona::All,
-               {objs("Meshes to split", isMesh), objs("Meshes to cut with", isMesh)}, [](CommandContext& c) {
+               {objs("Meshes or solids to split", meshable), objs("Meshes or solids to cut with", meshable)}, [taken](CommandContext& c) {
                  auto a = c.a();
                  const Mesh b = cutter(c.doc(), a.objects("a1"));
                  needClosed(b, "the meshes to cut with");
                  std::vector<ObjectId> divided;
                  for (auto id : a.objects("a0")) {
-                   auto m = meshOf(c.doc(), id);
+                   auto m = taken(c.doc(), id);
                    needClosed(*m, "the meshes to split");
                    std::vector<TopoDS_Shape> parts;
                    for (auto op : {mesh::Bool::Difference, mesh::Bool::Intersection}) try {

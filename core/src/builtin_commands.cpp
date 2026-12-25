@@ -874,9 +874,36 @@ void registerBuiltinCommands(CommandRegistry& r) {
             if (uncut && !done) throw GeometryError(why);
             if (uncut) c.print(std::to_string(uncut) + (uncut == 1 ? " pick was" : " picks were") + " not crossed and cut nothing");
           }});
-  add(r, {"Split", {}, "Cut curves, surfaces or solids into pieces where cutting objects cross them", "Drafting",
-          draftAll, {objs("Objects to split", notEmpty), objs("Cutting objects")},
+  {
+    CommandDef d{"Split", {}, "Cut curves, surfaces or solids into pieces where cutting objects cross them, or curves at picked Points",
+                 "Drafting", draftAll, {objs("Objects to split", notEmpty), objs("Cutting objects")},
           [](CommandContext& c) {
+            if (c.a().on("Point")) {   // curves cut where they are picked
+              int done = 0;
+              for (auto id : c.objects(0)) {
+                auto cur = c.doc().get(id);
+                if (cur->kind() != GeomKind::Curve) continue;
+                std::vector<TopoDS_Shape> at;
+                for (const Vec3& p : c.points(1)) {
+                  const Vec3 q = geom::closestPoint(cur->shape, p);
+                  // A point belongs to the curve it lies nearest to among those being split.
+                  bool nearest = true;
+                  for (auto other : c.objects(0))
+                    if (other != id)
+                      if (auto o = c.doc().get(other); o && o->kind() == GeomKind::Curve)
+                        nearest = nearest && (q - p).length() <= (geom::closestPoint(o->shape, p) - p).length();
+                  if (nearest) at.push_back(geom::point(q).shape);
+                }
+                if (at.empty()) continue;
+                try {
+                  replaceByPieces(c, id, drafting::splitCurve(cur->shape, at));
+                  ++done;
+                } catch (const GeometryError&) {
+                }
+              }
+              if (!done) throw GeometryError("no curve was split: pick points on the curves, away from their ends");
+              return;
+            }
             std::vector<TopoDS_Shape> cutters;
             for (auto id : c.objects(1)) cutters.push_back(c.doc().get(id)->shape);
             int uncut = 0, done = 0;
@@ -907,7 +934,21 @@ void registerBuiltinCommands(CommandRegistry& r) {
             }
             if (uncut && !done) throw GeometryError(why);
             if (uncut) c.print(std::to_string(uncut) + (uncut == 1 ? " object was" : " objects were") + " not split and stayed as before");
-          }});
+          }};
+    d.next = [](const Answers& a) -> std::optional<InputSpec> {
+      if (!a.has("0")) {
+        InputSpec s = objs("Objects to split", notEmpty);
+        s.key = "0";
+        return s;
+      }
+      if (a.has("1")) return std::nullopt;
+      InputSpec s = a.on("Point") ? pts("Points on the curves to split at", 1) : objs("Cutting objects");
+      s.key = "1";
+      if (!a.on("Point")) s.options = {OptionSpec::action("Point")};
+      return s;
+    };
+    add(r, std::move(d));
+  }
   // ---------------------------------------------------------------- construction planes
   add(r, {"CPlane3Pt", {"CP3"}, "Construction plane through an origin, an x-axis point and a y-direction point",
           "View", Persona::All, {pt("Origin"), pt("Point on x axis"), pt("Point in the y direction")},
@@ -1738,14 +1779,22 @@ void registerBuiltinCommands(CommandRegistry& r) {
               }});
     }
     // ---- space warps
-    add(r, {"Taper", {}, "Narrow or widen objects along an axis", "Transform", Persona::All,
+    InputSpec endDistance = measuring(num("End distance", "0.5"), InputSpec::Measure::OffAxis);
+    endDistance.options = {OptionSpec::toggle("Flat", false, false), OptionSpec::toggle("Infinite", false, false)};
+    add(r, {"Taper", {}, "Narrow or widen objects along an axis (Flat: only in the construction plane; Infinite)", "Transform", Persona::All,
             {objs("Objects to taper"), pt("Start of taper axis"), pt("End of taper axis"),
              measuring(num("Start distance", "1"), InputSpec::Measure::OffAxis),
-             measuring(num("End distance", "0.5"), InputSpec::Measure::OffAxis), choice("Copy", {"No", "Yes"}, "No")},
+             endDistance, choice("Copy", {"No", "Yes"}, "No")},
             [](CommandContext& c) {
               if (c.number(3) <= 0) throw GeometryError("the start distance must be more than zero");
-              warpObjects(c, c.objects(0), srf::taperWarp(c.point(1), c.point(2), c.number(4) / c.number(3)), c.text(5) == "Yes",
-                          "taper");
+              // Flat: the thickness out of the construction plane stays; round an upright axis, the y size does.
+              Vec3 flat{};
+              if (c.a().on("Flat")) {
+                flat = c.cplane().normal();
+                if (flat.cross(c.point(2) - c.point(1)).length() < 1e-6 * (c.point(2) - c.point(1)).length()) flat = c.cplane().yAxis;
+              }
+              warpObjects(c, c.objects(0), srf::taperWarp(c.point(1), c.point(2), c.number(4) / c.number(3), flat, c.a().on("Infinite")),
+                          c.text(5) == "Yes", "taper");
             }});
     add(r, {"Contour", {}, "Section curves through objects at even spacing", "Surfaces", Persona::All,
             {objs("Objects to contour"), pt("Contour plane base point"), pt("Direction perpendicular to the planes"),

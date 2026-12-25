@@ -1,6 +1,8 @@
 # Changes
 
 ## Next
+- Added: mesh booleans take surfaces and solids too; `Split` cuts curves at picked `Point`s; `Taper` has `Flat`
+  and `Infinite`.
 - Added: `SelectionMode` (Window, Crossing, InvertWindow, InvertCrossing) in `SelBox`, `SelVolumeSphere` and
   `SelVolumeObject`; `ChainContinuity` in `SelChain`.
 - Changed: `MatchProperties` also copies material, mapping and hatch, and each kind can be switched off.

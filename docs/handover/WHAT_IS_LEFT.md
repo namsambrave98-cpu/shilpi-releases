@@ -84,7 +84,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 ### High
 
 - Trim: acts on what you click now; nothing is cut on screen until the last Enter, and ApparentIntersections, ExtendCuttingLines, Line and Shift to extend are missing. Curves always cut along the construction plane normal [High] - core/src/builtin_commands.cpp
-- Split: ApparentIntersections, Isocurve, Shrink and Point are missing [High] - core/src/builtin_commands.cpp
+- Split: ApparentIntersections, Isocurve and Shrink are missing [Medium] - core/src/builtin_commands.cpp
 - Fillet: ExtendOtherCurvesBy, a preview, surface edges and going on to the next pair are missing [High] - core/src/curve_commands.cpp
 - BlendCrv: takes the ends you click now; continuity for each end (G0 to G4), draggable handles, preview, Trim, Join, Flip and Edit are missing. `Blend` is only another name for it [High] - core/src/modelling_commands.cpp
 - Extend: acts on the curve under the cursor now; boundary objects first, several ends a run, Join modes, Arc by Center or ToPoint, Undo and edges are missing [High] - core/src/curve_commands.cpp
@@ -237,7 +237,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - Transform commands do not act on picked control points, faces, edges or mesh and SubD vertices (Move, Rotate, Scale, SetPt, Align, Distribute, Smooth, SoftMove, CageEdit); `changeParts` in app/src/soft_edit.cpp already applies any map to them [High] - app/src/points_edit.cpp, `pickedPointsCommand`
 - Flow: Copy, Stretch, Rigid, Reverse and a preview now; Line, Local, TargetSurface, Roadlike and PreserveStructure are missing, and up is always the construction plane normal [High] - core/src/review_commands.cpp; core/src/flow.cpp
 - FlowAlongSrf: Rigid, ReverseU, ReverseV, SwapUV, OtherSide and a preview now; it does not go by the corners you click, and Plane, ConstrainNormal, AutoAdjust and PreserveStructure are missing [High] - core/src/review_commands.cpp
-- Taper: no preview, Flat, Infinite, Rigid or PreserveStructure; still a fixed list of questions [High] - core/src/builtin_commands.cpp
+- Taper: Flat and Infinite work now; no preview, Rigid or PreserveStructure, and still a fixed list of questions [Medium] - core/src/builtin_commands.cpp
 - ArraySrf: the up direction, Mode=Isocurve, a preview and changing the numbers before accepting are missing; first face of a polysurface only [High] - core/src/builtin_commands.cpp
 - Smooth: see Surfaces: editing; no meshes, SubD or preview [High] - core/src/nurbs_edit_commands.cpp
 
@@ -360,7 +360,6 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - QuadRemesh gives even quads that do not follow the form; a field-aligned method, edge length, adaptive size, symmetry, guide curves and a preview are missing [High] - core/src/mesh_quad.cpp
 - Mesh: density slider and presets with a preview, minimum edge, aspect ratio, simple planes and SubD level are missing [High] - core/src/mesh_commands.cpp
 - ShrinkWrap: points and point clouds, inward offset, filling of holes, optimisation, a sensible first size and a preview are missing [High] - core/src/mesh_wrap.cpp
-- Mesh booleans take meshes only (Rhino also takes surfaces and solids) [High] - core/src/mesh_commands.cpp
 - OffsetMesh: direction by picking, clicks to flip and a preview are missing [High] - core/src/mesh_edit_commands.cpp
 - ReduceMesh: preview, locked points and planar only are missing [High] - core/src/mesh_edit_commands.cpp
 - Move, Copy, Rotate and Scale do not take picked faces, edges or vertices; see Transforms [High] - core/src/transform_commands.cpp

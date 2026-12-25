@@ -3704,7 +3704,7 @@ Warp twistWarp(const Vec3& a, const Vec3& b, double degrees, bool infinite) {
   };
 }
 
-Warp taperWarp(const Vec3& a, const Vec3& b, double endScale) {
+Warp taperWarp(const Vec3& a, const Vec3& b, double endScale, const Vec3& flat, bool infinite) {
   Vec3 axis = b - a;
   double len = axis.length();
   require(len > 1e-9, "the taper axis needs two different points");
@@ -3712,9 +3712,13 @@ Warp taperWarp(const Vec3& a, const Vec3& b, double endScale) {
   Vec3 d = axis / len;
   return [=](const Vec3& p) {
     double along = (p - a).dot(d);
-    double t = std::clamp(along / len, 0.0, 1.0);
+    double t = infinite ? along / len : std::clamp(along / len, 0.0, 1.0);
     Vec3 c = a + d * along;
-    return c + (p - c) * (1.0 + (endScale - 1.0) * t);
+    const double k = std::max(0.0, 1.0 + (endScale - 1.0) * t);
+    Vec3 off = p - c;
+    if (flat.length() < 1e-9) return c + off * k;
+    const Vec3 keep = flat.normalized() * off.dot(flat.normalized());
+    return c + keep + (off - keep) * k;
   };
 }
 
