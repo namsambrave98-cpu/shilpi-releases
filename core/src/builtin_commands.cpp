@@ -458,18 +458,35 @@ void registerBuiltinCommands(CommandRegistry& r) {
         return s;
       }
       if (a.has("distance")) return std::nullopt;
+      auto point = [](const char* prompt, const char* key) { auto s = pt(prompt); s.key = key; return s; };
+      if (a.on("Direction")) {
+        if (!a.has("d1")) return point("Start of the direction", "d1");
+        if (!a.has("d2")) return point("End of the direction", "d2");
+      }
+      if (a.on("SetBasePoint") && !a.has("base")) return point("Base point the distance is measured from", "base");
       auto s = pt("Extrusion distance");
       s.key = "distance", s.orNumber = true, s.defaultValue = "10";
-      const Vec3 from = base(a.doc, a.objects("obj"));
-      s.from = from, s.alongLine = std::pair<Vec3, Vec3>{from, way(a.doc, a.objects("obj"), a.cplane.normal())};
+      const Vec3 from = a.has("base") ? a.point("base") : base(a.doc, a.objects("obj"));
+      const Vec3 along = a.has("d2") ? (a.point("d2") - a.point("d1")).normalized() : way(a.doc, a.objects("obj"), a.cplane.normal());
+      s.from = from, s.alongLine = std::pair<Vec3, Vec3>{from, along};
       s.options = {OptionSpec::toggle("Solid", true), OptionSpec::toggle("BothSides", false, false), OptionSpec::toggle("DeleteInput", false)};
+      if (!a.on("Direction")) s.options.push_back(OptionSpec::action("Direction"));
+      if (!a.on("SetBasePoint")) s.options.push_back(OptionSpec::action("SetBasePoint"));
       return s;
     };
     auto make = [base, way](CommandContext& c) {
       auto a = c.a();
       const auto ids = a.objects("obj");
-      const Vec3 up = c.cplane().normal(), first = way(c.doc(), ids, up);
-      const double distance = a.isNumber("distance") ? a.number("distance") : (a.point("distance") - base(c.doc(), ids)).dot(first);
+      const Vec3 up = c.cplane().normal();
+      std::optional<Vec3> given;   // Direction: every curve goes this way
+      if (a.has("d2")) {
+        const Vec3 v = a.point("d2") - a.point("d1");
+        if (v.length() < 1e-9) throw GeometryError("the direction needs two different points");
+        given = v.normalized();
+      }
+      const Vec3 first = given ? *given : way(c.doc(), ids, up);
+      const Vec3 origin = a.has("base") ? a.point("base") : base(c.doc(), ids);
+      const double distance = a.isNumber("distance") ? a.number("distance") : (a.point("distance") - origin).dot(first);
       const bool solid = a.opt("Solid") != "No", both = a.on("BothSides");
       // Both sides: the profile starts a distance behind where it was drawn.
       auto extruded = [&](const NamedShape& p, const Vec3& n, bool cap) {
@@ -485,13 +502,15 @@ void registerBuiltinCommands(CommandRegistry& r) {
         if (curves.size() == ids.size()) try {
             const std::vector<TopoDS_Shape> faces = geom::planarRegions(curves);
             if (faces.size() < curves.size()) {
-              for (auto& f : faces) made.push_back(extruded(NamedShape{f, {}}, srf::extrudeDirection(srf::dupFaceBorder(f).front(), up), true));
+              for (auto& f : faces)
+                made.push_back(extruded(NamedShape{f, {}}, given ? *given : srf::extrudeDirection(srf::dupFaceBorder(f).front(), up), true));
               return made;
             }
           } catch (const std::exception&) {  // an open or crooked curve: one by one below
           }
       }
-      for (auto id : ids) made.push_back(extruded(named(c.doc(), id), srf::extrudeDirection(shapeOfRef(c.doc(), id), up), solid));
+      for (auto id : ids)
+        made.push_back(extruded(named(c.doc(), id), given ? *given : srf::extrudeDirection(shapeOfRef(c.doc(), id), up), solid));
       return made;
     };
     d.run = [make](CommandContext& c) {

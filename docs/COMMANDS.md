@@ -484,7 +484,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `MoveCrv` |  | All | Move one piece of a polyline or joined curve; its neighbours follow |
 | `MoveEdge` |  | Model | Move an edge of a solid or a joined surface; the faces around it follow |
 | `MoveExtractedIsocurve` |  | All | Slide a curve taken from a surface to another place on it |
-| `MoveFace` |  | Model | Move a face of a solid along its normal; the faces around it follow |
+| `MoveFace` |  | Model | Move a face of a solid along its normal (a distance, or from and to Points); the faces around it follow |
 | `MoveHole` |  | Model | Move a hole: it closes where it was and opens where you put it |
 | `MoveLayout` |  | All | Move a page up or down the list |
 | `MoveTargetToObjects` |  | All | Centre the active view on the selected objects |

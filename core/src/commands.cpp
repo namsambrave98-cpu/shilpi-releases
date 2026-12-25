@@ -1526,6 +1526,8 @@ std::optional<std::pair<Vec3, Vec3>> CommandSession::faceLine() const {
     TopExp_Explorer x(shapeOfRef(doc_, ids->front()), TopAbs_FACE);
     if (!x.More()) return std::nullopt;
     const TopoDS_Face f = TopoDS::Face(x.Current());
+    TopLoc_Location where;
+    if (BRep_Tool::Surface(f, where).IsNull()) return std::nullopt;   // a mesh: no surface to measure along
     double u0, u1, v0, v1;
     BRepTools::UVBounds(f, u0, u1, v0, v1);
     BRepGProp_Face at(f);

@@ -1,6 +1,8 @@
 # Changes
 
 ## Next
+- Added: `MoveFace` from and to `Points`, with a preview; `ExtrudeCrv` has `Direction` and `SetBasePoint`.
+- Fixed: measuring a distance along a mesh face could crash the program.
 - Added: `Distance` gives angles and can answer in another unit (`Units`); `OffsetSubD` has `BothSides` and
   `DeleteInput`.
 - Added: `Pipe` has `EndRadius` and `WallThickness` and a preview; `RailRevolve` takes Enter for an upright axis.

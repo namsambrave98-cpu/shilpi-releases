@@ -162,3 +162,30 @@ TEST_CASE("Pipe: two radii and a wall; RailRevolve takes Enter for the axis") {
   CHECK(geom::area(e.get(wall)->shape) == doctest::Approx(2 * kPi * 10 * 5).epsilon(1e-6));
   forgetRememberedOptions();
 }
+
+TEST_CASE("MoveFace from and to points; ExtrudeCrv along a Direction") {
+  forgetRememberedOptions();
+  Document d;
+  auto box = one(d, "Box 0,0 10,10 10");
+  int top = 0;
+  {
+    int n = 0;
+    for (TopExp_Explorer f(d.get(box)->shape, TopAbs_FACE); f.More(); f.Next()) {
+      ++n;
+      if (geom::boundingBox(f.Current(), true).min.z > 9.9) top = n;
+    }
+  }
+  REQUIRE(top > 0);
+  d.clearSelection();
+  CommandSession s(d);
+  s.start("MoveFace #" + std::to_string(box) + ".f" + std::to_string(top) + " Points 0,0,0 3,4,5");
+  REQUIRE(s.status() == CommandSession::Status::Done);
+  CHECK(geom::volume(d.get(box)->shape) == doctest::Approx(1500));
+  auto circle = one(d, "Circle 40,0 5");
+  d.clearSelection();
+  s.start("ExtrudeCrv #" + std::to_string(circle) + " enter Direction 0,0,0 10,0,10 Solid=No 10");
+  REQUIRE(s.status() == CommandSession::Status::Done);
+  const auto bb = geom::boundingBox(d.get(s.lastCreated().at(0))->shape, true);
+  CHECK(bb.max.z == doctest::Approx(10 / std::sqrt(2.0)).epsilon(1e-4));
+  forgetRememberedOptions();
+}
