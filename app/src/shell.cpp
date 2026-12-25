@@ -165,7 +165,7 @@ void App::menuBar() {
     list({"New", "Open", "New window=NewWindow", "-", "Save", "Save as...=SaveAs", "Save the next number=IncrementalSave", "Save a copy...=SaveACopy", "Save as template=SaveAsTemplate", "Revert", "Notes", "-", "Import...=Import"});
     if (ImGui::MenuItem("Export selected...", nullptr, false, !doc_.selection().empty())) exportDialog(true);
     if (ImGui::MenuItem("Export all...")) exportDialog(false);
-    list({"Export IFC=ExportIFC", "Export PDF=ExportPDF", "-", "Document properties=DocumentProperties", "-"});
+    list({"Export IFC=ExportIFC", "Send to Lapin=SendToLapin", "Get from Lapin=GetFromLapin", "Export PDF=ExportPDF", "-", "Document properties=DocumentProperties", "-"});
     if (ImGui::MenuItem("Print...", "Ctrl+P")) layoutsUi_->command("Print");
     ImGui::Separator();
     menuCommand("Exit", "Exit");

@@ -48,6 +48,7 @@ class ScriptHost;
 namespace ak::app {
 
 class SketchScreen;
+class LapinScreen;
 
 // Screen sizes below are for a 100% display; on a 200% one (a Surface) they double.
 inline float uiPx() { return ImGui::GetFontSize() / 15.0f; }
@@ -604,6 +605,15 @@ class App {
   SketchScreen& sketchPage();
   std::unique_ptr<SketchScreen> sketch_;
   bool sketchOn_ = false;
+  // The BIM screen as Lapin (lapin_workspace.cpp).
+  LapinScreen& lapinPage();
+  void lapinFrame();
+  void leaveLapin();                      // hides it and brings its elements back
+  void lapinCarry(const char* command);
+  std::unique_ptr<LapinScreen> lapin_;
+  std::uint64_t lapinSent_ = ~std::uint64_t(0);  // the document as last carried over
+  int lapinTries_ = 0;
+  double lapinNextTry_ = 0;
   void runCommandLine(const std::string& line);
   void toggleHistory();  // the Record History pane and menu item
   void startCommand(const std::string& name);

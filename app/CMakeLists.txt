@@ -22,6 +22,7 @@ add_executable(akriti WIN32 MACOSX_BUNDLE
   src/busy.cpp src/crash.cpp
   src/sketch_screen.cpp
   src/sketch_workspace.cpp
+  src/lapin_screen.cpp src/lapin_workspace.cpp
   src/onefile_app.cpp
   src/app.cpp
   src/points_edit.cpp

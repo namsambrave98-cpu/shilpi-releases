@@ -7,6 +7,7 @@
 #include <akriti/geometry.hpp>
 #include <akriti/io.hpp>
 #include <akriti/link/grasshopper.hpp>
+#include <akriti/link/lapin.hpp>
 #include <akriti/link/loopback.hpp>
 
 #include <TopExp_Explorer.hxx>
@@ -387,3 +388,15 @@ TEST_CASE("link: with the plug-in's code on the other side" * doctest::skip(std:
   CHECK(geom::boundingBox(doc.get(liveIn(doc)[0])->shape).max.x == doctest::Approx(900).epsilon(0.001));
 }
 #endif
+
+TEST_CASE("the Lapin link: base64, the engine's frames and the two commands") {
+  CHECK(ak::link::base64("Man", 3) == "TWFu");
+  CHECK(ak::link::base64("Ma", 2) == "TWE=");
+  CHECK(ak::link::base64("M", 1) == "TQ==");
+  CHECK(ak::link::lapinMessage("{}") == "{}");
+  const std::string frame = std::string("LPF1") + std::string("\x04\0\0\0", 4) + "{  }" + "buffers";
+  CHECK(ak::link::lapinMessage(frame) == "{  }");
+  ak::link::registerLapinCommands();
+  CHECK(ak::CommandRegistry::instance().find("SendToLapin") != nullptr);
+  CHECK(ak::CommandRegistry::instance().find("GetFromLapin") != nullptr);
+}

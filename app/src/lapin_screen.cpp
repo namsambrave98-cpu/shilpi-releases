@@ -1,0 +1,147 @@
+#include "lapin_screen.hpp"
+
+#include "settings.hpp"
+
+#if defined(_WIN32)
+#include <windows.h>
+
+#include <cstdlib>
+#include <filesystem>
+#endif
+
+namespace ak::app {
+
+#if defined(_WIN32)
+
+namespace fs = std::filesystem;
+
+struct LapinScreen::Side {
+  HWND parent = nullptr;
+  HWND child = nullptr;
+  LONG_PTR style = 0;  // what Lapin's window had before it came in
+  HANDLE process = nullptr;
+  DWORD pid = 0;
+  fs::path exe;
+
+  // LAPIN_EXE, a portable copy in "lapin" beside Shilpi, or Lapin's own installer's place.
+  static fs::path find() {
+    std::error_code ec;
+    if (const wchar_t* named = _wgetenv(L"LAPIN_EXE"); named && fs::exists(named, ec)) return named;
+    if (auto p = programFolder() / "lapin" / "Lapin.exe"; fs::exists(p, ec)) return p;
+    if (const wchar_t* local = _wgetenv(L"LOCALAPPDATA"))
+      if (auto p = fs::path(local) / "Lapin" / "Lapin.exe"; fs::exists(p, ec)) return p;
+    return {};
+  }
+
+  bool alive() const { return process && WaitForSingleObject(process, 0) == WAIT_TIMEOUT; }
+
+  void forget() {
+    if (process) CloseHandle(process);
+    process = nullptr, child = nullptr, pid = 0;
+  }
+
+  bool start() {
+    STARTUPINFOW si{};
+    si.cb = sizeof si;
+    PROCESS_INFORMATION pi{};
+    std::wstring line = L"\"" + exe.wstring() + L"\"";
+    if (!CreateProcessW(exe.c_str(), line.data(), nullptr, nullptr, FALSE, 0, nullptr, exe.parent_path().c_str(), &si, &pi)) return false;
+    CloseHandle(pi.hThread);
+    process = pi.hProcess, pid = pi.dwProcessId;
+    return true;
+  }
+
+  // Lapin's main window: the largest visible one of its own that stands alone.
+  HWND window() const {
+    struct Best {
+      DWORD pid;
+      HWND found = nullptr;
+      long long area = 0;
+    } best{pid};
+    EnumWindows(
+        [](HWND h, LPARAM p) -> BOOL {
+          auto& b = *reinterpret_cast<Best*>(p);
+          DWORD owner = 0;
+          GetWindowThreadProcessId(h, &owner);
+          RECT r;
+          if (owner != b.pid || !IsWindowVisible(h) || GetWindow(h, GW_OWNER) || !GetWindowTextLengthW(h) || !GetWindowRect(h, &r)) return TRUE;
+          const long long area = static_cast<long long>(r.right - r.left) * (r.bottom - r.top);
+          if (area > b.area) b.area = area, b.found = h;
+          return TRUE;
+        },
+        reinterpret_cast<LPARAM>(&best));
+    return best.found;
+  }
+
+  void take(HWND h) {
+    child = h;
+    style = GetWindowLongPtrW(h, GWL_STYLE);
+    ShowWindow(h, SW_RESTORE);
+    SetWindowLongPtrW(parent, GWL_STYLE, GetWindowLongPtrW(parent, GWL_STYLE) | WS_CLIPCHILDREN);
+    SetWindowLongPtrW(h, GWL_STYLE, (style & ~static_cast<LONG_PTR>(WS_POPUP | WS_CAPTION | WS_THICKFRAME | WS_SYSMENU | WS_MINIMIZEBOX | WS_MAXIMIZEBOX)) | WS_CHILD);
+    SetParent(h, parent);
+    SetWindowPos(h, nullptr, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED);
+  }
+};
+
+LapinScreen::LapinScreen(void* window) : side_(std::make_unique<Side>()) {
+  side_->parent = static_cast<HWND>(window);
+  side_->exe = Side::find();
+}
+
+LapinScreen::~LapinScreen() { finish(); }
+
+bool LapinScreen::installed() const { return !side_->exe.empty(); }
+
+bool LapinScreen::running() const { return side_->alive() && side_->child && IsWindow(side_->child); }
+
+void LapinScreen::show(int x, int y, int w, int h) {
+  Side& s = *side_;
+  if (s.process && !s.alive()) s.forget();  // closed from its own File menu: opened again
+  if (!s.process) {
+    if (!s.start()) {
+      trouble_ = "Windows would not start Lapin.";
+      return;
+    }
+    trouble_ = "Opening Lapin...";
+  }
+  if (!s.child || !IsWindow(s.child)) {
+    s.child = nullptr;
+    if (HWND found = s.window()) s.take(found), trouble_.clear();
+    else return;
+  }
+  SetWindowPos(s.child, HWND_TOP, x, y, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+}
+
+void LapinScreen::hide() {
+  if (running() && IsWindowVisible(side_->child)) {
+    ShowWindow(side_->child, SW_HIDE);
+    SetFocus(side_->parent);
+  }
+}
+
+void LapinScreen::finish() {
+  Side& s = *side_;
+  if (running()) {  // back on its own, so that it can ask about unsaved work
+    SetParent(s.child, nullptr);
+    SetWindowLongPtrW(s.child, GWL_STYLE, s.style);
+    SetWindowPos(s.child, nullptr, 80, 80, 1200, 800, SWP_NOZORDER | SWP_FRAMECHANGED | SWP_SHOWWINDOW);
+    PostMessageW(s.child, WM_CLOSE, 0, 0);
+  }
+  s.forget();
+}
+
+#else
+
+struct LapinScreen::Side {};
+LapinScreen::LapinScreen(void*) {}
+LapinScreen::~LapinScreen() = default;
+bool LapinScreen::installed() const { return false; }
+bool LapinScreen::running() const { return false; }
+void LapinScreen::show(int, int, int, int) {}
+void LapinScreen::hide() {}
+void LapinScreen::finish() {}
+
+#endif
+
+}  // namespace ak::app

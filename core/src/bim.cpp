@@ -241,13 +241,14 @@ IfcReport exportIfc(const Document& doc, const std::string& path, const std::vec
   // Storeys: every level any exported object uses, plus the default one.
   std::map<std::string, int> storeyId, storeyPlacement;
   std::vector<int> storeys;
-  std::uint64_t key = 100;
   for (auto& l : levels(doc)) {
     bool used = false;
     for (auto& o : objs) used |= (o->bim && o->bim->level == l.name) || ((!o->bim || o->bim->level.empty()) && l.name == levels(doc).front().name);
     if (!used) continue;
     int pl = placement(bldPl, l.elevation);
-    int st = w.add("IFCBUILDINGSTOREY(" + ifcStr(newGuid(++key)) + ",$," + ifcStr(l.name) + ",$,$," + Writer::ref(pl) +
+    std::uint64_t key = 100;  // by name, so that a level keeps its GlobalId when others are added
+    for (char ch : l.name) key = mix(key ^ static_cast<unsigned char>(ch));
+    int st = w.add("IFCBUILDINGSTOREY(" + ifcStr(newGuid(key)) + ",$," + ifcStr(l.name) + ",$,$," + Writer::ref(pl) +
                    ",$,$,.ELEMENT.," + real(l.elevation) + ")");
     storeyId[l.name] = st;
     storeyPlacement[l.name] = pl;

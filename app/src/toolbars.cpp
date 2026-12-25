@@ -121,7 +121,7 @@ const std::vector<ToolTab>& bimTabs() {
   static const std::vector<ToolTab> t = {
       {"BIM",
        {{"SectionZ"}, {"SplitByPlane"}, {"|"}, {"CurrentLevel"}, {"Level"}, {"|"}, {"IfcClass"}, {"Material"}, {"SetUserText"}, {"|"},
-        {"Schedule"}, {"Volume"}, {"Area"}, {"ExportIFC"}}}};
+        {"Schedule"}, {"Volume"}, {"Area"}, {"ExportIFC"}, {"|"}, {"SendToLapin"}, {"GetFromLapin"}}}};
   return t;
 }
 
