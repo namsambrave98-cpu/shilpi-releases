@@ -1603,8 +1603,11 @@ void registerBuiltinCommands(CommandRegistry& r) {
       };
       add(r, std::move(d));
     }
-    add(r, {"UnrollSrf", {"Unroll", "UnrollSrfUV"}, "Lay surfaces that unroll without stretching (flat, cylinder, cone, straight lofts) flat on the XY plane, beside them",
-            "Surfaces", Persona::All, {srfIn("Surfaces to unroll")},
+    InputSpec unrolled = srfIn("Surfaces to unroll");
+    unrolled.options = {OptionSpec::toggle("Explode", false)};
+    add(r, {"UnrollSrf", {"Unroll", "UnrollSrfUV"}, "Lay surfaces that unroll without stretching (flat, cylinder, cone, straight lofts) flat on the XY plane, beside them; "
+            "faces stay joined unless Explode=Yes",
+            "Surfaces", Persona::All, {unrolled},
             [](CommandContext& c) {
               int skipped = 0;
               double was = 0, now = 0;   // areas, to say when the flat piece is not the same size
@@ -1612,6 +1615,26 @@ void registerBuiltinCommands(CommandRegistry& r) {
                 // Every face that unrolls exactly, laid in a row to the right of the original, on the ground.
                 auto bb = geom::boundingBox(s, true);
                 double x = bb.max.x + 20;
+                auto layDown = [&](const TopoDS_Shape& f) {
+                  auto fb = geom::boundingBox(f, true);
+                  c.addResult({geom::move({f, {}}, Vec3{x - fb.min.x, bb.min.y - fb.min.y, -fb.min.z}).shape, {}});
+                  x += fb.size().x + 20;
+                };
+                TopTools_IndexedMapOfShape count;
+                TopExp::MapShapes(s, TopAbs_FACE, count);
+                if (count.Extent() > 1 && c.a().opt("Explode") != "Yes") {
+                  try {
+                    int missed = 0;
+                    const auto pieces = srf::unrollJoined(s, &missed);
+                    skipped += missed;
+                    double whole = 0;
+                    for (auto& p : pieces) whole += geom::area(p), layDown(p);
+                    if (!missed) was += geom::area(s), now += whole;
+                  } catch (const GeometryError&) {
+                    skipped += count.Extent();
+                  }
+                  continue;
+                }
                 for (TopExp_Explorer e(s, TopAbs_FACE); e.More(); e.Next()) {
                   TopoDS_Shape f;
                   try {
@@ -1621,9 +1644,7 @@ void registerBuiltinCommands(CommandRegistry& r) {
                     continue;
                   }
                   was += geom::area(e.Current()), now += geom::area(f);
-                  auto fb = geom::boundingBox(f, true);
-                  c.addResult({geom::move({f, {}}, Vec3{x - fb.min.x, bb.min.y - fb.min.y, -fb.min.z}).shape, {}});
-                  x += fb.size().x + 20;
+                  layDown(f);
                 }
               }
               if (was > 0 && std::abs(now - was) > 1e-3 * was) {
