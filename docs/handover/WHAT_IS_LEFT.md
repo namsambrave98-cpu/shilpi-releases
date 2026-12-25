@@ -194,10 +194,8 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - UnrollSrf: other developable surfaces, faces rejoined, curves carried along, Labels and an area warning are missing [High] - core/src/surfaces.cpp
 - FilletEdge and ChamferEdge: a preview now; different radii in one run, handles, face edges, rail types and Edit are missing, and a click beside an edge takes the whole solid [High] - core/src/solid_edit_commands.cpp
 - BlendEdge: one radius; handles, chains, rail types and a preview are missing [High] - core/src/modelling_commands.cpp
-- BooleanIntersection takes exactly two objects; Rhino takes two sets [High] - core/src/builtin_commands.cpp
 - BooleanDifference: a missed cutter is reported now; DeleteInput is missing and a result in several pieces stays one object [High] - core/src/builtin_commands.cpp
 - BooleanSplit: open surfaces cut solids now; places where a boolean fails are not marked [High] - core/src/modelling_commands.cpp
-- Remember the last number typed at a prompt; it always returns to a fixed 1, 5, 10 or 50 [High] - core/src/commands.cpp
 
 ### Medium
 

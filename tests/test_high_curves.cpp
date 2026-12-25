@@ -104,3 +104,39 @@ TEST_CASE("Divide takes a number straight after the pick, and can split, group a
   for (auto p : parts) CHECK(geom::length(d.get(p)->shape) == doctest::Approx(4));
   CHECK(!d.get(line));
 }
+
+TEST_CASE("The number last typed at a prompt is offered the next time, but not to scripts") {
+  Document d;
+  CommandSession s(d);
+  auto line = run(d, "Line 0,0 100,0")[0];
+  d.clearSelection();
+  s.start("Divide");
+  s.feedText("#" + std::to_string(line));
+  s.enter();
+  s.feedText("7");
+  CHECK(s.status() == CommandSession::Status::Done);
+  d.clearSelection();
+  s.start("Divide");
+  s.feedText("#" + std::to_string(line));
+  s.enter();
+  CHECK(s.prompt().find("<7>") != std::string::npos);
+  s.enter();
+  CHECK(d.lastCreated().size() == 8);
+  CHECK(run(d, "Divide #" + std::to_string(line) + " enter enter").size() == 11);
+}
+
+TEST_CASE("BooleanIntersection takes two sets") {
+  Document d;
+  auto a = run(d, "Box 0,0,0 10,10,0 10")[0], b = run(d, "Box 30,0,0 40,10,0 10")[0];
+  auto across = run(d, "Box 5,0,0 35,10,0 10")[0];
+  auto id = [](ObjectId i) { return "#" + std::to_string(i); };
+  run(d, "BooleanIntersection " + id(a) + " " + id(b) + " enter " + id(across) + " enter");
+  CHECK(geom::volume(d.get(a)->shape) == doctest::Approx(500));
+  CHECK(geom::volume(d.get(b)->shape) == doctest::Approx(500));
+  CHECK(!d.get(across));
+  // The old way, two picked together, still works.
+  auto x = run(d, "Box 0,20,0 10,30,0 10")[0], y = run(d, "Box 5,20,0 15,30,0 10")[0];
+  run(d, "BooleanIntersection " + id(x) + " " + id(y));
+  CHECK(geom::volume(d.get(x)->shape) == doctest::Approx(500));
+  CHECK(!d.get(y));
+}

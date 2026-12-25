@@ -71,6 +71,15 @@ std::map<std::string, OptionValues>& rememberedOptions() {
   return m;
 }
 
+// The number last answered at a prompt that has a usual value, offered next time in its place.
+std::map<std::string, std::string>& rememberedNumbers() {
+  static std::map<std::string, std::string> m;
+  return m;
+}
+std::string numberKey(const CommandDef& def, const InputSpec& in, LengthUnit units) {
+  return def.name + "|" + in.prompt + "|" + std::to_string(int(units));
+}
+
 std::string bare(std::string t) {  // scripts may write _Copy=_Yes
   while (!t.empty() && (t[0] == '_' || t[0] == '-')) t.erase(t.begin());
   return t;
@@ -584,7 +593,7 @@ std::string CommandSession::prompt() const {
   if (in->kind == InputKind::Number && (in->measure == InputSpec::Measure::Angle || in->measure == InputSpec::Measure::Ratio) && lastPoint_)
     p += refPoint_ ? ", or click the second reference point" : ", or click the first reference point";
   if (in->repeat) p += in->kind == InputKind::Objects ? ". Enter when done" : ". Enter when done";
-  if (!in->defaultValue.empty()) p += " <" + defaultOf(*in, doc_.state().units) + ">";
+  if (!in->defaultValue.empty()) p += " <" + usual(*in) + ">";
   return p;
 }
 
@@ -690,8 +699,25 @@ bool CommandSession::refusesNumber(const InputSpec& in, double value) {
   return !why.empty();
 }
 
+// What Enter answers at a prompt: what was last answered there, else the usual value. Scripts always
+// get the usual one, so that a script does the same every time.
+std::string CommandSession::usual(const InputSpec& in) const {
+  if (def_ && !scripted_ && !replaying_ && (in.kind == InputKind::Number || in.kind == InputKind::Integer)) {
+    const auto it = rememberedNumbers().find(numberKey(*def_, in, doc_.state().units));
+    if (it != rememberedNumbers().end()) return it->second;
+  }
+  return defaultOf(in, doc_.state().units);
+}
+
 void CommandSession::store(InputValue v) {
   ++stamp_;
+  if (const double* d = std::get_if<double>(&v); d && !scripted_ && !replaying_)
+    if (const InputSpec* in = def_->next ? (step_ ? &*step_ : nullptr) : &def_->inputs[index_];
+        in && (in->kind == InputKind::Number || in->kind == InputKind::Integer) && !in->defaultValue.empty()) {
+      char b[40];
+      std::snprintf(b, sizeof b, "%.10g", *d);
+      rememberedNumbers()[numberKey(*def_, *in, doc_.state().units)] = b;
+    }
   if (!def_->next) {
     values_[index_++] = std::move(v);
     return;
@@ -951,7 +977,7 @@ std::optional<CommandPreview> CommandSession::preview(const std::optional<Vec3>&
     // What a click there would give, else what Enter gives.
     double d;
     if (const auto v = cursor ? measured(*cursor) : std::nullopt) next = *v;
-    else if (parseDouble(defaultOf(*in, doc_.state().units), d)) next = d;
+    else if (parseDouble(usual(*in), d)) next = d;
   }
   // The same question again (the mouse rests, or is elsewhere) has the same answer.
   std::string asked = def_->name + '\n' + std::to_string(values_.size()) + ' ' + std::to_string(doc_.changeCounter()) + ' ' + in->key;
@@ -1579,7 +1605,7 @@ CommandSession::Status CommandSession::enter() {
     return advance();
   }
   if (!in->defaultValue.empty()) {
-    std::string d = defaultOf(*in, doc_.state().units);
+    std::string d = usual(*in);
     feedToken(d);
     return advance();
   }

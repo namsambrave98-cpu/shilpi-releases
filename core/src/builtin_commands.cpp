@@ -525,13 +525,32 @@ void registerBuiltinCommands(CommandRegistry& r) {
             if (c.text(2) == "Yes")
               for (auto id : cutters) c.doc().remove(id);
           }});
-  add(r, {"BooleanIntersection", {"Intersection", "BI"}, "Keep only the shared volume of two solids", "Solid tools",
-          Persona::Model, {obj1("First object", hasFaces), obj1("Second object", hasFaces)},
+  add(r, {"BooleanIntersection", {"Intersection", "BI"}, "Keep only what the first set of solids shares with the second", "Solid tools",
+          Persona::Model, {objs("First set of objects", hasFaces), objs("Second set of objects (Enter: the others of the first set)", hasFaces, 0)},
           [](CommandContext& c) {
-            auto res = geom::booleanIntersection(named(c.doc(), c.object(0)), named(c.doc(), c.object(1)));
-            c.doc().remove(c.object(1));
-            replaceGeometry(c, c.object(0), res);
-            c.created.push_back(c.object(0));
+            auto first = c.objects(0), second = c.objects(1);
+            std::erase_if(second, [&](ObjectId i) { return std::find(first.begin(), first.end(), i) != first.end(); });
+            if (second.empty()) {   // two or more picked together: the first against the rest
+              if (first.size() < 2) throw GeometryError("pick two objects, or two sets of them");
+              second.assign(first.begin() + 1, first.end());
+              first.resize(1);
+            }
+            std::vector<NamedShape> tools;
+            for (auto id : second) tools.push_back(named(c.doc(), id));
+            NamedShape other = tools.size() == 1 ? tools[0] : geom::booleanUnion(tools);
+            std::vector<ObjectId> none;
+            for (auto id : first) {
+              try {
+                replaceGeometry(c, id, geom::booleanIntersection(named(c.doc(), id), other));
+                c.created.push_back(id);
+              } catch (const GeometryError&) {
+                if (first.size() == 1) throw;
+                none.push_back(id);
+              }
+            }
+            if (c.created.empty()) throw GeometryError("the two sets share nothing, so nothing was changed");
+            if (!none.empty()) c.print(std::to_string(none.size()) + " of the first set share nothing with the second and stayed as before");
+            for (auto id : second) c.doc().remove(id);
           }});
   add(r, {"Cap", {}, "Fill flat openings to make a closed solid", "Solid tools", Persona::Model,
           {objs("Open surfaces to cap", hasFaces)},

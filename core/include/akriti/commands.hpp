@@ -494,6 +494,7 @@ class CommandSession {
   bool wordToken(const std::string& tok);  // review: a plain value for the next option in InputSpec::words
   std::optional<CommandPreview> freshPreview(const std::optional<InputValue>& next) const;
   void store(InputValue v);
+  std::string usual(const InputSpec& in) const;   // what Enter answers
   // The plane the command works on: the first pick's for shapes drawn from a point, else the last view's.
   const Plane& workPlane() const { return heldCPlane_ ? *heldCPlane_ : cplane; }
   std::optional<InputSpec> promptAfterList() const;      // what Enter would ask next, for a list being picked
