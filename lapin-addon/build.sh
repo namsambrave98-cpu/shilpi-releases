@@ -15,6 +15,8 @@ for p in "$here"/patches/*.patch; do git apply --ignore-whitespace "$p"; done
 # A Visual Studio prompt sets Platform=x64, which .NET takes for a solution platform Lapin does not have.
 unset Platform PLATFORM
 CI=true pnpm install --frozen-lockfile
+# Windows' own tar first: Git's takes "C:" in a path for another computer's name.
+if command -v cygpath >/dev/null; then PATH="$(cygpath "$SYSTEMROOT")/System32:$PATH"; fi
 LAPIN_NO_UPDATER=1 pnpm build:product lapin
 zips=(build/lapin/bundle/nsis/*portable.zip)
 cp "${zips[0]}" "$out/Shilpi-BIM-win-x64.zip"
