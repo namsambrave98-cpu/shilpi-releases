@@ -15,6 +15,7 @@ using namespace ak;
 TEST_CASE("Every prompt, option and preview holds up to random answers") {
   using St = CommandSession::Status;
   const char* only = std::getenv("AKRITI_FLOW");  // one command, to look into a failure
+  const bool traced = std::getenv("AKRITI_FLOW_TRACE") != nullptr;  // each answer as it is given, to find a crash
   int commands = 0, finished = 0;
   for (auto* def : CommandRegistry::instance().all()) {
     if (!def->next || (only && def->name != only)) continue;
@@ -51,6 +52,7 @@ TEST_CASE("Every prompt, option and preview holds up to random answers") {
         if (!opts.empty() && pick(3) == 0) {
           auto& o = opts[pick(opts.size())];
           trail += " [" + o.name + "]";
+          if (traced) std::cerr << "flow " << seed << ": " << trail << std::endl;
           s.pressOption(o.name);
           if (s.wantsOptionValue()) s.feedText(std::to_string(1 + pick(4)));
           continue;
@@ -61,6 +63,7 @@ TEST_CASE("Every prompt, option and preview holds up to random answers") {
           continue;
         }
         trail += " " + in->key;
+        if (traced) std::cerr << "flow " << seed << ": " << trail << std::endl;
         switch (in->kind) {
           case InputKind::Point: s.feedPoint(point()); break;
           case InputKind::Number: s.feedText(std::to_string(int(pick(6)) - (pick(4) ? 0 : 3))); break;

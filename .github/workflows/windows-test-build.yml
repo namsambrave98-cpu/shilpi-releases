@@ -54,7 +54,13 @@ jobs:
         run: |
           cd build/release/x64/bin
           export WINEPATH="$PWD;/usr/lib/gcc/x86_64-w64-mingw32/13-posix;/usr/x86_64-w64-mingw32/lib" WINEDEBUG=-all
-          wine ./akriti_tests.exe --duration=true > wine-tests.log 2>&1 || true
+          # the random-answers test on its own, printing each answer, then every other test
+          AKRITI_FLOW_TRACE=1 wine ./akriti_tests.exe -tc="Every prompt*" > flow.log 2>&1 || true
+          echo "--- random answers: last ones given"
+          grep "^flow " flow.log | tail -3 || true
+          grep -E "ERROR|test cases|Unhandled" flow.log | head -20 || true
+          echo "--- every other test"
+          wine ./akriti_tests.exe -tce="Every prompt*" --duration=true > wine-tests.log 2>&1 || true
           grep -E "ERROR|values|test cases|assertions" wine-tests.log | tail -60 || true
           echo "--- last test cases that finished"
           grep -E "^[0-9.]+ s: " wine-tests.log | tail -5 || true
