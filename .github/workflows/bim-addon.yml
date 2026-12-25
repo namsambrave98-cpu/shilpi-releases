@@ -74,6 +74,11 @@ jobs:
         uses: ilammy/msvc-dev-cmd@v1
         with: { arch: x64 }
       - if: steps.kept.outputs.cache-hit != 'true'
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: lapin-src/desktop/src-tauri
+          cache-on-failure: true
+      - if: steps.kept.outputs.cache-hit != 'true'
         shell: bash
         run: LAPIN_SRC="$PWD/lapin-src" lapin-addon/build.sh out "${{ needs.which.outputs.commit }}"
       - name: Setup file for PCs without a connection
