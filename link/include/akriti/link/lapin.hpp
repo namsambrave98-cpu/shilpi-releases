@@ -50,6 +50,10 @@ class LapinEngine {
     std::vector<std::pair<std::string, double>> storeys;  // name, elevation in metres
   };
   State state();
+  // Any call of the engine: `params` and the answer are JSON.
+  std::string call(const std::string& method, const std::string& params);
+  // Every node of the model, as a JSON array.
+  std::string nodes();
   void fresh();                             // a new, empty project
   void open(const std::string& file);       // a .lapin file
   void save(const std::string& file);
@@ -84,6 +88,8 @@ class BimSync {
 // How the app gets SendToLapin an engine that holds the open file's model (`port` returns 0 when
 // there is none), and takes the model back afterwards. Without them Lapin's usual ports are tried.
 void setLapinHooks(std::function<int()> port, std::function<void()> done);
+// Hooks for the time of one call; returns those there were.
+std::pair<std::function<int()>, std::function<void()>> swapLapinHooks(std::function<int()> port, std::function<void()> done);
 
 // Adds the SendToLapin command (once).
 void registerLapinCommands();

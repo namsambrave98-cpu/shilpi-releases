@@ -1,6 +1,8 @@
 # Changes
 
 ## Next
+- AI apps and `shilpi-cli` work on the BIM model too, through the same tools: `bim.*` in scripts runs any Lapin command,
+  also without a window. Not yet tried on a real PC.
 - Fixed: bending, twisting or tapering a hollow solid could close the program (it did on a Mac).
 - Fixed: the node graph read a value that was already gone when a single item met a data tree.
 - Fixed: 2D `TEXT` with a style of no set height read the style after it had been replaced.

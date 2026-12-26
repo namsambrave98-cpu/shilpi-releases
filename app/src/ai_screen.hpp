@@ -31,6 +31,9 @@ class AiScreen : public ai::Host {
 
   // ai::Host
   Document& doc() override;
+  BimScreen bimScreen() override;
+  void bimRefresh() override;
+  void bimTaken() override;
   graph::Graph& graph() override;
   std::string filePath() const override;
   bool unsaved() const override;

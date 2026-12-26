@@ -30,6 +30,18 @@ shilpi-cli help                                                     # what a scr
 - `--live` with `script`, `eval`, `model` and `see` works in the Shilpi window that is open instead.
   Shilpi then asks the person first, as it does for any AI app (docs/AI.md).
 
+## BIM
+
+With the BIM add-on installed, scripts have `bim.*` (docs/AI.md, The BIM model), lengths in metres:
+
+```sh
+shilpi-cli eval "bim.architecture.addWall({x1:0,y1:0,x2:5,y2:0})" -o house.ish
+shilpi-cli model house.ish                       # storeys, elements, types
+shilpi-cli eval "exportTo('house.ifc')" -i house.ish
+```
+
+`SHILPI_BIM` can name a folder that holds Lapin's engine.
+
 ## Many files at once
 
 ```sh

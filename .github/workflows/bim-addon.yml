@@ -8,7 +8,7 @@ name: BIM add-on
 
 on:
   push:
-    branches: [feature/bim-mode]
+    branches: [feature/bim-mode, feature/bim-mcp]
     paths-ignore: ['docs/**', '*.md']
   workflow_dispatch:
     inputs:
@@ -48,7 +48,8 @@ jobs:
 
   windows:
     needs: which
-    if: needs.which.outputs.commit != ''
+    # The add-on itself does not change on the MCP branch; only Shilpi's side is checked there.
+    if: needs.which.outputs.commit != '' && github.ref != 'refs/heads/feature/bim-mcp'
     runs-on: windows-2022
     timeout-minutes: 90
     steps:
@@ -122,6 +123,14 @@ jobs:
             --modules-dir engine/artifacts/modules --user-dir "$RUNNER_TEMP/lapin-user" --port 47810 > "$RUNNER_TEMP/lapin.log" 2>&1 &
           for i in $(seq 60); do curl -sf http://127.0.0.1:47810/health && break; sleep 1; done
           curl -sf http://127.0.0.1:47810/health || { cat "$RUNNER_TEMP/lapin.log"; exit 1; }
+          # The same engine laid out as in the add-on, for the AI tools to start by themselves.
+          bim="$RUNNER_TEMP/shilpi-bim"
+          mkdir -p "$bim/resources/modules"
+          cp product.json "$bim/resources/product.json"
+          cp -r engine/artifacts/modules/. "$bim/resources/modules/"
+          printf '#!/bin/sh\nexec dotnet %s "$@"\n' "$PWD/engine/src/Host/Lapin.Host/bin/Release/net10.0/Lapin.Host.dll" > "$bim/lapin-host"
+          chmod +x "$bim/lapin-host"
+          echo "SHILPI_BIM=$bim" >> "$GITHUB_ENV"
       - name: Configure
         run: cmake --preset linux-x64
       - name: Build
@@ -133,3 +142,4 @@ jobs:
           ctest --preset linux-x64 --output-on-failure
           # Said by name, so that a run shows the real engine was tried.
           build/linux-x64/bin/akriti_link_tests --test-case='*real engine*'
+          build/linux-x64/bin/akriti_tests --test-case='BIM*'

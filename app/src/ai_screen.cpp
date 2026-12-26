@@ -1,6 +1,7 @@
 #include "ai_screen.hpp"
 
 #include "app.hpp"
+#include "lapin_screen.hpp"
 #include "settings.hpp"
 
 #include <akriti/ai/pipe.hpp>
@@ -161,6 +162,13 @@ std::string AiScreen::busy() const {
 // ---- what the tools act on ----------------------------------------------------------------------
 
 Document& AiScreen::doc() { return app_.doc_; }
+// The BIM screen's Lapin, only while it holds the very model of the file worked on.
+ai::Host::BimScreen AiScreen::bimScreen() {
+  if (!app_.bim_ || !app_.lapin_ || !app_.lapin_->running() || app_.bimProject_ != app_.project_ || app_.bimLoaded_ != app_.doc_.bimModel()) return {};
+  return {app_.bim_.get(), app_.lapin_->enginePort()};
+}
+void AiScreen::bimRefresh() { app_.bimPull(); }
+void AiScreen::bimTaken() { app_.bimLoaded_ = app_.doc_.bimModel(); }
 graph::Graph& AiScreen::graph() { return app_.graph_; }
 std::string AiScreen::filePath() const { return app_.currentPath_; }
 std::uint64_t AiScreen::fileKey() const { return app_.project_; }

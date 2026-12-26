@@ -5,7 +5,7 @@
 
 #include "lapin_screen.hpp"
 
-#include <akriti/bim_view.hpp>
+#include <akriti/ai/bim.hpp>
 #include <akriti/link/lapin.hpp>
 
 #include <GLFW/glfw3.h>
@@ -76,19 +76,10 @@ bool App::bimReady() {
 bool App::bimPull() {
   if (!bim_ || bimProject_ != project_ || bimLoaded_ != doc_.bimModel() || !lapin_ || !lapin_->running()) return false;
   try {
-    const auto model = bim_->pull();
+    const bool changed = ai::bimTake(*bim_, doc_);
     bimSaved_ = changedAt(bim_->workFile());
-    if (!model) return false;
-    doc_.setBimModel(*model);
+    if (!changed) return false;
     bimLoaded_ = doc_.bimModel();
-    // The same model in 3D and, as plans, in 2D.
-    const std::string step = bim_->workFile() + ".step";
-    std::error_code ec;
-    fs::remove(fs::u8path(step), ec);
-    std::vector<bim::Storey> storeys;
-    for (auto& [name, metres] : bim_->engine().state().storeys) storeys.push_back({name, metres * 1000.0});
-    const bool solids = bim_->engine().state().elements > 0 && bim_->engine().exportStep(step) > 0;
-    bim::showModel(doc_, solids ? step : std::string(), storeys);
     return true;
   } catch (const std::exception& e) {
     print(std::string("BIM: ") + e.what());

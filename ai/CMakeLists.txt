@@ -28,6 +28,7 @@ add_library(akriti_ai STATIC
   src/toolbox_draft.cpp
   src/toolbox_check.cpp
   src/toolbox_script.cpp
+  src/bim.cpp
   src/js.cpp
   src/flat.cpp
   src/headless.cpp
@@ -39,7 +40,7 @@ add_library(akriti_ai STATIC
   src/chat.cpp
   src/update.cpp)
 add_library(akriti::ai ALIAS akriti_ai)
-target_link_libraries(akriti_ai PUBLIC akriti::pipe akriti::core)
+target_link_libraries(akriti_ai PUBLIC akriti::pipe akriti::core akriti::link)
 target_link_libraries(akriti_ai PRIVATE akriti_js)
 if(NOT MSVC)
   target_compile_options(akriti_ai PRIVATE -Wno-deprecated-declarations)
