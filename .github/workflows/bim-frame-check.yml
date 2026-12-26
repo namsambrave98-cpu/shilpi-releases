@@ -1,0 +1,40 @@
+# Does Lapin keep a title bar of its own inside Shilpi? Runs the real add-on on Windows, inside a
+# stand-in window, with the BIM screen code of 0.5.1 (before) and of this branch (after).
+name: BIM frame check
+on:
+  push:
+    branches: [fix/bim-frame]
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  check:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - name: The add-on 0.5.1 ships
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download 51889453711 -R "$GITHUB_REPOSITORY" -n Shilpi-BIM-add-on -D addon
+          mkdir lapin && cd lapin && { unzip -q ../addon/Shilpi-BIM-win-x64.zip || [ $? = 1 ]; }
+      - uses: ilammy/msvc-dev-cmd@v1
+      - name: Build both
+        shell: cmd
+        run: |
+          mkdir before after
+          git show 7807698:app/src/lapin_screen.cpp > before\lapin_screen.cpp
+          copy app\src\lapin_screen.cpp after\
+          for %%v in (before after) do (
+            copy app\src\lapin_screen.hpp %%v\
+            copy app\src\settings.hpp %%v\
+            cl /nologo /std:c++20 /EHsc /DNOMINMAX /I %%v /Fo%%v\ /Fe%%v.exe tools\bim_frame_check\check.cpp %%v\lapin_screen.cpp user32.lib gdi32.lib || exit /b 1
+          )
+      - name: Run both
+        shell: pwsh
+        run: tools/bim_frame_check/run.ps1
