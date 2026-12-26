@@ -332,7 +332,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - InsertEdge: a Distance now; Range, several edges, choosing the side and picking the place are missing; a loop stops silently at a face without four sides [Medium] - core/src/subd_commands.cpp
 - Slide: vertices, absolute distance, Smoothness, Along and dragging are missing [High] - core/src/subd_commands.cpp
 - Crease and RemoveCrease: mesh edges now; single points are missing [Low] - core/src/subd_commands.cpp
-- MergeFaces and MergeCoplanarFace refuse meshes and turn a SubD into surfaces [High] - core/src/solid_edit_commands.cpp
+- MergeFaces and MergeCoplanarFace: SubDs stay SubDs now; meshes are refused [Medium] - core/src/solid_edit_commands.cpp
 - OffsetSubD: BothSides and DeleteInput work now; FlipAll and arrows are missing [Medium] - core/src/subd_commands.cpp
 - QuadRemesh gives even quads that do not follow the form; a field-aligned method, edge length, adaptive size, symmetry, guide curves and a preview are missing [High] - core/src/mesh_quad.cpp
 - Mesh: density slider and presets with a preview, minimum edge, aspect ratio, simple planes and SubD level are missing [High] - core/src/mesh_commands.cpp
