@@ -8,6 +8,7 @@
 #include "pick_box.hpp"
 #include "ai_screen.hpp"
 
+#include <akriti/subd.hpp>
 #include <akriti/trace.hpp>
 #include <akriti/leave.hpp>
 #include <akriti/link/lapin.hpp>
@@ -175,6 +176,19 @@ App::App(render::Gpu& gpu, GLFWwindow* window)
 
 App::~App() = default;
 // Closed in the ordinary way: what was not saved was let go on purpose.
+namespace {
+// Whether an edge of a SubD or a mesh, counted as picking counts it, has a face on one side only.
+bool openEdge(const Object& o, int k) {
+  if (o.subd) {
+    const int e = k < int(o.subd->edgeOf.size()) ? o.subd->edgeOf[std::size_t(k)] : -1;
+    return e >= 0 && subd::Net(o.subd->cage).open(e);
+  }
+  if (!mesh::of(o.shape)) return false;
+  const auto t = mesh::topologyOf(o.shape);
+  return k < int(t->edges.size()) && t->edges[std::size_t(k)].uses.size() < 2;
+}
+}  // namespace
+
 void App::goodbye() {
   if (sketch_) sketch_->finish();
   if (lapin_) lapin_->finish();
@@ -1218,6 +1232,12 @@ void App::viewport(ViewPanel& v, int index) {
             const auto first = part == Part::Face ? render::PickFirst::Faces : part == Part::Edge || (wanted && wanted->acceptEdges) ? render::PickFirst::Edges : render::PickFirst::Nearest;
             auto hit = v.vr->pick(shownDoc(), v.cam, int(mx), int(my), int(5 * uiPx()), first);
             if (analysisDoc_ && hit.id && realId(hit.id) != hit.id) hit.id = realId(hit.id), hit.face = hit.edge = 0;
+            // Where faces or open edges are asked for (Bridge, ExtrudeSubD), an opening's edge lies on
+            // a face, which would always win: a click right on an open edge means the edge.
+            if (part == Part::Face && wanted->acceptEdges) {
+              auto edge = v.vr->pick(shownDoc(), v.cam, int(mx), int(my), int(4 * uiPx()), render::PickFirst::Edges);
+              if (auto o = doc_.get(edge.id); o && edge.edge > 0 && selectable(*o) && openEdge(*o, edge.edge - 1)) hit = edge, hit.face = 0;
+            }
             if (!hit) hit.id = textHit(v, m);
             if (hit && !prefs_.pickWithPoints && pointsOn_.count(hit.id)) hit = render::PickHit{};
             if (hit) {
@@ -1242,7 +1262,9 @@ void App::viewport(ViewPanel& v, int index) {
                 const bool off = io.KeyCtrl;   // Ctrl takes it off the list again
                 const bool piece = in && in->acceptSegments && o && o->kind() == GeomKind::Curve && drafting::pieces(o->shape) > 1;
                 if (part != Part::None && o && o->kind() == GeomKind::Mesh) {
-                  ObjectId ref = part == Part::Face && hit.face > 0 ? faceRef(hit.id, hit.face) : part == Part::Edge && hit.edge > 0 ? edgeRef(hit.id, hit.edge) : kNoObject;
+                  const bool rim = part == Part::Face && in && in->acceptEdges && hit.face == 0 && hit.edge > 0;
+                  ObjectId ref = part == Part::Face && hit.face > 0 ? faceRef(hit.id, hit.face)
+                                 : (part == Part::Edge || rim) && hit.edge > 0 ? edgeRef(hit.id, hit.edge) : kNoObject;
                   if (part == Part::Vertex) ref = meshVertexAt(v, hit.id, mx, my, pw, ph, 12 * uiPx());
                   if (ref != kNoObject) session_.pickObjects({ref}, off);
                   else print(part == Part::Vertex ? "Click closer to a vertex of the mesh" : "Click closer to an edge of the mesh");

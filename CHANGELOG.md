@@ -1,6 +1,7 @@
 # Changes
 
 ## Next
+- Fixed: in Bridge and ExtrudeSubD an open edge of a SubD or mesh can be clicked (the face beside it always won).
 - Fixed: Bend, Twist, Taper and Flow follow the true curve (a long bent part was off by 0.4 mm and over 1 % of volume).
 - Fixed: CageEdit says when a solid no longer closes. Boss on a curve inside a solid cuts a hole there.
 - Fixed: Pipe with Cap=Round no longer depends on a boolean that can fail on tight bends.
