@@ -47,7 +47,13 @@ cp "$D/opennurbs-src/LICENSE" "$L/openNURBS-LICENSE.txt"
 cp "$D/stb-src/LICENSE" "$L/stb-LICENSE.txt"
 cp "$D/quickjs-src/LICENSE" "$L/quickjs-ng-LICENSE.txt"
 WL=$(find "$D" -name 'LICENSE.MIT' -path '*wgpu*' | head -1)
-[ -z "$WL" ] || cp "$WL" "$L/wgpu-native-LICENSE.MIT"
+if [ -n "$WL" ]; then
+  cp "$WL" "$L/wgpu-native-LICENSE.MIT"
+else
+  # The ready-built library comes without its licence: take it from the same version of its source.
+  WV=$(sed -n 's/^set(AKRITI_WGPU_VERSION "\(v[0-9.]*\)".*/\1/p' "$SRC/cmake/WgpuNative.cmake")
+  curl -fsSL "https://raw.githubusercontent.com/gfx-rs/wgpu-native/$WV/LICENSE.MIT" -o "$L/wgpu-native-LICENSE.MIT"
+fi
 
 # The libraries the programs need, gathered into Frameworks until nothing is missing.
 find_lib() {

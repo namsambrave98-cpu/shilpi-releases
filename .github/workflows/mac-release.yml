@@ -42,6 +42,7 @@ jobs:
           ls -A . Shilpi.app/Contents Shilpi.app/Contents/MacOS "$S" "$S/licenses"
           test -s "$S/LICENSE"
           test -s "$S/licenses/OpenCASCADE-LICENSE.txt"
+          test -s "$S/licenses/wgpu-native-LICENSE.MIT"
           echo "built from commit $(cat "$S/commit.txt"), $(find . -type f | wc -l) files"
           find . -type f ! -path '*/Frameworks/*' ! -path '*/share/shilpi/words/*' | sort | head -150
           if find . \( -name '.env*' -o -name '*.pem' -o -name '*.p12' -o -name '*.key' -o -name 'id_rsa*' -o -name '.git' \) | grep .; then
