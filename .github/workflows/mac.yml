@@ -52,7 +52,9 @@ jobs:
       - name: Test
         id: test
         continue-on-error: true
-        run: ctest --preset macos-arm64
+        # Shown as it runs, and cut off, so that a test that hangs is named and the app is still made.
+        timeout-minutes: 30
+        run: ctest --preset macos-arm64 -V --timeout 1200
       - name: Make Shilpi.app and the disk image
         run: packaging/macos/make_dmg.sh
       # The checks below run from the finished disk image, with the build folder out of the way, so
