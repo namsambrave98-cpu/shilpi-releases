@@ -478,7 +478,14 @@ void App::repeatLast() {
   else if (!session_.lastCommandName().empty() && !listed(prefs_.neverRepeat, session_.lastCommandName())) startCommand(session_.lastCommandName());
 }
 
-void App::runCommandLine(const std::string& line) {
+void App::runCommandLine(const std::string& typed) {
+  // Rhino's prefixes before a command name (_Line, -Loft, !Line, 'Zoom) are left off.
+  std::string line = typed;
+  if (session_.status() != CommandSession::Status::Collecting) {
+    if (line.rfind("! ", 0) == 0) line.erase(0, 2);
+    const std::size_t b = line.find_first_not_of("!_-'");
+    if (b != std::string::npos && b > 0 && std::isalpha(static_cast<unsigned char>(line[b]))) line.erase(0, b);
+  }
   if (line.empty()) return;
   history_.push_back(line);
   historyPos_ = -1;

@@ -673,7 +673,11 @@ CommandSession::Status CommandSession::start(const std::string& line) {
     if (lastName_.empty()) return status_;
     args.push_back(lastName_);
   }
+  // Rhino's macros write _Line (the English name), -Loft (no window) and !Line (stop what runs first).
+  if (args.size() > 1 && args[0] == "!") args.erase(args.begin());
   const CommandDef* def = CommandRegistry::instance().find(args[0]);
+  if (const auto b = args[0].find_first_not_of("!_-'"); !def && b != std::string::npos && b > 0)
+    def = CommandRegistry::instance().find(args[0].substr(b));
   if (!def) {
     say("Unknown command: " + args[0]);
     status_ = Status::Failed;
@@ -1207,7 +1211,9 @@ void CommandSession::feedTokens(const std::vector<std::string>& given, std::size
   }
 }
 
-CommandSession::Status CommandSession::feedToken(const std::string& tok) {
+CommandSession::Status CommandSession::feedToken(const std::string& typed) {
+  // _Enter, _Yes: the underscore only says the word is English.
+  const std::string tok = typed.size() > 1 && typed[0] == '_' && std::isalpha(static_cast<unsigned char>(typed[1])) ? typed.substr(1) : typed;
   if (status_ == Status::Collecting) skipUnasked();
   auto* in = currentInput();
   std::string lt = lower(tok);

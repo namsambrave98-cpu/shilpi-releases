@@ -100,3 +100,13 @@ TEST_CASE("a new command starts with no rubber band from the last one") {
   CHECK(*s.lastPoint() == Vec3{25, 10, 0});
   s.cancel();
 }
+
+TEST_CASE("Rhino's prefixes before a command and its words") {
+  Document d;
+  CommandSession::runLine(d, "_Line 0,0 10,0");
+  CommandSession::runLine(d, "! _-Line 0,5 10,5");
+  CommandSession::runLine(d, "-Circle 0,0 5");
+  CHECK(d.objectIds().size() == 3);
+  CommandSession::runLine(d, "_Polyline 0,0 1,0 1,1 _Enter");
+  CHECK(d.objectIds().size() == 4);
+}
