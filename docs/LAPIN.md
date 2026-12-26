@@ -28,9 +28,8 @@ Windows only. On a Surface the Intel/AMD build runs under Windows' emulation.
   make walls, slabs, columns and beams real elements. Floors are never removed. The originals are hidden, not
   deleted, and remember their element (`bim.element`). Meshes, open surfaces and blocks stay in 3D. Materials
   and custom properties are not carried over yet.
-- **Open:** with the real engine (26 Dec 2026) Lapin keeps a `Wall` sent this way as a wall-classed shape
-  ("its body is no prism"), so `the Lapin link: a wall into a real engine` fails on its owner check. Slabs
-  and columns are not tested.
+- With the real engine a straight wall, a column and a rectangular slab arrive as real BIM elements
+  (`tests/test_link.cpp`). Send the solid itself, not `asReferences`: Lapin finds no prism in a reference.
 - What Lapin's New or Open shows when you leave the screen is what the file then holds.
 - Plans are a cut 1200 mm above each floor; only the lowest floor's layer starts on. They are not Lapin's
   drawings (no door swings or hatches): for those, use Lapin's own views and export.
