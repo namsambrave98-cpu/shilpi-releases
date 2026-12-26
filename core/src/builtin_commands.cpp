@@ -1098,7 +1098,11 @@ void registerBuiltinCommands(CommandRegistry& r) {
             [fresh](CommandContext& c) { c.addResult(fresh(srf::edgeSrf(c.shapes(0)), "edgesrf")); }});
     add(r, {"NetworkSrf", {}, "Surface through a network of curves in two directions", "Surfaces", Persona::All,
             {crv("Curves in both directions", 4)},
-            [fresh](CommandContext& c) { c.addResult(fresh(srf::networkSrf(c.shapes(0)), "network")); }});
+            [fresh](CommandContext& c) {
+              std::string note;
+              c.addResult(fresh(srf::networkSrf(c.shapes(0), &note), "network"));
+              if (!note.empty()) c.print(note);
+            }});
     {
       InputSpec in = objs("Curves and points to fit", [](const Object& o) {
         return o.kind() == GeomKind::Curve || o.kind() == GeomKind::Point;

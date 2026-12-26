@@ -138,6 +138,7 @@
 #include <gp_Trsf.hxx>
 
 #include <algorithm>
+#include <numeric>
 #include <cstdlib>
 #include <cstdio>
 #include <array>
@@ -437,16 +438,60 @@ TopoDS_Shape edgeSrf(const std::vector<TopoDS_Shape>& curves) {
   return BRepBuilderAPI_MakeFace(s, Precision::Confusion()).Face();
 }
 
-TopoDS_Shape networkSrf(const std::vector<TopoDS_Shape>& curves) {
+TopoDS_Shape networkSrf(const std::vector<TopoDS_Shape>& curves, std::string* note) {
   require(curves.size() >= 4, "NetworkSrf needs at least two curves in each direction");
   double tol = 1e-3 * diag(curves[0]);
-  auto meets = [&](const TopoDS_Shape& a, const TopoDS_Shape& b) {
-    BRepExtrema_DistShapeShape d(a, b);
-    return d.IsDone() && d.Value() < tol;
+  // Two families: curves of one family don't cross each other, so curves that meet are put on
+  // opposite sides. Where two only touch end to end they may be a corner (opposite sides) or two
+  // of one direction meeting at a pole, so true crossings are settled first. Where three or more
+  // ends come together it is a pole, which says nothing.
+  const int n = int(curves.size());
+  std::vector<std::pair<Vec3, Vec3>> ends;
+  for (auto& c : curves) {
+    const auto p = sample(c, 2);
+    ends.push_back({p.front(), p.back()});
+  }
+  auto atEnd = [&](int i, const Vec3& x) {
+    return (ends[std::size_t(i)].first - x).length() < 2 * tol || (ends[std::size_t(i)].second - x).length() < 2 * tol;
   };
-  // Two families: curves of one family don't cross each other.
-  std::vector<int> famA{0}, famB;
-  for (int i = 1; i < int(curves.size()); ++i) (meets(curves[0], curves[i]) ? famB : famA).push_back(i);
+  std::vector<std::pair<int, int>> crossing, touching;
+  for (int i = 0; i < n; ++i)
+    for (int j = i + 1; j < n; ++j) {
+      BRepExtrema_DistShapeShape d(curves[std::size_t(i)], curves[std::size_t(j)]);
+      if (!d.IsDone() || d.Value() >= tol) continue;
+      bool inside = false, corner = false;
+      for (int k = 1; k <= d.NbSolution(); ++k) {
+        const Vec3 x = toVec(d.PointOnShape1(k));
+        if (!atEnd(i, x) || !atEnd(j, x)) {
+          inside = true;
+          continue;
+        }
+        int here = 0;
+        for (int m = 0; m < n; ++m) here += atEnd(m, x);
+        corner = corner || here == 2;
+      }
+      if (inside) crossing.push_back({i, j});
+      else if (corner) touching.push_back({i, j});
+    }
+  std::vector<int> up(static_cast<std::size_t>(n)), side(std::size_t(n), 0);
+  std::iota(up.begin(), up.end(), 0);
+  auto root = [&](int i) {
+    int s = 0;
+    while (up[std::size_t(i)] != i) s ^= side[std::size_t(i)], i = up[std::size_t(i)];
+    return std::pair<int, int>{i, s};
+  };
+  for (const auto* list : {&crossing, &touching})
+    for (auto [i, j] : *list) {
+      const auto [ri, si] = root(i);
+      const auto [rj, sj] = root(j);
+      if (ri != rj) up[std::size_t(rj)] = ri, side[std::size_t(rj)] = si ^ sj ^ 1;
+    }
+  std::vector<int> famA, famB;
+  const auto first = root(0);
+  for (int i = 0; i < n; ++i) {
+    const auto r = root(i);
+    (r.first == first.first && r.second != first.second ? famB : famA).push_back(i);
+  }
   require(famA.size() >= 2 && famB.size() >= 2, "NetworkSrf needs at least two curves in each direction that cross");
   // Order each family along a curve of the other family.
   auto order = [&](std::vector<int>& fam, const TopoDS_Shape& across) {
@@ -477,6 +522,7 @@ TopoDS_Shape networkSrf(const std::vector<TopoDS_Shape>& curves) {
   }
   fill.Build();
   require(fill.IsDone(), "could not fit a surface through the network; check that the outer curves meet at the corners");
+  if (note) *note = "The curves do not make a full grid, so a surface was fitted to them: check how closely it follows.";
   return fill.Shape();
 }
 

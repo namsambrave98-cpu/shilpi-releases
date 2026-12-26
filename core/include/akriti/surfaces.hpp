@@ -25,7 +25,7 @@ TopoDS_Shape sweep2(const TopoDS_Shape& rail1, const TopoDS_Shape& rail2, const 
 // Surface from 2, 3 or 4 edge curves that meet at their ends (2 curves: ruled).
 TopoDS_Shape edgeSrf(const std::vector<TopoDS_Shape>& curves);
 // Surface through a network of curves in two directions.
-TopoDS_Shape networkSrf(const std::vector<TopoDS_Shape>& curves);
+TopoDS_Shape networkSrf(const std::vector<TopoDS_Shape>& curves, std::string* note = nullptr);
 // Surface fitted through curves and points (untrimmed).
 // `note` gets a word where Trim was asked for and the patch could not be trimmed.
 TopoDS_Shape patch(const std::vector<TopoDS_Shape>& curvesAndPoints, int spans = 10, bool trim = true, std::string* note = nullptr);
