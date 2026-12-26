@@ -1077,7 +1077,7 @@ struct Builder {
       }
     auto pairOf = [&](int a, int b) {
       auto [r, q] = sides[edgeKey(a, b)];
-      return std::minmax(r, q);
+      return std::minmax({r, q});  // by value: r and q end with this function
     };
     auto apex = [&](int v) {
       auto [r, q] = sides[edgeKey(v, nb[v][0])];
