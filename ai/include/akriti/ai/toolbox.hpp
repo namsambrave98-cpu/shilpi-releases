@@ -2,6 +2,7 @@
 // other front end supply a Host; everything the tools may do goes through it.
 #pragma once
 
+#include <akriti/ai/revit.hpp>
 #include <akriti/ai/bim.hpp>
 #include <akriti/ai/tool_list.hpp>
 #include <akriti/commands.hpp>
@@ -148,7 +149,10 @@ class GraphUndo {
 
 class ToolBox {
  public:
-  explicit ToolBox(Host& h) : host_(h) { link::registerLapinCommands(); }
+  explicit ToolBox(Host& h) : host_(h) {
+    link::registerLapinCommands();
+    registerRevitCommands();
+  }
   // Do it. `approved` holds the keys of the file uses the person said yes to; throws NeedFiles when a script
   // wants others. `mayChange` false: a script that changes anything is taken back and refused.
   ToolResult call(const std::string& tool, const json& args, const Caller& caller, const std::vector<std::string>& approved = {},

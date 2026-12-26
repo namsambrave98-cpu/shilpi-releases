@@ -638,6 +638,10 @@ class App {
   void lapinFrame();
   void leaveLapin();                      // takes its model back and hides it
   bool bimReady();                        // Lapin is up and holds this file's BIM model
+  // A Revit file is read in the BIM screen, once Lapin is up there; what came in is said in a box.
+  void openRevit(const std::string& path);
+  void readRevit();
+  std::string revitWaiting_, revitReport_;
   bool bimPull();                         // takes Lapin's model into this file; true when it changed
   std::unique_ptr<LapinScreen> lapin_;
   std::unique_ptr<link::BimSync> bim_;

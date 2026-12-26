@@ -29,6 +29,7 @@ add_library(akriti_ai STATIC
   src/toolbox_check.cpp
   src/toolbox_script.cpp
   src/bim.cpp
+  src/revit.cpp
   src/js.cpp
   src/flat.cpp
   src/headless.cpp

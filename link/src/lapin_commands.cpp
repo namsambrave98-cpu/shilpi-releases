@@ -74,13 +74,7 @@ void sendToLapin(CommandContext& c) {
   if (ids.empty())
     throw std::runtime_error("nothing to send: make walls, slabs or columns with the BIM tools, or give solids an IFC class (IfcClass)");
 
-  std::unique_ptr<LapinEngine> lapin;
-  // The desktop app's engine is on 14912 (14913... for further windows), a development run on 47810.
-  std::vector<int> ports{14912, 14913, 14914, 14915, 47810};
-  if (gPort) ports = {gPort()};
-  else if (const char* p = std::getenv("LAPIN_PORT")) ports = {std::atoi(p)};
-  for (int port : ports)
-    if ((lapin = LapinEngine::connect(port))) break;
+  const std::unique_ptr<LapinEngine> lapin = commandEngine();
   if (!lapin) throw std::runtime_error("open the BIM screen first, so that Lapin is running");
 
   giveGlobalIds(doc);
@@ -111,6 +105,20 @@ std::pair<std::function<int()>, std::function<void()>> swapLapinHooks(std::funct
   gPort = std::move(port);
   gDone = std::move(done);
   return before;
+}
+
+std::unique_ptr<LapinEngine> commandEngine() {
+  // The desktop app's engine is on 14912 (14913... for further windows), a development run on 47810.
+  std::vector<int> ports{14912, 14913, 14914, 14915, 47810};
+  if (gPort) ports = {gPort()};
+  else if (const char* p = std::getenv("LAPIN_PORT")) ports = {std::atoi(p)};
+  for (int port : ports)
+    if (auto lapin = LapinEngine::connect(port)) return lapin;
+  return nullptr;
+}
+
+void commandEngineChanged() {
+  if (gDone) gDone();
 }
 
 void registerLapinCommands() {

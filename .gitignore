@@ -11,3 +11,4 @@ __pycache__/
 # the app icon: in the released downloads only, never in the public source
 app/win/shilpi.ico
 tools/grasshopper/AkritiLink/obj/
+tools/rvt/target/
