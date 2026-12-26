@@ -23,7 +23,8 @@ permissions:
 
 jobs:
   release:
-    runs-on: macos-15
+    # Only looking into the disk image needs a Mac; publishing does not wait for one.
+    runs-on: ${{ inputs.publish && 'ubuntu-latest' || 'macos-15' }}
     timeout-minutes: 20
     steps:
       - name: Get the disk image of that run
@@ -33,9 +34,11 @@ jobs:
           path: out
           run-id: ${{ inputs.run_id }}
           github-token: ${{ github.token }}
+      - name: Check that the download is whole
+        run: cd out && shasum -a 256 -c ./*.sha256
       - name: Check what is in it
+        if: runner.os == 'macOS'
         run: |
-          (cd out && shasum -a 256 -c ./*.sha256)
           hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/image" out/*.dmg
           cd "$RUNNER_TEMP/image"
           S=Shilpi.app/Contents/Resources/share/shilpi
