@@ -6,6 +6,7 @@
 #include "lapin_screen.hpp"
 
 #include <akriti/ai/bim.hpp>
+#include <akriti/link/bim_families.hpp>
 #include <akriti/link/lapin.hpp>
 
 #include <GLFW/glfw3.h>
@@ -65,6 +66,7 @@ bool App::bimReady() {
       bimProject_ = project_, bimLoaded_ = doc_.bimModel(), bimSaved_ = changedAt(bim_->workFile());
       link::runBimOpen(bim_->engine(), doc_);
     }
+    for (auto& m : link::refreshFamilies(bim_->engine(), doc_)) print(m);
     return true;
   } catch (const std::exception& e) {
     print(std::string("BIM: ") + e.what());

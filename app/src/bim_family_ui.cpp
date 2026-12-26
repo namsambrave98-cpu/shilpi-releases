@@ -1,2 +1,2 @@
-// Kept for task F (furniture families): their panel.
-// See the plan "Shilpi and BIM: how the modes should work together".
+// Kept for task F (furniture families): their panel. None is needed yet: MakeFamily, EditFamily and
+// PlaceFamily ask at the command line and are in the Blocks menu.
