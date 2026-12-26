@@ -78,7 +78,6 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 
 ### Faults: wrong output or lost data
 
-- OffsetCrvOnSrf samples a fixed number of points and fits one smooth curve: corners are rounded off [Medium] - core/src/modelling.cpp
 - Fillet, Chamfer and Connect with ExtendArcsBy=Arc extend a free-form curve by an arc of its end curvature, which is neither of Rhino's ways [Medium] - core/src/curve_chain.cpp
 
 ### High
@@ -128,11 +127,6 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 
 ## Surfaces: creation
 
-### Faults: wrong output or lost data
-
-- Pipe: Cap=Round joins balls by a boolean that can fail on tight bends [Medium] - core/src/geometry.cpp, `pipe`
-- NetworkSrf splits the two directions by which curves touch the first one: wrong when that one touches a neighbour of its own direction (at a pole); it falls back to a looser fit silently [Medium] - core/src/surfaces.cpp, `networkSrf`
-
 ### High
 
 - Loft: styles, Closed, Rebuild, Refit, edges, point ends and a preview exist now; seam editing on screen, start and end tangency, and Split at tangents are missing [High] - core/src/review_commands.cpp
@@ -173,7 +167,6 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 ### Faults: wrong output or lost data
 
 - UnrollSrf keeps faces joined now, but refuses trimmed free-form surfaces, and free-form ruled faces are laid on their own [Medium] - core/src/surfaces.cpp, `unrollJoined`
-- DraftAngleAnalysis measures from world Z, not the construction plane [Medium] - render/src/shaders.hpp
 - BlendEdge gives a plain round, not a curvature-continuous one, where blends meet or end on curved faces (it says so afterwards) [High] - core/src/modelling.cpp, `blendEdge`
 
 ### High
@@ -188,8 +181,8 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - RebuildUV: trims and counts are right now, and DeleteInput; one direction cannot be left as it is, and Type, layer and degree for each direction are missing [Medium] - core/src/builtin_commands.cpp
 - SetPt, Move, Rotate, Scale and Align do not work on picked control points; see Transforms [High] - app/src/points_edit.cpp
 - CurvatureAnalysis is a screen estimate without sign that depends on zoom; Gaussian, Mean, Min and Max radius, range and AutoRange are missing [High] - render/src/shaders.hpp, app/src/points_edit.cpp
-- DraftAngleAnalysis: three fixed colours at 3 degrees; two typed angles, a pull direction and draft curves are missing [High] - render/src/shaders.hpp
-- Zebra: fixed horizontal bands; direction, size, colour and mesh density are missing [High] - render/src/shaders.hpp
+- DraftAngleAnalysis: two angles and a pull direction now; draft curves are missing [Low] - app/src/points_edit.cpp
+- Zebra: direction and size now; colour and mesh density are missing [Medium] - render/src/shaders.hpp
 - UnrollSrf: other developable surfaces, curves carried along, Labels are missing [High] - core/src/surfaces.cpp
 - FilletEdge and ChamferEdge: a preview now; different radii in one run, handles, face edges, rail types and Edit are missing, and a click beside an edge takes the whole solid [High] - core/src/solid_edit_commands.cpp
 - BlendEdge: a preview now; one radius; handles, chains and rail types are missing [Medium] - core/src/modelling_commands.cpp
@@ -228,8 +221,6 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 
 ### Faults: wrong output or lost data
 
-- A bent solid is sewn at a loose tolerance, and CageEdit does not say when one no longer closes [Medium] - core/src/surfaces.cpp, `deform`
-- Bends use a fixed amount of detail (16 spans a face), never measured against the tolerance: too coarse on long parts, too heavy on simple ones, and flat faces become free-form [High] - core/src/surfaces.cpp, `deform`
 - Twist keeps the axis start and turns the end; Rhino's help says the opposite. Compare in Rhino before changing [Medium] - core/src/surfaces.cpp, `twistWarp`
 
 ### High
@@ -266,9 +257,6 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 
 ## Command behaviour and settings
 
-### Faults: wrong output or lost data
-
-
 ### High
 
 - Many commands still ask their settings one by one, with no preview and no look before Enter; review_commands.cpp shows the pattern to follow [High] - core/src/review_commands.cpp
@@ -295,10 +283,6 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - spherical input in odd units, elevator in a second view, no suggestions for misspelt commands, longer snap names (Midpoint, Center), Alt to toggle Copy in a command, DragMode by UVN or polygon
 
 ## Solids
-
-### Faults: wrong output or lost data
-
-- Boss on a curve inside the solid now refuses; Rhino cuts a hole there, which is still missing [Medium] - core/src/solid_edit_commands.cpp, `grown`
 
 ### High
 
@@ -332,11 +316,6 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - SphereTangentToThreeSurfaces, MoveUntrimmedFace, MoveUntrimmedEdge, SolidPtOn, MergeCoplanarFace (meshes and SubD), FillMeshHole (JoinMesh=No); the sphere's poles always follow world Z
 
 ## Mesh and SubD
-
-### Faults: wrong output or lost data
-
-- A SubD shown flat still is flat to snaps, booleans, cutting and rendering, and the switch adds an undo step (export, volume, area and meshing use the smooth form now) [High] - core/src/subd_commands.cpp, `SubDDisplayToggle`
-- Bridge and ExtrudeSubD: open edges can hardly be clicked, as the face beside them wins, and never on meshes; typing #id.eN works [High] - core/src/subd_commands.cpp, app/src/app.cpp
 
 ### High
 
