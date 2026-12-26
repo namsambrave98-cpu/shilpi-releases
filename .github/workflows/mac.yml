@@ -40,7 +40,8 @@ jobs:
         id: configure
         run: VCPKG_ROOT="$HOME/vcpkg" cmake --preset macos-arm64
       - name: Keep the libraries for next time
-        if: steps.configure.outcome == 'success'
+        # Also when a later part of configuring failed: the libraries take an hour to build.
+        if: always() && hashFiles('build/macos-arm64/vcpkg_installed/arm64-osx-dynamic/share/opencascade/**') != ''
         continue-on-error: true
         uses: actions/cache/save@v4
         with:
