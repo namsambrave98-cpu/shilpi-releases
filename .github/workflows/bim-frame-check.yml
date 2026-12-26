@@ -22,7 +22,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh run download 51889453711 -R "$GITHUB_REPOSITORY" -n Shilpi-BIM-add-on -D addon
-          mkdir lapin && cd lapin && { unzip -q ../addon/Shilpi-BIM-win-x64.zip || [ $? = 1 ]; }
+          powershell -NoProfile -Command "Expand-Archive addon/Shilpi-BIM-win-x64.zip -DestinationPath lapin"
       - uses: ilammy/msvc-dev-cmd@v1
       - name: Build both
         shell: cmd
