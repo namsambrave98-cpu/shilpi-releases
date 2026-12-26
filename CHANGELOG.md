@@ -1,6 +1,7 @@
 # Changes
 
 ## Next
+- Fixed: the BIM screen showed a window with its own title bar inside Shilpi's window.
 - AI apps and `shilpi-cli` work on the BIM model too, through the same tools: `bim.*` in scripts runs any Lapin command,
   also without a window. Not yet tried on a real PC.
 - Fixed: bending, twisting or tapering a hollow solid could close the program (it did on a Mac).

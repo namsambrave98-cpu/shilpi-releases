@@ -104,6 +104,21 @@ struct LapinScreen::Side {
     return best.found;
   }
 
+  // No title bar or border of its own. Lapin's window library puts them back whenever it thinks the
+  // window's state changed (Lapin starts maximised, then is sized to fit here), so this is checked
+  // every frame and not only done on the way in.
+  void keepPlain() {
+    constexpr LONG_PTR frame = WS_POPUP | WS_CAPTION | WS_THICKFRAME | WS_SYSMENU | WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_MAXIMIZE | WS_MINIMIZE;
+    constexpr LONG_PTR edges = WS_EX_WINDOWEDGE | WS_EX_CLIENTEDGE | WS_EX_STATICEDGE | WS_EX_DLGMODALFRAME;
+    if (GetAncestor(child, GA_PARENT) != parent) SetParent(child, parent);
+    const LONG_PTR now = GetWindowLongPtrW(child, GWL_STYLE), extra = GetWindowLongPtrW(child, GWL_EXSTYLE);
+    const LONG_PTR plain = (now & ~frame) | WS_CHILD;
+    if (now == plain && !(extra & edges)) return;
+    SetWindowLongPtrW(child, GWL_STYLE, plain);
+    SetWindowLongPtrW(child, GWL_EXSTYLE, extra & ~edges);
+    SetWindowPos(child, nullptr, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+  }
+
   void take(HWND h) {
     child = h;
     style = GetWindowLongPtrW(h, GWL_STYLE);
@@ -148,6 +163,7 @@ void LapinScreen::show(int x, int y, int w, int h) {
     else return;
   }
   SetWindowPos(s.child, HWND_TOP, x, y, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+  s.keepPlain();
 }
 
 void LapinScreen::hide() {
