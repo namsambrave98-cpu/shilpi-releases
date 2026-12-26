@@ -37,9 +37,11 @@
 #include <akriti/materials.hpp>
 
 #include "command_helpers.hpp"
+#include "curve_chain.hpp"
 #include "xform.hpp"
 #include "occt_util.hpp"
 
+#include <Geom_Line.hxx>
 #include <gp_Ax1.hxx>
 #include <gp_Ax3.hxx>
 #include <gp_Trsf.hxx>
@@ -945,14 +947,29 @@ void registerBuiltinCommands(CommandRegistry& r) {
 
   // ---------------------------------------------------------------- drafting
   const Persona draftAll = Persona::All;
+  InputSpec part = ptOf("Click a part to remove", trimmable, 1);
+  part.options = {OptionSpec::toggle("ExtendCuttingLines", false)};
   add(r, {"Trim", {"Tr"}, "Cut curves or surfaces at cutting objects and remove the picked parts", "Drafting", draftAll,
-          {objs("Cutting objects"), ptOf("Click a part to remove", trimmable, 1)},
+          {objs("Cutting objects"), part},
           [](CommandContext& c) {
             std::map<ObjectId, std::vector<ObjectId>> pieceOf;  // what the objects clicked have been cut into so far
             std::set<ObjectId> cutHere;                         // every piece made in this run
             std::vector<TopoDS_Shape> cutters;
             for (auto id : c.objects(0)) cutters.push_back(cutterShape(*c.doc().get(id)));
             const std::vector<Vec3> picks = c.points(1);
+            if (c.a().opt("ExtendCuttingLines") == "Yes") {
+              // A straight cutting line goes on both ways past everything it could cut.
+              BBox all;
+              for (auto id : c.doc().objectIds())
+                if (auto o = c.doc().get(id); o && !o->shape.IsNull()) all.add(geom::boundingBox(o->shape));
+              const double far = all.diagonal() * 2 + 1;
+              for (auto& t : cutters) {
+                const Chain k(t);
+                if (k.segs.size() != 1 || Handle(Geom_Line)::DownCast(k.segs[0].c).IsNull()) continue;
+                const Vec3 a = k.point(0), b = k.point(k.end()), d = (b - a).normalized();
+                t = geom::line(a - d * far, b + d * far).shape;
+              }
+            }
             int uncut = 0, done = 0;
             std::string why;
             for (std::size_t k = 0; k < picks.size(); ++k) {
