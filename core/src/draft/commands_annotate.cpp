@@ -48,6 +48,7 @@ Task<> cmdText(Session& s) {
   P2 at = r.p;
   auto* st = s.tables().textStyleDef(s.tables().textStyle);
   double h = st ? st->height : 0;
+  const double wf = st ? st->widthFactor : 1;  // read now: setting the tables below replaces the style
   if (h <= 0) {
     Reply k = co_await s.askDistance("Specify height", {}, at, s.len(s.tables().textHeight));
     h = k.kind == Reply::Number && k.n > 0 ? k.n : s.tables().textHeight;
@@ -59,7 +60,6 @@ Task<> cmdText(Session& s) {
   Reply k = co_await s.askAngle("Specify rotation angle of text", {}, at, s.ang(rot));
   rot = s.direction(k, rot);
   s.num["textrot"] = rot - s.tables().ucs.angle;
-  double wf = st ? st->widthFactor : 1;
   // Line after line until an empty one.
   for (;;) {
     Ask q;

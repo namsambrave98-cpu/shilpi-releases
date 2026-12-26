@@ -1,6 +1,7 @@
 # Changes
 
 ## Next
+- Fixed: 2D `TEXT` with a style of no set height read the style after it had been replaced.
 - Fixed: `ExactSurface` read values that were already gone (it closed the Mac build), and the preview of `Rotate`
   no longer reads a remembered centre that is not there.
 - Fixed, Mac: after connecting Claude, the app says to quit it with Command+Q, not from an icon beside the clock.
