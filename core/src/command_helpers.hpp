@@ -8,6 +8,7 @@
 #include <akriti/surfaces.hpp>
 #include <akriti/layouts.hpp>
 #include <akriti/naming.hpp>
+#include <akriti/subd.hpp>
 
 #include "curve_chain.hpp"
 #include "occt_util.hpp"
@@ -158,6 +159,11 @@ inline NamedShape named(Document& d, ObjectId id) {
   if (isSubRef(id)) return {shapeOfRef(d, id), {}};
   auto o = d.get(id);
   if (!o) throw GeometryError("object " + std::to_string(id) + " is gone");
+  // A SubD shown flat is still its smooth surface to whatever builds from it.
+  if (o->subd && o->subd->cage.flat) {
+    const TopoDS_Shape smooth = subd::smoothShape(*o);
+    return {smooth, nameFresh(smooth, nextTag("subd"))};
+  }
   return {o->shape, o->names};
 }
 

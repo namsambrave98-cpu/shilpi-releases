@@ -1,3 +1,4 @@
+#include <akriti/subd.hpp>
 #include <akriti/commands.hpp>
 #include <akriti/calc.hpp>
 #include <akriti/tessellate.hpp>
@@ -489,7 +490,7 @@ double Answers::num(const std::string& name, double otherwise) const {
 TopoDS_Shape shapeOfRef(const Document& doc, ObjectId id) {
   auto o = doc.get(refObject(id));
   if (!o) throw GeometryError("object " + std::to_string(refObject(id)) + " is gone");
-  if (!isSubRef(id)) return o->shape;
+  if (!isSubRef(id)) return o->subd && o->subd->cage.flat ? subd::smoothShape(*o) : o->shape;   // flat is only a look
   if (auto m = mesh::of(o->shape)) {
     const auto t = mesh::topologyOf(o->shape);
     const int i = refEdge(id) - 1, n = isFaceRef(id) ? int(m->f.size()) : isVertexRef(id) ? t->count() : int(t->edges.size());
