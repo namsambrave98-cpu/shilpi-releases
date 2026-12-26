@@ -1,0 +1,122 @@
+# One setup file: Shilpi with the BIM add-on already inside. Built from this branch (main and
+# release/0.5.0 together); the add-on is the one the BIM add-on workflow built and checked.
+# Nothing is published.
+name: Setup with BIM
+
+on:
+  push:
+    branches: [build/bim-setup]
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  intel-amd:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: "8.0.x" }
+      - name: Tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build g++-mingw-w64-x86-64-posix nsis zip unzip wine wine64
+      - name: Restore Open CASCADE
+        id: occt
+        uses: actions/cache/restore@v4
+        with:
+          path: build/occt8-win
+          key: occt-8.0.0-mingw-x64-${{ hashFiles('tools/release/build_occt_x64.sh', 'cmake/toolchains/mingw-w64-x86_64.cmake') }}
+      - name: Build Open CASCADE
+        if: steps.occt.outputs.cache-hit != 'true'
+        run: sh tools/release/build_occt_x64.sh "$PWD/build/occt8-win"
+      - name: Keep Open CASCADE
+        if: steps.occt.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: build/occt8-win
+          key: ${{ steps.occt.outputs.cache-primary-key }}
+      - name: Build Shilpi
+        run: OCCT_DIR="$PWD/build/occt8-win" bash tools/release/release.sh x64 "$PWD/out"
+      - name: One setup with BIM inside
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download 51849845864 -R "$GITHUB_REPOSITORY" -n Shilpi-BIM-add-on -D addon
+          mkdir -p full setup
+          unzip -q out/Shilpi-windows-x64.zip -d full
+          mkdir full/Shilpi/bim
+          # Windows made this zip with backslashes in its names: unzip says so (exit 1) and reads it right.
+          unzip -q addon/Shilpi-BIM-win-x64.zip -d full/Shilpi/bim || [ $? = 1 ]
+          test -f full/Shilpi/bim/Lapin/Lapin.exe
+          (cd full && zip -qr6 ../full.zip Shilpi)
+          version=$(sed -n '/^project(/,/)/s/^ *VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
+          sh packaging/windows/make_setup.sh full.zip "$version" "$PWD/setup/Shilpi-Setup-$version-Intel-AMD-with-BIM.exe"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Shilpi-with-BIM-Intel-AMD
+          path: setup/*.exe
+
+  surface:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: "8.0.x" }
+      - name: Tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build nsis zip unzip libclang-dev
+          gh release download 20251202 -R mstorsjo/llvm-mingw -p 'llvm-mingw-*-ucrt-ubuntu-*-x86_64.tar.xz' -O "$RUNNER_TEMP/llvm-mingw.tar.xz"
+          mkdir "$RUNNER_TEMP/llvm-mingw"
+          tar -xf "$RUNNER_TEMP/llvm-mingw.tar.xz" -C "$RUNNER_TEMP/llvm-mingw" --strip-components=1
+          echo "LLVM_MINGW_ROOT=$RUNNER_TEMP/llvm-mingw" >> "$GITHUB_ENV"
+      - name: Restore Open CASCADE and wgpu
+        id: deps
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            build/woa/occt-install
+            build/woa/wgpu-native-woa
+          key: woa-${{ hashFiles('tools/build_windows_arm64.sh', 'cmake/patches/occt_v8_0_0_mingw_arm64.patch', 'cmake/toolchains/llvm-mingw-aarch64.cmake') }}
+      - name: Build Open CASCADE and wgpu
+        if: steps.deps.outputs.cache-hit != 'true'
+        run: |
+          # the script's later steps build Shilpi itself, which release.sh below does instead
+          sed '/^# 3\. Akriti/,$d' tools/build_windows_arm64.sh > tools/build_windows_arm64_deps.sh
+          sh tools/build_windows_arm64_deps.sh "$PWD/build/woa"
+          rm tools/build_windows_arm64_deps.sh
+          cp build/woa/occt/LICENSE_LGPL_21.txt build/woa/occt/OCCT_LGPL_EXCEPTION.txt build/woa/occt-install/
+      - name: Keep Open CASCADE and wgpu
+        if: steps.deps.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            build/woa/occt-install
+            build/woa/wgpu-native-woa
+          key: ${{ steps.deps.outputs.cache-primary-key }}
+      - name: Build Shilpi
+        run: OCCT_DIR="$PWD/build/woa/occt-install" WGPU_DIR="$PWD/build/woa/wgpu-native-woa" bash tools/release/release.sh arm64 "$PWD/out"
+      - name: One setup with BIM inside
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download 51849845864 -R "$GITHUB_REPOSITORY" -n Shilpi-BIM-add-on -D addon
+          mkdir -p full setup
+          unzip -q out/Shilpi-windows-arm64.zip -d full
+          mkdir full/Shilpi/bim
+          # Windows made this zip with backslashes in its names: unzip says so (exit 1) and reads it right.
+          unzip -q addon/Shilpi-BIM-win-x64.zip -d full/Shilpi/bim || [ $? = 1 ]
+          test -f full/Shilpi/bim/Lapin/Lapin.exe
+          (cd full && zip -qr6 ../full.zip Shilpi)
+          version=$(sed -n '/^project(/,/)/s/^ *VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
+          sh packaging/windows/make_setup.sh full.zip "$version" "$PWD/setup/Shilpi-Setup-$version-Surface-with-BIM.exe"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Shilpi-with-BIM-Surface
+          path: setup/*.exe

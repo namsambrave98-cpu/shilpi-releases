@@ -19,7 +19,7 @@ Setup files and update lists for Shilpi are on the [Releases page](../../release
 check it for updates. `occt_v8_0_0_mingw_arm64.patch` there is the change made to Open CASCADE
 Technology 8.0.0 for the Surface (ARM64) build.
 
-## What it does (version 0.4.0)
+## What it does (version 0.5.1)
 
 Added since this list was first written: Draft 2D and Model 3D in one file, Sculpt, Reverse
 (mesh to STEP), Nesting, Sketch, materials and rendering, meshes and SubD, AI and command line
