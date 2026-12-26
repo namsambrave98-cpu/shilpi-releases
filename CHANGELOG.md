@@ -1,6 +1,8 @@
 # Changes
 
 ## Next
+- Fixed: bending, twisting or tapering a hollow solid could close the program (it did on a Mac).
+- Fixed: the node graph read a value that was already gone when a single item met a data tree.
 - Fixed: 2D `TEXT` with a style of no set height read the style after it had been replaced.
 - Fixed: `ExactSurface` read values that were already gone (it closed the Mac build), and the preview of `Rotate`
   no longer reads a remembered centre that is not there.

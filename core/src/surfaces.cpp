@@ -273,8 +273,10 @@ TopoDS_Shape solidOfShells(const std::vector<TopoDS_Shell>& shells) {
   };
   TopoDS_Solid solid = outward(shells.front());
   BRep_Builder b;
-  for (std::size_t i = 1; i < shells.size(); ++i)
-    for (TopoDS_Iterator it(outward(shells[i])); it.More(); it.Next()) b.Add(solid, it.Value().Reversed());
+  for (std::size_t i = 1; i < shells.size(); ++i) {
+    const TopoDS_Solid cavity = outward(shells[i]);  // kept while its parts are walked
+    for (TopoDS_Iterator it(cavity); it.More(); it.Next()) b.Add(solid, it.Value().Reversed());
+  }
   return solid;
 }
 

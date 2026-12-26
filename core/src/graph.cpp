@@ -352,8 +352,10 @@ void evalMapped(const NodeType& t, Node& n, std::vector<Value> inputs, Graph& g)
       if (br.empty()) continue;  // unconnected input with no value
       branchIn[i] = Value(br[std::min(b, br.size() - 1)].items);
       // A branch of one item stands for the item itself (a slider value, one point).
-      if (std::get<List>(branchIn[i].v).size() == 1 && !inputs[i].isTree() && !inputs[i].isList())
-        branchIn[i] = std::get<List>(branchIn[i].v).front();
+      if (std::get<List>(branchIn[i].v).size() == 1 && !inputs[i].isTree() && !inputs[i].isList()) {
+        Value only = std::get<List>(branchIn[i].v).front();  // copied out first: it lives inside what it replaces
+        branchIn[i] = std::move(only);
+      }
     }
     Node tmp = n;
     evalPlain(t, tmp, branchIn, g);
