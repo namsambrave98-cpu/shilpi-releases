@@ -111,6 +111,7 @@ TopoDS_Shape capped(const TopoDS_Shape& s) {
   // A flat face on every loop of open edges.
   Handle(TopTools_HSequenceOfShape) open = new TopTools_HSequenceOfShape, loops;
   for (auto& e : nurbs::edgesOf(s, nurbs::EdgeKind::Naked)) open->Append(e);
+  if (open->IsEmpty()) return s;  // no open ends to cap (OpenCASCADE gives back no list of loops then)
   ShapeAnalysis_FreeBounds::ConnectEdgesToWires(open, 1e-4, false, loops);
   std::vector<TopoDS_Shape> parts{s};
   for (int i = 1; i <= loops->Length(); ++i) {
