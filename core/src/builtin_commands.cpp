@@ -1098,7 +1098,11 @@ void registerBuiltinCommands(CommandRegistry& r) {
             [fresh](CommandContext& c) { c.addResult(fresh(srf::edgeSrf(c.shapes(0)), "edgesrf")); }});
     add(r, {"NetworkSrf", {}, "Surface through a network of curves in two directions", "Surfaces", Persona::All,
             {crv("Curves in both directions", 4)},
-            [fresh](CommandContext& c) { c.addResult(fresh(srf::networkSrf(c.shapes(0)), "network")); }});
+            [fresh](CommandContext& c) {
+              std::string note;
+              c.addResult(fresh(srf::networkSrf(c.shapes(0), &note), "network"));
+              if (!note.empty()) c.print(note);
+            }});
     {
       InputSpec in = objs("Curves and points to fit", [](const Object& o) {
         return o.kind() == GeomKind::Curve || o.kind() == GeomKind::Point;
@@ -1569,12 +1573,12 @@ void registerBuiltinCommands(CommandRegistry& r) {
             [](CommandContext&) { throw GeometryError("PointsOff works in the app's viewports"); }});
     registerMaterialCommands(r);
     registerMappingCommands(r);
-    for (auto [n, h] : {std::pair{"Zebra", "Zebra stripe analysis in shaded views"}, std::pair{"ZebraOff", "Turn zebra stripes off"},
+    for (auto [n, h] : {std::pair{"Zebra", "Zebra stripe analysis in shaded views (Vertical, Thin, Thick or a number of stripes)"}, std::pair{"ZebraOff", "Turn zebra stripes off"},
                         std::pair{"EMap", "Environment map analysis in shaded views"}, std::pair{"EMapOff", "Turn the environment map off"},
                         std::pair{"SetDisplayMode", "Wireframe, Shaded or Rendered for the active view"},
                         std::pair{"CurvatureGraph", "Curvature comb on the selected curves"},
                         std::pair{"CurvatureGraphOff", "Hide curvature combs"},
-                        std::pair{"DraftAngleAnalysis", "Colour faces by their draft angle to the construction plane"},
+                        std::pair{"DraftAngleAnalysis", "Colour faces by their draft angle to the construction plane (give the angles, or Direction=X)"},
                         std::pair{"CurvatureAnalysis", "Colour surfaces by curvature (give the radius to show red)"},
                         std::pair{"CurvatureAnalysisOff", "Turn curvature colours off"},
                         std::pair{"DraftAngleAnalysisOff", "Turn draft angle colours off"},

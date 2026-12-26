@@ -43,6 +43,7 @@ struct FrameUniform {
   float sky[4];           // Rendered: the background
   float sun[4], sunColor[4], around[3][4];
   float lamps[8][4][4], lampInfo[4];
+  float analysisA[4], analysisB[4];  // surface analysis: direction and count; the two draft angles
 };
 // What is kept for each of many objects drawn together (Row in the shaders).
 struct ObjectRow {
@@ -1415,6 +1416,9 @@ bool ViewportRenderer::render(const Document& doc, const Camera& cam, const Disp
   fu.params[1] = opt.rendered ? 1.0f : opt.hiddenLine ? 2.0f : 0.0f;
   fu.params[2] = float(opt.analysis);
   fu.params[3] = opt.curvatureRed;
+  fu.analysisA[0] = opt.analysisDir[0], fu.analysisA[1] = opt.analysisDir[1], fu.analysisA[2] = opt.analysisDir[2];
+  fu.analysisA[3] = opt.zebraStripes;
+  fu.analysisB[0] = opt.draftLow, fu.analysisB[1] = opt.draftHigh;
   fu.clipInfo[1] = opt.isocurves ? 0.f : 1.f;   // lines with edge number 0 are isocurves
   wgpuQueueWriteBuffer(gpu_.queue(), frameBuf_, 0, &fu, sizeof fu);
 

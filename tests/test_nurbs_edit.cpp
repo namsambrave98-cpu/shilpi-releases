@@ -720,6 +720,30 @@ TEST_CASE("NetworkSrf holds every curve") {
   CHECK(b->NbUPoles() * b->NbVPoles() < 700);
 }
 
+TEST_CASE("NetworkSrf sorts curves that meet at a pole") {
+  // A quarter dome: two quarter meridians meet at the top, three rings cross them. The meridian
+  // picked first touches the other meridian of its own direction there.
+  Document d;
+  const double k = std::sqrt(0.5);
+  auto arc = [&](const Vec3& a, const Vec3& m, const Vec3& b) {
+    auto p = [](const Vec3& v) { return std::to_string(v.x) + "," + std::to_string(v.y) + "," + std::to_string(v.z); };
+    return one(d, "Arc StartPoint " + p(a) + " " + p(b) + " " + p(m));
+  };
+  std::vector<ObjectId> ids{arc({100, 0, 0}, {100 * k, 0, 100 * k}, {0, 0, 100}), arc({0, 100, 0}, {0, 100 * k, 100 * k}, {0, 0, 100})};
+  for (double z : {0.0, 40.0, 75.0}) {
+    const double r = std::sqrt(100 * 100 - z * z);
+    ids.push_back(arc({r, 0, z}, {r * k, r * k, z}, {0, r, z}));
+  }
+  std::string l = "NetworkSrf";
+  for (auto id : ids) l += " " + ref(id);
+  const auto s = one(d, l + " enter");
+  CHECK(d.get(s)->kind() == GeomKind::Surface);
+  for (std::size_t i = 2; i < ids.size(); ++i) CHECK(offCurve(shape(d, ids[i]), shape(d, s)) < 0.5);
+  // The meridians run on to the pole past the last ring; between the rings they are held.
+  const double r40 = std::sqrt(100 * 100 - 40.0 * 40.0);
+  for (const Vec3& p : {Vec3{r40, 0, 40}, Vec3{0, r40, 40}}) CHECK(geom::distance(shape(d, s), geom::point(p).shape) < 0.5);
+}
+
 TEST_CASE("Whatever makes a surface, .3dm takes it out and back in") {
   for (std::string l : {"SrfPt 0,0 50,5 60,40,10 0,40", "OffsetSrf # 5", "Patch #c #k enter 10", "Pipe #c 4", "TruncatedCone 0,0 20 40 5", "Torus 0,0 40 10", "Sphere 0,0,0 20",
                         "ExtrudeCrvToPoint #c enter 20,0,50 No", "EdgeSrf #c #k enter"}) {

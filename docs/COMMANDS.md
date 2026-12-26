@@ -225,7 +225,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `Domain` |  | All | The parameter range of a curve or surface |
 | `Dot` | TextDot | All | A small label that always faces you and keeps its size on screen |
 | `DoubleSidedMaterial` |  | All | Make a material that shows one material on the front of faces and another on the back |
-| `DraftAngleAnalysis` |  | All | Colour faces by their draft angle to the construction plane |
+| `DraftAngleAnalysis` |  | All | Colour faces by their draft angle to the construction plane (give the angles, or Direction=X) |
 | `DraftAngleAnalysisOff` |  | All | Turn draft angle colours off |
 | `DraftAnglePoint` |  | All | The draft angle of a surface at a point, against the construction plane |
 | `Drape` |  | All | Lay a surface over the objects below a rectangle, like a sheet dropped on them |
@@ -943,7 +943,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `What` | Info | All | Describe objects |
 | `WireCut` |  | Model | Cut solids with a curve or an edge, as with a hot wire; DeleteInput=No keeps the solids as they were |
 | `Worksession` |  | All | Show other files behind this one, locked: attach, detach, read again, list |
-| `Zebra` |  | All | Zebra stripe analysis in shaded views |
+| `Zebra` |  | All | Zebra stripe analysis in shaded views (Vertical, Thin, Thick or a number of stripes) |
 | `ZebraOff` |  | All | Turn zebra stripes off |
 | `Zoom` |  | All | Zoom the active view: Extents, All, Selected, In, Out, Factor <n> or Target |
 | `ZoomDetail` |  | All | Fit the model in details, at a usual scale |

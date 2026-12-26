@@ -1,6 +1,10 @@
 # Changes
 
 ## Next
+- Fixed: OffsetCrvOnSrf keeps sharp corners sharp (it rounded them off).
+- Fixed: NetworkSrf sorts curves that meet at a pole, and says when it fitted a surface instead of building a grid.
+- Fixed: DraftAngleAnalysis measures from the construction plane (not world Z). It takes the two angles or one, and
+  Direction=X, Y or Z. Zebra has Vertical, Thin, Thick or a number of stripes.
 - Changed: CurvatureGraph draws every curve to one scale, so curves can be compared; Scale= and Density= set it.
 - Added: ShowEdges with objects selected shows only theirs.
 - Added: Ctrl+Shift+drag picks the faces in the box (edges or vertices when faces are filtered off).

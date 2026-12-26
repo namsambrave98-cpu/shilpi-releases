@@ -22,6 +22,8 @@ struct Frame {
   around    : array<vec4<f32>, 3>,   // light from below, from the side and from above; the first's w: 1 for the studio
   lamps     : array<vec4<f32>, 32>,  // eight lights: place and kind, direction and rim, colour, half length (line) and full
   lampInfo  : vec4<f32>,  // x: how many
+  analysisA : vec4<f32>,  // surface analysis: xyz a direction, w zebra stripes
+  analysisB : vec4<f32>,  // x, y: the draft angles (degrees)
 };
 struct Obj {
   offset    : vec4<f32>,  // object local origin minus camera target (mm)
@@ -100,7 +102,7 @@ fn meshColor(i : MeshOut, front : bool) -> vec4<f32> {
   // and an environment map (a polished-chrome look that shows dents and kinks).
   let r = reflect(-v, n);
   if (frame.params.z > 0.5 && frame.params.z < 1.5) {
-    let band = fract((asin(clamp(r.z, -1.0, 1.0)) / 3.14159 + 0.5) * 14.0);
+    let band = fract((asin(clamp(dot(r, frame.analysisA.xyz), -1.0, 1.0)) / 3.14159 + 0.5) * frame.analysisA.w);
     let s = smoothstep(0.46, 0.5, band) - smoothstep(0.96, 1.0, band);
     c = mix(vec3<f32>(0.05), vec3<f32>(0.97), s);
   } else if (frame.params.z > 5.5) {
@@ -114,10 +116,11 @@ fn meshColor(i : MeshOut, front : bool) -> vec4<f32> {
     k = mix(k, vec3<f32>(0.9, 0.15, 0.1), clamp(t * 3.0 - 2.0, 0.0, 1.0));
     c = k * (0.65 + 0.35 * max(dot(n, v), 0.0));
   } else if (frame.params.z > 2.5) {
-    // Draft angle to world Z: green where the face draws from the mould (> 3 degrees), red undercut, blue vertical.
-    let ang = degrees(asin(clamp(own.z, -1.0, 1.0)));
-    if (ang > 3.0) { c = mix(vec3<f32>(0.3, 0.8, 0.3), vec3<f32>(0.1, 0.5, 0.1), clamp(ang / 90.0, 0.0, 1.0)); }
-    else if (ang > -3.0) { c = vec3<f32>(0.25, 0.45, 0.9); }
+    // Draft angle to the pull direction: green where the face draws from the mould (above the higher angle),
+    // red undercut (below the lower one), blue between.
+    let ang = degrees(asin(clamp(dot(own, frame.analysisA.xyz), -1.0, 1.0)));
+    if (ang > frame.analysisB.y) { c = mix(vec3<f32>(0.3, 0.8, 0.3), vec3<f32>(0.1, 0.5, 0.1), clamp(ang / 90.0, 0.0, 1.0)); }
+    else if (ang >= frame.analysisB.x) { c = vec3<f32>(0.25, 0.45, 0.9); }
     else { c = vec3<f32>(0.85, 0.2, 0.2); }
     c = c * (0.6 + 0.4 * max(dot(n, v), 0.0));
   } else if (frame.params.z > 1.5) {

@@ -45,6 +45,9 @@ struct DisplayOptions {
   bool groundPlane = true;           // Rendered: a ground under the model that takes shadows
   bool waitForTextures = true;       // off: small stand-ins until big textures are ready (the app)
   float curvatureRed = 0.02f;         // CurvatureAnalysis: 1 / the radius drawn red (mm)
+  float analysisDir[3] = {0, 0, 1};   // Draft angle: the way the mould opens; zebra: across the stripes
+  float draftLow = -3, draftHigh = 3; // Draft angle: red below the first, green above the second (degrees)
+  float zebraStripes = 14;            // Zebra: stripes from one pole to the other
   int analysis = 0;                  // surface analysis in shaded views: 0 none, 1 zebra stripes, 2 environment map
   // Where the view looks from: the model, a layout's page, or the model through a detail.
   // Layers and objects are shown, coloured and cut as they are there.
