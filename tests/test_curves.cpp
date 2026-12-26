@@ -279,3 +279,13 @@ TEST_CASE("Offset takes Rhino's corners, Loose, Trim, Tolerance and OutputLayer"
   const auto off = CommandSession::runLine(d, "Offset #" + std::to_string(up) + " 5").at(0);
   CHECK(geom::boundingBox(d.get(off)->shape).size().y < 1e-6);
 }
+
+TEST_CASE("Extend to objects goes on end after end") {
+  Document d;
+  run(d, "Line 0,0 10,0");
+  run(d, "Line 0,5 12,5");
+  run(d, "Line 30,-5 30,10");
+  run(d, "Extend ToObjects=Yes #3 enter 10,0 12,5 enter");
+  CHECK(geom::length(d.get(1)->shape) == doctest::Approx(30));
+  CHECK(geom::length(d.get(2)->shape) == doctest::Approx(30));
+}

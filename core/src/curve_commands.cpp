@@ -533,12 +533,22 @@ void registerCurveCommands(CommandRegistry& r) {
         s.orNumber = true;
         return s;
       }
+      // To objects: end after end, as they are clicked, until Enter.
+      for (int k = 1; a.on("ToObjects") && k < 1000; ++k) {
+        const std::string key = "at" + std::to_string(k), last = k == 1 ? "at" : "at" + std::to_string(k - 1);
+        if (!a.isPoint(last)) break;
+        if (!a.has(key)) {
+          auto s = keyed(ptOf("Click another curve end to extend (Enter: done)", curveToPick), key, o);
+          s.minCount = 0;
+          return s;
+        }
+      }
       return std::nullopt;
     };
-    auto longer = [](const Answers& a, const Document& d, ObjectId id, const Vec3* cursor) {
+    auto longer = [](const Answers& a, const Document& d, ObjectId id, const Vec3* cursor, const std::string& picked = "at") {
       Chain k(d.get(id)->shape);
       if (k.closed()) throw GeometryError("a closed curve has no end to extend");
-      const Vec3 at = a.point("at");
+      const Vec3 at = a.point(picked);
       const bool atEnd = (at - k.point(k.end())).length() <= (at - k.point(0)).length();
       const std::string type = a.opt("Type");
       const Chain::By by = type == "Natural" ? Chain::By::Arc : byOf(type);
@@ -597,6 +607,12 @@ void registerCurveCommands(CommandRegistry& r) {
       const Answers a = c.a();
       const ObjectId id = clicked(c);
       change(c, id, longer(a, c.doc(), id, nullptr));
+      for (int k = 1; a.on("ToObjects") && a.isPoint("at" + std::to_string(k)); ++k) {
+        const std::string key = "at" + std::to_string(k);
+        const ObjectId named = a.pointObject(key);
+        const ObjectId next = named != kNoObject ? named : nearestCurve(c.doc(), a.point(key));
+        change(c, next, longer(a, c.doc(), next, nullptr, key));
+      }
     };
     add(r, d);
   }
