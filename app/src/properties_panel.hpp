@@ -56,6 +56,7 @@ class PropertiesUi {
   void blockPage(const Picked& p);
   void userTextPage(const Picked& p);
   void bimPage(const Picked& p);
+  bool bimElement(const Picked& p);  // what a picked solid of the BIM model is; true when one is
   void layoutPage();
   void filePage();
   void detailsWindow();

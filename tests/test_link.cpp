@@ -495,6 +495,24 @@ TEST_CASE("the Lapin link: a wall into a real engine, the model kept and shown" 
   for (auto& [name, metres] : state.storeys) storeys.push_back({name, metres * 1000});
   CHECK(ak::bim::showModel(doc, step, storeys) > 0);
   CHECK(doc.objectCount() > 1);  // the solid and its plan lines
+  // Lapin's export says what each solid is: the element sent above keeps its id, name, class and colour.
+  const std::string sent = doc.get(column)->userText.at(ak::link::kElementKey);
+  ak::ObjectPtr shown;
+  for (auto& [id, o] : doc.state().objects)
+    if (o->userText.count(ak::bim::kViewKey) && o->userText.count(ak::bim::kViewElementKey) && o->userText.at(ak::bim::kViewElementKey) == sent) shown = o;
+  REQUIRE(shown);
+  CHECK(shown->userText.at(ak::bim::kViewClassKey) == "IfcColumn");
+  CHECK_FALSE(shown->name.empty());
+  CHECK(shown->color.has_value());
+  ak::bim::setFloors(doc, sync.engine().nodes());
+  CHECK_FALSE(doc.get(shown->id)->userText.at(ak::bim::kViewFloorKey).empty());
+  // Exported again unchanged, nothing is replaced.
+  const auto objects = doc.objectIds();
+  const auto content = doc.contentCounter();
+  CHECK(sync.engine().exportStep(step) > 0);
+  ak::bim::showModel(doc, step, storeys);
+  CHECK(doc.objectIds() == objects);
+  CHECK(doc.contentCounter() == content);
 
   sync.load(nullptr);
   CHECK(sync.engine().state().elements == 0);
