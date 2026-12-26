@@ -1,6 +1,9 @@
 # Changes
 
 ## Next
+- Added: 2D and BIM both ways. `LayersToBim` (and the Layers to BIM list on the drafting screen) makes walls,
+  floors, columns and more from drawing layers, with a count first; leaving the BIM screen puts Lapin's real
+  plan of each floor on a locked layer for the 2D screen. Not yet tried on a real PC.
 - Fixed: `SendToLapin` no longer deletes your 3D originals or removes empty floors. Originals are hidden
   (Show brings them back), one Undo takes the send back on both sides, and a list says what became a real BIM
   element. Meshes and open surfaces are no longer sent. Not yet tried on a real PC.
