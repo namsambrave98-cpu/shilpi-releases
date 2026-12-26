@@ -255,3 +255,11 @@ TEST_CASE("UnrollSrf keeps the faces of a box or a capped cylinder joined, witho
   for (auto id : run(d, "UnrollSrf " + ref(tube) + " enter Explode=No")) round += geom::area(d.get(id)->shape);
   CHECK(round == doctest::Approx(2 * 3.14159265 * 5 * 25).epsilon(0.001));
 }
+
+TEST_CASE("Sweep1 of a section that stands off the rail, with no open ends to cap, does not crash") {
+  Document d;
+  auto rail = run(d, "Arc 0,0,0 10,0,10 20,0,0")[0];  // centre, start, end: most of a turn about 0,0,0
+  auto section = run(d, "Circle 0,0,0 1")[0];         // at the centre of the arc
+  d.clearSelection();
+  CHECK(run(d, "Sweep1 " + ref(rail) + " " + ref(section) + " enter Yes").size() == 1);
+}

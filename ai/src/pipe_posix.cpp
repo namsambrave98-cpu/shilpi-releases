@@ -51,6 +51,14 @@ bool addressOf(const std::string& channel, int slot, sockaddr_un& a) {
   return true;
 }
 
+// Room for a whole large answer: macOS gives a local socket only 8 KB, and a send then waits for
+// the reader every 8 KB (for ever, where the reader is on the same thread).
+void roomy(int fd) {
+  const int n = 1 << 20;
+  setsockopt(fd, SOL_SOCKET, SO_SNDBUF, &n, sizeof n);
+  setsockopt(fd, SOL_SOCKET, SO_RCVBUF, &n, sizeof n);
+}
+
 // The user and process at the other end.
 bool credentials(int fd, uid_t& uid, pid_t& pid) {
 #if defined(__APPLE__)
@@ -206,6 +214,7 @@ struct Server::Impl {
       int s = ::accept(fd, nullptr, nullptr);
       if (s < 0) continue;
       fcntl(s, F_SETFD, FD_CLOEXEC);
+      roomy(s);
       uid_t uid;
       pid_t pid = 0;
       bool full;
@@ -331,6 +340,7 @@ std::unique_ptr<Client> Client::connect(const std::string& channel, int slot) {
   i->fd = ::socket(AF_UNIX, SOCK_STREAM, 0);
   if (i->fd < 0) return nullptr;
   fcntl(i->fd, F_SETFD, FD_CLOEXEC);
+  roomy(i->fd);
   if (::connect(i->fd, reinterpret_cast<sockaddr*>(&a), sizeof a) != 0) return nullptr;
   uid_t uid;
   pid_t pid;

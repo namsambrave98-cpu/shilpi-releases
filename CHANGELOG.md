@@ -1,6 +1,9 @@
 # Changes
 
 ## Next
+- Fixed, Mac: a large answer to an AI program is handed over without waiting on the small buffer macOS gives.
+- Fixed: `Sweep1` with a section that stands off the rail no longer closes the program when the result has no open
+  ends to cap.
 - Added: Copy in one Shilpi window, Paste in another (through the system clipboard).
 - Fixed: a distance (or <angle) typed while dragging objects holds the drag (it was lost).
 - Fixed: _Line, -Loft, !Line and _Enter from Rhino macros are understood (they gave "Unknown command").

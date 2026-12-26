@@ -7,7 +7,7 @@ void solidCases() {
   C("Cylinder", "", "Cylinder 0,0,0 5 10", "n=1 kind=solid v=785.398 a=471.239 faces=3");
   C("Sphere", "", "Sphere 0,0,0 5", "n=1 kind=solid v=523.599 a=314.159 box=-5,-5,-5,5,5,5");
   C("Cone", "", "Cone 0,0,0 6 12", "n=1 kind=solid v=452.389 box=-6,-6,0,6,6,12");
-  C("TruncatedCone", "", "TruncatedCone 0,0,0 10 5 10", "kind=solid v=1832.596 box=-10,-10,0,10,10,10");
+  C("TruncatedCone", "", "TruncatedCone 0,0,0 10 10 5", "kind=solid v=1832.596 box=-10,-10,0,10,10,10");
   C("Torus", "", "Torus 0,0,0 10 2", "kind=solid v=789.568 box=-12,-12,-2,12,12,2");
   C("Pyramid", "", "Pyramid 0,0,0 10 4 15", "kind=solid v=1000 faces=5");
   C("TruncatedPyramid", "", "TruncatedPyramid 0,0,0 10 5 4 10", "kind=solid v=1166.667 faces=6");

@@ -15,7 +15,8 @@ void surfaceCases() {
   C("NetworkSrf", "Line 0,0 10,0; Line 0,10 10,10; Line 0,0 0,10; Line 10,0 10,10", "NetworkSrf $1 $2 $3 $4 enter", "n=1 a=100");
   C("Patch", "Line 0,0 10,0; Line 10,0 10,10; Line 10,10 0,10; Line 0,10 0,0", "Patch $1 $2 $3 $4 enter 10 Yes", "n=1 a=100");
   C("Sweep1", "Line 0,0,0 0,0,20; Circle 0,0,0 2", "Sweep1 $1 $2 Yes", "n=1 kind=solid v=251.327");
-  C("Sweep1", "Arc 0,0,0 10,0,10 20,0,0; Circle 0,0,0 1", "Sweep1 $1 $2 Yes", "n=1 kind=solid v=98.696");
+  C("Sweep1", "Arc ThroughPoint 0,0,0 10,0,10 20,0,0; Circle 0,0,0 1", "Sweep1 $1 $2 Yes", "n=1 kind=solid v=98.696");
+  C("Sweep1", "Arc 0,0,0 10,0,10 20,0,0; Circle 0,0,0 1", "Sweep1 $1 $2 Yes", "n=1");  // no open ends to cap: this crashed
   C("Sweep2", "Line 0,0,0 0,20,0; Line 10,0,0 10,20,0; Line 0,0,0 10,0,0", "Sweep2 $1 $2 $3 enter No", "n=1 a=200");
   C("RailRevolve", "Line 5,0,0 5,0,5; Circle 0,0,0 5", "RailRevolve $1 $2 0,0,0 0,0,1", "n=1 a=157.08");
   C("Drape", "Box 0,0 10,10 5", "Drape -5,-5 15,15 20", "n=1 box=-5,-5,0,15,15,5");

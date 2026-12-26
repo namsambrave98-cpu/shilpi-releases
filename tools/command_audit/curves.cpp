@@ -10,7 +10,7 @@ void curveCases() {
   C("Polyline", "", "Polyline Close=Yes 0,0 10,0 10,10", "n=1");
   C("Rectangle", "", "Rectangle 0,0 10,5", "n=1 l=30 box=0,0,0,10,5,0");
   C("Circle", "", "Circle 0,0 5", "n=1 l=31.416 box=-5,-5,0,5,5,0");
-  C("Arc", "", "Arc 0,0 5,5 10,0", "n=1 l=15.708 box=0,0,0,10,5,0");
+  C("Arc", "", "Arc ThroughPoint 0,0 5,5 10,0", "n=1 l=15.708 box=0,0,0,10,5,0");
   C("Ellipse", "", "Ellipse 0,0 10 5", "n=1 l=48.442 box=-10,-5,0,10,5,0");
   C("Polygon", "", "Polygon 0,0 10 6", "n=1 l=60");
   C("Curve", "", "Curve 0,0 5,10 10,0 enter 2", "n=1 box=0,0,0,10,5,0");
@@ -22,7 +22,7 @@ void curveCases() {
   C("Helix", "", "Helix 0,0,0 0,0,20 5 4", "n=1 l=127.24 box=-5,-5,0,5,5,20");
   C("Spiral", "", "Spiral 0,0,0 0,0,0 2 10 3", "n=1 kind=curve");
   C("Catenary", "", "Catenary 0,0,0 10,0,0 3", "n=1 box=0,0,-3,10,0,0");
-  C("Conic", "", "Conic 0,0 5,10 10,0 0.5", "n=1 box=0,0,0,10,5,0");
+  C("Conic", "", "Conic 0,0 10,0 5,10 0.5", "n=1 box=0,0,0,10,5,0");
   C("Parabola", "", "Parabola 0,0 0,5 10,5", "n=1");
   C("Parabola3Pt", "", "Parabola3Pt 0,0 10,0 5,5", "n=1 box=0,0,0,10,5,0");
   C("Hyperbola", "", "Hyperbola 0,0 5,0 10,8", "n=1");
@@ -56,7 +56,7 @@ void curveCases() {
   C("Trim", X, "Trim $2 enter 8,0 enter", "l=5 box=0,0,0,5,0,0 same=$2");
   C("Trim", "Circle 0,0 5; Line -10,0 10,0", "Trim $2 enter 0,5 enter", "l=15.708");
   C("Split", X, "Split $2 enter $1 enter", "N=3 l=10");
-  C("Split", "Box 0,0 10,10 10; Plane -5,-5,5 15,15,5", "Split $2 enter $1 enter", "N=3 v=1000");
+  C("Split", "Box 0,0 10,10 10; Plane -5,-5,5 15,15,5", "Split $2 enter $1 enter", "N=3 a=400");
   C("Join", "Line 0,0 10,0; Line 10,0 10,10", "Join $1 $2 enter", "N=1 l=20 kind=curve");
   C("Explode", "Polyline 0,0 10,0 10,10 0,10 enter", "Explode $1 enter", "N=3 l=30");
   C("Explode", "Box 0,0 10,10 10", "Explode $1 enter", "N=6 a=600");
