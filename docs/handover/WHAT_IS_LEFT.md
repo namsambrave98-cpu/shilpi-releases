@@ -82,7 +82,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 
 ### High
 
-- Trim: acts on what you click now; nothing is cut on screen until the last Enter, and ApparentIntersections, ExtendCuttingLines, Line and Shift to extend are missing. Curves always cut along the construction plane normal [High] - core/src/builtin_commands.cpp
+- Trim: acts on what you click now; nothing is cut on screen until the last Enter, and ApparentIntersections, Line and Shift to extend are missing. Curves always cut along the construction plane normal [High] - core/src/builtin_commands.cpp
 - Split: ApparentIntersections, Isocurve and Shrink are missing [Medium] - core/src/builtin_commands.cpp
 - Fillet: ExtendOtherCurvesBy, a preview, surface edges and going on to the next pair are missing [High] - core/src/curve_commands.cpp
 - BlendCrv: takes the ends you click, G0 to G3 for each end and Join now; G4, draggable handles, Trim, Flip and Edit are missing. `Blend` is only another name for it [Medium] - core/src/modelling_commands.cpp

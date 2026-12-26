@@ -1,6 +1,7 @@
 # Changes
 
 ## Next
+- Added: Trim has ExtendCuttingLines, so a straight cutter that stops short still cuts.
 - Added: Extend ToObjects=Yes goes on end after end until Enter.
 - Added: ShrinkWrap takes points and point clouds, offsets inwards (below 0), and picks an edge length from the size.
 - Added: double-click a SubD edge to pick its whole loop, also while a command asks for edges.

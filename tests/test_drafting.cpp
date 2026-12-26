@@ -336,3 +336,11 @@ TEST_CASE("one-time point helps and point filters") {
   CHECK(b.max.y == doctest::Approx(7));
   CHECK(b.max.z == doctest::Approx(5));
 }
+
+TEST_CASE("Trim can carry a straight cutting line on") {
+  Document d;
+  CommandSession::runLine(d, "Line 0,0 20,0");
+  CommandSession::runLine(d, "Line 10,5 10,15");   // stops short of the line it is to cut
+  CommandSession::runLine(d, "Trim #2 enter ExtendCuttingLines=Yes 15,0 enter");
+  CHECK(geom::length(d.get(1)->shape) == doctest::Approx(10));
+}
