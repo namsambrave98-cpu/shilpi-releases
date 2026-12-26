@@ -336,7 +336,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - OffsetSubD: BothSides and DeleteInput work now; FlipAll and arrows are missing [Medium] - core/src/subd_commands.cpp
 - QuadRemesh gives even quads that do not follow the form; a field-aligned method, edge length, adaptive size, symmetry, guide curves and a preview are missing [High] - core/src/mesh_quad.cpp
 - Mesh: density slider and presets with a preview, minimum edge, aspect ratio, simple planes and SubD level are missing [High] - core/src/mesh_commands.cpp
-- ShrinkWrap: points and point clouds, inward offset, filling of holes, optimisation, a sensible first size and a preview are missing [High] - core/src/mesh_wrap.cpp
+- ShrinkWrap: points, inward offset and a size from the objects now; optimisation and a preview are missing [Medium] - core/src/mesh_wrap.cpp
 - OffsetMesh: a preview now; direction by picking and clicks to flip are missing [Medium] - core/src/mesh_edit_commands.cpp
 - ReduceMesh: a preview now; locked points and planar only are missing [Medium] - core/src/mesh_edit_commands.cpp
 - Move, Rotate and Scale take picked faces, edges and vertices now; Copy does not [Low] - core/src/xform.cpp

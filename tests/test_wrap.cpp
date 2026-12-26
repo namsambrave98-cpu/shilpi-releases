@@ -159,3 +159,18 @@ TEST_CASE("FoldFace turns a face and its neighbours follow") {
   CHECK(b.box(a).max.z == doctest::Approx(20 + h).epsilon(1e-4));
   (void)w;
 }
+
+TEST_CASE("ShrinkWrap takes points, sizes its own edges and can go inwards") {
+  Bench b;
+  const auto box = b.run("Box 0,0 40,40 40");
+  const auto own = b.run("ShrinkWrap " + id(box) + " enter 0 0 0 Yes");
+  const auto in = b.run("ShrinkWrap " + id(box) + " enter 2 -3 0 Yes");
+  REQUIRE(own != kNoObject);
+  REQUIRE(in != kNoObject);
+  CHECK(geom::volume(b.doc.get(own)->shape) == doctest::Approx(64000).epsilon(0.05));
+  CHECK(geom::volume(b.doc.get(in)->shape) == doctest::Approx(34.0 * 34 * 34).epsilon(0.08));
+  const auto p = b.run("Point 100,100,100");
+  const auto ball = b.run("ShrinkWrap " + id(p) + " enter 1 5 2 Yes");
+  REQUIRE(ball != kNoObject);
+  CHECK(geom::volume(b.doc.get(ball)->shape) == doctest::Approx(4.0 / 3 * 3.14159 * 125).epsilon(0.1));
+}

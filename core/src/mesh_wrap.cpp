@@ -3,6 +3,9 @@
 #include "mesh_tree.hpp"
 
 #include "mesh_cmd.hpp"
+#include <TopoDS.hxx>
+#include <TopExp_Explorer.hxx>
+#include <BRep_Tool.hxx>
 
 #include <algorithm>
 #include <map>
@@ -22,14 +25,16 @@ Mesh wrapped(const Tris& in, double edge, double offset, int smooth) {
   BBox b;
   for (auto& p : in.v) b.add(p);
   // The skin is first taken a little way off, where holes smaller than an edge are closed.
-  const double iso = std::max(offset, edge * 0.75);
+  // An offset below zero is taken inwards from what the outside cannot reach.
+  const bool inward = offset < 0;
+  const double reach = std::abs(offset), iso = inward ? edge * 0.75 : std::max(offset, edge * 0.75);
   const Vec3 lo = b.min - Vec3{1, 1, 1} * (iso + 2.5 * edge), size = b.size() + Vec3{1, 1, 1} * (2 * iso + 5 * edge);
   const double cells = size.x / edge * (size.y / edge) * (size.z / edge);
   if (cells > 3e7) throw GeometryError("that edge length gives too many cells; try " + fmt(edge * std::cbrt(cells / 1.5e7), 2) + " or more");
   const int nx = int(size.x / edge) + 2, ny = int(size.y / edge) + 2, nz = int(size.z / edge) + 2;
   auto at = [&](int i, int j, int k) { return std::size_t((std::size_t(k) * std::size_t(ny) + std::size_t(j)) * std::size_t(nx) + std::size_t(i)); };
   auto place = [&](int i, int j, int k) { return lo + Vec3{i * edge, j * edge, k * edge}; };
-  const double band = iso + 2 * edge;
+  const double band = std::max(iso, reach) + 2 * edge;
   std::vector<float> f(std::size_t(nx) * std::size_t(ny) * std::size_t(nz), float(band));
   const Tree tree(in);
   // Only nodes near a triangle need their distance.
@@ -61,7 +66,11 @@ Mesh wrapped(const Tris& in, double edge, double offset, int smooth) {
       out[at(a, c, d)] = 1, todo.push_back({a, c, d});
     }
   }
-  auto value = [&](int i, int j, int k) { return out[at(i, j, k)] ? double(f[at(i, j, k)]) - iso : -std::abs(double(f[at(i, j, k)]) - iso) - 1e-6 * edge; };
+  auto value = [&](int i, int j, int k) {
+    const double d = f[at(i, j, k)];
+    if (inward) return out[at(i, j, k)] ? d + reach : reach - d;
+    return out[at(i, j, k)] ? d - iso : -std::abs(d - iso) - 1e-6 * edge;
+  };
   // One point in every cell the skin passes through, one quad across every grid edge it crosses.
   Mesh m;
   std::map<std::size_t, int> vert;
@@ -112,18 +121,28 @@ Mesh wrapped(const Tris& in, double edge, double offset, int smooth) {
       const double d = tree.nearest(p, band * 2, q);
       if (d >= band * 2 || d < 1e-9) continue;
       // Across a hole nothing is near: there the skin keeps its own way.
-      if (d > iso * 1.6) continue;
-      p = q + (p - q) * (std::max(offset, 1e-4 * edge) / d);
+      if (d > std::max(iso, reach) * 1.6) continue;
+      p = q + (p - q) * (std::max(inward ? reach : offset, 1e-4 * edge) / d);
     }
   }
   return m;
 }
 
-Tris solidOf(const Document& d, const std::vector<ObjectId>& ids, double deflection) {
+Tris solidOf(const Document& d, const std::vector<ObjectId>& ids, double deflection, double speck = 1e-4) {
   Tris all;
   for (auto id : ids) {
     const auto o = d.get(refObject(id));
     const auto m = mesh::of(o->shape);
+    if (o->kind() == GeomKind::Point) {
+      // A point or a cloud of them: each as a speck of a triangle.
+      for (TopExp_Explorer v(o->shape, TopAbs_VERTEX); v.More(); v.Next()) {
+        const Vec3 p = occ::toVec(BRep_Tool::Pnt(TopoDS::Vertex(v.Current())));
+        const int n = int(all.v.size());
+        all.v.insert(all.v.end(), {p, p + Vec3{speck, 0, 0}, p + Vec3{0, speck, 0}});
+        all.t.push_back({n, n + 1, n + 2});
+      }
+      continue;
+    }
     gather(all, m ? *m : mesh::fromShape(o->shape, deflection, 15, 0, false));
   }
   return all;
@@ -132,11 +151,19 @@ Tris solidOf(const Document& d, const std::vector<ObjectId>& ids, double deflect
 }  // namespace
 
 void registerMeshWrapCommands(CommandRegistry& r) {
-  add(r, {"ShrinkWrap", {}, "One closed mesh round surfaces, solids and meshes, whatever holes or overlaps they have", "Mesh", Persona::Model,
-          {objs("Objects to wrap", meshable), num("Edge length", "2"), num("Offset", "0"), num("Smoothing steps", "2"), choice("Keep the objects", {"Yes", "No"}, "Yes")}, [](CommandContext& c) {
-            const double e = c.number(1);
-            const Tris all = solidOf(c.doc(), c.objects(0), std::max(e / 20, 1e-3));
-            c.addResult(fresh(wrapped(all, e, std::max(0.0, c.number(2)), c.integer(3)), "wrap"));
+  add(r, {"ShrinkWrap", {}, "One closed mesh round surfaces, solids, meshes and points, whatever holes or overlaps they have", "Mesh", Persona::Model,
+          {objs("Objects to wrap", [](const Object& o) { return meshable(o) || o.kind() == GeomKind::Point; }), num("Edge length (0: from the size)", "0"),
+           num("Offset (below 0: inwards)", "0"), num("Smoothing steps", "2"), choice("Keep the objects", {"Yes", "No"}, "Yes")}, [](CommandContext& c) {
+            double e = c.number(1);
+            if (e <= 0) {
+              BBox b;
+              for (auto id : c.objects(0)) b.add(geom::boundingBox(c.doc().get(refObject(id))->shape));
+              e = b.diagonal() / 60;
+              if (!(e > 0)) throw GeometryError("give an edge length");
+              c.print("Edge length " + fmt(e, 3) + ", from the size of what is wrapped");
+            }
+            const Tris all = solidOf(c.doc(), c.objects(0), std::max(e / 20, 1e-3), e * 1e-3);
+            c.addResult(fresh(wrapped(all, e, c.number(2), c.integer(3)), "wrap"));
             if (c.text(4) == "No")
               for (auto id : c.objects(0)) c.doc().remove(refObject(id));
           }});
