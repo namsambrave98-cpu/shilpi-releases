@@ -12,6 +12,7 @@
 #include <TopTools_IndexedMapOfShape.hxx>
 #include <TopoDS.hxx>
 #include <TopoDS_Edge.hxx>
+#include <akriti/io.hpp>
 #include <akriti/mesh.hpp>
 #include <akriti/blocks.hpp>
 #include <akriti/geometry.hpp>
@@ -20,6 +21,7 @@
 #include <imgui.h>
 
 #include <algorithm>
+#include <cstring>
 #include <map>
 #include <unordered_set>
 #include <cctype>
@@ -780,6 +782,10 @@ void App::drawSubObjects(const ViewPanel& v, ImDrawList* dl, ImVec2 p0, float sc
 
 // ---- clipboard --------------------------------------------------------------------------------
 
+namespace {
+constexpr const char* kClipMark = "SHILPI-OBJECTS\n";
+}  // namespace
+
 void App::copyToClipboard() {
   if (doc_.selection().empty()) return print("Select objects first, then copy them");
   clipboard_.clear();
@@ -792,10 +798,50 @@ void App::copyToClipboard() {
     if (auto* l = doc_.layer(o->layer)) c.layer = *l;
     clipboard_.push_back(std::move(c));
   }
+  // Onto the system's clipboard too, so that another Shilpi window can paste them.
+  try {
+    Document other;
+    other.editState("Copy", [&](Document::State& s) {
+      s = clipFrom_;
+      std::vector<ObjectId> rest;
+      for (const auto& [id, o] : s.objects)
+        if (!doc_.selection().count(id)) rest.push_back(id);
+      for (ObjectId id : rest) s.objects.erase(id);
+      s.blockEdit.reset();
+    });
+    clipText_ = kClipMark + io::toAkrString(other);
+    ImGui::SetClipboardText(clipText_.c_str());
+  } catch (const std::exception& e) {
+    print(std::string("Copied for this window only: ") + e.what());
+  }
   print("Copied " + std::to_string(clipboard_.size()) + " object" + (clipboard_.size() == 1 ? "" : "s"));
 }
 
+// What another Shilpi window copied last, if the system's clipboard holds that.
+void App::takeSystemClipboard() {
+  const char* text = ImGui::GetClipboardText();
+  if (!text || std::strncmp(text, kClipMark, std::strlen(kClipMark)) != 0 || clipText_ == text) return;
+  try {
+    Document other;
+    io::fromAkrString(other, text + std::strlen(kClipMark));
+    std::vector<ClipItem> items;
+    for (auto id : other.objectIds()) {
+      ClipItem c;
+      c.object = *other.get(id);
+      if (auto* l = other.layer(c.object.layer)) c.layer = *l;
+      items.push_back(std::move(c));
+    }
+    if (items.empty()) return;
+    clipboard_ = std::move(items);
+    clipFrom_ = other.state();
+    clipText_ = text;
+  } catch (const std::exception& e) {
+    print(std::string("Could not read what was copied: ") + e.what());
+  }
+}
+
 void App::pasteFromClipboard() {
+  takeSystemClipboard();
   if (clipboard_.empty()) return print("Nothing copied yet (Ctrl+C copies the selected objects)");
   // Copied in a file of another unit: everything copied is brought to this one's first, the size it was,
   // and stays in it for the next paste.

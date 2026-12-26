@@ -1,6 +1,7 @@
 # Changes
 
 ## Next
+- Added: Copy in one Shilpi window, Paste in another (through the system clipboard).
 - Fixed: a distance (or <angle) typed while dragging objects holds the drag (it was lost).
 - Fixed: _Line, -Loft, !Line and _Enter from Rhino macros are understood (they gave "Unknown command").
 - Changed: Trim and Split of curves use the file's tolerance, so a cutter that misses by less still cuts.
