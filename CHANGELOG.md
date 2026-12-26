@@ -1,6 +1,7 @@
 # Changes
 
 ## Next
+- Changed: Trim and Split of curves use the file's tolerance, so a cutter that misses by less still cuts.
 - Added: PointsOn, EditPtOn and SolidPtOn with nothing picked ask for the objects (click, then Enter).
 - Added: Insert can take a block's rotation from a picked point (PickRotation).
 - Added: Slide can go a given Distance.
