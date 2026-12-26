@@ -1,0 +1,98 @@
+// The BIM model through the AI tools and the command line. The tests that need Lapin's engine run when
+// SHILPI_BIM names a folder that holds it (.github/workflows/bim-addon.yml).
+#include <doctest.h>
+
+#include <akriti/ai/bim.hpp>
+#include <akriti/ai/headless.hpp>
+#include <akriti/bim_view.hpp>
+
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+
+using namespace ak;
+using namespace ak::ai;
+
+namespace {
+namespace fs = std::filesystem;
+const Caller caller{"Claude Desktop", "", false};
+bool noEngine() { return std::getenv("SHILPI_BIM") == nullptr; }
+json run(ToolBox& t, const std::string& code) { return t.call("run_script", {{"code", code}}, caller).data; }
+int shown(const Document& d) {
+  int n = 0;
+  for (auto& [id, o] : d.state().objects) n += o->userText.count(bim::kViewKey) ? 1 : 0;
+  return n;
+}
+// A headless host as a slot has it: nothing is trusted.
+struct Slot : Headless {
+  bool trusted() const override { return false; }
+};
+}  // namespace
+
+TEST_CASE("BIM calls a program may not make") {
+  CHECK(bimRefused("doc.execute", {{"command", "architecture.addWall"}, {"args", {{"x1", 0}}}}).empty());
+  CHECK(!bimRefused("doc.execute", {{"command", "drafting.importDxf"}, {"args", {{"path", "/etc/passwd"}}}}).empty());
+  CHECK(!bimRefused("doc.execute", {{"command", "scripting.save"}, {"args", json::object()}}).empty());
+  const json batch = {{"command", "edit.batch"}, {"args", {{"steps", json::array({{{"command", "speckle.receive"}}})}}}};
+  CHECK(!bimRefused("doc.execute", batch).empty());
+  CHECK(!bimRefused("doc.query", {{"name", "references.scan"}, {"args", json::object()}}).empty());
+  // A wall's path of points is not a file.
+  CHECK(bimRefused("doc.execute", {{"command", "rebar.add"}, {"args", {{"path", json::array({json::array({0, 0})})}}}}).empty());
+}
+
+TEST_CASE("BIM in a script: walls and a door, one undo, saved in the .ish file" * doctest::skip(noEngine())) {
+  Slot h;
+  ToolBox t(h);
+  json r = run(t, "const w = bim.architecture.addWall({x1:0, y1:0, x2:5, y2:0}); return w");
+  INFO(r.dump());
+  REQUIRE(h.doc().bimModel());
+  CHECK(shown(h.doc()) > 0);
+  const json model = t.call("get_model", json::object(), caller).data;
+  INFO(model.dump());
+  CHECK(model["bim"]["elements"].value("IfcWall", 0) == 1);
+  CHECK(model["bim"]["storeys"].size() >= 1);
+
+  const json found = run(t, "find('bim add door')");
+  INFO(found.dump());
+  CHECK(found.dump().find("bim.architecture.addDoor(") != std::string::npos);
+
+  const std::string one = *h.doc().bimModel();
+  r = run(t, "const [wall] = bim.objects({class:'IfcWall'}); bim.architecture.addDoor({wallId: wall.id, offset: 2}); return bim.model()");
+  INFO(r.dump());
+  CHECK(r["result"]["elements"].value("IfcDoor", 0) == 1);
+  CHECK(*h.doc().bimModel() != one);
+
+  // A script that fails leaves the model as it was, in the engine too.
+  CHECK_THROWS(run(t, "bim.architecture.addWall({x1:0, y1:3, x2:5, y2:3}); throw new Error('no')"));
+  CHECK(run(t, "bim.objects({class:'IfcWall'}).length")["result"] == 1);
+
+  // Taking back the door's script takes it out of the model.
+  run(t, "undo()");
+  CHECK(*h.doc().bimModel() == one);
+  CHECK(run(t, "bim.objects({class:'IfcDoor'}).length")["result"] == 0);
+
+  const fs::path dir = fs::temp_directory_path() / "shilpi-ai-bim";
+  fs::create_directories(dir);
+  h.write((dir / "house.ish").string());
+  Headless again;
+  again.load((dir / "house.ish").string());
+  ToolBox t2(again);
+  CHECK(run(t2, "bim.objects({class:'IfcWall'}).length")["result"] == 1);
+  // The IFC of a file that holds only a BIM model is Lapin's.
+  again.exportTo((dir / "house.ifc").string(), false);
+  std::ifstream in(dir / "house.ifc");
+  const std::string ifc{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+  CHECK(ifc.find("IFCWALL") != std::string::npos);
+  std::error_code ec;
+  fs::remove_all(dir, ec);
+}
+
+TEST_CASE("BIM from Shilpi's own objects, and only looking" * doctest::skip(noEngine())) {
+  Slot h;
+  ToolBox t(h);
+  const json r = run(t, "const b = cad.Box([0,0,0],[4000,200],3000); b.layer = 'Walls'; cad.IfcClass([b], 'IfcWall'); cad.SendToLapin(); return bim.model()");
+  INFO(r.dump());
+  CHECK(!r["result"]["elements"].empty());
+  CHECK(h.doc().bimModel());
+  CHECK_THROWS(t.call("run_script", {{"code", "bim.architecture.addWall({x1:0, y1:5, x2:4, y2:5})"}}, caller, {}, false));
+}

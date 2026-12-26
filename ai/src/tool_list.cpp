@@ -22,6 +22,8 @@ std::vector<ToolInfo> make() {
                    "One argument per prompt: [x,y,z], number, text, object, or a list of these; null presses Enter; for cad a last {Option:value}. "
                    "They return the object made (a list if several), or what the command says.\n"
                    "find('fillet edge') gives exact arguments. Use it when unsure.\n"
+                   "bim.MODULE.NAME({...}): the BIM model (Lapin: walls, doors, windows, storeys, roofs, stairs, rebar, steel, sheets, schedules), in METRES; "
+                   "find('bim add door') gives names and arguments; bim.model(), bim.objects({class,storey,name}), bim.query(name,{...}), bim.quantities(id).\n"
                    "Objects: o.kind layer name color box center volume area length faces edges normal text info; layer, name, color and text can be set. "
                    "objects({layer,kind,name}), draft.objects({layer,type,text,in:[[x,y],[x,y]]}), selected(), select(list). '#5' is 3D object 5, 'd5' 2D object 5.\n"
                    "2D checks: draft.shapes() area and faults of outlines, draft.loops() outlines from loose lines and their gaps, draft.unused(). draft.type('line 0,0 9,0') types a command line.\n"

@@ -106,6 +106,13 @@ void setLapinHooks(std::function<int()> port, std::function<void()> done) {
   gDone = std::move(done);
 }
 
+std::pair<std::function<int()>, std::function<void()>> swapLapinHooks(std::function<int()> port, std::function<void()> done) {
+  auto before = std::make_pair(std::move(gPort), std::move(gDone));
+  gPort = std::move(port);
+  gDone = std::move(done);
+  return before;
+}
+
 void registerLapinCommands() {
   static std::once_flag once;
   std::call_once(once, [] {

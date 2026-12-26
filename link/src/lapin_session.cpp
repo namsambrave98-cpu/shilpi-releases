@@ -61,6 +61,19 @@ std::unique_ptr<LapinEngine> LapinEngine::connect(int port, int timeoutMs) {
   return std::unique_ptr<LapinEngine>(new LapinEngine(std::move(d)));
 }
 
+std::string LapinEngine::call(const std::string& method, const std::string& params) { return d_->call(method, json::parse(params)).dump(); }
+
+std::string LapinEngine::nodes() {
+  d_->pushed.clear();
+  const json answer = d_->call("doc.nodes", json::object());
+  json nodes = json::array();
+  for (auto& n : d_->pushed) nodes.push_back(std::move(n));
+  d_->pushed.clear();
+  if (answer.contains("nodes"))
+    for (auto& n : answer["nodes"]) nodes.push_back(n);
+  return nodes.dump();
+}
+
 LapinEngine::State LapinEngine::state() {
   d_->pushed.clear();
   const json answer = d_->call("doc.nodes", json::object());
