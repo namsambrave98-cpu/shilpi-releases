@@ -1,6 +1,9 @@
 # Changes
 
 ## Next
+- Fixed: `SendToLapin` no longer deletes your 3D originals or removes empty floors. Originals are hidden
+  (Show brings them back), one Undo takes the send back on both sides, and a list says what became a real BIM
+  element. Meshes and open surfaces are no longer sent. Not yet tried on a real PC.
 - AI apps and `shilpi-cli` work on the BIM model too, through the same tools: `bim.*` in scripts runs any Lapin command,
   also without a window. Not yet tried on a real PC.
 - Changed: CurvatureGraph draws every curve to one scale, so curves can be compared; Scale= and Density= set it.

@@ -85,6 +85,13 @@ class BimSync {
   std::string last_;  // the bytes both sides agree on
 };
 
+// What SendToLapin writes on a Shilpi object it has sent, the link from it to its BIM element:
+// the element's id (its GlobalId), the object it was written on (a copy carries it too, and is not
+// linked), and who owns the shape now ("bim": a real element, edited there; "shilpi": a shape).
+inline constexpr const char* kElementKey = "bim.element";
+inline constexpr const char* kSourceKey = "bim.source";
+inline constexpr const char* kOwnerKey = "bim.owner";
+
 // How the app gets SendToLapin an engine that holds the open file's model (`port` returns 0 when
 // there is none), and takes the model back afterwards. Without them Lapin's usual ports are tried.
 void setLapinHooks(std::function<int()> port, std::function<void()> done);

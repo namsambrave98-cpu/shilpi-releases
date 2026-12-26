@@ -22,7 +22,12 @@ Windows only. On a Surface the Intel/AMD build runs under Windows' emulation.
 - The `.ish` file holds the BIM model (a `.lapin` project) as `bim`. `.akr` is the older name of the same file.
 - Lapin edits a copy in the temporary folder. Shilpi takes it back on leaving the BIM screen, on saving,
   on closing, and when Lapin saves (Ctrl+S there saves an open `.ish` with it).
-- Undo in the BIM screen is Lapin's; undo in Shilpi never changes the BIM model.
+- Undo in the BIM screen is Lapin's; undo in Shilpi never changes the BIM model, except to take back a
+  `SendToLapin`: one Undo then reverses both sides, unless the model was changed in BIM since.
+- `SendToLapin` sends closed solids as STEP to the floor at their level (added if missing) and asks Lapin to
+  make walls, slabs, columns and beams real elements. Floors are never removed. The originals are hidden, not
+  deleted, and remember their element (`bim.element`). Meshes, open surfaces and blocks stay in 3D. Materials
+  and custom properties are not carried over yet.
 - What Lapin's New or Open shows when you leave the screen is what the file then holds.
 - Plans are a cut 1200 mm above each floor; only the lowest floor's layer starts on. They are not Lapin's
   drawings (no door swings or hatches): for those, use Lapin's own views and export.

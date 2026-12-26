@@ -222,6 +222,8 @@ struct CommandDef {
   std::vector<InputSpec> inputs;
   CommandFn run;
   bool modifiesDocument = true;
+  // It changes the BIM model too, so scripts give it the engine they work with and can take it back.
+  bool changesBim = false;
   // Commands that choose their prompts as they go: the next thing to ask, given the answers and
   // options so far; nullopt = run. `inputs` then only describes the usual path (help, tools).
   std::function<std::optional<InputSpec>(const Answers&)> next;

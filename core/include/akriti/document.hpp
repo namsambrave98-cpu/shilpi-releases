@@ -513,6 +513,9 @@ class Document {
   // BIM screen, so it is not part of this document's undo steps.
   const std::shared_ptr<const std::string>& bimModel() const { return bim_; }
   void setBimModel(std::string bytes);  // empty removes it
+  // The exception, for a step that changes both (SendToLapin): called inside a transaction before the
+  // model is set, undo and redo of that step carry the model too, unless it has been changed since.
+  void keepBimModelInStep();
   // Increases on every undo and redo.
   std::uint64_t restoreCounter() const { return restoreCounter_; }
   // Objects added in the open transaction that were made from another: its revision, and the number it
@@ -530,10 +533,15 @@ class Document {
   std::string summary() const;  // counted again only after a change
 
  private:
+  struct BimSwap {
+    std::shared_ptr<const std::string> to, from;  // put `to` back when the model still is `from`
+  };
   struct Step {
     std::string label;
     State before;
+    std::optional<BimSwap> bim{};
   };
+  void swapBim(Step& taken, Step& other);
   struct AutoTx;
   void followUp();                    // what depends on objects changed in the innermost transaction
   void touch();
@@ -564,6 +572,7 @@ class Document {
   std::uint64_t changeCounter_ = freshCounter();
   std::uint64_t contentCounter_ = freshCounter();
   std::shared_ptr<const std::string> bim_;
+  std::optional<std::shared_ptr<const std::string>> txBim_;  // set by keepBimModelInStep
   std::uint64_t restoreCounter_ = 0;
   mutable std::pair<std::uint64_t, std::string> summary_{0, {}};
   mutable ObjectMap specialOf_;                          // the objects special_ was gathered from
