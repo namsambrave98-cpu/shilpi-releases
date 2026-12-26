@@ -123,15 +123,16 @@ TEST_CASE("PlaceHole puts the curve on as drawn, not mirrored") {
   CHECK(inside(d, b, {8, 11, 2}));
 }
 
-TEST_CASE("Boss refuses a curve inside the solid") {
+TEST_CASE("Boss on a curve inside the solid cuts a hole there") {
   Document d;
   auto b = run(d, "Box 0,0,0 10,10,0 10")[0];
   auto c = run(d, "Circle 5,5,5 2")[0];
-  CHECK_THROWS(run(d, "Boss " + id(c) + " enter " + id(b) + " 0"));
-  CHECK(volume(d, b) == doctest::Approx(1000));
-  auto above = run(d, "Circle 5,5,20 2")[0];
+  run(d, "Boss " + id(c) + " enter " + id(b) + " 0");
+  // From the curve to one face of the box: half its height.
+  CHECK(volume(d, b) == doctest::Approx(1000 - kPi * 4 * 5).epsilon(1e-3));
+  auto above = run(d, "Circle 2,2,20 1")[0];
   run(d, "Boss " + id(above) + " enter " + id(b) + " 0");
-  CHECK(volume(d, b) == doctest::Approx(1000 + kPi * 4 * 10).epsilon(1e-3));
+  CHECK(volume(d, b) == doctest::Approx(1000 - kPi * 4 * 5 + kPi * 10).epsilon(1e-3));
 }
 
 TEST_CASE("MoveEdge and FoldFace keep a hole the right way round") {
