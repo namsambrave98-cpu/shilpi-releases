@@ -303,7 +303,24 @@ bool App::displayModeCommand(const std::string& line) {
     print(msg);
     return true;
   };
-  if (l == "zebra") return analysis(1, "Zebra stripes on. Smooth joins show unbroken stripes. ZebraOff turns them off.");
+  if (l == "zebra" || l.rfind("zebra ", 0) == 0) {
+    // Zebra [Horizontal|Vertical] [Thin|Medium|Thick|stripes]
+    float stripes = 14;
+    bool vertical = false;
+    std::stringstream ss(l.substr(5));
+    for (std::string w; ss >> w;) {
+      w = w.substr(w.find('=') == std::string::npos ? 0 : w.find('=') + 1);
+      if (w == "vertical") vertical = true;
+      else if (w == "thin") stripes = 28;
+      else if (w == "thick") stripes = 7;
+      else if (double n = std::atof(w.c_str()); n >= 2 && n <= 200) stripes = float(n);
+    }
+    const Vec3 across = vertical ? views_[activeView_].cam.cplane().xAxis : views_[activeView_].cam.cplane().normal();
+    for (auto& v : views_)
+      v.opt.analysisDir[0] = float(across.x), v.opt.analysisDir[1] = float(across.y), v.opt.analysisDir[2] = float(across.z),
+      v.opt.zebraStripes = stripes;
+    return analysis(1, "Zebra stripes on. Smooth joins show unbroken stripes. Zebra Vertical, Thin or Thick changes them; ZebraOff turns them off.");
+  }
   if (l == "zebraoff" || l == "emapoff") return analysis(0, "Surface analysis off");
   if (l == "emap") return analysis(2, "Environment map on. EMapOff turns it off.");
   if (l.rfind("curvatureanalysis", 0) == 0 && l != "curvatureanalysisoff") {
@@ -319,8 +336,33 @@ bool App::displayModeCommand(const std::string& line) {
     return analysis(4, buf);
   }
   if (l == "curvatureanalysisoff") return analysis(0, "Curvature colours off");
-  if (l == "draftangleanalysis")
-    return analysis(3, "Draft angle: green draws upwards (more than 3 degrees), blue is near vertical, red is undercut.");
+  if (l == "draftangleanalysis" || l.rfind("draftangleanalysis ", 0) == 0) {
+    // DraftAngleAnalysis [angle | low high] [Direction=X|Y|Z|CPlane]; the pull direction is the construction plane's.
+    const Plane cp = views_[activeView_].cam.cplane();
+    Vec3 pull = cp.normal();
+    std::vector<double> angles;
+    std::stringstream ss(l.substr(18));
+    for (std::string w; ss >> w;) {
+      w = w.substr(w.find('=') == std::string::npos ? 0 : w.find('=') + 1);
+      if (w == "x") pull = {1, 0, 0};
+      else if (w == "y") pull = {0, 1, 0};
+      else if (w == "z") pull = {0, 0, 1};
+      else if (char* end = nullptr; true) {
+        const double a = std::strtod(w.c_str(), &end);
+        if (end != w.c_str() && a > -90 && a < 90) angles.push_back(a);
+      }
+    }
+    const double low = angles.size() >= 2 ? std::min(angles[0], angles[1]) : angles.empty() ? -3 : -std::abs(angles[0]);
+    const double high = angles.size() >= 2 ? std::max(angles[0], angles[1]) : angles.empty() ? 3 : std::abs(angles[0]);
+    for (auto& v : views_)
+      v.opt.analysisDir[0] = float(pull.x), v.opt.analysisDir[1] = float(pull.y), v.opt.analysisDir[2] = float(pull.z),
+      v.opt.draftLow = float(low), v.opt.draftHigh = float(high);
+    char buf[200];
+    std::snprintf(buf, sizeof buf,
+                  "Draft angle: green is above %g degrees, blue from %g to %g, red is below (undercut). "
+                  "DraftAngleAnalysis <low> <high> changes the angles.", high, low, high);
+    return analysis(3, buf);
+  }
   if (l == "draftangleanalysisoff") return analysis(0, "Draft angle colours off");
   if (l == "showedges") {
     showNaked_ = true;
