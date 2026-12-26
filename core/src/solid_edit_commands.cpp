@@ -518,9 +518,17 @@ void registerSolidEditCommands(CommandRegistry& r) {
               const bool join = c.text(3) == "Yes" && isSolid(*c.doc().get(id));
               for (auto& f : hatching::region(c.shapes(0))) {
                 const TopoDS_Shape s = grown(f, flatPlane(TopoDS::Face(f)).normal(), body, c.number(2), join);
-                if (join && std::abs(geom::volume(s) - geom::volume(body)) <= std::abs(geom::volume(body)) * 1e-9)
-                  throw GeometryError("the curve lies inside the solid, so a boss would add nothing to it");
-                if (join) body = s;
+                if (join && std::abs(geom::volume(s) - geom::volume(body)) <= std::abs(geom::volume(body)) * 1e-9) {
+                  // Inside the solid there is nothing to add: as in Rhino, the same push cuts a hole.
+                  const TopoDS_Shape bar = grown(f, flatPlane(TopoDS::Face(f)).normal(), body, c.number(2), false);
+                  BRepAlgoAPI_Cut cut(body, bar);
+                  if (!cut.IsDone()) throw GeometryError("could not cut the hole");
+                  TopExp_Explorer left(cut.Shape(), TopAbs_SOLID);
+                  if (!left.More() || geom::volume(left.Current()) >= geom::volume(body) * (1 - 1e-9))
+                    throw GeometryError("the curve lies inside the solid, so a boss would add nothing to it");
+                  body = left.Current();
+                  c.print("The curve lies inside the solid, so a hole was cut instead");
+                } else if (join) body = s;
                 else c.addResult(freshShape(s, "boss"));
               }
               if (join) put(c, id, body, "boss");

@@ -123,15 +123,16 @@ TEST_CASE("PlaceHole puts the curve on as drawn, not mirrored") {
   CHECK(inside(d, b, {8, 11, 2}));
 }
 
-TEST_CASE("Boss refuses a curve inside the solid") {
+TEST_CASE("Boss on a curve inside the solid cuts a hole there") {
   Document d;
   auto b = run(d, "Box 0,0,0 10,10,0 10")[0];
   auto c = run(d, "Circle 5,5,5 2")[0];
-  CHECK_THROWS(run(d, "Boss " + id(c) + " enter " + id(b) + " 0"));
-  CHECK(volume(d, b) == doctest::Approx(1000));
-  auto above = run(d, "Circle 5,5,20 2")[0];
+  run(d, "Boss " + id(c) + " enter " + id(b) + " 0");
+  // From the curve to one face of the box: half its height.
+  CHECK(volume(d, b) == doctest::Approx(1000 - kPi * 4 * 5).epsilon(1e-3));
+  auto above = run(d, "Circle 2,2,20 1")[0];
   run(d, "Boss " + id(above) + " enter " + id(b) + " 0");
-  CHECK(volume(d, b) == doctest::Approx(1000 + kPi * 4 * 10).epsilon(1e-3));
+  CHECK(volume(d, b) == doctest::Approx(1000 - kPi * 4 * 5 + kPi * 10).epsilon(1e-3));
 }
 
 TEST_CASE("MoveEdge and FoldFace keep a hole the right way round") {
@@ -147,4 +148,14 @@ TEST_CASE("MoveEdge and FoldFace keep a hole the right way round") {
   CHECK(BRepCheck_Analyzer(d.get(b)->shape).IsValid());
   CHECK(volume(d, b) > hollow);
   CHECK(!inside(d, b, {10, 10, 5}));
+}
+
+TEST_CASE("Pipe with round ends on a tightly bent rail is one sound solid") {
+  Document d;
+  // A hook: the bend's radius is barely more than the pipe's.
+  auto rail = run(d, "InterpCrv 0,0,0 30,0,0 37,4,0 37,10,0 30,14,0 enter")[0];
+  auto out = run(d, "Pipe " + id(rail) + " enter Cap=Round 3");
+  REQUIRE(out.size() == 1);
+  const double len = geom::length(d.get(rail)->shape);
+  CHECK(volume(d, out[0]) == doctest::Approx(kPi * 9 * len + 4.0 / 3 * kPi * 27).epsilon(0.01));
 }

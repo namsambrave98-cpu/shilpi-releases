@@ -306,6 +306,8 @@ std::set<ObjectId> follow(Document& doc, const std::set<ObjectId>& changed, cons
         Object n = *o;
         auto link = std::make_shared<CaptiveLink>(k);
         n.shape = bent(k.shape, warp(k.rest, c->shape, k));
+        const bool was = TopExp_Explorer(o->shape, TopAbs_SOLID).More(), is = TopExp_Explorer(n.shape, TopAbs_SOLID).More();
+        if (print && was && !is) print("Object " + std::to_string(id) + " no longer closes in its cage: it is now surfaces, not a solid");
         n.names = nameFresh(n.shape, nextTag("cage"));
         link->made = n.shape, n.captive = link;
         doc.replace(id, n);

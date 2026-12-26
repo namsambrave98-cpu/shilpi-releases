@@ -560,6 +560,18 @@ TEST_CASE("Fifth set: Drape, OrientOnSrf, ArraySrf") {
   CHECK(arr.size() == 6);
 }
 
+TEST_CASE("A long part bent half way round follows the true curve") {
+  Document d;
+  auto bar = run1(d, "Box 0,0 200,10 10");
+  CommandSession::runLine(d, "Bend " + ref(bar) + " enter 0,0,0 200,0,0 180");
+  REQUIRE(kind(d, bar) == GeomKind::Solid);
+  // The spine lies along one corner, so the section's middle runs 5 mm inside its arc.
+  CHECK(geom::volume(d.get(bar)->shape) == doctest::Approx(200 * 100 - M_PI * 5 * 100).epsilon(2e-5));
+  const double R = 200 / M_PI;
+  for (double a : {0.2, 0.9, 1.7, 2.6})
+    CHECK(geom::distance(d.get(bar)->shape, geom::point({R * std::sin(a), R * (1 - std::cos(a)), 5}).shape) < 0.005);
+}
+
 TEST_CASE("Space warps: Twist, Taper, Bend, Flow, FlowAlongSrf") {
   Document d;
   auto bx = run1(d, "Box -10,-10,0 10,10 100");

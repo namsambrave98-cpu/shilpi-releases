@@ -3846,6 +3846,155 @@ void refineCurve(Handle(Geom_BSplineCurve)& bc, int minSpans) {
   for (std::size_t i = 0; i < add.size(); ++i) nk(int(i) + 1) = add[i], nm(int(i) + 1) = 1;
   bc->InsertKnots(nk, nm);
 }
+// The B-spline basis functions that are not zero at u: the first one's index (from 0) and their values.
+int basisAt(const TColStd_Array1OfReal& k, int degree, int poles, double u, double* N) {
+  int lo = degree, hi = poles;   // the span: k[lo] <= u < k[lo + 1]
+  while (hi - lo > 1) {
+    const int mid = (lo + hi) / 2;
+    (u < k(k.Lower() + mid) ? hi : lo) = mid;
+  }
+  double left[32], right[32];
+  N[0] = 1;
+  for (int j = 1; j <= degree; ++j) {
+    left[j] = u - k(k.Lower() + lo + 1 - j), right[j] = k(k.Lower() + lo + j) - u;
+    double saved = 0;
+    for (int r = 0; r < j; ++r) {
+      const double t = N[r] / (right[r + 1] + left[j - r]);
+      N[r] = saved + right[r + 1] * t;
+      saved = left[j - r] * t;
+    }
+    N[j] = saved;
+  }
+  return lo - degree;
+}
+// Where each pole has its say: the knot averages.
+std::vector<double> greville(const TColStd_Array1OfReal& k, int degree, int poles) {
+  std::vector<double> u(static_cast<std::size_t>(poles), 0.0);
+  for (int i = 0; i < poles; ++i) {
+    for (int j = 1; j <= degree; ++j) u[std::size_t(i)] += k(k.Lower() + i + j);
+    u[std::size_t(i)] /= degree;
+  }
+  return u;
+}
+// The poles that make a curve with these knots and weights go through the points at u. Each row of
+// `through` is one point; it is overwritten by the poles. False when the system has no answer.
+bool solvePoles(const TColStd_Array1OfReal& k, int degree, const std::vector<double>& w, const std::vector<double>& u,
+                std::vector<std::vector<Vec3>>& through) {
+  const int n = int(w.size());
+  std::vector<std::vector<double>> a(static_cast<std::size_t>(n), std::vector<double>(std::size_t(n), 0.0));
+  for (int r = 0; r < n; ++r) {
+    double N[32];
+    const int first = basisAt(k, degree, n, u[std::size_t(r)], N);
+    double sum = 0;
+    for (int j = 0; j <= degree; ++j) sum += N[j] * w[std::size_t(first + j)];
+    for (int j = 0; j <= degree; ++j) a[std::size_t(r)][std::size_t(first + j)] = N[j] * w[std::size_t(first + j)] / sum;
+  }
+  // The matrix is banded and totally positive, so elimination needs no pivoting.
+  for (int c = 0; c < n; ++c) {
+    const double d = a[std::size_t(c)][std::size_t(c)];
+    if (std::abs(d) < 1e-12) return false;
+    for (int r = c + 1; r < std::min(n, c + degree + 1); ++r) {
+      const double f = a[std::size_t(r)][std::size_t(c)] / d;
+      if (f == 0) continue;
+      for (int j = c; j < std::min(n, c + degree + 1); ++j) a[std::size_t(r)][std::size_t(j)] -= f * a[std::size_t(c)][std::size_t(j)];
+      for (std::size_t m = 0; m < through[std::size_t(r)].size(); ++m)
+        through[std::size_t(r)][m] = through[std::size_t(r)][m] - through[std::size_t(c)][m] * f;
+    }
+  }
+  for (int r = n - 1; r >= 0; --r)
+    for (std::size_t m = 0; m < through[std::size_t(r)].size(); ++m) {
+      Vec3 v = through[std::size_t(r)][m];
+      for (int j = r + 1; j < std::min(n, r + degree + 1); ++j) v = v - through[std::size_t(j)][m] * a[std::size_t(r)][std::size_t(j)];
+      through[std::size_t(r)][m] = v * (1.0 / a[std::size_t(r)][std::size_t(r)]);
+    }
+  return true;
+}
+// Places to measure at: two in each span.
+std::vector<double> between(const TColStd_Array1OfReal& knots) {
+  std::vector<double> u;
+  for (int i = knots.Lower(); i < knots.Upper(); ++i)
+    for (double f : {0.3, 0.75}) u.push_back(knots(i) + (knots(i + 1) - knots(i)) * f);
+  return u;
+}
+
+// Bend a curve: its poles moved, or poles that pass through the bent points, whichever is closer to
+// the true shape (returned). Sharp changes in the warp favour the first, smooth ones the second.
+double warpSpline(Handle(Geom_BSplineCurve)& bc, const Warp& warp) {
+  if (bc->IsPeriodic()) bc->SetNotPeriodic();
+  const int n = bc->NbPoles(), degree = bc->Degree();
+  TColStd_Array1OfReal knots(1, bc->NbKnots()), flat(1, n + degree + 1);
+  bc->Knots(knots);
+  bc->KnotSequence(flat);
+  const auto at = between(knots);
+  auto error = [&](const Handle(Geom_BSplineCurve)& c) {
+    double e = 0;
+    for (double u : at) e = std::max(e, (toVec(c->Value(u)) - warp(toVec(bc->Value(u)))).length());
+    return e;
+  };
+  Handle(Geom_BSplineCurve) moved = Handle(Geom_BSplineCurve)::DownCast(bc->Copy());
+  for (int i = 1; i <= n; ++i) moved->SetPole(i, P(warp(toVec(bc->Pole(i)))));
+  double best = error(moved);
+  std::vector<double> w(static_cast<std::size_t>(n)), u = greville(flat, degree, n);
+  std::vector<std::vector<Vec3>> d(static_cast<std::size_t>(n));
+  for (int i = 0; i < n; ++i) w[std::size_t(i)] = bc->Weight(i + 1), d[std::size_t(i)] = {warp(toVec(bc->Value(u[std::size_t(i)])))};
+  if (solvePoles(flat, degree, w, u, d)) {
+    Handle(Geom_BSplineCurve) through = Handle(Geom_BSplineCurve)::DownCast(bc->Copy());
+    for (int i = 0; i < n; ++i) through->SetPole(i + 1, P(d[std::size_t(i)][0]));
+    if (const double e = error(through); e < best) best = e, moved = through;
+  }
+  bc = moved;
+  return best;
+}
+
+double warpSpline(Handle(Geom_BSplineSurface)& bs, const Warp& warp) {
+  if (bs->IsUPeriodic()) bs->SetUNotPeriodic();
+  if (bs->IsVPeriodic()) bs->SetVNotPeriodic();
+  const int nu = bs->NbUPoles(), nv = bs->NbVPoles(), du = bs->UDegree(), dv = bs->VDegree();
+  TColStd_Array1OfReal uk(1, bs->NbUKnots()), vk(1, bs->NbVKnots()), uf(1, nu + du + 1), vf(1, nv + dv + 1);
+  bs->UKnots(uk), bs->VKnots(vk), bs->UKnotSequence(uf), bs->VKnotSequence(vf);
+  const auto au = between(uk), av = between(vk);
+  std::vector<Vec3> truth;
+  for (double u : au)
+    for (double v : av) truth.push_back(warp(toVec(bs->Value(u, v))));
+  auto error = [&](const Handle(Geom_BSplineSurface)& s) {
+    double e = 0;
+    std::size_t k = 0;
+    for (double u : au)
+      for (double v : av) e = std::max(e, (toVec(s->Value(u, v)) - truth[k++]).length());
+    return e;
+  };
+  Handle(Geom_BSplineSurface) moved = Handle(Geom_BSplineSurface)::DownCast(bs->Copy());
+  for (int i = 1; i <= nu; ++i)
+    for (int j = 1; j <= nv; ++j) moved->SetPole(i, j, P(warp(toVec(bs->Pole(i, j)))));
+  double best = error(moved);
+  // Through the points: one direction at a time, which holds when the weights are a product.
+  std::vector<double> wu(static_cast<std::size_t>(nu)), wv(static_cast<std::size_t>(nv));
+  for (int i = 0; i < nu; ++i) wu[std::size_t(i)] = bs->Weight(i + 1, 1);
+  for (int j = 0; j < nv; ++j) wv[std::size_t(j)] = bs->Weight(1, j + 1) / bs->Weight(1, 1);
+  bool product = true;
+  for (int i = 0; i < nu && product; ++i)
+    for (int j = 0; j < nv; ++j)
+      product = product && std::abs(bs->Weight(i + 1, j + 1) - wu[std::size_t(i)] * wv[std::size_t(j)]) < 1e-9;
+  if (product) {
+    const auto u = greville(uf, du, nu), v = greville(vf, dv, nv);
+    std::vector<std::vector<Vec3>> d(static_cast<std::size_t>(nu), std::vector<Vec3>(static_cast<std::size_t>(nv)));
+    for (int i = 0; i < nu; ++i)
+      for (int j = 0; j < nv; ++j) d[std::size_t(i)][std::size_t(j)] = warp(toVec(bs->Value(u[std::size_t(i)], v[std::size_t(j)])));
+    bool ok = solvePoles(uf, du, wu, u, d);
+    std::vector<std::vector<Vec3>> t(static_cast<std::size_t>(nv), std::vector<Vec3>(static_cast<std::size_t>(nu)));
+    for (int i = 0; i < nu; ++i)
+      for (int j = 0; j < nv; ++j) t[std::size_t(j)][std::size_t(i)] = d[std::size_t(i)][std::size_t(j)];
+    ok = ok && solvePoles(vf, dv, wv, v, t);
+    if (ok) {
+      Handle(Geom_BSplineSurface) through = Handle(Geom_BSplineSurface)::DownCast(bs->Copy());
+      for (int i = 0; i < nu; ++i)
+        for (int j = 0; j < nv; ++j) through->SetPole(i + 1, j + 1, P(t[std::size_t(j)][std::size_t(i)]));
+      if (const double e = error(through); e < best) best = e, moved = through;
+    }
+  }
+  bs = moved;
+  return best;
+}
 }  // namespace
 
 TopoDS_Shape deform(const TopoDS_Shape& s, const Warp& warp, int minSpans) {
@@ -3868,6 +4017,9 @@ TopoDS_Shape deform(const TopoDS_Shape& s, const Warp& warp, int minSpans) {
   // NURBS-convert the whole shape so every face's trims stay consistent with its new surface.
   BRepBuilderAPI_NurbsConvert nc(s, true);
   TopoDS_Shape ns = nc.Shape();
+  Bnd_Box box;
+  BRepBndLib::Add(s, box);
+  const double size = std::sqrt(box.SquareExtent()), close = std::max(1e-3, size * 2e-5);
   // Curves on their own: one stays one, curves that meet end to end become one wire.
   auto curves = [&](const TopoDS_Shape& part) -> TopoDS_Shape {
     if (part.ShapeType() == TopAbs_VERTEX)
@@ -3876,10 +4028,15 @@ TopoDS_Shape deform(const TopoDS_Shape& s, const Warp& warp, int minSpans) {
     std::vector<TopoDS_Edge> edges;
     for (TopExp_Explorer e(part, TopAbs_EDGE); e.More(); e.Next()) {
       TopoDS_Edge ed = TopoDS::Edge(e.Current());
-      auto bc = edgeNurbs(ed);
-      if (bc.IsNull()) continue;
-      refineCurve(bc, 2 * minSpans);
-      for (int i = 1; i <= bc->NbPoles(); ++i) bc->SetPole(i, P(warp(toVec(bc->Pole(i)))));
+      const auto whole = edgeNurbs(ed);
+      if (whole.IsNull()) continue;
+      // More knots until the bent curve is as close as the object's size asks.
+      Handle(Geom_BSplineCurve) bc;
+      for (int spans = 2 * minSpans;; spans *= 2) {
+        bc = Handle(Geom_BSplineCurve)::DownCast(whole->Copy());
+        refineCurve(bc, spans);
+        if (warpSpline(bc, warp) <= close || spans >= 8 * minSpans) break;
+      }
       TopoDS_Edge ne = BRepBuilderAPI_MakeEdge(bc).Edge();
       if (ed.Orientation() == TopAbs_REVERSED) ne.Reverse();
       edges.push_back(ne);
@@ -3895,9 +4052,6 @@ TopoDS_Shape deform(const TopoDS_Shape& s, const Warp& warp, int minSpans) {
     return comp;
   };
   if (!TopExp_Explorer(ns, TopAbs_FACE).More()) return curves(ns);
-  Bnd_Box box;
-  BRepBndLib::Add(s, box);
-  double size = std::sqrt(box.SquareExtent());
   Remake remake;
   remake.tol = std::max(1e-4, size * 1e-5);
   remake.loose = curves;
@@ -3908,10 +4062,13 @@ TopoDS_Shape deform(const TopoDS_Shape& s, const Warp& warp, int minSpans) {
     require(!bs.IsNull(), "a face could not be turned into NURBS");
     bs = Handle(Geom_BSplineSurface)::DownCast(bs->Copy());
     if (!loc.IsIdentity()) bs->Transform(loc.Transformation());
-    refineSurface(bs, minSpans);
-    for (int i = 1; i <= bs->NbUPoles(); ++i)
-      for (int j = 1; j <= bs->NbVPoles(); ++j) bs->SetPole(i, j, P(warp(toVec(bs->Pole(i, j)))));
-    return retrimOn(f, bs, 1, 0, 1, 0);
+    Handle(Geom_BSplineSurface) bent;
+    for (int spans = minSpans;; spans *= 2) {
+      bent = Handle(Geom_BSplineSurface)::DownCast(bs->Copy());
+      refineSurface(bent, spans);
+      if (warpSpline(bent, warp) <= close || spans >= 4 * minSpans) break;
+    }
+    return retrimOn(f, bent, 1, 0, 1, 0);
   };
   return remake(ns);
 }
