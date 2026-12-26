@@ -57,7 +57,7 @@ TEST_CASE("BIM in a script: walls and a door, one undo, saved in the .ish file" 
   CHECK(found.dump().find("bim.architecture.addDoor(") != std::string::npos);
 
   const std::string one = *h.doc().bimModel();
-  r = run(t, "const [wall] = bim.objects({class:'IfcWall'}); bim.architecture.addDoor({wallId: wall.id, along: 2.5}); return bim.model()");
+  r = run(t, "const [wall] = bim.objects({class:'IfcWall'}); bim.architecture.addDoor({wallId: wall.id, along: 2.5, width: 0.8, height: 1.2}); return bim.model()");
   INFO(r.dump());
   CHECK(r["result"]["elements"].value("IfcDoor", 0) == 1);
   CHECK(*h.doc().bimModel() != one);
