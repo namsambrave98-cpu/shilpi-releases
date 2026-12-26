@@ -1,6 +1,7 @@
 # Changes
 
 ## Next
+- Added: double-click a SubD edge to pick its whole loop, also while a command asks for edges.
 - Fixed: MergeFaces, MergeCoplanarFace and MergeAllCoplanarFaces keep a SubD a SubD (they made surfaces of it).
 - Added: 3DFace with Chain=Yes goes on face after face, all one mesh.
 - Fixed: a SubD shown flat (SubDDisplayToggle) is still cut, joined and built from as its smooth surface.
