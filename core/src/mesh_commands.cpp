@@ -455,16 +455,53 @@ void registerFromCurves(CommandRegistry& r) {
   {
     auto last = keyed(pt("Fourth corner (Enter: a triangle)"), "d");
     last.minCount = 0;
-    add(r, flow({"3DFace", {}, "One mesh face by three or four corners", "Mesh", Persona::All,
-                 {keyed(pt("First corner"), "a"), keyed(pt("Second corner"), "b"), keyed(pt("Third corner"), "c"), last}, [](CommandContext& c) {
-                   auto a = c.a();
-                   Mesh m;
-                   m.v = {a.point("a"), a.point("b"), a.point("c")};
-                   m.f.push_back({0, 1, 2});
-                   if (a.isPoint("d")) m.v.push_back(a.point("d")), m.f[0] = {0, 1, 2, 3};
-                   if (mesh::area(m) < 1e-12) throw GeometryError("the corners must not lie on one line");
-                   c.addResult(fresh(m));
-                 }}));
+    auto def = flow({"3DFace", {}, "One mesh face by three or four corners; Chain=Yes goes on face after face", "Mesh", Persona::All,
+                     {keyed(pt("First corner"), "a"), keyed(pt("Second corner"), "b"),
+                      keyed(pt("Third corner"), "c"), last}, [](CommandContext& c) {
+                       auto a = c.a();
+                       Mesh m;
+                       m.v = {a.point("a"), a.point("b"), a.point("c")};
+                       m.f.push_back({0, 1, 2});
+                       if (a.isPoint("d")) m.v.push_back(a.point("d")), m.f[0] = {0, 1, 2, 3};
+                       // The edge the next face goes on from, turned so that both faces look the same way.
+                       int p = a.isPoint("d") ? 3 : 0, q = 2;
+                       for (int k = 0; a.on("Chain") && a.isPoint("e" + std::to_string(k)); ++k) {
+                         const std::string f = "f" + std::to_string(k);
+                         const int e = int(m.v.size());
+                         m.v.push_back(a.point("e" + std::to_string(k)));
+                         if (a.isPoint(f)) {
+                           m.v.push_back(a.point(f));
+                           m.f.push_back({p, q, e, e + 1});
+                           p = e + 1, q = e;
+                         } else {
+                           m.f.push_back({p, q, e});
+                           q = e;
+                         }
+                       }
+                       if (mesh::area(m) < 1e-12) throw GeometryError("the corners must not lie on one line");
+                       c.addResult(fresh(m));
+                     }}, {OptionSpec::toggle("Chain", false)});
+    def.next = [inputs = def.inputs](const Answers& a) -> std::optional<InputSpec> {
+      for (const auto& in : inputs)
+        if (!a.has(in.key)) return in;
+      if (!a.on("Chain")) return std::nullopt;
+      for (int k = 0; k < 10000; ++k) {
+        const std::string e = "e" + std::to_string(k), f = "f" + std::to_string(k);
+        if (!a.has(e)) {
+          auto in = keyed(pt("Next face: third corner (Enter: done)"), e);
+          in.minCount = 0, in.options = inputs[0].options;
+          return in;
+        }
+        if (!a.isPoint(e)) return std::nullopt;
+        if (!a.has(f)) {
+          auto in = keyed(pt("Next face: fourth corner (Enter: a triangle)"), f);
+          in.minCount = 0;
+          return in;
+        }
+      }
+      return std::nullopt;
+    };
+    add(r, std::move(def));
   }
 }
 

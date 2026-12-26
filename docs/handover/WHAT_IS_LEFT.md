@@ -324,7 +324,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - Bridge, Stitch, ToSubD, QuadRemesh, SubDLoft, the SubD sweeps, Mesh, ReduceMesh and mesh booleans have no preview (MultiPipe, OffsetMesh, ExtrudeMesh, Weld and ShrinkWrap have one now) [Medium] - core/src/mesh_cmd.hpp, `flow`
 - SubDCrease is on or off; soft creases (0 to 100 %) are missing in the data, the surface and the file format [High] - core/include/akriti/subd.hpp
 - SubD and mesh primitives: Diameter, BothSides and Center now; Diagonal, Cube, 3Point, Vertical, 2Point and sphere styles are missing [Medium] - core/src/mesh_commands.cpp
-- 3DFace makes one mesh face and ends; SubD output, Append, Chain, FromEdge and a preview are missing [High] - core/src/mesh_commands.cpp
+- 3DFace: Chain now; SubD output, Append, FromEdge and a preview are missing [Medium] - core/src/mesh_commands.cpp
 - ToSubD: creases by fold angle or by weld now; control points or passing through cannot be chosen, and solids are always remeshed [Medium] - core/src/subd_commands.cpp
 - Bridge: rows of open edges work now; Straightness, flip, seam, Join=No and a preview are missing [High] - core/src/subd_commands.cpp
 - Inset: solids and surfaces, and a distance by two points [High] - core/src/subd_commands.cpp
