@@ -660,8 +660,8 @@ void App::handleKeys() {
     if (other) ctrlClean_ = false;
   }
   ctrlTapped_ = ctrlReleased && ctrlClean_ && ImGui::GetTime() - ctrlDownAt_ < 0.35;
-  // A gumball being dragged takes what is typed.
-  if (gumballDragKeys()) return;
+  // A gumball or objects being dragged take what is typed.
+  if (gumballDragKeys() || objectDragKeys()) return;
 
   // Typing goes to the command line unless another box has the keys.
   const bool otherBox = io.WantTextInput && !cmdActive_;

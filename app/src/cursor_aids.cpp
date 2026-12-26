@@ -474,7 +474,46 @@ void App::updateObjectDrag() {
     objDrag_.lift = false;
   }
   if (altTapped_) objDrag_.copy = !objDrag_.copy;
-  objDrag_.delta = (hoverSnap_.point - objDrag_.base) * (hoverSnap_.snapped ? 1 : dragStrength_ / 100);
+  Vec3 d = (hoverSnap_.point - objDrag_.base) * (hoverSnap_.snapped ? 1 : dragStrength_ / 100);
+  // A typed angle holds the direction in the construction plane, a typed distance the length.
+  if (objDrag_.angle) {
+    const Plane cp = views_[objDrag_.view].cam.cplane();
+    const double a = *objDrag_.angle * 3.14159265358979323846 / 180;
+    const Vec3 way = cp.xAxis * std::cos(a) + cp.yAxis * std::sin(a);
+    d = way * d.dot(way);
+  }
+  if (objDrag_.length && d.length() > 1e-12) d = d.normalized() * *objDrag_.length;
+  objDrag_.delta = d;
+}
+
+// While objects are dragged, a number and Enter hold the distance, <45 and Enter the angle.
+bool App::objectDragKeys() {
+  if (!objDrag_.active) return false;
+  ImGuiIO& io = ImGui::GetIO();
+  for (ImWchar c : io.InputQueueCharacters)
+    if (c < 128 && c != ' ' && std::isprint(int(c))) objDrag_.typing += char(c);
+  io.InputQueueCharacters.resize(0);
+  const bool enter = ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false) || ImGui::IsKeyPressed(ImGuiKey_Space, false);
+  if (ImGui::IsKeyPressed(ImGuiKey_Backspace) && !objDrag_.typing.empty()) objDrag_.typing.pop_back();
+  if (!enter) return true;
+  const bool angle = !objDrag_.typing.empty() && objDrag_.typing[0] == '<';
+  const std::string text = objDrag_.typing.substr(angle ? 1 : 0);
+  objDrag_.typing.clear();
+  double value = 0;
+  char* end = nullptr;
+  if (text.empty()) (angle ? objDrag_.angle : objDrag_.length).reset();
+  else if (angle) {
+    value = std::strtod(text.c_str(), &end);
+    if (*end) return print("Type a number"), true;
+    objDrag_.angle = value;
+  } else if (parseLengthText(text, doc_.state().units, value)) {
+    objDrag_.length = value;
+  } else {
+    return print("Type a number"), true;
+  }
+  updateObjectDrag();
+  if (!text.empty()) print((angle ? "Angle held at " : "Distance held at ") + text + ". Release to move.");
+  return true;
 }
 
 void App::finishObjectDrag() {

@@ -373,7 +373,8 @@ class App {
   void modelAidSettings(const std::function<void(const char*, bool&)>& flag, const std::function<void(const char*, double&)>& number);
   void gumballFrame(const ViewPanel& v, Vec3& centre, Vec3 (&axes)[3]);  // where the alignment puts it
   void gumballBegin(int handle, ImVec2 mouse, int view);
-  bool gumballDragKeys();              // true while a drag takes the typing
+  bool gumballDragKeys();
+  bool objectDragKeys();              // true while a drag takes the typing
   void gumballExtrude(const Vec3& delta, bool both, bool open, bool copy);
   void gumballCut(double distance, bool both, bool boss);
   bool extrudeSolidFaces(const Vec3& delta);
@@ -390,6 +391,8 @@ class App {
     ObjectId hit = kNoObject;
     Vec3 base, delta;
     std::vector<ObjectId> ids;
+    std::optional<double> length, angle;   // typed while dragging
+    std::string typing;
   };
   struct AidsKey {  // while this stays the same, the aids set for one point stay
     const void* command = nullptr;

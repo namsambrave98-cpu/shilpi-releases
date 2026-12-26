@@ -269,7 +269,6 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 ### Medium
 
 - A pasted macro of several commands runs only when split by semicolons [Medium] - core/src/commands.cpp; app/src/options.cpp, `runMacro`; a translator is in app/src/rhino_keys.cpp
-- Typed distances and angles while dragging an object are taken as commands [Medium] - app/src/app.cpp, `submitInput`
 - No kind filters (crv, srf, edge) at an object prompt [Medium] - core/src/commands.cpp
 - Grid snap spacing is in mm and one value for the program, not in the file's unit and per view; there is no page for grid lines [Medium] - app/src/options.cpp
 - Angle tolerance is missing [Medium] - core/include/akriti/document.hpp
