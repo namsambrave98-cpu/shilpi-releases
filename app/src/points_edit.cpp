@@ -117,6 +117,14 @@ bool App::pointsCommand(const std::string& line) {
     print("Pick a control point first (PointsOn shows them)");
     return true;
   }
+  // With nothing picked, ask for the objects: click them, then Enter.
+  if ((l == "pointson" || l == "editpton" || l == "solidpton") && doc_.selection().empty()) {
+    wantPoints_ = l;
+    print(std::string("Click the ") + (l == "editpton" ? "curves" : l == "solidpton" ? "solids or polysurfaces" : "objects") +
+          " to show points for, then press Enter. Esc stops.");
+    return true;
+  }
+  wantPoints_.clear();
   if (l == "editpton") {
     int n = 0;
     for (auto id : doc_.selection())

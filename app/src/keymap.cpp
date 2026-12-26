@@ -742,6 +742,9 @@ void App::handleKeys() {
       zoomWindow_ = false;
     } else if (session_.status() == CommandSession::Status::Collecting) {
       session_.cancel();
+    } else if (!wantPoints_.empty()) {
+      wantPoints_.clear();
+      doc_.clearSelection();
     } else if (!otherBox) {
       if (!cpSel_.empty()) cpSel_.clear();
       else if (!pointsOn_.empty()) pointsCommand("PointsOff");

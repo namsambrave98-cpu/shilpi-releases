@@ -467,6 +467,13 @@ void App::remember(const std::string& line) {
 }
 
 void App::repeatLast() {
+  // Enter after clicking the objects that PointsOn asked for.
+  if (!wantPoints_.empty()) {
+    const std::string command = std::exchange(wantPoints_, {});
+    if (doc_.selection().empty()) print("Nothing picked");
+    else pointsCommand(command);
+    return;
+  }
   if (!lastRun_.empty()) startCommand(lastRun_);
   else if (!session_.lastCommandName().empty() && !listed(prefs_.neverRepeat, session_.lastCommandName())) startCommand(session_.lastCommandName());
 }
