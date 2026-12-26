@@ -37,7 +37,7 @@ esac
   done < "$W/dirs"
 } > "$W/files.nsh"
 {
-  (cd "$W/app" && find . -type f | sed 's|^\./||' | sort) | while IFS= read -r f; do printf 'Delete "$INSTDIR\\%s"\n' "$(printf '%s' "$f" | tr / '\\')"; done
+  (cd "$W/app" && find . -type f | sed 's|^\./||' | grep -v '^bim/' | sort) | while IFS= read -r f; do printf 'Delete "$INSTDIR\\%s"\n' "$(printf '%s' "$f" | tr / '\\')"; done
   sort -r "$W/dirs" | while IFS= read -r d; do printf 'RMDir "$INSTDIR\\%s"\n' "$(printf '%s' "$d" | tr / '\\')"; done
 } > "$W/unfiles.nsh"
 cp "$HERE/shilpi.nsi" "$W/"

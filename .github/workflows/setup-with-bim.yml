@@ -39,6 +39,8 @@ jobs:
           path: build/occt8-win
           key: ${{ steps.occt.outputs.cache-primary-key }}
       - name: Build Shilpi
+        env:
+          NOTES: BIM mode, .ish files and many new command options.
         run: OCCT_DIR="$PWD/build/occt8-win" bash tools/release/release.sh x64 "$PWD/out"
       - name: One setup with BIM inside
         env:
@@ -57,7 +59,10 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: Shilpi-with-BIM-Intel-AMD
-          path: setup/*.exe
+          path: |
+            setup/*.exe
+            out/Shilpi-Setup-*.exe
+            out/latest*.json
 
   surface:
     runs-on: ubuntu-24.04
@@ -101,6 +106,8 @@ jobs:
             build/woa/wgpu-native-woa
           key: ${{ steps.deps.outputs.cache-primary-key }}
       - name: Build Shilpi
+        env:
+          NOTES: BIM mode, .ish files and many new command options.
         run: OCCT_DIR="$PWD/build/woa/occt-install" WGPU_DIR="$PWD/build/woa/wgpu-native-woa" bash tools/release/release.sh arm64 "$PWD/out"
       - name: One setup with BIM inside
         env:
@@ -119,4 +126,25 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: Shilpi-with-BIM-Surface
-          path: setup/*.exe
+          path: |
+            setup/*.exe
+            out/Shilpi-Setup-*.exe
+            out/latest*.json
+
+  # A draft only: nobody outside the repository sees it until the owner publishes it.
+  draft:
+    needs: [intel-amd, surface]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { path: files, pattern: Shilpi-with-BIM-*, merge-multiple: true }
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp cmake/patches/occt_v8_0_0_mingw_arm64.patch files/
+          find files -type f -exec ls -l {} +
+          gh release create v0.5.1 --draft --target "$GITHUB_SHA" --title "Shilpi 0.5.1" \
+            --notes-file docs/release-notes-0.5.1.md $(find files -type f)

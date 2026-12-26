@@ -1,6 +1,8 @@
 # Changes
 
 ## Next
+
+## 0.5.1 (26 Dec 2026)
 - Changed: CurvatureGraph draws every curve to one scale, so curves can be compared; Scale= and Density= set it.
 - Added: ShowEdges with objects selected shows only theirs.
 - Added: Ctrl+Shift+drag picks the faces in the box (edges or vertices when faces are filtered off).
