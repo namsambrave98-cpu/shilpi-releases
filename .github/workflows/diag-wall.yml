@@ -1,0 +1,38 @@
+# Temporary: runs tools/diag/wall.mjs against the pinned Lapin engine. Removed with the fix.
+name: wall diag
+on:
+  push:
+    branches: [feature/bim-groundwork]
+    paths: [tools/diag/**, .github/workflows/diag-wall.yml]
+jobs:
+  diag:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: 10.0.x }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Start Lapin's engine
+        env:
+          CXXFLAGS: -Wno-error=stringop-overflow   # manifold under this runner's newer g++
+        run: |
+          git clone -q --filter=blob:none https://github.com/Ciuntuc-BIM-Studio/lapin "$RUNNER_TEMP/lapin"
+          cd "$RUNNER_TEMP/lapin"
+          git checkout -q "$(cat "$GITHUB_WORKSPACE/lapin-addon/PIN" | tr -d ' \r\n')"
+          dotnet build engine/Lapin.slnx -c Release -v q -nologo
+          node -e "import('./scripts/product.mjs').then(m => console.log(JSON.stringify(m.resolveProduct('.', 'lapin'))))" > product.json
+          nohup dotnet engine/src/Host/Lapin.Host/bin/Release/net10.0/Lapin.Host.dll --product product.json \
+            --modules-dir engine/artifacts/modules --user-dir "$RUNNER_TEMP/lapin-user" --port 47810 > "$RUNNER_TEMP/lapin.log" 2>&1 &
+          for i in $(seq 60); do curl -sf http://127.0.0.1:47810/health && break; sleep 1; done
+          curl -sf http://127.0.0.1:47810/health || { cat "$RUNNER_TEMP/lapin.log"; exit 1; }
+          # The same engine laid out as in the add-on, for the AI tools to start by themselves.
+          bim="$RUNNER_TEMP/shilpi-bim"
+          mkdir -p "$bim/resources/modules"
+          cp product.json "$bim/resources/product.json"
+          cp -r engine/artifacts/modules/. "$bim/resources/modules/"
+          printf '#!/bin/sh\nexec dotnet %s "$@"\n' "$PWD/engine/src/Host/Lapin.Host/bin/Release/net10.0/Lapin.Host.dll" > "$bim/lapin-host"
+          chmod +x "$bim/lapin-host"
+          echo "SHILPI_BIM=$bim" >> "$GITHUB_ENV"
+      - run: node tools/diag/wall.mjs
