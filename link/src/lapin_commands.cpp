@@ -4,16 +4,13 @@
 #include <akriti/bim.hpp>
 #include <akriti/bim_view.hpp>
 #include <akriti/commands.hpp>
-#include <akriti/io.hpp>
 #include <akriti/units.hpp>
 
-#include <BRepBuilderAPI_Transform.hxx>
 #include <BRepMesh_IncrementalMesh.hxx>
 #include <BRep_Tool.hxx>
 #include <Poly_Triangulation.hxx>
 #include <TopExp_Explorer.hxx>
 #include <TopoDS.hxx>
-#include <gp_Trsf.hxx>
 
 #include <nlohmann/json.hpp>
 
@@ -21,40 +18,23 @@
 #include <array>
 #include <cmath>
 #include <cstdlib>
-#include <filesystem>
-#include <fstream>
+#include <iomanip>
 #include <iterator>
+#include <locale>
 #include <map>
 #include <mutex>
 #include <random>
 #include <set>
+#include <sstream>
 #include <stdexcept>
 
 namespace ak::link {
 namespace {
 
-namespace fs = std::filesystem;
 using json = nlohmann::json;
 
 std::function<int()> gPort;
 std::function<void()> gDone;
-
-// A file in the system's temporary folder that goes away again.
-struct TempFile {
-  fs::path path;
-  explicit TempFile(const char* ending) {
-    std::random_device rd;
-    path = fs::temp_directory_path() / ("shilpi-lapin-" + std::to_string(rd()) + std::to_string(rd()) + ending);
-  }
-  ~TempFile() {
-    std::error_code ec;
-    fs::remove(path, ec);
-  }
-  std::string utf8() const {
-    const auto u = path.u8string();
-    return {u.begin(), u.end()};
-  }
-};
 
 bool hasBody(const Object& o) {
   const auto k = o.kind();
@@ -118,26 +98,32 @@ std::string notSendable(const Object& o) {
   return {};
 }
 
-// One object as a STEP file in millimetres, base64.
+// One object as a STEP file in millimetres, base64: its triangles as a faceted solid. Lapin's reader
+// draws every such face, which it cannot for some curved surfaces (a sphere's), and recognises walls
+// from it as it does from an IFC file's triangles.
 std::string stepOf(const Document& doc, const Object& o) {
-  Document one;
-  Object copy = o;
-  copy.id = kNoObject;
-  copy.layer = one.state().currentLayer;
-  copy.hidden = 0;
-  copy.locked = 0;
-  copy.userText.clear();
-  if (const double mm = units::mm(doc); mm != 1.0) {
-    gp_Trsf scale;
-    scale.SetScale(gp_Pnt(0, 0, 0), mm);
-    copy.shape = BRepBuilderAPI_Transform(o.shape, scale, true).Shape();
+  const Triangles t = lapinTriangles(doc, o);
+  if (t.corners.empty()) throw std::runtime_error("#" + std::to_string(o.id) + " has no surface to send");
+  std::ostringstream out;
+  out.imbue(std::locale::classic());
+  out << std::fixed << std::setprecision(6);
+  out << "ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION((''),'2;1');\nFILE_NAME('','',(''),(''),'','','');\n"
+         "FILE_SCHEMA(('AUTOMOTIVE_DESIGN'));\nENDSEC;\nDATA;\n#1=(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.MILLI.,.METRE.));\n";
+  int next = 2;
+  const int first = next;
+  for (std::size_t i = 0; i < t.vertices.size(); i += 3)
+    out << '#' << next++ << "=CARTESIAN_POINT('',(" << t.vertices[i] << ',' << t.vertices[i + 1] << ',' << t.vertices[i + 2] << "));\n";
+  std::string faces;
+  for (std::size_t i = 0; i < t.corners.size(); i += 3) {
+    out << '#' << next << "=POLY_LOOP('',(#" << first + t.corners[i] << ",#" << first + t.corners[i + 1] << ",#" << first + t.corners[i + 2] << "));\n";
+    out << '#' << next + 1 << "=FACE_OUTER_BOUND('',#" << next << ",.T.);\n";
+    out << '#' << next + 2 << "=FACE('',(#" << next + 1 << "));\n";
+    faces += (faces.empty() ? "#" : ",#") + std::to_string(next + 2);
+    next += 3;
   }
-  one.add(std::move(copy));
-  TempFile file(".step");
-  io::exportStep(one, file.utf8(), {});
-  std::ifstream in(file.path, std::ios::binary);
-  const std::string bytes{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
-  if (bytes.empty()) throw std::runtime_error("could not write the STEP file for Lapin");
+  out << '#' << next << "=CLOSED_SHELL('',(" << faces << "));\n";
+  out << '#' << next + 1 << "=FACETED_BREP('',#" << next << ");\nENDSEC;\nEND-ISO-10303-21;\n";
+  const std::string bytes = out.str();
   return base64(bytes.data(), bytes.size());
 }
 
@@ -209,7 +195,8 @@ void sendToLapin(CommandContext& c) {
       s.label = !o.name.empty() ? o.name : (cls.rfind("Ifc", 0) == 0 ? cls.substr(3) : cls) + " " + std::to_string(id);
       const Floor floor = floorFor(*lapin, doc, o, floors);
       s.floor = floor.name;
-      json args{{"data", stepOf(doc, o)}, {"name", "Shilpi.step"}};
+      // As a reference: classify and convert then reads it as it reads an IFC file's body.
+      json args{{"data", stepOf(doc, o)}, {"name", "Shilpi.step"}, {"asReferences", true}};
       if (!floor.id.empty()) args["storeyId"] = floor.id;
       const json made = execute(*lapin, "studio.importStep", std::move(args));
       if (made.contains("ids"))
@@ -287,7 +274,7 @@ Triangles lapinTriangles(const Document& doc, const Object& o) {
     for (int t = 1; t <= mesh->NbTriangles(); ++t) {
       int a, b, c;
       mesh->Triangle(t).Get(a, b, c);
-      if (face.Orientation() == TopAbs_REVERSED) std::swap(b, c);
+      if ((face.Orientation() == TopAbs_REVERSED) != where.Transformation().IsNegative()) std::swap(b, c);
       const int i = corner(a), j = corner(b), k = corner(c);
       if (i != j && j != k && i != k) out.corners.insert(out.corners.end(), {i, j, k});
     }

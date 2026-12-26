@@ -493,7 +493,7 @@ TEST_CASE("the Lapin link: a wall into a real engine, the model kept and shown" 
 
 TEST_CASE("the Lapin link: a shape as triangles, in millimetres") {
   ak::Document doc;
-  ak::CommandSession::runLine(doc, "Box 0,0,0 100,200,300", ak::Plane::worldXY(), {});
+  ak::CommandSession::runLine(doc, "Box 0,0,0 100,200,0 300", ak::Plane::worldXY(), {});
   REQUIRE(doc.objectCount() == 1);
   const auto t = ak::link::lapinTriangles(doc, *doc.get(doc.objectIds()[0]));
   CHECK(t.vertices.size() == 8 * 3);
