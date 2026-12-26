@@ -64,8 +64,9 @@ using namespace cmdutil;
 
 // A mesh cuts as the flat faces it is made of.
 static TopoDS_Shape cutterShape(const Object& o) {
-  auto m = mesh::of(o.shape);
-  return m ? mesh::toBrep(*m, true) : o.shape;
+  const TopoDS_Shape shape = subd::smoothShape(o);   // a flat look is only a look
+  auto m = mesh::of(shape);
+  return m ? mesh::toBrep(*m, true) : shape;
 }
 
 // Closed curves as they are; open ones joined end to end into outlines.

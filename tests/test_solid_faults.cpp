@@ -159,3 +159,16 @@ TEST_CASE("Pipe with round ends on a tightly bent rail is one sound solid") {
   const double len = geom::length(d.get(rail)->shape);
   CHECK(volume(d, out[0]) == doctest::Approx(kPi * 9 * len + 4.0 / 3 * kPi * 27).epsilon(0.01));
 }
+
+TEST_CASE("A SubD shown flat still cuts as its smooth form") {
+  auto cut = [&](bool flat) {
+    Document d;
+    auto ball = run(d, "SubDSphere 0,0,0 10")[0];
+    if (flat) run(d, "SubDDisplayToggle " + id(ball) + " enter");
+    auto box = run(d, "Box -20,-20,0 20,20,0 20")[0];
+    auto out = run(d, "BooleanDifference " + id(box) + " enter " + id(ball) + " enter");
+    REQUIRE(!out.empty());
+    return volume(d, out[0]);
+  };
+  CHECK(cut(true) == doctest::Approx(cut(false)).epsilon(1e-6));
+}
