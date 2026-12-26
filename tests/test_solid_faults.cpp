@@ -149,3 +149,13 @@ TEST_CASE("MoveEdge and FoldFace keep a hole the right way round") {
   CHECK(volume(d, b) > hollow);
   CHECK(!inside(d, b, {10, 10, 5}));
 }
+
+TEST_CASE("Pipe with round ends on a tightly bent rail is one sound solid") {
+  Document d;
+  // A hook: the bend's radius is barely more than the pipe's.
+  auto rail = run(d, "InterpCrv 0,0,0 30,0,0 37,4,0 37,10,0 30,14,0 enter")[0];
+  auto out = run(d, "Pipe " + id(rail) + " enter Cap=Round 3");
+  REQUIRE(out.size() == 1);
+  const double len = geom::length(d.get(rail)->shape);
+  CHECK(volume(d, out[0]) == doctest::Approx(kPi * 9 * len + 4.0 / 3 * kPi * 27).epsilon(0.01));
+}

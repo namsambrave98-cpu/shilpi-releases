@@ -6,6 +6,14 @@
 #include <TopTools_ListOfShape.hxx>
 #include <TopTools_IndexedDataMapOfShapeListOfShape.hxx>
 #include <TopExp.hxx>
+#include <BRepBuilderAPI_Sewing.hxx>
+#include <BRepBuilderAPI_MakeSolid.hxx>
+#include <BRepCheck_Analyzer.hxx>
+#include <BRepGProp.hxx>
+#include <GProp_GProps.hxx>
+#include <BRepPrimAPI_MakeSphere.hxx>
+#include <gp_Pln.hxx>
+#include <gp_Ax2.hxx>
 #include <TopoDS_Compound.hxx>
 #include <BRepAlgoAPI_Common.hxx>
 #include <BRepPrimAPI_MakeBox.hxx>
@@ -45,6 +53,7 @@
 #include <cstdio>
 #include <functional>
 #include <map>
+#include <optional>
 #include <set>
 #include <sstream>
 
@@ -124,6 +133,53 @@ void sectionAll(CommandContext& c, const Plane& p, double only = 0) {   // `only
   }
   if (c.created.empty()) throw GeometryError(why.empty() ? "the plane does not cut the objects" : why);
   if (missed) c.print(std::to_string(missed) + (missed == 1 ? " object is" : " objects are") + " not reached by the plane");
+}
+
+// A solid pipe with its two flat ends taken off and a half ball sewn on each. Joining whole balls by a
+// boolean can fail where the rail bends tightly near an end; this has nothing to intersect.
+std::optional<NamedShape> domedPipe(const NamedShape& pipe, const std::vector<std::pair<Vec3, double>>& ends) {
+  BRepBuilderAPI_Sewing sew(1e-5);
+  std::vector<bool> done(ends.size(), false);
+  for (TopExp_Explorer f(pipe.shape, TopAbs_FACE); f.More(); f.Next()) {
+    const TopoDS_Face face = TopoDS::Face(f.Current());
+    BRepAdaptor_Surface surf(face);
+    std::size_t at = ends.size();
+    if (surf.GetType() == GeomAbs_Plane) {
+      GProp_GProps g;
+      BRepGProp::SurfaceProperties(face, g);
+      for (std::size_t i = 0; i < ends.size(); ++i)
+        if (!done[i] && (occ::toVec(g.CentreOfMass()) - ends[i].first).length() < 0.01 * ends[i].second) at = i;
+    }
+    if (at == ends.size()) {
+      sew.Add(face);
+      continue;
+    }
+    // The dome points away from the pipe, and starts where the end circle starts so the two meet.
+    const gp_Pln plane = surf.Plane();
+    Vec3 out = occ::toVec(plane.Axis().Direction());
+    if (!plane.Position().Direct()) out = -out;
+    if (face.Orientation() == TopAbs_REVERSED) out = -out;
+    TopExp_Explorer v(face, TopAbs_VERTEX);
+    if (!v.More()) return std::nullopt;
+    const Vec3 x = occ::toVec(BRep_Tool::Pnt(TopoDS::Vertex(v.Current()))) - ends[at].first;
+    if (x.length() < 1e-9 || out.length() < 1e-9) return std::nullopt;
+    const gp_Ax2 frame(occ::P(ends[at].first), gp_Dir(out.x, out.y, out.z), gp_Dir(x.x, x.y, x.z));
+    BRepPrimAPI_MakeSphere half(frame, ends[at].second, 0.0, M_PI / 2);
+    for (TopExp_Explorer d(half.Shape(), TopAbs_FACE); d.More(); d.Next())
+      if (BRepAdaptor_Surface(TopoDS::Face(d.Current())).GetType() == GeomAbs_Sphere) sew.Add(d.Current());
+    done[at] = true;
+  }
+  if (std::find(done.begin(), done.end(), false) != done.end()) return std::nullopt;
+  sew.Perform();
+  TopExp_Explorer shell(sew.SewedShape(), TopAbs_SHELL);
+  if (!shell.More() || sew.NbFreeEdges() > 0) return std::nullopt;
+  TopoDS_Solid solid = BRepBuilderAPI_MakeSolid(TopoDS::Shell(shell.Current())).Solid();
+  GProp_GProps v;
+  BRepGProp::VolumeProperties(solid, v);
+  if (v.Mass() < 0) solid.Reverse();
+  if (!BRepCheck_Analyzer(solid).IsValid()) return std::nullopt;
+  const TopoDS_Shape result = solid;
+  return NamedShape{result, nameFresh(result, nextTag("pipe"))};
 }
 }  // namespace
 
@@ -659,8 +715,13 @@ void registerBuiltinCommands(CommandRegistry& r) {
           if (rail.shape.ShapeType() == TopAbs_EDGE) TopExp::Vertices(TopoDS::Edge(rail.shape), first, last);
           else if (rail.shape.ShapeType() == TopAbs_WIRE) TopExp::Vertices(TopoDS::Wire(rail.shape), first, last);
           if (!first.IsNull() && !last.IsNull() && !first.IsSame(last)) {
-            pipe = geom::booleanUnion({pipe, geom::sphere(occ::toVec(BRep_Tool::Pnt(first)), radius)});
-            pipe = geom::booleanUnion({pipe, geom::sphere(occ::toVec(BRep_Tool::Pnt(last)), end > 0 ? end : radius)});
+            if (auto domed = domedPipe(pipe, {{occ::toVec(BRep_Tool::Pnt(first)), radius},
+                                              {occ::toVec(BRep_Tool::Pnt(last)), end > 0 ? end : radius}})) {
+              pipe = *domed;
+            } else {
+              pipe = geom::booleanUnion({pipe, geom::sphere(occ::toVec(BRep_Tool::Pnt(first)), radius)});
+              pipe = geom::booleanUnion({pipe, geom::sphere(occ::toVec(BRep_Tool::Pnt(last)), end > 0 ? end : radius)});
+            }
           }
         }
         c.addResult(pipe);
