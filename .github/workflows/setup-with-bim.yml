@@ -40,7 +40,7 @@ jobs:
           key: ${{ steps.occt.outputs.cache-primary-key }}
       - name: Build Shilpi
         env:
-          NOTES: BIM mode, .ish files and many new command options.
+          NOTES: BIM mode, also for AI apps and the command line, .ish files and many new command options.
         run: OCCT_DIR="$PWD/build/occt8-win" bash tools/release/release.sh x64 "$PWD/out"
       - name: One setup with BIM inside
         env:
@@ -107,7 +107,7 @@ jobs:
           key: ${{ steps.deps.outputs.cache-primary-key }}
       - name: Build Shilpi
         env:
-          NOTES: BIM mode, .ish files and many new command options.
+          NOTES: BIM mode, also for AI apps and the command line, .ish files and many new command options.
         run: OCCT_DIR="$PWD/build/woa/occt-install" WGPU_DIR="$PWD/build/woa/wgpu-native-woa" bash tools/release/release.sh arm64 "$PWD/out"
       - name: One setup with BIM inside
         env:

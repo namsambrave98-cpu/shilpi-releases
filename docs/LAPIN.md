@@ -11,6 +11,7 @@ Windows only. On a Surface the Intel/AMD build runs under Windows' emulation.
 | Lapin's window in the BIM screen | `app/src/lapin_screen.cpp` |
 | The model between Lapin and the open file, saving | `app/src/lapin_workspace.cpp` |
 | Calls to Lapin's engine (WebSocket on 127.0.0.1) | `link/src/lapin.cpp`, `lapin_session.cpp` |
+| AI apps and `shilpi-cli` (`bim.*` in scripts) | `ai/src/bim.cpp` |
 | `SendToLapin` (drawn walls, slabs, columns into BIM elements) | `link/src/lapin_commands.cpp` |
 | 3D solids and plan lines from the model | `core/src/bim_view.cpp` |
 | Getting the add-on | `app/src/bim_addon.cpp`, `packaging/windows/bim-addon.nsi` |
