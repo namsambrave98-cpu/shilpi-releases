@@ -10,7 +10,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `-Print` |  | All | Print layouts at their true size to a PDF, or to SVG, PNG or JPG files |
 | `-PrintView` |  | All | Print a model view to a PDF, SVG, PNG or JPG file: everything in it, on one sheet at a scale |
 | `-SheetTemplate` |  | All | A new page with a border and title block from a template |
-| `3DFace` |  | All | One mesh face by three or four corners |
+| `3DFace` |  | All | One mesh face by three or four corners; Chain=Yes goes on face after face |
 | `4View` |  | All | Four views: Top, Front, Right and Perspective |
 | `AddGuide` |  | All | Endless guide lines that the cursor snaps to |
 | `AddLevel` | NewLevel | All | Add or move a building level (storey) at an elevation |

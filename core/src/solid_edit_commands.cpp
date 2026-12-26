@@ -5,6 +5,7 @@
 #include "nurbs_core.hpp"
 #include "xform.hpp"
 
+#include <akriti/subd.hpp>
 #include <akriti/hatching.hpp>
 #include <akriti/modelling.hpp>
 #include <akriti/nurbs.hpp>
@@ -155,6 +156,59 @@ NamedShape bevelled(const NamedShape& s, const std::vector<TopoDS_Edge>& edges, 
   m.Build();
   if (!m.IsDone()) throw GeometryError("the fillet failed; try a smaller radius");
   return {m.Shape(), propagateNames({s}, m.Shape(), &m, tag)};
+}
+
+// Merging faces of a SubD works on its cage, so that it stays a SubD. `picked` are cage faces;
+// `flat` merges only neighbours that lie in one plane (with one face picked, all of them round it).
+// Returns how many faces went.
+int mergeCageFaces(CommandContext& c, ObjectId id, const std::vector<ObjectId>& refs, bool flat) {
+  Object o = *c.doc().get(id);
+  const SubD cage = o.subd->cage;
+  const subd::Net net(cage);
+  std::set<int> picked;
+  for (auto ref : refs) {
+    if (!isFaceRef(ref)) {
+      for (std::size_t f = 0; f < cage.f.size(); ++f) picked.insert(int(f));
+      continue;
+    }
+    const std::size_t k = std::size_t(refEdge(ref) - 1);
+    if (k < o.subd->faceOf.size() && o.subd->faceOf[k] >= 0) picked.insert(o.subd->faceOf[k]);
+  }
+  auto plane = [&](int f, Vec3& n, Vec3& mid) {
+    const auto& q = cage.f[std::size_t(f)];
+    n = {}, mid = {};
+    for (std::size_t i = 0; i < q.size(); ++i) {
+      const Vec3 a = cage.v[std::size_t(q[i])], b = cage.v[std::size_t(q[(i + 1) % q.size()])];
+      n += a.cross(b);
+      mid += a / double(q.size());
+    }
+    n = n.normalized();
+  };
+  double size = 0;
+  for (const auto& v : cage.v) size = std::max(size, (v - cage.v[0]).length());
+  auto level = [&](int f, int g) {
+    Vec3 n, m, n2, m2;
+    plane(f, n, m), plane(g, n2, m2);
+    return n.dot(n2) > 1 - 1e-9 && std::abs((m2 - m).dot(n)) < 1e-7 * std::max(1.0, size);
+  };
+  if (flat && picked.size() == 1) {
+    std::vector<int> todo{*picked.begin()};
+    for (std::size_t i = 0; i < todo.size(); ++i)
+      for (int e : net.faceEdges[std::size_t(todo[i])])
+        for (int g : net.edgeFaces[std::size_t(e)])
+          if (!picked.count(g) && level(todo[0], g)) picked.insert(g), todo.push_back(g);
+  }
+  std::set<int> shared;
+  for (std::size_t e = 0; e < net.edges.size(); ++e) {
+    const auto& fs = net.edgeFaces[e];
+    if (fs.size() == 2 && picked.count(fs[0]) && picked.count(fs[1]) && (!flat || level(fs[0], fs[1]))) shared.insert(int(e));
+  }
+  if (shared.empty()) return 0;
+  const SubD merged = subd::dissolved(cage, shared);
+  subd::reshape(o, merged);
+  o.history.reset();
+  c.doc().replace(id, o);
+  return int(cage.f.size() - merged.f.size());
 }
 
 // A flat region pushed along a direction until it meets an object, and joined to it.
@@ -610,6 +664,10 @@ void registerSolidEditCommands(CommandRegistry& r) {
             for (auto ref : c.objects(0)) needFaces(c.doc(), ref), by[refObject(ref)].push_back(ref);
             int gone = 0;
             for (auto& [id, refs] : by) {
+              if (c.doc().get(id)->subd) {
+                gone += mergeCageFaces(c, id, refs, true);
+                continue;
+              }
               const TopoDS_Shape s = c.doc().get(id)->shape;
               TopTools_IndexedMapOfShape only;
               for (auto ref : refs)
@@ -635,12 +693,15 @@ void registerSolidEditCommands(CommandRegistry& r) {
           }});
   add(r, {"MergeFaces", {}, "Make picked faces that lie on one surface, flat or round, a single face", "Solid tools", Persona::Model, {faceInput("Faces to merge, two or more side by side", 1, true)}, [](CommandContext& c) {
             std::map<ObjectId, TopTools_IndexedMapOfShape> by;
+            std::map<ObjectId, std::vector<ObjectId>> cages;
             for (auto ref : c.objects(0)) {
               needFaces(c.doc(), ref);
-              if (isFaceRef(ref)) by[refObject(ref)].Add(shapeOfRef(c.doc(), ref));
+              if (c.doc().get(refObject(ref))->subd) cages[refObject(ref)].push_back(ref);
+              else if (isFaceRef(ref)) by[refObject(ref)].Add(shapeOfRef(c.doc(), ref));
               else TopExp::MapShapes(c.doc().get(ref)->shape, TopAbs_FACE, by[ref]);
             }
             int gone = 0;
+            for (auto& [id, refs] : cages) gone += mergeCageFaces(c, id, refs, false);
             for (auto& [id, only] : by) {
               const TopoDS_Shape s = c.doc().get(id)->shape, m = unified(s, &only);
               const int less = int(facesOf(s).size()) - int(facesOf(m).size());
@@ -652,6 +713,10 @@ void registerSolidEditCommands(CommandRegistry& r) {
   add(r, {"MergeAllCoplanarFaces", {"MergeAllFaces"}, "Merge every pair of neighbouring faces that lie in one plane", "Solid tools", Persona::Model, {objs("Polysurfaces or solids", hasFaces)}, [](CommandContext& c) {
             int gone = 0;
             for (auto id : c.objects(0)) {
+              if (c.doc().get(id)->subd) {
+                gone += mergeCageFaces(c, id, {id}, true);
+                continue;
+              }
               const TopoDS_Shape s = c.doc().get(id)->shape;
               TopTools_IndexedMapOfShape flat;
               for (auto& f : facesOf(s))

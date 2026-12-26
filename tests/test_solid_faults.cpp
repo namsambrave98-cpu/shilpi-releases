@@ -1,4 +1,5 @@
 // The faults of the solid tools that the handover list named.
+#include <akriti/subd.hpp>
 #include <akriti/commands.hpp>
 #include <akriti/geometry.hpp>
 
@@ -171,4 +172,14 @@ TEST_CASE("A SubD shown flat still cuts as its smooth form") {
     return volume(d, out[0]);
   };
   CHECK(cut(true) == doctest::Approx(cut(false)).epsilon(1e-6));
+}
+
+TEST_CASE("MergeCoplanarFace keeps a SubD a SubD") {
+  Document d;
+  auto plane = run(d, "SubDPlane 0,0 40,30")[0];
+  const auto before = d.get(plane)->subd->cage.f.size();
+  REQUIRE(before > 1);
+  run(d, "MergeAllCoplanarFaces " + id(plane) + " enter");
+  REQUIRE(d.get(plane)->subd);
+  CHECK(d.get(plane)->subd->cage.f.size() == 1);
 }

@@ -391,3 +391,20 @@ TEST_CASE("Mending crossing faces leaves the mesh's own open border open") {
   CHECK(h.crossing == 0);
   CHECK(mesh::area(out) == doctest::Approx(mesh::area(m)).epsilon(0.02));
 }
+
+TEST_CASE("3DFace with Chain goes on face after face") {
+  Document d;
+  const auto before = d.objectIds().size();
+  CommandSession::runLine(d, "3DFace Chain=Yes 0,0,0 10,0,0 10,10,0 0,10,0 0,20,0 10,20,0 10,30,0 enter enter");
+  REQUIRE(d.objectIds().size() == before + 1);
+  const auto m = mesh::of(d.get(d.objectIds().back())->shape);
+  REQUIRE(m);
+  CHECK(m->f.size() == 3);
+  CHECK(m->v.size() == 7);
+  CHECK(mesh::area(*m) == doctest::Approx(250));
+  // Every shared edge is run once each way, so the faces look the same way.
+  std::map<std::pair<int, int>, int> used;
+  for (const auto& f : m->f)
+    for (int k = 0; k < f.size(); ++k) ++used[{f[k], f[(k + 1) % f.size()]}];
+  for (const auto& [e, n] : used) CHECK(n == 1);
+}
