@@ -83,6 +83,13 @@ class LayoutsUi {
   layouts::PrintOptions printOptions() const;
   layouts::Page onOtherPaper(layouts::Page p) const;
   void printSetups();
+  struct SheetList;                                 // every sheet of 2D, 3D and BIM
+  void syncList();
+  void listOptions();
+  void listPreview();
+  void printList(const std::string& base);
+  std::string draftColours() const;
+  std::shared_ptr<SheetList> list_;
 
   App& a_;
   LayoutId last_ = 0;                               // the page shown last frame

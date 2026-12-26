@@ -5,11 +5,14 @@
 
 #include <akriti/draft/file.hpp>
 #include <akriti/draft/sheetset.hpp>
+#include <akriti/layouts.hpp>
 
 #include <misc/cpp/imgui_stdlib.h>
 
 #include <algorithm>
 #include <filesystem>
+#include <stdexcept>
+#include <utility>
 
 namespace ak::app {
 
@@ -91,6 +94,27 @@ int DraftUi::addSheets(const std::string& file) {
   if (!n) print(had ? "Its sheets are in the set already." : str(u8(file).filename()) + " has no sheets with anything on them. Set one up in a layout tab first.");
   else print(std::to_string(n) + " sheet(s) added from " + str(u8(file).filename()) + ".");
   return n;
+}
+
+std::vector<std::string> DraftUi::printSheets(std::uint64_t key) {
+  std::vector<std::string> out;
+  if (const Drawing* k = find(key))
+    for (auto& l : k->db.tables().layouts)
+      if (!k->db.orderOf(l.name).empty()) out.push_back(l.name);
+  return out;
+}
+
+layouts::Page DraftUi::printPage(std::uint64_t key, const std::string& layout, const std::string& colours, std::map<LayerId, std::string>* layers) {
+  const Drawing* k = find(key);
+  if (!k) throw std::runtime_error("that drawing is not open");
+  PlotJob j = plotJob(k->db, layout);
+  j.folder = k->folder;
+  if (!colours.empty()) j.colours = colours, j.plotStyles.clear();
+  std::map<std::string, LayerId> ids;
+  layouts::Page page = plotPage(k->db, j, &ids);
+  if (layers)
+    for (auto& [name, id] : ids) (*layers)[id] = name;
+  return page;
 }
 
 // A drawing of its own for a new sheet: a copy of the set's starting drawing, or an empty one with a single layout.

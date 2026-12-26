@@ -1,12 +1,17 @@
-// The Print window: layouts or one model view, to a PDF at true size, with a preview.
+// The Print window: the one list of sheets (2D, 3D and BIM), layouts or one model view, to a PDF at
+// true size, with a preview.
 #include "layout_view.hpp"
 
 #include "app.hpp"
+#include "draft/ui.hpp"
 #include "file_dialog.hpp"
 #include "print_dest.hpp"
 
+#include <akriti/ai/bim.hpp>
 #include <akriti/draft/text.hpp>
 #include <akriti/geometry.hpp>
+#include <akriti/link/bim_sheets.hpp>
+#include <akriti/pdf_join.hpp>
 #include <akriti/render/detail.hpp>
 
 #include <imgui_internal.h>
@@ -16,11 +21,46 @@
 #include <cctype>
 #include <cfloat>
 #include <cmath>
+#include <chrono>
+#include <filesystem>
+#include <future>
+#include <random>
 #include <utility>
 
 namespace ak::app {
 
 void openWithSystem(const std::string& p);              // draft/files.cpp
+bool writeText(const std::string& path, const std::string& text);
+
+// The one list: every sheet of the file, ticked and in the order they print.
+struct LayoutsUi::SheetList {
+  struct Row {
+    char from;                       // '2' a 2D sheet, '3' a 3D layout, 'B' a BIM sheet
+    std::string key, name;
+    LayoutId id = 0;                 // the 3D layout
+    std::string sheet;               // the 2D layout's name, or the BIM sheet's id
+    bool on = true;
+  };
+  std::vector<Row> rows;
+  std::string shown;                 // the row in the preview
+  // BIM sheets come from an engine of their own, without a window, so the BIM screen is left alone.
+  struct Read {
+    std::unique_ptr<ai::BimEngine> engine;
+    std::vector<link::BimSheet> sheets;
+  };
+  std::shared_ptr<const std::string> model;   // what they were read from
+  std::future<Read> reading;
+  std::unique_ptr<ai::BimEngine> engine;
+  std::vector<link::BimSheet> bim;
+  std::string says;                  // why there are no BIM sheets, or that they are on the way
+
+  void release() {                   // the engine is a program of its own: not kept when the window goes
+    if (!reading.valid()) engine.reset(), model.reset();
+  }
+  bool ticked(char from = 0) const {
+    return std::any_of(rows.begin(), rows.end(), [&](const Row& r) { return r.on && (!from || r.from == from); });
+  }
+};
 
 namespace {
 
@@ -56,6 +96,13 @@ void LayoutsUi::openPrint(LayoutId page) {
   }
   if (page) doc.setView({page, 0});
   which_ = doc.view().layout ? 0 : 3;
+  // Ctrl+P, not a button on one layout: the list of every sheet, when the file has any.
+  if (!list_) list_ = std::make_shared<SheetList>();
+  if (!page && (!doc.state().layouts.empty() || doc.bimModel() || !a_.draft_->printSheets(a_.project_).empty())) {
+    which_ = 4;
+    if (doc.view().layout) list_->shown = "3" + std::to_string(doc.view().layout);
+  }
+  previewKey_.clear();
   if (which_ == 3) pane_ = a_.maximized_ >= 0 ? a_.maximized_ : App::modelView(a_.activeView_) ? a_.activeView_ : a_.panes_.front().view;
   sheet_.area = layouts::ViewPrint::Area::View;
   print_ = front_ = true;
@@ -282,6 +329,184 @@ void LayoutsUi::pickArea() {
   ImGui::End();
 }
 
+// Brings the list up to date with the file, keeping the ticks and the order.
+void LayoutsUi::syncList() {
+  SheetList& s = *list_;
+  Document& doc = a_.doc_;
+  if (const auto model = doc.bimModel(); model != s.model && !s.reading.valid()) {
+    s.model = model, s.bim.clear(), s.engine.reset(), s.says.clear();
+    if (model && ai::bimEngineFolder().empty())
+      s.says = "BIM sheets need the BIM add-on: open the BIM screen to install it.";
+    else if (model) {
+      s.says = "Reading the BIM sheets...";
+      s.reading = std::async(std::launch::async, [model] {
+        SheetList::Read r;
+        r.engine = ai::BimEngine::start();
+        r.engine->sync().load(model.get());
+        r.sheets = link::bimSheets(r.engine->sync().engine());
+        return r;
+      });
+    }
+  }
+  if (s.reading.valid() && s.reading.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+    try {
+      SheetList::Read r = s.reading.get();
+      s.engine = std::move(r.engine), s.bim = std::move(r.sheets);
+      s.says = s.bim.empty() ? "The BIM model has no sheets yet." : "";
+    } catch (const std::exception& e) {
+      s.says = std::string("The BIM sheets could not be read: ") + e.what();
+    }
+  }
+
+  std::vector<SheetList::Row> now;
+  for (auto& n : a_.draft_->printSheets(a_.project_)) now.push_back({'2', "2" + n, n, 0, n});
+  for (auto& l : doc.state().layouts) now.push_back({'3', "3" + std::to_string(l.id), l.name, l.id, {}});
+  for (auto& b : s.bim) now.push_back({'B', "B" + b.id, b.number.empty() ? b.name : b.number + "  " + b.name, 0, b.id});
+  std::vector<SheetList::Row> kept;
+  for (auto& old : s.rows) {
+    const auto it = std::find_if(now.begin(), now.end(), [&](auto& r) { return r.key == old.key; });
+    if (it != now.end()) {
+      it->on = old.on;
+      kept.push_back(*it);
+      now.erase(it);
+    } else if (old.from == 'B' && s.reading.valid())
+      kept.push_back(old);                       // still on its way
+  }
+  kept.insert(kept.end(), now.begin(), now.end());
+  s.rows = std::move(kept);
+}
+
+void LayoutsUi::listOptions() {
+  SheetList& s = *list_;
+  if (ImGui::SmallButton("All"))
+    for (auto& r : s.rows) r.on = true;
+  ImGui::SameLine();
+  if (ImGui::SmallButton("None"))
+    for (auto& r : s.rows) r.on = false;
+  ImGui::SameLine();
+  ImGui::TextDisabled("Tick them, and set the order with the arrows");
+  int from = -1, to = -1;
+  for (int i = 0; i < int(s.rows.size()); ++i) {
+    auto& r = s.rows[std::size_t(i)];
+    ImGui::PushID(r.key.c_str());
+    ImGui::Checkbox("##on", &r.on);
+    ImGui::SameLine();
+    if (ImGui::ArrowButton("##up", ImGuiDir_Up) && i > 0) from = i, to = i - 1;
+    ImGui::SameLine(0, 2);
+    if (ImGui::ArrowButton("##down", ImGuiDir_Down) && i + 1 < int(s.rows.size())) from = i, to = i + 1;
+    ImGui::SameLine();
+    ImGui::TextDisabled("%s", r.from == '2' ? "2D " : r.from == '3' ? "3D " : "BIM");
+    ImGui::SameLine();
+    if (ImGui::Selectable((r.name + "##row").c_str(), r.key == s.shown)) s.shown = r.key;
+    ImGui::PopID();
+  }
+  if (from >= 0) std::swap(s.rows[std::size_t(from)], s.rows[std::size_t(to)]);
+  if (s.rows.empty()) ImGui::TextDisabled("No sheets yet: make a layout in 2D or 3D, or a sheet in BIM.");
+  if (!s.says.empty()) ImGui::TextWrapped("%s", s.says.c_str());
+}
+
+// The colour chosen here, for a 2D sheet; "" leaves it to its page setup.
+std::string LayoutsUi::draftColours() const {
+  return opt_.color == layouts::ColorMode::Grayscale ? "Grey" : opt_.color == layouts::ColorMode::Black ? "Monochrome" : "";
+}
+
+void LayoutsUi::listPreview() {
+  SheetList& s = *list_;
+  if (s.rows.empty()) {
+    preview_.reset();
+    return;
+  }
+  auto it = std::find_if(s.rows.begin(), s.rows.end(), [&](auto& r) { return r.key == s.shown; });
+  if (it == s.rows.end()) it = s.rows.begin(), s.shown = it->key;
+  if (it->from == 'B') {
+    preview_.reset(), previewKey_.clear(), printNote_.clear();
+    ImGui::TextWrapped("%s", (it->name + "\n\nLapin draws this BIM sheet when it is printed, so there is no preview here.").c_str());
+    return;
+  }
+  layouts::PrintOptions o = printOptions();
+  o.dpi = 60;
+  const std::string whole = "4|" + it->key + "|" + std::to_string(a_.doc_.changeCounter()) + "|" + layouts::optionsText(o) + "|" + draftColours();
+  if (previewKey_ != whole) {
+    previewKey_ = whole;
+    preview_.reset(), printNote_.clear();
+    try {
+      if (it->from == '3') preview_ = layouts::draw(a_.doc_, it->id, o);
+      else preview_ = a_.draft_->printPage(a_.project_, it->sheet, draftColours());
+      printNote_ = layouts::notes({*preview_});
+      if (printDestination().cutMarks) preview_ = layouts::withCutMarks(*preview_, printDestination().bleed);
+    } catch (const std::exception& e) {
+      printNote_ = e.what();
+    }
+  }
+  if (preview_) {
+    const ImVec2 room = ImGui::GetContentRegionAvail(), at = ImGui::GetCursorScreenPos();
+    const float k = float(std::min(room.x / preview_->width, room.y / preview_->height));
+    preview(*preview_, {at.x + (room.x - float(preview_->width) * k) / 2, at.y + (room.y - float(preview_->height) * k) / 2}, k);
+  }
+}
+
+// The ticked sheets, in the list's order: one print run, or one PDF.
+void LayoutsUi::printList(const std::string& base) {
+  Document& doc = a_.doc_;
+  SheetList& s = *list_;
+  PrintDestination& dest = printDestination();
+  const auto o = printOptions();
+  const bool toPrinter = printer::available() && dest.toPrinter && !s.ticked('B');
+  auto saved = [&](const std::string& said) {
+    a_.print(said);
+    layouts::PrintOptions keep = opt_;
+    if (ownDefault_) keep.defaultWidth = defaultWidth_;
+    a_.printPrefs_ = flat(layouts::optionsText(keep), '\n', '\x1f');
+    a_.savePrefs();
+    savePrintDestination();
+    print_ = false;
+  };
+  if (toPrinter) {
+    run([&] {
+      std::vector<layouts::Page> pages;
+      for (auto& r : s.rows)
+        if (r.on) pages.push_back(r.from == '3' ? layouts::draw(doc, r.id, o) : a_.draft_->printPage(a_.project_, r.sheet, draftColours()));
+      pages = marked(std::move(pages), dest);
+      const std::string said = printer::print(pages, base, jobSettings(dest, o.color == layouts::ColorMode::Print || o.color == layouts::ColorMode::Display));
+      if (!said.empty()) saved(said);
+    });
+    return;
+  }
+  std::string path = saveFileDialog("Save the sheets as one PDF", {{"PDF", {"pdf"}}}, base + ".pdf");
+  if (path.empty()) {
+    if (!nativeDialogsAvailable()) a_.print("No file window on this system");
+    return;
+  }
+  if (!lower(path).ends_with(".pdf")) path += ".pdf";
+  run([&] {
+    namespace fs = std::filesystem;
+    std::random_device rd;
+    const auto folder = (fs::temp_directory_path() / ("shilpi-print-" + std::to_string(rd()))).u8string();
+    const link::BimColour bim = o.color == layouts::ColorMode::Grayscale ? link::BimColour::Greys
+                                : o.color == layouts::ColorMode::Black ? link::BimColour::Black : link::BimColour::AsSheet;
+    std::vector<pdf::Part> parts;
+    std::error_code ec;
+    for (auto& r : s.rows) {
+      if (!r.on) continue;
+      if (r.from == 'B') {
+        if (!s.engine) throw GeometryError("the BIM sheets are still being read");
+        parts.push_back({link::bimSheetPdf(s.engine->sync().engine(), r.sheet, std::string(folder.begin(), folder.end()), bim), r.name});
+      } else if (r.from == '3') {
+        parts.push_back({layouts::pdf(doc, marked({layouts::draw(doc, r.id, o)}, dest), o), r.name});
+      } else {
+        std::map<LayerId, std::string> layers;
+        layouts::Page p = a_.draft_->printPage(a_.project_, r.sheet, draftColours(), &layers);
+        parts.push_back({layouts::pdf(marked({std::move(p)}, dest), layouts::PrintOptions{}, layers), r.name});
+      }
+    }
+    fs::remove_all(fs::path(folder), ec);
+    const std::string whole = pdf::join(parts);
+    if (!writeText(path, whole)) throw GeometryError("could not write " + path + ". Is it open in another program?");
+    saved("Printed " + std::to_string(parts.size()) + (parts.size() == 1 ? " sheet to " : " sheets to ") + path);
+    if (openAfter_) openWithSystem(path);
+  });
+}
+
 // Draws a page as it will print.
 void LayoutsUi::preview(const layouts::Page& p, ImVec2 at, float k) { drawPagePreview(ImGui::GetWindowDrawList(), p, at, k); }
 
@@ -289,6 +514,7 @@ void LayoutsUi::doPrint() {
   Document& doc = a_.doc_;
   std::string base = a_.currentPath_.empty() ? (which_ == 3 ? "Model" : "Layouts") : fileName(a_.currentPath_);
   base = base.substr(0, base.rfind('.'));
+  if (which_ == 4) return printList(a_.currentPath_.empty() ? "Sheets" : base);
   auto drawn = [&] {
     const auto o = printOptions();
     std::vector<layouts::Page> pages;
@@ -343,9 +569,11 @@ void LayoutsUi::printWindow() {
   if (std::exchange(front_, false)) ImGui::SetNextWindowFocus();
   if (!ImGui::Begin("Print", &print_, ImGuiWindowFlags_NoCollapse)) return ImGui::End();
   const auto& all = doc.state().layouts;
-  if (all.empty()) which_ = 3;
+  if (all.empty() && which_ != 4) which_ = 3;
+  if (which_ == 4) syncList();
   ImGui::BeginChild("options", {385 * uiPx(), 0});
   ImGui::SeparatorText("Print");
+  ImGui::RadioButton("Every sheet: 2D, 3D and BIM", &which_, 4);
   ImGui::RadioButton("A model view", &which_, 3);
   ImGui::BeginDisabled(all.empty());
   ImGui::RadioButton("The open layout", &which_, 0);
@@ -360,20 +588,24 @@ void LayoutsUi::printWindow() {
       ImGui::Unindent();
     }
   if (which_ == 3) modelOptions();
+  if (which_ == 4) listOptions();
   const std::vector<LayoutId> pages = pagesToPrint();
   previewAt_ = std::clamp(previewAt_, 0, std::max(0, int(pages.size()) - 1));
 
   ImGui::SeparatorText("Destination");
   PrintDestination& dest = printDestination();
   destinationFields(dest, [&](const std::string& line) { a_.print(line); });
-  const bool toPrinter = printer::available() && dest.toPrinter;
+  const bool bimTicked = which_ == 4 && list_->ticked('B');
+  const bool toPrinter = printer::available() && dest.toPrinter && !bimTicked;
+  if (bimTicked && printer::available() && dest.toPrinter)
+    ImGui::TextWrapped("BIM sheets come from Lapin as PDF, so this saves one PDF. Print that, or untick them to print here.");
   ImGui::TextDisabled(otherPaper_.empty() || which_ == 3 ? "At true size (1:1)" : "Made to fit, not to scale");
   if (!toPrinter) {
     ImGui::TextDisabled("As PDF, SVG, PNG or JPG, by its ending");
-    if (which_ != 3) ImGui::Checkbox("A file for every layout", &eachFile_), ImGui::SameLine();
+    if (which_ < 3) ImGui::Checkbox("A file for every layout", &eachFile_), ImGui::SameLine();
     ImGui::Checkbox("Open it afterwards", &openAfter_);
   }
-  if (which_ != 3) {
+  if (which_ < 3) {
     ImGui::SetNextItemWidth(160 * uiPx());
     if (ImGui::BeginCombo("Paper", otherPaper_.empty() ? "As the layout" : otherPaper_.c_str())) {
       if (ImGui::Selectable("As the layout", otherPaper_.empty())) otherPaper_.clear();
@@ -383,6 +615,7 @@ void LayoutsUi::printWindow() {
     }
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Another size makes a check print: the page is made smaller to fit, and is no longer to scale");
   }
+  if (which_ == 4) ImGui::TextWrapped("Greys and Black only apply to every sheet. The other settings below are for 3D layouts: 2D and BIM sheets print as set up.");
   int vector = opt_.vector ? 0 : 1;
   if (ImGui::RadioButton("Vector", &vector, 0)) opt_.vector = true;
   ImGui::SameLine();
@@ -444,7 +677,8 @@ void LayoutsUi::printWindow() {
   ImGui::BeginGroup();
   const float foot = ImGui::GetFrameHeightWithSpacing() * (printNote_.empty() ? 1.f : 2.f);
   ImGui::BeginChild("preview", {0, -foot}, ImGuiChildFlags_Borders);
-  if (which_ == 3 || !pages.empty()) {
+  if (which_ == 4) listPreview();
+  else if (which_ == 3 || !pages.empty()) {
     if (pages.size() > 1) {
       if (ImGui::ArrowButton("##prev", ImGuiDir_Left) && previewAt_ > 0) --previewAt_;
       ImGui::SameLine();
@@ -488,7 +722,7 @@ void LayoutsUi::printWindow() {
   }
   ImGui::EndChild();
   if (!printNote_.empty()) ImGui::TextWrapped("%s", printNote_.c_str());
-  ImGui::BeginDisabled(!preview_);
+  ImGui::BeginDisabled(which_ == 4 ? !list_->ticked() || (bimTicked && list_->reading.valid()) : !preview_);
   const bool go = ImGui::Button(toPrinter ? "Print" : "Save...", {110 * uiPx(), 0});
   ImGui::EndDisabled();
   ImGui::SameLine();
@@ -496,6 +730,7 @@ void LayoutsUi::printWindow() {
   ImGui::EndGroup();
   ImGui::End();
   if (go) doPrint();
+  if (!print_ && !picking_) list_->release();
 }
 
 }  // namespace ak::app

@@ -3,6 +3,7 @@
 #include <akriti/sheet_templates.hpp>
 
 #include "app.hpp"
+#include "draft/ui.hpp"
 #include "file_dialog.hpp"
 #include "layers_panel.hpp"
 
@@ -963,6 +964,7 @@ void LayoutsUi::windows() {
   if (panel_) panel();
   if (new_) newWindow();
   if (props_) propertiesWindow();
+  if (a_.draft_->takeListAsked()) openPrint(), which_ = 4;   // asked from the 2D screen
   if (print_) printWindow();
   {
     std::string t;

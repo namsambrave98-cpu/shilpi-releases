@@ -30,6 +30,7 @@ add_library(akriti_core
   src/layout_commands.cpp
   src/page_files.cpp
   src/pdf_writer.cpp
+  src/pdf_join.cpp
   src/plotstyles.cpp
   src/sheet_templates.cpp
   src/naming.cpp

@@ -23,6 +23,7 @@
 #include <memory>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace ak::app {
@@ -113,6 +114,11 @@ class DraftUi {
   DraftUi(render::Gpu& gpu, Host host);
   ~DraftUi();
   void goodbye() { savePrefs(); }
+  // ---- this drawing's sheets, for the one print list (sheets.cpp)
+  std::vector<std::string> printSheets(std::uint64_t key);   // layouts with something on them
+  // One of them as a page. `colours` "" = as its page setup says, "Grey" or "Monochrome"; `layers` gets layer names.
+  layouts::Page printPage(std::uint64_t key, const std::string& layout, const std::string& colours, std::map<LayerId, std::string>* layers = nullptr);
+  bool takeListAsked() { return std::exchange(listAsked_, false); }
   // ---- the drawings, for the side that keeps them together with their models
   Drawing& current() { return d(); }
   Drawing* find(std::uint64_t key);
@@ -312,6 +318,7 @@ class DraftUi {
   bool routines_ = false, started_ = false;
   std::vector<std::string> messages_;                      // (alert) of a routine
   void plotWindow();
+  bool listAsked_ = false;                                 // the list of every sheet, on the 3D screen
   std::vector<draft::PlotJob> plotJobs() const;
   bool plotPdf(const std::string& path);
   void sheetWindow();                                      // sheets.cpp: the sheet set
