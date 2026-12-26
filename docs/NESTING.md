@@ -56,10 +56,13 @@ strips of like shape stack side by side at exact angles.
 For the rest of the time every core improves one sheet at a time. It takes a few neighbours off, or
 nothing, and either lays the spot again or presses in a part that still waits: the part goes where it
 nearly fits, and everything on the sheet moves and turns a little until all are clear again. That
-gathers the loose room between many parts, which no single part could use. Parts that keep going
-without slowly count for more, so the awkward ones do not all end up on the last sheet. When all that
-waits fits one sheet, the emptiest sheet is broken up to try for one fewer. Every place is confirmed
-with exact geometry. Parts with set angles are only moved, not turned, and only parts that may be
+gathers the loose room between many parts, which no single part could use. Now and then a part also
+makes way for a larger one much like it. With more cores than sheets, several work on one sheet and the
+first to better it wins. When all that waits fits one sheet, and the sheets are full enough that one
+could still be saved, the emptiest sheet is broken up to try for one fewer. When none can be saved, the
+next sheet is opened in good time, so that it is improved like the others. When sheets are short, parts
+that keep going without slowly count for more. At the end the parts of the last sheet are laid anew on
+narrower and narrower ones, which leaves the largest offcut. Every place is confirmed with exact geometry. Parts with set angles are only moved, not turned, and only parts that may be
 flipped are.
 
 With several sheet sizes (`Options::stock`) the mix of least area is looked for, or of least cost
@@ -88,9 +91,18 @@ sparrow's published average over 20-minute runs:
 | marques | 89.1 | 90.9 |
 | swim | 74.3 | 78.3 |
 
-`tools/nest_bench` repeats these.
+`tools/nest_bench/bench.cpp` repeats these. `tools/nest_bench/jobs.cpp` makes up jobs of many sheets. The
+mean of three or four runs on 4 cloud cores, in sheets, the last one counted by its length used:
 
-A real job of 792 hair strips on 3000 x 1500 sheets (gap 5, edge 10, any angle, no flip) takes 16
+| Job | Before | Now |
+|---|---|---|
+| 250 curved strips, 25 s | 4.83 | 4.60 |
+| 200 brackets, some with holes | 6.80 (12 s) | 6.55 (10 s) |
+| 792 curved strips, 8 min (one run each) | 14.00 | 13.29 |
+
+sparrow, 100 s, one run each, on one roll as high as the sheets: 4.97 and 6.60 sheets' length for the first two.
+
+Before these last changes a real job of 792 hair strips on 3000 x 1500 sheets (gap 5, edge 10, any angle, no flip) took 16
 sheets, the last filled to about 2300 mm, in 2 1/2 to 8 minutes on 4 cores (17 sheets in 40 s). NestFab took 15,
 the last filled to 1670 mm, in about 35 minutes. Results vary from run to run by a fraction of a
 sheet, and longer runs still gain.

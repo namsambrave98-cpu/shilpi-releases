@@ -1,6 +1,8 @@
 # Changes
 
 ## Next
+- Changed: nesting packs tighter in the same time on jobs of many sheets (about 4 to 5% less sheet on made-up jobs of
+  200 to 792 parts), and leaves a larger offcut on the last sheet.
 - Fixed: bending, twisting or tapering a hollow solid could close the program (it did on a Mac).
 - Fixed: the node graph read a value that was already gone when a single item met a data tree.
 - Fixed: 2D `TEXT` with a style of no set height read the style after it had been replaced.

@@ -49,7 +49,8 @@ Contributors: start with `CONTRIBUTING.md`.
   tools for editing the layout.
 - **Sculpt:** ZRemesher is simpler than ZBrush's, no subdivision levels, about 4 GB of memory for 5-6 M
   triangles, never tried with a real pen.
-- **Nesting:** a real 792-part job took 16 sheets in 8 minutes (NestFab: 15). No odd-shaped sheets,
+- **Nesting:** a real 792-part job took 16 sheets in 8 minutes (NestFab: 15). The search has
+  been made better since (`docs/NESTING.md`), but that job was not run again. No odd-shaped sheets,
   remnants, common-line cutting, lead-ins, sheet priority or Solid Edge import. UI reference:
   `docs/research/solid-edge-nesting-ui.md`.
 - **Sketch:** sketches are not stored in the `.akr`; PDF import needs the internet; Procreate import

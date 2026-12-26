@@ -119,6 +119,28 @@ TEST_CASE("nesting: a job of many parts is complete and clear, turned freely, by
   CHECK(r.placed() + r.missing() == 65);
 }
 
+TEST_CASE("nesting: more threads than sheets work together, and the last sheet is pushed to one end") {
+  std::vector<nest::Part> parts;
+  for (int i = 0; i < 90; ++i) {
+    nest::Part p;
+    p.outline = lock(180 + 7 * (i % 23), 24 + i % 17, 6 + 3 * (i % 11));
+    parts.push_back(p);
+  }
+  nest::Options o = quick(1000, 500);
+  o.threads = 8;
+  o.seconds = 6;
+  const nest::Result r = nest::nest(parts, o);
+  CHECK(r.missing() == 0);
+  CHECK(r.placed() == 90);
+  CHECK(nest::check(parts, r.placements, o, r.sheets).empty());
+  std::set<std::pair<int, int>> once;
+  for (const auto& p : r.placements) CHECK(once.insert({p.part, p.copy}).second);
+  // What reaches along the last sheet is not much more than its parts need.
+  REQUIRE(!r.sheets.empty());
+  const nest::SheetUse& last = r.sheets.back();
+  CHECK(last.length < std::max(0.6 * o.width, 2.2 * last.partArea / o.height));
+}
+
 TEST_CASE("nesting: small parts go into the hole of a large one") {
   nest::Part ring{box(300, 300), {box(220, 220, 40, 40)}, 1};
   nest::Part small{box(60, 60), {}, 6};
