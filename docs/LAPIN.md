@@ -13,6 +13,7 @@ Windows only. On a Surface the Intel/AMD build runs under Windows' emulation.
 | Calls to Lapin's engine (WebSocket on 127.0.0.1) | `link/src/lapin.cpp`, `lapin_session.cpp` |
 | AI apps and `shilpi-cli` (`bim.*` in scripts) | `ai/src/bim.cpp` |
 | `SendToLapin` (drawn walls, slabs, columns into BIM elements) | `link/src/lapin_commands.cpp` |
+| Revit files (`ImportRVT`) | `ai/src/revit.cpp`, `tools/rvt/` |
 | 3D solids and plan lines from the model | `core/src/bim_view.cpp` |
 | Getting the add-on | `app/src/bim_addon.cpp`, `packaging/windows/bim-addon.nsi` |
 | Building it, pinned version, patches | `lapin-addon/`, `.github/workflows/bim-addon.yml` |
@@ -33,6 +34,21 @@ Windows only. On a Surface the Intel/AMD build runs under Windows' emulation.
 - What Lapin's New or Open shows when you leave the screen is what the file then holds.
 - Plans are a cut 1200 mm above each floor; only the lowest floor's layer starts on. They are not Lapin's
   drawings (no door swings or hatches): for those, use Lapin's own views and export.
+
+## Revit files
+
+`ImportRVT` (Open Revit in the BIM screen, File > Import) runs `shilpi-rvt` (`tools/rvt/`), which reads the
+file with BIMCraft's reader and writes IFC; Lapin imports that and `mep.convertToRuns` turns straight pipes,
+ducts and cables into MEP runs. The file's levels replace the model's empty ones. `.rfa` families are not taken.
+Shilpi looks for the reader beside its own program, then in the add-on's folder; `SHILPI_RVT` names one.
+The setups do not carry it yet: `.github/workflows/rvt.yml` builds it.
+
+Only part of a Revit file is read, and what is left out is listed after the import.
+
+The risk, as BIMCraft states it (`docs/rvt-provenance.md` there): Revit's format has no public specification.
+The reader was worked out from files and from rvt-rs, whose clean-room claim nobody checked, and some findings
+are second-hand. Nobody has decided whether reading the format is lawful in any country or allowed by
+Autodesk's terms. Shipping it is the owner's decision.
 
 ## Upgrades
 

@@ -1,6 +1,10 @@
 # Changes
 
 ## Next
+- Added: BIM mode opens Revit projects (`.rvt`): Open Revit in the BIM screen, File > Import, or `ImportRVT`
+  for AI apps and `shilpi-cli`. The reader is BIMCraft's. Walls, floors, columns, doors and windows that the BIM
+  engine recognises can be edited, pipes and ducts become MEP runs, and the rest comes in as shapes. Not yet tried
+  on a real Revit file or PC.
 - Fixed: `SendToLapin` no longer deletes your 3D originals or removes empty floors. Originals are hidden
   (Show brings them back), one Undo takes the send back on both sides, and a list says what became a real BIM
   element. Meshes and open surfaces are no longer sent. Not yet tried on a real PC.
