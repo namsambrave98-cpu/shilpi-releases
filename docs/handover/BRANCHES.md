@@ -33,3 +33,8 @@ the release of the setup files, not to the source.
 
 The history was republished with some names and notes taken out, so commit ids quoted in the notes
 under `branch-notes/` no longer match; find those commits by their messages.
+
+## Releases
+
+- v0.5.1 (26 Dec 2026): built from commit `7807698` on `build/bim-setup`, which is `main` with `release/0.5.0` and
+  `feature/bim-mcp` merged in. Neither of those two is in `main` yet. The one print list and safe sending are not in it.
