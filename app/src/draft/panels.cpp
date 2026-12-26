@@ -2,6 +2,7 @@
 #include "ui.hpp"
 
 #include "icons.hpp"
+#include "bim_layers.hpp"
 
 #include "../file_dialog.hpp"
 
@@ -1590,6 +1591,7 @@ void DraftUi::historyWindow() {
 
 void DraftUi::windows() {
   layerWindow();
+  bimLayersWindow(d().db, ui_);
   draftingSettings();
   dimStyleWindow();
   textStyleWindow();
