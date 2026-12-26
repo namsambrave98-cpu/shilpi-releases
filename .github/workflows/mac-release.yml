@@ -60,6 +60,8 @@ jobs:
           RUN: ${{ inputs.run_id }}
         run: |
           sha=$(gh api "repos/$GH_REPO/actions/runs/$RUN" --jq .head_sha)
+          # The tag goes on the commit this workflow runs from: GitHub does not let a workflow's own token put
+          # a tag on a commit whose workflow files differ. The notes name the commit the app was built from.
           cat > notes.md <<NOTES
           Test build of Shilpi for Mac with Apple Silicon, macOS 13.3 or newer. It has not been tried by a person on a Mac yet.
 
@@ -69,5 +71,5 @@ jobs:
 
           This build does not check for updates and has no Python scripting. Built from ${sha}.
           NOTES
-          gh release create "$TAG" out/*.dmg out/*.sha256 --prerelease --latest=false --target "$sha" \
+          gh release create "$TAG" out/*.dmg out/*.sha256 --prerelease --latest=false --target "$GITHUB_SHA" \
             --title "Shilpi for Mac (test build)" --notes-file notes.md
