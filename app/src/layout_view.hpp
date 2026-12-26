@@ -86,6 +86,7 @@ class LayoutsUi {
   struct SheetList;                                 // every sheet of 2D, 3D and BIM
   void syncList();
   void listOptions();
+  void sheetSets();
   void listPreview();
   void printList(const std::string& base);
   std::string draftColours() const;
