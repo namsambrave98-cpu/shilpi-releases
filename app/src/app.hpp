@@ -473,6 +473,8 @@ class App {
   cursor::Track hoverTrack_;
   ObjDrag objDrag_;
   std::vector<ClipItem> clipboard_;
+  std::string clipText_;   // what this window last put on, or took from, the system clipboard
+  void takeSystemClipboard();
   Document::State clipFrom_;               // the document it was copied from: blocks and layers
   std::optional<Vec3> pickPoint(const ViewPanel& v, const render::PickHit& hit, double mx, double my, double pw, double ph) const;
   // The object under the cursor that passes a filter, and the place on it (prompts with InputSpec::onPick).
