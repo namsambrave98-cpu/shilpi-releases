@@ -194,7 +194,7 @@ std::vector<std::vector<int>> pieces(const Mesh& m, bool byWeld) {
     std::map<std::array<int, 2>, int> seen;
     for (std::size_t i = 0; i < m.f.size(); ++i)
       for (int s = 0; s < m.f[i].size(); ++s) {
-        auto [a, b] = std::minmax(m.f[i][s], m.f[i][(s + 1) % m.f[i].size()]);
+        auto [a, b] = std::minmax({m.f[i][s], m.f[i][(s + 1) % m.f[i].size()]});
         auto [it, fresh] = seen.emplace(std::array<int, 2>{a, b}, int(i));
         if (!fresh) g.join(int(i), it->second);
       }

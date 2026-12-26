@@ -1,6 +1,8 @@
 # Changes
 
 ## Next
+- Fixed: `ExactSurface` read values that were already gone (it closed the Mac build), and the preview of `Rotate`
+  no longer reads a remembered centre that is not there.
 - Fixed, Mac: after connecting Claude, the app says to quit it with Command+Q, not from an icon beside the clock.
 - Fixed, Mac: a large answer to an AI program is handed over without waiting on the small buffer macOS gives.
 - Fixed: `Sweep1` with a section that stands off the rail no longer closes the program when the result has no open

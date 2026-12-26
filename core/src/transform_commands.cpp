@@ -366,14 +366,14 @@ void registerTransformCommands(CommandRegistry& r) {
       },
       [](const Answers& a) {
         Plane p = a.cplane;
-        p.origin = a.has("base") ? a.point("base") : *gLastCentre;
+        p.origin = a.has("base") || !gLastCentre ? a.point("base") : *gLastCentre;  // neither yet: not ready
         return std::vector<Placement>{{Map::rotate(p.origin, p.normal(), angleAnswer(a, p))}};
       },
       "rotate",
       [](const Answers& a, CommandPreview& out) {
         if (!a.has("angle2")) return;
         Plane p = a.cplane;
-        p.origin = a.has("base") ? a.point("base") : *gLastCentre;
+        p.origin = a.has("base") || !gLastCentre ? a.point("base") : *gLastCentre;  // neither yet: not ready
         out.lines.push_back({p.origin, a.point("angle")});
         out.label = xf::degrees(angleAnswer(a, p));
       },
