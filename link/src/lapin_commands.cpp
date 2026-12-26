@@ -8,11 +8,17 @@
 #include <akriti/units.hpp>
 
 #include <BRepBuilderAPI_Transform.hxx>
+#include <BRepMesh_IncrementalMesh.hxx>
+#include <BRep_Tool.hxx>
+#include <Poly_Triangulation.hxx>
+#include <TopExp_Explorer.hxx>
+#include <TopoDS.hxx>
 #include <gp_Trsf.hxx>
 
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
@@ -259,6 +265,35 @@ void sendToLapin(CommandContext& c) {
 }
 
 }  // namespace
+
+Triangles lapinTriangles(const Document& doc, const Object& o) {
+  Triangles out;
+  if (o.shape.IsNull()) return out;
+  BRepMesh_IncrementalMesh(o.shape, 0.5 / units::mm(doc));  // within half a millimetre
+  const double mm = units::mm(doc);
+  std::map<std::array<long long, 3>, int> seen;
+  for (TopExp_Explorer f(o.shape, TopAbs_FACE); f.More(); f.Next()) {
+    const TopoDS_Face face = TopoDS::Face(f.Current());
+    TopLoc_Location where;
+    const auto mesh = BRep_Tool::Triangulation(face, where);
+    if (mesh.IsNull()) continue;
+    auto corner = [&](int i) {
+      const gp_Pnt p = mesh->Node(i).Transformed(where.Transformation());
+      const std::array<long long, 3> key{std::llround(p.X() * mm * 1000), std::llround(p.Y() * mm * 1000), std::llround(p.Z() * mm * 1000)};
+      const auto [at, added] = seen.emplace(key, int(out.vertices.size() / 3));
+      if (added) out.vertices.insert(out.vertices.end(), {p.X() * mm, p.Y() * mm, p.Z() * mm});
+      return at->second;
+    };
+    for (int t = 1; t <= mesh->NbTriangles(); ++t) {
+      int a, b, c;
+      mesh->Triangle(t).Get(a, b, c);
+      if (face.Orientation() == TopAbs_REVERSED) std::swap(b, c);
+      const int i = corner(a), j = corner(b), k = corner(c);
+      if (i != j && j != k && i != k) out.corners.insert(out.corners.end(), {i, j, k});
+    }
+  }
+  return out;
+}
 
 void setLapinHooks(std::function<int()> port, std::function<void()> done) {
   gPort = std::move(port);

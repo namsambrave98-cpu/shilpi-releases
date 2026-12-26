@@ -2,6 +2,8 @@
 // WebSocket on 127.0.0.1. Shilpi only talks to it and carries none of its code.
 #pragma once
 
+#include <akriti/document.hpp>
+
 #include <cstddef>
 #include <functional>
 #include <memory>
@@ -97,6 +99,22 @@ inline constexpr const char* kOwnerKey = "bim.owner";
 void setLapinHooks(std::function<int()> port, std::function<void()> done);
 // Hooks for the time of one call; returns those there were.
 std::pair<std::function<int()>, std::function<void()>> swapLapinHooks(std::function<int()> port, std::function<void()> done);
+
+// A shape as the triangles Lapin's calls take (element.createBody, a part's mesh body): millimetres,
+// corners shared, faces outwards. Empty for what has no surface.
+struct Triangles {
+  std::vector<double> vertices;  // x, y, z
+  std::vector<int> corners;      // three to a triangle
+};
+Triangles lapinTriangles(const Document& doc, const Object& o);
+
+// Work to run when Shilpi has opened the file's model in Lapin, and before it takes it back on
+// leaving the BIM screen. Added once, at start-up; each gets the engine and the open document.
+using BimStep = std::function<void(LapinEngine&, Document&)>;
+void onBimOpen(BimStep step);
+void onBimLeave(BimStep step);
+void runBimOpen(LapinEngine& engine, Document& doc);
+void runBimLeave(LapinEngine& engine, Document& doc);
 
 // Adds the SendToLapin command (once).
 void registerLapinCommands();

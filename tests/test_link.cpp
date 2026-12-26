@@ -490,3 +490,33 @@ TEST_CASE("the Lapin link: a wall into a real engine, the model kept and shown" 
   CHECK(sync.engine().state().elements >= state.elements);
   CHECK_FALSE(sync.pull().has_value());  // opening it changed nothing
 }
+
+TEST_CASE("the Lapin link: a shape as triangles, in millimetres") {
+  ak::Document doc;
+  ak::CommandSession::runLine(doc, "Box 0,0,0 100,200,300", ak::Plane::worldXY(), {});
+  REQUIRE(doc.objectCount() == 1);
+  const auto t = ak::link::lapinTriangles(doc, *doc.get(doc.objectIds()[0]));
+  CHECK(t.vertices.size() == 8 * 3);
+  CHECK(t.corners.size() == 12 * 3);
+}
+
+TEST_CASE("undo carries the BIM model only for a step that asked, and only while it is unchanged") {
+  ak::Document doc;
+  auto step = [&](const char* model) {
+    ak::Transaction tx(doc, "send");
+    doc.keepBimModelInStep();
+    doc.setBimModel(model);
+    doc.setNote("sent", model);
+  };
+  step("one");
+  REQUIRE(doc.undo());
+  CHECK(doc.bimModel() == nullptr);
+  REQUIRE(doc.redo());
+  REQUIRE(doc.bimModel() != nullptr);
+  CHECK(*doc.bimModel() == "one");
+  doc.setBimModel("changed in BIM");
+  REQUIRE(doc.undo());
+  CHECK(*doc.bimModel() == "changed in BIM");
+  REQUIRE(doc.redo());
+  CHECK(*doc.bimModel() == "changed in BIM");
+}
