@@ -494,34 +494,212 @@ TopoDS_Shape fitCrv(const TopoDS_Shape& c, int degree, double tol, int* poleCoun
   return BRepBuilderAPI_MakeWire(TopoDS::Edge(edgeOf(bs))).Wire();
 }
 
+namespace {
+
+// One smooth stretch of a curve, offset across a surface: the points, and how far past each end they
+// were carried on so that neighbouring stretches can meet in a sharp corner.
+struct OffsetRun {
+  std::vector<Vec3> pts;
+  std::size_t first = 0, last = 0;   // the points of the two real ends
+};
+
+// The wire cut where its direction jumps.
+std::vector<std::vector<TopoDS_Edge>> smoothRuns(const TopoDS_Wire& w) {
+  std::vector<std::vector<TopoDS_Edge>> runs;
+  Vec3 before;
+  auto tangents = [](const TopoDS_Edge& e, Vec3& start, Vec3& end) {
+    BRepAdaptor_Curve c(e);
+    gp_Pnt p;
+    gp_Vec a, b;
+    c.D1(c.FirstParameter(), p, a);
+    c.D1(c.LastParameter(), p, b);
+    start = toVec(a).normalized(), end = toVec(b).normalized();
+    if (e.Orientation() == TopAbs_REVERSED) std::swap(start, end), start = -start, end = -end;
+  };
+  const double smooth = std::cos(1.0 * M_PI / 180.0);
+  Vec3 firstTangent;
+  for (BRepTools_WireExplorer ex(w); ex.More(); ex.Next()) {
+    if (BRep_Tool::Degenerated(ex.Current())) continue;
+    Vec3 s, e;
+    tangents(ex.Current(), s, e);
+    if (runs.empty()) firstTangent = s;
+    if (runs.empty() || before.dot(s) < smooth) runs.emplace_back();
+    runs.back().push_back(ex.Current());
+    before = e;
+  }
+  // Where a closed curve starts in the middle of a smooth stretch, its two halves are one.
+  TopoDS_Vertex v0, v1;
+  TopExp::Vertices(w, v0, v1);
+  bool closed = !v0.IsNull() && !v1.IsNull() && BRep_Tool::Pnt(v0).Distance(BRep_Tool::Pnt(v1)) < 1e-6;
+  if (closed && runs.size() > 1 && before.dot(firstTangent) >= smooth) {
+    runs.back().insert(runs.back().end(), runs.front().begin(), runs.front().end());
+    runs.erase(runs.begin());
+  }
+  return runs;
+}
+
+// The closest places of two polylines: segment and position on each. False when they stay apart.
+bool meet(const std::vector<Vec3>& a, const std::vector<Vec3>& b, const Vec3& near, double tol, std::size_t& ia,
+          std::size_t& ib, Vec3& at) {
+  double apart = 1e300, best = 1e300;
+  for (std::size_t i = 0; i + 1 < a.size(); ++i) {
+    for (std::size_t j = 0; j + 1 < b.size(); ++j) {
+      Vec3 u = a[i + 1] - a[i], v = b[j + 1] - b[j], r = a[i] - b[j];
+      double uu = u.dot(u), vv = v.dot(v), uv = u.dot(v), ur = u.dot(r), vr = v.dot(r), den = uu * vv - uv * uv;
+      if (uu < 1e-24 || vv < 1e-24 || den < 1e-12 * uu * vv) continue;
+      double s = std::clamp((uv * vr - vv * ur) / den, 0.0, 1.0);
+      double t = std::clamp((uv * s + vr) / vv, 0.0, 1.0);
+      s = std::clamp((uv * t - ur) / uu, 0.0, 1.0);
+      Vec3 pa = a[i] + u * s, pb = b[j] + v * t;
+      // A true crossing beats a near miss; of two as good, the one nearer the corner.
+      const double gap = (pa - pb).length(), d = ((pa + pb) * 0.5 - near).length(), same = tol * 0.02;
+      if (gap > tol || gap > apart + same || (gap >= apart - same && d >= best)) continue;
+      apart = std::min(apart, gap), best = d, ia = i, ib = j, at = (pa + pb) * 0.5;
+    }
+  }
+  return best < 1e299;
+}
+
+}  // namespace
+
 TopoDS_Shape offsetCrvOnSrf(const TopoDS_Shape& curve, const TopoDS_Shape& surface, double distance) {
   require(std::abs(distance) > 1e-12, "the distance must not be zero");
   auto faces = facesOf(surface);
   require(!faces.empty(), "pick a surface");
   std::vector<Handle(ShapeAnalysis_Surface)> sas;
   for (auto& f : faces) sas.push_back(new ShapeAnalysis_Surface(BRep_Tool::Surface(f)));
-  BRepAdaptor_CompCurve cc(wireOf(curve));
-  double L = GCPnts_AbscissaPoint::Length(cc);
-  const int n = 60, steps = 24;
-  std::vector<Vec3> pts;
+  const TopoDS_Wire whole = wireOf(curve);
+  double L = GCPnts_AbscissaPoint::Length(BRepAdaptor_CompCurve(whole));
+  const int steps = 24;
   double tolOn = 1e-3 * std::max(1.0, L);
-  for (int i = 0; i <= n; ++i) {
-    GCPnts_AbscissaPoint ap(cc, L * i / n, cc.FirstParameter());
-    EndInfo at = evalAt(cc, ap.Parameter());
-    SurfHit h = projectOnFaces(faces, sas, at.p);
-    require(h.gap < tolOn, "the curve does not lie on the surface");
-    Vec3 q = h.p;
+
+  // Go across the surface from a point of the curve, square to its direction.
+  auto across = [&](const Vec3& from, const Vec3& t) {
+    Vec3 q = from;
     for (int k = 0; k < steps; ++k) {
       SurfHit hk = projectOnFaces(faces, sas, q);
-      Vec3 dir = hk.n.cross(at.t);
+      Vec3 dir = hk.n.cross(t);
       dir = (dir - hk.n * dir.dot(hk.n)).normalized();
       q = projectOnFaces(faces, sas, hk.p + dir * (distance / steps)).p;
     }
-    pts.push_back(q);
+    return q;
+  };
+  // Carry on past an end, straight on along the surface, so that two offsets can cross.
+  auto beyond = [&](Vec3 from, Vec3 t, double sign) {
+    std::vector<Vec3> out;
+    const double step = std::abs(distance) / 8;
+    for (int k = 0; k < 48; ++k) {
+      SurfHit h = projectOnFaces(faces, sas, from + t * (sign * step));
+      SurfHit was = projectOnFaces(faces, sas, from);
+      t = t - h.n * t.dot(h.n);
+      if (t.length() < 1e-9 || (h.p - was.p).length() < step * 0.1) break;   // ran off the surface
+      t = t.normalized();
+      from = h.p;
+      out.push_back(across(from, t));
+    }
+    return out;
+  };
+
+  auto runs = smoothRuns(whole);
+  require(!runs.empty(), "pick a curve");
+  TopoDS_Vertex v0, v1;
+  TopExp::Vertices(whole, v0, v1);
+  const bool closed = !v0.IsNull() && !v1.IsNull() && BRep_Tool::Pnt(v0).Distance(BRep_Tool::Pnt(v1)) < 1e-6;
+  const bool cornerless = runs.size() == 1 && [&] {
+    BRepAdaptor_CompCurve cc(whole);
+    return !closed || evalAt(cc, cc.FirstParameter()).t.dot(evalAt(cc, cc.LastParameter()).t) > std::cos(M_PI / 180);
+  }();
+  const std::size_t count = runs.size(), corners = cornerless ? 0 : closed ? count : count - 1;
+
+  std::vector<OffsetRun> offs(count);
+  std::vector<Vec3> ends(count);   // the curve's corner after each run
+  for (std::size_t r = 0; r < count; ++r) {
+    BRepBuilderAPI_MakeWire mk;
+    for (auto& e : runs[r]) mk.Add(e);
+    require(mk.IsDone(), "could not follow the curve");
+    BRepAdaptor_CompCurve cc(mk.Wire());
+    const double len = GCPnts_AbscissaPoint::Length(cc);
+    const int n = std::max(24, std::min(120, int(60 * len / L) + 24));
+    OffsetRun& o = offs[r];
+    EndInfo head, tail;
+    for (int i = 0; i <= n; ++i) {
+      GCPnts_AbscissaPoint ap(cc, len * i / n, cc.FirstParameter());
+      EndInfo at = evalAt(cc, ap.Parameter());
+      require(projectOnFaces(faces, sas, at.p).gap < tolOn, "the curve does not lie on the surface");
+      o.pts.push_back(across(projectOnFaces(faces, sas, at.p).p, at.t));
+      if (i == 0) head = at;
+      if (i == n) tail = at;
+    }
+    ends[r] = tail.p;
+    o.last = o.pts.size() - 1;
+    if (corners && (closed || r > 0)) {
+      auto pre = beyond(head.p, head.t, -1);
+      o.pts.insert(o.pts.begin(), pre.rbegin(), pre.rend());
+      o.first = pre.size(), o.last += pre.size();
+    }
+    if (corners && (closed || r + 1 < count)) {
+      auto post = beyond(tail.p, tail.t, 1);
+      o.pts.insert(o.pts.end(), post.begin(), post.end());
+    }
   }
-  bool closed = (pts.front() - pts.back()).length() < 1e-7;
-  if (closed) pts.pop_back();
-  return interpolate(pts, closed);
+
+  // Trim each pair of neighbours to where they cross.
+  std::vector<std::vector<Vec3>> cut(count);
+  std::vector<std::size_t> from(count), to(count);
+  std::vector<Vec3> start(count), stop(count);
+  for (std::size_t r = 0; r < count; ++r) {
+    from[r] = offs[r].first, to[r] = offs[r].last;
+    start[r] = offs[r].pts[from[r]], stop[r] = offs[r].pts[to[r]];
+  }
+  for (std::size_t r = 0; r < corners; ++r) {
+    const std::size_t q = (r + 1) % count;
+    // Only the parts near the corner can make it.
+    const std::size_t back = std::min(offs[r].last - offs[r].first, std::size_t(60));
+    const std::size_t lo = offs[r].last - back;
+    const std::size_t hi = std::min(offs[q].pts.size(), offs[q].first + 61);
+    std::vector<Vec3> a(offs[r].pts.begin() + long(lo), offs[r].pts.end());
+    std::vector<Vec3> b(offs[q].pts.begin(), offs[q].pts.begin() + long(hi));
+    std::size_t ia = 0, ib = 0;
+    Vec3 x;
+    if (meet(a, b, ends[r], std::max(1e-6, std::abs(distance) * 0.05), ia, ib, x)) {
+      x = projectOnFaces(faces, sas, x).p;
+      to[r] = lo + ia, stop[r] = x;
+      from[q] = ib + 1, start[q] = x;
+    }
+  }
+
+  BRepBuilderAPI_MakeWire out;
+  auto straight = [&](const Vec3& a, const Vec3& b) {
+    if ((b - a).length() > 1e-7)
+      out.Add(TopoDS::Edge(edgeOf(Handle(Geom_TrimmedCurve)(GC_MakeSegment(P(a), P(b)).Value()))));
+  };
+  if (cornerless) {
+    std::vector<Vec3> pts = offs[0].pts;
+    bool loop = (pts.front() - pts.back()).length() < 1e-7;
+    if (loop) pts.pop_back();
+    return interpolate(pts, loop);
+  }
+  for (std::size_t r = 0; r < count; ++r) {
+    std::vector<Vec3> pts{start[r]};
+    const double gap = std::abs(distance) * 0.02;
+    for (std::size_t i = from[r]; i <= to[r] && i < offs[r].pts.size(); ++i)
+      if ((offs[r].pts[i] - start[r]).length() > gap && (offs[r].pts[i] - stop[r]).length() > gap) pts.push_back(offs[r].pts[i]);
+    require(from[r] <= to[r] + 1 && (stop[r] - start[r]).length() + double(pts.size() - 1) > 1e-7,
+            "the distance is too large for a stretch between two corners");
+    pts.push_back(stop[r]);
+    double off = 0;
+    Vec3 chord = pts.back() - pts.front();
+    for (auto& p : pts)
+      off = std::max(off, chord.length() > 1e-9 ? (p - pts.front()).cross(chord.normalized()).length() : 1e300);
+    if (off < 1e-6 * std::max(1.0, L))
+      straight(pts.front(), pts.back());
+    else
+      for (TopExp_Explorer e(interpolate(pts, false), TopAbs_EDGE); e.More(); e.Next()) out.Add(TopoDS::Edge(e.Current()));
+    // Where two stretches did not cross, a straight piece joins them.
+    if (r < corners) straight(stop[r], start[(r + 1) % count]);
+    require(out.IsDone(), "could not join the offset");
+  }
+  return out.Wire();
 }
 
 TopoDS_Shape reverseCurve(const TopoDS_Shape& c) {

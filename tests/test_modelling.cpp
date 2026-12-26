@@ -116,6 +116,22 @@ TEST_CASE("OffsetCrvOnSrf keeps the distance across a cylinder") {
   CHECK(std::abs(std::abs(b.center().z - 20) - 5) < 1e-2);
 }
 
+TEST_CASE("OffsetCrvOnSrf keeps sharp corners") {
+  Document d;
+  auto plane = run(d, "Plane 0,0,0 100,100,0");
+  auto rect = run(d, "Rectangle 20,20,0 60,50,0");
+  for (double dist : {5.0, -5.0}) {
+    auto out = run(d, "OffsetCrvOnSrf #" + std::to_string(rect[0]) + " #" + std::to_string(plane[0]) + " " + std::to_string(dist));
+    REQUIRE(out.size() == 1);
+    const TopoDS_Shape& s = shapeOf(d, out[0]);
+    BBox b = geom::boundingBox(s, true);
+    const bool grown = b.size().x > 40;
+    CHECK(b.size().x == doctest::Approx(grown ? 50 : 30).epsilon(1e-3));
+    CHECK(b.size().y == doctest::Approx(grown ? 40 : 20).epsilon(1e-3));
+    CHECK(geom::length(s) == doctest::Approx(grown ? 180 : 100).epsilon(1e-3));
+  }
+}
+
 TEST_CASE("Transforms: Rotate3D, Orient, Orient3Pt, Scale2D, ScaleNU, Align, ArrayCrv") {
   Document d;
   auto box = run(d, "Box 0,0 10,10 10");
