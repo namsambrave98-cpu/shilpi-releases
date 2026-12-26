@@ -125,7 +125,12 @@ std::vector<Place> places(const Places& p) {
     // The folder inside a package may not have been made yet, though the package is there.
     bool there = folders.size() > 1 || isFolder(folders[0]) || (!p.localAppData.empty() && !starting(u8(p.localAppData) / "Packages", "Claude_").empty());
     for (auto& f : folders) files.push_back(f / name), extensions.push_back(f / "Claude Extensions");
-    add("claude-desktop", "Claude", "Quit Claude (right-click its icon beside the clock, then Quit) and open it again.", there, files).extensions = extensions;
+#if defined(__APPLE__)
+    const char* quit = "Quit Claude (Command+Q) and open it again.";
+#else
+    const char* quit = "Quit Claude (right-click its icon beside the clock, then Quit) and open it again.";
+#endif
+    add("claude-desktop", "Claude", quit, there, files).extensions = extensions;
   }
   add("claude-code", "Claude Code", "Start a new Claude Code session.", isFile(home / ".claude.json") || isFolder(home / ".claude"), {home / ".claude.json"}).typed = true;
   {

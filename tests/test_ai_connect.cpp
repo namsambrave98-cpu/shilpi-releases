@@ -21,6 +21,13 @@ namespace fs = std::filesystem;
 
 namespace {
 
+// Where Claude and VS Code keep their settings, under the folders the test gives.
+#if defined(__APPLE__)
+const std::string kClaude = "Library/Application Support/Claude", kCode = "Library/Application Support/Code/User";
+#else
+const std::string kClaude = "Roaming/Claude", kCode = "Roaming/Code/User";
+#endif
+
 std::string stamp() { return std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()); }
 
 struct Home {
@@ -186,7 +193,7 @@ struct Chatting {
 TEST_CASE("connect: finds the apps and adds itself without touching the rest") {
   Home h;
   for (auto& a : aiApps(h.p, h.program)) CHECK(a.state == State::Absent);
-  h.write("Roaming/Claude/claude_desktop_config.json", "\xEF\xBB\xBF{\"z\":1,\"mcpServers\":{\"other\":{\"command\":\"npx\"}},\"a\":[1.5,12345678901234567]}");
+  h.write(kClaude + "/claude_desktop_config.json", "\xEF\xBB\xBF{\"z\":1,\"mcpServers\":{\"other\":{\"command\":\"npx\"}},\"a\":[1.5,12345678901234567]}");
   h.write(".claude.json", "{\"userID\":\"u\"}");
   CHECK(h.app("claude-desktop").state == State::Free);
   CHECK(h.app("cursor").state == State::Absent);
@@ -195,7 +202,7 @@ TEST_CASE("connect: finds the apps and adds itself without touching the rest") {
   REQUIRE(connectApp(h.p, "claude-code", h.program, {}, why));
   CHECK(h.app("claude-desktop").state == State::Connected);
   CHECK(h.app("claude-code").state == State::Connected);
-  const auto j = nlohmann::ordered_json::parse(h.read("Roaming/Claude/claude_desktop_config.json"));
+  const auto j = nlohmann::ordered_json::parse(h.read(kClaude + "/claude_desktop_config.json"));
   CHECK(j.begin().key() == "z");   // the order stays
   CHECK(j["mcpServers"]["other"]["command"] == "npx");
   CHECK(j["a"][1] == 12345678901234567);
@@ -204,12 +211,12 @@ TEST_CASE("connect: finds the apps and adds itself without touching the rest") {
   CHECK(h.read(std::string(".claude.json.before-") + AK_APP_SLUG) == "{\"userID\":\"u\"}");
   CHECK_FALSE(fs::exists(h.dir / ".claude.json.lock"));
   // A second press changes nothing, and the options the person gave stay when it moves.
-  const auto was = h.read("Roaming/Claude/claude_desktop_config.json");
+  const auto was = h.read(kClaude + "/claude_desktop_config.json");
   REQUIRE(connectApp(h.p, "claude-desktop", h.program, {}, why));
-  CHECK(h.read("Roaming/Claude/claude_desktop_config.json") == was);
+  CHECK(h.read(kClaude + "/claude_desktop_config.json") == was);
   REQUIRE(disconnectApp(h.p, "claude-desktop", why));
   CHECK(h.app("claude-desktop").state == State::Free);
-  CHECK(json::parse(h.read("Roaming/Claude/claude_desktop_config.json"))["mcpServers"].size() == 1);
+  CHECK(json::parse(h.read(kClaude + "/claude_desktop_config.json"))["mcpServers"].size() == 1);
 }
 
 TEST_CASE("connect: folders for work without a window") {
@@ -225,19 +232,21 @@ TEST_CASE("connect: folders for work without a window") {
 
 TEST_CASE("connect: Claude from the Store keeps its settings in its package") {
   Home h;
+  std::string why;
+#if !defined(__APPLE__)   // the Mac has no Store packages
   h.write("Local/Packages/Claude_pzs8sxrjxfjjc/x", "");
   CHECK(h.app("claude-desktop").state == State::Free);
-  std::string why;
   REQUIRE(connectApp(h.p, "claude-desktop", h.program, {}, why));
   CHECK(fs::exists(h.dir / "Local/Packages/Claude_pzs8sxrjxfjjc/LocalCache/Roaming/Claude/claude_desktop_config.json"));
-  CHECK_FALSE(fs::exists(h.dir / "Roaming/Claude"));
+  CHECK_FALSE(fs::exists(h.dir / kClaude));
   // With both folders there, only both count: which one is read depends on the installer.
-  h.write("Roaming/Claude/claude_desktop_config.json", "{}");
+#endif
+  h.write(kClaude + "/claude_desktop_config.json", "{}");
   CHECK(h.app("claude-desktop").state == State::Free);
   REQUIRE(connectApp(h.p, "claude-desktop", h.program, {}, why));
   CHECK(h.app("claude-desktop").state == State::Connected);
   REQUIRE(disconnectApp(h.p, "claude-desktop", why));
-  h.write(std::string("Roaming/Claude/Claude Extensions/local.mcpb.") + AK_APP_SLUG + "." + AK_APP_SLUG + "/manifest.json", "{}");
+  h.write(kClaude + "/Claude Extensions/local.mcpb." + AK_APP_SLUG + "." + AK_APP_SLUG + "/manifest.json", "{}");
   CHECK(h.app("claude-desktop").state == State::Extension);
 }
 
@@ -246,9 +255,9 @@ TEST_CASE("connect: a settings file that cannot be kept whole is left alone") {
   std::string why;
   for (const char* text : {"{\n // mine\n \"servers\": {}}", "{\"servers\": {", "[1]", "{\"servers\": 5}"}) {
     CAPTURE(text);
-    h.write("Roaming/Code/User/mcp.json", text);
+    h.write(kCode + "/mcp.json", text);
     CHECK_FALSE(connectApp(h.p, "vscode", h.program, {}, why));
-    CHECK(h.read("Roaming/Code/User/mcp.json") == text);
+    CHECK(h.read(kCode + "/mcp.json") == text);
     CHECK_FALSE(why.empty());
   }
   CHECK_FALSE(connectApp(h.p, "vscode", h.dir.generic_string() + "/none.exe", {}, why));
@@ -286,7 +295,7 @@ TEST_CASE("connect: ChatGPT's TOML settings") {
   CHECK(mendApps(h.p, h.program) == std::vector<std::string>{"ChatGPT"});
   now = h.read(".codex/config.toml");
   CHECK(has(now, "args = [\"--slots\", \"2\"]"));
-  CHECK_FALSE(has(now, "old"));
+  CHECK_FALSE(has(now, "C:\\old"));   // not just "old": a Mac keeps its temporary files under /var/folders
   REQUIRE(disconnectApp(h.p, "chatgpt", why));
   CHECK(h.read(".codex/config.toml") == "# next\n[z]\nq=1\n");
   // Another copy that is there stays the person's choice.

@@ -19,6 +19,7 @@ TEST_CASE("Every prompt, option and preview holds up to random answers") {
   for (auto* def : CommandRegistry::instance().all()) {
     if (!def->next || (only && def->name != only)) continue;
     ++commands;
+    std::cerr << "[walk] " << def->name << std::endl;  // so that a crash says which command it was
     int done = 0;
     for (unsigned seed = 0; seed < 14; ++seed) {
       std::mt19937 rng(seed * 7919 + unsigned(std::hash<std::string>{}(def->name) % 1000));
