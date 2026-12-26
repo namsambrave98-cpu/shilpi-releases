@@ -18,7 +18,12 @@
 #define GLFW_EXPOSE_NATIVE_WAYLAND
 #endif
 #include <GLFW/glfw3.h>
+// On a Mac this brings in Apple's headers, which have a type called Handle: the geometry
+// kernel's macro of that name is set aside while they are read.
+#pragma push_macro("Handle")
+#undef Handle
 #include <GLFW/glfw3native.h>
+#pragma pop_macro("Handle")
 
 #include <imgui.h>
 #include <imgui_impl_glfw.h>

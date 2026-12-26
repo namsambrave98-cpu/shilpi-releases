@@ -17,7 +17,7 @@
 #include <BRepAdaptor_Curve.hxx>
 #include <BRepBndLib.hxx>
 #include <BRepCheck_Analyzer.hxx>
-#include <BRepCheck_ListIteratorOfListOfStatus.hxx>
+#include <BRepCheck_ListOfStatus.hxx>
 #include <BRepCheck_Result.hxx>
 #include <BRepGProp.hxx>
 #include <BRep_Tool.hxx>
@@ -278,11 +278,11 @@ Totals compare(const std::vector<RefObject>& rs, const ak::Document& d, double s
             for (TopExp_Explorer x(e.Current(), ty); x.More(); x.Next()) {
               const Handle(BRepCheck_Result)& res = an.Result(x.Current());
               if (res.IsNull()) continue;
-              for (BRepCheck_ListIteratorOfListOfStatus st(res->Status()); st.More(); st.Next())
-                if (st.Value() != BRepCheck_NoError) std::printf(" %d/%d", int(ty), int(st.Value()));
+              for (const BRepCheck_Status st : res->Status())
+                if (st != BRepCheck_NoError) std::printf(" %d/%d", int(ty), int(st));
               for (res->InitContextIterator(); res->MoreShapeInContext(); res->NextShapeInContext())
-                for (BRepCheck_ListIteratorOfListOfStatus st(res->StatusOnShape()); st.More(); st.Next())
-                  if (st.Value() != BRepCheck_NoError) std::printf(" ctx %d/%d", int(ty), int(st.Value()));
+                for (const BRepCheck_Status st : res->StatusOnShape())
+                  if (st != BRepCheck_NoError) std::printf(" ctx %d/%d", int(ty), int(st));
             }
           std::printf(" valid in file: %d\n", int(r.brep->IsValid()));
         }
