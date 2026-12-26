@@ -117,7 +117,8 @@ std::vector<TopoDS_Shape> chains(const std::vector<TopoDS_Edge>& edges, const To
   return out;
 }
 
-std::vector<TopoDS_Shape> splitAt(const TopoDS_Shape& curve, const std::vector<TopoDS_Shape>& cutters, bool& didCut) {
+// `tolerance`: how close a cutter has to come to cut, as the file's tolerance has it.
+std::vector<TopoDS_Shape> splitAt(const TopoDS_Shape& curve, const std::vector<TopoDS_Shape>& cutters, bool& didCut, double tolerance) {
   TopTools_ListOfShape args, tools;
   args.Append(curve);
   for (const auto& c : cutters)
@@ -126,7 +127,7 @@ std::vector<TopoDS_Shape> splitAt(const TopoDS_Shape& curve, const std::vector<T
   BRepAlgoAPI_Splitter sp;
   sp.SetArguments(args);
   sp.SetTools(tools);
-  sp.SetFuzzyValue(1e-6);
+  sp.SetFuzzyValue(std::max(1e-6, tolerance));
   sp.Build();
   if (!sp.IsDone()) throw GeometryError("could not cut the curve");
   std::vector<TopoDS_Edge> edges;
@@ -136,7 +137,7 @@ std::vector<TopoDS_Shape> splitAt(const TopoDS_Shape& curve, const std::vector<T
   TopExp::MapShapes(sp.Shape(), TopAbs_VERTEX, allV);
   for (int i = 1; i <= allV.Extent(); ++i)
     for (const auto& c : cutters)
-      if (!c.IsNull() && dist(allV(i), c) < 1e-4) {
+      if (!c.IsNull() && dist(allV(i), c) < std::max(1e-4, 2 * tolerance)) {
         cutV.Add(allV(i));
         break;
       }
@@ -149,17 +150,17 @@ std::vector<TopoDS_Shape> splitAt(const TopoDS_Shape& curve, const std::vector<T
 // ---------------------------------------------------------------- trim/split
 bool isClosed(const TopoDS_Shape& curve) { return isClosedCurveImpl(curve); }
 
-std::vector<TopoDS_Shape> splitCurve(const TopoDS_Shape& curve, const std::vector<TopoDS_Shape>& cutters) {
+std::vector<TopoDS_Shape> splitCurve(const TopoDS_Shape& curve, const std::vector<TopoDS_Shape>& cutters, double tolerance) {
   bool cut = false;
-  auto pieces = splitAt(curve, cutters, cut);
+  auto pieces = splitAt(curve, cutters, cut, tolerance);
   if (!cut || pieces.size() < 2) throw GeometryError("the cutting objects don't cross this curve");
   return pieces;
 }
 
 std::vector<TopoDS_Shape> trimCurve(const TopoDS_Shape& curve, const std::vector<TopoDS_Shape>& cutters,
-                                    const Vec3& pick) {
+                                    const Vec3& pick, double tolerance) {
   bool cut = false;
-  auto pieces = splitAt(curve, cutters, cut);
+  auto pieces = splitAt(curve, cutters, cut, tolerance);
   if (!cut || pieces.size() < 2) {
     if (cut && isClosedCurveImpl(curve)) throw GeometryError("a closed curve must be cut in two places to trim it");
     throw GeometryError("the cutting objects don't cross this curve");

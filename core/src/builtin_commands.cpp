@@ -993,7 +993,7 @@ void registerBuiltinCommands(CommandRegistry& r) {
                 if (!cutters[i].IsSame(cur->shape)) tools.push_back(cutters[i]);
               std::vector<TopoDS_Shape> pieces;
               try {
-                pieces = cur->kind() == GeomKind::Curve ? drafting::trimCurve(cur->shape, tools, p)
+                pieces = cur->kind() == GeomKind::Curve ? drafting::trimCurve(cur->shape, tools, p, c.doc().state().absoluteTolerance)
                                                         : srf::trimSurface(cur->shape, tools, c.cplane().normal(), p);
               } catch (const GeometryError& e) {
                 if (!cutHere.count(id)) {   // nothing crosses it there: the other picks still count
@@ -1044,7 +1044,7 @@ void registerBuiltinCommands(CommandRegistry& r) {
                 }
                 if (at.empty()) continue;
                 try {
-                  replaceByPieces(c, id, drafting::splitCurve(cur->shape, at));
+                  replaceByPieces(c, id, drafting::splitCurve(cur->shape, at, c.doc().state().absoluteTolerance));
                   ++done;
                 } catch (const GeometryError&) {
                 }
@@ -1102,7 +1102,7 @@ void registerBuiltinCommands(CommandRegistry& r) {
               for (const auto& t : cutters)
                 if (!t.IsSame(cur->shape)) tools.push_back(mesh::isMesh(t) ? mesh::toBrep(*mesh::of(t), true) : t);
               replaceByPieces(c, id, cur->kind() == GeomKind::Curve
-                                         ? drafting::splitCurve(cur->shape, tools)
+                                         ? drafting::splitCurve(cur->shape, tools, c.doc().state().absoluteTolerance)
                                          : small(srf::splitSurface(cur->shape, tools, c.cplane().normal())));
               ++done;
             } catch (const GeometryError& e) {   // one object that is not crossed does not stop the others

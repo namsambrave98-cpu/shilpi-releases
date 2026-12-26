@@ -21,11 +21,11 @@ namespace ak::drafting {
 // True when every vertex of the curve joins two edges (a closed loop).
 bool isClosed(const TopoDS_Shape& curve);
 // Cut `curve` where the cutters cross it; returns the pieces in order.
-std::vector<TopoDS_Shape> splitCurve(const TopoDS_Shape& curve, const std::vector<TopoDS_Shape>& cutters);
+std::vector<TopoDS_Shape> splitCurve(const TopoDS_Shape& curve, const std::vector<TopoDS_Shape>& cutters, double tolerance = 1e-6);
 // Cut `curve` at the cutters and drop the piece nearest `pick`; the remaining
 // pieces are joined where they still touch.
 std::vector<TopoDS_Shape> trimCurve(const TopoDS_Shape& curve, const std::vector<TopoDS_Shape>& cutters,
-                                    const Vec3& pick);
+                                    const Vec3& pick, double tolerance = 1e-6);
 // Lengthen an open curve's end nearest `pick` in a straight line by `length`.
 TopoDS_Shape extendCurve(const TopoDS_Shape& curve, const Vec3& pick, double length);
 

@@ -344,3 +344,11 @@ TEST_CASE("Trim can carry a straight cutting line on") {
   CommandSession::runLine(d, "Trim #2 enter ExtendCuttingLines=Yes 15,0 enter");
   CHECK(geom::length(d.get(1)->shape) == doctest::Approx(10));
 }
+
+TEST_CASE("Trim cuts where the cutter misses by less than the file's tolerance") {
+  Document d;
+  CommandSession::runLine(d, "Line 0,0 20,0");
+  CommandSession::runLine(d, "Line 10,0.0006 10,15");
+  CommandSession::runLine(d, "Trim #2 enter 15,0 enter");
+  CHECK(geom::length(d.get(1)->shape) == doctest::Approx(10).epsilon(1e-4));
+}
