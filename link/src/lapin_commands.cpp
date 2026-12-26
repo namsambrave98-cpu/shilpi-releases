@@ -100,8 +100,7 @@ std::string notSendable(const Object& o) {
 }
 
 // One object as a STEP file in millimetres, base64: its triangles as a faceted solid. Lapin's reader
-// draws every such face, which it cannot for some curved surfaces (a sphere's), and recognises walls
-// from it as it does from an IFC file's triangles.
+// draws every such face, which it cannot for some curved surfaces (a sphere's).
 std::string stepOf(const Document& doc, const Object& o) {
   const Triangles t = lapinTriangles(doc, o);
   if (t.corners.empty()) throw std::runtime_error("#" + std::to_string(o.id) + " has no surface to send");
@@ -196,8 +195,9 @@ void sendToLapin(CommandContext& c) {
       s.label = !o.name.empty() ? o.name : (cls.rfind("Ifc", 0) == 0 ? cls.substr(3) : cls) + " " + std::to_string(id);
       const Floor floor = floorFor(*lapin, doc, o, floors);
       s.floor = floor.name;
-      // As a reference: classify and convert then reads it as it reads an IFC file's body.
-      json args{{"data", stepOf(doc, o)}, {"name", "Shilpi.step"}, {"asReferences", true}};
+      // Not asReferences: classify and convert reads a wall from the solid Lapin makes of the triangles,
+      // and finds no prism in the same triangles kept as a reference.
+      json args{{"data", stepOf(doc, o)}, {"name", "Shilpi.step"}};
       if (!floor.id.empty()) args["storeyId"] = floor.id;
       const json made = execute(*lapin, "studio.importStep", std::move(args));
       if (made.contains("ids"))

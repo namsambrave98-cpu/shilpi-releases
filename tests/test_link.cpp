@@ -477,6 +477,18 @@ TEST_CASE("the Lapin link: a wall into a real engine, the model kept and shown" 
   CHECK(doc.get(ball)->userText.at(ak::link::kOwnerKey) == "shilpi");
   CHECK(floors() >= before);
 
+  // A column and a slab become real elements too.
+  doc.clearSelection();
+  ak::CommandSession::runLine(doc, "Column 12000,0 300 300 3000", ak::Plane::worldXY(), say);
+  const ak::ObjectId column = doc.objectIds().back();
+  ak::CommandSession::runLine(doc, "Rectangle 0,3000 4000,6000", ak::Plane::worldXY(), say);
+  const ak::ObjectId outline = doc.objectIds().back();
+  ak::CommandSession::runLine(doc, "Slab #" + std::to_string(outline) + " 150", ak::Plane::worldXY(), say);
+  const ak::ObjectId slab = doc.objectIds().back();
+  doc.selectOnly({column, slab});
+  CHECK_NOTHROW(ak::CommandSession::runLine(doc, "SendToLapin", ak::Plane::worldXY(), say));
+  for (const ak::ObjectId id : {column, slab}) CHECK(doc.get(id)->userText.at(ak::link::kOwnerKey) == "bim");
+
   const std::string step = (dir / "model.step").string();
   CHECK(sync.engine().exportStep(step) > 0);
   std::vector<ak::bim::Storey> storeys;
