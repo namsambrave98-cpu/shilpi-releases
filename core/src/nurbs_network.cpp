@@ -277,10 +277,7 @@ TopoDS_Shape networkSurface(const std::vector<TopoDS_Shape>& first, const std::v
     Family& f = way == 0 ? a : b;
     for (std::size_t i = 0; i < f.c.size(); ++i) {
       const gp_Pnt p = f.c[i]->Value(way == 0 ? x[i][0].a : x[0][i].b);
-      // One that starts there already is not moved: a crossing found a hair off a corner at the start
-      // would otherwise cut a sliver off the surface (it did on a Mac).
-      const TopoDS_Shape there = p.Distance(f.c[i]->StartPoint()) <= tol ? curveShape(f.c[i]) : moveSeam(curveShape(f.c[i]), {p.X(), p.Y(), p.Z()});
-      f.c[i] = curveNurbs(makeNonPeriodic(there));
+      f.c[i] = curveNurbs(makeNonPeriodic(moveSeam(curveShape(f.c[i]), {p.X(), p.Y(), p.Z()})));
     }
   }
   if (a.closed || b.closed)
