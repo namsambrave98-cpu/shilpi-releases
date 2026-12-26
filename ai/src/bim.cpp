@@ -155,7 +155,9 @@ struct BimEngine::Running {
   std::thread drain;
   fs::path work;
   ~Running() {
-    if (child) child->kill();
+    // Ended and collected before its output is read to the end: on Linux Lapin leaves a small guard
+    // that holds that output open until the engine's process is gone altogether.
+    if (child) child->kill(), child->wait();
     if (drain.joinable()) drain.join();
     child.reset();
     std::error_code ec;
@@ -190,7 +192,7 @@ std::unique_ptr<BimEngine> BimEngine::start() {
   bool ready = false;
   std::thread watch([&] {
     std::unique_lock lock(m);
-    if (!done.wait_for(lock, std::chrono::seconds(60), [&] { return ready; })) e->run_->child->kill();
+    if (!done.wait_for(lock, std::chrono::seconds(60), [&] { return ready; })) e->run_->child->kill(), e->run_->child->wait();
   });
   std::string said;
   while (e->run_->child->receive(said)) {
