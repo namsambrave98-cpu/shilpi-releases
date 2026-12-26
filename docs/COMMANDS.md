@@ -811,7 +811,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `ShowSelectedInDetail` |  | All | Show some of the objects hidden in the active detail |
 | `ShrinkTrimmedSrf` |  | All | Shrink a trimmed surface's underlying surface to its trims |
 | `ShrinkTrimmedSrfToEdge` |  | All | Cut a trimmed surface's underlying surface down to its trim edges |
-| `ShrinkWrap` |  | Model | One closed mesh round surfaces, solids and meshes, whatever holes or overlaps they have |
+| `ShrinkWrap` |  | Model | One closed mesh round surfaces, solids, meshes and points, whatever holes or overlaps they have |
 | `Silhouette` |  | All | Outline curves of objects as seen in the view |
 | `SimplifyCrv` |  | All | Replace curve pieces that are really straight or circular with true lines and arcs |
 | `Slab` | Floor | All | Slab from a closed curve, going down from the current level |

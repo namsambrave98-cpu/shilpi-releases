@@ -1,6 +1,7 @@
 # Changes
 
 ## Next
+- Added: ShrinkWrap takes points and point clouds, offsets inwards (below 0), and picks an edge length from the size.
 - Added: double-click a SubD edge to pick its whole loop, also while a command asks for edges.
 - Fixed: MergeFaces, MergeCoplanarFace and MergeAllCoplanarFaces keep a SubD a SubD (they made surfaces of it).
 - Added: 3DFace with Chain=Yes goes on face after face, all one mesh.
