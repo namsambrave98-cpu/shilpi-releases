@@ -92,7 +92,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - Project and Pull: points, Loose, DeleteInput and OutputLayer work now, and Project goes onto meshes; SubD targets, Pull onto meshes, Direction and a preview are missing [Medium] - core/src/builtin_commands.cpp
 - Section: ExtendSection now; several lines a run, output as hatches, grouping and curves as input are missing [Medium] - core/src/builtin_commands.cpp
 - ExtractIsocurve: the pick stays on the surface, ExtractAll and IgnoreTrims now; no moving preview, repeated picks or Toggle [Medium] - core/src/builtin_commands.cpp
-- PointsOn, SolidPtOn and EditPtOn: joined curves work now; the commands ask for nothing when nothing is selected, and the control polygon cannot be clicked or double-clicked [High] - app/src/points_edit.cpp
+- PointsOn, SolidPtOn and EditPtOn: joined curves work and the commands ask for objects now; the control polygon cannot be clicked or double-clicked [Medium] - app/src/points_edit.cpp
 
 ### Medium
 

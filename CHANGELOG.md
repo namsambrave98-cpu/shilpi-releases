@@ -1,6 +1,7 @@
 # Changes
 
 ## Next
+- Added: PointsOn, EditPtOn and SolidPtOn with nothing picked ask for the objects (click, then Enter).
 - Added: Insert can take a block's rotation from a picked point (PickRotation).
 - Added: Slide can go a given Distance.
 - Added: Trim has ExtendCuttingLines, so a straight cutter that stops short still cuts.

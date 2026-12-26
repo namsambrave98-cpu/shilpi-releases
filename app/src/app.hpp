@@ -724,6 +724,7 @@ class App {
     std::vector<std::array<int, 2>> links;  // the edges of a SubD cage
   };
   std::set<ObjectId> pointsOn_;
+  std::string wantPoints_;   // PointsOn and the like typed with nothing picked: the objects come next
   std::set<ObjectId> editPoints_;  // those of pointsOn_ that show edit points instead (EditPtOn)
   std::set<std::pair<ObjectId, int>> cpSel_;
   std::map<ObjectId, CpCache> cpCache_;
