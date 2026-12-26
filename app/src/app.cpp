@@ -11,6 +11,7 @@
 #include <akriti/trace.hpp>
 #include <akriti/leave.hpp>
 #include <akriti/link/lapin.hpp>
+#include <akriti/ai/revit.hpp>
 #include <akriti/work.hpp>
 #include <akriti/mesh.hpp>
 #include <imgui_internal.h>
@@ -46,6 +47,7 @@
 #include <misc/cpp/imgui_stdlib.h>
 
 #include <algorithm>
+#include <cctype>
 #include <cfloat>
 #include <cmath>
 #include <cstdio>
@@ -83,16 +85,24 @@ std::vector<Tool> radialFor(Persona p) {
 
 std::vector<FileFilter> openFilters() {
   std::vector<std::string> all = io::importExtensions();
-  for (const char* e : {"dwg", "dxf", "akd"})
+  for (const char* e : {"dwg", "dxf", "akd", "rvt", "rte"})
     if (std::find(all.begin(), all.end(), e) == all.end()) all.push_back(e);
   std::vector<FileFilter> f{{"All supported", all},
                             {AK_APP_NAME, {"ish", "akr"}},
                             {"Drawings", {"dwg", "dxf", "akd"}},
+                            {"Revit project (into BIM)", {"rvt", "rte"}},
                             {"STEP", {"step", "stp"}},
                             {"IGES", {"iges", "igs"}},
                             {"AutoCAD DXF or DWG", {"dxf", "dwg"}}};
   if (io::has3dmSupport()) f.insert(f.begin() + 2, {"Rhino 3D", {"3dm"}});
   return f;
+}
+
+bool isRevitFile(const std::string& p) {
+  if (p.size() < 4) return false;
+  std::string e = p.substr(p.size() - 4);
+  for (char& ch : e) ch = char(std::tolower(static_cast<unsigned char>(ch)));
+  return e == ".rvt" || e == ".rte";
 }
 
 std::string fileName(const std::string& p) {
@@ -150,6 +160,7 @@ App::App(render::Gpu& gpu, GLFWwindow* window)
   setPersona(Persona::Model);
   nodeEditor_ = std::make_unique<NodeEditor>(graph_);
   ak::link::registerLapinCommands();
+  ak::ai::registerRevitCommands();
   at("Grasshopper");
   grasshopper_ = std::make_unique<GrasshopperPanel>(doc_, [this](const std::string& m) { print(m); });
   reverse_ = std::make_unique<ReversePanel>(doc_, [this](const std::string& m) { print(m); }, [this](const std::string& c) { runCommandLine(c); });
@@ -571,6 +582,7 @@ void App::loadFile(const std::string& path, bool own) {
     if (openProject(path, true)) startupDue_ = true, isoSeen_ = doc_.lastCreated();
     return;
   }
+  if (isRevitFile(path)) return openRevit(path);
   try {
     io::ImportReport r;
     doc_.begin("Import");  // one step, so that Esc takes all of it back

@@ -96,3 +96,17 @@ TEST_CASE("BIM from Shilpi's own objects, and only looking" * doctest::skip(noEn
   CHECK(h.doc().bimModel());
   CHECK_THROWS(t.call("run_script", {{"code", "bim.architecture.addWall({x1:0, y1:5, x2:4, y2:5})"}}, caller, {}, false));
 }
+
+// With the Revit reader too (tools/rvt): a made-up Revit file, a wall and a pipe, into the BIM model.
+TEST_CASE("BIM from a Revit file: a wall, and a pipe made an MEP run" * doctest::skip(noEngine() || std::getenv("SHILPI_RVT_SAMPLE") == nullptr)) {
+  const std::string sample = std::getenv("SHILPI_RVT_SAMPLE");
+  Headless h;
+  ToolBox t(h);
+  json r = run(t, "cad.ImportRVT(" + json(sample).dump() + "); return {model: bim.model(), pipes: bim.objects({class:'IfcPipeSegment'})}");
+  MESSAGE(r.dump());
+  REQUIRE(h.doc().bimModel());
+  CHECK(r["result"]["model"]["elements"].value("IfcWall", 0) == 1);
+  CHECK(r["result"]["pipes"].size() == 1);
+  CHECK(r.dump().find("MEP runs you can edit: 1") != std::string::npos);
+  CHECK(shown(h.doc()) > 0);
+}

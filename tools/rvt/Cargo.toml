@@ -1,0 +1,26 @@
+[package]
+name = "shilpi-rvt"
+description = "Reads a Revit file and writes it as IFC, for Shilpi's BIM mode"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+license = "Apache-2.0"
+publish = false
+
+# A program of its own, run by Shilpi. The reader and the IFC writer are BIMCraft's
+# (github.com/IPedrax/BIMCraft, at one fixed commit, unchanged): bimcraft-rvt is Apache-2.0 and holds
+# code ported from rvt-rs; bimcraft-core is MIT OR Apache-2.0. See NOTICE beside this file.
+[dependencies]
+bimcraft-core = { git = "https://github.com/IPedrax/BIMCraft", rev = "77029ecb9920936185e4aba80e11880d421b6b5c" }
+bimcraft-rvt = { git = "https://github.com/IPedrax/BIMCraft", rev = "77029ecb9920936185e4aba80e11880d421b6b5c" }
+serde_json = "1"
+
+[dev-dependencies]
+bimcraft-rvt = { git = "https://github.com/IPedrax/BIMCraft", rev = "77029ecb9920936185e4aba80e11880d421b6b5c", features = ["testing"] }
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
+
+[workspace]

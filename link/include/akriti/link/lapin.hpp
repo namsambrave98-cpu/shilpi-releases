@@ -99,6 +99,10 @@ inline constexpr const char* kOwnerKey = "bim.owner";
 void setLapinHooks(std::function<int()> port, std::function<void()> done);
 // Hooks for the time of one call; returns those there were.
 std::pair<std::function<int()>, std::function<void()>> swapLapinHooks(std::function<int()> port, std::function<void()> done);
+// For a command that changes BIM: the engine the hooks name (null when none answers), and telling
+// them afterwards that the model changed.
+std::unique_ptr<LapinEngine> commandEngine();
+void commandEngineChanged();
 
 // A shape as the triangles Lapin's calls take (element.createBody, a part's mesh body): millimetres,
 // corners shared, faces outwards. Empty for what has no surface.

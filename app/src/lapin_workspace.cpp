@@ -3,9 +3,12 @@
 // folder; what it holds is taken back on leaving the screen, on saving and on closing.
 #include "app.hpp"
 
+#include "file_dialog.hpp"
 #include "lapin_screen.hpp"
 
 #include <akriti/ai/bim.hpp>
+#include <akriti/ai/revit.hpp>
+#include <akriti/work.hpp>
 #include <akriti/link/lapin.hpp>
 
 #include <GLFW/glfw3.h>
@@ -89,6 +92,36 @@ bool App::bimPull() {
   }
 }
 
+void App::openRevit(const std::string& path) {
+  if (!lapinPage().installed()) return print("Revit files open in BIM mode: open the BIM screen, install its add-on, then open the file again");
+  if (ai::revitReader().empty()) return print("This copy of " AK_APP_NAME " has no Revit reader (shilpi-rvt)");
+  revitWaiting_ = path;
+  setPersona(Persona::Bim);
+}
+
+void App::readRevit() {
+  const std::string path = std::move(revitWaiting_);
+  revitWaiting_.clear();
+  lapinPage().hide();  // so that what is being done can be seen
+  try {
+    std::string report;
+    doc_.begin("Import Revit");
+    try {
+      work::run("Reading the Revit file", [&] { report = ai::importRevit(bim_->engine(), path); }, work::Stop::No);
+      doc_.keepBimModelInStep();
+      bimPull();
+    } catch (...) {
+      doc_.rollback();
+      throw;
+    }
+    doc_.commit();
+    revitReport_ = report;
+  } catch (const std::exception& e) {
+    revitReport_ = std::string("The Revit file could not be opened: ") + e.what();
+  }
+  print(revitReport_);
+}
+
 void App::leaveLapin() {
   if (!lapin_ || !lapin_->running()) return;
   if (bim_) try {
@@ -106,6 +139,7 @@ void App::lapinFrame() {
     ImGui::TextUnformatted("BIM");
     if (ImGui::MenuItem("Save")) save = true;
     if (ImGui::MenuItem("Save as...")) saveAs = true;
+    if (ImGui::MenuItem("Open Revit...") && revitWaiting_.empty()) revitWaiting_ = openFileDialog("Open a Revit project", {{"Revit project", {"rvt", "rte"}}});
     screenTabs(false);
     ImGui::EndMainMenuBar();
   }
@@ -114,6 +148,20 @@ void App::lapinFrame() {
   if (save || saveAs) saveDocument(saveAs);
   const ImGuiViewport* vp = ImGui::GetMainViewport();
   const ImVec2 k = ImGui::GetIO().DisplayFramebufferScale;
+  if (!revitReport_.empty()) {
+    ImGui::OpenPopup("Revit file");
+    ImGui::SetNextWindowPos({vp->WorkPos.x + vp->WorkSize.x / 2, vp->WorkPos.y + vp->WorkSize.y / 2}, ImGuiCond_Appearing, {0.5f, 0.5f});
+    if (ImGui::BeginPopupModal("Revit file", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+      ImGui::PushTextWrapPos(vp->WorkSize.x * 0.6f);
+      ImGui::TextUnformatted(revitReport_.c_str());
+      ImGui::PopTextWrapPos();
+      if (ImGui::Button("OK")) {
+        revitReport_.clear();
+        ImGui::CloseCurrentPopup();
+      }
+      ImGui::EndPopup();
+    }
+  }
   // A question in front of the program must not end up behind Lapin.
   if (ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel)) return page.hide();
   page.show(int(std::lround(vp->WorkPos.x * k.x)), int(std::lround(vp->WorkPos.y * k.y)), int(std::lround(vp->WorkSize.x * k.x)), int(std::lround(vp->WorkSize.y * k.y)));
@@ -128,6 +176,7 @@ void App::lapinFrame() {
   if (ImGui::GetTime() < bimNext_) return;
   bimNext_ = ImGui::GetTime() + 0.5;
   if (!bimReady()) return;
+  if (!revitWaiting_.empty()) return readRevit();
   // Saved from inside Lapin (Ctrl+S there): a .ish is saved along with it.
   if (changedAt(bim_->workFile()) != bimSaved_ && bimPull() && currentPath_.size() > 4 && currentPath_.compare(currentPath_.size() - 4, 4, ".ish") == 0)
     saveDocument(false);

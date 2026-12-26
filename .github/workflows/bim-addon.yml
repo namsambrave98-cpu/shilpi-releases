@@ -131,6 +131,13 @@ jobs:
           printf '#!/bin/sh\nexec dotnet %s "$@"\n' "$PWD/engine/src/Host/Lapin.Host/bin/Release/net10.0/Lapin.Host.dll" > "$bim/lapin-host"
           chmod +x "$bim/lapin-host"
           echo "SHILPI_BIM=$bim" >> "$GITHUB_ENV"
+      - name: Build the Revit reader and a made-up Revit file
+        run: |
+          [ -f tools/rvt/Cargo.toml ] || exit 0
+          cargo build --release --manifest-path tools/rvt/Cargo.toml
+          cargo run --release --manifest-path tools/rvt/Cargo.toml --example fixture -- "$RUNNER_TEMP/sample.rvt"
+          echo "SHILPI_RVT=$PWD/tools/rvt/target/release/shilpi-rvt" >> "$GITHUB_ENV"
+          echo "SHILPI_RVT_SAMPLE=$RUNNER_TEMP/sample.rvt" >> "$GITHUB_ENV"
       - name: Configure
         run: cmake --preset linux-x64
       - name: Build
@@ -143,3 +150,4 @@ jobs:
           # Said by name, so that a run shows the real engine was tried.
           build/linux-x64/bin/akriti_link_tests --test-case='*real engine*'
           build/linux-x64/bin/akriti_tests --test-case='BIM*'
+          build/linux-x64/bin/akriti_tests --test-case='BIM from a Revit file*' --success | tail -40
