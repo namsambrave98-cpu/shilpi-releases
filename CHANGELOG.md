@@ -1,6 +1,10 @@
 # Changes
 
 ## Next
+- Added: BIM mode opens Revit projects (`.rvt`): Open Revit in the BIM screen, File > Import, or `ImportRVT`
+  for AI apps and `shilpi-cli`. The reader is BIMCraft's. Walls, floors, columns, doors and windows that the BIM
+  engine recognises can be edited, pipes and ducts become MEP runs, and the rest comes in as shapes. Not yet tried
+  on a real Revit file or PC.
 - Changed: the tools stand in a ribbon with their names, in titled groups, with those that make things down the left
   side; its edge can be dragged. The 3D, BIM and drafting screens are alike. Options, Appearance has the classic
   toolbars. Letters are a little larger, and the command line takes one row.
