@@ -178,6 +178,17 @@ App::~App() = default;
 // Closed in the ordinary way: what was not saved was let go on purpose.
 namespace {
 // Whether an edge of a SubD or a mesh, counted as picking counts it, has a face on one side only.
+// The edges that go on end to end from an edge of a SubD, as picking counts them.
+std::vector<ObjectId> loopFrom(const Object& o, ObjectId id, int edge) {
+  std::vector<ObjectId> out;
+  if (!o.subd || edge <= 0 || edge > int(o.subd->edgeOf.size()) || o.subd->edgeOf[std::size_t(edge - 1)] < 0) return out;
+  const subd::Net net(o.subd->cage);
+  const std::vector<int> loop = subd::edgeLoop(o.subd->cage, net, o.subd->edgeOf[std::size_t(edge - 1)]);
+  const std::set<int> in(loop.begin(), loop.end());
+  for (std::size_t k = 0; k < o.subd->edgeOf.size(); ++k)
+    if (in.count(o.subd->edgeOf[k])) out.push_back(edgeRef(id, int(k) + 1));
+  return out;
+}
 bool openEdge(const Object& o, int k) {
   if (o.subd) {
     const int e = k < int(o.subd->edgeOf.size()) ? o.subd->edgeOf[std::size_t(k)] : -1;
@@ -1269,6 +1280,10 @@ void App::viewport(ViewPanel& v, int index) {
                   if (ref != kNoObject) session_.pickObjects({ref}, off);
                   else print(part == Part::Vertex ? "Click closer to a vertex of the mesh" : "Click closer to an edge of the mesh");
                   hit = render::PickHit{};
+                } else if (auto loop = in && in->acceptEdges && o && io.MouseClickedLastCount[0] == 2 ? loopFrom(*o, hit.id, hit.edge) : std::vector<ObjectId>{}; loop.size() > 1) {
+                  // Double-click: the whole loop.
+                  giveObjects(loop, off);
+                  print((off ? "Taken off: a loop of " : "Picked a loop of ") + std::to_string(loop.size()) + " edges of object " + std::to_string(hit.id));
                 } else if (in && in->acceptEdges && hit.edge > 0 && (hasFaces || piece) && (!selFilter_.on || selFilter_.edges)) {
                   sayPick(v, edgeRef(hit.id, hit.edge), hit, mx, my, pw, ph);
                   if (giveObjects({edgeRef(hit.id, hit.edge)}, off))
@@ -1282,6 +1297,12 @@ void App::viewport(ViewPanel& v, int index) {
                   giveObjects({hit.id}, off);
                 }
               }
+            } else if (auto o = hit && io.MouseClickedLastCount[0] == 2 && hit.edge > 0 && prefs_.subObjects ? doc_.get(hit.id) : nullptr;
+                       o && o->subd && selectable(*o) && (!selFilter_.on || selFilter_.edges)) {
+              // Double-click on a SubD edge: the loop it belongs to, ready for Crease, Bevel or the gumball.
+              doc_.clearSelection();
+              subSel_ = loopFrom(*o, hit.id, hit.edge);
+              print("Loop of " + std::to_string(subSel_.size()) + " edges of SubD " + std::to_string(hit.id) + " picked");
             } else if (hit && io.KeyCtrl && io.KeyShift && prefs_.subObjects) {
               if (auto o = doc_.get(hit.id); o && (o->kind() == GeomKind::Mesh || o->subd))
                 hit.vertex = refVertex(meshVertexAt(v, hit.id, mx, my, pw, ph, 5 * uiPx()));

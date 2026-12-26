@@ -319,7 +319,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 
 ### High
 
-- Loops, rings and boxes of faces, edges and vertices cannot be picked with double-click or drag, neither when idle nor inside commands [High] - app/src/app.cpp
+- Double-click picks SubD edge loops now; rings, face and vertex loops and mesh loops are missing [Medium] - app/src/app.cpp
 - Bevel, Inset, Slide, ExtrudeSubD and OffsetSubD preview their default or measured value now; there is no dragging from the part and no last look before they run [High] - core/src/subd_commands.cpp
 - Bridge, Stitch, ToSubD, QuadRemesh, SubDLoft, the SubD sweeps, Mesh, ReduceMesh and mesh booleans have no preview (MultiPipe, OffsetMesh, ExtrudeMesh, Weld and ShrinkWrap have one now) [Medium] - core/src/mesh_cmd.hpp, `flow`
 - SubDCrease is on or off; soft creases (0 to 100 %) are missing in the data, the surface and the file format [High] - core/include/akriti/subd.hpp
