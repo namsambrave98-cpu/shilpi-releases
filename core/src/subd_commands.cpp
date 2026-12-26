@@ -934,7 +934,9 @@ void registerSubDCommands(CommandRegistry& r) {
                   return subd::withLoop(h.cage, h.order[0], a.has("a1") ? a.number("a1") : 0.5, a.opt("Way") == "Ring", a.on("BothSides"),
                                         a.num("Distance", 0));
                 }));
-  add(r, change("Slide", "Slide edges over the faces beside them", {edgesIn("Edges to slide"), num("How far, -1 to 1 towards the next edges", "0.25")}, {}, [](const Host& h, const Answers& a) { return subd::slid(h.cage, h.edges, a.has("a1") ? a.number("a1") : 0); }));
+  add(r, change("Slide", "Slide edges over the faces beside them", {edgesIn("Edges to slide"), num("How far, -1 to 1 towards the next edges", "0.25")},
+                {Opt::number("Distance", "0").as("Or a distance (0: by the share above)")},
+                [](const Host& h, const Answers& a) { return subd::slid(h.cage, h.edges, a.has("a1") ? a.number("a1") : 0, std::max(0.0, a.num("Distance", 0))); }));
   add(r, change("SubDSpinEdge", {"Turn an edge between two faces on by one corner"}, {edgesIn("Edges to turn")}, {}, [](const Host& h, const Answers&) {
         SubD s = h.cage;
         // By their ends: numbers change as edges turn.

@@ -1,6 +1,8 @@
 # Changes
 
 ## Next
+- Added: Insert can take a block's rotation from a picked point (PickRotation).
+- Added: Slide can go a given Distance.
 - Added: Trim has ExtendCuttingLines, so a straight cutter that stops short still cuts.
 - Added: Extend ToObjects=Yes goes on end after end until Enter.
 - Added: ShrinkWrap takes points and point clouds, offsets inwards (below 0), and picks an edge length from the size.

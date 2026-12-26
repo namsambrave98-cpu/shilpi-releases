@@ -205,3 +205,14 @@ TEST_CASE("Block attributes: each use says its own words") {
   for (auto id : run(d, "ExplodeBlock #" + std::to_string(two[0]))) plain = plain || (d.get(id)->annotation && d.get(id)->annotation->text == "D-02");
   CHECK(plain);
 }
+
+TEST_CASE("Insert can take its rotation from a picked point") {
+  Document d;
+  CommandSession::runLine(d, "Line 0,0 10,0");
+  CommandSession::runLine(d, "Block #1 enter 0,0,0 bar");
+  CommandSession::runLine(d, "Insert bar PickRotation=Yes 50,0 50,20");
+  const auto made = d.objectIds().back();
+  const BBox b = geom::boundingBox(d.get(made)->shape, true);
+  CHECK(b.max.y == doctest::Approx(10).epsilon(1e-4));
+  CHECK(b.size().x < 1e-3);
+}

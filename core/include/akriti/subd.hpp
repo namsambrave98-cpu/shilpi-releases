@@ -107,7 +107,7 @@ SubD splitFaces(const SubD& s, const std::set<int>& faces);                     
 SubD bridged(const SubD& s, const std::vector<int>& loopA, const std::vector<int>& loopB, int segments, bool ring = true);
 SubD filled(const SubD& s, const std::vector<int>& loop);
 SubD stitched(const SubD& s, const std::vector<int>& a, const std::vector<int>& b);  // each point of a onto the same one of b
-SubD slid(const SubD& s, const std::set<int>& edges, double part);                 // -1..1, towards the next edge on either side
+SubD slid(const SubD& s, const std::set<int>& edges, double part, double distance = 0);                 // -1..1, towards the next edge on either side
 SubD spun(const SubD& s, int edge);
 SubD offset(const SubD& s, double distance, bool solid);
 SubD reflected(const SubD& s, const Plane& p, bool keepAlike);

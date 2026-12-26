@@ -592,3 +592,14 @@ TEST_CASE("Radiate and RadiateFind keep a SubD the same all the way round") {
   CHECK(std::abs(r.around->normal().z) == doctest::Approx(1).epsilon(1e-3));
   CHECK(subd::foundAround(ring, near(15), near(45)).turns == 12);
 }
+
+TEST_CASE("Slide can go a given distance") {
+  SubD s;
+  for (double y : {0.0, 10.0})
+    for (double x : {0.0, 10.0, 30.0}) s.v.push_back({x, y, 0});
+  s.f = {{0, 1, 4, 3}, {1, 2, 5, 4}};
+  const int middle = subd::Net(s).edge(1, 4);
+  const SubD out = subd::slid(s, {middle}, 0.5, 4);
+  CHECK(std::abs(out.v[1].x - 10) == doctest::Approx(4));
+  CHECK(std::abs(out.v[4].x - 10) == doctest::Approx(4));
+}

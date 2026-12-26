@@ -189,13 +189,19 @@ void registerBlockCommands(CommandRegistry& r) {
       if (!a.has("at"))
         return keyed(pt("Insertion point"), "at",
                      {Opt::number("Scale", "1", false), Opt::number("ScaleX", "1", false), Opt::number("ScaleY", "1", false), Opt::number("ScaleZ", "1", false),
-                      Opt::number("Rotation", "0", false), Opt::list("As", {"Block", "Group", "Objects"}, "Block")});
+                      Opt::number("Rotation", "0", false), Opt::toggle("PickRotation", false, false), Opt::list("As", {"Block", "Group", "Objects"}, "Block")});
+      if (a.on("PickRotation") && !a.has("turn")) return keyed(pt("Point the block's X direction goes towards"), "turn");
       return std::nullopt;
     };
     auto matrix = [](const Answers& a, const Plane& cp) {
       const double s = a.num("Scale", 1), x = s * a.num("ScaleX", 1), y = s * a.num("ScaleY", 1), z = s * a.num("ScaleZ", 1);
       if (std::abs(x) < 1e-9 || std::abs(y) < 1e-9 || std::abs(z) < 1e-9) throw GeometryError("a scale of zero leaves nothing");
-      return blocks::onto(planeAt(cp, a.point("at")), x, y, z, a.num("Rotation", 0));
+      double turn = a.num("Rotation", 0);
+      if (a.on("PickRotation") && a.isPoint("turn")) {
+        const Vec3 d = a.point("turn") - a.point("at");
+        if (std::abs(d.dot(cp.xAxis)) + std::abs(d.dot(cp.yAxis)) > 1e-9) turn = std::atan2(d.dot(cp.yAxis), d.dot(cp.xAxis)) * 180 / M_PI;
+      }
+      return blocks::onto(planeAt(cp, a.point("at")), x, y, z, turn);
     };
     d.preview = [matrix](CommandContext& c, CommandPreview& out) {
       const Answers a = c.a();

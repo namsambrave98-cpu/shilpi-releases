@@ -846,7 +846,7 @@ SubD stitched(const SubD& s, const std::vector<int>& a, const std::vector<int>& 
   return compact(std::move(r));
 }
 
-SubD slid(const SubD& s, const std::set<int>& edges, double part) {
+SubD slid(const SubD& s, const std::set<int>& edges, double part, double distance) {
   const Net n(s);
   part = std::clamp(part, -0.95, 0.95);
   // Chains of the picked edges, each gone along one way, so that left stays left.
@@ -870,7 +870,12 @@ SubD slid(const SubD& s, const std::set<int>& edges, double part) {
     const auto r = part >= 0 ? side(a, b) : side(b, a);
     const std::array<int, 2> v = part >= 0 ? std::array<int, 2>{a, b} : std::array<int, 2>{b, a};
     for (int k = 0; k < 2; ++k)
-      if (r[S(k)] >= 0) sum[v[S(k)]] += (s.v[S(r[S(k)])] - s.v[S(v[S(k)])]) * std::abs(part), ++count[v[S(k)]];
+      if (r[S(k)] >= 0) {
+        // A given distance goes that far along the next edge, never past its far end.
+        const Vec3 way = s.v[S(r[S(k)])] - s.v[S(v[S(k)])];
+        const double share = distance > 0 ? std::min(0.95, distance / std::max(way.length(), 1e-12)) : std::abs(part);
+        sum[v[S(k)]] += way * share, ++count[v[S(k)]];
+      }
   };
   for (int e0 : edges) {
     if (done.count(e0)) continue;
