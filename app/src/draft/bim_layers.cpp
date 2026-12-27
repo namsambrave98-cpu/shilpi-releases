@@ -108,7 +108,8 @@ void setBimLayersHost(BimLayersHost host) {
     gOpen = true, gFresh = true, gSaid.clear();
     co_return;
   };
-  draft::Commands::instance().put(std::move(c));
+  // add(), not put(): only add() makes the short form L2B work.
+  if (!draft::Commands::instance().find("LAYERSTOBIM")) draft::Commands::instance().add(std::move(c));
 }
 
 void bimLayersWindow(const draft::MemDb& db, float k) {
@@ -123,7 +124,7 @@ void bimLayersWindow(const draft::MemDb& db, float k) {
     gFloor = gHost.floor ? gHost.floor() : std::string();
   }
   if (beginWindow("Layers to BIM", &gOpen, {560, 440}, k)) {
-    ImGui::TextUnformatted("Say what each layer becomes. Count first; nothing is made until you press Make.");
+    ImGui::TextWrapped("Say what each layer becomes. Count first; nothing is made until you press Make.");
     const std::vector<std::string> floors = gHost.floors ? gHost.floors() : std::vector<std::string>();
     ImGui::SetNextItemWidth(220 * k);
     if (ImGui::BeginCombo("Floor", gFloor.c_str())) {
