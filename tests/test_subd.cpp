@@ -422,6 +422,12 @@ TEST_CASE("Faces and edges of SubD objects are changed by command") {
   x = fresh();
   b.make("Bridge " + b.face(x, top) + " enter " + b.face(x, low) + " enter Segments=2 Crease=No", true);
   CHECK(int(b.cage(x).v.size()) - int(subd::Net(b.cage(x)).edges.size()) + int(b.cage(x).f.size()) == 0);
+  // Join=No makes the tunnel alone and leaves the box as it was; Seam moves the pairing round.
+  x = fresh();
+  const auto faces = b.cage(x).f.size(), objects = b.doc.objectCount();
+  b.run("Bridge " + b.face(x, top) + " enter " + b.face(x, low) + " enter Segments=2 Join=No Seam=1");
+  CHECK(b.cage(x).f.size() == faces);
+  CHECK(b.doc.objectCount() == objects + 1);
   x = fresh();
   b.make("DeleteFaces " + b.face(x, top) + " enter", false);
   b.make("Fill " + id(x) + " enter", true);
