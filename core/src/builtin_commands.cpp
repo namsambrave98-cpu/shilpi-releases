@@ -951,14 +951,17 @@ void registerBuiltinCommands(CommandRegistry& r) {
   const Persona draftAll = Persona::All;
   InputSpec part = ptOf("Click a part to remove", trimmable, 1);
   part.options = {OptionSpec::toggle("ExtendCuttingLines", false)};
-  add(r, {"Trim", {"Tr"}, "Cut curves or surfaces at cutting objects and remove the picked parts", "Drafting", draftAll,
+  CommandDef trimDef{"Trim", {"Tr"}, "Cut curves or surfaces at cutting objects, or at a line you draw (Line), and remove the picked parts", "Drafting", draftAll,
           {objs("Cutting objects"), part},
           [](CommandContext& c) {
             std::map<ObjectId, std::vector<ObjectId>> pieceOf;  // what the objects clicked have been cut into so far
             std::set<ObjectId> cutHere;                         // every piece made in this run
             std::vector<TopoDS_Shape> cutters;
-            for (auto id : c.objects(0)) cutters.push_back(cutterShape(*c.doc().get(id)));
-            const std::vector<Vec3> picks = c.points(1);
+            const Answers a = c.a();
+            if (a.on("Line")) cutters.push_back(geom::polyline({a.point("l1"), a.point("l2")}).shape);
+            else
+              for (auto id : a.objects("0")) cutters.push_back(cutterShape(*c.doc().get(id)));
+            const std::vector<Vec3> picks = a.points("1");
             if (c.a().opt("ExtendCuttingLines") == "Yes") {
               // A straight cutting line goes on both ways past everything it could cut.
               BBox all;
@@ -976,7 +979,7 @@ void registerBuiltinCommands(CommandRegistry& r) {
             std::string why;
             for (std::size_t k = 0; k < picks.size(); ++k) {
               const Vec3& p = picks[k];
-              ObjectId id = c.pointObject(1, k);
+              ObjectId id = a.pointObject("1", k);
               const ObjectId whole = id;
               if (id == kNoObject) {  // a typed point
                 id = nearestCurveOrSurface(c.doc(), p);
@@ -1023,7 +1026,26 @@ void registerBuiltinCommands(CommandRegistry& r) {
             }
             if (uncut && !done) throw GeometryError(why);
             if (uncut) c.print(std::to_string(uncut) + (uncut == 1 ? " pick was" : " picks were") + " not crossed and cut nothing");
-          }});
+          }};
+  trimDef.next = [part](const Answers& a) -> std::optional<InputSpec> {
+    auto ask = [](InputSpec s, const char* key) {
+      s.key = key;
+      return s;
+    };
+    auto lineOption = [&](InputSpec s) {
+      s.options.push_back(OptionSpec::toggle("Line", a.on("Line"), false));
+      return s;
+    };
+    if (a.on("Line")) {
+      if (!a.has("l1")) return lineOption(ask(pt("Start of the cutting line"), "l1"));
+      if (!a.has("l2")) return ask(pt("End of the cutting line"), "l2");
+    } else if (!a.has("0")) {
+      return lineOption(ask(objs("Cutting objects"), "0"));
+    }
+    if (!a.has("1")) return ask(part, "1");
+    return std::nullopt;
+  };
+  add(r, std::move(trimDef));
   {
     CommandDef d{"Split", {}, "Cut curves, surfaces or solids into pieces where cutting objects cross them, or curves at picked Points",
                  "Drafting", draftAll, {objs("Objects to split", notEmpty), objs("Cutting objects")},
@@ -1185,15 +1207,29 @@ void registerBuiltinCommands(CommandRegistry& r) {
               if (!note.empty()) c.print(note);
             }});
     {
-      InputSpec in = objs("Curves and points to fit", [](const Object& o) {
-        return o.kind() == GeomKind::Curve || o.kind() == GeomKind::Point;
+      InputSpec in = objs("Curves, points and meshes to fit", [](const Object& o) {
+        return o.kind() == GeomKind::Curve || o.kind() == GeomKind::Point || o.kind() == GeomKind::Mesh;
       });
       in.acceptEdges = true;
-      add(r, {"Patch", {}, "Surface fitted through curves and points", "Surfaces", Persona::All,
-              {in, num("Spans", "10"), choice("Trim", {"Yes", "No"}, "Yes")},
+      InputSpec spans = num("Spans", "10");
+      spans.options = {OptionSpec::toggle("Tangent", false, false)};
+      add(r, {"Patch", {}, "Surface fitted through curves, points and meshes; with Tangent=Yes it leaves the surface edges picked tangent to their faces",
+              "Surfaces", Persona::All, {in, spans, choice("Trim", {"Yes", "No"}, "Yes")},
               [fresh](CommandContext& c) {
                 std::string note;
-                c.addResult(fresh(srf::patch(c.shapes(0), c.integer(1), c.text(2) == "Yes", &note), "patch"));
+                std::vector<std::pair<TopoDS_Shape, TopoDS_Shape>> tangentTo;
+                const auto shapes = c.shapes(0);
+                if (c.a().on("Tangent")) {
+                  const auto refs = c.objects(0);
+                  for (std::size_t i = 0; i < refs.size() && i < shapes.size(); ++i) {
+                    if (!isEdgeRef(refs[i])) continue;
+                    TopTools_IndexedDataMapOfShapeListOfShape of;
+                    TopExp::MapShapesAndAncestors(c.doc().get(refObject(refs[i]))->shape, TopAbs_EDGE, TopAbs_FACE, of);
+                    if (of.Contains(shapes[i]) && !of.FindFromKey(shapes[i]).IsEmpty()) tangentTo.push_back({shapes[i], of.FindFromKey(shapes[i]).First()});
+                  }
+                  if (tangentTo.empty()) note = "Tangent needs surface edges among the curves; none was picked";
+                }
+                c.addResult(fresh(srf::patch(shapes, c.integer(1), c.text(2) == "Yes", &note, tangentTo), "patch"));
                 if (!note.empty()) c.print(note);
               }});
     }

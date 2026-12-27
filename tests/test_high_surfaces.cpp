@@ -467,3 +467,71 @@ TEST_CASE("ChamferSrf takes a second distance for the second surface") {
   CHECK(geom::boundingBox(e.get(w)->shape, true).min.z == doctest::Approx(10).epsilon(0.01));
   CHECK(geom::area(e.get(out[0])->shape) == doctest::Approx(100 * std::sqrt(125.0)).epsilon(0.01));
 }
+
+TEST_CASE("Patch can leave a surface edge tangent to its face") {
+  double flat = 0, tangent = 0;
+  for (bool smooth : {false, true}) {
+    Document d;
+    auto cone = run(d, "TruncatedCone 0,0,0 10 10 5")[0];
+    TopTools_IndexedMapOfShape faces;
+    TopExp::MapShapes(d.get(cone)->shape, TopAbs_FACE, faces);
+    TopoDS_Shape side;
+    for (int i = 1; i <= faces.Extent(); ++i)
+      if (BRepAdaptor_Surface(TopoDS::Face(faces(i))).GetType() == GeomAbs_Cone) side = faces(i);
+    REQUIRE(!side.IsNull());
+    Object o = *d.get(cone);
+    o.shape = side, o.names = {};
+    d.replace(cone, o);
+    TopTools_IndexedMapOfShape edges;
+    TopExp::MapShapes(side, TopAbs_EDGE, edges);
+    int top = 0;
+    for (int i = 1; i <= edges.Extent(); ++i)
+      if (const BBox b = geom::boundingBox(edges(i), true); b.min.z > 9 && b.size().x > 9) top = i;
+    REQUIRE(top > 0);
+    d.clearSelection();
+    auto made = run(d, "Patch " + ref(cone) + ".e" + std::to_string(top) + " enter " + (smooth ? "Tangent=Yes " : "") + "10 Yes");
+    REQUIRE(made.size() == 1);
+    (smooth ? tangent : flat) = geom::boundingBox(d.get(made[0])->shape, true).max.z;
+  }
+  CHECK(flat == doctest::Approx(10).epsilon(1e-3));
+  CHECK(tangent > 10.5);
+}
+
+TEST_CASE("Trim can cut with a line drawn there and then") {
+  Document d;
+  auto a = run(d, "Line 0,0 10,0")[0];
+  auto b = run(d, "Line 0,5 10,5")[0];
+  d.clearSelection();
+  run(d, "Trim Line 4,-2 4,8 8,0 8,5 enter");
+  CHECK(d.objectCount() == 2);
+  double total = 0;
+  for (auto id : d.objectIds()) total += geom::length(d.get(id)->shape);
+  CHECK(total == doctest::Approx(8));
+  (void)a, (void)b;
+}
+
+TEST_CASE("Insert lets you say what happens when the block's name is taken") {
+  const auto dir = std::filesystem::temp_directory_path();
+  const std::string file = (dir / "clash-part.akr").string();
+  auto save = [&](double size) {
+    Document part;
+    run(part, "Box 0,0 " + std::to_string(size) + "," + std::to_string(size) + " 1");
+    io::exportFile(part, file);
+  };
+  Document d;
+  save(2);
+  run(d, "Insert \"" + file + "\" 0,0");
+  save(5);
+  run(d, "Insert \"" + file + "\" IfNameTaken=Keep 10,0");
+  CHECK(d.state().blocks.size() == 1);
+  run(d, "Insert \"" + file + "\" IfNameTaken=Replace 20,0");
+  CHECK(d.state().blocks.size() == 1);
+  double widest = 0;
+  for (auto id : d.objectIds()) widest = std::max(widest, geom::boundingBox(d.get(id)->shape).size().x);
+  CHECK(widest == doctest::Approx(5));
+  save(7);
+  run(d, "Insert \"" + file + "\" 30,0");   // the choice is not kept: Rename again
+  run(d, "Insert \"" + file + "\" 40,0");
+  CHECK(d.state().blocks.size() == 3);
+  std::filesystem::remove(file);
+}
