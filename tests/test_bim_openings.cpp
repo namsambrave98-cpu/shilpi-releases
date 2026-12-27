@@ -11,6 +11,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <cmath>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -125,11 +126,33 @@ TEST_CASE("openings: a window cuts its wall in a real engine" * doctest::skip(st
   auto insert = [&](double x) {
     return run(doc, "Insert Window01 " + std::to_string(x) + "," + std::to_string(middle * 1000) + ",900").front();
   };
+  // How many points of Lapin's own floor plan stand where a window's sides will be, 3500 and 4700 along.
+  const auto dxf = dir / "plan.dxf";
+  auto jambs = [&] {
+    fs::remove(dxf);
+    lapin.call("export.dxf", json{{"id", "plan:" + floor}, {"profile", "round-trip"}, {"path", dxf.string()}}.dump());
+    std::ifstream in(dxf);
+    std::string code, value;
+    int found = 0;
+    while (std::getline(in, code) && std::getline(in, value)) {
+      const int c = std::atoi(code.c_str());
+      if (c != 10 && c != 11) continue;
+      const double x = std::atof(value.c_str());
+      for (double side : {3500.0, 4700.0, 3.5, 4.7})
+        if (std::abs(x - side) < 1e-3) ++found;
+    }
+    return found;
+  };
+  const int plain = jambs();
+
   const auto first = insert(1000), second = insert(3500);
   run(doc, "PlaceFamily #" + std::to_string(first) + " enter");
   CHECK(volume() == doctest::Approx(whole - cut + pane).epsilon(0.001));
   run(doc, "PlaceFamily #" + std::to_string(second) + " enter");
   CHECK(volume() == doctest::Approx(whole - 2 * cut + 2 * pane).epsilon(0.001));
+  const int holed = jambs();
+  MESSAGE("plan points at a window's sides: " << plain << " before, " << holed << " after");
+  CHECK(holed > plain);
 
   const std::string one = doc.get(first)->userText.at(ak::link::kElementKey);
   const std::string two = doc.get(second)->userText.at(ak::link::kElementKey);
@@ -147,6 +170,7 @@ TEST_CASE("openings: a window cuts its wall in a real engine" * doctest::skip(st
   const std::string table = query("schedule.csv", {{"id", schedule}}).dump();
   MESSAGE(table);
   CHECK(table.find("Window01") != std::string::npos);
+  CHECK(table.find("Ground floor") != std::string::npos);
   CHECK(table.find("1200") != std::string::npos);
   CHECK(table.find("1000") != std::string::npos);
 

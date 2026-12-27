@@ -247,7 +247,7 @@ void listOpenings(LapinEngine& lapin) {
     return json{{"field", std::string("type.") + key}, {"heading", heading}, {"aggregate", "list"}, {"unit", "mm"}, {"decimals", 0}};
   };
   const json fields{{"filter", {{"classes", {"IfcDoor", "IfcWindow"}}}},
-                    {"groupBy", {"class", "type", "storey"}},
+                    {"groupBy", {"class", "type", "storey.name"}},
                     {"columns", json::array({size(kOpeningWidth, "Width (mm)"), size(kOpeningHeight, "Height (mm)")})}};
   execute(lapin, "architecture.createSchedule", {{"kind", "fields"}, {"name", kOpeningSchedule}, {"fields", fields}});
 }
