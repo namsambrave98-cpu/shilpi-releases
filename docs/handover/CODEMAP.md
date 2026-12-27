@@ -29,7 +29,7 @@ packaging/windows/  NSIS setup, its tests, zip notes, licences
 | `.3dm`, STEP, mesh files | `io*.cpp`, `on_convert_*.cpp`, `mesh_io.cpp` | |
 | Sculpt | `core/src/sculpt/`, `sculpt_commands.cpp` | `sculpt_app.cpp`, `sculpt_ui.cpp` |
 | Mesh to STEP (Reverse) | `reverse_*.cpp` | `reverse_panel.cpp` |
-| Nesting | `nesting.cpp`, `draft/nest_job.cpp`, `draft/commands_nest.cpp` | `draft/nesting_screen.cpp` |
+| Nesting | `nesting.cpp` (General), `nesting_curves.cpp` (Ribbons, Surfaces), `draft/nest_job.cpp`, `draft/commands_nest.cpp` | `draft/nesting_screen.cpp` |
 | Sketch | | `app/sketch/` (web page), `sketch_screen*.cpp`, `sketch_workspace.cpp` |
 | Rhino shortcuts import | | `rhino_keys.cpp`, `rhino_import.cpp` |
 | Toolbars, menus, panels | | `shell.cpp`, `toolbars*.cpp`, `properties_panel.cpp`, `icons3d.cpp` |

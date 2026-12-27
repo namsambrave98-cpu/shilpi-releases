@@ -14,3 +14,4 @@ tools/grasshopper/AkritiLink/obj/
 # the BIM library's downloads and built packs
 .library-cache/
 /dist/
+tools/rvt/target/

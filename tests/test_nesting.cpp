@@ -30,6 +30,20 @@ nest::Poly lock(double length, double width, double bend) {
   return left;
 }
 
+// A plate with a curved edge.
+nest::Poly blob(double size, int kind) {
+  nest::Poly p;
+  for (int i = 0; i < 48; ++i) {
+    const double t = 6.283185307179586 * i / 48;
+    const double r = size * (1 + 0.28 * std::sin(2 * t + kind) + 0.16 * std::sin(3 * t + 2.1 * kind) + 0.05 * std::sin(7 * t));
+    p.push_back({1.5 * r * std::cos(t), r * std::sin(t)});
+  }
+  return p;
+}
+
+// Full sheets, and of the last one the length used.
+double reachOf(const nest::Result& r) { return r.sheets.empty() ? 0 : static_cast<double>(r.sheets.size()) - 1 + r.sheets.back().length / r.sheets.back().width; }
+
 nest::Options quick(double w, double h) {
   nest::Options o;
   o.width = w;
@@ -117,6 +131,28 @@ TEST_CASE("nesting: a job of many parts is complete and clear, turned freely, by
   o.stop = &stop;
   const auto r = nest::nest(parts, o);
   CHECK(r.placed() + r.missing() == 65);
+}
+
+TEST_CASE("nesting: more threads than sheets work together, and the last sheet is pushed to one end") {
+  std::vector<nest::Part> parts;
+  for (int i = 0; i < 90; ++i) {
+    nest::Part p;
+    p.outline = lock(180 + 7 * (i % 23), 24 + i % 17, 6 + 3 * (i % 11));
+    parts.push_back(p);
+  }
+  nest::Options o = quick(1000, 500);
+  o.threads = 8;
+  o.seconds = 6;
+  const nest::Result r = nest::nest(parts, o);
+  CHECK(r.missing() == 0);
+  CHECK(r.placed() == 90);
+  CHECK(nest::check(parts, r.placements, o, r.sheets).empty());
+  std::set<std::pair<int, int>> once;
+  for (const auto& p : r.placements) CHECK(once.insert({p.part, p.copy}).second);
+  // What reaches along the last sheet is not much more than its parts need.
+  REQUIRE(!r.sheets.empty());
+  const nest::SheetUse& last = r.sheets.back();
+  CHECK(last.length < std::max(0.6 * o.width, 2.2 * last.partArea / o.height));
 }
 
 TEST_CASE("nesting: small parts go into the hole of a large one") {
@@ -247,6 +283,96 @@ TEST_CASE("nesting: better layouts are shown as they are found, and stopping kee
     for (const auto& u : r.sheets) a += u.width * u.height;
     CHECK(a <= area * 1.000001);
   }
+}
+
+TEST_CASE("nesting: the way of searching follows the shapes, and falls back where it cannot be used") {
+  std::vector<nest::Part> strips, plates;
+  for (int i = 0; i < 60; ++i) strips.push_back({lock(300 + 9 * i, 28 + i % 9, 60 - 2 * i), {}, 1});
+  for (int i = 0; i < 60; ++i) plates.push_back({blob(120 + 3 * i, i), {}, 1});
+  nest::Options o = quick(1500, 1000);
+  o.seconds = 60;
+  CHECK(nest::modeFor(strips, o) == nest::Mode::Ribbons);
+  CHECK(nest::modeFor(plates, o) == nest::Mode::Surfaces);
+  o.mode = nest::Mode::Surfaces;
+  CHECK(nest::modeFor(strips, o) == nest::Mode::Surfaces);
+  o.mode = nest::Mode::General;
+  CHECK(nest::modeFor(strips, o) == nest::Mode::General);
+  // A grain direction, turning over, two sheet sizes or a roll are for the general search, whatever is asked for.
+  o.mode = nest::Mode::Ribbons;
+  strips[7].angles = {0};
+  CHECK(nest::modeFor(strips, o) == nest::Mode::General);
+  strips[7].angles.clear();
+  strips[7].mayMirror = true;
+  CHECK(nest::modeFor(strips, o) == nest::Mode::General);
+  strips[7].mayMirror = false;
+  CHECK(nest::modeFor(strips, o) == nest::Mode::Ribbons);
+  o.stock = {{1500, 1000}, {1000, 500}};
+  CHECK(nest::modeFor(strips, o) == nest::Mode::General);
+  o.stock.clear();
+  o.width = 0;
+  CHECK(nest::modeFor(strips, o) == nest::Mode::General);
+}
+
+TEST_CASE("nesting: ribbons and surfaces are complete and clear, at any size of sheet, and never worse than what they began with") {
+  for (int kind = 0; kind < 4; ++kind) {
+    CAPTURE(kind);
+    const bool ribbons = kind % 2 == 0;
+    const double k = kind < 2 ? 1 : 0.12;       // the same job on sheets the size of a page
+    std::vector<nest::Part> parts;
+    for (int i = 0; i < 30; ++i) parts.push_back({ribbons ? lock(420 + 21 * i, 40 + i % 13, 80 - 6 * i) : blob(110 + 5 * i, i), {}, 2});
+    parts.push_back({box(4000, 30), {}, 1});    // longer than the sheet
+    for (auto& p : parts)
+      for (auto& q : p.outline) q.x *= k, q.y *= k;
+    nest::Options o = quick(1500 * k, 1000 * k);
+    o.gap *= k, o.margin *= k;
+    o.seconds = 6;
+    o.mode = ribbons ? nest::Mode::Ribbons : nest::Mode::Surfaces;
+    REQUIRE(nest::modeFor(parts, o) == o.mode);
+    double least = 1e300;
+    o.better = [&](const nest::Result& r) {
+      CHECK(nest::check(parts, r.placements, o, r.sheets).empty());
+      least = std::min(least, reachOf(r));
+    };
+    const nest::Result r = nest::nest(parts, o);
+    CHECK(r.placed() == 60);
+    CHECK(r.unplaced.back() == 1);
+    CHECK(r.missing() == 1);
+    CHECK(nest::check(parts, r.placements, o, r.sheets).empty());
+    CHECK(reachOf(r) <= least * 1.000001);
+    std::set<std::pair<int, int>> once;
+    for (const auto& p : r.placements) CHECK(once.insert({p.part, p.copy}).second);
+  }
+}
+
+TEST_CASE("nesting: ribbons end at once when told to, and with too few sheets use those there are") {
+  std::vector<nest::Part> parts;
+  for (int i = 0; i < 60; ++i) parts.push_back({lock(420 + 11 * i, 40 + i % 13, 80 - 3 * i), {}, 1});
+  nest::Options o = quick(1500, 1000);
+  o.mode = nest::Mode::Ribbons;
+  o.seconds = 60;
+  std::atomic<bool> stop{false};
+  o.stop = &stop;
+  const auto t0 = std::chrono::steady_clock::now();
+  const auto since = [&] { return std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count(); };
+  double asked = 0;
+  o.progress = [&](double) {
+    if (since() > 9 && !stop) stop = true, asked = since();         // well after the first layout
+  };
+  auto r = nest::nest(parts, o);
+  CHECK(asked > 0);
+  CHECK(since() - asked < 1.5);
+  CHECK(r.missing() == 0);
+  CHECK(nest::check(parts, r.placements, o, r.sheets).empty());
+
+  o.stop = nullptr;
+  o.progress = {};
+  o.seconds = 4;
+  o.stock = {{1500, 1000, 1}};
+  r = nest::nest(parts, o);
+  CHECK(r.sheets.size() == 1);
+  CHECK(r.placed() > 10);
+  CHECK(r.placed() + r.missing() == 60);
+  CHECK(nest::check(parts, r.placements, o, r.sheets).empty());
 }
 
 TEST_CASE("draft NEST: holes, marks and names travel with their part") {

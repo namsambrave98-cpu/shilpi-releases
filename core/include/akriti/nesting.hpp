@@ -42,7 +42,13 @@ struct Stock {
   double cost = 0;                              // of one sheet; when no entry has a cost, the area counts instead
 };
 
+// Ways of searching. General takes everything. Ribbons is for long curved strips and Surfaces for large plates
+// with curved edges; both need one sheet size and parts that may lie at any angle and are not flipped, and
+// for a job they cannot take General is used. Auto picks by the shapes.
+enum class Mode { Auto, General, Ribbons, Surfaces };
+
 struct Options {
+  Mode mode = Mode::Auto;
   double width = 2440, height = 1220;           // sheet; width <= 0: a strip of this height and any length
   // Sheet sizes to choose from, used in place of width and height unless empty. The mix with the least
   // cost (or area) is looked for. Entries without a size are skipped; a strip only counts as the one entry.
@@ -89,6 +95,7 @@ struct Result {
 };
 
 Result nest(const std::vector<Part>& parts, const Options& options);
+Mode modeFor(const std::vector<Part>& parts, const Options& options);           // the one nest() will use: never Auto
 
 // Looks again, exactly, at placements (made here or moved by hand). With several sizes in stock, pass the
 // sheets of the result as well; without them every sheet is taken to be the only stock entry, or else

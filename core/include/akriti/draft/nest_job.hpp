@@ -57,6 +57,7 @@ std::vector<LayerInfo> layersOf(const Db& db, const std::vector<Id>& ids);
 Use guessUse(const std::string& layer);
 
 // ---- the job -------------------------------------------------------------------------------------
+constexpr const char* kModeNames[4] = {"Automatic", "General", "Ribbons", "Surfaces"};   // in the order of nest::Mode
 constexpr const char* kPriorityNames[5] = {"Highest", "High", "Normal", "Low", "Lowest"};
 
 struct Part {
@@ -90,6 +91,7 @@ struct Settings {
   int runSeconds = 600;
   int direction = 0;                        // degrees: parts gather towards the left (0), bottom (90), right (180), top (270)
   bool partInPart = true;
+  nest::Mode mode = nest::Mode::Auto;       // the way of searching
   double costPerM2 = 0;
 };
 
