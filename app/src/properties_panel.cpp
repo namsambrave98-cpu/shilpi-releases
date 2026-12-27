@@ -10,6 +10,7 @@
 #include "render_tools.hpp"
 
 #include <akriti/annotation.hpp>
+#include <akriti/bim_view.hpp>
 #include <akriti/blocks.hpp>
 #include <akriti/drafting.hpp>
 #include <akriti/clipping.hpp>
@@ -17,6 +18,7 @@
 #include <akriti/hatching.hpp>
 #include <akriti/layers.hpp>
 #include <akriti/layouts.hpp>
+#include <akriti/link/lapin.hpp>
 #include <akriti/mesh.hpp>
 #include <akriti/subd.hpp>
 
@@ -43,6 +45,14 @@ namespace ak::app {
 namespace {
 
 constexpr double kPiP = 3.14159265358979323846;
+
+// The floor of each element is the engine's to say: asked when a file's model is opened in Lapin, and
+// again on leaving the BIM screen, before the model is taken back.
+[[maybe_unused]] const bool kFloorSteps = [] {
+  link::onBimOpen([](link::LapinEngine& engine, Document& doc) { bim::setFloors(doc, engine.nodes()); });
+  link::onBimLeave([](link::LapinEngine& engine, Document& doc) { bim::setFloors(doc, engine.nodes(), true); });
+  return true;
+}();
 
 std::string num(double v) {
   if (std::abs(v) < 5e-7) v = 0;
@@ -313,7 +323,45 @@ void PropertiesUi::draw() {
 
 // ---- the Object page ---------------------------------------------------------------------------------
 
+bool PropertiesUi::bimElement(const Picked& p) {
+  auto text = [](const Object& o, const char* key) {
+    const auto it = o.userText.find(key);
+    return it == o.userText.end() ? std::string() : it->second;
+  };
+  // Picked: one element, whole or in part, and nothing else.
+  std::string element;
+  for (auto& o : p.objs) {
+    const std::string mine = text(*o, bim::kViewElementKey);
+    if (!o->userText.count(bim::kViewKey) || mine.empty() || (!element.empty() && mine != element)) return false;
+    element = mine;
+  }
+  if (element.empty() || !props::section("BIM element") || !props::begin("bimelement")) return !element.empty();
+  const Object& o = *p.objs.front();
+  const std::string cls = text(o, bim::kViewClassKey), floor = text(o, bim::kViewFloorKey);
+  const std::string type = cls.rfind("Ifc", 0) == 0 ? cls.substr(3) : cls;
+  props::say("Name", o.name.empty() ? "-" : o.name.c_str());
+  props::say("Type", type.empty() ? "-" : type.c_str());
+  props::say("Floor", floor.empty() ? "-" : floor.c_str());
+  if (o.color) {
+    props::row("Colour");
+    ImGui::ColorButton("##elementcolour", ImVec4(o.color->r / 255.f, o.color->g / 255.f, o.color->b / 255.f, 1), ImGuiColorEditFlags_NoTooltip);
+  }
+  props::say("ID", element.c_str());
+  props::end();
+  if (ImGui::Button("Edit in BIM", {-FLT_MIN, 0})) {
+    // Lapin takes no word from outside on what to select, so the element is named for the person.
+    a_.print("BIM: to edit it, pick " + (o.name.empty() ? type : "\"" + o.name + "\" (" + type + ")") + (floor.empty() ? "" : " on " + floor));
+    a_.setPersona(Persona::Bim);
+  }
+  ImGui::TextWrapped("Shown here as it is in BIM. Change it there.");
+  return true;
+}
+
 void PropertiesUi::objectPage(const Picked& p) {
+  if (bimElement(p)) {
+    if (p.objs.size() == 1) geometry(*p.objs[0]);
+    return;
+  }
   attributes(p);
   arrows(p);
   rendering(p);

@@ -13,6 +13,7 @@
 #include <akriti/geometry.hpp>
 #include <akriti/drafting.hpp>
 #include <akriti/bim.hpp>
+#include <akriti/bim_view.hpp>
 #include <akriti/io.hpp>
 #include <akriti/mesh.hpp>
 #include <akriti/subd.hpp>
@@ -36,6 +37,27 @@
 #include <Interface_Static.hxx>
 #include <STEPControl_Reader.hxx>
 #include <STEPControl_Writer.hxx>
+#include <StepBasic_Product.hxx>
+#include <StepBasic_ProductDefinition.hxx>
+#include <StepBasic_ProductDefinitionFormation.hxx>
+#include <StepData_StepModel.hxx>
+#include <StepRepr_CharacterizedDefinition.hxx>
+#include <StepRepr_PropertyDefinition.hxx>
+#include <StepRepr_Representation.hxx>
+#include <StepRepr_RepresentationItem.hxx>
+#include <StepShape_ShapeDefinitionRepresentation.hxx>
+#include <StepVisual_ColourRgb.hxx>
+#include <StepVisual_FillAreaStyle.hxx>
+#include <StepVisual_FillAreaStyleColour.hxx>
+#include <StepVisual_PresentationStyleAssignment.hxx>
+#include <StepVisual_StyledItem.hxx>
+#include <StepVisual_SurfaceSideStyle.hxx>
+#include <StepVisual_SurfaceStyleFillArea.hxx>
+#include <StepVisual_SurfaceStyleUsage.hxx>
+#include <Transfer_TransientProcess.hxx>
+#include <TransferBRep.hxx>
+#include <XSControl_TransferReader.hxx>
+#include <XSControl_WorkSession.hxx>
 #include <StlAPI_Writer.hxx>
 #include <TopExp_Explorer.hxx>
 #include <TopoDS.hxx>
@@ -625,11 +647,151 @@ void loadAkr(Document& doc, const std::string& path) { fromAkrString(doc, readAl
 
 // ---- STEP / IGES / STL -------------------------------------------------------------------
 
+namespace {
+
+// A STEP string as the file holds it, to UTF-8: \X\hh, \X2\....\X0\, \X4\....\X0\ and \\ (ISO 10303-21).
+// Text that the reader has already decoded has none of these and stays as it is.
+std::string stepText(const Handle(TCollection_HAsciiString)& h) {
+  if (h.IsNull()) return {};
+  const std::string s = h->ToCString();
+  std::string out;
+  auto utf8 = [&](unsigned long c) {
+    if (c < 0x80) out += char(c);
+    else if (c < 0x800) out += char(0xC0 | (c >> 6)), out += char(0x80 | (c & 63));
+    else if (c < 0x10000) out += char(0xE0 | (c >> 12)), out += char(0x80 | ((c >> 6) & 63)), out += char(0x80 | (c & 63));
+    else out += char(0xF0 | (c >> 18)), out += char(0x80 | ((c >> 12) & 63)), out += char(0x80 | ((c >> 6) & 63)), out += char(0x80 | (c & 63));
+  };
+  auto hex = [&](std::size_t at, int digits) -> long {
+    if (at + std::size_t(digits) > s.size()) return -1;
+    long v = 0;
+    for (int i = 0; i < digits; ++i) {
+      const char c = s[at + std::size_t(i)];
+      const int d = c >= '0' && c <= '9' ? c - '0' : c >= 'A' && c <= 'F' ? c - 'A' + 10 : c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1;
+      if (d < 0) return -1;
+      v = v * 16 + d;
+    }
+    return v;
+  };
+  for (std::size_t i = 0; i < s.size();) {
+    if (s.compare(i, 3, "\\X\\") == 0 && hex(i + 3, 2) >= 0) {
+      utf8((unsigned long)hex(i + 3, 2));
+      i += 5;
+    } else if (s.compare(i, 4, "\\X2\\") == 0 || s.compare(i, 4, "\\X4\\") == 0) {
+      const int digits = s[i + 2] == '2' ? 4 : 8;
+      i += 4;
+      long high = 0;
+      for (long c; (c = hex(i, digits)) >= 0; i += std::size_t(digits)) {
+        if (c >= 0xD800 && c < 0xDC00) high = c;
+        else if (c >= 0xDC00 && c < 0xE000 && high) utf8((unsigned long)(0x10000 + ((high - 0xD800) << 10) + (c - 0xDC00))), high = 0;
+        else utf8((unsigned long)c);
+      }
+      if (s.compare(i, 4, "\\X0\\") == 0) i += 4;
+    } else if (s.compare(i, 2, "\\\\") == 0) {
+      out += '\\';
+      i += 2;
+    } else {
+      out += s[i++];
+    }
+  }
+  return out;
+}
+
+std::optional<Color> styleColour(const Handle(StepVisual_StyledItem)& item) {
+  for (int i = 1; i <= item->NbStyles(); ++i) {
+    const auto assigned = item->StylesValue(i);
+    if (assigned.IsNull()) continue;
+    for (int j = 1; j <= assigned->NbStyles(); ++j) {
+      const auto usage = assigned->StylesValue(j).SurfaceStyleUsage();
+      if (usage.IsNull() || usage->Style().IsNull()) continue;
+      const auto side = usage->Style();
+      for (int k = 1; k <= side->NbStyles(); ++k) {
+        const auto area = side->StylesValue(k).SurfaceStyleFillArea();
+        if (area.IsNull() || area->FillArea().IsNull()) continue;
+        const auto fill = area->FillArea();
+        for (int m = 1; m <= fill->NbFillStyles(); ++m) {
+          const auto colour = fill->FillStylesValue(m).FillAreaStyleColour();
+          if (colour.IsNull()) continue;
+          const auto rgb = Handle(StepVisual_ColourRgb)::DownCast(colour->FillColour());
+          if (rgb.IsNull()) continue;
+          auto byte = [](double v) { return std::uint8_t(std::lround(std::clamp(v, 0.0, 1.0) * 255)); };
+          return Color{byte(rgb->Red()), byte(rgb->Green()), byte(rgb->Blue())};
+        }
+      }
+    }
+  }
+  return std::nullopt;
+}
+
+// Lapin's export names each product by its element's id, name and IFC class, and colours each solid.
+bool fromLapin(const std::string& path) {
+  std::ifstream f(std::filesystem::u8path(path), std::ios::binary);
+  std::string head(1024, '\0');
+  f.read(head.data(), std::streamsize(head.size()));
+  head.resize(std::size_t(f.gcount()));
+  return head.find("Lapin STEP export") != std::string::npos;
+}
+
+ImportReport addElements(Document& doc, STEPControl_Reader& r, const std::string& layerName) {
+  const auto model = r.StepModel();
+  const auto process = r.WS()->TransferReader()->TransientProcess();
+  std::map<const Standard_Transient*, Color> colours;  // by the item coloured
+  for (int i = 1; i <= model->NbEntities(); ++i)
+    if (const auto styled = Handle(StepVisual_StyledItem)::DownCast(model->Value(i)); !styled.IsNull() && !styled->Item().IsNull())
+      if (const auto colour = styleColour(styled)) colours.emplace(styled->Item().get(), *colour);
+
+  struct About {
+    std::string element, name, cls;
+    std::optional<Color> colour;
+  };
+  std::map<const void*, About> about;  // by the solid made
+  for (int i = 1; i <= model->NbEntities(); ++i) {
+    const auto link = Handle(StepShape_ShapeDefinitionRepresentation)::DownCast(model->Value(i));
+    if (link.IsNull() || link->UsedRepresentation().IsNull()) continue;
+    const auto property = link->Definition().PropertyDefinition();
+    if (property.IsNull()) continue;
+    const auto definition = property->Definition().ProductDefinition();
+    if (definition.IsNull() || definition->Formation().IsNull() || definition->Formation()->OfProduct().IsNull()) continue;
+    const auto product = definition->Formation()->OfProduct();
+    const auto representation = link->UsedRepresentation();
+    for (int k = 1; k <= representation->NbItems(); ++k) {
+      const auto item = representation->ItemsValue(k);
+      const TopoDS_Shape made = TransferBRep::ShapeResult(process, item);
+      if (made.IsNull()) continue;
+      About a{stepText(product->Id()), stepText(product->Name()), stepText(product->Description()), std::nullopt};
+      if (const auto c = colours.find(item.get()); c != colours.end()) a.colour = c->second;
+      for (auto& solid : children(made)) about.emplace(solid.TShape().get(), a);
+    }
+  }
+
+  ImportReport rep;
+  Transaction tx(doc, "Import");
+  LayerId layer = doc.addLayer(layerName);
+  rep.layers = 1;
+  for (auto& s : children(r.OneShape())) {
+    Object o;
+    o.shape = s;
+    o.names = nameFresh(s, nextTag("step"));
+    o.layer = layer;
+    if (const auto a = about.find(s.TShape().get()); a != about.end()) {
+      o.name = a->second.name;
+      o.color = a->second.colour;
+      o.userText[bim::kViewElementKey] = a->second.element;
+      o.userText[bim::kViewClassKey] = a->second.cls;
+    }
+    doc.add(std::move(o));
+    rep.objects++;
+  }
+  return rep;
+}
+
+}  // namespace
+
 ImportReport importStep(Document& doc, const std::string& path) {
   STEPControl_Reader r;
   if (r.ReadFile(path.c_str()) != IFSelect_RetDone) throw std::runtime_error("could not read STEP file " + path);
   r.TransferRoots();
   std::string base = path.substr(path.find_last_of("/\\") + 1);
+  if (fromLapin(path)) return addElements(doc, r, base);
   return addShapes(doc, r.OneShape(), base, "step");
 }
 
