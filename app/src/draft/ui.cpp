@@ -570,7 +570,9 @@ void DraftUi::namedButton(const Button& b, ImVec2 size, bool tile, float icon, b
       if (!c->aliases.empty()) tip += " (" + c->aliases[0] + ")";
     }
     tipBeside();
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {8 * u, 6 * u});
     ImGui::SetTooltip("%s", tip.c_str());
+    ImGui::PopStyleVar();
   }
   if (hit && corner) ImGui::OpenPopup("drop");
   else if (hit) ++ran_, run(b.cmd);

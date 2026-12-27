@@ -1,6 +1,12 @@
 # Changes
 
 ## Next
+- Changed: the tools stand in a ribbon with their names, in titled groups, with those that make things down the left
+  side; its edge can be dragged. The 3D, BIM and drafting screens are alike. Options, Appearance has the classic
+  toolbars. Letters are a little larger, and the command line takes one row.
+- Changed: all icons are drawn anew. Options, Appearance has six styles for them.
+- Added: clear, frosted and fluted glass as looks for the panels, under Options, Appearance.
+- Added: icons grow under the mouse, and tabs and screens glide; it can be turned off in the same place.
 - Fixed: the BIM screen showed a window with its own title bar inside Shilpi's window.
 - AI apps and `shilpi-cli` work on the BIM model too, through the same tools: `bim.*` in scripts runs any Lapin command,
   also without a window. Not yet tried on a real PC.

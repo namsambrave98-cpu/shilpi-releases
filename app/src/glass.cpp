@@ -24,7 +24,7 @@ const char* lookTip(Look l) {
   return n[std::clamp(int(l), 0, kLooks - 1)];
 }
 float lookSolid(Look l, bool light) {
-  static const float a[] = {1.f, 0.36f, 0.42f, 0.4f};
+  static const float a[] = {1.f, 0.36f, 0.42f, 0.5f};
   return std::min(1.f, a[std::clamp(int(l), 0, kLooks - 1)] + (light ? 0.f : 0.24f));
 }
 
@@ -235,11 +235,13 @@ void Glass::pane(ImDrawList* dl, const Soft& s, ImVec4 b, float round, Look look
   } else {
     // Each flute is a small lens: it draws a strip some times its own width together.
     const float w = std::floor(11 * u);
-    constexpr int kSlices = 5;
+    constexpr int kSlices = 3;
     const auto inset = [&](float x) {
       const float in = std::min(x - b.x, b.z - x);
       return in >= round ? 0.f : round - std::sqrt(std::max(0.f, round * round - (round - in) * (round - in)));
     };
+    const int shade = light ? 234 : 184;                   // the far side of a flute
+    const ImU32 bright = IM_COL32(255, 255, 255, light ? 74 : 26), none = IM_COL32(255, 255, 255, 0);
     for (int f = int(std::floor(b.x / w)); float(f) * w < b.z; ++f) {
       const float x0 = float(f) * w, mid = x0 + w / 2;
       for (int k = 0; k < kSlices; ++k) {
@@ -247,19 +249,15 @@ void Glass::pane(ImDrawList* dl, const Soft& s, ImVec4 b, float round, Look look
         if (z <= a) continue;
         const auto bent = [&](float x) { return mid + 2.1f * w * std::sin(3.14159f * ((x - x0) / w - 0.5f)); };
         const float ta = inset(a), tz = inset(z);
+        const ImU32 tint = k + 1 == kSlices ? IM_COL32(shade, shade, shade, 255) : IM_COL32_WHITE;
         for (std::size_t j = 0; j + 1 < ys.size(); ++j) {
           const float y0a = j == 0 ? ys[j] + ta : ys[j], y0z = j == 0 ? ys[j] + tz : ys[j], y1a = j + 2 == ys.size() ? ys[j + 1] - ta : ys[j + 1], y1z = j + 2 == ys.size() ? ys[j + 1] - tz : ys[j + 1];
-          const float ym = (ys[j] + ys[j + 1]) / 2;       // the side of a turning line this piece is on
-          const auto near = [&](float x, float y) { return from(x, std::clamp(y, std::min(ys[j], ym) , std::max(ys[j + 1], ym))); };
-          dl->AddImageQuad(tex, {a, y0a}, {z, y0z}, {z, y1z}, {a, y1a}, near(bent(a), y0a), near(bent(z), y0z), near(bent(z), y1z), near(bent(a), y1a));
+          dl->AddImageQuad(tex, {a, y0a}, {z, y0z}, {z, y1z}, {a, y1a}, from(bent(a), y0a), from(bent(z), y0z), from(bent(z), y1z), from(bent(a), y1a), tint);
         }
-        // Light on the left side of each flute, shade on the right.
-        const float t = (float(k) + 0.5f) / kSlices, lit = std::max(0.f, 1 - std::fabs(t - 0.22f) * 4), dim = std::max(0.f, (t - 0.55f) * 2.2f);
-        const auto over = [&](float amount, int c) {
-          if (amount > 0.02f) dl->AddRectFilled({a, b.y + ta}, {z, b.w - ta}, IM_COL32(c, c, c, int(255 * amount)));
-        };
-        over(lit * (light ? 0.34f : 0.13f), 255), over(dim * (light ? 0.13f : 0.26f), 0);
       }
+      // Light runs down its near side.
+      const float a = std::max(b.x, x0), z = std::min(b.z, x0 + w * 0.5f);
+      if (z > a) dl->AddRectFilledMultiColor({a, b.y + inset(a)}, {z, b.w - inset(a)}, bright, none, none, bright);
     }
   }
 }

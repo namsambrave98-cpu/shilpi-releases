@@ -149,7 +149,9 @@ bool App::toolButton(const Tool& t, ImVec2 size, Face face, const std::string& l
     if (!t.right.empty()) tip += "\nRight click, " + about(t.right);
     if (editingBars()) tip += barsPage_ ? "\nDrag to move it, off the toolbars to take it away. Click to change it." : "\nShift+drag moves this button, with Ctrl a copy of it.";
     if (face != Face::Icon) tipBeside();                 // the names beside it stay in sight
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {8 * u, 6 * u});
     ImGui::SetTooltip("%s", tip.c_str());
+    ImGui::PopStyleVar();
   }
   const bool l = hit && ImGui::IsMouseReleased(ImGuiMouseButton_Left), r = hit && !l;
   ImGui::PopID();

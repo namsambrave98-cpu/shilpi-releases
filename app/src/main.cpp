@@ -464,14 +464,16 @@ static int run(int argc, char** argv) {
     // the last one of the turn from the drawing to the model and back.
     {
       const bool moves = app::motion::on(), changed = application.screen() != screenShown;
+      bool fresh = false;                                // kept in this very frame, which still shows the old screen
       if (moves && !crossing) crossing = std::make_unique<app::motion::Crossing>(*gpu, ss.format);
-      if (moves && screenShown >= 0 && (changed || application.turning())) {
-        if (!(changed && turned)) picture(crossing->begin(fbw, fbh));
+      if (moves && screenShown >= 0 && (changed || (application.turning() && !crossing->active()))) {
+        fresh = !(changed && turned);
+        if (fresh) picture(crossing->begin(fbw, fbh));
         if (changed) crossing->started();
       }
       turned = application.turning();
       screenShown = application.screen();
-      if (crossing) crossing->draw(view);
+      if (crossing && !fresh) crossing->draw(view);
     }
     if (application.wantsScreen()) screenPicture(*gpu, application, ss.format, fbw, fbh, glass.get());
     wgpuSurfacePresent(ss.surface);

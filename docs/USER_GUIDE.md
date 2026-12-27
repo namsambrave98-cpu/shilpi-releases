@@ -199,6 +199,18 @@ The gear at the top right of every screen, or `Options`, opens the settings.
 - **From Rhino...**, on the Keyboard and Aliases pages, or `ImportRhinoShortcuts`: brings in your own shortcuts and aliases. With Rhino on the same computer it finds them by itself (Rhino's settings file holds only the keys you changed; Rhino's usual keys, Tab, Shift+Home and Ctrl+1 among them, are here from the start); from another computer, run `OptionsExport` there and pick that file, or the text file of Rhino's Options > Aliases > Export. A list shows what each will run, what it does now and which need a command that isn't here; untick what you don't want.
 - **Toolbars**: see below.
 
+### The ribbon, and how it looks
+
+The tools stand in a ribbon with tabs: the ones used most are large with their name below, the others small with their name beside, in groups with a title. What a narrow window has no room for is under *7 more* or under the group's own button. The small triangle beside a tool opens its relatives, and what a right click on it does. The tools that make things are down the left side; drag its right edge to make it wider or narrower (narrow, the pictures stand alone), double-click the edge for the usual width. The drafting screen works the same way, with its Draw tools on the left and the properties on the right.
+
+Under Options, Appearance:
+
+- **Style of the icons**: six styles, for the 3D, BIM and drafting screens at once.
+- **Look of the panels**: plain, or clear, frosted or fluted glass, which let the drawing show through. The glass looks give the graphics card more to do; on a slow computer choose *Plain*.
+- **Movement**: icons grow under the mouse and tabs and screens glide. Untick it to have everything at once.
+- **Toolbars**: *Classic toolbars, pictures alone* brings back the toolbars of before. Each layout keeps its own changes. *Ribbon with names* in the menu of a toolbar's gear changes it too.
+- **Lines of history above the command box**: with the ribbon there are none, and the last message stands in the box itself. Drag the lower edge of the command box for more.
+
 ### Moving and changing toolbars
 
 - Drag a tab along the strip to reorder it, off the strip to let it float, or to any side of the views to dock it there. Drop it on other tabs to join them. The dotted handle moves a whole group.
@@ -209,7 +221,7 @@ The gear at the top right of every screen, or `Options`, opens the settings.
 
 ### The left side follows the tab
 
-The tabs at the top mostly hold the tools that change things. The left side shows the ways of making them for the tab you picked: curves for *Curve Tools*, surfaces (loft, sweeps, network, patch...) for *Surface Tools*, and so on for solids, meshes, SubD, lights (*Render Tools*), notes (*Drafting*) and BIM. The other tabs keep the general tools there. Each set is a toolbar of its own (*Make Curves*, *Make Surfaces*...) that you can change like any other. To keep the general tools there all the time, right-click the dotted handle and untick *Left side follows the tab*.
+The tabs at the top mostly hold the tools that change things. The left side shows the ways of making them for the tab you picked: curves for *Curve*, surfaces (loft, sweeps, network, patch...) for *Surface*, and so on for solids, meshes, SubD, lights (*Render*), notes (*Annotate*) and BIM. In the classic toolbars these tabs are called *Curve Tools*, *Surface Tools* and so on. The other tabs keep the general tools there. Each set is a toolbar of its own (*Make Curves*, *Make Surfaces*...) that you can change like any other. To keep the general tools there all the time, right-click the dotted handle and untick *Left side follows the tab*.
 
 ## Typing points and values
 
