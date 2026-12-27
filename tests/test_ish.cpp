@@ -1,6 +1,7 @@
 // .ish files (the BIM model travels inside) and how the BIM model is shown.
 #include <doctest.h>
 
+#include <akriti/bim_plans.hpp>
 #include <akriti/bim.hpp>
 #include <akriti/bim_view.hpp>
 #include <akriti/commands.hpp>
@@ -156,6 +157,20 @@ TEST_CASE("ish: a BIM element keeps its id, name, class, colour and floor, and o
   bim::setFloors(e, R"([{"id":"s1","type":"IfcBuildingStorey","name":"First"},{"id":"w1","type":"IfcWall","storeyId":"s1"}])");
   CHECK(shownElements(e).at("w1")->userText.at(bim::kViewFloorKey) == "First");
   CHECK(shownElements(e).at("w2")->userText.at(bim::kViewFloorKey) == "Ground");
+}
+
+TEST_CASE("ish: Lapin's plan offered for a floor is drawn though the solids are the same") {
+  const std::string one = lapinStep("shilpi-test-offer.step", {{"w1", "North wall", "0,0,0 4000,200,0 3000"}});
+  Document d;
+  CHECK(bim::showModel(d, one, {{"Ground", 0}}) == 1);
+  bim::offerPlan("Ground", "0\nSECTION\n2\nENTITIES\n0\nLINE\n10\n0\n20\n0\n11\n9000\n21\n0\n0\nENDSEC\n0\nEOF\n");
+  CHECK(bim::showModel(d, one, {{"Ground", 0}}) == 1);
+  const Layer* plan = d.layerByName("BIM plan::Ground");
+  REQUIRE(plan);
+  int lines = 0;
+  for (auto& [id, o] : d.state().objects) lines += o->layer == plan->id;
+  CHECK(lines == 1);
+  CHECK_FALSE(bim::hasOfferedPlans());
 }
 
 TEST_CASE("ish: an object sent to BIM and still on show is not shown a second time") {

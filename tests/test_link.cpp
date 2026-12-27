@@ -3,6 +3,7 @@
 // two heights. tools/grasshopper has a second stand-in that runs the plug-in's own code.
 #include <doctest.h>
 
+#include <akriti/bim_plans.hpp>
 #include <akriti/bim_view.hpp>
 #include <akriti/commands.hpp>
 #include <akriti/geometry.hpp>
@@ -412,6 +413,7 @@ TEST_CASE("the Lapin link: a wall into a real engine, the model kept and shown" 
   auto engine = ak::link::LapinEngine::connect(port, 2000);
   REQUIRE(engine != nullptr);
   ak::link::registerLapinCommands();
+  ak::bim::forgetOfferedPlans();  // the engine tests share a process: an earlier one may have left plans
   ak::link::BimSync sync(std::move(engine), (dir / "model.lapin").string());
   sync.load(nullptr);
   CHECK_FALSE(sync.pull().has_value());  // an empty project is no model

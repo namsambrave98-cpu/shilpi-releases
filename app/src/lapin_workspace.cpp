@@ -6,6 +6,7 @@
 #include "lapin_screen.hpp"
 
 #include <akriti/ai/bim.hpp>
+#include <akriti/bim_plans.hpp>
 #include <akriti/link/bim_families.hpp>
 #include <akriti/link/lapin.hpp>
 
@@ -99,6 +100,7 @@ void App::leaveLapin() {
       print(std::string("BIM: ") + e.what());
     }
   bimPull();
+  bim::forgetOfferedPlans();  // not taken when the model came back unchanged
   lapin_->hide();
 }
 

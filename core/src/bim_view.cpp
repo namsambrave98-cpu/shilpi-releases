@@ -1,6 +1,7 @@
 #include <akriti/bim_view.hpp>
 
 #include <akriti/bim.hpp>
+#include <akriti/bim_plans.hpp>
 #include <akriti/io.hpp>
 #include <akriti/naming.hpp>
 #include <akriti/units.hpp>
@@ -254,12 +255,13 @@ int showModel(Document& doc, const std::string& stepPath, const std::vector<Stor
   addLevels(doc, storeys);
   knownFloors().clear();
 
-  // The plans are cut again only when a solid or a storey changed.
+  // The plans are cut again only when a solid or a storey changed, or Lapin's own have been offered
+  // (what changed them in BIM need not have changed a solid).
   std::ostringstream key;
   key << "cut:";
   for (auto& s : storeys) key << s.name << '@' << s.elevation << ';';
   const std::string cut = key.str();
-  if (changed || cutFor != cut || (elements.empty() && !plans.empty())) {
+  if (changed || cutFor != cut || hasOfferedPlans() || (elements.empty() && !plans.empty())) {
     for (auto id : plans) doc.remove(id);
     if (!elements.empty())
       showPlans(doc, all, storeys, [&](const TopoDS_Shape& edge, LayerId layer) {
@@ -271,6 +273,7 @@ int showModel(Document& doc, const std::string& stepPath, const std::vector<Stor
         put(std::move(o), layer);
       });
   }
+  forgetOfferedPlans();  // they were for this showing: never for a later one, or another file
   return solids;
 }
 

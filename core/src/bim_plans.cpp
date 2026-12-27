@@ -297,6 +297,11 @@ void offerPlan(const std::string& storey, std::string dxf) {
   gOffered[storey] = std::move(dxf);
 }
 
+bool hasOfferedPlans() {
+  std::lock_guard<std::mutex> lock(gLock);
+  return !gOffered.empty();
+}
+
 void forgetOfferedPlans() {
   std::lock_guard<std::mutex> lock(gLock);
   gOffered.clear();

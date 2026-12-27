@@ -25,6 +25,7 @@ std::vector<PlanCurve> readPlanDxf(const std::string& dxf, double mmPerModelUnit
 // Taken once.
 void offerPlan(const std::string& storey, std::string dxf);
 void forgetOfferedPlans();
+bool hasOfferedPlans();
 
 // Puts one storey's plan on its locked layer "BIM plan::<storey>", in place of what was there.
 // false: it shows this already (nothing changed) or the DXF has no lines. One undo step.
