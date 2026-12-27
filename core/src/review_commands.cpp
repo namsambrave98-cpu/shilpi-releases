@@ -349,22 +349,40 @@ void registerReviewCommands(CommandRegistry& r) {
   {
     CommandDef d;
     d.name = "Flow", d.group = "Transform", d.persona = Persona::All;
-    d.help = "Carry objects from a base curve to a target curve. Pick both near the ends that belong together; Stretch=No keeps true lengths, Rigid=Yes moves objects without bending them";
+    d.help = "Carry objects from a base curve to a target curve. Pick both near the ends that belong together, or use Line to give "
+             "each as two points; Stretch=No keeps true lengths, Rigid=Yes moves objects without bending them";
     const InputSpec base = curves("Base curve, near one end", 1, false), target = curves("Target curve, near the matching end", 1, false);
     d.inputs = {objs("Objects to flow"), base, target, choice("Copy", {"No", "Yes"}, "Yes")};
-    d.next = reviewed({{"obj", objs("Objects to flow")}, {"base", base}, {"target", target}},
-                      [](const Answers&) {
-                        return std::vector<Opt>{xf::copyOption(true), Opt::toggle("Stretch", false).as("Stretch to the target's length"), rigid(),
-                                                Opt::toggle("Reverse", false, false).as("Run the target the other way")};
-                      },
-                      {"Copy"}, "Choose how the objects flow, then press Enter");
+    d.next = [base, target](const Answers& a) -> Next {
+      const std::vector<Opt> how{xf::copyOption(true), Opt::toggle("Stretch", false).as("Stretch to the target's length"), rigid(),
+                                 Opt::toggle("Reverse", false, false).as("Run the target the other way")};
+      const Opt line = Opt::toggle("Line", false, false).as("Give the two curves as lines");
+      if (!a.has("obj")) return keyed(objs("Objects to flow"), "obj", how);
+      if (a.on("Line")) {
+        if (!a.has("b1")) return keyed(pt("Start of the base line"), "b1", {line});
+        if (!a.has("b2")) return keyed(pt("End of the base line"), "b2");
+        if (!a.has("t1")) return keyed(pt("Start of the target line"), "t1");
+        if (!a.has("t2")) return keyed(pt("End of the target line"), "t2");
+      } else {
+        if (!a.has("base")) return keyed(base, "base", {line});
+        if (!a.has("target")) return keyed(target, "target");
+      }
+      if (a.has("accept")) return std::nullopt;
+      return xf::review(how, {"Copy"}, "Choose how the objects flow, then press Enter");
+    };
     addWarp(r, std::move(d), [](const Answers& a) {
-      const ObjectId b = a.object("base"), t = a.object("target");
-      const TopoDS_Shape from = shapeOfRef(a.doc, b), to = shapeOfRef(a.doc, t);
+      TopoDS_Shape from, to;
       srf::FlowOptions o;
       o.stretch = a.on("Stretch");
-      if (const auto p = a.picked(b)) o.baseFromEnd = srf::nearEnd(from, *p);
-      if (const auto p = a.picked(t)) o.targetFromEnd = srf::nearEnd(to, *p);
+      if (a.on("Line")) {
+        from = geom::polyline({a.point("b1"), a.point("b2")}).shape;
+        to = geom::polyline({a.point("t1"), a.point("t2")}).shape;
+      } else {
+        const ObjectId b = a.object("base"), t = a.object("target");
+        from = shapeOfRef(a.doc, b), to = shapeOfRef(a.doc, t);
+        if (const auto p = a.picked(b)) o.baseFromEnd = srf::nearEnd(from, *p);
+        if (const auto p = a.picked(t)) o.targetFromEnd = srf::nearEnd(to, *p);
+      }
       if (a.on("Reverse")) o.targetFromEnd = !o.targetFromEnd;
       return srf::flowWarp(from, to, a.cplane.normal(), o);
     });

@@ -367,3 +367,29 @@ TEST_CASE("SplitFace can cut a face along its own lines") {
   CHECK(geom::volume(d.get(box)->shape) == doctest::Approx(1000));
   CHECK(BRepCheck_Analyzer(d.get(box)->shape).IsValid());
 }
+
+TEST_CASE("Flow takes its base and target as lines given by points") {
+  Document d;
+  auto box = run(d, "Box 0,0 1,1 1")[0];
+  d.clearSelection();
+  run(d, "Flow " + ref(box) + " enter Line 0,0 10,0 0,5 0,15 Copy=No enter");
+  REQUIRE(d.objectCount() == 1);
+  const BBox b = geom::boundingBox(d.get(d.objectIds()[0])->shape);
+  // Along the line turns from x to y, starting at (0,5).
+  CHECK(b.min.y == doctest::Approx(5).epsilon(1e-6));
+  CHECK(b.max.y == doctest::Approx(6).epsilon(1e-6));
+  CHECK(b.min.x == doctest::Approx(-1).epsilon(1e-6));
+  CHECK(geom::volume(d.get(d.objectIds()[0])->shape) == doctest::Approx(1));
+}
+
+TEST_CASE("Insert takes its scale from a picked point") {
+  Document d;
+  auto box = run(d, "Box 0,0 1,1 1")[0];
+  d.clearSelection();
+  run(d, "Block " + ref(box) + " enter 0,0,0 Part");
+  d.clearSelection();
+  run(d, "Insert Part PickScale=Yes 20,0 23,0");
+  double largest = 0;
+  for (auto id : d.objectIds()) largest = std::max(largest, geom::boundingBox(d.get(id)->shape).size().x);
+  CHECK(largest == doctest::Approx(3).epsilon(1e-6));
+}
