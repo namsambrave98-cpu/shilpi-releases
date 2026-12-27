@@ -631,8 +631,8 @@ struct Habits {
 
 class Stacker {
  public:
-  Stacker(const std::vector<Part>& parts, const std::vector<Shape>& shapes, double width, double height, const std::atomic<bool>* stop, double gap, double margin)
-      : parts_(parts), shapes_(shapes), gap_(gap), in_{margin, margin, width - margin, height - margin}, stop_(stop) {
+  Stacker(const std::vector<Part>& parts, const std::vector<Shape>& shapes, double width, double height, const std::atomic<bool>* stop, double gap, double margin, bool wide = false)
+      : wide_(wide), codes_(wide ? 3 : 8), parts_(parts), shapes_(shapes), gap_(gap), in_{margin, margin, width - margin, height - margin}, stop_(stop) {
     cell_ = std::max({in_.w() / 1500, in_.h() / 1500, gap_ / 10});
     w_ = static_cast<int>(std::ceil(in_.w() / cell_)) + 1, h_ = static_cast<int>(std::ceil(in_.h() / cell_)) + 1;
     std::vector<double> round, thick;
@@ -651,14 +651,14 @@ class Stacker {
     std::nth_element(round.begin(), round.begin() + static_cast<std::ptrdiff_t>(round.size() / 2), round.end());
     std::nth_element(thick.begin(), thick.begin() + static_cast<std::ptrdiff_t>(thick.size() / 2), thick.end());
     step_ = std::clamp(round[round.size() / 2] / 90, 3 * cell_, 12 * cell_);
-    slot_ = std::clamp(thick[thick.size() / 2], 6 * cell_, 20 * cell_);
+    slot_ = std::clamp(thick[thick.size() / 2], 6 * cell_, (wide_ ? 40 : 20) * cell_);
     outlines_.resize(shapes_.size() * 2);
     fields_.resize(outlines_.size());
     for (std::size_t i = 0; i < outlines_.size(); ++i) once_.emplace_back();
     for (std::size_t p = 0; p < shapes_.size(); ++p)
       if (!shapes_[p].v.empty())
         for (int m = 0; m <= (parts_[p].mayMirror ? 1 : 0); ++m) outlines_[p * 2 + static_cast<std::size_t>(m)] = outline(shapes_[p], m != 0);
-    for (int v = 0; v < 256; ++v) worth_[v] = static_cast<float>(worth((v - kZero) * cell_ / 8 - gap_, 1.25 * cell_));
+    for (int v = 0; v < 256; ++v) worth_[v] = static_cast<float>(worth((v - kZero) * cell_ / codes_ - gap_, 1.25 * cell_));
     border_.assign(static_cast<std::size_t>(w_) * static_cast<std::size_t>(h_), 0);
     for (int y = 0; y < h_; ++y)
       for (int x = 0; x < w_; ++x) {
@@ -800,7 +800,7 @@ class Stacker {
       float cost;
     };
     std::vector<Near> best;
-    const float need = static_cast<float>(gap_ / cell_ * 8 + kZero), unit = static_cast<float>(cell_ / 8), k = static_cast<float>(1 / cell_);
+    const float need = static_cast<float>(gap_ / cell_ * codes_ + kZero), unit = static_cast<float>(cell_ / codes_), k = static_cast<float>(1 / cell_);
     const Part& pt = parts_[static_cast<std::size_t>(part)];
     for (int m = 0; m <= (pt.mayMirror ? 1 : 0); ++m) {
       const Outline& o = outline(part, m != 0);
@@ -1154,7 +1154,9 @@ class Stacker {
   }
 
  private:
-  static constexpr int kZero = 64;              // the code of distance nought; eight to a cell
+  const bool wide_;                             // looks further, so that wavy strips that touch in few places count as neighbours
+  const double codes_;                          // to a cell
+  static constexpr int kZero = 64;              // the code of distance nought
   struct Seen {
     Fitted f;
     bool m = false, exact = false;
@@ -1236,13 +1238,14 @@ class Stacker {
     }
   }
 
-  std::uint8_t code(double d) const { return static_cast<std::uint8_t>(std::clamp(static_cast<int>(std::lround(d / cell_ * 8)) + kZero, 0, 255)); }
+  std::uint8_t code(double d) const { return static_cast<std::uint8_t>(std::clamp(static_cast<int>(std::lround(d / cell_ * codes_)) + kZero, 0, 255)); }
   const Outline& outline(int part, bool m) const { return outlines_[static_cast<std::size_t>(part) * 2 + (m ? 1 : 0)]; }
   // e: how much further than the gap a point is from what is there.
   double worth(double e, double slack) const {
     if (e < -slack) return -40;
     if (e < 0) return 1 + 1.5 * e / slack;
     const double u = e / slot_;
+    if (wide_) return std::max(0.0, 1 - 0.4 * u);
     if (u < 0.35) return 1 - u / 0.35;
     if (u < 0.7) return -0.25 * (u - 0.35) / 0.35;
     return u < 1.05 ? -0.25 * (1.05 - u) / 0.35 : 0;
@@ -1262,7 +1265,7 @@ class Stacker {
       o.poles.push_back(poles[k]);
       for (std::size_t i = 0; i < poles.size(); ++i) apart[i] = std::min(apart[i], std::hypot(poles[i].x - poles[k].x, poles[i].y - poles[k].y));
     }
-    for (const Circle& c : o.poles) o.least.push_back(static_cast<float>(kZero) + std::min(static_cast<float>((c.r + gap_) * 8 / cell_) - 10.f, 180.f));
+    for (const Circle& c : o.poles) o.least.push_back(static_cast<float>(kZero) + std::min(static_cast<float>((c.r + gap_) * codes_ / cell_ - 1.25 * codes_), 180.f));
     std::size_t first = 0;
     for (std::size_t loop = 0; first < s.v.size(); ++loop) {
       std::size_t last = first;
@@ -1376,7 +1379,7 @@ class Stacker {
       const int ix = static_cast<int>(px), iy = static_cast<int>(py);
       const double u = px - ix, v = py - iy;
       const std::uint8_t* d = t.d.data() + static_cast<std::size_t>(iy) * static_cast<std::size_t>(w_) + static_cast<std::size_t>(ix);
-      const double e = (((d[0] * (1 - u) + d[1] * u) * (1 - v) + (d[w_] * (1 - u) + d[w_ + 1] * u) * v) - kZero) * cell_ / 8 - gap_ - extra;
+      const double e = (((d[0] * (1 - u) + d[1] * u) * (1 - v) + (d[w_] * (1 - u) + d[w_ + 1] * u) * v) - kZero) * cell_ / codes_ - gap_ - extra;
       if (e < -0.05 * cell_) clear = false, sum += 1 + 6 * e / cell_ - 0.5;
       else sum += worth(std::max(e, 0.0), cell_);
     }
@@ -1439,7 +1442,7 @@ class Stacker {
  private:
   // The chords of a placed part (or of the sheet's border) that still have room beside them.
   void edges(const Table& t, const Laid* l, double thin, const Spot* near, std::vector<Chord>* open) const {
-    const double probe = gap_ + thin, need = std::min((gap_ + 0.85 * thin) / cell_ * 8, 185.0);
+    const double probe = gap_ + thin, need = std::min((gap_ + 0.85 * thin) / cell_ * codes_, 185.0);
     auto add = [&](int k, const Chord& c) {
       const double x = c.px + c.dy * probe, y = c.py - c.dx * probe;
       if (near && !(x >= near->box.x0 && x <= near->box.x1 && y >= near->box.y0 && y <= near->box.y1)) return;
@@ -1531,7 +1534,7 @@ class Stacker {
   std::shared_ptr<const Patch> patch(const Laid& l) const {
     const Shape& sh = shapes_[static_cast<std::size_t>(l.part)];
     const auto& v = l.g->v;
-    const double far = (255 - kZero) / 8.0;     // in cells
+    const double far = (255 - kZero) / codes_;     // in cells
     auto out = std::make_shared<Patch>();
     const Box& b = l.g->box;
     out->x0 = std::max(0, static_cast<int>(std::floor((b.x0 - in_.x0) / cell_ - far))), out->y0 = std::max(0, static_cast<int>(std::floor((b.y0 - in_.y0) / cell_ - far)));
@@ -1541,7 +1544,7 @@ class Stacker {
     for (V p : v) q.push_back({(p.x - in_.x0) / cell_ - out->x0, (p.y - in_.y0) / cell_ - out->y0});
     const std::vector<float> d2 = distances(q, sh.next, out->w, out->h, far);
     out->d.resize(d2.size());
-    for (std::size_t i = 0; i < d2.size(); ++i) out->d[i] = static_cast<std::uint8_t>(std::min(255.f, std::sqrt(d2[i]) * 8 + kZero + 0.5f));
+    for (std::size_t i = 0; i < d2.size(); ++i) out->d[i] = static_cast<std::uint8_t>(std::min(255.f, std::sqrt(d2[i]) * static_cast<float>(codes_) + kZero + 0.5f));
     inside(q, sh.next, out->w, out->h, [&](int x, int y) {                 // there the distance counts the other way
       std::uint8_t& c = out->d[static_cast<std::size_t>(y) * w + static_cast<std::size_t>(x)];
       c = static_cast<std::uint8_t>(std::max(0, 2 * kZero - c));
@@ -1559,7 +1562,7 @@ class Stacker {
 
 class Solver {
  public:
-  Solver(const std::vector<Part>& parts, const Options& o) : parts_(parts), opt_(o) {
+  Solver(const std::vector<Part>& parts, const Options& o, bool wide = false) : wide_(wide), parts_(parts), opt_(o) {
     double tol = o.tolerance >= 0 ? o.tolerance : std::min(0.15, o.gap * 0.1);
     gap_ = std::max(o.gap + 2 * tol, 1e-7);
     margin_ = std::max(o.margin, 0.0) + tol;
@@ -1583,6 +1586,7 @@ class Solver {
   Result run();
 
  private:
+  const bool wide_;                             // for `nestToBegin`
   const std::vector<Part>& parts_;
   const Options& opt_;
   std::vector<Shape> shapes_;
@@ -2231,7 +2235,7 @@ void Solver::narrow(State& s, Clock::time_point until, const std::function<void(
       }
       const double width = std::max(least * 1.02, now * (1 - ask * uniform(r, 0.1, 1)));
       if (width >= now * 0.9995) return;
-      const Stacker st(parts, shapes, width, high, opt_.stop, gap_, margin_);
+      const Stacker st(parts, shapes, width, high, opt_.stop, gap_, margin_, wide_);
       Table t = st.empty();
       Pairs from = all;
       st.lay(t, from, {uniform(r, 0, 0.6), uniform(r, 0, 0.6), 0.08}, r, nullptr, until);
@@ -2637,7 +2641,7 @@ std::vector<State> Solver::stacked(const Pairs& todo, Clock::time_point until) {
   {
     std::atomic<std::size_t> next{0};
     pool_->run([&](int) {
-      for (std::size_t i; (i = next++) < sts.size();) sts[i] = std::make_unique<const Stacker>(parts_, shapes_, sizes_[i].w, sizes_[i].h, opt_.stop, gap_, margin_);
+      for (std::size_t i; (i = next++) < sts.size();) sts[i] = std::make_unique<const Stacker>(parts_, shapes_, sizes_[i].w, sizes_[i].h, opt_.stop, gap_, margin_, wide_);
     });
   }
   const Stacker& any = *sts[0];                 // for what does not depend on the size
@@ -2811,7 +2815,7 @@ std::vector<State> Solver::stacked(const Pairs& todo, Clock::time_point until) {
     return d;
   };
 
-  const Habits first{0.1, 0.5, 0};
+  const Habits first{wide_ ? 1.0 : 0.1, 0.5, 0};
   const auto t0 = Clock::now();
   std::vector<Table> best;
   Score bestRate;
@@ -3647,7 +3651,7 @@ bool contains(const Poly& p, V q) {
 }
 
 namespace {
-Result nestGeneral(const std::vector<Part>& parts, const Options& options) {
+Result nestGeneral(const std::vector<Part>& parts, const Options& options, bool wide) {
   const bool some = options.stock.empty() ? options.height > 0 : std::any_of(options.stock.begin(), options.stock.end(), [&](const Stock& s) {
     return s.height > 0 && (s.width > 0 || options.stock.size() == 1);
   });
@@ -3656,8 +3660,10 @@ Result nestGeneral(const std::vector<Part>& parts, const Options& options) {
     for (const Part& p : parts) r.unplaced.push_back(std::max(p.quantity, 0));
     return r;
   }
-  return Solver(parts, options).run();
+  return Solver(parts, options, wide).run();
 }
+// What the search for ribbons and surfaces begins with: large parts first, and each looks further for neighbours.
+Result nestToBegin(const std::vector<Part>& parts, const Options& options) { return nestGeneral(parts, options, true); }
 }  // namespace
 
 Mode modeFor(const std::vector<Part>& parts, const Options& options) {
@@ -3671,7 +3677,7 @@ Mode modeFor(const std::vector<Part>& parts, const Options& options) {
 
 Result nest(const std::vector<Part>& parts, const Options& options) {
   const Mode mode = modeFor(parts, options);
-  return mode == Mode::General ? nestGeneral(parts, options) : nestCurves(parts, options, mode, nestGeneral);
+  return mode == Mode::General ? nestGeneral(parts, options, false) : nestCurves(parts, options, mode, nestToBegin);
 }
 
 std::vector<Clash> check(const std::vector<Part>& parts, const std::vector<Placement>& placements, const Options& options) {
