@@ -156,6 +156,12 @@ void offerPackage(PackageJob& j, const Package& p, const char* title) {
 constexpr ImGuiWindowFlags kOfferFlags = ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings;
 }  // namespace
 
+std::string BimLibrary::folder() const {
+  if (job_->busy) return {};
+  const std::u8string where = libraryFolder().u8string();
+  return {where.begin(), where.end()};
+}
+
 void BimAddon::draw() {
   if (!shown_) return;
   if (ImGui::Begin("Full BIM", &shown_, kOfferFlags)) {
@@ -180,8 +186,7 @@ void BimLibrary::draw() {
       ImGui::Separator();
       const std::u8string where = root.u8string();
       ImGui::Text("Installed in %s", reinterpret_cast<const char*>(where.c_str()));
-      ImGui::TextUnformatted("Types: in BIM, Manage > Project settings > Type packs > Import types.");
-      ImGui::TextUnformatted("Models: bring a .glb in from the models folder; index.json there lists each licence.");
+      ImGui::TextUnformatted("In BIM, Library... opens its panel: search, choose and place.");
       if (ImGui::Button("Open its folder")) ShellExecuteW(nullptr, L"open", root.wstring().c_str(), nullptr, nullptr, SW_SHOWNORMAL);
       if (root == settingsFolder() / "bim-library") {
         ImGui::SameLine();
@@ -208,6 +213,7 @@ void BimAddon::draw() {}
 BimLibrary::BimLibrary() = default;
 BimLibrary::~BimLibrary() = default;
 void BimLibrary::draw() {}
+std::string BimLibrary::folder() const { return {}; }
 
 #endif
 

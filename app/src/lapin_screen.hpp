@@ -17,6 +17,8 @@ class LapinScreen {
   int enginePort() const;              // the port of its engine, 0 until it is up
   void show(int x, int y, int w, int h);  // every frame it is on screen, in client pixels
   void hide();
+  void takeKeys();                     // the keyboard back from its window, for Shilpi's own boxes
+  void giveKeys();                     // and to it again
   bool running() const;                // its window is inside ours
   void finish();                       // on leaving Shilpi: Lapin gets its window back and closes itself
   const std::string& trouble() const { return trouble_; }

@@ -173,6 +173,14 @@ void LapinScreen::hide() {
   }
 }
 
+void LapinScreen::takeKeys() {
+  if (running()) SetFocus(side_->parent);
+}
+
+void LapinScreen::giveKeys() {
+  if (running()) SetFocus(side_->child);
+}
+
 void LapinScreen::finish() {
   Side& s = *side_;
   if (running()) {  // back on its own, so that it can ask about unsaved work
@@ -195,6 +203,8 @@ int LapinScreen::enginePort() const { return 0; }
 bool LapinScreen::running() const { return false; }
 void LapinScreen::show(int, int, int, int) {}
 void LapinScreen::hide() {}
+void LapinScreen::takeKeys() {}
+void LapinScreen::giveKeys() {}
 void LapinScreen::finish() {}
 
 #endif

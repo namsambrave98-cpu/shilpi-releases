@@ -1,0 +1,91 @@
+diff --git a/engine/src/Host/Lapin.Host/EngineHub.cs b/engine/src/Host/Lapin.Host/EngineHub.cs
+index 054d71d97..9a23884b7 100644
+--- a/engine/src/Host/Lapin.Host/EngineHub.cs
++++ b/engine/src/Host/Lapin.Host/EngineHub.cs
+@@ -520,7 +520,7 @@ public sealed class EngineHub
+     }
+ 
+     /// <summary>The families of the host's own calls, answered at once, past the queue of calls (a cancel stops the one running).</summary>
+-    static readonly string[] OwnPrefixes = ["share.", "presence.", "cancel.", "extensions.", "script.", "measure.", "pair.", "sites.", "support.report", "support.messages", "render."];
++    static readonly string[] OwnPrefixes = ["share.", "presence.", "cancel.", "extensions.", "script.", "measure.", "pair.", "sites.", "support.report", "support.messages", "render.", "shilpi."];
+ 
+     /// <summary>A share.*, presence.*, cancel.*, extensions.*, script.*, measure.*, pair.*, sites.*, support.report, support.messages or engine.hello call, parsed; null for any other.</summary>
+     static JsonObject? Own(string text)
+@@ -669,6 +669,13 @@ public sealed class EngineHub
+                 // whose commands hold the queue); what the script does comes back through its own connection as ordinary calls.
+                 // Stage 3: a connection of the Script panel's own Python (lapinbim.Lapin() in a script) shows its kernel's token and joins its
+                 // run's step; any other token, or none, is refused and the connection stays its own (refused while a step is open, as ever).
++                // Shilpi (the program this add-on is built for) put a type in the project from its library: this computer's windows
++                // take the tool that places it, so that the next click puts it down.
++                case "shilpi.place":
++                    if (caller.Remote) throw new CommandException("Only the host can do that.");
++                    await TellLocal("shilpi.place", p.DeepClone());
++                    result = new JsonObject { ["told"] = true };
++                    break;
+                 case "script.join":
+                     if (caller.Remote || client == null) throw new CommandException("Only the host can do that.");
+                     if (!Scripts.IsKernel((string?)p["token"])) throw new CommandException(ScriptHost.NotKernel);
+diff --git a/ui/src/app/shilpiPlace.ts b/ui/src/app/shilpiPlace.ts
+new file mode 100644
+index 000000000..310c1f844
+--- /dev/null
++++ b/ui/src/app/shilpiPlace.ts
+@@ -0,0 +1,46 @@
++/**
++ * Shilpi's library panel put a type in the project (the engine's `shilpi.place`, sent to this computer's windows): the
++ * type is chosen for the tool that places it and the tool is started, so that the next click puts it down.
++ */
++import { useSession } from '../engine/session';
++import { findTool, activate } from '../platform/modules';
++import { chooseType, kindOf } from '../modules/furniture/furniture';
++import { toolForKind } from '../modules/furniture/placeKind';
++import { useCarrierPrefs } from '../modules/mep/carriers/carriers';
++import { useDevicePrefs } from '../modules/mep/devices';
++import { setMep } from '../modules/mep/prefs';
++import { useTypePick } from '../modules/structure/typePick';
++import { notify, useUi } from './store';
++
++/** Chooses the type for its tool; the tool's id, null for a class with no placing tool. */
++function choose(cls: string, id: string, kind: string): string | null {
++  switch (cls) {
++    case 'IfcWallType': useUi.setState({ wallTypeId: id }); return 'architecture.wall';
++    case 'IfcSlabType': useUi.setState({ slabTypeId: id }); return 'architecture.slab';
++    case 'IfcDoorType': useUi.setState({ doorTypeId: id }); return 'architecture.door';
++    case 'IfcWindowType': useUi.setState({ windowTypeId: id }); return 'architecture.window';
++    case 'IfcStairType': useUi.setState({ stairTypeId: id }); return 'architecture.stair';
++    case 'LapinCeilingType': useUi.setState({ ceilingTypeId: id }); return 'architecture.ceiling';
++    case 'IfcColumnType': useTypePick.setState({ column: id }); return 'structure.column';
++    case 'IfcBeamType': useTypePick.setState({ beam: id }); return 'structure.beam';
++    case 'IfcFootingType': useTypePick.setState({ pad: id }); return 'structure.pad';
++    case 'IfcFurnitureType': chooseType(kind, id); return toolForKind(kind);
++    case 'LapinDeviceType': useDevicePrefs.setState({ role: `type:${id}` }); return 'mep.device';
++    case 'IfcCableCarrierSegmentType': useCarrierPrefs.setState({ type: id }); return 'mep.cableTray';
++    case 'IfcDistributionSystem': setMep({ systemId: id }); return 'mep.run';
++    default: return null;
++  }
++}
++
++export function shilpiPlace(d: { typeId?: string }): void {
++  const node = d.typeId ? useSession.getState().nodes.get(d.typeId) : undefined;
++  if (!node) return;
++  if (useUi.getState().screen !== 'workspace') useUi.setState({ screen: 'workspace' });
++  useUi.setState({ dialog: null });
++  const id = choose(node.type, node.id, kindOf(node));
++  const tool = findTool(id);
++  if (!tool) { notify(`${node.name} is in the project.`); return; }
++  // Pressing a drawing tool that is on already would switch it off.
++  if (!tool.gesture || useUi.getState().tool !== tool.id) activate(tool);
++  notify(`Click to place ${node.name}.`);
++}
+diff --git a/ui/src/engine/session.ts b/ui/src/engine/session.ts
+index 262d46d41..053b9b379 100644
+--- a/ui/src/engine/session.ts
++++ b/ui/src/engine/session.ts
+@@ -318,6 +318,7 @@ export async function connect(): Promise<void> {
+   engine.onEvent('presence', (d) => useShare.setState({ participants: (d as { participants: Participant[] }).participants }));
+   engine.onEvent('share', (d) => useShare.setState({ status: d as ShareStatus }));
+   engine.onEvent('ended', (d) => useShare.setState({ ended: String(d) }));
++  engine.onEvent('shilpi.place', (d) => void import('../app/shilpiPlace').then((m) => m.shilpiPlace(d as { typeId?: string })));
+   setPresenceSender((p) => engine.notify('presence.update', p as Record<string, unknown>));
+   // An edit is waited for while the engine is connected (it finishes it whatever the window does): past the usual wait, said so.
+   // It names the edit (app report #187). Slow edits can overlap: the newest still running is named, and the notice goes

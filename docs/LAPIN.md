@@ -18,6 +18,7 @@ Windows only. On a Surface the Intel/AMD build runs under Windows' emulation.
 | Plan lines from the model (2D background) | `core/src/bim_plans.cpp` |
 | Drawing layers into BIM elements, fetching Lapin's plans | `link/src/bim_drawings.cpp` |
 | The Layers to BIM window on the drafting screen | `app/src/draft/bim_layers.cpp` |
+| The library panel: one item into the project, then its placing tool | `app/src/bim_library_panel.cpp`, `link/src/bim_library.cpp`, `lapin-addon/patches/0002-shilpi-place.patch` |
 | Getting the add-on | `app/src/bim_addon.cpp`, `packaging/windows/bim-addon.nsi` |
 | Building it, pinned version, patches | `lapin-addon/`, `.github/workflows/bim-addon.yml` |
 

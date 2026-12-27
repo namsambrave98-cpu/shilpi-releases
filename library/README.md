@@ -30,6 +30,14 @@ Shilpi, and it is removed from Windows Settings.
 **Download and install** takes `Shilpi-BIM-library.zip` and `Shilpi-BIM-library.zip.sha256` from the release of
 this version of Shilpi (tag `vX.Y.Z`), so every release must carry both.
 
+## Placing from the panel
+
+With the library installed, **Library…** on the BIM screen's top bar opens a panel at the right. Search by name or open a
+category, then double-click an item or press **Place**. Shilpi puts that one item into the project
+(`link/src/bim_library.cpp`) and the BIM window starts the tool that places it (`lapin-addon/patches/0002-shilpi-place.patch`),
+so the next click puts it down. A steel section has nothing to place: it is added to the project's profile libraries.
+With an add-on built before that patch, the item is only added, and is picked from BIM's own tools.
+
 ## Using a pack by hand
 
 In Lapin: **Manage → Project settings… → Type packs… → Import types…** for a `.lapintypes` file, and

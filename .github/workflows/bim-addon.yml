@@ -49,7 +49,7 @@ jobs:
   windows:
     needs: which
     # The add-on itself changes only on the BIM mode branch; elsewhere only Shilpi's side is checked.
-    if: needs.which.outputs.commit != '' && (github.event_name != 'push' || github.ref == 'refs/heads/feature/bim-mode')
+    if: needs.which.outputs.commit != '' && (github.event_name != 'push' || github.ref == 'refs/heads/feature/bim-mode' || github.ref == 'refs/heads/feature/bim-library-panel')
     runs-on: windows-2022
     timeout-minutes: 90
     steps:
@@ -117,6 +117,9 @@ jobs:
           git clone -q --filter=blob:none https://github.com/Ciuntuc-BIM-Studio/lapin "$RUNNER_TEMP/lapin"
           cd "$RUNNER_TEMP/lapin"
           git checkout -q "${{ needs.which.outputs.commit }}"
+          # with the add-on's patches, so that Shilpi's own call (shilpi.place) is tried too
+          for p in "$GITHUB_WORKSPACE"/lapin-addon/patches/*.patch; do git apply --ignore-whitespace "$p"; done
+          echo "SHILPI_LAPIN_PATCHED=1" >> "$GITHUB_ENV"
           dotnet build engine/Lapin.slnx -c Release -v q -nologo
           node -e "import('./scripts/product.mjs').then(m => console.log(JSON.stringify(m.resolveProduct('.', 'lapin'))))" > product.json
           nohup dotnet engine/src/Host/Lapin.Host/bin/Release/net10.0/Lapin.Host.dll --product product.json \
@@ -131,6 +134,10 @@ jobs:
           printf '#!/bin/sh\nexec dotnet %s "$@"\n' "$PWD/engine/src/Host/Lapin.Host/bin/Release/net10.0/Lapin.Host.dll" > "$bim/lapin-host"
           chmod +x "$bim/lapin-host"
           echo "SHILPI_BIM=$bim" >> "$GITHUB_ENV"
+      - name: Build the library's packs, to try placing from them
+        run: |
+          PYTHONPATH="$RUNNER_TEMP/lapin/python" python3 library/build.py --out "$RUNNER_TEMP/library" --port 47810
+          echo "SHILPI_LIBRARY=$RUNNER_TEMP/library" >> "$GITHUB_ENV"
       - name: Build the Revit reader and a made-up Revit file
         env:
           CARGO_PROFILE_RELEASE_LTO: 'false'   # a quicker build; the Windows one (rvt.yml) is the small one

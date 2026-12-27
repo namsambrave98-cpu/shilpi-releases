@@ -48,6 +48,7 @@ class ScriptHost;
 
 namespace ak::link {
 class BimSync;
+struct LibraryItem;
 }
 
 namespace ak::app {
@@ -56,6 +57,7 @@ class SketchScreen;
 class LapinScreen;
 class BimAddon;
 class BimLibrary;
+class BimLibraryPanel;
 
 // Screen sizes below are for a 100% display; on a 200% one (a Surface) they double.
 inline float uiPx() { return ImGui::GetFontSize() / 17.0f; }
@@ -639,6 +641,8 @@ class App {
   void lapinFrame();
   void leaveLapin();                      // takes its model back and hides it
   bool bimReady();                        // Lapin is up and holds this file's BIM model
+  // Puts an item of the BIM library in; `placing`: Lapin's window took the tool to place it.
+  std::string addLibraryItem(const link::LibraryItem& item, bool& placing);
   // A Revit file is read in the BIM screen, once Lapin is up there; what came in is said in a box.
   void openRevit(const std::string& path);
   void readRevit();
@@ -648,6 +652,7 @@ class App {
   std::unique_ptr<link::BimSync> bim_;
   std::unique_ptr<BimAddon> addon_;
   std::unique_ptr<BimLibrary> library_;
+  std::unique_ptr<BimLibraryPanel> libraryPanel_;
   std::uint64_t bimProject_ = 0;          // the drawing whose model Lapin holds
   std::shared_ptr<const std::string> bimLoaded_;
   std::filesystem::file_time_type bimSaved_{};
