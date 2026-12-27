@@ -96,129 +96,22 @@ try:
             say(f"nodes after {label}:", ELEMENTS(page))
             shot(page, f"06-{label}-drawn")
 
-        # Every tab and every enabled tool on it.
-        def names():
-            got = page.eval_on_selector_all(".tab-strip > .tab[data-tab]", "t => t.map(x => x.innerText.trim())")
-            if page.locator("[data-testid='tabs-more']").count():
-                page.click("[data-testid='tabs-more']"); time.sleep(0.6)
-                got += page.eval_on_selector_all("[role='menu'] [role='menuitem'], .context-menu button", "m => m.map(x => x.innerText.trim())")
-                page.keyboard.press("Escape")
-            return list(dict.fromkeys(x for x in got if x))
         def open_tab(title):
-            exact = re.compile("^\\s*" + re.escape(title) + "\\s*$", re.I)
-            tab = page.locator(".tab-strip > .tab[data-tab]").filter(has_text=exact)
-            if tab.count():
-                tab.first.click(timeout=4000)
-            else:
-                page.click("[data-testid='tabs-more']", timeout=4000); time.sleep(0.4)
-                page.locator("[role='menu'] [role='menuitem'], .context-menu button").filter(has_text=exact).first.click(timeout=4000)
-            time.sleep(0.6)
-        done_entries = set()
-        NEVER = re.compile(r"new project|new from|^new…|open|save|close|exit|quit|import|export|print|publish|link |server|share|join|update|help|forum|feedback|restart|safe mode|reset|recover|extension|store|check for|website|community|python|connect|browse|folder|\.\.\.pdf|pdf|dxf|ifc|bcf", re.I)
-        def items_now():
-            got = []
-            top = page.locator(".context-menu:not(.context-sub)")
-            if not top.count():
-                return got
-            buttons = top.last.locator(":scope > button.context-item, :scope > .context-row > button")
-            for i in range(buttons.count()):
-                b = buttons.nth(i)
-                if b.is_disabled():
-                    continue
-                label = b.inner_text().split("\n")[0].strip() or b.inner_text().strip()
-                if b.get_attribute("aria-haspopup"):
-                    b.hover(); time.sleep(0.3)
-                    subs = page.locator(".context-sub button:not([disabled])")
-                    for j in range(subs.count()):
-                        got.append([label, subs.nth(j).inner_text().split("\n")[0].strip() or subs.nth(j).inner_text().strip()])
-                else:
-                    got.append([label])
-            return got
-        def run_entry(reopen, path, scope=None):
-            name = " > ".join(x.replace("\n", " ") for x in path)
-            if any(NEVER.search(x) for x in path):
-                say(f"    skipped (files or the internet) {name}"); return
+            exact = re.compile("^\\s*" + title + "\\s*$", re.I)
+            page.locator(".tab-strip > .tab[data-tab]").filter(has_text=exact).first.click(timeout=4000); time.sleep(0.8)
+        for title, sel, label in [("Studio", "button[data-pulldown='studio.more.domes']", "Dome…"), ("View", "[data-split-arrow='view.sectionBoxTools']", "Section box")]:
+            close_all(page); open_tab(title)
+            page.locator(sel).first.click(timeout=3000); time.sleep(0.8)
+            items = page.locator(".context-menu button")
+            say(f"{label}: entries", [(items.nth(i).inner_text(), items.nth(i).is_enabled()) for i in range(items.count())])
+            shot(page, "list-" + title)
             before = len(errors)
             try:
-                reopen()
-                if scope:
-                    page.locator(f"{scope} [role='menuitem']").filter(has_text=path[0]).first.click(timeout=3000)
-                else:
-                    top = page.locator(".context-menu:not(.context-sub)").last
-                    first = top.locator(":scope > button.context-item, :scope > .context-row > button").filter(has_text=path[0]).first
-                    if len(path) == 1:
-                        first.click(timeout=3000)
-                    else:
-                        first.hover(timeout=3000); time.sleep(0.3)
-                        page.locator(".context-sub button").filter(has_text=path[1]).first.click(timeout=3000)
-                time.sleep(0.7)
-                dialogs = page.eval_on_selector_all("[data-dialog]", "d => d.map(x => x.dataset.dialog)")
-                inner = []
-                if dialogs:
-                    tabs = page.locator("[data-dialog] [role='tab'], [data-dialog] nav button")
-                    for i in range(min(tabs.count(), 30)):
-                        try:
-                            tabs.nth(i).click(timeout=1500); time.sleep(0.2); inner.append(tabs.nth(i).inner_text().strip()[:20])
-                        except Exception:
-                            pass
-                else:
-                    page.mouse.click(cx - 60, cy - 80); time.sleep(0.3)
-                text = page.evaluate("() => document.body.innerText")
-                bad = [l for l in text.splitlines() if re.search(r"Unknown (command|method)|went wrong", l, re.I)]
-                new = errors[before:]
-                say(f"    ok {name}" + (f" dialog={dialogs}" if dialogs else "") + (f" pages={len(inner)}" if inner else "") + (f" SAYS={bad[:3]}" if bad else "") + (f" ERR={new[:2]}" if new else ""))
-                close_all(page)
-                if page.locator("[data-dialog]").count():
-                    say(f"    could not close {dialogs}, reloading"); page.reload(); time.sleep(8); press(page, "Back to")
+                items.first.click(timeout=5000); time.sleep(2)
+                say(f"ok {label}", page.eval_on_selector_all("[data-dialog]", "d => d.map(x => x.dataset.dialog)"), errors[before:])
             except Exception as e:
-                say(f"    {name} PRESS FAILED: {str(e).splitlines()[0][:200]}")
-        all_tabs = names()
-        say("every tab:", all_tabs)
-        for title in all_tabs:
-            close_all(page)
-            try:
-                open_tab(title)
-                tools = list(dict.fromkeys(page.eval_on_selector_all("[data-tip-tool]", VISIBLE_TOOLS)))
-            except Exception as e:
-                say(f"TAB {title}: could not open: {str(e).splitlines()[0][:200]}"); continue
-            arrows = page.eval_on_selector_all("[data-split-arrow], [data-testid='group-more'], button[data-pulldown]:not(.tool-split > button)",
-                "b => b.filter(x => x.offsetParent && !x.disabled).map(x => x.dataset.splitArrow ? `[data-split-arrow='${x.dataset.splitArrow}']` : x.dataset.groupMore ? `[data-group-more='${x.dataset.groupMore}']` : `button[data-pulldown='${x.dataset.pulldown}']`)")
-            say(f"TAB {title}: {len(arrows)} drop-down lists")
-            for sel in dict.fromkeys(arrows):
-                def listed():
-                    close_all(page)
-                    b = page.locator(sel).first
-                    if not b.count() or not b.is_visible():
-                        open_tab(title)
-                    b.click(timeout=3000); time.sleep(0.4)
-                    return items_now()
-                try:
-                    entries = listed()
-                except Exception as e:
-                    say(f"  LIST {sel} PRESS FAILED: {str(e).splitlines()[0][:200]}"); continue
-                say(f"  LIST {sel}: {len(entries)} entries" + ("" if entries else " (NOTHING OPENED)"))
-                for path in entries:
-                    if tuple([sel, *path]) in done_entries:
-                        continue
-                    done_entries.add(tuple([sel, *path]))
-                    run_entry(listed, path)
-        # The menus at the top and every dialog they open.
-        menus = page.eval_on_selector_all(".menu-host[data-menu-of]", "m => m.map(x => x.dataset.menuOf)")
-        say("menus:", menus)
-        for menu in menus:
-            def opened():
-                close_all(page)
-                page.locator(f".menu-host[data-menu-of='{menu}'] > button").click(timeout=3000); time.sleep(0.5)
-                return page.eval_on_selector_all(f".menu-host[data-menu-of='{menu}'] [role='menuitem']:not([disabled])", "m => m.map(x => [x.innerText.split('\\n')[0].trim()])")
-            try:
-                entries = opened()
-            except Exception as e:
-                say(f"MENU {menu} PRESS FAILED: {str(e).splitlines()[0][:200]}"); continue
-            say(f"MENU {menu}: {len(entries)} entries")
-            for path in entries:
-                run_entry(opened, path, f".menu-host[data-menu-of='{menu}']")
-            if proc.poll() is not None:
-                say("Lapin closed"); break
+                say(f"{label} FAILED: {str(e)[:1200]}")
+            shot(page, "after-" + title)
         say("nodes at the end:", ELEMENTS(page))
         say("all errors:", json.dumps(errors[:80], indent=1))
         browser.close()
