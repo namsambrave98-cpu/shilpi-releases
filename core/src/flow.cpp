@@ -187,7 +187,8 @@ Warp flowAlongSrfWarp(const TopoDS_Shape& base, const TopoDS_Shape& target, cons
     if (o.reverseU) s = 1 - s, ds = -ds;
     if (o.reverseV) t = 1 - t, dt = -dt;
     const auto b = to.at(to.u0 + s * (to.u1 - to.u0), to.v0 + t * (to.v1 - to.v0));
-    return toVec(b.p.Translated(b.du * (ds * (to.u1 - to.u0)) + b.dv * (dt * (to.v1 - to.v0)) + b.n * (rel.Dot(a.n) * (o.otherSide ? -1 : 1))));
+    const gp_Vec rise = o.upright.length() > 0 ? gp_Vec(P(o.upright.normalized()).XYZ()) : b.n;
+    return toVec(b.p.Translated(b.du * (ds * (to.u1 - to.u0)) + b.dv * (dt * (to.v1 - to.v0)) + rise * (rel.Dot(a.n) * (o.otherSide ? -1 : 1))));
   };
 }
 

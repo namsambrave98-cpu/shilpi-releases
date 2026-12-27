@@ -31,6 +31,7 @@
 #include <akriti/bim.hpp>
 #include <akriti/annotation.hpp>
 #include <akriti/drafting.hpp>
+#include <akriti/nurbs.hpp>
 #include <akriti/geometry.hpp>
 #include <akriti/io.hpp>
 #include <akriti/sheets.hpp>
@@ -1668,7 +1669,7 @@ void registerBuiltinCommands(CommandRegistry& r) {
               {ptOf("First surface, on the side to keep", surfaceToPick), ptOf("Second surface, on the side to keep", surfaceToPick),
                [chamfer] {
                  InputSpec size = num(chamfer ? "Chamfer distance" : "Radius", "5");
-                 size.options = {OptionSpec::toggle("Trim", true)};
+                 size.options = {OptionSpec::toggle("Trim", true), OptionSpec::toggle("Join", false, false)};
                  if (chamfer) size.options.push_back(OptionSpec::number("SecondDistance", "0", false));   // 0: the same on both
                  return size;
                }()},
@@ -1681,6 +1682,18 @@ void registerBuiltinCommands(CommandRegistry& r) {
                 if (ia == ib) throw GeometryError("pick two different surfaces");
                 auto res = srf::filletSrf(c.doc().get(ia)->shape, c.point(0), c.doc().get(ib)->shape, c.point(1),
                                           c.number(2), chamfer, c.a().num("SecondDistance", 0));
+                if (c.a().on("Join") && c.a().opt("Trim") != "No") {   // the two sides and the blend as one, in the first's place
+                  std::vector<TopoDS_Shape> parts{res.a};
+                  parts.insert(parts.end(), res.blend.begin(), res.blend.end());
+                  parts.push_back(res.b);
+                  Object o = *c.doc().get(ia);
+                  o.shape = nurbs::joinSurfaces(parts, std::max(c.doc().state().absoluteTolerance, 1e-4), false);
+                  o.names = nameFresh(o.shape, nextTag("filleted"));
+                  c.doc().replace(ia, o);
+                  c.doc().remove(ib);
+                  c.created.push_back(ia);
+                  return;
+                }
                 for (auto [id, sh] : {std::pair{ia, res.a}, std::pair{ib, res.b}}) {
                   if (c.a().opt("Trim") == "No") break;   // the blend alone
                   Object o = *c.doc().get(id);

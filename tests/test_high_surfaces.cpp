@@ -535,3 +535,37 @@ TEST_CASE("Insert lets you say what happens when the block's name is taken") {
   CHECK(d.state().blocks.size() == 3);
   std::filesystem::remove(file);
 }
+
+TEST_CASE("FlowAlongSrf takes a flat base drawn by two corners") {
+  Document d;
+  auto box = run(d, "Box 1,1 2,2 1")[0];
+  auto to = run(d, "Plane 20,0 30,10")[0];
+  d.clearSelection();
+  run(d, "FlowAlongSrf " + ref(box) + " enter Plane=Yes 0,0 10,10 " + ref(to) + " enter");
+  REQUIRE(d.objectCount() == 2);   // the box went across; the plane stays
+  const BBox b = geom::boundingBox(d.get(box) ? d.get(box)->shape : d.get(d.objectIds().back())->shape);
+  CHECK(b.size().x == doctest::Approx(1).epsilon(1e-3));
+  CHECK(b.min.x == doctest::Approx(21).epsilon(1e-3));
+  CHECK(b.min.y == doctest::Approx(1).epsilon(1e-3));
+}
+
+TEST_CASE("FilletSrf can join the result, and FlowAlongSrf can keep heights upright") {
+  Document e;
+  run(e, "Plane -50,0 50,100");
+  run(e, "SrfPt 0,0,-50 0,100,-50 0,100,50 0,0,50");
+  run(e, "FilletSrf 30,50,0 0,50,30 5 Join=Yes");
+  REQUIRE(e.objectCount() == 1);
+  TopTools_IndexedMapOfShape faces;
+  TopExp::MapShapes(e.get(e.objectIds()[0])->shape, TopAbs_FACE, faces);
+  CHECK(faces.Extent() == 3);
+
+  Document d;
+  auto pin = run(d, "Line 5,5,0 5,5,2")[0];
+  auto base = run(d, "Plane 0,0 10,10")[0];
+  auto slope = run(d, "SrfPt 20,0,0 30,0,10 30,10,10 20,10,0")[0];
+  d.clearSelection();
+  run(d, "FlowAlongSrf " + ref(pin) + " enter " + ref(base) + " " + ref(slope) + " ConstrainNormal=Yes Copy=No enter");
+  const BBox b = geom::boundingBox(d.get(pin)->shape, true);
+  CHECK(b.size().x == doctest::Approx(0).epsilon(1e-3));
+  CHECK(b.size().z == doctest::Approx(2).epsilon(1e-3));
+}

@@ -214,6 +214,7 @@ using Warp = std::function<Vec3(const Vec3&)>;
 TopoDS_Shape deform(const TopoDS_Shape& s, const Warp& warp, int minSpans = 16);
 struct SrfFlowOptions {
   bool reverseU = false, reverseV = false, swap = false, otherSide = false;
+  Vec3 upright{};   // ConstrainNormal: heights go this way everywhere, not square to the target
 };
 // Past the border of the base, places go on past the border of the target.
 Warp flowAlongSrfWarp(const TopoDS_Shape& base, const TopoDS_Shape& target, const SrfFlowOptions& o = {});
