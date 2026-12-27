@@ -105,7 +105,7 @@ void DraftUi::rulesOverlay(ImDrawList* dl) {
       const bool here = m.x >= at.x && m.x < at.x + s && m.y >= at.y && m.y < at.y + s;
       dl->AddRectFilled(at, {at.x + s, at.y + s}, back, 3 * ui_);
       dl->AddRect(at, {at.x + s, at.y + s}, here ? blue : rim, 3 * ui_);
-      drawIcon(dl, ("GC" + lower(c.kind)).c_str(), {at.x + 2 * ui_, at.y + 2 * ui_}, s - 4 * ui_, ink, blue);
+      drawMark(dl, ("GC" + lower(c.kind)).c_str(), {at.x + 2 * ui_, at.y + 2 * ui_}, s - 4 * ui_, ink, blue);
     }
   }
   if (over_ && !ses().busy()) for (auto& q : signs_) if (m.x >= q.lo.x && m.x < q.hi.x && m.y >= q.lo.y && m.y < q.hi.y) over = q.at;

@@ -67,6 +67,25 @@ Shilpi gives an AI three tools, so that they take little of what it can keep in 
 It looks commands up from inside a script with `find('words')` when it needs them. docs/CLI.md
 describes the scripts; the same ones run without a window with `shilpi-cli`.
 
+## The BIM model
+
+The same three tools cover the BIM screen's model (Lapin, docs/LAPIN.md); there is no second server to
+connect. It needs the BIM add-on installed.
+
+- `get_model` gives its storeys, element counts and types.
+- In a script, `bim.architecture.addWall({x1:0, y1:0, x2:5, y2:0})` runs any command of Lapin;
+  `bim.model()`, `bim.objects({class, storey, name})`, `bim.query(name, args)` and `bim.quantities(id)` read it.
+  `find('bim add door')` gives names and arguments. **Lengths in `bim.*` are metres**, as Lapin's are;
+  the rest of a script stays in mm.
+- One script is still one undo step, and a script that fails leaves the model as it was. The AI's own
+  undo takes back both; the person's Undo takes back what shows in 3D and 2D, not the model itself.
+- While the BIM screen is open on the file, the change shows there. Otherwise, and in headless slots and
+  `shilpi-cli`, Lapin's engine runs without a window and ends with the program that started it.
+- As with a guest in Lapin, an AI cannot pass file paths, reach the network or run Lapin's scripts through
+  `bim.*`. Files go through `open()`, `save()` and `exportTo()`, which ask.
+- `exportTo('house.ifc')` writes Lapin's IFC when the file holds a BIM model and no BIM objects of Shilpi's
+  own; `{from:'bim'}` asks for it in any case.
+
 ## Without the window: headless slots
 
 An AI app can also work on files that are not on the screen. `open_slot` opens a file, or an empty

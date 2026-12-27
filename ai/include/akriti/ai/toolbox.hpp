@@ -2,6 +2,7 @@
 // other front end supply a Host; everything the tools may do goes through it.
 #pragma once
 
+#include <akriti/ai/bim.hpp>
 #include <akriti/ai/tool_list.hpp>
 #include <akriti/commands.hpp>
 #include <akriti/document.hpp>
@@ -94,6 +95,15 @@ class Host {
   // A script was taken back, so everything is as it was; the counters that tell of changes are not.
   virtual void takenBack(bool wasUnsaved) { (void)wasUnsaved; }
 
+  // ---- the BIM screen, when it is up and holds this file's model; nothing = Lapin runs without a window
+  struct BimScreen {
+    link::BimSync* sync = nullptr;
+    int port = 0;
+  };
+  virtual BimScreen bimScreen() { return {}; }
+  virtual void bimRefresh() {}  // before a script: what was done on the BIM screen comes into the file
+  virtual void bimTaken() {}    // the file now holds what the BIM screen holds
+
   // The command line: a person who runs a script there has said yes to its files, and it may read and write text.
   virtual bool trusted() const { return false; }
   virtual double secondsAllowed() const { return 20; }
@@ -138,7 +148,7 @@ class GraphUndo {
 
 class ToolBox {
  public:
-  explicit ToolBox(Host& h) : host_(h) {}
+  explicit ToolBox(Host& h) : host_(h) { link::registerLapinCommands(); }
   // Do it. `approved` holds the keys of the file uses the person said yes to; throws NeedFiles when a script
   // wants others. `mayChange` false: a script that changes anything is taken back and refused.
   ToolResult call(const std::string& tool, const json& args, const Caller& caller, const std::vector<std::string>& approved = {},
@@ -159,10 +169,18 @@ class ToolBox {
   std::vector<std::uint8_t> picture(const json& a);
   std::string label(const json& a, const Caller& c, const std::string& fallback) const;
 
+  // Lapin holding the worked-on file's BIM model. Throws ToolError when there is none to be had.
+  Host::BimScreen bim();
+
   Host& host_;
+  std::unique_ptr<BimEngine> engine_;                 // without a window, started when first needed
+  std::shared_ptr<const std::string> engineHas_;      // the model it holds
+  std::uint64_t engineFile_ = 0;
+  bool engineLoaded_ = false;
   std::map<std::uint64_t, GraphUndo> graphUndo_;   // of each open file
   // What each script changed, so that taking it back undoes both sides or only the one.
-  struct Step { std::string label; bool three = false, two = false; onefile::Links links; std::uint64_t file = 0, session = 0; };
+  struct Step { std::string label; bool three = false, two = false; onefile::Links links; std::uint64_t file = 0, session = 0;
+                bool bim = false; std::shared_ptr<const std::string> bimBefore{}, bimAfter{}; };
   std::vector<Step> steps_;
 };
 

@@ -1,5 +1,6 @@
 // Akriti desktop application: window, WebGPU surface and the frame loop.
 #include "app.hpp"
+#include "motion.hpp"
 #include "busy.hpp"
 #include "crash.hpp"
 
@@ -114,9 +115,9 @@ void loadFonts(float scale) {
 #endif
   };
   for (auto* f : candidates)
-    if (std::filesystem::exists(f) && io.Fonts->AddFontFromFileTTF(f, 15.0f * scale)) return;
+    if (std::filesystem::exists(f) && io.Fonts->AddFontFromFileTTF(f, 17.0f * scale)) return;
   ImFontConfig cfg;
-  cfg.SizePixels = 13.0f * scale;
+  cfg.SizePixels = 15.0f * scale;
   io.Fonts->AddFontDefault(&cfg);
 }
 
@@ -150,27 +151,30 @@ void applyStyle(float scale) {
 }  // namespace
 
 // ScreenCaptureToFile and ScreenCaptureToClipboard: the same frame once more, into a picture.
-void screenPicture(render::Gpu& gpu, app::App& a, WGPUTextureFormat format, int w, int h) {
+void screenPicture(render::Gpu& gpu, app::App& a, WGPUTextureFormat format, int w, int h, app::Glass* glass) {
   WGPUTextureDescriptor td = WGPU_TEXTURE_DESCRIPTOR_INIT;
   td.usage = WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_CopySrc;
   td.size = {std::uint32_t(w), std::uint32_t(h), 1};
   td.format = format;
   WGPUTexture tex = wgpuDeviceCreateTexture(gpu.device(), &td);
   WGPUTextureView view = wgpuTextureCreateView(tex, nullptr);
-  WGPURenderPassColorAttachment ca = WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT;
-  ca.view = view;
-  ca.loadOp = WGPULoadOp_Clear;
-  ca.storeOp = WGPUStoreOp_Store;
-  ca.clearValue = {0.12, 0.12, 0.13, 1};
-  WGPURenderPassDescriptor rp = WGPU_RENDER_PASS_DESCRIPTOR_INIT;
-  rp.colorAttachmentCount = 1;
-  rp.colorAttachments = &ca;
-  WGPUCommandEncoder enc = wgpuDeviceCreateCommandEncoder(gpu.device(), nullptr);
-  WGPURenderPassEncoder pass = wgpuCommandEncoderBeginRenderPass(enc, &rp);
-  ImGui_ImplWGPU_RenderDrawData(ImGui::GetDrawData(), pass);
-  wgpuRenderPassEncoderEnd(pass);
-  wgpuRenderPassEncoderRelease(pass);
-  gpu.submit(enc);
+  if (glass && a.look() != app::Look::Plain) glass->draw(ImGui::GetDrawData(), view, w, h, a.look(), a.lightGround());
+  else {
+    WGPURenderPassColorAttachment ca = WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT;
+    ca.view = view;
+    ca.loadOp = WGPULoadOp_Clear;
+    ca.storeOp = WGPUStoreOp_Store;
+    ca.clearValue = {0.12, 0.12, 0.13, 1};
+    WGPURenderPassDescriptor rp = WGPU_RENDER_PASS_DESCRIPTOR_INIT;
+    rp.colorAttachmentCount = 1;
+    rp.colorAttachments = &ca;
+    WGPUCommandEncoder enc = wgpuDeviceCreateCommandEncoder(gpu.device(), nullptr);
+    WGPURenderPassEncoder pass = wgpuCommandEncoderBeginRenderPass(enc, &rp);
+    ImGui_ImplWGPU_RenderDrawData(ImGui::GetDrawData(), pass);
+    wgpuRenderPassEncoderEnd(pass);
+    wgpuRenderPassEncoderRelease(pass);
+    gpu.submit(enc);
+  }
   a.takeScreen(render::readPicture(gpu, tex, w, h, format == WGPUTextureFormat_BGRA8Unorm || format == WGPUTextureFormat_BGRA8UnormSrgb), w, h);
   wgpuTextureViewRelease(view);
   wgpuTextureRelease(tex);
@@ -361,6 +365,10 @@ static int run(int argc, char** argv) {
   int shotFrames = std::getenv("AKRITI_SCREENSHOT_FRAMES") ? std::atoi(std::getenv("AKRITI_SCREENSHOT_FRAMES")) : 0;
   const char* shotScript = std::getenv("AKRITI_STARTUP_COMMANDS");
   int frameNo = 0;
+  std::unique_ptr<app::Glass> glass;
+  std::unique_ptr<app::motion::Crossing> crossing;
+  int screenShown = -1;
+  bool turned = false;
   std::string lastTitle;
   bool warmed = false;
   double failingSince = -1;  // since when no picture could be shown
@@ -430,21 +438,44 @@ static int run(int argc, char** argv) {
     }
 
     WGPUTextureView view = wgpuTextureCreateView(st.texture, nullptr);
-    WGPURenderPassColorAttachment ca = WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT;
-    ca.view = view;
-    ca.loadOp = WGPULoadOp_Clear;
-    ca.storeOp = WGPUStoreOp_Store;
-    ca.clearValue = {0.12, 0.12, 0.13, 1};
-    WGPURenderPassDescriptor rp = WGPU_RENDER_PASS_DESCRIPTOR_INIT;
-    rp.colorAttachmentCount = 1;
-    rp.colorAttachments = &ca;
-    WGPUCommandEncoder enc = wgpuDeviceCreateCommandEncoder(gpu->device(), nullptr);
-    WGPURenderPassEncoder pass = wgpuCommandEncoderBeginRenderPass(enc, &rp);
-    ImGui_ImplWGPU_RenderDrawData(ImGui::GetDrawData(), pass);
-    wgpuRenderPassEncoderEnd(pass);
-    wgpuRenderPassEncoderRelease(pass);
-    gpu->submit(enc);
-    if (application.wantsScreen()) screenPicture(*gpu, application, ss.format, fbw, fbh);
+    const auto picture = [&](WGPUTextureView to) {
+      if (application.look() != app::Look::Plain) {
+        if (!glass) glass = std::make_unique<app::Glass>(*gpu, ss.format);
+        glass->draw(ImGui::GetDrawData(), to, fbw, fbh, application.look(), application.lightGround());
+      } else {
+        WGPURenderPassColorAttachment ca = WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT;
+        ca.view = to;
+        ca.loadOp = WGPULoadOp_Clear;
+        ca.storeOp = WGPUStoreOp_Store;
+        ca.clearValue = {0.12, 0.12, 0.13, 1};
+        WGPURenderPassDescriptor rp = WGPU_RENDER_PASS_DESCRIPTOR_INIT;
+        rp.colorAttachmentCount = 1;
+        rp.colorAttachments = &ca;
+        WGPUCommandEncoder enc = wgpuDeviceCreateCommandEncoder(gpu->device(), nullptr);
+        WGPURenderPassEncoder pass = wgpuCommandEncoderBeginRenderPass(enc, &rp);
+        ImGui_ImplWGPU_RenderDrawData(ImGui::GetDrawData(), pass);
+        wgpuRenderPassEncoderEnd(pass);
+        wgpuRenderPassEncoderRelease(pass);
+        gpu->submit(enc);
+      }
+    };
+    picture(view);
+    // The screen that is left fades over the next one. Its picture is that of the frame in which it was changed, or
+    // the last one of the turn from the drawing to the model and back.
+    {
+      const bool moves = app::motion::on(), changed = application.screen() != screenShown;
+      bool fresh = false;                                // kept in this very frame, which still shows the old screen
+      if (moves && !crossing) crossing = std::make_unique<app::motion::Crossing>(*gpu, ss.format);
+      if (moves && screenShown >= 0 && (changed || (application.turning() && !crossing->active()))) {
+        fresh = !(changed && turned);
+        if (fresh) picture(crossing->begin(fbw, fbh));
+        if (changed) crossing->started();
+      }
+      turned = application.turning();
+      screenShown = application.screen();
+      if (crossing && !fresh) crossing->draw(view);
+    }
+    if (application.wantsScreen()) screenPicture(*gpu, application, ss.format, fbw, fbh, glass.get());
     wgpuSurfacePresent(ss.surface);
     failingSince = -1;
     if (gpu->lost()) giveUp(*gpu, application, window, 0);

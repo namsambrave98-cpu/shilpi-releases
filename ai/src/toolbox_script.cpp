@@ -76,7 +76,15 @@ const result = r => {
 };
 const family = (f, own) => new Proxy(own, {get: (t, k) => k in t || typeof k !== 'string' ? t[k] : (...a) => result(call(f, k, a))});
 const pick = (f, q) => typeof q === 'function' ? call(f, {}).map(wrap).filter(q) : call(f, q || {}).map(wrap);
+const bimModule = m => new Proxy({}, {get: (_, n) => typeof n !== 'string' ? undefined : a => call('bimrun', m + '.' + n, a || {})});
 Object.assign(globalThis, {
+  bim: new Proxy({
+    run: (n, a) => call('bimrun', n, a || {}),
+    query: (n, a) => call('bimquery', n, a || {}),
+    model: () => call('bimmodel'),
+    objects: f => call('bimobjects', f || {}),
+    quantities: id => call('bimquantities', String(id)),
+  }, {get: (t, k) => k in t || typeof k !== 'string' ? t[k] : bimModule(k)}),
   cad: family('cad', {line: s => result(call('cadline', s))}),
   draft: family('draft', {
     objects: q => pick('dobjects', q),
@@ -149,6 +157,9 @@ class Script {
     content_ = d.contentCounter();
     viewBefore_ = d.view();
     unsaved_ = h_.unsaved();
+    bimBefore_ = d.bimModel();
+    bimTouched_ = bimDirty_ = false;
+    bimSteps_ = -1;
     d.begin(label_);
     d.clearSelection();
     model_ = true;
@@ -170,14 +181,16 @@ class Script {
     bool any = false;
     h_.doc().state().objects.differences(before_, [&](ObjectId, const ObjectPtr*, const ObjectPtr*) { any = true; });
     auto* m = h_.drawing();
-    return any || touched_ || (m && m->change() != draftChange_) || note() != noteBefore_;
+    return any || touched_ || bimTouched_ || (m && m->change() != draftChange_) || note() != noteBefore_;
   }
 
   void drop() {
     if (!open_) return;
     open_ = false;
     Document& d = h_.doc();
+    dropBim();
     d.rollback();
+    if (d.bimModel() != bimBefore_) d.setBimModel(bimBefore_ ? *bimBefore_ : std::string());
     d.setView(viewBefore_);
     if (h_.graph().toJson() != graphBefore_) {
       h_.graph().fromJson(graphBefore_);
@@ -205,6 +218,7 @@ class Script {
     open_ = false;
     ToolBox::Step step{label_, d.contentCounter() != content_, h_.drawing() && h_.drawing()->change() != draftChange_, links_,
                        h_.fileKey(), caller_.session};
+    if (d.bimModel() != bimBefore_) step.bim = true, step.bimBefore = bimBefore_, step.bimAfter = d.bimModel();
     if (step.three || step.two) {
       box_.steps_.push_back(step);
       if (box_.steps_.size() > 50) box_.steps_.erase(box_.steps_.begin());
@@ -248,6 +262,21 @@ class Script {
     for (std::size_t i = 0; i < made.size() && i < 60; ++i)
       if (auto o = d.get(made[i]); o && o->kind() != GeomKind::Empty && !o->block && !geom::isValid(o->shape)) bad.push_back(made[i]);
     if (!bad.empty()) out["not_valid"] = ranges(bad, '#');
+  }
+
+  // What the script did to the BIM model comes into the file: its bytes, and the solids and plans.
+  void flushBim() {
+    if (!bimDirty_) return;
+    Document& d = h_.doc();
+    on(true);
+    const auto use = box_.bim();
+    if (bimTake(*use.sync, d)) {
+      // So that the file's own history has a step for it, also when nothing shows.
+      d.setNote("bim.model", std::to_string(std::hash<std::string>{}(*d.bimModel())));
+      if (h_.bimScreen().sync == use.sync) h_.bimTaken();
+      else box_.engineHas_ = d.bimModel();
+    }
+    bimDirty_ = false;
   }
 
   std::string native(const std::string& f, const std::string& argsText) {
@@ -340,6 +369,55 @@ class Script {
     printed.push_back(s.size() > 6000 ? s.substr(0, 6000) + "..." : s);
   }
 
+  // ---- the BIM model (Lapin). Lengths are its own: metres.
+  Host::BimScreen bimForChange() {
+    if (!mayChange) throw ToolError("The person allowed this app only to look. They can allow more in " AK_APP_NAME "'s AI tab");
+    const auto use = box_.bim();
+    // The BIM screen has a history of its own: how long it is now says how much to take back.
+    if (bimSteps_ < 0 && h_.bimScreen().sync == use.sync) bimSteps_ = bimCall(use.sync->engine(), "doc.history", {{"max", 0}}).value("undoCount", 0);
+    return use;
+  }
+  void dropBim() {
+    if (!bimTouched_) return;
+    bimTouched_ = bimDirty_ = false;
+    box_.engineLoaded_ = false;   // one without a window starts again from the file
+    if (bimSteps_ < 0) return;
+    try {
+      if (const auto screen = h_.bimScreen(); screen.sync) {
+        link::LapinEngine& e = screen.sync->engine();
+        for (int n = bimCall(e, "doc.history", {{"max", 0}}).value("undoCount", 0) - bimSteps_; n > 0; --n) bimCall(e, "doc.undo");
+      }
+    } catch (const std::exception& e) {
+      say(std::string("BIM: could not take the change back there: ") + e.what());
+    }
+  }
+  json bimEngineCall(const std::string& method, const json& params, bool change) {
+    if (!h_.trusted())
+      if (const std::string why = bimRefused(method, params); !why.empty()) throw ToolError(why);
+    const auto use = change ? bimForChange() : box_.bim();
+    link::LapinEngine& e = use.sync->engine();
+    try {
+      json r = bimCall(e, method, params);
+      if (change) bimTouched_ = bimDirty_ = true;
+      return r;
+    } catch (const std::exception& x) {
+      std::string hint;
+      try {
+        if (params.contains("command")) hint = bimUsage(e, params["command"].get<std::string>());
+        else if (params.contains("name")) hint = bimUsage(e, params["name"].get<std::string>());
+      } catch (const std::exception&) {
+      }
+      throw ToolError(std::string(x.what()) + (hint.empty() ? ". find('bim ...') gives the commands" : ". Arguments: " + hint));
+    }
+  }
+  // SendToLapin is a command like the others, sent to the engine this script works with.
+  struct SendHooks {
+    std::pair<std::function<int()>, std::function<void()>> before;
+    SendHooks(int port, bool& touched, bool& dirty)
+        : before(link::swapLapinHooks([port] { return port; }, [&touched, &dirty] { touched = dirty = true; })) {}
+    ~SendHooks() { link::swapLapinHooks(before.first, before.second); }
+  };
+
   // One 3D command, answered value by value.
   json cad(const std::string& name, const json& args) {
     Document& d = h_.doc();
@@ -362,6 +440,8 @@ class Script {
       return {{"made", json::array()}, {"said", plainText(h_.viewCommand(line), 1000)}};
     }
 
+    std::optional<SendHooks> send;
+    if (def->name == "SendToLapin") send.emplace(bimForChange().port, bimTouched_, bimDirty_);
     const ObjectMap was = d.state().objects;
     d.clearSelection();
     std::vector<std::string> said;
@@ -612,7 +692,7 @@ class Script {
   json run(const std::string& f, const json& a) {
     const json nothing(json::value_t::discarded);
     Document& d = h_.doc();
-    static const std::set<std::string> three{"cad", "cadline", "get", "set", "parts", "objects", "selected", "select", "layer", "graphedit", "graph", "model"};
+    static const std::set<std::string> three{"cad", "cadline", "get", "set", "parts", "objects", "selected", "select", "layer", "graphedit", "graph", "model", "bimrun"};
     static const std::set<std::string> two{"draft", "dget", "dset", "dobjects", "dlayer", "dspace", "dtype", "dshapes", "dloops", "dunused"};
     if (three.count(f)) on(true);
     if (two.count(f)) on(false);
@@ -702,6 +782,14 @@ class Script {
       plane_ = p == "front" ? Plane::worldXZ() : p == "right" ? Plane::worldYZ() : p == "active" ? h_.activePlane() : Plane::worldXY();
       return nothing;
     }
+    if (f == "bimrun") {
+      const std::string name = textOf(a, 0, "a BIM command");
+      return bimEngineCall("doc.execute", {{"command", name}, {"args", a[1]}}, true);
+    }
+    if (f == "bimquery") return bimEngineCall("doc.query", {{"name", textOf(a, 0, "a BIM query")}, {"args", a[1]}}, false);
+    if (f == "bimquantities") return bimEngineCall("quantities.of", {{"id", textOf(a, 0, "an element id")}}, false);
+    if (f == "bimmodel") return bimSummary(box_.bim().sync->engine());
+    if (f == "bimobjects") return bimObjects(box_.bim().sync->engine(), a[0]);
     if (f == "model") return box_.getModel();
     if (f == "find") {
       const std::string q = lower(textOf(a, 0, "what to find"));
@@ -709,7 +797,17 @@ class Script {
         return "graph.edit([ops]) changes the node graph and computes it. Ops: {op:'add',type:'Box',ref:'b',inputs:{'x size':600},show:true} "
                "{op:'connect',from:'w',output:'value',to:'b',input:'x size'} {op:'set',node:'b',inputs:{..},show:false,label:'..'} "
                "{op:'disconnect',node:'b',input:'x size'} {op:'remove',node:'b'}. Values: number, text, [x,y,z], {list:[..]}. nodes('words') gives types and ports";
-      return findCommands(q, d);
+      std::string found = findCommands(q, d);
+      // Lapin's own commands too, when the file has a BIM model or the words ask for them.
+      if (d.bimModel() || q.find("bim") != std::string::npos) {
+        try {
+          if (const std::string lines = bimFind(box_.bim().sync->engine(), q, h_.trusted()); !lines.empty())
+            found += "\nBIM model (metres):\n" + lines.substr(0, lines.size() - 1);
+        } catch (const std::exception& e) {
+          found += "\n" + std::string(e.what());
+        }
+      }
+      return found;
     }
     if (f == "nodes") return box_.findNodes(textOf(a, 0, "what to find"));
     if (f == "graph") return box_.getGraph();
@@ -744,6 +842,7 @@ class Script {
       }
       const bool two = a[1].value("from", "") == "draft" || e == "dwg" || e == "akd" ||
                        (e == "dxf" && draft::dwgReady() && h_.drawing() && !h_.drawing()->order().empty() && !a[1].contains("objects") && !flag(a[1], "selected") && a[1].value("from", "") != "model");
+      flushBim();
       join();
       if (e == "png") {
         json q = a[1];
@@ -754,6 +853,7 @@ class Script {
         o.write(reinterpret_cast<const char*>(png.data()), std::streamsize(png.size()));
         if (!o) throw ToolError("Could not write " + plainText(p, 260));
       } else if (two) h_.exportDrawing(p);
+      else if (e == "ifc" && a[1].value("from", "") == "bim") bimExportIfc(d, p);
       else {
         if (flag(a[1], "selected")) d.selectOnly(picked_);
         if (a[1].contains("objects")) {
@@ -849,6 +949,9 @@ class Script {
   std::vector<ObjectId> picked_;
   std::set<std::string> written_;
   std::string graphBefore_, noteBefore_, spaceBefore_;
+  std::shared_ptr<const std::string> bimBefore_;
+  bool bimTouched_ = false, bimDirty_ = false;
+  int bimSteps_ = -1;             // of the BIM screen's history, before the script
   std::uint64_t draftChange_ = 0, content_ = 0;
   std::pair<std::uint64_t, std::uint64_t> seen_;
   onefile::Links links_;
@@ -869,6 +972,7 @@ json ToolBox::runScript(const json& a, const Caller& c, const std::vector<std::s
   std::string first = code.substr(0, code.find('\n'));
   Script s(*this, c, approved, label(a, c, plainText(first, 40)));
   s.mayChange = mayChange;
+  host_.bimRefresh();
   host_.prepare();
   s.begin();
   JsLimits limits;
@@ -902,6 +1006,12 @@ json ToolBox::runScript(const json& a, const Caller& c, const std::vector<std::s
     throw ToolError("The person allowed this app only to look, so nothing was changed. They can allow more in " AK_APP_NAME "'s AI tab");
   }
   json out = json::object();
+  try {
+    s.flushBim();
+  } catch (...) {
+    s.drop();
+    throw;
+  }
   s.keep(out);
   if (s.saves) {
     host_.save(s.saveTo);
@@ -930,8 +1040,11 @@ json ToolBox::undoChange(const Caller& c) {
   // The person may have undone or drawn since; then only what still lies on top can go.
   if (!three && !two) three = ours(d.undoLabel()), two = !three && m && ours(m->undoLabel());
   if (!three && !two) throw ToolError("The last change was not made by an AI, so it is the person's to undo");
+  const bool building = three && s.three && s.bim && d.undoLabel() == s.label;
+  if (building && d.bimModel() != s.bimAfter) throw ToolError("The BIM model was changed since, so take that back on the BIM screen");
   const std::string label = three ? d.undoLabel() : m->undoLabel();
   if (three) d.undo(), graphUndo_[host_.fileKey()].sync(d, host_.graph());
+  if (building) d.setBimModel(s.bimBefore ? *s.bimBefore : std::string());
   if (two) m->undo();
   // Both sides are as they were, and so is what ties them.
   if (auto* l = host_.links(); l && three == s.three && two == s.two && (three || two)) *l = s.links;

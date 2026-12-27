@@ -410,7 +410,8 @@ void Host::save(const std::string& path) {
 void Host::exportTo(const std::string& path, bool selectedOnly) {
   io::ExportOptions o;
   o.selectedOnly = selectedOnly;
-  if (extensionOf(path) == "ifc") CommandSession::runLine(doc(), "ExportIFC \"" + path + "\"");
+  if (extensionOf(path) == "ifc" && !selectedOnly && bimOnly(doc())) bimExportIfc(doc(), path);
+  else if (extensionOf(path) == "ifc") CommandSession::runLine(doc(), "ExportIFC \"" + path + "\"");
   else io::exportFile(doc(), path, o);
 }
 
@@ -505,6 +506,22 @@ std::string ToolBox::label(const json& a, const Caller& c, const std::string& fa
   return kUndoMark + (l.empty() ? fallback : l) + (c.panel ? "" : " (" + plainText(c.name, 30) + ")");
 }
 
+Host::BimScreen ToolBox::bim() {
+  if (const auto screen = host_.bimScreen(); screen.sync) return screen;
+  try {
+    if (!engine_) engine_ = BimEngine::start(), engineLoaded_ = false;
+    const auto& model = host_.doc().bimModel();
+    if (!engineLoaded_ || engineFile_ != host_.fileKey() || engineHas_ != model) {
+      engine_->sync().load(model.get());
+      engineLoaded_ = true, engineFile_ = host_.fileKey(), engineHas_ = model;
+    }
+  } catch (const std::exception& e) {
+    engine_.reset();
+    throw ToolError(std::string("BIM: ") + e.what());
+  }
+  return {&engine_->sync(), engine_->port()};
+}
+
 // Short on purpose: it is read at the start of nearly every conversation.
 json ToolBox::getModel() const {
   const Document& d = host_.doc();
@@ -536,6 +553,13 @@ json ToolBox::getModel() const {
   std::vector<std::uint64_t> sel(d.selection().begin(), d.selection().end());
   if (!sel.empty()) j["selected"] = ranges(sel, '#');
   if (!classes.empty()) j["building"] = classes;
+  if (d.bimModel()) {
+    try {
+      j["bim"] = bimSummary(const_cast<ToolBox*>(this)->bim().sync->engine());
+    } catch (const std::exception& e) {
+      j["bim"] = std::string("A BIM model is in this file, not read: ") + e.what();
+    }
+  }
   if (auto lv = bim::levels(d); lv.size() > 1 || !classes.empty()) {
     json x = json::object();
     for (auto& l : lv) x[plainText(l.name, 60)] = tidy(l.elevation);

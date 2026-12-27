@@ -7,6 +7,13 @@
 - Fixed: Holes=No in `-NEST` was kept but not followed.
 - Changed: nesting packs tighter in the same time on jobs of many sheets (about 4 to 5% less sheet on made-up jobs of
   200 to 792 parts), and leaves a larger offcut on the last sheet.
+- Changed: the tools stand in a ribbon with their names, in titled groups, with those that make things down the left
+  side; its edge can be dragged. The 3D, BIM and drafting screens are alike. Options, Appearance has the classic
+  toolbars. Letters are a little larger, and the command line takes one row.
+- Changed: all icons are drawn anew. Options, Appearance has six styles for them.
+- Added: clear, frosted and fluted glass as looks for the panels, under Options, Appearance.
+- Added: icons grow under the mouse, and tabs and screens glide; it can be turned off in the same place.
+- Fixed: the BIM screen showed a window with its own title bar inside Shilpi's window.
 - Fixed: bending, twisting or tapering a hollow solid could close the program (it did on a Mac).
 - Fixed: the node graph read a value that was already gone when a single item met a data tree.
 - Fixed: 2D `TEXT` with a style of no set height read the style after it had been replaced.
@@ -38,6 +45,10 @@
 - Fixed: NetworkSrf sorts curves that meet at a pole, and says when it fitted a surface instead of building a grid.
 - Fixed: DraftAngleAnalysis measures from the construction plane (not world Z). It takes the two angles or one, and
   Direction=X, Y or Z. Zebra has Vertical, Thin, Thick or a number of stripes.
+
+## 0.5.1 (26 Dec 2026)
+- AI apps and `shilpi-cli` work on the BIM model too, through the same tools: `bim.*` in scripts runs any Lapin command,
+  also without a window. Not yet tried on a real PC.
 - Changed: CurvatureGraph draws every curve to one scale, so curves can be compared; Scale= and Density= set it.
 - Added: ShowEdges with objects selected shows only theirs.
 - Added: Ctrl+Shift+drag picks the faces in the box (edges or vertices when faces are filtered off).
@@ -64,6 +75,9 @@
 - Fixed: the first press of an option that starts at No did nothing in some commands.
 - Added: previews in many more commands (holes, fillets and shells, control points, curve edits, mesh tools and
   more): what would be made or changed is drawn before the last answer.
+## 0.5.0 (25 Dec 2026)
+- Fixed (Windows): `Pipe` with a radius of zero or less crashed the program. The geometry kernel now reports such
+  faults as errors in the Windows builds too, as it does on Linux.
 - AI apps connect with one press: Shilpi finds Claude, Claude Code, ChatGPT and others on the computer and adds itself
   (`ConnectAI`, or the offer the first time). Nothing has to be copied.
 - Several files with several AI chats: each chat keeps to its own file, in tabs or in several windows, and one answer to
