@@ -1,10 +1,9 @@
 # Changes
 
-<<<<<<< HEAD
 ## Next
 - Added: `Extend` with `Type=Arc` grows an arc to the point you give, and `Join=No` keeps the new piece separate;
   `ExtrudeCrvTapered` takes open curves and `FlipAngle`; `Dir` has `ReverseU`, `ReverseV` and `SwapUV`.
-=======
+
 ## 0.6.0 (27 Dec 2026)
 - Changed (Windows): there are two setups, one for Intel and AMD and one for Surface, and both carry BIM. Setting up
   or updating shows a box to leave BIM out; unticking it takes BIM off the PC, and running the setup again puts it
@@ -13,7 +12,6 @@
 - Changed: the BIM library downloads from this version's release.
 - Fixed: the update button stopped at files over 128 MB. Copies up to 0.5.1 cannot fetch 0.6.0 themselves:
   download the setup and run it once.
->>>>>>> release/0.6.0
 - Added: BIM mode opens Revit projects (`.rvt`): Open Revit in the BIM screen, File > Import, or `ImportRVT`
   for AI apps and `shilpi-cli`. The reader is BIMCraft's. Walls, floors, columns, doors and windows that the BIM
   engine recognises can be edited, pipes and ducts become MEP runs, and the rest comes in as shapes. Not yet tried
