@@ -41,7 +41,7 @@ TEST_CASE("BIM make: the class suggested from the shape") {
 }
 
 TEST_CASE("BIM make: the commands are there") {
-  ak::link::registerBimMakeCommands();
+  ak::link::registerLapinCommands();  // the one call the app, the CLI and the MCP server make
   for (const char* name : {"MakeBimElement", "BimUpdate", "BimDeleteGone", "BimKeepGone", "BimBackground", "SendToLapin"}) {
     CAPTURE(name);
     CHECK(ak::CommandRegistry::instance().find(name) != nullptr);

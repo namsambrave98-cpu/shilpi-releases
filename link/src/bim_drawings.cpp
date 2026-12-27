@@ -486,7 +486,7 @@ void registerBimDrawingCommands() {
       registry.add(std::move(d));
     }
     onBimOpen([](LapinEngine&, Document&) { bim::forgetOfferedPlans(); });
-    onBimLeave([](LapinEngine& lapin, Document& doc) {
+    onBimLeaveLast([](LapinEngine& lapin, Document& doc) {
       // A changed model is drawn anew just after this (bim::showModel): hand it the plans. Else draw them here.
       const bool changed = lapin.state().dirty;
       bim::forgetOfferedPlans();

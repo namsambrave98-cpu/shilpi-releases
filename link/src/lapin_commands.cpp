@@ -4,6 +4,7 @@
 
 #include <akriti/bim.hpp>
 #include <akriti/link/bim_families.hpp>
+#include <akriti/link/bim_make.hpp>
 #include <akriti/bim_view.hpp>
 #include <akriti/commands.hpp>
 #include <akriti/units.hpp>
@@ -314,6 +315,7 @@ void registerLapinCommands() {
       registry.add(std::move(d));
     };
     registerFamilyCommands();
+    addBimMakeCommands();
     add("SendToLapin", "ToLapin", "Add walls, slabs and columns drawn here (all, or the selected ones) to the BIM model as elements; nothing is deleted", sendToLapin);
   });
 }

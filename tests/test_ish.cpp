@@ -177,4 +177,11 @@ TEST_CASE("ish: an object sent to BIM and still on show is not shown a second ti
   d.replace(own, o);
   CHECK(bim::showModel(d, two, {{"Ground", 0}}) == 2);
   CHECK(shownElements(d).count("w1") == 1);
+
+  // A shape still edited in 3D brings up no locked copy, hidden or not.
+  o = *d.get(own);
+  o.userText["bim.owner"] = "shilpi";
+  d.replace(own, o);
+  CHECK(bim::showModel(d, two, {{"Ground", 0}}) == 1);
+  CHECK(shownElements(d).count("w1") == 0);
 }

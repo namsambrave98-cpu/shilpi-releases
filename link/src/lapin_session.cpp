@@ -154,15 +154,21 @@ std::vector<BimStep>& leaveSteps() {
   static std::vector<BimStep> steps;
   return steps;
 }
+std::vector<BimStep>& lastSteps() {
+  static std::vector<BimStep> steps;
+  return steps;
+}
 }  // namespace
 
 void onBimOpen(BimStep step) { openSteps().push_back(std::move(step)); }
 void onBimLeave(BimStep step) { leaveSteps().push_back(std::move(step)); }
+void onBimLeaveLast(BimStep step) { lastSteps().push_back(std::move(step)); }
 void runBimOpen(LapinEngine& engine, Document& doc) {
   for (auto& s : openSteps()) s(engine, doc);
 }
 void runBimLeave(LapinEngine& engine, Document& doc) {
   for (auto& s : leaveSteps()) s(engine, doc);
+  for (auto& s : lastSteps()) s(engine, doc);
 }
 
 }  // namespace ak::link

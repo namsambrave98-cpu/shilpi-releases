@@ -544,10 +544,9 @@ void settleBimLinks(LapinEngine& lapin, Document& doc, const BimLinkReport& repo
   }
 }
 
-void registerBimMakeCommands() {
+void addBimMakeCommands() {
   static std::once_flag once;
   std::call_once(once, [] {
-    registerLapinCommands();
     auto& registry = CommandRegistry::instance();
     auto command = [](const char* name, const char* help, void (*run)(CommandContext&)) {
       CommandDef d;
@@ -575,5 +574,7 @@ void registerBimMakeCommands() {
     registerBimBackgroundCommand();
   });
 }
+
+void registerBimMakeCommands() { registerLapinCommands(); }
 
 }  // namespace ak::link

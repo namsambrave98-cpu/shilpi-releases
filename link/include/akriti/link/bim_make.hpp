@@ -50,6 +50,8 @@ bool showBimBackground(LapinEngine& lapin, const Document& doc);
 bool hideBimBackground(LapinEngine& lapin);
 
 // Adds MakeBimElement, BimUpdate, BimDeleteGone, BimKeepGone and BimBackground (once).
+// registerLapinCommands does it; registerBimMakeCommands is the same call under this name.
+void addBimMakeCommands();
 void registerBimMakeCommands();
 
 }  // namespace ak::link

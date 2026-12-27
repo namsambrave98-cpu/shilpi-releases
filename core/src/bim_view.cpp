@@ -153,7 +153,9 @@ int showModel(Document& doc, const std::string& stepPath, const std::vector<Stor
   for (auto& [id, o] : doc.state().objects) {
     const std::string element = textOf(*o, kViewElementKey);
     if (!o->userText.count(kViewKey)) {
-      if (!element.empty() && textOf(*o, "bim.source") == std::to_string(id) && doc.isVisible(*o)) originals[element] = o;
+      // One edited in 3D stands for its element even while hidden: hiding it must not bring up a locked copy.
+      if (!element.empty() && textOf(*o, "bim.source") == std::to_string(id) && (textOf(*o, "bim.owner") == "shilpi" || doc.isVisible(*o)))
+        originals[element] = o;
     } else if (o->userText.count(kPlanKey) || o->kind() == GeomKind::Curve) {
       plans.push_back(id);
       cutFor = textOf(*o, kPlanKey);

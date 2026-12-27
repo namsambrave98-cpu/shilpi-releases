@@ -113,6 +113,8 @@ Triangles lapinTriangles(const Document& doc, const Object& o);
 using BimStep = std::function<void(LapinEngine&, Document&)>;
 void onBimOpen(BimStep step);
 void onBimLeave(BimStep step);
+// The same, after all the others: for what reads the model once it has its last changes (the floor plans).
+void onBimLeaveLast(BimStep step);
 void runBimOpen(LapinEngine& engine, Document& doc);
 void runBimLeave(LapinEngine& engine, Document& doc);
 
