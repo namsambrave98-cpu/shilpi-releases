@@ -44,6 +44,9 @@ struct LapinEngine::Impl {
     }
     throw std::runtime_error("Lapin did not answer");
   }
+  // Reads past the notices of changes already waiting (another connection's edits), so that doc.nodes
+  // does not list what they carry a second time.
+  void drain() { call("doc.history", {{"max", 0}}); }
 };
 
 LapinEngine::LapinEngine(std::unique_ptr<Impl> impl) : d_(std::move(impl)) {}
@@ -64,6 +67,7 @@ std::unique_ptr<LapinEngine> LapinEngine::connect(int port, int timeoutMs) {
 std::string LapinEngine::call(const std::string& method, const std::string& params) { return d_->call(method, json::parse(params)).dump(); }
 
 std::string LapinEngine::nodes() {
+  d_->drain();
   d_->pushed.clear();
   const json answer = d_->call("doc.nodes", json::object());
   json nodes = json::array();
@@ -75,6 +79,7 @@ std::string LapinEngine::nodes() {
 }
 
 LapinEngine::State LapinEngine::state() {
+  d_->drain();
   d_->pushed.clear();
   const json answer = d_->call("doc.nodes", json::object());
   State s;

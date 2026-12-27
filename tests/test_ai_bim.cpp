@@ -102,7 +102,7 @@ TEST_CASE("BIM from a Revit file: a wall, and a pipe made an MEP run" * doctest:
   const std::string sample = std::getenv("SHILPI_RVT_SAMPLE");
   Headless h;
   ToolBox t(h);
-  json r = run(t, "cad.ImportRVT(" + json(sample).dump() + "); return {model: bim.model(), pipes: bim.objects({class:'IfcPipeSegment'})}");
+  json r = run(t, "const made = cad.ImportRVT(" + json(sample).dump() + "); return {said: made.said, model: bim.model(), pipes: bim.objects({class:'IfcPipeSegment'})}");
   MESSAGE(r.dump());
   REQUIRE(h.doc().bimModel());
   CHECK(r["result"]["model"]["elements"].value("IfcWall", 0) == 1);
