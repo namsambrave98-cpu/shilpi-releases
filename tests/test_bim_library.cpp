@@ -118,6 +118,8 @@ TEST_CASE("the BIM library: one item into a real engine, once" * doctest::skip(s
     REQUIRE_MESSAGE(item != nullptr, name);
     const auto added = ak::link::addFromLibrary(*engine, utf8(root), *item);
     MESSAGE(added.said);
+    // With the add-on's patched engine the window is asked to start the placing tool; a section has none.
+    if (std::getenv("SHILPI_LAPIN_PATCHED")) CHECK(added.placing == (item->kind != ak::link::LibraryItem::Kind::Profile));
     CHECK_NOTHROW(ak::link::addFromLibrary(*engine, utf8(root), *item));
   }
   CHECK(types("Library wall A") == 1);
