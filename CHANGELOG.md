@@ -1,6 +1,10 @@
 # Changes
 
 ## Next
+- Fixed: a file inserted as a block or as objects keeps its real size when its unit is not the model's.
+- Added: `SplitFace` with `Isocurve` cuts one face along its own U or V lines through picked points.
+- Added: `Flow` with `Line` takes the base and target as two points each, and `Insert` with `PickScale` takes the
+  scale from a picked point.
 - Added: `Extend` with `Type=Arc` grows an arc to the point you give, and `Join=No` keeps the new piece separate;
   `ExtrudeCrvTapered` takes open curves and `FlipAngle`; `Dir` has `ReverseU`, `ReverseV` and `SwapUV`.
 - Added: BIM mode opens Revit projects (`.rvt`): Open Revit in the BIM screen, File > Import, or `ImportRVT`

@@ -10,6 +10,7 @@
 #include <akriti/mapping.hpp>
 #include <akriti/materials.hpp>
 #include <akriti/mesh.hpp>
+#include <akriti/units.hpp>
 
 #include "xform.hpp"
 
@@ -392,6 +393,10 @@ int bring(Document& doc, const Document::State& from, int id, std::map<int, int>
 int fromFile(Document& doc, const std::string& path, const std::string& name, bool linked) {
   Document other;
   io::importFile(other, path);
+  // A Shilpi file keeps its own unit, and other files arrive in mm: bring the parts to this file's unit,
+  // at their real size.
+  const double fit = unitToMm(other.state().units) / unitToMm(doc.state().units);
+  units::change(other, doc.state().units, true);
   Transaction tx(doc, "Insert");
   std::map<int, int> done;
   std::vector<Object> parts;
@@ -408,6 +413,7 @@ int fromFile(Document& doc, const std::string& path, const std::string& name, bo
   Plane at = Plane::worldXY();   // the file's own base point (ModelBasepoint)
   if (auto it = other.state().notes.find("basepoint"); it != other.state().notes.end())
     std::sscanf(it->second.c_str(), "%lf,%lf,%lf", &at.origin.x, &at.origin.y, &at.origin.z);
+  at.origin = at.origin * fit;
   return define(doc, name, parts, at, "", "", linked ? path : "");
 }
 

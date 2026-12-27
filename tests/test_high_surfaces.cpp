@@ -1,11 +1,14 @@
 // Surface commands that the handover list marked High.
 #include <akriti/commands.hpp>
 #include <akriti/geometry.hpp>
+#include <akriti/io.hpp>
+#include <akriti/units.hpp>
 
 #include <doctest.h>
 
 #include <BRepAdaptor_Curve.hxx>
 #include <BRepAdaptor_Surface.hxx>
+#include <BRepCheck_Analyzer.hxx>
 #include <BRepGProp.hxx>
 #include <BRep_Tool.hxx>
 #include <GProp_GProps.hxx>
@@ -19,6 +22,7 @@
 #include <gp_Vec.hxx>
 
 #include <cmath>
+#include <filesystem>
 
 #include <string>
 
@@ -321,4 +325,71 @@ TEST_CASE("Dir turns a surface's directions round") {
   d.clearSelection();
   run(d, "Dir " + ref(s) + " enter No SwapUV=Yes");
   CHECK(up() == was);
+}
+
+TEST_CASE("Inserting a file made in another unit keeps its real size") {
+  const std::string file = (std::filesystem::temp_directory_path() / "shilpi-unit-part.akr").string();
+  {
+    Document part;  // millimetres
+    run(part, "Box 0,0 1000,500 200");
+    io::exportFile(part, file);
+  }
+  Document d;
+  units::change(d, LengthUnit::Metre, false);
+  run(d, "Insert \"" + file + "\" 0,0 As=Objects");
+  REQUIRE(d.objectCount() == 1);
+  const BBox b = geom::boundingBox(d.get(d.objectIds()[0])->shape);
+  CHECK(b.size().x == doctest::Approx(1).epsilon(1e-6));
+  CHECK(b.size().y == doctest::Approx(0.5).epsilon(1e-6));
+  std::filesystem::remove(file);
+}
+
+TEST_CASE("SplitFace can cut a face along its own lines") {
+  Document d;
+  auto box = run(d, "Box 0,0 10,10 10")[0];
+  auto faces = [&] {
+    TopTools_IndexedMapOfShape m;
+    TopExp::MapShapes(d.get(box)->shape, TopAbs_FACE, m);
+    return m.Extent();
+  };
+  int top = 0;
+  {
+    int i = 1;
+    TopTools_IndexedMapOfShape m;
+    TopExp::MapShapes(d.get(box)->shape, TopAbs_FACE, m);
+    for (; i <= m.Extent(); ++i)
+      if (geom::boundingBox(m(i)).min.z > 9) top = i;
+  }
+  REQUIRE(top > 0);
+  d.clearSelection();
+  run(d, "SplitFace " + ref(box) + ".f" + std::to_string(top) + " Isocurve 3,5,10 enter");
+  CHECK(faces() == 7);
+  CHECK(geom::volume(d.get(box)->shape) == doctest::Approx(1000));
+  CHECK(BRepCheck_Analyzer(d.get(box)->shape).IsValid());
+}
+
+TEST_CASE("Flow takes its base and target as lines given by points") {
+  Document d;
+  auto box = run(d, "Box 0,0 1,1 1")[0];
+  d.clearSelection();
+  run(d, "Flow " + ref(box) + " enter Line 0,0 10,0 0,5 0,15 Copy=No enter");
+  REQUIRE(d.objectCount() == 1);
+  const BBox b = geom::boundingBox(d.get(d.objectIds()[0])->shape);
+  // Along the line turns from x to y, starting at (0,5).
+  CHECK(b.min.y == doctest::Approx(5).epsilon(1e-6));
+  CHECK(b.max.y == doctest::Approx(6).epsilon(1e-6));
+  CHECK(b.min.x == doctest::Approx(-1).epsilon(1e-6));
+  CHECK(geom::volume(d.get(d.objectIds()[0])->shape) == doctest::Approx(1));
+}
+
+TEST_CASE("Insert takes its scale from a picked point") {
+  Document d;
+  auto box = run(d, "Box 0,0 1,1 1")[0];
+  d.clearSelection();
+  run(d, "Block " + ref(box) + " enter 0,0,0 Part");
+  d.clearSelection();
+  run(d, "Insert Part PickScale=Yes 20,0 23,0");
+  double largest = 0;
+  for (auto id : d.objectIds()) largest = std::max(largest, geom::boundingBox(d.get(id)->shape).size().x);
+  CHECK(largest == doctest::Approx(3).epsilon(1e-6));
 }

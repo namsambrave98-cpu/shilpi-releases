@@ -151,6 +151,8 @@ double naturalLength(const TopoDS_Shape& s, bool vDirection);  // for "Automatic
 TopoDS_Shape applyCrv(const TopoDS_Shape& curve, const TopoDS_Shape& surface);  // x, y of the curve read as (u, v)
 TopoDS_Shape curveThroughSrfControlPt(const TopoDS_Shape& surface, const Vec3& near, bool vDirection);
 TopoDS_Shape shrinkTrimmedSrfToEdge(const TopoDS_Shape& s);
+// Cut one face of `owner` along its own U or V lines through the points (direction "U", "V" or "Both").
+TopoDS_Shape splitFaceAtIsocurves(const TopoDS_Shape& owner, const TopoDS_Shape& face, const std::vector<Vec3>& at, const std::string& direction);
 TopoDS_Shape splitFace(const TopoDS_Shape& owner, const TopoDS_Shape& face, const std::vector<TopoDS_Shape>& curves,
                        const Vec3& direction);  // curves projected along direction cut that face only
 TopoDS_Shape splitEdge(const TopoDS_Shape& owner, const TopoDS_Shape& edge, const Vec3& at);

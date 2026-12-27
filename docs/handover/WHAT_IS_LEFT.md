@@ -226,7 +226,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 ### High
 
 - Transform commands act on picked faces, edges and vertices now (Move, Rotate, Scale and the other moves); picked control points still only move by dragging, and SetPt, Align, Distribute, SoftMove and CageEdit take whole objects [Medium] - app/src/points_edit.cpp, `pickedPointsCommand`
-- Flow: Copy, Stretch, Rigid, Reverse and a preview now; Line, Local, TargetSurface, Roadlike and PreserveStructure are missing, and up is always the construction plane normal [High] - core/src/review_commands.cpp; core/src/flow.cpp
+- Flow: Copy, Stretch, Rigid, Reverse, Line and a preview now; Local, TargetSurface, Roadlike and PreserveStructure are missing, and up is always the construction plane normal [High] - core/src/review_commands.cpp; core/src/flow.cpp
 - FlowAlongSrf: Rigid, ReverseU, ReverseV, SwapUV, OtherSide and a preview now; it does not go by the corners you click, and Plane, ConstrainNormal, AutoAdjust and PreserveStructure are missing [High] - core/src/review_commands.cpp
 - Taper: Flat and Infinite work now; no preview, Rigid or PreserveStructure, and still a fixed list of questions [Medium] - core/src/builtin_commands.cpp
 - ArraySrf: a preview now; the up direction, Mode=Isocurve and changing the numbers before accepting are missing; first face of a polysurface only [Medium] - core/src/builtin_commands.cpp
@@ -290,7 +290,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - Pyramid: Circumscribed, Edge, Star, Solid=No and a preview now; Vertical and AroundCurve are missing [Low] - core/src/primitive_commands.cpp
 - PushPull: keeps the rest of an open polysurface now; dragging, preview, Extend mode, regions, curved faces, Direction and SetBasePoint are missing [High] - core/src/solid_edit_commands.cpp
 - MoveFace: Points and a preview now; several faces, ToBoundary and DeleteBoundary are missing [Medium] - core/src/modelling_commands.cpp
-- SplitFace: drawing the cut on the face, isocurves and Pull are missing; a side wall cannot be split by a curve on it [High] - core/src/builtin_commands.cpp
+- SplitFace: isocurves now (Isocurve, Direction); drawing the cut on the face and Pull are missing; a side wall cannot be split by a curve on it [High] - core/src/builtin_commands.cpp
 - WireCut: depth, second direction, Line, Pick, AlongCurve, and choosing the piece are missing [High] - core/src/solid_edit_commands.cpp
 - RoundHole: several places, Diameter, DrillPointAngle and a preview now; Direction is missing [Medium] - core/src/hole_commands.cpp
 - MakeHole: BothSides, DeleteInput and a preview now; Direction and a dragged depth are missing [Medium] - core/src/hole_commands.cpp
@@ -367,7 +367,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 ### High
 
 - SelVolumePipe and SelBoundary have only part of SelectionMode (the other volume selections have it all) [Low] - core/src/selection_commands.cpp
-- Block and Insert: Embedded and linked, Reference layers, choice on name conflicts, picked scale, and units are missing [High] - core/src/block_commands.cpp
+- Block and Insert: Embedded and linked, Reference layers, choice on name conflicts are missing; the scale can be picked now (PickScale); inserted files are brought to the model's unit now [High] - core/src/block_commands.cpp
 - Properties: units are right now; hyperlink, own mesh per object, display mode per view and By Parent colour are missing [High] - app/src/properties_panel.cpp
 - Distance: Units and angles now. Length has no Units; neither measures part of a curve or works inside another command [Medium] - core/src/builtin_commands.cpp
 - Dir and ShowDir: ReverseU, ReverseV and SwapUV work for single surfaces now; arrows to click, colours and a window are missing [Medium] - core/src/modelling_commands.cpp, app/src/view_commands.cpp

@@ -2692,6 +2692,32 @@ TopoDS_Shape splitFace(const TopoDS_Shape& owner, const TopoDS_Shape& face, cons
   return split.Shape();
 }
 
+TopoDS_Shape splitFaceAtIsocurves(const TopoDS_Shape& owner, const TopoDS_Shape& face, const std::vector<Vec3>& at, const std::string& direction) {
+  require(!at.empty(), "pick a point on the face");
+  TopTools_ListOfShape args, tools;
+  args.Append(owner);
+  for (auto& p : at)
+    for (auto& e : extractIsocurve(face, p, direction, false, false)) tools.Append(e);
+  require(!tools.IsEmpty(), "no line of the face runs through that point");
+  BRepAlgoAPI_Splitter split;
+  split.SetArguments(args);
+  split.SetTools(tools);
+  split.Build();
+  require(split.IsDone() && !split.Shape().IsNull(), "could not split that face");
+  TopoDS_Shape r = split.Shape();
+  if (r.ShapeType() == TopAbs_COMPOUND)
+    if (TopoDS_Iterator it(r); it.More()) {
+      const TopoDS_Shape only = it.Value();
+      it.Next();
+      if (!it.More()) r = only;
+    }
+  TopTools_IndexedMapOfShape before, after;
+  TopExp::MapShapes(owner, TopAbs_FACE, before);
+  TopExp::MapShapes(r, TopAbs_FACE, after);
+  require(after.Extent() > before.Extent(), "that line does not cut the face");
+  return r;
+}
+
 TopoDS_Shape splitEdge(const TopoDS_Shape& owner, const TopoDS_Shape& edge, const Vec3& at) {
   TopoDS_Edge e = TopoDS::Edge(edge);
   BRepAdaptor_Curve c(e);
