@@ -326,6 +326,7 @@ class App {
   void changeTheme(bool light);
   void baseTheme(bool light);
   int look_ = 0;                                      // plain, or one of the glasses (glass.hpp)
+  bool motion_ = true;                                // icons grow under the mouse, screens fade (motion.hpp)
   Look lookShown_ = Look::Plain;
   bool lapinOn() const;
   std::optional<bool> themeDue_;
@@ -958,6 +959,8 @@ class App {
   int shotWanted_ = 0;                               // 1 to a file, 2 to the clipboard
   std::string shotPath_;
  public:
+  bool turning() const { return turn_.has_value(); }  // on the way to another screen
+  int screen() const { return sketchOn_ ? 3 : int(persona_); }
   Look look() const;                                  // of this frame
   bool lightGround() const { return persona_ != Persona::Draft && lightTheme_; }
   bool wantsScreen() const { return shotWanted_ != 0; }

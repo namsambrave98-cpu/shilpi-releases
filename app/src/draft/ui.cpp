@@ -9,6 +9,8 @@
 #include <akriti/version.hpp>
 
 #include "../glass.hpp"
+#include "../icon_draw.hpp"
+#include "../motion.hpp"
 #include <imgui_internal.h>
 
 #include <algorithm>
@@ -542,7 +544,11 @@ void DraftUi::namedButton(const Button& b, ImVec2 size, bool tile, float icon, b
   const ImVec4 spot = tile ? ImVec4{p.x + (size.x + icon) / 2, p.y, p.x + size.x, p.y + icon + 4 * u} : ImVec4{p.x + size.x - 15 * u, p.y, p.x + size.x, p.y + size.y};
   if (kin) mapped("more", std::string(b.cmd) + "\t" + b.label, {spot.x, spot.y}, {spot.z - spot.x, spot.w - spot.y});
   const bool corner = kin && over && m.x >= spot.x && m.y >= spot.y && m.y < spot.w;
-  if (over || ImGui::IsPopupOpen("drop")) dl->AddRectFilled(p, {p.x + size.x, p.y + size.y}, ImGui::IsItemActive() ? kOn : kHover, 4 * u);
+  const float warm = motion::ease(ImGui::GetID("warm"), over || ImGui::IsPopupOpen("drop") ? 1.f : 0.f, 0.1f);
+  const ImU32 under = ImGui::IsItemActive() ? kOn : kHover;
+  if (warm > 0.01f) dl->AddRectFilled(p, {p.x + size.x, p.y + size.y}, (under & ~IM_COL32_A_MASK) | (ImU32(255 * warm) << IM_COL32_A_SHIFT), 4 * u);
+  const ImVec2 middle = tile ? ImVec2{p.x + size.x / 2, p.y + (bare ? size.y / 2 : 4 * u + icon / 2)} : ImVec2{p.x + 4 * u + icon / 2, p.y + size.y / 2};
+  const art::Zoom zoom(motion::dock(middle, tile ? size : ImVec2{size.x * 0.9f, size.y * 0.8f}, tile ? 0.32f : 0.2f, ImGui::IsItemActive()), {0.5f, tile && !bare ? 0.8f : 0.5f});
   if (corner) dl->AddRectFilled({spot.x, spot.y}, {spot.z, spot.w}, kOn, 3 * u);
   if (bare) drawIcon(dl, b.icon, {p.x + (size.x - icon) / 2, p.y + (size.y - icon) / 2}, icon, kInk, kAccent);
   else if (tile) {
@@ -563,6 +569,7 @@ void DraftUi::namedButton(const Button& b, ImVec2 size, bool tile, float icon, b
       tip += "\n" + c->help + "\nCommand: " + c->name;
       if (!c->aliases.empty()) tip += " (" + c->aliases[0] + ")";
     }
+    tipBeside();
     ImGui::SetTooltip("%s", tip.c_str());
   }
   if (hit && corner) ImGui::OpenPopup("drop");
@@ -1011,7 +1018,7 @@ void DraftUi::namedPanels(ImVec2 pos, ImVec2 size) {
     }
     if (open) ImGui::OpenPopup("rest");
     const bool right = x + w / 2 > pos.x + size.x * 0.6f;
-    ImGui::SetNextWindowPos({right ? x + w : x, pos.y + size.y + u}, 0, {right ? 1.f : 0.f, 0});
+    ImGui::SetNextWindowPos({right ? x + w : f.folded ? x : at.x, pos.y + size.y + u}, 0, {right ? 1.f : 0.f, 0});
     if (p.kind == 0) namedList("rest", rest, p.title);
     else if (ImGui::BeginPopup("rest", ImGuiWindowFlags_NoMove)) {        // folded: its boxes too
       const ImVec2 q = ImGui::GetCursorScreenPos();
@@ -1091,6 +1098,7 @@ void DraftUi::ribbon(ImVec2 pos, ImVec2 size) {
   auto* dl = ImGui::GetWindowDrawList();
   const float th = 24 * ui_;
   dl->AddRectFilled(pos, {pos.x + size.x, pos.y + th}, kBar);
+  ImVec2 mark{0, 0};                                         // the line over the picked tab, which glides to it
   static const char* tabs[] = {"Home", "Insert", "Annotate", "Parametric", "Layout", "View", "Manage", "Output", "Express"};
   float x = pos.x + 6 * ui_;
   for (int i = 0; i < int(std::size(tabs)); ++i) {
@@ -1101,7 +1109,7 @@ void DraftUi::ribbon(ImVec2 pos, ImVec2 size) {
     if (ImGui::IsItemClicked()) { if (ribbonTab_ == i && prefs_.ribbon && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) prefs_.ribbon = false; else ribbonTab_ = i, prefs_.ribbon = true; }
     bool on = ribbonTab_ == i && prefs_.ribbon;
     if (on || ImGui::IsItemHovered()) dl->AddRectFilled({x, pos.y + 2 * ui_}, {x + bw, pos.y + th}, on ? kPanel : kHover, 4 * ui_, ImDrawFlags_RoundCornersTop);
-    if (on) dl->AddRectFilled({x + 4 * ui_, pos.y + 2 * ui_}, {x + bw - 4 * ui_, pos.y + 4 * ui_}, kAccent);
+    if (on) mark = {x, x + bw};
     dl->AddText({x + 11 * ui_, pos.y + (th - ImGui::GetFontSize()) / 2}, on ? kInk : kDim, tabs[i]);
     ImGui::PopID();
     x += bw + 2 * ui_;
@@ -1109,7 +1117,14 @@ void DraftUi::ribbon(ImVec2 pos, ImVec2 size) {
   if (!prefs_.ribbon) return;
 
   const float h = size.y - th;
-  if (named_) return namedPanels({pos.x, pos.y + th}, {size.x, h});
+  if (mark.y > mark.x) {
+    const float a = motion::ease(ImGui::GetID("mark from"), mark.x, 0.16f), z = motion::ease(ImGui::GetID("mark to"), mark.y, 0.16f);
+    dl->AddRectFilled({a + 4 * ui_, pos.y + 2 * ui_}, {z - 4 * ui_, pos.y + 4 * ui_}, kAccent);
+  }
+  int way = 1;
+  const float in = motion::since(ImGui::GetID("ribbon tab"), ribbonTab_, 0.2f, &way);
+  const motion::Shift shift(dl);
+  if (named_) return namedPanels({pos.x, pos.y + th}, {size.x, h}), shift.end({float(way) * (1 - in) * 46 * ui_, 0}, in);
   auto& ps = panels(ribbonTab_);
   // Panels that do not fit fold into a button, the last ones first.
   float total = 0;

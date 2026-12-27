@@ -55,4 +55,17 @@ inline void nameBeside(ImDrawList* dl, const std::string& s, ImVec2 leftMid, flo
   dl->PopClipRect();
 }
 
+// Puts the next tooltip outside the window that the last item is in: under a wide one, beside a high one.
+inline void tipBeside() {
+  const ImVec2 p = ImGui::GetWindowPos(), s = ImGui::GetWindowSize(), a = ImGui::GetItemRectMin(), screen = ImGui::GetMainViewport()->Size;
+  const float gap = ImGui::GetFontSize() / 3;
+  if (s.x > s.y * 2) {
+    const bool right = a.x > screen.x * 0.6f;
+    ImGui::SetNextWindowPos({right ? ImGui::GetItemRectMax().x : a.x, p.y + s.y + gap}, 0, {right ? 1.f : 0.f, 0});
+  } else {
+    const bool right = p.x + s.x / 2 > screen.x * 0.6f;
+    ImGui::SetNextWindowPos({right ? p.x - gap : p.x + s.x + gap, a.y}, 0, {right ? 1.f : 0.f, 0});
+  }
+}
+
 }  // namespace ak::app

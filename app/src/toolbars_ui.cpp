@@ -5,7 +5,9 @@
 #include "app.hpp"
 
 #include "sculpt_state.hpp"
+#include "icon_draw.hpp"
 #include "icons3d.hpp"
+#include "motion.hpp"
 #include "ribbon.hpp"
 #include "tool_text.hpp"
 
@@ -116,9 +118,15 @@ bool App::toolButton(const Tool& t, ImVec2 size, Face face, const std::string& l
   if (sculpting())
     on = on || name == "Sculpt" || name == std::string("SculptBrush ") + sculpt::brushName(sculpt_->set.brush) || (name == "Sculptris" && sculpt_->set.dyntopo);
   ImDrawList* dl = ImGui::GetWindowDrawList();
-  if (hot || on) dl->AddRectFilled(p, {p.x + size.x, p.y + size.y}, col(held ? ImGuiCol_ButtonActive : on ? ImGuiCol_Header : ImGuiCol_ButtonHovered), 4 * uiPx());
+  const float warm = motion::ease(ImGui::GetID("warm"), hot ? 1.f : 0.f, 0.1f);
+  if (on) dl->AddRectFilled(p, {p.x + size.x, p.y + size.y}, col(held ? ImGuiCol_ButtonActive : ImGuiCol_Header), 4 * uiPx());
+  else if (warm > 0.01f) dl->AddRectFilled(p, {p.x + size.x, p.y + size.y}, ImGui::GetColorU32(held ? ImGuiCol_ButtonActive : ImGuiCol_ButtonHovered, warm), 4 * uiPx());
   const std::string& pictured = t.icon.empty() ? name : t.icon;
   const float u = uiPx();
+  // As in a dock: it grows under the mouse, and its neighbours a little.
+  const bool tile = face == Face::Tile;
+  const ImVec2 middle = face == Face::Row ? ImVec2{p.x + 4 * u + icon / 2, p.y + size.y / 2} : ImVec2{p.x + size.x / 2, p.y + (tile ? 4 * u + icon / 2 : size.y / 2)};
+  const art::Zoom zoom(motion::dock(middle, face == Face::Row ? ImVec2{size.x * 0.9f, size.y * 0.8f} : size, face == Face::Row ? 0.2f : 0.32f, held), {0.5f, tile ? 0.8f : 0.5f});
   if (face == Face::Icon) {
     const float is = icon > 0 ? icon : std::min(size.x, size.y) * 0.76f;
     drawIcon3d(dl, pictured, {p.x + (size.x - is) / 2, p.y + (size.y - is) / 2}, is, col(ImGuiCol_Text), iconAccent());
@@ -140,6 +148,7 @@ bool App::toolButton(const Tool& t, ImVec2 size, Face face, const std::string& l
     if (std::string k = shortcutFor(name); !k.empty()) tip += "  (" + k + ")";
     if (!t.right.empty()) tip += "\nRight click, " + about(t.right);
     if (editingBars()) tip += barsPage_ ? "\nDrag to move it, off the toolbars to take it away. Click to change it." : "\nShift+drag moves this button, with Ctrl a copy of it.";
+    if (face != Face::Icon) tipBeside();                 // the names beside it stay in sight
     ImGui::SetTooltip("%s", tip.c_str());
   }
   const bool l = hit && ImGui::IsMouseReleased(ImGuiMouseButton_Left), r = hit && !l;
@@ -312,6 +321,7 @@ void App::barStrip(int g, ImVec2 pos, float width, bool gear) {
   ImDrawList* dl = ImGui::GetWindowDrawList();
   strips_.push_back({{pos.x, pos.y, pos.x + width, pos.y + h}, g, int(group.bars.size())});
   float x = pos.x;
+  ImVec2 mark{0, 0};
   const float end = pos.x + width - (gear ? 2 * h + 8 * u : 0);
   if (!l.locked && group.edge != Edge::Float) {
     ImGui::SetCursorScreenPos({x, pos.y});
@@ -350,9 +360,13 @@ void App::barStrip(int g, ImVec2 pos, float width, bool gear) {
     }
     if (hot && ImGui::IsMouseReleased(ImGuiMouseButton_Right)) barMenu_ = name, ImGui::OpenPopup("barmenu");
     if (on || hot) dl->AddRectFilled(p, {p.x + box.x, p.y + box.y}, col(on ? ImGuiCol_TabSelected : ImGuiCol_TabHovered), 4 * u, ImDrawFlags_RoundCornersTop);
-    if (on) dl->AddLine({p.x, p.y + box.y - 1}, {p.x + box.x, p.y + box.y - 1}, kOrange, 2 * u);
+    if (on) mark = {p.x, p.x + box.x};
     dl->AddText({p.x + 7 * u, p.y + (box.y - ts.y) / 2}, col(on ? ImGuiCol_Text : ImGuiCol_TextDisabled), label.c_str());
     x += box.x + 2 * u;
+  }
+  if (mark.y > mark.x) {                                    // glides to the tab that was picked
+    const float a = motion::ease(ImGui::GetID("mark from"), mark.x, 0.16f), z = motion::ease(ImGui::GetID("mark to"), mark.y, 0.16f);
+    dl->AddLine({a, pos.y + h - 1}, {z, pos.y + h - 1}, kOrange, 2 * u);
   }
   if (gear) {
     const ImVec2 q{pos.x + width - 2 * h - 5 * u, pos.y};

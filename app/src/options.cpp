@@ -5,6 +5,7 @@
 #include "chord.hpp"
 #include "icon_draw.hpp"
 #include "icons3d.hpp"
+#include "motion.hpp"
 #include "ribbon.hpp"
 #include "settings.hpp"
 
@@ -79,6 +80,7 @@ void App::iconLook() const {
   const ImU32 c = iconAccent();
   const std::uint32_t rgb = (c & 255) << 16 | (c & 0xFF00) | ((c >> 16) & 255);
   art::setLook(art::Style(iconStyle_), iconInk_ ? rgb : 0);
+  motion::enable(motion_);
   draft_->named(named_);
   draft_->ground(lookSolid(look(), false));
 }
@@ -273,6 +275,9 @@ void App::optionsWindow() {
         changed |= ImGui::RadioButton(lookName(Look(i)), &look_, i);
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("%s", lookTip(Look(i)));
       }
+      ImGui::TextUnformatted("Movement");
+      ImGui::SameLine(170 * k);
+      changed |= ImGui::Checkbox("Icons grow under the mouse, tabs and screens glide", &motion_);
       ImGui::TextUnformatted("Second colour of the icons");
       ImGui::SameLine(170 * k);
       for (int i = 0; i < 3; ++i) {

@@ -717,11 +717,11 @@ bool App::lapinOn() const { return lapin_ && lapin_->installed(); }
 // ---- frame ------------------------------------------------------------------------------------
 
 void App::frame() {
-  if (themeDue_ || look() != lookShown_) changeTheme(themeDue_.value_or(lightGround())), themeDue_.reset();
   iconLook();
   fps_ = ImGui::GetIO().Framerate;
   smooth_.picture(ImGui::GetIO().DeltaTime);
-  finishTurn();
+  finishTurn();                                        // may change the screen, and with it the colours
+  if (themeDue_ || look() != lookShown_) changeTheme(themeDue_.value_or(lightGround())), themeDue_.reset();
   if (grabWanted_) {  // before anything draws, as the 2D drawing is rendered once more for it
     const auto [what, frame] = *grabWanted_;
     grabWanted_.reset();

@@ -9,6 +9,7 @@ add_executable(akriti_tests
   test_cursor.cpp test_tracking.cpp
   test_onefile.cpp
   test_fingers.cpp
+  test_ribbon.cpp
   test_toolbars.cpp
   ../app/src/ribbon.cpp
   ../app/src/toolbars.cpp

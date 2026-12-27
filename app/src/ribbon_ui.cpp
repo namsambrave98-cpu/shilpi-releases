@@ -3,6 +3,7 @@
 #include "app.hpp"
 
 #include "icons3d.hpp"
+#include "motion.hpp"
 #include "ribbon.hpp"
 #include "tool_text.hpp"
 
@@ -79,6 +80,15 @@ void App::ribbon(const std::string& bar, ImVec2 pos, ImVec2 size) {
   dl->AddLine({pos.x, pos.y + size.y - 1}, {pos.x + size.x, pos.y + size.y - 1}, col(ImGuiCol_Border));
   areas_.push_back({{pos.x, pos.y, pos.x + size.x, pos.y + size.y}, bar});
 
+  // The tools of a newly picked tab come in from its side.
+  int way = 1;
+  const float in = motion::since(ImGui::GetID("ribbon tab"), bars().where(bar).second, 0.2f, &way);
+  struct Come {
+    motion::Shift shift;
+    ImVec2 by;
+    float alpha;
+    ~Come() { shift.end(by, alpha); }
+  } come{motion::Shift(dl), {float(way) * (1 - in) * 46 * u, 0}, in};
   std::vector<Group> all;
   auto name = [&](const Tool& k) { return k.name.empty() ? toolName(k.left, bar) : k.name; };
   for (int i = 0; i < int(t->tools.size()); ++i) {
@@ -167,7 +177,7 @@ void App::ribbon(const std::string& bar, ImVec2 pos, ImVec2 size) {
     if (open) ImGui::OpenPopup("rest");
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {6 * u, 6 * u});
     const bool right = x + w / 2 > pos.x + size.x * 0.6f;
-    ImGui::SetNextWindowPos({right ? x + w : x, pos.y + size.y + u}, 0, {right ? 1.f : 0.f, 0});
+    ImGui::SetNextWindowPos({right ? x + w : g.folded ? x : at.x, pos.y + size.y + u}, 0, {right ? 1.f : 0.f, 0});
     if (ImGui::BeginPopup("rest", ImGuiWindowFlags_NoMove)) {
       ImGui::TextDisabled("%s", g.title.c_str());
       toolList(bar, rest);
@@ -194,6 +204,15 @@ void App::namedSide(const std::string& bar, ImVec2 pos, ImVec2 size) {
   dl->AddRectFilled(pos, {pos.x + size.x, end}, col(ImGuiCol_ChildBg));
   dl->AddLine({pos.x + size.x - 1, pos.y}, {pos.x + size.x - 1, end}, col(ImGuiCol_Border));
   areas_.push_back({{pos.x, pos.y, pos.x + size.x, end}, bar});
+  int way = 1, which = 0;
+  for (std::size_t i = 0; i < l.bars.size(); ++i) if (l.bars[i].name == bar) which = int(i);
+  const float in = motion::since(ImGui::GetID("side set"), which, 0.2f, &way);
+  struct Come {
+    motion::Shift shift;
+    ImVec2 by;
+    float alpha;
+    ~Come() { shift.end(by, alpha); }
+  } come{motion::Shift(dl), {0, float(way) * (1 - in) * 30 * u}, in};
   const bool names = l.side >= kSideNames;
   const int n = l.side >= 60 ? 2 : 1;
   const float edge = 6 * u, wide = std::floor((size.x - edge - 2 * u) / float(n));

@@ -169,6 +169,7 @@
       {"MeshBooleanDifference", "Difference"},
       {"MeshBooleanIntersection", "Intersection"},
       {"MeshBooleanSplit", "Split with mesh"},
+      {"Mesh/MeshBooleanSplit", "Split with mesh"},
       {"MeshSplit", "Split"},
       {"MeshTrim", "Trim"},
       {"MeshRepair", "Repair"},

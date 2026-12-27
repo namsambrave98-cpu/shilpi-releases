@@ -18,4 +18,12 @@ Style look();
 bool draw(ImDrawList* dl, const std::string& name, const char* old, ImVec2 at, float size, ImU32 ink);
 bool drawIn(ImDrawList* dl, Style style, const std::string& name, const char* old, ImVec2 at, float size, ImU32 ink);
 
+// While one is there, icons are drawn that much larger about the point `anchor` of their box (0.5, 1: the middle of the lower edge).
+class Zoom {
+ public:
+  explicit Zoom(float by, ImVec2 anchor = {0.5f, 0.5f});
+  ~Zoom();
+  Zoom(const Zoom&) = delete;
+};
+
 }  // namespace ak::app::art
