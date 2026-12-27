@@ -38,8 +38,8 @@ jobs:
             --modules-dir engine/artifacts/modules --user-dir "$RUNNER_TEMP/lapin-user" --port 47810 > "$RUNNER_TEMP/lapin.log" 2>&1 &
           for i in $(seq 60); do curl -sf http://127.0.0.1:47810/health && break; sleep 1; done
           curl -sf http://127.0.0.1:47810/health || { cat "$RUNNER_TEMP/lapin.log"; exit 1; }
-      - name: Build the packs and read them back
-        run: PYTHONPATH="$RUNNER_TEMP/lapin/python" python3 library/build.py --out dist --port 47810
+      - name: Build the packs and models, and load them into Lapin
+        run: PYTHONPATH="$RUNNER_TEMP/lapin/python" python3 library/build.py --out dist --port 47810 --models --cache "$RUNNER_TEMP/library-cache"
       - uses: actions/upload-artifact@v4
         with:
           name: Shilpi-BIM-library
