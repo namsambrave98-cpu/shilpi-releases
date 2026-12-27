@@ -38,3 +38,5 @@ under `branch-notes/` no longer match; find those commits by their messages.
 
 - v0.5.1 (26 Dec 2026): built from commit `7807698` on `build/bim-setup`, which is `main` with `release/0.5.0` and
   `feature/bim-mcp` merged in. Both are in `main` now. The one print list and safe sending are not in it.
+- v0.6.0 (draft, 27 Dec 2026): Windows setups built from commit `7448b2c` and the Mac disk image from `c5e4c98`, both
+  on `release/0.6.0`, which is in `main`. Not published when this was written.

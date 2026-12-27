@@ -1,6 +1,6 @@
-// Getting the BIM add-on (Lapin, built by lapin-addon/) and the BIM library (library/) onto this PC:
-// downloaded from Shilpi's releases and checked against its SHA-256, or taken from a zip file the
-// person has. Windows only.
+// BIM (Lapin, built by lapin-addon/) comes inside the setup, with a box to leave it out. The BIM
+// library (library/) is got here: downloaded from Shilpi's releases and checked against its SHA-256,
+// or taken from a zip file the person has. Windows only.
 #pragma once
 
 #include <memory>
@@ -12,14 +12,11 @@ struct PackageJob;
 
 class BimAddon {
  public:
-  BimAddon();
-  ~BimAddon();
-  // The offer, on Shilpi's own BIM screen while there is no add-on. True once one has just been put in.
-  bool draw();
+  // How to get BIM, on Shilpi's own BIM screen while it is not installed.
+  void draw();
   void offer() { shown_ = true; }
 
  private:
-  std::unique_ptr<PackageJob> job_;
   bool shown_ = true;
 };
 

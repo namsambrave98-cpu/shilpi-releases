@@ -1,8 +1,19 @@
 # Changes
 
+<<<<<<< HEAD
 ## Next
 - Added: `Extend` with `Type=Arc` grows an arc to the point you give, and `Join=No` keeps the new piece separate;
   `ExtrudeCrvTapered` takes open curves and `FlipAngle`; `Dir` has `ReverseU`, `ReverseV` and `SwapUV`.
+=======
+## 0.6.0 (27 Dec 2026)
+- Changed (Windows): there are two setups, one for Intel and AMD and one for Surface, and both carry BIM. Setting up
+  or updating shows a box to leave BIM out; unticking it takes BIM off the PC, and running the setup again puts it
+  back. BIM is no longer downloaded on its own.
+- Added (Windows): the setups carry the reader for Revit files, so Open Revit works once BIM is in.
+- Changed: the BIM library downloads from this version's release.
+- Fixed: the update button stopped at files over 128 MB. Copies up to 0.5.1 cannot fetch 0.6.0 themselves:
+  download the setup and run it once.
+>>>>>>> release/0.6.0
 - Added: BIM mode opens Revit projects (`.rvt`): Open Revit in the BIM screen, File > Import, or `ImportRVT`
   for AI apps and `shilpi-cli`. The reader is BIMCraft's. Walls, floors, columns, doors and windows that the BIM
   engine recognises can be edited, pipes and ducts become MEP runs, and the rest comes in as shapes. Not yet tried
@@ -59,7 +70,7 @@
 - Added: `MakeFamily`, `EditFamily` and `PlaceFamily` make furniture, fixture, door and window families from 3D
   solids; doors and windows cut their walls. Not yet tried on a real PC.
 - Added: an optional BIM library (types, pipe, sanitary and electrical parts, furniture models), got with
-  Library... on the BIM screen or a setup of its own. The download works once it is published.
+  Library... on the BIM screen.
 - Added: 2D and BIM both ways. `LayersToBim` (and the Layers to BIM list on the drafting screen) makes walls,
   floors, columns and more from drawing layers, with a count first; leaving the BIM screen puts Lapin's real
   plan of each floor on a locked layer for the 2D screen. Not yet tried on a real PC.

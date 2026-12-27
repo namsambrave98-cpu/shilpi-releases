@@ -25,7 +25,7 @@ bool newerVersion(const std::string& candidate, const std::string& current);
 bool readManifest(const std::string& json, UpdateInfo& out, std::string& why);
 std::string sha256Hex(const std::string& bytes);
 // GET that follows up to 5 redirects, never from https down to http.
-HttpReply httpGetFollowing(const std::string& url, const std::atomic<bool>& stop);
+HttpReply httpGetFollowing(const std::string& url, const std::atomic<bool>& stop, std::size_t most = 128u << 20);
 // Empty on success. `info` is filled whether or not it is newer than `current`.
 std::string checkForUpdate(const std::string& manifestUrl, const std::atomic<bool>& stop, UpdateInfo& info);
 // Empty on success, with the checked file at `file` inside `folder`.
