@@ -1,0 +1,11 @@
+{
+  "pack": "ceilings",
+  "title": "Shilpi ceilings",
+  "kind": "ceiling",
+  "source": "shilpi",
+  "items": [
+    {"name": "Mineral fibre grid 600 x 600", "spec": {"system": "grid", "tileWidth": 0.6, "tileLength": 0.6, "thickness": 0.015, "tileMaterial": "Mineral fibre tile"}, "refs": []},
+    {"name": "Gypsum board 12.5", "spec": {"system": "plain", "thickness": 0.0125, "tileMaterial": "Gypsum board"}, "refs": []},
+    {"name": "Calcium silicate grid 600 x 600", "spec": {"system": "grid", "tileWidth": 0.6, "tileLength": 0.6, "thickness": 0.008, "tileMaterial": "Calcium silicate board"}, "refs": []}
+  ]
+}

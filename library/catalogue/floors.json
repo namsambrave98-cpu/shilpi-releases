@@ -1,0 +1,20 @@
+{
+  "pack": "floors",
+  "title": "Shilpi floors and roof slabs",
+  "kind": "floor",
+  "source": "shilpi",
+  "items": [
+    {"name": "RCC slab 125", "predefinedType": "FLOOR", "layers": [{"material": "Reinforced concrete", "thickness": 0.125, "core": true}], "refs": []},
+    {"name": "Tiled floor on RCC 125", "predefinedType": "FLOOR", "layers": [{"material": "Vitrified tile", "thickness": 0.01}, {"material": "Cement mortar", "thickness": 0.04}, {"material": "Reinforced concrete", "thickness": 0.125, "core": true}, {"material": "Cement plaster", "thickness": 0.006}], "refs": []},
+    {"name": "Granite floor on RCC 125", "predefinedType": "FLOOR", "layers": [{"material": "Granite", "thickness": 0.02}, {"material": "Cement mortar", "thickness": 0.03}, {"material": "Reinforced concrete", "thickness": 0.125, "core": true}, {"material": "Cement plaster", "thickness": 0.006}], "refs": []},
+    {"name": "RCC slab 150", "predefinedType": "FLOOR", "layers": [{"material": "Reinforced concrete", "thickness": 0.15, "core": true}], "refs": []},
+    {"name": "Tiled floor on RCC 150", "predefinedType": "FLOOR", "layers": [{"material": "Vitrified tile", "thickness": 0.01}, {"material": "Cement mortar", "thickness": 0.04}, {"material": "Reinforced concrete", "thickness": 0.15, "core": true}, {"material": "Cement plaster", "thickness": 0.006}], "refs": []},
+    {"name": "Granite floor on RCC 150", "predefinedType": "FLOOR", "layers": [{"material": "Granite", "thickness": 0.02}, {"material": "Cement mortar", "thickness": 0.03}, {"material": "Reinforced concrete", "thickness": 0.15, "core": true}, {"material": "Cement plaster", "thickness": 0.006}], "refs": []},
+    {"name": "RCC slab 200", "predefinedType": "FLOOR", "layers": [{"material": "Reinforced concrete", "thickness": 0.2, "core": true}], "refs": []},
+    {"name": "Tiled floor on RCC 200", "predefinedType": "FLOOR", "layers": [{"material": "Vitrified tile", "thickness": 0.01}, {"material": "Cement mortar", "thickness": 0.04}, {"material": "Reinforced concrete", "thickness": 0.2, "core": true}, {"material": "Cement plaster", "thickness": 0.006}], "refs": []},
+    {"name": "Granite floor on RCC 200", "predefinedType": "FLOOR", "layers": [{"material": "Granite", "thickness": 0.02}, {"material": "Cement mortar", "thickness": 0.03}, {"material": "Reinforced concrete", "thickness": 0.2, "core": true}, {"material": "Cement plaster", "thickness": 0.006}], "refs": []},
+    {"name": "Flat roof, waterproofed, RCC 150", "predefinedType": "ROOF", "layers": [{"material": "Roof tile", "thickness": 0.02}, {"material": "Screed to fall", "thickness": 0.05}, {"material": "Waterproofing", "thickness": 0.004}, {"material": "Reinforced concrete", "thickness": 0.15, "core": true}, {"material": "Cement plaster", "thickness": 0.006}], "refs": []},
+    {"name": "Flat roof, insulated, RCC 150", "predefinedType": "ROOF", "layers": [{"material": "Roof tile", "thickness": 0.02}, {"material": "Screed to fall", "thickness": 0.05}, {"material": "Waterproofing", "thickness": 0.004}, {"material": "XPS insulation", "thickness": 0.05}, {"material": "Reinforced concrete", "thickness": 0.15, "core": true}, {"material": "Cement plaster", "thickness": 0.006}], "refs": []},
+    {"name": "Ground slab RCC 150 on PCC 75", "predefinedType": "BASESLAB", "layers": [{"material": "Reinforced concrete", "thickness": 0.15, "core": true}, {"material": "Plain cement concrete", "thickness": 0.075}], "refs": []}
+  ]
+}
