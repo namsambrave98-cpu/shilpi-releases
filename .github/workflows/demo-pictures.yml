@@ -51,5 +51,7 @@ jobs:
         run: cmake --preset linux-x64 -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DCMAKE_C_COMPILER_LAUNCHER=ccache
       - name: Build
         run: cmake --build --preset linux-x64 --target akriti > build.log 2>&1 || { grep -E -m40 'error|FAILED|undefined' build.log; exit 1; }
+      - name: Build the drawing-file reader
+        run: dotnet publish tools/dwg -c Release -r linux-x64 --self-contained -p:PublishSingleFile=true -v q -o "$RUNNER_TEMP/dwg"
       - name: Take the pictures
         run: demo/shoot.sh

@@ -8,6 +8,7 @@ echo '{"a-wall":"walls","a-floor":"floor","s-cols":"columns"}' > "$AKRITI_HOME/b
 Xvfb :99 -screen 0 1600x1000x24 >/dev/null 2>&1 &
 sleep 2
 app=$(find "$PWD/build/linux-x64/bin" -maxdepth 1 -type f -executable \( -name shilpi -o -name akriti \) | head -1)
+cp "$RUNNER_TEMP/dwg/akriti-dwg" "$(dirname "$app")/shilpi-dwg"
 SHILPI_DEMO_PORT=47810 SHILPI_DEMO_CTL=/tmp/demo/cmd AKRITI_SCREENSHOT_FRAMES=100000000 AKRITI_ECHO_LOG=1 \
   "$app" /tmp/demo/House.dxf > app.log 2>&1 &
 sleep 45

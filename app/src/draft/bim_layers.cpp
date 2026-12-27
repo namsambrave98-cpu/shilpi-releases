@@ -108,7 +108,8 @@ void setBimLayersHost(BimLayersHost host) {
     gOpen = true, gFresh = true, gSaid.clear();
     co_return;
   };
-  draft::Commands::instance().put(std::move(c));
+  // add(), not put(): only add() makes the short form L2B work.
+  if (!draft::Commands::instance().find("LAYERSTOBIM")) draft::Commands::instance().add(std::move(c));
 }
 
 void bimLayersDemo(const std::string& what) {
