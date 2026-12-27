@@ -28,6 +28,7 @@ bool libraryMatches(const LibraryItem& item, const std::string& search);
 struct LibraryAdded {
   bool placing = false;  // Lapin's window was asked to start the tool that places it
   std::string said;      // what to tell the person
+  std::string typeId;    // the type made or found; empty for a steel section
 };
 
 // Puts the item into the engine's open project (again uses the one there) and asks Lapin's window to

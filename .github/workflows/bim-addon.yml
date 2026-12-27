@@ -134,6 +134,10 @@ jobs:
           printf '#!/bin/sh\nexec dotnet %s "$@"\n' "$PWD/engine/src/Host/Lapin.Host/bin/Release/net10.0/Lapin.Host.dll" > "$bim/lapin-host"
           chmod +x "$bim/lapin-host"
           echo "SHILPI_BIM=$bim" >> "$GITHUB_ENV"
+      - name: Build the library's packs, to try placing from them
+        run: |
+          PYTHONPATH="$RUNNER_TEMP/lapin/python" python3 library/build.py --out "$RUNNER_TEMP/library" --port 47810
+          echo "SHILPI_LIBRARY=$RUNNER_TEMP/library" >> "$GITHUB_ENV"
       - name: Build the Revit reader and a made-up Revit file
         env:
           CARGO_PROFILE_RELEASE_LTO: 'false'   # a quicker build; the Windows one (rvt.yml) is the small one

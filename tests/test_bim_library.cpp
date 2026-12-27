@@ -63,6 +63,13 @@ std::string utf8(const fs::path& p) {
   return {s.begin(), s.end()};
 }
 
+std::string storeyId(ak::link::LapinEngine& engine) {
+  const json nodes = json::parse(engine.nodes());
+  for (auto& n : nodes)
+    if (n.value("type", "") == "IfcBuildingStorey") return n.value("id", "");
+  return {};
+}
+
 const ak::link::LibraryItem* named(const std::vector<ak::link::LibraryItem>& items, const std::string& name) {
   for (auto& i : items)
     if (i.name == name) return &i;
@@ -132,5 +139,43 @@ TEST_CASE("the BIM library: one item into a real engine, once" * doctest::skip(s
   CHECK(types("Library wall A") == 1);
   CHECK(types("Library wall B") == 0);
   CHECK(types("Test box") == 1);
+
+  // The furniture type made of the model can be put down, which is what the window's tool then does.
+  const auto box = ak::link::addFromLibrary(*engine, utf8(root), *named(items, "Test box"));
+  const std::string floor = engine->state().storeys.empty() ? "" : storeyId(*engine);
+  REQUIRE_FALSE(floor.empty());
+  CHECK_NOTHROW(execute("furniture.place", {{"storeyId", floor}, {"typeId", box.typeId}, {"x", 1.0}, {"y", 1.0}}));
   fs::remove_all(root);
+}
+
+// With the real packs too (library/build.py --out; the workflow sets SHILPI_LIBRARY): the first item of
+// every pack goes in, and is of a class the window knows a placing tool for (lapin-addon/patches).
+TEST_CASE("the BIM library: every pack's items arrive as something that can be placed" *
+          doctest::skip(std::getenv("LAPIN_PORT") == nullptr || std::getenv("SHILPI_LIBRARY") == nullptr)) {
+  auto engine = ak::link::LapinEngine::connect(std::atoi(std::getenv("LAPIN_PORT")), 2000);
+  REQUIRE(engine != nullptr);
+  const std::string folder = std::getenv("SHILPI_LIBRARY");
+  const std::set<std::string> placed{"IfcWallType", "IfcSlabType", "IfcDoorType", "IfcWindowType", "IfcStairType", "LapinCeilingType",
+                                     "IfcColumnType", "IfcBeamType", "IfcFootingType", "IfcFurnitureType", "LapinDeviceType",
+                                     "IfcCableCarrierSegmentType", "IfcDistributionSystem"};
+  engine->fresh();
+  std::set<std::string> seen;
+  int added = 0;
+  for (const auto& item : ak::link::libraryItems(folder)) {
+    // One of each pack, and of each class within the MEP packs, which mix them.
+    const bool mep = item.file.find("electrical") != std::string::npos || item.file.find("pipework") != std::string::npos ||
+                     item.file.find("sanitary") != std::string::npos;
+    if (!mep && !seen.insert(item.file).second) continue;
+    INFO(item.file, ": ", item.name);
+    ak::link::LibraryAdded got;
+    REQUIRE_NOTHROW(got = ak::link::addFromLibrary(*engine, folder, item));
+    ++added;
+    if (item.kind == ak::link::LibraryItem::Kind::Profile) continue;
+    std::string kind;
+    const json nodes = json::parse(engine->nodes());
+    for (auto& n : nodes)
+      if (n.value("id", "") == got.typeId) kind = n.value("type", "");
+    CHECK_MESSAGE(placed.count(kind) == 1, item.name, " is a ", kind);
+  }
+  CHECK(added > 10);
 }

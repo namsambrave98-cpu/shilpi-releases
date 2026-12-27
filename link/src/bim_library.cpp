@@ -91,11 +91,14 @@ json execute(LapinEngine& lapin, const std::string& command, json args) {
   return json::parse(lapin.call("doc.execute", json{{"command", command}, {"args", std::move(args)}}.dump()));
 }
 
-// The model put into the project; a furniture type of its name already there is used instead.
+// The furniture type that places a model: the one already there, else the model imported and a type made
+// of it, as Lapin's own gallery does (an imported model alone cannot be placed).
 std::string modelType(LapinEngine& lapin, const std::string& folder, const LibraryItem& item) {
   // Read from the model's nodes: types.list leaves imported types, as these are, out.
-  for (auto& n : json::parse(lapin.nodes()))
-    if (text(n, "type") == "IfcFurnitureType" && text(n, "name") == item.name) return text(n, "id");
+  for (auto& n : json::parse(lapin.nodes())) {
+    if (text(n, "type") != "IfcFurnitureType" || text(n, "name") != item.name) continue;
+    if (n.contains("props") && n["props"].contains("spec") && text(n["props"]["spec"], "kind") == "model") return text(n, "id");
+  }
   const json index = readJson(inside(folder, "models/index.json"));
   if (index.is_object() && index.contains("models"))
     for (auto& m : index["models"]) {
@@ -106,7 +109,9 @@ std::string modelType(LapinEngine& lapin, const std::string& folder, const Libra
                 {"source", text(m, "author") + ", " + text(m, "source")}, {"group", text(m, "category")}};
       for (const char* key : {"predefined", "size", "slots", "mount"})
         if (m.contains(key)) args[key] = m[key];
-      return text(execute(lapin, "furniture.importModel", std::move(args)), "id");
+      const std::string model = text(execute(lapin, "furniture.importModel", std::move(args)), "model");
+      if (model.empty()) return {};
+      return text(execute(lapin, "furniture.createType", {{"kind", "model"}, {"name", item.name}, {"spec", {{"model", model}}}}), "id");
     }
   throw std::runtime_error("the library no longer lists it");
 }
@@ -149,7 +154,7 @@ LibraryAdded addFromLibrary(LapinEngine& lapin, const std::string& folder, const
       if (text(p, "name") != item.key) continue;
       // Copied into the project, or the copy already there is kept.
       execute(lapin, "profiles.use", {{"profile", p}, {"library", text(pack, "name")}, {"standard", text(pack, "standard")}});
-      return {false, name + " is in the project's profiles, for column, beam and steel types."};
+      return {false, name + " is in the project's profiles, for column, beam and steel types.", {}};
     }
     throw std::runtime_error("the library no longer lists it");
   }
@@ -167,9 +172,9 @@ LibraryAdded addFromLibrary(LapinEngine& lapin, const std::string& folder, const
   try {
     lapin.call("shilpi.place", json{{"typeId", id}}.dump());
   } catch (const std::runtime_error&) {
-    return {false, name + " is in the project. Pick it from BIM's own tools to place it."};
+    return {false, name + " is in the project. Pick it from BIM's own tools to place it.", id};
   }
-  return {true, name + " is in the project. Click in the view to place it."};
+  return {true, name + " is in the project. Click in the view to place it.", id};
 }
 
 }  // namespace ak::link
