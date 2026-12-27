@@ -132,7 +132,7 @@ TEST_CASE("families: in a real engine's library, placed and updated" * doctest::
   CHECK(parts()[0].at("name") == "Chair");
   CHECK(parts()[0].at("uses") == 0);
   CHECK(parts()[0].at("def").value("planSymbol", "") != "");
-  REQUIRE(doc.bimModel() != nullptr);
+  CHECK(doc.bimModel() == nullptr);  // a library alone is not a BIM model yet; it is made again when BIM opens
 
   // A copy turned and mirrored lands where it stands in 3D.
   run(doc, "Delete #" + std::to_string(doc.objectIds().front()) + " enter");
@@ -142,6 +142,7 @@ TEST_CASE("families: in a real engine's library, placed and updated" * doctest::
   run(doc, "PlaceFamily #" + std::to_string(turned[0]) + " enter");
   CHECK(doc.get(turned[0])->hidden == 1);
   CHECK(doc.get(turned[0])->userText.count(ak::link::kElementKey) == 1);
+  REQUIRE(doc.bimModel() != nullptr);
   CHECK(solids() == 2);
   const ak::BBox there = inBim();
   CHECK(there.min.x == doctest::Approx(here.min.x).epsilon(0.001));

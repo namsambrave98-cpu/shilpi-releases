@@ -16,6 +16,7 @@ All three are in the Blocks menu, and in AI apps and `shilpi-cli` like any comma
   (`shilpi-family:<identity>:<IFC class>`), so renaming, editing and copying keep it.
 - The BIM part holds triangles (fixed bodies). Its description says which family and version it came from,
   so it is rewritten only when the family changes. With BIM closed, families go in when the BIM screen opens.
+  A BIM model with nothing placed in it is not saved in the file; its families are made again on opening.
 - One Undo takes back both sides, unless the model was changed in BIM since.
 
 ## Limits
