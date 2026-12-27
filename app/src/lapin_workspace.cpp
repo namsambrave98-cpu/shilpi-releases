@@ -4,6 +4,7 @@
 #include "app.hpp"
 
 #include "bim_addon.hpp"
+#include "bim_library_panel.hpp"
 #include "file_dialog.hpp"
 #include "lapin_screen.hpp"
 
@@ -96,6 +97,18 @@ bool App::bimPull() {
   }
 }
 
+std::string App::addLibraryItem(const link::LibraryItem& item, bool& placing) {
+  if (!bimReady()) return "BIM is still starting. Try again in a moment.";
+  try {
+    const auto added = link::addFromLibrary(bim_->engine(), libraryPanel_->folder(), item);
+    placing = added.placing;
+    print(added.said);
+    return added.said;
+  } catch (const std::exception& e) {
+    return std::string("It could not be added: ") + e.what();
+  }
+}
+
 void App::openRevit(const std::string& path) {
   if (!lapinPage().installed()) return print("Revit files open in BIM mode: open the BIM screen, install its add-on, then open the file again");
   if (ai::revitReader().empty()) return print("This copy of " AK_APP_NAME " has no Revit reader (shilpi-rvt)");
@@ -136,9 +149,14 @@ void App::lapinFrame() {
     ImGui::TextUnformatted("BIM");
     if (ImGui::MenuItem("Save")) save = true;
     if (ImGui::MenuItem("Save as...")) saveAs = true;
-    if (ImGui::MenuItem("Library...")) {
+    if (ImGui::MenuItem("Library...", nullptr, libraryPanel_ && libraryPanel_->shown())) {
+      // Installed: its panel beside Lapin's window. Not yet: the window that gets it.
       if (!library_) library_ = std::make_unique<BimLibrary>();
-      library_->offer();
+      if (!libraryPanel_) libraryPanel_ = std::make_unique<BimLibraryPanel>();
+      const std::string folder = library_->folder();
+      if (folder.empty()) library_->offer(), libraryPanel_->close();
+      else if (libraryPanel_->shown()) libraryPanel_->close();
+      else libraryPanel_->open(folder);
     }
     if (ImGui::MenuItem("Open Revit...") && revitWaiting_.empty()) revitWaiting_ = openFileDialog("Open a Revit project", {{"Revit project", {"rvt", "rte"}}});
     screenTabs(false);
@@ -168,8 +186,21 @@ void App::lapinFrame() {
   if (library_ && library_->shown()) {  // its window too: Lapin's own would cover it
     library_->draw();
     if (library_->shown()) return page.hide();
+    if (libraryPanel_ && libraryPanel_->shown()) {  // installed again or removed: read it again
+      if (library_->folder().empty()) libraryPanel_->close();
+      else libraryPanel_->open(library_->folder());
+    }
   }
-  page.show(int(std::lround(vp->WorkPos.x * k.x)), int(std::lround(vp->WorkPos.y * k.y)), int(std::lround(vp->WorkSize.x * k.x)), int(std::lround(vp->WorkSize.y * k.y)));
+  float taken = 0;  // the library's panel, at the right edge
+  if (libraryPanel_ && libraryPanel_->shown() && page.running()) {
+    bool placing = false;
+    const auto frame = libraryPanel_->draw(vp, [&](const link::LibraryItem& item) { return addLibraryItem(item, placing); });
+    taken = frame.width;
+    if (placing) page.giveKeys();  // Esc and the tool's own keys
+    else if (frame.clicked) page.takeKeys();
+    if (frame.manage && library_) library_->offer();
+  }
+  page.show(int(std::lround(vp->WorkPos.x * k.x)), int(std::lround(vp->WorkPos.y * k.y)), int(std::lround((vp->WorkSize.x - taken) * k.x)), int(std::lround(vp->WorkSize.y * k.y)));
   if (!page.running()) {
     ImGui::SetNextWindowPos({vp->WorkPos.x + vp->WorkSize.x / 2, vp->WorkPos.y + vp->WorkSize.y / 2}, ImGuiCond_Always, {0.5f, 0.5f});
     ImGui::Begin("##lapinwait", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings);

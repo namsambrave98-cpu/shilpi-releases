@@ -28,6 +28,8 @@ class BimLibrary {
   void draw();  // its window, while shown
   void offer() { shown_ = true; }
   bool shown() const { return shown_; }
+  void close() { shown_ = false; }
+  std::string folder() const;  // where it is installed (UTF-8), empty when it is not
 
  private:
   std::unique_ptr<PackageJob> job_;

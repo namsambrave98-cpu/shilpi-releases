@@ -49,7 +49,7 @@ jobs:
   windows:
     needs: which
     # The add-on itself changes only on the BIM mode branch; elsewhere only Shilpi's side is checked.
-    if: needs.which.outputs.commit != '' && (github.event_name != 'push' || github.ref == 'refs/heads/feature/bim-mode')
+    if: needs.which.outputs.commit != '' && (github.event_name != 'push' || github.ref == 'refs/heads/feature/bim-mode' || github.ref == 'refs/heads/feature/bim-library-panel')
     runs-on: windows-2022
     timeout-minutes: 90
     steps:
