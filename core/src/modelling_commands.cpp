@@ -5,6 +5,7 @@
 #include <akriti/commands.hpp>
 #include <akriti/drafting.hpp>
 #include <akriti/modelling.hpp>
+#include <akriti/nurbs.hpp>
 #include <akriti/surfaces.hpp>
 
 #include "command_helpers.hpp"
@@ -503,12 +504,22 @@ void registerModellingCommands(CommandRegistry& r) {
           [](CommandContext& c) {
             c.addResult(freshShape(mdl::offsetCrvOnSrf(c.shapes(0)[0], c.shapes(1)[0], c.number(2)), "offsetonsrf"));
           }});
-  add(r, {"Dir", {}, "Show which way curves run and which way surfaces face, and flip them", "Analyze", Persona::All,
-          {objs("Curves or surfaces"), choice("Flip", {"Yes", "No"}, "No")},
+  InputSpec flipIt = choice("Flip", {"Yes", "No"}, "No");
+  flipIt.options = {OptionSpec::toggle("ReverseU", false, false), OptionSpec::toggle("ReverseV", false, false), OptionSpec::toggle("SwapUV", false, false)};
+  add(r, {"Dir", {}, "Show which way curves run and which way surfaces face, and flip them; ReverseU, ReverseV and SwapUV turn a surface's directions",
+          "Analyze", Persona::All, {objs("Curves or surfaces"), flipIt},
           [](CommandContext& c) {
             bool flip = c.text(1) == "Yes";
+            const bool ru = c.a().on("ReverseU"), rv = c.a().on("ReverseV"), swap = c.a().on("SwapUV");
             for (auto id : c.objects(0)) {
               auto o = c.doc().get(id);
+              if ((ru || rv || swap) && o->kind() == GeomKind::Surface && !o->block) {
+                c.doc().replaceShape(id, nurbs::redirect(o->shape, ru, rv, swap), {});
+                c.created.push_back(id);
+                c.print("#" + std::to_string(id) + ": surface directions changed");
+                o = c.doc().get(id);
+                if (!flip) continue;
+              }
               if (o->kind() == GeomKind::Curve) {
                 TopoDS_Shape s = flip ? mdl::reverseCurve(o->shape) : o->shape;
                 Vec3 a, b, ta, tb;

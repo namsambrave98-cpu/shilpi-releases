@@ -5,7 +5,10 @@
 #include <doctest.h>
 
 #include <BRepAdaptor_Curve.hxx>
+#include <BRepAdaptor_Surface.hxx>
+#include <BRepGProp.hxx>
 #include <BRep_Tool.hxx>
+#include <GProp_GProps.hxx>
 #include <TopExp.hxx>
 #include <TopExp_Explorer.hxx>
 #include <TopTools_IndexedMapOfShape.hxx>
@@ -262,4 +265,60 @@ TEST_CASE("Sweep1 of a section that stands off the rail, with no open ends to ca
   auto section = run(d, "Circle 0,0,0 1")[0];         // at the centre of the arc
   d.clearSelection();
   CHECK(run(d, "Sweep1 " + ref(rail) + " " + ref(section) + " enter Yes").size() == 1);
+}
+
+TEST_CASE("Extend can grow an arc to a point, or add the new piece as its own curve") {
+  auto length = [](const Document& d, ObjectId id) {
+    GProp_GProps g;
+    BRepGProp::LinearProperties(d.get(id)->shape, g);
+    return g.Mass();
+  };
+  Document d;
+  auto line = run(d, "Line 0,0 10,0")[0];
+  d.clearSelection();
+  run(d, "Extend 10,0 Type=Arc 15,5");  // leaves along the line, a quarter circle of radius 5
+  CHECK(length(d, line) == doctest::Approx(10 + 2.5 * 3.14159265).epsilon(1e-6));
+  auto other = run(d, "Line 0,20 10,20")[0];
+  d.clearSelection();
+  run(d, "Extend 0,20 Join=No 4");
+  CHECK(length(d, other) == doctest::Approx(10));
+  REQUIRE(d.objectCount() == 3);
+  CHECK(length(d, d.objectIds().back()) == doctest::Approx(4));
+}
+
+TEST_CASE("ExtrudeCrvTapered leans the walls of an open curve") {
+  Document d;
+  auto line = run(d, "Line 0,0 10,0")[0];
+  d.clearSelection();
+  auto wall = run(d, "ExtrudeCrvTapered " + ref(line) + " enter 10 10")[0];
+  const double lean = 10 * std::tan(10 * 3.14159265358979 / 180);
+  CHECK(geom::area(d.get(wall)->shape) == doctest::Approx(10 * std::hypot(10.0, lean)).epsilon(1e-6));
+  const double y0 = geom::boundingBox(d.get(wall)->shape).center().y;
+  d.clearSelection();
+  auto other = run(d, "ExtrudeCrvTapered " + ref(line) + " enter 10 10 FlipAngle=Yes")[0];
+  CHECK(geom::boundingBox(d.get(other)->shape).center().y == doctest::Approx(-y0).epsilon(1e-6));
+}
+
+TEST_CASE("Dir turns a surface's directions round") {
+  Document d;
+  auto rect = run(d, "Rectangle 0,0 20,10")[0];
+  d.clearSelection();
+  auto s = run(d, "PlanarSrf " + ref(rect) + " enter")[0];
+  auto up = [&] {
+    BRepAdaptor_Surface a(TopoDS::Face(TopExp_Explorer(d.get(s)->shape, TopAbs_FACE).Current()));
+    gp_Pnt p;
+    gp_Vec u, v;
+    a.D1((a.FirstUParameter() + a.LastUParameter()) / 2, (a.FirstVParameter() + a.LastVParameter()) / 2, p, u, v);
+    gp_Vec n = u.Crossed(v);
+    if (TopExp_Explorer(d.get(s)->shape, TopAbs_FACE).Current().Orientation() == TopAbs_REVERSED) n.Reverse();
+    return n.Z() > 0;
+  };
+  const bool was = up();
+  d.clearSelection();
+  run(d, "Dir " + ref(s) + " enter No ReverseU=Yes");
+  CHECK(up() != was);
+  CHECK(geom::area(d.get(s)->shape) == doctest::Approx(200));
+  d.clearSelection();
+  run(d, "Dir " + ref(s) + " enter No SwapUV=Yes");
+  CHECK(up() == was);
 }

@@ -10,6 +10,7 @@
 
 #include <BRepBuilderAPI_MakeWire.hxx>
 #include <TopoDS_Wire.hxx>
+#include <GC_MakeArcOfCircle.hxx>
 #include <GCPnts_AbscissaPoint.hxx>
 #include <GeomAdaptor_Curve.hxx>
 #include <GeomConvert.hxx>
@@ -525,11 +526,12 @@ void registerCurveCommands(CommandRegistry& r) {
     d.name = "Extend", d.aliases = {"Ex", "ExtendDynamic"}, d.group = "Curves", d.help = "Make a curve longer: by a length, to a point, or to other objects";
     d.inputs = {ptOf("Click a curve near the end to extend", curveToPick), num("Length to add")};
     d.next = [](const Answers& a) -> Next {
-      const std::vector<Opt> o{Opt::list("Type", {"Natural", "Line", "Arc", "Smooth"}, "Natural"), Opt::toggle("ToObjects", false, false)};
+      const std::vector<Opt> o{Opt::list("Type", {"Natural", "Line", "Arc", "Smooth"}, "Natural"), Opt::toggle("ToObjects", false, false),
+                               Opt::toggle("Join", true)};
       if (a.on("ToObjects") && !a.has("to")) return keyed(objs("Objects to extend to"), "to");
       if (!a.has("at")) return keyed(ptOf("Click a curve near the end to extend", curveToPick), "at", o);
       if (!a.on("ToObjects") && !a.has("len")) {
-        auto s = keyed(pt("Length to add, or a point to extend to"), "len", {o[0]});
+        auto s = keyed(pt("Length to add, or a point to extend to"), "len", {o[0], o[2]});
         s.orNumber = true;
         return s;
       }
@@ -579,6 +581,20 @@ void registerCurveCommands(CommandRegistry& r) {
       if (a.isNumber("len")) len = a.number("len");
       else {
         const Vec3 p = cursor ? *cursor : a.point("len");
+        if (type == "Arc") {  // an arc that leaves the end smoothly and ends on the point
+          const Vec3 from = atEnd ? k.point(k.end()) : k.point(0);
+          const Vec3 out = atEnd ? k.tangent(k.end(), true) : -k.tangent(0);
+          GC_MakeArcOfCircle arc(occ::P(from), occ::V(out), occ::P(p));
+          if (!arc.IsDone()) throw GeometryError("that point is straight ahead or on the end: use Type=Line");
+          Chain added(BRepBuilderAPI_MakeEdge(arc.Value()).Edge());
+          Chain x = atEnd ? k : added;
+          if (atEnd) x.append(added);
+          else {
+            x.reverse();
+            x.append(k);
+          }
+          return x.shape();
+        }
         const double most = (p - (atEnd ? k.point(k.end()) : k.point(0))).length();
         Chain x = k;
         x.extend(atEnd, most * 1.5 + 1e-6, how);
@@ -605,13 +621,23 @@ void registerCurveCommands(CommandRegistry& r) {
     };
     d.run = [longer, clicked](CommandContext& c) {
       const Answers a = c.a();
+      // Join=No leaves the curve as it is and adds only what was grown, as a curve of its own.
+      auto put = [&](ObjectId on, const TopoDS_Shape& made, const std::string& picked) {
+        const Chain was(c.doc().get(on)->shape), now(made);
+        const double grown = now.length() - was.length();
+        if (a.on("Join") || grown <= 1e-9) return change(c, on, made);
+        const Vec3 at = a.point(picked);
+        const bool atEnd = (at - was.point(was.end())).length() <= (at - was.point(0)).length();
+        const Chain add = atEnd ? now.part(now.atLength(was.length()), now.end()) : now.part(0, now.atLength(grown));
+        addLike(c, *c.doc().get(on), add.shape());
+      };
       const ObjectId id = clicked(c);
-      change(c, id, longer(a, c.doc(), id, nullptr));
+      put(id, longer(a, c.doc(), id, nullptr), "at");
       for (int k = 1; a.on("ToObjects") && a.isPoint("at" + std::to_string(k)); ++k) {
         const std::string key = "at" + std::to_string(k);
         const ObjectId named = a.pointObject(key);
         const ObjectId next = named != kNoObject ? named : nearestCurve(c.doc(), a.point(key));
-        change(c, next, longer(a, c.doc(), next, nullptr, key));
+        put(next, longer(a, c.doc(), next, nullptr, key), key);
       }
     };
     add(r, d);

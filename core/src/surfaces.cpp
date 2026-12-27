@@ -739,6 +739,24 @@ TopoDS_Shape extrudeCrvTapered(const TopoDS_Shape& curve, const Vec3& normal, do
   return taperedLoop(w, extrudeDirection(w, normal), distance, angleDeg);
 }
 
+TopoDS_Shape extrudeOpenTapered(const TopoDS_Shape& curve, const Plane& cplane, double distance, double angleDeg) {
+  const TopoDS_Wire w = toWire(curve);
+  require(std::abs(angleDeg) < 89, "the draft angle must be less than 89 degrees");
+  require(std::abs(distance) > 1e-9, "the extrusion needs a distance");
+  const Vec3 n = extrudeDirection(w, cplane.normal());
+  if (std::abs(angleDeg) < 1e-9) return BRepPrimAPI_MakePrism(w, V(n * distance)).Shape();
+  const auto off = geom::offsetCurves(w, std::abs(distance) * std::tan(angleDeg * kPi / 180.0), cplane, {});
+  require(off.size() == 1, "at this draft angle and distance the curve falls apart; use less of either");
+  gp_Trsf up;
+  up.SetTranslation(V(n * distance));
+  BRepOffsetAPI_ThruSections walls(Standard_False, Standard_True, 1e-6);
+  walls.AddWire(w);
+  walls.AddWire(toWire(BRepBuilderAPI_Transform(off.front().shape, up, true).Shape()));
+  walls.Build();
+  require(walls.IsDone(), "could not build the tapered extrusion");
+  return walls.Shape();
+}
+
 TopoDS_Shape railRevolve(const TopoDS_Shape& profile, const TopoDS_Shape& rail, const Vec3& a0, const Vec3& a1) {
   const Vec3 ax = (a1 - a0).normalized();
   require(ax.length() > 0.5, "the axis needs two different points");

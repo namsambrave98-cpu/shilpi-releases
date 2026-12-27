@@ -69,6 +69,8 @@ TopoDS_Shape makePeriodic(const TopoDS_Shape& s, bool refit);
 TopoDS_Shape makeNonPeriodic(const TopoDS_Shape& s);
 // Moves the start of a closed curve or the seam of a closed surface. The shape stays.
 TopoDS_Shape moveSeam(const TopoDS_Shape& s, const Vec3& to, Dir dir = Dir::U);
+// The same untrimmed surface with its U or V running the other way, or the two exchanged.
+TopoDS_Shape redirect(const TopoDS_Shape& s, bool reverseU, bool reverseV, bool swapUV);
 
 // ---- continuity
 struct Continuity {

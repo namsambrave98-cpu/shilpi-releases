@@ -86,7 +86,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - Split: ApparentIntersections, Isocurve and Shrink are missing [Medium] - core/src/builtin_commands.cpp
 - Fillet: ExtendOtherCurvesBy, a preview, surface edges and going on to the next pair are missing [High] - core/src/curve_commands.cpp
 - BlendCrv: takes the ends you click, G0 to G3 for each end and Join now; G4, draggable handles, Trim, Flip and Edit are missing. `Blend` is only another name for it [Medium] - core/src/modelling_commands.cpp
-- Extend: acts on the curve under the cursor now; several ends a run by length, Join modes, Arc by Center or ToPoint, Undo and edges are missing [High] - core/src/curve_commands.cpp
+- Extend: acts on the curve under the cursor now, grows an arc to a point and has Join=No; several ends a run by length, Arc by Center, Undo and edges are missing [High] - core/src/curve_commands.cpp
 - Rebuild: DeleteInput, PointCountV and the largest deviation work now; no window with the present counts, preview, separate V degree, layer or master curve [Medium] - core/src/builtin_commands.cpp
 - CrvSeam: several selected curves and Flip now; no arrows or seam points to drag, no Automatic or Natural. Needed before Loft and Sweep [Medium] - core/src/nurbs_edit_commands.cpp
 - Project and Pull: points, Loose, DeleteInput and OutputLayer work now, and Project goes onto meshes; SubD targets, Pull onto meshes, Direction and a preview are missing [Medium] - core/src/builtin_commands.cpp
@@ -135,7 +135,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - NetworkSrf: position only at the edges; continuity, tolerances, manual sorting and a preview are missing [High] - core/src/surfaces.cpp; core/src/nurbs_network.cpp
 - Patch: Stiffness, tangency, separate U and V, starting surface, sample spacing, meshes and point clouds are missing [High] - core/src/surfaces.cpp
 - ExtrudeCrv: Direction and SetBasePoint work now; ToBoundary and SplitAtTangents are missing [Medium] - core/src/builtin_commands.cpp
-- ExtrudeCrvTapered and ExtrudeSrfTapered: open curves, corner styles, FlipAngle, drag for the distance are missing [High] - core/src/builtin_commands.cpp
+- ExtrudeCrvTapered and ExtrudeSrfTapered: open curves and FlipAngle work for curves now; corner styles and dragging the distance are missing [High] - core/src/builtin_commands.cpp
 - RailRevolve: Enter for the axis and a preview now; ScaleHeight is missing [Medium] - core/src/builtin_commands.cpp
 - Revolve: Enter at the end of the axis and StartAngle work now; Deformable is missing [Low] - core/src/builtin_commands.cpp
 - Pipe: EndRadius, WallThickness and a preview now; radii at points between the ends, FitRail and ShapeBlending are missing, and two radii need a rail without corners [Medium] - core/src/builtin_commands.cpp
@@ -370,7 +370,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - Block and Insert: Embedded and linked, Reference layers, choice on name conflicts, picked scale, and units are missing [High] - core/src/block_commands.cpp
 - Properties: units are right now; hyperlink, own mesh per object, display mode per view and By Parent colour are missing [High] - app/src/properties_panel.cpp
 - Distance: Units and angles now. Length has no Units; neither measures part of a curve or works inside another command [Medium] - core/src/builtin_commands.cpp
-- Dir and ShowDir: arrows to click, U and V, colours and a window are missing [High] - core/src/modelling_commands.cpp, app/src/view_commands.cpp
+- Dir and ShowDir: ReverseU, ReverseV and SwapUV work for single surfaces now; arrows to click, colours and a window are missing [Medium] - core/src/modelling_commands.cpp, app/src/view_commands.cpp
 - ShowEdges covers the selected objects or the whole model now; All, Next, Previous, Mark and zooming to one edge are missing [Medium] - app/src/points_edit.cpp
 - CurvatureGraph: one shared scale, Scale and Density now; curves only, without a window or colours [Medium] - app/src/points_edit.cpp
 - Clipboard: units are converted and another Shilpi window can paste; objects cannot go to Rhino, and paste is always in place [Medium] - app/src/cursor_aids.cpp
