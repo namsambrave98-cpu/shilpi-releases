@@ -23,7 +23,7 @@ BASE=${UPDATE_URL_BASE-https://github.com/namsambrave98-cpu/shilpi-releases/rele
 command -v dotnet >/dev/null || { echo "the .NET 8 SDK is needed for the DWG helper"; exit 1; }
 
 opts=(-DCMAKE_BUILD_TYPE=Release -DAKRITI_BUILD_PYTHON=OFF -DAKRITI_BUILD_TESTS=ON
-      -DAKRITI_APP_VERSION="$VERSION" -DOpenCASCADE_DIR="$OCCT_DIR/cmake")
+      -DAKRITI_APP_VERSION="$VERSION" -DOpenCASCADE_DIR="$OCCT_DIR/cmake" -DAKRITI_TEST_LABEL="${TEST_LABEL:-}")
 case $kind in
   x64)
     list=latest.json; setup=Shilpi-Setup-$VERSION-Intel-AMD.exe; rid=win-x64
