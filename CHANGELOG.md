@@ -3,6 +3,7 @@
 ## Next
 - Fixed: a file inserted as a block or as objects keeps its real size when its unit is not the model's.
 - Added: `SplitFace` with `Isocurve` cuts one face along its own U or V lines through picked points.
+- Added: `FlowAlongSrf` with `Plane=Yes` draws a flat base by two corners.
 - Added: `Insert` of a file has `IfNameTaken` (Rename, Replace, Keep) when a block already has its name.
 - Added: `Trim` with `Line` cuts at a line drawn there and then.
 - Added: `Patch` takes meshes, and `Tangent=Yes` leaves the surface edges picked tangent to their faces.

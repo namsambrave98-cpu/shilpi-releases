@@ -535,3 +535,16 @@ TEST_CASE("Insert lets you say what happens when the block's name is taken") {
   CHECK(d.state().blocks.size() == 3);
   std::filesystem::remove(file);
 }
+
+TEST_CASE("FlowAlongSrf takes a flat base drawn by two corners") {
+  Document d;
+  auto box = run(d, "Box 1,1 2,2 1")[0];
+  auto to = run(d, "Plane 20,0 30,10")[0];
+  d.clearSelection();
+  run(d, "FlowAlongSrf " + ref(box) + " enter Plane=Yes 0,0 10,10 " + ref(to) + " enter");
+  REQUIRE(d.objectCount() == 2);   // the box went across; the plane stays
+  const BBox b = geom::boundingBox(d.get(box) ? d.get(box)->shape : d.get(d.objectIds().back())->shape);
+  CHECK(b.size().x == doctest::Approx(1).epsilon(1e-3));
+  CHECK(b.min.x == doctest::Approx(21).epsilon(1e-3));
+  CHECK(b.min.y == doctest::Approx(1).epsilon(1e-3));
+}

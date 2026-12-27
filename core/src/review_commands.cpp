@@ -400,20 +400,40 @@ void registerReviewCommands(CommandRegistry& r) {
   {
     CommandDef d;
     d.name = "FlowAlongSrf", d.group = "Surfaces", d.persona = Persona::All;
-    d.help = "Carry objects from one surface onto another, keeping their place and height on it";
+    d.help = "Carry objects from one surface onto another, keeping their place and height on it; Plane=Yes draws a flat base by two corners";
     InputSpec base = objs("Base surface", hasFaces, 1, false), target = objs("Target surface", hasFaces, 1, false);
     base.acceptFaces = target.acceptFaces = true;
     d.inputs = {objs("Objects to flow"), base, target, choice("Copy", {"No", "Yes"}, "No")};
-    d.next = reviewed({{"obj", objs("Objects to flow")}, {"base", base}, {"target", target}},
-                      [](const Answers&) {
-                        return std::vector<Opt>{xf::copyOption(false), rigid(), Opt::toggle("ReverseU", false, false).as("Turn round in U"), Opt::toggle("ReverseV", false, false).as("Turn round in V"),
-                                                Opt::toggle("SwapUV", false, false).as("Exchange U and V"), Opt::toggle("OtherSide", false, false).as("On the other side")};
-                      },
-                      {"Copy"}, "Choose how the objects lie on the target, then press Enter");
+    d.next = [base, target](const Answers& a) -> Next {
+      const std::vector<Opt> how{xf::copyOption(false), rigid(), Opt::toggle("ReverseU", false, false).as("Turn round in U"),
+                                 Opt::toggle("ReverseV", false, false).as("Turn round in V"), Opt::toggle("SwapUV", false, false).as("Exchange U and V"),
+                                 Opt::toggle("OtherSide", false, false).as("On the other side")};
+      const Opt flat = Opt::toggle("Plane", false, false).as("Draw a flat base");
+      if (!a.has("obj")) return keyed(objs("Objects to flow"), "obj", how);
+      if (a.on("Plane")) {
+        if (!a.has("c1")) return keyed(pt("First corner of the flat base"), "c1", {flat});
+        if (!a.has("c2")) return keyed(pt("Opposite corner of the flat base"), "c2");
+      } else if (!a.has("base")) {
+        return keyed(base, "base", {flat});
+      }
+      if (!a.has("target")) return keyed(target, "target");
+      if (a.has("accept")) return std::nullopt;
+      return xf::review(how, {"Copy"}, "Choose how the objects lie on the target, then press Enter");
+    };
     addWarp(r, std::move(d), [](const Answers& a) {
       srf::SrfFlowOptions o;
       o.reverseU = a.on("ReverseU"), o.reverseV = a.on("ReverseV"), o.swap = a.on("SwapUV"), o.otherSide = a.on("OtherSide");
-      return srf::flowAlongSrfWarp(shapeOfRef(a.doc, a.object("base")), shapeOfRef(a.doc, a.object("target")), o);
+      TopoDS_Shape from;
+      if (a.on("Plane")) {   // a rectangle on the construction plane, from its lower left round
+        const Vec3 p = a.point("c1"), d = a.point("c2") - p, x = a.cplane.xAxis, y = a.cplane.yAxis;
+        const double w = d.dot(x), h = d.dot(y);
+        if (std::abs(w) < 1e-9 || std::abs(h) < 1e-9) throw GeometryError("the flat base needs a width and a height");
+        const Vec3 low = p + x * std::min(w, 0.0) + y * std::min(h, 0.0);
+        from = srf::srfPt({low, low + x * std::abs(w), low + x * std::abs(w) + y * std::abs(h), low + y * std::abs(h)});
+      } else {
+        from = shapeOfRef(a.doc, a.object("base"));
+      }
+      return srf::flowAlongSrfWarp(from, shapeOfRef(a.doc, a.object("target")), o);
     });
   }
 
