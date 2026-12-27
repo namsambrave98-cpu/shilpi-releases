@@ -1302,7 +1302,7 @@ class Search {
         by.push_back({d, i});
       }
       std::sort(by.begin(), by.end());
-      by.resize(std::min(by.size(), 1 + w.r() % static_cast<std::size_t>(bench_.habit.off)));
+      by.resize(std::min<std::size_t>(by.size(), 1 + w.r() % static_cast<std::size_t>(bench_.habit.off)));
       float box[4] = {1e9f, 1e9f, -1e9f, -1e9f};
       std::vector<char> gone(s.it.size(), 0);
       for (const auto& [d, i] : by) {
