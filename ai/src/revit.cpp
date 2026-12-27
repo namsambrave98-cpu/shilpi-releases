@@ -100,8 +100,6 @@ void importCommand(CommandContext& c) {
   std::unique_ptr<link::LapinEngine> lapin = link::commandEngine();
   if (!lapin) throw std::runtime_error("open the BIM screen first, so that Lapin is running");
   c.print(importRevit(*lapin, unquoted(c.text(0))));
-  // One Undo in Shilpi takes the import back on both sides.
-  c.doc().keepBimModelInStep();
   link::commandEngineChanged();
 }
 
@@ -172,7 +170,6 @@ void registerRevitCommands() {
     file.prompt = "Revit file";
     d.inputs = {file};
     d.run = importCommand;
-    d.changesBim = true;
     CommandRegistry::instance().add(std::move(d));
   });
 }

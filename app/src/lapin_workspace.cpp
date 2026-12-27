@@ -104,16 +104,8 @@ void App::readRevit() {
   lapinPage().hide();  // so that what is being done can be seen
   try {
     std::string report;
-    doc_.begin("Import Revit");
-    try {
-      work::run("Reading the Revit file", [&] { report = ai::importRevit(bim_->engine(), path); }, work::Stop::No);
-      doc_.keepBimModelInStep();
-      bimPull();
-    } catch (...) {
-      doc_.rollback();
-      throw;
-    }
-    doc_.commit();
+    work::run("Reading the Revit file", [&] { report = ai::importRevit(bim_->engine(), path); }, work::Stop::No);
+    bimPull();  // the BIM model has its own undo, in this screen
     revitReport_ = report;
   } catch (const std::exception& e) {
     revitReport_ = std::string("The Revit file could not be opened: ") + e.what();
