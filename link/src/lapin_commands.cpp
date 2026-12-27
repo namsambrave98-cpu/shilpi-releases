@@ -1,5 +1,6 @@
 // SendToLapin: walls, slabs and columns drawn in Shilpi become elements of the BIM model.
 #include <akriti/link/lapin.hpp>
+#include <akriti/link/bim_drawings.hpp>
 
 #include <akriti/bim.hpp>
 #include <akriti/bim_view.hpp>
@@ -298,6 +299,7 @@ std::pair<std::function<int()>, std::function<void()>> swapLapinHooks(std::funct
 void registerLapinCommands() {
   static std::once_flag once;
   std::call_once(once, [] {
+    registerBimDrawingCommands();  // task E
     auto& registry = CommandRegistry::instance();
     auto add = [&](const char* name, const char* shortName, const char* help, void (*run)(CommandContext&)) {
       CommandDef d;

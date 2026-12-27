@@ -746,6 +746,7 @@ const std::vector<DraftUi::Panel>& DraftUi::panels(int tab) {
       {"Block", {{"INSERT", "Insert", "INSERT", {}}}, {{"BLOCK", "Create", "BLOCK", {}}, {"REFEDIT", "Edit", "REFEDIT", {}}, {"ATTDEF", "Attribute", "ATTDEF", {}}}, true},
       {"Properties", {{"MATCHPROP", "Match", "MATCHPROP", {}}}, {}, false, 2},
       {"Nesting", {{"NEST", "Nest", "NEST", {}}}, {}},
+      {"BIM", {{"LAYER", "Layers to BIM", "LAYERSTOBIM", {}}}, {}},
       {"Utilities", {{"DIST", "Measure", "DIST", measures}}, {{"SELECTALL", "Select all", "SELECTALL", {}}, {"QSELECT", "Quick select", "QSELECT", {}}, {"FIND", "Find text", "FIND", {}}}},
       {"Clipboard", {{"PASTECLIP", "Paste", "PASTECLIP", {{"PASTECLIP", "Paste", "PASTECLIP", {}}, {"PASTECLIP", "Paste as block", "PASTEBLOCK", {}}, {"PASTECLIP", "Paste to same place", "PASTEORIG", {}}}}},
        {{"COPYCLIP", "Copy", "COPYCLIP", {}}, {"CUTCLIP", "Cut", "CUTCLIP", {}}, {"COPY", "Copy with base point", "COPYBASE", {}}}},
