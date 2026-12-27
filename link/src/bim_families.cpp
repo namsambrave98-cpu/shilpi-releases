@@ -1,9 +1,11 @@
-// Task F (furniture families): families made from 3D. See docs/BIM_FAMILIES.md and the plan
+// Task F (furniture families) and G (doors and windows): families made from 3D. See docs/BIM_FAMILIES.md and the plan
 // "Shilpi and BIM: how the modes should work together".
 #include <akriti/link/bim_families.hpp>
+#include <akriti/link/bim_openings.hpp>
 
 #include <akriti/blocks.hpp>
 #include <akriti/commands.hpp>
+#include <akriti/geometry.hpp>
 #include <akriti/units.hpp>
 
 #include <BRepAdaptor_Curve.hxx>
@@ -85,6 +87,8 @@ const std::vector<std::pair<std::string, std::string>>& types() {
                                                                   {"Sanitary", "IfcSanitaryTerminal"},
                                                                   {"Lighting", "IfcLightFixture"},
                                                                   {"Appliance", "IfcElectricAppliance"},
+                                                                  {"Door", "IfcDoor"},
+                                                                  {"Window", "IfcWindow"},
                                                                   {"Other", "IfcBuildingElementProxy"}};
   return t;
 }
@@ -100,6 +104,8 @@ struct Definition {
   json def;                     // {ifcClass, params, bodies}; null when nothing has a volume
   json symbol = json::array();  // items of the 2D symbol, mm about the insertion point
   int left = 0;                 // surfaces without a volume, which the BIM family goes without
+  double width = 0, height = 0;  // mm, of the solid that cuts the wall (doors and windows)
+  std::string why;               // why there is nothing to send
 };
 
 // The curves of a member, seen from above, as lines of a symbol.
@@ -129,9 +135,14 @@ Definition define(const Document& doc, const Family& f) {
   use.block = BlockRef{};
   use.block->block = f.block->id;
   json bodies = json::array();
+  const bool hole = cutsWalls(f.cls);  // a door or a window: some solid is what it cuts from the wall
+  int solids = 0, cutters = 0;
+  BBox opening;
   for (const Object& o : blocks::members(doc, use, true)) {
     if (o.annotation || o.shape.IsNull()) continue;
     const GeomKind kind = o.kind();
+    const bool cutter = hole && isOpening(doc, o);
+    if (cutter && kind != GeomKind::Solid && kind != GeomKind::Mesh) continue;
     if (kind == GeomKind::Curve) {
       addLines(doc, o, out.symbol);
       continue;
@@ -146,14 +157,24 @@ Definition define(const Document& doc, const Family& f) {
     std::vector<double> metres(t.vertices.size());
     for (std::size_t i = 0; i < metres.size(); ++i) metres[i] = std::round(t.vertices[i] * 1000) / 1e6;
     const std::vector<std::int32_t> corners(t.corners.begin(), t.corners.end());
-    const std::string name = "Body " + std::to_string(bodies.size() + 1);
+    const std::string name = cutter ? "Opening " + std::to_string(++cutters) : "Body " + std::to_string(++solids);
+    if (cutter) opening.add(geom::boundingBox(o.shape));
     const json part = {{"name", name},
                        {"color", "#b9b2a6"},
                        {"v64", base64(metres.data(), metres.size() * sizeof(double))},
                        {"t64", base64(corners.data(), corners.size() * sizeof(std::int32_t))}};
-    bodies.push_back({{"name", name}, {"op", "mesh"}, {"mesh", {{"parts", json::array({part})}}}});
+    json body = {{"name", name}, {"op", "mesh"}, {"mesh", {{"parts", json::array({part})}}}};
+    if (cutter) body["mode"] = "cutter";
+    bodies.push_back(std::move(body));
   }
-  if (!bodies.empty()) out.def = {{"ifcClass", f.cls}, {"params", json::array()}, {"bodies", bodies}};
+  if (!solids) out.why = hole ? "needs a closed solid for its frame or leaf, besides the one that cuts the wall" : "needs a closed solid; nothing picked has a volume";
+  else if (hole && !cutters) out.why = std::string("needs the solid that cuts the wall on the layer ") + kOpeningLayer;
+  else out.def = {{"ifcClass", f.cls}, {"params", json::array()}, {"bodies", bodies}};
+  if (opening.valid()) {
+    const double mm = units::mm(doc);
+    out.width = std::max(opening.max.x - opening.min.x, opening.max.y - opening.min.y) * mm;
+    out.height = (opening.max.z - opening.min.z) * mm;
+  }
   return out;
 }
 
@@ -233,8 +254,13 @@ void writePart(LapinEngine& lapin, const Family& f, Definition d, const std::str
       d.def["planSymbol"] = id;
     }
     d.def["description"] = "From Shilpi family " + f.uid + " " + hash;
+    std::string part = old ? old->id : "";
     if (old) execute(lapin, "studio.updatePart", {{"id", old->id}, {"name", f.block->name}, {"def", d.def}});
-    else execute(lapin, "studio.createPart", {{"name", f.block->name}, {"def", d.def}});
+    else part = execute(lapin, "studio.createPart", {{"name", f.block->name}, {"def", d.def}}).at("id").get<std::string>();
+    // The opening's size, on the type: the door and window schedule reads it there.
+    if (cutsWalls(f.cls))
+      for (const auto& [name, mm] : {std::pair<const char*, double>{kOpeningWidth, d.width}, std::pair<const char*, double>{kOpeningHeight, d.height}})
+        execute(lapin, "element.setParam", {{"ids", {part}}, {"name", name}, {"kind", "length"}, {"value", std::round(mm) / 1000.0}});
     lapin.call("doc.commit", "{}");
   } catch (...) {
     try {
@@ -310,13 +336,23 @@ void makeFamily(CommandContext& c) {
   } else {
     const std::string name = a.text("name");
     if (blocks::find(doc, name)) throw std::runtime_error("there is a block called " + name + " already; choose another name");
+    std::vector<ObjectId> picked;
+    for (auto id : refs) picked.push_back(refObject(id));
+    ObjectId cutter = kNoObject;
+    if (cutsWalls(cls)) {
+      cutter = refObject(a.objects("opening").front());
+      if (std::find(picked.begin(), picked.end(), cutter) == picked.end()) picked.push_back(cutter);
+    }
     std::vector<Object> parts;
-    for (auto id : refs) parts.push_back(*doc.get(refObject(id)));
+    for (auto id : picked) {
+      parts.push_back(*doc.get(id));
+      if (id == cutter) parts.back().layer = openingLayer(doc);
+    }
     Plane base = Plane::worldXY();
     base.origin = a.point("base");
     const LayoutId space = parts.front().space;
     block = blocks::define(doc, name, parts, base);
-    for (auto id : refs) doc.remove(refObject(id));
+    for (auto id : picked) doc.remove(id);
     Object use = blocks::use(doc, block, blocks::onto(base));
     use.space = space;
     c.created.push_back(doc.add(std::move(use)));
@@ -324,8 +360,10 @@ void makeFamily(CommandContext& c) {
   }
   const Family f = *familyOf(blocks::find(doc, block));
   const Definition d = define(doc, f);
-  if (d.def.is_null()) throw std::runtime_error("a family needs a closed solid; nothing picked has a volume");
+  if (d.def.is_null()) throw std::runtime_error("the family " + d.why);
   if (d.left) c.print(std::to_string(d.left) + (d.left == 1 ? " open surface stays" : " open surfaces stay") + " in the 3D family only");
+  if (cutsWalls(cls))
+    c.print("The solid that cuts the wall is on the layer " + std::string(kOpeningLayer) + ", which is off. It should be at least as deep as the wall.");
   c.resultMessage = "Family " + f.block->name + " made. " + toLibrary(c);
 }
 
@@ -354,6 +392,7 @@ void editFamily(CommandContext& c) {
   if (at == kNoObject) at = doc.add(blocks::use(doc, b->id, blocks::onto(Plane::worldXY())));
   const std::string name = b->name;
   blocks::beginEdit(doc, at);
+  if (cutsWalls(familyOf(b)->cls)) c.print(std::string("What it cuts from the wall is on the layer ") + kOpeningLayer + "; turn that layer on to change it.");
   c.resultMessage = "Editing " + name + " in its exact shape. Change it, then run EditFamily again to save.";
 }
 
@@ -411,7 +450,10 @@ void placeFamily(CommandContext& c) {
     ObjectId use;
     std::string part;
     Pose pose;
+    std::string name;  // of a door or window family
+    std::vector<Vec3> opening;
   };
+  std::vector<Cut> cuts;  // doors and windows, new and already there
   std::vector<Todo> todo;
   std::vector<std::string> stays;
   int already = 0;
@@ -420,7 +462,8 @@ void placeFamily(CommandContext& c) {
     const auto o = doc.get(id);
     const std::string label = "#" + std::to_string(id);
     const BlockPtr b = o->block ? blocks::find(doc, o->block->block) : nullptr;
-    if (!familyOf(b)) {
+    const auto family = familyOf(b);
+    if (!family) {
       stays.push_back(label + " is not a copy of a family");
       continue;
     }
@@ -428,16 +471,20 @@ void placeFamily(CommandContext& c) {
     const auto from = o->userText.find(kSourceKey);
     if (element != o->userText.end() && from != o->userText.end() && from->second == std::to_string(id) && inModel.count(element->second)) {
       ++already;
+      if (cutsWalls(family->cls)) cuts.push_back({element->second, {}});  // moved in BIM since, perhaps to another wall
       continue;
     }
     const auto part = parts.find(b->id);
     const auto pose = poseOf(doc, o->block->at);
     if (part == parts.end()) stays.push_back(label + " " + b->name + ": the BIM library does not have this family");
     else if (!pose || o->space != 0) stays.push_back(label + " " + b->name + ": a family keeps its size and stands upright (move, turn or mirror it only)");
-    else todo.push_back({id, part->second.id, *pose});
+    else {
+      todo.push_back({id, part->second.id, *pose, {}, {}});
+      if (cutsWalls(family->cls)) todo.back().name = b->name, todo.back().opening = openingCorners(doc, *o);
+    }
   }
   for (auto& s : stays) c.print(s);
-  if (todo.empty()) throw std::runtime_error(already ? "already in the BIM model" : "nothing to place: pick copies of a family");
+  if (todo.empty() && cuts.empty()) throw std::runtime_error(already ? "already in the BIM model" : "nothing to place: pick copies of a family");
 
   std::vector<std::string> elements;
   lapin.call("doc.begin", json{{"label", "Place families from Shilpi"}}.dump());
@@ -457,6 +504,14 @@ void placeFamily(CommandContext& c) {
                       {"rotation", t.pose.turn},
                       {"mirror", t.pose.mirror}};
       elements.push_back(execute(lapin, "studio.placePart", args).at("id").get<std::string>());
+      if (!t.name.empty()) {
+        execute(lapin, "element.setParam", {{"ids", {elements.back()}}, {"name", kFamilyParam}, {"kind", "text"}, {"value", t.name}});
+        cuts.push_back({elements.back(), t.opening});
+      }
+    }
+    if (!cuts.empty()) {
+      for (auto& line : cutWalls(lapin, cuts)) c.print(line);
+      listOpenings(lapin);
     }
     lapin.call("doc.commit", "{}");
   } catch (...) {
@@ -519,7 +574,7 @@ std::vector<std::string> syncFamilies(LapinEngine& lapin, const Document& doc) {
       try {
         const Definition d = define(doc, f);
         if (d.def.is_null()) {
-          wrong.push_back("Family " + f.block->name + " holds nothing with a volume");
+          wrong.push_back("Family " + f.block->name + " " + d.why);
           continue;
         }
         const std::string hash = hashOf(d.def.dump() + d.symbol.dump());
@@ -547,6 +602,7 @@ void registerFamilyCommands() {
   static std::once_flag once;
   std::call_once(once, [] {
     onBimOpen([](LapinEngine&, Document&) { seen() = {}; });
+    registerOpeningSteps();
     auto& registry = CommandRegistry::instance();
     auto add = [&](CommandDef d) {
       d.group = "BIM";
@@ -557,7 +613,7 @@ void registerFamilyCommands() {
     {
       CommandDef d;
       d.name = "MakeFamily";
-      d.help = "Make a furniture or fixture family from solids or a block; flat curves picked with them become its 2D symbol";
+      d.help = "Make a furniture, fixture, door or window family from solids or a block; flat curves picked with them become its 2D symbol";
       const auto wanted = [](const Object& o) { return o.kind() != GeomKind::Empty && !o.detail && !o.clip; };
       const std::string prompt = "Solids (and 2D symbol curves) or one block for the family";
       d.inputs = {objectsInput(prompt, wanted)};
@@ -570,6 +626,12 @@ void registerFamilyCommands() {
         if (!a.has("type")) {
           InputSpec s = keyed(InputKind::Choice, "type", "Type", types().front().first);
           for (auto& t : types()) s.choices.push_back(t.first);
+          return s;
+        }
+        if (cutsWalls(classOf(a.text("type"))) && !oneUse(a.doc, a.objects("obj")) && !a.has("opening")) {
+          InputSpec s = keyed(InputKind::Objects, "opening", "The solid that cuts the wall");
+          s.filter = [](const Object& o) { return o.kind() == GeomKind::Solid || o.kind() == GeomKind::Mesh; };
+          s.fresh = true;  // never the first of what was already picked
           return s;
         }
         return std::nullopt;
