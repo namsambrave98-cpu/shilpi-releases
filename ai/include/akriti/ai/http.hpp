@@ -4,6 +4,7 @@
 #pragma once
 
 #include <atomic>
+#include <cstddef>
 #include <string>
 #include <utility>
 #include <vector>
@@ -14,6 +15,7 @@ struct HttpRequest {
   std::string url;
   std::string body;  // empty: GET
   std::vector<std::pair<std::string, std::string>> headers;
+  std::size_t most = 128u << 20;  // the longest answer taken
 };
 struct HttpReply {
   int status = 0;     // 0: no answer; error says why

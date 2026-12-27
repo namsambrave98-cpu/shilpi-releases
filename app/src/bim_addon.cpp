@@ -25,16 +25,15 @@ namespace ak::app {
 namespace fs = std::filesystem;
 
 namespace {
-// One thing that can be got: where it is published, and how it is told from another zip.
+// The library: where it is published, and how it is told from another zip.
 struct Package {
-  const char* url;     // published with Shilpi's releases, under a tag of its own so that it can change without a new Shilpi
+  const char* url;     // a file of the release this version of Shilpi came from
   const char* folder;  // its folder, in the settings folder when downloaded
   const char* marker;  // a file that is always in it
   const char* what;
 };
-constexpr Package kAddon{"https://github.com/namsambrave98-cpu/shilpi-releases/releases/download/bim-addon/Shilpi-BIM-win-x64.zip",
-                         "bim", "Lapin/Lapin.exe", "add-on"};
-constexpr Package kLibrary{"https://github.com/namsambrave98-cpu/shilpi-releases/releases/download/bim-library/Shilpi-BIM-library.zip",
+constexpr Package kLibrary{"https://github.com/namsambrave98-cpu/shilpi-releases/releases/download/v" AKRITI_APP_VERSION
+                           "/Shilpi-BIM-library.zip",
                            "bim-library", "CREDITS.md", "library"};
 
 // Runs one of Windows' own tools (System32) without a window; false unless it ends well.
@@ -157,18 +156,13 @@ void offerPackage(PackageJob& j, const Package& p, const char* title) {
 constexpr ImGuiWindowFlags kOfferFlags = ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings;
 }  // namespace
 
-BimAddon::BimAddon() : job_(std::make_unique<PackageJob>()) {}
-BimAddon::~BimAddon() = default;
-
-bool BimAddon::draw() {
-  const bool installed = job_->finished();
-  if (!shown_) return installed;
+void BimAddon::draw() {
+  if (!shown_) return;
   if (ImGui::Begin("Full BIM", &shown_, kOfferFlags)) {
-    ImGui::TextUnformatted("The full BIM screen is an add-on (Lapin, free and open source).");
-    offerPackage(*job_, kAddon, "The BIM add-on");
+    ImGui::TextUnformatted("The full BIM screen (Lapin, free and open source) was left out when Shilpi was installed.");
+    ImGui::TextUnformatted("To add it, close Shilpi, run its setup again and tick BIM.");
   }
   ImGui::End();
-  return installed;
 }
 
 BimLibrary::BimLibrary() : job_(std::make_unique<PackageJob>()) {}
@@ -210,9 +204,7 @@ void BimLibrary::draw() {
 #else
 
 struct PackageJob {};
-BimAddon::BimAddon() = default;
-BimAddon::~BimAddon() = default;
-bool BimAddon::draw() { return false; }
+void BimAddon::draw() {}
 BimLibrary::BimLibrary() = default;
 BimLibrary::~BimLibrary() = default;
 void BimLibrary::draw() {}

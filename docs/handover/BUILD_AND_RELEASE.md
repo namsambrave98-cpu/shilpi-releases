@@ -60,13 +60,19 @@ Developer account. Intel Macs are not built.
 
 ## Publishing a release (needs the owner's yes)
 
-1. Raise the version in `CMakeLists.txt` and `vcpkg.json`; update `CHANGELOG.md` and the zip notes in
-   `packaging/windows/zip/`.
-2. Build both kinds and test. Note the source commit in `docs/handover/BRANCHES.md`.
-3. On this repository (`shilpi-releases`) create release `vX.Y.Z` with both setups, both update lists
-   and the OpenCASCADE patch (LGPL). Leave "pre-release" off.
+1. Raise the version in `CMakeLists.txt` and `vcpkg.json`; update `CHANGELOG.md`, the zip notes in
+   `packaging/windows/zip/` and `docs/release-notes-X.Y.Z.md`.
+2. Push a branch `release/X.Y.Z`: **Release build** makes the two setups (BIM and the Revit reader inside, with a
+   box to leave them out) and tries the box in Wine. Run **Mac app** on the same branch for the disk image.
+3. Put the run numbers in `.github/workflows/release-draft.yml` and push it to `release/draft`. That makes a
+   **draft** with everything, which only people with write access see.
+4. Try the draft's setups on real PCs. Note the source commit in `docs/handover/BRANCHES.md`.
+5. The owner opens the draft under Releases, keeps "Set as the latest release" ticked and "pre-release" off, and
+   presses **Publish release**. It must carry both setups, both update lists, the OpenCASCADE patch (LGPL) and the
+   BIM library zip with its `.sha256` (Shilpi fetches it from its own version's release).
    **Installed copies trust these files:** anyone with write access here can publish an update.
-4. Installed copies (0.3.0 on) read `releases/latest/download/latest.json` (or `latest-surface.json`)
-   and offer the update under Help > Check for updates. Copies older than 0.3.0 need the setup once.
+6. Installed copies read `releases/latest/download/latest.json` (or `latest-surface.json`) and offer the update
+   under Help > Check for updates. Copies older than 0.3.0 need the setup once. Copies up to 0.5.1 cannot fetch a
+   setup past 128 MB: their lists leave the size out (`OMIT_SIZE=1`) so that the note saying so is shown.
 
 Setup names: `Shilpi-Setup-X.Y.Z-Intel-AMD.exe`, `Shilpi-Setup-X.Y.Z-Surface.exe`.

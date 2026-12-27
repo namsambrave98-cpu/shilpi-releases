@@ -8,6 +8,11 @@
 # Get the pieces with tools/release/build_occt_x64.sh (x64) or tools/build_windows_arm64.sh (arm64).
 # Needs: cmake, ninja, zip, nsis, python3, the .NET 8 SDK (DWG helper and Grasshopper plug-in),
 # and for x64 g++-mingw-w64-x86-64-posix.
+# A release carries BIM, which the setup lets the person leave out. Set both of these for that:
+#   BIM_ADDON_ZIP  Shilpi-BIM-win-x64.zip from a "BIM add-on" run (Lapin)
+#   RVT_DIR        the Revit reader for this kind: shilpi-rvt.exe and a licenses/ folder
+# OMIT_SIZE=1 leaves the size out of the update list: copies up to 0.5.1 refuse a list with a size
+# past 128 MB without showing its note.
 # Nothing is uploaded anywhere. docs/handover/BUILD_AND_RELEASE.md says how a release is published.
 set -euo pipefail
 kind=${1:?x64 or arm64}
@@ -82,6 +87,16 @@ for f in "$A"/bin/*.exe "$A"/bin/libTK*.dll "$A"/bin/libstdc++-6.dll; do
   [ -f "$f" ] && $STRIP --strip-unneeded "$f"
 done
 cp "$WORK/dwg-$kind/akriti-dwg.exe" "$A/bin/shilpi-dwg.exe"
+if [ -n "${BIM_ADDON_ZIP:-}" ]; then
+  : "${RVT_DIR:?set RVT_DIR to the Revit reader built for this kind}"
+  mkdir "$A/bim"
+  # Windows made that zip with backslashes in its names: unzip says so (exit 1) and reads it right.
+  unzip -q "$BIM_ADDON_ZIP" -d "$A/bim" || [ $? = 1 ]
+  test -f "$A/bim/Lapin/Lapin.exe"
+  cp "$RVT_DIR/shilpi-rvt.exe" "$A/bin/"
+  cp -r "$RVT_DIR/licenses" "$L/shilpi-rvt"
+  cp "$SRC/tools/rvt/NOTICE" "$SRC/tools/rvt/LICENSE-APACHE-2.0" "$L/shilpi-rvt/"
+fi
 note=README-Windows.txt; [ $kind = x64 ] || note=README-Windows-ARM64.txt
 cp "$SRC/packaging/windows/zip/$note" "$A/"
 git -C "$SRC" rev-parse --short HEAD > "$A/share/shilpi/commit.txt"
@@ -90,8 +105,9 @@ mkdir -p "$OUT"; zip=$OUT/Shilpi-windows-$kind.zip
 rm -f "$zip"; (cd "$W" && zip -qr6 "$zip" Shilpi)
 sh "$SRC/packaging/windows/make_setup.sh" "$zip" "$VERSION" "$OUT/$setup"
 if [ -n "$BASE" ]; then
-  printf '{\n  "version": "%s",\n  "url": "%s/download/v%s/%s",\n  "sha256": "%s",\n  "size": %s,\n  "notes": "%s"\n}\n' \
-    "$VERSION" "$BASE" "$VERSION" "$setup" "$(sha256sum "$OUT/$setup" | cut -d' ' -f1)" "$(stat -c %s "$OUT/$setup")" \
+  size="\"size\": $(stat -c %s "$OUT/$setup"),"; [ -z "${OMIT_SIZE:-}" ] || size=
+  printf '{\n  "version": "%s",\n  "url": "%s/download/v%s/%s",\n  "sha256": "%s",\n  %s\n  "notes": "%s"\n}\n' \
+    "$VERSION" "$BASE" "$VERSION" "$setup" "$(sha256sum "$OUT/$setup" | cut -d' ' -f1)" "$size" \
     "$(printf %s "${NOTES:-}" | tr -d '\n\r' | sed 's/["\\]/\\&/g')" > "$OUT/$list"
 fi
 (cd "$OUT" && sha256sum Shilpi-windows-*.zip > SHA256SUMS.txt)

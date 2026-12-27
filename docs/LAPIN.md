@@ -52,7 +52,7 @@ Windows only. On a Surface the Intel/AMD build runs under Windows' emulation.
 file with BIMCraft's reader and writes IFC; Lapin imports that and `mep.convertToRuns` turns straight pipes,
 ducts and cables into MEP runs. The file's levels replace the model's empty ones. `.rfa` families are not taken.
 Shilpi looks for the reader beside its own program, then in the add-on's folder; `SHILPI_RVT` names one.
-The setups do not carry it yet: `.github/workflows/rvt.yml` builds it.
+The setups carry it, inside the part that can be unticked (`.github/workflows/release-build.yml` builds it).
 
 Only part of a Revit file is read, and what is left out is listed after the import.
 
@@ -66,10 +66,12 @@ Autodesk's terms. Shipping it is the owner's decision.
 Every Monday the workflow tries the newest Lapin when it has moved past `lapin-addon/PIN` and lists what is
 new in the run's summary. To accept it, put that commit in `PIN` and publish the new add-on.
 
-## Publishing the add-on (needs the owner's yes)
+## In the setups
 
-Create a release tagged `bim-addon` with `Shilpi-BIM-win-x64.zip` and `.sha256` from the workflow run.
-Until then "Download and install" says it is not published; "Install from a zip file" works.
+Both setups carry Lapin and the Revit reader, ticked, with a box to leave them out (`packaging/windows/shilpi.nsi`;
+`/NOBIM` and `/BIM` do the same for a silent setup). `release-build.yml` takes the add-on zip from a "BIM add-on" run
+named in `ADDON_RUN`: when `lapin-addon/` or its `PIN` changes, run that workflow and put the new run there.
+Nothing is published as an add-on of its own.
 
 ## Not tested
 

@@ -42,4 +42,10 @@ TEST_CASE("update: only a safe, complete update list is used") {
   CHECK_FALSE(readManifest("not json", u, why));
   CHECK_FALSE(readManifest("[1,2]", u, why));
   CHECK_FALSE(readManifest("{\"version\":2}", u, why));
+  // A setup carries BIM: well past the 128 MB that other answers stop at.
+  auto sized = [&](const std::string& size) {
+    return "{\"version\":\"0.7.0\",\"url\":\"https://example.com/s.exe\",\"sha256\":\"" + sum + "\",\"size\":" + size + "}";
+  };
+  CHECK(readManifest(sized("170000000"), u, why));
+  CHECK_FALSE(readManifest(sized("600000000"), u, why));
 }

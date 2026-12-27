@@ -5,7 +5,8 @@
 ; Installs for the current user only, so no administrator password is asked for.
 ;   setup.exe /S          install without windows      (exit 0 ok, 2 app still open, 3 wrong Windows)
 ;   setup.exe /S /D=C:\x  ... into another folder
-;   setup.exe /UPDATE     used by Shilpi itself: no questions, then opens Shilpi again
+;   setup.exe /NOBIM      leave BIM out, or take it out  (/BIM puts it back; neither: as last time)
+;   setup.exe /UPDATE     used by Shilpi itself: asks only whether to have BIM, then opens Shilpi again
 Unicode true
 Target amd64-unicode
 SetCompressor /SOLID lzma
@@ -20,6 +21,7 @@ ManifestDPIAware true
 !include "x64.nsh"
 !include "WinVer.nsh"
 !include "FileFunc.nsh"
+!include "Sections.nsh"
 
 !define APP "Shilpi"
 !define UNKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APP}"
@@ -40,7 +42,8 @@ VIAddVersionKey "LegalCopyright" "Apache License 2.0"
 
 Var Updating
 
-; Every page is skipped when the app updates itself; only the progress bar shows.
+; Every page but the choice of parts is skipped when the app updates itself, so that BIM can be
+; unticked (or ticked again) then too.
 !macro SkipWhenUpdating
   !define MUI_PAGE_CUSTOMFUNCTION_PRE SkipIfUpdating
 !macroend
@@ -52,8 +55,24 @@ FunctionEnd
 
 !insertmacro SkipWhenUpdating
 !insertmacro MUI_PAGE_WELCOME
-!insertmacro SkipWhenUpdating
+!ifdef HAS_BIM
+  !define MUI_COMPONENTSPAGE_NODESC
+  !define MUI_COMPONENTSPAGE_TEXT_TOP "Tick BIM to have the BIM screen and Revit file opening; untick it to leave them out."
+  !define MUI_PAGE_CUSTOMFUNCTION_SHOW ShowParts
+!else
+  !insertmacro SkipWhenUpdating
+!endif
 !insertmacro MUI_PAGE_COMPONENTS
+!ifdef HAS_BIM
+Function ShowParts
+  ${If} $Updating == 1
+    GetDlgItem $0 $HWNDPARENT 1
+    SendMessage $0 ${WM_SETTEXT} 0 "STR:Update"
+    GetDlgItem $0 $HWNDPARENT 3  ; Back: there is no page before this one in an update
+    ShowWindow $0 0
+  ${EndIf}
+FunctionEnd
+!endif
 !insertmacro SkipWhenUpdating
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
@@ -110,6 +129,9 @@ Function ${un}WaitForClose
     StrCpy $0 "akriti-dwg.exe"
     Call ${un}IsOpen
     IntOp $4 $4 + $1
+    StrCpy $0 "..\bim\Lapin\Lapin.exe"
+    Call ${un}IsOpen
+    IntOp $4 $4 + $1
     ${If} $4 == 0
       Return
     ${EndIf}
@@ -128,6 +150,79 @@ FunctionEnd
 !macroend
 !insertmacro WaitForClose ""
 !insertmacro WaitForClose "un."
+
+Section "${APP}" SecApp
+  SectionIn RO
+  Call WaitForClose
+  ; An earlier version is taken out first, so no old file is left behind. Only files
+  ; that setup itself put there are removed; anything else in the folder stays.
+  ${If} ${FileExists} "$INSTDIR\Uninstall.exe"
+    ReadRegStr $R0 HKCU "Software\${APP}" "InstallDir"
+    ${If} $R0 == $INSTDIR
+      ExecWait '"$INSTDIR\Uninstall.exe" /S /KEEP _?=$INSTDIR' $R1
+      ${If} $R1 <> 0
+        SetErrorLevel 2
+        Abort "The earlier version could not be removed."
+      ${EndIf}
+    ${EndIf}
+  ${EndIf}
+  !include "files.nsh"
+!ifdef HAS_BIM
+  ; BIM that was here goes first, whether a setup put it there or Shilpi downloaded it: the part
+  ; below puts this version's in, and unticking it leaves none. Only a folder holding Lapin is taken.
+  ${If} ${FileExists} "$INSTDIR\bim\Lapin\Lapin.exe"
+    RMDir /r "$INSTDIR\bim"
+  ${EndIf}
+  ${If} ${FileExists} "$LOCALAPPDATA\Akriti\bim\Lapin\Lapin.exe"
+    RMDir /r "$LOCALAPPDATA\Akriti\bim"
+  ${EndIf}
+  Delete "$INSTDIR\bin\shilpi-rvt.exe"
+  WriteRegStr HKCU "Software\${APP}" "BIM" "0"
+!endif
+  SetOutPath "$INSTDIR"
+  WriteUninstaller "$INSTDIR\Uninstall.exe"
+  WriteRegStr HKCU "Software\${APP}" "InstallDir" "$INSTDIR"
+  WriteRegStr HKCU "Software\${APP}" "Version" "${VERSION}"
+  WriteRegStr HKCU "${UNKEY}" "DisplayName" "${APP}"
+  WriteRegStr HKCU "${UNKEY}" "DisplayVersion" "${VERSION}"
+  WriteRegStr HKCU "${UNKEY}" "Publisher" "${APP}"
+  WriteRegStr HKCU "${UNKEY}" "DisplayIcon" "$INSTDIR\bin\${EXE}"
+  WriteRegStr HKCU "${UNKEY}" "InstallLocation" "$INSTDIR"
+  WriteRegStr HKCU "${UNKEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
+  WriteRegStr HKCU "${UNKEY}" "QuietUninstallString" '"$INSTDIR\Uninstall.exe" /S'
+  WriteRegDWORD HKCU "${UNKEY}" "NoModify" 1
+  WriteRegDWORD HKCU "${UNKEY}" "NoRepair" 1
+  SetOutPath "$INSTDIR\bin"
+  CreateShortcut "$SMPROGRAMS\${APP}.lnk" "$INSTDIR\bin\${EXE}"
+  SetOutPath "$INSTDIR"
+SectionEnd
+
+!ifdef HAS_BIM
+; Lapin, the BIM screen, and the reader that opens Revit files into it.
+Section "BIM and Revit files" SecBim
+  !include "bimfiles.nsh"
+  SetOutPath "$INSTDIR"
+  WriteRegStr HKCU "Software\${APP}" "BIM" "1"
+SectionEnd
+!endif
+
+Section "Desktop shortcut" SecDesktop
+  ; An update leaves the desktop as the person has it.
+  ${If} $Updating == 0
+    SetOutPath "$INSTDIR\bin"
+    CreateShortcut "$DESKTOP\${APP}.lnk" "$INSTDIR\bin\${EXE}"
+    SetOutPath "$INSTDIR"
+  ${EndIf}
+SectionEnd
+
+Section "Open .ish and .akr files with ${APP}" SecFiles
+  WriteRegStr HKCU "Software\Classes\.ish" "" "${APP}.Model"
+  WriteRegStr HKCU "Software\Classes\.akr" "" "${APP}.Model"
+  WriteRegStr HKCU "Software\Classes\${APP}.Model" "" "${APP} model"
+  WriteRegStr HKCU "Software\Classes\${APP}.Model\DefaultIcon" "" "$INSTDIR\bin\${EXE},0"
+  WriteRegStr HKCU "Software\Classes\${APP}.Model\shell\open\command" "" '"$INSTDIR\bin\${EXE}" "%1"'
+  System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
+SectionEnd
 
 Function .onInit
   StrCpy $Updating 0
@@ -151,61 +246,34 @@ Function .onInit
     Quit
   ${EndIf}
 !endif
+!ifdef HAS_BIM
+  ; BIM is ticked unless it was left out last time, or /NOBIM says so.
+  ReadRegStr $R2 HKCU "Software\${APP}" "BIM"
+  ClearErrors
+  ${GetOptions} $R0 "/BIM" $R1
+  ${IfNot} ${Errors}
+    StrCpy $R2 "1"
+  ${EndIf}
+  ClearErrors
+  ${GetOptions} $R0 "/NOBIM" $R1
+  ${IfNot} ${Errors}
+    StrCpy $R2 "0"
+  ${EndIf}
+  ${If} $R2 == "0"
+    !insertmacro UnselectSection ${SecBim}
+  ${EndIf}
+  ${If} $Updating == 1  ; the shortcut and file types stay as they are: only BIM is asked about
+    SectionSetText ${SecDesktop} ""
+    SectionSetText ${SecFiles} ""
+  ${EndIf}
+!endif
 FunctionEnd
 
-Section "${APP}" SecApp
-  SectionIn RO
-  Call WaitForClose
-  ; An earlier version is taken out first, so no old file is left behind. Only files
-  ; that setup itself put there are removed; anything else in the folder stays.
-  ${If} ${FileExists} "$INSTDIR\Uninstall.exe"
-    ReadRegStr $R0 HKCU "Software\${APP}" "InstallDir"
-    ${If} $R0 == $INSTDIR
-      ExecWait '"$INSTDIR\Uninstall.exe" /S /KEEP _?=$INSTDIR' $R1
-      ${If} $R1 <> 0
-        SetErrorLevel 2
-        Abort "The earlier version could not be removed."
-      ${EndIf}
-    ${EndIf}
-  ${EndIf}
-  !include "files.nsh"
-  SetOutPath "$INSTDIR"
-  WriteUninstaller "$INSTDIR\Uninstall.exe"
-  WriteRegStr HKCU "Software\${APP}" "InstallDir" "$INSTDIR"
-  WriteRegStr HKCU "Software\${APP}" "Version" "${VERSION}"
-  WriteRegStr HKCU "${UNKEY}" "DisplayName" "${APP}"
-  WriteRegStr HKCU "${UNKEY}" "DisplayVersion" "${VERSION}"
-  WriteRegStr HKCU "${UNKEY}" "Publisher" "${APP}"
-  WriteRegStr HKCU "${UNKEY}" "DisplayIcon" "$INSTDIR\bin\${EXE}"
-  WriteRegStr HKCU "${UNKEY}" "InstallLocation" "$INSTDIR"
-  WriteRegStr HKCU "${UNKEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
-  WriteRegStr HKCU "${UNKEY}" "QuietUninstallString" '"$INSTDIR\Uninstall.exe" /S'
-  WriteRegDWORD HKCU "${UNKEY}" "NoModify" 1
-  WriteRegDWORD HKCU "${UNKEY}" "NoRepair" 1
+; After every part, so that the size in Settings > Apps counts them all.
+Section "-size"
   ${GetSize} "$INSTDIR" "/S=0K" $R0 $R1 $R2
   IntFmt $R0 "0x%08X" $R0
   WriteRegDWORD HKCU "${UNKEY}" "EstimatedSize" "$R0"
-  SetOutPath "$INSTDIR\bin"
-  CreateShortcut "$SMPROGRAMS\${APP}.lnk" "$INSTDIR\bin\${EXE}"
-  SetOutPath "$INSTDIR"
-SectionEnd
-
-Section "Desktop shortcut" SecDesktop
-  ; An update leaves the desktop as the person has it.
-  ${If} $Updating == 0
-    SetOutPath "$INSTDIR\bin"
-    CreateShortcut "$DESKTOP\${APP}.lnk" "$INSTDIR\bin\${EXE}"
-    SetOutPath "$INSTDIR"
-  ${EndIf}
-SectionEnd
-
-Section "Open .ish and .akr files with ${APP}" SecFiles
-  WriteRegStr HKCU "Software\Classes\.ish" "" "${APP}.Model"
-  WriteRegStr HKCU "Software\Classes\.akr" "" "${APP}.Model"
-  WriteRegStr HKCU "Software\Classes\${APP}.Model" "" "${APP} model"
-  WriteRegStr HKCU "Software\Classes\${APP}.Model\DefaultIcon" "" "$INSTDIR\bin\${EXE},0"
-  WriteRegStr HKCU "Software\Classes\${APP}.Model\shell\open\command" "" '"$INSTDIR\bin\${EXE}" "%1"'
-  System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
 SectionEnd
 
 ; The Sketch screen draws with Microsoft's WebView2, part of Windows 11 and most

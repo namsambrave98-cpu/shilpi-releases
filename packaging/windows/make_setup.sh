@@ -1,5 +1,6 @@
 #!/bin/sh
 # make_setup.sh <app folder or Windows .zip> <version> <output setup.exe> [licences folder]
+# A bim/ folder in it (Lapin), with bin/shilpi-rvt.exe, becomes the part of the setup that can be unticked.
 # Works for both Windows builds: x64 (Intel and AMD) and ARM64 (Surface Pro 11 and the like).
 # The app folder holds bin/ and share/, as `cmake --install` or the test zip lays it out.
 # Needs: nsis, unzip.
@@ -28,14 +29,24 @@ case $(file -b "$W/app/bin/$EXE") in
   *) echo "$EXE is neither an x64 nor an ARM64 program"; exit 1 ;;
 esac
 (cd "$W/app" && find . -mindepth 1 -type d | sed 's|^\./||' | sort) > "$W/dirs"
+# The lines that install one folder's own files.
+folder() {
+  printf 'SetOutPath "$INSTDIR\\%s"\n' "$(printf '%s' "$1" | tr / '\\')"
+  (cd "$W/app/$1" && find . -maxdepth 1 -type f ! -name shilpi-rvt.exe | sed 's|^\./||' | sort) | while IFS= read -r f; do echo "File \"$W/app/$1/$f\""; done
+}
 {
   echo 'SetOutPath "$INSTDIR"'
   (cd "$W/app" && find . -maxdepth 1 -type f | sed 's|^\./||' | sort) | while IFS= read -r f; do echo "File \"$W/app/$f\""; done
-  while IFS= read -r d; do
-    printf 'SetOutPath "$INSTDIR\\%s"\n' "$(printf '%s' "$d" | tr / '\\')"
-    (cd "$W/app/$d" && find . -maxdepth 1 -type f | sed 's|^\./||' | sort) | while IFS= read -r f; do echo "File \"$W/app/$d/$f\""; done
-  done < "$W/dirs"
+  grep -Ev '^bim(/|$)' "$W/dirs" | while IFS= read -r d; do folder "$d"; done
 } > "$W/files.nsh"
+BIM=
+if [ -f "$W/app/bim/Lapin/Lapin.exe" ]; then
+  BIM=1
+  {
+    if [ -f "$W/app/bin/shilpi-rvt.exe" ]; then printf 'SetOutPath "$INSTDIR\\bin"\nFile "%s"\n' "$W/app/bin/shilpi-rvt.exe"; fi
+    grep -E '^bim(/|$)' "$W/dirs" | while IFS= read -r d; do folder "$d"; done
+  } > "$W/bimfiles.nsh"
+fi
 {
   (cd "$W/app" && find . -type f | sed 's|^\./||' | grep -v '^bim/' | sort) | while IFS= read -r f; do printf 'Delete "$INSTDIR\\%s"\n' "$(printf '%s' "$f" | tr / '\\')"; done
   sort -r "$W/dirs" | while IFS= read -r d; do printf 'RMDir "$INSTDIR\\%s"\n' "$(printf '%s' "$d" | tr / '\\')"; done
@@ -43,5 +54,5 @@ esac
 cp "$HERE/shilpi.nsi" "$W/"
 # The icon, where the builder has it: it is not kept in the public source.
 [ ! -f "$HERE/../../app/win/shilpi.ico" ] || cp "$HERE/../../app/win/shilpi.ico" "$W/"
-(cd "$W" && makensis -V2 -DARCH_$ARCH -DVERSION="$VERSION" -DVERSION4="$VERSION.0" -DEXE="$EXE" ${OLD:+-DOLDEXE="$OLD"} -DOUT="$OUT" shilpi.nsi)
+(cd "$W" && makensis -V2 -DARCH_$ARCH ${BIM:+-DHAS_BIM} -DVERSION="$VERSION" -DVERSION4="$VERSION.0" -DEXE="$EXE" ${OLD:+-DOLDEXE="$OLD"} -DOUT="$OUT" shilpi.nsi)
 ls -l "$OUT"
