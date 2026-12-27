@@ -22,7 +22,6 @@ namespace ak::ai {
 namespace {
 
 namespace fs = std::filesystem;
-using json = nlohmann::json;
 
 #if defined(_WIN32)
 constexpr const char* kReader = "shilpi-rvt.exe";
