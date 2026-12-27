@@ -3,7 +3,10 @@
 // takes effect at once and is kept.
 #include "app.hpp"
 #include "chord.hpp"
+#include "icon_draw.hpp"
 #include "icons3d.hpp"
+#include "motion.hpp"
+#include "ribbon.hpp"
 #include "settings.hpp"
 
 #include <akriti/draft/engine.hpp>
@@ -71,6 +74,16 @@ const std::map<std::string, std::string>& usualNames() {
 }
 
 }  // namespace
+
+// Told to the icons in every frame; it costs nothing while nothing changes.
+void App::iconLook() const {
+  const ImU32 c = iconAccent();
+  const std::uint32_t rgb = (c & 255) << 16 | (c & 0xFF00) | ((c >> 16) & 255);
+  art::setLook(art::Style(iconStyle_), iconInk_ ? rgb : 0);
+  motion::enable(motion_);
+  draft_->named(named_);
+  draft_->ground(lookSolid(look(), false));
+}
 
 ImU32 App::iconAccent() const {
   if (iconInk_ == 1) return lightTheme_ ? IM_COL32(214, 96, 10, 255) : IM_COL32(245, 150, 60, 255);
@@ -255,6 +268,16 @@ void App::optionsWindow() {
       ImGui::TextUnformatted("3D and BIM screens");
       ImGui::SameLine(170 * k);
       if (ImGui::RadioButton("Light", &dark, 0) || (ImGui::SameLine(), ImGui::RadioButton("Dark", &dark, 1))) lightTheme_ = !dark, applyTheme(persona_ != Persona::Draft && lightTheme_), changed = true;
+      ImGui::TextUnformatted("Look of the panels");
+      ImGui::SameLine(170 * k);
+      for (int i = 0; i < kLooks; ++i) {
+        if (i) ImGui::SameLine();
+        changed |= ImGui::RadioButton(lookName(Look(i)), &look_, i);
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("%s", lookTip(Look(i)));
+      }
+      ImGui::TextUnformatted("Movement");
+      ImGui::SameLine(170 * k);
+      changed |= ImGui::Checkbox("Icons grow under the mouse, tabs and screens glide", &motion_);
       ImGui::TextUnformatted("Second colour of the icons");
       ImGui::SameLine(170 * k);
       for (int i = 0; i < 3; ++i) {
@@ -262,19 +285,48 @@ void App::optionsWindow() {
         static const char* names[] = {"Blue", "Orange", "Grey"};
         changed |= ImGui::RadioButton(names[i], &iconInk_, i);
       }
+      // Every style with the same few tools, on the ground they will stand on.
+      ImGui::Spacing();
+      ImGui::TextUnformatted("Style of the icons");
+      const float cell = 30 * k, pad = 8 * k, high = cell + ImGui::GetTextLineHeight() + 3 * pad;
+      const float across = std::floor((ImGui::GetContentRegionAvail().x - pad) / 2);
+      for (int i = 0; i < art::kStyles; ++i) {
+        if (i % 2) ImGui::SameLine(0, pad);
+        const ImVec2 at = ImGui::GetCursorScreenPos();
+        const bool on = iconStyle_ == i;
+        ImGui::PushID(i);
+        if (ImGui::InvisibleButton("style", {across, high})) iconStyle_ = i, changed = true;
+        const bool hot = ImGui::IsItemHovered();
+        ImGui::PopID();
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        dl->AddRectFilled(at, {at.x + across, at.y + high}, ImGui::GetColorU32(hot ? ImGuiCol_FrameBgHovered : ImGuiCol_FrameBg), 6 * k);
+        dl->AddRect(at, {at.x + across, at.y + high}, on ? IM_COL32(217, 115, 26, 255) : ImGui::GetColorU32(ImGuiCol_Border), 6 * k, 0, (on ? 2.f : 1.f) * k);
+        float x = at.x + pad;
+        for (const char* n : {"Loft", "Box", "BooleanDifference", "Trim", "Circle", "Move", "Dim", "Layer"}) {
+          if (x + cell * 0.8f > at.x + across - pad / 2) break;
+          drawIcon3dIn(dl, art::Style(i), n, {x, at.y + pad}, 24 * k, ImGui::GetColorU32(ImGuiCol_Text));
+          x += cell;
+        }
+        dl->AddText({at.x + pad, at.y + 2 * pad + cell * 0.85f}, ImGui::GetColorU32(ImGuiCol_Text), art::styleName(art::Style(i)));
+        if (hot && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("%s", art::styleTip(art::Style(i)));
+      }
+      note("The same style is used on the 3D, BIM and drafting screens.");
       ImGui::Spacing();
       if (int size = int(uiSize_); ImGui::SliderInt("Size of everything (%)", &size, 70, 200)) uiSize_ = size;
       changed |= ImGui::IsItemDeactivatedAfterEdit();
       note("The size changes the next time " AK_APP_NAME " opens. The toolbars have a size of their own under Toolbars.");
+      ImGui::SeparatorText("Toolbars");
+      if (ImGui::RadioButton("Ribbon with the tools' names", named_) && !named_) namedLayout(true);
+      if (ImGui::RadioButton("Classic toolbars, pictures alone", !named_) && named_) namedLayout(false);
       ImGui::SeparatorText("Show");
       changed |= ImGui::Checkbox("Menus", &menus_);
       changed |= ImGui::Checkbox("Tools on the left", &leftBar_);
       changed |= ImGui::Checkbox("Panels on the right", &rightBar_);
       changed |= ImGui::Checkbox("Object snap bar", &snapBar_);
       changed |= ImGui::Checkbox("Viewport tabs", &viewTabs_);
-      double rows = cmdRows_;
-      number("Lines of history above the command box", rows, 1, 20);
-      cmdRows_ = std::round(rows);
+      double rows = historyRows();
+      number("Lines of history above the command box", rows, 0, 20);
+      if (std::round(rows) != historyRows()) cmdRows_ = std::round(rows);
       changed |= prefPage(page, k);
     } else if (page == "View") {
       ImGui::SeparatorText("Graphics");
@@ -623,7 +675,7 @@ void App::toolbarsPage(float k) {
   ImGui::PopStyleColor();
   ImGui::Checkbox("The left side follows the picked tab", &l.follow);
   ImGui::Checkbox("Lock toolbars, so that nothing is dragged by accident", &l.locked);
-  if (const std::string tab = tabOf(bar->name); !tab.empty()) ImGui::TextDisabled("Shows on the left while the %s tab is picked.", tab.c_str());
+  if (const std::string tab = tabOf(bar->name, l.named); !tab.empty()) ImGui::TextDisabled("Shows on the left while the %s tab is picked.", tab.c_str());
   if (!standard) {
     static std::string name, of;
     if (of != bar->name) of = name = bar->name;
@@ -662,7 +714,10 @@ void App::toolbarsPage(float k) {
   if (editTool_ >= 0 && editTool_ < int(bar->tools.size())) {
     Tool& t = bar->tools[std::size_t(editTool_)];
     const Tool was = t;
-    if (t.gap()) ImGui::TextUnformatted("A gap between buttons");
+    if (t.gap() && l.named) {
+      ImGui::SetNextItemWidth(200 * k);
+      ImGui::InputTextWithHint("title of the group", "None", &t.tip);
+    } else if (t.gap()) ImGui::TextUnformatted("A gap between buttons");
     else {
       drawIcon3d(ImGui::GetWindowDrawList(), t.icon.empty() ? t.left : t.icon, ImGui::GetCursorScreenPos(), 44 * k, ImGui::GetColorU32(ImGuiCol_Text), iconAccent());
       ImGui::Dummy({50 * k, 44 * k});
@@ -676,6 +731,12 @@ void App::toolbarsPage(float k) {
       ImGui::SameLine();
       ImGui::SetNextItemWidth(170 * k);
       ImGui::InputTextWithHint("words", "what it says under the mouse", &t.tip);
+      if (l.named) {
+        ImGui::SetNextItemWidth(150 * k);
+        ImGui::InputTextWithHint("name", toolName(t.left, bar->name).c_str(), &t.name);
+        ImGui::SameLine();
+        ImGui::Checkbox("Large", &t.big);
+      }
       if (ImGui::TreeNode("Relatives, behind its small triangle")) {
         static std::string text;
         static std::pair<std::string, int> of;

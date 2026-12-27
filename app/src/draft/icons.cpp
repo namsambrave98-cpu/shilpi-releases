@@ -1,4 +1,5 @@
 #include "icons.hpp"
+#include "../icon_draw.hpp"
 
 #include <cmath>
 #include <cstdlib>
@@ -210,8 +211,18 @@ const std::unordered_map<std::string, const char*>& table() {
 
 bool hasIcon(const char* n) { return table().count(n) > 0; }
 
-void drawIcon(ImDrawList* dl, const char* name, ImVec2 o, float size, ImU32 ink, ImU32 accent, ImU32 wash) {
-  if (auto it = table().find(name); it != table().end()) drawIconText(dl, it->second, o, size, ink, accent, wash);
+const char* iconLetters(const char* name) {
+  const auto it = table().find(name);
+  return it == table().end() ? nullptr : it->second;
+}
+
+void drawIcon(ImDrawList* dl, const char* name, ImVec2 o, float size, ImU32 ink, ImU32 accent) {
+  const char* old = iconLetters(name);
+  if (!art::draw(dl, art::draftDrawing(name), old, o, size, ink) && old) drawIconText(dl, old, o, size, ink, accent);
+}
+
+void drawMark(ImDrawList* dl, const char* name, ImVec2 o, float size, ImU32 ink, ImU32 accent) {
+  if (const char* s = iconLetters(name)) drawIconText(dl, s, o, size, ink, accent);
 }
 
 void drawIconText(ImDrawList* dl, const char* s, ImVec2 o, float size, ImU32 ink, ImU32 accent, ImU32 wash) {

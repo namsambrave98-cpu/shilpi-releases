@@ -1,11 +1,16 @@
 #include "ui.hpp"
 
 #include "icons.hpp"
+#include "../tool_text.hpp"
+#include "../toolbars.hpp"
 #include "../chord.hpp"
 
 #include <akriti/units.hpp>
 #include <akriti/version.hpp>
 
+#include "../glass.hpp"
+#include "../icon_draw.hpp"
+#include "../motion.hpp"
 #include <imgui_internal.h>
 
 #include <algorithm>
@@ -20,7 +25,8 @@ namespace ak::app {
 using namespace ak::draft;
 
 namespace {
-constexpr ImU32 kBar = IM_COL32(38, 43, 51, 255), kPanel = IM_COL32(48, 54, 63, 255), kLine = IM_COL32(28, 32, 38, 255), kInk = IM_COL32(222, 227, 233, 255),
+ImU32 kBar = IM_COL32(38, 43, 51, 255), kPanel = IM_COL32(48, 54, 63, 255), kLine = IM_COL32(28, 32, 38, 255);   // thinner on glass
+constexpr ImU32 kInk = IM_COL32(222, 227, 233, 255),
                 kDim = IM_COL32(150, 158, 168, 255), kAccent = IM_COL32(86, 170, 255, 255), kHover = IM_COL32(70, 82, 98, 255), kOn = IM_COL32(44, 92, 140, 255);
 const ImGuiWindowFlags kFixed = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoNav;
 
@@ -36,7 +42,7 @@ struct FixedWindow {
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, pad);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowMinSize, {1, 1});
     ImGui::PushStyleColor(ImGuiCol_WindowBg, bg);
-    ImGui::Begin(id, nullptr, kFixed | ImGuiWindowFlags_NoScrollWithMouse);
+    beginPinned(id, nullptr, kFixed | ImGuiWindowFlags_NoScrollWithMouse);
   }
   ~FixedWindow() {
     ImGui::End();
@@ -400,6 +406,10 @@ void DraftUi::request(const UiRequest& r) {
 
 // ---- frame ----------------------------------------------------------------------------------------------------
 
+void DraftUi::ground(float solid) {
+  for (ImU32* c : {&kBar, &kPanel, &kLine}) *c = (*c & ~IM_COL32_A_MASK) | (ImU32(solid * 255) << IM_COL32_A_SHIFT);
+}
+
 void DraftUi::frame() {
   // Boxes that take lengths (properties, styles) accept a unit, as the command line does.
   struct Unit {
@@ -409,7 +419,7 @@ void DraftUi::frame() {
   const ImGuiViewport* vp = ImGui::GetMainViewport();
   ImGuiIO& io = ImGui::GetIO();
   io.ConfigFlags &= ~ImGuiConfigFlags_NavEnableKeyboard;     // Space and arrows belong to the command line
-  ui_ = ImGui::GetFontSize() / 15.0f;
+  ui_ = ImGui::GetFontSize() / 17.0f;
   bool live = io.MouseDelta.x != 0 || io.MouseDelta.y != 0 || io.MouseWheel != 0 || io.InputQueueCharacters.Size > 0 || ImGui::IsAnyMouseDown() || active_ == 0;
   for (int k = ImGuiKey_NamedKey_BEGIN; k < ImGuiKey_NamedKey_END && !live; ++k) live = ImGui::IsKeyDown(ImGuiKey(k));
   if (live || seen_ != d().db.change()) active_ = ImGui::GetTime();
@@ -464,22 +474,27 @@ void DraftUi::frame() {
   if (!clean_) {
     quickBar({o.x, y}, {f.x, 30 * s});
     y += 30 * s;
-    const float rh = prefs_.ribbon ? 122 * s : 24 * s;
+    const float rh = prefs_.ribbon ? (named_ ? 128 : 122) * s : 24 * s;
     ribbon({o.x, y}, {f.x, rh});
     y += rh;
   }
   const float tab = 24 * s, status = 26 * s, line = ImGui::GetTextLineHeight() + 2 * s;
   const float cmd = line * float(prefs_.commandLines) + 10 * s;
   const float bottom = o.y + f.y - (clean_ ? 0 : status) - cmd;
-  float x = o.x;
+  float x = o.x, end = o.x + f.x;
+  if (named_ && !clean_ && prefs_.drawTools) {             // what draws on the left, as on the 3D screen
+    const float w = std::floor(prefs_.drawWidth * s);
+    drawColumn({x, y}, {w, bottom - y});
+    x += w;
+  }
   if (prefs_.properties && !clean_) {
     const float pw = 250 * s;
-    properties({x, y}, {pw, bottom - y});
-    x += pw;
+    properties({named_ ? end - pw : x, y}, {pw, bottom - y});
+    named_ ? end -= pw : x += pw;
   }
-  fileTabs({x, y}, {o.x + f.x - x, tab});
-  drawingArea({x, y + tab}, {o.x + f.x - x, bottom - y - 2 * tab});
-  spaceTabs({x, bottom - tab}, {o.x + f.x - x, tab});
+  fileTabs({x, y}, {end - x, tab});
+  drawingArea({x, y + tab}, {end - x, bottom - y - 2 * tab});
+  spaceTabs({x, bottom - tab}, {end - x, tab});
   commandLine({o.x, bottom}, {f.x, cmd});
   if (!clean_) statusBar({o.x, o.y + f.y - status}, {f.x, status});
   windows();
@@ -514,6 +529,82 @@ bool DraftUi::iconButton(const char* id, const char* icon, const char* label, Im
   if (over && !tip.empty() && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) ImGui::SetTooltip("%s", tip.c_str());
   ImGui::PopID();
   return hit;
+}
+
+// The same as on the 3D screen: a tile with its name below, or a row with its name beside; a small triangle opens
+// the relatives.
+void DraftUi::namedButton(const Button& b, ImVec2 size, bool tile, float icon, bool bare) {
+  const float u = ui_;
+  const ImVec2 p = ImGui::GetCursorScreenPos(), m = ImGui::GetIO().MousePos;
+  auto* dl = ImGui::GetWindowDrawList();
+  ImGui::PushID(b.cmd);
+  ImGui::PushID(b.label);
+  const bool hit = ImGui::InvisibleButton("b", size), over = ImGui::IsItemHovered(), kin = !b.more.empty();
+  mapped("button", std::string(b.cmd) + "\t" + b.label, p, size);
+  const ImVec4 spot = tile ? ImVec4{p.x + (size.x + icon) / 2, p.y, p.x + size.x, p.y + icon + 4 * u} : ImVec4{p.x + size.x - 15 * u, p.y, p.x + size.x, p.y + size.y};
+  if (kin) mapped("more", std::string(b.cmd) + "\t" + b.label, {spot.x, spot.y}, {spot.z - spot.x, spot.w - spot.y});
+  const bool corner = kin && over && m.x >= spot.x && m.y >= spot.y && m.y < spot.w;
+  const float warm = motion::ease(ImGui::GetID("warm"), over || ImGui::IsPopupOpen("drop") ? 1.f : 0.f, 0.1f);
+  const ImU32 under = ImGui::IsItemActive() ? kOn : kHover;
+  if (warm > 0.01f) dl->AddRectFilled(p, {p.x + size.x, p.y + size.y}, (under & ~IM_COL32_A_MASK) | (ImU32(255 * warm) << IM_COL32_A_SHIFT), 4 * u);
+  const ImVec2 middle = tile ? ImVec2{p.x + size.x / 2, p.y + (bare ? size.y / 2 : 4 * u + icon / 2)} : ImVec2{p.x + 4 * u + icon / 2, p.y + size.y / 2};
+  const art::Zoom zoom(motion::dock(middle, tile ? size : ImVec2{size.x * 0.9f, size.y * 0.8f}, tile ? 0.32f : 0.2f, ImGui::IsItemActive()), {0.5f, tile && !bare ? 0.8f : 0.5f});
+  if (corner) dl->AddRectFilled({spot.x, spot.y}, {spot.z, spot.w}, kOn, 3 * u);
+  if (bare) drawIcon(dl, b.icon, {p.x + (size.x - icon) / 2, p.y + (size.y - icon) / 2}, icon, kInk, kAccent);
+  else if (tile) {
+    drawIcon(dl, b.icon, {p.x + (size.x - icon) / 2, p.y + 4 * u}, icon, kInk, kAccent);
+    nameBelow(dl, b.label, {p.x + size.x / 2, p.y + icon + 6 * u}, size.x, kInk);
+  } else {
+    drawIcon(dl, b.icon, {p.x + 4 * u, p.y + (size.y - icon) / 2}, icon, kInk, kAccent);
+    nameBeside(dl, b.label, {p.x + icon + 9 * u, p.y + size.y / 2}, p.x + size.x, kInk);
+  }
+  if (kin) {
+    const ImVec2 c = tile ? ImVec2{std::min(p.x + (size.x + icon) / 2 + 6 * u, p.x + size.x - 4 * u), p.y + 4 * u + icon / 2} : ImVec2{p.x + size.x - 8 * u, p.y + size.y / 2};
+    dl->AddTriangleFilled({c.x - 3 * u, c.y - 1.5f * u}, {c.x + 3 * u, c.y - 1.5f * u}, {c.x, c.y + 2 * u}, kDim);
+  }
+  if (over && (!corner || bare) && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) {
+    std::string tip = b.label;
+    const std::string cmd = b.cmd;
+    if (auto* c = Commands::instance().find(cmd.substr(0, cmd.find(' ')))) {
+      tip += "\n" + c->help + "\nCommand: " + c->name;
+      if (!c->aliases.empty()) tip += " (" + c->aliases[0] + ")";
+    }
+    tipBeside();
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {8 * u, 6 * u});
+    ImGui::SetTooltip("%s", tip.c_str());
+    ImGui::PopStyleVar();
+  }
+  if (hit && corner) ImGui::OpenPopup("drop");
+  else if (hit) ++ran_, run(b.cmd);
+  if (kin) {
+    const ImVec2 screen = ImGui::GetMainViewport()->WorkSize;
+    const bool beside = p.x < 260 * u && p.y > 158 * u, right = p.x > screen.x * 0.6f;
+    ImGui::SetNextWindowPos(beside ? ImVec2{p.x + size.x + 2 * u, p.y} : ImVec2{right ? p.x + size.x : p.x, p.y + size.y + u}, 0, {right ? 1.f : 0.f, 0});
+    namedList("drop", b.more, nullptr);
+  }
+  ImGui::PopID();
+  ImGui::PopID();
+}
+
+// A list with names in a popup; running one closes it.
+void DraftUi::namedList(const char* popup, const std::vector<Button>& list, const char* title) {
+  const float u = ui_, row = 28 * u;
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {6 * u, 6 * u});
+  if (ImGui::BeginPopup(popup, ImGuiWindowFlags_NoMove)) {
+    if (title) ImGui::TextDisabled("%s", title);
+    float wide = 90 * u;
+    for (auto& k : list) wide = std::max(wide, nameWidth(k.label));
+    const std::size_t high = std::max<std::size_t>(12, (list.size() + 1) / 2);
+    const ImVec2 o = ImGui::GetCursorScreenPos();
+    const int before = ran_;
+    for (std::size_t i = 0; i < list.size(); ++i) {
+      ImGui::SetCursorScreenPos({o.x + float(i / high) * (wide + 52 * u), o.y + float(i % high) * row});
+      namedButton(list[i], {wide + 48 * u, row}, false, 20 * u);
+    }
+    if (ran_ != before) ImGui::CloseCurrentPopup();
+    ImGui::EndPopup();
+  }
+  ImGui::PopStyleVar();
 }
 
 void DraftUi::toolButton(const Button& b, ImVec2 size, int style) {
@@ -627,114 +718,7 @@ void DraftUi::quickBar(ImVec2 p, ImVec2 size) {
 
 // ---- ribbon -----------------------------------------------------------------------------------------------------
 
-float DraftUi::panel(const Panel& p, float h, bool measure) {
-  const float big = 52 * ui_, cell = 24 * ui_, gap = 2 * ui_, body = h - 18 * ui_;
-  auto wide = [&](const Button& b) { return std::max(big, ImGui::CalcTextSize(b.label).x + 8 * ui_); };
-  float W = 0;
-  for (auto& b : p.big) W += wide(b) + gap;
-  if (p.kind == 1) W += 212 * ui_;             // layers
-  else if (p.kind == 2) W += 190 * ui_;        // properties
-  std::vector<float> colW;
-  for (std::size_t i = 0; i < p.rows.size(); i += 3) {
-    float w = cell;
-    for (std::size_t k = i; k < std::min(i + 3, p.rows.size()); ++k) {
-      float q = cell + (p.rows[k].more.empty() ? 0 : 11 * ui_);
-      if (p.labels) q += ImGui::CalcTextSize(p.rows[k].label).x + 8 * ui_;
-      w = std::max(w, q);
-    }
-    colW.push_back(w);
-    W += w + gap;
-  }
-  W = std::max(W, ImGui::CalcTextSize(p.title).x) + 8 * ui_;
-  if (measure) return W;
-  ImVec2 o = ImGui::GetCursorScreenPos();
-  float x = o.x + 4 * ui_;
-  for (auto& b : p.big) {
-    ImGui::SetCursorScreenPos({x, o.y + 2 * ui_});
-    toolButton(b, {wide(b), body - 4 * ui_}, 1);
-    x += wide(b) + gap;
-  }
-  if (p.kind == 1) {
-    ImGui::SetCursorScreenPos({x + 2 * ui_, o.y + 4 * ui_});
-    layerCombo(206 * ui_);
-    static const Button tools[] = {{"LAYOFF", "Turn off the layer of a picked object", "LAYOFF", {}}, {"LAYISO", "Show only the picked object's layer", "LAYISO", {}}, {"LAYFRZ", "Freeze the layer of a picked object", "LAYFRZ", {}},
-        {"LAYLCK", "Lock the layer of a picked object", "LAYLCK", {}}, {"LAYMCUR", "Make the picked object's layer current", "LAYMCUR", {}}, {"LAYMCH", "Move objects to the layer of another", "LAYMCH", {}},
-        {"LAYON", "Turn all layers on", "LAYON", {}}, {"LAYISO", "Undo Isolate", "LAYUNISO", {}}, {"LAYTHW", "Thaw all layers", "LAYTHW", {}}, {"LAYULK", "Unlock the layer of a picked object", "LAYULK", {}},
-        {"MOVE", "Move objects to the current layer", "LAYCUR", {}}, {"COPY", "Copy objects to another layer", "COPYTOLAYER", {}}};
-    for (int i = 0; i < 12; ++i) {
-      ImGui::SetCursorScreenPos({x + 2 * ui_ + float(i % 6) * (cell + 12 * ui_), o.y + 34 * ui_ + float(i / 6) * (cell + 1 * ui_)});
-      toolButton(tools[i], {cell, cell - 1 * ui_}, 0);
-    }
-  } else if (p.kind == 2) {
-    Tables t = d().db.tables();
-    Props q = t.current;
-    const Entity* one = nullptr;
-    bool same[3] = {true, true, true};
-    if (!ses().busy()) for (Id i : ses().selection) if (auto* e = d().db.get(i)) {
-      if (!one) one = e, q = e->props;
-      same[0] &= e->props.color == q.color && e->props.trueColor == q.trueColor;
-      same[1] &= e->props.linetype == q.linetype;
-      same[2] &= e->props.lineweight == q.lineweight;
-    }
-    Props was = q;
-    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, {4 * ui_, 2 * ui_});
-    ImGui::SetCursorScreenPos({x + 2 * ui_, o.y + 3 * ui_});
-    bool c = colorCombo("##rc", q, 182 * ui_, true);
-    ImGui::SetCursorScreenPos({x + 2 * ui_, o.y + 29 * ui_});
-    c |= linetypeCombo("##rl", q.linetype, 182 * ui_, true);
-    ImGui::SetCursorScreenPos({x + 2 * ui_, o.y + 55 * ui_});
-    c |= lineweightCombo("##rw", q.lineweight, 182 * ui_, true);
-    ImGui::PopStyleVar();
-    if (c) {
-      if (one) edit("Properties", [&] {
-        for (Id i : ses().selection) if (auto* e = d().db.get(i)) {
-          Entity k = *e;
-          if (q.color != was.color || q.trueColor != was.trueColor) k.props.color = q.color, k.props.trueColor = q.trueColor;
-          if (q.linetype != was.linetype) k.props.linetype = q.linetype;
-          if (q.lineweight != was.lineweight) k.props.lineweight = q.lineweight;
-          d().db.set(i, k);
-        }
-      });
-      else changeTables("Current properties", [&](Tables& k) { q.layer = k.current.layer; k.current = q; });
-    }
-  }
-  std::size_t col = 0;
-  for (std::size_t i = 0; i < p.rows.size(); i += 3, ++col) {
-    for (std::size_t k = i; k < std::min(i + 3, p.rows.size()); ++k) {
-      ImGui::SetCursorScreenPos({x, o.y + 3 * ui_ + float(k - i) * (body - 4 * ui_) / 3});
-      toolButton(p.rows[k], {colW[col], cell}, p.labels ? 2 : 0);
-    }
-    x += colW[col] + gap;
-  }
-  auto* dl = ImGui::GetWindowDrawList();
-  ImVec2 ts = ImGui::CalcTextSize(p.title);
-  dl->AddText({o.x + (W - ts.x) / 2, o.y + body}, kDim, p.title);
-  dl->AddLine({o.x + W, o.y + 4 * ui_}, {o.x + W, o.y + h - 4 * ui_}, kLine);
-  return W;
-}
-
-void DraftUi::ribbon(ImVec2 pos, ImVec2 size) {
-  FixedWindow w("##ribbon", pos, size, kPanel);
-  auto* dl = ImGui::GetWindowDrawList();
-  const float th = 24 * ui_;
-  dl->AddRectFilled(pos, {pos.x + size.x, pos.y + th}, kBar);
-  static const char* tabs[] = {"Home", "Insert", "Annotate", "Parametric", "Layout", "View", "Manage", "Output", "Express"};
-  float x = pos.x + 6 * ui_;
-  for (int i = 0; i < int(std::size(tabs)); ++i) {
-    float bw = ImGui::CalcTextSize(tabs[i]).x + 22 * ui_;
-    ImGui::SetCursorScreenPos({x, pos.y});
-    ImGui::PushID(i);
-    ImGui::InvisibleButton("t", {bw, th});
-    if (ImGui::IsItemClicked()) { if (ribbonTab_ == i && prefs_.ribbon && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) prefs_.ribbon = false; else ribbonTab_ = i, prefs_.ribbon = true; }
-    bool on = ribbonTab_ == i && prefs_.ribbon;
-    if (on || ImGui::IsItemHovered()) dl->AddRectFilled({x, pos.y + 2 * ui_}, {x + bw, pos.y + th}, on ? kPanel : kHover, 4 * ui_, ImDrawFlags_RoundCornersTop);
-    if (on) dl->AddRectFilled({x + 4 * ui_, pos.y + 2 * ui_}, {x + bw - 4 * ui_, pos.y + 4 * ui_}, kAccent);
-    dl->AddText({x + 11 * ui_, pos.y + (th - ImGui::GetFontSize()) / 2}, on ? kInk : kDim, tabs[i]);
-    ImGui::PopID();
-    x += bw + 2 * ui_;
-  }
-  if (!prefs_.ribbon) return;
-
+const std::vector<DraftUi::Panel>& DraftUi::panels(int tab) {
   static const std::vector<Button> circles{{"CIRCLE", "Centre, radius", "CIRCLE", {}}, {"CIRCLE", "Centre, diameter", "CIRCLE * D", {}}, {"CIRCLE", "2 points", "CIRCLE 2P", {}}, {"CIRCLE", "3 points", "CIRCLE 3P", {}},
                                            {"CIRCLE", "Tangent, tangent, radius", "CIRCLE T", {}}, {"CIRCLE", "Tangent, tangent, tangent", "CIRCLE TTT", {}}};
   static const std::vector<Button> arcs{{"ARC", "3 points", "ARC", {}}, {"ARC", "Start, centre, end", "ARC * C", {}}, {"ARC", "Start, centre, angle", "ARC * C * A", {}}, {"ARC", "Start, centre, length", "ARC * C * L", {}},
@@ -744,6 +728,8 @@ void DraftUi::ribbon(ImVec2 pos, ImVec2 size) {
       {"DIMRADIUS", "Radius", "DIMRADIUS", {}}, {"DIMDIAMETER", "Diameter", "DIMDIAMETER", {}}, {"DIMORDINATE", "Ordinate", "DIMORDINATE", {}}, {"DIMBASELINE", "Baseline", "DIMBASELINE", {}}, {"DIMCONTINUE", "Continue", "DIMCONTINUE", {}}};
   static const std::vector<Button> arrays{{"ARRAY", "Rectangular array", "ARRAYRECT", {}}, {"ARRAYPOLAR", "Polar array", "ARRAYPOLAR", {}}, {"MEASURE", "Path array", "ARRAYPATH", {}}};
   static const std::vector<Button> measures{{"DIST", "Distance", "DIST", {}}, {"AREA", "Area", "AREA", {}}, {"ID", "Point coordinates", "ID", {}}, {"LIST", "List", "LIST", {}}, {"DIMRADIUS", "Radius", "MEASUREGEOM R", {}}, {"DIMANGULAR", "Angle", "MEASUREGEOM A", {}}};
+  static const std::vector<Button> layerMore{{"LAYER", "All layers", "LAYER", {}}, {"LAYON", "Turn all on", "LAYON", {}}, {"LAYISO", "Undo isolate", "LAYUNISO", {}}, {"LAYTHW", "Thaw all", "LAYTHW", {}}, {"LAYULK", "Unlock", "LAYULK", {}},
+                                             {"MOVE", "Move to the current layer", "LAYCUR", {}}, {"COPY", "Copy to another layer", "COPYTOLAYER", {}}};
   static const std::vector<Panel> home{
       {"Draw", {{"LINE", "Line", "LINE", {}}, {"PLINE", "Polyline", "PLINE", {}}, {"CIRCLE", "Circle", "CIRCLE", circles}, {"ARC", "Arc", "ARC", arcs}},
        {{"RECTANG", "Rectangle", "RECTANG", {{"RECTANG", "Rectangle", "RECTANG", {}}, {"POLYGON", "Polygon", "POLYGON", {}}}}, {"ELLIPSE", "Ellipse", "ELLIPSE", {{"ELLIPSE", "Centre", "ELLIPSE C", {}}, {"ELLIPSE", "Axis, end", "ELLIPSE", {}}, {"ELLIPSE", "Elliptical arc", "ELLIPSE A", {}}}},
@@ -756,7 +742,7 @@ void DraftUi::ribbon(ImVec2 pos, ImVec2 size) {
         {"REVERSE", "Reverse", "REVERSE", {}}, {"OVERKILL", "Remove duplicates", "OVERKILL", {}}, {"DRAWORDER", "Draw order", "DRAWORDER", {}}, {"GROUP", "Group", "GROUP", {}}, {"UNGROUP", "Ungroup", "UNGROUP", {}}, {"UNION", "Join areas", "UNION", {{"UNION", "Join areas", "UNION", {}}, {"SUBTRACT", "Cut areas out", "SUBTRACT", {}}, {"INTERSECT", "Keep the overlap", "INTERSECT", {}}}}}},
       {"Annotation", {{"MTEXT", "Text", "MTEXT", {{"MTEXT", "Multiline text", "MTEXT", {}}, {"TEXT", "Single line", "TEXT", {}}}}, {"DIM", "Dimension", "DIM", {}}},
        {{"DIMLINEAR", "Linear", "DIMLINEAR", dims}, {"MLEADER", "Leader", "MLEADER", {}}, {"TABLE", "Table", "TABLE", {}}}, true},
-      {"Layers", {{"LAYER", "Layers", "LAYER", {}}}, {}, false, 1},
+      {"Layers", {{"LAYER", "Layers", "LAYER", layerMore}}, {}, false, 1},
       {"Block", {{"INSERT", "Insert", "INSERT", {}}}, {{"BLOCK", "Create", "BLOCK", {}}, {"REFEDIT", "Edit", "REFEDIT", {}}, {"ATTDEF", "Attribute", "ATTDEF", {}}}, true},
       {"Properties", {{"MATCHPROP", "Match", "MATCHPROP", {}}}, {}, false, 2},
       {"Nesting", {{"NEST", "Nest", "NEST", {}}}, {}},
@@ -818,9 +804,330 @@ void DraftUi::ribbon(ImVec2 pos, ImVec2 size) {
       {"Steps", {{"RECORD", "Record", "ACTRECORD", {}}, {"STOP", "Stop", "ACTSTOP", {}}}, {{"OPEN", "Play", "SCRIPT", {}}, {"APPLOAD", "Load routines", "APPLOAD", {}}, {"COMPARE", "Compare", "COMPARE", {}}}, true},
       {"Settings", {}, {{"TEXTEDIT", "Short forms", "ALIASEDIT", {}}, {"OPTIONS", "Settings by name", "SYSVDLG", {}}}, true},
   };
-  const std::vector<Panel>* all[] = {&home, &insert, &annotate, &parametric, &layout, &view, &manage, &output, &express};
-  auto& ps = *all[ribbonTab_];
+  static const std::vector<Panel>* all[] = {&home, &insert, &annotate, &parametric, &layout, &view, &manage, &output, &express};
+  return *all[tab];
+}
+
+// Colour, line type and weight of what is picked, or of what is drawn next.
+void DraftUi::propertyBoxes(ImVec2 at) {
+  const float wide = (named_ ? 112 : 182) * ui_;
+  if (named_) {
+    int i = 0;
+    for (const char* n : {"Colour", "Line type", "Weight"}) nameBeside(ImGui::GetWindowDrawList(), n, {at.x + 6 * ui_, at.y + (15 + 26 * float(i++)) * ui_}, at.x + 70 * ui_, kDim);
+  }
+  Tables t = d().db.tables();
+  Props q = t.current;
+  const Entity* one = nullptr;
+  bool same[3] = {true, true, true};
+  if (!ses().busy()) for (Id i : ses().selection) if (auto* e = d().db.get(i)) {
+    if (!one) one = e, q = e->props;
+    same[0] &= e->props.color == q.color && e->props.trueColor == q.trueColor;
+    same[1] &= e->props.linetype == q.linetype;
+    same[2] &= e->props.lineweight == q.lineweight;
+  }
+  Props was = q;
+  ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, {4 * ui_, 2 * ui_});
+  ImGui::SetCursorScreenPos({at.x + (named_ ? 70 : 2) * ui_, at.y + 3 * ui_});
+  bool c = colorCombo("##rc", q, wide, true);
+  ImGui::SetCursorScreenPos({at.x + (named_ ? 70 : 2) * ui_, at.y + 29 * ui_});
+  c |= linetypeCombo("##rl", q.linetype, wide, true);
+  ImGui::SetCursorScreenPos({at.x + (named_ ? 70 : 2) * ui_, at.y + 55 * ui_});
+  c |= lineweightCombo("##rw", q.lineweight, wide, true);
+  ImGui::PopStyleVar();
+  if (c) {
+    if (one) edit("Properties", [&] {
+      for (Id i : ses().selection) if (auto* e = d().db.get(i)) {
+        Entity k = *e;
+        if (q.color != was.color || q.trueColor != was.trueColor) k.props.color = q.color, k.props.trueColor = q.trueColor;
+        if (q.linetype != was.linetype) k.props.linetype = q.linetype;
+        if (q.lineweight != was.lineweight) k.props.lineweight = q.lineweight;
+        d().db.set(i, k);
+      }
+    });
+    else changeTables("Current properties", [&](Tables& k) { q.layer = k.current.layer; k.current = q; });
+  }
+}
+
+// The current layer, and what is done to the layer of a picked object.
+void DraftUi::layerTools(ImVec2 at) {
+  ImGui::SetCursorScreenPos({at.x + 4 * ui_, at.y + 3 * ui_});
+  layerCombo(214 * ui_);
+  static const Button tools[] = {{"LAYOFF", "Turn off", "LAYOFF", {}}, {"LAYISO", "Isolate", "LAYISO", {}}, {"LAYFRZ", "Freeze", "LAYFRZ", {}}, {"LAYLCK", "Lock", "LAYLCK", {}}, {"LAYMCUR", "Make current", "LAYMCUR", {}}, {"LAYMCH", "Match layer", "LAYMCH", {}}};
+  for (int i = 0; i < 6; ++i) {
+    ImGui::SetCursorScreenPos({at.x + 2 * ui_ + float(i % 2) * 108 * ui_, at.y + 28 * ui_ + float(i / 2) * 18.5f * ui_});
+    namedButton(tools[i], {106 * ui_, 18 * ui_}, false, 16 * ui_);
+  }
+}
+
+float DraftUi::panel(const Panel& p, float h, bool measure) {
+  const float big = 52 * ui_, cell = 24 * ui_, gap = 2 * ui_, body = h - 18 * ui_;
+  auto wide = [&](const Button& b) { return std::max(big, ImGui::CalcTextSize(b.label).x + 8 * ui_); };
+  float W = 0;
+  for (auto& b : p.big) W += wide(b) + gap;
+  if (p.kind == 1) W += 212 * ui_;             // layers
+  else if (p.kind == 2) W += 190 * ui_;        // properties
+  std::vector<float> colW;
+  for (std::size_t i = 0; i < p.rows.size(); i += 3) {
+    float w = cell;
+    for (std::size_t k = i; k < std::min(i + 3, p.rows.size()); ++k) {
+      float q = cell + (p.rows[k].more.empty() ? 0 : 11 * ui_);
+      if (p.labels) q += ImGui::CalcTextSize(p.rows[k].label).x + 8 * ui_;
+      w = std::max(w, q);
+    }
+    colW.push_back(w);
+    W += w + gap;
+  }
+  W = std::max(W, ImGui::CalcTextSize(p.title).x) + 8 * ui_;
+  if (measure) return W;
+  ImVec2 o = ImGui::GetCursorScreenPos();
+  float x = o.x + 4 * ui_;
+  for (auto& b : p.big) {
+    ImGui::SetCursorScreenPos({x, o.y + 2 * ui_});
+    toolButton(b, {wide(b), body - 4 * ui_}, 1);
+    x += wide(b) + gap;
+  }
+  if (p.kind == 1) {
+    ImGui::SetCursorScreenPos({x + 2 * ui_, o.y + 4 * ui_});
+    layerCombo(206 * ui_);
+    static const Button tools[] = {{"LAYOFF", "Turn off the layer of a picked object", "LAYOFF", {}}, {"LAYISO", "Show only the picked object's layer", "LAYISO", {}}, {"LAYFRZ", "Freeze the layer of a picked object", "LAYFRZ", {}},
+        {"LAYLCK", "Lock the layer of a picked object", "LAYLCK", {}}, {"LAYMCUR", "Make the picked object's layer current", "LAYMCUR", {}}, {"LAYMCH", "Move objects to the layer of another", "LAYMCH", {}},
+        {"LAYON", "Turn all layers on", "LAYON", {}}, {"LAYISO", "Undo Isolate", "LAYUNISO", {}}, {"LAYTHW", "Thaw all layers", "LAYTHW", {}}, {"LAYULK", "Unlock the layer of a picked object", "LAYULK", {}},
+        {"MOVE", "Move objects to the current layer", "LAYCUR", {}}, {"COPY", "Copy objects to another layer", "COPYTOLAYER", {}}};
+    for (int i = 0; i < 12; ++i) {
+      ImGui::SetCursorScreenPos({x + 2 * ui_ + float(i % 6) * (cell + 12 * ui_), o.y + 34 * ui_ + float(i / 6) * (cell + 1 * ui_)});
+      toolButton(tools[i], {cell, cell - 1 * ui_}, 0);
+    }
+  } else if (p.kind == 2) {
+    propertyBoxes({x, o.y});
+  }
+  std::size_t col = 0;
+  for (std::size_t i = 0; i < p.rows.size(); i += 3, ++col) {
+    for (std::size_t k = i; k < std::min(i + 3, p.rows.size()); ++k) {
+      ImGui::SetCursorScreenPos({x, o.y + 3 * ui_ + float(k - i) * (body - 4 * ui_) / 3});
+      toolButton(p.rows[k], {colW[col], cell}, p.labels ? 2 : 0);
+    }
+    x += colW[col] + gap;
+  }
+  auto* dl = ImGui::GetWindowDrawList();
+  ImVec2 ts = ImGui::CalcTextSize(p.title);
+  dl->AddText({o.x + (W - ts.x) / 2, o.y + body}, kDim, p.title);
+  dl->AddLine({o.x + W, o.y + 4 * ui_}, {o.x + W, o.y + h - 4 * ui_}, kLine);
+  return W;
+}
+
+// The panels of the picked tab with a name on every tool. What there is no room for goes under "3 more", and at
+// last a whole panel into one button.
+void DraftUi::namedPanels(ImVec2 pos, ImVec2 size) {
+  const float u = ui_, row = 26 * u, big = 32 * u, small = 20 * u, tileH = 80 * u;
+  auto* dl = ImGui::GetWindowDrawList();
+  struct Fit { const Panel* p; std::vector<float> bigW, colW; int cols = 0; bool folded = false; };
+  std::vector<Fit> all;
+  for (auto& p : panels(ribbonTab_)) {
+    if (ribbonTab_ == 0 && prefs_.drawTools && std::string(p.title) == "Draw") continue;   // they stand on the left
+    Fit f{&p, {}, {}, 0, false};
+    for (auto& b : p.big) f.bigW.push_back(std::max(62 * u, nameNeeds(b.label) + 8 * u));
+    for (std::size_t i = 0; i < p.rows.size(); i += 3) {
+      float w = 0;
+      for (std::size_t k = i; k < std::min(i + 3, p.rows.size()); ++k) w = std::max(w, nameWidth(p.rows[k].label) + small + (p.rows[k].more.empty() ? 16 : 28) * u);
+      f.colW.push_back(w);
+    }
+    all.push_back(std::move(f));
+  }
+  const float own[3] = {0, 226 * u, 184 * u};
+  auto width = [&](const Fit& f) {
+    if (f.folded) return std::max(66 * u, nameNeeds(f.p->title) + 12 * u);
+    float w = 8 * u + own[f.p->kind];
+    for (float b : f.bigW) w += b;
+    for (int i = 0; i < f.cols; ++i) w += f.colW[std::size_t(i)];
+    if (f.cols < int(f.colW.size())) w += 54 * u;
+    return std::max(w, nameWidth(f.p->title) + 14 * u);
+  };
+  auto total = [&] { float w = 0; for (auto& f : all) w += width(f); return w; };
+  const float room = size.x - 4 * u;
+  for (auto& f : all) f.folded = true;
+  // The layers and the properties are wanted most, then the others from the left.
+  for (int pass : {0, 1, 2})
+    for (auto& f : all) {
+      const int turn = f.p->kind == 1 ? 1 : f.p->kind == 2 ? 2 : &f - all.data() < 1 ? 0 : 2;
+      if (turn != pass) continue;
+      f.folded = false, f.cols = f.p->big.empty() ? 1 : 0;
+      if (total() > room) f.folded = true, f.cols = 0;
+      else if (turn == 0)                                  // the first ones, which change what is drawn, show whole
+        while (f.cols < int(f.colW.size()))
+          if (++f.cols; total() > room) { --f.cols; break; }
+    }
+  for (bool grown = true; grown;) {
+    grown = false;
+    for (auto& f : all)
+      if (!f.folded && f.cols < int(f.colW.size())) {
+        if (++f.cols; total() > room) --f.cols;
+        else grown = true;
+      }
+  }
+  float x = pos.x + 2 * u;
+  const float titleY = pos.y + size.y - nameSize() - 3 * u;
+  for (auto& f : all) {
+    const Panel& p = *f.p;
+    const float w = width(f);
+    ImGui::PushID(p.title);
+    ImVec2 at{x + 4 * u, pos.y + 3 * u};
+    std::vector<Button> rest;
+    bool open = false;
+    if (f.folded) {
+      ImGui::SetCursorScreenPos(at);
+      const ImVec2 box{w - 8 * u, size.y - 8 * u};
+      open = ImGui::InvisibleButton("panel", box);
+      mapped("button", std::string("panel\t") + p.title, at, box);
+      if (ImGui::IsItemHovered() || ImGui::IsPopupOpen("rest")) dl->AddRectFilled(at, {at.x + box.x, at.y + box.y}, kHover, 4 * u);
+      drawIcon(dl, p.big.empty() ? p.rows[0].icon : p.big[0].icon, {at.x + (box.x - big) / 2, at.y + 4 * u}, big, kInk, kAccent);
+      nameBelow(dl, p.title, {at.x + box.x / 2, at.y + big + 6 * u}, box.x, kInk);
+      const ImVec2 c{at.x + box.x / 2, at.y + big + 6 * u + 2.1f * nameSize()};
+      dl->AddTriangleFilled({c.x - 4 * u, c.y - 2 * u}, {c.x + 4 * u, c.y - 2 * u}, {c.x, c.y + 3 * u}, kDim);
+      rest = p.big;
+      rest.insert(rest.end(), p.rows.begin(), p.rows.end());
+    } else {
+      for (std::size_t i = 0; i < p.big.size(); ++i) {
+        ImGui::SetCursorScreenPos(at);
+        namedButton(p.big[i], {f.bigW[i], tileH}, true, big);
+        at.x += f.bigW[i];
+      }
+      if (p.kind == 1) {
+        layerTools(at);
+        at.x += own[1];
+      } else if (p.kind == 2) {
+        propertyBoxes(at);
+        at.x += own[2];
+      }
+      for (int c = 0; c < f.cols; ++c) {
+        for (int r = 0; r < 3 && std::size_t(c * 3 + r) < p.rows.size(); ++r) {
+          ImGui::SetCursorScreenPos({at.x, at.y + float(r) * row});
+          namedButton(p.rows[std::size_t(c * 3 + r)], {f.colW[std::size_t(c)] - 2 * u, row}, false, small);
+        }
+        at.x += f.colW[std::size_t(c)];
+      }
+      if (std::size_t(f.cols) * 3 < p.rows.size()) {
+        rest.assign(p.rows.begin() + f.cols * 3, p.rows.end());
+        ImGui::SetCursorScreenPos(at);
+        const ImVec2 box{50 * u, tileH};
+        open = ImGui::InvisibleButton("more", box);
+        mapped("button", std::string("more\t") + p.title, at, box);
+        if (ImGui::IsItemHovered() || ImGui::IsPopupOpen("rest")) dl->AddRectFilled(at, {at.x + box.x, at.y + box.y}, kHover, 4 * u);
+        const ImVec2 m{at.x + box.x / 2, at.y + 4 * u + big / 2};
+        for (int k = -1; k <= 1; ++k) dl->AddCircleFilled({m.x + float(k) * 7 * u, m.y}, 2 * u, kInk);
+        nameBelow(dl, std::to_string(rest.size()) + " more", {m.x, at.y + big + 6 * u}, box.x, kInk);
+      }
+      nameLine(dl, p.title, x + w / 2, titleY, w - 4 * u, kDim);
+    }
+    if (open) ImGui::OpenPopup("rest");
+    const bool right = x + w / 2 > pos.x + size.x * 0.6f;
+    ImGui::SetNextWindowPos({right ? x + w : f.folded ? x : at.x, pos.y + size.y + u}, 0, {right ? 1.f : 0.f, 0});
+    if (p.kind == 0) namedList("rest", rest, p.title);
+    else if (ImGui::BeginPopup("rest", ImGuiWindowFlags_NoMove)) {        // folded: its boxes too
+      const ImVec2 q = ImGui::GetCursorScreenPos();
+      if (p.kind == 1) layerTools(q);
+      else propertyBoxes(q);
+      ImGui::SetCursorScreenPos(q);
+      ImGui::Dummy({own[p.kind], 82 * u});
+      for (std::size_t i = 0; i < p.big.size(); ++i) namedButton(p.big[i], {200 * u, 28 * u}, false, small);
+      ImGui::EndPopup();
+    }
+    ImGui::PopID();
+    x += w;
+    dl->AddLine({x, pos.y + 6 * u}, {x, pos.y + size.y - 7 * u}, kLine);
+  }
+}
+
+// What draws, down the left side; its right edge can be dragged as on the 3D screen.
+void DraftUi::drawColumn(ImVec2 pos, ImVec2 size) {
+  FixedWindow w("##draw", pos, size, kPanel);
+  const float u = ui_, end = pos.y + size.y;
+  auto* dl = ImGui::GetWindowDrawList();
+  dl->AddLine({pos.x + size.x - 1, pos.y}, {pos.x + size.x - 1, end}, kLine);
+  std::vector<Button> all = panels(0)[0].big;
+  all.insert(all.end(), panels(0)[0].rows.begin(), panels(0)[0].rows.end());
+  const bool names = prefs_.drawWidth >= kSideNames;
+  for (auto& b : all) if (names && prefs_.drawWidth < 150 && std::string(b.cmd) == "XLINE") b.label = "Constr. line";
+  const int n = prefs_.drawWidth >= 60 ? 2 : 1;
+  const float edge = 6 * u, wide = std::floor((size.x - edge - 2 * u) / float(n));
+  const float icon = names ? std::min(40 * u, 24 * u + std::max(0.f, wide - 56 * u) * 0.4f) : std::min(wide - 6 * u, 24 * u);
+  float y = pos.y + 4 * u;
+  if (names) nameLine(dl, "Draw", pos.x + size.x / 2, y, size.x, kDim), y += nameSize() + 5 * u;
+  std::size_t i = 0;
+  std::vector<Button> rest;
+  while (i < all.size()) {
+    const std::size_t to = std::min(all.size(), i + std::size_t(n));
+    bool two = false;
+    for (std::size_t k = i; k < to; ++k) two = two || !nameLines(all[k].label, wide - 4).second.empty();
+    const float h = names ? icon + 9 * u + nameSize() * (two ? 1.88f : 1.f) : icon + 7 * u;
+    // The last row that fits keeps a place for the others.
+    const bool last = y + h + (names ? icon + 9 * u + nameSize() * 1.88f : h) > end - 2 * u && to < all.size();
+    for (std::size_t k = i; k < to; ++k) {
+      const ImVec2 at{pos.x + 2 * u + float(k - i) * wide, y};
+      ImGui::SetCursorScreenPos(at);
+      if (last && k + 1 == to) {
+        rest.assign(all.begin() + std::ptrdiff_t(k), all.end());
+        if (ImGui::InvisibleButton("more", {wide, h})) ImGui::OpenPopup("rest");
+        mapped("button", "more\tDraw", at, {wide, h});
+        if (ImGui::IsItemHovered()) dl->AddRectFilled(at, {at.x + wide, at.y + h}, kHover, 4 * u);
+        const ImVec2 m{at.x + wide / 2, names ? at.y + 4 * u + icon / 2 : at.y + h / 2};
+        for (int q = -1; q <= 1; ++q) dl->AddCircleFilled({m.x + float(q) * 6 * u, m.y}, 1.8f * u, kInk);
+        if (names) nameBelow(dl, std::to_string(rest.size()) + " more", {m.x, at.y + icon + 6 * u}, wide, kInk);
+      } else if (names) namedButton(all[k], {wide, h}, true, icon);
+      else namedButton({all[k].icon, all[k].label, all[k].cmd, all[k].more}, {wide, h}, true, icon, true);
+    }
+    y += h;
+    i = to;
+    if (last) break;
+  }
+  ImGui::SetNextWindowPos({pos.x + size.x + 2 * u, end - 4 * u}, 0, {0, 1});
+  namedList("rest", rest, nullptr);
+  ImGui::SetCursorScreenPos({pos.x + size.x - edge, pos.y});
+  ImGui::InvisibleButton("##draw width", {edge, size.y});
+  const bool hot = ImGui::IsItemHovered(), held = ImGui::IsItemActive();
+  if (hot || held) ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
+  if (hot && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) ImGui::SetTooltip("Drag to make this wider or narrower.\nDouble-click for the usual width.");
+  if (held) {
+    const float q = std::clamp((ImGui::GetIO().MousePos.x - pos.x) / u, 40.f, 260.f);
+    prefs_.drawWidth = q < 58 ? 42 : q < (kSideNames + kSideIcons) / 2 ? kSideIcons : std::max(q, kSideNames);
+  }
+  if (hot && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) prefs_.drawWidth = kSideUsual;
+  if (ImGui::IsItemDeactivated()) savePrefs();
+  for (int k = -1; k <= 1; ++k) dl->AddCircleFilled({pos.x + size.x - 3.5f * u, pos.y + size.y / 2 + float(k) * 8 * u}, 1.3f * u, hot || held ? kAccent : kDim);
+}
+
+void DraftUi::ribbon(ImVec2 pos, ImVec2 size) {
+  FixedWindow w("##ribbon", pos, size, kPanel);
+  auto* dl = ImGui::GetWindowDrawList();
+  const float th = 24 * ui_;
+  dl->AddRectFilled(pos, {pos.x + size.x, pos.y + th}, kBar);
+  ImVec2 mark{0, 0};                                         // the line over the picked tab, which glides to it
+  static const char* tabs[] = {"Home", "Insert", "Annotate", "Parametric", "Layout", "View", "Manage", "Output", "Express"};
+  float x = pos.x + 6 * ui_;
+  for (int i = 0; i < int(std::size(tabs)); ++i) {
+    float bw = ImGui::CalcTextSize(tabs[i]).x + 22 * ui_;
+    ImGui::SetCursorScreenPos({x, pos.y});
+    ImGui::PushID(i);
+    ImGui::InvisibleButton("t", {bw, th});
+    if (ImGui::IsItemClicked()) { if (ribbonTab_ == i && prefs_.ribbon && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) prefs_.ribbon = false; else ribbonTab_ = i, prefs_.ribbon = true; }
+    bool on = ribbonTab_ == i && prefs_.ribbon;
+    if (on || ImGui::IsItemHovered()) dl->AddRectFilled({x, pos.y + 2 * ui_}, {x + bw, pos.y + th}, on ? kPanel : kHover, 4 * ui_, ImDrawFlags_RoundCornersTop);
+    if (on) mark = {x, x + bw};
+    dl->AddText({x + 11 * ui_, pos.y + (th - ImGui::GetFontSize()) / 2}, on ? kInk : kDim, tabs[i]);
+    ImGui::PopID();
+    x += bw + 2 * ui_;
+  }
+  if (!prefs_.ribbon) return;
+
   const float h = size.y - th;
+  if (mark.y > mark.x) {
+    const float a = motion::ease(ImGui::GetID("mark from"), mark.x, 0.16f), z = motion::ease(ImGui::GetID("mark to"), mark.y, 0.16f);
+    dl->AddRectFilled({a + 4 * ui_, pos.y + 2 * ui_}, {z - 4 * ui_, pos.y + 4 * ui_}, kAccent);
+  }
+  int way = 1;
+  const float in = motion::since(ImGui::GetID("ribbon tab"), ribbonTab_, 0.2f, &way);
+  const motion::Shift shift(dl);
+  if (named_) return namedPanels({pos.x, pos.y + th}, {size.x, h}), shift.end({float(way) * (1 - in) * 46 * ui_, 0}, in);
+  auto& ps = panels(ribbonTab_);
   // Panels that do not fit fold into a button, the last ones first.
   float total = 0;
   std::vector<float> ws;

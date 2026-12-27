@@ -1,5 +1,6 @@
 // The drawing area: pan and zoom, snaps and tracking, picking, grips, previews, sheets.
 #include "ui.hpp"
+#include "../glass.hpp"
 
 #include "icons.hpp"
 #include "../pick_box.hpp"
@@ -982,7 +983,7 @@ void DraftUi::drawingArea(ImVec2 p, ImVec2 size) {
   ImGui::SetNextWindowPos(p);
   ImGui::SetNextWindowSize(areaSize_);
   ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {0, 0});
-  ImGui::Begin("##area", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoNav);
+  beginPinned("##area", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoNav);
   if (d().view().fit) { d().view().fit = false; zoomExtents(); d().back.clear(); }
   ImGui::InvisibleButton("area", areaSize_, ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonMiddle | ImGuiButtonFlags_MouseButtonRight);
   const bool hov = ImGui::IsItemHovered() && !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);

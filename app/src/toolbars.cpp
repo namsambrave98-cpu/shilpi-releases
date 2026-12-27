@@ -4,6 +4,8 @@
 // command's own help, icons from icons3d.cpp.
 #include "toolbars.hpp"
 
+#include "ribbon.hpp"
+
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
@@ -383,6 +385,8 @@ json toJson(const Tool& t) {
   if (!t.right.empty()) j["right"] = t.right;
   if (!t.icon.empty()) j["icon"] = t.icon;
   if (!t.tip.empty()) j["tip"] = t.tip;
+  if (t.big) j["big"] = true;
+  if (!t.name.empty()) j["name"] = t.name;
   for (auto& m : t.more) j["more"].push_back(toJson(m));
   return j;
 }
@@ -392,6 +396,8 @@ Tool toTool(const json& j, int depth = 0) {
   t.right = j.value("right", "");
   t.icon = j.value("icon", "");
   t.tip = j.value("tip", "");
+  t.big = j.value("big", false);
+  t.name = j.value("name", "");
   if (depth < 2 && j.contains("more"))
     for (auto& m : j["more"]) t.more.push_back(toTool(m, depth + 1));
   return t;
@@ -399,31 +405,45 @@ Tool toTool(const json& j, int depth = 0) {
 
 }  // namespace
 
-BarLayout standardBars(bool bim) {
+BarLayout standardBars(bool bim, bool named) {
   BarLayout l;
+  l.named = named;
   BarGroup top, side;
-  for (auto& t : bim ? bimTabs() : modelTabs()) {
-    Toolbar b;
-    b.name = t.name;
-    for (auto& k : t.tools) b.tools.push_back(tool(k));
-    top.bars.push_back(b.name);
-    l.bars.push_back(std::move(b));
-  }
   Toolbar main;
   main.name = "Main";
   for (auto& s : sideTools()) {
     main.tools.push_back(tool(s.tool));
     for (auto& k : s.flyout) main.tools.back().more.push_back(tool(k));
   }
+  if (named) l.bars = ribbonBars(bim, &main);
+  else
+    for (auto& t : bim ? bimTabs() : modelTabs()) {
+      Toolbar b;
+      b.name = t.name;
+      for (auto& k : t.tools) b.tools.push_back(tool(k));
+      l.bars.push_back(std::move(b));
+    }
+  for (auto& b : l.bars) top.bars.push_back(b.name);
+  if (named)                                          // what changes things is in the ribbon there
+    std::erase_if(main.tools, [&](const Tool& t) {
+      const auto home = std::find_if(l.bars.begin(), l.bars.end(), [](auto& b) { return b.name == "Home"; });
+      return home != l.bars.end() && std::any_of(home->tools.begin(), home->tools.end(), [&](auto& k) { return k.left == t.left; });
+    });
   l.bars.push_back(std::move(main));
   for (auto& set : sideSets()) {
     if (bim != (std::string(set.tab) == "BIM")) continue;
     Toolbar b;
     b.name = set.name;
     for (auto& k : set.tools) {
+      if (named && std::string(k.tool.left) == "|") {
+        if (bim) continue;
+        break;
+      }
       b.tools.push_back(tool(k.tool));
       for (auto& m : k.flyout) b.tools.back().more.push_back(tool(m));
     }
+    if (named && bim)                                 // the same for the building tools
+      std::erase_if(b.tools, [&](const Tool& t) { return std::any_of(l.bars[0].tools.begin(), l.bars[0].tools.end(), [&](auto& k) { return k.left == t.left; }); });
     l.bars.push_back(std::move(b));
   }
   side.bars = {"Main"};
@@ -455,7 +475,7 @@ void BarLayout::tidy() {
 
 std::string sideOf(const std::string& tab) {
   for (auto& s : sideSets())
-    if (tab == s.tab) return s.name;
+    if (tab == s.tab || tab == ribbonTab(s.tab)) return s.name;
   return "";
 }
 
@@ -463,9 +483,9 @@ bool isSideSet(const std::string& name) {
   return std::any_of(sideSets().begin(), sideSets().end(), [&](auto& s) { return name == s.name; });
 }
 
-std::string tabOf(const std::string& set) {
+std::string tabOf(const std::string& set, bool named) {
   for (auto& s : sideSets())
-    if (set == s.name) return s.tab;
+    if (set == s.name) return named ? ribbonTab(s.tab) : s.tab;
   return "";
 }
 
@@ -575,7 +595,7 @@ bool BarLayout::rename(const std::string& name, const std::string& to) {
 
 void BarLayout::remove(const std::string& name) {
   for (bool bim : {false, true}) {
-    const BarLayout s = standardBars(bim);
+    const BarLayout s = standardBars(bim, named);
     for (auto& b : s.bars)
       if (b.name == name) {
         for (auto& k : bars) if (k.name == name) k = b;
@@ -609,14 +629,14 @@ Tool BarLayout::take(const std::string& bar, int at) {
 std::string standardPlace(const std::string& name) {
   for (bool bim : {false, true})
     for (auto& t : bim ? bimTabs() : modelTabs())
-      if (name == t.name) return bim ? "BIM" : "Model";
+      if (name == t.name || name == ribbonTab(t.name)) return bim ? "BIM" : "Model";
   for (auto& s : sideSets())
     if (name == s.name) return std::string(s.tab) == "BIM" ? "BIM" : "Model";
   return name == "Main" ? "Model" : "";
 }
 
 std::string BarLayout::text() const {
-  json j{{"version", 1}, {"follow", follow}, {"picked", picked}, {"locked", locked}, {"button", button}, {"bars", json::array()}, {"groups", json::array()}, {"known", json::array()}};
+  json j{{"version", 1}, {"follow", follow}, {"picked", picked}, {"locked", locked}, {"button", button}, {"side", side}, {"bars", json::array()}, {"groups", json::array()}, {"known", json::array()}};
   for (auto& b : bars) {
     if (!standardPlace(b.name).empty()) j["known"].push_back(b.name);
     if (!b.own) continue;
@@ -637,6 +657,7 @@ bool BarLayout::read(const std::string& text, const BarLayout& standard) {
     l.locked = j.value("locked", false);
     l.follow = j.value("follow", true);
     l.button = std::clamp(j.value("button", 32.f), 20.f, 64.f);
+    l.side = std::clamp(j.value("side", kSideUsual), 40.f, 260.f);
     for (auto& k : j.at("bars")) {
       Toolbar b;
       b.name = k.at("name").get<std::string>();

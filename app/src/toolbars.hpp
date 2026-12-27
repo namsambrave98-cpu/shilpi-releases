@@ -8,11 +8,14 @@
 
 namespace ak::app {
 
-// A button: `left` runs on a click and `right` on a right click. "|" leaves a gap.
+// A button: `left` runs on a click and `right` on a right click. "|" leaves a gap, and in the named layout starts
+// a group whose title is the gap's `tip`.
 struct Tool {
   std::string left, right;
   std::string icon, tip;                     // the picture of another command; own words for the tip
-  std::vector<Tool> more;                    // its relatives, in a flyout
+  std::vector<Tool> more{};                  // its relatives, in a flyout
+  bool big = false;                          // in the named layout: large, its name below
+  std::string name{};                        // own words for the button, in place of the usual ones
   bool gap() const { return left == "|"; }
   bool operator==(const Tool&) const = default;
 };
@@ -32,6 +35,8 @@ struct BarGroup {
   const std::string& current() const { static const std::string none; return bars.empty() ? none : bars[std::size_t(open)]; }
 };
 
+constexpr float kSideNames = 100, kSideIcons = 74, kSideUsual = 116;
+
 struct BarLayout {
   std::vector<Toolbar> bars;
   std::vector<BarGroup> groups;
@@ -39,6 +44,8 @@ struct BarLayout {
   float button = 32;                         // size of a button
   bool follow = true;                        // the left side shows what makes things for the picked tab
   std::string picked;                        // the tab picked last
+  bool named = false;                        // a ribbon with the tools' names, and names on the left side
+  float side = 116;                          // width of the left side there; names from kSideNames on
 
   Toolbar* find(const std::string& name);    // by its start, any case
   const Toolbar* find(const std::string& name) const { return const_cast<BarLayout*>(this)->find(name); }
@@ -69,9 +76,9 @@ struct BarLayout {
   void tidy();
 };
 
-BarLayout standardBars(bool bim);
+BarLayout standardBars(bool bim, bool named = false);
 std::string sideOf(const std::string& tab);          // the set that goes with a tab, "" for most
-std::string tabOf(const std::string& set);           // and the other way round
+std::string tabOf(const std::string& set, bool named = false);   // and the other way round
 bool isSideSet(const std::string& name);
 std::string standardPlace(const std::string& name);   // "" when the bar is not one of Akriti's own
 

@@ -12,6 +12,7 @@
 #include <akriti/layers.hpp>
 #include <akriti/sheets.hpp>
 
+#include "glass.hpp"
 #include <imgui_internal.h>
 #include <misc/cpp/imgui_stdlib.h>
 
@@ -370,7 +371,7 @@ void LayoutsUi::tabs(const ImVec2& pos, const ImVec2& size) {
   ImGui::SetNextWindowSize(size);
   ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {4 * u, 0});
   ImGui::PushStyleVar(ImGuiStyleVar_WindowMinSize, {1, 1});
-  ImGui::Begin("##viewtabs", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
+  beginPinned("##viewtabs", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
                                           ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoNav |
                                           ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_HorizontalScrollbar);
   // More tabs than fit: the wheel moves them along.
