@@ -5,6 +5,12 @@
   for AI apps and `shilpi-cli`. The reader is BIMCraft's. Walls, floors, columns, doors and windows that the BIM
   engine recognises can be edited, pipes and ducts become MEP runs, and the rest comes in as shapes. Not yet tried
   on a real Revit file or PC.
+- Added: nesting modes. **Ribbons** for long curved strips and **Surfaces** for large sheets with curved edges use a new
+  search of our own; **General** is the search as before, and Automatic picks by the shapes. Choose on the Nesting
+  screen, or with Mode in `-NEST`.
+- Fixed: Holes=No in `-NEST` was kept but not followed.
+- Changed: nesting packs tighter in the same time on jobs of many sheets (about 4 to 5% less sheet on made-up jobs of
+  200 to 792 parts), and leaves a larger offcut on the last sheet.
 - Changed: the tools stand in a ribbon with their names, in titled groups, with those that make things down the left
   side; its edge can be dragged. The 3D, BIM and drafting screens are alike. Options, Appearance has the classic
   toolbars. Letters are a little larger, and the command line takes one row.

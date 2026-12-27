@@ -589,6 +589,7 @@ Prepared prepare(const Job& job) {
   out.opt.tolerance = std::min(0.15, s.spacing * 0.1);
   out.opt.seconds = s.fixedRun ? s.runSeconds : 3600;
   out.opt.partInPart = s.partInPart;
+  out.opt.mode = s.mode;
   return out;
 }
 
@@ -970,7 +971,7 @@ std::string writeJob(const Job& job) {
   j["shilpiNest"] = 1;
   const Settings& s = job.set;
   j["settings"] = {{"spacing", s.spacing}, {"uniformEdge", s.uniformEdge}, {"top", s.top}, {"left", s.left}, {"right", s.right}, {"bottom", s.bottom},
-                   {"fixedRun", s.fixedRun}, {"runSeconds", s.runSeconds}, {"direction", s.direction}, {"partInPart", s.partInPart}, {"costPerM2", s.costPerM2}};
+                   {"fixedRun", s.fixedRun}, {"runSeconds", s.runSeconds}, {"direction", s.direction}, {"partInPart", s.partInPart}, {"mode", static_cast<int>(s.mode)}, {"costPerM2", s.costPerM2}};
   for (const Sheet& sh : job.sheets) j["sheets"].push_back({{"name", sh.name}, {"length", sh.length}, {"width", sh.width}, {"quantity", sh.quantity}});
   for (const Part& p : job.parts) {
     MemDb db;
@@ -1014,6 +1015,7 @@ bool readJob(const std::string& text, Job& job, std::string& why) {
     s.runSeconds = js.value("runSeconds", s.runSeconds);
     s.direction = js.value("direction", s.direction);
     s.partInPart = js.value("partInPart", s.partInPart);
+    s.mode = static_cast<nest::Mode>(std::clamp(js.value("mode", 0), 0, 3));
     s.costPerM2 = js.value("costPerM2", s.costPerM2);
     for (const json& sh : j.value("sheets", json::array()))
       out.sheets.push_back({sh.value("name", std::string("Sheet")), sh.value("length", 2440.0), sh.value("width", 1220.0), sh.value("quantity", 100)});

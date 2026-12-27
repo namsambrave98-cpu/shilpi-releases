@@ -112,6 +112,7 @@ TEST_CASE("nest job: every direction, uneven edges, the drawing and the reports"
   CHECK(nj::reportHtml(job, l, false, "t", "now").find("Sheet Requirements") != std::string::npos);
   CHECK(nj::reportHtml(job, l, true, "t", "now").find("<svg") != std::string::npos);
 
+  job.set.mode = nest::Mode::Surfaces;
   const std::string text = nj::writeJob(job);
   nj::Job back;
   std::string why;
@@ -120,6 +121,7 @@ TEST_CASE("nest job: every direction, uneven edges, the drawing and the reports"
   CHECK(back.parts[0].objects.size() == job.parts[0].objects.size());
   CHECK(back.parts[0].objects[0].props.layer == "Lasercut profiles");
   CHECK(back.set.left == 30);
+  CHECK(back.set.mode == nest::Mode::Surfaces);
   CHECK(back.sheets[0].quantity == 10);
   CHECK_FALSE(nj::readJob("{}", back, why));
   CHECK_FALSE(nj::readJob("nonsense", back, why));

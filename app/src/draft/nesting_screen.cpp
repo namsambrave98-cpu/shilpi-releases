@@ -633,6 +633,12 @@ void NestingScreen::settingsColumn(ImVec2 size) {
     length("Right", s.right);
     length("Bottom", s.bottom);
   }
+  ImGui::SeparatorText("Nesting Mode");
+  int mode = static_cast<int>(s.mode);
+  ImGui::SetNextItemWidth(130 * k_);
+  if (ImGui::Combo("##mode", &mode, nj::kModeNames, 4)) s.mode = static_cast<ak::nest::Mode>(mode), changed();
+  if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+    ImGui::SetTooltip("Ribbons: long curved strips.\nSurfaces: large sheets with curved edges.\nGeneral: everything else.\nAutomatic picks one by the shapes.");
   ImGui::SeparatorText("Nesting Direction");
   const char* directions[] = {"To the left", "To the bottom", "To the right", "To the top"};
   int d = (s.direction / 90) % 4;
