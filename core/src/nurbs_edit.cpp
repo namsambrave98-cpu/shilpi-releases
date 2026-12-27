@@ -851,6 +851,19 @@ void turnStart(Spline& x, double t) {
 }
 }  // namespace
 
+TopoDS_Shape redirect(const TopoDS_Shape& s, bool reverseU, bool reverseV, bool swapUV) {
+  Handle(Geom_BSplineSurface) b;
+  const TopoDS_Face f = faceNurbs(s, b);
+  require(untrimmed(f), "the direction can be changed on untrimmed surfaces; Untrim it first");
+  b = Handle(Geom_BSplineSurface)::DownCast(b->Copy());
+  if (reverseU) b->UReverse();
+  if (reverseV) b->VReverse();
+  if (swapUV) b->ExchangeUV();
+  TopoDS_Face r = BRepBuilderAPI_MakeFace(b, Precision::Confusion()).Face();
+  if (f.Orientation() == TopAbs_REVERSED) r.Reverse();
+  return r;
+}
+
 TopoDS_Shape moveSeam(const TopoDS_Shape& s, const Vec3& to, Dir dir) {
   if (isJoined(s)) {
     const Chain k(s);

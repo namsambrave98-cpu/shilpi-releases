@@ -1,6 +1,8 @@
 # Changes
 
 ## Next
+- Added: `Extend` with `Type=Arc` grows an arc to the point you give, and `Join=No` keeps the new piece separate;
+  `ExtrudeCrvTapered` takes open curves and `FlipAngle`; `Dir` has `ReverseU`, `ReverseV` and `SwapUV`.
 - Added: BIM mode opens Revit projects (`.rvt`): Open Revit in the BIM screen, File > Import, or `ImportRVT`
   for AI apps and `shilpi-cli`. The reader is BIMCraft's. Walls, floors, columns, doors and windows that the BIM
   engine recognises can be edited, pipes and ducts become MEP runs, and the rest comes in as shapes. Not yet tried

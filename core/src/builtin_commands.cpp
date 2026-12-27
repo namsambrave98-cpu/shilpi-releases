@@ -1257,12 +1257,19 @@ void registerBuiltinCommands(CommandRegistry& r) {
               for (auto& s : c.shapes(0))
                 c.addResult(fresh(srf::extrudeCrvToPoint(s, c.point(1), c.text(2) == "Yes"), "extrudept"));
             }});
-    add(r, {"ExtrudeCrvTapered", {}, "Extrude closed flat curves with a draft angle", "Surfaces", Persona::All,
-            {crv("Closed curves to extrude"), num("Extrusion distance", "100"), num("Draft angle", "5")},
-            [fresh](CommandContext& c) {
-              for (auto& s : c.shapes(0))
-                c.addResult(fresh(srf::extrudeCrvTapered(s, c.cplane().normal(), c.number(1), c.number(2)), "taper"));
-            }});
+    {
+      InputSpec angle = num("Draft angle", "5");
+      angle.options = {OptionSpec::toggle("FlipAngle", false, false)};
+      add(r, {"ExtrudeCrvTapered", {}, "Extrude flat curves with a draft angle: closed ones narrow, open ones lean to one side", "Surfaces", Persona::All,
+              {crv("Curves to extrude"), num("Extrusion distance", "100"), angle},
+              [fresh](CommandContext& c) {
+                const double a = c.a().on("FlipAngle") ? -c.number(2) : c.number(2);
+                for (auto& s : c.shapes(0))
+                  c.addResult(fresh(drafting::isClosed(s) ? srf::extrudeCrvTapered(s, c.cplane().normal(), c.number(1), a)
+                                                           : srf::extrudeOpenTapered(s, c.cplane(), c.number(1), a),
+                                    "taper"));
+              }});
+    }
     {
       CommandDef d{"RailRevolve", {}, "Revolve a profile about an axis with a rail setting its size; Enter at the end of the axis: straight up",
                    "Surfaces", Persona::All,

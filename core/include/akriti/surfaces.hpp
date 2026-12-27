@@ -41,6 +41,8 @@ Vec3 extrudeDirection(const TopoDS_Shape& curve, const Vec3& cplaneNormal);
 // Extrude a closed flat curve by `distance` along its extrudeDirection, with a draft angle in degrees:
 // positive narrows, whichever way the distance goes.
 TopoDS_Shape extrudeCrvTapered(const TopoDS_Shape& curve, const Vec3& normal, double distance, double angleDeg);
+// The same for an open flat curve: walls that lean to one side of it (a negative angle: the other).
+TopoDS_Shape extrudeOpenTapered(const TopoDS_Shape& curve, const Plane& cplane, double distance, double angleDeg);
 // Revolve a profile about an axis while it follows a rail curve, which sets its distance from the axis and
 // lifts it along the axis. Exact: corners of either curve stay corners.
 TopoDS_Shape railRevolve(const TopoDS_Shape& profile, const TopoDS_Shape& rail, const Vec3& axisStart,
