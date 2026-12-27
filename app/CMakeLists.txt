@@ -30,6 +30,7 @@ add_executable(akriti WIN32 MACOSX_BUNDLE
   src/last_commands.cpp
   src/cursor_aids.cpp src/tracking_ui.cpp
   src/keymap.cpp
+  src/ribbon.cpp
   src/toolbars.cpp
   src/rhino_keys.cpp
   src/rhino_import.cpp
@@ -37,11 +38,17 @@ add_executable(akriti WIN32 MACOSX_BUNDLE
   src/options_pages.cpp
   src/prefs.cpp
   src/prefs_app.cpp
+  src/ribbon_ui.cpp
   src/toolbars_ui.cpp
   src/pen_touch.cpp
   src/sculpt_app.cpp
   src/sculpt_ui.cpp
   src/shell.cpp
+  src/icon_art.cpp
+  src/icon_draw.cpp
+  src/icon_letters.cpp
+  src/icon_models.cpp
+  src/icon_paths.cpp
   src/icons3d.cpp
   src/graph_demos.cpp
   src/snaps.cpp

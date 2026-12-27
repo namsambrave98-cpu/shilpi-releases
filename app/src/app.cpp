@@ -716,6 +716,7 @@ void App::zoomExtentsAll() {
 
 void App::frame() {
   if (themeDue_) changeTheme(*themeDue_), themeDue_.reset();
+  iconLook();
   fps_ = ImGui::GetIO().Framerate;
   smooth_.picture(ImGui::GetIO().DeltaTime);
   finishTurn();
@@ -797,7 +798,7 @@ void App::frame() {
   ImVec2 origin = vp->WorkPos, full = vp->WorkSize;
   const float line = ImGui::GetTextLineHeightWithSpacing();
   float y = origin.y;
-  float cmdH = cmdRows_ * line + ImGui::GetFrameHeight() + 14 * uiPx();
+  float cmdH = float(historyRows()) * line + ImGui::GetFrameHeight() + (historyRows() < 1 ? 10 : 14) * uiPx();
   at("command line and toolbars");
   commandArea({origin.x, y}, {full.x, cmdH});
   y += cmdH;

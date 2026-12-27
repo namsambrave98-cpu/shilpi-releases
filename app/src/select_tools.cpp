@@ -372,6 +372,7 @@ void App::useValues(const std::map<std::string, std::string>& s) {
       if (all.size() == 2 && !(all[0].panels.empty() && all[1].panels.empty())) stacks_ = all;
     }
     if (k == "export.dxf") dxfScheme_ = std::clamp(std::atoi(v.c_str()), 0, 2);
+    if (k == "ui.iconStyle") iconStyle_ = std::clamp(std::atoi(v.c_str()), 0, 5);
     if (k == "ui.icons") iconInk_ = std::clamp(std::atoi(v.c_str()), 0, 2);
     if (k.rfind("macro.", 0) == 0) {   // one line in the file: \\n between its lines
       std::string t;
@@ -408,9 +409,10 @@ void App::useValues(const std::map<std::string, std::string>& s) {
   b("ui.light", lightTheme_);
   b("ui.osnaps", snapBar_);
   b("ui.left", leftBar_);
+  b("ui.named", named_);
   b("ui.right", rightBar_);
   b("ui.world", worldCoords_);
-  n("ui.commandRows", cmdRows_);
+  n("ui.historyRows", cmdRows_);
   n("ui.size", uiSize_);
   n("ui.panelWidth", rightWidth_);
   n("ui.panelSplit", panelSplit_);
@@ -467,6 +469,7 @@ std::map<std::string, std::string> App::prefValues() const {
   n("view.screenmm", screenMm_);
   for (auto& [k, v] : keyOverrides_) s["key." + k] = v;
   for (auto& [k, v] : aliases_) s["alias." + k] = v;
+  s["ui.iconStyle"] = std::to_string(iconStyle_);
   s["ui.icons"] = std::to_string(iconInk_);
   s["export.dxf"] = std::to_string(dxfScheme_);
   std::string stacks;
@@ -511,9 +514,10 @@ std::map<std::string, std::string> App::prefValues() const {
   b("ui.light", lightTheme_);
   b("ui.osnaps", snapBar_);
   b("ui.left", leftBar_);
+  b("ui.named", named_);
   b("ui.right", rightBar_);
   b("ui.world", worldCoords_);
-  n("ui.commandRows", cmdRows_);
+  n("ui.historyRows", cmdRows_);
   n("ui.panelWidth", rightWidth_);
   n("view.border", render::Camera::extentsBorder);
   b("view.printdisplay", printDisplay_);

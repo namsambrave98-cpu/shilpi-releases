@@ -56,7 +56,7 @@ class LapinScreen;
 class BimAddon;
 
 // Screen sizes below are for a 100% display; on a 200% one (a Surface) they double.
-inline float uiPx() { return ImGui::GetFontSize() / 15.0f; }
+inline float uiPx() { return ImGui::GetFontSize() / 17.0f; }
 // A setting's colour, for drawing over a view and for the renderer.
 inline ImU32 ink(const Rgb& c, int alpha = 255) { return IM_COL32(c.r, c.g, c.b, alpha); }
 inline Color asColor(const Rgb& c) { return {std::uint8_t(c.r), std::uint8_t(c.g), std::uint8_t(c.b)}; }
@@ -227,16 +227,24 @@ class App {
   // the frame round the views (shell.cpp)
   void menuBar();
   // toolbars that can be moved and changed (toolbars_ui.cpp)
-  BarLayout bars_[2];                                 // of the 3D and the BIM screen
-  std::string barsSaved_[2];                          // as they stand in their files
+  BarLayout bars_[4];                                 // of the 3D and the BIM screen: classic, then with names
+  bool named_ = true;                                 // the ribbon with names; off, the classic toolbars
+  std::string barsSaved_[4];                          // as they stand in their files
   BarLayout& bars();
   const BarLayout& bars() const;
   void loadBars();
   void saveBars();
   bool editingBars() const;
-  bool toolButton(const Tool& t, float size);
+  enum class Face { Icon, Tile, Row };                 // the picture alone, its name below, its name beside
+  bool toolButton(const Tool& t, ImVec2 size, Face face = Face::Icon, const std::string& name = {}, float icon = 0);
   void runTool(const std::string& line);
-  void barButton(const std::string& bar, int index, float size);
+  void barButton(const std::string& bar, int index, ImVec2 size, Face face = Face::Icon, float icon = 0);
+  bool relatives(const Tool& t, const std::string& bar);   // in an open popup: a list with names
+  void namedLayout(bool on);
+  // the named layout (ribbon_ui.cpp)
+  void ribbon(const std::string& bar, ImVec2 pos, ImVec2 size);
+  void namedSide(const std::string& bar, ImVec2 pos, ImVec2 size);
+  void toolList(const std::string& bar, const std::vector<int>& which);
   void barButtons(const std::string& bar, ImVec2 room, float size, bool upright);
   void barStrip(int group, ImVec2 pos, float width, bool gear);
   void barContextMenu();
@@ -303,6 +311,8 @@ class App {
   void rhinoWindow();
   int iconInk_ = 0;                                   // blue, orange or grey
   std::string graphicsKey_;                           // Options > View > Graphics, read when first shown
+  int iconStyle_ = 3;                                 // of the six in icon_art.hpp
+  void iconLook() const;
   ImU32 iconAccent() const;
   double uiSize_ = 100;                               // percent; from the next start
   void viewportTabs(const ImVec2& pos, const ImVec2& size);
@@ -776,7 +786,8 @@ class App {
   bool lightTheme_ = true;
   bool worldCoords_ = false;                          // status bar: world instead of construction plane
   int infoPane_ = 0;
-  double cmdRows_ = 3;                                // lines of history above the command prompt
+  double cmdRows_ = -1;                               // lines of history above the command prompt; -1 as usual for the layout
+  double historyRows() const { return cmdRows_ >= 0 ? cmdRows_ : named_ ? 0 : 3; }
   double rightWidth_ = 300;
   const SnapSettings* soloSaved() const { return solo_ ? &soloKeep_ : nullptr; }
   bool SnapSettings::*solo_ = nullptr;                // right-clicked snap: used alone until right-clicked again

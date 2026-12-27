@@ -220,9 +220,9 @@ void DraftUi::layerCombo(float w) {
   const float h = ImGui::GetFrameHeight(), is = 15 * ui_;
   auto row = [&](ImDrawList* k, const LayerDef& l, ImVec2 p, float rh) {
     float y = p.y + (rh - is) / 2;
-    drawIcon(k, "BULB", {p.x, y}, is, l.on ? IM_COL32(255, 220, 90, 255) : kDim, kDim);
-    drawIcon(k, l.frozen ? "SNOW" : "SUN", {p.x + 19 * ui_, y}, is, l.frozen ? IM_COL32(120, 200, 255, 255) : IM_COL32(255, 200, 90, 255), kDim);
-    drawIcon(k, l.locked ? "LOCK" : "OPENLOCK", {p.x + 38 * ui_, y}, is, l.locked ? IM_COL32(255, 160, 80, 255) : kDim, kDim);
+    drawMark(k, "BULB", {p.x, y}, is, l.on ? IM_COL32(255, 220, 90, 255) : kDim, kDim);
+    drawMark(k, l.frozen ? "SNOW" : "SUN", {p.x + 19 * ui_, y}, is, l.frozen ? IM_COL32(120, 200, 255, 255) : IM_COL32(255, 200, 90, 255), kDim);
+    drawMark(k, l.locked ? "LOCK" : "OPENLOCK", {p.x + 38 * ui_, y}, is, l.locked ? IM_COL32(255, 160, 80, 255) : kDim, kDim);
     k->AddRectFilled({p.x + 58 * ui_, y + 1}, {p.x + 58 * ui_ + is - 1, y + is}, ink(rgbOf(l.color, l.trueColor)));
   };
   ImGui::SetNextItemWidth(w);
@@ -766,7 +766,7 @@ void DraftUi::layerWindow() {
         ImGui::TableNextColumn();
         if (iconButton("on", "BULB", "", {22 * ui_, 18 * ui_}, false, l.on ? "On" : "Off", 0)) { bool v = !l.on; apply(l.name, [v](LayerDef& q) { q.on = v; }); }
         ImVec2 q0 = ImGui::GetItemRectMin();
-        drawIcon(ImGui::GetWindowDrawList(), "BULB", {q0.x + 4 * ui_, q0.y + 2 * ui_}, 14 * ui_, l.on ? IM_COL32(255, 220, 90, 255) : IM_COL32(90, 98, 108, 255), kDim);
+        drawMark(ImGui::GetWindowDrawList(), "BULB", {q0.x + 4 * ui_, q0.y + 2 * ui_}, 14 * ui_, l.on ? IM_COL32(255, 220, 90, 255) : IM_COL32(90, 98, 108, 255), kDim);
         ImGui::TableNextColumn();
         if (iconButton("fr", l.frozen ? "SNOW" : "SUN", "", {22 * ui_, 18 * ui_}, false, l.frozen ? "Frozen" : "Thawed", 0)) {
           bool v = !l.frozen;

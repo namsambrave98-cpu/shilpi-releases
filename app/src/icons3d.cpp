@@ -4,6 +4,7 @@
 #include "icons3d.hpp"
 
 #include "draft/icons.hpp"
+#include "icon_draw.hpp"
 
 #include <cctype>
 #include <string>
@@ -625,14 +626,40 @@ const std::unordered_map<std::string, const char*>& icons() {
 
 bool hasIcon3d(const std::string& name) { return icons().count(name) != 0; }
 
-void drawIcon3d(ImDrawList* dl, const std::string& name, ImVec2 at, float size, ImU32 ink, ImU32 accent) {
-  const ImU32 wash = (accent & ~IM_COL32_A_MASK) | (ImU32(46) << IM_COL32_A_SHIFT);
-  auto it = icons().find(name);
-  if (it == icons().end()) it = icons().find(name.substr(0, name.find(' ')));
-  if (it != icons().end()) {
-    if (it->second[0] == '=') return drawIcon(dl, it->second + 1, at, size, ink, accent, wash);
-    return drawIconText(dl, it->second, at, size, ink, accent, wash);
+namespace {
+// Where the picture of a command comes from: a name in icon_art, a drawing in letters, or both.
+struct Source {
+  std::string name;
+  const char* old = nullptr;
+};
+const Source& source(const std::string& line) {
+  static std::unordered_map<std::string, Source> known;
+  auto [it, fresh] = known.try_emplace(line);
+  if (!fresh) return it->second;
+  // Those that cut and join surfaces here have a flat namesake on the drafting screen.
+  static const std::unordered_map<std::string, const char*> solid = {{"Trim", "Trim3"}, {"Split", "Split3"}, {"Join", "Join3"}, {"Explode", "Explode3"}};
+  Source& s = it->second;
+  for (const std::string& n : {line, line.substr(0, line.find(' '))}) {
+    const auto k = solid.find(n);
+    s.name = k == solid.end() ? n : k->second;
+    const auto d = icons().find(n);
+    if (d != icons().end() && d->second[0] == '=') {
+      s.old = iconLetters(d->second + 1);
+      if (!art::drawn(s.name)) s.name = art::draftDrawing(d->second + 1);
+    } else if (d != icons().end()) s.old = d->second;
+    if (s.old || art::drawn(s.name)) break;
   }
+  return s;
+}
+}  // namespace
+
+bool drawIcon3dIn(ImDrawList* dl, art::Style style, const std::string& name, ImVec2 at, float size, ImU32 ink) {
+  const Source& s = source(name);
+  return art::drawIn(dl, style, s.name, s.old, at, size, ink);
+}
+
+void drawIcon3d(ImDrawList* dl, const std::string& name, ImVec2 at, float size, ImU32 ink, ImU32 accent) {
+  if (drawIcon3dIn(dl, art::look(), name, at, size, ink)) return;
   // Initials: the capitals of the command's name.
   std::string s;
   for (char c : name)

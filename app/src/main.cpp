@@ -114,9 +114,9 @@ void loadFonts(float scale) {
 #endif
   };
   for (auto* f : candidates)
-    if (std::filesystem::exists(f) && io.Fonts->AddFontFromFileTTF(f, 15.0f * scale)) return;
+    if (std::filesystem::exists(f) && io.Fonts->AddFontFromFileTTF(f, 17.0f * scale)) return;
   ImFontConfig cfg;
-  cfg.SizePixels = 13.0f * scale;
+  cfg.SizePixels = 15.0f * scale;
   io.Fonts->AddFontDefault(&cfg);
 }
 

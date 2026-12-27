@@ -72,8 +72,9 @@ struct DraftPrefs {
   float crosshair = 5;                      // percent of the drawing area
   float pickbox = 5, aperture = 9, gripSize = 5;   // half sizes in pixels
   int commandLines = 3;
-  bool properties = true, ribbon = true, wheelReverse = false, rightClickEnter = false, dragSelectedOnly = true, pickAdd = true;
+  bool properties = true, ribbon = true, drawTools = true, wheelReverse = false, rightClickEnter = false, dragSelectedOnly = true, pickAdd = true;
   int autosaveMinutes = 10;
+  float drawWidth = 116;                    // of the tools on the left in the named layout
   std::string sheetSet;                     // the one that was open last
 };
 
@@ -90,6 +91,7 @@ bool beginWindow(const char* title, bool* open, ImVec2 size, float k, bool stays
 
 class DraftUi {
  public:
+  void named(bool on) { named_ = on; }    // names on the tools, and those that draw on the left
   void print(const std::string& s);       // a line on the drafting screen's command line
   ImVec4 canvasRect() const { return {areaPos_.x, areaPos_.y, areaSize_.x, areaSize_.y}; }  // x, y, width, height
   // A part of the drawing area (x, y, width, height) once more, `k` times the screen's pixels: the
@@ -166,6 +168,16 @@ class DraftUi {
   void quickBar(ImVec2 p, ImVec2 size);
   void ribbon(ImVec2 p, ImVec2 size);
   float panel(const Panel& p, float h, bool measure);
+  static const std::vector<Panel>& panels(int tab);
+  void propertyBoxes(ImVec2 at);
+  // the named layout, as on the 3D screen
+  bool named_ = true;
+  int ran_ = 0;                             // counts what was run from a button
+  void namedButton(const Button& b, ImVec2 size, bool tile, float icon, bool bare = false);
+  void namedList(const char* popup, const std::vector<Button>& list, const char* title);
+  void namedPanels(ImVec2 pos, ImVec2 size);
+  void drawColumn(ImVec2 pos, ImVec2 size);
+  void layerTools(ImVec2 at);
   bool iconButton(const char* id, const char* icon, const char* label, ImVec2 size, bool on, const std::string& tip, int style);
   void toolButton(const Button& b, ImVec2 size, int style);
   void fileTabs(ImVec2 p, ImVec2 size);
