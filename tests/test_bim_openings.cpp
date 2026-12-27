@@ -109,7 +109,8 @@ TEST_CASE("openings: a window cuts its wall in a real engine" * doctest::skip(st
   const std::string front = wall(0), back = wall(4);
   // Where the front wall stands across, from its own body (it may be drawn on one face).
   double y0 = 1e9, y1 = -1e9;
-  for (auto& e : query("element.bodies", {{"ids", {front}}}).at("elements"))
+  const json standing = query("element.bodies", {{"ids", {front}}});
+  for (auto& e : standing.at("elements"))
     for (auto& p : e.at("parts"))
       for (auto& v : p.at("vertices")) y0 = std::min(y0, v[1].get<double>()), y1 = std::max(y1, v[1].get<double>());
   const double thick = y1 - y0, middle = (y0 + y1) / 2;
