@@ -1847,18 +1847,37 @@ void registerBuiltinCommands(CommandRegistry& r) {
     {
       InputSpec face1 = objs("Face to split", hasFaces, 1, false);
       face1.acceptFaces = true, face1.fresh = true;
-      add(r, {"SplitFace", {}, "Split one face of a polysurface with curves seen along the construction plane normal",
-              "Surfaces", Persona::All, {face1, crv("Cutting curves")},
-              [](CommandContext& c) {
-                ObjectId ref = c.object(0);
-                if (!isFaceRef(ref)) throw GeometryError("pick a face (click it, or type #object.fN)");
-                ObjectId id = refObject(ref);
-                Object o = *c.doc().get(id);
-                o.shape = srf::splitFace(o.shape, shapeOfRef(c.doc(), ref), c.shapes(1), c.cplane().normal());
-                o.names = nameFresh(o.shape, nextTag("splitface"));
-                c.doc().replace(id, o);
-                c.created.push_back(id);
-              }});
+      CommandDef sf{"SplitFace", {}, "Split one face of a polysurface with curves seen along the construction plane normal, "
+                    "or with Isocurve along the face's own lines through picked points", "Surfaces", Persona::All, {face1, crv("Cutting curves")},
+                    [](CommandContext& c) {
+                      ObjectId ref = c.object(0);
+                      if (!isFaceRef(ref)) throw GeometryError("pick a face (click it, or type #object.fN)");
+                      ObjectId id = refObject(ref);
+                      Object o = *c.doc().get(id);
+                      if (c.a().on("Isocurve")) {
+                        const std::string way = c.a().opt("Direction").empty() ? "U" : c.a().opt("Direction");
+                        o.shape = srf::splitFaceAtIsocurves(o.shape, shapeOfRef(c.doc(), ref), c.points(1), way);
+                      } else {
+                        o.shape = srf::splitFace(o.shape, shapeOfRef(c.doc(), ref), c.shapes(1), c.cplane().normal());
+                      }
+                      o.names = nameFresh(o.shape, nextTag("splitface"));
+                      c.doc().replace(id, o);
+                      c.created.push_back(id);
+                    }};
+      sf.next = [face1, cutters = crv("Cutting curves")](const Answers& a) -> std::optional<InputSpec> {
+        if (!a.has("0")) {
+          InputSpec s = face1;
+          s.key = "0";
+          return s;
+        }
+        if (a.has("1")) return std::nullopt;
+        InputSpec s = a.on("Isocurve") ? pts("Points on the face to split through", 1) : cutters;
+        s.key = "1";
+        if (a.on("Isocurve")) s.options = {OptionSpec::list("Direction", {"U", "V", "Both"}, "U")};
+        else s.options = {OptionSpec::action("Isocurve")};
+        return s;
+      };
+      add(r, std::move(sf));
       InputSpec edge1 = objs("Edge to split", notEmpty, 1, false);
       edge1.acceptEdges = true;
       add(r, {"SplitEdge", {}, "Split an edge in two at a point", "Surfaces", Persona::All,
