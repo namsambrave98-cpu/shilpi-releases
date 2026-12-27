@@ -414,3 +414,21 @@ TEST_CASE("PushPull can go along a picked direction") {
   CHECK(geom::boundingBox(shape).max.x == doctest::Approx(10 + rise).epsilon(1e-6));
   CHECK(BRepCheck_Analyzer(shape).IsValid());
 }
+
+TEST_CASE("UnrollSrf with Labels numbers each edge and its flat copy alike") {
+  Document d;
+  auto box = run(d, "Box 0,0 10,10 10")[0];
+  d.clearSelection();
+  run(d, "UnrollSrf " + ref(box) + " enter Labels=Yes enter");
+  std::map<std::string, std::vector<Vec3>> dots;
+  for (auto id : d.objectIds())
+    if (auto o = d.get(id); o->annotation && o->annotation->kind == "Dot") dots[o->annotation->text].push_back(o->annotation->points[0]);
+  CHECK(dots.size() == 12);   // the twelve edges of a box
+  for (auto& [number, at] : dots) {
+    int model = 0, flat = 0;
+    for (auto& p : at) (p.x > 15 ? flat : model) += 1;
+    CHECK(model == 1);
+    CHECK(flat >= 1);
+    CHECK(flat <= 2);   // twice where the flat piece was cut along that edge
+  }
+}
