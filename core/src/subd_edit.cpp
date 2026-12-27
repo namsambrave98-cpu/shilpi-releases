@@ -753,7 +753,7 @@ std::vector<std::vector<int>> openLoops(const SubD& s) {
   return r;
 }
 
-SubD bridged(const SubD& s, const std::vector<int>& A, const std::vector<int>& B, int segments, bool ring) {
+SubD bridged(const SubD& s, const std::vector<int>& A, const std::vector<int>& B, int segments, bool ring, int seam) {
   const size_t ends = ring ? 0 : 1;                // a row has one edge less than points
   if (A.size() != B.size()) throw GeometryError("both sides need the same number of edges; they have " + std::to_string(A.size() - ends) + " and " + std::to_string(B.size() - ends) + ". InsertEdge adds some.");
   const int n = int(A.size());
@@ -770,6 +770,7 @@ SubD bridged(const SubD& s, const std::vector<int>& A, const std::vector<int>& B
     for (int i = 0; i < n; ++i) d += ((s.v[S(A[S(i)])] - ca) - (s.v[S(B[S(((k - i) % n + n) % n)])] - cb)).length();
     if (d < least) least = d, best = k;
   }
+  if (ring) best = ((best + seam) % n + n) % n;
   SubD r = s;
   // Which way the surface arrives at each side.
   const Net net(s);

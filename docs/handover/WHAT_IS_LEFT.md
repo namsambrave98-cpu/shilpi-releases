@@ -171,7 +171,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 
 ### High
 
-- FilletSrf and ChamferSrf: act on the surface under the cursor now; Split, Join, Extend, section types, two distances, and faces of a polysurface are missing [High] - core/src/builtin_commands.cpp
+- FilletSrf and ChamferSrf: act on the surface under the cursor now; Split, Join, Extend, section types, and faces of a polysurface are missing; ChamferSrf takes two distances now (SecondDistance) [High] - core/src/builtin_commands.cpp
 - VariableFilletSrf, VariableChamferSrf and VariableBlendSrf: two sizes only; handles, rail types, and a sign of which end is the start are missing [High] - core/src/solid_edit_commands.cpp
 - MatchSrf: no live preview, MultipleMatches, OnSurface, Flip or own tolerances [High] - core/src/nurbs_edit_commands.cpp
 - ExtendSrf: acts on the surface under the cursor now, Type and Merge too; edge picking, shrinking, keeping trims and a preview of the added part alone are missing [Medium] - core/src/builtin_commands.cpp
@@ -325,7 +325,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - SubD and mesh primitives: Diameter, BothSides and Center now; Diagonal, Cube, 3Point, Vertical, 2Point and sphere styles are missing [Medium] - core/src/mesh_commands.cpp
 - 3DFace: Chain now; SubD output, Append, FromEdge and a preview are missing [Medium] - core/src/mesh_commands.cpp
 - ToSubD: creases by fold angle or by weld now; control points or passing through cannot be chosen, and solids are always remeshed [Medium] - core/src/subd_commands.cpp
-- Bridge: rows of open edges work now; Straightness, flip, seam, Join=No and a preview are missing [High] - core/src/subd_commands.cpp
+- Bridge: rows of open edges work now, with Seam and Join=No; Straightness, flip and a preview are missing [High] - core/src/subd_commands.cpp
 - Inset: solids and surfaces, and a distance by two points [High] - core/src/subd_commands.cpp
 - ExtrudeSubD and ExtrudeMesh: ExtrudeMesh goes along X, Y or Z now; a direction by two points, square to an open face, EdgeLoop and SetBasePoint are missing; ExtrudeMesh takes faces only [Medium] - core/src/subd_commands.cpp, core/src/mesh_edit_commands.cpp
 - InsertEdge: a Distance now; Range, several edges, choosing the side and picking the place are missing; a loop stops silently at a face without four sides [Medium] - core/src/subd_commands.cpp

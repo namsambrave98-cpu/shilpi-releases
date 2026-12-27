@@ -827,7 +827,7 @@ void registerSubDCommands(CommandRegistry& r) {
                    if (back < there * (1 - 1e-9)) std::reverse(B.begin(), B.end()), turned = true;
                  }
                  const Net was(h.cage);
-                 SubD s = subd::bridged(h.cage, A, B, whole(a, "Segments", 1), ringA);
+                 SubD s = subd::bridged(h.cage, A, B, whole(a, "Segments", 1), ringA, whole(a, "Seam", 0));
                  for (auto* l : {&A, &B})
                    for (size_t k = 0; k + (ringA ? 0 : 1) < l->size(); ++k) {
                      const auto e = subd::key((*l)[k], (*l)[(k + 1) % l->size()]);
@@ -838,11 +838,23 @@ void registerSubDCommands(CommandRegistry& r) {
                    for (auto* l : {&A, &B})
                      for (int k : *l)
                        if (was.vertexFaces[S(k)].size() == 1) s.corner.erase(k);
+                 if (a.opt("Join") == "No") {   // the tunnel on its own; what it joins stays as it was
+                   SubD t = s;
+                   t.f.assign(s.f.begin() + std::ptrdiff_t(left.size()), s.f.end());
+                   t.mirror.reset(), t.around.reset(), t.turns = 0;
+                   t = subd::compact(std::move(t));
+                   Object q = *c.doc().get(one[0].id);
+                   if (h.mesh) q.shape = mesh::toShape(subd::cageMesh(t));
+                   else subd::reshape(q, t);
+                   q.id = kNoObject;
+                   c.created.push_back(c.doc().add(q));
+                   return;
+                 }
                  if (turned) s = subd::repaired(s, 0);
                  put(c, h, subd::compact(std::move(s)));
                  if (!same) c.doc().remove(two[0].id);
                }},
-              {n("Segments", 1), Opt::toggle("Crease", false).as("Sharp where the tunnel begins")}));
+              {n("Segments", 1), Opt::toggle("Crease", false).as("Sharp where the tunnel begins"), Opt::number("Seam", "0", false), Opt::toggle("Join", true, false)}));
   add(r, change("Fill", "Close openings of SubD objects and meshes with a face", {edgesIn("Edges of the openings, or whole objects")}, {}, [](const Host& h, const Answers&) {
         SubD s = h.cage;
         const auto rs = rims(s, h.edges);

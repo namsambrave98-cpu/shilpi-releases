@@ -104,7 +104,8 @@ SubD withLoop(const SubD& s, int edge, double at, bool ring, bool both = false, 
 SubD withPath(const SubD& s, const std::vector<Vec3>& points);                     // InsertPoint
 SubD splitFaces(const SubD& s, const std::set<int>& faces);                        // SubDivide some faces
 // Points in order. Rings are matched by themselves; of two rows (ring = false) the first of one meets the last of the other.
-SubD bridged(const SubD& s, const std::vector<int>& loopA, const std::vector<int>& loopB, int segments, bool ring = true);
+// `seam` moves the pairing of two rings on by that many points from the one found, which twists the tunnel.
+SubD bridged(const SubD& s, const std::vector<int>& loopA, const std::vector<int>& loopB, int segments, bool ring = true, int seam = 0);
 SubD filled(const SubD& s, const std::vector<int>& loop);
 SubD stitched(const SubD& s, const std::vector<int>& a, const std::vector<int>& b);  // each point of a onto the same one of b
 SubD slid(const SubD& s, const std::set<int>& edges, double part, double distance = 0);                 // -1..1, towards the next edge on either side

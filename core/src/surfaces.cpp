@@ -1703,8 +1703,9 @@ std::vector<TopoDS_Shape> pull(const std::vector<TopoDS_Shape>& curves, const To
 }
 
 FilletResult filletSrf(const TopoDS_Shape& a, const Vec3& keepA, const TopoDS_Shape& b, const Vec3& keepB, double radius,
-                       bool chamfer) {
+                       bool chamfer, double second) {
   require(radius > 0, "the radius must be more than 0");
+  require(second >= 0, "a distance cannot be less than 0");
   // Cut each surface by the other and keep the parts nearest the picks.
   auto keepPart = [&](const TopoDS_Shape& s, const TopoDS_Shape& tool, const Vec3& keep) {
     BRepAlgoAPI_Splitter sp;
@@ -1741,7 +1742,15 @@ FilletResult filletSrf(const TopoDS_Shape& a, const Vec3& keepA, const TopoDS_Sh
   TopoDS_Shape result;
   if (chamfer) {
     BRepFilletAPI_MakeChamfer mc(shell);
-    for (auto& e : shared) mc.Add(radius, e);
+    for (auto& e : shared) {
+      if (second <= 0) {
+        mc.Add(radius, e);
+        continue;
+      }
+      const TopTools_ListOfShape& on = ef.FindFromKey(e);   // the first distance goes on the first surface
+      const TopoDS_Shape first = distTo(on.First(), keepA) <= distTo(on.Last(), keepA) ? on.First() : on.Last();
+      mc.Add(radius, second, e, TopoDS::Face(first));
+    }
     mc.Build();
     require(mc.IsDone(), "the chamfer distance is too big for these surfaces");
     result = mc.Shape();

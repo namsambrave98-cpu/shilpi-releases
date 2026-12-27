@@ -106,8 +106,9 @@ struct FilletResult {
   TopoDS_Shape a, b;
   std::vector<TopoDS_Shape> blend;
 };
+// `second`: for a chamfer, another distance along the second surface; 0 takes `radius` on both.
 FilletResult filletSrf(const TopoDS_Shape& a, const Vec3& keepA, const TopoDS_Shape& b, const Vec3& keepB, double radius,
-                       bool chamfer = false);
+                       bool chamfer = false, double second = 0);
 
 // ---- third set
 // Fin: a strip standing out from a surface along a curve on it, along the surface normals.
