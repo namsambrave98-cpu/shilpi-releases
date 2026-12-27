@@ -93,10 +93,9 @@ json execute(LapinEngine& lapin, const std::string& command, json args) {
 
 // The model put into the project; a furniture type of its name already there is used instead.
 std::string modelType(LapinEngine& lapin, const std::string& folder, const LibraryItem& item) {
-  const json there = json::parse(lapin.call("doc.query", json{{"name", "types.list"}, {"args", json::object()}}.dump()));
-  if (there.contains("types"))
-    for (auto& t : there["types"])
-      if (text(t, "class") == "IfcFurnitureType" && text(t, "name") == item.name) return text(t, "id");
+  // Read from the model's nodes: types.list leaves imported types, as these are, out.
+  for (auto& n : json::parse(lapin.nodes()))
+    if (text(n, "type") == "IfcFurnitureType" && text(n, "name") == item.name) return text(n, "id");
   const json index = readJson(inside(folder, "models/index.json"));
   if (index.is_object() && index.contains("models"))
     for (auto& m : index["models"]) {
