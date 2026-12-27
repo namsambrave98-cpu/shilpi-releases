@@ -456,3 +456,14 @@ TEST_CASE("WireCut with a line through two points keeps the picked piece") {
   CHECK(geom::volume(shape) == doctest::Approx(150).epsilon(1e-6));
   CHECK(geom::boundingBox(shape).min.x == doctest::Approx(7).epsilon(1e-6));
 }
+
+TEST_CASE("ChamferSrf takes a second distance for the second surface") {
+  Document e;
+  auto f = run(e, "Plane -50,0 50,100")[0];
+  auto w = run(e, "SrfPt 0,0,-50 0,100,-50 0,100,50 0,0,50")[0];
+  auto out = run(e, "ChamferSrf 30,50,0 0,50,30 5 SecondDistance=10");
+  REQUIRE(out.size() == 1);
+  CHECK(geom::boundingBox(e.get(f)->shape, true).min.x == doctest::Approx(5).epsilon(0.01));
+  CHECK(geom::boundingBox(e.get(w)->shape, true).min.z == doctest::Approx(10).epsilon(0.01));
+  CHECK(geom::area(e.get(out[0])->shape) == doctest::Approx(100 * std::sqrt(125.0)).epsilon(0.01));
+}

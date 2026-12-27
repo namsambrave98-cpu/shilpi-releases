@@ -1627,12 +1627,13 @@ void registerBuiltinCommands(CommandRegistry& r) {
     }
     for (bool chamfer : {false, true}) {
       add(r, {chamfer ? "ChamferSrf" : "FilletSrf", {},
-              chamfer ? "Bevel between two crossing surfaces, trimming them back" : "Round between two crossing surfaces, trimming them back",
+              chamfer ? "Bevel between two crossing surfaces, trimming them back; SecondDistance gives the second surface its own" : "Round between two crossing surfaces, trimming them back",
               "Surfaces", Persona::All,
               {ptOf("First surface, on the side to keep", surfaceToPick), ptOf("Second surface, on the side to keep", surfaceToPick),
                [chamfer] {
                  InputSpec size = num(chamfer ? "Chamfer distance" : "Radius", "5");
                  size.options = {OptionSpec::toggle("Trim", true)};
+                 if (chamfer) size.options.push_back(OptionSpec::number("SecondDistance", "0", false));   // 0: the same on both
                  return size;
                }()},
               [chamfer](CommandContext& c) {
@@ -1643,7 +1644,7 @@ void registerBuiltinCommands(CommandRegistry& r) {
                 const ObjectId ia = under(0), ib = under(1);
                 if (ia == ib) throw GeometryError("pick two different surfaces");
                 auto res = srf::filletSrf(c.doc().get(ia)->shape, c.point(0), c.doc().get(ib)->shape, c.point(1),
-                                          c.number(2), chamfer);
+                                          c.number(2), chamfer, c.a().num("SecondDistance", 0));
                 for (auto [id, sh] : {std::pair{ia, res.a}, std::pair{ib, res.b}}) {
                   if (c.a().opt("Trim") == "No") break;   // the blend alone
                   Object o = *c.doc().get(id);
