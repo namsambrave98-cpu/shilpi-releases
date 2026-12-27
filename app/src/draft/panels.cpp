@@ -1,5 +1,6 @@
 // Windows of the Draft persona: properties, layers, styles, settings, small dialogs.
 #include "ui.hpp"
+#include "../glass.hpp"
 
 #include "icons.hpp"
 
@@ -275,7 +276,7 @@ void DraftUi::properties(ImVec2 p, ImVec2 size) {
   ImGui::SetNextWindowPos(p);
   ImGui::SetNextWindowSize(size);
   ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {6 * ui_, 6 * ui_});
-  ImGui::Begin("##properties", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoNav);
+  beginPinned("##properties", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoNav);
   auto& db = d().db;
   auto& s = ses();
   ImGui::TextUnformatted("Properties");

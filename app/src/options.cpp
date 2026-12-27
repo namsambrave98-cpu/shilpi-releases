@@ -80,6 +80,7 @@ void App::iconLook() const {
   const std::uint32_t rgb = (c & 255) << 16 | (c & 0xFF00) | ((c >> 16) & 255);
   art::setLook(art::Style(iconStyle_), iconInk_ ? rgb : 0);
   draft_->named(named_);
+  draft_->ground(lookSolid(look(), false));
 }
 
 ImU32 App::iconAccent() const {
@@ -265,6 +266,13 @@ void App::optionsWindow() {
       ImGui::TextUnformatted("3D and BIM screens");
       ImGui::SameLine(170 * k);
       if (ImGui::RadioButton("Light", &dark, 0) || (ImGui::SameLine(), ImGui::RadioButton("Dark", &dark, 1))) lightTheme_ = !dark, applyTheme(persona_ != Persona::Draft && lightTheme_), changed = true;
+      ImGui::TextUnformatted("Look of the panels");
+      ImGui::SameLine(170 * k);
+      for (int i = 0; i < kLooks; ++i) {
+        if (i) ImGui::SameLine();
+        changed |= ImGui::RadioButton(lookName(Look(i)), &look_, i);
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("%s", lookTip(Look(i)));
+      }
       ImGui::TextUnformatted("Second colour of the icons");
       ImGui::SameLine(170 * k);
       for (int i = 0; i < 3; ++i) {

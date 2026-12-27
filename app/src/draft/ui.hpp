@@ -91,6 +91,8 @@ bool beginWindow(const char* title, bool* open, ImVec2 size, float k, bool stays
 
 class DraftUi {
  public:
+  void ground(float solid);               // how much of the panels' colour is left, for the glass looks
+  bool nesting() const { return nest_.open(); }
   void named(bool on) { named_ = on; }    // names on the tools, and those that draw on the left
   void print(const std::string& s);       // a line on the drafting screen's command line
   ImVec4 canvasRect() const { return {areaPos_.x, areaPos_.y, areaSize_.x, areaSize_.y}; }  // x, y, width, height

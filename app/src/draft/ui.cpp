@@ -8,6 +8,7 @@
 #include <akriti/units.hpp>
 #include <akriti/version.hpp>
 
+#include "../glass.hpp"
 #include <imgui_internal.h>
 
 #include <algorithm>
@@ -22,7 +23,8 @@ namespace ak::app {
 using namespace ak::draft;
 
 namespace {
-constexpr ImU32 kBar = IM_COL32(38, 43, 51, 255), kPanel = IM_COL32(48, 54, 63, 255), kLine = IM_COL32(28, 32, 38, 255), kInk = IM_COL32(222, 227, 233, 255),
+ImU32 kBar = IM_COL32(38, 43, 51, 255), kPanel = IM_COL32(48, 54, 63, 255), kLine = IM_COL32(28, 32, 38, 255);   // thinner on glass
+constexpr ImU32 kInk = IM_COL32(222, 227, 233, 255),
                 kDim = IM_COL32(150, 158, 168, 255), kAccent = IM_COL32(86, 170, 255, 255), kHover = IM_COL32(70, 82, 98, 255), kOn = IM_COL32(44, 92, 140, 255);
 const ImGuiWindowFlags kFixed = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoNav;
 
@@ -38,7 +40,7 @@ struct FixedWindow {
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, pad);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowMinSize, {1, 1});
     ImGui::PushStyleColor(ImGuiCol_WindowBg, bg);
-    ImGui::Begin(id, nullptr, kFixed | ImGuiWindowFlags_NoScrollWithMouse);
+    beginPinned(id, nullptr, kFixed | ImGuiWindowFlags_NoScrollWithMouse);
   }
   ~FixedWindow() {
     ImGui::End();
@@ -401,6 +403,10 @@ void DraftUi::request(const UiRequest& r) {
 }
 
 // ---- frame ----------------------------------------------------------------------------------------------------
+
+void DraftUi::ground(float solid) {
+  for (ImU32* c : {&kBar, &kPanel, &kLine}) *c = (*c & ~IM_COL32_A_MASK) | (ImU32(solid * 255) << IM_COL32_A_SHIFT);
+}
 
 void DraftUi::frame() {
   // Boxes that take lengths (properties, styles) accept a unit, as the command line does.
@@ -937,6 +943,9 @@ void DraftUi::namedPanels(ImVec2 pos, ImVec2 size) {
       if (turn != pass) continue;
       f.folded = false, f.cols = f.p->big.empty() ? 1 : 0;
       if (total() > room) f.folded = true, f.cols = 0;
+      else if (turn == 0)                                  // the first ones, which change what is drawn, show whole
+        while (f.cols < int(f.colW.size()))
+          if (++f.cols; total() > room) { --f.cols; break; }
     }
   for (bool grown = true; grown;) {
     grown = false;
@@ -1028,6 +1037,7 @@ void DraftUi::drawColumn(ImVec2 pos, ImVec2 size) {
   std::vector<Button> all = panels(0)[0].big;
   all.insert(all.end(), panels(0)[0].rows.begin(), panels(0)[0].rows.end());
   const bool names = prefs_.drawWidth >= kSideNames;
+  for (auto& b : all) if (names && prefs_.drawWidth < 150 && std::string(b.cmd) == "XLINE") b.label = "Constr. line";
   const int n = prefs_.drawWidth >= 60 ? 2 : 1;
   const float edge = 6 * u, wide = std::floor((size.x - edge - 2 * u) / float(n));
   const float icon = names ? std::min(40 * u, 24 * u + std::max(0.f, wide - 56 * u) * 0.4f) : std::min(wide - 6 * u, 24 * u);

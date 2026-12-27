@@ -712,10 +712,12 @@ void App::zoomExtentsAll() {
   for (auto& v : views_) v.fitPending = true;
 }
 
+bool App::lapinOn() const { return lapin_ && lapin_->installed(); }
+
 // ---- frame ------------------------------------------------------------------------------------
 
 void App::frame() {
-  if (themeDue_) changeTheme(*themeDue_), themeDue_.reset();
+  if (themeDue_ || look() != lookShown_) changeTheme(themeDue_.value_or(lightGround())), themeDue_.reset();
   iconLook();
   fps_ = ImGui::GetIO().Framerate;
   smooth_.picture(ImGui::GetIO().DeltaTime);
@@ -821,7 +823,7 @@ void App::frame() {
     ImGui::SetNextWindowPos({origin.x + leftW, top + viewH});
     ImGui::SetNextWindowSize({viewRight - origin.x - leftW, nodesH});
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {0, 0});
-    ImGui::Begin("##nodes", nullptr,
+    beginPinned("##nodes", nullptr,
                  ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
                      ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoBringToFrontOnFocus);
     nodeEditor_->draw(doc_);
@@ -1073,7 +1075,7 @@ void App::viewport(ViewPanel& v, int index) {
   if (inFloat_)  // a view in a window of its own
     ImGui::BeginChild(name, v.size, ImGuiChildFlags_Borders, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
   else
-    ImGui::Begin(name, nullptr,
+    beginPinned(name, nullptr,
                  ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
                      ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoBringToFrontOnFocus);
   ImVec2 avail = ImGui::GetContentRegionAvail();

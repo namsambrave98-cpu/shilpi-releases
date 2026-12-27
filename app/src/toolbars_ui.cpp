@@ -487,7 +487,7 @@ ImVec4 App::dockedBars(ImVec4 at, float rightW) {
       ImGui::SetNextWindowSize(size);
       ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {0, 0});
       ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {2 * u, 2 * u});
-      ImGui::Begin(("##bars " + group.bars[0] + std::to_string(int(edge))).c_str(), nullptr, kDocked);
+      beginPinned(("##bars " + group.bars[0] + std::to_string(int(edge))).c_str(), nullptr, kDocked);
       if (!upright) {
         barStrip(g, {pos.x + 4 * u, pos.y + 2 * u}, size.x - 8 * u, edge == Edge::Top && std::exchange(gear, false));
         ImGui::SetCursorScreenPos({pos.x + 6 * u, pos.y + strip + 3 * u});

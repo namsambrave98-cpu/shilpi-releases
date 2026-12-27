@@ -3,6 +3,7 @@
 // later be replaced (for example by Qt 6 or a touch UI) without touching geometry.
 #pragma once
 
+#include "glass.hpp"
 #include "toolbars.hpp"
 #include "chord.hpp"
 #include "draft/ui.hpp"
@@ -323,6 +324,10 @@ class App {
   void viewsPanel();
   void applyTheme(bool light);
   void changeTheme(bool light);
+  void baseTheme(bool light);
+  int look_ = 0;                                      // plain, or one of the glasses (glass.hpp)
+  Look lookShown_ = Look::Plain;
+  bool lapinOn() const;
   std::optional<bool> themeDue_;
   bool menuCommand(const char* label, const char* command, bool on = false, bool enabled = true);
   std::string shortcutFor(const std::string& command);
@@ -953,6 +958,8 @@ class App {
   int shotWanted_ = 0;                               // 1 to a file, 2 to the clipboard
   std::string shotPath_;
  public:
+  Look look() const;                                  // of this frame
+  bool lightGround() const { return persona_ != Persona::Draft && lightTheme_; }
   bool wantsScreen() const { return shotWanted_ != 0; }
   void takeScreen(const std::vector<std::uint8_t>& rgba, int w, int h);
  private:

@@ -372,6 +372,7 @@ void App::useValues(const std::map<std::string, std::string>& s) {
       if (all.size() == 2 && !(all[0].panels.empty() && all[1].panels.empty())) stacks_ = all;
     }
     if (k == "export.dxf") dxfScheme_ = std::clamp(std::atoi(v.c_str()), 0, 2);
+    if (k == "ui.look") look_ = std::clamp(std::atoi(v.c_str()), 0, kLooks - 1);
     if (k == "ui.iconStyle") iconStyle_ = std::clamp(std::atoi(v.c_str()), 0, 5);
     if (k == "ui.icons") iconInk_ = std::clamp(std::atoi(v.c_str()), 0, 2);
     if (k.rfind("macro.", 0) == 0) {   // one line in the file: \\n between its lines
@@ -469,6 +470,7 @@ std::map<std::string, std::string> App::prefValues() const {
   n("view.screenmm", screenMm_);
   for (auto& [k, v] : keyOverrides_) s["key." + k] = v;
   for (auto& [k, v] : aliases_) s["alias." + k] = v;
+  s["ui.look"] = std::to_string(look_);
   s["ui.iconStyle"] = std::to_string(iconStyle_);
   s["ui.icons"] = std::to_string(iconInk_);
   s["export.dxf"] = std::to_string(dxfScheme_);

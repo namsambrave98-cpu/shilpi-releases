@@ -72,7 +72,30 @@ void App::toggleHistory() {
 
 void App::applyTheme(bool light) { themeDue_ = light; }
 
+// Glass is for the screens with panels round a drawing.
+Look App::look() const {
+  if (sketchOn_ || (persona_ == Persona::Bim && lapinOn()) || (persona_ == Persona::Draft && draft_->nesting())) return Look::Plain;
+  return Look(look_);
+}
+
 void App::changeTheme(bool light) {
+  baseTheme(light);
+  lookShown_ = look();
+  ImGuiStyle& st = ImGui::GetStyle();
+  static const ImVec2 usual{st.WindowRounding, st.PopupRounding};
+  st.WindowRounding = usual.x, st.PopupRounding = usual.y;
+  if (lookShown_ == Look::Plain) return;
+  // What is behind shows through the grounds; letters, icons and marks stay as they are.
+  const float a = lookSolid(lookShown_, light), u = uiPx();
+  const auto thin = [&](float k, std::initializer_list<int> which) { for (int c : which) st.Colors[c].w *= k; };
+  thin(a, {ImGuiCol_WindowBg, ImGuiCol_MenuBarBg, ImGuiCol_TitleBg, ImGuiCol_TitleBgActive, ImGuiCol_TitleBgCollapsed, ImGuiCol_ScrollbarBg, ImGuiCol_TableHeaderBg});
+  thin(a * 0.6f, {ImGuiCol_ChildBg});                      // these lie on a window's own ground
+  thin(0.75f, {ImGuiCol_FrameBg, ImGuiCol_FrameBgHovered, ImGuiCol_Button, ImGuiCol_Tab, ImGuiCol_TabSelected});
+  thin(std::min(1.f, a + 0.3f), {ImGuiCol_PopupBg});       // lists are read quickly
+  st.WindowRounding = 10 * u, st.PopupRounding = 8 * u;
+}
+
+void App::baseTheme(bool light) {
   static const ImGuiStyle dark = ImGui::GetStyle();  // as set up at the start
   ImGuiStyle& st = ImGui::GetStyle();
   std::copy(std::begin(dark.Colors), std::end(dark.Colors), std::begin(st.Colors));
@@ -672,7 +695,7 @@ void App::sidePanel(const ImVec2& pos, const ImVec2& size) {
   ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {0, 0});
   ImGui::SetNextWindowPos(pos);
   ImGui::SetNextWindowSize(size);
-  ImGui::Begin("##side", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBringToFrontOnFocus |
+  beginPinned("##side", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBringToFrontOnFocus |
                                       ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
   ImGui::PopStyleVar();
   ImDrawList* dl = ImGui::GetWindowDrawList();
@@ -872,7 +895,7 @@ void App::snapBar(const ImVec2& pos, const ImVec2& size) {
   ImGui::SetNextWindowSize(size);
   ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {6 * u, 3 * u});
   ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, {6 * u, 2 * u});
-  ImGui::Begin("##osnaps", nullptr, kPane | ImGuiWindowFlags_NoScrollWithMouse);
+  beginPinned("##osnaps", nullptr, kPane | ImGuiWindowFlags_NoScrollWithMouse);
   // A button that stays down.
   auto toggle = [&](const char* name, bool* held) {
     const bool on = *held;
@@ -999,7 +1022,7 @@ void App::statusBar(const ImVec2& pos, const ImVec2& size) {
   ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {4 * u, 3 * u});
   ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, {6 * u, 2 * u});
   ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {3 * u, 0});
-  ImGui::Begin("##status", nullptr, kPane | ImGuiWindowFlags_NoScrollWithMouse);
+  beginPinned("##status", nullptr, kPane | ImGuiWindowFlags_NoScrollWithMouse);
   ImDrawList* dl = ImGui::GetWindowDrawList();
   bool changed = false;
   auto flat = [&](const char* id, const std::string& text, float w) {
@@ -1150,7 +1173,7 @@ void App::statusBar(const ImVec2& pos, const ImVec2& size) {
 void App::commandArea(const ImVec2& pos, const ImVec2& size) {
   ImGui::SetNextWindowPos(pos);
   ImGui::SetNextWindowSize(size);
-  ImGui::Begin("##command", nullptr,
+  beginPinned("##command", nullptr,
                ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
                    ImGuiWindowFlags_NoBringToFrontOnFocus);
   float inputH = ImGui::GetFrameHeightWithSpacing();
