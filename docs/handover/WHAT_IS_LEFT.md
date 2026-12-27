@@ -130,7 +130,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 ### High
 
 - Loft: styles, Closed, Rebuild, Refit, edges, point ends and a preview exist now; seam editing on screen, start and end tangency, and Split at tangents are missing [High] - core/src/review_commands.cpp
-- Sweep1: several sections, Freeform, Roadlike, closed and mitred now; Align with surface, point ends, chain edges, seam, global shape blending are missing [High] - core/src/review_commands.cpp
+- Sweep1: several sections, Freeform, Roadlike, closed and mitred now; Align with surface, chain edges, seam, global shape blending are missing; a point end exists now (Point=Yes) [High] - core/src/review_commands.cpp
 - Sweep2: preview and MaintainHeight now; tangency or curvature for each rail, closed sweep, slash lines, preserve ends, points, seam and chain edges are missing; it moves section ends to the rails without saying how far [High] - core/src/review_commands.cpp; core/src/nurbs_sweep.cpp
 - NetworkSrf: position only at the edges; continuity, tolerances, manual sorting and a preview are missing [High] - core/src/surfaces.cpp; core/src/nurbs_network.cpp
 - Patch: Stiffness, tangency, separate U and V, starting surface, sample spacing, meshes and point clouds are missing [High] - core/src/surfaces.cpp

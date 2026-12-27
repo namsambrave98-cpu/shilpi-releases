@@ -192,6 +192,12 @@ TopoDS_Shape sweepOneRail(const TopoDS_Shape& railIn, const std::vector<TopoDS_S
     at.push_back({standing(whole, c), c});
   }
   const bool round = isClosedCurve(whole);
+  require(o.tips.empty() || !round, "a sweep can come to a point only along an open rail");
+  for (const Vec3& tip : o.tips) {   // a point is a section of no size; it has no curve here
+    const gp_Pnt p(tip.x, tip.y, tip.z);
+    const bool start = p.Distance(whole->Value(whole->FirstParameter())) < p.Distance(whole->Value(whole->LastParameter()));
+    at.push_back({start ? whole->FirstParameter() : whole->LastParameter(), Curve()});
+  }
   const gp_Vec up(o.up.x, o.up.y, o.up.z);
   auto order = [&] { std::stable_sort(at.begin(), at.end(), [](const Stand& x, const Stand& y) { return x.u < y.u; }); };
   order();
@@ -220,6 +226,7 @@ TopoDS_Shape sweepOneRail(const TopoDS_Shape& railIn, const std::vector<TopoDS_S
   // The sections as the travelling frame sees them.
   std::vector<Curve> seen;
   for (auto& s : at) {
+    if (s.c.IsNull()) continue;
     const Frame f = rail.at(rail.pieceAt(s.u), s.u);
     gp_Trsf t;
     t.SetTransformation(gp_Ax3(f.o, gp_Dir(f.z), gp_Dir(f.x)));
@@ -228,7 +235,29 @@ TopoDS_Shape sweepOneRail(const TopoDS_Shape& railIn, const std::vector<TopoDS_S
   }
   if (!o.asDrawn) lineUp(seen);
   for (auto& c : seen) require(isClosedCurve(c) == isClosedCurve(seen[0]), "use only open curves or only closed curves, not both");
-  const std::vector<Spline> local = compatible(seen);
+  std::vector<Spline> local = compatible(seen);
+  if (!o.tips.empty()) {   // each tip takes its place among the sections, made up like them
+    std::vector<Spline> every;
+    std::size_t next = 0;
+    for (auto& s : at) {
+      if (!s.c.IsNull()) {
+        every.push_back(local[next++]);
+        continue;
+      }
+      const Frame f = rail.at(rail.pieceAt(s.u), s.u);
+      const Vec3* tip = nullptr;
+      for (const Vec3& q : o.tips)
+        if (const bool start = gp_Pnt(q.x, q.y, q.z).Distance(rail.at(rail.pieceAt(0), 0).o) < gp_Pnt(q.x, q.y, q.z).Distance(rail.at(rail.pieceAt(1), 1).o);
+            start == (s.u < 0.5))
+          tip = &q;
+      require(tip, "a sweep can come to one point at each end");
+      const gp_Vec d(f.o, gp_Pnt(tip->x, tip->y, tip->z));
+      Spline point = local[0];
+      for (auto& c : point.cp) c = {d.Dot(gp_Vec(f.x)) * c[3], d.Dot(gp_Vec(f.y)) * c[3], d.Dot(gp_Vec(f.z)) * c[3], c[3]};
+      every.push_back(point);
+    }
+    local = every;
+  }
   const std::size_t n = local[0].cp.size();
   Num places;
   std::vector<std::size_t> which;

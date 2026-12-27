@@ -432,3 +432,16 @@ TEST_CASE("UnrollSrf with Labels numbers each edge and its flat copy alike") {
     CHECK(flat <= 2);   // twice where the flat piece was cut along that edge
   }
 }
+
+TEST_CASE("Sweep1 can come to a point at the end of the rail") {
+  Document d;
+  auto rail = run(d, "Line 0,0,0 0,0,10")[0];
+  auto circle = run(d, "Circle 0,0,0 3")[0];
+  d.clearSelection();
+  auto made = run(d, "Sweep1 " + ref(rail) + " " + ref(circle) + " enter Point=Yes 0,0,10 enter");
+  REQUIRE(made.size() == 1);
+  const auto shape = d.get(made[0])->shape;
+  CHECK(geom::volume(shape) == doctest::Approx(M_PI * 9 * 10 / 3).epsilon(1e-3));
+  CHECK(geom::boundingBox(shape).max.z == doctest::Approx(10).epsilon(1e-6));
+  CHECK(BRepCheck_Analyzer(shape).IsValid());
+}
