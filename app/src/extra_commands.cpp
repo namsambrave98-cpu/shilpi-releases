@@ -276,7 +276,7 @@ void App::useWindowLayout(const std::string& text) {
   double rows = 3, w = 300;
   if (!(s >> l >> r >> b >> t >> n >> rows >> w)) return print("That window layout could not be read");
   leftBar_ = l, rightBar_ = r, snapBar_ = b, viewTabs_ = t, showNodes_ = n;
-  cmdRows_ = std::clamp(rows, 0.0, 40.0), rightWidth_ = std::clamp(w, 150.0, 2000.0);
+  cmdRows_ = std::clamp(rows, -1.0, 40.0), rightWidth_ = std::clamp(w, 150.0, 2000.0);
   std::string rest;
   std::getline(s, rest);
   panesFrom(rest);
@@ -836,7 +836,7 @@ bool App::extraCommand(const std::string& line) {
     return useWindowLayout(it->second), savePrefs(), true;
   }
   if (h == "displaycommandprompt" || h == "commandprompt") {
-    showPrompt_ = a == "on" ? true : a == "off" ? false : !showPrompt_;
+    showPrompt_ = a == "on" ? true : a == "off" ? false : historyRows() < 1;
     cmdRows_ = showPrompt_ ? 3 : 0;
     return say(showPrompt_ ? "The command history shows above the prompt" : "Only the prompt itself shows"), savePrefs(), true;
   }

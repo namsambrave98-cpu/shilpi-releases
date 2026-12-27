@@ -293,7 +293,7 @@ bool App::lastCommand(const std::string& line) {
   // ---- toolbars and menus
   if (h == "menus") return flip(menus_, "Menus along the top (type Menus again to change it)");
   if (h == "toolbarreset") {
-    menus_ = leftBar_ = rightBar_ = snapBar_ = true, bars() = standardBars(persona_ == Persona::Bim), barsMoved_ = true;
+    menus_ = leftBar_ = rightBar_ = snapBar_ = true, bars() = standardBars(persona_ == Persona::Bim, named_), barsMoved_ = true;
     saveBars();
     savePrefs();
     return say("Menus, toolbars and panels are back where they were at first");
@@ -314,7 +314,7 @@ bool App::lastCommand(const std::string& line) {
     const std::string p = !rest.empty() ? rest : openFileDialog("Toolbars to take", {{AK_APP_NAME " toolbars", {"json"}}});
     if (p.empty()) return true;
     const auto text = readText(p);
-    if (!text || !bars().read(*text, standardBars(persona_ == Persona::Bim))) return say("That file holds no " AK_APP_NAME " toolbars; nothing changed");
+    if (!text || !bars().read(*text, standardBars(persona_ == Persona::Bim, named_))) return say("That file holds no " AK_APP_NAME " toolbars; nothing changed");
     barsMoved_ = true;
     saveBars();
     return say("The toolbars are as in that file. ToolbarReset brings the first ones back.");

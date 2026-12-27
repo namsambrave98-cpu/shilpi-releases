@@ -787,7 +787,7 @@ void DraftUi::loadPrefs() {
     else if (k == "dyn") p.dyn = v != 0; else if (k == "lwt") p.lwt = v != 0; else if (k == "qp") p.qp = v != 0; else if (k == "rules") p.rules = v != 0; else if (k == "snapMask") p.snapMask = unsigned(v); else if (k == "snapVersion") newer = true; else if (k == "polarStep") p.polarStep = std::clamp(v, 1.0, 90.0);
     else if (k == "gridStep") p.gridStep = v; else if (k == "snapStep") p.snapStep = v; else if (k == "background") p.background = int(v) & 0xFFFFFF; else if (k == "crosshair") p.crosshair = float(std::clamp(v, 2.0, 100.0));
     else if (k == "pickbox") p.pickbox = float(std::clamp(v, 2.0, 20.0)); else if (k == "aperture") p.aperture = float(std::clamp(v, 4.0, 30.0)); else if (k == "gripSize") p.gripSize = float(std::clamp(v, 3.0, 12.0));
-    else if (k == "commandLines") p.commandLines = std::clamp(int(v), 1, 20); else if (k == "properties") p.properties = v != 0; else if (k == "ribbon") p.ribbon = v != 0; else if (k == "wheelReverse") p.wheelReverse = v != 0;
+    else if (k == "commandLines") p.commandLines = std::clamp(int(v), 1, 20); else if (k == "properties") p.properties = v != 0; else if (k == "ribbon") p.ribbon = v != 0; else if (k == "drawTools") p.drawTools = v != 0; else if (k == "drawWidth") p.drawWidth = float(std::clamp(v, 40.0, 260.0)); else if (k == "wheelReverse") p.wheelReverse = v != 0;
     else if (k == "pickAdd") p.pickAdd = v != 0; else if (k == "dragSelectedOnly") p.dragSelectedOnly = v != 0; else if (k == "rightClickEnter") p.rightClickEnter = v != 0; else if (k == "autosaveMinutes") p.autosaveMinutes = std::clamp(int(v), 0, 120);
   }
   // Perpendicular was on by default once and pulled at every line it passed.
@@ -798,7 +798,7 @@ void DraftUi::savePrefs() const {
   std::ostringstream o;
   o << "snapVersion 2\nosnap " << p.osnap << "\northo " << p.ortho << "\npolar " << p.polar << "\notrack " << p.otrack << "\ngrid " << p.grid << "\nsnap " << p.snap << "\ndyn " << p.dyn << "\nlwt " << p.lwt << "\nqp " << p.qp << "\nrules " << p.rules << "\nsnapMask " << p.snapMask
     << "\npolarStep " << p.polarStep << "\ngridStep " << p.gridStep << "\nsnapStep " << p.snapStep << "\nbackground " << p.background << "\ncrosshair " << p.crosshair << "\npickbox " << p.pickbox << "\naperture " << p.aperture << "\ngripSize " << p.gripSize
-    << "\ncommandLines " << p.commandLines << "\nproperties " << p.properties << "\nribbon " << p.ribbon << "\nwheelReverse " << p.wheelReverse << "\npickAdd " << p.pickAdd << "\ndragSelectedOnly " << p.dragSelectedOnly << "\nrightClickEnter " << p.rightClickEnter << "\nautosaveMinutes " << p.autosaveMinutes << "\n";
+    << "\ncommandLines " << p.commandLines << "\nproperties " << p.properties << "\nribbon " << p.ribbon << "\ndrawTools " << p.drawTools << "\ndrawWidth " << p.drawWidth << "\nwheelReverse " << p.wheelReverse << "\npickAdd " << p.pickAdd << "\ndragSelectedOnly " << p.dragSelectedOnly << "\nrightClickEnter " << p.rightClickEnter << "\nautosaveMinutes " << p.autosaveMinutes << "\n";
   for (auto& [k, c] : keys_) o << "key " << k << " " << c << "\n";
   for (auto& [a, c] : Commands::instance().own) o << "alias " << a << " " << c << "\n";
   if (!p.sheetSet.empty()) o << "sheetSet " << p.sheetSet << "\n";

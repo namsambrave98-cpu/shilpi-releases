@@ -5,7 +5,11 @@
 #include "app.hpp"
 
 #include "sculpt_state.hpp"
+#include "icon_draw.hpp"
 #include "icons3d.hpp"
+#include "motion.hpp"
+#include "ribbon.hpp"
+#include "tool_text.hpp"
 
 #include <imgui.h>
 #include <imgui_internal.h>
@@ -48,20 +52,28 @@ static bool barMenuOpen() {
 
 // ---- kept between runs -------------------------------------------------------------------------------
 
-BarLayout& App::bars() { return bars_[persona_ == Persona::Bim ? 1 : 0]; }
-const BarLayout& App::bars() const { return bars_[persona_ == Persona::Bim ? 1 : 0]; }
+BarLayout& App::bars() { return bars_[(persona_ == Persona::Bim ? 1 : 0) + (named_ ? 2 : 0)]; }
+const BarLayout& App::bars() const { return bars_[(persona_ == Persona::Bim ? 1 : 0) + (named_ ? 2 : 0)]; }
+
+static const char* const kBarFiles[] = {"toolbars.json", "toolbars-bim.json", "ribbon.json", "ribbon-bim.json"};
 
 void App::loadBars() {
-  for (int i = 0; i < 2; ++i) {
-    bars_[i] = standardBars(i == 1);
-    if (auto t = readText(ownFile(i ? "toolbars-bim.json" : "toolbars.json"))) bars_[i].read(*t, standardBars(i == 1));
+  for (int i = 0; i < 4; ++i) {
+    bars_[i] = standardBars(i % 2 == 1, i > 1);
+    if (auto t = readText(ownFile(kBarFiles[i]))) bars_[i].read(*t, standardBars(i % 2 == 1, i > 1));
     barsSaved_[i] = bars_[i].text();
   }
 }
 
 void App::saveBars() {
-  for (int i = 0; i < 2; ++i)
-    if (std::string t = bars_[i].text(); t != barsSaved_[i]) barsSaved_[i] = t, writeText(ownFile(i ? "toolbars-bim.json" : "toolbars.json"), t);
+  for (int i = 0; i < 4; ++i)
+    if (std::string t = bars_[i].text(); t != barsSaved_[i]) barsSaved_[i] = t, writeText(ownFile(kBarFiles[i]), t);
+}
+
+// The ribbon with names, or the classic toolbars; each keeps its own changes.
+void App::namedLayout(bool on) {
+  named_ = on, barsMoved_ = true, editBar_.clear(), editTool_ = -1;
+  savePrefs();
 }
 
 std::vector<std::string> App::toolbarCommands(const std::string& name) const {
@@ -75,6 +87,7 @@ std::vector<std::string> App::toolbarCommands(const std::string& name) const {
 
 bool App::showToolbarTab(const std::string& name) {
   auto* b = bars().find(name);
+  if (!b && named_) b = bars().find(ribbonTab(name));     // by its classic name
   if (!b) return false;
   bars().open(std::string(b->name));
   return true;
@@ -90,10 +103,10 @@ bool App::editingBars() const {
 }
 
 // Left click runs one command, right click another, and the tooltip says both. True when it was pressed.
-bool App::toolButton(const Tool& t, float size) {
+bool App::toolButton(const Tool& t, ImVec2 size, Face face, const std::string& label, float icon) {
   ImGui::PushID(t.left.c_str());
   ImVec2 p = ImGui::GetCursorScreenPos();
-  const bool hit = ImGui::InvisibleButton("b", {size, size}, ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight);
+  const bool hit = ImGui::InvisibleButton("b", size, ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight);
   const bool hot = ImGui::IsItemHovered(), held = ImGui::IsItemActive();
   const std::string& name = t.left;
   auto& o = views_[activeView_].opt;
@@ -105,9 +118,25 @@ bool App::toolButton(const Tool& t, float size) {
   if (sculpting())
     on = on || name == "Sculpt" || name == std::string("SculptBrush ") + sculpt::brushName(sculpt_->set.brush) || (name == "Sculptris" && sculpt_->set.dyntopo);
   ImDrawList* dl = ImGui::GetWindowDrawList();
-  if (hot || on) dl->AddRectFilled(p, {p.x + size, p.y + size}, col(held ? ImGuiCol_ButtonActive : on ? ImGuiCol_Header : ImGuiCol_ButtonHovered), 4 * uiPx());
-  const float in = size * 0.12f;
-  drawIcon3d(dl, t.icon.empty() ? name : t.icon, {p.x + in, p.y + in}, size - 2 * in, col(ImGuiCol_Text), iconAccent());
+  const float warm = motion::ease(ImGui::GetID("warm"), hot ? 1.f : 0.f, 0.1f);
+  if (on) dl->AddRectFilled(p, {p.x + size.x, p.y + size.y}, col(held ? ImGuiCol_ButtonActive : ImGuiCol_Header), 4 * uiPx());
+  else if (warm > 0.01f) dl->AddRectFilled(p, {p.x + size.x, p.y + size.y}, ImGui::GetColorU32(held ? ImGuiCol_ButtonActive : ImGuiCol_ButtonHovered, warm), 4 * uiPx());
+  const std::string& pictured = t.icon.empty() ? name : t.icon;
+  const float u = uiPx();
+  // As in a dock: it grows under the mouse, and its neighbours a little.
+  const bool tile = face == Face::Tile;
+  const ImVec2 middle = face == Face::Row ? ImVec2{p.x + 4 * u + icon / 2, p.y + size.y / 2} : ImVec2{p.x + size.x / 2, p.y + (tile ? 4 * u + icon / 2 : size.y / 2)};
+  const art::Zoom zoom(motion::dock(middle, face == Face::Row ? ImVec2{size.x * 0.9f, size.y * 0.8f} : size, face == Face::Row ? 0.2f : 0.32f, held), {0.5f, tile ? 0.8f : 0.5f});
+  if (face == Face::Icon) {
+    const float is = icon > 0 ? icon : std::min(size.x, size.y) * 0.76f;
+    drawIcon3d(dl, pictured, {p.x + (size.x - is) / 2, p.y + (size.y - is) / 2}, is, col(ImGuiCol_Text), iconAccent());
+  } else if (face == Face::Tile) {
+    drawIcon3d(dl, pictured, {p.x + (size.x - icon) / 2, p.y + 4 * u}, icon, col(ImGuiCol_Text), iconAccent());
+    nameBelow(dl, label, {p.x + size.x / 2, p.y + icon + 6 * u}, size.x, col(ImGuiCol_Text));
+  } else {
+    drawIcon3d(dl, pictured, {p.x + 4 * u, p.y + (size.y - icon) / 2}, icon, col(ImGuiCol_Text), iconAccent());
+    nameBeside(dl, label, {p.x + icon + 9 * u, p.y + size.y / 2}, p.x + size.x, col(ImGuiCol_Text));
+  }
   if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort | ImGuiHoveredFlags_NoSharedDelay) && !toolDrag_.on) {
     auto about = [](const std::string& line) {
       std::string h = line.substr(0, line.find(' '));
@@ -119,7 +148,10 @@ bool App::toolButton(const Tool& t, float size) {
     if (std::string k = shortcutFor(name); !k.empty()) tip += "  (" + k + ")";
     if (!t.right.empty()) tip += "\nRight click, " + about(t.right);
     if (editingBars()) tip += barsPage_ ? "\nDrag to move it, off the toolbars to take it away. Click to change it." : "\nShift+drag moves this button, with Ctrl a copy of it.";
+    if (face != Face::Icon) tipBeside();                 // the names beside it stay in sight
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {8 * u, 6 * u});
     ImGui::SetTooltip("%s", tip.c_str());
+    ImGui::PopStyleVar();
   }
   const bool l = hit && ImGui::IsMouseReleased(ImGuiMouseButton_Left), r = hit && !l;
   ImGui::PopID();
@@ -143,46 +175,89 @@ void App::runTool(const std::string& line) {
   focusInput_ = true;
 }
 
+// Its relatives with their names, and what a right click does; true when one was run.
+bool App::relatives(const Tool& t, const std::string& bar) {
+  std::vector<Tool> all = t.more;
+  if (all.empty()) all.push_back({t.left, "", t.icon, t.tip}), all.back().name = t.name;
+  if (!t.right.empty() && std::none_of(all.begin(), all.end(), [&](auto& k) { return k.left == t.right; })) all.push_back({t.right, "", "", ""});
+  float wide = 0;
+  for (auto& k : all) wide = std::max(wide, nameWidth(k.name.empty() ? toolName(k.left, bar) : k.name));
+  const float u = uiPx();
+  const std::size_t high = std::max<std::size_t>(8, (all.size() + 2) / 3);
+  bool ran = false;
+  const ImVec2 o = ImGui::GetCursorScreenPos();
+  for (std::size_t i = 0; i < all.size(); ++i) {
+    ImGui::SetCursorScreenPos({o.x + float(i / high) * (wide + 48 * u), o.y + float(i % high) * 28 * u});
+    ImGui::PushID(int(i));
+    ran = toolButton(all[i], {wide + 42 * u, 28 * u}, Face::Row, all[i].name.empty() ? toolName(all[i].left, bar) : all[i].name, 20 * u) || ran;
+    ImGui::PopID();
+  }
+  return ran;
+}
+
 // A button in its toolbar: it can be taken hold of there, and opens its relatives.
-void App::barButton(const std::string& bar, int index, float b) {
+void App::barButton(const std::string& bar, int index, ImVec2 size, Face face, float icon) {
   const Toolbar* owner = bars().find(bar);
   if (!owner || index >= int(owner->tools.size())) return;
   const Tool t = owner->tools[std::size_t(index)];        // a copy: a click may change the toolbar
   const ImVec2 p = ImGui::GetCursorScreenPos(), m = ImGui::GetIO().MousePos;
   const float u = uiPx();
-  slots_.push_back({{p.x, p.y, p.x + b, p.y + b}, bar, index});
+  slots_.push_back({{p.x, p.y, p.x + size.x, p.y + size.y}, bar, index});
   const bool over = within(slots_.back().box, m) && ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
   ImGui::PushID(index);
   if (editingBars() && over && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) toolDrag_ = {t, bar, index, m, false};
-  const bool corner = !t.more.empty() && over && m.x > p.x + b * 0.66f && m.y > p.y + b * 0.66f && !editingBars();
+  // The small triangle: at the corner of a bare picture, beside the picture of a tile, at the end of a row. With
+  // names it is also there for what a right click does, which few would look for.
+  const bool kin = !t.more.empty() || (face != Face::Icon && !t.right.empty());
+  ImVec4 spot{p.x + size.x * 0.66f, p.y + size.y * 0.66f, p.x + size.x, p.y + size.y};
+  if (face == Face::Tile) spot = {p.x + (size.x + icon) / 2, p.y, p.x + size.x, p.y + icon + 4 * u};
+  if (face == Face::Row) spot = {p.x + size.x - 15 * u, p.y, p.x + size.x, p.y + size.y};
+  const bool corner = kin && over && within(spot, m) && !editingBars();
   ImDrawList* dl = ImGui::GetWindowDrawList();
+  if (corner && face != Face::Icon) dl->AddRectFilled({spot.x, spot.y}, {spot.z, spot.w}, col(ImGuiCol_ButtonHovered), 3 * u);
+  const std::string label = face == Face::Icon ? "" : t.name.empty() ? toolName(t.left, bar) : t.name;
   if (corner) {
-    if (ImGui::InvisibleButton("c", {b, b})) ImGui::OpenPopup("fly");   // the small triangle opens the relatives at once
-    dl->AddRectFilled(p, {p.x + b, p.y + b}, col(ImGuiCol_ButtonHovered), 4 * u);
-    drawIcon3d(dl, t.icon.empty() ? t.left : t.icon, {p.x + b * 0.12f, p.y + b * 0.12f}, b * 0.76f, col(ImGuiCol_Text), iconAccent());
+    if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) ImGui::OpenPopup("fly");      // opens the relatives at once
   } else {
     const float down = ImGui::GetIO().MouseDownDuration[0];
-    if (over && !t.more.empty() && !editingBars() && ImGui::IsMouseDown(ImGuiMouseButton_Left) && down > 0.35f && down < 0.6f && !ImGui::IsPopupOpen("fly")) ImGui::OpenPopup("fly");
-    toolButton(t, b);
+    if (over && kin && !editingBars() && ImGui::IsMouseDown(ImGuiMouseButton_Left) && down > 0.35f && down < 0.6f && !ImGui::IsPopupOpen("fly")) ImGui::OpenPopup("fly");
   }
-  if (barsPage_) dl->AddRect(p, {p.x + b, p.y + b}, editBar_ == bar && editTool_ == index ? kOrange : col(ImGuiCol_Border), 4 * u);
-  if (!t.more.empty())
-    dl->AddTriangleFilled({p.x + b - 2 * u, p.y + b - 7 * u}, {p.x + b - 2 * u, p.y + b - 2 * u}, {p.x + b - 7 * u, p.y + b - 2 * u}, col(ImGuiCol_TextDisabled));
-  if (ImGui::IsPopupOpen("fly")) {
-    // Beside the button, on the side where there is room.
-    const ImVec2 screen = ImGui::GetMainViewport()->WorkSize;
-    const bool left = p.x > screen.x * 0.6f;
-    ImGui::SetNextWindowPos({left ? p.x - 2 * u : p.x + b + 2 * u, p.y}, 0, {left ? 1.f : 0.f, 0});
-  }
-  if (ImGui::BeginPopup("fly", ImGuiWindowFlags_NoMove)) {
-    for (std::size_t k = 0; k < t.more.size(); ++k) {
-      if (k % 6) ImGui::SameLine();
-      ImGui::PushID(int(k));
-      if (toolButton(t.more[k], b)) ImGui::CloseCurrentPopup();
-      ImGui::PopID();
+  ImGui::BeginDisabled(corner);
+  ImGui::PushStyleVar(ImGuiStyleVar_DisabledAlpha, 1.f);
+  toolButton(t, size, face, label, icon);
+  ImGui::PopStyleVar();
+  ImGui::EndDisabled();
+  if (barsPage_) dl->AddRect(p, {p.x + size.x, p.y + size.y}, editBar_ == bar && editTool_ == index ? kOrange : col(ImGuiCol_Border), 4 * u);
+  if (kin) {
+    if (face == Face::Icon) {
+      const ImVec2 e{p.x + size.x, p.y + size.y};
+      dl->AddTriangleFilled({e.x - 2 * u, e.y - 7 * u}, {e.x - 2 * u, e.y - 2 * u}, {e.x - 7 * u, e.y - 2 * u}, col(ImGuiCol_TextDisabled));
+    } else {
+      const ImVec2 c = face == Face::Tile ? ImVec2{std::min(p.x + (size.x + icon) / 2 + 6 * u, p.x + size.x - 4 * u), p.y + 4 * u + icon / 2} : ImVec2{p.x + size.x - 8 * u, p.y + size.y / 2};
+      dl->AddTriangleFilled({c.x - 3 * u, c.y - 1.5f * u}, {c.x + 3 * u, c.y - 1.5f * u}, {c.x, c.y + 2 * u}, col(ImGuiCol_TextDisabled));
     }
+  }
+  if (ImGui::IsPopupOpen("fly")) {
+    // Beside the button, on the side where there is room; under one with a name.
+    const ImVec2 screen = ImGui::GetMainViewport()->WorkSize;
+    const bool left = p.x > screen.x * 0.6f, under = face != Face::Icon && size.x < screen.x && p.y < screen.y * 0.4f && ImGui::GetWindowWidth() > ImGui::GetWindowHeight();
+    if (under) ImGui::SetNextWindowPos({left ? p.x + size.x : p.x, p.y + size.y + u}, 0, {left ? 1.f : 0.f, 0});
+    else ImGui::SetNextWindowPos({left ? p.x - 2 * u : p.x + size.x + 2 * u, p.y}, 0, {left ? 1.f : 0.f, 0});
+  }
+  if (face != Face::Icon) ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {6 * u, 6 * u});
+  if (ImGui::BeginPopup("fly", ImGuiWindowFlags_NoMove)) {
+    if (face != Face::Icon || bars().named) {
+      if (relatives(t, bar)) ImGui::CloseCurrentPopup();
+    } else
+      for (std::size_t k = 0; k < t.more.size(); ++k) {
+        if (k % 6) ImGui::SameLine();
+        ImGui::PushID(int(k));
+        if (toolButton(t.more[k], size)) ImGui::CloseCurrentPopup();
+        ImGui::PopID();
+      }
     ImGui::EndPopup();
   }
+  if (face != Face::Icon) ImGui::PopStyleVar();
   ImGui::PopID();
 }
 
@@ -221,7 +296,7 @@ void App::barButtons(const std::string& bar, ImVec2 room, float b, bool upright)
       slots_.push_back({{x, y, x + w, y + b}, bar, int(i)});
     } else {
       ImGui::SetCursorScreenPos({x, y});
-      barButton(bar, int(i), b);
+      barButton(bar, int(i), {b, b});
     }
     x += w;
   }
@@ -233,7 +308,7 @@ void App::barButtons(const std::string& bar, ImVec2 room, float b, bool upright)
     for (; i < tools.size(); ++i)
       if (!tools[i].gap()) {
         if (n++ % 6) ImGui::SameLine();
-        barButton(bar, int(i), b);
+        barButton(bar, int(i), {b, b});
       }
     ImGui::EndPopup();
   }
@@ -248,6 +323,7 @@ void App::barStrip(int g, ImVec2 pos, float width, bool gear) {
   ImDrawList* dl = ImGui::GetWindowDrawList();
   strips_.push_back({{pos.x, pos.y, pos.x + width, pos.y + h}, g, int(group.bars.size())});
   float x = pos.x;
+  ImVec2 mark{0, 0};
   const float end = pos.x + width - (gear ? 2 * h + 8 * u : 0);
   if (!l.locked && group.edge != Edge::Float) {
     ImGui::SetCursorScreenPos({x, pos.y});
@@ -286,9 +362,13 @@ void App::barStrip(int g, ImVec2 pos, float width, bool gear) {
     }
     if (hot && ImGui::IsMouseReleased(ImGuiMouseButton_Right)) barMenu_ = name, ImGui::OpenPopup("barmenu");
     if (on || hot) dl->AddRectFilled(p, {p.x + box.x, p.y + box.y}, col(on ? ImGuiCol_TabSelected : ImGuiCol_TabHovered), 4 * u, ImDrawFlags_RoundCornersTop);
-    if (on) dl->AddLine({p.x, p.y + box.y - 1}, {p.x + box.x, p.y + box.y - 1}, kOrange, 2 * u);
+    if (on) mark = {p.x, p.x + box.x};
     dl->AddText({p.x + 7 * u, p.y + (box.y - ts.y) / 2}, col(on ? ImGuiCol_Text : ImGuiCol_TextDisabled), label.c_str());
     x += box.x + 2 * u;
+  }
+  if (mark.y > mark.x) {                                    // glides to the tab that was picked
+    const float a = motion::ease(ImGui::GetID("mark from"), mark.x, 0.16f), z = motion::ease(ImGui::GetID("mark to"), mark.y, 0.16f);
+    dl->AddLine({a, pos.y + h - 1}, {z, pos.y + h - 1}, kOrange, 2 * u);
   }
   if (gear) {
     const ImVec2 q{pos.x + width - 2 * h - 5 * u, pos.y};
@@ -382,13 +462,14 @@ void App::barContextMenu() {
   }
   ImGui::MenuItem("Left side follows the tab", nullptr, &l.follow);
   if (ImGui::MenuItem("New toolbar")) newBar();
-  if (ImGui::BeginMenu("Size of the buttons")) {
+  if (ImGui::MenuItem("Ribbon with names", nullptr, named_)) namedLayout(!named_);
+  if (!named_ && ImGui::BeginMenu("Size of the buttons")) {
     for (auto [label, s] : {std::pair{"Small", 26.f}, {"Medium", 32.f}, {"Large", 40.f}, {"Very large", 50.f}})
       if (ImGui::MenuItem(label, nullptr, l.button == s)) l.button = s;
     ImGui::EndMenu();
   }
   ImGui::MenuItem("Lock them in place", nullptr, &l.locked);
-  if (ImGui::MenuItem("Put everything back as it was")) l = standardBars(persona_ == Persona::Bim);
+  if (ImGui::MenuItem("Put everything back as it was")) l = standardBars(persona_ == Persona::Bim, named_);
   ImGui::Separator();
   if (ImGui::MenuItem("Options...")) optionsAt("");
   ImGui::PopStyleVar(2);
@@ -410,7 +491,9 @@ ImVec4 App::dockedBars(ImVec4 at, float rightW) {
       const BarGroup group = l.groups[std::size_t(g)];
       if (group.edge != edge || (edge == Edge::Left && !leftBar_)) continue;
       const bool upright = edge == Edge::Left || edge == Edge::Right;
-      const float thick = upright ? 2 * std::min(b, 32 * u) + 10 * u : strip + b + 8 * u;
+      // The named layout: the ribbon at the top and names on the left; what the user docks elsewhere is as in the classic one.
+      const bool ribboned = l.named && edge == Edge::Top, column = l.named && edge == Edge::Left;
+      const float thick = ribboned ? strip + 104 * u : column ? l.side * u : upright ? 2 * std::min(b, 32 * u) + 10 * u : strip + b + 8 * u;
       ImVec2 pos, size;
       if (edge == Edge::Top) pos = {at.x, at.y}, size = {at.z - at.x, thick}, at.y += thick;
       else if (edge == Edge::Bottom) at.w -= thick, pos = {at.x, at.w}, size = {at.z - at.x, thick};
@@ -420,11 +503,12 @@ ImVec4 App::dockedBars(ImVec4 at, float rightW) {
       ImGui::SetNextWindowSize(size);
       ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {0, 0});
       ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {2 * u, 2 * u});
-      ImGui::Begin(("##bars " + group.bars[0] + std::to_string(int(edge))).c_str(), nullptr, kDocked);
+      beginPinned(("##bars " + group.bars[0] + std::to_string(int(edge))).c_str(), nullptr, kDocked);
       if (!upright) {
         barStrip(g, {pos.x + 4 * u, pos.y + 2 * u}, size.x - 8 * u, edge == Edge::Top && std::exchange(gear, false));
         ImGui::SetCursorScreenPos({pos.x + 6 * u, pos.y + strip + 3 * u});
-        if (g < int(l.groups.size())) barButtons(l.shownIn(l.groups[std::size_t(g)]), {size.x - 12 * u, b}, b, false);
+        if (ribboned && g < int(l.groups.size())) ribbon(l.shownIn(l.groups[std::size_t(g)]), {pos.x, pos.y + strip}, {size.x, size.y - strip});
+        else if (g < int(l.groups.size())) barButtons(l.shownIn(l.groups[std::size_t(g)]), {size.x - 12 * u, b}, b, false);
       } else {
         // A narrow one: the dots to take hold of it, a list when there are several, then two to a row.
         ImGui::SetCursorScreenPos(pos);
@@ -432,7 +516,7 @@ ImVec4 App::dockedBars(ImVec4 at, float rightW) {
         if (!l.locked) {
           ImGui::InvisibleButton("##grip", {size.x, 9 * u});
           if (ImGui::IsItemHovered()) {
-            const std::string seen = l.shownIn(group), tab = tabOf(seen);
+            const std::string seen = l.shownIn(group), tab = tabOf(seen, l.named);
             ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeAll);
             ImGui::SetTooltip("%s%s%s\nDrag this toolbar. Right-click for more.", seen.c_str(), tab.empty() ? "" : ", for the tab ", tab.c_str());
           }
@@ -464,7 +548,8 @@ ImVec4 App::dockedBars(ImVec4 at, float rightW) {
         const float room = pos.y + size.y - y - 4 * u, most = std::min(b, 32 * u);
         const float fit = rows ? std::clamp((room - gaps * 7 * u) / rows, 25 * u, most) : most;
         ImGui::SetCursorScreenPos({pos.x + 5 * u, y});
-        barButtons(seen, {size.x - 10 * u, room}, fit, true);
+        if (column) namedSide(seen, {pos.x, y}, {size.x, pos.y + size.y - y});
+        else barButtons(seen, {size.x - 10 * u, room}, fit, true);
       }
       ImGui::End();
       ImGui::PopStyleVar(2);
