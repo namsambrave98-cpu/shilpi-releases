@@ -1,0 +1,56 @@
+{
+  "allowedLicences": [
+    "Apache-2.0",
+    "MIT",
+    "CC0-1.0",
+    "CC-BY-3.0",
+    "CC-BY-3.0-US",
+    "CC-BY-4.0",
+    "LAL-1.3"
+  ],
+  "sources": {
+    "shilpi": {
+      "title": "Shilpi's own types",
+      "author": "Shilpi contributors",
+      "url": "https://github.com/namsambrave98-cpu/shilpi-releases",
+      "licence": "Apache-2.0"
+    }
+  },
+  "references": {
+    "is1077": {
+      "title": "IS 1077:1992, common burnt clay building bricks",
+      "url": "https://law.resource.org/pub/in/bis/S03/is.1077.1992.pdf",
+      "note": "Brick sizes 230x110x70 and 190x90x90."
+    },
+    "is2185-3": {
+      "title": "IS 2185 (Part 3):1984, autoclaved aerated concrete blocks",
+      "url": "https://archive.org/download/gov.in.is.2185.3.1984/is.2185.3.1984.pdf",
+      "note": "Nominal block widths 100, 150, 200, 250."
+    },
+    "is808": {
+      "title": "IS 808:2021 ISMB and ISMC tables, as listed by IS Code Hub",
+      "url": "https://www.iscodehub.com/is/is-808",
+      "note": "A secondary listing. Check against the standard before design use."
+    },
+    "nbc-stairs": {
+      "title": "National Building Code of India 2016 stair limits, as summarised by Chippy Tools",
+      "url": "https://www.chippy.tools/building-codes/in/stairs/stair-and-barrier-requirements/",
+      "note": "A secondary summary. Houses 190 riser, 250 tread; other buildings 150 and 300; 12 risers a flight. Check local rules."
+    },
+    "is15778": {
+      "title": "IS 15778:2007, CPVC pipes for hot and cold water",
+      "url": "https://law.resource.org/pub/in/bis/S03/is.15778.2007.pdf",
+      "note": "Nominal sizes 15 to 100; the pipe's outside is larger."
+    },
+    "is13592": {
+      "title": "IS 13592:1992, uPVC soil and waste pipes",
+      "url": "https://law.resource.org/pub/in/bis/S03/is.13592.1992.pdf",
+      "note": "Outside diameters 40 to 160."
+    },
+    "conduit-sizes": {
+      "title": "PVC electrical conduit sizes, as listed by Supreme",
+      "url": "https://supreme.co.in/pipe/products/electrical-conduits-and-fittings",
+      "note": "A supplier listing: 20 to 50."
+    }
+  }
+}

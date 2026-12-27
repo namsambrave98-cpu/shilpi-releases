@@ -51,6 +51,7 @@ add_executable(akriti_tests
   test_ai_chat.cpp
   test_ai_headless.cpp
   test_ai_bim.cpp
+  test_pdf_join.cpp
   test_ai_connect.cpp
   test_properties.cpp
   test_faults_surfaces.cpp test_faults_solids.cpp test_faults_data.cpp
@@ -65,7 +66,8 @@ if(TARGET OpenNURBS)
   target_compile_definitions(akriti_tests PRIVATE AKRITI_TEST_OPENNURBS)
 endif()
 add_test(NAME core COMMAND akriti_tests)
-add_executable(akriti_link_tests test_link.cpp test_main.cpp)
+add_executable(akriti_link_tests test_link.cpp test_main.cpp
+  test_bim_make.cpp test_bim_drawings.cpp test_bim_families.cpp test_bim_openings.cpp)
 target_include_directories(akriti_link_tests PRIVATE ${doctest_SOURCE_DIR}/doctest)
 target_link_libraries(akriti_link_tests PRIVATE akriti::link nlohmann_json::nlohmann_json)
 add_test(NAME link COMMAND akriti_link_tests)

@@ -473,6 +473,22 @@ void Document::setBimModel(std::string bytes) {
   notify();
 }
 
+void Document::keepBimModelInStep() {
+  if (txDepth_ > 0 && !txBim_) txBim_ = bim_;
+}
+
+namespace {
+bool sameBim(const std::shared_ptr<const std::string>& a, const std::shared_ptr<const std::string>& b) {
+  return a == b || (a && b && *a == *b);
+}
+}  // namespace
+
+void Document::swapBim(Step& taken, Step& other) {
+  if (!taken.bim || !sameBim(bim_, taken.bim->from)) return;  // changed in BIM since: leave the model
+  other.bim = BimSwap{taken.bim->from, taken.bim->to};
+  bim_ = taken.bim->to;
+}
+
 void Document::removeNote(const std::string& key) {
   if (!state_.notes.count(key)) return;
   AutoTx tx(*this, "Note");
@@ -507,6 +523,7 @@ void Document::begin(const std::string& label) {
     txDirty_ = false;
     txNested_.clear();
     copies_.clear();
+    txBim_.reset();
   } else {
     // A transaction inside another (a command run by a script): remember where it began,
     // so a failure undoes only this command.
@@ -541,6 +558,8 @@ void Document::commit() {
   }
   if (!txDirty_) return;
   undo_.push_back(Step{txLabel_, std::move(txStart_)});
+  if (txBim_ && !sameBim(*txBim_, bim_)) undo_.back().bim = BimSwap{*txBim_, bim_};
+  txBim_.reset();
   if (undo_.size() > undoLimit_) undo_.erase(undo_.begin());
   redo_.clear();
   txStart_ = State{};
@@ -573,6 +592,7 @@ void Document::rollback() {
   }
   txDepth_ = 0;
   txNested_.clear();
+  if (txBim_) bim_ = *txBim_, txBim_.reset();
   if (txDirty_) {
     state_ = std::move(txStart_);
     for (auto it = selection_.begin(); it != selection_.end();)
@@ -608,6 +628,7 @@ bool Document::undo() {
   Step s = std::move(undo_.back());
   undo_.pop_back();
   redo_.push_back(Step{s.label, state_});
+  swapBim(s, redo_.back());
   state_ = std::move(s.before);
   for (auto it = selection_.begin(); it != selection_.end();)
     it = state_.objects.count(*it) ? std::next(it) : selection_.erase(it);
@@ -623,6 +644,7 @@ bool Document::redo() {
   Step s = std::move(redo_.back());
   redo_.pop_back();
   undo_.push_back(Step{s.label, state_});
+  swapBim(s, undo_.back());
   state_ = std::move(s.before);
   for (auto it = selection_.begin(); it != selection_.end();)
     it = state_.objects.count(*it) ? std::next(it) : selection_.erase(it);

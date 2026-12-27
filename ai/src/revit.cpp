@@ -170,6 +170,7 @@ void registerRevitCommands() {
     file.prompt = "Revit file";
     d.inputs = {file};
     d.run = importCommand;
+    d.changesBim = true;
     CommandRegistry::instance().add(std::move(d));
   });
 }

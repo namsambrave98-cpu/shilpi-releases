@@ -31,6 +31,7 @@ const std::vector<Tab>& tabs(bool bim) {
         "SelGroup, SelDup, SelBoundary, SelChain, Lasso, SelCircular, SelFence, SelBrush~SelBrushPoints, NamedSelections, SelectionFilterToggle",
         "Show and hide: *Hide~Show, *Isolate~Unisolate, Show, ShowSelected, HideSwap, Lock~Unlock, Unlock, UnlockSelected, LockSwap, IsolateLock~UnisolateLock",
         "Layers: *Layer~LayerStateManager, Properties, OneLayerOn~OneLayerOff",
+        "BIM: *MakeBimElement, SendToLapin, BimUpdate, BimBackground, MakeFamily~EditFamily, PlaceFamily",
         "Tools: Gumball, Distance, Grasshopper"}},
       {"Curve", "Curve Tools",
        {"Change a curve: *Fillet~FilletCorners, *Offset, *Extend, *BlendCrv, Chamfer, Connect, ArcBlend, OffsetMultiple, TweenCurves, CloseCrv, Match, Divide, SubCrv, ExtractSubCrv, CrvSeam",

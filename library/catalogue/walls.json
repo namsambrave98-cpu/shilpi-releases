@@ -1,0 +1,24 @@
+{
+  "pack": "walls",
+  "title": "Shilpi walls",
+  "kind": "wall",
+  "source": "shilpi",
+  "items": [
+    {"name": "Brick 230 external", "layers": [{"material": "Cement plaster", "thickness": 0.02}, {"material": "Burnt clay brick", "thickness": 0.23, "core": true}, {"material": "Cement plaster", "thickness": 0.012}], "refs": ["is1077"]},
+    {"name": "Brick 230 internal", "layers": [{"material": "Cement plaster", "thickness": 0.012}, {"material": "Burnt clay brick", "thickness": 0.23, "core": true}, {"material": "Cement plaster", "thickness": 0.012}], "refs": ["is1077"]},
+    {"name": "Brick 110 external", "layers": [{"material": "Cement plaster", "thickness": 0.02}, {"material": "Burnt clay brick", "thickness": 0.11, "core": true}, {"material": "Cement plaster", "thickness": 0.012}], "refs": ["is1077"]},
+    {"name": "Brick 110 internal", "layers": [{"material": "Cement plaster", "thickness": 0.012}, {"material": "Burnt clay brick", "thickness": 0.11, "core": true}, {"material": "Cement plaster", "thickness": 0.012}], "refs": ["is1077"]},
+    {"name": "Modular brick 190 internal", "layers": [{"material": "Cement plaster", "thickness": 0.012}, {"material": "Burnt clay brick", "thickness": 0.19, "core": true}, {"material": "Cement plaster", "thickness": 0.012}], "refs": ["is1077"]},
+    {"name": "Modular brick 90 internal", "layers": [{"material": "Cement plaster", "thickness": 0.012}, {"material": "Burnt clay brick", "thickness": 0.09, "core": true}, {"material": "Cement plaster", "thickness": 0.012}], "refs": ["is1077"]},
+    {"name": "AAC block 100 external", "layers": [{"material": "Cement plaster", "thickness": 0.02}, {"material": "AAC block", "thickness": 0.1, "core": true}, {"material": "Cement plaster", "thickness": 0.012}], "refs": ["is2185-3"]},
+    {"name": "AAC block 100 internal", "layers": [{"material": "Cement plaster", "thickness": 0.012}, {"material": "AAC block", "thickness": 0.1, "core": true}, {"material": "Cement plaster", "thickness": 0.012}], "refs": ["is2185-3"]},
+    {"name": "AAC block 150 external", "layers": [{"material": "Cement plaster", "thickness": 0.02}, {"material": "AAC block", "thickness": 0.15, "core": true}, {"material": "Cement plaster", "thickness": 0.012}], "refs": ["is2185-3"]},
+    {"name": "AAC block 150 internal", "layers": [{"material": "Cement plaster", "thickness": 0.012}, {"material": "AAC block", "thickness": 0.15, "core": true}, {"material": "Cement plaster", "thickness": 0.012}], "refs": ["is2185-3"]},
+    {"name": "AAC block 200 external", "layers": [{"material": "Cement plaster", "thickness": 0.02}, {"material": "AAC block", "thickness": 0.2, "core": true}, {"material": "Cement plaster", "thickness": 0.012}], "refs": ["is2185-3"]},
+    {"name": "AAC block 200 internal", "layers": [{"material": "Cement plaster", "thickness": 0.012}, {"material": "AAC block", "thickness": 0.2, "core": true}, {"material": "Cement plaster", "thickness": 0.012}], "refs": ["is2185-3"]},
+    {"name": "RCC 150", "layers": [{"material": "Cement plaster", "thickness": 0.02}, {"material": "Reinforced concrete", "thickness": 0.15, "core": true}, {"material": "Cement plaster", "thickness": 0.012}], "refs": []},
+    {"name": "RCC 200", "layers": [{"material": "Cement plaster", "thickness": 0.02}, {"material": "Reinforced concrete", "thickness": 0.2, "core": true}, {"material": "Cement plaster", "thickness": 0.012}], "refs": []},
+    {"name": "RCC 230", "layers": [{"material": "Cement plaster", "thickness": 0.02}, {"material": "Reinforced concrete", "thickness": 0.23, "core": true}, {"material": "Cement plaster", "thickness": 0.012}], "refs": []},
+    {"name": "Gypsum board partition 100", "layers": [{"material": "Gypsum board", "thickness": 0.0125}, {"material": "Steel stud cavity", "thickness": 0.075, "core": true}, {"material": "Gypsum board", "thickness": 0.0125}], "refs": []}
+  ]
+}

@@ -30,6 +30,7 @@ add_library(akriti_core
   src/layout_commands.cpp
   src/page_files.cpp
   src/pdf_writer.cpp
+  src/pdf_join.cpp
   src/plotstyles.cpp
   src/sheet_templates.cpp
   src/naming.cpp
@@ -52,7 +53,7 @@ add_library(akriti_core
   src/make2d_commands.cpp
   src/note_json.cpp
   src/sheets.cpp
-  src/bim.cpp src/bim_view.cpp
+  src/bim.cpp src/bim_view.cpp src/bim_plans.cpp
   src/surfaces.cpp
   src/flow.cpp
   src/review_commands.cpp

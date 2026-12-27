@@ -1,0 +1,96 @@
+# Shilpi BIM Library (library/): checks every item's licence, then builds the packs with the same Lapin
+# engine the add-on uses and reads each back. The packs are the run's artifact. Nothing is published.
+name: BIM library
+
+on:
+  push:
+    branches: [feature/bim-library]
+    paths: ['library/**', '.github/workflows/bim-library.yml', 'lapin-addon/PIN', 'packaging/windows/bim-library.nsi']
+  workflow_dispatch:
+
+concurrency:
+  group: bim-library-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  packs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Licence checks
+        run: |
+          python3 library/build.py --check
+          python3 -m unittest discover -s library -v
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: 10.0.x }
+      - name: Start Lapin's engine
+        env:
+          CXXFLAGS: -Wno-error=stringop-overflow   # manifold under this runner's newer g++
+        run: |
+          commit=$(tr -d ' \r\n' < lapin-addon/PIN)
+          git clone -q --filter=blob:none https://github.com/Ciuntuc-BIM-Studio/lapin "$RUNNER_TEMP/lapin"
+          cd "$RUNNER_TEMP/lapin"
+          git checkout -q "$commit"
+          dotnet build engine/Lapin.slnx -c Release -v q -nologo
+          node -e "import('./scripts/product.mjs').then(m => console.log(JSON.stringify(m.resolveProduct('.', 'lapin'))))" > product.json
+          nohup dotnet engine/src/Host/Lapin.Host/bin/Release/net10.0/Lapin.Host.dll --product product.json \
+            --modules-dir engine/artifacts/modules --user-dir "$RUNNER_TEMP/lapin-user" --port 47810 > "$RUNNER_TEMP/lapin.log" 2>&1 &
+          for i in $(seq 60); do curl -sf http://127.0.0.1:47810/health && break; sleep 1; done
+          curl -sf http://127.0.0.1:47810/health || { cat "$RUNNER_TEMP/lapin.log"; exit 1; }
+      - name: Build the packs and models, and load them into Lapin
+        run: PYTHONPATH="$RUNNER_TEMP/lapin/python" python3 library/build.py --out dist --port 47810 --models --cache "$RUNNER_TEMP/library-cache"
+      - name: One zip and its SHA-256, the files the app downloads
+        run: |
+          mkdir out
+          (cd dist && zip -q -r -9 ../out/Shilpi-BIM-library.zip .)
+          (cd out && sha256sum Shilpi-BIM-library.zip > Shilpi-BIM-library.zip.sha256)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Shilpi-BIM-library
+          path: out/*
+
+  setup:
+    needs: packs
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: Shilpi-BIM-library
+          path: out
+      - name: Setup file for PCs without a connection
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory unpacked | Out-Null
+          # Windows' own tar, as the app uses to unpack the zip.
+          & "$env:SystemRoot\System32\tar.exe" -xf out\Shilpi-BIM-library.zip -C unpacked
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & "${env:ProgramFiles(x86)}\NSIS\makensis.exe" /V2 "/DFILES=$PWD\unpacked" "/DOUT=$PWD\Shilpi-BIM-Library-Setup.exe" packaging\windows\bim-library.nsi
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Install it and take it out again
+        shell: pwsh
+        run: |
+          $shilpi = "$env:RUNNER_TEMP\Shilpi"
+          New-Item -ItemType Directory "$shilpi\bin" | Out-Null
+          Set-Content "$shilpi\bin\Shilpi.exe" "stand-in"
+          $p = Start-Process .\Shilpi-BIM-Library-Setup.exe -ArgumentList "/S", "/D=$shilpi" -Wait -PassThru
+          if ($p.ExitCode) { throw "setup ended with $($p.ExitCode)" }
+          $put = "$shilpi\bim-library"
+          foreach ($f in "CREDITS.md", "CREDITS-models.md", "models\index.json", "shilpi-walls.lapintypes", "Uninstall.exe") {
+            if (-not (Test-Path "$put\$f")) { throw "$f was not installed" }
+          }
+          $n = (Get-ChildItem "$put\models" -Recurse -Filter *.glb).Count
+          "installed $n models"
+          # _?= keeps the uninstaller in the foreground; it then cannot delete itself.
+          $p = Start-Process "$put\Uninstall.exe" -ArgumentList "/S", "_?=$put" -Wait -PassThru
+          if ($p.ExitCode) { throw "uninstall ended with $($p.ExitCode)" }
+          $left = Get-ChildItem $put -Recurse -ErrorAction SilentlyContinue | Where-Object Name -ne "Uninstall.exe"
+          if ($left) { throw "left behind: $($left.Name -join ', ')" }
+          if (-not (Test-Path "$shilpi\bin\Shilpi.exe")) { throw "Shilpi itself was touched" }
+          "removed cleanly"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Shilpi-BIM-library-setup
+          path: Shilpi-BIM-Library-Setup.exe

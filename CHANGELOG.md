@@ -49,6 +49,21 @@
 - Fixed: NetworkSrf sorts curves that meet at a pole, and says when it fitted a surface instead of building a grid.
 - Fixed: DraftAngleAnalysis measures from the construction plane (not world Z). It takes the two angles or one, and
   Direction=X, Y or Z. Zebra has Vertical, Thin, Thick or a number of stripes.
+- Added: one print list for 2D, 3D and BIM sheets, joined into one PDF. Not yet tried on a real PC.
+- Added: `MakeBimElement` makes any 3D object a BIM element that stays linked: simple walls, slabs, columns and
+  beams are edited in BIM, other shapes in 3D. `BimBackground` shows chosen layers as a locked grey background in
+  BIM. In the File menu, on the Home ribbon, and for AI apps and `shilpi-cli`. Not yet tried on a real PC.
+- Added: BIM elements keep their names, classes, colours and floors in 3D. Not yet tried on a real PC.
+- Added: `MakeFamily`, `EditFamily` and `PlaceFamily` make furniture, fixture, door and window families from 3D
+  solids; doors and windows cut their walls. Not yet tried on a real PC.
+- Added: an optional BIM library (types, pipe, sanitary and electrical parts, furniture models), got with
+  Library... on the BIM screen or a setup of its own. The download works once it is published.
+- Added: 2D and BIM both ways. `LayersToBim` (and the Layers to BIM list on the drafting screen) makes walls,
+  floors, columns and more from drawing layers, with a count first; leaving the BIM screen puts Lapin's real
+  plan of each floor on a locked layer for the 2D screen. Not yet tried on a real PC.
+- Fixed: `SendToLapin` no longer deletes your 3D originals or removes empty floors. Originals are hidden
+  (Show brings them back), one Undo takes the send back on both sides, and a list says what became a real BIM
+  element. Meshes and open surfaces are no longer sent. Not yet tried on a real PC.
 
 ## 0.5.1 (26 Dec 2026)
 - AI apps and `shilpi-cli` work on the BIM model too, through the same tools: `bim.*` in scripts runs any Lapin command,

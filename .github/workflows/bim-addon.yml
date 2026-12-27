@@ -8,7 +8,7 @@ name: BIM add-on
 
 on:
   push:
-    branches: [feature/bim-mode, feature/bim-mcp]
+    branches: ['feature/bim-*']
     paths-ignore: ['docs/**', '*.md']
   workflow_dispatch:
     inputs:
@@ -48,8 +48,8 @@ jobs:
 
   windows:
     needs: which
-    # The add-on itself does not change on the MCP branch; only Shilpi's side is checked there.
-    if: needs.which.outputs.commit != '' && github.ref != 'refs/heads/feature/bim-mcp'
+    # The add-on itself changes only on the BIM mode branch; elsewhere only Shilpi's side is checked.
+    if: needs.which.outputs.commit != '' && (github.event_name != 'push' || github.ref == 'refs/heads/feature/bim-mode')
     runs-on: windows-2022
     timeout-minutes: 90
     steps:

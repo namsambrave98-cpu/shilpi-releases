@@ -23,6 +23,7 @@ add_executable(akriti WIN32 MACOSX_BUNDLE
   src/sketch_screen.cpp
   src/sketch_workspace.cpp
   src/lapin_screen.cpp src/lapin_workspace.cpp src/bim_addon.cpp
+  src/bim_make_ui.cpp src/bim_family_ui.cpp src/draft/bim_layers.cpp
   src/onefile_app.cpp
   src/app.cpp
   src/points_edit.cpp
@@ -88,6 +89,9 @@ add_executable(akriti WIN32 MACOSX_BUNDLE
   src/draft/sheets.cpp
   src/draft/files.cpp
   src/draft/nesting_screen.cpp)
+# Words a test copy carries in its window title, so that it is not taken for a released one.
+set(AKRITI_TEST_LABEL "" CACHE STRING "for test copies only")
+set_source_files_properties(src/main.cpp PROPERTIES COMPILE_DEFINITIONS "AKRITI_TEST_LABEL=\"${AKRITI_TEST_LABEL}\"")
 # The version the app reports, and where it looks for a newer one (empty: it does not look).
 set(AKRITI_UPDATE_URL "" CACHE STRING "https address of the update list, latest.json")
 set_source_files_properties(src/update_ui.cpp PROPERTIES COMPILE_DEFINITIONS

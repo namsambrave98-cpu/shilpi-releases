@@ -2,6 +2,8 @@
 // WebSocket on 127.0.0.1. Shilpi only talks to it and carries none of its code.
 #pragma once
 
+#include <akriti/document.hpp>
+
 #include <cstddef>
 #include <functional>
 #include <memory>
@@ -85,6 +87,13 @@ class BimSync {
   std::string last_;  // the bytes both sides agree on
 };
 
+// What SendToLapin writes on a Shilpi object it has sent, the link from it to its BIM element:
+// the element's id (its GlobalId), the object it was written on (a copy carries it too, and is not
+// linked), and who owns the shape now ("bim": a real element, edited there; "shilpi": a shape).
+inline constexpr const char* kElementKey = "bim.element";
+inline constexpr const char* kSourceKey = "bim.source";
+inline constexpr const char* kOwnerKey = "bim.owner";
+
 // How the app gets SendToLapin an engine that holds the open file's model (`port` returns 0 when
 // there is none), and takes the model back afterwards. Without them Lapin's usual ports are tried.
 void setLapinHooks(std::function<int()> port, std::function<void()> done);
@@ -94,6 +103,24 @@ std::pair<std::function<int()>, std::function<void()>> swapLapinHooks(std::funct
 // them afterwards that the model changed.
 std::unique_ptr<LapinEngine> commandEngine();
 void commandEngineChanged();
+
+// A shape as the triangles Lapin's calls take (element.createBody, a part's mesh body): millimetres,
+// corners shared, faces outwards. Empty for what has no surface.
+struct Triangles {
+  std::vector<double> vertices;  // x, y, z
+  std::vector<int> corners;      // three to a triangle
+};
+Triangles lapinTriangles(const Document& doc, const Object& o);
+
+// Work to run when Shilpi has opened the file's model in Lapin, and before it takes it back on
+// leaving the BIM screen. Added once, at start-up; each gets the engine and the open document.
+using BimStep = std::function<void(LapinEngine&, Document&)>;
+void onBimOpen(BimStep step);
+void onBimLeave(BimStep step);
+// The same, after all the others: for what reads the model once it has its last changes (the floor plans).
+void onBimLeaveLast(BimStep step);
+void runBimOpen(LapinEngine& engine, Document& doc);
+void runBimLeave(LapinEngine& engine, Document& doc);
 
 // Adds the SendToLapin command (once).
 void registerLapinCommands();

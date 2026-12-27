@@ -1,4 +1,6 @@
 #include "app.hpp"
+#include "draft/bim_layers.hpp"
+#include <akriti/bim.hpp>
 
 #include "bim_addon.hpp"
 #include "lapin_screen.hpp"
@@ -152,6 +154,24 @@ App::App(render::Gpu& gpu, GLFWwindow* window)
   host.save = [this](bool as) { return saveDocument(as); };
   host.close = [this](std::uint64_t k) { closeTab(k); };
   draft_ = std::make_unique<DraftUi>(gpu_, host);
+  // The drafting screen's Layers to BIM list (task E).
+  setBimLayersHost({[this] {
+                      std::vector<std::string> names;
+                      for (auto& l : bim::levels(doc_)) names.push_back(l.name);
+                      return names;
+                    },
+                    [this] { return bim::currentLevel(doc_); },
+                    [this](const std::string& line) {
+                      joinSides(onefile::Side::Drawing);
+                      std::string said;
+                      try {
+                        CommandSession::runLine(doc_, line, Plane::worldXY(), [&](const std::string& m) { said += m + "\n", print(m); });
+                      } catch (const std::exception& e) {
+                        if (said.find(e.what()) == std::string::npos) said += e.what();
+                      }
+                      joinSides(onefile::Side::Model);
+                      return said;
+                    }});
   setAnalysisDisplay([this](std::shared_ptr<Document> shown) { analysisDoc_ = std::move(shown), analysisAt_.reset(); });
   io::setDrawingReader([this](const std::string& path, draft::MemDb& db, std::string& why) { return draft_->readFile(path, db, why); });
   project_ = draft_->current().key;

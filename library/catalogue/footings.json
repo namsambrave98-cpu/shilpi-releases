@@ -1,0 +1,13 @@
+{
+  "pack": "footings",
+  "title": "Shilpi pad footings",
+  "kind": "footing",
+  "source": "shilpi",
+  "items": [
+    {"name": "Pad footing 1200 x 1200 x 300", "steps": [{"length": 1.2, "width": 1.2, "height": 0.3}], "bottom": -1.8, "refs": []},
+    {"name": "Pad footing 1500 x 1500 x 450", "steps": [{"length": 1.5, "width": 1.5, "height": 0.45}], "bottom": -1.8, "refs": []},
+    {"name": "Pad footing 1800 x 1800 x 450", "steps": [{"length": 1.8, "width": 1.8, "height": 0.45}], "bottom": -1.8, "refs": []},
+    {"name": "Pad footing 2000 x 2000 x 600", "steps": [{"length": 2.0, "width": 2.0, "height": 0.6}], "bottom": -1.8, "refs": []},
+    {"name": "Pad footing 2500 x 2500 x 600", "steps": [{"length": 2.5, "width": 2.5, "height": 0.6}], "bottom": -1.8, "refs": []}
+  ]
+}

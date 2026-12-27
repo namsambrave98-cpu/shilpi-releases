@@ -3,6 +3,7 @@
 // two heights. tools/grasshopper has a second stand-in that runs the plug-in's own code.
 #include <doctest.h>
 
+#include <akriti/bim_plans.hpp>
 #include <akriti/bim_view.hpp>
 #include <akriti/commands.hpp>
 #include <akriti/geometry.hpp>
@@ -14,7 +15,9 @@
 #include <TopExp_Explorer.hxx>
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
 #include <atomic>
+#include <optional>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -410,21 +413,83 @@ TEST_CASE("the Lapin link: a wall into a real engine, the model kept and shown" 
   auto engine = ak::link::LapinEngine::connect(port, 2000);
   REQUIRE(engine != nullptr);
   ak::link::registerLapinCommands();
+  ak::bim::forgetOfferedPlans();  // the engine tests share a process: an earlier one may have left plans
   ak::link::BimSync sync(std::move(engine), (dir / "model.lapin").string());
   sync.load(nullptr);
   CHECK_FALSE(sync.pull().has_value());  // an empty project is no model
+
+  // An empty floor above, which sending must leave alone.
+  sync.engine().call("doc.execute", R"({"command":"storey.create","args":{"name":"Empty","elevation":9}})");
+  auto floors = [&] { return sync.engine().state().storeys.size(); };
+  const auto before = floors();
 
   ak::Document doc;
   auto say = [](const std::string& m) { MESSAGE(m); };
   ak::CommandSession::runLine(doc, "Wall 0,0 4000,0", ak::Plane::worldXY(), say);
   REQUIRE(doc.objectCount() > 0);
-  ak::CommandSession::runLine(doc, "SendToLapin", ak::Plane::worldXY(), say);
-  CHECK(doc.objectCount() == 0);
-  const auto model = sync.pull();
+  const ak::ObjectId wall = doc.objectIds()[0];
+  std::optional<std::string> model;
+  ak::link::setLapinHooks([port] { return port; }, [&] {
+    model = sync.pull();
+    if (model) doc.setBimModel(*model);
+  });
+  struct Unhook {
+    ~Unhook() { ak::link::setLapinHooks({}, {}); }
+  } unhook;
+  CHECK_NOTHROW(ak::CommandSession::runLine(doc, "SendToLapin", ak::Plane::worldXY(), say));
   REQUIRE(model.has_value());
+  REQUIRE(doc.get(wall) != nullptr);  // the original is kept, hidden
+  CHECK(doc.get(wall)->hidden == 1);
+  CHECK(doc.get(wall)->userText.count(ak::link::kElementKey) == 1);
+  CHECK(doc.get(wall)->userText.at(ak::link::kOwnerKey) == "bim");  // a straight wall is a real one
   const auto state = sync.engine().state();
   CHECK(state.elements > 0);
-  REQUIRE_FALSE(state.storeys.empty());
+  REQUIRE(floors() >= before);
+  CHECK(std::any_of(state.storeys.begin(), state.storeys.end(), [](auto& s) { return s.first == "Empty"; }));
+
+  // One undo takes back both sides, one redo puts both back.
+  REQUIRE(doc.undo());
+  CHECK(doc.get(wall)->hidden == 0);
+  CHECK(doc.bimModel() == nullptr);
+  REQUIRE(doc.redo());
+  CHECK(doc.get(wall)->hidden == 1);
+  REQUIRE(doc.bimModel() != nullptr);
+  CHECK(*doc.bimModel() == *model);
+
+  // Sending it again adds nothing.
+  doc.select(wall);
+  ak::Object shown = *doc.get(wall);
+  shown.hidden = 0;
+  doc.replace(wall, shown);
+  doc.select(wall);
+  CHECK_THROWS(ak::CommandSession::runLine(doc, "SendToLapin", ak::Plane::worldXY(), say));
+  CHECK(sync.engine().state().elements == state.elements);
+
+  // An unusual shape stays in 3D whatever Lapin makes of it.
+  doc.clearSelection();
+  ak::CommandSession::runLine(doc, "Sphere 8000,0,1000 500", ak::Plane::worldXY(), say);
+  const ak::ObjectId ball = doc.objectIds().back();
+  ak::Object classed = *doc.get(ball);
+  classed.bim = ak::BimComponent{};
+  doc.replace(ball, classed);
+  doc.clearSelection();
+  doc.select(ball);
+  CHECK_NOTHROW(ak::CommandSession::runLine(doc, "SendToLapin", ak::Plane::worldXY(), say));
+  REQUIRE(doc.get(ball) != nullptr);
+  CHECK(doc.get(ball)->userText.at(ak::link::kOwnerKey) == "shilpi");
+  CHECK(floors() >= before);
+
+  // A column and a slab become real elements too.
+  doc.clearSelection();
+  ak::CommandSession::runLine(doc, "Column 12000,0 300 300 3000", ak::Plane::worldXY(), say);
+  const ak::ObjectId column = doc.objectIds().back();
+  ak::CommandSession::runLine(doc, "Rectangle 0,3000 4000,6000", ak::Plane::worldXY(), say);
+  const ak::ObjectId outline = doc.objectIds().back();
+  ak::CommandSession::runLine(doc, "Slab #" + std::to_string(outline) + " 150", ak::Plane::worldXY(), say);
+  const ak::ObjectId slab = doc.objectIds().back();
+  doc.selectOnly({column, slab});
+  CHECK_NOTHROW(ak::CommandSession::runLine(doc, "SendToLapin", ak::Plane::worldXY(), say));
+  for (const ak::ObjectId id : {column, slab}) CHECK(doc.get(id)->userText.at(ak::link::kOwnerKey) == "bim");
 
   const std::string step = (dir / "model.step").string();
   CHECK(sync.engine().exportStep(step) > 0);
@@ -432,10 +497,58 @@ TEST_CASE("the Lapin link: a wall into a real engine, the model kept and shown" 
   for (auto& [name, metres] : state.storeys) storeys.push_back({name, metres * 1000});
   CHECK(ak::bim::showModel(doc, step, storeys) > 0);
   CHECK(doc.objectCount() > 1);  // the solid and its plan lines
+  // Lapin's export says what each solid is: the element sent above keeps its id, name, class and colour.
+  const std::string sent = doc.get(column)->userText.at(ak::link::kElementKey);
+  ak::ObjectPtr mine;
+  for (auto& [id, o] : doc.state().objects)
+    if (o->userText.count(ak::bim::kViewKey) && o->userText.count(ak::bim::kViewElementKey) && o->userText.at(ak::bim::kViewElementKey) == sent) mine = o;
+  REQUIRE(mine);
+  CHECK(mine->userText.at(ak::bim::kViewClassKey) == "IfcColumn");
+  CHECK_FALSE(mine->name.empty());
+  CHECK(mine->color.has_value());
+  ak::bim::setFloors(doc, sync.engine().nodes());
+  CHECK_FALSE(doc.get(mine->id)->userText.at(ak::bim::kViewFloorKey).empty());
+  // Exported again unchanged, nothing is replaced.
+  const auto objects = doc.objectIds();
+  const auto content = doc.contentCounter();
+  CHECK(sync.engine().exportStep(step) > 0);
+  ak::bim::showModel(doc, step, storeys);
+  CHECK(doc.objectIds() == objects);
+  CHECK(doc.contentCounter() == content);
 
   sync.load(nullptr);
   CHECK(sync.engine().state().elements == 0);
   sync.load(&*model);
-  CHECK(sync.engine().state().elements == state.elements);
+  CHECK(sync.engine().state().elements >= state.elements);
   CHECK_FALSE(sync.pull().has_value());  // opening it changed nothing
+}
+
+TEST_CASE("the Lapin link: a shape as triangles, in millimetres") {
+  ak::Document doc;
+  ak::CommandSession::runLine(doc, "Box 0,0,0 100,200,0 300", ak::Plane::worldXY(), {});
+  REQUIRE(doc.objectCount() == 1);
+  const auto t = ak::link::lapinTriangles(doc, *doc.get(doc.objectIds()[0]));
+  CHECK(t.vertices.size() == 8 * 3);
+  CHECK(t.corners.size() == 12 * 3);
+}
+
+TEST_CASE("undo carries the BIM model only for a step that asked, and only while it is unchanged") {
+  ak::Document doc;
+  auto step = [&](const char* model) {
+    ak::Transaction tx(doc, "send");
+    doc.keepBimModelInStep();
+    doc.setBimModel(model);
+    doc.setNote("sent", model);
+  };
+  step("one");
+  REQUIRE(doc.undo());
+  CHECK(doc.bimModel() == nullptr);
+  REQUIRE(doc.redo());
+  REQUIRE(doc.bimModel() != nullptr);
+  CHECK(*doc.bimModel() == "one");
+  doc.setBimModel("changed in BIM");
+  REQUIRE(doc.undo());
+  CHECK(*doc.bimModel() == "changed in BIM");
+  REQUIRE(doc.redo());
+  CHECK(*doc.bimModel() == "changed in BIM");
 }

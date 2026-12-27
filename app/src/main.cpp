@@ -432,6 +432,9 @@ static int run(int argc, char** argv) {
     if (drawing) drawing = nullptr, drawing = std::make_unique<trace::Step>("showing frame " + std::to_string(frameNo + 1));
 
     std::string t = application.title();
+#ifdef AKRITI_TEST_LABEL
+    if (*AKRITI_TEST_LABEL) t += std::string(" [") + AKRITI_TEST_LABEL + "]";
+#endif
     if (t != lastTitle) {
       glfwSetWindowTitle(window, t.c_str());
       lastTitle = t;

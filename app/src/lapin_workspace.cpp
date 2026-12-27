@@ -3,11 +3,14 @@
 // folder; what it holds is taken back on leaving the screen, on saving and on closing.
 #include "app.hpp"
 
+#include "bim_addon.hpp"
 #include "file_dialog.hpp"
 #include "lapin_screen.hpp"
 
 #include <akriti/ai/bim.hpp>
 #include <akriti/ai/revit.hpp>
+#include <akriti/bim_plans.hpp>
+#include <akriti/link/bim_families.hpp>
 #include <akriti/work.hpp>
 #include <akriti/link/lapin.hpp>
 
@@ -66,7 +69,9 @@ bool App::bimReady() {
     if (bimProject_ != project_ || bimLoaded_ != doc_.bimModel()) {
       bim_->load(doc_.bimModel().get());
       bimProject_ = project_, bimLoaded_ = doc_.bimModel(), bimSaved_ = changedAt(bim_->workFile());
+      link::runBimOpen(bim_->engine(), doc_);
     }
+    for (auto& m : link::refreshFamilies(bim_->engine(), doc_)) print(m);
     return true;
   } catch (const std::exception& e) {
     print(std::string("BIM: ") + e.what());
@@ -115,7 +120,13 @@ void App::readRevit() {
 
 void App::leaveLapin() {
   if (!lapin_ || !lapin_->running()) return;
+  if (bim_) try {
+      link::runBimLeave(bim_->engine(), doc_);
+    } catch (const std::exception& e) {
+      print(std::string("BIM: ") + e.what());
+    }
   bimPull();
+  bim::forgetOfferedPlans();  // not taken when the model came back unchanged
   lapin_->hide();
 }
 
@@ -125,6 +136,10 @@ void App::lapinFrame() {
     ImGui::TextUnformatted("BIM");
     if (ImGui::MenuItem("Save")) save = true;
     if (ImGui::MenuItem("Save as...")) saveAs = true;
+    if (ImGui::MenuItem("Library...")) {
+      if (!library_) library_ = std::make_unique<BimLibrary>();
+      library_->offer();
+    }
     if (ImGui::MenuItem("Open Revit...") && revitWaiting_.empty()) revitWaiting_ = openFileDialog("Open a Revit project", {{"Revit project", {"rvt", "rte"}}});
     screenTabs(false);
     ImGui::EndMainMenuBar();
@@ -150,6 +165,10 @@ void App::lapinFrame() {
   }
   // A question in front of the program must not end up behind Lapin.
   if (ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel)) return page.hide();
+  if (library_ && library_->shown()) {  // its window too: Lapin's own would cover it
+    library_->draw();
+    if (library_->shown()) return page.hide();
+  }
   page.show(int(std::lround(vp->WorkPos.x * k.x)), int(std::lround(vp->WorkPos.y * k.y)), int(std::lround(vp->WorkSize.x * k.x)), int(std::lround(vp->WorkSize.y * k.y)));
   if (!page.running()) {
     ImGui::SetNextWindowPos({vp->WorkPos.x + vp->WorkSize.x / 2, vp->WorkPos.y + vp->WorkSize.y / 2}, ImGuiCond_Always, {0.5f, 0.5f});

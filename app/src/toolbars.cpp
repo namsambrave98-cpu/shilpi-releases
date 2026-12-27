@@ -33,7 +33,7 @@ const std::vector<ToolTab>& modelTabs() {
         {"Undo", "Redo"}, {"|"}, {"Pan"}, {"RotateView"}, {"Zoom Window", "Zoom Target"}, {"Zoom Extents", "Zoom All"},
         {"Zoom Selected"}, {"UndoView", "RedoView"}, {"4View", "MaxViewport"}, {"SetView Right", "SetView Perspective"},
         {"NamedView"}, {"CPlaneOrigin", "CPlane View"}, {"|"}, {"SelAll", "SelNone"}, {"Hide", "Show"}, {"Lock", "Unlock"},
-        {"Layer"}, {"Properties"}, {"|"}, {"SetDisplayMode Wireframe"}, {"SetDisplayMode Shaded"}, {"SetDisplayMode Rendered"},
+        {"Layer"}, {"Properties"}, {"|"}, {"MakeBimElement", "BimUpdate"}, {"|"}, {"SetDisplayMode Wireframe"}, {"SetDisplayMode Shaded"}, {"SetDisplayMode Rendered"},
         {"SetDisplayMode Ghosted"}, {"|"}, {"PointsOn", "PointsOff"}, {"Dim"}, {"Distance"}, {"Gumball"}, {"Grasshopper"},
         {"Help"}}},
       {"CPlanes",

@@ -14,7 +14,10 @@ Windows only. On a Surface the Intel/AMD build runs under Windows' emulation.
 | AI apps and `shilpi-cli` (`bim.*` in scripts) | `ai/src/bim.cpp` |
 | `SendToLapin` (drawn walls, slabs, columns into BIM elements) | `link/src/lapin_commands.cpp` |
 | Revit files (`ImportRVT`) | `ai/src/revit.cpp`, `tools/rvt/` |
-| 3D solids and plan lines from the model | `core/src/bim_view.cpp` |
+| 3D solids from the model | `core/src/bim_view.cpp` |
+| Plan lines from the model (2D background) | `core/src/bim_plans.cpp` |
+| Drawing layers into BIM elements, fetching Lapin's plans | `link/src/bim_drawings.cpp` |
+| The Layers to BIM window on the drafting screen | `app/src/draft/bim_layers.cpp` |
 | Getting the add-on | `app/src/bim_addon.cpp`, `packaging/windows/bim-addon.nsi` |
 | Building it, pinned version, patches | `lapin-addon/`, `.github/workflows/bim-addon.yml` |
 
@@ -23,10 +26,25 @@ Windows only. On a Surface the Intel/AMD build runs under Windows' emulation.
 - The `.ish` file holds the BIM model (a `.lapin` project) as `bim`. `.akr` is the older name of the same file.
 - Lapin edits a copy in the temporary folder. Shilpi takes it back on leaving the BIM screen, on saving,
   on closing, and when Lapin saves (Ctrl+S there saves an open `.ish` with it).
-- Undo in the BIM screen is Lapin's; undo in Shilpi never changes the BIM model.
+- Undo in the BIM screen is Lapin's; undo in Shilpi never changes the BIM model, except to take back a
+  `SendToLapin`: one Undo then reverses both sides, unless the model was changed in BIM since.
+- `SendToLapin` sends closed solids as STEP to the floor at their level (added if missing) and asks Lapin to
+  make walls, slabs, columns and beams real elements. Floors are never removed. The originals are hidden, not
+  deleted, and remember their element (`bim.element`). Meshes, open surfaces and blocks stay in 3D. Materials
+  and custom properties are not carried over yet.
+- With the real engine a straight wall, a column and a rectangular slab arrive as real BIM elements
+  (`tests/test_link.cpp`). Send the solid itself, not `asReferences`: Lapin finds no prism in a reference.
 - What Lapin's New or Open shows when you leave the screen is what the file then holds.
-- Plans are a cut 1200 mm above each floor; only the lowest floor's layer starts on. They are not Lapin's
-  drawings (no door swings or hatches): for those, use Lapin's own views and export.
+- On leaving the BIM screen each floor's plan is Lapin's own (its DXF, door swings included; no texts,
+  hatches or dimensions) on a locked layer `BIM plan::<floor>`; each line remembers its element. Only the
+  lowest floor's layer starts on. A change that reaches the file another way (a save inside Lapin, `bim.*`
+  from a script) shows a plain cut 1200 mm up until the screen is left again, or `BimPlans` is run.
+- `LayersToBim "A-WALL:walls,A-FLOOR:floor,S-COLS:columns" "Level 1"` makes elements from the flat lines of
+  those layers with Lapin's converter; `LayersToBimCount` says what it would make and changes nothing; the
+  drafting screen has the same as a list (`LAYERSTOBIM`). The drawing's lines are kept and marked, so they
+  are not made twice. Each line becomes its own wall: a wall drawn as two faces becomes two walls. A floor
+  needs one closed outline. Columns take the type's size, not the outline's. Blocks (doors), texts and
+  hatches are counted, not converted. The BIM screen has to have been opened once.
 
 ## Revit files
 

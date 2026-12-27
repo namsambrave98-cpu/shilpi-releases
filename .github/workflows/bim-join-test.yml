@@ -1,0 +1,150 @@
+# Test copies of the joined BIM plan (feature/bim-join), with the BIM add-on inside. Zips only, on
+# purpose: unzip and run, so the installed, released Shilpi is left as it is. The window title says
+# "BIM test copy" and they do not look for updates. Nothing is published.
+name: BIM test copies
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [feature/bim-join]
+    paths-ignore: ['docs/**', '*.md']
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: bim-test-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  TEST_LABEL: BIM test copy
+  UPDATE_URL_BASE: ''
+  # the add-on run 0.5.1's setups were made from; lapin-addon/ has not changed since
+  ADDON_RUN: '51849845864'
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  intel-amd:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: "8.0.x" }
+      - name: Tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build g++-mingw-w64-x86-64-posix nsis zip unzip wine wine64
+      - name: Restore Open CASCADE
+        id: occt
+        uses: actions/cache/restore@v4
+        with:
+          path: build/occt8-win
+          key: occt-8.0.0-mingw-x64-${{ hashFiles('tools/release/build_occt_x64.sh', 'cmake/toolchains/mingw-w64-x86_64.cmake') }}
+      - name: Build Open CASCADE
+        if: steps.occt.outputs.cache-hit != 'true'
+        run: sh tools/release/build_occt_x64.sh "$PWD/build/occt8-win"
+      - name: Keep Open CASCADE
+        if: steps.occt.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: build/occt8-win
+          key: ${{ steps.occt.outputs.cache-primary-key }}
+      - name: Build Shilpi
+        run: OCCT_DIR="$PWD/build/occt8-win" bash tools/release/release.sh x64 "$PWD/out"
+      - name: Put the BIM add-on inside
+        run: |
+          gh run download "$ADDON_RUN" -R "$GITHUB_REPOSITORY" -n Shilpi-BIM-add-on -D addon
+          mkdir -p full test
+          unzip -q out/Shilpi-windows-x64.zip -d full
+          mv full/Shilpi full/Shilpi-BIM-test
+          mkdir full/Shilpi-BIM-test/bim
+          # Windows made this zip with backslashes in its names: unzip says so (exit 1) and reads it right.
+          unzip -q addon/Shilpi-BIM-win-x64.zip -d full/Shilpi-BIM-test/bim || [ $? = 1 ]
+          test -f full/Shilpi-BIM-test/bim/Lapin/Lapin.exe
+          (cd full && zip -qr6 ../test/Shilpi-BIM-test-Intel-AMD.zip Shilpi-BIM-test)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Shilpi-BIM-test-Intel-AMD
+          path: test/Shilpi-BIM-test-Intel-AMD.zip
+          compression-level: 0
+      - name: Tests under Wine
+        continue-on-error: true
+        timeout-minutes: 40
+        run: |
+          cd build/release/x64/bin
+          export WINEPATH="$PWD;/usr/lib/gcc/x86_64-w64-mingw32/13-posix;/usr/x86_64-w64-mingw32/lib" WINEDEBUG=-all
+          # the random-answers test on its own, printing each answer, then every other test
+          AKRITI_FLOW_TRACE=1 wine ./akriti_tests.exe -tc="Every prompt*" > flow.log 2>&1 || true
+          echo "--- random answers: last ones given"
+          grep "^flow " flow.log | tail -3 || true
+          grep -E "ERROR|test cases|Unhandled" flow.log | head -20 || true
+          echo "--- every other test"
+          wine ./akriti_tests.exe -tce="Every prompt*" --duration=true > wine-tests.log 2>&1 || true
+          grep -E "ERROR|values|test cases|assertions" wine-tests.log | tail -60 || true
+          echo "--- last test cases that finished"
+          grep -E "^[0-9.]+ s: " wine-tests.log | tail -5 || true
+          echo "--- crash, if any"
+          grep -E -m40 "Unhandled|^ *=?>?[0-9]+ 0x|^Backtrace" wine-tests.log || true
+          for a in $(grep -E -o "in akriti_tests \(\+0x[0-9a-f]+\)" wine-tests.log | grep -o "0x[0-9a-f]*" | head -12); do
+            x86_64-w64-mingw32-addr2line -f -C -i -e akriti_tests.exe $(printf "0x%x" $((0x140000000 + a)))
+          done
+
+  surface:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: "8.0.x" }
+      - name: Tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build nsis zip unzip libclang-dev
+          gh release download 20251202 -R mstorsjo/llvm-mingw -p 'llvm-mingw-*-ucrt-ubuntu-*-x86_64.tar.xz' -O "$RUNNER_TEMP/llvm-mingw.tar.xz"
+          mkdir "$RUNNER_TEMP/llvm-mingw"
+          tar -xf "$RUNNER_TEMP/llvm-mingw.tar.xz" -C "$RUNNER_TEMP/llvm-mingw" --strip-components=1
+          echo "LLVM_MINGW_ROOT=$RUNNER_TEMP/llvm-mingw" >> "$GITHUB_ENV"
+      - name: Restore Open CASCADE and wgpu
+        id: deps
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            build/woa/occt-install
+            build/woa/wgpu-native-woa
+          key: woa-${{ hashFiles('tools/build_windows_arm64.sh', 'cmake/patches/occt_v8_0_0_mingw_arm64.patch', 'cmake/toolchains/llvm-mingw-aarch64.cmake') }}
+      - name: Build Open CASCADE and wgpu
+        if: steps.deps.outputs.cache-hit != 'true'
+        run: |
+          # the script's later steps build Shilpi itself, which release.sh below does instead
+          sed '/^# 3\. Akriti/,$d' tools/build_windows_arm64.sh > tools/build_windows_arm64_deps.sh
+          sh tools/build_windows_arm64_deps.sh "$PWD/build/woa"
+          rm tools/build_windows_arm64_deps.sh
+          cp build/woa/occt/LICENSE_LGPL_21.txt build/woa/occt/OCCT_LGPL_EXCEPTION.txt build/woa/occt-install/
+      - name: Keep Open CASCADE and wgpu
+        if: steps.deps.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            build/woa/occt-install
+            build/woa/wgpu-native-woa
+          key: ${{ steps.deps.outputs.cache-primary-key }}
+      - name: Build Shilpi
+        run: OCCT_DIR="$PWD/build/woa/occt-install" WGPU_DIR="$PWD/build/woa/wgpu-native-woa" bash tools/release/release.sh arm64 "$PWD/out"
+      - name: Put the BIM add-on inside
+        run: |
+          gh run download "$ADDON_RUN" -R "$GITHUB_REPOSITORY" -n Shilpi-BIM-add-on -D addon
+          mkdir -p full test
+          unzip -q out/Shilpi-windows-arm64.zip -d full
+          mv full/Shilpi full/Shilpi-BIM-test
+          mkdir full/Shilpi-BIM-test/bim
+          # Windows made this zip with backslashes in its names: unzip says so (exit 1) and reads it right.
+          unzip -q addon/Shilpi-BIM-win-x64.zip -d full/Shilpi-BIM-test/bim || [ $? = 1 ]
+          test -f full/Shilpi-BIM-test/bim/Lapin/Lapin.exe
+          (cd full && zip -qr6 ../test/Shilpi-BIM-test-Surface.zip Shilpi-BIM-test)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Shilpi-BIM-test-Surface
+          path: test/Shilpi-BIM-test-Surface.zip
+          compression-level: 0
