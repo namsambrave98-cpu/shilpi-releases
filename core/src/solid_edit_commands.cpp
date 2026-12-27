@@ -640,22 +640,52 @@ void registerSolidEditCommands(CommandRegistry& r) {
               if (join) put(c, id, made, "rib");
               else c.addResult(freshShape(made, "rib"));
             }});
-    add(r, {"PushPull", {"ExtrudeFace"}, "Pull a flat face out to add to a solid, or push it in to cut", "Solid tools", Persona::Model, {faceInput("Flat face", 1, false), distanceFromFace()}, [](CommandContext& c) {
-              const TopoDS_Face f = pickedFace(c, c.object(0));
-              const ObjectId id = refObject(c.object(0));
-              const double d = c.number(1);
-              if (std::abs(d) < 1e-9) throw GeometryError("the distance is zero");
-              const Vec3 n = flatPlane(f).normal();
-              const TopoDS_Shape s = c.doc().get(id)->shape, bar = BRepPrimAPI_MakePrism(f, occ::V(n * d)).Shape();
-              // One open surface becomes a block; an open polysurface keeps its other faces.
-              if (!isSolid(*c.doc().get(id))) return put(c, id, pushedOpen(s, f, n * d, tolOf(c.doc())), "push");
-              TopoDS_Shape out = d > 0 ? BRepAlgoAPI_Fuse(s, bar).Shape() : BRepAlgoAPI_Cut(s, bar).Shape();
-              out = unified(out);
-              std::vector<TopoDS_Shape> solids;
-              for (TopExp_Explorer x(out, TopAbs_SOLID); x.More(); x.Next()) solids.push_back(x.Current());
-              if (solids.empty()) throw GeometryError("nothing would be left of the solid");
-              put(c, id, solids.size() == 1 ? solids[0] : out, "push");
-            }});
+    CommandDef pp{"PushPull", {"ExtrudeFace"}, "Pull a flat face out to add to a solid, or push it in to cut; Direction=Yes goes along two "
+                  "picked points instead of square to the face", "Solid tools", Persona::Model, {faceInput("Flat face", 1, false), distanceFromFace()}, [](CommandContext& c) {
+      const TopoDS_Face f = pickedFace(c, c.object(0));
+      const ObjectId id = refObject(c.object(0));
+      const double d = c.a().number("1");
+      if (std::abs(d) < 1e-9) throw GeometryError("the distance is zero");
+      const Vec3 n = flatPlane(f).normal();
+      Vec3 way = n;
+      if (c.a().on("Direction")) {
+        way = c.a().point("d2") - c.a().point("d1");
+        if (way.length() < 1e-9) throw GeometryError("the two points of the direction are the same");
+        way = way.normalized();
+        if (std::abs(way.dot(n)) < 1e-6) throw GeometryError("that direction runs along the face, so it cannot be pushed that way");
+      }
+      const Vec3 by = way * d;
+      const TopoDS_Shape s = c.doc().get(id)->shape, bar = BRepPrimAPI_MakePrism(f, occ::V(by)).Shape();
+      // One open surface becomes a block; an open polysurface keeps its other faces.
+      if (!isSolid(*c.doc().get(id))) return put(c, id, pushedOpen(s, f, by, tolOf(c.doc())), "push");
+      TopoDS_Shape out = by.dot(n) > 0 ? BRepAlgoAPI_Fuse(s, bar).Shape() : BRepAlgoAPI_Cut(s, bar).Shape();
+      out = unified(out);
+      std::vector<TopoDS_Shape> solids;
+      for (TopExp_Explorer x(out, TopAbs_SOLID); x.More(); x.Next()) solids.push_back(x.Current());
+      if (solids.empty()) throw GeometryError("nothing would be left of the solid");
+      put(c, id, solids.size() == 1 ? solids[0] : out, "push");
+    }};
+    pp.next = [](const Answers& a) -> std::optional<InputSpec> {
+      if (!a.has("0")) {
+        InputSpec s = faceInput("Flat face", 1, false);
+        s.key = "0";
+        return s;
+      }
+      if (a.on("Direction")) {
+        for (const auto& [key, prompt] : {std::pair{"d1", "Start of the direction"}, std::pair{"d2", "Point the direction goes towards"}})
+          if (!a.has(key)) {
+            InputSpec s = pt(prompt);
+            s.key = key;
+            return s;
+          }
+      }
+      if (a.has("1")) return std::nullopt;
+      InputSpec s = a.on("Direction") ? num("Distance along the direction (negative: backwards)", "5") : distanceFromFace();
+      s.key = "1";
+      s.options = {OptionSpec::toggle("Direction", a.on("Direction"), false)};
+      return s;
+    };
+    add(r, std::move(pp));
   }
 
   // ---- faces

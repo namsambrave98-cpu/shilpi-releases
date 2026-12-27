@@ -288,7 +288,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - DirectionConstraint: the round solids stand Vertical or go AroundCurve now; None (axis to the picked point) is missing, and Pyramid and TruncatedPyramid have neither [Medium] - core/src/primitive_commands.cpp
 - Ellipsoid: Diameter, Corner, FromFoci and a preview now; MarkFoci, AroundCurve and typing its direction are missing [Low] - core/src/primitive_commands.cpp
 - Pyramid: Circumscribed, Edge, Star, Solid=No and a preview now; Vertical and AroundCurve are missing [Low] - core/src/primitive_commands.cpp
-- PushPull: keeps the rest of an open polysurface now; dragging, preview, Extend mode, regions, curved faces, Direction and SetBasePoint are missing [High] - core/src/solid_edit_commands.cpp
+- PushPull: keeps the rest of an open polysurface now; dragging, preview, Extend mode, regions, curved faces and SetBasePoint are missing; Direction by two points now [High] - core/src/solid_edit_commands.cpp
 - MoveFace: Points and a preview now; several faces, ToBoundary and DeleteBoundary are missing [Medium] - core/src/modelling_commands.cpp
 - SplitFace: isocurves now (Isocurve, Direction); drawing the cut on the face and Pull are missing; a side wall cannot be split by a curve on it [High] - core/src/builtin_commands.cpp
 - WireCut: depth, second direction, Line, Pick, AlongCurve, and choosing the piece are missing [High] - core/src/solid_edit_commands.cpp
