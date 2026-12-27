@@ -69,6 +69,13 @@ std::vector<Floor> floorsOf(const json& nodes) {
   return floors;
 }
 
+// The floors as they are now. A connection that has been open a while first hands over the changes
+// others made since its last call, which nodes() counts in; a second look is free of them.
+std::vector<Floor> floorsNow(LapinEngine& lapin) {
+  lapin.nodes();
+  return floorsOf(json::parse(lapin.nodes()));
+}
+
 json execute(LapinEngine& lapin, const std::string& command, json args) {
   return json::parse(lapin.call("doc.execute", json{{"command", command}, {"args", std::move(args)}}.dump()), nullptr, false);
 }
@@ -428,7 +435,7 @@ void rememberLayerChoices(const std::vector<std::pair<std::string, std::string>>
 
 int refreshBimPlans(LapinEngine& engine, Document& doc) {
   int changed = 0;
-  for (auto& f : floorsOf(json::parse(engine.nodes())))
+  for (auto& f : floorsNow(engine))
     changed += bim::placePlan(doc, {f.name, f.elevation}, planDxf(engine, f.id));
   return changed;
 }
@@ -483,7 +490,7 @@ void registerBimDrawingCommands() {
       // A changed model is drawn anew just after this (bim::showModel): hand it the plans. Else draw them here.
       const bool changed = lapin.state().dirty;
       bim::forgetOfferedPlans();
-      for (auto& f : floorsOf(json::parse(lapin.nodes()))) {
+      for (auto& f : floorsNow(lapin)) {
         if (changed) bim::offerPlan(f.name, planDxf(lapin, f.id));
         else bim::placePlan(doc, {f.name, f.elevation}, planDxf(lapin, f.id));
       }

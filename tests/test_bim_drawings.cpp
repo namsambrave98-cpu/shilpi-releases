@@ -1,6 +1,7 @@
 // Tests of task E: layers to BIM, and Lapin's plans in 2D (link/src/bim_drawings.cpp, core/src/bim_plans.cpp).
 #include <doctest.h>
 
+#include <akriti/bim.hpp>
 #include <akriti/bim_plans.hpp>
 #include <akriti/commands.hpp>
 #include <akriti/geometry.hpp>
@@ -180,21 +181,29 @@ TEST_CASE("layers to BIM and back with a real engine" * doctest::skip(std::geten
     ~Unhook() { link::setLapinHooks({}, {}); }
   } unhook;
   const std::string map = "\"A-WALL:walls, A-FLOOR:floor, S-COLS:columns\"";
+  // What the test's own connection is told of the command's changes comes with its next look: take it first.
+  auto look = [&] {
+    sync.engine().nodes();
+    return sync.engine().state();
+  };
+  auto nodesNow = [&] {
+    sync.engine().nodes();
+    return json::parse(sync.engine().nodes());
+  };
 
   // Counting first: it says what it would make and changes nothing.
-  const int empty = sync.engine().state().elements;
+  const int empty = look().elements;
   run("LayersToBimCount " + map);
-  CHECK(sync.engine().state().elements == empty);
+  CHECK(look().elements == empty);
   CHECK(doc.get(outline)->userText.count(link::kElementKey) == 0);
   CHECK_FALSE(model.has_value());
 
   run("LayersToBim " + map);
   REQUIRE(model.has_value());
-  const auto state = sync.engine().state();
-  CHECK(state.elements >= 8);  // 4 walls round the room, 2 apart, a floor, a column
+  CHECK(look().elements >= 8);  // 4 walls round the room, 2 apart, a floor, a column
   CHECK(doc.get(outline)->userText.count(link::kElementKey) == 1);
   CHECK(doc.get(outline)->userText.at(link::kOwnerKey) == "bim");
-  const json nodes = json::parse(sync.engine().nodes());
+  const json nodes = nodesNow();
   auto count = [&](const char* type) {
     return std::count_if(nodes.begin(), nodes.end(), [&](const json& n) { return n.value("type", "") == std::string(type); });
   };
@@ -202,11 +211,12 @@ TEST_CASE("layers to BIM and back with a real engine" * doctest::skip(std::geten
   CHECK(count("IfcSlab") == 1);
   CHECK(count("IfcColumn") == 1);
   // Lapin's plan is on its locked layer, each line knowing its element.
-  REQUIRE_FALSE(state.storeys.empty());
-  const std::string planLayer = "BIM plan::" + state.storeys.front().first;
+  // The new project has floors below and above; the lines were made on the current one.
+  const std::string planLayer = "BIM plan::" + bim::currentLevel(doc);
   const auto lines = onLayer(doc, planLayer);
-  CHECK(lines.size() > 6);
+  REQUIRE(lines.size() > 6);
   CHECK(std::count_if(lines.begin(), lines.end(), [&](ObjectId id) { return doc.get(id)->userText.count(link::kElementKey); }) > 0);
+  REQUIRE(doc.layerByName(planLayer) != nullptr);
   CHECK(doc.layerByName(planLayer)->locked);
   CHECK(link::rememberedLayerChoices().at("a-wall") == "walls");
   // Nothing twice.
