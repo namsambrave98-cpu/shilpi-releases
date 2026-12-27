@@ -497,15 +497,15 @@ TEST_CASE("the Lapin link: a wall into a real engine, the model kept and shown" 
   CHECK(doc.objectCount() > 1);  // the solid and its plan lines
   // Lapin's export says what each solid is: the element sent above keeps its id, name, class and colour.
   const std::string sent = doc.get(column)->userText.at(ak::link::kElementKey);
-  ak::ObjectPtr shown;
+  ak::ObjectPtr mine;
   for (auto& [id, o] : doc.state().objects)
-    if (o->userText.count(ak::bim::kViewKey) && o->userText.count(ak::bim::kViewElementKey) && o->userText.at(ak::bim::kViewElementKey) == sent) shown = o;
-  REQUIRE(shown);
-  CHECK(shown->userText.at(ak::bim::kViewClassKey) == "IfcColumn");
-  CHECK_FALSE(shown->name.empty());
-  CHECK(shown->color.has_value());
+    if (o->userText.count(ak::bim::kViewKey) && o->userText.count(ak::bim::kViewElementKey) && o->userText.at(ak::bim::kViewElementKey) == sent) mine = o;
+  REQUIRE(mine);
+  CHECK(mine->userText.at(ak::bim::kViewClassKey) == "IfcColumn");
+  CHECK_FALSE(mine->name.empty());
+  CHECK(mine->color.has_value());
   ak::bim::setFloors(doc, sync.engine().nodes());
-  CHECK_FALSE(doc.get(shown->id)->userText.at(ak::bim::kViewFloorKey).empty());
+  CHECK_FALSE(doc.get(mine->id)->userText.at(ak::bim::kViewFloorKey).empty());
   // Exported again unchanged, nothing is replaced.
   const auto objects = doc.objectIds();
   const auto content = doc.contentCounter();
