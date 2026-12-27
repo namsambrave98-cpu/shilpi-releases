@@ -21,3 +21,7 @@ jobs:
         run: python -I tools/release/unpack_addon.py addon/Shilpi-BIM-win-x64.zip bim
       - shell: bash
         run: PYTHONUTF8=1 python -I tools/ci/bim_engine_check.py bim
+      - shell: bash
+        run: pip install -q playwright
+      - shell: bash
+        run: PYTHONUTF8=1 python -I tools/ci/bim_ui_check.py bim probe
