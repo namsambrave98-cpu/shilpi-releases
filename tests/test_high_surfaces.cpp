@@ -496,3 +496,16 @@ TEST_CASE("Patch can leave a surface edge tangent to its face") {
   CHECK(flat == doctest::Approx(10).epsilon(1e-3));
   CHECK(tangent > 10.5);
 }
+
+TEST_CASE("Trim can cut with a line drawn there and then") {
+  Document d;
+  auto a = run(d, "Line 0,0 10,0")[0];
+  auto b = run(d, "Line 0,5 10,5")[0];
+  d.clearSelection();
+  run(d, "Trim Line 4,-2 4,8 8,0 8,5 enter");
+  CHECK(d.objectCount() == 2);
+  double total = 0;
+  for (auto id : d.objectIds()) total += geom::length(d.get(id)->shape);
+  CHECK(total == doctest::Approx(8));
+  (void)a, (void)b;
+}

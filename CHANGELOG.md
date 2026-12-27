@@ -3,6 +3,7 @@
 ## Next
 - Fixed: a file inserted as a block or as objects keeps its real size when its unit is not the model's.
 - Added: `SplitFace` with `Isocurve` cuts one face along its own U or V lines through picked points.
+- Added: `Trim` with `Line` cuts at a line drawn there and then.
 - Added: `Patch` takes meshes, and `Tangent=Yes` leaves the surface edges picked tangent to their faces.
 - Added: `Bridge` with `Join=No` makes the tunnel alone, and `Seam` turns it round.
 - Added: `ChamferSrf` with `SecondDistance` gives the second surface its own distance.
