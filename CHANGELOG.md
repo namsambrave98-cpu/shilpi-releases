@@ -3,6 +3,7 @@
 ## Next
 - Fixed: a file inserted as a block or as objects keeps its real size when its unit is not the model's.
 - Added: `SplitFace` with `Isocurve` cuts one face along its own U or V lines through picked points.
+- Added: `WireCut` with `Line` cuts along a line through two points, and `Keep all pieces=Pick` keeps the piece you point at.
 - Added: `Sweep1` with `Point=Yes` brings the surface to a point at one end of the rail.
 - Added: `UnrollSrf` with `Labels=Yes` numbers each edge and its flat copy alike.
 - Added: `PushPull` with `Direction=Yes` goes along two picked points.

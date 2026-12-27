@@ -445,3 +445,14 @@ TEST_CASE("Sweep1 can come to a point at the end of the rail") {
   CHECK(geom::boundingBox(shape).max.z == doctest::Approx(10).epsilon(1e-6));
   CHECK(BRepCheck_Analyzer(shape).IsValid());
 }
+
+TEST_CASE("WireCut with a line through two points keeps the picked piece") {
+  Document d;
+  auto box = run(d, "Box 0,0 10,10 5")[0];
+  d.clearSelection();
+  run(d, "WireCut Line 7,-1 7,11 " + ref(box) + " enter CurveNormal Pick 9,5,2");
+  REQUIRE(d.objectCount() == 1);
+  const auto shape = d.get(d.objectIds()[0])->shape;
+  CHECK(geom::volume(shape) == doctest::Approx(150).epsilon(1e-6));
+  CHECK(geom::boundingBox(shape).min.x == doctest::Approx(7).epsilon(1e-6));
+}
