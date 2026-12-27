@@ -31,6 +31,9 @@ done
 echo "Clean install"
 check "setup ends with code 0" run /S
 check "BIM is in" [ -f "$LAPIN" ]
+# 0.5.1 and 0.6.0 went out without these: every wall and floor command was unknown.
+check "BIM's wall and floor commands are in" [ -f "${LAPIN%/*}/resources/modules/architecture/Lapin.Architecture.dll" ]
+check "BIM's Python package is in" [ -f "${LAPIN%/*}/resources/python/lapinbim/__init__.py" ]
 check "the Revit reader is in" [ -f "$RVT" ]
 check "the choice is remembered as in" [ "$(chosen)" = 1 ]
 echo "Left out (/NOBIM)"
