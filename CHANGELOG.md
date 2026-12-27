@@ -20,6 +20,10 @@
 - Added: `Extend` with `Type=Arc` grows an arc to the point you give, and `Join=No` keeps the new piece separate;
   `ExtrudeCrvTapered` takes open curves and `FlipAngle`; `Dir` has `ReverseU`, `ReverseV` and `SwapUV`.
 
+## 0.6.1 (27 Dec 2026)
+- Fixed (Windows): in BIM mode every wall, slab and floor command answered "Unknown command". The 0.5.1 and 0.6.0
+  setups left the BIM engine's modules out. Run this setup (or update) with the BIM box ticked.
+
 ## 0.6.0 (27 Dec 2026)
 - Changed (Windows): there are two setups, one for Intel and AMD and one for Surface, and both carry BIM. Setting up
   or updating shows a box to leave BIM out; unticking it takes BIM off the PC, and running the setup again puts it

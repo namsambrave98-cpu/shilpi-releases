@@ -22,7 +22,7 @@ env:
   # the run whose Revit reader is taken again (empty: compile it)
   RVT_RUN: '52060155772'
   # what a copy up to 0.5.1 is told, as it cannot fetch a setup this large itself
-  NOTES: BIM is now built in, with a box to leave it out. This button cannot fetch a file this large, so download the setup from github.com/namsambrave98-cpu/shilpi-releases/releases and run it once.
+  NOTES: Fixes BIM mode, where walls and floors answered Unknown command. From 0.5.1 or older, download the setup from github.com/namsambrave98-cpu/shilpi-releases/releases and run it once.
   OMIT_SIZE: '1'
   GH_TOKEN: ${{ github.token }}
 

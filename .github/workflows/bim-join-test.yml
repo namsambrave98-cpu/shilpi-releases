@@ -60,8 +60,8 @@ jobs:
           unzip -q out/Shilpi-windows-x64.zip -d full
           mv full/Shilpi full/Shilpi-BIM-test
           mkdir full/Shilpi-BIM-test/bim
-          # Windows made this zip with backslashes in its names: unzip says so (exit 1) and reads it right.
-          unzip -q addon/Shilpi-BIM-win-x64.zip -d full/Shilpi-BIM-test/bim || [ $? = 1 ]
+          # Not unzip: it leaves out the engine's modules (see tools/release/unpack_addon.py).
+          python3 -I tools/release/unpack_addon.py addon/Shilpi-BIM-win-x64.zip full/Shilpi-BIM-test/bim
           test -f full/Shilpi-BIM-test/bim/Lapin/Lapin.exe
           (cd full && zip -qr6 ../test/Shilpi-BIM-test-Intel-AMD.zip Shilpi-BIM-test)
       - uses: actions/upload-artifact@v4
@@ -139,8 +139,8 @@ jobs:
           unzip -q out/Shilpi-windows-arm64.zip -d full
           mv full/Shilpi full/Shilpi-BIM-test
           mkdir full/Shilpi-BIM-test/bim
-          # Windows made this zip with backslashes in its names: unzip says so (exit 1) and reads it right.
-          unzip -q addon/Shilpi-BIM-win-x64.zip -d full/Shilpi-BIM-test/bim || [ $? = 1 ]
+          # Not unzip: it leaves out the engine's modules (see tools/release/unpack_addon.py).
+          python3 -I tools/release/unpack_addon.py addon/Shilpi-BIM-win-x64.zip full/Shilpi-BIM-test/bim
           test -f full/Shilpi-BIM-test/bim/Lapin/Lapin.exe
           (cd full && zip -qr6 ../test/Shilpi-BIM-test-Surface.zip Shilpi-BIM-test)
       - uses: actions/upload-artifact@v4
