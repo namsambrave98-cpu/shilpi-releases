@@ -19,6 +19,8 @@ permissions:
 env:
   # the "BIM add-on" run whose zip goes in; lapin-addon/ has not changed since it
   ADDON_RUN: '51849845864'
+  # the run whose Revit reader is taken again (empty: compile it)
+  RVT_RUN: '52060155772'
   # what a copy up to 0.5.1 is told, as it cannot fetch a setup this large itself
   NOTES: BIM is now built in, with a box to leave it out. This button cannot fetch a file this large, so download the setup from github.com/namsambrave98-cpu/shilpi-releases/releases and run it once.
   OMIT_SIZE: '1'
@@ -29,7 +31,12 @@ jobs:
     runs-on: windows-2022
     steps:
       - uses: actions/checkout@v4
-      - shell: bash
+      # the reader takes most of an hour to compile: an earlier run's is taken while tools/rvt is as it was then
+      - if: env.RVT_RUN != ''
+        shell: bash
+        run: gh run download "$RVT_RUN" -R "$GITHUB_REPOSITORY" -n shilpi-rvt -D out
+      - if: env.RVT_RUN == ''
+        shell: bash
         env:
           RUSTFLAGS: -C target-feature=+crt-static   # nothing to install on the PC
         run: |
