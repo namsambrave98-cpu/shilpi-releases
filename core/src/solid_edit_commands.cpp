@@ -834,24 +834,23 @@ void registerSolidEditCommands(CommandRegistry& r) {
 
   // ---- cutting
   InputSpec otherSide = choice("Invert: keep the other side", {"No", "Yes"}, "No");
-  otherSide.when = [](const std::vector<InputValue>& v) {
-    const std::string* keep = v.size() > 3 ? std::get_if<std::string>(&v[3]) : nullptr;
-    return keep && *keep == "No";
-  };
   InputSpec wire = obj1("Cutting curve or edge", isCurve);
   wire.acceptEdges = true;
   InputSpec cutting = choice("Direction", {"CurveNormal", "CPlaneNormal", "CPlaneX", "CPlaneY"}, "CurveNormal");
   cutting.options = {OptionSpec::toggle("DeleteInput", true)};
-  add(r, {"WireCut", {}, "Cut solids with a curve or an edge, as with a hot wire; DeleteInput=No keeps the solids as they were", "Solid tools", Persona::Model,
-          {wire, objs("Solids to cut", hasFaces), cutting, choice("Keep all pieces", {"Yes", "No"}, "Yes"), otherSide}, [](CommandContext& c) {
-            const TopoDS_Shape s = shapeOfRef(c.doc(), c.object(0));
+  const InputSpec solids = objs("Solids to cut", hasFaces), kept = choice("Keep all pieces", {"Yes", "No", "Pick"}, "Yes");
+  CommandDef wc{"WireCut", {}, "Cut solids with a curve, an edge or a line through two points (Line), as with a hot wire; keep every piece, "
+          "the largest, or the one you Pick; DeleteInput=No keeps the solids as they were", "Solid tools", Persona::Model,
+          {wire, solids, cutting, kept, otherSide}, [](CommandContext& c) {
+            const Answers a = c.a();
+            const TopoDS_Shape s = a.on("Line") ? geom::polyline({a.point("l1"), a.point("l2")}).shape : shapeOfRef(c.doc(), a.object("0"));
             Chain k(s);
             const auto pl = drafting::planeOf(s, c.cplane());
-            const std::string how = c.text(2);
+            const std::string how = a.text("2"), keep = a.text("3");
             Vec3 d = how == "CPlaneX" ? c.cplane().xAxis : how == "CPlaneY" ? c.cplane().yAxis : c.cplane().normal();
             if (how == "CurveNormal" && pl) d = pl->normal();
             BBox b = geom::boundingBox(s);
-            const auto ids = c.objects(1);
+            const auto ids = a.objects("1");
             for (auto id : ids) b.add(geom::boundingBox(c.doc().get(id)->shape));
             const double far = b.diagonal() * 2 + 1;
             if (!k.closed())
@@ -869,16 +868,45 @@ void registerSolidEditCommands(CommandRegistry& r) {
                 return std::pair<double, double>{v, geom::area(x)};
               };
               std::sort(pieces.begin(), pieces.end(), [&](auto& x, auto& y) { return size(x) > size(y); });
-              const bool all = c.text(3) == "Yes";
+              const bool all = keep == "Yes";
+              if (keep == "Pick") {   // only the piece nearest the picked point stays
+                const Vec3 at = a.point("at");
+                auto away = [&](const TopoDS_Shape& x) { return geom::distance(x, geom::point(at).shape); };   // nothing inside it
+                std::stable_sort(pieces.begin(), pieces.end(), [&](auto& x, auto& y) { return away(x) < away(y); });
+              }
               // Keeping one side: the largest piece, or with Invert everything but it.
-              const std::size_t first = !all && c.text(4) == "Yes" ? 1 : 0;
+              const std::size_t first = keep == "No" && a.text("4") == "Yes" ? 1 : 0;
               if (c.a().opt("DeleteInput") != "No") put(c, id, pieces[first], "wirecut");
               else addLike(c, *src, pieces[first], "wirecut");
               if (all || first == 1)
                 for (std::size_t i = first + 1; i < pieces.size(); ++i) addLike(c, *src, pieces[i], "wirecut");
             }
             if (!cut) throw GeometryError("the curve does not cut through any of them");
-          }});
+          }};
+  wc.next = [wire, solids, cutting, kept, otherSide](const Answers& a) -> std::optional<InputSpec> {
+    auto ask = [](InputSpec s, const char* key) {
+      s.key = key;
+      return s;
+    };
+    auto lineOption = [&](InputSpec s) {
+      s.options.push_back(OptionSpec::toggle("Line", a.on("Line"), false));
+      return s;
+    };
+    if (a.on("Line")) {
+      if (!a.has("l1")) return lineOption(ask(pt("Start of the cutting line"), "l1"));
+      if (!a.has("l2")) return ask(pt("End of the cutting line"), "l2");
+    } else if (!a.has("0")) {
+      return lineOption(ask(wire, "0"));
+    }
+    if (!a.has("1")) return ask(solids, "1");
+    if (!a.has("2")) return ask(cutting, "2");
+    if (!a.has("3")) return ask(kept, "3");
+    if (a.text("3") == "Pick" && !a.has("at")) return ask(pt("Point in or beside the piece to keep"), "at");
+    if (a.text("3") == "No" && !a.has("4")) return ask(otherSide, "4");
+    return std::nullopt;
+  };
+  wc.trailing = {OptionSpec::toggle("DeleteInput", true)};   // may be typed after the last answer too
+  add(r, std::move(wc));
   auto slicePlane = [](CommandContext& c, const Plane& pl, const std::vector<ObjectId>& ids, std::vector<TopoDS_Shape>& out) {
     for (auto id : ids) {
       BBox b = geom::boundingBox(c.doc().get(id)->shape);

@@ -1151,8 +1151,11 @@ void CommandSession::feedTokens(const std::vector<std::string>& given, std::size
     skipUnasked();
     if (!currentInput()) {
       bool took = false;
+      const auto eq = toks[i].find('=');   // a trailing value may carry its name: DeleteInput=No
       for (auto& o : def_->trailing)
-        if (const std::string v = valueNamed(o, toks[i], true); !v.empty()) {
+        if (const std::string v = eq == std::string::npos ? valueNamed(o, toks[i], true)
+                                  : lower(toks[i].substr(0, eq)) == lower(o.name) ? valueNamed(o, toks[i].substr(eq + 1), true) : std::string();
+            !v.empty()) {
           options_[o.name] = v, took = true;
           break;
         }
