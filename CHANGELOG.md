@@ -46,6 +46,8 @@
 - Added: BIM elements keep their names, classes, colours and floors in 3D. Not yet tried on a real PC.
 - Added: `MakeFamily`, `EditFamily` and `PlaceFamily` make furniture, fixture, door and window families from 3D
   solids; doors and windows cut their walls. Not yet tried on a real PC.
+- Added: an optional BIM library (types, pipe, sanitary and electrical parts, furniture models), got with
+  Library... on the BIM screen or a setup of its own. The download works once it is published.
 - Added: 2D and BIM both ways. `LayersToBim` (and the Layers to BIM list on the drafting screen) makes walls,
   floors, columns and more from drawing layers, with a count first; leaving the BIM screen puts Lapin's real
   plan of each floor on a locked layer for the 2D screen. Not yet tried on a real PC.
