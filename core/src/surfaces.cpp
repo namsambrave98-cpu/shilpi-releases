@@ -2100,7 +2100,7 @@ TopoDS_Shape unrollSrf(const TopoDS_Shape& surface) {
   return fix.Face();
 }
 
-std::vector<TopoDS_Shape> unrollJoined(const TopoDS_Shape& shape, int* skipped) {
+std::vector<TopoDS_Shape> unrollJoined(const TopoDS_Shape& shape, int* skipped, std::vector<UnrollLabel>* labels) {
   struct Flat {
     TopoDS_Face face, laid;      // on the model, and flat (seen from the face's outer side)
     std::function<gp_Pnt(double, double)> map;
@@ -2224,6 +2224,23 @@ std::vector<TopoDS_Shape> unrollJoined(const TopoDS_Shape& shape, int* skipped) 
     out.push_back(sew.SewedShape());
   }
   require(!out.empty(), "nothing here unrolls exactly (only flat, cylindrical and conical faces do)");
+  if (labels)
+    for (auto& f : all) {
+      if (!f.map) continue;
+      for (TopExp_Explorer x(f.face, TopAbs_EDGE); x.More(); x.Next()) {
+        const TopoDS_Edge e = TopoDS::Edge(x.Current());
+        if (BRep_Tool::Degenerated(e)) continue;
+        double first, last;
+        Handle(Geom2d_Curve) pc = BRep_Tool::CurveOnSurface(e, f.face, first, last);
+        if (pc.IsNull()) continue;
+        const gp_Pnt2d q = pc->Value((first + last) / 2);
+        gp_Pnt flat = f.map(q.X(), q.Y());
+        if (f.mirrored) flat.SetX(-flat.X());
+        flat.Transform(f.place);
+        const BRepAdaptor_Curve c(e);
+        labels->push_back({e, toVec(c.Value((c.FirstParameter() + c.LastParameter()) / 2)), toVec(flat), f.piece});
+      }
+    }
   return out;
 }
 

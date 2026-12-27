@@ -126,8 +126,14 @@ std::vector<Vec3> alongLine(const std::vector<TopoDS_Shape>& targets, const Vec3
 // UnrollSrf: a developable surface (plane, cylinder or cone, trimmed or not) laid flat on the world XY plane.
 TopoDS_Shape unrollSrf(const TopoDS_Shape& surface);
 // Every flat, cylindrical and conical face laid flat on the XY plane, kept joined along shared edges where the pieces
-// do not overlap. `skipped` counts the faces that cannot be laid flat.
-std::vector<TopoDS_Shape> unrollJoined(const TopoDS_Shape& shape, int* skipped = nullptr);
+// do not overlap. `skipped` counts the faces that cannot be laid flat. `labels` gets the middle of every edge,
+// on the model and on the flat piece (`piece` is its place in the result), so the two can be numbered alike.
+struct UnrollLabel {
+  TopoDS_Shape edge;
+  Vec3 model, flat;
+  int piece = 0;
+};
+std::vector<TopoDS_Shape> unrollJoined(const TopoDS_Shape& shape, int* skipped = nullptr, std::vector<UnrollLabel>* labels = nullptr);
 // CurvatureGraph: comb lines (point, tip) along a curve; scale is in mm per unit of curvature x 1000.
 std::vector<std::pair<Vec3, Vec3>> curvatureComb(const TopoDS_Shape& curve, int samples, double scale);
 

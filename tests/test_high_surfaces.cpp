@@ -393,3 +393,55 @@ TEST_CASE("Insert takes its scale from a picked point") {
   for (auto id : d.objectIds()) largest = std::max(largest, geom::boundingBox(d.get(id)->shape).size().x);
   CHECK(largest == doctest::Approx(3).epsilon(1e-6));
 }
+
+TEST_CASE("PushPull can go along a picked direction") {
+  Document d;
+  auto box = run(d, "Box 0,0 10,10 10")[0];
+  int top = 0;
+  {
+    TopTools_IndexedMapOfShape m;
+    TopExp::MapShapes(d.get(box)->shape, TopAbs_FACE, m);
+    for (int i = 1; i <= m.Extent(); ++i)
+      if (geom::boundingBox(m(i)).min.z > 9) top = i;
+  }
+  REQUIRE(top > 0);
+  d.clearSelection();
+  run(d, "PushPull " + ref(box) + ".f" + std::to_string(top) + " Direction=Yes 0,0,0 1,0,1 10");
+  REQUIRE(d.objectCount() == 1);
+  const auto shape = d.get(d.objectIds()[0])->shape;
+  const double rise = 10 / std::sqrt(2.0);
+  CHECK(geom::volume(shape) == doctest::Approx(1000 + 100 * rise).epsilon(1e-6));
+  CHECK(geom::boundingBox(shape).max.x == doctest::Approx(10 + rise).epsilon(1e-6));
+  CHECK(BRepCheck_Analyzer(shape).IsValid());
+}
+
+TEST_CASE("UnrollSrf with Labels numbers each edge and its flat copy alike") {
+  Document d;
+  auto box = run(d, "Box 0,0 10,10 10")[0];
+  d.clearSelection();
+  run(d, "UnrollSrf " + ref(box) + " enter Labels=Yes enter");
+  std::map<std::string, std::vector<Vec3>> dots;
+  for (auto id : d.objectIds())
+    if (auto o = d.get(id); o->annotation && o->annotation->kind == "Dot") dots[o->annotation->text].push_back(o->annotation->points[0]);
+  CHECK(dots.size() == 12);   // the twelve edges of a box
+  for (auto& [number, at] : dots) {
+    int model = 0, flat = 0;
+    for (auto& p : at) (p.x > 15 ? flat : model) += 1;
+    CHECK(model == 1);
+    CHECK(flat >= 1);
+    CHECK(flat <= 2);   // twice where the flat piece was cut along that edge
+  }
+}
+
+TEST_CASE("Sweep1 can come to a point at the end of the rail") {
+  Document d;
+  auto rail = run(d, "Line 0,0,0 0,0,10")[0];
+  auto circle = run(d, "Circle 0,0,0 3")[0];
+  d.clearSelection();
+  auto made = run(d, "Sweep1 " + ref(rail) + " " + ref(circle) + " enter Point=Yes 0,0,10 enter");
+  REQUIRE(made.size() == 1);
+  const auto shape = d.get(made[0])->shape;
+  CHECK(geom::volume(shape) == doctest::Approx(M_PI * 9 * 10 / 3).epsilon(1e-3));
+  CHECK(geom::boundingBox(shape).max.z == doctest::Approx(10).epsilon(1e-6));
+  CHECK(BRepCheck_Analyzer(shape).IsValid());
+}

@@ -130,7 +130,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 ### High
 
 - Loft: styles, Closed, Rebuild, Refit, edges, point ends and a preview exist now; seam editing on screen, start and end tangency, and Split at tangents are missing [High] - core/src/review_commands.cpp
-- Sweep1: several sections, Freeform, Roadlike, closed and mitred now; Align with surface, point ends, chain edges, seam, global shape blending are missing [High] - core/src/review_commands.cpp
+- Sweep1: several sections, Freeform, Roadlike, closed and mitred now; Align with surface, chain edges, seam, global shape blending are missing; a point end exists now (Point=Yes) [High] - core/src/review_commands.cpp
 - Sweep2: preview and MaintainHeight now; tangency or curvature for each rail, closed sweep, slash lines, preserve ends, points, seam and chain edges are missing; it moves section ends to the rails without saying how far [High] - core/src/review_commands.cpp; core/src/nurbs_sweep.cpp
 - NetworkSrf: position only at the edges; continuity, tolerances, manual sorting and a preview are missing [High] - core/src/surfaces.cpp; core/src/nurbs_network.cpp
 - Patch: Stiffness, tangency, separate U and V, starting surface, sample spacing, meshes and point clouds are missing [High] - core/src/surfaces.cpp
@@ -183,7 +183,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - CurvatureAnalysis is a screen estimate without sign that depends on zoom; Gaussian, Mean, Min and Max radius, range and AutoRange are missing [High] - render/src/shaders.hpp, app/src/points_edit.cpp
 - DraftAngleAnalysis: two angles and a pull direction now; draft curves are missing [Low] - app/src/points_edit.cpp
 - Zebra: direction and size now; colour and mesh density are missing [Medium] - render/src/shaders.hpp
-- UnrollSrf: other developable surfaces, curves carried along, Labels are missing [High] - core/src/surfaces.cpp
+- UnrollSrf: other developable surfaces and curves carried along are missing; edge labels exist now (Labels=Yes) [High] - core/src/surfaces.cpp
 - FilletEdge and ChamferEdge: a preview now; different radii in one run, handles, face edges, rail types and Edit are missing, and a click beside an edge takes the whole solid [High] - core/src/solid_edit_commands.cpp
 - BlendEdge: a preview now; one radius; handles, chains and rail types are missing [Medium] - core/src/modelling_commands.cpp
 - BooleanSplit: open surfaces cut solids now; places where a boolean fails are not marked [High] - core/src/modelling_commands.cpp
@@ -288,7 +288,7 @@ New commands go in as described in CONTRIBUTING.md; `core/src/review_commands.cp
 - DirectionConstraint: the round solids stand Vertical or go AroundCurve now; None (axis to the picked point) is missing, and Pyramid and TruncatedPyramid have neither [Medium] - core/src/primitive_commands.cpp
 - Ellipsoid: Diameter, Corner, FromFoci and a preview now; MarkFoci, AroundCurve and typing its direction are missing [Low] - core/src/primitive_commands.cpp
 - Pyramid: Circumscribed, Edge, Star, Solid=No and a preview now; Vertical and AroundCurve are missing [Low] - core/src/primitive_commands.cpp
-- PushPull: keeps the rest of an open polysurface now; dragging, preview, Extend mode, regions, curved faces, Direction and SetBasePoint are missing [High] - core/src/solid_edit_commands.cpp
+- PushPull: keeps the rest of an open polysurface now; dragging, preview, Extend mode, regions, curved faces and SetBasePoint are missing; Direction by two points now [High] - core/src/solid_edit_commands.cpp
 - MoveFace: Points and a preview now; several faces, ToBoundary and DeleteBoundary are missing [Medium] - core/src/modelling_commands.cpp
 - SplitFace: isocurves now (Isocurve, Direction); drawing the cut on the face and Pull are missing; a side wall cannot be split by a curve on it [High] - core/src/builtin_commands.cpp
 - WireCut: depth, second direction, Line, Pick, AlongCurve, and choosing the piece are missing [High] - core/src/solid_edit_commands.cpp

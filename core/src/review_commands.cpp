@@ -278,20 +278,26 @@ void registerReviewCommands(CommandRegistry& r) {
   {
     CommandDef d;
     d.name = "Sweep1", d.persona = Persona::Model;
-    d.help = "Surface from one or more cross sections carried along a rail; Frame=Freeform turns with the rail, Frame=Roadlike keeps the sections upright on the construction plane";
+    d.help = "Surface from one or more cross sections carried along a rail; Frame=Freeform turns with the rail, Frame=Roadlike keeps the sections upright "
+             "on the construction plane, Point=Yes brings the surface to a point at one end of the rail";
     InputSpec sections = objs("Cross-section curves", [](const Object& o) { return isCurve(o) || o.kind() == GeomKind::Surface; });
     sections.acceptEdges = true;
     d.inputs = {curves("Rail", 1, false), sections, choice("Cap the ends", {"Yes", "No"}, "Yes")};
-    d.next = reviewed({{"rail", curves("Rail", 1, false)}, {"obj", sections}},
+    const auto rest = reviewed({{"rail", curves("Rail", 1, false)}, {"obj", sections}},
                       [](const Answers& a) {
                         std::vector<Opt> o{Opt::list("Frame", {"Freeform", "Roadlike"}, "Freeform").as("Sections"), Opt::toggle("CapEnds", true).as("Cap flat ends"),
                                            Opt::list("Seams", {"Automatic", "AsDrawn"}, "Automatic").as("Seams and directions"),
                                            Opt::list("Sections", {"AsDrawn", "Rebuild", "Refit"}, "AsDrawn").as("Curves")};
                         sectionExtras(o, a);
                         if (a.has("rail") && a.objects("obj").size() > 1 && drawnClosed(shapeOfRef(a.doc, a.object("rail")))) o.push_back(Opt::toggle("Closed", false).as("Closed, back to the first section"));
+                        o.push_back(Opt::toggle("Point", false, false).as("End at a point"));
                         return o;
                       },
                       {"CapEnds"}, "Choose how the sections travel, then press Enter");
+    d.next = [rest](const Answers& a) -> Next {
+      if (a.on("Point") && a.has("obj") && !a.has("tip")) return keyed(pt("Point the surface comes to, near one end of the rail"), "tip");
+      return rest(a);
+    };
     addMaker(r, std::move(d), [](CommandContext& c) {
       const Answers a = c.a();
       const TopoDS_Shape rail = shapeOfRef(c.doc(), a.object("rail"));
@@ -302,6 +308,7 @@ void registerReviewCommands(CommandRegistry& r) {
         if (!TopExp_Explorer(s.back(), TopAbs_FACE).More()) s.back() = prepared(s.back(), a);
         if (TopExp_Explorer(s.back(), TopAbs_FACE).More()) {
           if (a.objects("obj").size() > 1) throw GeometryError("sweep one surface, or any number of curves");
+          if (a.on("Point")) throw GeometryError("a surface section cannot come to a point");
           return geom::sweep1({rail, {}}, {s.back(), {}}, a.on("CapEnds")).shape;
         }
         closed = closed && drawnClosed(s.back());
@@ -309,6 +316,7 @@ void registerReviewCommands(CommandRegistry& r) {
       nurbs::SweepOptions o;
       o.roadlike = a.opt("Frame") == "Roadlike", o.up = a.cplane.normal(), o.closed = a.on("Closed");
       o.asDrawn = a.opt("Seams") == "AsDrawn";
+      if (a.on("Point") && a.isPoint("tip")) o.tips = {a.point("tip")};
       TopoDS_Shape made = nurbs::sweepOneRail(rail, s, o, toleranceOf(c.doc()));
       if (!closed) return made;
       made = solidIfClosed(made);

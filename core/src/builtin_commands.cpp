@@ -29,6 +29,7 @@
 #include <akriti/subd.hpp>
 #include <akriti/clipping.hpp>
 #include <akriti/bim.hpp>
+#include <akriti/annotation.hpp>
 #include <akriti/drafting.hpp>
 #include <akriti/geometry.hpp>
 #include <akriti/io.hpp>
@@ -57,6 +58,7 @@
 #include <map>
 #include <optional>
 #include <set>
+#include <tuple>
 #include <sstream>
 
 namespace ak {
@@ -1695,31 +1697,61 @@ void registerBuiltinCommands(CommandRegistry& r) {
       add(r, std::move(d));
     }
     InputSpec unrolled = srfIn("Surfaces to unroll");
-    unrolled.options = {OptionSpec::toggle("Explode", false)};
+    unrolled.options = {OptionSpec::toggle("Explode", false), OptionSpec::toggle("Labels", false)};
     add(r, {"UnrollSrf", {"Unroll", "UnrollSrfUV"}, "Lay surfaces that unroll without stretching (flat, cylinder, cone, straight lofts) flat on the XY plane, beside them; "
-            "faces stay joined unless Explode=Yes",
+            "faces stay joined unless Explode=Yes; Labels=Yes puts the same number on each edge and on its flat copy",
             "Surfaces", Persona::All, {unrolled},
             [](CommandContext& c) {
               int skipped = 0;
               double was = 0, now = 0;   // areas, to say when the flat piece is not the same size
+              const bool labelled = c.a().on("Labels");
+              auto dot = [&](const Vec3& at, int number) {
+                Annotation n;
+                n.kind = "Dot", n.points = {at}, n.plane = Plane::worldXY(), n.text = std::to_string(number);
+                n.plane.origin = at;
+                n.style = c.doc().state().annotationStyle;
+                annotation::resolve(c.doc(), n);
+                annotation::override_(n, "TextHeight", "14");
+                Object o;
+                o.shape = drafting::build(n);
+                o.annotation = n;
+                c.created.push_back(c.doc().add(std::move(o)));
+              };
               for (auto& s : c.shapes(0)) {
                 // Every face that unrolls exactly, laid in a row to the right of the original, on the ground.
                 auto bb = geom::boundingBox(s, true);
                 double x = bb.max.x + 20;
                 auto layDown = [&](const TopoDS_Shape& f) {
                   auto fb = geom::boundingBox(f, true);
-                  c.addResult({geom::move({f, {}}, Vec3{x - fb.min.x, bb.min.y - fb.min.y, -fb.min.z}).shape, {}});
+                  const Vec3 by{x - fb.min.x, bb.min.y - fb.min.y, -fb.min.z};
+                  c.addResult({geom::move({f, {}}, by).shape, {}});
                   x += fb.size().x + 20;
+                  return by;
+                };
+                // Labels: the edges of this object, numbered as they are met.
+                TopTools_IndexedMapOfShape edges;
+                TopExp::MapShapes(s, TopAbs_EDGE, edges);
+                std::set<int> onModel;
+                auto mark = [&](const std::vector<srf::UnrollLabel>& found, int piece, const Vec3& by) {
+                  std::set<std::tuple<int, long long, long long>> placed;   // a joined edge is met from both its faces
+                  for (auto& l : found) {
+                    if (l.piece != piece) continue;
+                    const int number = edges.FindIndex(l.edge);
+                    if (onModel.insert(number).second) dot(l.model, number);
+                    const Vec3 at = l.flat + by;
+                    if (placed.insert({number, std::llround(at.x * 1e3), std::llround(at.y * 1e3)}).second) dot(at, number);
+                  }
                 };
                 TopTools_IndexedMapOfShape count;
                 TopExp::MapShapes(s, TopAbs_FACE, count);
                 if (count.Extent() > 1 && c.a().opt("Explode") != "Yes") {
                   try {
                     int missed = 0;
-                    const auto pieces = srf::unrollJoined(s, &missed);
+                    std::vector<srf::UnrollLabel> found;
+                    const auto pieces = srf::unrollJoined(s, &missed, labelled ? &found : nullptr);
                     skipped += missed;
                     double whole = 0;
-                    for (auto& p : pieces) whole += geom::area(p), layDown(p);
+                    for (std::size_t i = 0; i < pieces.size(); ++i) whole += geom::area(pieces[i]), mark(found, int(i), layDown(pieces[i]));
                     if (!missed) was += geom::area(s), now += whole;
                   } catch (const GeometryError&) {
                     skipped += count.Extent();
@@ -1728,14 +1760,15 @@ void registerBuiltinCommands(CommandRegistry& r) {
                 }
                 for (TopExp_Explorer e(s, TopAbs_FACE); e.More(); e.Next()) {
                   TopoDS_Shape f;
+                  std::vector<srf::UnrollLabel> found;
                   try {
-                    f = srf::unrollSrf(e.Current());
+                    f = labelled ? srf::unrollJoined(e.Current(), nullptr, &found).front() : srf::unrollSrf(e.Current());
                   } catch (const GeometryError&) {
                     ++skipped;
                     continue;
                   }
                   was += geom::area(e.Current()), now += geom::area(f);
-                  layDown(f);
+                  mark(found, 0, layDown(f));
                 }
               }
               if (was > 0 && std::abs(now - was) > 1e-3 * was) {
