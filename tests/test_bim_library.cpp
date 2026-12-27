@@ -98,12 +98,16 @@ TEST_CASE("the BIM library: one item into a real engine, once" * doctest::skip(s
   auto execute = [&](const char* command, const json& args) {
     return json::parse(engine->call("doc.execute", json{{"command", command}, {"args", args}}.dump()));
   };
+  // The types of a name among the model's nodes. A type's layer set or model carries its name too, and
+  // types.list would leave an imported model's type out.
   auto types = [&](const std::string& name) {
     std::set<std::string> ids;  // nodes() may list one twice (a change still on its way, and the answer)
-    const json nodes = json::parse(engine->nodes());  // types.list would leave the imported model's type out
-    for (auto& t : nodes)
+    const json nodes = json::parse(engine->nodes());
+    for (auto& t : nodes) {
+      const std::string kind = t.value("type", "");
+      if (kind.size() < 4 || kind.compare(kind.size() - 4, 4, "Type") != 0) continue;
       if (t.contains("name") && t["name"].is_string() && t["name"] == name) ids.insert(t.value("id", ""));
-    for (auto& id : ids) MESSAGE(name << ": " << id);
+    }
     return int(ids.size());
   };
   // A pack written by this engine itself: two wall types, of which only the chosen one must arrive.
