@@ -1185,15 +1185,29 @@ void registerBuiltinCommands(CommandRegistry& r) {
               if (!note.empty()) c.print(note);
             }});
     {
-      InputSpec in = objs("Curves and points to fit", [](const Object& o) {
-        return o.kind() == GeomKind::Curve || o.kind() == GeomKind::Point;
+      InputSpec in = objs("Curves, points and meshes to fit", [](const Object& o) {
+        return o.kind() == GeomKind::Curve || o.kind() == GeomKind::Point || o.kind() == GeomKind::Mesh;
       });
       in.acceptEdges = true;
-      add(r, {"Patch", {}, "Surface fitted through curves and points", "Surfaces", Persona::All,
-              {in, num("Spans", "10"), choice("Trim", {"Yes", "No"}, "Yes")},
+      InputSpec spans = num("Spans", "10");
+      spans.options = {OptionSpec::toggle("Tangent", false, false)};
+      add(r, {"Patch", {}, "Surface fitted through curves, points and meshes; with Tangent=Yes it leaves the surface edges picked tangent to their faces",
+              "Surfaces", Persona::All, {in, spans, choice("Trim", {"Yes", "No"}, "Yes")},
               [fresh](CommandContext& c) {
                 std::string note;
-                c.addResult(fresh(srf::patch(c.shapes(0), c.integer(1), c.text(2) == "Yes", &note), "patch"));
+                std::vector<std::pair<TopoDS_Shape, TopoDS_Shape>> tangentTo;
+                const auto shapes = c.shapes(0);
+                if (c.a().on("Tangent")) {
+                  const auto refs = c.objects(0);
+                  for (std::size_t i = 0; i < refs.size() && i < shapes.size(); ++i) {
+                    if (!isEdgeRef(refs[i])) continue;
+                    TopTools_IndexedDataMapOfShapeListOfShape of;
+                    TopExp::MapShapesAndAncestors(c.doc().get(refObject(refs[i]))->shape, TopAbs_EDGE, TopAbs_FACE, of);
+                    if (of.Contains(shapes[i]) && !of.FindFromKey(shapes[i]).IsEmpty()) tangentTo.push_back({shapes[i], of.FindFromKey(shapes[i]).First()});
+                  }
+                  if (tangentTo.empty()) note = "Tangent needs surface edges among the curves; none was picked";
+                }
+                c.addResult(fresh(srf::patch(shapes, c.integer(1), c.text(2) == "Yes", &note, tangentTo), "patch"));
                 if (!note.empty()) c.print(note);
               }});
     }

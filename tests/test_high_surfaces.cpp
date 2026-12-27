@@ -467,3 +467,32 @@ TEST_CASE("ChamferSrf takes a second distance for the second surface") {
   CHECK(geom::boundingBox(e.get(w)->shape, true).min.z == doctest::Approx(10).epsilon(0.01));
   CHECK(geom::area(e.get(out[0])->shape) == doctest::Approx(100 * std::sqrt(125.0)).epsilon(0.01));
 }
+
+TEST_CASE("Patch can leave a surface edge tangent to its face") {
+  double flat = 0, tangent = 0;
+  for (bool smooth : {false, true}) {
+    Document d;
+    auto cone = run(d, "TruncatedCone 0,0,0 10 10 5")[0];
+    TopTools_IndexedMapOfShape faces;
+    TopExp::MapShapes(d.get(cone)->shape, TopAbs_FACE, faces);
+    TopoDS_Shape side;
+    for (int i = 1; i <= faces.Extent(); ++i)
+      if (BRepAdaptor_Surface(TopoDS::Face(faces(i))).GetType() == GeomAbs_Cone) side = faces(i);
+    REQUIRE(!side.IsNull());
+    Object o = *d.get(cone);
+    o.shape = side, o.names = {};
+    d.replace(cone, o);
+    TopTools_IndexedMapOfShape edges;
+    TopExp::MapShapes(side, TopAbs_EDGE, edges);
+    int top = 0;
+    for (int i = 1; i <= edges.Extent(); ++i)
+      if (const BBox b = geom::boundingBox(edges(i), true); b.min.z > 9 && b.size().x > 9) top = i;
+    REQUIRE(top > 0);
+    d.clearSelection();
+    auto made = run(d, "Patch " + ref(cone) + ".e" + std::to_string(top) + " enter " + (smooth ? "Tangent=Yes " : "") + "10 Yes");
+    REQUIRE(made.size() == 1);
+    (smooth ? tangent : flat) = geom::boundingBox(d.get(made[0])->shape, true).max.z;
+  }
+  CHECK(flat == doctest::Approx(10).epsilon(1e-3));
+  CHECK(tangent > 10.5);
+}

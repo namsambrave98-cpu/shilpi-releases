@@ -528,8 +528,21 @@ TopoDS_Shape networkSrf(const std::vector<TopoDS_Shape>& curves, std::string* no
   return fill.Shape();
 }
 
-TopoDS_Shape patch(const std::vector<TopoDS_Shape>& input, int spans, bool trim, std::string* note) {
+TopoDS_Shape patch(const std::vector<TopoDS_Shape>& input, int spans, bool trim, std::string* note,
+                   const std::vector<std::pair<TopoDS_Shape, TopoDS_Shape>>& tangentTo) {
   require(!input.empty(), "pick curves or points to fit");
+  for (std::size_t i = 0; i < input.size(); ++i)
+    if (mesh::isMesh(input[i])) {   // a mesh is fitted through its points, a few hundred of them at most
+      std::vector<TopoDS_Shape> with(input.begin(), input.end());
+      const auto m = mesh::of(input[i]);
+      BRep_Builder b;
+      TopoDS_Compound points;
+      b.MakeCompound(points);
+      const std::size_t step = std::max<std::size_t>(1, m->v.size() / 300);
+      for (std::size_t k = 0; k < m->v.size(); k += step) b.Add(points, BRepBuilderAPI_MakeVertex(P(m->v[k])).Vertex());
+      with[i] = points;
+      return patch(with, spans, trim, note, tangentTo);
+    }
   // Trim=Yes with one closed boundary: fill inside it, so the patch ends at it. The boundary may
   // be one closed curve or several that meet end to end (four lines round a square).
   if (trim) {
@@ -546,14 +559,20 @@ TopoDS_Shape patch(const std::vector<TopoDS_Shape>& input, int spans, bool trim,
           std::vector<TopoDS_Shape> one{wires->Value(1)};
           for (auto& s : input)
             if (isPoint(s)) one.push_back(s);
-          return patch(one, spans, trim, note);
+          return patch(one, spans, trim, note, tangentTo);
         }
       }
     }
     if (closedCount == 1) {
       BRepOffsetAPI_MakeFilling fill(3, 15, 2, Standard_False, 1e-5, 1e-4, 0.01, 0.1, 8, std::clamp(spans, 1, 30));
-      for (TopExp_Explorer e(input[closedIndex], TopAbs_EDGE); e.More(); e.Next())
-        fill.Add(TopoDS::Edge(e.Current()), GeomAbs_C0, Standard_True);
+      for (TopExp_Explorer e(input[closedIndex], TopAbs_EDGE); e.More(); e.Next()) {
+        const TopoDS_Edge edge = TopoDS::Edge(e.Current());
+        const TopoDS_Shape* face = nullptr;
+        for (const auto& [own, f] : tangentTo)
+          if (own.IsSame(edge)) face = &f;
+        if (face) fill.Add(edge, TopoDS::Face(*face), GeomAbs_G1, Standard_True);
+        else fill.Add(edge, GeomAbs_C0, Standard_True);
+      }
       for (int i = 0; i < int(input.size()); ++i) {
         if (i == closedIndex) continue;
         if (isPoint(input[i])) {
@@ -566,7 +585,8 @@ TopoDS_Shape patch(const std::vector<TopoDS_Shape>& input, int spans, bool trim,
       }
       fill.Build();
       if (fill.IsDone()) return fill.Shape();
-      if (note) *note = "The patch could not be filled to its boundary, so it is not trimmed to it";
+      if (note) *note = tangentTo.empty() ? "The patch could not be filled to its boundary, so it is not trimmed to it"
+                                          : "The patch could not be filled tangent to those faces, so it is fitted to the curves only";
     }
     if (closedCount > 1 && note) *note = "Only one closed boundary can trim a patch: this one is not trimmed";
   }
