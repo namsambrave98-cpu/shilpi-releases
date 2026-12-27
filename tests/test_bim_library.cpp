@@ -27,7 +27,7 @@ std::string boxGlb() {
   std::memcpy(bin.data(), p, sizeof p);
   std::memcpy(bin.data() + sizeof p, i, sizeof i);
   const json doc = json::parse(R"({"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],"nodes":[{"mesh":0}],
-    "materials":[{"name":"wood"}],"meshes":[{"primitives":[{"attributes":{"POSITION":0},"indices":1,"material":0}]}],
+    "materials":[{"name":"body"}],"meshes":[{"primitives":[{"attributes":{"POSITION":0},"indices":1,"material":0}]}],
     "accessors":[{"bufferView":0,"componentType":5126,"count":8,"type":"VEC3","min":[0,0,-1],"max":[1,1,0]},
                  {"bufferView":1,"componentType":5123,"count":36,"type":"SCALAR"}],
     "bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":96},{"buffer":0,"byteOffset":96,"byteLength":72}],
@@ -52,7 +52,7 @@ fs::path madeLibrary(const std::string& walls) {
   write(root / "models" / "index.json",
         R"({"format":"shilpi-models","version":1,"models":[
             {"name":"Test box","category":"Living room","file":"models/living/box.glb","size":[1.0,1.0,1.0],"predefined":"NOTDEFINED",
-             "slots":{"wood":"wood"},"author":"Shilpi","licence":"CC0-1.0","source":"made for this test"},
+             "slots":{"body":"body"},"author":"Shilpi","licence":"CC0-1.0","source":"made for this test"},
             {"name":"Outside","category":"Living room","file":"../outside.glb"}]})");
   return root;
 }
