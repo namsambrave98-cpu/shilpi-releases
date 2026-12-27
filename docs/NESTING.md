@@ -11,7 +11,7 @@ order of the work: **Parts**, **Sheets**, **Nesting**, **Export**, with **File**
   travel with their part) or **Ignore**. The detailed grid sets each part's allowed rotation (0, 180,
   90 or Any), tilt, mirror and priority.
 - **Sheets**: any number of sizes, each with a quantity.
-- **Nesting**: part spacing, edge spacing, direction, run time; Start and Stop. Each better layout is
+- **Nesting**: part spacing, edge spacing, mode (below), direction, run time; Start and Stop. Each better layout is
   listed as it is found.
 - **Export**: put the nest into the drawing, export DXF or DWG (cut and attach layers kept), summary
   and detailed reports, CSV.
@@ -32,6 +32,7 @@ the app) it is still `NEST`. It works like this:
    - **Time** in seconds. Longer packs tighter. Large jobs need more.
    - **Names**: writes each part's name on each piece, on layer `NEST-NAMES`.
    - **Holes**: small parts may go inside the holes of large ones.
+   - **Mode**: the way of nesting, as below.
 
 The sheets are drawn beside the originals, with the share of each sheet that is used. Each piece is
 one group, so its holes and marks move with it. After moving pieces by hand, `NESTCHECK` selects
@@ -41,12 +42,44 @@ those that overlap, sit closer than the gap or leave the sheet. To send sheets t
 The app does not respond while the typed command runs, and Esc does not stop it. The Nesting screen
 runs in the background and has a Stop button.
 
+## Modes
+
+| Mode | For | Needs |
+|---|---|---|
+| Ribbons | long curved strips, such as hair locks and organic profiles | one sheet size, any rotation, no flipping |
+| Surfaces | large sheets with curved edges, such as developed surfaces | the same |
+| General | everything else: brackets, grain directions, rolls, several sheet sizes, small parts in holes | |
+| Automatic | picks one of the three by the shapes and the time given | |
+
+A job that Ribbons or Surfaces cannot take is nested the General way, whichever is chosen.
+
 ## How it works, and how well
 
-The method is sparrow's (J. Gardeyn and T. Wauters, "An open-source heuristic to reboot 2D
+### Ribbons and Surfaces
+
+This search is our own (`core/src/nesting_curves.cpp`). It begins from a whole layout of the General way,
+made in a tenth of the time. Then:
+
+- Every part has a picture of distances to its outline, and every sheet one of distances to what lies on
+  it. Laying the one on the other shows how deep a part would sink into the others at any place, so all
+  places at 80 to 160 angles are looked through in a few milliseconds, and the best ones settled exactly.
+- More than a sheet's worth of parts is kept waiting. One sheet at a time, a few neighbours are taken off
+  and the room filled again from all that waits. A part counts for its area and part of the hollow beside
+  it, so awkward parts go on early, and the easy ones are left for the end.
+- A part may also be pressed in where it nearly fits: all others move and turn a little until everything
+  is clear (springs, solved together), and one that is in the way goes back to wait.
+- Between moves the parts are drawn together, which gathers the loose room into one gap a part can use.
+- In the second half all parts are put back, and the last sheet is made shorter step by step.
+
+On few sheets every core searches by itself, and the best goes on in several rounds.
+
+### General
+
+
+The method for rolls and small jobs is sparrow's (J. Gardeyn and T. Wauters, "An open-source heuristic to reboot 2D
 nesting research", 2025), written again here in C++ with fixed sheets, holes and several
 threads: parts are placed greedily, then pushed into less room and the overlaps worked out.
-That is what a roll and jobs of up to 40 pieces use (small sheet jobs also try the way below).
+A roll and jobs of up to 40 pieces use it (small sheet jobs also try the way below).
 
 Larger jobs on sheets are laid by matching edges. Each free part's outline is held against the open
 edges on the sheet, chord to chord, and every place is judged on a picture of distances: a part

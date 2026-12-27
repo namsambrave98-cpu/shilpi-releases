@@ -3,6 +3,8 @@
 // Jeroen Gardeyn, KU Leuven); the collision tests, holes, sheets and threading are our own.
 #include <akriti/nesting.hpp>
 
+#include "nesting_curves.hpp"
+
 #include <algorithm>
 #include <bit>
 #include <chrono>
@@ -3644,7 +3646,8 @@ bool contains(const Poly& p, V q) {
   return in;
 }
 
-Result nest(const std::vector<Part>& parts, const Options& options) {
+namespace {
+Result nestGeneral(const std::vector<Part>& parts, const Options& options) {
   const bool some = options.stock.empty() ? options.height > 0 : std::any_of(options.stock.begin(), options.stock.end(), [&](const Stock& s) {
     return s.height > 0 && (s.width > 0 || options.stock.size() == 1);
   });
@@ -3654,6 +3657,21 @@ Result nest(const std::vector<Part>& parts, const Options& options) {
     return r;
   }
   return Solver(parts, options).run();
+}
+}  // namespace
+
+Mode modeFor(const std::vector<Part>& parts, const Options& options) {
+  if (options.mode == Mode::General || !curvesTake(parts, options)) return Mode::General;
+  if (options.mode != Mode::Auto) return options.mode;
+  // Small or hurried jobs gain nothing from it.
+  int pieces = 0;
+  for (const Part& p : parts) pieces += std::max(p.quantity, 0);
+  return pieces >= 40 && options.seconds >= 20 ? curvesKind(parts) : Mode::General;
+}
+
+Result nest(const std::vector<Part>& parts, const Options& options) {
+  const Mode mode = modeFor(parts, options);
+  return mode == Mode::General ? nestGeneral(parts, options) : nestCurves(parts, options, mode, nestGeneral);
 }
 
 std::vector<Clash> check(const std::vector<Part>& parts, const std::vector<Placement>& placements, const Options& options) {

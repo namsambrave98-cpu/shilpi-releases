@@ -1,6 +1,10 @@
 # Changes
 
 ## Next
+- Added: nesting modes. **Ribbons** for long curved strips and **Surfaces** for large sheets with curved edges use a new
+  search of our own; **General** is the search as before, and Automatic picks by the shapes. Choose on the Nesting
+  screen, or with Mode in `-NEST`.
+- Fixed: Holes=No in `-NEST` was kept but not followed.
 - Changed: nesting packs tighter in the same time on jobs of many sheets (about 4 to 5% less sheet on made-up jobs of
   200 to 792 parts), and leaves a larger offcut on the last sheet.
 - Fixed: bending, twisting or tapering a hollow solid could close the program (it did on a Mac).

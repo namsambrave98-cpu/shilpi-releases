@@ -160,6 +160,7 @@ add_library(akriti_core
   src/draft/commands_extra.cpp
   src/draft/commands_nest.cpp src/draft/nest_job.cpp
   src/nesting.cpp
+  src/nesting_curves.cpp
   src/draft/commands_pdf.cpp
   src/draft/sheetset.cpp
   src/draft/lisp.cpp
@@ -212,7 +213,7 @@ set_target_properties(akriti_core PROPERTIES WINDOWS_EXPORT_ALL_SYMBOLS ON)
 if(NOT MSVC)
   target_compile_options(akriti_core PRIVATE -Wno-deprecated-declarations)
   # The nester adds up overlaps with the vector unit, and runs on all cores.
-  set_source_files_properties(src/nesting.cpp PROPERTIES COMPILE_OPTIONS "-O3;-fno-math-errno;-fno-trapping-math")
+  set_source_files_properties(src/nesting.cpp src/nesting_curves.cpp PROPERTIES COMPILE_OPTIONS "-O3;-fno-math-errno;-fno-trapping-math")
   set_source_files_properties(src/io_3dm.cpp src/io_3dm_plot.cpp src/io_3dm_notes.cpp src/io_3dm_render.cpp src/io_3dm_light.cpp src/io_3dm_subd.cpp src/on_convert_in.cpp src/on_convert_out.cpp src/on_convert_mesh.cpp PROPERTIES COMPILE_OPTIONS "-Wno-unknown-pragmas")
 else()
   target_compile_options(akriti_core PRIVATE /wd4996)

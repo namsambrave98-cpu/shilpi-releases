@@ -67,6 +67,7 @@ void ensureLayer(Session& s, const char* name, int colour) {
 struct Settings {
   double width, height, gap, margin, seconds;
   std::string turn;
+  nest::Mode mode;
   bool mirror, names, holes;
   int copies;
 };
@@ -79,6 +80,7 @@ Settings settings(Session& s) {
   o.margin = s.remembered("nest.margin", 5 * mm);
   o.seconds = s.remembered("nest.seconds", 20);
   o.turn = s.str.count("nest.turn") ? s.str["nest.turn"] : "Free";
+  o.mode = static_cast<nest::Mode>(std::clamp(static_cast<int>(s.remembered("nest.mode", 0)), 0, 3));
   o.mirror = s.remembered("nest.mirror", 0) != 0;
   o.names = s.remembered("nest.names", 1) != 0;
   o.holes = s.remembered("nest.holes", 1) != 0;
@@ -92,6 +94,7 @@ void keep(Session& s, const Settings& o) {
   s.num["nest.margin"] = o.margin;
   s.num["nest.seconds"] = o.seconds;
   s.str["nest.turn"] = o.turn;
+  s.num["nest.mode"] = static_cast<int>(o.mode);
   s.num["nest.mirror"] = o.mirror;
   s.num["nest.names"] = o.names;
   s.num["nest.holes"] = o.holes;
@@ -113,7 +116,7 @@ Task<> cmdNest(Session& s) {
   for (;;) {
     s.print((o.width > 0 ? "Sheet " + s.len(o.width) + " x " + s.len(o.height) : "Roll " + s.len(o.height) + " wide") + ", gap " + s.len(o.gap) + ", edge " +
             s.len(o.margin) + ", turning " + o.turn + (o.mirror ? ", may flip" : "") + ", " + std::to_string(o.copies) + " of each, " + num(o.seconds, 0) + " seconds.");
-    Reply k = co_await s.askKey("Press Enter to nest or change", {"Go", "Sheet", "Gap", "Edge", "Turn", "Flip", "Copies", "Time", "Names", "Holes"}, "Go");
+    Reply k = co_await s.askKey("Press Enter to nest or change", {"Go", "Sheet", "Gap", "Edge", "Turn", "Flip", "Copies", "Time", "Names", "Holes", "Mode"}, "Go");
     if (k.key("Go")) break;
     if (k.key("Sheet")) {
       Reply r = co_await s.askText("Sheet length,width (length 0 for a roll)", s.len(o.width) + "," + s.len(o.height));
@@ -147,6 +150,11 @@ Task<> cmdNest(Session& s) {
     } else if (k.key("Names")) {
       Reply r = co_await s.askKey("Write a name on each piece", {"Yes", "No"}, o.names ? "Yes" : "No");
       o.names = r.key("Yes");
+    } else if (k.key("Mode")) {
+      Reply r = co_await s.askKey("Way of nesting: Ribbons for long curved strips, Surfaces for large plates", {"Automatic", "General", "Ribbons", "Surfaces"},
+                                  nesting::kModeNames[static_cast<int>(o.mode)]);
+      for (int i = 0; i < 4; ++i)
+        if (r.key(nesting::kModeNames[i])) o.mode = static_cast<nest::Mode>(i);
     } else if (k.key("Holes")) {
       Reply r = co_await s.askKey("Put small parts inside the holes of large ones", {"Yes", "No"}, o.holes ? "Yes" : "No");
       o.holes = r.key("Yes");
@@ -189,6 +197,8 @@ Task<> cmdNest(Session& s) {
   opt.gap = o.gap + 2 * flatness;               // curves were followed to within this
   opt.tolerance = std::min(0.15 * mm, o.gap * 0.1);
   opt.seconds = o.seconds;
+  opt.mode = o.mode;
+  opt.partInPart = o.holes;
   s.print("Nesting " + std::to_string(pieces) + " pieces of " + std::to_string(parts.size()) + " parts...");
   const nest::Result r = nest::nest(parts, opt);
   if (r.placements.empty()) {
