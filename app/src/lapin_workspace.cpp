@@ -3,6 +3,7 @@
 // folder; what it holds is taken back on leaving the screen, on saving and on closing.
 #include "app.hpp"
 
+#include "bim_addon.hpp"
 #include "lapin_screen.hpp"
 
 #include <akriti/ai/bim.hpp>
@@ -100,6 +101,10 @@ void App::lapinFrame() {
     ImGui::TextUnformatted("BIM");
     if (ImGui::MenuItem("Save")) save = true;
     if (ImGui::MenuItem("Save as...")) saveAs = true;
+    if (ImGui::MenuItem("Library...")) {
+      if (!library_) library_ = std::make_unique<BimLibrary>();
+      library_->offer();
+    }
     screenTabs(false);
     ImGui::EndMainMenuBar();
   }
@@ -110,6 +115,10 @@ void App::lapinFrame() {
   const ImVec2 k = ImGui::GetIO().DisplayFramebufferScale;
   // A question in front of the program must not end up behind Lapin.
   if (ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel)) return page.hide();
+  if (library_ && library_->shown()) {  // its window too: Lapin's own would cover it
+    library_->draw();
+    if (library_->shown()) return page.hide();
+  }
   page.show(int(std::lround(vp->WorkPos.x * k.x)), int(std::lround(vp->WorkPos.y * k.y)), int(std::lround(vp->WorkSize.x * k.x)), int(std::lround(vp->WorkSize.y * k.y)));
   if (!page.running()) {
     ImGui::SetNextWindowPos({vp->WorkPos.x + vp->WorkSize.x / 2, vp->WorkPos.y + vp->WorkSize.y / 2}, ImGuiCond_Always, {0.5f, 0.5f});

@@ -16,8 +16,19 @@ python3 -m unittest discover -s library
 python3 library/build.py --out dist --models   # about 100 MB of GLB models and their credits
 ```
 
-The workflow **BIM library** builds the packs on GitHub and keeps them as the run's artifact.
-Nothing is published.
+The workflow **BIM library** builds the packs on GitHub and keeps them as the run's artifacts:
+`Shilpi-BIM-library.zip` with its `.sha256`, and `Shilpi-BIM-Library-Setup.exe` for PCs without a
+connection, which it also installs and removes once on Windows. Nothing is published.
+
+## Installing
+
+In Shilpi's BIM screen (with the BIM add-on in): **Library…** on the top bar. It downloads the zip,
+checks its SHA-256, or takes a zip file you have, and unpacks it into Shilpi's settings folder. The
+same window opens the folder and removes it. The setup file instead puts it in `bim-library` beside
+Shilpi, and it is removed from Windows Settings.
+
+**Download and install** works only once the files are published: a release tagged `bim-library`
+holding `Shilpi-BIM-library.zip` and `Shilpi-BIM-library.zip.sha256`.
 
 ## Using a pack by hand
 
