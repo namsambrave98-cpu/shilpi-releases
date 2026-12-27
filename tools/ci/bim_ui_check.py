@@ -22,13 +22,13 @@ with sync_playwright() as p:
     for _ in range(90):
         try:
             browser = p.chromium.connect_over_cdp("http://127.0.0.1:9222")
-            if browser.contexts and browser.contexts[0].pages:
+            if any("tauri.localhost" in x.url for c in browser.contexts for x in c.pages):
                 break
         except Exception:
             pass
         time.sleep(1)
     note("window", f"pages={[x.url for c in browser.contexts for x in c.pages]} running={proc.poll() is None}" if browser else f"no debugging port, Lapin running={proc.poll() is None}")
-    page = browser.contexts[0].pages[0]
+    page = next(x for c in browser.contexts for x in c.pages if "tauri.localhost" in x.url)
     page.set_default_timeout(8000)
     errors = []
     page.on("pageerror", lambda e: errors.append("page: " + str(e)[:200]))
