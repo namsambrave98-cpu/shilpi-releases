@@ -509,3 +509,29 @@ TEST_CASE("Trim can cut with a line drawn there and then") {
   CHECK(total == doctest::Approx(8));
   (void)a, (void)b;
 }
+
+TEST_CASE("Insert lets you say what happens when the block's name is taken") {
+  const auto dir = std::filesystem::temp_directory_path();
+  const std::string file = (dir / "clash-part.akr").string();
+  auto save = [&](double size) {
+    Document part;
+    run(part, "Box 0,0 " + std::to_string(size) + "," + std::to_string(size) + " 1");
+    io::exportFile(part, file);
+  };
+  Document d;
+  save(2);
+  run(d, "Insert \"" + file + "\" 0,0");
+  save(5);
+  run(d, "Insert \"" + file + "\" IfNameTaken=Keep 10,0");
+  CHECK(d.state().blocks.size() == 1);
+  run(d, "Insert \"" + file + "\" IfNameTaken=Replace 20,0");
+  CHECK(d.state().blocks.size() == 1);
+  double widest = 0;
+  for (auto id : d.objectIds()) widest = std::max(widest, geom::boundingBox(d.get(id)->shape).size().x);
+  CHECK(widest == doctest::Approx(5));
+  save(7);
+  run(d, "Insert \"" + file + "\" 30,0");   // the choice is not kept: Rename again
+  run(d, "Insert \"" + file + "\" 40,0");
+  CHECK(d.state().blocks.size() == 3);
+  std::filesystem::remove(file);
+}
