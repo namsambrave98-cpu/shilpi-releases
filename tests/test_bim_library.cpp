@@ -99,7 +99,8 @@ TEST_CASE("the BIM library: one item into a real engine, once" * doctest::skip(s
   };
   auto types = [&](const std::string& name) {
     int n = 0;
-    for (auto& t : json::parse(engine->call("doc.query", R"({"name":"types.list","args":{}})"))["types"]) n += t.value("name", "") == name;
+    const json answer = json::parse(engine->call("doc.query", R"({"name":"types.list","args":{}})"));
+    for (auto& t : answer.at("types")) n += t.value("name", "") == name;
     return n;
   };
   // A pack written by this engine itself: two wall types, of which only the chosen one must arrive.
