@@ -166,7 +166,7 @@ HttpReply httpSend(const HttpRequest& q, const std::atomic<bool>& stop) {
       ok = step(WinHttpReadData(h, call.buf.data(), DWORD(call.buf.size()), nullptr));
       if (!ok || call.read == 0) break;
       r.body.append(call.buf.data(), call.read);
-      if (r.body.size() > (128u << 20)) r.error = "the answer was too long", ok = false;
+      if (r.body.size() > q.most) r.error = "the answer was too long", ok = false;
     }
     WinHttpCloseHandle(h);  // its last word to onStatus drops WinHTTP's share of the call
     call.done();
@@ -203,13 +203,17 @@ HttpReply httpSend(const HttpRequest& q, const std::atomic<bool>& stop) {
     curl_easy_setopt(c, CURLOPT_POSTFIELDS, q.body.data());
     curl_easy_setopt(c, CURLOPT_POSTFIELDSIZE_LARGE, curl_off_t(q.body.size()));
   }
+  struct Sink {
+    std::string* body;
+    std::size_t most;
+  } sink{&r.body, q.most};
   curl_easy_setopt(c, CURLOPT_WRITEFUNCTION, +[](char* p, std::size_t a, std::size_t b, void* to) -> std::size_t {
-    auto* s = static_cast<std::string*>(to);
-    if (s->size() > (128u << 20)) return 0;
-    s->append(p, a * b);
+    auto* s = static_cast<Sink*>(to);
+    if (s->body->size() > s->most) return 0;
+    s->body->append(p, a * b);
     return a * b;
   });
-  curl_easy_setopt(c, CURLOPT_WRITEDATA, &r.body);
+  curl_easy_setopt(c, CURLOPT_WRITEDATA, &sink);
   curl_easy_setopt(c, CURLOPT_NOPROGRESS, 0L);
   curl_easy_setopt(c, CURLOPT_XFERINFOFUNCTION,
                    +[](void* s, curl_off_t, curl_off_t, curl_off_t, curl_off_t) -> int { return *static_cast<const std::atomic<bool>*>(s) ? 1 : 0; });

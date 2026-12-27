@@ -11,7 +11,7 @@
 namespace ak::ai {
 
 namespace {
-constexpr std::uint64_t kLargest = 128u << 20;  // the same ceiling as httpSend
+constexpr std::uint64_t kLargest = 512u << 20;  // a setup carries BIM: about 160 MB
 
 bool numbers(const std::string& v, std::vector<unsigned long>& out) {
   if (v.empty() || v.size() > 32) return false;
@@ -102,11 +102,12 @@ std::string sha256Hex(const std::string& data) {
   return out;
 }
 
-HttpReply httpGetFollowing(const std::string& url, const std::atomic<bool>& stop) {
+HttpReply httpGetFollowing(const std::string& url, const std::atomic<bool>& stop, std::size_t most) {
   std::string at = url;
   for (int hop = 0; hop < 6; ++hop) {
     HttpRequest q;
     q.url = at;
+    q.most = most;
     HttpReply r = httpSend(q, stop);
     if (r.status < 300 || r.status >= 400 || r.location.empty()) return r;
     std::string next = r.location;
@@ -130,7 +131,7 @@ std::string downloadUpdate(const UpdateInfo& info, const std::filesystem::path& 
   namespace fs = std::filesystem;
   std::vector<unsigned long> v;
   if (!numbers(info.version, v)) return "bad version number";
-  HttpReply r = httpGetFollowing(info.url, stop);
+  HttpReply r = httpGetFollowing(info.url, stop, std::size_t(kLargest));
   if (r.status == 0) return r.error.empty() ? "no answer" : r.error;
   if (r.status != 200) return "the update server answered " + std::to_string(r.status);
   if ((info.size && r.body.size() != info.size) || sha256Hex(r.body) != info.sha256)

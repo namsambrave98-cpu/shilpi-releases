@@ -22,6 +22,8 @@ wait_gone() { for _ in $(seq 60); do [ -e "$1" ] || return 0; sleep 0.5; done; r
 # Two versions: the old one carries an extra file that the new one must remove.
 mkdir -p "$T/old"
 case $SRC in *.zip) unzip -q "$SRC" -d "$T/zip"; cp -r "$T"/zip/*/. "$T/old/" ;; *) cp -r "$SRC"/. "$T/old/" ;; esac
+# BIM has a test of its own (test_bim_part.sh): without it, an update asks nothing and these run as before.
+rm -rf "$T/old/bim" "$T/old/bin/shilpi-rvt.exe"
 S=share/akriti; [ -d "$T/old/share/shilpi" ] && S=share/shilpi
 EXE=akriti.exe CLI=akriti-cli.exe; [ -f "$T/old/bin/shilpi.exe" ] && EXE=shilpi.exe CLI=shilpi-cli.exe
 mkdir -p "$T/new"; cp -r "$T/old/." "$T/new/"

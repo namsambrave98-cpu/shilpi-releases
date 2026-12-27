@@ -1,0 +1,48 @@
+# Gathers the files of finished runs into a draft release. Only people with write access see a draft,
+# and only the owner publishes it. To use: put the run numbers below and push to release/draft.
+name: Release draft
+
+on:
+  push:
+    branches: [release/draft]
+
+permissions:
+  contents: write
+  actions: read
+
+env:
+  TAG: v0.6.0
+  TARGET: 7448b2c9aace69ff54e0faf96e1deb5238a3ab01    # what the setups were built from: the tag goes here
+  BUILD_RUN: '52069444821'    # Release build: both setups and their update lists
+  MAC_RUN: '52066930438'      # Mac app: the disk image
+  LIBRARY_RUN: '52046605980'  # BIM library: the zip the Library button fetches
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  draft:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Gather the files
+        run: |
+          get() { gh run download "$1" -R "$GITHUB_REPOSITORY" -n "$2" -D "$3"; }
+          get "$BUILD_RUN" Shilpi-setup-Intel-AMD files
+          get "$BUILD_RUN" Shilpi-setup-Surface files
+          get "$MAC_RUN" Shilpi-Mac-AppleSilicon files
+          get "$LIBRARY_RUN" Shilpi-BIM-library files
+          cp cmake/patches/occt_v8_0_0_mingw_arm64.patch files/
+          ls -l files
+      - name: Check that they belong together
+        run: |
+          cd files
+          for list in latest.json latest-surface.json; do
+            exe=$(basename "$(jq -r .url $list)")
+            echo "$(jq -r .sha256 $list)  $exe" | sha256sum -c -
+          done
+          sha256sum -c Shilpi-BIM-library.zip.sha256
+          sha256sum -c ./*.dmg.sha256
+      - name: Make the draft
+        run: |
+          if gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then echo "there is already a release $TAG"; exit 1; fi
+          gh release create "$TAG" -R "$GITHUB_REPOSITORY" --draft --target "$TARGET" --title "Shilpi ${TAG#v}" \
+            --notes-file "docs/release-notes-${TAG#v}.md" files/*

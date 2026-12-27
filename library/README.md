@@ -22,13 +22,13 @@ connection, which it also installs and removes once on Windows. Nothing is publi
 
 ## Installing
 
-In Shilpi's BIM screen (with the BIM add-on in): **Library…** on the top bar. It downloads the zip,
+In Shilpi's BIM screen: **Library…** on the top bar. It downloads the zip,
 checks its SHA-256, or takes a zip file you have, and unpacks it into Shilpi's settings folder. The
 same window opens the folder and removes it. The setup file instead puts it in `bim-library` beside
 Shilpi, and it is removed from Windows Settings.
 
-**Download and install** works only once the files are published: a release tagged `bim-library`
-holding `Shilpi-BIM-library.zip` and `Shilpi-BIM-library.zip.sha256`.
+**Download and install** takes `Shilpi-BIM-library.zip` and `Shilpi-BIM-library.zip.sha256` from the release of
+this version of Shilpi (tag `vX.Y.Z`), so every release must carry both.
 
 ## Using a pack by hand
 

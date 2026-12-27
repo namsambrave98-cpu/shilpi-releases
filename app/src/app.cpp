@@ -767,7 +767,7 @@ void App::frame() {
   }
   if (persona_ == Persona::Bim && !lapinPage().installed()) {  // Shilpi's own BIM screen, with the add-on on offer
     if (!addon_) addon_ = std::make_unique<BimAddon>();
-    if (addon_->draw()) lapinPage().look();
+    addon_->draw();
   }
   if (persona_ == Persona::Bim && lapinPage().installed()) {
     lapinFrame();
