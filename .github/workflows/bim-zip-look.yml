@@ -5,7 +5,7 @@ on:
     branches: [fix/bim-modules]
     paths: ['.github/workflows/bim-zip-look.yml', 'tools/ci/**']
 permissions:
-  contents: read
+  contents: write
   actions: read
 jobs:
   engine:
@@ -24,4 +24,12 @@ jobs:
       - shell: bash
         run: pip install -q playwright
       - shell: bash
-        run: PYTHONUTF8=1 python -I tools/ci/bim_ui_check.py bim probe
+        run: PYTHONUTF8=1 python -I tools/ci/bim_ui_check.py bim shots
+      - name: Keep what it saw on a throwaway branch
+        if: always()
+        shell: bash
+        run: |
+          cp catalogue.json shots/ 2>/dev/null || true
+          cd shots && git init -q && git checkout -q -b ci/bim-shots && git add -A
+          git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "BIM window test output [temporary]"
+          git push -qf "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY" ci/bim-shots
