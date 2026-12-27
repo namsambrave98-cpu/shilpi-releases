@@ -90,8 +90,8 @@ cp "$WORK/dwg-$kind/akriti-dwg.exe" "$A/bin/shilpi-dwg.exe"
 if [ -n "${BIM_ADDON_ZIP:-}" ]; then
   : "${RVT_DIR:?set RVT_DIR to the Revit reader built for this kind}"
   mkdir "$A/bim"
-  # Windows made that zip with backslashes in its names: unzip says so (exit 1) and reads it right.
-  unzip -q "$BIM_ADDON_ZIP" -d "$A/bim" || [ $? = 1 ]
+  # Not unzip: it leaves out the engine's modules (see unpack_addon.py, which also checks they are there).
+  python3 -I "$SRC/tools/release/unpack_addon.py" "$BIM_ADDON_ZIP" "$A/bim"
   test -f "$A/bim/Lapin/Lapin.exe"
   cp "$RVT_DIR/shilpi-rvt.exe" "$A/bin/"
   cp -r "$RVT_DIR/licenses" "$L/shilpi-rvt"

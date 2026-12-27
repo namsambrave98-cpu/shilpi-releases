@@ -1,23 +1,23 @@
-# Looks inside the BIM add-on zip of a finished run and says what unpacking it on Linux gives. Publishes nothing.
+# Tries the BIM add-on of a finished run on Windows, unpacked the way the setups now unpack it. Publishes nothing.
 name: BIM zip look
 on:
   push:
     branches: [fix/bim-modules]
-    paths: ['.github/workflows/bim-zip-look.yml']
+    paths: ['.github/workflows/bim-zip-look.yml', 'tools/ci/**']
 permissions:
   contents: read
   actions: read
 jobs:
-  look:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
+  engine:
+    runs-on: windows-2022
+    timeout-minutes: 20
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
-      - run: gh run download 51849845864 -R "$GITHUB_REPOSITORY" -n Shilpi-BIM-add-on -D addon
-      - run: python3 -I tools/release/list_addon.py addon/Shilpi-BIM-win-x64.zip
-      - run: |
-          mkdir x
-          rc=0; unzip -q addon/Shilpi-BIM-win-x64.zip -d x > unzip.log 2>&1 || rc=$?
-          echo "::notice title=unpacked::exit=$rc files=$(find x -type f | wc -l) under-modules=$(find x -path '*resources/modules/*' -type f | wc -l)%0A$(head -c 1200 unzip.log | tr '\n' ' ')"
+      - shell: bash
+        run: gh run download 51849845864 -R "$GITHUB_REPOSITORY" -n Shilpi-BIM-add-on -D addon
+      - shell: bash
+        run: python -I tools/release/unpack_addon.py addon/Shilpi-BIM-win-x64.zip bim
+      - shell: bash
+        run: PYTHONUTF8=1 python -I tools/ci/bim_engine_check.py bim
