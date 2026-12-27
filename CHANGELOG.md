@@ -39,6 +39,9 @@
 - Fixed: NetworkSrf sorts curves that meet at a pole, and says when it fitted a surface instead of building a grid.
 - Fixed: DraftAngleAnalysis measures from the construction plane (not world Z). It takes the two angles or one, and
   Direction=X, Y or Z. Zebra has Vertical, Thin, Thick or a number of stripes.
+- Fixed: `SendToLapin` no longer deletes your 3D originals or removes empty floors. Originals are hidden
+  (Show brings them back), one Undo takes the send back on both sides, and a list says what became a real BIM
+  element. Meshes and open surfaces are no longer sent. Not yet tried on a real PC.
 
 ## 0.5.1 (26 Dec 2026)
 - AI apps and `shilpi-cli` work on the BIM model too, through the same tools: `bim.*` in scripts runs any Lapin command,

@@ -63,6 +63,7 @@ bool App::bimReady() {
     if (bimProject_ != project_ || bimLoaded_ != doc_.bimModel()) {
       bim_->load(doc_.bimModel().get());
       bimProject_ = project_, bimLoaded_ = doc_.bimModel(), bimSaved_ = changedAt(bim_->workFile());
+      link::runBimOpen(bim_->engine(), doc_);
     }
     return true;
   } catch (const std::exception& e) {
@@ -90,6 +91,11 @@ bool App::bimPull() {
 
 void App::leaveLapin() {
   if (!lapin_ || !lapin_->running()) return;
+  if (bim_) try {
+      link::runBimLeave(bim_->engine(), doc_);
+    } catch (const std::exception& e) {
+      print(std::string("BIM: ") + e.what());
+    }
   bimPull();
   lapin_->hide();
 }

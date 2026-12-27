@@ -23,6 +23,7 @@ add_executable(akriti WIN32 MACOSX_BUNDLE
   src/sketch_screen.cpp
   src/sketch_workspace.cpp
   src/lapin_screen.cpp src/lapin_workspace.cpp src/bim_addon.cpp
+  src/bim_make_ui.cpp src/bim_family_ui.cpp src/draft/bim_layers.cpp
   src/onefile_app.cpp
   src/app.cpp
   src/points_edit.cpp

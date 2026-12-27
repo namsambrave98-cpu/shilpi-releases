@@ -410,7 +410,7 @@ class Script {
       throw ToolError(std::string(x.what()) + (hint.empty() ? ". find('bim ...') gives the commands" : ". Arguments: " + hint));
     }
   }
-  // SendToLapin is a command like the others, sent to the engine this script works with.
+  // A command that changes BIM is one like the others, sent to the engine this script works with.
   struct SendHooks {
     std::pair<std::function<int()>, std::function<void()>> before;
     SendHooks(int port, bool& touched, bool& dirty)
@@ -441,7 +441,7 @@ class Script {
     }
 
     std::optional<SendHooks> send;
-    if (def->name == "SendToLapin") send.emplace(bimForChange().port, bimTouched_, bimDirty_);
+    if (def->changesBim) send.emplace(bimForChange().port, bimTouched_, bimDirty_);
     const ObjectMap was = d.state().objects;
     d.clearSelection();
     std::vector<std::string> said;
