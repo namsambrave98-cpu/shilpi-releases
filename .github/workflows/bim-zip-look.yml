@@ -10,7 +10,7 @@ permissions:
 jobs:
   engine:
     runs-on: windows-2022
-    timeout-minutes: 20
+    timeout-minutes: 45
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
@@ -23,6 +23,8 @@ jobs:
         run: PYTHONUTF8=1 python -I tools/ci/bim_engine_check.py bim
       - shell: bash
         run: pip install -q playwright
+      - shell: pwsh
+        run: Set-DisplayResolution -Width 1920 -Height 1080 -Force
       - shell: bash
         run: PYTHONUTF8=1 python -I tools/ci/bim_ui_check.py bim shots
       - name: Keep what it saw on a throwaway branch

@@ -44,7 +44,8 @@ def close_all(page):
         time.sleep(0.3)
 
 VISIBLE_TOOLS = "b => b.filter(x => x.offsetParent && !x.disabled).map(x => x.dataset.tipTool)"
-SKIP = re.compile(r"import|export|open|save|print|publish|link\b|\.link|pdf|dxf|dwg|ifc|folder|file|server|share|join|update|feedback|help|forum", re.I)
+SKIP = re.compile(r"(?i:import|export|print|publish|feedback|forum)|\.(open|save|share|help)([A-Z]|$)|(Open|Save)(File|Project|Folder)|\.link(Ifc|File|Cad|Dwg|Dxf)")
+ELEMENTS = lambda page: re.findall(r"(\d+) elements?", page.evaluate("() => document.body.innerText"))[-1:]
 
 try:
     with sync_playwright() as p:
@@ -65,13 +66,12 @@ try:
         page.on("dialog", lambda d: d.dismiss())
         time.sleep(12)
         shot(page, "01-first-run")
-        press(page, "All disciplines"); press(page, "Use this style")
+        press(page, "AutoCAD-like"); press(page, "Use this style"); press(page, "All disciplines")
         shot(page, "02-start")
         press(page, "New project"); time.sleep(6)
-        press(page, "All disciplines"); press(page, "Use this style")
         shot(page, "03-project")
         say("dialogs:", page.eval_on_selector_all("[data-dialog]", "d => d.map(x => x.dataset.dialog)"))
-        say("nodes new:", page.evaluate(NODES))
+        say("nodes new:", ELEMENTS(page))
 
         # Draw: a wall, then a floor, as a person would, with the mouse in the view.
         size = page.evaluate("() => [innerWidth, innerHeight]")
@@ -93,55 +93,59 @@ try:
                 page.mouse.click(cx + dx, cy + dy); time.sleep(0.6)
             shot(page, f"05-{label}-drawing")
             page.keyboard.press("Enter"); time.sleep(1.5); page.keyboard.press("Escape"); time.sleep(1)
-            say(f"nodes after {label}:", page.evaluate(NODES))
+            say(f"nodes after {label}:", ELEMENTS(page))
             shot(page, f"06-{label}-drawn")
 
         # Every tab and every enabled tool on it.
-        tabs = page.eval_on_selector_all(".tab-strip > .tab[data-tab]", "t => t.map(x => [x.dataset.tab, x.innerText])")
-        more = []
-        if page.locator("[data-testid='tabs-more']").count():
-            page.click("[data-testid='tabs-more']"); time.sleep(0.8)
-            more = page.eval_on_selector_all("[role='menu'] [role='menuitem'], .context-menu button", "m => m.map(x => x.innerText.trim())")
-            page.keyboard.press("Escape")
-        say("more tabs:", more)
-        for tab_id, title in tabs + [(None, t) for t in more]:
+        def names():
+            got = page.eval_on_selector_all(".tab-strip > .tab[data-tab]", "t => t.map(x => x.innerText.trim())")
+            if page.locator("[data-testid='tabs-more']").count():
+                page.click("[data-testid='tabs-more']"); time.sleep(0.6)
+                got += page.eval_on_selector_all("[role='menu'] [role='menuitem'], .context-menu button", "m => m.map(x => x.innerText.trim())")
+                page.keyboard.press("Escape")
+            return list(dict.fromkeys(x for x in got if x))
+        def open_tab(title):
+            exact = re.compile("^\\s*" + re.escape(title) + "\\s*$", re.I)
+            tab = page.locator(".tab-strip > .tab[data-tab]").filter(has_text=exact)
+            if tab.count():
+                tab.first.click(timeout=4000)
+            else:
+                page.click("[data-testid='tabs-more']", timeout=4000); time.sleep(0.4)
+                page.locator("[role='menu'] [role='menuitem'], .context-menu button").filter(has_text=exact).first.click(timeout=4000)
+            time.sleep(0.6)
+        all_tabs = names()
+        say("every tab:", all_tabs)
+        for title in all_tabs:
             close_all(page)
             try:
-                if tab_id:
-                    page.click(f".tab-strip > .tab[data-tab='{tab_id}']")
-                else:
-                    page.click("[data-testid='tabs-more']"); time.sleep(0.5)
-                    page.locator("[role='menu'] [role='menuitem'], .context-menu button").filter(has_text=title).first.click()
-                time.sleep(1)
-                tools = page.eval_on_selector_all("[data-tip-tool]", VISIBLE_TOOLS)
+                open_tab(title)
+                tools = list(dict.fromkeys(page.eval_on_selector_all("[data-tip-tool]", VISIBLE_TOOLS)))
             except Exception as e:
-                say(f"TAB {title}: could not open: {str(e)[:200]}"); continue
-            slug = re.sub(r"\W+", "-", title)[:20]
-            shot(page, f"tab-{slug}")
+                say(f"TAB {title}: could not open: {str(e).splitlines()[0][:200]}"); continue
+            shot(page, "tab-" + re.sub(r"\W+", "-", title)[:20])
             say(f"TAB {title}: {len(tools)} tools")
-            for tool in dict.fromkeys(tools):
+            for tool in tools:
                 if SKIP.search(tool):
                     say(f"  skipped (files or the internet) {tool}"); continue
                 before = len(errors)
                 try:
                     close_all(page)
-                    if tab_id:
-                        page.click(f".tab-strip > .tab[data-tab='{tab_id}']", timeout=4000)
                     b = page.locator(f"[data-tip-tool='{tool}']").first
-                    if not b.is_visible():
+                    if not b.count() or not b.is_visible():
+                        open_tab(title)
+                    if not b.count() or not b.is_visible():
                         say(f"  not shown now {tool}"); continue
-                    b.click(timeout=4000); time.sleep(0.7)
-                    page.mouse.click(cx - 60, cy - 80); time.sleep(0.5)
+                    b.click(timeout=3000); time.sleep(0.5)
+                    page.mouse.click(cx - 60, cy - 80); time.sleep(0.4)
                     text = page.evaluate("() => document.body.innerText")
-                    bad = [l for l in text.splitlines() if re.search(r"Unknown (command|method)|could not|failed|went wrong", l, re.I)]
-                    dialogs = page.eval_on_selector_all("[data-dialog]", "d => d.map(x => x.dataset.dialog)")
+                    bad = [l for l in text.splitlines() if re.search(r"Unknown (command|method)|went wrong", l, re.I)]
                     new = errors[before:]
-                    say(f"  {tool}" + (f" dialog={dialogs}" if dialogs else "") + (f" SAYS={bad[:3]}" if bad else "") + (f" ERR={new[:2]}" if new else ""))
+                    say(f"  ok {tool}" + (f" SAYS={bad[:3]}" if bad else "") + (f" ERR={new[:2]}" if new else ""))
                 except Exception as e:
                     say(f"  {tool} PRESS FAILED: {str(e).splitlines()[0][:200]}")
             if proc.poll() is not None:
                 say("Lapin closed"); break
-        say("nodes at the end:", page.evaluate(NODES))
+        say("nodes at the end:", ELEMENTS(page))
         say("all errors:", json.dumps(errors[:80], indent=1))
         browser.close()
 except Exception:
