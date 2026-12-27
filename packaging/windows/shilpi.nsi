@@ -262,6 +262,10 @@ Section "Uninstall"
     ; The BIM add-on, put in by its own setup or downloaded.
     RMDir /r "$INSTDIR\bim"
     RMDir /r "$LOCALAPPDATA\Akriti\bim"
+    ; The BIM library, likewise.
+    RMDir /r "$INSTDIR\bim-library"
+    RMDir /r "$LOCALAPPDATA\Akriti\bim-library"
+    DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\ShilpiBIMLibrary"
     DeleteRegKey HKCU "${UNKEY}"
     DeleteRegKey HKCU "Software\${APP}"
     ; Downloaded updates go; settings and drawings stay.

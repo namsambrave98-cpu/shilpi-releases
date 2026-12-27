@@ -1,0 +1,14 @@
+{
+  "pack": "beams",
+  "title": "Shilpi beams",
+  "kind": "beam",
+  "source": "shilpi",
+  "items": [
+    {"name": "RCC beam 230 x 300", "section": {"kind": "rectangle", "width": 0.23, "depth": 0.3}, "refs": []},
+    {"name": "RCC beam 230 x 450", "section": {"kind": "rectangle", "width": 0.23, "depth": 0.45}, "refs": []},
+    {"name": "RCC beam 230 x 600", "section": {"kind": "rectangle", "width": 0.23, "depth": 0.6}, "refs": []},
+    {"name": "RCC beam 300 x 450", "section": {"kind": "rectangle", "width": 0.3, "depth": 0.45}, "refs": []},
+    {"name": "RCC beam 300 x 600", "section": {"kind": "rectangle", "width": 0.3, "depth": 0.6}, "refs": []},
+    {"name": "RCC beam 300 x 750", "section": {"kind": "rectangle", "width": 0.3, "depth": 0.75}, "refs": []}
+  ]
+}

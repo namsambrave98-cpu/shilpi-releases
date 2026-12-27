@@ -1,0 +1,19 @@
+{
+  "pack": "columns",
+  "title": "Shilpi columns",
+  "kind": "column",
+  "source": "shilpi",
+  "items": [
+    {"name": "RCC column 230 x 230", "section": {"kind": "rectangle", "width": 0.23, "depth": 0.23}, "refs": []},
+    {"name": "RCC column 230 x 300", "section": {"kind": "rectangle", "width": 0.23, "depth": 0.3}, "refs": []},
+    {"name": "RCC column 230 x 450", "section": {"kind": "rectangle", "width": 0.23, "depth": 0.45}, "refs": []},
+    {"name": "RCC column 300 x 300", "section": {"kind": "rectangle", "width": 0.3, "depth": 0.3}, "refs": []},
+    {"name": "RCC column 300 x 450", "section": {"kind": "rectangle", "width": 0.3, "depth": 0.45}, "refs": []},
+    {"name": "RCC column 300 x 600", "section": {"kind": "rectangle", "width": 0.3, "depth": 0.6}, "refs": []},
+    {"name": "RCC column 450 x 450", "section": {"kind": "rectangle", "width": 0.45, "depth": 0.45}, "refs": []},
+    {"name": "RCC column 600 x 600", "section": {"kind": "rectangle", "width": 0.6, "depth": 0.6}, "refs": []},
+    {"name": "RCC round column 300", "section": {"kind": "circle", "diameter": 0.3}, "refs": []},
+    {"name": "RCC round column 450", "section": {"kind": "circle", "diameter": 0.45}, "refs": []},
+    {"name": "RCC round column 600", "section": {"kind": "circle", "diameter": 0.6}, "refs": []}
+  ]
+}
