@@ -145,14 +145,14 @@ LibraryAdded addFromLibrary(LapinEngine& lapin, const std::string& folder, const
   const std::string name = "\"" + item.name + "\"";
   if (item.kind == LibraryItem::Kind::Profile) {  // a section, not a thing to place: column and beam types use it
     const json pack = readJson(inside(folder, item.file));
-    if (!pack.is_object() || !pack.contains("profiles")) throw std::runtime_error("its pack cannot be read");
-    json one = pack;
-    one["profiles"] = json::array();
-    for (auto& p : pack["profiles"])
-      if (text(p, "name") == item.key) one["profiles"].push_back(p);
-    if (one["profiles"].empty()) throw std::runtime_error("the library no longer lists it");
-    execute(lapin, "library.import", {{"text", one.dump()}, {"ext", "lapinprofiles"}});
-    return {false, name + " is in the project's profile libraries, for column, beam and steel types."};
+    if (!pack.is_object() || !pack.contains("profiles") || !pack["profiles"].is_array()) throw std::runtime_error("its pack cannot be read");
+    for (auto& p : pack["profiles"]) {
+      if (text(p, "name") != item.key) continue;
+      // Copied into the project, or the copy already there is kept.
+      execute(lapin, "profiles.use", {{"profile", p}, {"library", text(pack, "name")}, {"standard", text(pack, "standard")}});
+      return {false, name + " is in the project's profiles, for column, beam and steel types."};
+    }
+    throw std::runtime_error("the library no longer lists it");
   }
   std::string id;
   if (item.kind == LibraryItem::Kind::Model) {
