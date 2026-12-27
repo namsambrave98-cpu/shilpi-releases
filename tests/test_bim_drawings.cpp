@@ -152,8 +152,7 @@ TEST_CASE("layers to BIM and back with a real engine" * doctest::skip(std::geten
   sync.load(nullptr);
 
   Document doc;
-  std::vector<std::string> said;
-  auto say = [&](const std::string& m) { said.push_back(m), MESSAGE(m); };
+  auto say = [](const std::string& m) { MESSAGE(m); };
   auto run = [&](const std::string& line) { CommandSession::runLine(doc, line, Plane::worldXY(), say); };
   auto draw = [&](const std::string& layer, const std::string& line) {
     const ObjectId before = doc.objectCount() ? doc.objectIds().back() : 0;
