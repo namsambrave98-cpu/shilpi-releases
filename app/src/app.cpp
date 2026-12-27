@@ -15,6 +15,10 @@
 #include <akriti/trace.hpp>
 #include <akriti/leave.hpp>
 #include <akriti/link/lapin.hpp>
+#include <akriti/ai/bim.hpp>
+#include <cstdio>
+#include <cstdlib>
+#include <fstream>
 #include <akriti/ai/revit.hpp>
 #include <akriti/work.hpp>
 #include <akriti/mesh.hpp>
@@ -173,6 +177,20 @@ App::App(render::Gpu& gpu, GLFWwindow* window)
                       joinSides(onefile::Side::Model);
                       return said;
                     }});
+  // Temporary, for pictures only: a headless Lapin takes the place of the Windows BIM screen.
+  if (const char* e = std::getenv("SHILPI_DEMO_PORT")) {
+    static std::unique_ptr<link::BimSync> demo;
+    const int port = std::atoi(e);
+    link::setLapinHooks(
+        [this, port] {
+          if (!demo) {
+            demo = std::make_unique<link::BimSync>(link::LapinEngine::connect(port), "/tmp/demo/model.lapin");
+            demo->load(doc_.bimModel().get());
+          }
+          return port;
+        },
+        [this] { ai::bimTake(*demo, doc_); });
+  }
   setAnalysisDisplay([this](std::shared_ptr<Document> shown) { analysisDoc_ = std::move(shown), analysisAt_.reset(); });
   io::setDrawingReader([this](const std::string& path, draft::MemDb& db, std::string& why) { return draft_->readFile(path, db, why); });
   project_ = draft_->current().key;
@@ -750,6 +768,16 @@ bool App::lapinOn() const { return lapin_ && lapin_->installed(); }
 // ---- frame ------------------------------------------------------------------------------------
 
 void App::frame() {
+  if (const char* ctl = std::getenv("SHILPI_DEMO_CTL")) {
+    std::string line;
+    if (std::ifstream in(ctl); in) std::getline(in, line);
+    if (!line.empty()) {
+      std::remove(ctl);
+      std::fprintf(stderr, "demo: %s\n", line.c_str());
+      if (line == "count" || line == "make" || line == "close") bimLayersDemo(line);
+      else runCommands(line);
+    }
+  }
   iconLook();
   fps_ = ImGui::GetIO().Framerate;
   smooth_.picture(ImGui::GetIO().DeltaTime);

@@ -1,0 +1,55 @@
+# Temporary: pictures of the 2D to BIM steps. This branch is deleted afterwards.
+name: Demo pictures
+on:
+  push:
+    branches: [demo/bim-pictures]
+jobs:
+  pictures:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: 10.0.x }
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/ccache
+          key: demo-ccache-${{ github.sha }}
+          restore-keys: demo-ccache-
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libocct-foundation-dev libocct-modeling-data-dev \
+            libocct-modeling-algorithms-dev libocct-data-exchange-dev libocct-ocaf-dev libocct-visualization-dev \
+            libtbb-dev python3-dev pybind11-dev libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev \
+            libwayland-dev libxkbcommon-dev wayland-protocols mesa-vulkan-drivers xvfb libcurl4-openssl-dev libfontconfig-dev imagemagick ccache
+      - name: Start Lapin's engine
+        env:
+          CXXFLAGS: -Wno-error=stringop-overflow   # manifold under this runner's newer g++
+        run: |
+          git clone -q --filter=blob:none https://github.com/Ciuntuc-BIM-Studio/lapin "$RUNNER_TEMP/lapin"
+          cd "$RUNNER_TEMP/lapin"
+          git checkout -q "$(tr -d ' \r\n' < "$GITHUB_WORKSPACE/lapin-addon/PIN")"
+          # with the add-on's patches, so that Shilpi's own call (shilpi.place) is tried too
+          for p in "$GITHUB_WORKSPACE"/lapin-addon/patches/*.patch; do git apply --ignore-whitespace "$p"; done
+          echo "SHILPI_LAPIN_PATCHED=1" >> "$GITHUB_ENV"
+          dotnet build engine/Lapin.slnx -c Release -v q -nologo
+          node -e "import('./scripts/product.mjs').then(m => console.log(JSON.stringify(m.resolveProduct('.', 'lapin'))))" > product.json
+          nohup dotnet engine/src/Host/Lapin.Host/bin/Release/net10.0/Lapin.Host.dll --product product.json \
+            --modules-dir engine/artifacts/modules --user-dir "$RUNNER_TEMP/lapin-user" --port 47810 > "$RUNNER_TEMP/lapin.log" 2>&1 &
+          for i in $(seq 60); do curl -sf http://127.0.0.1:47810/health && break; sleep 1; done
+          curl -sf http://127.0.0.1:47810/health || { cat "$RUNNER_TEMP/lapin.log"; exit 1; }
+          # The same engine laid out as in the add-on, for the AI tools to start by themselves.
+          bim="$RUNNER_TEMP/shilpi-bim"
+          mkdir -p "$bim/resources/modules"
+          cp product.json "$bim/resources/product.json"
+          cp -r engine/artifacts/modules/. "$bim/resources/modules/"
+          printf '#!/bin/sh\nexec dotnet %s "$@"\n' "$PWD/engine/src/Host/Lapin.Host/bin/Release/net10.0/Lapin.Host.dll" > "$bim/lapin-host"
+          chmod +x "$bim/lapin-host"
+          echo "SHILPI_BIM=$bim" >> "$GITHUB_ENV"
+      - name: Configure
+        run: cmake --preset linux-x64 -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DCMAKE_C_COMPILER_LAUNCHER=ccache
+      - name: Build
+        run: cmake --build --preset linux-x64 --target akriti > build.log 2>&1 || { grep -E -m40 'error|FAILED|undefined' build.log; exit 1; }
+      - name: Take the pictures
+        run: demo/shoot.sh
