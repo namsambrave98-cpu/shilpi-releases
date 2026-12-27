@@ -21,7 +21,9 @@ step "draft L2B"; shot 2-window
 step count 20; shot 3-count
 step make 40; shot 4-made
 step close 5
-step "persona Model" 20; shot 5-model
+step "persona Model" 15
+step "MaxViewport" 10; shot 5-model
+step "Isometric" 15; shot 5b-model-iso
 step "persona Draft"
 step "draft ZOOM E"; shot 6-plan
 step "draft -LAYER OFF A-WALL,A-FLOOR,S-COLS,A-DOOR ~"; shot 7-plan-only
