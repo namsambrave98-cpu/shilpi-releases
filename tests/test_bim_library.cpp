@@ -9,6 +9,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <set>
 
 namespace {
 using json = nlohmann::json;
@@ -98,11 +99,12 @@ TEST_CASE("the BIM library: one item into a real engine, once" * doctest::skip(s
     return json::parse(engine->call("doc.execute", json{{"command", command}, {"args", args}}.dump()));
   };
   auto types = [&](const std::string& name) {
-    int n = 0;
+    std::set<std::string> ids;  // nodes() may list one twice (a change still on its way, and the answer)
     const json nodes = json::parse(engine->nodes());  // types.list would leave the imported model's type out
     for (auto& t : nodes)
-      if (t.contains("name") && t["name"].is_string() && t["name"] == name) ++n;
-    return n;
+      if (t.contains("name") && t["name"].is_string() && t["name"] == name) ids.insert(t.value("id", ""));
+    for (auto& id : ids) MESSAGE(name << ": " << id);
+    return int(ids.size());
   };
   // A pack written by this engine itself: two wall types, of which only the chosen one must arrive.
   engine->fresh();
