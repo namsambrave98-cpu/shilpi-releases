@@ -548,3 +548,24 @@ TEST_CASE("FlowAlongSrf takes a flat base drawn by two corners") {
   CHECK(b.min.x == doctest::Approx(21).epsilon(1e-3));
   CHECK(b.min.y == doctest::Approx(1).epsilon(1e-3));
 }
+
+TEST_CASE("FilletSrf can join the result, and FlowAlongSrf can keep heights upright") {
+  Document e;
+  run(e, "Plane -50,0 50,100");
+  run(e, "SrfPt 0,0,-50 0,100,-50 0,100,50 0,0,50");
+  run(e, "FilletSrf 30,50,0 0,50,30 5 Join=Yes");
+  REQUIRE(e.objectCount() == 1);
+  TopTools_IndexedMapOfShape faces;
+  TopExp::MapShapes(e.get(e.objectIds()[0])->shape, TopAbs_FACE, faces);
+  CHECK(faces.Extent() == 3);
+
+  Document d;
+  auto pin = run(d, "Line 5,5,0 5,5,2")[0];
+  auto base = run(d, "Plane 0,0 10,10")[0];
+  auto slope = run(d, "SrfPt 20,0,0 30,0,10 30,10,10 20,10,0")[0];
+  d.clearSelection();
+  run(d, "FlowAlongSrf " + ref(pin) + " enter " + ref(base) + " " + ref(slope) + " ConstrainNormal=Yes Copy=No enter");
+  const BBox b = geom::boundingBox(d.get(pin)->shape, true);
+  CHECK(b.size().x == doctest::Approx(0).epsilon(1e-3));
+  CHECK(b.size().z == doctest::Approx(2).epsilon(1e-3));
+}

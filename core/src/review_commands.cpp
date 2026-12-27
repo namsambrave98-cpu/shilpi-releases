@@ -407,7 +407,8 @@ void registerReviewCommands(CommandRegistry& r) {
     d.next = [base, target](const Answers& a) -> Next {
       const std::vector<Opt> how{xf::copyOption(false), rigid(), Opt::toggle("ReverseU", false, false).as("Turn round in U"),
                                  Opt::toggle("ReverseV", false, false).as("Turn round in V"), Opt::toggle("SwapUV", false, false).as("Exchange U and V"),
-                                 Opt::toggle("OtherSide", false, false).as("On the other side")};
+                                 Opt::toggle("OtherSide", false, false).as("On the other side"),
+                                 Opt::toggle("ConstrainNormal", false, false).as("Heights square to the construction plane")};
       const Opt flat = Opt::toggle("Plane", false, false).as("Draw a flat base");
       if (!a.has("obj")) return keyed(objs("Objects to flow"), "obj", how);
       if (a.on("Plane")) {
@@ -423,6 +424,7 @@ void registerReviewCommands(CommandRegistry& r) {
     addWarp(r, std::move(d), [](const Answers& a) {
       srf::SrfFlowOptions o;
       o.reverseU = a.on("ReverseU"), o.reverseV = a.on("ReverseV"), o.swap = a.on("SwapUV"), o.otherSide = a.on("OtherSide");
+      if (a.on("ConstrainNormal")) o.upright = a.cplane.normal();
       TopoDS_Shape from;
       if (a.on("Plane")) {   // a rectangle on the construction plane, from its lower left round
         const Vec3 p = a.point("c1"), d = a.point("c2") - p, x = a.cplane.xAxis, y = a.cplane.yAxis;

@@ -3,6 +3,8 @@
 ## Next
 - Fixed: a file inserted as a block or as objects keeps its real size when its unit is not the model's.
 - Added: `SplitFace` with `Isocurve` cuts one face along its own U or V lines through picked points.
+- Added: `FilletSrf` and `ChamferSrf` with `Join=Yes` give one joined surface.
+- Added: `FlowAlongSrf` with `ConstrainNormal=Yes` keeps heights square to the construction plane.
 - Added: `FlowAlongSrf` with `Plane=Yes` draws a flat base by two corners.
 - Added: `Insert` of a file has `IfNameTaken` (Rename, Replace, Keep) when a block already has its name.
 - Added: `Trim` with `Line` cuts at a line drawn there and then.
