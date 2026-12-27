@@ -94,7 +94,7 @@ set(AKRITI_TEST_LABEL "" CACHE STRING "for test copies only")
 set_source_files_properties(src/main.cpp PROPERTIES COMPILE_DEFINITIONS "AKRITI_TEST_LABEL=\"${AKRITI_TEST_LABEL}\"")
 # The version the app reports, and where it looks for a newer one (empty: it does not look).
 set(AKRITI_UPDATE_URL "" CACHE STRING "https address of the update list, latest.json")
-set_source_files_properties(src/update_ui.cpp PROPERTIES COMPILE_DEFINITIONS
+set_source_files_properties(src/update_ui.cpp src/bim_addon.cpp PROPERTIES COMPILE_DEFINITIONS
   "AKRITI_APP_VERSION=\"${AKRITI_APP_VERSION}\";AKRITI_UPDATE_URL=\"${AKRITI_UPDATE_URL}\"")
 target_link_libraries(akriti PRIVATE akriti::core akriti::ai akriti::link akriti::render akriti_imgui akriti::flags)
 target_include_directories(akriti PRIVATE ${stb_SOURCE_DIR})
