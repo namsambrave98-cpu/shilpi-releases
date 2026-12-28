@@ -486,7 +486,21 @@ ImVec4 App::dockedBars(ImVec4 at, float rightW) {
   bool gear = true;
   float right = at.z - rightW;
   const int count = int(l.groups.size());
-  for (Edge edge : {Edge::Top, Edge::Bottom, Edge::Left, Edge::Right})
+  for (Edge edge : {Edge::Top, Edge::Bottom, Edge::Left, Edge::Right}) {
+    // While sculpting on the new screen the brush families stand where the left toolbar does.
+    const float tools = edge == Edge::Left ? sculptColumnWidth() : 0;
+    if (tools > 0) {
+      const ImVec2 pos{at.x, at.y}, size{tools, at.w - at.y};
+      at.x += tools;
+      ImGui::SetNextWindowPos(pos);
+      ImGui::SetNextWindowSize(size);
+      ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {0, 0});
+      beginPinned("##sculpttools", nullptr, kDocked);
+      sculptColumn(pos, size);
+      ImGui::End();
+      ImGui::PopStyleVar();
+      continue;
+    }
     for (int g = 0; g < count && g < int(l.groups.size()); ++g) {
       const BarGroup group = l.groups[std::size_t(g)];
       if (group.edge != edge || (edge == Edge::Left && !leftBar_)) continue;
@@ -554,6 +568,7 @@ ImVec4 App::dockedBars(ImVec4 at, float rightW) {
       ImGui::End();
       ImGui::PopStyleVar(2);
     }
+  }
   barsView_ = {at.x, at.y, right, at.w};
   return {at.x, at.y, right + rightW, at.w};
 }

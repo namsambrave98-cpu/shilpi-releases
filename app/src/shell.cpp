@@ -719,7 +719,9 @@ void App::sidePanel(const ImVec2& pos, const ImVec2& size) {
     s.open = std::clamp(s.open, 0, int(s.panels.size()) - 1);
     if (!known(s.panels[std::size_t(s.open)])) s.open = int(std::find_if(s.panels.begin(), s.panels.end(), known) - s.panels.begin());
     const bool last = drawn || shown < 2;
-    const float h = last ? pos.y + size.y - y : std::floor(size.y * float(std::clamp(panelSplit_, 0.15, 0.85)));
+    // On the new sculpt screen its tools get most of the height.
+    const double split = sculptColumnWidth() > 0 && stacks_.size() > 1 && std::count(stacks_[1].panels.begin(), stacks_[1].panels.end(), "Sculpt") ? std::min(panelSplit_, 0.2) : panelSplit_;
+    const float h = last ? pos.y + size.y - y : std::floor(size.y * float(std::clamp(split, 0.15, 0.85)));
     const std::string open = s.panels[std::size_t(s.open)];
     ImGui::PushID(k);
     // The name, and a gear with what can be done with it.

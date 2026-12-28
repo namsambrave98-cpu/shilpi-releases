@@ -56,6 +56,9 @@ struct SculptSettings {
   float weldDistance = 0.01f;
   render::Clay clay = render::Clay::RedWax;
   bool polyframe = false, faceted = false;
+  bool newScreen = false;            // stage 6's layout, until the owner has seen it
+  int toolColumns = 1;               // its tool column: one or two wide
+  int familyPick[16] = {};           // the brush last used in each family
   bool lasso = false;                // hiding and box masks are drawn freehand
   bool selectFront = false;          // they take only what is turned towards the eye
   float groupAngle = 45, creaseAngle = 30;
@@ -108,6 +111,10 @@ struct SculptState {
   char layerName[48] = "";
   float layerValue = 1;              // a strength being dragged
   int layerDragged = -1;
+  int adjust = 0;                    // F: 1 the size is being dragged, Shift+F: 2 the strength
+  ImVec2 adjustFrom{0, 0};
+  float adjustWas = 0;
+  bool adjustMoved = false;
   bool gizmo = false;
   int gizmoHandle = -1;              // 0..2 move, 3..5 turn, 6..8 size along x y z, 9 size all round
   sculpt::V3 gizmoAt;

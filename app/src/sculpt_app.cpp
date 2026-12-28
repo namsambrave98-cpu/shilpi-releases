@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <cmath>
 #include <fstream>
+#include <span>
 #include <sstream>
 
 namespace ak::app {
@@ -143,7 +144,7 @@ bool App::sculptStart() {
   showPanel("Sculpt");
   // The brush wall goes in the other side panel, and that one shows it while sculpting.
   s.wallStack = -1;
-  if (stacks_.size() > 1) {
+  if (stacks_.size() > 1 && !s.set.newScreen) {
     const auto has = [&](std::size_t k, const char* n) { return std::count(stacks_[k].panels.begin(), stacks_[k].panels.end(), n) > 0; };
     const std::size_t settings = has(0, "Sculpt") ? 0 : 1;
     std::size_t wall = 1 - settings;
@@ -302,6 +303,12 @@ bool App::sculptIntercept(const std::string& line) {
     if (same(head, "LoadBrush")) return usePreset(st, *it), sculptStart(), true;
     st.presets.erase(it);
     writePresets(st);
+    return true;
+  }
+  if (same(head, "SculptNewScreen")) {
+    SculptSettings& set = sculptState().set;
+    set.newScreen = !set.newScreen;
+    print(set.newScreen ? "The new sculpt screen (start the sculpt again to see all of it)" : "Today's sculpt screen");
     return true;
   }
   if (same(head, "SculptSize")) return sculptState().set.size = std::clamp(number(60), 1.0f, 1000.0f), true;
@@ -778,6 +785,21 @@ bool App::sculptInput(ViewPanel& v, int index, bool hovered, double mx, double m
   }
   const float screenRadius = s.set.size * uiPx() * scale;
 
+  if (s.adjust && s.cursorView == index) {  // F or Shift+F: drag sideways; a click keeps it, Esc puts it back
+    const float dx = (io.MousePos.x - s.adjustFrom.x) / uiPx();
+    float& strength = s.set.intensity[int(s.set.brush)];
+    if (s.adjust == 1) s.set.size = std::clamp(s.adjustWas + dx, 1.0f, 1000.0f);
+    else strength = std::clamp(s.adjustWas + dx / 300, 0.0f, 1.0f);
+    s.adjustMoved = s.adjustMoved || std::abs(dx) > 3;
+    if (ImGui::IsKeyPressed(ImGuiKey_Escape, false) || ImGui::IsMouseClicked(ImGuiMouseButton_Right)) {
+      (s.adjust == 1 ? s.set.size : strength) = s.adjustWas;
+      s.adjust = 0;
+    } else if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) || (s.adjustMoved && !ImGui::IsKeyDown(ImGuiKey_F))) {
+      s.adjust = 0;
+    }
+    return true;
+  }
+
   if (s.gizmoHandle >= 0 && k.view == index) {
     const float now = gizmoValue(v, s, s.gizmoHandle, m, pw, ph);
     s.session->transform(gizmoMatrix(v, s, now));
@@ -994,7 +1016,15 @@ void App::sculptOverlay(ViewPanel& v, int index, ImDrawList* dl, ImVec2 p0, ImVe
   SculptSettings& set = s.set;
   ImGuiIO& io = ImGui::GetIO();
   const float u = uiPx();
-  if (s.cursorView == index) {
+  if (s.cursorView == index && s.adjust) {
+    const ImVec2 c = s.adjustFrom;
+    const float r = set.size * u, strength = set.intensity[int(set.brush)];
+    dl->AddCircle(c, r, IM_COL32(235, 130, 30, 230), 64, 1.5f * u);
+    if (s.adjust == 2) dl->AddCircleFilled(c, r * strength, IM_COL32(235, 130, 30, 70), 64);
+    char text[32];
+    std::snprintf(text, sizeof text, s.adjust == 1 ? "Size %.0f" : "Strength %.0f", s.adjust == 1 ? set.size : strength * 100);
+    dl->AddText({c.x - ImGui::CalcTextSize(text).x / 2, c.y - ImGui::GetFontSize() / 2}, IM_COL32(20, 20, 20, 255), text);
+  } else if (s.cursorView == index) {
     const ImVec2 c{p0.x + s.cursor.x / scale, p0.y + s.cursor.y / scale};
     const float r = set.size * u;
     const Brush b = io.KeyCtrl ? Brush::Mask : io.KeyShift ? Brush::Smooth : set.brush;
@@ -1143,6 +1173,78 @@ void App::sculptPanel() {
 
   auto run = [&](const char* line) { sculptIntercept(line); };
   const int b = int(set.brush);
+  const sculpt::Box3 box = s.session->box();
+  const float diagonal = std::max(box.diagonal(), 1e-6f);
+  auto pair = [&](const char* one, const char* first, const char* tip1, const char* two, const char* second, const char* tip2) {
+    if (ImGui::Button(one, {half, 0})) run(first);
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("%s", tip1);
+    if (!two) return;
+    ImGui::SameLine();
+    if (ImGui::Button(two, {half, 0})) run(second);
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("%s", tip2);
+  };
+
+  auto secSubdivisionBody = [&] {
+    // Levels, as ZBrush's SDiv: large forms below, detail above.
+    if (const int levels = s.session->levels(); levels > 1) {
+      int level = s.session->level();
+      ImGui::SetNextItemWidth(width);
+      if (ImGui::SliderInt("##sdiv", &level, 1, levels, ("SDiv level %d of " + std::to_string(levels)).c_str())) run(("SDivLevel " + std::to_string(level)).c_str());
+      if (ImGui::Button("Lower", {half, 0})) run("SDivLower");
+      if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("Shift+D over the view");
+      ImGui::SameLine();
+      if (ImGui::Button("Higher", {half, 0})) run("SDivHigher");
+      if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("D over the view");
+      if (ImGui::Button("Delete lower", {half, 0})) run("SDivDeleteLower");
+      ImGui::SameLine();
+      if (ImGui::Button("Delete higher", {half, 0})) run("SDivDeleteHigher");
+    }
+    if (ImGui::Button("Divide, four times the triangles (Ctrl+D)", {width, 0})) run("DivideMesh");
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("Adds a finer level. The coarser ones stay, and detail follows when they are changed.");
+    if (s.polycount <= 0) s.polycount = int(std::min<std::size_t>(s.session->triangles() * 2, 20000000));
+    ImGui::SetNextItemWidth(width);
+    ImGui::SliderInt("##count", &s.polycount, 1000, 20000000, "%d triangles", ImGuiSliderFlags_Logarithmic);
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("Ctrl+click to type a number");
+    if (ImGui::Button("Set triangle count", {width, 0})) run(("Polycount " + std::to_string(s.polycount)).c_str());
+  };
+  auto secDynameshBody = [&] {
+    ImGui::SetNextItemWidth(width);
+    ImGui::SliderInt("##res", &set.dynaResolution, 16, sculpt::kMaxResolution, "Resolution %d", ImGuiSliderFlags_Logarithmic);
+    {  // what it would come to, from the surface's area as it was when the mesh last changed
+      const std::uint64_t version = s.layer->version();
+      if (s.areaOf != version && !s.stroke.on) s.areaOf = version, s.area = s.session->surfaceArea();
+      const sculpt::V3 z = box.size();
+      const double cell = double(std::max({z.x, z.y, z.z, 1e-6f})) / set.dynaResolution, about = s.area / (cell * cell) * 3;
+      ImGui::TextDisabled(about > double(sculpt::kMaxTriangles) ? "About %s triangles: too many" : "About %s triangles", thousands(std::size_t(about)).c_str());
+    }
+    ImGui::Checkbox("Project detail back", &set.dynaProject);
+    ImGui::Checkbox("Keep sharp edges", &set.dynaSharp);
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("Edges stay exactly where they are. Off: they are rounded to the grid.");
+    if (set.dynaSharp) {
+      ImGui::SetNextItemWidth(width);
+      ImGui::SliderFloat("##sharp", &set.dynaAngle, 10, 90, "Sharper than %.0f degrees");
+    }
+    ImGui::Checkbox("Close holes", &set.dynaCloseHoles);
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("Off: an open surface stays open and its rim stays in place");
+    ImGui::SetNextItemWidth(width);
+    ImGui::SliderInt("##extra", &set.dynaExtra, 0, 100, set.dynaExtra ? "Extra detail %d" : "Extra detail off");
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("Adds smaller faces only where the new surface would leave the old one");
+    ImGui::Checkbox("Keep the detail as levels", &set.keepLevels);
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("DynaMesh, ZRemesher and Decimate make the coarse level; finer ones over it take the detail there was");
+    if (ImGui::Button("DynaMesh", {width, 0})) run("DynaMesh");
+  };
+  auto secZremesherBody = [&] {
+    ImGui::SetNextItemWidth(width);
+    ImGui::SliderInt("##faces", &set.remeshFaces, 500, 1000000, "Target faces %d", ImGuiSliderFlags_Logarithmic);
+    ImGui::Checkbox("Quads", &set.remeshQuads);
+    if (ImGui::Button("ZRemesher", {width, 0})) run("ZRemesher");
+  };
+  auto secDecimationBody = [&] {
+    ImGui::SetNextItemWidth(width);
+    ImGui::SliderFloat("##pct", &set.decimatePercent, 1, 90, "Keep %.0f %%");
+    if (ImGui::Button("Decimate", {width, 0})) run("DecimationMaster");
+  };
+  auto secBrush = [&] {
   if (ImGui::CollapsingHeader("Brush", ImGuiTreeNodeFlags_DefaultOpen)) {
     {
       const float side = 72 * u;
@@ -1166,6 +1268,8 @@ void App::sculptPanel() {
     ImGui::Checkbox("Pen pressure sets strength", &set.pressureIntensity);
     ImGui::Checkbox("Pen pressure sets size", &set.pressureSize);
   }
+  };
+  auto secStrokeFeel = [&] {
   if (ImGui::CollapsingHeader("Stroke feel")) {
     sculpt::BrushFeel& feel = set.feel[b];
     ImGui::SetNextItemWidth(width * 0.62f);
@@ -1197,6 +1301,8 @@ void App::sculptPanel() {
     ImGui::SliderFloat("Plane offset", &feel.planeOffset, -0.5f, 0.5f, "%.2f");
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Lifts or lowers the plane of the clay, scrape and flatten brushes");
   }
+  };
+  auto secSavedBrushes = [&] {
   if (ImGui::CollapsingHeader("Saved brushes")) {
     readPresets(s);
     ImGui::SetNextItemWidth(width * 0.62f);
@@ -1216,8 +1322,14 @@ void App::sculptPanel() {
       ImGui::PopID();
     }
   }
+  };
+  auto secAlpha = [&] {
   if (ImGui::CollapsingHeader("Alpha")) sculptAlphaGrid(width);
+  };
+  auto secStroke = [&] {
   if (ImGui::CollapsingHeader("Stroke")) sculptStrokeOptions();
+  };
+  auto secSymmetry = [&] {
   if (ImGui::CollapsingHeader("Symmetry", ImGuiTreeNodeFlags_DefaultOpen)) {
     ImGui::Checkbox("X", &set.symX);
     ImGui::SameLine();
@@ -1235,71 +1347,16 @@ void App::sculptPanel() {
     }
     ImGui::Checkbox("About the world origin", &set.worldCentre);
   }
+  };
+  auto secSculptrisPro = [&] {
   if (ImGui::CollapsingHeader("Sculptris Pro", ImGuiTreeNodeFlags_DefaultOpen)) {
     ImGui::Checkbox("Add detail under the brush", &set.dyntopo);
     ImGui::SetNextItemWidth(width);
     ImGui::SliderInt("##detail", &set.detail, 1, 10, "Detail %d");
     if (set.dyntopo && s.session->levels() > 1) ImGui::TextWrapped("Rests while the mesh has levels. Delete them to use it.");
   }
-  const sculpt::Box3 box = s.session->box();
-  const float diagonal = std::max(box.diagonal(), 1e-6f);
-  if (ImGui::CollapsingHeader("Geometry", ImGuiTreeNodeFlags_DefaultOpen)) {
-    // Levels, as ZBrush's SDiv: large forms below, detail above.
-    if (const int levels = s.session->levels(); levels > 1) {
-      int level = s.session->level();
-      ImGui::SetNextItemWidth(width);
-      if (ImGui::SliderInt("##sdiv", &level, 1, levels, ("SDiv level %d of " + std::to_string(levels)).c_str())) run(("SDivLevel " + std::to_string(level)).c_str());
-      if (ImGui::Button("Lower", {half, 0})) run("SDivLower");
-      if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("Shift+D over the view");
-      ImGui::SameLine();
-      if (ImGui::Button("Higher", {half, 0})) run("SDivHigher");
-      if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("D over the view");
-      if (ImGui::Button("Delete lower", {half, 0})) run("SDivDeleteLower");
-      ImGui::SameLine();
-      if (ImGui::Button("Delete higher", {half, 0})) run("SDivDeleteHigher");
-    }
-    if (ImGui::Button("Divide, four times the triangles (Ctrl+D)", {width, 0})) run("DivideMesh");
-    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("Adds a finer level. The coarser ones stay, and detail follows when they are changed.");
-    if (s.polycount <= 0) s.polycount = int(std::min<std::size_t>(s.session->triangles() * 2, 20000000));
-    ImGui::SetNextItemWidth(width);
-    ImGui::SliderInt("##count", &s.polycount, 1000, 20000000, "%d triangles", ImGuiSliderFlags_Logarithmic);
-    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("Ctrl+click to type a number");
-    if (ImGui::Button("Set triangle count", {width, 0})) run(("Polycount " + std::to_string(s.polycount)).c_str());
-    ImGui::Separator();
-    ImGui::SetNextItemWidth(width);
-    ImGui::SliderInt("##res", &set.dynaResolution, 16, sculpt::kMaxResolution, "Resolution %d", ImGuiSliderFlags_Logarithmic);
-    {  // what it would come to, from the surface's area as it was when the mesh last changed
-      const std::uint64_t version = s.layer->version();
-      if (s.areaOf != version && !s.stroke.on) s.areaOf = version, s.area = s.session->surfaceArea();
-      const sculpt::V3 z = box.size();
-      const double cell = double(std::max({z.x, z.y, z.z, 1e-6f})) / set.dynaResolution, about = s.area / (cell * cell) * 3;
-      ImGui::TextDisabled(about > double(sculpt::kMaxTriangles) ? "About %s triangles: too many" : "About %s triangles", thousands(std::size_t(about)).c_str());
-    }
-    ImGui::Checkbox("Project detail back", &set.dynaProject);
-    ImGui::Checkbox("Keep sharp edges", &set.dynaSharp);
-    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("Edges stay exactly where they are. Off: they are rounded to the grid.");
-    if (set.dynaSharp) {
-      ImGui::SetNextItemWidth(width);
-      ImGui::SliderFloat("##sharp", &set.dynaAngle, 10, 90, "Sharper than %.0f degrees");
-    }
-    ImGui::Checkbox("Close holes", &set.dynaCloseHoles);
-    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("Off: an open surface stays open and its rim stays in place");
-    ImGui::SetNextItemWidth(width);
-    ImGui::SliderInt("##extra", &set.dynaExtra, 0, 100, set.dynaExtra ? "Extra detail %d" : "Extra detail off");
-    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("Adds smaller faces only where the new surface would leave the old one");
-    ImGui::Checkbox("Keep the detail as levels", &set.keepLevels);
-    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("DynaMesh, ZRemesher and Decimate make the coarse level; finer ones over it take the detail there was");
-    if (ImGui::Button("DynaMesh", {width, 0})) run("DynaMesh");
-    ImGui::Separator();
-    ImGui::SetNextItemWidth(width);
-    ImGui::SliderInt("##faces", &set.remeshFaces, 500, 1000000, "Target faces %d", ImGuiSliderFlags_Logarithmic);
-    ImGui::Checkbox("Quads", &set.remeshQuads);
-    if (ImGui::Button("ZRemesher", {width, 0})) run("ZRemesher");
-    ImGui::Separator();
-    ImGui::SetNextItemWidth(width);
-    ImGui::SliderFloat("##pct", &set.decimatePercent, 1, 90, "Keep %.0f %%");
-    if (ImGui::Button("Decimate", {width, 0})) run("DecimationMaster");
-  }
+  };
+  auto secDeformation = [&] {
   if (ImGui::CollapsingHeader("Deformation")) {
     ImGui::TextDisabled("All points that are not masked");
     static const char* shown[] = {"Smooth", "Relax", "Inflate", "Polish", "Polish by features", "Sharpen", "Noise", "Bend", "Twist", "Taper", "Stretch"};
@@ -1326,12 +1383,16 @@ void App::sculptPanel() {
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("How far apart the bumps are, in model units; 0: a twentieth of the model");
     ImGui::Checkbox("Noise from the brush's alpha", &s.noiseAlpha);
   }
+  };
+  auto secGizmoAndProjection = [&] {
   if (ImGui::CollapsingHeader("Gizmo and projection")) {
     if (ImGui::Checkbox("Move gizmo", &s.gizmo)) s.gizmoSeen = std::size_t(-1);
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Arrows move, rings turn, boxes size. Masked points stay.");
     if (ImGui::Button("Project from other meshes", {width, 0})) sculptProject(0);
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Takes the shape of the other meshes shown, where they lie near");
   }
+  };
+  auto secMorphTarget = [&] {
   if (ImGui::CollapsingHeader("Morph target")) {
     if (ImGui::Button("Store", {width / 3 - 4 * u, 0})) s.session->storeMorph();
     ImGui::SameLine();
@@ -1342,6 +1403,8 @@ void App::sculptPanel() {
     ImGui::EndDisabled();
     ImGui::TextDisabled(s.session->hasMorph() ? "The Morph brush brings it back" : "No target stored");
   }
+  };
+  auto secLayers = [&] {
   if (ImGui::CollapsingHeader("Layers")) {
     ImGui::SetNextItemWidth(width * 0.62f);
     ImGui::InputTextWithHint("##layername", "Name", s.layerName, sizeof s.layerName);
@@ -1367,6 +1430,8 @@ void App::sculptPanel() {
     }
     if (layers.empty()) ImGui::TextDisabled("Sculpt into a layer to turn it down or off later");
   }
+  };
+  auto secThicknessAndOffset = [&] {
   if (ImGui::CollapsingHeader("Thickness and offset")) {
     if (s.offset == 0) s.offset = diagonal * 0.01f;
     if (s.wall == 0) s.wall = diagonal * 0.02f;
@@ -1397,6 +1462,8 @@ void App::sculptPanel() {
     ImGui::SetNextItemWidth(width);
     ImGui::SliderInt("##solidres", &s.solidResolution, 64, 512, "Accuracy %d");
   }
+  };
+  auto secHolesAndCaps = [&] {
   if (ImGui::CollapsingHeader("Holes and caps")) {
     const std::uint64_t version = s.layer->version();
     if (s.holesOf != version && !s.stroke.on) {
@@ -1456,6 +1523,8 @@ void App::sculptPanel() {
     ImGui::Checkbox("Cap the cut", &s.cutCap);
     if (ImGui::Button("Cut", {width, 0})) run("SculptCut");
   }
+  };
+  auto secModifyTopology = [&] {
   if (ImGui::CollapsingHeader("Modify topology")) {
     ImGui::RadioButton("Mirror X", &s.mirrorAxis, 0);
     ImGui::SameLine();
@@ -1486,6 +1555,8 @@ void App::sculptPanel() {
     if (ImGui::Button("Split to parts", {width, 0})) run("SplitToParts");
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("Ends the sculpt: each loose part becomes an object of its own");
   }
+  };
+  auto secRepair = [&] {
   if (ImGui::CollapsingHeader("Repair")) {
     if (ImGui::Button("Fix normals", {half, 0})) run("UnifyMeshNormals");
     ImGui::SameLine();
@@ -1493,14 +1564,8 @@ void App::sculptPanel() {
     if (ImGui::Button("Repair all", {width, 0})) run("MeshRepair");
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("Doubled faces, pinched points, normals, parts under 20 triangles, holes");
   }
-  auto pair = [&](const char* one, const char* first, const char* tip1, const char* two, const char* second, const char* tip2) {
-    if (ImGui::Button(one, {half, 0})) run(first);
-    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("%s", tip1);
-    if (!two) return;
-    ImGui::SameLine();
-    if (ImGui::Button(two, {half, 0})) run(second);
-    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("%s", tip2);
   };
+  auto secPolygroups = [&] {
   if (ImGui::CollapsingHeader("Polygroups")) {
     pair("Group visible", "GroupVisible", "All that is shown becomes one polygroup", "Group masked", "GroupMasked", "The masked faces become a polygroup");
     pair("Auto groups", "AutoGroups", "One polygroup for each loose part", "By creases", "GroupsByCreases", "The areas that creases bound");
@@ -1509,12 +1574,16 @@ void App::sculptPanel() {
     if (ImGui::Button("Group by normals", {width, 0})) run("GroupsByNormals");
     ImGui::TextDisabled("The PaintGroup brush paints them.\nPolyFrame (Shift+F) shows them.");
   }
+  };
+  auto secCreases = [&] {
   if (ImGui::CollapsingHeader("Creases")) {
     ImGui::SetNextItemWidth(width);
     ImGui::SliderFloat("##creaseangle", &set.creaseAngle, 1, 90, "Sharper than %.0f degrees");
     pair("Crease edges", "CreaseByAngle", "Keep these edges sharp", "Crease PG", "CreasePG", "Keep the borders of polygroups sharp");
     if (ImGui::Button("UnCrease all", {width, 0})) run("UnCreaseAll");
   }
+  };
+  auto secVisibility = [&] {
   if (ImGui::CollapsingHeader("Visibility")) {
     ImGui::TextDisabled("Ctrl+Shift+drag: show only that\nwith Alt: hide it");
     ImGui::Checkbox("Lasso", &set.lasso);
@@ -1525,6 +1594,8 @@ void App::sculptPanel() {
     if (ImGui::Button("Delete hidden", {width, 0})) run("DeleteHidden");
     if (const std::size_t n = s.session->hiddenTriangles()) ImGui::TextDisabled("%s triangles hidden", thousands(n).c_str());
   }
+  };
+  auto secMasking = [&] {
   if (ImGui::CollapsingHeader("Masking")) {
     ImGui::TextDisabled("Ctrl paints it, Ctrl+Alt takes it off.\nCtrl+drag from beside the mesh: a box");
     pair("Clear", "MaskClear", "Ctrl+click beside the mesh", "Mask all", "MaskAll", "Hold everything");
@@ -1534,11 +1605,45 @@ void App::sculptPanel() {
     pair("By smoothness", "MaskBySmoothness", "Hold the flat places", "Borders", "MaskBorders", "Hold the open edges");
     pair("Group borders", "MaskGroupBorders", "Hold where polygroups meet", "Creases", "MaskCreases", "Hold the creased edges");
   }
+  };
+  auto secMaterialAndLook = [&] {
   if (ImGui::CollapsingHeader("Material and look", ImGuiTreeNodeFlags_DefaultOpen)) {
     ImGui::Text("%s", render::clayName(set.clay));
     sculptMaterialGrid(width);
     ImGui::Checkbox("Polyframe, show the faces (Shift+F)", &set.polyframe);
     ImGui::Checkbox("Faceted", &set.faceted);
+  }
+  };
+  auto secGeometry = [&] {
+    if (ImGui::CollapsingHeader("Geometry", ImGuiTreeNodeFlags_DefaultOpen)) {
+      secSubdivisionBody();
+      ImGui::Separator();
+      secDynameshBody();
+      ImGui::Separator();
+      secZremesherBody();
+      ImGui::Separator();
+      secDecimationBody();
+    }
+  };
+  auto secSubdivision = [&] {
+    if (ImGui::CollapsingHeader("Subdivision", ImGuiTreeNodeFlags_DefaultOpen)) secSubdivisionBody();
+  };
+  auto secDynamesh = [&] {
+    if (ImGui::CollapsingHeader("DynaMesh")) secDynameshBody();
+  };
+  auto secZremesher = [&] {
+    if (ImGui::CollapsingHeader("ZRemesher")) secZremesherBody();
+  };
+  auto secDecimation = [&] {
+    if (ImGui::CollapsingHeader("Decimation")) secDecimationBody();
+  };
+  // The new screen keeps ZBrush's order.
+  const std::function<void()> today[] = {[&] { secBrush(); }, [&] { secStrokeFeel(); }, [&] { secSavedBrushes(); }, [&] { secAlpha(); }, [&] { secStroke(); }, [&] { secSymmetry(); }, [&] { secSculptrisPro(); }, [&] { secGeometry(); }, [&] { secDeformation(); }, [&] { secGizmoAndProjection(); }, [&] { secMorphTarget(); }, [&] { secLayers(); }, [&] { secThicknessAndOffset(); }, [&] { secHolesAndCaps(); }, [&] { secModifyTopology(); }, [&] { secRepair(); }, [&] { secPolygroups(); }, [&] { secCreases(); }, [&] { secVisibility(); }, [&] { secMasking(); }, [&] { secMaterialAndLook(); }};
+  const std::function<void()> ordered[] = {[&] { secBrush(); }, [&] { secStrokeFeel(); }, [&] { secSavedBrushes(); }, [&] { secAlpha(); }, [&] { secStroke(); }, [&] { secSymmetry(); }, [&] { secSubdivision(); }, [&] { secLayers(); }, [&] { secMorphTarget(); }, [&] { secDynamesh(); }, [&] { secSculptrisPro(); }, [&] { secZremesher(); }, [&] { secDecimation(); }, [&] { secModifyTopology(); }, [&] { secThicknessAndOffset(); }, [&] { secHolesAndCaps(); }, [&] { secPolygroups(); }, [&] { secCreases(); }, [&] { secVisibility(); }, [&] { secMasking(); }, [&] { secDeformation(); }, [&] { secGizmoAndProjection(); }, [&] { secRepair(); }, [&] { secMaterialAndLook(); }};
+  const std::span<const std::function<void()>> show = set.newScreen ? std::span<const std::function<void()>>(ordered) : std::span<const std::function<void()>>(today);
+  for (const auto& section : show) {
+    section();
+    if (!s.active()) return;  // the section ended the sculpt (Split to parts)
   }
   ImGui::Dummy({1, 8 * u});
 }

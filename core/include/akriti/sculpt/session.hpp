@@ -59,6 +59,19 @@ bool readPreset(const std::string& line, BrushPreset& out);    // false: not suc
 // RGBA, size * size, clear round the patch. Made on the spot, so no pictures are shipped.
 std::vector<std::uint8_t> brushPicture(Brush b, int size);
 
+// The brushes grouped as the tool column shows them, and the four kinds they come in, a colour each:
+// those that add, those that level, those that move and those that mask.
+struct BrushFamily {
+  std::string name;
+  std::vector<Brush> brushes;
+};
+const std::vector<BrushFamily>& brushFamilies();
+enum class BrushKind { Add, Level, Move, Mask };
+BrushKind brushKind(Brush b);
+std::array<std::uint8_t, 3> brushKindColour(BrushKind k);
+// The brush's icon: a small grey clay form with the stroke on it in the colour of its kind.
+std::vector<std::uint8_t> brushIcon(Brush b, int size);
+
 // A grey picture that shapes a brush stamp.
 struct Alpha {
   std::string name;

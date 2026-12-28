@@ -607,6 +607,8 @@ class App {
   void sculptAlphaGrid(float width);
   void sculptFrame();                              // once a frame
   void sculptProject(float distance);              // from the other meshes shown; 0: a distance is chosen
+  float sculptColumnWidth() const;                 // of the new screen's tool column; 0: none
+  void sculptColumn(ImVec2 pos, ImVec2 size);
   void propertiesPanel();
   void schedulePanel();
   void pythonPanel();

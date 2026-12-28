@@ -1263,3 +1263,51 @@ TEST_CASE("sculpt: a mesh takes the shape of another that lies near") {
   s.undo();
   CHECK(same(s.mesh().v, flat.v));
 }
+
+// ---- stage 6: brush families and icons -------------------------------------------------------------
+TEST_CASE("sculpt: every brush is in one family, and its icon carries the colour of its kind") {
+  std::vector<int> seen(std::size_t(sc::Brush::Count), 0);
+  for (const auto& family : sc::brushFamilies()) {
+    CHECK(!family.name.empty());
+    for (auto b : family.brushes) ++seen[std::size_t(b)];
+  }
+  for (std::size_t b = 0; b < seen.size(); ++b) {
+    CAPTURE(b);
+    CHECK(seen[b] == 1);
+  }
+  std::vector<std::vector<std::uint8_t>> all;
+  for (int b = 0; b < int(sc::Brush::Count); ++b) {
+    CAPTURE(sc::brushName(sc::Brush(b)));
+    all.push_back(sc::brushIcon(sc::Brush(b), 64));
+    REQUIRE(all.back().size() == 64 * 64 * 4);
+    // The stroke shows in the colour of the brush's kind; the rest of the form is grey.
+    const auto want = sc::brushKindColour(sc::brushKind(sc::Brush(b)));
+    int tinted = 0, grey = 0;
+    for (std::size_t p = 0; p < all.back().size(); p += 4) {
+      if (all.back()[p + 3] < 200) continue;
+      const float r = all.back()[p], g = all.back()[p + 1], bl = all.back()[p + 2], top = std::max({r, g, bl}), low = std::min({r, g, bl});
+      if (top - low < 0.12f * top) {
+        ++grey;
+        continue;
+      }
+      if (top < 30) continue;
+      // same hue: the chroma points the same way
+      const sc::V3 have = sc::V3{r - g, g - bl, bl - r}.normalized(), ask = sc::V3{want[0] - want[1], want[1] - want[2], want[2] - want[0]}.normalized();
+      tinted += have.dot(ask) > 0.9f;
+    }
+    CHECK(tinted > 40);
+    CHECK(grey > 300);
+  }
+  for (std::size_t i = 0; i < all.size(); ++i)
+    for (std::size_t j = i + 1; j < all.size(); ++j) {
+      CAPTURE(sc::brushName(sc::Brush(i)));
+      CAPTURE(sc::brushName(sc::Brush(j)));
+      int differ = 0;
+      for (std::size_t p = 0; p < all[i].size(); p += 4) {
+        int d = 0;
+        for (std::size_t k = 0; k < 4; ++k) d += std::abs(int(all[i][p + k]) - int(all[j][p + k]));
+        differ += d > 24;
+      }
+      CHECK(differ > 64 * 64 / 50);
+    }
+}

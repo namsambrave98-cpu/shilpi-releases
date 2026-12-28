@@ -968,6 +968,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `SaveBrush name, LoadBrush name, DeleteBrush name` | Keep the brush and its settings under a name |
 | `Deform form amount [X|Y|Z]` | Smooth, Relax, Inflate, Polish, PolishByFeatures, Sharpen, Noise, Bend, Twist, Taper or Stretch, -100..100, on all points not masked |
 | `SurfaceNoise amount [size]` | Noise over the surface, from the brush's alpha when it has one |
+| `SculptNewScreen` | Try the new sculpt screen (until it becomes the usual one) |
 | `SculptGizmo` | Arrows, rings and boxes that move, turn and size the points not masked |
 | `ProjectFrom [distance]` | Take the shape of the other meshes shown, where they lie near |
 | `MorphStore, MorphSwitch, MorphDelete` | Keep the shape to switch to or brush back towards (Morph brush) |
