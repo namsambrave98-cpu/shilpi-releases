@@ -24,7 +24,7 @@ env:
   # the "BIM add-on" run whose zip goes in; lapin-addon/ has not changed since it
   ADDON_RUN: '52208597957'
   # the run whose Revit reader is taken again (empty: compile it)
-  RVT_RUN: ''   # the reader was renamed with the program: compile it once, then put that run's number here
+  RVT_RUN: '52249995532'
   # what a copy up to 0.5.1 is told, as it cannot fetch a setup this large itself
   NOTES: Shilpi is now called Design Studio. Your files and settings stay. From 0.5.1 or older, download the setup from github.com/namsambrave98-cpu/shilpi-releases/releases and run it once.
   OMIT_SIZE: '1'
