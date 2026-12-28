@@ -51,14 +51,22 @@ void registerSculptCommands(CommandRegistry& r) {
                  sculpt::DynaMeshOptions opt;
                  opt.resolution = int(c.a().num("Resolution", 256));
                  opt.project = c.a().on("Project");
-                 if (opt.resolution < 16 || opt.resolution > 1024) throw GeometryError("Resolution goes from 16 to 1024");
+                 opt.keep.sharp = c.a().on("KeepSharpEdges");
+                 opt.keep.angle = float(c.a().num("SharperThan", 30));
+                 opt.closeHoles = c.a().on("CloseHoles");
+                 const double extra = c.a().num("ExtraDetail", 0);
+                 if (opt.resolution < 16 || opt.resolution > sculpt::kMaxResolution) throw GeometryError("Resolution goes from 16 to 4096");
+                 if (!(opt.keep.angle > 0 && opt.keep.angle < 180)) throw GeometryError("SharperThan goes from 0 to 180 degrees");
+                 if (!(extra >= 0 && extra <= 100)) throw GeometryError("ExtraDetail goes from 0 to 100");
+                 opt.detail = sculpt::extraDetail(float(extra));
                  const auto out = sculpt::dynamesh(sculpt::join(ptr), opt);
                  if (out.t.empty()) throw GeometryError("there is no volume to remake");
                  replaceMesh(c, ids.front(), sculpt::toMesh(out, o));
                  for (std::size_t i = 1; i < ids.size(); ++i) c.doc().remove(refObject(ids[i]));
                  say(c, out);
                }},
-              {Opt::number("Resolution", "256"), Opt::toggle("Project", true)}));
+              {Opt::number("Resolution", "256"), Opt::toggle("Project", true), Opt::toggle("KeepSharpEdges", true), Opt::number("SharperThan", "30"),
+               Opt::toggle("CloseHoles", false), Opt::number("ExtraDetail", "0")}));
   add(r, flow({"ZRemesher", {}, "Remesh to even quads that keep the form and its folds", "Mesh", Persona::All, {keyed(meshes(), "obj")},
                [](CommandContext& c) {
                  sculpt::RemeshOptions opt;
@@ -87,7 +95,7 @@ void registerSculptCommands(CommandRegistry& r) {
                [](CommandContext& c) {
                  const bool smooth = c.a().on("Smooth");
                  each(c, [&](const sculpt::TriMesh& m) {
-                   if (m.t.size() > 4000000) throw GeometryError("the mesh has too many triangles to divide again");
+                   if (m.t.size() * 4 > sculpt::kMaxTriangles) throw GeometryError("the mesh has too many triangles to divide again");
                    sculpt::TriMesh out = m;
                    sculpt::divide(out, smooth);
                    return out;

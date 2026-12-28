@@ -1,6 +1,11 @@
 # Changes
 
 ## Next
+- Sculpt: DynaMesh keeps sharp edges, creases and open rims exactly where they are, goes to resolution 4096, and closes
+  holes only when *Close holes* is on. *Extra detail* adds smaller faces where they are needed.
+- Sculpt: subdivision levels. Divide (Ctrl+D) adds one, D and Shift+D go up and down, and fine detail follows changes
+  made on a lower level. *Keep the detail as levels* does the same after DynaMesh, ZRemesher and Decimate.
+- Sculpt: offset keeps sharp edges sharp and always comes out watertight. Large meshes take about half the memory.
 - Added (Windows): the BIM library has a panel in the BIM screen (Library...). Search it or open a category, choose an
   item and press Place: it goes into the project and a click in the view puts it down. Only that item goes in.
 - Fixed: a file inserted as a block or as objects keeps its real size when its unit is not the model's.

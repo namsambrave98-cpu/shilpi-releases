@@ -47,8 +47,8 @@ Contributors: start with `CONTRIBUTING.md`.
   resolution 20, repair intersections; adaptive fitting, max 18 control points, tension 0.25, outliers
   0.5%; contour curvature sensitivity 70, separator sensitivity 60. Wrap also has Shuffle/Relax/Repair
   tools for editing the layout.
-- **Sculpt:** ZRemesher is simpler than ZBrush's, no subdivision levels, about 4 GB of memory for 5-6 M
-  triangles, never tried with a real pen.
+- **Sculpt:** plan and state in `docs/SCULPT_PLAN.md`. ZRemesher is simpler than ZBrush's; about 2 GB of memory for
+  5 M triangles and 6.3 GB for 21 M; never tried with a real pen.
 - **Nesting:** the Ribbons and Surfaces modes (`nesting_curves.cpp`, `docs/NESTING.md`) were tried on real jobs with
   their own test program only, on Linux x64. Never tried: the mode chooser on the Nesting screen, Windows, ARM64,
   and the full test suite since they were added. On about 500 strips, 8-minute runs differed by a third of a sheet

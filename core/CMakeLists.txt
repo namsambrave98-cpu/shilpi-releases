@@ -171,7 +171,12 @@ add_library(akriti_core
   src/sculpt/parallel.cpp
   src/sculpt/trimesh.cpp
   src/sculpt/topo.cpp
+  src/sculpt/divide.cpp
+  src/sculpt/voxel.cpp
+  src/sculpt/lines.cpp
   src/sculpt/dynamesh.cpp
+  src/sculpt/offset.cpp
+  src/sculpt/project.cpp
   src/sculpt/solid.cpp
   src/sculpt/preview.cpp
   src/sculpt/remesh.cpp

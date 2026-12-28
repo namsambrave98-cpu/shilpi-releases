@@ -166,8 +166,10 @@ void fillFlat(TriMesh& m, const std::vector<std::vector<int>>& loops, const V3& 
     // A cut there and back names a corner twice: give the second its own place in the list.
     earClip(ring, p, ids, faces);
   }
+  const std::size_t first = m.t.size();
   for (auto& f : faces) m.t.push_back(f);
-  if (!m.mate.empty()) m.mate.resize(m.t.size(), -1);
+  m.fit();
+  turnFlat(m, first);
 }
 
 }  // namespace
@@ -193,10 +195,16 @@ TriMesh thicken(const TriMesh& source, float thickness, int resolution) {
     if (masked) m.mask.push_back(m.mask[std::size_t(i)]);
   }
   if (m.mate.empty()) m.mate.assign(std::size_t(faces), -1);
+  m.fit();
   for (int i = 0; i < faces; ++i) {
     const Tri f = m.t[std::size_t(i)];
     m.t.push_back({f[0] + points, f[2] + points, f[1] + points});
     m.mate.push_back(m.mate[std::size_t(i)] < 0 ? -1 : m.mate[std::size_t(i)] + faces);
+    if (!m.group.empty()) m.group.push_back(m.group[std::size_t(i)]);
+    if (!m.crease.empty()) {
+      const int c = m.crease[std::size_t(i)];  // the same sides, met the other way round
+      m.crease.push_back(std::uint8_t(((c & 1) << 2) | (c & 2) | ((c >> 2) & 1)));
+    }
   }
   for (auto& [a, b] : rim) {
     const int f = int(m.t.size());
@@ -204,6 +212,7 @@ TriMesh thicken(const TriMesh& source, float thickness, int resolution) {
     m.t.push_back({b, a + points, b + points});
     m.mate.push_back(f + 1), m.mate.push_back(f);
   }
+  m.fit();
   return m;
 }
 
@@ -234,23 +243,33 @@ TriMesh planeCut(const TriMesh& source, int axis, float position, bool keepAbove
     }
     return k;
   };
+  m.fit();
   std::vector<Tri> kept;
+  std::vector<std::uint16_t> group;
+  std::vector<std::uint8_t> crease;
   kept.reserve(m.t.size());
-  for (const Tri f : m.t) {
-    int poly[4], n = 0;
+  for (std::size_t i = 0; i < m.t.size(); ++i) {
+    const Tri f = m.t[i];
+    int poly[4], from[4], n = 0;  // from: the side of f that runs on from this corner, or -1 along the cut
     bool above = false;
     for (int k = 0; k < 3; ++k) {
       const int a = f[k], b = f[(k + 1) % 3];
       const float da = d[std::size_t(a)], db = d[std::size_t(b)];
-      if (da >= 0) poly[n++] = a;
+      if (da >= 0) from[n] = da > 0 || db >= 0 ? k : -1, poly[n++] = a;
       if (da > 0) above = true;
-      if ((da > 0 && db < 0) || (da < 0 && db > 0)) poly[n++] = cutPoint(a, b);
+      if ((da > 0 && db < 0) || (da < 0 && db > 0)) from[n] = da < 0 ? k : -1, poly[n++] = cutPoint(a, b);
     }
     if (!above || n < 3) continue;
     kept.push_back({poly[0], poly[1], poly[2]});
     if (n == 4) kept.push_back({poly[0], poly[2], poly[3]});
+    auto bit = [&](int side, int to) { return side >= 0 && m.creased(i, side) ? 1 << to : 0; };
+    if (!m.group.empty()) group.insert(group.end(), std::size_t(n - 2), m.group[i]);
+    if (!m.crease.empty()) {
+      crease.push_back(std::uint8_t(bit(from[0], 0) | bit(from[1], 1) | (n == 3 ? bit(from[2], 2) : 0)));
+      if (n == 4) crease.push_back(std::uint8_t(bit(from[2], 1) | bit(from[3], 2)));
+    }
   }
-  m.t = std::move(kept);
+  m.t = std::move(kept), m.group = std::move(group), m.crease = std::move(crease);
   removeDegenerate(m);
   if (cap && !m.t.empty()) {
     std::vector<std::vector<int>> flat;

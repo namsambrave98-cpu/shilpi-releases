@@ -1,6 +1,7 @@
 // The brush session (session.hpp).
 #include <akriti/sculpt/session.hpp>
 
+#include "levels.hpp"
 #include "topo.hpp"
 
 #include <algorithm>
@@ -49,21 +50,36 @@ struct FaceSave {
   int f;
   Tri t;
   int mate, leaf;
+  std::uint16_t group = 0;
+  std::uint8_t crease = 0;
 };
 struct Raw {
   std::vector<V3> v;
   std::vector<float> mask;
   std::vector<Tri> t;
   std::vector<int> mate;
+  std::vector<std::uint16_t> group;
+  std::vector<std::uint8_t> crease;
 };
 struct Step {
+  // Edit: points and faces put back one by one. Whole: another mesh. Go: to another level. Divide: a new
+  // level. Cut: levels below or above taken away.
+  enum Kind { Edit, Whole, Go, Divide, Cut } kind = Edit;
   std::vector<VertSave> verts;
   std::vector<FaceSave> faces;
   std::unique_ptr<Raw> whole;
   bool topology = false;
+  Levels levels;                                 // Whole and Cut: those to put back
+  int level = 0;                                 // Go: where to
+  bool smooth = true;                            // Divide
+  std::vector<Levels::Above> usedUp;             // Go: what the way there used, last step last
+  std::vector<Levels::Below> usedDown;
   std::size_t bytes() const {
     std::size_t n = sizeof(Step) + verts.size() * sizeof(VertSave) + faces.size() * sizeof(FaceSave);
-    if (whole) n += whole->v.size() * 16 + whole->t.size() * 16;
+    if (whole) n += whole->v.size() * 16 + whole->t.size() * 19;
+    n += levels.bytes();
+    for (auto& a : usedUp) n += a.bytes();
+    for (auto& b : usedDown) n += (b.v.size() + b.arrive.size()) * sizeof(V3);
     return n;
   }
 };
@@ -124,6 +140,7 @@ struct Session::Impl : Topo::Hooks {
   std::vector<int> faceLeaf, faceSlot;
   std::uint64_t versions = 1, layout = 1;
   std::deque<Step> undo, redo;
+  Levels levels;
   int topologySteps = 0;
   std::size_t edits = 0;
 
@@ -157,16 +174,21 @@ struct Session::Impl : Topo::Hooks {
   void grow() {
     const std::size_t nv = tp.v.size();
     if (n.size() < nv) {
-      const std::size_t room = nv + nv / 8 + 64;
+      const std::size_t room = n.empty() ? nv : nv + nv / 8 + 64;  // room to grow only once it does
       n.resize(room), savedV.resize(room, 0), mark.resize(room, 0), accMark.resize(room, 0), acc.resize(room), wsum.resize(room),
-          wmax.resize(room), layerStamp.resize(room, 0), layerHeight.resize(room), layerOrigin.resize(room), layerNormal.resize(room),
-          pieceMark.resize(room, 0), pieceIndex.resize(room);
+          wmax.resize(room), pieceMark.resize(room, 0), pieceIndex.resize(room);
+      if (!layerStamp.empty()) needLayer();
     }
     const std::size_t nf = tp.t.size();
     if (faceLeaf.size() < nf) {
-      const std::size_t room = nf + nf / 8 + 64;
+      const std::size_t room = faceLeaf.empty() ? nf : nf + nf / 8 + 64;
       faceLeaf.resize(room, -1), faceSlot.resize(room, -1), savedF.resize(room, 0);
     }
+  }
+
+  void needLayer() {  // only the Layer brush asks for these
+    const std::size_t room = n.size();
+    layerStamp.resize(room, 0), layerHeight.resize(room), layerOrigin.resize(room), layerNormal.resize(room);
   }
 
   // ---- pieces
@@ -197,41 +219,87 @@ struct Session::Impl : Topo::Hooks {
     const Tri& t = tp.t[std::size_t(f)];
     return (tp.v[std::size_t(t[0])] + tp.v[std::size_t(t[1])] + tp.v[std::size_t(t[2])]) / 3.0f;
   }
-  // Cuts a run of faces in two until each is small enough, into new pieces.
-  void cut(std::vector<int>& faces, std::vector<V3>& centre, std::size_t from, std::size_t to, int into) {
-    std::vector<std::pair<std::size_t, std::size_t>> todo{{from, to}};
-    std::vector<int> order(faces.size());
-    std::iota(order.begin(), order.end(), 0);
-    bool first = true;
-    while (!todo.empty()) {
-      auto [a, b] = todo.back();
-      todo.pop_back();
-      if (b - a <= std::size_t(kLeaf)) {
-        const int leaf = first && into >= 0 ? into : int(leaves.size());
-        if (leaf == int(leaves.size())) leaves.emplace_back();
-        first = false;
-        for (std::size_t i = a; i < b; ++i) addToLeaf(faces[std::size_t(order[i])], leaf);
-        continue;
-      }
+  // Cuts a run of faces in two until each part is small enough; each part becomes a piece. The first one
+  // goes into `into` when that is given.
+  struct Item {
+    V3 centre;
+    int face;
+  };
+  std::vector<Item> itemsOf(const std::vector<int>& faces) const {
+    std::vector<Item> items(faces.size());
+    parallelFor(faces.size(), 50000, [&](std::size_t a, std::size_t b) {
+      for (std::size_t i = a; i < b; ++i) items[i] = {centreOf(faces[i]), faces[i]};
+    });
+    return items;
+  }
+  void cut(std::vector<Item> items, int into) {
+    using Run = std::pair<std::size_t, std::size_t>;
+    auto halve = [&](const Run& r) {
       Box3 c;
-      for (std::size_t i = a; i < b; ++i) c.add(centre[std::size_t(order[i])]);
+      for (std::size_t i = r.first; i < r.second; ++i) c.add(items[i].centre);
       const V3 z = c.size();
       const int ax = z.x >= z.y && z.x >= z.z ? 0 : z.y >= z.z ? 1 : 2;
-      const std::size_t mid = (a + b) / 2;
-      std::nth_element(order.begin() + std::ptrdiff_t(a), order.begin() + std::ptrdiff_t(mid), order.begin() + std::ptrdiff_t(b),
-                       [&](int x, int y) { return centre[std::size_t(x)][ax] < centre[std::size_t(y)][ax]; });
-      todo.push_back({mid, b}), todo.push_back({a, mid});
+      const std::size_t mid = (r.first + r.second) / 2;
+      const auto at = [&](std::size_t i) { return items.begin() + std::ptrdiff_t(i); };
+      std::nth_element(at(r.first), at(mid), at(r.second), [ax](const Item& x, const Item& y) { return x.centre[ax] < y.centre[ax]; });
+      return mid;
+    };
+    // The large runs are halved all at the same time, then each is cut up by itself.
+    std::vector<Run> runs{{0, items.size()}};
+    for (int round = 0; round < 6 && items.size() > 100000; ++round) {
+      std::vector<Run> next(runs.size() * 2);
+      parallelFor(runs.size(), 1, [&](std::size_t a, std::size_t b) {
+        for (std::size_t i = a; i < b; ++i) {
+          const std::size_t mid = halve(runs[i]);
+          next[i * 2] = {runs[i].first, mid}, next[i * 2 + 1] = {mid, runs[i].second};
+        }
+      });
+      runs = std::move(next);
     }
+    std::vector<std::vector<Run>> small(runs.size());
+    parallelFor(runs.size(), 1, [&](std::size_t a, std::size_t b) {
+      for (std::size_t i = a; i < b; ++i) {
+        std::vector<Run> todo{runs[i]};
+        while (!todo.empty()) {
+          const Run r = todo.back();
+          todo.pop_back();
+          if (r.second - r.first <= std::size_t(kLeaf)) {
+            small[i].push_back(r);
+            continue;
+          }
+          const std::size_t mid = halve(r);
+          todo.push_back({mid, r.second}), todo.push_back({r.first, mid});
+        }
+      }
+    });
+    std::vector<std::pair<int, Run>> made;
+    for (auto& list : small)
+      for (const Run& r : list) {
+        if (into < 0) into = int(leaves.size()), leaves.emplace_back();
+        made.push_back({into, r});
+        into = -1;
+      }
+    parallelFor(made.size(), 16, [&](std::size_t a, std::size_t b) {
+      for (std::size_t k = a; k < b; ++k) {
+        auto& list = leaves[std::size_t(made[k].first)].faces;
+        list.reserve(list.size() + made[k].second.second - made[k].second.first);
+        for (std::size_t i = made[k].second.first; i < made[k].second.second; ++i) {
+          const std::size_t f = std::size_t(items[i].face);
+          faceLeaf[f] = made[k].first, faceSlot[f] = int(list.size());
+          list.push_back(items[i].face);
+        }
+      }
+    });
+    for (auto& [leaf, r] : made) touch(leaf);
   }
   void buildLeaves() {
     leaves.clear();
-    faceLeaf.assign(faceLeaf.size(), -1);
+    std::fill(faceLeaf.begin(), faceLeaf.end(), -1);
     std::vector<int> faces;
+    faces.reserve(tp.faces());
     for (std::size_t f = 0; f < tp.t.size(); ++f)
       if (tp.alive(int(f))) faces.push_back(int(f));
-    std::vector<V3> centre(faces.size());
-    for (std::size_t i = 0; i < faces.size(); ++i) centre[i] = centreOf(faces[i]);
-    cut(faces, centre, 0, faces.size(), -1);
+    cut(itemsOf(faces), -1);
     ++layout;
     refit();
   }
@@ -242,9 +310,7 @@ struct Session::Impl : Topo::Hooks {
       std::vector<int> faces = std::move(leaves[l].faces);
       leaves[l].faces.clear();
       for (int f : faces) faceLeaf[std::size_t(f)] = -1;
-      std::vector<V3> centre(faces.size());
-      for (std::size_t i = 0; i < faces.size(); ++i) centre[i] = centreOf(faces[i]);
-      cut(faces, centre, 0, faces.size(), int(l));
+      cut(itemsOf(faces), int(l));
       touch(int(l));
     }
     refit();
@@ -296,7 +362,7 @@ struct Session::Impl : Topo::Hooks {
     grow();
     if (stroking && savedF[std::size_t(f)] != stroke) {
       savedF[std::size_t(f)] = stroke;
-      step.faces.push_back({f, tp.t[std::size_t(f)], tp.mate[std::size_t(f)], faceLeaf[std::size_t(f)]});
+      step.faces.push_back({f, tp.t[std::size_t(f)], tp.mate[std::size_t(f)], faceLeaf[std::size_t(f)], tp.group[std::size_t(f)], tp.crease[std::size_t(f)]});
     }
     touch(faceLeaf[std::size_t(f)]);
   }
@@ -314,7 +380,7 @@ struct Session::Impl : Topo::Hooks {
   void bornVert(int p) override {
     grow();
     savedV[std::size_t(p)] = stroke;  // new in this stroke: nothing to go back to
-    layerStamp[std::size_t(p)] = 0;
+    if (!layerStamp.empty()) layerStamp[std::size_t(p)] = 0;
     n[std::size_t(p)] = {};
   }
   void died(int f) override {
@@ -592,6 +658,7 @@ struct Session::Impl : Topo::Hooks {
       for (const Turn& T : turn) refine(T.point(d.centre, sym.centre), r, detail.edge);
     }
     if (b == Brush::Smooth) return smoothStamp(d, r, I);
+    if (b == Brush::Layer) needLayer();
     ++accPass;
     accList.clear();
     const float sign = brush.subtract ? -1.0f : 1.0f;
@@ -674,20 +741,93 @@ struct Session::Impl : Topo::Hooks {
   }
   int lostTopology = 0;
   std::unique_ptr<Raw> raw() const {
-    return std::make_unique<Raw>(Raw{tp.v, tp.mask, tp.t, tp.mate});
+    return std::make_unique<Raw>(Raw{tp.v, tp.mask, tp.t, tp.mate, tp.group, tp.crease});
   }
   void load(Raw&& r) {
     tp.v = std::move(r.v), tp.mask = std::move(r.mask), tp.t = std::move(r.t), tp.mate = std::move(r.mate);
+    tp.group = std::move(r.group), tp.crease = std::move(r.crease);
     tp.rebuildFans();
+    shrink();
     grow();
     buildLeaves();
     allNormals();
   }
+  // After a much smaller mesh took the place of a large one, the lists let the memory go.
+  void shrink() {
+    if (n.size() > tp.v.size() * 2 + 100000) {
+      auto drop = [](auto& list) { std::remove_reference_t<decltype(list)>().swap(list); };
+      drop(n), drop(savedV), drop(mark), drop(accMark), drop(acc), drop(wsum), drop(wmax), drop(pieceMark), drop(pieceIndex);
+      drop(layerStamp), drop(layerHeight), drop(layerOrigin), drop(layerNormal);
+      drop(faceLeaf), drop(faceSlot), drop(savedF);
+    }
+  }
+
+  // ---- levels
+  bool gaps() const { return tp.faces() != tp.t.size(); }
+  // The mesh out of the session's hands and back; its lists stay as long as they were.
+  TriMesh take() {
+    TriMesh m;
+    auto used = [](auto& list) { return std::any_of(list.begin(), list.end(), [](auto x) { return x != 0; }); };
+    m.v = std::move(tp.v), m.t = std::move(tp.t);
+    if (used(tp.mask)) m.mask = std::move(tp.mask);
+    if (std::any_of(tp.mate.begin(), tp.mate.end(), [](int x) { return x >= 0; })) m.mate = std::move(tp.mate);
+    if (used(tp.group)) m.group = std::move(tp.group);
+    if (used(tp.crease)) m.crease = std::move(tp.crease);
+    return m;
+  }
+  void give(TriMesh&& m) {
+    Raw r{std::move(m.v), std::move(m.mask), std::move(m.t), std::move(m.mate), std::move(m.group), std::move(m.crease)};
+    r.mask.resize(r.v.size(), 0), r.mate.resize(r.t.size(), -1), r.group.resize(r.t.size(), 0), r.crease.resize(r.t.size(), 0);
+    load(std::move(r));
+  }
+  // Notes in `s` what each way uses up, and puts back what the other way did.
+  void go(int level, Step& s) {
+    TriMesh m = take();
+    while (levels.level() < level) {
+      s.usedUp.push_back(levels.up(m));
+      if (s.usedDown.empty()) continue;
+      if (!s.usedDown.back().v.empty()) levels.below.back() = std::move(s.usedDown.back());
+      s.usedDown.pop_back();
+    }
+    while (levels.level() > level) {
+      s.usedDown.push_back(levels.down(m));
+      if (s.usedUp.empty()) continue;
+      if (!s.usedUp.back().v.empty()) levels.above.back() = std::move(s.usedUp.back());
+      s.usedUp.pop_back();
+    }
+    give(std::move(m));
+  }
+  void done(Step&& s) {
+    s.topology = true;
+    ++topologySteps, ++edits;
+    undo.push_back(std::move(s));
+    redo.clear();
+    trim();
+  }
   void swapWith(Step& s) {
-    if (s.whole) {
+    if (s.kind == Step::Whole) {
       auto now = raw();
       load(std::move(*s.whole));
       s.whole = std::move(now);
+      std::swap(levels, s.levels);
+      return;
+    }
+    if (s.kind == Step::Go) {
+      const int from = levels.level();
+      go(s.level, s);
+      s.level = from;
+      return;
+    }
+    if (s.kind == Step::Divide) {
+      TriMesh m = take();
+      if (s.level) levels.divide(m, s.smooth);
+      else levels.down(m), levels.above.pop_back();
+      s.level = !s.level;
+      give(std::move(m));
+      return;
+    }
+    if (s.kind == Step::Cut) {
+      std::swap(levels, s.levels);
       return;
     }
     std::vector<int> points;
@@ -698,11 +838,11 @@ struct Session::Impl : Topo::Hooks {
       for (int f : tp.fan(v.i)) touch(faceLeaf[std::size_t(f)]);
     }
     for (auto& f : s.faces) {
-      const FaceSave now{f.f, tp.t[std::size_t(f.f)], tp.mate[std::size_t(f.f)], faceLeaf[std::size_t(f.f)]};
+      const FaceSave now{f.f, tp.t[std::size_t(f.f)], tp.mate[std::size_t(f.f)], faceLeaf[std::size_t(f.f)], tp.group[std::size_t(f.f)], tp.crease[std::size_t(f.f)]};
       for (int p : now.t)
         if (p >= 0) points.push_back(p);
       removeFromLeaf(f.f);
-      tp.put(f.f, f.t, f.mate);
+      tp.put(f.f, f.t, f.mate, f.group, f.crease);
       if (f.t[0] >= 0) addToLeaf(f.f, f.leaf >= 0 ? f.leaf : std::max(now.leaf, 0));
       for (int p : f.t)
         if (p >= 0) points.push_back(p);
@@ -786,6 +926,7 @@ V3 Session::normalAt(const V3& p, float radius, const V3& view) const {
 void Session::beginStroke(const BrushSettings& s, const Symmetry& sym, const Detail& detail) {
   if (d_->stroking) endStroke();
   d_->brush = s, d_->sym = sym, d_->detail = detail;
+  if (d_->levels.count() > 1) d_->detail.on = false;  // the levels stand on these faces
   d_->turn = turns(sym);
   d_->step = {};
   d_->stroking = true;
@@ -854,16 +995,102 @@ TriMesh Session::mesh() const { return d_->tp.store(); }
 void Session::replace(const TriMesh& m) {
   endStroke();
   Step s;
+  s.kind = Step::Whole;
   s.whole = d_->raw();
-  s.topology = true;
-  Raw r{m.v, m.mask, m.t, m.mate};
-  r.mask.resize(r.v.size(), 0), r.mate.resize(r.t.size(), -1);
-  d_->load(std::move(r));
-  ++d_->topologySteps;
-  d_->undo.push_back(std::move(s));
-  d_->redo.clear();
-  ++d_->edits;
-  d_->trim();
+  std::swap(s.levels, d_->levels);
+  d_->give(TriMesh(m));
+  d_->done(std::move(s));
+}
+
+int Session::level() const { return d_->levels.level() + 1; }
+int Session::levels() const { return d_->levels.count(); }
+
+bool Session::divide(bool smooth) {
+  endStroke();
+  Levels& l = d_->levels;
+  if (!l.above.empty() || d_->tp.faces() * 4 > kMaxTriangles) return false;
+  Step s;
+  s.smooth = smooth;
+  if (d_->gaps()) {  // the gaps go first, and undo has to bring them back
+    s.kind = Step::Whole;
+    s.whole = d_->raw();
+    s.levels = l;
+    TriMesh m = d_->tp.store();
+    l.divide(m, smooth);
+    d_->give(std::move(m));
+  } else {
+    s.kind = Step::Divide;
+    TriMesh m = d_->take();
+    l.divide(m, smooth);
+    d_->give(std::move(m));
+  }
+  d_->done(std::move(s));
+  return true;
+}
+
+bool Session::goTo(int level) {
+  endStroke();
+  const int to = level - 1, from = d_->levels.level();
+  if (to < 0 || to >= d_->levels.count() || to == from) return false;
+  Step s;
+  s.kind = Step::Go;
+  s.level = from;
+  d_->go(to, s);
+  d_->done(std::move(s));
+  return true;
+}
+
+bool Session::deleteLower() {
+  endStroke();
+  if (d_->levels.below.empty()) return false;
+  Step s;
+  s.kind = Step::Cut;
+  s.levels = d_->levels;
+  d_->levels.below.clear();
+  d_->done(std::move(s));
+  return true;
+}
+
+bool Session::deleteHigher() {
+  endStroke();
+  if (d_->levels.above.empty()) return false;
+  Step s;
+  s.kind = Step::Cut;
+  s.levels = d_->levels;
+  d_->levels.above.clear();
+  d_->done(std::move(s));
+  return true;
+}
+
+TriMesh Session::finest() const {
+  if (d_->levels.above.empty()) return mesh();
+  TriMesh m{d_->tp.v, d_->tp.t, d_->tp.mask, d_->tp.mate, d_->tp.group, d_->tp.crease};
+  Levels l;
+  l.above = d_->levels.above;
+  while (!l.above.empty()) l.up(m), l.below.clear();
+  return m;
+}
+
+void Session::replaceAndRelevel(const TriMesh& base) {
+  endStroke();
+  Levels made;
+  TriMesh m = relevel(base, finest(), made);
+  Step s;
+  s.kind = Step::Whole;
+  s.whole = d_->raw();
+  s.levels = std::move(d_->levels);
+  d_->levels = std::move(made);
+  d_->give(std::move(m));
+  d_->done(std::move(s));
+}
+
+std::size_t Session::bytes() const {
+  const auto& d = *d_;
+  std::size_t n = d.n.size() * 52 + d.layerStamp.size() * 32 + d.faceLeaf.size() * 12 + d.tp.bytes() + d.levels.bytes();
+  for (auto& l : d.leaves) n += sizeof(Leaf) + l.faces.capacity() * 4;
+  for (auto& s : d.undo) n += s.bytes();
+  for (auto& s : d.redo) n += s.bytes();
+  return n;
 }
 
 bool Session::sameTopology() const { return d_->topologySteps == 0; }
@@ -885,6 +1112,15 @@ Box3 Session::box() const {
   for (const Leaf& l : d_->leaves)
     if (!l.faces.empty()) b.add(l.box);
   return b;
+}
+
+double Session::surfaceArea() const {
+  std::vector<double> part(d_->leaves.size(), 0);
+  parallelFor(part.size(), 16, [&](std::size_t a, std::size_t b) {
+    for (std::size_t i = a; i < b; ++i)
+      for (int f : d_->leaves[i].faces) part[i] += d_->tp.normal(f).length() / 2;
+  });
+  return std::accumulate(part.begin(), part.end(), 0.0);
 }
 
 float Session::meanEdge() const {
@@ -960,21 +1196,42 @@ void Session::fillPiece(std::size_t i, Piece& out, bool lines) const {
   std::uint32_t count = 0;
   for (int f : l.faces) {
     const Tri& t = d_->tp.t[std::size_t(f)];
+    const V3 nf = d_->tp.normal(f).normalized();
+    std::uint32_t own[3];
+    int k = 0;
     for (int p : t) {
+      // Beside a sharp edge between even faces the shading does not run round the corner.
+      if (d_->n[std::size_t(p)].dot(nf) < 0.995f && nf.length2() > 0) {
+        V3 sum, plain;
+        float faces = 0;
+        bool edge = false;
+        for (int g : d_->tp.fan(p)) {
+          const V3 raw = d_->tp.normal(g), u = raw.normalized();
+          if (u.dot(nf) > 0.8f) sum += raw, plain += u, faces += 1;
+          else edge = true;
+        }
+        if (edge && plain.length() > 0.985f * faces) {
+          const V3 v = d_->tp.v[std::size_t(p)];
+          sum = sum.normalized();
+          out.verts.insert(out.verts.end(), {v.x, v.y, v.z, sum.x, sum.y, sum.z, d_->tp.mask[std::size_t(p)]});
+          out.faces.push_back(own[k++] = count++);
+          continue;
+        }
+      }
       if (d_->pieceMark[std::size_t(p)] != pass) {
         d_->pieceMark[std::size_t(p)] = pass;
         d_->pieceIndex[std::size_t(p)] = count++;
         const V3 v = d_->tp.v[std::size_t(p)], nn = d_->n[std::size_t(p)];
         out.verts.insert(out.verts.end(), {v.x, v.y, v.z, nn.x, nn.y, nn.z, d_->tp.mask[std::size_t(p)]});
       }
-      out.faces.push_back(d_->pieceIndex[std::size_t(p)]);
+      out.faces.push_back(own[k++] = d_->pieceIndex[std::size_t(p)]);
     }
     if (lines) {
       const int g = d_->tp.mate[std::size_t(f)];
-      for (int k = 0; k < 3; ++k) {
+      for (k = 0; k < 3; ++k) {
         const int a = t[k], b = t[(k + 1) % 3];
         if (g >= 0 && holds(d_->tp.t[std::size_t(g)], a) && holds(d_->tp.t[std::size_t(g)], b)) continue;  // inside a quad
-        out.lines.push_back(d_->pieceIndex[std::size_t(a)]), out.lines.push_back(d_->pieceIndex[std::size_t(b)]);
+        out.lines.push_back(own[k]), out.lines.push_back(own[(k + 1) % 3]);
       }
     }
   }

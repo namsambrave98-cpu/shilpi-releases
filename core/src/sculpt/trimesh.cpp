@@ -7,6 +7,12 @@
 
 namespace ak::sculpt {
 
+void TriMesh::fit() {
+  if (!mate.empty()) mate.resize(t.size(), -1);
+  if (!group.empty()) group.resize(t.size(), 0);
+  if (!crease.empty()) crease.resize(t.size(), 0);
+}
+
 Box3 bounds(const TriMesh& m) {
   Box3 b;
   for (auto& p : m.v) b.add(p);
@@ -93,6 +99,15 @@ std::vector<int> partsOf(const TriMesh& m, std::size_t& count) {
   return out;
 }
 
+// The other way round; its creased sides stay the same edges.
+void turnOver(TriMesh& m, std::size_t i) {
+  std::swap(m.t[i][1], m.t[i][2]);
+  if (i < m.crease.size()) {
+    const int c = m.crease[i];
+    m.crease[i] = std::uint8_t(((c & 1) << 2) | (c & 2) | ((c >> 2) & 1));
+  }
+}
+
 // Keeps the triangles marked, drops points no face uses.
 void keepTriangles(TriMesh& m, const std::vector<char>& keep) {
   std::vector<int> now(m.t.size(), -1);
@@ -105,9 +120,16 @@ void keepTriangles(TriMesh& m, const std::vector<char>& keep) {
       if (keep[i] && m.mate[i] >= 0) mate[std::size_t(now[i])] = now[std::size_t(m.mate[i])];
     m.mate = std::move(mate);
   }
-  for (std::size_t i = 0; i < m.t.size(); ++i)
-    if (keep[i]) m.t[std::size_t(now[i])] = m.t[i];
+  m.fit();
+  for (std::size_t i = 0; i < m.t.size(); ++i) {
+    if (!keep[i]) continue;
+    const std::size_t to = std::size_t(now[i]);
+    m.t[to] = m.t[i];
+    if (!m.group.empty()) m.group[to] = m.group[i];
+    if (!m.crease.empty()) m.crease[to] = m.crease[i];
+  }
   m.t.resize(n);
+  m.fit();
   std::vector<int> at(m.v.size(), -1);
   for (auto& f : m.t)
     for (int k : f) at[std::size_t(k)] = 0;
@@ -374,7 +396,7 @@ std::size_t orient(TriMesh& m) {
         if (!other.open && &other != &s && holdsBox(other.box, s.box)) all = false;
     for (int i : s.part)
       if (bool(flip[std::size_t(i)]) != all) {
-        std::swap(m.t[std::size_t(i)][1], m.t[std::size_t(i)][2]);
+        turnOver(m, std::size_t(i));
         ++changed;
       }
   }
@@ -440,10 +462,14 @@ std::vector<std::vector<int>> boundaryLoops(const TriMesh& m) {
 
 std::size_t closeHoles(TriMesh& m, std::size_t maxEdges) {
   auto loops = boundaryLoops(m);
+  std::erase_if(loops, [&](auto& l) { return l.size() > maxEdges; });
+  return fillLoops(m, loops);
+}
+
+std::size_t fillLoops(TriMesh& m, const std::vector<std::vector<int>>& loops) {
   std::size_t closed = 0;
   const bool masked = !m.mask.empty();
   for (auto& loop : loops) {
-    if (loop.size() > maxEdges) continue;
     ++closed;
     // The patch runs the border the other way.
     std::vector<int> outer(loop.rbegin(), loop.rend());
@@ -519,7 +545,7 @@ std::size_t closeHoles(TriMesh& m, std::size_t maxEdges) {
           if (!nb[i].empty()) m.v[first + i] = s / float(nb[i].size());
         }
     }
-    if (!m.mate.empty()) m.mate.resize(m.t.size(), -1);
+    m.fit();
   }
   return closed;
 }
@@ -532,13 +558,13 @@ void cleanUp(TriMesh& m) {
 }
 
 void flipInsideOut(TriMesh& m) {
-  for (auto& f : m.t) std::swap(f[1], f[2]);
+  for (std::size_t i = 0; i < m.t.size(); ++i) turnOver(m, i);
 }
 
 TriMesh join(const std::vector<const TriMesh*>& parts) {
   TriMesh m;
-  bool masked = false, mated = false;
-  for (auto* p : parts) masked = masked || !p->mask.empty(), mated = mated || !p->mate.empty();
+  bool masked = false, mated = false, grouped = false, creased = false;
+  for (auto* p : parts) masked = masked || !p->mask.empty(), mated = mated || !p->mate.empty(), grouped = grouped || !p->group.empty(), creased = creased || !p->crease.empty();
   for (auto* p : parts) {
     const int base = int(m.v.size()), faces = int(m.t.size());
     m.v.insert(m.v.end(), p->v.begin(), p->v.end());
@@ -548,71 +574,12 @@ TriMesh join(const std::vector<const TriMesh*>& parts) {
     if (mated)
       for (std::size_t i = 0; i < p->t.size(); ++i)
         m.mate.push_back(i < p->mate.size() && p->mate[i] >= 0 ? p->mate[i] + faces : -1);
+    if (grouped)
+      for (std::size_t i = 0; i < p->t.size(); ++i) m.group.push_back(std::uint16_t(p->groupAt(i)));
+    if (creased)
+      for (std::size_t i = 0; i < p->t.size(); ++i) m.crease.push_back(i < p->crease.size() ? p->crease[i] : 0);
   }
   return m;
-}
-
-void divide(TriMesh& m, bool smooth) {
-  IntMap edges(m.t.size() * 2);
-  struct Edge {
-    int a, b;
-    int c = -1, d = -1;  // the points opposite
-    int faces = 0;
-  };
-  std::vector<Edge> list;
-  list.reserve(m.t.size() * 3 / 2);
-  std::vector<std::array<int, 3>> mid(m.t.size());
-  for (std::size_t i = 0; i < m.t.size(); ++i)
-    for (int k = 0; k < 3; ++k) {
-      const int p = m.t[i][k], q = m.t[i][(k + 1) % 3], o = m.t[i][(k + 2) % 3];
-      const int e = edges.at(edgeKey(p, q), int(list.size()));
-      if (e == int(list.size())) list.push_back({p, q});
-      Edge& E = list[std::size_t(e)];
-      (E.faces == 0 ? E.c : E.d) = o;
-      ++E.faces;
-      mid[i][k] = e;
-    }
-  const std::size_t nv = m.v.size();
-  std::vector<V3> v(nv + list.size());
-  std::copy(m.v.begin(), m.v.end(), v.begin());
-  for (std::size_t e = 0; e < list.size(); ++e) {
-    const Edge& E = list[e];
-    V3 p = (m.v[std::size_t(E.a)] + m.v[std::size_t(E.b)]) * 0.5f;
-    if (smooth && E.faces == 2) p = (m.v[std::size_t(E.a)] + m.v[std::size_t(E.b)]) * 0.375f + (m.v[std::size_t(E.c)] + m.v[std::size_t(E.d)]) * 0.125f;
-    v[nv + e] = p;
-  }
-  if (smooth) {
-    std::vector<V3> sum(nv), edgeSum(nv);
-    std::vector<int> n(nv, 0), border(nv, 0);
-    for (auto& E : list) {
-      sum[std::size_t(E.a)] += m.v[std::size_t(E.b)], sum[std::size_t(E.b)] += m.v[std::size_t(E.a)];
-      ++n[std::size_t(E.a)], ++n[std::size_t(E.b)];
-      if (E.faces != 2) {
-        edgeSum[std::size_t(E.a)] += m.v[std::size_t(E.b)], edgeSum[std::size_t(E.b)] += m.v[std::size_t(E.a)];
-        ++border[std::size_t(E.a)], ++border[std::size_t(E.b)];
-      }
-    }
-    for (std::size_t i = 0; i < nv; ++i) {
-      if (border[i] == 2) v[i] = m.v[i] * 0.75f + edgeSum[i] * 0.125f;
-      else if (!border[i] && n[i] > 2) {
-        const float beta = n[i] == 3 ? 3.0f / 16 : 3.0f / (8 * float(n[i]));
-        v[i] = m.v[i] * (1 - float(n[i]) * beta) + sum[i] * beta;
-      }
-    }
-  }
-  std::vector<Tri> t;
-  t.reserve(m.t.size() * 4);
-  for (std::size_t i = 0; i < m.t.size(); ++i) {
-    const Tri f = m.t[i];
-    const int ab = int(nv) + mid[i][0], bc = int(nv) + mid[i][1], ca = int(nv) + mid[i][2];
-    t.push_back({f[0], ab, ca}), t.push_back({ab, f[1], bc}), t.push_back({ca, bc, f[2]}), t.push_back({ab, bc, ca});
-  }
-  if (!m.mask.empty()) {
-    m.mask.resize(v.size());
-    for (std::size_t e = 0; e < list.size(); ++e) m.mask[nv + e] = (m.mask[std::size_t(list[e].a)] + m.mask[std::size_t(list[e].b)]) / 2;
-  }
-  m.v = std::move(v), m.t = std::move(t);
-  m.mate.clear();
 }
 
 namespace {
@@ -781,7 +748,8 @@ void Surface::build(std::vector<Item>& items, int node, int from, int to, int ne
   build(items, next + 1, mid, to, below + nodesFor(mid - from).first - 1, depth + 1, later);
 }
 
-Surface::Near Surface::nearest(const V3& p, float maxDist2) const {
+template <class Accept>
+Surface::Near Surface::search(const V3& p, float maxDist2, Accept&& accept) const {
   Near best;
   best.dist2 = maxDist2;
   if (n_.empty()) return best;
@@ -799,7 +767,7 @@ Surface::Near Surface::nearest(const V3& p, float maxDist2) const {
         float u, v, w;
         const V3 q = nearestOnTriangle(p, m_.v[std::size_t(f[0])], m_.v[std::size_t(f[1])], m_.v[std::size_t(f[2])], u, v, w);
         const float e = (q - p).length2();
-        if (e < best.dist2) best = {q, t, u, v, w, e};
+        if (e < best.dist2 && accept(t)) best = {q, t, u, v, w, e};
       }
       continue;
     }
@@ -809,6 +777,16 @@ Surface::Near Surface::nearest(const V3& p, float maxDist2) const {
     else stack[top++] = {n.left, a}, stack[top++] = {n.left + 1, b};
   }
   return best;
+}
+
+Surface::Near Surface::nearest(const V3& p, float maxDist2) const {
+  return search(p, maxDist2, [](int) { return true; });
+}
+Surface::Near Surface::nearestFacing(const V3& p, const V3& n, float minCos, float maxDist2) const {
+  return search(p, maxDist2, [&](int t) {
+    const V3 f = faceVector(m_, t);
+    return f.dot(n) >= minCos * f.length();
+  });
 }
 
 }  // namespace ak::sculpt

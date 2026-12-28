@@ -97,14 +97,28 @@ class Session {
 
   TriMesh mesh() const;                        // without gaps
   void replace(const TriMesh& m);              // a whole-mesh tool's result, as one undo step
+
+  // ---- subdivision levels (ZBrush's SDiv). Each of these is an undo step. While there is more than one
+  // level the faces stay as they are: Sculptris Pro rests, and replace() lets the levels go.
+  int level() const;                           // 1: the coarsest
+  int levels() const;
+  bool divide(bool smooth = true);             // a finer level above; false: not on the highest level, or too many faces
+  bool goTo(int level);                        // detail comes back when going up, riding on what changed below
+  bool deleteLower();                          // this level becomes the coarsest
+  bool deleteHigher();                         // this level becomes the finest
+  TriMesh finest() const;                      // the mesh at its highest level
+  // A new coarse mesh of the same form; it is divided again as far as needed and takes the old detail.
+  void replaceAndRelevel(const TriMesh& base);
   // While no triangles were added or taken away, point i is point i of the mesh it began with.
   bool sameTopology() const;
   bool changed() const;
   const std::vector<V3>& positions() const;
 
+  std::size_t bytes() const;                   // memory held, undo included
   std::size_t triangles() const;
   std::size_t points() const;
   Box3 box() const;
+  double surfaceArea() const;
   float meanEdge() const;                      // roughly, from a sample
 
   // ---- the mask

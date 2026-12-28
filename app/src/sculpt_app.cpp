@@ -131,7 +131,7 @@ void App::sculptFinish(bool keep) {
     try {
       Mesh out = s.session->sameTopology() && s.ids.size() == 1
                      ? sculpt::moved(*s.original, s.before, s.session->positions(), s.pointOf, s.origin)
-                     : sculpt::toMesh(s.session->mesh(), s.origin);
+                     : sculpt::toMesh(s.session->finest(), s.origin);
       TopoDS_Shape shape = mesh::toShape(std::move(out));
       Transaction t(doc_, "Sculpt");
       if (auto o = doc_.get(s.ids.front()); o && o->revision == s.revisions.front()) {
@@ -212,12 +212,19 @@ bool App::sculptIntercept(const std::string& line) {
     return true;
   }
   // The whole-mesh tools work on what is being sculpted.
-  auto tool = [&](const char* what, const std::function<sculpt::TriMesh(const sculpt::TriMesh&)>& f) {
+  // `coarse`: the result can be the coarse level under levels that take the old detail.
+  auto tool = [&](const char* what, const std::function<sculpt::TriMesh(const sculpt::TriMesh&)>& f, bool coarse = false) {
     try {
-      const sculpt::TriMesh out = f(s.session->mesh());
+      const bool had = s.session->levels() > 1;
+      const sculpt::TriMesh out = f(s.session->finest());
       if (out.t.empty()) throw std::runtime_error("nothing would be left");
-      s.session->replace(out);
-      s.note = std::string(what) + ": " + thousands(out.t.size()) + " triangles";
+      if (coarse && (had || s.set.keepLevels)) {
+        s.session->replaceAndRelevel(out);
+        s.note = std::string(what) + ": " + std::to_string(s.session->levels()) + " levels, " + thousands(out.t.size()) + " to " + thousands(s.session->triangles()) + " triangles";
+      } else {
+        s.session->replace(out);
+        s.note = std::string(what) + ": " + thousands(out.t.size()) + " triangles" + (had ? ". The levels became one mesh." : "");
+      }
     } catch (const std::exception& e) {
       s.note = std::string(what) + " did not work: " + e.what();
     }
@@ -227,10 +234,13 @@ bool App::sculptIntercept(const std::string& line) {
   if (same(head, "DynaMesh"))
     return tool("DynaMesh", [&](const sculpt::TriMesh& m) {
       sculpt::DynaMeshOptions o;
-      o.resolution = rest.empty() ? s.set.dynaResolution : std::clamp(int(number(256)), 16, 1024);
+      o.resolution = rest.empty() ? s.set.dynaResolution : std::clamp(int(number(256)), 16, sculpt::kMaxResolution);
       o.project = s.set.dynaProject;
+      o.keep.sharp = s.set.dynaSharp, o.keep.angle = s.set.dynaAngle;
+      o.closeHoles = s.set.dynaCloseHoles;
+      o.detail = sculpt::extraDetail(float(s.set.dynaExtra));
       return sculpt::dynamesh(m, o);
-    });
+    }, true);
   if (same(head, "ZRemesher"))
     return tool("ZRemesher", [&](const sculpt::TriMesh& m) {
       sculpt::RemeshOptions o;
@@ -238,21 +248,34 @@ bool App::sculptIntercept(const std::string& line) {
       o.target = std::size_t(faces) * (s.set.remeshQuads ? 2 : 1);
       o.quads = s.set.remeshQuads;
       return sculpt::remesh(m, o);
-    });
+    }, true);
   if (same(head, "DecimationMaster") || same(head, "Decimate"))
     return tool("Decimation", [&](const sculpt::TriMesh& m) {
       sculpt::DecimateOptions o;
       const float pct = std::clamp(rest.empty() ? s.set.decimatePercent : number(25), 0.1f, 100.0f);
       o.target = std::size_t(double(m.t.size()) * pct / 100);
       return sculpt::decimate(m, o);
-    });
-  if (same(head, "DivideMesh"))
-    return tool("Divide", [&](const sculpt::TriMesh& m) {
-      if (m.t.size() > 5000000) throw std::runtime_error("that would pass 20 million triangles");
-      sculpt::TriMesh out = m;
-      sculpt::divide(out, true);
-      return out;
-    });
+    }, true);
+  auto say = [&](std::string text) {
+    s.note = std::move(text);
+    print(s.note);
+    return true;
+  };
+  auto levelNow = [&] {
+    return "Level " + std::to_string(s.session->level()) + " of " + std::to_string(s.session->levels()) + ", " + thousands(s.session->triangles()) + " triangles";
+  };
+  if (same(head, "DivideMesh")) {
+    if (s.session->level() < s.session->levels()) return say("Go to the highest level first, then divide");
+    if (!s.session->divide(!same(rest, "Flat"))) return say("That would pass " + std::to_string(sculpt::kMaxTriangles / 1000000) + " million triangles");
+    return say(levelNow());
+  }
+  if (same(head, "SDivLower") || same(head, "SDivHigher") || same(head, "SDivLevel")) {
+    const int to = same(head, "SDivLevel") ? int(number(1)) : s.session->level() + (same(head, "SDivLower") ? -1 : 1);
+    if (!s.session->goTo(to) && s.session->levels() == 1) return say("There is one level. Divide makes a finer one.");
+    return say(levelNow());
+  }
+  if (same(head, "SDivDeleteLower")) return say(s.session->deleteLower() ? "Lower levels deleted. " + levelNow() : "There is no lower level");
+  if (same(head, "SDivDeleteHigher")) return say(s.session->deleteHigher() ? "Higher levels deleted. " + levelNow() : "There is no higher level");
   if (same(head, "Polycount"))
     return tool("Triangle count", [&](const sculpt::TriMesh& m) {
       return sculpt::setTriangles(m, std::size_t(std::max(4.0f, rest.empty() ? float(s.set.remeshFaces * 2) : number(10000))));
@@ -702,21 +725,56 @@ void App::sculptPanel() {
     ImGui::Checkbox("Add detail under the brush", &set.dyntopo);
     ImGui::SetNextItemWidth(width);
     ImGui::SliderInt("##detail", &set.detail, 1, 10, "Detail %d");
+    if (set.dyntopo && s.session->levels() > 1) ImGui::TextWrapped("Rests while the mesh has levels. Delete them to use it.");
   }
   const sculpt::Box3 box = s.session->box();
   const float diagonal = std::max(box.diagonal(), 1e-6f);
   if (ImGui::CollapsingHeader("Geometry", ImGuiTreeNodeFlags_DefaultOpen)) {
-    // Up: divide, or ask for a number of triangles. Down: the same number, or Decimate.
+    // Levels, as ZBrush's SDiv: large forms below, detail above.
+    if (const int levels = s.session->levels(); levels > 1) {
+      int level = s.session->level();
+      ImGui::SetNextItemWidth(width);
+      if (ImGui::SliderInt("##sdiv", &level, 1, levels, ("SDiv level %d of " + std::to_string(levels)).c_str())) run(("SDivLevel " + std::to_string(level)).c_str());
+      if (ImGui::Button("Lower", {half, 0})) run("SDivLower");
+      if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("Shift+D over the view");
+      ImGui::SameLine();
+      if (ImGui::Button("Higher", {half, 0})) run("SDivHigher");
+      if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("D over the view");
+      if (ImGui::Button("Delete lower", {half, 0})) run("SDivDeleteLower");
+      ImGui::SameLine();
+      if (ImGui::Button("Delete higher", {half, 0})) run("SDivDeleteHigher");
+    }
     if (ImGui::Button("Divide, four times the triangles (Ctrl+D)", {width, 0})) run("DivideMesh");
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("Adds a finer level. The coarser ones stay, and detail follows when they are changed.");
     if (s.polycount <= 0) s.polycount = int(std::min<std::size_t>(s.session->triangles() * 2, 20000000));
     ImGui::SetNextItemWidth(width);
-    ImGui::SliderInt("##count", &s.polycount, 1000, 8000000, "%d triangles", ImGuiSliderFlags_Logarithmic);
+    ImGui::SliderInt("##count", &s.polycount, 1000, 20000000, "%d triangles", ImGuiSliderFlags_Logarithmic);
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("Ctrl+click to type a number");
     if (ImGui::Button("Set triangle count", {width, 0})) run(("Polycount " + std::to_string(s.polycount)).c_str());
     ImGui::Separator();
     ImGui::SetNextItemWidth(width);
-    ImGui::SliderInt("##res", &set.dynaResolution, 16, 1024, "Resolution %d", ImGuiSliderFlags_Logarithmic);
+    ImGui::SliderInt("##res", &set.dynaResolution, 16, sculpt::kMaxResolution, "Resolution %d", ImGuiSliderFlags_Logarithmic);
+    {  // what it would come to, from the surface's area as it was when the mesh last changed
+      const std::uint64_t version = s.layer->version();
+      if (s.areaOf != version && !s.stroke.on) s.areaOf = version, s.area = s.session->surfaceArea();
+      const sculpt::V3 z = box.size();
+      const double cell = double(std::max({z.x, z.y, z.z, 1e-6f})) / set.dynaResolution, about = s.area / (cell * cell) * 3;
+      ImGui::TextDisabled(about > double(sculpt::kMaxTriangles) ? "About %s triangles: too many" : "About %s triangles", thousands(std::size_t(about)).c_str());
+    }
     ImGui::Checkbox("Project detail back", &set.dynaProject);
+    ImGui::Checkbox("Keep sharp edges", &set.dynaSharp);
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("Edges stay exactly where they are. Off: they are rounded to the grid.");
+    if (set.dynaSharp) {
+      ImGui::SetNextItemWidth(width);
+      ImGui::SliderFloat("##sharp", &set.dynaAngle, 10, 90, "Sharper than %.0f degrees");
+    }
+    ImGui::Checkbox("Close holes", &set.dynaCloseHoles);
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("Off: an open surface stays open and its rim stays in place");
+    ImGui::SetNextItemWidth(width);
+    ImGui::SliderInt("##extra", &set.dynaExtra, 0, 100, set.dynaExtra ? "Extra detail %d" : "Extra detail off");
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("Adds smaller faces only where the new surface would leave the old one");
+    ImGui::Checkbox("Keep the detail as levels", &set.keepLevels);
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("DynaMesh, ZRemesher and Decimate make the coarse level; finer ones over it take the detail there was");
     if (ImGui::Button("DynaMesh", {width, 0})) run("DynaMesh");
     ImGui::Separator();
     ImGui::SetNextItemWidth(width);

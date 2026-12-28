@@ -72,6 +72,22 @@ TriMesh decimate(const TriMesh& src, const DecimateOptions& opt, const Progress&
   std::vector<char> fixed(nv, 0);
   std::vector<std::uint32_t> version(nv, 0);
   std::vector<char> dead(nt, 0);
+  // Creases and borders between groups are lines: a point on one stays on it, their ends and meetings stay put.
+  const bool lined = !m.group.empty() || !m.crease.empty();
+  m.fit();
+  std::vector<std::uint8_t> line(lined ? nv : 0, 0);
+  auto onLine = [&](int a, int b) {
+    int g = -1;
+    for (int f : at[std::size_t(a)]) {
+      const Tri& t = m.t[std::size_t(f)];
+      if (!holds(t, b)) continue;
+      if (g >= 0 && m.groupAt(std::size_t(f)) != g) return true;
+      g = m.groupAt(std::size_t(f));
+      for (int k = 0; k < 3; ++k)
+        if (m.creased(std::size_t(f), k) && t[k] != third(t, a, b) && t[(k + 1) % 3] != third(t, a, b)) return true;
+    }
+    return false;
+  };
   auto edgeFaces = [&](int a, int b) {
     int n = 0;
     for (int f : at[std::size_t(a)]) n += holds(m.t[std::size_t(f)], b);
@@ -90,7 +106,10 @@ TriMesh decimate(const TriMesh& src, const DecimateOptions& opt, const Progress&
     // An open edge is held by a wall standing on it.
     for (int s = 0; s < 3; ++s) {
       const int a = f[s], b = f[(s + 1) % 3];
-      if (edgeFaces(a, b) != 1) continue;
+      const bool open = edgeFaces(a, b) == 1, kept = lined && onLine(a, b);
+      if (!open && !kept) continue;
+      if (kept && (a < b || open))
+        for (int x : {a, b}) line[std::size_t(x)] = std::uint8_t(std::min(255, line[std::size_t(x)] + 1));
       const D3 pa = d3(m.v[std::size_t(a)]), e = d3(m.v[std::size_t(b)]) - pa;
       D3 w = cross(e, n);
       const double wl = std::sqrt(dot(w, w));
@@ -99,12 +118,18 @@ TriMesh decimate(const TriMesh& src, const DecimateOptions& opt, const Progress&
       Quadric kw;
       kw.plane(w, -dot(w, pa), dot(e, e) * 10);
       q[std::size_t(a)].add(kw), q[std::size_t(b)].add(kw);
-      if (opt.keepBorder) fixed[std::size_t(a)] = fixed[std::size_t(b)] = 1;
+      if (open && opt.keepBorder) fixed[std::size_t(a)] = fixed[std::size_t(b)] = 1;
     }
   }
   if (opt.keepMasked)
     for (std::size_t i = 0; i < nv; ++i)
       if (m.maskAt(i) > 0.5f) fixed[i] = 1;
+
+  if (lined) {
+    // Each line edge is met once above when its faces run opposite ways. Ends, meetings and bends hold.
+    for (std::size_t i = 0; i < nv; ++i)
+      if (line[i] && line[i] != 2) fixed[i] = 1;
+  }
 
   // Where the two ends of an edge should meet, and what that costs.
   auto plan = [&](int a, int b, D3& p) {
@@ -113,6 +138,7 @@ TriMesh decimate(const TriMesh& src, const DecimateOptions& opt, const Progress&
     const D3 pa = d3(m.v[std::size_t(a)]), pb = d3(m.v[std::size_t(b)]);
     if (fixed[std::size_t(a)]) return p = pa, s.at(pa);
     if (fixed[std::size_t(b)]) return p = pb, s.at(pb);
+    if (lined && bool(line[std::size_t(a)]) != bool(line[std::size_t(b)])) return p = line[std::size_t(a)] ? pa : pb, s.at(p);
     const D3 mid = {(pa.x + pb.x) / 2, (pa.y + pb.y) / 2, (pa.z + pb.z) / 2};
     const D3 e = pb - pa;
     // A solved point far from the edge is a sign of flat ground, where anything goes.
@@ -127,6 +153,7 @@ TriMesh decimate(const TriMesh& src, const DecimateOptions& opt, const Progress&
   std::priority_queue<Cand> heap;
   auto push = [&](int a, int b) {
     if (fixed[std::size_t(a)] && fixed[std::size_t(b)]) return;
+    if (lined && line[std::size_t(a)] && line[std::size_t(b)] && !onLine(a, b)) return;
     D3 p;
     const double c = plan(a, b, p);
     const D3 e = d3(m.v[std::size_t(b)]) - d3(m.v[std::size_t(a)]);
@@ -157,7 +184,7 @@ TriMesh decimate(const TriMesh& src, const DecimateOptions& opt, const Progress&
     heap.pop();
     if (version[std::size_t(c.a)] != c.va || version[std::size_t(c.b)] != c.vb) continue;
     int a = c.a, b = c.b;
-    if (fixed[std::size_t(b)]) std::swap(a, b);  // `a` stays
+    if (fixed[std::size_t(b)] || (lined && line[std::size_t(b)] && !line[std::size_t(a)])) std::swap(a, b);  // `a` stays
     D3 p;
     plan(a, b, p);
     // Only when the two ends share no neighbours but across their common faces.
@@ -199,6 +226,14 @@ TriMesh decimate(const TriMesh& src, const DecimateOptions& opt, const Progress&
     q[std::size_t(a)].add(q[std::size_t(b)]);
     if (!m.mask.empty()) m.mask[std::size_t(a)] = std::max(m.mask[std::size_t(a)], m.mask[std::size_t(b)]);
     m.v[std::size_t(a)] = {float(p.x), float(p.y), float(p.z)};
+    int creasedTo[2] = {-1, -1};
+    if (!m.crease.empty())
+      for (std::size_t i = 0; i < shared.size(); ++i) {
+        const Tri& t = m.t[std::size_t(shared[i])];
+        const int c3 = third(t, a, b);
+        for (int k = 0; k < 3; ++k)
+          if (m.creased(std::size_t(shared[i]), k) && (t[k] == c3 || t[(k + 1) % 3] == c3)) creasedTo[i] = c3;
+      }
     for (int f : shared) {
       dead[std::size_t(f)] = 1;
       --alive;
@@ -213,6 +248,13 @@ TriMesh decimate(const TriMesh& src, const DecimateOptions& opt, const Progress&
       at[std::size_t(a)].push_back(f);
     }
     at[std::size_t(b)].clear();
+    for (int far : creasedTo)
+      if (far >= 0)
+        for (int f : at[std::size_t(a)]) {
+          const Tri& t = m.t[std::size_t(f)];
+          for (int k = 0; k < 3; ++k)
+            if ((t[k] == a && t[(k + 1) % 3] == far) || (t[k] == far && t[(k + 1) % 3] == a)) m.crease[std::size_t(f)] |= std::uint8_t(1 << k);
+        }
     ++version[std::size_t(a)], ++version[std::size_t(b)];
     neighbours(a, na);
     for (int k : na) push(a, k);
@@ -234,6 +276,8 @@ TriMesh decimate(const TriMesh& src, const DecimateOptions& opt, const Progress&
       k = now[std::size_t(k)];
     }
     out.t.push_back(f);
+    if (!m.group.empty()) out.group.push_back(m.group[i]);
+    if (!m.crease.empty()) out.crease.push_back(m.crease[i]);
   }
   if (progress) progress(1);
   return out;

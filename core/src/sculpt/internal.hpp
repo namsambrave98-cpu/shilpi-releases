@@ -82,6 +82,13 @@ inline std::uint64_t edgeKey(int a, int b) {
   return (std::uint64_t(std::uint32_t(a)) << 32) | std::uint32_t(b);
 }
 
+// Closes the given rims (as boundaryLoops gives them) with patches that settle like a soap film.
+std::size_t fillLoops(TriMesh& m, const std::vector<std::vector<int>>& loops);
+
+// On flat ground, sides are turned until the faces are as far from splinters as they can be (Delaunay).
+// Only faces from `first` on are touched, and nothing moves. Returns how many sides were turned.
+std::size_t turnFlat(TriMesh& m, std::size_t first = 0);
+
 // The nearest point to p on triangle abc, with its weights.
 V3 nearestOnTriangle(const V3& p, const V3& a, const V3& b, const V3& c, float& u, float& v, float& w);
 

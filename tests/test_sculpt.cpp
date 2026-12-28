@@ -1,6 +1,8 @@
 #include <akriti/sculpt/bridge.hpp>
 #include <akriti/sculpt/session.hpp>
 
+#include "../tools/sculpt_bench/shapes.hpp"
+
 #include <akriti/commands.hpp>
 #include <akriti/document.hpp>
 
@@ -139,12 +141,156 @@ TEST_CASE("sculpt: DynaMesh joins overlapping parts into one closed form of quad
   CHECK(r.quads * 2 == r.triangles);
   CHECK(r.volume < sc::volume(a) + sc::volume(b));
   CHECK(r.volume > sc::volume(a));
-  // A hole is closed on the way.
+  // A hole is closed on the way when that is asked for, and stays a hole when not.
   sc::TriMesh open = ball(4, 100);
   open.t.resize(open.t.size() - 40);
+  const auto still = sc::report(sc::dynamesh(open, o));
+  CHECK(still.holes == sc::report(open).holes);
+  CHECK(still.badEdges == 0);
+  o.closeHoles = true;
   const auto shut = sc::report(sc::dynamesh(open, o));
   CHECK(shut.closed());
   CHECK(shut.volume == doctest::Approx(sc::volume(ball(4, 100))).epsilon(0.03));
+}
+
+TEST_CASE("sculpt: DynaMesh keeps sharp edges, open rims and fine detail where they are") {
+  sc::DynaMeshOptions o;
+  for (int res : {64, 160}) {
+    CAPTURE(res);
+    o.resolution = res;
+    const sc::TriMesh part = shapes::bracket(20);
+    const float cell = 118.0f / float(res);
+    const auto out = sc::dynamesh(part, o);
+    CHECK(sc::report(out).closed());
+    CHECK(sc::report(out).parts == 1);
+    CHECK(shapes::off(shapes::onSharpEdges(part, 30), out).most < 0.05 * cell);
+    CHECK(shapes::off(part.v, out).most < 0.05 * cell);
+    CHECK(sc::volume(out) == doctest::Approx(sc::volume(part)).epsilon(0.001));
+  }
+  o.resolution = 160;
+  const sc::TriMesh leaf = shapes::leaf(150);
+  const auto thin = sc::dynamesh(leaf, o);
+  CHECK(sc::boundaryLoops(thin).size() == 1);
+  CHECK(sc::report(thin).badEdges == 0);
+  CHECK(shapes::off(shapes::onRims(leaf), shapes::rimsAsFaces(thin)).most < 0.15 * 200 / 160);
+  CHECK(shapes::off(leaf.v, thin).most < 0.2);
+
+  // Again and again does not wear the form down.
+  const sc::TriMesh ball = shapes::roughBall(6);
+  sc::TriMesh m = sc::dynamesh(ball, o);
+  const double once = shapes::off(ball.v, m).mean;
+  for (int i = 0; i < 4; ++i) m = sc::dynamesh(m, o);
+  CHECK(once < 0.045);
+  CHECK(shapes::off(ball.v, m).mean < once * 1.35);
+  // More faces where they are needed bring it closer.
+  o.detail = sc::extraDetail(100);
+  CHECK(shapes::off(ball.v, sc::dynamesh(ball, o)).mean < once * 0.75);
+}
+
+TEST_CASE("sculpt: polygroups and creases go through every tool") {
+  sc::TriMesh m = shapes::bracket(12);
+  m.group.assign(m.t.size(), 0);
+  for (std::size_t i = 0; i < m.t.size(); ++i) {
+    const auto n = sc::faceVector(m, int(i)).normalized();
+    m.group[i] = std::uint16_t(1 + std::lround((n.x + 1) * 3) * 40 + std::lround((n.y + 1) * 3) * 7 + std::lround((n.z + 1) * 3));
+  }
+  CHECK(sc::creaseByAngle(m, 30) > 100);
+  auto areas = [](const sc::TriMesh& x) {
+    std::map<int, double> a;
+    for (std::size_t i = 0; i < x.t.size(); ++i) a[x.groupAt(i)] += sc::faceVector(x, int(i)).length() / 2;
+    return a;
+  };
+  auto creased = [](const sc::TriMesh& x) {
+    double sum = 0;
+    for (std::size_t i = 0; i < x.t.size(); ++i)
+      for (int k = 0; k < 3; ++k)
+        if (x.creased(i, k)) sum += (x.v[std::size_t(x.t[i][k])] - x.v[std::size_t(x.t[i][(k + 1) % 3])]).length() / 2;
+    return sum;
+  };
+  const auto was = areas(m);
+  const double length = creased(m);
+  sc::TriMesh fine = m;
+  sc::divide(fine, true);
+  sc::DynaMeshOptions o;
+  o.resolution = 96;
+  sc::DecimateOptions d;
+  d.target = fine.t.size() / 10;
+  sc::RemeshOptions z;
+  z.target = 6000;
+  const std::pair<const char*, sc::TriMesh> made[] = {{"divide", fine}, {"DynaMesh", sc::dynamesh(m, o)}, {"decimate", sc::decimate(fine, d)}, {"ZRemesher", sc::remesh(fine, z)}};
+  for (auto& [name, x] : made) {
+    CAPTURE(name);
+    const auto now = areas(x);
+    REQUIRE(now.size() == was.size());
+    for (auto& [g, a] : was) CHECK(now.at(g) == doctest::Approx(a).epsilon(0.005));
+    CHECK(creased(x) == doctest::Approx(length).epsilon(0.005));
+    CHECK(sc::report(x).closed());
+  }
+}
+
+TEST_CASE("sculpt: levels keep fine detail while the coarse form is changed, and undo is exact") {
+  sc::DynaMeshOptions o;
+  o.resolution = 32;
+  const sc::TriMesh base = sc::dynamesh(ball(4, 100), o);
+  sc::Session s(base);
+  REQUIRE(s.divide());
+  REQUIRE(s.divide());
+  CHECK(s.levels() == 3);
+  CHECK(s.level() == 3);
+  CHECK(s.triangles() == base.t.size() * 16);
+  CHECK(sc::report(s.mesh()).quads == base.t.size() * 8);
+  stroke(s, sc::Brush::DamStandard);
+  const sc::TriMesh fine = s.mesh();
+
+  // Down and up again: the same numbers.
+  REQUIRE(s.goTo(1));
+  CHECK(s.triangles() == base.t.size());
+  CHECK(s.finest().v == fine.v);
+  REQUIRE(s.goTo(3));
+  CHECK(s.mesh().v == fine.v);
+  CHECK(s.mesh().t == fine.t);
+
+  // A pull on the coarse form takes the groove along, and what it did not reach is not touched.
+  REQUIRE(s.goTo(1));
+  stroke(s, sc::Brush::Move);
+  REQUIRE(s.goTo(3));
+  const sc::TriMesh pulled = s.mesh();
+  CHECK(furthest(pulled, fine) > 3);
+  std::size_t still = 0;
+  for (std::size_t i = 0; i < fine.v.size(); ++i) still += pulled.v[i] == fine.v[i];
+  CHECK(still > fine.v.size() / 2);
+  CHECK(s.divide());
+  CHECK(s.undo());
+
+  while (s.undoDepth()) REQUIRE(s.undo());
+  CHECK(s.levels() == 1);
+  CHECK(s.mesh().v == base.v);
+  while (s.redoDepth()) REQUIRE(s.redo());
+  CHECK(s.levels() == 4);
+  REQUIRE(s.undo());
+  CHECK(s.mesh().v == pulled.v);
+  REQUIRE(s.goTo(2));
+  REQUIRE(s.deleteLower());
+  CHECK(s.level() == 1);
+  REQUIRE(s.deleteHigher());
+  CHECK(s.levels() == 1);
+  REQUIRE(s.undo());
+  REQUIRE(s.undo());
+  CHECK(s.level() == 2);
+  CHECK(s.levels() == 3);
+
+  // A whole form turned over takes its detail with it.
+  const sc::TriMesh rough = shapes::roughBall(6);
+  sc::Session r(rough);
+  o.resolution = 48;
+  r.replaceAndRelevel(sc::dynamesh(rough, o));
+  CHECK(r.levels() == 3);
+  CHECK(r.triangles() > rough.t.size() / 2);
+  CHECK(shapes::off(rough.v, r.mesh()).mean < 0.06);
+  CHECK(sc::report(r.mesh()).closed());
+  REQUIRE(r.undo());
+  CHECK(r.levels() == 1);
+  CHECK(r.mesh().v == rough.v);
 }
 
 TEST_CASE("sculpt: decimation, remeshing, holes and welding") {
@@ -250,6 +396,18 @@ TEST_CASE("sculpt: thickness, offset, cut, cap and triangle count") {
   CHECK(volume(out) > v0 * 1.2);
   CHECK(volume(in) < v0 * 0.85);
   CHECK(offsetSurface(ball, -60, 96).t.empty());
+
+  // Offset with sharp edges kept: a face moves by the distance, an edge by the mitre.
+  const TriMesh block = shapes::bracket(20);
+  for (float by : {2.0f, -2.0f, 6.0f}) {
+    CAPTURE(by);
+    const TriMesh moved = offsetSurface(block, by, 128);
+    CHECK(report(moved).closed());
+    CHECK(report(moved).parts == 1);
+    const auto away = shapes::off(moved.v, block);
+    CHECK(away.most < std::abs(by) * 1.9);
+    CHECK(shapes::off(block.v, moved).mean == doctest::Approx(std::abs(by)).epsilon(0.08));
+  }
 
   // An open ball gets a wall, a closed one is hollowed: both stay watertight, and the cavity
   // stays facing inwards when the faces are checked again.

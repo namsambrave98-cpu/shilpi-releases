@@ -431,6 +431,8 @@ void App::sculptKeys(bool cmdFree) {
   else if (c == 'o' || c == 'O') s.quick = 3, s.quickAt = mouse;
   else if (c == 'x' || c == 'X') s.set.symX = !s.set.symX, print(s.set.symX ? "Mirror across X on" : "Mirror across X off");
   else if (c == 'F') s.set.polyframe = !s.set.polyframe;  // Shift+F
+  else if (c == 'd') sculptIntercept("SDivHigher");
+  else if (c == 'D') sculptIntercept("SDivLower");
   else if (c == 'f') sculptFrameView(views_[std::size_t(s.cursorView)]);
   else if (c == ' ') s.menu = true, s.menuAt = mouse;
   else return;

@@ -44,6 +44,11 @@ struct SculptSettings {
   int detail = 5;                    // 1 coarse .. 10 fine, relative to the brush
   int dynaResolution = 256;
   bool dynaProject = true;
+  bool dynaSharp = true;             // sharp edges stay where they are
+  float dynaAngle = 30;              // what counts as sharp, degrees
+  bool dynaCloseHoles = false;       // open parts stay open
+  int dynaExtra = 0;                 // 0..100: faces added where detail would be lost
+  bool keepLevels = false;           // a remeshed form is divided again and takes the old detail
   int remeshFaces = 10000;
   bool remeshQuads = true;
   float decimatePercent = 25;
@@ -100,6 +105,8 @@ struct SculptState {
   bool showHoles = false;
   std::vector<std::pair<sculpt::V3, sculpt::V3>> rims;
   std::uint64_t rimsOf = 0;
+  double area = 0;                   // of the surface, as it was at areaOf
+  std::uint64_t areaOf = 0;
   // the cursor, worked out while the mouse is over a view
   int cursorView = -1;
   ImVec2 cursor{0, 0};
