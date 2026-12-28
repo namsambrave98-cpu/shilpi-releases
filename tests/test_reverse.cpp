@@ -1,0 +1,234 @@
+// From a mesh to surfaces: patches, the skin over them, and as few surfaces as say the same.
+#include "temp_file.hpp"
+
+#include <akriti/commands.hpp>
+#include <akriti/geometry.hpp>
+#include <akriti/io.hpp>
+#include <akriti/mesh.hpp>
+#include <akriti/reverse.hpp>
+
+#include <BRepCheck_Analyzer.hxx>
+#include <TopAbs_ShapeEnum.hxx>
+#include <TopExp_Explorer.hxx>
+
+#include <doctest.h>
+
+#include <cmath>
+#include <map>
+#include <random>
+#include <tuple>
+
+using namespace ak;
+
+namespace {
+
+constexpr double kPi = 3.14159265358979323846;
+
+double relief(double x, double y) { return 22 * std::sin(x * 0.021) * std::cos(y * 0.026) + 9 * std::exp(-((x - 60) * (x - 60) + (y + 20) * (y + 20)) / 700); }
+// the outline: a rounded, uneven one, so that the borders are curves too
+Vec3 place(double r, double a) {
+  const double wide = 180 * (1 + 0.16 * std::cos(2 * a + 0.4) + 0.05 * std::sin(3 * a));
+  return {1.3 * wide * r * std::cos(a), 0.9 * wide * r * std::sin(a), 0};
+}
+
+// A modelled sheet; with a thickness it is a closed plate with sharp edges.
+Mesh sheet(double thick, int rings = 45, int round = 180) {
+  Mesh m;
+  auto layer = [&](double drop) {
+    const int base = int(m.v.size());
+    m.v.push_back({0, 0, relief(0, 0) - drop});
+    for (int i = 1; i <= rings; ++i)
+      for (int j = 0; j < round; ++j) {
+        Vec3 p = place(double(i) / rings, 2 * kPi * j / round);
+        p.z = relief(p.x, p.y) - drop;
+        m.v.push_back(p);
+      }
+    return base;
+  };
+  auto id = [&](int base, int i, int j) { return i == 0 ? base : base + 1 + (i - 1) * round + (j % round); };
+  auto faces = [&](int base, bool up) {
+    auto put = [&](int a, int b, int c) { up ? m.f.push_back({a, b, c}) : m.f.push_back({a, c, b}); };
+    for (int j = 0; j < round; ++j) put(base, id(base, 1, j), id(base, 1, j + 1));
+    for (int i = 1; i < rings; ++i)
+      for (int j = 0; j < round; ++j) put(id(base, i, j), id(base, i + 1, j), id(base, i + 1, j + 1)), put(id(base, i, j), id(base, i + 1, j + 1), id(base, i, j + 1));
+  };
+  const int top = layer(0);
+  faces(top, true);
+  if (thick <= 0) return m;
+  const int under = layer(thick);
+  faces(under, false);
+  for (int j = 0; j < round; ++j) {
+    const int a = id(top, rings, j), b = id(top, rings, j + 1), c = id(under, rings, j), d = id(under, rings, j + 1);
+    m.f.push_back({a, c, d}), m.f.push_back({a, d, b});
+  }
+  return m;
+}
+
+Mesh ball(double r, int n, double rough = 0) {  // a cube blown up: four-sided faces, cut in two
+  Mesh m;
+  std::map<std::tuple<long, long, long>, int> at;
+  std::mt19937 dice(5);
+  std::uniform_real_distribution<double> off(-rough, rough);
+  auto point = [&](Vec3 p) {
+    p = p.normalized() * r;
+    auto [it, fresh] = at.try_emplace({std::lround(p.x * 1e6), std::lround(p.y * 1e6), std::lround(p.z * 1e6)}, int(m.v.size()));
+    if (fresh) m.v.push_back(p * (1 + off(dice) / r));
+    return it->second;
+  };
+  for (int side = 0; side < 6; ++side)
+    for (int j = 0; j < n; ++j)
+      for (int i = 0; i < n; ++i) {
+        auto on = [&](int a, int b) {
+          const double x = std::tan((2.0 * a / n - 1) * kPi / 4), y = std::tan((2.0 * b / n - 1) * kPi / 4);
+          switch (side) {
+            case 0: return point({x, y, 1});
+            case 1: return point({-x, y, -1});
+            case 2: return point({1, x, y});
+            case 3: return point({-1, -x, y});
+            case 4: return point({-x, 1, y});
+            default: return point({x, -1, y});
+          }
+        };
+        const int a = on(i, j), b = on(i + 1, j), c = on(i + 1, j + 1), d = on(i, j + 1);
+        m.f.push_back({a, b, c}), m.f.push_back({a, c, d});
+      }
+  return m;
+}
+
+int count(const TopoDS_Shape& s, TopAbs_ShapeEnum what) {
+  int n = 0;
+  for (TopExp_Explorer x(s, what); x.More(); x.Next()) ++n;
+  return n;
+}
+
+}  // namespace
+
+TEST_CASE("A modelled sheet becomes few smooth surfaces and stays open") {
+  const Mesh m = sheet(0);
+  CHECK(reverse::beforeSurfaces(m).holes == false);  // its border is not a hole to fill
+  reverse::AutoOptions o;
+  o.fit.tolerance = 0.1;
+  const auto r = reverse::autoSurface(m, o);
+  CHECK_FALSE(r.solid);
+  CHECK(r.valid);
+  CHECK(r.faces <= 20);
+  CHECK(r.patches >= r.faces);
+  CHECK(r.kinked < 0.05);
+  CHECK(r.worstKink < 3);  // degrees, across any border between patches
+  // measured afresh, on the shape itself, both ways
+  double over = 0;
+  const auto d = reverse::deviation(m, r.shape, 0.1, nullptr, &over);
+  CHECK(d.within > 0.99);
+  CHECK(over < 0.6);
+}
+
+TEST_CASE("The edges of a plate stay sharp and in place, and it is a solid") {
+  const Mesh m = sheet(12);
+  reverse::AutoOptions o;
+  o.fit.tolerance = 0.1;
+  const auto r = reverse::autoSurface(m, o);
+  CHECK(r.solid);
+  CHECK(r.valid);
+  CHECK(r.faces <= 40);
+  std::vector<double> at;
+  double over = 0;
+  const auto d = reverse::deviation(m, r.shape, 0.1, &at, &over);
+  CHECK(d.within > 0.99);
+  CHECK(over < 1);
+  // the points along the edges, by themselves
+  const std::size_t layer = m.v.size() / 2, round = 180;
+  double worst = 0;
+  for (std::size_t i = layer - round; i < layer; ++i) worst = std::max({worst, at[i], at[i + layer]});
+  CHECK(worst < 0.3);
+}
+
+TEST_CASE("Joining patches leaves the form as it is") {
+  const Mesh m = sheet(0);
+  const Mesh net = reverse::layout(m, {60, 0.1, 35, 0.4});
+  reverse::FitOptions o;
+  o.tolerance = 0.1;
+  const auto few = reverse::fit(m, net, o);
+  o.join = 0;
+  const auto all = reverse::fit(m, net, o);
+  CHECK(all.faces == int(net.f.size()));
+  CHECK(few.faces * 2 < all.faces);
+  const auto a = reverse::deviation(m, few.shape, 0.1), b = reverse::deviation(m, all.shape, 0.1);
+  CHECK(a.mean == doctest::Approx(b.mean).epsilon(0.05));
+}
+
+TEST_CASE("Any number of patches may be asked for") {
+  const Mesh m = ball(50, 20);  // 4,800 triangles
+  const Mesh some = reverse::layout(m, {24, 0, 35, 0}), many = reverse::layout(m, {3000, 0, 35, 0});
+  CHECK(some.f.size() < 60);
+  CHECK(many.f.size() > 2000);  // more than one patch for every two triangles
+  for (auto& f : many.f) CHECK(f.quad());
+}
+
+TEST_CASE("Surfaces over a network from elsewhere, or with its points moved") {
+  const Mesh m = ball(50, 24);
+  Mesh cube;
+  for (int i = 0; i < 8; ++i) cube.v.push_back(Vec3{i & 1 ? 1. : -1., i & 2 ? 1. : -1., i & 4 ? 1. : -1.}.normalized() * 50);
+  cube.f = {{0, 2, 3, 1}, {4, 5, 7, 6}, {0, 1, 5, 4}, {2, 6, 7, 3}, {0, 4, 6, 2}, {1, 3, 7, 5}};
+  reverse::FitOptions o;
+  o.tolerance = 0.05;
+  const auto r = reverse::fit(m, cube, o);
+  CHECK(r.solid);
+  CHECK(r.valid);
+  CHECK(r.deviation.within > 0.99);
+  Mesh net = reverse::layout(m, {30, 0.05, 35, 0.4});
+  net.v[0] = (net.v[0] + (net.v[std::size_t(net.f[0][1])] - net.v[0]) * 0.2).normalized() * 50;
+  const auto moved = reverse::fit(m, net, o);
+  CHECK(moved.solid);
+  CHECK(moved.deviation.within > 0.99);
+  Mesh bad = cube;
+  bad.f[0] = {0, 2, 3};
+  CHECK_THROWS(reverse::fit(m, bad, o));
+}
+
+TEST_CASE("Rough ground is not taken for folds, a real edge is") {
+  // steps between triangles of 40 degrees and more, everywhere
+  const auto k = reverse::contours(ball(50, 30, 0.9), 35, 0);
+  CHECK(k.edges.size() < 6);
+  const auto e = reverse::contours(sheet(12), 35, 0);
+  REQUIRE(e.edges.size() == 2);  // the edge above and the one below
+  for (auto& l : e.edges) CHECK((l.front() - l.back()).length() < 1e-9);
+}
+
+TEST_CASE("The work can be stopped, and keeps to its memory") {
+  const Mesh m = sheet(0);
+  int heard = 0;
+  CHECK_THROWS(reverse::autoSurface(m, {}, [&](const std::string&) {
+    if (++heard > 40) throw GeometryError("cancelled");
+  }));
+  CHECK(heard == 41);
+  reverse::AutoOptions o;
+  o.fit.tolerance = 0.0005;  // far closer than the mesh itself
+  o.fit.memory = 6e7;
+  const auto r = reverse::autoSurface(m, o);
+  CHECK(r.valid);
+  CHECK(double(r.controlPoints) * 24 < 6e7);
+}
+
+TEST_CASE("AutoSurface goes to STEP and back as one solid") {
+  Document d;
+  Object o;
+  o.shape = mesh::toShape(sheet(12, 30, 120));
+  o.names = nameFresh(o.shape, "plate");
+  const ObjectId id = d.add(std::move(o));
+  CommandSession::runLine(d, "AutoSurface #" + std::to_string(id) + " Tolerance=0.2 HideMesh=No Enter");
+  REQUIRE(d.objectIds().size() == 2);
+  const ObjectId made = d.objectIds().back();
+  const int faces = count(d.get(made)->shape, TopAbs_FACE);
+  CHECK(faces <= 40);
+  d.selectOnly({id});
+  CommandSession::runLine(d, "Delete");
+  const std::string file = tempFile("shilpi_surfaces.step");
+  io::exportFile(d, file);
+  Document back;
+  io::importFile(back, file);
+  REQUIRE(back.objectIds().size() == 1);
+  const TopoDS_Shape s = back.get(back.objectIds()[0])->shape;
+  CHECK(count(s, TopAbs_SOLID) == 1);
+  CHECK(count(s, TopAbs_FACE) == faces);
+  CHECK(BRepCheck_Analyzer(s).IsValid());
+}

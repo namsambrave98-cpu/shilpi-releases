@@ -13,7 +13,9 @@ add_library(akriti_core
   src/reverse_doctor.cpp
   src/reverse_contours.cpp
   src/reverse_auto.cpp
-  src/reverse_layout.cpp
+  src/reverse_quads.cpp
+  src/reverse_skin.cpp
+  src/reverse_solid.cpp
   src/reverse_exact.cpp
   src/reverse_commands.cpp
   src/mesh_commands.cpp

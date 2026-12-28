@@ -7,6 +7,7 @@
 #include <akriti/reverse.hpp>
 
 #include <atomic>
+#include <chrono>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -38,14 +39,19 @@ class ReversePanel {
     std::mutex lock;
     std::string progress, error;
     Apply apply;
+    std::chrono::steady_clock::time_point since = std::chrono::steady_clock::now();
   };
 
   void window(float scale);
+  void running(float scale);              // what a stage is doing, and the ways to end it
+  void colours(const MeshPtr& m);         // how far off the surfaces are, as colours on the mesh
+  void outcome();                         // what came of it, with what to do next
   void start(const std::string& stage, Work work);
   void take();
   void stop();
   void useSelection();
   void refresh();                         // the mesh's figures and the estimate for the tolerance
+  double room() const;                    // memory that a stage may take
   MeshPtr mesh() const;
   MeshPtr network() const;
   ObjectId addMesh(Mesh m, const std::string& name, const std::string& layer, Color color);
@@ -59,8 +65,10 @@ class ReversePanel {
   bool open_ = false;
   std::unique_ptr<Job> job_;
   std::string stage_, say_;
+  std::shared_ptr<std::atomic<bool>> enough_;  // set: the best result so far will do
 
   ObjectId mesh_ = 0, net_ = 0, gridId_ = 0, surfaces_ = 0;
+  std::string checked_, headline_, detail_;    // the mesh doctor's word, and the last surfaces in short and in full
   reverse::Estimate estimate_;
   bool estimated_ = false;
 
@@ -68,10 +76,13 @@ class ReversePanel {
   double tolerance_ = 0;
   double foldAngle_ = 35, sensitivity_ = 0.5, tension_ = 1;
   bool autoTolerance_ = true, autoPatches_ = true, autoGrid_ = true, autoControl_ = true;
-  int patches_ = 0, mostPatches_ = 0, grid_ = 0, control_ = 6, mostControl_ = 18;
+  int patches_ = 0, mostPatches_ = 0, grid_ = 0, control_ = 7, mostControl_ = 0;
   double outliers_ = 0.5;
   int method_ = 0, continuity_ = 0;
-  bool useGrid_ = false;
+  bool join_ = true;
+  double grow_ = 2.5;     // joined surfaces may take this many times the control points
+  double follow_ = 0.4;   // patch sizes: 0 all alike, 1 small where it bends
+  double free_ = 0;       // memory left on this computer when last looked
 };
 
 }  // namespace ak::app

@@ -12,6 +12,10 @@
 - Added (Windows): the BIM library's items are in BIM's own lists. Its wall, floor, door, window and other types and
   steel sections show in each tool's type list; its furniture shows in the furniture lists and the Place catalogue, and
   one comes into the project when picked. Library... is for download, update and removal.
+- Changed: mesh to STEP (Reverse engineering window, `AutoSurface`, `ConstructPatches`, `FitSurfaces`) is rebuilt. Patches
+  follow the edges and the flow of the form, one smooth skin is fitted over all of them, and patches that run on into
+  each other are joined into few surfaces. There is no limit on patches or control points; the window shows the memory a
+  mesh will take and warns when that is too much. While a first result is being bettered, "Use the best so far" takes it.
 - Fixed: a file inserted as a block or as objects keeps its real size when its unit is not the model's.
 - Added: `SplitFace` with `Isocurve` cuts one face along its own U or V lines through picked points.
 - Added: `FilletSrf` and `ChamferSrf` with `Join=Yes` give one joined surface.
