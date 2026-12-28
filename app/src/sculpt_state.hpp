@@ -100,6 +100,20 @@ struct SculptState {
   std::vector<sculpt::BrushPreset> presets;  // brushes saved under a name
   bool presetsRead = false;
   char presetName[48] = "";
+  // the Deformation sliders, the layer being named, and the move gizmo
+  float form[int(sculpt::Form::Count)] = {};
+  int formAxis = 2;
+  float noiseSize = 0;               // model units; 0: offered from the model's size
+  bool noiseAlpha = false;
+  char layerName[48] = "";
+  float layerValue = 1;              // a strength being dragged
+  int layerDragged = -1;
+  bool gizmo = false;
+  int gizmoHandle = -1;              // 0..2 move, 3..5 turn, 6..8 size along x y z, 9 size all round
+  sculpt::V3 gizmoAt;
+  std::size_t gizmoSeen = std::size_t(-1);
+  float gizmoFrom = 0;               // where along the axis, the angle or the distance the drag began
+  float gizmoLength = 1;             // of an arrow, model units
   int wallStack = -1, wallWas = 0;   // the side panel the brush wall was put into, and what it showed
   // little pictures for the palettes, made when first looked at
   std::map<int, std::unique_ptr<ScreenPicture>> brushPictures, alphaPictures, materialPictures;

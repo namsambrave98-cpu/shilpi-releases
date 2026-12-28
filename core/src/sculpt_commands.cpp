@@ -1,6 +1,7 @@
 // The sculpt tools that work on whole meshes, as commands: they can be typed, scripted, and called
 // by an AI as well as pressed in the Sculpt panel.
 #include <akriti/sculpt/bridge.hpp>
+#include <akriti/sculpt/session.hpp>
 
 #include "mesh_cmd.hpp"
 
@@ -66,6 +67,23 @@ void registerSculptCommands(CommandRegistry& r) {
                  mirror(c, [&](const sculpt::TriMesh& m, int a, float at) { return sculpt::symmetrize(m, a, at, positive); });
                }},
               {Opt::text("Axis", "X"), Opt::toggle("KeepPositive", true)}));
+  add(r, flow({"DeformMesh", {}, "Smooth, polish, inflate, roughen, bend, twist, taper or stretch meshes", "Mesh", Persona::All, {keyed(meshes(), "obj")},
+               [](CommandContext& c) {
+                 sculpt::FormChange change;
+                 const std::string form = c.a().opt("Form");
+                 int f = 0;
+                 while (f < int(sculpt::Form::Count) && form != sculpt::formName(sculpt::Form(f))) ++f;
+                 if (f == int(sculpt::Form::Count)) throw GeometryError("Form is Smooth, Relax, Inflate, Polish, PolishByFeatures, Sharpen, Noise, Bend, Twist, Taper or Stretch");
+                 change.form = sculpt::Form(f);
+                 change.amount = float(c.a().num("Amount", 50) / 100);
+                 change.axis = axisOf(c.a().opt("Axis"));
+                 each(c, [&](const sculpt::TriMesh& m) {
+                   sculpt::Session s(m);
+                   s.deform(change);
+                   return s.mesh();
+                 });
+               }},
+              {Opt::text("Form", "Smooth"), Opt::number("Amount", "50"), Opt::text("Axis", "Z")}));
   add(r, flow({"DynaMesh", {}, "Make meshes again as even quads, joining overlapping parts into one (ZBrush DynaMesh)", "Mesh", Persona::All,
                {keyed(meshes("Meshes to DynaMesh into one"), "obj")}, [](CommandContext& c) {
                  const auto ids = c.a().objects("obj");

@@ -184,6 +184,7 @@ add_library(akriti_core
   src/sculpt/alpha.cpp
   src/sculpt/session.cpp
   src/sculpt/select.cpp
+  src/sculpt/deform.cpp
   src/sculpt/bridge.cpp
 )
 add_library(akriti::core ALIAS akriti_core)

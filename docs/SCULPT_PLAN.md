@@ -7,7 +7,7 @@ merge without the owner's yes).
 
 ## Working on it
 
-- State: stages 1 to 5 are finished and on the branch. Next: stage 7, then 6. Stage 8 is not to be started by whoever builds 3 to 7.
+- State: stages 1 to 5 and 7 are finished and on the branch. Next: stage 6. Stage 8 is not to be started by whoever builds 3 to 7.
 - Branch: `claude/sculpt-quality`, from `main` 8707d62. One builder at a time on this branch. Never push to
   `main`; the owner decides on the merge.
 - Build and test (Ubuntu 24.04, packages in `.github/workflows/ci.yml`, job `linux-x64`):
@@ -175,12 +175,27 @@ Not done, or different:
 - The owner sees a picture of the layout before it replaces today's.
 Passes when: every tool is reachable on a 1366 x 768 screen, and in the light, dark and glass looks.
 
-## Stage 7. Whole-form tools and reversible detail
+## Stage 7. Whole-form tools and reversible detail  (done)
 
 Sliders for smooth, relax, inflate, polish, polish by features (groups and creases held), sharpen, noise, bend, twist,
 taper, stretch: a function over all free points with one undo step. Morph target (store, switch, morph brush). Layers: a
 list of point offsets with a strength each, tied to one topology and dropped with a warning when it changes. Gizmo that
 moves unmasked points. Surface noise from the alphas we have. Project from another object.
+
+Done: `deform.cpp`; panel sections Deformation, Gizmo and projection, Morph target, Layers; a Morph brush; typed
+commands in `docs/COMMANDS.md`, and `DeformMesh` for meshes not being sculpted. `sculpt_bench forms`, 1.3 M
+triangles: every slider under 0.7 s; a step of the gizmo on the whole mesh 60 ms.
+
+Not done, or different:
+- Deformation sliders apply when let go, with no preview while dragging.
+- The gizmo works along the world's X, Y and Z and sits at the middle of the unmasked points; it cannot be moved by
+  itself. Dragging an arrow was tried with a virtual mouse; turning and sizing, and a pen, were not.
+- Layers and the morph target are not written into the file; they end with the sculpt. They are dropped when the
+  faces change (DynaMesh, ZRemesher, Sculptris Pro, levels) and Undo brings them back.
+- Project from another object takes all other meshes shown; there is no picking of one.
+- No file format or ZBrush/Blender layer import. Windows not tried.
+- While this stage was tested, `nesting: more threads than sheets work together` (sheet nesting, not part of sculpt
+  and not changed on this branch) failed in most runs here: its result depends on timing. The rest of the suite passed.
 
 ## Stage 8. ZRemesher
 

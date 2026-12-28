@@ -606,6 +606,7 @@ class App {
   void sculptStrokeOptions();
   void sculptAlphaGrid(float width);
   void sculptFrame();                              // once a frame
+  void sculptProject(float distance);              // from the other meshes shown; 0: a distance is chosen
   void propertiesPanel();
   void schedulePanel();
   void pythonPanel();

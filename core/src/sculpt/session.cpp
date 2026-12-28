@@ -14,7 +14,7 @@ namespace ak::sculpt {
 const char* brushName(Brush b) {
   static const char* n[] = {"Standard", "Clay", "ClayBuildup", "Move", "SnakeHook", "Inflate", "Pinch", "Crease",
                             "DamStandard", "Flatten", "hPolish", "TrimDynamic", "Layer", "Nudge", "Smooth", "Mask", "PaintGroup",
-                            "ClayStrips", "Scrape", "Fill", "ScrapePlanes", "ElasticMove", "MoveTopological", "Blob", "Magnify", "Twist", "Relax"};
+                            "ClayStrips", "Scrape", "Fill", "ScrapePlanes", "ElasticMove", "MoveTopological", "Blob", "Magnify", "Twist", "Relax", "Morph"};
   static_assert(sizeof n / sizeof *n == std::size_t(Brush::Count));
   return n[std::size_t(b)];
 }
@@ -45,7 +45,8 @@ const char* brushHelp(Brush b) {
                             "Swells into a round blob.",
                             "Spreads the surface out from the middle of the brush.",
                             "Turns what is under the brush about its middle; drag sideways.",
-                            "Evens out the triangles and keeps the shape."};
+                            "Evens out the triangles and keeps the shape.",
+                            "Brushes the surface back towards the stored morph target."};
   return n[std::size_t(b)];
 }
 
@@ -204,11 +205,8 @@ void Session::endStroke() {
   d_->splitBigLeaves();
   if (d_->step.verts.empty() && d_->step.faces.empty()) return;
   if (d_->step.topology) ++d_->topologySteps;
-  d_->undo.push_back(std::move(d_->step));
+  d_->keep(std::move(d_->step));
   d_->step = {};
-  d_->redo.clear();
-  ++d_->edits;
-  d_->trim();
 }
 
 bool Session::stroking() const { return d_->stroking; }

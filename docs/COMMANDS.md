@@ -176,6 +176,7 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `CutVolume` |  | Model | The volume a closed solid shares with a box |
 | `Cylinder` | Cyl | Model | Cylinder on a round base (2Point, 3Point, Diameter); BothSides, Solid |
 | `DecimationMaster` | Decimate | All | Fewer triangles with the least change of form |
+| `DeformMesh` |  | All | Smooth, polish, inflate, roughen, bend, twist, taper or stretch meshes |
 | `Delete` | Del, Erase | All | Delete objects |
 | `DeleteAnnotationStyle` |  | All | Delete an annotation style; what used it gets the Default style |
 | `DeleteBlock` |  | All | Delete a block and every use of it |
@@ -965,6 +966,12 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `AutoMask Part|Group|Rim|Reach` | Keep strokes to the part or polygroup they began on, off open edges, or to what the brush reaches along the surface |
 | `PlaneOffset -0.5..0.5` | Lift or lower the plane of the clay, scrape and flatten brushes |
 | `SaveBrush name, LoadBrush name, DeleteBrush name` | Keep the brush and its settings under a name |
+| `Deform form amount [X|Y|Z]` | Smooth, Relax, Inflate, Polish, PolishByFeatures, Sharpen, Noise, Bend, Twist, Taper or Stretch, -100..100, on all points not masked |
+| `SurfaceNoise amount [size]` | Noise over the surface, from the brush's alpha when it has one |
+| `SculptGizmo` | Arrows, rings and boxes that move, turn and size the points not masked |
+| `ProjectFrom [distance]` | Take the shape of the other meshes shown, where they lie near |
+| `MorphStore, MorphSwitch, MorphDelete` | Keep the shape to switch to or brush back towards (Morph brush) |
+| `LayerNew [name], LayerStop, LayerRecord n, LayerStrength n percent, LayerBake n, LayerDelete n` | Detail kept apart, with a strength each |
 | `CreaseByAngle [degrees], CreasePG, UnCreaseAll` | Mark edges that stay sharp: by angle, by polygroup borders, or none |
 | `MaskClear, MaskAll, MaskInvert, MaskBlur, MaskSharpen, MaskGrow, MaskShrink` | Change the mask |
 | `MaskByCavity, MaskBySmoothness, MaskBorders, MaskGroupBorders, MaskCreases` | Make a mask from the shape |

@@ -17,7 +17,7 @@ namespace ak::sculpt {
 enum class Brush {
   Standard, Clay, ClayBuildup, Move, SnakeHook, Inflate, Pinch, Crease, DamStandard,
   Flatten, HPolish, TrimDynamic, Layer, Nudge, Smooth, Mask, PaintGroup,
-  ClayStrips, Scrape, Fill, ScrapePlanes, ElasticMove, MoveTopological, Blob, Magnify, Twist, Relax,
+  ClayStrips, Scrape, Fill, ScrapePlanes, ElasticMove, MoveTopological, Blob, Magnify, Twist, Relax, Morph,
   Count
 };
 const char* brushName(Brush b);
@@ -123,6 +123,24 @@ struct Hit {
   int face = -1;
 };
 
+// A change to the whole form (Session::deform). amount: -1..1.
+enum class Form { Smooth, Relax, Inflate, Polish, PolishByFeatures, Sharpen, Noise, Bend, Twist, Taper, Stretch, Count };
+struct FormChange {
+  Form form = Form::Smooth;
+  float amount = 0;
+  int axis = 2;                    // Bend, Twist, Taper, Stretch
+  float size = 0;                  // Noise: how far apart its features are; 0: a twentieth of the form
+  const Alpha* alpha = nullptr;    // Noise: tiled over the surface instead of the noise
+};
+
+const char* formName(Form f);
+
+struct LayerInfo {
+  std::string name;
+  float strength = 1;
+  bool recording = false;
+};
+
 class Session {
  public:
   explicit Session(const TriMesh& m);
@@ -205,6 +223,34 @@ class Session {
   std::size_t creaseByAngle(float angle);
   std::size_t creaseGroupBorders();
   std::size_t uncreaseAll();
+
+  // ---- the whole form: every shown point, less as it is masked. Each call is one undo step.
+  bool deform(const FormChange& c);
+  // The move gizmo. m is the matrix since the drag began, three rows of four.
+  bool beginTransform();
+  void transform(const std::array<float, 12>& m);
+  void endTransform();
+  // The surface takes the shape of `source` where that lies within `distance`.
+  bool projectFrom(const TriMesh& source, float distance);
+  V3 freeCentre() const;            // the middle of what the gizmo moves
+
+  // ---- morph target: a shape of the same faces to switch to, or to brush back towards (Brush::Morph)
+  void storeMorph();
+  bool hasMorph() const;
+  bool switchMorph();
+  void deleteMorph();
+
+  // ---- layers: changes kept apart, each with a strength. A new one records until it is stopped; while it
+  // records, its strength stays at 1. They and the morph target stand on the faces they were made on, and
+  // are dropped when those change (takeNote then says so).
+  std::vector<LayerInfo> layers() const;
+  int addLayer(const std::string& name);
+  void stopRecording();
+  bool recordLayer(int i);
+  bool setLayerStrength(int i, float strength);
+  bool deleteLayer(int i);          // and what it did
+  bool bakeLayer(int i);            // forget the layer, keep the shape
+  std::string takeNote();
 
   // ---- drawing: the surface in pieces
   struct Piece {

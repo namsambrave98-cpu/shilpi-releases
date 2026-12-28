@@ -1,6 +1,6 @@
 // The figures the sculpt tools are judged by. Needs only the sculpt sources:
 //   g++ -std=c++20 -O2 -Icore/include tools/sculpt_bench/bench.cpp $(ls core/src/sculpt/*.cpp | grep -v bridge) -lpthread -o sculpt_bench
-//   ./sculpt_bench [remesh|repeat|offset|other|levels|brush|brushes|hide] [levels of the ball, 8]
+//   ./sculpt_bench [remesh|repeat|offset|other|levels|brush|brushes|forms|hide] [levels of the ball, 8]
 #include "shapes.hpp"
 
 #include <akriti/sculpt/session.hpp>
@@ -142,6 +142,26 @@ int main(int argc, char** argv) {
       const char* names[] = {"by part", "by reach", "by group and rim", "no accumulate"};
       std::printf("  %-18s start %5.1f ms, first %6.1f ms, then %5.1f ms\n", masks >= 0 ? names[masks] : brushName(b.brush), start * 1000, first * 1000, sum / (n - 1) * 1000);
     }
+  }
+  if (wanted("forms")) {  // the whole-form tools at full strength, the gizmo, layers
+    Session s(ball);
+    std::printf("Whole form on %zu triangles:\n", s.triangles());
+    for (int f = 0; f < int(Form::Count); ++f) {
+      FormChange c;
+      c.form = Form(f), c.amount = 1;
+      const double t = now();
+      s.deform(c);
+      std::printf("  %-18s %.2f s\n", formName(c.form), now() - t);
+      s.undo();
+    }
+    s.beginTransform();
+    double t = now();
+    s.transform({1, 0, 0, 5, 0, 1, 0, 0, 0, 0, 1, 0});
+    std::printf("  a gizmo step %.0f ms\n", (now() - t) * 1000);
+    s.endTransform();
+    t = now(), s.addLayer("a"), std::printf("  new layer %.0f ms", (now() - t) * 1000);
+    t = now(), s.stopRecording(), std::printf(", stop %.0f ms", (now() - t) * 1000);
+    t = now(), s.setLayerStrength(0, 0.5f), std::printf(", strength %.0f ms, %.2f GB held\n", (now() - t) * 1000, double(s.bytes()) / 1e9);
   }
   if (wanted("hide")) {
     Session s(ball);

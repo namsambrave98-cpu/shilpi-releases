@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <cmath>
 #include <fstream>
+#include <sstream>
 
 namespace ak::app {
 
@@ -75,6 +76,7 @@ SculptSettings::SculptSettings() {
   intensity[at(Brush::ClayStrips)] = 0.5f, intensity[at(Brush::Scrape)] = 0.5f, intensity[at(Brush::Fill)] = 0.5f;
   intensity[at(Brush::ScrapePlanes)] = 0.5f, intensity[at(Brush::ElasticMove)] = 1.0f, intensity[at(Brush::MoveTopological)] = 1.0f;
   intensity[at(Brush::Blob)] = 0.3f, intensity[at(Brush::Magnify)] = 0.3f, intensity[at(Brush::Twist)] = 1.0f, intensity[at(Brush::Relax)] = 0.5f;
+  intensity[at(Brush::Morph)] = 0.5f;
   focal[at(Brush::MoveTopological)] = -20;
 }
 
@@ -207,6 +209,23 @@ void App::sculptFinish(bool keep) {
   for (auto& v : views_) v.opt.live = nullptr, v.opt.liveVersion = 0;
 }
 
+// The shape of the other meshes that are shown is taken over where they lie near.
+void App::sculptProject(float distance) {
+  SculptState& s = *sculpt_;
+  std::vector<sculpt::TriMesh> parts;
+  for (auto id : doc_.objectIds()) {
+    auto o = doc_.get(id);
+    if (!o || o->kind() != GeomKind::Mesh || o->hidden || std::count(s.ids.begin(), s.ids.end(), id)) continue;
+    parts.push_back(sculpt::fromMesh(*mesh::of(o->shape), s.origin));
+  }
+  if (parts.empty()) return print("ProjectFrom takes the shape of other meshes that are shown; there is none");
+  std::vector<const sculpt::TriMesh*> ptr;
+  for (auto& p : parts) ptr.push_back(&p);
+  const sculpt::Box3 b = s.session->box();
+  if (!(distance > 0)) distance = (b.hi - b.lo).length() * 0.05f;
+  if (!s.session->projectFrom(sculpt::join(ptr), distance)) print("No other mesh lies near enough to project from");
+}
+
 void App::sculptFrame() {
   if (!sculpting()) return;
   SculptState& s = *sculpt_;
@@ -217,6 +236,7 @@ void App::sculptFrame() {
     return;
   }
   if (s.planeShown > 0) --s.planeShown;
+  if (const std::string note = s.session->takeNote(); !note.empty()) print(note);
   if (persona_ != Persona::Model) sculptFinish(true);
 }
 
@@ -242,7 +262,7 @@ bool App::sculptIntercept(const std::string& line) {
         sculptStart();
         return true;
       }
-    print("SculptBrush: Standard, Clay, ClayBuildup, Move, SnakeHook, Inflate, Pinch, Crease, DamStandard, Flatten, hPolish, TrimDynamic, Layer, Nudge, Smooth, Mask, PaintGroup, ClayStrips, Scrape, Fill, ScrapePlanes, ElasticMove, MoveTopological, Blob, Magnify, Twist or Relax");
+    print("SculptBrush: Standard, Clay, ClayBuildup, Move, SnakeHook, Inflate, Pinch, Crease, DamStandard, Flatten, hPolish, TrimDynamic, Layer, Nudge, Smooth, Mask, PaintGroup, ClayStrips, Scrape, Fill, ScrapePlanes, ElasticMove, MoveTopological, Blob, Magnify, Twist, Relax or Morph");
     return true;
   }
   if (same(head, "BrushFalloff")) {
@@ -291,6 +311,50 @@ bool App::sculptIntercept(const std::string& line) {
   SculptState& s = *sculpt_;
   if (same(head, "Undo") || same(head, "U")) {
     if (!s.session->undo()) print("Nothing to undo in this sculpt");
+    return true;
+  }
+  if (same(head, "SculptGizmo")) return s.gizmo = !s.gizmo, s.gizmoSeen = std::size_t(-1), true;
+  if (same(head, "Deform") || same(head, "SurfaceNoise")) {
+    std::istringstream in(rest);
+    std::string form = "Noise", axis;
+    if (same(head, "Deform")) in >> form;
+    float amount = 50;
+    in >> amount >> axis;
+    sculpt::FormChange c;
+    int f = 0;
+    while (f < int(sculpt::Form::Count) && !same(form, sculpt::formName(sculpt::Form(f)))) ++f;
+    if (f == int(sculpt::Form::Count)) return print("Deform: Smooth, Relax, Inflate, Polish, PolishByFeatures, Sharpen, Noise, Bend, Twist, Taper or Stretch, then an amount -100..100"), true;
+    c.form = sculpt::Form(f), c.amount = amount / 100, c.axis = s.formAxis;
+    if (same(head, "SurfaceNoise")) {  // the second number is how far apart the features are
+      c.size = axis.empty() ? s.noiseSize : float(std::atof(axis.c_str()));
+      c.alpha = s.alphaAt(s.set.alpha[int(s.set.brush)]);
+    } else if (!axis.empty()) {
+      c.axis = same(axis, "X") ? 0 : same(axis, "Y") ? 1 : 2;
+    }
+    if (!s.session->deform(c)) print("Nothing to move: the mesh is masked or the amount is zero");
+    return true;
+  }
+  if (same(head, "ProjectFrom")) return sculptProject(number(0)), true;
+  if (same(head, "MorphStore")) return s.session->storeMorph(), print("Morph target stored"), true;
+  if (same(head, "MorphSwitch")) return print(s.session->switchMorph() ? "Switched with the morph target" : "No morph target is stored"), true;
+  if (same(head, "MorphDelete")) return s.session->deleteMorph(), true;
+  if (same(head, "LayerNew")) {
+    s.session->addLayer(rest.empty() ? "Layer " + std::to_string(s.session->layers().size() + 1) : rest);
+    return true;
+  }
+  if (same(head, "LayerStop")) return s.session->stopRecording(), true;
+  if (same(head, "LayerRecord") || same(head, "LayerStrength") || same(head, "LayerDelete") || same(head, "LayerBake")) {
+    std::istringstream in(rest);
+    int n = 0;
+    float percent = 100;
+    in >> n >> percent;
+    const int i = n - 1;
+    if (i < 0 || i >= int(s.session->layers().size())) return print(head + " needs the number of a layer, from 1"), true;
+    if (same(head, "LayerRecord")) s.session->recordLayer(i);
+    else if (same(head, "LayerDelete")) s.session->deleteLayer(i);
+    else if (same(head, "LayerBake")) s.session->bakeLayer(i);
+    else if (s.session->layers()[std::size_t(i)].recording) print("Stop recording before setting the strength");
+    else s.session->setLayerStrength(i, percent / 100);
     return true;
   }
   if (same(head, "Redo")) {
@@ -580,6 +644,74 @@ bool onPlane(const Ray3& r, const V3& point, const V3& normal, V3& hit) {
   hit = r.o + r.d * ((point - r.o).dot(normal) / d);
   return true;
 }
+
+// ---- the move gizmo: arrows move, rings turn, boxes size; the square in the middle sizes all round
+bool gizmoPoint(const ViewPanel& v, const Vec3& origin, const V3& q, std::uint32_t pw, std::uint32_t ph, ImVec2& at) {
+  double x = 0, y = 0;
+  if (!v.cam.project(origin + Vec3{q.x, q.y, q.z}, pw, ph, x, y)) return false;
+  at = {float(x), float(y)};
+  return true;
+}
+V3 unit(int a) { return {a == 0 ? 1.0f : 0.0f, a == 1 ? 1.0f : 0.0f, a == 2 ? 1.0f : 0.0f}; }
+float alongLine(ImVec2 p, ImVec2 a, ImVec2 b) {  // distance of p from the segment a b
+  const float dx = b.x - a.x, dy = b.y - a.y, len2 = dx * dx + dy * dy;
+  const float t = len2 > 0 ? std::clamp(((p.x - a.x) * dx + (p.y - a.y) * dy) / len2, 0.0f, 1.0f) : 0;
+  return std::hypot(p.x - a.x - dx * t, p.y - a.y - dy * t);
+}
+int gizmoHit(const ViewPanel& v, const SculptState& s, ImVec2 m, std::uint32_t pw, std::uint32_t ph, float reach) {
+  ImVec2 c, a, b;
+  const V3 at = s.gizmoAt;
+  const float L = s.gizmoLength;
+  if (!gizmoPoint(v, s.origin, at, pw, ph, c)) return -1;
+  if (std::hypot(m.x - c.x, m.y - c.y) < reach) return 9;
+  float best = reach;
+  int hit = -1;
+  for (int i = 0; i < 3; ++i) {
+    if (gizmoPoint(v, s.origin, at + unit(i) * (L * 1.28f), pw, ph, a) && std::hypot(m.x - a.x, m.y - a.y) < best) best = std::hypot(m.x - a.x, m.y - a.y), hit = 6 + i;
+    if (gizmoPoint(v, s.origin, at + unit(i) * L, pw, ph, a) && alongLine(m, c, a) < best) best = alongLine(m, c, a), hit = i;
+    for (int k = 0; k < 48; ++k) {
+      const float t0 = float(k) / 48 * 2 * kPiF, t1 = float(k + 1) / 48 * 2 * kPiF;
+      const V3 u = unit((i + 1) % 3), w = unit((i + 2) % 3);
+      if (gizmoPoint(v, s.origin, at + (u * std::cos(t0) + w * std::sin(t0)) * (L * 0.75f), pw, ph, a) &&
+          gizmoPoint(v, s.origin, at + (u * std::cos(t1) + w * std::sin(t1)) * (L * 0.75f), pw, ph, b) && alongLine(m, a, b) < best)
+        best = alongLine(m, a, b), hit = 3 + i;
+    }
+  }
+  return hit;
+}
+// Where along the handle the pointer is: a length on the axis, an angle, or a distance from the middle.
+float gizmoValue(const ViewPanel& v, const SculptState& s, int handle, ImVec2 m, std::uint32_t pw, std::uint32_t ph) {
+  ImVec2 c;
+  if (!gizmoPoint(v, s.origin, s.gizmoAt, pw, ph, c)) return 0;
+  if (handle < 3) {  // the point of the axis nearest the ray under the pointer
+    const Ray3 ray = rayAt(v, s.origin, m, pw, ph);
+    const V3 a = unit(handle), w = s.gizmoAt - ray.o, d = ray.d.normalized();
+    const float b = a.dot(d), bottom = 1 - b * b;
+    return std::abs(bottom) < 1e-4f ? 0 : (b * d.dot(w) - a.dot(w)) / bottom;
+  }
+  if (handle < 6) return std::atan2(-(m.y - c.y), m.x - c.x);
+  return std::max(std::hypot(m.x - c.x, m.y - c.y), 1.0f);
+}
+std::array<float, 12> gizmoMatrix(const ViewPanel& v, const SculptState& s, float now) {
+  const int h = s.gizmoHandle;
+  const V3 c = s.gizmoAt;
+  float r[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
+  V3 move;
+  if (h < 3) {
+    move = unit(h) * (now - s.gizmoFrom);
+  } else if (h < 6) {
+    const int a = h - 3, u = (a + 1) % 3, w = (a + 2) % 3;
+    const float t = (now - s.gizmoFrom) * (unit(a).dot(asV3(v.cam.forward())) < 0 ? 1.0f : -1.0f);
+    r[u * 3 + u] = std::cos(t), r[u * 3 + w] = -std::sin(t), r[w * 3 + u] = std::sin(t), r[w * 3 + w] = std::cos(t);
+  } else {
+    const float k = now / std::max(s.gizmoFrom, 1.0f);
+    for (int i = 0; i < 3; ++i)
+      if (h == 9 || h - 6 == i) r[i * 4] = k;
+  }
+  const V3 moved{r[0] * c.x + r[1] * c.y + r[2] * c.z, r[3] * c.x + r[4] * c.y + r[5] * c.z, r[6] * c.x + r[7] * c.y + r[8] * c.z};
+  const V3 t = c - moved + move;
+  return {r[0], r[1], r[2], t.x, r[3], r[4], r[5], t.y, r[6], r[7], r[8], t.z};
+}
 }  // namespace
 
 void App::sculptStamp(ViewPanel& v, ImVec2 at, std::uint32_t pw, std::uint32_t ph) {
@@ -645,6 +777,17 @@ bool App::sculptInput(ViewPanel& v, int index, bool hovered, double mx, double m
     if (ImGui::IsKeyPressed(ImGuiKey_RightBracket)) s.set.size = std::min(1000.0f, s.set.size * 1.2f);
   }
   const float screenRadius = s.set.size * uiPx() * scale;
+
+  if (s.gizmoHandle >= 0 && k.view == index) {
+    const float now = gizmoValue(v, s, s.gizmoHandle, m, pw, ph);
+    s.session->transform(gizmoMatrix(v, s, now));
+    if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
+      s.session->endTransform();
+      s.gizmoHandle = -1, s.gizmoSeen = std::size_t(-1);
+      k = {};
+    }
+    return true;
+  }
 
   if (k.on && k.view == index && k.area) {
     if (ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
@@ -771,6 +914,15 @@ bool App::sculptInput(ViewPanel& v, int index, bool hovered, double mx, double m
     if (s.holePicked < 0) print("No hole there");
     return true;
   }
+  if (s.gizmo && !io.KeyCtrl) {
+    if (const int h = gizmoHit(v, s, m, pw, ph, 9 * uiPx() * scale); h >= 0 && s.session->beginTransform()) {
+      s.gizmoHandle = h;
+      s.gizmoFrom = gizmoValue(v, s, h, m, pw, ph);
+      k = {};
+      k.view = index;
+      return true;
+    }
+  }
   const PenState& pen = penState();
   const Ray3 ray = rayAt(v, s.origin, m, pw, ph);
   sculpt::Hit h;
@@ -855,6 +1007,39 @@ void App::sculptOverlay(ViewPanel& v, int index, ImDrawList* dl, ImVec2 p0, ImVe
     if (set.lazy && s.stroke.on && !s.stroke.orbit) {
       const ImVec2 l{p0.x + s.stroke.lazy.x / scale, p0.y + s.stroke.lazy.y / scale};
       dl->AddLine(l, c, col, u);
+    }
+  }
+  if (s.gizmo) {
+    const std::size_t seen_ = s.session->undoDepth() * 100003 + s.session->redoDepth();
+    if (s.gizmoHandle < 0 && s.gizmoSeen != seen_) s.gizmoAt = s.session->freeCentre(), s.gizmoSeen = seen_;
+    const std::uint32_t pw = std::uint32_t(size.x * scale), ph = std::uint32_t(size.y * scale);
+    V3 at = s.gizmoAt;
+    if (s.gizmoHandle >= 0 && s.gizmoHandle < 3) at += unit(s.gizmoHandle) * (gizmoValue(v, s, s.gizmoHandle, s.cursor, pw, ph) - s.gizmoFrom);
+    if (s.gizmoHandle < 0) s.gizmoLength = unitsPerPixel(v, s.origin, at, ph) * 90 * u * scale;
+    const float L = s.gizmoLength;
+    ImVec2 c;
+    auto place = [&](const V3& q, ImVec2& out) {
+      if (!gizmoPoint(v, s.origin, q, pw, ph, out)) return false;
+      out = {p0.x + out.x / scale, p0.y + out.y / scale};
+      return true;
+    };
+    if (place(at, c)) {
+      static const ImU32 colour[] = {IM_COL32(225, 70, 60, 255), IM_COL32(80, 180, 70, 255), IM_COL32(70, 120, 235, 255)};
+      for (int i = 0; i < 3; ++i) {
+        const V3 e = unit(i), a1 = unit((i + 1) % 3), a2 = unit((i + 2) % 3);
+        ImVec2 ring[49], tip, box;
+        int n = 0;
+        for (int k = 0; k <= 48; ++k) {
+          const float t = float(k) / 48 * 2 * kPiF;
+          if (place(at + (a1 * std::cos(t) + a2 * std::sin(t)) * (L * 0.75f), ring[n])) ++n;
+        }
+        const bool on = s.gizmoHandle % 3 == i && s.gizmoHandle >= 0 && s.gizmoHandle < 9;
+        dl->AddPolyline(ring, n, colour[i], 0, (on && s.gizmoHandle / 3 == 1 ? 3.0f : 1.5f) * u);
+        if (place(at + e * L, tip)) dl->AddLine(c, tip, colour[i], 3 * u), dl->AddCircleFilled(tip, 6 * u, colour[i]);
+        if (place(at + e * (L * 1.28f), box)) dl->AddRectFilled({box.x - 5 * u, box.y - 5 * u}, {box.x + 5 * u, box.y + 5 * u}, colour[i]);
+      }
+      dl->AddRectFilled({c.x - 6 * u, c.y - 6 * u}, {c.x + 6 * u, c.y + 6 * u}, IM_COL32(240, 240, 240, 255));
+      dl->AddRect({c.x - 6 * u, c.y - 6 * u}, {c.x + 6 * u, c.y + 6 * u}, IM_COL32(40, 40, 40, 255));
     }
   }
   // The plane a cut would be made with, and the rims of holes, when asked for.
@@ -1114,6 +1299,73 @@ void App::sculptPanel() {
     ImGui::SetNextItemWidth(width);
     ImGui::SliderFloat("##pct", &set.decimatePercent, 1, 90, "Keep %.0f %%");
     if (ImGui::Button("Decimate", {width, 0})) run("DecimationMaster");
+  }
+  if (ImGui::CollapsingHeader("Deformation")) {
+    ImGui::TextDisabled("All points that are not masked");
+    static const char* shown[] = {"Smooth", "Relax", "Inflate", "Polish", "Polish by features", "Sharpen", "Noise", "Bend", "Twist", "Taper", "Stretch"};
+    for (int f = 0; f < int(sculpt::Form::Count); ++f) {
+      ImGui::PushID(f);
+      ImGui::SetNextItemWidth(width * 0.58f);
+      ImGui::SliderFloat(shown[f], &s.form[f], -100, 100, "%.0f");
+      if (ImGui::IsItemDeactivatedAfterEdit()) {  // applied on letting go, and the slider goes back
+        sculpt::FormChange c;
+        c.form = sculpt::Form(f), c.amount = s.form[f] / 100, c.axis = s.formAxis, c.size = s.noiseSize;
+        if (s.noiseAlpha) c.alpha = s.alphaAt(set.alpha[b]);
+        s.session->deform(c);
+        s.form[f] = 0;
+      }
+      ImGui::PopID();
+    }
+    ImGui::TextUnformatted("Bend, twist, taper, stretch along");
+    for (int a = 0; a < 3; ++a) {
+      if (a) ImGui::SameLine();
+      ImGui::RadioButton(a == 0 ? "X##form" : a == 1 ? "Y##form" : "Z##form", &s.formAxis, a);
+    }
+    ImGui::SetNextItemWidth(width * 0.58f);
+    ImGui::InputFloat("Noise size", &s.noiseSize, 0, 0, "%.3g");
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("How far apart the bumps are, in model units; 0: a twentieth of the model");
+    ImGui::Checkbox("Noise from the brush's alpha", &s.noiseAlpha);
+  }
+  if (ImGui::CollapsingHeader("Gizmo and projection")) {
+    if (ImGui::Checkbox("Move gizmo", &s.gizmo)) s.gizmoSeen = std::size_t(-1);
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Arrows move, rings turn, boxes size. Masked points stay.");
+    if (ImGui::Button("Project from other meshes", {width, 0})) sculptProject(0);
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Takes the shape of the other meshes shown, where they lie near");
+  }
+  if (ImGui::CollapsingHeader("Morph target")) {
+    if (ImGui::Button("Store", {width / 3 - 4 * u, 0})) s.session->storeMorph();
+    ImGui::SameLine();
+    ImGui::BeginDisabled(!s.session->hasMorph());
+    if (ImGui::Button("Switch", {width / 3 - 4 * u, 0})) s.session->switchMorph();
+    ImGui::SameLine();
+    if (ImGui::Button("Delete", {width / 3 - 4 * u, 0})) s.session->deleteMorph();
+    ImGui::EndDisabled();
+    ImGui::TextDisabled(s.session->hasMorph() ? "The Morph brush brings it back" : "No target stored");
+  }
+  if (ImGui::CollapsingHeader("Layers")) {
+    ImGui::SetNextItemWidth(width * 0.62f);
+    ImGui::InputTextWithHint("##layername", "Name", s.layerName, sizeof s.layerName);
+    ImGui::SameLine();
+    const auto layers = s.session->layers();
+    if (ImGui::Button("New")) s.session->addLayer(s.layerName[0] ? std::string(s.layerName) : "Layer " + std::to_string(layers.size() + 1)), s.layerName[0] = 0;
+    for (std::size_t i = 0; i < layers.size(); ++i) {
+      ImGui::PushID(int(i));
+      ImGui::TextUnformatted(layers[i].name.c_str());
+      ImGui::SameLine();
+      if (ImGui::SmallButton(layers[i].recording ? "Stop" : "Record")) layers[i].recording ? s.session->stopRecording() : void(s.session->recordLayer(int(i)));
+      ImGui::SameLine();
+      if (ImGui::SmallButton("Bake")) s.session->bakeLayer(int(i));
+      ImGui::SameLine();
+      if (ImGui::SmallButton("Delete")) s.session->deleteLayer(int(i));
+      float value = s.layerDragged == int(i) ? s.layerValue : layers[i].strength;
+      ImGui::BeginDisabled(layers[i].recording);
+      ImGui::SetNextItemWidth(width);
+      if (ImGui::SliderFloat("##strength", &value, -1, 2, "Strength %.2f")) s.layerDragged = int(i), s.layerValue = value;
+      if (ImGui::IsItemDeactivatedAfterEdit()) s.session->setLayerStrength(int(i), value), s.layerDragged = -1;
+      ImGui::EndDisabled();
+      ImGui::PopID();
+    }
+    if (layers.empty()) ImGui::TextDisabled("Sculpt into a layer to turn it down or off later");
   }
   if (ImGui::CollapsingHeader("Thickness and offset")) {
     if (s.offset == 0) s.offset = diagonal * 0.01f;

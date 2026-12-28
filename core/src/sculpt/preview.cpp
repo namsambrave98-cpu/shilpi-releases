@@ -52,6 +52,12 @@ TriMesh ground(Brush b) {
 
 TriMesh stroke(Brush b) {
   Session s(ground(b));
+  if (b == Brush::Morph) {  // a flat target, noise over it, and a stroke that brushes the noise away
+    s.storeMorph();
+    FormChange c;
+    c.form = Form::Noise, c.amount = 0.8f, c.size = 0.28f;
+    s.deform(c);
+  }
   BrushSettings bs;
   bs.brush = b;
   bs.radius = 0.36f;
@@ -68,6 +74,7 @@ TriMesh stroke(Brush b) {
   if (b == Brush::ScrapePlanes) bs.radius = 0.5f, bs.intensity = 1;
   if (b == Brush::Scrape || b == Brush::Fill) bs.radius = 0.55f, bs.intensity = 1;
   if (b == Brush::ClayStrips) bs.radius = 0.27f, bs.intensity = 0.7f;
+  if (b == Brush::Morph) bs.radius = 0.4f, bs.intensity = 1;
   auto surface = [&](float x, float y, Hit& h) { return s.raycast({x, y, 10}, {0, 0, -1}, h); };
   // The levelling brushes go over their path a few times, so that the difference shows.
   const int passes = b == Brush::Smooth || b == Brush::Flatten || b == Brush::HPolish ? 4 : 1;

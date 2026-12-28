@@ -40,6 +40,18 @@ struct Raw {
   std::vector<std::uint16_t> group;
   std::vector<std::uint8_t> crease;
 };
+struct Layer {
+  std::string name;
+  float strength = 1;
+  std::shared_ptr<const std::vector<V3>> offsets;
+};
+struct Kept {  // what stands beside the mesh, on its faces
+  std::vector<Layer> layers;
+  int recording = -1;
+  std::shared_ptr<const std::vector<V3>> base, morph;  // base: the points as recording began
+  std::uint64_t faces = 0;
+  bool empty() const { return layers.empty() && !morph; }
+};
 struct Step {
   // Edit: points and faces put back one by one. Whole: another mesh. Go: to another level. Divide: a new
   // level. Cut: levels below or above taken away.
@@ -49,6 +61,7 @@ struct Step {
   std::vector<VertSave> verts;
   std::vector<FaceSave> faces;
   std::unique_ptr<Raw> whole;
+  std::shared_ptr<Kept> kept;                    // layers and morph target as they were, if this changed them
   bool topology = false;
   Levels levels;                                 // Whole and Cut: those to put back
   int level = 0;                                 // Go: where to
@@ -128,6 +141,17 @@ struct Session::Impl : Topo::Hooks {
   std::deque<Step> undo, redo;
   Levels levels;
   int topologySteps = 0;
+  Kept kept;
+  std::string note;
+  bool transforming = false;
+  std::uint64_t faceKey() const;                 // deform.cpp, as the next few are
+  void tie(Step& s);
+  void shift(int p, const V3& to);
+  template <class F>
+  void reshape(std::shared_ptr<Kept> before, F&& change);
+  void fold();
+  void addOffsets(const Layer& l, float times);
+  bool dropLayer(Session& s, int i, bool keepShape);
   std::size_t edits = 0;
 
   // the stroke under way
@@ -528,7 +552,7 @@ struct Session::Impl : Topo::Hooks {
     }
   }
   bool reached(int p) const { return reachMark[std::size_t(p)] == reachPass; }
-  float kept(int p) {
+  float allowed(int p) {
     const BrushFeel& feel = brush.feel;
     // A point made during the stroke came from faces the stroke already held, so it is let through.
     if (feel.byPart && std::size_t(p) < part.size() && !partTaken[std::size_t(part[std::size_t(p)])]) return 0;
@@ -636,7 +660,7 @@ struct Session::Impl : Topo::Hooks {
   };
   float held(int p) {  // 0..1: how much of the brush this point takes, its own falloff left out
     float h = brush.brush == Brush::Mask ? 1.0f : 1 - tp.mask[std::size_t(p)];
-    if (brush.feel.byPart || brush.feel.byGroup || brush.feel.byRim) h *= kept(p);
+    if (brush.feel.byPart || brush.feel.byGroup || brush.feel.byRim) h *= allowed(p);
     return h;
   }
   std::vector<Sample> samples;
@@ -673,7 +697,7 @@ struct Session::Impl : Topo::Hooks {
       const float facing = np.dot(view);
       if (brush.frontOnly && facing < -0.25f) return;
       float w = falloff(dist / r);
-      if (brush.feel.byPart || brush.feel.byGroup || brush.feel.byRim) w *= kept(p);
+      if (brush.feel.byPart || brush.feel.byGroup || brush.feel.byRim) w *= allowed(p);
       samples.push_back({p, w});
       if (facing > -0.25f) N += np * w, P += tp.v[std::size_t(p)] * w, total += w;
     });
@@ -993,6 +1017,9 @@ struct Session::Impl : Topo::Hooks {
             break;
           }
           case Brush::Magnify: m = in * (-sign * w * I * 0.4f); break;
+          case Brush::Morph:
+            if (kept.morph && std::size_t(p) < kept.morph->size()) m = ((*kept.morph)[std::size_t(p)] - q) * (w * std::min(1.0f, I * 2));
+            break;
           default: break;
         }
         if (m.x != 0 || m.y != 0 || m.z != 0) add(p, m, w);
@@ -1109,12 +1136,14 @@ struct Session::Impl : Topo::Hooks {
   }
   void done(Step&& s) {
     s.topology = true;
+    tie(s);
     ++topologySteps, ++edits;
     undo.push_back(std::move(s));
     redo.clear();
     trim();
   }
   void swapWith(Step& s) {
+    if (s.kept) std::swap(*s.kept, kept);
     if (s.kind == Step::Whole || s.kind == Step::Go || s.kind == Step::Divide) {
       std::vector<std::uint8_t> now = hiddenNow();
       if (s.kind == Step::Whole) {
@@ -1193,6 +1222,7 @@ struct Session::Impl : Topo::Hooks {
     step = {};
   }
   void keep(Step&& s) {
+    tie(s);
     undo.push_back(std::move(s));
     redo.clear();
     ++edits;

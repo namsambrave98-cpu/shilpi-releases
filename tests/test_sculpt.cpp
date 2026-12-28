@@ -62,6 +62,7 @@ TEST_CASE("sculpt: every brush changes the mesh, keeps it closed and can be undo
   const sc::TriMesh m = ball(4, 100);
   for (int k = 0; k < int(sc::Brush::Count); ++k) {
     CAPTURE(sc::brushName(sc::Brush(k)));
+    if (sc::Brush(k) == sc::Brush::Morph) continue;  // needs a target: tested on its own
     sc::Session s(m);
     stroke(s, sc::Brush(k));
     const auto out = s.mesh();
@@ -382,6 +383,16 @@ TEST_CASE("sculpt: the whole-mesh tools are commands too") {
   side.selectOnly(side.objectIds());
   CommandSession::runLine(side, "Symmetrize Axis=X KeepPositive=Yes");
   CHECK(mesh::of(side.get(side.objectIds().front())->shape)->f.size() == one * 2);
+  // A whole-form tool on a mesh that is not open for sculpting.
+  auto tall = [&] {
+    BBox b;
+    for (auto& p : mesh::of(side.get(side.objectIds().front())->shape)->v) b.add(p);
+    return b.size().z;
+  };
+  const double was = tall();
+  side.selectOnly(side.objectIds());
+  CommandSession::runLine(side, "DeformMesh Form=Stretch Amount=100 Axis=Z");
+  CHECK(tall() == doctest::Approx(was * 2).epsilon(0.001));
 }
 
 TEST_CASE("sculpt: thickness, offset, cut, cap and triangle count") {
@@ -1080,4 +1091,175 @@ TEST_CASE("sculpt: a brush saved under a name comes back the same") {
   CHECK(q.focal == p.focal);
   CHECK(q.feel == p.feel);
   CHECK(!sc::readPreset("nonsense", q));
+}
+
+// ---- stage 7: whole-form tools and reversible detail --------------------------------------------------
+namespace {
+sc::TriMesh lumpy() {
+  sc::TriMesh m = ball(4, 100);
+  for (auto& p : m.v) p = p * (1 + 0.02f * std::sin(p.x * 0.3f) * std::sin(p.y * 0.3f) * std::sin(p.z * 0.3f));
+  return m;
+}
+bool same(const std::vector<sc::V3>& a, const std::vector<sc::V3>& b) { return a == b; }
+double roughness(const sc::TriMesh& m) {  // how far points stand from the middle of their neighbours, on the whole
+  std::vector<sc::V3> sum(m.v.size());
+  std::vector<int> n(m.v.size(), 0);
+  for (auto t : m.t)
+    for (int k = 0; k < 3; ++k) sum[std::size_t(t[k])] += m.v[std::size_t(t[(k + 1) % 3])], ++n[std::size_t(t[k])];
+  double out = 0;
+  for (std::size_t i = 0; i < m.v.size(); ++i)
+    if (n[i]) out += std::abs((m.v[i] - sum[i] / float(n[i])).dot(m.v[i].normalized()));
+  return out;
+}
+}  // namespace
+
+TEST_CASE("sculpt: each whole-form tool moves the free points only, as one undo step") {
+  sc::TriMesh m = lumpy();
+  m.mask.assign(m.v.size(), 0);
+  for (std::size_t i = 0; i < m.v.size(); ++i)
+    if (m.v[i].x < -20) m.mask[i] = 1;
+  for (int f = 0; f < int(sc::Form::Count); ++f) {
+    CAPTURE(int(f));
+    sc::Session s(m);
+    sc::FormChange c;
+    c.form = sc::Form(f), c.amount = 0.5f;
+    REQUIRE(s.deform(c));
+    const auto out = s.mesh();
+    float held = 0, free = 0;
+    for (std::size_t i = 0; i < m.v.size(); ++i) (m.mask[i] > 0.5f ? held : free) = std::max(m.mask[i] > 0.5f ? held : free, (out.v[i] - m.v[i]).length());
+    CHECK(held == 0);
+    CHECK(free > 0.05f);
+    CHECK(s.undoDepth() == 1);
+    REQUIRE(s.undo());
+    CHECK(same(s.mesh().v, m.v));
+  }
+}
+
+TEST_CASE("sculpt: the whole-form tools do what their names say") {
+  const sc::TriMesh m = lumpy();
+  auto with = [&](sc::Form form, float amount, int axis = 2) {
+    sc::Session s(m);
+    sc::FormChange c;
+    c.form = form, c.amount = amount, c.axis = axis;
+    s.deform(c);
+    return s.mesh();
+  };
+  const double volume = sc::report(m).volume;
+  CHECK(roughness(with(sc::Form::Smooth, 1)) < roughness(m) * 0.6);
+  CHECK(roughness(with(sc::Form::Sharpen, 0.5f)) > roughness(m) * 1.2);
+  CHECK(roughness(with(sc::Form::Polish, 1)) < roughness(m) * 0.8);
+  CHECK(std::abs(sc::report(with(sc::Form::Polish, 1)).volume - volume) < std::abs(sc::report(with(sc::Form::Smooth, 1)).volume - volume));
+  CHECK(sc::report(with(sc::Form::Inflate, 0.5f)).volume > volume * 1.01);
+  CHECK(sc::report(with(sc::Form::Inflate, -0.5f)).volume < volume * 0.99);
+  const sc::V3 centre = (sc::bounds(m).lo + sc::bounds(m).hi) * 0.5f;
+  const auto twisted = with(sc::Form::Twist, 1), stretched = with(sc::Form::Stretch, 1), tapered = with(sc::Form::Taper, 0.5f), bent = with(sc::Form::Bend, 0.5f);
+  for (std::size_t i = 0; i < m.v.size(); i += 7) {
+    CHECK(twisted.v[i].z == m.v[i].z);
+    CHECK(std::hypot(twisted.v[i].x - centre.x, twisted.v[i].y - centre.y) == doctest::Approx(std::hypot(m.v[i].x - centre.x, m.v[i].y - centre.y)).epsilon(0.001));
+  }
+  CHECK(sc::bounds(stretched).hi.z - sc::bounds(stretched).lo.z == doctest::Approx(2 * (sc::bounds(m).hi.z - sc::bounds(m).lo.z)).epsilon(0.001));
+  float top = 0, bottom = 0;
+  for (auto& p : tapered.v) (p.z > 60 ? top : bottom) = std::max(p.z > 60 ? top : bottom, p.z > 60 || p.z < -60 ? std::hypot(p.x, p.y) : 0);
+  CHECK(top > bottom * 1.3f);
+  CHECK(furthest(bent, m) > 10);
+  // Held by features: where polygroup borders meet, the corners stay.
+  sc::TriMesh box = cube(16);
+  for (std::size_t i = 0; i < box.v.size(); ++i) box.v[i] = box.v[i] * (1 + 0.01f * float(i % 5));
+  sc::Session s(box), plain(box);
+  REQUIRE(s.groupsByNormals(40) == 6);
+  sc::FormChange c;
+  c.form = sc::Form::PolishByFeatures, c.amount = 1;
+  s.deform(c);
+  c.form = sc::Form::Polish;
+  plain.deform(c);
+  float held = 0, loose = 0;
+  for (std::size_t i = 0; i < box.v.size(); ++i)
+    if (std::abs(box.v[i].x) > 0.99f && std::abs(box.v[i].y) > 0.99f && std::abs(box.v[i].z) > 0.99f)
+      held = std::max(held, (s.mesh().v[i] - box.v[i]).length()), loose = std::max(loose, (plain.mesh().v[i] - box.v[i]).length());
+  CHECK(held == 0);
+  CHECK(loose > 0.02f);
+  // Noise from an alpha.
+  sc::Session noisy(m);
+  sc::FormChange n;
+  n.form = sc::Form::Noise, n.amount = 1, n.alpha = &sc::builtInAlphas().front(), n.size = 20;
+  REQUIRE(noisy.deform(n));
+  CHECK(furthest(noisy.mesh(), m) > 0.5f);
+}
+
+TEST_CASE("sculpt: the gizmo moves what is not masked") {
+  sc::TriMesh m = lumpy();
+  m.mask.assign(m.v.size(), 0);
+  for (std::size_t i = 0; i < m.v.size(); ++i) m.mask[i] = m.v[i].z < 0 ? 1.0f : 0.0f;
+  sc::Session s(m);
+  REQUIRE(s.beginTransform());
+  s.transform({1, 0, 0, 5, 0, 1, 0, 0, 0, 0, 1, 0});
+  s.transform({1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 30});  // each from where the drag began
+  s.endTransform();
+  const auto out = s.mesh();
+  for (std::size_t i = 0; i < m.v.size(); i += 5) CHECK((out.v[i] - m.v[i] - sc::V3{0, 0, m.mask[i] > 0.5f ? 0.0f : 30.0f}).length() < 1e-4f);
+  CHECK(s.undoDepth() == 1);
+  s.undo();
+  CHECK(same(s.mesh().v, m.v));
+}
+
+TEST_CASE("sculpt: a morph target is stored, switched to and brushed back") {
+  const sc::TriMesh m = ball(4, 100);
+  sc::Session s(m);
+  CHECK(!s.hasMorph());
+  CHECK(!s.switchMorph());
+  s.storeMorph();
+  CHECK(s.hasMorph());
+  stroke(s, sc::Brush::ClayBuildup);
+  const auto shaped = s.mesh();
+  REQUIRE(s.switchMorph());
+  CHECK(same(s.mesh().v, m.v));
+  REQUIRE(s.switchMorph());
+  CHECK(same(s.mesh().v, shaped.v));
+  stroke(s, sc::Brush::Morph);
+  CHECK(furthest(s.mesh(), m) < furthest(shaped, m));
+  s.undo(), s.undo(), s.undo();  // the brush and the two switches
+  CHECK(same(s.mesh().v, shaped.v));
+  REQUIRE(s.switchMorph());
+  CHECK(same(s.mesh().v, m.v));
+}
+
+TEST_CASE("sculpt: layers can be turned down, removed and are dropped when the faces change") {
+  const sc::TriMesh m = ball(4, 100);
+  sc::Session s(m);
+  REQUIRE(s.addLayer("Pores") == 0);
+  stroke(s, sc::Brush::Standard);
+  const auto shaped = s.mesh();
+  CHECK(s.layers().at(0).recording);
+  s.stopRecording();
+  REQUIRE(s.setLayerStrength(0, 0));
+  CHECK(furthest(s.mesh(), m) < 1e-4f);
+  REQUIRE(s.setLayerStrength(0, 0.5f));
+  CHECK(furthest(s.mesh(), m) == doctest::Approx(furthest(shaped, m) / 2).epsilon(0.001));
+  REQUIRE(s.setLayerStrength(0, 1));
+  CHECK(furthest(s.mesh(), shaped) < 1e-4f);
+  REQUIRE(s.deleteLayer(0));
+  CHECK(furthest(s.mesh(), m) < 1e-4f);
+  CHECK(s.layers().empty());
+  REQUIRE(s.undo());
+  CHECK(furthest(s.mesh(), shaped) < 1e-4f);
+  REQUIRE(s.layers().size() == 1);
+  CHECK(s.layers()[0].name == "Pores");
+  // Other faces: the layer cannot follow.
+  s.replace(ball(3, 100));
+  CHECK(s.layers().empty());
+  CHECK(!s.takeNote().empty());
+  REQUIRE(s.undo());
+  CHECK(s.layers().size() == 1);
+  CHECK(furthest(s.mesh(), shaped) < 1e-4f);
+}
+
+TEST_CASE("sculpt: a mesh takes the shape of another that lies near") {
+  const sc::TriMesh flat = sheet(40, 20);
+  sc::TriMesh hill = sheet(80, 25);
+  for (auto& p : hill.v) p.z = 2 * std::exp(-(p.x * p.x + p.y * p.y) / 100);
+  sc::Session s(flat);
+  REQUIRE(s.projectFrom(hill, 5));
+  CHECK(movedAt(flat, s.mesh(), 0, 0).z == doctest::Approx(2).epsilon(0.03));
+  s.undo();
+  CHECK(same(s.mesh().v, flat.v));
 }
