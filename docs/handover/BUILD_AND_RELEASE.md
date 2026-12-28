@@ -60,6 +60,10 @@ Developer account. Intel Macs are not built.
 
 ## Publishing a release (needs the owner's yes)
 
+**The app icon** is not in the public source. Attach `design-studio.ico` to a release that stays a **draft**, with
+the tag or title `build-files`; **Release build** takes it from there. **Actions > Release > Run workflow**
+(`.github/workflows/release.yml`) does steps 2 and 3 below in one go, for the branch and run numbers named in it.
+
 1. Raise the version in `CMakeLists.txt` and `vcpkg.json`; update `CHANGELOG.md`, the zip notes in
    `packaging/windows/zip/` and `docs/release-notes-X.Y.Z.md`.
 2. Push a branch `release/X.Y.Z`: **Release build** makes the two setups (BIM and the Revit reader inside, with a

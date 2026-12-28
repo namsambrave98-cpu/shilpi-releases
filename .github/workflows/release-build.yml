@@ -4,6 +4,10 @@ name: Release build
 
 on:
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      ref: { type: string, required: false, default: '' }           # what to build (empty: what was pushed)
+      need_icon: { type: boolean, required: false, default: false } # stop at once if the icon is not there
   push:
     branches: ['release/0.*']
     paths-ignore: ['docs/**', '*.md']
@@ -27,10 +31,40 @@ env:
   GH_TOKEN: ${{ github.token }}
 
 jobs:
+  # The app icon is not kept in the public source. It is taken from a draft release named build-files,
+  # which only people with write access can see. Without it the setups have the plain Windows icon.
+  icon:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write   # reading a draft release needs it; no other step runs in this job
+    outputs:
+      found: ${{ steps.take.outputs.found }}
+    steps:
+      - id: take
+        env:
+          NEED: ${{ inputs.need_icon }}
+        run: |
+          id=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '[.[] | select(.draft and (.tag_name == "build-files" or .name == "build-files")) | .assets[] | select(.name == "design-studio.ico")][0].id // empty')
+          if [ -n "$id" ]; then
+            mkdir -p app/win
+            gh api -H "Accept: application/octet-stream" "repos/$GITHUB_REPOSITORY/releases/assets/$id" > app/win/design-studio.ico
+            echo "found=yes" >> "$GITHUB_OUTPUT"
+          elif [ "$NEED" = true ]; then
+            echo "::error::Attach design-studio.ico to a draft release named build-files, then run this again."; exit 1
+          else
+            echo "::warning::No icon: the setups of this run have the plain Windows icon."
+          fi
+      - if: steps.take.outputs.found == 'yes'
+        uses: actions/cache/save@v4
+        with:
+          path: app/win/design-studio.ico
+          key: design-studio-icon-${{ github.run_id }}-${{ github.run_attempt }}
+
   rvt:
     runs-on: windows-2022
     steps:
       - uses: actions/checkout@v4
+        with: { ref: "${{ inputs.ref }}" }
       # the reader takes most of an hour to compile: an earlier run's is taken while tools/rvt is as it was then
       - if: env.RVT_RUN != ''
         shell: bash
@@ -61,11 +95,18 @@ jobs:
           path: out
 
   intel-amd:
-    needs: rvt
+    needs: [rvt, icon]
     runs-on: ubuntu-24.04
     timeout-minutes: 350
     steps:
       - uses: actions/checkout@v4
+        with: { ref: "${{ inputs.ref }}" }
+      - if: needs.icon.outputs.found == 'yes'
+        uses: actions/cache/restore@v4
+        with:
+          path: app/win/design-studio.ico
+          key: design-studio-icon-${{ github.run_id }}-${{ github.run_attempt }}
+          fail-on-cache-miss: true
       - uses: actions/setup-dotnet@v4
         with: { dotnet-version: "8.0.x" }
       - name: Tools
@@ -121,11 +162,18 @@ jobs:
           grep -E -m40 "Unhandled|^ *=?>?[0-9]+ 0x|^Backtrace" wine-tests.log || true
 
   surface:
-    needs: rvt
+    needs: [rvt, icon]
     runs-on: ubuntu-24.04
     timeout-minutes: 350
     steps:
       - uses: actions/checkout@v4
+        with: { ref: "${{ inputs.ref }}" }
+      - if: needs.icon.outputs.found == 'yes'
+        uses: actions/cache/restore@v4
+        with:
+          path: app/win/design-studio.ico
+          key: design-studio-icon-${{ github.run_id }}-${{ github.run_attempt }}
+          fail-on-cache-miss: true
       - uses: actions/setup-dotnet@v4
         with: { dotnet-version: "8.0.x" }
       - name: Tools

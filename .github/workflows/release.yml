@@ -1,0 +1,56 @@
+# One press for a release: builds both setups with the app icon, then gathers everything into a draft
+# release. Nothing is published: the owner opens the draft under Releases and presses Publish release.
+name: Release
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: read
+
+env:
+  REF: release/0.6.2            # what is built; the release's tag goes there
+  MAC_RUN: '52250229961'        # Mac app: the disk image
+  LIBRARY_RUN: '52250227172'    # BIM library: the zip the Library button fetches
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  build:
+    uses: ./.github/workflows/release-build.yml
+    with:
+      ref: release/0.6.2        # the same as REF above (env is not seen here)
+      need_icon: true
+
+  draft:
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: "${{ env.REF }}" }
+      - uses: actions/download-artifact@v4
+        with: { name: Design-Studio-setup-Intel-AMD, path: files }
+      - uses: actions/download-artifact@v4
+        with: { name: Design-Studio-setup-Surface, path: files }
+      - name: Gather the other files
+        run: |
+          get() { gh run download "$1" -R "$GITHUB_REPOSITORY" -n "$2" -D files; }
+          get "$MAC_RUN" Design-Studio-Mac-AppleSilicon
+          get "$LIBRARY_RUN" Design-Studio-BIM-library
+          cp cmake/patches/occt_v8_0_0_mingw_arm64.patch files/
+          ls -l files
+      - name: Check that they belong together
+        run: |
+          cd files
+          for list in latest.json latest-surface.json; do
+            exe=$(basename "$(jq -r .url $list)")
+            echo "$(jq -r .sha256 $list)  $exe" | sha256sum -c -
+          done
+          sha256sum -c Design-Studio-BIM-library.zip.sha256
+          sha256sum -c ./*.dmg.sha256
+      - name: Make the draft
+        run: |
+          version=$(sed -n '/^project(/,/)/s/^ *VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
+          if gh release view "v$version" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then echo "there is already a release v$version"; exit 1; fi
+          gh release create "v$version" -R "$GITHUB_REPOSITORY" --draft --target "$(git rev-parse HEAD)" --title "Design Studio $version" \
+            --notes-file "docs/release-notes-$version.md" files/*
