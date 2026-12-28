@@ -209,6 +209,34 @@ TEST_CASE("The work can be stopped, and keeps to its memory") {
   CHECK(double(r.controlPoints) * 24 < 6e7);
 }
 
+TEST_CASE("The figures are measured from the mesh as it was given, not from the mended copy") {
+  Mesh m = sheet(0, 30, 120);
+  // a doubled fin standing 7 mm up from one edge: the mending takes it away
+  const int a = m.f[600][0], b = m.f[600][1], x = int(m.v.size());
+  m.v.push_back((m.v[size_t(a)] + m.v[size_t(b)]) * 0.5 + Vec3{0, 0, 7});
+  m.f.push_back({a, b, x}), m.f.push_back({a, b, x});
+  const Mesh mended = reverse::repair(m, reverse::beforeSurfaces(m));
+  CHECK(mended.v.size() < m.v.size());
+  reverse::AutoOptions o;
+  o.fit.tolerance = 0.2;
+  auto r = reverse::autoSurface(mended, o);
+  CHECK(r.deviation.max < 2);
+  reverse::measure(m, r, 0.2);
+  CHECK(r.deviation.max > 5);
+  CHECK(r.deviation.max == doctest::Approx(reverse::deviation(m, r.shape, 0.2).max));
+  // and the command says so too
+  Document d;
+  Object thing;
+  thing.shape = mesh::toShape(m);
+  thing.names = nameFresh(thing.shape, "sheet");
+  const ObjectId id = d.add(std::move(thing));
+  std::string said;
+  CommandSession::runLine(d, "AutoSurface #" + std::to_string(id) + " Tolerance=0.2 Enter", Plane::worldXY(), [&](const std::string& line) { said += line + "\n"; });
+  const auto at = said.find("largest ");
+  REQUIRE(at != std::string::npos);
+  CHECK(std::stod(said.substr(at + 8)) > 5);
+}
+
 TEST_CASE("AutoSurface goes to STEP and back as one solid") {
   Document d;
   Object o;

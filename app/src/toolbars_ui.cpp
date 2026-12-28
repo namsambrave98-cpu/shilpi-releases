@@ -8,6 +8,7 @@
 #include "icon_draw.hpp"
 #include "icons3d.hpp"
 #include "motion.hpp"
+#include "reverse_panel.hpp"
 #include "ribbon.hpp"
 #include "tool_text.hpp"
 
@@ -83,6 +84,34 @@ std::vector<std::string> App::toolbarCommands(const std::string& name) const {
       for (auto* c : {&t.left, &t.right})
         if (!c->empty() && *c != "|") out.push_back(*c);
   return out;
+}
+
+// The Wrap tab with its settings beside it. False when the left side is hidden or shows something else.
+bool App::wrapTab() {
+  if (persona_ == Persona::Bim || !leftBar_ || !bars().follow || !showToolbarTab("Wrap")) return false;
+  return std::any_of(bars().groups.begin(), bars().groups.end(), [&](auto& g) { return g.edge == Edge::Left && bars().shownIn(g) == kWrapSide; });
+}
+
+// Its settings, and an edge that can be dragged as that of the names.
+void App::wrapSide(ImVec2 pos, ImVec2 size) {
+  auto& l = bars();
+  const float u = uiPx(), edge = 6 * u, end = pos.y + size.y;
+  ImDrawList* dl = ImGui::GetWindowDrawList();
+  dl->AddRectFilled(pos, {pos.x + size.x, end}, col(ImGuiCol_ChildBg));
+  dl->AddLine({pos.x + size.x - 1, pos.y}, {pos.x + size.x - 1, end}, col(ImGuiCol_Border));
+  areas_.push_back({{pos.x, pos.y, pos.x + size.x, end}, kWrapSide});
+  int set = 0;
+  for (std::size_t i = 0; i < l.bars.size(); ++i) if (l.bars[i].name == kWrapSide) set = int(i);
+  reverse_->side(pos, {size.x - edge, size.y}, u, set);
+  ImGui::SetCursorScreenPos({pos.x + size.x - edge, pos.y});
+  ImGui::InvisibleButton("##wrap width", {edge, size.y});
+  const bool hot = ImGui::IsItemHovered(), held = ImGui::IsItemActive();
+  if (hot || held) ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
+  if (held) l.wrap = std::clamp((ImGui::GetIO().MousePos.x - pos.x) / u, 220.f, 460.f);
+  if (hot && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) l.wrap = 268;
+  if (ImGui::IsItemDeactivated()) saveBars();
+  const float mid = pos.y + size.y / 2;
+  for (int k = -1; k <= 1; ++k) dl->AddCircleFilled({pos.x + size.x - 3.5f * u, mid + float(k) * 8 * u}, 1.3f * u, hot || held ? IM_COL32(217, 115, 26, 255) : col(ImGuiCol_TextDisabled));
 }
 
 bool App::showToolbarTab(const std::string& name) {
@@ -524,7 +553,14 @@ ImVec4 App::dockedBars(ImVec4 at, float rightW) {
       const bool upright = edge == Edge::Left || edge == Edge::Right;
       // The named layout: the ribbon at the top and names on the left; what the user docks elsewhere is as in the classic one.
       const bool ribboned = l.named && edge == Edge::Top, column = l.named && edge == Edge::Left;
-      const float thick = ribboned ? strip + 104 * u : column ? (pushPulling() ? std::max(l.side, 134.f) : l.side) * u : upright ? 2 * std::min(b, 32 * u) + 10 * u : strip + b + 8 * u;
+      float thick = ribboned ? strip + 104 * u : column ? (pushPulling() ? std::max(l.side, 134.f) : l.side) * u : upright ? 2 * std::min(b, 32 * u) + 10 * u : strip + b + 8 * u;
+      // Wrap has settings, which take more room: the side opens for them and closes again.
+      const bool wrap = edge == Edge::Left && !pushPulling() && !barsPage_ && l.shownIn(group) == kWrapSide;
+      if (edge == Edge::Left) {
+        const float t = motion::since(ImHashStr("left side width"), int(wrap), 0.24f);
+        const float other = wrap ? thick : l.wrap * u, own = wrap ? l.wrap * u : thick;
+        thick = std::floor(other + (own - other) * t);
+      }
       ImVec2 pos, size;
       if (edge == Edge::Top) pos = {at.x, at.y}, size = {at.z - at.x, thick}, at.y += thick;
       else if (edge == Edge::Bottom) at.w -= thick, pos = {at.x, at.w}, size = {at.z - at.x, thick};
@@ -581,6 +617,7 @@ ImVec4 App::dockedBars(ImVec4 at, float rightW) {
         const float fit = rows ? std::clamp((room - gaps * 7 * u) / rows, 25 * u, most) : most;
         ImGui::SetCursorScreenPos({pos.x + 5 * u, y});
         if (pushPulling() && edge == Edge::Left) ppPanel({pos.x, y}, {size.x, pos.y + size.y - y});
+        else if (wrap) wrapSide({pos.x, y}, {size.x, pos.y + size.y - y});
         else if (column) namedSide(seen, {pos.x, y}, {size.x, pos.y + size.y - y});
         else barButtons(seen, {size.x - 10 * u, room}, fit, true);
       }

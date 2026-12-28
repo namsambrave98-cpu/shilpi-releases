@@ -178,5 +178,8 @@ std::vector<Band> deviationBands(const Mesh& m, const std::vector<double>& at, d
 // How far the points of `m` lie from the surfaces of `s`. `at` gets one distance for each vertex.
 Deviation deviation(const Mesh& m, const TopoDS_Shape& s, double tolerance, std::vector<double>* at = nullptr,
                     double* overshoot = nullptr);
+// The figures of `r` measured afresh on the finished shape, from all points of the mesh as it was given: the work itself
+// goes by a mended copy, and knows nothing of what the mending took away.
+void measure(const Mesh& given, Result& r, double tolerance);
 
 }  // namespace ak::reverse

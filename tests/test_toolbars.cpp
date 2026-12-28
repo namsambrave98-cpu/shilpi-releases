@@ -88,7 +88,7 @@ TEST_CASE("toolbars: the left side shows what makes things for the picked tab") 
   const auto left = [](const BarLayout& k) { return k.shownIn(k.groups[std::size_t(k.where("Main").first)]); };
   CHECK(left(l) == "Main");                                  // Standard
   for (auto [tab, set] : {std::pair{"Curve Tools", "Make Curves"}, {"Surface Tools", "Make Surfaces"}, {"Solid Tools", "Make Solids"},
-                          {"Mesh Tools", "Make Meshes"}, {"SubD Tools", "Make SubD"}, {"Render Tools", "Make Lights"}, {"Drafting", "Make Notes"}}) {
+                          {"Mesh Tools", "Make Meshes"}, {"SubD Tools", "Make SubD"}, {"Render Tools", "Make Lights"}, {"Drafting", "Make Notes"}, {"Wrap", kWrapSide}}) {
     l.open(tab);
     CHECK(left(l) == set);
     CHECK(l.find(set)->tools.front().left == "Cancel");

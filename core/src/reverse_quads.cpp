@@ -31,6 +31,7 @@ Skin::Skin(const Soup& in) : s(in) {
   BBox b;
   for (auto& p : s.v) b.add(p);
   size = b.diagonal();
+  for (size_t f = 0; f < s.t.size(); ++f) area += triArea(s, int(f));
 }
 
 Vec3 Skin::nearest(const Vec3& p, const Vec3& like, int* face) const {
@@ -1138,6 +1139,7 @@ inline void closest(const Vec3& p0, const Vec3& n0, const Vec3& q0, const Vec3& 
 
 struct Level {
   std::vector<Vec3> p, n, q, o, hold;  // hold: the way a fold runs (zero: free)
+  std::vector<Vec3> lean;              // the way the form runs where it bends one way only, as long as that counts
   std::vector<char> pinned;            // a corner: the lattice has a place right there
   std::vector<double> area, s;         // s: the lattice's step
   std::vector<int> from, near;         // neighbours, one list after another
@@ -1145,11 +1147,46 @@ struct Level {
   std::vector<int> up;                 // the point of the next coarser level
 };
 
+// Which way the form runs at a point, where it bends round one line much more than along it: along the rim
+// of a cup, a crease or an arm. As long as that is plain, up to 1; folds have their own say.
+Vec3 leaning(const Work& w, int v, const Vec3& n) {
+  const Vec3 x = sideways(n), y = n.cross(x);
+  double xx = 0, xy = 0, yy = 0, wide = 0;
+  int count = 0;
+  for (int k : w.at[size_t(v)])
+    for (int i = 0; i < 3; ++i) {
+      const int a = w.t[size_t(k)][size_t(i)], b = w.t[size_t(k)][size_t((i + 1) % 3)];
+      if (w.foldAt(a, b) >= 0) return {};
+      int two[2], c;
+      w.both(a, b, two, c);
+      if (c != 2) return {};
+      const bool own = a == v || b == v;  // these come twice
+      const Vec3 e = w.p[size_t(b)] - w.p[size_t(a)];
+      const double l = e.length();
+      if (l <= 0) continue;
+      const Vec3 third = w.p[size_t(w.third(two[1], a, b))] - w.p[size_t(a)];
+      const double t = angleBetween(w.raw(two[0]), w.raw(two[1])) * (w.raw(two[0]).dot(third) > 0 ? -1 : 1) * (own ? 0.5 : 0.7);
+      const double ex = e.dot(x), ey = e.dot(y);
+      xx += t * ex * ex / l, xy += t * ex * ey / l, yy += t * ey * ey / l;
+      wide += l, ++count;
+    }
+  if (!count) return {};
+  wide /= count;
+  const double mid = (xx + yy) / 2, d = std::sqrt((xx - yy) * (xx - yy) / 4 + xy * xy);
+  const double most = std::max(std::abs(mid + d), std::abs(mid - d)), least = std::min(std::abs(mid + d), std::abs(mid - d));
+  const double turn = most / (2 * wide);  // degrees, over about two sides of a triangle
+  const double plain = std::clamp((turn - 15) / 45, 0.0, 1.0) * std::clamp(1 - 2 * least / std::max(most, 1e-30), 0.0, 1.0);
+  if (plain <= 0) return {};
+  // the way of the larger one
+  const double value = std::abs(mid + d) >= std::abs(mid - d) ? mid + d : mid - d;
+  Vec3 way = std::abs(xy) > 1e-12 ? x * (value - yy) + y * xy : (std::abs(xx) >= std::abs(yy) ? x : y);
+  return way.normalized() * plain;
+}
+
 struct Field {
   std::vector<Level> l;
-  std::vector<char> still;  // points that stay as an earlier layout had them
 
-  explicit Field(const Work& w, bool levels = true) {
+  explicit Field(const Work& w) {
     Level a;
     const size_t n = w.p.size();
     a.p = w.p, a.n.resize(n), a.hold.resize(n), a.pinned.assign(n, 0), a.area.assign(n, 0), a.s.assign(w.h.begin(), w.h.end());
@@ -1160,11 +1197,12 @@ struct Field {
       if (w.corner[v]) a.pinned[v] = 1;
       else if (!w.along[v].empty()) a.hold[v] = (w.p[size_t(w.along[v][1].first)] - w.p[size_t(w.along[v][0].first)]).normalized();
       if (a.hold[v].dot(a.hold[v]) > 0) a.hold[v] = (a.hold[v] - a.n[v] * a.n[v].dot(a.hold[v])).normalized();
+      a.lean.push_back(leaning(w, int(v), a.n[v]));
       w.round(int(v), [&](int q) { a.near.push_back(q), a.weight.push_back(1); });
       a.from.push_back(int(a.near.size()));
     }
     l.push_back(std::move(a));
-    while (levels && l.back().p.size() > 24 && l.size() < 24) {
+    while (l.back().p.size() > 24 && l.size() < 24) {
       Level& c = l.back();
       Level d;
       const size_t m = c.p.size();
@@ -1199,6 +1237,17 @@ struct Field {
         }
         h = h - nn * nn.dot(h);
         d.hold.push_back(h.length() > 1e-6 ? h.normalized() : Vec3{});
+        {
+          const double li = c.lean[i].length(), lj = q >= 0 ? c.lean[j].length() : 0;
+          Vec3 m = c.lean[i] * ai;
+          if (li > 0 && lj > 0) {
+            const auto [x, y] = alike(c.lean[i] / li, c.n[i], c.lean[j] / lj, c.n[j]);
+            m = x * (li * ai) + y * (lj * aj);
+          } else if (lj > 0) {
+            m = c.lean[j] * aj;
+          }
+          d.lean.push_back((m - nn * nn.dot(m)) / sum);
+        }
         const char pin = c.pinned[i] ? c.pinned[i] : q >= 0 ? c.pinned[j] : char(0);
         if (pin) d.p.back() = c.pinned[i] ? c.p[i] : c.p[j];
         else if (hi != hj) d.p.back() = hi ? c.p[i] : c.p[j];
@@ -1229,45 +1278,7 @@ struct Field {
     }
   }
 
-  // Sets out from the field of an earlier layout over the same form. Where the sizes are the same the
-  // patches then come to lie as they did, so that a change in one place stays in that place.
-  void like(const Level& was) {
-    Level& a = l[0];
-    const size_t n = a.p.size();
-    Soup points;  // as triangles without extent
-    points.v = was.p;
-    for (int v = 0; v < int(was.p.size()); ++v) points.t.push_back({v, v, v});
-    const meshtree::Tree tree(points);
-    a.q.resize(n), a.o.resize(n), still.assign(n, 0);
-    inParallel(n, [&](size_t from, size_t to) {
-      std::vector<int> todo;
-      for (size_t v = from; v < to; ++v) {
-        double best = 1e300;
-        int at = -1;
-        todo.assign(1, 0);
-        while (!todo.empty()) {
-          const auto& x = tree.n[size_t(todo.back())];
-          todo.pop_back();
-          if (meshtree::Tree::away(x.b, a.p[v]) >= best) continue;
-          if (x.left < 0) {
-            for (int i = x.from; i < x.to; ++i) {
-              const int j = tree.item[size_t(i)];
-              if (was.n[size_t(j)].dot(a.n[v]) < 0.3) continue;
-              if (const double d = (was.p[size_t(j)] - a.p[v]).length(); d < best) best = d, at = j;
-            }
-          } else {
-            todo.push_back(x.left), todo.push_back(x.right);
-          }
-        }
-        const size_t j = size_t(at);
-        a.q[v] = at < 0 ? sideways(a.n[v]) : was.q[j];
-        a.o[v] = at < 0 ? a.p[v] : was.o[j];
-        still[v] = at >= 0 && best < 0.02 * a.s[v] && std::abs(was.s[j] - a.s[v]) < 0.01 * a.s[v];
-      }
-    });
-  }
-
-  void crosses(bool set = false) {
+  void crosses() {
     std::mt19937 dice(7);
     std::uniform_real_distribution<double> any(0, 2 * kPi);
     for (int k = int(l.size()) - 1; k >= 0; --k) {
@@ -1275,22 +1286,20 @@ struct Field {
       const size_t n = a.p.size();
       a.q.resize(n);
       for (size_t v = 0; v < n; ++v) {
-        if (set) {
-        } else if (k + 1 < int(l.size())) {
+        if (k + 1 < int(l.size())) {
           a.q[v] = l[size_t(k) + 1].q[size_t(a.up[v])];
         } else {
           const Vec3 x = sideways(a.n[v]);
           const double t = any(dice);
           a.q[v] = x * std::cos(t) + a.n[v].cross(x) * std::sin(t);
         }
-        if (set && still[v]) continue;
         a.q[v] = (a.q[v] - a.n[v] * a.n[v].dot(a.q[v])).normalized();
         if (a.q[v].dot(a.q[v]) == 0) a.q[v] = sideways(a.n[v]);
         if (a.hold[v].dot(a.hold[v]) > 0) a.q[v] = a.hold[v];
       }
       for (int it = 0; it < 12; ++it)
         for (size_t v = 0; v < n; ++v) {
-          if (a.hold[v].dot(a.hold[v]) > 0 || (set && still[v])) continue;
+          if (a.hold[v].dot(a.hold[v]) > 0) continue;
           Vec3 sum = a.q[v];
           double all = 0;
           for (int i = a.from[v]; i < a.from[v + 1]; ++i) {
@@ -1303,6 +1312,10 @@ struct Field {
             all += w;
             if (const double len = sum.length(); len > 1e-12) sum = sum / len;
           }
+          if (const double strong = a.lean[v].length(); strong > 1e-6 && all > 0) {
+            const auto [x, y] = alike(sum, a.n[v], a.lean[v] / strong, a.n[v]);
+            sum = (x + y * strong).normalized();
+          }
           if (all > 0) a.q[v] = sum;
         }
     }
@@ -1310,14 +1323,13 @@ struct Field {
 
   // The lattice point's own frame seen from a neighbour across a fold: along the fold the same,
   // square to it in the neighbour's plane.
-  void lattice(bool set = false) {
+  void lattice() {
     for (int k = int(l.size()) - 1; k >= 0; --k) {
       Level& a = l[size_t(k)];
       const size_t n = a.p.size();
       a.o.resize(n);
       for (size_t v = 0; v < n; ++v) {
-        if (set && still[v]) continue;
-        Vec3 o = set ? a.o[v] : k + 1 < int(l.size()) ? l[size_t(k) + 1].o[size_t(a.up[v])] : a.p[v];
+        Vec3 o = k + 1 < int(l.size()) ? l[size_t(k) + 1].o[size_t(a.up[v])] : a.p[v];
         o = o - a.n[v] * a.n[v].dot(o - a.p[v]);
         if (a.pinned[v]) o = a.p[v];
         a.o[v] = o;
@@ -1326,7 +1338,7 @@ struct Field {
       }
       for (int it = 0; it < 12; ++it)
         for (size_t v = 0; v < n; ++v) {
-          if (a.pinned[v] || (set && still[v])) continue;
+          if (a.pinned[v]) continue;
           Vec3 sum = a.o[v];
           double all = 0;
           for (int i = a.from[v]; i < a.from[v + 1]; ++i) {
@@ -1976,12 +1988,9 @@ Quads quadLayout(const Skin& on, const Folds& folds, const QuadOptions& how, con
   }
 
   if (progress) progress("finding which way the patches run");
-  const auto was = how.like ? std::static_pointer_cast<const Level>(how.like) : nullptr;
-  Field field(w, !was);
-  if (was) field.like(*was);
-  field.crosses(bool(was));
-  field.lattice(bool(was));
-  if (how.made) *how.made = std::make_shared<Level>(field.l[0]);
+  Field field(w);
+  field.crosses();
+  field.lattice();
   const Level& a = field.l[0];
   const size_t n = w.p.size();
   const std::vector<float> wanted = w.h;

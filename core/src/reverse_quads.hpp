@@ -14,7 +14,7 @@ struct Skin {
   const Soup& s;
   std::vector<Vec3> n;
   std::unique_ptr<meshtree::Tree> tree;
-  double size = 0;
+  double size = 0, area = 0;
   explicit Skin(const Soup& in);
   Vec3 nearest(const Vec3& p, const Vec3& like, int* face = nullptr) const;
 };
@@ -67,8 +67,6 @@ struct QuadOptions {
   // each round of them.
   std::vector<std::vector<std::pair<Vec3, double>>> tight = {};
   std::shared_ptr<void>* ready = nullptr;          // keeps the first even mesh for the next layout of the same folds and count
-  std::shared_ptr<void> like;                      // an earlier layout to keep to wherever the sizes are the same
-  std::shared_ptr<void>* made = nullptr;           // gets what a later layout needs to keep to this one
 };
 // About how many patches the form asks for, as few as will do.
 int patchesFor(const Skin& on, const Folds& folds, double tolerance);

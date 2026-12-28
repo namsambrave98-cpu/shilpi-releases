@@ -45,7 +45,8 @@ void hide(CommandContext& c, ObjectId id) {
   c.doc().replace(id, o);
 }
 
-void addSurfaces(CommandContext& c, ObjectId from, const reverse::Result& r, double tolerance, bool hideMesh) {
+void addSurfaces(CommandContext& c, ObjectId from, reverse::Result r, double tolerance, bool hideMesh) {
+  if (r.patches > 0) reverse::measure(*meshOf(c.doc(), from), r, tolerance);
   NamedShape s;
   s.shape = r.shape;
   s.names = nameFresh(s.shape, nextTag("reverse"));

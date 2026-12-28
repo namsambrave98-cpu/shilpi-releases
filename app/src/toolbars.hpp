@@ -35,6 +35,7 @@ struct BarGroup {
   const std::string& current() const { static const std::string none; return bars.empty() ? none : bars[std::size_t(open)]; }
 };
 
+constexpr const char* kWrapSide = "Wrap tools";   // the set whose settings stand on the left in place of its buttons
 constexpr float kSideNames = 100, kSideIcons = 74, kSideUsual = 116;
 
 struct BarLayout {
@@ -46,6 +47,7 @@ struct BarLayout {
   std::string picked;                        // the tab picked last
   bool named = false;                        // a ribbon with the tools' names, and names on the left side
   float side = 116;                          // width of the left side there; names from kSideNames on
+  float wrap = 268;                          // and while the Wrap tab is picked, for its settings
 
   Toolbar* find(const std::string& name);    // by its start, any case
   const Toolbar* find(const std::string& name) const { return const_cast<BarLayout*>(this)->find(name); }

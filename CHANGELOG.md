@@ -25,6 +25,11 @@
 - Added (Windows): the BIM library's items are in BIM's own lists. Its wall, floor, door, window and other types and
   steel sections show in each tool's type list; its furniture shows in the furniture lists and the Place catalogue, and
   one comes into the project when picked. Library... is for download, update and removal.
+- Added: a **Wrap** tab in Model 3D for mesh to STEP. Its settings stand in the left panel, which can be made wider or
+  narrower: one button does it all, or five stages (mesh doctor, contours, patches, grids, surfaces) go one by one, each
+  with its result beside it. It takes the place of the Reverse engineering window, with new icons in all styles.
+- Changed: `AutoSurface` and `ConstructPatches` try several layouts and go on with the one that sits best on the mesh,
+  and `AutoSurface` stays closer when no tolerance is given (about 0.5 mm for a part of 1.2 m).
 - Changed: mesh to STEP (Reverse engineering window, `AutoSurface`, `ConstructPatches`, `FitSurfaces`) is rebuilt. Patches
   follow the edges and the flow of the form, one smooth skin is fitted over all of them, and patches that run on into
   each other are joined into few surfaces. There is no limit on patches or control points; the window shows the memory a

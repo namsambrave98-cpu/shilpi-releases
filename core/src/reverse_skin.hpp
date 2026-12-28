@@ -8,6 +8,7 @@
 namespace ak::reverse {
 
 struct SkinOptions {
+  double asked = 0;              // what the points are counted by, where that is more than the tolerance worked to; 0 = the same
   double tolerance = 0;
   int cells = 4;                 // spline cells along a patch side, to start with (control points = cells + 3)
   int most = 0;                  // cells along a side at most; 0 = as fine as the mesh itself
@@ -17,6 +18,7 @@ struct SkinOptions {
   double stray = 0.005;          // share of the points that may lie farther off
   double memory = 6e9;           // bytes it may take
   int knots = 0;                 // give up before any fitting when the form ties more knots than this in the layout; 0 = never
+  bool draft = false;            // only the first fit, which gives `knots` and `bare`
 };
 
 class SplineSkin {
@@ -64,7 +66,8 @@ class SplineSkin {
     double farthest = 0, away = 0;
   };
   std::pair<Vec3, double> spot(int face) const;  // the middle of a patch, and how far it reaches
-int knots = 0;  // after fit: triangles of the form that lie wrong on the patches, where there are many together
+  int knots = 0;  // after fit: triangles of the form that lie wrong on the patches, where there are many together
+  int bare = 0;   // and patches that stood far off the form after the first fit
   Look look(const Skin& on, double limit) const;
   void fill(const Skin& on);
   void seatStray(double far);

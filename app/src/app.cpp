@@ -184,7 +184,7 @@ App::App(render::Gpu& gpu, GLFWwindow* window)
   ak::ai::registerRevitCommands();
   at("Grasshopper");
   grasshopper_ = std::make_unique<GrasshopperPanel>(doc_, [this](const std::string& m) { print(m); });
-  reverse_ = std::make_unique<ReversePanel>(doc_, [this](const std::string& m) { print(m); }, [this](const std::string& c) { runCommandLine(c); });
+  reverse_ = std::make_unique<ReversePanel>(doc_, [this](const std::string& m) { print(m); }, [this](const std::string& c) { runCommandLine(c); }, [this] { return wrapTab(); });
 #if AKRITI_HAVE_PYTHON
   graph_.setPythonHook([this](const std::string& code, const std::map<std::string, std::string>& in,
                               std::map<std::string, std::string>& out, std::string& log) {
@@ -308,7 +308,7 @@ void App::noticeActivity() {
             ImGui::IsAnyMouseDown() || io.KeyCtrl || io.KeyShift || io.KeyAlt;
   for (int k = ImGuiKey_NamedKey_BEGIN; k < ImGuiKey_NamedKey_END && !on; ++k) on = ImGui::IsKeyDown(ImGuiKey(k)) || ImGui::IsKeyReleased(ImGuiKey(k));
   const std::uint64_t seen = doc_.changeCounter() + log_.size();
-  on = on || seen != lastSeen_ || cache_.materials().busy();
+  on = on || seen != lastSeen_ || cache_.materials().busy() || reverse_->moving();
   for (auto& v : views_) on = on || (v.vr && v.vr->warming());
   if (on) lastActive_ = ImGui::GetTime(), lastSeen_ = seen;
 }
@@ -479,7 +479,7 @@ void App::startCommand(const std::string& given) {
   if (windowCommand(name, true)) return;
   applyCPlaneChange();
   if (grasshopper_->command(name)) return;
-  if (reverse_->command(name)) return;
+  if (reverse_->command(name, true)) return;
   session_.cplane = views_[activeView_].cam.cplane();
   tellView(views_[activeView_]);
   session_.setKeepResult(scripted_);
@@ -533,7 +533,7 @@ void App::runCommandLine(const std::string& typed) {
     if (windowCommand(line, !scripted_)) return;
     applyCPlaneChange();
     if (grasshopper_->command(line)) return;
-    if (reverse_->command(line)) return;
+    if (reverse_->command(line, !scripted_)) return;
     session_.cplane = views_[activeView_].cam.cplane();
     tellView(views_[activeView_]);
     session_.setKeepResult(scripted_);

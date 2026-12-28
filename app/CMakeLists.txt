@@ -73,6 +73,7 @@ add_executable(akriti WIN32 MACOSX_BUNDLE
   src/node_editor.cpp
   src/gh_panel.cpp
   src/reverse_panel.cpp
+  src/wrap_side.cpp
   src/free_memory.cpp
   src/gh_setup.cpp
   src/file_dialog.cpp

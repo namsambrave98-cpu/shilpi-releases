@@ -93,7 +93,7 @@ const std::vector<ToolTab>& modelTabs() {
         {"SculptBrush Smooth"}, {"SculptBrush Inflate", "SculptBrush Pinch"}, {"SculptBrush DamStandard", "SculptBrush Crease"}, {"SculptBrush Flatten", "SculptBrush hPolish"},
         {"SculptBrush TrimDynamic"}, {"SculptBrush Layer", "SculptBrush Nudge"}, {"SculptBrush Mask"}, {"Sculptris"}, {"|"}, {"DynaMesh"}, {"ZRemesher"}, {"DecimationMaster"}, {"DivideMesh"}, {"|"},
         {"FillMeshHoles", "FillMeshHole"}, {"Weld", "Unweld"}, {"MeshRepair", "Check"}, {"UnifyMeshNormals"}, {"PolygonCount"}}},
-      {"Reverse",
+      {"Wrap",
        {{"ReverseEngineer"}, {"|"}, {"MeshDoctor"}, {"DetectContours"}, {"ConstructPatches"}, {"ConstructGrids"}, {"FitSurfaces"}, {"AutoSurface"}, {"|"}, {"ExactSurface"}, {"|"},
         {"SurfaceDeviation"}, {"Export"}}},
       {"SubD Tools",
@@ -306,6 +306,18 @@ const std::vector<SideSet>& sideSets() {
           {{"ToSubD"}, {}},
           {{"QuadRemesh"}, {}},
       })},
+      {kWrapSide, "Wrap", {                            // its settings stand there instead where names do (wrap_side.cpp)
+          {{"Cancel"}, {}},
+          {{"AutoSurface"}, {}},
+          {{"MeshDoctor"}, {}},
+          {{"DetectContours"}, {}},
+          {{"ConstructPatches"}, {}},
+          {{"ConstructGrids"}, {}},
+          {{"FitSurfaces"}, {}},
+          {{"SurfaceDeviation"}, {}},
+          {{"Export"}, {}},
+          {{"ExactSurface"}, {}},
+      }},
       {"Make Lights", "Render Tools", {
           {{"Cancel"}, {}},
           {{"PointLight"}, {}},
@@ -636,7 +648,7 @@ std::string standardPlace(const std::string& name) {
 }
 
 std::string BarLayout::text() const {
-  json j{{"version", 1}, {"follow", follow}, {"picked", picked}, {"locked", locked}, {"button", button}, {"side", side}, {"bars", json::array()}, {"groups", json::array()}, {"known", json::array()}};
+  json j{{"version", 1}, {"follow", follow}, {"picked", picked}, {"locked", locked}, {"button", button}, {"side", side}, {"wrap", wrap}, {"bars", json::array()}, {"groups", json::array()}, {"known", json::array()}};
   for (auto& b : bars) {
     if (!standardPlace(b.name).empty()) j["known"].push_back(b.name);
     if (!b.own) continue;
@@ -658,6 +670,7 @@ bool BarLayout::read(const std::string& text, const BarLayout& standard) {
     l.follow = j.value("follow", true);
     l.button = std::clamp(j.value("button", 32.f), 20.f, 64.f);
     l.side = std::clamp(j.value("side", kSideUsual), 40.f, 260.f);
+    l.wrap = std::clamp(j.value("wrap", 268.f), 220.f, 460.f);
     for (auto& k : j.at("bars")) {
       Toolbar b;
       b.name = k.at("name").get<std::string>();

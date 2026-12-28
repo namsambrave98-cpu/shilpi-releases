@@ -69,13 +69,14 @@ TEST_CASE("ribbon: groups have titles, tools have names") {
   CHECK(toolName("SplitFace", "Surface") == "Split face");
   CHECK(ribbonTab("Curve Tools") == "Curve");
   CHECK(ribbonTab("Sculpt") == "Mesh");
+  CHECK(ribbonTab("Wrap") == "Wrap");
 }
 
 TEST_CASE("ribbon: the left side follows its tabs, and changes are kept") {
   BarLayout l = standardBars(false, true);
   const auto left = [](const BarLayout& k) { return k.shownIn(k.groups[std::size_t(k.where("Main").first)]); };
   CHECK(left(l) == "Main");
-  for (auto [tab, set] : {std::pair{"Curve", "Make Curves"}, {"Surface", "Make Surfaces"}, {"Solid", "Make Solids"}, {"Mesh", "Make Meshes"}, {"SubD", "Make SubD"}, {"Render", "Make Lights"}, {"Annotate", "Make Notes"}}) {
+  for (auto [tab, set] : {std::pair{"Curve", "Make Curves"}, {"Surface", "Make Surfaces"}, {"Solid", "Make Solids"}, {"Mesh", "Make Meshes"}, {"SubD", "Make SubD"}, {"Render", "Make Lights"}, {"Annotate", "Make Notes"}, {"Wrap", kWrapSide}}) {
     l.open(tab);
     CHECK(left(l) == set);
     CHECK(tabOf(set, true) == tab);

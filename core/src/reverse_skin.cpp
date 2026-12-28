@@ -1335,6 +1335,22 @@ SplineSkin::Report SplineSkin::fit(const Skin& on, const Folds& folds, const Qua
     sort();
     if (progress) progress("smoothing " + std::to_string(f.size()) + " patches");
     solve(g, 0.05 * how.fairness, 120, true, progress);
+    // Where a patch stands far off the form now, the patches run slantwise over a rim or a strip of one has
+    // nothing on it. That hardly mends later, and so tells a poor layout early.
+    std::vector<char> off(f.size(), 0);
+    inParallel(f.size() + 499, [&](size_t from, size_t to) {
+      for (size_t p = from; p < std::min(to, f.size()); ++p) {
+        const int i = int(p);
+        const double wide = std::sqrt((eval(i, 0.5, 0) - eval(i, 0.5, 1)).length() * (eval(i, 0, 0.5) - eval(i, 1, 0.5)).length());
+        for (int j = 0; j < 64 && !off[p]; ++j) {
+          Vec3 du, dv;
+          const Vec3 at = eval(i, (j % 8 + 0.5) / 8, (j / 8 + 0.5) / 8, &du, &dv);
+          off[p] = (on.nearest(at, du.cross(dv)) - at).length() > 0.3 * wide;
+        }
+      }
+    });
+    bare = int(std::count(off.begin(), off.end(), 1));
+    if (how.draft) return {};
     // ---- then every point of the mesh
     if (progress) progress("placing " + std::to_string(on.s.v.size()) + " points on the patches");
     const Skin near(even);
@@ -1479,7 +1495,7 @@ void SplineSkin::fill(const Skin& on) {
 }
 
 SplineSkin::Report SplineSkin::finer(const Skin& on, const SkinOptions& how, const Progress& progress, bool go) {
-  const double tol = how.tolerance;
+  const double tol = how.tolerance, asked = std::max(how.asked, tol);
   const int k0 = std::max(2, how.cells);
   Report r;
   std::vector<float> off(s_.size());
@@ -1495,11 +1511,11 @@ SplineSkin::Report SplineSkin::finer(const Skin& on, const SkinOptions& how, con
     size_t in = 0, rin = 0, rn = 0;
     for (size_t i = 0; i < s_.size(); ++i) {
       if (s_[i].rim >= 0) {
-        r.rimMax = std::max(r.rimMax, double(off[i])), rin += off[i] <= tol, ++rn;
+        r.rimMax = std::max(r.rimMax, double(off[i])), rin += off[i] <= asked, ++rn;
         continue;
       }
       if (s_[i].rim == kFilled) continue;
-      r.max = std::max(r.max, double(off[i])), r.mean += off[i], r.rms += double(off[i]) * off[i], in += off[i] <= tol, ++r.points;
+      r.max = std::max(r.max, double(off[i])), r.mean += off[i], r.rms += double(off[i]) * off[i], in += off[i] <= asked, ++r.points;
     }
     if (r.points) r.mean /= double(r.points), r.rms = std::sqrt(r.rms / double(r.points)), r.within = double(in) / double(r.points);
     r.rimWithin = rn ? double(rin) / double(rn) : 1;
@@ -1658,7 +1674,7 @@ SplineSkin::Report SplineSkin::finer(const Skin& on, const SkinOptions& how, con
   }
   for (auto& p : f) r.finest = std::max(r.finest, p.k), r.control += p.c.size();
   for (size_t p = 0; p < f.size(); ++p)
-    if (std::any_of(off.begin() + from_[p], off.begin() + from_[p + 1], [&](float d) { return d > 4 * tol; })) r.far.push_back(int(p));
+    if (std::any_of(off.begin() + from_[p], off.begin() + from_[p + 1], [&](float d) { return d > 4 * asked; })) r.far.push_back(int(p));
   return r;
 }
 

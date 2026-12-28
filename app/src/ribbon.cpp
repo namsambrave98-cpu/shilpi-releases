@@ -69,7 +69,14 @@ const std::vector<Tab>& tabs(bool bim) {
         "Faces and edges: *ReduceMesh, TriangulateMesh~QuadrangulateMesh, SwapMeshEdge, SplitMeshEdge, CollapseMeshEdge~CollapseMeshFace, ExtractMeshFaces~DeleteMeshFaces, ExtractConnectedMeshFaces, MeshOutline, MeshToNURB, PolygonCount",
         "Sculpt: *Sculpt~SculptCancel, SculptBrush Standard, SculptBrush Clay~SculptBrush ClayBuildup, SculptBrush Move~SculptBrush SnakeHook, SculptBrush Smooth, SculptBrush Inflate~SculptBrush Pinch, "
         "SculptBrush DamStandard~SculptBrush Crease, SculptBrush Flatten~SculptBrush hPolish, SculptBrush TrimDynamic, SculptBrush Layer~SculptBrush Nudge, SculptBrush Mask, Sculptris, DynaMesh, ZRemesher, DecimationMaster, DivideMesh",
-        "Scan to CAD: *ReverseEngineer, MeshDoctor, DetectContours, ConstructPatches, ConstructGrids, FitSurfaces, AutoSurface, ExactSurface, SurfaceDeviation, Export"}},
+        "Turn into: *ReverseEngineer"}},
+      {"Wrap", "Wrap",
+       {"By itself: *AutoSurface",
+        "Prepare the mesh: *MeshDoctor, FillMeshHoles~FillMeshHole, ReduceMesh, UnifyMeshNormals~Flip, ShrinkWrap, PolygonCount",
+        "Stage by stage: *DetectContours, *ConstructPatches, *ConstructGrids, *FitSurfaces",
+        "Machined parts: *ExactSurface",
+        "Check: *SurfaceDeviation, Zebra~ZebraOff, EdgeContinuity, Check, CurvatureAnalysis~CurvatureAnalysisOff, ShowEdges~ShowEdgesOff",
+        "Send out: *Export"}},
       {"Transform", "Transform",
        {"Move and size: *Move, *Copy, *Rotate~Rotate3D, *Scale, *Mirror, Scale2D, Scale1D, ScaleNU, BoxEdit, Stretch, SoftMove",
         "Place: *Orient, *Align, Orient3Pt, OrientOnSrf, OrientOnCrv, OrientCrvToEdge, RemapCPlane, Distribute, SetPt, ProjectToCPlane",
@@ -195,7 +202,7 @@ std::vector<Toolbar> ribbonBars(bool bim, const Toolbar* main) {
 }
 
 std::string ribbonTab(const std::string& classic) {
-  static const std::unordered_map<std::string, const char*> also = {{"CPlanes", "View"}, {"Display", "View"}, {"Viewport Layout", "View"}, {"Select", "Home"}, {"Visibility", "Home"}, {"Sculpt", "Mesh"}, {"Reverse", "Mesh"}};
+  static const std::unordered_map<std::string, const char*> also = {{"CPlanes", "View"}, {"Display", "View"}, {"Viewport Layout", "View"}, {"Select", "Home"}, {"Visibility", "Home"}, {"Sculpt", "Mesh"}};
   if (auto i = also.find(classic); i != also.end()) return i->second;
   for (bool bim : {false, true})
     for (auto& t : tabs(bim))

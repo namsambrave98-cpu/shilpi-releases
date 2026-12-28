@@ -1032,6 +1032,8 @@ class App {
   void startFrom(const std::filesystem::path& file);
   void startTemplate();
   bool showToolbarTab(const std::string& name);       // toolbars_ui.cpp
+  bool wrapTab();
+  void wrapSide(ImVec2 pos, ImVec2 size);
   bool showOptions_ = false, showNotes_ = false, showDocText_ = false, showMacros_ = false, showSelections_ = false, popupPopular_ = false;
   double autosaveMinutes_ = 10;                       // 0 = off
   double autosaveAt_ = 0;

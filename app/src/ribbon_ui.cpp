@@ -40,7 +40,7 @@ struct Group {
 
 const char* sideTitle(const std::string& bar) {
   static const std::pair<const char*, const char*> t[] = {{"Main", "Create"}, {"Make Curves", "Make a curve"}, {"Make Surfaces", "Make a surface"}, {"Make Solids", "Make a solid"}, {"Make Meshes", "Make a mesh"},
-                                                          {"Make SubD", "Make a SubD"}, {"Make Lights", "Add a light"}, {"Make Notes", "Add a note"}, {"Make BIM", "Build"}};
+                                                          {"Make SubD", "Make a SubD"}, {"Make Lights", "Add a light"}, {"Make Notes", "Add a note"}, {"Make BIM", "Build"}, {kWrapSide, "Wrap"}};
   for (auto& [a, b] : t)
     if (bar == a) return b;
   return nullptr;
