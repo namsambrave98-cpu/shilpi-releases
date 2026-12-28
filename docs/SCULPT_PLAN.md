@@ -7,7 +7,7 @@ merge without the owner's yes).
 
 ## Working on it
 
-- State: stages 1 to 4 are finished and on the branch. Next: stage 5. Stage 8 is not to be started by whoever builds 3 to 7.
+- State: stages 1 to 5 are finished and on the branch. Next: stage 7, then 6. Stage 8 is not to be started by whoever builds 3 to 7.
 - Branch: `claude/sculpt-quality`, from `main` 8707d62. One builder at a time on this branch. Never push to
   `main`; the owner decides on the merge.
 - Build and test (Ubuntu 24.04, packages in `.github/workflows/ci.yml`, job `linux-x64`):
@@ -140,7 +140,7 @@ Not done, or different:
 - The count of points Weld would join is shown up to 2 M triangles.
 - Picking a hole in the view and the panel buttons were not tried with a real mouse.
 
-## Stage 5. Brushes and the feel of a stroke
+## Stage 5. Brushes and the feel of a stroke  (done)
 
 New: ClayStrips, Scrape, Fill, ScrapePlanes, ElasticMove (Kelvinlet formula), MoveTopological (reach measured along
 the surface), Blob, Magnify, Twist, Relax, PaintGroup. Each is a case in `stamp` and an entry in the names, help,
@@ -148,6 +148,19 @@ default strengths, two-letter code and picture.
 Settings per brush: falloff curve (smooth, sphere, root, sharp, linear, constant, own), accumulate, auto-mask by part,
 group, rim and surface reach, plane offset. Brush settings can be saved under a name.
 Passes when: `tests/test_sculpt.cpp`'s "every brush" case runs over the new ones; each picture tells its brush from the rest.
+
+Done: all the brushes listed; Brush section "Stroke feel" (falloff curves with your own, accumulate, auto-mask by
+part, polygroup, reach along the surface and open edges, plane offset) and "Saved brushes"
+(`sculpt-brushes.txt` in the settings folder); typed commands in `docs/COMMANDS.md`. The 27 pictures differ from
+each other by test. `sculpt_bench brushes` times every brush: all dabs are under 4 ms at 1.3 M triangles (first
+stamp of ElasticMove 15 ms, start of a by-part stroke 22 ms); under 17 ms at 5.2 M.
+
+Not done, or different:
+- At 5.2 M the first stamp of ElasticMove takes about 51 ms, and starting a stroke with "part" on about 0.1 s.
+- ElasticMove has its own shape: falloff, focal shift and alpha do not change it.
+- The auto-masks do not apply to PaintGroup.
+- Settings of a brush last while the program runs; only saved brushes are written to disk.
+- New brushes were not tried with a real mouse or pen; strengths are a first guess. Windows not tried.
 
 ## Stage 6. The screen
 

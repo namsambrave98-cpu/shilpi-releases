@@ -17,10 +17,43 @@ namespace ak::sculpt {
 enum class Brush {
   Standard, Clay, ClayBuildup, Move, SnakeHook, Inflate, Pinch, Crease, DamStandard,
   Flatten, HPolish, TrimDynamic, Layer, Nudge, Smooth, Mask, PaintGroup,
+  ClayStrips, Scrape, Fill, ScrapePlanes, ElasticMove, MoveTopological, Blob, Magnify, Twist, Relax,
   Count
 };
 const char* brushName(Brush b);
 const char* brushHelp(Brush b);
+// Brushes that take hold of what is under the first stamp and follow the pull (Dab::drag, from where the
+// stroke began): Move, ElasticMove, MoveTopological, Twist.
+bool grabs(Brush b);
+
+// How a brush's strength runs from its middle to its rim.
+enum class Falloff { Smooth, Sphere, Root, Sharp, Linear, Constant, Own, Count };
+const char* falloffName(Falloff f);
+// The curve at x (distance over radius, 0..1). `own`: its height at 0, 1/4, 1/2, 3/4 and the rim.
+float falloffAt(Falloff f, const std::array<float, 5>& own, float x);
+
+// What can be set for each brush, beside its size and strength.
+struct BrushFeel {
+  Falloff falloff = Falloff::Smooth;
+  std::array<float, 5> own{1, 0.85f, 0.5f, 0.15f, 0};
+  bool accumulate = true;      // off: a stroke goes no farther than one stamp does, however often it crosses
+  bool byPart = false;         // only the loose part where the stroke began
+  bool byGroup = false;        // only the polygroup where the stroke began
+  bool byRim = false;          // open edges are held, and the ring next to them by half
+  bool byReach = false;        // only what the brush reaches along the surface
+  float planeOffset = 0;       // the levelling brushes' plane, raised or lowered, in radii
+  bool operator==(const BrushFeel&) const = default;
+};
+
+// A brush's settings kept under a name. size is the radius on screen.
+struct BrushPreset {
+  std::string name;
+  Brush brush = Brush::Standard;
+  float size = 60, intensity = 0.25f, focal = 0;
+  BrushFeel feel;
+};
+std::string writePreset(const BrushPreset& p);                 // one line
+bool readPreset(const std::string& line, BrushPreset& out);    // false: not such a line
 
 // A small picture of what a brush does: one stroke of it on a test patch, seen from a little above.
 // RGBA, size * size, clear round the patch. Made on the spot, so no pictures are shipped.
@@ -45,6 +78,7 @@ struct BrushSettings {
   bool frontOnly = true;       // leave the far side of thin parts alone
   const Alpha* alpha = nullptr;
   int group = 0;               // PaintGroup: the group to paint; 0: a new one for each stroke
+  BrushFeel feel;
 };
 
 // What a box or a lasso drawn on the screen takes. `project` gives a point's place on the screen in the

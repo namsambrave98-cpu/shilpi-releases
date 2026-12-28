@@ -28,6 +28,7 @@ struct SculptSettings {
   float intensity[kBrushes];         // Z intensity, per brush
   float focal[kBrushes];             // focal shift, per brush
   int alpha[kBrushes];               // -1 none
+  sculpt::BrushFeel feel[kBrushes];  // falloff, accumulate, what strokes are kept to
   bool subtract = false;             // ZSub
   bool frontOnly = true;
   bool pressureSize = false, pressureIntensity = true;
@@ -96,6 +97,9 @@ struct SculptState {
   ImVec2 quickAt{0, 0};
   std::string typed;                 // letters typed into the palette
   bool paletteUp = false;            // the palette is open and takes the letters
+  std::vector<sculpt::BrushPreset> presets;  // brushes saved under a name
+  bool presetsRead = false;
+  char presetName[48] = "";
   int wallStack = -1, wallWas = 0;   // the side panel the brush wall was put into, and what it showed
   // little pictures for the palettes, made when first looked at
   std::map<int, std::unique_ptr<ScreenPicture>> brushPictures, alphaPictures, materialPictures;

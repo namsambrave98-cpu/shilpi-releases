@@ -6,6 +6,7 @@
 #include "pick_box.hpp"
 #include "pen_touch.hpp"
 #include "sculpt_state.hpp"
+#include "settings.hpp"
 
 #include <akriti/sculpt/bridge.hpp>
 
@@ -13,6 +14,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <fstream>
 
 namespace ak::app {
 
@@ -32,6 +34,34 @@ std::string thousands(std::size_t n) {
   if (n >= 10000) return std::to_string(n / 1000) + " k";
   return std::to_string(n);
 }
+
+// Brushes saved under a name, one line each in the settings folder.
+void readPresets(SculptState& s) {
+  if (s.presetsRead) return;
+  s.presetsRead = true;
+  std::ifstream f(settingsFolder() / "sculpt-brushes.txt");
+  sculpt::BrushPreset p;
+  for (std::string line; std::getline(f, line);)
+    if (sculpt::readPreset(line, p)) s.presets.push_back(p);
+}
+bool writePresets(const SculptState& s) {
+  std::ofstream f(settingsFolder() / "sculpt-brushes.txt", std::ios::trunc);
+  for (const auto& p : s.presets) f << sculpt::writePreset(p) << '\n';
+  return f.good();
+}
+bool savePreset(SculptState& s, const std::string& name) {
+  readPresets(s);
+  const int b = int(s.set.brush);
+  const sculpt::BrushPreset p{name, s.set.brush, s.set.size, s.set.intensity[b], s.set.focal[b], s.set.feel[b]};
+  auto it = std::find_if(s.presets.begin(), s.presets.end(), [&](const auto& q) { return same(q.name, name.c_str()); });
+  if (it != s.presets.end()) *it = p;
+  else s.presets.push_back(p);
+  return writePresets(s);
+}
+void usePreset(SculptState& s, const sculpt::BrushPreset& p) {
+  const int b = int(p.brush);
+  s.set.brush = p.brush, s.set.size = p.size, s.set.intensity[b] = p.intensity, s.set.focal[b] = p.focal, s.set.feel[b] = p.feel;
+}
 }  // namespace
 
 SculptSettings::SculptSettings() {
@@ -42,6 +72,10 @@ SculptSettings::SculptSettings() {
   intensity[at(Brush::HPolish)] = 0.5f, intensity[at(Brush::TrimDynamic)] = 0.5f, intensity[at(Brush::Flatten)] = 0.5f;
   intensity[at(Brush::DamStandard)] = 0.3f, intensity[at(Brush::Nudge)] = 0.5f;
   focal[at(Brush::Move)] = -20, focal[at(Brush::DamStandard)] = 30;
+  intensity[at(Brush::ClayStrips)] = 0.5f, intensity[at(Brush::Scrape)] = 0.5f, intensity[at(Brush::Fill)] = 0.5f;
+  intensity[at(Brush::ScrapePlanes)] = 0.5f, intensity[at(Brush::ElasticMove)] = 1.0f, intensity[at(Brush::MoveTopological)] = 1.0f;
+  intensity[at(Brush::Blob)] = 0.3f, intensity[at(Brush::Magnify)] = 0.3f, intensity[at(Brush::Twist)] = 1.0f, intensity[at(Brush::Relax)] = 0.5f;
+  focal[at(Brush::MoveTopological)] = -20;
 }
 
 SculptState& App::sculptState() {
@@ -208,7 +242,46 @@ bool App::sculptIntercept(const std::string& line) {
         sculptStart();
         return true;
       }
-    print("SculptBrush: Standard, Clay, ClayBuildup, Move, SnakeHook, Inflate, Pinch, Crease, DamStandard, Flatten, hPolish, TrimDynamic, Layer, Nudge, Smooth, Mask or PaintGroup");
+    print("SculptBrush: Standard, Clay, ClayBuildup, Move, SnakeHook, Inflate, Pinch, Crease, DamStandard, Flatten, hPolish, TrimDynamic, Layer, Nudge, Smooth, Mask, PaintGroup, ClayStrips, Scrape, Fill, ScrapePlanes, ElasticMove, MoveTopological, Blob, Magnify, Twist or Relax");
+    return true;
+  }
+  if (same(head, "BrushFalloff")) {
+    SculptSettings& set = sculptState().set;
+    for (int f = 0; f < int(sculpt::Falloff::Count); ++f)
+      if (same(rest, sculpt::falloffName(sculpt::Falloff(f)))) return set.feel[int(set.brush)].falloff = sculpt::Falloff(f), true;
+    print("BrushFalloff: Smooth, Sphere, Root, Sharp, Linear, Constant or Own");
+    return true;
+  }
+  if (same(head, "Accumulate")) {
+    SculptSettings& set = sculptState().set;
+    bool& on = set.feel[int(set.brush)].accumulate;
+    on = !on;
+    print(on ? "Strokes pile up" : "A stroke goes no farther than one stamp");
+    return true;
+  }
+  if (same(head, "AutoMask")) {
+    SculptSettings& set = sculptState().set;
+    sculpt::BrushFeel& f = set.feel[int(set.brush)];
+    bool* on = same(rest, "Part") ? &f.byPart : same(rest, "Group") ? &f.byGroup : same(rest, "Rim") ? &f.byRim : same(rest, "Reach") ? &f.byReach : nullptr;
+    if (!on) return print("AutoMask: Part, Group, Rim or Reach"), true;
+    *on = !*on;
+    print("AutoMask " + rest + (*on ? " on" : " off"));
+    return true;
+  }
+  if (same(head, "PlaneOffset")) {
+    SculptSettings& set = sculptState().set;
+    return set.feel[int(set.brush)].planeOffset = std::clamp(number(0), -0.5f, 0.5f), true;
+  }
+  if (same(head, "SaveBrush") || same(head, "LoadBrush") || same(head, "DeleteBrush")) {
+    SculptState& st = sculptState();
+    readPresets(st);
+    if (rest.empty()) return print(head + " needs a name"), true;
+    if (same(head, "SaveBrush")) return print(savePreset(st, rest) ? "Brush saved as " + rest : "Could not write the brush file"), true;
+    auto it = std::find_if(st.presets.begin(), st.presets.end(), [&](const auto& p) { return same(p.name, rest.c_str()); });
+    if (it == st.presets.end()) return print("No saved brush called " + rest), true;
+    if (same(head, "LoadBrush")) return usePreset(st, *it), sculptStart(), true;
+    st.presets.erase(it);
+    writePresets(st);
     return true;
   }
   if (same(head, "SculptSize")) return sculptState().set.size = std::clamp(number(60), 1.0f, 1000.0f), true;
@@ -607,7 +680,7 @@ bool App::sculptInput(ViewPanel& v, int index, bool hovered, double mx, double m
   if (k.on && k.view == index) {
     if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
       if (!k.orbit) {
-        if (s.set.stroke == StrokeKind::DragRect && k.brush != Brush::Move && k.brush != Brush::SnakeHook && !k.applied) sculptStamp(v, k.start, pw, ph);
+        if (s.set.stroke == StrokeKind::DragRect && !sculpt::grabs(k.brush) && k.brush != Brush::SnakeHook && !k.applied) sculptStamp(v, k.start, pw, ph);
         s.session->endStroke();
       }
       k = {};
@@ -621,7 +694,7 @@ bool App::sculptInput(ViewPanel& v, int index, bool hovered, double mx, double m
       }
       return true;
     }
-    if (k.brush == Brush::Move) {
+    if (sculpt::grabs(k.brush)) {
       if (m.x != k.last.x || m.y != k.last.y) {
         const Ray3 ray = rayAt(v, s.origin, m, pw, ph);
         V3 now;
@@ -649,6 +722,7 @@ bool App::sculptInput(ViewPanel& v, int index, bool hovered, double mx, double m
       bs.brush = k.brush, bs.radius = d * unitsPerPixel(v, s.origin, h.point, ph);
       bs.intensity = std::min(1.0f, s.set.intensity[b] * 3), bs.focalShift = s.set.focal[b];
       bs.subtract = s.set.subtract != io.KeyAlt, bs.frontOnly = s.set.frontOnly, bs.alpha = s.alphaAt(s.set.alpha[b]);
+      bs.feel = s.set.feel[b];
       sculpt::Symmetry sym{s.set.symX, s.set.symY, s.set.symZ, s.set.radial, s.set.radialAxis, {}};
       if (s.set.worldCentre) sym.centre = asV3(Vec3{} - s.origin);
       s.session->beginStroke(bs, sym, {});
@@ -722,7 +796,7 @@ bool App::sculptInput(ViewPanel& v, int index, bool hovered, double mx, double m
   k.radius = screenRadius * unitsPerPixel(v, s.origin, h.point, ph);
   k.anchor = k.previous = h.point;
   k.planeNormal = -ray.d;
-  if (s.set.stroke == StrokeKind::DragRect && b != Brush::Move && b != Brush::SnakeHook && b != Brush::Smooth && b != Brush::Mask) return true;
+  if (s.set.stroke == StrokeKind::DragRect && !sculpt::grabs(b) && b != Brush::SnakeHook && b != Brush::Smooth && b != Brush::Mask) return true;
   sculpt::BrushSettings bs;
   bs.brush = b, bs.radius = k.radius, bs.intensity = s.set.intensity[i], bs.focalShift = s.set.focal[i];
   bs.subtract = s.set.subtract != io.KeyAlt;
@@ -730,13 +804,14 @@ bool App::sculptInput(ViewPanel& v, int index, bool hovered, double mx, double m
   if (b == Brush::Mask) bs.subtract = io.KeyAlt;
   bs.frontOnly = s.set.frontOnly;
   bs.alpha = b == Brush::Smooth ? nullptr : s.alphaAt(s.set.alpha[i]);
+  bs.feel = s.set.feel[i];
   sculpt::Symmetry sym{s.set.symX, s.set.symY, s.set.symZ, s.set.radial, s.set.radialAxis, {}};
   if (s.set.worldCentre) sym.centre = asV3(Vec3{} - s.origin);
   sculpt::Detail det;
   det.on = s.set.dyntopo;
   det.edge = k.radius / (2.0f + 2.0f * float(std::clamp(s.set.detail, 1, 10)));
   s.session->beginStroke(bs, sym, det);
-  if (b == Brush::Move) {
+  if (sculpt::grabs(b)) {
     sculpt::Dab d;
     d.centre = h.point, d.view = -ray.d, d.up = asV3(v.cam.up());
     s.session->dab(d);
@@ -905,6 +980,56 @@ void App::sculptPanel() {
     ImGui::Checkbox("Front faces only", &set.frontOnly);
     ImGui::Checkbox("Pen pressure sets strength", &set.pressureIntensity);
     ImGui::Checkbox("Pen pressure sets size", &set.pressureSize);
+  }
+  if (ImGui::CollapsingHeader("Stroke feel")) {
+    sculpt::BrushFeel& feel = set.feel[b];
+    ImGui::SetNextItemWidth(width * 0.62f);
+    if (ImGui::BeginCombo("Falloff", sculpt::falloffName(feel.falloff))) {
+      for (int f = 0; f < int(sculpt::Falloff::Count); ++f)
+        if (ImGui::Selectable(sculpt::falloffName(sculpt::Falloff(f)), int(feel.falloff) == f)) feel.falloff = sculpt::Falloff(f);
+      ImGui::EndCombo();
+    }
+    // The curve, from the middle of the brush (left) to its rim.
+    float curve[32];
+    for (int i = 0; i < 32; ++i) curve[i] = sculpt::falloffAt(feel.falloff, feel.own, float(i) / 31);
+    ImGui::PlotLines("##curve", curve, 32, 0, nullptr, 0, 1.05f, {width, 44 * u});
+    if (feel.falloff == sculpt::Falloff::Own)
+      for (int i = 0; i < 5; ++i) {
+        static const char* at[] = {"Middle", "1/4 out", "Half way", "3/4 out", "Rim"};
+        ImGui::PushID(i);
+        ImGui::SetNextItemWidth(width * 0.62f);
+        ImGui::SliderFloat(at[i], &feel.own[std::size_t(i)], 0, 1, "%.2f");
+        ImGui::PopID();
+      }
+    ImGui::Checkbox("Accumulate", &feel.accumulate);
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Off: however often a stroke crosses, it goes no farther than one stamp");
+    ImGui::TextDisabled("Keep the stroke to");
+    ImGui::Checkbox("The part it began on", &feel.byPart);
+    ImGui::Checkbox("The polygroup it began on", &feel.byGroup);
+    ImGui::Checkbox("What it reaches along the surface", &feel.byReach);
+    ImGui::Checkbox("Away from open edges", &feel.byRim);
+    ImGui::SetNextItemWidth(width * 0.62f);
+    ImGui::SliderFloat("Plane offset", &feel.planeOffset, -0.5f, 0.5f, "%.2f");
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Lifts or lowers the plane of the clay, scrape and flatten brushes");
+  }
+  if (ImGui::CollapsingHeader("Saved brushes")) {
+    readPresets(s);
+    ImGui::SetNextItemWidth(width * 0.62f);
+    ImGui::InputTextWithHint("##brushname", "Name", s.presetName, sizeof s.presetName);
+    ImGui::SameLine();
+    if (ImGui::Button("Save") && s.presetName[0] && !savePreset(s, s.presetName)) print("Could not write the brush file");
+    for (std::size_t i = 0; i < s.presets.size(); ++i) {
+      ImGui::PushID(int(i));
+      if (ImGui::SmallButton("x")) {
+        s.presets.erase(s.presets.begin() + std::ptrdiff_t(i));
+        writePresets(s);
+        ImGui::PopID();
+        break;
+      }
+      ImGui::SameLine();
+      if (ImGui::Selectable(s.presets[i].name.c_str())) usePreset(s, s.presets[i]);
+      ImGui::PopID();
+    }
   }
   if (ImGui::CollapsingHeader("Alpha")) sculptAlphaGrid(width);
   if (ImGui::CollapsingHeader("Stroke")) sculptStrokeOptions();

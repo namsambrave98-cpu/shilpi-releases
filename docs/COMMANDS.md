@@ -960,6 +960,11 @@ Every command can be typed (with its arguments on the same line), picked from a 
 | `ShowAll, VisInvert, VisGrow, VisShrink` | Show everything; swap shown and hidden; one ring of faces more or less |
 | `DeleteHidden` | Take the hidden faces away |
 | `GroupVisible, GroupMasked, AutoGroups, GroupsByNormals [degrees], GroupsByCreases` | Make polygroups |
+| `BrushFalloff Smooth|Sphere|Root|Sharp|Linear|Constant|Own` | How the brush fades from its middle to its rim |
+| `Accumulate` | Whether a stroke piles up, or goes no farther than one stamp |
+| `AutoMask Part|Group|Rim|Reach` | Keep strokes to the part or polygroup they began on, off open edges, or to what the brush reaches along the surface |
+| `PlaneOffset -0.5..0.5` | Lift or lower the plane of the clay, scrape and flatten brushes |
+| `SaveBrush name, LoadBrush name, DeleteBrush name` | Keep the brush and its settings under a name |
 | `CreaseByAngle [degrees], CreasePG, UnCreaseAll` | Mark edges that stay sharp: by angle, by polygroup borders, or none |
 | `MaskClear, MaskAll, MaskInvert, MaskBlur, MaskSharpen, MaskGrow, MaskShrink` | Change the mask |
 | `MaskByCavity, MaskBySmoothness, MaskBorders, MaskGroupBorders, MaskCreases` | Make a mask from the shape |

@@ -7,12 +7,15 @@
 #include <cmath>
 #include <deque>
 #include <numeric>
+#include <sstream>
 
 namespace ak::sculpt {
 
 const char* brushName(Brush b) {
   static const char* n[] = {"Standard", "Clay", "ClayBuildup", "Move", "SnakeHook", "Inflate", "Pinch", "Crease",
-                            "DamStandard", "Flatten", "hPolish", "TrimDynamic", "Layer", "Nudge", "Smooth", "Mask", "PaintGroup"};
+                            "DamStandard", "Flatten", "hPolish", "TrimDynamic", "Layer", "Nudge", "Smooth", "Mask", "PaintGroup",
+                            "ClayStrips", "Scrape", "Fill", "ScrapePlanes", "ElasticMove", "MoveTopological", "Blob", "Magnify", "Twist", "Relax"};
+  static_assert(sizeof n / sizeof *n == std::size_t(Brush::Count));
   return n[std::size_t(b)];
 }
 const char* brushHelp(Brush b) {
@@ -32,8 +35,71 @@ const char* brushHelp(Brush b) {
                             "Pushes the surface along in the direction of the stroke.",
                             "Evens out the surface (Shift with any brush).",
                             "Paints what must not move (Ctrl with any brush). Alt takes it off.",
-                            "Paints a polygroup, a new one for each stroke. Alt paints it back to none."};
+                            "Paints a polygroup, a new one for each stroke. Alt paints it back to none.",
+                            "Lays flat, square strips of clay along the stroke.",
+                            "Scrapes the high places down to a flat. Alt fills instead.",
+                            "Fills the hollows up to a flat. Alt scrapes instead.",
+                            "Scrapes two faces at once and leaves a sharp ridge between them.",
+                            "Pulls as rubber does: the whole neighbourhood follows, less the farther off.",
+                            "Pulls what joins along the surface, leaving what only lies near.",
+                            "Swells into a round blob.",
+                            "Spreads the surface out from the middle of the brush.",
+                            "Turns what is under the brush about its middle; drag sideways.",
+                            "Evens out the triangles and keeps the shape."};
   return n[std::size_t(b)];
+}
+
+bool grabs(Brush b) { return b == Brush::Move || b == Brush::ElasticMove || b == Brush::MoveTopological || b == Brush::Twist; }
+
+const char* falloffName(Falloff f) {
+  static const char* n[] = {"Smooth", "Sphere", "Root", "Sharp", "Linear", "Constant", "Own"};
+  return n[std::size_t(f)];
+}
+float falloffAt(Falloff f, const std::array<float, 5>& own, float x) {
+  x = std::clamp(x, 0.0f, 1.0f);
+  switch (f) {
+    case Falloff::Sphere: return std::sqrt(1 - x * x);
+    case Falloff::Root: return std::sqrt(1 - x);
+    case Falloff::Sharp: return (1 - x) * (1 - x);
+    case Falloff::Linear: return 1 - x;
+    case Falloff::Constant: return 1;
+    case Falloff::Own: {
+      const float at = x * 4;
+      const int i = std::min(3, int(at));
+      return std::clamp(own[std::size_t(i)] + (own[std::size_t(i + 1)] - own[std::size_t(i)]) * (at - float(i)), 0.0f, 1.0f);
+    }
+    default: return 1 - session::smooth01(x);
+  }
+}
+
+std::string writePreset(const BrushPreset& p) {
+  std::ostringstream o;
+  o.imbue(std::locale::classic());
+  o.precision(9);
+  o << "brush1 " << brushName(p.brush) << ' ' << p.size << ' ' << p.intensity << ' ' << p.focal << ' ' << falloffName(p.feel.falloff);
+  for (float x : p.feel.own) o << ' ' << x;
+  o << ' ' << p.feel.accumulate << ' ' << p.feel.byPart << ' ' << p.feel.byGroup << ' ' << p.feel.byRim << ' ' << p.feel.byReach << ' '
+    << p.feel.planeOffset << ' ' << p.name;
+  return o.str();
+}
+bool readPreset(const std::string& line, BrushPreset& out) {
+  std::istringstream in(line);
+  in.imbue(std::locale::classic());
+  std::string tag, brush, curve;
+  BrushPreset p;
+  if (!(in >> tag >> brush >> p.size >> p.intensity >> p.focal >> curve) || tag != "brush1") return false;
+  for (float& x : p.feel.own) in >> x;
+  in >> p.feel.accumulate >> p.feel.byPart >> p.feel.byGroup >> p.feel.byRim >> p.feel.byReach >> p.feel.planeOffset;
+  if (!in) return false;
+  std::getline(in >> std::ws, p.name);
+  while (!p.name.empty() && (p.name.back() == '\r' || p.name.back() == ' ')) p.name.pop_back();
+  int b = 0, f = 0;
+  while (b < int(Brush::Count) && brush != brushName(Brush(b))) ++b;
+  while (f < int(Falloff::Count) && curve != falloffName(Falloff(f))) ++f;
+  if (b == int(Brush::Count) || f == int(Falloff::Count) || p.name.empty()) return false;
+  p.brush = Brush(b), p.feel.falloff = Falloff(f);
+  out = std::move(p);
+  return true;
 }
 
 Session::Session(const TriMesh& m) : d_(std::make_unique<Impl>()) {
@@ -111,6 +177,7 @@ void Session::beginStroke(const BrushSettings& s, const Symmetry& sym, const Det
   d_->step = {};
   if (s.brush == Brush::PaintGroup) d_->strokeGroup = s.group > 0 ? s.group : d_->nextGroup();
   d_->stroking = true;
+  d_->startStroke();
   d_->grabbing = false;
   d_->grabbed.clear();
   ++d_->stroke;

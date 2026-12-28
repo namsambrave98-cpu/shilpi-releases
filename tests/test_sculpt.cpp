@@ -818,3 +818,266 @@ TEST_CASE("sculpt: weld, unweld, mirror, symmetrize and split") {
   CHECK(parts[0].t.size() == big.t.size());
   CHECK(sc::report(parts[1]).closed());
 }
+
+// ---- stage 5: brushes and the feel of a stroke -------------------------------------------------------
+namespace {
+// A flat square sheet facing up: n squares along each side, `half` units from the middle to an edge.
+sc::TriMesh sheet(int n, float half, float z = 0) {
+  sc::TriMesh m;
+  for (int j = 0; j <= n; ++j)
+    for (int i = 0; i <= n; ++i) m.v.push_back({-half + 2 * half * float(i) / float(n), -half + 2 * half * float(j) / float(n), z});
+  for (int j = 0; j < n; ++j)
+    for (int i = 0; i < n; ++i) {
+      const int a = j * (n + 1) + i, b = a + 1, c = a + n + 2, d = a + n + 1;
+      m.t.push_back({a, b, c}), m.t.push_back({a, c, d});
+    }
+  return m;
+}
+
+void stamps(sc::Session& s, const sc::BrushSettings& b, const sc::V3& at, int count, const sc::V3& drag = {}) {
+  s.beginStroke(b, {}, {});
+  sc::Dab d;
+  d.centre = at, d.view = {0, 0, 1}, d.up = {0, 1, 0}, d.drag = drag;
+  for (int i = 0; i < count; ++i) s.dab(d);
+  s.endStroke();
+}
+
+sc::BrushSettings tool(sc::Brush brush, float radius, float intensity) {
+  sc::BrushSettings b;
+  b.brush = brush, b.radius = radius, b.intensity = intensity;
+  return b;
+}
+
+// How far the point that began nearest (x, y, z) has moved.
+sc::V3 movedAt(const sc::TriMesh& was, const sc::TriMesh& now, float x, float y, float z = 0) {
+  std::size_t best = 0;
+  for (std::size_t i = 1; i < was.v.size(); ++i)
+    if ((was.v[i] - sc::V3{x, y, z}).length2() < (was.v[best] - sc::V3{x, y, z}).length2()) best = i;
+  return now.v[best] - was.v[best];
+}
+}  // namespace
+
+TEST_CASE("sculpt: each falloff curve gives its own profile") {
+  const sc::TriMesh m = sheet(80, 40);
+  const std::pair<sc::Falloff, float> half[] = {{sc::Falloff::Smooth, 0.5f},   {sc::Falloff::Sphere, 0.866f}, {sc::Falloff::Root, 0.707f},
+                                                {sc::Falloff::Sharp, 0.25f},   {sc::Falloff::Linear, 0.5f},   {sc::Falloff::Constant, 1.0f},
+                                                {sc::Falloff::Own, 0.3f}};
+  for (auto [curve, expected] : half) {
+    CAPTURE(int(curve));
+    sc::Session s(m);
+    auto b = tool(sc::Brush::Standard, 20, 1);
+    b.feel.falloff = curve, b.feel.own = {1, 0.6f, 0.3f, 0.1f, 0};
+    stamps(s, b, {0, 0, 0}, 1);
+    const auto out = s.mesh();
+    const float top = movedAt(m, out, 0, 0).z;
+    REQUIRE(top > 1);
+    CHECK(movedAt(m, out, 10, 0).z / top == doctest::Approx(expected).epsilon(0.02));
+    CHECK(movedAt(m, out, 21, 0).z == 0);
+  }
+}
+
+TEST_CASE("sculpt: without accumulate a stroke goes no higher than one stamp") {
+  const sc::TriMesh m = sheet(60, 30);
+  for (auto brush : {sc::Brush::Standard, sc::Brush::ClayBuildup, sc::Brush::Inflate}) {
+    CAPTURE(sc::brushName(brush));
+    auto b = tool(brush, 15, 0.8f);
+    sc::Session one(m), many(m), piled(m);
+    stamps(one, b, {0, 0, 0}, 1);
+    stamps(piled, b, {0, 0, 0}, 12);
+    b.feel.accumulate = false;
+    stamps(many, b, {0, 0, 0}, 12);
+    const float single = movedAt(m, one.mesh(), 0, 0).z;
+    CHECK(movedAt(m, many.mesh(), 0, 0).z == doctest::Approx(single).epsilon(0.02));
+    CHECK(movedAt(m, piled.mesh(), 0, 0).z > single * 1.5f);
+  }
+}
+
+TEST_CASE("sculpt: auto masks keep a stroke to its part, group, reach and off the rim") {
+  // Two sheets, one a little under the other.
+  sc::TriMesh two = sheet(30, 15, 0);
+  const sc::TriMesh under = sheet(30, 15, -3);
+  const int first = int(two.v.size());
+  two.v.insert(two.v.end(), under.v.begin(), under.v.end());
+  for (auto t : under.t) two.t.push_back({t[0] + first, t[1] + first, t[2] + first});
+  for (int which = 0; which < 3; ++which) {
+    CAPTURE(which);
+    sc::Session s(two);
+    auto b = tool(sc::Brush::Standard, 8, 1);
+    b.frontOnly = false;
+    if (which == 1) b.feel.byPart = true;
+    if (which == 2) b.feel.byReach = true;
+    stamps(s, b, {0, 0, 0}, 1);
+    const auto out = s.mesh();
+    CHECK(movedAt(two, out, 0, 0, 0).z > 0.5f);
+    CHECK((movedAt(two, out, 0, 0, -3).z > 0.1f) == (which == 0));
+  }
+  // The right half is its own polygroup.
+  sc::TriMesh halves = sheet(30, 15);
+  halves.group.assign(halves.t.size(), 0);
+  for (std::size_t f = 0; f < halves.t.size(); ++f)
+    if (halves.v[std::size_t(halves.t[f][0])].x + halves.v[std::size_t(halves.t[f][1])].x + halves.v[std::size_t(halves.t[f][2])].x > 0) halves.group[f] = 1;
+  {
+    sc::Session s(halves);
+    auto b = tool(sc::Brush::Standard, 8, 1);
+    b.feel.byGroup = true;
+    stamps(s, b, {-3, 0, 0}, 1);
+    CHECK(movedAt(halves, s.mesh(), -3, 0).z > 0.5f);
+    CHECK(movedAt(halves, s.mesh(), 2, 0).z == 0);
+    CHECK(movedAt(halves, s.mesh(), 0, 0).z == 0);
+  }
+  {
+    const sc::TriMesh m = sheet(30, 15);
+    sc::Session s(m), free(m);
+    auto b = tool(sc::Brush::Standard, 8, 1);
+    stamps(free, b, {13, 0, 0}, 1);
+    b.feel.byRim = true;
+    stamps(s, b, {13, 0, 0}, 1);
+    CHECK(movedAt(m, free.mesh(), 15, 0).z > 0.3f);
+    CHECK(movedAt(m, s.mesh(), 15, 0).z == 0);
+    CHECK(movedAt(m, s.mesh(), 12, 0).z > 0.3f);
+  }
+}
+
+TEST_CASE("sculpt: the new brushes do what their names say") {
+  sc::TriMesh bumpy = sheet(60, 30);
+  for (auto& p : bumpy.v) p.z = std::sin(p.x * 0.8f) * std::cos(p.y * 0.8f);
+  for (auto brush : {sc::Brush::Scrape, sc::Brush::Fill}) {
+    CAPTURE(sc::brushName(brush));
+    sc::Session s(bumpy);
+    stamps(s, tool(brush, 12, 0.8f), {0, 0, 0}, 3);
+    const auto out = s.mesh();
+    float up = 0, down = 0;
+    for (std::size_t i = 0; i < out.v.size(); ++i) up = std::max(up, out.v[i].z - bumpy.v[i].z), down = std::max(down, bumpy.v[i].z - out.v[i].z);
+    CHECK((brush == sc::Brush::Fill ? up : down) > 0.3f);
+    CHECK((brush == sc::Brush::Fill ? down : up) < 0.05f);
+  }
+  const sc::TriMesh flat = sheet(60, 30);
+  {  // a plane offset lifts the plane the levelling brushes work to
+    sc::Session s(flat);
+    auto b = tool(sc::Brush::Flatten, 12, 1);
+    b.feel.planeOffset = 0.25f;
+    stamps(s, b, {0, 0, 0}, 1);  // one stamp: the plane stands a quarter of the radius over the surface
+    CHECK(movedAt(flat, s.mesh(), 0, 0).z == doctest::Approx(3).epsilon(0.05));
+  }
+  {  // strips are square: the corner is raised as the side is
+    sc::Session s(flat), round(flat);
+    stamps(s, tool(sc::Brush::ClayStrips, 10, 1), {0, 0, 0}, 1);
+    stamps(round, tool(sc::Brush::ClayBuildup, 10, 1), {0, 0, 0}, 1);
+    CHECK(movedAt(flat, s.mesh(), 7, 7).z > 0.5f * movedAt(flat, s.mesh(), 0, 0).z);
+    CHECK(movedAt(flat, round.mesh(), 7, 7).z < 0.2f * movedAt(flat, round.mesh(), 0, 0).z);
+  }
+  {  // two planes leave a ridge along the stroke
+    sc::TriMesh dome = sheet(60, 30);
+    for (auto& p : dome.v) p.z = 6 * std::exp(-(p.x * p.x) / 120);
+    sc::Session s(dome);
+    stamps(s, tool(sc::Brush::ScrapePlanes, 14, 1), {0, 0, 6}, 6);
+    const auto out = s.mesh();
+    const float mid = 6 + movedAt(dome, out, 0, 0, 6).z, side = dome.v[std::size_t(30 * 61 + 36)].z + movedAt(dome, out, 6, 0, dome.v[std::size_t(30 * 61 + 36)].z).z;
+    CHECK(mid - side > 2);
+  }
+  {
+    sc::Session s(flat);
+    stamps(s, tool(sc::Brush::Magnify, 12, 1), {0, 0, 0}, 1);
+    CHECK(movedAt(flat, s.mesh(), 5, 0).x > 0.1f);
+  }
+  {
+    sc::Session s(flat);
+    stamps(s, tool(sc::Brush::Blob, 12, 1), {0, 0, 0}, 1);
+    const auto out = s.mesh();
+    CHECK(movedAt(flat, out, 0, 0).z > 0.5f);
+    CHECK(movedAt(flat, out, 5, 0).x > 0.1f);
+  }
+  {  // twist turns round the normal and keeps each point as far from the middle
+    sc::Session s(flat);
+    s.beginStroke(tool(sc::Brush::Twist, 12, 1), {}, {});
+    sc::Dab d;
+    d.centre = {0, 0, 0}, d.view = {0, 0, 1}, d.up = {0, 1, 0};
+    s.dab(d);
+    d.drag = {6, 0, 0};
+    s.dab(d);
+    s.endStroke();
+    const sc::V3 m = movedAt(flat, s.mesh(), 5, 0);
+    CHECK(std::abs(m.y) > 0.5f);
+    CHECK((sc::V3{5, 0, 0} + m).length() == doctest::Approx(5).epsilon(0.001));
+  }
+  {  // relax evens the triangles and keeps the shape
+    sc::TriMesh uneven = sheet(40, 20);
+    for (int j = 1; j < 40; ++j)
+      for (int i = 1; i < 40; ++i) {
+        auto& p = uneven.v[std::size_t(j * 41 + i)];
+        p.x += 0.35f * float((i * 7 + j * 3) % 3 - 1), p.y += 0.35f * float((i * 5 + j * 11) % 3 - 1);
+      }
+    auto spread = [](const sc::TriMesh& m) {
+      double sum = 0, squares = 0;
+      int n = 0;
+      for (auto t : m.t)
+        for (int k = 0; k < 3; ++k) {
+          const sc::V3 a = m.v[std::size_t(t[k])], b = m.v[std::size_t(t[(k + 1) % 3])];
+          if (a.length() > 8 || b.length() > 8) continue;
+          const double l = (a - b).length();
+          sum += l, squares += l * l, ++n;
+        }
+      return squares / n - (sum / n) * (sum / n);
+    };
+    sc::Session s(uneven);
+    stamps(s, tool(sc::Brush::Relax, 14, 1), {0, 0, 0}, 4);
+    const auto out = s.mesh();
+    CHECK(spread(out) < spread(uneven) * 0.7);
+    for (auto& p : out.v) CHECK(std::abs(p.z) < 1e-4f);
+  }
+  {  // the elastic pull reaches past the brush, fading, and the middle goes all the way
+    sc::Session s(flat);
+    stamps(s, tool(sc::Brush::ElasticMove, 8, 1), {0, 0, 0}, 1, {0, 0, 4});
+    const auto out = s.mesh();
+    CHECK(movedAt(flat, out, 0, 0).z == doctest::Approx(4).epsilon(0.01));
+    CHECK(movedAt(flat, out, 12, 0).z > 0.1f);
+    CHECK(movedAt(flat, out, 12, 0).z < movedAt(flat, out, 6, 0).z);
+    CHECK(movedAt(flat, out, 29, 0).z == 0);
+  }
+  {  // a topological move follows the surface, not the distance through the air
+    sc::TriMesh two = sheet(30, 15, 0);
+    const sc::TriMesh under = sheet(30, 15, -2);
+    const int first = int(two.v.size());
+    two.v.insert(two.v.end(), under.v.begin(), under.v.end());
+    for (auto t : under.t) two.t.push_back({t[0] + first, t[1] + first, t[2] + first});
+    sc::Session s(two);
+    auto b = tool(sc::Brush::MoveTopological, 8, 1);
+    b.frontOnly = false;
+    stamps(s, b, {0, 0, 0}, 1, {0, 0, 4});
+    CHECK(movedAt(two, s.mesh(), 0, 0, 0).z == doctest::Approx(4).epsilon(0.01));
+    CHECK(movedAt(two, s.mesh(), 0, 0, -2).z == 0);
+  }
+}
+
+TEST_CASE("sculpt: each brush picture can be told from the others") {
+  std::vector<std::vector<std::uint8_t>> all;
+  for (int b = 0; b < int(sc::Brush::Count); ++b) all.push_back(sc::brushPicture(sc::Brush(b), 64));
+  for (std::size_t i = 0; i < all.size(); ++i)
+    for (std::size_t j = i + 1; j < all.size(); ++j) {
+      CAPTURE(sc::brushName(sc::Brush(i)));
+      CAPTURE(sc::brushName(sc::Brush(j)));
+      int differ = 0;  // pixels that plainly do
+      for (std::size_t p = 0; p < all[i].size(); p += 4) {
+        int d = 0;
+        for (std::size_t k = 0; k < 4; ++k) d += std::abs(int(all[i][p + k]) - int(all[j][p + k]));
+        differ += d > 24;
+      }
+      CHECK(differ > 64 * 64 / 50);  // two in a hundred
+    }
+}
+
+TEST_CASE("sculpt: a brush saved under a name comes back the same") {
+  sc::BrushPreset p;
+  p.name = "Soft skin 2", p.brush = sc::Brush::ClayStrips, p.size = 42, p.intensity = 0.33f, p.focal = -25;
+  p.feel.falloff = sc::Falloff::Own, p.feel.own = {1, 0.9f, 0.2f, 0.1f, 0}, p.feel.accumulate = false, p.feel.byGroup = true,
+  p.feel.byRim = true, p.feel.planeOffset = -0.2f;
+  sc::BrushPreset q;
+  REQUIRE(sc::readPreset(sc::writePreset(p), q));
+  CHECK(q.name == p.name);
+  CHECK(q.brush == p.brush);
+  CHECK(q.size == p.size);
+  CHECK(q.intensity == p.intensity);
+  CHECK(q.focal == p.focal);
+  CHECK(q.feel == p.feel);
+  CHECK(!sc::readPreset("nonsense", q));
+}

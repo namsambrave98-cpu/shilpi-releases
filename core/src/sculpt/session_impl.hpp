@@ -10,6 +10,8 @@
 #include <cmath>
 #include <deque>
 #include <numeric>
+#include <queue>
+#include <numeric>
 
 namespace ak::sculpt {
 
@@ -109,6 +111,7 @@ struct Grab {
   int i;
   V3 origin;
   float a[9];  // how this point follows the pull, mirrors included
+  float w;     // Twist: how much of the turn it takes
 };
 
 }  // namespace session
@@ -444,12 +447,110 @@ struct Session::Impl : Topo::Hooks {
     }
   }
 
+  // ---- what a stroke is kept to (BrushFeel), worked out as it starts
+  std::vector<int> part;                         // loose part of each point
+  std::vector<char> partTaken;
+  std::vector<std::uint16_t> groupsTaken;
+  bool seeded = false;
+  std::vector<V3> lastCentre;                    // ClayStrips: where each turn's last stamp was
+  std::vector<std::uint8_t> hasLast;
+  std::vector<std::uint32_t> reachMark;
+  std::vector<float> reach;                      // distance along the surface from the last flood's start
+  std::uint32_t reachPass = 0;
+
+  void startStroke() {
+    seeded = false;
+    lastCentre.assign(turn.size(), {}), hasLast.assign(turn.size(), 0);
+    groupsTaken.clear();
+    part.clear();
+    if (!brush.feel.byPart) return;
+    part.assign(tp.v.size(), 0);
+    std::iota(part.begin(), part.end(), 0);
+    auto root = [&](int a) {
+      while (part[std::size_t(a)] != a) a = part[std::size_t(a)] = part[std::size_t(part[std::size_t(a)])];
+      return a;
+    };
+    for (std::size_t f = 0; f < tp.t.size(); ++f) {
+      if (!tp.alive(int(f))) continue;
+      const Tri& t = tp.t[f];
+      for (int k = 1; k < 3; ++k) {
+        const int a = root(t[0]), b = root(t[k]);
+        if (a != b) part[std::size_t(a)] = b;
+      }
+    }
+    for (std::size_t p = 0; p < part.size(); ++p) part[p] = root(int(p));
+    partTaken.assign(part.size(), 0);
+  }
+  int nearestPoint(const V3& c, float r) {
+    int best = -1;
+    float d = 1e30f;
+    eachPointNear(c, r, [&](int p, float dist) {
+      if (dist < d) d = dist, best = p;
+    });
+    return best;
+  }
+  // The part and the group under the first stamp, mirrors included.
+  void seed(const Dab& d, float r) {
+    seeded = true;
+    for (const Turn& T : turn) {
+      const V3 c = T.point(d.centre, sym.centre);
+      const int p = nearestPoint(c, r);
+      if (p < 0) continue;
+      if (!part.empty()) partTaken[std::size_t(part[std::size_t(p)])] = 1;
+      if (!brush.feel.byGroup) continue;
+      int face = -1;
+      float best = 1e30f;
+      for (int f : tp.fan(p))
+        if (const float dd = (centreOf(f) - c).length2(); dd < best && !hidden[std::size_t(f)]) best = dd, face = f;
+      if (face >= 0) groupsTaken.push_back(tp.group[std::size_t(face)]);
+    }
+  }
+  // Distances along the surface from the point nearest c, as far as `limit`.
+  void flood(const V3& c, float limit) {
+    if (reach.size() < tp.v.size()) reach.resize(n.size()), reachMark.resize(n.size(), 0);
+    ++reachPass;
+    const int from = nearestPoint(c, limit);
+    if (from < 0) return;
+    std::priority_queue<std::pair<float, int>, std::vector<std::pair<float, int>>, std::greater<>> next;
+    auto offer = [&](int p, float d) {
+      if (d > limit || (reachMark[std::size_t(p)] == reachPass && reach[std::size_t(p)] <= d)) return;
+      reachMark[std::size_t(p)] = reachPass, reach[std::size_t(p)] = d;
+      next.push({d, p});
+    };
+    offer(from, (tp.v[std::size_t(from)] - c).length());
+    std::vector<int> ring;
+    while (!next.empty()) {
+      const auto [d, p] = next.top();
+      next.pop();
+      if (d > reach[std::size_t(p)]) continue;
+      tp.ring(p, ring);
+      for (int q : ring) offer(q, d + (tp.v[std::size_t(q)] - tp.v[std::size_t(p)]).length());
+    }
+  }
+  bool reached(int p) const { return reachMark[std::size_t(p)] == reachPass; }
+  float kept(int p) {
+    const BrushFeel& feel = brush.feel;
+    // A point made during the stroke came from faces the stroke already held, so it is let through.
+    if (feel.byPart && std::size_t(p) < part.size() && !partTaken[std::size_t(part[std::size_t(p)])]) return 0;
+    if (feel.byGroup)
+      for (int f : tp.fan(p))
+        if (std::find(groupsTaken.begin(), groupsTaken.end(), tp.group[std::size_t(f)]) == groupsTaken.end()) return 0;
+    if (!feel.byRim) return 1;
+    if (tp.onBorder(p)) return 0;
+    std::vector<int> ring;
+    tp.ring(p, ring);
+    for (int q : ring)
+      if (tp.onBorder(q)) return 0.5f;
+    return 1;
+  }
+
   float falloff(float x) const {  // x: distance over radius
     const float focal = std::clamp(brush.focalShift / 100, -1.0f, 1.0f);
     float core = brush.alpha ? 0.75f : 0.0f;
     if (focal < 0) core = core + (0.95f - core) * -focal;
-    const float t = smooth01((x - core) / std::max(1 - core, 1e-3f));
-    return focal > 0 ? std::pow(1 - t, 1 + focal * 4) : 1 - t;
+    if (x >= 1) return 0;
+    const float h = falloffAt(brush.feel.falloff, brush.feel.own, (x - core) / std::max(1 - core, 1e-3f));
+    return focal > 0 ? std::pow(h, 1 + focal * 4) : h;
   }
 
   // ---- live detail
@@ -533,6 +634,11 @@ struct Session::Impl : Topo::Hooks {
     int p;
     float w;
   };
+  float held(int p) {  // 0..1: how much of the brush this point takes, its own falloff left out
+    float h = brush.brush == Brush::Mask ? 1.0f : 1 - tp.mask[std::size_t(p)];
+    if (brush.feel.byPart || brush.feel.byGroup || brush.feel.byRim) h *= kept(p);
+    return h;
+  }
   std::vector<Sample> samples;
 
   void add(int p, const V3& d, float w) {
@@ -550,7 +656,7 @@ struct Session::Impl : Topo::Hooks {
     float r;
   };
   // Weights of the points under one stamp, and the plane and normal they make.
-  Frame sample(const Dab& d, const Turn& T, float r) {
+  Frame sample(const Dab& d, const Turn& T, float r, float wide = 1) {
     Frame f;
     f.r = r;
     f.c = T.point(d.centre, sym.centre);
@@ -558,11 +664,16 @@ struct Session::Impl : Topo::Hooks {
     samples.clear();
     V3 N, P;
     float total = 0;
-    eachPointNear(f.c, r, [&](int p, float dist) {
+    const bool topo = brush.brush == Brush::MoveTopological, along = topo || brush.feel.byReach;
+    if (along) flood(f.c, r * wide * (topo ? 1.0f : 1.4f));
+    eachPointNear(f.c, r * wide, [&](int p, float dist) {
+      if (along && !reached(p)) return;
+      if (topo) dist = reach[std::size_t(p)];
       const V3 np = n[std::size_t(p)];
       const float facing = np.dot(view);
       if (brush.frontOnly && facing < -0.25f) return;
-      const float w = falloff(dist / r);
+      float w = falloff(dist / r);
+      if (brush.feel.byPart || brush.feel.byGroup || brush.feel.byRim) w *= kept(p);
       samples.push_back({p, w});
       if (facing > -0.25f) N += np * w, P += tp.v[std::size_t(p)] * w, total += w;
     });
@@ -615,7 +726,9 @@ struct Session::Impl : Topo::Hooks {
           if (!(creased && std::count(line.begin(), line.end(), 1) > 2))
             for (std::size_t j = 0; j < ring.size(); ++j)
               if (!border || line[j]) s += tp.v[std::size_t(ring[j])], ++count;
-          to[i] = count ? tp.v[std::size_t(p)] + (s / float(count) - tp.v[std::size_t(p)]) * (samples[i].w * k) : tp.v[std::size_t(p)];
+          V3 m = count ? (s / float(count) - tp.v[std::size_t(p)]) * (samples[i].w * k) : V3{};
+          if (brush.brush == Brush::Relax) m -= n[std::size_t(p)] * m.dot(n[std::size_t(p)]);
+          to[i] = tp.v[std::size_t(p)] + m;
         }
         moved.clear();
         for (std::size_t i = 0; i < samples.size(); ++i) {
@@ -669,41 +782,96 @@ struct Session::Impl : Topo::Hooks {
     return std::min(int(top) + 1, 65535);
   }
 
-  // Move: what is grabbed at the first stamp follows the pull until the stroke ends.
+  // Move and its kind: what is grabbed at the first stamp follows the pull until the stroke ends.
+  V3 twistAxis, twistCentre, twistRight;
+  float twistRadius = 1;
+  // ElasticMove: the regularised Kelvinlet of de Goes and James (2017), as a matrix that takes the pull at
+  // the middle to the pull at r away. 1 at the middle; cut to nothing at three radii.
+  static void kelvinlet(const V3& r, float eps, float radius, float out[9]) {
+    const float nu = 0.4f, b = 1 / (4 * (1 - nu));
+    const float re = std::sqrt(r.length2() + eps * eps), re3 = re * re * re;
+    const float fade = 1 - smooth01((r.length() / radius - 1.5f) / 1.5f);
+    const float scale = eps / (1.5f - b) * fade;
+    const float diag = (1 - b) / re + eps * eps / (2 * re3);
+    const float v[3] = {r.x, r.y, r.z};
+    for (int i = 0; i < 3; ++i)
+      for (int j = 0; j < 3; ++j) out[i * 3 + j] = scale * ((i == j ? diag : 0) + b / re3 * v[i] * v[j]);
+  }
   void grab(const Dab& d, float r) {
-    ++accPass;
-    accList.clear();
-    std::vector<std::array<float, 9>> A;
-    std::vector<int> slot(0);
-    std::vector<std::pair<int, std::pair<float, int>>> hits;  // point, weight, turn
+    const bool elastic = brush.brush == Brush::ElasticMove;
+    struct Held {
+      int p;
+      float w, mask;
+      int turn;
+    };
+    std::vector<Held> hits;
     for (std::size_t t = 0; t < turn.size(); ++t) {
-      sample(d, turn[t], r);
-      for (auto& s : samples)
-        if (s.w > 1e-4f) hits.push_back({s.p, {s.w, int(t)}});
+      const Frame f = sample(d, turn[t], r);
+      if (t == 0) {
+        twistAxis = f.N, twistCentre = f.c, twistRadius = r;
+        twistRight = V3{d.up}.cross(d.view).normalized();
+      }
+      if (elastic) {  // its own reach and shape; only the masks are taken from the brush
+        eachPointNear(f.c, r * 3, [&](int p, float) {
+          if (brush.frontOnly && n[std::size_t(p)].dot(turn[t].dir(d.view).normalized()) < -0.25f) return;
+          if (const float h = held(p); h > 0) hits.push_back({p, 1, h, int(t)});
+        });
+      } else {
+        for (auto& s : samples)
+          if (s.w > 1e-4f) hits.push_back({s.p, s.w, 1, int(t)});
+      }
     }
-    std::sort(hits.begin(), hits.end());
+    std::sort(hits.begin(), hits.end(), [](const Held& a, const Held& b) { return a.p != b.p ? a.p < b.p : a.turn < b.turn; });
     grabbed.clear();
+    const float eps = r * 0.7f;
     for (std::size_t i = 0; i < hits.size();) {
       std::size_t j = i;
-      float sum = 0, top = 0;
-      Grab g{hits[i].first, tp.v[std::size_t(hits[i].first)], {}};
-      for (; j < hits.size() && hits[j].first == hits[i].first; ++j) {
-        const float w = hits[j].second.first;
-        sum += w, top = std::max(top, w);
-        for (int k = 0; k < 9; ++k) g.a[k] += w * turn[std::size_t(hits[j].second.second)].m[k];
+      float sum = 0, top = 0, mask = 0;
+      Grab g{hits[i].p, tp.v[std::size_t(hits[i].p)], {}, 0};
+      for (; j < hits.size() && hits[j].p == hits[i].p; ++j) {
+        const Turn& T = turn[std::size_t(hits[j].turn)];
+        float w = hits[j].w, m[9];
+        if (elastic) {
+          float k[9];
+          kelvinlet(g.origin - T.point(d.centre, sym.centre), eps, r, k);
+          w = std::max((k[0] + k[4] + k[8]) / 3, 0.0f);
+          for (int a = 0; a < 3; ++a)
+            for (int b = 0; b < 3; ++b) m[a * 3 + b] = k[a * 3] * T.m[b] + k[a * 3 + 1] * T.m[3 + b] + k[a * 3 + 2] * T.m[6 + b];
+          for (int a = 0; a < 9; ++a) g.a[a] += w * m[a];
+        } else {
+          for (int a = 0; a < 9; ++a) g.a[a] += w * T.m[a];
+        }
+        sum += w, top = std::max(top, w), mask = std::max(mask, hits[j].mask);
+        g.w += w * w * (T.mirrored ? -1.0f : 1.0f);
       }
-      for (float& x : g.a) x *= top / sum;
-      grabbed.push_back(g);
       i = j;
+      if (!(sum > 0)) continue;
+      // Where mirrored pulls meet they count as one, not two. The elastic matrices hold their size already.
+      for (float& x : g.a) x *= (elastic ? mask : top) / sum;
+      g.w /= sum;
+      grabbed.push_back(g);
     }
     grabbing = true;
   }
   void pull(const V3& drag) {
+    const bool twist = brush.brush == Brush::Twist;
+    const float turnBy = twist ? drag.dot(twistRight) / twistRadius * 1.5f * (brush.subtract ? -1.0f : 1.0f) : 0;
     moved.clear();
     for (const Grab& g : grabbed) {
       if (std::size_t(g.i) >= tp.v.size() || !tp.fan(g.i).size()) continue;
-      const V3 to = g.origin + V3{g.a[0] * drag.x + g.a[1] * drag.y + g.a[2] * drag.z, g.a[3] * drag.x + g.a[4] * drag.y + g.a[5] * drag.z,
-                                  g.a[6] * drag.x + g.a[7] * drag.y + g.a[8] * drag.z};
+      V3 to;
+      if (twist) {  // each mirrored copy turns about its own axis
+        const Turn* T = &turn[0];
+        float near = 1e30f;
+        for (const Turn& t : turn)
+          if (const float dd = (g.origin - t.point(twistCentre, sym.centre)).length2(); dd < near) near = dd, T = &t;
+        const V3 c = T->point(twistCentre, sym.centre), axis = T->dir(twistAxis).normalized(), v = g.origin - c;
+        const float a = turnBy * std::abs(g.w) * (T->mirrored ? -1.0f : 1.0f), ca = std::cos(a), sa = std::sin(a);
+        to = c + v * ca + axis.cross(v) * sa + axis * (axis.dot(v) * (1 - ca));
+      } else {
+        to = g.origin + V3{g.a[0] * drag.x + g.a[1] * drag.y + g.a[2] * drag.z, g.a[3] * drag.x + g.a[4] * drag.y + g.a[5] * drag.z,
+                           g.a[6] * drag.x + g.a[7] * drag.y + g.a[8] * drag.z};
+      }
       saveVert(g.i);
       tp.v[std::size_t(g.i)] = to;
       moved.push_back(g.i);
@@ -718,7 +886,8 @@ struct Session::Impl : Topo::Hooks {
     const float I = std::clamp(brush.intensity * d.strength, 0.0f, 1.0f);
     if (!(r > 0)) return;
     const Brush b = brush.brush;
-    if (b == Brush::Move) {
+    if ((brush.feel.byPart || brush.feel.byGroup) && !seeded) seed(d, r);
+    if (grabs(b)) {
       if (!grabbing) grab(d, r);
       pull(d.drag * std::clamp(brush.intensity * 1.0f, 0.0f, 1.0f));
       return;
@@ -729,15 +898,29 @@ struct Session::Impl : Topo::Hooks {
       moved.clear();
       for (const Turn& T : turn) refine(T.point(d.centre, sym.centre), r, detail.edge);
     }
-    if (b == Brush::Smooth) return smoothStamp(d, r, I);
-    if (b == Brush::Layer) needLayer();
+    if (b == Brush::Smooth || b == Brush::Relax) return smoothStamp(d, r, I);
+    const bool limited = !brush.feel.accumulate && b != Brush::Layer;
+    if (b == Brush::Layer || limited) needLayer();
     ++accPass;
     accList.clear();
     const float sign = brush.subtract ? -1.0f : 1.0f;
-    for (const Turn& T : turn) {
-      const Frame f = sample(d, T, r);
+    for (std::size_t ti = 0; ti < turn.size(); ++ti) {
+      const Turn& T = turn[ti];
+      Frame f = sample(d, T, r, b == Brush::ClayStrips ? 1.42f : 1.0f);
       const V3 N = f.N;
       const V3 step = T.dir(d.drag);
+      f.P += N * (r * brush.feel.planeOffset);
+      if (b == Brush::ClayStrips) {  // a square, lined up with the way the stroke is going
+        V3 way = hasLast[ti] ? f.c - lastCentre[ti] : V3{};
+        way -= N * way.dot(N);
+        if (way.length2() > r * r * 1e-4f) f.ty = way.normalized(), f.tx = f.ty.cross(N);
+        lastCentre[ti] = f.c, hasLast[ti] = 1;
+        for (auto& sm : samples) {
+          const V3 q = tp.v[std::size_t(sm.p)] - f.c;
+          const float side = std::max(std::abs(q.dot(f.tx)), std::abs(q.dot(f.ty))) / r;
+          sm.w = falloff(std::max(0.0f, side - 0.6f) / 0.4f) * held(sm.p);
+        }
+      }
       for (const auto& s : samples) {
         const int p = s.p;
         const float w = s.w;
@@ -783,6 +966,33 @@ struct Session::Impl : Topo::Hooks {
           }
           case Brush::Nudge: m = (step - N * step.dot(N)) * (w * std::min(1.0f, I * 2)); break;
           case Brush::SnakeHook: m = step * w; break;
+          case Brush::ClayStrips: {
+            const float h = (q - (f.P + N * (sign * r * (0.08f + 0.2f * I)))).dot(N) * sign;
+            if (h < 0) m = N * (sign * std::min(-h, r * 0.4f) * w * std::min(1.0f, I * 1.5f) * 0.7f);
+            break;
+          }
+          case Brush::Scrape:
+          case Brush::Fill: {
+            // Scrape takes off what stands above the plane, Fill raises what lies below; Alt changes over.
+            const float side = (b == Brush::Fill ? -1.0f : 1.0f) * sign;
+            const float h = (q - f.P).dot(N);
+            if (h * side > 0) m = N * (-h * smooth01(w * 1.6f) * std::min(1.0f, I * 1.5f));
+            break;
+          }
+          case Brush::ScrapePlanes: {
+            // Two planes tipped 30 degrees either side of the line along the stroke (Alt: the other way).
+            const float u = (q - f.c).dot(f.tx);
+            const V3 nn = (N + f.tx * (sign * (u < 0 ? -0.577f : 0.577f))).normalized();
+            const float h = (q - (f.P + N * (r * 0.1f))).dot(nn);
+            if (h > 0) m = nn * (-h * smooth01(w * 1.6f) * std::min(1.0f, I));
+            break;
+          }
+          case Brush::Blob: {
+            const V3 out = (q - (f.c - N * (r * 0.6f))).normalized();
+            m = out * (sign * I * r * 0.14f * w);
+            break;
+          }
+          case Brush::Magnify: m = in * (-sign * w * I * 0.4f); break;
           default: break;
         }
         if (m.x != 0 || m.y != 0 || m.z != 0) add(p, m, w);
@@ -793,7 +1003,19 @@ struct Session::Impl : Topo::Hooks {
       // Where stamps of a mirror meet they count as one, not two.
       const float k = wsum[std::size_t(p)] > 0 ? wmax[std::size_t(p)] / wsum[std::size_t(p)] : 0;
       saveVert(p);
-      tp.v[std::size_t(p)] += acc[std::size_t(p)] * k;
+      const V3 by = acc[std::size_t(p)] * k;
+      if (limited) {
+        // Held within the longest single stamp of this stroke, measured from where the point began it.
+        if (layerStamp[std::size_t(p)] != stroke)
+          layerStamp[std::size_t(p)] = stroke, layerHeight[std::size_t(p)] = 0, layerOrigin[std::size_t(p)] = tp.v[std::size_t(p)];
+        float& far = layerHeight[std::size_t(p)];
+        far = std::max(far, by.length());
+        V3 from = tp.v[std::size_t(p)] + by - layerOrigin[std::size_t(p)];
+        if (from.length() > far) from = from.normalized() * far;
+        tp.v[std::size_t(p)] = layerOrigin[std::size_t(p)] + from;
+      } else {
+        tp.v[std::size_t(p)] += by;
+      }
       moved.push_back(p);
     }
     renormal(moved);

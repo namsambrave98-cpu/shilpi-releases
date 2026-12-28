@@ -1,6 +1,6 @@
 // The figures the sculpt tools are judged by. Needs only the sculpt sources:
 //   g++ -std=c++20 -O2 -Icore/include tools/sculpt_bench/bench.cpp $(ls core/src/sculpt/*.cpp | grep -v bridge) -lpthread -o sculpt_bench
-//   ./sculpt_bench [remesh|repeat|offset|other|levels|brush|hide] [levels of the ball, 8]
+//   ./sculpt_bench [remesh|repeat|offset|other|levels|brush|brushes|hide] [levels of the ball, 8]
 #include "shapes.hpp"
 
 #include <akriti/sculpt/session.hpp>
@@ -108,6 +108,39 @@ int main(int argc, char** argv) {
       }
       s.endStroke();
       std::printf("  a dab %.0f wide: %.1f ms, worst %.1f ms\n", radius * 2, sum / 12 * 1000, worst * 1000);
+    }
+  }
+  if (wanted("brushes")) {  // every brush, 30 wide, and the first stamp of those that take hold
+    Session s(ball);
+    std::printf("Brushes on %zu triangles, 30 wide (first dab, mean of the rest):\n", s.triangles());
+    for (int k = 0; k <= int(Brush::Count) + 3; ++k) {
+      BrushSettings b;
+      b.radius = 15, b.intensity = 0.5f;
+      b.brush = k < int(Brush::Count) ? Brush(k) : Brush::Standard;
+      const int masks = k - int(Brush::Count);
+      if (masks == 0) b.feel.byPart = true;
+      if (masks == 1) b.feel.byReach = true;
+      if (masks == 2) b.feel.byGroup = b.feel.byRim = true;
+      if (masks == 3) b.feel.accumulate = false;
+      const double begun = now();
+      s.beginStroke(b, {}, {});
+      const double start = now() - begun;
+      double first = 0, sum = 0;
+      int n = 0;
+      for (int i = 0; i < 9; ++i) {
+        Hit h;
+        if (!s.raycast({-20 + float(i) * 3, 8, 400}, {0, 0, -1}, h)) continue;
+        Dab dab;
+        dab.centre = h.point, dab.view = {0, 0, 1}, dab.drag = {0, float(i), float(i)};
+        const double t = now();
+        s.dab(dab);
+        if (!n++) first = now() - t;
+        else sum += now() - t;
+      }
+      s.endStroke();
+      s.undo();
+      const char* names[] = {"by part", "by reach", "by group and rim", "no accumulate"};
+      std::printf("  %-18s start %5.1f ms, first %6.1f ms, then %5.1f ms\n", masks >= 0 ? names[masks] : brushName(b.brush), start * 1000, first * 1000, sum / (n - 1) * 1000);
     }
   }
   if (wanted("hide")) {
