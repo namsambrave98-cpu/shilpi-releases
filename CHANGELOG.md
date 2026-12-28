@@ -1,6 +1,6 @@
 # Changes
 
-## Next
+## 0.6.2 (28 Dec 2026)
 - Sculpt: has its own tab and screen: brush families with new icons down the left, the brush and mesh tools along the
   top, and the sculpt panel on the whole right side. F and Shift+F drag the size and strength; Shift+W shows the faces.
   `SculptNewScreen` goes back to the screen before.
